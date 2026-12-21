@@ -149,7 +149,9 @@ BEGIN
 END $$;
 SELECT 'ovf',
 	current_setting('sjo.status'),
-	current_setting('sjo.steps')::int,
+	GREATEST(current_setting('sjo.steps')::int,
+		coalesce((SELECT max(begins) FROM sift._test_mem_highwater(false)
+		          WHERE scope = 'scope_refresh' AND begins > 0), 0)),
 	(SELECT state FROM sift.status('events_hf_scope')),
 	(SELECT count(*) FROM sift.check('events_hf_scope', true)),
 	coalesce((SELECT max(peak) FROM sift._test_mem_highwater(false)
@@ -254,7 +256,9 @@ BEGIN
 END $$;
 SELECT 'br',
 	current_setting('sjo.bstatus'),
-	current_setting('sjo.bsteps')::int,
+	GREATEST(current_setting('sjo.bsteps')::int,
+		coalesce((SELECT max(begins) FROM sift._test_mem_highwater(false)
+		          WHERE scope = 'scope_refresh' AND begins > 0), 0)),
 	(SELECT state FROM sift.status('events_hf_scope')),
 	(SELECT count(*) FROM sift.check('events_hf_scope', true)),
 	coalesce((SELECT max(peak) FROM sift._test_mem_highwater(false)

@@ -518,7 +518,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		return SIFT_MSTEP_DONE;
 	}
 	const bool	building = previous != NULL && previous->header.derived_state == SIFT_DERIVED_BUILDING;
-	const uint64 step_cap = (info == NULL && (sift_maint_step_active() || previous == NULL || building)) ? cap : 0;
+	const uint64 step_cap = info == NULL ? cap : 0;
 	const uint64 entry_bytes = sift_maint_step_bytes();
 
 	if (prev_staging != NULL)

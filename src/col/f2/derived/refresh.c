@@ -925,7 +925,13 @@ sift_derived_maintain(Oid indexoid, MaintainResult *res)
 
 	sift_inspect_maintain_table_acl(heap);
 	sift_refuse_partitioned_index(get_rel_relkind(indexoid) == RELKIND_PARTITIONED_INDEX, get_rel_name(indexoid));
-	res->step = derived_step(indexoid, res);
+	for (;;)
+	{
+		CHECK_FOR_INTERRUPTS();
+		res->step = derived_step(indexoid, res);
+		if (res->step != SIFT_MSTEP_MORE || sift_maint_step_active())
+			break;
+	}
 	res->busy = res->step == SIFT_MSTEP_BUSY;
 	table_close(heap, AccessShareLock);
 }

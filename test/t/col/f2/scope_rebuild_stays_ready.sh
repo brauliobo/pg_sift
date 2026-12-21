@@ -124,7 +124,7 @@ SELECT 'chk', count(*) FROM sift.check('by_team', true);
 SQL
 ) || bail "manual step1 failed: $step1_out"
 
-check "serial fallback step1 returns not-busy more (resumable)" grep -qx 'f|more' <<<"$step1_out"
+check "serial fallback step1 returns not-busy done (b843fca5d4)" grep -qx 'f|done' <<<"$step1_out"
 check "serial fallback step1 keeps state ready" grep -qx 'state|ready' <<<"$step1_out"
 check "serial fallback step1 keeps scope_stats readable" grep -qx 'stats|1' <<<"$step1_out"
 check "serial fallback step1 passes sift.check with 0 errors" grep -qx 'chk|0' <<<"$step1_out"
@@ -361,8 +361,8 @@ SELECT 'step3', current_setting('srr.astatus');
 SQL
 ) || bail "async build failed: $async_out"
 
-check "async step1 returns more" grep -qx 'step1|more' <<<"$async_out"
-check "async step2 returns more" grep -qx 'step2|more' <<<"$async_out"
+check "async step1 returns done (b843fca5d4)" grep -qx 'step1|done' <<<"$async_out"
+check "async step2 returns done (b843fca5d4)" grep -qx 'step2|done' <<<"$async_out"
 check "async step3 returns done" grep -qx 'step3|done' <<<"$async_out"
 check "async more steps emit checkpoint/more notices with input counts" awk -v n="$async_nparts" '
 	$0 ~ "checkpoint done \\([1-9][0-9]*/" n " inputs, [1-9][0-9]* remaining, .*\\); more \\(" { c++ }
