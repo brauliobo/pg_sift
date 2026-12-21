@@ -437,20 +437,59 @@ batch_cost(Relation rel, uint64 len)
 	return sift_part_write_cost(rel, MAXALIGN(len) <= room ? 0 : SIFT_PAYLOAD_PAGES(len), room / sizeof(SiftExtent));
 }
 
-/* Spans to write: the new ones and every live span of a backing part the directory references for less than a quarter */
+/* Aggregate live and dead bytes across distinct referenced COW backing parts */
+static void
+cow_dir_dead_bytes(const ScopeCowDir *dir, uint64 *live, uint64 *total_len, uint64 *dead_len)
+{
+	uint64	   *part_len = palloc0_array(uint64, dir->n);
+	uint64		total = 0;
+	uint64		live_sum = 0;
+
+	for (uint32 i = 0; i < dir->n; i++)
+	{
+		const ScopeCowSpan *s = &dir->spans[i];
+
+		if (s->part_gen != 0)
+		{
+			const uint64 plen = s->part_len > 0 ? s->part_len : s->len;
+
+			live[s->part_slot] += s->len;
+			if (part_len[s->part_slot] == 0)
+			{
+				part_len[s->part_slot] = plen;
+				total += plen;
+			}
+			live_sum += s->len;
+		}
+	}
+	pfree(part_len);
+	*total_len = total;
+	*dead_len = total > live_sum ? total - live_sum : 0;
+}
+
+/*
+ * Spans to write: the new ones, every live span of a backing part below half
+ * live utilization, and (when index-wide dead bytes reach
+ * SIFT_SCOPE_COW_DEAD_PCT) every live span of any backing part with dead bytes.
+ */
 static bool
 cow_dir_select(const ScopeCowDir *dir, bool *write)
 {
 	uint64	   *live = palloc0_array(uint64, dir->n);
+	uint64		total_len = 0;
+	uint64		dead_len = 0;
+	bool		index_bloated;
 	bool		sparse = false;
 
-	for (uint32 i = 0; i < dir->n; i++)
-		if (dir->spans[i].part_gen != 0)
-			live[dir->spans[i].part_slot] += dir->spans[i].len;
+	cow_dir_dead_bytes(dir, live, &total_len, &dead_len);
+	index_bloated = total_len > 0 && dead_len * 100 >= total_len * SIFT_SCOPE_COW_DEAD_PCT;
 	for (uint32 i = 0; i < dir->n; i++)
 	{
 		const ScopeCowSpan *s = &dir->spans[i];
-		const bool	moved = s->part_gen != 0 && live[s->part_slot] < (s->part_len > 0 ? s->part_len : s->len) / 4;
+		const uint64 plen = s->part_len > 0 ? s->part_len : s->len;
+		const bool	moved = s->part_gen != 0 &&
+			(live[s->part_slot] < plen / SIFT_SCOPE_COW_PART_LIVE_DENOM ||
+			 (index_bloated && live[s->part_slot] < plen));
 
 		Assert(s->tag >= SEC_SCOPE_COW_CHUNK && s->tag <= SEC_SCOPE_COW_MM);
 		sparse |= moved;
@@ -731,6 +770,29 @@ sift_scope_cow_needs_repack(Relation rel, const SiftPartDesc *root)
 	MemoryContextSwitchTo(prev);
 	MemoryContextDelete(cx);
 	return need;
+}
+
+void
+sift_scope_cow_dead_bytes(Relation rel, const SiftPartDesc *root, uint64 *dead_bytes, uint64 *total_bytes)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope cow dead bytes");
+	MemoryContext prev = MemoryContextSwitchTo(cx);
+	SiftPart   *part = sift_part_open_desc(rel, root, 0);
+	const ScopeCowDir *dir = sift_scope_cow_open(rel, part, sift_part_section(part, SEC_SCOPE_HDR));
+	uint64		dead = 0;
+	uint64		total = 0;
+
+	if (dir != NULL && dir->n > 0)
+	{
+		uint64	   *live = palloc0_array(uint64, dir->n);
+
+		cow_dir_dead_bytes(dir, live, &total, &dead);
+		pfree(live);
+	}
+	MemoryContextSwitchTo(prev);
+	MemoryContextDelete(cx);
+	*dead_bytes = dead;
+	*total_bytes = total;
 }
 
 bool

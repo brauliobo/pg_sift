@@ -12,6 +12,7 @@
 #include "col/f2/l0/slab.h"
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
+#include "col/f2/scope/chunk_cow.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/vacuum/run.h"
 #include "core/compat.h"
@@ -120,6 +121,25 @@ sift_f2_maintenance_busy(Relation rel)
 	return sift_inspect_lock_busy(&reltag, ShareUpdateExclusiveLock) || sift_inspect_lock_busy(&tag, ExclusiveLock);
 }
 
+typedef struct ScopeCowDeadAcc
+{
+	bool		done;
+	uint64		dead_bytes;
+	uint64		total_bytes;
+} ScopeCowDeadAcc;
+
+static void
+scope_cow_dead_visit(Relation rel, uint64 part_id, const SiftPartDesc *part, void *arg)
+{
+	ScopeCowDeadAcc *acc = arg;
+
+	(void) part_id;
+	if (acc->done)
+		return;
+	acc->done = true;
+	sift_scope_cow_dead_bytes(rel, part, &acc->dead_bytes, &acc->total_bytes);
+}
+
 /* sift_col and sift_table of Format 2.0: the metapage, the allocator and the manifest */
 static void
 space_f2(const SiftApiRel *r, SiftApiSpace *s)
@@ -128,6 +148,7 @@ space_f2(const SiftApiRel *r, SiftApiSpace *s)
 	bool		guarded = derived && sift_horizon_read_guard(r->rel);
 	SiftColMetaPageData meta = sift_col_meta_read(r->rel);
 	SiftF2Free st = sift_f2_inspect_free(r->rel);
+	ScopeCowDeadAcc cow = {0};
 
 	s->has_largest = true;
 	s->reusable_blocks = st.reusable_blocks;
@@ -139,8 +160,15 @@ space_f2(const SiftApiRel *r, SiftApiSpace *s)
 	s->free_blocks = s->reusable_blocks + s->pending_blocks;
 	s->high_water = meta.high_water;
 	s->used_blocks = sift_f2_used_blocks(meta.high_water, (BlockNumber) s->relation_blocks, (uint64) s->free_blocks);
-	s->parts = derived ? sift_derived_inspect_parts(r->rel, &meta, NULL, NULL) :
+	s->parts = derived ? sift_derived_inspect_parts(r->rel, &meta, r->am == SIFT_API_SCOPE ? scope_cow_dead_visit : NULL, &cow) :
 		(int32) sift_f2_inspect_partitions(r->rel, false, NULL, NULL).parts;
+	if (cow.dead_bytes > 0)
+	{
+		const int64 dead_blocks = Min(s->used_blocks, (int64) (cow.dead_bytes / BLCKSZ));
+
+		s->free_blocks += dead_blocks;
+		s->used_blocks -= dead_blocks;
+	}
 	sift_horizon_read_unguard(r->rel, guarded);
 	s->rows = (int64) meta.total_rows;
 	s->dead_rows = (int64) meta.total_dead;
