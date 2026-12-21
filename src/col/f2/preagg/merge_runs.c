@@ -7,6 +7,29 @@
 #include "col/f2/preagg/merge_lookup.h"
 #include "col/f2/preagg/merge_runs.h"
 
+static inline bool
+gran_dv_clean(const SiftDerivedRecord *r, const SiftCompactLineageGran *gmap,
+			  uint32 out_gran, const SiftGranuleStateSec *folded_gs, uint32 src_gran_idx)
+{
+	if (r->link.src_dv_gen != 0 || r->link.src_ndead != 0)
+		return false;
+	if ((gmap[out_gran].flags & SIFT_CLNG_GRAN_DV_EXCISED) != 0)
+		return false;
+	if (folded_gs != NULL && src_gran_idx < folded_gs->hdr.count &&
+		(folded_gs->entries[src_gran_idx].flags & SIFT_GSTATE_HAS_DV) != 0)
+		return false;
+	return true;
+}
+
+static inline bool
+gran_clean(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *src,
+		   const SiftCompactLineageGran *gmap, uint32 out_gran, uint32 src_base, uint32 src_gran,
+		   const SiftGranuleStateSec *folded_gs, bool relevant_fold, bool dv_miss)
+{
+	return (!dv_miss || gran_dv_clean(r, gmap, out_gran, folded_gs, src_base + src_gran)) &&
+		sift_preagg_cd_folded_matches(index, r, src, src_base, src_gran, 1, folded_gs, relevant_fold, true);
+}
+
 int
 sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 						   const SiftCompactLineageView *lin,
@@ -137,14 +160,16 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 			const bool	dv_miss = (r->link.src_dv_gen != src->dv_gen || r->link.src_ndead != src->ndead) && dv_ok[si] <= 0;
 			const bool	cd_miss = relevant_fold && !sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, relevant_fold, true);
 
-			if (cd_miss && !dv_miss && (corrs == NULL || !corrs->complete) &&
+			if ((cd_miss || dv_miss) && (corrs == NULL || !corrs->complete) &&
 				!(r->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)))
 			{
-				const bool	first_ok = sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, 1, folded_gs, relevant_fold, dv_ok[si] > 0);
+				const bool	first_ok = gran_clean(index, r, src, gmap, g, src_gran_base[si], sg,
+												  folded_gs, relevant_fold, dv_miss);
 				uint32		sub = 1;
 
 				while (sub < span &&
-					   sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg + sub, 1, folded_gs, relevant_fold, dv_ok[si] > 0) == first_ok)
+					   gran_clean(index, r, src, gmap, g + sub, src_gran_base[si], sg + sub,
+								  folded_gs, relevant_fold, dv_miss) == first_ok)
 					sub++;
 				span = sub;
 				if (!first_ok)
