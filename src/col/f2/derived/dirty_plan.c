@@ -560,11 +560,11 @@ static bool
 plan_budget_full(const SiftDerivedDirtyPlan *out, const SiftPlanBudget *budget,
 				 uint64 scan_cap, bool for_health, int in_window_done)
 {
-	if (for_health || in_window_done == 0)
+	if (for_health || in_window_done == 0 || !out->has_work_after)
 		return false;
 	if (budget != NULL && budget->exhausted)
 		return true;
-	if (out->has_work_after && scan_cap > 0 && scan_cap < UINT64_MAX && out->candidate_bytes >= scan_cap)
+	if (scan_cap > 0 && scan_cap < UINT64_MAX && out->candidate_bytes >= scan_cap)
 		return true;
 	return sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget());
 }
