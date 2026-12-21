@@ -33,7 +33,8 @@ void *
 sift_preagg_merge_ranges(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggRange *ranges,
 						 int n, SiftPreaggRangeRead read, const void *arg, uint64 *len)
 {
-	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
+	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE ||
+		(n > 0 && (ranges[0].flags & SIFT_DERIVED_PART_PARTIALS) != 0);
 	const RangeInputs inputs = {index, ranges, read, arg, spec->plan.ncols};
 	uint64 ng = by_granule ? 0 : 1;
 	uint32 flags = 0;
@@ -45,5 +46,6 @@ sift_preagg_merge_ranges(Relation index, const SiftPreaggIndexSpec *spec, const 
 		if (by_granule)
 			ng += ranges[i].ngranules;
 	}
-	return sift_preagg_merge_inputs(read_range, &inputs, n, ng, flags, spec->granularity, NULL, len);
+	return sift_preagg_merge_inputs(read_range, &inputs, n, ng, flags,
+									by_granule ? SIFT_PREAGG_GRANULE : spec->granularity, NULL, len);
 }

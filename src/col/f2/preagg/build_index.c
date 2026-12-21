@@ -390,8 +390,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	bool has_local_dicts;
 
 	input.cd_map = sift_preagg_cd_load_part(base->rel, build->plan, part_id, desc->part_gen, part->hdr.ngranules, spec->att_bloom);
-	part_partials = !by_granule && sink == NULL &&
-		(has_lookup || (end - first > 1 &&
+	part_partials = !by_granule &&
+		(has_lookup || ((sink != NULL ? desc->ngranules : end - first) > 1 &&
 		 ((spec->stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0 ||
 		  sift_preagg_plan_keeps_fact_lists(&spec->plan) || input.cd_map != NULL ||
 		  (old != NULL && (old->link.flags & SIFT_DERIVED_PART_PARTIALS)))));
@@ -702,9 +702,12 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			if (part_partials)
 			{
 				partials.data = sift_preagg_v2_finish_ng(pa, g - start, &partials.len);
-				sec.data = sift_preagg_rollup_partials(index, spec, dicts, g - start, rows, part->hdr.granule_rows, desc->level, partials, &sec.len);
-				if (sec.data == NULL)
-					partials = (SiftSecInput) {0};
+				if (sink == NULL)
+				{
+					sec.data = sift_preagg_rollup_partials(index, spec, dicts, g - start, rows, part->hdr.granule_rows, desc->level, partials, &sec.len);
+					if (sec.data == NULL)
+						partials = (SiftSecInput) {0};
+				}
 			}
 			else
 				sec.data = sift_preagg_v2_finish_ng(pa, g - start, &sec.len);
@@ -717,11 +720,26 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			MemoryContextReset(batch_cx);
 			continue;
 		}
-		if (!complete || (has_local_dicts && sec.data == NULL))
+		if (!complete || (has_local_dicts && sec.data == NULL && partials.data == NULL))
 			batch_record.link.flags |= SIFT_DERIVED_HAS_WHERE_EXC;
 		batch_record.granule = start;
-		if (sink == NULL || !sink->stage(sink->arg, sec.data, (SiftPreaggRange) {.first = start, .ngranules = by_granule ? g - start : 1, .granule_rows = part->hdr.granule_rows, .flags = batch_record.link.flags, .rows = rows, .len = sec.len}))
+		if (sink == NULL || !sink->stage(sink->arg,
+										 part_partials && partials.data != NULL ? partials.data : sec.data,
+										 (SiftPreaggRange) {.first = start,
+											.ngranules = by_granule || part_partials ? g - start : 1,
+											.granule_rows = part->hdr.granule_rows,
+											.flags = batch_record.link.flags | (part_partials && partials.data != NULL ? SIFT_DERIVED_PART_PARTIALS : 0),
+											.rows = rows,
+											.len = part_partials && partials.data != NULL ? partials.len : sec.len}))
+		{
+			if (part_partials && partials.data != NULL && sec.data == NULL)
+			{
+				sec.data = sift_preagg_rollup_partials(index, spec, dicts, g - start, rows, part->hdr.granule_rows, desc->level, partials, &sec.len);
+				if (sec.data == NULL)
+					partials = (SiftSecInput) {0};
+			}
 			write_cube(index, spec, &input, dicts, dir, sec, partials, raw_sec, batch_cd, desc, batch_record, g - start, rows, build);
+		}
 		if (partials.tag == SEC_LOOKUP_DEPS && partials.fill != NULL)
 			sift_deps_writer_close(partials.fill_arg);
 		sift_derived_progress_rows(build, decoded_rows);
@@ -763,7 +781,8 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 	bool		ok = false;
 
 	if (spec->ncond_streams > 0 || !dv_settled || part->ndead == 0 || old == NULL || old->link.derived_gen == 0 ||
-		(old->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_UNSETTLED_DV)))
+		(old->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_UNSETTLED_DV |
+							SIFT_DERIVED_PART_PARTIALS)))
 		return false;
 	if (old->link.src_dv_gen == 0 && old->link.src_ndead != 0)
 		return false;
@@ -867,7 +886,7 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 				.nrows = part->nrows, .ngranules = 1, .sections = sections, .nsections = nsections, .inline_extent_cap = -1};
 
 			sift_preagg_write_payload(index, &in, &record, build);
-			sift_derived_append(build, &record);
+	sift_derived_append(build, &record);
 		}
 		else
 		{
@@ -936,7 +955,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	if (source->patched && base->rel == heap && spec->granularity == SIFT_PREAGG_GLOBAL)
 	{
 		record.link.flags |= SIFT_DERIVED_SRC_PATCHED;
-		sift_derived_append(build, &record);
+	sift_derived_append(build, &record);
 		return;
 	}
 	if (!first && unsettled && !source->patched && old != NULL &&
@@ -986,7 +1005,7 @@ sift_preagg_build_range(Relation heap, Relation index, const SiftDerivedBase *ba
 
 static void
 write_range(Relation index, const SiftPartDesc *part, const SiftPreaggIndexSpec *spec,
-			SiftPreaggRange range, const void *data, SiftDerivedBuild *build)
+			SiftPreaggRange range, const void *data, SiftSecInput partials, SiftDerivedBuild *build)
 {
 	const bool	by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
 	SiftDerivedRecord record = {.link = {.src_gen = part->part_gen,
@@ -994,11 +1013,13 @@ write_range(Relation index, const SiftPartDesc *part, const SiftPreaggIndexSpec 
 
 	if (data != NULL)
 	{
-		SiftSecInput sec = {.tag = SEC_PREAGG,.data = data,.len = range.len};
+		SiftSecInput sections[2] = {{.tag = SEC_PREAGG,.data = data,.len = range.len}};
 		SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID,.level = part->level,.ncols = spec->plan.ncols,
 			.nrows = range.rows,.ngranules = range.ngranules,.granule_rows = range.granule_rows,
-			.inline_extent_cap = -1,.sections = &sec,.nsections = 1};
+			.inline_extent_cap = -1,.sections = sections,.nsections = 1};
 
+		if (partials.data != NULL)
+			sections[in.nsections++] = partials;
 		sift_preagg_write_payload(index, &in, &record, build);
 	}
 	sift_derived_append(build, &record);
@@ -1012,12 +1033,28 @@ sift_preagg_write_ranges(Relation index, const SiftDerivedSourcePart *source, co
 	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
 	SiftPreaggRange whole = {.ngranules = by_granule ? part->ngranules : 1,
 		.granule_rows = ranges[0].granule_rows,.rows = part->nrows};
+	SiftSecInput partials = {0};
 	bool complete = true;
+	bool part_partials;
 	const void *data = NULL;
 
 	for (int i = 0; i < n; i++) { whole.flags |= ranges[i].flags; complete &= ranges[i].len != 0; }
+	part_partials = !by_granule && (whole.flags & SIFT_DERIVED_PART_PARTIALS) != 0;
 	if (complete && (by_granule || !(whole.flags & SIFT_DERIVED_HAS_WHERE_EXC)))
+	{
 		data = sift_preagg_merge_ranges(index, spec, ranges, n, read, arg, &whole.len);
-	if (data != NULL || !by_granule) write_range(index, part, spec, whole, data, build);
-	else for (int i = 0; i < n; i++) if (ranges[i].len != 0) write_range(index, part, spec, ranges[i], read(arg, i), build);
+		if (part_partials && data != NULL)
+		{
+			partials = (SiftSecInput) {.tag = SEC_PREAGG_ROLLUP,.data = data,.len = whole.len};
+			data = sift_preagg_rollup_partials(index, spec, NULL, part->ngranules, part->nrows,
+											   whole.granule_rows, part->level, partials, &whole.len);
+			if (data == NULL)
+			{
+				partials = (SiftSecInput) {0};
+				whole.flags &= ~SIFT_DERIVED_PART_PARTIALS;
+			}
+		}
+	}
+	if (data != NULL || !by_granule) write_range(index, part, spec, whole, data, partials, build);
+	else for (int i = 0; i < n; i++) if (ranges[i].len != 0) write_range(index, part, spec, ranges[i], read(arg, i), (SiftSecInput) {0}, build);
 }
