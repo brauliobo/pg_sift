@@ -9,6 +9,7 @@
 #include "col/f2/preagg/v2.h"
 
 #define SIFT_PAG_FAMILY_META_MAGIC		UINT32_C(0x4D464150)	/* "PAFM" */
+#define SIFT_PAG_FAMILY_META_VERSION_1	1
 #define SIFT_PAG_FAMILY_META_VERSION	2
 
 /* Per-cube semantic state capability flags */
@@ -76,6 +77,8 @@ typedef struct SiftPreaggCubeMeta
 	uint64		member_row_count;	/* base rows corresponding to elem_count */
 } SiftPreaggCubeMeta;
 
+#define SIFT_PAG_CUBE_META_V1_SIZE		offsetof(SiftPreaggCubeMeta, elem_count)
+StaticAssertDecl(SIFT_PAG_CUBE_META_V1_SIZE == 56, "SiftPreaggCubeMeta v1 prefix must be 56 bytes");
 StaticAssertDecl(sizeof(SiftPreaggCubeMeta) == 72, "SiftPreaggCubeMeta must be 72 bytes");
 
 static inline double
@@ -113,6 +116,7 @@ extern void *sift_preagg_family_meta_serialize(const void *pag_sec, uint64 pag_l
 											   uint64 predicate_hash, uint16 ncond_preds,
 											   const uint64 *cube_elems, uint64 member_rows,
 											   uint64 *len_out);
+extern bool sift_preagg_family_meta_decode(const void *raw, uint64 len, SiftPreaggFamilyMeta *out);
 extern bool sift_preagg_family_meta_read(Relation rel, const SiftPart *part, SiftPreaggFamilyMeta *out);
 extern void sift_preagg_family_meta_synth(const SiftPreaggPart *pp, uint8 grain, uint16 dict_domains,
 										  uint64 predicate_hash, SiftPreaggFamilyMeta *out);

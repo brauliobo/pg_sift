@@ -2888,7 +2888,7 @@ col/f2/preagg/corr_apply.c	loop	apply_corr_cube cmp_group_keys corr_apply_elem_e
 col/f2/preagg/corr_apply.c	loop*2	corr_dist_add_one emit_corr_granule
 col/f2/preagg/corr_apply.c	loop*3	apply_one_row
 col/f2/preagg/cost_synopsis.c	allocate loop	sift_preagg_sample_soa_cube
-col/f2/preagg/cost_synopsis.c	loop	sift_preagg_cost_synopsis_to_family_meta
+col/f2/preagg/cost_synopsis.c	loop	sift_preagg_cost_synopsis_decode sift_preagg_cost_synopsis_to_family_meta
 col/f2/preagg/cost_synopsis.c	loop*2	collect_sample_records
 col/f2/preagg/cost_synopsis.c	loop*3	sift_preagg_cost_synopsis_build
 col/f2/preagg/cube_dims.c	loop	sift_preagg_cube_dims_subset sift_preagg_cube_find_dim
@@ -2927,7 +2927,7 @@ col/f2/preagg/engine.c	loop	sift_preagg_key_hash
 col/f2/preagg/engine.c	loop*2	sift_preagg_engine_group
 col/f2/preagg/engine.h	loop	sift_preagg_key_cmp
 col/f2/preagg/family_meta.c	allocate loop*3	sift_preagg_family_meta_serialize
-col/f2/preagg/family_meta.c	loop	cube_dict_domains sift_preagg_cube_cal_transforms sift_preagg_cube_dims_hash sift_preagg_family_meta_accum sift_preagg_family_meta_scale sift_preagg_family_meta_synth sift_preagg_family_predicate_hash
+col/f2/preagg/family_meta.c	loop	cube_dict_domains sift_preagg_cube_cal_transforms sift_preagg_cube_dims_hash sift_preagg_family_meta_accum sift_preagg_family_meta_decode sift_preagg_family_meta_scale sift_preagg_family_meta_synth sift_preagg_family_predicate_hash
 col/f2/preagg/image.c	allocate loop	sift_preagg_images_begin
 col/f2/preagg/image.c	allocate*5 loop*2	sift_preagg_image_codes
 col/f2/preagg/image.c	loop	sift_preagg_image_add_dict sift_preagg_images_finish

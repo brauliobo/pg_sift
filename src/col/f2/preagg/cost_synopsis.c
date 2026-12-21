@@ -332,12 +332,43 @@ sift_preagg_cost_synopsis_apply(Page page, const SiftPreaggCostSynopsis *syn, bo
 	sift_meta_seal(page, base_end);
 }
 
+static Size
+synopsis_cube_wire_size(uint16 version, uint16 ncubes, Size tail_len)
+{
+	const Size	hdr_len = sizeof(SiftPreaggCostSynopsisHdr);
+
+	if (tail_len < hdr_len)
+		return 0;
+	if (ncubes == 0)
+		return (tail_len == hdr_len &&
+				(version == SIFT_PREAGG_SYNOPSIS_VERSION_1 ||
+				 version == SIFT_PREAGG_SYNOPSIS_VERSION_2 ||
+				 version == SIFT_PREAGG_SYNOPSIS_VERSION))
+			? sizeof(SiftPreaggCostSynopsisCube) : 0;
+	if (version == SIFT_PREAGG_SYNOPSIS_VERSION_1)
+		return (tail_len == hdr_len + (Size) ncubes * SIFT_PREAGG_SYNOPSIS_CUBE_V1_SIZE)
+			? SIFT_PREAGG_SYNOPSIS_CUBE_V1_SIZE : 0;
+	if (version == SIFT_PREAGG_SYNOPSIS_VERSION_2)
+	{
+		/* v2 was 48 B/cube before element density fields were added, and 64 B/cube briefly after. */
+		if (tail_len == hdr_len + (Size) ncubes * SIFT_PREAGG_SYNOPSIS_CUBE_V2_SIZE)
+			return SIFT_PREAGG_SYNOPSIS_CUBE_V2_SIZE;
+		if (tail_len == hdr_len + (Size) ncubes * sizeof(SiftPreaggCostSynopsisCube))
+			return sizeof(SiftPreaggCostSynopsisCube);
+		return 0;
+	}
+	if (version == SIFT_PREAGG_SYNOPSIS_VERSION)
+		return (tail_len == hdr_len + (Size) ncubes * sizeof(SiftPreaggCostSynopsisCube))
+			? sizeof(SiftPreaggCostSynopsisCube) : 0;
+	return 0;
+}
+
 bool
 sift_preagg_cost_synopsis_decode(const SiftColMetaPageData *meta, const void *tail, Size tail_len,
 								 SiftPreaggCostSynopsis *out)
 {
 	SiftPreaggCostSynopsisHdr hdr;
-	Size		need;
+	Size		cube_size;
 	uint32		crc;
 
 	memset(out, 0, sizeof(*out));
@@ -346,21 +377,28 @@ sift_preagg_cost_synopsis_decode(const SiftColMetaPageData *meta, const void *ta
 		return false;
 	memcpy(&hdr, tail, sizeof(hdr));
 	if (hdr.magic != SIFT_PREAGG_SYNOPSIS_MAGIC ||
-		hdr.version != SIFT_PREAGG_SYNOPSIS_VERSION ||
 		hdr.ncubes > SIFT_PREAGG_MAX_CUBES)
 		return false;
-	need = sift_preagg_cost_synopsis_bytes(hdr.ncubes);
-	if (tail_len != need ||
+	cube_size = synopsis_cube_wire_size(hdr.version, hdr.ncubes, tail_len);
+	if (cube_size == 0 ||
 		hdr.derived_link_gen != meta->derived_link_gen ||
 		hdr.derived_link_blk != meta->derived_link_blk ||
 		hdr.nderived_links != meta->nderived_links)
 		return false;
-	crc = sift_crc32c((const char *) tail + SYNOPSIS_CRC_FROM, need - SYNOPSIS_CRC_FROM);
+	crc = sift_crc32c((const char *) tail + SYNOPSIS_CRC_FROM, tail_len - SYNOPSIS_CRC_FROM);
 	if (crc != hdr.crc32c)
 		return false;
 	out->hdr = hdr;
 	if (hdr.ncubes > 0)
-		memcpy(out->cube, (const char *) tail + sizeof(hdr), (Size) hdr.ncubes * sizeof(out->cube[0]));
+	{
+		if (cube_size == sizeof(out->cube[0]))
+			memcpy(out->cube, (const char *) tail + sizeof(hdr), (Size) hdr.ncubes * sizeof(out->cube[0]));
+		else
+		{
+			for (uint16 k = 0; k < hdr.ncubes; k++)
+				memcpy(&out->cube[k], (const char *) tail + sizeof(hdr) + (Size) k * cube_size, cube_size);
+		}
+	}
 	return true;
 }
 

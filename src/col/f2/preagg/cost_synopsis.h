@@ -17,7 +17,9 @@
 #include "core/sift.h"
 
 #define SIFT_PREAGG_SYNOPSIS_MAGIC		UINT32_C(0x50435359)	/* "PCSY" */
-#define SIFT_PREAGG_SYNOPSIS_VERSION	2
+#define SIFT_PREAGG_SYNOPSIS_VERSION_1	1
+#define SIFT_PREAGG_SYNOPSIS_VERSION_2	2
+#define SIFT_PREAGG_SYNOPSIS_VERSION	3
 
 #define SIFT_PSYN_HAS_CUBE_STATS		(UINT32_C(1) << 0)
 #define SIFT_PSYN_HAS_FAMILY_META		(UINT32_C(1) << 1)
@@ -61,6 +63,10 @@ typedef struct SiftPreaggCostSynopsisCube
 	uint64		fm_member_row_count;	/* accumulated/scaled family-meta member row count */
 } SiftPreaggCostSynopsisCube;
 
+#define SIFT_PREAGG_SYNOPSIS_CUBE_V1_SIZE	offsetof(SiftPreaggCostSynopsisCube, soa_blocks)
+#define SIFT_PREAGG_SYNOPSIS_CUBE_V2_SIZE	offsetof(SiftPreaggCostSynopsisCube, fm_elem_count)
+StaticAssertDecl(SIFT_PREAGG_SYNOPSIS_CUBE_V1_SIZE == 40, "SiftPreaggCostSynopsisCube v1 prefix must be 40 bytes");
+StaticAssertDecl(SIFT_PREAGG_SYNOPSIS_CUBE_V2_SIZE == 48, "SiftPreaggCostSynopsisCube v2 prefix must be 48 bytes");
 StaticAssertDecl(sizeof(SiftPreaggCostSynopsisCube) == 64, "SiftPreaggCostSynopsisCube must be 64 bytes");
 
 typedef struct SiftPreaggSoaSample

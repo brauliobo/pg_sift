@@ -264,43 +264,97 @@ sift_agg_preagg_cached_header(Relation index, const SiftColMetaPageData *meta,
 }
 
 static bool
+hdr_accum_part_family_meta(Relation index, const SiftDerivedRecord *rec, SiftPreaggFamilyMeta *out)
+{
+	SiftPart   *dpart;
+	SiftPreaggFamilyMeta pm;
+
+	if (rec == NULL || rec->link.derived_gen == 0 || rec->part.header_blk == InvalidBlockNumber)
+		return false;
+	dpart = sift_part_open_desc(index, &rec->part, sift_derived_part_id(index));
+	if (dpart == NULL || !sift_preagg_family_meta_read(index, dpart, &pm))
+		return false;
+	sift_preagg_family_meta_scale(&pm, sift_derived_part_share(rec));
+	sift_preagg_family_meta_accum(out, &pm);
+	return true;
+}
+
+static bool
 hdr_sample_family_meta(Relation index, const SiftColMetaPageData *meta, bool is_global,
 					   SiftPreaggFamilyMeta *out)
 {
 	const bool	guarded = sift_horizon_read_guard(index);
-	MemoryContext scratch = AllocSetContextCreate(CurrentMemoryContext, "sift preagg family meta sample", ALLOCSET_SMALL_SIZES);
-	MemoryContext old = MemoryContextSwitchTo(scratch);
-	SiftDerivedLedger full_ledger = {0};
-	uint32		total_parts = 0;
-	uint32		sampled = 0;
+	MemoryContext scratch;
+	MemoryContext old;
 	bool		has = false;
 
 	memset(out, 0, sizeof(*out));
-	sift_derived_ledger_read(index, meta, &full_ledger, false);
-	for (uint32 i = 0; full_ledger.records != NULL && i < meta->nderived_links; i++)
+	if (meta->nderived_links == 0)
 	{
-		const SiftDerivedRecord *rec = &full_ledger.records[i];
-		SiftPart   *dpart;
-		SiftPreaggFamilyMeta pm;
+		sift_horizon_read_unguard(index, guarded);
+		return false;
+	}
+	scratch = AllocSetContextCreate(CurrentMemoryContext, "sift preagg family meta sample", ALLOCSET_SMALL_SIZES);
+	old = MemoryContextSwitchTo(scratch);
+	if (sift_derived_meta_has_dir(meta))
+	{
+		SiftDerivedLedger ledger = {0};
 
-		if (rec->link.derived_gen == 0 || rec->part.header_blk == InvalidBlockNumber)
-			continue;
-		if (is_global && rec->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
-			continue;
-		total_parts++;
-		if (!is_global && sampled >= 4)
-			continue;
-		dpart = sift_part_open_desc(index, &rec->part, sift_derived_part_id(index));
-		if (dpart != NULL && sift_preagg_family_meta_read(index, dpart, &pm))
+		if (is_global)
 		{
-			sift_preagg_family_meta_scale(&pm, sift_derived_part_share(rec));
-			sift_preagg_family_meta_accum(out, &pm);
-			has = true;
-			sampled++;
+			SiftDerivedCursor *cursor = sift_derived_cursor_open(index, meta, &ledger);
+			const SiftDerivedRecord *rec = sift_derived_cursor_find(cursor, &ledger, SIFT_DERIVED_GLOBAL_GEN, 0, false);
+
+			has = hdr_accum_part_family_meta(index, rec, out);
+		}
+		else
+		{
+			SiftDerivedRecord sample = {0};
+
+			sift_derived_dir_read(index, meta, &ledger, true, &sample);
+			has = hdr_accum_part_family_meta(index, &sample, out);
+			if (has && meta->nderived_links > 1)
+				sift_preagg_family_meta_scale(out, (double) meta->nderived_links);
 		}
 	}
-	if (has && !is_global && sampled > 0 && total_parts > sampled)
-		sift_preagg_family_meta_scale(out, (double) total_parts / (double) sampled);
+	else
+	{
+		SiftDerivedLedger full_ledger = {0};
+
+		sift_derived_ledger_read(index, meta, &full_ledger, false);
+		if (is_global)
+		{
+			const SiftDerivedRecord *rec = sift_derived_record(&full_ledger, SIFT_DERIVED_GLOBAL_GEN);
+
+			has = hdr_accum_part_family_meta(index, rec, out);
+		}
+		else
+		{
+			uint32		total_parts = 0;
+			uint32		probed = 0;
+			uint32		sampled = 0;
+
+			for (int i = 0; i < full_ledger.n; i++)
+			{
+				SiftDerivedRecord item;
+				const SiftDerivedRecord *rec = sift_derived_get(&full_ledger, i, &item);
+
+				if (rec->link.derived_gen == 0 || rec->part.header_blk == InvalidBlockNumber)
+					continue;
+				total_parts++;
+				if (probed >= 4)
+					continue;
+				probed++;
+				if (hdr_accum_part_family_meta(index, rec, out))
+				{
+					has = true;
+					sampled++;
+				}
+			}
+			if (has && sampled > 0 && total_parts > sampled)
+				sift_preagg_family_meta_scale(out, (double) total_parts / (double) sampled);
+		}
+	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	sift_horizon_read_unguard(index, guarded);

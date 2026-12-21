@@ -261,34 +261,56 @@ sift_preagg_family_meta_serialize(const void *pag_sec, uint64 pag_len,
 }
 
 bool
+sift_preagg_family_meta_decode(const void *raw, uint64 len, SiftPreaggFamilyMeta *out)
+{
+	SiftPreaggFamilyMetaHdr hdr;
+	Size		cube_size;
+
+	memset(out, 0, sizeof(*out));
+	if (raw == NULL || len < sizeof(SiftPreaggFamilyMetaHdr))
+		return false;
+	memcpy(&hdr, raw, sizeof(hdr));
+	if (hdr.magic != SIFT_PAG_FAMILY_META_MAGIC ||
+		hdr.ncubes < 1 || hdr.ncubes > SIFT_PREAGG_MAX_CUBES)
+		return false;
+	if (hdr.version == SIFT_PAG_FAMILY_META_VERSION)
+		cube_size = sizeof(SiftPreaggCubeMeta);
+	else if (hdr.version == SIFT_PAG_FAMILY_META_VERSION_1)
+		cube_size = SIFT_PAG_CUBE_META_V1_SIZE;
+	else
+		return false;
+	if (len < sizeof(SiftPreaggFamilyMetaHdr) + (uint64) hdr.ncubes * cube_size)
+		return false;
+	out->hdr = hdr;
+	if (cube_size == sizeof(SiftPreaggCubeMeta))
+		memcpy(out->cube, (const char *) raw + sizeof(SiftPreaggFamilyMetaHdr),
+			   (Size) hdr.ncubes * sizeof(SiftPreaggCubeMeta));
+	else
+	{
+		for (uint16 k = 0; k < hdr.ncubes; k++)
+			memcpy(&out->cube[k],
+				   (const char *) raw + sizeof(SiftPreaggFamilyMetaHdr) + (Size) k * cube_size,
+				   cube_size);
+	}
+	return true;
+}
+
+bool
 sift_preagg_family_meta_read(Relation rel, const SiftPart *part, SiftPreaggFamilyMeta *out)
 {
 	uint64		len = 0;
 	char	   *raw;
-	SiftPreaggFamilyMetaHdr hdr;
+	bool		ok;
 
 	memset(out, 0, sizeof(*out));
 	if (part == NULL || sift_part_section(part, SEC_PREAGG_FAMILY_META) == NULL)
 		return false;
 	raw = sift_part_read_section(rel, part, SEC_PREAGG_FAMILY_META, &len);
-	if (raw == NULL || len < sizeof(SiftPreaggFamilyMetaHdr))
-	{
-		if (raw != NULL)
-			pfree(raw);
+	if (raw == NULL)
 		return false;
-	}
-	memcpy(&hdr, raw, sizeof(hdr));
-	if (hdr.magic != SIFT_PAG_FAMILY_META_MAGIC || hdr.version != SIFT_PAG_FAMILY_META_VERSION ||
-		hdr.ncubes < 1 || hdr.ncubes > SIFT_PREAGG_MAX_CUBES ||
-		len < sizeof(SiftPreaggFamilyMetaHdr) + (uint64) hdr.ncubes * sizeof(SiftPreaggCubeMeta))
-	{
-		pfree(raw);
-		return false;
-	}
-	out->hdr = hdr;
-	memcpy(out->cube, raw + sizeof(SiftPreaggFamilyMetaHdr), (Size) hdr.ncubes * sizeof(SiftPreaggCubeMeta));
+	ok = sift_preagg_family_meta_decode(raw, len, out);
 	pfree(raw);
-	return true;
+	return ok;
 }
 
 void
