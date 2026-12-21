@@ -17,7 +17,9 @@ INSERT INTO facts
 SELECT g, (g % 100000) + 1, (g % 100)
 FROM generate_series(1, 200000) g;
 
+SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, k1, val);
+RESET client_min_messages;
 ANALYZE facts;
 
 DO $$

@@ -48,8 +48,10 @@ SELECT
     )
 FROM generate_series(1, 80000) g;
 
+SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, ts, doc)
     WITH (paths = 'doc.m.* float8');
+RESET client_min_messages;
 ANALYZE ents;
 ANALYZE mem1;
 ANALYZE facts;

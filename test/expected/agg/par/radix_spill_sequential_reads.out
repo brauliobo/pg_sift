@@ -14,9 +14,9 @@ CREATE TABLE facts (
 INSERT INTO facts
 SELECT g, (g % 100000) + 1, (g % 100)
 FROM generate_series(1, 200000) g;
+SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, k1, val);
-NOTICE:  sift_col "facts_col": built 200,000 rows (96.0 KB, 0.5 B/row, 90.2x vs heap, 1 parts, 25 granules, codecs: 3 delta, 1 coded)
-HINT:  Inspect layout with SELECT * FROM sift.status('public.facts_col');
+RESET client_min_messages;
 ANALYZE facts;
 DO $$
 DECLARE

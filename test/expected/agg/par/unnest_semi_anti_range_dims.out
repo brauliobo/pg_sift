@@ -40,10 +40,10 @@ SELECT
         )
     )
 FROM generate_series(1, 80000) g;
+SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, ts, doc)
     WITH (paths = 'doc.m.* float8');
-NOTICE:  sift_col "facts_col": built 80,000 rows (120.0 KB, 1.5 B/row, 80.9x vs heap, 1 parts, 30 granules, codecs: 3 delta, 4 coded)
-HINT:  Inspect layout with SELECT * FROM sift.status('public.facts_col');
+RESET client_min_messages;
 ANALYZE ents;
 ANALYZE mem1;
 ANALYZE facts;

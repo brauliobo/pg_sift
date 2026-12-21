@@ -25,7 +25,9 @@ FROM generate_series(1, 200000) g;
 -- Add a group where no FILTER arm passes.
 INSERT INTO facts VALUES (200001, 99, 1, 0), (200002, 99, 2, 0);
 
+SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, flag, dist_i, val);
+RESET client_min_messages;
 ANALYZE facts;
 
 DO $$
