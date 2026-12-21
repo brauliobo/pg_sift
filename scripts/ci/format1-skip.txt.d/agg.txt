@@ -181,3 +181,6 @@ installcheck-agg/topn/nulls_order_on_not_null_key
 installcheck-agg/scope_route_materialized
 installcheck-agg/preagg/map_budget_scattered_keys
 installcheck-agg/two/level_single_star_build
+installcheck-agg/star/multipass_dim_keeps_scope_route
+installcheck-agg/scope/cte_map_cost_decline
+installcheck-agg/two/arm4_rollup_and_subset_cache
