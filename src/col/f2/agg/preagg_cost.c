@@ -534,24 +534,45 @@ sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation bas
 }
 
 bool
-sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, double rows, double *cost_out, double *uncovered_share_out)
+sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double rows, double *cost_out, double *uncovered_share_out)
 {
 	PreaggCostMemo local = {0};
 	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
 	const SiftPreaggIndexSpec *definition = facts->definition;
 	double		covered, uncovered, stale_boundary, est_bytes, est_cells;
+	double		cal_uncov = 0.0;
 	uint32		cell_size = sizeof(SiftPreaggGroupHdr);
 	uint8		ndims = 0;
 
 	if (!facts->ready || definition == NULL)
 		return false;
+	if (spec != NULL && sift_preagg_plan_is_month_only(definition))
+	{
+		double		full_days = 0.0,
+					window_days = 0.0,
+					span_days = 0.0;
+
+		if (sift_agg_spec_range_days(heap, base, spec, &full_days, &window_days, &span_days) &&
+			window_days > 0.0)
+		{
+			if (full_days <= 0.0)
+				return false;
+			cal_uncov = Max(0.0, 1.0 - full_days / window_days);
+		}
+	}
 	covered = Min(rows, (double) facts->linked_rows);
 	uncovered = Max(Max(0.0, rows - covered),
 					facts->base_rows > facts->linked_rows ? (double) (facts->base_rows - facts->linked_rows) : 0.0);
+	if (cal_uncov > 0.0)
+		uncovered = Max(uncovered, rows * cal_uncov);
 	if (uncovered_share_out != NULL)
-		*uncovered_share_out = facts->base_rows > 0
+	{
+		double		link_uncov = facts->base_rows > 0
 			? Min(1.0, Max(0.0, (double) (facts->base_rows - facts->linked_rows)) / (double) facts->base_rows)
 			: 0.0;
+
+		*uncovered_share_out = Max(link_uncov, cal_uncov);
+	}
 	stale_boundary = facts->manifest_lag > 0
 		? Min(covered * 0.25, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
 	est_bytes = (double) facts->bytes;
