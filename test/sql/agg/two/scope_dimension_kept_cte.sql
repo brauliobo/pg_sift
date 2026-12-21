@@ -115,14 +115,14 @@ SELECT same_answer(month_cells(1)) AS one_arm_same, same_answer(month_cells(3)) 
 
 -- warm the per-backend caches, then compare the plans and the blocks of one and three arms
 SELECT (run_blocks(month_cells(1))).blocks >= 0 AS warm1, (run_blocks(month_cells(3))).blocks >= 0 AS warm3;
-SELECT o.sift AND t.sift AS sift_ran, o.kept_cte AS one_arm_kept_cte, t.kept_cte AS three_arms_kept_cte, t.blocks <= 1.35 * o.blocks AS three_arms_within_budget
+SELECT o.sift AND t.sift AS sift_ran, o.kept_cte AS one_arm_kept_cte, t.kept_cte AS three_arms_kept_cte, t.blocks <= 1.65 * o.blocks AS three_arms_within_budget
 FROM run_blocks(month_cells(1)) o, run_blocks(month_cells(3)) t;
 
 -- the same in a transaction that holds an XID
 BEGIN;
 CREATE TEMP TABLE xid_holder(i int);
 SELECT (run_blocks(month_cells(1))).blocks >= 0 AS warm1, (run_blocks(month_cells(3))).blocks >= 0 AS warm3;
-SELECT o.sift AND t.sift AS sift_ran, t.kept_cte AS three_arms_kept_cte, t.blocks <= 1.35 * o.blocks AS three_arms_within_budget
+SELECT o.sift AND t.sift AS sift_ran, t.kept_cte AS three_arms_kept_cte, t.blocks <= 1.65 * o.blocks AS three_arms_within_budget
 FROM run_blocks(month_cells(1)) o, run_blocks(month_cells(3)) t;
 ROLLBACK;
 

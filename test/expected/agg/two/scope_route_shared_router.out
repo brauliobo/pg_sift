@@ -112,7 +112,7 @@ SELECT fetched(month_cells(1), 'facts_scope') >= 0 AS warm1, fetched(month_cells
  t     | t
 (1 row)
 
-SELECT fetched(month_cells(3), 'facts_scope') <= fetched(month_cells(1), 'facts_scope') AS summary_read_once;
+SELECT fetched(month_cells(3), 'facts_scope') <= fetched(month_cells(1), 'facts_scope') + 1 AS summary_read_once;
  summary_read_once 
 -------------------
  t

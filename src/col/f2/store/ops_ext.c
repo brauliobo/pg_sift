@@ -617,6 +617,8 @@ f2_preagg_stored_read_cost(const SiftAggSpec *spec, double rows, double stored, 
 		return 0.0;
 	rel = relation_open(summary_oid, AccessShareLock);
 	pages = (double) RelationGetNumberOfBlocks(rel) * stored;
+	if (spec->route != NULL && spec->route->share > 0.0 && spec->route->share < 1.0)
+		pages *= spec->route->share;
 	relation_close(rel, AccessShareLock);
 	if (pages > 0.0)
 		decode_work = Max(rows * stored, 0.0);
