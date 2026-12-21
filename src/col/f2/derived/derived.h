@@ -394,6 +394,7 @@ typedef struct SiftDerivedOps
 	SiftMaintStep (*build)(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 						 const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 	void		(*hash_options)(Relation index, StringInfo spec);
+	uint64		(*col_delta_bloom)(const void *spec);
 	bool		(*relocate_tail)(Relation index, const SiftDerivedLedger *previous, struct SiftUncommittedGuard *guard, uint64 skip_gen_from);
 } SiftDerivedOps;
 
@@ -554,6 +555,11 @@ extern bool sift_derived_source_checked(Relation index, const SiftDerivedBase *b
 extern SiftDerivedSourcePart sift_derived_source_part(Relation base, const struct SiftPlanSnapshot *plan, int i,
 													  const SiftPartDesc *part, uint64 att_bloom, struct SiftTblVis *vis);
 extern bool sift_derived_track_col_delta(const SiftDerivedOps *ops);
+static inline uint64
+sift_derived_col_delta_bloom(const SiftDerivedOps *ops, const void *spec)
+{
+	return ops->col_delta_bloom != NULL && spec != NULL ? ops->col_delta_bloom(spec) : 0;
+}
 extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step);
 extern bool sift_derived_quarantine_guard(Relation index, SiftSubxactFn fn, void *arg,
 										  MemoryContext run_cx, const char *what);

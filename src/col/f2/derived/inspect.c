@@ -112,7 +112,7 @@ sift_derived_source_part(Relation base, const SiftPlanSnapshot *plan, int i, con
 bool
 sift_derived_track_col_delta(const SiftDerivedOps *ops)
 {
-	return ops->kind == SIFT_AM_PREAGG;
+	return ops->col_delta_bloom != NULL;
 }
 
 int
@@ -218,7 +218,7 @@ derived_dirty_exact(Relation heap, Relation index, const SiftDerivedBase *bindin
 		SiftDerivedDirtyPlan dplan;
 		const SiftDerivedLedger *prev = (state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING) ? full : NULL;
 
-		if (spec == NULL && sift_derived_track_col_delta(ops))
+		if (spec == NULL && ops->kind == SIFT_AM_PREAGG)
 			spec = ops->prepare(heap, index, binding, false);
 		if (!lplanner->ready && spec != NULL && spec->lookup.decl != NULL && state == SIFT_DERIVED_READY)
 			sift_lookup_planner_open(index, &spec->lookup, true, lplanner);

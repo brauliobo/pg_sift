@@ -151,8 +151,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		build->lookup_view = view;
 	}
 	sorted = sift_derived_sources(base->rel, plan,
-		sift_derived_track_col_delta(ops)
-		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget, build->unchanged);
+		sift_derived_col_delta_bloom(ops, spec), build->budget, build->unchanged);
 	uint64      dirty_done = 0, last_prev_gen = 0;
 	if (info == NULL) { sift_maint_set_phase(SIFT_PHASE_PLAN); sift_progress_build_phase("plan", 0); }
 	sift_derived_plan_from_sorted(heap, index, base, ops, spec, previous, plan,
@@ -419,7 +418,7 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 {
 	int         n = 0, prev_gens = 0;
 	uint64      att_bloom = 0;
-	const SiftPreaggIndexSpec *spec = NULL;
+	const void *spec = NULL;
 	SiftTblVis  vis;
 
 	if (ledger->header.derived_state != SIFT_DERIVED_READY)
@@ -431,7 +430,7 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 		spec = ops->prepare(heap, index, base, false);
 		if (spec == NULL || (snap = sift_vacuum_maint_snap(true)) == NULL)
 			return false;
-		att_bloom = spec->att_bloom;
+		att_bloom = sift_derived_col_delta_bloom(ops, spec);
 		sift_tbl_f2_vis_begin(&vis, base->rel, snap);
 	}
 	sift_plan_ensure_inputs(base->rel, &plan, CurrentMemoryContext, att_bloom);

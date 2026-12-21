@@ -410,6 +410,12 @@ preagg_hash(Relation index, StringInfo out)
 		}
 }
 
+static uint64
+preagg_col_delta_bloom(const void *spec)
+{
+	return ((const SiftPreaggIndexSpec *) spec)->att_bloom;
+}
+
 const SiftDerivedOps sift_preagg_derived_ops = {
 	.kind = SIFT_AM_PREAGG,
 	.options = preagg_reloptions,
@@ -423,6 +429,7 @@ const SiftDerivedOps sift_preagg_derived_ops = {
 	.merge_part = sift_preagg_index_merge,
 	.finish = sift_preagg_index_finish,
 	.hash_options = preagg_hash,
+	.col_delta_bloom = preagg_col_delta_bloom,
 	.relocate_tail = sift_derived_move_idle_tail
 };
 

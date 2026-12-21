@@ -752,7 +752,7 @@ sift_derived_dirty_plan_build(Relation heap, Relation index, const SiftDerivedBa
 
 			if (snap != NULL)
 			{
-				att_bloom = preagg->att_bloom;
+				att_bloom = sift_derived_col_delta_bloom(ops, preagg);
 				sift_tbl_f2_vis_begin(&vis, base->rel, snap);
 			}
 		}

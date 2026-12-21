@@ -21,6 +21,7 @@
 #include "col/f2/store/schema.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
+#include "table/f2/col_delta/col_delta.h"
 #include "table/f2/slot.h"
 
 PG_FUNCTION_INFO_V1(sift_proj_handler);
@@ -470,6 +471,7 @@ typedef struct ProjBuildSpec
 {
 	SiftProjSpec spec;
 	SiftProjPartSpec layout;
+	uint64      att_bloom;
 } ProjBuildSpec;
 
 static bool
@@ -490,7 +492,23 @@ proj_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool cr
 	if (!sift_derived_proj_spec(index, base, &cols, &p->spec, creating))
 		return NULL;
 	sift_proj_part_spec(base->store, &p->spec, &cols, &p->layout);
+	p->att_bloom = 0;
+	for (int i = 0; i < p->layout.nlay; i++)
+	{
+		int			att = base->store->leaf_attno[p->layout.lay[i].leaf];
+
+		if (base->rel != heap && att > 0)
+			att = base->rel->rd_index->indkey.values[att - 1];
+		if (att > 0)
+			p->att_bloom |= sift_cd_att_bit((AttrNumber) att);
+	}
 	return p;
+}
+
+static uint64
+proj_col_delta_bloom(const void *spec)
+{
+	return ((const ProjBuildSpec *) spec)->att_bloom;
 }
 
 static void
@@ -507,8 +525,9 @@ proj_reuse_part(Relation index, const SiftDerivedSourcePart *source, const SiftD
 {
 	const SiftPartDesc *part = &source->part;
 
-	return old != NULL && (!(part->flags & SIFT_PART_FLAG_DV_SETTLED) ||
-						   sift_proj_sort_sparse(part, old->link.src_ndead));
+	return old != NULL && !source->patched &&
+		(!(part->flags & SIFT_PART_FLAG_DV_SETTLED) ||
+		 sift_proj_sort_sparse(part, old->link.src_ndead));
 }
 
 static void
@@ -528,6 +547,7 @@ const SiftDerivedOps sift_proj_derived_ops = {
 	.build_part = proj_build_part,
 	.reuse_part = proj_reuse_part,
 	.hash_options = proj_hash_options,
+	.col_delta_bloom = proj_col_delta_bloom,
 	.relocate_tail = sift_derived_move_idle_tail
 };
 
