@@ -710,7 +710,8 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	if (r == SIFT_MSTEP_FAILED && sift_maint_skip_is_transient(step_skip))
 		r = step_skip == SIFT_SKIP_LOCK_BUSY ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 	step_progress(step_phase);
-	if (claim->kind != SIFT_MK_DERIVED_REFRESH && (r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE))
+	if (claim->kind != SIFT_MK_DERIVED_REFRESH && step_written > 0 &&
+		(r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE))
 		sift_maint_rel_obs_note_run(claim->db, claim->rel, step_written,
 									(uint64) Max(0, (GetCurrentTimestamp() - start) / 1000),
 									0, 0, SIFT_DTRIG_NONE);
