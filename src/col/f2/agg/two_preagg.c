@@ -869,37 +869,45 @@ two_preagg_cube_att_bloom(const SiftPreaggCubeDesc *cd, const SiftF2Store *store
 	for (int d = 0; d < cd->ndims; d++)
 	{
 		uint16		leaf = cd->dim_leaf[d];
+		int16		att = leaf < store->ncols ? sift_f2_delta_attnum(store, leaf) : 0;
 
-		if (leaf < store->ncols && store->leaf_attno[leaf] > 0)
+		if (att > 0)
 		{
-			bloom |= sift_cd_att_bit(store->leaf_attno[leaf]);
+			bloom |= sift_cd_att_bit(att);
 			inputs = bms_add_member(inputs, leaf);
 		}
 	}
 	for (int m = 0; m < cd->nmeasures; m++)
 	{
 		uint16		leaf = cd->meas_leaf[m];
+		int16		att = leaf < store->ncols ? sift_f2_delta_attnum(store, leaf) : 0;
 
-		if (leaf < store->ncols && store->leaf_attno[leaf] > 0)
+		if (att > 0)
 		{
-			bloom |= sift_cd_att_bit(store->leaf_attno[leaf]);
+			bloom |= sift_cd_att_bit(att);
 			inputs = bms_add_member(inputs, leaf);
 		}
 	}
 	for (int d = 0; d < cd->ndistinct; d++)
 	{
 		uint16		leaf = cd->dist_leaf[d];
+		int16		att = leaf < store->ncols ? sift_f2_delta_attnum(store, leaf) : 0;
 
-		if (leaf < store->ncols && store->leaf_attno[leaf] > 0)
+		if (att > 0)
 		{
-			bloom |= sift_cd_att_bit(store->leaf_attno[leaf]);
+			bloom |= sift_cd_att_bit(att);
 			inputs = bms_add_member(inputs, leaf);
 		}
 	}
-	if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) && cd->enum_leaf < store->ncols && store->leaf_attno[cd->enum_leaf] > 0)
+	if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) && cd->enum_leaf < store->ncols)
 	{
-		bloom |= sift_cd_att_bit(store->leaf_attno[cd->enum_leaf]);
-		inputs = bms_add_member(inputs, cd->enum_leaf);
+		int16		att = sift_f2_delta_attnum(store, cd->enum_leaf);
+
+		if (att > 0)
+		{
+			bloom |= sift_cd_att_bit(att);
+			inputs = bms_add_member(inputs, cd->enum_leaf);
+		}
 	}
 	if (inputs_out != NULL)
 		*inputs_out = inputs;
@@ -913,8 +921,7 @@ two_preagg_try_bound(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 
 	if (o->patch != NULL && pb->stored == NULL && ctx->derived_cubes == NULL)
 	{
-		const SiftF2Store *store = (o->rel != NULL && o->rel->rd_rel->relkind != RELKIND_INDEX)
-			? sift_f2_store_open(o->rel) : NULL;
+		const SiftF2Store *store = o->rel != NULL ? sift_f2_store_open(o->rel) : NULL;
 		const SiftPreaggCubeDesc *cd = pb->pp != NULL ? &pb->pp->cube[pb->cube] : NULL;
 		Bitmapset  *inputs = NULL;
 		uint64		bloom = two_preagg_cube_att_bloom(cd, store, &inputs);
