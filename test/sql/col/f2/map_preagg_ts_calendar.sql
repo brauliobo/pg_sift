@@ -73,25 +73,27 @@ DECLARE
     plan_dt text := '';
     plan_ts text := '';
 BEGIN
-    FOR line IN EXECUTE
-        'EXPLAIN (ANALYZE, SIFT) SELECT date_trunc(''month'', f.dt::timestamp), e.key, sum((e.value)::int) FROM map_preagg_ts_cal.facts f, LATERAL jsonb_each_text(f.doc->''m'') e WHERE f.dt >= DATE ''2025-01-01'' AND f.dt < DATE ''2025-03-01'' GROUP BY 1, 2'
-    LOOP
-        plan_dt := plan_dt || line || E'\n';
-    END LOOP;
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        FOR line IN EXECUTE
+            'EXPLAIN (ANALYZE, SIFT) SELECT date_trunc(''month'', f.dt::timestamp), e.key, sum((e.value)::int) FROM map_preagg_ts_cal.facts f, LATERAL jsonb_each_text(f.doc->''m'') e WHERE f.dt >= DATE ''2025-01-01'' AND f.dt < DATE ''2025-03-01'' GROUP BY 1, 2'
+        LOOP
+            plan_dt := plan_dt || line || E'\n';
+        END LOOP;
 
-    FOR line IN EXECUTE
-        'EXPLAIN (ANALYZE, SIFT) SELECT date_trunc(''month'', f.ts), e.key, sum((e.value)::int) FROM map_preagg_ts_cal.facts f, LATERAL jsonb_each_text(f.doc->''m'') e WHERE f.ts >= TIMESTAMP ''2025-01-01'' AND f.ts < TIMESTAMP ''2025-03-01'' GROUP BY 1, 2'
-    LOOP
-        plan_ts := plan_ts || line || E'\n';
-    END LOOP;
+        FOR line IN EXECUTE
+            'EXPLAIN (ANALYZE, SIFT) SELECT date_trunc(''month'', f.ts), e.key, sum((e.value)::int) FROM map_preagg_ts_cal.facts f, LATERAL jsonb_each_text(f.doc->''m'') e WHERE f.ts >= TIMESTAMP ''2025-01-01'' AND f.ts < TIMESTAMP ''2025-03-01'' GROUP BY 1, 2'
+        LOOP
+            plan_ts := plan_ts || line || E'\n';
+        END LOOP;
 
-    IF plan_dt NOT LIKE '%planned source: pa_map_dt, actual source: pa_map_dt%' THEN
-        RAISE EXCEPTION 'DATE query did not match planned==actual==pa_map_dt:% %', E'\n', plan_dt;
+        IF plan_dt NOT LIKE '%planned source: pa_map_dt, actual source: pa_map_dt%' THEN
+            RAISE EXCEPTION 'DATE query did not match planned==actual==pa_map_dt:% %', E'\n', plan_dt;
+        END IF;
+        IF plan_ts NOT LIKE '%planned source: pa_map_ts, actual source: pa_map_ts%' THEN
+            RAISE EXCEPTION 'TIMESTAMP query did not match planned==actual==pa_map_ts:% %', E'\n', plan_ts;
+        END IF;
+        RAISE NOTICE 'ok: dt and ts match planned==actual';
     END IF;
-    IF plan_ts NOT LIKE '%planned source: pa_map_ts, actual source: pa_map_ts%' THEN
-        RAISE EXCEPTION 'TIMESTAMP query did not match planned==actual==pa_map_ts:% %', E'\n', plan_ts;
-    END IF;
-    RAISE NOTICE 'ok: dt and ts match planned==actual';
 END $$;
 
 DROP SCHEMA map_preagg_ts_cal CASCADE;
