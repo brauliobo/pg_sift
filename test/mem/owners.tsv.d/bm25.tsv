@@ -243,7 +243,7 @@ bm25/maint.c	callback	bulkdelete_immutable bulkdelete_wbuf is_sift sift_ambulkde
 bm25/maint.c	callback loop	refresh_dead_tables
 bm25/maint.c	loop	dirty_segment open_buffer_due sift_maint_wbuf_walked
 bm25/merge/merge.c	allocate bm25.merge.step.select.candidate.visits loop	immutables
-bm25/merge/merge.c	bm25.merge.step.select.inputs.segments loop*2	sift_merge_pick
+bm25/merge/merge.c	bm25.merge.step.select.inputs.segments loop*3	sift_merge_pick
 bm25/merge/merge.c	loop	pick_dead sift_merge_replace sift_merge_same_tier sift_merge_tier window_fit
 bm25/merge/merge.c	loop*2	sift_merge_irreducible
 bm25/merge/ranges.c	allocate loop	merge_stream_runs
@@ -263,7 +263,7 @@ bm25/phrase.c	loop*4	phrase_match
 bm25/phrase.c	loop*7	phrase_group
 bm25/planner/attr.c	allocate	int8_blob
 bm25/planner/attr.c	allocate loop*2	qual_test
-bm25/planner/attr.c	loop*2	include_col scan_semi_tests
+bm25/planner/attr.c	loop	include_col scan_semi_tests
 bm25/planner/match.c	allocate loop	sift_match_or_clause
 bm25/planner/match.c	loop	joined_limit pathkey_members sift_is_score_expr sift_key_is_whole
 bm25/planner/path.c	allocate*3 loop*2	const_queries
