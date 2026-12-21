@@ -125,18 +125,29 @@ sink_output(Sink *s, int b, SiftPartDesc d)
 {
 	SiftEpochSinkSlot *sl = &s->es.items[b];
 
-	if (sl->join_count == SIFT_EPOCH_JOIN_MAX || sl->join_bytes + d.nbytes >= SIFT_COMPACT_FLOOR_BYTES)
+	const bool	keep_single = s->folding && s->src_ngens == 1 && s->out_level >= SIFT_MAX_PART_LEVEL;
+
+	if (sl->join_count == SIFT_EPOCH_JOIN_MAX || (!keep_single && sl->join_bytes + d.nbytes >= SIFT_COMPACT_FLOOR_BYTES))
+	{
+		int			keep_slot = keep_single && sl->join_count > 0 ? sl->join_slots[0] : -1;
+
 		join_open(s, b);
+		if (keep_slot >= 0 && keep_slot < s->nout && s->out[keep_slot].nrows > 0)
+		{
+			sl->join_slots[sl->join_count++] = keep_slot;
+			sl->join_bytes = s->out[keep_slot].nbytes;
+		}
+	}
 	if (s->nout == s->cap)
 	{
 		s->cap = Max(8, s->cap * 2);
 		*s->out_track = s->out = s->out != NULL ? repalloc(s->out, s->cap * sizeof(SiftPartDesc)) : MemoryContextAlloc(s->cx, s->cap * sizeof(SiftPartDesc));
 	}
-	if (!s->folding && d.nbytes < SIFT_COMPACT_FLOOR_BYTES)
+	if (keep_single || (!s->folding && d.nbytes < SIFT_COMPACT_FLOOR_BYTES))
 	{
 		sl->join_slots[sl->join_count++] = s->nout;
 		sl->join_bytes += d.nbytes;
-		if (s->adopt == NULL && s->adopt_cx == NULL && !s->single_out && d.nrows > 0 && s->out_level >= SIFT_MAX_PART_LEVEL)
+		if (!keep_single && s->adopt == NULL && s->adopt_cx == NULL && !s->single_out && d.nrows > 0 && s->out_level >= SIFT_MAX_PART_LEVEL)
 			s->adopt = sift_compact_adopt_part_dicts(s->rel, &d, s->part_id, s->cx, &s->adopt_cx);
 	}
 	s->out[s->nout++] = d;
