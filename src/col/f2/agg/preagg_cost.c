@@ -522,6 +522,16 @@ sift_agg_derived_preagg_share(Relation heap, Relation index, Relation base)
 	return Min((double) facts->linked_rows / (double) facts->base_rows, 1.0);
 }
 
+const SiftPreaggIndexSpec *
+sift_agg_derived_preagg_catalog_def(Relation heap, Relation index, Relation base)
+{
+	PreaggCostMemo local = {0};
+	bool		covered = false;
+	SiftF2Store *store = sift_f2_store_open(base);
+
+	return catalog_definition(heap, index, base, store, &local, &covered);
+}
+
 bool
 sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation base, const SiftPreaggIndexSpec **def_out)
 {

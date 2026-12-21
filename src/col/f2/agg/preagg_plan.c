@@ -895,10 +895,9 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 			index = index_open(ix->indexoid, AccessShareLock);
 			if (!sift_agg_force)
 			{
-				const SiftPreaggIndexSpec *definition = NULL;
+				const SiftPreaggIndexSpec *definition = sift_agg_derived_preagg_catalog_def(heap, index, base);
 
-				if (sift_agg_derived_preagg_lookup_ready(heap, index, base, &definition) &&
-					sift_preagg_plan_is_month_only(definition))
+				if (sift_preagg_plan_is_month_only(definition))
 				{
 					Relation	base_idx = spec->is_table ? NULL : base;
 					double		full_days = 0.0,
@@ -909,7 +908,9 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 						window_days > 0.0 && full_days <= 0.0)
 					{
 						MemoryContextSwitchTo(old_cx);
-						sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_COST, pc->relname, false);
+						if (elem_unnest)
+							spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "derived_shape");
+						sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, pc->relname, true);
 						index_close(index, AccessShareLock);
 						continue;
 					}

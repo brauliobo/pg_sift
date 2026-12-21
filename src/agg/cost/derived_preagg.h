@@ -21,6 +21,7 @@ extern bool sift_preagg_plan_is_month_only(const struct SiftPreaggIndexSpec *def
 extern SiftDerivedPreaggCost sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity);
 extern SiftDerivedPreaggCost sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity);
 extern double sift_agg_derived_preagg_share(Relation heap, Relation index, Relation base);
+extern const struct SiftPreaggIndexSpec *sift_agg_derived_preagg_catalog_def(Relation heap, Relation index, Relation base);
 extern bool sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation base, const struct SiftPreaggIndexSpec **def_out);
 extern bool sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double rows, double *cost_out, double *uncovered_share_out);
 
