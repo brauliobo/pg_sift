@@ -827,6 +827,12 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 				ccap = 0;
 	SiftU64Set	seen_child;
 
+	bool		any_move = false;
+
+	for (int i = 0; i < previous->nblocks; i++)
+		if (previous->blocks[i] >= cut)
+			any_move = true;
+
 	sift_u64set_init(&seen_child, 32);
 	for (int i = 0; i < next.n; i++)
 	{
@@ -840,6 +846,8 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 		cow_sec = sift_part_section(root, SEC_SCOPE_COW_DIR);
 		if (cow_sec == NULL)
 			continue;
+		if (sift_derived_part_touches_tail(root, cut, NULL))
+			any_move = true;
 		{
 			const ScopeCowDir *dir = sift_scope_cow_open(index, root, sift_part_section(root, SEC_SCOPE_HDR));
 
@@ -884,6 +892,13 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 				};
 			}
 		}
+	}
+
+	if (!any_move && nchildren == 0)
+	{
+		MemoryContextSwitchTo(old_cx);
+		MemoryContextDelete(cx);
+		return false;
 	}
 
 	Relation	prev_meta = sift_fsm_meta_move_set(index);
@@ -990,6 +1005,15 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 								r->link.derived_gen = new_gen;
 							}
 							sift_fsm_meta_move_set(index);
+							next.header.total_derived_bytes -= r->part.nbytes;
+							next.header.total_derived_bytes += new_desc.nbytes;
+							if (next.has_diag)
+							{
+								if (r->part.nbytes > 0)
+									next.total_slack_bytes -= (uint64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
+								if (new_desc.nbytes > 0)
+									next.total_slack_bytes += (uint64) (SIFT_PAYLOAD_PAGES(new_desc.nbytes) * BLCKSZ - new_desc.nbytes);
+							}
 							r->part = new_desc;
 						}
 					}
