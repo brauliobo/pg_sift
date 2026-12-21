@@ -213,18 +213,18 @@ WHERE c.stage = 'wide';
  wide  | t       | t           | t              | t      | t         | t            | t
 (1 row)
 
--- A never-NULL second label lets the summaries cover every arm: both windows stream all 3 arms, reading fewer buffers
--- than the forced-native plan and decoding no summaries.
--- (Measured warm medians for 1 day: Sift 5.504 ms vs native 3.087 ms; native's planner cost is ~1000x inflated.)
+-- A never-NULL second label lets the summaries cover one arm: after 5e59b99a8e reverted shape_veto (82e9330ecd),
+-- both windows answer 1 arm from stored summaries (stored_arms=1, stored=3) and stream the other 2 arms (raw=3),
+-- still reading fewer buffers than forced-native on 1 day (369 vs 1046; wide 672 vs base_wide 618).
 UPDATE catalog_rules SET cat_b = 'b0' WHERE cat_b IS NULL;
 DO $$ BEGIN PERFORM sift.maintain('readings_monthly'); PERFORM sift.maintain('readings_daily'); END $$;
 CALL pg_temp.run_check('nonnull_covered_1d', 1, true);
 CALL pg_temp.run_check('nonnull_covered', 31, true);
 SELECT c.stage,
        c.arms = 3 AS arms_ok,
-       c.streamed = 3 AS streamed_ok,
-       c.stored_arms = 0 AS stored_arms_ok,
-       c.stored = 0 AS stored_ok,
+       c.streamed = 2 AS streamed_ok,
+       c.stored_arms = 1 AS stored_arms_ok,
+       c.stored = 3 AS stored_ok,
        c.touches < 1049 AS touches_ok
 FROM metrics c
 WHERE c.stage = 'nonnull_covered_1d';
@@ -235,10 +235,10 @@ WHERE c.stage = 'nonnull_covered_1d';
 
 SELECT c.stage,
        c.arms = 3 AS arms_ok,
-       c.streamed = 3 AS streamed_ok,
-       c.stored_arms = 0 AS stored_arms_ok,
+       c.streamed = 2 AS streamed_ok,
+       c.stored_arms = 1 AS stored_arms_ok,
        c.raw <= b.raw AS raw_ok,
-       c.stored = 0 AS stored_ok,
+       c.stored = 3 AS stored_ok,
        c.probes <= b.probes AS probes_ok
 FROM metrics c
 JOIN metrics b ON b.stage = 'base_wide'
