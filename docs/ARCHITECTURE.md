@@ -90,6 +90,7 @@ Inspect refusals with `SET sift.explain_refusals = on`, `EXPLAIN (SIFT)` (PG 18+
 | `snapshot` | semantic (by design) | the stored summary is unavailable to this snapshot | Start a new transaction to use a newer snapshot. |
 | `staged` | semantic (by design) | the stored summary cannot cover this transaction's staged writes | Commit the writes before reading the stored summary. |
 | `derived_shape` | semantic | the query does not match the stored order, grouping, measures or lookup keys | Inspect the index definition and use its ordering, grouping, measures or lookup keys, or build a derived index for the query. |
+| `no_matching_cube` | semantic (by design) | no stored cube covers the requested window or grain | Add a derived summary matching the query window or grain. |
 | `group_memory` | semantic (by design) | the groups do not fit the memory of a hash aggregate, and the spill of their partial states makes the scan dearer than the normal plan | None needed, the normal plan spills for less; raise work_mem or hash_mem_multiplier to hold the groups in memory. |
 <!-- refusals:end -->
 
