@@ -940,9 +940,11 @@ uint64
 sift_agg_par_local_cap(const void *env, uint64 budget)
 {
 	const ParEnv *e = env;
-	Size		fixed = e->direct_bytes + e->scan_bytes;
+	const uint64 slot = e->hdr->mem_budget.slot_bytes;
+	const Size	fixed = e->direct_bytes + Min(e->scan_bytes, SIFT_PAR_SCAN_BYTES);
+	const uint64 owners = e->hdr->strategy == SAGG_P_RADIX_UNGROUPED_DIST ? 2 : 1;
 
-	return budget > fixed ? budget - fixed : 0;
+	return slot == 0 ? budget : Min(budget, Max(slot > fixed ? (slot - fixed) / owners : 0, SIFT_PAR_MIN_SHARE_BYTES));
 }
 
 SiftAggGroup *
