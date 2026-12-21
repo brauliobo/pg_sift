@@ -458,7 +458,22 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 	r.defer_preagg = s->defer_preagg;
 	r.bulk_tail = true;
 	if ((uint64) rb->n == s->source_rows)
-	{ r.sources = s->sources; r.nsource_gens = s->nsources; s->granules_preserved = r.source_order = !s->reordered && !moved; }
+	{
+		r.sources = s->sources; r.nsource_gens = s->nsources; s->granules_preserved = r.source_order = !s->reordered && !moved;
+		if (s->granules_preserved && s->src_ngens > 1 && s->src_descs != NULL)
+		{
+			uint32	   *ends = palloc_array(uint32, s->src_ngens);
+			uint64		acc = 0;
+
+			for (int i = 0; i < s->src_ngens; i++)
+			{
+				acc += s->src_descs[i]->nrows;
+				ends[i] = (uint32) Min(acc, (uint64) rb->n);
+			}
+			r.granule_ends = ends;
+			r.ngranule_ends = s->src_ngens;
+		}
+	}
 	if (!s->any_unsettled && (s->single_out || (s->source_rows > 0 && (uint64) rb->n == s->source_rows)) && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL)
 	{
 		if (s->draft == NULL) r.compact_lineage = sift_compact_lineage_build_full(s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, false, (uint64) rb->n, &r.compact_lineage_len);

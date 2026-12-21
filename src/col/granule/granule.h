@@ -608,6 +608,8 @@ typedef struct SiftRows
 	const SiftGranuleSource *sources;
 	bool        source_order;
 	int         nsource_gens;
+	const uint32 *granule_ends;	/* optional ascending source-part row boundaries to cut granules at */
+	int			ngranule_ends;
 	const void *compact_lineage;
 	uint64      compact_lineage_len;
 	const void *transform_event;

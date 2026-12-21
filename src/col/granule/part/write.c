@@ -140,9 +140,21 @@ int
 sift_rows_granule_len(const SiftRows *rows, int from)
 {
 	int			to = from;
+	int			cap = rows->nrows;
 	uint64		bytes = 0;
 
-	while (to < rows->nrows && to - from < sift_f2_granule_rows())
+	if (rows->granule_ends != NULL)
+	{
+		for (int i = 0; i < rows->ngranule_ends; i++)
+		{
+			if (rows->granule_ends[i] > (uint32) from)
+			{
+				cap = Min(cap, (int) rows->granule_ends[i]);
+				break;
+			}
+		}
+	}
+	while (to < cap && to - from < sift_f2_granule_rows())
 	{
 		bool		fits = true;
 
