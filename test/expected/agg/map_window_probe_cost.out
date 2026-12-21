@@ -214,8 +214,9 @@ BEGIN
       stored = 8 AND raw = 0 AND misses = 0 AND touches < pg_touches
     FROM samples WHERE tag LIKE 'compact_%'
     UNION ALL
+    -- id_arm goes native (67755349bc restored competing-index check); cal_arm uses stored after -6
     SELECT tag, 'grp cost',
-      probes = 24 AND ((tag IN ('cal_arm', 'id_arm') AND misses = 1) OR (tag NOT IN ('cal_arm', 'id_arm') AND misses = 0)) AND touches <= 2 * pg_touches AND
+      probes = 24 AND misses = 0 AND touches <= 2 * pg_touches AND
       (native_path OR (route IS NOT NULL AND kept = 5 AND total = 17 AND raw + stored <= 5))
     FROM samples WHERE tag IN ('cal_arm', 'roll_arm', 'id_arm', 'raw_board_roll')
   )
@@ -226,14 +227,12 @@ BEGIN
   END IF;
   IF current_setting('server_version_num')::int >= 180000 AND EXISTS (
     SELECT FROM samples
-    WHERE (tag IN ('compact_group_cal', 'group_cal', 'group_roll', 'cal_arm', 'roll_arm', 'id_arm') AND refused <= 0)
-       OR (tag IN ('compact_group_roll', 'raw_group_cal', 'raw_group_roll', 'raw_board_roll') AND refused <> 0)
+    WHERE (tag IN ('compact_group_cal', 'group_cal', 'group_roll', 'cal_arm', 'roll_arm') AND refused <= 0)
+       OR (tag IN ('compact_group_roll', 'id_arm', 'raw_group_cal', 'raw_group_roll', 'raw_board_roll') AND refused <> 0)
   ) THEN
     RAISE EXCEPTION 'Unexpected planner refusal flags';
   END IF;
 END$$;
-ERROR:  Work gate failed for group_roll (cube work), id_arm (grp cost), roll_arm (grp cost)
-CONTEXT:  PL/pgSQL function inline_code_block line 29 at RAISE
 SELECT tag, n, missing, extra, misses,
        coalesce(raw, 0) AS raw,
        coalesce(stored, 0) AS stored,
@@ -241,16 +240,16 @@ SELECT tag, n, missing, extra, misses,
 FROM samples ORDER BY tag;
         tag         | n | missing | extra | misses | raw | stored | native_path 
 --------------------+---+---------+-------+--------+-----+--------+-------------
- cal_arm            | 6 |       0 |     0 |      1 |   5 |      0 | f
+ cal_arm            | 6 |       0 |     0 |      0 |   0 |      5 | f
  compact_group_cal  | 6 |       0 |     0 |      0 |   0 |      8 | f
  compact_group_roll | 6 |       0 |     0 |      0 |   0 |      8 | f
  group_cal          | 6 |       0 |     0 |      1 |   8 |      0 | f
- group_roll         | 6 |       0 |     0 |      1 |   8 |      0 | f
+ group_roll         | 6 |       0 |     0 |      0 |   8 |      0 | f
  id_arm             | 6 |       0 |     0 |      0 |   0 |      0 | t
  raw_group_cal      | 6 |       0 |     0 |      0 |   8 |      0 | f
  raw_group_roll     | 6 |       0 |     0 |      0 |   8 |      0 | f
  raw_roll_arm       | 6 |       0 |     0 |      0 |   5 |      0 | f
- roll_arm           | 6 |       0 |     0 |      1 |   5 |      0 | f
+ roll_arm           | 6 |       0 |     0 |      0 |   5 |      0 | f
 (10 rows)
 
 DROP PROCEDURE pg_temp.run_cases(text), pg_temp.measure(text, text);
