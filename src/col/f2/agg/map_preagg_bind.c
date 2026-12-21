@@ -634,12 +634,8 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 	Relation base = m->u->host;
 	const int	group_leaf = m->u->x->elem.group_leaf;
 	const SiftColSchema *schema = m->u->table ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
-	const Oid	preferred = sift_agg_map_preagg_preferred(m->spec);
-	List	   *oids;
-
-	if (!OidIsValid(preferred))
-		return;
-	oids = sift_preagg_stored_candidates(heap, preferred, m->spec->derived_list_veto);
+	List	   *oids = sift_preagg_stored_candidates(heap, sift_agg_map_preagg_preferred(m->spec),
+													 m->spec->derived_list_veto);
 
 	SIFT_LINEAR_WALK(oid_w, list_length(oids));
 	foreach_oid(oid, oids)
