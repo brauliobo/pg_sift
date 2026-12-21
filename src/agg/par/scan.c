@@ -57,7 +57,7 @@ sift_agg_par_share(const SiftAggParDsmHdr *hdr)
 {
 	const SiftParCoord *coord = sift_agg_par_coord((SiftAggParDsmHdr *) hdr);
 	const uint64 staging = (uint64) coord->stage_cap * coord->n_parts;
-	const uint64 overhead = staging + SIFT_PAR_SCAN_BYTES;
+	const uint64 overhead = staging;
 	const uint64 avail = hdr->mem_budget.slot_bytes > overhead ? hdr->mem_budget.slot_bytes - overhead : 0;
 	const uint64 owners = hdr->strategy == SAGG_P_RADIX_UNGROUPED_DIST ? 2 : 1;
 	const uint64 groups = Max(avail / owners, SIFT_PAR_MIN_SHARE_BYTES);
