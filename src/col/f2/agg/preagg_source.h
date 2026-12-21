@@ -105,6 +105,9 @@ sift_preagg_stored_oid_allowed(Oid oid, const List *veto)
 }
 
 extern List *sift_preagg_stored_candidates(Relation heap, Oid preferred, const List *veto);
+extern bool sift_preagg_stored_can_open(Relation heap, Relation base, Relation derived,
+										const List *fact_quals, int group_leaf,
+										SiftDerivedBase *binding, const SiftPreaggIndexSpec **spec);
 extern List *sift_preagg_stored_open_shared(Relation heap, Relation base, const List *fact_quals, int group_leaf,
 											const List *const *vetos, int nvetos);
 extern void sift_preagg_stored_close_list(List *stored);

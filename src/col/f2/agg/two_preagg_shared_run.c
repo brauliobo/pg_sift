@@ -631,25 +631,30 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 }
 
 static bool
-cohort_eval_arm(Relation heap, const SiftAggSpec *sp, double star_sel, double month_share, double range_share,
+cohort_eval_arm(Relation heap, Relation base, const SiftAggSpec *sp, double star_sel, double month_share, double range_share,
 				double *arm_work, double *arm_pages, Oid *arm_oid, bool *arm_month_only)
 {
-	List	   *oids = sift_preagg_stored_candidates(heap,
-													 OidIsValid(sp->derived_list_preagg) ? sp->derived_list_preagg : sp->derived_preagg,
-													 sp->derived_list_veto);
+	const int	group_leaf = sp->ext != NULL ? sp->ext->elem.group_leaf : -1;
+	List	   *oids;
 	double		arm_best = -1.0;
 
 	*arm_work = 0.0;
 	*arm_pages = 0.0;
 	*arm_oid = InvalidOid;
 	*arm_month_only = false;
+	if (group_leaf < 0)
+		return false;
+	oids = sift_preagg_stored_candidates(heap,
+										 OidIsValid(sp->derived_list_preagg) ? sp->derived_list_preagg : sp->derived_preagg,
+										 sp->derived_list_veto);
 	if (oids == NIL)
 		return false;
 	foreach_oid(derived, oids)
 	{
 		Relation	drel = relation_open(derived, AccessShareLock);
 
-		if (arm_best_stored_candidate(drel, star_sel, month_share, range_share, &arm_best, arm_work, arm_pages, arm_month_only))
+		if (sift_preagg_stored_can_open(heap, base, drel, sp->fact_quals, group_leaf, NULL, NULL) &&
+			arm_best_stored_candidate(drel, star_sel, month_share, range_share, &arm_best, arm_work, arm_pages, arm_month_only))
 			*arm_oid = derived;
 		relation_close(drel, AccessShareLock);
 	}
@@ -705,7 +710,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 		Oid			arm_oid;
 		bool		arm_month_only = false;
 
-		if (cohort_eval_arm(heap, specs[i], star_sel, month_share, range_share, &arm_work, &arm_pages, &arm_oid, &arm_month_only))
+		if (cohort_eval_arm(heap, index != NULL ? index : heap, specs[i], star_sel, month_share, range_share, &arm_work, &arm_pages, &arm_oid, &arm_month_only))
 		{
 			if (seen_oid_add(seen, &nseen, lengthof(seen), arm_oid))
 				pages += arm_pages;

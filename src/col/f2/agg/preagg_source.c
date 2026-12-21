@@ -179,6 +179,35 @@ sift_preagg_stored_open_shared(Relation heap, Relation base, const List *fact_qu
 }
 
 bool
+sift_preagg_stored_can_open(Relation heap, Relation base, Relation derived,
+							const List *fact_quals, int group_leaf,
+							SiftDerivedBase *binding, const SiftPreaggIndexSpec **spec)
+{
+	SiftDerivedBase b = {0};
+	const SiftPreaggIndexSpec *sp = NULL;
+
+	if (!derived->rd_index->indisvalid || sift_derived_kind(derived->rd_rel->relam) != SIFT_AM_PREAGG ||
+		sift_index_quarantined(derived) ||
+		!predicate_implied_by(RelationGetIndexPredicate(derived), (List *) fact_quals, false))
+	{
+		if (sift_index_quarantined(derived))
+			sift_quarantine_planned(derived);
+		return false;
+	}
+	if (base == heap || (base->rd_index->indisvalid && base->rd_index->indisready && !sift_col_rel(base)->stale))
+		b = sift_derived_base_of(heap, derived, base, sift_f2_store_open(base));
+	if (b.rel != NULL)
+		sp = sift_preagg_index_prepare(heap, derived, &b, false);
+	if (sp == NULL || (group_leaf >= 0 && sp->group_leaf != group_leaf))
+		return false;
+	if (binding != NULL)
+		*binding = b;
+	if (spec != NULL)
+		*spec = sp;
+	return true;
+}
+
+bool
 sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals, int group_leaf)
 {
 	Relation    derived;
@@ -188,20 +217,7 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	derived = sift_try_index_open_nowait(indexoid, AccessShareLock, NULL);
 	if (derived == NULL)
 		return false;
-	if (!derived->rd_index->indisvalid || sift_derived_kind(derived->rd_rel->relam) != SIFT_AM_PREAGG ||
-		sift_index_quarantined(derived) ||
-		!predicate_implied_by(RelationGetIndexPredicate(derived), (List *) fact_quals, false))
-	{
-		if (sift_index_quarantined(derived))
-			sift_quarantine_planned(derived);
-		index_close(derived, AccessShareLock);
-		return false;
-	}
-	if (base == heap || (base->rd_index->indisvalid && base->rd_index->indisready && !sift_col_rel(base)->stale))
-		binding = sift_derived_base_of(heap, derived, base, sift_f2_store_open(base));
-	if (binding.rel != NULL)
-		spec = sift_preagg_index_prepare(heap, derived, &binding, false);
-	if (spec == NULL || (group_leaf >= 0 && spec->group_leaf != group_leaf))
+	if (!sift_preagg_stored_can_open(heap, base, derived, fact_quals, group_leaf, &binding, &spec))
 	{
 		index_close(derived, AccessShareLock);
 		return false;
