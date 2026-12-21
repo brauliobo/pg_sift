@@ -591,8 +591,28 @@ begin_granule(SiftF2Pull *p)
 
 			sift_col_delta_patches_all(&it, p->gm);
 			while ((de = sift_col_delta_patch_next(&it)) != NULL)
-				if (de->row_ordinal < p->n)
+			{
+				if (de->row_ordinal >= p->n)
+					continue;
+				bool		touches = (de->flags & SIFT_CDCOL_GROUP_REPLACE) != 0;
+
+				for (int g = 0; !touches && g < p->spec.ngroups; g++)
+				{
+					const int16 gl = p->spec.group[g].leaf;
+
+					if (gl >= 0 && de->attnum == gl + 1)
+						touches = true;
+					for (int c = 0; !touches && c < p->spec.group[g].nchild; c++)
+					{
+						const int16 cl = p->spec.group[g].child[c].leaf;
+
+						if (cl >= 0 && de->attnum == cl + 1)
+							touches = true;
+					}
+				}
+				if (touches)
 					p->poison[de->row_ordinal >> 6] |= UINT64CONST(1) << (de->row_ordinal & 63);
+			}
 		}
 	}
 	elems = elems_ruled_out(p);
