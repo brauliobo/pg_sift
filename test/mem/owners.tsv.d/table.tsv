@@ -215,17 +215,19 @@ table/f2/col_delta/fold.c	allocate callback	fold_commit
 table/f2/col_delta/fold.c	allocate loop	trail_extents
 table/f2/col_delta/fold.c	allocate loop*3	place_rows
 table/f2/col_delta/fold.c	allocate*2 loop	trail_finish
-table/f2/col_delta/fold.c	allocate*3	fold_group_cell_cb
 table/f2/col_delta/fold.c	allocate*4 callback	fold_open
-table/f2/col_delta/fold.c	allocate*5	fold_put_xpay
 table/f2/col_delta/fold.c	callback	fold_finish fold_folds_granule fold_folds_part fold_prepare trail_page
 table/f2/col_delta/fold.c	callback loop	fold_apply fold_row_tids
-table/f2/col_delta/fold.c	loop	flat_blocks note_rec_leaves part_scale place_hashed placed_twice prepared_holds trail_same_prefix trail_summarize
-table/f2/col_delta/fold.c	loop*2	fold_finish_resized_pcol survey
+table/f2/col_delta/fold.c	loop	flat_blocks note_rec_leaves part_scale placed_twice prepared_holds trail_same_prefix trail_summarize
+table/f2/col_delta/fold.c	loop*2	survey
+table/f2/col_delta/fold_group.c	allocate*3	fold_group_cell_cb
+table/f2/col_delta/fold_group.c	allocate*5	fold_put_xpay
+table/f2/col_delta/fold_group.c	loop*2	fold_finish_resized_pcol
 table/f2/col_delta/fold_idx.c	allocate loop	sift_col_delta_patch_widened
 table/f2/col_delta/fold_idx.c	allocate*2 loop	fold_bit_set sift_col_delta_fold_idx_add
 table/f2/col_delta/fold_idx.c	allocate*6 loop	sift_col_delta_fold_idx_new
 table/f2/col_delta/fold_idx.c	loop*3	sift_col_delta_fold_idx_gran
+table/f2/col_delta/fold_place.c	loop	sift_col_delta_fold_place_hashed
 table/f2/col_delta/foreign.c	allocate	log_open
 table/f2/col_delta/foreign.c	allocate loop	log_merge
 table/f2/col_delta/foreign.c	allocate loop*2	sift_col_delta_foreign_writers

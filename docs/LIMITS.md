@@ -234,7 +234,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `6da7240a58ebe81a01b0a285064038e5ca9fa301d873f1745e0d466897267801`.
+Schema 1, `52514fe3d35734dd744907f99f1f231235abde0012e35c77e35744c963d4e0e8`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -681,7 +681,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.inputs` | `directory_format.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/dir.c@format_dir_page_gen` | `col_derived/inputs` |
 | `col.derived.inputs` | `directory_widen.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/dir.h@sift_cddir_widen` | `col_derived/inputs` |
 | `col.derived.inputs` | `ensure_inputs.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/tail.c@sift_plan_ensure_inputs` | `col_derived/inputs` |
-| `col.derived.inputs` | `mark_inputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/spec.c@mark_inputs` | `col_derived/inputs` |
+| `col.derived.inputs` | `mark_inputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/spec_inputs.c@sift_preagg_spec_mark_inputs` | `col_derived/inputs` |
 | `col.derived.inputs` | `scope_attrs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/cfg.c@sift_f2s_index_attrs` | `col_derived/inputs` |
 | `col.derived.inputs` | `scope_delta_only.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/cur.c@sift_f2s_delta_only` | `col_derived/inputs` |
 | `col.derived.inputs` | `source_current.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_index_source_current` | `col_derived/inputs` |

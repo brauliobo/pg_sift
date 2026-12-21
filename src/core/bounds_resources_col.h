@@ -165,7 +165,7 @@
 	X(col_derived_inputs_directory_format_visits, col_derived_inputs, count, observed, sum, visit, "directory_format.visits", NULL, "report", "table/f2/col_delta/dir.c@format_dir_page_gen", "") \
 	X(col_derived_inputs_directory_widen_visits, col_derived_inputs, count, observed, sum, visit, "directory_widen.visits", NULL, "report", "table/f2/col_delta/dir.h@sift_cddir_widen", "") \
 	X(col_derived_inputs_ensure_inputs_visits, col_derived_inputs, count, observed, sum, visit, "ensure_inputs.visits", NULL, "report", "core/f2/manifest/tail.c@sift_plan_ensure_inputs", "") \
-	X(col_derived_inputs_mark_inputs_visits, col_derived_inputs, count, observed, sum, visit, "mark_inputs.visits", NULL, "report", "col/f2/preagg/spec.c@mark_inputs", "") \
+	X(col_derived_inputs_mark_inputs_visits, col_derived_inputs, count, observed, sum, visit, "mark_inputs.visits", NULL, "report", "col/f2/preagg/spec_inputs.c@sift_preagg_spec_mark_inputs", "") \
 	X(col_derived_inputs_scope_attrs_visits, col_derived_inputs, count, observed, sum, visit, "scope_attrs.visits", NULL, "report", "col/f2/scope/cfg.c@sift_f2s_index_attrs", "") \
 	X(col_derived_inputs_scope_delta_only_visits, col_derived_inputs, count, observed, sum, visit, "scope_delta_only.visits", NULL, "report", "col/f2/scope/cur.c@sift_f2s_delta_only", "") \
 	X(col_derived_inputs_source_current_visits, col_derived_inputs, count, observed, sum, visit, "source_current.visits", NULL, "report", "col/f2/preagg/am.c@sift_preagg_index_source_current", "") \
