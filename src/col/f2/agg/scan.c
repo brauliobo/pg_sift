@@ -392,6 +392,59 @@ setup_spec(AggScan *s, const int *first)
 	}
 }
 
+static int
+col_slots(const AggScan *s, const int *first, const SiftAggCol *c)
+{
+	if (!reads_fact(c) || sourceless(s, c))
+		return 0;
+	if (c->jmember > 0)
+		return 3;
+	if (s->is_table || c->jleaf > 0)
+		return 1;
+	if (c->attno > 0 && first[c->attno - 1] >= 0)
+		return sift_col_def_value_lanes(&s->defs[first[c->attno - 1]]);
+	return 1;
+}
+
+static int
+planned_col_slots(const AggScan *s, const int *first)
+{
+	const SiftAggSpec *spec = s->spec;
+	const SiftAggExt *x = spec->ext;
+	const int	nvec = sift_agg_spec_nvec(spec);
+	int			n = 0;
+
+	for (int i = 0; i < spec->nkeys; i++)
+		n += col_slots(s, first, &spec->key[i]);
+	for (int v = 0; v < nvec; v++)
+		if (sift_agg_vec_col(spec, v) != NULL)
+			n += col_slots(s, first, sift_agg_vec_col(spec, v));
+	if (spec->scope_weights != NULL)
+		n += col_slots(s, first, &spec->scope_weights->col);
+	for (int k = 0; k < spec->nderive; k++)
+	{
+		if (!sift_agg_pgexpr_sourceless(spec, &spec->derive[k]))
+			n += col_slots(s, first, &spec->derive[k].src);
+		for (int i = 0; i < spec->derive[k].ncond; i++)
+			n += col_slots(s, first, &spec->derive[k].cond[i]);
+	}
+	n += sift_agg_spec_pg_inputs(spec) * SIFT_COL_MAX_LANES;
+	for (int d = 0; x != NULL && d < x->ndims; d++)
+		for (int k = 0; k < x->dim[d].nkeys; k++)
+			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
+			{
+				const SiftAggCol key = sift_agg_xdim_key_col(&x->dim[d], k);
+
+				n += col_slots(s, first, &key);
+			}
+	for (int i = 0; x != NULL && i < x->nrcol; i++)
+		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].derive == 0)
+			n += col_slots(s, first, &x->rcol[i]);
+	if (spec->vqual != NIL)
+		n += SIFT_AGG_MAX_COLS;
+	return Max(n, 1);
+}
+
 void
 sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, SiftAggStarRun *star)
 {
@@ -404,7 +457,7 @@ sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, Sif
 	old = MemoryContextSwitchTo(s->cx);
 	s->defs = defs; s->star = star; s->grans0 = s->stats != NULL ? s->stats->grans : 0;
 	s->first = first;
-	s->cols = palloc0((spec->nkeys + nvec + (spec->scope_weights != NULL) + spec->nderive * (1 + SIFT_AGG_MAX_CASE) + sift_agg_spec_pg_inputs(spec) + (x != NULL ? x->ndims * SIFT_STAR_MAX_KEYS + x->nrcol : 0) + (spec->vqual != NIL ? SIFT_AGG_MAX_COLS : 0)) * SIFT_COL_MAX_LANES * sizeof(AggCol));
+	s->cols = palloc0(planned_col_slots(s, first) * sizeof(AggCol));
 	s->keyvec = palloc0(Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	s->argvec = palloc0(Max(nvec, 1) * sizeof(SiftVec *));
 	setup_spec(s, first);
