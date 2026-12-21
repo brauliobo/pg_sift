@@ -748,3 +748,78 @@ sift_progress_notice(const ProgressRow *r, const char *name, TimestampTz since, 
 								sift_fmt_bytes(amount, sizeof(amount), sum.bytes + r->prior_bytes),
 								sift_fmt_duration(elapsed, sizeof(elapsed), now - r->started))));
 }
+
+PG_FUNCTION_INFO_V1(sift_progress_rows);
+
+Datum
+sift_progress_rows(PG_FUNCTION_ARGS)
+{
+	sift_phase_visit(sift_resource_id(core_progress_read, progress_rows_visits, count));
+	InitMaterializedSRF(fcinfo, 0);
+	sift_progress_visit(sift_progress_legacy, fcinfo->resultinfo, NULL, NULL);
+	PG_RETURN_NULL();
+}
+
+#ifdef SIFT_TESTING
+#include "access/relation.h"
+#include "core/catname.h"
+
+PG_FUNCTION_INFO_V1(sift_test_progress_frames);
+
+Datum
+sift_test_progress_frames(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	SiftPhaseInputs in = sift_phase_inputs();
+	SiftResourceId id = sift_resource_id(agg_group_hash_admit, grant_bytes, bytes);
+	SiftProgressHandle stale, cur;
+	bool		idle, rejected;
+	int			ordinal;
+	uint64		before, seq;
+	int			count = PG_GETARG_INT32(1);
+
+	in.budget = sift_bound_value(8192);
+	in.shared = in.active = in.leader = sift_bound_value(0);
+	in.consumers = sift_bound_value(1);
+	if (count < 0 || count > PROGRESS_HISTORY + 1)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid progress frame count")));
+	sift_progress_test_state(&idle, NULL, NULL, NULL);
+	if (sift_test_progress_off || !idle)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						errmsg("progress reporting must be enabled and idle"),
+						errhint("Turn off sift.test_progress_off and finish any active operation.")));
+	sift_progress_build(rel, rel, "scan");
+	sift_progress_test_state(NULL, &stale, NULL, NULL);
+	sift_progress_build_end();
+	sift_progress_build(rel, rel, "scan");
+	sift_progress_attach(stale, 1);
+	sift_progress_test_state(NULL, &cur, &ordinal, NULL);
+	rejected = ordinal == 0 && cur.slot == stale.slot && cur.generation != stale.generation;
+	sift_progress_detach();
+	sift_progress_build_rows(7);
+	sift_progress_test_state(NULL, NULL, NULL, &before);
+
+	for (int page = 0; page < 63; page++) sift_progress_page();
+	sift_progress_test_state(NULL, NULL, NULL, &seq);
+	rejected &= seq == before;
+	sift_progress_page();
+	sift_progress_test_state(NULL, NULL, NULL, &seq);
+	rejected &= seq == before + 1;
+	sift_progress_inputs(SIFT_PHASE_COUNT, 4095);
+	sift_progress_test_state(NULL, NULL, NULL, &seq);
+	rejected &= seq == before + 1;
+	sift_progress_inputs(SIFT_PHASE_COUNT, 1);
+	sift_progress_test_state(NULL, NULL, NULL, &seq);
+	rejected &= seq == before + 2;
+	for (int i = 0; i < count; i++) {
+		sift_progress_enter(rel, SIFT_PHASE_agg_group_hash_admit, &in);
+		sift_progress_reservation(id, 8000, i ? 8193 : 8192);
+		sift_progress_reservation(id, 0, 0);
+		sift_progress_end(true);
+	}
+	sift_progress_build_rows(9);
+	sift_progress_build_end();
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_BOOL(rejected);
+}
+#endif

@@ -130,5 +130,8 @@ extern void sift_progress_legacy(const ProgressRow *row, void *arg);
 extern void sift_progress_notice(const ProgressRow *row, const char *name, TimestampTz since, const char *next);
 extern const ProgressHistory *sift_progress_last(void);
 extern void sift_progress_visit(void (*visit) (const ProgressRow *, void *), void *arg, uint64 *loss, TimestampTz *epoch);
+#ifdef SIFT_TESTING
+extern void sift_progress_test_state(bool *idle, SiftProgressHandle *handle, int *ordinal, uint64 *seq);
+#endif
 
 #endif

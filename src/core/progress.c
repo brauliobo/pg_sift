@@ -943,70 +943,13 @@ sift_progress_finish(MemoryContext cx)
 	return NULL;
 }
 
-PG_FUNCTION_INFO_V1(sift_progress_rows);
-
-Datum
-sift_progress_rows(PG_FUNCTION_ARGS)
-{
-	sift_phase_visit(sift_resource_id(core_progress_read, progress_rows_visits, count));
-	InitMaterializedSRF(fcinfo, 0);
-	sift_progress_visit(sift_progress_legacy, fcinfo->resultinfo, NULL, NULL);
-	PG_RETURN_NULL();
-}
-
 #ifdef SIFT_TESTING
-#include "access/relation.h"
-#include "core/catname.h"
-
-PG_FUNCTION_INFO_V1(sift_test_progress_frames);
-
-Datum
-sift_test_progress_frames(PG_FUNCTION_ARGS)
+void
+sift_progress_test_state(bool *idle, SiftProgressHandle *handle, int *ordinal, uint64 *seq)
 {
-	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
-	SiftPhaseInputs in = sift_phase_inputs();
-	SiftResourceId id = sift_resource_id(agg_group_hash_admit, grant_bytes, bytes);
-	SiftProgressHandle stale;
-	bool		rejected;
-	int			count = PG_GETARG_INT32(1);
-
-	in.budget = sift_bound_value(8192);
-	in.shared = in.active = in.leader = sift_bound_value(0);
-	in.consumers = sift_bound_value(1);
-	if (count < 0 || count > PROGRESS_HISTORY + 1)
-		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid progress frame count")));
-	if (sift_test_progress_off || depth)
-		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-						errmsg("progress reporting must be enabled and idle"),
-						errhint("Turn off sift.test_progress_off and finish any active operation.")));
-	sift_progress_build(rel, rel, "scan");
-	stale = active->row.handle;
-	sift_progress_build_end();
-	sift_progress_build(rel, rel, "scan");
-	sift_progress_attach(stale, 1);
-	rejected = active->ordinal == 0 && active->row.handle.slot == stale.slot &&
-		active->row.handle.generation != stale.generation;
-	sift_progress_detach();
-	sift_progress_build_rows(7);
-	uint64		before = active->sample->seq;
-
-	for (int page = 0; page < 63; page++) sift_progress_page();
-	rejected &= active->sample->seq == before;
-	sift_progress_page();
-	rejected &= active->sample->seq == before + 1;
-	sift_progress_inputs(SIFT_PHASE_COUNT, 4095);
-	rejected &= active->sample->seq == before + 1;
-	sift_progress_inputs(SIFT_PHASE_COUNT, 1);
-	rejected &= active->sample->seq == before + 2;
-	for (int i = 0; i < count; i++) {
-		sift_progress_enter(rel, SIFT_PHASE_agg_group_hash_admit, &in);
-		sift_progress_reservation(id, 8000, i ? 8193 : 8192);
-		sift_progress_reservation(id, 0, 0);
-		sift_progress_end(true);
-	}
-	sift_progress_build_rows(9);
-	sift_progress_build_end();
-	relation_close(rel, AccessShareLock);
-	PG_RETURN_BOOL(rejected);
+	if (idle) *idle = (depth == 0);
+	if (handle) *handle = active ? active->row.handle : (SiftProgressHandle) {0};
+	if (ordinal) *ordinal = active ? active->ordinal : 0;
+	if (seq) *seq = (active && active->sample) ? active->sample->seq : 0;
 }
 #endif

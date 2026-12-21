@@ -55,6 +55,9 @@ extern double sift_agg_card_shape_prune(PlannerInfo *root, RelOptInfo *rel, cons
  */
 extern double *sift_agg_card_undecided(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view);
 extern double sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, double rows);
+extern double sift_agg_card_mixed_groups(PlannerInfo *root, const List *group_exprs, double *d, double rows);
+extern bool sift_agg_card_ndistinct_stats(const RelOptInfo *rel);
+extern bool sift_agg_card_leaf_value(Oid typid, Datum d, int64 *out);
 
 /* agg/cost/cost.c: the rows of a relation from the statistics of its index (when trusted), the groups of its keys, and the cost of the aggregate scan */
 extern double sift_agg_preagg_answered(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec);
