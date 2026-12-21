@@ -752,6 +752,8 @@ wrap_chunk(StringInfo body, int alg, SiftChunkRef *ref, bool probe, bool deep)
 	{
 		clen = sift_colz_compress(alg, 0, body->data, 512, buf, cap);
 		if (clen == 0 || clen > 512 - 512 / 4)
+			clen = sift_colz_compress(alg, 0, body->data + body->len - 512, 512, buf, cap);
+		if (clen == 0 || clen > 512 - 512 / 4)
 		{
 			sift_free(buf);
 			return;

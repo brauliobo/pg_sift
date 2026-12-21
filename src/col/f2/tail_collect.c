@@ -115,7 +115,7 @@ add_part(Relation rel, Tail *t, const SiftPartitionEntry *e, const SiftPartDesc 
 	MemoryContextSwitchTo(old);
 	if (!admit_holder(t, p, 0))
 		return false;
-	tail_add(rel, t, TAIL_PART, (TailItem) {.entry = e,.packed = packed,.gen = d->part_gen}, ext, n, m);
+	tail_add(rel, t, TAIL_PART, (TailItem) {.entry = e,.packed = packed,.level = d->level,.gen = d->part_gen}, ext, n, m);
 	MemoryContextReset(t->scan);
 	return true;
 }

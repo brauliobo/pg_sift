@@ -103,7 +103,7 @@ sink_slot_rb(Sink *s, int b)
 int			sift_test_compact_delete = 0;
 #endif
 
-static SiftPartDesc write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags);
+static SiftPartDesc write_side(Sink *s, SiftEpochSinkSlot *slot, uint16 out_level, uint32 flags);
 
 static void
 join_open(Sink *s, int b)
@@ -148,14 +148,14 @@ sink_output(Sink *s, int b, SiftPartDesc d)
 
 /* At the last level, a budget cut is consolidated even if it compresses to a small part. */
 static void
-sink_flush(Sink *s, int b, bool whole)
+sink_flush_level(Sink *s, int b, bool whole, uint16 out_level)
 {
 	SiftEpochSinkSlot *sl = &s->es.items[b];
 	MemoryContext scratch = sift_mem_allocset_create(s->cx, "sift compact output");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	uint32		flags = (s->split ? sift_epoch_part_flag(s->cut, sl->epoch_id) : 0) |
-		(whole && s->out_level >= SIFT_MAX_PART_LEVEL ? SIFT_PART_FLAG_BUILT : 0);
-	SiftPartDesc d = write_side(s, sl, flags);
+		(whole && out_level >= SIFT_MAX_PART_LEVEL ? SIFT_PART_FLAG_BUILT : 0);
+	SiftPartDesc d = write_side(s, sl, out_level, flags);
 	Size		freed = MemoryContextMemAllocated(sl->rb->cx, true) + MemoryContextMemAllocated(scratch, true);
 
 	MemoryContextSwitchTo(old);
@@ -166,6 +166,12 @@ sink_flush(Sink *s, int b, bool whole)
 	sift_mem_release_os(freed);
 	sift_f2_pace_pay();
 	sink_output(s, b, d);
+}
+
+static void
+sink_flush(Sink *s, int b, bool whole)
+{
+	sink_flush_level(s, b, whole, s->out_level);
 }
 
 static bool side_at_cap(const SiftRowBuf *rb, int extra_rows) { return rb != NULL && rb->n > 0 && sift_rowbuf_at_cap(rb, extra_rows); }
@@ -437,12 +443,12 @@ add_part_rows(Relation rel, SiftCompactIn *in, Sink *sink, const SiftCodeMap *co
 }
 
 static SiftPartDesc
-write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
+write_side(Sink *s, SiftEpochSinkSlot *slot, uint16 out_level, uint32 flags)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, write_side_visits, count));
 	SiftRowBuf *rb = slot->rb;
 	SiftColIn  *cols = palloc_array(SiftColIn, Max(s->spec->ncols, 1));
-	SiftCompressTier out_tier = s->out_level >= SIFT_MAX_PART_LEVEL ? SIFT_TIER_COLD_L2 : SIFT_TIER_WARM_L1;
+	SiftCompressTier out_tier = out_level >= SIFT_MAX_PART_LEVEL ? SIFT_TIER_COLD_L2 : SIFT_TIER_WARM_L1;
 	uint64		gen = sift_manifest_new_gen(s->rel, 1);
 	SiftPartDesc d;
 	SiftRows	r;
@@ -480,7 +486,7 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 		else if (s->draft->inline_ok) r.transform_event = sift_transform_capture_inline_full(s->draft, s->cx, s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, s->granules_preserved, gen, (uint64) rb->n, &r.transform_event_len);
 		r.granule_state = s->draft != NULL || r.compact_lineage != NULL ? sift_compact_granule_state_build(s->rel, s->src_descs, s->src_ngranules, s->src_ngens, s->fold, &r.granule_state_len) : NULL;
 	}
-	d = sift_part_write_rows(s->rel, s->part_id, gen, s->out_level, out_tier, &r);
+	d = sift_part_write_rows(s->rel, s->part_id, gen, out_level, out_tier, &r);
 	if (!s->any_unsettled && (s->single_out || (s->source_rows > 0 && (uint64) rb->n == s->source_rows)) && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL && s->draft != NULL && !s->draft->populated)
 	{ MemoryContext prev = MemoryContextSwitchTo(s->cx); sift_transform_draft_capture_full(s->draft, s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, s->granules_preserved, &d, (uint64) rb->n); sift_corr_row_attach_draft(s->draft, s->corr_buf); MemoryContextSwitchTo(prev); }
 	s->res->new_gen = s->res->new_gen == 0 ? gen : s->res->new_gen;
@@ -628,10 +634,36 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 			sift_mem_delete_release(c->cx);
 	}
 	MemoryContextDelete(granule_cx);
-	{ int live_b = 0; for (int b = 0; b < sink.es.nbuckets; b++) live_b += (sink.es.items[b].rb != NULL && sink.es.items[b].rb->n > 0); sink.single_out = (sink.nout == 0 && live_b == 1); }
+	int64		max_ep = PG_INT64_MIN;
+	bool		promote_closed = false;
+
+	{
+		int			live_b = 0;
+
+		for (int b = 0; b < sink.es.nbuckets; b++)
+		{
+			if (sink.es.items[b].rb != NULL && sink.es.items[b].rb->n > 0)
+			{
+				live_b++;
+				if (sink.split && sink.cut->epoch_kind != SIFT_EPOCH_NONE &&
+					sink.nout == 0 && sink.out_level < SIFT_MAX_PART_LEVEL && sink.bounds_hold)
+				{
+					if (!promote_closed || sink.es.items[b].epoch_id > max_ep)
+						max_ep = sink.es.items[b].epoch_id;
+					promote_closed = true;
+				}
+			}
+		}
+		sink.single_out = (sink.nout == 0 && live_b == 1);
+	}
 	for (int b = 0; b < sink.es.nbuckets; b++)
 	{
-		if (sink.es.items[b].rb != NULL && sink.es.items[b].rb->n > 0) sink_flush(&sink, b, true);
+		if (sink.es.items[b].rb != NULL && sink.es.items[b].rb->n > 0)
+		{
+			uint16		lvl = promote_closed && sink.es.items[b].epoch_id < max_ep ? SIFT_MAX_PART_LEVEL : sink.out_level;
+
+			sink_flush_level(&sink, b, true, lvl);
+		}
 		if (sink.es.items[b].rb != NULL) sift_rowbuf_free(sink.es.items[b].rb);
 		sink.es.items[b].rb = NULL;
 	}

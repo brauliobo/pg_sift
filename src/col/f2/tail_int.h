@@ -15,6 +15,7 @@ typedef struct TailItem
 {
 	const SiftPartitionEntry *entry;	/* TAIL_PART */
 	bool		packed;
+	uint16		level;			/* TAIL_PART */
 	uint64		gen;			/* TAIL_PART, TAIL_SCOPE, TAIL_SCOPE_CHUNK */
 	int			scope_ord;		/* TAIL_SCOPE */
 	BlockNumber scope_header;	/* TAIL_SCOPE, TAIL_SCOPE_CHUNK */

@@ -698,7 +698,15 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 		}
 		within &= !sift_maint_step_spent(sift_f2_step_budget());
 		if (here && within)
-			(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, mode != SIFT_F2_VACUUM_MERGE_ALL && scopes_refreshed > 0, false, pass_gen_floor, NULL);
+		{
+			SiftColMetaPageData cur_meta = sift_col_meta_read(rel);
+			const bool	append_work = mode != SIFT_F2_VACUUM_MERGE_ALL && stats->tuples_removed == 0 &&
+				meta_before.total_dead == 0 &&
+				(written > 0 || ((cur_meta.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 && cur_meta.total_l0 > 0));
+
+			if (!append_work)
+				(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, mode != SIFT_F2_VACUUM_MERGE_ALL && scopes_refreshed > 0, false, pass_gen_floor, NULL);
+		}
 		if (here)
 		{
 			vac_owed = sift_vacuum_owes(info, owed_tail, NULL);
