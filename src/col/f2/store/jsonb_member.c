@@ -538,6 +538,8 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 	bool		covered;
 	MemoryContext cx;
 
+	if (!RecoveryInProgress() && sift_stage_has_pending(rel))
+		sift_stage_flush(rel);
 	if (sift_stage_has_pending(rel))
 		return false;
 	store = is_table || limit != NULL ? sift_f2_store_open(rel) : NULL;
