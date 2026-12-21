@@ -203,6 +203,7 @@ TESTING_REGRESS += col/f2/preagg_proj_scale
 TESTING_REGRESS += col/f2/preagg_repeated_distinct_delete
 TESTING_REGRESS += col/f2/preagg_selective_map_read
 TESTING_REGRESS += col/f2/preagg_skip_proj_limits
+TESTING_REGRESS += col/f2/preagg_slab_filter
 TESTING_REGRESS += col/f2/preagg_sliced_payload_accounting
 TESTING_REGRESS += col/f2/preagg_table_par
 TESTING_REGRESS += col/f2/prepare_inval

@@ -37,4 +37,11 @@ extern const SiftPlanSnapshot *sift_f2_parallel_view(Relation rel, SiftF2Store *
 /* The part of a slab descriptor, made in CurrentMemoryContext: the rows the view read, or the d->nrows a read again finds (an ERROR when it finds others) */
 extern SiftPart *sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
 
+/* Open any descriptor yielded by sift_f2_slab_view: slab via sift_f2_slab_part, otherwise sift_part_open_desc (which also handles remote parts). */
+static inline SiftPart *
+sift_f2_view_part_open(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
+{
+	return sift_f2_slab_desc(d) ? sift_f2_slab_part(rel, store, d, part_id) : sift_part_open_desc(rel, d, part_id);
+}
+
 #endif							/* SIFT_F2_SLAB_VIEW_H */

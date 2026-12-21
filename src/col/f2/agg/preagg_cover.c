@@ -74,7 +74,7 @@ sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, const struc
 			continue;
 		MemoryContextReset(scratch);
 		old = MemoryContextSwitchTo(scratch);
-		part = sift_part_open_desc(base, desc, SIFT_PART_ID_ANY);
+		part = sift_f2_view_part_open(base, heap == base ? sift_f2_store_open(base) : NULL, desc, SIFT_PART_ID_ANY);
 		MemoryContextSwitchTo(old);
 		offer = (SiftF2GranOffer) {.rel = base,.part = part,.desc = desc,.schema = schema,
 			.g = 0,.gd = NULL,.dead = NULL,.patch = part_cd != 0 ? &cd_filter : NULL,

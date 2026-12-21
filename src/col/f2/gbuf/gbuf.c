@@ -332,7 +332,7 @@ pin_build(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_i
 	pin->part_gen = d->part_gen;
 	pin->part_id = part_id;
 	pin->cx = cx;
-	pin->part = sift_f2_slab_desc(d) ? sift_f2_slab_part(rel, store, d, part_id) : sift_part_open_desc(rel, d, part_id);
+	pin->part = sift_f2_view_part_open(rel, store, d, part_id);
 	pin->part->pin = pin;
 	pin->gdir = sift_part_granule_dir(rel, pin->part);
 	pin->col_map = store->host->build_col_map != NULL ? store->host->build_col_map(store, rel, pin->part, cx) : NULL;

@@ -493,7 +493,7 @@ sift_agg_preagg_residual_frac(const SiftAggPreagg *pa, Relation heap, Relation b
 
 			if (desc->ngranules == 0 || desc->header_blk == InvalidBlockNumber)
 				continue;
-			part = sift_part_open_desc(base, desc, SIFT_PART_ID_ANY);
+			part = sift_f2_view_part_open(base, store, desc, plan->partitions[p].part_id);
 			if (part == NULL)
 				continue;
 			zs = sift_part_section(part, SEC_ZONES);
