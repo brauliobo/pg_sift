@@ -804,7 +804,7 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 			if (complete)
 			{
 				(void) sift_lookup_raw_add(b->raw_cube, g, cols, adict, nrows, selected, gbytes);
-				if (sift_lookup_raw_used(b->raw_cube) > Max(b->base_bytes * 2, UINT64_C(256) << 10))
+				if (sift_lookup_raw_used(b->raw_cube) > b->raw_cap)
 					sift_lookup_raw_abort(b->raw_cube);
 			}
 			else
