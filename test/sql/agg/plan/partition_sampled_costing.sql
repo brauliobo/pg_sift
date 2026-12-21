@@ -2,9 +2,9 @@
 -- index is quarantined, keeps every answer of the plan without the extension. A generic plan whose parameters keep no partition opens none and answers as SQL does over no row: one row of
 -- an aggregate without groups, no row of one with them, serial or parallel; a join that keeps the rows of its dimension opens the first partition, whose quals pass no row. = ANY of a
 -- parameter is priced for the share of partitions its elements keep. Partitions of skewed sizes priced by three of them cost what they cost one by one.
+SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
-SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
