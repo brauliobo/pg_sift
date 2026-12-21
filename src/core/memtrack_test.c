@@ -402,8 +402,11 @@ sift_memtrack_note(SiftMemTracker *t, Size used)
 	MemMark    *m = mark_of(t->name);
 
 	m->checks++;
-	m->peak = Max(m->peak, used);
-	m->budget = t->budget;
+	if (used >= m->peak)
+	{
+		m->peak = used;
+		m->budget = t->budget;
+	}
 	if (sift_test_mem_kinds)
 		tree_note(m, t->root_cx, used);
 	if (sift_test_mem_trace)
