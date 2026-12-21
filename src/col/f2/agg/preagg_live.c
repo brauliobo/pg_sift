@@ -790,7 +790,8 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 		for (int d = 0; d < cd->ndims; d++)
 			if (cd->dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE)
 				derived_dim = true;
-		if (!filter_pred_dead_rows(stored, o, rows, &n, &pred_ok))
+		if (!filter_pred_dead_rows(stored, o, rows, &n, &pred_ok) ||
+			!filter_pred_dead_rows(stored, o, append_rows, &nappend, &pred_ok))
 			return false;
 		if (n == 0 && nappend == 0)
 			return true;
@@ -799,7 +800,7 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 			.live_enabled = stored == NULL || (stored->live && pred_ok),
 			.has_dv_delta = true,
 			.baseline_valid = true,
-			.delta_bounded = !derived_dim && sift_preagg_delta_ok(o->gd->nrows, n) && o->phys == NULL
+			.delta_bounded = !derived_dim && sift_preagg_delta_ok(o->gd->nrows, Max(n, nappend)) && o->phys == NULL
 		});
 		if (cov != SIFT_COV_CORRECT)
 			return false;
