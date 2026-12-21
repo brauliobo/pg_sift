@@ -225,3 +225,4 @@ END;
 $$;
 
 DROP TABLE mem1, mem2, ents, facts CASCADE;
+DROP EXTENSION pg_sift;
