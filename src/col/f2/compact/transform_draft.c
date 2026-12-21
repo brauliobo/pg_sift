@@ -197,95 +197,8 @@ finalize_draft_concat_runs(SiftTransformDraft *d, uint32 n)
 	d->flags |= SIFT_XFORM_F_EXACT_RUNS;
 }
 
-void
-sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const SiftHybridCtx *hx,
-									const SiftHybridOutGran *grans, uint32 ng, uint64 nrows,
-									bool concat, const SiftCompactResult *res, const SiftPartDesc *out_desc)
-{
-	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, lineage_build_hybrid_visits, count));
-	const int	n = hx->ngens;
-	const int	nc = hx->spec->ncols;
-	SiftPartBuf dict_buf = {0},
-				code_buf = {0};
-	uint64		expected_live = 0;
-	bool		all_settled_ok = res->aborted_dropped == 0 && !hx->split;
-	bool		any_dv = false,
-				any_fold = false,
-				all_grans_mapped = ng > 0;
-
-	bool		want_dicts = false;
-
-	sift_transform_preagg_caps(hx->rel, &want_dicts, NULL);
-
-	sift_transform_draft_free(d);
-	if (n <= 0 || out_desc == NULL)
-		return;
-	d->populated = true;
-	d->part_id = hx->part_id;
-	d->flags = SIFT_XFORM_F_COMPLETE_SRC | SIFT_XFORM_F_COMPLETE_DST;
-	d->nsrc = (uint32) n;
-	d->nout = 1;
-	d->srcs = palloc0_array(SiftTransformPart, n);
-	d->outs = palloc0_array(SiftTransformPart, 1);
-	d->outs[0] = (SiftTransformPart) {
-		.gen = out_desc->part_gen, .rows = nrows, .ndead = out_desc->ndead, .ngranules = ng
-	};
-	for (int i = 0; i < n; i++)
-	{
-		bool		src_dict_id = want_dicts;
-
-		init_draft_src(&d->srcs[i], &hx->in[i].d, hx->in[i].ngranules, hx->fold,
-					   &expected_live, &all_settled_ok, &any_dv, &any_fold);
-		if (want_dicts)
-		{
-			SIFT_FIXED_WALK(cwalk, nc);
-			for (int c = 0; c < nc; c++)
-			{
-				SIFT_WALK_STEP(cwalk);
-				if (hx->spec->kinds[c] == SIFT_CELL_STR)
-				{
-					bool		id = hx->dp.map_identity[i * nc + c];
-
-					if (!id)
-						src_dict_id = false;
-					append_draft_dict(&dict_buf, &code_buf, (uint32) i, (uint16) c,
-									  hx->dp.code_map[i * nc + c], hx->dp.map_n[i * nc + c], id);
-				}
-			}
-		}
-		if (src_dict_id)
-			d->srcs[i].flags |= SIFT_XFORM_PART_DICT_IDENTITY;
-	}
-	if (all_settled_ok && nrows == expected_live)
-		d->flags |= SIFT_XFORM_F_WHOLE_UNION;
-	if (any_dv)
-		d->flags |= SIFT_XFORM_F_DV_EXCISED;
-	if (res->aborted_dropped > 0)
-		d->flags |= SIFT_XFORM_F_ABORTED_REMOVED;
-	finalize_draft_fold_state(d, hx->rel, hx->fold, &dict_buf, &code_buf, any_fold);
-	for (uint32 g = 0; g < ng; g++)
-		if (!grans[g].is_pass && !grans[g].has_lineage_src)
-		{
-			all_grans_mapped = false;
-			break;
-		}
-	if (all_grans_mapped)
-	{
-		coalesce_granule_runs(grans, ng, d->srcs, false, d);
-		d->flags |= SIFT_XFORM_F_EXACT_RUNS;
-	}
-	else if (concat && (d->flags & SIFT_XFORM_F_WHOLE_UNION))
-		finalize_draft_concat_runs(d, (uint32) n);
-	else if (ng > 0)
-	{
-		coalesce_granule_runs(grans, ng, d->srcs, true, d);
-		if (d->nruns > 0)
-			d->flags |= SIFT_XFORM_F_PARTIAL_RUNS;
-	}
-}
-
-static bool
-code_map_identity(const uint32 *map, uint32 n)
+bool
+sift_compact_code_map_is_identity(const uint32 *map, uint32 n)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, code_map_is_identity_visits, count));
 	if (map == NULL)
@@ -296,42 +209,44 @@ code_map_identity(const uint32 *map, uint32 n)
 	return true;
 }
 
-void
-sift_transform_draft_capture_full(SiftTransformDraft *d, Relation rel, const SiftPartSpec *spec,
-								  const SiftPartDesc *const *at, const uint32 *src_ngranules, int ngens,
-								  const SiftDictMerge *dm, void *fold, bool whole_parts, bool concat,
-								  const SiftPartDesc *out_desc, uint64 out_nrows)
+static void
+capture_draft_core(SiftTransformDraft *d, Relation rel, uint64 part_id, const SiftPartSpec *spec,
+				   const SiftPartDesc *const *descs, const uint32 *src_ngranules, int ngens,
+				   const SiftDictMerge *dm, const SiftHybridCtx *hx, void *fold,
+				   bool all_settled_ok, bool aborted_removed, bool concat,
+				   const SiftHybridOutGran *grans, uint32 ng,
+				   const SiftPartDesc *out_desc, uint64 out_nrows)
 {
-	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, lineage_build_full_visits, count));
 	const int	nc = spec->ncols;
 	SiftPartBuf dict_buf = {0},
 				code_buf = {0};
 	uint64		expected_live = 0;
-	bool		all_settled_ok = whole_parts;
 	bool		any_dv = false,
-				any_fold = false;
-
-	bool		want_dicts = false;
+				any_fold = false,
+				want_dicts = false;
 
 	sift_transform_preagg_caps(rel, &want_dicts, NULL);
-
 	sift_transform_draft_free(d);
 	if (ngens <= 0 || out_desc == NULL)
 		return;
 	d->populated = true;
+	d->part_id = part_id;
 	d->flags = SIFT_XFORM_F_COMPLETE_SRC | SIFT_XFORM_F_COMPLETE_DST;
 	d->nsrc = (uint32) ngens;
 	d->nout = 1;
 	d->srcs = palloc0_array(SiftTransformPart, ngens);
 	d->outs = palloc0_array(SiftTransformPart, 1);
 	d->outs[0] = (SiftTransformPart) {
-		.gen = out_desc->part_gen, .rows = out_nrows, .ndead = out_desc->ndead, .ngranules = out_desc->ngranules
+		.gen = out_desc->part_gen, .rows = out_nrows, .ndead = out_desc->ndead,
+		.ngranules = hx != NULL ? ng : out_desc->ngranules
 	};
 	for (int i = 0; i < ngens; i++)
 	{
+		const SiftPartDesc *sd = hx != NULL ? &hx->in[i].d : descs[i];
+		uint32		sng = hx != NULL ? hx->in[i].ngranules : src_ngranules[i];
 		bool		src_dict_id = want_dicts;
 
-		init_draft_src(&d->srcs[i], at[i], src_ngranules[i], fold,
+		init_draft_src(&d->srcs[i], sd, sng, fold,
 					   &expected_live, &all_settled_ok, &any_dv, &any_fold);
 		if (want_dicts)
 		{
@@ -339,10 +254,22 @@ sift_transform_draft_capture_full(SiftTransformDraft *d, Relation rel, const Sif
 			for (int c = 0; c < nc; c++)
 			{
 				SIFT_WALK_STEP(cwalk);
-				if (dm != NULL && dm->dict[c].n > 0)
+				if (hx != NULL)
+				{
+					if (spec->kinds[c] == SIFT_CELL_STR)
+					{
+						bool		id = hx->dp.map_identity[i * nc + c];
+
+						if (!id)
+							src_dict_id = false;
+						append_draft_dict(&dict_buf, &code_buf, (uint32) i, (uint16) c,
+										  hx->dp.code_map[i * nc + c], hx->dp.map_n[i * nc + c], id);
+					}
+				}
+				else if (dm != NULL && dm->dict[c].n > 0)
 				{
 					const SiftCodeMap *cm = &dm->map[i * dm->ncols + c];
-					bool		id = code_map_identity(cm->to, cm->n);
+					bool		id = sift_compact_code_map_is_identity(cm->to, cm->n);
 
 					if (!id)
 						src_dict_id = false;
@@ -362,9 +289,58 @@ sift_transform_draft_capture_full(SiftTransformDraft *d, Relation rel, const Sif
 		d->flags |= SIFT_XFORM_F_WHOLE_UNION;
 	if (any_dv)
 		d->flags |= SIFT_XFORM_F_DV_EXCISED;
+	if (aborted_removed)
+		d->flags |= SIFT_XFORM_F_ABORTED_REMOVED;
 	finalize_draft_fold_state(d, rel, fold, &dict_buf, &code_buf, any_fold);
+	if (grans != NULL)
+	{
+		bool		all_grans_mapped = ng > 0;
+
+		for (uint32 g = 0; g < ng; g++)
+			if (!grans[g].is_pass && !grans[g].has_lineage_src)
+			{
+				all_grans_mapped = false;
+				break;
+			}
+		if (all_grans_mapped)
+		{
+			coalesce_granule_runs(grans, ng, d->srcs, false, d);
+			d->flags |= SIFT_XFORM_F_EXACT_RUNS;
+			return;
+		}
+	}
 	if (concat && (d->flags & SIFT_XFORM_F_WHOLE_UNION))
 		finalize_draft_concat_runs(d, (uint32) ngens);
+	else if (grans != NULL && ng > 0)
+	{
+		coalesce_granule_runs(grans, ng, d->srcs, true, d);
+		if (d->nruns > 0)
+			d->flags |= SIFT_XFORM_F_PARTIAL_RUNS;
+	}
+}
+
+void
+sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const SiftHybridCtx *hx,
+									const SiftHybridOutGran *grans, uint32 ng, uint64 nrows,
+									bool concat, const SiftCompactResult *res, const SiftPartDesc *out_desc)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, lineage_build_hybrid_visits, count));
+	capture_draft_core(d, hx->rel, hx->part_id, hx->spec, NULL, NULL, hx->ngens,
+					   NULL, hx, hx->fold,
+					   res->aborted_dropped == 0 && !hx->split,
+					   res->aborted_dropped > 0, concat, grans, ng, out_desc, nrows);
+}
+
+void
+sift_transform_draft_capture_full(SiftTransformDraft *d, Relation rel, const SiftPartSpec *spec,
+								  const SiftPartDesc *const *at, const uint32 *src_ngranules, int ngens,
+								  const SiftDictMerge *dm, void *fold, bool whole_parts, bool concat,
+								  const SiftPartDesc *out_desc, uint64 out_nrows)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, lineage_build_full_visits, count));
+	capture_draft_core(d, rel, 0, spec, at, src_ngranules, ngens,
+					   dm, NULL, fold,
+					   whole_parts, !whole_parts, concat, NULL, 0, out_desc, out_nrows);
 }
 
 void *

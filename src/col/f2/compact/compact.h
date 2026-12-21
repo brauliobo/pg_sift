@@ -111,6 +111,26 @@ extern PGDLLIMPORT bool sift_compact_dict_remap;
 extern SiftDictMerge *sift_dict_merge_plan_from(Relation rel, uint32 part_id, const SiftPartDesc *const *at, SiftPart *const *opened, int nparts, const SiftPartSpec *spec,
 												 const bool *keep_strings, const SiftColRemap *const *remaps, Size max_bytes);
 
+struct SiftLineageFoldBuf;
+struct SiftExtVec;
+
+typedef struct SiftCompactRowFilter
+{
+	uint64	  **dead;
+	uint64	   *settled;		/* optional (full compaction keep_dead path) */
+	uint64		part_gen;
+	uint32		granule;
+	uint32		row0;
+	SiftXidHorizonCache *hc;
+	SiftCompactResult *res;
+	Relation	rel;
+	struct SiftExtVec *wide;
+	struct SiftLineageFoldBuf *fold_buf;	/* optional (full compaction) */
+	bool		keep_dead;
+} SiftCompactRowFilter;
+
+extern bool sift_compact_filter_row(SiftRowBuf *one, int r, void *arg);
+
 /* An input of a compaction opened in a context of its own that the caller deletes: of all the inputs only the one that is read is held */
 extern SiftPart *sift_compact_open_input(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext *cx);
 extern const SiftPartDicts *sift_compact_adopt_part_dicts(Relation rel, const SiftPartDesc *d, uint32 part_id, MemoryContext parent, MemoryContext *cx);

@@ -199,6 +199,44 @@ resolve_event_gmap(const SiftTransformEventView *ev, uint32 dst_idx,
 	return gmap;
 }
 
+static SiftCompactLineageSrc
+lineage_src_from_xform(const SiftTransformPart *sp, uint32 parent_flags)
+{
+	bool		dict_id = (sp->flags & SIFT_XFORM_PART_DICT_IDENTITY) != 0 &&
+		(parent_flags & SIFT_CLNG_SRC_DICT_IDENTITY) != 0;
+	bool		folded = (sp->flags & SIFT_XFORM_PART_FOLDED) != 0 ||
+		(parent_flags & SIFT_CLNG_SRC_FOLDED) != 0;
+
+	return (SiftCompactLineageSrc) {
+		.src_gen = sp->gen,
+		.dv_gen = sp->dv_gen,
+		.live_rows = sp->rows - Min(sp->rows, sp->ndead),
+		.ndead = (uint32) Min(sp->ndead, UINT32_MAX),
+		.ngranules = sp->ngranules,
+		.flags = (folded ? SIFT_CLNG_SRC_FOLDED : 0) |
+			(dict_id ? SIFT_CLNG_SRC_DICT_IDENTITY : 0)
+	};
+}
+
+static void
+apply_event_chain_flags(ResolvedChain *rc, const SiftTransformEventView *ev, bool initial)
+{
+	if (initial)
+	{
+		if (ev->hdr.flags & SIFT_XFORM_F_WHOLE_UNION)
+			rc->flags |= SIFT_CLNG_WHOLE_PARTS;
+	}
+	else if (!(ev->hdr.flags & SIFT_XFORM_F_WHOLE_UNION))
+		rc->flags &= ~SIFT_CLNG_WHOLE_PARTS;
+	if (ev->hdr.flags & SIFT_XFORM_F_DV_EXCISED)
+		rc->flags |= SIFT_CLNG_DV_EXCISED;
+	if (ev->hdr.flags & SIFT_XFORM_F_DELTA_FOLDED)
+	{
+		rc->flags |= SIFT_CLNG_DELTA_FOLDED;
+		extract_event_fold_state(ev, &rc->folded_att_bloom, &rc->folded_delta_gen);
+	}
+}
+
 static bool
 init_resolved_from_event(const SiftTransformEventView *ev, uint32 dst_idx, uint32 out_ngranules,
 						 uint64 out_nrows, ResolvedChain *rc)
@@ -214,28 +252,10 @@ init_resolved_from_event(const SiftTransformEventView *ev, uint32 dst_idx, uint3
 	rc->ngranules = out_ngranules;
 	for (uint32 i = 0; i < rc->nsrcs; i++)
 	{
-		const SiftTransformPart *sp = &ev->srcs[i];
-
-		rc->srcs[i] = (SiftCompactLineageSrc) {
-			.src_gen = sp->gen,
-			.dv_gen = sp->dv_gen,
-			.live_rows = sp->rows - Min(sp->rows, sp->ndead),
-			.ndead = (uint32) Min(sp->ndead, UINT32_MAX),
-			.ngranules = sp->ngranules,
-			.flags = ((sp->flags & SIFT_XFORM_PART_FOLDED) ? SIFT_CLNG_SRC_FOLDED : 0) |
-				((sp->flags & SIFT_XFORM_PART_DICT_IDENTITY) ? SIFT_CLNG_SRC_DICT_IDENTITY : 0)
-		};
+		rc->srcs[i] = lineage_src_from_xform(&ev->srcs[i], SIFT_CLNG_SRC_DICT_IDENTITY);
 		rc->src_seq[i] = ev->hdr.seq;
 	}
-	if (ev->hdr.flags & SIFT_XFORM_F_WHOLE_UNION)
-		rc->flags |= SIFT_CLNG_WHOLE_PARTS;
-	if (ev->hdr.flags & SIFT_XFORM_F_DV_EXCISED)
-		rc->flags |= SIFT_CLNG_DV_EXCISED;
-	if (ev->hdr.flags & SIFT_XFORM_F_DELTA_FOLDED)
-	{
-		rc->flags |= SIFT_CLNG_DELTA_FOLDED;
-		extract_event_fold_state(ev, &rc->folded_att_bloom, &rc->folded_delta_gen);
-	}
+	apply_event_chain_flags(rc, ev, true);
 	for (uint32 i = 0; i < ev->hdr.ndicts; i++)
 	{
 		const SiftTransformDict *de = &ev->dicts[i];
@@ -277,15 +297,7 @@ expand_one_hop(ResolvedChain *rc, uint32 si, const SiftTransformEventView *pev, 
 		if (pev_ng != rc->srcs[si].ngranules)
 			return false;
 	}
-	if (!(pev->hdr.flags & SIFT_XFORM_F_WHOLE_UNION))
-		rc->flags &= ~SIFT_CLNG_WHOLE_PARTS;
-	if (pev->hdr.flags & SIFT_XFORM_F_DV_EXCISED)
-		rc->flags |= SIFT_CLNG_DV_EXCISED;
-	if (pev->hdr.flags & SIFT_XFORM_F_DELTA_FOLDED)
-	{
-		rc->flags |= SIFT_CLNG_DELTA_FOLDED;
-		extract_event_fold_state(pev, &rc->folded_att_bloom, &rc->folded_delta_gen);
-	}
+	apply_event_chain_flags(rc, pev, false);
 
 	/* Rebuild source array with si replaced by pev->srcs[0..pnsrc-1] */
 	new_srcs = palloc0_array(SiftCompactLineageSrc, new_nsrcs);
@@ -297,19 +309,7 @@ expand_one_hop(ResolvedChain *rc, uint32 si, const SiftTransformEventView *pev, 
 	}
 	for (uint32 k = 0; k < pnsrc; k++)
 	{
-		const SiftTransformPart *sp = &pev->srcs[k];
-		bool		both_id = (sp->flags & SIFT_XFORM_PART_DICT_IDENTITY) &&
-			(rc->srcs[si].flags & SIFT_CLNG_SRC_DICT_IDENTITY);
-
-		new_srcs[si + k] = (SiftCompactLineageSrc) {
-			.src_gen = sp->gen,
-			.dv_gen = sp->dv_gen,
-			.live_rows = sp->rows - Min(sp->rows, sp->ndead),
-			.ndead = (uint32) Min(sp->ndead, UINT32_MAX),
-			.ngranules = sp->ngranules,
-			.flags = ((sp->flags & SIFT_XFORM_PART_FOLDED) || (rc->srcs[si].flags & SIFT_CLNG_SRC_FOLDED) ? SIFT_CLNG_SRC_FOLDED : 0) |
-				(both_id ? SIFT_CLNG_SRC_DICT_IDENTITY : 0)
-		};
+		new_srcs[si + k] = lineage_src_from_xform(&pev->srcs[k], rc->srcs[si].flags);
 		new_seq[si + k] = pev->hdr.seq;
 	}
 	if (si + 1 < rc->nsrcs)

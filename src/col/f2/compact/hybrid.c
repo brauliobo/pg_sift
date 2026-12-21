@@ -348,53 +348,6 @@ classify_granules(SiftHybridCtx *hx, SiftHybClassItem **out_items, uint32 *out_t
 	return n_pass;
 }
 
-typedef struct HybRowFilter
-{
-	DeadBits	dead;
-	uint32		granule;
-	SiftXidHorizonCache *hc;
-	SiftCompactResult *res;
-	Relation	rel;
-	SiftExtVec *wide;
-} HybRowFilter;
-
-static bool
-hyb_row_drops(SiftRowBuf *one, int r, void *arg)
-{
-	HybRowFilter *f = arg;
-	TransactionId xmin = one->xmin[r];
-
-	f->res->rows_in++;
-	if (sift_compact_bits_dead(f->dead, f->granule, (uint16) r))
-	{
-		f->res->dead_dropped++;
-		sift_compact_drop_row_wide(f->rel, one, r, f->wide);
-		return true;
-	}
-	if (!TransactionIdIsNormal(xmin))
-	{
-		one->subxid[r] = 0;
-		return false;
-	}
-	switch (sift_xid_horizon_status(f->hc, xmin))
-	{
-		case SIFT_H_ABORTED:
-			f->res->aborted_dropped++;
-			sift_compact_drop_row_wide(f->rel, one, r, f->wide);
-			return true;
-		case SIFT_H_COMMITTED_OLD:
-			f->res->stripped = sift_fxid_max(f->res->stripped, sift_xid_fxid_at(f->hc->next, xmin));
-			f->res->frozen++;
-			one->xmin[r] = FrozenTransactionId;
-			one->cmin[r] = 0;
-			one->subxid[r] = 0;
-			return false;
-		default:
-			one->subxid[r] = 0;
-			return false;
-	}
-}
-
 static bool
 decode_rewrites(SiftHybridCtx *hx, SiftHybClassItem *items, uint32 total, SiftCompactResult *res, SiftHybEpochs *he)
 {
@@ -413,7 +366,7 @@ decode_rewrites(SiftHybridCtx *hx, SiftHybClassItem *items, uint32 total, SiftCo
 		SiftGranuleView v;
 		SiftRowVer *vers;
 		SiftRowBuf *one;
-		HybRowFilter rf;
+		SiftCompactRowFilter rf;
 
 		if (!it->rewrite)
 			continue;
@@ -443,8 +396,8 @@ decode_rewrites(SiftHybridCtx *hx, SiftHybClassItem *items, uint32 total, SiftCo
 				sift_compact_fold->apply(hx->fold, in->d.part_gen, it->g, 0, one, &hx->fold_release, &hx->nfold_release);
 			sift_corr_row_diff_after_fold(hx->corr_buf, csnap, one, in->d.part_gen, it->g, 0, in->dead.settled);
 		}
-		rf = (HybRowFilter) {.dead = in->dead.settled,.granule = it->g,.hc = hx->hc,.res = res,.rel = hx->rel,.wide = &hx->wide};
-		(void) sift_rowbuf_drop_if(one, hyb_row_drops, &rf);
+		rf = (SiftCompactRowFilter) {.dead = in->dead.settled,.granule = it->g,.hc = hx->hc,.res = res,.rel = hx->rel,.wide = &hx->wide};
+		(void) sift_rowbuf_drop_if(one, sift_compact_filter_row, &rf);
 		it->live_rows = (uint32) one->n;
 		it->rows_in_epoch = true;
 		for (int r = 0; r < one->n; r++)

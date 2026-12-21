@@ -13,30 +13,6 @@
 #include "core/f2/col_delta/col_delta.h"
 #include "core/page_io.h"
 
-static bool
-rel_has_preagg(Relation rel)
-{
-	return sift_transform_has_preagg(rel);
-}
-
-static uint64
-folded_bloom_and_watermark(Relation rel, void *fold, uint64 *watermark)
-{
-	return sift_transform_folded_bloom_cut(rel, fold, watermark);
-}
-
-static bool
-code_map_is_identity(const uint32 *map, uint32 n)
-{
-	sift_phase_visit(sift_resource_id(col_compact_transform_log, legacy_code_map_is_identity_visits, count));
-	if (map == NULL)
-		return true;
-	for (uint32 i = 0; i < n; i++)
-		if (map[i] != i)
-			return false;
-	return true;
-}
-
 static void *
 assemble_lineage(const SiftCompactLineageHdr *hdr, const SiftCompactLineageSrc *srcs,
 				 const SiftCompactLineageGran *grans, const SiftCompactLineageDict *dicts,
@@ -116,112 +92,56 @@ finalize_lineage_hdr(SiftCompactLineageHdr *hdr, Relation rel, void *fold,
 	if (any_fold)
 	{
 		hdr->flags |= SIFT_CLNG_DELTA_FOLDED;
-		hdr->folded_att_bloom = folded_bloom_and_watermark(rel, fold, &hdr->folded_delta_gen);
+		hdr->folded_att_bloom = sift_transform_folded_bloom_cut(rel, fold, &hdr->folded_delta_gen);
 	}
 	hdr->ndicts = (uint32) (dict_buf->len / sizeof(SiftCompactLineageDict));
 	hdr->ncodes = (uint32) (code_buf->len / sizeof(uint32));
 }
 
-void *
-sift_compact_lineage_build_hybrid(const SiftHybridCtx *hx, const SiftHybridOutGran *grans,
-								  uint32 ng, uint64 nrows, bool concat, const SiftCompactResult *res,
-								  uint64 *len_out)
+static void *
+build_lineage_core(Relation rel, const SiftPartSpec *spec,
+				   const SiftPartDesc *const *at, const uint32 *src_ngranules, int n,
+				   const SiftDictMerge *dm, const SiftHybridCtx *hx, void *fold,
+				   bool all_settled_ok, bool concat,
+				   const SiftHybridOutGran *grans, uint32 ng,
+				   uint64 out_nrows, uint64 *len_out)
 {
-	sift_phase_visit(sift_resource_id(col_compact_transform_log, legacy_lineage_build_hybrid_visits, count));
-	const int	n = hx->ngens;
-	const int	nc = hx->spec->ncols;
+	const int	nc = spec->ncols;
 	SiftCompactLineageHdr hdr = {.magic = SIFT_COMPACT_LINEAGE_MAGIC, .version = SIFT_COMPACT_LINEAGE_VERSION,
-		.nsources = (uint32) n, .out_nrows = nrows};
+		.nsources = (uint32) n, .out_nrows = out_nrows};
 	SiftCompactLineageSrc *srcs = palloc0_array(SiftCompactLineageSrc, Max(n, 1));
 	SiftCompactLineageGran *gmap = NULL;
 	SiftPartBuf dict_buf = {0}, code_buf = {0};
 	uint64		expected_live = 0;
-	bool		all_settled_ok = res->aborted_dropped == 0 && !hx->split;
-	bool		any_dv = false, any_fold = false, all_dict_id = true, all_grans_mapped = ng > 0;
-
-	*len_out = 0;
-	if (n <= 0 || !rel_has_preagg(hx->rel))
-		return NULL;
-	for (int i = 0; i < n; i++)
-	{
-		bool		src_dict_id = true;
-
-		init_lineage_src(&srcs[i], &hx->in[i].d, hx->in[i].ngranules, hx->fold,
-						 &expected_live, &all_settled_ok, &any_dv, &any_fold);
-		for (int c = 0; c < nc; c++)
-			if (hx->spec->kinds[c] == SIFT_CELL_STR && !hx->dp.map_identity[i * nc + c])
-			{
-				src_dict_id = all_dict_id = false;
-				append_dict_remap(&dict_buf, &code_buf, i, c,
-								  hx->dp.code_map[i * nc + c], hx->dp.map_n[i * nc + c]);
-			}
-		if (src_dict_id)
-			srcs[i].flags |= SIFT_CLNG_SRC_DICT_IDENTITY;
-	}
-	finalize_lineage_hdr(&hdr, hx->rel, hx->fold, all_settled_ok, nrows, expected_live,
-						 concat, all_dict_id, any_dv, any_fold, &dict_buf, &code_buf);
-	for (uint32 g = 0; g < ng; g++)
-		if (!grans[g].is_pass && !grans[g].has_lineage_src)
-		{
-			all_grans_mapped = false;
-			break;
-		}
-	if (all_grans_mapped && !(hdr.flags & SIFT_CLNG_GRANULE_CONCAT))
-	{
-		gmap = palloc0_array(SiftCompactLineageGran, ng);
-		for (uint32 g = 0; g < ng; g++)
-		{
-			gmap[g].src_idx = grans[g].src_part;
-			gmap[g].src_granule = grans[g].src_g;
-			gmap[g].flags = SIFT_CLNG_GRAN_EXACT;
-			if (!grans[g].is_pass)
-			{
-				if (srcs[grans[g].src_part].ndead > 0)
-					gmap[g].flags |= SIFT_CLNG_GRAN_DV_EXCISED;
-				if (srcs[grans[g].src_part].flags & SIFT_CLNG_SRC_FOLDED)
-					gmap[g].flags |= SIFT_CLNG_GRAN_FOLDED;
-			}
-		}
-		hdr.flags |= SIFT_CLNG_GRANULE_MAP;
-		hdr.ngranules = ng;
-	}
-	return assemble_lineage(&hdr, srcs, gmap,
-							(const SiftCompactLineageDict *) dict_buf.data,
-							(const uint32 *) code_buf.data, len_out);
-}
-
-void *
-sift_compact_lineage_build_full(Relation rel, const SiftPartSpec *spec,
-								const SiftPartDesc *const *at, const uint32 *src_ngranules, int ngens,
-								const SiftDictMerge *dm, void *fold, bool whole_parts, bool concat,
-								uint64 out_nrows, uint64 *len_out)
-{
-	sift_phase_visit(sift_resource_id(col_compact_transform_log, legacy_lineage_build_full_visits, count));
-	const int	nc = spec->ncols;
-	SiftCompactLineageHdr hdr = {.magic = SIFT_COMPACT_LINEAGE_MAGIC, .version = SIFT_COMPACT_LINEAGE_VERSION,
-		.nsources = (uint32) ngens, .out_nrows = out_nrows};
-	SiftCompactLineageSrc *srcs = palloc0_array(SiftCompactLineageSrc, Max(ngens, 1));
-	SiftPartBuf dict_buf = {0}, code_buf = {0};
-	uint64		expected_live = 0;
-	bool		all_settled_ok = whole_parts;
 	bool		any_dv = false, any_fold = false, all_dict_id = true;
 
 	*len_out = 0;
-	if (ngens <= 0 || !rel_has_preagg(rel))
+	if (n <= 0 || !sift_transform_has_preagg(rel))
 		return NULL;
-	for (int i = 0; i < ngens; i++)
+	for (int i = 0; i < n; i++)
 	{
+		const SiftPartDesc *sd = hx != NULL ? &hx->in[i].d : at[i];
+		uint32		sng = hx != NULL ? hx->in[i].ngranules : src_ngranules[i];
 		bool		src_dict_id = true;
 
-		init_lineage_src(&srcs[i], at[i], src_ngranules[i], fold,
+		init_lineage_src(&srcs[i], sd, sng, fold,
 						 &expected_live, &all_settled_ok, &any_dv, &any_fold);
 		for (int c = 0; c < nc; c++)
 		{
-			if (dm != NULL && dm->dict[c].n > 0)
+			if (hx != NULL)
+			{
+				if (spec->kinds[c] == SIFT_CELL_STR && !hx->dp.map_identity[i * nc + c])
+				{
+					src_dict_id = all_dict_id = false;
+					append_dict_remap(&dict_buf, &code_buf, i, c,
+									  hx->dp.code_map[i * nc + c], hx->dp.map_n[i * nc + c]);
+				}
+			}
+			else if (dm != NULL && dm->dict[c].n > 0)
 			{
 				const SiftCodeMap *cm = &dm->map[i * dm->ncols + c];
 
-				if (!code_map_is_identity(cm->to, cm->n))
+				if (!sift_compact_code_map_is_identity(cm->to, cm->n))
 				{
 					src_dict_id = all_dict_id = false;
 					append_dict_remap(&dict_buf, &code_buf, i, c, cm->to, cm->n);
@@ -238,9 +158,63 @@ sift_compact_lineage_build_full(Relation rel, const SiftPartSpec *spec,
 	}
 	finalize_lineage_hdr(&hdr, rel, fold, all_settled_ok, out_nrows, expected_live,
 						 concat, all_dict_id, any_dv, any_fold, &dict_buf, &code_buf);
-	return assemble_lineage(&hdr, srcs, NULL,
+	if (grans != NULL && !(hdr.flags & SIFT_CLNG_GRANULE_CONCAT))
+	{
+		bool		all_grans_mapped = ng > 0;
+
+		for (uint32 g = 0; g < ng; g++)
+			if (!grans[g].is_pass && !grans[g].has_lineage_src)
+			{
+				all_grans_mapped = false;
+				break;
+			}
+		if (all_grans_mapped)
+		{
+			gmap = palloc0_array(SiftCompactLineageGran, ng);
+			for (uint32 g = 0; g < ng; g++)
+			{
+				gmap[g].src_idx = grans[g].src_part;
+				gmap[g].src_granule = grans[g].src_g;
+				gmap[g].flags = SIFT_CLNG_GRAN_EXACT;
+				if (!grans[g].is_pass)
+				{
+					if (srcs[grans[g].src_part].ndead > 0)
+						gmap[g].flags |= SIFT_CLNG_GRAN_DV_EXCISED;
+					if (srcs[grans[g].src_part].flags & SIFT_CLNG_SRC_FOLDED)
+						gmap[g].flags |= SIFT_CLNG_GRAN_FOLDED;
+				}
+			}
+			hdr.flags |= SIFT_CLNG_GRANULE_MAP;
+			hdr.ngranules = ng;
+		}
+	}
+	return assemble_lineage(&hdr, srcs, gmap,
 							(const SiftCompactLineageDict *) dict_buf.data,
 							(const uint32 *) code_buf.data, len_out);
+}
+
+void *
+sift_compact_lineage_build_hybrid(const SiftHybridCtx *hx, const SiftHybridOutGran *grans,
+								  uint32 ng, uint64 nrows, bool concat, const SiftCompactResult *res,
+								  uint64 *len_out)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, legacy_lineage_build_hybrid_visits, count));
+	return build_lineage_core(hx->rel, hx->spec, NULL, NULL, hx->ngens,
+							  NULL, hx, hx->fold,
+							  res->aborted_dropped == 0 && !hx->split, concat,
+							  grans, ng, nrows, len_out);
+}
+
+void *
+sift_compact_lineage_build_full(Relation rel, const SiftPartSpec *spec,
+								const SiftPartDesc *const *at, const uint32 *src_ngranules, int ngens,
+								const SiftDictMerge *dm, void *fold, bool whole_parts, bool concat,
+								uint64 out_nrows, uint64 *len_out)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, legacy_lineage_build_full_visits, count));
+	return build_lineage_core(rel, spec, at, src_ngranules, ngens,
+							  dm, NULL, fold, whole_parts, concat,
+							  NULL, 0, out_nrows, len_out);
 }
 
 static void
@@ -286,7 +260,7 @@ sift_compact_granule_state_build(Relation rel, const SiftPartDesc *const *at,
 	*len_out = 0;
 	sift_phase_visit(sift_resource_id(col_granule_refresh, compact_build_visits, count));
 	if (ngens <= 0 || fold == NULL || sift_compact_fold == NULL ||
-		sift_compact_fold->folded_granule_state == NULL || !rel_has_preagg(rel))
+		sift_compact_fold->folded_granule_state == NULL || !sift_transform_has_preagg(rel))
 		return NULL;
 	for (int i = 0; i < ngens; i++)
 	{
@@ -471,12 +445,6 @@ sift_compact_lineage_read_for_ledger(Relation rel, const SiftPart *part,
 	}
 }
 
-bool
-sift_compact_lineage_read(Relation rel, const SiftPart *part, SiftCompactLineageView *out)
-{
-	return sift_compact_lineage_read_for_ledger(rel, part, NULL, out);
-}
-
 void
 sift_compact_lineage_source_gens(Relation rel, const SiftPart *part, SiftU64Set *gens)
 {
@@ -485,7 +453,7 @@ sift_compact_lineage_source_gens(Relation rel, const SiftPart *part, SiftU64Set 
 
 	if (sift_transform_source_gens(rel, part, gens))
 		return;
-	if (!sift_compact_lineage_read(rel, part, &view))
+	if (!sift_compact_lineage_read_for_ledger(rel, part, NULL, &view))
 		return;
 	for (uint32 i = 0; i < view.hdr.nsources; i++)
 		(void) sift_u64set_add(gens, view.sources[i].src_gen);

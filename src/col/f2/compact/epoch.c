@@ -412,34 +412,34 @@ sift_epoch_sink_init(SiftEpochSink *es, MemoryContext cx, uint64 slack)
 }
 
 static int
-sift_epoch_sink_find(const SiftEpochSink *es, int64 epoch_id)
+epoch_ensure_raw(int **ht, int *ht_cap, void **items, int *nbuckets, int *cap,
+				 Size elem_sz, Size key_off, MemoryContext cx, int64 epoch_id)
 {
-	return ht_lookup(es->ht, es->ht_cap, (const char *) es->items, sizeof(SiftEpochSinkSlot),
-					 offsetof(SiftEpochSinkSlot, epoch_id), es->nbuckets, epoch_id);
+	int			idx = ht_lookup(*ht, *ht_cap, (const char *) *items, elem_sz, key_off, *nbuckets, epoch_id);
+	char	   *slot;
+
+	if (idx >= 0)
+		return idx;
+	if (*nbuckets == *cap)
+	{
+		*cap = Min(Max(8, *cap * 2), (int) (MaxAllocSize / elem_sz));
+		*items = *items != NULL ?
+			repalloc(*items, (Size) *cap * elem_sz) :
+			(cx != NULL ? MemoryContextAlloc(cx, (Size) *cap * elem_sz) : palloc((Size) *cap * elem_sz));
+	}
+	idx = (*nbuckets)++;
+	slot = (char *) *items + (Size) idx * elem_sz;
+	memset(slot, 0, elem_sz);
+	*(int64 *) (slot + key_off) = epoch_id;
+	ht_append(ht, ht_cap, (const char *) *items, elem_sz, key_off, *nbuckets, cx);
+	return idx;
 }
 
 int
 sift_epoch_sink_ensure(SiftEpochSink *es, int64 epoch_id)
 {
-	int			idx = sift_epoch_sink_find(es, epoch_id);
-	SiftEpochSinkSlot *s;
-
-	if (idx >= 0)
-		return idx;
-	if (es->nbuckets == es->cap)
-	{
-		es->cap = Min(Max(8, es->cap * 2), (int) (MaxAllocSize / sizeof(SiftEpochSinkSlot)));
-		es->items = es->items != NULL ?
-			repalloc(es->items, (Size) es->cap * sizeof(SiftEpochSinkSlot)) :
-			MemoryContextAlloc(es->cx, (Size) es->cap * sizeof(SiftEpochSinkSlot));
-	}
-	idx = es->nbuckets++;
-	s = &es->items[idx];
-	memset(s, 0, sizeof(*s));
-	s->epoch_id = epoch_id;
-	ht_append(&es->ht, &es->ht_cap, (const char *) es->items, sizeof(SiftEpochSinkSlot),
-			  offsetof(SiftEpochSinkSlot, epoch_id), es->nbuckets, es->cx);
-	return idx;
+	return epoch_ensure_raw(&es->ht, &es->ht_cap, (void **) &es->items, &es->nbuckets, &es->cap,
+							sizeof(SiftEpochSinkSlot), offsetof(SiftEpochSinkSlot, epoch_id), es->cx, epoch_id);
 }
 
 SiftPreaggShare *
@@ -537,23 +537,6 @@ sift_hyb_epochs_find(const SiftHybEpochs *he, int64 epoch_id)
 int
 sift_hyb_epochs_ensure(SiftHybEpochs *he, int64 epoch_id)
 {
-	int			idx = sift_hyb_epochs_find(he, epoch_id);
-	SiftHybEpochInfo *info;
-
-	if (idx >= 0)
-		return idx;
-	if (he->nbuckets == he->cap)
-	{
-		he->cap = Min(Max(8, he->cap * 2), (int) (MaxAllocSize / sizeof(SiftHybEpochInfo)));
-		he->items = he->items != NULL ?
-			repalloc(he->items, (Size) he->cap * sizeof(SiftHybEpochInfo)) :
-			palloc((Size) he->cap * sizeof(SiftHybEpochInfo));
-	}
-	idx = he->nbuckets++;
-	info = &he->items[idx];
-	memset(info, 0, sizeof(*info));
-	info->epoch_id = epoch_id;
-	ht_append(&he->ht, &he->ht_cap, (const char *) he->items, sizeof(SiftHybEpochInfo),
-			  offsetof(SiftHybEpochInfo, epoch_id), he->nbuckets, NULL);
-	return idx;
+	return epoch_ensure_raw(&he->ht, &he->ht_cap, (void **) &he->items, &he->nbuckets, &he->cap,
+							sizeof(SiftHybEpochInfo), offsetof(SiftHybEpochInfo, epoch_id), NULL, epoch_id);
 }

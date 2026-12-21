@@ -318,6 +318,7 @@ extern int	sift_transform_collect_inline_inputs(Relation rel, const char *inputs
 struct SiftColMetaPageData;
 extern bool sift_transform_find_lineage_ref(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out);
 extern uint64 sift_transform_folded_bloom_cut(Relation rel, void *fold, uint64 *delta_cut);
+extern bool sift_compact_code_map_is_identity(const uint32 *map, uint32 n);
 
 extern void sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const struct SiftHybridCtx *hx,
 												const struct SiftHybridOutGran *grans, uint32 ng, uint64 nrows,

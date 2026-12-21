@@ -50,28 +50,6 @@ const SiftCompactFold *sift_compact_fold = NULL;
 #define SIFT_COMPACT_PROBE_ROWS	1024	/* the rows a row of the inputs is first measured on */
 #define SIFT_COMPACT_DICT_SHARE		8
 
-typedef enum Inserter
-{
-	INS_KEEP, INS_FREEZE, INS_DROP
-} Inserter;
-
-static Inserter
-inserter_of(uint32 xmin, SiftXidHorizonCache *hc, FullTransactionId *stripped)
-{
-	if (!TransactionIdIsNormal(xmin))
-		return INS_FREEZE;
-	switch (sift_xid_horizon_status(hc, xmin))
-	{
-		case SIFT_H_COMMITTED_OLD:
-			*stripped = sift_fxid_max(*stripped, sift_xid_fxid_at(hc->next, xmin));
-			return INS_FREEZE;
-		case SIFT_H_ABORTED:
-			return INS_DROP;
-		default:
-			return INS_KEEP;
-	}
-}
-
 typedef struct Sink
 {
 	Relation	rel;
@@ -240,47 +218,53 @@ sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size inc
 	}
 }
 
-typedef struct GranuleRows
+bool
+sift_compact_filter_row(SiftRowBuf *one, int r, void *arg)
 {
-	DeadBits	dead;
-	uint64	   *settled;
-	uint64		part_gen;
-	uint32		granule;
-	uint32		row0;
-	SiftXidHorizonCache *hc;
-	SiftCompactResult *res;
-	Relation	rel;
-	SiftExtVec	wide;
-	SiftLineageFoldBuf *fold_buf;
-	bool		keep_dead;
-} GranuleRows;
+	SiftCompactRowFilter *f = arg;
+	uint32		row = f->row0 + (uint32) r;
+	TransactionId xmin = one->xmin[r];
 
-static bool
-row_goes(SiftRowBuf *one, int r, void *arg)
-{
-	GranuleRows *gr = arg;
-	Inserter	ins = inserter_of(one->xmin[r], gr->hc, &gr->res->stripped);
-
-	gr->res->rows_in++;
-	if (!gr->keep_dead && sift_compact_bits_dead(gr->dead, gr->granule, (uint16) (gr->row0 + r)))
-		gr->res->dead_dropped++;
-	else if (!gr->keep_dead && ins == INS_DROP)
-		gr->res->aborted_dropped++;
-	else
+	f->res->rows_in++;
+	if (!f->keep_dead && sift_compact_bits_dead(f->dead, f->granule, (uint16) row))
+		f->res->dead_dropped++;
+	else if (!TransactionIdIsNormal(xmin))
 	{
-		if (ins == INS_DROP)
-			gr->settled[(gr->row0 + r) >> 6] |= UINT64CONST(1) << ((gr->row0 + r) & 63);
-		if (ins != INS_KEEP)
-		{
-			gr->res->frozen += TransactionIdIsNormal(one->xmin[r]);
-			one->xmin[r] = FrozenTransactionId;
-			one->cmin[r] = 0;
-		}
 		one->subxid[r] = 0;
 		return false;
 	}
-	sift_f2s_lineage_fold_add(gr->fold_buf, gr->part_gen, one->tid[r], gr->granule, (uint16) (gr->row0 + r), SIFT_LINEAGE_ROW_DEL);
-	sift_compact_drop_row_wide(gr->rel, one, r, &gr->wide);
+	else
+	{
+		switch (sift_xid_horizon_status(f->hc, xmin))
+		{
+			case SIFT_H_ABORTED:
+				if (!f->keep_dead)
+				{
+					f->res->aborted_dropped++;
+					break;
+				}
+				if (f->settled != NULL)
+					f->settled[row >> 6] |= UINT64CONST(1) << (row & 63);
+				f->res->frozen++;
+				one->xmin[r] = FrozenTransactionId;
+				one->cmin[r] = 0;
+				one->subxid[r] = 0;
+				return false;
+			case SIFT_H_COMMITTED_OLD:
+				f->res->stripped = sift_fxid_max(f->res->stripped, sift_xid_fxid_at(f->hc->next, xmin));
+				f->res->frozen++;
+				one->xmin[r] = FrozenTransactionId;
+				one->cmin[r] = 0;
+				one->subxid[r] = 0;
+				return false;
+			default:
+				one->subxid[r] = 0;
+				return false;
+		}
+	}
+	if (f->fold_buf != NULL)
+		sift_f2s_lineage_fold_add(f->fold_buf, f->part_gen, one->tid[r], f->granule, (uint16) row, SIFT_LINEAGE_ROW_DEL);
+	sift_compact_drop_row_wide(f->rel, one, r, f->wide);
 	return true;
 }
 
@@ -365,7 +349,7 @@ slice_rows(Sink *s, int nrows, int left, bool force_slice)
 
 static void
 add_slice(Sink *sink, const SiftGranuleView *v, const SiftRowVer *vers, int r0, int r1, const SiftCodeMap *code_map, const SiftColRemap *remap, uint64 part_gen, void *fold,
-		  GranuleRows *gr, SiftCompactMerge *merge, int input, SiftExtent **rel_ext, int *nrel)
+		  SiftCompactRowFilter *gr, SiftCompactMerge *merge, int input, SiftExtent **rel_ext, int *nrel)
 {
 	MemoryContext old = MemoryContextSwitchTo(sink->cx);
 	SiftRowBuf *one = sift_rowbuf_new(sink->spec);
@@ -381,8 +365,8 @@ add_slice(Sink *sink, const SiftGranuleView *v, const SiftRowVer *vers, int r0, 
 	sift_corr_row_diff_after_fold(sink->corr_buf, csnap, one, part_gen, gr->granule, (uint32) r0, gr->keep_dead ? NULL : gr->dead);
 	sink->row_bytes = buffer_row_bytes(one);
 	gr->row0 = (uint32) r0;
-	(void) sift_rowbuf_drop_if(one, row_goes, gr);
-	sift_ext_vec_drain(&gr->wide, rel_ext, nrel);
+	(void) sift_rowbuf_drop_if(one, sift_compact_filter_row, gr);
+	sift_ext_vec_drain(gr->wide, rel_ext, nrel);
 	sift_compact_merge_read(merge, input, one);
 	sink_take(sink, one);
 }
@@ -401,7 +385,8 @@ add_part_rows(Relation rel, SiftCompactIn *in, Sink *sink, const SiftCodeMap *co
 	{
 		const SiftGranuleDesc *gd = &in->dir[g];
 		const Size incoming = (Size) gd->nrows * sink->row_bytes;
-		GranuleRows gr = {.dead = in->dead.settled,.part_gen = in->d.part_gen,.granule = g,.hc = hc,.res = sink->res,.rel = rel,.fold_buf = sink->fold_buf,.keep_dead = sink->keep_dead};
+		SiftExtVec	wide = {0};
+		SiftCompactRowFilter gr = {.dead = in->dead.settled,.part_gen = in->d.part_gen,.granule = g,.hc = hc,.res = sink->res,.rel = rel,.wide = &wide,.fold_buf = sink->fold_buf,.keep_dead = sink->keep_dead};
 		if (sink->keep_dead && (in->d.flags & SIFT_PART_FLAG_UNFROZEN) != 0)
 			gr.settled = sift_compact_settled_gran(&in->dead, in->ngranules, g, gd->nrows);
 		MemoryContext old = MemoryContextSwitchTo(granule_cx);
