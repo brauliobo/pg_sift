@@ -279,6 +279,12 @@ sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDi
 	memcpy(out, g_mock_sec_data + off, len);
 }
 
+void *
+sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len)
+{
+	pgshim_unreached("sift_part_read_section");
+}
+
 uint32
 sift_f2_rel_hash(Relation rel)
 {

@@ -875,11 +875,11 @@ run_scale(uint32 nkeys, bool run_byte_parity)
 		RawBuf tight_buf;
 		SiftScopeBuildStats tight = {0};
 
-		m.tight_end_peak[i] = run_build_measured(w, 0, M_NGRANS, formats[i], 64U << 10, &tight_buf, &tight);
+		m.tight_end_peak[i] = run_build_measured(w, 0, M_NGRANS, formats[i], 16U << 10, &tight_buf, &tight);
 		snprintf(label, sizeof(label), "nkeys=%u measure-only L1=%d", nkeys, formats[i] != 0);
-		SIFT_CHECKF(tight.runs > 2, "%s: a 64 KiB budget needs a multi-pass merge", label);
+		SIFT_CHECKF(tight.runs > 2, "%s: a 16 KiB budget needs a multi-pass merge", label);
 		SIFT_CHECKF(tight.l2_spills > 0 && tight.l2_spill_bytes > 0 && tight.evictions > 0,
-					"%s: a 64 KiB budget evicts level-2 cubes and open nodes", label);
+					"%s: a 16 KiB budget evicts level-2 cubes and open nodes", label);
 		verify_full_parity(&serial_buf, &tight_buf, w->base_mo, label);
 		rawbuf_free(&tight_buf);
 	}

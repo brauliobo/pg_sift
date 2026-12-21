@@ -145,26 +145,6 @@ list_free(List *list)
 	pfree(list);
 }
 
-void
-sift_card_estimate(const SiftCardStatsView *view, const SiftCardQuery *q, SiftCardEst *est)
-{
-	(void) view;
-	(void) q;
-	memset(est, 0, sizeof(*est));
-	est->confidence = stub_low_conf ? 0.0 : SIFT_AGG_CARD_TRUST;
-	est->est_rows = 250.0;
-	est->g_total = 10.0;
-	est->g_eff = 4.0;
-}
-
-void
-sift_card_sample_kept(const SiftCardStatsView *s, const SiftCardQuery *q, bool *kept)
-{
-	(void) q;
-	if (s != NULL && s->n_sample > 0)
-		memset(kept, 1, s->n_sample * sizeof(*kept));
-}
-
 Selectivity
 clauselist_selectivity(PlannerInfo *root, List *clauses, int varRelid, JoinType jointype, SpecialJoinInfo *sjinfo)
 {
@@ -198,25 +178,6 @@ pull_var_clause(Node *node, int flags)
 	return NIL;
 }
 
-double
-sift_card_ndv(double d, double n, double k)
-{
-	(void) d;
-	(void) n;
-	(void) k;
-	return stub_ndv;
-}
-
-double
-sift_card_ndv_multi(const double *d, int n, double k, double corr)
-{
-	(void) d;
-	(void) n;
-	(void) k;
-	(void) corr;
-	return 100.0;
-}
-
 typedef struct TestArray
 {
 	ArrayType	hdr;
@@ -246,7 +207,10 @@ test_card_no_leaks(void)
 	ListCell	sa_cells[2] = {{.ptr_value = &var}, {.ptr_value = &carr}};
 	List		sa_args = {.type = T_List,.length = 2,.max_length = 2,.elements = sa_cells};
 	ScalarArrayOpExpr sa = {.xpr.type = T_ScalarArrayOpExpr,.opno = 96,.useOr = true,.args = &sa_args};
-	BoolExpr	uncovered = {.xpr.type = T_BoolExpr,.boolop = OR_EXPR};
+	Const		uncovered_arm = {.xpr.type = T_Const};
+	ListCell	uncovered_cells[1] = {{.ptr_value = &uncovered_arm}};
+	List		uncovered_args = {.type = T_List,.length = 1,.max_length = 1,.elements = uncovered_cells};
+	BoolExpr	uncovered = {.xpr.type = T_BoolExpr,.boolop = OR_EXPR,.args = &uncovered_args};
 	RestrictInfo ri1 = {.type = T_RestrictInfo,.clause = (Expr *) &sa};
 	RestrictInfo ri2 = {.type = T_RestrictInfo,.clause = (Expr *) &uncovered};
 	ListCell	ri_cells[2] = {{.ptr_value = &ri1}, {.ptr_value = &ri2}};
@@ -257,10 +221,13 @@ test_card_no_leaks(void)
 		{.flags = SIFT_CSTAT_HAS_NDV,.ndv_est = 500.0},
 	};
 	SiftSampleGranule samples[10];
-	SiftCardStatsView view = {.ncols = 2,.n_sample = 10,.total_live_rows = 1000,.cols = col_stats,.sample = samples};
+	SiftCardZone sample_zones[20];
+	SiftCardStatsView view = {.ncols = 2,.n_sample = 10,.total_live_rows = 1000,.cols = col_stats,.sample = samples,.sample_zones = sample_zones};
 
 	for (uint32 g = 0; g < 10; g++)
-		samples[g] = (SiftSampleGranule) {.weight = 1};
+		samples[g] = (SiftSampleGranule) {.nrows = 100,.weight = 1};
+	for (uint32 i = 0; i < 20; i++)
+		sample_zones[i] = (SiftCardZone) {.min = 0,.max = 100,.nnull = 0};
 	ListCell	grp_cells[1] = {{.ptr_value = &var}};
 	List		grp_list = {.type = T_List,.length = 1,.max_length = 1,.elements = grp_cells};
 	ListCell	mixed_cells[2] = {{.ptr_value = &var}, {.ptr_value = &unindexed}};
@@ -280,9 +247,10 @@ test_card_no_leaks(void)
 	SIFT_CHECK(sift_agg_card_rel(&root, &rel, &ix, &view));
 	SIFT_CHECKF(pgshim_live_bytes() == before, "sift_agg_card_rel (trusted) leaked %zu bytes", pgshim_live_bytes() - before);
 
-	/* 2. sift_agg_card_rel: low-confidence early return path */
-	stub_low_conf = true;
+	/* 2. sift_agg_card_rel: early return path */
+	view.rows_from_pg = true;
 	SIFT_CHECK(!sift_agg_card_rel(&root, &rel, &ix, &view));
+	view.rows_from_pg = false;
 	SIFT_CHECKF(pgshim_live_bytes() == before, "sift_agg_card_rel (early return) leaked %zu bytes", pgshim_live_bytes() - before);
 
 	/* 3. sift_agg_card_prune: caller owns *rest, cq.vals + elems + nulls must be freed */
@@ -307,7 +275,8 @@ test_card_no_leaks(void)
 	SIFT_CHECKF(pg_group_calls == 2, "a known and an unknown key asked PostgreSQL %d times, want twice", pg_group_calls);
 	SIFT_CHECKF(pgshim_live_bytes() == before, "sift_agg_card_groups (mixed) leaked %zu bytes", pgshim_live_bytes() - before);
 
-	stub_ndv = -1.0;
+	col_stats[0].flags = 0;
+	col_stats[1].flags = 0;
 	pg_group_calls = 0;
 	SIFT_CHECK(sift_agg_card_groups(&root, &rel, &ix, &view, &grp_list, 500.0) < 0);
 	SIFT_CHECKF(pg_group_calls == 0, "keys without counts asked PostgreSQL %d times, want none", pg_group_calls);
