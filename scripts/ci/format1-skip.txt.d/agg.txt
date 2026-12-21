@@ -204,3 +204,8 @@ installcheck-agg/explain_why_candidates
 # Format 2 derived sift_preagg with list_lookup and granularity=granule (73bd2ab60d, 14fb298b6d).
 installcheck-agg/preagg/selective_three_arm_list_two_level
 installcheck-agg/preagg/selective_single_scope_list_two_level
+# Format 2 derived sift_scope and sift_preagg over sift_col base (0fffb7d938, 18d1d0a820, 405751c384, 8988e9db26).
+installcheck-agg/scope/journal_not_source
+installcheck-agg/scope/multi_dim_expr_group
+installcheck-agg/two/disjoint_in_list_notnull
+installcheck-agg/two/live_subtract_no_minmax

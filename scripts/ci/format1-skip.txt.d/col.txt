@@ -99,3 +99,5 @@ installcheck-col/scope/journal/set_am_drop
 installcheck-col/f2/proj_lowmem_merge
 # Format 2 derived index FSM metadata slab reclaim after sparse deletes.
 installcheck-col/f2/derived_sparse_meta_slab_reclaim
+# Format 2 derived sift_preagg with granularity=granule (ccdf4adbcf).
+installcheck-col/preagg/granule_repack
