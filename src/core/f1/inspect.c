@@ -317,7 +317,9 @@ maintain_directory(const SiftApiRel *r, MaintainResult *res, bool force)
 			if (res->merged > 0)
 				job = SIFT_JOB_MERGE;
 		}
-		sift_mops_cut_free_end(ops, index);
+		sift_maint_lock(index, true);
+		sift_mops_reclaim_space(ops, index, DEBUG1);
+		sift_maint_unlock(index);
 		if (r->am == SIFT_API_BM25)
 			sift_bm25_stats(index, &after);
 		else

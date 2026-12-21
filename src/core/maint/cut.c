@@ -10,6 +10,7 @@
 #include "core/maint/pacer.h"
 #include "core/maint/int.h"
 #include "core/maint/dir_maint.h"
+#include "core/maint/vacuum.h"
 #include "core/worker.h"
 
 /*
@@ -51,6 +52,17 @@ online_fallback(const SiftMaintOps *ops, Relation index, int elevel)
 		sift_maint_online_fallback(false);
 	}
 	PG_END_TRY();
+}
+
+/* The relocating space step shared by VACUUM and explicit maintain(), under the maintenance lock held exclusively */
+void
+sift_mops_reclaim_space(const SiftMaintOps *ops, Relation index, int elevel)
+{
+	if (!ops->vacuum_truncate || !ops->vacuum_truncate(index))
+		return;
+	(void) online_shrink(ops, index, elevel);
+	sift_maint_space_rounds(index, NULL, elevel, sift_vacuum_rewrite_cap());
+	online_fallback(ops, index, elevel);
 }
 
 /* The free end of the file that a step of the worker leaves, cut when it is worth the lock (released: the step freed it itself, which its own snapshot holds back from the screen) */
