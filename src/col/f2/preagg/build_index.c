@@ -607,15 +607,17 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				ensure_prior_source(&prior, index, r, spec, build, input.local_dicts,
 									images == NULL ? dicts : NULL, dir, prior_dv);
 			}
-			MemoryContextSwitchTo(gran_cx);
 			if (batch_cd != NULL)
 				batch_cd[slot] = cur_cd;
 			if (prior.valid && prior.src.preagg != NULL && (images == NULL || pa != NULL))
 			{
 				const uint32 pslot = sift_derived_payload_slot(&prior.rec, g);
-				const bool	prior_clean = sift_dv_granule_equal(prior.src.dv, prior.src.batch_dv ? pslot : g, input.dv, g) &&
-					sift_preagg_cd_equal(sift_preagg_cd_slot(prior.src.cd, pslot), cur_cd);
+				const uint32 pslot_dv = prior.src.batch_dv ? pslot : g;
+				const bool	prior_clean = sift_preagg_cd_equal(sift_preagg_cd_slot(prior.src.cd, pslot), cur_cd) &&
+					(sift_dv_granule_equal(prior.src.dv, pslot_dv, input.dv, g) ||
+					 sift_preagg_dv_diff_excluded(&input, &dir[g], g, prior.src.dv, pslot_dv, input.dv, pred_want, pred_phys, gran_cx));
 
+				MemoryContextSwitchTo(gran_cx);
 				if (prior_clean && (prior.src.lookup == NULL || prior.src.lookup_current ||
 					sift_derived_list_build_granule_current(lookup, prior.src.lookup, pslot)))
 				{
@@ -650,6 +652,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			}
 			else
 			{
+				MemoryContextSwitchTo(gran_cx);
 				complete &= sift_preagg_add_granule(pa, stream, lookup, g, slot, &dir[g], &input, spec, want, phys_want, pred_want, pred_phys, dicts, images);
 				build->granules_read++;
 				build->base_rows_rescanned += dir[g].nrows;
