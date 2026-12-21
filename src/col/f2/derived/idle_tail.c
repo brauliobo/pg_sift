@@ -445,6 +445,6 @@ sift_derived_reclaim(Relation index, const SiftMaintClaim *claim)
 		sift_maint_step_spent(sift_f2_step_budget()) || !move_ready_tail(index, ops) ||
 		sift_fsm_tail_shrink(index, true).blocks_truncated == 0)
 		return SIFT_MSTEP_DONE;
-	return sift_maint_step_active() && !sift_maint_step_spent(sift_f2_step_budget()) && sift_derived_reclaim_due(index) ?
+	return !sift_maint_step_spent(sift_f2_step_budget()) && sift_derived_reclaim_due(index) ?
 		SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
 }

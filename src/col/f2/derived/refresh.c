@@ -922,6 +922,7 @@ void
 sift_derived_maintain(Oid indexoid, MaintainResult *res)
 {
 	Relation    heap = table_open(IndexGetRelation(indexoid, false), AccessShareLock);
+	BlockNumber blocks_before = InvalidBlockNumber;
 
 	sift_inspect_maintain_table_acl(heap);
 	sift_refuse_partitioned_index(get_rel_relkind(indexoid) == RELKIND_PARTITIONED_INDEX, get_rel_name(indexoid));
@@ -929,9 +930,12 @@ sift_derived_maintain(Oid indexoid, MaintainResult *res)
 	{
 		CHECK_FOR_INTERRUPTS();
 		res->step = derived_step(indexoid, res);
+		if (blocks_before == InvalidBlockNumber)
+			blocks_before = res->blocks_before;
 		if (res->step != SIFT_MSTEP_MORE || sift_maint_step_active())
 			break;
 	}
+	res->blocks_before = blocks_before;
 	res->busy = res->step == SIFT_MSTEP_BUSY;
 	table_close(heap, AccessShareLock);
 }
