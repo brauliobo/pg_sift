@@ -39,7 +39,8 @@ sift_rank_verify_doc(SiftVis *vis, TupleTableSlot *slot, ItemPointer tid, bool w
 {
 	if (!want_doc)
 	{
-		*doc = NULL;
+		if (doc != NULL)
+			*doc = NULL;
 		return true;
 	}
 	if (!sift_vis_fetch(vis, tid, slot))
