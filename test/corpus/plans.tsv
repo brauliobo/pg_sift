@@ -443,7 +443,7 @@ scope_array_any_keys	split	Sift Scope Scan	scope:t,single:f:cost	Sift Aggregate	
 scope_array_any_union	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
 scope_array_limit	both	Sift Aggregate	scope:f:scope,single:t
 scope_array_or	both	-	scope:f:scope,single:f:cost
-sip_materialize_nl	split	Sift Aggregate	single:t	Sift Join Key Aggregate	single:f:cost
+sip_materialize_nl	both	Sift Aggregate	single:t
 sip_materialize_twice	both	Sift Aggregate	single:t
 sip_materialize_semi	both	Sift Aggregate	single:t
 param_rescan_scalar	both	Sift Aggregate	single:t
