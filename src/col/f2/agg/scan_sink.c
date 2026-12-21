@@ -38,11 +38,16 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 void
 sift_f2_agg_flush_grans(AggScan *s)
 {
-	s->stats->grans += s->grans.scanned; s->stats->grans_pruned_zone += s->grans.pruned_zone;
-	s->stats->grans_pruned_bloom += s->grans.pruned_bloom; s->stats->grans_pruned_skip += s->grans.pruned_skip;
-	s->stats->grans_pruned_dict += s->grans.pruned_dict; s->stats->grans_pruned_search += s->grans.pruned_search;
-	s->stats->grans_pruned_tid += s->grans.pruned_tid; s->stats->grans_pruned_router += s->grans.pruned_router;
-	s->stats->l0_slabs_read += s->grans.l0_slabs_read; s->stats->bytes_compressed += s->grans.bytes_compressed;
+	s->stats->grans += s->grans.scanned;
+	s->stats->grans_pruned_zone += s->grans.pruned_zone;
+	s->stats->grans_pruned_bloom += s->grans.pruned_bloom;
+	s->stats->grans_pruned_skip += s->grans.pruned_skip;
+	s->stats->grans_pruned_dict += s->grans.pruned_dict;
+	s->stats->grans_pruned_search += s->grans.pruned_search;
+	s->stats->grans_pruned_tid += s->grans.pruned_tid;
+	s->stats->grans_pruned_router += s->grans.pruned_router;
+	s->stats->l0_slabs_read += s->grans.l0_slabs_read;
+	s->stats->bytes_compressed += s->grans.bytes_compressed;
 	s->stats->bytes_decoded += s->grans.bytes_decoded; s->stats->bridge_rows += s->grans.bridge_rows;
 	s->stats->point_rows += s->grans.point_rows; s->stats->aio_batches += s->grans.aio_batches;
 	s->stats->aio_blocks += s->grans.aio_blocks; s->stats->dirty_rows += s->grans.dirty_rows;

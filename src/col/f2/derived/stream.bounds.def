@@ -34,7 +34,7 @@
     "col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_finish",
     "col/f2/preagg/contrib_tree.c@sift_preagg_mark_global_members",
     "col/f2/preagg/merge_lookup.c@sift_preagg_read_run",
-    "col/f2/preagg/merge_index.c@sift_preagg_index_finish",
+    "col/f2/preagg/merge_index_finish.c@sift_preagg_index_finish",
     "col/f2/derived/ledger.c@read_ledger"
   ],
   "windows": 1,
@@ -70,7 +70,7 @@
     "contrib_tree_finish.visits": "col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_finish",
     "preagg_mark_global_members.visits": "col/f2/preagg/contrib_tree.c@sift_preagg_mark_global_members",
     "read_run.visits": "col/f2/preagg/merge_lookup.c@sift_preagg_read_run",
-    "preagg_index_finish.visits": "col/f2/preagg/merge_index.c@sift_preagg_index_finish",
+    "preagg_index_finish.visits": "col/f2/preagg/merge_index_finish.c@sift_preagg_index_finish",
     "read_ledger.visits": "col/f2/derived/ledger.c@read_ledger"
   },
   "resources": [
