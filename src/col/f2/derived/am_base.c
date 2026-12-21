@@ -925,7 +925,10 @@ check_base_alter_cb(Relation base, Oid oid, void *arg)
 			why = "the new base definition does not satisfy the derived index requirements";
 	}
 	if (candidate.leaf != NULL)
+	{
 		pfree(candidate.leaf);
+		candidate.leaf = NULL;
+	}
 	bms_free(candidate.required);
 	if (why != NULL)
 	{
