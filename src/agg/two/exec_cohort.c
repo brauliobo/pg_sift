@@ -303,8 +303,6 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 
 					if (sarms[i].handled && sarms[i].needs_stream)
 					{
-						if (sarms[i].used_fallback)
-							sift_two_drain_inner_group(st, subs[a], csss[a], sarms[i].inner_group, hash, afolds[i]);
 						added_grans += ists[a]->stats.grans_preagg - grans0[i];
 						added_stored_arms += ists[a]->stats.derived_preagg_used;
 						stream_arms = lappend(stream_arms, list_nth(cohort_arms, i));
