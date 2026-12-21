@@ -622,7 +622,6 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 				decode_work = 0.0,
 				streamed = 0.0;
 	int			n_unserved = 0;
-	bool		has_dead_lookup = false;
 
 	if (nspecs < 1 || sift_agg_force)
 		return true;
@@ -644,8 +643,6 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 					arm_pages;
 		Oid			arm_oid;
 
-		if (specs[i]->derived_dead_left_dim1 > 0)
-			has_dead_lookup = true;
 		if (cohort_eval_arm(heap, specs[i], star_sel, month_share, &arm_work, &arm_pages, &arm_oid))
 		{
 			if (seen_oid_add(seen, &nseen, lengthof(seen), arm_oid))
@@ -662,7 +659,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 		streamed = Max(streamed, 1.0 - full_days / window_days);
 	stream_cost = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0) *
 		(0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
-		star_sel * base_rows * range_share * TWO_STREAM_ROW_COST * (has_dead_lookup ? 2.0 : 1.0);
+		star_sel * base_rows * range_share * TWO_STREAM_ROW_COST;
 	stored_cost = sift_preagg_stored_read_work(pages, decode_work) * TWO_STORED_WORK_COST +
 		streamed * stream_cost;
 	SIFT_PREAGG_RSTAT(rollup_priced);
