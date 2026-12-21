@@ -842,26 +842,13 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 static bool
 two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
-	const FromExpr *fj;
-	const Node *fnode;
-
-	if (root->parent_root == NULL || !root->parent_root->parse->hasAggs ||
-		root->parent_root->append_rel_list != NIL || (fj = root->parent_root->parse->jointree) == NULL ||
-		list_length(fj->fromlist) != 1)
+	if (root->parent_root == NULL)
 		return false;
-	fnode = (const Node *) linitial(fj->fromlist);
-	if (!IsA(fnode, RangeTblRef))
-		return false;
-	{
-		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) fnode)->rtindex, root->parent_root->parse->rtable);
-
-		if (rte->rtekind != RTE_SUBQUERY || rte->subquery->setOperations != NULL)
-			return false;
-	}
-	if (spec->ext == NULL || !spec->ext->unnest || root->parse->groupClause == NIL ||
+	if (spec->ext == NULL || !spec->ext->unnest ||
+		(root->parse->groupClause == NIL && !root->parse->hasAggs) ||
 		root->parse->groupingSets != NIL || root->parse->distinctClause != NIL ||
 		root->parse->hasWindowFuncs || root->parse->hasTargetSRFs ||
-		root->parse->limitCount != NULL || root->parse->limitOffset != NULL || groups < rel->rows * 0.5)
+		root->parse->limitCount != NULL || root->parse->limitOffset != NULL)
 		return false;
 	for (int k = 0; k < Max(spec->nparts, 1); k++)
 	{
@@ -869,8 +856,9 @@ two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec
 		const bool	is_table = sift_agg_spec_part_is_table(spec, k);
 		const SiftStoreOps *ops = sift_store_ops_for_oid(relid, is_table);
 
-		if (ops == NULL || ops->preagg == NULL || ops->preagg->answered == NULL ||
-			ops->preagg->answered(relid, is_table, spec, NIL) <= 0.0)
+		if (ops == NULL || ops->preagg == NULL ||
+			(!OidIsValid(spec->derived_list_preagg) && !OidIsValid(spec->derived_preagg) &&
+			 (ops->preagg->keeps_cubes == NULL || !ops->preagg->keeps_cubes(relid, is_table))))
 			return false;
 	}
 	return true;
