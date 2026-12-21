@@ -933,11 +933,7 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 			const double summary_bytes = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
 				? (double) facts->family_meta.cube[matched_cube].stream_bytes * prune_share
 				: (double) w.scaled[matched_cube].bytes;
-			const double stream_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
-			const double idx_blocks = (double) RelationGetNumberOfBlocks(index);
-			const double summary_pages = (summary_bytes > 0.0 && facts->bytes > 0 && idx_blocks > 0.0)
-				? Max(ceil(idx_blocks * (summary_bytes / (double) facts->bytes)), 1.0)
-				: stream_pages;
+			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
 			const uint64 est_rows = facts->base_rows > 0 ? facts->base_rows : (uint64) Max(rows, 1.0);
 			const double match_frac = facts->base_rows > 0 ? selectivity : 1.0;
 			bool		has_dist = false;
