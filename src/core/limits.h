@@ -216,9 +216,6 @@
 	X(arena_slots, "ARENA_SLOTS", "col/f1/wbuf/arena.c", 256, "write buffers", \
 	  "write buffers of sift_col indexes that keep the values of their rows in the shared arena at one time (the test hook is sift._test_arena_slots)", \
 	  "a row that finds no slot is written as a record that holds its values; the buffer written longest ago is sealed to give its slot back", "-", 1) \
-	X(jpath_l0_cache_slots, "JPATH_L0_CACHE_SLOTS", "col/f2/store/jsonb_member.c", 16, "entries", \
-	  "backend-local cache slots for exact JSONB path checks against Format 2 L0 slabs", \
-	  "the victim ring slot is overwritten and the next miss rescans the L0 slab", "-", 0) \
 	X(progress_attempts, "PROGRESS_ATTEMPTS", "core/progress.c", 3, "attempts", \
 	  "attempts to copy a coherent checkpoint", "report the lost checkpoint in registry health", "-", 0) \
 	X(progress_cells, "PROGRESS_CELLS", "core/progress_internal.h", 5, "resources", \

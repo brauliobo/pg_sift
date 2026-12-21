@@ -503,55 +503,6 @@ col_tags_exact(const SiftRowBuf *rb, int leaf, int strict_leaf)
 	return true;
 }
 
-typedef struct JpathL0Key
-{
-	RelFileLocator locator;
-	uint64		part_id;
-	uint64		mask[JPATH_MASK_WORDS];
-	BlockNumber l0_head;
-	uint32		nrows;
-	TransactionId snap_xmin;
-	TransactionId snap_xmax;
-	CommandId	snap_curcid;
-	uint16		strict_leaf1;
-} JpathL0Key;
-
-typedef struct JpathL0LocalEntry
-{
-	bool		valid;
-	bool		exact;
-	JpathL0Key	key;
-} JpathL0LocalEntry;
-
-#define JPATH_L0_CACHE_SLOTS	16
-
-static JpathL0LocalEntry jpath_l0_local[JPATH_L0_CACHE_SLOTS];
-static SiftRing jpath_l0_victim;
-
-static bool
-jpath_l0_make_key(Relation rel, uint64 part_id, BlockNumber l0_head, uint32 nrows,
-				  Snapshot snap, const Bitmapset *paths, int strict_leaf, JpathL0Key *out)
-{
-	if (snap == NULL || !IsMVCCSnapshot(snap))
-		return false;
-	memset(out, 0, sizeof(*out));
-	for (int leaf = bms_next_member(paths, -1); leaf >= 0; leaf = bms_next_member(paths, leaf))
-	{
-		if (leaf < 0 || leaf >= JPATH_MAX_LEAF)
-			return false;
-		out->mask[leaf >> 6] |= UINT64_C(1) << (leaf & 63);
-	}
-	out->locator = rel->rd_locator;
-	out->part_id = part_id;
-	out->l0_head = l0_head;
-	out->nrows = nrows;
-	out->snap_xmin = snap->xmin;
-	out->snap_xmax = snap->xmax;
-	out->snap_curcid = snap->curcid;
-	out->strict_leaf1 = (uint16) (strict_leaf + 1);
-	return true;
-}
-
 static bool
 l0_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e,
 			   BlockNumber l0_head, const Bitmapset *paths, int strict_leaf)
@@ -562,24 +513,11 @@ l0_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartitionEntry 
 	SiftRowBuf *rb;
 	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1);
 	Size		rb_bytes;
-	Snapshot	snap = GetActiveSnapshot();
-	JpathL0Key	lkey;
-	bool		is_href = sift_l0_slab_is_href(rel, e->part_id, l0_head);
-	bool		cacheable = false;
 	bool		exact = true;
 
-	if (is_href)
-	{
-		uint32		nrows = sift_l0_href_chain_rows(rel, e->part_id, l0_head);
-
-		cacheable = jpath_l0_make_key(rel, e->part_id, l0_head, nrows, snap, paths, strict_leaf, &lkey);
-		if (cacheable)
-		{
-			for (int i = 0; i < JPATH_L0_CACHE_SLOTS; i++)
-				if (jpath_l0_local[i].valid && memcmp(&jpath_l0_local[i].key, &lkey, sizeof(lkey)) == 0)
-					return jpath_l0_local[i].exact;
-		}
-	}
+	/* Href L0 slabs have no stored path masks; defer exact checks to execution. */
+	if (sift_l0_slab_is_href(rel, e->part_id, l0_head))
+		return false;
 	want = palloc0(ncols * sizeof(bool));
 	for (int leaf = bms_next_member(paths, -1); leaf >= 0; leaf = bms_next_member(paths, leaf))
 	{
@@ -591,7 +529,7 @@ l0_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartitionEntry 
 		want[leaf] = true;
 	}
 	rb = sift_rowbuf_new(spec);
-	sift_l0_slab_read_cols(rel, e->part_id, l0_head, rb, spec, snap, want);
+	sift_l0_slab_read_cols(rel, e->part_id, l0_head, rb, spec, GetActiveSnapshot(), want);
 	rb_bytes = rb->mem_bytes;
 	if (rb_bytes > budget)
 		exact = false;
@@ -600,24 +538,6 @@ l0_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartitionEntry 
 	sift_rowbuf_free(rb);
 	sift_mem_release_os(rb_bytes);
 	pfree(want);
-	if (cacheable)
-	{
-		int			slot = -1;
-
-		for (int i = 0; i < JPATH_L0_CACHE_SLOTS; i++)
-			if (jpath_l0_local[i].valid && memcmp(&jpath_l0_local[i].key, &lkey, sizeof(lkey)) == 0)
-			{
-				jpath_l0_local[i].exact = exact;
-				return exact;
-			}
-			else if (!jpath_l0_local[i].valid && slot < 0)
-				slot = i;
-		if (slot < 0)
-			slot = (int) SIFT_RING_SLOT(jpath_l0_victim, JPATH_L0_CACHE_SLOTS);
-		jpath_l0_local[slot].key = lkey;
-		jpath_l0_local[slot].exact = exact;
-		jpath_l0_local[slot].valid = true;
-	}
 	return exact;
 }
 
