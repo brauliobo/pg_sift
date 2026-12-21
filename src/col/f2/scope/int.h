@@ -496,7 +496,9 @@ sift_f2s_dv_meta_excludes(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, c
 		return false;
 	if (s->d.dv_nrows == 0)
 		return true;
-	if (s->d.col_delta_blk != InvalidBlockNumber || sift_f2s_time_slot(p, sift_f2_rel(p->rel)) != 0)
+	if (s->d.col_delta_blk != InvalidBlockNumber ||
+		p->sc->time_leaf < 0 ||
+		p->store->spec.time_cols[0] - 1 != p->sc->time_leaf)
 		return false;
 	return s->d.dv_time_max < s->d.dv_time_min ||
 		!sift_scope_span_meets(span, sift_scope_scale_time(s->d.dv_time_min, p->sc->time_unit),
