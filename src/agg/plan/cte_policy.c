@@ -320,6 +320,17 @@ static struct
 	HTAB	   *probed;
 } probes;
 
+static const RelOptInfo *
+rel_for_rte(const PlannerInfo *root, const RangeTblEntry *rte)
+{
+	if (root == NULL || root->simple_rte_array == NULL || root->simple_rel_array == NULL)
+		return NULL;
+	for (int rti = 1; rti < root->simple_rel_array_size; rti++)
+		if (root->simple_rte_array[rti] == rte)
+			return root->simple_rel_array[rti];
+	return NULL;
+}
+
 static bool
 rel_has_ordered_index_on(const RelOptInfo *rel, AttrNumber attnum)
 {
@@ -335,13 +346,20 @@ rel_has_ordered_index_on(const RelOptInfo *rel, AttrNumber attnum)
  * get_actual_variable_range() re-descends the same ordered index for every inlined
  * UNION ALL arm. The first arm probes; later arms read pg_statistic through a copy
  * of the rel without indexes, so histogram and ndistinct estimates stay intact.
+ *
+ * Callers like brincostestimate() pass an uninitialized VariableStatData as an
+ * out-parameter, so resolve the RelOptInfo from root rather than reading vardata->rel.
  */
 static bool
 probe_once_stats_hook(PlannerInfo *root, RangeTblEntry *rte, AttrNumber attnum, VariableStatData *vardata)
 {
 	if (probes.prev_hook != NULL && probes.prev_hook(root, rte, attnum, vardata))
 		return true;
-	if (rte->rtekind != RTE_RELATION || attnum <= 0 || !rel_has_ordered_index_on(vardata->rel, attnum))
+	if (rte->rtekind != RTE_RELATION || attnum <= 0)
+		return false;
+	const RelOptInfo *rel = rel_for_rte(root, rte);
+
+	if (!rel_has_ordered_index_on(rel, attnum))
 		return false;
 	const ProbedKey key = {rte->relid, attnum};
 	bool		found;
@@ -352,11 +370,13 @@ probe_once_stats_hook(PlannerInfo *root, RangeTblEntry *rte, AttrNumber attnum, 
 
 	RelOptInfo *shadow = palloc_object(RelOptInfo);
 
-	*shadow = *vardata->rel;
+	*shadow = *rel;
 	shadow->indexlist = NIL;
 	vardata->rel = shadow;
 	vardata->statsTuple = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(rte->relid),
 										  Int16GetDatum(attnum), BoolGetDatum(rte->inh));
+	vardata->freefunc = NULL;
+	vardata->acl_ok = false;
 	if (!HeapTupleIsValid(vardata->statsTuple))
 		return true;
 	vardata->freefunc = ReleaseSysCache;
