@@ -8,6 +8,7 @@
 #include "agg/star/star.h"
 #include "col/f2/f2.h"
 #include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_lattice.h"
 
 #define SIFT_PREAGG_VQUAL_MAX_SPANS 32
 
@@ -94,9 +95,7 @@ sift_agg_preagg_date_day_dim(uint8 kind)
 static inline bool
 sift_agg_preagg_any_month_dim(uint8 kind)
 {
-	return kind == SIFT_PDIM_MONTH ||
-		kind == SIFT_PDIM_DATE_MONTH ||
-		kind == SIFT_PDIM_TS_MONTH;
+	return sift_preagg_is_month_dim((SiftPreaggDimKind) kind);
 }
 
 static inline bool

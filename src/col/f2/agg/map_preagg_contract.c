@@ -101,12 +101,7 @@ cube_req_leaf_ok(const SiftPreaggCubeDesc *cd, const SiftColSchema *schema,
 		return false;
 	if (sift_agg_preagg_find_dim_kind(cd, leaf, want) >= 0)
 		return true;
-	if (!is_str && schema->cols[leaf].type == SIFT_COLT_DATE &&
-		sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_DATE_DAY) >= 0)
-		return true;
-	if (month_inv &&
-		(sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_MONTH) >= 0 ||
-		 sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_DATE_MONTH) >= 0))
+	if (!is_str && sift_preagg_cube_has_day_or_month_dim(cd, schema, leaf, month_inv))
 		return true;
 	if (!is_str && schema_zone_const_col_ok(schema, leaf))
 	{

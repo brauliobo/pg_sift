@@ -1,0 +1,1 @@
+col/f2/map_preagg_ts_calendar	src/col/f2/agg/map_preagg_contract.c:cube_req_leaf_ok src/col/f2/agg/map_preagg_contract.c:plan_cube_cal_aligned src/col/f2/agg/map_preagg_dim.c:map_bind_req_dims src/col/f2/agg/preagg_lattice.h:sift_preagg_cube_has_day_or_month_dim src/col/f2/agg/preagg_lattice.h:sift_preagg_is_day_dim src/col/f2/agg/preagg_lattice.h:sift_preagg_is_month_dim

@@ -23,6 +23,7 @@
 #include "agg/unnest/cells_int.h"
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/map_preagg_int.h"
+#include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/part/pin_scan.h"
 #include "core/hash.h"
 
@@ -668,12 +669,19 @@ sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, 
 		int			d = sift_agg_preagg_find_dim_kind(cd, phys, want);
 		bool		is_month = false;
 
-		if (d < 0 && !dc->req[i].is_str && raw >= 0 && o->schema->cols[raw].type == SIFT_COLT_DATE)
-			d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_DATE_DAY);
+		if (d < 0 && !dc->req[i].is_str && raw >= 0)
+		{
+			const SiftColType ct = o->schema->cols[raw].type;
+
+			if (ct == SIFT_COLT_DATE)
+				d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_DATE_DAY);
+			else if (ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ)
+				d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_TS_DAY);
+		}
 		if (d < 0 && dc->req[i].month_inv)
 		{
 			d = sift_agg_preagg_find_cal_dim(o, cd, raw, phys, SIFT_DATEBIN_MONTH, 0, true);
-			is_month = d >= 0 && (cd->dim_kind[d] == SIFT_PDIM_MONTH || cd->dim_kind[d] == SIFT_PDIM_DATE_MONTH);
+			is_month = d >= 0 && sift_preagg_is_month_dim(cd->dim_kind[d]);
 		}
 		db->req[i] = (MapReqBind) {.dim = d,.phys_leaf = phys,.is_month = is_month};
 		if (d >= 0)

@@ -307,6 +307,48 @@ sift_agg_preagg_reads_for_aggs(const SiftPreaggCubeDesc *cd, const SiftAggCall *
 	if (has_bin && cd->bin_meas > 0)
 		reads.meas |= UINT32_C(1) << (cd->bin_meas - 1);
 	return reads;
+
+static inline bool
+sift_preagg_is_month_dim(SiftPreaggDimKind kind)
+{
+	return kind == SIFT_PDIM_MONTH ||
+		kind == SIFT_PDIM_DATE_MONTH ||
+		kind == SIFT_PDIM_TS_MONTH;
+}
+
+static inline bool
+sift_preagg_is_day_dim(SiftPreaggDimKind kind)
+{
+	return kind == SIFT_PDIM_DATE_DAY ||
+		kind == SIFT_PDIM_TS_DAY;
+}
+
+static inline bool
+sift_preagg_cube_has_day_or_month_dim(const SiftPreaggCubeDesc *cd,
+									  const SiftColSchema *schema,
+									  int leaf, bool month_ok)
+{
+	const SiftColType ct = (schema != NULL && leaf >= 0 && leaf < schema->ncols)
+		? schema->cols[leaf].type : (SiftColType) 0;
+	const bool		is_date = (ct == SIFT_COLT_DATE);
+	const bool		is_ts = (ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ);
+
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		const SiftPreaggDimKind k = cd->dim_kind[d];
+
+		if (cd->dim_leaf[d] != leaf)
+			continue;
+		if ((is_date && k == SIFT_PDIM_DATE_DAY) ||
+			(is_ts && k == SIFT_PDIM_TS_DAY))
+			return true;
+		if (month_ok &&
+			((is_date && (k == SIFT_PDIM_MONTH || k == SIFT_PDIM_DATE_MONTH)) ||
+			 (is_ts && k == SIFT_PDIM_TS_MONTH) ||
+			 (!is_date && !is_ts && sift_preagg_is_month_dim(k))))
+			return true;
+	}
+	return false;
 }
 
 #endif
