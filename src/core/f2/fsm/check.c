@@ -121,9 +121,41 @@ sift_fsm_slab_rehome_start(Relation rel, BlockNumber end)
 			uint32		used = sift_fsm_slab_used(slab);
 			uint32		host = d.on[top] > 0 && slab == &SIFT_FSM_CHAINP(d.page[d.on[top]])->slabs.slab[0] ? 1 : 0;
 
-			if (slab->start + slab->nblocks == end ||
-				(used > host && slab->nblocks >= used + SIFT_TAIL_SHRINK_MIN_BLOCKS &&
-				 FSMM(root)->meta_free_count >= slab->nblocks + sift_fsm_meta_reserve(d.n - 1)))
+			if (slab->start + slab->nblocks == end)
+			{
+				BlockNumber run_start = slab->start;
+				uint32		run_used = used > host ? used - host : 0;
+
+				for (uint32 step = 0; step < d.n; step++)
+				{
+					uint32		prev = d.n;
+					uint32		prev_used;
+					uint32		prev_host;
+					uint64		room_below = 0;
+
+					for (uint32 k = 0; k < d.n; k++)
+						if (d.slab[k]->start + d.slab[k]->nblocks == run_start)
+						{
+							prev = k;
+							break;
+						}
+					if (prev == d.n)
+						break;
+					prev_used = sift_fsm_slab_used(d.slab[prev]);
+					prev_host = d.on[prev] > 0 && d.slab[prev] == &SIFT_FSM_CHAINP(d.page[d.on[prev]])->slabs.slab[0] ? 1 : 0;
+					prev_used = prev_used > prev_host ? prev_used - prev_host : 0;
+					for (uint32 k = 0; k < d.n; k++)
+						if (d.slab[k]->start < d.slab[prev]->start)
+							room_below += d.slab[k]->nblocks - sift_fsm_slab_used(d.slab[k]);
+					if (run_used + prev_used > room_below)
+						break;
+					run_used += prev_used;
+					run_start = d.slab[prev]->start;
+				}
+				start = run_start;
+			}
+			else if (used > host && slab->nblocks >= used + SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+					 FSMM(root)->meta_free_count >= slab->nblocks + sift_fsm_meta_reserve(d.n - 1))
 				start = slab->start;
 		}
 		sift_fsm_dir_free(&d);
@@ -173,7 +205,7 @@ sift_fsm_rehome_ready(Relation rel, BlockNumber top, BlockNumber cut)
 {
 	SlabSplit	s = split_slabs(rel, cut);
 
-	return s.boundary && s.top == top;
+	return s.boundary && s.top >= top;
 }
 
 uint32

@@ -322,6 +322,7 @@ TESTING_REGRESS += col/f2/stream_skip_gcap
 TESTING_REGRESS += col/f2/stream_tranche_regress
 TESTING_REGRESS += col/f2/tail_rehome
 TESTING_REGRESS += col/f2/tail_rehome_noop_relist
+TESTING_REGRESS += col/f2/tail_rehome_slab_run
 TESTING_REGRESS += col/f2/tail_reloc_meta_fragmented
 TESTING_REGRESS += col/f2/tail_reloc_meta_reserve
 TESTING_REGRESS += col/f2/tier_drop_remote
