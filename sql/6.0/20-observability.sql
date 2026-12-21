@@ -361,9 +361,9 @@ CREATE OR REPLACE VIEW sift.indexes AS
 		   l."table" AS table_name, l.kind AS am, coalesce(h.health, 'ok') AS health,
 		   s.live_rows + s.dead_rows AS rows, s.dead_pct, pg_size_pretty(l.bytes) AS size, l.bytes AS size_bytes,
 		   s.b_per_row, s.compression_ratio, s.util_pct,
-		   CASE WHEN s.format_major >= 2 THEN format('L0:%s L1:%s L2:%s (%s partns)', s.l0_parts, s.l1_parts, s.l2_parts, s.partitions)
+		   CASE WHEN s.format_major >= 2 AND l.kind IN ('sift_col', 'sift_table') THEN format('L0:%s L1:%s L2:%s (%s partns)', s.l0_parts, s.l1_parts, s.l2_parts, s.partitions)
 				WHEN l.kind = 'sift' THEN format('%s segs (%s sealed)', s.l1_parts, s.l0_parts)
-				WHEN s.format_major IS NOT NULL THEN format('%s segs, %s units (F1)', l.segments, coalesce(s.granules, 0)) END AS structure,
+				WHEN s.format_major IS NOT NULL AND l.kind NOT IN ('sift_preagg', 'sift_scope', 'sift_proj') THEN format('%s segs, %s units (F1)', l.segments, coalesce(s.granules, 0)) END AS structure,
 		   coalesce(s.scopes, 0)::int2 AS scopes, coalesce(s.quarantined, l.state = 'quarantined') AS quarantined, s.format_note
 	FROM st s
 	CROSS JOIN LATERAL (SELECT s.relation, s.am COLLATE "C" AS kind, s.table_name AS "table", s.format_major || '.' || s.format_minor AS format, s.state,
