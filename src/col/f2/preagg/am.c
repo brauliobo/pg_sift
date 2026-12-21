@@ -135,6 +135,9 @@ sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const Sif
 			SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate stores an unsettled deletion vector.");
 		return NULL;
 	}
+	if (sift_derived_is_slice(record) && !batch_dv &&
+		record->link.src_dv_gen == 0 && record->link.src_ndead == 0)
+		return NULL;
 	if (hdr == NULL && (batch_dv || (record->link.src_dv_gen == 0 && record->link.src_ndead == 0)))
 		return NULL;
 	if (hdr == NULL || len < sizeof(*hdr) || len > PG_UINT32_MAX ||
