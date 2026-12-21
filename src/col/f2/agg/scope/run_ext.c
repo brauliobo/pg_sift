@@ -157,24 +157,35 @@ sift_f2_scope_ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, in
 }
 
 static Datum
-eval_derived_dim(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExt *ext,
-				 int slot, int64 gkey, bool *isnull)
+eval_derived_dim(const SiftF2Scope *sc, const SiftScopeDimExt *ext,
+				 int slot, const int64 *keys, const int *dim_slot, bool *isnull, bool *inexact)
 {
-	TupleTableSlot *tslot = ext->derived[slot].slot;
-	ExprContext *ec = ext->derived[slot].ectx;
+	const SiftScopeDerivedDim *dd = &ext->derived[slot];
+	TupleTableSlot *tslot = dd->slot;
+	ExprContext *ec = dd->ectx;
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext old = MemoryContextSwitchTo(ec->ecxt_per_tuple_memory);
-	bool		in_null = false;
-	Datum		in_val;
 	Datum		res;
 
 	ExecClearTuple(tslot);
-	in_val = dim_input_datum(sc, sp->dim_groups[slot].dim, ext->derived[slot].in_type, gkey, &in_null);
-	tslot->tts_values[0] = in_val;
-	tslot->tts_isnull[0] = in_null;
+	for (int i = 0; i < dd->ninputs; i++)
+	{
+		const int	d = dd->inputs[i].dim;
+		const int64 dv = keys[dim_slot[d]];
+		bool		in_null = false;
+
+		if (sc->meta.dim_desc[d].kind == SIFT_SDIM_DICT && dv == SIFT_SCOPE_DIM_DICT_UNSEEN)
+		{
+			MemoryContextSwitchTo(old);
+			*inexact = true;
+			return (Datum) 0;
+		}
+		tslot->tts_values[d] = dim_input_datum(sc, d, dd->inputs[i].in_type, dv, &in_null);
+		tslot->tts_isnull[d] = in_null;
+	}
 	ExecStoreVirtualTuple(tslot);
 	MemoryContextSwitchTo(old);
-	res = ExecEvalExprSwitchContext(ext->derived[slot].state, ec, isnull);
+	res = ExecEvalExprSwitchContext(dd->state, ec, isnull);
 	if (!*isnull && !ext->groups[slot].typbyval)
 	{
 		MemoryContext old2 = MemoryContextSwitchTo(caller);
@@ -195,15 +206,20 @@ sift_f2_scope_resolve_dim_out(const ScopeSpec *sp, const SiftF2Scope *sc, const 
 		const int	jk = sp->dim_groups[s].join;
 		const int64 dv = keys[dim_slot[sp->dim_groups[s].dim]];
 
-		if (jk < 0)
+		if (jk == -2)
+		{
+			rvals[s] = eval_derived_dim(sc, ext, s, keys, dim_slot, &rnulls[s], inexact);
+			if (*inexact)
+				return false;
+		}
+		else if (jk < 0)
 		{
 			if (sc->meta.dim_desc[sp->dim_groups[s].dim].kind == SIFT_SDIM_DICT && dv == SIFT_SCOPE_DIM_DICT_UNSEEN)
 			{
 				*inexact = true;
 				return false;
 			}
-			rvals[s] = jk == -2 ? eval_derived_dim(sp, sc, ext, s, dv, &rnulls[s]) :
-				sift_f2_scope_ext_dim_group_datum(sp, sc, s, dv, &rnulls[s]);
+			rvals[s] = sift_f2_scope_ext_dim_group_datum(sp, sc, s, dv, &rnulls[s]);
 		}
 		else
 		{

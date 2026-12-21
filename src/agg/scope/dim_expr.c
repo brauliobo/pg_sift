@@ -1,6 +1,6 @@
 /*
  * agg/scope/dim_expr.c - planner matching and rewriting for pure, non-volatile,
- * non-raising derived GROUP BY expressions over a single scope dimension column
+ * non-raising derived GROUP BY expressions over one or more scope dimension columns
  * (plain Var or shredded doc ->> 'key', including hashed ANY_SUBLINK SubPlans).
  */
 /* check-memory: allow-allocs planner-context allocations bounded by query expression tree */
@@ -18,13 +18,20 @@
 #include "agg/scope/dim_expr.h"
 #include "agg/scope/ext.h"
 
-typedef struct DerivedDimCtx
+typedef struct DerivedDimRef
 {
-	const ScopePlan *p;
 	int			dim;
 	Oid			in_typid;
 	int32		in_typmod;
 	Oid			in_collid;
+} DerivedDimRef;
+
+typedef struct DerivedDimCtx
+{
+	const ScopePlan *p;
+	DerivedDimRef refs[32];
+	int			nrefs;
+	uint32		dim_mask;
 	List	   *subparams;
 	bool		bad;
 } DerivedDimCtx;
@@ -87,15 +94,26 @@ derived_dim_walk(Node *n, DerivedDimCtx *ctx)
 		return ctx->bad = true;
 	if (match_dim_ref(ctx->p, n, &d, &typid, &typmod, &collid))
 	{
-		if (ctx->dim < 0)
-		{
-			ctx->dim = d;
-			ctx->in_typid = typid;
-			ctx->in_typmod = typmod;
-			ctx->in_collid = collid;
-		}
-		else if (ctx->dim != d || ctx->in_typid != typid || ctx->in_typmod != typmod || ctx->in_collid != collid)
+		if (d < 0 || d >= 32)
 			return ctx->bad = true;
+		for (int i = 0; i < ctx->nrefs; i++)
+		{
+			if (ctx->refs[i].dim == d)
+			{
+				if (ctx->refs[i].in_typid != typid ||
+					ctx->refs[i].in_typmod != typmod ||
+					ctx->refs[i].in_collid != collid)
+					return ctx->bad = true;
+				return false;
+			}
+		}
+		ctx->refs[ctx->nrefs++] = (DerivedDimRef) {
+			.dim = d,
+			.in_typid = typid,
+			.in_typmod = typmod,
+			.in_collid = collid
+		};
+		ctx->dim_mask |= UINT32_C(1) << d;
 		return false;
 	}
 	switch (nodeTag(n))
@@ -159,18 +177,19 @@ derived_dim_walk(Node *n, DerivedDimCtx *ctx)
 }
 
 bool
-sift_agg_scope_derived_dim_match(const ScopePlan *p, const Node *g, int *dim_out)
+sift_agg_scope_derived_dim_match(const ScopePlan *p, const Node *g, int *dim_out, uint32 *dim_mask_out)
 {
-	DerivedDimCtx ctx = {.p = p,.dim = -1};
+	DerivedDimCtx ctx = {.p = p};
 
 	if (g == NULL || expression_returns_set((Node *) g) ||
 		contain_volatile_functions((Node *) g) || agg_planned_expr_may_raise(p->root, (Node *) g))
 		return false;
 	derived_dim_walk((Node *) g, &ctx);
 	list_free(ctx.subparams);
-	if (ctx.bad || ctx.dim < 0)
+	if (ctx.bad || ctx.nrefs == 0)
 		return false;
-	*dim_out = ctx.dim;
+	*dim_out = ctx.refs[0].dim;
+	*dim_mask_out = ctx.dim_mask;
 	return true;
 }
 
@@ -200,10 +219,10 @@ derived_dim_mutator(Node *n, DerivedRewriteCtx *ctx)
 	}
 	if (match_dim_ref(ctx->p, n, &d, &typid, &typmod, &collid))
 	{
-		Var		   *v = makeVar(INDEX_VAR, 1, typid, typmod, collid, 0);
+		Var		   *v = makeVar(INDEX_VAR, (AttrNumber) (d + 1), typid, typmod, collid, 0);
 
 		v->varnosyn = INDEX_VAR;
-		v->varattnosyn = 1;
+		v->varattnosyn = (AttrNumber) (d + 1);
 		return (Node *) v;
 	}
 	return expression_tree_mutator(n, derived_dim_mutator, ctx);

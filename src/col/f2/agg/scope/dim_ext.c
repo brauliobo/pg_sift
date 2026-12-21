@@ -56,28 +56,39 @@ derived_dim_cache_gone(void *arg)
 
 typedef struct InputVarFind
 {
-	bool		found;
-	Oid			typid;
-	int32		typmod;
-	Oid			collid;
+	int			ninputs;
+	int			max_dim;
+	SiftScopeDerivedInput inputs[32];
+	bool		bad;
 } InputVarFind;
 
 static bool
 find_input_var_walk(Node *n, InputVarFind *f)
 {
-	if (n == NULL || f->found)
-		return f->found;
+	if (n == NULL || f->bad)
+		return f->bad;
 	if (IsA(n, Var))
 	{
 		const Var  *v = (const Var *) n;
 
-		if (v->varno == INDEX_VAR && v->varattno == 1)
+		if (v->varno == INDEX_VAR && v->varattno >= 1)
 		{
-			f->found = true;
-			f->typid = v->vartype;
-			f->typmod = v->vartypmod;
-			f->collid = v->varcollid;
-			return true;
+			const int	d = v->varattno - 1;
+
+			if (d >= 32)
+				return f->bad = true;
+			for (int i = 0; i < f->ninputs; i++)
+				if (f->inputs[i].dim == d)
+					return false;
+			f->inputs[f->ninputs++] = (SiftScopeDerivedInput) {
+				.dim = d,
+				.in_type = v->vartype,
+				.in_typmod = v->vartypmod,
+				.in_collid = v->varcollid
+			};
+			if (d > f->max_dim)
+				f->max_dim = d;
+			return false;
 		}
 		return false;
 	}
@@ -142,21 +153,30 @@ derived_dims_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScopeDimExt 
 		}
 		de = (Expr *) list_nth(sp->dim_strs, idx);
 		find_input_var_walk((Node *) de, &iv);
-		if (!iv.found)
+		if (iv.bad || iv.ninputs == 0)
 		{
 			ok = false;
 			break;
 		}
-		desc = CreateTemplateTupleDesc(1);
-		TupleDescInitEntry(desc, 1, NULL, iv.typid, iv.typmod, 0);
-		if (OidIsValid(iv.collid))
-			TupleDescInitEntryCollation(desc, 1, iv.collid);
+		desc = CreateTemplateTupleDesc(iv.max_dim + 1);
+		for (int a = 0; a <= iv.max_dim; a++)
+			TupleDescInitEntry(desc, (AttrNumber) (a + 1), NULL, INT4OID, -1, 0);
+		for (int i = 0; i < iv.ninputs; i++)
+		{
+			const AttrNumber att = (AttrNumber) (iv.inputs[i].dim + 1);
+
+			TupleDescInitEntry(desc, att, NULL, iv.inputs[i].in_type, iv.inputs[i].in_typmod, 0);
+			if (OidIsValid(iv.inputs[i].in_collid))
+				TupleDescInitEntryCollation(desc, att, iv.inputs[i].in_collid);
+		}
 		sift_tupdesc_finalize(desc);
 		cached->dims[s].slot = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 		cached->dims[s].ectx = CreateExprContext(estate);
 		cached->dims[s].ectx->ecxt_scantuple = cached->dims[s].slot;
 		cached->dims[s].state = ExecInitExpr(de, &css->ss.ps);
-		cached->dims[s].in_type = iv.typid;
+		cached->dims[s].ninputs = iv.ninputs;
+		cached->dims[s].inputs = palloc_array(SiftScopeDerivedInput, iv.ninputs);
+		memcpy(cached->dims[s].inputs, iv.inputs, (Size) iv.ninputs * sizeof(SiftScopeDerivedInput));
 	}
 	ext->derived = cached->dims;
 	MemoryContextSwitchTo(old);

@@ -434,6 +434,7 @@ TESTING_REGRESS += agg/scope/member_array_limit
 TESTING_REGRESS += agg/scope/member_budget_band
 TESTING_REGRESS += agg/scope/member_router
 TESTING_REGRESS += agg/scope/member_scale_dedup
+TESTING_REGRESS += agg/scope/multi_dim_expr_group
 TESTING_REGRESS += agg/scope/multicol_dim_compose
 TESTING_REGRESS += agg/scope/overlay_cache_need_mask
 TESTING_REGRESS += agg/scope/overlay_parity

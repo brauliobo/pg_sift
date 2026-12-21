@@ -501,6 +501,7 @@ sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 	SiftScopeLayoutDimKind kind;
 	int			d,
 				slot;
+	uint32		dmask;
 	bool		derived = false;
 
 	for (int i = 0; i < p->spec.ngroup_dims; i++)
@@ -511,10 +512,12 @@ sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 	d = sift_agg_scope_scalar_dim(p, g, &kind);
 	if (d < 0)
 	{
-		if (!sift_agg_scope_derived_dim_match(p, g, &d))
+		if (!sift_agg_scope_derived_dim_match(p, g, &d, &dmask))
 			return false;
 		derived = true;
 	}
+	else
+		dmask = UINT32_C(1) << d;
 	slot = sift_agg_scope_add_dim_group(p);
 	p->spec.ngroup_key_dims++;
 	p->spec.dim_groups[slot].dim = d;
@@ -522,7 +525,7 @@ sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 	p->spec.dim_groups[slot].coll = exprCollation(g);
 	p->spec.dim_groups[slot].join = derived ? -2 : -1;
 	p->spec.dim_groups[slot].attr = 0;
-	p->spec.dim_mask |= UINT32_C(1) << d;
+	p->spec.dim_mask |= dmask;
 	p->spec.dim_groups[slot].expr = (Expr *) g;
 	if (slot == 0)
 	{
