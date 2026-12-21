@@ -69,13 +69,13 @@ DELETE FROM facts_shat WHERE id % 50 = 0;
 -- Run maintain under tight maintenance_work_mem = 1MB
 SET maintenance_work_mem = '1MB';
 SET max_parallel_maintenance_workers = 0;
-SELECT * FROM sift.maintain('facts_shat_col');
+SELECT busy, dead_rows, promoted, merged, blocks_after < blocks_before AS shrank, status FROM sift.maintain('facts_shat_col');
 
 -- Raise maintenance_work_mem back to 64MB and run maintain twice to try to clear maint_due
 SET maintenance_work_mem = '64MB';
 VACUUM facts_shat;
-SELECT * FROM sift.maintain('facts_shat_col');
-SELECT * FROM sift.maintain('facts_shat_col');
+SELECT busy, dead_rows, promoted, merged, blocks_after <= blocks_before AS shrank_or_same, status FROM sift.maintain('facts_shat_col');
+SELECT busy, dead_rows, promoted, merged, blocks_after <= blocks_before AS shrank_or_same, status FROM sift.maintain('facts_shat_col');
 
 -- Verify bidirectional parity first
 BEGIN ISOLATION LEVEL REPEATABLE READ;

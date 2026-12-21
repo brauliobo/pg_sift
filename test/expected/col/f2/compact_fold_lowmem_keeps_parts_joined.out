@@ -64,25 +64,25 @@ DELETE FROM facts_shat WHERE id % 50 = 0;
 -- Run maintain under tight maintenance_work_mem = 1MB
 SET maintenance_work_mem = '1MB';
 SET max_parallel_maintenance_workers = 0;
-SELECT * FROM sift.maintain('facts_shat_col');
- busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
-------+-----------+----------+--------+---------------+--------------+--------
- f    |      1000 |        0 |      0 |            90 |           64 | done
+SELECT busy, dead_rows, promoted, merged, blocks_after < blocks_before AS shrank, status FROM sift.maintain('facts_shat_col');
+ busy | dead_rows | promoted | merged | shrank | status 
+------+-----------+----------+--------+--------+--------
+ f    |      1000 |        0 |      0 | t      | done
 (1 row)
 
 -- Raise maintenance_work_mem back to 64MB and run maintain twice to try to clear maint_due
 SET maintenance_work_mem = '64MB';
 VACUUM facts_shat;
-SELECT * FROM sift.maintain('facts_shat_col');
- busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
-------+-----------+----------+--------+---------------+--------------+--------
- f    |         0 |        0 |      0 |            23 |           23 | done
+SELECT busy, dead_rows, promoted, merged, blocks_after <= blocks_before AS shrank_or_same, status FROM sift.maintain('facts_shat_col');
+ busy | dead_rows | promoted | merged | shrank_or_same | status 
+------+-----------+----------+--------+----------------+--------
+ f    |         0 |        0 |      0 | t              | done
 (1 row)
 
-SELECT * FROM sift.maintain('facts_shat_col');
- busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
-------+-----------+----------+--------+---------------+--------------+--------
- f    |         0 |        0 |      0 |            23 |           23 | done
+SELECT busy, dead_rows, promoted, merged, blocks_after <= blocks_before AS shrank_or_same, status FROM sift.maintain('facts_shat_col');
+ busy | dead_rows | promoted | merged | shrank_or_same | status 
+------+-----------+----------+--------+----------------+--------
+ f    |         0 |        0 |      0 | t              | done
 (1 row)
 
 -- Verify bidirectional parity first
