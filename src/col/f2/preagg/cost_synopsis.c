@@ -346,13 +346,13 @@ synopsis_cube_wire_size(uint16 version, uint16 ncubes, Size tail_len)
 				 version == SIFT_PREAGG_SYNOPSIS_VERSION))
 			? sizeof(SiftPreaggCostSynopsisCube) : 0;
 	if (version == SIFT_PREAGG_SYNOPSIS_VERSION_1)
-		return (tail_len == hdr_len + (Size) ncubes * SIFT_PREAGG_SYNOPSIS_CUBE_V1_SIZE)
-			? SIFT_PREAGG_SYNOPSIS_CUBE_V1_SIZE : 0;
+		return (tail_len == hdr_len + (Size) ncubes * SIFT_PREAGG_SYNOPSIS_CUBE_VER1_SIZE)
+			? SIFT_PREAGG_SYNOPSIS_CUBE_VER1_SIZE : 0;
 	if (version == SIFT_PREAGG_SYNOPSIS_VERSION_2)
 	{
 		/* v2 was 48 B/cube before element density fields were added, and 64 B/cube briefly after. */
-		if (tail_len == hdr_len + (Size) ncubes * SIFT_PREAGG_SYNOPSIS_CUBE_V2_SIZE)
-			return SIFT_PREAGG_SYNOPSIS_CUBE_V2_SIZE;
+		if (tail_len == hdr_len + (Size) ncubes * SIFT_PREAGG_SYNOPSIS_CUBE_VER2_SIZE)
+			return SIFT_PREAGG_SYNOPSIS_CUBE_VER2_SIZE;
 		if (tail_len == hdr_len + (Size) ncubes * sizeof(SiftPreaggCostSynopsisCube))
 			return sizeof(SiftPreaggCostSynopsisCube);
 		return 0;

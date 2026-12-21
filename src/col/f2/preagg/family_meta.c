@@ -276,7 +276,7 @@ sift_preagg_family_meta_decode(const void *raw, uint64 len, SiftPreaggFamilyMeta
 	if (hdr.version == SIFT_PAG_FAMILY_META_VERSION)
 		cube_size = sizeof(SiftPreaggCubeMeta);
 	else if (hdr.version == SIFT_PAG_FAMILY_META_VERSION_1)
-		cube_size = SIFT_PAG_CUBE_META_V1_SIZE;
+		cube_size = SIFT_PAG_CUBE_META_VER1_SIZE;
 	else
 		return false;
 	if (len < sizeof(SiftPreaggFamilyMetaHdr) + (uint64) hdr.ncubes * cube_size)

@@ -100,7 +100,7 @@ pack_synopsis(uint8 *buf, const SiftColMetaPageData *meta, uint16 version,
 }
 
 static void
-test_family_meta_v1_v2(void)
+test_family_meta_ver1_ver2(void)
 {
 	const SiftPreaggCubeMeta src[2] = {
 		make_cube_meta(0, 400, 16384, 9000, 1000),
@@ -116,15 +116,15 @@ test_family_meta_v1_v2(void)
 		.predicate_hash = UINT64_C(0x55AA),
 		.total_stream_bytes = 49152
 	};
-	uint8		raw_v1[sizeof(SiftPreaggFamilyMetaHdr) + 2 * SIFT_PAG_CUBE_META_V1_SIZE];
-	uint8		raw_v2[sizeof(SiftPreaggFamilyMetaHdr) + 2 * sizeof(SiftPreaggCubeMeta)];
+	uint8		raw_ver1[sizeof(SiftPreaggFamilyMetaHdr) + 2 * SIFT_PAG_CUBE_META_VER1_SIZE];
+	uint8		raw_ver2[sizeof(SiftPreaggFamilyMetaHdr) + 2 * sizeof(SiftPreaggCubeMeta)];
 	SiftPreaggFamilyMeta out;
 
-	/* v1 (56 B/cube) decodes cleanly with zeroed elem_count / member_row_count */
-	memcpy(raw_v1, &hdr, sizeof(hdr));
-	memcpy(raw_v1 + sizeof(hdr), &src[0], SIFT_PAG_CUBE_META_V1_SIZE);
-	memcpy(raw_v1 + sizeof(hdr) + SIFT_PAG_CUBE_META_V1_SIZE, &src[1], SIFT_PAG_CUBE_META_V1_SIZE);
-	SIFT_CHECK(sift_preagg_family_meta_decode(raw_v1, sizeof(raw_v1), &out));
+	/* version 1 (56 B/cube) decodes cleanly with zeroed elem_count / member_row_count */
+	memcpy(raw_ver1, &hdr, sizeof(hdr));
+	memcpy(raw_ver1 + sizeof(hdr), &src[0], SIFT_PAG_CUBE_META_VER1_SIZE);
+	memcpy(raw_ver1 + sizeof(hdr) + SIFT_PAG_CUBE_META_VER1_SIZE, &src[1], SIFT_PAG_CUBE_META_VER1_SIZE);
+	SIFT_CHECK(sift_preagg_family_meta_decode(raw_ver1, sizeof(raw_ver1), &out));
 	SIFT_CHECK(out.hdr.version == SIFT_PAG_FAMILY_META_VERSION_1);
 	SIFT_CHECK(out.hdr.ncubes == 2);
 	SIFT_CHECK(out.cube[0].cell_count == 400 && out.cube[0].stream_bytes == 16384);
@@ -134,36 +134,36 @@ test_family_meta_v1_v2(void)
 	SIFT_CHECK(out.cube[1].dims_hash == src[1].dims_hash);
 	SIFT_CHECK(out.cube[1].elem_count == 0 && out.cube[1].member_row_count == 0);
 
-	/* Truncated v1 rejected */
-	SIFT_CHECK(!sift_preagg_family_meta_decode(raw_v1, sizeof(raw_v1) - 1, &out));
+	/* Truncated version 1 rejected */
+	SIFT_CHECK(!sift_preagg_family_meta_decode(raw_ver1, sizeof(raw_ver1) - 1, &out));
 
-	/* v2 (72 B/cube) decodes cleanly and preserves elem_count / member_row_count */
+	/* version 2 (72 B/cube) decodes cleanly and preserves elem_count / member_row_count */
 	hdr.version = SIFT_PAG_FAMILY_META_VERSION;
-	memcpy(raw_v2, &hdr, sizeof(hdr));
-	memcpy(raw_v2 + sizeof(hdr), src, sizeof(src));
-	SIFT_CHECK(sift_preagg_family_meta_decode(raw_v2, sizeof(raw_v2), &out));
+	memcpy(raw_ver2, &hdr, sizeof(hdr));
+	memcpy(raw_ver2 + sizeof(hdr), src, sizeof(src));
+	SIFT_CHECK(sift_preagg_family_meta_decode(raw_ver2, sizeof(raw_ver2), &out));
 	SIFT_CHECK(out.hdr.version == SIFT_PAG_FAMILY_META_VERSION);
 	SIFT_CHECK(out.cube[0].elem_count == 9000 && out.cube[0].member_row_count == 1000);
 	SIFT_CHECK(sift_preagg_cube_meta_row_elems(&out.cube[0]) == 9.0);
 	SIFT_CHECK(out.cube[1].elem_count == 4500 && out.cube[1].member_row_count == 1500);
 	SIFT_CHECK(sift_preagg_cube_meta_row_elems(&out.cube[1]) == 3.0);
 
-	/* Truncated v2 (v1 length with v2 version) rejected */
-	SIFT_CHECK(!sift_preagg_family_meta_decode(raw_v2, sizeof(raw_v1), &out));
+	/* Truncated version 2 (version 1 length with version 2 header) rejected */
+	SIFT_CHECK(!sift_preagg_family_meta_decode(raw_ver2, sizeof(raw_ver1), &out));
 
 	/* Unknown version / bad magic / zero cubes rejected */
 	hdr.version = 3;
-	memcpy(raw_v2, &hdr, sizeof(hdr));
-	SIFT_CHECK(!sift_preagg_family_meta_decode(raw_v2, sizeof(raw_v2), &out));
+	memcpy(raw_ver2, &hdr, sizeof(hdr));
+	SIFT_CHECK(!sift_preagg_family_meta_decode(raw_ver2, sizeof(raw_ver2), &out));
 	hdr.version = SIFT_PAG_FAMILY_META_VERSION;
 	hdr.magic = 0;
-	memcpy(raw_v2, &hdr, sizeof(hdr));
-	SIFT_CHECK(!sift_preagg_family_meta_decode(raw_v2, sizeof(raw_v2), &out));
+	memcpy(raw_ver2, &hdr, sizeof(hdr));
+	SIFT_CHECK(!sift_preagg_family_meta_decode(raw_ver2, sizeof(raw_ver2), &out));
 	hdr.magic = SIFT_PAG_FAMILY_META_MAGIC;
 	hdr.ncubes = 0;
-	memcpy(raw_v2, &hdr, sizeof(hdr));
-	SIFT_CHECK(!sift_preagg_family_meta_decode(raw_v2, sizeof(raw_v2), &out));
-	SIFT_CHECK(!sift_preagg_family_meta_decode(NULL, sizeof(raw_v2), &out));
+	memcpy(raw_ver2, &hdr, sizeof(hdr));
+	SIFT_CHECK(!sift_preagg_family_meta_decode(raw_ver2, sizeof(raw_ver2), &out));
+	SIFT_CHECK(!sift_preagg_family_meta_decode(NULL, sizeof(raw_ver2), &out));
 }
 
 static void
@@ -179,8 +179,8 @@ test_cost_synopsis_compat(void)
 	SiftPreaggFamilyMeta fm;
 	Size		len;
 
-	/* v1 (40 B/cube): decodes base + fm fields, zeroes soa_blocks/lead_keys/elem density */
-	len = pack_synopsis(buf, &meta, SIFT_PREAGG_SYNOPSIS_VERSION_1, src, 2, SIFT_PREAGG_SYNOPSIS_CUBE_V1_SIZE);
+	/* version 1 (40 B/cube): decodes base + fm fields, zeroes soa_blocks/lead_keys/elem density */
+	len = pack_synopsis(buf, &meta, SIFT_PREAGG_SYNOPSIS_VERSION_1, src, 2, SIFT_PREAGG_SYNOPSIS_CUBE_VER1_SIZE);
 	SIFT_CHECK(sift_preagg_cost_synopsis_decode(&meta, buf, len, &out));
 	SIFT_CHECK(out.hdr.version == SIFT_PREAGG_SYNOPSIS_VERSION_1 && out.hdr.ncubes == 2);
 	SIFT_CHECK(out.cube[0].cube_bytes == 8192 && out.cube[0].fm_cell_count == 1200);
@@ -189,8 +189,8 @@ test_cost_synopsis_compat(void)
 	SIFT_CHECK(out.cube[1].cube_bytes == 16384 && out.cube[1].fm_stream_bytes == 49152);
 	SIFT_CHECK(out.cube[1].soa_blocks == 0 && out.cube[1].fm_elem_count == 0);
 
-	/* v2 legacy pre-f4c2e04f3d (48 B/cube): decodes soa_blocks/lead_keys, zeroes elem density */
-	len = pack_synopsis(buf, &meta, SIFT_PREAGG_SYNOPSIS_VERSION_2, src, 2, SIFT_PREAGG_SYNOPSIS_CUBE_V2_SIZE);
+	/* version 2 legacy pre-f4c2e04f3d (48 B/cube): decodes soa_blocks/lead_keys, zeroes elem density */
+	len = pack_synopsis(buf, &meta, SIFT_PREAGG_SYNOPSIS_VERSION_2, src, 2, SIFT_PREAGG_SYNOPSIS_CUBE_VER2_SIZE);
 	SIFT_CHECK(sift_preagg_cost_synopsis_decode(&meta, buf, len, &out));
 	SIFT_CHECK(out.hdr.version == SIFT_PREAGG_SYNOPSIS_VERSION_2 && out.hdr.ncubes == 2);
 	SIFT_CHECK(out.cube[0].soa_blocks == 3 && out.cube[0].lead_keys == 18);
@@ -224,8 +224,8 @@ test_cost_synopsis_compat(void)
 		SIFT_CHECK(out.hdr.ncubes == 0);
 	}
 
-	/* Negative guards: v3 with 48 B cubes, CRC mismatch, generation mismatch, unsupported version */
-	len = pack_synopsis(buf, &meta, SIFT_PREAGG_SYNOPSIS_VERSION, src, 2, SIFT_PREAGG_SYNOPSIS_CUBE_V2_SIZE);
+	/* Negative guards: version 3 with 48 B cubes, CRC mismatch, generation mismatch, unsupported version */
+	len = pack_synopsis(buf, &meta, SIFT_PREAGG_SYNOPSIS_VERSION, src, 2, SIFT_PREAGG_SYNOPSIS_CUBE_VER2_SIZE);
 	SIFT_CHECK(!sift_preagg_cost_synopsis_decode(&meta, buf, len, &out));
 
 	len = pack_synopsis(buf, &meta, SIFT_PREAGG_SYNOPSIS_VERSION, src, 2, sizeof(SiftPreaggCostSynopsisCube));
@@ -247,7 +247,7 @@ test_cost_synopsis_compat(void)
 int
 main(void)
 {
-	test_family_meta_v1_v2();
+	test_family_meta_ver1_ver2();
 	test_cost_synopsis_compat();
 	return sift_check_summary();
 }

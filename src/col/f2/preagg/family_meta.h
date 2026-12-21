@@ -77,8 +77,8 @@ typedef struct SiftPreaggCubeMeta
 	uint64		member_row_count;	/* base rows corresponding to elem_count */
 } SiftPreaggCubeMeta;
 
-#define SIFT_PAG_CUBE_META_V1_SIZE		offsetof(SiftPreaggCubeMeta, elem_count)
-StaticAssertDecl(SIFT_PAG_CUBE_META_V1_SIZE == 56, "SiftPreaggCubeMeta v1 prefix must be 56 bytes");
+#define SIFT_PAG_CUBE_META_VER1_SIZE		offsetof(SiftPreaggCubeMeta, elem_count)
+StaticAssertDecl(SIFT_PAG_CUBE_META_VER1_SIZE == 56, "SiftPreaggCubeMeta version 1 prefix must be 56 bytes");
 StaticAssertDecl(sizeof(SiftPreaggCubeMeta) == 72, "SiftPreaggCubeMeta must be 72 bytes");
 
 static inline double
