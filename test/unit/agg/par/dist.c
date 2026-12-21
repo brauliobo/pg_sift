@@ -30,7 +30,7 @@ count_put(void *arg, const uint8 *rec, uint32 len)
 	const uint32 want_plen = sizeof(uint64) + 600000;
 	uint32		ext_plen = 0;
 
-	SIFT_CHECK(len >= value_head(want_plen) + want_plen);
+	SIFT_CHECK(len >= value_head(h->flags, want_plen) + want_plen);
 	SIFT_CHECK(h->plen == PLEN_BIG);
 	memcpy(&ext_plen, rec + sizeof(*h), sizeof(ext_plen));
 	SIFT_CHECK(ext_plen == want_plen);
