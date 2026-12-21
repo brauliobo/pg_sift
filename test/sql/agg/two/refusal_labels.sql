@@ -9,6 +9,7 @@ SELECT current_setting('server_version_num')::int >= 180000 AS is_pg18 \gset
 
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
 DROP SCHEMA IF EXISTS two_refusal_labels CASCADE;
 CREATE SCHEMA two_refusal_labels;
