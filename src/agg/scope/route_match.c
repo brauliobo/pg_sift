@@ -20,39 +20,10 @@
 #include "agg/plan/ast.h"
 #include "agg/plan/int.h"
 #include "agg/safety.h"
+#include "agg/scope/ast_int.h"
 #include "agg/scope/ext.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
-
-static bool
-is_int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
-}
-
-static bool
-is_int_eq_op(const OpExpr *op)
-{
-	const Oid	l = list_length(op->args) == 2 ? exprType(linitial(op->args)) : InvalidOid;
-	const Oid	r = list_length(op->args) == 2 ? exprType(lsecond(op->args)) : InvalidOid;
-	const TypeCacheEntry *tc;
-
-	if (!is_int_type(l) || !is_int_type(r))
-		return false;
-	tc = lookup_type_cache(l, TYPECACHE_BTREE_OPFAMILY);
-	return OidIsValid(tc->btree_opf) && get_op_opfamily_strategy(op->opno, tc->btree_opf) == BTEqualStrategyNumber;
-}
-
-static bool
-plain_rel_rte(const Query *q, int rtindex, Oid expected_rel)
-{
-	const RangeTblEntry *rte = rt_fetch(rtindex, q->rtable);
-
-	return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION &&
-		(!OidIsValid(expected_rel) || rte->relid == expected_rel) &&
-		rte->tablesample == NULL && rte->securityQuals == NIL &&
-		!(rte->inh && has_subclass(rte->relid)) && !agg_relid_has_rls(rte->relid);
-}
 
 typedef struct RouteVarRef
 {
@@ -109,7 +80,7 @@ route_int_keys(const Expr *keys)
 {
 	const Oid	t = exprType((const Node *) keys);
 
-	return is_int_type(type_is_array(t) ? get_element_type(t) : t);
+	return scope_is_int_type(type_is_array(t) ? get_element_type(t) : t);
 }
 
 static bool
@@ -169,7 +140,7 @@ route_query_key(const Query *d, AttrNumber out_att, const SiftScopeLeg *legs, in
 			const Var  *lv,
 					   *rv;
 
-			if (!IsA(q, OpExpr) || !is_int_eq_op((op = (const OpExpr *) q)))
+			if (!IsA(q, OpExpr) || !scope_is_int_eq_op((op = (const OpExpr *) q)))
 				continue;
 			lv = resolve_join_var(d, linitial(op->args));
 			rv = resolve_join_var(d, lsecond(op->args));
@@ -191,7 +162,7 @@ route_query_key(const Query *d, AttrNumber out_att, const SiftScopeLeg *legs, in
 	{
 		for (int i = 0; i < neq; i++)
 		{
-			if (!plain_rel_rte(d, eq[i].rti, legs[0].rel) || eq[i].att != legs[0].member ||
+			if (!scope_plain_rel_rte(d, eq[i].rti, legs[0].rel) || eq[i].att != legs[0].member ||
 				!route_pred_covers(legs[0].pred, quals, eq[i].rti))
 				continue;
 			foreach_ptr(Node, q, quals)
@@ -224,7 +195,7 @@ route_query_key(const Query *d, AttrNumber out_att, const SiftScopeLeg *legs, in
 			sl->testexpr == NULL || !IsA(sl->testexpr, OpExpr))
 			continue;
 		op = (const OpExpr *) sl->testexpr;
-		if (!is_int_eq_op(op))
+		if (!scope_is_int_eq_op(op))
 			continue;
 		l = sift_agg_strip_relabel(linitial(op->args));
 		r = sift_agg_strip_relabel(lsecond(op->args));
@@ -271,7 +242,7 @@ sift_agg_scope_route_match_query(ScopePlan *p, int ord, AttrNumber fact_att, Att
 	if (sift_agg_scope_fact_attno(p, p->layout.member_col) != fact_att)
 		return false;
 	key_type = get_atttype(legs[0].rel, legs[0].key);
-	if (!is_int_type(key_type) || !p->scope->key_codes(key_type, key_type))
+	if (!scope_is_int_type(key_type) || !p->scope->key_codes(key_type, key_type))
 		return false;
 	return route_query_key(p->pairs_raw, pairs_att, legs, nlegs, 0, keys_out);
 }

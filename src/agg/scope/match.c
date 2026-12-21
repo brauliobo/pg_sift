@@ -36,6 +36,7 @@
 #include "agg/explain.h"
 #include "agg/plan/ast.h"
 #include "agg/safety.h"
+#include "agg/scope/ast_int.h"
 #include "agg/scope/scope.h"
 #include "core/compat.h"
 
@@ -46,20 +47,17 @@ sift_agg_scope_quals(const Node *quals)
 	return quals == NULL ? NIL : IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals);
 }
 
-static bool
-select_only(const Query *q)
+bool
+scope_plain_select(const Query *q, bool allow_sublinks, bool allow_distinct)
 {
 	foreach_node(TargetEntry, te, q->targetList)
 		if (te->resjunk)
 			return false;
-	return q->commandType == CMD_SELECT && !q->hasAggs && !q->hasWindowFuncs && !q->hasSubLinks && !q->hasTargetSRFs && q->groupClause == NIL && q->sortClause == NIL && q->limitCount == NULL &&
-		q->limitOffset == NULL && q->cteList == NIL && q->rowMarks == NIL && q->havingQual == NULL;
-}
-
-static bool
-int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
+	return q->commandType == CMD_SELECT && !q->hasAggs && !q->hasWindowFuncs &&
+		(allow_sublinks || !q->hasSubLinks) && !q->hasTargetSRFs && !q->hasRowSecurity &&
+		q->groupClause == NIL && q->sortClause == NIL && q->limitCount == NULL &&
+		q->limitOffset == NULL && q->cteList == NIL && q->rowMarks == NIL && q->havingQual == NULL &&
+		(allow_distinct || q->distinctClause == NIL) && q->setOperations == NULL;
 }
 
 /* A key of the type of the key column (any integer for an integer one), or an array of them, that the node evaluates once: a constant that is not NULL, or an expression that reads no column and
@@ -69,17 +67,11 @@ key_operand(const Node *n, Oid key_type, bool array)
 {
 	const Oid	t = array ? get_element_type(exprType((Node *) n)) : exprType((Node *) n);
 
-	if (int_type(key_type) ? !int_type(t) : t != key_type)
+	if (scope_is_int_type(key_type) ? !scope_is_int_type(t) : t != key_type)
 		return false;
 	if (IsA(n, Const))
 		return !((const Const *) n)->constisnull;
 	return !contain_var_clause((Node *) n) && !contain_volatile_functions((Node *) n) && !contain_subplans((Node *) n);
-}
-
-static bool
-is_var(const Node *n, int varno, AttrNumber attno)
-{
-	return IsA(n, Var) && ((const Var *) n)->varno == varno && ((const Var *) n)->varattno == attno && ((const Var *) n)->varlevelsup == 0;
 }
 
 /* The columns of an arm of the union: the member, or the member and the key in either order; role[i] is 'm' or 'k' */
@@ -99,9 +91,9 @@ roles_of(const Query *q, int member_rel, AttrNumber member, int key_rel, AttrNum
 	{
 		const Node *e = (Node *) ((TargetEntry *) list_nth(q->targetList, i))->expr;
 
-		if (((TargetEntry *) list_nth(q->targetList, i))->resjunk || !(is_var(e, member_rel, member) || is_var(e, key_rel, key)))
+		if (((TargetEntry *) list_nth(q->targetList, i))->resjunk || !(scope_is_var_att(e, member_rel, member) || scope_is_var_att(e, key_rel, key)))
 			return false;
-		out->role[i] = is_var(e, member_rel, member) ? 'm' : 'k';
+		out->role[i] = scope_is_var_att(e, member_rel, member) ? 'm' : 'k';
 	}
 	return out->n == 1 ? out->role[0] == 'm' : out->role[0] != out->role[1];
 }
@@ -116,12 +108,6 @@ static bool
 same_roles(const Roles *a, const Roles *b)
 {
 	return a->n == b->n && memcmp(a->role, b->role, a->n) == 0;
-}
-
-static bool
-integer_eq(const OpExpr *op)
-{
-	return list_length(op->args) == 2 && get_op_opfamily_strategy(op->opno, INTEGER_BTREE_FAM_OID) == BTEqualStrategyNumber;
 }
 
 /* The equality of the btree of the key column's type, under a deterministic collation for a string key */
@@ -150,7 +136,7 @@ key_clause(const Node *c, int varno, AttrNumber attno, Expr **k)
 		return false;
 	l = sift_agg_strip_relabel(linitial(args));
 	r = sift_agg_strip_relabel(lsecond(args));
-	if (!array && !is_var(l, varno, attno) && is_var(r, varno, attno))
+	if (!array && !scope_is_var_att(l, varno, attno) && scope_is_var_att(r, varno, attno))
 	{
 		Node	   *t = l;
 
@@ -158,7 +144,7 @@ key_clause(const Node *c, int varno, AttrNumber attno, Expr **k)
 		r = t;
 		opno = get_commutator(opno);
 	}
-	if (!OidIsValid(opno) || !is_var(l, varno, attno) || !key_equality(exprType(l), opno, collid) ||
+	if (!OidIsValid(opno) || !scope_is_var_att(l, varno, attno) || !key_equality(exprType(l), opno, collid) ||
 		!key_operand(r, exprType(l), array))
 		return false;
 	*k = (Expr *) r;
@@ -172,25 +158,7 @@ join_clause(const Node *c, int v1, AttrNumber a1, int v2, AttrNumber a2)
 {
 	const OpExpr *op = IsA(c, OpExpr) ? (const OpExpr *) c : NULL;
 
-	return op != NULL && integer_eq(op) && ((is_var(linitial(op->args), v1, a1) && is_var(lsecond(op->args), v2, a2)) || (is_var(linitial(op->args), v2, a2) && is_var(lsecond(op->args), v1, a1)));
-}
-
-static bool
-not_null_clause(const Node *c, int varno, AttrNumber attno)
-{
-	return IsA(c, NullTest) && ((const NullTest *) c)->nulltesttype == IS_NOT_NULL && !((const NullTest *) c)->argisrow && is_var((Node *) ((const NullTest *) c)->arg, varno, attno);
-}
-
-/* The clauses are the rows of the btree that gives the path: exactly its predicate (over Vars of varno 1) once it is over varno */
-static bool
-holds_predicate(List *pred, List *clauses, int varno)
-{
-	List	   *p = copyObject(pred);
-
-	if (p == NIL || clauses == NIL)
-		return p == clauses;
-	ChangeVarNodes((Node *) p, 1, varno, 0);
-	return predicate_implied_by(p, clauses, false) && predicate_implied_by(clauses, p, false);
+	return op != NULL && scope_is_int_eq_op(op) && ((scope_is_var_att(linitial(op->args), v1, a1) && scope_is_var_att(lsecond(op->args), v2, a2)) || (scope_is_var_att(linitial(op->args), v2, a2) && scope_is_var_att(lsecond(op->args), v1, a1)));
 }
 
 /* The relations a join tree reads and the conditions it puts on them; join decides how a JoinExpr flattens */
@@ -224,16 +192,19 @@ inner_join(const JoinExpr *j, List **rtis, List **quals, void *arg)
 	return sift_agg_scope_flatten(j->larg, rtis, quals, inner_join, arg) && sift_agg_scope_flatten(j->rarg, rtis, quals, inner_join, arg);
 }
 
-static const RangeTblEntry *
-plain_rte(const Query *q, int rtindex, Oid rel)
+bool
+scope_plain_rel_rte(const Query *q, int rtindex, Oid expected_rel)
 {
 	const RangeTblEntry *rte = rt_fetch(rtindex, q->rtable);
 
-	return rte->rtekind == RTE_RELATION && rte->relid == rel && rte->relkind == RELKIND_RELATION && rte->tablesample == NULL && rte->securityQuals == NIL && !(rte->inh && has_subclass(rel)) ? rte : NULL;
+	return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION &&
+		(!OidIsValid(expected_rel) || rte->relid == expected_rel) &&
+		rte->tablesample == NULL && rte->securityQuals == NIL &&
+		!(rte->inh && has_subclass(rte->relid)) && !agg_relid_has_rls(rte->relid);
 }
 
-static bool
-only_var(const Node *c, int varno)
+bool
+scope_only_varno(const Node *c, int varno)
 {
 	Bitmapset  *v = pull_varnos(NULL, (Node *) c);
 	const bool	ok = bms_is_member(varno, v) && bms_num_members(v) == 1;
@@ -267,7 +238,7 @@ split_conditions(List *quals, int varno, AttrNumber key, AttrNumber member, Cond
 			out->clause = c;
 			out->key = k;
 		}
-		else if (!not_null_clause(c, varno, member))
+		else if (!scope_is_not_null(c, varno, member))
 			out->rest = lappend(out->rest, c);
 	}
 	return true;
@@ -286,32 +257,54 @@ arm_text(Node *c, int varno, Oid rel)
 	return deparse_expression(e, deparse_context_for(get_rel_name(rel), rel), false, false);
 }
 
-static List *
-strip_not_null(List *pred, int varno, AttrNumber a1, AttrNumber a2)
+List *
+scope_strip_pred_nn(List *pred, int varno, AttrNumber a1, AttrNumber a2)
 {
 	List	   *out = NIL;
 
 	foreach_ptr(Node, c, pred)
-		if (!((a1 != InvalidAttrNumber && not_null_clause(c, varno, a1)) ||
-			  (a2 != InvalidAttrNumber && not_null_clause(c, varno, a2))))
+		if (!((a1 != InvalidAttrNumber && scope_is_not_null(c, varno, a1)) ||
+			  (a2 != InvalidAttrNumber && scope_is_not_null(c, varno, a2))))
 			out = lappend(out, c);
 	return out;
+}
+
+bool
+scope_pred_exact(List *pred, List *clauses, int varno, AttrNumber nn1, AttrNumber nn2,
+				 Node **extra_out, List **missing_out)
+{
+	List	   *p = scope_strip_pred_nn(copyObject(pred), 1, nn1, nn2);
+
+	ChangeVarNodes((Node *) p, 1, varno, 0);
+	foreach_ptr(Node, c, clauses)
+		if (p == NIL || !predicate_implied_by(list_make1(c), p, false))
+		{
+			if (extra_out != NULL)
+				*extra_out = c;
+			return false;
+		}
+	if (p != NIL && (clauses == NIL || !predicate_implied_by(p, clauses, false)))
+	{
+		if (missing_out != NULL)
+			*missing_out = p;
+		return false;
+	}
+	return true;
 }
 
 /* Why the conditions of an arm on relation rel are not the rows of the btree of its path: a condition its predicate does not imply, or a predicate they do not state; NULL: they are */
 static const char *
 arm_predicate_why(List *pred, List *rest, int varno, Oid rel, AttrNumber nn1, AttrNumber nn2)
 {
-	List	   *p = strip_not_null(copyObject(pred), 1, nn1, nn2);
+	Node	   *extra = NULL;
+	List	   *missing = NULL;
 
-	ChangeVarNodes((Node *) p, 1, varno, 0);
-	foreach_ptr(Node, c, rest)
-		if (p == NIL || !predicate_implied_by(list_make1(c), p, false))
-			return psprintf("an arm of the union on %s: the scope relation has another condition: %s", get_rel_name(rel), arm_text(c, varno, rel));
-	if (p != NIL && (rest == NIL || !predicate_implied_by(p, rest, false)))
-		return psprintf("an arm of the union on %s: the pairs of the scope are the rows of its unique btree that satisfy %s: the statement does not state it", get_rel_name(rel),
-						arm_text((Node *) make_ands_explicit(p), varno, rel));
-	return NULL;
+	if (scope_pred_exact(pred, rest, varno, nn1, nn2, &extra, &missing))
+		return NULL;
+	if (extra != NULL)
+		return psprintf("an arm of the union on %s: the scope relation has another condition: %s", get_rel_name(rel), arm_text(extra, varno, rel));
+	return psprintf("an arm of the union on %s: the pairs of the scope are the rows of its unique btree that satisfy %s: the statement does not state it", get_rel_name(rel),
+					arm_text((Node *) make_ands_explicit(missing), varno, rel));
 }
 
 /* A select of relations joined by inner joins, nothing else: no DISTINCT, grouping, limit, aggregate or sub-select */
@@ -319,14 +312,14 @@ static bool
 plain_arm(const Query *a, List **rtis, List **quals)
 {
 	*rtis = *quals = NIL;
-	return select_only(a) && a->distinctClause == NIL && a->setOperations == NULL && sift_agg_scope_flatten((Node *) a->jointree, rtis, quals, inner_join, NULL);
+	return scope_plain_select(a, false, false) && sift_agg_scope_flatten((Node *) a->jointree, rtis, quals, inner_join, NULL);
 }
 
 /* The first path reads the pairs relation alone; the second its joined relation (g) and the relation that lists the member of each group (m), in either order */
 static bool
 first_shape(const Query *a, List *rtis, const SiftScopeLeg *leg)
 {
-	return list_length(rtis) == 1 && plain_rte(a, linitial_int(rtis), leg->rel) != NULL;
+	return list_length(rtis) == 1 && scope_plain_rel_rte(a, linitial_int(rtis), leg->rel);
 }
 
 static bool
@@ -336,12 +329,12 @@ second_shape(const Query *b, List *rtis, const SiftScopeLeg *leg, int *g, int *m
 		return false;
 	*g = linitial_int(rtis);
 	*m = lsecond_int(rtis);
-	if (plain_rte(b, *g, leg->rel) == NULL || plain_rte(b, *m, leg->via_rel) == NULL)
+	if (!scope_plain_rel_rte(b, *g, leg->rel) || !scope_plain_rel_rte(b, *m, leg->via_rel))
 	{
 		*g = lsecond_int(rtis);
 		*m = linitial_int(rtis);
 	}
-	return plain_rte(b, *g, leg->rel) != NULL && plain_rte(b, *m, leg->via_rel) != NULL;
+	return scope_plain_rel_rte(b, *g, leg->rel) && scope_plain_rel_rte(b, *m, leg->via_rel);
 }
 
 /* The first path: the relation by its predicate, the members that are not NULL, the key K when the statement states it; why it is not (NULL: it is) */
@@ -371,11 +364,11 @@ second_path(const Query *b, int g, int m, List *quals, const SiftScopeLeg *leg, 
 	{
 		if (join_clause(q, g, leg->member, m, leg->via_join))
 			joined = true;
-		else if (not_null_clause(q, g, leg->member) || not_null_clause(q, m, leg->via_join) || not_null_clause(q, m, leg->via_member))
+		else if (scope_is_not_null(q, g, leg->member) || scope_is_not_null(q, m, leg->via_join) || scope_is_not_null(q, m, leg->via_member))
 			continue;
-		else if (only_var(q, m))
+		else if (scope_only_varno(q, m))
 			on_via = lappend(on_via, q);
-		else if (only_var(q, g))
+		else if (scope_only_varno(q, g))
 			on_group = lappend(on_group, q);
 		else
 			return why_join;
@@ -399,7 +392,7 @@ one_path(const Query *a, const Cond *c, int varno, const SiftScopeLeg *leg)
 	List	   *quals = c->key != NULL ? lcons(c->clause, c->rest) : list_copy(c->rest);
 
 	foreach_ptr(Node, pc, leg->pred)
-		if (not_null_clause(pc, 1, leg->member))
+		if (scope_is_not_null(pc, 1, leg->member))
 		{
 			Node	   *nn = copyObject(pc);
 
@@ -534,24 +527,24 @@ match_left(const Query *q, const SiftScopeLeg legs[2])
 	Oid			coll;
 
 	if (j == NULL || j->jointype != JOIN_LEFT || !IsA(j->larg, RangeTblRef) || !IsA(j->rarg, RangeTblRef) || co == NULL || !IsA(co, CoalesceExpr) || list_length(co->args) != 2 ||
-		list_length(q->distinctClause) != 1 || !select_only(q) || q->setOperations != NULL || legs[0].rel != legs[1].rel || legs[0].key != legs[1].key)
+		list_length(q->distinctClause) != 1 || !scope_plain_select(q, false, true) || legs[0].rel != legs[1].rel || legs[0].key != legs[1].key)
 		return NULL;
 	where = member_quals(q, (const Node *) co);
 	g = ((RangeTblRef *) j->larg)->rtindex;
 	m = ((RangeTblRef *) j->rarg)->rtindex;
-	if (plain_rte(q, g, legs[0].rel) == NULL || plain_rte(q, m, legs[1].via_rel) == NULL || !is_var(linitial(co->args), g, legs[0].member) || !is_var(lsecond(co->args), m, legs[1].via_member))
+	if (!scope_plain_rel_rte(q, g, legs[0].rel) || !scope_plain_rel_rte(q, m, legs[1].via_rel) || !scope_is_var_att(linitial(co->args), g, legs[0].member) || !scope_is_var_att(lsecond(co->args), m, legs[1].via_member))
 		return NULL;
 	foreach_ptr(Node, x, sift_agg_scope_quals(j->quals))
 	{
 		if (join_clause(x, g, legs[1].member, m, legs[1].via_join))
 			joined = true;
-		else if (only_var(x, m))
+		else if (scope_only_varno(x, m))
 			on_via = lappend(on_via, x);
 		else
 			return NULL;
 	}
-	if (!joined || !holds_predicate(legs[1].via_pred, on_via, m) || !split_conditions(where, g, legs[0].key, InvalidAttrNumber, &c) || c.key == NULL || !holds_predicate(legs[0].pred, c.rest, g) ||
-		!holds_predicate(legs[1].pred, c.rest, g) || !paths_exclusive(legs))
+	if (!joined || !scope_pred_exact(legs[1].via_pred, on_via, m, InvalidAttrNumber, InvalidAttrNumber, NULL, NULL) || !split_conditions(where, g, legs[0].key, InvalidAttrNumber, &c) || c.key == NULL || !scope_pred_exact(legs[0].pred, c.rest, g, InvalidAttrNumber, InvalidAttrNumber, NULL, NULL) ||
+		!scope_pred_exact(legs[1].pred, c.rest, g, InvalidAttrNumber, InvalidAttrNumber, NULL, NULL) || !paths_exclusive(legs))
 		return NULL;
 	get_atttypetypmodcoll(legs[0].rel, legs[0].member, &type, &typmod, &coll);
 	{

@@ -24,6 +24,7 @@
 
 #include "agg/cost/card.h"
 #include "agg/safety.h"
+#include "agg/scope/ast_int.h"
 #include "agg/scope/ext.h"
 #include "col/api/rel.h"
 #include "core/compat.h"
@@ -450,12 +451,6 @@ sift_agg_scope_dim_rel_source_ok(PlannerInfo *root, RelOptInfo *drel, bool *is_u
 }
 
 static bool
-is_int_oid_ext(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
-}
-
-static bool
 has_enforced_fk(PlannerInfo *root, RelOptInfo *fact, AttrNumber fk_att, RelOptInfo *drel, AttrNumber pk_att)
 {
 	const Oid	fact_oid = planner_rt_fetch(fact->relid, root)->relid;
@@ -579,7 +574,7 @@ sift_agg_scope_dim_join_edge(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dr
 			dv = b, fv = a;
 		else
 			return false;
-		if (!is_int_oid_ext(dv->vartype) || !is_int_oid_ext(fv->vartype) ||
+		if (!scope_is_int_type(dv->vartype) || !scope_is_int_type(fv->vartype) ||
 			get_op_opfamily_strategy(op->opno, INTEGER_BTREE_FAM_OID) != BTEqualStrategyNumber ||
 			!agg_coll_det(op->inputcollid))
 			return false;
@@ -639,7 +634,7 @@ sift_agg_scope_dim_join_edge(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dr
 			}
 			if (!touches_d)
 				continue;
-			if (bad || dv == NULL || fv == NULL || !is_int_oid_ext(dv->vartype) || !is_int_oid_ext(fv->vartype))
+			if (bad || dv == NULL || fv == NULL || !scope_is_int_type(dv->vartype) || !scope_is_int_type(fv->vartype))
 				return false;
 			*pk_att = dv->varattno;
 			*fk_att = fv->varattno;

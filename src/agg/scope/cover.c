@@ -39,68 +39,12 @@
 #include "agg/plan/ast.h"
 #include "agg/plan/int.h"
 #include "agg/safety.h"
+#include "agg/scope/ast_int.h"
 #include "agg/scope/ext.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
 #include "core/compat.h"
 #include "core/int_key.h"
-
-static bool
-is_int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
-}
-
-static bool
-is_var_att(const Node *n, int varno, AttrNumber attno)
-{
-	n = sift_agg_strip_relabel((Node *) n);
-	return n != NULL && IsA(n, Var) && ((const Var *) n)->varno == varno &&
-		((const Var *) n)->varattno == attno && ((const Var *) n)->varlevelsup == 0;
-}
-
-static bool
-is_not_null(const Node *c, int varno, AttrNumber attno)
-{
-	return IsA(c, NullTest) && ((const NullTest *) c)->nulltesttype == IS_NOT_NULL &&
-		!((const NullTest *) c)->argisrow && is_var_att((const Node *) ((const NullTest *) c)->arg, varno, attno);
-}
-
-static bool
-is_int_eq_op(const OpExpr *op)
-{
-	const Oid	l = list_length(op->args) == 2 ? exprType(linitial(op->args)) : InvalidOid;
-	const Oid	r = list_length(op->args) == 2 ? exprType(lsecond(op->args)) : InvalidOid;
-	const TypeCacheEntry *tc;
-
-	if (!is_int_type(l) || !is_int_type(r))
-		return false;
-	tc = lookup_type_cache(l, TYPECACHE_BTREE_OPFAMILY);
-	return OidIsValid(tc->btree_opf) && get_op_opfamily_strategy(op->opno, tc->btree_opf) == BTEqualStrategyNumber;
-}
-
-static bool
-plain_rel_rte(const Query *q, int rtindex, Oid expected_rel)
-{
-	const RangeTblEntry *rte = rt_fetch(rtindex, q->rtable);
-
-	return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION &&
-		(!OidIsValid(expected_rel) || rte->relid == expected_rel) &&
-		rte->tablesample == NULL && rte->securityQuals == NIL &&
-		!(rte->inh && has_subclass(rte->relid)) && !agg_relid_has_rls(rte->relid);
-}
-
-static bool
-plain_select_shape(const Query *q)
-{
-	foreach_node(TargetEntry, te, q->targetList)
-		if (te->resjunk)
-			return false;
-	return q->commandType == CMD_SELECT && !q->hasAggs && !q->hasWindowFuncs && !q->hasTargetSRFs &&
-		!q->hasRowSecurity && q->groupClause == NIL && q->sortClause == NIL && q->limitCount == NULL &&
-		q->limitOffset == NULL && q->cteList == NIL && q->rowMarks == NIL && q->havingQual == NULL &&
-		q->distinctClause == NIL && q->setOperations == NULL;
-}
 
 typedef struct CoverFlatten
 {
@@ -144,42 +88,6 @@ flatten_tree(Node *n, bool allow_semi, List **rtis, List **quals, int *semi_rhs)
 }
 
 static bool
-only_varno(const Node *c, int varno)
-{
-	Bitmapset  *v = pull_varnos(NULL, (Node *) c);
-	const bool	ok = bms_is_member(varno, v) && bms_num_members(v) == 1;
-
-	bms_free(v);
-	return ok;
-}
-
-static List *
-strip_pred_nn(List *pred, int varno, AttrNumber a1, AttrNumber a2)
-{
-	List	   *out = NIL;
-
-	foreach_ptr(Node, c, pred)
-		if (!((a1 != InvalidAttrNumber && is_not_null(c, varno, a1)) ||
-			  (a2 != InvalidAttrNumber && is_not_null(c, varno, a2))))
-			out = lappend(out, c);
-	return out;
-}
-
-static bool
-pred_exact(List *pred, List *clauses, int varno, AttrNumber nn1, AttrNumber nn2)
-{
-	List	   *p = strip_pred_nn(copyObject(pred), 1, nn1, nn2);
-
-	ChangeVarNodes((Node *) p, 1, varno, 0);
-	foreach_ptr(Node, c, clauses)
-		if (p == NIL || !predicate_implied_by(list_make1(c), p, false))
-			return false;
-	if (p != NIL && (clauses == NIL || !predicate_implied_by(p, clauses, false)))
-		return false;
-	return true;
-}
-
-static bool
 check_sublink_eq(const Node *testexpr, int outer_rti, AttrNumber outer_att, int paramid)
 {
 	const OpExpr *op = testexpr != NULL && IsA(testexpr, OpExpr) ? (const OpExpr *) testexpr : NULL;
@@ -187,13 +95,13 @@ check_sublink_eq(const Node *testexpr, int outer_rti, AttrNumber outer_att, int 
 			   *r;
 	const Param *p;
 
-	if (op == NULL || !is_int_eq_op(op))
+	if (op == NULL || !scope_is_int_eq_op(op))
 		return false;
 	l = sift_agg_strip_relabel(linitial(op->args));
 	r = sift_agg_strip_relabel(lsecond(op->args));
-	if (is_var_att(l, outer_rti, outer_att) && r != NULL && IsA(r, Param))
+	if (scope_is_var_att(l, outer_rti, outer_att) && r != NULL && IsA(r, Param))
 		p = (const Param *) r;
-	else if (is_var_att(r, outer_rti, outer_att) && l != NULL && IsA(l, Param))
+	else if (scope_is_var_att(r, outer_rti, outer_att) && l != NULL && IsA(l, Param))
 		p = (const Param *) l;
 	else
 		return false;
@@ -220,7 +128,7 @@ sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, c
 	Expr	   *kexpr = NULL;
 	Node	   *kclause = NULL;
 
-	if (!plain_select_shape(b) || list_length(b->targetList) != 1)
+	if (!scope_plain_select(b, true, false) || list_length(b->targetList) != 1)
 		return false;
 	if (!flatten_tree((Node *) b->jointree, true, &rtis, &quals, &semi_rhs))
 		return false;
@@ -233,8 +141,8 @@ sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, c
 			return false;
 		g = semi_rhs;
 		m = linitial_int(rtis) == g ? lsecond_int(rtis) : linitial_int(rtis);
-		if (!plain_rel_rte(b, m, leg->via_rel) || !plain_rel_rte(b, g, leg->rel) ||
-			!is_var_att((const Node *) te->expr, m, leg->via_member))
+		if (!scope_plain_rel_rte(b, m, leg->via_rel) || !scope_plain_rel_rte(b, g, leg->rel) ||
+			!scope_is_var_att((const Node *) te->expr, m, leg->via_member))
 			return false;
 		foreach_ptr(Node, q, quals)
 		{
@@ -242,15 +150,15 @@ sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, c
 
 			if (IsA(q, SubLink) || contain_subplans(q))
 				return false;
-			if (op != NULL && is_int_eq_op(op) &&
-				((is_var_att(linitial(op->args), g, leg->member) && is_var_att(lsecond(op->args), m, leg->via_join)) ||
-				 (is_var_att(linitial(op->args), m, leg->via_join) && is_var_att(lsecond(op->args), g, leg->member))))
+			if (op != NULL && scope_is_int_eq_op(op) &&
+				((scope_is_var_att(linitial(op->args), g, leg->member) && scope_is_var_att(lsecond(op->args), m, leg->via_join)) ||
+				 (scope_is_var_att(linitial(op->args), m, leg->via_join) && scope_is_var_att(lsecond(op->args), g, leg->member))))
 				joined = true;
-			else if (is_not_null(q, g, leg->member) || is_not_null(q, m, leg->via_join) || is_not_null(q, m, leg->via_member))
+			else if (scope_is_not_null(q, g, leg->member) || scope_is_not_null(q, m, leg->via_join) || scope_is_not_null(q, m, leg->via_member))
 				continue;
-			else if (only_varno(q, m))
+			else if (scope_only_varno(q, m))
 				on_via = lappend(on_via, q);
-			else if (only_varno(q, g))
+			else if (scope_only_varno(q, g))
 				on_group = lappend(on_group, q);
 			else
 				return false;
@@ -270,7 +178,7 @@ sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, c
 		if (list_length(rtis) != 1)
 			return false;
 		m = linitial_int(rtis);
-		if (!plain_rel_rte(b, m, leg->via_rel) || !is_var_att((const Node *) te->expr, m, leg->via_member))
+		if (!scope_plain_rel_rte(b, m, leg->via_rel) || !scope_is_var_att((const Node *) te->expr, m, leg->via_member))
 			return false;
 		foreach_ptr(Node, q, quals)
 		{
@@ -280,9 +188,9 @@ sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, c
 					return false;
 				sl = (const SubLink *) q;
 			}
-			else if (is_not_null(q, m, leg->via_join) || is_not_null(q, m, leg->via_member))
+			else if (scope_is_not_null(q, m, leg->via_join) || scope_is_not_null(q, m, leg->via_member))
 				continue;
-			else if (only_varno(q, m) && !contain_subplans(q))
+			else if (scope_only_varno(q, m) && !contain_subplans(q))
 				on_via = lappend(on_via, q);
 			else
 				return false;
@@ -290,18 +198,18 @@ sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, c
 		if (sl == NULL || sl->subLinkType != ANY_SUBLINK || sl->subselect == NULL || !IsA(sl->subselect, Query))
 			return false;
 		sub = (const Query *) sl->subselect;
-		if (!plain_select_shape(sub) || sub->hasSubLinks || list_length(sub->targetList) != 1 ||
+		if (!scope_plain_select(sub, false, false) || list_length(sub->targetList) != 1 ||
 			contain_vars_of_level((Node *) sub, 1))
 			return false;
 		if (!flatten_tree((Node *) sub->jointree, false, &sub_rtis, &sub_quals, &sub_semi) || list_length(sub_rtis) != 1)
 			return false;
 		g = linitial_int(sub_rtis);
 		ste = linitial_node(TargetEntry, sub->targetList);
-		if (!plain_rel_rte(sub, g, leg->rel) || !is_var_att((const Node *) ste->expr, g, leg->member) ||
+		if (!scope_plain_rel_rte(sub, g, leg->rel) || !scope_is_var_att((const Node *) ste->expr, g, leg->member) ||
 			!check_sublink_eq(sl->testexpr, m, leg->via_join, ste->resno))
 			return false;
 		foreach_ptr(Node, q, sub_quals)
-			if (!is_not_null(q, g, leg->member))
+			if (!scope_is_not_null(q, g, leg->member))
 				on_group = lappend(on_group, q);
 	}
 	{
@@ -325,8 +233,8 @@ sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, c
 		}
 		if (kexpr == NULL)
 			return false;
-		if (!pred_exact(leg->pred, group_rest, g, leg->member, InvalidAttrNumber) ||
-			!pred_exact(leg->via_pred, on_via, m, leg->via_join, leg->via_member))
+		if (!scope_pred_exact(leg->pred, group_rest, g, leg->member, InvalidAttrNumber, NULL, NULL) ||
+			!scope_pred_exact(leg->via_pred, on_via, m, leg->via_join, leg->via_member, NULL, NULL))
 			return false;
 	}
 	*key = kexpr;
@@ -397,12 +305,12 @@ sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, 
 	rte = planner_rt_fetch(p->pairs->relid, p->root);
 	if (rte->rtekind != RTE_CTE || rte->self_reference || rte->ctelevelsup != 0)
 		return false;
-	if (!plain_select_shape(d) || agg_query_reads_rls(d))
+	if (!scope_plain_select(d, true, false) || agg_query_reads_rls(d))
 		return false;
 	if (!flatten_tree((Node *) d->jointree, false, &rtis, &quals, &semi_rhs) || list_length(rtis) != 1)
 		return false;
 	dim_rti = linitial_int(rtis);
-	if (!plain_rel_rte(d, dim_rti, InvalidOid))
+	if (!scope_plain_rel_rte(d, dim_rti, InvalidOid))
 		return false;
 	dim_oid = rt_fetch(dim_rti, d->rtable)->relid;
 	foreach_ptr(Node, q, quals)
@@ -422,7 +330,7 @@ sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, 
 		sl->testexpr == NULL || !IsA(sl->testexpr, OpExpr))
 		return false;
 	op = (const OpExpr *) sl->testexpr;
-	if (!is_int_eq_op(op))
+	if (!scope_is_int_eq_op(op))
 		return false;
 	l = sift_agg_strip_relabel(linitial(op->args));
 	r = sift_agg_strip_relabel(lsecond(op->args));
@@ -436,12 +344,12 @@ sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, 
 		return false;
 	dim_att = dim_var->varattno;
 	foreach_ptr(Node, q, quals)
-		if (IsA(q, NullTest) && !is_not_null(q, dim_rti, dim_att))
+		if (IsA(q, NullTest) && !scope_is_not_null(q, dim_rti, dim_att))
 			return false;
 	if (!table_col_is_unique(dim_oid, dim_att))
 		return false;
 	foreach_node(TargetEntry, te, d->targetList)
-		if (!te->resjunk && is_var_att((const Node *) te->expr, dim_rti, dim_att))
+		if (!te->resjunk && scope_is_var_att((const Node *) te->expr, dim_rti, dim_att))
 		{
 			d_att = te->resno;
 			break;
@@ -458,13 +366,13 @@ sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, 
 		int			sub_semi = 0;
 		const TargetEntry *ste;
 
-		if (!plain_select_shape(sub) || sub->hasSubLinks || list_length(sub->targetList) != 1)
+		if (!scope_plain_select(sub, false, false) || list_length(sub->targetList) != 1)
 			return false;
 		if (!flatten_tree((Node *) sub->jointree, false, &sub_rtis, &sub_quals, &sub_semi) || list_length(sub_rtis) != 1)
 			return false;
 		ste = linitial_node(TargetEntry, sub->targetList);
-		if (!plain_rel_rte(sub, linitial_int(sub_rtis), legs[0].rel) ||
-			!is_var_att((const Node *) ste->expr, linitial_int(sub_rtis), legs[0].member))
+		if (!scope_plain_rel_rte(sub, linitial_int(sub_rtis), legs[0].rel) ||
+			!scope_is_var_att((const Node *) ste->expr, linitial_int(sub_rtis), legs[0].member))
 			return false;
 		matched = (Query *) sub;
 	}
@@ -515,11 +423,11 @@ sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause)
 	rhs = lsecond(sa->args);
 	if (lhs == NULL || !IsA(lhs, Var) || sift_agg_scope_index_col(p, (const Var *) lhs) != p->layout.member_col)
 		return false;
-	if (!is_int_type(exprType((Node *) lhs)) ||
+	if (!scope_is_int_type(exprType((Node *) lhs)) ||
 		get_op_opfamily_strategy(sa->opno, sift_agg_scope_opfamily(p, p->layout.member_col)) != BTEqualStrategyNumber)
 		return false;
 	elem_type = get_element_type(exprType((Node *) rhs));
-	if (!is_int_type(elem_type) || contain_var_clause((Node *) rhs) ||
+	if (!scope_is_int_type(elem_type) || contain_var_clause((Node *) rhs) ||
 		contain_volatile_functions((Node *) rhs) || contain_subplans((Node *) rhs))
 		return false;
 	if (IsA(rhs, Const))
@@ -535,7 +443,7 @@ sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause)
 		if (nvals <= 0)
 			return false;
 		if (p->key_expr != NULL && IsA(p->key_expr, Const) && !((const Const *) p->key_expr)->constisnull &&
-			is_int_type(((const Const *) p->key_expr)->consttype) && p->scope->members_covered != NULL)
+			scope_is_int_type(((const Const *) p->key_expr)->consttype) && p->scope->members_covered != NULL)
 		{
 			const Const *kc = (const Const *) p->key_expr;
 			const int64 key = sift_int_key(kc->consttype, kc->constvalue);
