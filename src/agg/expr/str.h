@@ -67,6 +67,7 @@ typedef struct SiftVxOut
 } SiftVxOut;
 
 extern void sift_vx_out_init(SiftVxOut *o, MemoryContext cx);
+extern void sift_vx_out_init_sized(SiftVxOut *o, MemoryContext cx, Size elem_bytes);
 /* src is the vector of d->src, cond[i] that of d->cond[i] */
 extern void sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond, const SiftBatchSel *bs, SiftVxOut *out);
 

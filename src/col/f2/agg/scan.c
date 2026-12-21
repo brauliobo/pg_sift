@@ -73,8 +73,8 @@ col_init(AggScan *s, int leaf, const SiftAggCol *c, bool key, uint8 dcap, bool t
 	*n = (AggCol) {.leaf = leaf,.attno = c->attno,.scale = c->scale,.json = c->jleaf > 0,.jtype = c->jtype,.jsonb_cast = c->jsonb_cast,.jint = c->jint,.jbase = c->jtype ? type_of_leaf_value(s, leaf) : 0,
 		.typid = c->typid,.cls = sift_agg_col_class(c),.nan_ok = takes_nan,.key_only = key,.dict_caps = dcap,.is_table = s->is_table && c->jleaf == 0,.stage = SAGG_STAGE_ARG};
 	n->bare = n->is_table && sift_f2_store_open(s->host)->headerless && sift_f2_type_bare_bytes(c->typid);
-	/* MEM[MEM-AGG-05]: SiftAggScan batch column buffer (SIFT_VEC_LEN * elem + SIFT_VEC_PAD: 8B an element, 16KB a column; 16B, 32KB, only for a text or JSON column; was 32KB for every column) */
-	n->buf = n->vec.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * (n->cls == SAGG_C_TEXT || n->cls == SAGG_C_DATUM || c->jleaf > 0 ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	/* Allocated lazily on first fill so lane columns and unused columns do not reserve SIFT_VEC_LEN buffers. */
+	n->buf = n->vec.data = NULL;
 	s->ncols++;
 }
 
@@ -270,7 +270,7 @@ setup_derived(AggScan *s, const int *first)
 							   dv->d->kind == SVD_PG_EXPR || sift_vn_carries_nan(dv->d), 0)->vec;
 		for (int i = 0; i < dv->d->ncond; i++)
 			dv->cond[i] = &col_for(s, first, dv->d->cond[i], false, AGG_DCAP_BLOCK, sift_vn_carries_nan(dv->d), 0)->vec;
-		sift_vx_out_init(&dv->out, CurrentMemoryContext);
+		sift_vx_out_init_sized(&dv->out, CurrentMemoryContext, dv->d->kind == SVD_NUM_EXPR ? sizeof(SiftI256) : sizeof(SiftStrView));
 	}
 	for (int i = 0; i < spec->nkeys; i++)
 		if (spec->key[i].derive > 0)

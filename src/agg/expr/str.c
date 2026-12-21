@@ -112,10 +112,16 @@ sift_vx_strview(const uint8 *p, uint32 len)
 }
 
 void
-sift_vx_out_init(SiftVxOut *o, MemoryContext cx)
+sift_vx_out_init_sized(SiftVxOut *o, MemoryContext cx, Size elem_bytes)
 {
 	*o = (SiftVxOut) {0};
-	o->data = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sizeof(SiftI256) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	o->data = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * elem_bytes + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+}
+
+void
+sift_vx_out_init(SiftVxOut *o, MemoryContext cx)
+{
+	sift_vx_out_init_sized(o, cx, sizeof(SiftI256));
 }
 
 static inline bool

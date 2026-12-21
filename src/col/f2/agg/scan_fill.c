@@ -78,20 +78,30 @@ text_views(SiftStrView *out, const ColView *cv, int off, int n, const uint64 *ma
 				out[w * 64 + __builtin_ctzll(bits)] = sift_f2_agg_text_view(cv, off + w * 64 + __builtin_ctzll(bits), table);
 }
 
+static inline void *
+col_buf(AggScan *s, AggCol *c)
+{
+	if (c->buf == NULL)
+		c->buf = MemoryContextAllocAligned(s->cx, SIFT_VEC_LEN * (c->cls == SAGG_C_TEXT || c->cls == SAGG_C_DATUM || c->json ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	return c->buf;
+}
+
 static inline void
-vec_borrow_or_copy(SiftVec *v, void *buf, const void *src, Size bytes, bool can_borrow)
+vec_borrow_or_copy(AggScan *s, AggCol *c, SiftVec *v, const void *src, Size bytes, bool can_borrow)
 {
 	if (can_borrow)
 		v->data = (void *) src;
 	else
 	{
+		void	   *buf = col_buf(s, c);
+
 		v->data = buf;
 		memcpy(buf, src, bytes);
 	}
 }
 
 static void
-sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask, bool can_borrow)
+sift_f2_agg_fill_col(AggScan *s, AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask, bool can_borrow)
 {
 	SiftVec    *v = &c->vec;
 	bool		valid_bits = any_null(cv->isnull + off, n);
@@ -121,7 +131,7 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 	{
 		case SAGG_C_F64:
 			v->type = SVEC_F64;
-			vec_borrow_or_copy(v, c->buf, cv->f + off, n * sizeof(double), can_borrow);
+			vec_borrow_or_copy(s, c, v, cv->f + off, n * sizeof(double), can_borrow);
 			break;
 		case SAGG_C_TEXT:
 			if (cv->dcode != NULL)
@@ -138,11 +148,11 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 					SIFT_EXEC_DICT_STAT_INC(dist_batches);
 				if ((share & (share - 1)) != 0)
 					SIFT_EXEC_DICT_STAT_INC(shared_batches);
-				vec_borrow_or_copy(v, c->buf, cv->dcode + off, n * sizeof(uint32), can_borrow);
+				vec_borrow_or_copy(s, c, v, cv->dcode + off, n * sizeof(uint32), can_borrow);
 				break;
 			}
 			v->type = SVEC_STRVIEW;
-			v->data = c->buf;
+			v->data = col_buf(s, c);
 			if (cv->kind == SIFT_CELL_INT)
 				bool_texts(v->data, cv, off, n);
 			else
@@ -158,7 +168,7 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 			break;
 		default:
 			v->type = SVEC_I64;
-			vec_borrow_or_copy(v, c->buf, cv->i + off, n * sizeof(int64), can_borrow);
+			vec_borrow_or_copy(s, c, v, cv->i + off, n * sizeof(int64), can_borrow);
 			break;
 	}
 	v->valid = valid_bits ? c->valid : NULL;
@@ -569,7 +579,7 @@ sift_f2_agg_fill_score(AggCol *c, const float4 *score, int off, int n)
 static uint64 *
 fill_value(AggScan *s, AggCol *c, const ColView *cv, uint64 part_gen, int off, int n, const uint64 *mask, int active)
 {
-	sift_f2_agg_fill_col(c, cv, off, n, sift_agg_dict_gen(s->host, part_gen), active * 2 < n ? mask : NULL, part_gen != 0 && cv->xpay == NULL);
+	sift_f2_agg_fill_col(s, c, cv, off, n, sift_agg_dict_gen(s->host, part_gen), active * 2 < n ? mask : NULL, part_gen != 0 && cv->xpay == NULL);
 	return c->json ? sift_f2_agg_fill_exceptions(s, c, cv, off, n, mask) : NULL;
 }
 
@@ -634,16 +644,28 @@ sift_f2_agg_fill_one_col(AggScan *s, int i, const ColView *views, const uint64 *
 
 	if (c->stage == SAGG_STAGE_ARG)
 		SIFT_EL_ADD(SIFT_EL_PAYLOAD_COL_FILLS, 1);
-	c->vec.data = c->buf;
 	if (c->attno == SIFT_AGG_SCORE_ATTNO)
+	{
+		c->vec.data = col_buf(s, c);
 		sift_f2_agg_fill_score(c, score, off, n);
+	}
 	else if (c->jtype)
+	{
+		c->vec.data = col_buf(s, c);
 		sift_f2_agg_fill_type(c, cv, off, n);
+	}
 	else if (c->cls == SAGG_C_DATUM && c->jmember == 0)
+	{
+		c->vec.data = col_buf(s, c);
 		sift_f2_agg_fill_datum(c, views, off, n, s->batch_cx, mask);
+	}
 	else
 	{
-		uint64	   *rows = c->jmember > 0 ? sift_f2_agg_fill_member(s, c, views, tid, off, n, mask) : fill_value(s, c, cv, part_gen, off, n, mask, active);
+		uint64	   *rows;
+
+		if (c->jmember > 0)
+			c->vec.data = col_buf(s, c);
+		rows = c->jmember > 0 ? sift_f2_agg_fill_member(s, c, views, tid, off, n, mask) : fill_value(s, c, cv, part_gen, off, n, mask, active);
 
 		if (rows != NULL)
 		{
