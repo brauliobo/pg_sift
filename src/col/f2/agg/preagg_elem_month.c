@@ -51,6 +51,154 @@ sift_agg_preagg_split_month_day(int32 lo, int32 hi, SiftPreaggMonthDaySplit *out
 	return true;
 }
 
+/* The days of [lo, hi] in calendar months it holds whole */
+int64
+sift_agg_preagg_full_month_days(int64 lo, int64 hi)
+{
+	int32		first,
+				last;
+
+	if (lo > hi || lo < SIFT_PAG_MONTH_DAY_MIN || hi > SIFT_PAG_MONTH_DAY_MAX)
+		return 0;
+	first = sift_pag_date_month((int32) lo);
+	if ((int64) sift_pag_month_first_day(first) < lo)
+		first++;
+	last = sift_pag_date_month((int32) hi);
+	if ((int64) sift_pag_month_first_day(last + 1) - 1 > hi)
+		last--;
+	return last < first ? 0 : (int64) sift_pag_month_first_day(last + 1) - (int64) sift_pag_month_first_day(first);
+}
+
+bool
+sift_agg_preagg_cube_has_month_dim(const SiftPreaggCubeDesc *cd)
+{
+	for (int d = 0; d < cd->ndims; d++)
+		if (sift_agg_preagg_any_month_dim(cd->dim_kind[d]))
+			return true;
+	return false;
+}
+
+bool
+sift_agg_preagg_date_bounds_month_viable(const SiftStarDim *rdim, int range_leaf,
+										 const SiftColPred *preds, int npred,
+										 int date_leaf, bool allow_partial,
+										 bool *decided)
+{
+	*decided = false;
+	if (rdim != NULL && range_leaf == date_leaf)
+	{
+		*decided = true;
+		if (sift_agg_preagg_range_month_aligned(rdim))
+			return true;
+		if (!allow_partial)
+			return false;
+		for (uint32 r = 0; r < rdim->nrng; r++)
+		{
+			int64		lo,
+						hi;
+
+			if (sift_star_dim_range(rdim, r, &lo, &hi) &&
+				sift_agg_preagg_full_month_days(lo, hi) > 0)
+				return true;
+		}
+		return false;
+	}
+	if (npred > 0)
+	{
+		bool		has_lo = false,
+					has_hi = false,
+					lo_aligned = false,
+					hi_aligned = false;
+		int64		lo = 0,
+					hi = 0;
+
+		for (int p = 0; p < npred; p++)
+		{
+			const SiftColPred *pr = &preds[p];
+
+			if (pr->col != date_leaf || pr->nvals != 1 || pr->vals[0].isnull || pr->vals[0].overflow)
+				continue;
+			if (pr->op == SIFT_COLOP_GE || pr->op == SIFT_COLOP_GT)
+			{
+				const int64 d = pr->vals[0].v.i + (pr->op == SIFT_COLOP_GT ? 1 : 0);
+
+				if (!has_lo || d > lo)
+				{
+					lo = d;
+					has_lo = true;
+					lo_aligned = sift_agg_preagg_day_is_month_start(d);
+				}
+			}
+			else if (pr->op == SIFT_COLOP_LE || pr->op == SIFT_COLOP_LT)
+			{
+				const int64 d = pr->vals[0].v.i - (pr->op == SIFT_COLOP_LT ? 1 : 0);
+
+				if (!has_hi || d < hi)
+				{
+					hi = d;
+					has_hi = true;
+					hi_aligned = sift_agg_preagg_day_is_month_end(d);
+				}
+			}
+		}
+		if (has_lo && has_hi)
+		{
+			*decided = true;
+			if (lo_aligned && hi_aligned)
+				return true;
+			return sift_agg_preagg_full_month_days(lo, hi) > 0;
+		}
+	}
+	return true;
+}
+
+bool
+sift_agg_preagg_date_span_to_dim(SiftPreaggDimKind kind, int64 dlo, int64 dhi, int64 *lo_out, int64 *hi_out)
+{
+	if (kind == SIFT_PDIM_INT64)
+	{
+		*lo_out = dlo;
+		*hi_out = dhi;
+		return true;
+	}
+	if (sift_preagg_trunc_is_date(kind))
+	{
+		int64		tlo = 0,
+					thi = 0;
+
+		if (kind == SIFT_PDIM_DATE_DAY)
+		{
+			if (!sift_calendar_date_timestamp(dlo, &tlo) || !sift_calendar_date_timestamp(dhi, &thi))
+				return false;
+			*lo_out = tlo;
+			*hi_out = thi;
+			return true;
+		}
+		if (kind == SIFT_PDIM_DATE_MONTH &&
+			dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX)
+		{
+			bool		ok1 = false,
+						ok2 = false;
+			const int32 mlo = sift_agg_preagg_month_start_date(sift_pag_date_month((int32) dlo), &ok1);
+			const int32 mhi = sift_agg_preagg_month_start_date(sift_pag_date_month((int32) dhi), &ok2);
+
+			if (!ok1 || !ok2 || !sift_calendar_date_timestamp(mlo, &tlo) || !sift_calendar_date_timestamp(mhi, &thi))
+				return false;
+			*lo_out = tlo;
+			*hi_out = thi;
+			return true;
+		}
+		return false;
+	}
+	if (kind == SIFT_PDIM_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX)
+	{
+		*lo_out = sift_pag_date_month((int32) dlo);
+		*hi_out = sift_pag_date_month((int32) dhi);
+		return true;
+	}
+	return false;
+}
+
 bool
 sift_agg_preagg_partial_months(const SiftF2GranOffer *o, MemoryContext pcx,
 							   const SiftPreaggCubeDesc *cd, const SiftColPred *preds, int npred,

@@ -184,53 +184,6 @@ tighten_i64_bound(SiftPreaggReadSpec *spec, int d, int64 lo, int64 hi)
 	sift_agg_preagg_tighten_bound(spec, d, false, true, true, lo, true, hi);
 }
 
-static bool
-date_span_to_dim(SiftPreaggDimKind kind, int64 dlo, int64 dhi, int64 *lo_out, int64 *hi_out)
-{
-	if (kind == SIFT_PDIM_INT64)
-	{
-		*lo_out = dlo;
-		*hi_out = dhi;
-		return true;
-	}
-	if (sift_preagg_trunc_is_date(kind))
-	{
-		int64		tlo = 0,
-					thi = 0;
-
-		if (kind == SIFT_PDIM_DATE_DAY)
-		{
-			if (!sift_calendar_date_timestamp(dlo, &tlo) || !sift_calendar_date_timestamp(dhi, &thi))
-				return false;
-			*lo_out = tlo;
-			*hi_out = thi;
-			return true;
-		}
-		if (kind == SIFT_PDIM_DATE_MONTH &&
-			dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX)
-		{
-			bool		ok1 = false,
-						ok2 = false;
-			const int32 mlo = sift_agg_preagg_month_start_date(sift_pag_date_month((int32) dlo), &ok1);
-			const int32 mhi = sift_agg_preagg_month_start_date(sift_pag_date_month((int32) dhi), &ok2);
-
-			if (!ok1 || !ok2 || !sift_calendar_date_timestamp(mlo, &tlo) || !sift_calendar_date_timestamp(mhi, &thi))
-				return false;
-			*lo_out = tlo;
-			*hi_out = thi;
-			return true;
-		}
-		return false;
-	}
-	if (kind == SIFT_PDIM_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX)
-	{
-		*lo_out = sift_pag_date_month((int32) dlo);
-		*hi_out = sift_pag_date_month((int32) dhi);
-		return true;
-	}
-	return false;
-}
-
 static void
 apply_time_spans(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, int d,
 				 const int64 *src_lo, const int64 *src_hi, int nspans, SiftPreaggReadSpec *spec)
@@ -247,7 +200,7 @@ apply_time_spans(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, int d,
 		int64		lo,
 					hi;
 
-		if (!date_span_to_dim(kind, src_lo[s], src_hi[s], &lo, &hi))
+		if (!sift_agg_preagg_date_span_to_dim(kind, src_lo[s], src_hi[s], &lo, &hi))
 			return;
 		m->span_lo[n] = lo;
 		m->span_hi[n] = hi;

@@ -12,6 +12,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/pg_exec.h"
+#include "agg/scope/scope.h"
 #include "agg/unnest/cells.h"
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/map_preagg_contract.h"
@@ -292,29 +293,13 @@ typedef struct MonthAlignCtx
 	bool		unaligned;
 } MonthAlignCtx;
 
-static const Node *
-strip_relabel_node(const Node *n)
-{
-	while (n != NULL && IsA(n, RelabelType))
-		n = (const Node *) ((const RelabelType *) n)->arg;
-	return n;
-}
-
 static bool
 date_bound_month_aligned(Oid funcid, DateADT dt)
 {
-	int			y,
-				m,
-				d;
-
-	j2date(dt + POSTGRES_EPOCH_JDATE, &y, &m, &d);
 	if (funcid == F_DATE_GE || funcid == F_DATE_LT)
-		return d == 1;
+		return sift_agg_preagg_day_is_month_start(dt);
 	if (funcid == F_DATE_LE || funcid == F_DATE_GT)
-	{
-		j2date(dt + 1 + POSTGRES_EPOCH_JDATE, &y, &m, &d);
-		return d == 1;
-	}
+		return sift_agg_preagg_day_is_month_end(dt);
 	if (funcid == F_DATE_EQ)
 		return false;
 	return true;
@@ -333,8 +318,8 @@ month_align_walker(Node *node, void *arg)
 
 		if (list_length(op->args) == 2)
 		{
-			const Node *a = strip_relabel_node((const Node *) linitial(op->args));
-			const Node *b = strip_relabel_node((const Node *) lsecond(op->args));
+			const Node *a = sift_agg_strip_relabel(linitial(op->args));
+			const Node *b = sift_agg_strip_relabel(lsecond(op->args));
 			const Var  *v = NULL;
 			const Const *c = NULL;
 			Oid			funcid = get_opcode(op->opno);
@@ -366,12 +351,27 @@ month_align_walker(Node *node, void *arg)
 }
 
 static bool
+leaf_cal_aligned(const SiftColSchema *schema, const int *first, const List *quals,
+				 const SiftPreaggCubeDesc *cd, int leaf)
+{
+	MonthAlignCtx ctx;
+
+	if (leaf < 0 || leaf >= schema->ncols || schema->cols[leaf].type != SIFT_COLT_DATE)
+		return true;
+	if (sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_DATE_DAY) >= 0 ||
+		sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_INT64) >= 0)
+		return true;
+	ctx = (MonthAlignCtx) {.first = first, .ncols = schema->ncols, .target_leaf = leaf, .unaligned = false};
+	(void) expression_tree_walker((Node *) quals, month_align_walker, &ctx);
+	return !ctx.unaligned;
+}
+
+static bool
 plan_cube_cal_aligned(const SiftAggSpec *spec, const SiftColSchema *schema,
 					  const int *first, const SiftPreaggCubeDesc *cd)
 {
 	int			range_leaf = -1;
 	const List *quals;
-	MonthAlignCtx ctx;
 
 	if (spec == NULL || spec->ext == NULL || schema == NULL || cd == NULL)
 		return true;
@@ -388,34 +388,15 @@ plan_cube_cal_aligned(const SiftAggSpec *spec, const SiftColSchema *schema,
 	quals = spec->fact_quals != NIL ? spec->fact_quals : spec->indexqual;
 	if (range_leaf >= 0)
 	{
-		if (range_leaf >= schema->ncols || schema->cols[range_leaf].type != SIFT_COLT_DATE)
-			return true;
-		if (sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_DATE_DAY) >= 0 ||
-			sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_INT64) >= 0)
-			return true;
-		if (sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_MONTH) < 0 &&
-			sift_agg_preagg_find_dim_kind(cd, range_leaf, SIFT_PDIM_DATE_MONTH) < 0)
-			return true;
-		ctx = (MonthAlignCtx) {.first = first,.ncols = schema->ncols,.target_leaf = range_leaf,.unaligned = false};
-		(void) expression_tree_walker((Node *) quals, month_align_walker, &ctx);
-		return !ctx.unaligned;
+		for (int i = 0; i < cd->ndims; i++)
+			if (cd->dim_leaf[i] == range_leaf && sift_agg_preagg_any_month_dim(cd->dim_kind[i]))
+				return leaf_cal_aligned(schema, first, quals, cd, range_leaf);
+		return true;
 	}
 	for (int i = 0; i < cd->ndims; i++)
-	{
-		const int	leaf = cd->dim_leaf[i];
-
-		if (cd->dim_kind[i] != SIFT_PDIM_MONTH && cd->dim_kind[i] != SIFT_PDIM_DATE_MONTH)
-			continue;
-		if (leaf < 0 || leaf >= schema->ncols || schema->cols[leaf].type != SIFT_COLT_DATE)
-			continue;
-		if (sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_DATE_DAY) >= 0 ||
-			sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_INT64) >= 0)
-			continue;
-		ctx = (MonthAlignCtx) {.first = first,.ncols = schema->ncols,.target_leaf = leaf,.unaligned = false};
-		(void) expression_tree_walker((Node *) quals, month_align_walker, &ctx);
-		if (ctx.unaligned)
+		if (sift_agg_preagg_any_month_dim(cd->dim_kind[i]) &&
+			!leaf_cal_aligned(schema, first, quals, cd, cd->dim_leaf[i]))
 			return false;
-	}
 	return true;
 }
 

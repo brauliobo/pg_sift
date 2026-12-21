@@ -59,6 +59,28 @@ sift_agg_preagg_date_day_dim(uint8 kind)
 	return kind == SIFT_PDIM_INT64 || kind == SIFT_PDIM_DATE_DAY;
 }
 
+static inline bool
+sift_agg_preagg_any_month_dim(uint8 kind)
+{
+	return kind == SIFT_PDIM_MONTH ||
+		kind == SIFT_PDIM_DATE_MONTH ||
+		kind == SIFT_PDIM_TS_MONTH;
+}
+
+static inline bool
+sift_agg_preagg_day_is_month_start(int64 day)
+{
+	return day >= SIFT_PAG_MONTH_DAY_MIN && day <= SIFT_PAG_MONTH_DAY_MAX &&
+		(int64) sift_pag_month_first_day(sift_pag_date_month((int32) day)) == day;
+}
+
+static inline bool
+sift_agg_preagg_day_is_month_end(int64 day)
+{
+	return day >= SIFT_PAG_MONTH_DAY_MIN && day <= SIFT_PAG_MONTH_DAY_MAX &&
+		(int64) sift_pag_month_first_day(sift_pag_date_month((int32) day) + 1) - 1 == day;
+}
+
 static inline int32
 sift_agg_preagg_cell_day(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int dim)
 {
@@ -113,6 +135,16 @@ typedef struct SiftPreaggMonthPlan
 } SiftPreaggMonthPlan;
 
 extern bool sift_agg_preagg_split_month_day(int32 lo, int32 hi, SiftPreaggMonthDaySplit *out);
+extern int64 sift_agg_preagg_full_month_days(int64 lo, int64 hi);
+extern bool sift_agg_preagg_cube_has_month_dim(const SiftPreaggCubeDesc *cd);
+extern bool sift_agg_preagg_date_bounds_month_viable(const struct SiftStarDim *rdim,
+													 int range_leaf,
+													 const SiftColPred *preds, int npred,
+													 int date_leaf, bool allow_partial,
+													 bool *decided);
+extern bool sift_agg_preagg_date_span_to_dim(SiftPreaggDimKind kind,
+											 int64 dlo, int64 dhi,
+											 int64 *lo_out, int64 *hi_out);
 
 /* preagg_elem.c: predicate binding & per-cell evaluation on cube dimensions (including SIFT_PDIM_MONTH) */
 extern bool sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreaggDimKind kind);

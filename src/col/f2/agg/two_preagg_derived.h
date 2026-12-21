@@ -56,7 +56,6 @@ extern Relation two_preagg_read_rel(const TwoPartBind *pb, const SiftF2GranOffer
 
 extern bool two_preagg_derived_keys_match(const UnRun *u, const SiftTwoExtPlan *ext, const SiftF2GranOffer *o, const SiftDerivedListHdr *h);
 extern bool two_preagg_prune_stored_static(TwoPreaggCtx *ctx, Relation host);
-extern bool two_preagg_cube_has_month(const SiftPreaggCubeDesc *cd);
 extern bool two_preagg_stored_has_monthly_dim(const SiftPreaggStored *st);
 extern bool two_preagg_ctx_needs_hybrid_month(const TwoPreaggCtx *ctx);
 
