@@ -404,7 +404,7 @@ sift_f2_vac_shrink_tail(Relation rel, FullTransactionId horizon, int64 hot_cut, 
 	if (shrink.standby_skipped)
 		return shrink;
 	sift_maint_stage(SIFT_PHASE_RELOCATE, 0, 0);
-	cursor->active = sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, false, false, &reloc_busy);
+	cursor->active = sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, false, false, 0, &reloc_busy);
 	sift_maint_stage(SIFT_PHASE_TRUNCATE, 1, 2);
 	end = sift_fsm_tail_shrink(rel, false);
 	if (end.standby_skipped)
@@ -494,7 +494,7 @@ owed_tail(Relation rel, const void *arg pg_attribute_unused(), int message_level
 		sift_f2s_bridge_prune(rel);
 	}
 	(void) sift_fsm_tail_shrink(rel, false);
-	(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel)), skip_scope, false, NULL);
+	(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel)), skip_scope, false, 0, NULL);
 	(void) sift_fsm_tail_shrink(rel, false);
 }
 
@@ -528,6 +528,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 	BufferAccessStrategy prev_ring;
 	TimestampTz start = GetCurrentTimestamp();
 	SiftColMetaPageData meta_before = sift_col_meta_read(rel);
+	uint64		pass_gen_floor = sift_manifest_new_gen(rel, 1);
 	bool		changed;
 	const bool capture_cutoff = stats == NULL;
 
@@ -696,7 +697,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 		}
 		within &= !sift_maint_step_spent(sift_f2_step_budget());
 		if (here && within)
-			(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, mode != SIFT_F2_VACUUM_MERGE_ALL && scopes_refreshed > 0, false, NULL);
+			(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, mode != SIFT_F2_VACUUM_MERGE_ALL && scopes_refreshed > 0, false, pass_gen_floor, NULL);
 		if (here)
 		{
 			vac_owed = sift_vacuum_owes(info, owed_tail, NULL);

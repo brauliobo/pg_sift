@@ -849,6 +849,7 @@ sift_tbl_f2_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	TimestampTz start = GetCurrentTimestamp();
 	uint64		manifest_before = meta.manifest_version;
+	uint64		gen_before = sift_manifest_new_gen(rel, 1);
 	const bool	failsafe = VacuumFailsafeActive || vacuum_xid_failsafe_check(&cutoffs);
 	const bool	truncate = !failsafe && params->truncate == VACOPTVALUE_ENABLED && store->opts.vacuum_truncate;
 	const bool	skip_indexes = failsafe || params->index_cleanup == VACOPTVALUE_DISABLED;
@@ -951,7 +952,7 @@ sift_tbl_f2_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs
 		{
 			sift_colz_thread_fini();
 			sift_mem_trim_os();
-			(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), oldest_fx, PG_INT64_MIN, false, keep_dead, NULL);
+			(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), oldest_fx, PG_INT64_MIN, false, keep_dead, gen_before, NULL);
 			(void) sift_fsm_tail_shrink(rel, false);
 		}
 		vac_succeeded = !skip_indexes && !rewrite_deferred && !sift_maint_step_spent(sift_f2_step_budget());

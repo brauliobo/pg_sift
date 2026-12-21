@@ -431,7 +431,7 @@ sift_f2_tail_move_pieces(Relation rel, SiftTailKind kind, const TailItem *it, co
 }
 
 static int
-top_above(const Tail *t, BlockNumber cut)
+top_above(const Tail *t, BlockNumber cut, uint64 skip_gen_from)
 {
 	int			top = -1;
 	BlockNumber hi = cut;
@@ -440,6 +440,8 @@ top_above(const Tail *t, BlockNumber cut)
 	{
 		BlockNumber end = Max(sift_tail_stream_hi(&t->part[i]), t->part[i].dv_hi);
 
+		if (skip_gen_from != 0 && t->item[i].gen >= skip_gen_from)
+			continue;
 		if (end > hi && sift_tail_move_blocks(&t->part[i], cut) > 0)
 		{
 			top = i;
@@ -450,7 +452,7 @@ top_above(const Tail *t, BlockNumber cut)
 }
 
 static bool
-relocate_pieces(Relation rel, Tail *t, BlockNumber hw, uint64 free_blocks, bool skip_scope, MemoryContext move)
+relocate_pieces(Relation rel, Tail *t, BlockNumber hw, uint64 free_blocks, bool skip_scope, uint64 skip_gen_from, MemoryContext move)
 {
 	BlockNumber cut,
 				from = hw - Min(free_blocks, hw);
@@ -463,7 +465,7 @@ relocate_pieces(Relation rel, Tail *t, BlockNumber hw, uint64 free_blocks, bool 
 
 		for (; moved < SIFT_TAIL_MOVE_HOLDERS; moved++)
 		{
-			int			top = top_above(t, cut);
+			int			top = top_above(t, cut, skip_gen_from);
 
 			if (top < 0 || (skip_scope && is_scope(t->span[top].kind) && free_blocks * 2 < hw))
 				break;
@@ -501,7 +503,7 @@ skip_packed(Tail *t, BlockNumber hw)
 }
 
 static bool
-relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, bool skip_scope, bool keep_dead, uint8 *key)
+relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, bool skip_scope, bool keep_dead, uint64 skip_gen_from, uint8 *key)
 {
 	SiftColMetaPageData meta;
 	Tail		t;
@@ -529,7 +531,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 
 			if (left < 0)
 			{
-				pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks, skip_scope, move);
+				pieces = relocate_pieces(rel, &t, meta.high_water, free_blocks, skip_scope, skip_gen_from, move);
 				if (pieces)
 					break;
 				if (!t.complete)
@@ -539,6 +541,8 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 				break;
 			if (left < 0)
 				left = Min(pick.run, SIFT_TAIL_MOVE_HOLDERS);
+			if (skip_gen_from != 0 && t.item[pick.top].gen >= skip_gen_from)
+				break;
 			if (skip_scope && is_scope(t.span[pick.top].kind) && free_blocks * 2 < meta.high_water)
 				break;
 			const SiftTailPart *part = &t.part[pick.top];
@@ -585,7 +589,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 }
 
 static bool
-relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint8 *key, bool *deferred, bool *lock_skipped)
+relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint64 skip_gen_from, uint8 *key, bool *deferred, bool *lock_skipped)
 {
 	SiftColMetaPageData meta;
 	MemoryContext pass;
@@ -624,7 +628,7 @@ relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 	MemoryContextReset(pass);
 	(void) sift_fsm_reclaim(rel);
 	if (sift_fsm_reusable_blocks(rel) != 0)
-		(void) relocate_run(rel, store, horizon, hot_cut, pass, skip_scope, keep_dead, key);
+		(void) relocate_run(rel, store, horizon, hot_cut, pass, skip_scope, keep_dead, skip_gen_from, key);
 	else
 		memset(key, 0, SIFT_BOUND_BYTES);
 	freed = MemoryContextMemAllocated(pass, true);
@@ -640,9 +644,10 @@ relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizo
  * A maintenance step goes on while its budget lasts and stops after SIFT_TAIL_STEP_IDLE_WINDOWS windows in a row that moved nothing, the cursor where the next step resumes.
  */
 static bool
-relocate_cycles(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, SiftTailCursor *c, bool *lock_skipped)
+relocate_cycles(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint64 skip_gen_from, SiftTailCursor *c, bool *lock_skipped)
 {
 	const bool	step = sift_maint_step_active();
+	const uint64 gen_floor = skip_gen_from != 0 ? skip_gen_from : sift_manifest_new_gen(rel, 1);
 
 	for (int idle = 0; !sift_maint_step_spent(sift_f2_step_budget()) && (!step || idle < SIFT_TAIL_STEP_IDLE_WINDOWS);)
 	{
@@ -652,7 +657,7 @@ relocate_cycles(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 		CHECK_FOR_INTERRUPTS();
 		if (c->key[0] == 0)
 			c->cycle_hw = sift_col_meta_read(rel).high_water;
-		moved = relocate_window(rel, store, horizon, hot_cut, skip_scope, keep_dead, c->key, &deferred, lock_skipped);
+		moved = relocate_window(rel, store, horizon, hot_cut, skip_scope, keep_dead, gen_floor, c->key, &deferred, lock_skipped);
 		if (deferred)
 		{
 			*c = (SiftTailCursor) {0};
@@ -675,7 +680,7 @@ relocate_cycles(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 
 /* A maintenance step resumes the cursor of the relation that the steps of every backend share, a foreground pass runs its cycles to the end; whether cycles are left */
 bool
-sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, bool *lock_skipped)
+sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint64 skip_gen_from, bool *lock_skipped)
 {
 	SiftTailCursor c = {0};
 	bool		more;
@@ -684,9 +689,9 @@ sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransaction
 		*lock_skipped = false;
 	sift_rehome_stats = (SiftRehomeStats) {.reason = "idle"};
 	if (!sift_maint_step_active())
-		return relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, &c, lock_skipped);
+		return relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, skip_gen_from, &c, lock_skipped);
 	c = sift_maint_tail_cursor(RelationGetRelid(rel));
-	more = relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, &c, lock_skipped);
+	more = relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, skip_gen_from, &c, lock_skipped);
 	sift_maint_tail_cursor_set(RelationGetRelid(rel), &c);
 	return more;
 }
@@ -694,5 +699,5 @@ sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransaction
 void
 sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)
 {
-	(void) sift_f2_tail_relocate_ex(rel, store, horizon, hot_cut, false, false, NULL);
+	(void) sift_f2_tail_relocate_ex(rel, store, horizon, hot_cut, false, false, 0, NULL);
 }
