@@ -183,10 +183,10 @@ FROM checks ORDER BY ord;
     stage     | n  | arms | used_raw | used_stored | zero_derived | zero_entity | touches_bounded 
 --------------+----+------+----------+-------------+--------------+-------------+-----------------
  base         |  2 |    0 | t        | f           | t            | t           | t
- clean        |  2 |    0 | t        | f           | t            | t           | t
+ clean        |  2 |    1 | f        | t           | f            | t           | t
  matched      | 16 |    1 | f        | t           | f            | t           | t
- stale        |  2 |    0 | t        | f           | t            | t           | t
- grouped      |  6 |    0 | t        | f           | t            | t           | t
+ stale        |  2 |    1 | f        | t           | f            | t           | t
+ grouped      |  6 |    0 | t        | f           | f            | t           | t
  plain        |  2 |    1 | f        | t           | t            | t           | t
  matched_fine | 15 |    0 | t        | f           | f            | t           | t
  plain_fine   |  2 |    0 | t        | f           | t            | t           | t
@@ -220,20 +220,20 @@ BEGIN
     IF mf.arms <> 0 OR mf.stored <> 0 OR mf.raw < 1 OR pf.arms <> 0 OR pf.stored <> 0 OR pf.raw < 1 THEN
         RAISE EXCEPTION 'rollups that fold nothing must be left out: matched=%, plain=%', mf, pf;
     END IF;
-    IF s.arms <> 0 OR coalesce(s.derived, 0) <> 0 OR s.entity_heap <> 0 OR s.entity_pk <> 0 OR s.touches > b.touches + 32 THEN
-        RAISE EXCEPTION 'stale reopened planner-declined list_lookup preagg (base touches=%): %', b.touches, s;
+    IF s.arms <> 1 OR s.stored < 1 OR s.raw <> 0 OR s.entity_heap <> 0 OR s.entity_pk <> 0 THEN
+        RAISE EXCEPTION 'stale must serve overall rollup from stored per-fact cube: %', s;
     END IF;
-    IF c.arms <> 0 OR coalesce(c.derived, 0) <> 0 OR c.touches > b.touches + 32 THEN
-        RAISE EXCEPTION 'clean reopened planner-declined list_lookup preagg (base touches=%): %', b.touches, c;
+    IF c.arms <> 1 OR c.stored < 1 OR c.raw <> 0 THEN
+        RAISE EXCEPTION 'clean must serve overall rollup from stored per-fact cube: %', c;
     END IF;
-    IF g.arms <> 0 OR coalesce(g.derived, 0) <> 0 THEN
+    IF g.arms <> 0 THEN
         RAISE EXCEPTION 'grouped opened planner-declined list_lookup preagg: %', g;
     END IF;
     IF current_setting('server_version_num')::int >= 180000 THEN
-        IF b.declined OR NOT c.declined OR m.declined OR NOT s.declined OR NOT g.declined OR p.declined THEN
+        IF b.declined OR c.declined OR m.declined OR s.declined OR NOT g.declined OR p.declined THEN
             RAISE EXCEPTION 'unexpected EXPLAIN (SIFT) refusal state';
         END IF;
-        IF b.raw <> b.considered OR c.raw <> c.considered OR s.raw <> s.considered OR g.raw <> g.considered
+        IF b.raw <> b.considered OR c.raw = c.considered OR s.raw = s.considered OR g.raw <> g.considered
            OR m.raw = m.considered OR p.raw = p.considered THEN
             RAISE EXCEPTION 'unexpected EXPLAIN (SIFT) considered granule count';
         END IF;

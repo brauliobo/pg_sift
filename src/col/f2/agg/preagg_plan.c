@@ -104,7 +104,6 @@ typedef struct PreaggPlanCand
 	bool		lookup_ready;
 	bool		has_lookup_cube;
 	bool		has_overall_rollup;
-	bool		has_lookup_where;
 	uint8		lookup_out_mask;
 	int			group_leaf;
 	int			lookup_raw_leaf[2];
@@ -569,7 +568,6 @@ preagg_plan_cand_load_lookup(PreaggPlanCand *entry, Relation heap, Relation base
 		const SiftColSchema *schema = base == heap ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
 
 		entry->lookup_ready = true;
-		entry->has_lookup_where = (decl->where != NULL && decl->where[0] != '\0');
 		entry->group_leaf = definition->group_leaf;
 		entry->lookup_ncols = definition->plan.ncols;
 		if (definition->plan.ncubes > 0)
@@ -806,9 +804,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 						index = index_open(ix->indexoid, AccessShareLock);
 						preagg_plan_cand_load_lookup(pc, heap, base, index);
 						if (pc->lookup_ready && pc->group_leaf == spec->ext->elem.group_leaf &&
-							((pc->has_overall_rollup && spec_uses_no_lookup_elem_keys(spec, pc) &&
-							  (sift_preagg_index_granularity(index) != SIFT_PREAGG_GRANULE ||
-							   !pc->has_lookup_where)) ||
+							((pc->has_overall_rollup && spec_uses_no_lookup_elem_keys(spec, pc)) ||
 							 lookup_rels_match(root, pc->lookup_relid[0], pc->lookup_relid[1])) &&
 							lookup_dims_cover(spec, pc))
 							matched = sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost, &lshare);

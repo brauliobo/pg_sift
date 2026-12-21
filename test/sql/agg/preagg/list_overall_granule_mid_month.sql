@@ -1,8 +1,8 @@
 -- Unmapped mid-month overall rollups over a granularity=granule list_lookup
--- sift_preagg are only eligible when the list_lookup has no where clause on
--- lookup columns. When a where clause is present, lookup edits (e.g. setting
--- an output label to NULL) can change element membership, so the granule
--- preagg stays refused and exact EXCEPT ALL parity holds.
+-- sift_preagg are eligible whether or not the list_lookup has a where clause
+-- on lookup columns, matching the granularity=part path: the per-fact overall
+-- rollup cube contains every fact regardless of lookup where filtering, so
+-- exact EXCEPT ALL parity holds before and after NULL edits on lookup rows.
 
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET client_min_messages = warning;
@@ -164,10 +164,11 @@ BEGIN
 END;
 $$;
 
--- With lookup where clause: must refuse mid-month unmapped overall before and after NULL edit.
-SELECT pg_temp.check_overall('filtered_clean_mid', false, '2026-03-10', '2026-04-09');
+-- With lookup where clause: overall rollup cube is independent of lookup where
+-- filtering, so granule preagg serves mid-month unmapped overall before and after NULL edit.
+SELECT pg_temp.check_overall('filtered_clean_mid', true, '2026-03-10', '2026-04-09');
 UPDATE maps SET out_k1 = NULL WHERE k1 = 'a1';
-SELECT pg_temp.check_overall('filtered_null_edit_mid', false, '2026-03-10', '2026-04-09');
+SELECT pg_temp.check_overall('filtered_null_edit_mid', true, '2026-03-10', '2026-04-09');
 
 -- Without lookup where clause: element membership is independent of lookup rows,
 -- so granule preagg serves mid-month unmapped overall before and after NULL edit.
