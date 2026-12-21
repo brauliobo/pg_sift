@@ -582,6 +582,7 @@ col/f2/agg/scan_filter.c
 col/f2/agg/scan_int.h
 col/f2/agg/scan_plan.c
 col/f2/agg/scan_schedule.bounds.def
+col/f2/agg/scan_sink.c
 col/f2/agg/scan_table.c
 col/f2/agg/scope/acc.h
 col/f2/agg/scope/bin_band.c
@@ -1121,6 +1122,8 @@ col/f2/preagg/measure.h
 col/f2/preagg/merge.c
 col/f2/preagg/merge.h
 col/f2/preagg/merge_index.c
+col/f2/preagg/merge_index_finish.c
+col/f2/preagg/merge_index_internal.h
 col/f2/preagg/merge_lookup.c
 col/f2/preagg/merge_lookup.h
 col/f2/preagg/merge_runs.c
@@ -1301,6 +1304,7 @@ col/f2/scope/over_px.c
 col/f2/scope/overlay.bounds.def
 col/f2/scope/pack.bounds.def
 col/f2/scope/pack.c
+col/f2/scope/pack_chunk_io.c
 col/f2/scope/pack_par.c
 col/f2/scope/pairs.c
 col/f2/scope/par_build.c
@@ -1768,6 +1772,7 @@ core/maint/sched_reap.c
 core/maint/sched_step.h
 core/maint/sched_tail.c
 core/maint/sched_vacuum.c
+core/maint/sched_worker_build.c
 core/maint/snapshot.c
 core/maint/sql.c
 core/maint/standby.c
