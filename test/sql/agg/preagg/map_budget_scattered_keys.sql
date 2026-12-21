@@ -139,3 +139,5 @@ $$;
 
 SELECT pg_temp.check_preopen('contiguous_20_ents', 'grp_contig');
 SELECT pg_temp.check_preopen('scattered_20_ents', 'grp_scatter');
+DROP TABLE facts, ents CASCADE;
+DROP EXTENSION IF EXISTS pg_sift;
