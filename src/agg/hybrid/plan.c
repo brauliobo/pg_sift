@@ -131,7 +131,7 @@ index_holds(IndexOptInfo *ix, Relation colrel, Var *v)
 			const SiftColDef *d = &sift_col_rel(colrel)->schema->cols[sift_col_rel(colrel)->first[i + 1]];
 
 			return sift_hybrid_type_usable(v->vartype) || (v->vartype == NUMERICOID && sift_hybrid_numeric_stored(colrel, d)) ||
-				(sift_col_def_arrlen_head(d) && !(d->flags & SIFT_COLD_NOIMAGE) &&
+				(sift_col_def_array_image(d) &&
 				 (v->vartype == TEXTARRAYOID || v->vartype == INT4ARRAYOID || v->vartype == INT8ARRAYOID));
 		}
 	return false;
@@ -522,7 +522,7 @@ store_holds(HybridPlan *h, Var *v)
 		{
 			const SiftColDef *d = &sift_col_rel(h->colrel)->schema->cols[sift_col_rel(h->colrel)->first[i + 1]];
 
-			return sift_hybrid_type_usable(v->vartype) || (v->vartype == NUMERICOID && sift_hybrid_numeric_stored(h->colrel, d)) || (sift_col_def_arrlen_head(d) && !(d->flags & SIFT_COLD_NOIMAGE) &&
+			return sift_hybrid_type_usable(v->vartype) || (v->vartype == NUMERICOID && sift_hybrid_numeric_stored(h->colrel, d)) || (sift_col_def_array_image(d) &&
 														   (v->vartype == TEXTARRAYOID || v->vartype == INT4ARRAYOID || v->vartype == INT8ARRAYOID));
 		}
 	return false;

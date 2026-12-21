@@ -220,6 +220,13 @@ sift_col_def_arrlen_head(const SiftColDef *d)
 	return d->type == SIFT_COLT_VARLENA && d->lanes == SIFT_COL_ARRLEN_LANES && !(d->flags & SIFT_COLD_SHAPE);
 }
 
+/* the leaf of an array that keeps its whole image: alone (1-lane VARLENA), or the head of the lanes of its lengths */
+static inline bool
+sift_col_def_array_image(const SiftColDef *d)
+{
+	return d->type == SIFT_COLT_VARLENA && d->lane == 0 && !(d->flags & (SIFT_COLD_SHAPE | SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY));
+}
+
 static inline bool
 sift_col_def_arrlen_lane(const SiftColDef *d)
 {

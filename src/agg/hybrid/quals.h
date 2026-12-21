@@ -27,6 +27,7 @@ typedef enum SiftHybQualKind
 	SHQ_ARR_CONTAINS,			/* col @> rhs */
 	SHQ_CARD,					/* cardinality(col) <op> rhs */
 	SHQ_NE,						/* col <> rhs: a column the store compares by value, with a constant of the same kind */
+	SHQ_NOTIN,					/* col <> ALL (rhs) / col NOT IN (...): a column the store compares by value */
 	SHQ_RESIDUAL,				/* a clause of an aggregate's scan that the store does not decide: the heap does (never pushed by Sift Hybrid Scan, whose rows keep it as a qual) */
 	SHQ_EXISTS,					/* a tenant EXISTS of an aggregate's scan: the heap decides it unless the key sets of every SHQ_KEYSET were taken by the store */
 	SHQ_KEYSET					/* (col = ANY (rhs)) IS NOT UNKNOWN: a key set that skips what it misses, true of every row (hybrid_semi_plan.c) */
@@ -59,6 +60,7 @@ typedef struct SiftHybExt
 {
 	SiftHybQual qual;
 	int			leaf;			/* of the column in the store */
+	bool		has_arrlen;		/* the array leaf has length lanes (cardinality lower-bound pre-filter) */
 	Oid			collid;
 	SiftArrKind akind;
 	int			op;				/* SHQ_CARD: SiftColOp */
@@ -74,7 +76,7 @@ typedef struct SiftHybExt
 } SiftHybExt;
 
 /* The qual is the normalized clause of sift_hybrid_qual_pushable; leaf is the leaf of its column in the store */
-extern SiftHybExt *sift_hybrid_ext_init(PlanState *ps, const SiftHybQual *q, Expr *clause, int leaf);
+extern SiftHybExt *sift_hybrid_ext_init(PlanState *ps, const SiftHybQual *q, Expr *clause, int leaf, bool has_arrlen);
 
 /* Evaluates the right hand side and makes the predicates; the text they point to lives in cx until the next evaluation */
 extern void sift_hybrid_ext_eval(SiftHybExt *e, ExprContext *econtext, MemoryContext cx, Size *remaining);

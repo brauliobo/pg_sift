@@ -61,20 +61,13 @@ sift_agg_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, const char *key, in
 	return true;
 }
 
-/* the leaf of an array that is its whole image: alone, or the head of the lanes of its lengths */
-static bool
-image_leaf(const SiftColDef *d)
-{
-	return d->type == SIFT_COLT_VARLENA && d->lane == 0 && !(d->flags & (SIFT_COLD_SHAPE | SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY));
-}
-
 bool
 sift_agg_image_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, Oid elem, int att)
 {
 	const SiftArrKind kind = elem == INT4OID ? SIFT_ARR_INT4 : elem == INT8OID ? SIFT_ARR_INT8 : elem == TEXTOID ? SIFT_ARR_TEXT : 0;
 
 	foreach_att_leaf(i, r, att)
-		if (kind != 0 && image_leaf(&r->schema->cols[i]))
+		if (kind != 0 && sift_col_def_array_image(&r->schema->cols[i]))
 	{
 		*e = (SiftAggXElem) {.fn = e->fn,.attno = e->attno,.type = e->type,.left = e->left,.image = kind,.group_leaf = i,.ncols = 1,.col_leaf = {i},.col_type = {elem}};
 		return true;

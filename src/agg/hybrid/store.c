@@ -314,7 +314,12 @@ init_quals(HybridState *st, CustomScan *cs)
 				heap_forms = lappend(heap_forms, map_var((Node *) q, &to_heap));
 				rel_forms = lappend(rel_forms, map_var((Node *) q, &to_rel));
 				SIFT_INVARIANT(!st->is_table, "sift: a sift_table takes only standard quals in a hybrid scan");
-				st->ext = lappend(st->ext, sift_hybrid_ext_init(&st->css.ss.ps, &hq, q, sift_col_rel(st->store_index)->first[hq.col + 1]));
+				{
+					int			leaf = sift_col_rel(st->store_index)->first[hq.col + 1];
+					bool		has_arrlen = sift_col_def_arrlen_head(&sift_col_rel(st->store_index)->schema->cols[leaf]);
+
+					st->ext = lappend(st->ext, sift_hybrid_ext_init(&st->css.ss.ps, &hq, q, leaf, has_arrlen));
+				}
 		}
 		i++;
 	}

@@ -455,7 +455,7 @@ static bool
 ext_decided(const SiftColDef *d, const SiftColPred *p)
 {
 	if (p->op == SIFT_COLOP_ARR_OVERLAP || p->op == SIFT_COLOP_ARR_CONTAINS)
-		return sift_col_def_arrlen_head(d) && !(d->flags & SIFT_COLD_NOIMAGE) && (p->collid == InvalidOid || sift_collation_deterministic(p->collid));
+		return sift_col_def_array_image(d) && (p->collid == InvalidOid || sift_collation_deterministic(p->collid));
 	if (p->op == SIFT_COLOP_IIN)
 	{
 		if (d->store != SIFT_COLS_STR || sift_col_def_is_wide(d) || d->lane != 0 ||
