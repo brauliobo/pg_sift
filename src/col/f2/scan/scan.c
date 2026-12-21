@@ -101,13 +101,16 @@ pred_zones(Relation rel, const F2Scan *s, SiftF2PartPin *pin, uint32 g0)
 bool
 sift_f2_bound_excludes(const SiftF2Bound *b, const SiftZone *z, bool exceptions)
 {
-	if (!b->active || exceptions || !sift_f2_zone_has_ordered_int_range(z) || (b->nulls_first && z->nnull > 0))
+	int64		lo,
+				hi;
+
+	if (!b->active || exceptions || !sift_f2_zone_ordered_range(z, &lo, &hi) || (b->nulls_first && z->nnull > 0))
 		return false;
 	if (b->worst_null)
 		return b->nulls_first;
 	if (b->ties)
-		return b->desc ? z->max < b->value : z->min > b->value;
-	return b->desc ? z->max <= b->value : z->min >= b->value;
+		return b->desc ? hi < b->value : lo > b->value;
+	return b->desc ? hi <= b->value : lo >= b->value;
 }
 
 /* A column whose few values are listed in its chunk is not decoded for IS NOT NULL: the rows it lists are the ones to look at (at most 1/16 of the granule); -1: no predicate is of that kind */

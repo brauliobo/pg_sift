@@ -48,6 +48,7 @@ installcheck-agg/cost/limit_lock_k_mem
 installcheck-agg/cost/grouping_sets_rows
 installcheck-agg/plan_memo_card_view
 installcheck-agg/scope/twohop_clean_io
+installcheck-agg/topn/float_zone_prune
 installcheck-agg/topn/plan_keys
 installcheck-agg/group/count_order_nan installcheck-agg/join/dim_parity installcheck-agg/window/frames_and_partkeys installcheck-agg/window/sum_overflow_cut
 installcheck-agg/olap_jsonb_scope_suite

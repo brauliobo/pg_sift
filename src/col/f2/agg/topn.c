@@ -65,9 +65,12 @@ static const SiftTournBound unknown_bound;
 static SiftTournBound
 zone_bound(const SiftZone *z, uint32 nrows)
 {
-	if (!sift_f2_zone_has_ordered_int_range(z))
+	int64		lo,
+				hi;
+
+	if (!sift_f2_zone_ordered_range(z, &lo, &hi))
 		return unknown_bound;
-	return sift_f2_range_bound(z->min, z->max, z->nnull > 0, z->nnull >= nrows);
+	return sift_f2_range_bound(lo, hi, z->nnull > 0, z->nnull >= nrows);
 }
 
 static uint32

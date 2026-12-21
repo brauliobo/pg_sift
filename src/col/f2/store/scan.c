@@ -246,9 +246,12 @@ granule_rank(const SiftStorePart *p, const SiftZone *zones, uint32 g)
 {
 	const SiftF2Bound *b = p->s->o->bound;
 	const SiftZone *z = zones != NULL ? &zones[g] : NULL;
-	if (!sift_f2_zone_has_ordered_int_range(z) || (b->nulls_first && z->nnull > 0))
+	int64		lo,
+				hi;
+
+	if (!sift_f2_zone_ordered_range(z, &lo, &hi) || (b->nulls_first && z->nnull > 0))
 		return PG_INT64_MIN;
-	return b->desc ? ~z->max : z->min;
+	return b->desc ? ~hi : lo;
 }
 
 /* A scan with a bound reads the granules of a part best first, so that the heap is filled by the rows that rule the other granules out */

@@ -103,13 +103,15 @@ part_zone_bound(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d
 	for (uint32 g = 0; ok && g < ng; g++)
 	{
 		const SiftZone *z = &zones[g];
+		int64		zlo,
+					zhi;
 
-		if (sift_f2_exc_has(exc, nexc, g, bleaf) || !sift_f2_zone_has_ordered_int_range(z) || (b->nulls_first && z->nnull > 0))
+		if (sift_f2_exc_has(exc, nexc, g, bleaf) || !sift_f2_zone_ordered_range(z, &zlo, &zhi) || (b->nulls_first && z->nnull > 0))
 			ok = false;
 		else if (b->desc)
-			best = Max(best, z->max);
+			best = Max(best, zhi);
 		else
-			best = Min(best, z->min);
+			best = Min(best, zlo);
 	}
 	sift_f2_pin_unhold(pin);
 	if (ok)
@@ -307,12 +309,14 @@ sift_f2_scan_pinned_frontier(Relation rel, F2Scan *s, const SiftColSchema *schem
 		{
 			const SiftZone *z = &bound_zones[g];
 			const bool	has_exc = sift_f2_exc_has(pp->exc, pp->nexc, g, bleaf);
+			int64		zlo,
+						zhi;
 
-			if (has_exc || !sift_f2_zone_has_ordered_int_range(z) || (b->nulls_first && z->nnull > 0))
+			if (has_exc || !sift_f2_zone_ordered_range(z, &zlo, &zhi) || (b->nulls_first && z->nnull > 0))
 				cands[ng++] = (FrontierGran) {.g = g,.known = false,.best_val = 0,.rank = PG_INT64_MIN};
 			else
 			{
-				const int64 best_val = b->desc ? z->max : z->min;
+				const int64 best_val = b->desc ? zhi : zlo;
 
 				if (bound_excludes_val(b, best_val))
 				{

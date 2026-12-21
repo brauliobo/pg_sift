@@ -530,6 +530,7 @@ TESTING_REGRESS += agg/threshold_cte_semi_twolevel
 TESTING_REGRESS += agg/tid_range_f1
 TESTING_REGRESS += agg/topn/context_leak
 TESTING_REGRESS += agg/topn/cost_plan_suite
+TESTING_REGRESS += agg/topn/float_zone_prune
 TESTING_REGRESS += agg/topn/json_order
 TESTING_REGRESS += agg/topn/offset_bulk
 TESTING_REGRESS += agg/topn/offset_skip
