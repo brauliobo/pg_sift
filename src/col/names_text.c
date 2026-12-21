@@ -24,7 +24,7 @@
 
 #include "col/am.h"
 #include "col/api/journal.h"
-#include "col/f2/lookup/decl.h"
+#include "col/api/lookup_decl.h"
 #include "col/names.h"
 #include "col/scope/scope.h"
 #include "core/catname.h"
@@ -471,8 +471,8 @@ list_lookup_text(const char *text, Oid host, const SiftNameChange *c)
 	SiftListLookupDecl *d = sift_list_lookup_parse(text, "");
 	bool		has_list_prefix = d->list_path[0] != '\0';
 	char	  **cols0[] = {&d->entity_pk, &d->entity_attr};
-	char	  **cols1[5];
-	int			n1 = 0;
+	char	  **cols1[5] = {&d->lk_attr};
+	int			n1 = 1;
 	bool		changed = false;
 	StringInfoData out;
 
@@ -488,13 +488,14 @@ list_lookup_text(const char *text, Oid host, const SiftNameChange *c)
 	}
 	changed |= follow_host(c, host, &d->fk);
 	changed |= follow_ref(c, host, &d->schema[0], &d->relation[0], cols0, 2, NULL);
-	cols1[n1++] = &d->lk_attr;
-	for (int i = 0; i < 2; i++)
-		if (d->key[i] != NULL)
-			cols1[n1++] = &d->key[i];
-	for (int i = 0; i < 2; i++)
-		if (d->out[i] != NULL)
-			cols1[n1++] = &d->out[i];
+	if (d->key[0] != NULL && n1 < (int) lengthof(cols1))
+		cols1[n1++] = &d->key[0];
+	if (d->key[1] != NULL && n1 < (int) lengthof(cols1))
+		cols1[n1++] = &d->key[1];
+	if (d->out[0] != NULL && n1 < (int) lengthof(cols1))
+		cols1[n1++] = &d->out[0];
+	if (d->out[1] != NULL && n1 < (int) lengthof(cols1))
+		cols1[n1++] = &d->out[1];
 	changed |= follow_ref(c, host, &d->schema[1], &d->relation[1], cols1, n1, NULL);
 	if (d->where != NULL && c->kind == SIFT_NAME_COLUMN &&
 		sift_conn_relation_oid(host, d->schema[1], d->relation[1], NoLock, true) == c->relid)
