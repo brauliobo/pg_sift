@@ -145,12 +145,22 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 
 	PG_TRY();
 	{
+		uint32	   *gran_ends = palloc((Size) in->ngranules * sizeof(uint32));
+		uint32		acc_rows = 0;
+
+		for (uint32 g = 0; g < in->ngranules; g++)
+		{
+			acc_rows += gdir[g].nrows;
+			gran_ends[g] = acc_rows;
+		}
 		SiftDynConfig cfg = {
 			.max_subcols = SIFT_DYN_SUBCOL_DEFAULT,
 			.min_rows_promote = 2,
 			.granule_rows = Max((uint32) 1, gdir[0].nrows),
 			.blob_threshold = SIFT_DYN_BLOB_THRESHOLD,
-			.jsonb_att = (int16) jsonb_att
+			.jsonb_att = (int16) jsonb_att,
+			.granule_ends = gran_ends,
+			.ngranule_ends = in->ngranules
 		};
 
 		b = sift_dyn_builder_create(&cfg);

@@ -88,6 +88,8 @@ typedef struct SiftDynConfig
 	uint32		granule_rows;		/* rows per zone/skip granule (default 1024) */
 	uint32		blob_threshold;		/* byte threshold for SIFT_DYN_BLOB (default 4096) */
 	int16		jsonb_att;			/* source table AttrNumber (0 = unspecified/legacy) */
+	const uint32 *granule_ends;		/* optional ascending cumulative row counts per granule */
+	uint32		ngranule_ends;		/* length of granule_ends (0 = uniform granule_rows) */
 } SiftDynConfig;
 
 typedef struct SiftDynBuilder SiftDynBuilder;

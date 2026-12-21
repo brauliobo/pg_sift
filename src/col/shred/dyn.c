@@ -248,6 +248,8 @@ sift_dyn_builder_create(const SiftDynConfig *cfg)
 	b->cfg.min_rows_promote = cfg && cfg->min_rows_promote > 0 ? cfg->min_rows_promote : 2;
 	b->cfg.granule_rows = cfg && cfg->granule_rows > 0 ? cfg->granule_rows : SIFT_DYN_DEFAULT_GRAN_ROWS;
 	b->cfg.blob_threshold = cfg && cfg->blob_threshold > 0 ? cfg->blob_threshold : SIFT_DYN_BLOB_THRESHOLD;
+	b->cfg.granule_ends = cfg ? cfg->granule_ends : NULL;
+	b->cfg.ngranule_ends = cfg ? cfg->ngranule_ends : 0;
 	b->rows_cap = 256;
 	b->row_off = palloc0((b->rows_cap + 1) * sizeof(uint64));
 	b->arena_dedup = palloc0((Size) DYN_STR_DEDUP_SLOTS * sizeof(DynStrDedupSlot));
@@ -530,7 +532,9 @@ sift_dyn_builder_finish(SiftDynBuilder *b)
 	SiftDynPart *p = palloc0(sizeof(SiftDynPart));
 	uint32		nrows = b->nrows,
 				grows = b->cfg.granule_rows,
-				ngran = nrows > 0 ? (nrows + grows - 1) / grows : 0;
+				ngran = (b->cfg.granule_ends != NULL && b->cfg.ngranule_ends > 0) ? b->cfg.ngranule_ends :
+					(nrows > 0 ? (nrows + grows - 1) / grows : 0),
+				cur_g = 0;
 	PromoteCand *cands = NULL;
 	uint32		ncands = 0,
 				npromo = 0;
@@ -634,7 +638,16 @@ sift_dyn_builder_finish(SiftDynBuilder *b)
 	p->res_row_off = palloc0((Size) (nrows + 1) * sizeof(uint64));
 	for (uint32 r = 0; r < nrows; r++)
 	{
-		uint32		g = r / grows;
+		uint32		g;
+
+		if (b->cfg.granule_ends != NULL && b->cfg.ngranule_ends > 0)
+		{
+			while (cur_g + 1 < ngran && r >= b->cfg.granule_ends[cur_g])
+				cur_g++;
+			g = cur_g;
+		}
+		else
+			g = r / grows;
 
 		p->res_row_off[r] = p->n_res_entries;
 		for (uint64 ci = b->row_off[r]; ci < b->row_off[r + 1]; ci++)

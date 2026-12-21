@@ -1,0 +1,1 @@
+table/f2/dyn_jsonb_var_granules	src/col/shred/dyn.c:sift_dyn_builder_create src/col/shred/dyn.c:sift_dyn_builder_finish src/col/f2/part/dyn_part.c:sift_dyn_part_build_sec
