@@ -222,7 +222,8 @@ total_rescanned=$((r1 + r2 + r_rest))
 check "manual sift.maintain drained to explicit done status" test "$saw_done" = t
 check "zero duplicate decoding across parallel + parallel-resume + serial claims ($total_rescanned == $dirty_rows)" test "$total_rescanned" -eq "$dirty_rows"
 
-# Verify manual sift.maintain() directly exposes explicit 'more' until drained under tight maintenance_work_mem.
+# Verify manual sift.maintain() completes synchronously across internal quanta under tight maintenance_work_mem
+# (b843fca5d4 / be5d9a3b09 / 40deb8d7f1).
 sql "$p" "DELETE FROM records WHERE ((id - 1) / 64) % 32 < 18 AND id % 64 = 15" "VACUUM (FREEZE) records" >/dev/null || bail "dirty 72 granules failed"
 out=$(sql "$p" <<'SQL'
 SET sift.test_limits = 'f2_granule_rows=64';
@@ -235,7 +236,7 @@ SELECT :'m1_busy', :'m1_status', :m1_r;
 SQL
 ) || bail "manual bounded maintain step 1 failed"
 IFS='|' read -r m1_busy m1_status m1_r <<<"$out"
-check "manual sift.maintain exposes explicit more status under tight budget (m1_r=$m1_r)" test "$m1_busy|$m1_status" = 'f|more'
+check "manual sift.maintain completes synchronously under tight budget (m1_r=$m1_r)" test "$m1_busy|$m1_status" = 'f|done'
 m_tot=$m1_r
 m_done=f
 for iter in 1 2 3 4; do
