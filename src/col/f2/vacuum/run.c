@@ -640,14 +640,14 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 					else
 						step = sift_compact_foreground(rel, &f->spec, entry, horizon, cut, cx, budget, &written,
 													   mode == SIFT_F2_VACUUM_MERGE_ALL, backpressure, full ? NULL : &cd_written);
-					if (step == SIFT_MSTEP_DONE && !backpressure && delta_work_remains(rel, entry))
-						step = SIFT_MSTEP_DEFERRED;
 					if (step == SIFT_MSTEP_MORE)
 						run_step = SIFT_MSTEP_MORE;
 					else if (step == SIFT_MSTEP_BUSY && run_step != SIFT_MSTEP_MORE)
 						run_step = SIFT_MSTEP_BUSY;
 					else if (step == SIFT_MSTEP_DEFERRED && run_step == SIFT_MSTEP_DONE)
 						run_step = SIFT_MSTEP_DEFERRED;
+					if (step == SIFT_MSTEP_DONE && !backpressure && delta_work_remains(rel, entry))
+						step = SIFT_MSTEP_DEFERRED;
 					compact &= step != SIFT_MSTEP_MORE;
 					compacted &= step == SIFT_MSTEP_DONE;
 					if (vac_hold && step == SIFT_MSTEP_DONE && !backpressure)
