@@ -33,6 +33,15 @@ installcheck-agg/par/radix_spill_sequential_reads
 installcheck-agg/par/unnest_semi_anti_range_dims
 installcheck-agg/par/fused_distinct_filter_arms
 installcheck-agg/cte/plan_union_part_cache_memo
+installcheck-agg/preagg/list_keys_through_custom_scan
+installcheck-agg/preagg/dict_derived_dim_filter
+installcheck-agg/preagg/list_overall_without_lookup_join
+installcheck-agg/scope/disjoint_col_delta_keeps_caches
+installcheck-agg/scope/map_lookup_dual_scope_summary
+installcheck-agg/star/lazy_lookup_equivalence
+installcheck-agg/two/spine_preagg_after_replan
+installcheck-agg/cost/limit_lock_k_mem
+installcheck-agg/cost/grouping_sets_rows
 installcheck-agg/plan_memo_card_view
 installcheck-agg/scope/twohop_clean_io
 installcheck-agg/topn/plan_keys
