@@ -216,6 +216,7 @@ attr_view(SiftF2GranuleBuf *gb, const SiftColPred *pr, ColView *v, bool *owned)
 
 		if (gb->patch != NULL)
 			return false;
+		/* check-memory: allow bounded to one granule */
 		codes = palloc(sizeof(uint32) * gb->nrows);
 		nulls = palloc0(gb->nrows);
 		tags = palloc(gb->nrows);
