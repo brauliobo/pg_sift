@@ -32,6 +32,17 @@ import subprocess
 import sys
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+from coverage_equivalence_ledger import (  # noqa: E402
+    _commit_status,
+    _load_accepted_ledger,
+    _match_ledger_item,
+    _parse_ledger_item,
+)
+
 SEP_RE = re.compile(r'^-+(\+-+)*$')
 ROW_END_RE = re.compile(r'^\((\d+) rows?\)$')
 RECORD_RE = re.compile(r'^-\[ RECORD (\d+) \]-+')
@@ -691,14 +702,6 @@ def _load_baseline_pair(
         _load_baseline(path_a, tests, cache),
         _load_baseline(path_b, tests, cache),
     )
-
-
-from coverage_equivalence_ledger import (
-    _commit_status,
-    _load_accepted_ledger,
-    _match_ledger_item,
-    _parse_ledger_item,
-)
 
 
 def _cmd_compare_profiles(args: argparse.Namespace) -> int:
