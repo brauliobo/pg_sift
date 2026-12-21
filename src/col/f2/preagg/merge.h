@@ -54,7 +54,6 @@ extern bool sift_preagg_merge_dictionary(const SiftPartDict *const *source, int 
 extern bool sift_preagg_union_part_dicts(Relation index, int leaf, const SiftPart *const *parts, int n,
 										 bool image, SiftDictEnc **out, const uint32 **part_codes);
 extern bool sift_preagg_cell_merge(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in);
-extern bool sift_preagg_plan_keeps_fact_lists(const SiftPreaggPlan *plan);
 extern bool sift_preagg_cell_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPreaggGroupHdr *in);
 
 /* A missing remap means the source and output use the same dictionary codes. */

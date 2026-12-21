@@ -2922,7 +2922,6 @@ col/f2/preagg/merge_lookup.c	allocate loop*4	sift_merge_lineage_gmap
 col/f2/preagg/merge_lookup.c	loop*2	has_dict_distinct
 col/f2/preagg/merge_runs.c	allocate*2 loop*8	sift_merge_build_gran_runs
 col/f2/preagg/merge_subtract.c	allocate*9 loop*10	sift_preagg_dv_subtract_section
-col/f2/preagg/merge_subtract.c	loop	sift_preagg_plan_keeps_fact_lists
 col/f2/preagg/path.c	allocate loop*4	sift_preagg_paths_validate
 col/f2/preagg/path.c	loop	find_leaf lookup_paths sift_preagg_find_group
 col/f2/preagg/plan.c	allocate loop	sift_pag_derived_dist

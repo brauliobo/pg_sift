@@ -64,3 +64,4 @@ BEGIN
 END $$;
 
 DROP TABLE facts_corr_fb CASCADE;
+DROP EXTENSION pg_sift;

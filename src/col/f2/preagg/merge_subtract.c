@@ -16,15 +16,6 @@ cube_keeps_fact_lists(const SiftPreaggCubeDesc *cd)
 }
 
 bool
-sift_preagg_plan_keeps_fact_lists(const SiftPreaggPlan *plan)
-{
-	for (int k = 0; k < plan->ncubes; k++)
-		if (cube_keeps_fact_lists(&plan->cube[k]))
-			return true;
-	return false;
-}
-
-bool
 sift_preagg_dv_subtract_section(Relation index, Relation base_rel, const SiftPreaggIndexSpec *spec,
 								const SiftDerivedRecord *target, const SiftPreaggDvPart *deltas, int ndeltas,
 								SiftSecInput sec[2], int *nsections)

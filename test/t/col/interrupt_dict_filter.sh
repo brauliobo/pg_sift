@@ -28,7 +28,8 @@ if [[ -r /proc/self/schedstat ]]; then
 else
 	TIME_MS="extract(epoch FROM clock_timestamp()) * 1000"
 fi
-res=$(sql idf "SET statement_timeout = 100" \
+TO_SQL="SET statement_timeout = 100"  # timeout-ok: the statement timeout is the interrupt the evaluation must honour
+res=$(sql idf "$TO_SQL" \
 	"CREATE FUNCTION pg_temp.run_timed(q text) RETURNS text LANGUAGE plpgsql AS \$\$
 DECLARE
 	t0 numeric;

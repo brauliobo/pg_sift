@@ -68,3 +68,4 @@ BEGIN
 END $$;
 NOTICE:  ok: base_rows_rescanned <= 8192
 DROP TABLE facts_corr_fb CASCADE;
+DROP EXTENSION pg_sift;
