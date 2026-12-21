@@ -67,8 +67,18 @@ reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 		memcpy(dst, r->hot_hdr_raw + local, len);
 		return;
 	}
-	if (!r->verify && ctree_hot_sub_copy(&key, (uint32) local, (uint32) len, r->hdr.hot_hdr_raw_len, dst))
-		return;
+	if (!r->verify)
+	{
+		char	   *buf = MemoryContextAlloc(r->cx, r->hdr.hot_hdr_raw_len);
+
+		if (ctree_hot_sub_copy(&key, 0, r->hdr.hot_hdr_raw_len, r->hdr.hot_hdr_raw_len, buf))
+		{
+			r->hot_hdr_raw = buf;
+			memcpy(dst, buf + local, len);
+			return;
+		}
+		pfree(buf);
+	}
 	raw = palloc(Max(r->hdr.hot_hdr_raw_len, 1));
 	if (r->hdr.hot_hdr_len == r->hdr.hot_hdr_raw_len)
 		sift_scope_ctree_packed_read(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, raw);
