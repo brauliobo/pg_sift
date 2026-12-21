@@ -4,8 +4,6 @@
 -- deletes and updates in covered granules.
 
 \set QUIET on
-SELECT current_setting('server_version_num')::int >= 180000 AS pg18 \gset
-\if :pg18
 SET client_min_messages = warning;
 
 SET jit = off;
@@ -73,6 +71,9 @@ DECLARE
     diff_cnt int;
     rec record;
 BEGIN
+    IF current_setting('server_version_num')::int < 180000 THEN
+        RETURN;
+    END IF;
     SET LOCAL work_mem = '64MB';
     SET LOCAL parallel_setup_cost = 0;
     SET LOCAL parallel_tuple_cost = 0;
@@ -136,6 +137,9 @@ DECLARE
     $q$;
     diff_cnt int;
 BEGIN
+    IF current_setting('server_version_num')::int < 180000 THEN
+        RETURN;
+    END IF;
     SET LOCAL work_mem = '64MB';
     SET LOCAL parallel_setup_cost = 0;
     SET LOCAL parallel_tuple_cost = 0;
@@ -160,6 +164,5 @@ END $$;
 
 DROP TABLE par_dp_facts CASCADE;
 
-\endif
 \set QUIET off
 SELECT 'ok' AS status;
