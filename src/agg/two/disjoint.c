@@ -653,7 +653,7 @@ static Cost
 two_arm_stored_blend(double stored, double stored_read_cost, const CustomPath *cp, bool include_children)
 {
 	Cost		children = 0.0;
-	Cost		stream_cost = Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * 0.5, 0.0);
+	Cost		stream_cost = cp->path.total_cost;
 
 	if (include_children)
 		foreach_ptr(Path, ch, cp->custom_paths)
@@ -771,7 +771,8 @@ sift_two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, c
 								*summary_oid_out = sum_oid;
 							if (summary_read_out != NULL)
 								*summary_read_out = c;
-							return two_arm_stored_blend(stored, c / stored, cp, false);
+							if (ispec->route == NULL)
+								return two_arm_stored_blend(stored, c / stored, cp, false);
 						}
 					}
 				}
