@@ -1318,7 +1318,9 @@ src/col/f2/part/packed.c	src/col/f2/part/format.c	sift_part_inline_image=sift_pa
 src/bm25/posting/tf.h	src/bm25/posting/posting.c	
 src/col/f2/scope/lineage_handoff_rewrite.c	src/col/f2/scope/lineage_handoff.c	
 src/agg/refuse_exec.c	src/agg/refuse.c	
-src/agg/refuse.c	src/agg/refuse.c	emit=emit_arm
+src/agg/refuse/	src/agg/refuse.c	sift_refuse_
+src/agg/refuse/arms.c	src/agg/refuse.c	flush_trial_refusals=flush_sift_refuse_trial_refusals
+src/agg/refuse/emit.c	src/agg/refuse.c	emit=emit_arm
 src/col/f2/tier/tier.c	src/col/f2/tier/tier.c	verify_run=verify_run_ranges
 src/col/f2/rowbuf/cluster.c	src/col/f2/rowbuf/cluster.c	count_groups=sift_rowbuf_cluster
 src/col/f2/agg/scan.c	src/col/f2/agg/scan.c	join_reads=sift_f2_agg_scan_setup
