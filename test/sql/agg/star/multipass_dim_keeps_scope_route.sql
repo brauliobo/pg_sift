@@ -1,6 +1,7 @@
 -- Multi-pass on an unrelated lookup dimension keeps the scope route of a
 -- single-pass scope dimension intact.
 
+\set QUIET on
 SELECT current_setting('server_version_num')::int >= 180000 AS pg18 \gset
 \if :pg18
 LOAD 'pg_sift';
@@ -72,7 +73,6 @@ ANALYZE ents;
 ANALYZE mem1;
 ANALYZE maps;
 ANALYZE facts;
-RESET client_min_messages;
 
 DO $$
 DECLARE
@@ -137,3 +137,5 @@ END $$;
 DROP TABLE facts, maps, mem1, ents;
 DROP EXTENSION pg_sift;
 \endif
+\set QUIET off
+SELECT 'ok' AS status;

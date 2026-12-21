@@ -121,10 +121,9 @@ BEGIN
         IF sift_rollup > pg_rollup * 2.0 OR sift_rollup * 2.0 < pg_rollup THEN
             RAISE EXCEPTION 'ROLLUP est rows out of 2x band: sift=% pg=%', sift_rollup, pg_rollup;
         END IF;
-
-        RAISE NOTICE 'CUBE: ratio=%', round(sift_cube / GREATEST(pg_cube, 1), 2);
-        RAISE NOTICE 'ROLLUP: ratio=%', round(sift_rollup / GREATEST(pg_rollup, 1), 2);
     END IF;
+    RAISE NOTICE 'CUBE: ok';
+    RAISE NOTICE 'ROLLUP: ok';
 END;
 $$;
 

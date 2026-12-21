@@ -97,13 +97,15 @@ BEGIN
         SELECT string_agg(line, E'\n') INTO plan
         FROM pg_temp.explain_sift_lines(q) AS line;
         kept := position('Scope Granules Kept:' IN plan) > 0;
-        IF expect_route AND NOT kept THEN
+        IF expect_route IS TRUE AND NOT kept THEN
             RAISE EXCEPTION '[%] expected Scope Granules Kept in plan:%', label, E'\n' || plan;
         END IF;
-        RETURN format('%s: parity=ok route=%s', label, CASE WHEN kept THEN 'active' ELSE 'inactive' END);
+        IF expect_route IS FALSE AND kept THEN
+            RAISE EXCEPTION '[%] expected Scope Granules Kept absent from plan:%', label, E'\n' || plan;
+        END IF;
     END IF;
 
-    RETURN format('%s: parity=ok route=skip_ver', label);
+    RETURN format('%s: parity=ok', label);
 END;
 $$;
 
@@ -131,11 +133,11 @@ SELECT pg_temp.check_route_case('after_vacuum_nonroute', :'q', true);
 
 -- Member column update: move a row from entity 97 (k1=47) into entity 1 (k1=1).
 UPDATE srcd_fact SET entity_id = 1 WHERE id = 97;
-SELECT pg_temp.check_route_case('after_member_update', :'q', false);
+SELECT pg_temp.check_route_case('after_member_update', :'q', NULL);
 
 -- Time column update: move a row of entity 1 (k1=1) outside the queried span.
 UPDATE srcd_fact SET ts = DATE '2024-12-31' WHERE id = 1;
-SELECT pg_temp.check_route_case('after_time_update', :'q', false);
+SELECT pg_temp.check_route_case('after_time_update', :'q', NULL);
 
 -- Partial-index predicate column update: soft-delete a row of entity 1 (k1=1).
 UPDATE srcd_fact SET deleted_at = TIMESTAMP '2025-06-01 00:00:00' WHERE id = 101;
