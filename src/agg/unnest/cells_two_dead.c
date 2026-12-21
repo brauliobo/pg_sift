@@ -18,6 +18,7 @@
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 
+#include "agg/cost/card.h"
 #include "agg/first/node.h"
 #include "agg/safety.h"
 #include "agg/scope/route.h"
@@ -494,6 +495,8 @@ sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, SiftTwoExtPlan 
 			linitial(sa->args) = v;
 			ext->mapped_elem_quals = lappend(ext->mapped_elem_quals, sa);
 			ext->mapped_elem_where_cols |= UINT64CONST(1) << slot;
+			if (sa->useOr && sift_agg_const_array_len(lsecond(sa->args)) > 1)
+				ext->mapped_elem_multi_in_cols |= UINT64CONST(1) << slot;
 		}
 	}
 	return true;

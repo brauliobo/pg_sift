@@ -963,12 +963,16 @@ plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAgg
 	covers_all = (inner_cov.elem & ~common_outer_cov.elem) == 0 && (inner_cov.rdim & ~common_outer_cov.rdim) == 0 &&
 		(!inner_cov.month || common_outer_cov.month);
 	if (ext_out != NULL)
+	{
+		if ((ext_out->mapped_elem_multi_in_cols & ~common_outer_cov.elem) != 0)
+			covers_all = false;
 		for (int d = 0; d < SIFT_STAR_MAX_DIMS; d++)
 		{
 			ext_out->lookup_common_pay[d] = common_outer_cov.lookup[d];
 			if (outer->nsets == 0 && (ext_out->lookup_group_pay[d] & ~outer_cov.lookup[d]) != 0)
 				covers_all = false;
 		}
+	}
 	base_out->naggs = outer->naggs;
 	for (int j = 0; j < outer->naggs; j++)
 	{

@@ -548,6 +548,7 @@ TESTING_REGRESS += agg/topn_window_limits
 TESTING_REGRESS += agg/trunc_zone
 TESTING_REGRESS += agg/two/arm3_null_label_stream
 TESTING_REGRESS += agg/two/arm3_shared_scan_cost
+TESTING_REGRESS += agg/two/disjoint_in_list_notnull
 TESTING_REGRESS += agg/two/granule_rollup_priced
 TESTING_REGRESS += agg/two/hybrid_month_scope_route
 TESTING_REGRESS += agg/two/live_subtract_no_minmax

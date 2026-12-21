@@ -149,6 +149,7 @@ typedef struct SiftTwoExtPlan
 	Interval	month_const_iv;
 	List	   *mapped_elem_quals;
 	uint64		mapped_elem_where_cols;
+	uint64		mapped_elem_multi_in_cols;	/* elem cols filtered by IN (...) with > 1 value */
 	uint64		elem_where_cols;	/* elem_where columns required as cube dims */
 	uint64		elem_notnull_cols;	/* <= 1 measure col tested solely by IS NOT NULL */
 	int			filter_ecol;	/* companion filter element column (-1: none) */

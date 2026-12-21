@@ -213,6 +213,13 @@ qual_proves_notnull(const Node *q, const Node *norm_expr)
 			if (equal(strip_nulling_mutator(arg, NULL), norm_expr))
 				return true;
 	}
+	if (IsA(q, ScalarArrayOpExpr))
+	{
+		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) q;
+
+		return sa->useOr && list_length(sa->args) == 2 && op_strict(sa->opno) &&
+			equal(strip_nulling_mutator(linitial(sa->args), NULL), norm_expr);
+	}
 	return false;
 }
 
