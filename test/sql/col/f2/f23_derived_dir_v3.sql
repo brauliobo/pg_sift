@@ -175,8 +175,9 @@ CROSS JOIN LATERAL sift._test_f2_compact('base_idx', p.part_id, p.key_lo,
 WHERE p.l0_parts > 0 AND c.done \g /dev/null
 
 SELECT more, busy FROM pg_temp.step('summary_idx', 10, 67108863) \gset mid_
+-- MORE checkpoint keeps :pre_val_cnt validated epochs plus the one source the claim settled.
 SELECT 'separated_cursor', :'mid_more'::bool, NOT :'mid_busy'::bool,
-	s.is_v3, s.val_ver = :pre_val_ver, s.val_cnt = :pre_val_cnt, s.res_gen > 0
+	s.is_v3, s.val_ver = :pre_val_ver, s.val_cnt = :pre_val_cnt + 1, s.res_gen > 0
 FROM pg_temp.v3_state('summary_idx') s;
 
 SELECT NOT busy FROM sift.maintain('summary_idx');
