@@ -163,6 +163,83 @@ route_share_memo_entry(const RouteShareMemoKey *key, bool *hit)
 	return e;
 }
 
+typedef struct RouteExactMemoKey
+{
+	Oid			indexoid;
+	Oid			summary_oid;
+	int			ord;
+	int			nkeys;
+	int64		keys[64];
+} RouteExactMemoKey;
+
+typedef struct RouteExactMemo
+{
+	RouteExactMemoKey key;
+	uint64		inval;
+	CommandId	cid;
+	double		exact;
+} RouteExactMemo;
+
+static double
+route_exact_share_memo(const SiftStoreOps *ops, Oid indexoid, Oid summary_oid, int ord, const int64 *k, int n)
+{
+	static HTAB *entries;
+	static uint64 epoch;
+	uint64		plan;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	const uint64 inval = SharedInvalidMessageCounter;
+	const CommandId cid = GetCurrentCommandId(false);
+	RouteExactMemo *e = NULL;
+	double		exact = 1.0;
+
+	if (cx != NULL && n <= 64)
+	{
+		RouteExactMemoKey key;
+		bool		found = false;
+
+		memset(&key, 0, sizeof(key));
+		key.indexoid = indexoid;
+		key.summary_oid = summary_oid;
+		key.ord = ord;
+		key.nkeys = n;
+		memcpy(key.keys, k, (size_t) n * sizeof(int64));
+		if (epoch != plan)
+		{
+			HASHCTL		ctl = {.keysize = sizeof(RouteExactMemoKey),.entrysize = sizeof(RouteExactMemo),.hcxt = cx};
+
+			entries = hash_create("sift planning route exact share", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+			epoch = plan;
+		}
+		e = hash_search(entries, &key, HASH_ENTER, &found);
+		if (found && e->inval == inval && e->cid == cid)
+			return e->exact;
+		e->inval = inval;
+		e->cid = cid;
+	}
+	{
+		Relation	index = index_open(indexoid, AccessShareLock);
+		Relation	summary = index_open(summary_oid, AccessShareLock);
+		MemoryContext rcx = sift_mem_allocset_create(CurrentMemoryContext, "sift route share");
+		const struct SiftScopeRouter *r = ops->scope->build_router(index, summary, ord, GetActiveSnapshot(), k, n, rcx);
+
+		if (r != NULL)
+		{
+			int64		kept = 0,
+						total = 0;
+
+			ops->scope->router_counts(r, &kept, &total);
+			if (total > 0 && kept < total)
+				exact = (double) kept / (double) total;
+		}
+		MemoryContextDelete(rcx);
+		index_close(summary, AccessShareLock);
+		index_close(index, AccessShareLock);
+	}
+	if (e != NULL)
+		e->exact = exact;
+	return exact;
+}
+
 double
 sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid summary_oid, int ord, const Expr *keys, int member_col, double join_share)
 {
@@ -224,6 +301,16 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 			share = card_route_share(v, indexoid, member_col, join_share);
 		else
 			route_refused(true, n == 0 ? "no_keys" : ord != 0 ? "ord != 0" : "no_card_stats");
+		if (share >= 1.0 && n > 0 && OidIsValid(summary_oid) && ActiveSnapshotSet())
+		{
+			const double exact = route_exact_share_memo(ops, indexoid, summary_oid, ord, k, n);
+
+			if (exact <= ROUTE_SHARE_MAX)
+			{
+				share = exact;
+				route_why = NULL;
+			}
+		}
 		if (k != stk)
 			pfree(k);
 		if (memo != NULL)
