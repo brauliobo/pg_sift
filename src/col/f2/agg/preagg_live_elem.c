@@ -37,7 +37,7 @@ elem_patch_leaf_ensure(ElemPatchLeaf *lf, SiftCellKind kind, uint32 need)
 {
 	if (lf->cap >= need)
 		return;
-	lf->cap = Max(need, lf->cap ? lf->cap * 2 : 4);
+	lf->cap = need;
 	lf->kind = kind;
 	lf->isnull = lf->isnull ? repalloc_array(lf->isnull, bool, lf->cap) : palloc0_array(bool, lf->cap);
 	if (kind == SIFT_CELL_INT)

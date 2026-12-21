@@ -789,6 +789,7 @@ col/f2/cube/assemble.c
 col/f2/cube/assemble_em.c
 col/f2/cube/build.c
 col/f2/cube/build_end.c
+col/f2/cube/build_end_close.c
 col/f2/cube/build_int.h
 col/f2/cube/build_l1.c
 col/f2/cube/build_member.c
@@ -1071,6 +1072,7 @@ col/f2/point_dir_test.c
 col/f2/preagg/am.c
 col/f2/preagg/am.h
 col/f2/preagg/build_index.c
+col/f2/preagg/build_index_cd.c
 col/f2/preagg/build_read.c
 col/f2/preagg/build_read.h
 col/f2/preagg/build_stream.h

@@ -19,6 +19,7 @@
 #include "col/f2/lookup/deps.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/build_index_cd.h"
 #include "col/f2/preagg/build_read.h"
 #include "col/f2/preagg/build_stream.h"
 #include "col/f2/preagg/cd_stamp.h"
@@ -32,8 +33,8 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 
-static void
-write_payload(Relation index, SiftPartIn *in, SiftDerivedRecord *record, SiftDerivedBuild *build)
+void
+sift_preagg_write_payload(Relation index, SiftPartIn *in, SiftDerivedRecord *record, SiftDerivedBuild *build)
 {
 	in->bulk_tail = true;
 	in->part_gen = record->link.derived_gen = sift_manifest_new_gen(index, 1);
@@ -299,7 +300,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 		const bool	has_deps = partials.tag == SEC_LOOKUP_DEPS && (partials.data != NULL || partials.fill != NULL);
 		const bool	has_rdep = has_deps && (partials.data != NULL ? (((const SiftLookupDepsHdr *) partials.data)->flags & SIFT_LDEP_HDR_HAS_RDEP) != 0 : sift_deps_writer_has_rdep(partials.fill_arg));
 		sift_preagg_f24_append_sections(index, spec, input, dicts, dir, &sec, record.link.flags, record.granule, ng, sections, &in.nsections, lengthof(sections));
-		write_payload(index, &in, &record, build);
+		sift_preagg_write_payload(index, &in, &record, build);
 		if (has_deps) sift_lookup_deps_note_written(index, has_rdep);
 	}
 	sift_derived_append(build, &record);
@@ -829,7 +830,7 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 			SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID, .level = part->level, .ncols = spec->plan.ncols,
 				.nrows = part->nrows, .ngranules = 1, .sections = sections, .nsections = nsections, .inline_extent_cap = -1};
 
-			write_payload(index, &in, &record, build);
+			sift_preagg_write_payload(index, &in, &record, build);
 			sift_derived_append(build, &record);
 		}
 		else
@@ -881,175 +882,6 @@ cleanup:
 	return ok;
 }
 
-static bool
-try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
-				  const SiftPartDesc *part, uint32 part_id, SiftDerivedBuild *build)
-{
-	const SiftDerivedRecord *old = build->previous != NULL ? sift_derived_record(build->previous, part->part_gen) : NULL;
-	const bool has_dv = part->dv_blk != InvalidBlockNumber;
-	const uint64 cur_dv_gen = has_dv ? part->dv_gen : 0;
-	const uint64 cur_ndead = has_dv ? part->ndead : 0;
-	const SiftPartSpec *layout = &base->store->spec;
-	SiftPart   *bpart;
-	SiftPart   *old_part;
-	const SiftGranuleDesc *dir;
-	SiftColDeltaPartMap *cd_map;
-	SiftDv	   *dv = NULL;
-	DeadBits	dead = NULL;
-	int			dvi = 0;
-	bool	   *want;
-	bool	   *phys_want;
-	MemoryContext outer = CurrentMemoryContext;
-	MemoryContext work_cx;
-	MemoryContext gran_cx;
-	SiftCorrRowBuf corr;
-	uint64		fold_rows = 0;
-	uint64		pa_len = 0;
-	const void *pa_data;
-	uint64		old_dv_len = 0;
-	const void *old_dv_data = NULL;
-	void	   *out_data = NULL;
-	uint64		out_len = 0;
-	SiftSecInput sections[2];
-	int			nsections = 0;
-	bool		ok = false;
-
-	if (spec->ncond_streams > 0 || spec->predicate != NIL ||
-		old == NULL || old->link.derived_gen == 0 || old->part.ngranules != 1 ||
-		(old->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_UNSETTLED_DV)) ||
-		old->link.src_dv_gen != cur_dv_gen || old->link.src_ndead != cur_ndead)
-		return false;
-	bpart = sift_part_open_desc(base->rel, part, part_id);
-	if (base->store->host->build_col_remap != NULL &&
-		base->store->host->build_col_remap(base->store, base->rel, bpart, CurrentMemoryContext) != NULL)
-		return false;
-	cd_map = sift_preagg_cd_load_part(base->rel, build->plan, part_id, part->part_gen,
-									  bpart->hdr.ngranules, spec->att_bloom);
-	if (cd_map == NULL)
-		return false;
-	work_cx = sift_mem_allocset_create(outer, "sift preagg cd fold");
-	gran_cx = sift_mem_allocset_create(work_cx, "sift preagg cd gran");
-	MemoryContextSwitchTo(work_cx);
-	dir = sift_part_granule_dir(base->rel, bpart);
-	if (has_dv && (part->flags & SIFT_PART_FLAG_DV_SETTLED))
-	{
-		uint16	   *grows = palloc_array(uint16, Max(bpart->hdr.ngranules, 1));
-
-		for (uint32 g = 0; g < bpart->hdr.ngranules; g++)
-			grows[g] = dir[g].nrows;
-		dv = sift_dv_read(base->rel, part, part_id, grows);
-	}
-	want = palloc0_array(bool, layout->ncols);
-	for (int leaf = -1; (leaf = bms_next_member(spec->input_leaves, leaf)) >= 0;)
-		want[leaf] = true;
-	phys_want = sift_preagg_physical_columns(&(SiftPreaggPartInput) {.base = base, .part = bpart}, want);
-	sift_corr_row_init(&corr, base->rel, work_cx);
-	corr.enabled = true;
-	for (uint32 g = 0; g < bpart->hdr.ngranules; g++)
-	{
-		const SiftColDeltaGranMap *gm = sift_col_delta_gran_map(cd_map, g);
-		const SiftDvGran *dg = NULL;
-		SiftRowBuf *rb;
-		char	   *bytes;
-		SiftGranuleView view;
-		SiftCorrSnap *snap;
-		MemoryContext saved;
-
-		while (dv != NULL && dvi < dv->ndirty && dv->gran[dvi].granule_id < g)
-			dvi++;
-		if (dv != NULL && dvi < dv->ndirty && dv->gran[dvi].granule_id == g)
-			dg = &dv->gran[dvi++];
-		if (gm == NULL)
-			continue;
-		saved = MemoryContextSwitchTo(gran_cx);
-		rb = sift_rowbuf_new(layout);
-		bytes = palloc(Max(dir[g].data_len, 1));
-		sift_part_read_granule_into(base->rel, bpart, g, phys_want, &dir[g], bytes);
-		SIFT_PREAGG_STAT_ADD(base_granules_decoded, 1);
-		view = sift_granule_open_part(base->rel, bpart, bytes, dir[g].data_len, &dir[g]);
-		sift_rowbuf_add_granule_cols(rb, &view, layout, NULL, 0, dir[g].nrows, want);
-		snap = sift_corr_row_snapshot_before_fold(&corr, rb, part->part_gen, g, NULL);
-		if (!sift_preagg_cd_apply_rowbuf(rb, base->store, gm, want, dir[g].nrows))
-		{
-			MemoryContextSwitchTo(saved);
-			goto cleanup;
-		}
-		if (dg != NULL && dg->ndead > 0)
-		{
-			dead = palloc0_array(uint64 *, bpart->hdr.ngranules);
-			dead[g] = palloc0_array(uint64, (dir[g].nrows + 63) / 64);
-			for (int k = 0; k < dg->ndead; k++)
-				dead[g][dg->rows[k] >> 6] |= UINT64_C(1) << (dg->rows[k] & 63);
-		}
-		sift_corr_row_diff_after_fold(&corr, snap, rb, part->part_gen, g, 0, dead);
-		dead = NULL;
-		MemoryContextSwitchTo(saved);
-		MemoryContextReset(gran_cx);
-		if (corr.overflow)
-			goto cleanup;
-		fold_rows += dir[g].nrows;
-		build->scanned_bytes += dir[g].data_len;
-	}
-	if (corr.ncorrs == 0)
-		goto cleanup;
-	old_part = sift_part_open_desc(index, &old->part, SIFT_DERIVED_PART_ID);
-	pa_data = sift_part_read_section(index, old_part, SEC_PREAGG, &pa_len);
-	if (pa_data == NULL || pa_len == 0)
-		goto cleanup;
-	{
-		SiftTransformPreaggCorrs corrs = {
-			.complete = true,
-			.ncorrs = corr.ncorrs,
-			.corrs = corr.corrs,
-			.payload = corr.payload,
-			.payload_bytes = corr.payload_len
-		};
-		SiftPreaggCorrFilter flt = {
-			.src_gen = part->part_gen,
-			.gran_lo = 0,
-			.gran_hi = bpart->hdr.ngranules,
-			.out_base = 0,
-			.apply_dv = false,
-			.apply_cd = true,
-			.reject_dv = false
-		};
-
-		if (!sift_preagg_apply_corrections(index, spec, pa_data, pa_len, NULL, spec->plan.ncols,
-										   1, false, &corrs, &flt, 1, &out_data, &out_len))
-			goto cleanup;
-	}
-	sections[0] = (SiftSecInput) {.tag = SEC_PREAGG, .data = out_data, .len = out_len};
-	nsections = 1;
-	if (has_dv)
-	{
-		old_dv_data = sift_part_read_section(index, old_part, SEC_DELVEC, &old_dv_len);
-		if (old_dv_data != NULL && old_dv_len > 0)
-		{
-			sections[1] = (SiftSecInput) {.tag = SEC_DELVEC, .data = (void *) old_dv_data, .len = old_dv_len};
-			nsections = 2;
-		}
-	}
-	{
-		SiftDerivedRecord record = {.link = {.src_gen = part->part_gen, .src_ndead = cur_ndead,
-			.src_dv_gen = cur_dv_gen,
-			.flags = spec->granularity == SIFT_PREAGG_GLOBAL ? (old->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) : 0}};
-		SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID, .level = part->level, .ncols = spec->plan.ncols,
-			.nrows = part->nrows, .ngranules = 1, .sections = sections, .nsections = nsections, .inline_extent_cap = -1};
-
-		write_payload(index, &in, &record, build);
-		sift_derived_append(build, &record);
-		build->base_rows_rescanned += fold_rows;
-		SIFT_PREAGG_STAT_ADD(base_rows_rescanned, fold_rows);
-		if (part->nrows > fold_rows)
-			sift_derived_progress_carried(build, part->nrows - fold_rows);
-		ok = true;
-	}
-cleanup:
-	MemoryContextSwitchTo(outer);
-	MemoryContextDelete(work_cx);
-	return ok;
-}
-
 void
 sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *opaque,
 					  const SiftDerivedSourcePart *source, SiftDerivedBuild *build)
@@ -1093,7 +925,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	if (!first && !by_granule && spec->lookup.decl == NULL &&
 		!(old != NULL && (old->link.flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_PART_PARTIALS))) &&
 		(source->patched
-			? try_fold_cd_delta(heap, index, base, spec, part, source->part_id, build)
+			? sift_preagg_try_fold_cd_delta(heap, index, base, spec, part, source->part_id, build)
 			: try_fold_dv_delta(heap, index, base, spec, part, source->part_id, build)))
 		return;
 	build_cube(heap, index, base, part, source->part_id, spec, record, first, part->ngranules, build, NULL);
@@ -1129,7 +961,7 @@ write_range(Relation index, const SiftPartDesc *part, const SiftPreaggIndexSpec 
 			.nrows = range.rows,.ngranules = range.ngranules,.granule_rows = range.granule_rows,
 			.inline_extent_cap = -1,.sections = &sec,.nsections = 1};
 
-		write_payload(index, &in, &record, build);
+		sift_preagg_write_payload(index, &in, &record, build);
 	}
 	sift_derived_append(build, &record);
 }
