@@ -8,9 +8,12 @@
 
 #include "access/genam.h"
 #include "access/relation.h"
+#include "access/xact.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_class_d.h"
 #include "common/int.h"
+#include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
@@ -248,13 +251,92 @@ visit_key_rows(Relation owner, int ord, const SiftScopeMeta *meta, void *arg)
 	return ok;
 }
 
+typedef struct ScopeMemoKey
+{
+	Oid			base_oid;
+	Oid			summary_oid;
+	int			ord;
+	int			nkeys;
+	int64		keys[64];
+} ScopeMemoKey;
+
+typedef struct KeyRowsMemo
+{
+	ScopeMemoKey key;
+	uint64		inval;
+	CommandId	cid;
+	bool		ok;
+	uint64		rows;
+} KeyRowsMemo;
+
+typedef struct KeyStateMemo
+{
+	ScopeMemoKey key;
+	uint64		inval;
+	CommandId	cid;
+	bool		ok;
+	bool		published;
+	int			dirty_members;
+	double		dirty_lookup_pages;
+} KeyStateMemo;
+
+static void
+fill_scope_memo_key(ScopeMemoKey *mkey, Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys)
+{
+	memset(mkey, 0, sizeof(*mkey));
+	mkey->base_oid = base_oid;
+	mkey->summary_oid = summary_oid;
+	mkey->ord = ord;
+	mkey->nkeys = nkeys;
+	if (nkeys > 0)
+		memcpy(mkey->keys, keys, (size_t) nkeys * sizeof(int64));
+}
+
 static bool
 scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows)
 {
+	static HTAB *entries;
+	static uint64 epoch;
+	uint64		plan;
+	MemoryContext cx = nkeys >= 0 && nkeys <= 64 ? sift_col_plan_memo(&plan) : NULL;
+	KeyRowsMemo *memo = NULL;
 	KeyRowsCtx	ctx = {keys, nkeys, rows};
+	bool		ok;
 
 	*rows = 0;
-	return OidIsValid(summary_oid) && with_scope_meta(base_oid, summary_oid, ord, visit_key_rows, &ctx);
+	if (!OidIsValid(summary_oid))
+		return false;
+	if (cx != NULL)
+	{
+		ScopeMemoKey mkey;
+		const uint64 inval = SharedInvalidMessageCounter;
+		const CommandId cid = GetCurrentCommandId(false);
+		bool		found = false;
+
+		if (epoch != plan)
+		{
+			HASHCTL		ctl = {.keysize = sizeof(ScopeMemoKey),.entrysize = sizeof(KeyRowsMemo),.hcxt = cx};
+
+			entries = hash_create("sift planning scope key rows", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+			epoch = plan;
+		}
+		fill_scope_memo_key(&mkey, base_oid, summary_oid, ord, keys, nkeys);
+		memo = hash_search(entries, &mkey, HASH_ENTER, &found);
+		if (found && memo->inval == inval && memo->cid == cid)
+		{
+			*rows = memo->rows;
+			return memo->ok;
+		}
+		memo->inval = inval;
+		memo->cid = cid;
+	}
+	ok = with_scope_meta(base_oid, summary_oid, ord, visit_key_rows, &ctx);
+	if (memo != NULL)
+	{
+		memo->ok = ok;
+		memo->rows = *rows;
+	}
+	return ok;
 }
 
 typedef struct TopkReachCtx
@@ -390,9 +472,51 @@ static bool
 scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys,
 						bool *published, int *dirty_members, double *dirty_lookup_pages)
 {
-	KeyStateCtx ctx = {keys, nkeys, published, dirty_members, dirty_lookup_pages};
+	static HTAB *entries;
+	static uint64 epoch;
+	uint64		plan;
+	MemoryContext cx = nkeys >= 0 && nkeys <= 64 ? sift_col_plan_memo(&plan) : NULL;
+	KeyStateMemo *memo = NULL;
+	double		local_pages = 0.0;
+	KeyStateCtx ctx = {keys, nkeys, published, dirty_members, dirty_lookup_pages != NULL ? dirty_lookup_pages : &local_pages};
+	bool		ok;
 
-	return with_scope_meta(base_oid, summary_oid, ord, visit_key_state, &ctx);
+	if (cx != NULL)
+	{
+		ScopeMemoKey mkey;
+		const uint64 inval = SharedInvalidMessageCounter;
+		const CommandId cid = GetCurrentCommandId(false);
+		bool		found = false;
+
+		if (epoch != plan)
+		{
+			HASHCTL		ctl = {.keysize = sizeof(ScopeMemoKey),.entrysize = sizeof(KeyStateMemo),.hcxt = cx};
+
+			entries = hash_create("sift planning scope key state", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+			epoch = plan;
+		}
+		fill_scope_memo_key(&mkey, base_oid, summary_oid, ord, keys, nkeys);
+		memo = hash_search(entries, &mkey, HASH_ENTER, &found);
+		if (found && memo->inval == inval && memo->cid == cid)
+		{
+			*published = memo->published;
+			*dirty_members = memo->dirty_members;
+			if (dirty_lookup_pages != NULL)
+				*dirty_lookup_pages = memo->dirty_lookup_pages;
+			return memo->ok;
+		}
+		memo->inval = inval;
+		memo->cid = cid;
+	}
+	ok = with_scope_meta(base_oid, summary_oid, ord, visit_key_state, &ctx);
+	if (memo != NULL)
+	{
+		memo->ok = ok;
+		memo->published = *published;
+		memo->dirty_members = *dirty_members;
+		memo->dirty_lookup_pages = *ctx.dirty_lookup_pages;
+	}
+	return ok;
 }
 
 static const struct SiftScopeRouter *

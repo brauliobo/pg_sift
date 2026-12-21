@@ -8,12 +8,15 @@
 #include <math.h>
 
 #include "access/genam.h"
+#include "access/xact.h"
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
 #include "lib/qunique.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/array.h"
+#include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/snapmgr.h"
@@ -29,6 +32,7 @@
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
 #include "agg/vexpr.h"
+#include "col/api/rel.h"
 #include "col/scope/scope.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
@@ -112,6 +116,59 @@ card_route_share(const SiftCardStatsView *v, Oid indexoid, int member_col, doubl
 	return route_refused(est > ROUTE_SHARE_MAX, "est_share > 0.60") ? 1.0 : est;
 }
 
+typedef struct RouteShareMemoKey
+{
+	Oid			indexoid;
+	Oid			summary_oid;
+	int			ord;
+	int			member_col;
+	int			join_share_bp;
+	int			nkeys;
+	int64		keys[64];
+} RouteShareMemoKey;
+
+typedef struct RouteShareMemo
+{
+	RouteShareMemoKey key;
+	uint64		inval;
+	CommandId	cid;
+	double		share;
+	const char *why;
+} RouteShareMemo;
+
+static RouteShareMemo *
+route_share_memo_entry(const RouteShareMemoKey *key, bool *hit)
+{
+	static HTAB *entries;
+	static uint64 epoch;
+	uint64		plan;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	const uint64 inval = SharedInvalidMessageCounter;
+	const CommandId cid = GetCurrentCommandId(false);
+	RouteShareMemo *e;
+	bool		found = false;
+
+	*hit = false;
+	if (cx == NULL)
+		return NULL;
+	if (epoch != plan)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(RouteShareMemoKey),.entrysize = sizeof(RouteShareMemo),.hcxt = cx};
+
+		entries = hash_create("sift planning route share", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		epoch = plan;
+	}
+	e = hash_search(entries, key, HASH_ENTER, &found);
+	if (found && e->inval == inval && e->cid == cid)
+	{
+		*hit = true;
+		return e;
+	}
+	e->inval = inval;
+	e->cid = cid;
+	return e;
+}
+
 double
 sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid summary_oid, int ord, const Expr *keys, int member_col, double join_share)
 {
@@ -119,12 +176,37 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 	int64		stk[64];
 	int64	   *k = NULL;
 	int			n;
+	RouteShareMemo *memo = NULL;
+	bool		hit = false;
 
 	route_why = NULL;
 	if (route_refused(ops == NULL || ops->scope == NULL || ops->scope->build_router == NULL || ops->scope->router_counts == NULL || !OidIsValid(indexoid), "no_router"))
 		return 1.0;
+	n = const_int_keys(keys, stk, lengthof(stk), &k);
+	if (n >= 0 && n <= (int) lengthof(stk))
+	{
+		RouteShareMemoKey mkey;
+
+		memset(&mkey, 0, sizeof(mkey));
+		mkey.indexoid = indexoid;
+		mkey.summary_oid = summary_oid;
+		mkey.ord = ord;
+		mkey.member_col = member_col;
+		mkey.join_share_bp = join_share > 0.0 ? (int) (Min(join_share, 1.0) * 10000.0 + 0.5) : -1;
+		mkey.nkeys = n;
+		if (n > 0)
+			memcpy(mkey.keys, k, (size_t) n * sizeof(int64));
+		memo = route_share_memo_entry(&mkey, &hit);
+		if (hit)
+		{
+			if (k != stk)
+				pfree(k);
+			route_why = memo->why;
+			return memo->share;
+		}
+	}
 	v = sift_agg_rel_card_view(indexoid, false);
-	if ((n = const_int_keys(keys, stk, lengthof(stk), &k)) >= 0)
+	if (n >= 0)
 	{
 		double		share = 1.0;
 		uint64		summary_rows = 0;
@@ -178,6 +260,11 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 		}
 		if (k != stk)
 			pfree(k);
+		if (memo != NULL)
+		{
+			memo->share = share;
+			memo->why = route_why;
+		}
 		return share;
 	}
 	return join_share > 0.0 ? card_route_share(v, indexoid, member_col, join_share) : 1.0;
@@ -191,7 +278,10 @@ sift_agg_scope_plan_route_share(const AggPlan *p, double join_share)
 	if (r == NULL || p->is_table || p->index == NULL)
 		return 1.0;
 	if (r->share < 0.0)
+	{
 		r->share = sift_agg_scope_route_share_summary(p->ops, p->relid, r->summary_oid, r->ord, r->keys, r->member_col, join_share);
+		r->why = route_why;
+	}
 	return r->share;
 }
 
@@ -244,7 +334,7 @@ consider_route(AggPlan *p, SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
 		}
 		if (!*have_best || share < best->share || (share == best->share && once && !best->once))
 		{
-			*best = (SiftAggScopeRoute) {.summary_oid = summary,.ord = ord,.keys = keys,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = once,.member_col = xd->fatt[k],.share = share};
+			*best = (SiftAggScopeRoute) {.summary_oid = summary,.ord = ord,.keys = keys,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = once,.member_col = xd->fatt[k],.share = share,.why = route_why};
 			*have_best = true;
 		}
 	}

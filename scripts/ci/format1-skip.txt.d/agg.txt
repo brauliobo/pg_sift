@@ -117,3 +117,4 @@ installcheck-agg/preagg/whole_month_stored_only_when_cheaper
 installcheck-agg/cost/unnest_probe_window_keeps
 installcheck-agg/cost/list_preagg_lookup_cost
 installcheck-agg/two/arm3_stream_window
+installcheck-agg/scope_route_share_memo
