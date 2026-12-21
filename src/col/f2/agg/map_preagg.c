@@ -151,10 +151,12 @@ emit_cells(SiftAggMapPreagg *m, int ndist, uint32 n)
 		m->argvec[j] = p->arg_slot[j] < 0 ? NULL : em->out[p->arg_slot[j]];
 	if (ndist > 0)
 	{
+		const bool	apply_filter = !m->pb.bin_direct &&
+			!(m->pb.dist_nn_meas != NULL && m->pb.dist_nn_meas[m->dist_aggs[0]] >= 0);
 		m->dv.len = (uint16) n;
 		for (int i = 0; i < ndist; i++)
 			m->argvec[m->dist_aggs[i]] = &m->dv;
-		sift_agg_group_update_dist_batch(p->group, m->dist_aggs, ndist, bs, m->keyvec, m->argvec, !m->pb.bin_direct);
+		sift_agg_group_update_dist_batch(p->group, m->dist_aggs, ndist, bs, m->keyvec, m->argvec, apply_filter);
 	}
 	else
 		sift_agg_group_update_cells(p->group, bs, m->keyvec, (m->pb.bin_direct || m->pb.enum_direct) ? NULL : m->argvec, m->acc);
@@ -337,9 +339,12 @@ push_dist_ref(SiftAggMapPreagg *m, const SiftPreaggGran *gran, const SiftPreaggC
 static uint32
 fold_dist_one(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 			  const SiftPreaggGroupHdr *grp, int ndist, uint8 mode, int d, bool is_str,
-			  int64 zval, int nb, uint32 cap, uint32 cmatch, uint32 n)
+			  int nn_meas, int64 zval, int nb, uint32 cap, uint32 cmatch, uint32 n)
 {
 	const MapBind *pb = &m->pb;
+
+	if (nn_meas >= 0 && sift_pag_measure(cd, grp, nn_meas)->count_nonnull == 0)
+		return n;
 
 	if (mode != DIST_SRC_LIST)
 	{
@@ -474,6 +479,7 @@ sift_agg_map_fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, cons
 		const uint8 mode = pb->dist_mode[j];
 		const int	d = pb->dist[j];
 		const bool	is_str = pb->dist_str[j];
+		const int	nn_meas = pb->dist_nn_meas != NULL ? pb->dist_nn_meas[j] : -1;
 		const SiftVecType type = dist_vec_type(&m->spec->agg[j], is_str);
 		int			ndist = 0;
 		uint32		cap = 0,
@@ -487,6 +493,7 @@ sift_agg_map_fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, cons
 		m->dv.type = type;
 		for (int k = j; k < m->spec->naggs; k++)
 			if (pb->dist_mode[k] == mode && pb->dist[k] == d && pb->dist_str[k] == is_str &&
+				(pb->dist_nn_meas != NULL ? pb->dist_nn_meas[k] : -1) == nn_meas &&
 				dist_vec_type(&m->spec->agg[k], is_str) == type)
 			{
 				m->dist_seen[k] = true;
@@ -575,7 +582,7 @@ sift_agg_map_fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, cons
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, plan->cells[ci]);
 			const uint32 cmatch = plan_cell_matches(m, plan, ci);
 
-			n = fold_dist_one(m, cd, gran, grp, ndist, mode, d, is_str, zval, nb, cap, cmatch, n);
+			n = fold_dist_one(m, cd, gran, grp, ndist, mode, d, is_str, nn_meas, zval, nb, cap, cmatch, n);
 		}
 		if (n > 0)
 			emit_cells(m, ndist, n);

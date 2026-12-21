@@ -474,6 +474,15 @@ plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchem
 
 			if (!cube_has_dist_leaf(cd, leaf))
 				return false;
+			if (a->fclause > 0)
+			{
+				const int	nn_slot = sift_agg_dist_notnull_elem(spec, a->fclause);
+
+				if (nn_slot >= 0 &&
+					(sift_agg_preagg_find_dim(cd, leaf) < 0 ||
+					 sift_agg_preagg_find_meas(cd, e->col_leaf[nn_slot]) < 0))
+					return false;
+			}
 			continue;
 		}
 		if (a->arg.src != SAGG_SRC_ELEM || a->arg.slot < 0 || a->arg.slot >= e->ncols)

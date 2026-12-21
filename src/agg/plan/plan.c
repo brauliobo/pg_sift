@@ -268,12 +268,37 @@ agg_kind_of(const AggPlan *p, const Aggref *unfiltered, SiftAggCall *g)
 	return true;
 }
 
+/* COUNT(DISTINCT CASE WHEN x IS NOT NULL THEN k END) is identical to COUNT(DISTINCT k) FILTER (WHERE x IS NOT NULL). */
+static const Aggref *
+distinct_case_as_filter(const Aggref *a)
+{
+	const CaseExpr *ce;
+	const CaseWhen *cw;
+	const NullTest *nt;
+	Aggref	   *out;
+
+	if (a->aggfilter != NULL || a->aggdistinct == NIL || list_length(a->args) != 1 || a->aggorder != NIL)
+		return a;
+	ce = (const CaseExpr *) linitial_node(TargetEntry, a->args)->expr;
+	if (!IsA(ce, CaseExpr) || ce->arg != NULL || list_length(ce->args) != 1 ||
+		(ce->defresult != NULL && (!IsA(ce->defresult, Const) || !((const Const *) ce->defresult)->constisnull)))
+		return a;
+	cw = linitial_node(CaseWhen, ce->args);
+	nt = (const NullTest *) sift_strip_relabel((Node *) cw->expr);
+	if (nt == NULL || !IsA(nt, NullTest) || nt->argisrow || nt->nulltesttype != IS_NOT_NULL)
+		return a;
+	out = copyObject(unconstify(Aggref *, a));
+	out->aggfilter = copyObject(cw->expr);
+	linitial_node(TargetEntry, out->args)->expr = copyObject(cw->result);
+	return out;
+}
+
 /* An aggregate the native kernels of the scan fold, not entered in the scan tlist (the caller decides what the node gives it as) */
 bool
 sift_agg_compile_agg_native(AggPlan *p, Aggref *agg)
 {
 	const SiftAggCompileSnap snap = sift_agg_compile_snap(p);
-	const Aggref *a = sift_agg_unnest_filter_as_case(p, agg);
+	const Aggref *a = distinct_case_as_filter(sift_agg_unnest_filter_as_case(p, agg));
 	SiftAggCall	g = {.restype = a->aggtype};
 	Aggref		unfiltered = *a;
 	Oid			coll;

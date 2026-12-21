@@ -49,6 +49,7 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 		pb->dist_mode[j] = DIST_SRC_NONE;
 		pb->dist[j] = -1;
 		pb->dist_str[j] = false;
+		pb->dist_nn_meas[j] = -1;
 		if (a->kind == SAGG_COUNT_STAR)
 			pb->meas[j] = MAP_ROWS_ONLY;
 		else if (a->kind == SAGG_GROUPING)
@@ -84,6 +85,19 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 				return false;
 			pb->meas[j] = MAP_DIST_ONLY;
 			pb->dist_str[j] = is_str;
+			if (a->fclause > 0)
+			{
+				const int	nn_slot = sift_agg_dist_notnull_elem(m->spec, a->fclause);
+
+				if (nn_slot >= 0)
+				{
+					const int	mi = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[nn_slot]));
+
+					if (pb->dist_mode[j] != DIST_SRC_DIM || mi < 0)
+						return false;
+					pb->dist_nn_meas[j] = mi;
+				}
+			}
 			pb->has_dist = true;
 		}
 		else if (d >= 0)
@@ -399,6 +413,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 		try.dist_mode = palloc(Max(m->spec->naggs, 1));
 		try.dist = palloc(Max(m->spec->naggs, 1) * sizeof(int));
 		try.dist_str = palloc(Max(m->spec->naggs, 1) * sizeof(bool));
+		try.dist_nn_meas = palloc(Max(m->spec->naggs, 1) * sizeof(int));
 		sift_agg_preagg_pred_bind_alloc(&try.pbind, m->u->ps.npred, false);
 		try.eb.pred_dim = palloc(Max(m->u->ps.npred, 1) * sizeof(int));
 		if (!bind_dims(m, o, cd, &try, &nf_covered, &fb))

@@ -126,9 +126,46 @@ derive_dims(const SiftAggSpec *spec, int k, uint64 *dims)
 	return true;
 }
 
+/* If FILTER clause fclause (1-based) is solely `elem_col IS NOT NULL`, return that element slot; else -1. */
+int
+sift_agg_dist_notnull_elem(const SiftAggSpec *spec, int fclause)
+{
+	SiftClause	cl;
+	const SiftAggCol *col;
+
+	if (fclause <= 0 || fclause > spec->nfilters)
+		return -1;
+	if (!sift_agg_clause_bind(CurrentMemoryContext, list_nth(spec->filter, fclause - 1), spec, &cl) ||
+		cl.npred != 1 || cl.pred[0].op != SPO_NOT_NULL)
+		return -1;
+	col = &spec->fcol[cl.pred[0].vec];
+	if (col->src != SAGG_SRC_ELEM || col->derive > 0 || col->slot < 0 || col->slot >= SIFT_AGG_XELEM_COLS)
+		return -1;
+	return col->slot;
+}
+
+/* True when FILTER clause f (0-based) is used only by COUNT(DISTINCT ...) and is solely `elem_col IS NOT NULL`. */
+static bool
+filter_dist_only_notnull(const SiftAggSpec *spec, int f)
+{
+	bool		used = false;
+
+	if (sift_agg_dist_notnull_elem(spec, f + 1) < 0)
+		return false;
+	for (int j = 0; j < spec->naggs; j++)
+	{
+		if (spec->agg[j].fclause != f + 1)
+			continue;
+		if (spec->agg[j].kind != SAGG_COUNT_DISTINCT)
+			return false;
+		used = true;
+	}
+	return used;
+}
+
 /* Bit i: the clause of some FILTER (WHERE ..) reads fcol[i]; the others are columns of the WHERE of the rows */
 static uint64
-filter_cols(const SiftAggSpec *spec)
+filter_cols(const SiftAggSpec *spec, bool skip_dist_nn)
 {
 	uint64		cols = 0;
 	SiftClause	cl;
@@ -137,6 +174,8 @@ filter_cols(const SiftAggSpec *spec)
 	{
 		const bool	bound = sift_agg_clause_bind(CurrentMemoryContext, list_nth(spec->filter, f), spec, &cl);
 
+		if (skip_dist_nn && filter_dist_only_notnull(spec, f))
+			continue;
 		SIFT_INVARIANT(bound, "the FILTER clause %d of the aggregate scan of relation %u is not compiled", f, spec->relid);
 		for (int p = 0; p < cl.npred; p++)
 			cols |= UINT64CONST(1) << cl.pred[p].vec;
@@ -863,7 +902,7 @@ sift_agg_elem_filter_only(const SiftAggSpec *spec, const SiftAggElemEval *ee)
 				if (spec->ext->dim[d].fsrc[k] == SAGG_SRC_ELEM)
 					other |= UINT64CONST(1) << spec->ext->dim[d].fslot[k];
 	}
-	for (uint64 f = filter_cols(spec); f != 0; f &= f - 1)
+	for (uint64 f = filter_cols(spec, false); f != 0; f &= f - 1)
 	{
 		const SiftAggCol *c = &spec->fcol[pg_rightmost_one_pos64(f)];
 
@@ -954,7 +993,7 @@ sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, ui
 	for (int j = 0; ok && spec->ext != NULL && j < list_length(spec->ext->jexpr); j++)
 		if (!jexpr_ok[j])
 			ok = false;
-	for (uint64 f = ok ? filter_cols(spec) : 0; ok && f != 0; f &= f - 1)
+	for (uint64 f = ok ? filter_cols(spec, allow_month) : 0; ok && f != 0; f &= f - 1)
 		if (!col_dims(spec, &spec->fcol[pg_rightmost_one_pos64(f)], dims))
 			ok = false;
 	for (int k = 0; ok && k < spec->nderive; k++)

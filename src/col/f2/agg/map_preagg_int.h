@@ -142,6 +142,7 @@ typedef struct MapBind
 	uint8	   *dist_mode;		/* DistSrc per aggregate */
 	int		   *dist;			/* of each COUNT(DISTINCT) aggregate: cube dim, part phys leaf, or dist column (-1: none) */
 	bool	   *dist_str;		/* whether dist[j] holds dictionary-coded strings */
+	int		   *dist_nn_meas;	/* cube measure index whose count_nonnull > 0 gates COUNT(DISTINCT), or -1 */
 	const SiftZone **dist_zones;
 	bool	   *dist_zones_done;
 	SiftPreaggPredBind pbind;
