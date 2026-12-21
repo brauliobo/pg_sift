@@ -450,6 +450,9 @@ extern void sift_f2s_v3_runs_free(SiftV3RunIndex *idx);
 extern SiftF2ScopeSlot *sift_f2s_lazy_slot_load(SiftF2ScopeParts *p, uint32 gidx, uint32 *g);
 extern void sift_f2s_v3_attach_lazy(SiftF2ScopeParts *p, const SiftScopeMeta *old, const SiftManifestRead *mr,
 									bool *mr_dirty, uint64 lazy_rows, int slot_cap);
+extern SiftF2ScopeParts *sift_f2s_refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap,
+												SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old, const struct SiftF2PartDiff *diff);
+extern void sift_f2s_refresh_parts_free(SiftF2ScopeParts *p);
 
 extern SiftF2ScopeParts *sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2ScopeCfg *sc, Snapshot snap, SiftScopePairMap *pm, int nparts);
 extern SiftF2ScopeSlot *sift_f2s_parts_add(SiftF2ScopeParts *p, const SiftPartDesc *d, uint64 part_id, uint32 base, uint32 ng);

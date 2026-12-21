@@ -741,33 +741,6 @@ sift_agg_join_unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d)
 	return sift_agg_rel_unique_on(find_base_rel(root, d->key_relid), d->nkeys, keys);
 }
 
-/* a dimension of the best K rows keeps or drops a fact row and never repeats it */
-static bool
-rows_dim_ok(PlannerInfo *root, const SiftAggJoinDim *d)
-{
-	return sift_star_filters(d->mode) ||
-		((d->mode == SAGG_J_INNER_EQUI || d->mode == SAGG_J_LEFT_EQUI) && d->key_relid != 0 && d->on == NIL && sift_agg_join_unique_on_keys(root, d));
-}
-
-/* the best K rows of the join are fact rows its dimensions keep, each at most once, with no condition on the pairs */
-static bool
-rows_shape_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
-{
-	for (int i = 0; i < sh->nd; i++)
-		if (!rows_dim_ok(root, &sh->dim[i]))
-			return false;
-	return sh->resid == NIL;
-}
-
-static bool
-outer_covered_ok(const SiftAggJoinShape *sh)
-{
-	if (sh->outer_covered && (sh->splits != NIL || sh->test_dims != NIL)) return false;
-	foreach_ptr(SiftAggExistsTestDim, td, sh->test_dims)
-		if (td->outer_covered && sh->splits != NIL) return false;
-	return true;
-}
-
 static bool
 shape_ok(PlannerInfo *root, Relids base, const RelOptInfo *output_rel, const GroupPathExtraData *extra, SiftAggJoinShape *sh, bool rows)
 {
@@ -782,7 +755,7 @@ shape_ok(PlannerInfo *root, Relids base, const RelOptInfo *output_rel, const Gro
 		return false;
 	sift_agg_join_elem_keys_late(root, sh);
 	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || ((sh->nmain == 1 || sh->sub_qual != NULL) && semi_resid_ok(root, sh))) && sift_agg_join_elem_nest_ok(sh) &&
-		(sh->splits == NIL || sh->resid == NIL) && outer_covered_ok(sh);
+		(sh->splits == NIL || sh->resid == NIL) && sift_agg_join_outer_covered_ok(sh);
 }
 
 /* the dimension of each relation, else the join of the others as one (sift_agg_join_one_dim) */
@@ -947,7 +920,7 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 	js.sh = &sh;
 	if ((elem != NULL && !(sift_agg_unnest_rte_joined(root, fact, elem, &sh.rte) || sift_agg_series_rte(root, fact, elem, &sh.series))) ||
 		!shape_of(root, js.input_rel, output_rel, js.extra, base, &sh, js.topk > 0) ||
-		(js.topk > 0 && !rows_shape_ok(root, &sh)))
+		(js.topk > 0 && !sift_agg_join_rows_shape_ok(root, &sh)))
 		return;
 	if (js.topk == 0 && !sift_agg_join_prep_test_dim(root, output_rel, js.input_rel, &sh, &need_split) && need_split)
 	{

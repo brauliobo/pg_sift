@@ -963,18 +963,6 @@ sift_f2_unnest_close(UnRun *u)
 	sift_mem_end(&u->rmt);
 }
 
-/* the leaves of an index, from its own state, or of the store of a sift_table */
-static UnLeaves
-host_leaves(Relation host, bool table)
-{
-	const SiftColRel *r = table ? NULL : sift_col_rel_private(host, CurrentMemoryContext);
-	const SiftF2Store *st = table ? sift_f2_store_open(host) : NULL;
-
-	if (table)
-		return (UnLeaves) {.schema = st->schema,.first = st->att_first,.key_leaf = sift_f2_path_key_leaves(st)};
-	return (UnLeaves) {.schema = r->schema,.first = r->first,.key_leaf = sift_f2_rel(host)->key_leaf};
-}
-
 void
 sift_f2_unnest_open_run(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
 						SiftAggStarRun *star)
@@ -982,7 +970,7 @@ sift_f2_unnest_open_run(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Sift
 	UnLeaves	r;
 
 	*u = (UnRun) {.host = index != NULL ? index : heap,.table = index == NULL,.snap = snap,.star = star,.rows = rows,.budget = sift_agg_group_exec_budget(g),.cov_date_col = -1};
-	r = host_leaves(u->host, u->table);
+	r = sift_f2_unnest_host_leaves(u->host, u->table);
 	unrun_init(u, spec, heap, stats);
 	sift_f2_unnest_setup_cols(u, &r); setup_clauses(u, &r); sift_f2_unnest_setup_bq(u, &r);
 	setup_pipe(u, &r, g, star); sift_f2_unnest_dict_open(u); unrun_buffers(u);

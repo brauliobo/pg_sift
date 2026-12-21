@@ -257,6 +257,7 @@ extern void sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *si
 extern void sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
 /* cols.c: the columns of the table the statement reads, the scope weights and the outer columns of the tests (UnRun.cols); a numeric column of the table read as its scaled integer,
  * whose NaN cells the pull marks */
+extern UnLeaves sift_f2_unnest_host_leaves(Relation host, bool table);
 extern void sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r);
 extern bool sift_f2_unnest_nan_col(const UnCol *c);
 /* rows.c: the rows of the batch in the TID range whose heap row the snapshot sees; then those the batch quals keep (u->bq), on the columns as the statement reads them (u->fv) */

@@ -236,3 +236,15 @@ sift_agg_scope_shape_why(PlannerInfo *root, Relids rels)
 		return "the table of keys may hold a key more than once, and the join counts a row for each of them";
 	return NULL;
 }
+
+/* The output column of a UNION of the two paths that is the scope key (0: none) */
+AttrNumber
+sift_agg_scope_union_key_col(const Query *u, const SiftScopeLeg *leg)
+{
+	const Query *a = rt_fetch(((RangeTblRef *) ((SetOperationStmt *) u->setOperations)->larg)->rtindex, u->rtable)->subquery;
+
+	foreach_node(TargetEntry, te, a->targetList)
+		if (IsA(te->expr, Var) && ((Var *) te->expr)->varattno == leg->key && rt_fetch(((Var *) te->expr)->varno, a->rtable)->relid == leg->rel)
+			return te->resno;
+	return InvalidAttrNumber;
+}

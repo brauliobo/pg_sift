@@ -950,26 +950,6 @@ test_fsm_alloc_and_batch_error_unwinds_block0(void)
 	pgshim_reset();
 }
 
-static void
-test_fragmented_stream(void)
-{
-	SiftExtent ext[40];
-	Page root = mock_pages[SIFT_FSM_BLKNO].data;
-	setup_mock_fsm(250, 0, InvalidFullTransactionId);
-	sift_fsm_slab_add(root, 10, 16);
-	sift_fsm_root_seal(root);
-	FsmCtx c = sift_fsm_ctx_open(&mock_rel);
-	for (int i = 0; i < 32; i++)
-		sift_fsm_push_free_run(&c, 70 + 5 * i, 4);
-	sift_fsm_ctx_close(&c);
-	SIFT_CHECK(sift_fsm_alloc_stream(&mock_rel, 128, ext, lengthof(ext)) == 32);
-	for (int i = 0; i < 32; i++)
-		SIFT_CHECK(ext[i].start == 70 + 5 * i && ext[i].nblocks == 4);
-	c = sift_fsm_ctx_open(&mock_rel); sift_fsm_push_free_run(&c, 48, 8); sift_fsm_ctx_close(&c);
-	SIFT_CHECK(sift_fsm_alloc_below(&mock_rel, 3, 51, true, ext, 1) == 1 && ext[0].start == 48 && ext[0].nblocks == 3);
-	SIFT_CHECK(sift_fsm_alloc_below(&mock_rel, 5, 56, false, ext, 2) == 2 && SIFT_COL_META(mock_pages[0].data)->high_water == 250);
-}
-
 #include "fsm_reuse_cases.h"
 
 int

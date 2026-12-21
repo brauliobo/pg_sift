@@ -552,6 +552,7 @@ extern void sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinr
 extern bool sift_agg_scope_key_clause(const Node *c, int varno, AttrNumber attno, Expr **k);
 extern Query *sift_agg_scope_cte_query(PlannerInfo *root, const RangeTblEntry *rte);
 extern Query *sift_agg_scope_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why);
+extern AttrNumber sift_agg_scope_union_key_col(const Query *u, const SiftScopeLeg *leg);
 extern bool sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, const char **why);
 extern bool sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, Query **matched_out);
 typedef bool (*ScopeJoinFlatten) (const JoinExpr *j, List **rtis, List **quals, void *arg);

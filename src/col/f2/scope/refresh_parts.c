@@ -534,3 +534,188 @@ sift_f2s_checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, S
 	sift_f2s_checkpoint_diff_free(&d);
 	return true;
 }
+
+static int
+slot_by_base(const void *a, const void *b)
+{
+	const SiftF2ScopeSlot *x = a,
+			   *y = b;
+
+	return x->base < y->base ? -1 : x->base > y->base;
+}
+
+static uint32
+add_v3_existing_slots(SiftF2ScopeParts *p, const SiftV3RunIndex *v3_idx, const SiftPartDesc *pd, uint64 part_id, uint32 first_at)
+{
+	uint32		visits = 0;
+
+	sift_phase_visit(sift_resource_id(scope_native_v3, add_v3_slots_visits, count));
+	for (uint32 r = first_at; r != UINT32_MAX; r = v3_idx->next[r])
+	{
+		const ScopeGenerationRunV3 *run = &v3_idx->runs[r];
+		SiftF2ScopeSlot *sl = sift_f2s_parts_add(p, pd, part_id, (uint32) run->local_base, run->granule_count);
+
+		sl->phys_first = run->physical_first;
+		visits++;
+	}
+	return visits;
+}
+
+typedef struct AddedSpanIndex
+{
+	const SiftScopeNewPart *added;
+	uint64	   *base;
+	uint32	   *next;
+	SiftGenMap	head;
+} AddedSpanIndex;
+
+static void
+refresh_manifest_partition(Relation rel, SiftF2ScopeParts *p, const SiftScopeMeta *old,
+						   const SiftManifestRead *mr, int k, const SiftGenMap *named,
+						   const SiftV3RunIndex *v3_idx, const AddedSpanIndex *added_idx,
+						   uint32 *desc_visits, uint32 *run_visits)
+{
+	int			np;
+	SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
+
+	sift_phase_visit(sift_resource_id(scope_native_v3, refresh_manifest_part_visits, count));
+	*desc_visits += (uint32) np;
+	for (int j = 0; j < np; j++)
+	{
+		uint32		ngranules,
+					at;
+		uint64		nrows;
+
+		if (!sift_f2s_part_at_watermark(&parts[j], old->hdr.flags))
+			continue;
+		sift_f2s_part_shape(rel, &parts[j], (uint32) mr->entries[k].part_id, &ngranules, &nrows);
+		if (ngranules == 0)
+			continue;
+		if (sift_f2s_gen_map_find(named, parts[j].part_gen, &at))
+		{
+			if (v3_idx != NULL)
+				*run_visits += add_v3_existing_slots(p, v3_idx, &parts[j], mr->entries[k].part_id, at);
+			else
+			{
+				const uint64 base = sift_scope_part_at(old, at, &(SiftScopePartMapEntry) {0})->base_granule_idx;
+
+				(void) sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, (uint32) base, ngranules);
+			}
+		}
+		if (added_idx != NULL && sift_f2s_gen_map_find(&added_idx->head, parts[j].part_gen, &at))
+		{
+			for (uint32 i = at; i != UINT32_MAX; i = added_idx->next[i])
+			{
+				SiftF2ScopeSlot *sl = sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id,
+														 (uint32) added_idx->base[i], added_idx->added[i].ngranules);
+
+				sl->phys_first = added_idx->added[i].phys_first;
+			}
+		}
+	}
+	pfree(parts);
+}
+
+/* The parts of the manifest where the summary numbers their granules: the ones it names at their bases, the new ones after its last,
+ * in a context of their own that sift_f2s_refresh_parts_free deletes */
+SiftF2ScopeParts *
+sift_f2s_refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap,
+					   SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old, const SiftF2PartDiff *diff)
+{
+	MemoryContext caller = MemoryContextSwitchTo(sift_mem_allocset_create(CurrentMemoryContext, "scope refresh parts"));
+	const int	slot_cap = sift_f2s_parts_in_manifest(mr) + (int) old->hdr.nparts + (diff != NULL ? (int) diff->nadded : 0);
+	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm, slot_cap);
+	uint64		next = old->hdr.total_granules;
+	SiftGenMap	named = {0};
+	AddedSpanIndex added_idx = {0};
+	const AddedSpanIndex *added_ptr = NULL;
+	const bool	is_v3 = sift_scope_is_native_v3(old);
+	SiftV3RunIndex v3_idx = {0};
+	bool	   *mr_dirty = NULL;
+	uint64		lazy_rows = 0;
+	uint32		loaded_parts = (uint32) mr->n, lazy_parts = 0, desc_visits = 0, run_visits = 0;
+
+	if (is_v3)
+	{
+		uint64	   *force_pids = NULL;
+		uint32		nforce_pids = 0;
+
+		if (diff != NULL && diff->nadded + diff->nabsorbing > 0)
+		{
+			force_pids = palloc(sizeof(uint64) * (diff->nadded + diff->nabsorbing));
+			for (uint32 i = 0; i < diff->nadded; i++)
+				force_pids[nforce_pids++] = diff->added[i].part_id;
+			for (uint32 i = 0; i < diff->nabsorbing; i++)
+				force_pids[nforce_pids++] = diff->absorbing[i];
+			nforce_pids = sift_u64_sort_dedup(force_pids, nforce_pids);
+		}
+		sift_f2s_v3_runs_build(old, mr, force_pids, nforce_pids, diff == NULL || (!diff->partial && !diff->no_v3_skip),
+							   &v3_idx, &mr_dirty, &lazy_rows, &loaded_parts, &lazy_parts);
+		if (force_pids != NULL)
+			pfree(force_pids);
+	}
+	else
+		sift_f2s_meta_map(old, &named);
+	if (diff != NULL && diff->nadded > 0)
+	{
+		added_idx.added = diff->added;
+		added_idx.base = palloc_array(uint64, diff->nadded);
+		added_idx.next = palloc_array(uint32, diff->nadded);
+		sift_f2s_gen_map_init(&added_idx.head, Max(diff->nadded, 1U));
+		for (uint32 i = 0; i < diff->nadded; i++)
+		{
+			if (next > (uint64) UINT32_MAX - diff->added[i].ngranules)
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+								errmsg("scope summary granule index exceeds %u limit", UINT32_MAX),
+								errhint("Rebuild the scope summary to compact granule indices.")));
+			added_idx.base[i] = next;
+			next += diff->added[i].ngranules;
+		}
+		for (uint32 i = diff->nadded; i-- > 0;)
+		{
+			uint32		prev;
+
+			added_idx.next[i] = sift_f2s_gen_map_find(&added_idx.head, diff->added[i].part_gen, &prev) ? prev : UINT32_MAX;
+			sift_f2s_gen_map_put(&added_idx.head, diff->added[i].part_gen, i);
+		}
+		added_ptr = &added_idx;
+	}
+	sift_phase_visit(sift_resource_id(scope_native_v3, refresh_parts_visits, count));
+	for (int k = 0; k < mr->n; k++)
+	{
+		if (mr_dirty != NULL && !mr_dirty[k])
+			continue;
+		refresh_manifest_partition(rel, p, old, mr, k, is_v3 ? &v3_idx.head : &named,
+								   is_v3 ? &v3_idx : NULL, added_ptr, &desc_visits, &run_visits);
+	}
+	qsort(p->s, p->n, sizeof(SiftF2ScopeSlot), slot_by_base);
+	if (lazy_parts > 0)
+	{
+		sift_f2s_v3_attach_lazy(p, old, mr, mr_dirty, lazy_rows, slot_cap);
+		mr_dirty = NULL;
+	}
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope refresh parts: partitions=%d loaded=%u lazy=%u descriptors=%u v3_run_visits=%u",
+		 mr->n, loaded_parts, lazy_parts, desc_visits, run_visits);
+#else
+	(void) loaded_parts; (void) desc_visits; (void) run_visits;
+#endif
+	if (added_ptr != NULL)
+	{
+		pfree(added_idx.base);
+		pfree(added_idx.next);
+		pfree(added_idx.head.gen);
+		pfree(added_idx.head.val);
+	}
+	if (mr_dirty != NULL) pfree(mr_dirty);
+	if (is_v3) sift_f2s_v3_runs_free(&v3_idx);
+	MemoryContextSwitchTo(caller);
+	return p;
+}
+
+/* The parts, their slots and every granule directory, map and zone the rewrite read through them */
+void
+sift_f2s_refresh_parts_free(SiftF2ScopeParts *p)
+{
+	sift_mem_delete_release(GetMemoryChunkContext(p));
+}

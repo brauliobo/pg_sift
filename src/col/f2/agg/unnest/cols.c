@@ -216,3 +216,15 @@ sift_f2_unnest_nan_col(const UnCol *c)
 {
 	return c->typid == NUMERICOID && !c->json && !c->member && c->mask == 0 && !c->month;
 }
+
+/* the leaves of an index, from its own state, or of the store of a sift_table */
+UnLeaves
+sift_f2_unnest_host_leaves(Relation host, bool table)
+{
+	const SiftColRel *r = table ? NULL : sift_col_rel_private(host, CurrentMemoryContext);
+	const SiftF2Store *st = table ? sift_f2_store_open(host) : NULL;
+
+	if (table)
+		return (UnLeaves) {.schema = st->schema,.first = st->att_first,.key_leaf = sift_f2_path_key_leaves(st)};
+	return (UnLeaves) {.schema = r->schema,.first = r->first,.key_leaf = sift_f2_rel(host)->key_leaf};
+}

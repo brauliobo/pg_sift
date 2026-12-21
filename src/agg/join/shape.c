@@ -19,6 +19,7 @@
 #include "agg/join/pairs.h"
 #include "agg/join/push.h"
 #include "agg/join/series_plan.h"
+#include "agg/exists_plan.h"
 #include "agg/join/shape.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/join.h"
@@ -935,4 +936,31 @@ sift_agg_join_demotes_lateral_fact(PlannerInfo *root, Relids base, const RelOptI
 		}
 	}
 	return false;
+}
+
+/* a dimension of the best K rows keeps or drops a fact row and never repeats it */
+static bool
+rows_dim_ok(PlannerInfo *root, const SiftAggJoinDim *d)
+{
+	return sift_star_filters(d->mode) ||
+		((d->mode == SAGG_J_INNER_EQUI || d->mode == SAGG_J_LEFT_EQUI) && d->key_relid != 0 && d->on == NIL && sift_agg_join_unique_on_keys(root, d));
+}
+
+/* the best K rows of the join are fact rows its dimensions keep, each at most once, with no condition on the pairs */
+bool
+sift_agg_join_rows_shape_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
+{
+	for (int i = 0; i < sh->nd; i++)
+		if (!rows_dim_ok(root, &sh->dim[i]))
+			return false;
+	return sh->resid == NIL;
+}
+
+bool
+sift_agg_join_outer_covered_ok(const SiftAggJoinShape *sh)
+{
+	if (sh->outer_covered && (sh->splits != NIL || sh->test_dims != NIL)) return false;
+	foreach_ptr(SiftAggExistsTestDim, td, sh->test_dims)
+		if (td->outer_covered && sh->splits != NIL) return false;
+	return true;
 }

@@ -915,23 +915,11 @@ refuse_form(ScopePlan *p, const SiftScopeLeg *legs, int nlegs)
 		p->why = sift_agg_scope_why_subselect;
 }
 
-/* The output column of a UNION of the two paths that is the scope key (0: none) */
-static AttrNumber
-union_key_col(const Query *u, const SiftScopeLeg *leg)
-{
-	const Query *a = rt_fetch(((RangeTblRef *) ((SetOperationStmt *) u->setOperations)->larg)->rtindex, u->rtable)->subquery;
-
-	foreach_node(TargetEntry, te, a->targetList)
-		if (IsA(te->expr, Var) && ((Var *) te->expr)->varattno == leg->key && rt_fetch(((Var *) te->expr)->varno, a->rtable)->relid == leg->rel)
-			return te->resno;
-	return InvalidAttrNumber;
-}
-
 /* Why the union the statement wrote, which is the two paths of the scope, is not once planned: a condition of the statement on it other than the binding of the key went into its arms */
 static const char *
 union_condition_why(const ScopePlan *p, const Query *written, const SiftScopeLeg *leg)
 {
-	const AttrNumber key = union_key_col(written, leg);
+	const AttrNumber key = sift_agg_scope_union_key_col(written, leg);
 	Expr	   *k;
 
 	foreach_ptr(Node, c, sift_agg_scope_quals(p->root->parse->jointree->quals))
