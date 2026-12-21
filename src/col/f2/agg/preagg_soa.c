@@ -13,24 +13,41 @@
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/preagg/stats_test.h"
 
+void
+sift_agg_preagg_tighten_bound(SiftPreaggReadSpec *spec, int d, bool uns, bool require_nonnull,
+							  bool set_lo, int64 lo, bool set_hi, int64 hi)
+{
+	SiftPreaggDimBound *b = &spec->dim_bound[d];
+
+	if (require_nonnull)
+	{
+		spec->bound_mask |= (uint16) (1u << d);
+		b->require_nonnull = true;
+	}
+	if (set_lo && (!b->has_lo || (uns ? ((uint64) lo > (uint64) b->lo) : (lo > b->lo))))
+	{
+		b->lo = lo;
+		b->has_lo = true;
+	}
+	if (set_hi && (!b->has_hi || (uns ? ((uint64) hi < (uint64) b->hi) : (hi < b->hi))))
+	{
+		b->hi = hi;
+		b->has_hi = true;
+	}
+}
+
 static void
 tighten_bound(SiftPreaggDimBound *b, bool uns, bool set_lo, int64 lo, bool set_hi, int64 hi)
 {
-	if (set_lo)
+	if (set_lo && (!b->has_lo || (uns ? ((uint64) lo > (uint64) b->lo) : (lo > b->lo))))
 	{
-		if (!b->has_lo || (uns ? ((uint64) lo > (uint64) b->lo) : (lo > b->lo)))
-		{
-			b->lo = lo;
-			b->has_lo = true;
-		}
+		b->lo = lo;
+		b->has_lo = true;
 	}
-	if (set_hi)
+	if (set_hi && (!b->has_hi || (uns ? ((uint64) hi < (uint64) b->hi) : (hi < b->hi))))
 	{
-		if (!b->has_hi || (uns ? ((uint64) hi < (uint64) b->hi) : (hi < b->hi)))
-		{
-			b->hi = hi;
-			b->has_hi = true;
-		}
+		b->hi = hi;
+		b->has_hi = true;
 	}
 }
 

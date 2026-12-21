@@ -196,6 +196,8 @@ struct SiftAggPreagg
 };
 
 extern bool sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *offer, const SiftDerivedRecord *record);
+extern void sift_agg_preagg_tighten_bound(SiftPreaggReadSpec *spec, int d, bool uns, bool require_nonnull,
+										  bool set_lo, int64 lo, bool set_hi, int64 hi);
 extern bool sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *bind, const SiftF2GranOffer *offer, const SiftPreaggGran *gran);
 extern bool sift_agg_preagg_granule_visible(const SiftAggPreagg *pa, const SiftF2GranOffer *offer);
 extern const char *sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGran *baseline,

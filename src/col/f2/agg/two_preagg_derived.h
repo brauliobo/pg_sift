@@ -18,6 +18,20 @@ typedef struct SiftDerivedListBindCtx
 	SiftMemTracker *validation_mem;
 } SiftDerivedListBindCtx;
 
+typedef struct SiftPreaggLayoutCache
+{
+	SiftPreaggBindLayout layout;
+	uint64		dict_gen;
+	bool		mapped;
+	AttrNumber	outputs[2];
+} SiftPreaggLayoutCache;
+
+extern bool sift_preagg_layout_cache_matches(const SiftPreaggLayoutCache *lc, uint64 dict_gen,
+											 const SiftDerivedListPart *derived, const SiftPreaggPart *pp);
+extern void sift_preagg_layout_cache_save(SiftPreaggLayoutCache *lc, uint64 dict_gen,
+										  const SiftDerivedListPart *derived, const SiftPreaggPart *pp,
+										  bool save_layout);
+
 extern SiftDerivedListPart *sift_derived_list_bind_part(SiftDerivedListBindCtx *lctx, const SiftF2GranOffer *o,
 														Relation source, const SiftPart *part,
 														const SiftPreaggStored *stored, const SiftDerivedRecord *record);

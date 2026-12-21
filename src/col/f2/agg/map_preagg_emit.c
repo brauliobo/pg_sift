@@ -138,6 +138,20 @@ sift_agg_map_plan_calendar_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, con
 											 NULL, &m->match_rows, &m->match_cap, &nmatch);
 }
 
+typedef struct MapPlanCalArg
+{
+	SiftAggMapPreagg *m;
+	const SiftF2GranOffer *o;
+} MapPlanCalArg;
+
+static bool
+map_plan_cal_cb(const SiftPreaggCubeDesc *cd, void *arg)
+{
+	const MapPlanCalArg *a = (const MapPlanCalArg *) arg;
+
+	return sift_agg_map_plan_calendar_ok(a->m, a->o, cd);
+}
+
 /* Zero-I/O check whether any cube in stored->plan_layout can answer o's predicates before loading ledger/payload. */
 bool
 sift_agg_map_stored_plan_preds_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggStored *stored)
@@ -145,88 +159,29 @@ sift_agg_map_stored_plan_preds_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	const uint8 want_kind = sift_agg_preagg_fn_map(m->spec->ext->elem.fn) ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
 	const int	npred = m->u->ps.npred;
 	const SiftColPred *preds = m->u->ps.pred;
-	Bitmapset  *implied;
-	bool		any_ok = false;
+	MapPlanCalArg cal = {.m = m,.o = o};
+	Bitmapset  *implied = NULL;
+	bool		ok;
 
 	if (stored->plan_layout.ncubes <= 0)
 		return false;
-	if (npred == 0 || o->rows_pass)
-	{
-		for (int c = 0; c < stored->plan_layout.ncubes; c++)
-			if ((stored->plan_layout.cube[c].flags & SIFT_PCUBE_KIND) == want_kind &&
-				sift_agg_map_plan_calendar_ok(m, o, &stored->plan_layout.cube[c]))
-				return true;
-		return false;
-	}
-	implied = RelationGetIndexPredicate(stored->index) != NIL ?
-		sift_preagg_stored_implied_preds(stored, o->rel, o->schema, preds, npred) : NULL;
-	for (int c = 0; c < stored->plan_layout.ncubes && !any_ok; c++)
-	{
-		const SiftPreaggCubeDesc *cd = &stored->plan_layout.cube[c];
-		bool		cube_ok = true;
-
-		if ((cd->flags & SIFT_PCUBE_KIND) != want_kind || !sift_agg_map_plan_calendar_ok(m, o, cd))
-			continue;
-		for (int k = 0; k < npred; k++)
-		{
-			const SiftColPred *p = &preds[k];
-			const int	phys = sift_f2_offer_leaf(o, p->col);
-			const SiftColDef *d = &o->schema->cols[p->col];
-			bool		ok = bms_is_member(k, implied);
-
-			for (int dim = 0; !ok && dim < cd->ndims; dim++)
-				if (cd->dim_leaf[dim] == phys && sift_agg_preagg_pred_on_dim(d, p, cd->dim_kind[dim]))
-					ok = true;
-			if (!ok && o->gd != NULL)
-			{
-				if (o->preds == preds && k < o->npreds)
-				{
-					if (o->decided != NULL && o->decided[k])
-						ok = true;
-					else if (o->zones != NULL)
-					{
-						const bool	zexc = o->exceptions != NULL ? o->exceptions[k] : false;
-
-						ok = o->zones[k] != NULL &&
-							sift_f2_zone_verdict(d, p, o->zones[k], o->gd->nrows, zexc, &m->psets[k]) == Z_ALL;
-					}
-					else
-						ok = true;
-				}
-				else
-					ok = true;
-			}
-			if (!ok)
-			{
-				cube_ok = false;
-				break;
-			}
-		}
-		if (cube_ok)
-			any_ok = true;
-	}
+	if (npred > 0 && !o->rows_pass && RelationGetIndexPredicate(stored->index) != NIL)
+		implied = sift_preagg_stored_implied_preds(stored, o->rel, o->schema, preds, npred);
+	ok = sift_preagg_plan_layout_preds_ok(&(SiftPreaggPlanPredQuery) {
+		.layout = &stored->plan_layout, .offer = o,
+		.preds = preds, .npred = npred, .implied = implied,
+		.psets = m->psets, .want_kind = want_kind,
+		.cube_ok = map_plan_cal_cb, .cube_arg = &cal
+	});
 	if (implied != NULL)
 		bms_free(implied);
-	return any_ok;
+	return ok;
 }
 
 static void
 tighten_i64_bound(SiftPreaggReadSpec *spec, int d, int64 lo, int64 hi)
 {
-	SiftPreaggDimBound *b = &spec->dim_bound[d];
-
-	spec->bound_mask |= (uint16) (1u << d);
-	b->require_nonnull = true;
-	if (!b->has_lo || lo > b->lo)
-	{
-		b->lo = lo;
-		b->has_lo = true;
-	}
-	if (!b->has_hi || hi < b->hi)
-	{
-		b->hi = hi;
-		b->has_hi = true;
-	}
+	sift_agg_preagg_tighten_bound(spec, d, false, true, true, lo, true, hi);
 }
 
 static bool

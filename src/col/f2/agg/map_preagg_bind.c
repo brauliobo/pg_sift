@@ -452,87 +452,33 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 	return schema_ok;
 }
 
-static bool
-plan_cube_covers_preds(const SiftPreaggCubeDesc *cd, const SiftColSchema *schema,
-					   const SiftColPred *preds, int npred, const Bitmapset *implied)
+typedef struct MapLazyCalArg
 {
-	for (int k = 0; k < npred; k++)
-	{
-		bool		covered = bms_is_member(k, implied);
+	SiftAggMapPreagg *m;
+	const SiftF2GranOffer *o;
+} MapLazyCalArg;
 
-		for (int d = 0; !covered && d < cd->ndims; d++)
-			if (cd->dim_leaf[d] == preds[k].col &&
-				sift_agg_preagg_pred_on_dim(&schema->cols[preds[k].col], &preds[k], cd->dim_kind[d]))
-				covered = true;
-		if (!covered)
-			return false;
-	}
-	return true;
+static bool
+map_lazy_cal_cb(const SiftPreaggCubeDesc *cd, void *arg)
+{
+	const MapLazyCalArg *a = (const MapLazyCalArg *) arg;
+
+	return sift_agg_map_plan_calendar_ok(a->m, a->o, cd);
 }
 
 static bool
 lazy_cand_viable_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapLazyStored *cand)
 {
-	const SiftColPred *preds = m->u->ps.pred;
-	const int	npred = m->u->ps.npred;
-	const bool	have_decided = o->decided != NULL && o->npreds == npred;
-	const bool	have_zones = !have_decided && o->zones != NULL && o->preds == preds &&
-		o->npreds == npred && o->gd != NULL;
+	MapLazyCalArg cal = {.m = m,.o = o};
 
-	if (npred == 0 || o->rows_pass)
-	{
-		for (int c = 0; c < cand->plan_layout.ncubes; c++)
-			if (sift_agg_map_plan_calendar_ok(m, o, &cand->plan_layout.cube[c]))
-				return true;
-		return false;
-	}
-	for (int c = 0; c < cand->plan_layout.ncubes; c++)
-	{
-		const SiftPreaggCubeDesc *cd = &cand->plan_layout.cube[c];
-		int			uncovered = 0;
-		bool		decided_ok = true;
-
-		if (!sift_agg_map_plan_calendar_ok(m, o, cd))
-			continue;
-
-		for (int k = 0; k < npred; k++)
-		{
-			bool		in_cube = bms_is_member(k, cand->implied);
-
-			for (int d = 0; !in_cube && d < cd->ndims; d++)
-				if (cd->dim_leaf[d] == preds[k].col &&
-					sift_agg_preagg_pred_on_dim(&o->schema->cols[preds[k].col], &preds[k], cd->dim_kind[d]))
-					in_cube = true;
-			if (!in_cube)
-			{
-				uncovered++;
-				if (have_decided && !o->decided[k])
-					decided_ok = false;
-				else if (have_zones)
-				{
-					const bool	zexc = o->exceptions != NULL ? o->exceptions[k] : false;
-
-					if (o->zones[k] == NULL ||
-						sift_f2_zone_verdict(&o->schema->cols[preds[k].col], &preds[k],
-											 o->zones[k], o->gd->nrows, zexc, &m->psets[k]) != Z_ALL)
-						decided_ok = false;
-				}
-			}
-		}
-		if (uncovered == 0)
-			return true;
-		if (have_decided || have_zones)
-		{
-			if (decided_ok)
-				return true;
-			continue;
-		}
-		/* Every predicate is uncovered and !o->rows_pass: at least one is unresolved on this granule. */
-		if (uncovered == npred)
-			continue;
-		return true;
-	}
-	return false;
+	return sift_preagg_plan_layout_preds_ok(&(SiftPreaggPlanPredQuery) {
+		.layout = &cand->plan_layout, .offer = o,
+		.preds = m->u->ps.pred, .npred = m->u->ps.npred,
+		.implied = cand->implied, .psets = m->psets,
+		.want_kind = -1,
+		.reject_all_uncovered_without_zones = true,
+		.cube_ok = map_lazy_cal_cb, .cube_arg = &cal
+	});
 }
 
 void
@@ -726,7 +672,9 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 			bool		any_ok = false;
 
 			for (int c = 0; c < layout.ncubes && !any_ok; c++)
-				any_ok = plan_cube_covers_preds(&layout.cube[c], schema, m->u->ps.pred, m->u->ps.npred, implied);
+				any_ok = sift_preagg_cube_covers_preds(&layout.cube[c], NULL, schema,
+													   m->u->ps.pred, m->u->ps.npred, implied,
+													   NULL, NULL, NULL);
 			bms_free(implied);
 			if (!any_ok)
 				continue;
@@ -880,11 +828,7 @@ sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggEl
 void
 sift_agg_map_part_cache_drop_derived(MapStoredPartCache *ce)
 {
-	if (ce->derived == NULL)
-		return;
-	sift_derived_list_unlock(ce->derived);
-	sift_derived_list_close(ce->derived);
-	ce->derived = NULL;
+	sift_derived_list_release(&ce->derived);
 }
 
 bool
@@ -933,12 +877,8 @@ sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPre
 	{
 		if (ce != NULL)
 			sift_agg_map_part_cache_drop_derived(ce);
-		else if (m->cur_derived != NULL)
-		{
-			sift_derived_list_unlock(m->cur_derived);
-			sift_derived_list_close(m->cur_derived);
-			m->cur_derived = NULL;
-		}
+		else
+			sift_derived_list_release(&m->cur_derived);
 		MemoryContextReset(pay_cx);
 		if (ce != NULL) { ce->part = NULL; ce->counts = NULL; ce->part_gen_cached = 0; }
 		old = MemoryContextSwitchTo(pay_cx);
@@ -1019,9 +959,7 @@ sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPre
 		sift_agg_preagg_rebind_list_dicts(&pp->cube[pb->cube], pb->dict, derived);
 	if (!pb->usable && derived != NULL)
 	{
-		sift_derived_list_unlock(derived);
-		sift_derived_list_close(derived);
-		derived = NULL;
+		sift_derived_list_release(&derived);
 		pp = NULL;
 	}
 	pb->pp = pp;

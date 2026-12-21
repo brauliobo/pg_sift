@@ -520,7 +520,7 @@ stored_plan_preds_ok(const SiftAggPreagg *pa, const SiftF2GranOffer *o)
 {
 	const SiftPreaggStored *stored = &pa->stored;
 	Bitmapset  *implied = NULL;
-	bool		any_ok = false;
+	bool		ok;
 
 	if (pa->spec->derived_quals_implied || o->npreds == 0 || o->rows_pass)
 		return true;
@@ -528,45 +528,14 @@ stored_plan_preds_ok(const SiftAggPreagg *pa, const SiftF2GranOffer *o)
 		return false;
 	if (RelationGetIndexPredicate(stored->index) != NIL)
 		implied = sift_preagg_stored_implied_preds(stored, o->rel, o->schema, o->preds, o->npreds);
-	for (int c = 0; c < stored->plan_layout.ncubes && !any_ok; c++)
-	{
-		const SiftPreaggCubeDesc *cd = &stored->plan_layout.cube[c];
-		bool		cube_ok = true;
-
-		for (int k = 0; k < o->npreds; k++)
-		{
-			const SiftColPred *p = &o->preds[k];
-			const int	phys = sift_f2_offer_leaf(o, p->col);
-			const SiftColDef *d = &o->schema->cols[p->col];
-			bool		ok = bms_is_member(k, implied) || (o->decided != NULL && o->decided[k]);
-
-			for (int dim = 0; !ok && dim < cd->ndims; dim++)
-				if (cd->dim_leaf[dim] == phys && sift_agg_preagg_pred_on_dim(d, p, cd->dim_kind[dim]))
-					ok = true;
-			if (!ok && o->gd != NULL)
-			{
-				if (o->zones != NULL)
-				{
-					const bool	zexc = o->exceptions != NULL ? o->exceptions[k] : false;
-
-					ok = o->zones[k] != NULL &&
-						sift_f2_zone_verdict(d, p, o->zones[k], o->gd->nrows, zexc, o->psets != NULL ? &o->psets[k] : NULL) == Z_ALL;
-				}
-				else
-					ok = true;
-			}
-			if (!ok)
-			{
-				cube_ok = false;
-				break;
-			}
-		}
-		if (cube_ok)
-			any_ok = true;
-	}
+	ok = sift_preagg_plan_layout_preds_ok(&(SiftPreaggPlanPredQuery) {
+		.layout = &stored->plan_layout, .offer = o,
+		.preds = o->preds, .npred = o->npreds,
+		.implied = implied, .want_kind = -1
+	});
 	if (implied != NULL)
 		bms_free(implied);
-	return any_ok;
+	return ok;
 }
 
 bool

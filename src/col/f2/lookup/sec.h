@@ -127,6 +127,16 @@ extern bool sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 
 											const struct SiftColSchema *schema, Snapshot snap);
 extern bool sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap);
 extern void sift_derived_list_unlock(const SiftDerivedListPart *dlp);
+
+static inline void
+sift_derived_list_release(SiftDerivedListPart **slot)
+{
+	if (*slot == NULL)
+		return;
+	sift_derived_list_unlock(*slot);
+	sift_derived_list_close(*slot);
+	*slot = NULL;
+}
 extern const SiftPartDict *sift_derived_list_dict(const SiftDerivedListPart *dlp, int out_idx);
 extern const char *sift_derived_list_decode(const void *section, uint64 len, int ncols, SiftDerivedListHdr *h, SiftPartDict *dict);
 

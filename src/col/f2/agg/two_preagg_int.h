@@ -412,7 +412,6 @@ typedef struct TwoPreaggCtx
 	MemoryContext part_cx;
 	MemoryContext payload_cx;
 	SiftMemTracker validation_mem;
-	List	   *validations;
 	MemoryContext gcx;
 	MemoryContext gran_scratch_cx;
 	TwoStarIn  *star_in;
@@ -422,9 +421,9 @@ typedef struct TwoPreaggCtx
 	bool		bound;
 	const SiftVariantExcSummary *exceptions;
 	int			nexceptions;
-	uint64 dict_gen;
 	SiftDerivedRecord bound_record;
 	SiftPreaggBindLayout layout;
+	uint64		dict_gen;
 	bool		layout_mapped;
 	AttrNumber	layout_outputs[2];
 	TwoPartBind pb;
@@ -441,10 +440,7 @@ typedef struct TwoPreaggCtx
 	bool		derived_shared;
 	SiftPreaggMonthPlan mplan;
 	bool		stored_granules;
-	List	   *static_quals_canon;
-	bool		static_quals_ready;
-	List	   *qual_cache;
-	List	   *mvcc_cache;
+	struct SiftDerivedListBindCtx *list_bind;
 	TwoCompIndex comp_ix;
 	TwoSharedComp *shared_comp;
 	TwoSpineState sp;

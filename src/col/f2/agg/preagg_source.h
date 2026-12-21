@@ -353,4 +353,28 @@ sift_preagg_note_elem_hit(SiftPreaggStored *stored, const SiftF2GranOffer *o, in
 
 extern bool sift_preagg_cube_has_cal_leaf(const SiftPreaggCubeDesc *cd, int leaf, int64 target_stride, bool date_source);
 
+struct SiftPredSet;
+typedef bool (*SiftPreaggCubeFilterFn) (const SiftPreaggCubeDesc *cd, void *arg);
+
+typedef struct SiftPreaggPlanPredQuery
+{
+	const SiftPreaggBindLayout *layout;
+	const SiftF2GranOffer *offer;		/* NULL for static open-time check */
+	const SiftColSchema *schema;		/* required when offer == NULL */
+	const SiftColPred *preds;
+	int			npred;
+	const Bitmapset *implied;			/* optional precomputed implied bitmap */
+	struct SiftPredSet *psets;			/* optional precompiled IN sets [npred] */
+	int			want_kind;				/* -1 = any, else SIFT_PCUBE_* mask match */
+	bool		reject_all_uncovered_without_zones;
+	SiftPreaggCubeFilterFn cube_ok;		/* optional calendar check callback */
+	void	   *cube_arg;
+} SiftPreaggPlanPredQuery;
+
+extern bool sift_preagg_cube_covers_preds(const SiftPreaggCubeDesc *cd, const SiftF2GranOffer *o,
+										  const SiftColSchema *schema, const SiftColPred *preds, int npred,
+										  const Bitmapset *implied, struct SiftPredSet *psets,
+										  int *uncovered_out, bool *decided_ok_out);
+extern bool sift_preagg_plan_layout_preds_ok(const SiftPreaggPlanPredQuery *q);
+
 #endif
