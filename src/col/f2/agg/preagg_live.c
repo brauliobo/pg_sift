@@ -597,6 +597,81 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	return NULL;
 }
 
+static bool
+filter_pred_dead_rows(const SiftPreaggStored *stored, const SiftF2GranOffer *o,
+					  uint16 *rows, uint16 *np, bool *pred_ok)
+{
+	const SiftDerivedBase *base;
+	List	   *indpred;
+	SiftDerivedPredicate pred;
+	bool	   *want;
+	SiftGranuleView view;
+	uint16		kept = 0;
+
+	if (stored == NULL || (indpred = RelationGetIndexPredicate(stored->index)) == NIL)
+	{
+		*pred_ok = true;
+		return true;
+	}
+	if (!stored->live || stored->heap == NULL || stored->binding.store == NULL)
+	{
+		*pred_ok = false;
+		return false;
+	}
+	base = &stored->binding;
+	pred = sift_derived_predicate_begin(stored->heap, indpred);
+	want = palloc0_array(bool, o->part->hdr.ncols);
+	for (int bit = -1; (bit = bms_next_member(pred.attrs, bit)) >= 0;)
+	{
+		const int	att = bit + FirstLowInvalidHeapAttributeNumber;
+		const int	leaf = att > 0 && base->leaf != NULL ? base->leaf[att] : -1;
+
+		if (leaf < 0 || leaf >= o->part->hdr.ncols ||
+			base->store->kinds[leaf] != SIFT_CELL_INT ||
+			sift_f2_store_attr_leaves(base->store, base->store->leaf_attno[leaf]) != 1)
+		{
+			sift_derived_predicate_end(&pred);
+			*pred_ok = false;
+			return false;
+		}
+		want[leaf] = true;
+	}
+	view = sift_agg_correction_view(o, want);
+	for (int i = 0; i < *np; i++)
+	{
+		const uint16 row = rows[i];
+		TupleTableSlot *slot = pred.slot;
+
+		ExecClearTuple(slot);
+		ResetExprContext(pred.context);
+		for (int bit = -1; (bit = bms_next_member(pred.attrs, bit)) >= 0;)
+		{
+			const int	att = bit + FirstLowInvalidHeapAttributeNumber;
+			const int	leaf = base->leaf[att];
+			SiftCell	cell = {0};
+
+			if (!live_value(o, &view, leaf, row, &cell.i, &cell.isnull))
+			{
+				sift_derived_predicate_end(&pred);
+				*pred_ok = false;
+				return false;
+			}
+			slot->tts_isnull[att - 1] = cell.isnull;
+			if (!cell.isnull)
+				slot->tts_values[att - 1] = sift_derived_scalar_datum(base->store,
+					TupleDescAttr(slot->tts_tupleDescriptor, att - 1), leaf, cell,
+					pred.context->ecxt_per_tuple_memory);
+		}
+		ExecStoreVirtualTuple(slot);
+		if (ExecQual(pred.qual, pred.context))
+			rows[kept++] = row;
+	}
+	sift_derived_predicate_end(&pred);
+	*np = kept;
+	*pred_ok = true;
+	return true;
+}
+
 bool
 sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord *record,
 							   const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
@@ -657,14 +732,19 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 		return false;
 	{
 		bool		derived_dim = false;
+		bool		pred_ok = false;
 		SiftDerivedCoverage cov;
 
 		for (int d = 0; d < cd->ndims; d++)
 			if (cd->dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE)
 				derived_dim = true;
+		if (!filter_pred_dead_rows(stored, o, rows, &n, &pred_ok))
+			return false;
+		if (n == 0)
+			return true;
 		cov = sift_derived_classify_leaf(&(SiftDerivedLeafInput) {
 			.has_derived = true,
-			.live_enabled = stored == NULL || (stored->live && RelationGetIndexPredicate(stored->index) == NIL),
+			.live_enabled = stored == NULL || (stored->live && pred_ok),
 			.has_dv_delta = true,
 			.baseline_valid = true,
 			.delta_bounded = !derived_dim && sift_preagg_delta_ok(o->gd->nrows, n) && o->phys == NULL
