@@ -1040,7 +1040,7 @@ sift_agg_preagg_dpred_eval_mask(const SiftPreaggDictPred *dp, const SiftGranuleD
 	mask->bits = nwords > 0 ? palloc0(nwords * sizeof(uint64)) : NULL;
 	MemoryContextSwitchTo(old);
 
-	scratch = AllocSetContextCreate(CurrentMemoryContext, "sift_preagg_dpred", ALLOCSET_DEFAULT_SIZES);
+	scratch = AllocSetContextCreate(CurrentMemoryContext, "sift_preagg_dpred", ALLOCSET_SMALL_SIZES);
 	old = MemoryContextSwitchTo(scratch);
 	pctx = (DictPredParamCtx) {
 		.attno = dp->attno,

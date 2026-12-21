@@ -557,7 +557,7 @@ core/sql/status.c	sql	sift_derived_lag sift_status sift_status_health sift_table
 core/store/ops.c	allocate	hybrid_intersect jsonb_intersect order_intersect scope_intersect sift_store_caps_intersect zone_intersect
 core/store/ops.c	loop	refresh_any_am sift_store_ops_for_oid sift_store_ops_may_own sift_store_ops_register
 core/store/ops.c	loop*2	sift_store_ops_unregister
-core/store/table_qual.c	loop	strip_relabel table_array_exact
+core/store/table_qual.c	loop	table_array_exact
 core/stream.c	allocate loop	sift_sw_write_spool
 core/stream.c	allocate loop read	sift_sw_write_file
 core/stream.c	loop	sift_sw_align

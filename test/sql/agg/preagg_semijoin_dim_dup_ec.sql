@@ -210,9 +210,11 @@ BEGIN
         SET LOCAL sift.enable_scan = on;
         SET LOCAL sift.enable_col_scan = on;
         plan_txt := '';
-        FOR line IN EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SIFT) ' || q LOOP
-            plan_txt := plan_txt || line || E'\n';
-        END LOOP;
+        IF current_setting('server_version_num')::int >= 180000 THEN
+            FOR line IN EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SIFT) ' || q LOOP
+                plan_txt := plan_txt || line || E'\n';
+            END LOOP;
+        END IF;
         DROP TABLE IF EXISTS _sift_rows;
         EXECUTE format('CREATE TEMP TABLE _sift_rows AS SELECT to_jsonb(t) AS r FROM (%s) t', q);
 
