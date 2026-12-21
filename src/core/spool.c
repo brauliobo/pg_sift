@@ -371,6 +371,16 @@ sift_spool_skip(SiftSpool *sp, Size len)
 void
 sift_spool_seek(SiftSpool *sp, uint64 pos)
 {
+	SIFT_INVARIANT(pos <= sp->ref.len, "sift: a spool of %llu bytes sought to %llu",
+				   (unsigned long long) sp->ref.len, (unsigned long long) pos);
+	if (sp->file && pos >= sp->ref.mem)
+	{
+		SIFT_INVARIANT(BufFileSeek(sp->file, 0, (pgoff_t) (pos - sp->ref.mem), SEEK_SET) == 0,
+					   "sift: could not seek spool bytes");
+		sp->block = 0;
+		sp->pos = pos;
+		return;
+	}
 	if (pos < sp->pos)
 		sift_spool_rewind(sp);
 	sift_spool_skip(sp, pos - sp->pos);
