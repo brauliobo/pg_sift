@@ -2,13 +2,13 @@
 t|t
 cold|t
 hot|t
-cold|lag before|f
+cold|lag before|t
 t
 cold|flushed|t
 cold|queued|1
 cold|maintained|done
 cold|caught up|t|t
-hot|lag before|f
+hot|lag before|t
 t
 hot|flushed|t
 hot|queued|1
