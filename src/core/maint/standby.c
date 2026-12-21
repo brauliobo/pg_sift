@@ -60,11 +60,11 @@ standby_scan(bool sync_only, uint64 *lag_bytes, XLogRecPtr *replay_floor)
 		SpinLockRelease(&w->mutex);
 		if (!streams || (sync_only && sync_priority <= 0))
 			continue;
+		if (!sender_replays_wal(apply, received))
+			continue;
 		found = true;
 		if (lag_bytes == NULL && replay_floor == NULL)
 			return true;
-		if (!sender_replays_wal(apply, received))
-			continue;
 		floor = Min(floor, apply);
 		if (lag_bytes != NULL && !XLogRecPtrIsInvalid(apply) && apply < insert)
 			*lag_bytes = Max(*lag_bytes, insert - apply);
