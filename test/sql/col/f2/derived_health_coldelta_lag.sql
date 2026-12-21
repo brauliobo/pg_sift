@@ -126,7 +126,7 @@ SELECT 'second_append_lag',
        EXISTS (
          SELECT 1 FROM sift.health('facts_metrics_preagg')
          WHERE check_name = 'derived_lag'
-           AND severity = 'info'
+           AND severity = 'warn'
            AND detail LIKE '%' || :dg2 || ' dirty granule(s)%'
        ),
        pg_temp.check_parity(:'q_preagg');
