@@ -87,16 +87,23 @@ carry_deletes(Relation rel, uint64 part_id, SiftPart *const *src, const SiftPart
 bool
 sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDesc *const *at, int n, bool freeze)
 {
-	const uint64 gran = (uint64) sift_f2_granule_rows();
+	uint64	total_rows = 0;
+	uint64	total_granules = 0;
 
 	for (int i = 0; i < n; i++)
 	{
 		if (sift_part_section(src[i], SEC_DERIVED_LIST) != NULL)
 			return false;
-		/* Zero-copy join concatenates granules as-is; parts holding sub-granule flushes belong in a merge. */
-		if (n > 1 && src[i]->hdr.ngranules > 0 &&
-			(src[i]->hdr.ngranules == 1 ? at[i]->nrows < gran
-			 : at[i]->nrows < (uint64) (src[i]->hdr.ngranules - 1) * gran))
+		total_rows += at[i]->nrows;
+		total_granules += src[i]->hdr.ngranules;
+	}
+	/* Zero-copy join concatenates granules as-is; route to merge when sub-granule parts would inflate the granule count. */
+	if (n > 1 && total_granules > 0)
+	{
+		const uint64 gran = (uint64) sift_f2_granule_rows();
+		const uint64 packed_granules = (total_rows + gran - 1) / gran;
+
+		if (total_granules > packed_granules + 1)
 			return false;
 	}
 	return sift_parts_joinable(rel, src, n, freeze);
