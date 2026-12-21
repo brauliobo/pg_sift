@@ -39,7 +39,7 @@ sift_datebin_one(const SiftDateBin *b, int64 ts, int64 *out)
 		return SDB_TS_RANGE;
 	if (!sift_ts_finite(ts))
 	{
-		*out = ts;
+		*out = b->out_date ? (ts > 0 ? INT32_MAX : INT32_MIN) : ts;
 		return SDB_OK;
 	}
 	if (b->stride_status != SDB_OK)

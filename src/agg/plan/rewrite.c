@@ -438,7 +438,8 @@ date_trunc_date_cast_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *s
 		!((out->funcid == F_DATE_TIMESTAMPTZ && trunc->funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ && cast->funcid == F_TIMESTAMPTZ_DATE) ||
 		  (out->funcid == F_DATE_TIMESTAMP && trunc->funcid == F_DATE_TRUNC_TEXT_TIMESTAMP && cast->funcid == F_TIMESTAMP_DATE)))
 		return false;
-	if (!sift_agg_date_trunc_unit(linitial(trunc->args), &us) || (us > 0 && us < SIFT_DATEBIN_DAY))
+	if (!sift_agg_date_trunc_unit(linitial(trunc->args), &us) ||
+		us == SIFT_DATEBIN_QUARTER || (us > 0 && us < SIFT_DATEBIN_DAY))
 		return false;
 	if (!rs->column(rs->ctx, linitial(cast->args), false, src) || src->typid != DATEOID)
 		return false;
