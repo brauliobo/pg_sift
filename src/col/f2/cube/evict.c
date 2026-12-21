@@ -419,14 +419,14 @@ fit_l2(SiftScopeBuild *b, Size room)
 static inline Size
 evict_slack(Size limit)
 {
-	return Max(limit / 4, (Size) (256 * 1024));
+	return limit / 4;
 }
 
 /* The most the keys may be admitted to so that what eviction adds past it stays within room */
 static inline Size
 evict_admit(Size room)
 {
-	return Min(room / 5 * 4, room > evict_slack(0) ? room - evict_slack(0) : 0);
+	return room / 5 * 4;
 }
 
 static inline Size
