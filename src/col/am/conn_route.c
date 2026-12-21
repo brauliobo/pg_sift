@@ -46,9 +46,9 @@ sift_jrnl_covers_rows(Relation heap, Relation index)
 		!sift_col_is_index(index) || RelationGetIndexPredicate(index) != NIL || !sift_jrnl_on(index))
 		return false;
 	/* Format 2 records changes to rows with a NULL key in its row counter. */
-	if (sift_col_ops(index)->major == SIFT_FORMAT2_MAJOR)
+	if (sift_col_ops(index)->major == SIFT_FORMAT2_MAJOR || sift_col_track_ctid(index))
 		return true;
-	key = sift_col_track_ctid(index) ? index->rd_index->indkey.values[0] : sift_col_row_key_attno(index, heap);
+	key = sift_col_row_key_attno(index, heap);
 	return key > 0 && TupleDescAttr(RelationGetDescr(heap), key - 1)->attnotnull &&
 		sift_att_notnull_validated(RelationGetRelid(heap), key);
 }
