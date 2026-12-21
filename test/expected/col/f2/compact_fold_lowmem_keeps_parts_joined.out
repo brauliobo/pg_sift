@@ -67,7 +67,7 @@ SET max_parallel_maintenance_workers = 0;
 SELECT * FROM sift.maintain('facts_shat_col');
  busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
 ------+-----------+----------+--------+---------------+--------------+--------
- f    |      1000 |        0 |      0 |            90 |           79 | done
+ f    |      1000 |        0 |      0 |            90 |           64 | done
 (1 row)
 
 -- Raise maintenance_work_mem back to 64MB and run maintain twice to try to clear maint_due
@@ -76,13 +76,13 @@ VACUUM facts_shat;
 SELECT * FROM sift.maintain('facts_shat_col');
  busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
 ------+-----------+----------+--------+---------------+--------------+--------
- f    |         0 |        0 |      0 |            17 |           17 | done
+ f    |         0 |        0 |      0 |            23 |           23 | done
 (1 row)
 
 SELECT * FROM sift.maintain('facts_shat_col');
  busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
 ------+-----------+----------+--------+---------------+--------------+--------
- f    |         0 |        0 |      0 |            17 |           17 | done
+ f    |         0 |        0 |      0 |            23 |           23 | done
 (1 row)
 
 -- Verify bidirectional parity first

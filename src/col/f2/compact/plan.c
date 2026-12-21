@@ -444,12 +444,13 @@ group_joinable(const SiftCompactChain *chain, const SiftPartDesc **at, int n)
 	return ok;
 }
 
-static void
+static bool
 plan_join(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, const bool *taken, int level, bool cold, Strays *sx, uint64 budget, const EpochFilter *ef, const SiftCompactChain *chain)
 {
 	const uint64 target = sx != NULL ? budget : SIFT_COMPACT_FLOOR_BYTES;
 	const SiftPartDesc **at = palloc(Max(ef ? ef->count : nparts, 1) * sizeof(SiftPartDesc *));
 	int			n = 0;
+	bool		skipped = false;
 
 	for (int j = 0; j < (ef ? ef->count : nparts); j++)
 	{
@@ -475,11 +476,17 @@ plan_join(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *pa
 			input += next->nbytes;
 			output += part_output_bytes(next);
 		}
-		if (fit > 1 && group_joinable(chain, at + i, fit))
-			add_group(out, ngroups, cap, at + i, fit, true, sx);
+		if (fit > 1)
+		{
+			if (group_joinable(chain, at + i, fit))
+				add_group(out, ngroups, cap, at + i, fit, true, sx);
+			else
+				skipped = true;
+		}
 		i += fit;
 	}
 	pfree(at);
+	return skipped;
 }
 
 /* A part whose inserters are not frozen yet: what a bulk insert left and the horizon has passed, which a rewrite freezes at no more than its own size */
@@ -822,8 +829,9 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	{
 		int			before_join = *ngroups;
 
-		plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef, chain);
-		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
+		bool		join_skipped = plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef, chain);
+
+		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join && !join_skipped)
 			plan_l2_small(out, ngroups, cap, parts, nparts, taken, cold, at, budget, ef);
 		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join && (chain == NULL || !chain->defer_l2_tiered))
 			plan_l2_tiered(out, ngroups, cap, parts, nparts, taken, cold, at, budget, ef);
