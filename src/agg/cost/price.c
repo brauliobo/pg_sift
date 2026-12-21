@@ -193,35 +193,39 @@ sift_agg_sets_groups(const AggPlan *p, List *group_exprs, double rows, bool use_
 	if (p->spec.nsets == 0)
 	{
 		if (p->spec.nkeys == 0)
-			return 1.0;
-		return use_card ? sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, rows) :
-			estimate_num_groups(p->root, group_exprs, rows, NULL, NULL);
-	}
-	for (int s = 0; s < p->spec.nsets; s++)
-	{
-		const uint32 mask = p->spec.set_mask[s];
-		List	   *set_exprs = NIL;
-
-		if (mask == 0)
-		{
-			total += 1.0;
-			continue;
-		}
-		foreach_node(Node, expr, group_exprs)
-		{
-			if (mask & (1U << foreach_current_index(expr)))
-				set_exprs = lappend(set_exprs, expr);
-		}
-		if (set_exprs == NIL)
-			total += 1.0;
+			total = 1.0;
 		else
+			total = use_card ? sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, rows) :
+				estimate_num_groups(p->root, group_exprs, rows, NULL, NULL);
+	}
+	else
+	{
+		for (int s = 0; s < p->spec.nsets; s++)
 		{
-			total += use_card ? sift_agg_card_group_estimate(p->root, p->rel, p->index, set_exprs, rows) :
-				estimate_num_groups(p->root, set_exprs, rows, NULL, NULL);
-			list_free(set_exprs);
+			const uint32 mask = p->spec.set_mask[s];
+			List	   *set_exprs = NIL;
+
+			if (mask == 0)
+			{
+				total += 1.0;
+				continue;
+			}
+			foreach_node(Node, expr, group_exprs)
+			{
+				if (mask & (1U << foreach_current_index(expr)))
+					set_exprs = lappend(set_exprs, expr);
+			}
+			if (set_exprs == NIL)
+				total += 1.0;
+			else
+			{
+				total += use_card ? sift_agg_card_group_estimate(p->root, p->rel, p->index, set_exprs, rows) :
+					estimate_num_groups(p->root, set_exprs, rows, NULL, NULL);
+				list_free(set_exprs);
+			}
 		}
 	}
-	return total;
+	return p->spec.lock_k > 0 ? Min(total, (double) p->spec.lock_k) : total;
 }
 
 double

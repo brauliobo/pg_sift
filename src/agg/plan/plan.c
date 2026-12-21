@@ -748,6 +748,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	CustomPath *cp;
 	Cost		serial_total, passes_extra, spill;
 	double		passes = 1, need, agg_rows, held;
+	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_agg_limit_of(p->root->parse) : 0;
 	const double floor_groups = sift_agg_unnest_floor_groups(p, pg_rows),
 				input_rows = p->xseed != NULL && p->xseed->elem.semi ? pg_rows : sift_agg_unnest_rows(p, pg_rows),
 				groups = p->spec.nkeys == 0 ? Max(p->spec.nsets, 1) : floor_groups > 0 ? floor_groups * Max(p->spec.nsets, 1) :
@@ -803,7 +804,6 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.groups_est = (uint32) Min(groups, (double) INT_MAX);
 	serial_total = sift_agg_forced(cp->path.total_cost);
 	sift_agg_threads_price(p->root, p->rel, &p->spec, p->scan, groups, sift_agg_open_cost(p->root, p->rel, &p->spec, p->relid, p->is_table) + extra_startup + passes_extra + spill, &cp->path);
-	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_agg_limit_of(p->root->parse) : 0;
 	p->spec.serial_because = (num_paths != NULL || (p->spec.ext != NULL && path_avgs > 0)) ? NULL :
 		sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, p->scan, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
 							  sift_agg_outputs_as_written(p, (const Node *) having));
