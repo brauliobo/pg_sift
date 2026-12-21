@@ -262,7 +262,8 @@ partlist_unchanged(const SiftPlanPartList *old_list, const SiftPartitionEntry *o
 {
 	if (old_list->manifest_gen == new_e->manifest_gen)
 		return true;
-	return old_e->nparts == new_e->nparts &&
+	return old_e->manifest_blk == new_e->manifest_blk &&
+		old_e->nparts == new_e->nparts &&
 		old_e->total_rows == new_e->total_rows &&
 		old_e->total_dead == new_e->total_dead &&
 		old_e->total_bytes == new_e->total_bytes &&

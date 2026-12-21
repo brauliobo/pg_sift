@@ -23,6 +23,7 @@ TESTING_REGRESS += col/f2/build_stage_temp_epochs
 TESTING_REGRESS += col/f2/build_unique_stage
 TESTING_REGRESS += col/f2/bulk_extent_orphans
 TESTING_REGRESS += col/f2/cache_lifecycle
+TESTING_REGRESS += col/f2/cache_partlist_manifest_blk
 TESTING_REGRESS += col/f2/cache_pins_on_error
 TESTING_REGRESS += col/f2/cache_savepoint
 TESTING_REGRESS += col/f2/cd_folded_digest_domain
