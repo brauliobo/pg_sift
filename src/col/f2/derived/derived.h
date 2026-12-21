@@ -273,6 +273,9 @@ typedef struct SiftDerivedLedger
 	BlockNumber *blocks;
 	int         n;
 	int         nblocks;
+	int         hint_pos;
+	uint64      hint_gen;
+	bool        hint_valid;
 } SiftDerivedLedger;
 
 typedef struct SiftDerivedBuild

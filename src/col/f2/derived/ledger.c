@@ -223,19 +223,44 @@ sift_derived_get(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r)
 int
 sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen)
 {
-	sift_phase_visit(sift_resource_id(col_derived_stream, derived_lower_visits, count));
-	int lo = 0;
-	int hi = ledger->n;
+	SiftDerivedLedger *mut = (SiftDerivedLedger *) ledger;
+	int			lo = 0;
+	int			hi = ledger->n;
 	SiftDerivedRecord item;
+
+	sift_phase_visit(sift_resource_id(col_derived_stream, derived_lower_visits, count));
+	if (ledger->n == 0)
+		return 0;
+	if (ledger->hint_valid)
+	{
+		if (ledger->hint_gen == gen)
+			return ledger->hint_pos;
+		if (ledger->hint_gen < gen)
+		{
+			/* Sequential forward scan from the previous lower-bound position */
+			int			p = ledger->hint_pos;
+
+			while (p < ledger->n && sift_derived_get(ledger, p, &item)->link.src_gen < gen)
+				p++;
+			mut->hint_pos = p;
+			mut->hint_gen = gen;
+			mut->hint_valid = true;
+			return p;
+		}
+		hi = ledger->hint_pos;
+	}
 	while (lo < hi)
 	{
-		int mid = lo + (hi - lo) / 2;
+		int			mid = lo + (hi - lo) / 2;
 
 		if (sift_derived_get(ledger, mid, &item)->link.src_gen < gen)
 			lo = mid + 1;
 		else
 			hi = mid;
 	}
+	mut->hint_pos = lo;
+	mut->hint_gen = gen;
+	mut->hint_valid = true;
 	return lo;
 }
 
