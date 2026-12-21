@@ -888,6 +888,28 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 				}
 			}
 			index = index_open(ix->indexoid, AccessShareLock);
+			if (!sift_agg_force)
+			{
+				const SiftPreaggIndexSpec *definition = NULL;
+
+				if (sift_agg_derived_preagg_lookup_ready(heap, index, base, &definition) &&
+					sift_preagg_plan_is_month_only(definition))
+				{
+					Relation	base_idx = spec->is_table ? NULL : base;
+					double		full_days = 0.0,
+								window_days = 0.0,
+								span_days = 0.0;
+
+					if (sift_agg_spec_range_days(heap, base_idx, spec, &full_days, &window_days, &span_days) &&
+						window_days > 0.0 && full_days <= 0.0)
+					{
+						MemoryContextSwitchTo(old_cx);
+						sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_COST, pc->relname, false);
+						index_close(index, AccessShareLock);
+						continue;
+					}
+				}
+			}
 			probe.derived_preagg = ix->indexoid;
 			probe.derived_quals_implied = ix->indpred != NIL && predicate_implied_by(clauses, pc->indpred, false);
 			cost = elem_unnest
