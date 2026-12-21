@@ -164,6 +164,7 @@ SELECT 'stale chunk move releases memory', pg_temp.scope_stale_chunk_move('bridg
 CREATE TABLE orders (entity_id int, group_id int, PRIMARY KEY (entity_id, group_id));
 INSERT INTO orders VALUES (1, 1);
 CREATE TABLE events (entity_id int, event_date date, amount int) USING sift_table;
+SELECT sift.table_set_option('events', 'time_slice', 'off') \g /dev/null
 INSERT INTO events SELECT 1, date '2025-01-01' + i, i FROM generate_series(1, 6000) i;
 VACUUM (FREEZE, ANALYZE) events;
 CREATE INDEX events_scope ON events USING sift_scope (entity_id, event_date)
@@ -184,6 +185,7 @@ SELECT sift._test_f2_reclaim('events') \g /dev/null
 SELECT 'table scope blocks reclaimed', pending_blocks = 0 FROM sift.space('events');
 
 CREATE TABLE event_log (LIKE events) USING sift_table;
+SELECT sift.table_set_option('event_log', 'time_slice', 'off') \g /dev/null
 INSERT INTO event_log SELECT 1, date '2025-01-01' + i, i FROM generate_series(1, 6000) i;
 VACUUM (FREEZE, ANALYZE) event_log;
 CREATE INDEX event_log_scope ON event_log USING sift_scope (entity_id, event_date)
