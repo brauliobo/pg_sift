@@ -117,8 +117,8 @@ FROM dblink('cold2', 'SELECT pages, records, skipped FROM public.pj_work()')
 SELECT dblink_disconnect('cold2');
 
 -- 6. VACUUM rewrite of pair journal preserves durable directory and passes sift.check
-VACUUM dim_pairs;
 INSERT INTO dim_pairs SELECT i, 7 FROM generate_series(7000, 8200) i;
+VACUUM dim_pairs;
 SELECT dblink_connect('cold3', format('dbname=%L user=%L port=%L host=%L',
 	current_database(), current_user, current_setting('port'),
 	split_part(current_setting('unix_socket_directories'), ',', 1)));
