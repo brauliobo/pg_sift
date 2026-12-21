@@ -289,7 +289,7 @@ agg/group/dist_dict.c	allocate*2	pairs_of
 agg/group/dist_dict.c	loop	group_dist_dict_pairs_free group_dist_dict_rows pairs_seen
 agg/group/dist_tiered.c	allocate*3	ensure_fused_arrays ensure_tiered_arrays
 agg/group/dist_tiered.c	allocate*4 loop*4	group_dist_fused_init
-agg/group/dist_tiered.c	loop	fallback_rows_to_dist fused_emit_mask_to_dist fused_finish_cb fused_flush_cb fused_flush_tile fused_multi_plain group_dist_fused_single group_dist_gflat_free group_dist_tiered_rows group_dist_unfuse row_arm_mask
+agg/group/dist_tiered.c	loop	fallback_rows_to_dist fused_emit_mask_to_dist fused_finish_cb fused_flush_cb fused_flush_tile fused_multi_plain group_dist_fused_single group_dist_gflat_free group_dist_tiered_rows row_arm_mask
 agg/group/dist_tiered.c	loop*2	fused_multi_group group_dist_flush_set group_dist_fused_group_arms group_dist_tiered_live_bytes
 agg/group/dist_tiered.c	loop*3	group_dist_tiered_finish group_dist_tiered_free_set
 agg/group/ext.c	allocate*2	sift_tarena_resize
