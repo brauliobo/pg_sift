@@ -861,7 +861,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 	if (!ConditionalLockRelationOid(indexoid, ShareUpdateExclusiveLock)) { table_close(heap, AccessShareLock); return SIFT_MSTEP_BUSY; }
 	index = try_index_open(indexoid, NoLock);
 	if (index == NULL || !sift_am_oid_is_derived(index->rd_rel->relam) || !index->rd_index->indisvalid ||
-		(res == NULL && sift_worker_in_queue() && !sift_maint_worker_options(index)))
+		(res == NULL && sift_worker_in_queue() &&
+		 (!sift_maint_worker_options(index) || !sift_derived_allows_async_refresh(index))))
 	{
 		if (index != NULL) index_close(index, ShareUpdateExclusiveLock);
 		else UnlockRelationOid(indexoid, ShareUpdateExclusiveLock);
