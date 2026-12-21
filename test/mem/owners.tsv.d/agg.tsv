@@ -65,7 +65,7 @@ agg/dictseen.c	allocate*2	run_room
 agg/dictseen.c	allocate*2 loop	seen_add
 agg/dictseen.c	loop	seen_emit sift_dictseen_part
 agg/dictseen.c	loop*2	fold_part sift_dictseen_batch
-agg/dim_cache.c	allocate	add_stamp multi_try sift_dimcache_ent_new sift_dimcache_ent_pin sift_dimcache_find sift_dimcache_keep sift_dimcache_try
+agg/dim_cache.c	allocate	add_stamp multi_try sift_dimcache_ent_pin sift_dimcache_find sift_dimcache_keep sift_dimcache_try
 agg/dim_cache.c	loop*2	identity
 agg/dim_cache_keyed.c	allocate	keyed_open keyed_probe sift_dimcache_keyed_open
 agg/dim_cache_keyed.c	allocate loop	flat_tuple
@@ -932,7 +932,6 @@ agg/plan/topn_rows.c	loop*9	rows_scan_target
 agg/plan/union_buckets.c	allocate loop*3	rewrite_union_buckets
 agg/plan/union_buckets.c	allocate*2 loop*3	classify_columns
 agg/plan/union_buckets.c	allocate*3 loop*2	build_key_filter
-agg/plan/union_buckets.c	callback	const_datum_hash const_datum_match
 agg/plan/union_buckets.c	loop	matching_base_rel null_on_empty_agg
 agg/plan/union_buckets.c	loop*3	extract_key_quals
 agg/plan/union_collapse.c	allocate loop*2	shifted_column
@@ -940,7 +939,6 @@ agg/plan/union_collapse.c	allocate*3 loop*6	collapse_union
 agg/plan/union_collapse.c	loop	matching_inputs values_column
 agg/plan/union_collapse.c	loop*2	branch_case common_quals merge_column
 agg/plan/union_partial.c	allocate	discriminates
-agg/plan/union_partial.c	callback	const_hash
 agg/plan/union_partial.c	loop	columns_alike
 agg/plan_id.c	loop	sift_is_scope_scan
 agg/qual/bqual.c	allocate*2	push_step push_text
@@ -1085,7 +1083,7 @@ agg/spec_pack.c	allocate*8 loop*9	sift_agg_spec_unpack
 agg/spec_pack.c	loop	pack_delimiters pack_elem source_pgexpr unpack_elem
 agg/spec_pack.c	loop*3	sift_agg_ext_resolve
 agg/spec_pack.c	loop*6	spec_cols
-agg/spec_pack.c	loop*8	sift_agg_ext_pack sift_agg_ext_unpack
+agg/spec_pack.c	loop*8	sift_agg_ext_pack
 agg/spill.c	allocate	sift_spill_put
 agg/spill.c	allocate read*4	sift_spill_get
 agg/spill.c	allocate*4	sift_spill_create
@@ -1239,7 +1237,6 @@ agg/two/exec.c	allocate*7 loop*6	two_run_preagg
 agg/two/exec.c	callback	two_end two_exec two_explain two_rescan two_shutdown
 agg/two/exec.c	loop	preagg_arm_plan run_preagg_arm two_next two_reset
 agg/two/exec.c	loop*2	sift_two_drain_inner_group
-agg/two/exec_cohort.c	allocate*8 loop*13	sift_two_run_preagg_cohorts
 agg/two/exec_cohort.c	loop	sift_two_arm_star_open
 agg/two/exec_cohort.c	loop*2	cohort_star_shareable
 agg/two/exec_join.c	allocate loop*3	sift_two_partition_cohorts
