@@ -147,4 +147,5 @@ BEGIN
     RAISE NOTICE 'single star build ok';
 END $$;
 
+DROP TABLE facts, mem1 CASCADE;
 DROP EXTENSION pg_sift;
