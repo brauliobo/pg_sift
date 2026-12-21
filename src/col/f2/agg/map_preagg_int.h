@@ -436,6 +436,28 @@ extern void sift_agg_map_fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDes
 									const SiftPreaggGran *gran, const MapCellPlan *plan);
 extern const MapKmapOps sift_agg_map_kmap_ops;
 
+static inline bool
+map_bind_dist_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+					  const SiftPreaggCubeDesc *cd, const SiftAggXElem *e,
+					  int fclause, uint8 dist_mode, int *nn_meas_out)
+{
+	const int	nn_slot = sift_agg_dist_notnull_elem(m->spec, fclause);
+
+	if (nn_slot < 0)
+		return true;
+	const int	nn_leaf = sift_f2_offer_leaf(o, e->col_leaf[nn_slot]);
+
+	/* A binned measure column already partitions NULL vs non-NULL in the cube's bin cells. */
+	if (cd->bin_meas > 0 && cd->meas_leaf[cd->bin_meas - 1] == nn_leaf)
+		return true;
+	const int	mi = sift_agg_preagg_find_meas(cd, nn_leaf);
+
+	if (dist_mode != DIST_SRC_DIM || mi < 0)
+		return false;
+	*nn_meas_out = mi;
+	return true;
+}
+
 extern bool sift_agg_map_month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out);
 
 #endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_INT_H */

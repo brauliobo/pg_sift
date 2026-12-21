@@ -85,19 +85,9 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 				return false;
 			pb->meas[j] = MAP_DIST_ONLY;
 			pb->dist_str[j] = is_str;
-			if (a->fclause > 0)
-			{
-				const int	nn_slot = sift_agg_dist_notnull_elem(m->spec, a->fclause);
-
-				if (nn_slot >= 0)
-				{
-					const int	mi = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[nn_slot]));
-
-					if (pb->dist_mode[j] != DIST_SRC_DIM || mi < 0)
-						return false;
-					pb->dist_nn_meas[j] = mi;
-				}
-			}
+			if (a->fclause > 0 &&
+				!map_bind_dist_notnull(m, o, cd, e, a->fclause, pb->dist_mode[j], &pb->dist_nn_meas[j]))
+				return false;
 			pb->has_dist = true;
 		}
 		else if (d >= 0)
