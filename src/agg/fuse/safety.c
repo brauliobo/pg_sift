@@ -390,7 +390,13 @@ sift_agg_fuse_probe_spec_may_raise(const SiftAggSpec *spec, const SiftAggScanSrc
 	for (int c = 0; c < x->nrcol; c++)
 		if (!col_cast_ok(&x->rcol[c], &f8_paths) || f8_paths != NULL)
 			return (bms_free(f8_paths), true);
-	return x->unnest && !probe_recordset_safe(spec, fact);
+	if (x->unnest &&
+		!((spec->fuse_paths_flags & SIFT_FUSE_PATHS_DONE) != 0 &&
+		  (spec->fuse_paths_flags & SIFT_FUSE_PATHS_EXACT_OK) != 0 &&
+		  (spec->fuse_paths_flags & (SIFT_FUSE_PATHS_FAIL | SIFT_FUSE_PATHS_UNNEST_RAISE)) == 0) &&
+		!probe_recordset_safe(spec, fact))
+		return true;
+	return false;
 }
 
 static void
