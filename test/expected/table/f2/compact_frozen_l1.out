@@ -13,6 +13,12 @@ CREATE TABLE facts_l1_strand (
     val int NOT NULL,
     t1 text NOT NULL
 ) USING sift_table WITH (autovacuum_enabled = off);
+SELECT sift.table_set_option('facts_l1_strand', 'time_slice', '1 day') IS NOT NULL;
+ ?column? 
+----------
+ t
+(1 row)
+
 INSERT INTO facts_l1_strand SELECT  0*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (i || ' minutes')::interval, i, repeat(md5(( 0*500 + i)::text), 4) FROM generate_series(1, 500) i;
 SELECT busy, status FROM sift.maintain('facts_l1_strand');
  busy | status 
