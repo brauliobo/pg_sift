@@ -16,6 +16,39 @@
 #include "col/f2/store/schema.h"
 #include "core/memtrack.h"
 
+static bool
+patch_cd_section(Relation index, const SiftPreaggIndexSpec *spec,
+				 const void *in_data, uint64 in_len, uint32 ngranules,
+				 bool by_granule, uint64 src_gen, uint32 gran_hi,
+				 const SiftCorrRowBuf *corr, void **out_data, uint64 *out_len)
+{
+	if (corr->ncorrs > 0)
+	{
+		SiftTransformPreaggCorrs corrs = {
+			.complete = true,
+			.ncorrs = corr->ncorrs,
+			.corrs = corr->corrs,
+			.payload = corr->payload,
+			.payload_bytes = corr->payload_len
+		};
+		SiftPreaggCorrFilter flt = {
+			.src_gen = src_gen,
+			.gran_lo = 0,
+			.gran_hi = gran_hi,
+			.out_base = 0,
+			.apply_dv = false,
+			.apply_cd = true,
+			.reject_dv = false
+		};
+
+		return sift_preagg_apply_corrections(index, spec, in_data, in_len, NULL, spec->plan.ncols,
+											 ngranules, by_granule, &corrs, &flt, 1, out_data, out_len);
+	}
+	*out_data = (void *) in_data;
+	*out_len = in_len;
+	return true;
+}
+
 bool
 sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBase *base,
 							  const SiftPreaggIndexSpec *spec, const SiftPartDesc *part,
@@ -45,9 +78,13 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 	const void *pa_data;
 	uint64		old_dv_len = 0;
 	const void *old_dv_data = NULL;
+	uint64		rollup_len = 0;
+	const void *rollup_data = NULL;
+	void	   *rollup_out = NULL;
+	uint64		rollup_out_len = 0;
 	void	   *out_data = NULL;
 	uint64		out_len = 0;
-	SiftSecInput sections[3];
+	SiftSecInput sections[4];
 	int			nsections = 0;
 	bool		ok = false;
 
@@ -138,36 +175,22 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 	pa_data = sift_part_read_section(index, old_part, SEC_PREAGG, &pa_len);
 	if (pa_data == NULL || pa_len == 0)
 		goto cleanup;
-	if (corr.ncorrs > 0)
-	{
-		SiftTransformPreaggCorrs corrs = {
-			.complete = true,
-			.ncorrs = corr.ncorrs,
-			.corrs = corr.corrs,
-			.payload = corr.payload,
-			.payload_bytes = corr.payload_len
-		};
-		SiftPreaggCorrFilter flt = {
-			.src_gen = part->part_gen,
-			.gran_lo = 0,
-			.gran_hi = bpart->hdr.ngranules,
-			.out_base = 0,
-			.apply_dv = false,
-			.apply_cd = true,
-			.reject_dv = false
-		};
-
-		if (!sift_preagg_apply_corrections(index, spec, pa_data, pa_len, NULL, spec->plan.ncols,
-										   1, false, &corrs, &flt, 1, &out_data, &out_len))
-			goto cleanup;
-	}
-	else
-	{
-		out_data = (void *) pa_data;
-		out_len = pa_len;
-	}
+	if (!patch_cd_section(index, spec, pa_data, pa_len, 1, false,
+						  part->part_gen, bpart->hdr.ngranules, &corr, &out_data, &out_len))
+		goto cleanup;
 	sections[0] = (SiftSecInput) {.tag = SEC_PREAGG, .data = out_data, .len = out_len};
 	nsections = 1;
+	if (bpart->hdr.ngranules > 1 && (old->link.flags & SIFT_DERIVED_PART_PARTIALS) != 0)
+	{
+		rollup_data = sift_part_read_section(index, old_part, SEC_PREAGG_ROLLUP, &rollup_len);
+		if (rollup_data == NULL || rollup_len == 0)
+			goto cleanup;
+		if (!patch_cd_section(index, spec, rollup_data, rollup_len, bpart->hdr.ngranules, true,
+							  part->part_gen, bpart->hdr.ngranules, &corr, &rollup_out, &rollup_out_len))
+			goto cleanup;
+		SIFT_INVARIANT(nsections < lengthof(sections), "append rollup partials to folded preagg sections");
+		sections[nsections++] = (SiftSecInput) {.tag = SEC_PREAGG_ROLLUP, .data = rollup_out, .len = rollup_out_len};
+	}
 	if (has_dv)
 	{
 		old_dv_data = sift_part_read_section(index, old_part, SEC_DELVEC, &old_dv_len);
@@ -179,7 +202,8 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 	}
 	{
 		SiftDerivedRecord record = {.link = {.src_gen = part->part_gen, .src_ndead = cur_ndead,
-			.src_dv_gen = cur_dv_gen, .flags = 0}};
+			.src_dv_gen = cur_dv_gen,
+			.flags = rollup_out != NULL ? SIFT_DERIVED_PART_PARTIALS : 0}};
 		uint64		cd_len = 0;
 		bool		has_cd = false;
 		void	   *cd_data = sift_preagg_cd_serialize(cd_digests, dv, cur_dv_gen,

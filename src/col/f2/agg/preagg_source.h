@@ -201,15 +201,16 @@ sift_preagg_record_unit(const SiftPreaggStored *stored, const SiftDerivedRecord 
 }
 
 /*
- * A part whose deletions moved past its stored root answers its unchanged granules from the per-granule partials
- * stored beside the root; a current root is read whole.
+ * Per-granule partials beside a whole-part root answer an offered granule when the record carries
+ * per-granule partials and granule state matching the offer: either deletions moved past the
+ * stored root or the record carries per-granule col_delta state.
  */
 static inline bool
 sift_preagg_offer_reads_partials(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
 {
 	return o->gd != NULL && (record->link.flags & SIFT_DERIVED_PART_PARTIALS) &&
 		sift_preagg_record_unit(stored, record, o->desc) == SIFT_PREAGG_UNIT_WHOLE_PART &&
-		!sift_preagg_dv_current(record, o->desc);
+		(!sift_preagg_dv_current(record, o->desc) || (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0);
 }
 
 static inline bool
