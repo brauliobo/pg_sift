@@ -184,6 +184,8 @@ typedef struct ProjWriter
 	int			runs_cap;
 	bool        where_exc;
 	uint64      budget;
+	SiftPartRowsWriter *part_writer;
+	uint64      part_gen;
 } ProjWriter;
 
 static void
@@ -340,22 +342,25 @@ flush_rows(ProjWriter *w)
 	const SiftPartSpec *spec = &w->layout->spec;
 	MemoryContext write_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift projection write");
 	MemoryContext old = MemoryContextSwitchTo(write_cx);
-	uint64		gen = sift_manifest_new_gen(w->index, 1);
 	SiftCompressTier tier = w->source->level >= SIFT_MAX_PART_LEVEL ? SIFT_TIER_COLD_L2 : SIFT_TIER_WARM_L1;
 	SiftColIn   in[SIFT_PROJ_LAYOUT_MAX];
 	SiftRows    rows;
-	SiftDerivedRecord record = {.link = {.src_gen = w->source->part_gen,.derived_gen = gen,
-		.src_dv_gen = w->source->dv_blk != InvalidBlockNumber ? w->source->dv_gen : 0,.src_ndead = w->source->ndead}};
 
+	if (w->part_writer == NULL)
+	{
+		MemoryContext outer = MemoryContextSwitchTo(old);
+
+		w->part_gen = sift_manifest_new_gen(w->index, 1);
+		w->part_writer = sift_part_rows_writer_open(w->index, SIFT_PROJ_PART_ID, w->part_gen, w->source->level, tier);
+		MemoryContextSwitchTo(outer);
+	}
 	sift_rowbuf_sort(w->rows, spec);
 	(void) sift_rowbuf_cluster(w->rows, spec, tier);
 	rows = sift_rowbuf_rows(w->rows, in, spec);
 	rows.bulk_tail = true;
-	record.part = sift_part_write_rows(w->index, SIFT_PROJ_PART_ID, gen, w->source->level, tier, &rows);
+	sift_part_rows_writer_append(w->part_writer, &rows);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(write_cx);
-	sift_uncommitted_guard_track_part(&w->build->guard, &record.part, SIFT_PROJ_PART_ID);
-	sift_spool_write(w->links, &record, sizeof(record));
 	sift_rowbuf_free(w->rows);
 	w->rows = sift_rowbuf_new(spec);
 	sift_mem_release_os(w->budget);
@@ -452,6 +457,16 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	}
 	if (w.rows->n > 0)
 		flush_rows(&w);
+	if (w.part_writer != NULL)
+	{
+		SiftDerivedRecord record = {.link = {.src_gen = w.source->part_gen,.derived_gen = w.part_gen,
+			.src_dv_gen = w.source->dv_blk != InvalidBlockNumber ? w.source->dv_gen : 0,.src_ndead = w.source->ndead}};
+
+		record.part = sift_part_rows_writer_close(w.part_writer);
+		w.part_writer = NULL;
+		sift_uncommitted_guard_track_part(&w.build->guard, &record.part, SIFT_PROJ_PART_ID);
+		sift_spool_write(w.links, &record, sizeof(record));
+	}
 	if (sift_spool_len(w.links) == 0)
 		sift_derived_append(build, &(SiftDerivedRecord) {.link = {.src_gen = part->part_gen,
 			.src_dv_gen = source.dv_blk != InvalidBlockNumber ? source.dv_gen : 0,.src_ndead = source.ndead,

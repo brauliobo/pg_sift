@@ -673,6 +673,12 @@ extern void sift_row_elems_fit(uint64 n);
 /* Writes a part of format major 2 from the rows: granules, directory, TID index, zones and (unless every row is frozen) the version vectors; the descriptor for the manifest */
 extern SiftPartDesc sift_part_write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows);
 
+/* Streaming batch writer for a single format major 2 part. */
+typedef struct SiftPartRowsWriter SiftPartRowsWriter;
+extern SiftPartRowsWriter *sift_part_rows_writer_open(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier);
+extern void sift_part_rows_writer_append(SiftPartRowsWriter *w, const SiftRows *rows);
+extern SiftPartDesc sift_part_rows_writer_close(SiftPartRowsWriter *w);
+
 /* The same part of level 0 and generation 0 made in memory and written nowhere: what a standby reads the rows of a micro-slab from (col/f2/slab_view.c) */
 extern SiftPart *sift_part_rows_in_memory(Relation rel, uint32 part_id, SiftCompressTier tier, const SiftRows *rows, SiftPartDesc *d);
 

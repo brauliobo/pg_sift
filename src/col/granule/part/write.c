@@ -9,6 +9,7 @@
 
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
+#include "col/granule/part/write_stream.h"
 #include "col/granule/part/vers_codec.h"
 #include "col/granule/int.h"
 #include "col/granule/part/range_zone.h"
@@ -170,17 +171,6 @@ sift_rows_granule_len(const SiftRows *rows, int from)
 	return to - from;
 }
 
-/* The slice of the granule of rows [from, from + cnt) of column c: a column of elements starts at the first element of those rows */
-static SiftColIn
-granule_slice(const SiftRows *rows, int c, int from, const SiftDictEnc *dict)
-{
-	SiftColIn   col = rows->cols[c];
-
-	if (col.dcode == NULL && col.pdict == NULL && dict != NULL && dict->row_codes != NULL)
-		col.dcode = dict->row_codes;
-	return sift_colin_slice(&col, col.group1 > 0 ? (int) rows->cols[col.group1 - 1].eoff[from] : from);
-}
-
 /* The values a slice holds: the rows of the granule, or the elements of the arrays of its rows */
 static int
 slice_len(const SiftColIn *gcols, int c, int cnt)
@@ -311,8 +301,8 @@ put_dicts(const SiftRows *rows, SiftCompressTier tier, SiftDictEnc **dicts, cons
 }
 
 /* The bytes of the data of the part that compress: all of it but the fixed 16 bytes of the uuids, which no codec shrinks */
-static uint64
-part_compressible_bytes(const SiftRows *rows, uint64 data_bytes)
+uint64
+sift_part_compressible_bytes(const SiftRows *rows, uint64 data_bytes)
 {
 	uint64		raw = 0;
 
@@ -573,386 +563,51 @@ part_promos(const SiftRows *rows, SiftDictEnc **dicts, int *npromo)
 	return pm;
 }
 
-/* The rows of a sift_table that has an index are read by address (an index fetch); the rows of a table that has none, and those of an index, never are */
-static bool
-indexed_table(Relation rel, const SiftRows *rows)
-{
-	return rows->ncol_ids > 0 && rel->rd_rel->relkind != RELKIND_INDEX && rel->rd_rel->relhasindex;
-}
-
-static bool
-source_granules_match(const SiftRows *rows, const int *start, int ng)
-{
-	sift_phase_visit(sift_resource_id(col_derived_lineage, source_granules_match_visits, count));
-	int g = 0;
-
-	if (!rows->source_order)
-		return false;
-	for (int i = 0; i < rows->nsource_gens; i++)
-	{
-		const SiftGranuleSource *source = &rows->sources[i];
-
-		for (uint32 j = 0; j < source->count; j++, g++)
-			if (g >= ng || start[g + 1] - start[g] != source->rows[j])
-				return false;
-	}
-	return g == ng;
-}
-
 /* The part of rows, written; with memory, kept in memory instead and written nowhere */
 static SiftPartDesc
 write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows, SiftPart **memory)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, write_rows_visits, count));
-	int			n = rows->nrows,
-				ng = 0,
-				nc = rows->ncols;
-	int		   *gstart;
-	SiftPartBuf gdata = {0},
-				granule = {0},
-				range_zones = {0},
-				tstride = {0},
-				excs = {0},
-				dictsec = {0},
-				vers = {0};
-	StringInfoData schema;
-	SiftGranuleDesc *dir;
-	SiftTidIndexEntry *tix;
-	uint32	   *tid_end;
-	SiftZone   *zones;
-	SiftColIn  *gcols = palloc(Max(nc, 1) * sizeof(SiftColIn));
+	int			n = rows->nrows;
+	int			ng = 0;
+	int			nc = rows->ncols;
+	SiftPartRowsWriter *w;
+	MemoryContext old;
 	bool		summarize;
 	SiftPreaggPlan pa_plan;
-	SiftPreaggBuild *pa = NULL;
-	SiftSecInput secs[27];
-	SiftDerivedListBuild *dl = NULL;
-	const Oid  *range_types = sift_range_zone_types(rel, rows);
-	uint32	   *tstride_off;
-	int			nsec = 0;
-	SiftPartIn in = {0};
-	SiftPartDesc d;
-	uint8		kmin[SIFT_BOUND_BYTES],
-				kmax[SIFT_BOUND_BYTES];
-	SiftDictEnc **dicts = NULL;
-	StringInfoData pointsec,
-				rpacksec;
-	SiftPartBuf skipsec = {0};
-	int64		tmin[SIFT_MANIFEST_TIME_COLS] = {0},
-				tmax[SIFT_MANIFEST_TIME_COLS] = {0};
-	SiftColPromo *promos = NULL;
-	SiftGranuleSummaryState sum = {.pmin = InvalidFullTransactionId,.pmax = InvalidFullTransactionId,
-		.range_zones = &range_zones,.tstride = &tstride,.excs = &excs,.vers = &vers};
-	void	   *marks,
-			   *statsec;
-	char	   *tidhash = NULL;
-	uint64		tidhash_len,
-				marks_len,
-				stats_len;
-	SiftAuxBudget aux;
-	bool		stats_in,
-				has_tid_hash,
-				has_row_pack;
-	int			npromo = 0;
-	SiftPartCodecs *codecs = NULL;
-	MemoryContext granule_cx;
 
 	if (n < 1)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a part holds at least one row")));
-	/* check-memory: allow one offset per row of the part */
-	gstart = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) n + 1) * sizeof(int));
+	w = sift_part_rows_writer_open(rel, part_id, part_gen, level, tier);
+	old = MemoryContextSwitchTo(w->cx);
+	w->single_rows = rows;
+	w->single_memory = memory;
+	w->gstart = MemoryContextAllocHuge(w->cx, ((Size) n + 1) * sizeof(int));
 	for (int from = 0; from < n; ng++)
 	{
-		gstart[ng] = from;
+		w->gstart[ng] = from;
 		from += sift_rows_granule_len(rows, from);
 	}
-	gstart[ng] = n;
+	w->gstart[ng] = n;
 	summarize = level > 0 && !(rows->defer_preagg && ng < 16);
-	/* check-memory: allow one entry per granule of the part */
-	dir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftGranuleDesc));
-	/* check-memory: allow one entry per granule of the part */
-	tix = MemoryContextAllocExtended(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(SiftTidIndexEntry), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-	/* check-memory: allow one entry per granule of the part */
-	tid_end = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(ng, 1) * sizeof(uint32));
-	/* check-memory: allow per-(column, granule) zones of one part */
-	zones = MemoryContextAllocExtended(CurrentMemoryContext, sift_part_zones_bytes(nc, (uint32) ng), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-	/* check-memory: allow one entry per granule of the part */
-	tstride_off = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) (uint32) ng + 1) * sizeof(uint32));
-	initStringInfo(&schema);
 	if (SIFT_TIER_IS_COLD(tier))
 	{
-		dicts = part_dict_encs(rows);
-		promos = part_promos(rows, dicts, &npromo);
-		codecs = sift_part_codecs_train(rows, tier, (SiftDictEnc *const *) dicts, promos, rows->adopt_dicts);
-		if (dicts != NULL || codecs->nentries > 0)
-			put_dicts(rows, tier, dicts, codecs, &dictsec);
+		w->dicts = part_dict_encs(rows);
+		w->promos = part_promos(rows, w->dicts, &w->npromo);
+		w->codecs = sift_part_codecs_train(rows, tier, (SiftDictEnc *const *) w->dicts, w->promos, rows->adopt_dicts);
+		if (w->dicts != NULL || w->codecs->nentries > 0)
+			put_dicts(rows, tier, w->dicts, w->codecs, &w->dictsec);
 	}
 	if (summarize && memory == NULL)
-		dl = sift_derived_list_begin(rel, nc, rows->preagg_decl, rows->derived, NULL, rows);
-	if (summarize && rows->preagg && sift_preagg_v2_plan(rows, (const SiftDictEnc *const *) dicts, gstart, ng, &pa_plan))
+		w->dl = sift_derived_list_begin(rel, nc, rows->preagg_decl, rows->derived, NULL, rows);
+	if (summarize && rows->preagg && sift_preagg_v2_plan(rows, (const SiftDictEnc *const *) w->dicts, w->gstart, ng, &pa_plan))
 	{
 		pa_plan.extrema_counts = sift_col_meta_preagg_extrema(rel);
-		pa = sift_preagg_v2_begin(&pa_plan, ng, rows->preagg_share != NULL ? &rows->preagg_share->budget : NULL);
+		w->pa = sift_preagg_v2_begin(&pa_plan, ng, rows->preagg_share != NULL ? &rows->preagg_share->budget : NULL);
 	}
-	sum.col_stats = sift_col_stats_begin((uint16) nc);
-#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
-	if (rel != NULL && memory == NULL && sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_4 && n >= 64)
-		sum.mstats = sift_mstats_begin((uint16) nc);
-	if (rel == NULL || sift_part_write_version(rel, 0) >= SIFT_PARTHDR_VERSION_2_3)
-#endif
-		sum.agg_totals = sift_part_agg_totals_begin(nc, rows->cols, (uint32) ng);
-	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift part granule encode");
-	for (int g = 0; g < ng; g++)
-	{
-		int			from = gstart[g],
-					cnt = gstart[g + 1] - from;
-		uint64		gran_len;
-		SiftGranuleIn gi = {.nrows = cnt,.ncols = nc,.tid = rows->tid + from,.cols = gcols,.row_base = from,.compress_alg = rows->compress_alg,.tier = tier,
-			.dicts = (const SiftDictEnc *const *) dicts,.part_fsst = codecs != NULL ? (const SiftFsst *const *) codecs->fsst : NULL,.part_cdict = codecs != NULL ? codecs->cdict : NULL,
-			.framed = rows->ncol_ids > 0 && SIFT_TIER_IS_COLD(tier)};
-
-		CHECK_FOR_INTERRUPTS();
-		for (int c = 0; c < nc; c++)
-		{
-			gcols[c] = granule_slice(rows, c, from, dicts != NULL ? dicts[c] : NULL);
-			gcols[c].promo = promos != NULL && promos[c].kind != SIFT_PROMO_NONE ? &promos[c] : NULL;
-		}
-		sift_granule_xid_bounds(rows->xmin + from, cnt, &gi);
-		/* MEM[MEM-COL-12]: codec write scratch ctx (the chunk bodies and candidates of a granule are reset with it) */
-		{
-			MemoryContext old = MemoryContextSwitchTo(granule_cx);
-
-			sift_part_buf_reset(&granule);
-			dir[g] = sift_granule_encode_buf(&granule, &gi);
-			MemoryContextSwitchTo(old);
-		}
-		gran_len = granule.len;
-		dir[g].data_off = gdata.len;
-		sift_part_buf_append(&gdata, granule.data, gran_len);
-		if (pa != NULL)
-		{
-#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
-			sift_maint_stage(SIFT_PHASE_PREAGG, g, ng);
-#endif
-			dir[g].flags |= SIFT_GDESC_HAS_PREAGG | (sift_preagg_v2_add_granule(pa, g, gcols, cnt, (const SiftDictEnc *const *) dicts, gran_len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
-		}
-		MemoryContextReset(granule_cx);
-		granule = (SiftPartBuf) {0};
-		if (dl != NULL)
-		{
-#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
-			sift_maint_stage(SIFT_PHASE_LOOKUP, g, ng);
-#endif
-			sift_derived_list_add(dl, g, gcols, cnt, (const SiftDictEnc *const *) dicts, gran_len, NULL);
-		}
-#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
-		sift_maint_stage(SIFT_PHASE_WRITE, g + 1, ng);
-#endif
-		sift_granule_summarize((uint32) g, cnt, nc, &gi, gcols, gdata.data + dir[g].data_off,
-							   &dir[g], &tix[g], &tid_end[g], &zones[g], (Size) ng,
-							   range_types, rows->time_col, &tstride_off[g],
-							   rows->xmin + from, rows->cmin + from,
-							   (const SiftDictEnc *const *) dicts, &sum);
-	}
-	MemoryContextDelete(granule_cx);
-	if (rows->keys == NULL)
-	{
-		memcpy(kmin, rows->key_lo, SIFT_BOUND_BYTES);
-		memcpy(kmax, rows->key_hi, SIFT_BOUND_BYTES);
-	}
-	else
-	{
-		memset(kmin, 0xFF, sizeof(kmin));
-		memset(kmax, 0, sizeof(kmax));
-		for (int r = 0; r < n; r++)
-		{
-			if (memcmp(rows->keys[r], kmin, SIFT_BOUND_BYTES) < 0)
-				memcpy(kmin, rows->keys[r], SIFT_BOUND_BYTES);
-			if (memcmp(rows->keys[r], kmax, SIFT_BOUND_BYTES) > 0)
-				memcpy(kmax, rows->keys[r], SIFT_BOUND_BYTES);
-		}
-	}
-
-	sift_part_encode_schema(&schema, nc, rows->cols, NULL, rows->sort_cols, rows->sort_flags, rows->nsort,
-							promos, npromo, rows->col_ids, rows->ncol_ids, rows->defaults_len > 0, rows->defaults_stamp);
-	sift_part_add_section(secs, &nsec, SEC_SCHEMA, SIFT_SEC_FLAG_REQUIRED, schema.data, schema.len, false);
-	if (rows->defaults_len > 0)
-		sift_part_add_section(secs, &nsec, SEC_SCHEMA_DEFAULTS, 0, rows->defaults, rows->defaults_len, false);
-	sift_part_add_section(secs, &nsec, SEC_GRANULE_DIR, SIFT_SEC_FLAG_REQUIRED, dir, (uint64) ng * sizeof(SiftGranuleDesc), false);
-	sift_part_add_section(secs, &nsec, SEC_GRANULES, SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_NO_CRC, gdata.data, gdata.len, false);
-	if (dictsec.len > 0)
-		sift_part_add_section(secs, &nsec, SEC_DICTS, SIFT_SEC_FLAG_REQUIRED, dictsec.data, dictsec.len, false);
-	if (vers.len > 0)
-	{
-#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
-		const bool	allow_compact = rel != NULL ? sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_4 : sift_format_version >= SIFT_F2_FMT_2_4;
-
-		sift_vers_v2_maybe_compact(allow_compact, &vers, &in.fmt21_flags);
-#endif
-		sift_part_add_section(secs, &nsec, SEC_VERS, SIFT_SEC_FLAG_REQUIRED, vers.data, vers.len, false);
-	}
-	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
-	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, tid_end, (uint64) ng * sizeof(uint32), false);
-	if (rows->nsource_gens > 0)
-	{
-		const int nsources = rows->nsource_gens;
-		uint64 *gens = palloc_array(uint64, nsources);
-		uint16 tag = source_granules_match(rows, gstart, ng) ? SEC_GRANULE_SOURCE_GENS : SEC_COMPACT_SOURCE_GENS;
-
-		for (int i = 0; i < nsources; i++)
-			gens[i] = rows->sources[i].gen;
-		sift_part_add_section(secs, &nsec, tag, 0, gens, (uint64) nsources * sizeof(*gens), false);
-	}
-	if (rows->compact_lineage != NULL && rows->compact_lineage_len > 0)
-		sift_part_add_section(secs, &nsec, SEC_COMPACT_LINEAGE, 0, rows->compact_lineage, rows->compact_lineage_len, false);
-	if (rows->transform_event != NULL && rows->transform_event_len > 0)
-		sift_part_add_section(secs, &nsec, SEC_TRANSFORM_EVENT, 0, rows->transform_event, rows->transform_event_len, false);
-	if (rows->granule_state != NULL && rows->granule_state_len > 0)
-		sift_part_add_section(secs, &nsec, SEC_GRANULE_STATE, 0, rows->granule_state, rows->granule_state_len, false);
-	if (pa != NULL)
-	{
-		uint64		pa_len;
-		void	   *pa_sec = sift_preagg_v2_finish(pa, &pa_len);
-
-		sift_part_add_section(secs, &nsec, SEC_PREAGG, 0, pa_sec, pa_len, false);
-	}
-	if (dl)
-	{
-		uint64		len;
-		void	   *sec = sift_derived_list_finish(dl, ng, NULL, &len);
-
-		if (sec)
-			sift_part_add_section(secs, &nsec, SEC_DERIVED_LIST, 0, sec, len, false);
-	}
-	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, (uint64) nc * ng * sizeof(SiftZone), false);
-	if (sum.agg_totals != NULL)
-	{
-		uint64		aggtot_len = 0;
-		void	   *aggtot = sift_part_agg_totals_finish(sum.agg_totals, (uint32) ng, &aggtot_len);
-
-		if (aggtot != NULL)
-			sift_part_add_section(secs, &nsec, SEC_AGG_TOTALS, 0, aggtot, aggtot_len, false);
-	}
-	if (range_zones.len > 0)
-		sift_part_add_section(secs, &nsec, SEC_RANGE_ZONES, 0, range_zones.data, range_zones.len, false);
-	if (rows->time_col > 0)
-		sift_part_add_tstride_section(secs, &nsec, (uint32) ng, tstride_off, &tstride);
-	if (excs.len > 0)
-		sift_part_add_section(secs, &nsec, SEC_VARIANT_EXC, 0, excs.data, excs.len, false);
-	sift_aux_begin(&aux, gdata.len + dictsec.len, part_compressible_bytes(rows, gdata.len + dictsec.len), sift_part_inline_sec_bytes(secs, nsec), (uint32) n, (uint32) ng, (uint32) level);
-	marks = sift_f2_key_marks_build(rows, ng, gstart, &marks_len);
-	if (marks != NULL && !sift_aux_marks(&aux, marks_len))
-		marks = NULL;
-	statsec = sift_f2_col_stats_finish(sum.col_stats, nc, (SiftDictEnc *const *) dicts, ng, &stats_len);
-	stats_in = sift_aux_col_stats(&aux, stats_len);
-	{
-		bool		explicit_skip = false;
-
-		for (int c = 0; rows->skip_decl != NULL && c < nc; c++)
-			explicit_skip |= rows->skip_decl[c] != 0;
-		if ((SIFT_TIER_IS_COLD(tier) || (level > 0 && explicit_skip)) &&
-			sift_skip_build(rows, gstart, ng, (const SiftDictEnc *const *) dicts, promos, &aux, &skipsec))
-		{
-			(void) sift_aux_charge(&aux, skipsec.len);
-			sift_part_add_section(secs, &nsec, SEC_SKIP_INDEX, 0, skipsec.data, skipsec.len, false);
-		}
-	}
-	initStringInfo(&pointsec);
-	if (level > 0 && sift_point_dir_build(rows, gstart, ng, gdata.len, &pointsec))
-		sift_part_add_section(secs, &nsec, SEC_POINT, 0, pointsec.data, pointsec.len, false);
-	initStringInfo(&rpacksec);
-	has_row_pack = indexed_table(rel, rows) && level > 0 && rows->nrows >= SIFT_TID_HASH_MIN_ROWS && sift_row_pack_build(rows, gdata.len, &rpacksec);
-	if (indexed_table(rel, rows))
-		tidhash = sift_tid_hash_build(rows, level, gstart, ng, has_row_pack, &tidhash_len);
-	has_tid_hash = tidhash != NULL;
-	has_row_pack = has_row_pack && has_tid_hash;
-	if (has_tid_hash)
-		sift_part_add_section(secs, &nsec, SEC_TID_HASH, 0, tidhash, tidhash_len, false);
-	if (has_row_pack)
-		sift_part_add_section(secs, &nsec, SEC_ROW_PACK, 0, rpacksec.data, rpacksec.len, false);
-	if (rows->kll != NULL && sift_aux_kll_explicit_k(&aux, UINT16_MAX) > 0)
-	{
-		SiftF2KllCols kcols = *rows->kll;
-		SiftF2KllBuild *kll;
-		int			nsec_before = nsec;
-
-		for (int s = 0; s < kcols.n; s++)
-			kcols.k[s] = (uint16) Min(kcols.k[s], sift_aux_kll_explicit_k(&aux, kcols.k[s]));
-		kll = sift_f2_kll_begin(CurrentMemoryContext, &kcols, rows->admission != NULL ? rows->tid[0] : part_gen);
-		for (int s = 0; s < kcols.n; s++)
-			sift_f2_kll_add_col(kll, s, &rows->cols[kcols.col[s]], rows->nrows);
-		sift_f2_kll_add_section(kll, secs, &nsec);
-		if (nsec > nsec_before)
-			(void) sift_aux_charge(&aux, secs[nsec - 1].len);
-	}
-	if (marks != NULL)
-		sift_part_add_section(secs, &nsec, SEC_KEY_MARKS, 0, marks, marks_len, false);
-	if (stats_in)
-		sift_part_add_section(secs, &nsec, SEC_COL_STATS, 0, statsec, stats_len, false);
-	if (sum.mstats != NULL)
-	{
-		uint64		mstats_len = 0;
-		void	   *mstatsec;
-
-		for (int c = 0; dicts != NULL && c < nc; c++)
-			if (dicts[c] != NULL)
-				sift_mstats_set_ndv_exact(sum.mstats, c, dicts[c]->n);
-		mstatsec = sift_mstats_finish(sum.mstats, (uint32) ng, (uint64) n, &mstats_len);
-		sum.mstats = NULL;
-		if (mstatsec != NULL && mstats_len > 0)
-			sift_part_add_section(secs, &nsec, SEC_MERGEABLE_STATS, 0, mstatsec, mstats_len, false);
-	}
-#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
-	if (memory == NULL)
-	{
-		SiftUniqFilterBuild *uf = sift_uniq_filter_begin(rel, (uint64) n, CurrentMemoryContext);
-
-		if (uf != NULL)
-		{
-			uint64		uf_len = 0;
-			void	   *uf_sec;
-
-			sift_uniq_filter_add_cols(uf, rows->cols, nc, (uint32) n);
-			uf_sec = sift_uniq_filter_finish(uf, &uf_len);
-			if (uf_sec != NULL && uf_len > 0)
-				sift_part_add_section(secs, &nsec, SEC_UNIQUE_FILTER, 0, uf_sec, uf_len, false);
-		}
-	}
-#endif
-
-	in.part_id = part_id;
-	in.part_gen = part_gen;
-	in.level = level;
-	in.ncols = nc;
-	in.flags = (level == 0 ? SIFT_PART_FLAG_L0_MICRO : 0) | (sum.unfrozen ? SIFT_PART_FLAG_UNFROZEN : SIFT_PART_FLAG_ALL_VISIBLE) | (rows->nsort == 0 ? SIFT_PART_FLAG_UNKEYED : 0) | rows->part_flags |
-		sift_part_zones_time_bounds(zones, ng, ng, 1, rows->time_cols, tmin, tmax);
-	in.nrows = n;
-	in.ngranules = ng;
-	in.granule_rows = sift_f2_granule_rows();
-	in.min_xid = sum.pmin;
-	in.max_xid = sum.pmax;
-	in.sections = secs;
-	in.nsections = nsec;
-	in.inline_extent_cap = -1;
-	in.bulk_tail = rows->bulk_tail;
-	in.admission = rows->admission;
-	if (memory != NULL)
-		*memory = sift_part_in_memory(rel, &in, &d);
-	else
-		d = sift_part_write(rel, &in);
-	d.ext_flags = (marks != NULL ? SIFT_PART_EXT_KEY_MARKS : 0) | (stats_in ? SIFT_PART_EXT_COL_STATS : 0) | (has_tid_hash ? SIFT_PART_EXT_TID_HASH : 0) | (has_row_pack ? SIFT_PART_EXT_ROW_PACK : 0) | (pa != NULL ? SIFT_PART_EXT_PREAGG : 0);
-	memcpy(d.key_lo, kmin, SIFT_BOUND_BYTES);
-	memcpy(d.key_hi, kmax, SIFT_BOUND_BYTES);
-	memcpy(d.time_min, tmin, sizeof(tmin));
-	memcpy(d.time_max, tmax, sizeof(tmax));
-	for (int c = 0; dicts != NULL && c < nc; c++)
-		if (dicts[c] != NULL && dicts[c]->row_codes != NULL && rows->cols[c].pdict == NULL)
-		{
-			pfree(dicts[c]->row_codes);
-			dicts[c]->row_codes = NULL;
-		}
-	if (codecs != NULL)
-		sift_part_codecs_free(codecs);
-	return d;
+	MemoryContextSwitchTo(old);
+	sift_part_rows_writer_append(w, rows);
+	return sift_part_rows_writer_finish(w);
 }
 
 SiftPartDesc

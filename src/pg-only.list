@@ -1505,6 +1505,8 @@ col/granule/part/read_tids.c
 col/granule/part/vers_codec.c
 col/granule/part/vers_codec.h
 col/granule/part/write.c
+col/granule/part/write_stream.c
+col/granule/part/write_stream.h
 col/granule/point_decode.c
 col/granule/point_test.c
 col/granule/promo.c
