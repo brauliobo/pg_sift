@@ -639,7 +639,6 @@ sift_agg_preagg_fold_soa(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gran
 			if (pa->bin_out[i] != NULL)
 				sift_agg_preagg_bin_key(sift_agg_key_bin(pa->spec, i),
 										sift_preagg_trunc_stride(cd->dim_kind[d]) != 0,
-										pa->spec->key[i].typid == DATEOID,
 										&kb->vec[i], pa->bin_out[i]);
 		}
 		if (used_dict32)

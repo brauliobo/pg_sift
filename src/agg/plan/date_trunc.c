@@ -16,32 +16,19 @@ text_is(const Node *node, const char *expected)
 		pg_strcasecmp(TextDatumGetCString(c->constvalue), expected) == 0;
 }
 
-bool
-sift_agg_date_trunc_unit(const Node *node, int64 *stride_us)
+const Expr *
+sift_agg_date_trunc_source(const Expr *expr, int64 *stride_us)
 {
 	static const struct
 	{
 		const char *unit;
-		int64		us;
+		int64 us;
 	} units[] = {
 		{"microseconds", 1}, {"milliseconds", 1000}, {"second", 1000000},
 		{"minute", SIFT_DATEBIN_MINUTE}, {"hour", SIFT_DATEBIN_HOUR}, {"day", SIFT_DATEBIN_DAY},
 		{"week", SIFT_DATEBIN_WEEK}, {"month", SIFT_DATEBIN_MONTH},
 		{"quarter", SIFT_DATEBIN_QUARTER}, {"year", SIFT_DATEBIN_YEAR}
 	};
-
-	for (int i = 0; i < lengthof(units); i++)
-		if (text_is(node, units[i].unit))
-		{
-			*stride_us = units[i].us;
-			return true;
-		}
-	return false;
-}
-
-const Expr *
-sift_agg_date_trunc_source(const Expr *expr, int64 *stride_us)
-{
 	const FuncExpr *f = IsA(expr, FuncExpr) ? (const FuncExpr *) expr : NULL;
 	const Expr *src;
 
@@ -64,5 +51,11 @@ sift_agg_date_trunc_source(const Expr *expr, int64 *stride_us)
 		else if (cast->funcid == F_TIMEZONE_TEXT_TIMESTAMPTZ && text_is(linitial(cast->args), "Etc/UTC"))
 			src = lsecond(cast->args);
 	}
-	return sift_agg_date_trunc_unit(linitial(f->args), stride_us) ? src : NULL;
+	for (int i = 0; i < lengthof(units); i++)
+		if (text_is(linitial(f->args), units[i].unit))
+		{
+			*stride_us = units[i].us;
+			return src;
+		}
+	return NULL;
 }

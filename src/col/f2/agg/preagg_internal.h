@@ -242,7 +242,7 @@ extern void sift_agg_preagg_cells_to(SiftAggGroup *g, SiftPreaggFcols *f, const 
 /* n distinct values of aggregate agg, each of the cell of its row, into the groups of g */
 extern void sift_agg_preagg_dist_to(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, int agg, SiftVec *const *keys, SiftVec *v, uint16 n);
 /* The keys of v (the keys of cells) binned into out, which v then reads */
-extern void sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, bool out_date, SiftVec *v, int64 *out);
+extern void sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, SiftVec *v, int64 *out);
 extern void sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc);
 extern int	sift_agg_preagg_qual_col(const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggQual *q);
 

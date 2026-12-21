@@ -44,6 +44,8 @@ extern bool sift_agg_unnest_rte(PlannerInfo *root, RelOptInfo *fact, RelOptInfo 
 extern bool sift_agg_unnest_rte_joined(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *elem_rel, SiftAggElemRte *out);
 /* the function of a lateral function scan, over the column v: unnest of an array, or jsonb_to_recordset of a jsonb one with the columns it declares */
 extern bool sift_agg_unnest_rte_function(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out);
+/* e is date_trunc('month', c)::date of a date column c of the fact table in a statement that unnests: k is c */
+extern bool sift_agg_unnest_month_key(AggPlan *p, const Expr *e, SiftAggCol *k, int64 *stride_us);
 /* rte is the function scan of the sub-select of the EXISTS sp, which takes an array of the fact table (an expression of the parameters sp passes); false for any other. out->array is that array in the terms of the fact table */
 extern bool sift_agg_unnest_exists_rte(const RangeTblEntry *rte, const SubPlan *sp, SiftAggElemRte *out);
 /* e reads the fact table alone: one of its columns or an expression of them */

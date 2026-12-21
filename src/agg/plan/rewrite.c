@@ -14,7 +14,6 @@
 #include "mb/pg_wchar.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
-#include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "optimizer/clauses.h"
@@ -417,43 +416,11 @@ sift_agg_affine_range(Oid type, int64 delta, int64 *lo, int64 *hi)
 		*lo = Max(*lo, tmin - delta);
 }
 
-/* date_trunc(unit, date column)::date (or date_trunc(unit, date::timestamp)::date) for day/week/month/quarter/year */
-static bool
-date_trunc_date_cast_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us)
-{
-	const FuncExpr *out = (const FuncExpr *) e;
-	const FuncExpr *trunc,
-			   *cast;
-	int64		us;
-
-	if (!IsA(e, FuncExpr) || !IsA(linitial(out->args), FuncExpr))
-		return false;
-	trunc = linitial(out->args);
-	if (list_length(trunc->args) != 2 || !IsA(linitial(trunc->args), Const) || !IsA(lsecond(trunc->args), FuncExpr))
-		return false;
-	cast = lsecond(trunc->args);
-	if (!((out->funcid == F_DATE_TIMESTAMPTZ && trunc->funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ && cast->funcid == F_TIMESTAMPTZ_DATE) ||
-		  (out->funcid == F_DATE_TIMESTAMP && trunc->funcid == F_DATE_TRUNC_TEXT_TIMESTAMP && cast->funcid == F_TIMESTAMP_DATE)))
-		return false;
-	if (!sift_agg_date_trunc_unit(linitial(trunc->args), &us) || (us > 0 && us < SIFT_DATEBIN_DAY))
-		return false;
-	if (!rs->column(rs->ctx, linitial(cast->args), false, src) || src->typid != DATEOID)
-		return false;
-	*stride_us = us;
-	return true;
-}
-
 bool
 sift_agg_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *src, int64 *stride_us, bool *date_source)
 {
-	const Expr *arg;
+	const Expr *arg = sift_agg_date_trunc_source((const Expr *) sift_agg_strip_zero_interval((const Node *) e), stride_us);
 
-	if (date_trunc_date_cast_bin(rs, e, src, stride_us))
-	{
-		*date_source = true;
-		return true;
-	}
-	arg = sift_agg_date_trunc_source((const Expr *) sift_agg_strip_zero_interval((const Node *) e), stride_us);
 	if (arg == NULL || !rs->column(rs->ctx, arg, false, src))
 		return false;
 	*date_source = src->typid == DATEOID;
