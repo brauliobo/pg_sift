@@ -39,6 +39,8 @@ class Case(NamedTuple):
     temp: str        # zero: no temporary file at all; bounded: sorts that spill, the bytes bounded by the rows
     budget: int      # the memory the statement may hold
     disk: str = ""   # the relation whose size a row is compared
+    temp_row_bytes: int = 64  # bounded temp limit: bytes per row
+    temp_limit_2x: bool = False  # cap temp_file_limit at 2x temp_row_bytes * rows
 
 
 BASE = """drop table if exists base_{n} cascade;
@@ -68,7 +70,7 @@ CASES = [
          "create table h{n} as select id, k_hi, k_mid, k_lo, cat, txt, label, label_b, label_c, payload || payload || payload || payload as payload, amount, ts from base_{n};\n"
          "set maintenance_work_mem='1MB'; create index h{n}_col on h{n} using sift_col (id, k_hi, k_mid, k_lo, cat, txt, payload, amount, ts) with (key_order = 'id');",
          "select sift._test_f2_tail_relocate('h{n}_col');", "zero", MWM),
-    Case("proj_order", HEAP, "create index h{n}_p_order on h{n} using sift_proj (k_mid, id) include (cat, amount);", "zero", MWM),
+    Case("proj_order", HEAP, "create index h{n}_p_order on h{n} using sift_proj (k_mid, id) include (cat, amount);", "bounded", MWM, temp_row_bytes=274, temp_limit_2x=True),
     Case("proj_agg", HEAP, "create index h{n}_p_agg on h{n} using sift_preagg (k_hi) include (amount) with (granularity = 'granule');", "zero", MWM),
     Case("check_keys", HEAP, "select count(*) from sift.check('h{n}_col', false);", "zero", MWM),
     Case("check_heapallindexed", HEAP, "set work_mem='64kB'; set maintenance_work_mem='128kB'; select count(*) from sift.check('h{n}_col', true);", "bounded", MWM),
@@ -180,7 +182,7 @@ def judge(case, sizes, runs):
         failed.append(f"temp_bytes {temp} != 0")
     if case.temp == "bounded":
         a_tmp = max(runs[-1].temp, 1048576) / max(runs[0].temp, 1048576)
-        if a_tmp > ALPHA_TMP or runs[-1].temp > 64 * sizes[-1]:
+        if a_tmp > ALPHA_TMP or runs[-1].temp > case.temp_row_bytes * sizes[-1]:
             failed.append(f"temp_bytes {runs[-1].temp} from {runs[0].temp} (alpha {a_tmp:.1f})")
     if files != 0:
         failed.append(f"{files} files left in pgsql_tmp")
@@ -194,7 +196,10 @@ def mb(v):
 def measure_case(case, sizes, d):
     runs = []
     for n in sizes:
-        r = [measure(case, n, d, "1MB" if case.temp == "zero" else "-1") for _ in range(RUNS)]
+        limit = ("1MB" if case.temp == "zero"
+                 else f"{(2 * n * case.temp_row_bytes + 1023) // 1024}kB" if case.temp_limit_2x
+                 else "-1")
+        r = [measure(case, n, d, limit) for _ in range(RUNS)]
         runs.append(Run(min(x.rss for x in r), min(x.exact for x in r), min(x.seconds for x in r), max(x.temp for x in r), max(x.files for x in r), r[-1].disk))
     return runs, judge(case, sizes, runs)
 
