@@ -229,6 +229,18 @@ skip_dim(SiftAggStarRun *r, int d)
 	MemoryContextSwitchTo(old);
 }
 
+static uint64
+in_keys_budget(const SiftAggStarRun *r, int d)
+{
+	const uint64 wm = (uint64) work_mem * 1024ULL;
+	uint64		resident = 0;
+
+	for (int e = 0; e < r->x->ndims; e++)
+		if (e != d && r->have[e])
+			resident += r->dim[e].bytes;
+	return Min(wm > resident ? Max(wm - resident, 4096) : 4096, MaxAllocSize);
+}
+
 /* Load current partition (or next chunk / distinct-keys pass) from radix spill set without any ExecReScan */
 static void
 load_from_radix(SiftAggStarRun *r, int d, uint64 budget, uint32 pass)
@@ -241,15 +253,7 @@ load_from_radix(SiftAggStarRun *r, int d, uint64 budget, uint32 pass)
 	if (r->chunk[d] > 0 || r->in_keys[d])
 	{
 		if (r->in_keys[d])
-		{
-			const uint64 wm = (uint64) work_mem * 1024ULL;
-			uint64		resident = 0;
-
-			for (int e = 0; e < r->x->ndims; e++)
-				if (e != d && r->have[e])
-					resident += r->dim[e].bytes;
-			rd.shape.budget = Min(wm > resident ? Max(wm - resident, 4096) : 4096, MaxAllocSize);
-		}
+			rd.shape.budget = in_keys_budget(r, d);
 		rd.shape.mode = pass_mode(r, d);
 		fits = sift_star_radix_load(rx, r->part[d], &rd.shape, &r->dim[d], !r->in_keys[d], r->in_keys[d],
 									r->in_keys[d], &r->chunk_more[d]);
@@ -277,6 +281,8 @@ load_from_radix(SiftAggStarRun *r, int d, uint64 budget, uint32 pass)
 		r->keyed[d] = mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI || sift_star_keeps_fact(mode);
 		r->chunk[d] = 0;
 		r->in_keys[d] = mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI;
+		if (r->in_keys[d])
+			rd.shape.budget = in_keys_budget(r, d);
 		rd.shape.mode = pass_mode(r, d);
 		fits = sift_star_radix_load(rx, r->part[d], &rd.shape, &r->dim[d], !r->in_keys[d], true,
 									r->in_keys[d], &r->chunk_more[d]);
