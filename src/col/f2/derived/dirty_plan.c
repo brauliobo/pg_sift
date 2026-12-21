@@ -269,10 +269,18 @@ plan_set_full_part(SiftDerivedPartPlan *pp, const SiftDerivedSourcePart *source,
 	if (dirty_bits != NULL)
 		pfree(dirty_bits);
 	pp->dirty_granules = ng;
-	pp->dirty_rows = old == NULL ? source->part.nrows :
-		(source->part.ndead > old->link.src_ndead ?
-		 source->part.ndead - old->link.src_ndead :
-		 old->link.src_ndead - source->part.ndead);
+	if (old == NULL)
+		pp->dirty_rows = source->part.nrows;
+	else
+	{
+		const uint64 dead_delta = source->part.ndead > old->link.src_ndead ?
+			source->part.ndead - old->link.src_ndead :
+			old->link.src_ndead - source->part.ndead;
+		const bool	has_non_dead = source->patched || pp->lookup_dirty_granules > 0 ||
+			(pp->rebuild_reasons & (SIFT_DREBUILD_COL_DELTA | SIFT_DREBUILD_LOOKUP | SIFT_DREBUILD_DICT_OR_META)) != 0;
+
+		pp->dirty_rows = sift_derived_dirty_rows(dead_delta, source->part.nrows, has_non_dead);
+	}
 	pp->candidate_rows = source->part.nrows;
 	pp->candidate_bytes = source->part.nbytes;
 	pp->est_rewrite_bytes = source->part.nbytes;
@@ -511,9 +519,15 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 		pp->dirty_bits = dirty_bits;
 		pp->nwords = nwords;
 		pp->dirty_granules = dg;
-		pp->dirty_rows = source->part.ndead > old->link.src_ndead ?
-			source->part.ndead - old->link.src_ndead :
-			old->link.src_ndead - source->part.ndead;
+		{
+			const uint64 dead_delta = source->part.ndead > old->link.src_ndead ?
+				source->part.ndead - old->link.src_ndead :
+				old->link.src_ndead - source->part.ndead;
+			const bool	has_non_dead = pp->lookup_dirty_granules > 0 ||
+				(pp->rebuild_reasons & (SIFT_DREBUILD_COL_DELTA | SIFT_DREBUILD_LOOKUP | SIFT_DREBUILD_DICT_OR_META)) != 0;
+
+			pp->dirty_rows = sift_derived_dirty_rows(dead_delta, cand_rows, has_non_dead);
+		}
 		pp->candidate_rows = cand_rows;
 		pp->candidate_bytes = cand_bytes;
 		pp->est_rewrite_bytes = (payload_bytes * dg + ng - 1) / ng;

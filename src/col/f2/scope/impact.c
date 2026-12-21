@@ -198,13 +198,16 @@ plan_base_impact(Relation base, Relation index, const SiftDerivedLedger *ledger,
 				{
 					uint32		dg = sift_dv_dirty_granules(base, &pd, NULL, ng, NULL);
 
-					if (dg > 0)
-					{
-						out->dirty_parts++;
-						out->dirty_granules += dg;
-						out->dirty_rows += pd.ndead;
-						out->est_rewrite_bytes += (pd.nbytes * dg + ng - 1) / ng;
-					}
+						if (dg > 0)
+						{
+							const uint64 affected_rows = ((uint64) pd.nrows * dg + ng - 1) / ng;
+
+							out->dirty_parts++;
+							out->dirty_granules += dg;
+							out->dirty_rows += sift_derived_dirty_rows(pd.ndead, affected_rows,
+																	   plan->tails[i].has_col_delta);
+							out->est_rewrite_bytes += (pd.nbytes * dg + ng - 1) / ng;
+						}
 				}
 			}
 		}
@@ -274,8 +277,9 @@ plan_pairs_impact(Relation index, const SiftDerivedLedger *ledger, const SiftSco
 			out->total_chunks = ocr->hdr.nchunks;
 			out->dirty_chunks = ocr->hdr.nchunks;
 		}
-		out->dirty_granules += Max(out->dirty_chunks, 1U);
-		out->est_rewrite_bytes += ledger->header.total_derived_bytes;
+			out->dirty_granules += Max(out->dirty_chunks, 1U);
+			out->dirty_rows = sift_derived_dirty_rows(out->dirty_rows, ledger->header.total_linked_rows, true);
+			out->est_rewrite_bytes += ledger->header.total_derived_bytes;
 	}
 	else if (changed.n > 0)
 	{
@@ -299,8 +303,15 @@ plan_pairs_impact(Relation index, const SiftDerivedLedger *ledger, const SiftSco
 				out->dirty_chunks = Max(nd, 1U);
 				out->est_rewrite_bytes += (ledger->header.total_derived_bytes * Max(nd, 1U)) / Max(meta->hdr.nkeys, 1U);
 			}
-			out->dirty_granules += Max(out->dirty_chunks, 1U);
-			if (dirty != NULL)
+				out->dirty_granules += Max(out->dirty_chunks, 1U);
+				{
+					const uint64 denom = (ocr != NULL && ocr->hdr.nchunks > 0) ?
+						ocr->hdr.nchunks : Max(meta->hdr.nkeys, 1U);
+					const uint64 pairs_rows = (ledger->header.total_linked_rows * Max(out->dirty_chunks, 1U) + denom - 1) / denom;
+
+					out->dirty_rows = sift_derived_dirty_rows(out->dirty_rows, pairs_rows, true);
+				}
+				if (dirty != NULL)
 				pfree(dirty);
 			pfree(members);
 		}
@@ -308,9 +319,15 @@ plan_pairs_impact(Relation index, const SiftDerivedLedger *ledger, const SiftSco
 		{
 			uint32		est_keys = Min(changed.n, Max(meta->hdr.nkeys, 1U));
 
-			out->dirty_chunks = Max(est_keys, 1U);
-			out->dirty_granules += out->dirty_chunks;
-			out->est_rewrite_bytes += (ledger->header.total_derived_bytes * out->dirty_chunks) / Max(meta->hdr.nkeys, 1U);
+				out->dirty_chunks = Max(est_keys, 1U);
+				out->dirty_granules += out->dirty_chunks;
+				{
+					const uint64 pairs_rows = (ledger->header.total_linked_rows * out->dirty_chunks + Max(meta->hdr.nkeys, 1U) - 1) /
+						Max(meta->hdr.nkeys, 1U);
+
+					out->dirty_rows = sift_derived_dirty_rows(out->dirty_rows, pairs_rows, true);
+				}
+				out->est_rewrite_bytes += (ledger->header.total_derived_bytes * out->dirty_chunks) / Max(meta->hdr.nkeys, 1U);
 		}
 	}
 	if (edits != NULL)

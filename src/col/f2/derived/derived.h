@@ -581,4 +581,15 @@ sift_derived_apply_lookup_cert(const SiftDerivedLedger *ledger, const SiftDerive
 	}
 }
 
+/*
+ * Effective dirty-row count for a dirty unit (part or scope impact):
+ * dead-row delta alone misses col_delta updates, lookup churn, and pairs
+ * churn, so non-dead dirtiness contributes its affected/candidate rows.
+ */
+static inline uint64
+sift_derived_dirty_rows(uint64 dead_rows, uint64 affected_rows, bool has_non_dead_dirty)
+{
+	return has_non_dead_dirty ? Max(dead_rows, affected_rows) : dead_rows;
+}
+
 #endif
