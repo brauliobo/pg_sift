@@ -1247,8 +1247,12 @@ col/f2/agg/preagg_injective.c	allocate*4 loop*13	sift_agg_preagg_map_injective
 col/f2/agg/preagg_injective.c	loop*2	col_only_slot0 mark_slot0_derives
 col/f2/agg/preagg_lattice.h	loop	sift_preagg_cube_time_grain sift_preagg_elem_cube_per_cell
 col/f2/agg/preagg_live.c	allocate loop*3	filter_pred_dead_rows
-col/f2/agg/preagg_live.c	allocate*2 loop*4	sift_preagg_elem_live_subtract
+col/f2/agg/preagg_live.c	allocate*2 loop*6	sift_preagg_elem_live_subtract
 col/f2/agg/preagg_live.c	loop	live_dict_code row_patch_changed
+col/f2/agg/preagg_live_elem.c	allocate loop*2	elem_patch_find_or_add_group
+col/f2/agg/preagg_live_elem.c	allocate*10	elem_patch_leaf_ensure
+col/f2/agg/preagg_live_elem.c	allocate*3 loop*7	sift_preagg_elem_live_replay_row
+col/f2/agg/preagg_live_elem.c	loop	elem_patch_dict_code
 col/f2/agg/preagg_map.c	allocate*2 loop*2	sift_agg_preagg_fold_map
 col/f2/agg/preagg_map.c	loop	map_counts map_key sift_agg_preagg_bind_map
 col/f2/agg/preagg_plan.c	allocate	cand_htab_create
@@ -1876,10 +1880,11 @@ col/f2/compact/compact.c	allocate*2	sink_output
 col/f2/compact/compact.c	allocate*2 loop	par_written
 col/f2/compact/compact.c	loop	folds_any row_fits_elems sink_any_at_cap sink_take
 col/f2/compact/compact.c	loop*2	sink_flush_due
-col/f2/compact/corr_row.c	allocate*13 loop*2	sift_corr_row_snapshot_before_fold
+col/f2/compact/corr_row.c	allocate*17 loop*3	sift_corr_row_snapshot_before_fold
 col/f2/compact/corr_row.c	allocate*4 loop	reserve_corr sift_corr_row_attach_draft
-col/f2/compact/corr_row.c	loop	row_changed sift_corr_row_capture_dead sift_corr_row_diff_after_fold
-col/f2/compact/corr_row.c	loop*2	emit_row_common
+col/f2/compact/corr_row.c	loop	sift_corr_row_capture_dead sift_corr_row_diff_after_fold
+col/f2/compact/corr_row.c	loop*2	row_changed
+col/f2/compact/corr_row.c	loop*4	emit_row_common
 col/f2/compact/dead.c	allocate	without_row
 col/f2/compact/dead.c	allocate*3 loop	sift_compact_bits_of
 col/f2/compact/dead.c	allocate*4	sift_compact_settled_gran
@@ -2802,6 +2807,7 @@ col/f2/preagg/am.c	callback loop	preagg_hash
 col/f2/preagg/am.c	loop	sift_preagg_packed_dv
 col/f2/preagg/am.c	sql	sift_preagg_handler
 col/f2/preagg/build_index.c	allocate*10 loop*5	try_fold_dv_delta
+col/f2/preagg/build_index.c	allocate*5 loop*5	try_fold_cd_delta
 col/f2/preagg/build_index.c	allocate*4 loop*8	build_cube
 col/f2/preagg/build_index.c	callback loop	sift_preagg_index_part
 col/f2/preagg/build_index.c	loop	emit_carried_slice
@@ -2837,11 +2843,13 @@ col/f2/preagg/contrib_tree.c	allocate*4	tree_out_push
 col/f2/preagg/contrib_tree.c	callback	contrib_remap_code
 col/f2/preagg/contrib_tree.c	loop	contrib_children_hash
 col/f2/preagg/contrib_tree.c	loop*2	union_contrib_dict
-col/f2/preagg/corr_apply.c	allocate loop	apply_corr_granule
+col/f2/preagg/corr_apply.c	allocate	corr_dist_apply
+col/f2/preagg/corr_apply.c	allocate loop*2	apply_corr_granule
 col/f2/preagg/corr_apply.c	allocate*2 loop*3	find_or_add_cell
 col/f2/preagg/corr_apply.c	allocate*4 loop*4	sift_preagg_apply_corrections
-col/f2/preagg/corr_apply.c	loop	apply_corr_cube cmp_group_keys corr_match_any_filter dict_enc_find emit_corr_granule find_corr_val
-col/f2/preagg/corr_apply.c	loop*2	apply_one_row
+col/f2/preagg/corr_apply.c	loop	apply_corr_cube apply_one_row cmp_group_keys corr_any_leaf_is_child corr_leaf_is_child corr_match_any_filter dict_enc_find find_corr_group find_corr_val find_corr_val_at
+col/f2/preagg/corr_apply.c	loop*2	corr_dist_add_one emit_corr_granule
+col/f2/preagg/corr_apply.c	loop*3	apply_one_row_cell
 col/f2/preagg/cost_synopsis.c	allocate loop	sift_preagg_sample_soa_cube
 col/f2/preagg/cost_synopsis.c	loop	sift_preagg_cost_synopsis_to_family_meta
 col/f2/preagg/cost_synopsis.c	loop*2	collect_sample_records

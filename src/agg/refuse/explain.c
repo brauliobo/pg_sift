@@ -45,7 +45,7 @@
 #include "core/sql/api.h"
 
 
-#include "agg/refuse/refuse_int.h"
+#include "agg/refuse/int.h"
 
 PG_FUNCTION_INFO_V1(sift_agg_explain_why);
 

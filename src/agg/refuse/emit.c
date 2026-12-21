@@ -45,7 +45,7 @@
 #include "core/sql/api.h"
 
 
-#include "agg/refuse/refuse_int.h"
+#include "agg/refuse/int.h"
 
 #define AGG_REFUSAL_ROW(id, slug, text, limit, by_design, action) {slug, text, limit, by_design, action},
 static const struct

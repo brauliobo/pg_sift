@@ -150,7 +150,7 @@ agg/plan/preagg_am.h
 agg/plan_id.c
 agg/plan_id.h
 agg/qual/
-agg/refuse/refuse_int.h
+agg/refuse/int.h
 agg/refuse/emit.c
 agg/refuse/arms.c
 agg/refuse/explain.c
@@ -520,6 +520,7 @@ col/f2/agg/preagg_elem_where.c
 col/f2/agg/preagg_filter.c
 col/f2/agg/preagg_injective.c
 col/f2/agg/preagg_internal.h
+col/f2/agg/preagg_live_int.h
 col/f2/agg/preagg_lattice.h
 col/f2/agg/preagg_live.c
 col/f2/agg/preagg_live_elem.c

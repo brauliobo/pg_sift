@@ -152,7 +152,7 @@ if [[ $MODE == --selftest ]]; then
 		[[ $got_fx == 't_pin|t_old|t_rename|t_split' ]] || { echo "FAIL: focus_file_tests move/split/rename/pin order: got '$got_fx'"; bad=1; }
 		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/plan/cte_read_body.c:clear_cte_memo) == *'T agg/preagg_zero_copy_cells'* ]] || { echo "FAIL: focus_select misses renamed/moved CTE token"; bad=1; }
 		[[ installcheck-agg/preagg_zero_copy_cells =~ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/plan/cte_read_body.c:clear_cte_memo) ]] || { echo "FAIL: focus_regex misses moved CTE token"; bad=1; }
-		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/refuse.c:agg_arm_begin) == *'H src/agg/refuse.c'* ]] || { echo "FAIL: focus_select misses hot marker for src/agg/refuse.c:agg_arm_begin"; bad=1; }
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/refuse/arms.c:agg_arm_begin) == *'H src/agg/refuse/arms.c'* ]] || { echo "FAIL: focus_select misses hot marker for src/agg/refuse/arms.c:agg_arm_begin"; bad=1; }
 		# the assertions family of a pull request: the tests that run workers exist, and the file that starts them is a trigger
 		n=0; for f in $(cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||" | LC_ALL=C sort); do [[ installcheck-${f%.sql} =~ $ASSERT_JOBS ]] && n=$((n + 1)); done
 		(( n >= 20 )) || { echo "FAIL: the assertions family ASSERT_JOBS selects $n regression tests, want 20 or more"; bad=1; }

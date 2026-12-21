@@ -45,7 +45,7 @@
 #include "core/sql/api.h"
 
 
-#include "agg/refuse/refuse_int.h"
+#include "agg/refuse/int.h"
 
 bool
 sift_refuse_noting_arms(void)

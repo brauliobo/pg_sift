@@ -469,18 +469,20 @@ corr_leaf_is_child(const SiftCorrVal *vals, uint16 nvals, uint16 leaf)
 }
 
 static bool
-corr_cube_has_child(const SiftPreaggCubeDesc *cd, const SiftCorrVal *vals, uint16 nvals)
+corr_any_leaf_is_child(const SiftCorrVal *vals, uint16 nvals, const uint16 *leaves, int nleaves)
 {
-	for (int d = 0; d < cd->ndims; d++)
-		if (corr_leaf_is_child(vals, nvals, cd->dim_leaf[d]))
-			return true;
-	for (int m = 0; m < cd->nmeasures; m++)
-		if (corr_leaf_is_child(vals, nvals, cd->meas_leaf[m]))
-			return true;
-	for (int d = 0; d < cd->ndistinct; d++)
-		if (corr_leaf_is_child(vals, nvals, cd->dist_leaf[d]))
+	for (int i = 0; i < nleaves; i++)
+		if (corr_leaf_is_child(vals, nvals, leaves[i]))
 			return true;
 	return false;
+}
+
+static bool
+corr_cube_has_child(const SiftPreaggCubeDesc *cd, const SiftCorrVal *vals, uint16 nvals)
+{
+	return corr_any_leaf_is_child(vals, nvals, cd->dim_leaf, cd->ndims) ||
+		corr_any_leaf_is_child(vals, nvals, cd->meas_leaf, cd->nmeasures) ||
+		corr_any_leaf_is_child(vals, nvals, cd->dist_leaf, cd->ndistinct);
 }
 
 static bool
