@@ -180,11 +180,11 @@ SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'));
 (4 rows)
 
 SELECT * FROM sift_lines('SELECT m.group_id, count(*), sum(v) FROM facts f JOIN membership m ON m.dim_a_id = f.dim_a_id WHERE m.group_id IN (1, 2) GROUP BY m.group_id');
-                                                                                                     sift_lines                                                                                                     
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                 sift_lines                                                                                 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (Sift Scope Summary)
  Scope Source: Summary or join
- Sift Refusal: Aggregate [cost] — another plan was chosen (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.547, kept_share=1.000, scope_route rejected: est_share > 0.60)
+ Sift Refusal: Aggregate [cost] — another plan was chosen (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.547, kept_share=1.000)
 (3 rows)
 
 -- sift.explain_why keeps its reason; the costs are its columns
