@@ -275,6 +275,8 @@ extern int *sift_f2_agg_scan_leaves(const AggScan *s, int *nleaves);
 extern int sift_f2_agg_rows_bound_leaf(const AggScan *s);
 /* Per column of the scan: a text the sink takes as the codes of a granule's dictionary when the chunk has one */
 extern bool *sift_f2_agg_dict_leaves(const AggScan *s);
+extern void sift_f2_agg_configure_scan(AggScan *s, IndexScanDesc scan, Relation index, const SiftColPrune *zones, int nzones,
+									   bool *dict_leaves, bool (*part_sink) (void *, const SiftPartDesc *, bool, bool *));
 extern void sift_f2_agg_sink(void *arg, const SiftF2Batch *b);
 /* zones.c: the OR quals of the spec, and its equalities of a periodic calendar step, as zone tests of the granules of the index (*n of them; the second kind counted in stats) */
 struct SiftF2Store;

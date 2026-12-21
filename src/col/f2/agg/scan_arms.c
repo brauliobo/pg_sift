@@ -135,6 +135,48 @@ arms_sink(void *arg, const SiftF2Batch *b)
 	}
 }
 
+static bool
+arms_part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unneeded)
+{
+	AggArms	   *a = arg;
+	AggScan	   *lead = &a->s[0];
+
+	(void) countable;
+	*tids_unneeded = false;
+	lead->visible_part = sift_agg_vis_part_visible(&lead->vis, &lead->vet, d) ? d : NULL;
+	return false;
+}
+
+static const SiftColPrune *
+arms_zones(const AggArms *a, const SiftAggScanArm *arms, Relation index, int *nzones)
+{
+	const int	narms = a->cohort->narms;
+	SiftColPrune *per_arm;
+
+	if (narms == 1)
+		return sift_f2_agg_zone_tests(a->s[0].spec, index, arms[0].star, nzones, a->s[0].stats);
+	per_arm = palloc0(narms * sizeof(SiftColPrune));
+	for (int i = 0; i < narms; i++)
+	{
+		int			nz = 0;
+		const SiftColPrune *az = sift_f2_agg_zone_tests(a->s[i].spec, index, arms[i].star, &nz, a->s[i].stats);
+
+		if (nz == 0)
+		{
+			*nzones = 0;
+			return NULL;
+		}
+		per_arm[i] = nz == 1 ? az[0] : (SiftColPrune) {.any = false,.nkids = nz,.kids = az};
+	}
+	{
+		SiftColPrune *uni = palloc0(sizeof(SiftColPrune));
+
+		*uni = (SiftColPrune) {.any = true,.nkids = narms,.kids = per_arm};
+		*nzones = 1;
+		return uni;
+	}
+}
+
 void
 sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap)
 {
@@ -145,6 +187,7 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 	const int  *first = store->att_first;
 	IndexScanDesc scan;
 	int		   *leaves;
+	bool	   *dict_leaves;
 	int			nleaves = 0;
 
 	a.s = sift_palloc0_aligned(AggScan, cohort->narms);
@@ -155,11 +198,16 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 		nleaves += a.s[i].ncols;
 	}
 	leaves = palloc(Max(nleaves, 1) * sizeof(int));
+	dict_leaves = palloc(Max(nleaves, 1) * sizeof(bool));
 	nleaves = 0;
 	for (int i = 0; i < cohort->narms; i++)
 		for (int c = 0; c < a.s[i].ncols; c++)
 			if (a.s[i].cols[c].leaf >= 0)
-				leaves[nleaves++] = a.s[i].cols[c].leaf;
+			{
+				leaves[nleaves] = a.s[i].cols[c].leaf;
+				dict_leaves[nleaves] = col_dict_ok(&a.s[i].cols[c]) || a.s[i].cols[c].member_key;
+				nleaves++;
+			}
 	if (is_table)
 	{
 		SiftStoreQuals sq = {0};
@@ -185,15 +233,18 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 	}
 	else
 	{
+		int			nzones = 0;
+		const SiftColPrune *zones;
+
 		sift_agg_vet_begin(&a.s[0].vet, heap, snap, a.s[0].stats);
 		sift_agg_vis_open(&a.s[0].vis, &a.s[0].vet, index);
 		scan = sift_index_beginscan(heap, index, snap, nkeys);
 		index_rescan(scan, keys, nkeys, NULL, 0);
-		if (sift_agg_scope_router(arms[0].spec) != NULL)
-			sift_f2_scan_set_scope_router(scan, sift_agg_scope_router(arms[0].spec));
+		a.s[0].router = sift_agg_scope_router(arms[0].spec);
 		if (!cohort->same_keys && cohort->union_keys.n > 0)
 			((F2Scan *) scan->opaque)->union_keys = &cohort->union_keys;
-		sift_f2_scan_count_granules(scan, &a.s[0].grans);
+		zones = arms_zones(&a, arms, index, &nzones);
+		sift_f2_agg_configure_scan(&a.s[0], scan, index, zones, nzones, dict_leaves, arms_part_offer);
 		sift_f2_scan_sink(scan, arms_sink, &a, leaves, nleaves);
 		sift_f2_agg_flush_grans(&a.s[0]);
 		index_endscan(scan);
