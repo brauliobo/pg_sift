@@ -544,7 +544,7 @@ sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation bas
 }
 
 bool
-sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double rows, double *cost_out, double *uncovered_share_out)
+sift_agg_derived_preagg_lookup_cost(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double rows, double *cost_out, double *uncovered_share_out)
 {
 	PreaggCostMemo local = {0};
 	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
@@ -562,7 +562,7 @@ sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base
 					window_days = 0.0,
 					span_days = 0.0;
 
-		if (sift_agg_spec_range_days(heap, base, spec, &full_days, &window_days, &span_days) &&
+		if (sift_agg_spec_range_days(root, rel, heap, base, spec, &full_days, &window_days, &span_days) &&
 			window_days > 0.0)
 		{
 			if (full_days <= 0.0)

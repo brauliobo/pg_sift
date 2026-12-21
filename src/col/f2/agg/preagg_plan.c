@@ -854,7 +854,7 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 							((pc->has_overall_rollup && spec_uses_no_lookup_elem_keys(spec, pc)) ||
 							 lookup_rels_match(root, pc->lookup_relid[0], pc->lookup_relid[1])) &&
 							lookup_dims_cover(spec, pc, base == heap ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema))
-							matched = sift_agg_derived_preagg_lookup_cost(heap, index, base, spec, rows, &lcost, &lshare);
+							matched = sift_agg_derived_preagg_lookup_cost(root, rel, heap, index, base, spec, rows, &lcost, &lshare);
 						index_close(index, AccessShareLock);
 					}
 					if (matched)
@@ -904,7 +904,7 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 								window_days = 0.0,
 								span_days = 0.0;
 
-					if (sift_agg_spec_range_days(heap, base_idx, spec, &full_days, &window_days, &span_days) &&
+					if (sift_agg_spec_range_days(root, rel, heap, base_idx, spec, &full_days, &window_days, &span_days) &&
 						window_days > 0.0 && full_days <= 0.0)
 					{
 						MemoryContextSwitchTo(old_cx);

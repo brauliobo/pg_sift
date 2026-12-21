@@ -204,14 +204,31 @@ derived_is_month_only(Relation drel, const SiftColMetaPageData *meta)
 	return saw_month;
 }
 
+static double
+whole_month_days_cb(double lo_day, double hi_day, void *ctx)
+{
+	(void) ctx;
+	return whole_month_days(lo_day, hi_day);
+}
+
 bool
-sift_agg_spec_range_days(Relation heap, Relation index, const SiftAggSpec *spec,
+sift_agg_spec_range_days(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation index, const SiftAggSpec *spec,
 						 double *full_days, double *window_days, double *span_days)
 {
-	return qual_range_days_via_bounds(heap, index, spec->fact_quals, 1, full_days, window_days, span_days) ||
+	AttrNumber	range_att = InvalidAttrNumber;
+
+	if (qual_range_days_via_bounds(heap, index, spec->fact_quals, 1, full_days, window_days, span_days) ||
 		qual_range_days_via_bounds(heap, index, spec->indexqual, INDEX_VAR, full_days, window_days, span_days) ||
 		(spec->ext != NULL &&
-		 qual_range_days_via_bounds(heap, index, spec->ext->where, INDEX_VAR, full_days, window_days, span_days));
+		 qual_range_days_via_bounds(heap, index, spec->ext->where, INDEX_VAR, full_days, window_days, span_days)))
+		return true;
+	if (root != NULL && rel != NULL &&
+		sift_agg_range_join_periods(root, rel, spec, &range_att, whole_month_days_cb, NULL, window_days, full_days))
+	{
+		*span_days = hist_span_days(RelationGetRelid(heap), range_att);
+		return true;
+	}
+	return false;
 }
 
 bool
@@ -356,7 +373,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 	heap = specs[0]->is_table ? base : relation_open(base->rd_index->indrelid, AccessShareLock);
 	index = specs[0]->is_table ? NULL : base;
 	base_rows = Max((double) heap->rd_rel->reltuples, 1.0);
-	if (sift_agg_spec_range_days(heap, index, specs[0], &full_days, &window_days, &span_days) &&
+	if (sift_agg_spec_range_days(NULL, NULL, heap, index, specs[0], &full_days, &window_days, &span_days) &&
 		span_days > 0.0)
 	{
 		month_share = Min(full_days / span_days, 1.0);
