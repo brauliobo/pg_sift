@@ -39,6 +39,7 @@ col/api/format.h
 col/api/ident.c
 col/api/ident.h
 col/api/leaf.h
+col/api/lookup_decl.h
 col/api/meta.h
 col/api/predicate.h
 col/api/schema.h
