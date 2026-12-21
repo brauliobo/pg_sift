@@ -698,7 +698,19 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	}
 	const uint32 total_added = diff.nadded;
 
-	if (((cap > 0 && sift_f2s_refresh_cap_diff(&diff, cap)) || ranged) && partial_out != NULL)
+	if (cap > 0 && sift_f2s_refresh_cap_diff(&diff, cap))
+	{
+		if (diff.nretired > 0)
+		{
+			free_pair_maps(pairs, NULL);
+			handoff_cleanup(composed, &hplan, &handed_off);
+			note_fallback_reason(fallback_reason_out, "rebuild_cost");
+			return false;
+		}
+		if (partial_out != NULL)
+			*partial_out = true;
+	}
+	else if (ranged && partial_out != NULL)
 		*partial_out = true;
 	if (!refresh_write_budgeted(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary, &rbudget, composed, ranged,
 								fallback_reason_out))
