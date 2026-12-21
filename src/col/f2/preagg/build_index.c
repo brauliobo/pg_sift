@@ -250,8 +250,6 @@ emit_carried_slice(const SiftDerivedRecord *reuse, SiftDerivedRecord record, con
 	const bool	carry_unsettled = (record.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0 &&
 		(kept.link.src_dv_gen == 0 || (kept.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
 
-	kept.link.src_dv_gen = record.link.src_dv_gen;
-	kept.link.src_ndead = record.link.src_ndead;
 	kept.link.flags = (kept.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
 		(carry_unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0) | SIFT_DERIVED_BATCH_DV;
 	if (certify)
