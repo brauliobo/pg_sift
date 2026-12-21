@@ -5,6 +5,7 @@
 -- Both contiguous and scattered entity filters must answer 100% of surviving
 -- granules from preagg_month with exact parity vs sift off.
 
+CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET client_min_messages = warning;
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
