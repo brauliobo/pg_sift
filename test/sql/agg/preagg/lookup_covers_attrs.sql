@@ -210,9 +210,9 @@ BEGIN
     preagg_grans := COALESCE((SELECT (regexp_match(plan_txt, '"Pre-Aggregated Granules": ([0-9]+)'))[1]::int), 0);
     interm_groups := COALESCE((SELECT (regexp_match(plan_txt, '"Intermediate Groups": ([0-9]+)'))[1]::int), -1);
     bad_month_win := position('winner=preagg_month' in plan_txt) > 0;
-    has_shape_refusal := expect_refused_idx IS NULL OR jsonb_path_exists(
-        plan_j,
-        format('$[*]."Sift Refusals"[*] ? (@."Slug" == "derived_shape" && @."Candidate Index" == %s)', to_json(expect_refused_idx))::jsonpath
+    has_shape_refusal := expect_refused_idx IS NULL OR EXISTS (
+        SELECT 1 FROM sift.explain_why(q)
+        WHERE slug = 'derived_shape' AND candidate_index = expect_refused_idx
     );
 
     IF forbid_winner_month AND bad_month_win THEN

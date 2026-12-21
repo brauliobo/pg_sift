@@ -135,9 +135,37 @@ candidate_label(const char *arm)
 	return arm;
 }
 
-#define WHY_NCOLS 7
-static const Oid why_types[WHY_NCOLS] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, TEXTOID, FLOAT8OID, FLOAT8OID};
-static const Oid why_types_51[WHY_NCOLS - 1] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, FLOAT8OID, FLOAT8OID};
+typedef struct WhyLayout
+{
+	int			natts;
+	const Oid  *types;
+	int			cost_col;
+	int			index_col;
+} WhyLayout;
+
+static const Oid why_types_51[] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, FLOAT8OID, FLOAT8OID};
+static const Oid why_types_60[] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, TEXTOID, FLOAT8OID, FLOAT8OID};
+static const Oid why_types[] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, TEXTOID, FLOAT8OID, FLOAT8OID, TEXTOID};
+
+static const WhyLayout why_layouts[] = {
+	{lengthof(why_types_51), why_types_51, 4, -1},
+	{lengthof(why_types_60), why_types_60, 5, -1},
+	{lengthof(why_types), why_types, 5, 7},
+};
+
+static const WhyLayout *
+why_layout_for(int natts)
+{
+	switch (natts)
+	{
+		case lengthof(why_types_51):
+			return &why_layouts[0];
+		case lengthof(why_types_60):
+			return &why_layouts[1];
+		default:
+			return &why_layouts[lengthof(why_layouts) - 1];
+	}
+}
 
 static void
 explain_note(const char *arm, const char *slug, const char *reason, const ArmPrice *a, double scan, double normal)
@@ -201,19 +229,26 @@ emit_arm(const char *name, AggRefusal why, const char *detail, bool used, double
 
 	if (why_store != NULL)
 	{
-		Datum		v[WHY_NCOLS];
-		bool		n[WHY_NCOLS] = {false, false, used || slug == NULL, used || reason == NULL, used || action == NULL};
-		int			cost = why_desc->natts - 2;
+		const WhyLayout *layout = why_layout_for(why_desc->natts);
+		Datum		v[lengthof(why_types)] = {0};
+		bool		n[lengthof(why_types)] = {false, false, used || slug == NULL, used || reason == NULL, used || action == NULL};
 
 		v[0] = CStringGetTextDatum(name);
 		v[1] = BoolGetDatum(used);
 		v[2] = n[2] ? (Datum) 0 : CStringGetTextDatum(slug);
 		v[3] = n[3] ? (Datum) 0 : CStringGetTextDatum(reason);
 		v[4] = n[4] ? (Datum) 0 : CStringGetTextDatum(action);
-		v[cost] = Float8GetDatum(scan);
-		v[cost + 1] = Float8GetDatum(normal);
-		n[cost] = scan == 0;
-		n[cost + 1] = scan == 0 || normal < 0;
+		v[layout->cost_col] = Float8GetDatum(scan);
+		v[layout->cost_col + 1] = Float8GetDatum(normal);
+		n[layout->cost_col] = scan == 0;
+		n[layout->cost_col + 1] = scan == 0 || normal < 0;
+		if (layout->index_col >= 0)
+		{
+			char	   *rname = (a != NULL && OidIsValid(a->candidate_oid)) ? get_rel_name(a->candidate_oid) : NULL;
+
+			n[layout->index_col] = rname == NULL;
+			v[layout->index_col] = n[layout->index_col] ? (Datum) 0 : CStringGetTextDatum(rname);
+		}
 		tuplestore_putvalues(why_store, why_desc, v, n);
 	}
 	else if (!used && slug != NULL && reason != NULL && explaining)
@@ -919,10 +954,9 @@ sift_agg_explain_why(PG_FUNCTION_ARGS)
 	{
 		why_store = rsi->setResult;
 		why_desc = rsi->setDesc;
-		if (why_desc->natts == WHY_NCOLS - 1)
-			sift_api_check_desc(why_desc, why_types_51, WHY_NCOLS - 1, WHY_NCOLS - 1);
-		else
-			sift_api_check_desc(why_desc, why_types, WHY_NCOLS, WHY_NCOLS);
+		const WhyLayout *layout = why_layout_for(why_desc->natts);
+
+		sift_api_check_desc(why_desc, layout->types, layout->natts, layout->natts);
 		arms_cx = CurrentMemoryContext;
 		arms = NIL;
 		sift_explain_refusals = true;

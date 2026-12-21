@@ -97,7 +97,7 @@ COMMENT ON FUNCTION sift_internal.maint_pacer() IS 'Internal: the workers and th
 -- The result of these two gains a column: action, the statement or setting to change, read from the table of the refusals. A view that reads them fails the DROP and the update says which one
 -- (pg_sift_upgrade_check.sql names it beforehand); nothing in pg_sift depends on them.
 DO $$ BEGIN DROP FUNCTION IF EXISTS sift.explain_why(text); END $$;
-CREATE OR REPLACE FUNCTION sift.explain_why(query text, OUT arm text, OUT used bool, OUT slug text, OUT reason text, OUT action text, OUT scan_cost float8, OUT normal_cost float8)
+CREATE OR REPLACE FUNCTION sift.explain_why(query text, OUT arm text, OUT used bool, OUT slug text, OUT reason text, OUT action text, OUT scan_cost float8, OUT normal_cost float8, OUT candidate_index text)
 	RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_agg_explain_why' LANGUAGE C STRICT VOLATILE;
 COMMENT ON FUNCTION sift.explain_why(text) IS 'Why each candidate path of the aggregate pushdown or a derived index was selected or declined for one SELECT, planned and not run: one row per arm with the first reason it gave up for and what to change (action); slug, reason and action are NULL for an arm that is used. Needs the privilege to select from the tables of the query.';
