@@ -124,6 +124,8 @@ DECLARE
         GROUP BY 1, 2, 3, 4
     $q$;
     diff_cnt int;
+    used_single boolean;
+    sc double precision;
     nc double precision;
 BEGIN
     CREATE TEMP TABLE r_on AS SELECT ''::text AS row_j WHERE false;
@@ -147,14 +149,14 @@ BEGIN
         RAISE EXCEPTION 'parity mismatch: % differing rows', diff_cnt;
     END IF;
 
-    SELECT normal_cost INTO nc
+    SELECT used, scan_cost, normal_cost INTO used_single, sc, nc
     FROM sift.explain_why(q)
     WHERE arm = 'single';
 
-    IF nc IS NULL OR nc < 1200.0 THEN
-        RAISE EXCEPTION 'correlated probe underpriced: normal_cost=%', nc;
+    IF used_single IS DISTINCT FROM true OR sc IS NULL OR nc IS NULL OR nc <= sc THEN
+        RAISE EXCEPTION 'correlated probe not selected: used=% scan_cost=% normal_cost=%', used_single, sc, nc;
     END IF;
-    RAISE NOTICE 'correlated_btree_probe ok: diff=% normal_cost_ok=%', diff_cnt, (nc >= 1200.0);
+    RAISE NOTICE 'correlated_btree_probe ok: diff=% used=% normal_gt_scan=%', diff_cnt, used_single, (nc > sc);
 END $$;
 
 DROP TABLE cbp_facts, cbp_maps, cbp_mem1, cbp_ents CASCADE;

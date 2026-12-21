@@ -376,7 +376,7 @@ sift_agg_scope_join_cost(const Path *child, Index fact_relid)
 }
 
 static bool
-rel_class_info(Oid relid, Oid *relam_out, double *pages_out)
+rel_class_info(Oid relid, Oid *relam_out, double *pages_out, double *tuples_out, Oid *tblspc_out)
 {
 	HeapTuple	tup;
 	Form_pg_class rd;
@@ -391,6 +391,10 @@ rel_class_info(Oid relid, Oid *relam_out, double *pages_out)
 		*relam_out = rd->relam;
 	if (pages_out != NULL)
 		*pages_out = Max((double) rd->relpages, 1.0);
+	if (tuples_out != NULL)
+		*tuples_out = (double) rd->reltuples;
+	if (tblspc_out != NULL)
+		*tblspc_out = rd->reltablespace;
 	ReleaseSysCache(tup);
 	return true;
 }
@@ -533,8 +537,11 @@ plan_cached_probe_run_cost(const PlannedStmt *stmt, const Plan *inner)
 	Index		scanrelid = 0;
 	Oid			idx_am = InvalidOid;
 	double		pages = 1.0;
+	double		reltuples = 0.0;
+	Oid			tblspc = InvalidOid;
 	double		fetch_rows;
 	Cost		per_row_qual = 0.0;
+	Cost		probe;
 
 	if (scan == NULL)
 		return -1;
@@ -546,18 +553,25 @@ plan_cached_probe_run_cost(const PlannedStmt *stmt, const Plan *inner)
 	if (!OidIsValid(indexid))
 		return -1;
 	scanrelid = ((const Scan *) scan)->scanrelid;
-	if (!rel_class_info(indexid, &idx_am, NULL) || idx_am != BTREE_AM_OID)
+	if (!rel_class_info(indexid, &idx_am, NULL, NULL, NULL) || idx_am != BTREE_AM_OID)
 		return -1;
 	if (probe_decodes(indexid))
 		return scan->total_cost + (scan != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0.0);
 	if (scanrelid == 0 || scanrelid > (Index) list_length(stmt->rtable))
 		return -1;
 	relid = rt_fetch(scanrelid, stmt->rtable)->relid;
-	if (!rel_class_info(relid, NULL, &pages))
+	if (!rel_class_info(relid, NULL, &pages, &reltuples, &tblspc))
 		return -1;
 	fetch_rows = plan_probe_fetch_rows(stmt, scan, relid, indexid, &per_row_qual);
-	return cached_probe_cost(pages, fetch_rows, 1.0, scan->total_cost, 0.0, per_row_qual) +
-		(scan != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0.0);
+	probe = cached_probe_cost(pages, fetch_rows, 1.0, scan->total_cost, 0.0, per_row_qual);
+	if (reltuples > 0.0 && fetch_rows > 0.0)
+	{
+		Cost		spc_random = random_page_cost;
+
+		get_tablespace_page_costs(tblspc, &spc_random, NULL);
+		probe = Min(probe + Min(pages, pages * (fetch_rows / reltuples)) * spc_random, scan->total_cost);
+	}
+	return probe + (scan != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0.0);
 }
 
 static bool
