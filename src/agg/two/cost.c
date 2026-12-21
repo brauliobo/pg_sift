@@ -293,5 +293,5 @@ sift_two_cohort_worth_stored(const TwoPlan *t, const List *stored_arms)
 		return true;
 	star_sel = two_arm_star_sel(first_group, stored_specs[0]);
 	probe_cost = dead_lookup_probe_cost(t->root, first_group, stored_specs, nstored);
-	return ops->preagg->cohort_worth_stored(stored_specs, nstored, star_sel, probe_cost);
+	return ops->preagg->cohort_worth_stored(t->spec, stored_specs, nstored, star_sel, probe_cost);
 }

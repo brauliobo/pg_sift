@@ -391,7 +391,7 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 #define TWO_STREAM_ROW_COST 0.011
 #define TWO_STORED_WORK_COST 0.000192
 
-extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
+extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *outer, const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
 
 static bool
 seen_oid_add(Oid *seen, int *nseen, int max_seen, Oid oid)
@@ -663,7 +663,7 @@ cohort_eval_arm(Relation heap, const SiftAggSpec *sp, double star_sel, double mo
  * planning and execution share a single decision point via custom_private stored_arms.
  */
 bool
-sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost)
+sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *outer pg_attribute_unused(), const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost)
 {
 	Relation	base,
 				heap,
