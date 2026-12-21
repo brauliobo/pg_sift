@@ -338,8 +338,14 @@ scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *re
 
 	*rels = NULL;
 	*sel = 1.0;
-	if (root->join_info_list != NIL || bms_membership(root->all_baserels) == BMS_SINGLETON)
+	if (bms_membership(root->all_baserels) == BMS_SINGLETON)
 		return NIL;
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+	{
+		if (sj->jointype != JOIN_SEMI || bms_membership(sj->min_righthand) != BMS_SINGLETON ||
+			!bms_is_member(rel->relid, sj->min_lefthand))
+			return NIL;
+	}
 	while ((i = bms_next_member(rel->eclass_indexes, i)) >= 0)
 	{
 		EquivalenceClass *ec = list_nth_node(EquivalenceClass, root->eq_classes, i);
@@ -367,6 +373,46 @@ scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *re
 		opno = get_opfamily_member(linitial_oid(ec->ec_opfamilies), ((Var *) mine)->vartype, ((Var *) other)->vartype, BTEqualStrategyNumber);
 		if (OidIsValid(opno))
 			add_semi(root, rel, ii, mine, other, opno, &semi, rels, sel);
+	}
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+	{
+		int			dim_relid = bms_singleton_member(sj->min_righthand);
+
+		foreach_node(RestrictInfo, ri, rel->joininfo)
+		{
+			OpExpr	   *op;
+			Node	   *lhs,
+					   *rhs,
+					   *mine = NULL,
+					   *other = NULL;
+
+			if (!IsA(ri->clause, OpExpr))
+				continue;
+			op = (OpExpr *) ri->clause;
+			if (list_length(op->args) != 2)
+				continue;
+			lhs = (Node *) linitial(op->args);
+			rhs = (Node *) lsecond(op->args);
+			while (IsA(lhs, RelabelType))
+				lhs = (Node *) ((RelabelType *) lhs)->arg;
+			while (IsA(rhs, RelabelType))
+				rhs = (Node *) ((RelabelType *) rhs)->arg;
+			if (!IsA(lhs, Var) || !IsA(rhs, Var))
+				continue;
+			if (((Var *) lhs)->varno == rel->relid && ((Var *) rhs)->varno == dim_relid)
+			{
+				mine = lhs;
+				other = rhs;
+			}
+			else if (((Var *) rhs)->varno == rel->relid && ((Var *) lhs)->varno == dim_relid)
+			{
+				mine = rhs;
+				other = lhs;
+			}
+			else
+				continue;
+			add_semi(root, rel, ii, mine, other, op->opno, &semi, rels, sel);
+		}
 	}
 	return semi;
 }
