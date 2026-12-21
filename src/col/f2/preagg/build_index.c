@@ -343,7 +343,10 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 
 	input.cd_map = sift_preagg_cd_load_part(base->rel, build->plan, part_id, desc->part_gen, part->hdr.ngranules, spec->att_bloom);
 	part_partials = !by_granule && sink == NULL &&
-		(has_lookup || end - first > 1);
+		(has_lookup || (end - first > 1 &&
+		 ((spec->stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0 ||
+		  sift_preagg_plan_keeps_fact_lists(&spec->plan) || input.cd_map != NULL ||
+		  (old != NULL && (old->link.flags & SIFT_DERIVED_PART_PARTIALS)))));
 	if (!by_granule && !part_partials)
 		old = NULL;
 	if ((desc->flags & SIFT_PART_FLAG_DV_SETTLED) && desc->dv_blk != InvalidBlockNumber)
@@ -925,7 +928,8 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	if (!first && !by_granule && spec->lookup.decl == NULL &&
 		!(old != NULL && (old->link.flags & SIFT_DERIVED_BATCH_CD)) &&
 		(source->patched
-			? sift_preagg_try_fold_cd_delta(heap, index, base, spec, part, source->part_id, build)
+			? ((part->ngranules == 1 || (old != NULL && (old->link.flags & SIFT_DERIVED_PART_PARTIALS))) &&
+			   sift_preagg_try_fold_cd_delta(heap, index, base, spec, part, source->part_id, build))
 			: (!(old != NULL && (old->link.flags & SIFT_DERIVED_PART_PARTIALS)) &&
 			   try_fold_dv_delta(heap, index, base, spec, part, source->part_id, build))))
 		return;
