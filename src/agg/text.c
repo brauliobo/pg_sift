@@ -228,29 +228,31 @@ heap_text_begin(SiftAggText *t, Relation heap, Snapshot snapshot, const SiftPlan
 	t->tmp = sift_mem_allocset_create(t->cx, "sift agg text recheck");
 }
 
+static text *
+rank_doc(void *arg)
+{
+	SiftAggText *t = arg;
+
+	return sift_bm25_slot_doc(t->heap, t->index, t->info, t->slot, t->estate);
+}
+
 static bool
 rank_verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
 {
 	SiftAggText *t = arg;
-	MemoryContext old = MemoryContextSwitchTo(t->tmp);
-	bool		ok = true;
+	MemoryContext old;
+	bool		ok;
 
-	if (!sift_vis_fetch(&t->vis, tid, t->slot))
+	if (!want_doc)
 	{
-		MemoryContextSwitchTo(old);
-		MemoryContextReset(t->tmp);
-		return false;
-	}
-	if (want_doc)
-	{
-		*doc = sift_bm25_slot_doc(t->heap, t->index, t->info, t->slot, t->estate);
-		ok = *doc != NULL;
-	}
-	else
 		*doc = NULL;
+		return true;
+	}
+	old = MemoryContextSwitchTo(t->tmp);
+	ok = sift_rank_verify_doc(&t->vis, t->slot, tid, want_doc, doc, rank_doc, t);
 	MemoryContextSwitchTo(old);
 	ResetPerTupleExprContext(t->estate);
-	if (!want_doc || !ok)
+	if (!ok)
 		MemoryContextReset(t->tmp);
 	return ok;
 }
@@ -312,7 +314,8 @@ sift_agg_text_open(const SiftAggSpec *spec, Relation heap, Snapshot snapshot, Me
 		SIFT_INVARIANT(t->narms == 1, "sift agg text score requires a single query arm");
 		if ((t->arm[0].plan = arm_plan(t->ist, list_nth_node(List, spec->text_queries, 0), SIFT_BIND_SCORE)) != NULL)
 		{
-			heap_text_begin(t, heap, snapshot, t->arm[0].plan);
+			if (sift_plan_recheck_needed(t->arm[0].plan))
+				heap_text_begin(t, heap, snapshot, t->arm[0].plan);
 			t->rank = sift_rank_begin(t->arm[0].plan, 0, rank_verify, t);
 		}
 	}

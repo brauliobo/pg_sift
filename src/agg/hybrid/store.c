@@ -89,8 +89,9 @@ heap_visible(HybridState *st, SiftKey key)
 }
 
 static text *
-index_text(HybridState *st)
+index_text(void *arg)
 {
+	HybridState *st = arg;
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
 
@@ -101,9 +102,7 @@ index_text(HybridState *st)
 static bool
 with_text(HybridState *st, ItemPointer tid, bool want_doc, text **doc)
 {
-	if (!want_doc)
-		return true;
-	return sift_vis_fetch(&st->vis, tid, st->heapslot) && (*doc = index_text(st)) != NULL;
+	return sift_rank_verify_doc(&st->vis, st->heapslot, tid, want_doc, doc, index_text, st);
 }
 
 bool

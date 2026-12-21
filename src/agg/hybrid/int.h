@@ -25,7 +25,28 @@
 #include "nodes/pathnodes.h"
 
 #include "agg/hybrid/hybrid.h"
+#include "bm25/doc.h"
 #include "bm25/eval/eval.h"
+
+/*
+ * Shared rank-verify rule for agg/text.c and agg/hybrid/store.c: fetch the
+ * heap only when the document text is needed for recheck; otherwise defer
+ * visibility to the downstream scan for surviving rows.
+ */
+static inline bool
+sift_rank_verify_doc(SiftVis *vis, TupleTableSlot *slot, ItemPointer tid, bool want_doc, text **doc,
+					 text *(*read_doc) (void *arg), void *arg)
+{
+	if (!want_doc)
+	{
+		*doc = NULL;
+		return true;
+	}
+	if (!sift_vis_fetch(vis, tid, slot))
+		return false;
+	*doc = read_doc(arg);
+	return *doc != NULL;
+}
 
 #define SIFT_HYB_ARRAY_GUESS		10		/* the values the planner assumes of an array it cannot see (estimate_array_length) */
 
