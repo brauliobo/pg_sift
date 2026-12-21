@@ -358,8 +358,7 @@ sift_compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartit
 	sift_phase_visit(sift_resource_id(core_maint_partition, compact_foreground_visits, count));
 	MemoryContext plan_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction plan");
 	SiftPartitionEntry e;
-	SiftMaintStep step = SIFT_MSTEP_DONE,
-				fold_step = SIFT_MSTEP_DONE;
+	SiftMaintStep step = SIFT_MSTEP_DONE;
 	bool		progress = false;
 
 	sift_part_lock_acquire(rel, initial->part_id, SIFT_PART_COMPACT, ExclusiveLock, false);
@@ -368,7 +367,7 @@ sift_compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartit
 	{
 		if (cd_written != NULL && sift_manifest_find_entry(rel, initial->part_id, initial->key_lo, &e) &&
 			sift_f2_fold_pages(rel, &e) >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
-			fold_step = sift_f2_vac_fold_high_cd(rel, spec, &e, horizon, cut, cx, cd_written, false, &progress);
+			step = sift_f2_vac_fold_high_cd(rel, spec, &e, horizon, cut, cx, cd_written, false, &progress);
 		while (step == SIFT_MSTEP_DONE)
 		{
 			MemoryContext old = MemoryContextSwitchTo(plan_cx);
@@ -389,10 +388,6 @@ sift_compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartit
 	}
 	PG_END_TRY();
 	MemoryContextDelete(plan_cx);
-	if (step == SIFT_MSTEP_DONE)
-		step = fold_step;
-	else if (fold_step == SIFT_MSTEP_MORE)
-		step = SIFT_MSTEP_MORE;
 	return step;
 }
 
@@ -646,10 +641,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 						run_step = SIFT_MSTEP_BUSY;
 					else if (step == SIFT_MSTEP_DEFERRED && run_step == SIFT_MSTEP_DONE)
 						run_step = SIFT_MSTEP_DEFERRED;
-					const bool	fold_only_more = !parallel && step == SIFT_MSTEP_MORE && written < budget &&
-						!full && cd_written >= sift_limit(col_delta_fold_budget, SIFT_COL_DELTA_HIGH_FOLD_BUDGET);
-
-					compact &= step != SIFT_MSTEP_MORE || fold_only_more;
+					compact &= step != SIFT_MSTEP_MORE;
 					compacted &= step == SIFT_MSTEP_DONE;
 					if (vac_hold && step == SIFT_MSTEP_DONE && !backpressure)
 						(void) sift_u64set_add(&finished, entry->part_id);
