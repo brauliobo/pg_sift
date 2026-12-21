@@ -6,6 +6,7 @@
 
 \set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS pg_sift;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
 CREATE TABLE mem1 (
   id int PRIMARY KEY,
