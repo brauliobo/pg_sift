@@ -532,7 +532,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 											has_pair, pair_a0, pair_a1, hash, &cfold, &shared_done, &shared_bailed);
 				fold = cfold;
 				/* a lone arm the hybrid did not serve retries its own runner */
-				if (!multi)
+				if (!multi && !ists[order[0]]->star_preopened)
 				{
 					bms_free(shared_bailed);
 					shared_bailed = NULL;
