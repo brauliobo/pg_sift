@@ -744,55 +744,14 @@ mark_node_dirty(SiftKeyPlan *p, uint32 i, bool meas_only, uint32 nt, uint32 nref
 	}
 }
 
-/* The plan of a key whose nodes that hold a retired granule go and that takes the new granules; false when there is nothing to do for it */
+/* The plan of a key: the nodes that hold a retired granule go, and with the pair edits of d (NULL: none) those that may hold one of its members or a granule of h; false when nothing is to be done for the key */
 static bool
-plan_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
-		 const SiftScopeL2Root *r, uint32 r_ord, int64 key, bool takes_new,
-		 const SiftScopeGranSource *src, const Range *retired, uint32 nretired,
-		 SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job)
-{
-	const bool	meas_only = (old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-	bool		any = false;
-
-	p->key = key;
-	if (r != NULL)
-		p->old_root = *r;
-	p->old = r != NULL ? &p->old_root : NULL;
-	p->old_ord = r != NULL ? r_ord : UINT32_MAX;
-	p->dirty_node = palloc0(sizeof(bool) * Max(r == NULL ? 0 : r->l1_count, 1));
-	if (meas_only && r != NULL) p->dirty_refs = palloc0(sizeof(uint64) * Max(r->l1_count, 1));
-	for (uint32 i = 0; r != NULL && nretired > 0 && i < r->l1_count; i++)
-	{
-		const SiftScopeL1Node *nd = sift_scope_node_at(old, r->l1_first + i, &(SiftScopeL1Node) {0});
-		SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
-		uint32		nt = 0;
-
-		SIFT_INVARIANT(nd->nrefs <= SIFT_SCOPE_L1_CAP, "scope refresh: a node of %u refs", nd->nrefs);
-		sift_scope_node_refs(old, nd, refs);
-		for (uint32 q = 0; q < nd->nrefs; q++)
-			if (in_ranges(retired, nretired, refs[q].global_granule_idx))
-			{
-				if (meas_only)
-					p->dirty_refs[i] |= UINT64_C(1) << q;
-				nt++;
-			}
-		if (nt > 0)
-			mark_node_dirty(p, i, meas_only, nt, nd->nrefs, &any);
-	}
-	if (!any && !takes_new)
-	{
-		if (p->dirty_refs != NULL) pfree(p->dirty_refs);
-		pfree(p->dirty_node);
-		*p = (SiftKeyPlan) {0};
-		return false;
-	}
-	sift_plan_drops_ex(old, spec, pm, NULL, src, retired, nretired, p, sub_granules, job);
-	p->mask = palloc(sizeof(uint32) * Max(p->ndrop, 1));
-	for (uint32 i = 0; i < p->ndrop; i++)
-		if (!in_ranges(retired, nretired, p->drop[i]))
-			p->mask[p->nmask++] = p->drop[i];
-	return true;
-}
+plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
+				  const SiftScopeL2Root *r, uint32 r_ord, int64 key, bool takes_new,
+				  const SiftScopeDirty *d, const Hits *h, const uint32 *held, uint32 nheld,
+				  const SiftScopeGranSource *src,
+				  const Range *retired, uint32 nretired, SiftKeyPlan *p, uint64 *sub_granules,
+				  SiftRefreshJob *job);
 
 typedef struct GenAt
 {
@@ -855,7 +814,7 @@ sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 
 		it += takes_new;
 		ik += r != NULL;
-		if (plan_key(old, spec, pm, r, r_ord, key, takes_new, src, retired, nretired, &job.plans[nkeys], &job.sub_granules, &job))
+		if (plan_combined_key(old, spec, pm, r, r_ord, key, takes_new, NULL, NULL, NULL, 0, src, retired, nretired, &job.plans[nkeys], &job.sub_granules, &job))
 			keys[nkeys++] = key;
 	}
 	pfree(touched);
@@ -922,8 +881,14 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, cons
 	for (uint32 i = 0; i < p->ndrop; i++)
 		if (!in_ranges(retired, nretired, p->drop[i]))
 			kept[nkept++] = p->drop[i];
-	p->mask = palloc(sizeof(uint32) * Max(nkept + (h != NULL ? h->n : 0), 1));
-	p->nmask = union_sorted(kept, nkept, h != NULL ? h->g : NULL, h != NULL ? h->n : 0, p->mask);
+	if (h == NULL || h->n == 0)
+	{
+		p->mask = kept;
+		p->nmask = nkept;
+		return true;
+	}
+	p->mask = palloc(sizeof(uint32) * Max(nkept + h->n, 1));
+	p->nmask = union_sorted(kept, nkept, h->g, h->n, p->mask);
 	pfree(kept);
 	return true;
 }

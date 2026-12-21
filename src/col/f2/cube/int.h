@@ -217,6 +217,7 @@ extern char *sift_sdim_group_for(const SiftScopeShape *s, SiftScopeDim *d, const
 extern void sift_sdim_sort(const SiftScopeShape *s, SiftScopeDim *d);
 extern void sift_sdim_release(SiftScopeDim *d);
 extern void sift_sdim_overflow(SiftScopeDim *d);
+extern void sift_scube_group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
 extern void sift_sdim_merge(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupFn fn);
 extern uint64 sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupSubFn fn);
 /* An index of the entries of an array that start with an int32 id: slot + 1 in an open-addressed table of power-of-two cap */

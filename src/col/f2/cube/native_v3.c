@@ -461,7 +461,7 @@ v3_find_run_in_part(const SiftScopeMeta *m, const ScopePartitionV3 *sp, uint64 g
 }
 
 bool
-sift_v3_part_dir_find(const SiftScopeMeta *m, uint64 partition_id, ScopePartitionV3 *out)
+sift_v3_part_dir_find_at(const SiftScopeMeta *m, uint64 partition_id, uint64 *pidx_out, ScopePartitionV3 *out)
 {
 	uint64		lo = 0,
 				hi = m->root_v3.npartitions;
@@ -474,13 +474,23 @@ sift_v3_part_dir_find(const SiftScopeMeta *m, uint64 partition_id, ScopePartitio
 
 		sift_scope_bytes_read(&m->part_dir, m->root_v3.directory_off + mid * sizeof(*out), sizeof(*out), out);
 		if (out->partition_id == partition_id)
+		{
+			if (pidx_out != NULL)
+				*pidx_out = mid;
 			return true;
+		}
 		if (out->partition_id < partition_id)
 			lo = mid + 1;
 		else
 			hi = mid;
 	}
 	return false;
+}
+
+bool
+sift_v3_part_dir_find(const SiftScopeMeta *m, uint64 partition_id, ScopePartitionV3 *out)
+{
+	return sift_v3_part_dir_find_at(m, partition_id, NULL, out);
 }
 
 bool

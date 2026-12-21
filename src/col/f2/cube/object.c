@@ -379,8 +379,8 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	return topk_unpack(m, topk_flags == SIFT_SEC_LZ4);
 }
 
-const SiftScopeL2Root *
-sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out)
+static uint32
+l2_find_ordinal(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out)
 {
 	uint32		nf = m->keydir.len / sizeof(int64),
 				lo = 0,
@@ -397,22 +397,29 @@ sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out
 			hi = mid;
 	}
 	if (lo == 0)
-		return NULL;
+		return UINT32_MAX;
 	f = lo - 1;
 	lo = f * SIFT_SCOPE_KEY_BLOCK;
 	hi = Min(m->hdr.nkeys, lo + SIFT_SCOPE_KEY_BLOCK);
 	while (lo < hi)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
-		const SiftScopeL2Root *r = sift_scope_root_at(m, mid, out);
+		SiftScopeL2Root scratch;
+		const SiftScopeL2Root *r = sift_scope_root_at(m, mid, out != NULL ? out : &scratch);
 		if (r->scope_key == scope_key)
-			return r;
+			return mid;
 		if (r->scope_key < scope_key)
 			lo = mid + 1;
 		else
 			hi = mid;
 	}
-	return NULL;
+	return UINT32_MAX;
+}
+
+const SiftScopeL2Root *
+sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out)
+{
+	return l2_find_ordinal(m, scope_key, out) != UINT32_MAX ? out : NULL;
 }
 
 bool
@@ -684,38 +691,7 @@ bool sift_scope_slice_cube(const SiftScopeMeta *m, uint32 slice_id, SiftScopeCub
 uint32
 sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 {
-	uint32		nf = m->keydir.len / sizeof(int64),
-				lo = 0,
-				hi = nf,
-				f;
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-		int64		fence;
-		sift_scope_bytes_read(&m->keydir, (uint64) mid * sizeof(fence), sizeof(fence), &fence);
-		if (fence <= r->scope_key)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	if (lo == 0)
-		return UINT32_MAX;
-	f = lo - 1;
-	lo = f * SIFT_SCOPE_KEY_BLOCK;
-	hi = Min(m->hdr.nkeys, lo + SIFT_SCOPE_KEY_BLOCK);
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-		SiftScopeL2Root scratch;
-		const SiftScopeL2Root *at = sift_scope_root_at(m, mid, &scratch);
-		if (at->scope_key == r->scope_key)
-			return mid;
-		if (at->scope_key < r->scope_key)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return UINT32_MAX;
+	return l2_find_ordinal(m, r->scope_key, NULL);
 }
 
 bool

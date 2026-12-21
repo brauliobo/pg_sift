@@ -683,42 +683,57 @@ ring_next_live_masked(const SiftScopeEntity *e, const SiftScopeNewest *rows, uin
 	return NULL;
 }
 
-uint32
-sift_scope_latest(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 n, bool filtered, const SiftScopeEntity *e, SiftScopeNewest *out, uint32 *from_ring)
+static void ring_walk(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, const SiftScopeEntity *e, const SiftScopeNewest *bound, NewestSet *set);
+
+static uint32
+latest_ring_raw(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, uint32 n, bool filtered, const SiftScopeEntity *e, SiftScopeNewest *out, uint32 *from_ring)
 {
 	NewestSet	set = {out, 0, n};
 	SiftScopeNewest last = {0};
 	bool		bounded = false,
 				spill = true;
+	const bool	present = ring == 0 ? (r->flags & SIFT_L2_HAS_TOPK) != 0 : sift_scope_ring_present(m, r, ring);
 
 	*from_ring = 0;
 	if (n == 0)
 		return 0;
-	if (!filtered && (r->flags & SIFT_L2_HAS_TOPK))
+	if (!filtered && present)
 	{
-		SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP];
-		uint32		k = sift_scope_topk_get(m, r, ring);
-		const uint64 excl_mask = e->meta_excl_covered ? sift_scope_ring_excl_mask(m, r, 0) : 0;
-
+		SiftScopeNewest slot[SIFT_SCOPE_TOPK_CAP];
+		uint32		k = ring == 0 ? sift_scope_topk_get(m, r, slot) : sift_scope_topk_get_ring(m, r, ring, slot);
+		const uint64 excl_mask = e->meta_excl_covered ? sift_scope_ring_excl_mask(m, r, ring) : 0;
+		const bool	partial = ring == 0 ? (r->flags & SIFT_L2_TOPK_PARTIAL) != 0 : sift_scope_ring_partial(r, ring);
 		uint32		at = 0;
 		const SiftScopeNewest *row;
 
-		while (set.n < n && (row = ring_next_live_masked(e, ring, k, excl_mask, &at)) != NULL)
+		while (set.n < n && (row = ring_next_live_masked(e, slot, k, excl_mask, &at)) != NULL)
 			out[set.n++] = *row;
 		if (at > 0)
-			last = ring[at - 1];
+			last = slot[at - 1];
 		*from_ring = set.n;
 		bounded = k > 0;
-		spill = set.n < n && (k == SIFT_SCOPE_TOPK_CAP || (r->flags & SIFT_L2_TOPK_PARTIAL));
+		spill = set.n < n && (k == SIFT_SCOPE_TOPK_CAP || partial);
 	}
-	if (spill && sift_scope_monthmap_ngranules(m, r) > 0)
+	if (spill)
 	{
 		NewestSet	rest = {out + set.n, 0, n - set.n};
 
-		scan_months(m, r, e, bounded ? &last : NULL, &rest);
+		if (ring == 0)
+		{
+			if (sift_scope_monthmap_ngranules(m, r) > 0)
+				scan_months(m, r, e, bounded ? &last : NULL, &rest);
+		}
+		else
+			ring_walk(m, r, ring, e, bounded ? &last : NULL, &rest);
 		set.n += rest.n;
 	}
 	return set.n;
+}
+
+uint32
+sift_scope_latest(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 n, bool filtered, const SiftScopeEntity *e, SiftScopeNewest *out, uint32 *from_ring)
+{
+	return latest_ring_raw(m, r, 0, n, filtered, e, out, from_ring);
 }
 
 /* ---------------------------------------------------------------------------
@@ -791,42 +806,6 @@ ring_walk(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, const S
 	pfree(rows);
 }
 
-static uint32
-ring_latest(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, uint32 n, bool filtered, const SiftScopeEntity *e, SiftScopeNewest *out, uint32 *from_ring)
-{
-	NewestSet	set = {out, 0, n};
-	SiftScopeNewest last = {0};
-	bool		bounded = false,
-				spill = true;
-
-	*from_ring = 0;
-	if (!filtered && sift_scope_ring_present(m, r, ring))
-	{
-		SiftScopeNewest slot[SIFT_SCOPE_TOPK_CAP];
-		uint32		k = sift_scope_topk_get_ring(m, r, ring, slot);
-		const uint64 excl_mask = e->meta_excl_covered ? sift_scope_ring_excl_mask(m, r, ring) : 0;
-
-		uint32		at = 0;
-		const SiftScopeNewest *row;
-
-		while (set.n < n && (row = ring_next_live_masked(e, slot, k, excl_mask, &at)) != NULL)
-			out[set.n++] = *row;
-		if (at > 0)
-			last = slot[at - 1];
-		*from_ring = set.n;
-		bounded = k > 0;
-		spill = set.n < n && (k == SIFT_SCOPE_TOPK_CAP || sift_scope_ring_partial(r, ring));
-	}
-	if (spill)
-	{
-		NewestSet	rest = {out + set.n, 0, n - set.n};
-
-		ring_walk(m, r, ring, e, bounded ? &last : NULL, &rest);
-		set.n += rest.n;
-	}
-	return set.n;
-}
-
 uint32
 sift_scope_latest_ring(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, uint32 n, bool filtered, const SiftScopeEntity *e, SiftScopeNewest *out, uint32 *from_ring, bool *tie_at_cut)
 {
@@ -842,7 +821,7 @@ sift_scope_latest_ring(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 
 	if (n == 0)
 		return 0;
 	tmp = palloc(sizeof(*tmp) * want);
-	got = ring == 0 ? sift_scope_latest(m, r, want, filtered, e, tmp, from_ring) : ring_latest(m, r, ring, want, filtered, e, tmp, from_ring);
+	got = latest_ring_raw(m, r, ring, want, filtered, e, tmp, from_ring);
 	kept = Min(got, n);
 	memcpy(out, tmp, sizeof(*out) * kept);
 	*from_ring = Min(*from_ring, kept);

@@ -590,8 +590,8 @@ scube_align(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeCubeAcc
 	return src;
 }
 
-static void
-group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
+void
+sift_scube_group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 {
 	SiftScopeGroupM *dm = sift_rec_m(drec, nk);
 	const SiftScopeGroupM *sm = sift_rec_m((char *) srec, nk);
@@ -649,7 +649,7 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 		if (!dim_remapped(dst, i, map))
 		{
 			if (!dd->overflow)
-				sift_sdim_merge(dst, dd, (SiftScopeDim *) sd, group_merge);
+				sift_sdim_merge(dst, dd, (SiftScopeDim *) sd, sift_scube_group_merge);
 			continue;
 		}
 		for (uint32 g = 0; g < sd->ngroups; g++)
@@ -662,7 +662,7 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 				key[j] = sift_scube_dim_key(map, comp_dim(dst, i, j), sift_rec_key(srec)[j]);
 			if ((drec = sift_sdim_group_for(&dst->shape, dd, key)) == NULL)
 				break;
-			group_merge(dst, drec, srec, sd->nk);
+			sift_scube_group_merge(dst, drec, srec, sd->nk);
 		}
 	}
 	for (uint32 d = 0; d < s.ndsets; d++)

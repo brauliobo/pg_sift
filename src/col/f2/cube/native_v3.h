@@ -13,6 +13,7 @@
 extern bool sift_v3_meta_open(SiftScopeMeta *m, bool lazy);
 
 /* Direct (partition_id, partition_local_granule) -> (part_gen, physical_granule) */
+extern bool sift_v3_part_dir_find_at(const SiftScopeMeta *m, uint64 partition_id, uint64 *pidx_out, ScopePartitionV3 *out);
 extern bool sift_v3_part_dir_find(const SiftScopeMeta *m, uint64 partition_id, ScopePartitionV3 *out);
 extern bool sift_v3_resolve_local(const SiftScopeMeta *m, uint64 partition_id,
 								  uint64 local_granule, uint64 *part_gen,

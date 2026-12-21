@@ -400,30 +400,6 @@ aff_part_by_pidx(const void *a, const void *b)
 	return x->pidx < y->pidx ? -1 : x->pidx > y->pidx;
 }
 
-static bool
-v3_part_dir_find_idx(const SiftScopeMeta *m, uint64 part_id, uint64 *pidx_out, ScopePartitionV3 *out)
-{
-	uint64		lo = 0,
-				hi = m->root_v3.npartitions;
-
-	while (lo < hi)
-	{
-		const uint64 mid = lo + (hi - lo) / 2;
-
-		sift_scope_bytes_read(&m->part_dir, m->root_v3.directory_off + mid * sizeof(*out), sizeof(*out), out);
-		if (out->partition_id == part_id)
-		{
-			*pidx_out = mid;
-			return true;
-		}
-		if (out->partition_id < part_id)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return false;
-}
-
 static void
 append_section_slice(StringInfo dst, const SiftScopeSection *sec, uint64 off, uint64 len)
 {
@@ -479,7 +455,7 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 		uint64		pidx;
 		ScopePartitionV3 pdir;
 
-		if (sift_f2s_gen_map_find(&part_to_aff, pid + 1, &dummy) || !v3_part_dir_find_idx(old, pid, &pidx, &pdir))
+		if (sift_f2s_gen_map_find(&part_to_aff, pid + 1, &dummy) || !sift_v3_part_dir_find_at(old, pid, &pidx, &pdir))
 			continue;
 		if (naff == aff_cap)
 		{

@@ -429,39 +429,6 @@ sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, const SiftSc
 	}
 }
 
-static void
-dim_group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
-{
-	SiftScopeGroupM *dm = sift_rec_m(drec, nk);
-	const SiftScopeGroupM *sm = sift_rec_m((char *) srec, nk);
-	SiftScopeGroupExt *de = a->shape.minmax ? sift_rec_ext(&a->shape, drec, nk) : NULL;
-	const SiftScopeGroupExt *se = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) srec, nk) : NULL;
-	SiftScopeGroupBins *db = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, drec, nk) : NULL;
-	const SiftScopeGroupBins *sb = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) srec, nk) : NULL;
-
-	*sift_rec_cnt(drec, nk) += *sift_rec_cnt((char *) srec, nk);
-	for (uint32 m = 0; m < a->shape.nmeas; m++)
-	{
-		const bool	fl = ((a->shape.float_meas >> m) & 1) != 0;
-
-		if (de != NULL && sm[m].nn > 0)
-			sift_ext_merge(&a->shape, m, dm[m].nn > 0, true, &de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
-						   se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt);
-		dm[m].nn += sm[m].nn;
-		if (fl)
-			dm[m].sum_f += sm[m].sum_f;
-		else
-			dm[m].sum += sm[m].sum;
-		if (db != NULL && ((a->shape.bin_meas >> m) & 1))
-		{
-			const uint32 bi = sift_shape_bin_ord(&a->shape, (int) m);
-
-			for (int b = 0; b < 5; b++)
-				db[bi].bin_n[b] += sb[bi].bin_n[b];
-		}
-	}
-}
-
 void
 sift_scube_drop_dim_bins(SiftScopeCubeAcc *a)
 {
@@ -569,7 +536,7 @@ sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const
 		else if (!remapped && s->dim_bins == src->shape.dim_bins)
 		{
 			if (!dd->overflow)
-				sift_sdim_merge(&tmp, dd, (SiftScopeDim *) sd, dim_group_merge);
+				sift_sdim_merge(&tmp, dd, (SiftScopeDim *) sd, sift_scube_group_merge);
 		}
 		else
 		{
@@ -590,13 +557,13 @@ sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const
 				if ((drec = sift_sdim_group_for(s, dd, key)) == NULL)
 					break;
 				if (merge_bins)
-					dim_group_merge(&tmp, drec, srec, sd->nk);
+					sift_scube_group_merge(&tmp, drec, srec, sd->nk);
 				else
 				{
 					SiftScopeCubeAcc no_bins = {.shape = *s};
 
 					no_bins.shape.dim_bins = false;
-					dim_group_merge(&no_bins, drec, srec, sd->nk);
+					sift_scube_group_merge(&no_bins, drec, srec, sd->nk);
 				}
 			}
 		}
