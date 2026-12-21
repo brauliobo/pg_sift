@@ -664,7 +664,11 @@ filter_pred_dead_rows(const SiftPreaggStored *stored, const SiftF2GranOffer *o,
 		}
 		ExecStoreVirtualTuple(slot);
 		if (ExecQual(pred.qual, pred.context))
-			rows[kept++] = row;
+		{
+			if (kept != i)
+				rows[kept] = row;
+			kept++;
+		}
 	}
 	sift_derived_predicate_end(&pred);
 	*np = kept;

@@ -528,6 +528,7 @@ col/f2/agg/preagg_pred_dpred.c
 col/f2/agg/preagg_scope.c
 col/f2/agg/preagg_scope.h
 col/f2/agg/preagg_soa.c
+col/f2/agg/preagg_cover.c
 col/f2/agg/preagg_source.c
 col/f2/agg/preagg_source.h
 col/f2/agg/preagg_source_pred.c
@@ -1199,6 +1200,7 @@ col/f2/scope/absorb_delta.c
 col/f2/scope/added.c
 col/f2/scope/added_keys.c
 col/f2/scope/am.c
+col/f2/scope/am_tail.c
 col/f2/scope/bridge.bounds.def
 col/f2/scope/bridge.c
 col/f2/scope/bridge.h

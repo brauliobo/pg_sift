@@ -68,6 +68,7 @@ SELECT g,
                )
            )
        ))
+-- 80000 rows: size needed for a well-compressed base so SEC_LOOKUP_RAW_CUBE stays within raw_cap
 FROM generate_series(1, 80000) g;
 
 CREATE INDEX ents_rawc_col ON ents_rawc USING sift_col (id, kind) WITH (track_changes = 'id');

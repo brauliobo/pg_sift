@@ -1255,8 +1255,8 @@ col/f2/agg/preagg_plan.c	allocate	cand_htab_create
 col/f2/agg/preagg_plan.c	allocate loop	lookup_plan_cache_of
 col/f2/agg/preagg_plan.c	allocate*3	lookup_level_get
 col/f2/agg/preagg_plan.c	callback loop	lookup_plan_cache_gone
-col/f2/agg/preagg_plan.c	loop	find_lookup_raw_leaf lookup_dims_cover sift_preagg_probe_first_granule spec_uses_no_lookup_elem_keys
-col/f2/agg/preagg_plan.c	loop*2	lookup_col_elem_leaf_match lookup_elem_leaf_covered lookup_rels_match
+col/f2/agg/preagg_plan.c	loop	find_lookup_raw_leaf lookup_attr_leaf_of lookup_dims_cover sift_preagg_probe_first_granule spec_uses_no_lookup_elem_keys
+col/f2/agg/preagg_plan.c	loop*2	lookup_attr_excluded lookup_col_elem_leaf_match lookup_elem_leaf_covered lookup_rels_match
 col/f2/agg/preagg_plan.c	loop*4	preagg_plan_cand_load_lookup
 col/f2/agg/preagg_pred.c	allocate	compile_node sift_agg_preagg_map_vqual_bind sift_agg_preagg_vqual_compile
 col/f2/agg/preagg_pred.c	allocate*2 loop	in_list_qual
@@ -1271,7 +1271,8 @@ col/f2/agg/preagg_soa.c	loop	apply_qual_bounds dict_lookup_code soa_cell_acc soa
 col/f2/agg/preagg_soa.c	loop*3	sift_agg_preagg_apply_pred_bound
 col/f2/agg/preagg_soa.c	loop*8	sift_agg_preagg_build_read_spec
 col/f2/agg/preagg_source.c	allocate	sift_preagg_stored_residual
-col/f2/agg/preagg_source.c	allocate loop	sift_preagg_cover_parts sift_preagg_stored_open_shared
+col/f2/agg/preagg_cover.c	allocate loop	sift_preagg_cover_parts
+col/f2/agg/preagg_source.c	allocate loop	sift_preagg_stored_open_shared
 col/f2/agg/preagg_source.c	allocate loop*2	sift_preagg_stored_sort
 col/f2/agg/preagg_source.c	allocate*3 loop*2	sift_agg_preagg_visible_parts
 col/f2/agg/preagg_source.c	loop	cube_has_req_leaf sift_preagg_bind_same_layout sift_preagg_cube_has_cal_leaf sift_preagg_stored_open
@@ -1533,7 +1534,7 @@ col/f2/agg/two_preagg_shared_run.c	allocate*14 callback loop*19	sift_agg_unnest_
 col/f2/agg/two_preagg_shared_run.c	allocate*5 loop*4	cov_add
 col/f2/agg/two_preagg_shared_run.c	callback loop*2	shared_try_granule
 col/f2/agg/two_preagg_shared_run.c	loop	arm_best_stored_candidate derived_is_month_only qual_range_days_via_bounds seen_oid_add shared_disable_deferred shared_probe_cohort sift_f2_preagg_cohort_worth_stored
-col/f2/agg/two_preagg_shared_run.c	loop*2	bounds_date_range shared_try_whole_part
+col/f2/agg/two_preagg_shared_run.c	loop*2	bounds_date_range shared_try_whole_part sift_preagg_plan_is_month_only
 col/f2/agg/two_preagg_shared_run.c	loop*4	shared_probe_granule_cb
 col/f2/agg/two_preagg_spine.c	allocate loop*8	two_preagg_spine_init
 col/f2/agg/two_preagg_spine.c	allocate*2	two_preagg_scratch_vec
@@ -1874,7 +1875,7 @@ col/f2/compact/compact.c	allocate loop*5	compact_online
 col/f2/compact/compact.c	allocate*2	sink_output
 col/f2/compact/compact.c	allocate*2 loop	par_written
 col/f2/compact/compact.c	loop	folds_any row_fits_elems sink_any_at_cap sink_take
-col/f2/compact/compact.c	loop*2	sink_flush sink_flush_due
+col/f2/compact/compact.c	loop*2	sink_flush_due
 col/f2/compact/corr_row.c	allocate*13 loop*2	sift_corr_row_snapshot_before_fold
 col/f2/compact/corr_row.c	allocate*4 loop	reserve_corr sift_corr_row_attach_draft
 col/f2/compact/corr_row.c	loop	row_changed sift_corr_row_capture_dead sift_corr_row_diff_after_fold
@@ -1955,8 +1956,8 @@ col/f2/compact/neighbours.c	allocate loop*2	merge_pairs
 col/f2/compact/neighbours.c	loop	first_pair sift_compact_merge_due
 col/f2/compact/outputs.c	allocate loop*3	sift_compact_drop_dead_outputs
 col/f2/compact/outputs.c	allocate*2 loop*2	join_output_run
-col/f2/compact/outputs.c	loop*2	sift_compact_join_outputs sift_compact_preagg_slack
 col/f2/compact/outputs.c	loop	sift_compact_release_outputs
+col/f2/compact/outputs.c	loop*2	sift_compact_join_outputs sift_compact_preagg_slack
 col/f2/compact/par.c	allocate loop*2	slot_outputs
 col/f2/compact/par.c	allocate read	read_wide
 col/f2/compact/par.c	allocate*2 loop*2	join_share_outputs
@@ -3165,9 +3166,10 @@ col/f2/scope/added.c	loop	sift_f2_scope_added_null_time
 col/f2/scope/added.c	loop*2	heap_offer
 col/f2/scope/added_keys.c	allocate*2 loop	owned_members
 col/f2/scope/added_keys.c	loop	added_or_pending
-col/f2/scope/am.c	allocate*5 loop*8	scope_relocate_cow_tail
+col/f2/scope/am_tail.c	allocate*5 loop*9	scope_relocate_cow_tail
+col/f2/scope/am_tail.c	loop	sift_scope_relocate_tail
 col/f2/scope/am.c	callback	hash_options scope_build scope_covers scope_options scope_prepare scope_prepare_concurrent_scan scope_refresh_needed scope_validate
-col/f2/scope/am.c	loop	append_part_blocks scope_relocate_tail
+col/f2/scope/am.c	loop	append_part_blocks
 col/f2/scope/am.c	loop*2	cached_scope_root sift_scope_am_release_superseded
 col/f2/scope/am.c	sql	sift_scope_handler
 col/f2/scope/bridge.c	allocate*2 loop*2	bridge_chain_live

@@ -174,6 +174,10 @@ extern void sift_f2s_unnamed_named(Relation rel);
 /* Writes one scope summary part through the BAS_BULKWRITE ring and registers it for orphan reclaim on abort */
 extern SiftManifestScopeRef sift_f2s_write_sections(Relation rel, int ord, const SiftSecInput *sec, int nsec,
 												   uint64 gen, uint32 nkeys, SiftPartDesc *part);
+struct SiftDerivedLedger;
+struct SiftUncommittedGuard;
+extern bool sift_scope_relocate_tail(Relation index, const struct SiftDerivedLedger *previous,
+									 struct SiftUncommittedGuard *guard);
 extern SiftManifestScopeRef sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys, SiftPartDesc *part);
 /* Pre-compute publication admission check for scope writes. */
 extern bool sift_f2s_reserve_publication(const SiftScopeStorage *storage, uint64 started);
