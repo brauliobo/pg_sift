@@ -148,6 +148,7 @@ typedef struct SiftPreaggOps
 	bool		(*keeps_cubes) (Oid relid, bool is_table);
 	double		(*answered) (Oid relid, bool is_table, const struct SiftAggSpec *spec, List *quals);
 	double		(*stored_share) (const struct SiftAggSpec *spec);
+	Cost		(*stored_read_cost) (const struct SiftAggSpec *spec, double rows, double stored, Oid *summary_oid_out);
 	bool		(*cohort_worth_stored) (const struct SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
 } SiftPreaggOps;
 

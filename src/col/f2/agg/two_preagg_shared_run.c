@@ -328,7 +328,7 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 /* The units of the stream model of a shared rollup: one is about 0.4 ms of CPU */
 #define TWO_STREAM_BASE_PAGE_COST 0.4
 #define TWO_STREAM_ROW_COST 0.011
-#define TWO_STORED_WORK_COST 0.000192
+#define TWO_STORED_WORK_COST SIFT_PREAGG_STORED_WORK_COST
 
 extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
 

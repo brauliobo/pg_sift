@@ -200,6 +200,9 @@ sift_preagg_cube_read_cells(const SiftPreaggCubeRead *r)
 	return r->cells * (1.0 - pow(1.0 - Max(r->lead_sel, 0.0), keys_per_block));
 }
 
+/* PG cost per unit of sift_preagg_stored_read_work. */
+#define SIFT_PREAGG_STORED_WORK_COST 0.000192
+
 /* Work of a stored read: every page of the summaries it opens plus the cells its arms decode. */
 static inline double
 sift_preagg_stored_read_work(double pages, double decode_work)

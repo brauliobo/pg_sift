@@ -1246,7 +1246,7 @@ agg/tseries_fast.c	loop	bin_run calendar_run
 agg/two/cost.c	loop	dead_lookup_probe_cost index_probe_cost two_arm_star_sel two_gen_can_spill var_rel_width
 agg/two/cost.c	loop*2	input_avg_width
 agg/two/cost.c	loop*5	sift_two_gen_fits
-agg/two/disjoint.c	loop	index_id row_column sift_two_row_id strip_relabel
+agg/two/disjoint.c	loop	index_id row_column sift_two_arm_cost sift_two_row_id strip_relabel
 agg/two/disjoint.c	loop*2	exec_spine_keys_in_common sift_two_find_per_gran_pair spine_join_keys_in_common
 agg/two/disjoint.c	loop*7	sift_two_disjoint_arms
 agg/two/exec.c	allocate	two_run
@@ -1282,7 +1282,7 @@ agg/two/label.c	loop	aggs_label cell_read cells_label dim_var_in_plan keys_label
 agg/two/plan.c	allocate	compile_keys compile_sets
 agg/two/plan.c	allocate*2	add_arm compile_aggs
 agg/two/plan.c	loop	arm_vars collect_arms fold_cost relids_intlist spine_private unwrap_arm_agg
-agg/two/plan.c	loop*3	build_two_path
+agg/two/plan.c	loop*4	build_two_path
 agg/two/spine.c	allocate	decompose_join try_join_path
 agg/two/spine.c	allocate loop*2	sift_two_pack_dims
 agg/two/spine.c	loop	is_unique_dim ops_parallel_safe sift_two_candidates sift_two_from sift_two_outer_parallel_safe strip_proj vars_side

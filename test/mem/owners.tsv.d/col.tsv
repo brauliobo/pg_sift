@@ -3585,7 +3585,7 @@ col/f2/store/ops.c	allocate*2 loop	leaf_kinds
 col/f2/store/ops.c	callback	f2_cached_open f2_card_leaf f2_open f2_owns_rel f2_stats sift_f2_ops_leaf_holds
 col/f2/store/ops.c	callback loop	sift_f2_ops_sorted_by
 col/f2/store/ops_ext.c	allocate loop	cube_granule_coverage
-col/f2/store/ops_ext.c	callback	f2_preagg_stored_share jsonb_key_leaf order_lead_att preagg_keeps_cubes
+col/f2/store/ops_ext.c	callback	f2_preagg_stored_read_cost f2_preagg_stored_share jsonb_key_leaf order_lead_att preagg_keeps_cubes
 col/f2/store/ops_ext.c	callback loop*3	f2_preagg_answered
 col/f2/store/ops_ext.c	loop	heap_att_leaf is_sort_key_leaf
 col/f2/store/ops_ext.c	loop*2	part_preagg_cov

@@ -649,10 +649,42 @@ sift_two_arm_read(const Path *arm_path, bool has_row_id, const CustomPath **grou
 	return TWO_ARM_RAW;
 }
 
-Cost
-sift_two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, const SiftAggSpec *ispec, double *fold_cells)
+static Cost
+two_arm_stored_blend(double stored, double stored_read_cost, const CustomPath *cp, bool include_children)
 {
+	Cost		children = 0.0;
+	Cost		stream_cost = Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * 0.5, 0.0);
+
+	if (include_children)
+		foreach_ptr(Path, ch, cp->custom_paths)
+			children += ch->total_cost;
+	return stored * (children + stored_read_cost) +
+		(1.0 - stored) * stream_cost;
+}
+
+static Oid
+arm_summary_oid(const SiftAggSpec *ispec)
+{
+	if (ispec->route != NULL && ispec->route->keys != NULL && OidIsValid(ispec->route->summary_oid))
+		return ispec->route->summary_oid;
+	if (OidIsValid(ispec->derived_list_preagg))
+		return ispec->derived_list_preagg;
+	if (OidIsValid(ispec->derived_preagg))
+		return ispec->derived_preagg;
+	return InvalidOid;
+}
+
+Cost
+sift_two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, const SiftAggSpec *ispec,
+				  double *fold_cells, TwoSummaryMemo *memo, Oid *summary_oid_out, Cost *summary_read_out)
+{
+	const double base_stored_read = (SIFT_OPEN_F2_PART_OPS + 2.0 * SIFT_SCOPE_PAGE_OPS) * cpu_operator_cost;
+
 	*fold_cells = arm_path->rows;
+	if (summary_oid_out != NULL)
+		*summary_oid_out = InvalidOid;
+	if (summary_read_out != NULL)
+		*summary_read_out = 0.0;
 	switch (read)
 	{
 		case TWO_ARM_PG:
@@ -660,24 +692,88 @@ sift_two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, c
 		case TWO_ARM_SCOPE:
 			{
 				const SiftStoreOps *ops = sift_store_ops_for_oid(ispec->relid, ispec->is_table);
+				const Oid	sum_oid = arm_summary_oid(ispec);
 				double		stored = 0.0;
+				Cost		read_cost = base_stored_read;
+				int			found = -1;
 
-				if (ops != NULL && ops->preagg != NULL && ops->preagg->stored_share != NULL)
-					stored = ops->preagg->stored_share(ispec);
+				if (memo != NULL && OidIsValid(sum_oid))
+					for (int j = 0; j < memo->n; j++)
+						if (memo->oid[j] == sum_oid)
+						{
+							found = j;
+							break;
+						}
+				if (found >= 0)
+				{
+					stored = memo->share[found];
+					if (stored > 0.0 && memo->read_cost[found] > 0.0)
+					{
+						read_cost = memo->read_cost[found] / stored;
+						if (summary_oid_out != NULL)
+							*summary_oid_out = sum_oid;
+						if (summary_read_out != NULL)
+							*summary_read_out = memo->read_cost[found];
+					}
+				}
+				else
+				{
+					Cost		c = 0.0;
+
+					if (ops != NULL && ops->preagg != NULL && ops->preagg->stored_share != NULL)
+						stored = ops->preagg->stored_share(ispec);
+					if (stored > 0.0 && ops != NULL && ops->preagg != NULL && ops->preagg->stored_read_cost != NULL)
+					{
+						Oid			out_oid = InvalidOid;
+
+						c = ops->preagg->stored_read_cost(ispec, arm_path->rows, stored, &out_oid);
+						if (OidIsValid(out_oid))
+						{
+							read_cost = c / stored;
+							if (summary_oid_out != NULL)
+								*summary_oid_out = out_oid;
+							if (summary_read_out != NULL)
+								*summary_read_out = c;
+						}
+					}
+					if (memo != NULL && OidIsValid(sum_oid) && memo->n < lengthof(memo->oid))
+					{
+						memo->oid[memo->n] = sum_oid;
+						memo->share[memo->n] = stored;
+						memo->read_cost[memo->n] = c;
+						memo->n++;
+					}
+				}
 				*fold_cells = stored + arm_path->rows * (1.0 - stored);
-				return stored * (SIFT_OPEN_F2_PART_OPS + 2.0 * SIFT_SCOPE_PAGE_OPS) * cpu_operator_cost +
-					(1.0 - stored) * Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * 0.5, 0.0);
+				return two_arm_stored_blend(stored, read_cost, cp, false);
 			}
 		case TWO_ARM_STORED:
 			{
 				const SiftStoreOps *ops = sift_store_ops_for_oid(ispec->relid, ispec->is_table);
 				double		stored = 0.0;
+				double		stored_cells = 0.0;
 
 				if ((OidIsValid(ispec->derived_list_preagg) || OidIsValid(ispec->derived_preagg) || (ispec->ext != NULL && ispec->ext->unnest)) &&
 					ops != NULL && ops->preagg != NULL && ops->preagg->stored_share != NULL)
 					stored = ops->preagg->stored_share(ispec);
 				if (stored > 0.0)
-					*fold_cells = arm_path->rows * (1.0 - stored) + Max(arm_path->rows * stored / sift_f2_granule_rows(), 1.0);
+				{
+					stored_cells = Max(arm_path->rows * stored / sift_f2_granule_rows(), 1.0);
+					*fold_cells = arm_path->rows * (1.0 - stored) + stored_cells;
+					if (ops != NULL && ops->preagg != NULL && ops->preagg->stored_read_cost != NULL)
+					{
+						Oid			sum_oid = InvalidOid;
+						const Cost	c = ops->preagg->stored_read_cost(ispec, stored_cells, stored, &sum_oid);
+
+						if (OidIsValid(sum_oid))
+						{
+							if (summary_oid_out != NULL)
+								*summary_oid_out = sum_oid;
+							if (summary_read_out != NULL)
+								*summary_read_out = c;
+						}
+					}
+				}
 				return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * (0.5 + 0.5 * stored), 0.0);
 			}
 		case TWO_ARM_RAW:

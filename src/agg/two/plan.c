@@ -638,16 +638,38 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 	sorted = t->sorted && t->sort != NIL;
 	parallel_safe = sift_two_outer_parallel_safe(t, output_rel, having);
 
+	TwoSummaryMemo memo = {0};
+	Oid			seen_summaries[32];
+	int			nseen_summaries = 0;
+	Cost		dup_summary_read = 0.0;
+
 	for (int i = 0; i < t->narms; i++)
 	{
 		double		arm_fold;
+		Oid			sum_oid = InvalidOid;
+		Cost		sum_read = 0.0;
 		const CustomPath *group;
 		SiftAggSpec *ispec;
 		const TwoArmRead read = sift_two_arm_read(t->arm[i].path, t->arm[i].id != NIL, &group, &ispec);
-		const Cost	arm_cost = sift_two_arm_cost(t->arm[i].path, read, group, ispec, &arm_fold);
+		const Cost	arm_cost = sift_two_arm_cost(t->arm[i].path, read, group, ispec, &arm_fold, &memo, &sum_oid, &sum_read);
 
 		cells += t->arm[i].path->rows;
 		pg_cells += t->arm[i].rel->rows;
+		if (read == TWO_ARM_STORED && OidIsValid(sum_oid) && sum_read > 0.0)
+		{
+			bool		seen = false;
+
+			for (int j = 0; j < nseen_summaries; j++)
+				if (seen_summaries[j] == sum_oid)
+				{
+					seen = true;
+					break;
+				}
+			if (seen)
+				dup_summary_read += sum_read;
+			else if (nseen_summaries < lengthof(seen_summaries))
+				seen_summaries[nseen_summaries++] = sum_oid;
+		}
 		startup += arm_cost;
 		if (arm_cost > richest)
 		{
@@ -667,8 +689,10 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 		list_free(stored_arms);
 		stored_arms = NIL;
 	}
+	if (stored_arms == NIL)
+		dup_summary_read = 0.0;
 	startup = (sift_two_arms_stream(stream_specs, nstream, t->narms) ? richest + Max(fold_cells - richest_rows, 0.0) * cpu_tuple_cost :
-			   Max(startup - sift_agg_two_shared_savings(arms), 0.0)) +
+			   Max(startup - dup_summary_read - sift_agg_two_shared_savings(arms), 0.0)) +
 		sift_agg_two_dim_cost(arms);
 	for (int d = 0; d < t->ndims; d++)
 	{

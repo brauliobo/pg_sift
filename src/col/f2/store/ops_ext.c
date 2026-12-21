@@ -29,6 +29,7 @@
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_internal.h"
+#include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/scan.h"
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_scope.h"
@@ -596,12 +597,41 @@ f2_preagg_stored_share(const SiftAggSpec *spec)
 	return share;
 }
 
+static Cost
+f2_preagg_stored_read_cost(const SiftAggSpec *spec, double rows, double stored, Oid *summary_oid_out)
+{
+	Oid			summary_oid = InvalidOid;
+	double		pages = 0.0;
+	double		decode_work = 0.0;
+	Relation	rel;
+
+	if (summary_oid_out != NULL)
+		*summary_oid_out = InvalidOid;
+	if (spec->route != NULL && spec->route->keys != NULL && OidIsValid(spec->route->summary_oid))
+		summary_oid = spec->route->summary_oid;
+	else if (OidIsValid(spec->derived_list_preagg))
+		summary_oid = spec->derived_list_preagg;
+	else if (OidIsValid(spec->derived_preagg))
+		summary_oid = spec->derived_preagg;
+	if (!OidIsValid(summary_oid) || stored <= 0.0)
+		return 0.0;
+	rel = relation_open(summary_oid, AccessShareLock);
+	pages = (double) RelationGetNumberOfBlocks(rel) * stored;
+	relation_close(rel, AccessShareLock);
+	if (pages > 0.0)
+		decode_work = Max(rows * stored, 0.0);
+	if (summary_oid_out != NULL)
+		*summary_oid_out = summary_oid;
+	return sift_preagg_stored_read_work(pages, decode_work) * SIFT_PREAGG_STORED_WORK_COST;
+}
+
 extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
 
 const SiftPreaggOps sift_f2_preagg_ops = {
 	.keeps_cubes = preagg_keeps_cubes,
 	.answered = f2_preagg_answered,
 	.stored_share = f2_preagg_stored_share,
+	.stored_read_cost = f2_preagg_stored_read_cost,
 	.cohort_worth_stored = sift_f2_preagg_cohort_worth_stored
 };
 
