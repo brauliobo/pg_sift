@@ -184,12 +184,10 @@ sift_standby_safe_horizon(Relation index, bool urgent_freeze)
 {
 	FullTransactionId raw;
 	TimestampTz now;
-	SiftMaintShmem *m = sift_maint_table();
-
+	if (ring == &local_ring)
+		(void) sift_maint_table();
 	raw = sift_horizon(index);
 	now = GetCurrentTimestamp();
-	if (m == NULL || pg_atomic_read_u32(&m->launcher) == 0)
-		return raw;
 	(void) sift_horizon_ring_record(ring, now, raw);
 	if (!XLogStandbyInfoActive() || !sift_standby_conflicts || urgent_freeze || !sift_maint_standby_streams() || table_near_wraparound(index))
 		return raw;
