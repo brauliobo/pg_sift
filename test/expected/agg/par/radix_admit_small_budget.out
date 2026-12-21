@@ -34,7 +34,6 @@ DECLARE
     rec record;
 BEGIN
     IF current_setting('server_version_num')::int < 180000 THEN
-        RAISE NOTICE 'radix_admit_small_budget: skipped below pg18';
         RETURN;
     END IF;
 
@@ -84,8 +83,6 @@ BEGIN
         RAISE EXCEPTION 'radix_admit_small_budget: partial export thrash p4=% vs p2=%', recs_p4, recs_p2;
     END IF;
 
-    RAISE NOTICE 'radix_admit_small_budget: ok';
 END $$;
-NOTICE:  radix_admit_small_budget: ok
 DROP TABLE facts;
 DROP EXTENSION pg_sift;
