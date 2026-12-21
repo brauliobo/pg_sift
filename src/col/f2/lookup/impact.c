@@ -170,8 +170,6 @@ sift_lookup_plan_ctx_init(SiftLookupPlanCtx *lctx, Relation index,
 
 				if (dirty != NULL)
 				{
-					(void) sift_plan_budget_charge(budget,
-												   (uint64) (dirty->entity_ids.n + dirty->map_hashes.n) * sizeof(int64) + 64);
 					lctx->cert_any_moved = !dirty->entity_unchanged || !dirty->lookup_unchanged;
 					lctx->cert_affected_bm = sift_lookup_route_affected(lctx->route, dirty, budget,
 																		&lctx->cert_route_exact);

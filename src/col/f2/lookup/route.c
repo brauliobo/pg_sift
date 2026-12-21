@@ -190,7 +190,7 @@ route_leaf_open(Relation index, const SiftDerivedRecord *rec, const SiftDerivedL
 		return false;
 	len = sift_part_section_length(index, part, sec);
 	data = (const char *) sift_part_view_section(index, part, sec);
-	(void) sift_plan_budget_charge(budget, len);
+	(void) budget;
 	if (sift_lookup_route_validate_header(data, len) != NULL)
 		return false;
 	memcpy(&leaf->hdr, data, sizeof(leaf->hdr));
@@ -266,8 +266,7 @@ route_leaf_mark(const RouteLeaf *leaf, const SiftLookupDirtyView *dirty, uint8 *
 			(void) sift_rdep_lookup_hash(leaf->rdep_data, leaf->hdr.rdep_len, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 										 leaf->hdr.spec64, (uint64) dirty->map_hashes.keys[i], NULL, 0,
 										 sift_rdep_mark_bm, &ctx);
-	(void) sift_plan_budget_charge(budget, (uint64) (dirty->entity_ids.n + dirty->map_hashes.n) * 64 +
-								   (uint64) ctx.nset * 4);
+	(void) budget;
 }
 
 const uint8 *
