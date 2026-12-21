@@ -296,17 +296,23 @@ sbld_pool_limit(const SiftScopeBuild *b)
 	return def;
 }
 
-/* The runs one merge reads: one block of the pool each, as many as its limit holds beside its write buffer, and at least two */
+static uint64
+sbld_merge_pool_limit(const SiftScopeBuild *b)
+{
+	return Max(sbld_pool_limit(b), b->budget);
+}
+
+/* The runs one merge reads: one block of the pool each, as many as the merge budget holds beside its write buffer, and at least two */
 static uint32
 merge_fan_in(const SiftScopeBuild *b)
 {
-	return Max(2, sift_scpool_read_slots(sbld_pool_limit(b), RUN_POOL_BLK));
+	return Max(2, sift_scpool_read_slots(sbld_merge_pool_limit(b), RUN_POOL_BLK));
 }
 
 static void
 raw_pool_init(SiftScopeBuild *b, SiftScopePool *p)
 {
-	const uint64 pool_limit = sbld_pool_limit(b);
+	const uint64 pool_limit = sbld_merge_pool_limit(b);
 
 	sift_scpool_init_blk(p, b->run_cx, pool_limit, RUN_POOL_BLK, merge_fan_in(b));
 	sift_scpool_attach_budget(p, b->pool_budget);

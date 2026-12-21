@@ -832,6 +832,7 @@ typedef struct SiftScopeProjEmTestStats
 
 extern SiftScopeProjEmTestStats sift_f2_scope_proj_em_stats;
 #endif
+#define SIFT_EM_MIN_BUDGET ((Size) (64 * 1024))
 /* nrows: the rows of a full build, whose summary keeps at most nrows / SIFT_ENT_MONTH_MIN_ROWS entries; 0: a delta, kept whole */
 extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[2], Size budget, uint64 nrows);
 extern void sift_em_share(SiftEntityMonthAcc *a, volatile uint32 *flag, uint8 *hll);
