@@ -19,7 +19,7 @@
 	X(col_preagg_overlay_fold_global_visits, col_preagg_overlay, count, observed, sum, visit, "fold_global.visits", NULL, "report", "col/f2/agg/preagg_stored.c@fold_global", "") \
 	X(col_preagg_overlay_live_parts_visits, col_preagg_overlay, count, observed, sum, visit, "live_parts.visits", NULL, "report", "col/f2/agg/preagg_source.c@sift_preagg_live_parts", "") \
 	X(col_preagg_overlay_part_baseline_visits, col_preagg_overlay, count, observed, sum, visit, "part_baseline.visits", NULL, "report", "col/f2/agg/preagg_source.c@sift_preagg_part_baseline", "") \
-	X(col_preagg_overlay_pending_mask_visits, col_preagg_overlay, count, observed, sum, visit, "pending_mask.visits", NULL, "report", "col/f2/preagg/delta.c@sift_preagg_pending_mask", "") \
+	X(col_preagg_overlay_pending_mask_visits, col_preagg_overlay, count, observed, sum, visit, "pending_mask.visits", NULL, "report", "col/f2/preagg/delta_rows.c@sift_preagg_pending_mask", "") \
 	X(col_preagg_overlay_preagg_live_visits, col_preagg_overlay, count, observed, sum, visit, "preagg_live.visits", NULL, "report", "col/f2/agg/preagg_live.c@sift_agg_preagg_live", "") \
 	X(col_preagg_overlay_predicate_rows_visits, col_preagg_overlay, count, observed, sum, visit, "predicate_rows.visits", NULL, "report", "col/f2/agg/preagg_live.c@predicate_rows", "") \
 	X(col_preagg_overlay_prepare_live_visits, col_preagg_overlay, count, observed, sum, visit, "prepare_live.visits", NULL, "report", "col/f2/agg/preagg_stored.c@prepare_live", "") \
@@ -122,12 +122,12 @@
 	X(col_compact_transform_log_parse_corr_bytes_visits, col_compact_transform_log, count, observed, sum, visit, "parse_corr_bytes.visits", NULL, "report", "col/f2/compact/transform_log.c@parse_corr_bytes", "") \
 	X(col_compact_transform_log_parse_event_bytes_visits, col_compact_transform_log, count, observed, sum, visit, "parse_event_bytes.visits", NULL, "report", "col/f2/compact/transform_log.c@parse_event_bytes", "") \
 	X(col_compact_transform_log_find_output_visits, col_compact_transform_log, count, observed, sum, visit, "find_output.visits", NULL, "report", "col/f2/compact/transform_log.c@sift_transform_find_output", "") \
-	X(col_compact_transform_log_max_seq_at_version_visits, col_compact_transform_log, count, observed, sum, visit, "max_seq_at_version.visits", NULL, "report", "col/f2/compact/transform_log.c@sift_transform_max_seq_at_version", "") \
-	X(col_compact_transform_log_part_blocks_visits, col_compact_transform_log, count, observed, sum, visit, "part_blocks.visits", NULL, "report", "col/f2/compact/transform_log.c@sift_transform_part_blocks", "") \
+	X(col_compact_transform_log_max_seq_at_version_visits, col_compact_transform_log, count, observed, sum, visit, "max_seq_at_version.visits", NULL, "report", "col/f2/compact/transform_log_gc.c@sift_transform_max_seq_at_version", "") \
+	X(col_compact_transform_log_part_blocks_visits, col_compact_transform_log, count, observed, sum, visit, "part_blocks.visits", NULL, "report", "col/f2/compact/transform_log_gc.c@sift_transform_part_blocks", "") \
 	X(col_compact_transform_log_prepare_batch_visits, col_compact_transform_log, count, observed, sum, visit, "prepare_batch.visits", NULL, "report", "col/f2/compact/transform_log.c@sift_transform_prepare_batch", "") \
-	X(col_compact_transform_log_prune_visits, col_compact_transform_log, count, observed, sum, visit, "prune.visits", NULL, "report", "col/f2/compact/transform_log.c@sift_transform_prune", "") \
-	X(col_compact_transform_log_verify_visits, col_compact_transform_log, count, observed, sum, visit, "verify.visits", NULL, "report", "col/f2/compact/transform_log.c@sift_transform_verify", "") \
-	X(col_compact_transform_log_write_root_part_merged_visits, col_compact_transform_log, count, observed, sum, visit, "write_root_part_merged.visits", NULL, "report", "col/f2/compact/transform_log.c@write_root_part_merged", "") \
+	X(col_compact_transform_log_prune_visits, col_compact_transform_log, count, observed, sum, visit, "prune.visits", NULL, "report", "col/f2/compact/transform_log_gc.c@sift_transform_prune", "") \
+	X(col_compact_transform_log_verify_visits, col_compact_transform_log, count, observed, sum, visit, "verify.visits", NULL, "report", "col/f2/compact/transform_log_gc.c@sift_transform_verify", "") \
+	X(col_compact_transform_log_write_root_part_merged_visits, col_compact_transform_log, count, observed, sum, visit, "write_root_part_merged.visits", NULL, "report", "col/f2/compact/transform_log.c@sift_transform_write_root_part_merged", "") \
 	X(col_compact_transform_log_copy_ext_if_wanted_visits, col_compact_transform_log, count, observed, sum, visit, "copy_ext_if_wanted.visits", NULL, "report", "col/f2/compact/transform_root_cache.c@copy_ext_if_wanted", "") \
 	X(col_compact_transform_log_ensure_root_cache_visits, col_compact_transform_log, count, observed, sum, visit, "ensure_root_cache.visits", NULL, "report", "col/f2/compact/transform_root_cache.c@ensure_root_cache", "") \
 	X(col_compact_transform_log_pin_root_entry_visits, col_compact_transform_log, count, observed, sum, visit, "pin_root_entry.visits", NULL, "report", "col/f2/compact/transform_root_cache.c@pin_root_entry", "") \
@@ -390,8 +390,8 @@
 	X(col_pred_membership_pred_i64_set_visits, col_pred_membership, count, observed, sum, visit, "pred_i64_set.visits", NULL, "report", "col/f2/pred/pred.c@sift_f2_pred_i64_set", "") \
 	X(col_pred_membership_pred_sets_alloc_visits, col_pred_membership, count, observed, sum, visit, "pred_sets_alloc.visits", NULL, "report", "col/f2/pred/pred.c@sift_f2_pred_sets_alloc", "") \
 	X(col_pred_membership_unique_ints_visits, col_pred_membership, count, observed, sum, visit, "unique_ints.visits", NULL, "report", "col/f2/pred/pred.c@unique_ints", "") \
-	X(col_tail_rehome_rehome_run_visits, col_tail_rehome, count, observed, sum, visit, "rehome_run.visits", NULL, "report", "col/f2/tail.c@rehome_run", "") \
-	X(col_tail_rehome_rehome_begin_visits, col_tail_rehome, count, observed, sum, visit, "rehome_begin.visits", NULL, "report", "col/f2/tail.c@rehome_begin", "") \
+	X(col_tail_rehome_rehome_run_visits, col_tail_rehome, count, observed, sum, visit, "rehome_run.visits", NULL, "report", "col/f2/tail_rehome.c@sift_f2_tail_rehome_run", "") \
+	X(col_tail_rehome_rehome_begin_visits, col_tail_rehome, count, observed, sum, visit, "rehome_begin.visits", NULL, "report", "col/f2/tail_rehome.c@rehome_begin", "") \
 	X(col_tail_rehome_admit_list_visits, col_tail_rehome, count, observed, sum, visit, "admit_list.visits", NULL, "report", "col/f2/tail_collect.c@admit_list", "") \
 	X(col_tail_rehome_tail_collect_visits, col_tail_rehome, count, observed, sum, visit, "tail_collect.visits", NULL, "report", "col/f2/tail_collect.c@sift_tail_collect", "") \
 	X(col_tail_rehome_tail_rehome_manifest_visits, col_tail_rehome, count, observed, sum, visit, "tail_rehome_manifest.visits", NULL, "report", "col/f2/tail_collect.c@sift_tail_rehome_manifest", "") \

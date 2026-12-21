@@ -233,7 +233,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `f90c71e2b8a63e5c5ea0cb0de1a5bc7d88ed57f46c0b24a7b2445d55fbfb5967`.
+Schema 1, `1e881303e709cd10c83cebb29dbb4e1e4a9a734eba66f48880eb391a874f4302`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -356,7 +356,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.preagg.overlay` | `fold_global.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_stored.c@fold_global` | `col_preagg/overlay` |
 | `col.preagg.overlay` | `live_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_source.c@sift_preagg_live_parts` | `col_preagg/overlay` |
 | `col.preagg.overlay` | `part_baseline.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_source.c@sift_preagg_part_baseline` | `col_preagg/overlay` |
-| `col.preagg.overlay` | `pending_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/delta.c@sift_preagg_pending_mask` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `pending_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/delta_rows.c@sift_preagg_pending_mask` | `col_preagg/overlay` |
 | `col.preagg.overlay` | `preagg_live.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_live.c@sift_agg_preagg_live` | `col_preagg/overlay` |
 | `col.preagg.overlay` | `predicate_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_live.c@predicate_rows` | `col_preagg/overlay` |
 | `col.preagg.overlay` | `prepare_live.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_stored.c@prepare_live` | `col_preagg/overlay` |
@@ -488,12 +488,12 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.transform_log` | `parse_corr_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@parse_corr_bytes` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `parse_event_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@parse_event_bytes` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `find_output.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_find_output` | `col_compact/transform_log` |
-| `col.compact.transform_log` | `max_seq_at_version.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_max_seq_at_version` | `col_compact/transform_log` |
-| `col.compact.transform_log` | `part_blocks.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_part_blocks` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `max_seq_at_version.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log_gc.c@sift_transform_max_seq_at_version` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `part_blocks.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log_gc.c@sift_transform_part_blocks` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `prepare_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_prepare_batch` | `col_compact/transform_log` |
-| `col.compact.transform_log` | `prune.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_prune` | `col_compact/transform_log` |
-| `col.compact.transform_log` | `verify.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_verify` | `col_compact/transform_log` |
-| `col.compact.transform_log` | `write_root_part_merged.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@write_root_part_merged` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `prune.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log_gc.c@sift_transform_prune` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `verify.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log_gc.c@sift_transform_verify` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `write_root_part_merged.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_write_root_part_merged` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `copy_ext_if_wanted.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@copy_ext_if_wanted` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `ensure_root_cache.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@ensure_root_cache` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `pin_root_entry.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_root_cache.c@pin_root_entry` | `col_compact/transform_log` |
@@ -907,8 +907,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.pred.membership` | `pred_i64_set.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@sift_f2_pred_i64_set` | `col_pred/membership` |
 | `col.pred.membership` | `pred_sets_alloc.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@sift_f2_pred_sets_alloc` | `col_pred/membership` |
 | `col.pred.membership` | `unique_ints.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@unique_ints` | `col_pred/membership` |
-| `col.tail.rehome` | `rehome_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail.c@rehome_run` | `col_tail/rehome` |
-| `col.tail.rehome` | `rehome_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail.c@rehome_begin` | `col_tail/rehome` |
+| `col.tail.rehome` | `rehome_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_rehome.c@sift_f2_tail_rehome_run` | `col_tail/rehome` |
+| `col.tail.rehome` | `rehome_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_rehome.c@rehome_begin` | `col_tail/rehome` |
 | `col.tail.rehome` | `admit_list.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@admit_list` | `col_tail/rehome` |
 | `col.tail.rehome` | `tail_collect.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@sift_tail_collect` | `col_tail/rehome` |
 | `col.tail.rehome` | `tail_rehome_manifest.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@sift_tail_rehome_manifest` | `col_tail/rehome` |
