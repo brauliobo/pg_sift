@@ -441,6 +441,59 @@ move_ready_tail(Relation index, const SiftDerivedOps *ops, uint64 skip_gen_from)
 	return moved;
 }
 
+static bool
+rehome_tail_meta_slabs(Relation index)
+{
+	const BlockNumber hw = sift_col_meta_read(index).high_water;
+	const BlockNumber top = sift_fsm_slab_rehome_start(index, hw);
+	BlockNumber cut;
+	uint32		shortage;
+	uint32		used;
+	bool		adopted = false;
+	uint32 volatile moved = 0;
+
+	if (top == InvalidBlockNumber || hw > RelationGetNumberOfBlocks(index) ||
+		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
+		return false;
+	cut = sift_fsm_rehome_cut(index, top, hw);
+	if (cut >= hw)
+		return false;
+	used = sift_fsm_meta_used_from(index, cut);
+	shortage = sift_fsm_meta_short_below(index, cut, true);
+	if (!shortage && !used)
+		return false;
+	while (shortage > 0)
+	{
+		uint32		left;
+
+		(void) sift_fsm_slab_room_below(index, cut);
+		left = sift_fsm_meta_short_below(index, cut, true);
+		if (left >= shortage)
+		{
+			if (sift_fsm_meta_short_below(index, cut, false) > 0)
+				return adopted;
+			break;
+		}
+		adopted = true;
+		shortage = left;
+	}
+	if (used > 0)
+	{
+		Relation	prev_meta = sift_fsm_meta_move_set(index);
+
+		PG_TRY();
+		{
+			moved = sift_fsm_rehome_lists(index, cut);
+		}
+		PG_FINALLY();
+		{
+			sift_fsm_meta_move_set(prev_meta);
+		}
+		PG_END_TRY();
+	}
+	return adopted || moved > 0;
+}
+
 /* A reclamation turn, apart from refresh: the free end of the file given back, then the live tail of a ready derived index moved below a cut that gives back more than the move writes */
 SiftMaintStep
 sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 skip_gen_from)
@@ -463,6 +516,8 @@ sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 s
 		sift_maint_step_spent(sift_f2_step_budget()))
 		return SIFT_MSTEP_DONE;
 	moved = move_ready_tail(index, ops, skip_gen_from);
+	if (skip_gen_from == 0 && rehome_tail_meta_slabs(index))
+		moved = true;
 	if (!moved || sift_fsm_tail_shrink(index, true).blocks_truncated == 0)
 		return SIFT_MSTEP_DONE;
 	return !sift_maint_step_spent(sift_f2_step_budget()) && sift_derived_reclaim_due(index) ?

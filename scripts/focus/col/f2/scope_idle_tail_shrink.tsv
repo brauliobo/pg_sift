@@ -1,0 +1,1 @@
+col/f2/scope_idle_tail_shrink	src/col/f2/derived/idle_tail.c:rehome_tail_meta_slabs src/col/f2/derived/idle_tail.c:sift_derived_reclaim_after src/col/f2/scope/am_tail.c:scope_relocate_cow_tail src/col/f2/scope/am_tail.c:sift_scope_relocate_tail
