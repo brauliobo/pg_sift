@@ -324,7 +324,7 @@ corr_dist_add_one(SiftPartBuf *out, const SiftPreaggDistRef *ref, const uint8 *b
 		uint32		mult = 0;
 		bool		placed = false;
 
-		if (mode == SIFT_PDIST_EMPTY || ref->count == 0)
+		if (mode == SIFT_PDIST_EMPTY)
 		{
 			sift_preagg_set_put(&w, val, 1);
 			continue;
@@ -370,6 +370,14 @@ corr_dist_apply(CorrCellBuf *cb, SiftPreaggDistRef *ref, int64 val, bool is_add)
 		return false;
 	if (!corr_dist_read_bytes(cb, ref, &bytes, &need_free))
 		return false;
+	if (!need_free && bytes != NULL)
+	{
+		uint8	   *copy = palloc(ref->len);
+
+		memcpy(copy, bytes, ref->len);
+		bytes = copy;
+		need_free = true;
+	}
 	if (is_add)
 		ok = corr_dist_add_one(&cb->dist, ref, bytes, val, &kept);
 	else
@@ -678,7 +686,7 @@ sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
 	int			ncubes;
 	bool		ok = false;
 
-	if (spec == NULL || spec->predicate != NIL || (spec->stream_caps.summary_flags & SIFT_PSTREAM_MERGE_ONLY) != 0 ||
+	if (spec == NULL || spec->predicate != NIL ||
 		pa_data == NULL || pa_len == 0 || corrs == NULL || !corrs->complete)
 		return false;
 	work_cx = sift_mem_allocset_create(outer, "sift preagg corr apply");
