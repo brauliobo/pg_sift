@@ -1255,7 +1255,7 @@ col/f2/agg/preagg_live.c	allocate*2 loop*6	sift_preagg_elem_live_subtract
 col/f2/agg/preagg_live.c	loop	live_dict_code row_patch_changed
 col/f2/agg/preagg_live_elem.c	allocate loop*2	elem_patch_find_or_add_group
 col/f2/agg/preagg_live_elem.c	allocate*10	elem_patch_leaf_ensure
-col/f2/agg/preagg_live_elem.c	allocate*3 loop*7	sift_preagg_elem_live_replay_row
+col/f2/agg/preagg_live_elem.c	allocate*3 loop*8	sift_preagg_elem_live_replay_row
 col/f2/agg/preagg_live_elem.c	loop	elem_patch_dict_code
 col/f2/agg/preagg_live_elem.c	loop*2	elem_cube_parent
 col/f2/agg/preagg_map.c	allocate*2 loop*2	sift_agg_preagg_fold_map
@@ -1310,9 +1310,9 @@ col/f2/agg/proj/key.c	allocate loop	sift_agg_proj_preds_of_keys
 col/f2/agg/proj/key.c	loop	list_of
 col/f2/agg/proj/merge.c	allocate	sift_proj_topk_new
 col/f2/agg/proj/merge.c	loop	advance_head sift_proj_order_cmp
-col/f2/agg/proj/plan_am.c	allocate loop*2	projection_bloom
+col/f2/agg/proj/plan_am.c	allocate loop	projection_bloom
 col/f2/agg/proj/plan_am.c	allocate*2 loop*2	sift_agg_proj_am_source
-col/f2/agg/proj/plan_am.c	loop	covering_projection_base sift_agg_proj_am_explain sift_derived_explain
+col/f2/agg/proj/plan_am.c	loop	covering_projection_base predicate_bloom sift_agg_proj_am_explain sift_derived_explain
 col/f2/agg/proj/pred.c	loop	sift_proj_pred_pass sift_proj_pred_past_end sift_proj_preds_decidable sift_proj_preds_pass
 col/f2/agg/proj/proj.c	loop	base_cost overall_sel proj_part sift_agg_proj_pick_sort
 col/f2/agg/proj/proj.c	loop*2	matches_order sift_agg_proj_choose sift_agg_sort_use sort_cost
@@ -2405,7 +2405,7 @@ col/f2/derived/check.c	allocate loop	read_base_parts
 col/f2/derived/check.c	loop	collect_base_parts
 col/f2/derived/check.c	loop*5	check_storage
 col/f2/derived/dirty_apply.c	loop	sift_derived_carry_unsettled_part
-col/f2/derived/dirty_plan.c	allocate loop*2	split_lineage_part
+col/f2/derived/dirty_plan.c	allocate loop*4	split_lineage_part
 col/f2/derived/dirty_plan.c	allocate*2 loop	plan_one_part sift_derived_plan_from_sorted
 col/f2/derived/dirty_plan.c	allocate*2 loop*3	diff_preagg_dv_bits
 col/f2/derived/dirty_plan.c	allocate*2 loop*6	sift_derived_dirty_plan_build
@@ -2734,7 +2734,7 @@ col/f2/par.c	allocate	plan_add sift_f2_par_plan_build sift_f2_scan_morsel_begin
 col/f2/par.c	callback	release_at_reset sift_f2_plan_window
 col/f2/par.c	loop	plan_unit
 col/f2/par.c	loop*2	plan_span stream_partition
-col/f2/part/dyn_part.c	allocate*7 loop*4	sift_dyn_part_build_sec
+col/f2/part/dyn_part.c	allocate*8 loop*5	sift_dyn_part_build_sec
 col/f2/part/dyn_part.c	loop	find_sec
 col/f2/part/format.c	allocate	move_stream_pieces open_at read_page_copy
 col/f2/part/format.c	allocate loop	part_abandon_quiet
@@ -2876,10 +2876,10 @@ col/f2/preagg/delta.c	allocate*2 loop*2	read_elem_strs
 col/f2/preagg/delta.c	allocate*3	take_dist
 col/f2/preagg/delta.c	allocate*3 loop*2	read_elem_f8 read_elem_ints
 col/f2/preagg/delta.c	allocate*4 loop*11	sift_preagg_v2_subtract
-col/f2/preagg/delta.c	allocate*8 loop*5	read_rows
+col/f2/preagg/delta.c	allocate*9 loop*5	read_rows
 col/f2/preagg/delta.c	loop	elem_group_leaf group_hash indexed_group pending_rows rows_within unseen_rows
-col/f2/preagg/delta.c	loop*2	cell_codes_ok flush_dist_work indexed_group_at row_hash subtract_cell_entry subtract_row_facts
-col/f2/preagg/delta.c	loop*3	leaves_in_granule sift_preagg_v2_subtract_cols
+col/f2/preagg/delta.c	loop*2	cell_codes_ok flush_dist_work indexed_group_at row_hash subtract_row_facts
+col/f2/preagg/delta.c	loop*3	leaves_in_granule sift_preagg_v2_subtract_cols subtract_cell_entry
 col/f2/preagg/delta.h	loop	sift_preagg_patch_points
 col/f2/preagg/distinct.c	allocate loop	dist_grow
 col/f2/preagg/distinct.c	allocate loop*3	write_int_set
@@ -2919,6 +2919,7 @@ col/f2/preagg/merge_index.c	allocate loop*4	global_merge
 col/f2/preagg/merge_index.c	allocate*2 loop*2	union_dictionary
 col/f2/preagg/merge_index.c	allocate*4 loop*4	merge_opened_parts_ex
 col/f2/preagg/merge_index.c	callback	remap_code
+col/f2/preagg/merge_index.c	loop*3	fallback_corr_run
 col/f2/preagg/merge_lookup.c	allocate loop*4	sift_merge_lineage_gmap
 col/f2/preagg/merge_lookup.c	loop*2	has_dict_distinct
 col/f2/preagg/merge_runs.c	allocate*2 loop*8	sift_merge_build_gran_runs
@@ -4036,8 +4037,9 @@ col/names.c	loop	command_objects follow_column referring_indexes rewrite_expr
 col/names.c	loop sql	sift_names_exprs
 col/names.c	loop*2	ident_end
 col/names.c	sql	sift_col_names_before sift_col_names_follow sift_names_expr sift_names_following sift_names_option
-col/names_text.c	loop	connect_text follow_ref listed prev_char rewrite_names sift_names_list_option skip_space
+col/names_text.c	loop	connect_text find_option_ref follow_ref listed prev_char rewrite_names skip_space
 col/names_text.c	loop*2	read_name scope_text
+col/names_text.c	loop*3	list_lookup_text
 col/proj.c	loop sql	sift_col_projection_index_sql
 col/proj.c	loop*2	index_holds_columns
 col/proj.c	sql	sift_col_projection_filter_served
@@ -4096,7 +4098,7 @@ col/shred/dec.c	loop*3	sift_shred_dec_parse
 col/shred/dec.c	loop*5	sift_shred_dec_integral
 col/shred/dyn.c	allocate	sift_dyn_builder_begin_row
 col/shred/dyn.c	allocate loop*3	builder_ht_grow
-col/shred/dyn.c	allocate*13 loop*8	sift_dyn_builder_finish
+col/shred/dyn.c	allocate*13 loop*9	sift_dyn_builder_finish
 col/shred/dyn.c	allocate*2	builder_push_cell part_push_res subcol_push_variant
 col/shred/dyn.c	allocate*2 loop	append_part_arena builder_append_arena
 col/shred/dyn.c	allocate*3	sift_dyn_builder_create
