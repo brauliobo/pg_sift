@@ -703,7 +703,7 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 		const uint64 cost_granules = (job->nchanged == 0 && spec->remapped_compaction) ?
 			(uint64) (job->all_hi - job->all_lo) : (uint64) npass;
 
-		rebuild = spec->rebuild_cost != NULL &&
+		rebuild = sift_refresh_all_parts_dirty(job) && spec->rebuild_cost != NULL &&
 			spec->rebuild_cost(spec->rebuild_arg, keys, nkeys, cost_granules, live);
 	}
 	if (rebuild)
