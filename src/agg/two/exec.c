@@ -709,6 +709,7 @@ two_run(TwoState *st, EState *estate)
 	st->arm_groups = MemoryContextAlloc(st->gcx, list_length(st->arms) * sizeof(*st->arm_groups));
 	st->preagg_grans = 0;
 	st->stored_preagg_arms = 0;
+	st->fallback_reason = NULL;
 	st->disjoint_folds = 0;
 	st->cells = 0;
 	st->n_arm_groups = 0;
@@ -793,6 +794,7 @@ two_reset(TwoState *st)
 	st->cells = 0;
 	st->preagg_grans = 0;
 	st->stored_preagg_arms = 0;
+	st->fallback_reason = NULL;
 	st->scope_served = false;
 	st->scope_dirty = false;
 	st->streamed = 0;
@@ -869,6 +871,8 @@ two_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 			ExplainPropertyUInteger("Pre-Aggregated Granules", NULL, st->preagg_grans, es);
 		if (st->stored_preagg_arms > 0)
 			ExplainPropertyInteger("Stored Preaggregate Arms", NULL, st->stored_preagg_arms, es);
+		if (st->fallback_reason != NULL)
+			ExplainPropertyText("Fallback Reason", st->fallback_reason, es);
 		sift_two_explain_arms(st, es);
 	}
 }

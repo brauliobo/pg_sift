@@ -170,6 +170,8 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 			}
 			if (!stars_ok)
 			{
+				if (st->fallback_reason == NULL)
+					st->fallback_reason = "cohort star open or scope router mismatch";
 				for (int i = n_opened - 1; i >= 0; i--)
 				{
 					const int	a = cohort[i];
@@ -261,6 +263,8 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 				if (!any_stored)
 				{
 					ok_multi = false;
+					if (st->fallback_reason == NULL)
+						st->fallback_reason = "no stored preaggregate arm in cohort";
 					for (int i = 0; i < ncohort; i++)
 						sarms[i].bailed = true;
 					for (int i = n_opened - 1; i >= 0; i--)
@@ -281,6 +285,8 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 							sift_two_arm_star_close(ists[cohort[i]]);
 					}
 					PG_END_TRY();
+					if (!ok_multi && st->fallback_reason == NULL)
+						st->fallback_reason = "cohort multi-arm execution returned false";
 				}
 			}
 			bool		any_needs_stream = false;
@@ -332,6 +338,8 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 				}
 				else
 				{
+					if (st->fallback_reason == NULL)
+						st->fallback_reason = "cohort coverage stream failed";
 					fold = sift_two_drop_fold(st);
 					for (int i = 0; i < ncohort; i++)
 						shared_bailed = bms_add_member(shared_bailed, cohort[i]);
@@ -370,6 +378,8 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 						if (sarms[i].bailed)
 						{
 							any_bailed = true;
+							if (st->fallback_reason == NULL)
+								st->fallback_reason = "cohort arm bailed in shared run";
 							shared_bailed = bms_add_member(shared_bailed, a);
 						}
 						if (disj)

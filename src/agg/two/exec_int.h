@@ -52,6 +52,7 @@ typedef struct TwoState
 	bool		scope_served;
 	bool		scope_dirty;
 	bool		ran;
+	const char *fallback_reason;
 } TwoState;
 
 extern void sift_two_fold_pair(TwoState *st, TwoFold *fold, TupleTableSlot *cell, TupleTableSlot *sp);
