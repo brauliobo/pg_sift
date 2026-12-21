@@ -139,7 +139,6 @@ sift_granule_state_serialize_cols(const SiftGranuleState *entries, uint32 count,
 	SiftGranuleStateSec *sec;
 
 	*len_out = 0;
-	sift_phase_visit(sift_resource_id(col_granule_refresh, serialize_visits, count));
 	if (entries == NULL || count == 0)
 		return NULL;
 	if ((uint64) count > (MaxAllocSize - sizeof(SiftGranuleStateHeader)) / sizeof(SiftGranuleState))
@@ -171,6 +170,7 @@ sift_granule_state_serialize_cols(const SiftGranuleState *entries, uint32 count,
 void *
 sift_granule_state_serialize(const SiftGranuleState *entries, uint32 count, uint16 hdr_flags, uint64 *len_out)
 {
+	sift_phase_visit(sift_resource_id(col_granule_refresh, serialize_visits, count));
 	return sift_granule_state_serialize_cols(entries, count, NULL, 0, hdr_flags, len_out);
 }
 

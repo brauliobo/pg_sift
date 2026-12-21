@@ -47,13 +47,13 @@ agg/cost/price.c	loop*2	pg_derive_cost
 agg/cost/price.c	loop*3	spec_cols
 agg/cost/range_join.c	allocate loop	merge_const_ranges
 agg/cost/range_join.c	loop	range_conds sift_agg_range_join_dim_range_consts sift_agg_range_join_prune sift_agg_range_join_strip_var
-agg/cost/range_join_periods.c	loop	sift_agg_range_join_periods
 agg/cost/range_join.c	loop*3	equi_lead_prune_share prune_ranges_share
+agg/cost/range_join_periods.c	loop	sift_agg_range_join_periods
 agg/cost/read.c	allocate*2	plan_qual_selectivity
 agg/cost/read.c	loop	plan_cte_scan_est_rows under_wrappers
 agg/cost/spill.c	loop	spill_groups_bound
 agg/cube.c	loop	int_op sift_agg_has_numeric_paths sift_agg_numeric_paths sift_agg_spec_cubeable sift_agg_spec_path_avgs spec_cube_aggs
-agg/cube.c	loop*2	sift_agg_preagg_star_ok
+agg/cube.c	loop*3	sift_agg_preagg_star_ok
 agg/date_bounds.c	loop	agg_interval_day_bounds agg_time_in_range cte_values_rte trunc_unit_back_days
 agg/date_bounds.c	loop*2	agg_date_arg_bounds date_in_range_depth ts_arg_safe_in_quals_depth
 agg/date_bounds_ops.c	loop*2	agg_extract_date_range
@@ -923,8 +923,9 @@ agg/plan/prednorm.c	loop	normalize_or_list op_implied or_saop_add_unique
 agg/plan/prednorm.c	loop*2	flatten_or_terms normalize_or_query
 agg/plan/qual.c	loop	outer_value present_leaf qual_stage_range unsafe_initplan_walker
 agg/plan/rewrite.c	allocate loop*7	sift_agg_derive_unpack
-agg/plan/rewrite.c	loop	arith_col constant_for injective_var items_pack items_unpack sift_agg_count_present_vars sift_agg_distinct_key_of_row unique_key
+agg/plan/rewrite.c	loop	arith_col injective_var items_pack items_unpack sift_agg_count_present_vars sift_agg_distinct_key_of_row unique_key
 agg/plan/rewrite.c	loop*7	sift_agg_derive_pack
+agg/plan/rewrite_topk.c	loop	constant_for
 agg/plan/rows_out.c	allocate	sift_agg_rows_outputs
 agg/plan/rows_out.c	loop	add_dim_key column_key
 agg/plan/rows_out.c	loop*4	dim_wide_ref
@@ -1295,7 +1296,7 @@ agg/unique_key.c	allocate	pinned_cols
 agg/unique_key.c	loop	key_among sift_agg_rel_unique_on
 agg/unique_key.c	loop*2	index_holds_keys sift_agg_rel_unique_in_bound
 agg/unnest/array_elem.c	loop	elems_type length_leaf sift_agg_unnest_cardinality
-agg/unnest/cells.c	loop	derive_f2_ok sift_agg_cells_derive_inputs_ok sift_agg_cells_filter_dims sift_agg_cells_may_raise sift_agg_cells_range_dim sift_agg_raw_elem_cols
+agg/unnest/cells.c	loop	derive_f2_ok filter_dist_only_notnull sift_agg_cells_derive_inputs_ok sift_agg_cells_filter_dims sift_agg_cells_may_raise sift_agg_cells_range_dim sift_agg_raw_elem_cols
 agg/unnest/cells.c	loop*2	derive_dims filter_cols filter_dims_f2 sift_agg_cells_vqual_ok spec_ok
 agg/unnest/cells.c	loop*4	sift_agg_elem_cells_ok_f2
 agg/unnest/cells.c	loop*6	sift_agg_elem_filter_only

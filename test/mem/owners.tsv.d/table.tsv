@@ -371,7 +371,10 @@ table/f2/scan_parallel.c	loop	scan_read_directory
 table/f2/scan_parallel.c	loop*2	sift_scan_freeze_parts sift_scan_next_partition
 table/f2/scan_prune.c	allocate	wrap_exec_node
 table/f2/scan_prune.c	allocate loop	prune_of
+table/f2/scan_prune.c	allocate*3 loop	prepare_part_dict
+table/f2/scan_prune.c	allocate*4 loop	attr_view
 table/f2/scan_prune.c	callback	par_hook_gone prune_executor_start
+table/f2/scan_prune.c	loop	dict_skip_exclude
 table/f2/scan_prune.c	loop*2	sift_tbl_f2_prune_rows
 table/f2/slot.c	allocate	hold_part_map slot_source str_image_datum
 table/f2/slot.c	allocate loop	store_source

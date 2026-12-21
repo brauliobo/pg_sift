@@ -197,8 +197,9 @@ core/f2/fsm/chain.c	loop*2 write	sift_fsm_spill_root_slab
 core/f2/fsm/chain.c	loop*4	first_free
 core/f2/fsm/chain.c	read	sift_fsm_chain_read_buf
 core/f2/fsm/chain.c	write	chain_page_new chain_pick slab_set
-core/f2/fsm/check.c	loop	sift_fsm_root_reusable sift_fsm_slab_rehome_start
+core/f2/fsm/check.c	loop	sift_fsm_root_reusable
 core/f2/fsm/check.c	loop*2	sift_fsm_stats_fast split_slabs
+core/f2/fsm/check.c	loop*4	sift_fsm_slab_rehome_start
 core/f2/fsm/check.c	loop*9	sift_fsm_check
 core/f2/fsm/coalesce.c	allocate*3 loop	sift_fsm_coalesce_window
 core/f2/fsm/coalesce.c	loop*2	read_window
@@ -402,8 +403,8 @@ core/maint/maint.c	loop	make_room_locked open_index_table_first promote_sealed r
 core/maint/maint.c	loop*3	sift_maint_worker_stay
 core/maint/pace.c	loop	sift_horizon_ring_lagged wal_reserve
 core/maint/pace.c	loop*2	ring_copy sift_f2_pace_pay
-core/maint/pacer.c	loop	db_slot sift_pacer_should_yield sift_pacer_test_reset slot_counters_init telemetry_counters_init
-core/maint/pacer.c	loop*2	sift_backends_visit telemetry_init
+core/maint/pacer.c	loop	sift_pacer_should_yield sift_pacer_test_reset slot_counters_init telemetry_counters_init
+core/maint/pacer.c	loop*2	db_slot sift_backends_visit telemetry_init
 core/maint/pool.h	loop	sift_maint_collect_wakes sift_maint_pool_counts sift_maint_pool_needs_fast sift_maint_worker_busy sift_maint_worker_by_pid
 core/maint/rescan_start.c	loop	sift_maint_rescan_every_database
 core/maint/sched.c	loop	collapse_parallel find first_free sift_maint_requeue_refused sift_maint_run sift_maint_worker_for slot_take
