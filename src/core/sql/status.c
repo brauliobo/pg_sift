@@ -35,6 +35,7 @@
 #include "utils/syscache.h"
 
 #include "core/derived.h"
+#include "core/f2/inspect.h"
 #include "core/inspect.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
@@ -46,6 +47,7 @@ PG_FUNCTION_INFO_V1(sift_status);
 PG_FUNCTION_INFO_V1(sift_status_health);
 PG_FUNCTION_INFO_V1(sift_derived_lag);
 PG_FUNCTION_INFO_V1(sift_table_options_unapplied);
+PG_FUNCTION_INFO_V1(sift_l0_backlog_due);
 
 /* columns of sift.status, in the order of sql/6.0/15-unified-api.sql (+ derived_lag for sift_internal.status_health) */
 static const Oid status_types[ST_NCOLS + 1] = {
@@ -155,6 +157,28 @@ sift_table_options_unapplied(PG_FUNCTION_ARGS)
 		relation_close(rel, AccessShareLock);
 	}
 	PG_RETURN_BOOL(unapplied);
+}
+
+/* Whether a Format 2.0 sift_col index has a partition whose L0 compaction predicate (sift_compact_l0_due) is true */
+Datum
+sift_l0_backlog_due(PG_FUNCTION_ARGS)
+{
+	Oid			relid = PG_GETARG_OID(0);
+	Relation	rel;
+	bool		due = false,
+				busy;
+
+	if (!sift_may_inspect(relid))
+		PG_RETURN_BOOL(false);
+	rel = sift_try_open_listed(relid, AccessShareLock, &busy);
+	if (rel != NULL)
+	{
+		if (rel->rd_rel->relkind == RELKIND_INDEX && sift_meta_peek_format(rel).status == SIFT_FMT_KNOWN &&
+			sift_meta_peek_format(rel).major >= 2)
+			due = sift_f2_l0_backlog_due(rel);
+		relation_close(rel, AccessShareLock);
+	}
+	PG_RETURN_BOOL(due);
 }
 
 /* heap_bytes of an index: the file of its table, where the table is not locked against a reader */

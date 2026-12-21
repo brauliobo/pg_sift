@@ -182,14 +182,20 @@ settled_bytes(const SiftPartDesc *parts, int nparts, bool cold)
 	return bytes;
 }
 
-static bool
-l0_due(int count, uint64 bytes, uint64 settled, bool crowded, int threshold)
+bool
+sift_compact_l0_due(int count, uint64 bytes, uint64 settled, bool crowded, int threshold)
 {
 	if (threshold > 0 && count >= threshold)
 		return true;
 	return count >= sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX) || bytes >= SIFT_COMPACT_L0_BYTES ||
 		(threshold <= 0 && count >= sift_limit(compact_l0_fanout, SIFT_COMPACT_L0_FANOUT) && bytes * SIFT_COMPACT_L0_SHARE >= settled) ||
 		(crowded && count >= 2);
+}
+
+static bool
+l0_due(int count, uint64 bytes, uint64 settled, bool crowded, int threshold)
+{
+	return sift_compact_l0_due(count, bytes, settled, crowded, threshold);
 }
 
 /* A LIGHT plan starts groups only at L0 or L1. The directory bounds each bucket from above, and an L0 pair may be in a crowded index. */

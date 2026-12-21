@@ -683,6 +683,42 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 	f2_result(&before, &after, res);
 }
 
+static bool
+l0_backlog_visit(Relation rel pg_attribute_unused(), const SiftPartitionEntry *e, const SiftPartTailView *tv pg_attribute_unused(),
+				 const SiftPartDesc *pd, int np, void *arg)
+{
+	bool	   *due = arg;
+	int			l0_count = 0;
+	uint64		l0_bytes = 0,
+				settled = 0;
+
+	for (int i = 0; i < np; i++)
+	{
+		if (pd[i].level == 0)
+		{
+			l0_count++;
+			l0_bytes += pd[i].nbytes;
+		}
+		else
+			settled += pd[i].nbytes;
+	}
+	if (l0_count > 0 && sift_compact_l0_due(l0_count, l0_bytes, settled, false, 0))
+	{
+		*due = true;
+		return false;
+	}
+	return true;
+}
+
+bool
+sift_f2_l0_backlog_due(Relation rel)
+{
+	bool		due = false;
+
+	(void) sift_f2_inspect_partitions(rel, true, l0_backlog_visit, &due);
+	return due;
+}
+
 static int64
 progress_total(Relation rel, bool promote)
 {

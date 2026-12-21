@@ -252,6 +252,7 @@ extern bool sift_compact_dead_l0(const SiftPartDesc *part, double scale);
 /* Whether the group takes parts of level 0 only (dead_only: dead ones only) and joins none */
 extern bool sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, bool dead_only, double scale);
 extern bool sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead, double scale);
+extern bool sift_compact_l0_due(int count, uint64 bytes, uint64 settled, bool crowded, int threshold);
 extern bool sift_compact_light_maybe(const SiftPartitionEntry *e, const SiftCompactCut *cut, bool keep_dead);
 
 extern SiftCompactGroup *sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups);

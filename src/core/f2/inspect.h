@@ -27,6 +27,7 @@ typedef bool (*SiftF2PartitionFn) (Relation rel, const SiftPartitionEntry *entry
 extern SiftF2Counts sift_f2_inspect_partitions(Relation rel, bool read_lists, SiftF2PartitionFn visit, void *arg);
 extern SiftF2Free sift_f2_inspect_free(Relation rel);
 extern bool sift_f2_maintenance_busy(Relation rel);
+extern bool sift_f2_l0_backlog_due(Relation rel);
 extern bool sift_f2_quarantine_info(Relation index, int *sqlerrcode, char *reason, Size reason_len);
 
 #endif

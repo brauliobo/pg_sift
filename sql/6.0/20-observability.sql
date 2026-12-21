@@ -12,6 +12,10 @@ CREATE OR REPLACE FUNCTION sift_internal.table_options_unapplied(rel regclass) R
 	AS 'MODULE_PATHNAME', 'sift_table_options_unapplied' LANGUAGE C STABLE STRICT SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp;
 COMMENT ON FUNCTION sift_internal.table_options_unapplied(regclass) IS 'Internal: true when a part of the sift_table was written before the key_order or the paths it has now (a table that is locked or not of Format 2.0 is false)';
 
+CREATE OR REPLACE FUNCTION sift_internal.l0_backlog_due(rel regclass) RETURNS bool
+	AS 'MODULE_PATHNAME', 'sift_l0_backlog_due' LANGUAGE C STABLE STRICT SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp;
+COMMENT ON FUNCTION sift_internal.l0_backlog_due(regclass) IS 'Internal: true when a partition of the Format 2.0 sift_col index satisfies sift_compact_l0_due()';
+
 CREATE OR REPLACE FUNCTION sift_internal.derived_lag(rel regclass) RETURNS text
 	AS 'MODULE_PATHNAME', 'sift_derived_lag' LANGUAGE C STABLE STRICT SECURITY INVOKER SET search_path = pg_catalog, pg_temp;
 COMMENT ON FUNCTION sift_internal.derived_lag(regclass) IS 'Internal: describes base or pairs changes awaiting refresh for a readable derived index';
@@ -159,7 +163,7 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		UNION ALL
 		SELECT s.relation, 'warn', 'l0_backlog', format('Write backlog: %s L0 parts, %s slabs awaiting compaction', coalesce(s.l0_parts, 0), coalesce(s.l0_slabs, 0)),
 			   format('SELECT sift.promote(%L);', s.relation::text)
-		FROM st s WHERE s.l0_parts >= 12 OR s.l0_slabs >= 32
+		FROM st s WHERE s.l0_slabs >= 32 OR (s.am = 'sift_col' AND s.format_major >= 2 AND NOT s.quarantined AND sift_internal.l0_backlog_due(s.relation))
 		UNION ALL
 		SELECT s.relation, 'warn', 'stale_scope', format('%s of %s scope summaries wait for a refresh of their dirty keys', s.stale_scopes, s.scopes),
 			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
