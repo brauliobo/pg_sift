@@ -959,23 +959,45 @@ sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *pa
 	}
 }
 
-/* The leaves of the granule's patches that the scan prunes by, each once and ascending, as the patches are ascending by leaf: their exceptions; returns how many (at most ncols) */
+/* The leaves of the granule's patches that the scan prunes by, each once and ascending: their exceptions; returns how many (at most ncols) */
 static int
 pruned_leaf_excs(const SiftColDeltaGranMap *gm, const bool *pruned_leaf, int ncols, SiftVariantExcSummary *out)
 {
 	SiftColDeltaPatchIter it;
-	int			n = 0,
-				last = -1;
+	bool	   *seen = palloc0(Max(ncols, 1));
+	int			n = 0;
 
 	sift_col_delta_patches_all(&it, gm);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
 	{
-		int			leaf = p->attnum - 1;
+		if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) != 0)
+		{
+			int		   *gleaves = palloc(Max(ncols, 1) * sizeof(int));
+			GroupLeafCollectCtx ctx = {.parent = NULL,.ncols = ncols,.out = gleaves,.max_out = ncols,.seen = palloc0(Max(ncols, 1))};
 
-		if (leaf >= 0 && leaf < ncols && pruned_leaf[leaf] && leaf != last)
-			out[n++] = (SiftVariantExcSummary) {.granule = gm->granule_id,.col = (uint16) leaf};
-		last = leaf;
+			sift_cdi_walk_group(p, collect_group_leaf_cb, &ctx);
+			for (int i = 0; i < ctx.n; i++)
+			{
+				int			leaf = gleaves[i];
+
+				if (leaf >= 0 && leaf < ncols && pruned_leaf[leaf])
+					seen[leaf] = true;
+			}
+			pfree(ctx.seen);
+			pfree(gleaves);
+		}
+		else
+		{
+			int			leaf = p->attnum - 1;
+
+			if (leaf >= 0 && leaf < ncols && pruned_leaf[leaf])
+				seen[leaf] = true;
+		}
 	}
+	for (int leaf = 0; leaf < ncols; leaf++)
+		if (seen[leaf])
+			out[n++] = (SiftVariantExcSummary) {.granule = gm->granule_id,.col = (uint16) leaf};
+	pfree(seen);
 	return n;
 }
 
