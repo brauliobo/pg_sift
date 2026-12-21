@@ -104,9 +104,14 @@ sift_f2_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems
 
 		sift_lazy_granule_load(d->rel, d->lg, &chunk, 1);
 	}
-	sift_f2_decode_elem_view(&d->schema->cols[leaf], d->v, leaf, elems, nelems, &d->views[leaf]);
 	if (d->has_cdi && d->pp->cd_map != NULL)
+	{
+		if (d->views[leaf].isnull == NULL)
+			d->views[leaf] = sift_f2_decode_view(&d->schema->cols[leaf], d->v, leaf, d->n, false, NULL, 0);
 		(void) sift_cdi_map_patch(d->pp->cd_map, d->schema, d->g, d->views, NULL, d->n, d->gcx);
+	}
+	else
+		sift_f2_decode_elem_view(&d->schema->cols[leaf], d->v, leaf, elems, nelems, &d->views[leaf]);
 	MemoryContextSwitchTo(old);
 }
 
