@@ -164,6 +164,7 @@ extern uint64 sift_compact_preagg_slack(const SiftPartDesc *parts, int nparts, c
  * The parts at[0 .. n) as one part of the level above, their granules copied as they are, the blocks of the parts added to *rel_ext: possible when no row is dead, the parts follow one
  * another, share a schema and their dictionaries and have all rows frozen (so that the horizon has nothing to drop or freeze). false: nothing is written and the rows have to be read.
  */
+extern bool sift_compact_part_follows(const SiftPartDesc *a, const SiftPartDesc *b);
 extern bool sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
 											 bool keep_level, SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out);
 extern bool sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
@@ -224,6 +225,8 @@ typedef struct SiftCompactChain
 	bool		keep_dead;		/* keep dead/aborted rows without physical excision (bgworker on indexed sift_table) */
 	SiftCompactMode mode;
 	SiftCompactRanges *ranges;
+	Relation	rel;
+	uint64		part_id;
 } SiftCompactChain;
 
 typedef struct SiftCompactL0Pressure

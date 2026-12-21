@@ -169,6 +169,8 @@ sift_f2_vac_plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPar
 	if (select_settled_l0(rel, parts, np, horizon, &settled_parts, &nsettled_parts, &settled_crowded))
 	{
 		chain.l0_crowded |= settled_crowded;
+		chain.rel = rel;
+		chain.part_id = e->part_id;
 		chain.ranges = sift_compact_ranges_begin(rel, (uint32) e->part_id, spec, settled_parts, nsettled_parts);
 		groups = sift_compact_plan_chained_cut(settled_parts, nsettled_parts, budget, &cut, &chain, ngroups);
 		sift_compact_ranges_end(chain.ranges);
@@ -184,6 +186,8 @@ sift_f2_vac_plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPar
 	}
 	else
 	{
+		chain.rel = rel;
+		chain.part_id = e->part_id;
 		chain.ranges = sift_compact_ranges_begin(rel, (uint32) e->part_id, spec, parts, np);
 		groups = sift_compact_plan_chained_cut(parts, np, budget, &cut, &chain, ngroups);
 		sift_compact_ranges_end(chain.ranges);

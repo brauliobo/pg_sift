@@ -125,7 +125,7 @@ sink_output(Sink *s, int b, SiftPartDesc d)
 {
 	SiftEpochSinkSlot *sl = &s->es.items[b];
 
-	const bool	keep_single = s->folding && s->src_ngens == 1 && s->out_level >= SIFT_MAX_PART_LEVEL;
+	const bool	keep_single = s->folding && s->out_level >= SIFT_MAX_PART_LEVEL;
 
 	if (!keep_single && (sl->join_count == SIFT_EPOCH_JOIN_MAX || sl->join_bytes + d.nbytes >= SIFT_COMPACT_FLOOR_BYTES))
 		join_open(s, b);
@@ -134,13 +134,14 @@ sink_output(Sink *s, int b, SiftPartDesc d)
 		s->cap = Max(8, s->cap * 2);
 		*s->out_track = s->out = s->out != NULL ? repalloc(s->out, s->cap * sizeof(SiftPartDesc)) : MemoryContextAlloc(s->cx, s->cap * sizeof(SiftPartDesc));
 	}
-	if (!keep_single && !s->folding && d.nbytes < SIFT_COMPACT_FLOOR_BYTES)
+	if (!keep_single && d.nbytes < SIFT_COMPACT_FLOOR_BYTES)
 	{
 		sl->join_slots[sl->join_count++] = s->nout;
 		sl->join_bytes += d.nbytes;
-		if (s->adopt == NULL && s->adopt_cx == NULL && !s->single_out && d.nrows > 0 && s->out_level >= SIFT_MAX_PART_LEVEL)
-			s->adopt = sift_compact_adopt_part_dicts(s->rel, &d, s->part_id, s->cx, &s->adopt_cx);
 	}
+	if (s->adopt == NULL && s->adopt_cx == NULL && !s->single_out && d.nrows > 0 && s->out_level >= SIFT_MAX_PART_LEVEL &&
+		(keep_single || d.nbytes < SIFT_COMPACT_FLOOR_BYTES))
+		s->adopt = sift_compact_adopt_part_dicts(s->rel, &d, s->part_id, s->cx, &s->adopt_cx);
 	s->out[s->nout++] = d;
 	*s->nout_track = s->nout;
 }
@@ -606,10 +607,7 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 		sift_compact_hybrid_write(rel, part_id, at, opened, remap, deads, ngens, spec, cut, bounds_hold, hc, slack, mem, folding ? fold : NULL, carry_lookup ? derived : NULL, join_only, draft, res, rel_ext, nrel, out, nout))
 		return true;
 	if (join_only)
-	{
-		*nout = 0;
-		return true;
-	}
+		return false;
 	for (int i = 0; i < ngens; i++)
 	{
 		res->stripped = sift_fxid_max(res->stripped, in[i].dead.stripped);
@@ -667,7 +665,7 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 		join_open(&sink, b);
 	for (int i = 0; i < sink.nout; i++)
 		if (sink.out[i].nrows > 0) sink.out[live++] = sink.out[i];
-	if (sink.folding && sink.src_ngens == 1 && sink.out_level >= SIFT_MAX_PART_LEVEL && live > 1)
+	if (sink.folding && sink.out_level >= SIFT_MAX_PART_LEVEL && live > 1)
 	{
 		int		   *slots = palloc(sizeof(int) * live);
 		int			kept = 0;

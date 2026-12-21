@@ -7,6 +7,8 @@
 #include "storage/fd.h"
 
 #include "col/f2/compact/compact.h"
+#include "col/granule/granule.h"
+#include "core/memtrack.h"
 #include "core/page.h"
 #include "col/f2/part/idx.h"
 #include "core/cmp.h"
@@ -413,8 +415,37 @@ part_is_joinable(const SiftPartDesc *d, bool rewrites)
 	return d->level == SIFT_MAX_PART_LEVEL && (d->flags & SIFT_PART_FLAG_UNFROZEN) == 0 && d->nbytes < SIFT_COMPACT_FLOOR_BYTES && (rewrites || sift_part_consolidated(d));
 }
 
+static bool
+group_joinable(const SiftCompactChain *chain, const SiftPartDesc **at, int n)
+{
+	MemoryContext scratch;
+	MemoryContext old;
+	SiftPart  **src;
+	bool		ok = true;
+
+	if (chain == NULL || chain->rel == NULL || n < 2)
+		return true;
+	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift compact plan joinable");
+	old = MemoryContextSwitchTo(scratch);
+	src = palloc(n * sizeof(SiftPart *));
+	for (int i = 0; i < n; i++)
+	{
+		src[i] = sift_part_open(chain->rel, at[i]->header_blk, at[i]->part_gen, (uint32) chain->part_id);
+		if (sift_part_section(src[i], SEC_DERIVED_LIST) != NULL)
+		{
+			ok = false;
+			break;
+		}
+	}
+	if (ok)
+		ok = sift_parts_joinable(chain->rel, src, n, false);
+	MemoryContextSwitchTo(old);
+	sift_mem_delete_release(scratch);
+	return ok;
+}
+
 static void
-plan_join(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, const bool *taken, int level, bool cold, Strays *sx, uint64 budget, const EpochFilter *ef)
+plan_join(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, const bool *taken, int level, bool cold, Strays *sx, uint64 budget, const EpochFilter *ef, const SiftCompactChain *chain)
 {
 	const uint64 target = sx != NULL ? budget : SIFT_COMPACT_FLOOR_BYTES;
 	const SiftPartDesc **at = palloc(Max(ef ? ef->count : nparts, 1) * sizeof(SiftPartDesc *));
@@ -444,7 +475,7 @@ plan_join(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *pa
 			input += next->nbytes;
 			output += part_output_bytes(next);
 		}
-		if (fit > 1)
+		if (fit > 1 && group_joinable(chain, at + i, fit))
 			add_group(out, ngroups, cap, at + i, fit, true, sx);
 		i += fit;
 	}
@@ -791,7 +822,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	{
 		int			before_join = *ngroups;
 
-		plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef);
+		plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef, chain);
 		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
 			plan_l2_small(out, ngroups, cap, parts, nparts, taken, cold, at, budget, ef);
 		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join && (chain == NULL || !chain->defer_l2_tiered))

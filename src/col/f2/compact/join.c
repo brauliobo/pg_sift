@@ -32,8 +32,8 @@ by_key(const void *a, const void *b)
 }
 
 /* Part b can follow part a in a joined part: its keys ascend from a's, or neither has a key (their rows have no order to keep); the parts are in the key of the commit (they have one schema) */
-static bool
-part_follows(const SiftPartDesc *a, const SiftPartDesc *b)
+bool
+sift_compact_part_follows(const SiftPartDesc *a, const SiftPartDesc *b)
 {
 	return (a->flags & b->flags & SIFT_PART_FLAG_UNKEYED) != 0 || memcmp(a->key_hi, b->key_lo, SIFT_BOUND_BYTES) < 0;
 }
@@ -112,7 +112,7 @@ join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const S
 		uint32		tier = at[i]->flags & (SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD);
 		int64		ep = 0;
 
-		if ((i > 0 && !part_follows(at[i - 1], at[i])) ||
+		if ((i > 0 && !sift_compact_part_follows(at[i - 1], at[i])) ||
 			(split && (!sift_epoch_of_part(at[i], cut, bounds_hold, &ep) || ep != ep0)) ||
 			(split && cut->tier && cut->at != PG_INT64_MIN ? tier != 0 && tier != side : tier != tier0))
 			return false;

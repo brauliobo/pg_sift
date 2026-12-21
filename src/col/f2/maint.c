@@ -585,7 +585,7 @@ f2_maintenance_due(FunctionCallInfo fcinfo)
 	{
 		int			np,
 					n;
-		SiftCompactChain chain = {.policy = sift_f2_compact_policy(index),.l0_crowded = mr.entries[i].part_id == target};
+		SiftCompactChain chain = {.policy = sift_f2_compact_policy(index),.l0_crowded = mr.entries[i].part_id == target,.rel = index,.part_id = mr.entries[i].part_id};
 		SiftPartDesc *pd = sift_manifest_read_parts(index, &mr.entries[i], &np);
 		SiftCompactCut cut = sift_f2_rel_cut(f);
 
