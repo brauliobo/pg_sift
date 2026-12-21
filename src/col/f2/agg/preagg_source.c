@@ -853,7 +853,7 @@ sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 		.has_col_delta = rel_patch,
 		.has_dv_delta = o->dead != NULL || o->pend_hit,
 		.baseline_valid = true,
-		.delta_bounded = !rel_patch
+		.delta_bounded = true
 	});
 
 	if (cov == SIFT_COV_CORRECT)

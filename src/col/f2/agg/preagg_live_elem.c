@@ -1,0 +1,337 @@
+#include "postgres.h"
+#include "core/bounds.h"
+#include "core/store/fold.h"
+
+#include "utils/memutils.h"
+
+#include "col/f2/agg/preagg_live_int.h"
+#include "col/f2/col_delta/idx.h"
+#include "col/f2/preagg/measure.h"
+#include "col/f2/store/schema.h"
+#include "table/f2/col_delta/col_delta.h"
+
+typedef struct ElemPatchLeaf
+{
+	uint32		cnt;
+	uint32		cap;
+	bool		present;
+	SiftCellKind kind;
+	bool	   *isnull;
+	int64	   *i;
+	double	   *f;
+	const char **s;
+	uint32	   *slen;
+} ElemPatchLeaf;
+
+typedef struct ElemPatchRowCtx
+{
+	const SiftPreaggCubeDesc *cd;
+	ElemPatchLeaf *leaves;
+	int			ncols;
+	uint32		elem_count;
+	bool		has_elem;
+} ElemPatchRowCtx;
+
+static void
+elem_patch_leaf_ensure(ElemPatchLeaf *lf, SiftCellKind kind, uint32 need)
+{
+	if (lf->cap >= need)
+		return;
+	lf->cap = Max(need, lf->cap ? lf->cap * 2 : 4);
+	lf->kind = kind;
+	lf->isnull = lf->isnull ? repalloc_array(lf->isnull, bool, lf->cap) : palloc0_array(bool, lf->cap);
+	if (kind == SIFT_CELL_INT)
+		lf->i = lf->i ? repalloc_array(lf->i, int64, lf->cap) : palloc0_array(int64, lf->cap);
+	else if (kind == SIFT_CELL_F8)
+		lf->f = lf->f ? repalloc_array(lf->f, double, lf->cap) : palloc0_array(double, lf->cap);
+	else
+	{
+		lf->s = lf->s ? repalloc_array(lf->s, const char *, lf->cap) : palloc0_array(const char *, lf->cap);
+		lf->slen = lf->slen ? repalloc_array(lf->slen, uint32, lf->cap) : palloc0_array(uint32, lf->cap);
+	}
+}
+
+static void
+elem_patch_group_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem,
+					uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx)
+{
+	ElemPatchRowCtx *pc = ctx;
+	ElemPatchLeaf *lf;
+	uint32		slot;
+
+	if (leaf_idx >= pc->ncols)
+		return;
+	lf = &pc->leaves[leaf_idx];
+	if (is_elem)
+	{
+		pc->has_elem = true;
+		pc->elem_count = elem_count;
+		elem_patch_leaf_ensure(lf, kind, elem_count);
+		if (elem_idx >= elem_count)
+			return;
+		lf->cnt = elem_count;
+		slot = elem_idx;
+	}
+	else
+	{
+		elem_patch_leaf_ensure(lf, kind, 1);
+		lf->cnt = 1;
+		slot = 0;
+	}
+	lf->present = true;
+	lf->isnull[slot] = cell->isnull;
+	if (!cell->isnull)
+	{
+		if (kind == SIFT_CELL_INT)
+			lf->i[slot] = cell->i;
+		else if (kind == SIFT_CELL_F8)
+			lf->f[slot] = cell->f;
+		else
+		{
+			lf->s[slot] = cell->s;
+			lf->slen[slot] = cell->slen;
+		}
+	}
+}
+
+static bool
+elem_patch_dict_code(const SiftKeyDict *kd, const char *bytes, uint32 len, int64 *code)
+{
+	if (kd == NULL || kd->d.off == NULL || kd->d.bytes == NULL)
+		return false;
+	for (uint32 c = 0; c < kd->d.n; c++)
+	{
+		const uint32 off = kd->d.off[c];
+
+		if (kd->d.off[c + 1] - off == len && (len == 0 || memcmp(kd->d.bytes + off, bytes, len) == 0))
+		{
+			*code = (int64) c;
+			return true;
+		}
+	}
+	return false;
+}
+
+static SiftPreaggGroupHdr *
+elem_patch_find_or_add_group(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, uint32 *cap,
+							 uint16 nullmask, const int64 *key)
+{
+	const uint32 csize = sift_pag_cell_size(cd);
+	SiftPreaggGroupHdr *grp;
+
+	for (uint32 c = 0; c < gran->ncells; c++)
+	{
+		grp = (SiftPreaggGroupHdr *) sift_pag_group(cd, gran->cells, c);
+		if (grp->dim_null_mask == nullmask &&
+			(cd->ndims == 0 || memcmp(grp->keys, key, (size_t) cd->ndims * sizeof(int64)) == 0))
+			return grp;
+	}
+	if (gran->ncells >= *cap)
+	{
+		*cap = Max(gran->ncells + 1, *cap ? *cap * 2 : 16);
+		gran->cells = repalloc(gran->cells, (Size) (*cap) * csize);
+	}
+	grp = (SiftPreaggGroupHdr *) sift_pag_group(cd, gran->cells, gran->ncells++);
+	memset(grp, 0, csize);
+	grp->dim_null_mask = nullmask;
+	for (int d = 0; d < cd->ndims; d++)
+		grp->keys[d] = key[d];
+	return grp;
+}
+
+typedef struct ElemPatchFactAcc
+{
+	uint32		cell_idx;
+	SiftPagFacts f;
+} ElemPatchFactAcc;
+
+bool
+sift_preagg_elem_live_replay_row(const SiftF2GranOffer *o, const SiftGranuleView *v, const SiftPreaggCubeDesc *cd,
+								 const SiftKeyDict *dicts, SiftPreaggGran *gran, uint32 *cell_cap, uint16 row)
+{
+	const int	ncols = o->part->hdr.ncols;
+	const bool	per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0;
+	ElemPatchLeaf *leaves = palloc0_array(ElemPatchLeaf, ncols);
+	ElemPatchRowCtx pctx = {.cd = cd,.leaves = leaves,.ncols = ncols};
+	SiftColDeltaPatchIter it;
+	ElemPatchFactAcc *rfa = NULL;
+	int			nrfa = 0,
+				rfa_cap = 0;
+	uint32		nelem;
+
+	sift_col_delta_patches_all(&it, o->patch);
+	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
+	{
+		if (p->row_ordinal != row || (p->flags & SIFT_CDCOL_GROUP_REPLACE) == 0)
+			continue;
+		sift_cdi_walk_group(p, elem_patch_group_cb, &pctx);
+	}
+	if (!pctx.has_elem)
+		return true;
+	nelem = pctx.elem_count;
+	for (uint32 e = 0; e < nelem; e++)
+	{
+		int64		key[SIFT_PREAGG_MAX_DIMS] = {0};
+		uint16		nullmask = 0;
+		SiftPreaggGroupHdr *grp;
+		uint32		cell_idx;
+		ElemPatchFactAcc *fa = NULL;
+
+		for (int d = 0; d < cd->ndims; d++)
+		{
+			const int	leaf = cd->dim_leaf[d];
+			const ElemPatchLeaf *lf = &leaves[leaf];
+			const SiftPreaggDimKind dk = cd->dim_kind[d];
+			bool		isnull = false;
+			int64		val = 0;
+
+			if (lf->present)
+			{
+				const uint32 idx = lf->cnt == 1 ? 0 : e;
+
+				isnull = lf->isnull[idx];
+				if (!isnull)
+				{
+					if (dk == SIFT_PDIM_DICT32)
+					{
+						if (lf->kind != SIFT_CELL_STR ||
+							!elem_patch_dict_code(dicts ? &dicts[d] : NULL, lf->s[idx], lf->slen[idx], &val))
+							return false;
+					}
+					else if (lf->kind == SIFT_CELL_INT)
+						val = lf->i[idx];
+					else
+						return false;
+				}
+			}
+			else if (dk == SIFT_PDIM_DICT32)
+			{
+				SiftStrCell sc;
+
+				sift_granule_point_strs(v, leaf, &row, 1, &sc);
+				isnull = sc.isnull;
+				if (!isnull && !elem_patch_dict_code(dicts ? &dicts[d] : NULL, sc.p, sc.len, &val))
+					return false;
+			}
+			else if (dk == SIFT_PDIM_INT64 || dk == SIFT_PDIM_NULLFLAG || dk == SIFT_PDIM_MONTH ||
+					 sift_preagg_trunc_stride(dk) != 0)
+			{
+				sift_granule_point_ints(v, leaf, &row, 1, &val, &isnull);
+			}
+			else
+				return false;
+
+			if (!sift_preagg_live_dim_transform(dk, &val, &isnull))
+				return false;
+
+			if (isnull)
+				nullmask |= (uint16) (1U << d);
+			else
+				key[d] = val;
+		}
+
+		grp = elem_patch_find_or_add_group(cd, gran, cell_cap, nullmask, key);
+		cell_idx = (uint32) (((const char *) grp - (const char *) gran->cells) / sift_pag_cell_size(cd));
+		grp->row_count++;
+		if (per_fact)
+		{
+			for (int k = 0; k < nrfa; k++)
+				if (rfa[k].cell_idx == cell_idx)
+				{
+					fa = &rfa[k];
+					break;
+				}
+			if (fa == NULL)
+			{
+				if (nrfa == rfa_cap)
+				{
+					rfa_cap = rfa_cap == 0 ? 4 : rfa_cap * 2;
+					rfa = rfa ? repalloc_array(rfa, ElemPatchFactAcc, rfa_cap) : palloc_array(ElemPatchFactAcc, rfa_cap);
+				}
+				rfa[nrfa] = (ElemPatchFactAcc) {.cell_idx = cell_idx};
+				fa = &rfa[nrfa++];
+			}
+		}
+
+		for (int m = 0; m < cd->nmeasures; m++)
+		{
+			const int	leaf = cd->meas_leaf[m];
+			const ElemPatchLeaf *lf = &leaves[leaf];
+			const SiftPreaggMeasKind mk = cd->meas_kind[m];
+			SiftPreaggMeasure *pm = (SiftPreaggMeasure *) sift_pag_measure(cd, grp, m);
+
+			if (!lf->present)
+				return false;
+			if (mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8)
+			{
+				const uint32 idx = lf->cnt == 1 ? 0 : e;
+				double		fv;
+
+				if (lf->kind != SIFT_CELL_F8)
+					return false;
+				if (lf->isnull[idx])
+					continue;
+				fv = lf->f[idx];
+				sift_preagg_add_f8(pm, fv, true, mk == SIFT_PMEAS_F4);
+				if (cd->bin_meas == m + 1)
+					((SiftPreaggBins *) sift_pag_bins(cd, grp))->n[sift_pag_bin_f8(cd->bin_cut, fv)]++;
+				if (fa != NULL)
+					sift_pag_fact_add_f8(&fa->f.fsum[m], &fa->f.fcomp[m], &fa->f.flags[m], ++fa->f.cnt[m], fv,
+										 sift_nan_op(true, mk == SIFT_PMEAS_F4));
+			}
+			else if (mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64)
+			{
+				const uint32 idx = lf->cnt == 1 ? 0 : e;
+				int64		iv;
+
+				if (lf->kind != SIFT_CELL_INT)
+					return false;
+				if (lf->isnull[idx])
+					continue;
+				iv = lf->i[idx];
+				sift_preagg_add_i64(pm, iv);
+				if (mk == SIFT_PMEAS_NUM64)
+				{
+					pm->flags |= SIFT_PM_IS_NUM64;
+					pm->scale = o->schema->cols[leaf].scale;
+				}
+				if (cd->bin_meas == m + 1)
+					((SiftPreaggBins *) sift_pag_bins(cd, grp))->n[sift_pag_bin_i64(cd->bin_cut, iv)]++;
+				if (fa != NULL)
+				{
+					int128		s = sift_i128_from_parts(fa->f.isum_hi[m], fa->f.isum_lo[m]) + (int128) iv;
+
+					fa->f.isum_hi[m] = (int64) (s >> 64);
+					fa->f.isum_lo[m] = (uint64) s;
+					fa->f.cnt[m]++;
+				}
+			}
+			else
+				return false;
+		}
+	}
+
+	if (per_fact)
+	{
+		for (int k = 0; k < nrfa; k++)
+		{
+			SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) sift_pag_group(cd, gran->cells, rfa[k].cell_idx);
+			uint64	   *fc = (uint64 *) sift_pag_fact_count(cd, grp);
+
+			(*fc)++;
+			for (int m = 0; m < cd->nmeasures; m++)
+			{
+				double		favg;
+
+				if (rfa[k].f.cnt[m] == 0)
+					continue;
+				favg = sift_pag_facts_mean(&rfa[k].f, m, cd->meas_kind[m] >= SIFT_PMEAS_F4);
+				sift_preagg_add_f8((SiftPreaggMeasure *) sift_pag_fact_meas(cd, grp, m), favg, true,
+								   cd->meas_kind[m] == SIFT_PMEAS_F4);
+				if (cd->bin_meas == m + 1)
+					((SiftPreaggBins *) sift_pag_fact_bins(cd, grp))->n[sift_pag_bin_f8(cd->bin_cut, favg)]++;
+			}
+		}
+	}
+	return true;
+}

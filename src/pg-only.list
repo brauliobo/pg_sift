@@ -522,6 +522,7 @@ col/f2/agg/preagg_injective.c
 col/f2/agg/preagg_internal.h
 col/f2/agg/preagg_lattice.h
 col/f2/agg/preagg_live.c
+col/f2/agg/preagg_live_elem.c
 col/f2/agg/preagg_map.c
 col/f2/agg/preagg_overlay.bounds.def
 col/f2/agg/preagg_plan.c
