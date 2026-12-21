@@ -1073,6 +1073,7 @@ col/f2/preagg/am.c
 col/f2/preagg/am.h
 col/f2/preagg/build_index.c
 col/f2/preagg/build_index_cd.c
+col/f2/preagg/build_index_cd.h
 col/f2/preagg/build_read.c
 col/f2/preagg/build_read.h
 col/f2/preagg/build_stream.h

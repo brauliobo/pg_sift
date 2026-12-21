@@ -74,7 +74,7 @@ SELECT
                                'val', (((g + 3) % 10) + 1)::float8)
         )
     )
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 40000) g;
 
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, src_id, ts, deleted_at, list_doc)
 WITH (

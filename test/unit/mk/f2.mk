@@ -62,7 +62,7 @@ LIB_table/f2/lock/oldest_held = table/f2/lock/ovf.c
 LIB_table/f2/lock/release_batch = table/f2/lock/ovf.c table/f2/lock/touched.c table/f2/lock/spill.c
 FX_table/f2/lock/release_batch = $(B)/table/f2/lock/release_batch_stubs.o
 LIB_col/f2/scope/twohop = col/f2/cube/pairmap.c
-SCOPE_CUBE_BUILD_CORE = col/f2/cube/build.c col/f2/cube/build_l1.c col/f2/cube/build_end.c col/f2/cube/build_time.c col/f2/cube/evict.c col/f2/cube/evict_l1.c
+SCOPE_CUBE_BUILD_CORE = col/f2/cube/build.c col/f2/cube/build_l1.c col/f2/cube/build_end.c col/f2/cube/build_end_close.c col/f2/cube/build_time.c col/f2/cube/evict.c col/f2/cube/evict_l1.c
 SCOPE_CUBE_BASE = $(F2_CUBE_READ) col/f2/cube/part_contrib.c col/f2/cube/part_contrib_codec.c col/f2/cube/mpost.c col/f2/cube/sdict.c col/f2/cube/topk.c col/f2/cube/heap.c \
                   col/f2/cube/route_parts.c col/f2/cube/same.c col/f2/cube/dset_filter.c col/f2/cube/dayblock_emit.c col/f2/cube/pairmap.c \
                   $(SCOPE_CUBE_BUILD_CORE) col/compress.c core/par/arena.c

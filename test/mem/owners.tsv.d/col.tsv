@@ -1255,6 +1255,7 @@ col/f2/agg/preagg_live_elem.c	allocate loop*2	elem_patch_find_or_add_group
 col/f2/agg/preagg_live_elem.c	allocate*10	elem_patch_leaf_ensure
 col/f2/agg/preagg_live_elem.c	allocate*3 loop*7	sift_preagg_elem_live_replay_row
 col/f2/agg/preagg_live_elem.c	loop	elem_patch_dict_code
+col/f2/agg/preagg_live_elem.c	loop*2	elem_cube_parent
 col/f2/agg/preagg_map.c	allocate*2 loop*2	sift_agg_preagg_fold_map
 col/f2/agg/preagg_map.c	loop	map_counts map_key sift_agg_preagg_bind_map
 col/f2/agg/preagg_plan.c	allocate	cand_htab_create
@@ -1359,7 +1360,7 @@ col/f2/agg/scan_arms.c	allocate*3 loop*6	sift_agg_scan_run_arms
 col/f2/agg/scan_arms.c	callback loop	arms_mask
 col/f2/agg/scan_arms.c	loop	sift_f2_agg_scan_set_rows_bound
 col/f2/agg/scan_arms.c	loop*3	arms_sink
-col/f2/agg/scan_fill.c	allocate	sift_f2_agg_fill_one_col
+col/f2/agg/scan_fill.c	allocate	col_buf sift_f2_agg_fill_one_col
 col/f2/agg/scan_fill.c	allocate loop	sift_f2_agg_dict_leaves sift_f2_agg_fill_exceptions
 col/f2/agg/scan_fill.c	allocate loop*4	sift_f2_agg_cols_setup
 col/f2/agg/scan_fill.c	loop	bool_texts count_rereads ensure_stage_leaves fill_held fill_presence fill_stage_cols mask_count sift_f2_agg_ensure_col_leaves sift_f2_agg_fill_cols sift_f2_agg_fill_score sift_f2_agg_fill_type sift_f2_agg_raise_kept sift_f2_agg_refuse_nans

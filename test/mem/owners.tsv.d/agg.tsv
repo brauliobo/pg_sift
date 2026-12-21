@@ -46,7 +46,7 @@ agg/cost/price.c	loop	clause_indexed cols_bytes filter_bytes image_ops leaves_by
 agg/cost/price.c	loop*2	pg_derive_cost
 agg/cost/price.c	loop*3	spec_cols
 agg/cost/range_join.c	allocate loop	merge_const_ranges
-agg/cost/range_join.c	loop	dim_range_consts range_conds sift_agg_range_join_prune strip_var
+agg/cost/range_join.c	loop	dim_range_consts range_conds sift_agg_range_join_periods sift_agg_range_join_prune strip_var
 agg/cost/range_join.c	loop*3	equi_lead_prune_share prune_ranges_share
 agg/cost/read.c	allocate*2	plan_qual_selectivity
 agg/cost/read.c	loop	plan_cte_scan_est_rows under_wrappers
@@ -165,6 +165,7 @@ agg/expr/pg.c	allocate*2	val_cache_new
 agg/expr/pg.c	loop	eval_one_row renumber_mutator sift_agg_case_count_pred sift_agg_pgexpr_bind sift_agg_pgexpr_item_at sift_agg_spec_pg_inputs val_cache_lookup
 agg/expr/pg.c	loop*2	eval_val_cached sift_agg_pgexpr_derive_put sift_agg_pgexpr_eval sift_agg_pgexpr_eval_rows sift_agg_spec_serial_why sift_agg_strip_zero_interval
 agg/expr/safety.c	loop	sift_agg_ext_exprs sift_agg_has_float_sum_avg
+agg/expr/str.c	allocate	sift_vx_out_init_sized
 agg/expr/str.c	loop	sift_vx_derive sift_vx_utf8_len
 agg/expr/str.c	loop*2	is_ascii utf8_len_avx2
 agg/ext.h	loop	sift_agg_elem_ord_slot sift_agg_stream_joined
