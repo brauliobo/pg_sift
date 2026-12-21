@@ -24,6 +24,7 @@
 #include "col/f2/scan/bridge_core.h"
 #include "agg/kern/kern.h"
 #include "col/f2/scan/int.h"
+#include "col/f2/store/scan.h"
 #include "core/cachebudget.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/view.h"
@@ -694,6 +695,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 		for (uint32 i = 0; i < ng; i++)
 			gds[i] = sift_part_read_gdesc(rel, part, gids[i]);
 		sift_f2_sparse_preload_zones(rel, part, zs, schema, s->preds, s->npreds, gids, ng, pred_z, has_pred_z);
+		SiftZone  **zone_by_leaf = s->nzones > 0 ? sift_f2_prune_preload_zones(rel, s->zones, s->nzones, part, zs, NULL) : NULL;
 
 		for (uint32 i = 0; i < ng; i++)
 		{
@@ -730,7 +732,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			{
 				if (!exc_loaded)
 					ensure_exc(rel, s, pp.cd_map, schema, part, &exc_loaded, &exc, &nexc);
-				if (sift_f2_zones_exclude_part(rel, s, schema, part, zs, g, gds[i].nrows, exc, nexc))
+				if (sift_f2_zones_exclude_part(rel, s, schema, part, zs, (const SiftZone *const *) zone_by_leaf, g, gds[i].nrows, exc, nexc))
 				{
 					F2_STAT(zone_skipped);
 					F2_GRANS(s, pruned_zone);

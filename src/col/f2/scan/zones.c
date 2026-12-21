@@ -51,6 +51,7 @@ typedef struct ZoneSrc
 	SiftF2PartPin *pin;
 	const SiftPart *part;
 	const SiftSecDirEntry *zs;
+	const SiftZone *const *zone_by_leaf;
 } ZoneSrc;
 
 static bool
@@ -65,6 +66,13 @@ read_zone(const ZoneSrc *src, int leaf, uint32 g, SiftZone *out)
 		if (zones == NULL)
 			return false;
 		*out = zones[g];
+		return true;
+	}
+	if (src->zone_by_leaf != NULL)
+	{
+		if ((uint32) leaf >= src->part->hdr.ncols || src->zone_by_leaf[leaf] == NULL)
+			return false;
+		*out = src->zone_by_leaf[leaf][g];
 		return true;
 	}
 	if (src->zs == NULL || (uint32) leaf >= src->part->hdr.ncols ||
@@ -194,11 +202,36 @@ sift_f2_zones_exclude(Relation rel, const F2Scan *s, const SiftColSchema *schema
 	return false;
 }
 
+SiftZone **
+sift_f2_prune_preload_zones(Relation rel, const SiftColPrune *zones, int nzones, const SiftPart *part,
+							const SiftSecDirEntry *zs, SiftZone **zone_by_leaf)
+{
+	const uint32 ncols = part->hdr.ncols;
+	const uint32 ng = part->hdr.ngranules;
+	bool	   *leaves;
+
+	if (nzones <= 0 || zs == NULL || zs->len != (uint64) ncols * ng * sizeof(SiftZone))
+		return zone_by_leaf;
+	if (zone_by_leaf == NULL)
+		zone_by_leaf = palloc0((Size) ncols * sizeof(SiftZone *));
+	leaves = palloc0(ncols);
+	sift_f2_prune_leaves(zones, nzones, leaves);
+	for (uint32 leaf = 0; leaf < ncols; leaf++)
+	{
+		if (!leaves[leaf] || zone_by_leaf[leaf] != NULL)
+			continue;
+		zone_by_leaf[leaf] = palloc((Size) ng * sizeof(SiftZone));
+		sift_part_read_section_bytes(rel, part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), zone_by_leaf[leaf]);
+	}
+	return zone_by_leaf;
+}
+
 bool
-sift_f2_prune_exclude_part(Relation rel, const SiftColPrune *zones, int nzones, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs, uint32 g, uint32 nrows,
+sift_f2_prune_exclude_part(Relation rel, const SiftColPrune *zones, int nzones, const SiftColSchema *schema, const SiftPart *part,
+						   const SiftSecDirEntry *zs, const SiftZone *const *zone_by_leaf, uint32 g, uint32 nrows,
 						   const SiftVariantExcSummary *exc, int nexc)
 {
-	const ZoneSrc src = {.rel = rel,.part = part,.zs = zs};
+	const ZoneSrc src = {.rel = rel,.part = part,.zs = zs,.zone_by_leaf = zone_by_leaf};
 
 	for (int i = 0; i < nzones; i++)
 		if (!zone_admits(&src, schema, &zones[i], g, nrows, exc, nexc, NULL))
@@ -207,10 +240,11 @@ sift_f2_prune_exclude_part(Relation rel, const SiftColPrune *zones, int nzones, 
 }
 
 bool
-sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs, uint32 g, uint32 nrows,
+sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs,
+						   const SiftZone *const *zone_by_leaf, uint32 g, uint32 nrows,
 						   const SiftVariantExcSummary *exc, int nexc)
 {
-	return sift_f2_prune_exclude_part(rel, s->zones, s->nzones, schema, part, zs, g, nrows, exc, nexc);
+	return sift_f2_prune_exclude_part(rel, s->zones, s->nzones, schema, part, zs, zone_by_leaf, g, nrows, exc, nexc);
 }
 
 void

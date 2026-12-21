@@ -3128,6 +3128,7 @@ col/f2/scan/stream.c	loop	sift_f2_stream_drain
 col/f2/scan/stride.c	loop	sift_f2_scan_stride_mask
 col/f2/scan/verdict.c	loop	sift_f2_heap_verdict sift_f2_row_verdict sift_f2_scan_few_rows sift_f2_scan_rows_to
 col/f2/scan/verdict.c	loop*2	nth_row sift_f2_scan_window
+col/f2/scan/zones.c	allocate*2 loop	sift_f2_prune_preload_zones
 col/f2/scan/zones.c	loop	sift_f2_prune_exclude_part sift_f2_prune_leaves sift_f2_zones_exclude table_range_admits
 col/f2/scan/zones.c	loop*2	tree_leaves zone_admits
 col/f2/scan/zones.c	loop*3	sift_f2_sparse_preload_zones

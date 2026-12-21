@@ -42,6 +42,7 @@ typedef struct SiftF2PullPrune
 	SiftF2Spans spans;
 	uint32		end;			/* the first granule beyond the requested range */
 	SiftZone  **zones;			/* of pred and then elem: the zones of the granules of the leaf, NULL: the part keeps none */
+	SiftZone  **zone_by_leaf;	/* of zone_tests: indexed by leaf, reusing zones[] where they overlap */
 	bool	   *elem_dict_none;	/* of elem: no string of the dictionary of its leaf in the part passes it */
 	const SiftVariantExcSummary *exc;
 	int			nexc;

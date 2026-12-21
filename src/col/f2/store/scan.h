@@ -91,8 +91,11 @@ struct SiftVariantExcSummary;
 extern bool sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, struct SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows,
 								const struct SiftVariantExcSummary *exc, int nexc, const int16 *phys);
 extern void sift_f2_prune_leaves(const SiftColPrune *zones, int nzones, bool *leaves);
+extern SiftZone **sift_f2_prune_preload_zones(Relation rel, const SiftColPrune *zones, int nzones, const SiftPart *part,
+											  const SiftSecDirEntry *zs, SiftZone **zone_by_leaf);
 extern bool sift_f2_prune_exclude_part(Relation rel, const SiftColPrune *zones, int nzones, const struct SiftColSchema *schema, const SiftPart *part,
-									   const SiftSecDirEntry *zs, uint32 g, uint32 nrows, const struct SiftVariantExcSummary *exc, int nexc);
+									   const SiftSecDirEntry *zs, const SiftZone *const *zone_by_leaf, uint32 g, uint32 nrows,
+									   const struct SiftVariantExcSummary *exc, int nexc);
 /* Whether the zones of granule g of the pinned part say that no row passes one of the npreds predicates over the leaves of the store */
 extern bool sift_f2_store_zones_exclude(Relation rel, const SiftF2Store *store, struct SiftF2PartPin *pin, const SiftColPred *preds, int npreds, uint32 g, struct SiftPredSet *psets);
 

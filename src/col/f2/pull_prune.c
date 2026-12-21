@@ -174,11 +174,20 @@ sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, const SiftPart *par
 	pr->next = 0;
 	pr->end = ng;
 	pr->zones = palloc0(Max(nleaf, 1) * sizeof(SiftZone *));
+	pr->zone_by_leaf = pr->nzone_tests > 0 ? palloc0((Size) part->hdr.ncols * sizeof(SiftZone *)) : NULL;
 	pr->exc = nleaf + pr->nzone_tests > 0 ? sift_part_read_section(index, part, SEC_VARIANT_EXC, &len) : NULL;
 	pr->nexc = pr->exc != NULL ? len / sizeof(SiftVariantExcSummary) : 0;
 	add_patch_exceptions(pr, cd);
 	for (int k = 0; k < nleaf; k++)
-		pr->zones[k] = read_zones(pr, (k < pr->npred ? pr->pred[k] : pr->elem[k - pr->npred]).col);
+	{
+		const int	leaf = (k < pr->npred ? pr->pred[k] : pr->elem[k - pr->npred]).col;
+
+		pr->zones[k] = read_zones(pr, leaf);
+		if (pr->zone_by_leaf != NULL && (uint32) leaf < part->hdr.ncols && pr->zone_by_leaf[leaf] == NULL)
+			pr->zone_by_leaf[leaf] = pr->zones[k];
+	}
+	if (pr->zone_by_leaf != NULL)
+		pr->zone_by_leaf = sift_f2_prune_preload_zones(index, pr->zone_tests, pr->nzone_tests, part, pr->zs, pr->zone_by_leaf);
 	elem_dicts(pr, index, part);
 	if (pr->npred == 0)
 	{
@@ -252,7 +261,7 @@ sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st)
 		if (!zones_rule_out(pr, 0, pr->npred, at, pr->dir[at].nrows) &&
 			(pr->nzone_tests == 0 ||
 			 !sift_f2_prune_exclude_part(pr->index, pr->zone_tests, pr->nzone_tests, sift_col_rel(pr->index)->schema,
-										 pr->part, pr->zs, at, pr->dir[at].nrows, pr->exc, pr->nexc)))
+										 pr->part, pr->zs, (const SiftZone *const *) pr->zone_by_leaf, at, pr->dir[at].nrows, pr->exc, pr->nexc)))
 		{
 			*g = at;
 			return true;
