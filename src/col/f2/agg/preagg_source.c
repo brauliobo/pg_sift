@@ -623,6 +623,66 @@ sift_preagg_gran_baseline(SiftPreaggStored *stored, const SiftDerivedRecord *rec
 	return dv != NULL ? sift_dv_granule(dv, g) : NULL;
 }
 
+bool
+sift_preagg_cd_matches_offer(SiftPreaggStored *stored, const SiftDerivedRecord *record,
+							 const SiftF2GranOffer *o, bool *has_applied_out)
+{
+	const bool	rel_patch = stored != NULL && o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0;
+	const bool	has_batch_cd = record != NULL && (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
+
+	if (has_applied_out != NULL)
+		*has_applied_out = false;
+	if (!rel_patch && !has_batch_cd)
+		return true;
+	{
+		const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, stored->att_bloom,
+																	 stored->inputs, stored->binding.store);
+		const SiftPreaggCdDigest applied = has_batch_cd ?
+			sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record),
+								sift_derived_payload_slot(record, o->g)) :
+			(SiftPreaggCdDigest) {0, 0, 0};
+
+		if (!sift_preagg_cd_equal(cur, applied))
+			return false;
+		if (has_applied_out != NULL)
+			*has_applied_out = !sift_preagg_cd_is_zero(applied);
+	}
+	return true;
+}
+
+bool
+sift_preagg_gran_live_dirty(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
+{
+	const bool	has_src_dead = record != NULL && record->link.src_ndead > 0;
+
+	if (stored == NULL || !stored->live || stored->granularity != SIFT_PREAGG_GRANULE)
+		return false;
+	if (o->pend_hit || !sift_preagg_cd_matches_offer(stored, record, o, NULL))
+		return true;
+	if (o->dead != NULL || has_src_dead)
+	{
+		uint64		dead[SIFT_DV_MASK_WORDS] = {0};
+		uint64		prior[SIFT_DV_MASK_WORDS] = {0};
+		const size_t nbytes = (size_t) (o->gd != NULL ? (o->gd->nrows + 63) / 64 : SIFT_DV_MASK_WORDS) * sizeof(uint64);
+
+		if (has_src_dead)
+		{
+			const SiftDvGran *bg;
+
+			if (o->gd == NULL ||
+				(record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_UNSETTLED_DV)) != 0)
+				return true;
+			bg = sift_preagg_gran_baseline(stored, record, o);
+			if (bg != NULL)
+				sift_dv_mask64(bg, NULL, prior);
+		}
+		if (o->dead != NULL)
+			sift_dv_mask64(o->dead, o->snap, dead);
+		return memcmp(dead, prior, nbytes) != 0;
+	}
+	return false;
+}
+
 static bool
 packed_granule_current(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o,
 					   const uint64 *mask, uint32 dead)

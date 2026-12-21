@@ -814,11 +814,7 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 			sift_preagg_note_elem_hit(pb->stored, o, pb->cube, m->u->stats);
 		return true;
 	}
-	need_live = pb->stored != NULL && pb->stored->live &&
-		pb->stored->granularity == SIFT_PREAGG_GRANULE &&
-		(o->dead != NULL || o->pend_hit ||
-		 (o->patch != NULL && (o->patch->attnum_bloom & pb->stored->att_bloom) != 0) ||
-		 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD))));
+	need_live = sift_preagg_gran_live_dirty(pb->stored, pb->record, o);
 	if (sift_agg_map_dense_rejects(m, o, cd, &whole))
 		return map_set_miss(miss_reason, miss_fixable, "cube_cost_exceeds_raw", false);
 	MemoryContextReset(m->gcx);

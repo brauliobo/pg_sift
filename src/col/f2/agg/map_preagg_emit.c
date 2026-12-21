@@ -585,11 +585,7 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 				best_all_blocks = true,
 				clean_all_over = true,
 				time_covers_gran = false;
-	const bool	is_dirty = o->dead != NULL || o->pend_hit ||
-		(o->patch != NULL && stored != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0) ||
-		(rec != NULL && (rec->link.src_ndead > 0 || (rec->link.flags & SIFT_DERIVED_BATCH_CD) != 0));
-	const bool	need_live = stored != NULL && stored->live &&
-		stored->granularity == SIFT_PREAGG_GRANULE && is_dirty;
+	const bool	need_live = sift_preagg_gran_live_dirty(stored, rec, o);
 	int			best_cube = -1;
 	uint16		best_bmask = 0;
 	double		budget,

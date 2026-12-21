@@ -325,6 +325,10 @@ extern const SiftDv *sift_preagg_part_baseline(const SiftPreaggStored *stored, c
 											 const SiftGranuleDesc *dir, uint32 ng);
 extern const SiftDvGran *sift_preagg_gran_baseline(SiftPreaggStored *stored, const SiftDerivedRecord *record,
 												 const SiftF2GranOffer *o);
+extern bool sift_preagg_cd_matches_offer(SiftPreaggStored *stored, const SiftDerivedRecord *record,
+										 const SiftF2GranOffer *o, bool *has_applied_out);
+extern bool sift_preagg_gran_live_dirty(SiftPreaggStored *stored, const SiftDerivedRecord *record,
+										const SiftF2GranOffer *o);
 extern const struct SiftGranuleStateSec *sift_preagg_stored_cd(SiftPreaggStored *stored, const SiftDerivedRecord *record);
 extern void sift_preagg_stored_scan(SiftPreaggStored *stored);
 

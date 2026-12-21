@@ -617,22 +617,8 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 
 	if (stored != NULL)
 	{
-		const bool	rel_patch = o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0;
-		const bool	has_batch_cd = record != NULL && (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
-
-		if (rel_patch || has_batch_cd)
-		{
-			const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, stored->att_bloom,
-																		 stored->inputs, stored->binding.store);
-			const SiftPreaggCdDigest applied = has_batch_cd ?
-				sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record),
-									sift_derived_payload_slot(record, o->g)) :
-				(SiftPreaggCdDigest) {0, 0, 0};
-
-			if (!sift_preagg_cd_equal(cur, applied))
-				return false;
-			has_applied_cd = !sift_preagg_cd_is_zero(applied);
-		}
+		if (!sift_preagg_cd_matches_offer(stored, record, o, &has_applied_cd))
+			return false;
 		if (record != NULL && record->link.src_ndead > 0)
 		{
 			const SiftDvGran *bg;

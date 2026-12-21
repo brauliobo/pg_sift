@@ -637,7 +637,7 @@ sift_agg_map_live_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	Relation	rel = pb->stored != NULL ? pb->stored->index : o->rel;
 	const uint32 slot = sift_preagg_stored_slot(pb->record, o->g);
 	const uint64 base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
-	const double live_probe = sift_preagg_elem_live_probe_work(base_rows, o->dead != NULL || o->pend_hit);
+	const double live_probe = sift_preagg_elem_live_probe_work(base_rows, sift_preagg_gran_live_dirty(pb->stored, pb->record, o));
 	SiftPreaggReadSpec rspec, lspec;
 	uint64		wlen = 0;
 	double		work = 0.0;
