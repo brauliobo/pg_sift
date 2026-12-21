@@ -60,10 +60,13 @@ static Plan *two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best,
 const CustomPathMethods sift_agg_two_path_methods = {"Sift Two-Level Aggregate", two_plan_path, NULL};
 
 static bool
-refused(TwoPlan *t, char *why)
+refused(TwoPlan *t, AggRefusal code, char *why)
 {
 	if (t->why == NULL)
+	{
+		t->why_code = code;
 		t->why = why;
+	}
 	return false;
 }
 
@@ -150,19 +153,19 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	bool		is_sift = false;
 
 	if (rel->subroot == NULL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL)
-		return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+		return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 	q = a.sub->parse;
 	if ((q->groupClause == NIL && !q->hasAggs) || q->groupingSets != NIL || q->distinctClause != NIL ||
 		q->hasWindowFuncs || q->hasTargetSRFs || q->setOperations != NULL)
-		return refused(t, psprintf("arm %d is not an aggregate (it has DISTINCT, windows, grouping sets or no GROUP BY)", t->narms + 1));
+		return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d is not an aggregate (it has DISTINCT, windows, grouping sets or no GROUP BY)", t->narms + 1));
 	/* Respect PostgreSQL's bare OFFSET 0 optimization fence (no LIMIT) and unordered LIMIT arms */
 	if (q->limitCount == NULL && q->limitOffset != NULL && IsA(q->limitOffset, Const) &&
 		!((const Const *) q->limitOffset)->constisnull && DatumGetInt64(((const Const *) q->limitOffset)->constvalue) == 0)
-		return refused(t, psprintf("arm %d has an OFFSET 0 optimization fence", t->narms + 1));
+		return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d has an OFFSET 0 optimization fence", t->narms + 1));
 	if (q->limitCount != NULL && q->sortClause == NIL)
-		return refused(t, psprintf("arm %d has LIMIT without ORDER BY", t->narms + 1));
+		return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d has LIMIT without ORDER BY", t->narms + 1));
 	if ((path = arm_agg_path(a.sub, &is_sift)) == NULL)
-		return refused(t, psprintf("arm %d has no usable aggregate path", t->narms + 1));
+		return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d has no usable aggregate path", t->narms + 1));
 	if (is_sift)
 		t->candidate = true;
 	a.id = sift_two_row_id(a.sub);
@@ -171,7 +174,7 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 		const TargetEntry *te = get_tle_by_resno(q->targetList, v->varattno);
 
 		if (te == NULL)
-			return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+			return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 		a.cols = lappend(a.cols, te->expr);
 	}
 	a.path = &create_subqueryscan_path(t->root, rel, path, list_length(a.sub->processed_tlist) == t->ncols, NIL, NULL)->path;
@@ -208,7 +211,7 @@ collect_arms(TwoPlan *t, Index parent_rti, List *parent_vars, Bitmapset **visite
 
 	check_stack_depth();
 	if (bms_is_member(parent_rti, *visited))
-		return refused(t, pstrdup("the UNION ALL arms contain a cycle"));
+		return refused(t, AGG_REFUSE_TWO_ARMS, pstrdup("the UNION ALL arms contain a cycle"));
 	*visited = bms_add_member(*visited, parent_rti);
 	foreach_node(AppendRelInfo, ai, t->root->append_rel_list)
 	{
@@ -220,21 +223,21 @@ collect_arms(TwoPlan *t, Index parent_rti, List *parent_vars, Bitmapset **visite
 			continue;
 		found = true;
 		if (ai->child_relid < 1 || ai->child_relid >= t->root->simple_rel_array_size)
-			return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+			return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 		child_rte = planner_rt_fetch(ai->child_relid, t->root);
 		child = t->root->simple_rel_array[ai->child_relid];
 		if (child_rte->rtekind != RTE_SUBQUERY || child == NULL || IS_DUMMY_REL(child) || child->lateral_relids != NULL)
-			return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+			return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 		if (parent_vars == NIL)
 		{
 			if (list_length(ai->translated_vars) < t->ncols)
-				return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+				return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 			for (int c = 1; c <= t->ncols; c++)
 			{
 				Node	   *tv = list_nth(ai->translated_vars, c - 1);
 
 				if (!IsA(tv, Var) || ((const Var *) tv)->varno != ai->child_relid || ((const Var *) tv)->varattno <= 0)
-					return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+					return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 				child_vars = lappend(child_vars, tv);
 			}
 		}
@@ -245,10 +248,10 @@ collect_arms(TwoPlan *t, Index parent_rti, List *parent_vars, Bitmapset **visite
 				Node	   *tv;
 
 				if (pv->varattno < 1 || pv->varattno > list_length(ai->translated_vars))
-					return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+					return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 				tv = list_nth(ai->translated_vars, pv->varattno - 1);
 				if (!IsA(tv, Var) || ((const Var *) tv)->varno != ai->child_relid || ((const Var *) tv)->varattno <= 0)
-					return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+					return refused(t, AGG_REFUSE_TWO_ARMS, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 				child_vars = lappend(child_vars, tv);
 			}
 		}
@@ -353,7 +356,7 @@ compile_keys(TwoPlan *t)
 		if (IsA(e, Const) && !((Const *) e)->constisnull && !sets)
 			continue;
 		if (t->spec->nkeys == SIFT_AGG_MAX_KEYS || !compile_key(t, e, &t->spec->key[t->spec->nkeys]))
-			return refused(t, psprintf("the outer key %d is not one the node groups by", t->spec->nkeys + 1));
+			return refused(t, AGG_REFUSE_KEY, psprintf("the outer key %d is not one the node groups by", t->spec->nkeys + 1));
 		t->spec->nkeys++;
 		sift_agg_tlist_add(&t->scan_tlist, e, NULL, false);
 		t->sorted &= sgc == NULL || OidIsValid(sgc->sortop);
@@ -388,7 +391,7 @@ compile_sets(TwoPlan *t)
 			const int	k = key_index_of(t, ref);
 
 			if (k < 0)
-				return refused(t, pstrdup("a grouping set of the outer statement is not over its keys"));
+				return refused(t, AGG_REFUSE_KEY, pstrdup("a grouping set of the outer statement is not over its keys"));
 			mask |= ((uint32) 1) << k;
 		}
 		t->spec->set_mask[t->spec->nsets++] = mask;
@@ -536,7 +539,7 @@ compile_aggs(TwoPlan *t, List *exprs)
 		if (in_scan_tlist(t, n))
 			continue;
 		if (IsA(n, Aggref) ? !compile_agg(t, (Aggref *) n) : !compile_grouping(t, (GroupingFunc *) n))
-			return refused(t, psprintf("the outer aggregate %d is not one the node folds the cells into", foreach_current_index(n) + 1));
+			return refused(t, AGG_REFUSE_AGGREGATE, psprintf("the outer aggregate %d is not one the node folds the cells into", foreach_current_index(n) + 1));
 		sift_agg_tlist_add(&t->scan_tlist, (Expr *) n, NULL, false);
 	}
 	return true;
@@ -709,7 +712,7 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 	}
 	if (sift_agg_spec_has_gen(t->spec) && !sift_two_gen_fits(t, cells, groups))
 	{
-		refused(t, pstrdup("the states of a generic aggregate for the groups pass the hash memory limit"));
+		refused(t, AGG_REFUSE_GROUP_MEMORY, pstrdup("the states of a generic aggregate for the groups pass the hash memory limit"));
 		return NULL;
 	}
 	startup += fold_cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs) + fold_cost(t, having, fold_cells, groups);
@@ -757,7 +760,7 @@ sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo 
 				normal;
 	CustomPath *best = NULL;
 	char	   *why = NULL;
-	bool		why_arms = false;
+	AggRefusal	why_code = AGG_REFUSE_NONE;
 
 	if (stage != UPPERREL_GROUP_AGG || !sift_enable_agg || !root->parse->hasAggs || IS_DUMMY_REL(input_rel))
 		return;
@@ -780,7 +783,7 @@ sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo 
 			if (t.candidate && why == NULL)
 			{
 				why = t.why;
-				why_arms = true;
+				why_code = t.why_code;
 			}
 			continue;
 		}
@@ -789,7 +792,7 @@ sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo 
 			if (why == NULL)
 			{
 				why = t.why;
-				why_arms = false;
+				why_code = t.why_code;
 			}
 			continue;
 		}
@@ -804,10 +807,10 @@ sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo 
 	}
 	else if (why != NULL)
 	{
-		if (why_arms)
+		if (why_code == AGG_REFUSE_TWO_ARMS)
 			sift_agg_refuse(SIFT_AGG_ARM_TWO_LEVEL, AGG_REFUSE_TWO_ARMS, why, 0, -1);
 		else
-			sift_agg_arm_refused_by(SIFT_AGG_ARM_TWO_LEVEL, AGG_REFUSE_AGGREGATE, why);
+			sift_agg_arm_refused_by(SIFT_AGG_ARM_TWO_LEVEL, why_code, why);
 	}
 }
 

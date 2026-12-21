@@ -10,6 +10,7 @@
 
 #include "agg/engine.h"
 #include "agg/ext.h"
+#include "agg/refuse.h"
 #include "agg/two/int.h"
 
 typedef struct TwoArm
@@ -57,6 +58,7 @@ typedef struct TwoPlan
 	bool		sorted;			/* the groups can leave in the order of the GROUP BY / ORDER BY */
 	List	   *sort;			/* of each sort key: its column of the group tuple, sort operator, collation and nulls_first */
 	List	   *sort_clauses;	/* SortGroupClause list matching sort (for pathkeys) */
+	AggRefusal	why_code;		/* refusal code paired with why */
 	char	   *why;			/* the first reason the statement is no two-level aggregate */
 	bool		candidate;		/* an arm is a Sift Aggregate scan: a refusal of the arms is worth reporting (a statement whose arms the scan does not answer names none) */
 } TwoPlan;

@@ -72,8 +72,8 @@ candidate_label(const char *arm)
 		const char *id;
 		const char *label;
 	} candidates[] = {
-		{SIFT_AGG_ARM_SINGLE, "Aggregate"}, {"scope", "Scope"}, {SIFT_AGG_ARM_TOPN, "Top-N"},
-		{"window", "Window"}, {"search", "Search"}, {"index", "Index scan"},
+		{SIFT_AGG_ARM_SINGLE, "Aggregate"}, {SIFT_AGG_ARM_TWO_LEVEL, "Two-Level Aggregate"}, {"scope", "Scope"},
+		{SIFT_AGG_ARM_TOPN, "Top-N"}, {"window", "Window"}, {"search", "Search"}, {"index", "Index scan"},
 		{"sift_proj", "Projection"}, {"sift_preagg", "Preaggregate"}, {"sift_scope", "Scope index"}
 	};
 

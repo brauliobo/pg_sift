@@ -550,6 +550,7 @@ TESTING_REGRESS += agg/two/granule_rollup_priced
 TESTING_REGRESS += agg/two/hybrid_month_scope_route
 TESTING_REGRESS += agg/two/numeric_rollup
 TESTING_REGRESS += agg/two/preagg_restart_progress
+TESTING_REGRESS += agg/two/refusal_labels
 TESTING_REGRESS += agg/two/star_cell_block_decode
 TESTING_REGRESS += agg/two/wide_numeric_spill
 TESTING_REGRESS += agg/two_level_cell_qual
