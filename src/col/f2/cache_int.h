@@ -39,5 +39,6 @@ typedef struct SiftPlanPreagg
 } SiftPlanPreagg;
 
 extern void sift_plan_snapshot_account(SiftPlanSnapshot *s);
+extern void sift_plan_card_cx_release(MemoryContext card_cx, uint32 *card_refs);
 
 #endif

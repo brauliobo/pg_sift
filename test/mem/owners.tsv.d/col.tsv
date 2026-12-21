@@ -1821,10 +1821,13 @@ col/f2/build/validate.c	loop*2	collect_candidates scan_candidates
 col/f2/cache.c	allocate	build cache_init pin sift_plan_cache_directory
 col/f2/cache.c	allocate	take_partlist
 col/f2/cache.c	allocate loop*2	next_scope_maps part_id_table
+col/f2/cache.c	callback	snap_card_release_cb
 col/f2/cache.c	loop	part_id_place sift_plan_cache_evict_all sift_plan_cache_l0_count sift_plan_cache_nparts
 col/f2/cache.c	loop*2	part_still_at
 col/f2/cache.c	loop*3	keep_card_view reuse_lists
+col/f2/cache_views.c	allocate	retire_card
 col/f2/cache_views.c	allocate*2	sift_plan_preagg_put
+col/f2/cache_views.c	callback	card_old_ref_cb
 col/f2/cache_views.c	loop	fill_scope_map sift_plan_card_put
 col/f2/check.c	allocate loop*3	sift_f2_check_keys
 col/f2/check.c	allocate*2	sift_f2_check_heap

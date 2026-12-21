@@ -68,8 +68,8 @@ unlink_entry(SiftPlanSnapshot *s)
 	s->retired = true;
 }
 
-static void
-card_cx_release(MemoryContext card_cx, uint32 *card_refs)
+void
+sift_plan_card_cx_release(MemoryContext card_cx, uint32 *card_refs)
 {
 	if (card_cx == NULL)
 		return;
@@ -79,17 +79,29 @@ card_cx_release(MemoryContext card_cx, uint32 *card_refs)
 }
 
 static void
+snap_card_release_cb(void *arg)
+{
+	SiftPlanSnapshot *s = (SiftPlanSnapshot *) arg;
+
+	if (s->card_refs != NULL)
+	{
+		MemoryContext card_cx = s->card_cx;
+		uint32	   *card_refs = s->card_refs;
+
+		s->card_cx = NULL;
+		s->card_refs = NULL;
+		sift_plan_card_cx_release(card_cx, card_refs);
+	}
+}
+
+static void
 retire(SiftPlanSnapshot *s)
 {
 	if (s->retired)
 		return;
 	unlink_entry(s);
 	if (s->pins == 0)
-	{
-		if (s->card_refs != NULL)
-			card_cx_release(s->card_cx, s->card_refs);
 		sift_cache_delete_context(s->cx);
-	}
 }
 
 static SiftPlanSnapshot *
@@ -189,11 +201,7 @@ unpin(void *arg)
 	if (--s->pins > 0)
 		return;
 	if (s->retired)
-	{
-		if (s->card_refs != NULL)
-			card_cx_release(s->card_cx, s->card_refs);
 		sift_cache_delete_context(s->cx);
-	}
 	else
 	{
 		s->used = sift_cache_tick();
@@ -537,7 +545,7 @@ load(SiftPlanSnapshot *s, const SiftPlanSnapshot *prev, Relation rel, const Sift
 			}
 			if (!keep_card)
 			{
-				card_cx_release(s->card_cx, s->card_refs);
+				sift_plan_card_cx_release(s->card_cx, s->card_refs);
 				s->card_cx = NULL;
 				s->card_refs = NULL;
 				s->card_view = NULL;
@@ -609,6 +617,9 @@ build(SiftPlanSnapshot *s, const SiftPlanSnapshot *prev, Relation rel, const Sif
 		s = MemoryContextAllocZero(cx, sizeof(SiftPlanSnapshot));
 		s->locator = rel->rd_locator;
 		s->cx = cx;
+		s->card_cb.func = snap_card_release_cb;
+		s->card_cb.arg = s;
+		MemoryContextRegisterResetCallback(cx, &s->card_cb);
 	}
 	else
 	{

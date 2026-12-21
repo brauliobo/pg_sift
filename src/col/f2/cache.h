@@ -69,6 +69,7 @@ typedef struct SiftPlanSnapshot
 	struct SiftCardStatsView *card_view;	/* the statistics folded for the planner (col/f2/agg/card.c), in card_cx; NULL until built */
 	MemoryContext card_cx;			/* child context of cx holding card_view and lazy per-leaf zones */
 	uint32	   *card_refs;			/* NULL when unshared; allocated in card_cx when shared with a pinned retired snapshot */
+	MemoryContextCallback card_cb;	/* releases shared card_cx when cx is deleted on any teardown path */
 	MemoryContext card_old;			/* child context of cx holding the views a put replaced while another statement pinned cx: freed with the last pin */
 	bool		card_built;			/* a build was tried for this snapshot (it may have left no view) */
 	uint32		card_schema_hash;	/* schema hash card_view was built for */

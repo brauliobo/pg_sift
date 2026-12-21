@@ -6,10 +6,39 @@
 #include "col/f2/cache_int.h"
 #include "core/cachebudget.h"
 
+typedef struct CardOldRef
+{
+	MemoryContextCallback cb;
+	MemoryContext card_cx;
+	uint32	   *card_refs;
+} CardOldRef;
+
+static void
+card_old_ref_cb(void *arg)
+{
+	CardOldRef *r = (CardOldRef *) arg;
+
+	sift_plan_card_cx_release(r->card_cx, r->card_refs);
+}
+
 /* Another statement may still read the view: it joins card_old, which the last unpin frees */
 static void
 retire_card(SiftPlanSnapshot *s)
 {
+	if (s->card_refs != NULL)
+	{
+		CardOldRef *r;
+
+		if (s->card_old == NULL)
+			s->card_old = sift_cache_create_context_in(s->cx, "sift cache card old");
+		r = MemoryContextAlloc(s->card_old, sizeof(CardOldRef));
+		r->cb.func = card_old_ref_cb;
+		r->cb.arg = r;
+		r->card_cx = s->card_cx;
+		r->card_refs = s->card_refs;
+		MemoryContextRegisterResetCallback(s->card_old, &r->cb);
+		return;
+	}
 	if (s->card_old == NULL)
 		s->card_old = s->card_cx;
 	else
@@ -39,9 +68,10 @@ sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view,
 	if (s->card_cx != NULL && s->pins > 1)
 		retire_card(s);
 	else
-		sift_cache_delete_context(s->card_cx);
+		sift_plan_card_cx_release(s->card_cx, s->card_refs);
 	s->card_view = view;
 	s->card_cx = card_cx;
+	s->card_refs = NULL;
 	s->card_built = true;
 	s->card_schema_hash = schema_hash;
 	s->card_version = s->manifest_version;
