@@ -57,13 +57,21 @@ live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw
 				if (part->is_packed || part->remote)
 					return NULL;
 				if (ptype == SIFT_PT_DATA)
-					return sift_tail_stream_hi(&tail) == hw ? part : NULL;
+				{
+					if (sift_tail_stream_hi(&tail) == hw)
+						return part;
+					break;
+				}
 				if (ptype == SIFT_PT_PARTHDR)
-					return part->header_blk == hw - 1 ? part : NULL;
+				{
+					if (part->header_blk == hw - 1)
+						return part;
+					break;
+				}
 				for (int k = 0; k < part->nextlist_pages; k++)
 					if (part->extlist_pages[k] == hw - 1)
 						return part;
-				return NULL;
+				break;
 			}
 	}
 	/* A free/reserve slot at the end of a tail metadata slab still pins the file behind live blocks in [cut, hw). */

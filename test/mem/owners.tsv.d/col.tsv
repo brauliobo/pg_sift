@@ -2397,7 +2397,7 @@ col/f2/derived/dirty_plan.c	loop*2	sift_derived_split_bisect
 col/f2/derived/eval.c	loop	row_datum sift_derived_predicate_pass
 col/f2/derived/idle_tail.c	allocate loop	sift_derived_tail_take_extents
 col/f2/derived/idle_tail.c	allocate loop*3	relocate_tail_batch
-col/f2/derived/idle_tail.c	allocate*3 loop*4	sift_derived_move_idle_tail
+col/f2/derived/idle_tail.c	allocate*3 loop*5	sift_derived_move_idle_tail
 col/f2/derived/idle_tail.c	loop	batch_meta_need filter_tail_parts sift_derived_part_hi_block sift_derived_part_touches_tail
 col/f2/derived/idle_tail.c	loop*3 read	live_tail_part
 col/f2/derived/inspect.c		derived_dirty_summary sift_derived_status
@@ -2411,6 +2411,7 @@ col/f2/derived/ledger.c	loop	fill_page ledger_has_flag sift_derived_granule_reco
 col/f2/derived/ledger.c	read	sift_derived_ledger_first
 col/f2/derived/ledger_dir.c		fill_node
 col/f2/derived/ledger_dir.c	allocate*2 loop	sift_derived_dir_read
+col/f2/derived/ledger_dir.c	allocate loop*5	sift_derived_dir_touched_pages
 col/f2/derived/ledger_dir.c	loop	shape_of sift_derived_output_end
 col/f2/derived/ledger_dir_v3.c	loop	sift_derived_retire_push
 col/f2/derived/par.c	allocate read	read_range
