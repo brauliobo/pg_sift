@@ -558,7 +558,10 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			(current || l1_parts_current(heap, index, base, ops, &previous, plan, true, build->unchanged)))
 		{
 			if (info == NULL)
+			{
+				sift_progress_build_phase("scan", 0);
 				sift_derived_report_telemetry(NULL, NULL, 0);
+			}
 			if (!current && (!previous.v3 || previous.resume.src_gen != 0 ||
 				!previous.header.synced_base_manifest_version ||
 				previous.validated.count != build->ledger.validated.count ||
