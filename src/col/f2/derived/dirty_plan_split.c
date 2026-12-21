@@ -179,13 +179,6 @@ sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, 
 				   ((SiftPreaggDirtyRange) {part_idx, 0, desc->ngranules, -1}));
 		return;
 	}
-	/* Once a source part's live payload spans multiple physical parts, repack it on the next dirty refresh. */
-	if (sift_derived_part_needs_repack(previous, desc->part_gen))
-	{
-		PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
-				   ((SiftPreaggDirtyRange) {part_idx, 0, desc->ngranules, -1}));
-		return;
-	}
 	do
 	{
 		const SiftDerivedPayloadRange pr = it.range;
