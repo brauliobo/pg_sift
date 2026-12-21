@@ -7,6 +7,8 @@ plan 14
 node_init churn 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 wal_level = replica
+max_wal_senders = 4
+wal_keep_size = 64MB
 sift.standby_conflicts = off
 sift.test_create_format1 = off
 sift.test_phase_gate = 43000
@@ -63,20 +65,6 @@ drained() {
 }
 wait_for drained 20 || bail "maintenance before the tail did not finish: $out"
 
-# Conflicts off, a walsender makes the exclusive cut honor xmin. The receiver itself holds none.
-mkdir "$D/wal"
-PGAPPNAME=receiver pg_receivewal --no-loop -h "$(node_sock churn)" -p "$(port churn)" -U postgres \
-	-D "$D/wal" >"$D/receiver.log" 2>&1 &
-receiver_pid=$!
-# The cut counts the walsender from the start of replication; catching up to the end of WAL is not needed.
-streaming() {
-	local n
-	n=$(sql churn "SELECT count(*) FROM pg_stat_replication
-		WHERE application_name = 'receiver' AND state IN ('catchup', 'streaming')")
-	[[ $n == 1 ]]
-}
-wait_for streaming 20 || bail "WAL receiver did not start: $(tail -n 15 "$D/receiver.log")"
-
 # A directory of 160 partitions, one part list each, five relocation windows: reusable room below an extent that ends the file.
 wide=$(sql churn <<'SQL'
 CREATE TABLE wide (id bigint, label text, a bigint, b bigint) WITH (autovacuum_enabled = false);
@@ -92,6 +80,11 @@ SELECT :pin_start, :pin_nblocks_out;
 SQL
 ) || bail "build the wide directory"
 IFS='|' read -r wide_pin wide_pin_blocks <<<"$wide"
+
+# Conflicts off, a replaying standby makes the exclusive cut honor xmin. The standby holds no feedback xmin.
+node_clone churn receiver 5 "hot_standby = on"
+node_start receiver || bail "standby start failed"
+catchup churn receiver || bail "standby catchup failed"
 
 # Opened before the tail is released. A snapshot only: an xmin, no xid, and no lock on the heap or the index.
 sess_open churn snapshot
@@ -197,8 +190,7 @@ out=$(sql churn "SELECT last_shrink IS NOT NULL AND shrink_blocked_by IS NULL AN
 IFS='|' read -r shrunk blocks hw <<<"$out"
 diag "tail_start=$tail_start relation_blocks=$blocks high_water=$hw"
 check "releasing the snapshot lets the worker truncate the index and clear the blocker" test "$shrunk" = t
-kill "$receiver_pid"
-wait "$receiver_pid" || :
+node_stop receiver || bail "standby stop failed"
 
 out=$(sql churn "SELECT attempts, enqueued, failures_total FROM sift._test_maint_rel_stats('events_col'),
 	sift.worker_history('events_col')") || bail "read maintenance counters"
