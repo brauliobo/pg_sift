@@ -318,13 +318,6 @@ sift_preagg_is_month_dim(SiftPreaggDimKind kind)
 }
 
 static inline bool
-sift_preagg_is_day_dim(SiftPreaggDimKind kind)
-{
-	return kind == SIFT_PDIM_DATE_DAY ||
-		kind == SIFT_PDIM_TS_DAY;
-}
-
-static inline bool
 sift_preagg_is_month_dim_for_col(SiftPreaggDimKind kind, SiftColType ct)
 {
 	if (ct == SIFT_COLT_DATE)
