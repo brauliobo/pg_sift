@@ -495,7 +495,8 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 		return;
 
 	opath = probe_outer->cheapest_total_path;
-	probe_cost = opath->rows * 0.5;
+	/* One direct btree lookup plus at most one two-hop lookup per outer row. */
+	probe_cost = opath->rows * 2.0 * (cpu_index_tuple_cost + cpu_operator_cost);
 	if (probe_cost >= probe_inner->cheapest_total_path->total_cost)
 		return;
 	if (!find_matching_scope(subq, &scope_ix, &scope_ord, legs, &target_key, &key_type))
