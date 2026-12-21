@@ -106,7 +106,7 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 	const bool	saved_no_yield = build->no_yield;
 
 	build->budget = sh->budget;
-	build->report_progress = sh->report_progress;
+	build->report_progress = sh->report_progress && !IsParallelWorker();
 	build->no_yield = true;
 	for (;;)
 	{
@@ -132,7 +132,7 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 		MemoryContextReset(cx);
 		if (sh->creating)
 			sift_f2_progress_part_done(index, parts[at].part.nrows);
-		else if (sh->report_progress)
+		else if (sh->report_progress && !IsParallelWorker())
 		{
 			const uint64 decoded = build->base_rows_rescanned - before_rescanned;
 			const uint64 reported = build->progress_rows - before_progress;
@@ -267,7 +267,7 @@ build_dirty_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *parts,
 	struct SiftJournalVerdict *verdict = sh->has_lookup_view ? sift_preagg_verdict(index) : NULL;
 
 	build->budget = sh->budget;
-	build->report_progress = sh->report_progress;
+	build->report_progress = sh->report_progress && !IsParallelWorker();
 	build->no_yield = true;
 	for (;;)
 	{
@@ -314,7 +314,7 @@ build_dirty_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *parts,
 		if (IsParallelWorker())
 			sift_test_phase_wait(SIFT_TEST_PHASE_DERIVED_RANGE_DONE);	/* a test cuts a worker short after a range it built */
 #endif
-		if (sh->report_progress)
+		if (sh->report_progress && !IsParallelWorker())
 		{
 			const uint64 decoded = build->base_rows_rescanned - before_rescanned;
 			const uint64 reported = build->progress_rows - before_progress;
