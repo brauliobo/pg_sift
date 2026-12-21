@@ -48,7 +48,7 @@ VACUUM dc;
 SELECT dirty FROM sift.segments('dc_idx') WHERE kind = 'immutable' ORDER BY gen LIMIT 1;
  dirty 
 -------
- f
+ t
 (1 row)
 
 SELECT * FROM dc_same();

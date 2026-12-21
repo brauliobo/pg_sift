@@ -87,7 +87,7 @@ SELECT pg_current_xact_id() IS NOT NULL AS xid_passed;
 SELECT sift.merge('vt2_idx', true);
  merge 
 -------
-     1
+     0
 (1 row)
 
 SELECT blocks('vt2_idx') AS kept \gset

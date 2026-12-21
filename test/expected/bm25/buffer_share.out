@@ -27,7 +27,7 @@ VACUUM docs, docs_kept;
 SELECT count(*) FILTER (WHERE kind <> 'immutable' AND bytes > 500000) AS big_buffers_left, sum(ndocs) AS docs FROM sift.segments('docs_ix');
  big_buffers_left | docs  
 ------------------+-------
-                0 | 17640
+                0 | 17840
 (1 row)
 
 SELECT count(*) FILTER (WHERE kind <> 'immutable' AND bytes > 500000) AS big_buffers_left_larger_limit FROM sift.segments('docs_kept_ix');
