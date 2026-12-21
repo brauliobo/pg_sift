@@ -863,6 +863,42 @@ sift_derived_dirty_plan_free(SiftDerivedDirtyPlan *plan)
 		(arr)[(n)++] = (val); \
 	} while (0)
 
+static const SiftDerivedRecord *
+split_lineage_clean_rec(const SiftCompactLineageView *lin, const SiftCompactLineageGran *gr,
+						uint32 g, const SiftDerivedLedger *previous)
+{
+	const SiftCompactLineageSrc *src;
+	const SiftDerivedRecord *rec;
+	SiftDerivedPayloadRange range;
+	const uint32 bad_flags = SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV |
+		SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_CD |
+		SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_LOOKUP_STAMPS;
+
+	if ((gr->flags & SIFT_CLNG_GRAN_EXACT) == 0 ||
+		(gr->flags & (SIFT_CLNG_GRAN_DV_EXCISED | SIFT_CLNG_GRAN_FOLDED)) != 0 ||
+		gr->src_idx >= lin->hdr.nsources || gr->src_granule != g)
+		return NULL;
+	src = &lin->sources[gr->src_idx];
+	rec = sift_derived_granule_record(previous, src->src_gen, gr->src_granule);
+	if (rec == NULL || rec->link.derived_gen == 0 || (rec->link.flags & bad_flags) != 0)
+		return NULL;
+	if (rec->link.src_dv_gen != src->dv_gen || rec->link.src_ndead != src->ndead)
+		return NULL;
+	range = sift_derived_payload_range(rec);
+	if (range.len == 0 || !sift_derived_range_contains(range, g))
+		return NULL;
+	return rec;
+}
+
+static inline bool
+split_lineage_dv_dirty(const SiftDerivedPartPlan *pp, const SiftDv *cur_dv, uint32 g)
+{
+	return pp->dirty_bits != NULL
+		? range_has_dirty(pp->dirty_bits, g, 1)
+		: (cur_dv != NULL && sift_dv_granule(cur_dv, g) != NULL &&
+		   sift_dv_granule(cur_dv, g)->ndead > 0);
+}
+
 static bool
 split_lineage_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_idx,
 				   const SiftDerivedLedger *previous, SiftPreaggSplitOut *out)
@@ -870,6 +906,7 @@ split_lineage_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_id
 	const SiftPartDesc *desc = &pp->source.part;
 	SiftCompactLineageView lin;
 	const SiftPart *part;
+	const SiftGranuleDesc *dir;
 	SiftDv	   *cur_dv = NULL;
 	bool		any_carried = false;
 	uint32		dirty_start = UINT32_MAX;
@@ -883,9 +920,9 @@ split_lineage_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_id
 		return false;
 	if (lin.grans == NULL || lin.hdr.ngranules < desc->ngranules)
 		return false;
+	dir = sift_part_granule_dir(base_rel, (SiftPart *) part);
 	if (desc->dv_blk != InvalidBlockNumber && pp->dirty_bits == NULL)
 	{
-		const SiftGranuleDesc *dir = sift_part_granule_dir(base_rel, (SiftPart *) part);
 		uint16	   *grows = palloc_array(uint16, Max(desc->ngranules, 1U));
 
 		for (uint32 g = 0; g < desc->ngranules; g++)
@@ -895,38 +932,56 @@ split_lineage_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_id
 		if (cur_dv == NULL)
 			return false;
 	}
-	for (uint32 g = 0; g < desc->ngranules; g++)
+	for (uint32 g = 0; g < desc->ngranules;)
 	{
 		const SiftCompactLineageGran *gr = &lin.grans[g];
-		const SiftDerivedRecord *rec = NULL;
-		const bool	dv_dirty = pp->dirty_bits != NULL
-			? range_has_dirty(pp->dirty_bits, g, 1)
-			: (cur_dv != NULL && sift_dv_granule(cur_dv, g) != NULL &&
-			   sift_dv_granule(cur_dv, g)->ndead > 0);
+		const SiftDerivedRecord *rec = split_lineage_dv_dirty(pp, cur_dv, g)
+			? NULL : split_lineage_clean_rec(&lin, gr, g, previous);
+		uint32		span = 1;
+		bool		carried = false;
 
-		if (!dv_dirty &&
-			(gr->flags & SIFT_CLNG_GRAN_EXACT) != 0 &&
-			(gr->flags & (SIFT_CLNG_GRAN_DV_EXCISED | SIFT_CLNG_GRAN_FOLDED)) == 0 &&
-			gr->src_idx < lin.hdr.nsources && gr->src_granule == g)
-		{
-			rec = sift_derived_granule_record(previous, lin.sources[gr->src_idx].src_gen, gr->src_granule);
-			if (rec != NULL && (rec->link.derived_gen == 0 ||
-								(rec->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) != 0))
-				rec = NULL;
-		}
 		if (rec != NULL)
 		{
-			if (dirty_start != UINT32_MAX)
+			const SiftDerivedPayloadRange range = sift_derived_payload_range(rec);
+			const uint32 max_sub = Min(sift_derived_range_end(range) - g, desc->ngranules - g);
+			SiftDerivedRecord kept = *rec;
+
+			while (span < max_sub &&
+				   !split_lineage_dv_dirty(pp, cur_dv, g + span) &&
+				   lin.grans[g + span].src_idx == gr->src_idx &&
+				   split_lineage_clean_rec(&lin, &lin.grans[g + span], g + span, previous) == rec)
+				span++;
+			kept.link.src_gen = desc->part_gen;
+			kept.link.src_dv_gen = 0;
+			kept.link.src_ndead = 0;
+			kept.link.flags &= ~(SIFT_DERIVED_RETAINED | SIFT_DERIVED_UNSETTLED_DV |
+								 SIFT_DERIVED_BATCH_DV | SIFT_DERIVED_BATCH_CD);
+			if (g != range.logical_start || span != range.len)
 			{
-				PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
-						   ((SiftPreaggDirtyRange) {part_idx, dirty_start, g, -1}));
-				dirty_start = UINT32_MAX;
+				uint64		rows = 0;
+
+				for (uint32 k = g; k < g + span; k++)
+					rows += dir[k].nrows;
+				kept.part.nrows = rows;
+				carried = sift_derived_range_slice(&kept, g, span, false);
 			}
-			PUSH_SPLIT(out->carried, out->ncarried, out->carried_cap, SiftDerivedRecord, *rec);
-			any_carried = true;
+			else
+				carried = true;
+			if (carried)
+			{
+				if (dirty_start != UINT32_MAX)
+				{
+					PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
+							   ((SiftPreaggDirtyRange) {part_idx, dirty_start, g, -1}));
+					dirty_start = UINT32_MAX;
+				}
+				PUSH_SPLIT(out->carried, out->ncarried, out->carried_cap, SiftDerivedRecord, kept);
+				any_carried = true;
+			}
 		}
-		else if (dirty_start == UINT32_MAX)
+		if (!carried && dirty_start == UINT32_MAX)
 			dirty_start = g;
+		g += span;
 	}
 	if (!any_carried)
 	{
