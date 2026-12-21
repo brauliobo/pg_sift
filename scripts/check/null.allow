@@ -7,7 +7,7 @@ src/agg/join/push.c	push_begin	list-first	cs is the CustomScan of push_plan_path
 src/agg/join/push.c	push_plan_path	list-first	best is a CustomPath of this node: its custom_private is the list_make4 of add_push_path (spec, scan tlist, quals, join)
 src/agg/order/rank.c	rank_begin	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders
 src/agg/order/rank.c	rank_explain	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders
-src/agg/plan/rewrite.c	ordered_group_path	list-first	cp is a CustomPath of sift_agg_group_methods, whose custom_private is the list_make3 of plan.c (spec, scan tlist, having)
+src/agg/plan/rewrite_topk.c	ordered_group_path	list-first	cp is a CustomPath of sift_agg_group_methods, whose custom_private is the list_make3 of plan.c (spec, scan tlist, having)
 src/agg/plan/order.c	build_begin	list-first	path is a CustomPath of sift_agg_group_methods (the list_make3 of plan.c) or of the push node (the list_make4 of add_push_path), whose custom_private begins with the spec and the scan tlist
 src/agg/plan/order.c	ordered_copy	list-first	cp is a CustomPath build_begin took: its custom_private begins with the spec
 src/agg/scope/path.c	scope_plan_path	list-first	best is a CustomPath of scope_path_methods: its custom_private is the list of add_scope_path or sift_agg_scope_topk_paths (source specs, scan tlist, having, keys, then any scan specs and prices)
@@ -48,7 +48,7 @@ src/agg/unnest/jsonb.c	array_column	list-first	an index column whose indexkeys e
 src/agg/first/node.c	first_begin	list-first	custom_private and custom_plans of a Sift Distinct On plan are the lists its own path function made: the packed columns and the one plan of the rows
 src/agg/safety.c	initplan_ok	list-first	subplan_runs_at_start has just tested plan_id against the length of glob->subroots, and the loop only reaches an init plan of this root
 src/col/f2/agg/proj/sort_plan.c	sift_agg_proj_sort_derived_oid	list-first	sort_plan_methods identifies a scan whose packed private list starts with the integers written by sort_pack
-src/col/f2/agg/proj/sort_plan.c	sort_plan_path	list-first	best is a CustomPath of sort_path_methods, whose custom_private is the list its own path function made, every entry present
+src/col/f2/agg/proj/sort_plan.c	sift_agg_proj_sort_plan_path	list-first	best is a CustomPath of sort_path_methods, whose custom_private is the list its own path function made, every entry present
 src/agg/scope/scan.c	scan_begin	list-first	custom_private and custom_exprs are the lists of the scope plan function for a scan of the facts of the members of a key: the spec and the scan spec are always there, and the key is the first of custom_exprs
 src/agg/scope/match.c	pairs_table	list-first	a pairs_query is kept only when single_table_query held, or is the query of sift_agg_match_two_paths, whose rtable is the list_make1 of the pairs table
 src/agg/topn/topn.c	offset_spec	list-first	cp is a CustomPath of topn_path_methods or sift_agg_group_methods (topn_under), whose custom_private is the list_make3 of the spec, the scan tlist and the quals or HAVING
