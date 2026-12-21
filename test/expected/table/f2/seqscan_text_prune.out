@@ -23,6 +23,7 @@ SELECT g,
        CASE WHEN g <= 10 THEN 'rare' ELSE 'common_' || (g % 5) END,
        repeat('x', 80),
        g
+-- span multiple 8192-row granules so text pruning skips non-matching ones
 FROM generate_series(1, 65536) g;
 INSERT INTO items_heap SELECT * FROM items;
 VACUUM items;

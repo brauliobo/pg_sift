@@ -22,6 +22,7 @@ SELECT ((g - 1) / 8192) + 1,
            WHEN g <= 16384 THEN jsonb_build_object('k1', NULL::text, 'k2', g)
            ELSE jsonb_build_object('k2', g)
        END
+-- span multiple 8192-row granules so null-test pruning skips non-matching ones
 FROM generate_series(1, 65536) g;
 
 CREATE INDEX idx_facts_col ON facts USING sift_col (ent_id, doc)

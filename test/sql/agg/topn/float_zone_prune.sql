@@ -25,6 +25,7 @@ SELECT (g / 8192) + 1,
            WHEN g = 32769 THEN '0.0'::float4
            ELSE ((g - 32768) * 10)::float4 + 0.5
        END
+-- span multiple 8192-row granules so zone pruning skips non-matching ones
 FROM generate_series(1, 65536) g;
 
 CREATE INDEX idx_facts_col ON facts USING sift_col (ent_id, ival, f8, f4);

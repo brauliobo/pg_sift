@@ -27,6 +27,7 @@ CREATE TABLE strbc_facts (
 
 INSERT INTO strbc_facts
 SELECT i, (i % 6000) + 1, DATE '2024-01-01' + (i % 180), (i % 6) + 1, (i % 4) + 1, (i % 100) + 1
+-- span multiple granules and fill the tail above the routing threshold
 FROM generate_series(1, 120000) i;
 
 VACUUM (FREEZE, ANALYZE) strbc_facts, strbc_mem;

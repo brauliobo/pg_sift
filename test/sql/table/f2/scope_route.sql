@@ -23,6 +23,7 @@ SELECT g,
        END,
        g % 100,
        g % 1000
+-- span multiple 8192-row granules so scope routing compares indexed vs scanned cost
 FROM generate_series(1, 80000) g;
 
 CREATE INDEX idx_facts_col ON facts_col USING sift_col (id, k1, k2, val);
@@ -122,6 +123,7 @@ SELECT CASE
        DATE '2025-01-01' + ((g - 1) / 180),
        'c' || ((g % 5) + 1),
        (g % 100) + 1
+-- span multiple 8192-row granules so scope routing compares indexed vs scanned cost
 FROM generate_series(1, 65536) g;
 
 INSERT INTO facts_tbl SELECT * FROM facts_col;
