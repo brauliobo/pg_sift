@@ -888,10 +888,10 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 	}
 	bool		ran = false;
 
-	if (ok && can_range_split && split.ndirty > 0)
+	if (ok && can_range_split && split.ndirty > 0 && (!by_granule || dplan->candidate_granules >= 2))
 	{
 		if (by_granule)
-			sift_derived_split_bisect(&split, max_workers + 1);
+			sift_derived_split_bisect(&split, dplan->parts, max_workers + 1);
 		const int	nworkers = Min(max_workers, split.ndirty - 1);
 
 		if (nworkers >= 1)

@@ -133,7 +133,8 @@ extern void sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPa
 										  const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
 extern void sift_derived_split_add_part(const SiftDerivedPartPlan *pp, int part_idx,
 										const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
-extern void sift_derived_split_bisect(SiftPreaggSplitOut *split, int target_ranges);
+extern void sift_derived_split_bisect(SiftPreaggSplitOut *split, const SiftDerivedPartPlan *parts,
+									  int target_ranges);
 extern bool sift_derived_records_unsettled_carry_ok(const SiftDerivedLedger *previous, uint64 src_gen, bool by_granule);
 extern void sift_derived_note_prev_tail(const SiftDerivedLedger *previous, int pos,
 										uint64 last_prev_gen, SiftDerivedBuild *build);

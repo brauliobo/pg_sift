@@ -59,6 +59,17 @@ sift_derived_range_has_dirty(const uint64 *bits, uint32 start, uint32 span)
 	return false;
 }
 
+uint32
+sift_derived_range_count_dirty(const uint64 *bits, uint32 start, uint32 span)
+{
+	uint32		count = 0;
+
+	for (uint32 g = start; g < start + span; g++)
+		if (test_bit(bits, g))
+			count++;
+	return count;
+}
+
 static uint64
 ledger_part_bytes(const SiftDerivedLedger *ledger, uint64 src_gen)
 {

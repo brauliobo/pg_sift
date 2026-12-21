@@ -166,6 +166,8 @@ sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, 
 	const bool	has_dv = desc->dv_blk != InvalidBlockNumber;
 	const bool	unsettled = has_dv && !(desc->flags & SIFT_PART_FLAG_DV_SETTLED);
 	SiftDerivedRangeIter it;
+	const SiftPart *part = NULL;
+	const SiftGranuleDesc *dir = NULL;
 	uint32		covered = 0;
 
 	sift_derived_range_iter_init(&it, previous, desc->part_gen);
@@ -181,12 +183,14 @@ sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, 
 	{
 		const SiftDerivedPayloadRange pr = it.range;
 		const uint32 end = sift_derived_range_end(pr);
+		const bool	batched = pr.payload_id != 0 &&
+			!(it.record.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
+			end <= desc->ngranules;
 
 		if (pr.logical_start > covered)
 			PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
 					   ((SiftPreaggDirtyRange) {part_idx, covered, pr.logical_start, -1}));
-		if (pr.payload_id != 0 && !(it.record.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
-			end <= desc->ngranules && !sift_derived_range_has_dirty(pp->dirty_bits, pr.logical_start, pr.len))
+		if (batched && !sift_derived_range_has_dirty(pp->dirty_bits, pr.logical_start, pr.len))
 		{
 			const bool	carry_unsettled = unsettled &&
 				(it.record.link.src_dv_gen == 0 || (it.record.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
@@ -195,6 +199,60 @@ sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, 
 			kept.link.flags = (it.record.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
 				(carry_unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0) | SIFT_DERIVED_BATCH_DV;
 			PUSH_SPLIT(out->carried, out->ncarried, out->carried_cap, SiftDerivedRecord, kept);
+		}
+		else if (batched && sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
+				 (it.record.link.flags & SIFT_DERIVED_BATCH_DV) != 0 &&
+				 desc->ngranules <= UINT16_MAX)
+		{
+			if (dir == NULL)
+			{
+				part = sift_part_open_desc(base_rel, desc, pp->source.part_id);
+				if (part != NULL)
+					dir = sift_part_granule_dir(base_rel, (SiftPart *) part);
+			}
+			if (dir != NULL)
+			{
+				const bool	carry_unsettled = unsettled &&
+					(it.record.link.src_dv_gen == 0 || (it.record.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
+				int			prior_idx = out->npriors;
+
+				PUSH_SPLIT(out->priors, out->npriors, out->priors_cap, SiftDerivedRecord, it.record);
+				for (uint32 g = pr.logical_start; g < end;)
+				{
+					uint32		run_end = g;
+
+					if (!sift_derived_range_has_dirty(pp->dirty_bits, g, 1))
+					{
+						SiftDerivedRecord kept = it.record;
+						uint64		rows = 0;
+
+						while (run_end < end && !sift_derived_range_has_dirty(pp->dirty_bits, run_end, 1))
+							rows += dir[run_end++].nrows;
+						kept.part.nrows = rows;
+						kept.link.flags = (it.record.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
+							(carry_unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0) | SIFT_DERIVED_BATCH_DV;
+						SIFT_INVARIANT(sift_derived_range_slice(&kept, g, run_end - g, false),
+									   "sift_derived_split_dirty_part: range slice failed");
+						PUSH_SPLIT(out->carried, out->ncarried, out->carried_cap, SiftDerivedRecord, kept);
+					}
+					else
+					{
+						while (run_end < end && sift_derived_range_has_dirty(pp->dirty_bits, run_end, 1))
+							run_end++;
+						PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
+								   ((SiftPreaggDirtyRange) {part_idx, g, run_end, prior_idx}));
+					}
+					g = run_end;
+				}
+			}
+			else
+			{
+				const int	prior_idx = out->npriors;
+
+				PUSH_SPLIT(out->priors, out->npriors, out->priors_cap, SiftDerivedRecord, it.record);
+				PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
+						   ((SiftPreaggDirtyRange) {part_idx, pr.logical_start, end, prior_idx}));
+			}
 		}
 		else
 		{
@@ -236,20 +294,23 @@ sift_derived_split_add_part(const SiftDerivedPartPlan *pp, int part_idx,
 }
 
 void
-sift_derived_split_bisect(SiftPreaggSplitOut *split, int target_ranges)
+sift_derived_split_bisect(SiftPreaggSplitOut *split, const SiftDerivedPartPlan *parts, int target_ranges)
 {
 	while (split->ndirty < target_ranges)
 	{
 		int			best = -1;
-		uint32		best_span = 1;
+		uint32		best_dirty = 1;
 
 		for (int i = 0; i < split->ndirty; i++)
 		{
-			const uint32 span = split->dirty[i].end - split->dirty[i].first;
+			const SiftPreaggDirtyRange r = split->dirty[i];
+			const uint64 *bits = parts != NULL ? parts[r.part_idx].dirty_bits : NULL;
+			const uint32 span = r.end - r.first;
+			const uint32 dirty = bits != NULL ? sift_derived_range_count_dirty(bits, r.first, span) : span;
 
-			if (span > best_span)
+			if (dirty > best_dirty)
 			{
-				best_span = span;
+				best_dirty = dirty;
 				best = i;
 			}
 		}
@@ -257,8 +318,23 @@ sift_derived_split_bisect(SiftPreaggSplitOut *split, int target_ranges)
 			break;
 		{
 			const SiftPreaggDirtyRange orig = split->dirty[best];
-			const uint32 mid = orig.first + (orig.end - orig.first) / 2;
+			const uint64 *bits = parts != NULL ? parts[orig.part_idx].dirty_bits : NULL;
+			uint32		mid = orig.first + (orig.end - orig.first) / 2;
 
+			if (bits != NULL)
+			{
+				const uint32 half = best_dirty / 2;
+				uint32		seen = 0;
+
+				for (uint32 g = orig.first; g < orig.end; g++)
+				{
+					if (sift_derived_range_has_dirty(bits, g, 1) && ++seen == half)
+					{
+						mid = g + 1;
+						break;
+					}
+				}
+			}
 			split->dirty[best].end = mid;
 			PUSH_SPLIT(split->dirty, split->ndirty, split->dirty_cap, SiftPreaggDirtyRange,
 					   ((SiftPreaggDirtyRange) {orig.part_idx, mid, orig.end, orig.prior_idx}));

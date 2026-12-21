@@ -17,5 +17,6 @@
 	} while (0)
 
 extern bool sift_derived_range_has_dirty(const uint64 *bits, uint32 start, uint32 span);
+extern uint32 sift_derived_range_count_dirty(const uint64 *bits, uint32 start, uint32 span);
 
 #endif
