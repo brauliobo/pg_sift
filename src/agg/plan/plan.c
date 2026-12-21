@@ -956,11 +956,6 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->custom_private = linitial(best->custom_private);
 	cs->custom_plans = custom_plans;
-	if (!spec->may_raise && (spec->fuse_paths_flags & SIFT_FUSE_PATHS_DONE) == 0)
-	{
-		sift_agg_fuse_plan_paths(spec);
-		cs->custom_private = sift_agg_spec_pack(spec);
-	}
 	if (spec->ext != NULL)
 	{
 		List	   *dims = list_copy_head(best->custom_paths, spec->ext->ndims);

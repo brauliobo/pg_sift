@@ -127,7 +127,17 @@ jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const Sift
 	for (int p = 0; p < plan->npartitions; p++)
 	{
 		if (plan->tails[p].has_col_delta)
-			return false;
+		{
+			const SiftPartTailView *tv = &plan->tails[p];
+
+			has_l0 = true;
+			l0_hash = l0_hash * UINT64_C(1099511628211) ^ plan->partitions[p].part_id;
+			l0_hash = l0_hash * UINT64_C(1099511628211) ^ tv->tail_gen;
+			l0_hash = l0_hash * UINT64_C(1099511628211) ^ tv->tail_seq;
+			l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) tv->col_delta.delta_head_blkno;
+			l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) tv->col_delta.npages;
+			l0_hash = l0_hash * UINT64_C(1099511628211) ^ tv->col_delta.max_xid.value;
+		}
 		if (BlockNumberIsValid(plan->tails[p].l0_head))
 		{
 			has_l0 = true;
@@ -136,7 +146,15 @@ jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const Sift
 		}
 		for (int j = 0; j < plan->partlists[p].nparts; j++)
 			if (BlockNumberIsValid(plan->partlists[p].parts[j].col_delta_blk))
-				return false;
+			{
+				const SiftPartDesc *d = &plan->partlists[p].parts[j];
+
+				has_l0 = true;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ d->part_gen;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ d->col_delta_gen;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) d->col_delta_nblocks;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) d->col_delta_blk;
+			}
 		sift_plan_part_anchor(&plan->partlists[p], &first_gen, &first_blk, &total_parts);
 	}
 	if (has_l0)
@@ -587,6 +605,12 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 			jpath_local_store(&key, covered);
 			return covered;
 		}
+	}
+	if (limit != NULL)
+	{
+		for (int p = 0; p < plan->npartitions; p++)
+			if (BlockNumberIsValid(plan->tails[p].l0_head))
+				return false;
 	}
 	schema = store != NULL ? store->schema : sift_col_rel(rel)->schema;
 	att_bloom = paths_att_bloom(schema, is_table, paths);
