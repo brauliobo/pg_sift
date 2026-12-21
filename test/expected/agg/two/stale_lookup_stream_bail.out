@@ -202,7 +202,7 @@ CROSS JOIN (SELECT * FROM checks WHERE stage = 'no_index') b
 WHERE c.stage = 'aligned_stale';
      stage     | non_empty | parity_ok | streamed_ok | raw_ok 
 ---------------+-----------+-----------+-------------+--------
- aligned_stale | t         | t         | f           | f
+ aligned_stale | t         | t         | t           | t
 (1 row)
 
 DROP PROCEDURE pg_temp.probe(text, date);

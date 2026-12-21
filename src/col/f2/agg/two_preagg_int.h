@@ -58,7 +58,6 @@ typedef struct TwoPartBind
 	bool		is_list;
 	bool		elem_only;
 	bool		has_dist;
-	bool		reads_lookup;
 	struct SiftDerivedListPart *derived;
 	struct SiftPreaggStored *stored;
 	const struct SiftDerivedRecord *record;

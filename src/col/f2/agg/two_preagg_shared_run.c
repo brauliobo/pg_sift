@@ -205,7 +205,7 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 				any_data_rej = true;
 		}
 	}
-	if (first_ok < 0 && any_data_rej && sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
+	if (any_data_rej && sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
 	{
 		sh->bailed_all = true;
 		return false;
@@ -274,7 +274,7 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 		else
 			sh->missed[i] = true;
 	}
-	if (n_ok == 0 && any_data_rej && sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
+	if (any_data_rej && sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
 	{
 		sh->bailed_all = true;
 		return false;
