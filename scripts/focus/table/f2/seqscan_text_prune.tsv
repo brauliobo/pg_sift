@@ -1,0 +1,1 @@
+table/f2/seqscan_text_prune	src/table/f2/scan_prune.c:attr_view src/table/f2/scan_prune.c:dict_skip_exclude src/table/f2/scan_prune.c:prepare_part_dict src/table/f2/scan_prune.c:sift_tbl_f2_prune_granule src/table/f2/scan_prune.c:sift_tbl_f2_prune_rows
