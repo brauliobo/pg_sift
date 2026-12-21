@@ -257,7 +257,10 @@ sift_agg_map_cube_req_dims_ok(const SiftAggSpec *spec, Relation base,
 				const int	leaf = spec_col_leaf(spec, base, schema, first, &it.col[c]);
 				const bool	is_str = sift_agg_class(it.col[c].typid) == SAGG_C_TEXT;
 
-				if (!cube_req_leaf_ok(cd, schema, leaf, is_str, minv && it.col[c].typid == DATEOID, &direct))
+				const bool	is_cal = it.col[c].typid == DATEOID ||
+					it.col[c].typid == TIMESTAMPOID || it.col[c].typid == TIMESTAMPTZOID;
+
+				if (!cube_req_leaf_ok(cd, schema, leaf, is_str, minv && is_cal, &direct))
 					return false;
 			}
 	}
@@ -355,7 +358,7 @@ leaf_cal_aligned(const SiftColSchema *schema, const int *first, const List *qual
 
 	if (leaf < 0 || leaf >= schema->ncols || schema->cols[leaf].type != SIFT_COLT_DATE)
 		return true;
-	if (sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_DATE_DAY) >= 0 ||
+	if (sift_agg_preagg_find_dim_kind(cd, leaf, sift_preagg_day_dim_for_col(schema->cols[leaf].type)) >= 0 ||
 		sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_INT64) >= 0)
 		return true;
 	ctx = (MonthAlignCtx) {.first = first, .ncols = schema->ncols, .target_leaf = leaf, .unaligned = false};
@@ -398,7 +401,7 @@ plan_cube_cal_aligned(const SiftAggSpec *spec, const SiftColSchema *schema,
 }
 
 static bool
-plan_cube_covers_map_quals(const SiftAggSpec *spec, const SiftColSchema *schema,
+plan_cube_covers_map_quals(const SiftAggSpec *spec, Relation base, const SiftColSchema *schema,
 						   const int *first, const SiftPreaggCubeDesc *cd)
 {
 	const List *lists[4];
@@ -409,6 +412,8 @@ plan_cube_covers_map_quals(const SiftAggSpec *spec, const SiftColSchema *schema,
 	lists[3] = spec->ext != NULL ? spec->ext->where : NIL;
 	for (int p = 0; p < 4; p++)
 	{
+		const bool	is_fact = (p == 0 && !spec->is_table && base != NULL && base->rd_index != NULL);
+
 		foreach_ptr(Node, q, lists[p])
 		{
 			Bitmapset  *atts = NULL;
@@ -419,9 +424,26 @@ plan_cube_covers_map_quals(const SiftAggSpec *spec, const SiftColSchema *schema,
 			pull_varattnos(q, 1, &atts);
 			while ((att = bms_next_member(atts, att)) >= 0)
 			{
-				const int	attno = att + FirstLowInvalidHeapAttributeNumber;
-				const int	leaf = attno > 0 ? attno_leaf(schema, first, attno) : -1;
+				int			attno = att + FirstLowInvalidHeapAttributeNumber;
+				int			leaf = -1;
 
+				if (attno > 0)
+				{
+					if (is_fact)
+					{
+						int			idx_att = 0;
+
+						for (int i = 0; i < base->rd_index->indnatts; i++)
+							if (base->rd_index->indkey.values[i] == attno)
+							{
+								idx_att = i + 1;
+								break;
+							}
+						attno = idx_att;
+					}
+					if (attno > 0)
+						leaf = attno_leaf(schema, first, attno);
+				}
 				if (leaf >= 0 && sift_agg_preagg_find_dim(cd, leaf) < 0)
 				{
 					bms_free(atts);
@@ -454,7 +476,7 @@ plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchem
 	}
 	if (!sift_agg_map_cube_req_dims_ok(spec, base, schema, first, cd, &dim_direct) ||
 		(is_map && (!plan_cube_cal_aligned(spec, schema, first, cd) ||
-					!plan_cube_covers_map_quals(spec, schema, first, cd))))
+					!plan_cube_covers_map_quals(spec, base, schema, first, cd))))
 	{
 		if (cov_out != NULL)
 			cov_out->refuse = AGG_REFUSE_DERIVED_SHAPE;
