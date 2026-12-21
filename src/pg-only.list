@@ -146,6 +146,7 @@ agg/pipe_payload.c
 agg/plan/
 agg/plan/index_advice.c
 agg/plan/index_advice.h
+agg/plan/plan_fact.c
 agg/plan/preagg_am.h
 agg/plan_id.c
 agg/plan_id.h
@@ -246,6 +247,7 @@ agg/two/exec_cohort.c
 agg/unique_key.c
 agg/unique_key.h
 agg/unnest/
+agg/unnest/cells_vqual.c
 agg/unnest/recordset.c
 agg/vclass.h
 agg/vet.c
@@ -528,9 +530,12 @@ col/f2/agg/preagg_live_elem.c
 col/f2/agg/preagg_live_int.h
 col/f2/agg/preagg_map.c
 col/f2/agg/preagg_overlay.bounds.def
+col/f2/agg/preagg_patch.c
 col/f2/agg/preagg_plan.c
 col/f2/agg/preagg_plan_elem.c
 col/f2/agg/preagg_plan_price.c
+col/f2/agg/preagg_plan_stats.c
+col/f2/agg/preagg_plan_stats.h
 col/f2/agg/preagg_pred.c
 col/f2/agg/preagg_pred_dpred.c
 col/f2/agg/preagg_scope.c
@@ -673,6 +678,7 @@ col/f2/agg/unnest/where.c
 col/f2/agg/unnest/xtest.c
 col/f2/agg/validation.bounds.def
 col/f2/agg/zones.c
+col/f2/agg/zones_dyn.c
 col/f2/alloc_test.c
 col/f2/aux_budget.c
 col/f2/batch.c
@@ -1027,6 +1033,7 @@ col/f2/lookup/raw_cube.h
 col/f2/lookup/raw_cube_int.h
 col/f2/lookup/raw_cube_remap.c
 col/f2/lookup/read.c
+col/f2/lookup/read_rdep.c
 col/f2/lookup/route.c
 col/f2/lookup/route.h
 col/f2/lookup/sec.h
@@ -1211,6 +1218,7 @@ col/f2/scan/rescan_cache.c
 col/f2/scan/rescan_cache.h
 col/f2/scan/ret.c
 col/f2/scan/scan.c
+col/f2/scan/scan_am.c
 col/f2/scan/sparse_part.c
 col/f2/scan/stream.c
 col/f2/scan/stream.h
@@ -1247,6 +1255,7 @@ col/f2/scope/chunk_em.c
 col/f2/scope/chunk_pack.c
 col/f2/scope/chunk_part.c
 col/f2/scope/chunk_plane_spans.c
+col/f2/scope/chunk_planes.c
 col/f2/scope/chunk_tree.c
 col/f2/scope/chunk_tree.h
 col/f2/scope/chunk_tree_open.c

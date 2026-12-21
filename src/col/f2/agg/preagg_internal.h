@@ -116,6 +116,8 @@ extern bool sift_agg_preagg_preds_answerable(const PartBind *pb, const SiftF2Gra
 extern bool sift_agg_preagg_quals_exact(const PartBind *pb, const SiftF2GranOffer *o, const SiftGranuleHeader **hdr);
 extern bool sift_agg_preagg_quals_safe(const PartBind *pb, const SiftF2GranOffer *o);
 extern bool sift_agg_preagg_quals_patched(const PartBind *pb, const SiftF2GranOffer *o);
+extern bool sift_agg_preagg_patch_answerable(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o);
+extern bool sift_agg_preagg_repatch_cells(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, SiftPreaggGran *gran, const uint16 *dead, int ndead);
 extern bool sift_agg_preagg_leaf_exact(const PartBind *pb, const SiftF2GranOffer *o, int leaf, const SiftGranuleHeader **hdr);
 extern bool sift_agg_preagg_bind_map(const SiftAggSpec *spec, const int *agg_leaf, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind *pb);
 extern bool sift_agg_preagg_fold_map(SiftAggPreagg *pa, const SiftAggSpec *spec, const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggGran *gran);

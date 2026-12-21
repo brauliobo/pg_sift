@@ -240,8 +240,11 @@ is_text_type(Oid t)
 	return t == TEXTOID || t == VARCHAROID;
 }
 
-static const Node *
-strip_relabel_node(const Node *e)
+extern const Node *sift_f2_agg_strip_relabel_node(const Node *e);
+extern bool sift_f2_agg_eval_const_or_runtime(const SiftAggSpec *spec, const Node *r, Datum *out, bool *isnull);
+
+const Node *
+sift_f2_agg_strip_relabel_node(const Node *e)
 {
 	while (e != NULL && IsA(e, RelabelType))
 		e = (const Node *) ((const RelabelType *) e)->arg;
@@ -279,13 +282,13 @@ lower_col_leaf(const SiftColSchema *schema, const int *first, const SiftAggInput
 	const Var  *v;
 	int			leaf;
 
-	e = strip_relabel_node(e);
+	e = sift_f2_agg_strip_relabel_node(e);
 	if (e == NULL || !IsA(e, FuncExpr))
 		return -1;
 	fn = (const FuncExpr *) e;
 	if (fn->funcid != F_LOWER_TEXT || list_length(fn->args) != 1)
 		return -1;
-	v = (const Var *) strip_relabel_node(linitial(fn->args));
+	v = (const Var *) sift_f2_agg_strip_relabel_node(linitial(fn->args));
 	if (v == NULL || !IsA(v, Var) || !is_text_type(v->vartype))
 		return -1;
 	leaf = scalar_att_leaf(schema, first, rel_att(in, desc, v));
@@ -295,8 +298,8 @@ lower_col_leaf(const SiftColSchema *schema, const int *first, const SiftAggInput
 	return leaf;
 }
 
-static bool
-eval_const_or_runtime(const SiftAggSpec *spec, const Node *r, Datum *out, bool *isnull)
+bool
+sift_f2_agg_eval_const_or_runtime(const SiftAggSpec *spec, const Node *r, Datum *out, bool *isnull)
 {
 	PlanState  *ps = spec->exec != NULL ? spec->exec->ps : NULL;
 
@@ -350,7 +353,7 @@ clause_operands(const Node *clause, VarSide side, const Var **v, Oid *type, cons
 	{
 		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) clause;
 
-		*r = strip_relabel_node(lsecond(sa->args));
+		*r = sift_f2_agg_strip_relabel_node(lsecond(sa->args));
 		*opno = sa->opno;
 		*collid = sa->inputcollid;
 		return sa->useOr && list_length(sa->args) == 2 && (*v = side(linitial(sa->args), type)) != NULL;
@@ -359,10 +362,10 @@ clause_operands(const Node *clause, VarSide side, const Var **v, Oid *type, cons
 		return false;
 	*collid = op->inputcollid;
 	*opno = op->opno;
-	*r = strip_relabel_node(lsecond(op->args));
+	*r = sift_f2_agg_strip_relabel_node(lsecond(op->args));
 	if ((*v = side(linitial(op->args), type)) == NULL)
 	{
-		*r = strip_relabel_node(linitial(op->args));
+		*r = sift_f2_agg_strip_relabel_node(linitial(op->args));
 		*opno = get_commutator(op->opno);
 		*v = side(lsecond(op->args), type);
 	}
@@ -424,7 +427,7 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 
 	if (!OidIsValid(collid) || !sift_collation_ascii_lower(collid) || !OidIsValid(opcoll) || !get_collation_isdeterministic(opcoll))
 		return false;
-	if (!eval_const_or_runtime(spec, r, &d, &isnull))
+	if (!sift_f2_agg_eval_const_or_runtime(spec, r, &d, &isnull))
 		return false;
 	if (isnull)
 	{
@@ -490,7 +493,7 @@ extract_iin_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const int
 static const Var *
 column_var(const Node *n, Oid *type)
 {
-	const Var  *v = (const Var *) strip_relabel_node(n);
+	const Var  *v = (const Var *) sift_f2_agg_strip_relabel_node(n);
 
 	*type = IsA(v, Var) ? v->vartype : InvalidOid;
 	return IsA(v, Var) && v->varno == SIFT_AGG_BQ_RELID && v->varlevelsup == 0 && v->varattno > 0 && !sift_agg_vatt_is_json(v->varattno) &&
@@ -533,7 +536,7 @@ extract_column_pred(const SiftAggSpec *spec, const SiftColSchema *schema, const 
 		return false;
 	if (is_text_type(type) && !(strategy == BTEqualStrategyNumber ? sift_text_bytes_equal(collid) : OidIsValid(collid) && sift_collate_is_c(collid)))
 		return false;
-	if (!eval_const_or_runtime(spec, r, &d, &isnull) || isnull)
+	if (!sift_f2_agg_eval_const_or_runtime(spec, r, &d, &isnull) || isnull)
 		return false;
 	key = (ScanKeyData) {.sk_flags = arr ? SK_SEARCHARRAY : 0,.sk_attno = att,.sk_strategy = strategy,.sk_subtype = righttype,.sk_collation = collid,.sk_argument = d};
 	if (!sift_col_key_preds(&key, 1, &k, pred))
@@ -553,7 +556,7 @@ json_leaf_var(const Node *n)
 static const Var *
 json_side(const Node *n, Oid *type)
 {
-	const Var  *v = (const Var *) strip_relabel_node(n);
+	const Var  *v = (const Var *) sift_f2_agg_strip_relabel_node(n);
 
 	*type = IsA(v, Var) ? v->vartype : InvalidOid;
 	return json_leaf_var((const Node *) v) ? v : NULL;
@@ -602,7 +605,7 @@ static bool
 json_bool_pred(const SiftColSchema *schema, const Node *clause, SiftColPred *pred)
 {
 	const bool	neg = is_notclause(clause);
-	const Var  *v = (const Var *) strip_relabel_node(neg ? (const Node *) get_notclausearg(clause) : clause);
+	const Var  *v = (const Var *) sift_f2_agg_strip_relabel_node(neg ? (const Node *) get_notclausearg(clause) : clause);
 	const int	leaf = json_leaf_var((const Node *) v) ? sift_agg_vatt_leaf(v->varattno) : -1;
 	const SiftColDef *d = leaf >= 0 && leaf < schema->ncols ? &schema->cols[leaf] : NULL;
 	SiftColValue *val;
@@ -638,7 +641,7 @@ json_null_pred(const SiftColSchema *schema, const Node *clause, SiftColPred *pre
 
 	if (!IsA(clause, NullTest) || nt->argisrow)
 		return false;
-	v = (const Var *) strip_relabel_node((const Node *) nt->arg);
+	v = (const Var *) sift_f2_agg_strip_relabel_node((const Node *) nt->arg);
 	if (!json_leaf_var((const Node *) v) || (d = json_leaf_def(schema, v->varattno, &leaf)) == NULL)
 		return false;
 	base = v->varattno - leaf;
@@ -691,7 +694,7 @@ extract_json_leaf_pred(const SiftAggSpec *spec, const SiftColSchema *schema, con
 		strategy = sift_agg_qual_private_strategy(opno, family);
 	if (strategy <= 0 || strategy >= lengthof(ops) || (arr && strategy != BTEqualStrategyNumber))
 		return false;
-	if (!eval_const_or_runtime(spec, r, &val, &isnull) || isnull)
+	if (!sift_f2_agg_eval_const_or_runtime(spec, r, &val, &isnull) || isnull)
 		return false;
 	if (!arr)
 	{
@@ -772,264 +775,3 @@ sift_f2_agg_scan_set_ext(IndexScanDesc scan, const SiftAggSpec *spec, Relation i
 }
 
 /* Format 2.1 SEC_DYN_JSONB granule-pruning predicates extracted from spec->vqual */
-static bool
-dyn_const_text_eq(const Node *n, const char *lit)
-{
-	const Const *c = (const Const *) strip_relabel_node(n);
-	text	   *t;
-	size_t		len = strlen(lit);
-
-	if (c == NULL || !IsA(c, Const) || c->constisnull || c->consttype != TEXTOID)
-		return false;
-	t = DatumGetTextPP(c->constvalue);
-	return VARSIZE_ANY_EXHDR(t) == len && memcmp(VARDATA_ANY(t), lit, len) == 0;
-}
-
-static bool
-dyn_typeof_number_key(const Node *clause, AttrNumber jsonb_att, const char **key_out)
-{
-	const OpExpr *op = (const OpExpr *) clause;
-	const FuncExpr *fn;
-	const Node *other;
-	const Var  *doc;
-	const char *key;
-
-	if (clause == NULL || !IsA(clause, OpExpr) || op->opno != TextEqualOperator || list_length(op->args) != 2)
-		return false;
-	fn = (const FuncExpr *) strip_relabel_node(linitial(op->args));
-	other = lsecond(op->args);
-	if (fn == NULL || !IsA(fn, FuncExpr) || fn->funcid != F_JSONB_TYPEOF)
-	{
-		fn = (const FuncExpr *) strip_relabel_node(other);
-		other = linitial(op->args);
-		if (fn == NULL || !IsA(fn, FuncExpr) || fn->funcid != F_JSONB_TYPEOF)
-			return false;
-	}
-	if (list_length(fn->args) != 1 || !dyn_const_text_eq(other, "number"))
-		return false;
-	if (!sift_agg_json_member((const Expr *) linitial(fn->args), false, &doc, &key))
-		return false;
-	if (doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0)
-		return false;
-	if (jsonb_att > 0 && doc->varattno != jsonb_att)
-		return false;
-	*key_out = key;
-	return true;
-}
-
-static bool
-dyn_var_is_jsonb(TupleDesc td, const Var *doc)
-{
-	Form_pg_attribute att;
-
-	if (doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 ||
-		doc->varattno <= 0 || doc->varattno > td->natts)
-		return false;
-	att = TupleDescAttr(td, doc->varattno - 1);
-	return !att->attisdropped && att->atttypid == JSONBOID;
-}
-
-static bool
-dyn_extract_int_expr(const Node *n, TupleDesc td, AttrNumber *attno_out, const char **key_out, Oid *ltype_out, bool *case_guarded)
-{
-	const Node *e = strip_relabel_node(n);
-	const char *guard_key = NULL;
-	const Var  *doc;
-	const char *key;
-	Oid			typid;
-
-	*case_guarded = false;
-	if (e != NULL && IsA(e, CaseExpr))
-	{
-		const CaseExpr *ce = (const CaseExpr *) e;
-		const CaseWhen *cw;
-
-		if (ce->arg != NULL || list_length(ce->args) != 1)
-			return false;
-		if (ce->defresult != NULL && (!IsA(ce->defresult, Const) || !((const Const *) ce->defresult)->constisnull))
-			return false;
-		cw = linitial_node(CaseWhen, ce->args);
-		if (!dyn_typeof_number_key((const Node *) cw->expr, 0, &guard_key))
-			return false;
-		*case_guarded = true;
-		e = strip_relabel_node((const Node *) cw->result);
-	}
-	if (e == NULL)
-		return false;
-	if (IsA(e, CoerceViaIO))
-	{
-		const CoerceViaIO *cio = (const CoerceViaIO *) e;
-
-		typid = cio->resulttype;
-		if (typid != INT8OID && typid != INT4OID && typid != INT2OID)
-			return false;
-		if (!sift_agg_json_member(cio->arg, true, &doc, &key))
-			return false;
-	}
-	else if (IsA(e, FuncExpr))
-	{
-		const FuncExpr *fn = (const FuncExpr *) e;
-
-		typid = fn->funcresulttype;
-		if (list_length(fn->args) != 1 || (typid != INT8OID && typid != INT4OID && typid != INT2OID))
-			return false;
-		if (!sift_agg_json_member((const Expr *) linitial(fn->args), false, &doc, &key))
-			return false;
-	}
-	else
-		return false;
-	if (!dyn_var_is_jsonb(td, doc))
-		return false;
-	if (guard_key != NULL)
-	{
-		const CaseExpr *ce = (const CaseExpr *) strip_relabel_node(n);
-		const CaseWhen *cw = linitial_node(CaseWhen, ce->args);
-		const char *gk2 = NULL;
-
-		if (!dyn_typeof_number_key((const Node *) cw->expr, doc->varattno, &gk2) || strcmp(gk2, key) != 0)
-			return false;
-	}
-	*attno_out = doc->varattno;
-	*key_out = key;
-	*ltype_out = typid;
-	return true;
-}
-
-const SiftDynPred *
-sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
-{
-	TupleDesc	tupdesc;
-	bool		has_jsonb = false;
-	SiftDynPred *out;
-	int			nout = 0;
-
-	*n = 0;
-	if (spec->vqual == NIL || host == NULL || host->rd_rel->relkind != RELKIND_RELATION)
-		return NULL;
-	tupdesc = RelationGetDescr(host);
-	for (int a = 1; a <= tupdesc->natts; a++)
-	{
-		Form_pg_attribute att = TupleDescAttr(tupdesc, a - 1);
-
-		if (!att->attisdropped && att->atttypid == JSONBOID)
-		{
-			has_jsonb = true;
-			break;
-		}
-	}
-	if (!has_jsonb)
-		return NULL;
-	out = palloc(list_length(spec->vqual) * sizeof(SiftDynPred));
-	foreach_ptr(Node, clause, spec->vqual)
-	{
-		const OpExpr *op;
-		Oid			opno;
-		const Node *lhs,
-				   *rhs;
-		const Var  *doc;
-		AttrNumber	attno = 0;
-		const char *key;
-		Oid			ltype;
-		bool		case_guarded = false;
-		Datum		val;
-		bool		isnull = false;
-
-		if (!IsA(clause, OpExpr) || list_length(((const OpExpr *) clause)->args) != 2)
-			continue;
-		op = (const OpExpr *) clause;
-		opno = op->opno;
-		lhs = linitial(op->args);
-		rhs = lsecond(op->args);
-		/* 1. (col->>'key') = 'const' */
-		if (opno == TextEqualOperator && sift_text_bytes_equal(op->inputcollid))
-		{
-			const Node *cnode = rhs;
-
-			if (!sift_agg_json_member((const Expr *) lhs, true, &doc, &key) || !dyn_var_is_jsonb(tupdesc, doc))
-			{
-				cnode = lhs;
-				if (!sift_agg_json_member((const Expr *) rhs, true, &doc, &key) || !dyn_var_is_jsonb(tupdesc, doc))
-					continue;
-			}
-			if (exprType(cnode) == TEXTOID && eval_const_or_runtime(spec, cnode, &val, &isnull) && !isnull)
-			{
-				text	   *t = DatumGetTextPP(val);
-				uint32		slen = VARSIZE_ANY_EXHDR(t);
-				char	   *copy = palloc(slen + 1);
-
-				memcpy(copy, VARDATA_ANY(t), slen);
-				copy[slen] = '\0';
-				out[nout++] = (SiftDynPred) {
-					.attno = doc->varattno, .key = pstrdup(key), .klen = (uint32) strlen(key),
-					.kind = SIFT_DYNP_STR_EQ, .str = copy, .slen = slen,
-					.unambig_str = sift_agg_json_text_unambiguous(copy)
-				};
-				continue;
-			}
-		}
-		/* 2. (col->>'key')::int8/int4/int2 <op> const (or CASE WHEN jsonb_typeof(...)='number' THEN ... END <op> const) */
-		if (!dyn_extract_int_expr(lhs, tupdesc, &attno, &key, &ltype, &case_guarded))
-		{
-			opno = get_commutator(opno);
-			if (!OidIsValid(opno) || !dyn_extract_int_expr(rhs, tupdesc, &attno, &key, &ltype, &case_guarded))
-				continue;
-			rhs = lhs;
-		}
-		if (sift_int_pair(ltype, exprType(rhs)) && eval_const_or_runtime(spec, rhs, &val, &isnull) && !isnull)
-		{
-			Oid			rtype = exprType(rhs);
-			Oid			family = get_opclass_family(GetDefaultOpClass(ltype, BTREE_AM_OID));
-			int			strat = get_op_opfamily_strategy(opno, family);
-			int64		v = rtype == INT2OID ? DatumGetInt16(val) : rtype == INT4OID ? DatumGetInt32(val) : DatumGetInt64(val);
-			bool		guarded = case_guarded;
-			SiftDynPred dp = {.attno = attno, .key = pstrdup(key), .klen = (uint32) strlen(key)};
-
-			if (!guarded)
-				foreach_ptr(Node, gclause, spec->vqual)
-				{
-					const char *gk;
-
-					if (dyn_typeof_number_key(gclause, attno, &gk) && strcmp(gk, key) == 0)
-					{
-						guarded = true;
-						break;
-					}
-				}
-			dp.guarded_num = guarded;
-			if (strat == BTEqualStrategyNumber)
-			{
-				dp.kind = SIFT_DYNP_I64_EQ;
-				dp.lo = dp.hi = v;
-			}
-			else if (strat == BTGreaterStrategyNumber && v < PG_INT64_MAX)
-			{
-				dp.kind = SIFT_DYNP_I64_RANGE;
-				dp.lo = v + 1;
-				dp.hi = PG_INT64_MAX;
-			}
-			else if (strat == BTGreaterEqualStrategyNumber)
-			{
-				dp.kind = SIFT_DYNP_I64_RANGE;
-				dp.lo = v;
-				dp.hi = PG_INT64_MAX;
-			}
-			else if (strat == BTLessStrategyNumber && v > PG_INT64_MIN)
-			{
-				dp.kind = SIFT_DYNP_I64_RANGE;
-				dp.lo = PG_INT64_MIN;
-				dp.hi = v - 1;
-			}
-			else if (strat == BTLessEqualStrategyNumber)
-			{
-				dp.kind = SIFT_DYNP_I64_RANGE;
-				dp.lo = PG_INT64_MIN;
-				dp.hi = v;
-			}
-			else
-				continue;
-			out[nout++] = dp;
-		}
-	}
-	*n = nout;
-	return nout > 0 ? out : NULL;
-}

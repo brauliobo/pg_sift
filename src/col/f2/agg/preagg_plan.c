@@ -31,6 +31,7 @@
 #include "agg/expr/pg.h"
 #include "agg/source_rel.h"
 #include "col/api/rel.h"
+#include "col/f2/agg/preagg_plan_stats.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/proj/host.h"
 #include "col/f2/f2.h"
@@ -59,16 +60,7 @@ sift_agg_preagg_base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel, 
 }
 
 #ifdef SIFT_TESTING
-typedef struct PreaggLookupPlanStats
-{
-	int64		lookup_rel_walks;
-	int64		lookup_rel_nodes;
-	int64		lookup_rel_hits;
-	int64		cand_loads;
-	int64		cand_hits;
-} PreaggLookupPlanStats;
-
-static PreaggLookupPlanStats preagg_lookup_plan_stats;
+PreaggLookupPlanStats sift_preagg_lookup_plan_stats;
 #endif
 
 typedef struct LookupLevelEntry
@@ -171,7 +163,7 @@ collect_sublink_rels(Node *node, void *arg)
 	if (node == NULL)
 		return false;
 #ifdef SIFT_TESTING
-	preagg_lookup_plan_stats.lookup_rel_nodes++;
+	sift_preagg_lookup_plan_stats.lookup_rel_nodes++;
 #endif
 	if (IsA(node, SubLink))
 	{
@@ -204,7 +196,7 @@ collect_query_rels(const Query *q, CollectRelCtx *ctx)
 	foreach_node(RangeTblEntry, rte, q->rtable)
 	{
 #ifdef SIFT_TESTING
-		preagg_lookup_plan_stats.lookup_rel_nodes++;
+		sift_preagg_lookup_plan_stats.lookup_rel_nodes++;
 #endif
 		if (rte->rtekind == RTE_RELATION && OidIsValid(rte->relid))
 		{
@@ -218,7 +210,7 @@ collect_query_rels(const Query *q, CollectRelCtx *ctx)
 	foreach_node(CommonTableExpr, cte, q->cteList)
 	{
 #ifdef SIFT_TESTING
-		preagg_lookup_plan_stats.lookup_rel_nodes++;
+		sift_preagg_lookup_plan_stats.lookup_rel_nodes++;
 #endif
 		if (cte->ctequery != NULL && IsA(cte->ctequery, Query))
 			collect_query_rels((const Query *) cte->ctequery, ctx);
@@ -246,7 +238,7 @@ lookup_level_get(LookupPlanCache *c, const PlannerInfo *level, bool record_cover
 	if (found && entry->parse == parse && entry->rtable_len == rtable_len)
 	{
 #ifdef SIFT_TESTING
-		preagg_lookup_plan_stats.lookup_rel_hits++;
+		sift_preagg_lookup_plan_stats.lookup_rel_hits++;
 #endif
 		return entry;
 	}
@@ -270,7 +262,7 @@ lookup_level_get(LookupPlanCache *c, const PlannerInfo *level, bool record_cover
 		CollectRelCtx ctx = {.relids = entry->relids, .covered = record_covered ? c->covered : NULL};
 
 #ifdef SIFT_TESTING
-		preagg_lookup_plan_stats.lookup_rel_walks++;
+		sift_preagg_lookup_plan_stats.lookup_rel_walks++;
 #endif
 		collect_query_rels(parse, &ctx);
 	}
@@ -315,7 +307,7 @@ lookup_rels_match(PlannerInfo *root, Oid relid0, Oid relid1)
 			if (cov != NULL && cov->rtable_len == list_length(q->rtable))
 			{
 #ifdef SIFT_TESTING
-				preagg_lookup_plan_stats.lookup_rel_hits++;
+				sift_preagg_lookup_plan_stats.lookup_rel_hits++;
 #endif
 				continue;
 			}
@@ -606,7 +598,7 @@ preagg_plan_cand_load_lookup(PreaggPlanCand *entry, Relation heap, Relation base
 		return;
 	entry->lookup_checked = true;
 #ifdef SIFT_TESTING
-	preagg_lookup_plan_stats.cand_loads++;
+	sift_preagg_lookup_plan_stats.cand_loads++;
 #endif
 	if (sift_agg_derived_preagg_lookup_ready(heap, index, base, &definition) &&
 		definition != NULL && definition->lookup.decl != NULL)
@@ -705,7 +697,7 @@ preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const Inde
 	{
 #ifdef SIFT_TESTING
 		if (entry->is_list_lookup)
-			preagg_lookup_plan_stats.cand_hits++;
+			sift_preagg_lookup_plan_stats.cand_hits++;
 #endif
 		return entry;
 	}
@@ -982,27 +974,3 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 		root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, spec->derived_list_preagg);
 	return best.rows;
 }
-
-#ifdef SIFT_TESTING
-PG_FUNCTION_INFO_V1(sift_test_preagg_lookup_plan_stats);
-
-Datum
-sift_test_preagg_lookup_plan_stats(PG_FUNCTION_ARGS)
-{
-	const bool	reset = PG_GETARG_BOOL(0);
-	Datum		vals[5];
-	bool		isnull[5] = {false};
-	TupleDesc	tupdesc;
-
-	vals[0] = Int64GetDatum(preagg_lookup_plan_stats.lookup_rel_walks);
-	vals[1] = Int64GetDatum(preagg_lookup_plan_stats.lookup_rel_nodes);
-	vals[2] = Int64GetDatum(preagg_lookup_plan_stats.lookup_rel_hits);
-	vals[3] = Int64GetDatum(preagg_lookup_plan_stats.cand_loads);
-	vals[4] = Int64GetDatum(preagg_lookup_plan_stats.cand_hits);
-	if (reset)
-		memset(&preagg_lookup_plan_stats, 0, sizeof(preagg_lookup_plan_stats));
-	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
-				   "return type must be a row type");
-	return HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(tupdesc), vals, isnull));
-}
-#endif
