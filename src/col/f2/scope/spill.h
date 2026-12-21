@@ -8,15 +8,6 @@
 #define SIFT_SCOPE_SPILL_SLOTS_DEFAULT 2
 #define SIFT_SCOPE_SPILL_PAGE 64
 
-typedef struct SiftScopeSpillWin
-{
-	uint32		first;
-	uint32		count;
-	uint64		lru;
-	uint64		blk_off[SIFT_SCOPE_SPILL_PAGE + 1];
-	uint8		blk_lz4[SIFT_SCOPE_SPILL_PAGE];
-} SiftScopeSpillWin;
-
 typedef struct SiftScopeSpill
 {
 	BufFile    *file;
@@ -34,9 +25,6 @@ typedef struct SiftScopeSpill
 	uint32		count;
 	uint64		blk_off[SIFT_SCOPE_SPILL_PAGE + 1];
 	uint8		blk_lz4[SIFT_SCOPE_SPILL_PAGE];
-	SiftScopeSpillWin *wins;	/* cached offset/flag windows for multi-cursor reads */
-	uint32		nwins;
-	uint64		win_clock;
 	BufFile    *offsets;
 	BufFile    *flags;
 	bool		dir_seek;

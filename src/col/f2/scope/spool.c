@@ -216,16 +216,11 @@ merge_passes(SiftScopeSpool *s, uint32 run_rows, Row *reuse, uint32 reuse_rows)
 	if (pages == NULL)
 	{
 		Size		bytes = (Size) sift_mem_sort_kb(128) * 1024 / 2;
-		Size		per;
 
 		if (sift_mem_would_exceed(s->mem, bytes))
 			bytes = (Size) FAN_IN * 32 * sizeof(Row);
-		per = (bytes / FAN_IN) / BLCKSZ * BLCKSZ;
-		if (per < BLCKSZ)
-			per = BLCKSZ;
-		bytes = per * FAN_IN;
 		pages = sift_mem_alloc(s->mem, s->mem->root_cx, bytes);
-		s->page_rows = per / sizeof(Row);
+		s->page_rows = bytes / FAN_IN / sizeof(Row);
 	}
 	else
 		s->page_rows = reuse_rows / FAN_IN;

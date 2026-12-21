@@ -8,7 +8,6 @@
 #include "core/granule_rows.h"
 #include "core/progress.h"
 
-#include "core/limits.h"
 #include "col/compress.h"
 #include "col/f2/cube/build_int.h"
 
@@ -126,93 +125,16 @@ spill_head_write(BufFile *f, const SpillHead *h)
 	return p - buf;
 }
 
-typedef struct SpillCacheSlot
-{
-	int64		file;
-	uint64		blk;
-	uint32		len;
-	char		data[BLCKSZ];
-} SpillCacheSlot;
-
-typedef struct SpillCache
-{
-	uint32		mask;
-	SpillCacheSlot slots[FLEXIBLE_ARRAY_MEMBER];
-} SpillCache;
-
-static SpillCache *
-spill_cache_get(SiftScopeBuild *b)
-{
-	if (b->spill_cache == NULL)
-	{
-		const uint64 lim = (uint64) sift_limit(scope_spill_cache_slots, SIFT_SCOPE_SPILL_CACHE_SLOTS);
-		uint32		nslots = 1;
-		uint32		cap = (uint32) Min(Max(b->budget / BLCKSZ, 1), Max(lim, 1));
-		SpillCache *c;
-
-		while (nslots * 2 <= cap)
-			nslots *= 2;
-		const Size	bytes = offsetof(SpillCache, slots) + (Size) nslots * sizeof(SpillCacheSlot);
-
-		c = MemoryContextAlloc(b->run_cx, bytes);
-		b->live += bytes;
-		c->mask = nslots - 1;
-		for (uint32 i = 0; i < nslots; i++)
-		{
-			c->slots[i].file = -1;
-			c->slots[i].len = 0;
-		}
-		b->spill_cache = c;
-	}
-	return (SpillCache *) b->spill_cache;
-}
-
 static void
-spill_cache_read(SiftScopeBuild *b, int64 file, uint64 *off, void *dst, Size len)
-{
-	SpillCache *c = spill_cache_get(b);
-	char	   *out = (char *) dst;
-
-	while (len > 0)
-	{
-		const uint64 blk = *off / BLCKSZ;
-		const uint32 boff = (uint32) (*off % BLCKSZ);
-		const uint32 idx = (uint32) (((uint64) file * 2654435761U) ^ blk) & c->mask;
-		SpillCacheSlot *s = &c->slots[idx];
-
-		if (s->file != file || s->blk != blk)
-		{
-			size_t		got;
-
-			SIFT_INVARIANT(BufFileSeek(b->spills, (int) file, (off_t) (blk * BLCKSZ), SEEK_SET) == 0,
-						   "scope summary: could not seek the spill file");
-			got = BufFileRead(b->spills, s->data, BLCKSZ);
-			s->file = file;
-			s->blk = blk;
-			s->len = (uint32) got;
-		}
-		SIFT_INVARIANT(boff < s->len, "scope summary: damaged spill file");
-		{
-			const Size	take = Min(len, (Size) (s->len - boff));
-
-			memcpy(out, s->data + boff, take);
-			out += take;
-			*off += take;
-			len -= take;
-		}
-	}
-}
-
-static void
-spill_head_read_cached(SiftScopeBuild *b, int64 file, uint64 *off, SpillHead *h)
+spill_head_read(BufFile *f, SpillHead *h)
 {
 	uint8		len;
 	char		buf[SPILL_HEAD_BYTES];
 	WireCur		c;
 
-	spill_cache_read(b, file, off, &len, 1);
+	BufFileReadExact(f, &len, 1);
 	SIFT_INVARIANT(len <= sizeof(buf), "scope summary: invalid spill header length");
-	spill_cache_read(b, file, off, buf, len);
+	BufFileReadExact(f, buf, len);
 	wire_cur(&c, buf, len);
 	h->prev.file = (int64) wire_get_var(&c) - 1;
 	h->prev.off = wire_get_var(&c);
@@ -231,26 +153,25 @@ unspill_months(SiftScopeBuild *b, KeyAcc *k)
 	char	   *cubes,
 			   *cube_at;
 	uint32		ntotal;
-	int64		file = k->spill.file;
-	uint64		off = k->spill.off;
 
-	spill_head_read_cached(b, file, &off, &h);
+	SIFT_INVARIANT(BufFileSeek(b->spills, k->spill.file, k->spill.off, SEEK_SET) == 0, "scope summary: could not seek the spill file");
+	spill_head_read(b->spills, &h);
 	SIFT_INVARIANT(h.nexcl_months == 0 || k->excl != NULL, "scope summary: spilled excl cubes without KeyExclAcc");
 	ntotal = h.nmonths + h.nexcl_months;
 	dir = palloc(sizeof(uint32) * 2 * ntotal);
 	cubes = cube_at = palloc(h.raw_bytes);
-	spill_cache_read(b, file, &off, dir, sizeof(uint32) * 2 * ntotal);
+	BufFileReadExact(b->spills, dir, sizeof(uint32) * 2 * ntotal);
 	if (h.comp_bytes > 0)
 	{
 		char	   *packed = palloc(h.comp_bytes);
 
-		spill_cache_read(b, file, &off, packed, h.comp_bytes);
+		BufFileReadExact(b->spills, packed, h.comp_bytes);
 		SIFT_INVARIANT(sift_colz_decompress(spill_codec(), packed, h.comp_bytes, cubes, h.raw_bytes),
 					   "scope summary: damaged spill frame");
 		pfree(packed);
 	}
 	else
-		spill_cache_read(b, file, &off, cubes, h.raw_bytes);
+		BufFileReadExact(b->spills, cubes, h.raw_bytes);
 	for (uint32 i = 0; i < h.nmonths; i++)
 	{
 		SiftScopeCubeAcc cube;
