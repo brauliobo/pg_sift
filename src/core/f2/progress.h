@@ -106,6 +106,7 @@ typedef struct SiftF2Trace
 /* A job that reports in sift.progress (SIFT_JOB_NONE: none), and the file as it is when census is asked for (what the line after it compares with) */
 extern void sift_f2_trace_begin(SiftF2Trace *t, Relation index, SiftJob job, bool census);
 extern void sift_f2_trace_phase(const SiftF2Trace *t, const char *phase);
+extern void sift_f2_trace_phase_total(const SiftF2Trace *t, const char *phase, uint64 total);
 extern void sift_f2_trace_step(int64 done, uint64 bytes);
 extern void sift_f2_trace_end(SiftF2Trace *t);
 

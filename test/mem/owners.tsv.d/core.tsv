@@ -17,9 +17,7 @@ core/catmemo.h	loop	sift_catmemo_gen
 core/check.c	allocate	sift_check_begin
 core/check.c	sql	sift_check_one sift_check_raise
 core/cmp.h	loop	sift_find_name sift_i64_sort_unique sift_u64_from
-core/compat.h	loop	eclass_member_iterator_next sift_session_abbrev_not_utc
-core/compat.h	loop	sift_strip_relabel
-core/compat.h	loop	sift_strip_relabel_const
+core/compat.h	loop	eclass_member_iterator_next sift_session_abbrev_not_utc sift_strip_relabel sift_strip_relabel_const
 core/compat.h	read	sift_read_stream_next_block
 core/compat_plan.h	loop	sift_nodes_disabled
 core/cpu.c	loop	apply_level sift_cpu_parse_level
@@ -87,16 +85,14 @@ core/f1/live/repair.c	allocate loop*3 read	live_walk
 core/f1/live/repair.c	loop	any_cleared sift_live_repair walk_bits
 core/f1/live/repair.c	read write	write_page
 core/f1/page.h	loop	sift_meta_extended sift_segs_have_layout
-core/f1/relocate.c	allocate loop	load_shift_pieces
-core/f1/relocate.c	allocate loop	sift_reloc_map_init
-core/f1/relocate.c	allocate loop	sift_store_shift
+core/f1/relocate.c	allocate	sift_store_shrink
+core/f1/relocate.c	allocate loop	load_shift_pieces sift_reloc_map_init sift_store_shift
 core/f1/relocate.c	allocate loop*3	shrink_seg_fits sift_store_shrink_fits
 core/f1/relocate.c	allocate*2	relocation_plan
 core/f1/relocate.c	allocate*2 loop*3	sift_store_shrink_layout
 core/f1/relocate.c	allocate*4 loop*9	shift_finish
 core/f1/relocate.c	loop	chain_above relocation_leaves_spare relocation_pick relocation_remap sift_store_relocated_block sift_store_shrink_layout_free
-core/f1/relocate.c	loop*2	pack_shift_pieces
-core/f1/relocate.c	loop*2	sift_store_shrink_above
+core/f1/relocate.c	loop*2	pack_shift_pieces sift_store_shrink_above
 core/f1/relocate.c	loop*3	relocation_reserve
 core/f1/relocate.c	loop*4	sift_store_relocate
 core/f1/space/move.c	loop*2	sift_maint_relocate_test
@@ -106,6 +102,7 @@ core/f1/space/space.c	allocate*2 loop*2	space_relocate
 core/f1/space/space.c	loop	chain_from cut_lock_try sift_maint_space_rounds space_entry space_plan vacuum_verbose
 core/f1/space/space.c	loop*2	sift_maint_buffer_above_shrink space_segments
 core/f1/store/dirmemo.c	allocate	memo_put
+core/f1/store/dirmemo.c	allocate*2 loop*3	sift_dir_shared_sbs
 core/f1/store/dirmemo.c	loop	memo_find memo_oldest memo_slot sift_dir_corpus_stats
 core/f1/store/int.h	read	new_locked read_locked
 core/f1/store/store.c	allocate	dir_edit_close sift_dir_alloc sift_dir_copy sift_dir_read_segs
@@ -208,8 +205,7 @@ core/f2/fsm/coalesce.c	loop*2	read_window
 core/f2/fsm/coalesce.c	loop*3	plan_window write_window_lists
 core/f2/fsm/coalesce.c	loop*4 write*2	swap_window
 core/f2/fsm/fsm.c	allocate*2	sift_fsm_extvec_add
-core/f2/fsm/fsm.c	loop	alloc_stream_cb class_ceil lowest_class meta_pool_reclaim_retired release_loop reuse_class sift_fsm_build_root sift_fsm_class_floor sift_fsm_push_free_run sift_fsm_xlog_catch
-core/f2/fsm/fsm.c	loop	sift_fsm_alloc_reused_locked
+core/f2/fsm/fsm.c	loop	alloc_stream_cb class_ceil lowest_class meta_pool_reclaim_retired release_loop reuse_class sift_fsm_alloc_reused_locked sift_fsm_build_root sift_fsm_class_floor sift_fsm_push_free_run sift_fsm_xlog_catch
 core/f2/fsm/fsm.c	loop*2	alloc_below_cb
 core/f2/fsm/fsm.c	loop*3	find_below
 core/f2/fsm/fsm.c	read	read_list_page read_root
@@ -267,9 +263,8 @@ core/f2/fsm/sweep.c	read	sift_fsm_sweep_due
 core/f2/fsm/sweep.c	write	mark_swept_try
 core/f2/inspect.c	allocate loop	partition_pend_index
 core/f2/inspect.c	allocate*2 loop*3	part_dirty_granules
-core/f2/inspect.c	callback	fill_f2 maintain_f2 parts_f2 progress_total quarantine_mark space_f2
-core/f2/inspect.c	loop	emit_partition part_sizes partition_dirty_rows partition_due preagg_bytes sift_f2_inspect_free tally_partition tally_scopes
-core/f2/inspect.c	loop	l0_backlog_visit
+core/f2/inspect.c	callback	fill_f2 maintain_f2 parts_f2 progress_total quarantine_mark sift_f2_l0_backlog_due space_f2
+core/f2/inspect.c	loop	emit_partition l0_backlog_visit part_sizes partition_dirty_rows partition_due preagg_bytes sift_f2_inspect_free tally_partition tally_scopes
 core/f2/inspect.c	write	stamp_flag
 core/f2/io_stream.c	allocate	sift_ios_wide_read_block
 core/f2/io_stream.c	loop	next_block sift_ios_begin_range wide_shm_init
@@ -392,8 +387,7 @@ core/jsonbuild.c	allocate*2 loop*3 sql	sift_json_build_object
 core/limits.c	loop	limits_assign
 core/limits.c	loop*5	limits_check
 core/log_pages.c	loop*3 write*2	sift_log_pages
-core/maint/crash.c	loop	crash_seed_slot_backoff sift_maint_crash_reap_leftovers
-core/maint/crash.c	loop	crash_walk_rel_counts
+core/maint/crash.c	loop	crash_seed_slot_backoff crash_walk_rel_counts sift_maint_crash_reap_leftovers
 core/maint/db.c	loop	clear_db_rescan db_dir_slot dbs_hash_find dbs_hash_insert entry_of sift_maint_db_dir_acquire sift_maint_db_dir_release sift_maint_db_worker_count sift_maint_rel_claimed sift_maint_rel_held sift_maint_rel_hold sift_maint_rel_hold_wakes sift_maint_rel_release
 core/maint/db.c	loop*2	dbs_hash_remove note_backoff sift_maint_db_rescan_next sift_maint_rel_has_other
 core/maint/drain.c	callback	drain_utility
@@ -429,8 +423,7 @@ core/maint/sched_reap.c	allocate	pids_new
 core/maint/sched_reap.c	loop	has_earlier_db_worker_locked pids_has release_pid_locked sift_maint_heat_decay_due sift_maint_reap sift_maint_release_pid sift_maint_worker_exit sift_maint_worker_starts_blocked
 core/maint/sched_reap.c	loop*4	owner_pids reap_dead
 core/maint/sched_tail.c	loop	tail_slot
-core/maint/sched_vacuum.c	loop	held_relation sift_maint_rel_vacuum_begin sift_maint_rel_vacuum_end
-core/maint/sched_vacuum.c	loop	rel_hold_subxact_cb
+core/maint/sched_vacuum.c	loop	held_relation rel_hold_subxact_cb sift_maint_rel_vacuum_begin sift_maint_rel_vacuum_end
 core/maint/sched_vacuum.c	loop*2	rel_hold_release_matching
 core/maint/snapshot.c	loop	clear_job_err_locked pacer_blockers sift_maint_clear_job_err sift_maint_note_job_err sift_maint_snapshot
 core/maint/snapshot.c	loop*2	sift_maint_rel_state
@@ -562,8 +555,7 @@ core/sql/space.c	sql	sift_space
 core/sql/status.c	allocate	candidate_of
 core/sql/status.c	loop	all_candidates
 core/sql/status.c	loop*2	active_indexes
-core/sql/status.c	sql	sift_derived_lag sift_status sift_status_health sift_table_options_unapplied
-core/sql/status.c	sql	sift_l0_backlog_due
+core/sql/status.c	sql	sift_derived_lag sift_l0_backlog_due sift_status sift_status_health sift_table_options_unapplied
 core/store/ops.c	allocate	hybrid_intersect jsonb_intersect order_intersect scope_intersect sift_store_caps_intersect zone_intersect
 core/store/ops.c	loop	refresh_any_am sift_store_ops_for_oid sift_store_ops_may_own sift_store_ops_register
 core/store/ops.c	loop*2	sift_store_ops_unregister
