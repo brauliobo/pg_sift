@@ -214,7 +214,8 @@ lineage_src_from_xform(const SiftTransformPart *sp, uint32 parent_flags)
 		.ndead = (uint32) Min(sp->ndead, UINT32_MAX),
 		.ngranules = sp->ngranules,
 		.flags = (folded ? SIFT_CLNG_SRC_FOLDED : 0) |
-			(dict_id ? SIFT_CLNG_SRC_DICT_IDENTITY : 0)
+			(dict_id ? SIFT_CLNG_SRC_DICT_IDENTITY : 0),
+		.desc = {.header_blk = InvalidBlockNumber, .dv_blk = InvalidBlockNumber}
 	};
 }
 
