@@ -261,7 +261,10 @@ struct SiftRadixLocal
 	uint64	   *part_items;		/* the records pushed to each partition: added to est_rows when the scan is done */
 	uint32		pool_next;		/* the chunks of the pool this participant took and has not used: [pool_next, pool_end) */
 	uint32		pool_end;
-	BufFile    *spill_file[SIFT_MAX_RADIX_PARTS];	/* per-partition sequential spill files for this participant */
+	BufFile    *spill_file;			/* single open per-partition spill file so buffers stay O(1) */
+	MemoryContext spill_cx;
+	uint32		spill_part;
+	bool		spill_created[SIFT_MAX_RADIX_PARTS];
 	SiftRecBuf	rec;			/* the record being built */
 	bool		has_ht;			/* false: the caller keeps the groups (sift_radix_local_new_raw) */
 };
@@ -380,22 +383,53 @@ spill_name(char *name, Size size, const SiftParCoord *c, uint32 worker, uint32 p
 }
 
 static void
+spill_close(SiftRadixLocal *l)
+{
+	if (l->spill_file != NULL)
+	{
+		BufFileClose(l->spill_file);
+		l->spill_file = NULL;
+	}
+	if (l->spill_cx != NULL)
+	{
+		MemoryContextDelete(l->spill_cx);
+		l->spill_cx = NULL;
+	}
+}
+
+static void
 spill_block(SiftRadixLocal *l, uint32 p, const void *block, uint32 len)
 {
 	SiftRadixPart *part = &l->coord->parts[p];
 
-	if (l->spill_file[p] == NULL)
+	if (l->spill_file != NULL && l->spill_part != p)
+		spill_close(l);
+	if (l->spill_file == NULL)
 	{
 		char		name[64];
 		int			w = sift_par_participant();
+		MemoryContext oldcx;
 
 		SIFT_INVARIANT(w >= 0 && (uint32) w < l->coord->n_participants,
 					   "parallel radix participant index fits the coordinator");
 		spill_name(name, sizeof(name), l->coord, (uint32) w, p);
-		l->spill_file[p] = BufFileCreateFileSet(&l->coord->spill_files.fs, name);
+		l->spill_cx = AllocSetContextCreate(CurrentMemoryContext, "sift radix spill", ALLOCSET_SMALL_SIZES);
+		oldcx = MemoryContextSwitchTo(l->spill_cx);
+		if (!l->spill_created[p])
+		{
+			l->spill_file = BufFileCreateFileSet(&l->coord->spill_files.fs, name);
+			l->spill_created[p] = true;
+		}
+		else
+		{
+			l->spill_file = BufFileOpenFileSet(&l->coord->spill_files.fs, name, O_RDWR, false);
+			BufFileSeek(l->spill_file, 0, 0, SEEK_END);
+		}
+		MemoryContextSwitchTo(oldcx);
+		l->spill_part = p;
 	}
-	BufFileWrite(l->spill_file[p], &len, sizeof(len));
-	BufFileWrite(l->spill_file[p], block, len);
+	BufFileWrite(l->spill_file, &len, sizeof(len));
+	BufFileWrite(l->spill_file, block, len);
 	if (pg_atomic_read_u32(&part->spilled) == 0)
 		pg_atomic_write_u32(&part->spilled, 1);
 }
@@ -552,14 +586,7 @@ sift_radix_local_dist_add(SiftRadixLocal *l, SiftAggSlot64 *slot, uint64 v)
 static void
 radix_local_free(SiftRadixLocal *l)
 {
-	for (uint32 p = 0; p < l->coord->n_parts; p++)
-	{
-		if (l->spill_file[p] != NULL)
-		{
-			BufFileClose(l->spill_file[p]);
-			l->spill_file[p] = NULL;
-		}
-	}
+	spill_close(l);
 	if (l->has_ht)
 		sift_ht_destroy(&l->ht);
 	pfree(l->stage);
@@ -581,11 +608,6 @@ sift_radix_local_finish(SiftRadixLocal *l)
 		stage_flush(l, p);
 		if (l->part_items[p])
 			pg_atomic_fetch_add_u64(&l->coord->parts[p].est_rows, l->part_items[p]);
-		if (l->spill_file[p] != NULL)
-		{
-			BufFileClose(l->spill_file[p]);
-			l->spill_file[p] = NULL;
-		}
 	}
 	radix_local_free(l);
 }
