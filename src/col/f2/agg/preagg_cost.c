@@ -306,6 +306,7 @@ typedef struct PreaggCostMemo
 	bool soa_pag2;
 	uint64 linked_rows;
 	uint64 base_rows;
+	uint32 base_granules;
 	uint64 manifest_lag;
 	uint64 bytes;
 	bool ready;
@@ -363,18 +364,26 @@ read_cost_facts_cb(void *arg)
 	facts->soa_pag2 = (meta.common.compat_flags & SIFT_F24_SOA_PAG2) != 0;
 	facts->definition = NULL;
 	facts->base_rows = 0;
+	facts->base_granules = 0;
 	facts->manifest_lag = 0;
 	facts->cube_stats = stats;
 	if (facts->ready)
 	{
 		const SiftColMetaPageData base_meta = sift_col_meta_read(base);
+		const SiftPlanSnapshot *base_plan = sift_plan_cache_get_plan(base);
 		uint64 global_derived_bytes = 0;
+		uint32 base_granules = 0;
 
+		if (base_plan != NULL)
+			for (int p = 0; p < base_plan->npartitions; p++)
+				for (int j = 0; j < base_plan->partlists[p].nparts; j++)
+					base_granules += base_plan->partlists[p].parts[j].ngranules;
 		for (int i = 0; i < lengthof(header.global_derived_bytes); i++)
 			global_derived_bytes |= (uint64) header.global_derived_bytes[i] << (8 * i);
 
 		facts->linked_rows = header.total_linked_rows;
 		facts->base_rows = base_meta.total_rows;
+		facts->base_granules = base_granules;
 		facts->manifest_lag = base_meta.manifest_version > header.synced_base_manifest_version
 			? base_meta.manifest_version - header.synced_base_manifest_version : 0;
 		facts->bytes = global_derived_bytes > 0 ? global_derived_bytes : header.total_derived_bytes;
@@ -938,11 +947,21 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 		if (has_lookup)
 		{
 			/* rows already reflects key_share and range pruning from the base scan */
-			const double kept_cells = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].cell_count * cell_prune_share
+			const SiftPreaggCubeMeta *cm = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
+				? &facts->family_meta.cube[matched_cube] : NULL;
+			const double kept_cells = cm != NULL
+				? (double) cm->cell_count * cell_prune_share
 				: (double) w.scaled[matched_cube].est_cells;
-			const double summary_bytes = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].stream_bytes * cell_prune_share
+			const double cube_bytes = cm != NULL
+				? (facts->bytes > 0 ? Min((double) cm->stream_bytes, (double) facts->bytes) : (double) cm->stream_bytes)
+				: 0.0;
+			const double one_gran_bytes = (cm != NULL && definition->granularity == SIFT_PREAGG_GRANULE &&
+										   facts->base_granules > 0)
+				? cube_bytes / (double) facts->base_granules
+				: 0.0;
+			const double io_share = can_prune_key2 ? prune_share * scan_share : prune_share;
+			const double summary_bytes = cm != NULL
+				? Max(cube_bytes * io_share, one_gran_bytes)
 				: (double) w.scaled[matched_cube].bytes;
 			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
 			const uint64 est_rows = facts->base_rows > 0 ? facts->base_rows : (uint64) Max(rows, 1.0);
