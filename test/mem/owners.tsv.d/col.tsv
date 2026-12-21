@@ -2020,7 +2020,7 @@ col/f2/cube/build_run.c	allocate	sift_sbld_raw_open
 col/f2/cube/build_run.c	allocate*2 loop	sift_sbld_key_new
 col/f2/cube/build_run.c	allocate*2 loop*2	run_write
 col/f2/cube/build_run.c	allocate*3	keys_grow sift_sbld_run_begin
-col/f2/cube/build_run.c	allocate*6 loop	cursors_open
+col/f2/cube/build_run.c	allocate*3 loop	cursors_open
 col/f2/cube/build_run.c	loop	cursors_min fold_tables put_mmap put_rings sift_key_tables_put sift_sbld_runs_end
 col/f2/cube/build_run.c	loop*2	fold_mmap fold_rings runs_merge_level sift_sbld_raw_next
 col/f2/cube/cube.c	allocate	sift_dim_size
@@ -2124,13 +2124,12 @@ col/f2/cube/ent_month_read.c	loop	em_out_part_slot sift_em_has_unowned sift_scop
 col/f2/cube/ent_month_read.c	loop*2	em_find_entity
 col/f2/cube/ent_month_read.c	loop*3	em_seccur_next sift_scope_entity_month_presence
 col/f2/cube/evict.c	allocate	sift_sbld_ensure_excl
-col/f2/cube/evict.c	allocate loop*2	spill_cache_get
 col/f2/cube/evict.c	allocate loop*3	sift_sbld_fold_members
 col/f2/cube/evict.c	allocate*2 loop*2 write*2	spill_l2_months
 col/f2/cube/evict.c	allocate*2 loop*3	sift_sbld_fold_gran_cube
-col/f2/cube/evict.c	allocate*3 loop*2	unspill_months
+col/f2/cube/evict.c	allocate*3 loop*2 read*3	unspill_months
 col/f2/cube/evict.c	loop	fit_l2 fold_months_leaves sift_sbld_cut_excl_l1_meas
-col/f2/cube/evict.c	loop read	spill_cache_read
+col/f2/cube/evict.c	read*2	spill_head_read
 col/f2/cube/evict.c	loop*2	ring_bytes sift_sbld_cut_excl_rows
 col/f2/cube/evict.c	loop*3	sift_sbld_evict_if_over
 col/f2/cube/evict.c	loop*4	sift_sbld_l1_materialize
@@ -3492,7 +3491,7 @@ col/f2/scope/slot.c	loop*2	read_headers sift_f2s_parts_of_manifest sift_f2s_slot
 col/f2/scope/slot.c	loop*5	sift_f2s_preagg_single_day
 col/f2/scope/spill_impl.h	allocate	sift_scope_spill_flush
 col/f2/scope/spill_impl.h	allocate loop	sift_scope_spill_append sift_scope_spill_fetch
-col/f2/scope/spill_impl.h	allocate loop*2 read*2	sift_scope_spill_window
+col/f2/scope/spill_impl.h	read*2	sift_scope_spill_window
 col/f2/scope/spill_impl.h	allocate*2	sift_scope_spill_read_block
 col/f2/scope/spill_impl.h	loop	sift_scope_spill_free sift_scope_spill_read
 col/f2/scope/spill_impl.h	read	spill_read_encoded
