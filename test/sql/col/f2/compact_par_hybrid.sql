@@ -25,7 +25,7 @@ SELECT i,
        i % 1000,
        repeat(md5((i % 200)::text || 'a'), 6),
        repeat(md5(i::text || 'b'), 4)
-FROM generate_series(1, 80000) i;
+FROM generate_series(1, 80000) i; -- 80k rows fill multiple hybrid parts to exercise parallel compaction
 
 CREATE TABLE facts_par2 (LIKE facts_par0) WITH (autovacuum_enabled = off);
 INSERT INTO facts_par2 SELECT * FROM facts_par0;

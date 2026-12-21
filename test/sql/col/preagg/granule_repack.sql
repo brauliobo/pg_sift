@@ -17,7 +17,7 @@ CREATE TABLE facts (
 
 INSERT INTO facts
 SELECT i, (i % 200) + 1, DATE '2025-01-01' + (i % 60), (i % 5) + 1, (i % 100) + 1
-FROM generate_series(1, 200000) i;
+FROM generate_series(1, 200000) i; -- 200k rows span multiple granule parts to exercise dirty repack
 
 VACUUM (FREEZE, ANALYZE) facts;
 

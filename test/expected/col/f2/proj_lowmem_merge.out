@@ -21,7 +21,7 @@ SELECT g,
        DATE '2024-01-01' + ((g - 1) % 365),
        't' || (g % 20),
        md5(g::text) || md5((g * 3)::text) || md5((g * 7)::text)
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 60000) g; -- 60k wide rows exceed maintenance_work_mem=512kB to spill sorted runs
 SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, k1, val, ts, tag, pad)
     WITH (key_order = 'entity_id, ts');
