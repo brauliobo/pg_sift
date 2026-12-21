@@ -566,14 +566,15 @@ sift_derived_request(Relation index)
 	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0, NULL);
 }
 
-/* The rows a subtransaction changed: an abort takes them back, a commit leaves them under an id that its parent's abort still reaches */
+/* The rows a subtransaction changed: an abort takes them back, a commit reparents them to its parent */
 typedef struct DerivedRows
 {
 	SubTransactionId sub;
+	int			changes;
 	uint64		n;
 } DerivedRows;
 
-/* What a transaction changed in one base: the physical changes stay whatever happens to the subtransaction that made them, the rows are logical */
+/* What a transaction changed in one base: zero-row physical changes stay, row changes follow their subtransaction */
 typedef struct DerivedRequest
 {
 	Oid			base;
@@ -621,30 +622,24 @@ reset_base_requests(void *arg pg_attribute_unused())
 	base_requests = NULL;
 }
 
-static uint64
-request_rows(const DerivedRequest *req)
-{
-	uint64		n = 0;
-
-	foreach_ptr(DerivedRows, r, req->rows)
-		n += r->n;
-	return n;
-}
-
 static void
-drop_aborted_rows(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid pg_attribute_unused(), void *arg pg_attribute_unused())
+drop_aborted_rows(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused())
 {
 	sift_phase_visit(sift_resource_id(col_derived_demand, aborted_rows_visits, count));
 	HASH_SEQ_STATUS scan;
 	DerivedRequest *req;
 
-	if (event != SUBXACT_EVENT_ABORT_SUB || base_requests == NULL)
+	if (base_requests == NULL || (event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB))
 		return;
 	hash_seq_init(&scan, base_requests);
 	while ((req = hash_seq_search(&scan)) != NULL)
 		foreach_ptr(DerivedRows, r, req->rows)
-			if (r->sub >= mySubid)
+		{
+			if (event == SUBXACT_EVENT_ABORT_SUB && r->sub >= mySubid)
 				req->rows = foreach_delete_current(req->rows, r);
+			else if (event == SUBXACT_EVENT_COMMIT_SUB && r->sub == mySubid)
+				r->sub = parentSubid;
+		}
 }
 
 static bool
@@ -780,20 +775,23 @@ sift_derived_queue_change(Relation base, SiftBaseChange change, SubTransactionId
 #endif
 	if (journal)
 		req->journal = true;
-	else
+	else if (rows == 0)
 		req->changes |= change;
 	if (rows == 0)
 		return;
 	sift_xact_touch();
 	last = req->rows != NIL ? llast(req->rows) : NULL;
 	if (last != NULL && last->sub == sub)
+	{
+		last->changes |= change;
 		last->n += rows;
+	}
 	else
 	{
 		MemoryContext old = MemoryContextSwitchTo(TopTransactionContext);
 
 		last = palloc(sizeof(DerivedRows));
-		*last = (DerivedRows) {sub, rows};
+		*last = (DerivedRows) {sub, journal ? 0 : change, rows};
 		req->rows = lappend(req->rows, last);
 		MemoryContextSwitchTo(old);
 	}
@@ -971,9 +969,17 @@ sift_derived_flush_requests(void)
 			continue;
 		if (req->journal)
 			sift_preagg_request_lookup(base);
-		if (req->changes)
+		int			changes = req->changes;
+		uint64		dirty = 0;
+
+		foreach_ptr(DerivedRows, r, req->rows)
 		{
-			DerivedFlushCtx ctx = {.changes = req->changes, .dirty = request_rows(req)};
+			changes |= r->changes;
+			dirty += r->n;
+		}
+		if (changes)
+		{
+			DerivedFlushCtx ctx = {.changes = changes, .dirty = dirty};
 
 			(void) visit_derived_deps(base, request_derived_cb, &ctx);
 		}
