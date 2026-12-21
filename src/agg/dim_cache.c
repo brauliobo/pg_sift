@@ -471,9 +471,10 @@ add_stamp(SiftDimTry *t, Relation heap, DimCacheRefuse *reason)
 		*reason = DIMCACHE_NO_JOURNAL;
 		return false;
 	}
-	t->stamps = t->stamps == NULL ?
-		MemoryContextAlloc(t->mcx, sizeof(DimStamp)) :
-		repalloc(t->stamps, (t->nstamps + 1) * sizeof(DimStamp));
+	if (t->stamps == NULL)
+		t->stamps = MemoryContextAlloc(t->mcx, 8 * sizeof(DimStamp));
+	else if (t->nstamps >= 8 && (t->nstamps & (t->nstamps - 1)) == 0)
+		t->stamps = repalloc(t->stamps, (size_t) t->nstamps * 2 * sizeof(DimStamp));
 	s = &t->stamps[t->nstamps++];
 	memset(s, 0, sizeof(*s));
 	s->heap = heap;
@@ -718,8 +719,8 @@ multi_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, MemoryC
 	t.expr_epoch = keyed_expr_epoch;
 	t.type_epoch = dim_type_epoch;
 	t.key = MemoryContextStrdup(mcx, id.data);
-	pfree(id.data);
 	out = MemoryContextAlloc(mcx, sizeof(t));
+	pfree(id.data);
 	*out = t;
 	return out;
 }

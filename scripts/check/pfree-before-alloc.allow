@@ -25,7 +25,6 @@ src/agg/osa/mode.c	grow	m->slot
 src/agg/par/group_fold.c	record_room	l->rec_cap
 src/agg/qual/bqual.c	push_step	bq->step_cap
 src/agg/qual/bqual.c	push_text	bq->text_cap
-src/agg/star/exec.c	sift_star_dim_finish	d->head
 src/agg/star/exec.c	sift_star_dim_finish	d->ht_cap
 src/agg/topn/tourn.c	sched_add	t->sched_cap
 src/agg/topn/tourn.c	tie_add	t->tie_cap

@@ -780,11 +780,15 @@ equi_lead_prune_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix
 			continue;
 		while ((eci = bms_next_member(rel->eclass_indexes, eci)) >= 0)
 		{
-			EquivalenceClass *ec = (EquivalenceClass *) list_nth(root->eq_classes, eci);
+			EquivalenceClass *ec;
 			const Var  *col = NULL;
 			double		ndv = 0.0;
 			int			leaf = sift_agg_card_leaf(ix, xd->fatt[k] - 1);
 			const SiftColCardStats *cs;
+
+			if (eci >= list_length(root->eq_classes))
+				continue;
+			ec = (EquivalenceClass *) list_nth(root->eq_classes, eci);
 
 			foreach_node(EquivalenceMember, em, ec->ec_members)
 			{
