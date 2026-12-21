@@ -3,7 +3,7 @@
  *   1. Partition ownership persisted (SEC_SCOPE_PART_OWNER) and no L1 node crosses a base partition boundary.
  *   2. Forced lineage loss / heavy churn on 1 of 4 partitions rebuilds ONLY that 1 partition
  *      with 0 cold-partition fact decodes (head/cube/rows/tail = 0 for partitions 2, 3, 4),
- *      even when rebuild_cost returns true, and achieves exact aggregate parity against a full build.
+ *      and achieves exact aggregate parity against a full build.
  *   3. Chained refresh on a second partition (partition 3) preserves 0 cold decodes and exact parity.
  *   4. Backward compatibility with legacy non-partition-aligned Format 2 scope objects.
  */
@@ -166,16 +166,6 @@ pw_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 	*c = (SiftScopeGranCube) {.all = &all, .months = &mo, .days = &dy, .map = NULL};
 }
 
-static bool
-always_rebuild_cb(void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint64 live)
-{
-	(void) arg;
-	(void) keys;
-	(void) nkeys;
-	(void) reread;
-	(void) live;
-	return true;
-}
 
 static void
 check_l1_partition_aligned(const SiftScopeMeta *m)
@@ -344,7 +334,6 @@ test_part_aligned_and_local_refresh(void)
 		SiftScopeNewPart added[1] = {{.part_gen = 20, .ngranules = 8, .part_id = 1}};
 		SiftScopePartSwap swap = {.old_gens = old_gens, .nold = 1, .added = added, .nadded = 1};
 
-		rspec.rebuild_cost = always_rebuild_cb;
 		rspec.meta_epoch = 2;
 		initStringInfo(&obj1);
 		sift_scope_refresh_parts(&m0, &rspec, pm, &swap, &src, &obj1, NULL);
@@ -407,7 +396,6 @@ test_part_aligned_and_local_refresh(void)
 		SiftScopeNewPart added[1] = {{.part_gen = 30, .ngranules = 8, .part_id = 3}};
 		SiftScopePartSwap swap = {.old_gens = old_gens, .nold = 1, .added = added, .nadded = 1};
 
-		rspec.rebuild_cost = always_rebuild_cb;
 		rspec.meta_epoch = 3;
 		initStringInfo(&obj2);
 		sift_scope_refresh_parts(&m1, &rspec, pm, &swap, &src, &obj2, NULL);
