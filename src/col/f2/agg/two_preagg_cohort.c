@@ -282,8 +282,11 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 	if (!cubes.valid || cubes.sample_part_bytes <= 0)
 		return false;
 	cov_share = month_only ? month_share : range_share;
+	if (cov_share <= 0.0)
+		return false;
 	fixed_blocks = Min((double) meta.meta_slab_end, total_blocks);
-	data_blocks = total_blocks - fixed_blocks;
+	data_blocks = Min((double) header.total_derived_bytes / (double) BLCKSZ,
+					  Max(total_blocks - fixed_blocks, 0.0));
 	parts = Max((double) header.total_derived_bytes / (double) cubes.sample_part_bytes, 1.0);
 	for (int k = 0; k < cubes.ncubes; k++)
 	{
