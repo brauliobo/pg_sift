@@ -143,6 +143,7 @@ extern void sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const Si
 extern void sift_f2s_diff_parts_with_mode(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, bool allow_v3_skip,
 										  SiftF2PartDiff *d);
 extern SiftScopeDue sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs);
+extern bool sift_f2s_diff_unchanged(const SiftF2PartDiff *d, uint32 changed_pairs);
 extern bool sift_f2s_absorbs(uint32 smeta_flags);
 extern uint64 sift_f2s_absorbable_rows(const SiftPartDesc *d, const struct SiftScopeAbsorbed *a, FullTransactionId horizon);
 extern bool sift_f2s_plan_deltas_unread(Relation base, Relation index, const struct SiftScopeMeta *meta, const struct SiftPlanSnapshot *plan);

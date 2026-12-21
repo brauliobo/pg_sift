@@ -26,6 +26,13 @@ sift_f2s_due(const SiftF2PartDiff *d, uint32 changed_pairs)
 	return sift_scope_refresh_tier(d->nretired, d->nbridged, edits, added, covered, sift_f2s_overlay_rows(covered));
 }
 
+bool
+sift_f2s_diff_unchanged(const SiftF2PartDiff *d, uint32 changed_pairs)
+{
+	return d->nretired == 0 && d->nadded == 0 && changed_pairs == 0 &&
+		d->absorbable_rows == 0 && d->delta_partitions == 0;
+}
+
 void
 sift_f2s_part_shape(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *ngranules, uint64 *nrows)
 {

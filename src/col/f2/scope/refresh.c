@@ -450,7 +450,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	}
 	if (changed.n > 0 && storage->build != NULL)
 		storage->build->trigger = SIFT_DTRIG_SCOPE_PAIRS;
-	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0 && diff.absorbable_rows == 0 && diff.delta_partitions == 0 && !can_restamp)
+	if (summary != NULL && sift_f2s_diff_unchanged(&diff, changed.n) && !can_restamp)
 		return (free_pair_maps(pairs, edits), true);
 	if (diff.nretired > 0 && changed.n == 0)
 	{
@@ -481,7 +481,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	if (!composed && !can_restamp && !ranged &&
 		!(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
 		!sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, false, NULL) &&
-		((changed.n == 0 && diff.nretired == 0 && diff.absorbable_rows == 0 && diff.delta_partitions == 0) ||
+		(sift_f2s_diff_unchanged(&diff, changed.n) ||
 		 (mode != SCOPE_REFRESH_FORCED && sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)))
 	{
 		free_pair_maps(pairs, edits);
