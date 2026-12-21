@@ -823,7 +823,8 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 						index = index_open(ix->indexoid, AccessShareLock);
 						preagg_plan_cand_load_lookup(pc, heap, base, index);
 						if (pc->lookup_ready && pc->group_leaf == spec->ext->elem.group_leaf &&
-							((pc->has_overall_rollup && spec_uses_no_lookup_elem_keys(spec, pc)) ||
+							((pc->has_overall_rollup && spec_uses_no_lookup_elem_keys(spec, pc) &&
+							  sift_preagg_index_granularity(index) != SIFT_PREAGG_GRANULE) ||
 							 lookup_rels_match(root, pc->lookup_relid[0], pc->lookup_relid[1])) &&
 							lookup_dims_cover(spec, pc))
 							matched = sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost, &lshare);
