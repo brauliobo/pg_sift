@@ -450,7 +450,8 @@ fold_folds_granule(void *fold, uint64 part_gen, uint32 granule_id)
 }
 
 static bool
-fold_granule_state(void *fold, uint64 part_gen, uint32 granule_id, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi)
+fold_granule_state(void *fold, uint64 part_gen, uint32 granule_id, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi,
+				   struct SiftGranuleColDigest **cols_out, uint32 *ncols_out)
 {
 	Fold	   *f = fold;
 	Trail	   *t = f->trail.npages > 0 ? &f->trail : &f->pre;
@@ -459,10 +460,15 @@ fold_granule_state(void *fold, uint64 part_gen, uint32 granule_id, uint64 *delta
 	if (!fold_folds_part(f, part_gen) || t->npages == 0)
 	{
 		*delta_cut = *hash_lo = *hash_hi = 0;
+		if (cols_out != NULL)
+			*cols_out = NULL;
+		if (ncols_out != NULL)
+			*ncols_out = 0;
 		return false;
 	}
 	return sift_col_delta_fold_idx_gran_state(f->idx, sift_u64_lower_bound(f->gens, f->ngens, part_gen), granule_id,
-											  trail_page_at, t, t->npages, f->nrecords, delta_cut, hash_lo, hash_hi);
+											  trail_page_at, t, t->npages, f->nrecords, delta_cut, hash_lo, hash_hi,
+											  cols_out, ncols_out);
 }
 
 static uint64

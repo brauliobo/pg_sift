@@ -76,7 +76,8 @@ extern bool sift_preagg_dv_source_aligned(Relation index, const SiftDerivedLedge
 										  const SiftCompactLineageSrc *s);
 extern bool sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *s,
 										  uint32 src_gran_base, uint32 start_g, uint32 span,
-										  const SiftGranuleStateSec *folded_gs, bool relevant_fold, bool dv_aligned);
+										  const SiftGranuleStateSec *folded_gs, uint64 att_bloom,
+										  bool relevant_fold, bool dv_aligned);
 extern SiftColDeltaPartMap *sift_preagg_cd_load_part(Relation base, const SiftPlanSnapshot *plan, uint32 part_id,
 													 uint64 part_gen, uint32 ngranules, uint64 att_bloom);
 extern SiftColDeltaPartMap *sift_preagg_cd_prior_granule(Relation base, const SiftPartitionEntry *entry,

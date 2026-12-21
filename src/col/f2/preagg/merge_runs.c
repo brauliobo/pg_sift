@@ -24,10 +24,10 @@ sift_merge_gran_dv_clean(const SiftDerivedRecord *r, const SiftCompactLineageGra
 bool
 sift_merge_gran_clean(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *src,
 					  const SiftCompactLineageGran *gmap, uint32 out_gran, uint32 src_base, uint32 src_gran,
-					  const SiftGranuleStateSec *folded_gs, bool relevant_fold, bool dv_miss)
+					  const SiftGranuleStateSec *folded_gs, uint64 att_bloom, bool relevant_fold, bool dv_miss)
 {
 	return (!dv_miss || sift_merge_gran_dv_clean(r, gmap, out_gran, folded_gs, src_base + src_gran)) &&
-		sift_preagg_cd_folded_matches(index, r, src, src_base, src_gran, 1, folded_gs, relevant_fold, true);
+		sift_preagg_cd_folded_matches(index, r, src, src_base, src_gran, 1, folded_gs, att_bloom, relevant_fold, true);
 }
 
 int
@@ -155,21 +155,21 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 				   gmap[g + span].src_idx == si && gmap[g + span].src_granule == sg + span)
 				span++;
 		}
-		if (!sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, relevant_fold, dv_ok[si] > 0))
+		if (!sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, spec->att_bloom, relevant_fold, dv_ok[si] > 0))
 		{
 			const bool	dv_miss = (r->link.src_dv_gen != src->dv_gen || r->link.src_ndead != src->ndead) && dv_ok[si] <= 0;
-			const bool	cd_miss = relevant_fold && !sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, relevant_fold, true);
+			const bool	cd_miss = relevant_fold && !sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, spec->att_bloom, relevant_fold, true);
 
 			if ((cd_miss || dv_miss) && (corrs == NULL || !corrs->complete) &&
 				!(r->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)))
 			{
 				const bool	first_ok = sift_merge_gran_clean(index, r, src, gmap, g, src_gran_base[si], sg,
-															 folded_gs, relevant_fold, dv_miss);
+															 folded_gs, spec->att_bloom, relevant_fold, dv_miss);
 				uint32		sub = 1;
 
 				while (sub < span &&
 					   sift_merge_gran_clean(index, r, src, gmap, g + sub, src_gran_base[si], sg + sub,
-											 folded_gs, relevant_fold, dv_miss) == first_ok)
+											 folded_gs, spec->att_bloom, relevant_fold, dv_miss) == first_ok)
 					sub++;
 				span = sub;
 				if (!first_ok)

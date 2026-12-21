@@ -99,6 +99,7 @@ TESTING_REGRESS += col/f2/f23_cddir_dv_v2
 TESTING_REGRESS += col/f2/f23_derived_dir_v3
 TESTING_REGRESS += col/f2/f23_derived_v3_watermark
 TESTING_REGRESS += col/f2/f23_granule_state
+TESTING_REGRESS += col/f2/cd_folded_digest_domain
 TESTING_REGRESS += col/f2/f23_list_preagg_and_unnest_probes
 TESTING_REGRESS += col/f2/f23_lookup_deps_v2
 TESTING_REGRESS += col/f2/f23_multiref_cte_exists_pushdown

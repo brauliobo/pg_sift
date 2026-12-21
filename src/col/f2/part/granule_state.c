@@ -62,9 +62,47 @@ sift_granule_state_digest_finish(bool any, uint64 *h0, uint64 *h1)
 		*h0 = 1;
 }
 
-void *
-sift_granule_state_serialize(const SiftGranuleState *entries, uint32 count, uint16 hdr_flags, uint64 *len_out)
+bool
+sift_granule_state_project_digest(const SiftGranuleStateSec *sec, const SiftGranuleState *st,
+								  uint64 att_bloom, uint64 *h0_out, uint64 *h1_out)
 {
+	const SiftGranuleColDigest *cols;
+	uint64		h0 = 0;
+	uint64		h1 = 0;
+	bool		any = false;
+
+	*h0_out = 0;
+	*h1_out = 0;
+	if (sec == NULL || st == NULL || att_bloom == 0 || st->col_count == 0)
+		return false;
+	cols = (const SiftGranuleColDigest *) ((const char *) sec + sizeof(SiftGranuleStateHeader) +
+										   (Size) sec->hdr.count * sizeof(SiftGranuleState));
+	for (uint32 i = 0; i < st->col_count; i++)
+	{
+		const SiftGranuleColDigest *c = &cols[st->col_off + i];
+
+		if ((sift_cd_att_bit(c->attnum) & att_bloom) == 0)
+			continue;
+		h0 ^= c->hash_lo;
+		h1 ^= c->hash_hi;
+		any = true;
+	}
+	if (!any)
+		return false;
+	if (h0 == 0 && h1 == 0)
+		h0 = 1;
+	*h0_out = h0;
+	*h1_out = h1;
+	return true;
+}
+
+void *
+sift_granule_state_serialize_cols(const SiftGranuleState *entries, uint32 count,
+								  const SiftGranuleColDigest *cols, uint32 col_count,
+								  uint16 hdr_flags, uint64 *len_out)
+{
+	uint64		entry_bytes;
+	uint64		col_bytes;
 	uint64		bytes;
 	SiftGranuleStateSec *sec;
 
@@ -76,18 +114,32 @@ sift_granule_state_serialize(const SiftGranuleState *entries, uint32 count, uint
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("sift: granule state section exceeds allocation limit (%u entries)", count),
 						errhint("Compact or rebuild the relation to reduce per-granule state entries.")));
-	bytes = sizeof(SiftGranuleStateHeader) + (uint64) count * sizeof(SiftGranuleState);
+	entry_bytes = (uint64) count * sizeof(SiftGranuleState);
+	if ((uint64) col_count > (MaxAllocSize - sizeof(SiftGranuleStateHeader) - entry_bytes) / sizeof(SiftGranuleColDigest))
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("sift: granule state section exceeds allocation limit (%u column digests)", col_count),
+						errhint("Compact or rebuild the relation to reduce per-granule state entries.")));
+	col_bytes = (uint64) col_count * sizeof(SiftGranuleColDigest);
+	bytes = sizeof(SiftGranuleStateHeader) + entry_bytes + col_bytes;
 	sec = palloc((Size) bytes);
 	sec->hdr = (SiftGranuleStateHeader) {
 		.magic = SIFT_GRANULE_STATE_MAGIC,
 		.version = SIFT_GRANULE_STATE_VERSION,
 		.flags = hdr_flags,
 		.count = count,
-		.reserved = 0
+		.col_count = col_count
 	};
-	memcpy(sec->entries, entries, (Size) count * sizeof(SiftGranuleState));
+	memcpy(sec->entries, entries, (Size) entry_bytes);
+	if (col_count > 0)
+		memcpy((char *) sec + sizeof(SiftGranuleStateHeader) + entry_bytes, cols, (Size) col_bytes);
 	*len_out = bytes;
 	return sec;
+}
+
+void *
+sift_granule_state_serialize(const SiftGranuleState *entries, uint32 count, uint16 hdr_flags, uint64 *len_out)
+{
+	return sift_granule_state_serialize_cols(entries, count, NULL, 0, hdr_flags, len_out);
 }
 
 SiftGranuleStateSec *
@@ -104,16 +156,29 @@ sift_granule_state_read(Relation rel, const SiftPart *part)
 		return NULL;
 	if (len < sizeof(SiftGranuleStateHeader) ||
 		sec->hdr.magic != SIFT_GRANULE_STATE_MAGIC ||
-		sec->hdr.version != SIFT_GRANULE_STATE_VERSION ||
-		sec->hdr.reserved != 0 ||
-		(sec->hdr.flags & ~SIFT_GSTATE_HDR_KNOWN) != 0 ||
-		(len - sizeof(SiftGranuleStateHeader)) / sizeof(SiftGranuleState) != sec->hdr.count ||
-		(len - sizeof(SiftGranuleStateHeader)) % sizeof(SiftGranuleState) != 0)
+		(sec->hdr.flags & ~SIFT_GSTATE_HDR_KNOWN) != 0)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule state section is invalid.");
+	if (sec->hdr.version == SIFT_GRANULE_STATE_VERSION_V1)
+	{
+		const uint64 v1_entry_size = 48;
+
+		if (sec->hdr.col_count != 0 ||
+			(len - sizeof(SiftGranuleStateHeader)) / v1_entry_size != sec->hdr.count ||
+			(len - sizeof(SiftGranuleStateHeader)) % v1_entry_size != 0)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule state section is invalid.");
+		pfree(sec);
+		return NULL;
+	}
+	if (sec->hdr.version != SIFT_GRANULE_STATE_VERSION ||
+		(len - sizeof(SiftGranuleStateHeader)) < (uint64) sec->hdr.count * sizeof(SiftGranuleState) ||
+		(len - sizeof(SiftGranuleStateHeader) - (uint64) sec->hdr.count * sizeof(SiftGranuleState)) !=
+		(uint64) sec->hdr.col_count * sizeof(SiftGranuleColDigest))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule state section is invalid.");
 	for (uint32 i = 0; i < sec->hdr.count; i++)
 	{
 		if ((sec->entries[i].flags & ~SIFT_GSTATE_KNOWN) != 0 ||
-			(i > 0 && sec->entries[i].slot <= sec->entries[i - 1].slot))
+			(i > 0 && sec->entries[i].slot <= sec->entries[i - 1].slot) ||
+			(uint64) sec->entries[i].col_off + sec->entries[i].col_count > sec->hdr.col_count)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule state section entries are invalid.");
 	}
 	return sec;

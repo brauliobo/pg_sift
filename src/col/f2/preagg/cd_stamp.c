@@ -63,8 +63,11 @@ sift_preagg_cd_granule_digest(const SiftColDeltaGranMap *gm, uint64 att_bloom,
 							  const Bitmapset *inputs, const SiftF2Store *store)
 {
 	SiftColDeltaPatchIter it;
-	uint64		h0 = SIFT_GSTATE_HASH_SEED0;
-	uint64		h1 = SIFT_GSTATE_HASH_SEED1;
+	SiftGranuleColDigest *cols = NULL;
+	uint32		ncols = 0;
+	uint32		cap = 0;
+	uint64		h0 = 0;
+	uint64		h1 = 0;
 	bool		any = false;
 
 	sift_phase_visit(sift_resource_id(col_preagg_refresh, granule_digest_visits, count));
@@ -74,14 +77,47 @@ sift_preagg_cd_granule_digest(const SiftColDeltaGranMap *gm, uint64 att_bloom,
 	sift_col_delta_patches_all(&it, gm);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
 	{
+		uint32		idx = ncols;
+
 		if (!patch_relevant(p, att_bloom, inputs, store))
 			continue;
 		any = true;
-		sift_granule_state_digest_patch(&h0, &h1, p);
+		for (uint32 i = 0; i < ncols; i++)
+			if (cols[i].attnum == p->attnum)
+			{
+				idx = i;
+				break;
+			}
+		if (idx == ncols)
+		{
+			if (ncols == cap)
+			{
+				cap = cap == 0 ? 8 : cap * 2;
+				cols = cols == NULL ? palloc_array(SiftGranuleColDigest, cap) : repalloc_array(cols, SiftGranuleColDigest, cap);
+			}
+			cols[ncols++] = (SiftGranuleColDigest) {
+				.attnum = p->attnum,
+				.hash_lo = SIFT_GSTATE_HASH_SEED0,
+				.hash_hi = SIFT_GSTATE_HASH_SEED1
+			};
+		}
+		sift_granule_state_digest_patch(&cols[idx].hash_lo, &cols[idx].hash_hi, p);
 	}
-	sift_granule_state_digest_finish(any, &h0, &h1);
 	if (!any)
+	{
+		if (cols != NULL)
+			pfree(cols);
 		return (SiftPreaggCdDigest) {0, 0, 0};
+	}
+	for (uint32 i = 0; i < ncols; i++)
+	{
+		sift_granule_state_digest_finish(true, &cols[i].hash_lo, &cols[i].hash_hi);
+		h0 ^= cols[i].hash_lo;
+		h1 ^= cols[i].hash_hi;
+	}
+	pfree(cols);
+	if (h0 == 0 && h1 == 0)
+		h0 = 1;
 	return (SiftPreaggCdDigest) {.delta_cut = gm->delta_cut, .h0 = h0, .h1 = h1};
 }
 
@@ -110,7 +146,7 @@ sift_preagg_cd_read(Relation index, const SiftDerivedRecord *record, const SiftP
 		.version = SIFT_GRANULE_STATE_VERSION,
 		.flags = SIFT_GSTATE_HDR_APPLIED,
 		.count = legacy->count,
-		.reserved = 0
+		.col_count = 0
 	};
 	for (uint32 i = 0; i < legacy->count; i++)
 		gs->entries[i] = (SiftGranuleState) {
@@ -267,7 +303,8 @@ sift_preagg_dv_source_aligned(Relation index, const SiftDerivedLedger *previous,
 bool
 sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *s,
 							  uint32 src_gran_base, uint32 start_g, uint32 span,
-							  const SiftGranuleStateSec *folded_gs, bool relevant_fold, bool dv_aligned)
+							  const SiftGranuleStateSec *folded_gs, uint64 att_bloom,
+							  bool relevant_fold, bool dv_aligned)
 {
 	const SiftDerivedPayloadRange range = r != NULL ? sift_derived_payload_range(r) : (SiftDerivedPayloadRange) {0};
 	SiftGranuleStateSec *applied_gs = NULL;
@@ -305,15 +342,27 @@ sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const 
 		const SiftGranuleState *f = sift_granule_state_find(folded_gs, src_gran_base + start_g + k);
 		const SiftGranuleState *a = applied_gs != NULL ?
 			sift_granule_state_find(applied_gs, phys_base + k) : NULL;
-		const bool	f_has = f != NULL && (f->flags & SIFT_GSTATE_HAS_DELTA) != 0;
+		const bool	f_raw_has = f != NULL && (f->flags & SIFT_GSTATE_HAS_DELTA) != 0;
 		const bool	a_has = a != NULL && (a->flags & SIFT_GSTATE_HAS_DELTA) != 0;
+		uint64		fh0 = 0, fh1 = 0;
+		bool		f_has = false;
 
+		if (f_raw_has)
+		{
+			if (f->col_count > 0)
+				f_has = sift_granule_state_project_digest(folded_gs, f, att_bloom, &fh0, &fh1);
+			else
+			{
+				ok = false;
+				break;
+			}
+		}
 		if (!f_has && !a_has)
 			continue;
 		if (f_has != a_has ||
 			!(f->flags & SIFT_GSTATE_EXACT_DIGEST) || !(a->flags & SIFT_GSTATE_EXACT_DIGEST) ||
 			f->delta_cut == 0 || a->delta_cut == 0 || f->delta_cut < a->delta_cut ||
-			f->hash_lo != a->hash_lo || f->hash_hi != a->hash_hi)
+			fh0 != a->hash_lo || fh1 != a->hash_hi)
 		{
 			ok = false;
 			break;

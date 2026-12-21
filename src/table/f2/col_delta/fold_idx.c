@@ -241,33 +241,91 @@ sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id,
 	return sift_col_delta_gran_map(x->win_map, granule_id);
 }
 
+static int
+cmp_col_digest_attnum(const void *a, const void *b)
+{
+	const SiftGranuleColDigest *da = (const SiftGranuleColDigest *) a;
+	const SiftGranuleColDigest *db = (const SiftGranuleColDigest *) b;
+
+	return (da->attnum > db->attnum) - (da->attnum < db->attnum);
+}
+
 bool
-sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi)
+sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi, SiftGranuleColDigest **cols_out, uint32 *ncols_out)
 {
 	const SiftColDeltaGranMap *gm = sift_col_delta_fold_idx_gran(x, gen, granule_id, page_fn, page_ctx, npages, nrecords, false);
 	SiftColDeltaPatchIter it;
-	uint64		h0 = SIFT_GSTATE_HASH_SEED0, h1 = SIFT_GSTATE_HASH_SEED1;
+	SiftGranuleColDigest *cols = NULL;
+	uint32		ncols = 0;
+	uint32		cap = 0;
+	uint64		h0 = 0, h1 = 0;
 	bool		any = false;
 
 	sift_phase_visit(sift_resource_id(col_granule_refresh, fold_idx_state_visits, count));
 	*delta_cut = 0;
 	*hash_lo = 0;
 	*hash_hi = 0;
+	if (cols_out != NULL)
+		*cols_out = NULL;
+	if (ncols_out != NULL)
+		*ncols_out = 0;
 	if (gm == NULL)
 		return false;
 	sift_col_delta_patches_all(&it, gm);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
-		if (p->attnum != SIFT_CD_ATT_TID_REMAP)
+	{
+		uint32		idx = ncols;
+
+		if (p->attnum == SIFT_CD_ATT_TID_REMAP)
+			continue;
+		any = true;
+		for (uint32 i = 0; i < ncols; i++)
+			if (cols[i].attnum == p->attnum)
+			{
+				idx = i;
+				break;
+			}
+		if (idx == ncols)
 		{
-			any = true;
-			sift_granule_state_digest_patch(&h0, &h1, p);
+			if (ncols == cap)
+			{
+				cap = cap == 0 ? 8 : cap * 2;
+				cols = cols == NULL ? palloc_array(SiftGranuleColDigest, cap) : repalloc_array(cols, SiftGranuleColDigest, cap);
+			}
+			cols[ncols++] = (SiftGranuleColDigest) {
+				.attnum = p->attnum,
+				.hash_lo = SIFT_GSTATE_HASH_SEED0,
+				.hash_hi = SIFT_GSTATE_HASH_SEED1
+			};
 		}
-	sift_granule_state_digest_finish(any, &h0, &h1);
+		sift_granule_state_digest_patch(&cols[idx].hash_lo, &cols[idx].hash_hi, p);
+	}
 	if (!any)
+	{
+		if (cols != NULL)
+			pfree(cols);
 		return false;
+	}
+	for (uint32 i = 0; i < ncols; i++)
+	{
+		sift_granule_state_digest_finish(true, &cols[i].hash_lo, &cols[i].hash_hi);
+		h0 ^= cols[i].hash_lo;
+		h1 ^= cols[i].hash_hi;
+	}
+	if (h0 == 0 && h1 == 0)
+		h0 = 1;
+	if (ncols > 1)
+		qsort(cols, ncols, sizeof(SiftGranuleColDigest), cmp_col_digest_attnum);
 	*delta_cut = gm->delta_cut;
 	*hash_lo = h0;
 	*hash_hi = h1;
+	if (cols_out != NULL && ncols_out != NULL)
+	{
+		*cols_out = cols;
+		*ncols_out = ncols;
+	}
+	else if (cols != NULL)
+		pfree(cols);
 	return true;
 }
 

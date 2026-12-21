@@ -210,7 +210,7 @@ sift_compact_lineage_build_full(Relation rel, const SiftPartSpec *spec,
 }
 
 static void
-append_source_granule_states(SiftPartBuf *entries, const SiftPartDesc *d, uint32 ng, uint32 slot_base, void *fold)
+append_source_granule_states(SiftPartBuf *entries, SiftPartBuf *cols_buf, const SiftPartDesc *d, uint32 ng, uint32 slot_base, void *fold)
 {
 	const bool	settled_dv = d->dv_blk != InvalidBlockNumber &&
 							 (d->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 && d->ndead > 0;
@@ -221,10 +221,18 @@ append_source_granule_states(SiftPartBuf *entries, const SiftPartDesc *d, uint32
 	for (uint32 g = 0; g < ng; g++)
 	{
 		uint64		cut = 0, h0 = 0, h1 = 0;
+		SiftGranuleColDigest *cols = NULL;
+		uint32		ncols = 0;
+		uint32		col_off = (uint32) (cols_buf->len / sizeof(SiftGranuleColDigest));
 		SiftGranuleState st;
 
-		if (!sift_compact_fold->folded_granule_state(fold, d->part_gen, g, &cut, &h0, &h1))
+		if (!sift_compact_fold->folded_granule_state(fold, d->part_gen, g, &cut, &h0, &h1, &cols, &ncols))
 			continue;
+		if (ncols > 0)
+		{
+			sift_part_buf_append(cols_buf, cols, (uint64) ncols * sizeof(SiftGranuleColDigest));
+			pfree(cols);
+		}
 		st = (SiftGranuleState) {
 			.slot = slot_base + g,
 			.flags = SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST |
@@ -234,7 +242,9 @@ append_source_granule_states(SiftPartBuf *entries, const SiftPartDesc *d, uint32
 			.hash_lo = h0,
 			.hash_hi = h1,
 			.ndead = 0,
-			.dv_slice = SIFT_GSTATE_NO_DV_SLICE
+			.dv_slice = SIFT_GSTATE_NO_DV_SLICE,
+			.col_off = col_off,
+			.col_count = ncols
 		};
 		sift_part_buf_append(entries, &st, sizeof(st));
 	}
@@ -246,6 +256,7 @@ sift_compact_granule_state_build(Relation rel, const SiftPartDesc *const *at,
 								 void *fold, uint64 *len_out)
 {
 	SiftPartBuf entries = {0};
+	SiftPartBuf cols_buf = {0};
 	uint32		slot_base = 0;
 	void	   *sec;
 
@@ -256,16 +267,20 @@ sift_compact_granule_state_build(Relation rel, const SiftPartDesc *const *at,
 		return NULL;
 	for (int i = 0; i < ngens; i++)
 	{
-		append_source_granule_states(&entries, at[i], src_ngranules[i], slot_base, fold);
+		append_source_granule_states(&entries, &cols_buf, at[i], src_ngranules[i], slot_base, fold);
 		slot_base += src_ngranules[i];
 	}
 	if (entries.len == 0)
 		return NULL;
 	sift_granule_state_ensure_compat(rel);
-	sec = sift_granule_state_serialize((const SiftGranuleState *) entries.data,
-									   (uint32) (entries.len / sizeof(SiftGranuleState)),
-									   SIFT_GSTATE_HDR_FOLDED, len_out);
+	sec = sift_granule_state_serialize_cols((const SiftGranuleState *) entries.data,
+											(uint32) (entries.len / sizeof(SiftGranuleState)),
+											(const SiftGranuleColDigest *) cols_buf.data,
+											(uint32) (cols_buf.len / sizeof(SiftGranuleColDigest)),
+											SIFT_GSTATE_HDR_FOLDED, len_out);
 	pfree(entries.data);
+	if (cols_buf.data != NULL)
+		pfree(cols_buf.data);
 	return sec;
 }
 

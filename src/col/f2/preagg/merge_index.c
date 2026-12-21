@@ -203,7 +203,7 @@ open_list_merge_payload(Relation index, const SiftCompactLineageView *lin, uint3
 
 static bool
 open_list_merge_sources(Relation index, const SiftCompactLineageView *lin, const SiftCompactLineageGran *lgmap,
-						uint32 ng, const SiftGranuleStateSec *folded_gs, bool relevant_fold,
+						uint32 ng, const SiftGranuleStateSec *folded_gs, uint64 att_bloom, bool relevant_fold,
 						const SiftDerivedLedger *previous, SiftDerivedBuild *build,
 						SiftMergeLookupSources *srcs, SiftMergeLookupState *gstate,
 						bool *all_base_ref, bool *any_base_ref)
@@ -245,7 +245,7 @@ open_list_merge_sources(Relation index, const SiftCompactLineageView *lin, const
 		r = srcs->recs[srcs->n - 1];
 		dv_miss = r->link.src_dv_gen != src->dv_gen || r->link.src_ndead != src->ndead;
 		if (!sift_merge_gran_clean(index, r, src, lgmap, g, src_gran_base[si], sg,
-								   folded_gs, relevant_fold, dv_miss))
+								   folded_gs, att_bloom, relevant_fold, dv_miss))
 		{
 			gstate[g] = SIFT_MLU_DIRTY;
 			continue;
@@ -277,7 +277,7 @@ merge_lookup_parts(Relation heap, Relation index, const SiftDerivedBase *base, c
 		return false;
 	gstate = palloc_array(SiftMergeLookupState, ng);
 	sift_merge_lookup_plan_begin(&lplan, index, spec, previous, build);
-	if (!open_list_merge_sources(index, lin, gmap, ng, folded_gs, relevant_fold, previous, build,
+	if (!open_list_merge_sources(index, lin, gmap, ng, folded_gs, spec->att_bloom, relevant_fold, previous, build,
 								 &srcs, gstate, &all_base_ref, &any_base_ref))
 		goto cleanup;
 	if (any_base_ref && !all_base_ref)
@@ -503,7 +503,7 @@ fallback_corr_run(Relation heap, Relation index, const SiftDerivedBase *base, co
 			  (gmap[run->out_gran + k].flags & SIFT_CLNG_GRAN_DV_EXCISED) == 0 &&
 			  (folded_gs == NULL || sg_idx >= folded_gs->hdr.count ||
 			   (folded_gs->entries[sg_idx].flags & SIFT_GSTATE_HAS_DV) == 0))) &&
-			sift_preagg_cd_folded_matches(index, &run->rec, src, src_base, sg + k, 1, folded_gs, relevant_fold, true);
+			sift_preagg_cd_folded_matches(index, &run->rec, src, src_base, sg + k, 1, folded_gs, spec->att_bloom, relevant_fold, true);
 		uint32		len = 1;
 		SiftMergeGranRun sub = *run;
 		SiftDerivedRecord sub_rec;
@@ -517,7 +517,7 @@ fallback_corr_run(Relation heap, Relation index, const SiftDerivedBase *base, co
 				  (gmap[run->out_gran + k + len].flags & SIFT_CLNG_GRAN_DV_EXCISED) == 0 &&
 				  (folded_gs == NULL || n_idx >= folded_gs->hdr.count ||
 				   (folded_gs->entries[n_idx].flags & SIFT_GSTATE_HAS_DV) == 0))) &&
-				sift_preagg_cd_folded_matches(index, &run->rec, src, src_base, sg + k + len, 1, folded_gs, relevant_fold, true);
+				sift_preagg_cd_folded_matches(index, &run->rec, src, src_base, sg + k + len, 1, folded_gs, spec->att_bloom, relevant_fold, true);
 
 			if (next_clean != clean)
 				break;
@@ -696,10 +696,10 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 			sift_transform_preagg_corrs_free(&corrs);
 			return false;
 		}
-		if (!sift_preagg_cd_folded_matches(index, members[i], s, (uint32) slot_base, 0, s->ngranules, folded_gs, relevant_fold, false))
+		if (!sift_preagg_cd_folded_matches(index, members[i], s, (uint32) slot_base, 0, s->ngranules, folded_gs, spec->att_bloom, relevant_fold, false))
 		{
 			const bool	dv_miss = (members[i]->link.src_dv_gen != s->dv_gen || members[i]->link.src_ndead != s->ndead);
-			const bool	cd_miss = relevant_fold && !sift_preagg_cd_folded_matches(index, members[i], s, (uint32) slot_base, 0, s->ngranules, folded_gs, relevant_fold, true);
+			const bool	cd_miss = relevant_fold && !sift_preagg_cd_folded_matches(index, members[i], s, (uint32) slot_base, 0, s->ngranules, folded_gs, spec->att_bloom, relevant_fold, true);
 
 			if (!have_corrs || !corrs.complete ||
 				(members[i]->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) != 0 ||

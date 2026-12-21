@@ -284,6 +284,8 @@ extern int	sift_compact_pick_tiered(const SiftPartDesc *const *cands, const int 
  * What a host folds into the parts a compaction rewrites besides their rows: a table, the column deltas of the partition (table/f2/col_delta/col_delta.h). The host installs it once; with none,
  * a compaction is what it was. A record may reach the partition while the outputs are written, so open serves every compaction, prepare reads the host's records again and commit, under the lock, the ones that came after.
  */
+struct SiftGranuleColDigest;
+
 typedef struct SiftCompactFold
 {
 	/* Before the rows are read: the fold of what the partition holds for the parts of gens (ascending), as of the horizon; parts are all the partition's */
@@ -294,7 +296,8 @@ typedef struct SiftCompactFold
 	/* Of a part folds_part names: the digest of the cells its folded records leave (sift_col_delta_fold_idx_part_digest) */
 	uint64		(*folded_part_digest) (void *fold, uint64 part_gen);
 	bool		(*folded_granule_state) (void *fold, uint64 part_gen, uint32 granule_id,
-										 uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi);
+										 uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi,
+										 struct SiftGranuleColDigest **cols_out, uint32 *ncols_out);
 	bool		(*folds_part) (void *fold, uint64 part_gen);
 	bool		(*folds_granule) (void *fold, uint64 part_gen, uint32 granule_id);
 	/* Rows of a granule of the part from row0 on, as stored, with the folds written over them; the extents of the wide values they replace are added to *release */
