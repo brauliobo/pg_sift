@@ -244,7 +244,7 @@ patch_mask(SiftF2Pull *p, int m, uint16 off, uint16 cnt)
 		uint16		j;
 		uint64		bit;
 
-		if (pt->row_ordinal < off || pt->row_ordinal >= off + cnt)
+		if ((pt->flags & SIFT_CDCOL_GROUP_REPLACE) != 0 || pt->row_ordinal < off || pt->row_ordinal >= off + cnt)
 			continue;
 		j = pt->row_ordinal - off;
 		bit = UINT64CONST(1) << (j & 63);
