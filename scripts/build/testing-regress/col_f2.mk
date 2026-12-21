@@ -44,6 +44,7 @@ TESTING_REGRESS += col/f2/compact_cost
 TESTING_REGRESS += col/f2/compact_error_orphans
 TESTING_REGRESS += col/f2/compact_light_cycles
 TESTING_REGRESS += col/f2/compact_pag2_cells
+TESTING_REGRESS += col/f2/compact_par_hybrid
 TESTING_REGRESS += col/f2/compact_partition_progress
 TESTING_REGRESS += col/f2/connect_parent
 TESTING_REGRESS += col/f2/corrupt_bounds

@@ -571,10 +571,6 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 		any_unsettled |= in[i].dead.unsettled;
 	if (any_unsettled && !lossless)
 		return false;
-	if (!any_unsettled && !carry_lookup && !keep_dead && !slice && !mapped && !folding && out_level >= SIFT_MAX_PART_LEVEL &&
-		(spec->nsort == 0 || sift_compact_hybrid_parts_disjoint(at, ngens)) &&
-		(par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
-		return par == SIFT_COMPACT_PAR_DONE;
 	opened = palloc0(Max(ngens, 1) * sizeof(SiftPart *));
 	deads = palloc(Max(ngens, 1) * sizeof(SiftCompactDead));
 	for (int i = 0; i < ngens; i++)
@@ -584,6 +580,10 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 		return true;
 	if (join_only)
 		return false;
+	if (!any_unsettled && !carry_lookup && !keep_dead && !slice && !mapped && !folding && out_level >= SIFT_MAX_PART_LEVEL &&
+		(spec->nsort == 0 || sift_compact_hybrid_parts_disjoint(at, ngens)) &&
+		(par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
+		return par == SIFT_COMPACT_PAR_DONE;
 	for (int i = 0; i < ngens; i++)
 	{
 		res->stripped = sift_fxid_max(res->stripped, in[i].dead.stripped);
