@@ -639,7 +639,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 		const bool	keys = !sift_scope_span_empty(p->added_span) && !ks_empty && (!use_ks || sift_f2_entry_overlaps(e, &ks));
 
 		p->read_slab[k] = keys && slab_meets_span(p, &f, tail, use_ks ? &ks : NULL);
-		wanted[k] = keys && (wanted[k] || tail->has_col_delta) && entry_meets_span(p, &f, e, tail);
+		wanted[k] = keys && wanted[k] && entry_meets_span(p, &f, e, tail);
 		if (!wanted[k] && !p->read_slab[k])
 			continue;
 		uint64	   *dead = sift_f2_pending_dead_head(p->rel, e->part_id, p->tails[k].pd_head, p->snap, &ndead);

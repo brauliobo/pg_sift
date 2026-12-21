@@ -923,8 +923,6 @@ sift_f2_scope_open_summary(Relation rel, const ScopeSpec *sp, SiftKeyMap *km, Sn
 	uint32		measures = 0;
 	bool		want_dim_bins = false;
 
-	if (sp->topk)
-		span = SIFT_SPAN_ALL;
 	if (sp->map_each)
 		for (int i = 0; i < Max(sp->nmap_active, 1); i++)
 			measures |= UINT32_C(1) << sp->map_slots[i];
