@@ -84,13 +84,25 @@ gen_slot(const SiftGenMap *gm, uint64 gen)
 	return (uint32) ((gen * UINT64_C(0x9E3779B97F4A7C15)) >> 32) & gm->mask;
 }
 
+#ifdef SIFT_TESTING
+int64		sift_f2s_meta_probe_steps;
+#endif
+
 void
 sift_f2s_gen_map_put(SiftGenMap *gm, uint64 gen, uint32 val)
 {
 	uint32		at = gen_slot(gm, gen);
 
+#ifdef SIFT_TESTING
+	sift_f2s_meta_probe_steps++;
+#endif
 	while (gm->gen[at] != 0 && gm->gen[at] != gen)
+	{
+#ifdef SIFT_TESTING
+		sift_f2s_meta_probe_steps++;
+#endif
 		at = (at + 1) & gm->mask;
+	}
 	gm->gen[at] = gen;
 	gm->val[at] = val;
 }

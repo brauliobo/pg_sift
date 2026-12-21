@@ -670,8 +670,7 @@ sift_test_scope_meta_linear(PG_FUNCTION_ARGS)
 	SiftPlanSnapshot plan = {0};
 	SiftF2ScopeParts parts = {0};
 	uint64	   *gens;
-	TimestampTz t0;
-	int64		elapsed_us;
+	int64		steps;
 	bool		ok = true;
 	Datum		v[2];
 	bool		nulls[2] = {false};
@@ -697,7 +696,7 @@ sift_test_scope_meta_linear(PG_FUNCTION_ARGS)
 		parts.s[i].d.part_gen = (uint64) (i + 100);
 		gens[i] = (uint64) (i + 100);
 	}
-	t0 = GetCurrentTimestamp();
+	sift_f2s_meta_probe_steps = 0;
 	sift_f2s_stored_visibility(&parts, &plan);
 	sift_f2s_bridge_mark_replacements(&parts, cx, gens, (uint32) nparts);
 	for (int i = 0; i < nparts && ok; i++)
@@ -711,10 +710,10 @@ sift_test_scope_meta_linear(PG_FUNCTION_ARGS)
 			ok = false;
 		sift_f2s_bridge_mark_unnamed(&parts, cx, &d, plan.partitions[i].part_id, NULL);
 	}
-	elapsed_us = GetCurrentTimestamp() - t0;
+	steps = sift_f2s_meta_probe_steps;
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
-	v[0] = Int64GetDatum(elapsed_us);
+	v[0] = Int64GetDatum(steps);
 	v[1] = BoolGetDatum(ok);
 	return sift_result_row(fcinfo, v, nulls);
 }

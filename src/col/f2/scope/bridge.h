@@ -77,6 +77,7 @@ extern void sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, co
 extern const SiftBridgeUnnamed *sift_f2s_bridge_unnamed(const void *owner, uint32 *n);
 
 #ifdef SIFT_TESTING
+extern int64 sift_f2s_meta_probe_steps;
 extern int	sift_f2s_bridge_drop_part(Relation rel, uint64 part_id);
 #endif
 

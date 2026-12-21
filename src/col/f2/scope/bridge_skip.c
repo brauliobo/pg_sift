@@ -154,8 +154,16 @@ bridge_hash_has(const BridgeU64Hash *h, uint64 key)
 	if (h->keys == NULL || key == 0)
 		return false;
 	for (uint32 at = bridge_hash_slot(key, h->mask); h->keys[at] != 0; at = (at + 1) & h->mask)
+	{
+#ifdef SIFT_TESTING
+		sift_f2s_meta_probe_steps++;
+#endif
 		if (h->keys[at] == key)
 			return true;
+	}
+#ifdef SIFT_TESTING
+	sift_f2s_meta_probe_steps++;
+#endif
 	return false;
 }
 
@@ -180,15 +188,29 @@ bridge_hash_add(BridgeU64Hash *h, uint64 key, MemoryContext cx)
 				uint32		s = bridge_hash_slot(old_keys[i], h->mask);
 
 				while (h->keys[s] != 0)
+				{
+#ifdef SIFT_TESTING
+					sift_f2s_meta_probe_steps++;
+#endif
 					s = (s + 1) & h->mask;
+				}
+#ifdef SIFT_TESTING
+				sift_f2s_meta_probe_steps++;
+#endif
 				h->keys[s] = old_keys[i];
 			}
 		if (old_keys != NULL)
 			pfree(old_keys);
 	}
 	at = bridge_hash_slot(key, h->mask);
+#ifdef SIFT_TESTING
+	sift_f2s_meta_probe_steps++;
+#endif
 	while (h->keys[at] != 0)
 	{
+#ifdef SIFT_TESTING
+		sift_f2s_meta_probe_steps++;
+#endif
 		if (h->keys[at] == key)
 			return false;
 		at = (at + 1) & h->mask;
