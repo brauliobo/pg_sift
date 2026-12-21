@@ -205,7 +205,7 @@ static SiftPlanSnapshot snap;
 static void
 reload(void *arg)
 {
-	load(&snap, &relation, &meta);
+	load(&snap, NULL, &relation, &meta);
 }
 
 /* Everything the snapshot names is there to read, and says what a read of the directory of dir_gen gave */
