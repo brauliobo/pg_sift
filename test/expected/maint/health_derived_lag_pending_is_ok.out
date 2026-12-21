@@ -1,6 +1,7 @@
--- Single normal write with async maintenance enabled, healthy and recent
--- must not escalate derived_lag to warn; async off, failing worker, stale
--- maintenance, or a backlog above the derived refresh budget must warn.
+-- Single normal write with healthy recent maintenance must not escalate
+-- derived_lag to warn (whether async maintenance is on or off); failing
+-- worker, stale maintenance, or a backlog above the derived refresh budget
+-- must warn.
 \set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 CREATE TABLE mem1 (
@@ -80,8 +81,8 @@ WHERE h.relation::text IN ('facts_preagg_idx', 'facts_scope_idx')
 ORDER BY s.am;
          phase          |     am      | severity | check_name  | idx_health 
 ------------------------+-------------+----------+-------------+------------
- async_off_single_write | sift_preagg | warn     | derived_lag | warn
- async_off_single_write | sift_scope  | warn     | derived_lag | warn
+ async_off_single_write | sift_preagg | info     | derived_lag | info
+ async_off_single_write | sift_scope  | info     | derived_lag | info
 (2 rows)
 
 SET sift.async_maintenance = on;

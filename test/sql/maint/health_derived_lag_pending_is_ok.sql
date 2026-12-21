@@ -1,6 +1,7 @@
--- Single normal write with async maintenance enabled, healthy and recent
--- must not escalate derived_lag to warn; async off, failing worker, stale
--- maintenance, or a backlog above the derived refresh budget must warn.
+-- Single normal write with healthy recent maintenance must not escalate
+-- derived_lag to warn (whether async maintenance is on or off); failing
+-- worker, stale maintenance, or a backlog above the derived refresh budget
+-- must warn.
 \set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 

@@ -607,7 +607,14 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 
 				sift_u64set_init(&finished, 0);
 
-				sift_f2_trace_phase(&tr, "compact");
+				uint64		planned_groups = 0;
+				if (!owe_lookup)
+				{
+					const SiftCompactMode cmode = AmAutoVacuumWorkerProcess() ? SIFT_COMPACT_AUTOVACUUM : SIFT_COMPACT_FOREGROUND;
+					for (int i = 0; i < mr.n; i++)
+						planned_groups += (uint64) Max(0, sift_f2_vac_planned_groups(rel, &f->spec, &mr.entries[i], horizon, cut, backpressure, cmode, 0, NULL, NULL));
+				}
+				sift_f2_trace_phase_total(&tr, "compact", planned_groups);
 
 				SiftMaintWindow *window = NULL;
 				bool		parallel = false;
