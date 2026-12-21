@@ -421,6 +421,8 @@ sift_compact_lineage_read_for_ledger(Relation rel, const SiftPart *part,
 		for (int i = 0; i < n; i++)
 		{
 			srcs[i].src_gen = gens[i];
+			srcs[i].desc.header_blk = InvalidBlockNumber;
+			srcs[i].desc.dv_blk = InvalidBlockNumber;
 			if (joined)
 				srcs[i].flags |= SIFT_CLNG_SRC_DICT_IDENTITY;
 		}
