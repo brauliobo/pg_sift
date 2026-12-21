@@ -269,6 +269,7 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 	double		total_blocks = (double) RelationGetNumberOfBlocks(derived_rel);
 	double		data_blocks,
 				fixed_blocks,
+				nblocks,
 				cov_share;
 	double		parts;
 	bool		improved = false;
@@ -284,6 +285,7 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 	cov_share = month_only ? month_share : range_share;
 	fixed_blocks = Min((double) meta.meta_slab_end, total_blocks);
 	data_blocks = total_blocks - fixed_blocks;
+	nblocks = fixed_blocks + data_blocks * cov_share;
 	parts = Max((double) header.total_derived_bytes / (double) cubes.sample_part_bytes, 1.0);
 	for (int k = 0; k < cubes.ncubes; k++)
 	{
@@ -293,10 +295,7 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 			.lead_keys = cubes.lead_keys[k],
 			.lead_sel = star_sel
 		};
-		const double read_cells = sift_preagg_cube_read_cells(&r);
-		const double block_share = r.cells > 0.0 ? read_cells / r.cells : 1.0;
-		const double nblocks = fixed_blocks + data_blocks * cov_share * block_share;
-		const double w = read_cells * (0.85 * SIFT_PREAGG_CELL_DECODE_SCALE);
+		const double w = sift_preagg_cube_read_cells(&r) * (0.85 * SIFT_PREAGG_CELL_DECODE_SCALE);
 		const double total = sift_preagg_stored_read_work(nblocks, w);
 
 		if (*arm_best < 0.0 || total < *arm_best)
