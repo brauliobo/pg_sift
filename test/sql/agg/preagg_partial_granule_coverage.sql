@@ -100,8 +100,10 @@ SELECT pg_temp.check_parity($$
     FROM per_fact GROUP BY 1, 2 ORDER BY 1, 2
 $$) AS last_invalid_parity;
 
-SELECT g_first = 3 AS first_has_coverage,
-       g_last = 3 AS last_has_coverage,
+-- 0c8c21f6e8 enabled live subtraction on partial preagg indexes via predicate eval,
+-- so all 4 granules (including the invalidated one) stay covered from preagg.
+SELECT g_first = 4 AS first_has_coverage,
+       g_last = 4 AS last_has_coverage,
        g_first = g_last AS equal_stored_coverage
 FROM (
     SELECT pg_temp.preagg_grans('t3_first') AS g_first,
