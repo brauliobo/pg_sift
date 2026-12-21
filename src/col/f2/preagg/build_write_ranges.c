@@ -21,7 +21,10 @@ write_range(Relation index, const SiftPartDesc *part, const SiftPreaggIndexSpec 
 			.inline_extent_cap = -1,.sections = sections,.nsections = 1};
 
 		if (partials.data != NULL)
-			sections[in.nsections++] = partials;
+		{
+			sections[1] = partials;
+			in.nsections = 2;
+		}
 		sift_preagg_write_payload(index, &in, &record, build);
 	}
 	sift_derived_append(build, &record);

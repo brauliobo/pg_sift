@@ -107,6 +107,8 @@ derived_dim_walk(Node *n, DerivedDimCtx *ctx)
 				return false;
 			}
 		}
+		if (ctx->nrefs >= lengthof(ctx->refs))
+			return ctx->bad = true;
 		ctx->refs[ctx->nrefs++] = (DerivedDimRef) {
 			.dim = d,
 			.in_typid = typid,

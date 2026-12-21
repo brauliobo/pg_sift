@@ -80,6 +80,8 @@ find_input_var_walk(Node *n, InputVarFind *f)
 			for (int i = 0; i < f->ninputs; i++)
 				if (f->inputs[i].dim == d)
 					return false;
+			if (f->ninputs >= lengthof(f->inputs))
+				return f->bad = true;
 			f->inputs[f->ninputs++] = (SiftScopeDerivedInput) {
 				.dim = d,
 				.in_type = v->vartype,
