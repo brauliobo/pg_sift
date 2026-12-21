@@ -284,7 +284,8 @@ max_parallel_maintenance_workers = 0
 max_parallel_workers_per_gather = 0"
 	lib=$(dir swap)/lib
 	mkdir -p "$lib" && cp "$oldroot$(pg_config --pkglibdir)/pg_sift$DLSUFFIX" "$lib/" || bail "old library copy"
-	node_conf swap "dynamic_library_path = '$lib:\$libdir'"
+	node_conf swap "dynamic_library_path = '$lib:\$libdir'
+extension_control_path = '$oldroot$(pg_config --sharedir):\$system'"
 	node_start swap || bail "start swap"
 	sql swap <<'SQL' >/dev/null || bail "swap build on old library"
 CREATE EXTENSION pg_sift;
