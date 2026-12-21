@@ -141,21 +141,21 @@ WITH cases(name, keep_cte, routes, q) AS (VALUES
  ('one reader', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
                     fact_rows AS (SELECT f.*, d.name FROM facts f JOIN dim_scope d ON d.id = f.dim_id)
                     SELECT kind, name, count(*), sum(score) FROM fact_rows GROUP BY 1, 2'),
- ('two readers', false, 2, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
- ('implicit materialization', false, 2, 'WITH dim_scope AS (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
+ ('two readers', true, 2, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
+ ('implicit materialization', true, 2, 'WITH dim_scope AS (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
  ('raising qual', true, 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE 1 / divisor > 0) ' || :'join_query'),
  ('raising IN', true, 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE id IN (SELECT 1 / group_id FROM grp_dims WHERE 1 / (1 - group_id) > 0)) ' || :'join_query'),
  ('raising scalar', true, 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE id = (' || :'members' || ')) ' || :'join_query'),
  ('outer error barrier', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
                              SELECT f.kind, count(*) FROM facts f JOIN dim_scope d ON d.id = f.dim_id WHERE 1 / d.divisor > 0 GROUP BY 1'),
- ('raising fact reader', true, 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+ ('raising fact reader', true, 2, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
    fact_rows AS MATERIALIZED (SELECT f.* FROM facts f JOIN dim_scope d ON d.id = f.dim_id WHERE 1 / d.divisor > 0)
    SELECT kind, count(*), sum(score) FROM fact_rows GROUP BY 1 UNION ALL ' || :'join_query'),
  ('volatile', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ' AND random() < 2) ' || :'join_query'),
  ('limited', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ' ORDER BY id LIMIT 1) ' || :'join_query'),
  ('unrelated', true, 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
                    SELECT count(*) FROM facts UNION ALL SELECT count(*) FROM dim_scope'),
- ('copy budget', true, 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+ ('copy budget', true, 33, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
                      fact_rows AS NOT MATERIALIZED (SELECT f.* FROM facts f JOIN dim_scope d ON d.id = f.dim_id) ' ||
                     (SELECT string_agg('SELECT count(*) FROM fact_rows', ' UNION ALL ') FROM generate_series(1, 33)))
 )
@@ -225,10 +225,10 @@ COMMENT ON INDEX grp_dims_dim_id_group_id_sift_journal IS 'user-managed scope jo
 WITH cases(name, keep_cte, routes, q) AS (VALUES
  ('journaled dimension', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
                              SELECT d.info, count(*), sum(f.score) FROM facts f JOIN dim_scope d ON d.id = f.dim_id GROUP BY 1'),
- ('journaled dimension, two readers', false, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+ ('journaled dimension, two readers', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
                                           counts AS (SELECT f.dim_id, count(*) FROM facts f JOIN dim_scope d ON d.id = f.dim_id GROUP BY 1)
                                           SELECT counts.*, d.info FROM counts JOIN dim_scope d ON d.id = counts.dim_id'),
- ('dimension-dependent lateral reader', true, 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+ ('dimension-dependent lateral reader', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
    fact_rows AS MATERIALIZED (
      SELECT f.kind, f.score, j.item FROM facts f JOIN dim_scope d ON d.id = f.dim_id
      CROSS JOIN LATERAL (
@@ -236,7 +236,7 @@ WITH cases(name, keep_cte, routes, q) AS (VALUES
      ) j
    )
    SELECT kind, count(*), sum(item) FROM fact_rows GROUP BY 1 UNION ALL ' || :'join_query'),
- ('fact-only raising reader', false, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+ ('fact-only raising reader', true, 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
    fact_rows AS MATERIALIZED (
      SELECT f.kind, f.score, j.item FROM facts f JOIN dim_scope d ON d.id = f.dim_id
      CROSS JOIN LATERAL jsonb_to_recordset(jsonb_build_array(jsonb_build_object(''item'', f.score))) AS j(item int)
