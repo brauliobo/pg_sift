@@ -76,7 +76,9 @@ WITH source AS (
 )
 SELECT count(*) AS step_parts, sum(rows) AS step_rows FROM source WHERE prior_bytes < 1048576 \gset
 SELECT sift.stats_reset() \g /dev/null
-SELECT sift.maintain('budget_pa') \g /dev/null
+CREATE FUNCTION pg_temp.budgeted_step(regclass, int, int, OUT more bool, OUT step_bytes bigint, OUT wal_bytes bigint, OUT busy bool)
+	LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_budgeted_step';
+SELECT pg_temp.budgeted_step('budget_pa', 10, 0) \g /dev/null
 SELECT state, :step_parts BETWEEN 3 AND 15 AND workers_launched = 2,
 	(SELECT count(*) FROM sift.parts('budget_pa')) = :step_parts,
 	(SELECT value FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') = :step_rows

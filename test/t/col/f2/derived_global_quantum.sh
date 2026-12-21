@@ -70,6 +70,9 @@ ANALYZE items;
 CREATE INDEX items_global_pa ON items USING sift_preagg (grp)
 WITH (measures = 'count(*), sum(val)', granularity = 'global', refresh = 'manual');
 
+CREATE FUNCTION public.dgq_step(regclass, int, int, OUT more bool, OUT step_bytes bigint, OUT wal_bytes bigint, OUT busy bool)
+  LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_budgeted_step';
+
 CREATE FUNCTION public.dgq_v3_state(
   regclass,
   OUT v3 bool, OUT levels int, OUT nleaves int,
@@ -138,7 +141,7 @@ add_final_merges=0
 for step in $(seq 1 40); do
 	row=$(sql dgq "SET maintenance_work_mem = '1MB'" \
 		"SELECT sift._test_f2_preagg_contrib_stats(true)" \
-		"SELECT sift.maintain('items_global_pa')" \
+		"SELECT public.dgq_step('items_global_pa', 10, 0)" \
 		"SELECT c.contrib_children_merged || '|' || c.base_granules_decoded || '|' ||
 		       (public.dgq_v3_state('items_global_pa'::regclass)).resume_src_gen || '|' ||
 		       CASE WHEN public.global_parity() THEN 't' ELSE 'f' END
@@ -189,7 +192,7 @@ del_final_merges=0
 for step in $(seq 1 40); do
 	row=$(sql dgq "SET maintenance_work_mem = '1MB'" \
 		"SELECT sift._test_f2_preagg_contrib_stats(true)" \
-		"SELECT sift.maintain('items_global_pa')" \
+		"SELECT public.dgq_step('items_global_pa', 10, 0)" \
 		"SELECT c.contrib_children_merged || '|' || c.base_granules_decoded || '|' ||
 		       (public.dgq_v3_state('items_global_pa'::regclass)).resume_src_gen || '|' ||
 		       CASE WHEN public.global_parity() THEN 't' ELSE 'f' END
