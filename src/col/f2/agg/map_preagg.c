@@ -945,7 +945,8 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 		return map_set_miss(miss_reason, miss_fixable, "pred_not_in_cube", true);
 	if (pruned)
 	{
-		sift_preagg_note_elem_hit(pb->stored, o, pb->cube, m->u->stats);
+		if (!m->combine_dry_run)
+			sift_preagg_note_elem_hit(pb->stored, o, pb->cube, m->u->stats);
 		return true;
 	}
 	need_live = pb->stored != NULL && pb->stored->live &&
@@ -975,7 +976,7 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 		sift_preagg_gran_read_view(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
 								   sift_preagg_stored_slot(pb->record, o->g), &gran);
 	}
-	if ((need_live || whole) && !gran.pruned_all)
+	if (!m->combine_dry_run && (need_live || whole) && !gran.pruned_all)
 	{
 		m->members_read += map_elements(cd, &gran);
 		m->member_rows_read += o->gd != NULL ? o->gd->nrows : o->desc->nrows;
@@ -1036,21 +1037,24 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 			}
 			else
 			{
-				if (m->range_dim < 0 || m->use_month_cells)
+				if (!m->combine_dry_run)
 				{
-					fold_cells(m, cd, &gran, &plan);
-					if (pb->has_dist)
-						fold_dist_cells(m, o, cd, &gran, &plan);
-				}
-				else
-					for (uint32 p = 0; p < nmatch; p++)
+					if (m->range_dim < 0 || m->use_month_cells)
 					{
-						m->period_row = m->match_rows[p];
-						sift_agg_preagg_range_set_period(m->u->pipe->dim[m->range_dim], m->match_rows[p], m->rpay, m->spec->nkeys, m->rvec, m->rvalid);
 						fold_cells(m, cd, &gran, &plan);
 						if (pb->has_dist)
 							fold_dist_cells(m, o, cd, &gran, &plan);
 					}
+					else
+						for (uint32 p = 0; p < nmatch; p++)
+						{
+							m->period_row = m->match_rows[p];
+							sift_agg_preagg_range_set_period(m->u->pipe->dim[m->range_dim], m->match_rows[p], m->rpay, m->spec->nkeys, m->rvec, m->rvalid);
+							fold_cells(m, cd, &gran, &plan);
+							if (pb->has_dist)
+								fold_dist_cells(m, o, cd, &gran, &plan);
+						}
+				}
 				done = true;
 			}
 			sift_agg_budget_release(m->u->budget, SIFT_AMEM_SPILL, plan.reserved);
@@ -1062,7 +1066,7 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 		*miss_fixable = false;
 	}
 	MemoryContextSwitchTo(old);
-	if (done)
+	if (done && !m->combine_dry_run)
 		sift_preagg_note_elem_hit(pb->stored, o, pb->cube, m->u->stats);
 	return done;
 }

@@ -260,6 +260,7 @@ struct SiftAggMapPreagg
 	bool		emb_checked;
 	bool		emb_unusable;
 	bool		preds_checked;
+	bool		combine_dry_run;
 	uint64 dict_gen;
 	SiftDerivedRecord bound_record;
 	SiftPreaggBindLayout layout;
