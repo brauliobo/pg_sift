@@ -2,6 +2,7 @@
 
 #include "access/skey.h"
 #include "access/xact.h"
+#include "catalog/pg_statistic.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -12,6 +13,7 @@
 #include "utils/hsearch.h"
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
+#include "utils/syscache.h"
 
 #ifdef SIFT_TESTING
 #include "fmgr.h"
@@ -846,6 +848,206 @@ map_qual_constrains_leaf(const SiftAggSpec *spec, const int *first, int natt, in
 }
 
 static bool
+date_like_day(Oid typid, Datum d, double *out)
+{
+	switch (typid)
+	{
+		case DATEOID:
+			*out = (double) DatumGetDateADT(d);
+			return true;
+		case TIMESTAMPOID:
+		case TIMESTAMPTZOID:
+			*out = (double) DatumGetTimestamp(d) / (double) USECS_PER_DAY;
+			return true;
+		default:
+			return false;
+	}
+}
+
+static void
+collect_date_bound(const Node *q, AttrNumber attno, Oid *typid,
+				   bool *has_lo, double *lo, bool *has_hi, double *hi)
+{
+	const OpExpr *op;
+	const Node *a,
+			   *b;
+	const Var  *v;
+	const Const *c;
+	bool		swapped = false;
+	double		val;
+	char	   *opname;
+
+	if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == AND_EXPR)
+	{
+		foreach_ptr(Node, arg, ((const BoolExpr *) q)->args)
+			collect_date_bound(arg, attno, typid, has_lo, lo, has_hi, hi);
+		return;
+	}
+	if (!IsA(q, OpExpr) || list_length(((const OpExpr *) q)->args) != 2)
+		return;
+	op = (const OpExpr *) q;
+	a = strip_relabel((const Node *) linitial(op->args));
+	b = strip_relabel((const Node *) lsecond(op->args));
+	if (IsA(a, Var) && IsA(b, Const))
+	{
+		v = (const Var *) a;
+		c = (const Const *) b;
+	}
+	else if (IsA(a, Const) && IsA(b, Var))
+	{
+		v = (const Var *) b;
+		c = (const Const *) a;
+		swapped = true;
+	}
+	else
+		return;
+
+	if (c->constisnull || v->varattno != attno)
+		return;
+	if (!date_like_day(c->consttype, c->constvalue, &val))
+		return;
+
+	opname = get_opname(op->opno);
+	if (opname == NULL)
+		return;
+	if (strcmp(opname, "=") == 0)
+	{
+		*lo = *has_lo ? Max(*lo, val) : val;
+		*hi = *has_hi ? Min(*hi, val) : val;
+		*has_lo = *has_hi = true;
+	}
+	else if ((!swapped && (strcmp(opname, ">=") == 0 || strcmp(opname, ">") == 0)) ||
+			 (swapped && (strcmp(opname, "<=") == 0 || strcmp(opname, "<") == 0)))
+	{
+		*lo = *has_lo ? Max(*lo, val) : val;
+		*has_lo = true;
+	}
+	else if ((!swapped && (strcmp(opname, "<=") == 0 || strcmp(opname, "<") == 0)) ||
+			 (swapped && (strcmp(opname, ">=") == 0 || strcmp(opname, ">") == 0)))
+	{
+		*hi = *has_hi ? Min(*hi, val) : val;
+		*has_hi = true;
+	}
+	else
+		return;
+	*typid = c->consttype;
+}
+
+/*
+ * Estimate the fraction of the table's date/timestamp range spanned by the
+ * query's range/equality predicates, using pg_statistic histogram bounds.
+ * Returns 1.0 when no date/timestamp column is bounded or stats are absent.
+ */
+static double
+map_date_range_share(Relation heap, const SiftAggSpec *spec, const int *first, int natt,
+					 const SiftPreaggCubeDesc *cube)
+{
+	double		best = 1.0;
+
+	if (heap == NULL || spec == NULL || spec->ext == NULL || first == NULL || cube == NULL)
+		return 1.0;
+
+	for (AttrNumber attno = 1; attno <= natt; attno++)
+	{
+		Oid			typid = InvalidOid;
+		bool		has_lo = false,
+					has_hi = false,
+					in_cube = false;
+		double		lo = 0.0,
+					hi = 0.0;
+
+		for (int d = 0; d < cube->ndims; d++)
+			if ((int) cube->dim_leaf[d] == first[attno])
+			{
+				in_cube = true;
+				break;
+			}
+		if (!in_cube)
+			continue;
+
+		for (int pass = 0; pass < 3; pass++)
+		{
+			const List *quals = pass == 0 ? spec->fact_quals : pass == 1 ? spec->ext->where : spec->vqual;
+
+			foreach_ptr(Node, q, quals)
+				collect_date_bound(q, attno, &typid, &has_lo, &lo, &has_hi, &hi);
+		}
+
+		if (!has_lo || !has_hi || hi < lo)
+		{
+			/* Handle OR of date-bounded branches (e.g. UNION ALL arms). */
+			foreach_ptr(Node, q, spec->fact_quals)
+			{
+				double		or_days = 0.0;
+				bool		all_bounded = true;
+				Oid			or_typ = InvalidOid;
+
+				if (!IsA(q, BoolExpr) || ((const BoolExpr *) q)->boolop != OR_EXPR)
+					continue;
+				foreach_ptr(Node, br, ((const BoolExpr *) q)->args)
+				{
+					bool		blo = false,
+								bhi = false;
+					double		bl = 0.0,
+								bh = 0.0;
+					Oid			bt = InvalidOid;
+
+					collect_date_bound(br, attno, &bt, &blo, &bl, &bhi, &bh);
+					if (!blo || !bhi || bh < bl)
+					{
+						all_bounded = false;
+						break;
+					}
+					or_days += (bh - bl + 1.0);
+					or_typ = bt;
+				}
+				if (all_bounded && or_days > 0.0 && or_typ != InvalidOid)
+				{
+					lo = 0.0;
+					hi = or_days - 1.0;
+					typid = or_typ;
+					has_lo = has_hi = true;
+					break;
+				}
+			}
+		}
+
+		if (has_lo && has_hi && hi >= lo)
+		{
+			HeapTuple	stat = SearchSysCache3(STATRELATTINH,
+											   ObjectIdGetDatum(RelationGetRelid(heap)),
+											   Int16GetDatum(attno),
+											   BoolGetDatum(false));
+
+			if (HeapTupleIsValid(stat))
+			{
+				AttStatsSlot sslot;
+
+				if (get_attstatsslot(&sslot, stat, STATISTIC_KIND_HISTOGRAM, InvalidOid,
+									 ATTSTATSSLOT_VALUES) && sslot.nvalues >= 2)
+				{
+					double		tab_lo = 0.0,
+								tab_hi = 0.0;
+
+					if (date_like_day(typid, sslot.values[0], &tab_lo) &&
+						date_like_day(typid, sslot.values[sslot.nvalues - 1], &tab_hi) &&
+						tab_hi >= tab_lo)
+					{
+						double		share = (hi - lo + 1.0) / (tab_hi - tab_lo + 1.0);
+
+						share = Min(Max(share, 0.0), 1.0);
+						best = Min(best, share);
+					}
+					free_attstatsslot(&sslot);
+				}
+				ReleaseSysCache(stat);
+			}
+		}
+	}
+	return best;
+}
+
+static bool
 map_has_lookup_dim(const SiftAggSpec *spec)
 {
 	if (spec == NULL || spec->ext == NULL)
@@ -892,25 +1094,19 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 		const double linked_ratio = rows > 0.0 ? Min(rows, (double) facts->linked_rows) / rows : 0.0;
 		const double cov_frac = (map_cov.dim_direct && map_cov.cal_aligned) ? linked_ratio : 0.0;
 
-		scale_cube_stats(facts, definition, prune_share, can_prune, w.scaled);
+		const double stats_share = facts->has_family_meta
+			? prune_share
+			: Max(map_date_range_share(heap, spec, first, natt, cube), prune_share);
+
+		scale_cube_stats(facts, definition, stats_share, can_prune || !facts->has_family_meta, w.scaled);
 		if (map_has_lookup_dim(spec))
 		{
-			/*
-			 * When family_meta is absent (granule-level summaries), w.scaled
-			 * already includes spec->key_share, which is join-key selectivity
-			 * rather than block survival when keys span the table.  Unscale back
-			 * to scan_share to match est_rows / match_frac.
-			 */
-			const bool	use_scan_share = !facts->has_family_meta &&
-				scan_share >= 1.0 && selectivity >= 1.0;
-			const double cell_share = (can_prune && scan_share > 0.0 && scan_share < 1.0) ? scan_share : 1.0;
-			const double unscale = (use_scan_share && prune_share > 0.0) ? cell_share / prune_share : 1.0;
 			const double kept_cells = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].cell_count * prune_share
-				: (double) w.scaled[matched_cube].est_cells * unscale;
+				? (double) facts->family_meta.cube[matched_cube].cell_count * stats_share
+				: (double) w.scaled[matched_cube].est_cells;
 			const double summary_bytes = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].stream_bytes * prune_share
-				: (double) w.scaled[matched_cube].bytes * unscale;
+				? (double) facts->family_meta.cube[matched_cube].stream_bytes * stats_share
+				: (double) w.scaled[matched_cube].bytes;
 			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
 			const uint64 est_rows = facts->base_rows > 0 ? facts->base_rows : (uint64) Max(rows, 1.0);
 			const double match_frac = facts->base_rows > 0 ? selectivity : 1.0;
