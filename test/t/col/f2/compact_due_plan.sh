@@ -46,7 +46,8 @@ flush_due 'one L0 beside settled parts at the compact_l0_max limit' events_col '
 flush_due 'one L0 beside settled parts' events_col '' 'SELECT i, i % 17 FROM generate_series(321, 384) g(i)' -
 day_rows() { echo "SELECT DATE '2025-01-01' + $1, i, i % 17 FROM generate_series($2, $3) g(i)"; }
 flush_due 'a small L1 part of one day' days_col '' "$(day_rows 1 1 1024)" -
-flush_due 'small L1 parts of two days' days_col '' "$(day_rows 2 1 1024)" -
+# a6acc40089 promotes closed-epoch L1 parts to L2, so a second day closes the first day's L1 part.
+flush_due 'small L1 parts of two days' days_col '' "$(day_rows 2 1 1024)" compact_l2
 flush_due 'a second small L1 part of one day' days_col '' "$(day_rows 2 2001 3024)" compact_l2
 flush_due 'one L1 part across two days' days_col '' "SELECT DATE '2025-01-04' + i % 2, i, i % 17 FROM generate_series(1, 1024) g(i)" compact_l2
 
