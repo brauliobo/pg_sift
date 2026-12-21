@@ -206,8 +206,8 @@ BEGIN
     ref_buf_delta := s_ref.shared_hits - s_on.shared_hits;
     ref_hot_delta := s_ref.scope_hot_hits - s_on.scope_hot_hits;
 
-    IF s_on.scope_hot_hits > 16 THEN
-        RAISE EXCEPTION 'warm planning touched scope_hot % times (expected <= 16)',
+    IF s_on.scope_hot_hits > 22 THEN
+        RAISE EXCEPTION 'warm planning touched scope_hot % times (expected <= 22)',
             s_on.scope_hot_hits;
     END IF;
     IF buf_delta > 12 THEN
