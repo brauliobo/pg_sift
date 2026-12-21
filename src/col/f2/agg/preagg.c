@@ -27,6 +27,7 @@
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/agg/preagg_dist.h"
+#include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/totals.h"
@@ -396,8 +397,22 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 				const int	leaf = d != NULL ? sift_f2_offer_leaf(o, fleaf) : -1;
 				const SiftPreaggDimKind kind = d != NULL ? sift_preagg_dimension_kind(d) : 0;
 
-				if (d == NULL || !sift_agg_preagg_row_dim(d) || kind == 0 ||
-					(pb->star_key_dim[dim][k] = find_dim(cd, leaf, kind)) < 0)
+				if (d == NULL || !sift_agg_preagg_row_dim(d) || kind == 0)
+					return -1;
+				pb->star_key_dim[dim][k] = find_dim(cd, leaf, kind);
+				if (pb->star_key_dim[dim][k] < 0 && xd->mode == SAGG_J_RANGE_SMALL &&
+					xd->ftype[k] == DATEOID)
+				{
+					if (pa->star != NULL)
+					{
+						const SiftStarDim *sd = sift_agg_star_dim_try(pa->star, dim);
+
+						if (sd == NULL || !sift_agg_preagg_range_month_aligned(sd))
+							return -1;
+					}
+					pb->star_key_dim[dim][k] = find_dim(cd, leaf, SIFT_PDIM_DATE_MONTH);
+				}
+				if (pb->star_key_dim[dim][k] < 0)
 					return -1;
 			}
 		}

@@ -7,6 +7,7 @@
 
 #include "agg/gen/gen.h"
 #include "agg/vexpr/str.h"
+#include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/sketch.h"
@@ -545,6 +546,37 @@ fold_star_stage(StarFoldCtx *ctx, int dim_idx, uint16 n, const int *cell_idx,
 		SiftStarCursor cur;
 		uint32		nmatch;
 
+		if (xd->mode == SAGG_J_RANGE_SMALL && xd->nkeys == 1 &&
+			ctx->cd->dim_kind[ctx->pb->star_key_dim[dim_idx][0]] == SIFT_PDIM_DATE_MONTH)
+		{
+			const int	d = ctx->pb->star_key_dim[dim_idx][0];
+			const SiftStarDim *sd = ctx->dims[dim_idx];
+
+			if (!sift_agg_preagg_range_month_aligned(sd))
+				return;
+			for (uint16 r = 0; r < n; r++)
+			{
+				const SiftPreaggGroupHdr *grp = sift_pag_group(ctx->cd, ctx->gran->cells, ctx->cells[cell_idx[r]]);
+				uint32		rows_out[SIFT_VEC_LEN];
+				uint32		nrows = 0;
+
+				if ((grp->dim_null_mask >> d) & 1)
+					continue;
+				if (!sift_agg_preagg_month_cell_matches(sd, sift_agg_preagg_cell_month(ctx->cd, grp, d),
+														false, NULL, 0, rows_out, &nrows))
+					continue;
+				for (uint32 m = 0; m < nrows; m++)
+				{
+					st->next_cell[m] = cell_idx[r];
+					for (int p = 0; p < dim_idx; p++)
+						st->next_rows[p][m] = dim_rows[p][r];
+					st->next_rows[dim_idx][m] = rows_out[m] + 1;
+				}
+				if (nrows > 0)
+					fold_star_stage(ctx, dim_idx + 1, (uint16) nrows, st->next_cell, st->next_rows);
+			}
+			return;
+		}
 		memset(st->active, 0, sizeof(st->active));
 		for (uint16 r = 0; r < n; r++)
 			st->active[r >> 6] |= UINT64CONST(1) << (r & 63);
