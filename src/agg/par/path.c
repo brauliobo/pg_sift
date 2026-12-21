@@ -800,12 +800,12 @@ sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *ser
 	return NULL;
 }
 
-/* each lookup join of an unnest preserves no unmatched lookup rows */
+/* each lookup join of an unnest preserves no unmatched lookup rows and has no condition on its pairs */
 static bool
 unnest_dims_par(const SiftAggExt *x)
 {
 	for (int d = 0; d < x->ndims; d++)
-		if (sift_star_preserves_dim(x->dim[d].mode))
+		if (sift_star_preserves_dim(x->dim[d].mode) || x->on[d] != NIL)
 			return false;
 	return true;
 }
