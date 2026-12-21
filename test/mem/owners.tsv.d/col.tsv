@@ -2715,12 +2715,12 @@ col/f2/maint.c	loop	check_col_delta derived_worker_parts_cb f2_maintenance_due i
 col/f2/maint.c	loop*2	f2_segments
 col/f2/marks.c	allocate	sift_part_key_marks
 col/f2/marks.c	allocate loop	sift_f2_seed_filter
+col/f2/marks.c	allocate loop*2	sift_f2_key_marks_begin
 col/f2/marks.c	allocate*2 loop*4	sift_f2_key_plan
 col/f2/marks.c	allocate*4 loop*5	sift_f2_marks_join
 col/f2/marks.c	loop	has_unorderable sift_f2_col_stats_codes sift_f2_col_stats_granule sift_f2_key_spec sift_f2_part_key_spec
 col/f2/marks.c	loop*2	sift_f2_col_stats_finish
-col/f2/marks.c	loop*3	rows_sorted
-col/f2/marks.c	loop*4	sift_f2_key_marks_build
+col/f2/marks.c	loop*3	granule_sorted sift_f2_key_marks_add_granule
 col/f2/marks.c	loop*6	sift_f2_mstats_granule
 col/f2/meta.c	allocate	sift_col_meta_copy_inline sift_f2_track_defer_seal
 col/f2/meta.c	loop*2	sift_col_meta_init_smgr

@@ -4,6 +4,7 @@
 #include "postgres.h"
 #include "col/f2/pred/prior.h"
 
+#include "lib/stringinfo.h"
 #include "utils/memutils.h"
 
 #include "col/f2/marks.h"
@@ -128,21 +129,21 @@ has_unorderable(const SiftColIn *c, int nrows)
 	return false;
 }
 
-/* Whether the rows are sorted by the key: the marks hold the first and the last key of a granule, which are its least and greatest only then */
+/* Whether the rows of a granule are sorted by the key: the marks hold the first and the last key of a granule, which are its least and greatest only then */
 static bool
-rows_sorted(const SiftRows *rows, const SiftKeySpec *spec)
+granule_sorted(const SiftColIn *cols, const uint16 *sort_cols, const SiftKeySpec *spec, int nrows)
 {
 	SiftKeyVal	buf[2][SIFT_KEY_COLS_MAX];
 
 	if (spec->ncols == 1 && spec->cols[0].kind == SIFT_KK_INT8 &&
 		(spec->cols[0].flags & (SIFT_KEYCOL_DESC | SIFT_KEYCOL_NULLS_FIRST)) == 0)
 	{
-		const SiftColIn *c = &rows->cols[rows->sort_cols[0]];
+		const SiftColIn *c = &cols[sort_cols[0]];
 		bool		seen_null = false;
 		int64		prev = 0;
 		bool		have = false;
 
-		for (int r = 0; r < rows->nrows; r++)
+		for (int r = 0; r < nrows; r++)
 		{
 			if (c->isnull != NULL && c->isnull[r])
 				seen_null = true;
@@ -156,53 +157,115 @@ rows_sorted(const SiftRows *rows, const SiftKeySpec *spec)
 		}
 		return true;
 	}
-	for (int r = 0; r < rows->nrows; r++)
+	for (int r = 0; r < nrows; r++)
 	{
 		SiftKeyVal *cur = buf[r & 1];
 
 		for (int k = 0; k < spec->ncols; k++)
-			cur[k] = cell_val(&rows->cols[rows->sort_cols[k]], r);
+			cur[k] = cell_val(&cols[sort_cols[k]], r);
 		if (r > 0 && sift_key_tuple_cmp(spec, buf[(r - 1) & 1], cur) > 0)
 			return false;
 	}
 	return true;
 }
 
-void *
-sift_f2_key_marks_build(const SiftRows *rows, int ng, const int *gstart, uint64 *len)
+struct SiftF2KeyMarksStream
+{
+	SiftKeySpec spec;
+	uint16		sort_cols[SIFT_KEY_COLS_MAX];
+	SiftKeyMarksBuilder *b;
+	SiftKeyVal	prev[SIFT_KEY_COLS_MAX];
+	StringInfoData prev_str[SIFT_KEY_COLS_MAX];
+	bool		have_prev;
+	bool		ok;
+};
+
+SiftF2KeyMarksStream *
+sift_f2_key_marks_begin(const SiftColIn *cols, const uint16 *sort_cols, const uint8 *sort_flags, int nsort)
 {
 	SiftKeySpec spec;
 	SiftCellKind kinds[SIFT_KEY_COLS_MAX];
 	uint8		hints[SIFT_KEY_COLS_MAX];
-	SiftKeyMarksBuilder *b;
+	SiftF2KeyMarksStream *s;
+
+	for (int k = 0; k < nsort && k < SIFT_KEY_COLS_MAX; k++)
+	{
+		kinds[k] = cols[sort_cols[k]].kind;
+		hints[k] = cols[sort_cols[k]].hint;
+	}
+	if (!sift_f2_key_spec(kinds, hints, sort_flags, Min(nsort, SIFT_KEY_COLS_MAX), &spec))
+		return NULL;
+	s = palloc0_object(SiftF2KeyMarksStream);
+	s->spec = spec;
+	memcpy(s->sort_cols, sort_cols, (size_t) spec.ncols * sizeof(uint16));
+	s->b = sift_key_marks_begin(&s->spec, true);
+	s->ok = true;
+	for (int k = 0; k < spec.ncols; k++)
+		if (spec.cols[k].kind == SIFT_KK_TEXT || spec.cols[k].kind == SIFT_KK_UUID)
+			initStringInfo(&s->prev_str[k]);
+	return s;
+}
+
+void
+sift_f2_key_marks_add_granule(SiftF2KeyMarksStream *s, const SiftColIn *gcols, int nrows)
+{
 	SiftKeyVal	first[SIFT_KEY_COLS_MAX],
 				last[SIFT_KEY_COLS_MAX];
+
+	if (s == NULL || !s->ok || nrows <= 0)
+		return;
+	for (int k = 0; k < s->spec.ncols; k++)
+		if (has_unorderable(&gcols[s->sort_cols[k]], nrows))
+		{
+			s->ok = false;
+			return;
+		}
+	if (!granule_sorted(gcols, s->sort_cols, &s->spec, nrows))
+	{
+		s->ok = false;
+		return;
+	}
+	for (int k = 0; k < s->spec.ncols; k++)
+	{
+		first[k] = cell_val(&gcols[s->sort_cols[k]], 0);
+		last[k] = cell_val(&gcols[s->sort_cols[k]], nrows - 1);
+	}
+	if (s->have_prev && sift_key_tuple_cmp(&s->spec, s->prev, first) > 0)
+	{
+		s->ok = false;
+		return;
+	}
+	sift_key_marks_add(s->b, first, last);
+	for (int k = 0; k < s->spec.ncols; k++)
+	{
+		s->prev[k] = last[k];
+		if (!last[k].isnull && (s->spec.cols[k].kind == SIFT_KK_TEXT || s->spec.cols[k].kind == SIFT_KK_UUID))
+		{
+			resetStringInfo(&s->prev_str[k]);
+			if (last[k].len > 0)
+				appendBinaryStringInfo(&s->prev_str[k], (const char *) last[k].p, last[k].len);
+			s->prev[k].p = (const uint8 *) s->prev_str[k].data;
+		}
+	}
+	s->have_prev = true;
+}
+
+void *
+sift_f2_key_marks_finish(SiftF2KeyMarksStream *s, int ng, uint64 *len)
+{
 	void	   *blob;
 
-	for (int k = 0; k < rows->nsort && k < SIFT_KEY_COLS_MAX; k++)
-	{
-		kinds[k] = rows->cols[rows->sort_cols[k]].kind;
-		hints[k] = rows->cols[rows->sort_cols[k]].hint;
-	}
-	if (!sift_f2_key_spec(kinds, hints, rows->sort_flags, Min(rows->nsort, SIFT_KEY_COLS_MAX), &spec))
+	if (s == NULL)
 		return NULL;
-	for (int k = 0; k < spec.ncols; k++)
-		if (has_unorderable(&rows->cols[rows->sort_cols[k]], rows->nrows))
-			return NULL;
-	if (!rows_sorted(rows, &spec))
-		return NULL;
-	b = sift_key_marks_begin(&spec, true);
-	for (int g = 0; g < ng; g++)
+	blob = sift_key_marks_finish(s->b, len);
+	if (!s->ok)
 	{
-		for (int k = 0; k < spec.ncols; k++)
-		{
-			first[k] = cell_val(&rows->cols[rows->sort_cols[k]], gstart[g]);
-			last[k] = cell_val(&rows->cols[rows->sort_cols[k]], gstart[g + 1] - 1);
-		}
-		sift_key_marks_add(b, first, last);
+		if (blob != NULL)
+			pfree(blob);
+		*len = 0;
+		return NULL;
 	}
-	blob = sift_key_marks_finish(b, len);
-	return sift_key_marks_sound(blob, *len, &spec, ng);
+	return sift_key_marks_sound(blob, *len, &s->spec, ng);
 }
 
 /* ---- the reader ---- */

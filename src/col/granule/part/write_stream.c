@@ -129,6 +129,7 @@ stream_init(SiftPartRowsWriter *w, const SiftRows *rows)
 		.vers = &w->vers,
 	};
 	w->sum.col_stats = sift_col_stats_begin((uint16) w->nc);
+	w->marks = sift_f2_key_marks_begin(rows->cols, w->sort_cols, w->sort_flags, w->nsort);
 #if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
 	if (w->single_rows != NULL && w->rel != NULL && w->single_memory == NULL && sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4 && rows->nrows >= 64)
 		w->sum.mstats = sift_mstats_begin((uint16) w->nc);
@@ -224,6 +225,7 @@ sift_part_rows_writer_append(SiftPartRowsWriter *w, const SiftRows *rows)
 #endif
 			sift_derived_list_add(w->dl, g, gcols, cnt, (const SiftDictEnc *const *) w->dicts, gran_len, NULL);
 		}
+		sift_f2_key_marks_add_granule(w->marks, gcols, cnt);
 		sift_granule_summarize((uint32) g, cnt, w->nc, &gi, gcols, w->gdata.data + w->dir[g].data_off,
 							   &w->dir[g], &w->tix[g], &w->tid_end[g],
 							   w->zones_rm + (Size) g * w->nc, 1,
@@ -366,12 +368,10 @@ sift_part_rows_writer_finish(SiftPartRowsWriter *w)
 				   rows != NULL ? sift_part_compressible_bytes(rows, w->gdata.len + w->dictsec.len) : w->gdata.len,
 				   sift_part_inline_sec_bytes(secs, nsec),
 				   (uint32) w->nrows, (uint32) w->ng, (uint32) w->level);
-	if (rows != NULL)
-	{
-		marks = sift_f2_key_marks_build(rows, w->ng, w->gstart, &marks_len);
-		if (marks != NULL && !sift_aux_marks(&aux, marks_len))
-			marks = NULL;
-	}
+	marks = sift_f2_key_marks_finish(w->marks, w->ng, &marks_len);
+	w->marks = NULL;
+	if (marks != NULL && !sift_aux_marks(&aux, marks_len))
+		marks = NULL;
 	statsec = sift_f2_col_stats_finish(w->sum.col_stats, w->nc, (SiftDictEnc *const *) w->dicts, w->ng, &stats_len);
 	stats_in = sift_aux_col_stats(&aux, stats_len);
 	if (rows != NULL)

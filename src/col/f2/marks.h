@@ -27,10 +27,14 @@ extern bool sift_f2_rel_key_spec(const SiftF2Rel *f, SiftKeySpec *spec);
 extern SiftF2Rel sift_f2_store_rel(const struct SiftF2Store *s);
 
 /*
- * The section for the part whose rows are in order, granule g being rows [gstart[g], gstart[g + 1]): NULL when the part gets none (a NaN is among the floats, a number overflowed its scale, the rows
- * are not sorted by the key or the marks do not ascend). The section is palloc'd.
+ * Streaming SEC_KEY_MARKS builder for a part whose rows arrive one granule at a time: returns NULL from finish when the part gets none (a NaN is among the floats, a number overflowed its scale, the
+ * rows are not sorted by the key or the marks do not ascend). The section is palloc'd.
  */
-extern void *sift_f2_key_marks_build(const SiftRows *rows, int ng, const int *gstart, uint64 *len);
+typedef struct SiftF2KeyMarksStream SiftF2KeyMarksStream;
+
+extern SiftF2KeyMarksStream *sift_f2_key_marks_begin(const SiftColIn *cols, const uint16 *sort_cols, const uint8 *sort_flags, int nsort);
+extern void sift_f2_key_marks_add_granule(SiftF2KeyMarksStream *s, const SiftColIn *gcols, int nrows);
+extern void *sift_f2_key_marks_finish(SiftF2KeyMarksStream *s, int ng, uint64 *len);
 
 /* The marks of an opened part, read once and kept with it; NULL when the part has none */
 extern const SiftKeyMarks *sift_part_key_marks(Relation rel, const SiftPart *part, const SiftF2Rel *f);
