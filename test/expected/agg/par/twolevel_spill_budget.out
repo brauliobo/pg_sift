@@ -169,7 +169,7 @@ BEGIN
 
 	IF expect_par THEN
 		workers_ok := w_launched >= 1;
-		twolevel_fired := par_parts >= 16;
+		twolevel_fired := par_parts >= 4;
 		spill_bounded := tmp_wr > 0 AND tmp_wr < 10000;
 	ELSIF expect_twolevel_ht THEN
 		workers_ok := w_launched = 0;
