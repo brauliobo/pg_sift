@@ -143,7 +143,7 @@ SELECT dirty_granules = 0 AS after_delete_maintain FROM sift.status('facts_idx')
 
 -- 4. Non-F2 indexes report dirty_granules AS NULL
 CREATE TABLE quotes (id int, body text);
-INSERT INTO quotes VALUES (1, 'hospitality review analytics');
+INSERT INTO quotes VALUES (1, 'event analytics');
 CREATE INDEX quotes_idx ON quotes USING sift (body);
 SELECT am, dirty_granules IS NULL AS bm25_dirty_null FROM sift.status('quotes_idx');
   am  | bm25_dirty_null 

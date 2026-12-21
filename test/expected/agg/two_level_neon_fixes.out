@@ -1,4 +1,4 @@
--- Regression tests for Track 2 Neon review fixes under default GUCs (sift.agg_force = off):
+-- Regression tests for Track 2 Neon fact fixes under default GUCs (sift.agg_force = off):
 -- 1) Lookup sharing distinguishes IndexScan direction (ASC vs DESC) under LIMIT 1.
 -- 2) Lookup sharing distinguishes jsonb_to_recordset column identity (it(cat) vs it(sub)).
 -- 3) extract(year FROM date)::int4 treats 'infinity'::date as raising unless proven finite.

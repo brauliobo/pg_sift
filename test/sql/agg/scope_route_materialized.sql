@@ -177,7 +177,7 @@ SELECT srm_check('key_list', $q$
 $q$, 5, 17, 12, false, 6, 264) AS key_list;
 
 -- 4. Materialized dimension + membership join (wide window)
-SELECT srm_check('panel_wide', $q$
+SELECT srm_check('board_wide', $q$
   WITH chosen AS MATERIALIZED (
     SELECT unit_id FROM srm_units JOIN srm_groups USING (unit_id) WHERE group_id = 2
   ), active AS NOT MATERIALIZED (
@@ -191,7 +191,7 @@ SELECT srm_check('panel_wide', $q$
   FROM active CROSS JOIN LATERAL jsonb_each(metrics) m(k, v)
   LEFT JOIN srm_labels d ON d.k = m.k AND d.src = active.src
   GROUP BY 1, 2
-$q$, 5, 17, 12, false, 6, NULL) AS panel_wide;
+$q$, 5, 17, 12, false, 6, NULL) AS board_wide;
 
 -- 5. Materialized independent key list (wide window)
 SELECT srm_check('ids_wide', $q$

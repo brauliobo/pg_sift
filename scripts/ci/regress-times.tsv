@@ -1080,7 +1080,7 @@ col/f2/derived_preagg_core	1.50
 col/f2/derived_preagg_dimensions	1.50
 col/f2/derived_preagg_lookup	1.50
 col/f2/derived_preagg_merge	2.00
-col/f2/derived_preagg_review	1.50
+col/f2/derived_preagg_fact	1.50
 col/f2/derived_preagg_table_xact	1.50
 col/f2/derived_preagg_unnest	1.50
 col/f2/derived_proj_lifecycle	2.50

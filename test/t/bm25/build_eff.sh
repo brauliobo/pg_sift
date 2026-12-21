@@ -296,45 +296,45 @@ for spec in 'long_docs 128' 'very_long_docs 0' 'late_long_docs 0'; do
 done
 sql be "ALTER TABLE docs SET (parallel_workers = 2)" >/dev/null || bail "worker fixture cleanup failed"
 
-sql be "CREATE TABLE review_heap (body text) WITH (parallel_workers = 2)" \
-	"INSERT INTO review_heap SELECT repeat('tok ', 89600) FROM generate_series(1, 16)" \
-	"CREATE TABLE review_table USING sift_table AS SELECT * FROM review_heap" \
-	"ALTER TABLE review_table SET (parallel_workers = 2)" \
-	"CREATE TABLE review_medium (body text) WITH (parallel_workers = 2)" \
-	"INSERT INTO review_medium SELECT 'tok ' || i || repeat(' tok', 51200) FROM generate_series(1, 4000) i" \
-	"CREATE TABLE review_late (body text) WITH (parallel_workers = 2)" \
-	"INSERT INTO review_late SELECT 'tok ' || i FROM generate_series(1, 3157) i" \
-	"INSERT INTO review_late VALUES (repeat('tok ', 262144))" >/dev/null || bail "wide build fixtures failed"
+sql be "CREATE TABLE fact_heap (body text) WITH (parallel_workers = 2)" \
+	"INSERT INTO fact_heap SELECT repeat('tok ', 89600) FROM generate_series(1, 16)" \
+	"CREATE TABLE fact_table USING sift_table AS SELECT * FROM fact_heap" \
+	"ALTER TABLE fact_table SET (parallel_workers = 2)" \
+	"CREATE TABLE fact_medium (body text) WITH (parallel_workers = 2)" \
+	"INSERT INTO fact_medium SELECT 'tok ' || i || repeat(' tok', 51200) FROM generate_series(1, 4000) i" \
+	"CREATE TABLE fact_late (body text) WITH (parallel_workers = 2)" \
+	"INSERT INTO fact_late SELECT 'tok ' || i FROM generate_series(1, 3157) i" \
+	"INSERT INTO fact_late VALUES (repeat('tok ', 262144))" >/dev/null || bail "wide build fixtures failed"
 while IFS='|' read -r mem requested label tail; do
 	fit=$(sql be "SET maintenance_work_mem = '${mem}kB'" "SET max_parallel_maintenance_workers = $requested" \
-		"CREATE INDEX review_idx ON $tail" \
+		"CREATE INDEX fact_idx ON $tail" \
 		"SELECT current_setting('sift.test_par_workers'), pg_size_bytes(current_setting('sift.test_build_peak')) / 1024,
-			(SELECT count(*) FROM sift.check('review_idx', true))")
+			(SELECT count(*) FROM sift.check('fact_idx', true))")
 	diag "$label at $mem KiB with $requested workers requested (workers, peak kB, check): $fit"
 	check "$label builds within $mem KiB with $requested workers" bash -c \
 		'[[ $1 =~ ^([0-9]+)\|([1-9][0-9]*)\|0$ && ${BASH_REMATCH[1]} -eq $2 && ${BASH_REMATCH[2]} -le $3 ]]' \
 		_ "$fit" "$requested" "$mem"
-	sql be "DROP INDEX IF EXISTS review_idx" >/dev/null || bail "drop failed"
+	sql be "DROP INDEX IF EXISTS fact_idx" >/dev/null || bail "drop failed"
 done <<'EOF'
-4096|0|350 KiB heap|review_heap USING sift (body)
-4096|0|350 KiB sift_table|review_table USING sift (body)
-1024|0|350 KiB heap|review_heap USING sift (body)
-1152|0|350 KiB heap|review_heap USING sift (body)
-1024|0|350 KiB sift_table|review_table USING sift (body)
-16384|2|350 KiB heap|review_heap USING sift (body)
-16384|2|350 KiB sift_table|review_table USING sift (body)
-16384|2|4000 rows of 200 KiB each|review_medium USING sift (body)
-1024|0|late 1 MiB row with a predicate|review_late USING sift (body) WHERE body IS NOT NULL
-1024|0|late 1 MiB row with an expression|review_late USING sift ((coalesce(body, '')))
-2048|0|late 1 MiB row with a length predicate|review_late USING sift (body) WHERE length(body) > 0
-3072|0|late 1 MiB row with a concatenation expression|review_late USING sift ((body || ''))
+4096|0|350 KiB heap|fact_heap USING sift (body)
+4096|0|350 KiB sift_table|fact_table USING sift (body)
+1024|0|350 KiB heap|fact_heap USING sift (body)
+1152|0|350 KiB heap|fact_heap USING sift (body)
+1024|0|350 KiB sift_table|fact_table USING sift (body)
+16384|2|350 KiB heap|fact_heap USING sift (body)
+16384|2|350 KiB sift_table|fact_table USING sift (body)
+16384|2|4000 rows of 200 KiB each|fact_medium USING sift (body)
+1024|0|late 1 MiB row with a predicate|fact_late USING sift (body) WHERE body IS NOT NULL
+1024|0|late 1 MiB row with an expression|fact_late USING sift ((coalesce(body, '')))
+2048|0|late 1 MiB row with a length predicate|fact_late USING sift (body) WHERE length(body) > 0
+3072|0|late 1 MiB row with a concatenation expression|fact_late USING sift ((body || ''))
 EOF
-sql be "CREATE TABLE review_lz4 (body text)" \
-	"ALTER TABLE review_lz4 ALTER COLUMN body SET COMPRESSION lz4" \
-	"INSERT INTO review_lz4 VALUES (repeat('élan tok ', 140000))" >/dev/null || bail "LZ4 fixture failed"
+sql be "CREATE TABLE fact_lz4 (body text)" \
+	"ALTER TABLE fact_lz4 ALTER COLUMN body SET COMPRESSION lz4" \
+	"INSERT INTO fact_lz4 VALUES (repeat('élan tok ', 140000))" >/dev/null || bail "LZ4 fixture failed"
 fit=$(sql be "SET maintenance_work_mem = '1024kB'" "SET max_parallel_maintenance_workers = 0" \
-	"CREATE INDEX review_lz4_idx ON review_lz4 USING sift (body)" \
-	"SELECT pg_size_bytes(current_setting('sift.test_build_peak')) / 1024, (SELECT count(*) FROM sift.check('review_lz4_idx', true))")
+	"CREATE INDEX fact_lz4_idx ON fact_lz4 USING sift (body)" \
+	"SELECT pg_size_bytes(current_setting('sift.test_build_peak')) / 1024, (SELECT count(*) FROM sift.check('fact_lz4_idx', true))")
 diag "LZ4 document at 1024 KiB with no workers requested (peak, check): $fit"
 check "LZ4 document builds within 1024 KiB" bash -c \
 	'[[ $1 =~ ^([1-9][0-9]*)\|0$ && ${BASH_REMATCH[1]} -le 1024 ]]' _ "$fit"

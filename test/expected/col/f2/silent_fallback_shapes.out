@@ -82,9 +82,9 @@ CREATE TABLE sf_facts (
     event_date date NOT NULL,
     deleted_at timestamp,
     score float8,
-    ratings jsonb,
+    vals jsonb,
     payload jsonb,
-    CONSTRAINT sf_facts_ratings_obj CHECK (jsonb_typeof(ratings) = 'object'),
+    CONSTRAINT sf_facts_vals_obj CHECK (jsonb_typeof(vals) = 'object'),
     CONSTRAINT sf_facts_items_arr CHECK (jsonb_typeof(payload -> 'items') = 'array')
 ) WITH (autovacuum_enabled = false);
 -- 4,096 facts (64 granules of 64 rows): entity_id = 1 (rows 1..128) has pol='neg'; entities 2..32 have pol='pos'
@@ -119,10 +119,10 @@ SELECT
 FROM generate_series(1, 4096) i;
 CREATE INDEX sf_facts_btree ON sf_facts (entity_id, event_date);
 CREATE INDEX facts_scope_sub ON sf_facts USING sift_col
-    (id, entity_id, event_date, deleted_at, score, ratings, payload)
+    (id, entity_id, event_date, deleted_at, score, vals, payload)
 WITH (
     key_order = 'entity_id, event_date',
-    paths = 'ratings.* float8, payload.mapped astext, payload.items[]{cat astext, sub astext, pol astext, score float8}',
+    paths = 'vals.* float8, payload.mapped astext, payload.items[]{cat astext, sub astext, pol astext, score float8}',
     scope = 'subscription_id: entity_id -> sf_entity_assignments(entity_id, subscription_id) | sf_entity_assignments(group_id, subscription_id) via sf_entity_groups(group_id, entity_id)'
 );
 VACUUM (FREEZE, ANALYZE) sf_dim_entities, sf_entity_assignments, sf_entity_groups, sf_dim_mappings, sf_dim_mappings_2c, sf_facts;
@@ -216,7 +216,7 @@ SELECT * FROM pg_temp.check_shape(
         ) p(period, rng)
     ),
     base_facts AS (
-        SELECT f.id, f.entity_id, p.period AS bperiod, e.kind, f.score, f.ratings, f.payload
+        SELECT f.id, f.entity_id, p.period AS bperiod, e.kind, f.score, f.vals, f.payload
         FROM sf_facts f
         JOIN periods p ON f.event_date <@ p.rng
         JOIN sf_dim_entities e ON e.id = f.entity_id
@@ -250,7 +250,7 @@ SELECT * FROM pg_temp.check_shape(
         SELECT bf.id, bf.entity_id, bf.bperiod, 'subrating'::text AS arm_kind,
                r.key AS k, avg(r.value::float8) AS val
         FROM base_facts bf
-        CROSS JOIN LATERAL jsonb_each_text(bf.ratings) AS r(key, value)
+        CROSS JOIN LATERAL jsonb_each_text(bf.vals) AS r(key, value)
         GROUP BY 1, 2, 3, 4, 5
         UNION ALL
         SELECT bf.id, bf.entity_id, bf.bperiod, 'overall'::text AS arm_kind,
@@ -283,7 +283,7 @@ SELECT * FROM pg_temp.check_shape(
         FROM generate_series(DATE '2025-01-01', DATE '2025-12-31', INTERVAL '1 day') d
     ),
     facts_cte AS (
-        SELECT f.id, f.entity_id, f.event_date AS bucket_date, f.ratings, f.payload
+        SELECT f.id, f.entity_id, f.event_date AS bucket_date, f.vals, f.payload
         FROM sf_facts f
         WHERE f.deleted_at IS NULL
           AND f.event_date >= DATE '2025-01-01' AND f.event_date <= DATE '2025-12-31'
@@ -294,7 +294,7 @@ SELECT * FROM pg_temp.check_shape(
         LEFT JOIN (
             SELECT f.id, f.bucket_date, r.key, r.value
             FROM facts_cte f
-            CROSS JOIN LATERAL jsonb_each_text(f.ratings) r(key, value)
+            CROSS JOIN LATERAL jsonb_each_text(f.vals) r(key, value)
         ) r ON r.bucket_date = d.bucket_date
         GROUP BY 1, 2
     ),
@@ -330,7 +330,7 @@ SELECT * FROM pg_temp.check_shape(
     ),
     facts_cte AS (
         SELECT f.id, f.entity_id, date_trunc('month', f.event_date::timestamp)::date AS bucket_date,
-               f.ratings, f.payload
+               f.vals, f.payload
         FROM sf_facts f
         WHERE f.deleted_at IS NULL
           AND f.event_date >= DATE '2025-01-01' AND f.event_date <= DATE '2025-12-31'
@@ -341,7 +341,7 @@ SELECT * FROM pg_temp.check_shape(
         LEFT JOIN (
             SELECT f.id, f.bucket_date, r.key, r.value
             FROM facts_cte f
-            CROSS JOIN LATERAL jsonb_each_text(f.ratings) r(key, value)
+            CROSS JOIN LATERAL jsonb_each_text(f.vals) r(key, value)
         ) r ON r.bucket_date = d.bucket_date
         GROUP BY 1, 2
     ),

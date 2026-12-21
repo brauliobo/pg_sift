@@ -25,8 +25,8 @@ $node->safe_psql('postgres', q{
 	SELECT i,
 		CASE
 			WHEN i % 40 = 0 THEN 'alpha rare'
-			WHEN i % 7 = 0 THEN 'alpha topic'
-			WHEN i % 5 = 0 THEN 'beta topic'
+			WHEN i % 7 = 0 THEN 'alpha tag'
+			WHEN i % 5 = 0 THEN 'beta tag'
 			ELSE 'neutral heading'
 		END,
 		CASE

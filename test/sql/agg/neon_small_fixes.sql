@@ -1,4 +1,4 @@
--- Regression tests for Neon small review fixes across F2 and F1 (sift_table and sift_col):
+-- Regression tests for Neon small fact fixes across F2 and F1 (sift_table and sift_col):
 -- 1. Correlated EXISTS referencing a main dimension (sh->semi && sh->sub_qual == NULL) beside raising ON/probe.
 -- 2. Non-lateral INNER JOIN commuting with CROSS JOIN LATERAL (post_lateral_rels).
 -- 3. DOMAIN columns on sift_table (pushed quals, GROUP BY, float8 domain bits, SeqScan pruning).

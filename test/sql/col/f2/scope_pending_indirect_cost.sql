@@ -16,9 +16,9 @@ CREATE TABLE spc_ports (bank int NOT NULL, port int NOT NULL, tomb date);
 CREATE UNIQUE INDEX spc_by_bank ON spc_ports (bank, port) WHERE tomb IS NULL;
 CREATE INDEX spc_by_port ON spc_ports (port, bank) WHERE tomb IS NULL;
 
-CREATE TABLE spc_grants (panel int NOT NULL, port int, bank int, tomb date);
-CREATE INDEX spc_d ON spc_grants (port, panel) WHERE tomb IS NULL;
-CREATE INDEX spc_g ON spc_grants (bank, panel) WHERE tomb IS NULL;
+CREATE TABLE spc_grants (board int NOT NULL, port int, bank int, tomb date);
+CREATE INDEX spc_d ON spc_grants (port, board) WHERE tomb IS NULL;
+CREATE INDEX spc_g ON spc_grants (bank, board) WHERE tomb IS NULL;
 
 INSERT INTO spc_ports SELECT i / 32, i, NULL FROM generate_series(0, 1023) i;
 INSERT INTO spc_grants SELECT k + i * 16, NULL, i, NULL
@@ -26,7 +26,7 @@ FROM generate_series(0, 31) i CROSS JOIN generate_series(1, 16) k;
 INSERT INTO spc_grants VALUES (1, 0, NULL, NULL);
 
 CREATE INDEX spc_ports_log ON spc_ports USING sift_col (bank, port) WITH (track_changes = 'ctid');
-CREATE INDEX spc_grants_log ON spc_grants USING sift_col (panel, port, bank) WITH (track_changes = 'ctid');
+CREATE INDEX spc_grants_log ON spc_grants USING sift_col (board, port, bank) WITH (track_changes = 'ctid');
 
 CREATE TABLE spc_samples (
 	id int PRIMARY KEY,
@@ -45,19 +45,19 @@ VACUUM (FREEZE, ANALYZE) spc_samples, spc_ports, spc_grants;
 
 CREATE INDEX spc_samples_col ON spc_samples USING sift_col (id, port, stamp, source, amp, tomb)
 	WITH (key_order = 'port, stamp', preagg = 'basic');
-CREATE INDEX spc_by_panel ON spc_samples USING sift_scope (port, stamp)
+CREATE INDEX spc_by_board ON spc_samples USING sift_scope (port, stamp)
 	WITH (
 		base = 'spc_samples_col',
-		pairs = 'spc_grants(port, panel) using spc_d | spc_grants(bank, panel) using spc_g via spc_ports(bank, port) using spc_by_bank',
+		pairs = 'spc_grants(port, board) using spc_d | spc_grants(bank, board) using spc_g via spc_ports(bank, port) using spc_by_bank',
 		dims = 'source',
 		measures = 'source, amp',
 		refresh = 'manual'
 	) WHERE tomb IS NULL;
 
-CREATE VIEW spc_panel_ports AS
-	SELECT port, panel FROM spc_grants WHERE tomb IS NULL AND port IS NOT NULL
+CREATE VIEW spc_board_ports AS
+	SELECT port, board FROM spc_grants WHERE tomb IS NULL AND port IS NOT NULL
 	UNION
-	SELECT p.port, a.panel FROM spc_grants a JOIN spc_ports p USING (bank)
+	SELECT p.port, a.board FROM spc_grants a JOIN spc_ports p USING (bank)
 	WHERE a.tomb IS NULL AND p.tomb IS NULL;
 
 CREATE FUNCTION pg_temp.check_case(
@@ -117,10 +117,10 @@ BEGIN
 		CASE WHEN check_budget THEN got_touches <= 2 * ctrl_touches + 40 ELSE true END;
 END $$;
 
-SELECT $$SELECT source, count(*) n, sum(amp) s FROM spc_samples WHERE tomb IS NULL AND port IN (SELECT port FROM spc_panel_ports WHERE panel = 1) GROUP BY source$$ AS agg_q \gset
-SELECT $$SELECT source, count(*) n, sum(amp) s FROM spc_samples WHERE tomb IS NULL AND port IN (SELECT port FROM spc_panel_ports WHERE panel = 1 OFFSET 0) GROUP BY source$$ AS agg_ctrl \gset
-SELECT $$SELECT id, stamp FROM spc_samples WHERE tomb IS NULL AND port IN (SELECT port FROM spc_panel_ports WHERE panel = 1) ORDER BY stamp DESC, id DESC LIMIT 20$$ AS page_q \gset
-SELECT $$SELECT id, stamp FROM spc_samples WHERE tomb IS NULL AND port IN (SELECT port FROM spc_panel_ports WHERE panel = 1 OFFSET 0) ORDER BY stamp DESC, id DESC LIMIT 20$$ AS page_ctrl \gset
+SELECT $$SELECT source, count(*) n, sum(amp) s FROM spc_samples WHERE tomb IS NULL AND port IN (SELECT port FROM spc_board_ports WHERE board = 1) GROUP BY source$$ AS agg_q \gset
+SELECT $$SELECT source, count(*) n, sum(amp) s FROM spc_samples WHERE tomb IS NULL AND port IN (SELECT port FROM spc_board_ports WHERE board = 1 OFFSET 0) GROUP BY source$$ AS agg_ctrl \gset
+SELECT $$SELECT id, stamp FROM spc_samples WHERE tomb IS NULL AND port IN (SELECT port FROM spc_board_ports WHERE board = 1) ORDER BY stamp DESC, id DESC LIMIT 20$$ AS page_q \gset
+SELECT $$SELECT id, stamp FROM spc_samples WHERE tomb IS NULL AND port IN (SELECT port FROM spc_board_ports WHERE board = 1 OFFSET 0) ORDER BY stamp DESC, id DESC LIMIT 20$$ AS page_ctrl \gset
 
 -- Clean initial: stored summary and stored Top-N
 SELECT * FROM pg_temp.check_case('initial_agg', :'agg_q', :'agg_ctrl');
@@ -130,21 +130,21 @@ SELECT * FROM pg_temp.check_case('initial_page', :'page_q', :'page_ctrl', true);
 INSERT INTO spc_ports VALUES (0, 200, NULL);
 SELECT * FROM pg_temp.check_case('add_dirty_agg', :'agg_q', :'agg_ctrl', false, true);
 SELECT * FROM pg_temp.check_case('add_dirty_page', :'page_q', :'page_ctrl', true, true);
-SELECT busy FROM sift.maintain('spc_by_panel') \gset
+SELECT busy FROM sift.maintain('spc_by_board') \gset
 SELECT * FROM pg_temp.check_case('add_clean_agg', :'agg_q', :'agg_ctrl');
 
 -- Pending indirect revoke: falls back to cheaper Sift Aggregate within budget
 UPDATE spc_ports SET tomb = DATE '2010-08-01' WHERE port = 0 AND bank = 0;
 SELECT * FROM pg_temp.check_case('revoke_dirty_agg', :'agg_q', :'agg_ctrl', false, true);
-SELECT busy FROM sift.maintain('spc_by_panel') \gset
+SELECT busy FROM sift.maintain('spc_by_board') \gset
 SELECT * FROM pg_temp.check_case('revoke_clean_agg', :'agg_q', :'agg_ctrl');
 
 -- Pending grant move: falls back to cheaper Sift Aggregate within budget
-UPDATE spc_grants SET bank = 1 WHERE panel = 1 AND bank = 0;
+UPDATE spc_grants SET bank = 1 WHERE board = 1 AND bank = 0;
 SELECT * FROM pg_temp.check_case('move_dirty_agg', :'agg_q', :'agg_ctrl', false, true);
-SELECT busy FROM sift.maintain('spc_by_panel') \gset
+SELECT busy FROM sift.maintain('spc_by_board') \gset
 SELECT * FROM pg_temp.check_case('move_clean_agg', :'agg_q', :'agg_ctrl');
 SELECT * FROM pg_temp.check_case('move_clean_page', :'page_q', :'page_ctrl', true);
 
-DROP VIEW spc_panel_ports;
+DROP VIEW spc_board_ports;
 DROP TABLE spc_samples, spc_grants, spc_ports;

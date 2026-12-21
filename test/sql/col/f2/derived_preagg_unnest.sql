@@ -7,7 +7,7 @@ SET max_parallel_workers_per_gather = 0;
 
 CREATE TABLE events (id int, vendor int, metrics jsonb, items jsonb);
 INSERT INTO events
-SELECT i, i % 4, jsonb_build_object('amount', i % 10, 'rating', i % 5),
+SELECT i, i % 4, jsonb_build_object('amount', i % 10, 'val', i % 5),
        jsonb_build_array(jsonb_build_object('kind', 'item', 'score', i % 10))
 FROM generate_series(1, 16000) i;
 CREATE INDEX events_base ON events USING sift_col (id, vendor, metrics, items)

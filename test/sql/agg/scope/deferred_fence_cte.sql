@@ -69,7 +69,7 @@ parsed_metrics AS (
   SELECT bperiod, k, CAST(v AS float8) AS val
   FROM base_facts JOIN LATERAL jsonb_each_text(metrics) r(k, v) ON true
 ),
-ratings AS (
+vals AS (
   SELECT ad.period AS bperiod, coalesce(a.k, 'overall') AS k, round(a.score::numeric, 6) AS score
   FROM all_dates ad LEFT JOIN (
     SELECT k, bperiod, avg(val) AS score FROM parsed_metrics GROUP BY k, bperiod
@@ -81,7 +81,7 @@ items AS (
   GROUP BY bperiod, k
 )
 SELECT coalesce(r.bperiod, i.bperiod) AS bperiod, coalesce(r.k, i.k) AS k, r.score, i.item_sum
-FROM ratings r FULL JOIN items i ON r.bperiod = i.bperiod AND r.k = i.k
+FROM vals r FULL JOIN items i ON r.bperiod = i.bperiod AND r.k = i.k
 ORDER BY 1, 2 NULLS FIRST
 $q$;
 $$;

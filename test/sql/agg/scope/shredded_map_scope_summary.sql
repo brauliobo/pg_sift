@@ -108,7 +108,7 @@ SELECT i, 1 + i % 4, DATE '2025-01-01' + i % 28, 1 + i % 4,
        CASE WHEN i % 5 <> 0 THEN 1 + i % 3 END,
        CASE i % 5 WHEN 0 THEN NULL WHEN 1 THEN 'unknown' WHEN 2 THEN 'en' ELSE 'fr' END,
        jsonb_build_object('score', 5 + i % 6)
-       || CASE WHEN i % 3 = 0 THEN '{}'::jsonb ELSE jsonb_build_object('rating', 4 + i % 7) END
+       || CASE WHEN i % 3 = 0 THEN '{}'::jsonb ELSE jsonb_build_object('val', 4 + i % 7) END
 FROM generate_series(1, 3600) i;
 INSERT INTO events (id, entity_id, ts, lang, metrics) VALUES
     (3701, 6, '2025-01-01', 'low', '{"score":5}'),
@@ -229,10 +229,10 @@ SELECT check_scope($q$
 $q$, 'scan') AS raising_label_refused;
 
 DELETE FROM events WHERE id BETWEEN 1 AND 20 OR (entity_id = 1 AND lang = 'en');
-UPDATE events SET lang = 'unknown', source_id = NULL, metrics = '{"score":9,"rating":4}' WHERE id BETWEEN 21 AND 40;
+UPDATE events SET lang = 'unknown', source_id = NULL, metrics = '{"score":9,"val":4}' WHERE id BETWEEN 21 AND 40;
 INSERT INTO events VALUES
-    (3601, 4, '2025-01-03', 4, 1, NULL, '{"score":5,"rating":8}'),
-    (3602, 5, '2025-01-03', 1, NULL, 'fr', '{"rating":8}');
+    (3601, 4, '2025-01-03', 4, 1, NULL, '{"score":5,"val":8}'),
+    (3602, 5, '2025-01-03', 1, NULL, 'fr', '{"val":8}');
 INSERT INTO members VALUES (4, 1), (5, 1);
 SELECT * FROM pg_temp.check_map_dims('overlay');
 

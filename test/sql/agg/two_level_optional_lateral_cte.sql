@@ -35,7 +35,7 @@ CREATE TABLE facts (
   entity_id int NOT NULL,
   event_date date NOT NULL,
   dim text NOT NULL,
-  rating float8,
+  val float8,
   pad text NOT NULL,
   doc jsonb NOT NULL
 ) WITH (autovacuum_enabled = false);
@@ -54,7 +54,7 @@ SELECT NULL, 'kind_' || k, 'cat_' || c, 'sub_' || s,
        'mcat_' || (c % 6), 'msub_' || (s % 8), repeat('m', 500)
 FROM generate_series(0, 5) k, generate_series(0, 99) c, generate_series(0, 99) s;
 
-INSERT INTO facts (id, entity_id, event_date, dim, rating, pad, doc)
+INSERT INTO facts (id, entity_id, event_date, dim, val, pad, doc)
 SELECT g,
        ((g - 1) % 200) + 1,
        DATE '2025-01-01' + ((g * 7) % 365),
@@ -74,7 +74,7 @@ SELECT g,
 FROM generate_series(1, 20000) g;
 
 CREATE INDEX facts_sift_idx
-  ON facts USING sift_col (entity_id, event_date, id, dim, rating, doc)
+  ON facts USING sift_col (entity_id, event_date, id, dim, val, doc)
 WITH (
   paths = 'doc.lang astext, doc.mapped astext, doc.items[]{cat astext, sub astext, sign astext, score float8}',
   buckets = 'doc.items[].score: [6.0, 8.0]',
@@ -361,7 +361,7 @@ all_dates AS (
   ) gs
 ),
 base_facts AS (
-  SELECT f.id, f.entity_id, f.event_date, f.dim, f.rating, f.doc,
+  SELECT f.id, f.entity_id, f.event_date, f.dim, f.val, f.doc,
          e.kind, e.tag, p.period,
          (date_trunc(%1$L, f.event_date)::date + p.shift)::date AS b_dt
   FROM facts f
@@ -370,7 +370,7 @@ base_facts AS (
   JOIN periods p ON f.event_date BETWEEN p.start_date AND p.end_date
 ),
 cte_a AS (
-  SELECT period, b_dt, dim, round(avg(rating)::numeric, 6) AS avg_r, count(id) AS fact_cnt
+  SELECT period, b_dt, dim, round(avg(val)::numeric, 6) AS avg_r, count(id) AS fact_cnt
   FROM base_facts GROUP BY period, b_dt, dim
 ),
 cte_b AS (
@@ -403,14 +403,14 @@ WITH periods(period, start_date, end_date) AS (VALUES ('current', DATE '2025-01-
 seasons(season) AS (VALUES (1), (2), (3), (4)),
 all_dates AS (SELECT p.period, s.season FROM periods p CROSS JOIN seasons s),
 base_facts AS (
-  SELECT f.id, f.entity_id, f.event_date, f.dim, f.rating, f.doc, e.kind, e.tag, p.period,
+  SELECT f.id, f.entity_id, f.event_date, f.dim, f.val, f.doc, e.kind, e.tag, p.period,
          ((extract(month FROM f.event_date)::int - 1) / 3 + 1) AS season
   FROM facts f
   JOIN entities e ON e.id = f.entity_id
   JOIN entity_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1
   JOIN periods p ON f.event_date BETWEEN p.start_date AND p.end_date
 ),
-cte_a AS (SELECT period, season, dim, round(avg(rating)::numeric, 6) AS avg_r, count(id) AS fact_cnt FROM base_facts GROUP BY period, season, dim),
+cte_a AS (SELECT period, season, dim, round(avg(val)::numeric, 6) AS avg_r, count(id) AS fact_cnt FROM base_facts GROUP BY period, season, dim),
 cte_b AS (SELECT bf.period, bf.season, count(bf.id) FILTER (WHERE it.sign = 'pos') AS pos_cnt FROM base_facts bf CROSS JOIN LATERAL jsonb_to_recordset(bf.doc->'items') AS it(sign text) GROUP BY bf.period, bf.season)
 SELECT ad.period, ad.season, a.dim, a.avg_r, a.fact_cnt, b.pos_cnt
 FROM all_dates ad

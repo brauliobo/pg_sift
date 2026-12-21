@@ -21,21 +21,21 @@ SET synchronize_seqscans = off;
 SET plan_cache_mode = force_generic_plan;
 SET join_collapse_limit = 1;
 
-CREATE TABLE rating_members (id int PRIMARY KEY) WITH (parallel_workers = 0, autovacuum_enabled = false);
-INSERT INTO rating_members VALUES (1);
-CREATE TABLE rating_facts (id int, member_id int, day date, metrics jsonb, padding text STORAGE PLAIN)
+CREATE TABLE val_members (id int PRIMARY KEY) WITH (parallel_workers = 0, autovacuum_enabled = false);
+INSERT INTO val_members VALUES (1);
+CREATE TABLE val_facts (id int, member_id int, day date, metrics jsonb, padding text STORAGE PLAIN)
 WITH (parallel_workers = 2, autovacuum_enabled = false);
-INSERT INTO rating_facts
+INSERT INTO val_facts
 SELECT i, i, date '2025-01-01', jsonb_build_object('overall', 10, 'other', 3), repeat('x', 5000)
 FROM generate_series(1, 702) i;
-CREATE INDEX rating_facts_sift ON rating_facts USING sift_col (id, member_id, day, metrics)
+CREATE INDEX val_facts_sift ON val_facts USING sift_col (id, member_id, day, metrics)
 WITH (key_order = 'member_id, day', paths = 'metrics.* float8');
-ANALYZE rating_facts, rating_members;
+ANALYZE val_facts, val_members;
 
 SELECT $q$
   SELECT p.period, e.key, count(*)
-  FROM rating_facts f
-  JOIN rating_members m ON m.id = f.member_id
+  FROM val_facts f
+  JOIN val_members m ON m.id = f.member_id
   JOIN (VALUES ('cur', daterange('2025-01-01', '2026-01-01')),
                ('prev', daterange('2024-01-01', '2025-01-01'))) p(period, days) ON f.day <@ p.days
   CROSS JOIN LATERAL jsonb_each(f.metrics) e
@@ -53,7 +53,7 @@ BEGIN
                    jsonb_path_exists(j, 'lax $.**."Node Type" ? (@ == "Limit")') THEN 'Sift Aggregate with keyed lookup'
               WHEN jsonb_path_exists(j, 'lax $.**."Custom Plan Provider" ? (@ == "Sift Aggregate")') THEN 'Sift Aggregate'
               WHEN jsonb_path_exists(j, 'lax $.** ? (@."Node Type" == "Hash Join" && @."Parallel Aware" == false
-                 && @.Plans[0]."Relation Name" == "rating_facts" && @.Plans[0]."Parallel Aware" == true)') THEN 'PostgreSQL parallel hash'
+                 && @.Plans[0]."Relation Name" == "val_facts" && @.Plans[0]."Parallel Aware" == true)') THEN 'PostgreSQL parallel hash'
               ELSE 'PostgreSQL plan' END;
 EXCEPTION WHEN OTHERS THEN RETURN 'ERR ' || SQLSTATE || ' ' || SQLERRM;
 END $$;
@@ -64,79 +64,79 @@ RETURNS bool LANGUAGE sql AS $$
          = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN format1 ELSE format2 END
 $$;
 
-CREATE FUNCTION pg_temp.rating_rows(statement text) RETURNS TABLE (period text, key text, n bigint) LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.val_rows(statement text) RETURNS TABLE (period text, key text, n bigint) LANGUAGE plpgsql AS $$
 BEGIN
   RETURN QUERY EXECUTE format('EXECUTE %I', statement);
 END $$;
 
 SET max_parallel_workers_per_gather = 0;
-PREPARE ratings_serial AS :q;
-SELECT pg_temp.plan_matches('ratings_serial', false, 'PostgreSQL plan', 'Sift Aggregate') AS serial_plan;
+PREPARE vals_serial AS :q;
+SELECT pg_temp.plan_matches('vals_serial', false, 'PostgreSQL plan', 'Sift Aggregate') AS serial_plan;
 SELECT runq(:'q', false) = runq(:'q', true) AS serial_clean_parity;
 
 SET max_parallel_workers_per_gather = 2;
 SET sift.enable_agg = off;
-PREPARE ratings_native AS :q;
-SELECT pg_temp.plan_source('ratings_native', false);
+PREPARE vals_native AS :q;
+SELECT pg_temp.plan_source('vals_native', false);
 SET sift.enable_agg = on;
-PREPARE ratings_parallel AS :q;
-SELECT pg_temp.plan_matches('ratings_parallel', false, 'PostgreSQL parallel hash', 'Sift Aggregate') AS parallel_plan,
-       pg_temp.plan_matches('ratings_parallel', true, 'PostgreSQL parallel hash', 'Sift Aggregate') AS parallel_execution;
-SELECT * FROM pg_temp.rating_rows('ratings_parallel') ORDER BY period, key;
+PREPARE vals_parallel AS :q;
+SELECT pg_temp.plan_matches('vals_parallel', false, 'PostgreSQL parallel hash', 'Sift Aggregate') AS parallel_plan,
+       pg_temp.plan_matches('vals_parallel', true, 'PostgreSQL parallel hash', 'Sift Aggregate') AS parallel_execution;
+SELECT * FROM pg_temp.val_rows('vals_parallel') ORDER BY period, key;
 SELECT runq(:'q', false) = runq(:'q', true) AS clean_parity;
 
-DELETE FROM rating_members;
-SELECT pg_temp.plan_matches('ratings_parallel', true, 'PostgreSQL parallel hash', 'Sift Aggregate') AS empty_join_plan;
-SELECT * FROM pg_temp.rating_rows('ratings_parallel') ORDER BY period, key;
+DELETE FROM val_members;
+SELECT pg_temp.plan_matches('vals_parallel', true, 'PostgreSQL parallel hash', 'Sift Aggregate') AS empty_join_plan;
+SELECT * FROM pg_temp.val_rows('vals_parallel') ORDER BY period, key;
 
-SELECT dblink_exec('writer', $$INSERT INTO rating_facts VALUES (703, 1, date '2025-01-01', '{"overall":"10"}', '')$$);
+SELECT dblink_exec('writer', $$INSERT INTO val_facts VALUES (703, 1, date '2025-01-01', '{"overall":"10"}', '')$$);
 SET max_parallel_workers_per_gather = 0;
-SELECT pg_temp.plan_matches('ratings_serial', true, 'PostgreSQL plan', 'PostgreSQL fallback') AS serial_dirty_plan;
+SELECT pg_temp.plan_matches('vals_serial', true, 'PostgreSQL plan', 'PostgreSQL fallback') AS serial_dirty_plan;
 SET max_parallel_workers_per_gather = 2;
-SELECT pg_temp.plan_matches('ratings_parallel', true, 'PostgreSQL parallel hash', 'PostgreSQL fallback') AS parallel_dirty_plan;
+SELECT pg_temp.plan_matches('vals_parallel', true, 'PostgreSQL parallel hash', 'PostgreSQL fallback') AS parallel_dirty_plan;
 LOAD 'auto_explain';
 BEGIN;
 SET LOCAL auto_explain.log_min_duration = 0;
 SET LOCAL auto_explain.log_analyze = off;
-EXECUTE ratings_serial;
+EXECUTE vals_serial;
 ROLLBACK;
 
-INSERT INTO rating_members VALUES (1);
-SELECT * FROM pg_temp.rating_rows('ratings_parallel') ORDER BY period, key;
-DELETE FROM rating_members;
+INSERT INTO val_members VALUES (1);
+SELECT * FROM pg_temp.val_rows('vals_parallel') ORDER BY period, key;
+DELETE FROM val_members;
 
-UPDATE rating_facts SET metrics = '{"overall":"bad"}' WHERE id <> 1;
+UPDATE val_facts SET metrics = '{"overall":"bad"}' WHERE id <> 1;
 SET max_parallel_workers_per_gather = 0;
-SELECT pg_temp.plan_matches('ratings_serial', true, 'PostgreSQL plan', 'PostgreSQL fallback') AS serial_dirty_plan,
+SELECT pg_temp.plan_matches('vals_serial', true, 'PostgreSQL plan', 'PostgreSQL fallback') AS serial_dirty_plan,
        runq(:'q', false) AS postgres;
 
-DELETE FROM rating_facts WHERE id = 1;
-INSERT INTO rating_facts VALUES (704, 1, date '2025-01-01', '{"overall":"bad"}', '');
+DELETE FROM val_facts WHERE id = 1;
+INSERT INTO val_facts VALUES (704, 1, date '2025-01-01', '{"overall":"bad"}', '');
 SET max_parallel_workers_per_gather = 2;
-SELECT left(pg_temp.plan_source('ratings_native', true), 9) AS postgres,
-       pg_temp.plan_source('ratings_parallel', true) = pg_temp.plan_source('ratings_native', true) AS exact_error;
-INSERT INTO rating_members VALUES (1);
-SELECT left(pg_temp.plan_source('ratings_native', true), 9) AS postgres,
-       pg_temp.plan_source('ratings_parallel', true) = pg_temp.plan_source('ratings_native', true) AS exact_error;
+SELECT left(pg_temp.plan_source('vals_native', true), 9) AS postgres,
+       pg_temp.plan_source('vals_parallel', true) = pg_temp.plan_source('vals_native', true) AS exact_error;
+INSERT INTO val_members VALUES (1);
+SELECT left(pg_temp.plan_source('vals_native', true), 9) AS postgres,
+       pg_temp.plan_source('vals_parallel', true) = pg_temp.plan_source('vals_native', true) AS exact_error;
 
-REINDEX INDEX rating_facts_sift;
+REINDEX INDEX val_facts_sift;
 SELECT pushed(:'q') AS dirty_path_pushed;
 
-DEALLOCATE ratings_native;
-DEALLOCATE ratings_serial;
-DEALLOCATE ratings_parallel;
+DEALLOCATE vals_native;
+DEALLOCATE vals_serial;
+DEALLOCATE vals_parallel;
 RESET join_collapse_limit;
 
 SET sift.agg_force = on;
 SET max_parallel_workers_per_gather = 0;
-TRUNCATE rating_facts, rating_members;
-INSERT INTO rating_facts
+TRUNCATE val_facts, val_members;
+INSERT INTO val_facts
 SELECT i, i, date '2025-01-01', '{"overall":0,"negative":-1,"large":1e308}', ''
 FROM generate_series(1, 50) i;
-REINDEX INDEX rating_facts_sift;
-INSERT INTO rating_members VALUES (1), (2);
-ANALYZE rating_facts, rating_members;
-DELETE FROM rating_members;
+REINDEX INDEX val_facts_sift;
+INSERT INTO val_members VALUES (1), (2);
+ANALYZE val_facts, val_members;
+DELETE FROM val_members;
 
 SELECT name, left(runq(statement, false), 9) AS postgres, runq(statement, true) = runq(statement, false) AS same
 FROM (VALUES (1, 'division', $$1.0 / (f.metrics->>'overall')::float8 = 0.5$$),
@@ -145,7 +145,7 @@ FROM (VALUES (1, 'division', $$1.0 / (f.metrics->>'overall')::float8 = 0.5$$),
 CROSS JOIN LATERAL (SELECT replace(:'q', $$CAST((f.metrics ->> 'overall') AS float) = 10$$, filter) AS statement) q
 ORDER BY n;
 
-DROP TABLE rating_facts, rating_members;
+DROP TABLE val_facts, val_members;
 
 RESET enable_nestloop;
 RESET enable_mergejoin;

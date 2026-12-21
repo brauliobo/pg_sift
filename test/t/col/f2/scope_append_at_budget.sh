@@ -22,7 +22,7 @@ CREATE TABLE facts(
   dim_c text,
   dim_d varchar(2),
   null_meas int,
-  ratings jsonb,
+  vals jsonb,
   deleted_at timestamptz
 );
 
@@ -49,7 +49,7 @@ FROM generate_series(1, 16384) i;
 
 VACUUM (FREEZE, ANALYZE) facts, members;
 
-CREATE INDEX facts_col ON facts USING sift_col(id, parent_id, day, dim_a, dim_b, dim_c, dim_d, null_meas, ratings, deleted_at)
+CREATE INDEX facts_col ON facts USING sift_col(id, parent_id, day, dim_a, dim_b, dim_c, dim_d, null_meas, vals, deleted_at)
   WITH (key_order='parent_id,day', time_slice='1 month', track_changes='ctid', preagg='off')
   WHERE deleted_at IS NULL;
 

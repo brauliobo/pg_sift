@@ -1,4 +1,4 @@
--- The choice between the summary and the join across the size of the scope: a key of a few members and a panel of thousands, on facts ordered by member first or by time first, read as one key, as an
+-- The choice between the summary and the join across the size of the scope: a key of a few members and a board of thousands, on facts ordered by member first or by time first, read as one key, as an
 -- array of keys and with a window that cuts months. Each statement returns the rows of the join as written and of the node when it is chosen.
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;

@@ -552,7 +552,7 @@ FROM reg_cases
 WHERE kind = 'NEG_KEEP_CTE'
 ORDER BY label COLLATE "C";
 
--- Neon review regressions (6e07843b62, 76a6c7901f, 6568fe1491) across F2/F1 sift_col & sift_table
+-- Neon regression fixes (6e07843b62, 76a6c7901f, 6568fe1491) across F2/F1 sift_col & sift_table
 CREATE FUNCTION pg_temp.const_one(int) RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT 1; $$;
 CREATE FUNCTION pg_temp.plan_has(q text, pat text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE line text;

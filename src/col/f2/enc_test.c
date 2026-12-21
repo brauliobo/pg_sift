@@ -101,7 +101,7 @@ gen_f8(Gen *g, const char *pat, uint64 *rs)
 			(r % 20 == 7 ? 1.0 / 3.0 : (double) (int64) (rnd(rs) % 100000) / 100.0) : (double) (int64) rnd(rs) / 7.0;
 }
 
-static const char *const words[] = {"alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima", "mike", "november", "oscar", "papa"};
+static const char *const words[] = {"alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "harbor", "india", "juliet", "kilo", "lima", "mike", "november", "oscar", "papa"};
 
 /* String r of a pattern into buf (8 kB); its length */
 static uint32

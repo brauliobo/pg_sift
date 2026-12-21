@@ -128,29 +128,29 @@ DROP INDEX by_team_async;
 
 -- 2. One-hop + two-hop with direct overlap, revocation, and move parity
 SET maintenance_work_mem = '32MB';
-CREATE TABLE grants (panel int NOT NULL, port int, bank int, tomb date);
-CREATE INDEX grants_d ON grants (port, panel) WHERE tomb IS NULL;
-CREATE INDEX grants_g ON grants (bank, panel) WHERE tomb IS NULL;
+CREATE TABLE grants (board int NOT NULL, port int, bank int, tomb date);
+CREATE INDEX grants_d ON grants (port, board) WHERE tomb IS NULL;
+CREATE INDEX grants_g ON grants (bank, board) WHERE tomb IS NULL;
 INSERT INTO grants SELECT k + i * 4, NULL, i, NULL FROM generate_series(0, 31) i CROSS JOIN generate_series(1, 4) k;
 INSERT INTO grants SELECT 1, 0, NULL, NULL;
 CREATE INDEX ports_log ON ports USING sift_col (bank, port) WITH (track_changes = 'ctid');
-CREATE INDEX grants_log ON grants USING sift_col (panel, port, bank) WITH (track_changes = 'ctid');
+CREATE INDEX grants_log ON grants USING sift_col (board, port, bank) WITH (track_changes = 'ctid');
 VACUUM (FREEZE, ANALYZE) ports, grants;
 
 CREATE INDEX by_team ON samples USING sift_scope (port, stamp)
 	WITH (base = 'samples_col', pairs = 'ports(port, bank) using ports_by_bank',
 		dims = 'source', measures = 'amp', refresh = 'manual')
 	WHERE tomb IS NULL;
-CREATE INDEX by_panel ON samples USING sift_scope (port, stamp)
+CREATE INDEX by_board ON samples USING sift_scope (port, stamp)
 	WITH (base = 'samples_col',
-		pairs = 'grants(port, panel) using grants_d | grants(bank, panel) using grants_g via ports(bank, port) using ports_by_bank',
+		pairs = 'grants(port, board) using grants_d | grants(bank, board) using grants_g via ports(bank, port) using ports_by_bank',
 		dims = 'source', measures = 'amp', refresh = 'manual')
 	WHERE tomb IS NULL;
 
-CREATE VIEW panel_ports AS
-	SELECT port, panel FROM grants WHERE tomb IS NULL AND port IS NOT NULL
+CREATE VIEW board_ports AS
+	SELECT port, board FROM grants WHERE tomb IS NULL AND port IS NOT NULL
 	UNION
-	SELECT p.port, a.panel FROM grants a JOIN ports p USING (bank) WHERE a.tomb IS NULL AND p.tomb IS NULL;
+	SELECT p.port, a.board FROM grants a JOIN ports p USING (bank) WHERE a.tomb IS NULL AND p.tomb IS NULL;
 
 CREATE TEMP TABLE obs (stage text, target text, used_scope bool, diff int, matched bigint);
 CREATE TEMP TABLE ref_trace (stage text, target text, mode text, full_builds bigint);
@@ -163,12 +163,12 @@ DECLARE
 	delta int;
 	n bigint;
 BEGIN
-	FOREACH target IN ARRAY ARRAY['by_team', 'by_panel', 'overlap'] LOOP
+	FOREACH target IN ARRAY ARRAY['by_team', 'by_board', 'overlap'] LOOP
 		q := 'SELECT source, count(*) n, sum(amp) FROM samples WHERE tomb IS NULL AND port IN (' ||
 			CASE target
 				WHEN 'by_team' THEN 'SELECT port FROM ports WHERE bank = 0 AND tomb IS NULL'
-				WHEN 'by_panel' THEN 'SELECT port FROM panel_ports WHERE panel = 1'
-				ELSE 'SELECT port FROM panel_ports WHERE panel IN (1, 2)'
+				WHEN 'by_board' THEN 'SELECT port FROM board_ports WHERE board = 1'
+				ELSE 'SELECT port FROM board_ports WHERE board IN (1, 2)'
 			END || ') GROUP BY source';
 		SET LOCAL sift.enable_agg = off;
 		SET LOCAL sift.enable_scan = off;
@@ -191,7 +191,7 @@ CREATE FUNCTION pg_temp.do_refresh(stage text) RETURNS void LANGUAGE plpgsql AS 
 DECLARE
 	idx regclass;
 BEGIN
-	FOREACH idx IN ARRAY ARRAY['by_team'::regclass, 'by_panel'::regclass] LOOP
+	FOREACH idx IN ARRAY ARRAY['by_team'::regclass, 'by_board'::regclass] LOOP
 		PERFORM sift._test_f2_scope_build_stats(true);
 		PERFORM sift.maintain(idx);
 		INSERT INTO ref_trace
@@ -210,7 +210,7 @@ UPDATE ports SET tomb = DATE '2010-08-01' WHERE port = 0 AND bank = 0;
 SELECT pg_temp.check_delta('revoke_dirty') AS _ \gset
 SELECT pg_temp.do_refresh('revoke') AS _ \gset
 SELECT pg_temp.check_delta('revoke_clean') AS _ \gset
-UPDATE grants SET bank = 1 WHERE panel = 1 AND bank = 0;
+UPDATE grants SET bank = 1 WHERE board = 1 AND bank = 0;
 SELECT pg_temp.check_delta('move_dirty') AS _ \gset
 SELECT pg_temp.do_refresh('move') AS _ \gset
 SELECT pg_temp.check_delta('move_clean') AS _ \gset
@@ -219,8 +219,8 @@ SELECT 'delta_parity',
 	count(*) = 21 AS all_obs,
 	bool_and(diff = 0 AND matched > 0) AS exact_parity,
 	bool_and(used_scope OR target = 'overlap') AS single_key_uses_scope,
-	(SELECT matched FROM obs WHERE stage = 'revoke_clean' AND target = 'by_panel') =
-		(SELECT matched FROM obs WHERE stage = 'add_clean' AND target = 'by_panel') AS direct_grant_survives_revoke,
+	(SELECT matched FROM obs WHERE stage = 'revoke_clean' AND target = 'by_board') =
+		(SELECT matched FROM obs WHERE stage = 'add_clean' AND target = 'by_board') AS direct_grant_survives_revoke,
 	(SELECT matched FROM obs WHERE stage = 'move_clean' AND target = 'overlap') >
 		(SELECT matched FROM obs WHERE stage = 'revoke_clean' AND target = 'overlap') AS move_expands_overlap
 FROM obs;
@@ -233,7 +233,7 @@ SELECT 'delta_refresh_reuse',
 FROM ref_trace;
 
 DROP TABLE obs, ref_trace;
-DROP VIEW panel_ports;
+DROP VIEW board_ports;
 DROP TABLE samples, grants, ports;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

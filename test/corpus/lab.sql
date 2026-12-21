@@ -218,7 +218,7 @@ insert into scope_home values (1, 3), (2, 5), (3, null);
 -- row level security with a column no index holds (rls_items, read as the role corpus_rls), and the types of a dictionary or a wide value (typed)
 create table docs (id int primary key, tenant_id int not null, dim_a_id int not null, body text not null, created_at date not null);
 insert into docs select g, 1 + g % 50, 1 + (g * 7) % :n_entities,
-       (array['cable','wire','plug','adapter','switch','panel','socket','fuse'])[1 + (g * 3) % 8] || ' ' || (array['cable','wire','plug','adapter','switch','panel','socket','fuse'])[1 + (g * 5 + 1) % 8]
+       (array['cable','wire','plug','adapter','switch','board','socket','fuse'])[1 + (g * 3) % 8] || ' ' || (array['cable','wire','plug','adapter','switch','board','socket','fuse'])[1 + (g * 5 + 1) % 8]
        || ' ' || (array['relay','cord','clamp','bolt','valve'])[1 + (g * 7) % 5], date '2024-01-01' + (g * 13) % 900
 from generate_series(1, :n_events / 4) g;
 create index docs_bm25 on docs using sift (body);

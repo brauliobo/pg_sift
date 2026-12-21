@@ -16,13 +16,13 @@ DECLARE
 BEGIN
     SET LOCAL sift.agg_force = on;
     CREATE TEMP TABLE sift_res ON COMMIT DROP AS SELECT entity_id, grp, count(e.value::float8) AS c, sum(e.value::float8) AS s
-        FROM samples CROSS JOIN LATERAL jsonb_each_text(ratings) e GROUP BY 1, 2;
+        FROM samples CROSS JOIN LATERAL jsonb_each_text(vals) e GROUP BY 1, 2;
     SET LOCAL sift.agg_force = off;
     SET LOCAL sift.enable_agg = off;
     SET LOCAL sift.enable_col_scan = off;
     SET LOCAL enable_bitmapscan = off;
     CREATE TEMP TABLE pg_res ON COMMIT DROP AS SELECT entity_id, grp, count(e.value::float8) AS c, sum(e.value::float8) AS s
-        FROM samples CROSS JOIN LATERAL jsonb_each_text(ratings) e GROUP BY 1, 2;
+        FROM samples CROSS JOIN LATERAL jsonb_each_text(vals) e GROUP BY 1, 2;
     SELECT count(*) INTO diff FROM ((TABLE sift_res EXCEPT ALL TABLE pg_res) UNION ALL (TABLE pg_res EXCEPT ALL TABLE sift_res)) d;
     DROP TABLE sift_res, pg_res;
     RETURN diff = 0;

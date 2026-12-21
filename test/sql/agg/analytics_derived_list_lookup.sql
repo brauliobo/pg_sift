@@ -123,7 +123,7 @@ CASE WHEN NOT shared THEN 'WHERE mi.cat IS NOT NULL' END);
 $body$;
 
 CREATE FUNCTION pg_temp.rollup(shared boolean DEFAULT false, blended boolean DEFAULT false,
-                               overall_only boolean DEFAULT false, rating_spine boolean DEFAULT false)
+                               overall_only boolean DEFAULT false, val_spine boolean DEFAULT false)
 RETURNS text LANGUAGE sql AS $body$
 SELECT pg_temp.item_ctes(shared) || $query$,
 arms AS (
@@ -171,16 +171,16 @@ CASE WHEN shared THEN 'mapped_items bf' ELSE $source$base_facts bf
   SELECT bperiod, k, CAST(v AS float8) AS val
   FROM base_facts JOIN LATERAL jsonb_each_text(metrics) r(k, v) ON true
 )
-$metrics$ || CASE WHEN rating_spine THEN $spine$
-, ratings AS (
+$metrics$ || CASE WHEN val_spine THEN $spine$
+, vals AS (
   SELECT coalesce(a.k, 'overall') AS k, ad.period AS bperiod, a.score
   FROM all_dates ad LEFT JOIN (
     SELECT k, bperiod, avg(val) AS score FROM parsed_metrics GROUP BY k, bperiod
   ) a ON ad.period = a.bperiod
 )
-$spine$ ELSE $ratings$
-, ratings AS (SELECT bperiod, k, sum(val) AS score FROM parsed_metrics GROUP BY 1, 2)
-$ratings$ END || ', rollup AS (' ELSE '' END || $query$
+$spine$ ELSE $vals$
+, vals AS (SELECT bperiod, k, sum(val) AS score FROM parsed_metrics GROUP BY 1, 2)
+$vals$ END || ', rollup AS (' ELSE '' END || $query$
 SELECT coalesce(a.cat, 'overall') AS cat, a.sub, ad.period,
        round(avg(a.score)::numeric, 6) AS avg_s, sum(a.pos_cnt) AS pos_cnt, sum(a.neg_cnt) AS neg_cnt, sum(a.neu_cnt) AS neu_cnt, sum(a.items_cnt) AS items_cnt,
        coalesce(count(DISTINCT a.id), 0) AS c_id, count(DISTINCT a.entity_id) AS c_ent,
@@ -193,8 +193,8 @@ GROUP BY a.cat, a.sub, ad.period
 ORDER BY 1, 2 NULLS FIRST, 3
 $query$ || CASE WHEN blended THEN $blend$
 )
-SELECT a.*, r.k, r.bperiod AS rating_period, r.score AS rating_score
-FROM rollup a FULL JOIN ratings r ON a.period = r.bperiod AND a.cat = r.k
+SELECT a.*, r.k, r.bperiod AS val_period, r.score AS val_score
+FROM rollup a FULL JOIN vals r ON a.period = r.bperiod AND a.cat = r.k
 $blend$ ELSE '' END;
 $body$;
 
@@ -270,7 +270,7 @@ INSERT INTO t_metric_map VALUES ('k', 'mapped');
 
 CREATE FUNCTION pg_temp.full_rollup(monthly boolean, period_union boolean DEFAULT false, flipped boolean DEFAULT false) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
-  q text := pg_temp.rollup(true, true, rating_spine => true);
+  q text := pg_temp.rollup(true, true, val_spine => true);
   month_key text := CASE WHEN monthly THEN ', ad.month' ELSE '' END;
   spine text;
   facts text;
@@ -326,8 +326,8 @@ BEGIN
     GROUP BY cat, sub, period, join_key, avg_s, pos_cnt, neg_cnt, neu_cnt, items_cnt, c_id, c_ent, c_hi, c_lo, c_mid
     ORDER BY sort_key
   ) SELECT a.*, r.k');
-  q := replace(q, 'FROM rollup a FULL JOIN ratings r ON a.period = r.bperiod AND a.cat = r.k',
-                  'FROM finished_items a FULL JOIN ratings r ON a.sort_key = r.join_key');
+  q := replace(q, 'FROM rollup a FULL JOIN vals r ON a.period = r.bperiod AND a.cat = r.k',
+                  'FROM finished_items a FULL JOIN vals r ON a.sort_key = r.join_key');
   IF period_union THEN
     q := replace(q, ', k, CAST(v AS float8)', ', coalesce(m.mapped_key, r.k) AS k, CAST(v AS float8)');
     q := replace(q, 'jsonb_each_text(metrics) r(k, v) ON true',
@@ -338,9 +338,9 @@ BEGIN
         q := replace(q, 'ORDER BY join_key', '');
       END IF;
     END IF;
-    q := replace(q, 'r.score AS rating_score', 'r.score AS rating_score, r.join_key AS rating_key');
-    q := 'SELECT g.*, row_number() OVER (PARTITION BY period ORDER BY sort_key, sub, rating_key)
-          FROM (' || q || ') g ORDER BY period, sort_key, sub, rating_key';
+    q := replace(q, 'r.score AS val_score', 'r.score AS val_score, r.join_key AS val_key');
+    q := 'SELECT g.*, row_number() OVER (PARTITION BY period ORDER BY sort_key, sub, val_key)
+          FROM (' || q || ') g ORDER BY period, sort_key, sub, val_key';
   END IF;
   RETURN q;
 END $$;
@@ -402,9 +402,9 @@ SELECT replace(q, 'SELECT a.*, r.k', format($query$
 )
 SELECT a.*, c.metric_c, r.k$query$, CASE WHEN shared THEN 'base_facts' ELSE 't_order_facts' END) ||
   CASE WHEN shape = 'bushy' THEN ', d.metric_d' ELSE '' END)
-FROM (SELECT replace(pg_temp.full_rollup(false), 'FROM finished_items a FULL JOIN ratings r ON a.sort_key = r.join_key',
+FROM (SELECT replace(pg_temp.full_rollup(false), 'FROM finished_items a FULL JOIN vals r ON a.sort_key = r.join_key',
   'FROM ' || CASE shape
-    WHEN 'explicit' THEN 'finished_items a FULL JOIN ratings r ON a.sort_key = r.join_key
+    WHEN 'explicit' THEN 'finished_items a FULL JOIN vals r ON a.sort_key = r.join_key
       FULL JOIN branch_c c ON coalesce(a.sort_key, r.join_key) = c.merged_key'
     WHEN 'left' THEN format('(%s FULL JOIN %s USING (merged_key)) FULL JOIN branch_c c USING (merged_key)', branch_a, branch_b)
     WHEN 'right' THEN format('%s FULL JOIN (%s FULL JOIN branch_c c USING (merged_key)) USING (merged_key)', branch_a, branch_b)
@@ -416,7 +416,7 @@ FROM (SELECT replace(pg_temp.full_rollup(false), 'FROM finished_items a FULL JOI
   FROM (VALUES (
     'finished_items a(cat, sub, period, join_key, avg_s, pos_cnt, neg_cnt, neu_cnt, items_cnt,
       c_id, c_ent, c_hi, c_lo, c_mid, rounded_score, merged_key)',
-    'ratings r(k, bperiod, score, merged_key)'
+    'vals r(k, bperiod, score, merged_key)'
   )) AS branches(branch_a, branch_b)
 ) roots;
 $body$;
@@ -549,7 +549,7 @@ SELECT pg_temp.check_rollup('membership dimension supplies the scope',
   'AND f.entity_id IN (SELECT entity_id FROM t_group_members WHERE deleted_at IS NULL AND group_id = 10)', ''),
   NULL, inlined_cte => 'dim_scope');
 SELECT pg_temp.check_rollup('shared facts with metrics', pg_temp.rollup(true, true), false, 12, want_metrics => true);
-SELECT pg_temp.check_rollup('shared facts with ratings spine', pg_temp.rollup(true, true, rating_spine => true),
+SELECT pg_temp.check_rollup('shared facts with vals spine', pg_temp.rollup(true, true, val_spine => true),
                             false, 12, want_metrics => true);
 SELECT pg_temp.check_rollup('inner spine', replace(pg_temp.rollup(), 'LEFT JOIN arms', 'JOIN arms'), false);
 ALTER TABLE t_lmap RENAME COLUMN scope_ids TO renamed_scope_ids;
@@ -773,14 +773,14 @@ SELECT n, label, format($query$
   all_dates AS (SELECT column1 AS period FROM periods),
   shared_c AS MATERIALIZED (SELECT id, entity_id, divisor FROM raise_facts),
   arms AS (%s),
-  ratings AS (%s)
-  SELECT a.entity_id, a.cnt, r.k, r.avg_m FROM arms a FULL JOIN ratings r ON a.p = r.bperiod
-$query$, arms, coalesce(ratings, $ratings$
+  vals AS (%s)
+  SELECT a.entity_id, a.cnt, r.k, r.avg_m FROM arms a FULL JOIN vals r ON a.p = r.bperiod
+$query$, arms, coalesce(vals, $vals$
     SELECT coalesce(g.k, 'overall') AS k, ad.period AS bperiod, g.avg_m
     FROM all_dates ad
     LEFT JOIN (SELECT k, 'cur'::text AS bperiod, avg((metrics->>'m')::float8) AS avg_m FROM raise_metrics GROUP BY 1, 2) g
       ON ad.period = g.bperiod
-$ratings$)) AS q
+$vals$)) AS q
 FROM (VALUES
   (1, 'grouped aggregate argument', $$SELECT entity_id, 'cur'::text AS p, sum(1 / divisor) AS cnt FROM shared_c GROUP BY 1
     UNION ALL SELECT NULL::int, 'prev'::text, count(*) FROM shared_c$$, NULL),
@@ -794,7 +794,7 @@ FROM (VALUES
     $$SELECT 'overall'::text AS k, min(k) AS bperiod, avg((metrics->>'m')::float8) AS avg_m FROM raise_metrics$$),
   (6, 'raising UNION ALL sibling', $$SELECT entity_id, 'cur'::text AS p, count(*) AS cnt FROM shared_c GROUP BY 1
     UNION ALL SELECT NULL::int, 'prev'::text, sum(1 / divisor) FROM raise_other$$, NULL)
-) AS cases(n, label, arms, ratings)
+) AS cases(n, label, arms, vals)
 UNION ALL
 SELECT 7, 'where_raises float aggregate result', $query$
   WITH shared_c AS MATERIALIZED (SELECT id, entity_id, score FROM raise_facts WHERE tag::int > 0)
@@ -847,14 +847,14 @@ SELECT 'F1' AS format, label, pg_temp.query_state(q, false) AS postgres, pg_temp
 FROM dual_raising_cases ORDER BY n;
 ROLLBACK;
 
-SELECT replace(replace(pg_temp.rollup(true, true, rating_spine => true), 'k, CAST(v AS float8)',
+SELECT replace(replace(pg_temp.rollup(true, true, val_spine => true), 'k, CAST(v AS float8)',
   '''k''::text AS k, CAST(metrics ->> ''k'' AS float8)'),
   ' JOIN LATERAL jsonb_each_text(metrics) r(k, v) ON true', '') AS fixed_metric \gset
-SELECT pg_temp.check_rollup('fixed metric key with ratings spine', :'fixed_metric', false, 12);
+SELECT pg_temp.check_rollup('fixed metric key with vals spine', :'fixed_metric', false, 12);
 SELECT replace(:'fixed_metric', 'metrics ->> ''k''',
   $$(metrics || '{"k":"invalid"}'::jsonb) ->> 'k'$$) AS bad_metric \gset
 SELECT pg_temp.query_state(:'bad_metric', false) AS postgres, pg_temp.query_state(:'bad_metric', true) AS sift;
-SELECT pg_temp.check_rollup('empty ratings spine with invalid metric',
+SELECT pg_temp.check_rollup('empty vals spine with invalid metric',
   replace(:'bad_metric', 'FROM all_dates ad LEFT JOIN (',
           'FROM (SELECT period FROM all_dates WHERE false) ad LEFT JOIN ('),
   true, min_loops => 0);
