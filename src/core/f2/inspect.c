@@ -9,6 +9,7 @@
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/del/pend.h"
+#include "col/f2/f2.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
@@ -388,7 +389,9 @@ partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftP
 		has_l0 |= pd[p].level == 0;
 	if (!due_ranked(t, has_l0 ? DUE_L0_COMPACT : DUE_MERGE))
 	{
-		(void) sift_compact_plan_chained(pd, np, UINT64_MAX, PG_INT64_MIN, &(SiftCompactChain) {.l0_crowded = t->l0_crowded}, &ngroups);
+		SiftCompactCut cut = sift_col_is_index(rel) ? sift_f2_rel_cut(sift_f2_rel(rel)) : SIFT_COMPACT_HOT_CUT(PG_INT64_MIN);
+
+		(void) sift_compact_plan_chained_cut(pd, np, UINT64_MAX, &cut, &(SiftCompactChain) {.l0_crowded = t->l0_crowded}, &ngroups);
 		if (ngroups > 0)
 			due_note(t, has_l0 ? DUE_L0_COMPACT : DUE_MERGE);
 	}

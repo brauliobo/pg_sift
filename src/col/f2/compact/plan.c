@@ -85,6 +85,7 @@ typedef struct EpochFilter
 	int			count;
 	const EpochItem *l2;
 	int			nl2;
+	bool		closed;
 } EpochFilter;
 
 static int
@@ -723,7 +724,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	if (!dead_only)
 		all = level == 0 ? (!rewrites && l0_due(count, level_bytes, settled_bytes(parts, nparts, cold), chain != NULL && chain->l0_crowded,
 							chain != NULL ? chain->policy.l0_threshold : 0)) :
-			level == 1 && sift_compact_l1_due((uint32) count);
+			level == 1 && (sift_compact_l1_due((uint32) count) || (ef != NULL && ef->closed));
 	if (dead_only || level == 0)
 		small = 0;
 	for (int j = 0; j < (ef ? ef->count : nparts); j++)
@@ -810,6 +811,16 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 	cap = Max(16, 2 * (maxlevel + 1) + nparts);
 	out = palloc((Size) cap * sizeof(SiftCompactGroup));
 	*ngroups = 0;
+	int64		max_ep = PG_INT64_MIN;
+	bool		has_ep = false;
+
+	if (epoch_mode)
+		for (int i = 0; i < nparts; i++)
+			if (items[i].pure && (!has_ep || items[i].ep > max_ep))
+			{
+				max_ep = items[i].ep;
+				has_ep = true;
+			}
 	for (int start = 0, end; epoch_mode && start < nparts; start = end)
 	{
 		end = epoch_end(items, nparts, start);
@@ -823,7 +834,7 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 			while (last < end && items[last].level == items[first].level)
 				last++;
 			if (items[first].level > 0)
-				buckets[nbuckets++] = (EpochFilter) {pe, items + first, last - first, items + l2, end - l2};
+				buckets[nbuckets++] = (EpochFilter) {pe, items + first, last - first, items + l2, end - l2, has_ep && items[first].pure && items[first].ep < max_ep};
 		}
 	}
 	for (int tier = 0; tier < 2 * (maxlevel + 1); tier++)
