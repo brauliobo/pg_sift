@@ -400,6 +400,12 @@ extern int	sift_sbld_node_arrival_cmp(const void *a, const void *b);
 extern void sift_sbld_l2_from_nodes(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1_sec, const SiftScopeSection *nodes, uint32 n);
 /* A run may be cut: the build writes a whole object (no mask of granules, no slices of an object it extends) and may write temporary files */
 extern bool sift_sbld_runs_allowed(const SiftScopeBuild *b);
+/* Pool memory limit under PostgreSQL's temp_file_limit semantics (0 = none, -1 = unlimited, >0 = positive KB limit). */
+static inline uint64
+sift_sbld_temp_pool_limit(uint64 full_limit)
+{
+	return temp_file_limit > 0 ? Min(full_limit, (uint64) BLCKSZ) : full_limit;
+}
 /* Writes the record of each key of the run to the run pool and starts the next run */
 extern void sift_sbld_run_cut(SiftScopeBuild *b);
 /* Between two keys of a granule: cuts the run when its keys still hold more than acc_limit after eviction */

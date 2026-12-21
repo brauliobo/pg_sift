@@ -51,7 +51,7 @@ save_time(TimeRuns *t, SiftScopeMonthTable *months, SiftScopeDayTable *days, boo
 		else
 		{
 			cell.month = months->e[i].month_id;
-			sift_scube_dump(&buf, &months->e[i].cube);
+			sift_scube_write(&buf, &months->e[i].cube);
 		}
 		cell.len = buf.len;
 		sift_scpool_append(&t->cubes, buf.data, cell.len);
@@ -75,7 +75,7 @@ sift_sbld_time_cut(SiftScopeBuild *b, KeyAcc *k, bool finish)
 	if (t->order.n == 0)
 	{
 		sift_scsort_init(&t->order, CurrentMemoryContext, b->pool_budget, sizeof(TimeCell), time_cell_cmp, false);
-		sift_scpool_init(&t->cubes, CurrentMemoryContext, temp_file_limit == 0 ? b->budget : BLCKSZ);
+		sift_scpool_init(&t->cubes, CurrentMemoryContext, sift_sbld_temp_pool_limit(b->budget / 4));
 		sift_scpool_attach_budget(&t->cubes, b->pool_budget);
 	}
 	save_time(t, &k->l2_months, &k->l2_days, false);
@@ -214,7 +214,7 @@ merge_time(TimeOutput *out, SiftScopeShape shape, SiftScopeSection order, SiftSc
 			}
 			else
 			{
-				SIFT_INVARIANT(sift_scube_undump(bytes, cell.len, &part), "scope build: damaged month in time run");
+				SIFT_INVARIANT(sift_scube_read(bytes, cell.len, &part), "scope build: damaged month in time run");
 				sift_scube_merge(&cube, &part, NULL);
 			}
 			sift_scube_free(&part);
@@ -247,7 +247,7 @@ sift_sbld_time_emit(SiftScopeBuild *b, SiftEmitStream *st, KeyAcc *k, SiftKeyRec
 	if (temp_file_limit == 0)
 		t->directory.limit = b->budget;
 	sift_scpool_attach_budget(&t->directory, b->pool_budget);
-	sift_scpool_init(&t->block, CurrentMemoryContext, temp_file_limit == 0 ? b->budget : BLCKSZ);
+	sift_scpool_init(&t->block, CurrentMemoryContext, sift_sbld_temp_pool_limit(b->budget));
 	sift_scpool_attach_budget(&t->block, b->pool_budget);
 	sift_scpool_seal(&t->cubes);
 	rec->root.all_cube_len = write_cube(&out.block, &k->l2_all);
