@@ -260,6 +260,7 @@ extern bool sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const S
 extern bool sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead, double scale);
 extern bool sift_compact_l0_due(int count, uint64 bytes, uint64 settled, bool crowded, int threshold);
 extern uint32 sift_compact_l1_threshold(void);
+extern bool sift_compact_l1_due(uint32 count);
 extern bool sift_compact_light_maybe(const SiftPartitionEntry *e, const SiftCompactCut *cut, bool keep_dead);
 
 extern SiftCompactGroup *sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups);

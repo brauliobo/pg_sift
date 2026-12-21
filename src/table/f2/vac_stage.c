@@ -111,7 +111,7 @@ vac_classify_parts(Relation rel, const SiftPartitionEntry *e, FullTransactionId 
 				page.parts[n++] = *d;
 			else
 			{
-				runs->maintenance |= d->level == SIFT_MAX_PART_LEVEL || (d->flags & SIFT_PART_FLAG_UNFROZEN) || d->dv_blk != InvalidBlockNumber;
+				runs->maintenance |= d->level > 0 || (d->flags & SIFT_PART_FLAG_UNFROZEN) || d->dv_blk != InvalidBlockNumber;
 				sift_spool_write(keep, d, sizeof(*d));
 			}
 		}
@@ -160,7 +160,7 @@ keep_parts(SiftCompactBatch *b, SiftSpool *keep, FullTransactionId raw_oldest)
 		}
 		if (sift_part_try_seal(b->rel, b->entry->part_id, &d, &hc))
 			b->changed = true;
-		b->plan_rewrites |= d.level == SIFT_MAX_PART_LEVEL || (d.flags & SIFT_PART_FLAG_UNFROZEN);
+		b->plan_rewrites |= d.level > 0 || (d.flags & SIFT_PART_FLAG_UNFROZEN);
 		sift_manifest_batch_put(b->list, &d);
 		MemoryContextReset(cx);
 	}
