@@ -543,6 +543,7 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	int64		reusable_bytes = (int64) st.reusable_blocks * BLCKSZ;
 	int64		free_bytes = (int64) (st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks) * BLCKSZ;
 	const char *shrink_blocked_by = sift_api_shrink_blocked_by(sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks));
+	bool		busy = sift_f2_maintenance_busy(index);
 	static const char *const names[] = {
 		[SIFT_DERIVED_BUILDING] = "building", [SIFT_DERIVED_READY] = "ready",
 		[SIFT_DERIVED_DETACHED] = "detached", [SIFT_DERIVED_STALE] = "stale"
@@ -566,7 +567,8 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	else
 	{
 		put_text(row, ST_STATE, meta.failures_consec > 0 &&
-			(ctx.state == SIFT_DERIVED_READY || ctx.state == SIFT_DERIVED_BUILDING) ? "failing" : names[ctx.state]);
+			(ctx.state == SIFT_DERIVED_READY || ctx.state == SIFT_DERIVED_BUILDING) ? "failing" :
+			busy && ctx.state == SIFT_DERIVED_READY ? "maintaining" : names[ctx.state]);
 	}
 	put_i64(row, ST_LIVE_ROWS, ctx.live_rows);
 	put_i64(row, ST_DATA_BYTES, ctx.data_bytes);
@@ -579,6 +581,7 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	put_i64(row, ST_DEAD_ROWS, 0);
 	if (ctx.dirty.dirty_known)
 		put_i64(row, ST_DIRTY_GRANULES, ctx.dirty.dirty_granules);
+	put_bool(row, ST_MAINT_RUNNING, busy);
 	put_i32(row, ST_MAINT_FAILURES, meta.failures_consec);
 	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);
 	put_ts(row, ST_LAST_SHRINK_AT, meta.last_shrink_at);

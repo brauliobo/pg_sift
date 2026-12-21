@@ -716,7 +716,7 @@ f2_worker_state(FunctionCallInfo fcinfo)
 		q.err_detail[0] != '\0' ? q.err_detail : ledger_errmsg;
 	v[0] = Int32GetDatum((int32) count.parts);
 	v[1] = Int32GetDatum((int32) count.slabs);
-	v[2] = BoolGetDatum(q.running);
+	v[2] = BoolGetDatum(q.running || sift_f2_maintenance_busy(index));
 	v[3] = Int32GetDatum((int32) meta.failures_consec);
 	nulls[4] = meta.failures_consec == 0 || meta.maint_failed_at == 0;
 	v[4] = TimestampTzGetDatum(meta.maint_failed_at);

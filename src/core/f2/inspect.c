@@ -106,8 +106,8 @@ sift_f2_inspect_partitions(Relation rel, bool read_lists, SiftF2PartitionFn visi
 	return p.count;
 }
 
-static bool
-maintenance_busy(Relation rel, bool probe)
+bool
+sift_f2_maintenance_busy(Relation rel)
 {
 	LOCKTAG		tag;
 	LOCKTAG		reltag;
@@ -117,18 +117,7 @@ maintenance_busy(Relation rel, bool probe)
 		return true;
 	SET_LOCKTAG_RELATION(reltag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId);
 	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_F2_MAINT_LOCK_BLKNO);
-	if (!probe)
-		return sift_inspect_lock_busy(&reltag, ShareUpdateExclusiveLock) || sift_inspect_lock_busy(&tag, ExclusiveLock);
-	if (LockAcquire(&reltag, ShareUpdateExclusiveLock, false, true) == LOCKACQUIRE_NOT_AVAIL)
-		return true;
-	if (LockAcquire(&tag, ExclusiveLock, false, true) == LOCKACQUIRE_NOT_AVAIL)
-	{
-		LockRelease(&reltag, ShareUpdateExclusiveLock, false);
-		return true;
-	}
-	LockRelease(&tag, ExclusiveLock, false);
-	LockRelease(&reltag, ShareUpdateExclusiveLock, false);
-	return false;
+	return sift_inspect_lock_busy(&reltag, ShareUpdateExclusiveLock) || sift_inspect_lock_busy(&tag, ExclusiveLock);
 }
 
 /* sift_col and sift_table of Format 2.0: the metapage, the allocator and the manifest */
@@ -166,7 +155,7 @@ space_f2(const SiftApiRel *r, SiftApiSpace *s)
 		/* the blocks the lease slot of the file handed out, not the chunk Block 0 gave the slot */
 		s->vblocks_left = (int64) MaxBlockNumber - (int64) Min(used, (uint64) MaxBlockNumber);
 	}
-	sift_inspect_set_busy(s, maintenance_busy(r->rel, false));
+	sift_inspect_set_busy(s, sift_f2_maintenance_busy(r->rel));
 }
 
 /* the bytes of the sections that hold the pre-aggregates of a part of Format 2.0 */
@@ -649,8 +638,16 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 		sift_check_maintain(RelationGetRelid(rel));
 	else
 		sift_inspect_maintain_table_acl(rel);
-	if (maintenance_busy(rel, true) || !ConditionalLockRelationOid(heapoid, ShareUpdateExclusiveLock))
+	if (sift_f2_maintenance_busy(rel) || !ConditionalLockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock))
 	{
+		res->busy = true;
+		res->step = SIFT_MSTEP_BUSY;
+		res->blocks_before = res->blocks_after = RelationGetNumberOfBlocks(rel);
+		return;
+	}
+	if (!ConditionalLockRelationOid(heapoid, ShareUpdateExclusiveLock))
+	{
+		UnlockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
 		res->busy = true;
 		res->step = SIFT_MSTEP_BUSY;
 		res->blocks_before = res->blocks_after = RelationGetNumberOfBlocks(rel);
@@ -680,6 +677,7 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 	}
 	after = f2_shape(rel);
 	UnlockRelationOid(heapoid, ShareUpdateExclusiveLock);
+	UnlockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
 	f2_result(&before, &after, res);
 }
 
