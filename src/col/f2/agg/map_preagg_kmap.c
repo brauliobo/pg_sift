@@ -985,13 +985,32 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		int			span_lo = -1, span_hi = -1, span_leaf = -1;
 		SiftPreaggMonthDaySplit span_split;
 		const bool	unaligned_date_span = map_find_date_span(m, o, &span_lo, &span_hi, &span_leaf, &span_split);
+		bool		skip_month = unaligned_date_span;
+
+		if (skip_month && o->zones != NULL && span_lo >= 0 && span_lo < o->npreds &&
+			o->zones[span_lo] != NULL && !(o->zones[span_lo]->flags & SIFT_ZONE_NONE) &&
+			(o->exceptions == NULL || !o->exceptions[span_lo]))
+		{
+			const int64 gmin = o->zones[span_lo]->min;
+			const int64 gmax = o->zones[span_lo]->max;
+
+			skip_month = false;
+			for (int i = 0; i < span_split.nboundary; i++)
+			{
+				if (gmax >= span_split.boundary[i].lo && gmin <= span_split.boundary[i].hi)
+				{
+					skip_month = true;
+					break;
+				}
+			}
+		}
 
 		if (map_try_combine_month_day(m, o, try_fn, miss_reason, miss_fixable))
 			return true;
 		const uint64 prev_mask = m->stored_rejected_mask | m->part_rejected_mask;
 		const bool	fast_tried = m->bound && m->pb.usable && m->pb.stored != NULL &&
 			!m->pb.stored->rejected &&
-			!(unaligned_date_span && stored_is_month_for_leaf(m, m->pb.stored, span_leaf)) &&
+			!(skip_month && stored_is_month_for_leaf(m, m->pb.stored, span_leaf)) &&
 			sift_agg_map_stored_plan_preds_ok(m, o, m->pb.stored);
 		SiftPreaggStored *const fast_stored = fast_tried ? m->pb.stored : NULL;
 		const int	fast_idx = fast_tried ? m->pb.stored_idx : -1;
@@ -1017,7 +1036,7 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 			bool		incompat = false;
 			const int	cur_idx = idx++;
 			const bool	skip = stored->rejected || (cur_idx < 64 && ((prev_mask >> cur_idx) & 1)) ||
-				(unaligned_date_span && stored_is_month_for_leaf(m, stored, span_leaf)) ||
+				(skip_month && stored_is_month_for_leaf(m, stored, span_leaf)) ||
 				(fast_tried && stored == fast_stored);
 
 			SIFT_WALK_STEP(stored_w);
