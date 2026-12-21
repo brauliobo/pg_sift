@@ -457,13 +457,14 @@ period_rel_ok_lookup(PlannerInfo *root, const RelOptInfo *period_rel, Index fact
 
 static bool
 try_lookup_for_pair(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel,
-					RelOptInfo *out, GroupPathExtraData *extra, Relids rels, Index folded,
+					RelOptInfo *out, GroupPathExtraData *extra, const SiftScopeSemi *semi,
 					RelOptInfo *map_rel, RelOptInfo *period_rel, const int *rtis, int nr, int fi, int pi)
 {
 	RelOptInfo *fact = root->simple_rel_array[rtis[fi]];
 	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,
 		.pairs = root->simple_rel_array[rtis[pi]],
-		.folded = folded,.period_rel = period_rel,.map_rel = map_rel};
+		.folded = semi->folded,.folded_member_att = semi->folded_att,
+		.period_rel = period_rel,.map_rel = map_rel};
 	Relids		lookup_relids = NULL;
 	bool		ok = true;
 
@@ -477,7 +478,7 @@ try_lookup_for_pair(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *in
 		if (li != fi && li != pi)
 			ok = add_lookup_rel(&p, root->simple_rel_array[rtis[li]], map_rel, &lookup_relids);
 	if (!ok || p.nlookup_rels == 0 ||
-		(map_rel != NULL && !lookup_map_isolated(root, map_rel, fact->relid, rels, lookup_relids)) ||
+		(map_rel != NULL && !lookup_map_isolated(root, map_rel, fact->relid, semi->rels, lookup_relids)) ||
 		!fact_joininfo_ok_lookup(root, fact, p.pairs, map_rel, period_rel, lookup_relids))
 		return bms_free(lookup_relids), false;
 	bms_free(lookup_relids);
@@ -489,17 +490,16 @@ try_lookup_for_pair(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *in
 
 bool
 sift_agg_scope_try_deferred_lookup(const SiftScopeOps *scope, PlannerInfo *root,
-								   RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra)
+								   RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra,
+								   const SiftScopeSemi *semi)
 {
-	Relids		rels = bms_intersect(input_rel->relids, root->all_baserels);
-	Index		folded = sift_agg_scope_folded_semi(root, rels);
+	Relids		rels = semi->rels;
 	RelOptInfo *map_rel = NULL;
 	RelOptInfo *period_rel = NULL;
 	int		   *rtis;
 	int			nr = 0,
 				r = -1;
 
-	rels = bms_del_member(bms_copy(rels), folded);
 	if (bms_num_members(rels) < 3)
 		return false;
 	rtis = palloc_array(int, bms_num_members(rels));
@@ -522,7 +522,7 @@ sift_agg_scope_try_deferred_lookup(const SiftScopeOps *scope, PlannerInfo *root,
 		else
 			rtis[nr++] = r;
 	}
-	if (nr < 3 || list_length(root->join_info_list) >= nr + (folded != 0 ? 1 : 0))
+	if (nr < 3 || list_length(root->join_info_list) >= nr + (semi->folded != 0 ? 1 : 0))
 		return false;
 	for (int fi = 0; fi < nr; fi++)
 	{
@@ -533,7 +533,7 @@ sift_agg_scope_try_deferred_lookup(const SiftScopeOps *scope, PlannerInfo *root,
 		if (map_rel != NULL && !bms_is_member(fact->relid, map_rel->lateral_relids))
 			continue;
 		for (int pi = 0; pi < nr; pi++)
-			if (try_lookup_for_pair(scope, root, input_rel, out, extra, rels, folded, map_rel, period_rel, rtis, nr, fi, pi))
+			if (try_lookup_for_pair(scope, root, input_rel, out, extra, semi, map_rel, period_rel, rtis, nr, fi, pi))
 				return true;
 	}
 	return false;

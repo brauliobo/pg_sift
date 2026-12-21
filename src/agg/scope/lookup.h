@@ -64,10 +64,12 @@ typedef struct ScopeLookupRel
 } ScopeLookupRel;
 
 struct SiftScopeOps;
+struct SiftScopeSemi;
 struct ScopePlan;
 
 extern bool sift_agg_scope_try_deferred_lookup(const struct SiftScopeOps *scope, PlannerInfo *root,
-											   RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
+											   RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra,
+											   const struct SiftScopeSemi *semi);
 extern bool sift_agg_scope_compile_lookup_group(struct ScopePlan *p, Node *g, int *slot_out);
 extern int	sift_agg_scope_lookup_out_col(const struct ScopePlan *p, const Node *n);
 extern bool sift_agg_scope_add_lookup_out_exprs(struct ScopePlan *p, RelOptInfo *out, GroupPathExtraData *extra);
