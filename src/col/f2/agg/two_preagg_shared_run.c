@@ -634,8 +634,8 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 		 qual_range_days_via_bounds(heap, index, specs[0]->indexqual, INDEX_VAR, &full_days, &window_days, &span_days)) &&
 		span_days > 0.0)
 	{
-		month_share = Min(full_days / span_days, 1.0);
 		range_share = Min(window_days / span_days, 1.0);
+		month_share = full_days > 0.0 ? Min(full_days / span_days, 1.0) : range_share;
 	}
 
 	for (int i = 0; i < nspecs; i++)
@@ -658,7 +658,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 
 	if (n_unserved > 0)
 		streamed = Max(streamed, (double) n_unserved / (double) nspecs);
-	if (window_days > 0.0 && full_days < window_days)
+	if (full_days > 0.0 && window_days > 0.0 && full_days < window_days)
 		streamed = Max(streamed, 1.0 - full_days / window_days);
 	stream_cost = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0) *
 		(0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
