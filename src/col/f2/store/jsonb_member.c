@@ -510,9 +510,6 @@ l0_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartitionEntry 
 	Size		rb_bytes;
 	bool		exact = true;
 
-	/* Href L0 slabs have no stored path masks; defer exact checks to execution. */
-	if (sift_l0_slab_is_href(rel, e->part_id, l0_head))
-		return false;
 	want = palloc0(ncols * sizeof(bool));
 	for (int leaf = bms_next_member(paths, -1); leaf >= 0; leaf = bms_next_member(paths, leaf))
 	{
