@@ -7,7 +7,7 @@ $(addprefix $(OUT)/src/col/f2/preagg/,$(PREAGG_SRCS:.c=.o)): CFLAGS += -Dpalloc=
 # the host layer of the SQLite and MariaDB ports: its own host.h, not the one of the extension
 HOSTSRC = $(SRC)/../sqlite/host/regex.c $(SRC)/../sqlite/host/regex_parse.c $(SRC)/../sqlite/host/regex_exec.c
 TARGETS += $(SRC)/col/f2/cube/dset_filter.c $(SRC)/core/f2/col_delta/col_delta.c $(SRC)/core/f2/col_delta/batch_enc.c
-TARGETS += $(addprefix $(SRC)/col/f2/compact/,epoch.c tiered.c ranges.c)
+TARGETS += $(addprefix $(SRC)/col/f2/compact/,epoch.c tiered.c ranges.c plan_due.c)
 TARGETS += $(SRC)/col/f2/scan/scan.c $(SRC)/col/f2/prune.c $(SRC)/core/f2/manifest/manifest.c
 FAST_CASES = locate delta compact pinned tracked snapshot bucket
 CASES += $(addprefix cases/,$(addsuffix .c,$(FAST_CASES)))
