@@ -61,7 +61,8 @@ CREATE TEMP TABLE steps (
 	saw_publish bool,
 	scan_rows bigint,
 	published bigint,
-	remaining bigint
+	remaining bigint,
+	quanta bigint
 );
 
 CREATE FUNCTION pg_temp.probe(n int, q text) RETURNS void LANGUAGE plpgsql AS $$
@@ -69,8 +70,12 @@ DECLARE
 	m record;
 	u record;
 	plan jsonb;
+	quanta bigint;
 BEGIN
+	PERFORM sift._test_mem_highwater(true);
 	SELECT * INTO m FROM sift.maintain('by_team_async');
+	SELECT coalesce((SELECT max(begins) FROM sift._test_mem_highwater(false)
+		WHERE scope = 'scope_refresh' AND begins > 0), 0) INTO quanta;
 	SELECT
 		coalesce(bool_or(phase_id = 'checkpoint'), false) AS saw_checkpoint,
 		coalesce(bool_or(phase_id = 'publish'), false) AS saw_publish,
@@ -86,17 +91,19 @@ BEGIN
 		(SELECT count(*) FROM sift.scope_stats('by_team_async')),
 		jsonb_path_exists(plan, 'strict $.** ? (@."Custom Plan Provider" == "Sift Scope Summary")'),
 		(SELECT count(*) FROM ((TABLE observed EXCEPT ALL TABLE oracle) UNION ALL (TABLE oracle EXCEPT ALL TABLE observed)) d),
-		u.saw_checkpoint, u.saw_publish, u.scan_rows, u.published, u.remaining
+		u.saw_checkpoint, u.saw_publish, u.scan_rows, u.published, u.remaining,
+		quanta
 	FROM sift.status('by_team_async') s;
 	DROP TABLE observed;
 END $$;
 
 SELECT format('SELECT pg_temp.probe(%s, %L)', i, :'q') FROM generate_series(1, 5) i ORDER BY i \gexec
 
+-- be5d9a3b09: synchronous maintain loops derived_step until done; observe internal quanta via scope_refresh begins.
 SELECT 'multi_quantum_progress',
 	count(*) = 5 AS ran_all,
 	bool_and(NOT busy AND diff = 0) AS parity_ok,
-	count(*) FILTER (WHERE outcome = 'more') >= 2 AS multi_step,
+	max(quanta) >= 2 AS multi_step,
 	bool_and(
 		CASE WHEN outcome = 'more' THEN
 			state = 'building' AND bytes > 0 AND stats = 0 AND NOT scope_used
