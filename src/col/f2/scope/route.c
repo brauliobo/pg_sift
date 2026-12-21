@@ -525,8 +525,13 @@ route_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanSn
 	return mask_worth(mask);
 }
 
-static SiftScopeRouter *
-build_router(const SiftScopeStorage *storage, int ord, Snapshot snap, RouteMaskFn fn, const void *ask, MemoryContext mcxt)
+typedef void (*ScopeMetaCb)(const SiftScopeStorage *storage, SiftF2Store *store,
+							const SiftPlanSnapshot *plan, const SiftScopeMeta *meta,
+							int ord, Snapshot snap, void *arg);
+
+static void
+with_scope_meta(const SiftScopeStorage *storage, int ord, Snapshot snap,
+				MemoryContext mcxt, const char *ctx_name, ScopeMetaCb cb, void *arg)
 {
 	Relation	rel = storage->base;
 	Relation	summary = storage->summaries;
@@ -535,20 +540,18 @@ build_router(const SiftScopeStorage *storage, int ord, Snapshot snap, RouteMaskF
 				old;
 	const SiftPlanSnapshot *plan;
 	const SiftManifestScopeRef *ref;
-	SiftScopeReadMask mask;
-	SiftScopeRouter *r = NULL;
 	RouteMetaSlot local_slot = {0};
 	RouteMetaSlot *volatile slot = NULL;
 	SiftCachePin *volatile pin = NULL;
 
 	if (sift_f2s_readiness(rel, snap) != SIFT_SCOPE_READY || (summary == rel && !sift_f2s_supported(rel, store, ord)))
-		return NULL;
+		return;
 	if (summary != rel)
 	{
 		sift_horizon_vacuum_read_begin(rel);
 		sift_horizon_vacuum_read_begin(summary);
 	}
-	scratch = sift_mem_allocset_create(mcxt, "sift scope router");
+	scratch = sift_mem_allocset_create(mcxt, ctx_name);
 	old = MemoryContextSwitchTo(scratch);
 	PG_TRY();
 	{
@@ -561,14 +564,8 @@ build_router(const SiftScopeStorage *storage, int ord, Snapshot snap, RouteMaskF
 			slot = route_meta_acquire(summary, ref, &local_slot, &held);
 			pin = held;
 		}
-		if (slot != NULL && sift_f2s_schema_matches(store, &slot->meta) && fn(storage, store, plan, &slot->meta, ord, snap, ask, &mask))
-		{
-			const Size bytes = Max((mask.n + UINT64CONST(63)) / 64, 1) * sizeof(uint64);
-
-			MemoryContextSwitchTo(mcxt);
-			mask.want = memcpy(palloc(bytes), mask.want, bytes);
-			r = router_of(rel, &slot->meta, &mask, plan);
-		}
+		if (slot != NULL && sift_f2s_schema_matches(store, &slot->meta))
+			cb(storage, store, plan, &slot->meta, ord, snap, arg);
 	}
 	PG_FINALLY();
 	{
@@ -582,7 +579,41 @@ build_router(const SiftScopeStorage *storage, int ord, Snapshot snap, RouteMaskF
 		MemoryContextDelete(scratch);
 	}
 	PG_END_TRY();
-	return r;
+}
+
+typedef struct BuildRouterArg
+{
+	RouteMaskFn	fn;
+	const void *ask;
+	MemoryContext mcxt;
+	SiftScopeRouter *r;
+} BuildRouterArg;
+
+static void
+build_router_cb(const SiftScopeStorage *storage, SiftF2Store *store,
+				const SiftPlanSnapshot *plan, const SiftScopeMeta *meta,
+				int ord, Snapshot snap, void *arg)
+{
+	BuildRouterArg *ba = (BuildRouterArg *) arg;
+	SiftScopeReadMask mask;
+
+	if (ba->fn(storage, store, plan, meta, ord, snap, ba->ask, &mask))
+	{
+		const Size bytes = Max((mask.n + UINT64CONST(63)) / 64, 1) * sizeof(uint64);
+
+		MemoryContextSwitchTo(ba->mcxt);
+		mask.want = memcpy(palloc(bytes), mask.want, bytes);
+		ba->r = router_of(storage->base, meta, &mask, plan);
+	}
+}
+
+static SiftScopeRouter *
+build_router(const SiftScopeStorage *storage, int ord, Snapshot snap, RouteMaskFn fn, const void *ask, MemoryContext mcxt)
+{
+	BuildRouterArg ba = {fn, ask, mcxt, NULL};
+
+	with_scope_meta(storage, ord, snap, mcxt, "sift scope router", build_router_cb, &ba);
+	return ba.r;
 }
 
 static bool
@@ -706,21 +737,32 @@ probe_members_with_meta(const SiftScopeStorage *storage, SiftF2Store *store, con
 	return true;
 }
 
+typedef struct ProbeMembersArg
+{
+	const int64 *keys;
+	uint32		nkeys;
+	const int64 *members;
+	uint32		nmembers;
+	bool	   *keep;
+	bool		ok;
+} ProbeMembersArg;
+
+static void
+probe_members_cb(const SiftScopeStorage *storage, SiftF2Store *store,
+				 const SiftPlanSnapshot *plan, const SiftScopeMeta *meta,
+				 int ord, Snapshot snap, void *arg)
+{
+	ProbeMembersArg *pa = (ProbeMembersArg *) arg;
+
+	pa->ok = probe_members_with_meta(storage, store, plan, meta, ord, snap,
+									 pa->keys, pa->nkeys, pa->members, pa->nmembers, pa->keep);
+}
+
 bool
 sift_f2_scope_probe_members(const SiftScopeStorage *storage, int ord, Snapshot snap,
 							const int64 *keys, uint32 nkeys, const int64 *members, uint32 nmembers, bool *keep)
 {
-	Relation	rel = storage->base;
-	Relation	summary = storage->summaries;
-	SiftF2Store *store = sift_f2_store_open(rel);
-	MemoryContext scratch,
-				old;
-	const SiftPlanSnapshot *plan;
-	const SiftManifestScopeRef *ref;
-	RouteMetaSlot local_slot = {0};
-	RouteMetaSlot *volatile slot = NULL;
-	SiftCachePin *volatile pin = NULL;
-	bool		ok = false;
+	ProbeMembersArg pa = {keys, nkeys, members, nmembers, keep, false};
 
 	if (nkeys == 0 || nmembers == 0)
 	{
@@ -728,42 +770,8 @@ sift_f2_scope_probe_members(const SiftScopeStorage *storage, int ord, Snapshot s
 			memset(keep, 0, nmembers * sizeof(bool));
 		return true;
 	}
-	if (sift_f2s_readiness(rel, snap) != SIFT_SCOPE_READY || (summary == rel && !sift_f2s_supported(rel, store, ord)))
-		return false;
-	if (summary != rel)
-	{
-		sift_horizon_vacuum_read_begin(rel);
-		sift_horizon_vacuum_read_begin(summary);
-	}
-	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift scope probe members");
-	old = MemoryContextSwitchTo(scratch);
-	PG_TRY();
-	{
-		plan = sift_plan_cache_get(rel, scratch);
-		ref = sift_scope_storage_ref(storage, plan, ord);
-		if (ref != NULL)
-		{
-			SiftCachePin *held;
-
-			slot = route_meta_acquire(summary, ref, &local_slot, &held);
-			pin = held;
-		}
-		if (slot != NULL && sift_f2s_schema_matches(store, &slot->meta))
-			ok = probe_members_with_meta(storage, store, plan, &slot->meta, ord, snap, keys, nkeys, members, nmembers, keep);
-	}
-	PG_FINALLY();
-	{
-		route_meta_release(slot, pin);
-		if (summary != rel)
-		{
-			sift_horizon_vacuum_read_end(summary);
-			sift_horizon_vacuum_read_end(rel);
-		}
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(scratch);
-	}
-	PG_END_TRY();
-	return ok;
+	with_scope_meta(storage, ord, snap, CurrentMemoryContext, "sift scope probe members", probe_members_cb, &pa);
+	return pa.ok;
 }
 
 SiftScopeRouter *
