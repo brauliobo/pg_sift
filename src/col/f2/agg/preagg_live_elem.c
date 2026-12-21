@@ -26,11 +26,78 @@ typedef struct ElemPatchLeaf
 typedef struct ElemPatchRowCtx
 {
 	const SiftPreaggCubeDesc *cd;
+	const SiftColSchema *schema;
+	int			parent;
 	ElemPatchLeaf *leaves;
 	int			ncols;
 	uint32		elem_count;
 	bool		has_elem;
 } ElemPatchRowCtx;
+
+typedef struct ElemPatchGroupMatchCtx
+{
+	const SiftColSchema *schema;
+	int			parent;
+	bool		matched;
+} ElemPatchGroupMatchCtx;
+
+static int
+elem_cube_parent(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd)
+{
+	int			parent = -1;
+
+	if (o->schema == NULL)
+		return -1;
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		const int	leaf = cd->dim_leaf[d];
+
+		if (leaf < o->schema->ncols && o->schema->cols[leaf].parent >= 0)
+		{
+			Assert(parent < 0 || parent == o->schema->cols[leaf].parent);
+			parent = o->schema->cols[leaf].parent;
+		}
+	}
+	for (int m = 0; m < cd->nmeasures; m++)
+	{
+		const int	leaf = cd->meas_leaf[m];
+
+		if (leaf < o->schema->ncols && o->schema->cols[leaf].parent >= 0)
+		{
+			Assert(parent < 0 || parent == o->schema->cols[leaf].parent);
+			parent = o->schema->cols[leaf].parent;
+		}
+	}
+	return parent;
+}
+
+static void
+elem_patch_group_match_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem,
+						  uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx)
+{
+	ElemPatchGroupMatchCtx *mc = ctx;
+
+	(void) kind;
+	(void) elem_idx;
+	(void) elem_count;
+	(void) cell;
+	if (!is_elem || mc->matched)
+		return;
+	if (leaf_idx < mc->schema->ncols && mc->schema->cols[leaf_idx].parent == mc->parent)
+		mc->matched = true;
+}
+
+bool
+sift_preagg_elem_patch_matches_group(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+									 const SiftColDeltaPatch *p)
+{
+	ElemPatchGroupMatchCtx mc = {.schema = o->schema,.parent = elem_cube_parent(o, cd)};
+
+	if (mc.parent < 0 || p == NULL || (p->flags & SIFT_CDCOL_GROUP_REPLACE) == 0)
+		return false;
+	sift_cdi_walk_group(p, elem_patch_group_match_cb, &mc);
+	return mc.matched;
+}
 
 static void
 elem_patch_leaf_ensure(ElemPatchLeaf *lf, SiftCellKind kind, uint32 need)
@@ -64,6 +131,9 @@ elem_patch_group_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem,
 	lf = &pc->leaves[leaf_idx];
 	if (is_elem)
 	{
+		if (pc->schema == NULL || leaf_idx >= pc->schema->ncols ||
+			pc->schema->cols[leaf_idx].parent != pc->parent)
+			return;
 		pc->has_elem = true;
 		pc->elem_count = elem_count;
 		elem_patch_leaf_ensure(lf, kind, elem_count);
@@ -152,7 +222,8 @@ sift_preagg_elem_live_replay_row(const SiftF2GranOffer *o, const SiftGranuleView
 	const int	ncols = o->part->hdr.ncols;
 	const bool	per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0;
 	ElemPatchLeaf *leaves = palloc0_array(ElemPatchLeaf, ncols);
-	ElemPatchRowCtx pctx = {.cd = cd,.leaves = leaves,.ncols = ncols};
+	const int	target_parent = elem_cube_parent(o, cd);
+	ElemPatchRowCtx pctx = {.cd = cd,.schema = o->schema,.parent = target_parent,.leaves = leaves,.ncols = ncols};
 	SiftColDeltaPatchIter it;
 	ElemPatchFactAcc *rfa = NULL;
 	int			nrfa = 0,
@@ -162,7 +233,7 @@ sift_preagg_elem_live_replay_row(const SiftF2GranOffer *o, const SiftGranuleView
 	sift_col_delta_patches_all(&it, o->patch);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
 	{
-		if (p->row_ordinal != row || (p->flags & SIFT_CDCOL_GROUP_REPLACE) == 0)
+		if (p->row_ordinal != row || !sift_preagg_elem_patch_matches_group(o, cd, p))
 			continue;
 		sift_cdi_walk_group(p, elem_patch_group_cb, &pctx);
 	}
@@ -187,8 +258,11 @@ sift_preagg_elem_live_replay_row(const SiftF2GranOffer *o, const SiftGranuleView
 
 			if (lf->present)
 			{
-				const uint32 idx = lf->cnt == 1 ? 0 : e;
+				const bool	is_elem_leaf = o->schema != NULL && leaf < o->schema->ncols &&
+										   o->schema->cols[leaf].parent == target_parent;
+				const uint32 idx = is_elem_leaf ? e : 0;
 
+				Assert(is_elem_leaf ? lf->cnt == nelem : lf->cnt == 1);
 				isnull = lf->isnull[idx];
 				if (!isnull)
 				{
@@ -264,14 +338,14 @@ sift_preagg_elem_live_replay_row(const SiftF2GranOffer *o, const SiftGranuleView
 				return false;
 			if (mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8)
 			{
-				const uint32 idx = lf->cnt == 1 ? 0 : e;
 				double		fv;
 
+				Assert(lf->cnt == nelem);
 				if (lf->kind != SIFT_CELL_F8)
 					return false;
-				if (lf->isnull[idx])
+				if (lf->isnull[e])
 					continue;
-				fv = lf->f[idx];
+				fv = lf->f[e];
 				sift_preagg_add_f8(pm, fv, true, mk == SIFT_PMEAS_F4);
 				if (cd->bin_meas == m + 1)
 					((SiftPreaggBins *) sift_pag_bins(cd, grp))->n[sift_pag_bin_f8(cd->bin_cut, fv)]++;
@@ -281,14 +355,14 @@ sift_preagg_elem_live_replay_row(const SiftF2GranOffer *o, const SiftGranuleView
 			}
 			else if (mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64)
 			{
-				const uint32 idx = lf->cnt == 1 ? 0 : e;
 				int64		iv;
 
+				Assert(lf->cnt == nelem);
 				if (lf->kind != SIFT_CELL_INT)
 					return false;
-				if (lf->isnull[idx])
+				if (lf->isnull[e])
 					continue;
-				iv = lf->i[idx];
+				iv = lf->i[e];
 				sift_preagg_add_i64(pm, iv);
 				if (mk == SIFT_PMEAS_NUM64)
 				{

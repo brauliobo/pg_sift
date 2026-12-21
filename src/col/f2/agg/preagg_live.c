@@ -726,6 +726,8 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 					continue;
 				if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) != 0)
 				{
+					if (!sift_preagg_elem_patch_matches_group(o, cd, p))
+						continue;
 					patched[p->row_ordinal >> 6] |= UINT64_C(1) << (p->row_ordinal & 63);
 					has_live_patch = true;
 					continue;
