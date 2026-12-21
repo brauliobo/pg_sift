@@ -672,7 +672,7 @@ stored_equiv_rows(const SiftAggSpec *spec, const SiftPreaggCubeDesc *cube,
 static void
 price_matched_cube(Relation index, const PreaggCostMemo *facts, const SiftPreaggIndexSpec *definition,
 				   const SiftPreaggCubeStats *scaled, const SiftAggSpec *spec, double groups, double rows,
-				   double selectivity, bool can_prune, bool hybrid_used, int matched_cube, double residual_frac,
+				   double selectivity, double prune_share, bool hybrid_used, int matched_cube, double residual_frac,
 				   SiftRefusalCandidate *cand, SiftDerivedPreaggCost *cost)
 {
 	const SiftPreaggCubeDesc *cube = &definition->plan.cube[matched_cube];
@@ -715,8 +715,8 @@ price_matched_cube(Relation index, const PreaggCostMemo *facts, const SiftPreagg
 			.has_lookup = spec->ext != NULL,
 			.uncovered_preds = 0
 		};
-		const double fm_bytes = (double) cm->stream_bytes * (can_prune ? selectivity : 1.0) * stored_scale;
-		const double fm_cells = Max((double) cm->cell_count * (can_prune ? selectivity : 1.0) * stored_scale, est_cells);
+		const double fm_bytes = (double) cm->stream_bytes * prune_share * stored_scale;
+		const double fm_cells = Max((double) cm->cell_count * prune_share * stored_scale, est_cells);
 
 		cost->rows = stored_equiv_rows(spec, cube, fm_cells > 0.0 ? fm_cells : groups, fm_bytes,
 									   uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary);
@@ -837,7 +837,8 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 										&hybrid_used, &matched_cube, &residual_frac, NULL);
 	if (facts != NULL)
 		price_matched_cube(index, facts, facts->definition, w.scaled, spec, groups, rows, selectivity,
-						   w.can_prune, hybrid_used, matched_cube, residual_frac, &w.cand, &w.cost);
+						   w.can_prune ? selectivity : 1.0, hybrid_used, matched_cube, residual_frac,
+						   &w.cand, &w.cost);
 	return w.cost;
 }
 
@@ -963,7 +964,7 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 				return w.cost;
 			}
 		}
-		price_matched_cube(index, facts, definition, w.scaled, spec, groups, rows, selectivity, false, false, matched_cube, 0.0, &w.cand, &w.cost);
+		price_matched_cube(index, facts, definition, w.scaled, spec, groups, rows, selectivity, prune_share, false, matched_cube, 0.0, &w.cand, &w.cost);
 		w.cost.coverage = w.cand.coverage = cov_frac;
 	}
 	return w.cost;
