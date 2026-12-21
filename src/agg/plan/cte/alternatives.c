@@ -366,7 +366,7 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 		}
 		else if (alternative_order_ok(w, NULL, &trial) &&
 				 sift_agg_union_scans_safe(trial.stmt, w->union_raising_rels, false) &&
-				 trial.has_agg && !sift_cte_fact_has_competing_index(trial.stmt, orig_parse))
+				 trial.has_agg)
 			return trial.stmt;
 		else
 		{
