@@ -29,6 +29,7 @@
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/pred/pred.h"
 #include "col/f2/scan/bridge_core.h"
+#include "col/f2/scope/route.h"
 #include "col/f2/store/schema.h"
 #include "col/f2/view.h"
 #include "col/f2/store/scan.h"
@@ -421,6 +422,8 @@ granule_wanted(const SiftStorePart *p, uint32 g)
 		(*o->bridge_seen)++;
 	if (!wanted && o->bridge_skipped != NULL)
 		(*o->bridge_skipped)++;
+	if (o->router != NULL && !sift_scope_router_wants(o->router, p->pin->desc.part_gen, g))
+		return false;
 	return wanted && !tid_excludes(p->s, p->has_col_delta, gd->tid_min, gd->tid_max);
 }
 

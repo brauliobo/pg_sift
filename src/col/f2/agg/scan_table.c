@@ -11,6 +11,7 @@
 #include "agg/par/run.h"
 #include "agg/ext.h"
 #include "agg/pipe.h"
+#include "agg/scope/route.h"
 #include "agg/scope/scope.h"
 #include "agg/star/run.h"
 #include "agg/topn/rows.h"
@@ -93,7 +94,7 @@ sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *q
 	s->leaves = sift_f2_agg_scan_leaves(s, &nleaves);
 	*o = (SiftStoreScanOpts) {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.leaves = s->leaves,.nleaves = nleaves,
 		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.dict_leaves = s->rows != NULL || s->members ? table_dict_leaves(s, store->ncols) : NULL,
-		.grans = &s->grans,.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range,.deferred_leaves = true};
+		.router = s->router,.grans = &s->grans,.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range,.deferred_leaves = true};
 	table_merge_ext(s->spec, rel, store, o);
 	table_set_bound(s, o);
 	o->zones = sift_f2_agg_zone_tests(s->spec, rel, star, &o->nzones, s->stats);
@@ -191,7 +192,7 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	SiftAggSpec spec_copy;
 	SiftStoreQuals quals_copy;
 	const SiftStoreQuals *use_quals = scope_table_unit_quals(s, store, quals, &spec_copy, &quals_copy) ? &quals_copy : quals;
-	SiftStoreScanOpts o = {.rel = rel,.store = store,.snap = snap,.preds = use_quals->preds,.npreds = use_quals->npreds,.skip_gens = skip,.nskip_gens = nskip,.row_mask = s->spec->cpu_rows,.grans = &s->grans,
+	SiftStoreScanOpts o = {.rel = rel,.store = store,.snap = snap,.preds = use_quals->preds,.npreds = use_quals->npreds,.skip_gens = skip,.nskip_gens = nskip,.row_mask = s->spec->cpu_rows,.router = s->router,.grans = &s->grans,
 	.tid_range = s->spec->tid_range,.tid_lo = s->spec->tid_lo,.tid_hi = s->spec->tid_hi};
 	bool		reads;
 
@@ -245,7 +246,7 @@ void
 sift_agg_scan_table(const SiftAggSpec *spec, SiftAggGroup *g, Relation rel, const SiftStoreQuals *quals, Snapshot snap, const uint64 *skip, int nskip,
 				   SiftAggScanStats *stats, SiftAggStarRun *star, SiftAggChunkFn next_chunk, void *chunk_arg)
 {
-	AggScan		s = {.spec = spec,.group = g,.stats = stats};
+	AggScan		s = {.spec = spec,.group = g,.stats = stats,.router = sift_agg_scope_router(spec)};
 
 	sift_f2_agg_scan_table_run(&s, rel, quals, snap, skip, nskip, star, next_chunk, chunk_arg);
 }

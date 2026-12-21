@@ -21,6 +21,7 @@
 #include "core/f2/par_part.h"
 
 struct SiftTidBridge;
+struct SiftScopeRouter;
 
 typedef enum SiftDynPredKind
 {
@@ -59,6 +60,7 @@ typedef struct SiftStoreScanOpts
 	int			nskip_gens;
 	const struct SiftScanRowMask *row_mask;
 	const struct SiftTidBridge *bridge;	/* a hybrid scan: the granules it misses are skipped and the rows not in it dropped */
+	const struct SiftScopeRouter *router;	/* a scope route: the parts and granules it misses are skipped */
 	uint64	   *bridge_seen;
 	uint64	   *bridge_skipped;
 	bool		tid_range;		/* a sift_table: the parts and granules with no row on a block of the ctid range [tid_lo, tid_hi) are not read */
