@@ -750,8 +750,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	double		passes = 1, need, agg_rows, held;
 	const double floor_groups = sift_agg_unnest_floor_groups(p, pg_rows),
 				input_rows = p->xseed != NULL && p->xseed->elem.semi ? pg_rows : sift_agg_unnest_rows(p, pg_rows),
-				groups = (p->spec.nkeys == 0 ? 1.0 : floor_groups > 0 ? floor_groups : sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, input_rows)) *
-		Max(p->spec.nsets, 1);
+				groups = p->spec.nkeys == 0 ? Max(p->spec.nsets, 1) : floor_groups > 0 ? floor_groups * Max(p->spec.nsets, 1) :
+		sift_agg_sets_groups(p, group_exprs, input_rows, true);
 	const char *lack = format_lacks(p);
 	const Bitmapset *num_paths = sift_agg_numeric_paths(&p->spec);
 	const int	path_avgs = sift_agg_spec_path_avgs(&p->spec);
@@ -761,7 +761,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		return sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_FORMAT, lack, p->rel->tuples);
 	if (postgres && (p->spec.nparts != 0 || p->text != NULL))
 		return;
-	held = Min(groups, estimate_num_groups(p->root, group_exprs, input_rows, NULL, NULL) * Max(p->spec.nsets, 1));
+	held = Min(groups, sift_agg_sets_groups(p, group_exprs, input_rows, false));
 	if (!sift_agg_gen_fits(&p->spec, held))
 	{
 		sift_agg_arm_refused_rows(SIFT_AGG_ARM_SINGLE, AGG_REFUSE_AGGREGATE, "the states of a generic aggregate for the groups pass the hash memory limit", p->rel->tuples);

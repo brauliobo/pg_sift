@@ -186,11 +186,50 @@ sift_agg_key_top_excess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, doub
 #define SIFT_AGG_LIFT_GROUPS	1000
 
 double
+sift_agg_sets_groups(const AggPlan *p, List *group_exprs, double rows, bool use_card)
+{
+	double		total = 0.0;
+
+	if (p->spec.nsets == 0)
+	{
+		if (p->spec.nkeys == 0)
+			return 1.0;
+		return use_card ? sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, rows) :
+			estimate_num_groups(p->root, group_exprs, rows, NULL, NULL);
+	}
+	for (int s = 0; s < p->spec.nsets; s++)
+	{
+		const uint32 mask = p->spec.set_mask[s];
+		List	   *set_exprs = NIL;
+
+		if (mask == 0)
+		{
+			total += 1.0;
+			continue;
+		}
+		foreach_node(Node, expr, group_exprs)
+		{
+			if (mask & (1U << foreach_current_index(expr)))
+				set_exprs = lappend(set_exprs, expr);
+		}
+		if (set_exprs == NIL)
+			total += 1.0;
+		else
+		{
+			total += use_card ? sift_agg_card_group_estimate(p->root, p->rel, p->index, set_exprs, rows) :
+				estimate_num_groups(p->root, set_exprs, rows, NULL, NULL);
+			list_free(set_exprs);
+		}
+	}
+	return total;
+}
+
+double
 sift_agg_reported_groups(const AggPlan *p, List *group_exprs, double groups)
 {
 	if (p->lift_rows <= 0 || p->spec.nkeys == 0)
 		return groups;
-	return Max(groups, Min(sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, p->lift_rows) * Max(p->spec.nsets, 1), groups + SIFT_AGG_LIFT_GROUPS));
+	return Max(groups, Min(sift_agg_sets_groups(p, group_exprs, p->lift_rows, true), groups + SIFT_AGG_LIFT_GROUPS));
 }
 
 static double

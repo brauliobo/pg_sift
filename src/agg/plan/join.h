@@ -18,6 +18,7 @@ extern Relids sift_agg_plan_base_relids(PlannerInfo *root, RelOptInfo *rel);
 /* The path of a join: child_paths are the plans of the dimensions, whose cost and that of the join come on top of the scan's */
 extern void sift_agg_add_join_path(struct AggPlan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double pg_rows);
 extern double sift_agg_reported_groups(const struct AggPlan *p, List *group_exprs, double groups);
+extern double sift_agg_sets_groups(const struct AggPlan *p, List *group_exprs, double rows, bool use_card);
 
 /* The columns the planners of joins answer for plan.c: false when the expression is not one of theirs */
 extern bool sift_agg_star_column(struct AggPlan *p, const Expr *e, SiftAggCol *out);
