@@ -552,6 +552,28 @@ log_changes(SiftTombLog *log, DropArg *d)
  * age limit when no scope consumer exists, when connected children exist,
  * or when any dependent scope consumer is unfilled.
  */
+static bool
+fold_stamp_horizon(const SiftConnStamp *stamps, int nj, uint64 lineage,
+				   TransactionId *min_xmin, bool *found)
+{
+	for (int j = 0; j < nj; j++)
+	{
+		if (stamps[j].lineage == lineage)
+		{
+			if (!TransactionIdIsNormal(stamps[j].xmin))
+				return false;
+			if (!*found || TransactionIdPrecedes(stamps[j].xmin, *min_xmin))
+			{
+				*min_xmin = stamps[j].xmin;
+				*found = true;
+			}
+		}
+		else if (stamps[j].lineage == 0)
+			return false;
+	}
+	return true;
+}
+
 static TransactionId
 journal_consumer_horizon(Relation index, const SiftTombLog *log, TransactionId frozen)
 {
@@ -602,28 +624,11 @@ journal_consumer_horizon(Relation index, const SiftTombLog *log, TransactionId f
 				list_free(users);
 				return fallback;
 			}
-			for (int j = 0; j < nj; j++)
+			if (!fold_stamp_horizon(stamps, nj, log->keys.lineage, &min_xmin, &found))
 			{
-				if (stamps[j].lineage == log->keys.lineage)
-				{
-					if (!TransactionIdIsNormal(stamps[j].xmin))
-					{
-						index_close(user, AccessShareLock);
-						list_free(users);
-						return fallback;
-					}
-					if (!found || TransactionIdPrecedes(stamps[j].xmin, min_xmin))
-					{
-						min_xmin = stamps[j].xmin;
-						found = true;
-					}
-				}
-				else if (stamps[j].lineage == 0)
-				{
-					index_close(user, AccessShareLock);
-					list_free(users);
-					return fallback;
-				}
+				index_close(user, AccessShareLock);
+				list_free(users);
+				return fallback;
 			}
 		}
 		else if (sift_col_is_index(user) && sift_meta_resolve_major(user) == 1)
@@ -636,28 +641,11 @@ journal_consumer_horizon(Relation index, const SiftTombLog *log, TransactionId f
 				int			nj = sift_scope_njournals(specs->s[s]);
 
 				sift_scope_floor_get(&dir->meta, s, floor);
-				for (int j = 0; j < nj; j++)
+				if (!fold_stamp_horizon(floor, nj, log->keys.lineage, &min_xmin, &found))
 				{
-					if (floor[j].lineage == log->keys.lineage)
-					{
-						if (!TransactionIdIsNormal(floor[j].xmin))
-						{
-							index_close(user, AccessShareLock);
-							list_free(users);
-							return fallback;
-						}
-						if (!found || TransactionIdPrecedes(floor[j].xmin, min_xmin))
-						{
-							min_xmin = floor[j].xmin;
-							found = true;
-						}
-					}
-					else if (floor[j].lineage == 0)
-					{
-						index_close(user, AccessShareLock);
-						list_free(users);
-						return fallback;
-					}
+					index_close(user, AccessShareLock);
+					list_free(users);
+					return fallback;
 				}
 			}
 		}
