@@ -92,6 +92,17 @@ sift_tail_sample(const Tail *t)
 extern bool sift_tail_relist(Relation rel, const SiftPartitionEntry *e, uint64 version);
 extern bool sift_tail_rehome_manifest(Relation rel, BlockNumber lo, const Tail *t);
 extern BlockNumber sift_tail_slab_run_start(Relation rel, BlockNumber high_water);
+#define HEADER_ONLY		MaxBlockNumber	/* a cut that no piece of a stream reaches: the move gives the part a new header and extent list and nothing else */
+
+typedef enum PiecesMove
+{
+	PIECES_MOVED,
+	PIECES_NO_ROOM,				/* the free space below the cut is not in extents that take the pieces */
+	PIECES_SKIPPED				/* the part is busy, gone or not one to move */
+} PiecesMove;
+
+extern PiecesMove sift_f2_tail_move_pieces(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole);
+extern bool sift_f2_tail_rehome_run(Relation rel, bool *lock_skipped);
 extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key, TailResume *resume);
 
 #endif
