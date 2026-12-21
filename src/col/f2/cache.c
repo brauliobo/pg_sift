@@ -69,13 +69,27 @@ unlink_entry(SiftPlanSnapshot *s)
 }
 
 static void
+card_cx_release(MemoryContext card_cx, uint32 *card_refs)
+{
+	if (card_cx == NULL)
+		return;
+	if (card_refs != NULL && --(*card_refs) > 0)
+		return;
+	sift_cache_delete_context(card_cx);
+}
+
+static void
 retire(SiftPlanSnapshot *s)
 {
 	if (s->retired)
 		return;
 	unlink_entry(s);
 	if (s->pins == 0)
+	{
+		if (s->card_refs != NULL)
+			card_cx_release(s->card_cx, s->card_refs);
 		sift_cache_delete_context(s->cx);
+	}
 }
 
 static SiftPlanSnapshot *
@@ -175,7 +189,11 @@ unpin(void *arg)
 	if (--s->pins > 0)
 		return;
 	if (s->retired)
+	{
+		if (s->card_refs != NULL)
+			card_cx_release(s->card_cx, s->card_refs);
 		sift_cache_delete_context(s->cx);
+	}
 	else
 	{
 		s->used = sift_cache_tick();
@@ -254,35 +272,52 @@ partlist_unchanged(const SiftPlanPartList *old_list, const SiftPartitionEntry *o
 			(new_e->flags & ~SIFT_PARTENTRY_HAS_COL_DELTA);
 }
 
-/* Match existing partition lists in `s` against `mr` and reuse unchanged lists. */
+/* Match existing partition lists in `src` against `mr` and reuse unchanged lists.
+ * When `copy` is true (`src` is still pinned), clone the part arrays into the current context. */
 static void
-reuse_lists(const SiftPlanSnapshot *s, const SiftManifestRead *mr, SiftPlanPartList *out, bool *reused)
+reuse_lists(const SiftPlanSnapshot *src, const SiftManifestRead *mr, SiftPlanPartList *out, bool *reused, bool copy)
 {
-	if (s->npartitions == 0)
+	if (src->npartitions == 0)
 		return;
-	if (s->part_id_ht != NULL)
+	if (src->part_id_ht != NULL)
 	{
 		for (int i = 0; i < mr->n; i++)
 		{
-			int			k = part_id_place(s->partitions, s->part_id_ht, s->part_id_mask, mr->entries[i].part_id);
+			int			k = part_id_place(src->partitions, src->part_id_ht, src->part_id_mask, mr->entries[i].part_id);
 
-			if (k >= 0 && partlist_unchanged(&s->partlists[k], &s->partitions[k], &mr->entries[i]))
+			if (k >= 0 && partlist_unchanged(&src->partlists[k], &src->partitions[k], &mr->entries[i]))
 			{
 				reused[k] = true;
-				out[i] = s->partlists[k];
+				out[i] = src->partlists[k];
 				out[i].manifest_gen = mr->entries[i].manifest_gen;
+				if (copy && out[i].parts != NULL && out[i].nparts > 0)
+				{
+					Size		bytes = (Size) out[i].nparts * sizeof(SiftPartDesc);
+					SiftPartDesc *dup = palloc(bytes);
+
+					memcpy(dup, out[i].parts, bytes);
+					out[i].parts = dup;
+				}
 			}
 		}
 		return;
 	}
 	for (int i = 0; i < mr->n; i++)
-		for (int k = 0; k < s->npartitions; k++)
-			if (s->partlists[k].part_id == mr->entries[i].part_id &&
-				partlist_unchanged(&s->partlists[k], &s->partitions[k], &mr->entries[i]))
+		for (int k = 0; k < src->npartitions; k++)
+			if (src->partlists[k].part_id == mr->entries[i].part_id &&
+				partlist_unchanged(&src->partlists[k], &src->partitions[k], &mr->entries[i]))
 			{
 				reused[k] = true;
-				out[i] = s->partlists[k];
+				out[i] = src->partlists[k];
 				out[i].manifest_gen = mr->entries[i].manifest_gen;
+				if (copy && out[i].parts != NULL && out[i].nparts > 0)
+				{
+					Size		bytes = (Size) out[i].nparts * sizeof(SiftPartDesc);
+					SiftPartDesc *dup = palloc(bytes);
+
+					memcpy(dup, out[i].parts, bytes);
+					out[i].parts = dup;
+				}
 				break;
 			}
 }
@@ -316,12 +351,13 @@ part_still_at(const SiftPlanPartList *lists, int npartitions, const SiftPlanCard
 }
 
 static bool
-keep_card_view(SiftPlanSnapshot *s, const SiftShmIndexMeta *meta, const SiftManifestRead *mr, const SiftPlanPartList *lists, const bool *reused)
+keep_card_view(const SiftPlanSnapshot *s, const SiftShmIndexMeta *meta, const SiftManifestRead *mr, const SiftPlanPartList *lists, const bool *reused, uint64 *card_version_out)
 {
 	bool		all_reused = mr->n == s->npartitions;
 	uint64		new_live = meta->total_rows - Min(meta->total_dead, meta->total_rows);
 	uint32		new_nparts = 0;
 
+	*card_version_out = s->card_version;
 	if (!s->card_built)
 		return false;
 	for (int k = 0; k < s->npartitions && all_reused; k++)
@@ -339,7 +375,7 @@ keep_card_view(SiftPlanSnapshot *s, const SiftShmIndexMeta *meta, const SiftMani
 		meta->total_bytes == s->total_bytes)
 	{
 		if (meta->manifest_version >= s->manifest_version)
-			s->card_version += meta->manifest_version - s->manifest_version;
+			*card_version_out += meta->manifest_version - s->manifest_version;
 		return true;
 	}
 	if (meta->manifest_version - s->card_version > SIFT_CARD_VERSION_TOL)
@@ -419,8 +455,9 @@ admit_directory(const SiftManifestRead *mr, int nscopes)
 }
 
 static bool
-load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
+load(SiftPlanSnapshot *s, const SiftPlanSnapshot *prev, Relation rel, const SiftShmIndexMeta *registry)
 {
+	const SiftPlanSnapshot *src = prev != NULL ? prev : s;
 	sift_phase_visit(sift_resource_id(core_cache_snapshot, load_visits, count));
 	SiftShmIndexMeta at = *registry;
 	const SiftShmIndexMeta *meta = &at;
@@ -440,7 +477,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 		mr = read_disk_directory(rel, &at, &scopes, &nscopes);
 
 		{
-			bool	   *reused = palloc0(Max(s->npartitions, 1));
+			bool	   *reused = palloc0(Max(src->npartitions, 1));
 			SiftPlanPartList *lists;
 			SiftPartitionEntry *entries = NULL;
 			SiftManifestScopeRef *kept = NULL;
@@ -452,7 +489,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 			admitted = admit_directory(&mr, nscopes);
 			MemoryContextSwitchTo(s->cx);
 			lists = palloc0(Max(mr.n, 1) * sizeof(SiftPlanPartList));
-			reuse_lists(s, &mr, lists, reused);
+			reuse_lists(src, &mr, lists, reused, prev != NULL);
 			for (int i = 0; i < mr.n; i++)
 			{
 				if (lists[i].parts != NULL)
@@ -475,14 +512,49 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 				memcpy(kept, scopes, (Size) nscopes * sizeof(SiftManifestScopeRef));
 			if (mr.n > PART_ID_HT_MIN_PARTITIONS)
 				part_id_ht = part_id_table(entries, mr.n, &part_id_mask);
-			keep_card = keep_card_view(s, meta, &mr, lists, reused);
-			for (int k = 0; k < s->npartitions; k++)
-				if (!reused[k] && s->partlists[k].parts != NULL)
-					pfree(s->partlists[k].parts);
+			uint64		new_card_version = 0;
+
+			keep_card = keep_card_view(src, meta, &mr, lists, reused, &new_card_version);
+			if (prev == NULL)
+			{
+				for (int k = 0; k < s->npartitions; k++)
+					if (!reused[k] && s->partlists[k].parts != NULL)
+						pfree(s->partlists[k].parts);
+				if (keep_card)
+					s->card_version = new_card_version;
+			}
+			else if (keep_card)
+			{
+				/* Share prev's immutable card_cx via refcount without freeing it on either snapshot's exit. */
+				SiftPlanSnapshot *p = (SiftPlanSnapshot *) prev;
+
+				if (p->card_cx != NULL)
+				{
+					if (p->card_refs == NULL)
+					{
+						p->card_refs = MemoryContextAlloc(p->card_cx, sizeof(uint32));
+						*p->card_refs = 1;
+						sift_cache_adopt_in(p->card_cx, cache_cx);
+					}
+					(*p->card_refs)++;
+				}
+				s->card_view = p->card_view;
+				s->card_cx = p->card_cx;
+				s->card_refs = p->card_refs;
+				s->card_built = p->card_built;
+				s->card_schema_hash = p->card_schema_hash;
+				s->card_version = new_card_version;
+				s->card_live_rows = p->card_live_rows;
+				s->card_nparts = p->card_nparts;
+				s->card_nsampled = p->card_nsampled;
+				if (p->card_nsampled > 0)
+					memcpy(s->card_sampled, p->card_sampled, (Size) p->card_nsampled * sizeof(SiftPlanCardPart));
+			}
 			if (!keep_card)
 			{
-				sift_cache_delete_context(s->card_cx);
+				card_cx_release(s->card_cx, s->card_refs);
 				s->card_cx = NULL;
+				s->card_refs = NULL;
 				s->card_view = NULL;
 				s->card_built = false;
 				s->card_nsampled = 0;
@@ -540,7 +612,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 }
 
 static const SiftPlanSnapshot *
-build(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
+build(SiftPlanSnapshot *s, const SiftPlanSnapshot *prev, Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
 {
 	PlanEntry  *e;
 	bool		cold = s == NULL;
@@ -559,7 +631,7 @@ build(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *meta, MemoryCon
 		sift_cache_adopt_in(s->cx, mcxt);
 		PLAN_STAT(refreshes, 1);
 	}
-	if (!load(s, rel, meta))
+	if (!load(s, prev, rel, meta))
 	{
 		s->retired = true;
 		if (cold)
@@ -731,12 +803,15 @@ sift_plan_cache_get_meta(Relation rel, const SiftShmIndexMeta *meta, MemoryConte
 		return pin(s, mcxt);
 	}
 	sift_cache_stats_note(SIFT_CACHE_CLS_PLAN, false);
+	const SiftPlanSnapshot *prev = NULL;
+
 	if (s != NULL && s->pins != 0)
 	{
+		prev = s;
 		retire(s);
 		s = NULL;
 	}
-	return build(s, rel, meta, mcxt);
+	return build(s, prev, rel, meta, mcxt);
 }
 
 const SiftPlanSnapshot *
