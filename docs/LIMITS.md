@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `b92f3a4457b58ed30fbf131ad4ff6a029c7a0c519631ddff42d2ea64a3c0394e`.
+Schema 1, `be949fbd6a0f4b32c3a36dcab37323026b48961d5fd1a72788e531a90e58e97f`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -1050,7 +1050,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.pair.probe` | `route_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@route_key` | `scope_pair/probe` |
 | `scope.pair.probe` | `route_member.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@route_member` | `scope_pair/probe` |
 | `scope.pair.probe` | `route_ordinal.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@route_ordinal` | `scope_pair/probe` |
-| `scope.pair.probe` | `ent_route_write_pairs.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@sift_ent_route_write_pairs` | `scope_pair/probe` |
+| `scope.pair.probe` | `ent_route_write_pairs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@sift_f2s_pair_pages` | `scope_pair/probe` |
 | `scope.pair.probe` | `scope_member_pairmap.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@sift_scope_member_pairmap` | `scope_pair/probe` |
 | `scope.pair.probe` | `close_pages.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@close_pages` | `scope_pair/probe` |
 | `scope.pair.probe` | `drop_files.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@drop_files` | `scope_pair/probe` |
