@@ -413,11 +413,25 @@ plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchem
 	int			bcol = -1;
 
 	if ((cd->flags & SIFT_PCUBE_KIND) != want_kind || (is_map && cd->ndims < 1))
+	{
+		if (cov_out != NULL)
+			cov_out->refuse = AGG_REFUSE_DERIVED_SHAPE;
 		return false;
+	}
 	if (!sift_agg_map_cube_req_dims_ok(spec, base, schema, first, cd, &dim_direct))
+	{
+		if (cov_out != NULL)
+			cov_out->refuse = AGG_REFUSE_DERIVED_SHAPE;
 		return false;
+	}
 	if (is_map && !plan_cube_cal_aligned(spec, schema, first, cd))
+	{
+		if (cov_out != NULL)
+			cov_out->refuse = AGG_REFUSE_DERIVED_SHAPE;
 		return false;
+	}
+	if (cov_out != NULL)
+		cov_out->refuse = AGG_REFUSE_NO_MATCHING_CUBE;
 	for (int c = 0; c < e->ncols; c++)
 	{
 		if (!((dims >> c) & 1))
@@ -500,7 +514,8 @@ sift_agg_map_preagg_plan_match(const SiftAggSpec *spec, Relation base,
 	int			best = -1;
 	uint8		best_grain = 255;
 	double		best_cost = DBL_MAX;
-	SiftMapCubeCoverage best_cov = {true, true};
+	bool		saw_no_cube = false;
+	SiftMapCubeCoverage best_cov = {true, true, AGG_REFUSE_NONE};
 
 	if (spec == NULL || spec->ext == NULL || definition == NULL || definition->lookup.decl != NULL)
 		return false;
@@ -530,12 +545,15 @@ sift_agg_map_preagg_plan_match(const SiftAggSpec *spec, Relation base,
 	for (int k = 0; k < definition->plan.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &definition->plan.cube[k];
-		SiftMapCubeCoverage cov = {true, true};
+		SiftMapCubeCoverage cov = {true, true, AGG_REFUSE_DERIVED_SHAPE};
 		uint8		grain;
 		double		ccost;
 
 		if (!plan_cube_matches_map(spec, base, schema, first, cd, dims, fonly, nn_col, &cov))
+		{
+			saw_no_cube |= (cov.refuse == AGG_REFUSE_NO_MATCHING_CUBE);
 			continue;
+		}
 		grain = sift_preagg_cube_time_grain(cd, schema);
 		ccost = cube_stats != NULL
 			? sift_preagg_physical_cost(&(SiftPreaggCostInput) {
@@ -554,7 +572,11 @@ sift_agg_map_preagg_plan_match(const SiftAggSpec *spec, Relation base,
 		}
 	}
 	if (best < 0)
+	{
+		if (cov_out != NULL)
+			cov_out->refuse = saw_no_cube ? AGG_REFUSE_NO_MATCHING_CUBE : AGG_REFUSE_DERIVED_SHAPE;
 		return false;
+	}
 	if (matched_cube != NULL)
 		*matched_cube = best;
 	if (cov_out != NULL)

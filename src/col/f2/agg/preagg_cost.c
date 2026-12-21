@@ -793,7 +793,9 @@ prepare_and_match_candidate(Relation heap, Relation index, Relation base, const 
 
 		if (!ok)
 		{
-			sift_agg_arm_candidate_refused("sift_preagg", &w->cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
+			sift_agg_arm_candidate_refused("sift_preagg", &w->cand,
+										   (is_map && map_cov != NULL && map_cov->refuse != AGG_REFUSE_NONE) ? map_cov->refuse : AGG_REFUSE_DERIVED_SHAPE,
+										   RelationGetRelationName(index), true);
 			return NULL;
 		}
 		w->pre_matched = true;
@@ -815,7 +817,9 @@ prepare_and_match_candidate(Relation heap, Relation index, Relation base, const 
 						 facts->has_family_meta ? &facts->family_meta : NULL,
 						 hybrid_used, matched_cube, residual_frac))
 		return facts;
-	sift_agg_arm_candidate_refused("sift_preagg", &w->cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
+	sift_agg_arm_candidate_refused("sift_preagg", &w->cand,
+								   (is_map && map_cov != NULL && map_cov->refuse != AGG_REFUSE_NONE) ? map_cov->refuse : AGG_REFUSE_DERIVED_SHAPE,
+								   RelationGetRelationName(index), true);
 	return NULL;
 }
 
