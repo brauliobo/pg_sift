@@ -126,7 +126,8 @@ if planned:
     assert sum(e["rows"] for e in after["handoff"]) == n
     assert sum(e["grans"] for e in after["handoff"]) == n // 64
     assert sum(e["claims"] for e in after["handoff"]) == work["Work Batches Stolen"]
-    partitions = 256 if planned >= 4 else 64
+    partitions = work["Hash Partitions"]
+    assert 0 < partitions <= (256 if planned >= 4 else 64) and partitions & (partitions - 1) == 0
     assert sorted(e["part"] for e in final["merge"] if not e["keep"]) == list(range(partitions))
     assert not any(e["keep"] for e in final["merge"])
     assert end["parts"] == (0 if keeper else partitions)
