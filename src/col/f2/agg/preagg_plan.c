@@ -24,6 +24,7 @@
 #include "agg/cube.h"
 #include "agg/plan/preagg_am.h"
 #include "agg/plan/rewrite.h"
+#include "agg/unnest/cells_two.h"
 #include "agg/refuse.h"
 #include "agg/settings.h"
 #include "agg/cost/derived_preagg.h"
@@ -729,9 +730,18 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 					{
 						if (lcost < best_lookup_cost)
 						{
+							SiftTwoExtPlan ext = {0};
+							uint32		lookup_dims = 0;
+							int			dead_left = -1,
+										mapped_rcol = -1;
+
 							best_lookup_cost = lcost;
 							spec->derived_list_preagg = ix->indexoid;
 							spec->derived_list_uncovered_share = lshare;
+							spec->derived_dead_left_dim1 = 0;
+							if (sift_agg_two_filter_dims_ok(spec, -1, &ext, &lookup_dims, &dead_left, &mapped_rcol) &&
+								dead_left >= 0)
+								spec->derived_dead_left_dim1 = (int8) (dead_left + 1);
 						}
 						MemoryContextSwitchTo(old_cx);
 						root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, ix->indexoid);

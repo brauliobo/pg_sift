@@ -377,6 +377,7 @@ typedef struct SiftAggSpec
 	int         derived_preagg_cube1;	/* 1-based planner-chosen physical cube ordinal in derived_preagg (0: unspecified) */
 	Oid         derived_list_preagg;
 	double      derived_list_uncovered_share;	/* planner-only: share of base rows/granules not covered by derived_list_preagg */
+	int8        derived_dead_left_dim1;	/* 1-based dead left-join dim index (0: none) */
 	List       *derived_list_veto;	/* (oid, reason) entries for sift_preagg indexes declined by the planner */
 	bool        derived_quals_implied;
 	List	   *gen_written;	/* the planner's: the Aggrefs of genref as the statement writes them, which a reason names (not packed) */
