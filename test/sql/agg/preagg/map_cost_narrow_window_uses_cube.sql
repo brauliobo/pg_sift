@@ -179,3 +179,5 @@ SELECT pg_temp.check_map('cal_full_span_control', 'preagg_month', NULL, '2024-01
 SELECT pg_temp.check_map('cal_2m_month', 'preagg_month', NULL, '2026-08-01', '2026-08-31', '2025-08-01', '2025-08-31');
 SELECT pg_temp.check_map('mid_2m_day', 'preagg_day', NULL, '2026-08-15', '2026-09-14', '2025-08-15', '2025-09-14');
 SELECT pg_temp.check_map('cal_2m_attrs', 'preagg_attrs', 'dim_c', '2026-08-01', '2026-08-31', '2025-08-01', '2025-08-31');
+
+DROP TABLE ents, maps, facts CASCADE;
