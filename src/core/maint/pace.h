@@ -43,13 +43,6 @@ extern bool sift_horizon_ring_record(SiftStandbyHorizon *r, TimestampTz now, Ful
  * The horizon to strip at: the sample of the newest age of at least SIFT_STANDBY_SAFE_LAG_SECS (the oldest one while the ring has not as much history, raw while it has none), never
  * past raw.
  */
-extern FullTransactionId sift_horizon_ring_lagged(const SiftStandbyHorizon *r, TimestampTz now, FullTransactionId raw);
-
-/* Whether the oldest unfrozen id of the table is more than half of autovacuum_freeze_max_age behind next: the ids are then stripped at once */
-extern bool sift_horizon_wraparound_urgent(TransactionId next, TransactionId oldest, int freeze_max_age);
-
-/* The units of SIFT_F2_PACE_UNIT_PAGES that npages more pages complete, acc being the pages charged since the last of them */
-extern uint32 sift_f2_pace_units(uint64 *acc, uint64 npages);
 /* Unified absolute pacing deadline (microseconds) combining WAL reservation and page-delay units. */
 extern uint64 sift_f2_pace_deadline_us(uint64 now_us, uint64 wal_due_us, uint32 units, int delay_ms);
 

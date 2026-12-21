@@ -51,10 +51,6 @@ extern SiftMaintInputs sift_maint_inputs(Relation index, const SiftSegEntry *in,
 extern void sift_maint_replace(Relation index, SiftWriteTarget *wt, const uint64 *old, int nold, const SiftSegEntry *neu, SiftExtent *release,
 							   int nrelease, const char *what, TimestampTz start, int64 docs);
 
-/* The same with nneu replacements (neu[0..nneu)), side by side where the first replaced segment was, in one switch */
-extern void sift_maint_replace_n(Relation index, SiftWriteTarget *wt, const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, SiftExtent *release,
-								 int nrelease, const char *what, TimestampTz start, int64 docs);
-
 extern void sift_maint_replace_partitions(Relation index, const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, SiftExtent *release, int nrelease,
 										 const char *what, TimestampTz start, int64 docs, int part_first, int part_n,
 										 const uint8 (*part_lo)[SIFT_BOUND_BYTES]);

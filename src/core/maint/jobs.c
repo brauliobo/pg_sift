@@ -46,6 +46,12 @@ sift_maint_request_tier(const SiftMaintReq *r)
 	return r->tier == SIFT_MAINT_TIER_DEFAULT ? sift_maint_kind_tier(r->kind) : (SiftPacerTier) r->tier;
 }
 
+static uint32
+sift_maint_kind_urgency(SiftMaintKind kind)
+{
+	return kinds[kind].urgency;
+}
+
 /* P1 scales its urgency by the heat of the relation: (urgency + 1) * (1 + fls(heat + 1)) - 1 */
 uint32
 sift_maint_request_score(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier)
@@ -70,11 +76,6 @@ sift_maint_req_merge(SiftMaintReq *prev, const SiftMaintReq *req)
 	prev->tier = (int) Min(sift_maint_request_tier(prev), sift_maint_request_tier(req));
 }
 
-uint32
-sift_maint_kind_urgency(SiftMaintKind kind)
-{
-	return kinds[kind].urgency;
-}
 
 const char *
 sift_maint_job_name(SiftMaintKind kind, SiftPacerTier tier pg_attribute_unused())

@@ -280,7 +280,7 @@ sift_maint_collect_blockers(Relation rel, Datum *out)
 
 StaticAssertDecl(sizeof(SiftMaintRelObs) == 128, "rel_obs entry is two cache lines");
 
-const char *
+static const char *
 sift_derived_trigger_name(SiftDerivedTrigger trigger)
 {
 	static const char *const names[] = {
@@ -318,7 +318,7 @@ rel_obs_find_locked(SiftMaintShmem *m, Oid db, Oid rel, bool create)
 	return &m->rel_obs[empty];
 }
 
-void
+static void
 sift_maint_obs_note_run(SiftMaintShmem *m, Oid db, Oid rel, uint64 bytes_written, uint64 elapsed_ms,
 						uint64 reused_batches, uint64 rebuilt_batches, SiftDerivedTrigger trigger)
 {
@@ -337,7 +337,7 @@ sift_maint_obs_note_run(SiftMaintShmem *m, Oid db, Oid rel, uint64 bytes_written
 	sift_shm_unlock(&m->lock);
 }
 
-void
+static void
 sift_maint_obs_note_trigger(SiftMaintShmem *m, Oid db, Oid rel, SiftDerivedTrigger trigger)
 {
 	SiftMaintRelObs *e;
@@ -350,7 +350,7 @@ sift_maint_obs_note_trigger(SiftMaintShmem *m, Oid db, Oid rel, SiftDerivedTrigg
 	sift_shm_unlock(&m->lock);
 }
 
-void
+static void
 sift_maint_obs_note_preagg(SiftMaintShmem *m, Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks)
 {
 	SiftMaintRelObs *e;

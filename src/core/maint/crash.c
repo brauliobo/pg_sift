@@ -268,34 +268,46 @@ sift_maint_crash_reap_leftovers(SiftMaintShmem *m, const SiftMaintHost *host)
 	closedir(d);
 }
 
-bool
-sift_maint_crash_quarantine_reason(Oid db, Oid rel, char *buf, size_t sz)
+static uint32
+crash_walk_rel_counts(Oid db, Oid rel, bool clear)
 {
-	char		dirpath[MAXPGPATH];
-	char		prefix[64];
-	DIR		   *d;
+	char		dirpath[MAXPGPATH], prefix[64];
+	DIR		   *d = crash_open_dir(dirpath, sizeof(dirpath));
 	struct dirent *de;
 	size_t		plen;
 	uint32		max_crashes = 0;
 
-	d = crash_open_dir(dirpath, sizeof(dirpath));
 	if (d == NULL)
-		return false;
+		return 0;
 	plen = (size_t) snprintf(prefix, sizeof(prefix), "cnt_%u_%u_", (unsigned) db, (unsigned) rel);
 	while ((de = readdir(d)) != NULL)
 	{
-		unsigned	kind = 0;
-		uint32		c;
-
 		if (strncmp(de->d_name, prefix, plen) != 0)
 			continue;
-		if (sscanf(de->d_name + plen, "%u", &kind) != 1)
-			continue;
-		c = crash_count_read(db, rel, (uint8) kind);
-		if (c > max_crashes)
-			max_crashes = c;
+		if (clear)
+		{
+			char		fpath[MAXPGPATH];
+
+			snprintf(fpath, sizeof(fpath), "%s/%s", dirpath, de->d_name);
+			crash_unlink_file(fpath);
+		}
+		else
+		{
+			unsigned	kind = 0;
+
+			if (sscanf(de->d_name + plen, "%u", &kind) == 1)
+				max_crashes = Max(max_crashes, crash_count_read(db, rel, (uint8) kind));
+		}
 	}
 	closedir(d);
+	return max_crashes;
+}
+
+bool
+sift_maint_crash_quarantine_reason(Oid db, Oid rel, char *buf, size_t sz)
+{
+	uint32		max_crashes = crash_walk_rel_counts(db, rel, false);
+
 	if (max_crashes < SIFT_MAINT_CRASH_LIMIT)
 		return false;
 	snprintf(buf, sz, "maintenance crashed the server %u times", max_crashes);
@@ -305,24 +317,5 @@ sift_maint_crash_quarantine_reason(Oid db, Oid rel, char *buf, size_t sz)
 void
 sift_maint_crash_clear_count(Oid db, Oid rel)
 {
-	char		dirpath[MAXPGPATH];
-	char		prefix[64];
-	DIR		   *d;
-	struct dirent *de;
-	size_t		plen;
-
-	d = crash_open_dir(dirpath, sizeof(dirpath));
-	if (d == NULL)
-		return;
-	plen = (size_t) snprintf(prefix, sizeof(prefix), "cnt_%u_%u_", (unsigned) db, (unsigned) rel);
-	while ((de = readdir(d)) != NULL)
-	{
-		char		fpath[MAXPGPATH];
-
-		if (strncmp(de->d_name, prefix, plen) != 0)
-			continue;
-		snprintf(fpath, sizeof(fpath), "%s/%s", dirpath, de->d_name);
-		crash_unlink_file(fpath);
-	}
-	closedir(d);
+	(void) crash_walk_rel_counts(db, rel, true);
 }

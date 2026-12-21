@@ -588,7 +588,7 @@ sift_derived_base_close(SiftDerivedBase *base, Relation heap)
 	base->rel = NULL;
 }
 
-uint32
+static uint32
 sift_derived_spec_hash(Relation index)
 {
 	StringInfoData spec;

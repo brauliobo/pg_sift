@@ -60,7 +60,7 @@ ring_copy(const SiftStandbyHorizon *r, SiftStandbyHorizon *out)
 	return false;
 }
 
-FullTransactionId
+static FullTransactionId
 sift_horizon_ring_lagged(const SiftStandbyHorizon *r, TimestampTz now, FullTransactionId raw)
 {
 	SiftStandbyHorizon c;
@@ -89,13 +89,13 @@ sift_horizon_ring_lagged(const SiftStandbyHorizon *r, TimestampTz now, FullTrans
 	return FullTransactionIdPrecedes(FullTransactionIdFromU64(h), raw) ? FullTransactionIdFromU64(h) : raw;
 }
 
-bool
+static bool
 sift_horizon_wraparound_urgent(TransactionId next, TransactionId oldest, int freeze_max_age)
 {
 	return TransactionIdIsNormal(oldest) && (uint32) (next - oldest) > (uint32) freeze_max_age / 2;
 }
 
-uint32
+static uint32
 sift_f2_pace_units(uint64 *acc, uint64 npages)
 {
 	uint32		units;

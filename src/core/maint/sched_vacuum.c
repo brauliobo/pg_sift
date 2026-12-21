@@ -27,29 +27,40 @@ static HeldRel rel_held[REL_HELD_MAX];
 static int	n_rel_held;
 
 static void
-rel_hold_release_all_quiet(bool committed)
+rel_hold_release_matching(bool committed, SubTransactionId min_subxid)
 {
 	SiftMaintShmem *m;
+	bool		released = false;
 
 	if (n_rel_held == 0)
 		return;
 	if ((m = sift_maint_table()) == NULL)
 	{
-		n_rel_held = 0;
+		if (min_subxid == InvalidSubTransactionId)
+			n_rel_held = 0;
+		else
+			for (int i = n_rel_held - 1; i >= 0; i--)
+				if (rel_held[i].subxid >= min_subxid)
+					rel_held[i] = rel_held[--n_rel_held];
 		return;
 	}
 	HOLD_INTERRUPTS();
 	SIFT_PG_TRY_QUIET();
 	{
-		while (n_rel_held > 0)
+		for (int i = n_rel_held - 1; i >= 0; i--)
 		{
-			HeldRel		h = rel_held[--n_rel_held];
+			if (min_subxid != InvalidSubTransactionId && rel_held[i].subxid < min_subxid)
+				continue;
+			HeldRel		h = rel_held[i];
 
+			rel_held[i] = rel_held[--n_rel_held];
 			if (committed && h.settled)
 				sift_maint_rel_purge_vacuum(m, h.db, h.rel, h.sweep_seq);
 			sift_maint_rel_release(m, &sift_maint_server_host, h.db, h.rel);
+			released = true;
 		}
-		sift_maint_wake_here();
+		if (released)
+			sift_maint_wake_here();
 	}
 	SIFT_PG_CATCH_QUIET();
 	{
@@ -62,7 +73,7 @@ rel_hold_release_all_quiet(bool committed)
 static void
 rel_hold_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
 {
-	rel_hold_release_all_quiet(false);
+	rel_hold_release_matching(false, InvalidSubTransactionId);
 }
 
 static void
@@ -70,15 +81,12 @@ rel_hold_xact_cb(XactEvent event, void *arg pg_attribute_unused())
 {
 	if (n_rel_held == 0 || (event != XACT_EVENT_COMMIT && event != XACT_EVENT_ABORT && event != XACT_EVENT_PREPARE))
 		return;
-	rel_hold_release_all_quiet(event == XACT_EVENT_COMMIT);
+	rel_hold_release_matching(event == XACT_EVENT_COMMIT, InvalidSubTransactionId);
 }
 
 static void
 rel_hold_subxact_cb(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused())
 {
-	SiftMaintShmem *m;
-	bool		released = false;
-
 	if (n_rel_held == 0 || (event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB))
 		return;
 	if (event == SUBXACT_EVENT_COMMIT_SUB)
@@ -88,34 +96,7 @@ rel_hold_subxact_cb(SubXactEvent event, SubTransactionId mySubid, SubTransaction
 				rel_held[i].subxid = parentSubid;
 		return;
 	}
-	if ((m = sift_maint_table()) == NULL)
-	{
-		for (int i = n_rel_held - 1; i >= 0; i--)
-			if (rel_held[i].subxid >= mySubid)
-				rel_held[i] = rel_held[--n_rel_held];
-		return;
-	}
-	HOLD_INTERRUPTS();
-	SIFT_PG_TRY_QUIET();
-	{
-		for (int i = n_rel_held - 1; i >= 0; i--)
-			if (rel_held[i].subxid >= mySubid)
-			{
-				HeldRel		h = rel_held[i];
-
-				rel_held[i] = rel_held[--n_rel_held];
-				sift_maint_rel_release(m, &sift_maint_server_host, h.db, h.rel);
-				released = true;
-			}
-		if (released)
-			sift_maint_wake_here();
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		FlushErrorState();
-	}
-	SIFT_PG_END_TRY_QUIET();
-	RESUME_INTERRUPTS();
+	rel_hold_release_matching(false, mySubid);
 }
 
 static int

@@ -752,7 +752,6 @@ extern SiftMaintKind sift_maint_kind_of_name(const char *job);
 extern const char *sift_maint_job_name(SiftMaintKind kind, SiftPacerTier tier);
 extern const char *sift_maint_phase_name(SiftMaintPhase phase);
 extern SiftPacerTier sift_maint_kind_tier(SiftMaintKind kind);
-extern uint32 sift_maint_kind_urgency(SiftMaintKind kind);
 /* A request asked again before it is queued (the same transaction): the wake and the urgency of either, at the higher tier of the two */
 extern SiftPacerTier sift_maint_request_tier(const SiftMaintReq *r);
 extern uint32 sift_maint_request_score(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier);
@@ -893,11 +892,6 @@ extern int	sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, Sif
 /* The slots of (db, rel), read under the lock of the queue through its (db, rel) bucket */
 extern SiftMaintRelState sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel);
 extern const char *sift_maint_skip_name(SiftMaintSkip why);
-extern const char *sift_derived_trigger_name(SiftDerivedTrigger trigger);
-extern void sift_maint_obs_note_run(SiftMaintShmem *m, Oid db, Oid rel, uint64 bytes_written, uint64 elapsed_ms,
-									uint64 reused_batches, uint64 rebuilt_batches, SiftDerivedTrigger trigger);
-extern void sift_maint_obs_note_trigger(SiftMaintShmem *m, Oid db, Oid rel, SiftDerivedTrigger trigger);
-extern void sift_maint_obs_note_preagg(SiftMaintShmem *m, Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks);
 extern bool sift_maint_obs_read(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintRelObs *out, TimestampTz *next_run_at);
 extern void sift_maint_rel_obs_note_run(Oid db, Oid rel, uint64 bytes_written, uint64 elapsed_ms,
 										uint64 reused_batches, uint64 rebuilt_batches, SiftDerivedTrigger trigger);

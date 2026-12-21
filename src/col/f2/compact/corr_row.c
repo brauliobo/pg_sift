@@ -26,7 +26,7 @@ corr_kind_supported(SiftCellKind k)
 	return k == SIFT_CELL_INT || k == SIFT_CELL_F8 || k == SIFT_CELL_STR;
 }
 
-bool
+static bool
 sift_corr_row_enabled(Relation rel)
 {
 	SiftColMetaPageData meta;

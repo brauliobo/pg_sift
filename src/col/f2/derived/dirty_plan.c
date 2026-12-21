@@ -932,7 +932,7 @@ sift_derived_split_bisect(SiftPreaggSplitOut *split, int target_ranges)
 	}
 }
 
-void
+static void
 sift_derived_carry_unsettled_part(const SiftDerivedLedger *previous, const SiftDerivedSourcePart *s,
 								  bool by_granule, SiftDerivedBuild *build)
 {

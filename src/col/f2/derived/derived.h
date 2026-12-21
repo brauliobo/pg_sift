@@ -446,7 +446,6 @@ extern Oid sift_derived_partition_base(Oid base, Relation heap);
 extern SiftDerivedBase sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool required, bool building);
 extern void sift_derived_depend(Relation index, Oid old, Relation base);
 extern void sift_derived_base_close(SiftDerivedBase *base, Relation heap);
-extern uint32 sift_derived_spec_hash(Relation index);
 extern SiftDerivedLinkHeader sift_derived_identity(const SiftDerivedBase *base, Relation index);
 extern bool sift_derived_same_base(const SiftDerivedLinkHeader *a, const SiftDerivedLinkHeader *b);
 extern bool sift_derived_ledger_first(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *header,

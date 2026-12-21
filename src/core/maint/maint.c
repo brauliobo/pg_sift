@@ -251,7 +251,7 @@ replace_n(Relation index, SiftWriteTarget *wt, const uint64 *old, int nold, cons
 	sift_log_maint(index, what, start, docs, bytes);
 }
 
-void
+static void
 sift_maint_replace_n(Relation index, SiftWriteTarget *wt, const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, SiftExtent *release, int nrelease,
 					 const char *what, TimestampTz start, int64 docs)
 {
