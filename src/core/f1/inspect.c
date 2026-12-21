@@ -308,7 +308,7 @@ maintain_directory(const SiftApiRel *r, MaintainResult *res, bool force)
 		else
 		{
 			res->promoted = promote_locked(ops, index, true, true);
-			while (ops->merge_next(index, false, SIFT_GOAL_ANY, true, &busy_gen) == SIFT_STEP_DONE)
+			while (ops->merge_next(index, false, SIFT_GOAL_BACKGROUND, true, &busy_gen) == SIFT_STEP_DONE)
 			{
 				res->merged++;
 				CHECK_FOR_INTERRUPTS();

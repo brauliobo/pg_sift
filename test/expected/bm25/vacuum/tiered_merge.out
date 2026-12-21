@@ -186,17 +186,21 @@ FROM vt_on;
 
 COMMIT;
 -- Size-tiered promotion: the large base segment (gen = 1) must not be rewritten
--- to absorb small delta flushes while the delta remains in a lower tier.
+-- to absorb small delta flushes while the delta remains in a lower tier, and
+-- cumulative WAL / generation counts must stay bounded instead of growing quadratically.
 SELECT EXISTS (
            SELECT 1 FROM sift.segments('vt_docs_idx')
            WHERE kind = 'immutable' AND gen = 1
        ) AS base_untouched,
-       m16.imm_segs <= 2 AS segs_bounded
-FROM vt_metrics m16
-WHERE m16.round = 16;
- base_untouched | segs_bounded 
-----------------+--------------
- t              | t
+       m16.imm_segs <= 2 AS segs_bounded,
+       (SELECT sum(vac_wal_bytes + maint_wal_bytes) FROM vt_metrics WHERE round >= 1)
+           <= GREATEST(m16.imm_bytes - m0.imm_bytes, 1) * 10 AS wal_bounded,
+       m16.max_gen - m0.max_gen <= 48 AS gens_bounded
+FROM vt_metrics m0, vt_metrics m16
+WHERE m0.round = 0 AND m16.round = 16;
+ base_untouched | segs_bounded | wal_bounded | gens_bounded 
+----------------+--------------+-------------+--------------
+ t              | t            | t           | t
 (1 row)
 
 DROP TABLE vt_docs;

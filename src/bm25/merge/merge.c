@@ -261,13 +261,21 @@ sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapsho
 	{
 		int			t = tier_of(q->order[i], pol);
 
+		const bool	sub_base = pol->subtier_ratio && t == 0 &&
+			q->order[i + fanin - 1]->bytes < pol->tier_base;
+
 		if (tier_of(q->order[i + fanin - 1], pol) == t &&
+			(!sub_base ||
+			 (sift_merge_tier(q->order[i + fanin - 1]->bytes, q->order[i]->bytes, fanin) == 0 &&
+			  sift_merge_tier(q->order[i + fanin - 1]->ndocs, q->order[i]->ndocs, fanin) == 0)) &&
 			q->order[i]->bytes <= q->cap && q->order[i + 1]->bytes <= q->cap - q->order[i]->bytes)
 		{
 			int			same = fanin;
 
 			while (same < 2 * fanin && i + same < q->eligible &&
-				   tier_of(q->order[i + same], pol) == t)
+				   tier_of(q->order[i + same], pol) == t &&
+				   (!sub_base ||
+					sift_merge_tier(q->order[i + same]->bytes, q->order[i]->bytes, fanin) <= 1))
 				same++;
 			q->first = i;
 			picked = pol->max_merge_bytes ? window_fit(q, i, same) : same;

@@ -473,47 +473,74 @@ forget_selection(MergeSel *sel)
  * dead_only: just a segment mostly dead, as an index with no entries over vacuum_segments has no merge for the count to make.
  */
 static int
-pick_policy(Relation index, const SiftDirSnapshot *snap, bool force, bool dead_only, uint64 hard, MergeSel *msel)
+pick_policy(Relation index, const SiftDirSnapshot *snap, bool force, bool dead_only, bool subtier_ratio, uint64 hard, MergeSel *msel)
 {
 	SiftMergePolicy pol = {.tier_base = (uint64) sift_index_options(index)->write_buffer_limit * 1024, .fanin = sift_index_options(index)->merge_fanin,
-						   .dead_pct = sift_index_options(index)->dead_rewrite_pct, .max_merge_bytes = hard, .queue = msel->queue};
+						   .dead_pct = sift_index_options(index)->dead_rewrite_pct, .max_merge_bytes = hard, .subtier_ratio = subtier_ratio,
+						   .queue = msel->queue};
 
 	if (dead_only)
 		return sift_merge_pick_dead(index, &pol, snap, msel->seg);
 	return sift_merge_pick(index, &pol, snap, force, msel->seg);
 }
 
+static inline int
+seg_rel_tier(const SiftSegEntry *s, uint64 floor_bytes, uint64 floor_docs, int fanin)
+{
+	int			tb = sift_merge_tier(s->bytes, floor_bytes, fanin);
+
+	if (s->flags & SIFT_SEG_DIRTY)
+		return tb;
+	return Max(tb, sift_merge_tier(s->ndocs, floor_docs, fanin));
+}
+
 /*
- * The lowest size tier (bucketed by floor(log_fanin(bytes / floor_bytes))) that holds at least two immutable
- * segments, taking up to want (capped at fanin) segments from that tier so a small segment is never merged into
- * a large one across tiers.
+ * The lowest size tier (bucketed by floor(log_fanin(bytes / floor_bytes)) and doc-count tier) that holds enough
+ * immutable segments to merge, taking up to want (capped at fanin) segments from that tier so a small segment is
+ * never merged into a large one across tiers. A lower tier below a larger segment waits for a full fanin batch
+ * (unless vacuum_segments == 1) to avoid quadratic rewrites of a growing delta segment.
  */
 static int
-pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, uint64 hard, MergeSel *sel)
+pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, int vacuum_segments, uint64 hard, MergeSel *sel)
 {
 	SiftSegEntry *imm = palloc(Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
 	uint64		floor_bytes;
+	uint64		floor_docs = PG_UINT64_MAX;
 	int			n = 0;
 
 	for (int i = 0; i < snap->nsegs; i++)
 		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE)
+		{
 			imm[n++] = snap->segs[i];
+			if (snap->segs[i].ndocs > 0 && (uint64) snap->segs[i].ndocs < floor_docs)
+				floor_docs = (uint64) snap->segs[i].ndocs;
+		}
 	qsort(imm, n, sizeof(SiftSegEntry), sift_seg_bytes_cmp);
 	floor_bytes = n > 0 ? Max(imm[0].bytes, 1) : 1;
+	if (floor_docs == PG_UINT64_MAX)
+		floor_docs = 1;
 	for (int i = 0; i + 1 < n; i++)
 	{
-		int			tier = sift_merge_tier(imm[i].bytes, floor_bytes, fanin);
+		int			tier = seg_rel_tier(&imm[i], floor_bytes, floor_docs, fanin);
 		uint64		sum = 0;
 		int			k = 0;
+		int			j;
+		bool		any_dirty = false;
+		bool		has_higher_tier;
+		int			min_k;
 
-		for (int j = i; j < n && k < Min(want, fanin) &&
-			 sift_merge_tier(imm[j].bytes, floor_bytes, fanin) == tier &&
+		for (j = i; j < n && k < Min(want, fanin) &&
+			 seg_rel_tier(&imm[j], floor_bytes, floor_docs, fanin) == tier &&
 			 imm[j].bytes <= hard - sum; j++)
 		{
+			if (imm[j].flags & SIFT_SEG_DIRTY)
+				any_dirty = true;
 			sel->seg[k++] = imm[j];
 			sum += imm[j].bytes;
 		}
-		if (k >= 2)
+		has_higher_tier = j < n && seg_rel_tier(&imm[j], floor_bytes, floor_docs, fanin) != tier;
+		min_k = (has_higher_tier && vacuum_segments > 1 && !any_dirty) ? Min(want, fanin) : 2;
+		if (k >= min_k)
 		{
 			pfree(imm);
 			return k;
@@ -615,9 +642,10 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 	if (counted)
 		excess -= sift_merge_irreducible(snap, hard);
 	if (vacuum && excess > 0)
-		n = pick_smallest(snap, Min(fanin, MAX_MERGE_FANIN), fanin, hard, sel);
+		n = pick_smallest(snap, Min(fanin, MAX_MERGE_FANIN), fanin,
+						  sift_index_options(index)->vacuum_segments, hard, sel);
 	if (n == 0)
-		n = pick_policy(index, snap, force, counted && excess <= 0, hard, sel);
+		n = pick_policy(index, snap, force, counted && (vacuum || excess <= 0), counted, hard, sel);
 
 	/* Cap by byte limits (hard cap and VACUUM soft rewrite budget; a pair always passes soft for progress). */
 	for (; m < Min(n, MAX_MERGE_FANIN) && sel->seg[m].bytes <= hard - total; m++)
