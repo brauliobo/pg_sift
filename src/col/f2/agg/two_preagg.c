@@ -30,11 +30,12 @@
 #include "core/steps.h"
 
 static bool
-dist_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
+dist_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+			 const SiftPreaggGran *gran, const uint32 *cells, uint32 ncells)
 {
-	return sift_agg_preagg_dist3_gran_ok(o, ctx->pcx, cd, gran, ctx->plan->naggs, ctx->pb.dist_mode, ctx->pb.dist,
-										 ctx->pb.dist_str, ctx->pb.bin_mask, &ctx->pb.pbind,
-										 ctx->pb.dist_zones, ctx->pb.dist_zones_done);
+	return sift_agg_preagg_dist3_cells_ok(o, ctx->pcx, cd, gran, cells, ncells, ctx->plan->naggs, ctx->pb.dist_mode,
+										  ctx->pb.dist, ctx->pb.dist_str, ctx->pb.bin_mask, &ctx->pb.pbind,
+										  ctx->pb.dist_zones, ctx->pb.dist_zones_done);
 }
 
 static bool
@@ -796,8 +797,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		{
 			const bool	has_month = ctx->ext != NULL ? ctx->ext->has_month : (ctx->plan->month_key_idx >= 0);
 
-			if ((!pb->has_dist || dist_gran_ok(ctx, o, cd, &gran)) &&
-				two_preagg_entity_gran_ok(ctx, o) &&
+			if (two_preagg_entity_gran_ok(ctx, o) &&
 				sift_agg_preagg_elem_verify_cells(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, pb->dict, &gran,
 												  &pb->pbind, &pb->eb, ctx->psets, pb->key_dim, pb->is_list,
 												  ctx->use_vq_cells, has_month && !ctx->has_const_month))
@@ -833,7 +833,8 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 							sel[nsel++] = c;
 					}
 				}
-				if (two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch, sel, nsel) &&
+				if ((!pb->has_dist || dist_gran_ok(ctx, o, cd, &gran, sel, nsel)) &&
+					two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch, sel, nsel) &&
 					two_preagg_verify_jexpr_gran(ctx, o) &&
 					two_preagg_verify_month_unit(ctx, cd, &gran, nmatch, sel, nsel))
 				{
