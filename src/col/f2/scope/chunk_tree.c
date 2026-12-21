@@ -184,6 +184,18 @@ lru_keep(ScopeChunkReader *r, ScopeSubLruSlot *slot, uint32 stream_id, uint32 su
 	slot->used = ++r->lru_clock;
 }
 
+/*
+ * COW span parts (r->cow != NULL) may have part_gen > root part_gen when the
+ * root was not relocated, whereas extent-based COW (r->cow == NULL) allocates
+ * newly written extents at first_gen + slot > root part_gen and keeps reused
+ * extents at chunk_gen < root part_gen.
+ */
+static inline bool
+scope_sub_is_reused(const ScopeChunkReader *r, const ScopeHotSubKey *key)
+{
+	return r->cow != NULL ? key->chunk_gen != r->part->hdr.part_gen : key->chunk_gen < r->part->hdr.part_gen;
+}
+
 /* Unified 64 KiB sub-chunk reader for Hot, Cold, Dict, EM, and Route streams */
 static void
 reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 blob_len,
@@ -200,7 +212,7 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 		const uint32 sub_raw_len = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES,
 												stream_raw_len - (uint64) sub_idx * SIFT_SCOPE_CHUNK_BYTES);
 		const ScopeHotSubKey key = sift_scope_sub_key(r, blob_off, blob_len, stream_id, sub_idx);
-		const bool reused = key.chunk_gen != r->part->hdr.part_gen;
+		const bool reused = scope_sub_is_reused(r, &key);
 
 		if (!reader_cached(r, &key, in_sub, (uint32) take, sub_raw_len, dst, reused))
 		{
@@ -311,7 +323,7 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 												total_raw - (uint64) sub_idx * SIFT_SCOPE_CHUNK_BYTES);
 		const ScopeHotSubKey key = sift_scope_sub_key(r, ch->hot_off, ch->hot_len, SIFT_SCOPE_STREAM_COMPACT, sub_idx);
 
-		if (!reader_cached(r, &key, in_sub, (uint32) take, sub_raw_len, dst, key.chunk_gen != r->part->hdr.part_gen))
+		if (!reader_cached(r, &key, in_sub, (uint32) take, sub_raw_len, dst, scope_sub_is_reused(r, &key)))
 		{
 			ScopeSubLruSlot *hit = NULL;
 
@@ -613,7 +625,7 @@ opt_blob_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, uint64
 			{
 				const ScopeHotSubKey key = sift_scope_sub_key(r, b->blob_off, b->blob_len, sid, found);
 				const bool	can_hot = e.raw_len <= SIFT_SCOPE_CHUNK_BYTES;
-				const bool	reused = key.chunk_gen != r->part->hdr.part_gen;
+				const bool	reused = scope_sub_is_reused(r, &key);
 
 				if (!can_hot || !reader_cached(r, &key, in_off, n, e.raw_len, out, reused))
 				{
