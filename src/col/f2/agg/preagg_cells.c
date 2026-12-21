@@ -411,12 +411,106 @@ typedef struct StarFoldCtx
 	const SiftPreaggGran *gran;
 	const int  *cells;
 	const AggAcc *acc;
+	DistSet *const *sets;
 	const SiftStarDim *dims[SIFT_STAR_MAX_DIMS];
 	int			ndims;
 	int			naggs;
 	AggAcc	   *out_acc;
 	StarFoldStage *stage;
 } StarFoldCtx;
+
+static void
+kb_gather_star(const StarFoldCtx *ctx, const uint32 (*dim_rows)[SIFT_VEC_LEN],
+			   const uint16 *row_map, uint16 n)
+{
+	SiftAggPreagg *pa = ctx->pa;
+	const PartBind *pb = ctx->pb;
+	KeyBatch   *kb = pa->kb;
+	uint32		gathered[SIFT_VEC_LEN];
+
+	for (int i = 0; i < pa->spec->nkeys; i++)
+	{
+		const SiftAggCol *key = &pa->spec->key[i];
+		const uint32 *src;
+
+		if (pb->key_dim[i] != -2)
+			continue;
+		if (row_map != NULL)
+		{
+			for (uint16 r = 0; r < n; r++)
+				gathered[r] = dim_rows[key->dim][row_map[r]];
+			src = gathered;
+		}
+		else
+			src = dim_rows[key->dim];
+		memset(kb->valid[i], 0, sizeof(kb->valid[i]));
+		if (pa->key_type[i] == SVEC_STRVIEW)
+			sift_star_gather_str(ctx->dims[key->dim], key->slot, src, n,
+								 (SiftStrView *) kb->data[i], kb->valid[i]);
+		else
+			sift_star_gather_bits(ctx->dims[key->dim], key->slot, src, n,
+								  (uint64 *) kb->data[i], kb->valid[i]);
+		kb->any_null[i] = true;
+	}
+	if (pb->eval_fclause_mask != 0)
+	{
+		uint32		rows_buf[SIFT_STAR_MAX_DIMS][SIFT_VEC_LEN];
+
+		if (row_map != NULL)
+		{
+			for (int d = 0; d < ctx->ndims; d++)
+				for (uint16 r = 0; r < n; r++)
+					rows_buf[d][r] = dim_rows[d][row_map[r]];
+			sift_agg_preagg_fcols_gather_star(pa->fc, pb, ctx->dims, rows_buf, n);
+		}
+		else
+			sift_agg_preagg_fcols_gather_star(pa->fc, pb, ctx->dims, dim_rows, n);
+	}
+}
+
+static void
+merge_dist_star(const StarFoldCtx *ctx, int j, uint16 n, const int *cell_idx,
+				const uint32 (*dim_rows)[SIFT_VEC_LEN])
+{
+	SiftAggPreagg *pa = ctx->pa;
+	const PartBind *pb = ctx->pb;
+	const DistSet *sets = ctx->sets[j];
+	const SiftPreaggDimKind kind = pb->agg[j].dist_kind;
+	const SiftKeyDict *kd = pb->agg[j].src == ASRC_DIM_DIST ? &pb->dict[pb->agg[j].idx] : &pb->dist_dict[j];
+	const Oid	type = pa->spec->agg[j].arg.typid;
+	uint16		row_map[SIFT_VEC_LEN];
+
+	pa->dvec = (SiftVec) {.data = pa->ddata,.dense = true,
+		.type = type == UUIDOID ? SVEC_UUID : sift_preagg_dict_dim(kind) ? SVEC_STRVIEW : SVEC_I64};
+	kb_reset(pa, pb);
+	for (uint16 m = 0; m < n; m++)
+	{
+		const int	ci = cell_idx[m];
+
+		CHECK_FOR_INTERRUPTS();
+		for (uint32 k = 0; k < sets[ci].n; k++)
+		{
+			const int	r = pa->kb->n;
+
+			if (kind == SIFT_PDIM_IMAGE32)
+				put_image(&pa->dvec, kd, sets[ci].v[k], r);
+			else
+				sift_agg_preagg_dict_str_vec(&pa->dvec, kd, sets[ci].v[k], (uint32) r);
+			row_map[r] = m;
+			kb_put(pa, pb, sift_pag_group(ctx->cd, ctx->gran->cells, ctx->cells[ci]));
+			if (pa->kb->n == SIFT_VEC_LEN)
+			{
+				kb_gather_star(ctx, dim_rows, row_map, (uint16) pa->kb->n);
+				dist_flush(pa, pb, j);
+			}
+		}
+	}
+	if (pa->kb->n > 0)
+	{
+		kb_gather_star(ctx, dim_rows, row_map, (uint16) pa->kb->n);
+		dist_flush(pa, pb, j);
+	}
+}
 
 static void
 fold_star_stage(StarFoldCtx *ctx, int dim_idx, uint16 n, const int *cell_idx,
@@ -426,7 +520,6 @@ fold_star_stage(StarFoldCtx *ctx, int dim_idx, uint16 n, const int *cell_idx,
 	{
 		SiftAggPreagg *pa = ctx->pa;
 		const PartBind *pb = ctx->pb;
-		KeyBatch   *kb = pa->kb;
 
 		kb_reset(pa, pb);
 		for (uint16 m = 0; m < n; m++)
@@ -437,24 +530,11 @@ fold_star_stage(StarFoldCtx *ctx, int dim_idx, uint16 n, const int *cell_idx,
 			memcpy(&ctx->out_acc[m * ctx->naggs], &ctx->acc[cell_idx[m] * ctx->naggs],
 				   ctx->naggs * sizeof(AggAcc));
 		}
-		for (int i = 0; i < pa->spec->nkeys; i++)
-		{
-			const SiftAggCol *key = &pa->spec->key[i];
-
-			if (pb->key_dim[i] != -2)
-				continue;
-			memset(kb->valid[i], 0, sizeof(kb->valid[i]));
-			if (pa->key_type[i] == SVEC_STRVIEW)
-				sift_star_gather_str(ctx->dims[key->dim], key->slot, dim_rows[key->dim], n,
-									 (SiftStrView *) kb->data[i], kb->valid[i]);
-			else
-				sift_star_gather_bits(ctx->dims[key->dim], key->slot, dim_rows[key->dim], n,
-									  (uint64 *) kb->data[i], kb->valid[i]);
-			kb->any_null[i] = true;
-		}
-		if (pb->eval_fclause_mask != 0)
-			sift_agg_preagg_fcols_gather_star(pa->fc, pb, ctx->dims, dim_rows, n);
+		kb_gather_star(ctx, dim_rows, NULL, n);
 		cells_flush(pa, pb, ctx->out_acc);
+		for (int j = 0; ctx->sets != NULL && j < ctx->naggs; j++)
+			if (ctx->sets[j] != NULL)
+				merge_dist_star(ctx, j, n, cell_idx, dim_rows);
 		return;
 	}
 	{
@@ -533,11 +613,12 @@ fold_star_stage(StarFoldCtx *ctx, int dim_idx, uint16 n, const int *cell_idx,
 
 static bool
 fold_star_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd,
-				const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc)
+				const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc,
+				DistSet *const *sets)
 {
 	StarFoldCtx ctx = {
 		.pa = pa, .pb = pb, .cd = cd, .gran = gran, .cells = cells, .acc = acc,
-		.ndims = pa->spec->ext->ndims, .naggs = pa->spec->naggs
+		.sets = sets, .ndims = pa->spec->ext->ndims, .naggs = pa->spec->naggs
 	};
 	int			init_cell[SIFT_VEC_LEN];
 
@@ -619,8 +700,6 @@ sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gr
 			return false;
 		cells[ncells++] = (int) c;
 	}
-	if (pa->spec->ext != NULL)
-		return fold_star_cells(pa, pb, cd, gran, cells, ncells, acc);
 	if (pb->has_dist)
 	{
 		sets = palloc0(naggs * sizeof(DistSet *));
@@ -642,6 +721,8 @@ sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gr
 				}
 			}
 	}
+	if (pa->spec->ext != NULL)
+		return fold_star_cells(pa, pb, cd, gran, cells, ncells, acc, sets);
 	sift_agg_preagg_merge_cells(pa, pb, gran, cells, ncells, acc);
 	for (int j = 0; sets != NULL && j < naggs; j++)
 		if (sets[j] != NULL)

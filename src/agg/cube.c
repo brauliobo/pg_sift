@@ -193,8 +193,10 @@ sift_agg_preagg_star_ok(const SiftAggSpec *spec)
 	if (ext->unnest || ext->ntests != 0 || ext->ndims < 1 || ext->ndims > SIFT_STAR_MAX_DIMS ||
 		ext->resid != NIL || ext->series.lo != 0 || ext->kexpr != NIL || ext->jexpr != NIL)
 		return false;
-	if (sift_agg_spec_distinct(spec))
-		return false;
+	for (int j = 0; j < spec->naggs; j++)
+		if (spec->agg[j].kind == SAGG_COUNT_DISTINCT &&
+			!agg_cubeable(spec, &spec->agg[j], false, false))
+			return false;
 	for (int d = 0; d < ext->ndims; d++)
 	{
 		const SiftAggXDim *xd = &ext->dim[d];

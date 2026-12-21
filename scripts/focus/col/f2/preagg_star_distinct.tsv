@@ -1,0 +1,1 @@
+col/f2/preagg_star_distinct	src/agg/cube.c:sift_agg_preagg_star_ok src/col/f2/agg/preagg_cells.c:fold_star_stage src/col/f2/agg/preagg_cells.c:fold_star_cells src/col/f2/agg/preagg_cells.c:merge_dist_star src/col/f2/agg/preagg_cells.c:kb_gather_star
