@@ -1957,7 +1957,7 @@ col/f2/compact/neighbours.c	loop	first_pair sift_compact_merge_due
 col/f2/compact/outputs.c	allocate loop*3	sift_compact_drop_dead_outputs
 col/f2/compact/outputs.c	allocate*2 loop*2	sift_compact_join_outputs
 col/f2/compact/outputs.c	loop	sift_compact_release_outputs
-col/f2/compact/outputs.c	loop*2	sift_compact_join_outputs sift_compact_preagg_slack
+col/f2/compact/outputs.c	loop*2	sift_compact_preagg_slack
 col/f2/compact/par.c	allocate loop*2	slot_outputs
 col/f2/compact/par.c	allocate read	read_wide
 col/f2/compact/par.c	allocate*2 loop*2	join_share_outputs
