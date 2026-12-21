@@ -41,6 +41,7 @@ SELECT
     )
 FROM generate_series(1, 40000) g;
 VACUUM (FREEZE, ANALYZE) mem1, facts;
+SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, ts, d1, d2, deleted_at, doc)
 WITH (
     key_order = 'entity_id, ts',
@@ -49,8 +50,7 @@ WITH (
     paths = 'doc.m.* float8',
     preagg = basic
 );
-NOTICE:  sift_col "facts_col": built 40,000 rows (208.0 KB, 5.3 B/row, 32.8x vs heap, 20 parts, 20 granules, codecs: 48 const, 16 delta, 16 packed, 80 coded)
-HINT:  Inspect layout with SELECT * FROM sift.status('public.facts_col');
+RESET client_min_messages;
 CREATE INDEX scope_a ON facts USING sift_scope (entity_id, ts)
 WITH (
     base = facts_col,

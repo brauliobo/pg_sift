@@ -47,6 +47,7 @@ FROM generate_series(1, 40000) g;
 
 VACUUM (FREEZE, ANALYZE) mem1, facts;
 
+SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, ts, d1, d2, deleted_at, doc)
 WITH (
     key_order = 'entity_id, ts',
@@ -55,6 +56,7 @@ WITH (
     paths = 'doc.m.* float8',
     preagg = basic
 );
+RESET client_min_messages;
 
 CREATE INDEX scope_a ON facts USING sift_scope (entity_id, ts)
 WITH (
