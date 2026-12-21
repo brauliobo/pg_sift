@@ -717,7 +717,7 @@ agg/par/radix.c	allocate loop	scan_spill sift_par_leader_queues
 agg/par/radix.c	allocate loop*2	sift_radix_drain
 agg/par/radix.c	allocate*2 loop read*2	scan_spill_blocks
 agg/par/radix.c	allocate*4	local_init_common
-agg/par/radix.c	loop	consume_message coord_init radix_local_free reserve sift_par_coord_init sift_par_coord_parts_spilled sift_radix_local_finish sift_radix_scan_part_with spill_reader_reset
+agg/par/radix.c	loop	consume_message coord_init reserve sift_par_coord_init sift_par_coord_parts_spilled sift_radix_local_finish sift_radix_scan_part_with spill_reader_reset
 agg/par/radix.c	loop*2	coord_reset_parts
 agg/par/radix.c	write*2	spill_block
 agg/par/radix_run.c	allocate loop*2 read*2	final_state

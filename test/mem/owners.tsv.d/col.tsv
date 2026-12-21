@@ -2021,7 +2021,7 @@ col/f2/cube/build_run.c	allocate	sift_sbld_raw_open
 col/f2/cube/build_run.c	allocate*2 loop	sift_sbld_key_new
 col/f2/cube/build_run.c	allocate*2 loop*2	run_write
 col/f2/cube/build_run.c	allocate*3	keys_grow sift_sbld_run_begin
-col/f2/cube/build_run.c	allocate*3 loop	cursors_open
+col/f2/cube/build_run.c	allocate*6 loop	cursors_open
 col/f2/cube/build_run.c	loop	cursors_min fold_tables put_mmap put_rings sift_key_tables_put sift_sbld_runs_end
 col/f2/cube/build_run.c	loop*2	fold_mmap fold_rings runs_merge_level sift_sbld_raw_next
 col/f2/cube/cube.c	allocate	sift_dim_size
@@ -2128,12 +2128,13 @@ col/f2/cube/evict.c	allocate	sift_sbld_ensure_excl
 col/f2/cube/evict.c	allocate loop*3	sift_sbld_fold_members
 col/f2/cube/evict.c	allocate*2 loop*2 write*2	spill_l2_months
 col/f2/cube/evict.c	allocate*2 loop*3	sift_sbld_fold_gran_cube
-col/f2/cube/evict.c	allocate*3 loop*2 read*3	unspill_months
+col/f2/cube/evict.c	allocate loop*2	spill_cache_get
+col/f2/cube/evict.c	allocate*3 loop*2	unspill_months
 col/f2/cube/evict.c	loop	fit_l2 fold_months_leaves sift_sbld_cut_excl_l1_meas
 col/f2/cube/evict.c	loop*2	ring_bytes sift_sbld_cut_excl_rows
 col/f2/cube/evict.c	loop*3	sift_sbld_evict_if_over
 col/f2/cube/evict.c	loop*4	sift_sbld_l1_materialize
-col/f2/cube/evict.c	read*2	spill_head_read
+col/f2/cube/evict.c	loop read	spill_cache_read
 col/f2/cube/evict.c	write	spill_head_write
 col/f2/cube/evict_l1.c	loop*9	sift_sbld_l1_push_rows
 col/f2/cube/extrema_wire.h	allocate loop	get_dim_ext_counts
@@ -2419,7 +2420,7 @@ col/f2/derived/par.c	loop*2	sift_derived_parallel_build
 col/f2/derived/par.c	loop*2 read*3	collect_records
 col/f2/derived/par.c	write	stage_range
 col/f2/derived/refresh.c	allocate*2	sift_derived_refresh
-col/f2/derived/refresh.c	loop	checked_epochs
+col/f2/derived/refresh.c	loop	checked_epochs sift_derived_maintain
 col/f2/derived/refresh.c	loop*2	l1_parts_current
 col/f2/derived/schedule.c	allocate	run_schedule sift_derived_schedule
 col/f2/derived/schedule.c	allocate loop	sift_preagg_span_worker
@@ -3496,7 +3497,7 @@ col/f2/scope/spill_impl.h	allocate loop	sift_scope_spill_append sift_scope_spill
 col/f2/scope/spill_impl.h	allocate*2	sift_scope_spill_read_block
 col/f2/scope/spill_impl.h	loop	sift_scope_spill_free sift_scope_spill_read
 col/f2/scope/spill_impl.h	read	spill_read_encoded
-col/f2/scope/spill_impl.h	read*2	sift_scope_spill_window
+col/f2/scope/spill_impl.h	allocate loop*2 read*2	sift_scope_spill_window
 col/f2/scope/spill_impl.h	write*2	spill_write
 col/f2/scope/spill_impl.h	write*4	sift_scope_spill_index
 col/f2/scope/spool.c		sift_scope_spool_sort
