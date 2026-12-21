@@ -518,8 +518,22 @@ sift_scpool_section(const SiftScopePool *p)
 void
 sift_scpool_seal(SiftScopePool *p)
 {
-	if (p->spill.file != NULL)
-		sift_scope_spill_seal(&p->spill);
+	SiftScopeSpill *s = &p->spill;
+
+	if (s->file == NULL)
+		return;
+	sift_scope_spill_seal(s);
+	/* wbuf is freed by sift_scope_spill_seal; allow a sealed pool to cache up to two blocks of compressed bytes. */
+	if (s->prefix == NULL && s->disk_len > 0 &&
+		s->disk_len <= (uint64) s->blk * Max(s->nslots, 2) &&
+		pool_budget_charge(p, p->shared_held + s->disk_len))
+	{
+		s->prefix = MemoryContextAlloc(s->mcxt, (Size) s->disk_len);
+		sift_scope_spill_seek(s, 0);
+		BufFileReadExact(s->file, s->prefix, (Size) s->disk_len);
+		s->prefix_cap = s->disk_len;
+		s->owns_prefix = true;
+	}
 }
 
 static void
