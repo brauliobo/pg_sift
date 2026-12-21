@@ -41,6 +41,7 @@ installcheck-agg/scope/disjoint_col_delta_keeps_caches
 installcheck-agg/scope/map_lookup_dual_scope_summary
 installcheck-agg/star/lazy_lookup_equivalence
 installcheck-agg/two/spine_preagg_after_replan
+installcheck-agg/two/single_stored_arm_cost
 installcheck-agg/cost/limit_lock_k_mem
 installcheck-agg/cost/grouping_sets_rows
 installcheck-agg/plan_memo_card_view
