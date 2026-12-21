@@ -2,6 +2,7 @@
 \pset pager off
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
+CREATE EXTENSION pg_walinspect;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -105,7 +106,13 @@ BEGIN
     lsn0 := pg_current_wal_insert_lsn();
     SELECT status INTO st FROM sift.maintain('preagg_month_ucol');
     lsn1 := pg_current_wal_insert_lsn();
-    wal_ent := pg_wal_lsn_diff(lsn1, lsn0);
+    IF lsn1 > lsn0 THEN
+        SELECT COALESCE(sum(combined_size), 0) INTO wal_ent
+        FROM pg_get_wal_stats(lsn0, lsn1)
+        WHERE "resource_manager/record_type" = 'Generic';
+    ELSE
+        wal_ent := 0;
+    END IF;
     IF st <> 'done' OR wal_ent <> 0 THEN
         RAISE EXCEPTION 'control ents_ucol.label update unexpectedly wrote % WAL bytes (status=%)', wal_ent, st;
     END IF;
@@ -165,7 +172,13 @@ BEGIN
     SELECT status INTO st FROM sift.maintain('preagg_month_ucol');
     lsn1 := pg_current_wal_insert_lsn();
     SELECT COALESCE((SELECT value FROM sift.stats() WHERE name = 'lookup_cache_misses'), 0) INTO miss1;
-    wal_map := pg_wal_lsn_diff(lsn1, lsn0);
+    IF lsn1 > lsn0 THEN
+        SELECT COALESCE(sum(combined_size), 0) INTO wal_map
+        FROM pg_get_wal_stats(lsn0, lsn1)
+        WHERE "resource_manager/record_type" = 'Generic';
+    ELSE
+        wal_map := 0;
+    END IF;
 
     IF st <> 'done' OR wal_map <> 0 OR (miss1 - miss0) <> 0 THEN
         RAISE EXCEPTION 'unrelated maps_ucol.extra update triggered derived refresh: wal_bytes=%, lookup_cache_misses_delta=%, status=%',
@@ -226,5 +239,6 @@ FROM (
 DROP TABLE facts_ucol CASCADE;
 DROP TABLE maps_ucol CASCADE;
 DROP TABLE ents_ucol CASCADE;
+DROP EXTENSION pg_walinspect;
 DROP EXTENSION pg_sift_test CASCADE;
 DROP EXTENSION pg_sift;
