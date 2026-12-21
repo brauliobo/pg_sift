@@ -119,6 +119,7 @@ sift_preagg_dv_diff_excluded(const SiftPreaggPartInput *input, const SiftGranule
 	MemoryContext outer;
 	SiftColIn  *cols;
 	const bool *selected;
+	SiftPreaggPartInput pred_in;
 	bool		read_ok;
 	bool		any_pass = false;
 
@@ -128,9 +129,11 @@ sift_preagg_dv_diff_excluded(const SiftPreaggPartInput *input, const SiftGranule
 		return false;
 	if (ndiff == 0)
 		return true;
+	pred_in = *input;
+	pred_in.dv = NULL;
 	outer = MemoryContextSwitchTo(gran_cx);
 	cols = palloc_array(SiftColIn, input->base->store->spec.ncols);
-	read_ok = sift_preagg_read_granule(input, NULL, g, gd, pred_want, pred_phys, NULL, NULL, NULL, NULL,
+	read_ok = sift_preagg_read_granule(&pred_in, NULL, g, gd, pred_want, pred_phys, NULL, NULL, NULL, NULL,
 									   cols, &selected, NULL);
 	if (read_ok)
 		for (int r = 0; r < ndiff; r++)
