@@ -12,6 +12,8 @@ struct SiftCorrSnap
 	int			n;
 	int			ncols;
 	SiftCellKind *kinds;
+	int16	   *parent;
+	uint32	  **estart;
 	int64	  **i;
 	double	  **f;
 	char	 ***s;
@@ -89,27 +91,69 @@ typedef struct CorrColSrc
 {
 	int			ncols;
 	const SiftCellKind *kinds;
+	const int16 *parent;
+	uint32	  **estart;
 	bool	  **isnull;
 	int64	  **i;
 	double	  **f;
 	const char ***s;
 	uint32	  **slen;
-	const SiftRowBuf *rb;
 } CorrColSrc;
+
+static inline bool
+corr_src_is_child(const CorrColSrc *src, int c)
+{
+	return src->parent != NULL && src->parent[c] >= 0;
+}
+
+static inline bool
+corr_src_is_group(const CorrColSrc *src, int c)
+{
+	return src->estart != NULL && src->estart[c] != NULL;
+}
 
 static inline bool
 corr_src_skip(const CorrColSrc *src, int c)
 {
-	if (src->rb != NULL)
-		return sift_rowbuf_is_child(src->rb, c) || sift_rowbuf_is_group(src->rb, c) || !corr_kind_supported(src->kinds[c]);
-	return src->isnull[c] == NULL;
+	if (src->isnull[c] == NULL)
+		return true;
+	return !corr_kind_supported(src->kinds[c]);
+}
+
+static void
+emit_val_at(const CorrColSrc *src, int c, uint32 idx, uint8 base_flags,
+			SiftCorrVal *out, uint8 *strs, uint32 *soff)
+{
+	SiftCorrVal v = {.leaf = (uint16) c, .kind = (uint8) src->kinds[c]};
+
+	v.isnull = base_flags | (src->isnull[c][idx] ? SIFT_CORR_VAL_NULL : 0);
+	if (!src->isnull[c][idx])
+	{
+		if (src->kinds[c] == SIFT_CELL_F8)
+			memcpy(&v.val, &src->f[c][idx], sizeof(double));
+		else if (src->kinds[c] == SIFT_CELL_STR)
+		{
+			uint32		len = src->slen[c][idx];
+
+			v.str_len = len;
+			v.val = (int64) *soff;
+			if (len > 0)
+				memcpy(strs + *soff, src->s[c][idx], len);
+			*soff += len;
+		}
+		else
+			v.val = src->i[c][idx];
+	}
+	*out = v;
 }
 
 static void
 emit_row_common(SiftCorrRowBuf *buf, const CorrColSrc *src, int r,
 				uint64 src_gen, uint32 granule, uint16 kind, uint16 flags)
 {
-	uint16		nvals = 0;
+	uint32		nvals32 = 0;
+	uint16		nvals;
+	uint16		hdr_flags = 0;
 	uint32		str_bytes = 0;
 	uint32		total;
 	uint32		stride;
@@ -124,47 +168,77 @@ emit_row_common(SiftCorrRowBuf *buf, const CorrColSrc *src, int r,
 		return;
 	for (int c = 0; c < src->ncols; c++)
 	{
+		if (corr_src_is_group(src, c))
+		{
+			hdr_flags |= SIFT_CORR_ROW_F_HAS_ELEMS;
+			nvals32++;
+			continue;
+		}
 		if (corr_src_skip(src, c))
 			continue;
-		nvals++;
+		if (corr_src_is_child(src, c))
+		{
+			int16		g = src->parent[c];
+			uint32		e0 = src->estart[g][r];
+			uint32		e1 = src->estart[g][r + 1];
+
+			hdr_flags |= SIFT_CORR_ROW_F_HAS_ELEMS;
+			nvals32 += e1 - e0;
+			if (src->kinds[c] == SIFT_CELL_STR)
+				for (uint32 e = e0; e < e1; e++)
+					if (!src->isnull[c][e])
+						str_bytes += src->slen[c][e];
+			continue;
+		}
+		nvals32++;
 		if (src->kinds[c] == SIFT_CELL_STR && !src->isnull[c][r])
 			str_bytes += src->slen[c][r];
 	}
+	if (nvals32 > PG_UINT16_MAX)
+	{
+		buf->overflow = true;
+		return;
+	}
+	nvals = (uint16) nvals32;
 	total = (uint32) sizeof(SiftCorrRowHdr) + (uint32) nvals * (uint32) sizeof(SiftCorrVal) + str_bytes;
 	stride = sift_transform_corr_payload_stride(total);
 	if (!reserve_corr(buf, stride))
 		return;
 	off = buf->payload_len;
 	memset(buf->payload + off + total, 0, stride - total);
-	hdr = (SiftCorrRowHdr) {.nvals = nvals, .flags = 0, .str_bytes = str_bytes};
+	hdr = (SiftCorrRowHdr) {.nvals = nvals, .flags = hdr_flags, .str_bytes = str_bytes};
 	memcpy(buf->payload + off, &hdr, sizeof(hdr));
 	vals = (SiftCorrVal *) (buf->payload + off + sizeof(hdr));
 	strs = buf->payload + off + sizeof(hdr) + (uint32) nvals * (uint32) sizeof(SiftCorrVal);
 	for (int c = 0; c < src->ncols; c++)
 	{
-		SiftCorrVal v = {.leaf = (uint16) c, .kind = (uint8) src->kinds[c]};
+		if (corr_src_is_group(src, c))
+		{
+			uint32		cnt = src->estart[c][r + 1] - src->estart[c][r];
+			SiftCorrVal v = {
+				.leaf = (uint16) c,
+				.kind = (uint8) src->kinds[c],
+				.isnull = SIFT_CORR_VAL_GROUP | ((src->isnull[c] != NULL && src->isnull[c][r]) ? SIFT_CORR_VAL_NULL : 0),
+				.str_len = 0,
+				.val = (int64) cnt
+			};
 
+			vals[vi++] = v;
+			continue;
+		}
 		if (corr_src_skip(src, c))
 			continue;
-		v.isnull = src->isnull[c][r] ? 1 : 0;
-		if (!v.isnull)
+		if (corr_src_is_child(src, c))
 		{
-			if (src->kinds[c] == SIFT_CELL_F8)
-				memcpy(&v.val, &src->f[c][r], sizeof(double));
-			else if (src->kinds[c] == SIFT_CELL_STR)
-			{
-				uint32		len = src->slen[c][r];
+			int16		g = src->parent[c];
+			uint32		e0 = src->estart[g][r];
+			uint32		e1 = src->estart[g][r + 1];
 
-				v.str_len = len;
-				v.val = (int64) soff;
-				if (len > 0)
-					memcpy(strs + soff, src->s[c][r], len);
-				soff += len;
-			}
-			else
-				v.val = src->i[c][r];
+			for (uint32 e = e0; e < e1; e++)
+				emit_val_at(src, c, e, SIFT_CORR_VAL_CHILD, &vals[vi++], strs, &soff);
+			continue;
 		}
-		vals[vi++] = v;
+		emit_val_at(src, c, (uint32) r, 0, &vals[vi++], strs, &soff);
 	}
 	buf->payload_len += stride;
 	buf->corrs[buf->ncorrs++] = (SiftTransformCorrection) {
@@ -184,7 +258,7 @@ static void
 emit_row_from_rb(SiftCorrRowBuf *buf, const SiftRowBuf *rb, int r,
 				 uint64 src_gen, uint32 granule, uint16 kind, uint16 flags)
 {
-	CorrColSrc	src = {rb->ncols, rb->kinds, rb->isnull, rb->i, rb->f, rb->s, rb->slen, rb};
+	CorrColSrc	src = {rb->ncols, rb->kinds, rb->parent, rb->estart, rb->isnull, rb->i, rb->f, rb->s, rb->slen};
 
 	emit_row_common(buf, &src, r, src_gen, granule, kind, flags);
 }
@@ -193,7 +267,7 @@ static void
 emit_row_from_snap(SiftCorrRowBuf *buf, const SiftCorrSnap *snap, int r,
 				   uint64 src_gen, uint32 granule, uint16 kind, uint16 flags)
 {
-	CorrColSrc	src = {snap->ncols, snap->kinds, snap->isnull, snap->i, snap->f, (const char ***) snap->s, snap->slen, NULL};
+	CorrColSrc	src = {snap->ncols, snap->kinds, snap->parent, snap->estart, snap->isnull, snap->i, snap->f, (const char ***) snap->s, snap->slen};
 
 	emit_row_common(buf, &src, r, src_gen, granule, kind, flags);
 }
@@ -229,6 +303,21 @@ sift_corr_row_snapshot_before_fold(const SiftCorrRowBuf *buf, const SiftRowBuf *
 	snap->ncols = one->ncols;
 	snap->kinds = palloc_array(SiftCellKind, one->ncols);
 	memcpy(snap->kinds, one->kinds, (Size) one->ncols * sizeof(SiftCellKind));
+	if (one->parent != NULL)
+	{
+		snap->parent = palloc_array(int16, one->ncols);
+		memcpy(snap->parent, one->parent, (Size) one->ncols * sizeof(int16));
+	}
+	if (one->estart != NULL)
+	{
+		snap->estart = palloc0_array(uint32 *, one->ncols);
+		for (int c = 0; c < one->ncols; c++)
+			if (one->estart[c] != NULL)
+			{
+				snap->estart[c] = palloc_array(uint32, (Size) one->n + 1);
+				memcpy(snap->estart[c], one->estart[c], ((Size) one->n + 1) * sizeof(uint32));
+			}
+	}
 	snap->i = palloc0_array(int64 *, one->ncols);
 	snap->f = palloc0_array(double *, one->ncols);
 	snap->s = palloc0_array(char **, one->ncols);
@@ -236,21 +325,37 @@ sift_corr_row_snapshot_before_fold(const SiftCorrRowBuf *buf, const SiftRowBuf *
 	snap->isnull = palloc0_array(bool *, one->ncols);
 	for (int c = 0; c < one->ncols; c++)
 	{
-		if (sift_rowbuf_is_child(one, c) || sift_rowbuf_is_group(one, c) || !corr_kind_supported(one->kinds[c]))
+		bool		is_group = sift_rowbuf_is_group(one, c);
+		bool		is_child = sift_rowbuf_is_child(one, c);
+		uint32		cnt;
+
+		if (is_group)
+		{
+			if (one->isnull[c] != NULL)
+			{
+				snap->isnull[c] = palloc_array(bool, one->n);
+				memcpy(snap->isnull[c], one->isnull[c], (Size) one->n * sizeof(bool));
+			}
 			continue;
-		snap->isnull[c] = palloc_array(bool, one->n);
-		memcpy(snap->isnull[c], one->isnull[c], (Size) one->n * sizeof(bool));
+		}
+		if (!corr_kind_supported(one->kinds[c]))
+			continue;
+		cnt = is_child ? one->nelem[one->parent[c]] : (uint32) one->n;
+		if (cnt == 0)
+			continue;
+		snap->isnull[c] = palloc_array(bool, cnt);
+		memcpy(snap->isnull[c], one->isnull[c], (Size) cnt * sizeof(bool));
 		if (one->kinds[c] == SIFT_CELL_F8)
 		{
-			snap->f[c] = palloc_array(double, one->n);
-			memcpy(snap->f[c], one->f[c], (Size) one->n * sizeof(double));
+			snap->f[c] = palloc_array(double, cnt);
+			memcpy(snap->f[c], one->f[c], (Size) cnt * sizeof(double));
 		}
 		else if (one->kinds[c] == SIFT_CELL_STR)
 		{
-			snap->s[c] = palloc0_array(char *, one->n);
-			snap->slen[c] = palloc_array(uint32, one->n);
-			memcpy(snap->slen[c], one->slen[c], (Size) one->n * sizeof(uint32));
-			for (int r = 0; r < one->n; r++)
+			snap->s[c] = palloc0_array(char *, cnt);
+			snap->slen[c] = palloc_array(uint32, cnt);
+			memcpy(snap->slen[c], one->slen[c], (Size) cnt * sizeof(uint32));
+			for (uint32 r = 0; r < cnt; r++)
 				if (!one->isnull[c][r] && one->slen[c][r] > 0)
 				{
 					snap->s[c][r] = palloc(one->slen[c][r]);
@@ -259,8 +364,8 @@ sift_corr_row_snapshot_before_fold(const SiftCorrRowBuf *buf, const SiftRowBuf *
 		}
 		else
 		{
-			snap->i[c] = palloc_array(int64, one->n);
-			memcpy(snap->i[c], one->i[c], (Size) one->n * sizeof(int64));
+			snap->i[c] = palloc_array(int64, cnt);
+			memcpy(snap->i[c], one->i[c], (Size) cnt * sizeof(int64));
 		}
 	}
 	MemoryContextSwitchTo(old);
@@ -268,33 +373,62 @@ sift_corr_row_snapshot_before_fold(const SiftCorrRowBuf *buf, const SiftRowBuf *
 }
 
 static bool
+val_changed(const SiftCorrSnap *snap, const SiftRowBuf *after, int c, uint32 ia, uint32 ib)
+{
+	if (snap->isnull[c][ia] != after->isnull[c][ib])
+		return true;
+	if (snap->isnull[c][ia])
+		return false;
+	if (snap->kinds[c] == SIFT_CELL_F8)
+	{
+		uint64		a, b;
+
+		memcpy(&a, &snap->f[c][ia], sizeof(double));
+		memcpy(&b, &after->f[c][ib], sizeof(double));
+		return a != b;
+	}
+	if (snap->kinds[c] == SIFT_CELL_STR)
+	{
+		if (snap->slen[c][ia] != after->slen[c][ib])
+			return true;
+		return snap->slen[c][ia] > 0 && memcmp(snap->s[c][ia], after->s[c][ib], snap->slen[c][ia]) != 0;
+	}
+	return snap->i[c][ia] != after->i[c][ib];
+}
+
+static bool
 row_changed(const SiftCorrSnap *snap, const SiftRowBuf *after, int r)
 {
 	for (int c = 0; c < snap->ncols; c++)
 	{
+		if (snap->estart != NULL && snap->estart[c] != NULL)
+		{
+			uint32		cn_a = snap->estart[c][r + 1] - snap->estart[c][r];
+			uint32		cn_b = (after->estart != NULL && after->estart[c] != NULL) ?
+				(after->estart[c][r + 1] - after->estart[c][r]) : 0;
+
+			if (cn_a != cn_b)
+				return true;
+			if (snap->isnull[c] != NULL && after->isnull[c] != NULL &&
+				snap->isnull[c][r] != after->isnull[c][r])
+				return true;
+			continue;
+		}
 		if (snap->isnull[c] == NULL)
 			continue;
-		if (snap->isnull[c][r] != after->isnull[c][r])
-			return true;
-		if (snap->isnull[c][r])
-			continue;
-		if (snap->kinds[c] == SIFT_CELL_F8)
+		if (snap->parent != NULL && snap->parent[c] >= 0)
 		{
-			uint64		a, b;
+			int16		g = snap->parent[c];
+			uint32		a0 = snap->estart[g][r];
+			uint32		a1 = snap->estart[g][r + 1];
+			uint32		b0 = after->estart[g][r];
 
-			memcpy(&a, &snap->f[c][r], sizeof(double));
-			memcpy(&b, &after->f[c][r], sizeof(double));
-			if (a != b)
-				return true;
+			for (uint32 k = 0; k < a1 - a0; k++)
+				if (val_changed(snap, after, c, a0 + k, b0 + k))
+					return true;
+			continue;
 		}
-		else if (snap->kinds[c] == SIFT_CELL_STR)
-		{
-			if (snap->slen[c][r] != after->slen[c][r])
-				return true;
-			if (snap->slen[c][r] > 0 && memcmp(snap->s[c][r], after->s[c][r], snap->slen[c][r]) != 0)
-				return true;
-		}
-		else if (snap->i[c][r] != after->i[c][r])
+		if (val_changed(snap, after, c, (uint32) r, (uint32) r))
 			return true;
 	}
 	return false;

@@ -26,7 +26,7 @@ static const SiftCorrVal *
 find_corr_val(const SiftCorrVal *vals, uint16 nvals, uint16 leaf)
 {
 	for (uint16 i = 0; i < nvals; i++)
-		if (vals[i].leaf == leaf)
+		if (vals[i].leaf == leaf && (vals[i].isnull & (SIFT_CORR_VAL_GROUP | SIFT_CORR_VAL_CHILD)) == 0)
 			return &vals[i];
 	return NULL;
 }
