@@ -289,7 +289,9 @@ static SiftPacerDbSlot *
 db_slot(SiftPacerTelemetry *t, Oid db, bool create)
 {
 	uint32		start = sift_fmix32(db) % PACER_DB_SLOTS;
+	SiftPacerDbSlot *empty = NULL;
 
+	/* sift_pacer_forget_db clears slots to InvalidOid without tombstones, so scan the full ring. */
 	for (uint32 k = 0; k < PACER_DB_SLOTS; k++)
 	{
 		SiftPacerDbSlot *s = &t->dbs[(start + k) % PACER_DB_SLOTS];
@@ -297,13 +299,27 @@ db_slot(SiftPacerTelemetry *t, Oid db, bool create)
 
 		if (cur == db)
 			return s;
-		if (cur == InvalidOid)
-		{
-			if (!create)
-				return NULL;
-			if (pg_atomic_compare_exchange_u32(&s->db, &cur, db) || cur == db)
-				return s;
-		}
+		if (empty == NULL && cur == InvalidOid)
+			empty = s;
+	}
+	if (!create)
+		return NULL;
+	if (empty != NULL)
+	{
+		uint32		expected = InvalidOid;
+
+		if (pg_atomic_compare_exchange_u32(&empty->db, &expected, db) || expected == db)
+			return empty;
+	}
+	for (uint32 k = 0; k < PACER_DB_SLOTS; k++)
+	{
+		SiftPacerDbSlot *s = &t->dbs[(start + k) % PACER_DB_SLOTS];
+		uint32		cur = pg_atomic_read_u32(&s->db);
+
+		if (cur == db)
+			return s;
+		if (cur == InvalidOid && (pg_atomic_compare_exchange_u32(&s->db, &cur, db) || cur == db))
+			return s;
 	}
 	return NULL;
 }
