@@ -490,8 +490,7 @@ plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchem
 			continue;
 		if (sift_agg_preagg_find_dim(cd, e->col_leaf[c]) >= 0)
 			continue;
-		if (((fonly >> c) & 1) && bcol < 0 && cd->bin_meas > 0 &&
-			cd->meas_leaf[cd->bin_meas - 1] == e->col_leaf[c])
+		if (((fonly >> c) & 1) && bcol < 0 && sift_preagg_bin_covers_leaf(cd, e->col_leaf[c]))
 		{
 			bcol = c;
 			continue;
@@ -531,6 +530,7 @@ plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchem
 				const int	nn_slot = sift_agg_dist_notnull_elem(spec, a->fclause);
 
 				if (nn_slot >= 0 &&
+					!sift_preagg_bin_covers_leaf(cd, e->col_leaf[nn_slot]) &&
 					(sift_agg_preagg_find_dim(cd, leaf) < 0 ||
 					 sift_agg_preagg_find_meas(cd, e->col_leaf[nn_slot]) < 0))
 					return false;

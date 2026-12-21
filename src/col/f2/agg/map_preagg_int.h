@@ -436,6 +436,13 @@ extern void sift_agg_map_fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDes
 									const SiftPreaggGran *gran, const MapCellPlan *plan);
 extern const MapKmapOps sift_agg_map_kmap_ops;
 
+/* True when leaf is covered by the cube's bucketed measure (partitions NULL vs non-NULL). */
+static inline bool
+sift_preagg_bin_covers_leaf(const SiftPreaggCubeDesc *cd, int leaf)
+{
+	return cd->bin_meas > 0 && cd->meas_leaf[cd->bin_meas - 1] == leaf;
+}
+
 static inline bool
 map_bind_dist_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 					  const SiftPreaggCubeDesc *cd, const SiftAggXElem *e,
@@ -447,8 +454,7 @@ map_bind_dist_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		return true;
 	const int	nn_leaf = sift_f2_offer_leaf(o, e->col_leaf[nn_slot]);
 
-	/* A binned measure column already partitions NULL vs non-NULL in the cube's bin cells. */
-	if (cd->bin_meas > 0 && cd->meas_leaf[cd->bin_meas - 1] == nn_leaf)
+	if (sift_preagg_bin_covers_leaf(cd, nn_leaf))
 		return true;
 	const int	mi = sift_agg_preagg_find_meas(cd, nn_leaf);
 
