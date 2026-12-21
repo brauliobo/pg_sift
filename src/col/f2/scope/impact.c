@@ -216,17 +216,23 @@ plan_base_impact(Relation base, Relation index, const SiftDerivedLedger *ledger,
 	}
 	else if (!have_handoff && out->dirty_parts == 0)
 	{
+		bool		has_col_delta = false;
+
+		if (plan->tails != NULL)
+			for (int i = 0; i < plan->npartitions && !has_col_delta; i++)
+				has_col_delta = plan->tails[i].has_col_delta;
 		if (diff.nretired > 0)
 		{
 			out->dirty_parts = diff.nretired;
 			out->dirty_granules = diff.nretired;
+			out->est_rewrite_bytes += ledger->n > 0 ? ledger->records[0].part.nbytes : 0;
 		}
-		else
+		else if (has_col_delta)
 		{
 			out->dirty_parts = 1;
 			out->dirty_granules = 1;
+			out->est_rewrite_bytes += ledger->n > 0 ? ledger->records[0].part.nbytes : 0;
 		}
-		out->est_rewrite_bytes += ledger->n > 0 ? ledger->records[0].part.nbytes : 0;
 	}
 	sift_u64set_free(&dirty_part_ids);
 	sift_u64set_free(&all_added);
