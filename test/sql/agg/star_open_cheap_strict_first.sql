@@ -188,7 +188,6 @@ BEGIN
             RAISE EXCEPTION 'case % executed HashAggregate despite empty cheap strict dim:%', i, E'\n' || plan_txt;
         END IF;
     END LOOP;
-    RAISE NOTICE 'empty strict dim short-circuit OK';
 END;
 $$;
 \endif
