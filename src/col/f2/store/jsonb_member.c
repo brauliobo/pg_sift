@@ -467,7 +467,7 @@ part_col_delta_misses(Relation rel, const SiftPartitionEntry *e, const SiftPartT
 	SiftTblVis	vis = {.snap = SnapshotAny};
 	uint64		dirty;
 
-	if (!BlockNumberIsValid(d->col_delta_blk))
+	if (!BlockNumberIsValid(d->col_delta_blk) && !tv->has_col_delta)
 		return true;
 	dirty = sift_col_delta_part_att_bloom(rel, e, tv, d, &vis, manifest_ver, att_bloom);
 	return (dirty & att_bloom) == 0;

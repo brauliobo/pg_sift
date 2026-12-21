@@ -372,7 +372,7 @@ scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nk
 {
 	static HTAB *entries;
 	static uint64 epoch;
-	uint64		plan;
+	uint64		plan = 0;
 	MemoryContext cx = nkeys >= 0 && nkeys <= 64 ? sift_col_plan_memo(&plan) : NULL;
 	KeyRowsCtx	ctx = {keys, nkeys, rows};
 
@@ -543,7 +543,7 @@ scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *key
 {
 	static HTAB *entries;
 	static uint64 epoch;
-	uint64		plan;
+	uint64		plan = 0;
 	MemoryContext cx = nkeys >= 0 && nkeys <= 64 ? sift_col_plan_memo(&plan) : NULL;
 	double		local_pages = 0.0;
 	KeyStateCtx ctx = {keys, nkeys, published, dirty_members, dirty_lookup_pages != NULL ? dirty_lookup_pages : &local_pages};
