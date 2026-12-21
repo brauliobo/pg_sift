@@ -784,6 +784,78 @@ layout(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, const
 	return shape;
 }
 
+#include "core/u64set.h"
+
+/* Count ledger leaf and branch pages that copy-on-write below `below` will rewrite. */
+uint32
+sift_derived_dir_touched_pages(const SiftDerivedLedger *previous, const SiftDerivedRecord *records,
+							   const SiftU64Set *moved_gens, BlockNumber below)
+{
+	if (previous == NULL || previous->nblocks <= 1 || !previous->keyed || previous->nleaves <= 0)
+		return (uint32) Max(previous ? previous->nblocks : 1, 1);
+
+	const DirShape shape = shape_of(previous->n, previous->nleaves, previous->leaf_end, true,
+									previous->lookup_certified, previous->v3);
+	bool	   *dirty = palloc0_array(bool, shape.npages);
+	uint32		touched = 0;
+
+	for (int at = 0; at < shape.count[0]; at++)
+	{
+		const int	idx = shape.offset[0] + at;
+		bool		hit = previous->blocks[idx] >= below;
+
+		if (!hit && moved_gens != NULL && records != NULL)
+		{
+			const int	start = leaf_start(&shape, at);
+			const int	end = start + entry_count(&shape, 0, at);
+
+			for (int r = start; r < end; r++)
+			{
+				bool found = false;
+
+				if (records[r].link.derived_gen != 0)
+					(void) sift_u64set_probe(moved_gens, records[r].link.derived_gen, &found);
+				if (found)
+				{
+					hit = true;
+					break;
+				}
+			}
+		}
+		dirty[idx] = hit;
+		if (hit)
+			touched++;
+	}
+	for (int level = 1; level < shape.levels; level++)
+	{
+		for (int at = 0; at < shape.count[level]; at++)
+		{
+			const int	idx = shape.offset[level] + at;
+			bool		hit = previous->blocks[idx] >= below || level == shape.levels - 1;
+
+			if (!hit)
+			{
+				const int	c0 = at * shape.fan;
+				const int	c1 = Min(c0 + shape.fan, shape.count[level - 1]);
+
+				for (int c = c0; c < c1; c++)
+				{
+					if (dirty[shape.offset[level - 1] + c])
+					{
+						hit = true;
+						break;
+					}
+				}
+			}
+			dirty[idx] = hit;
+			if (hit)
+				touched++;
+		}
+	}
+	pfree(dirty);
+	return Max(touched, 1);
+}
+
 BlockNumber
 sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, uint64 gen,
 					   SiftUncommittedGuard *guard, BlockNumber **blocks, int *nblocks, BlockNumber below)

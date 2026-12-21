@@ -27,9 +27,15 @@ extern void sift_derived_output_put(SiftDerivedOutput *out, const SiftDerivedRec
 extern void sift_derived_output_end(SiftDerivedBuild *build);
 extern void sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only,
 								  SiftDerivedRecord *first);
+struct SiftU64Set;
+
 extern BlockNumber sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger,
 										  const SiftDerivedLedger *previous, uint64 gen,
 										  SiftUncommittedGuard *guard, BlockNumber **blocks, int *nblocks,
 										  BlockNumber below);
+extern uint32 sift_derived_dir_touched_pages(const SiftDerivedLedger *previous,
+											 const SiftDerivedRecord *records,
+											 const struct SiftU64Set *moved_gens,
+											 BlockNumber below);
 
 #endif

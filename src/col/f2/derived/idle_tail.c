@@ -205,7 +205,7 @@ sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNu
 	uint64		reusable = space.reusable_blocks;
 	uint64		span;
 
-	if (previous->nblocks > SIFT_TAIL_LIST_PAGES || available < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
+	if (available < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
 		available * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT || hw > RelationGetNumberOfBlocks(index) ||
 		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
 		return false;
@@ -236,19 +236,20 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 {
 	sift_phase_visit(sift_resource_id(col_derived_refresh, move_idle_tail_visits, count));
 	const BlockNumber hw = sift_col_meta_read(index).high_water;
-	const uint32 dir_meta = (uint32) Max(previous->nblocks, 1);
+	uint32 dir_meta = 1;
 	BlockNumber cut, immovable_hi = 0, max_dir = 0;
 	SiftDerivedLedger next = *previous;
 	const SiftPart *part;
 	const SiftPart **parts = NULL;
 	int nparts = 0;
 	SiftExtent *to = NULL;
+	uint64 reusable;
 	uint64 want_data = 0;
 	uint32 want_meta;
 	int nto = 0;
 	bool tail_dir = false;
 
-	if (previous->nblocks > SIFT_TAIL_LIST_PAGES || hw > RelationGetNumberOfBlocks(index) ||
+	if (hw > RelationGetNumberOfBlocks(index) ||
 		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
 		return false;
 	part = live_tail_part(index, previous, hw, &tail_dir);
@@ -256,6 +257,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 		return false;
 	if (!sift_derived_tail_cut(index, previous, hw, &cut))
 		return false;
+	reusable = sift_fsm_reusable_blocks(index);
 	next.records = previous->n > 0 ? palloc_array(SiftDerivedRecord, previous->n) : NULL;
 	next.input = NULL;
 	for (int i = 0; i < next.n; i++)
@@ -313,9 +315,17 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 	{
 		for (int attempt = 0; attempt < 16; attempt++)
 		{
-			nparts = filter_tail_parts(parts, nparts, cut, dir_meta, &want_data, &want_meta);
+			SiftU64Set moved_gens;
+
+			nparts = filter_tail_parts(parts, nparts, cut, 0, &want_data, &want_meta);
 			if (nparts == 0 && max_dir <= cut)
 				break;
+			sift_u64set_init(&moved_gens, (uint64) Max(nparts, 1));
+			for (int i = 0; i < nparts; i++)
+				(void) sift_u64set_add(&moved_gens, parts[i]->hdr.part_gen);
+			dir_meta = sift_derived_dir_touched_pages(previous, next.records, &moved_gens, cut);
+			sift_u64set_free(&moved_gens);
+			want_meta += dir_meta;
 			if (want_meta <= SIFT_FSM_META_SLAB && want_data + (uint64) nparts + dir_meta <= reusable)
 			{
 				if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
