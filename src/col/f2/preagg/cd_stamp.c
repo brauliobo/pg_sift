@@ -5,7 +5,6 @@
 #include "common/hashfn.h"
 #include "utils/memutils.h"
 
-#include "col/f2/col_delta/idx.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/del/delvec_v2.h"
 #include "col/f2/part/format.h"
@@ -385,154 +384,6 @@ sift_preagg_cd_prior_granule(Relation base, const SiftPartitionEntry *entry, con
 	return map;
 }
 
-typedef struct RowBufGroupPatchCtx
-{
-	SiftRowBuf *rb;
-	const bool *want;
-	uint16		row;
-	uint32		nrows;
-	int16		elem_pcol;
-	uint32		elem_off;
-	uint32		elem_old_cnt;
-	uint32		elem_new_cnt;
-	uint32		elem_total;
-	bool		elem_span_set;
-} RowBufGroupPatchCtx;
-
-static void
-rowbuf_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *arg)
-{
-	RowBufGroupPatchCtx *g = arg;
-	SiftRowBuf *rb = g->rb;
-	uint32		idx;
-	uint32		arr_len;
-
-	if (leaf_idx >= rb->ncols || !g->want[leaf_idx] || rb->isnull[leaf_idx] == NULL)
-		return;
-	if (is_elem)
-	{
-		int16		pcol;
-
-		if (rb->parent == NULL || rb->estart == NULL)
-			return;
-		pcol = rb->parent[leaf_idx];
-		if (pcol < 0 || pcol >= rb->ncols || rb->estart[pcol] == NULL)
-			return;
-		if (elem_idx == 0)
-		{
-			uint32		off = rb->estart[pcol][g->row];
-			uint32		old_cnt = rb->estart[pcol][g->row + 1] - off;
-			uint32		total = rb->estart[pcol][g->nrows];
-			uint32		new_total = total - old_cnt + elem_count;
-
-			if (!g->elem_span_set)
-			{
-				g->elem_pcol = pcol;
-				g->elem_off = off;
-				g->elem_old_cnt = old_cnt;
-				g->elem_new_cnt = elem_count;
-				g->elem_total = total;
-				g->elem_span_set = true;
-			}
-			if (elem_count != old_cnt)
-			{
-				rb->isnull[leaf_idx] = sift_cdi_resize_elem_arr(rb->isnull[leaf_idx], sizeof(bool), off, old_cnt, elem_count, total, rb->cx);
-				if (rb->tag[leaf_idx] != NULL)
-					rb->tag[leaf_idx] = sift_cdi_resize_elem_arr(rb->tag[leaf_idx], sizeof(uint8), off, old_cnt, elem_count, total, rb->cx);
-				if (rb->kinds[leaf_idx] == SIFT_CELL_INT)
-					rb->i[leaf_idx] = sift_cdi_resize_elem_arr(rb->i[leaf_idx], sizeof(int64), off, old_cnt, elem_count, total, rb->cx);
-				else if (rb->kinds[leaf_idx] == SIFT_CELL_F8)
-					rb->f[leaf_idx] = sift_cdi_resize_elem_arr(rb->f[leaf_idx], sizeof(double), off, old_cnt, elem_count, total, rb->cx);
-				else
-				{
-					rb->s[leaf_idx] = sift_cdi_resize_elem_arr(rb->s[leaf_idx], sizeof(const char *), off, old_cnt, elem_count, total, rb->cx);
-					rb->slen[leaf_idx] = sift_cdi_resize_elem_arr(rb->slen[leaf_idx], sizeof(uint32), off, old_cnt, elem_count, total, rb->cx);
-				}
-				if (rb->xpay[leaf_idx] != NULL)
-				{
-					rb->xpay[leaf_idx] = sift_cdi_resize_elem_arr(rb->xpay[leaf_idx], sizeof(const char *), off, old_cnt, elem_count, total, rb->cx);
-					rb->xplen[leaf_idx] = sift_cdi_resize_elem_arr(rb->xplen[leaf_idx], sizeof(uint32), off, old_cnt, elem_count, total, rb->cx);
-				}
-			}
-			arr_len = new_total;
-		}
-		else
-			arr_len = g->elem_total - g->elem_old_cnt + g->elem_new_cnt;
-		idx = g->elem_off + elem_idx;
-	}
-	else
-	{
-		if (elem_idx != 0)
-			return;
-		idx = g->row;
-		arr_len = (uint32) rb->max;
-	}
-	rb->isnull[leaf_idx][idx] = cell->isnull;
-	if (cell->tag != 0 && rb->tag[leaf_idx] == NULL)
-		rb->tag[leaf_idx] = MemoryContextAllocZero(rb->cx, Max(arr_len, 1));
-	if (rb->tag[leaf_idx] != NULL)
-		rb->tag[leaf_idx][idx] = cell->tag;
-	switch (kind)
-	{
-		case SIFT_CELL_INT:
-			rb->i[leaf_idx][idx] = cell->isnull ? 0 : cell->i;
-			break;
-		case SIFT_CELL_F8:
-			rb->f[leaf_idx][idx] = cell->isnull ? 0.0 : cell->f;
-			break;
-		default:
-			rb->slen[leaf_idx][idx] = cell->isnull ? 0 : cell->slen;
-			if (cell->isnull)
-				rb->s[leaf_idx][idx] = NULL;
-			else
-			{
-				MemoryContext prev = MemoryContextSwitchTo(rb->cx);
-
-				rb->s[leaf_idx][idx] = pnstrdup(cell->s, cell->slen);
-				MemoryContextSwitchTo(prev);
-			}
-			break;
-	}
-	if (cell->xp != NULL)
-	{
-		if (rb->xpay[leaf_idx] == NULL)
-		{
-			rb->xpay[leaf_idx] = MemoryContextAllocZero(rb->cx, Max(arr_len, 1) * sizeof(const char *));
-			rb->xplen[leaf_idx] = MemoryContextAllocZero(rb->cx, Max(arr_len, 1) * sizeof(uint32));
-		}
-		rb->xpay[leaf_idx][idx] = cell->xp;
-		rb->xplen[leaf_idx][idx] = cell->xplen;
-	}
-	else if (rb->xpay[leaf_idx] != NULL)
-	{
-		rb->xpay[leaf_idx][idx] = NULL;
-		rb->xplen[leaf_idx][idx] = 0;
-	}
-}
-
-static void
-rowbuf_apply_group(SiftRowBuf *rb, const bool *want, const SiftColDeltaPatch *p, uint32 nrows)
-{
-	RowBufGroupPatchCtx ctx = {
-		.rb = rb,
-		.want = want,
-		.row = p->row_ordinal,
-		.nrows = nrows,
-		.elem_pcol = -1,
-	};
-
-	sift_cdi_walk_group(p, rowbuf_group_cell_cb, &ctx);
-	if (ctx.elem_span_set && ctx.elem_new_cnt != ctx.elem_old_cnt)
-	{
-		int64		delta = (int64) ctx.elem_new_cnt - (int64) ctx.elem_old_cnt;
-		uint32	   *es = rb->estart[ctx.elem_pcol];
-
-		for (uint32 i = ctx.row + 1; i <= nrows; i++)
-			es[i] = (uint32) ((int64) es[i] + delta);
-		rb->nelem[ctx.elem_pcol] = es[nrows];
-	}
-}
-
 bool
 sift_preagg_cd_apply_rowbuf(SiftRowBuf *rb, const SiftF2Store *store, const SiftColDeltaGranMap *gm,
 							const bool *want, uint32 nrows)
@@ -556,14 +407,7 @@ sift_preagg_cd_apply_rowbuf(SiftRowBuf *rb, const SiftF2Store *store, const Sift
 			const uint16 r = p->row_ordinal;
 			const bool	isnull = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
 
-			if (r >= nrows)
-				return false;
-			if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) != 0)
-			{
-				rowbuf_apply_group(rb, want, p, nrows);
-				continue;
-			}
-			if (rb->parent != NULL && rb->parent[leaf] >= 0)
+			if ((rb->parent != NULL && rb->parent[leaf] >= 0) || r >= nrows)
 				return false;
 			if (!isnull && SIFT_CDCOL_KIND(p->flags) != rb->kinds[leaf])
 				return false;

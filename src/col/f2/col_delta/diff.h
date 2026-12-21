@@ -54,7 +54,6 @@ typedef struct SiftF2LeafDiff
 	bool		rejected;
 	int16		leaf[SIFT_F2_DIFF_MAX_LEAVES];
 	SiftCell	cell[SIFT_F2_DIFF_MAX_LEAVES];
-	bool		group_replace[SIFT_F2_DIFF_MAX_LEAVES];
 } SiftF2LeafDiff;
 
 extern void sift_f2_leaf_diff(const SiftCellKind *kinds, const int16 *parent, const bool *want, int ncols, const SiftCell *oldc, SiftCell *const *olde, const SiftCell *newc, SiftCell *const *newe,

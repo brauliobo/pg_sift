@@ -194,29 +194,6 @@ f2_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	if (d->has_cdi)
-	{
-		const SiftColDeltaGranMap *gm = sift_cdi_map_granule(d->pp->cd_map, d->g);
-
-		if (gm != NULL)
-		{
-			int		   *extra = palloc(d->schema->ncols * sizeof(int));
-			int			nextra = sift_cdi_gran_group_leaves(gm, sift_cdi_schema_parent(d->schema, d->gcx),
-															d->schema->ncols, extra, d->schema->ncols);
-
-			if (nextra > 0)
-			{
-				int		   *merged = palloc((nleaves + nextra) * sizeof(int));
-
-				memcpy(merged, leaves, nleaves * sizeof(int));
-				memcpy(merged + nleaves, extra, nextra * sizeof(int));
-				leaves = merged;
-				nleaves += nextra;
-				mask = NULL;
-			}
-			pfree(extra);
-		}
-	}
 	chunks = palloc(nleaves * sizeof(int));
 	for (int i = 0; i < nleaves; i++)
 	{
@@ -306,7 +283,7 @@ load_decode_payload(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftLa
 		}
 		else
 		{
-			sift_cdi_patch_granule(gm, schema->ncols, sift_cdi_schema_parent(schema, gcx), views, payload_tids ? *tids_out : NULL, n, gcx);
+			sift_cdi_patch_granule(gm, schema->ncols, views, payload_tids ? *tids_out : NULL, n, gcx);
 			hit = sift_cdi_gran_remaps(gm) && px != NULL;
 		}
 	}
@@ -516,7 +493,7 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 		sift_f2_scan_decode_pred_views(s, schema, &v, decided, n, rows, nrows, views);
 		if (gm != NULL)
 		{
-			sift_cdi_patch_granule(gm, schema->ncols, sift_cdi_schema_parent(schema, gcx), views, NULL, n, gcx);
+			sift_cdi_patch_granule(gm, schema->ncols, views, NULL, n, gcx);
 			pend_hit |= sift_cdi_gran_remaps(gm) && px != NULL;
 		}
 		{

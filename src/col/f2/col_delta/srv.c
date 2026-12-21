@@ -457,7 +457,7 @@ sift_cdi_map_patch(const SiftColDeltaPartMap *map, const SiftColSchema *schema, 
 
 	if (gm == NULL)
 		return false;
-	sift_cdi_patch_granule(gm, schema->ncols, sift_cdi_schema_parent(schema, cx), views, tids, n, cx);
+	sift_cdi_patch_granule(gm, schema->ncols, views, tids, n, cx);
 	return sift_cdi_gran_remaps(gm);
 }
 
@@ -918,7 +918,7 @@ sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, H
 	key_absent_of(f, &res.leaves, absent);
 	ncols = sift_cdi_prepare(cols, &flags, GetCurrentTransactionNestLevel() > 1,
 							 sift_cdi_time_flags(f->spec.time_cols, res.leaves.leaf, res.leaves.nchanged),
-							 new_tid, f->kinds, res.leaves.leaf, res.leaves.cell, absent, res.leaves.group_replace, res.leaves.nchanged);
+							 new_tid, f->kinds, res.leaves.leaf, res.leaves.cell, absent, res.leaves.nchanged);
 	if (ncols == 0)
 		return false;
 	len = sift_col_delta_rec_fits(sizeof(rec), flags, cols, ncols);

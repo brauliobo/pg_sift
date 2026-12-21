@@ -178,8 +178,7 @@ StaticAssertDecl(offsetof(SiftColDeltaEntryHdr, xmin) == 24, "SiftColDeltaEntryH
 	((uint8) (((isnull) ? SIFT_CDCOL_IS_NULL : 0) | (((uint8) (kind) & 3U) << SIFT_CDCOL_KIND_SHIFT)))
 #define SIFT_CDCOL_HAS_TAG				(UINT8_C(1) << 3)	/* the pad byte holds the tag of the cell (needs SIFT_CDENT_FLAG_TAG_BYTE) */
 #define SIFT_CDCOL_KEY_ABSENT			(UINT8_C(1) << 4)	/* the leaf of a top-level key of a document: the document has no such key (a null cell; LEAF_ADDR records only) */
-#define SIFT_CDCOL_GROUP_REPLACE		(UINT8_C(1) << 5)	/* whole-leaf replacement for a shredded map/list group under the column's first leaf (LEAF_ADDR records only) */
-#define SIFT_CDCOL_FLAGS_KNOWN			(SIFT_CDCOL_IS_NULL | SIFT_CDCOL_KIND_MASK | SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE)
+#define SIFT_CDCOL_FLAGS_KNOWN			(SIFT_CDCOL_IS_NULL | SIFT_CDCOL_KIND_MASK | SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT)
 
 typedef struct SiftColDeltaColHdr
 {
@@ -199,7 +198,6 @@ typedef struct SiftColDeltaCol
 	SiftCellKind kind;
 	SiftCell	cell;
 	bool		key_absent;
-	bool		group_replace;
 } SiftColDeltaCol;
 
 /* The row a record patches: where the granule of its part holds it */

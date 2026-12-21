@@ -101,7 +101,7 @@ sift_col_delta_encode(uint8 *dst, uint32 cap, const SiftColDeltaTarget *t, Trans
 	{
 		uint8		tag = (flags & SIFT_CDENT_FLAG_TAG_BYTE) != 0 ? cols[k].cell.tag : 0;
 		SiftColDeltaColHdr ch = {
-			.attnum = cols[k].attnum,.flags = (uint8) (SIFT_CDCOL_PACK_FLAGS(cols[k].cell.isnull, cols[k].kind) | (tag != 0 ? SIFT_CDCOL_HAS_TAG : 0) | (cols[k].key_absent ? SIFT_CDCOL_KEY_ABSENT : 0) | (cols[k].group_replace ? SIFT_CDCOL_GROUP_REPLACE : 0)),.pad = tag,
+			.attnum = cols[k].attnum,.flags = (uint8) (SIFT_CDCOL_PACK_FLAGS(cols[k].cell.isnull, cols[k].kind) | (tag != 0 ? SIFT_CDCOL_HAS_TAG : 0) | (cols[k].key_absent ? SIFT_CDCOL_KEY_ABSENT : 0)),.pad = tag,
 		};
 
 		memcpy(p, &ch, sizeof(ch));
@@ -236,9 +236,7 @@ record_check(const uint8 *rec, uint32 avail, SiftColDeltaBatch *summary)
 		if (p == NULL)
 			return "a column of a record is not one of the format";
 		if ((col.attnum == SIFT_CD_ATT_TID_REMAP && (!leaf_addr || SIFT_CDCOL_KIND(col.flags) != SIFT_CELL_INT || (col.flags & SIFT_CDCOL_IS_NULL) != 0)) ||
-			((col.flags & SIFT_CDCOL_HAS_TAG) != 0 && (h.flags & SIFT_CDENT_FLAG_TAG_BYTE) == 0) ||
-			(((col.flags & (SIFT_CDCOL_KEY_ABSENT | SIFT_CDCOL_GROUP_REPLACE)) != 0) && !leaf_addr) ||
-			((col.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 && (SIFT_CDCOL_KIND(col.flags) != SIFT_CELL_STR || (col.flags & SIFT_CDCOL_IS_NULL) != 0)))
+			((col.flags & SIFT_CDCOL_HAS_TAG) != 0 && (h.flags & SIFT_CDENT_FLAG_TAG_BYTE) == 0) || ((col.flags & SIFT_CDCOL_KEY_ABSENT) != 0 && !leaf_addr))
 			return "a column of a record is of a kind its flags do not allow";
 		if (col.attnum <= prev)
 			return "the columns of a record are not in ascending order of attribute";
