@@ -333,7 +333,7 @@ SELECT pg_temp.part_bytes('rc_list_pair') < pg_temp.part_bytes('rc_list_pair') +
        pg_temp.part_bytes('rc_list_dist_bkt') > pg_temp.part_bytes('rc_list_dist') AS list_dist_bkt_grows_dist;
  pair_alone_saves_single_index | list_redundant_zero_delta | list_buckets_adds_bytes | list_enum_adds_bytes | list_bkt_enum_largest | list_dist_bkt_grows_dist 
 -------------------------------+---------------------------+-------------------------+----------------------+-----------------------+--------------------------
- t                             | t                         | f                       | f                    | t                     | t
+ t                             | t                         | t                       | t                    | t                     | t
 (1 row)
 
 -- Drop all list indexes except the minimal paired-list cube rc_list_pair.
