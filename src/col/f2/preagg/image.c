@@ -66,6 +66,40 @@ sift_preagg_images_begin(const Bitmapset *leaves, int ncols, const SiftDictEnc *
 }
 
 bool
+sift_preagg_image_intern(SiftPreaggImage *images, int leaf, const char *bytes, uint32 len, uint32 *code_out)
+{
+	SiftPreaggImage *image = &images[leaf];
+	const ImageEntry e = {image, bytes, len};
+	uint64 code;
+
+	if (image->bytes.len + e.len > SIFT_PAG_AGG_CAP)
+		return false;
+	code = sift_preagg_engine_group(&image->engine, hash_bytes_extended((const uint8 *) e.bytes, e.len, 0),
+									&e, image_equal, image_insert, SIFT_DICT_PART_MAX);
+	if (code == PG_UINT64_MAX || MemoryContextMemAllocated(image->engine.cx, false) > SIFT_PAG_AGG_CAP)
+		return false;
+	*code_out = (uint32) code;
+	return true;
+}
+
+bool
+sift_preagg_image_add_dict(SiftPreaggImage *images, int leaf, const SiftDictEnc *src, uint32 *remap_out)
+{
+	if (src == NULL)
+		return true;
+	for (uint32 i = 0; i < src->n; i++)
+	{
+		uint32 code = 0;
+
+		if (!sift_preagg_image_intern(images, leaf, src->p[i], src->len[i], &code))
+			return false;
+		if (remap_out != NULL)
+			remap_out[i] = code;
+	}
+	return true;
+}
+
+bool
 sift_preagg_image_codes(SiftPreaggImage *images, int leaf, SiftColIn *col, int nrows,
 						const bool *selected, bool strip_header, const SiftDictEnc *dict)
 {
@@ -86,16 +120,8 @@ sift_preagg_image_codes(SiftPreaggImage *images, int leaf, SiftColIn *col, int n
 		header = !strip_header ? 0 : VARATT_IS_SHORT(bytes) ? VARHDRSZ_SHORT : VARHDRSZ;
 		if (image != NULL)
 		{
-			const ImageEntry e = {image, bytes + header, col->slen[r] - header};
-			uint64 code;
-
-			if (image->bytes.len + e.len > SIFT_PAG_AGG_CAP)
+			if (!sift_preagg_image_intern(images, leaf, bytes + header, col->slen[r] - header, &codes[r]))
 				return false;
-			code = sift_preagg_engine_group(&image->engine, hash_bytes_extended((const uint8 *) e.bytes, e.len, 0),
-											&e, image_equal, image_insert, SIFT_DICT_PART_MAX);
-			if (code == PG_UINT64_MAX || MemoryContextMemAllocated(image->engine.cx, false) > SIFT_PAG_AGG_CAP)
-				return false;
-			codes[r] = code;
 		}
 		else
 		{

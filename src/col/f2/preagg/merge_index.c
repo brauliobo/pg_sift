@@ -4,6 +4,7 @@
 #include "miscadmin.h"
 
 #include "agg/stats.h"
+#include "col/f2/compact/corr_row.h"
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/lineage.h"
 #include "col/f2/compact/transform_log.h"
@@ -15,6 +16,7 @@
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/image.h"
 #include "col/f2/preagg/index_range.h"
 #include "col/f2/preagg/merge_lookup.h"
 #include "col/f2/preagg/merge_runs.h"
@@ -53,6 +55,100 @@ union_dictionary(Relation index, int leaf, PreaggMergeInput *inputs, int n, bool
 	if (!sift_preagg_union_part_dicts(index, leaf, parts, n, image, out, codes)) return false;
 	if (*out != NULL)
 		for (int p = 0; p < n; p++) inputs[p].codes[leaf] = codes[p];
+	return true;
+}
+
+static bool
+extend_dicts_with_corrs(Relation index, const SiftPreaggIndexSpec *spec,
+						PreaggMergeInput *inputs, int n, SiftDictEnc **dicts,
+						const SiftTransformPreaggCorrs *corrs)
+{
+	const int	ncols = spec->plan.ncols;
+	Bitmapset  *grown = NULL;
+	SiftPreaggImage *images = NULL;
+	const SiftDictEnc **new_dicts = NULL;
+
+	if (corrs == NULL || corrs->ncorrs == 0)
+		return true;
+	for (uint32 ci = 0; ci < corrs->ncorrs; ci++)
+	{
+		const SiftTransformCorrection *c = &corrs->corrs[ci];
+		SiftCorrRowHdr hdr;
+		const SiftCorrVal *vals;
+		const char *strs;
+
+		if (c->payload_len < sizeof(hdr) || (uint64) c->payload_off + c->payload_len > corrs->payload_bytes)
+			continue;
+		memcpy(&hdr, corrs->payload + c->payload_off, sizeof(hdr));
+		if (sizeof(hdr) + (uint64) hdr.nvals * sizeof(SiftCorrVal) + hdr.str_bytes != c->payload_len)
+			continue;
+		vals = (const SiftCorrVal *) (corrs->payload + c->payload_off + sizeof(hdr));
+		strs = (const char *) (corrs->payload + c->payload_off + sizeof(hdr) + (uint64) hdr.nvals * sizeof(SiftCorrVal));
+		for (uint32 vi = 0; vi < hdr.nvals; vi++)
+		{
+			const SiftCorrVal *v = &vals[vi];
+			const int	leaf = v->leaf;
+			uint32		code = 0;
+
+			if ((v->isnull & SIFT_CORR_VAL_NULL) || leaf < 0 || leaf >= ncols ||
+				!bms_is_member(leaf, spec->dict_leaves) || dicts[leaf] == NULL ||
+				v->val < 0 || (uint64) v->val + v->str_len > hdr.str_bytes)
+				continue;
+			code = sift_dict_find(dicts[leaf], strs + v->val, v->str_len);
+			if (code != PG_UINT32_MAX)
+				continue;
+			if (images == NULL)
+			{
+				new_dicts = palloc0_array(const SiftDictEnc *, ncols);
+				images = sift_preagg_images_begin(spec->dict_leaves, ncols, new_dicts);
+			}
+			if (!bms_is_member(leaf, grown))
+			{
+				if (!sift_preagg_image_add_dict(images, leaf, dicts[leaf], NULL))
+					return false;
+				grown = bms_add_member(grown, leaf);
+			}
+			if (!sift_preagg_image_intern(images, leaf, strs + v->val, v->str_len, &code))
+				return false;
+		}
+	}
+	if (images == NULL)
+		return true;
+	if (!sift_preagg_images_finish(images, grown, new_dicts))
+		return false;
+	for (int leaf = -1; (leaf = bms_next_member(grown, leaf)) >= 0;)
+	{
+		const SiftDictEnc *old_d = dicts[leaf];
+		const SiftDictEnc *new_d = new_dicts[leaf];
+		uint32	   *remap = palloc_array(uint32, Max(old_d->n, 1));
+
+		for (uint32 k = 0; k < old_d->n; k++)
+		{
+			uint32	nc = sift_dict_find(new_d, old_d->p[k], old_d->len[k]);
+
+			if (nc == PG_UINT32_MAX)
+				return false;
+			remap[k] = nc;
+		}
+		for (int i = 0; i < n; i++)
+		{
+			if (inputs[i].codes[leaf] == NULL)
+				inputs[i].codes[leaf] = remap;
+			else
+			{
+				const SiftDictEnc *sd = sift_preagg_index_dictionary(index, inputs[i].part, leaf);
+				uint32	   *composed;
+
+				if (sd == NULL)
+					return false;
+				composed = palloc_array(uint32, Max(sd->n, 1));
+				for (uint32 k = 0; k < sd->n; k++)
+					composed[k] = remap[inputs[i].codes[leaf][k]];
+				inputs[i].codes[leaf] = composed;
+			}
+		}
+		dicts[leaf] = (SiftDictEnc *) new_d;
+	}
 	return true;
 }
 
@@ -106,6 +202,9 @@ merge_opened_parts_ex(Relation index, const SiftDerivedBase *base, const SiftPar
 		else if (!union_dictionary(index, leaf, inputs, n, bms_is_member(leaf, spec->image_leaves), &dicts[leaf]))
 			return false;
 	}
+	if (!base_dict_ref && ncorr_filters > 0 && corrs != NULL &&
+		!extend_dicts_with_corrs(index, spec, inputs, n, dicts, corrs))
+		return false;
 	sec[0].data = sift_preagg_merge_parts(parts, n, mode, &dictionaries, &sec[0].len);
 	if (sec[0].data == NULL)
 		return false;

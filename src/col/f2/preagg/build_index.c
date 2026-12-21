@@ -59,6 +59,7 @@ typedef struct PackedPreaggSource
 	const SiftPreaggPart *preagg;
 	const SiftDerivedListPart *lookup;
 	const char *section;
+	const SiftDictEnc **prior_dicts;
 	const SiftDv *dv;
 	const SiftGranuleStateSec *cd;
 	uint32		part_ngranules;
@@ -90,6 +91,13 @@ packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggInde
 	part = sift_part_open_desc(index, &old->part, SIFT_DERIVED_PART_ID);
 	if (!sift_preagg_dicts_match(index, old, part, spec, local, dicts))
 		return source;
+	if (dicts == NULL && local != NULL && !(old->link.flags & SIFT_DERIVED_BASE_DICT_REF))
+	{
+		source.prior_dicts = palloc0_array(const SiftDictEnc *, spec->plan.ncols);
+		for (int c = -1; (c = bms_next_member(local, c)) >= 0;)
+			if ((source.prior_dicts[c] = sift_preagg_index_dictionary(index, part, c)) == NULL)
+				return (PackedPreaggSource) {0};
+	}
 	source.part_ngranules = part->hdr.ngranules;
 	source.batch_dv = (old->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
 	source.can_carry = source.batch_dv || sift_part_section(part, SEC_DELVEC) == NULL;
@@ -178,6 +186,37 @@ granule_clean_in_prior(const PackedPreaggSource *prior, const SiftDerivedRecord 
 		return false;
 	return sift_dv_granule_equal(prior->dv, prior->batch_dv ? pslot : g, input->dv, g) &&
 		sift_preagg_cd_equal(sift_preagg_cd_slot(prior->cd, pslot), cur_cd);
+}
+
+typedef struct PriorImageRemap
+{
+	SiftPreaggImage *images;
+	const SiftDictEnc *const *prior_dicts;
+	const Bitmapset *local;
+	int			ncols;
+} PriorImageRemap;
+
+static bool
+remap_prior_image_key(void *arg, int leaf, int64 *key)
+{
+	const PriorImageRemap *ctx = arg;
+	uint32		old_code;
+	uint32		new_code = 0;
+
+	if (leaf < 0 || leaf >= ctx->ncols || !bms_is_member(leaf, ctx->local))
+		return true;
+	if (ctx->prior_dicts == NULL || ctx->prior_dicts[leaf] == NULL)
+		return false;
+	old_code = (uint32) *key;
+	if (old_code >= ctx->prior_dicts[leaf]->n)
+		return false;
+	if (!sift_preagg_image_intern(ctx->images, leaf,
+								  ctx->prior_dicts[leaf]->p[old_code],
+								  ctx->prior_dicts[leaf]->len[old_code],
+								  &new_code))
+		return false;
+	*key = (int64) new_code;
+	return true;
 }
 
 static bool
@@ -542,19 +581,20 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			}
 			if (batch && pa != NULL)
 				sift_preagg_v2_grow(pa, slot + 1);
-			if (old != NULL && images == NULL && (by_granule || part_partials))
+			if (old != NULL && (by_granule || part_partials))
 			{
 				const SiftDerivedRecord *r = previous->header.link_mode != SIFT_DERIVED_GRANULE_LINKS ? old :
 					(prior.valid && prior.rec.granule <= g &&
 					 g < prior.rec.granule + sift_derived_granule_span(&prior.rec)) ?
 					&prior.rec : sift_derived_granule_record(previous, desc->part_gen, g);
 
-				ensure_prior_source(&prior, index, r, spec, build, input.local_dicts, dicts, dir, prior_dv);
+				ensure_prior_source(&prior, index, r, spec, build, input.local_dicts,
+									images == NULL ? dicts : NULL, dir, prior_dv);
 			}
 			MemoryContextSwitchTo(gran_cx);
 			if (batch_cd != NULL)
 				batch_cd[slot] = cur_cd;
-			if (images == NULL && prior.valid && prior.src.preagg != NULL)
+			if (prior.valid && prior.src.preagg != NULL && (images == NULL || pa != NULL))
 			{
 				const uint32 pslot = sift_derived_payload_slot(&prior.rec, g);
 				const bool	prior_clean = sift_dv_granule_equal(prior.src.dv, prior.src.batch_dv ? pslot : g, input.dv, g) &&
@@ -563,11 +603,15 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				if (prior_clean && (prior.src.lookup == NULL || prior.src.lookup_current ||
 					sift_derived_list_build_granule_current(lookup, prior.src.lookup, pslot)))
 				{
+					PriorImageRemap remap_ctx = {images, prior.src.prior_dicts, input.local_dicts, spec->plan.ncols};
+
 					batch_record.link.flags |= prior.rec.link.flags & SIFT_DERIVED_HAS_WHERE_EXC;
 					SIFT_PREAGG_STAT_ADD(summary_granules_reused, 1);
 					complete &= lookup != NULL ?
 						sift_derived_list_copy_granule_remap(lookup, prior.src.lookup, prior.src.section, pslot, slot, &dir[g], NULL, !prior.src.lookup_current) :
-						sift_preagg_v2_copy_granule(pa, index, prior.src.preagg, prior.src.section, pslot, slot, &dir[g], NULL, NULL);
+						sift_preagg_v2_copy_granule(pa, index, prior.src.preagg, prior.src.section, pslot, slot, &dir[g],
+													 images != NULL ? remap_prior_image_key : NULL,
+													 images != NULL ? &remap_ctx : NULL);
 					copied_rows += dir[g].nrows;
 				}
 				else if (prior_clean && lookup != NULL && prior.src.lookup != NULL && prior.src.lookup->has_raw_cube &&
