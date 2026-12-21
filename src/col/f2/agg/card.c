@@ -583,7 +583,7 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 	uint64		memo_plan;
 	MemoryContext cx = sift_col_plan_memo(&memo_plan);
 	HTAB	   *views = NULL;
-	CardViewMemoKey mkey = {0};
+	CardViewMemoKey mkey = {.relid = relid, .is_table = is_table};
 	uint64		inval = 0;
 	CommandId	cid = 0;
 	Relation	rel;

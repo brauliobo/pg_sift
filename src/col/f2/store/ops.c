@@ -216,7 +216,7 @@ f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 	uint64		memo_plan;
 	MemoryContext cx = sift_col_plan_memo(&memo_plan);
 	HTAB	   *stats_ht = NULL;
-	StatsMemoKey mkey = {0};
+	StatsMemoKey mkey = {.relid = relid, .is_table = is_table};
 	uint64		inval = 0;
 	CommandId	cid = 0;
 	Relation	rel;
