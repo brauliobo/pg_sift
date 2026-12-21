@@ -931,6 +931,7 @@ col/f2/del/slab.c
 col/f2/del/slab.h
 col/f2/del/stage_delete.bounds.def
 col/f2/derived/
+col/f2/derived/am_base_guard.c
 col/f2/derived/ledger_epochs.c
 col/f2/derived/ledger_retain.c
 col/f2/drop/parts.c
@@ -1081,6 +1082,7 @@ col/f2/preagg/build_index_cd.h
 col/f2/preagg/build_read.c
 col/f2/preagg/build_read.h
 col/f2/preagg/build_stream.h
+col/f2/preagg/build_write_ranges.c
 col/f2/preagg/cd_stamp.c
 col/f2/preagg/cd_stamp.h
 col/f2/preagg/cell_counts.c
