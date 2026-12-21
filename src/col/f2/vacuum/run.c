@@ -661,6 +661,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 				if (finished.n > 0)
 					sift_maint_rel_vacuum_compacted(RelationGetRelid(rel), &finished);
 				sift_u64set_free(&finished);
+				sift_mem_trim_os();
 				SIFT_F2_GATE(SIFT_F2_GATE_VACUUM_COMPACTED);
 				sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
 				within = written < budget && compacted && !sift_maint_step_spent(sift_f2_step_budget());
