@@ -679,7 +679,8 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 {
 	XLine		l;
 	const bool	hybrid = st->bm25_hits > 0 || st->hybrid_col_grans > 0,
-				scope = st->scope_l2_hits > 0 || st->scope_topk_ring_rows > 0 || st->heap_vet_rows > 0 || st->log_vet_rows > 0;
+				scope = st->scope_l2_hits > 0 || st->scope_topk_ring_rows > 0 || st->heap_vet_rows > 0 || st->log_vet_rows > 0 ||
+				es->format != EXPLAIN_FORMAT_TEXT;
 
 	ExplainOpenGroup("Sift", "Sift", true, es);
 	if (st->parts_scanned + st->parts_pruned_key + st->parts_pruned_time + st->l0_slabs_read > 0)
