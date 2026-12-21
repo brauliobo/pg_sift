@@ -44,7 +44,11 @@ patch_relevant(const SiftColDeltaPatch *p, uint64 att_bloom, const Bitmapset *in
 	if (inputs == NULL || store == NULL)
 		return true;
 	leaf = patch_leaf(store, p->attnum);
-	return leaf >= 0 && bms_is_member(leaf, inputs);
+	if (leaf < 0)
+		return false;
+	return bms_is_member(leaf, inputs) ||
+		((p->flags & SIFT_CDCOL_GROUP_REPLACE) != 0 &&
+		 sift_preagg_input_has_att(inputs, store, store->leaf_attno[leaf]));
 }
 
 SiftPreaggCdDigest *

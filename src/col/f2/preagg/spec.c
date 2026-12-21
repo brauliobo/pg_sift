@@ -20,6 +20,7 @@
 
 #include "agg/plan/rewrite.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/path.h"
 #include "col/f2/store/schema.h"
 #include "col/kll.h"
@@ -967,7 +968,6 @@ sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *
 	for (int k = 0; k < s->plan.ncubes; k++)
 		s->plan.cube[k].max_groups_per_gran = UINT32_MAX;
 	sift_preagg_spec_mark_inputs(s, base);
-	for (int leaf = -1; (leaf = bms_next_member(s->input_leaves, leaf)) >= 0;)
-		s->att_bloom |= sift_cd_att_bit(sift_f2_delta_attnum(base->store, leaf));
+	s->att_bloom = sift_preagg_inputs_att_bloom(s->input_leaves, base->store);
 	return s;
 }

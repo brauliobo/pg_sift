@@ -43,6 +43,28 @@ sift_preagg_cd_equal(SiftPreaggCdDigest a, SiftPreaggCdDigest b)
 	return a.h0 == b.h0 && a.h1 == b.h1;
 }
 
+static inline uint64
+sift_preagg_inputs_att_bloom(const Bitmapset *inputs, const SiftF2Store *store)
+{
+	uint64		bloom = 0;
+
+	for (int leaf = -1; (leaf = bms_next_member(inputs, leaf)) >= 0;)
+	{
+		bloom |= sift_cd_att_bit(sift_f2_delta_attnum(store, leaf));
+		bloom |= sift_cd_att_bit(sift_f2_delta_attnum(store, store->att_first[store->leaf_attno[leaf]]));
+	}
+	return bloom;
+}
+
+static inline bool
+sift_preagg_input_has_att(const Bitmapset *inputs, const SiftF2Store *store, int attno)
+{
+	for (int leaf = -1; (leaf = bms_next_member(inputs, leaf)) >= 0;)
+		if (store->leaf_attno[leaf] == attno)
+			return true;
+	return false;
+}
+
 extern SiftPreaggCdDigest *sift_preagg_cd_begin(const SiftColDeltaPartMap *cd_map, uint32 ng);
 extern SiftPreaggCdDigest sift_preagg_cd_granule_digest(const SiftColDeltaGranMap *gm, uint64 att_bloom,
 														const Bitmapset *inputs, const SiftF2Store *store);
