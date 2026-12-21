@@ -204,9 +204,9 @@
 	X(col_derived_stream_preagg_verdict_visits, col_derived_stream, count, observed, sum, visit, "preagg_verdict.visits", NULL, "report", "col/f2/preagg/am.c@sift_preagg_verdict", "") \
 	X(col_derived_stream_capture_epochs_visits, col_derived_stream, count, observed, sum, visit, "capture_epochs.visits", NULL, "report", "col/f2/derived/refresh.c@capture_epochs", "") \
 	X(col_derived_stream_unchanged_sources_visits, col_derived_stream, count, observed, sum, visit, "unchanged_sources.visits", NULL, "report", "col/f2/derived/refresh.c@unchanged_sources", "") \
-	X(col_derived_stream_write_epochs_visits, col_derived_stream, count, observed, sum, visit, "write_epochs.visits", NULL, "report", "col/f2/derived/ledger_dir.c@write_epochs", "") \
+	X(col_derived_stream_write_epochs_visits, col_derived_stream, count, observed, sum, visit, "write_epochs.visits", NULL, "report", "col/f2/derived/ledger_epochs.c@sift_derived_write_epochs", "") \
 	X(col_derived_stream_read_node_visits, col_derived_stream, count, observed, sum, visit, "read_node.visits", NULL, "report", "col/f2/derived/ledger_dir.c@read_node", "") \
-	X(col_derived_stream_read_epochs_visits, col_derived_stream, count, observed, sum, visit, "read_epochs.visits", NULL, "report", "col/f2/derived/ledger_dir.c@read_epochs", "") \
+	X(col_derived_stream_read_epochs_visits, col_derived_stream, count, observed, sum, visit, "read_epochs.visits", NULL, "report", "col/f2/derived/ledger_epochs.c@sift_derived_read_epochs", "") \
 	X(col_derived_stream_layout_visits, col_derived_stream, count, observed, sum, visit, "layout.visits", NULL, "report", "col/f2/derived/ledger_dir.c@layout", "") \
 	X(col_derived_stream_visit_derived_deps_visits, col_derived_stream, count, observed, sum, visit, "visit_derived_deps.visits", NULL, "report", "col/f2/derived/am_base.c@visit_derived_deps", "") \
 	X(col_derived_stream_derived_flush_requests_visits, col_derived_stream, count, observed, sum, visit, "derived_flush_requests.visits", NULL, "report", "col/f2/derived/am_base.c@sift_derived_flush_requests", "") \
@@ -346,7 +346,7 @@
 	X(col_preagg_compact_merge_lineage_dict_map_visits, col_preagg_compact_merge, count, observed, sum, visit, "lineage_dict_map.visits", NULL, "report", "col/f2/compact/lineage.c@sift_compact_lineage_dict_map", "") \
 	X(col_preagg_compact_merge_lineage_read_visits, col_preagg_compact_merge, count, observed, sum, visit, "lineage_read.visits", NULL, "report", "col/f2/compact/lineage.c@sift_compact_lineage_read_for_ledger", "") \
 	X(col_preagg_compact_merge_lineage_source_gens_visits, col_preagg_compact_merge, count, observed, sum, visit, "lineage_source_gens.visits", NULL, "report", "col/f2/compact/lineage.c@sift_compact_lineage_source_gens", "") \
-	X(col_preagg_compact_merge_retain_superseded_visits, col_preagg_compact_merge, count, observed, sum, visit, "retain_superseded.visits", NULL, "report", "col/f2/derived/ledger.c@sift_derived_retain_superseded", "") \
+	X(col_preagg_compact_merge_retain_superseded_visits, col_preagg_compact_merge, count, observed, sum, visit, "retain_superseded.visits", NULL, "report", "col/f2/derived/ledger_retain.c@sift_derived_retain_superseded", "") \
 	X(col_preagg_compact_merge_merge_lookup_parts_visits, col_preagg_compact_merge, count, observed, sum, visit, "merge_lookup_parts.visits", NULL, "report", "col/f2/preagg/merge_index.c@merge_lookup_parts", "") \
 	X(col_preagg_compact_merge_open_list_merge_sources_visits, col_preagg_compact_merge, count, observed, sum, visit, "open_list_merge_sources.visits", NULL, "report", "col/f2/preagg/merge_index.c@open_list_merge_sources", "") \
 	X(col_preagg_compact_merge_rewrite_granule_run_visits, col_preagg_compact_merge, count, observed, sum, visit, "rewrite_granule_run.visits", NULL, "report", "col/f2/preagg/merge_index.c@rewrite_granule_run", "") \

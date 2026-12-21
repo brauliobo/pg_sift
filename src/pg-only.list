@@ -495,6 +495,7 @@ col/f2/agg/lead.c
 col/f2/agg/map_preagg.c
 col/f2/agg/map_preagg.h
 col/f2/agg/map_preagg_bind.c
+col/f2/agg/map_preagg_bound.c
 col/f2/agg/map_preagg_contract.c
 col/f2/agg/map_preagg_contract.h
 col/f2/agg/map_preagg_cover.c
@@ -511,6 +512,7 @@ col/f2/agg/preagg_cost.c
 col/f2/agg/preagg_cost_hdr.c
 col/f2/agg/preagg_cost_hdr.h
 col/f2/agg/preagg_count.c
+col/f2/agg/preagg_cover.c
 col/f2/agg/preagg_dist.c
 col/f2/agg/preagg_dist.h
 col/f2/agg/preagg_elem.c
@@ -528,12 +530,12 @@ col/f2/agg/preagg_map.c
 col/f2/agg/preagg_overlay.bounds.def
 col/f2/agg/preagg_plan.c
 col/f2/agg/preagg_plan_elem.c
+col/f2/agg/preagg_plan_price.c
 col/f2/agg/preagg_pred.c
 col/f2/agg/preagg_pred_dpred.c
 col/f2/agg/preagg_scope.c
 col/f2/agg/preagg_scope.h
 col/f2/agg/preagg_soa.c
-col/f2/agg/preagg_cover.c
 col/f2/agg/preagg_source.c
 col/f2/agg/preagg_source.h
 col/f2/agg/preagg_source_pred.c
@@ -611,6 +613,7 @@ col/f2/agg/totals.h
 col/f2/agg/two_keys.h
 col/f2/agg/two_preagg.c
 col/f2/agg/two_preagg.h
+col/f2/agg/two_preagg_cohort.c
 col/f2/agg/two_preagg_comp.c
 col/f2/agg/two_preagg_ctx.c
 col/f2/agg/two_preagg_derived.c
@@ -761,6 +764,7 @@ col/f2/compact/par.c
 col/f2/compact/par.h
 col/f2/compact/plan.bounds.def
 col/f2/compact/plan.c
+col/f2/compact/plan_due.c
 col/f2/compact/publish.bounds.def
 col/f2/compact/ranges.c
 col/f2/compact/stats_test.c
@@ -922,6 +926,8 @@ col/f2/del/slab.c
 col/f2/del/slab.h
 col/f2/del/stage_delete.bounds.def
 col/f2/derived/
+col/f2/derived/ledger_epochs.c
+col/f2/derived/ledger_retain.c
 col/f2/drop/parts.c
 col/f2/drop/parts.h
 col/f2/drop/plan.c

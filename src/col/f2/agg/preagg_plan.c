@@ -43,8 +43,8 @@
 #include "core/steps.h"
 
 
-static double
-base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel, const SiftAggSpec *spec, const SiftAggAggPrice *scan)
+double
+sift_agg_preagg_base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel, const SiftAggSpec *spec, const SiftAggAggPrice *scan)
 {
 	const double rows = Max(rel->rows, 1.0);
 
@@ -741,8 +741,8 @@ preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const Inde
 	return entry;
 }
 
-static double
-choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec, double groups, double rows, Cost normal, Cost emit)
+double
+sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec, double groups, double rows, Cost normal, Cost emit)
 {
 	const Oid   am = sift_catalog()->preagg_am;
 	SiftDerivedPreaggCost best = {.rows = rows, .cube = -1, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
@@ -967,79 +967,6 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	if (OidIsValid(spec->derived_list_preagg))
 		root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, spec->derived_list_preagg);
 	return best.rows;
-}
-
-Cost
-sift_agg_preagg_open_cost(const RelOptInfo *rel, Cost open_cost)
-{
-	return SIFT_OPEN_F2_PART_OPS * cpu_operator_cost + (open_cost > SIFT_CACHED_OPEN_OPS * cpu_operator_cost && rel->rows < 256.0 ? open_cost : 0.0);
-}
-
-double
-sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec *spec, const SiftAggAggPrice *scan,
-					  double groups, double input_rows, Path *path, double *scale_out)
-{
-	const Cost normal = path->total_cost;
-	const double scan_rows = base_scan_rows(root, rel, base, spec, scan);
-	const Cost emit = Max(path->total_cost - path->startup_cost, 0.0);
-	const double rows = choose_preagg(root, rel, base, spec, groups, scan_rows, normal, emit);
-	const double scale = rows / scan_rows;
-
-	if (scale_out != NULL)
-		*scale_out = 1.0;
-	if (!OidIsValid(spec->derived_preagg))
-		return input_rows;
-	{
-		const Cost	open_cost = Min(sift_agg_open_cost(root, rel, spec, base, spec->is_table), path->startup_cost);
-		const Cost	scan_work = Max(path->startup_cost - open_cost, 0.0);
-
-		path->startup_cost = sift_agg_preagg_open_cost(rel, open_cost) + scan_work * scale;
-		path->total_cost = path->startup_cost + emit;
-	}
-	if (scale_out != NULL)
-		*scale_out = scale;
-	return Min(Min(input_rows, rows), Max(input_rows * scale, groups));
-}
-
-void
-sift_preagg_probe_first_granule(Relation heap, Relation base, Snapshot snap,
-								void (*probe_fn) (void *, const SiftF2GranOffer *), void *arg)
-{
-	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg probe");
-	MemoryContext old = MemoryContextSwitchTo(scratch);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(base, scratch);
-	const SiftPartDesc *desc = NULL;
-
-	if (heap == base && plan != NULL)
-		plan = sift_f2_slab_view(base, sift_f2_store_open(base), plan, scratch);
-	if (plan != NULL)
-	{
-		const SiftAggProjHost host = {.heap = heap != base ? heap : NULL,.rel = base,.snap = snap};
-		const SiftAggBaseParts parts = sift_agg_host_base(&host, &plan, false);
-
-		for (int p = 0; p < parts.n; p++)
-			if (parts.part[p].ngranules > 0)
-			{
-				if (desc == NULL || (desc->level == 0 && parts.part[p].level > 0))
-					desc = &parts.part[p];
-				if (desc->level > 0)
-					break;
-			}
-	}
-	if (desc != NULL)
-	{
-		const SiftColSchema *schema = heap == base ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
-		const SiftPart *part = sift_part_open_desc(base, desc, SIFT_PART_ID_ANY);
-		const SiftGranuleDesc *dir = sift_part_granule_dir(base, part);
-		const SiftF2GranOffer offer = {.rel = base,.part = part,.desc = desc,.schema = schema,
-			.g = 0,.gd = &dir[0],.dead = NULL,.snap = snap,.vis = SIFT_GVIS_SETTLED};
-
-		MemoryContextSwitchTo(old);
-		probe_fn(arg, &offer);
-	}
-	else
-		MemoryContextSwitchTo(old);
-	MemoryContextDelete(scratch);
 }
 
 #ifdef SIFT_TESTING

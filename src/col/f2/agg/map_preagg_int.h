@@ -423,6 +423,18 @@ sift_agg_list_lookup_elem_slot(const SiftTwoExtPlan *ext, const SiftAggCol *arg)
 	return -1;
 }
 
+extern bool sift_agg_map_dist_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+									  const SiftPreaggGran *gran, const uint32 *cells, uint32 ncells);
+extern bool sift_agg_map_cell_passes(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+									 const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
+extern bool sift_agg_map_build_cell_plan(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+										 const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, MapCellPlan *plan);
+extern void sift_agg_map_fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+										 const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const MapCellPlan *plan);
+extern void sift_agg_map_fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd,
+									const SiftPreaggGran *gran, const MapCellPlan *plan);
+extern const MapKmapOps sift_agg_map_kmap_ops;
+
 extern bool sift_agg_map_month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out);
 
 #endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_INT_H */

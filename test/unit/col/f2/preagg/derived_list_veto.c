@@ -220,7 +220,7 @@ test_partitioned_elem_unnest_vetoes_only_list_lookup(void)
 	double		got;
 
 	open_balance = 0;
-	got = choose_preagg(&root, &rel, OID_BASE, &spec, 16.0, 1000.0, 100.0, 10.0);
+	got = sift_agg_preagg_choose(&root, &rel, OID_BASE, &spec, 16.0, 1000.0, 100.0, 10.0);
 	SIFT_CHECKF(got == 1000.0, "early exit returns input scan rows (%.1f)", got);
 	SIFT_CHECKF(list_length(spec.derived_list_veto) == 1,
 				"expected 1 vetoed list_lookup preagg, got %d",
@@ -243,7 +243,7 @@ test_partitioned_non_unnest_vetoes_nothing(void)
 	double		got;
 
 	open_balance = 0;
-	got = choose_preagg(&root, &rel, OID_BASE, &spec, 16.0, 500.0, 50.0, 5.0);
+	got = sift_agg_preagg_choose(&root, &rel, OID_BASE, &spec, 16.0, 500.0, 50.0, 5.0);
 	SIFT_CHECKF(got == 500.0, "early exit returns input scan rows (%.1f)", got);
 	SIFT_CHECKF(spec.derived_list_veto == NIL,
 				"non-unnest partitioned query vetoes nothing (got %d)",

@@ -192,6 +192,14 @@ sift_derived_cursor_leaf_bsearch(const SiftDerivedCursor *cursor, const SiftDeri
 	return NULL;
 }
 
+extern int sift_derived_epoch_pages(uint32 n);
+extern Size sift_derived_inline_epochs(const SiftDerivedWatermark *mark);
+extern bool sift_derived_read_epochs(Relation index, const SiftDerivedWatermark *mark,
+									 const SiftDerivedEpoch *check, SiftDerivedLedger *ledger);
+extern BlockNumber sift_derived_write_epochs(Relation index, const SiftDerivedLedger *ledger,
+											 const SiftDerivedLedger *old, uint64 gen,
+											 SiftUncommittedGuard *guard, BlockNumber *pages, BlockNumber below);
+
 extern void sift_derived_v3_decode_root(Relation index, BlockNumber blk, const GranuleDirPage *page,
 										int nrecords, SiftDerivedLedger *ledger, uint32 *leaves_out);
 extern void sift_derived_v3_encode_root(const SiftDerivedLedger *ledger, const SiftDerivedWatermark *validated,

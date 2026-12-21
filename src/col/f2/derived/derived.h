@@ -432,6 +432,7 @@ extern bool sift_derived_predicate_pass(const SiftDerivedPredicate *p, const Sif
 extern void sift_derived_predicate_end(SiftDerivedPredicate *p);
 extern void sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record);
 extern void sift_derived_append_carried(SiftDerivedBuild *build, const SiftDerivedRecord *record);
+extern bool sift_derived_track_payload_gen(SiftDerivedBuild *build, uint64 gen);
 extern void sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previous, SiftDerivedBuild *build,
 										   struct SiftSpool *pending);
 extern SiftAmKind sift_derived_kind(Oid am);
