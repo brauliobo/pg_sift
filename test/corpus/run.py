@@ -525,7 +525,7 @@ sys.exit(0)
         assert not publish_file(pf, expected), "unchanged pins should not be rewritten"
         assert os.stat(pf).st_mtime_ns == mtime0, "unchanged pins mtime changed"
 
-        # Round-trip real corpus plans: 472 logical cases (470 canonical + 2 @same), 470 pinned keys (418 shared, 52 split)
+        # Round-trip real corpus plans: 472 logical cases (470 canonical + 2 @same), 470 pinned keys (419 shared, 51 split; updated after 9823f63ced)
         real_cases = parse(HERE)
         assert not resolve_cases(real_cases), "real corpus failed resolve_cases"
         assert len(real_cases) == 472, "expected 472 corpus cases, got %d" % len(real_cases)
@@ -548,14 +548,14 @@ sys.exit(0)
         f2 = {k: v["f2"] for k, v in real_pins.items() if "f2" in v}
         f1 = {k: v["f1"] for k, v in real_pins.items() if "f1" in v}
         assert len(f2) == 470 and len(f1) == 470, "expected 470 pins per format"
-        assert sum(1 for k in f2 if f2[k] == f1[k]) == 418, "expected 418 shared pins"
-        assert sum(1 for k in f2 if f2[k] != f1[k]) == 52, "expected 52 divergent pins"
+        assert sum(1 for k in f2 if f2[k] == f1[k]) == 419, "expected 419 shared pins"
+        assert sum(1 for k in f2 if f2[k] != f1[k]) == 51, "expected 51 divergent pins"
         assert real_pins["s2_group_date_bin"]["f2"][0] == "~" and real_pins["s2_group_date_bin"]["f1"][0] == "~"
         raw_plans = open(os.path.join(HERE, "plans.tsv")).read()
         data_lines = [l for l in raw_plans.splitlines() if l and not l.startswith("#")]
         assert len(data_lines) == 470
-        assert sum(1 for l in data_lines if l.split("\t")[1] == "both") == 418
-        assert sum(1 for l in data_lines if l.split("\t")[1] == "split") == 52
+        assert sum(1 for l in data_lines if l.split("\t")[1] == "both") == 419
+        assert sum(1 for l in data_lines if l.split("\t")[1] == "split") == 51
         assert render_pins(real_cases, f2, real_pins, "f2") == raw_plans, "round-trip mismatch for f2"
         assert render_pins(real_cases, f1, real_pins, "f1") == raw_plans, "round-trip mismatch for f1"
 

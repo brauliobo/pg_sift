@@ -20,6 +20,7 @@ TESTING_REGRESS += core/f2/block_walk_parity
 TESTING_REGRESS += core/f2/fsm_release_guard
 TESTING_REGRESS += core/f2/manifest_error_unwind
 TESTING_REGRESS += core/f2_maint_parity
+TESTING_REGRESS += core/indexes_view_derived_structure
 TESTING_REGRESS += core/leak_planted
 TESTING_REGRESS += core/limits_bm25_boundary
 TESTING_REGRESS += core/limits_registry

@@ -2961,7 +2961,6 @@ col/f2/preagg/v2_read.c	allocate*4 loop	gran_read_stored
 col/f2/preagg/v2_read.c	loop	sift_preagg_check_granule_dir sift_preagg_check_sketches sift_preagg_cube_skipped_grans
 col/f2/preagg/v2_read.c	loop*4	sift_preagg_check_cubes
 col/f2/preagg/v2_read.c	loop*5	sift_preagg_gran_dist_batch_read
-col/f2/preagg/v2_read.h	loop	sift_preagg_gran_nulls_all_have
 col/f2/preagg/v2_soa.c	allocate*3 loop*2	sift_preagg_soa_gran_lead_keys
 col/f2/preagg/v2_soa.c	allocate*3 loop*5	sift_soa_unpack_meas_stream
 col/f2/preagg/v2_soa.c	allocate*4 loop*2	unpack_dist_stream

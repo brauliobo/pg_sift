@@ -9,6 +9,7 @@ cost/key_share.c: sift_agg_card_leaf_value sift_agg_card_ndistinct_stats # helpe
 cost/card_est.c: mcv_find vals_ordered zone_decides # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 cost/cost.c: cheap_native_path dim_has_lazy_btree row_search # predicates for the cached scan open cost
 cost/price.c: clause_indexed match_walker zone_answers # a qual walker and a zone capability test for pricing: false gives up no arm of the planner
+cost/read.c: index_is_unique_full_eq # predicate checking whether an index is a non-partial unique index with equality quals on every key column
 cost/read.c: whole_index_only # a shape test of the dimension price: false keeps PostgreSQL's price, no arm of the planner is given up
 cost/range_join.c: const_range_qual dim_range_consts interval_from_const list_column_vals merge_const_ranges range_conds const_int64_val inner_int_bounds # shape tests of range-join selectivity and pruning estimates: false keeps the fallback estimate, no arm of the planner is given up
 cost/read.c: cte_scan_source_att is_lateral_jsonb_unnest param_keyed rel_class_info rel_scannable same_cte_self_join # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
