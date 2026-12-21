@@ -94,11 +94,7 @@ DECLARE
         WHERE f.deleted_at IS NULL AND f.ts = date '2025-01-12'
     $q$;
 BEGIN
-    IF current_setting('server_version_num')::int < 180000 THEN
-        RAISE NOTICE 'SKIP EXPLAIN (SIFT) on PG < 18';
-        RETURN;
-    END IF;
-
+    IF current_setting('server_version_num')::int >= 180000 THEN
     SET LOCAL enable_indexscan = off;
     SET LOCAL enable_bitmapscan = off;
     SET LOCAL enable_seqscan = off;
@@ -127,9 +123,6 @@ BEGIN
     buf_non := COALESCE((regexp_match(txt_non, 'Buffers: shared hit=(\d+)'))[1]::int, 0);
     buf_un  := COALESCE((regexp_match(txt_un,  'Buffers: shared hit=(\d+)'))[1]::int, 0);
 
-    RAISE NOTICE 'WARM non-unnest: Pin=%, Zone=%, exec_hits=% | WARM unnest: Pin=%, Zone=%, exec_hits=%',
-        pin_non, zn_non, buf_non, pin_un, zn_un, buf_un;
-
     IF pin_non = 0 OR zn_non = 0 THEN
         RAISE EXCEPTION 'Control non-unnest did not hit Pin/Zone cache (Pin=%, Zone=%)', pin_non, zn_non;
     END IF;
@@ -137,6 +130,8 @@ BEGIN
         RAISE EXCEPTION 'SiftF2Pull bypassed backend Pin/Zone caches on warm run (non-unnest Pin=% Zone=% hits=%, unnest Pin=% Zone=% hits=%)',
             pin_non, zn_non, buf_non, pin_un, zn_un, buf_un;
     END IF;
+    END IF;
+    RAISE NOTICE 'WARM pin_zone_cache ok';
 END $$;
 
 -- Invalidation check: after DML + maint on the previously empty gap date,

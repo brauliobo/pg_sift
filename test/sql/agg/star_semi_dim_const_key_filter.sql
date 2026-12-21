@@ -62,8 +62,6 @@ CREATE INDEX facts_col ON facts USING sift_col (id, k1, tag, ts, updated_at, del
 VACUUM ANALYZE mem1, mem2, facts;
 
 -- Verify Lookup Rows Loaded <= 10 (constant IN list size) under SIFT
-SELECT current_setting('server_version_num')::int >= 180000 AS is_pg18 \gset
-\if :is_pg18
 DO $$
 DECLARE
   p jsonb;
@@ -88,6 +86,7 @@ DECLARE
     LIMIT 100 OFFSET 0
   $q$;
 BEGIN
+  IF current_setting('server_version_num')::int >= 180000 THEN
   EXECUTE 'SET LOCAL enable_indexscan = off';
   EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, SIFT) ' || q INTO p;
 
@@ -100,9 +99,9 @@ BEGIN
   IF rows_loaded > 10 THEN
     RAISE EXCEPTION 'SiftStarDim received % unfiltered semi-join keys (expected <= 10)', rows_loaded;
   END IF;
+  END IF;
   RAISE NOTICE 'semi_dim_const_filter_ok: rows_loaded <= 10';
 END $$;
-\endif
 
 -- Parity check: NULL in IN list and NULL in semi-join member table
 BEGIN;

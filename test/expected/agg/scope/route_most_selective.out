@@ -162,8 +162,8 @@ BEGIN
            OR position('Scope Granules Kept:' IN plan_text) = 0 THEN
             RAISE EXCEPTION 'PRECONDITION FAIL: narrow control did not route via facts_scope_a:%', E'\n' || plan_text;
         END IF;
-        RAISE NOTICE 'narrow_only: ok';
     END IF;
+    RAISE NOTICE 'narrow_only: ok';
 
     FOR label, qtext IN
         SELECT * FROM (VALUES

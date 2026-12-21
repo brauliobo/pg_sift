@@ -1,7 +1,5 @@
 -- Radix spill sizing uses a single table-size estimate and stops splitting
 -- once a partition fits the dim budget.
-SELECT current_setting('server_version_num')::int >= 180000 AS pg18 \gset
-\if :pg18
 LOAD 'pg_sift';
 SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
@@ -78,4 +76,3 @@ END $$;
 NOTICE:  ok: passes=4 within budget
 DROP TABLE facts, maps;
 DROP EXTENSION pg_sift;
-\endif

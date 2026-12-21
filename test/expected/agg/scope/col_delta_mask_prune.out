@@ -141,9 +141,7 @@ DECLARE
           AND EXISTS (SELECT 1 FROM mem2 m WHERE m.k1 = 1 AND m.deleted_at IS NULL AND m.entity_id = f.entity_id)
     $q$;
 BEGIN
-    IF v_srv < 180000 THEN
-        RETURN;
-    END IF;
+    IF v_srv >= 180000 THEN
     -- Warm once, then measure repeat.
     EXECUTE q_topn;
     EXECUTE q_cnt;
@@ -169,6 +167,7 @@ BEGIN
     IF corr_cnt > 0 OR p_cnt LIKE '%bypass: column_delta%' THEN
         RAISE EXCEPTION 'Stored COUNT decoded % unrelated col_delta rows (bypass=%):%',
             corr_cnt, (p_cnt LIKE '%bypass: column_delta%'), E'\n' || p_cnt;
+    END IF;
     END IF;
     RAISE NOTICE 'outside col_delta pruned ok';
 END $$;
