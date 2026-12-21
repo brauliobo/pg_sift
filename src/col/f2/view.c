@@ -178,7 +178,7 @@ decode_view(const SiftStrMemo *memo, const SiftColDef *d, const SiftGranuleView 
 	sift_granule_tags(v, c, tg);
 	cv.isnull = nl;
 	cv.tag = tg;
-	if (d->type == SIFT_COLT_NUMERIC || d->path[0] != '\0')
+	if (d->type == SIFT_COLT_NUMERIC || sift_col_def_has_path(d))
 		sift_f2_decode_payloads(v, c, &cv);
 	return cv;
 }
