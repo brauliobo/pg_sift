@@ -35,7 +35,7 @@ bool		sift_test_col_net = true;
  */
 uint64 am_leaf_plan;
 
-void
+static void
 sift_col_make_row_rc(SiftColRel *r, ItemPointer tid, const Datum *values, const bool *isnull, SiftColRow *row, MemoryContext mcxt,
 					 struct SiftShredRecheck *rc)
 {

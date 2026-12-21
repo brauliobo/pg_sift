@@ -175,6 +175,25 @@ batch_resize_rows(SiftColBatch *b, uint32 rowcap)
 			b->col[i].eoff = repalloc_huge(b->col[i].eoff, ((Size) b->rowcap + 1) * sizeof(uint32));
 }
 
+static void
+cvals_resize(SiftCVals *v, uint32 cap, uint32 vcap)
+{
+	v->key = repalloc_huge(v->key, cap * sizeof(int64));
+	if (v->nulls)
+		v->nulls = repalloc_huge(v->nulls, words_of(cap) * sizeof(uint64));
+	if (v->ovf)
+		v->ovf = repalloc_huge(v->ovf, words_of(cap) * sizeof(uint64));
+	if (v->otag)
+		v->otag = repalloc_huge(v->otag, cap);
+	if (v->voff)
+	{
+		v->voff = repalloc_huge(v->voff, ((Size) cap + 1) * sizeof(uint32));
+		v->vcap = vcap;
+		v->vb = repalloc_huge(v->vb, v->vcap);
+	}
+	v->cap = cap;
+}
+
 /* Empties the batch and gives back the arrays that grew past the first slots of a unit: one that is not used for a while holds the memory of its largest unit */
 void
 sift_cbatch_release(SiftColBatch *b)
@@ -190,20 +209,7 @@ sift_cbatch_release(SiftColBatch *b)
 			cdict_release(b->dict[i]);
 		if (v->key == NULL || v->cap <= 64)
 			continue;
-		v->cap = 64;
-		v->key = repalloc_huge(v->key, v->cap * sizeof(int64));
-		if (v->nulls)
-			v->nulls = repalloc_huge(v->nulls, words_of(v->cap) * sizeof(uint64));
-		if (v->ovf)
-			v->ovf = repalloc_huge(v->ovf, words_of(v->cap) * sizeof(uint64));
-		if (v->otag)
-			v->otag = repalloc_huge(v->otag, v->cap);
-		if (v->voff)
-		{
-			v->voff = repalloc_huge(v->voff, ((Size) v->cap + 1) * sizeof(uint32));
-			v->vcap = 1024;
-			v->vb = repalloc_huge(v->vb, v->vcap);
-		}
+		cvals_resize(v, 64, 1024);
 	}
 }
 
@@ -237,20 +243,7 @@ sift_cbatch_trim(SiftColBatch *b)
 
 		if (v->n == 0 || v->cap <= v->n)
 			continue;
-		v->key = repalloc_huge(v->key, v->n * sizeof(int64));
-		if (v->nulls)
-			v->nulls = repalloc_huge(v->nulls, words_of(v->n) * sizeof(uint64));
-		if (v->ovf)
-			v->ovf = repalloc_huge(v->ovf, words_of(v->n) * sizeof(uint64));
-		if (v->otag)
-			v->otag = repalloc_huge(v->otag, v->n);
-		if (v->voff)
-		{
-			v->voff = repalloc_huge(v->voff, ((Size) v->n + 1) * sizeof(uint32));
-			v->vcap = Max(v->voff[v->n], 1);
-			v->vb = repalloc_huge(v->vb, v->vcap);
-		}
-		v->cap = v->n;
+		cvals_resize(v, v->n, v->voff ? Max(v->voff[v->n], 1) : 0);
 	}
 }
 

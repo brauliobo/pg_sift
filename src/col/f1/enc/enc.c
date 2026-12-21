@@ -331,6 +331,25 @@ chunk_flags(const SiftCZone *z, bool tags, uint32 kmask)
 	return (z->nnull > 0 ? SIFT_COLC_NULLS : 0) | (ovf ? SIFT_COLC_OVF : 0) | (ovf && tags ? SIFT_COLC_TAGS : 0) | (kmask ? SIFT_COLC_KINDS : 0);
 }
 
+/* Emits the 8-byte chunk header, base value, and optional NULL/OVF/tag/kind bitmaps */
+static void
+chunk_emit_header(StringInfo out, uint8 enc, uint8 bits, uint8 flags, uint32 n, int64 base, const SiftCVals *vals, uint32 kmask)
+{
+	uint8		head[8] = {enc, bits, flags, 0};
+
+	memcpy(head + 4, &n, sizeof(n));
+	put_bytes(out, head, sizeof(head));
+	put_val(out, base);
+	if (flags & SIFT_COLC_NULLS)
+		put_bitmap(out, vals->nulls, n);
+	if (flags & SIFT_COLC_OVF)
+		put_bitmap(out, vals->ovf, n);
+	if (flags & SIFT_COLC_TAGS)
+		put_tags(out, vals);
+	if (flags & SIFT_COLC_KINDS)
+		put_kinds(out, vals, kmask);
+}
+
 /* Appends the chunk of n keys (NULL slots hold 0) and returns its zone; pol: the codec's policy of the leaf, NULL for the plain form */
 static void
 chunk_encode(StringInfo out, SiftColStore store, const SiftCVals *vals, const int64 *key, const SiftCcPolicy *pol, bool tags, SiftCZone *z)
@@ -344,8 +363,6 @@ chunk_encode(StringInfo out, SiftColStore store, const SiftCVals *vals, const in
 	uint32		kmask = tags ? kinds_mask(vals) : 0;
 	uint64		span,
 			   *u;
-	int64		base;
-	uint8		head[8];
 
 	sift_cchunk_zone_keys(key, nulls, ovf, n, store, z);
 	z->flags |= zone_jnull(kmask);
@@ -356,22 +373,8 @@ chunk_encode(StringInfo out, SiftColStore store, const SiftCVals *vals, const in
 		enc = SIFT_COLENC_CC, bits = 0;
 	if (store == SIFT_COLS_VAR)
 		enc = SIFT_COLENC_STRS, bits = 0;
-	head[0] = enc;
-	head[1] = bits;
-	head[2] = flags;
-	head[3] = 0;
-	memcpy(head + 4, &n, sizeof(n));
-	put_bytes(out, head, sizeof(head));
-	base = enc == SIFT_COLENC_CC || enc == SIFT_COLENC_STRS ? 0 : z->min;
-	put_val(out, base);
-	if (flags & SIFT_COLC_NULLS)
-		put_bitmap(out, nulls, n);
-	if (flags & SIFT_COLC_OVF)
-		put_bitmap(out, ovf, n);
-	if (flags & SIFT_COLC_TAGS)
-		put_tags(out, vals);
-	if (flags & SIFT_COLC_KINDS)
-		put_kinds(out, vals, kmask);
+	chunk_emit_header(out, enc, bits, flags, n,
+					  enc == SIFT_COLENC_CC || enc == SIFT_COLENC_STRS ? 0 : z->min, vals, kmask);
 	if (enc == SIFT_COLENC_STRS)
 	{
 		SiftCcPolicy dp;
@@ -404,7 +407,6 @@ chunk_encode_istr(StringInfo out, const SiftCVals *v, const SiftCDict *bd, const
 	uint32	   *off = palloc((Size) (n + 1) * sizeof(uint32));
 	StringInfoData bytes;
 	SiftCcPolicy dp;
-	uint8		head[8] = {SIFT_COLENC_ISTR, 0, 0, 0};
 	uint32		kmask = tags ? kinds_mask(v) : 0;
 
 	initStringInfo(&bytes);
@@ -422,18 +424,7 @@ chunk_encode_istr(StringInfo out, const SiftCVals *v, const SiftCDict *bd, const
 	}
 	istr_zone(v->nulls, v->ovf, n, off, bytes.data, z);
 	z->flags |= zone_jnull(kmask);
-	head[2] = chunk_flags(z, tags, kmask);
-	memcpy(head + 4, &n, sizeof(n));
-	put_bytes(out, head, sizeof(head));
-	put_zero(out, sizeof(int64));		/* base */
-	if (head[2] & SIFT_COLC_NULLS)
-		put_bitmap(out, v->nulls, n);
-	if (head[2] & SIFT_COLC_OVF)
-		put_bitmap(out, v->ovf, n);
-	if (head[2] & SIFT_COLC_TAGS)
-		put_tags(out, v);
-	if (head[2] & SIFT_COLC_KINDS)
-		put_kinds(out, v, kmask);
+	chunk_emit_header(out, SIFT_COLENC_ISTR, 0, chunk_flags(z, tags, kmask), n, 0, v, kmask);
 	if (pol == NULL)
 		sift_cc_policy_default(&dp);
 	{
