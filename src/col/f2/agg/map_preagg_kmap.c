@@ -795,7 +795,8 @@ map_find_date_span(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, int *lo_
 	int32		lo_day = 0;
 	int32		hi_day = 0;
 
-	if (m->range_dim >= 0 || m->u->ps.npred < 2 || list_length(m->stored) < 2 || o->schema == NULL)
+	if (m->range_dim >= 0 || m->u->ps.npred < 2 ||
+		list_length(m->stored) + list_length(m->lazy_stored) < 2 || o->schema == NULL)
 		return false;
 	for (int i = 0; i < m->u->ps.npred; i++)
 	{
@@ -851,7 +852,7 @@ stored_is_month_for_leaf(const SiftAggMapPreagg *m, const SiftPreaggStored *stor
 			continue;
 		if (sift_agg_preagg_date_day_dim(cd->dim_kind[d]))
 			has_day = true;
-		else if (cd->dim_kind[d] == SIFT_PDIM_MONTH)
+		else if (sift_agg_preagg_month_dim(cd->dim_kind[d]))
 			has_month = true;
 	}
 	return has_month && !has_day;
@@ -911,6 +912,42 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		{
 			day_stored = stored;
 			day_idx = cur;
+		}
+	}
+	if (month_stored == NULL && m->lazy_stored != NIL)
+	{
+		foreach_ptr(MapLazyStored, cand, m->lazy_stored)
+		{
+			const SiftPreaggCubeDesc *cd;
+			bool		has_month = false;
+			bool		has_day = false;
+			SiftPreaggStored *st;
+
+			if (cand->opened || cand->plan_layout.ncubes <= 0)
+				continue;
+			cd = &cand->plan_layout.cube[0];
+			for (int d = 0; d < cd->ndims; d++)
+			{
+				if (cd->dim_leaf[d] != date_leaf)
+					continue;
+				if (sift_agg_preagg_date_day_dim(cd->dim_kind[d]))
+					has_day = true;
+				else if (sift_agg_preagg_month_dim(cd->dim_kind[d]))
+					has_month = true;
+			}
+			if (!has_month || has_day)
+				continue;
+			cand->opened = true;
+			st = palloc0(sizeof(*st));
+			if (sift_preagg_stored_open(st, m->u->vet.heap, m->u->host, cand->oid,
+										m->spec->fact_quals, m->u->x->elem.group_leaf))
+			{
+				month_idx = list_length(m->stored);
+				m->stored = lappend(m->stored, st);
+				month_stored = st;
+				break;
+			}
+			pfree(st);
 		}
 	}
 	if (month_stored == NULL || day_stored == NULL)

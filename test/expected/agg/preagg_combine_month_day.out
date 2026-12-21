@@ -170,6 +170,6 @@ FROM _metrics
 ORDER BY case_name;
   case_name  | used_month | used_day 
 -------------+------------+----------
- map/mid-12m | f          | t
+ map/mid-12m | t          | t
 (1 row)
 
