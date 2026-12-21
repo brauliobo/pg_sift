@@ -184,6 +184,7 @@ typedef struct SiftInspectOps
 	bool		maintain_with_promote;
 	bool		quarantine_on_write;
 	bool		(*long_words) (Relation rel);
+	bool		(*l0_backlog_due) (Relation rel);
 	const char *format_note[SIFT_API_SCOPE + 1];
 } SiftInspectOps;
 

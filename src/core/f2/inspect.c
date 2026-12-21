@@ -763,6 +763,7 @@ const SiftInspectOps sift_f2_inspect_ops = {
 	.maintain = maintain_f2,
 	.progress_total = progress_total,
 	.quarantine_mark = quarantine_mark,
+	.l0_backlog_due = sift_f2_l0_backlog_due,
 	.maintain_with_promote = true,
 	.quarantine_on_write = true
 };

@@ -35,7 +35,6 @@
 #include "utils/syscache.h"
 
 #include "core/derived.h"
-#include "core/f2/inspect.h"
 #include "core/inspect.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
@@ -169,11 +168,13 @@ static bool
 l0_backlog_due_cb(Relation rel)
 {
 	SiftMetaPeek peek;
+	const SiftInspectOps *ops;
 
 	if (rel->rd_rel->relkind != RELKIND_INDEX)
 		return false;
 	peek = sift_meta_peek_format(rel);
-	return peek.status == SIFT_FMT_KNOWN && peek.major >= 2 && sift_f2_l0_backlog_due(rel);
+	ops = sift_meta_inspect_ops(peek, false);
+	return ops != NULL && ops->l0_backlog_due != NULL && ops->l0_backlog_due(rel);
 }
 
 /* A sift_table whose key_order or declared paths came after parts that are not in them: a restore loads the rows before the options; VACUUM FULL writes the parts again under them */
