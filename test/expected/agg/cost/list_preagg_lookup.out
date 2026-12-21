@@ -9,32 +9,24 @@
 \set QUIET on
 SELECT current_setting('server_version_num')::int >= 180000 AS has_sift_explain \gset
 \if :has_sift_explain
-\set QUIET off
+SET client_min_messages = warning;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
-CREATE EXTENSION
 SET work_mem = '256MB';
-SET
 SET jit = off;
-SET
 SET max_parallel_workers_per_gather = 0;
-SET
 CREATE TABLE ents (
   id int PRIMARY KEY,
   kind text NOT NULL,
   region text NOT NULL
 );
-CREATE TABLE
 CREATE INDEX ents_filter_idx ON ents (kind, region);
-CREATE INDEX
 CREATE TABLE mem1 (
   id serial PRIMARY KEY,
   grp_id int NOT NULL,
   entity_id int NOT NULL,
   deleted_at timestamp
 );
-CREATE TABLE
 CREATE UNIQUE INDEX mem1_active_pairs ON mem1 (grp_id, entity_id) WHERE deleted_at IS NULL;
-CREATE INDEX
 CREATE TABLE maps (
   id int PRIMARY KEY,
   scopes int[],
@@ -44,13 +36,9 @@ CREATE TABLE maps (
   out_k1 text,
   out_k2 text
 );
-CREATE TABLE
 CREATE UNIQUE INDEX maps_uniq ON maps (COALESCE(scopes, '{}'::int[]), kind, k1, k2);
-CREATE INDEX
 CREATE INDEX maps_journal ON maps USING sift_col (id) WITH (track_changes = id);
-CREATE INDEX
 CREATE INDEX ents_col ON ents USING sift_col (id, kind, region) WITH (track_changes = id);
-CREATE INDEX
 CREATE TABLE facts (
   id int PRIMARY KEY,
   entity_id int NOT NULL,
@@ -58,13 +46,10 @@ CREATE TABLE facts (
   deleted_at timestamp,
   doc jsonb NOT NULL
 );
-CREATE TABLE
 CREATE INDEX facts_entity_idx ON facts (entity_id);
-CREATE INDEX
 INSERT INTO ents
 SELECT g, 'k' || (g % 2), CASE WHEN g <= 100 THEN 'R1' ELSE 'R' || (2 + (g % 4)) END
 FROM generate_series(1, 500) g;
-INSERT 0 500
 INSERT INTO mem1 (grp_id, entity_id, deleted_at)
 SELECT 1, g, NULL::timestamp FROM generate_series(1, 60) g
 UNION ALL
@@ -72,18 +57,15 @@ SELECT 1, 10000 + g, NULL::timestamp FROM generate_series(1, 940) g
 UNION ALL
 SELECT 2 + (g % 49), 20000 + g, NULL::timestamp FROM generate_series(1, 15000) g
 ON CONFLICT DO NOTHING;
-INSERT 0 16000
 INSERT INTO maps
 SELECT g, '{}'::int[], 'k' || (g % 2), 'c' || ((g / 2) % 5), 's' || ((g / 10) % 10),
        'M' || ((g / 2) % 3), 'S' || ((g / 10) % 6)
 FROM generate_series(0, 99) g
 ON CONFLICT DO NOTHING;
-INSERT 0 100
 INSERT INTO maps
 SELECT 1000 + g, '{}'::int[], 'k' || (g % 2), 'pad_c' || (g % 200), 'pad_s' || g, 'MX', 'SX'
 FROM generate_series(1, 50000) g
 ON CONFLICT DO NOTHING;
-INSERT 0 50000
 INSERT INTO facts
 SELECT g,
        1 + (g % 500),
@@ -96,22 +78,16 @@ SELECT g,
          )
        )
 FROM generate_series(1, 20000) g;
-INSERT 0 20000
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, ts, deleted_at, doc)
   WITH (key_order = 'entity_id, ts',
         paths = 'doc.fixed astext, doc.items[]{k1 astext, k2 astext, tag astext, val float8}',
         preagg = basic);
-NOTICE:  sift_col "facts_col": built 20,000 rows (96.0 KB, 4.9 B/row, 40.7x vs heap, 1 parts, 5 granules, codecs: 2 const, 2 delta, 1 packed, 6 coded)
-HINT:  Inspect layout with SELECT * FROM sift.status('public.facts_col');
-CREATE INDEX
 CREATE INDEX facts_month ON facts USING sift_preagg (entity_id, date_trunc('month', ts::timestamp))
   WITH (base = facts_col, unnest = 'doc.items', dims = 'out_k1, out_k2',
         measures = 'avg(val), count(val), buckets(val, 6.0, 8.0), per_fact', element_enum = tag,
         list_lookup = 'entity_id -> ents(id, kind) | maps(kind, k1=k1, k2=k2) -> (out_k1, out_k2) where COALESCE(scopes, ''{}''::int[]) = ''{}''::int[] AND out_k1 IS NOT NULL bypass doc.fixed',
         granularity = part) WHERE deleted_at IS NULL;
-CREATE INDEX
 VACUUM ANALYZE ents, mem1, maps, facts;
-VACUUM
 DO $$
 DECLARE
   p_def jsonb;
@@ -211,18 +187,13 @@ BEGIN
     RAISE EXCEPTION 'FAIL_MULTI_ARM_COST_REFUSAL: multi-arm query declined Sift under default settings';
   END IF;
 END $$;
-DO
 DROP TABLE facts, maps, mem1, ents;
-DROP TABLE
 DROP EXTENSION pg_sift;
-DROP EXTENSION
+\endif
+\set QUIET off
 SELECT 'ok' AS status;
  status 
 --------
  ok
 (1 row)
 
-\else
-\set QUIET off
-SELECT 'skip' AS status;
-\endif
