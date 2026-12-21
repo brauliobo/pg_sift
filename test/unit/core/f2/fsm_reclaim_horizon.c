@@ -297,6 +297,7 @@ bool sift_wal_snapshot_conflict(Relation rel pg_attribute_unused(), BlockNumber 
 #include "fsm_sort.h"
 #include "core/f2/fsm/fsm.c"
 #include "core/f2/fsm/reclaim.c"
+#include "core/f2/fsm/reclaim_release.c"
 #include "core/f2/fsm/coalesce.c"
 #include "core/f2/fsm/slab.c"
 #include "core/f2/fsm/chain.c"

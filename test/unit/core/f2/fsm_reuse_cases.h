@@ -388,7 +388,7 @@ test_shrink_flag_clears_after_idle_pass(void)
 	mock_idx_rel.relpersistence = 0;
 	sender->pid = 0;
 	mock_rel.rd_refcnt = 0;
-	SIFT_CHECKF(res.lock_skipped && SIFT_COL_META(meta)->shrink_blocked == 1, "a scanned relation blocks the shrink");
+	SIFT_CHECKF(res.lock_skipped && SIFT_COL_META(meta)->shrink_blocked == SIFT_SHRINK_LOCK, "a scanned relation blocks the shrink");
 
 	res = sift_fsm_tail_shrink(&mock_rel, false);
 	printf("locked pass with nothing to cut: %lu blocks cut, shrink_blocked %u\n",
@@ -409,7 +409,7 @@ test_shrink_flag_clears_after_idle_pass(void)
 	sift_horizon_vacuum_read_pin(&mock_rel);
 	res = sift_fsm_tail_shrink(&mock_rel, false);
 	sift_horizon_vacuum_read_end(&mock_rel);
-	SIFT_CHECKF(res.lock_skipped && SIFT_COL_META(meta)->shrink_blocked == 1, "a vacuum read pin blocks the shrink");
+	SIFT_CHECKF(res.lock_skipped && SIFT_COL_META(meta)->shrink_blocked == SIFT_SHRINK_LOCK, "a vacuum read pin blocks the shrink");
 	res = sift_fsm_tail_shrink(&mock_rel, false);
 	SIFT_CHECKF(!res.lock_skipped && res.blocks_truncated == 0 && SIFT_COL_META(meta)->shrink_blocked == 0,
 				"releasing the pin lets the shrink clear the blocked mark");
