@@ -76,25 +76,13 @@ null_on_empty_agg(const Aggref *a)
 }
 
 static bool
-count_empty_zero_agg(const Aggref *a)
-{
-	char	   *name = get_func_name(a->aggfnoid);
-
-	return a->agglevelsup == 0 && a->aggkind == AGGKIND_NORMAL && a->aggdirectargs == NIL && !a->aggvariadic &&
-		name != NULL && get_func_namespace(a->aggfnoid) == PG_CATALOG_NAMESPACE && strcmp(name, "count") == 0;
-}
-
-static bool
-scalar_agg_arm(const Query *a)
+scalar_agg_arm_ok(const RangeTblEntry *rte, const Query *a, void *arg)
 {
 	const RangeTblRef *ref;
 
-	if (a->commandType != CMD_SELECT || a->setOperations != NULL || !a->hasAggs ||
-		a->groupClause != NIL || a->groupingSets != NIL || a->havingQual != NULL ||
-		a->hasWindowFuncs || a->hasTargetSRFs || a->hasSubLinks ||
-		a->distinctClause != NIL || a->sortClause != NIL ||
-		a->limitCount != NULL || a->limitOffset != NULL ||
-		a->cteList != NIL || a->rowMarks != NIL || a->hasModifyingCTE || a->hasRowSecurity ||
+	(void) rte;
+	(void) arg;
+	if (!sift_agg_query_is_simple_arm(a, true, false) ||
 		list_length(a->rtable) != 1 || a->jointree == NULL || list_length(a->jointree->fromlist) != 1 ||
 		!IsA(linitial(a->jointree->fromlist), RangeTblRef))
 		return false;
@@ -102,32 +90,6 @@ scalar_agg_arm(const Query *a)
 	return ref->rtindex == 1 && !sift_agg_has_outer_vars((Node *) a, 0) &&
 		!contain_volatile_functions((Node *) a) &&
 		!agg_node_may_raise((Node *) a->targetList) && !agg_node_may_raise(a->jointree->quals);
-}
-
-static bool
-collect_arms(BucketSpec *s, const Query *set, Node *n, int cap)
-{
-	check_stack_depth();
-	CHECK_FOR_INTERRUPTS();
-	if (IsA(n, SetOperationStmt))
-	{
-		const SetOperationStmt *op = castNode(SetOperationStmt, n);
-
-		return op->op == SETOP_UNION && op->all &&
-			collect_arms(s, set, op->larg, cap) && collect_arms(s, set, op->rarg, cap);
-	}
-	if (!IsA(n, RangeTblRef) || s->narms >= cap)
-		return false;
-	{
-		const RangeTblEntry *rte = rt_fetch(castNode(RangeTblRef, n)->rtindex, set->rtable);
-
-		if (rte->rtekind != RTE_SUBQUERY || rte->security_barrier || !scalar_agg_arm(rte->subquery))
-			return false;
-		s->arms[s->narms].query = rte->subquery;
-		s->arms[s->narms].quals = sift_agg_conjuncts((Expr *) rte->subquery->jointree->quals);
-		s->narms++;
-	}
-	return true;
 }
 
 static bool
@@ -246,7 +208,7 @@ collect_supported_aggs(Node *n, AggCollectCx *cx)
 	{
 		Aggref	   *a = (Aggref *) n;
 
-		if (!null_on_empty_agg(a) && !count_empty_zero_agg(a))
+		if (!null_on_empty_agg(a) && !sift_agg_is_pg_count_agg(a))
 		{
 			cx->ok = false;
 			return false;
@@ -334,31 +296,14 @@ classify_columns(BucketSpec *s, const SetOperationStmt *set)
 	return has_agg;
 }
 
-static uint32
-const_datum_hash(const void *key, Size keysize)
-{
-	const Const *c = *(const Const *const *) key;
-
-	return datum_image_hash(c->constvalue, c->constbyval, c->constlen);
-}
-
-static int
-const_datum_match(const void *key1, const void *key2, Size keysize)
-{
-	const Const *a = *(const Const *const *) key1;
-	const Const *b = *(const Const *const *) key2;
-
-	return !datum_image_eq(a->constvalue, b->constvalue, a->constbyval, a->constlen);
-}
-
 static Node *
 build_key_filter(const BucketSpec *s)
 {
 	HASHCTL		ctl = {
 		.keysize = sizeof(const Const *),
 		.entrysize = sizeof(const Const *),
-		.hash = const_datum_hash,
-		.match = const_datum_match,
+		.hash = sift_agg_const_ptr_hash,
+		.match = sift_agg_const_ptr_match,
 		.hcxt = CurrentMemoryContext
 	};
 	HTAB	   *seen = hash_create("sift bucket keys", s->narms, &ctl,
@@ -457,7 +402,7 @@ rewrite_outer_agg_expr(Node *n, RewriteAggCx *cx)
 		}
 		v = makeVar(cx->sub_rti, (AttrNumber) (2 + idx), a->aggtype, -1, a->aggcollid, 0);
 		v->varnullingrels = bms_copy(cx->nulled);
-		return count_empty_zero_agg(a) ? wrap_count_zero(v) : (Node *) v;
+		return sift_agg_is_pg_count_agg(a) ? wrap_count_zero(v) : (Node *) v;
 	}
 	return expression_tree_mutator(n, rewrite_outer_agg_expr, cx);
 }
@@ -492,9 +437,20 @@ rewrite_union_buckets(Query *q, int *narms_out)
 		q->rteperminfos != NIL || nrtes < 2)
 		return false;
 
-	s.arms = palloc_array(BucketArm, nrtes);
-	if (!collect_arms(&s, q, q->setOperations, nrtes) || s.narms != nrtes || s.narms < 2)
+	List	   *refs = NIL;
+
+	if (!sift_agg_collect_union_arms(q, q->setOperations, true, true, nrtes, scalar_agg_arm_ok, NULL, &refs) ||
+		list_length(refs) != nrtes || list_length(refs) < 2)
 		return false;
+	s.arms = palloc_array(BucketArm, nrtes);
+	foreach_node(RangeTblRef, ref, refs)
+	{
+		Query	   *aq = rt_fetch(ref->rtindex, q->rtable)->subquery;
+
+		s.arms[s.narms].query = aq;
+		s.arms[s.narms].quals = sift_agg_conjuncts((Expr *) aq->jointree->quals);
+		s.narms++;
+	}
 	if (!matching_base_rel(&s) || !extract_key_quals(&s))
 		return false;
 	set = castNode(SetOperationStmt, q->setOperations);

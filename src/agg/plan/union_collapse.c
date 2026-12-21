@@ -74,37 +74,12 @@ typedef struct UnionCollapse
 } UnionCollapse;
 
 static bool
-plain_select(const Query *q)
+collapse_arm_ok(const RangeTblEntry *rte, const Query *sub, void *arg)
 {
-	return q->commandType == CMD_SELECT && q->jointree != NULL &&
-		!q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL && q->havingQual == NULL &&
-		!q->hasWindowFuncs && !q->hasTargetSRFs && q->distinctClause == NIL && q->sortClause == NIL &&
-		q->limitCount == NULL && q->limitOffset == NULL && q->cteList == NIL &&
-		q->rowMarks == NIL && !q->hasModifyingCTE && !q->hasRowSecurity;
-}
-
-static bool
-collect_arms(UnionCollapse *u, const Query *set, Node *n, int capacity)
-{
-	const SetOperationStmt *op;
-
-	check_stack_depth();
-	if (IsA(n, RangeTblRef))
-	{
-		const RangeTblEntry *rte = rt_fetch(castNode(RangeTblRef, n)->rtindex, set->rtable);
-		Query	   *q = rte->subquery;
-
-		if (u->narms == capacity || rte->rtekind != RTE_SUBQUERY || rte->security_barrier ||
-			q->setOperations != NULL || !plain_select(q) || sift_agg_has_outer_vars((Node *) q, 0) ||
-			contain_volatile_functions((Node *) q))
-			return false;
-		u->arms[u->narms++] = (UnionArm) {.query = q, .quals = sift_agg_conjuncts((Expr *) q->jointree->quals)};
-		return true;
-	}
-	if (!IsA(n, SetOperationStmt))
-		return false;
-	op = castNode(SetOperationStmt, n);
-	return op->op == SETOP_UNION && op->all && collect_arms(u, set, op->larg, capacity) && collect_arms(u, set, op->rarg, capacity);
+	(void) rte;
+	(void) arg;
+	return sub->jointree != NULL && sift_agg_query_is_simple_arm(sub, false, true) &&
+		!sift_agg_has_outer_vars((Node *) sub, 0) && !contain_volatile_functions((Node *) sub);
 }
 
 static bool
@@ -697,12 +672,25 @@ collapse_union(Query *q, const List *parents, const char *ctename, Oid *raising_
 	int			ncols;
 	const int	nrtes = list_length(q->rtable);
 
-	if (q->setOperations == NULL || !plain_select(q) || q->rteperminfos != NIL ||
-		q->jointree->fromlist != NIL || q->jointree->quals != NULL || nrtes < 2)
+	List	   *refs = NIL;
+
+	if (q->setOperations == NULL || q->commandType != CMD_SELECT || q->jointree == NULL ||
+		q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL || q->havingQual != NULL ||
+		q->hasWindowFuncs || q->hasTargetSRFs || q->distinctClause != NIL || q->sortClause != NIL ||
+		q->limitCount != NULL || q->limitOffset != NULL || q->cteList != NIL ||
+		q->rowMarks != NIL || q->hasModifyingCTE || q->hasRowSecurity ||
+		q->rteperminfos != NIL || q->jointree->fromlist != NIL || q->jointree->quals != NULL || nrtes < 2)
+		return NULL;
+	if (!sift_agg_collect_union_arms(q, q->setOperations, true, true, nrtes, collapse_arm_ok, NULL, &refs) ||
+		list_length(refs) != nrtes)
 		return NULL;
 	u.arms = palloc_array(UnionArm, nrtes);
-	if (!collect_arms(&u, q, q->setOperations, nrtes) || u.narms != nrtes)
-		return NULL;
+	foreach_node(RangeTblRef, ref, refs)
+	{
+		Query	   *aq = rt_fetch(ref->rtindex, q->rtable)->subquery;
+
+		u.arms[u.narms++] = (UnionArm) {.query = aq, .quals = sift_agg_conjuncts((Expr *) aq->jointree->quals)};
+	}
 	stack = lappend(list_copy(parents), q);
 	if (!matching_inputs(&u, stack))
 		return NULL;

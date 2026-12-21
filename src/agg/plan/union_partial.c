@@ -45,34 +45,13 @@ typedef struct Partial
 	bool		ok;
 } Partial;
 
-/* an arm whose rows are those of its FROM list: no aggregate, grouping, window, set-returning function, DISTINCT, sort, limit, row lock or WITH */
+/* an arm whose rows are those of its FROM list: simple SELECT without aggregates or security barriers */
 static bool
-plain_arm(const Query *a)
+plain_arm_ok(const RangeTblEntry *rte, const Query *sub, void *arg)
 {
-	return a->commandType == CMD_SELECT && a->setOperations == NULL && !a->hasAggs && a->groupClause == NIL && a->groupingSets == NIL && a->havingQual == NULL &&
-		!a->hasWindowFuncs && !a->hasTargetSRFs && a->distinctClause == NIL && a->sortClause == NIL && a->limitCount == NULL && a->limitOffset == NULL && a->rowMarks == NIL &&
-		a->cteList == NIL;
-}
-
-/* the arms of the tree n under UNION ALL alone, each a plain sub-select */
-static bool
-collect_arms(Partial *p, const Node *n)
-{
-	const SetOperationStmt *op = (const SetOperationStmt *) n;
-
-	check_stack_depth();
-	CHECK_FOR_INTERRUPTS();
-	if (IsA(n, RangeTblRef))
-	{
-		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) n)->rtindex, p->setop->rtable);
-
-		if (rte->rtekind != RTE_SUBQUERY || !plain_arm(rte->subquery))
-			return false;
-		p->arms = lappend(p->arms, (Node *) n);
-		return true;
-	}
-	return IsA(n, SetOperationStmt) && op->op == SETOP_UNION && op->all &&
-		collect_arms(p, op->larg) && collect_arms(p, op->rarg);
+	(void) rte;
+	(void) arg;
+	return sift_agg_query_is_simple_arm(sub, false, true);
 }
 
 typedef enum PartialKind
@@ -220,23 +199,6 @@ columns_alike(const Partial *p)
 	return true;
 }
 
-static uint32
-const_hash(const void *key, Size keysize)
-{
-	const Const *c = *(const Const *const *) key;
-
-	return datum_image_hash(c->constvalue, c->constbyval, c->constlen);
-}
-
-static int
-const_match(const void *key1, const void *key2, Size keysize)
-{
-	const Const *a = *(const Const *const *) key1;
-	const Const *b = *(const Const *const *) key2;
-
-	return !datum_image_eq(a->constvalue, b->constvalue, a->constbyval, a->constlen);
-}
-
 static bool
 const_key_type(Oid type, Oid collid)
 {
@@ -263,7 +225,7 @@ discriminates(const Partial *p, AttrNumber attno)
 	const SetOperationStmt *top = castNode(SetOperationStmt, p->setop->setOperations);
 	const Oid	type = list_nth_oid(top->colTypes, attno - 1);
 	const Oid	collid = list_nth_oid(top->colCollations, attno - 1);
-	HASHCTL		ctl = {.keysize = sizeof(Const *), .entrysize = sizeof(Const *), .hash = const_hash, .match = const_match};
+	HASHCTL		ctl = {.keysize = sizeof(Const *), .entrysize = sizeof(Const *), .hash = sift_agg_const_ptr_hash, .match = sift_agg_const_ptr_match};
 	HTAB	   *seen;
 	bool		unique = true;
 
@@ -426,7 +388,7 @@ partial_of(Partial *p)
 		return false;
 	if (p->setop->setOperations == NULL || p->setop->sortClause != NIL ||
 		p->setop->limitCount != NULL || p->setop->limitOffset != NULL || p->setop->rowMarks != NIL || p->setop->cteList != NIL ||
-		!collect_arms(p, p->setop->setOperations))
+		!sift_agg_collect_union_arms(p->setop, p->setop->setOperations, true, true, 0, plain_arm_ok, NULL, &p->arms))
 		return false;
 	clauses = p->distinct ? q->distinctClause : q->groupClause;
 	foreach_node(SortGroupClause, sgc, clauses)
@@ -581,14 +543,6 @@ over_arms(const Partial *p, const Aggref *part, AttrNumber attno, bool sum)
 	return c;
 }
 
-static bool
-is_count_agg(const Aggref *a)
-{
-	const char *name = get_func_name(a->aggfnoid);
-
-	return name != NULL && get_func_namespace(a->aggfnoid) == PG_CATALOG_NAMESPACE && strcmp(name, "count") == 0;
-}
-
 /* a over the values of its parts at attno: a sum in the type of a, an average the numeric quotient of the sums of the sums and the counts, a min or a max as it is, or DISTINCT over pushed arm key */
 static Node *
 combined(const Partial *p, Aggref *a, AttrNumber attno)
@@ -616,7 +570,7 @@ combined(const Partial *p, Aggref *a, AttrNumber attno)
 	if (kind == PARTIAL_SAME)
 		return (Node *) c;
 	res = coerce_to_target_type(NULL, (Node *) c, c->aggtype, a->aggtype, -1, COERCION_EXPLICIT, COERCE_IMPLICIT_CAST, -1);
-	if (is_count_agg(a))
+	if (sift_agg_is_pg_count_agg(a))
 	{
 		CoalesceExpr *co = makeNode(CoalesceExpr);
 
@@ -689,7 +643,7 @@ rewrite_level(Query *q)
 
 		p.setop = copyObject(p.setop);
 		p.arms = NIL;
-		collect_arms(&p, p.setop->setOperations);
+		sift_agg_collect_union_arms(p.setop, p.setop->setOperations, true, true, 0, plain_arm_ok, NULL, &p.arms);
 		p.cte->cterefcount--;
 		rte->rtekind = RTE_SUBQUERY;
 		rte->subquery = p.setop;

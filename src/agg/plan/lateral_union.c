@@ -30,32 +30,15 @@ typedef struct Arms
 	List	   *arms;			/* the Query of each arm, in the order of the set operation */
 } Arms;
 
-/* a sub-select of one row of expressions: no FROM, condition, aggregate, set-returning function, sub-select, sort or limit */
+/* a sub-select of one row of expressions: simple SELECT without FROM, condition, aggregate, sub-select, or volatile functions */
 static bool
-one_row_arm(const Query *a)
+one_row_arm_ok(const RangeTblEntry *rte, const Query *sub, void *arg)
 {
-	return a->commandType == CMD_SELECT && a->setOperations == NULL && a->jointree->fromlist == NIL && a->jointree->quals == NULL && !a->hasAggs && !a->hasWindowFuncs &&
-		!a->hasTargetSRFs && !a->hasSubLinks && a->groupClause == NIL && a->groupingSets == NIL && a->havingQual == NULL && a->sortClause == NIL && a->distinctClause == NIL &&
-		a->limitCount == NULL && a->limitOffset == NULL && a->cteList == NIL && a->rowMarks == NIL && !contain_volatile_functions((Node *) a->targetList);
-}
-
-/* the arms of the tree n, each a one-row sub-select, under set operations of one kind */
-static bool
-collect_arms(const Query *q, const Node *n, Arms *s, int max_arms)
-{
-	const SetOperationStmt *op = (const SetOperationStmt *) n;
-
-	if (IsA(n, RangeTblRef))
-	{
-		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) n)->rtindex, q->rtable);
-
-		if (list_length(s->arms) >= max_arms || rte->rtekind != RTE_SUBQUERY || !one_row_arm(rte->subquery))
-			return false;
-		s->arms = lappend(s->arms, rte->subquery);
-		return true;
-	}
-	return IsA(n, SetOperationStmt) && op->op == SETOP_UNION && op->all == s->top->all &&
-		collect_arms(q, op->larg, s, max_arms) && collect_arms(q, op->rarg, s, max_arms);
+	(void) rte;
+	(void) arg;
+	return sift_agg_query_is_simple_arm(sub, false, false) &&
+		sub->jointree->fromlist == NIL && sub->jointree->quals == NULL &&
+		!contain_volatile_functions((Node *) sub->targetList);
 }
 
 /* the expressions of the output columns of arm, at the level of the sub-select that replaces the set operation, of the types of the set operation's columns; NIL when one cannot be */
@@ -230,11 +213,16 @@ union_of_rows(const RangeTblEntry *rte)
 	const Query *sub = rte->subquery;
 	const int	max_arms = (int) sift_limit(lateral_union_arms, SIFT_LATERAL_UNION_MAX_ARMS);
 	Arms		s = {0};
+	List	   *refs = NIL;
 
 	if (sub->setOperations == NULL || sub->sortClause != NIL || sub->limitCount != NULL || sub->limitOffset != NULL || sub->cteList != NIL || sub->rowMarks != NIL)
 		return NULL;
 	s.top = castNode(SetOperationStmt, sub->setOperations);
-	if (!collect_arms(sub, sub->setOperations, &s, max_arms) || !contain_vars_of_level((Node *) s.arms, 1))
+	if (!sift_agg_collect_union_arms(sub, sub->setOperations, s.top->all, true, max_arms, one_row_arm_ok, NULL, &refs))
+		return NULL;
+	foreach_node(RangeTblRef, ref, refs)
+		s.arms = lappend(s.arms, rt_fetch(ref->rtindex, sub->rtable)->subquery);
+	if (!contain_vars_of_level((Node *) s.arms, 1))
 		return NULL;
 	return arm_numbers(sub, &s);
 }

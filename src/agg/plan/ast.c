@@ -3,12 +3,17 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_aggregate_d.h"
+#include "catalog/pg_namespace_d.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/tlist.h"
 #include "parser/parse_clause.h"
 #include "parser/parse_oper.h"
+#include "parser/parsetree.h"
+#include "utils/datum.h"
+#include "utils/lsyscache.h"
 #include "utils/typcache.h"
 
 #include "agg/agg.h"
@@ -179,4 +184,80 @@ sift_agg_stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *, cons
 	PlanPredCx	cx = {.pred = pred, .arg = arg};
 
 	return sift_agg_stmt_walk(stmt, plan_pred_visit, &cx);
+}
+
+bool
+sift_agg_query_is_simple_arm(const Query *q, bool expect_aggs, bool allow_sublinks)
+{
+	return q->commandType == CMD_SELECT && q->setOperations == NULL &&
+		q->hasAggs == expect_aggs && (allow_sublinks || !q->hasSubLinks) &&
+		q->groupClause == NIL && q->groupingSets == NIL && q->havingQual == NULL &&
+		!q->hasWindowFuncs && !q->hasTargetSRFs && q->distinctClause == NIL &&
+		q->sortClause == NIL && q->limitCount == NULL && q->limitOffset == NULL &&
+		q->cteList == NIL && q->rowMarks == NIL &&
+		!q->hasModifyingCTE && !q->hasRowSecurity;
+}
+
+bool
+sift_agg_collect_union_arms(const Query *setop_query, const Node *node,
+							bool want_all, bool reject_security_barrier,
+							int max_arms, SiftUnionArmCheckFn arm_ok,
+							void *arg, List **refs_out)
+{
+	check_stack_depth();
+	CHECK_FOR_INTERRUPTS();
+	if (IsA(node, RangeTblRef))
+	{
+		RangeTblRef *ref = castNode(RangeTblRef, unconstify(Node *, node));
+		const RangeTblEntry *rte = rt_fetch(ref->rtindex, setop_query->rtable);
+
+		if ((max_arms > 0 && list_length(*refs_out) >= max_arms) ||
+			rte->rtekind != RTE_SUBQUERY ||
+			(reject_security_barrier && rte->security_barrier) ||
+			(arm_ok != NULL && !arm_ok(rte, rte->subquery, arg)))
+			return false;
+		*refs_out = lappend(*refs_out, ref);
+		return true;
+	}
+	if (!IsA(node, SetOperationStmt))
+		return false;
+	{
+		const SetOperationStmt *op = castNode(SetOperationStmt, node);
+
+		return op->op == SETOP_UNION && op->all == want_all &&
+			sift_agg_collect_union_arms(setop_query, op->larg, want_all,
+										reject_security_barrier, max_arms,
+										arm_ok, arg, refs_out) &&
+			sift_agg_collect_union_arms(setop_query, op->rarg, want_all,
+										reject_security_barrier, max_arms,
+										arm_ok, arg, refs_out);
+	}
+}
+
+uint32
+sift_agg_const_ptr_hash(const void *key, Size keysize)
+{
+	const Const *c = *(const Const *const *) key;
+
+	return datum_image_hash(c->constvalue, c->constbyval, c->constlen);
+}
+
+int
+sift_agg_const_ptr_match(const void *key1, const void *key2, Size keysize)
+{
+	const Const *a = *(const Const *const *) key1;
+	const Const *b = *(const Const *const *) key2;
+
+	return !datum_image_eq(a->constvalue, b->constvalue, a->constbyval, a->constlen);
+}
+
+bool
+sift_agg_is_pg_count_agg(const Aggref *a)
+{
+	const char *name = get_func_name(a->aggfnoid);
+
+	return a->agglevelsup == 0 && a->aggkind == AGGKIND_NORMAL &&
+		a->aggdirectargs == NIL && !a->aggvariadic &&
+		name != NULL && get_func_namespace(a->aggfnoid) == PG_CATALOG_NAMESPACE &&
+		strcmp(name, "count") == 0;
 }
