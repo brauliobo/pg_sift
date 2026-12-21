@@ -602,7 +602,8 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			result = partial_build ? SIFT_SCOPE_REFRESH_MORE : SIFT_SCOPE_REFRESH_READY;
 			if (partial_build)
 			{
-				build->ledger.header.derived_state = SIFT_DERIVED_BUILDING;
+				if (!keep_ready)
+					build->ledger.header.derived_state = SIFT_DERIVED_BUILDING;
 				has_staging = keep_ready;
 			}
 			else
