@@ -222,7 +222,9 @@ sift_agg_probe_run_cost(const Path *inner)
 		return -1;
 	ip = btree_scan_of(probe);
 	descents = ip != NULL ? in_list_keys(ip) : 1.0;
-	return cached_index_cost(probe, Min(inner->rows, probe->rows), descents) + (probe != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0);
+	return cached_index_cost(probe, Min(inner->rows, probe->rows), descents) +
+		(descents > 1 ? descents * (cpu_index_tuple_cost + cpu_tuple_cost) : 0) +
+		(probe != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0);
 }
 
 /* the path whose rows child passes on, projected, sorted, gathered, scanned from a subquery, or deduplicated; NULL for any other */
