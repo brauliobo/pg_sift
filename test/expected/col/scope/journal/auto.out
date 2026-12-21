@@ -144,13 +144,13 @@ DROP INDEX tenant_scope_dim_a_id_tenant_id_sift_journal;
 -- same-tx COMMENT ON after priming the memo must not serve a stale managed verdict
 CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)');
 EXPLAIN (COSTS OFF) SELECT count(*) FROM tenant_scope WHERE dim_a_id = 1;
-                      QUERY PLAN                       
--------------------------------------------------------
- Custom Scan (Sift Aggregate)
-   Index: tenant_scope_dim_a_id_tenant_id_sift_journal
-   Pushed Filter: (dim_a_id = 1)
-   Strategy: Plain
-   Aggregates: count(*)
+                     QUERY PLAN                     
+----------------------------------------------------
+ Aggregate
+   ->  Bitmap Heap Scan on tenant_scope
+         Recheck Cond: (dim_a_id = 1)
+         ->  Bitmap Index Scan on tenant_scope_pkey
+               Index Cond: (dim_a_id = 1)
 (5 rows)
 
 BEGIN;
