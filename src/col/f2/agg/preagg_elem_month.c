@@ -51,6 +51,92 @@ sift_agg_preagg_split_month_day(int32 lo, int32 hi, SiftPreaggMonthDaySplit *out
 	return true;
 }
 
+bool
+sift_agg_preagg_find_date_span(const SiftColPred *preds, int npred,
+							   const SiftColSchema *schema,
+							   int *lo_idx_out, int *hi_idx_out,
+							   int *date_leaf_out,
+							   SiftPreaggMonthDaySplit *split_out)
+{
+	int			lo_idx = -1;
+	int			hi_idx = -1;
+	int			date_leaf = -1;
+	int32		lo_day = 0;
+	int32		hi_day = 0;
+
+	if (preds == NULL || npred < 2 || schema == NULL)
+		return false;
+	for (int i = 0; i < npred; i++)
+	{
+		const SiftColPred *p = &preds[i];
+
+		if (p->col < 0 || p->nvals != 1 || p->vals == NULL || !sift_col_pred_is_bound(p))
+			continue;
+		if (schema->cols[p->col].type != SIFT_COLT_DATE)
+			continue;
+		if (date_leaf >= 0 && p->col != date_leaf)
+			return false;
+		date_leaf = p->col;
+		if (p->op == SIFT_COLOP_GE || p->op == SIFT_COLOP_GT)
+		{
+			if (lo_idx >= 0)
+				return false;
+			lo_idx = i;
+			lo_day = (int32) p->vals[0].v.i + (p->op == SIFT_COLOP_GT ? 1 : 0);
+		}
+		else
+		{
+			if (hi_idx >= 0)
+				return false;
+			hi_idx = i;
+			hi_day = (int32) p->vals[0].v.i - (p->op == SIFT_COLOP_LT ? 1 : 0);
+		}
+	}
+	if (lo_idx < 0 || hi_idx < 0)
+		return false;
+	if (!sift_agg_preagg_split_month_day(lo_day, hi_day, split_out))
+		return false;
+	if (!split_out->has_interior || split_out->nboundary <= 0)
+		return false;
+	*lo_idx_out = lo_idx;
+	*hi_idx_out = hi_idx;
+	*date_leaf_out = date_leaf;
+	return true;
+}
+
+bool
+sift_agg_preagg_cube_is_month_for_leaf(const SiftPreaggCubeDesc *cd, int date_leaf)
+{
+	bool		has_month = false;
+	bool		has_day = false;
+
+	if (cd == NULL)
+		return false;
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		if (cd->dim_leaf[d] != date_leaf)
+			continue;
+		if (sift_agg_preagg_date_day_dim(cd->dim_kind[d]))
+			has_day = true;
+		else if (sift_agg_preagg_month_dim(cd->dim_kind[d]))
+			has_month = true;
+	}
+	return has_month && !has_day;
+}
+
+bool
+sift_agg_preagg_cube_is_day_for_leaf(const SiftPreaggCubeDesc *cd, int date_leaf)
+{
+	if (cd == NULL)
+		return false;
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		if (cd->dim_leaf[d] == date_leaf && sift_agg_preagg_date_day_dim(cd->dim_kind[d]))
+			return true;
+	}
+	return false;
+}
+
 /* The days of [lo, hi] in calendar months it holds whole */
 int64
 sift_agg_preagg_full_month_days(int64 lo, int64 hi)

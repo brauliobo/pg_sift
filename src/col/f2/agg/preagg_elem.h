@@ -135,6 +135,13 @@ typedef struct SiftPreaggMonthPlan
 } SiftPreaggMonthPlan;
 
 extern bool sift_agg_preagg_split_month_day(int32 lo, int32 hi, SiftPreaggMonthDaySplit *out);
+extern bool sift_agg_preagg_find_date_span(const SiftColPred *preds, int npred,
+										   const SiftColSchema *schema,
+										   int *lo_idx_out, int *hi_idx_out,
+										   int *date_leaf_out,
+										   SiftPreaggMonthDaySplit *split_out);
+extern bool sift_agg_preagg_cube_is_month_for_leaf(const SiftPreaggCubeDesc *cd, int date_leaf);
+extern bool sift_agg_preagg_cube_is_day_for_leaf(const SiftPreaggCubeDesc *cd, int date_leaf);
 extern int64 sift_agg_preagg_full_month_days(int64 lo, int64 hi);
 extern bool sift_agg_preagg_cube_has_month_dim(const SiftPreaggCubeDesc *cd);
 extern bool sift_agg_preagg_date_bounds_month_viable(const struct SiftStarDim *rdim,

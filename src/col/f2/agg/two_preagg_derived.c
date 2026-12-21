@@ -799,6 +799,80 @@ bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, c
 	return false;
 }
 
+static bool
+two_try_combine_month_day(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoTryArg *ta)
+{
+	int			lo_idx, hi_idx, date_leaf;
+	SiftPreaggMonthDaySplit split;
+	SiftPreaggStored *month_stored = NULL;
+	SiftPreaggStored *day_stored = NULL;
+	const SiftDerivedRecord *month_rec;
+	const SiftDerivedRecord *day_rec;
+	SiftColPred *preds;
+	SiftColPred orig_lo, orig_hi;
+	SiftColValue tmp_lo = {0};
+	SiftColValue tmp_hi = {0};
+	struct { int32 lo; int32 hi; bool want_month; } spans[3];
+	int			nspans = 0;
+	bool		ok = true;
+
+	if (ta->try_fn == NULL || ctx->range_dim >= 0 || list_length(ctx->stored) < 2)
+		return false;
+	if (!sift_agg_preagg_find_date_span(ctx->u->ps.pred, ctx->u->ps.npred, o->schema,
+										&lo_idx, &hi_idx, &date_leaf, &split))
+		return false;
+	foreach_ptr(SiftPreaggStored, stored, ctx->stored)
+	{
+		if (stored->rejected || stored->plan_layout.ncubes <= 0)
+			continue;
+		if (month_stored == NULL && sift_agg_preagg_cube_is_month_for_leaf(&stored->plan_layout.cube[0], date_leaf))
+			month_stored = stored;
+		else if (day_stored == NULL && sift_agg_preagg_cube_is_day_for_leaf(&stored->plan_layout.cube[0], date_leaf))
+			day_stored = stored;
+	}
+	if (month_stored == NULL || day_stored == NULL)
+		return false;
+	month_rec = sift_preagg_stored_elem_record(month_stored, o);
+	day_rec = sift_preagg_stored_elem_record(day_stored, o);
+	if (month_rec == NULL || day_rec == NULL)
+		return false;
+	spans[nspans].lo = split.interior_lo;
+	spans[nspans].hi = split.interior_hi;
+	spans[nspans++].want_month = true;
+	for (int i = 0; i < split.nboundary; i++)
+	{
+		spans[nspans].lo = split.boundary[i].lo;
+		spans[nspans].hi = split.boundary[i].hi;
+		spans[nspans++].want_month = false;
+	}
+
+	preds = (SiftColPred *) ctx->u->ps.pred;
+	orig_lo = preds[lo_idx];
+	orig_hi = preds[hi_idx];
+	preds[lo_idx].op = SIFT_COLOP_GE;
+	preds[lo_idx].vals = &tmp_lo;
+	preds[hi_idx].op = SIFT_COLOP_LE;
+	preds[hi_idx].vals = &tmp_hi;
+
+	for (int s = 0; s < nspans; s++)
+	{
+		SiftPreaggStored *st = spans[s].want_month ? month_stored : day_stored;
+		const SiftDerivedRecord *rec = spans[s].want_month ? month_rec : day_rec;
+
+		tmp_lo.v.i = spans[s].lo;
+		tmp_hi.v.i = spans[s].hi;
+		if (!bind_payload_cb(ta, o, st, rec, NULL))
+		{
+			ok = false;
+			break;
+		}
+	}
+
+	preds[lo_idx] = orig_lo;
+	preds[hi_idx] = orig_hi;
+	return ok;
+}
+
 bool
 two_preagg_bind_or_try_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoPreaggTryFn try_fn)
 {
@@ -809,6 +883,8 @@ two_preagg_bind_or_try_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoP
 
 	ctx->gran_no_months = false;
 	if (!ctx->bound || ctx->part_gen != o->desc->part_gen) two_preagg_bind_part(ctx, o);
+	if (o->phys == NULL && two_try_combine_month_day(ctx, o, &ta))
+		return true;
 	if (o->phys == NULL && sift_preagg_try_stored_elem(ctx->bound, ctx->pb.usable, ctx->pb.stored, ctx->stored, &ctx->stored_rejected_mask, o, bind_payload_cb, &ta))
 		return true;
 	if (whole_part) return (ctx->pb.usable = false);

@@ -182,6 +182,10 @@ struct SiftAggPreagg
 	PartBind	pb;
 	Relation    base;
 	SiftPreaggStored stored;
+	SiftPreaggStored month_stored;
+	bool		month_stored_tried;
+	uint64		month_part_gen;
+	bool		month_part_ok;
 	uint64		last_corrected_gen;
 	uint64		emb_unusable_gen;
 	KeyBatch   *kb;

@@ -1,6 +1,7 @@
 #include "postgres.h"
 #include "core/bounds.h"
 
+#include "access/table.h"
 #include "access/xact.h"
 #include "access/xlog.h"
 #include "utils/memutils.h"
@@ -91,6 +92,7 @@ sift_agg_preagg_close_stored(SiftAggPreagg *pa)
 			sift_maint_rel_obs_note_preagg(MyDatabaseId, relid, 0, 0, 1);
 	}
 	sift_preagg_stored_close(&pa->stored);
+	sift_preagg_stored_close(&pa->month_stored);
 }
 
 static int
@@ -538,6 +540,156 @@ stored_plan_preds_ok(const SiftAggPreagg *pa, const SiftF2GranOffer *o)
 	return ok;
 }
 
+static bool
+row_open_month_partner(SiftAggPreagg *pa, const SiftF2GranOffer *o, int date_leaf)
+{
+	const Oid	am = sift_catalog()->preagg_am;
+	Relation	heap;
+	List	   *indexes;
+	Oid			day_oid;
+
+	if (pa->month_stored_tried)
+		return pa->month_stored.index != NULL;
+	pa->month_stored_tried = true;
+	if (!OidIsValid(am) || pa->base == NULL || pa->stored.index == NULL || o->rel == NULL)
+		return false;
+	day_oid = RelationGetRelid(pa->stored.index);
+	if (o->rel->rd_rel->relkind == RELKIND_RELATION)
+		heap = o->rel;
+	else if (o->rel->rd_rel->relkind == RELKIND_INDEX && o->rel->rd_index != NULL)
+		heap = table_open(o->rel->rd_index->indrelid, NoLock);
+	else
+		return false;
+	indexes = RelationGetIndexList(heap);
+	foreach_oid(ixoid, indexes)
+	{
+		SiftPreaggStored st = {0};
+
+		if (ixoid == day_oid)
+			continue;
+		if (get_rel_relam(ixoid) != am)
+			continue;
+		if (!sift_preagg_stored_open(&st, heap, pa->base, ixoid, pa->spec->fact_quals, -1))
+			continue;
+		if (st.plan_layout.ncubes > 0 &&
+			sift_agg_preagg_cube_is_month_for_leaf(&st.plan_layout.cube[0], date_leaf))
+		{
+			pa->month_stored = st;
+			list_free(indexes);
+			if (heap != o->rel)
+				table_close(heap, NoLock);
+			return true;
+		}
+		sift_preagg_stored_close(&st);
+	}
+	list_free(indexes);
+	if (heap != o->rel)
+		table_close(heap, NoLock);
+	return false;
+}
+
+static bool
+row_try_combine_month_day(SiftAggPreagg *pa, const SiftF2GranOffer *o)
+{
+	int			lo_idx, hi_idx, date_leaf;
+	SiftPreaggMonthDaySplit split;
+	const SiftDerivedRecord *day_rec;
+	const SiftDerivedRecord *month_rec;
+	SiftColPred *preds;
+	SiftColPred orig_lo, orig_hi;
+	SiftColValue tmp_lo = {0};
+	SiftColValue tmp_hi = {0};
+	SiftPreaggStored saved_stored;
+	bool		ok = true;
+	bool		fold_month_now = true;
+
+	if (o->npreds < 2 || o->preds == NULL || o->schema == NULL ||
+		pa->stored.plan_layout.ncubes <= 0 ||
+		!sift_agg_preagg_find_date_span(o->preds, o->npreds, o->schema,
+										&lo_idx, &hi_idx, &date_leaf, &split) ||
+		!sift_agg_preagg_cube_is_day_for_leaf(&pa->stored.plan_layout.cube[0], date_leaf))
+		return false;
+	if (!row_open_month_partner(pa, o, date_leaf))
+		return false;
+	day_rec = sift_preagg_stored_granule_why(&pa->stored, o, NULL);
+	if (day_rec == NULL || day_rec->link.derived_gen == 0)
+		return false;
+	if (pa->month_stored.granularity != SIFT_PREAGG_GRANULE)
+	{
+		if (pa->month_part_gen == o->desc->part_gen)
+		{
+			if (!pa->month_part_ok)
+				return false;
+			fold_month_now = false;
+			month_rec = NULL;
+		}
+		else
+		{
+			month_rec = sift_preagg_stored_part(&pa->month_stored, o->desc);
+			if (month_rec == NULL || month_rec->link.derived_gen == 0)
+			{
+				pa->month_part_gen = o->desc->part_gen;
+				pa->month_part_ok = false;
+				return false;
+			}
+		}
+	}
+	else
+	{
+		month_rec = sift_preagg_stored_granule_why(&pa->month_stored, o, NULL);
+		if (month_rec == NULL || month_rec->link.derived_gen == 0)
+			return false;
+	}
+
+	preds = (SiftColPred *) o->preds;
+	orig_lo = preds[lo_idx];
+	orig_hi = preds[hi_idx];
+	preds[lo_idx].op = SIFT_COLOP_GE;
+	preds[lo_idx].vals = &tmp_lo;
+	preds[hi_idx].op = SIFT_COLOP_LE;
+	preds[hi_idx].vals = &tmp_hi;
+
+	if (fold_month_now)
+	{
+		SiftF2GranOffer month_offer = *o;
+		const bool	is_part = pa->month_stored.granularity != SIFT_PREAGG_GRANULE;
+		int			slot = is_part ? 0 : sift_preagg_stored_slot(month_rec, o->g);
+		uint64		grans = is_part ? o->desc->ngranules : 1;
+
+		if (is_part)
+		{
+			month_offer.g = 0;
+			month_offer.gd = NULL;
+			month_offer.phys = NULL;
+		}
+		tmp_lo.v.i = split.interior_lo;
+		tmp_hi.v.i = split.interior_hi;
+		saved_stored = pa->stored;
+		pa->stored = pa->month_stored;
+		pa->pb.bound = false;
+		ok = stored_plan_preds_ok(pa, &month_offer) &&
+			fold_derived(pa, month_rec, &month_offer, slot, NULL, 0, grans);
+		pa->month_stored = pa->stored;
+		pa->stored = saved_stored;
+		pa->pb.bound = false;
+		if (is_part)
+		{
+			pa->month_part_gen = o->desc->part_gen;
+			pa->month_part_ok = ok;
+		}
+	}
+	for (int i = 0; ok && i < split.nboundary; i++)
+	{
+		tmp_lo.v.i = split.boundary[i].lo;
+		tmp_hi.v.i = split.boundary[i].hi;
+		ok = fold_derived(pa, day_rec, o, sift_preagg_stored_slot(day_rec, o->g), NULL, 0, 1);
+	}
+
+	preds[lo_idx] = orig_lo;
+	preds[hi_idx] = orig_hi;
+	return ok;
+}
+
 bool
 sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 {
@@ -574,6 +726,8 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 			pa->stats->coverage.residual++;
 		return false;
 	}
+	if (row_try_combine_month_day(pa, o))
+		return true;
 	if (pa->stored.live && pa->stored.granularity == SIFT_PREAGG_GRANULE &&
 		!IsolationIsSerializable() && o->snap->snapshot_type == SNAPSHOT_MVCC)
 		record = sift_preagg_live_record(&pa->stored, o->desc, o->g, &pa->stats->coverage);
