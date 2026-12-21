@@ -246,6 +246,7 @@ FROM samples ORDER BY tag;
  compact_group_roll | 6 |       0 |     0 |      0 |   0 |      8 | f
  group_cal          | 6 |       0 |     0 |      1 |   8 |      0 | f
  group_roll         | 6 |       0 |     0 |      0 |   8 |      0 | f
+ raw_board_roll     | 6 |       0 |     0 |      0 |   5 |      0 | f
  raw_group_cal      | 6 |       0 |     0 |      0 |   8 |      0 | f
  raw_group_roll     | 6 |       0 |     0 |      0 |   8 |      0 | f
 (10 rows)
