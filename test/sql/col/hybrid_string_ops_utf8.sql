@@ -29,8 +29,10 @@ SELECT
     repeat('x', 200)
 FROM generate_series(1, 40000) g;
 
+SET client_min_messages = warning;
 CREATE INDEX ents_str_bm25 ON ents_str USING sift (body);
 CREATE INDEX ents_str_col ON ents_str USING sift_col (id, region, title) WITH (track_changes = id);
+RESET client_min_messages;
 VACUUM ANALYZE ents_str;
 
 -- 1. Parity check on default collation (C.UTF-8) and COLLATE "C"

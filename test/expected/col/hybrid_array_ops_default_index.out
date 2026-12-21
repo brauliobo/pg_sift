@@ -28,11 +28,10 @@ SELECT
     END,
     repeat('x', 200)
 FROM generate_series(1, 40000) g;
+SET client_min_messages = warning;
 CREATE INDEX ents_arr_bm25 ON ents_arr USING sift (body);
-NOTICE:  sift index "ents_arr_bm25": built 40,000 docs in 84 ms (216.0 KB, 1 segments, Format 1.11)
 CREATE INDEX ents_arr_col ON ents_arr USING sift_col (id, tags, flag_ids) WITH (track_changes = id);
-NOTICE:  sift_col "ents_arr_col": built 40,000 rows (80.0 KB, 2.0 B/row, 166.7x vs heap, 1 parts, 5 granules, codecs: 1 delta, 3 coded)
-HINT:  Inspect layout with SELECT * FROM sift.status('public.ents_arr_col');
+RESET client_min_messages;
 VACUUM ANALYZE ents_arr;
 -- 1. Parity check with default index (array_lengths = off)
 BEGIN ISOLATION LEVEL REPEATABLE READ;

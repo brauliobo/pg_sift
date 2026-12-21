@@ -25,11 +25,10 @@ SELECT
     'common document token ' || (g % 100),
     repeat('x', 200)
 FROM generate_series(1, 40000) g;
+SET client_min_messages = warning;
 CREATE INDEX ents_str_bm25 ON ents_str USING sift (body);
-NOTICE:  sift index "ents_str_bm25": built 40,000 docs in 47 ms (208.0 KB, 1 segments, Format 1.11)
 CREATE INDEX ents_str_col ON ents_str USING sift_col (id, region, title) WITH (track_changes = id);
-NOTICE:  sift_col "ents_str_col": built 40,000 rows (96.0 KB, 2.5 B/row, 119.1x vs heap, 1 parts, 5 granules, codecs: 1 delta, 3 coded)
-HINT:  Inspect layout with SELECT * FROM sift.status('public.ents_str_col');
+RESET client_min_messages;
 VACUUM ANALYZE ents_str;
 -- 1. Parity check on default collation (C.UTF-8) and COLLATE "C"
 BEGIN ISOLATION LEVEL REPEATABLE READ;

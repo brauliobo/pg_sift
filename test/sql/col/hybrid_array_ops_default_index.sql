@@ -32,8 +32,10 @@ SELECT
     repeat('x', 200)
 FROM generate_series(1, 40000) g;
 
+SET client_min_messages = warning;
 CREATE INDEX ents_arr_bm25 ON ents_arr USING sift (body);
 CREATE INDEX ents_arr_col ON ents_arr USING sift_col (id, tags, flag_ids) WITH (track_changes = id);
+RESET client_min_messages;
 VACUUM ANALYZE ents_arr;
 
 -- 1. Parity check with default index (array_lengths = off)
