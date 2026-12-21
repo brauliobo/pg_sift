@@ -191,8 +191,8 @@ FROM two_checks ORDER BY scenario;
  1_month_full              | t        | t      |      3 | t          | t          | t
  1b_month_partial_declined | t        | t      |      0 | f          | f          | t
  2_month_plus_day_full     | t        | t      |      3 | t          | t          | t
- 2b_month_plus_day_partial | t        | t      |      2 | t          | f          | t
- 3_day_only_full           | t        | t      |      2 | t          | f          | t
+ 2b_month_plus_day_partial | t        | t      |      3 | t          | t          | t
+ 3_day_only_full           | t        | t      |      3 | t          | t          | t
  4_day_plus_month_full     | t        | t      |      3 | t          | t          | t
  5_month_restored          | t        | t      |      3 | t          | t          | t
 (7 rows)
@@ -212,10 +212,10 @@ BEGIN
     IF EXISTS (SELECT FROM two_checks WHERE scenario = '2b_month_plus_day_partial' AND (stored = 0 OR granules = 0)) THEN
         RAISE EXCEPTION 'Partial-month window must use daily cube when present alongside monthly';
     END IF;
-    -- A receiver-day holds about four bursts, so the daily lane rollup averages under two bursts a cell and is left
-    -- out: the lane arm reads rows while the other two arms stay stored. The monthly rollups fold and keep all 3.
-    IF EXISTS (SELECT FROM two_checks WHERE scenario IN ('2b_month_plus_day_partial', '3_day_only_full') AND stored <> 2) THEN
-        RAISE EXCEPTION 'Daily cube must leave out the lane rollup that folds nothing and store the other two arms';
+    -- A receiver-day holds about four bursts and declares list_lookup, so since b871b1b200 (keep_rollups for
+    -- declared list_lookup cubes where facts > ngroups) the daily lane rollup is kept alongside the other two arms.
+    IF EXISTS (SELECT FROM two_checks WHERE scenario IN ('2b_month_plus_day_partial', '3_day_only_full') AND stored <> 3) THEN
+        RAISE EXCEPTION 'Daily cube must keep all 3 arms under list_lookup keep_rollups';
     END IF;
 END
 $$;
