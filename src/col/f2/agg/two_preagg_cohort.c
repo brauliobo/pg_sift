@@ -256,6 +256,17 @@ sift_preagg_plan_is_month_only(const SiftPreaggIndexSpec *definition)
 	return saw_month && !saw_day;
 }
 
+static inline double
+sift_preagg_live_data_blocks(double total_derived_bytes, double sample_part_bytes,
+							 double total_blocks, double fixed_blocks)
+{
+	const double avail = Max(total_blocks - fixed_blocks, 0.0);
+	const double parts = Max(total_derived_bytes / sample_part_bytes, 1.0);
+	const double part_blocks = ceil(sample_part_bytes / (double) BLCKSZ);
+
+	return Min(parts * part_blocks, avail);
+}
+
 static bool
 arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_share, double range_share,
 						  double *arm_best, double *arm_work, double *arm_pages, bool *arm_month_only)
@@ -285,8 +296,9 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 	if (cov_share <= 0.0)
 		return false;
 	fixed_blocks = Min((double) meta.meta_slab_end, total_blocks);
-	data_blocks = Min((double) header.total_derived_bytes / (double) BLCKSZ,
-					  Max(total_blocks - fixed_blocks, 0.0));
+	data_blocks = sift_preagg_live_data_blocks((double) header.total_derived_bytes,
+											   (double) cubes.sample_part_bytes,
+											   total_blocks, fixed_blocks);
 	parts = Max((double) header.total_derived_bytes / (double) cubes.sample_part_bytes, 1.0);
 	for (int k = 0; k < cubes.ncubes; k++)
 	{
