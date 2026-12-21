@@ -11,10 +11,12 @@ typedef struct ParEnv
 	SiftAggSpec	part_spec;		/* spec for the states of a partition: presized for its share of the groups of the query */
 	SiftAggSpec	scan_spec;		/* spec for the states a participant folds its rows into: presized for the groups that fit its share of the memory */
 	MemoryContext cx;
+	MemoryContext scan_cx;		/* scan state allocations, tracked under owner */
 	TupleDesc	desc;
 	MemoryContext tuple_cx;		/* what a finished group is made in: the per-tuple memory of the node */
 	SiftAggParDsmHdr *hdr;
 	SiftMemTracker owner;
+	SiftMemTracker scan_mt;
 	const SiftAggScanSrc *sources;
 	struct SiftAggStarRun *star;	/* the lookup tables of the joins (NULL: none) */
 	uint32		nsources;

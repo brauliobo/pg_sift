@@ -283,7 +283,7 @@ static SiftAggScan *
 open_scan(ParEnv *e, uint32 child)
 {
 	const SiftAggScanSrc *src = &e->sources[child];
-	MemoryContext old = MemoryContextSwitchTo(e->cx);
+	MemoryContext old = MemoryContextSwitchTo(e->scan_cx);
 
 	e->scan[child] = sift_agg_src_par(src)->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, e->snap, &e->stats, e->star, NULL, batch_to_local, e);
 	sift_agg_par_begin_unit(e->hdr, e->reader, sift_agg_src_par(src), e->scan[child], child);
@@ -902,10 +902,13 @@ sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryC
 	e->scan_spec = *spec;
 	e->scan_spec.groups_est = Min(spec->groups_est, sift_agg_par_share(hdr) / SCAN_GROUP_BYTES(spec));
 	e->cx = cx;
+	e->scan_cx = sift_mem_allocset_exact_create(cx, "sift agg parallel scan");
 	e->desc = desc;
 	e->tuple_cx = tuple_cx;
 	e->hdr = hdr;
 	sift_mem_init_slice(&e->owner, "agg_participant", cx, false, SIFT_BUDGET_HASH_MEM, hdr->mem_budget.slot_bytes);
+	sift_mem_init_slice(&e->scan_mt, "agg_scan", e->scan_cx, false, SIFT_BUDGET_HASH_MEM, hdr->mem_budget.slot_bytes);
+	e->scan_mt.parent = &e->owner;
 	e->sources = sources;
 	e->star = star;
 	e->nsources = hdr->n_children;
