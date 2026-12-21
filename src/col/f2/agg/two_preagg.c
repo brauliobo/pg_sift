@@ -23,6 +23,7 @@
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/unnest/int.h"
+#include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/v2_soa.h"
@@ -755,9 +756,10 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		Relation	read_rel = two_preagg_read_rel(pb, o);
 		const uint64 read_gen = pb->record != NULL ? pb->record->link.derived_gen : o->desc->part_gen;
 		const uint32 read_slot = sift_preagg_stored_slot(pb->record, o->g);
-		const bool	subtract = pb->stored != NULL && pb->stored->live && pb->stored->granularity == SIFT_PREAGG_GRANULE &&
-			(o->dead != NULL || o->pend_hit || o->patch != NULL ||
-			 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD))));
+		const bool	subtract = (pb->stored != NULL && pb->stored->live && pb->stored->granularity == SIFT_PREAGG_GRANULE &&
+								(o->dead != NULL || o->pend_hit || o->patch != NULL ||
+								 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD))))) ||
+			(pb->stored == NULL && o->patch != NULL);
 		SiftPreaggReadSpec spec;
 		uint64		spec_key = 0;
 		const SiftPreaggReadSpec *star = subtract || pb->pp->wire_layout != SIFT_PAG_WIRE_SOA
@@ -856,13 +858,72 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	return done;
 }
 
+static uint64
+two_preagg_cube_att_bloom(const SiftPreaggCubeDesc *cd, const SiftF2Store *store, Bitmapset **inputs_out)
+{
+	uint64		bloom = 0;
+	Bitmapset  *inputs = NULL;
+
+	if (cd == NULL || store == NULL)
+		return 0;
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		uint16		leaf = cd->dim_leaf[d];
+
+		if (leaf < store->ncols && store->leaf_attno[leaf] > 0)
+		{
+			bloom |= sift_cd_att_bit(store->leaf_attno[leaf]);
+			inputs = bms_add_member(inputs, leaf);
+		}
+	}
+	for (int m = 0; m < cd->nmeasures; m++)
+	{
+		uint16		leaf = cd->meas_leaf[m];
+
+		if (leaf < store->ncols && store->leaf_attno[leaf] > 0)
+		{
+			bloom |= sift_cd_att_bit(store->leaf_attno[leaf]);
+			inputs = bms_add_member(inputs, leaf);
+		}
+	}
+	for (int d = 0; d < cd->ndistinct; d++)
+	{
+		uint16		leaf = cd->dist_leaf[d];
+
+		if (leaf < store->ncols && store->leaf_attno[leaf] > 0)
+		{
+			bloom |= sift_cd_att_bit(store->leaf_attno[leaf]);
+			inputs = bms_add_member(inputs, leaf);
+		}
+	}
+	if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) && cd->enum_leaf < store->ncols && store->leaf_attno[cd->enum_leaf] > 0)
+	{
+		bloom |= sift_cd_att_bit(store->leaf_attno[cd->enum_leaf]);
+		inputs = bms_add_member(inputs, cd->enum_leaf);
+	}
+	if (inputs_out != NULL)
+		*inputs_out = inputs;
+	return bloom;
+}
+
 static bool
 two_preagg_try_bound(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 {
 	TwoPartBind *pb = &ctx->pb;
 
-	if (o->patch != NULL && pb->stored == NULL)
-		return false;
+	if (o->patch != NULL && pb->stored == NULL && ctx->derived_cubes == NULL)
+	{
+		const SiftF2Store *store = (o->rel != NULL && o->rel->rd_rel->relkind != RELKIND_INDEX)
+			? sift_f2_store_open(o->rel) : NULL;
+		const SiftPreaggCubeDesc *cd = pb->pp != NULL ? &pb->pp->cube[pb->cube] : NULL;
+		Bitmapset  *inputs = NULL;
+		uint64		bloom = two_preagg_cube_att_bloom(cd, store, &inputs);
+		bool		ok = sift_preagg_cd_only_group_replace(o->patch, bloom, inputs, store);
+
+		bms_free(inputs);
+		if (!ok)
+			return false;
+	}
 	if (!ctx->derived_cubes)
 		return pb->usable && (pb->stored != NULL || (o->gd != NULL && (o->gd->flags & SIFT_GDESC_HAS_PREAGG))) && two_preagg_try_cube(ctx, o);
 	if (ctx->derived_cubes->derived != NULL && !two_preagg_derived_gran_ok(ctx->derived_cubes, o))

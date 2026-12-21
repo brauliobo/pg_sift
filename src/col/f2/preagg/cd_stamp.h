@@ -62,6 +62,13 @@ extern SiftColDeltaPartMap *sift_preagg_cd_prior_granule(Relation base, const Si
 														 uint64 part_gen, uint32 ngranules, uint32 g, Snapshot snap,
 														 uint64 att_bloom, const Bitmapset *inputs,
 														 const SiftF2Store *store, SiftPreaggCdDigest applied);
+extern bool sift_preagg_cd_patch_relevant(const SiftColDeltaPatch *p, uint64 att_bloom,
+											const Bitmapset *inputs, const SiftF2Store *store);
+extern bool sift_preagg_cd_only_group_replace(const SiftColDeltaGranMap *gm, uint64 att_bloom,
+											  const Bitmapset *inputs, const SiftF2Store *store);
+extern int	sift_preagg_cd_group_rows(const SiftColDeltaGranMap *gm, uint64 att_bloom,
+									  const Bitmapset *inputs, const SiftF2Store *store,
+									  uint16 *rows, int max_rows);
 extern bool sift_preagg_cd_apply_rowbuf(SiftRowBuf *rb, const SiftF2Store *store, const SiftColDeltaGranMap *gm,
 										const bool *want, uint32 nrows);
 extern bool sift_preagg_cd_record_current(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,

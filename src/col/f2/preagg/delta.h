@@ -93,6 +93,8 @@ typedef struct SiftPreaggReads
 extern void sift_preagg_v2_subtract_cols(const SiftPreaggCubeDesc *cd, const SiftPreaggReads *reads, bool *want);
 
 extern bool sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads);
+extern bool sift_preagg_v2_add(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads);
+extern bool sift_preagg_v2_add_group(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const struct SiftColDeltaGranMap *gm, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads);
 
 static inline bool
 sift_preagg_patch_points(const SiftColDeltaGranMap *gm, int leaf, const uint16 *rows, uint16 n,

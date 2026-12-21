@@ -34,8 +34,9 @@ patch_leaf(const SiftF2Store *store, int16 attnum)
 	return attnum - 1 < store->ncols ? (int) (attnum - 1) : -1;
 }
 
-static inline bool
-patch_relevant(const SiftColDeltaPatch *p, uint64 att_bloom, const Bitmapset *inputs, const SiftF2Store *store)
+bool
+sift_preagg_cd_patch_relevant(const SiftColDeltaPatch *p, uint64 att_bloom,
+							  const Bitmapset *inputs, const SiftF2Store *store)
 {
 	int			leaf;
 
@@ -44,7 +45,16 @@ patch_relevant(const SiftColDeltaPatch *p, uint64 att_bloom, const Bitmapset *in
 	if (inputs == NULL || store == NULL)
 		return true;
 	leaf = patch_leaf(store, p->attnum);
-	return leaf >= 0 && bms_is_member(leaf, inputs);
+	if (leaf < 0)
+		return false;
+	if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) != 0 && store->host->host_kind == SIFT_F2_HOST_TABLE)
+	{
+		for (int c = leaf; c < store->ncols && store->leaf_attno[c] == p->attnum; c++)
+			if (bms_is_member(c, inputs))
+				return true;
+		return false;
+	}
+	return bms_is_member(leaf, inputs);
 }
 
 SiftPreaggCdDigest *
@@ -70,7 +80,7 @@ sift_preagg_cd_granule_digest(const SiftColDeltaGranMap *gm, uint64 att_bloom,
 	sift_col_delta_patches_all(&it, gm);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
 	{
-		if (!patch_relevant(p, att_bloom, inputs, store))
+		if (!sift_preagg_cd_patch_relevant(p, att_bloom, inputs, store))
 			continue;
 		any = true;
 		sift_granule_state_digest_patch(&h0, &h1, p);
@@ -532,6 +542,76 @@ rowbuf_apply_group(SiftRowBuf *rb, const bool *want, const SiftColDeltaPatch *p,
 			es[i] = (uint32) ((int64) es[i] + delta);
 		rb->nelem[ctx.elem_pcol] = es[nrows];
 	}
+}
+
+bool
+sift_preagg_cd_only_group_replace(const SiftColDeltaGranMap *gm, uint64 att_bloom,
+								  const Bitmapset *inputs, const SiftF2Store *store)
+{
+	SiftColDeltaPatchIter it;
+
+	if (gm == NULL)
+		return true;
+	sift_col_delta_patches_all(&it, gm);
+	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
+	{
+		if (p->attnum == SIFT_CD_ATT_TID_REMAP)
+			continue;
+		if (att_bloom != 0 && !sift_preagg_cd_patch_relevant(p, att_bloom, inputs, store))
+			continue;
+		if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) == 0)
+			return false;
+	}
+	return true;
+}
+
+static int
+cmp_u16(const void *a, const void *b)
+{
+	const uint16 x = *(const uint16 *) a;
+	const uint16 y = *(const uint16 *) b;
+
+	return (x > y) - (x < y);
+}
+
+int
+sift_preagg_cd_group_rows(const SiftColDeltaGranMap *gm, uint64 att_bloom,
+						  const Bitmapset *inputs, const SiftF2Store *store,
+						  uint16 *rows, int max_rows)
+{
+	SiftColDeltaPatchIter it;
+	int			n = 0;
+
+	if (gm == NULL)
+		return 0;
+	sift_col_delta_patches_all(&it, gm);
+	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
+	{
+		if (p->attnum == SIFT_CD_ATT_TID_REMAP)
+			continue;
+		if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) == 0)
+		{
+			if (att_bloom != 0 && !sift_preagg_cd_patch_relevant(p, att_bloom, inputs, store))
+				continue;
+			return -1;
+		}
+		if (att_bloom != 0 && !sift_preagg_cd_patch_relevant(p, att_bloom, inputs, store))
+			continue;
+		if (n >= max_rows)
+			return -1;
+		rows[n++] = p->row_ordinal;
+	}
+	if (n > 1)
+	{
+		int			w = 1;
+
+		qsort(rows, (size_t) n, sizeof(uint16), cmp_u16);
+		for (int i = 1; i < n; i++)
+			if (rows[i] != rows[w - 1])
+				rows[w++] = rows[i];
+		n = w;
+	}
+	return n;
 }
 
 bool

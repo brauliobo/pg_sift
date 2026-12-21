@@ -612,6 +612,8 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 	const SiftPartDict *cdict_ptrs[SIFT_PREAGG_MAX_DIMS] = {0};
 	bool		has_cdict = false;
 	bool		has_applied_cd = false;
+	uint16		gr_rows[SIFT_PREAGG_DEAD_MAX];
+	int			ngr = 0;
 	bool	   *want;
 	SiftGranuleView view;
 
@@ -630,8 +632,17 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 				(SiftPreaggCdDigest) {0, 0, 0};
 
 			if (!sift_preagg_cd_equal(cur, applied))
-				return false;
-			has_applied_cd = !sift_preagg_cd_is_zero(applied);
+			{
+				if (has_batch_cd)
+					return false;
+				ngr = sift_preagg_cd_group_rows(o->patch, stored->att_bloom,
+												stored->inputs, stored->binding.store,
+												gr_rows, SIFT_PREAGG_DEAD_MAX);
+				if (ngr < 0)
+					return false;
+			}
+			else
+				has_applied_cd = !sift_preagg_cd_is_zero(applied);
 		}
 		if (record != NULL && record->link.src_ndead > 0)
 		{
@@ -644,6 +655,13 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 			if (bg != NULL)
 				sift_dv_mask64(bg, NULL, prior);
 		}
+	}
+	else if (o->patch != NULL)
+	{
+		ngr = sift_preagg_cd_group_rows(o->patch, 0, NULL, NULL,
+										gr_rows, SIFT_PREAGG_DEAD_MAX);
+		if (ngr < 0)
+			return false;
 	}
 	if (o->dead != NULL)
 		sift_dv_mask64(o->dead, o->snap, dead);
@@ -665,7 +683,7 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 			mask &= mask - 1;
 		}
 	}
-	if (n == 0)
+	if (n == 0 && ngr == 0)
 		return true;
 	if (has_applied_cd)
 		return false;
@@ -681,7 +699,7 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 			.live_enabled = stored == NULL || (stored->live && RelationGetIndexPredicate(stored->index) == NIL),
 			.has_dv_delta = true,
 			.baseline_valid = true,
-			.delta_bounded = !derived_dim && sift_preagg_delta_ok(o->gd->nrows, n) && o->phys == NULL
+			.delta_bounded = !derived_dim && sift_preagg_delta_ok(o->gd->nrows, (uint16) (n + ngr)) && o->phys == NULL
 		});
 		if (cov != SIFT_COV_CORRECT)
 			return false;
@@ -710,5 +728,27 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 	}
 	gran->borrowed = false;
 	gran->span = NULL;
-	return sift_preagg_v2_subtract(cd, gran, &view, rows, n, &reads);
+	if (n > 0 && !sift_preagg_v2_subtract(cd, gran, &view, rows, n, &reads))
+		return false;
+	if (ngr > 0)
+	{
+		uint16		live_gr[SIFT_PREAGG_DEAD_MAX];
+		uint16		nlive = 0;
+
+		for (int i = 0; i < ngr; i++)
+		{
+			const uint16 r = gr_rows[i];
+
+			if (((dead[r / 64] >> (r % 64)) & 1) == 0 && ((prior[r / 64] >> (r % 64)) & 1) == 0)
+				live_gr[nlive++] = r;
+		}
+		if (nlive > 0)
+		{
+			if (!sift_preagg_v2_subtract(cd, gran, &view, live_gr, nlive, &reads))
+				return false;
+			if (!sift_preagg_v2_add_group(cd, gran, &view, o->patch, live_gr, nlive, &reads))
+				return false;
+		}
+	}
+	return true;
 }
