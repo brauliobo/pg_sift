@@ -78,7 +78,7 @@ plan_mult_invariant(const SiftTwoCellsPlan *plan)
 }
 
 bool
-two_preagg_joins_ok(const UnRun *u, const SiftTwoCellsPlan *plan, const SiftTwoExtPlan *ext)
+two_preagg_joins_ok(TwoPreaggCtx *ctx, const UnRun *u, const SiftTwoCellsPlan *plan, const SiftTwoExtPlan *ext)
 {
 	const SiftAggPipe *p = u->pipe;
 
@@ -134,7 +134,7 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoCellsPlan *plan, const SiftTwoE
 					has_in = true;
 					break;
 				}
-			if (!has_in)
+			if (!has_in && !sift_agg_preagg_add_filter_dim(dim, u->cols[slot].leaf, ctx->fdims, &ctx->nfdims))
 				return false;
 		}
 	}

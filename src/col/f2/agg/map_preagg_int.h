@@ -218,6 +218,8 @@ struct SiftAggMapPreagg
 	int			range_leaf;
 	int			month_key_idx;
 	int			month_leaf;
+	SiftPreaggFilterDim fdims[SIFT_STAR_MAX_DIMS];
+	int			nfdims;
 	int64		cal_stride;
 	Oid			cal_typid;
 	bool		cal_date_source;

@@ -501,6 +501,8 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 		cand.eb.range_day_only = ctx->range_dim >= 0 && !sift_agg_preagg_range_month_aligned(rdim);
 		cand.eb.cal_stride = ctx->cal_stride; cand.eb.cal_typid = ctx->cal_typid; cand.eb.cal_date_source = ctx->cal_date_source;
 		sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &cand.pbind, ctx->range_leaf, ctx->month_leaf, &cand.eb, &fb);
+		if (!sift_agg_preagg_elem_bind_fdims(o, cd, ctx->fdims, ctx->nfdims, &cand.eb))
+			continue;
 		if (!two_preagg_bind_ext_part(ctx, o, cd, &cand, &fb) || !two_preagg_bind_jexpr_part(ctx, o, cd, &cand, &fb))
 			continue;
 		cand.cov_miss = (n_nf_preds - nf_covered) + (cand.elem_only ? 1 : 0) + fb;

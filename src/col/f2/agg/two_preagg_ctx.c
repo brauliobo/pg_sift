@@ -25,7 +25,7 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 							 ext->keys[i].kind != STWO_KEY_CONST)))
 			return false;
 	sift_f2_unnest_open(u, inner_spec, inner_group, heap, index, keys, nkeys, snap, stats, star);
-	if (u->where_empty || (inner_spec->ext->where != NIL && !u->where_preds) || !two_preagg_joins_ok(u, plan, ext))
+	if (u->where_empty || (inner_spec->ext->where != NIL && !u->where_preds) || !two_preagg_joins_ok(ctx, u, plan, ext))
 	{
 		u->star = NULL;
 		sift_f2_unnest_close(u);

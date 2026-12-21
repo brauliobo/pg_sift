@@ -417,6 +417,8 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 		try.eb.cal_date_source = m->cal_date_source;
 		sift_agg_preagg_elem_bind_cube(o, cd, m->u->ps.pred, m->u->ps.npred, &try.pbind,
 									   m->range_leaf, m->month_leaf, &try.eb, &fb);
+		if (!sift_agg_preagg_elem_bind_fdims(o, cd, m->fdims, m->nfdims, &try.eb))
+			continue;
 		{
 			const int	cand_miss = (n_nf_preds - nf_covered) + fb;
 

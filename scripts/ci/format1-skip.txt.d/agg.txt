@@ -97,6 +97,7 @@ installcheck-agg/map_preagg_partial_cost
 installcheck-agg/topn_defer_dead_lookup
 installcheck-agg/map_preagg_distinct_pk
 installcheck-agg/map_window_probe_cost
+installcheck-agg/preagg_big_semijoin_dim
 installcheck-agg/path_avg_map_col_delta
 installcheck-agg/conditional_preagg_dirty_parity
 installcheck-agg/filter_json_order_and_union_collapse

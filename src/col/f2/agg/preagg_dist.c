@@ -7,6 +7,9 @@
 #include "catalog/pg_type_d.h"
 #include "utils/memutils.h"
 
+#include "agg/star/dense.h"
+#include "agg/star/int.h"
+#include "col/f2/point_dir.h"
 #include "col/f2/f2.h"
 #include "core/bounds.h"
 #include "col/f2/agg/preagg_dist.h"
@@ -679,6 +682,61 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 }
 
 bool
+sift_agg_preagg_star_dim_has(const SiftStarDim *dim, int64 key)
+{
+	if (dim == NULL || dim->nrows == 0)
+		return false;
+	if (dim->dense)
+		return sift_star_dense_row(dim, key) != 0;
+	{
+		const uint64 h = sift_star_mix64(sift_star_mix64((uint64) key));
+		uint32		slot = (uint32) h & (dim->ht_cap - 1);
+
+		for (; dim->head[slot] != 0; slot = (slot + 1) & (dim->ht_cap - 1))
+		{
+			const uint32 r0 = dim->head[slot] - 1;
+
+			if (!dim->null[0][r0] && dim->col[0][r0] == (uint64) key)
+				return true;
+		}
+		return false;
+	}
+}
+
+bool
+sift_agg_preagg_add_filter_dim(const SiftStarDim *dim, int raw_leaf,
+							   SiftPreaggFilterDim *fdims, int *nfdims)
+{
+	const SiftStarPush push = sift_star_push(dim, 0);
+
+	if (dim->shape.null_safe != 0 || push.kind != SSP_EXACT ||
+		push.nkeys <= (uint32) sift_limit(point_values, SIFT_POINT_MAX_VALUES) ||
+		*nfdims >= SIFT_STAR_MAX_DIMS)
+		return false;
+	fdims[(*nfdims)++] = (SiftPreaggFilterDim) {.dim = dim, .raw_leaf = raw_leaf};
+	return true;
+}
+
+bool
+sift_agg_preagg_elem_bind_fdims(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+								const SiftPreaggFilterDim *fdims, int nfdims,
+								SiftPreaggElemBind *eb)
+{
+	eb->fdims = fdims;
+	eb->nfdims = nfdims;
+	for (int i = 0; i < nfdims; i++)
+	{
+		const int	phys = sift_f2_offer_leaf(o, fdims[i].raw_leaf);
+		const int	fd = phys >= 0 ? sift_agg_preagg_find_dim(cd, phys) : -1;
+
+		if (fd < 0)
+			return false;
+		eb->fdim_cube[i] = fd;
+	}
+	return true;
+}
+
+bool
 sift_agg_preagg_elem_cell_passes(const SiftF2GranOffer *o, const SiftColPred *preds, int npred,
 								 const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
 								 const SiftPreaggGroupHdr *grp, const SiftPreaggPredBind *pbind,
@@ -692,6 +750,14 @@ sift_agg_preagg_elem_cell_passes(const SiftF2GranOffer *o, const SiftColPred *pr
 	if (pbind->nf_dim >= 0 &&
 		(pbind->nf_want > 1 || (grp->keys[pbind->nf_dim] != 0) != (pbind->nf_want == 1)))
 		return false;
+	for (int i = 0; i < eb->nfdims; i++)
+	{
+		const int	fd = eb->fdim_cube[i];
+
+		if (fd < 0 || ((grp->dim_null_mask >> fd) & 1) ||
+			!sift_agg_preagg_star_dim_has(eb->fdims[i].dim, grp->keys[fd]))
+			return false;
+	}
 	if (!sift_agg_preagg_cell_preds_pass(o, preds, npred, cd, dicts, grp, eb->pred_dim, psets))
 		return false;
 	if (eb->vq != NULL && eb->vq->nexcl > 0)

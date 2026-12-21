@@ -80,7 +80,7 @@ sift_agg_map_cell_notnull(const MapBind *pb, const SiftPreaggCubeDesc *cd, const
 }
 
 static bool
-dim_ok(const SiftAggMapPreagg *m, const UnRun *u, int d, int *ldim_out, int *kdim_out, int *mdim_out)
+dim_ok(SiftAggMapPreagg *m, const UnRun *u, int d, int *ldim_out, int *kdim_out, int *mdim_out)
 {
 	const SiftAggPipe *p = u->pipe;
 	const SiftStarDim *dim = p->dim[d];
@@ -117,7 +117,11 @@ dim_ok(const SiftAggMapPreagg *m, const UnRun *u, int d, int *ldim_out, int *kdi
 				*mdim_out = d;
 			return true;
 		}
-	return false;
+	if (!sift_agg_preagg_add_filter_dim(dim, u->cols[slot].leaf, m->fdims, &m->nfdims))
+		return false;
+	if (*mdim_out < 0)
+		*mdim_out = d;
+	return true;
 }
 
 static bool

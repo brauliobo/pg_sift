@@ -392,6 +392,8 @@ typedef struct TwoPreaggCtx
 	uint32		period_row;
 	uint32		lookup_row[SIFT_STAR_MAX_DIMS];
 	uint32		lookup_dim_mult[SIFT_STAR_MAX_DIMS];
+	SiftPreaggFilterDim fdims[SIFT_STAR_MAX_DIMS];
+	int			nfdims;
 	uint64		lookup_mult;
 	int			rpay[SIFT_AGG_MAX_KEYS];
 	SiftVec		rvec[SIFT_AGG_MAX_KEYS];
@@ -458,7 +460,7 @@ two_preagg_cell_fcnt(const SiftPreaggCubeDesc *cd, const TwoPartBind *pb, const 
 
 extern SiftVec two_preagg_scratch_vec(SiftVecType type);
 extern void two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid);
-extern bool two_preagg_joins_ok(const UnRun *u, const SiftTwoCellsPlan *plan, const SiftTwoExtPlan *ext);
+extern bool two_preagg_joins_ok(TwoPreaggCtx *ctx, const UnRun *u, const SiftTwoCellsPlan *plan, const SiftTwoExtPlan *ext);
 extern bool two_preagg_spine_init(TwoPreaggCtx *ctx);
 extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
 extern int	two_preagg_find_month_leaf(const UnRun *u, const SiftTwoExtPlan *ext);

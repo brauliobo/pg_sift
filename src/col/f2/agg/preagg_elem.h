@@ -5,10 +5,17 @@
 #ifndef SIFT_COL_F2_AGG_PREAGG_ELEM_H
 #define SIFT_COL_F2_AGG_PREAGG_ELEM_H
 
+#include "agg/star/star.h"
 #include "col/f2/f2.h"
 #include "col/f2/agg/preagg.h"
 
 #define SIFT_PREAGG_VQUAL_MAX_SPANS 32
+
+typedef struct SiftPreaggFilterDim
+{
+	const struct SiftStarDim *dim;
+	int			raw_leaf;
+} SiftPreaggFilterDim;
 
 typedef struct SiftPreaggVqual
 {
@@ -45,6 +52,9 @@ typedef struct SiftPreaggElemBind
 	bool		cal_date_source;
 	const SiftZone *month_zones;
 	bool		month_zones_done;
+	const SiftPreaggFilterDim *fdims;
+	int			nfdims;
+	int			fdim_cube[SIFT_STAR_MAX_DIMS];
 } SiftPreaggElemBind;
 
 static inline bool
@@ -228,6 +238,12 @@ extern ZoneVerdict sift_agg_preagg_vqual_month(const SiftPreaggVqual *vq, int32 
 /* preagg_dist.c: shared part/granule/cell binding for map_preagg.c and two_preagg.c */
 extern bool sift_agg_preagg_elem_bind_init(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
 										   const struct SiftStarDim *rdim, int range_leaf, int npred);
+extern bool sift_agg_preagg_star_dim_has(const struct SiftStarDim *dim, int64 key);
+extern bool sift_agg_preagg_add_filter_dim(const struct SiftStarDim *dim, int raw_leaf,
+										   SiftPreaggFilterDim *fdims, int *nfdims);
+extern bool sift_agg_preagg_elem_bind_fdims(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+											const SiftPreaggFilterDim *fdims, int nfdims,
+											SiftPreaggElemBind *eb);
 extern void sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 										   const SiftColPred *preds, int npred, const SiftPreaggPredBind *pbind,
 										   int range_leaf, int month_leaf, SiftPreaggElemBind *eb, int *score_io);
