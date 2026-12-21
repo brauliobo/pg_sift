@@ -264,23 +264,6 @@ should_reorder_sorted(const SiftPartDesc *const *starts, int n)
 	return depth >= (uint64) n * 4;
 }
 
-bool
-sift_compact_should_reorder(const SiftPartDesc *const *at, int n)
-{
-	if (!reorder_allowed(n))
-		return false;
-	for (int i = 0; i < n; i++)
-		if (!has_key_range(at[i]))
-			return false;
-	const SiftPartDesc **starts = memcpy(palloc(n * sizeof(*starts)), at, n * sizeof(*starts));
-
-	qsort(starts, n, sizeof(*starts), by_key_lo);
-	bool reorder = should_reorder_sorted(starts, n);
-
-	pfree(starts);
-	return reorder;
-}
-
 /* How many of the first parts fit the budget: at least one */
 static int
 fit_budget(const SiftPartDesc *const *at, int n, uint64 budget, int minimum)

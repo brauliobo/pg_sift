@@ -748,8 +748,6 @@ col/f2/compact/plan.bounds.def
 col/f2/compact/plan.c
 col/f2/compact/publish.bounds.def
 col/f2/compact/ranges.c
-col/f2/compact/reorder.c
-col/f2/compact/reorder.h
 col/f2/compact/stats_test.c
 col/f2/compact/strays.h
 col/f2/compact/tiered.c

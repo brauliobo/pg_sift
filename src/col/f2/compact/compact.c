@@ -15,7 +15,6 @@
 #include "col/f2/compact/lineage.h"
 #include "col/f2/compact/merge.h"
 #include "col/f2/compact/par.h"
-#include "col/f2/compact/reorder.h"
 #include "col/f2/compact/wide.h"
 #include "col/f2/part/idx.h"
 #include "core/maint/sched.h"
@@ -73,7 +72,6 @@ typedef struct Sink
 	SiftCompactResult *res;
 	SiftGranuleSource *sources;
 	uint64      source_rows;
-	SiftCompactReorder *reorder;
 	SiftLineageFoldBuf *fold_buf;
 	SiftCorrRowBuf *corr_buf;
 	bool		granules_preserved;
@@ -199,8 +197,6 @@ static void
 sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size incoming, int incoming_rows)
 {
 	s->cut_deferred = false;
-	if (s->reorder != NULL)
-		return;
 	for (int b = 0; b < s->es.nbuckets; b++)
 		if (side_at_cap(s->es.items[b].rb, incoming_rows))
 			sink_flush(s, b, true);
@@ -273,9 +269,7 @@ sink_take(Sink *sink, SiftRowBuf *one)
 {
 	int			max_rows = sift_compact_output_row_cap(sink->mem);
 
-	if (sink->reorder != NULL)
-		sift_compact_reorder_add(sink->reorder, one);
-	else if (!sink->split && one->n > 0 && one->n <= max_rows && sink_slot_rb(sink, 0)->n == 0)
+	if (!sink->split && one->n > 0 && one->n <= max_rows && sink_slot_rb(sink, 0)->n == 0)
 	{
 		sift_rowbuf_free(sink->es.items[0].rb);
 		sink->es.items[0].rb = one;
@@ -512,7 +506,7 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 	const SiftColRemap **remap = palloc0(Max(ngens, 1) * sizeof(SiftColRemap *));
 	SiftPart  **opened;
 	SiftCompactDead *deads;
-	bool		join_only = action == SIFT_COMPACT_JOIN_ONLY, reorder, folding,
+	bool		join_only = action == SIFT_COMPACT_JOIN_ONLY, folding,
 				mapped = false, drop_dead = false, carry_lookup = derived != NULL && derived->snapshot != NULL;
 	SiftCompactParResult par;
 	SiftCompactMerge *merge;
@@ -533,10 +527,9 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 	}
 	out_level = keep_level ? level : Min(level + 1, SIFT_MAX_PART_LEVEL);
 	res->nparts_in = ngens;
-	reorder = !slice && !join_only && sift_compact_should_reorder(at, ngens);
 	folding = folds_any(fold, at, ngens);
 	if (did_fold != NULL) *did_fold = folding;
-	if (!carry_lookup && !reorder && !slice && !mapped && !folding && !drop_dead &&
+	if (!carry_lookup && !slice && !mapped && !folding && !drop_dead &&
 		sift_compact_join_parts_at_level(rel, part_id, at, ngens, spec, cut, bounds_hold, hc->horizon, keep_level, rel_ext, nrel, res, &joined))
 	{
 		*out = memcpy(palloc(sizeof(SiftPartDesc)), &joined, sizeof(SiftPartDesc));
@@ -551,7 +544,7 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 		any_unsettled |= in[i].dead.unsettled;
 	if (any_unsettled && !lossless)
 		return false;
-	if (!any_unsettled && !carry_lookup && !keep_dead && !reorder && !slice && !mapped && !folding && out_level >= SIFT_MAX_PART_LEVEL &&
+	if (!any_unsettled && !carry_lookup && !keep_dead && !slice && !mapped && !folding && out_level >= SIFT_MAX_PART_LEVEL &&
 		(spec->nsort == 0 || sift_compact_hybrid_parts_disjoint(at, ngens)) &&
 		(par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
 		return par == SIFT_COMPACT_PAR_DONE;
@@ -585,16 +578,14 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
 	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.orig_spec = spec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,.mapped = mapped,.any_unsettled = any_unsettled,.fold = fold,.src_descs = at,.src_ngranules = palloc_array(uint32, Max(ngens, 1)),.src_ngens = ngens,
 		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext,.draft = draft,.derived = derived,.defer_preagg = level == 0 && input_bytes < 128 * 1024,
-		.sources = palloc_array(SiftGranuleSource, ngens),.reordered = reorder,.fold_buf = fold_buf,.corr_buf = &corr_buf,
+		.sources = palloc_array(SiftGranuleSource, ngens),.fold_buf = fold_buf,.corr_buf = &corr_buf,
 		.source_rows = !slice && !mapped && !folding ? total_rows : 0};
 	for (int i = 0; i < ngens; i++)
 		sink.src_ngranules[i] = in[i].ngranules;
 	sift_epoch_sink_init(&sink.es, sink.cx, slack);
 	if (!split)
 		(void) sink_slot_rb(&sink, sift_epoch_sink_ensure(&sink.es, 0));
-	if (reorder)
-		sink.reorder = sift_compact_reorder_begin(&mspec, mem->budget / 4);
-	merge = sift_compact_merge_begin(at, ngens, reorder);
+	merge = sift_compact_merge_begin(at, ngens, false);
 	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact granule");
 	for (int i; (i = sift_compact_merge_next(merge)) >= 0;)
 	{
@@ -613,24 +604,6 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 			sift_mem_delete_release(c->cx);
 	}
 	MemoryContextDelete(granule_cx);
-	if (reorder)
-	{
-		sift_compact_reorder_sort(sink.reorder);
-		while (sift_compact_reorder_next(sink.reorder, &sink.es, cut, sink_new_rb, &sink))
-		{
-			if (sift_epoch_sink_held(&sink.es) >= sink.flush_bytes)
-			{
-				int			b = sift_epoch_sink_largest(&sink.es);
-
-				if (b >= 0)
-					sink_flush(&sink, b, true);
-			}
-			for (int b = 0; b < sink.es.nbuckets; b++)
-				if (side_at_cap(sink.es.items[b].rb, 0))
-					sink_flush(&sink, b, true);
-		}
-		sift_compact_reorder_end(sink.reorder);
-	}
 	{ int live_b = 0; for (int b = 0; b < sink.es.nbuckets; b++) live_b += (sink.es.items[b].rb != NULL && sink.es.items[b].rb->n > 0); sink.single_out = (sink.nout == 0 && live_b == 1); }
 	for (int b = 0; b < sink.es.nbuckets; b++)
 	{
