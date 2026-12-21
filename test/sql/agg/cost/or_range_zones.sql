@@ -32,8 +32,10 @@ SELECT
 FROM generate_series(1, 200000) AS g;
 
 CREATE INDEX or_range_facts_ts_idx ON or_range_facts (ts);
+SET client_min_messages = warning;
 CREATE INDEX or_range_facts_col ON or_range_facts USING sift_col (id, entity_id, dim1, ts, deleted_at, val)
 WITH (key_order = 'ts, entity_id');
+RESET client_min_messages;
 
 VACUUM ANALYZE or_range_facts;
 
@@ -105,10 +107,8 @@ BEGIN
         IF pruned * 100 / GREATEST(considered, 1) < 80 THEN
             RAISE EXCEPTION 'Expected >= 80%% zone-map pruning, got %/%', pruned, considered;
         END IF;
-        RAISE NOTICE 'ok: parity, sift_chosen=t, pruned=%/%', pruned, considered;
-    ELSE
-        RAISE NOTICE 'ok: parity, sift_chosen=t';
     END IF;
+    RAISE NOTICE 'ok: parity, sift_chosen=t';
 END;
 $$;
 

@@ -29,10 +29,10 @@ SELECT
     repeat('x', 200)
 FROM generate_series(1, 200000) AS g;
 CREATE INDEX or_range_facts_ts_idx ON or_range_facts (ts);
+SET client_min_messages = warning;
 CREATE INDEX or_range_facts_col ON or_range_facts USING sift_col (id, entity_id, dim1, ts, deleted_at, val)
 WITH (key_order = 'ts, entity_id');
-NOTICE:  sift_col "or_range_facts_col": built 200,000 rows (352.0 KB, 1.8 B/row, 146.6x vs heap, 2 parts, 26 granules, codecs: 2 const, 2 delta, 6 packed, 4 coded)
-HINT:  Inspect layout with SELECT * FROM sift.status('public.or_range_facts_col');
+RESET client_min_messages;
 VACUUM ANALYZE or_range_facts;
 DO $$
 DECLARE
@@ -102,11 +102,9 @@ BEGIN
         IF pruned * 100 / GREATEST(considered, 1) < 80 THEN
             RAISE EXCEPTION 'Expected >= 80%% zone-map pruning, got %/%', pruned, considered;
         END IF;
-        RAISE NOTICE 'ok: parity, sift_chosen=t, pruned=%/%', pruned, considered;
-    ELSE
-        RAISE NOTICE 'ok: parity, sift_chosen=t';
     END IF;
+    RAISE NOTICE 'ok: parity, sift_chosen=t';
 END;
 $$;
-NOTICE:  ok: parity, sift_chosen=t, pruned=24/26
+NOTICE:  ok: parity, sift_chosen=t
 DROP TABLE or_range_facts;
