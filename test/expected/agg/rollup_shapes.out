@@ -144,34 +144,34 @@ VACUUM (freeze, index_cleanup on, disable_page_skipping) ev;
 SELECT * FROM pa_check('ev');
  n  |           shape           | pre  | same 
 ----+---------------------------+------+------
-  1 | one key                   | some | t
-  2 | two keys, filter          | some | t
+  1 | one key                   | all  | t
+  2 | two keys, filter          | all  | t
   3 | row range: zones          | none | t
   4 | count distinct            | none | t
-  5 | filtered counts           | some | t
-  6 | key: month of seen        | some | t
-  7 | key: band case            | some | t
+  5 | filtered counts           | all  | t
+  6 | key: month of seen        | all  | t
+  7 | key: band case            | all  | t
   8 | test on a measure         | none | t
   9 | sum of expression         | none | t
- 10 | grouping sets             | some | t
+ 10 | grouping sets             | all  | t
  11 | joined table              | none | t
  12 | key of the rows           | none | t
  13 | variance                  | none | t
  14 | key: a measure            | none | t
  15 | row set test              | none | t
- 16 | key: coalesce             | some | t
- 17 | key: band / 4             | some | t
- 18 | key: lut and leaf, filter | some | t
- 19 | key: month, filter on it  | some | t
- 20 | filter on dims            | some | t
- 21 | filter and key, where     | some | t
+ 16 | key: coalesce             | all  | t
+ 17 | key: band / 4             | all  | t
+ 18 | key: lut and leaf, filter | all  | t
+ 19 | key: month, filter on it  | all  | t
+ 20 | filter on dims            | all  | t
+ 21 | filter and key, where     | all  | t
  22 | filter on a measure       | none | t
- 23 | every part of measures    | some | t
- 24 | counts of a measure only  | some | t
- 25 | one measure, minmax only  | some | t
- 26 | sets: cube, derived key   | some | t
- 27 | sets: empty set, test     | some | t
- 28 | sets: grouping()          | some | t
+ 23 | every part of measures    | all  | t
+ 24 | counts of a measure only  | all  | t
+ 25 | one measure, minmax only  | all  | t
+ 26 | sets: cube, derived key   | all  | t
+ 27 | sets: empty set, test     | all  | t
+ 28 | sets: grouping()          | all  | t
 (28 rows)
 
 -- rows in the write buffer, then sealed
@@ -180,34 +180,34 @@ FROM generate_series(20001, 20800) g;
 SELECT * FROM pa_check('ev');
  n  |           shape           | pre  | same 
 ----+---------------------------+------+------
-  1 | one key                   | some | t
-  2 | two keys, filter          | some | t
+  1 | one key                   | all  | t
+  2 | two keys, filter          | all  | t
   3 | row range: zones          | none | t
   4 | count distinct            | none | t
-  5 | filtered counts           | some | t
-  6 | key: month of seen        | some | t
-  7 | key: band case            | some | t
+  5 | filtered counts           | all  | t
+  6 | key: month of seen        | all  | t
+  7 | key: band case            | all  | t
   8 | test on a measure         | none | t
   9 | sum of expression         | none | t
- 10 | grouping sets             | some | t
+ 10 | grouping sets             | all  | t
  11 | joined table              | none | t
  12 | key of the rows           | none | t
  13 | variance                  | none | t
  14 | key: a measure            | none | t
  15 | row set test              | none | t
- 16 | key: coalesce             | some | t
- 17 | key: band / 4             | some | t
- 18 | key: lut and leaf, filter | some | t
- 19 | key: month, filter on it  | some | t
- 20 | filter on dims            | some | t
- 21 | filter and key, where     | some | t
+ 16 | key: coalesce             | all  | t
+ 17 | key: band / 4             | all  | t
+ 18 | key: lut and leaf, filter | all  | t
+ 19 | key: month, filter on it  | all  | t
+ 20 | filter on dims            | all  | t
+ 21 | filter and key, where     | all  | t
  22 | filter on a measure       | none | t
- 23 | every part of measures    | some | t
- 24 | counts of a measure only  | some | t
- 25 | one measure, minmax only  | some | t
- 26 | sets: cube, derived key   | some | t
- 27 | sets: empty set, test     | some | t
- 28 | sets: grouping()          | some | t
+ 23 | every part of measures    | all  | t
+ 24 | counts of a measure only  | all  | t
+ 25 | one measure, minmax only  | all  | t
+ 26 | sets: cube, derived key   | all  | t
+ 27 | sets: empty set, test     | all  | t
+ 28 | sets: grouping()          | all  | t
 (28 rows)
 
 SELECT sift.col_promote('ev_col') >= 0 AS promoted;
