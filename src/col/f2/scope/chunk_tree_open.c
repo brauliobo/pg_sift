@@ -136,31 +136,21 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		memcpy(r->spans, hbuf + sizeof(hdr), nspans_i * sizeof(ScopePlaneSpan));
 	memcpy(r->chunks, hbuf + hdr.chunks_off, hdr.nchunks * sizeof(ScopeKeyRangeChunk));
 	at = hdr.chunks_off + (uint64) hdr.nchunks * sizeof(ScopeKeyRangeChunk);
-	memcpy(&r->cold_end, hbuf + at, sizeof(r->cold_end));
-	at += sizeof(r->cold_end);
-	memcpy(&r->hot_hdr_start, hbuf + at, sizeof(r->hot_hdr_start));
-	at += sizeof(r->hot_hdr_start);
-	memcpy(&r->route_start, hbuf + at, sizeof(r->route_start));
-	at += sizeof(r->route_start);
-	memcpy(&r->tail_start, hbuf + at, sizeof(r->tail_start));
-	at += sizeof(r->tail_start) + sizeof(int);
-	memcpy(&r->em_start, hbuf + at, sizeof(r->em_start));
-	at += sizeof(r->em_start);
-	memcpy(&r->em_off, hbuf + at, sizeof(r->em_off));
-	at += sizeof(r->em_off);
-	memcpy(&r->em_len, hbuf + at, sizeof(r->em_len));
-	at += sizeof(r->em_len);
-	memcpy(&r->dict_start, hbuf + at, sizeof(r->dict_start));
-	at += sizeof(r->dict_start);
-	memcpy(&r->dict_off, hbuf + at, sizeof(r->dict_off));
-	at += sizeof(r->dict_off);
-	memcpy(&r->dict_len, hbuf + at, sizeof(r->dict_len));
-	at += sizeof(r->dict_len);
+#define CTOPEN_READ(dst) do { memcpy(&(dst), hbuf + at, sizeof(dst)); at += sizeof(dst); } while (0)
+	CTOPEN_READ(r->cold_end);
+	CTOPEN_READ(r->hot_hdr_start);
+	CTOPEN_READ(r->route_start);
+	CTOPEN_READ(r->tail_start);
+	at += sizeof(int);
+	CTOPEN_READ(r->em_start);
+	CTOPEN_READ(r->em_off);
+	CTOPEN_READ(r->em_len);
+	CTOPEN_READ(r->dict_start);
+	CTOPEN_READ(r->dict_off);
+	CTOPEN_READ(r->dict_len);
 	if (cow != NULL)
-	{
-		memcpy(&r->monthmap, hbuf + at, sizeof(r->monthmap));
-		at += sizeof(r->monthmap);
-	}
+		CTOPEN_READ(r->monthmap);
+#undef CTOPEN_READ
 	if (hdr.version >= SIFT_SCOPE_CTREE_VER)
 	{
 		memcpy(&r->dset_stream, hbuf + at, sizeof(r->dset_stream));

@@ -82,7 +82,6 @@ SELECT i,
        END,
        NULL,
        jsonb_build_object('a', 5.0 + (i % 5), 'b', 7.0 + (i % 3), 'c', 3.0 + (i % 7))
--- 60k fact rows make the broad UNION HashAggregate cost exceed the indexed scope semi-probe route.
 FROM generate_series(1, 60000) i;
 
 CREATE UNIQUE INDEX mem1_ent_s ON mem1(ent_id, s_id) WHERE deleted_at IS NULL;

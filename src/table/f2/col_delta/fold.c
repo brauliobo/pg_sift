@@ -614,12 +614,9 @@ fold_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem
 		return;
 	if (is_elem)
 	{
-		int16		pcol;
+		int16		pcol = sift_rowbuf_elem_parent(rb, leaf_idx);
 
-		if (rb->parent == NULL || rb->estart == NULL)
-			return;
-		pcol = rb->parent[leaf_idx];
-		if (pcol < 0 || pcol >= rb->ncols || rb->estart[pcol] == NULL)
+		if (pcol < 0)
 			return;
 		if (elem_idx == 0)
 		{
@@ -679,19 +676,7 @@ fold_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem
 	}
 	if (elem_idx != 0)
 		return;
-	sp = (SiftColDeltaPatch) {
-		.row_ordinal = g->p->row_ordinal,
-		.attnum = (int16) (leaf_idx + 1),
-		.flags = (uint8) (SIFT_CDCOL_PACK_FLAGS(cell->isnull, kind) | (cell->tag != 0 ? SIFT_CDCOL_HAS_TAG : 0)),
-		.tag = cell->tag,
-		.vlen = (uint16) cell->slen,
-	};
-	if (kind == SIFT_CELL_INT)
-		sp.val.i = cell->i;
-	else if (kind == SIFT_CELL_F8)
-		sp.val.f = cell->f;
-	else
-		sp.val.s = cell->s;
+	sp = sift_cdcol_patch_from_cell(g->p->row_ordinal, (int16) (leaf_idx + 1), kind, cell);
 	(void) sift_col_delta_fold_apply(rb, leaf_idx, &sp, &old, &oldlen);
 	fold_put_xpay(rb, leaf_idx, r, rb->n, cell);
 }

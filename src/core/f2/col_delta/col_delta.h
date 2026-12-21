@@ -233,6 +233,26 @@ sift_col_delta_hdr_tid(const SiftColDeltaEntryHdr *h)
 	return ((uint64) h->tid_blk << 16) | h->tid_off;
 }
 
+static inline SiftColDeltaPatch
+sift_cdcol_patch_from_cell(uint32 row_ordinal, int16 attnum, SiftCellKind kind, const SiftCell *cell)
+{
+	SiftColDeltaPatch sp = {
+		.row_ordinal = (uint16) row_ordinal,
+		.attnum = attnum,
+		.flags = (uint8) (SIFT_CDCOL_PACK_FLAGS(cell->isnull, kind) | (cell->tag != 0 ? SIFT_CDCOL_HAS_TAG : 0)),
+		.tag = cell->tag,
+		.vlen = (uint16) cell->slen,
+	};
+
+	if (kind == SIFT_CELL_INT)
+		sp.val.i = cell->i;
+	else if (kind == SIFT_CELL_F8)
+		sp.val.f = cell->f;
+	else
+		sp.val.s = cell->s;
+	return sp;
+}
+
 /* Whether a record patches the row of the target: the part it was written for, its granule and place in it, and its address */
 static inline bool
 sift_col_delta_rec_is_of_row(const SiftColDeltaEntryHdr *h, const SiftColDeltaTarget *t)

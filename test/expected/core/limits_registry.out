@@ -1487,7 +1487,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite|
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending|
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe|
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe|
-(1077 rows)
+(1075 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

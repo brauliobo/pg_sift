@@ -52,10 +52,10 @@ test/expected/agg/explain_sift_telemetry_1.out	18d9ed51dfa24c1aa3f6c552dcd5f201b
 test/expected/agg/explain_sift_telemetry_1.out	4cc39a0ebeec01ba4d10f438a3870ff10d671694	17	sift_lines
 test/expected/agg/explain_sift_telemetry_1.out	6fe6d36f781f6683829b9dd813c43aa19cf41242	17	
 test/expected/agg/explain_sift_telemetry_1.out	88688399a4a125fc8f86eb56ac429a79a2c331f3	17	3           | 400          | 0
+test/expected/agg/explain_sift_telemetry_1.out	b28ddb623a11a2dcd024859d2338d382aef37271	17	
 test/expected/agg/explain_sift_telemetry_1.out	b8f993c3a9207dc5f32f3e1a657d388bf373a2f2	17	
 test/expected/agg/explain_sift_telemetry_1.out	bc3488bb61cb36ee5d29191bc409b3e6d1c1725c	17	
 test/expected/agg/explain_sift_telemetry_1.out	c3ddfdfb1bc6135f9d69d30b48f986d7d9e7ef37	17	
-test/expected/agg/explain_sift_telemetry_1.out	cc51b9d670ef1aea9dd74f96cf552d7864183a6d	17	
 test/expected/agg/explain_sift_telemetry_1.out	d3479efb0aff69de5abeafe166b47895c101f6b6	17	
 test/expected/agg/explain_sift_telemetry_1.out	d497c627bcf92ca2462f1624fb948c4d87b2aeaf	17	
 test/expected/agg/explain_sift_telemetry_1.out	eb061f293872b07a1c084d51a97caf1bc5c63000	17	

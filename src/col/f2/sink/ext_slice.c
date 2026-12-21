@@ -113,19 +113,7 @@ patch_col_group_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem
 	(void) elem_count;
 	if (is_elem || elem_idx != 0 || leaf_idx != c->leaf)
 		return;
-	sp = (SiftColDeltaPatch) {
-		.row_ordinal = c->j,
-		.attnum = (int16) (leaf_idx + 1),
-		.flags = (uint8) (SIFT_CDCOL_PACK_FLAGS(cell->isnull, kind) | (cell->tag != 0 ? SIFT_CDCOL_HAS_TAG : 0)),
-		.tag = cell->tag,
-		.vlen = (uint16) cell->slen,
-	};
-	if (kind == SIFT_CELL_INT)
-		sp.val.i = cell->i;
-	else if (kind == SIFT_CELL_F8)
-		sp.val.f = cell->f;
-	else
-		sp.val.s = cell->s;
+	sp = sift_cdcol_patch_from_cell(c->j, (int16) (leaf_idx + 1), kind, cell);
 	if (v->all_valid || v->valid != c->p->valid[c->col])
 		own_valid(c->p, c->col, c->cnt);
 	put_patch(c->p, c->col, c->j, &sp);

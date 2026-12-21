@@ -411,12 +411,9 @@ rowbuf_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 el
 		return;
 	if (is_elem)
 	{
-		int16		pcol;
+		int16		pcol = sift_rowbuf_elem_parent(rb, leaf_idx);
 
-		if (rb->parent == NULL || rb->estart == NULL)
-			return;
-		pcol = rb->parent[leaf_idx];
-		if (pcol < 0 || pcol >= rb->ncols || rb->estart[pcol] == NULL)
+		if (pcol < 0)
 			return;
 		if (elem_idx == 0)
 		{

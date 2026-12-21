@@ -914,31 +914,13 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	 * fallback path to count again.
 	 */
 	ok = true;
-	m->combine_dry_run = true;
-	for (int s = 0; s < nspans; s++)
+	for (int pass = 0; pass < 2 && ok; pass++)
 	{
-		SiftPreaggStored *st = spans[s].want_month ? month_stored : day_stored;
-		int			st_idx = spans[s].want_month ? month_idx : day_idx;
-		const SiftDerivedRecord *rec = spans[s].want_month ? month_rec : day_rec;
-
-		tmp_lo.v.i = spans[s].lo;
-		tmp_hi.v.i = spans[s].hi;
-		m->preds_checked = false;
-		if (!bind_payload_cb(m, o, st, st_idx, rec, NULL) ||
-			!try_fn(m, o, miss_reason, miss_fixable))
-		{
-			ok = false;
-			break;
-		}
-	}
-	m->combine_dry_run = false;
-
-	if (ok)
-	{
+		m->combine_dry_run = (pass == 0);
 		for (int s = 0; s < nspans; s++)
 		{
 			SiftPreaggStored *st = spans[s].want_month ? month_stored : day_stored;
-			int			st_idx = spans[s].want_month ? month_idx : day_idx;
+			int				st_idx = spans[s].want_month ? month_idx : day_idx;
 			const SiftDerivedRecord *rec = spans[s].want_month ? month_rec : day_rec;
 
 			tmp_lo.v.i = spans[s].lo;
@@ -952,6 +934,7 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 			}
 		}
 	}
+	m->combine_dry_run = false;
 
 	preds[lo_idx] = orig_lo;
 	preds[hi_idx] = orig_hi;

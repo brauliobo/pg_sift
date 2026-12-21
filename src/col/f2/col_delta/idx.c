@@ -67,16 +67,9 @@ put_group_cell(uint8 *dst, uint32 pos, uint32 cap, SiftCellKind kind, const Sift
 	dst[pos++] = cflags;
 	if (c->tag != 0)
 		dst[pos++] = c->tag;
+#define CDI_PUT_BYTES(ptr, n) do { uint32 _n = (uint32) (n); memcpy(dst + pos, &_n, 4); pos += 4; if (_n > 0) memcpy(dst + pos, (ptr), _n); pos += _n; } while (0)
 	if (c->xp != NULL)
-	{
-		uint32		xplen = (uint32) c->xplen;
-
-		memcpy(dst + pos, &xplen, 4);
-		pos += 4;
-		if (xplen > 0)
-			memcpy(dst + pos, c->xp, xplen);
-		pos += xplen;
-	}
+		CDI_PUT_BYTES(c->xp, c->xplen);
 	else if (!c->isnull)
 	{
 		if (kind == SIFT_CELL_INT)
@@ -90,16 +83,9 @@ put_group_cell(uint8 *dst, uint32 pos, uint32 cap, SiftCellKind kind, const Sift
 			pos += 8;
 		}
 		else
-		{
-			uint32		slen = (uint32) c->slen;
-
-			memcpy(dst + pos, &slen, 4);
-			pos += 4;
-			if (slen > 0)
-				memcpy(dst + pos, c->s, slen);
-			pos += slen;
-		}
+			CDI_PUT_BYTES(c->s, c->slen);
 	}
+#undef CDI_PUT_BYTES
 	return pos;
 }
 
@@ -159,20 +145,9 @@ sift_cdi_decode_group_cell(const uint8 **p, const uint8 *end, SiftCellKind kind,
 			return false;
 		out->tag = *(*p)++;
 	}
+#define CDI_TAKE_BYTES(ptr, len) do { uint32 _n; if (end - *p < 4) return false; memcpy(&_n, *p, 4); *p += 4; if ((uint64) (end - *p) < _n) return false; (ptr) = (const char *) *p; (len) = _n; *p += _n; } while (0)
 	if (cflags & 2)
-	{
-		uint32		xplen;
-
-		if (end - *p < 4)
-			return false;
-		memcpy(&xplen, *p, 4);
-		*p += 4;
-		if ((uint64) (end - *p) < xplen)
-			return false;
-		out->xp = (const char *) *p;
-		out->xplen = xplen;
-		*p += xplen;
-	}
+		CDI_TAKE_BYTES(out->xp, out->xplen);
 	else if (!out->isnull)
 	{
 		if (kind == SIFT_CELL_INT)
@@ -190,20 +165,9 @@ sift_cdi_decode_group_cell(const uint8 **p, const uint8 *end, SiftCellKind kind,
 			*p += 8;
 		}
 		else
-		{
-			uint32		slen;
-
-			if (end - *p < 4)
-				return false;
-			memcpy(&slen, *p, 4);
-			*p += 4;
-			if ((uint64) (end - *p) < slen)
-				return false;
-			out->s = (const char *) *p;
-			out->slen = slen;
-			*p += slen;
-		}
+			CDI_TAKE_BYTES(out->s, out->slen);
 	}
+#undef CDI_TAKE_BYTES
 	return true;
 }
 
@@ -834,19 +798,7 @@ patch_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 ele
 		idx = g->p->row_ordinal;
 		view_n = g->n;
 	}
-	sp = (SiftColDeltaPatch) {
-		.row_ordinal = (uint32) idx,
-		.attnum = (int16) (leaf_idx + 1),
-		.flags = (uint8) (SIFT_CDCOL_PACK_FLAGS(cell->isnull, kind) | (cell->tag != 0 ? SIFT_CDCOL_HAS_TAG : 0)),
-		.tag = cell->tag,
-		.vlen = (uint16) cell->slen,
-	};
-	if (kind == SIFT_CELL_INT)
-		sp.val.i = cell->i;
-	else if (kind == SIFT_CELL_F8)
-		sp.val.f = cell->f;
-	else
-		sp.val.s = cell->s;
+	sp = sift_cdcol_patch_from_cell((uint32) idx, (int16) (leaf_idx + 1), kind, cell);
 	put_cell(v, &sp, view_n, g->cx);
 	if (cell->xp != NULL)
 	{

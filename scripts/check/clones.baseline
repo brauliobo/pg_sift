@@ -269,7 +269,7 @@ src/col/f2/scope/build_fused_par.c	22
 src/col/f2/scope/chunk_pack.c	32
 src/col/f2/scope/chunk_part.c	124
 src/col/f2/scope/chunk_plane_spans.c	10
-src/col/f2/scope/chunk_tree.c	57
+src/col/f2/scope/chunk_tree.c	37
 src/col/f2/scope/hot_cache.c	20
 src/col/f2/scope/hot_cache_layout.h	21
 src/col/f2/scope/pack_par.c	16

@@ -110,6 +110,19 @@ sift_rowbuf_is_group(const SiftRowBuf *rb, int c)
 	return rb->estart != NULL && rb->estart[c] != NULL;
 }
 
+static inline int16
+sift_rowbuf_elem_parent(const SiftRowBuf *rb, uint16 leaf_idx)
+{
+	int16		pcol;
+
+	if (rb->parent == NULL || rb->estart == NULL)
+		return -1;
+	pcol = rb->parent[leaf_idx];
+	if (pcol < 0 || pcol >= rb->ncols || rb->estart[pcol] == NULL)
+		return -1;
+	return pcol;
+}
+
 typedef void (*SiftRowBufTopTagVisit) (const SiftRowBuf *rb, int col, int row, void *arg);
 
 /* Calls visit for every cell in top-level columns (never element child columns) whose tag equals tag in rows [r0, r1). */

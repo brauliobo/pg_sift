@@ -110,7 +110,6 @@ core/f1/store/dirmemo.c	loop	memo_find memo_oldest memo_slot sift_dir_corpus_sta
 core/f1/store/int.h	read	new_locked read_locked
 core/f1/store/store.c	allocate	dir_edit_close sift_dir_alloc sift_dir_copy sift_dir_read_segs
 core/f1/store/store.c	allocate*2	dir_edit_open dir_snapshot
-core/f1/store/store.c	allocate*2 loop*3	sift_dir_shared_sbs
 core/f1/store/store.c	callback	set_layout_hash sift_store_meta_flags
 core/f1/store/store.c	loop	check_dir_result dir_has_page segment_has_page
 core/f1/store/store.c	loop write*5	store_update

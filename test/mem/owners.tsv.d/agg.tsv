@@ -191,7 +191,6 @@ agg/filter/pivot.c	loop	sift_fmasks_eval
 agg/filter/pivot.c	loop*2	sift_fmasks_rows sift_pivot_transpose64
 agg/filter/pivot.c	loop*3	sift_fmasks_union_rows
 agg/filter_adapt.c	allocate*2	sift_afilt_init
-agg/filter_adapt.c	allocate*4	sift_afilt_order_init
 agg/filter_adapt.c	loop	pick_explore sift_afilt_rank sift_afilt_reset
 agg/filter_adapt.c	loop*3	cluster_columns set_groups sort_groups
 agg/first/first.c	allocate	pass_new
