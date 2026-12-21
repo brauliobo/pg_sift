@@ -199,14 +199,30 @@ probe_of(const Path *inner)
 	return inner->param_info != NULL && btree_scan_of(scan) != NULL && param_keyed(scan) ? scan : NULL;
 }
 
+/* the IN lists of the keys of an index scan */
+static double
+in_list_keys(const IndexPath *ip)
+{
+	double		keys = 1;
+
+	foreach_node(IndexClause, ic, ip->indexclauses)
+		if (IsA(ic->rinfo->clause, ScalarArrayOpExpr))
+			keys *= Max(sift_agg_const_array_len(lsecond(((const ScalarArrayOpExpr *) ic->rinfo->clause)->args)), 1);
+	return keys;
+}
+
 Cost
 sift_agg_probe_run_cost(const Path *inner)
 {
 	const Path *probe = probe_of(inner);
+	const IndexPath *ip;
+	double		descents;
 
 	if (probe == NULL)
 		return -1;
-	return cached_index_cost(probe, Min(inner->rows, probe->rows), 1) + (probe != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0);
+	ip = btree_scan_of(probe);
+	descents = ip != NULL ? in_list_keys(ip) : 1.0;
+	return cached_index_cost(probe, Min(inner->rows, probe->rows), descents) + (probe != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0);
 }
 
 /* the path whose rows child passes on, projected, sorted, gathered, scanned from a subquery, or deduplicated; NULL for any other */
@@ -240,18 +256,6 @@ whole_index_only(const IndexPath *ip)
 		if (ic->indexcol == 0)
 			return false;
 	return true;
-}
-
-/* the IN lists of the keys of an index scan */
-static double
-in_list_keys(const IndexPath *ip)
-{
-	double		keys = 1;
-
-	foreach_node(IndexClause, ic, ip->indexclauses)
-		if (IsA(ic->rinfo->clause, ScalarArrayOpExpr))
-			keys *= Max(sift_agg_const_array_len(lsecond(((const ScalarArrayOpExpr *) ic->rinfo->clause)->args)), 1);
-	return keys;
 }
 
 static bool
