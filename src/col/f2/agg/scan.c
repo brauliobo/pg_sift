@@ -401,8 +401,8 @@ col_slots(const AggScan *s, const int *first, const SiftAggCol *c)
 		return 3;
 	if (s->is_table || c->jleaf > 0)
 		return 1;
-	if (c->attno > 0 && first[c->attno - 1] >= 0)
-		return sift_col_def_value_lanes(&s->defs[first[c->attno - 1]]);
+	if (c->attno > 0 && first[c->attno] >= 0)
+		return sift_col_def_value_lanes(&s->defs[first[c->attno]]);
 	return 1;
 }
 
@@ -441,7 +441,7 @@ planned_col_slots(const AggScan *s, const int *first)
 		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].derive == 0)
 			n += col_slots(s, first, &x->rcol[i]);
 	if (spec->vqual != NIL)
-		n += SIFT_AGG_MAX_COLS;
+		n += SIFT_AGG_MAX_COLS * SIFT_COL_MAX_LANES;
 	return Max(n, 1);
 }
 
