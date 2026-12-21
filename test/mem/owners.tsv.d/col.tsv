@@ -1667,7 +1667,7 @@ col/f2/agg/unnest/two_stream_spine.c	allocate*6 loop*9	sift_two_stream_spine_bui
 col/f2/agg/unnest/two_stream_spine.c	loop	spine_key_hash
 col/f2/agg/unnest/two_stream_spine.c	loop*3	sift_two_stream_spine_probe
 col/f2/agg/unnest/two_stream_spine.c	loop*4	sift_two_stream_build_rollup_dag
-col/f2/agg/unnest/where.c	allocate	sift_f2_agg_or_zone_test sift_f2_unnest_star_zones where_jtext_key
+col/f2/agg/unnest/where.c	allocate	sift_f2_agg_or_zone_test where_jtext_key
 col/f2/agg/unnest/where.c	allocate loop	or_arm_collect or_empty_zone
 col/f2/agg/unnest/where.c	allocate*2	or_cand_append
 col/f2/agg/unnest/where.c	allocate*3 loop*2	sift_f2_unnest_elem_preds

@@ -5,7 +5,7 @@ installcheck-agg/parity_window_first_dual
 installcheck-agg/parity_spill_dual
 installcheck-agg/parity_par_limits_dual installcheck-agg/parity_sweep_mem_bound
 installcheck-agg/par/rows_dsm_radix_regress
-installcheck-agg/lateral_flatten_f2 installcheck-agg/unnest/array_reread_hygiene installcheck-agg/unnest/wide_and_xtest_per_granule
+installcheck-agg/lateral_flatten_f2 installcheck-agg/unnest/array_reread_hygiene installcheck-agg/unnest/wide_and_xtest_per_granule installcheck-agg/unnest/or_range_zone_prune
 installcheck-agg/cal_paths installcheck-agg/group/stream installcheck-agg/preagg/distinct
 installcheck-agg/preagg/exceptions installcheck-agg/preagg/linear installcheck-agg/preagg/minmax
 installcheck-agg/preagg/super installcheck-col/agg/text installcheck-col/agg/types32 installcheck-col/agg/types33

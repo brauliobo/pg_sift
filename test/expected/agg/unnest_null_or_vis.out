@@ -94,7 +94,7 @@ SELECT label,
        bool_and(CASE
          WHEN label IN ('single', 'reversed', 'all_null_arr') THEN checked <= 2049
          WHEN label IN ('list', 'duplicate') THEN checked <= 4097
-         ELSE checked = 65536
+         ELSE checked = 4033 AND raw = 16
        END) AS checks_ok
 FROM work
 GROUP BY label

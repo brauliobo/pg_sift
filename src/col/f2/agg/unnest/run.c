@@ -12,6 +12,7 @@
 #include "agg/qual/qual.h"
 #include "agg/scope/scope.h"
 #include "col/am/preds.h"
+#include "col/f2/agg/scan_int.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/agg/unnest/run.h"
 #include "col/f2/store/store.h"
@@ -945,7 +946,17 @@ sift_f2_unnest_open_run(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Sift
 
 		u->where_preds = qs == SIFT_UNNEST_QUALS_EXACT; u->where_empty = qs == SIFT_UNNEST_QUALS_EMPTY;
 	}
-	if (!u->where_empty) sift_f2_unnest_star_zones(u, &r, &u->ps);
+	if (!u->where_empty)
+	{
+		int			nzones = 0;
+		const SiftColPrune *zones = sift_f2_agg_zone_tests(u->spec, u->host, u->star, &nzones, u->stats);
+
+		if (nzones > 0)
+		{
+			u->ps.zones = zones;
+			u->ps.nzones = nzones;
+		}
+	}
 	sift_f2_unnest_elem_preds(u, &r, star, &u->ps);
 }
 

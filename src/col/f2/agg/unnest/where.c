@@ -757,25 +757,6 @@ sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar,
 	return parse_quals_ctx(u->host, u, estate, r, u->x->where, u->spec->vqual, u->spec->vqual_prune_n, star, nstar, &ps->pred, &ps->npred, &u->vqual_exact);
 }
 
-void
-sift_f2_unnest_star_zones(UnRun *u, const UnLeaves *r, SiftF2PullSpec *ps)
-{
-	SiftColPrune *zones;
-	int			nzones = 0;
-
-	if (u->star == NULL)
-		return;
-	zones = palloc((SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS) * sizeof(SiftColPrune));
-	sift_f2_agg_star_zone_tests(u->star, r->schema, r->first, u->table, zones, &nzones);
-	if (nzones > 0)
-	{
-		ps->zones = zones;
-		ps->nzones = nzones;
-	}
-	else
-		pfree(zones);
-}
-
 /* value i of what the keys of column k of the table prove, as a constant of the leaf of the element */
 static SiftColValue
 push_value(const SiftStarDim *d, int k, const SiftStarPush *p, uint32 i)
