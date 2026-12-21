@@ -447,7 +447,8 @@ static void
 census_pages_fast(Relation rel, const SiftColMetaPageData *meta, const SiftManifestRead *all, uint64 live_pages, BlockNumber nblocks, Census *c)
 {
 	SiftFsmStats st = sift_fsm_stats_fast(rel);
-	int64		free_blocks = (int64) (st.quarantine_blocks + st.struct_pending_blocks) + (int64) nblocks - (int64) meta->high_water;
+	int64		tail_blocks = nblocks > meta->high_water ? (int64) (nblocks - meta->high_water) : 0;
+	int64		free_blocks = (int64) (st.quarantine_blocks + st.struct_pending_blocks) + tail_blocks;
 	uint64		delta_pages = 0;
 	uint64		used;
 

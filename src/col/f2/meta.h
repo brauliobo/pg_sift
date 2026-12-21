@@ -29,7 +29,7 @@ typedef struct SiftColMetaPageData
 	BlockNumber partdir_root_blk;
 	uint32		partdir_level;	/* 0: the root is a leaf, 1: root and leaves, 2..3: interior levels */
 	BlockNumber fsm_meta_blk;
-	BlockNumber high_water;		/* the blocks allocated: the file is at least this long */
+	BlockNumber high_water;		/* the reserved extent: blocks may lie past EOF until written */
 	BlockNumber meta_slab_end;	/* the first metadata slab is [3, meta_slab_end) */
 	uint32		npartitions;
 

@@ -156,12 +156,14 @@ f2_space(FunctionCallInfo fcinfo)
 	Relation	index = open_f2(PG_GETARG_OID(0));
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftF2Free st = sift_f2_inspect_free(index);
+	BlockNumber nblocks = RelationGetNumberOfBlocks(index);
+	uint64		free_blocks = st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks;
 	Datum		v[12] = {0};
 	bool		nulls[12] = {false};
 
-	v[0] = Int64GetDatum(RelationGetNumberOfBlocks(index));
+	v[0] = Int64GetDatum(nblocks);
 	v[1] = Int64GetDatum(meta.high_water);
-	v[2] = Int64GetDatum((int64) meta.high_water - (int64) st.reusable_blocks - (int64) st.quarantine_blocks - (int64) st.struct_pending_blocks);
+	v[2] = Int64GetDatum(sift_f2_used_blocks(meta.high_water, nblocks, free_blocks));
 	v[3] = Int64GetDatum(st.reusable_blocks);
 	v[4] = Int64GetDatum(st.quarantine_blocks + st.struct_pending_blocks);
 	v[5] = Int32GetDatum((int32) st.reusable_extents);

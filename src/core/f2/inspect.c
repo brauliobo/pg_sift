@@ -138,7 +138,7 @@ space_f2(const SiftApiRel *r, SiftApiSpace *s)
 	s->tail_blocks = (int64) sift_fsm_tail_blocks_fast(r->rel, meta.high_water, (BlockNumber) s->relation_blocks);
 	s->free_blocks = s->reusable_blocks + s->pending_blocks;
 	s->high_water = meta.high_water;
-	s->used_blocks = s->high_water - s->free_blocks;
+	s->used_blocks = sift_f2_used_blocks(meta.high_water, (BlockNumber) s->relation_blocks, (uint64) s->free_blocks);
 	s->parts = derived ? sift_derived_inspect_parts(r->rel, &meta, NULL, NULL) :
 		(int32) sift_f2_inspect_partitions(r->rel, false, NULL, NULL).parts;
 	sift_horizon_read_unguard(r->rel, guarded);
