@@ -95,7 +95,6 @@ installcheck-agg/map_preagg_early_reject
 installcheck-agg/map_preagg_partial_window
 installcheck-agg/map_preagg_partial_cost
 installcheck-agg/topn_defer_dead_lookup
-||||||| parent of 2286332939 (agg: plan: keep count(DISTINCT) exact when cube stores id set)
 installcheck-agg/map_preagg_distinct_pk
 installcheck-agg/map_window_probe_cost
 installcheck-agg/path_avg_map_col_delta
@@ -116,7 +115,7 @@ installcheck-agg/preagg/shared_rollup_scan
 installcheck-agg/preagg/partial_month_plans_raw
 installcheck-agg/preagg/whole_month_stored_only_when_cheaper
 installcheck-agg/cost/unnest_probe_window_keeps
-installcheck-agg/cost/list_preagg_lookup_cost
+installcheck-agg/cost/list_preagg_lookup
 installcheck-agg/two/arm3_stream_window
 installcheck-agg/scope_route_share_memo
 installcheck-agg/preagg/plan_lazy_list_lookup_meta

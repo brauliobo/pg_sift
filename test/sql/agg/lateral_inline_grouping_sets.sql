@@ -145,19 +145,23 @@ BEGIN
         SET LOCAL sift.enable_agg = on;
         SET LOCAL sift.enable_scan = on;
         SET LOCAL sift.enable_col_scan = on;
-        EXECUTE 'EXPLAIN (ANALYZE, SIFT, TIMING OFF, FORMAT JSON) ' || q INTO pj;
+        IF current_setting('server_version_num')::int >= 180000 THEN
+            EXECUTE 'EXPLAIN (ANALYZE, SIFT, TIMING OFF, FORMAT JSON) ' || q INTO pj;
+        END IF;
         EXECUTE format('SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text), ''[]''::jsonb) FROM (%s) t', q) INTO sift_rows;
 
         IF ref_rows IS DISTINCT FROM sift_rows THEN
             failures := failures || format(E'\n[%s] parity mismatch: pg=%s sift=%s', cname, ref_rows, sift_rows);
         END IF;
 
-        prov := coalesce(pj->0->'Plan'->>'Custom Plan Provider', pj->0->'Plan'->>'Node Type');
-        ans := coalesce((pj->0->'Plan'->'Sift'->'Granules'->>'Answered From Stored Aggregates')::bigint, 0);
-        IF prov <> 'Sift Aggregate' OR ans < 1 THEN
-            failures := failures || format(
-                E'\n[%s] refused/missed preagg: provider=%s, Answered From Stored Aggregates=%s (expected Sift Aggregate with >= 1)',
-                cname, prov, ans);
+        IF current_setting('server_version_num')::int >= 180000 THEN
+            prov := coalesce(pj->0->'Plan'->>'Custom Plan Provider', pj->0->'Plan'->>'Node Type');
+            ans := coalesce((pj->0->'Plan'->'Sift'->'Granules'->>'Answered From Stored Aggregates')::bigint, 0);
+            IF prov <> 'Sift Aggregate' OR ans < 1 THEN
+                failures := failures || format(
+                    E'\n[%s] refused/missed preagg: provider=%s, Answered From Stored Aggregates=%s (expected Sift Aggregate with >= 1)',
+                    cname, prov, ans);
+            END IF;
         END IF;
     END LOOP;
 

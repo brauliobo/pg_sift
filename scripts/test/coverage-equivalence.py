@@ -556,8 +556,8 @@ def main() -> int:
         )
 
         # 3) Pre-base ledger rows (commit at or strictly before base) -> PASS (inert)
-        adv_base = _commit(repo, {'src/agg/adv.c': 'int a(void) { return 1; }\n'}, 'advance base')
-        adv_drop = _commit(repo, {'src/agg/adv2.c': 'int b(void) { return 2; }\n'}, 'after base')
+        adv_base = _commit(repo, {'src/agg/plan_id.c': 'int a(void) { return 1; }\n'}, 'advance base')
+        adv_drop = _commit(repo, {'src/agg/plan_id.h': 'int b(void) { return 2; }\n'}, 'after base')
         with open(ledger_path, 'w', encoding='utf-8') as fh:
             fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{adv_drop}\tin range\n')
             fh.write(f'f2\tagg/w\tsrc/agg/plan_id.h:15\t{adv_drop}\tin range\n')
