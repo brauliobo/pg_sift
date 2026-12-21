@@ -103,8 +103,6 @@ ERROR:  sift_col did not choose Sift Aggregate:
                     Recheck Cond: (k1 = d.k1)
                     ->  Bitmap Index Scan on idx_col  (cost=0.00..141.00 rows=25 width=0)
                           Index Cond: (k1 = d.k1)
-                          Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
-Sift Refusal: Aggregate [cost] — the normal plan is estimated cheaper than the scan (sift_cost=536.98 vs pg_cost=441.81, idx=idx_col, granules_est=7, rows_in_units=50000, kept_share=1.000)
 
 CONTEXT:  PL/pgSQL function inline_code_block line 20 at RAISE
 DROP SCHEMA tbl_lead_key_prune CASCADE;
