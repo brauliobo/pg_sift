@@ -719,7 +719,7 @@ sift_sbld_runs_end(SiftScopeBuild *b, StringInfo out)
 		sift_progress_build_phase("spill_merge", b->nruns);
 	while (b->nruns > fan)
 		runs_merge_level(b, fan);
-	b->raw[b->raw_at].spill.nslots = b->nruns;
+	b->raw[b->raw_at].spill.nslots = Max(b->raw[b->raw_at].spill.nslots, b->nruns);
 	sift_sbld_emit(b, out, b->spec.output);
 }
 

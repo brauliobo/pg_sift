@@ -315,6 +315,15 @@ sift_scope_spill_seal(SiftScopeSpill *s)
 	if (s->wbuf != NULL)
 		pfree(s->wbuf);
 	s->wbuf = NULL;
+	if (s->file != NULL && s->prefix == NULL && s->disk_len > 0 &&
+		s->disk_len <= (uint64) s->blk * s->nslots)
+	{
+		s->prefix = MemoryContextAlloc(s->mcxt, (Size) s->disk_len);
+		sift_scope_spill_seek(s, 0);
+		BufFileReadExact(s->file, s->prefix, (Size) s->disk_len);
+		s->prefix_cap = s->disk_len;
+		s->owns_prefix = true;
+	}
 }
 
 static inline void
