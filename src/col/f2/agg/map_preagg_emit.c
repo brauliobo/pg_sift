@@ -730,19 +730,21 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 		}
 		if (eff_prunable == 0)
 		{
-			est_cells = sift_preagg_pruned_cells((double) gc.ncells, match_frac, 0.0);
-			all_blocks = match_frac >= 0.9;
+			est_cells = (double) gc.ncells;
+			all_blocks = true;
 		}
 		else if (eff_prunable == 1u &&
 				 ((rd == 0 && time_frac > 0.0 && time_frac < 1.0) || (ld == 0 && hull_frac > 0.0)))
 		{
-			est_cells = sift_preagg_pruned_cells((double) gc.ncells, match_frac, 0.0);
-			all_blocks = match_frac >= 0.9;
-			cube_tf = rd >= 0 && time_frac > 0.0 && time_frac < 1.0 ? time_frac : 0.0;
+			const double frac = rd == 0 ? time_frac : hull_frac;
+
+			est_cells = sift_preagg_pruned_cells((double) gc.ncells, frac, (double) gc.min_block_cells);
+			all_blocks = ld == 0 && hull_frac >= 0.9;
+			cube_tf = rd == 0 ? time_frac : 0.0;
 		}
 		else if ((eff_prunable & 1u) == 0 && rd > 0 && time_frac > 0.0 && time_frac < 1.0)
 		{
-			est_cells = sift_preagg_pruned_cells((double) gc.ncells, match_frac, 0.0);
+			est_cells = sift_preagg_pruned_cells((double) gc.ncells, time_frac, (double) gc.min_block_cells);
 			all_blocks = false;
 			cube_tf = time_frac;
 		}
