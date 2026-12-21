@@ -36,6 +36,43 @@ find_corr_val(const SiftCorrVal *vals, uint16 nvals, uint16 leaf)
 }
 
 static bool
+find_corr_group(const SiftCorrVal *vals, uint16 nvals, uint32 *nelem_out)
+{
+	for (uint16 i = 0; i < nvals; i++)
+	{
+		if (vals[i].isnull & SIFT_CORR_VAL_GROUP)
+		{
+			if (vals[i].val < 0 || vals[i].val > PG_INT32_MAX)
+				return false;
+			*nelem_out = (uint32) vals[i].val;
+			return true;
+		}
+	}
+	return false;
+}
+
+static const SiftCorrVal *
+find_corr_val_at(const SiftCorrVal *vals, uint16 nvals, uint16 leaf, uint32 elem_idx)
+{
+	uint32		seen = 0;
+
+	for (uint16 i = 0; i < nvals; i++)
+	{
+		if (vals[i].leaf != leaf)
+			continue;
+		if ((vals[i].isnull & (SIFT_CORR_VAL_GROUP | SIFT_CORR_VAL_CHILD)) == 0)
+			return &vals[i];
+		if ((vals[i].isnull & SIFT_CORR_VAL_CHILD) != 0)
+		{
+			if (seen == elem_idx)
+				return &vals[i];
+			seen++;
+		}
+	}
+	return NULL;
+}
+
+static bool
 dict_enc_find(const SiftDictEnc *de, const char *s, uint32 len, uint32 *code_out)
 {
 	if (de == NULL)
@@ -46,6 +83,147 @@ dict_enc_find(const SiftDictEnc *de, const char *s, uint32 len, uint32 *code_out
 			*code_out = c;
 			return true;
 		}
+	return false;
+}
+
+static bool
+corr_decode_dim(const SiftPreaggCubeDesc *cd, int d,
+				const SiftDictEnc *const *dicts, int ncols,
+				const SiftCorrVal *v, const char *strs, uint32 str_bytes,
+				uint16 *null_mask, int64 *key_out)
+{
+	if (v == NULL)
+		return false;
+	if (v->isnull & SIFT_CORR_VAL_NULL)
+	{
+		*null_mask |= UINT16_C(1) << d;
+		*key_out = 0;
+		return true;
+	}
+	if (cd->dim_kind[d] == SIFT_PDIM_INT64)
+	{
+		*key_out = v->val;
+		return true;
+	}
+	if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
+	{
+		uint32		code = 0;
+		uint16		leaf = cd->dim_leaf[d];
+
+		if (leaf >= ncols || dicts == NULL || dicts[leaf] == NULL ||
+			v->val < 0 || (uint64) v->val + v->str_len > str_bytes)
+			return false;
+		if (!dict_enc_find(dicts[leaf], strs + v->val, v->str_len, &code))
+			return false;
+		*key_out = (int64) code;
+		return true;
+	}
+	return false;
+}
+
+static bool
+subtract_measure_i64(SiftPreaggMeasure *pm, int64 v)
+{
+	if (pm->count_nonnull == 0)
+		return false;
+	if (pm->count_nonnull == 1)
+	{
+		if (pm->u.i.min_i != v || pm->u.i.max_i != v)
+			return false;
+		memset(pm, 0, sizeof(*pm));
+		return true;
+	}
+	if (v == pm->u.i.min_i)
+	{
+		uint32		mc = sift_preagg_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MIN);
+
+		if (mc <= 1 || mc >= SIFT_PM_COUNT_MASK)
+			return false;
+		sift_preagg_set_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MIN, mc - 1);
+	}
+	if (v == pm->u.i.max_i)
+	{
+		uint32		mc = sift_preagg_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MAX);
+
+		if (mc <= 1 || mc >= SIFT_PM_COUNT_MASK)
+			return false;
+		sift_preagg_set_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MAX, mc - 1);
+	}
+	sift_preagg_sum_i64(pm, v, -1);
+	return true;
+}
+
+static bool
+corr_val_to_f8(const SiftCorrVal *v, double *out)
+{
+	if (v->kind == SIFT_CELL_F8)
+	{
+		memcpy(out, &v->val, sizeof(double));
+		return true;
+	}
+	if (v->kind == SIFT_CELL_INT)
+	{
+		*out = (double) v->val;
+		return true;
+	}
+	return false;
+}
+
+static bool
+corr_apply_measure(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp, int m,
+				   const SiftCorrVal *v, bool is_add, int *bin_out)
+{
+	const SiftPreaggMeasKind mk = cd->meas_kind[m];
+	SiftPreaggMeasure *pm = (SiftPreaggMeasure *) sift_pag_measure(cd, grp, m);
+
+	if (v->isnull & SIFT_CORR_VAL_NULL)
+		return true;
+	if (mk == SIFT_PMEAS_INT64)
+	{
+		if (is_add)
+			sift_preagg_add_i64(pm, v->val);
+		else if (!subtract_measure_i64(pm, v->val))
+			return false;
+		if (cd->bin_meas == m + 1)
+		{
+			int			bin = sift_pag_bin_i64(cd->bin_cut, v->val);
+			SiftPreaggBins *bins = (SiftPreaggBins *) sift_pag_bins(cd, grp);
+
+			*bin_out = bin;
+			if (is_add)
+				bins->n[bin]++;
+			else if (bins->n[bin] == 0)
+				return false;
+			else
+				bins->n[bin]--;
+		}
+		return true;
+	}
+	if (mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8)
+	{
+		double		f = 0;
+
+		if (!corr_val_to_f8(v, &f))
+			return false;
+		if (is_add)
+			sift_preagg_add_f8(pm, f, true, mk == SIFT_PMEAS_F4);
+		else if (!sift_preagg_sub_f8(pm, f, true, mk == SIFT_PMEAS_F4))
+			return false;
+		if (cd->bin_meas == m + 1)
+		{
+			int			bin = sift_pag_bin_f8(cd->bin_cut, f);
+			SiftPreaggBins *bins = (SiftPreaggBins *) sift_pag_bins(cd, grp);
+
+			*bin_out = bin;
+			if (is_add)
+				bins->n[bin]++;
+			else if (bins->n[bin] == 0)
+				return false;
+			else
+				bins->n[bin]--;
+		}
+		return true;
+	}
 	return false;
 }
 
@@ -102,38 +280,6 @@ find_or_add_cell(const SiftPreaggCubeDesc *cd, CorrCellBuf *cb,
 		cb->appended = true;
 		return g;
 	}
-}
-
-static bool
-subtract_measure_i64(SiftPreaggMeasure *pm, int64 v)
-{
-	if (pm->count_nonnull == 0)
-		return false;
-	if (pm->count_nonnull == 1)
-	{
-		if (pm->u.i.min_i != v || pm->u.i.max_i != v)
-			return false;
-		memset(pm, 0, sizeof(*pm));
-		return true;
-	}
-	if (v == pm->u.i.min_i)
-	{
-		uint32		mc = sift_preagg_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MIN);
-
-		if (mc <= 1 || mc >= SIFT_PM_COUNT_MASK)
-			return false;
-		sift_preagg_set_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MIN, mc - 1);
-	}
-	if (v == pm->u.i.max_i)
-	{
-		uint32		mc = sift_preagg_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MAX);
-
-		if (mc <= 1 || mc >= SIFT_PM_COUNT_MASK)
-			return false;
-		sift_preagg_set_extreme_count(pm, SIFT_PM_COUNT_SHIFT_MAX, mc - 1);
-	}
-	sift_preagg_sum_i64(pm, v, -1);
-	return true;
 }
 
 static bool
@@ -242,53 +388,22 @@ corr_dist_apply(CorrCellBuf *cb, SiftPreaggDistRef *ref, int64 val, bool is_add)
 }
 
 static bool
-apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
-			  CorrCellBuf *cb, const SiftTransformCorrection *c,
-			  const uint8 *payload, uint32 payload_bytes)
+apply_one_row_cell(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
+				   CorrCellBuf *cb, const SiftCorrVal *vals, uint16 nvals,
+				   const char *strs, uint32 str_bytes, bool is_add, uint32 elem_idx, bool use_elem)
 {
-	SiftCorrRowHdr hdr;
-	const SiftCorrVal *vals;
-	const char *strs;
 	uint16		null_mask = 0;
 	int64		keys[SIFT_PREAGG_MAX_DIMS] = {0};
-	const bool	is_add = (c->kind == SIFT_XFORM_CORR_PREAGG_ADD);
 	SiftPreaggGroupHdr *grp;
-
-	if (c->payload_len < sizeof(hdr) || (uint64) c->payload_off + c->payload_len > payload_bytes)
-		return false;
-	memcpy(&hdr, payload + c->payload_off, sizeof(hdr));
-	if (sizeof(hdr) + (uint64) hdr.nvals * sizeof(SiftCorrVal) + hdr.str_bytes != c->payload_len)
-		return false;
-	vals = (const SiftCorrVal *) (payload + c->payload_off + sizeof(hdr));
-	strs = (const char *) (payload + c->payload_off + sizeof(hdr) + (uint64) hdr.nvals * sizeof(SiftCorrVal));
+	int			bin = SIFT_PAG_NBINS;
 
 	for (int d = 0; d < cd->ndims; d++)
 	{
-		const SiftCorrVal *v = find_corr_val(vals, hdr.nvals, cd->dim_leaf[d]);
+		const SiftCorrVal *v = use_elem
+			? find_corr_val_at(vals, nvals, cd->dim_leaf[d], elem_idx)
+			: find_corr_val(vals, nvals, cd->dim_leaf[d]);
 
-		if (v == NULL)
-			return false;
-		if (v->isnull & SIFT_CORR_VAL_NULL)
-		{
-			null_mask |= UINT16_C(1) << d;
-			keys[d] = 0;
-			continue;
-		}
-		if (cd->dim_kind[d] == SIFT_PDIM_INT64)
-			keys[d] = v->val;
-		else if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
-		{
-			uint32		code = 0;
-			uint16		leaf = cd->dim_leaf[d];
-
-			if (leaf >= ncols || dicts == NULL || dicts[leaf] == NULL ||
-				v->val < 0 || (uint64) v->val + v->str_len > hdr.str_bytes)
-				return false;
-			if (!dict_enc_find(dicts[leaf], strs + v->val, v->str_len, &code))
-				return false;
-			keys[d] = (int64) code;
-		}
-		else
+		if (!corr_decode_dim(cd, d, dicts, ncols, v, strs, str_bytes, &null_mask, &keys[d]))
 			return false;
 	}
 
@@ -306,22 +421,22 @@ apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int
 
 	for (int m = 0; m < cd->nmeasures; m++)
 	{
-		const SiftCorrVal *v = find_corr_val(vals, hdr.nvals, cd->meas_leaf[m]);
-		SiftPreaggMeasure *pm = (SiftPreaggMeasure *) sift_pag_measure(cd, grp, m);
+		const SiftCorrVal *v = use_elem
+			? find_corr_val_at(vals, nvals, cd->meas_leaf[m], elem_idx)
+			: find_corr_val(vals, nvals, cd->meas_leaf[m]);
 
-		if (v == NULL || cd->meas_kind[m] != SIFT_PMEAS_INT64)
+		if (v == NULL)
 			return false;
-		if (v->isnull & SIFT_CORR_VAL_NULL)
-			continue;
-		if (is_add)
-			sift_preagg_add_i64(pm, v->val);
-		else if (!subtract_measure_i64(pm, v->val))
+		if (!corr_apply_measure(cd, grp, m, v, is_add, &bin))
 			return false;
 	}
 	for (int d = 0; d < cd->ndistinct; d++)
 	{
-		const SiftCorrVal *v = find_corr_val(vals, hdr.nvals, cd->dist_leaf[d]);
-		SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(cd, grp, d);
+		const SiftCorrVal *v = use_elem
+			? find_corr_val_at(vals, nvals, cd->dist_leaf[d], elem_idx)
+			: find_corr_val(vals, nvals, cd->dist_leaf[d]);
+		const int	slot = cd->bin_meas ? d * (SIFT_PAG_NBINS + 1) + bin : d;
+		SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(cd, grp, slot);
 
 		if (v == NULL)
 			return false;
@@ -331,6 +446,38 @@ apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int
 			return false;
 	}
 	return true;
+}
+
+static bool
+apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
+			  CorrCellBuf *cb, const SiftTransformCorrection *c,
+			  const uint8 *payload, uint32 payload_bytes)
+{
+	SiftCorrRowHdr hdr;
+	const SiftCorrVal *vals;
+	const char *strs;
+	const bool	is_add = (c->kind == SIFT_XFORM_CORR_PREAGG_ADD);
+
+	if (c->payload_len < sizeof(hdr) || (uint64) c->payload_off + c->payload_len > payload_bytes)
+		return false;
+	memcpy(&hdr, payload + c->payload_off, sizeof(hdr));
+	if (sizeof(hdr) + (uint64) hdr.nvals * sizeof(SiftCorrVal) + hdr.str_bytes != c->payload_len)
+		return false;
+	vals = (const SiftCorrVal *) (payload + c->payload_off + sizeof(hdr));
+	strs = (const char *) (payload + c->payload_off + sizeof(hdr) + (uint64) hdr.nvals * sizeof(SiftCorrVal));
+
+	if (cd->flags & SIFT_PCUBE_ELEMENTS)
+	{
+		uint32		nelem = 0;
+
+		if (!find_corr_group(vals, hdr.nvals, &nelem))
+			return false;
+		for (uint32 e = 0; e < nelem; e++)
+			if (!apply_one_row_cell(cd, dicts, ncols, cb, vals, hdr.nvals, strs, hdr.str_bytes, is_add, e, true))
+				return false;
+		return true;
+	}
+	return apply_one_row_cell(cd, dicts, ncols, cb, vals, hdr.nvals, strs, hdr.str_bytes, is_add, 0, false);
 }
 
 static const SiftPreaggCubeDesc *sort_cd_ctx;
@@ -552,14 +699,16 @@ sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
 	{
 		cd[k] = pp->cube[k];
 		first_ptrs[k] = first_data + (Size) k * (ngranules + 1);
-		if (cd[k].nsketches != 0 || cd[k].bin_meas != 0 ||
-			(cd[k].flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)))
+		if (cd[k].nsketches != 0 ||
+			(cd[k].flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)))
 			goto cleanup;
 		for (int d = 0; d < cd[k].ndims; d++)
 			if (cd[k].dim_kind[d] != SIFT_PDIM_INT64 && cd[k].dim_kind[d] != SIFT_PDIM_DICT32)
 				goto cleanup;
 		for (int m = 0; m < cd[k].nmeasures; m++)
-			if (cd[k].meas_kind[m] != SIFT_PMEAS_INT64)
+			if (cd[k].meas_kind[m] != SIFT_PMEAS_INT64 &&
+				cd[k].meas_kind[m] != SIFT_PMEAS_F4 &&
+				cd[k].meas_kind[m] != SIFT_PMEAS_F8)
 				goto cleanup;
 	}
 
