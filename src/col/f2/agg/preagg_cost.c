@@ -895,13 +895,22 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 		scale_cube_stats(facts, definition, prune_share, can_prune, w.scaled);
 		if (map_has_lookup_dim(spec))
 		{
-			/* rows already reflects key_share and range pruning from the base scan */
+			/*
+			 * When family_meta is absent (granule-level summaries), w.scaled
+			 * already includes spec->key_share, which is join-key selectivity
+			 * rather than block survival when keys span the table.  Unscale back
+			 * to scan_share to match est_rows / match_frac.
+			 */
+			const bool	use_scan_share = !facts->has_family_meta &&
+				scan_share >= 1.0 && selectivity >= 1.0;
+			const double cell_share = (can_prune && scan_share > 0.0 && scan_share < 1.0) ? scan_share : 1.0;
+			const double unscale = (use_scan_share && prune_share > 0.0) ? cell_share / prune_share : 1.0;
 			const double kept_cells = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
 				? (double) facts->family_meta.cube[matched_cube].cell_count * prune_share
-				: (double) w.scaled[matched_cube].est_cells;
+				: (double) w.scaled[matched_cube].est_cells * unscale;
 			const double summary_bytes = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
 				? (double) facts->family_meta.cube[matched_cube].stream_bytes * prune_share
-				: (double) w.scaled[matched_cube].bytes;
+				: (double) w.scaled[matched_cube].bytes * unscale;
 			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
 			const uint64 est_rows = facts->base_rows > 0 ? facts->base_rows : (uint64) Max(rows, 1.0);
 			const double match_frac = facts->base_rows > 0 ? selectivity : 1.0;
