@@ -38,6 +38,7 @@ installcheck-col/option_names installcheck-col/order_layout installcheck-col/ove
 installcheck-col/overlay/gorder_walk installcheck-col/overlay/lean installcheck-col/overlay/merge
 installcheck-col/overlay/unordered installcheck-col/overlay/wide_units installcheck-col/partition/adopt
 installcheck-col/paths_auto installcheck-col/peers_dead_scan installcheck-col/preagg/calendar installcheck-col/reloption_aliases
+installcheck-col/granule/elem_bytes
 installcheck-col/removed_options installcheck-col/rename installcheck-col/rewrite_cut installcheck-col/rewrite_roll
 installcheck-col/same_layout_notice installcheck-col/scan/unit_order installcheck-col/sections
 installcheck-col/sections_gorder installcheck-col/seg_head installcheck-col/seg_mirror installcheck-col/skip_map
