@@ -723,7 +723,7 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 				(cd_miss && (members[i]->link.flags & SIFT_DERIVED_BATCH_CD) != 0) ||
 				(!dv_miss && !cd_miss))
 			{
-				if (n == 1 && relevant_fold && cd_miss && !dv_miss &&
+				if (n == 1 && relevant_fold && cd_miss &&
 					try_folded_subtract_add(heap, index, base, spec, src, desc, &lin, folded_gs, members[0], build))
 				{
 					if (have_corrs && corrs.max_seq > build->ledger.corr_ack_seq)
