@@ -566,7 +566,7 @@ parse_option(OptCur *c, const char *opt, const SiftColSchema *s, const char *con
 
 	if (s)
 		sift_cpagg_spec_default(s, spec);
-	if (opt == NULL || rest_blank(opt) || is_word(opt, "default") || is_word(opt, "auto"))
+	if (opt == NULL || rest_blank(opt) || is_word(opt, "default") || is_word(opt, "auto") || is_word(opt, "basic"))
 		return NULL;
 	if (is_word(opt, "off"))
 	{
