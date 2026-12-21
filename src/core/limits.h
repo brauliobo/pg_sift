@@ -513,7 +513,9 @@
 	X(drop_events, "SIFT_DROP_PAGE_EVENTS", "core/limits.h", SIFT_DROP_PAGE_EVENTS, "count", \
 	  "column index drops sorted together before cleaning up their tables", "larger transactions merge sorted pages in temporary files", "-", 1) \
 	X(check_key_units, "SIFT_CHECK_KEY_MAX_UNITS", "col/f2/check.c", 32768, "units", \
-	  "parts and L0 lists in one batch of the key check", "remaining units are checked in later batches", "maintenance_work_mem", 1)
+	  "parts and L0 lists in one batch of the key check", "remaining units are checked in later batches", "maintenance_work_mem", 1) \
+	X(derived_payload_levels, "SIFT_DERIVED_MAX_PAYLOAD_LEVELS", "col/f2/derived/derived.h", 2, "payloads", \
+	  "distinct payload levels tracked for a derived part before consolidating into one packed part", "a third payload triggers consolidation", "-", 0)
 
 typedef enum SiftLimitId
 {
