@@ -45,23 +45,29 @@ typedef struct LazySharedEnt
 	uint32		pay_len[SIFT_STAR_MAX_PAY];
 } LazySharedEnt;
 
-typedef struct LazyShared
+typedef struct LazySpec
 {
-	struct LazyShared *next;
-	MemoryContext cx;
 	Oid			heap_relid, index_relid;
-	Snapshot	snapshot;
 	ScanDirection dir;
-	int			nkeys, npay, ntb, nconst;
+	int			nkeys, ntb, nconst;
 	AttrNumber	key_attnum[SIFT_STAR_MAX_KEYS];
 	Oid			key_typid[SIFT_STAR_MAX_KEYS], key_coll[SIFT_STAR_MAX_KEYS];
 	uint8		key_cls[SIFT_STAR_MAX_KEYS];
-	AttrNumber	pay_attnum[SIFT_STAR_MAX_PAY];
-	uint8		pay_cls[SIFT_STAR_MAX_PAY];
 	AttrNumber	tb_attnum[SIFT_STAR_MAX_KEYS];
 	Oid			tb_op[SIFT_STAR_MAX_KEYS], tb_coll[SIFT_STAR_MAX_KEYS];
 	bool		tb_nulls_first[SIFT_STAR_MAX_KEYS];
 	List	   *qual_nodes;
+} LazySpec;
+
+typedef struct LazyShared
+{
+	struct LazyShared *next;
+	MemoryContext cx;
+	Snapshot	snapshot;
+	LazySpec	spec;
+	int			npay;
+	AttrNumber	pay_attnum[SIFT_STAR_MAX_PAY];
+	uint8		pay_cls[SIFT_STAR_MAX_PAY];
 	LazySharedEnt *ht;
 	uint32		cap, used;
 	char	   *arena;
@@ -73,10 +79,9 @@ struct SiftStarLazy
 	MemoryContext cx, dim_cx, probe_cx;
 	Relation	heap, index;
 	bool		close_index;
-	Oid			heap_relid, index_relid;
 	PlanState  *limit_ps, *iss_ps;
 	Snapshot	snapshot;
-	ScanDirection dir;
+	LazySpec	spec;
 	IndexScanDesc iscan;
 	IndexScanDesc range_iscan;
 	bool		can_range;
@@ -84,19 +89,13 @@ struct SiftStarLazy
 	TupleTableSlot *slot, *best_slot;
 	ExprContext *econtext;
 	ExprState  *qual;
-	List	   *qual_nodes;
 	StarRead	rd;
-	int			nkeys, npay, nconst;
+	int			npay;
 	ScanKeyData const_skey[SIFT_STAR_MAX_KEYS];
-	AttrNumber	key_attnum[SIFT_STAR_MAX_KEYS], idx_col[SIFT_STAR_MAX_KEYS];
+	AttrNumber	idx_col[SIFT_STAR_MAX_KEYS];
 	uint8		col_to_key[SIFT_STAR_MAX_KEYS];
-	Oid			key_typid[SIFT_STAR_MAX_KEYS], key_coll[SIFT_STAR_MAX_KEYS];
 	RegProcedure key_eq_proc[SIFT_STAR_MAX_KEYS];
 	AttrNumber	pay_attnum[SIFT_STAR_MAX_PAY];
-	int			ntb;
-	AttrNumber	tb_attnum[SIFT_STAR_MAX_KEYS];
-	Oid			tb_op[SIFT_STAR_MAX_KEYS], tb_coll[SIFT_STAR_MAX_KEYS];
-	bool		tb_nulls_first[SIFT_STAR_MAX_KEYS];
 	SortSupportData tb_ssup[SIFT_STAR_MAX_KEYS];
 	LazyMemoEntry *memo;
 	uint32		memo_cap;
@@ -109,7 +108,6 @@ struct SiftStarLazy
 	uint32		shared_pay_mask;
 };
 
-extern void sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget);
 extern const Var *sift_star_lazy_resolve_ios_var(PlanState *scan_ps, const Var *v);
 extern Node *sift_star_lazy_rewrite_ios_expr(Node *node, void *ctx);
 extern bool sift_star_lazy_match_index_keys_at(Relation ix, int offset, int nkeys, const AttrNumber *key_attnum,

@@ -151,12 +151,12 @@ sift_star_lazy_set_index(SiftStarLazy *lz, Relation ix, const AttrNumber *idx_co
 {
 	if (lz->close_index && lz->index != NULL)
 		index_close(lz->index, AccessShareLock);
-	memcpy(lz->idx_col, idx_col, lz->nkeys * sizeof(*lz->idx_col));
-	memcpy(lz->key_eq_proc, eq_proc, lz->nkeys * sizeof(*lz->key_eq_proc));
-	lz->nconst = nconst;
+	memcpy(lz->idx_col, idx_col, lz->spec.nkeys * sizeof(*lz->idx_col));
+	memcpy(lz->key_eq_proc, eq_proc, lz->spec.nkeys * sizeof(*lz->key_eq_proc));
+	lz->spec.nconst = nconst;
 	if (nconst > 0)
 		memcpy(lz->const_skey, const_skey, nconst * sizeof(ScanKeyData));
 	lz->index = ix;
 	lz->close_index = true;
-	lz->dir = dir;
+	lz->spec.dir = dir;
 }

@@ -50,8 +50,8 @@ datum_bytes(int16 typlen, Datum v, const char **p, uint32 *len)
 	}
 }
 
-static void
-put_cell(const StarCell *c, Datum v, bool isnull, bool is_key, bool date_to_ts, int64 *i, const char **p, uint32 *len, bool *null)
+void
+sift_star_put_cell(const StarCell *c, Datum v, bool isnull, bool is_key, bool date_to_ts, int64 *i, const char **p, uint32 *len, bool *null)
 {
 	*null = isnull;
 	if (isnull)
@@ -198,8 +198,8 @@ sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlo
 		if (sift_star_period(xd->mode))
 			take_period(xd, rd->range_tc, v, isnull, row);
 		else
-			put_cell(&rd->key[k], v, isnull, true, ((rd->shape.dim_date_to_ts_mask >> k) & 1) != 0,
-					 &row->key_i[k], &row->key_p[k], &row->key_len[k], &row->key_null[k]);
+			sift_star_put_cell(&rd->key[k], v, isnull, true, ((rd->shape.dim_date_to_ts_mask >> k) & 1) != 0,
+							   &row->key_i[k], &row->key_p[k], &row->key_len[k], &row->key_null[k]);
 		anynull |= isnull && (sift_star_period(xd->mode) || !((xd->null_safe >> k) & 1));
 	}
 	if (anynull && !preserve_nulls)
@@ -216,7 +216,7 @@ sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlo
 			continue;
 		}
 
-		put_cell(&rd->pay[c], v, isnull, false, false, &row->pay_i[c], &row->pay_p[c], &row->pay_len[c], &row->pay_null[c]);
+		sift_star_put_cell(&rd->pay[c], v, isnull, false, false, &row->pay_i[c], &row->pay_p[c], &row->pay_len[c], &row->pay_null[c]);
 	}
 	return anynull;
 }

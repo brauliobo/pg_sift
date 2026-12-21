@@ -33,6 +33,7 @@ extern uint8 sift_star_int_width(Oid typid);
 extern void sift_star_shape_of(const SiftAggExt *x, int d, uint64 budget, SiftStarShape *sh);
 extern void sift_star_read_of(const SiftAggExt *x, int d, uint64 budget, StarRead *rd);
 extern bool sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlot *slot, bool preserve_nulls, SiftStarRow *row);
+extern void sift_star_put_cell(const StarCell *c, Datum v, bool isnull, bool is_key, bool date_to_ts, int64 *i, const char **p, uint32 *len, bool *null);
 extern bool sift_star_dim_has_row_ref(const SiftAggXDim *xd);
 
 #endif							/* SIFT_AGG_STAR_ROW_H */
