@@ -255,9 +255,28 @@ open_stream(SiftAggSortScan *s, SiftProjRead *read, PartDead *dead, const SiftPr
 	int64		lo,
 				hi;
 
+	const SiftProjPred *stream_preds = preds;
+	int         npreds = h->npreds;
+
 	sift_phase_visit(sift_resource_id(agg_projection_merge, open_stream_visits, count));
+	/* Stale non-key cells cannot decide a predicate; keep only sort-key preds for early stop and let row_kept vet live. */
+	if (stale && npreds > 0)
+	{
+		SiftProjPred *key_preds = palloc_array(SiftProjPred, npreds);
+		int         nk = 0;
+
+		for (int k = 0; k < npreds; k++)
+			for (int j = 0; j < spec->nkeys; j++)
+				if (preds[k].leaf == spec->key[j].leaf)
+				{
+					key_preds[nk++] = preds[k];
+					break;
+				}
+		stream_preds = key_preds;
+		npreds = nk;
+	}
 	*p = (PartStream) {.cur = sift_proj_cursor_on(read, &s->pps->spec, false),
-		.pps = s->pps,.first = &s->first,.preds = preds,.npreds = h->npreds,.ncols = h->store->ncols,.row = palloc(h->store->ncols * sizeof(SiftCell)),
+		.pps = s->pps,.first = &s->first,.preds = stream_preds,.npreds = npreds,.ncols = h->store->ncols,.row = palloc(h->store->ncols * sizeof(SiftCell)),
 		.vet = s->vet,.vet_arg = s->vet_arg,.vet_all = s->vet_all || (stale && h->npreds > 0),.heap_vis = h->heap != NULL,.stale = stale,.dead = dead};
 	old = MemoryContextSwitchTo(s->seek_cx);
 	s->nseeked += sift_agg_proj_seek_plan(s->pps, spec, preds, h->npreds, &seek) && sift_proj_cursor_seek(p->cur, &seek.ks, &seek.plan);

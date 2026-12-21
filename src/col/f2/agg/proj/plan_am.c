@@ -154,17 +154,25 @@ part_cmp(const void *a, const void *b)
 }
 
 static uint64
-projection_bloom(Relation index, const SiftDerivedBase *base, const SiftProjSpec *spec, const SiftProjColumns *cols)
+predicate_bloom(Relation index, const SiftDerivedBase *base)
 {
-	bool       *used = palloc_array(bool, cols->n);
 	Bitmapset  *pred = NULL;
 	int         bit = -1;
 	uint64      bloom = 0;
 
-	sift_proj_spec_uses(spec, cols, used);
 	pull_varattnos((Node *) RelationGetIndexPredicate(index), 1, &pred);
 	while ((bit = bms_next_member(pred, bit)) >= 0)
-		used[base->leaf[bit + FirstLowInvalidHeapAttributeNumber]] = true;
+		bloom |= sift_cd_att_bit(base->store->leaf_attno[base->leaf[bit + FirstLowInvalidHeapAttributeNumber]]);
+	return bloom;
+}
+
+static uint64
+projection_bloom(Relation index, const SiftDerivedBase *base, const SiftProjSpec *spec, const SiftProjColumns *cols)
+{
+	bool       *used = palloc_array(bool, cols->n);
+	uint64      bloom = predicate_bloom(index, base);
+
+	sift_proj_spec_uses(spec, cols, used);
 	for (int i = 0; i < cols->n; i++)
 		if (used[i])
 			bloom |= sift_cd_att_bit(base->store->leaf_attno[i]);
@@ -219,6 +227,7 @@ sift_agg_proj_am_source(SiftAggProjCtx *ctx, SiftAggProjSource *source)
 	}
 	qsort(source->parts.parts, source->parts.nparts, sizeof(SiftPartDesc), part_cmp);
 	source->att_bloom = projection_bloom(index, &base, &source->spec, &ctx->cols);
+	source->key_bloom = predicate_bloom(index, &base);
 	for (int k = 0; k < source->spec.nkeys; k++)
 		source->key_bloom |= sift_cd_att_bit(base.store->leaf_attno[source->spec.key[k].leaf]);
 	return true;
