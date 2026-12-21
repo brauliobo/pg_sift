@@ -64,24 +64,20 @@ stream_grow(SiftPartRowsWriter *w, int need)
 	ncap = w->gcap == 0 ? 16 : w->gcap;
 	while (ncap < need)
 		ncap *= 2;
-	if (w->gcap == 0)
-	{
-		w->dir = MemoryContextAllocHuge(w->cx, (Size) ncap * sizeof(SiftGranuleDesc));
-		w->tix = MemoryContextAllocExtended(w->cx, (Size) ncap * sizeof(SiftTidIndexEntry), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-		w->tid_end = MemoryContextAllocHuge(w->cx, (Size) ncap * sizeof(uint32));
-		w->tstride_off = MemoryContextAllocHuge(w->cx, ((Size) ncap + 1) * sizeof(uint32));
-		w->zones_rm = MemoryContextAllocExtended(w->cx, (Size) ncap * w->nc * sizeof(SiftZone), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-	}
-	else
-	{
-		w->dir = repalloc_huge(w->dir, (Size) ncap * sizeof(SiftGranuleDesc));
-		w->tix = repalloc_huge(w->tix, (Size) ncap * sizeof(SiftTidIndexEntry));
-		memset(w->tix + w->gcap, 0, (Size) (ncap - w->gcap) * sizeof(SiftTidIndexEntry));
-		w->tid_end = repalloc_huge(w->tid_end, (Size) ncap * sizeof(uint32));
-		w->tstride_off = repalloc_huge(w->tstride_off, ((Size) ncap + 1) * sizeof(uint32));
-		w->zones_rm = repalloc_huge(w->zones_rm, (Size) ncap * w->nc * sizeof(SiftZone));
+	sift_part_buf_reserve(&w->dir_buf, (uint64) ncap * sizeof(SiftGranuleDesc));
+	sift_part_buf_reserve(&w->tix_buf, (uint64) ncap * sizeof(SiftTidIndexEntry));
+	sift_part_buf_reserve(&w->tid_end_buf, (uint64) ncap * sizeof(uint32));
+	sift_part_buf_reserve(&w->tstride_off_buf, ((uint64) ncap + 1) * sizeof(uint32));
+	if (w->nc > 0)
+		sift_part_buf_reserve(&w->zones_rm_buf, (uint64) ncap * w->nc * sizeof(SiftZone));
+	w->dir = (SiftGranuleDesc *) w->dir_buf.data;
+	w->tix = (SiftTidIndexEntry *) w->tix_buf.data;
+	w->tid_end = (uint32 *) w->tid_end_buf.data;
+	w->tstride_off = (uint32 *) w->tstride_off_buf.data;
+	w->zones_rm = (SiftZone *) w->zones_rm_buf.data;
+	memset(w->tix + w->gcap, 0, (Size) (ncap - w->gcap) * sizeof(SiftTidIndexEntry));
+	if (w->nc > 0)
 		memset(w->zones_rm + (Size) w->gcap * w->nc, 0, (Size) (ncap - w->gcap) * w->nc * sizeof(SiftZone));
-	}
 	w->gcap = ncap;
 }
 

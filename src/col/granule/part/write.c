@@ -582,7 +582,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	old = MemoryContextSwitchTo(w->cx);
 	w->single_rows = rows;
 	w->single_memory = memory;
-	w->gstart = MemoryContextAllocHuge(w->cx, ((Size) n + 1) * sizeof(int));
+	sift_part_buf_reserve(&w->gstart_buf, ((uint64) n + 1) * sizeof(int));
+	w->gstart = (int *) w->gstart_buf.data;
 	for (int from = 0; from < n; ng++)
 	{
 		w->gstart[ng] = from;

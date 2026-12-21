@@ -47,6 +47,13 @@ struct SiftPartRowsWriter
 	SiftPartBuf excs;
 	SiftPartBuf vers;
 
+	SiftPartBuf dir_buf;
+	SiftPartBuf tix_buf;
+	SiftPartBuf tid_end_buf;
+	SiftPartBuf tstride_off_buf;
+	SiftPartBuf zones_rm_buf;
+	SiftPartBuf gstart_buf;
+
 	SiftGranuleDesc *dir;
 	SiftTidIndexEntry *tix;
 	uint32	   *tid_end;
