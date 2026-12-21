@@ -42,7 +42,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  defaults_bytes         | SIFT_DEFAULTS_MAX_VALUE         |            16777216 | t         | t
  defaults_total_bytes   | SIFT_DEFAULTS_MAX_BYTES         |            67108864 | t         | t
  del_lockfree_retries   | SIFT_DEL_LOCKFREE_RETRIES       |                   4 | t         | t
- derived_payload_levels | SIFT_DERIVED_MAX_PAYLOAD_LEVELS |                   2 | t         | f
+ derived_payload_levels | SIFT_DERIVED_MAX_PAYLOAD_LEVELS |                  64 | t         | f
  dict_block_bytes       | SIFT_DICT_BLOCK_MAX_BYTES       |               65535 | t         | t
  dict_bytes             | SIFT_COL_DICT_MAX_BYTES         |            67108864 | t         | t
  dict_entry             | SIFT_COL_DICT_MAX_ENTRY         |                 255 | t         | t

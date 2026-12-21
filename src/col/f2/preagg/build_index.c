@@ -466,7 +466,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		bool complete = true;
 
 		MemoryContextSwitchTo(batch_cx);
-		if (!repack_sliced && sink == NULL && old != NULL &&
+		if (sink == NULL && old != NULL &&
 			(by_granule || (has_lookup && previous->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)))
 		{
 			reuse = (prior.valid && sift_derived_range_contains(sift_derived_payload_range(&prior.rec), start)) ?
@@ -477,7 +477,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				const uint32 r_end = sift_derived_range_end(range);
 				const uint32 r_stop = Min(end, r_end);
 
-				if (range.payload_id != 0 && start == range.logical_start && r_stop == r_end &&
+				if (!repack_sliced && range.payload_id != 0 && start == range.logical_start && r_stop == r_end &&
 					spec->lookup.decl == NULL && (reuse->link.flags & SIFT_DERIVED_BATCH_DV) &&
 					range_clean_in_plan(build->plan_dirty_bits, start, r_end))
 				{
@@ -492,7 +492,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 					ensure_prior_source(&prior, index, reuse, spec, build, input.local_dicts, dicts, dir, prior_dv);
 					if (prior.src.preagg != NULL && prior.src.can_carry)
 					{
-						const bool	can_slice = sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
+						const bool	can_slice = !repack_sliced && sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
 							prior.src.batch_dv && prior.src.part_ngranules <= UINT16_MAX;
 						const bool	certify = prior.src.lookup != NULL && !prior.src.lookup_current;
 						uint32		clean_end = start;
@@ -502,7 +502,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 													  pred_want != NULL ? pred_want : want,
 													  pred_phys != NULL ? pred_phys : phys_want, gran_cx))
 							clean_end++;
-						if (clean_end == r_stop && start == range.logical_start && r_stop == r_end)
+						if (!repack_sliced && clean_end == r_stop && start == range.logical_start && r_stop == r_end)
 						{
 							emit_carried_slice(&prior.rec, record, dir, start, r_stop, certify, build);
 							g = r_stop;
@@ -527,10 +527,10 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 														   pred_phys != NULL ? pred_phys : phys_want, gran_cx))
 								stop++;
 						}
-						else
+						else if (!repack_sliced)
 							stop = r_stop;
 					}
-					else
+					else if (!repack_sliced)
 						stop = r_stop;
 				}
 			}

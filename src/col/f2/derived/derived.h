@@ -8,6 +8,7 @@
 #include "col/col.h"
 #include "col/f2/meta.h"
 #include "col/f2/cache.h"
+#include "col/f2/preagg/delta.h"
 #include "col/f2/store/store.h"
 #include "core/maint/options.h"
 #include "core/f2/fsm/release_guard.h"
@@ -507,15 +508,23 @@ sift_derived_range_iter_next(SiftDerivedRangeIter *it)
 	return true;
 }
 
-/* Base payload plus one patch payload; a third triggers consolidation into one packed part. */
-#define SIFT_DERIVED_MAX_PAYLOAD_LEVELS 2
+/* Distinct payload ids tracked before forcing a repack. */
+#define SIFT_DERIVED_MAX_PAYLOAD_LEVELS 64
 
+/* Repack once shadowed payload reaches SIFT_PREAGG_DEAD_PCT (15%) of backing payload. */
 static inline bool
 sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_gen)
 {
 	SiftDerivedRangeIter it;
-	uint64		seen[SIFT_DERIVED_MAX_PAYLOAD_LEVELS] = {0};
+	struct
+	{
+		uint64		pid;
+		uint64		total;
+		uint64		live;
+	} seen[SIFT_DERIVED_MAX_PAYLOAD_LEVELS];
 	int			nseen = 0;
+	uint64		total = 0;
+	uint64		live = 0;
 
 	if (previous == NULL)
 		return false;
@@ -523,25 +532,36 @@ sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_ge
 	while (sift_derived_range_iter_next(&it))
 	{
 		const uint64 pid = it.range.payload_id;
-		bool		found = false;
+		const uint64 rec_total = (uint64) it.record.part.ngranules;
+		const uint64 rec_live = (uint64) it.range.len;
+		int			i;
 
-		if (pid == 0)
+		if (pid == 0 || rec_total == 0)
 			continue;
-		for (int i = 0; i < nseen; i++)
+		for (i = 0; i < nseen; i++)
 		{
-			if (seen[i] == pid)
+			if (seen[i].pid == pid)
 			{
-				found = true;
+				seen[i].live += rec_live;
 				break;
 			}
 		}
-		if (found)
-			continue;
-		if (nseen >= SIFT_DERIVED_MAX_PAYLOAD_LEVELS)
-			return true;
-		seen[nseen++] = pid;
+		if (i == nseen)
+		{
+			if (nseen == (int) lengthof(seen))
+				return true;
+			seen[nseen].pid = pid;
+			seen[nseen].total = rec_total;
+			seen[nseen].live = rec_live;
+			nseen++;
+		}
 	}
-	return false;
+	for (int i = 0; i < nseen; i++)
+	{
+		total += seen[i].total;
+		live += seen[i].live < seen[i].total ? seen[i].live : seen[i].total;
+	}
+	return total > 0 && (total - live) * 100 >= total * SIFT_PREAGG_DEAD_PCT;
 }
 
 extern bool sift_derived_wants_restart(Relation index);

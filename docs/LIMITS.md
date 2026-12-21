@@ -155,7 +155,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | lock-free delete attempts before falling back to the locked path | `4 retries` | falls back to locked delete with identical semantics | — | `col/f2/del/delete.c` `SIFT_DEL_LOCKFREE_RETRIES` |
 | minimum columns in a Format 2.1 L1+ part before switching from compact PAX to wide column-stream layout | `32 columns` | narrower parts stay compact PAX | — | `col/f2/part/wide.h` `SIFT_WIDE_MIN_COLS` |
 | parts and L0 lists in one batch of the key check | `32,768 units` | remaining units are checked in later batches | `maintenance_work_mem` | `col/f2/check.c` `SIFT_CHECK_KEY_MAX_UNITS` |
-| distinct payload levels tracked for a derived part before consolidating into one packed part | `2 payloads` | a third payload triggers consolidation | — | `col/f2/derived/derived.h` `SIFT_DERIVED_MAX_PAYLOAD_LEVELS` |
+| distinct payload ids tracked before forcing a repack | `64 payloads` | forces a repack | — | `col/f2/derived/derived.h` `SIFT_DERIVED_MAX_PAYLOAD_LEVELS` |
 
 ## Search index, storage and queries (`src/core`, `src/bm25`)
 

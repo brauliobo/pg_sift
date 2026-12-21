@@ -40,6 +40,12 @@ SELECT '0_initial', sp.parts, st.size_bytes, st.slack_bytes
 FROM sift.status('preagg_gran') st, sift.space('preagg_gran') sp;
 
 -- 50 rounds of 1-row updates across different granules with zero row growth.
+CREATE TEMP TABLE round_metrics (
+  round int,
+  parts bigint,
+  size_bytes bigint,
+  slack_bytes bigint
+);
 DO $$
 DECLARE r int;
 BEGIN
@@ -47,6 +53,9 @@ BEGIN
     UPDATE facts SET val = val + 1 WHERE id = ((r - 1) * 4000) % 200000 + 100;
     PERFORM sift.maintain('facts_col');
     PERFORM sift.maintain('preagg_gran');
+    INSERT INTO round_metrics
+    SELECT r, sp.parts, st.size_bytes, st.slack_bytes
+    FROM sift.status('preagg_gran') st, sift.space('preagg_gran') sp;
   END LOOP;
 END $$;
 
@@ -57,13 +66,20 @@ FROM sift.status('preagg_gran') st, sift.space('preagg_gran') sp;
 DO $$
 DECLARE
   b record;
-  a record;
+  max_parts bigint;
+  max_size bigint;
+  repacks bigint;
+  /* SIFT_PREAGG_DEAD_PCT (15%) triggers repack before more than ceil(100/15)+1 parts accumulate. */
+  part_bound constant bigint := ceil(100.0 / 15) + 1;
 BEGIN
   SELECT * INTO b FROM metrics WHERE stage = '0_initial';
-  SELECT * INTO a FROM metrics WHERE stage = '1_after_50_rounds';
-  IF a.parts > 2 OR a.size_bytes > b.size_bytes * 2 THEN
-    RAISE EXCEPTION 'preagg_gran stayed fragmented (parts: % -> %, size_bytes: % -> %, slack_bytes: % -> %)',
-      b.parts, a.parts, b.size_bytes, a.size_bytes, b.slack_bytes, a.slack_bytes;
+  SELECT max(parts), max(size_bytes) INTO max_parts, max_size FROM round_metrics;
+  SELECT count(*) INTO repacks
+  FROM (SELECT parts, lag(parts) OVER (ORDER BY round) AS prev_parts FROM round_metrics) t
+  WHERE prev_parts IS NOT NULL AND parts < prev_parts;
+  IF max_parts > part_bound OR max_size >= b.size_bytes * 3 OR repacks < 1 THEN
+    RAISE EXCEPTION 'preagg_gran repack check failed (init_parts: %, max_parts: % > %, init_size: %, max_size: %, repacks: %)',
+      b.parts, max_parts, part_bound, b.size_bytes, max_size, repacks;
   END IF;
 END $$;
 
