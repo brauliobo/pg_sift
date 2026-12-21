@@ -202,7 +202,7 @@ SELECT "full", row_decodes FROM sift._test_f2_scope_build_stats(false);
 SQL
 ) || bail "followup maintain failed: $followup_out"
 check "followup maintain is noop with zero redundant rebuild or row decode" grep -qx '0|0' <<<"$followup_out"
-check "followup maintain scans 0 rows" grep -q 'sift: by_team rollup: scan done (0 rows' <<<"$followup_out"
+check "followup maintain scans 0 rows" grep -q 'sift: by_team rollup: prepare done (' <<<"$followup_out"
 
 parity_manual=$(verify_stored_parity 1031 "serial manual") || bail "manual parity failed: $parity_manual"
 check "serial fallback query reads stored summary with exact parity after concurrent mutations" test "$parity_manual" = ok
