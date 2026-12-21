@@ -122,8 +122,8 @@ BEGIN
             RAISE EXCEPTION 'ROLLUP est rows out of 2x band: sift=% pg=%', sift_rollup, pg_rollup;
         END IF;
 
-        RAISE NOTICE 'CUBE: sift=% pg=% ratio=%', sift_cube, pg_cube, round(sift_cube / GREATEST(pg_cube, 1), 2);
-        RAISE NOTICE 'ROLLUP: sift=% pg=% ratio=%', sift_rollup, pg_rollup, round(sift_rollup / GREATEST(pg_rollup, 1), 2);
+        RAISE NOTICE 'CUBE: ratio=%', round(sift_cube / GREATEST(pg_cube, 1), 2);
+        RAISE NOTICE 'ROLLUP: ratio=%', round(sift_rollup / GREATEST(pg_rollup, 1), 2);
     END IF;
 END;
 $$;
