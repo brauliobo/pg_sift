@@ -194,16 +194,28 @@ try_folded_subtract_add(Relation heap, Relation index, const SiftDerivedBase *ba
 	const SiftPart *merge_parts[2];
 	uint64		merge_rows[2];
 
+	SiftDv	   *old_dv = NULL;
+
 	if (lin->hdr.nsources != 1 || !(s->flags & SIFT_CLNG_SRC_FOLDED) ||
 		s->desc.header_blk == InvalidBlockNumber || s->ngranules == 0 ||
-		s->desc.ngranules != s->ngranules || s->desc.dv_blk != InvalidBlockNumber)
+		s->desc.ngranules != s->ngranules)
 		return false;
 	grans = palloc0_array(SiftPreaggDvGran, s->ngranules);
 	old_bpart = sift_part_open_desc(base->rel, &s->desc, src->part_id);
 	old_dir = sift_part_granule_dir(base->rel, old_bpart);
+	if (s->desc.dv_blk != InvalidBlockNumber)
+	{
+		uint16	   *grows = palloc_array(uint16, s->ngranules);
+
+		for (uint32 g = 0; g < s->ngranules; g++)
+			grows[g] = old_dir[g].nrows;
+		old_dv = sift_dv_read(base->rel, &s->desc, src->part_id, grows);
+	}
 	for (uint32 g = 0; g < s->ngranules; g++)
 	{
+		const SiftDvGran *dg = old_dv != NULL ? sift_dv_granule(old_dv, g) : NULL;
 		uint16	   *rows;
+		uint16		alive = 0;
 
 		if (sift_preagg_cd_folded_matches(index, old_rec, s, 0, g, 1, folded_gs, true, false))
 			continue;
@@ -212,8 +224,16 @@ try_folded_subtract_add(Relation heap, Relation index, const SiftDerivedBase *ba
 		last_dirty = g;
 		rows = palloc_array(uint16, old_dir[g].nrows);
 		for (uint16 r = 0; r < old_dir[g].nrows; r++)
-			rows[r] = r;
-		grans[ngrans++] = (SiftPreaggDvGran) {.granule = g, .nrows = old_dir[g].nrows, .rows = rows};
+		{
+			bool		dead = false;
+
+			if (dg != NULL)
+				(void) sift_dv_find(dg, r, &dead);
+			if (!dead)
+				rows[alive++] = r;
+		}
+		if (alive > 0)
+			grans[ngrans++] = (SiftPreaggDvGran) {.granule = g, .nrows = alive, .rows = rows};
 	}
 	if (ngrans == 0 || ngrans > (int) (s->ngranules / 2))
 		return false;
