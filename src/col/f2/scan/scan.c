@@ -977,7 +977,7 @@ sift_f2_ambeginscan(Relation index, int nkeys, int norderbys)
 	sift_quarantine_net(index, sift_meta_peek_format(index).flags);
 	SIFT_COL_OPEN_GATE();
 	s->hdr.ops = &sift_col_v2_ops;
-	s->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 scan");
+	s->cx = sift_mem_allocset_exact_create(CurrentMemoryContext, "sift f2 scan");
 	scan->opaque = s;
 	scan->xs_hitupdesc = s->itupdesc = RelationGetDescr(index);
 	s->project = sift_col_ioss_take(index, &ordered, &ordpair, &s->want);

@@ -400,7 +400,7 @@ sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, Sif
 	const int	nvec = sift_agg_spec_nvec(spec);
 	MemoryContext old;
 
-	s->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg scan");
+	s->cx = sift_mem_allocset_exact_create(CurrentMemoryContext, "sift agg scan");
 	old = MemoryContextSwitchTo(s->cx);
 	s->defs = defs; s->star = star; s->grans0 = s->stats != NULL ? s->stats->grans : 0;
 	s->first = first;

@@ -17,6 +17,8 @@ typedef struct ParEnv
 	SiftAggParDsmHdr *hdr;
 	SiftMemTracker owner;
 	SiftMemTracker scan_mt;
+	Size		scan_bytes;		/* cached MemoryContextMemAllocated(scan_cx, true), refreshed outside hot batch loop */
+	Size		direct_bytes;	/* cached MemoryContextMemAllocated(cx, false), refreshed outside hot batch loop */
 	const SiftAggScanSrc *sources;
 	struct SiftAggStarRun *star;	/* the lookup tables of the joins (NULL: none) */
 	uint32		nsources;

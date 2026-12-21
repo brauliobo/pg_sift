@@ -482,7 +482,7 @@ sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const 
 	if (!s->compiled)
 		compile_preds(s, sift_col_rel(scan->indexRelation)->schema);
 	m->staged_px = staged;
-	m->part_cx = sift_mem_allocset_create(s->cx, "sift f2 morsel part");
+	m->part_cx = sift_mem_allocset_exact_create(s->cx, "sift f2 morsel part");
 	m->release = (MemoryContextCallback) {.func = release_at_reset,.arg = m};
 	MemoryContextRegisterResetCallback(s->cx, &m->release);
 	s->morsel = m;

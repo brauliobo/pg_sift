@@ -240,7 +240,7 @@ batch_to_local(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVe
 	SiftAggGroup *g = l->g;
 
 	l->growth = batch_growth(g, bs->n_active);
-	if (l->growth && e->relief && !sift_mem_fits(g->budget, sift_mem_used(&g->mt), batch_growth(g, 1)))
+	if (l->growth && e->relief && !sift_mem_fits(g->budget, sift_mem_used(&g->mt) + e->direct_bytes + e->scan_bytes, batch_growth(g, 1)))
 	{
 		e->relief(e->relief_arg);
 		l->growth = 0;
@@ -288,6 +288,8 @@ open_scan(ParEnv *e, uint32 child)
 	e->scan[child] = sift_agg_src_par(src)->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, e->snap, &e->stats, e->star, NULL, batch_to_local, e);
 	sift_agg_par_begin_unit(e->hdr, e->reader, sift_agg_src_par(src), e->scan[child], child);
 	MemoryContextSwitchTo(old);
+	e->scan_bytes = MemoryContextMemAllocated(e->scan_cx, true);
+	e->direct_bytes = MemoryContextMemAllocated(e->cx, false);
 	return e->scan[child];
 }
 
@@ -319,6 +321,7 @@ local_make(ParEnv *e, const SiftAggSpec *spec, bool whole, bool scan)
 			 l->g->mt.parent ? l->g->mt.parent->name : "none", budget, l->g->mt.budget, l->g->mt.cls,
 			 MemoryContextMemAllocated(l->cx, true), MemoryContextMemAllocated(e->cx, false));
 #endif
+	e->direct_bytes = MemoryContextMemAllocated(e->cx, false);
 	return l;
 }
 
@@ -431,6 +434,8 @@ par_scan_morsel(void *local, const SiftMorsel *m, SiftAggParWorkerStats *st)
 	}
 	sift_agg_par_fold_stats(st, &e->stats, &e->seen);
 	e->seen = e->stats;
+	e->scan_bytes = MemoryContextMemAllocated(e->scan_cx, true);
+	e->direct_bytes = MemoryContextMemAllocated(e->cx, false);
 }
 
 static uint64
@@ -448,7 +453,7 @@ par_local_load(const void *local)
 			(l->env->lean ? sift_agg_par_dist_load(l->dist_out) : SIFT_DIST_CACHE_SLOTS * sizeof(*l->seen) + group_dist_dict_load(g) * SEEN_ENTRY_BYTES);
 	for (int s = 0; s < g->nsets; s++)
 		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;
-	return Max(bytes, MemoryContextMemAllocated(l->cx, true)) + l->growth;
+	return Max(bytes, MemoryContextMemAllocated(l->env->cx, true)) + l->growth;
 }
 
 static uint64

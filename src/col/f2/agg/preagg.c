@@ -117,8 +117,8 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 		pa->agg_leaf[j] = spec->agg[j].kind == SAGG_COUNT_STAR || spec->agg[j].kind == SAGG_GROUPING ? -1 : a->jleaf > 0 ? a->jleaf - 1 : first[a->attno];
 		dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
 	}
-	pa->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg preagg part");
-	pa->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg preagg granule");
+	pa->pcx = sift_mem_allocset_exact_create(CurrentMemoryContext, "sift agg preagg part");
+	pa->gcx = sift_mem_allocset_exact_create(CurrentMemoryContext, "sift agg preagg granule");
 	pa->kb = palloc0(sizeof(KeyBatch));
 	for (int i = 0; i < spec->nkeys; i++)
 	{
