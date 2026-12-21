@@ -1346,7 +1346,6 @@ col/f2/agg/read.c	allocate*4 loop*4	f2agg_slab
 col/f2/agg/read.c	allocate*7 loop	view_of
 col/f2/agg/read.c	loop	f2agg_fetch
 col/f2/agg/read.c	loop*3	live_rows
-col/f2/agg/scan.c	allocate	col_init
 col/f2/agg/scan.c	allocate loop	pin_begin sift_f2_agg_scan_leaves
 col/f2/agg/scan.c	allocate loop*5	setup_derived
 col/f2/agg/scan.c	allocate*3 loop	sift_f2_agg_scan_setup
