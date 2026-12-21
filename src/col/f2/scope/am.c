@@ -510,9 +510,6 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 
 	if (build->trigger == SIFT_DTRIG_NONE && (old == NULL || prev_staging != NULL))
 		build->trigger = SIFT_DTRIG_SCOPE_PAIRS;
-	if (info == NULL && old && base->rel == heap && previous->header.derived_state == SIFT_DERIVED_READY &&
-		sift_plan_has_l0(heap, &plan, CurrentMemoryContext))
-		return SIFT_MSTEP_DEFERRED;
 	snap = sift_f2s_fresh_snapshot();
 	if (snap == NULL)
 		return SIFT_MSTEP_MORE;
