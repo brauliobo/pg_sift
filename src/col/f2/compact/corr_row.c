@@ -106,6 +106,15 @@ corr_src_is_child(const CorrColSrc *src, int c)
 	return src->parent != NULL && src->parent[c] >= 0;
 }
 
+static inline void
+corr_src_child_range(const CorrColSrc *src, int c, uint32 r, uint32 *e0, uint32 *e1)
+{
+	const int16 g = src->parent[c];
+
+	*e0 = src->estart[g][r];
+	*e1 = src->estart[g][r + 1];
+}
+
 static inline bool
 corr_src_is_group(const CorrColSrc *src, int c)
 {
@@ -178,10 +187,9 @@ emit_row_common(SiftCorrRowBuf *buf, const CorrColSrc *src, int r,
 			continue;
 		if (corr_src_is_child(src, c))
 		{
-			int16		g = src->parent[c];
-			uint32		e0 = src->estart[g][r];
-			uint32		e1 = src->estart[g][r + 1];
+			uint32		e0, e1;
 
+			corr_src_child_range(src, c, (uint32) r, &e0, &e1);
 			hdr_flags |= SIFT_CORR_ROW_F_HAS_ELEMS;
 			nvals32 += e1 - e0;
 			if (src->kinds[c] == SIFT_CELL_STR)
@@ -230,10 +238,9 @@ emit_row_common(SiftCorrRowBuf *buf, const CorrColSrc *src, int r,
 			continue;
 		if (corr_src_is_child(src, c))
 		{
-			int16		g = src->parent[c];
-			uint32		e0 = src->estart[g][r];
-			uint32		e1 = src->estart[g][r + 1];
+			uint32		e0, e1;
 
+			corr_src_child_range(src, c, (uint32) r, &e0, &e1);
 			for (uint32 e = e0; e < e1; e++)
 				emit_val_at(src, c, e, SIFT_CORR_VAL_CHILD, &vals[vi++], strs, &soff);
 			continue;

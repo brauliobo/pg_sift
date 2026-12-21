@@ -176,6 +176,8 @@ corr_apply_measure(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp, int m,
 	const SiftPreaggMeasKind mk = cd->meas_kind[m];
 	SiftPreaggMeasure *pm = (SiftPreaggMeasure *) sift_pag_measure(cd, grp, m);
 
+	int			bin = -1;
+
 	if (v->isnull & SIFT_CORR_VAL_NULL)
 		return true;
 	if (mk == SIFT_PMEAS_INT64)
@@ -185,21 +187,9 @@ corr_apply_measure(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp, int m,
 		else if (!subtract_measure_i64(pm, v->val))
 			return false;
 		if (cd->bin_meas == m + 1)
-		{
-			int			bin = sift_pag_bin_i64(cd->bin_cut, v->val);
-			SiftPreaggBins *bins = (SiftPreaggBins *) sift_pag_bins(cd, grp);
-
-			*bin_out = bin;
-			if (is_add)
-				bins->n[bin]++;
-			else if (bins->n[bin] == 0)
-				return false;
-			else
-				bins->n[bin]--;
-		}
-		return true;
+			bin = sift_pag_bin_i64(cd->bin_cut, v->val);
 	}
-	if (mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8)
+	else if (mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8)
 	{
 		double		f = 0;
 
@@ -210,21 +200,23 @@ corr_apply_measure(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp, int m,
 		else if (!sift_preagg_sub_f8(pm, f, true, mk == SIFT_PMEAS_F4))
 			return false;
 		if (cd->bin_meas == m + 1)
-		{
-			int			bin = sift_pag_bin_f8(cd->bin_cut, f);
-			SiftPreaggBins *bins = (SiftPreaggBins *) sift_pag_bins(cd, grp);
-
-			*bin_out = bin;
-			if (is_add)
-				bins->n[bin]++;
-			else if (bins->n[bin] == 0)
-				return false;
-			else
-				bins->n[bin]--;
-		}
-		return true;
+			bin = sift_pag_bin_f8(cd->bin_cut, f);
 	}
-	return false;
+	else
+		return false;
+	if (bin >= 0)
+	{
+		SiftPreaggBins *bins = (SiftPreaggBins *) sift_pag_bins(cd, grp);
+
+		*bin_out = bin;
+		if (is_add)
+			bins->n[bin]++;
+		else if (bins->n[bin] == 0)
+			return false;
+		else
+			bins->n[bin]--;
+	}
+	return true;
 }
 
 static int
