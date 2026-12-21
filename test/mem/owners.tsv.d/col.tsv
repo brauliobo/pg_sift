@@ -4037,9 +4037,8 @@ col/names.c	loop	command_objects follow_column referring_indexes rewrite_expr
 col/names.c	loop sql	sift_names_exprs
 col/names.c	loop*2	ident_end
 col/names.c	sql	sift_col_names_before sift_col_names_follow sift_names_expr sift_names_following sift_names_option
-col/names_text.c	loop	connect_text find_option_ref follow_ref listed prev_char rewrite_names skip_space
+col/names_text.c	loop	connect_text find_option_ref follow_ref list_lookup_text listed prev_char rewrite_names skip_space
 col/names_text.c	loop*2	read_name scope_text
-col/names_text.c	loop*3	list_lookup_text
 col/proj.c	loop sql	sift_col_projection_index_sql
 col/proj.c	loop*2	index_holds_columns
 col/proj.c	sql	sift_col_projection_filter_served
