@@ -228,7 +228,8 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 			return false;
 		}
 	}
-	spans[nspans++] = (MapDateSpan) {split.interior_lo, split.interior_hi, true};
+	spans[0] = (MapDateSpan) {split.interior_lo, split.interior_hi, true};
+	nspans = 1;
 	for (int i = 0; i < split.nboundary && nspans < (int) lengthof(spans); i++)
 		spans[nspans++] = (MapDateSpan) {split.boundary[i].lo, split.boundary[i].hi, false};
 

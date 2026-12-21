@@ -1149,8 +1149,8 @@ col/f2/agg/datum.c	loop*2	fill_native_key sift_f2_agg_fill_datum
 col/f2/agg/late_stats.c	loop	exec_late_dsm_init
 col/f2/agg/map_preagg.c	allocate*3 loop*10	fold_dist_cells
 col/f2/agg/map_preagg.c	allocate*6 loop	build_cell_plan
-col/f2/agg/map_preagg.c	loop	cell_dims fold_cell_count_only map_elements
-col/f2/agg/map_preagg.c	loop*2	batch_reset emit_cells fold_cell_enum_group fold_cells fold_dist_one push_bins sift_agg_map_try_bound
+col/f2/agg/map_preagg.c	loop	cell_dims fold_cell_count_only map_elements sift_agg_map_apply_bound
+col/f2/agg/map_preagg.c	loop*2	batch_reset emit_cells fold_cell_enum_group fold_cells fold_dist_one push_bins try_bound_internal
 col/f2/agg/map_preagg.c	loop*4	push_dist_bin
 col/f2/agg/map_preagg.c	loop*6	fold_cell_one prep_batch
 col/f2/agg/map_preagg_bind.c	allocate	sift_agg_map_materialize_lazy_stored
@@ -1166,7 +1166,7 @@ col/f2/agg/map_preagg_contract.c	allocate loop*2	sift_agg_map_enum_filters_bind
 col/f2/agg/map_preagg_contract.c	loop	cube_has_dist_leaf enum_aggs_count_only enum_hash_collision_free sift_agg_map_enum_group_bind sift_agg_map_enum_hash_count sift_agg_map_layout_req_dims_ok sift_agg_map_preagg_plan_match
 col/f2/agg/map_preagg_contract.c	loop*3	plan_cube_cal_aligned plan_cube_matches_map
 col/f2/agg/map_preagg_contract.c	loop*7	sift_agg_map_cube_req_dims_ok
-col/f2/agg/map_preagg_cover.c	allocate loop*4	map_try_combine_month_day
+col/f2/agg/map_preagg_cover.c	allocate loop*5	map_try_combine_month_day
 col/f2/agg/map_preagg_cover.c	allocate*12 loop*6	sift_agg_map_preagg_begin
 col/f2/agg/map_preagg_cover.c	loop	bind_payload_cb sift_agg_map_bind_granule sift_agg_map_preagg_end
 col/f2/agg/map_preagg_dim.c	allocate loop*10	init_jexpr
