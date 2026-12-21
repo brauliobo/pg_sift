@@ -71,12 +71,22 @@ SELECT
     )
 FROM generate_series(1, 40000) g;
 
+CREATE TABLE members (
+    group_id int NOT NULL,
+    entity_id int NOT NULL,
+    PRIMARY KEY (group_id, entity_id)
+);
+INSERT INTO members SELECT 1, g FROM generate_series(1, 10) g;
+
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, ts, deleted_at, doc)
 WITH (
     key_order = 'entity_id, ts',
     paths = 'doc.mapped astext, doc.items[]{k1 astext, k2 astext, tag astext, val float8}',
     preagg = 'off'
 );
+
+CREATE INDEX facts_scope ON facts USING sift_scope (entity_id, ts)
+WITH (base = 'facts_col', pairs = 'members(entity_id, group_id) using members_pkey');
 
 CREATE INDEX preagg_month ON facts USING sift_preagg (entity_id, date_trunc('month'::text, ts::timestamp without time zone))
 WITH (
@@ -256,7 +266,8 @@ SET client_min_messages = notice;
 SELECT pg_temp.check_single_arm('wide_1arm_unmapped_cal_control', false, 'id <= 800');
 SELECT pg_temp.check_single_arm('selective_1arm_mapped_cal', true, 'region = ''R1''');
 SELECT pg_temp.check_single_arm('selective_1arm_unmapped_cal', false, 'region = ''R1''');
+SELECT pg_temp.check_single_arm('routed_1arm_mapped_cal', true, 'id IN (SELECT entity_id FROM members WHERE group_id = 1)');
 
 
-DROP TABLE facts, maps, ents;
+DROP TABLE facts, maps, members, ents;
 DROP EXTENSION pg_sift;
