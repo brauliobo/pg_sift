@@ -569,25 +569,40 @@ plan_budget_full(const SiftDerivedDirtyPlan *out, const SiftPlanBudget *budget,
 	return sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget());
 }
 
-static void
-plan_defer_budget_part(const SiftDerivedLedger *previous, const SiftDerivedSourcePart *source,
-					   SiftDerivedPartPlan *pp, SiftDerivedDirtyPlan *out, int *matched_gens)
+static bool
+plan_defer_budget_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *base_ops,
+					   const SiftPreaggIndexSpec *preagg, const SiftDerivedLedger *previous,
+					   const SiftPlanSnapshot *plan, SiftDerivedListBuildView *lookup_view,
+					   SiftLookupPlanCtx *lctx, const SiftDerivedSourcePart *source,
+					   bool allow_reuse, SiftDerivedPartPlan *pp, SiftDerivedDirtyPlan *out,
+					   int *matched_gens)
 {
 	const uint64 gen = source->part.part_gen;
 	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, gen) : NULL;
+	const bool	covered = previous == NULL || previous->header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
+		(old != NULL && sift_derived_granule_span(old) > 0);
+	const bool	base_current = allow_reuse && old != NULL && covered &&
+		sift_derived_source_checked(index, lookup_view != NULL ? NULL : base, base_ops,
+									previous, source, old, base, plan, preagg);
 
 	memset(pp, 0, sizeof(*pp));
 	pp->source = *source;
 	pp->has_old = old != NULL;
-	pp->covered = previous == NULL || previous->header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
-		(old != NULL && sift_derived_granule_span(old) > 0);
-	pp->budget_deferred = true;
+	pp->covered = covered;
 	pp->ngranules = Max(source->part.ngranules, 1U);
-	pp->defer_reasons = SIFT_DDEFER_BUDGET;
 	if (old != NULL)
 		(*matched_gens)++;
 	out->total_rows += source->part.nrows;
+	if (base_current && (lookup_view == NULL || (lctx != NULL && lctx->cert_all_clean)))
+	{
+		pp->reuse = true;
+		pp->source.reuse = true;
+		return false;
+	}
+	pp->budget_deferred = true;
+	pp->defer_reasons = SIFT_DDEFER_BUDGET;
 	out->defer_reasons |= SIFT_DDEFER_BUDGET;
+	return true;
 }
 
 static void
@@ -603,8 +618,9 @@ plan_step_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps
 {
 	if (!before && !after && plan_budget_full(out, budget, scan_cap, for_health, *in_window_done))
 	{
-		plan_defer_budget_part(previous, source, pp, out, matched_gens);
-		out->plan_budget_deferred = true;
+		if (plan_defer_budget_part(index, base, base_ops, preagg, previous, plan, lookup_view,
+								   lctx, source, allow_reuse, pp, out, matched_gens))
+			out->plan_budget_deferred = true;
 		return;
 	}
 	plan_one_part(index, base, ops, base_ops, preagg, previous, plan,

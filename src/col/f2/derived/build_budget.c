@@ -11,7 +11,7 @@ sift_derived_step_cap(uint64 budget, bool building, bool has_build, bool budgete
 	const bool	step_active = sift_maint_step_active();
 	uint64		cap;
 
-	if (!budgeted || (!step_active && !building && !is_global))
+	if (!budgeted)
 		return 0;
 	cap = building && !has_build ? budget : Min(sift_vacuum_rewrite_cap(), budget);
 	if (step_active)
