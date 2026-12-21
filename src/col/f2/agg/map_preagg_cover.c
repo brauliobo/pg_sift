@@ -133,6 +133,77 @@ stored_is_day_for_leaf(const SiftAggMapPreagg *m, const SiftPreaggStored *stored
 		sift_agg_preagg_cube_is_day_for_leaf(&stored->plan_layout.cube[0], date_leaf);
 }
 
+static SiftPreaggStored *
+map_lazy_open_stored(SiftAggMapPreagg *m, MapLazyStored *cand, int *idx)
+{
+	SiftPreaggStored *st;
+
+	cand->opened = true;
+	st = palloc0(sizeof(*st));
+	if (sift_preagg_stored_open(st, m->u->vet.heap, m->u->host, cand->oid,
+								m->spec->fact_quals, m->u->x->elem.group_leaf))
+	{
+		*idx = list_length(m->stored);
+		m->stored = lappend(m->stored, st);
+		return st;
+	}
+	pfree(st);
+	return NULL;
+}
+
+typedef struct MapOnlyGranule
+{
+	uint64		part_gen;
+	uint32		g;
+} MapOnlyGranule;
+
+static bool
+skip_other_granule(void *arg, const SiftF2GranOffer *offer)
+{
+	const MapOnlyGranule *only = arg;
+
+	return offer->desc == NULL || offer->desc->part_gen != only->part_gen || offer->g != only->g;
+}
+
+static void
+map_fold_raw_span(SiftAggMapPreagg *m, const SiftF2GranOffer *o, int lo_idx, int hi_idx, int32 lo, int32 hi)
+{
+	SiftColValue tmp_lo = {0};
+	SiftColValue tmp_hi = {0};
+	SiftColPred *sub_preds = palloc(sizeof(SiftColPred) * m->u->ps.npred);
+	SiftF2PullSpec sub_ps = m->u->ps;
+	MapOnlyGranule only = {.part_gen = o->desc->part_gen,.g = o->g};
+	SiftF2Pull *sub_pull;
+	const SiftF2ExtBatch *b;
+
+	memcpy(sub_preds, m->u->ps.pred, sizeof(SiftColPred) * m->u->ps.npred);
+	tmp_lo.v.i = lo;
+	tmp_hi.v.i = hi;
+	sub_preds[lo_idx].op = SIFT_COLOP_GE;
+	sub_preds[lo_idx].vals = &tmp_lo;
+	sub_preds[hi_idx].op = SIFT_COLOP_LE;
+	sub_preds[hi_idx].vals = &tmp_hi;
+	sub_ps.pred = sub_preds;
+	sub_ps.zones = NULL;
+	sub_ps.nzones = 0;
+	sub_ps.gran_sink = skip_other_granule;
+	sub_ps.gran_arg = &only;
+	sub_ps.gran_flush = NULL;
+	sub_ps.gran_bail = NULL;
+	sub_ps.skip_gens = NULL;
+	sub_ps.nskip_gens = 0;
+	sub_ps.skip_slabs = true;
+
+	sub_pull = sift_f2_pull_begin(m->u->host, o->snap, &sub_ps);
+	while ((b = sift_f2_pull_next(sub_pull)) != NULL)
+	{
+		CHECK_FOR_INTERRUPTS();
+		sift_f2_unnest_batch(m->u, b);
+	}
+	sift_f2_pull_end(sub_pull);
+	pfree(sub_preds);
+}
+
 static bool
 map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 						  MapPreaggTryFn try_fn, const char **miss_reason, bool *miss_fixable)
@@ -182,7 +253,6 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 			const SiftPreaggCubeDesc *cd;
 			bool		has_month = false;
 			bool		has_day = false;
-			SiftPreaggStored *st;
 
 			if (cand->opened || cand->plan_layout.ncubes <= 0)
 				continue;
@@ -197,33 +267,9 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 					has_month = true;
 			}
 			if (month_stored == NULL && has_month && !has_day)
-			{
-				cand->opened = true;
-				st = palloc0(sizeof(*st));
-				if (sift_preagg_stored_open(st, m->u->vet.heap, m->u->host, cand->oid,
-											m->spec->fact_quals, m->u->x->elem.group_leaf))
-				{
-					month_idx = list_length(m->stored);
-					m->stored = lappend(m->stored, st);
-					month_stored = st;
-				}
-				else
-					pfree(st);
-			}
+				month_stored = map_lazy_open_stored(m, cand, &month_idx);
 			else if (day_stored == NULL && has_day && !has_month)
-			{
-				cand->opened = true;
-				st = palloc0(sizeof(*st));
-				if (sift_preagg_stored_open(st, m->u->vet.heap, m->u->host, cand->oid,
-											m->spec->fact_quals, m->u->x->elem.group_leaf))
-				{
-					day_idx = list_length(m->stored);
-					m->stored = lappend(m->stored, st);
-					day_stored = st;
-				}
-				else
-					pfree(st);
-			}
+				day_stored = map_lazy_open_stored(m, cand, &day_idx);
 			if (month_stored != NULL && day_stored != NULL)
 				break;
 		}
@@ -255,7 +301,9 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	bool		orig_has_const_month = m->has_const_month;
 	int32		orig_const_month = m->const_month;
 	MapCombineSpan saved[3];
+	bool		raw_span[3] = {false, false, false};
 	int			nprepared = 0;
+	int			last_cube = -1;
 
 	preds = (SiftColPred *) m->u->ps.pred;
 	orig_lo = preds[lo_idx];
@@ -268,7 +316,9 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	/*
 	 * Read and validate every span once into m->gcx before folding any of
 	 * them into pipe->group so a failure on a later span never leaves an
-	 * earlier span folded for the fallback path to count again.
+	 * earlier span folded for the fallback path to count again. When a
+	 * boundary edge-day span cannot use the day cube, fold that sub-range
+	 * from the raw granule after the month span is applied.
 	 */
 	MemoryContextReset(m->gcx);
 	ok = true;
@@ -284,19 +334,26 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		if (!bind_payload_cb(m, o, st, st_idx, rec, NULL) ||
 			!sift_agg_map_prepare_bound(m, o, &saved[s], miss_reason, miss_fixable))
 		{
-			ok = false;
-			break;
+			if (spans[s].want_month)
+			{
+				ok = false;
+				break;
+			}
+			raw_span[s] = true;
+			continue;
 		}
 		nprepared++;
+		last_cube = s;
 	}
 
 	preds[lo_idx] = orig_lo;
 	preds[hi_idx] = orig_hi;
 	m->preds_checked = false;
-	if (!ok)
+	if (!ok || last_cube < 0)
 	{
-		for (int s = 0; s < nprepared; s++)
-			sift_agg_map_release_bound(m, &saved[s]);
+		for (int s = 0; s < nspans; s++)
+			if (!raw_span[s] && nprepared-- > 0)
+				sift_agg_map_release_bound(m, &saved[s]);
 		m->use_vq_cells = orig_use_vq_cells;
 		m->use_month_cells = orig_use_month_cells;
 		m->has_const_month = orig_has_const_month;
@@ -305,12 +362,16 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	}
 	for (int s = 0; s < nspans; s++)
 	{
+		if (raw_span[s])
+		{
+			map_fold_raw_span(m, o, lo_idx, hi_idx, spans[s].lo, spans[s].hi);
+			continue;
+		}
 		sift_agg_map_apply_bound(m, o, &saved[s]);
 		if (saved[s].pb.stored != NULL)
 			sift_preagg_stored_scan(saved[s].pb.stored);
 	}
-	if (nspans > 0)
-		sift_preagg_note_elem_hit(saved[nspans - 1].pb.stored, o, saved[nspans - 1].pb.cube, m->u->stats);
+	sift_preagg_note_elem_hit(saved[last_cube].pb.stored, o, saved[last_cube].pb.cube, m->u->stats);
 	return true;
 }
 

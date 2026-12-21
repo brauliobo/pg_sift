@@ -503,6 +503,7 @@ col/f2/agg/map_preagg_contract.c
 col/f2/agg/map_preagg_contract.h
 col/f2/agg/map_preagg_cover.c
 col/f2/agg/map_preagg_month_day.c
+col/f2/agg/map_preagg_month_day.h
 col/f2/agg/map_preagg_dim.c
 col/f2/agg/map_preagg_dim_cell.c
 col/f2/agg/map_preagg_emit.c

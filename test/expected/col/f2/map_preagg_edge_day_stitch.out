@@ -78,6 +78,8 @@ DECLARE
     diff_cnt bigint;
     aligned_direct int;
     aligned_scanned int;
+    edge_direct int;
+    edge_scanned int;
 BEGIN
     CREATE TEMP TABLE res_sift ON COMMIT DROP AS SELECT ''::text AS k, 0::numeric AS avg_v, 0::bigint AS n_facts WHERE false;
     CREATE TEMP TABLE res_pg   ON COMMIT DROP AS SELECT ''::text AS k, 0::numeric AS avg_v, 0::bigint AS n_facts WHERE false;
@@ -112,6 +114,11 @@ BEGIN
         END LOOP;
         IF plan_edge NOT LIKE '%planned source: by_month%' THEN
             RAISE EXCEPTION 'edge-day pair was not planned from by_month:%', E'\n' || plan_edge;
+        END IF;
+        edge_direct  := COALESCE((regexp_match(plan_edge, '([0-9]+) direct granules'))[1]::int, 0);
+        edge_scanned := COALESCE((regexp_match(plan_edge, 'Granules: [0-9]+ considered, ([0-9]+) scanned'))[1]::int, -1);
+        IF edge_direct < 1 OR edge_scanned <> 0 THEN
+            RAISE EXCEPTION 'edge-day stitch did not serve from by_month + raw edge span: direct=%, scanned=%\n%', edge_direct, edge_scanned, plan_edge;
         END IF;
 
         -- Month-only case: dropping by_day must prevent month+day pair selection.
