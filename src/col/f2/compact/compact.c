@@ -830,7 +830,9 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	if (sift_test_compact_delete > 0) sift_compact_test_delete_meanwhile(rel, part_id, key_lo, &in[0].d, spec);
 #endif
 	SIFT_TEST_GATE(sift_test_release_gate, 6);
-	const bool	bg = sift_maint_step_active();
+	bool		bg;
+
+	bg = sift_maint_step_active();
 	if (sift_compact_any_packed_slot(in, ngens) && !(run->split_locked = ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
 	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join || any_unsettled) &&
 		!(run->lineage_locked = bg ? ConditionalLockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock) : (LockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock), true))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }

@@ -205,7 +205,9 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 				put_root = sift_spool_pool(&pool);
 				put_chain = sift_spool_pool(&pool);
 			}
-			SiftWalk walk = SIFT_WALK_INIT(rel, "the allocator quarantine");
+			SiftWalk walk;
+
+			walk = SIFT_WALK_INIT(rel, "the allocator quarantine");
 			for (BlockNumber blk = m->quarantine_head; sift_walk_on(&walk, blk);)
 			{
 				Buffer		buf = sift_fsm_share_list_page(rel, blk, SIFT_FSM_CLASS_QUEUE);

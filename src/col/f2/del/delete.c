@@ -840,7 +840,9 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *
 			MemoryContextSwitchTo(outer); (void) sift_mem_used(mem); MemoryContextReset(part_cx);
 		}
 		sift_u64_set_free(&remapped); sift_cd_remap_free(rm);
-		uint16 wait = sift_pend_del_wait_reason(rel, slab_busy);
+		uint16 wait;
+
+		wait = sift_pend_del_wait_reason(rel, slab_busy);
 
 		SIFT_DEL_FOLD_GATE();
 		nwaiting = unresolved_waiting(recs, n, done, running, wait, budgeted && sift_maint_step_spent(budget), &waiting);

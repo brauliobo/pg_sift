@@ -714,7 +714,9 @@ sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResol
 	if (d->bypass && d->out[1] && !d->raw[1])
 		goto bad_leaf;
 
-	const bool	wait_lock = ddl || (IsParallelWorker() && journals != NULL);
+	bool		wait_lock;
+
+	wait_lock = ddl || (IsParallelWorker() && journals != NULL);
 
 	for (int i = 0; i < 2; i++)
 	{

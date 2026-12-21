@@ -45,7 +45,7 @@ export CCACHE_NOHASHDIR ?= 1
 export CCACHE_SLOPPINESS ?= time_macros,include_file_mtime,file_stat_matches
 endif
 SIFT_PREFIX_MAP = -ffile-prefix-map=$(abspath $(SIFT_SRCDIR))=.
-PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -MP -Wno-declaration-after-statement -Werror -pthread $(SIFT_BASE_ISA)
+PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -MP -Wno-declaration-after-statement -Werror -pthread $(SIFT_BASE_ISA) $(if $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),,-Wjump-misses-init)
 SHLIB_LINK += -pthread
 # PGXS inherits -flto=auto from some distributions' pg_config: a link step that starts one job per core.
 # Off by default; SIFT_LTO=1 enables it with at most 4 jobs. Switching it needs `make clean`.

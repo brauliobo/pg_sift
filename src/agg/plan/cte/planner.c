@@ -39,9 +39,11 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	ScanDiscovery discovery = {.memo = &memo};
 	CteWalk		w = {.memo = &memo}, dw = {.memo = &memo};
 	MemoryContext caller = CurrentMemoryContext;
-	MemoryContext cx = NULL, dcx = NULL;
-	Query	   *alt = NULL, *dimensions = NULL, *postgres = NULL;
+	MemoryContext cx = NULL, dcx = NULL, best_cx = NULL, plain_cx = NULL, lcx = NULL;
+	Query	   *alt = NULL, *dimensions = NULL, *postgres = NULL, *lat = NULL;
 	PlannedStmt *best = NULL, *plain = NULL;
+	bool		collapsed,
+				try_lateral;
 
 	if (!sift_enable_agg || parse->rowMarks != NIL || parse->hasModifyingCTE || parse->commandType == CMD_UTILITY)
 		return cte_plan_query(SIFT_PLANNER_ARGS(parse));
@@ -84,13 +86,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		goto done;
 	dimensions = cte_prepare_cte_variant(parse, caller, "sift inlined dimensions plan",
 										 has_cte, sift_agg_scope, &dw, &dcx);
-	const bool	collapsed = dw.union_collapsed && dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
+	collapsed = dw.union_collapsed && dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
 		!dw.full_join_order_needed && !sift_agg_force;
-
-	MemoryContext best_cx = NULL,
-				plain_cx = NULL,
-				lcx = NULL;
-	Query	   *lat = NULL;
 
 	if (collapsed && dw.plain_dimension &&
 		(best = plan_kept_dimensions(SIFT_PLANNER_ARGS(parse), dimensions, &dw, dcx, caller, &plain, &plain_cx)) != NULL)
@@ -114,7 +111,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		if (!w.full_join_order_needed)
 			postgres = NULL;
 	}
-	const bool	try_lateral = has_cte && parse->commandType == CMD_SELECT && !sift_agg_force &&
+	try_lateral = has_cte && parse->commandType == CMD_SELECT && !sift_agg_force &&
 		dw.lateral_share_eligible;
 
 	if (try_lateral)
