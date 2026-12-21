@@ -30,6 +30,7 @@ extern bool sift_agg_placeholder_values(struct AggPlan *p, Node *n, Node **out);
 extern bool sift_agg_placeholder_below_join(const Node *n);
 extern Node *sift_agg_placeholder_strip(Node *n);
 extern Node *sift_agg_placeholder_strip_strict(Node *n);
+extern const Node *sift_agg_placeholder_unwrap(const PlannerInfo *root, const Node *n);
 extern Node *sift_agg_placeholder_above_join(Node *n);
 extern bool sift_agg_placeholder_key(struct AggPlan *p, Node *n, Node **out, bool *unmatched);
 extern bool sift_agg_nulled_placeholder(Node *n, PlannerInfo *root);

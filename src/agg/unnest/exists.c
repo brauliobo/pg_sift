@@ -102,13 +102,14 @@ exists_subplan(const PlannerInfo *root, const Node *n, const PlannerInfo **sub)
 
 /* the sub-plan or call c is, under at most one NOT, the whole under an IS TRUE, which keeps the rows a WHERE or a FILTER keeps (table: of a sift_table, agg/unnest/path.h) */
 static const Node *
-test_node(const Node *c, bool table, bool *negated)
+test_node(const PlannerInfo *root, const Node *c, bool table, bool *negated)
 {
+	c = sift_agg_placeholder_unwrap(root, c);
 	if (IsA(c, BooleanTest) && ((const BooleanTest *) c)->booltesttype == IS_TRUE)
-		c = (const Node *) ((const BooleanTest *) c)->arg;
+		c = sift_agg_placeholder_unwrap(root, (const Node *) ((const BooleanTest *) c)->arg);
 	*negated = IsA(c, BoolExpr) && ((const BoolExpr *) c)->boolop == NOT_EXPR;
 	if (*negated)
-		c = linitial(((const BoolExpr *) c)->args);
+		c = sift_agg_placeholder_unwrap(root, linitial(((const BoolExpr *) c)->args));
 	return IsA(c, SubPlan) || sift_agg_unnest_path_call(c, table) ? c : NULL;
 }
 
@@ -117,7 +118,7 @@ cand_of(const PlannerInfo *root, const Node *clause, bool table, const RestrictI
 {
 	TestCand   *c = palloc0(sizeof(TestCand));
 
-	c->node = test_node(clause, table, &c->negated);
+	c->node = test_node(root, clause, table, &c->negated);
 	c->where = where;
 	c->td = where != NULL ? sift_agg_exists_test_dim_of(test_dims, where) :
 		(c->node != NULL && IsA(c->node, SubPlan) ? sift_agg_exists_test_dim_of_sp(test_dims, (const SubPlan *) c->node) : NULL);
@@ -256,7 +257,7 @@ exists_unnest(const PlannerInfo *root, const Node *n, const List *test_dims, Sif
 	const SubPlan *sp;
 	bool		negated;
 
-	if ((n = test_node(n, false, &negated)) == NULL)
+	if ((n = test_node(root, n, false, &negated)) == NULL)
 		return false;
 	if (IsA(n, SubPlan))
 	{
@@ -284,7 +285,7 @@ test_first(const PlannerInfo *root, const Node *f, const List *test_dims)
 	SiftAggElemRte first, one;
 	bool		negated, raises;
 	const bool	unnest = args != NIL && exists_unnest(root, linitial(args), test_dims, &first, &raises);
-	bool		ok = args == NIL ? test_node(f, false, &negated) != NULL : test_first(root, linitial(args), test_dims);
+	bool		ok = args == NIL ? test_node(root, f, false, &negated) != NULL : test_first(root, linitial(args), test_dims);
 
 	for (int i = 1; i < list_length(args); i++)
 		ok &= !contain_subplans(list_nth(args, i)) || (unnest && exists_unnest(root, list_nth(args, i), test_dims, &one, &raises) && !raises && one.fn == first.fn &&
@@ -815,7 +816,7 @@ Expr *
 sift_agg_unnest_test_qual(const AggPlan *p, const Node *conjunct)
 {
 	bool		negated;
-	const Node *node = test_node(conjunct, p->is_table, &negated);
+	const Node *node = test_node(p->root, conjunct, p->is_table, &negated);
 	const int	k = node != NULL ? test_flag(p, node) : -1;
 	Var		   *flag = makeVar(INDEX_VAR, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, InvalidOid, 0);
 
@@ -826,7 +827,7 @@ int
 sift_agg_unnest_test_vatt(const AggPlan *p, const Expr *e)
 {
 	bool		negated;
-	const Node *node = test_node((const Node *) e, p->is_table, &negated);
+	const Node *node = test_node(p->root, (const Node *) e, p->is_table, &negated);
 	const int	k = node != NULL && !negated && node == (const Node *) e ? test_flag(p, node) : -1;
 
 	return k < 0 ? InvalidAttrNumber : SIFT_AGG_XFLAG_VATT + k;

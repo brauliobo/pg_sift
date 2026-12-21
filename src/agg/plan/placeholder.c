@@ -165,6 +165,15 @@ sift_agg_placeholder_strip(Node *n)
 	return below_join_stripped(n, NULL);
 }
 
+/* unwrap PlaceHolderVars that are not nulled by any outer join (keeping PG18 grouping_rtindex out) */
+const Node *
+sift_agg_placeholder_unwrap(const PlannerInfo *root, const Node *n)
+{
+	while (n != NULL && IsA(n, PlaceHolderVar) && bms_is_empty(outer_nulling((PlannerInfo *) root, (const PlaceHolderVar *) n)))
+		n = (const Node *) ((const PlaceHolderVar *) n)->phexpr;
+	return n;
+}
+
 static bool
 nonstrict_below_join(Node *n, void *cx)
 {
