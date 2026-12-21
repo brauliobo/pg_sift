@@ -553,15 +553,9 @@ card_rel(Relation rel, bool is_table)
 	return (CardRel) {.ncols = f->ncols,.timed = f->spec.time_cols[0] > 0,.schema_hash = sift_col_rel(rel)->schema->hash};
 }
 
-typedef struct CardViewMemoKey
-{
-	Oid			relid;
-	bool		is_table;
-} CardViewMemoKey;
-
 typedef struct CardViewMemo
 {
-	CardViewMemoKey key;
+	SiftPlanRelKey key;
 	uint64		inval;
 	CommandId	cid;
 	const SiftCardStatsView *view;
@@ -574,7 +568,7 @@ card_view_memo_table(MemoryContext cx, uint64 plan)
 	static uint64 epoch;
 
 	return sift_col_plan_memo_htab(&views, &epoch, cx, plan, "sift planning card views",
-								   sizeof(CardViewMemoKey), sizeof(CardViewMemo));
+								   sizeof(SiftPlanRelKey), sizeof(CardViewMemo));
 }
 
 const SiftCardStatsView *
@@ -583,7 +577,7 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 	uint64		memo_plan;
 	MemoryContext cx = sift_col_plan_memo(&memo_plan);
 	HTAB	   *views = NULL;
-	CardViewMemoKey mkey = {.relid = relid, .is_table = is_table};
+	SiftPlanRelKey mkey = sift_col_plan_rel_key(relid, is_table);
 	uint64		inval = 0;
 	CommandId	cid = 0;
 	Relation	rel;

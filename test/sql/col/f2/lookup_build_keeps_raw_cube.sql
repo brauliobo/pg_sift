@@ -94,7 +94,7 @@ COMMIT;
 VACUUM ANALYZE facts_rawc, ents_rawc, maps_rawc;
 
 CREATE TEMP TABLE rawc_metrics (r_delta1 bigint, r_delta2 bigint, st1 text, st2 text);
-UPDATE maps_rawc SET out_k1 = 'ok1_remap_v1' WHERE ent_kind = 'kindA' AND k1 = 'k1_0';
+UPDATE maps_rawc SET out_k1 = 'ok1_remap_new' WHERE ent_kind = 'kindA' AND k1 = 'k1_0';
 
 DO $$
 DECLARE

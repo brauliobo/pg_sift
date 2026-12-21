@@ -186,15 +186,9 @@ allvis_frac(Relation rel, bool is_table)
 	return frac;
 }
 
-typedef struct StatsMemoKey
-{
-	Oid			relid;
-	bool		is_table;
-} StatsMemoKey;
-
 typedef struct StatsMemo
 {
-	StatsMemoKey key;
+	SiftPlanRelKey key;
 	uint64		inval;
 	CommandId	cid;
 	SiftStoreStats stats;
@@ -207,7 +201,7 @@ stats_memo_table(MemoryContext cx, uint64 plan)
 	static uint64 epoch;
 
 	return sift_col_plan_memo_htab(&stats, &epoch, cx, plan, "sift planning store stats",
-								   sizeof(StatsMemoKey), sizeof(StatsMemo));
+								   sizeof(SiftPlanRelKey), sizeof(StatsMemo));
 }
 
 static bool
@@ -216,7 +210,7 @@ f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 	uint64		memo_plan;
 	MemoryContext cx = sift_col_plan_memo(&memo_plan);
 	HTAB	   *stats_ht = NULL;
-	StatsMemoKey mkey = {.relid = relid, .is_table = is_table};
+	SiftPlanRelKey mkey = sift_col_plan_rel_key(relid, is_table);
 	uint64		inval = 0;
 	CommandId	cid = 0;
 	Relation	rel;

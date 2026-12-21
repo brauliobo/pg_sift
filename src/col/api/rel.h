@@ -490,13 +490,21 @@ typedef struct SiftPlanRelKey
 	bool		is_table;
 } SiftPlanRelKey;
 
-static inline void *
-sift_col_plan_memo_find_rel(HTAB *ht, Oid relid, bool is_table, uint64 *inval, CommandId *cid)
+static inline SiftPlanRelKey
+sift_col_plan_rel_key(Oid relid, bool is_table)
 {
 	SiftPlanRelKey key = {0};
 
 	key.relid = relid;
 	key.is_table = is_table;
+	return key;
+}
+
+static inline void *
+sift_col_plan_memo_find_rel(HTAB *ht, Oid relid, bool is_table, uint64 *inval, CommandId *cid)
+{
+	SiftPlanRelKey key = sift_col_plan_rel_key(relid, is_table);
+
 	*inval = SharedInvalidMessageCounter;
 	*cid = GetCurrentCommandId(false);
 	return hash_search(ht, &key, HASH_FIND, NULL);
