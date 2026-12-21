@@ -256,9 +256,7 @@ exec_agg_scan(SiftAggState *st, Snapshot snap)
 
 	if (spec->ext != NULL && st->star != NULL)
 	{
-		const int	defer = (spec->ext->unnest && OidIsValid(spec->derived_list_preagg) &&
-							 st->sources != NULL && st->nsources == 1 && !spec->rows)
-			? sift_agg_two_dead_left_dim(spec->ext) : -1;
+		const int	defer = sift_agg_two_dim_deferred(spec, st->sources != NULL ? st->nsources : 0);
 
 		if (st->star_preopened)
 		{

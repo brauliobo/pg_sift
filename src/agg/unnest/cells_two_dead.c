@@ -198,6 +198,15 @@ sift_two_unused_left_dim(const SiftAggExt *x, const List *states)
 	return -1;
 }
 
+int
+sift_agg_two_dim_deferred(const SiftAggSpec *spec, int nsources)
+{
+	if (spec == NULL || spec->ext == NULL || !spec->ext->unnest ||
+		!OidIsValid(spec->derived_list_preagg) || nsources != 1 || spec->rows)
+		return -1;
+	return sift_agg_two_dead_left_dim(spec->ext);
+}
+
 bool
 sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated)
 {

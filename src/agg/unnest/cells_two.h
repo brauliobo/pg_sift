@@ -208,6 +208,7 @@ extern bool sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated);
 extern void sift_agg_two_classify_mapping_dim(SiftTwoExtPlan *ext, uint32 key_lookup_dims);
 extern int sift_two_unused_left_dim(const SiftAggExt *x, const List *states);
 extern int sift_agg_two_dead_left_dim(const SiftAggExt *x);
+extern int sift_agg_two_dim_deferred(const SiftAggSpec *spec, int nsources);
 extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftTwoExtPlan *ext,
 										uint32 *lookup_dims_out, int *dead_left_out, int *mapped_rcol_out);
 extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);

@@ -39,6 +39,7 @@
 #include "agg/ht/ht.h"
 #include "agg/distinct/distinct.h"
 #include "agg/plan/ast.h"
+#include "agg/unnest/cells_two.h"
 #include "agg/plan/int.h"
 #include "agg/jsonb_check.h"
 #include "agg/plan/join.h"
@@ -787,9 +788,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	if (p->elem_rel != NULL && !sift_agg_force && sift_agg_unnest_native_wins(p, cp->path.startup_cost))
 		return;
 	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * agg_rows;
-	if (OidIsValid(p->spec.derived_list_preagg) && p->spec.derived_list_uncovered_share < 1.0 &&
-		p->spec.ext != NULL && p->spec.ext->unnest &&
-		!p->spec.rows && p->spec.topk == 0 && p->dead_dim_idx >= 0)
+	if (p->spec.derived_list_uncovered_share < 1.0 && p->spec.topk == 0 && p->dead_dim_idx >= 0 &&
+		sift_agg_two_dim_deferred(&p->spec, p->is_table ? 1 : (p->rel->reloptkind == RELOPT_BASEREL ? 1 : 0)) == p->dead_dim_idx)
 	{
 		const double skip = 1.0 - p->spec.derived_list_uncovered_share;
 
