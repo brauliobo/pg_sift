@@ -245,7 +245,7 @@ sort_cost(const SiftAggProjInput *in, const SiftAggProjCand *c, const SiftAggSor
 	}
 	cost += base_cost(in, c->serve, base_use, &base_rows);
 	if (base_rows > 0 && served_rows > 0 && q->norder > 0)
-		cost += in->cost.cpu_operator * (served_rows + base_rows);
+		cost += in->cost.cpu_operator * (served_rows + base_rows * overall_sel(q));
 	return cost;
 }
 
@@ -257,7 +257,7 @@ sift_agg_proj_choose(const SiftAggProjInput *in, const SiftProjColumns *cols)
 	double		best,
 				rows;
 
-	base_use.order &= !base_use.in_merge && !base_use.backward;
+	base_use.order &= !base_use.in_merge && !base_use.backward && in->nbase <= 1;
 	ch.base_cost = base_cost(in, NULL, &base_use, &rows);
 	best = ch.base_cost;
 	ch.cost = best;
