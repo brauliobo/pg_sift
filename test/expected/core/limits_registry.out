@@ -615,7 +615,6 @@ col.compact.transform_log|has_folded.visits|count|observed|col_compact/transform
 col.compact.transform_log|init_resolved_from_event.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|inline_ok.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|legacy_assemble_lineage.visits|count|observed|col_compact/transform_log|
-col.compact.transform_log|legacy_code_map_is_identity.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|legacy_lineage_build_full.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|legacy_lineage_build_hybrid.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|lineage_attach_run.visits|count|observed|col_compact/transform_log|

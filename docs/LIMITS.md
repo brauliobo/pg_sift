@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `be949fbd6a0f4b32c3a36dcab37323026b48961d5fd1a72788e531a90e58e97f`.
+Schema 1, `d5025dc98b2051ecb7070a1d703cdee8474348ba1863284fd1dddd406d4f648b`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -469,7 +469,6 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.transform_log` | `batch_push_xform.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@batch_push_xform` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `batch_record_xform.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@sift_compact_batch_record_xform` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `legacy_assemble_lineage.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@assemble_lineage` | `col_compact/transform_log` |
-| `col.compact.transform_log` | `legacy_code_map_is_identity.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@code_map_is_identity` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `legacy_lineage_build_full.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@sift_compact_lineage_build_full` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `legacy_lineage_build_hybrid.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@sift_compact_lineage_build_hybrid` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `coalesce_granule_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@coalesce_granule_runs` | `col_compact/transform_log` |
@@ -856,7 +855,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.preagg.compact_merge` | `serialize_dict_enc.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `derived_list_assemble.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `assemble_lineage.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@write_event_part` | `col_preagg/compact_merge` |
-| `col.preagg.compact_merge` | `code_map_is_identity.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@code_map_identity` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `code_map_is_identity.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@sift_compact_code_map_is_identity` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `folded_bloom_and_watermark.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@sift_transform_folded_bloom_cut` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `lineage_build_full.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@sift_transform_draft_capture_full` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `lineage_build_hybrid.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@sift_transform_draft_capture_hybrid` | `col_preagg/compact_merge` |

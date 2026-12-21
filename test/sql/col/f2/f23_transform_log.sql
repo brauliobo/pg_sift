@@ -241,7 +241,6 @@ WHERE phase_id = 'col.compact.transform_log' AND unit = 'count' AND resource_id 
 	'batch_push_xform.visits',
 	'batch_record_xform.visits',
 	'legacy_assemble_lineage.visits',
-	'legacy_code_map_is_identity.visits',
 	'legacy_lineage_build_full.visits',
 	'legacy_lineage_build_hybrid.visits',
 	'coalesce_granule_runs.visits',
