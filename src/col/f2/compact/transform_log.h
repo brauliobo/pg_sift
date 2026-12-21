@@ -358,6 +358,8 @@ extern bool sift_transform_root_cache_install(Relation rel, uint64 scope_dir_gen
 											  const SiftManifestScopeRef *ref, const void *raw, uint64 raw_len,
 											  const SiftExtent *root_ext, int nroot_ext, SiftTransformRootView *pin_out);
 extern void sift_transform_root_cache_invalidate(const RelFileLocator *locator);
+extern void sift_transform_root_cache_repoint(Relation rel, const SiftManifestScopeRef *old_ref,
+											  const SiftManifestScopeRef *new_ref);
 extern void sift_transform_root_pin_release(void *cache_pin);
 #ifdef SIFT_TESTING
 extern uint64 sift_xform_test_root_reads;

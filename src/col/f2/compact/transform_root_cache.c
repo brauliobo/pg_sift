@@ -391,6 +391,25 @@ sift_transform_root_cache_invalidate(const RelFileLocator *locator)
 	retire_entry(find_entry_by_locator(locator));
 }
 
+void
+sift_transform_root_cache_repoint(Relation rel, const SiftManifestScopeRef *old_ref,
+								  const SiftManifestScopeRef *new_ref)
+{
+	TransformRootEntry *e = find_entry_by_locator(&rel->rd_locator);
+
+	if (e == NULL)
+		return;
+	if (e->ref.header_blk == old_ref->header_blk && e->ref.meta_gen == old_ref->meta_gen)
+	{
+		e->ref = *new_ref;
+		e->scope_dir_gen = 0;
+		e->scope_dir_blk = InvalidBlockNumber;
+		e->nroot_ext = 0;
+	}
+	else
+		retire_entry(e);
+}
+
 bool
 sift_transform_parse_root_bytes(Relation rel, uint64 gen, void *raw, uint64 len, SiftTransformRootView *out)
 {

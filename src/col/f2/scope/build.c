@@ -15,6 +15,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/api/predicate.h"
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/part/vis.h"
@@ -948,6 +949,8 @@ sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, B
 		.release = mv.freed,.nrelease = mv.nfreed});
 	if (!applied)
 		sift_fsm_release(rel, mv.made, mv.nmade, InvalidFullTransactionId);
+	else if (cur.flags & SIFT_SCOPEREF_LINEAGE)
+		sift_transform_root_cache_repoint(rel, &cur, &upd);
 	sift_f2s_unnamed_named(rel);
 	return applied;
 }
