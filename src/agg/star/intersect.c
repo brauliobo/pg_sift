@@ -348,6 +348,78 @@ project_hash_col(const IntersectCtx *in, const SiftStarDim *d, int k,
 	return sift_star_push_hash_col(d, k, hash_slot_keep, &hc, true);
 }
 
+static bool
+dim_has_subset_survivor(const IntersectCtx *in, const SiftStarDim *a, const SubsetFilter *subs, int nsubs)
+{
+	for (uint32 s = 0; s < a->ht_cap; s++)
+		if (a->head[s] != 0 && probe_all_subsets(in, a, a->head[s] - 1, subs, nsubs))
+			return true;
+	return false;
+}
+
+static bool
+check_partial_overlap(const IntersectCtx *in, int d, int e, uint64 *keep_opt, bool *used_io)
+{
+	int			acols[SIFT_STAR_MAX_KEYS],
+				bcols[SIFT_STAR_MAX_KEYS];
+	int			nc;
+	const SiftStarDim *small,
+			   *big;
+	const int  *scols,
+			   *bicols;
+	uint32		ht_cap = 0;
+	uint32	   *ht;
+	bool		any = false;
+
+	nc = map_overlap(in, d, e, acols, bcols);
+	if (nc < 2 || nc == in->dim[e].shape.nkeys || (keep_opt == NULL && nc == in->dim[d].shape.nkeys))
+		return true;			/* < 2 is single-col; full-key handled by subs */
+	if (keep_opt != NULL || in->dim[e].ndistinct <= in->dim[d].ndistinct)
+	{
+		small = &in->dim[e];
+		big = &in->dim[d];
+		scols = bcols;
+		bicols = acols;
+	}
+	else
+	{
+		small = &in->dim[d];
+		big = &in->dim[e];
+		scols = acols;
+		bicols = bcols;
+	}
+	ht = build_overlap_ht(small, scols, nc, in->budget, &ht_cap);
+	if (ht == NULL)
+		return true;
+	if (used_io != NULL)
+		*used_io = true;
+	if (keep_opt != NULL)
+	{
+		for (uint32 s = 0; s < big->ht_cap; s++)
+		{
+			if (((keep_opt[s >> 6] >> (s & 63)) & 1) == 0)
+				continue;
+			if (probe_overlap_ht(big, big->head[s] - 1, bicols, small, scols, nc, ht, ht_cap))
+				any = true;
+			else
+				keep_opt[s >> 6] &= ~(UINT64_C(1) << (s & 63));
+		}
+	}
+	else
+	{
+		for (uint32 s = 0; s < big->ht_cap; s++)
+		{
+			if (big->head[s] != 0 && probe_overlap_ht(big, big->head[s] - 1, bicols, small, scols, nc, ht, ht_cap))
+			{
+				any = true;
+				break;
+			}
+		}
+	}
+	pfree(ht);
+	return any;
+}
+
 /* Build surviving-slot bitset for hash dim d against subs and any >=2-key partial overlaps; sets *any_out and *used_out. */
 static uint64 *
 build_keep_bits(const IntersectCtx *in, int d, const SubsetFilter *subs, int nsubs,
@@ -385,16 +457,8 @@ build_keep_bits(const IntersectCtx *in, int d, const SubsetFilter *subs, int nsu
 	else if (nsubs > 0)
 	{
 		/* Over keep_lim: probe on the fly without allocating keep bitset. */
-		for (uint32 s = 0; s < a->ht_cap; s++)
-		{
-			if (a->head[s] != 0 && probe_all_subsets(in, a, a->head[s] - 1, subs, nsubs))
-			{
-				any = true;
-				break;
-			}
-		}
 		*used_out = true;
-		*any_out = any;
+		*any_out = dim_has_subset_survivor(in, a, subs, nsubs);
 		return NULL;
 	}
 
@@ -403,32 +467,9 @@ build_keep_bits(const IntersectCtx *in, int d, const SubsetFilter *subs, int nsu
 	{
 		for (int e = 0; e < in->x->ndims && any; e++)
 		{
-			int			acols[SIFT_STAR_MAX_KEYS],
-						bcols[SIFT_STAR_MAX_KEYS];
-			int			nc;
-			uint32		ht_cap = 0;
-			uint32	   *ht;
-
 			if (e == d || !in->eligible[e] || in->dim[e].dense)
 				continue;
-			nc = map_overlap(in, d, e, acols, bcols);
-			if (nc < 2 || nc == in->dim[e].shape.nkeys)
-				continue;		/* < 2 is single-col; == e.nkeys already handled by subs */
-			ht = build_overlap_ht(&in->dim[e], bcols, nc, in->budget, &ht_cap);
-			if (ht == NULL)
-				continue;
-			used = true;
-			any = false;
-			for (uint32 s = 0; s < a->ht_cap; s++)
-			{
-				if (((keep[s >> 6] >> (s & 63)) & 1) == 0)
-					continue;
-				if (probe_overlap_ht(a, a->head[s] - 1, acols, &in->dim[e], bcols, nc, ht, ht_cap))
-					any = true;
-				else
-					keep[s >> 6] &= ~(UINT64_C(1) << (s & 63));
-			}
-			pfree(ht);
+			any = check_partial_overlap(in, d, e, keep, &used);
 		}
 	}
 	if (!used && keep != NULL)
@@ -465,70 +506,15 @@ sift_star_intersect_empty(const SiftStarIntersectIn *raw_in)
 		if (!in->eligible[d] || dominated[d] || in->dim[d].shape.nkeys < 2 || in->dim[d].dense)
 			continue;
 		nsubs = collect_subsets(in, d, subs);
-		if (nsubs > 0)
-		{
-			const SiftStarDim *a = &in->dim[d];
-			bool		any = false;
-
-			for (uint32 s = 0; s < a->ht_cap; s++)
-				if (a->head[s] != 0 && probe_all_subsets(in, a, a->head[s] - 1, subs, nsubs))
-				{
-					any = true;
-					break;
-				}
-			if (!any)
-				return true;
-		}
+		if (nsubs > 0 && !dim_has_subset_survivor(in, &in->dim[d], subs, nsubs))
+			return true;
 		/* Check >= 2-key partial overlaps with later dims e > d. */
-		if (!in->dim[d].dense)
+		for (int e = d + 1; e < nd; e++)
 		{
-			for (int e = d + 1; e < nd; e++)
-			{
-				int			acols[SIFT_STAR_MAX_KEYS],
-							bcols[SIFT_STAR_MAX_KEYS];
-				int			nc;
-				const SiftStarDim *small,
-						   *big;
-				const int  *scols,
-						   *bicols;
-				uint32		ht_cap = 0;
-				uint32	   *ht;
-				bool		any = false;
-
-				if (!in->eligible[e] || dominated[e] || in->dim[e].dense)
-					continue;
-				nc = map_overlap(in, d, e, acols, bcols);
-				if (nc < 2 || nc == in->dim[d].shape.nkeys || nc == in->dim[e].shape.nkeys)
-					continue;
-				if (in->dim[d].ndistinct <= in->dim[e].ndistinct)
-				{
-					small = &in->dim[d];
-					big = &in->dim[e];
-					scols = acols;
-					bicols = bcols;
-				}
-				else
-				{
-					small = &in->dim[e];
-					big = &in->dim[d];
-					scols = bcols;
-					bicols = acols;
-				}
-				ht = build_overlap_ht(small, scols, nc, in->budget, &ht_cap);
-				if (ht == NULL)
-					continue;
-				for (uint32 s = 0; s < big->ht_cap; s++)
-				{
-					if (big->head[s] != 0 && probe_overlap_ht(big, big->head[s] - 1, bicols, small, scols, nc, ht, ht_cap))
-					{
-						any = true;
-						break;
-					}
-				}
-				pfree(ht);
-				if (!any)
-					return true;
-			}
+			if (!in->eligible[e] || dominated[e] || in->dim[e].dense)
+				continue;
+			if (!check_partial_overlap(in, d, e, NULL, NULL))
+				return true;
 		}
 	}
 	return false;

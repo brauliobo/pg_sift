@@ -65,5 +65,6 @@ struct SiftAggStarRun
 extern uint64 sift_agg_star_dim_budget(const SiftAggStarRun *r, int d);
 extern void sift_agg_star_free_dim(SiftAggStarRun *r, int d);
 extern void sift_agg_star_update_pair_empty(SiftAggStarRun *r);
+extern bool sift_agg_star_try_scope_probe(SiftAggStarRun *r, int d, uint64 budget);
 
 #endif							/* SIFT_AGG_STAR_RUN_INT_H */

@@ -8,17 +8,12 @@
 #include "port/pg_bitutils.h"
 
 #include "agg/star/dense.h"
+#include "agg/star/int.h"
 
 /* keys past these leave the form: the arithmetic of the slots of any span below them stays in an int64 */
 #define DENSE_KEY_MAX	(PG_INT64_MAX / 4)
 #define DENSE_MIN_CAP	64
 #define DENSE_SMALL_BYTES 16384
-
-static uint64
-bitmap_bytes(uint64 cap)
-{
-	return (cap + 63) / 64 * sizeof(uint64);
-}
 
 uint64
 sift_star_dense_bytes(const SiftStarShape *sh, uint64 cap, uint64 arena_cap)
@@ -27,7 +22,7 @@ sift_star_dense_bytes(const SiftStarShape *sh, uint64 cap, uint64 arena_cap)
 
 	for (int c = 0; c < sh->npay; c++)
 		slot += sift_star_pay_width(sh, c) + (sh->pcls[c] == SSC_STR ? sizeof(uint32) : 0);
-	return cap * slot + bitmap_bytes(cap) * (1 + sh->npay) + arena_cap;
+	return cap * slot + sift_star_bitmap_bytes(cap) * (1 + sh->npay) + arena_cap;
 }
 
 uint64
@@ -68,8 +63,8 @@ put_value(void *pay, uint32 width, uint64 s, uint64 v)
 static uint64 *
 extend_bitmap(uint64 *bits, uint64 old_cap, uint64 cap)
 {
-	const Size	old = bitmap_bytes(old_cap);
-	const Size	new = bitmap_bytes(cap);
+	const Size	old = sift_star_bitmap_bytes(old_cap);
+	const Size	new = sift_star_bitmap_bytes(cap);
 
 	bits = repalloc(bits, new);
 	memset((char *) bits + old, 0, new - old);
@@ -95,7 +90,7 @@ static void
 regrid(SiftStarDim *d, int64 base, uint64 cap)
 {
 	const SiftStarShape *sh = &d->shape;
-	uint64	   *has = palloc0(bitmap_bytes(cap));
+	uint64	   *has = palloc0(sift_star_bitmap_bytes(cap));
 	void	   *pay[SIFT_STAR_MAX_PAY];
 	uint64	   *nul[SIFT_STAR_MAX_PAY];
 	uint32	   *len[SIFT_STAR_MAX_PAY] = {0};
@@ -103,7 +98,7 @@ regrid(SiftStarDim *d, int64 base, uint64 cap)
 	for (int c = 0; c < sh->npay; c++)
 	{
 		pay[c] = palloc((Size) cap * sift_star_pay_width(sh, c));
-		nul[c] = palloc0(bitmap_bytes(cap));
+		nul[c] = palloc0(sift_star_bitmap_bytes(cap));
 		if (sh->pcls[c] == SSC_STR)
 			len[c] = palloc(cap * sizeof(uint32));
 	}

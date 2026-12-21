@@ -5,15 +5,10 @@
 #include "core/host.h"
 
 #include "agg/star/dense.h"
+#include "agg/star/int.h"
 
 /* What is done with each array of a table: field is the pointer of the struct, len the bytes of it that hold the rows */
 typedef void (*FlatFn) (void **field, uint64 len, void *arg);
-
-static uint64
-bitmap_bytes(uint64 bits)
-{
-	return (bits + 63) / 64 * sizeof(uint64);
-}
 
 static void
 each_array(SiftStarDim *d, FlatFn fn, void *arg)
@@ -36,13 +31,13 @@ each_array(SiftStarDim *d, FlatFn fn, void *arg)
 	fn((void **) &d->rng_max, 2 * (uint64) d->rng_size * sizeof(int64), arg);
 	fn((void **) &d->head, (uint64) d->ht_cap * sizeof(uint32), arg);
 	fn((void **) &d->next, (uint64) d->nrows * sizeof(uint32), arg);
-	fn((void **) &d->matched, bitmap_bytes(d->nrows), arg);
+	fn((void **) &d->matched, sift_star_bitmap_bytes(d->nrows), arg);
 	fn((void **) &d->exact, (uint64) d->nexact * sizeof(int64), arg);
-	fn((void **) &d->dhas, bitmap_bytes(d->dcap), arg);
+	fn((void **) &d->dhas, sift_star_bitmap_bytes(d->dcap), arg);
 	for (int c = 0; c < sh->npay; c++)
 	{
 		fn(&d->dpay[c], (uint64) d->dcap * sift_star_pay_width(sh, c), arg);
-		fn((void **) &d->dnull[c], bitmap_bytes(d->dcap), arg);
+		fn((void **) &d->dnull[c], sift_star_bitmap_bytes(d->dcap), arg);
 		fn((void **) &d->dlen[c], (uint64) d->dcap * sizeof(uint32), arg);
 	}
 }

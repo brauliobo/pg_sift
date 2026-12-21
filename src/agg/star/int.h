@@ -51,6 +51,12 @@ sift_star_bit_at(const uint64 *m, uint32 r)
 	return m == NULL || ((m[r >> 6] >> (r & 63)) & 1);
 }
 
+static inline uint64
+sift_star_bitmap_bytes(uint64 bits)
+{
+	return ((bits + 63) / 64) * sizeof(uint64);
+}
+
 static inline bool
 sift_star_is_range(const SiftStarShape *sh)
 {

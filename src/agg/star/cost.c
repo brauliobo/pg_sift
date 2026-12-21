@@ -13,7 +13,7 @@
 #include "core/compat.h"
 #include "core/limits.h"
 
-double
+static double
 sift_agg_star_spill_reads(const SiftStarShape *sh, double rows, double strings, double bytes, uint32 maxparts, double *passes)
 {
 	const uint64 budget = sh->budget;

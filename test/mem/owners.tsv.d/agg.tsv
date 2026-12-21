@@ -1111,10 +1111,10 @@ agg/star/first_row.c	loop	read_first
 agg/star/flat.c	loop*2	each_array
 agg/star/int.h	loop	sift_star_hash_bytes64
 agg/star/intersect.c	allocate loop*3	build_overlap_ht
-agg/star/intersect.c	allocate loop*4	build_keep_bits
-agg/star/intersect.c	loop	collect_subsets init_ctx probe_all_subsets probe_overlap_ht tuple_hash tuples_equal
-agg/star/intersect.c	loop*2	find_dominated map_overlap map_subset probe_subset sift_star_intersect_pushes
-agg/star/intersect.c	loop*5	sift_star_intersect_empty
+agg/star/intersect.c	allocate loop*2	build_keep_bits
+agg/star/intersect.c	loop	collect_subsets dim_has_subset_survivor init_ctx probe_all_subsets probe_overlap_ht tuple_hash tuples_equal
+agg/star/intersect.c	loop*2	check_partial_overlap find_dominated map_overlap map_subset probe_subset sift_star_intersect_pushes
+agg/star/intersect.c	loop*3	sift_star_intersect_empty
 agg/star/keys.c	allocate loop	in_key sift_agg_star_scan_keys
 agg/star/keys.c	allocate loop*2	fit_int_push
 agg/star/lazy.c	allocate*3 loop*2	sift_star_lazy_try
@@ -1158,6 +1158,7 @@ agg/star/run.c	allocate loop	sift_agg_star_begin
 agg/star/run.c	loop	dim_budget filters_fact guard_mask guards_ok intersect_in next_pass record_dim_bytes sift_agg_star_attach sift_agg_star_close sift_agg_star_immutable sift_agg_star_one_pass sift_agg_star_reusable
 agg/star/run.c	loop*2	build_dim dim_none_empty sift_agg_star_joins_none sift_agg_star_scan_end
 agg/star/run.c	allocate loop*8	star_open
+agg/star/run_par.c	allocate*2 loop*4	sift_agg_star_try_scope_probe
 agg/star/run_par.c	loop	sift_agg_star_flat_bytes sift_agg_star_flat_write sift_agg_star_map
 agg/star/star.h	loop	sift_star_row_null_key sift_star_rows_equal
 agg/stats.c	allocate loop sql	sift_col_rollup_misses
