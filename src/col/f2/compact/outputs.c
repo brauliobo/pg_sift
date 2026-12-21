@@ -119,9 +119,9 @@ sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, SiftPartDesc *o
 	SIFT_PG_END_TRY_QUIET();
 }
 
-static void
-join_output_run(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slots, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
-				FullTransactionId horizon, SiftCompactResult *res)
+void
+sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slots, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
+						  FullTransactionId horizon, SiftCompactResult *res)
 {
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift compact output join");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
@@ -157,22 +157,6 @@ join_output_run(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slot
 			out[slots[i]].nrows = 0;
 			out[slots[i]].header_blk = InvalidBlockNumber;
 		}
-	}
-}
-
-void
-sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const int *slots, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
-						  FullTransactionId horizon, SiftCompactResult *res)
-{
-	for (int i = 0; i < n;)
-	{
-		int end = i + 1;
-
-		while (end < n && sift_compact_part_follows(&out[slots[end - 1]], &out[slots[end]]))
-			end++;
-		if (end - i > 1)
-			join_output_run(rel, part_id, out, slots + i, end - i, spec, cut, bounds_hold, horizon, res);
-		i = end;
 	}
 }
 
