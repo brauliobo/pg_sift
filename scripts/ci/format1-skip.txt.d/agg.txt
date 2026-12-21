@@ -172,3 +172,6 @@ installcheck-agg/two/preagg_plan_spine_equiv
 installcheck-agg/two_preagg_arm_veto_order
 installcheck-agg/two_preagg_lookup_veto
 installcheck-agg/unnest_shifted_date_join
+installcheck-agg/join/semi_distinct
+installcheck-agg/scope/cover_semi_prefers_indexed
+installcheck-agg/scope/shape_coverage
