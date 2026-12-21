@@ -97,6 +97,7 @@ TESTING_REGRESS += col/f2/derived_planner_caps
 TESTING_REGRESS += col/f2/derived_preagg_calendar
 TESTING_REGRESS += col/f2/derived_preagg_compact_merge
 TESTING_REGRESS += col/f2/derived_preagg_core
+TESTING_REGRESS += col/f2/derived_preagg_corr_fallback_granule
 TESTING_REGRESS += col/f2/derived_preagg_dimensions
 TESTING_REGRESS += col/f2/derived_preagg_fact
 TESTING_REGRESS += col/f2/derived_preagg_fair_cursor
