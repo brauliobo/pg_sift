@@ -307,6 +307,12 @@ tail_shrink_pass(Relation rel, bool relocated)
 	res = sift_fsm_tail_lock(rel, true);
 	if (res.standby_skipped || res.lock_skipped)
 		return res;
+	if (sift_maint_standby_blocks_tail())
+	{
+		UnlockRelation(rel, AccessExclusiveLock);
+		res.standby_skipped = true;
+		return res;
+	}
 	sift_fsm_meta_pool_drain(rel);
 	new_hw = tail_cut(rel, relocated, true, standby, sift_fsm_reclaim_cb).cut;
 	nblocks = RelationGetNumberOfBlocks(rel);
@@ -339,12 +345,9 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	if (res.standby_skipped)
 	{
 		sift_maint_note_tail_deferred(MyDatabaseId);
-		blocked = SIFT_SHRINK_STANDBY;
+		return res;
 	}
-	else if (res.lock_skipped)
-		blocked = SIFT_SHRINK_LOCK;
-	else
-		blocked = SIFT_SHRINK_OPEN;
+	blocked = res.lock_skipped ? SIFT_SHRINK_LOCK : SIFT_SHRINK_OPEN;
 	note_shrink(rel, blocked, res.blocks_truncated > 0);
 	return res;
 }
