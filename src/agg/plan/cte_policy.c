@@ -326,8 +326,15 @@ rel_for_rte(const PlannerInfo *root, const RangeTblEntry *rte)
 	if (root == NULL || root->simple_rte_array == NULL || root->simple_rel_array == NULL)
 		return NULL;
 	for (int rti = 1; rti < root->simple_rel_array_size; rti++)
-		if (root->simple_rte_array[rti] == rte)
-			return root->simple_rel_array[rti];
+	{
+		const RangeTblEntry *entry = root->simple_rte_array[rti];
+		const RelOptInfo *rel = root->simple_rel_array[rti];
+
+		if (entry == NULL || rel == NULL)
+			continue;
+		if (entry == rte)
+			return rel;
+	}
 	return NULL;
 }
 
