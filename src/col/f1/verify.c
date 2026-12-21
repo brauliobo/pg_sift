@@ -810,63 +810,49 @@ has_scope_segments(const SiftDirSnapshot *snap)
 }
 
 static void
+col_verify_after_store(void *arg)
+{
+	ColVerify  *cv = arg;
+
+	cv->segcx = sift_mem_allocset_create(cv->cxt, "sift_col verify segment");
+	cv->scoped = has_scope_segments(cv->snap);
+	cv->hashes = cv->heapallindexed || cv->scoped;
+	keys_begin(cv);
+	if (cv->hashes)
+		cv->rows = rows_begin(cv);
+}
+
+static bool
+col_verify_extra(SiftCheck *ck, void *arg)
+{
+	ColVerify  *cv = arg;
+	bool		sound = sift_check_step(ck, SIFT_CHECK_WHOLE, step_part_bounds, cv);
+
+	if (sound) sound = sift_check_step(ck, SIFT_CHECK_WHOLE, step_duplicates, cv);
+	if (sound && cv->nscope > 0) sound = sift_check_step(ck, SIFT_CHECK_WHOLE, step_scope, cv);
+	return sound;
+}
+
+static void col_verify_cleanup(void *arg) { ColVerify *cv = arg; if (cv->keys) keys_end(cv); if (cv->rows) tuplesort_end(cv->rows); }
+
+static const SiftF1VerifyOps col_verify_ops = {
+	.tracker_name = "col_verify", .cxt_name = "sift_col verify",
+	.step_store = step_store, .after_store = col_verify_after_store,
+	.step_segment = step_segment, .step_totals = step_totals,
+	.step_extra = col_verify_extra, .step_heap = step_heap,
+	.cleanup = col_verify_cleanup, .seg_test_gate = 18,
+};
+
+static void
 col_verify(SiftCheck *ck, Relation index, bool heapallindexed)
 {
 	ColVerify  *cv = palloc0(sizeof(ColVerify));
-	MemoryContext old = CurrentMemoryContext;
-	Snapshot	snapshot = RegisterSnapshot(GetTransactionSnapshot());
-	bool		listed,
-				sound;
 
 	cv->owner = CurrentResourceOwner;
-	cv->snapshot = snapshot;
 	cv->index = index;
 	cv->heapallindexed = heapallindexed;
-	cv->cxt = AllocSetContextCreate(old, "sift_col verify", ALLOCSET_DEFAULT_SIZES);
-	MemoryContextSwitchTo(cv->cxt);
-	cv->segcx = AllocSetContextCreate(cv->cxt, "sift_col verify segment", ALLOCSET_DEFAULT_SIZES);
-	SiftMemTracker mt_col_verify;
-
-	sift_mem_init_sub(&mt_col_verify, "col_verify", cv->cxt, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
-	sift_errctx_push_diagnostic(&cv->errctx, RelationGetRelid(index));
-	/* the snapshot is registered before the directory is read, and kept: the segments of the copy stay readable while they are verified one at a time */
-	sound = listed = sift_check_step(ck, SIFT_CHECK_WHOLE, step_store, cv);
-	if (listed)
-	{
-		cv->scoped = has_scope_segments(cv->snap);
-		cv->hashes = heapallindexed || cv->scoped;
-		keys_begin(cv);
-		if (cv->hashes)
-			cv->rows = rows_begin(cv);
-	}
-	for (int i = 0; listed && i < cv->snap->nsegs; i++)
-	{
-		cv->seg = &cv->snap->segs[i];
-		sift_errctx_segment(&cv->errctx, cv->seg->gen);
-		sound &= sift_check_step(ck, cv->seg->gen, step_segment, cv);
-		SIFT_TEST_GATE(sift_test_check_gate, 18);
-		sift_mem_assert_within(&mt_col_verify);
-	}
-	sift_errctx_whole(&cv->errctx);
-	if (sound)
-		sound = sift_check_step(ck, SIFT_CHECK_WHOLE, step_totals, cv);
-	if (sound)
-		sound = sift_check_step(ck, SIFT_CHECK_WHOLE, step_part_bounds, cv);
-	if (sound)
-		sound = sift_check_step(ck, SIFT_CHECK_WHOLE, step_duplicates, cv);
-	if (sound && cv->nscope > 0)
-		sound = sift_check_step(ck, SIFT_CHECK_WHOLE, step_scope, cv);
-	if (sound && heapallindexed)
-		sound = sift_check_step(ck, SIFT_CHECK_WHOLE, step_heap, cv);
-	sift_mem_assert_within(&mt_col_verify);
-	sift_errctx_pop(&cv->errctx);
-	if (cv->keys)
-		keys_end(cv);
-	if (cv->rows)
-		tuplesort_end(cv->rows);
-	UnregisterSnapshot(snapshot);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cv->cxt);
+	sift_f1_verify_run(ck, index, heapallindexed, &col_verify_ops, cv,
+					   &cv->snap, &cv->seg, &cv->cxt, &cv->snapshot, &cv->errctx);
 }
 
 Datum

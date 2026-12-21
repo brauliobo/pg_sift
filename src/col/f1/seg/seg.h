@@ -165,7 +165,6 @@ extern Size sift_cseg_unit_bytes(const SiftColSegment *seg);	/* what its unit re
 
 /* The superblocks the immutable segments of the directory cover (an upper bound of their units) */
 extern uint64 sift_cseg_dir_units(const SiftDirSnapshot *dir);
-extern uint64 sift_cseg_dir_shared(const SiftDirSnapshot *dir, uint64 *listed);
 
 /* A scope segment holds the fact rows replicated once per scope key (col/scope/scope.h): the readers of the rows of the index never see it */
 static inline bool

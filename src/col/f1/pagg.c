@@ -173,6 +173,24 @@ float_net(double total, double e, uint32 left, double *out)
 	return true;
 }
 
+/* Subtract one measure row of x (at index xi) from h (at index hi), clearing bad[hm] when float_net cancels or sums are missing. */
+static bool
+subtract_meas_row(uint32 *const *h_nn, SiftCI128 *const *h_sum, double *const *h_sumf, uint32 hi, int hm,
+				  uint32 *const *x_nn, SiftCI128 *const *x_sum, double *const *x_sumf, uint32 xi, int xm,
+				  bool *bad)
+{
+	if (x_nn[xm][xi] > h_nn[hm][hi])
+		return false;
+	h_nn[hm][hi] -= x_nn[xm][xi];
+	if (h_sum[hm] && x_sum[xm])
+		h_sum[hm][hi] -= x_sum[xm][xi];
+	else if (h_sumf[hm] && x_sumf[xm])
+		bad[hm] = !float_net(h_sumf[hm][hi], x_sumf[xm][xi], h_nn[hm][hi], &h_sumf[hm][hi]);
+	else
+		bad[hm] = true;
+	return true;
+}
+
 /*
  * h minus the groups of x (the rows where the exception leaf is not NULL), found by key; min and max are gone, and so is a measure x lacks or whose float sum would
  * cancel (a query that reads it scans the unit, the others do not mind). false: x has a group h lacks
@@ -220,17 +238,9 @@ hist_subtract(SiftCHistDim *h, const SiftCHistDim *x)
 		{
 			int			hm = slot[m];
 
-			if (bad[hm])
-				continue;
-			if (x->nn[m][i] > h->nn[hm][at])
+			if (!bad[hm] && !subtract_meas_row(h->nn, h->sum, h->sumf, at, hm,
+											   x->nn, x->sum, x->sumf, i, m, bad))
 				return false;
-			h->nn[hm][at] -= x->nn[m][i];
-			if (h->sum[hm] && x->sum[m])
-				h->sum[hm][at] -= x->sum[m][i];
-			else if (h->sumf[hm] && x->sumf[m])
-				bad[hm] = !float_net(h->sumf[hm][at], x->sumf[m][i], h->nn[hm][at], &h->sumf[hm][at]);
-			else
-				bad[hm] = true;
 		}
 	}
 	h->minmax = false;
@@ -311,19 +321,9 @@ rollup_subtract(SiftCRollup *r, const SiftCRollup *x)
 		r->count[lo] -= x->count[i];
 		for (int m = 0; m < r->nmeas; m++)
 		{
-			const int	xm = slot[m];
-
-			if (bad[m])
-				continue;
-			if (x->nn[xm][i] > r->nn[m][lo])
+			if (!bad[m] && !subtract_meas_row(r->nn, r->sum, r->sumf, lo, m,
+											  x->nn, x->sum, x->sumf, i, slot[m], bad))
 				return false;
-			r->nn[m][lo] -= x->nn[xm][i];
-			if (r->sum[m] && x->sum[xm])
-				r->sum[m][lo] -= x->sum[xm][i];
-			else if (r->sumf[m] && x->sumf[xm])
-				bad[m] = !float_net(r->sumf[m][lo], x->sumf[xm][i], r->nn[m][lo], &r->sumf[m][lo]);
-			else
-				bad[m] = true;
 		}
 	}
 	drop_measures(&r->nmeas, r->meas, bad, r->nn, r->sum, r->sumf, r->min, r->max, r->minf, r->maxf);

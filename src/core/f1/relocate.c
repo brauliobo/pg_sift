@@ -419,41 +419,124 @@ shift_finish(Relation rel, SiftWriteTarget *wt, const SiftSegEntry *entry, PGIOA
  * sift_store_relocate, nothing extends the file, and the caller publishes the new entry and the released runs together (sift_wt_publish).
  * Returns the bytes copied, zero when no free run lies below a run of the segment, with nothing reserved.
  */
+typedef BlockNumber (*ShiftPickFn) (void *ctx, uint32 want, uint32 min_blocks, BlockNumber limit, uint32 *got);
+
+static BlockNumber
+shift_pick_free(void *ctx, uint32 want, uint32 min_blocks, BlockNumber limit, uint32 *got)
+{
+	FreeChain  *free = ctx;
+	int			best = relocation_pick(free, min_blocks, limit);
+	BlockNumber dst;
+
+	if (best < 0)
+		return InvalidBlockNumber;
+	*got = Min(want, Min(free->ext[best].nblocks, limit - free->ext[best].start));
+	dst = free->ext[best].start;
+	free->ext[best].start += *got;
+	free->ext[best].nblocks -= *got;
+	return dst;
+}
+
+static BlockNumber
+shift_pick_wt(void *ctx, uint32 want, uint32 min_blocks, BlockNumber limit, uint32 *got)
+{
+	return sift_wt_reserve_below((SiftWriteTarget *) ctx, want, min_blocks, limit, got);
+}
+
+static SiftSegHeaderData *
+load_shift_pieces(Relation rel, const SiftSegEntry *entry, BlockNumber min_end_excl,
+				  PGIOAlignedBlock *hdrcopy, ShiftPiece **piece_out, int *npiece_out)
+{
+	SiftSegHeaderData *h = (SiftSegHeaderData *) SiftPageGetData(hdrcopy->data);
+	Buffer		buf = read_locked(rel, entry->header_blk, BUFFER_LOCK_SHARE);
+	ShiftPiece *piece;
+	int			npiece = 0;
+
+	sift_store_check_page(rel, buf, SIFT_PT_SEGHEADER, entry->gen);
+	memcpy(hdrcopy->data, BufferGetPage(buf), BLCKSZ);
+	UnlockReleaseBuffer(buf);
+	if (h->nextents > SIFT_MAX_EXTENTS)
+		SIFT_DAMAGE_INDEX(rel, errmsg("index \"%s\": segment header block %u lists %u extents", RelationGetRelationName(rel), entry->header_blk, h->nextents));
+	piece = palloc((h->nextents + 1) * sizeof(ShiftPiece));
+	for (int i = 0; i < (int) h->nextents; i++)
+		if (h->extents[i].start + h->extents[i].nblocks > min_end_excl)
+			piece[npiece++] = (ShiftPiece) {h->extents[i], i};
+	if (h->live_npages > 0 && h->live_first + h->live_npages > min_end_excl)
+		piece[npiece++] = (ShiftPiece) {{h->live_first, h->live_npages}, -1};
+	qsort(piece, npiece, sizeof(ShiftPiece), cmp_piece_end_desc);
+	*piece_out = piece;
+	*npiece_out = npiece;
+	return h;
+}
+
+static void
+pack_shift_pieces(const SiftSegHeaderData *h, const ShiftPiece *piece, int npiece,
+				  BlockNumber keep_floor, uint64 maxblocks,
+				  ShiftPickFn pick_fn, void *pick_ctx,
+				  ShiftPart *part, int *nparts_out, int *ndata_out)
+{
+	uint64		moved = 0;
+	int			nparts = 0,
+				ndata = 0;
+
+	for (int p = 0; p < npiece && moved < maxblocks; p++)
+	{
+		const SiftExtent *run = &piece[p].run;
+		BlockNumber top = run->start + run->nblocks;
+		BlockNumber limit = keep_floor == InvalidBlockNumber ? run->start : keep_floor;
+		uint32		left = keep_floor == InvalidBlockNumber ? run->nblocks : top - Max(run->start, keep_floor);
+		uint32		got;
+
+		if (piece[p].ext < 0)
+		{
+			BlockNumber dst = left == run->nblocks && left <= maxblocks - moved ?
+				pick_fn(pick_ctx, left, left, limit, &got) : InvalidBlockNumber;
+
+			if (!BlockNumberIsValid(dst))
+				continue;
+			part[nparts++] = (ShiftPart) {{run->start, left}, dst, -1};
+			moved += left;
+			continue;
+		}
+		while (left > 0 && moved < maxblocks && h->nextents + ndata < SIFT_MAX_EXTENTS)
+		{
+			uint32		want = Min(left, maxblocks - moved);
+			BlockNumber dst = pick_fn(pick_ctx, want, Min(want, SPACE_MIN_RUN_BLOCKS), limit, &got);
+
+			if (!BlockNumberIsValid(dst))
+				break;
+			top -= got;
+			part[nparts++] = (ShiftPart) {{top, got}, dst, piece[p].ext};
+			left -= got;
+			moved += got;
+			ndata++;
+		}
+	}
+	*nparts_out = nparts;
+	*ndata_out = ndata;
+}
+
 uint64
 sift_store_shift(Relation rel, SiftWriteTarget *wt, const SiftSegEntry *entry, uint64 budget, SiftSegEntry *entry_new,
 				 SiftExtent **release, int *nrelease)
 {
 	PGIOAlignedBlock hdrcopy;
-	SiftSegHeaderData *h = (SiftSegHeaderData *) SiftPageGetData(hdrcopy.data);
-	Buffer		buf = read_locked(rel, entry->header_blk, BUFFER_LOCK_SHARE);
+	SiftSegHeaderData *h;
 	Buffer		metabuf;
 	FreeChain	free;
 	ShiftPiece *piece;
-	ShiftPart  *part;
-	uint64		moved = 0;
+	ShiftPart  *part = palloc((SIFT_MAX_EXTENTS + 2) * sizeof(ShiftPart));
 	uint64		maxblocks = budget / BLCKSZ > 0 ? budget / BLCKSZ - 1 : 0;	/* the header page is copied too */
-	int			npiece = 0;
-	int			nparts = 0;
-	int			ndata = 0;
+	int			npiece,
+				nparts = 0,
+				ndata = 0;
 	BlockNumber newhdr = InvalidBlockNumber;
 	int			hdrbest;
 	bool		hdrfirst = false;
 	uint32		given_back = 0;
-	uint64		gen = entry->gen;
 
 	Assert(space_exclusive);
-	sift_store_check_page(rel, buf, SIFT_PT_SEGHEADER, gen);
-	memcpy(hdrcopy.data, BufferGetPage(buf), BLCKSZ);
-	UnlockReleaseBuffer(buf);
-	if (h->nextents > SIFT_MAX_EXTENTS)
-		SIFT_DAMAGE_INDEX(rel, errmsg("index \"%s\": segment header block %u lists %u extents", RelationGetRelationName(rel), entry->header_blk, h->nextents));
-	piece = palloc((h->nextents + 1) * sizeof(ShiftPiece));
-	part = palloc((SIFT_MAX_EXTENTS + 2) * sizeof(ShiftPart));
-	for (int i = 0; i < (int) h->nextents; i++)
-		piece[npiece++] = (ShiftPiece) {h->extents[i], i};
-	if (h->live_npages > 0)
-		piece[npiece++] = (ShiftPiece) {{h->live_first, h->live_npages}, -1};
-	qsort(piece, npiece, sizeof(ShiftPiece), cmp_piece_end_desc);
+	h = load_shift_pieces(rel, entry, 0, &hdrcopy, &piece, &npiece);
 
 	metabuf = lock_meta(rel, BUFFER_LOCK_SHARE);
 	read_chain(rel, metabuf, &free, InvalidFullTransactionId);
@@ -470,42 +553,8 @@ sift_store_shift(Relation rel, SiftWriteTarget *wt, const SiftSegEntry *entry, u
 		free.ext[hdrbest].nblocks--;
 		hdrfirst = true;
 	}
-	for (int p = 0; p < npiece && moved < maxblocks; p++)
-	{
-		const SiftExtent *run = &piece[p].run;
-		BlockNumber top = run->start + run->nblocks;
-		uint32		left = run->nblocks;
-
-		if (piece[p].ext < 0)
-		{
-			int			best = left <= maxblocks - moved ? relocation_pick(&free, left, run->start) : -1;
-
-			if (best < 0)
-				continue;
-			part[nparts++] = (ShiftPart) {{run->start, left}, free.ext[best].start, -1};
-			free.ext[best].start += left;
-			free.ext[best].nblocks -= left;
-			moved += left;
-			continue;
-		}
-		while (left > 0 && moved < maxblocks && h->nextents + ndata < SIFT_MAX_EXTENTS)
-		{
-			uint32		want = Min(left, maxblocks - moved);
-			int			best = relocation_pick(&free, Min(want, SPACE_MIN_RUN_BLOCKS), run->start);
-			uint32		take;
-
-			if (best < 0)
-				break;
-			take = Min(want, Min(free.ext[best].nblocks, run->start - free.ext[best].start));
-			top -= take;
-			part[nparts++] = (ShiftPart) {{top, take}, free.ext[best].start, piece[p].ext};
-			free.ext[best].start += take;
-			free.ext[best].nblocks -= take;
-			left -= take;
-			moved += take;
-			ndata++;
-		}
-	}
+	pack_shift_pieces(h, piece, npiece, InvalidBlockNumber, maxblocks,
+					  shift_pick_free, &free, part, &nparts, &ndata);
 	if (!hdrfirst)
 	{
 		hdrbest = nparts > 0 ? relocation_pick(&free, 1, RelationGetNumberOfBlocks(rel)) : -1;
@@ -564,66 +613,24 @@ sift_store_shrink(Relation rel, SiftWriteTarget *wt, const SiftSegEntry *entry, 
 				  SiftExtent **release, int *nrelease)
 {
 	PGIOAlignedBlock hdrcopy;
-	SiftSegHeaderData *h = (SiftSegHeaderData *) SiftPageGetData(hdrcopy.data);
-	Buffer		buf = read_locked(rel, entry->header_blk, BUFFER_LOCK_SHARE);
+	SiftSegHeaderData *h;
 	ShiftPiece *piece;
-	ShiftPart  *part;
-	uint64		moved = 0;
+	ShiftPart  *part = palloc((SIFT_MAX_EXTENTS + 2) * sizeof(ShiftPart));
 	uint64		maxblocks = budget / BLCKSZ > 0 ? budget / BLCKSZ - 1 : 0;	/* the header page is copied too */
-	int			npiece = 0;
-	int			nparts = 0;
-	int			ndata = 0;
+	int			npiece,
+				nparts = 0,
+				ndata = 0;
 	uint32		got;
 	BlockNumber newhdr;
 
-	sift_store_check_page(rel, buf, SIFT_PT_SEGHEADER, entry->gen);
-	memcpy(hdrcopy.data, BufferGetPage(buf), BLCKSZ);
-	UnlockReleaseBuffer(buf);
-	if (h->nextents > SIFT_MAX_EXTENTS)
-		SIFT_DAMAGE_INDEX(rel, errmsg("index \"%s\": segment header block %u lists %u extents", RelationGetRelationName(rel), entry->header_blk, h->nextents));
-	piece = palloc((h->nextents + 1) * sizeof(ShiftPiece));
-	part = palloc((SIFT_MAX_EXTENTS + 2) * sizeof(ShiftPart));
-	for (int i = 0; i < (int) h->nextents; i++)
-		if (h->extents[i].start + h->extents[i].nblocks > keep)
-			piece[npiece++] = (ShiftPiece) {h->extents[i], i};
-	if (h->live_npages > 0 && h->live_first + h->live_npages > keep)
-		piece[npiece++] = (ShiftPiece) {{h->live_first, h->live_npages}, -1};
-	qsort(piece, npiece, sizeof(ShiftPiece), cmp_piece_end_desc);
+	h = load_shift_pieces(rel, entry, keep, &hdrcopy, &piece, &npiece);
 
 	/* the header first: the data runs would take the lowest free blocks and leave it none, as in sift_store_shift */
 	newhdr = npiece > 0 && maxblocks > 0 ? sift_wt_reserve_below(wt, 1, 1, keep, &got) : InvalidBlockNumber;
 	SIFT_TEST_GATE(sift_test_shrink_gate, 3);
-	for (int p = 0; BlockNumberIsValid(newhdr) && p < npiece && moved < maxblocks; p++)
-	{
-		const SiftExtent *run = &piece[p].run;
-		BlockNumber top = run->start + run->nblocks;
-		uint32		left = top - Max(run->start, keep);
-
-		if (piece[p].ext < 0)
-		{
-			BlockNumber dst = left == run->nblocks && left <= maxblocks - moved ?
-				sift_wt_reserve_below(wt, left, left, keep, &got) : InvalidBlockNumber;
-
-			if (!BlockNumberIsValid(dst))
-				continue;
-			part[nparts++] = (ShiftPart) {{run->start, left}, dst, -1};
-			moved += left;
-			continue;
-		}
-		while (left > 0 && moved < maxblocks && h->nextents + ndata < SIFT_MAX_EXTENTS)
-		{
-			uint32		want = Min(left, maxblocks - moved);
-			BlockNumber dst = sift_wt_reserve_below(wt, want, Min(want, SPACE_MIN_RUN_BLOCKS), keep, &got);
-
-			if (!BlockNumberIsValid(dst))
-				break;
-			top -= got;
-			part[nparts++] = (ShiftPart) {{top, got}, dst, piece[p].ext};
-			left -= got;
-			moved += got;
-			ndata++;
-		}
-	}
+	if (BlockNumberIsValid(newhdr))
+		pack_shift_pieces(h, piece, npiece, keep, maxblocks,
+						  shift_pick_wt, wt, part, &nparts, &ndata);
 	pfree(piece);
 	if (nparts == 0)
 	{

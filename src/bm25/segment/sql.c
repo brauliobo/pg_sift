@@ -524,12 +524,6 @@ verify_heap(Relation index, const SiftDirSnapshot *snap, Snapshot snapshot, uint
 	table_close(heap, AccessShareLock);
 }
 
-typedef struct SbRange
-{
-	uint32		lo,
-				hi;
-} SbRange;
-
 typedef struct SeenBlock
 {
 	uint32		block;
@@ -550,58 +544,13 @@ typedef struct Bm25Verify
 	uint64		ndocs,
 				sum_dl,
 				nelems;
-	SbRange    *shared;			/* the SBs that two or more immutable segments cover, ascending: the only ones that can break invariant I1 */
+	SiftSbRange *shared;		/* the SBs that two or more immutable segments cover, ascending: the only ones that can break invariant I1 */
 	int			nshared;
 	SeenBlock  *seen;			/* the live offsets of the shared SBs of the segments verified so far, by heap block */
 	size_t		seen_cap,
 				seen_used;
 	bool		seen_full;		/* the table outgrew its budget: the next segments are compared with the earlier ones pairwise */
 } Bm25Verify;
-
-typedef struct SbEdge
-{
-	uint32		sb;
-	int			delta;
-} SbEdge;
-
-static int
-cmp_edge(const void *a, const void *b)
-{
-	return SIFT_CMP3(((const SbEdge *) a)->sb, ((const SbEdge *) b)->sb);
-}
-
-/* The SBs covered by two or more immutable segments, as ascending ranges: a sweep of the segments' SB ranges */
-static SbRange *
-shared_ranges(const SiftDirSnapshot *snap, int *nout)
-{
-	SbEdge	   *edge = palloc((Size) Max(snap->nsegs, 1) * 2 * sizeof(SbEdge));
-	SbRange    *out = palloc((Size) Max(snap->nsegs, 1) * sizeof(SbRange));
-	int			ne = 0,
-				cover = 0;
-
-	*nout = 0;
-	for (int i = 0; i < snap->nsegs; i++)
-		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE)
-		{
-			edge[ne++] = (SbEdge) {snap->segs[i].sb_lo, 1};
-			edge[ne++] = (SbEdge) {snap->segs[i].sb_hi + 1, -1};
-		}
-	qsort(edge, ne, sizeof(SbEdge), cmp_edge);
-	for (int i = 0; i < ne;)
-	{
-		uint32		sb = edge[i].sb;
-		int			before = cover;
-
-		for (; i < ne && edge[i].sb == sb; i++)
-			cover += edge[i].delta;
-		if (before < 2 && cover >= 2)
-			out[(*nout)++].lo = sb;
-		else if (before >= 2 && cover < 2)
-			out[*nout - 1].hi = sb - 1;
-	}
-	pfree(edge);
-	return out;
-}
 
 static void
 step_store(void *arg)
@@ -612,7 +561,7 @@ step_store(void *arg)
 
 	sift_store_verify(bv->index);
 	bv->snap = sift_dir_read(bv->index);
-	bv->shared = shared_ranges(bv->snap, &bv->nshared);
+	sift_dir_shared_sbs(bv->snap, &bv->shared, &bv->nshared, NULL);
 	opts = sift_index_options(bv->index);
 	sift_analyzer_config_from_index(bv->index, &cfg);
 	if (bv->snap->meta.k1 != (float4) opts->k1 || bv->snap->meta.b != (float4) opts->b ||
@@ -784,42 +733,22 @@ step_heap(void *arg)
  * sift.verify(index, heapallindexed): store invariants, metapage totals and options, every immutable segment (sift_seg_walk with verify) and invariant
  * I1 between segments. ERRCODE_INDEX_CORRUPTED on the first violation of the raising form, a row for each segment (and for the totals and the heap) of sift.check.
  */
+static void bm25_verify_after_store(void *arg) { Bm25Verify *bv = arg; bv->walk = sift_mem_allocset_create(bv->cxt, "sift verify walk"); }
+
+static const SiftF1VerifyOps bm25_verify_ops = {
+	.tracker_name = "bm25_verify", .cxt_name = "sift verify",
+	.step_store = step_store, .after_store = bm25_verify_after_store,
+	.step_segment = step_segment, .step_totals = step_totals, .step_heap = step_heap,
+};
+
 static void
 bm25_verify(SiftCheck *ck, Relation index, bool heapallindexed)
 {
 	Bm25Verify *bv = palloc0(sizeof(Bm25Verify));
-	MemoryContext old = CurrentMemoryContext;
-	Snapshot	snapshot = RegisterSnapshot(GetTransactionSnapshot());
-	bool		listed,
-				sound;
 
 	bv->index = index;
-	bv->snapshot = snapshot;
-	bv->cxt = sift_mem_allocset_create(old, "sift verify");
-	bv->walk = sift_mem_allocset_create(bv->cxt, "sift verify walk");
-	MemoryContextSwitchTo(bv->cxt);
-	SiftMemTracker mt_bm25_verify;
-
-	sift_mem_init_sub(&mt_bm25_verify, "bm25_verify", bv->cxt, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
-	sift_errctx_push_diagnostic(&bv->errctx, RelationGetRelid(index));
-	/* registered before the directory is read, and kept: the segments of the copy stay readable while they are verified one at a time */
-	sound = listed = sift_check_step(ck, SIFT_CHECK_WHOLE, step_store, bv);
-	for (int i = 0; listed && i < bv->snap->nsegs; i++)
-	{
-		bv->seg = &bv->snap->segs[i];
-		sift_errctx_segment(&bv->errctx, bv->seg->gen);
-		sound &= sift_check_step(ck, bv->seg->gen, step_segment, bv);
-		sift_mem_assert_within(&mt_bm25_verify);
-	}
-	sift_errctx_whole(&bv->errctx);
-	if (sound)
-		sound = sift_check_step(ck, SIFT_CHECK_WHOLE, step_totals, bv);
-	if (sound && heapallindexed)
-		sift_check_step(ck, SIFT_CHECK_WHOLE, step_heap, bv);
-	sift_errctx_pop(&bv->errctx);
-	UnregisterSnapshot(snapshot);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(bv->cxt);
+	sift_f1_verify_run(ck, index, heapallindexed, &bm25_verify_ops, bv,
+					   &bv->snap, &bv->seg, &bv->cxt, &bv->snapshot, &bv->errctx);
 }
 
 /* A verify holds the maintenance lock: a role that only reads must not hold maintenance back, nor lock the index or learn whether it is ready; the right is checked again once the lock is held, as it may have gone while it waited */

@@ -19,6 +19,7 @@
 #include "utils/wait_event.h"
 
 #include "col/f1/build.h"
+#include "col/f1/build/int.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/parbuild.h"
@@ -104,6 +105,42 @@ sift_colp_collect(char *parts, int segcap, int nslots, int *nsegs)
 	return segs;
 }
 
+void
+sift_colp_gate_init(SiftColParGate *g)
+{
+	pg_atomic_init_u32(&g->ready, 0);
+	ConditionVariableInit(&g->readycv);
+	SpinLockInit(&g->mutex);
+	g->reltuples = 0;
+	g->indexed = 0;
+}
+
+void
+sift_colp_gate_open(SiftColParGate *g, Relation index)
+{
+	sift_colb_init_meta(index);
+	pg_atomic_write_membarrier_u32(&g->ready, 1);
+	ConditionVariableBroadcast(&g->readycv);
+}
+
+void
+sift_colp_gate_await(SiftColParGate *g)
+{
+	ConditionVariablePrepareToSleep(&g->readycv);
+	while (pg_atomic_read_membarrier_u32(&g->ready) == 0)
+		ConditionVariableSleep(&g->readycv, sift_wait_event(SIFT_WAIT_BUILD_GATE));
+	ConditionVariableCancelSleep();
+}
+
+void
+sift_colp_gate_add_counts(SiftColParGate *g, double reltuples, double indexed)
+{
+	SpinLockAcquire(&g->mutex);
+	g->reltuples += reltuples;
+	g->indexed += indexed;
+	SpinLockRelease(&g->mutex);
+}
+
 typedef struct ColShared
 {
 	SiftParCommon common;
@@ -115,28 +152,15 @@ typedef struct ColShared
 	int			nlaunched;		/* workers launched, set before ready */
 	BlockNumber gap;			/* the blocks reserved in front of the segments for the merge of the leader, gapn of them */
 	uint32		gapn;
-	pg_atomic_uint32 ready;		/* the metapage is written */
-	ConditionVariable readycv;
 	pg_atomic_uint32 next;		/* the next superblock nobody has claimed */
 	ColScanAcc	scan;			/* what the formula of the strings looked at, for the NOTICE of the leader */
-	slock_t		mutex;
-	double		reltuples;
-	double		indexed;
+	SiftColParGate gate;
 } ColShared;
 
 static SiftColPart *
 part_of(const ColShared *sh, char *parts, int slot)
 {
 	return sift_colp_part(parts, sh->segcap, slot);
-}
-
-static void
-add_counts(ColShared *sh, double reltuples, double indexed)
-{
-	SpinLockAcquire(&sh->mutex);
-	sh->reltuples += reltuples;
-	sh->indexed += indexed;
-	SpinLockRelease(&sh->mutex);
 }
 
 /*
@@ -170,7 +194,7 @@ participate(ColShared *sh, char *parts, int slot, Relation heap, Relation index,
 	}
 	PG_END_TRY();
 	sift_wt_finish(wt);
-	add_counts(sh, reltuples, sift_colb_rows(b));
+	sift_colp_gate_add_counts(&sh->gate, reltuples, sift_colb_rows(b));
 	sift_colb_free(b);
 }
 
@@ -178,7 +202,6 @@ participate(ColShared *sh, char *parts, int slot, Relation heap, Relation index,
 static void
 open_gate(ColShared *sh, Relation heap, Relation index, int nlaunched)
 {
-	sift_colb_init_meta(index);
 	sh->gapn = nlaunched > 0 ? sift_col_build_gap(heap, index) : 0;	/* the leader alone leaves no peers */
 #ifdef SIFT_TESTING
 	if (sift_test_col_gap_blocks >= 0)
@@ -189,17 +212,7 @@ open_gate(ColShared *sh, Relation heap, Relation index, int nlaunched)
 	sh->nlaunched = nlaunched;
 	sh->budget = sift_colb_budget(nlaunched + 1);	/* fewer participants than planned share the memory between fewer */
 	pg_atomic_write_u32(&sh->next, nlaunched + 1);
-	pg_atomic_write_membarrier_u32(&sh->ready, 1);
-	ConditionVariableBroadcast(&sh->readycv);
-}
-
-static void
-await_gate(ColShared *sh)
-{
-	ConditionVariablePrepareToSleep(&sh->readycv);
-	while (pg_atomic_read_membarrier_u32(&sh->ready) == 0)
-		ConditionVariableSleep(&sh->readycv, sift_wait_event(SIFT_WAIT_BUILD_GATE));
-	ConditionVariableCancelSleep();
+	sift_colp_gate_open(&sh->gate, index);
 }
 
 static void
@@ -210,11 +223,9 @@ init_shared(ColShared *sh, Relation index, IndexInfo *info, BlockNumber nblocks,
 		.budget = sift_colb_budget(nslots)};
 	sh->nsbs = ((uint64) sh->nblocks + SIFT_SB_PAGES - 1) >> SIFT_SB_SHIFT;
 	sh->segcap = sift_colb_segs_bound(index, sh->nsbs);
-	pg_atomic_init_u32(&sh->ready, 0);
+	sift_colp_gate_init(&sh->gate);
 	pg_atomic_init_u32(&sh->next, 0);
 	SpinLockInit(&sh->scan.mutex);
-	ConditionVariableInit(&sh->readycv);
-	SpinLockInit(&sh->mutex);
 }
 
 /*
@@ -392,8 +403,8 @@ sift_colp_build(Relation heap, Relation index, IndexInfo *info)
 #ifdef SIFT_TESTING
 	sift_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE);
 #endif
-	res->heap_tuples = sh->reltuples;
-	res->index_tuples = sh->indexed;
+	res->heap_tuples = sh->gate.reltuples;
+	res->index_tuples = sh->gate.indexed;
 #ifdef SIFT_TESTING
 	sift_test_col_workers = sh->nlaunched;
 #endif
@@ -415,7 +426,7 @@ sift_col_build_worker(dsm_segment *seg, shm_toc *toc)
 	SiftParWorker w;
 
 	sift_par_worker_begin(&w, toc);
-	await_gate(w.shared);
+	sift_colp_gate_await(&((ColShared *) w.shared)->gate);
 #ifdef SIFT_TESTING
 	sift_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN);	/* a test holds the advisory lock to find a worker that is still scanning */
 #endif

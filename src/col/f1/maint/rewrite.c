@@ -238,7 +238,7 @@ maint_rewrite_due(Relation index)
 	}
 	buffer_due = buffer_share_due(index, snap, rows);
 	covered = sift_cseg_dir_units(snap);
-	shared = sift_cseg_dir_shared(snap, &shared_listed);
+	shared = sift_dir_shared_sbs(snap, NULL, NULL, &shared_listed);
 	MemoryContextDelete(cx);
 	sift_dir_free(snap);
 	if (dirty > 0)

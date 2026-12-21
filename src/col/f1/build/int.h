@@ -7,6 +7,9 @@
 
 #ifdef SIFT_TESTING
 #endif
+#include "port/atomics.h"
+#include "storage/condition_variable.h"
+#include "storage/s_lock.h"
 #include "col/f1/build.h"
 #include "col/scope/scope.h"
 
@@ -213,6 +216,21 @@ extern uint64 colb_old_rows(const ColOld *o);
 extern BlockNumber colb_old_blocks(const ColOld *o);
 extern IndexBuildResult *colb_old_build(Relation heap, Relation index, ColOld *o);
 extern void colb_old_close(ColOld *o);
+
+/* Shared start gate and tuple counters for parallel F1 col builds (col/f1/build_par.c) */
+typedef struct SiftColParGate
+{
+	pg_atomic_uint32 ready;
+	ConditionVariable readycv;
+	slock_t		mutex;
+	double		reltuples;
+	double		indexed;
+} SiftColParGate;
+
+extern void sift_colp_gate_init(SiftColParGate *g);
+extern void sift_colp_gate_open(SiftColParGate *g, Relation index);
+extern void sift_colp_gate_await(SiftColParGate *g);
+extern void sift_colp_gate_add_counts(SiftColParGate *g, double reltuples, double indexed);
 
 extern BtCosts colb_btree_costs(Relation heap);
 extern double colb_seq_us(Relation rel);

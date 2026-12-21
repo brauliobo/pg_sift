@@ -346,6 +346,33 @@ extern int64 sift_store_shrink_above(const SiftShrinkLayout *l, BlockNumber keep
 /* Whether every block above keep moves below it, by the picks of sift_store_shrink and of the chain step (chain_spare more blocks when a chained page moves) */
 extern bool sift_store_shrink_fits(const SiftShrinkLayout *l, BlockNumber keep, uint32 chain_spare);
 
+typedef struct SiftSbRange
+{
+	uint32		lo, hi;
+} SiftSbRange;
+
+extern uint64 sift_dir_shared_sbs(const SiftDirSnapshot *snap, SiftSbRange **ranges_out, int *nranges_out, uint64 *listed_out);
+
+typedef struct SiftCheck SiftCheck;
+typedef struct SiftErrCtx SiftErrCtx;
+typedef struct SiftF1VerifyOps
+{
+	const char *tracker_name, *cxt_name;
+	void		(*step_store) (void *ctx);
+	void		(*after_store) (void *ctx);
+	void		(*step_segment) (void *ctx);
+	void		(*step_totals) (void *ctx);
+	bool		(*step_extra) (SiftCheck *ck, void *ctx);
+	void		(*step_heap) (void *ctx);
+	void		(*cleanup) (void *ctx);
+	int			seg_test_gate;
+} SiftF1VerifyOps;
+
+extern void sift_f1_verify_run(SiftCheck *ck, Relation index, bool heapallindexed,
+							   const SiftF1VerifyOps *ops, void *ctx,
+							   SiftDirSnapshot **snap_p, const SiftSegEntry **seg_p,
+							   MemoryContext *cxt_out, Snapshot *snap_out, SiftErrCtx *errctx);
+
 /*
  * One call for every run of blocks the directory and the free list account for, in the order of the walk: what it is ("segment extent", "segment header",
  * "liveness run", "write buffer header", "write buffer page", "free extent", "free list page", "metapage and directory"), the generation of its segment (0 for none),

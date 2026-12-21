@@ -36,13 +36,9 @@ typedef struct BtShared
 	int			nranges;
 	int			nbound;			/* the keys the ranges are cut at: range i is [bound[i - 1], bound[i]), the last but one has no end, the last holds the NULLs */
 	uint32		unit_base[MAX_RANGES + 1];
-	pg_atomic_uint32 ready;
-	ConditionVariable readycv;
 	pg_atomic_uint32 next;		/* the next range nobody has taken */
 	ColScanAcc	scan;
-	slock_t		mutex;
-	double		reltuples;
-	double		indexed;
+	SiftColParGate gate;
 	char		keys[FLEXIBLE_ARRAY_MEMBER];	/* the keys, datumSerialize'd */
 } BtShared;
 
@@ -123,29 +119,8 @@ participate(BtShared *sh, char *parts, int slot, Relation heap, Relation index, 
 	}
 	PG_END_TRY();
 	sift_wt_finish(wt);
-	SpinLockAcquire(&sh->mutex);
-	sh->reltuples += reltuples;
-	sh->indexed += sift_colb_rows(b);
-	SpinLockRelease(&sh->mutex);
+	sift_colp_gate_add_counts(&sh->gate, reltuples, sift_colb_rows(b));
 	sift_colb_free(b);
-}
-
-static void
-open_gate(BtShared *sh, Relation index, int nlaunched)
-{
-	sift_colb_init_meta(index);
-	sh->nlaunched = nlaunched;
-	pg_atomic_write_membarrier_u32(&sh->ready, 1);
-	ConditionVariableBroadcast(&sh->readycv);
-}
-
-static void
-await_gate(BtShared *sh)
-{
-	ConditionVariablePrepareToSleep(&sh->readycv);
-	while (pg_atomic_read_membarrier_u32(&sh->ready) == 0)
-		ConditionVariableSleep(&sh->readycv, sift_wait_event(SIFT_WAIT_BUILD_GATE));
-	ConditionVariableCancelSleep();
 }
 
 /* The index, or NULL when no worker could be launched or the btree gave too few keys to split at: nothing is written then and the caller builds alone */
@@ -181,16 +156,15 @@ colb_btree_build_par(Relation heap, Relation index, IndexInfo *info, const BtPla
 	sh = ldr->shared;
 	*sh = (BtShared) {.common = {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent}, .btree = plan->btree,
 		.budget = sift_colb_budget(nworkers + 1), .segcap = segcap, .nslots = nworkers + 1};
-	pg_atomic_init_u32(&sh->ready, 0);
+	sift_colp_gate_init(&sh->gate);
 	pg_atomic_init_u32(&sh->next, 0);
 	SpinLockInit(&sh->scan.mutex);
-	SpinLockInit(&sh->mutex);
-	ConditionVariableInit(&sh->readycv);
 	(void) init_ranges(sh, plan, att, pieces);
 	info->ii_BrokenHotChain = true;
 	if (!sift_par_launch(ldr, "sift_col", index, nworkers, NULL))
 		return NULL;
-	open_gate(sh, index, ldr->pcxt->nworkers_launched);
+	sh->nlaunched = ldr->pcxt->nworkers_launched;
+	sift_colp_gate_open(&sh->gate, index);
 	res = palloc0(sizeof(IndexBuildResult));
 	sift_build_heap_total(heap);
 	pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, SIFT_COL_PHASE_SCAN);
@@ -198,8 +172,8 @@ colb_btree_build_par(Relation heap, Relation index, IndexInfo *info, const BtPla
 	sift_par_wait(ldr);
 	sift_colb_scan_report(index, &sh->scan);
 	pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, SIFT_COL_PHASE_WRITE);
-	res->heap_tuples = sh->reltuples;
-	res->index_tuples = sh->indexed;
+	res->heap_tuples = sh->gate.reltuples;
+	res->index_tuples = sh->gate.indexed;
 #ifdef SIFT_TESTING
 	sift_test_col_workers = sh->nlaunched;
 #endif
@@ -217,7 +191,7 @@ sift_col_btree_worker(dsm_segment *seg, shm_toc *toc)
 	SiftParWorker w;
 
 	sift_par_worker_begin(&w, toc);
-	await_gate(w.shared);
+	sift_colp_gate_await(&((BtShared *) w.shared)->gate);
 	participate(w.shared, w.parts, ParallelWorkerNumber, w.heap, w.index, w.info, w.snapshot);
 	sift_par_worker_end(&w);
 }

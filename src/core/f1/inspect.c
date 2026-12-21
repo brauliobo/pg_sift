@@ -9,7 +9,9 @@
 
 #include "col/f1/seg/seg.h"
 #include "col/f1/wbuf.h"
+#include "core/check.h"
 #include "core/explain.h"
+#include "core/memtrack.h"
 #include "core/maint/int.h"
 #include "core/ops.h"
 #include "core/sql/inspect_ops.h"
@@ -401,3 +403,48 @@ const SiftInspectOps sift_f1_table_inspect_ops = {
 		[SIFT_API_TABLE] = "Format 1.x (fully supported; optional SELECT * FROM sift.upgrade_table(...) upgrades to Format 2.0)"
 	}
 };
+
+void
+sift_f1_verify_run(SiftCheck *ck, Relation index, bool heapallindexed,
+				   const SiftF1VerifyOps *ops, void *ctx,
+				   SiftDirSnapshot **snap_p, const SiftSegEntry **seg_p,
+				   MemoryContext *cxt_out, Snapshot *snap_out, SiftErrCtx *errctx)
+{
+	MemoryContext old = CurrentMemoryContext;
+	Snapshot	snapshot = RegisterSnapshot(GetTransactionSnapshot());
+	MemoryContext cxt = sift_mem_allocset_create(old, ops->cxt_name);
+	SiftMemTracker mt;
+	bool		listed, sound;
+
+	*cxt_out = cxt;
+	*snap_out = snapshot;
+	MemoryContextSwitchTo(cxt);
+	sift_mem_init_sub(&mt, ops->tracker_name, cxt, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
+	sift_errctx_push_diagnostic(errctx, RelationGetRelid(index));
+	sound = listed = sift_check_step(ck, SIFT_CHECK_WHOLE, ops->step_store, ctx);
+	if (listed && ops->after_store)
+		ops->after_store(ctx);
+	for (int i = 0; listed && i < (*snap_p)->nsegs; i++)
+	{
+		*seg_p = &(*snap_p)->segs[i];
+		sift_errctx_segment(errctx, (*seg_p)->gen);
+		sound &= sift_check_step(ck, (*seg_p)->gen, ops->step_segment, ctx);
+		if (ops->seg_test_gate)
+			SIFT_TEST_GATE(sift_test_check_gate, ops->seg_test_gate);
+		sift_mem_assert_within(&mt);
+	}
+	sift_errctx_whole(errctx);
+	if (sound)
+		sound = sift_check_step(ck, SIFT_CHECK_WHOLE, ops->step_totals, ctx);
+	if (sound && ops->step_extra)
+		sound = ops->step_extra(ck, ctx);
+	if (sound && heapallindexed)
+		sift_check_step(ck, SIFT_CHECK_WHOLE, ops->step_heap, ctx);
+	sift_mem_assert_within(&mt);
+	sift_errctx_pop(errctx);
+	if (ops->cleanup)
+		ops->cleanup(ctx);
+	UnregisterSnapshot(snapshot);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cxt);
+}
