@@ -797,8 +797,15 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		}
 		else if (gran.ncells > 0 && subtract)
 		{
-			SiftPreaggReads reads = {.meas = ~UINT32_C(0),.minmax = ~UINT32_C(0),.float_sum = ~UINT32_C(0),
-				.dist = pb->has_dist ? ~UINT32_C(0) : 0,.per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0};
+			bool		has_bin = false;
+			SiftPreaggReads reads;
+
+			for (int j = 0; j < ctx->plan->naggs; j++)
+				if (ctx->plan->agg[j].src == STWO_AGG_BIN_COUNT)
+					has_bin = true;
+			reads = sift_agg_preagg_reads_for_aggs(cd, ctx->outer_spec->agg, ctx->plan->naggs,
+														   pb->meas, pb->nn_meas, has_bin,
+														   pb->has_dist, (cd->flags & SIFT_PCUBE_PER_FACT) != 0);
 
 			if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
 				gran.ncells = 0;

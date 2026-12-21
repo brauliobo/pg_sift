@@ -195,28 +195,9 @@ try_bound_internal(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan
 		done = true;
 	else if (gran.ncells > 0 && need_live)
 	{
-		SiftPreaggReads reads = {.dist = pb->has_dist ? ~UINT32_C(0) : 0,.per_fact = pb->is_per_fact};
-
-		for (int j = 0; j < m->spec->naggs; j++)
-		{
-			const int	meas = pb->meas[j];
-			const SiftAggCall *a = &m->spec->agg[j];
-
-			if (meas >= 0 && meas < SIFT_PREAGG_MAX_MEAS)
-			{
-				const uint32 bit = UINT32_C(1) << meas;
-
-				reads.meas |= bit;
-				if (a->kind == SAGG_MIN || a->kind == SAGG_MAX || a->kind == SAGG_BOOL_OR || a->kind == SAGG_BOOL_AND)
-					reads.minmax |= bit;
-				if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_agg_class(a->arg.typid) == SAGG_C_F64)
-					reads.float_sum |= bit;
-			}
-		}
-		if (pb->nn_meas >= 0 && pb->nn_meas < SIFT_PREAGG_MAX_MEAS)
-			reads.meas |= UINT32_C(1) << pb->nn_meas;
-		if (pb->bcol >= 0 && cd->bin_meas > 0)
-			reads.meas |= UINT32_C(1) << (cd->bin_meas - 1);
+		SiftPreaggReads reads = sift_agg_preagg_reads_for_aggs(cd, m->spec->agg, m->spec->naggs,
+															   pb->meas, pb->nn_meas, pb->bcol >= 0,
+															   pb->has_dist, pb->is_per_fact);
 		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
 		{
 			(void) map_set_miss(miss_reason, miss_fixable, "col_delta_patch", true);

@@ -7,7 +7,9 @@
 #include <float.h>
 #include <math.h>
 
+#include "agg/datum.h"
 #include "col/api/schema.h"
+#include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/preagg/v2_compat.h"
 
@@ -276,6 +278,35 @@ sift_preagg_elem_cube_beats_raw(const SiftPreaggCubeDesc *cd, uint32 ncells,
 	if (ncells < 64 || elems <= 0.0)
 		return true;
 	return (double) ncells * sift_preagg_elem_cube_per_cell(cd, has_dist) < elems * SIFT_PREAGG_RAW_ELEM_WORK;
+}
+
+static inline SiftPreaggReads
+sift_agg_preagg_reads_for_aggs(const SiftPreaggCubeDesc *cd, const SiftAggCall *aggs, int naggs,
+							   const int *meas_idx, int nn_meas, bool has_bin, bool has_dist, bool per_fact)
+{
+	SiftPreaggReads reads = {.dist = has_dist ? ~UINT32_C(0) : 0,.per_fact = per_fact};
+
+	for (int j = 0; j < naggs; j++)
+	{
+		const int	meas = meas_idx[j];
+		const SiftAggCall *a = &aggs[j];
+
+		if (meas >= 0 && meas < SIFT_PREAGG_MAX_MEAS)
+		{
+			const uint32 bit = UINT32_C(1) << meas;
+
+			reads.meas |= bit;
+			if (a->kind == SAGG_MIN || a->kind == SAGG_MAX || a->kind == SAGG_BOOL_OR || a->kind == SAGG_BOOL_AND)
+				reads.minmax |= bit;
+			if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_agg_class(a->arg.typid) == SAGG_C_F64)
+				reads.float_sum |= bit;
+		}
+	}
+	if (nn_meas >= 0 && nn_meas < SIFT_PREAGG_MAX_MEAS)
+		reads.meas |= UINT32_C(1) << nn_meas;
+	if (has_bin && cd->bin_meas > 0)
+		reads.meas |= UINT32_C(1) << (cd->bin_meas - 1);
+	return reads;
 }
 
 #endif
