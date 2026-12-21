@@ -353,6 +353,7 @@ void
 sift_two_explain_arms(const TwoState *st, ExplainState *es)
 {
 	SiftAggExplainStats ex = {0};
+	uint32		star_passes = 0;
 
 	two_add_group_stats(st->group, &ex, true);
 	for (int i = 0; i < st->n_arm_groups; i++)
@@ -383,10 +384,13 @@ sift_two_explain_arms(const TwoState *st, ExplainState *es)
 		ex.grans_except_read += ist->stats.grans_except_read;
 		ex.grans_reread += ist->stats.grans_reread;
 		ex.sparse_decodes += ist->stats.sparse_decodes;
+		star_passes = Max(star_passes, ist->star_passes);
 		two_add_group_stats(ist->group, &ex, false);
 	}
 	if (es->format == EXPLAIN_FORMAT_TEXT)
 	{
+		if (star_passes > 1)
+			ExplainPropertyInteger("Lookup Passes", NULL, star_passes, es);
 		if (ex.spill_count > 0 || es->verbose)
 		{
 			StringInfoData buf;

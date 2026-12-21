@@ -260,9 +260,17 @@ exec_agg_scan(SiftAggState *st, Snapshot snap)
 							 st->sources != NULL && st->nsources == 1 && !spec->rows)
 			? sift_agg_two_dead_left_dim(spec->ext) : -1;
 
-		pass0 = defer >= 0
-			? sift_agg_star_open_deferred(st->star, st->sources != NULL ? st->nsources : 1, defer)
-			: sift_agg_star_open(st->star, 0, st->nsources);
+		if (st->star_preopened)
+		{
+			st->star_preopened = false;
+			pass0 = SSO_SCAN;
+		}
+		else
+		{
+			pass0 = defer >= 0
+				? sift_agg_star_open_deferred(st->star, st->sources != NULL ? st->nsources : 1, defer)
+				: sift_agg_star_open(st->star, 0, st->nsources);
+		}
 		if (pass0 == SSO_SCAN && sift_agg_star_one_pass(st->star))
 			sift_agg_scope_route_bind_star(st->spec, st->sources, st->nsources, st->star, snap, st->css.ss.ps.state->es_query_cxt);
 		else

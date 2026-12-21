@@ -56,8 +56,10 @@ sift_two_arm_star_open(SiftAggState *ist, const SiftTwoExtPlan *plan)
 	if (d >= 0 && !OidIsValid(plan->dead_lookup.plan.lookup_relid) &&
 		agg_lookup_skip_unsafe(list_nth(ist->css.custom_ps, d), x->dim[d].probed, NULL))
 		d = -1;
-	if (sift_agg_star_open_deferred(ist->star, ist->nsources, d) != SSO_SCAN ||
-		!sift_agg_star_one_pass(ist->star) ||
+	if (sift_agg_star_open_deferred(ist->star, ist->nsources, d) != SSO_SCAN)
+		return false;
+	ist->star_preopened = true;
+	if (!sift_agg_star_one_pass(ist->star) ||
 		!ist->sources[0].ops->jsonb->two_lookup_distinct_ok(ist->star, plan))
 		return false;
 	sift_agg_scope_route_bind_star(ist->spec, ist->sources, ist->nsources, ist->star,
@@ -69,7 +71,10 @@ void
 sift_two_arm_star_close(SiftAggState *ist)
 {
 	if (ist->star != NULL)
+	{
+		ist->star_preopened = false;
 		sift_agg_star_close(ist->star);
+	}
 }
 
 void
@@ -148,7 +153,14 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 			if (!stars_ok)
 			{
 				for (int i = n_opened - 1; i >= 0; i--)
-					sift_two_arm_star_close(ists[cohort[i]]);
+				{
+					const int	a = cohort[i];
+
+					sift_agg_scope_route_clear_star(ists[a]->spec, ists[a]->sources, ists[a]->nsources);
+					if (!ists[a]->star_preopened)
+						sift_two_arm_star_close(ists[a]);
+					shared_bailed = bms_add_member(shared_bailed, a);
+				}
 				continue;
 			}
 			if (fold_was_null)
