@@ -687,6 +687,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			{
 				sift_f2_trace_phase(&tr, "shrink");
 				shrink = sift_fsm_tail_shrink(rel, false);
+				if (shrink.standby_skipped)
+					sift_fsm_reclaim_maintenance(rel);
 			}
 		}
 		if (here && within)

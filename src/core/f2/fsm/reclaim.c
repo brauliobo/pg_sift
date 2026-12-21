@@ -152,7 +152,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 				meta_only = false,
 				slab_moved = false;
 	uint64		freed_before = 0;
-	const bool replayed = sift_fsm_payload_replayed(rel, BufferGetPage(c->buf0));
+	const bool replayed = sift_fsm_payload_replayed(rel, BufferGetPage(c->buf0), InvalidXLogRecPtr);
 	const BlockNumber file_end = mode == REPACK_PREVIEW ? RelationGetNumberOfBlocks(rel) : InvalidBlockNumber;
 
 	for (;;)
@@ -740,11 +740,21 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 		BlockNumber head = FSMM(root)->quarantine_head;
 		FullTransactionId lag = quarantine_lag(c, FSMM(root)->quarantine_blocks);
 
-		if (!BlockNumberIsValid(head) || !sift_fsm_payload_replayed(rel, BufferGetPage(c->buf0)) ||
-			!xid_matured(c, FSMV2(root)->quarantine_min_safexid, lag))
+		if (!BlockNumberIsValid(head) || !xid_matured(c, FSMV2(root)->quarantine_min_safexid, lag))
 		{
 			UnlockReleaseBuffer(rootbuf);
 			break;
+		}
+		{
+			Buffer		headbuf = sift_fsm_share_list_page(rel, head, SIFT_FSM_CLASS_QUEUE);
+			XLogRecPtr	head_lsn = PageGetLSN(BufferGetPage(headbuf));
+
+			UnlockReleaseBuffer(headbuf);
+			if (!sift_fsm_payload_replayed(rel, BufferGetPage(c->buf0), head_lsn))
+			{
+				UnlockReleaseBuffer(rootbuf);
+				break;
+			}
 		}
 		if (!promoted && fits_repack(root))
 			UnlockReleaseBuffer(rootbuf);

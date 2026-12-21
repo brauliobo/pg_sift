@@ -10,13 +10,15 @@
 #include "core/horizon.h"
 #include "core/shm/struct_epoch.h"
 
-/* Block 0 covers the P2 link even when a detached queue page has an older LSN. */
+/* Gate quarantine reclaim on the quarantine page's own LSN when known, else block 0. */
 bool
-sift_fsm_payload_replayed(Relation rel, Page meta)
+sift_fsm_payload_replayed(Relation rel, Page meta, XLogRecPtr qpage_lsn)
 {
+	XLogRecPtr	lsn = XLogRecPtrIsInvalid(qpage_lsn) ? PageGetLSN(meta) : qpage_lsn;
+
 	return !(SIFT_COL_META(meta)->common.compat_flags & SIFT_COMPAT_PACK_OWNERS) ||
 		!RelationNeedsWAL(rel) || rel->rd_createSubid != InvalidSubTransactionId ||
-		rel->rd_newRelfilelocatorSubid != InvalidSubTransactionId || PageGetLSN(meta) <= sift_standby_replay_floor();
+		rel->rd_newRelfilelocatorSubid != InvalidSubTransactionId || lsn <= sift_standby_replay_floor();
 }
 
 void
