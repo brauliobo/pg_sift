@@ -254,6 +254,7 @@ check_storage(void *arg)
 
 				if (!batch_dv)
 				{
+					ngranules = sift_derived_granule_span(r);
 					for (int j = i + 1; j < ledger.n && ledger.records[j].link.src_gen == r->link.src_gen; j++)
 					{
 						ngranules += sift_derived_granule_span(&ledger.records[j]);
