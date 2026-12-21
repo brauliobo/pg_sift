@@ -787,14 +787,6 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	if (p->elem_rel != NULL && !sift_agg_force && sift_agg_unnest_native_wins(p, cp->path.startup_cost))
 		return;
 	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * agg_rows;
-	if (OidIsValid(p->spec.derived_list_preagg) && p->spec.ext != NULL && p->spec.ext->unnest &&
-		!p->spec.rows && p->spec.topk == 0 && p->dead_dim_idx >= 0)
-	{
-		const double skip = 1.0 - p->spec.derived_list_uncovered_share;
-
-		extra_startup = Max(0.0, extra_startup - p->dead_dim_startup * skip);
-		extra_total = Max(0.0, extra_total - p->dead_dim_total * skip);
-	}
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
 		return;
