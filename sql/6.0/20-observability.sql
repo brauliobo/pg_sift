@@ -69,13 +69,13 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   coalesce((SELECT setting::int8 FROM pg_settings WHERE name = 'sift.derived_refresh_threshold'), 1000) AS refresh_threshold,
 			   coalesce((SELECT setting::float8 FROM pg_settings WHERE name = 'sift.derived_refresh_scale_factor'), 0.01) AS refresh_scale
 	), st AS MATERIALIZED (
-		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.state, s.format_major, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
+		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.state, s.format_major, s.format_note, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
 			   s.maint_failures, s.free_bytes, s.shrink_blocked_by, s.dead_pct, s.dead_rows, s.dirty_rows, s.live_rows, s.last_maint_at, s.l0_parts, s.l0_slabs, s.scopes, s.stale_scopes, s.maint_due,
 			   s.dirty_granules, s.derived_lag, (j.elem ? 'derived_lag') AS has_derived_lag,
 			   i.indisvalid AND i.indisready AS is_valid, h.relpages, h.relallvisible, w.error_code, w.last_error, w.next_retry,
 			   s.live_rows + s.dead_rows AS total_rows
 		FROM jsonb_array_elements(statuses) AS j(elem)
-		CROSS JOIN LATERAL jsonb_to_record(j.elem) AS s(relation oid, table_name oid, am text, state text, format_major int2, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
+		CROSS JOIN LATERAL jsonb_to_record(j.elem) AS s(relation oid, table_name oid, am text, state text, format_major int2, format_note text, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
 										 maint_failures int4, free_bytes int8, shrink_blocked_by text, dead_pct numeric, dead_rows int8, dirty_rows int8, live_rows int8, last_maint_at timestamptz,
 										 l0_parts int4, l0_slabs int4, scopes int2, stale_scopes int2, maint_due text, dirty_granules int8, derived_lag text)
 		LEFT JOIN pg_index i ON i.indexrelid = s.relation
@@ -109,6 +109,11 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		SELECT s.relation, 'warn', 'derived_stale', 'The derived index was built for a different base or definition and needs a refresh',
 			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
 		FROM st s WHERE s.state = 'stale'
+		UNION ALL
+		SELECT s.relation, 'error', 'derived_failing',
+			   coalesce(s.format_note, 'The derived index could not be read'),
+			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
+		FROM st s WHERE s.state = 'failing' AND s.maint_failures = 0
 		UNION ALL
 		SELECT s.relation, 'warn', 'derived_building_starved',
 			   'Asynchronous population has no maintenance workers',

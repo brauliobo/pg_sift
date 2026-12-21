@@ -13,6 +13,7 @@
 #include "postgres.h"
 
 #include "access/reloptions.h"
+#include "catalog/pg_am.h"
 #include "catalog/pg_class.h"
 #include "commands/defrem.h"
 #include "nodes/makefuncs.h"
@@ -23,6 +24,7 @@
 
 #include "col/am.h"
 #include "col/api/journal.h"
+#include "col/f2/lookup/decl.h"
 #include "col/names.h"
 #include "col/scope/scope.h"
 #include "core/catname.h"
@@ -34,7 +36,11 @@ typedef enum NamesMode
 	NAMES_COMPRESSION,			/* the name an entry gives a codec: 'auto; a=zstd:9', the older 'a:zstd' */
 	NAMES_SKETCHES,				/* the names inside the groups, not their parameters: 'kll(a, b(k=100)); hll(c)' */
 	NAMES_PREAGG,				/* the names inside the clauses: 'cube(a: m); rollup(items[].kind); calendar(ts)' */
-	NAMES_HEADS					/* the head of each entry: 'doc.k int4, +tags[] int4', 'items[].kind, tags#1', 'a: bloom', 'a desc nulls first' */
+	NAMES_HEADS,				/* the head of each entry: 'doc.k int4, +tags[] int4', 'items[].kind, tags#1', 'a: bloom', 'a desc nulls first' */
+	NAMES_CONNECT,				/* connect = 'fk -> parent(pk)' */
+	NAMES_SCOPE,				/* scope = 'name: fk -> rel(a, b) [| joined via via] ...' */
+	NAMES_PAIRS,				/* sift_scope pairs = 'rel(a, b) [| joined via via]' */
+	NAMES_LIST_LOOKUP			/* list_lookup = '[path:]fk -> rel0(pk, attr) | rel1(attr, k=raw) -> (out) [where ...] [bypass ...]' */
 } NamesMode;
 
 static const struct
@@ -42,12 +48,21 @@ static const struct
 	const char *option;
 	NamesMode	mode;
 	bool		auto_prefix;	/* 'auto: ' may open the list of heads */
-}			list_options[] = {
-	{"key_cut", NAMES_PLAIN}, {"key_columns", NAMES_PLAIN}, {"rollup_columns", NAMES_PLAIN}, {"rollup_dims", NAMES_PLAIN}, {"calendar_columns", NAMES_PLAIN},
-	{"count_columns", NAMES_PLAIN}, {"point_columns", NAMES_PLAIN}, {"point_tid_columns", NAMES_PLAIN}, {"order_columns", NAMES_PLAIN}, {"order_array_columns", NAMES_PLAIN},
-	{"order_array_group", NAMES_PLAIN}, {"key_order", NAMES_HEADS, true}, {"hll_columns", NAMES_PLAIN}, {"sketches", NAMES_SKETCHES}, {"return_columns", NAMES_PLAIN},
-	{"track_changes", NAMES_PLAIN}, {"preagg", NAMES_PREAGG}, {"order_layout", NAMES_LAYOUT}, {"compression", NAMES_COMPRESSION}, {"paths", NAMES_HEADS, true},
-	{"rollup_leaves", NAMES_HEADS}, {"rollup", NAMES_HEADS}, {"buckets", NAMES_HEADS}, {"skip_index", NAMES_HEADS}
+	const char *am;				/* NULL: any sift AM */
+}			option_refs[] = {
+	{"key_cut", NAMES_PLAIN, false, NULL}, {"key_columns", NAMES_PLAIN, false, NULL}, {"rollup_columns", NAMES_PLAIN, false, NULL}, {"rollup_dims", NAMES_PLAIN, false, NULL},
+	{"calendar_columns", NAMES_PLAIN, false, NULL}, {"count_columns", NAMES_PLAIN, false, NULL}, {"point_columns", NAMES_PLAIN, false, NULL}, {"point_tid_columns", NAMES_PLAIN, false, NULL},
+	{"order_columns", NAMES_PLAIN, false, NULL}, {"order_array_columns", NAMES_PLAIN, false, NULL}, {"order_array_group", NAMES_PLAIN, false, NULL}, {"key_order", NAMES_HEADS, true, NULL},
+	{"hll_columns", NAMES_PLAIN, false, NULL}, {"sketches", NAMES_SKETCHES, false, NULL}, {"return_columns", NAMES_PLAIN, false, NULL}, {"track_changes", NAMES_PLAIN, false, NULL},
+	{"preagg", NAMES_PREAGG, false, NULL}, {"order_layout", NAMES_LAYOUT, false, NULL}, {"compression", NAMES_COMPRESSION, false, NULL}, {"paths", NAMES_HEADS, true, NULL},
+	{"rollup_leaves", NAMES_HEADS, false, NULL}, {"rollup", NAMES_HEADS, false, NULL}, {"buckets", NAMES_HEADS, false, NULL}, {"skip_index", NAMES_HEADS, false, NULL},
+	{"connect", NAMES_CONNECT, false, NULL}, {"scope", NAMES_SCOPE, false, NULL},
+	{"pairs", NAMES_PAIRS, false, "sift_scope"},
+	{"list_lookup", NAMES_LIST_LOOKUP, false, NULL},
+	{"unnest", NAMES_HEADS, false, "sift_preagg"},
+	{"measures", NAMES_HEADS, true, "sift_scope"},
+	{"dims", NAMES_HEADS, true, "sift_scope"},
+	{"ring_cols", NAMES_HEADS, true, "sift_scope"}
 };
 
 /* Words of the lists that are not a column's name, unless in double quotes */
@@ -157,6 +172,8 @@ names_column(NamesMode mode, bool auto_prefix, const char *text, const NameTok *
 			return depth > 0;
 		case NAMES_HEADS:
 			return entry && depth == 0 && !(is_word(t) && *next == '\0') && !(auto_prefix && is_auto_prefix(t));
+		default:
+			return false;
 	}
 	return false;
 }
@@ -211,12 +228,29 @@ rewrite_names(const char *text, NamesMode mode, bool auto_prefix, const char *fr
 	return changed ? out.data : NULL;
 }
 
+static bool
+is_list_mode(NamesMode mode)
+{
+	return mode <= NAMES_HEADS;
+}
+
+static int
+find_option_ref(const char *option, const char *amname)
+{
+	for (int i = 0; i < lengthof(option_refs); i++)
+		if (strcmp(option_refs[i].option, option) == 0 &&
+			(option_refs[i].am == NULL || (amname != NULL && strcmp(option_refs[i].am, amname) == 0)))
+			return i;
+	return -1;
+}
+
 char *
 sift_names_list_option(const char *option, const char *text, const char *from, const char *to)
 {
-	for (int i = 0; i < lengthof(list_options); i++)
-		if (strcmp(list_options[i].option, option) == 0)
-			return rewrite_names(text, list_options[i].mode, list_options[i].auto_prefix, from, to);
+	int			idx = find_option_ref(option, NULL);
+
+	if (idx >= 0 && is_list_mode(option_refs[idx].mode))
+		return rewrite_names(text, option_refs[idx].mode, option_refs[idx].auto_prefix, from, to);
 	return NULL;
 }
 
@@ -399,10 +433,133 @@ scope_text(const char *text, Oid host, const SiftNameChange *c)
 	return changed ? out.data : NULL;
 }
 
+static char *
+pairs_text(const char *text, Oid host, const SiftNameChange *c)
+{
+	const char *err = NULL;
+	SiftScopeSpecs *all = sift_scope_parse(psprintf("_scope: member -> %s", text), &err);
+	StringInfoData out;
+	SiftScopeSpec *s;
+	bool		changed = false;
+
+	if (all == NULL || all->n != 1)
+		return NULL;
+	s = all->s[0];
+	changed |= follow_scope_rel(c, host, &s->rel);
+	if (s->joined != NULL)
+	{
+		changed |= follow_scope_rel(c, host, s->joined);
+		changed |= follow_scope_rel(c, host, s->via);
+	}
+	if (!changed)
+		return NULL;
+	initStringInfo(&out);
+	put_scope_rel(&out, &s->rel);
+	if (s->joined != NULL)
+	{
+		appendStringInfoString(&out, " | ");
+		put_scope_rel(&out, s->joined);
+		appendStringInfoString(&out, " via ");
+		put_scope_rel(&out, s->via);
+	}
+	return out.data;
+}
+
+static char *
+list_lookup_text(const char *text, Oid host, const SiftNameChange *c)
+{
+	SiftListLookupDecl *d = sift_list_lookup_parse(text, "");
+	bool		has_list_prefix = d->list_path[0] != '\0';
+	char	  **cols0[] = {&d->entity_pk, &d->entity_attr};
+	char	  **cols1[5];
+	int			n1 = 0;
+	bool		changed = false;
+	StringInfoData out;
+
+	if (has_list_prefix && c->kind == SIFT_NAME_COLUMN && host == c->relid)
+	{
+		char	   *lp = rewrite_names(d->list_path, NAMES_HEADS, false, c->from, c->to);
+
+		if (lp != NULL)
+		{
+			d->list_path = lp;
+			changed = true;
+		}
+	}
+	changed |= follow_host(c, host, &d->fk);
+	changed |= follow_ref(c, host, &d->schema[0], &d->relation[0], cols0, 2, NULL);
+	cols1[n1++] = &d->lk_attr;
+	for (int i = 0; i < 2; i++)
+		if (d->key[i] != NULL)
+			cols1[n1++] = &d->key[i];
+	for (int i = 0; i < 2; i++)
+		if (d->out[i] != NULL)
+			cols1[n1++] = &d->out[i];
+	changed |= follow_ref(c, host, &d->schema[1], &d->relation[1], cols1, n1, NULL);
+	if (d->where != NULL && c->kind == SIFT_NAME_COLUMN &&
+		sift_conn_relation_oid(host, d->schema[1], d->relation[1], NoLock, true) == c->relid)
+	{
+		char	   *w = sift_names_rewrite_expr(d->where, c->from, c->to);
+
+		if (strcmp(w, d->where) != 0)
+		{
+			d->where = w;
+			changed = true;
+		}
+	}
+	if (!changed)
+		return NULL;
+	initStringInfo(&out);
+	if (has_list_prefix)
+		appendStringInfo(&out, "%s:", d->list_path);
+	appendStringInfo(&out, "%s -> ", quote_identifier(d->fk));
+	if (d->schema[0] != NULL)
+		appendStringInfo(&out, "%s.", quote_identifier(d->schema[0]));
+	appendStringInfo(&out, "%s(%s, %s) | ",
+					 quote_identifier(d->relation[0]), quote_identifier(d->entity_pk), quote_identifier(d->entity_attr));
+	if (d->schema[1] != NULL)
+		appendStringInfo(&out, "%s.", quote_identifier(d->schema[1]));
+	appendStringInfo(&out, "%s(%s", quote_identifier(d->relation[1]), quote_identifier(d->lk_attr));
+	for (int i = 0; i < 2; i++)
+		if (d->key[i] != NULL)
+			appendStringInfo(&out, ", %s=%s", quote_identifier(d->key[i]), quote_identifier(d->raw[i]));
+	appendStringInfo(&out, ") -> (%s", quote_identifier(d->out[0]));
+	if (d->out[1] != NULL)
+		appendStringInfo(&out, ", %s", quote_identifier(d->out[1]));
+	appendStringInfoChar(&out, ')');
+	if (d->where != NULL)
+		appendStringInfo(&out, " where %s", d->where);
+	if (d->bypass != NULL)
+		appendStringInfo(&out, " bypass %s", quote_identifier(d->bypass));
+	return out.data;
+}
+
+static char *
+rewrite_option_ref(int idx, const char *text, Oid host, const SiftNameChange *c)
+{
+	switch (option_refs[idx].mode)
+	{
+		case NAMES_CONNECT:
+			return connect_text(text, host, c);
+		case NAMES_SCOPE:
+			return scope_text(text, host, c);
+		case NAMES_PAIRS:
+			return pairs_text(text, host, c);
+		case NAMES_LIST_LOOKUP:
+			return list_lookup_text(text, host, c);
+		default:
+			if (c->kind == SIFT_NAME_COLUMN && host == c->relid)
+				return rewrite_names(text, option_refs[idx].mode, option_refs[idx].auto_prefix, c->from, c->to);
+			return NULL;
+	}
+}
+
 char *
 sift_names_renamed_option(const char *name, const char *text, Oid host, const SiftNameChange *c)
 {
-	return strcmp(name, "connect") == 0 ? connect_text(text, host, c) : strcmp(name, "scope") == 0 ? scope_text(text, host, c) : NULL;
+	int			idx = find_option_ref(name, NULL);
+
+	return idx >= 0 && !is_list_mode(option_refs[idx].mode) ? rewrite_option_ref(idx, text, host, c) : NULL;
 }
 
 bool
@@ -417,10 +574,18 @@ List *
 sift_names_renamed_options(Relation index, const SiftNameChange *c)
 {
 	Oid			host = index->rd_index->indrelid;
+	char	   *amname = NULL;
+	HeapTuple	amtp = SearchSysCache1(AMOID, ObjectIdGetDatum(index->rd_rel->relam));
 	HeapTuple	tp = SearchSysCache1(RELOID, ObjectIdGetDatum(RelationGetRelid(index)));
 	bool		isnull;
 	Datum		d;
 	List	   *out = NIL;
+
+	if (HeapTupleIsValid(amtp))
+	{
+		amname = pstrdup(NameStr(((Form_pg_am) GETSTRUCT(amtp))->amname));
+		ReleaseSysCache(amtp);
+	}
 
 	if (!HeapTupleIsValid(tp))
 		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE), errmsg("relation with OID %u does not exist", RelationGetRelid(index))));
@@ -428,16 +593,15 @@ sift_names_renamed_options(Relation index, const SiftNameChange *c)
 	if (!isnull)
 		foreach_node(DefElem, opt, untransformRelOptions(d))
 		{
-			char	   *text = NULL;
+			int			idx;
+			char	   *text;
 
 			if (opt->arg == NULL)
 				continue;
-			if (strcmp(opt->defname, "connect") == 0)
-				text = connect_text(defGetString(opt), host, c);
-			else if (strcmp(opt->defname, "scope") == 0)
-				text = scope_text(defGetString(opt), host, c);
-			else if (c->kind == SIFT_NAME_COLUMN && host == c->relid)
-				text = sift_names_list_option(opt->defname, defGetString(opt), c->from, c->to);
+			idx = find_option_ref(opt->defname, amname);
+			if (idx < 0)
+				continue;
+			text = rewrite_option_ref(idx, defGetString(opt), host, c);
 			if (text != NULL)
 				out = lappend(out, makeDefElem(pstrdup(opt->defname), (Node *) makeString(text), -1));
 		}

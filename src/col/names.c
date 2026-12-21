@@ -23,6 +23,7 @@
 #include "catalog/index.h"
 #include "catalog/indexing.h"
 #include "catalog/namespace.h"
+#include "catalog/pg_am.h"
 #include "catalog/pg_attribute.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_inherits.h"
@@ -162,12 +163,37 @@ follow_column(Oid heapoid, AttrNumber attno, const SiftNameChange *c)
 
 	foreach_oid(indexoid, RelationGetIndexList(heap))
 	{
+		Oid			am = get_rel_relam(indexoid);
 		HeapTuple	tp;
 		Form_pg_index ix;
 		List	   *positions = NIL;
+		char	   *amname = NULL;
 
-		if (get_rel_relam(indexoid) != colam)
+		if (am != colam)
+		{
+			HeapTuple	amtp = SearchSysCache1(AMOID, ObjectIdGetDatum(am));
+
+			if (HeapTupleIsValid(amtp))
+			{
+				amname = pstrdup(NameStr(((Form_pg_am) GETSTRUCT(amtp))->amname));
+				ReleaseSysCache(amtp);
+			}
+			if (amname == NULL ||
+				(strcmp(amname, "sift_scope") != 0 &&
+				 strcmp(amname, "sift_preagg") != 0 &&
+				 strcmp(amname, "sift_proj") != 0))
+				continue;
+		}
+		if (am != colam)
+		{
+			Relation	index = index_open(indexoid, ShareUpdateExclusiveLock);
+			List	   *renamed = sift_names_renamed_options(index, c);
+
+			if (renamed != NIL)
+				sift_col_set_options(index, renamed);
+			index_close(index, NoLock);
 			continue;
+		}
 		tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(indexoid));
 		SIFT_INVARIANT(HeapTupleIsValid(tp), "sift: cache lookup failed for index %u", indexoid);
 		ix = (Form_pg_index) GETSTRUCT(tp);
@@ -181,14 +207,16 @@ follow_column(Oid heapoid, AttrNumber attno, const SiftNameChange *c)
 	table_close(heap, NoLock);
 }
 
-/* The sift_col indexes with an option connect or scope: they name other tables, and their columns, as text */
+/* The sift indexes with an option that names other tables and their columns as text */
 static List *
 referring_indexes(void)
 {
 	List	   *out = NIL;
 
-	SIFT_INVARIANT(SPI_execute("SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_am a ON a.oid = c.relam AND a.amname = 'sift_col' WHERE c.relkind IN ('i', 'I') AND "
-							   "EXISTS (SELECT 1 FROM unnest(c.reloptions) o WHERE o ~ '^(connect|scope)=') ORDER BY c.oid", true, 0) == SPI_OK_SELECT,
+	SIFT_INVARIANT(SPI_execute("SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_am a ON a.oid = c.relam "
+							   "AND a.amname IN ('sift_col', 'sift_scope', 'sift_preagg', 'sift_proj') "
+							   "WHERE c.relkind IN ('i', 'I') AND "
+							   "EXISTS (SELECT 1 FROM unnest(c.reloptions) o WHERE o ~ '^(connect|scope|pairs|list_lookup)=') ORDER BY c.oid", true, 0) == SPI_OK_SELECT,
 				   "sift: referring indexes failed");
 	for (uint64 i = 0; i < SPI_processed; i++)
 	{
@@ -542,6 +570,12 @@ rewrite_expr(const char *text, const char *from, const char *to)
 	}
 	appendStringInfoString(&out, sql + at);
 	return out.data + sizeof(prefix) - 1;
+}
+
+char *
+sift_names_rewrite_expr(const char *text, const char *from, const char *to)
+{
+	return rewrite_expr(text, from, to);
 }
 
 PG_FUNCTION_INFO_V1(sift_names_expr);
