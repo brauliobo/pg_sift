@@ -1559,8 +1559,7 @@ col/f2/agg/two_preagg_shared_run.c	allocate*14 callback loop*19	sift_agg_unnest_
 col/f2/agg/two_preagg_shared_run.c	allocate*5 loop*4	cov_add
 col/f2/agg/two_preagg_shared_run.c	callback loop*2	shared_try_granule
 col/f2/agg/two_preagg_shared_run.c	loop	shared_disable_deferred shared_probe_cohort
-col/f2/agg/two_preagg_shared_run.c	loop*2	shared_try_whole_part
-col/f2/agg/two_preagg_shared_run.c	loop*4	shared_probe_granule_cb
+col/f2/agg/two_preagg_shared_run.c	loop*2	shared_bail_paired shared_probe_granule_cb shared_try_whole_part
 col/f2/agg/two_preagg_spine.c	allocate loop*8	two_preagg_spine_init
 col/f2/agg/two_preagg_spine.c	allocate*2	two_preagg_scratch_vec
 col/f2/agg/two_preagg_spine.c	allocate*2 loop*3	two_preagg_probe_spine_cached
@@ -2433,7 +2432,7 @@ col/f2/derived/eval.c	loop	row_datum sift_derived_predicate_pass
 col/f2/derived/idle_tail.c	allocate loop	sift_derived_tail_take_extents
 col/f2/derived/idle_tail.c	allocate loop*3	relocate_tail_batch
 col/f2/derived/idle_tail.c	allocate*3 loop*5	sift_derived_move_idle_tail
-col/f2/derived/idle_tail.c	loop	batch_meta_need filter_tail_parts sift_derived_part_hi_block sift_derived_part_touches_tail
+col/f2/derived/idle_tail.c	loop	batch_meta_need filter_tail_parts rehome_tail_meta_slabs sift_derived_part_hi_block sift_derived_part_touches_tail
 col/f2/derived/idle_tail.c	loop*3 read	live_tail_part
 col/f2/derived/inspect.c		derived_dirty_summary sift_derived_status
 col/f2/derived/inspect.c	loop	base_has_col_delta derived_status_read_cb sift_derived_inspect_parts sift_derived_ledger_gens
@@ -2945,7 +2944,7 @@ col/f2/preagg/merge.c	loop*4	merge_distinct
 col/f2/preagg/merge_index.c	allocate loop*4	sift_preagg_global_merge
 col/f2/preagg/merge_index.c	allocate*2 loop*2	union_dictionary
 col/f2/preagg/merge_index.c	allocate*3 loop*6	extend_dicts_with_corrs
-col/f2/preagg/merge_index.c	allocate*4 loop*4	merge_opened_parts_ex
+col/f2/preagg/merge_index.c	allocate*5 loop*5	merge_opened_parts_ex
 col/f2/preagg/merge_index.c	callback	remap_code
 col/f2/preagg/merge_index.c	loop*3	fallback_corr_run
 col/f2/preagg/merge_lookup.c	allocate loop*4	sift_merge_lineage_gmap
@@ -2981,18 +2980,18 @@ col/f2/preagg/v2.c	allocate*2 loop*2	sift_preagg_v2_begin
 col/f2/preagg/v2.c	allocate*3 loop	sift_preagg_stream_begin
 col/f2/preagg/v2.c	allocate*6	granule_group_init
 col/f2/preagg/v2.c	loop	cube_emit elem_group_leaf fact_rollup groups_canonical rollup_kept sift_preagg_v2_cube_granule stream_fits stream_open_run
-col/f2/preagg/v2.c	loop*2	cols_exact cube_begin cube_exact flush_row_facts stream_section
-col/f2/preagg/v2.c	loop*3	fold_rows tags_exact
+col/f2/preagg/v2.c	loop*2	cols_exact cube_begin cube_exact flush_row_facts
+col/f2/preagg/v2.c	loop*3	fold_rows stream_section tags_exact
 col/f2/preagg/v2.c	loop*4	fold_row
 col/f2/preagg/v2.c	loop*5	put_group
-col/f2/preagg/v2.c	loop*6	sift_preagg_stream_add
+col/f2/preagg/v2.c	loop*7	sift_preagg_stream_add
 col/f2/preagg/v2.h	loop	sift_pag_enum_hash
 col/f2/preagg/v2_add.c	allocate loop	remap_cube
 col/f2/preagg/v2_add.c	allocate*2 loop*2	sift_preagg_v2_grow
 col/f2/preagg/v2_add.c	loop	remap_granule sift_preagg_v2_skip_granule
 col/f2/preagg/v2_add.c	loop*2	sift_preagg_v2_remap_images
 col/f2/preagg/v2_add.c	loop*3	remap_cell
-col/f2/preagg/v2_add.c	loop*7	sift_preagg_v2_add_selected
+col/f2/preagg/v2_add.c	loop*8	sift_preagg_v2_add_selected
 col/f2/preagg/v2_compact.h	allocate loop	sift_preagg_gran_unpack
 col/f2/preagg/v2_compact.h	loop	sift_pag_bins_nonzero sift_pag_pack_cube_granules sift_pag_unpack_bins sift_pag_unpack_fact_body sift_pag_unpack_meas_list sift_pag_unpack_sketch_body sift_preagg_gran_pack sift_preagg_gran_unpack_into
 col/f2/preagg/v2_compact.h	loop*2	sift_pag_fact_flags sift_pag_pack_bins sift_pag_pack_fact_body
@@ -3994,8 +3993,8 @@ col/granule/part/write.c	loop*5	sift_granule_summarize
 col/granule/part/write_stream.c	allocate	sift_part_rows_writer_open
 col/granule/part/write_stream.c	allocate loop*2	stream_init
 col/granule/part/write_stream.c	allocate loop*3	sift_part_rows_writer_append
-col/granule/part/write_stream.c	allocate*10 loop	stream_grow
 col/granule/part/write_stream.c	allocate*2 loop*8	sift_part_rows_writer_finish
+col/granule/part/write_stream.c	loop	stream_grow
 col/granule/point_decode.c	loop*2	sift_granule_point_str_codes sift_granule_point_strs
 col/granule/promo.c	loop	check_texts digits promo_num64 put_digits sift_chunk_put_promo sift_promo_zone
 col/granule/promo.c	loop*2	format_value
@@ -4068,8 +4067,8 @@ col/like/simd.c	loop*3	twoway_mismatch
 col/like/simd.c	loop*4	sift_like_dict sift_like_parse
 col/like/x86.c	loop	find_sse2
 col/like/x86.c	loop*2	sift_like_find_avx2 sift_like_fold_ascii_avx2 sift_like_has_high_avx2
-col/names.c	allocate loop	follow_table_options
-col/names.c	loop	command_objects follow_column referring_indexes rewrite_expr
+col/names.c	allocate loop	follow_column follow_table_options
+col/names.c	loop	command_objects referring_indexes rewrite_expr
 col/names.c	loop sql	sift_names_exprs
 col/names.c	loop*2	ident_end
 col/names.c	sql	sift_col_names_before sift_col_names_follow sift_names_expr sift_names_following sift_names_option
