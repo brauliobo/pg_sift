@@ -783,8 +783,6 @@ prepare_and_match_candidate(Relation heap, Relation index, Relation base, const 
 
 		if (!ok)
 		{
-			if (is_map)
-				w->cost.shape_veto = true;
 			sift_agg_arm_candidate_refused("sift_preagg", &w->cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
 			return NULL;
 		}
@@ -807,8 +805,6 @@ prepare_and_match_candidate(Relation heap, Relation index, Relation base, const 
 						 facts->has_family_meta ? &facts->family_meta : NULL,
 						 hybrid_used, matched_cube, residual_frac))
 		return facts;
-	if (is_map)
-		w->cost.shape_veto = true;
 	sift_agg_arm_candidate_refused("sift_preagg", &w->cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
 	return NULL;
 }
