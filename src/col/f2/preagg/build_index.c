@@ -446,21 +446,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		else
 			pred_want = NULL;
 	}
-	bool		repack_sliced = false;
-
-	if (first == 0 && end == desc->ngranules && old != NULL && by_granule && previous != NULL)
-	{
-		SiftDerivedRangeIter it;
-		uint32		nrec = 0;
-
-		sift_derived_range_iter_init(&it, previous, desc->part_gen);
-		while (sift_derived_range_iter_next(&it))
-			if (++nrec > 1)
-			{
-				repack_sliced = true;
-				break;
-			}
-	}
+	bool		repack_sliced = (first == 0 && end == desc->ngranules && old != NULL && by_granule &&
+								 sift_derived_part_needs_repack(previous, desc->part_gen));
 	for (uint32 g = first; g < end;)
 	{
 		const uint32 start = g;

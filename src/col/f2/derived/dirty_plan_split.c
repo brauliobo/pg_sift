@@ -158,21 +158,6 @@ split_lineage_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_id
 	return true;
 }
 
-static bool
-part_is_sliced(const SiftDerivedLedger *previous, uint64 part_gen)
-{
-	SiftDerivedRangeIter it;
-	uint32		n = 0;
-
-	if (previous == NULL)
-		return false;
-	sift_derived_range_iter_init(&it, previous, part_gen);
-	while (sift_derived_range_iter_next(&it))
-		if (++n > 1)
-			return true;
-	return false;
-}
-
 void
 sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_idx,
 							  const SiftDerivedLedger *previous, SiftPreaggSplitOut *out)
@@ -194,8 +179,8 @@ sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, 
 				   ((SiftPreaggDirtyRange) {part_idx, 0, desc->ngranules, -1}));
 		return;
 	}
-	/* Once a source part has been split into multiple ledger slices, repack it in place on the next dirty refresh. */
-	if (part_is_sliced(previous, desc->part_gen))
+	/* Once a source part's live payload spans multiple physical parts, repack it on the next dirty refresh. */
+	if (sift_derived_part_needs_repack(previous, desc->part_gen))
 	{
 		PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
 				   ((SiftPreaggDirtyRange) {part_idx, 0, desc->ngranules, -1}));

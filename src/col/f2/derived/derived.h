@@ -507,6 +507,43 @@ sift_derived_range_iter_next(SiftDerivedRangeIter *it)
 	return true;
 }
 
+/* Base payload plus one patch payload; a third triggers consolidation into one packed part. */
+#define SIFT_DERIVED_MAX_PAYLOAD_LEVELS 2
+
+static inline bool
+sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_gen)
+{
+	SiftDerivedRangeIter it;
+	uint64		seen[SIFT_DERIVED_MAX_PAYLOAD_LEVELS] = {0};
+	int			nseen = 0;
+
+	if (previous == NULL)
+		return false;
+	sift_derived_range_iter_init(&it, previous, part_gen);
+	while (sift_derived_range_iter_next(&it))
+	{
+		const uint64 pid = it.range.payload_id;
+		bool		found = false;
+
+		if (pid == 0)
+			continue;
+		for (int i = 0; i < nseen; i++)
+		{
+			if (seen[i] == pid)
+			{
+				found = true;
+				break;
+			}
+		}
+		if (found)
+			continue;
+		if (nseen >= SIFT_DERIVED_MAX_PAYLOAD_LEVELS)
+			return true;
+		seen[nseen++] = pid;
+	}
+	return false;
+}
+
 extern bool sift_derived_wants_restart(Relation index);
 extern bool sift_derived_needs_refresh(Relation heap, Relation index);
 extern bool sift_derived_has_preagg(Relation base);
