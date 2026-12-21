@@ -309,6 +309,8 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 
 					if (sarms[i].handled && sarms[i].needs_stream)
 					{
+						if (sarms[i].used_fallback && st->fallback_reason == NULL)
+							st->fallback_reason = "cohort arm used fallback";
 						added_grans += ists[a]->stats.grans_preagg - grans0[i];
 						added_stored_arms += ists[a]->stats.derived_preagg_used;
 						stream_arms = lappend(stream_arms, list_nth(cohort_arms, i));
@@ -361,7 +363,11 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 					if (ok_multi && sarms[i].handled)
 					{
 						if (sarms[i].used_fallback)
+						{
+							if (st->fallback_reason == NULL)
+								st->fallback_reason = "cohort arm used fallback";
 							sift_two_drain_inner_group(st, subs[a], csss[a], sarms[i].inner_group, hash, afolds[i]);
+						}
 						sift_agg_fuse_detach(&ists[a]->arm);
 						st->preagg_grans += ists[a]->stats.grans_preagg - grans0[i];
 						st->stored_preagg_arms += ists[a]->stats.derived_preagg_used;

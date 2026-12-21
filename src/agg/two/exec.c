@@ -311,9 +311,15 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 			if (!ok)
 			{
 				if (allow_bail && k == 0 && ist->stats.grans_preagg == grans0 && !used_fallback)
+				{
+					if (st->fallback_reason == NULL)
+						st->fallback_reason = "single-arm preagg bailed before any granule";
 					bailed_inner = true;
+				}
 				else
 				{
+					if (st->fallback_reason == NULL)
+						st->fallback_reason = "single-arm preagg fell back to raw";
 					sift_two_run_raw(ist, src, igroup, keys, nkeys, estate->es_snapshot);
 					used_fallback = true;
 				}
