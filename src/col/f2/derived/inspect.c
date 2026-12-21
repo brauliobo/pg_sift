@@ -322,10 +322,10 @@ derived_dirty_summary(Relation heap, Relation index, const SiftColMetaPageData *
 								dirty.lookup_dirty = true;
 							else
 							{
-								SiftDerivedListPart dlp = {.hdr = lplanner.view.header};
-
-								dlp.hdr.entity_stamp = ledger->certified_lookup[0];
-								dlp.hdr.lookup_stamp = ledger->certified_lookup[1];
+								SiftDerivedListPart dlp = sift_derived_list_stamp_part(&lplanner.view.header, index,
+																						   lplanner.view.where,
+																						   &ledger->certified_lookup[0],
+																						   &ledger->certified_lookup[1]);
 								if (!IsParallelWorker())
 									sift_f2_journal_flush();
 								if (sift_derived_list_mvcc_ok(&dlp, lplanner.view.snapshot))

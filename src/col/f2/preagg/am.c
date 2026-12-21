@@ -271,7 +271,11 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 {
 	sift_phase_visit(sift_resource_id(col_derived_inputs, source_current_visits, count));
 	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
-	SiftDerivedListPart lookup = {0};
+	SiftDerivedListHdr hdr;
+	SiftDerivedListPart lookup;
+	char	   *where = NULL;
+	const SiftConnStamp *entity_stamp = NULL;
+	const SiftConnStamp *lookup_stamp = NULL;
 	MemoryContext cx, saved;
 	SiftPart *part;
 	const SiftSecDirEntry *sec;
@@ -294,17 +298,24 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 	sec = sift_part_section(part, SEC_DERIVED_LIST);
 	if (sec == NULL)
 		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
-	sift_part_read_section_prefix(index, part, sec, sizeof(lookup.hdr), &lookup.hdr);
+	sift_part_read_section_prefix(index, part, sec, sizeof(hdr), &hdr);
+	if (hdr.where_str_len > 0)
+	{
+		where = palloc(hdr.where_str_len + 1);
+		sift_part_read_section_bytes(index, part, sec, hdr.where_str_off, hdr.where_str_len, where);
+		where[hdr.where_str_len] = '\0';
+	}
 	if (verdict != NULL && verdict->lookup_certified)
 	{
-		lookup.hdr.entity_stamp = verdict->certified_lookup[0];
-		lookup.hdr.lookup_stamp = verdict->certified_lookup[1];
+		entity_stamp = &verdict->certified_lookup[0];
+		lookup_stamp = &verdict->certified_lookup[1];
 	}
 	else if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
 	{
-		lookup.hdr.entity_stamp = old->lookup_stamp[0];
-		lookup.hdr.lookup_stamp = old->lookup_stamp[1];
+		entity_stamp = &old->lookup_stamp[0];
+		lookup_stamp = &old->lookup_stamp[1];
 	}
+	lookup = sift_derived_list_stamp_part(&hdr, index, where, entity_stamp, lookup_stamp);
 	current = sift_derived_list_stamps_current(verdict, &lookup, snap);
 	if (!current && ((lookup.hdr.flags & SIFT_DERIVED_LIST_REFS) || sift_part_section(part, SEC_LOOKUP_DEPS) != NULL) && base != NULL)
 	{

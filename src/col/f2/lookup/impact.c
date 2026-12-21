@@ -149,12 +149,9 @@ sift_lookup_plan_ctx_init(SiftLookupPlanCtx *lctx, Relation index,
 		return;
 	if (lctx->route != NULL || verify_first_payload_identity(index, ledger, view, budget))
 	{
-		SiftDerivedListPart synth = {0};
-
-		synth.hdr = view->header;
-		synth.hdr.where_str_len = view->where != NULL ? (uint32) strlen(view->where) : 0;
-		synth.hdr.entity_stamp = ledger->certified_lookup[0];
-		synth.hdr.lookup_stamp = ledger->certified_lookup[1];
+		SiftDerivedListPart synth = sift_derived_list_stamp_part(&view->header, index, view->where,
+																 &ledger->certified_lookup[0],
+																 &ledger->certified_lookup[1]);
 		if (verdict != NULL && sift_derived_list_stamps_current(verdict, &synth, view->snapshot))
 		{
 			lctx->cert_all_clean = true;
@@ -393,7 +390,7 @@ plan_payload_range(PlanPayloadSummary *e, SiftDerivedListPart *dlp, MemoryContex
 }
 
 static bool
-route_range_pruned(SiftLookupPlanCtx *lctx, const SiftDerivedLedger *ledger,
+route_range_pruned(Relation index, SiftLookupPlanCtx *lctx, const SiftDerivedLedger *ledger,
 				   const SiftDerivedRecord *rec, const SiftDerivedPayloadRange *range,
 				   const SiftPreaggIndexSpec *spec, SiftDerivedListBuildView *view,
 				   struct SiftJournalVerdict *verdict, bool *stamps_matched)
@@ -410,12 +407,9 @@ route_range_pruned(SiftLookupPlanCtx *lctx, const SiftDerivedLedger *ledger,
 	}
 	if ((rec->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0)
 	{
-		SiftDerivedListPart synth = {0};
-
-		synth.hdr = view->header;
-		synth.hdr.where_str_len = view->where != NULL ? (uint32) strlen(view->where) : 0;
-		synth.hdr.entity_stamp = rec->lookup_stamp[0];
-		synth.hdr.lookup_stamp = rec->lookup_stamp[1];
+		SiftDerivedListPart synth = sift_derived_list_stamp_part(&view->header, index, view->where,
+																 &rec->lookup_stamp[0],
+																 &rec->lookup_stamp[1]);
 		if (verdict != NULL && sift_derived_list_stamps_current(verdict, &synth, view->snapshot))
 		{
 			*stamps_matched = true;
@@ -517,7 +511,7 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 				covered += span;
 				continue;
 			}
-			if (route_range_pruned(lctx, ledger, rec, &range, spec, view, verdict, &stamps_matched))
+			if (route_range_pruned(index, lctx, ledger, rec, &range, spec, view, verdict, &stamps_matched))
 			{
 				if (!stamps_matched)
 				{
