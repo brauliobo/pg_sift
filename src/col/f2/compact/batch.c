@@ -15,6 +15,15 @@
 #include "core/visibility/visibility.h"
 #include "core/wal_conflict.h"
 
+static Size
+batch_output_budget(const SiftPartitionEntry *entry)
+{
+	Size		est_parts = entry != NULL ? Max((Size) entry->nparts, (Size) (entry->total_bytes / BLCKSZ)) : 0;
+	Size		maint_budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
+
+	return Min(est_parts * sizeof(SiftPartDesc), maint_budget);
+}
+
 void
 sift_compact_batch_begin(SiftCompactBatch *b, uint64 version)
 {
@@ -22,7 +31,7 @@ sift_compact_batch_begin(SiftCompactBatch *b, uint64 version)
 	sift_fsm_meta_pool_drain(b->rel);
 	sift_col_meta_maybe_upgrade_24(b->rel);
 	b->list = sift_manifest_batch_begin(b->rel, b->entry, version, sift_f2_spec_key_sig(b->spec));
-	b->outputs = sift_spool_budget(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 16);
+	b->outputs = sift_spool_budget(batch_output_budget(b->entry));
 	b->xform_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact xform");
 }
 
