@@ -662,8 +662,8 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 	}
 
 	if (n_unserved > 0)
-		streamed = 1.0;
-	if (window_days > 0.0 && full_days < window_days && (n_month_only > 0 || full_days <= 0.0))
+		streamed = Max(streamed, (double) n_unserved / (double) nspecs);
+	if (window_days > 0.0 && full_days < window_days && n_month_only > 0)
 		streamed = Max(streamed, 1.0 - full_days / window_days);
 	double		stream_blocks = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0);
 
