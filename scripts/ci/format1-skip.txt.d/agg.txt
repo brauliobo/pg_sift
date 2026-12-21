@@ -198,3 +198,6 @@ installcheck-agg/preagg/values_range_month_refusal
 installcheck-agg/preagg/semijoin_route
 # Format 2 sift_col base for sift_proj and sift_scope candidates.
 installcheck-agg/explain_why_candidates
+# Format 2 derived sift_preagg with list_lookup and granularity=granule (73bd2ab60d, 14fb298b6d).
+installcheck-agg/preagg/selective_three_arm_list_two_level
+installcheck-agg/preagg/selective_single_scope_list_two_level
