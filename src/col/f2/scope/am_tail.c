@@ -39,7 +39,7 @@ scope_child_new_hdr(const ScopeChildMove *children, int nchildren, uint64 part_g
 }
 
 static bool
-scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
+scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, BlockNumber *cut_out)
 {
 	const BlockNumber hw = sift_col_meta_read(index).high_water;
 	const uint32 dir_meta = (uint32) Max(previous->nblocks, 1);
@@ -263,6 +263,8 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 							sift_fsm_release(index, children[i].mv.freed, children[i].mv.nfreed, horizon);
 					}
 					moved = true;
+					if (cut_out != NULL)
+						*cut_out = cut;
 				}
 			}
 		}
@@ -290,15 +292,22 @@ sift_scope_relocate_tail(Relation index, const SiftDerivedLedger *previous, Sift
 	bool		owns_cur = false;
 
 	BlockNumber hw_before = sift_col_meta_read(index).high_water;
+	BlockNumber cut_before = hw_before;
 	BlockNumber hw_after = 0;
+	BlockNumber cut_after = hw_before;
 
-	/* Terminates because each iteration strictly decreases high_water. */
-	while (hw_after < hw_before)
+	/* Terminates because each continuing iteration strictly decreases high_water or cut. */
+	while (hw_after < hw_before || cut_after < cut_before)
 	{
 		bool		has_cow = false;
+		BlockNumber cur_cut = cut_before;
 		bool		moved;
 
-		hw_before = sift_col_meta_read(index).high_water;
+		if (any)
+		{
+			hw_before = hw_after;
+			cut_before = cut_after;
+		}
 		for (int i = 0; i < cur.n; i++)
 		{
 			SiftDerivedRecord r;
@@ -320,7 +329,7 @@ sift_scope_relocate_tail(Relation index, const SiftDerivedLedger *previous, Sift
 		}
 		if (first)
 		{
-			moved = scope_relocate_cow_tail(index, &cur, guard);
+			moved = scope_relocate_cow_tail(index, &cur, guard, &cur_cut);
 			first = false;
 		}
 		else
@@ -328,7 +337,7 @@ sift_scope_relocate_tail(Relation index, const SiftDerivedLedger *previous, Sift
 			SiftUncommittedGuard g2;
 
 			sift_uncommitted_guard_init(&g2, index);
-			moved = scope_relocate_cow_tail(index, &cur, &g2);
+			moved = scope_relocate_cow_tail(index, &cur, &g2, &cur_cut);
 			if (!moved)
 				sift_uncommitted_guard_disarm(&g2);
 		}
@@ -337,7 +346,8 @@ sift_scope_relocate_tail(Relation index, const SiftDerivedLedger *previous, Sift
 		any = true;
 		(void) sift_fsm_tail_shrink(index, true);
 		hw_after = sift_col_meta_read(index).high_water;
-		if (hw_after >= hw_before)
+		cut_after = cur_cut;
+		if (hw_after >= hw_before && cut_after >= cut_before)
 			break;
 		{
 			SiftColMetaPageData meta = sift_col_meta_read(index);
