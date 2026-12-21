@@ -76,4 +76,6 @@ BEGIN
     RAISE NOTICE 'ok: passes=% within budget', passes_lo;
 END $$;
 NOTICE:  ok: passes=4 within budget
+DROP TABLE facts, maps;
+DROP EXTENSION pg_sift;
 \endif
