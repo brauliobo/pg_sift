@@ -11,8 +11,10 @@
 #include "catalog/pg_index.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/restrictinfo.h"
+#include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/array.h"
 #include "utils/lsyscache.h"
@@ -44,6 +46,26 @@ sift_agg_att_not_null(Oid relid, int att)
 	if (HeapTupleIsValid(tup))
 		ReleaseSysCache(tup);
 	return notnull;
+}
+
+bool
+sift_agg_var_nonnull(PlannerInfo *root, const RelOptInfo *rel, const Var *v)
+{
+	const RangeTblEntry *rte;
+
+	if (v == NULL || v->varlevelsup != 0 || v->varattno <= 0 || !bms_is_empty(v->varnullingrels))
+		return false;
+	rte = planner_rt_fetch(v->varno, root);
+	if (rte->rtekind == RTE_RELATION && !rte->inh &&
+		(rte->relkind == RELKIND_RELATION || rte->relkind == RELKIND_MATVIEW) &&
+		sift_agg_att_not_null(rte->relid, v->varattno) &&
+		sift_att_notnull_validated(rte->relid, v->varattno))
+		return true;
+	if (rel != NULL)
+		foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+			if (list_member(find_nonnullable_vars((Node *) ri->clause), v))
+				return true;
+	return false;
 }
 
 /*

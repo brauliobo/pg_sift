@@ -42,6 +42,7 @@
 #include "agg/par/pg.h"
 #include "agg/topn/rows.h"
 #include "agg/topn/topn.h"
+#include "agg/unique_key.h"
 #include "agg/settings.h"
 #include "core/errctx.h"
 #include "core/explain.h"
@@ -373,8 +374,13 @@ compile_keys(TopNPlan *p)
 		s->order[s->nkeys] = (SiftTournKey) {.desc = reverse,.nulls_first = sgc->nulls_first};
 		s->sortop[s->nkeys] = sgc->sortop;
 		s->collation[s->nkeys] = exprCollation(sort);
-		if (s->nkeys++ == 0)
+		if (s->nkeys == 0)
+		{
 			p->lead = IsA(e, Var) ? (Var *) e : NULL;
+			if (sift_agg_var_nonnull(p->root, p->rel, p->lead))
+				s->order[0].nulls_first = reverse;
+		}
+		s->nkeys++;
 	}
 	return true;
 }
@@ -442,7 +448,12 @@ sift_agg_topn_leading_key_ordered(const SiftAggTopNSpec *spec)
 static double
 leading_key_clustered(const TopNPlan *p)
 {
-	return sift_agg_topn_leading_key_ordered(&p->spec) ? 1.0 : sift_agg_var_clustered(p->root, (Node *) p->lead, 0);
+	const int	att = p->spec.key[0].attno;
+
+	if (!p->spec.is_table && sift_agg_col_order_ok(p->spec.key[0].typid, p->spec.collation[0], true) &&
+		sift_agg_rel_sorted_by(p->spec.indexoid, false, &att, 1))
+		return 1.0;
+	return sift_agg_var_clustered(p->root, (Node *) p->lead, 0);
 }
 
 static List *

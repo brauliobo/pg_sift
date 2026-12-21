@@ -10,6 +10,7 @@
 #include "nodes/pg_list.h"
 
 extern bool sift_agg_att_not_null(Oid relid, int att);
+extern bool sift_agg_var_nonnull(PlannerInfo *root, const RelOptInfo *rel, const Var *v);
 
 /*
  * a key of a unique test: a column or an expression of the table, and the equality the statement compares it with (opno, under collid). The index
