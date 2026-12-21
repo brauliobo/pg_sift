@@ -347,12 +347,12 @@ capture_epochs(Relation base, const SiftPlanSnapshot *plan, SiftDerivedLedger *l
 
 		for (int j = 0; j < list->nparts; j++)
 		{
-			SiftPartDesc part = list->parts[j];
+			SiftPartDesc *part = (SiftPartDesc *) &list->parts[j];
 
-			if (!part.level)
+			if (!part->level)
 				continue;
-			sift_dv_refresh_desc(base, &part);
-			sift_derived_epoch_add(ledger, list->part_id, &part);
+			sift_dv_refresh_desc(base, part);
+			sift_derived_epoch_add(ledger, list->part_id, part);
 		}
 	}
 	qsort(ledger->epochs, n, sizeof(*ledger->epochs), sift_derived_epoch_cmp);
@@ -450,7 +450,6 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 #endif
 			source = sift_derived_source_part(base->rel, plan, i, part, att_bloom, &vis);
 			source.unchanged = unchanged != NULL && sift_u64set_has(unchanged, part->part_gen);
-			(void) sift_dv_refresh_desc(base->rel, &source.part);
 			int pos = sift_derived_lower(ledger, part->part_gen);
 			SiftDerivedRecord item;
 

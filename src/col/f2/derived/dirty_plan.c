@@ -778,7 +778,6 @@ sift_derived_plan_from_sorted(Relation heap, Relation index, const SiftDerivedBa
 				palloc_array(SiftDerivedSourcePart, cap);
 		}
 		memcpy(&raw[n], data, sizeof(SiftDerivedSourcePart));
-		(void) sift_dv_refresh_desc(base->rel, &raw[n].part);
 		n++;
 	}
 	sift_bsort_end(sorted);
