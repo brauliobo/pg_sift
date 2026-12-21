@@ -207,6 +207,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/fsm/fsm.h` `SIFT_FSM_CHAIN_SLABS` |
 | list pages scanned per online sparse-slab repack step | `64 pages` | cursor resumes on the next maintenance step | — | `core/f2/fsm/fsm.h` `SIFT_FSM_SPARSE_SCAN_MAX` |
 | rows in a Format 2 granule | `8,192 rows` | the writer starts another granule | — | `core/granule_rows.h` `SIFT_GRANULE_ROWS` |
+| direct-mapped block cache slots for scope summary spill reads | `32 slots` | unspill reads fall back to BufFile on slot conflicts | — | `core/limits.h` `SIFT_SCOPE_SPILL_CACHE_SLOTS` |
 | uncompressed bytes of a compressed part section | `135,266,304 (129 MiB) bytes` | a section exceeding the bound is written plain, or rejected as corrupt on read | — | `core/limits.h` `SIFT_SEC_DECOMP_MAX` |
 | pages of one partition's column delta chain before updates fall back to delete and insert | `60,000 pages` | updates fall back to regular delete and insert | — | `core/f2/col_delta/col_delta.h` `SIFT_COL_DELTA_MAX_PAGES` |
 | write budget for high-watermark column delta folds per maintenance pass | `16,777,216 (16 MiB) bytes` | remaining folds stay queued | — | `core/f2/col_delta/col_delta.h` `SIFT_COL_DELTA_HIGH_FOLD_BUDGET` |

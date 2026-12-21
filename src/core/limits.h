@@ -28,6 +28,7 @@
 #include <stdint.h>
 
 #define SIFT_SEC_DECOMP_MAX 135266304
+#define SIFT_SCOPE_SPILL_CACHE_SLOTS 32
 #define SIFT_DROP_PAGE_EVENTS 1024
 
 #define SIFT_LIMITS(X) \
@@ -425,6 +426,8 @@
 	  "test override of the entity-month accumulator budget", "the accumulator spills its sorted slots", "maintenance_work_mem", 1) \
 	X(scope_spill_blk, "SIFT_SCOPE_SPILL_BLK", "col/f2/scope/spill.h", SIFT_SCOPE_SPILL_BLK, "bytes", \
 	  "raw block size of a scope summary file", "each block is compressed and read independently", "-", 1) \
+	X(scope_spill_cache_slots, "SIFT_SCOPE_SPILL_CACHE_SLOTS", "core/limits.h", SIFT_SCOPE_SPILL_CACHE_SLOTS, "slots", \
+	  "direct-mapped block cache slots for scope summary spill reads", "unspill reads fall back to BufFile on slot conflicts", "-", 1) \
 	X(scope_pool_inline, "SIFT_SCOPE_POOL_INLINE", "col/f2/cube/int.h", SIFT_SCOPE_POOL_INLINE, "bytes", \
 	  "inline byte cap of a scope build or refresh pool before spilling to a temporary file", "the pool spills to a temporary file", "-", 1) \
 	X(sec_decomp_max, "SIFT_SEC_DECOMP_MAX", "core/limits.h", SIFT_SEC_DECOMP_MAX, "bytes", \

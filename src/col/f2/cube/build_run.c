@@ -44,6 +44,10 @@ typedef struct RawCursors
 	uint64	   *off;
 	uint64	   *end;
 	RawHead    *head;
+	char	   *buf;		/* per-cursor read buffers, buf_cap bytes each */
+	uint64	   *buf_off;	/* raw offset in sec where cursor i's buffer starts */
+	uint32	   *buf_len;	/* valid bytes in cursor i's buffer */
+	uint32		buf_cap;	/* bytes per cursor buffer (whole multiple of BLCKSZ) */
 	uint32		n;
 } RawCursors;
 
@@ -612,11 +616,50 @@ sift_sbld_run_cut(SiftScopeBuild *b)
 	sift_sbld_measure(b);
 }
 
+static const char *
+cursor_buf(RawCursors *c, uint32 i, uint64 off, uint32 len)
+{
+	char	   *slot;
+
+	if (c->buf == NULL || len > c->buf_cap)
+		return NULL;
+	slot = c->buf + (Size) i * c->buf_cap;
+	if (off < c->buf_off[i] || off + len > c->buf_off[i] + c->buf_len[i])
+	{
+		const uint64 buf_end = c->buf_off[i] + c->buf_len[i];
+		const uint32 keep = (off >= c->buf_off[i] && off < buf_end) ? (uint32) (buf_end - off) : 0;
+		const uint64 read_off = off + keep;
+		const uint64 avail = c->end[i] > read_off ? c->end[i] - read_off : 0;
+		const uint32 take = (uint32) Min((uint64) (c->buf_cap - keep), avail);
+
+		if (keep > 0)
+			memmove(slot, slot + (off - c->buf_off[i]), keep);
+		if (take > 0)
+			sift_scope_bytes_read(&c->sec, read_off, take, slot + keep);
+		c->buf_off[i] = off;
+		c->buf_len[i] = keep + take;
+	}
+	return slot + (off - c->buf_off[i]);
+}
+
+static void
+cursor_read(RawCursors *c, uint32 i, uint64 off, uint32 len, void *dst)
+{
+	const char *p = cursor_buf(c, i, off, len);
+
+	if (p != NULL)
+	{
+		memcpy(dst, p, len);
+		return;
+	}
+	sift_scope_bytes_read(&c->sec, off, len, dst);
+}
+
 static void
 cursor_head(RawCursors *c, uint32 i)
 {
 	if (c->off[i] < c->end[i])
-		sift_scope_bytes_read(&c->sec, c->off[i], sizeof(RawHead), &c->head[i]);
+		cursor_read(c, i, c->off[i], sizeof(RawHead), &c->head[i]);
 	else
 		c->head[i].ord = UINT32_MAX;
 }
@@ -629,6 +672,22 @@ cursors_open(const SiftScopeBuild *b, RawCursors *c, uint32 first, uint32 n)
 	c->off = palloc(sizeof(uint64) * n);
 	c->end = palloc(sizeof(uint64) * n);
 	c->head = palloc(sizeof(RawHead) * n);
+	c->buf = NULL;
+	c->buf_off = NULL;
+	c->buf_len = NULL;
+	c->buf_cap = 0;
+	if (c->sec.read != NULL && n > 1)
+	{
+		const uint64 limit = sbld_merge_pool_limit(b);
+		uint32		per = (uint32) ((limit / n) / BLCKSZ * BLCKSZ);
+
+		if (per < BLCKSZ)
+			per = BLCKSZ;
+		c->buf_cap = per;
+		c->buf = palloc((Size) n * per);
+		c->buf_off = palloc0(sizeof(uint64) * n);
+		c->buf_len = palloc0(sizeof(uint32) * n);
+	}
 	for (uint32 i = 0; i < n; i++)
 	{
 		c->off[i] = run_start(b, first + i);
@@ -643,6 +702,12 @@ cursors_close(RawCursors *c)
 	pfree(c->off);
 	pfree(c->end);
 	pfree(c->head);
+	if (c->buf != NULL)
+	{
+		pfree(c->buf);
+		pfree(c->buf_off);
+		pfree(c->buf_len);
+	}
 }
 
 /* The run whose record is next: the least ordinal, of the earliest run; UINT32_MAX past the last */
@@ -665,9 +730,16 @@ cursors_min(const RawCursors *c)
 static const char *
 cursor_take(RawCursors *c, uint32 i, char **owned)
 {
-	const char *p = sift_scope_bytes_view(&c->sec, c->off[i] + sizeof(RawHead), c->head[i].len, owned);
+	const uint64 off = c->off[i] + sizeof(RawHead);
+	const uint32 len = c->head[i].len;
+	const char *p;
 
-	c->off[i] += sizeof(RawHead) + c->head[i].len;
+	p = cursor_buf(c, i, off, len);
+	if (p != NULL)
+		*owned = NULL;
+	else
+		p = sift_scope_bytes_view(&c->sec, off, len, owned);
+	c->off[i] += sizeof(RawHead) + len;
 	return p;
 }
 
@@ -688,10 +760,18 @@ runs_merge_level(SiftScopeBuild *b, uint32 fan)
 		while ((i = cursors_min(&c)) != UINT32_MAX)
 		{
 			const RawHead h = c.head[i];
+			const uint64 rec_len = sizeof(h) + h.len;
 
 			CHECK_FOR_INTERRUPTS();
-			sift_scpool_append_section(next, &c.sec, c.off[i], sizeof(h) + h.len);
-			c.off[i] += sizeof(h) + h.len;
+			{
+				const char *p = cursor_buf(&c, i, c.off[i], (uint32) rec_len);
+
+				if (p != NULL)
+					sift_scpool_append(next, p, rec_len);
+				else
+					sift_scpool_append_section(next, &c.sec, c.off[i], rec_len);
+			}
+			c.off[i] += rec_len;
 			cursor_head(&c, i);
 		}
 		cursors_close(&c);

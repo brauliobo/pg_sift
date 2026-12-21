@@ -96,6 +96,28 @@ sift_scope_spill_window(SiftScopeSpill *s, uint32 blk)
 	{
 		const uint32 first = blk - blk % SIFT_SCOPE_SPILL_PAGE;
 		const uint32 count = Min(SIFT_SCOPE_SPILL_PAGE, s->nblks - first);
+
+		if (s->nslots > 1 && s->nblks > SIFT_SCOPE_SPILL_PAGE)
+		{
+			if (s->wins == NULL)
+			{
+				s->nwins = Min(s->nslots, SIFT_SCOPE_SPILL_SLOTS);
+				s->wins = MemoryContextAllocZero(s->mcxt, sizeof(SiftScopeSpillWin) * s->nwins);
+			}
+			for (uint32 w = 0; w < s->nwins; w++)
+			{
+				if (s->wins[w].count != 0 && s->wins[w].first == first)
+				{
+					s->wins[w].lru = ++s->win_clock;
+					s->first = s->wins[w].first;
+					s->count = s->wins[w].count;
+					memcpy(s->blk_off, s->wins[w].blk_off, (s->count + 1) * sizeof(uint64));
+					memcpy(s->blk_lz4, s->wins[w].blk_lz4, s->count);
+					return blk - s->first;
+				}
+			}
+		}
+
 		const uint32 keep = s->count && first == s->first + s->count;
 		const bool local = s->offsets != NULL;
 		const uint64 base = local ? 0 : s->disk_len;
@@ -113,6 +135,21 @@ sift_scope_spill_window(SiftScopeSpill *s, uint32 blk)
 		s->first = first;
 		s->count = count;
 		s->refills++;
+		if (s->wins != NULL)
+		{
+			uint32		victim = 0;
+
+			for (uint32 w = 0; w < s->nwins; w++)
+			{
+				if (s->wins[w].count == 0 || (s->wins[victim].count != 0 && s->wins[w].lru < s->wins[victim].lru))
+					victim = w;
+			}
+			s->wins[victim].first = first;
+			s->wins[victim].count = count;
+			s->wins[victim].lru = ++s->win_clock;
+			memcpy(s->wins[victim].blk_off, s->blk_off, (count + 1) * sizeof(uint64));
+			memcpy(s->wins[victim].blk_lz4, s->blk_lz4, count);
+		}
 	}
 	return blk - s->first;
 }
@@ -324,6 +361,8 @@ sift_scope_spill_free(SiftScopeSpill *s)
 		pfree(s->wbuf);
 	if (s->owns_prefix)
 		pfree(s->prefix);
+	if (s->wins != NULL)
+		pfree(s->wins);
 	sift_buffile_close(&s->offsets);
 	sift_buffile_close(&s->flags);
 	for (uint32 i = 0; i < SIFT_SCOPE_SPILL_SLOTS; i++)
