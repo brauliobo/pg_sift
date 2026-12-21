@@ -29,23 +29,12 @@ two_scope_prepare_dim_filters(TwoScopePlan *tp, const SiftF2Scope *sc)
 		DimFilter  *df = &tp->dflt[f];
 		const SiftColPred *pr = &tp->preds[df->pred_idx];
 
-		if (!df->is_str)
-			continue;
-		if (pr->op == SIFT_COLOP_EQ)
+		if (pr->op == SIFT_COLOP_IN)
+			sift_f2_scope_dim_set_init_preds(pr, sc, df->is_str, &df->set);
+		else if (df->is_str && pr->op == SIFT_COLOP_EQ)
 		{
 			df->str_code = sift_scope_dict_find(&sc->meta, pr->vals[0].v.s, (uint32) pr->vals[0].len);
 			df->str_missing = df->str_code < 0;
-		}
-		else if (pr->op == SIFT_COLOP_IN)
-		{
-			df->nset = pr->nvals;
-			df->set_codes = palloc(Max(pr->nvals, 1) * sizeof(int64));
-			df->set_missing = palloc0(Max(pr->nvals, 1) * sizeof(bool));
-			for (int k = 0; k < pr->nvals; k++)
-			{
-				df->set_codes[k] = sift_scope_dict_find(&sc->meta, pr->vals[k].v.s, (uint32) pr->vals[k].len);
-				df->set_missing[k] = df->set_codes[k] < 0;
-			}
 		}
 	}
 }
@@ -58,7 +47,14 @@ dim_filters_match(const TwoScopePlan *tp, const int64 *keys, const int *dim_slot
 		const DimFilter *df = &tp->dflt[f];
 		const SiftColPred *pr = &tp->preds[df->pred_idx];
 		const int64 v = keys[dim_slot[df->dim]];
+		const SiftScopeDimKind kind = df->is_str ? SIFT_SDIM_DICT : SIFT_SDIM_INT;
 
+		if (pr->op == SIFT_COLOP_IN)
+		{
+			if (!sift_f2_scope_dim_set_match(&df->set, false, kind, v, inexact))
+				return false;
+			continue;
+		}
 		if (df->is_str)
 		{
 			if (pr->op == SIFT_COLOP_ISNULL)
@@ -80,20 +76,6 @@ dim_filters_match(const TwoScopePlan *tp, const int64 *keys, const int *dim_slot
 				if (v == SIFT_SCOPE_DIM_DICT_UNSEEN && df->str_missing)
 					return !(*inexact = true);
 				if (df->str_missing || v != df->str_code)
-					return false;
-			}
-			else
-			{
-				bool		hit = false;
-
-				for (int k = 0; k < df->nset && !hit; k++)
-				{
-					if (v == SIFT_SCOPE_DIM_DICT_UNSEEN && df->set_missing[k])
-						return !(*inexact = true);
-					if (!df->set_missing[k] && v == df->set_codes[k])
-						hit = true;
-				}
-				if (!hit)
 					return false;
 			}
 		}
@@ -120,16 +102,6 @@ dim_filters_match(const TwoScopePlan *tp, const int64 *keys, const int *dim_slot
 				case SIFT_COLOP_LE: if (v > pr->vals[0].v.i) return false; break;
 				case SIFT_COLOP_GT: if (v <= pr->vals[0].v.i) return false; break;
 				case SIFT_COLOP_GE: if (v < pr->vals[0].v.i) return false; break;
-				case SIFT_COLOP_IN:
-					{
-						bool		hit = false;
-
-						for (int k = 0; k < pr->nvals && !hit; k++)
-							hit = v == pr->vals[k].v.i;
-						if (!hit)
-							return false;
-					}
-					break;
 				default:
 					return false;
 			}
@@ -180,52 +152,7 @@ static bool
 select_dim_level(uint32 dim_mask, const SiftScopeCubeAcc *c, const SiftScopeDim **sd_out,
 				 uint32 *nk_out, uint8 rdims[SIFT_SCOPE_RDIMS_CAP], int dim_slot[SIFT_SCOPE_DIMS_CAP])
 {
-	const SiftScopeDim *sd = NULL;
-	uint32		nk = 0;
-
-	for (int d = 0; d < SIFT_SCOPE_DIMS_CAP; d++)
-		dim_slot[d] = -1;
-	if (pg_popcount32(dim_mask) == 1)
-	{
-		const int	d = pg_rightmost_one_pos32(dim_mask);
-
-		if ((uint32) d >= c->shape.ndims)
-			return false;
-		sd = &c->dim[d];
-		nk = 1;
-		rdims[0] = (uint8) d;
-	}
-	else
-	{
-		int			best = -1;
-		uint8		best_nk = UINT8_MAX;
-
-		for (uint8 r = 0; r < c->shape.nrollups; r++)
-		{
-			uint32		rm = 0;
-
-			for (uint8 i = 0; i < c->shape.rollup[r].nd; i++)
-				rm |= UINT32_C(1) << c->shape.rollup[r].dim[i];
-			if ((dim_mask & ~rm) == 0 && c->shape.rollup[r].nd < best_nk && !c->rollup[r].overflow)
-			{
-				best = (int) r;
-				best_nk = c->shape.rollup[r].nd;
-			}
-		}
-		if (best < 0 || (uint32) best >= c->shape.nrollups)
-			return false;
-		sd = &c->rollup[best];
-		nk = sd->nk;
-		for (uint32 i = 0; i < nk; i++)
-			rdims[i] = c->shape.rollup[best].dim[i];
-	}
-	if (sd->overflow)
-		return false;
-	for (uint32 i = 0; i < nk; i++)
-		dim_slot[rdims[i]] = (int) i;
-	*sd_out = sd;
-	*nk_out = nk;
-	return true;
+	return sift_f2_scope_select_dim(c, -1, dim_mask, sd_out, nk_out, rdims, dim_slot);
 }
 
 static bool

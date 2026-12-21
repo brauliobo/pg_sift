@@ -12,6 +12,7 @@
 #include "utils/lsyscache.h"
 
 #include "col/f2/agg/scope/int.h"
+#include "col/f2/agg/scope/topn_ext.h"
 #include "core/cmp.h"
 
 static bool
@@ -93,24 +94,37 @@ sift_f2_scope_dim_sets_prepare(CustomScanState *css, const ScopeSpec *sp, const 
 		}
 }
 
-static bool
-set_has(const SiftScopeDimSet *set, int64 v)
+void
+sift_f2_scope_dim_set_init_preds(const SiftColPred *pr, const SiftF2Scope *sc, bool is_str, SiftScopeDimSet *out)
 {
-	int			lo = 0,
-				hi = set->n;
+	int			u = 0;
 
-	while (lo < hi)
+	*out = (SiftScopeDimSet) {.empty = pr->nvals == 0};
+	if (pr->nvals <= 0)
+		return;
+	out->vals = palloc(pr->nvals * sizeof(int64));
+	for (int k = 0; k < pr->nvals; k++)
 	{
-		const int	mid = lo + (hi - lo) / 2;
+		int64		code;
 
-		if (set->vals[mid] == v)
-			return true;
-		if (set->vals[mid] < v)
-			lo = mid + 1;
+		if (is_str)
+		{
+			code = sift_scope_dict_find(&sc->meta, pr->vals[k].v.s, (uint32) pr->vals[k].len);
+			if (code < 0)
+			{
+				out->missing = true;
+				continue;
+			}
+		}
 		else
-			hi = mid;
+			code = pr->vals[k].v.i;
+		out->vals[out->n++] = code;
 	}
-	return false;
+	qsort(out->vals, out->n, sizeof(int64), sift_cmp_i64);
+	for (int i = 0; i < out->n; i++)
+		if (u == 0 || out->vals[u - 1] != out->vals[i])
+			out->vals[u++] = out->vals[i];
+	out->n = u;
 }
 
 bool
@@ -125,5 +139,5 @@ sift_f2_scope_dim_set_match(const SiftScopeDimSet *set, bool neg, SiftScopeDimKi
 		*inexact = true;
 		return false;
 	}
-	return set_has(set, v) != neg;
+	return sift_f2_scope_sorted_has_i64(set->vals, set->n, v) != neg;
 }

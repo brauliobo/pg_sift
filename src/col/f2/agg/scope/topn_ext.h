@@ -143,8 +143,11 @@ extern void sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, con
 									   SiftScopeEmitRow emit, void *arg, bool *inexact);
 extern void sift_f2_scope_merge_minmax(int64 *minp, int64 *maxp, int64 smin, int64 smax, bool flt, bool first);
 extern int	sift_f2_scope_build_slot_groups(const ScopeSpec *sp, int *slot_grp, int *grp_rep);
-extern bool sift_f2_scope_map_dim_setup(const ScopeSpec *sp, const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
-										const SiftScopeDim **sd_out, uint32 *nk_out, int *dim_slot, bool *has_dist_out);
+extern bool sift_f2_scope_select_dim(const SiftScopeCubeAcc *cube, int use_rollup, uint32 dim_mask,
+									 const SiftScopeDim **sd_out, uint32 *nk_out,
+									 uint8 *rdims_out, int dim_slot[SIFT_SCOPE_DIMS_CAP]);
+extern bool sift_f2_scope_dim_setup(const ScopeSpec *sp, const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
+									const SiftScopeDim **sd_out, uint32 *nk_out, int *dim_slot, bool *has_dist_out);
 struct ScopeAggAcc;
 extern void sift_f2_scope_map_dim_acc(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
 									  const SiftScopeDimExt *ext, SiftScopeShape shape,

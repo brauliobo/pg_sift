@@ -529,7 +529,7 @@ sift_f2_scope_lookup_accum_add(SiftScopeLookupAccum *acc, const ScopeSpec *sp,
 		Size		rsz;
 		bool		has_dist = false;
 
-		if (!sift_f2_scope_map_dim_setup(sp, ext, cube, &sd, &nk, dim_slot, &has_dist) ||
+		if (!sift_f2_scope_dim_setup(sp, ext, cube, &sd, &nk, dim_slot, &has_dist) ||
 			!lookup_dim_slots_ok(sp, dim_slot))
 			return (void) (*inexact = true);
 		rsz = sift_rec_size(&cube->shape, nk);
@@ -634,7 +634,7 @@ count_lookup_distinct(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimEx
 		uint32		nk;
 		bool		hd = false;
 
-		if (!sift_f2_scope_map_dim_setup(sp, ext, cube, &sd, &nk, dim_slot, &hd) ||
+		if (!sift_f2_scope_dim_setup(sp, ext, cube, &sd, &nk, dim_slot, &hd) ||
 			!lookup_dim_slots_ok(sp, dim_slot))
 			return !(*inexact = true);
 	}

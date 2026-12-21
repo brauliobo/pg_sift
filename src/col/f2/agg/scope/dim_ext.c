@@ -512,25 +512,23 @@ collect_active_dim_fks(const ScopeSpec *sp, const SiftScopeCubeAcc *cubes, int n
 		CHECK_FOR_INTERRUPTS();
 		if (cube->row_count == 0)
 			continue;
-		if (sp->use_rollup >= 0)
 		{
-			if ((uint32) sp->use_rollup >= cube->shape.nrollups)
-				return false;
-			sd = &cube->rollup[sp->use_rollup];
-			nk = sd->nk;
-			for (uint32 i = 0; i < nk; i++)
-				if (cube->shape.rollup[sp->use_rollup].dim[i] == (uint8) dim)
-					slot = (int) i;
+			int			dim_slot[SIFT_SCOPE_DIMS_CAP];
+
+			if (sp->use_rollup >= 0)
+			{
+				if (!sift_f2_scope_select_dim(cube, sp->use_rollup, 0, &sd, &nk, NULL, dim_slot))
+					return false;
+				slot = dim_slot[dim];
+			}
+			if (slot < 0)
+			{
+				if (!sift_f2_scope_select_dim(cube, -1, UINT32_C(1) << dim, &sd, &nk, NULL, dim_slot))
+					return false;
+				slot = dim_slot[dim];
+			}
 		}
 		if (slot < 0)
-		{
-			if ((uint32) dim >= cube->shape.ndims)
-				return false;
-			sd = &cube->dim[dim];
-			nk = 1;
-			slot = 0;
-		}
-		if (sd->overflow || slot < 0)
 			return false;
 		rsz = sift_rec_size(&cube->shape, nk);
 		for (uint32 i = 0; i < sd->ngroups; i++)

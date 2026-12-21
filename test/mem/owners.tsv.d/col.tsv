@@ -1420,7 +1420,7 @@ col/f2/agg/scope/run_map_each.c	allocate*3 loop*3	find_map_dim_bucket_h
 col/f2/agg/scope/run_map_each.c	loop	map_dim_vals_hash merge_slot_leaf sift_f2_scope_map_dim_acc
 col/f2/agg/scope/run_map_each.c	loop*2	sift_f2_scope_build_slot_groups
 col/f2/agg/scope/run_map_each.c	loop*4	compute_map_each_dist
-col/f2/agg/scope/run_map_each.c	loop*9	sift_f2_scope_map_dim_setup
+col/f2/agg/scope/run_map_each.c	loop*9	sift_f2_scope_dim_setup
 col/f2/agg/scope/run_member.c	allocate loop	sift_f2_scope_dist_check
 col/f2/agg/scope/run_member.c	allocate*2 loop*3	dist_check_edges merge_member_months
 col/f2/agg/scope/run_member.c	allocate*3 loop*4	collect_added collect_gone

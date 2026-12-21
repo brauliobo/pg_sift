@@ -16,6 +16,7 @@
 #include "agg/unnest/cells_two.h"
 #include "col/am/preds.h"
 #include "col/f2/agg/preagg_elem.h"
+#include "col/f2/agg/scope/int.h"
 #include "col/f2/agg/two_scope.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/list_meas.h"
@@ -35,9 +36,7 @@ typedef struct DimFilter
 	bool		is_str;
 	int64		str_code;
 	bool		str_missing;
-	int64	   *set_codes;
-	bool	   *set_missing;
-	int			nset;
+	SiftScopeDimSet set;
 } DimFilter;
 
 typedef struct KeySlotBind

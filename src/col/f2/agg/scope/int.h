@@ -110,6 +110,7 @@ typedef struct SiftScopeDimExec
 } SiftScopeDimExec;
 
 extern void sift_f2_scope_dim_sets_prepare(CustomScanState *css, const ScopeSpec *sp, const SiftF2Scope *sc, SiftScopeDimExec *dx);
+extern void sift_f2_scope_dim_set_init_preds(const SiftColPred *pr, const SiftF2Scope *sc, bool is_str, SiftScopeDimSet *out);
 extern bool sift_f2_scope_dim_set_match(const SiftScopeDimSet *set, bool neg, SiftScopeDimKind kind, int64 v, bool *inexact);
 
 typedef void (*SiftScopeEmitRow) (void *arg, Datum *vals, bool *nulls);

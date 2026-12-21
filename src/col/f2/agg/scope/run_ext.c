@@ -575,6 +575,73 @@ ext_find_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, ExtBucket *buck
 	}
 }
 
+bool
+sift_f2_scope_select_dim(const SiftScopeCubeAcc *cube, int use_rollup, uint32 dim_mask,
+						 const SiftScopeDim **sd_out, uint32 *nk_out,
+						 uint8 *rdims_out, int dim_slot[SIFT_SCOPE_DIMS_CAP])
+{
+	const SiftScopeDim *sd = NULL;
+	uint8		rdims[SIFT_SCOPE_RDIMS_CAP];
+	uint32		nk = 0;
+
+	for (int d = 0; d < SIFT_SCOPE_DIMS_CAP; d++)
+		dim_slot[d] = -1;
+	if (use_rollup >= 0)
+	{
+		if ((uint32) use_rollup >= cube->shape.nrollups)
+			return false;
+		sd = &cube->rollup[use_rollup];
+		nk = sd->nk;
+		for (uint32 i = 0; i < nk; i++)
+			rdims[i] = cube->shape.rollup[use_rollup].dim[i];
+	}
+	else if (pg_popcount32(dim_mask) == 1)
+	{
+		const int	d = pg_rightmost_one_pos32(dim_mask);
+
+		if ((uint32) d >= cube->shape.ndims)
+			return false;
+		sd = &cube->dim[d];
+		nk = 1;
+		rdims[0] = (uint8) d;
+	}
+	else
+	{
+		int			best = -1;
+		uint8		best_nk = UINT8_MAX;
+
+		for (uint8 r = 0; r < cube->shape.nrollups; r++)
+		{
+			uint32		rm = 0;
+
+			for (uint8 i = 0; i < cube->shape.rollup[r].nd; i++)
+				rm |= UINT32_C(1) << cube->shape.rollup[r].dim[i];
+			if ((dim_mask & ~rm) == 0 && cube->shape.rollup[r].nd < best_nk && !cube->rollup[r].overflow)
+			{
+				best = (int) r;
+				best_nk = cube->shape.rollup[r].nd;
+			}
+		}
+		if (best < 0 || (uint32) best >= cube->shape.nrollups)
+			return false;
+		sd = &cube->rollup[best];
+		nk = sd->nk;
+		for (uint32 i = 0; i < nk; i++)
+			rdims[i] = cube->shape.rollup[best].dim[i];
+	}
+	if (sd->overflow)
+		return false;
+	for (uint32 i = 0; i < nk; i++)
+	{
+		dim_slot[rdims[i]] = (int) i;
+		if (rdims_out != NULL)
+			rdims_out[i] = rdims[i];
+	}
+	*sd_out = sd;
+	*nk_out = nk;
+	return true;
+}
+
 static void
 dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
 				const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
@@ -582,20 +649,16 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 				SiftScopeEmitRow emit, void *arg, bool *inexact)
 {
 	const SiftScopeDim *sd;
-	uint8		rdims[SIFT_SCOPE_RDIMS_CAP];
 	int			dim_slot[SIFT_SCOPE_DIMS_CAP];
 	uint32		nk;
 	Size		rsz;
-	bool		needs_mm = false;
+	bool		has_dist = false;
 
 	if (sp->map_each)
 	{
 		sift_f2_scope_map_dim_emit(sp, sc, dx, ext, cube, key, bucket, grain, emit, arg, inexact);
 		return;
 	}
-	for (int j = 0; j < sp->naggs; j++)
-		if (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX)
-			needs_mm = true;
 	if (cube->row_count == 0)
 	{
 		if (!sp->by_key && !sp->by_month && sp->ngroup_dims == 0 && !sp->grouped_const && sp->nkey_rel_groups == 0)
@@ -606,85 +669,10 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 		}
 		return;
 	}
-	for (int j = 0; j < sp->naggs; j++)
-	{
-		if (sp->agg[j].kind != SAGG_COUNT_STAR && (cube->leaf[sp->agg[j].arg.attno].zflags & SIFT_SLA_SKIP))
-		{
-			*inexact = true;
-			return;
-		}
-		if (sp->agg[j].fclause >= 1 && sp->agg[j].fclause <= 63 &&
-			!sift_f2_scope_ext_bin_ok(cube, sp->agg[j].arg.attno))
-		{
-			*inexact = true;
-			return;
-		}
-	}
-	if (needs_mm && !cube->shape.minmax)
+	if (!sift_f2_scope_dim_setup(sp, ext, cube, &sd, &nk, dim_slot, &has_dist))
 	{
 		*inexact = true;
 		return;
-	}
-	if (sp->use_rollup >= 0)
-	{
-		if ((uint32) sp->use_rollup >= cube->shape.nrollups)
-		{
-			*inexact = true;
-			return;
-		}
-		sd = &cube->rollup[sp->use_rollup];
-		nk = sd->nk;
-		for (uint32 i = 0; i < nk; i++)
-			rdims[i] = cube->shape.rollup[sp->use_rollup].dim[i];
-	}
-	else
-	{
-		const int	d = pg_rightmost_one_pos32(sp->dim_mask);
-
-		if ((uint32) d >= cube->shape.ndims)
-		{
-			*inexact = true;
-			return;
-		}
-		sd = &cube->dim[d];
-		nk = 1;
-		rdims[0] = (uint8) d;
-	}
-	if (sd->overflow)
-	{
-		*inexact = true;
-		return;
-	}
-	for (int d = 0; d < SIFT_SCOPE_DIMS_CAP; d++)
-		dim_slot[d] = -1;
-	for (uint32 i = 0; i < nk; i++)
-		dim_slot[rdims[i]] = (int) i;
-	for (int f = 0; f < sp->ndim_filters; f++)
-		if (dim_slot[sp->dim_filters[f].dim] < 0)
-		{
-			*inexact = true;
-			return;
-		}
-	for (int i = 0; i < sp->ngroup_dims; i++)
-		if (dim_slot[sp->dim_groups[i].dim] < 0)
-		{
-			*inexact = true;
-			return;
-		}
-	for (int j = 0; j < sp->naggs; j++)
-	{
-		const int	fc = sp->agg[j].fclause;
-		int			ad = -1;
-
-		if (fc & SCOPE_FCLAUSE_ARR_FLAG)
-			ad = (fc >> 4) & 0x7;
-		else if (ext != NULL && (fc & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0)
-			ad = SCOPE_FCLAUSE_DIM_DIM(fc);
-		if (ad >= 0 && dim_slot[ad] < 0)
-		{
-			*inexact = true;
-			return;
-		}
 	}
 
 	rsz = sift_rec_size(&cube->shape, nk);
