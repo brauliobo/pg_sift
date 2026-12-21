@@ -650,6 +650,7 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 		double		est_cells,
 					work,
 					hull_frac = 0.0,
+					key_frac = 0.0,
 					cube_tf = 0.0;
 		bool		over,
 					all_blocks;
@@ -705,7 +706,11 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 										 (ld > 0 && z.min >= m->dim_ctx.mem_min && z.max <= m->dim_ctx.mem_max)))
 						zall |= (uint16) (1u << ld);
 					else if (ov_hi >= ov_lo && gspan > 0.0)
+					{
 						hull_frac = Min(((double) (ov_hi - ov_lo) + 1.0) / gspan, 1.0);
+						if (m->dim_ctx.mem_nkeys > 0)
+							key_frac = Min((double) m->dim_ctx.mem_nkeys / gspan, 1.0);
+					}
 				}
 			}
 		}
@@ -744,8 +749,10 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 		else if (eff_prunable == 1u &&
 				 ((rd == 0 && time_frac > 0.0 && time_frac < 1.0) || (ld == 0 && hull_frac > 0.0)))
 		{
+			const double semi_frac = (key_frac > 0.0 && key_frac < hull_frac)
+				? hull_frac : match_frac;
 			const double frac = rd == 0 ? time_frac :
-				((match_frac > 0.0 && match_frac < 1.0) ? Min(hull_frac, match_frac) : hull_frac);
+				((semi_frac > 0.0 && semi_frac < 1.0) ? Min(hull_frac, semi_frac) : hull_frac);
 
 			est_cells = sift_preagg_pruned_cells((double) gc.ncells, frac, (double) gc.min_block_cells);
 			all_blocks = ld == 0 && hull_frac >= 0.9;
