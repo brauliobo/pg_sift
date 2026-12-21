@@ -970,37 +970,6 @@ sift_preagg_probe_first_granule(Relation heap, Relation base, Snapshot snap,
 	MemoryContextDelete(scratch);
 }
 
-bool
-sift_agg_preagg_has_elem_distinct(RelOptInfo *rel)
-{
-	const Oid	am = sift_catalog()->preagg_am;
-
-	if (!OidIsValid(am))
-		return false;
-	foreach_node(IndexOptInfo, ix, rel->indexlist)
-	{
-		Relation	index;
-		const SiftPreaggIndexOptions *opt;
-		const char *unnest,
-				   *measures;
-		bool		has_dist;
-
-		if (ix->relam != am)
-			continue;
-		index = index_open(ix->indexoid, AccessShareLock);
-		opt = (const SiftPreaggIndexOptions *) index->rd_options;
-		unnest = opt != NULL ? GET_STRING_RELOPTION(opt, unnest) : NULL;
-		measures = opt != NULL ? GET_STRING_RELOPTION(opt, measures) : NULL;
-		has_dist = unnest != NULL && measures != NULL &&
-			pg_strcasecmp(unnest, "none") != 0 &&
-			(strstr(measures, "distinct") != NULL || strstr(measures, "DISTINCT") != NULL);
-		index_close(index, AccessShareLock);
-		if (has_dist)
-			return true;
-	}
-	return false;
-}
-
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_preagg_lookup_plan_stats);
 

@@ -395,4 +395,6 @@ sift_agg_list_lookup_elem_slot(const SiftTwoExtPlan *ext, const SiftAggCol *arg)
 	return -1;
 }
 
+extern bool sift_agg_map_month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out);
+
 #endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_INT_H */

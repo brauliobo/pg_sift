@@ -493,4 +493,7 @@ extern uint16 sift_scope_partition_stream_ex(const ScopeKeyLayout *kl, const Sif
 											 uint64 stream_start, uint64 stream_end, uint16 target,
 											 uint64 max_raw, bool stable, ScopeStreamSeg *segs);
 
+extern bool sift_scope_ctree_read_em_directory(ScopeChunkReader *r, uint64 packed_len);
+extern bool sift_scope_ctree_opt_blob_valid(const ScopeChunkReader *r, const ScopePackedRange *b, uint64 raw_lim, uint64 packed_len);
+
 #endif							/* SIFT_F2_SCOPE_CHUNK_TREE_H */
