@@ -615,6 +615,45 @@ json_bool_pred(const SiftColSchema *schema, const Node *clause, SiftColPred *pre
 	return true;
 }
 
+static const SiftColDef *
+json_leaf_def(const SiftColSchema *schema, AttrNumber attno, int *leaf)
+{
+	const SiftColDef *d;
+
+	*leaf = sift_agg_vatt_leaf(attno);
+	if (*leaf < 0 || *leaf >= schema->ncols)
+		return NULL;
+	d = &schema->cols[*leaf];
+	return d->parent >= 0 || d->lane != 0 || sift_col_def_is_wide(d) ? NULL : d;
+}
+
+static bool
+json_null_pred(const SiftColSchema *schema, const Node *clause, SiftColPred *pred)
+{
+	const NullTest *nt = (const NullTest *) clause;
+	const Var  *v;
+	int			leaf,
+				base;
+	const SiftColDef *d;
+
+	if (!IsA(clause, NullTest) || nt->argisrow)
+		return false;
+	v = (const Var *) strip_relabel_node((const Node *) nt->arg);
+	if (!json_leaf_var((const Node *) v) || (d = json_leaf_def(schema, v->varattno, &leaf)) == NULL)
+		return false;
+	base = v->varattno - leaf;
+	if (base != SIFT_AGG_JTEXT_VATT && base != SIFT_AGG_JF8_VATT &&
+		base != SIFT_AGG_JB_VATT && base != SIFT_AGG_JINT_VATT &&
+		base != SIFT_AGG_JHELD_VATT)
+		return false;
+	*pred = (SiftColPred) {
+		.col = leaf,
+		.op = nt->nulltesttype == IS_NOT_NULL ? SIFT_COLOP_NOTNULL : SIFT_COLOP_ISNULL,
+		.exc_pass = true
+	};
+	return true;
+}
+
 /*
  * Shredded JSONB path comparison or IN list (= ANY) in vqual -> SiftColPred with exc_pass = true so clean granules prune via zone maps and skip indexes while dirty granules (SEC_VARIANT_EXC) pass
  * through to vqual. A cast the batches evaluate over the document (to numeric, date or a timestamp, which read the text by DateStyle and TimeZone) has no leaf of its own to prune by
@@ -639,15 +678,11 @@ extract_json_leaf_pred(const SiftAggSpec *spec, const SiftColSchema *schema, con
 	const SiftColDef *d;
 	SiftColValue *vals;
 
-	if (json_bool_pred(schema, clause, pred))
+	if (json_bool_pred(schema, clause, pred) || json_null_pred(schema, clause, pred))
 		return true;
 	if (!clause_operands(clause, json_side, &v, &type, &r, &opno, &collid, &arr))
 		return false;
-	leaf = sift_agg_vatt_leaf(v->varattno);
-	if (leaf < 0 || leaf >= schema->ncols)
-		return false;
-	d = &schema->cols[leaf];
-	if (d->parent >= 0 || d->lane != 0 || sift_col_def_is_wide(d))
+	if ((d = json_leaf_def(schema, v->varattno, &leaf)) == NULL)
 		return false;
 	base = v->varattno - leaf;
 	family = get_opclass_family(GetDefaultOpClass(type, BTREE_AM_OID));

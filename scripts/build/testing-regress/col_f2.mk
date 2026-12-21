@@ -150,6 +150,7 @@ TESTING_REGRESS += col/f2/inval_truncate
 TESTING_REGRESS += col/f2/journal_ddl
 TESTING_REGRESS += col/f2/journal_default
 TESTING_REGRESS += col/f2/journal_make_guard
+TESTING_REGRESS += col/f2/json_leaf_nulltest_prune
 TESTING_REGRESS += col/f2/json_leaf_tail_batch
 TESTING_REGRESS += col/f2/jsonb_array_overflow
 TESTING_REGRESS += col/f2/jsonb_int_recheck
