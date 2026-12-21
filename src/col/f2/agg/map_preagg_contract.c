@@ -6,6 +6,7 @@
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "utils/date.h"
 #include "utils/datetime.h"
 #include "utils/fmgroids.h"
@@ -401,6 +402,43 @@ plan_cube_cal_aligned(const SiftAggSpec *spec, const SiftColSchema *schema,
 }
 
 static bool
+plan_cube_covers_map_quals(const SiftAggSpec *spec, const SiftColSchema *schema,
+						   const int *first, const SiftPreaggCubeDesc *cd)
+{
+	const List *lists[4];
+
+	lists[0] = spec->fact_quals;
+	lists[1] = spec->indexqual;
+	lists[2] = spec->vqual;
+	lists[3] = spec->ext != NULL ? spec->ext->where : NIL;
+	for (int p = 0; p < 4; p++)
+	{
+		foreach_ptr(Node, q, lists[p])
+		{
+			Bitmapset  *atts = NULL;
+			int			att = -1;
+
+			if (IsA(q, NullTest))
+				continue;
+			pull_varattnos(q, 1, &atts);
+			while ((att = bms_next_member(atts, att)) >= 0)
+			{
+				const int	attno = att + FirstLowInvalidHeapAttributeNumber;
+				const int	leaf = attno > 0 ? attno_leaf(schema, first, attno) : -1;
+
+				if (leaf >= 0 && sift_agg_preagg_find_dim(cd, leaf) < 0)
+				{
+					bms_free(atts);
+					return false;
+				}
+			}
+			bms_free(atts);
+		}
+	}
+	return true;
+}
+
+static bool
 plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchema *schema, const int *first,
 					  const SiftPreaggCubeDesc *cd, uint64 dims, uint64 fonly, int nn_col,
 					  SiftMapCubeCoverage *cov_out)
@@ -425,6 +463,12 @@ plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchem
 		return false;
 	}
 	if (is_map && !plan_cube_cal_aligned(spec, schema, first, cd))
+	{
+		if (cov_out != NULL)
+			cov_out->refuse = AGG_REFUSE_DERIVED_SHAPE;
+		return false;
+	}
+	if (is_map && !plan_cube_covers_map_quals(spec, schema, first, cd))
 	{
 		if (cov_out != NULL)
 			cov_out->refuse = AGG_REFUSE_DERIVED_SHAPE;
