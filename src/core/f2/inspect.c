@@ -391,7 +391,7 @@ partition_due(F2Tally *t, Relation rel, const SiftPartitionEntry *e, const SiftP
 	{
 		SiftCompactCut cut = sift_col_is_index(rel) ? sift_f2_rel_cut(sift_f2_rel(rel)) : sift_f2_store_cut(sift_f2_store_open(rel));
 
-		(void) sift_compact_plan_chained_cut(pd, np, UINT64_MAX, &cut, &(SiftCompactChain) {.l0_crowded = t->l0_crowded}, &ngroups);
+		(void) sift_compact_plan_chained_cut(pd, np, UINT64_MAX, &cut, &(SiftCompactChain) {.l0_crowded = t->l0_crowded,.rel = rel,.part_id = e->part_id}, &ngroups);
 		if (ngroups > 0)
 			due_note(t, has_l0 ? DUE_L0_COMPACT : DUE_MERGE);
 	}
