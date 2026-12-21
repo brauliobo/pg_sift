@@ -43,17 +43,18 @@ PG_FUNCTION_INFO_V1(sift_test_col_types);
 static SiftColOp
 parse_op(const char *s)
 {
-	static const struct
-	{
-		const char *name;
-		SiftColOp	op;
-	}			ops[] = {{"eq", SIFT_COLOP_EQ}, {"ne", SIFT_COLOP_NE}, {"lt", SIFT_COLOP_LT}, {"le", SIFT_COLOP_LE},
-	{"gt", SIFT_COLOP_GT}, {"ge", SIFT_COLOP_GE}, {"in", SIFT_COLOP_IN}, {"notin", SIFT_COLOP_NOTIN},
-	{"null", SIFT_COLOP_ISNULL}, {"notnull", SIFT_COLOP_NOTNULL}, {"prefix", SIFT_COLOP_PREFIX}};
+	static const char *const names[] = {
+		"eq", "ne", "lt", "le", "gt", "ge", "in", "notin", "null", "notnull", "prefix"
+	};
+	static const SiftColOp ops[] = {
+		SIFT_COLOP_EQ, SIFT_COLOP_NE, SIFT_COLOP_LT, SIFT_COLOP_LE,
+		SIFT_COLOP_GT, SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_NOTIN,
+		SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL, SIFT_COLOP_PREFIX
+	};
 
-	for (int i = 0; i < lengthof(ops); i++)
-		if (strcmp(ops[i].name, s) == 0)
-			return ops[i].op;
+	for (int i = 0; i < lengthof(names); i++)
+		if (strcmp(names[i], s) == 0)
+			return ops[i];
 	ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift test: unknown operator \"%s\"", s)));
 	return 0;
 }

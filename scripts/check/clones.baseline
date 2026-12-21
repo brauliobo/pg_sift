@@ -91,7 +91,6 @@ src/agg/two/disjoint.c	9
 src/agg/two/exec.c	9
 src/agg/two/hash.c	22
 src/agg/unnest/cells.c	16
-src/agg/unnest/jsonb.c	9
 src/agg/unnest/month_shift.c	9
 src/agg/unnest/test_dim.c	11
 src/agg/vexpr.c	12
