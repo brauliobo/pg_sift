@@ -196,3 +196,5 @@ installcheck-agg/preagg/map_preagg_day_attrs_choice
 # Format 2 derived sift_preagg (297f8cd002, 6a321ea063).
 installcheck-agg/preagg/values_range_month_refusal
 installcheck-agg/preagg/semijoin_route
+# Format 2 sift_col base for sift_proj and sift_scope candidates.
+installcheck-agg/explain_why_candidates
