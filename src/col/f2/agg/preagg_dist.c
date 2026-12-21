@@ -528,6 +528,15 @@ sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 		if (eb->excl_dim[k] < 0)
 			*score_io += 1000;
 	}
+	for (int k = 0; eb->vq != NULL && k < eb->vq->ndpred; k++)
+	{
+		const SiftPreaggDictPred *dp = &eb->vq->dpred[k];
+		const int	leaf = sift_f2_offer_leaf(o, dp->col);
+
+		eb->dpred_dim[k] = leaf >= 0 ? sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_DICT32) : -1;
+		if (eb->dpred_dim[k] < 0)
+			*score_io += 1000;
+	}
 }
 
 bool
@@ -652,6 +661,25 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 			const int	phys = sift_f2_offer_leaf(o, eb->vq->excl[k].col);
 
 			if (eb->excl_dim[k] < 0 || phys < 0)
+				return false;
+			if (o->gd != NULL)
+			{
+				if (sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, phys))
+					return false;
+			}
+			else
+				for (uint32 g = 0; g < o->desc->ngranules; g++)
+					if (sift_f2_exc_has(pbind->exc, pbind->nexc, g, phys))
+						return false;
+		}
+	}
+	if (eb->vq != NULL && eb->vq->ndpred > 0)
+	{
+		for (int k = 0; k < eb->vq->ndpred; k++)
+		{
+			const int	phys = sift_f2_offer_leaf(o, eb->vq->dpred[k].col);
+
+			if (eb->dpred_dim[k] < 0 || phys < 0)
 				return false;
 			if (o->gd != NULL)
 			{
@@ -793,6 +821,35 @@ sift_agg_preagg_elem_cell_passes(const SiftF2GranOffer *o, const SiftColPred *pr
 				!sift_agg_preagg_dim_passes(cd, dicts, grp, eb->excl_dim[k], &eb->vq->excl[k],
 											eb->excl_psets != NULL ? &eb->excl_psets[k] : NULL))
 				return false;
+	if (eb->vq != NULL && eb->vq->ndpred > 0)
+	{
+		SiftPreaggElemBind *mut_eb = unconstify(SiftPreaggElemBind *, eb);
+
+		if (mut_eb->dpred_masks == NULL)
+			mut_eb->dpred_masks = palloc0(eb->vq->ndpred * sizeof(SiftPreaggDictMask));
+		for (int k = 0; k < eb->vq->ndpred; k++)
+		{
+			const int	d = eb->dpred_dim[k];
+			SiftPreaggDictMask *mask = &mut_eb->dpred_masks[k];
+
+			if (d < 0)
+				continue;
+			if (mask->dict != &dicts[d].d)
+				sift_agg_preagg_dpred_eval_mask(&eb->vq->dpred[k], &dicts[d].d, mask, CurrentMemoryContext);
+			if ((grp->dim_null_mask >> d) & 1)
+			{
+				if (!mask->null_pass)
+					return false;
+			}
+			else
+			{
+				const uint32 code = sift_granule_dict_code(grp->keys[d], &dicts[d].d);
+
+				if (code >= mask->n || !((mask->bits[code >> 6] >> (code & 63)) & 1))
+					return false;
+			}
+		}
+	}
 	if (use_vq_cells &&
 		(((grp->dim_null_mask >> eb->vq_month_dim) & 1) ||
 		 vqual_cell_verdict(eb->vq, cd, grp, eb->vq_month_dim) != Z_ALL))

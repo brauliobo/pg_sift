@@ -17,6 +17,24 @@ typedef struct SiftPreaggFilterDim
 	int			raw_leaf;
 } SiftPreaggFilterDim;
 
+typedef struct SiftPreaggDictPred
+{
+	Node	   *expr;
+	AttrNumber	attno;
+	Oid			vartype;
+	int32		typmod;
+	Oid			collid;
+	int			col;
+} SiftPreaggDictPred;
+
+typedef struct SiftPreaggDictMask
+{
+	const SiftGranuleDict *dict;
+	uint32		n;
+	bool		null_pass;
+	uint64	   *bits;
+} SiftPreaggDictMask;
+
 typedef struct SiftPreaggVqual
 {
 	bool		always_true;
@@ -27,6 +45,8 @@ typedef struct SiftPreaggVqual
 	List	   *absent_zones;
 	SiftColPred excl[SIFT_PREAGG_VQUAL_MAX_SPANS];
 	int			nexcl;
+	SiftPreaggDictPred dpred[SIFT_PREAGG_VQUAL_MAX_SPANS];
+	int			ndpred;
 	int			nspans;
 	int64		lo[SIFT_PREAGG_VQUAL_MAX_SPANS];
 	int64		hi[SIFT_PREAGG_VQUAL_MAX_SPANS];
@@ -38,6 +58,8 @@ typedef struct SiftPreaggElemBind
 {
 	int		   *pred_dim;
 	int			excl_dim[SIFT_PREAGG_VQUAL_MAX_SPANS];
+	int			dpred_dim[SIFT_PREAGG_VQUAL_MAX_SPANS];
+	SiftPreaggDictMask *dpred_masks;
 	struct SiftPredSet *excl_psets;
 	SiftPreaggVqual *vq;
 	bool		vq_implied;
@@ -234,6 +256,8 @@ extern ZoneVerdict sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, cons
 extern bool sift_agg_preagg_vqual_implied(const SiftPreaggVqual *vq, const struct SiftStarDim *dim, int range_leaf);
 extern ZoneVerdict sift_agg_preagg_vqual_zone(const SiftPreaggVqual *vq, const SiftZone *z, uint16 nrows, bool exc);
 extern ZoneVerdict sift_agg_preagg_vqual_month(const SiftPreaggVqual *vq, int32 month_id);
+extern void sift_agg_preagg_dpred_eval_mask(const SiftPreaggDictPred *dp, const SiftGranuleDict *dict,
+											SiftPreaggDictMask *mask, MemoryContext pcx);
 
 /* preagg_dist.c: shared part/granule/cell binding for map_preagg.c and two_preagg.c */
 extern bool sift_agg_preagg_elem_bind_init(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
