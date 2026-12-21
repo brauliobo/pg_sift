@@ -863,8 +863,85 @@ sift_derived_dirty_plan_free(SiftDerivedDirtyPlan *plan)
 		(arr)[(n)++] = (val); \
 	} while (0)
 
+static bool
+split_lineage_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_idx,
+				   const SiftDerivedLedger *previous, SiftPreaggSplitOut *out)
+{
+	const SiftPartDesc *desc = &pp->source.part;
+	SiftCompactLineageView lin;
+	const SiftPart *part;
+	SiftDv	   *cur_dv = NULL;
+	bool		any_carried = false;
+	uint32		dirty_start = UINT32_MAX;
+	int			saved_carried = out->ncarried;
+	int			saved_dirty = out->ndirty;
+
+	if (previous == NULL || previous->n == 0 || pp->source.patched || desc->col_delta_nblocks != 0)
+		return false;
+	part = sift_part_open_desc(base_rel, desc, pp->source.part_id);
+	if (part == NULL || !sift_compact_lineage_read_for_ledger(base_rel, part, previous, &lin))
+		return false;
+	if (lin.grans == NULL || lin.hdr.ngranules < desc->ngranules)
+		return false;
+	if (desc->dv_blk != InvalidBlockNumber && pp->dirty_bits == NULL)
+	{
+		const SiftGranuleDesc *dir = sift_part_granule_dir(base_rel, (SiftPart *) part);
+		uint16	   *grows = palloc_array(uint16, Max(desc->ngranules, 1U));
+
+		for (uint32 g = 0; g < desc->ngranules; g++)
+			grows[g] = dir[g].nrows;
+		cur_dv = sift_dv_read(base_rel, desc, pp->source.part_id, grows);
+		pfree(grows);
+		if (cur_dv == NULL)
+			return false;
+	}
+	for (uint32 g = 0; g < desc->ngranules; g++)
+	{
+		const SiftCompactLineageGran *gr = &lin.grans[g];
+		const SiftDerivedRecord *rec = NULL;
+		const bool	dv_dirty = pp->dirty_bits != NULL
+			? range_has_dirty(pp->dirty_bits, g, 1)
+			: (cur_dv != NULL && sift_dv_granule(cur_dv, g) != NULL &&
+			   sift_dv_granule(cur_dv, g)->ndead > 0);
+
+		if (!dv_dirty &&
+			(gr->flags & SIFT_CLNG_GRAN_EXACT) != 0 &&
+			(gr->flags & (SIFT_CLNG_GRAN_DV_EXCISED | SIFT_CLNG_GRAN_FOLDED)) == 0 &&
+			gr->src_idx < lin.hdr.nsources && gr->src_granule == g)
+		{
+			rec = sift_derived_granule_record(previous, lin.sources[gr->src_idx].src_gen, gr->src_granule);
+			if (rec != NULL && (rec->link.derived_gen == 0 ||
+								(rec->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) != 0))
+				rec = NULL;
+		}
+		if (rec != NULL)
+		{
+			if (dirty_start != UINT32_MAX)
+			{
+				PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
+						   ((SiftPreaggDirtyRange) {part_idx, dirty_start, g, -1}));
+				dirty_start = UINT32_MAX;
+			}
+			PUSH_SPLIT(out->carried, out->ncarried, out->carried_cap, SiftDerivedRecord, *rec);
+			any_carried = true;
+		}
+		else if (dirty_start == UINT32_MAX)
+			dirty_start = g;
+	}
+	if (!any_carried)
+	{
+		out->ncarried = saved_carried;
+		out->ndirty = saved_dirty;
+		return false;
+	}
+	if (dirty_start != UINT32_MAX)
+		PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
+				   ((SiftPreaggDirtyRange) {part_idx, dirty_start, desc->ngranules, -1}));
+	return true;
+}
+
 void
-sift_derived_split_dirty_part(const SiftDerivedPartPlan *pp, int part_idx,
+sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_idx,
 							  const SiftDerivedLedger *previous, SiftPreaggSplitOut *out)
 {
 	const SiftPartDesc *desc = &pp->source.part;
@@ -876,6 +953,8 @@ sift_derived_split_dirty_part(const SiftDerivedPartPlan *pp, int part_idx,
 	sift_derived_range_iter_init(&it, previous, desc->part_gen);
 	if (previous == NULL || pp->dirty_bits == NULL || !sift_derived_range_iter_next(&it))
 	{
+		if (split_lineage_part(base_rel, pp, part_idx, previous, out))
+			return;
 		PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
 				   ((SiftPreaggDirtyRange) {part_idx, 0, desc->ngranules, -1}));
 		return;

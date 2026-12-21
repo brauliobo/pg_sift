@@ -869,7 +869,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			continue;
 		has_patched |= s->patched;
 		if (by_granule)
-			sift_derived_split_dirty_part(pp, i, previous, &split);
+			sift_derived_split_dirty_part(base->rel, pp, i, previous, &split);
 		else if (part_preagg)
 			sift_derived_split_add_part(pp, i, previous, &split);
 		else
