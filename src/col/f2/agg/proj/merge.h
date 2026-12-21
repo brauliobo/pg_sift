@@ -37,7 +37,13 @@ typedef struct SiftProjTopK SiftProjTopK;
 
 extern SiftProjTopK *sift_proj_topk_new(const SiftProjSpec *spec, const SiftProjColumns *cols, int ncols, int64 limit);
 /* false: the rows kept are past work_mem, and the heap keeps no more of them */
-extern bool sift_proj_topk_add(SiftProjTopK *t, uint64 tid, const SiftCell *row);
+extern bool sift_proj_topk_add(SiftProjTopK *t, uint64 tid, const SiftCell *row, bool stale);
+/* false: the heap is full (or limit == 0) and this row cannot beat its worst kept row */
+extern bool sift_proj_topk_accepts(const SiftProjTopK *t, uint64 tid, const SiftCell *row);
+/* The worst row when the heap is full (NULL before that) */
+extern const SiftCell *sift_proj_topk_worst(const SiftProjTopK *t);
+/* Whether the row last yielded by sift_proj_topk_stream came from a stale projection part */
+extern bool sift_proj_topk_stale(const SiftProjTopK *t);
 
 /* The rows kept, in order, as a source (the first call sorts them; nothing may be added after it) */
 extern SiftProjStream sift_proj_topk_stream(SiftProjTopK *t);

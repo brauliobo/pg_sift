@@ -1327,6 +1327,8 @@ col/f2/agg/proj/seek.c	allocate loop	key_vals
 col/f2/agg/proj/seek.c	allocate loop*2	sift_agg_proj_seek_plan
 col/f2/agg/proj/seek.c	loop	key_column
 col/f2/agg/proj/sort_exec.c	allocate	part_dead sift_agg_proj_sort_begin
+col/f2/agg/proj/sort_exec.c	allocate loop*2	init_stream
+col/f2/agg/proj/sort_exec.c	allocate*2 loop*6	drain_parts_topk
 col/f2/agg/proj/sort_exec.c	loop	sift_agg_proj_sort_end sift_agg_proj_sort_stats
 col/f2/agg/proj/sort_exec.c	loop*2	first_key_bounds query_with_preds rest_leaves
 col/f2/agg/proj/sort_exec.c	loop*3	open_part_streams part_next

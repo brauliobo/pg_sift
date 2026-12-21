@@ -171,6 +171,7 @@ typedef struct Kept
 {
 	uint64		tid;
 	SiftCell   *cell;
+	bool		stale;
 } Kept;
 
 struct SiftProjTopK
@@ -207,9 +208,9 @@ kept_cmp(const SiftProjTopK *t, const Kept *a, const Kept *b)
 }
 
 static Kept
-kept_copy(SiftProjTopK *t, uint64 tid, const SiftCell *row, Size bytes)
+kept_copy(SiftProjTopK *t, uint64 tid, const SiftCell *row, Size bytes, bool stale)
 {
-	Kept		k = {.tid = tid,.cell = sift_mem_alloc(&t->mem, t->mem.root_cx, bytes)};
+	Kept		k = {.tid = tid,.cell = sift_mem_alloc(&t->mem, t->mem.root_cx, bytes),.stale = stale};
 	char	   *next = (char *) (k.cell + t->ncols);
 
 	sift_phase_visit(sift_resource_id(agg_projection_merge, kept_copy_visits, count));
@@ -243,7 +244,7 @@ allocation_growth(Size bytes)
 }
 
 bool
-sift_proj_topk_add(SiftProjTopK *t, uint64 tid, const SiftCell *row)
+sift_proj_topk_add(SiftProjTopK *t, uint64 tid, const SiftCell *row, bool stale)
 {
 	const bool	replace = t->n == t->limit;
 	const bool	grow = !replace && t->n == t->cap;
@@ -281,13 +282,37 @@ sift_proj_topk_add(SiftProjTopK *t, uint64 tid, const SiftCell *row)
 	if (replace)
 	{
 		pfree(t->kept[0].cell);
-		t->kept[0] = kept_copy(t, tid, row, bytes);
+		t->kept[0] = kept_copy(t, tid, row, bytes, stale);
 		kept_heap_sift_down(t->kept, 0, (size_t) t->n, t);
 	}
 	else
-		kept_heap_push(t->kept, (size_t) t->n++, kept_copy(t, tid, row, bytes), t);
+		kept_heap_push(t->kept, (size_t) t->n++, kept_copy(t, tid, row, bytes, stale), t);
 	t->over = sift_mem_pressure(&t->mem, true) == SIFT_MEM_HARD;
 	return !t->over;
+}
+
+bool
+sift_proj_topk_accepts(const SiftProjTopK *t, uint64 tid, const SiftCell *row)
+{
+	Kept		probe = {.tid = tid,.cell = (SiftCell *) row};
+
+	Assert(!t->sorted);
+	if (t->limit == 0)
+		return false;
+	return t->limit < 0 || t->n < t->limit || kept_cmp(t, &probe, &t->kept[0]) < 0;
+}
+
+const SiftCell *
+sift_proj_topk_worst(const SiftProjTopK *t)
+{
+	Assert(!t->sorted);
+	return t->limit > 0 && t->n == t->limit ? t->kept[0].cell : NULL;
+}
+
+bool
+sift_proj_topk_stale(const SiftProjTopK *t)
+{
+	return t->next > 0 && t->kept[t->next - 1].stale;
 }
 
 static bool
