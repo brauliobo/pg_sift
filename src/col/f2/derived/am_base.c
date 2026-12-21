@@ -911,7 +911,7 @@ sift_derived_quarantine_guard(Relation index, SiftSubxactFn fn, void *arg,
 		sift_quarantine_planned(index);
 		return false;
 	}
-	if (sift_on_corruption != SIFT_ON_CORRUPTION_QUARANTINE || IsParallelWorker())
+	if (sift_on_corruption != SIFT_ON_CORRUPTION_QUARANTINE || IsInParallelMode())
 	{
 		MemoryContext old = run_cx != NULL ? MemoryContextSwitchTo(run_cx) : NULL;
 

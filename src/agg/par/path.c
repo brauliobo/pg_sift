@@ -893,8 +893,8 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 
 	if (max_parallel_workers_per_gather <= 0)
 		return NULL;
-	if (OidIsValid(spec.derived_preagg))
-		return "the derived preaggregate is folded by the leader";
+	if (OidIsValid(spec.derived_preagg) && (spec.ext == NULL || !spec.ext->unnest))
+		return "this preagg mode can only be folded by the leader";
 	if ((why = plan_serial_why(root, rel, &spec, &child_paths, passes, as_written)) != NULL)
 		return why;
 	if (two_level_preagg_arm(root, rel, &spec, groups))
