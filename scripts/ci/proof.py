@@ -123,23 +123,24 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
     """Build/validate the case ledger and run the PG18 instrumented comparison."""
     out_dir.mkdir(parents=True, exist_ok=True)
     ledger_path = out_dir / "case-ledger.json"
-    subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            str(repo / "scripts/ci/case-ledger.py"),
-            "build",
-            "--base",
-            base,
-            "--head",
-            "HEAD",
-            "--repo",
-            str(repo),
-            "--out",
-            str(ledger_path),
-        ],
-        check=True,
-    )
+    build_cmd = [
+        sys.executable,
+        "-I",
+        str(repo / "scripts/ci/case-ledger.py"),
+        "build",
+        "--base",
+        base,
+        "--head",
+        "HEAD",
+        "--repo",
+        str(repo),
+        "--out",
+        str(ledger_path),
+    ]
+    mapping_path = repo / "scripts/ci/case-ledger-mappings.json"
+    if mapping_path.is_file():
+        build_cmd.extend(["--mapping", str(mapping_path)])
+    subprocess.run(build_cmd, check=True)
     subprocess.run(
         [
             sys.executable,
