@@ -437,6 +437,21 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		else
 			pred_want = NULL;
 	}
+	bool		repack_sliced = false;
+
+	if (first == 0 && end == desc->ngranules && old != NULL && by_granule && previous != NULL)
+	{
+		SiftDerivedRangeIter it;
+		uint32		nrec = 0;
+
+		sift_derived_range_iter_init(&it, previous, desc->part_gen);
+		while (sift_derived_range_iter_next(&it))
+			if (++nrec > 1)
+			{
+				repack_sliced = true;
+				break;
+			}
+	}
 	for (uint32 g = first; g < end;)
 	{
 		const uint32 start = g;
@@ -455,7 +470,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		bool complete = true;
 
 		MemoryContextSwitchTo(batch_cx);
-		if (sink == NULL && old != NULL &&
+		if (!repack_sliced && sink == NULL && old != NULL &&
 			(by_granule || (has_lookup && previous->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)))
 		{
 			reuse = (prior.valid && sift_derived_range_contains(sift_derived_payload_range(&prior.rec), start)) ?
