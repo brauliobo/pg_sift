@@ -782,9 +782,7 @@ equi_lead_prune_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix
 		{
 			EquivalenceClass *ec = (EquivalenceClass *) list_nth(root->eq_classes, eci);
 			const Var  *col = NULL;
-			double		ndv = 0.0;
 			int			leaf = sift_agg_card_leaf(ix, xd->fatt[k] - 1);
-			const SiftColCardStats *cs;
 
 			foreach_node(EquivalenceMember, em, ec->ec_members)
 			{
@@ -798,55 +796,29 @@ equi_lead_prune_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix
 			}
 			if (col == NULL)
 				continue;
-			cs = view != NULL && leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
-			if (cs != NULL && cs->ndv_est > 0.0)
-				ndv = cs->ndv_est;
-			else
-			{
-				VariableStatData vardata;
-				bool		isdefault;
-
-				examine_variable(root, (Node *) col, rel->relid, &vardata);
-				ndv = get_variable_numdistinct(&vardata, &isdefault);
-				ReleaseVariableStats(vardata);
-			}
+			if (view == NULL || view->n_sample == 0 || leaf < 0 || (uint32) leaf >= view->ncols)
+				continue;
 			foreach_node(EquivalenceMember, em, ec->ec_members)
 			{
 				const Var  *other = strip_var((const Node *) em->em_expr);
-				RelOptInfo *orel;
 				int64		lo,
 							hi;
-				double		n_keys,
-							hit;
+				uint32		keep = 0;
 
 				if (other == NULL || other->varno == rel->relid || other->varno <= 0 ||
 					other->varno >= root->simple_rel_array_size)
 					continue;
-				if (view != NULL && view->n_sample > 0 && leaf >= 0 && (uint32) leaf < view->ncols &&
-					inner_int_bounds(root, other, &lo, &hi))
+				if (!inner_int_bounds(root, other, &lo, &hi))
+					continue;
+				for (uint32 g = 0; g < view->n_sample; g++)
 				{
-					uint32		keep = 0;
+					const SiftCardZone z = sift_card_zone(view, (uint32) leaf, g);
+					const uint32 nonnull = view->sample[g].nrows > z.nnull ? view->sample[g].nrows - z.nnull : 0;
 
-					for (uint32 g = 0; g < view->n_sample; g++)
-					{
-						const SiftCardZone z = sift_card_zone(view, (uint32) leaf, g);
-						const uint32 nonnull = view->sample[g].nrows > z.nnull ? view->sample[g].nrows - z.nnull : 0;
-
-						if (nonnull > 0 && z.max >= lo && z.min <= hi)
-							keep++;
-					}
-					share = Min(share, Min(Max((double) Max(keep, 1) / view->n_sample, 1.0 / Max(granules, 1.0)), 1.0));
-					continue;
+					if (nonnull > 0 && z.max >= lo && z.min <= hi)
+						keep++;
 				}
-				if (ndv <= 0.0)
-					continue;
-				orel = root->simple_rel_array[other->varno];
-				if (orel == NULL || orel->rows <= 0.0)
-					continue;
-				n_keys = orel->rows;
-				hit = Min(granules, n_keys * Max(1.0, granules / ndv));
-				if (hit < granules)
-					share = Min(share, hit / granules);
+				share = Min(share, Min(Max((double) Max(keep, 1) / view->n_sample, 1.0 / Max(granules, 1.0)), 1.0));
 			}
 		}
 	}
