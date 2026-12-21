@@ -996,6 +996,7 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 							sections[0].data = sift_part_read_section(index, root, SEC_SCOPE_HDR, &hdr_len);
 							sections[0].len = hdr_len;
 							sections[1].data = sift_scope_cow_encode(new_dir, &sections[1].len);
+							sift_derived_ledger_account_part(&next, r, false);
 							sift_fsm_meta_move_set(prev_meta);
 							{
 								const uint64 new_gen = sift_manifest_new_gen(index, 1);
@@ -1005,16 +1006,8 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 								r->link.derived_gen = new_gen;
 							}
 							sift_fsm_meta_move_set(index);
-							next.header.total_derived_bytes -= r->part.nbytes;
-							next.header.total_derived_bytes += new_desc.nbytes;
-							if (next.has_diag)
-							{
-								if (r->part.nbytes > 0)
-									next.total_slack_bytes -= (uint64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
-								if (new_desc.nbytes > 0)
-									next.total_slack_bytes += (uint64) (SIFT_PAYLOAD_PAGES(new_desc.nbytes) * BLCKSZ - new_desc.nbytes);
-							}
 							r->part = new_desc;
+							sift_derived_ledger_account_part(&next, r, true);
 						}
 					}
 				}

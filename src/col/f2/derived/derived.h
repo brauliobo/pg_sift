@@ -468,6 +468,7 @@ extern SiftExtent *sift_derived_tail_take_extents(const SiftExtent *to, int nto,
 extern bool sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out);
 extern bool sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard);
 extern bool sift_derived_reclaim_due(Relation index);
+extern void sift_derived_ledger_account_part(SiftDerivedLedger *ledger, const SiftDerivedRecord *r, bool add);
 extern bool sift_derived_cert_changed(const SiftDerivedLedger *next, const SiftDerivedLedger *prev);
 extern bool sift_derived_next_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *record);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);

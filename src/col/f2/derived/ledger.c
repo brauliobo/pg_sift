@@ -631,6 +631,23 @@ record_slack(const SiftDerivedRecord *r)
 		(uint64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes) : 0;
 }
 
+void
+sift_derived_ledger_account_part(SiftDerivedLedger *ledger, const SiftDerivedRecord *r, bool add)
+{
+	const uint64 slack = ledger->has_diag ? record_slack(r) : 0;
+
+	if (add)
+	{
+		ledger->header.total_derived_bytes += r->part.nbytes;
+		ledger->total_slack_bytes += slack;
+	}
+	else
+	{
+		ledger->header.total_derived_bytes -= r->part.nbytes;
+		ledger->total_slack_bytes -= slack;
+	}
+}
+
 static bool
 track_payload_gen(SiftDerivedBuild *build, uint64 gen)
 {
@@ -696,10 +713,7 @@ append_record(SiftDerivedBuild *build, const SiftDerivedRecord *record, bool car
 
 		l->has_diag = true;
 		if (unique_payload)
-		{
-			l->header.total_derived_bytes += record->part.nbytes;
-			l->total_slack_bytes += record_slack(record);
-		}
+			sift_derived_ledger_account_part(l, record, true);
 		if (!carried && unique_payload && record->link.derived_gen != 0)
 			build->source_written_bytes += record->part.nbytes;
 	}
@@ -979,7 +993,7 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 		{
 			sift_spool_write(merged, &b, sizeof(b));
 			if (track_payload_gen(build, b.link.derived_gen))
-				cur->header.total_derived_bytes += b.part.nbytes, cur->total_slack_bytes += record_slack(&b);
+				sift_derived_ledger_account_part(cur, &b, true);
 			cur->output->lookup_refs |= (b.link.flags & SIFT_DERIVED_LOOKUP_REFS) != 0;
 			cur->output->has_slices |= sift_derived_is_slice(&b);
 			have_b = false; out_n++;
