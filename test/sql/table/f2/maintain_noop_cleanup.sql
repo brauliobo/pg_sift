@@ -24,6 +24,8 @@ VACUUM (FREEZE) mnc;
 
 DELETE FROM mnc WHERE id <= 15000;
 VACUUM mnc;
+-- Settle tail relocation for the part written by the first VACUUM (07682a2a72 skips current-pass parts).
+VACUUM mnc;
 
 SELECT pg_stat_force_next_flush();
 SELECT pg_stat_get_blocks_fetched('mnc_pkey'::regclass) AS pkey_f0,
