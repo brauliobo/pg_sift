@@ -268,6 +268,71 @@ emit_byte_split(ScopeStreamSeg *segs, uint16 nsegs, uint64 off, uint64 len,
 	return nsegs;
 }
 
+static uint32
+footer_rec_size(uint16 tag)
+{
+	switch (tag)
+	{
+		case SEC_SCOPE_L1:
+			return sizeof(SiftScopeL1Node);
+		case SEC_SCOPE_L2:
+			return sizeof(SiftScopeL2Root);
+		case SEC_SCOPE_L2_YEAR:
+			return sizeof(SiftScopeYearCell);
+		case SEC_SCOPE_DAYBLOCKS:
+			return sizeof(SiftScopeDayBlockEntry);
+		case SEC_SCOPE_EXCL:
+			return sizeof(SiftScopeExclKey);
+		default:
+			return 0;
+	}
+}
+
+/* Emit a key-split section's footer split on record boundaries into n chunks (each <= eff_max) */
+static uint16
+emit_footer_split(ScopeStreamSeg *segs, uint16 nsegs, const SecPlan *sp,
+				  uint32 n, uint64 eff_max)
+{
+	uint64		foff = sp->sec.off + sp->payload_len;
+	uint64		flen = sp->footer_len;
+	uint32		rec_size = footer_rec_size(sp->sec.tag);
+	uint64		recs_rel,
+				recs_end,
+				pos = 0;
+
+	if (flen == 0)
+		return nsegs;
+	if (n <= 1 || rec_size == 0 || sp->nrec <= 1 || sp->recs_off < foff)
+		return emit_byte_split(segs, nsegs, foff, flen, n, eff_max, 0, 0, false);
+
+	recs_rel = sp->recs_off - foff;
+	recs_end = recs_rel + (uint64) sp->nrec * rec_size;
+	if (recs_end > flen)
+		return emit_byte_split(segs, nsegs, foff, flen, n, eff_max, 0, 0, false);
+
+	if (n > sp->nrec)
+		n = sp->nrec;
+	for (uint32 j = 0; j < n; j++)
+	{
+		uint32		r1 = (uint32) (((uint64) sp->nrec * (j + 1)) / n);
+		uint64		b_end = (j + 1 == n) ? flen : recs_rel + (uint64) r1 * rec_size;
+
+		if (b_end > flen)
+			b_end = flen;
+		if (b_end <= pos)
+			continue;
+		segs[nsegs++] = (ScopeStreamSeg) {
+			.off = foff + pos,
+			.len = b_end - pos,
+			.k0 = 0,
+			.k1 = 0,
+			.has_keys = false
+		};
+		pos = b_end;
+	}
+	return nsegs;
+}
+
 /* Partition a key-splittable payload into feasible bins (each <= eff_max, or single-key > eff_max marked oversize_key) */
 static uint32
 plan_key_bins(const ScopeKeyLayout *kl, const SecPlan *sp, uint64 eff_max,
@@ -502,7 +567,7 @@ plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_
 			items[nitems++] = (PlanItem) {
 				.bytes = slen,
 				.slots_ptr = &sp[i].chunks,
-				.max_slots = sp[i].sec.tag == SEC_SCOPE_L0_SLICE ?
+				.max_slots = (sp[i].sec.tag == SEC_SCOPE_L0_SLICE || sp[i].sec.tag == SEC_SCOPE_TOPK) ?
 					Min(ceil_div_u64(slen, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CTREE_MAX_CHUNKS) : smin
 			};
 			nfixed += smin;
@@ -737,8 +802,7 @@ sift_scope_partition_stream_ex(const ScopeKeyLayout *kl, const SiftScopeSecEntry
 					nsegs = emit_key_bin(kl, &sp[i], kb, segs, nsegs);
 			}
 			if (sp[i].has_footer)
-				nsegs = emit_byte_split(segs, nsegs, sp[i].sec.off + sp[i].payload_len, sp[i].footer_len,
-										sp[i].footer_chunks, eff_max, 0, 0, false);
+				nsegs = emit_footer_split(segs, nsegs, &sp[i], sp[i].footer_chunks, eff_max);
 		}
 		else if (sp[i].span_end > sp[i].sec.off)
 			nsegs = emit_byte_split(segs, nsegs, sp[i].sec.off, sp[i].span_end - sp[i].sec.off,
