@@ -649,7 +649,7 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 	const bool	by_granule = preagg != NULL && (preagg->granularity == SIFT_PREAGG_GRANULE || preagg->lookup.decl != NULL);
 	SiftDerivedOps base_ops = *ops;
 	SiftDerivedSourcePart *enum_sources = NULL;
-	SiftPlanBudget budget = {.cap = (!for_health && scan_cap > 0 && scan_cap < UINT64_MAX) ?
+	SiftPlanBudget budget = {.cap = (!for_health && sift_maint_step_active() && scan_cap > 0 && scan_cap < UINT64_MAX) ?
 		Max(scan_cap, UINT64CONST(256) * 1024) : 0};
 	SiftLookupPlanCtx lctx = {0};
 	int			n = nsources;
