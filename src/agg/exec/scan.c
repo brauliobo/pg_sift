@@ -271,7 +271,7 @@ exec_agg_scan(SiftAggState *st, Snapshot snap)
 				? sift_agg_star_open_deferred(st->star, st->sources != NULL ? st->nsources : 1, defer)
 				: sift_agg_star_open(st->star, 0, st->nsources);
 		}
-		if (pass0 == SSO_SCAN && sift_agg_star_one_pass(st->star))
+		if (pass0 == SSO_SCAN)
 			sift_agg_scope_route_bind_star(st->spec, st->sources, st->nsources, st->star, snap, st->css.ss.ps.state->es_query_cxt);
 		else
 			sift_agg_scope_route_clear_star(st->spec, st->sources, st->nsources);
