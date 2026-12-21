@@ -447,6 +447,16 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 				s->backoff_hits = 0;
 				res = SIFT_ENQ_UPGRADED;
 			}
+			else if (s->kind == SIFT_MK_DERIVED_REFRESH && !s->backed_off)
+			{
+				const TimestampTz deb = sift_maint_refresh_debounce(eff.part_key.refresh, now);
+
+				if (deb < not_before)
+				{
+					not_before = deb;
+					res = SIFT_ENQ_UPGRADED;
+				}
+			}
 			else if (sift_maint_is_l0_drain((SiftMaintKind) s->kind))
 			{
 				s->backoff_hits++;

@@ -185,7 +185,11 @@ void
 sift_derived_alter_options(Relation heap, Relation index, bool rebind, bool tuning)
 {
 	if (tuning)
+	{
+		if (sift_derived_allows_async_refresh(index))
+			sift_derived_request_delayed(index);
 		return;
+	}
 	Oid         old = sift_derived_base_oid(heap, RelationGetRelid(index));
 	SiftDerivedBase base = rebind ? sift_derived_choose_base(heap, index, NIL, true, false) : sift_derived_bind(heap, index);
 
