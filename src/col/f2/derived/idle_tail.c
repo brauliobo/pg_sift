@@ -72,8 +72,8 @@ live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw
 	return NULL;
 }
 
-static bool
-part_touches_tail(const SiftPart *p, BlockNumber cut, uint64 *pwant)
+bool
+sift_derived_part_touches_tail(const SiftPart *p, BlockNumber cut, uint64 *pwant)
 {
 	uint64 want = sift_tail_blocks_from(p->extents, p->hdr.total_extents, cut);
 	bool touch = p->header_blk >= cut || want > 0;
@@ -83,6 +83,35 @@ part_touches_tail(const SiftPart *p, BlockNumber cut, uint64 *pwant)
 	if (pwant != NULL)
 		*pwant = want;
 	return touch;
+}
+
+SiftExtent *
+sift_derived_tail_take_extents(const SiftExtent *to, int nto, int *to_at, uint32 *to_used, uint64 pwant, int *pnto)
+{
+	SiftExtent *pto = NULL;
+	int			n = 0;
+
+	if (pwant > 0)
+	{
+		uint64		rem = pwant;
+
+		pto = palloc_array(SiftExtent, nto + 1);
+		while (rem > 0)
+		{
+			uint32		take = (uint32) Min(rem, (uint64) to[*to_at].nblocks - *to_used);
+
+			pto[n++] = (SiftExtent) {to[*to_at].start + *to_used, take};
+			rem -= take;
+			*to_used += take;
+			if (*to_used == to[*to_at].nblocks)
+			{
+				(*to_at)++;
+				*to_used = 0;
+			}
+		}
+	}
+	*pnto = n;
+	return pto;
 }
 
 static void
@@ -98,28 +127,9 @@ relocate_tail_batch(Relation index, const SiftDerivedLedger *previous, SiftDeriv
 	{
 		const SiftPart *p = parts[i];
 		const uint64 pwant = sift_tail_blocks_from(p->extents, p->hdr.total_extents, cut);
-		SiftExtent *pto = NULL;
 		int pnto = 0;
+		SiftExtent *pto = sift_derived_tail_take_extents(to, nto, &to_at, &to_used, pwant, &pnto);
 
-		if (pwant > 0)
-		{
-			uint64 rem = pwant;
-
-			pto = palloc_array(SiftExtent, nto + 1);
-			while (rem > 0)
-			{
-				uint32 take = (uint32) Min(rem, (uint64) to[to_at].nblocks - to_used);
-
-				pto[pnto++] = (SiftExtent) {to[to_at].start + to_used, take};
-				rem -= take;
-				to_used += take;
-				if (to_used == to[to_at].nblocks)
-				{
-					to_at++;
-					to_used = 0;
-				}
-			}
-		}
 		moves[i] = sift_part_move_tail_guarded(index, p, cut, pto, pnto, guard);
 		for (int j = 0; j < next->n; j++)
 			if (next->records[j].link.derived_gen == p->hdr.part_gen)
@@ -165,7 +175,7 @@ filter_tail_parts(const SiftPart **parts, int nparts, BlockNumber cut, uint32 di
 		const SiftPart *p = parts[i];
 		uint64 pwant = 0;
 
-		if (!part_touches_tail(p, cut, &pwant))
+		if (!sift_derived_part_touches_tail(p, cut, &pwant))
 			continue;
 		parts[kept++] = p;
 		want_data += pwant;
@@ -176,8 +186,8 @@ filter_tail_parts(const SiftPart **parts, int nparts, BlockNumber cut, uint32 di
 	return kept;
 }
 
-static BlockNumber
-part_hi_block(const SiftPart *p)
+BlockNumber
+sift_derived_part_hi_block(const SiftPart *p)
 {
 	SiftTailPart tail = {.stream = p->extents,.nstream = p->hdr.total_extents};
 	uint64 hi = Max((uint64) p->header_blk + 1, (uint64) sift_tail_stream_hi(&tail));
@@ -188,31 +198,16 @@ part_hi_block(const SiftPart *p)
 }
 
 bool
-sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
+sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out)
 {
-	sift_phase_visit(sift_resource_id(col_derived_refresh, move_idle_tail_visits, count));
 	const SiftF2Free space = sift_f2_inspect_free(index);
 	const uint64 available = space.reusable_blocks + space.quarantine_blocks;
-	uint64 reusable = space.reusable_blocks;
-	const BlockNumber hw = sift_col_meta_read(index).high_water;
-	const uint32 dir_meta = (uint32) Max(previous->nblocks, 1);
-	BlockNumber cut, immovable_hi = 0, max_dir = 0;
-	SiftDerivedLedger next = *previous;
-	const SiftPart *part;
-	const SiftPart **parts = NULL;
-	int nparts = 0;
-	SiftExtent *to = NULL;
-	uint64 want_data = 0;
-	uint32 want_meta;
-	int nto = 0;
-	bool tail_dir = false;
+	uint64		reusable = space.reusable_blocks;
+	uint64		span;
 
 	if (previous->nblocks > SIFT_TAIL_LIST_PAGES || available < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
 		available * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT || hw > RelationGetNumberOfBlocks(index) ||
 		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
-		return false;
-	part = live_tail_part(index, previous, hw, &tail_dir);
-	if (!part && !tail_dir)
 		return false;
 	if (space.quarantine_blocks)
 	{
@@ -229,13 +224,38 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 	}
 	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT)
 		return false;
-	{
-		uint64 span = Min(reusable, SIFT_TAIL_MOVE_BLOCKS);
+	span = Min(reusable, SIFT_TAIL_MOVE_BLOCKS);
+	if (span < SIFT_TAIL_SHRINK_MIN_BLOCKS)
+		return false;
+	*cut_out = hw - (BlockNumber) span;
+	return true;
+}
 
-		if (span < SIFT_TAIL_SHRINK_MIN_BLOCKS)
-			return false;
-		cut = hw - (BlockNumber) span;
-	}
+bool
+sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
+{
+	sift_phase_visit(sift_resource_id(col_derived_refresh, move_idle_tail_visits, count));
+	const BlockNumber hw = sift_col_meta_read(index).high_water;
+	const uint32 dir_meta = (uint32) Max(previous->nblocks, 1);
+	BlockNumber cut, immovable_hi = 0, max_dir = 0;
+	SiftDerivedLedger next = *previous;
+	const SiftPart *part;
+	const SiftPart **parts = NULL;
+	int nparts = 0;
+	SiftExtent *to = NULL;
+	uint64 want_data = 0;
+	uint32 want_meta;
+	int nto = 0;
+	bool tail_dir = false;
+
+	if (previous->nblocks > SIFT_TAIL_LIST_PAGES || hw > RelationGetNumberOfBlocks(index) ||
+		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
+		return false;
+	part = live_tail_part(index, previous, hw, &tail_dir);
+	if (!part && !tail_dir)
+		return false;
+	if (!sift_derived_tail_cut(index, previous, hw, &cut))
+		return false;
 	next.records = previous->n > 0 ? palloc_array(SiftDerivedRecord, previous->n) : NULL;
 	next.input = NULL;
 	for (int i = 0; i < next.n; i++)
@@ -254,15 +274,15 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 			const SiftPart *p = part != NULL && r->link.derived_gen == part->hdr.part_gen ?
 				part : sift_part_open_desc(index, &r->part, sift_derived_part_id(index));
 
-			if (!part_touches_tail(p, cut, NULL))
+			if (!sift_derived_part_touches_tail(p, cut, NULL))
 				continue;
 			if (p->is_packed || p->remote)
 			{
-				immovable_hi = Max(immovable_hi, part_hi_block(p));
+				immovable_hi = Max(immovable_hi, sift_derived_part_hi_block(p));
 				continue;
 			}
 			if (part == NULL || p != part)
-				other_hi = Max(other_hi, part_hi_block(p));
+				other_hi = Max(other_hi, sift_derived_part_hi_block(p));
 			if (parts == NULL)
 				parts = palloc_array(const SiftPart *, next.n);
 			parts[nparts++] = p;

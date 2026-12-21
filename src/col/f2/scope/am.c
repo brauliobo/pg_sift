@@ -769,36 +769,39 @@ sift_scope_am_release_superseded(Relation index, const SiftPartDesc *old_root, c
 	MemoryContextDelete(cx);
 }
 
-static BlockNumber
-scope_part_hi_block(const SiftPart *p)
+typedef struct ScopeChildMove
 {
-	SiftTailPart tail = {.stream = p->extents,.nstream = p->hdr.total_extents};
-	uint64		hi = Max((uint64) p->header_blk + 1, (uint64) sift_tail_stream_hi(&tail));
+	uint64		part_gen;
+	BlockNumber old_hdr;
+	BlockNumber new_hdr;
+	const SiftPart *part;
+	SiftPartMove mv;
+} ScopeChildMove;
 
-	for (int k = 0; k < p->nextlist_pages; k++)
-		hi = Max(hi, (uint64) p->extlist_pages[k] + 1);
-	return (BlockNumber) Min(hi, (uint64) MaxBlockNumber);
+static int
+scope_child_cmp(const void *a, const void *b)
+{
+	const uint64 x = ((const ScopeChildMove *) a)->part_gen;
+	const uint64 y = ((const ScopeChildMove *) b)->part_gen;
+
+	return x < y ? -1 : x > y ? 1 : 0;
 }
 
-static bool
-scope_part_touches_tail(const SiftPart *p, BlockNumber cut, uint64 *pwant)
+static BlockNumber
+scope_child_new_hdr(const ScopeChildMove *children, int nchildren, uint64 part_gen)
 {
-	uint64		want = sift_tail_blocks_from(p->extents, p->hdr.total_extents, cut);
-	bool		touch = p->header_blk >= cut || want > 0;
+	ScopeChildMove key = {.part_gen = part_gen};
+	const ScopeChildMove *hit;
 
-	for (int k = 0; !touch && k < p->nextlist_pages; k++)
-		touch = p->extlist_pages[k] >= cut;
-	if (pwant != NULL)
-		*pwant = want;
-	return touch;
+	if (nchildren == 0)
+		return InvalidBlockNumber;
+	hit = bsearch(&key, children, nchildren, sizeof(*children), scope_child_cmp);
+	return hit != NULL ? hit->new_hdr : InvalidBlockNumber;
 }
 
 static bool
 scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
 {
-	const SiftF2Free space = sift_f2_inspect_free(index);
-	const uint64 available = space.reusable_blocks + space.quarantine_blocks;
-	uint64		reusable = space.reusable_blocks;
 	const BlockNumber hw = sift_col_meta_read(index).high_water;
 	const uint32 dir_meta = (uint32) Max(previous->nblocks, 1);
 	BlockNumber cut;
@@ -807,58 +810,17 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 	MemoryContext old_cx = MemoryContextSwitchTo(cx);
 	bool volatile moved = false;
 
-	if (previous->nblocks > SIFT_TAIL_LIST_PAGES || available < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
-		available * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT || hw > RelationGetNumberOfBlocks(index) ||
-		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
+	if (!sift_derived_tail_cut(index, previous, hw, &cut))
 	{
 		MemoryContextSwitchTo(old_cx);
 		MemoryContextDelete(cx);
 		return false;
-	}
-	if (space.quarantine_blocks)
-	{
-		if (!sift_maint_standby_streams() && !sift_fsm_scanned_here(index) &&
-			ConditionalLockRelation(index, AccessExclusiveLock))
-		{
-			if (!sift_horizon_vacuum_reading(index) && !sift_maint_standby_streams())
-				(void) sift_fsm_reclaim_exclusive(index, true);
-			UnlockRelation(index, AccessExclusiveLock);
-		}
-		else
-			sift_fsm_reclaim_maintenance(index);
-		reusable = sift_fsm_reusable_blocks(index);
-	}
-	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT)
-	{
-		MemoryContextSwitchTo(old_cx);
-		MemoryContextDelete(cx);
-		return false;
-	}
-	{
-		uint64		span = Min(reusable, SIFT_TAIL_MOVE_BLOCKS);
-
-		if (span < SIFT_TAIL_SHRINK_MIN_BLOCKS)
-		{
-			MemoryContextSwitchTo(old_cx);
-			MemoryContextDelete(cx);
-			return false;
-		}
-		cut = hw - (BlockNumber) span;
 	}
 
 	next.records = previous->n > 0 ? palloc_array(SiftDerivedRecord, previous->n) : NULL;
 	next.input = NULL;
 	for (int i = 0; i < next.n; i++)
 		(void) sift_derived_get(previous, i, &next.records[i]);
-
-	typedef struct ScopeChildMove
-	{
-		uint64		part_gen;
-		BlockNumber old_hdr;
-		BlockNumber new_hdr;
-		const SiftPart *part;
-		SiftPartMove mv;
-	} ScopeChildMove;
 
 	ScopeChildMove *children = NULL;
 	int			nchildren = 0,
@@ -891,7 +853,7 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 				cp = sift_part_open(index, sp->header_blk, sp->part_gen, 0);
 				if (cp->is_packed || cp->remote != NULL)
 				{
-					BlockNumber chi = scope_part_hi_block(cp);
+					BlockNumber chi = sift_derived_part_hi_block(cp);
 
 					if (chi > cut)
 					{
@@ -905,7 +867,7 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 					}
 					continue;
 				}
-				if (!scope_part_touches_tail(cp, cut, NULL))
+				if (!sift_derived_part_touches_tail(cp, cut, NULL))
 					continue;
 				if (nchildren == ccap)
 				{
@@ -937,7 +899,7 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 		{
 			uint64		pwant = 0;
 
-			if (scope_part_touches_tail(children[i].part, cut, &pwant))
+			if (sift_derived_part_touches_tail(children[i].part, cut, &pwant))
 			{
 				want_data += pwant;
 				want_meta += 1 + (uint32) children[i].part->nextlist_pages;
@@ -963,31 +925,14 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 				{
 					const SiftPart *cp = children[i].part;
 					const uint64 pwant = sift_tail_blocks_from(cp->extents, cp->hdr.total_extents, cut);
-					SiftExtent *pto = NULL;
 					int			pnto = 0;
+					SiftExtent *pto = sift_derived_tail_take_extents(to, nto, &to_at, &to_used, pwant, &pnto);
 
-					if (pwant > 0)
-					{
-						uint64		rem = pwant;
-
-						pto = palloc_array(SiftExtent, nto + 1);
-						while (rem > 0)
-						{
-							uint32		take = (uint32) Min(rem, (uint64) to[to_at].nblocks - to_used);
-
-							pto[pnto++] = (SiftExtent) {to[to_at].start + to_used, take};
-							rem -= take;
-							to_used += take;
-							if (to_used == to[to_at].nblocks)
-							{
-								to_at++;
-								to_used = 0;
-							}
-						}
-					}
 					children[i].mv = sift_part_move_tail_guarded(index, cp, cut, pto, pnto, guard);
 					children[i].new_hdr = children[i].mv.header_blk;
 				}
+				if (nchildren > 1)
+					qsort(children, nchildren, sizeof(*children), scope_child_cmp);
 
 				for (int i = 0; i < next.n; i++)
 				{
@@ -995,18 +940,13 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 					const SiftPart *root;
 					const SiftSecDirEntry *hdr_sec;
 					const SiftSecDirEntry *cow_sec;
+					BlockNumber moved_hdr;
 
 					if (r->link.derived_gen == 0)
 						continue;
-					for (int c = 0; c < nchildren; c++)
-					{
-						if (r->part.part_gen == children[c].part_gen &&
-							r->part.header_blk != children[c].new_hdr)
-						{
-							r->part.header_blk = children[c].new_hdr;
-							break;
-						}
-					}
+					moved_hdr = scope_child_new_hdr(children, nchildren, r->part.part_gen);
+					if (BlockNumberIsValid(moved_hdr))
+						r->part.header_blk = moved_hdr;
 					root = sift_part_open_desc(index, &r->part, 0);
 					cow_sec = sift_part_section(root, SEC_SCOPE_COW_DIR);
 					if (cow_sec == NULL)
@@ -1021,18 +961,15 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 						memcpy(new_dir, old_dir, dir_size);
 						for (uint32 s = 0; s < new_dir->n; s++)
 						{
-							for (int c = 0; c < nchildren; c++)
+							BlockNumber nh = scope_child_new_hdr(children, nchildren, new_dir->spans[s].part_gen);
+
+							if (BlockNumberIsValid(nh) && new_dir->spans[s].header_blk != nh)
 							{
-								if (new_dir->spans[s].part_gen == children[c].part_gen &&
-									new_dir->spans[s].header_blk != children[c].new_hdr)
-								{
-									new_dir->spans[s].header_blk = children[c].new_hdr;
-									changed = true;
-									break;
-								}
+								new_dir->spans[s].header_blk = nh;
+								changed = true;
 							}
 						}
-						if (changed || scope_part_touches_tail(root, cut, NULL))
+						if (changed || sift_derived_part_touches_tail(root, cut, NULL))
 						{
 							SiftSecInput sections[2] = {
 								{.tag = SEC_SCOPE_HDR, .flags = SIFT_SEC_FLAG_REQUIRED},
