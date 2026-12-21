@@ -31,6 +31,7 @@
 #include "agg/expr/pg.h"
 #include "agg/source_rel.h"
 #include "col/api/rel.h"
+#include "col/f2/agg/map_preagg_month_day.h"
 #include "col/f2/agg/preagg_plan_stats.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/proj/host.h"
@@ -964,6 +965,16 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 		}
 		if (scratch != NULL)
 			MemoryContextDelete(scratch);
+		if (elem_unnest && !sift_agg_force && !OidIsValid(spec->derived_preagg))
+		{
+			double		cover_share = 0.0;
+			Oid			month_oid = sift_agg_map_month_day_pair(root, rel, heap, base, spec,
+																indexes, rows, &spec->derived_list_veto,
+																&cover_share);
+
+			if (OidIsValid(month_oid))
+				spec->derived_preagg = month_oid;
+		}
 	}
 	if (base != heap)
 		index_close(base, NoLock);

@@ -10,6 +10,7 @@
 #include "agg/stats.h"
 #include "col/f2/agg/map_preagg_contract.h"
 #include "col/f2/agg/map_preagg_int.h"
+#include "col/f2/agg/map_preagg_month_day.h"
 #include "col/f2/f2.h"
 #include "core/steps.h"
 
@@ -155,16 +156,8 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 
 	if (!map_find_date_span(m, o, &lo_idx, &hi_idx, &date_leaf, &split))
 		return false;
-	if (split.nboundary > 0)
-	{
-		int64		interior_days = (int64) split.interior_hi - (int64) split.interior_lo + 1;
-		int64		boundary_days = 0;
-
-		for (int i = 0; i < split.nboundary; i++)
-			boundary_days += (int64) split.boundary[i].hi - (int64) split.boundary[i].lo + 1;
-		if (interior_days <= boundary_days)
-			return false;
-	}
+	if (!sift_agg_map_month_day_split_ok(&split))
+		return false;
 	foreach_ptr(SiftPreaggStored, stored, m->stored)
 	{
 		int			cur = idx++;
@@ -182,7 +175,7 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 			day_idx = cur;
 		}
 	}
-	if (month_stored == NULL && m->lazy_stored != NIL)
+	if ((month_stored == NULL || day_stored == NULL) && m->lazy_stored != NIL)
 	{
 		foreach_ptr(MapLazyStored, cand, m->lazy_stored)
 		{
@@ -203,19 +196,36 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 				else if (sift_agg_preagg_month_dim(cd->dim_kind[d]))
 					has_month = true;
 			}
-			if (!has_month || has_day)
-				continue;
-			cand->opened = true;
-			st = palloc0(sizeof(*st));
-			if (sift_preagg_stored_open(st, m->u->vet.heap, m->u->host, cand->oid,
-										m->spec->fact_quals, m->u->x->elem.group_leaf))
+			if (month_stored == NULL && has_month && !has_day)
 			{
-				month_idx = list_length(m->stored);
-				m->stored = lappend(m->stored, st);
-				month_stored = st;
-				break;
+				cand->opened = true;
+				st = palloc0(sizeof(*st));
+				if (sift_preagg_stored_open(st, m->u->vet.heap, m->u->host, cand->oid,
+											m->spec->fact_quals, m->u->x->elem.group_leaf))
+				{
+					month_idx = list_length(m->stored);
+					m->stored = lappend(m->stored, st);
+					month_stored = st;
+				}
+				else
+					pfree(st);
 			}
-			pfree(st);
+			else if (day_stored == NULL && has_day && !has_month)
+			{
+				cand->opened = true;
+				st = palloc0(sizeof(*st));
+				if (sift_preagg_stored_open(st, m->u->vet.heap, m->u->host, cand->oid,
+											m->spec->fact_quals, m->u->x->elem.group_leaf))
+				{
+					day_idx = list_length(m->stored);
+					m->stored = lappend(m->stored, st);
+					day_stored = st;
+				}
+				else
+					pfree(st);
+			}
+			if (month_stored != NULL && day_stored != NULL)
+				break;
 		}
 	}
 	if (month_stored == NULL || day_stored == NULL)
@@ -226,12 +236,9 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		return false;
 	{
 		MapStoredPartCache *month_ce = sift_agg_map_part_cache_at(m, month_stored, month_idx);
-		MapStoredPartCache *day_ce = sift_agg_map_part_cache_at(m, day_stored, day_idx);
 
 		if (sift_agg_map_budget_rec_rejects(m, month_ce, o, month_rec) ||
-			sift_agg_map_preopen_budget_rejects(m, o, month_stored, month_ce, month_rec) ||
-			sift_agg_map_budget_rec_rejects(m, day_ce, o, day_rec) ||
-			sift_agg_map_preopen_budget_rejects(m, o, day_stored, day_ce, day_rec))
+			sift_agg_map_preopen_budget_rejects(m, o, month_stored, month_ce, month_rec))
 		{
 			*miss_reason = "cube_cost_exceeds_raw";
 			*miss_fixable = false;

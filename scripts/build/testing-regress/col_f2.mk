@@ -166,6 +166,7 @@ TESTING_REGRESS += col/f2/maint_regress
 TESTING_REGRESS += col/f2/maint_starve_clear
 TESTING_REGRESS += col/f2/maintenance_cost
 TESTING_REGRESS += col/f2/map_preagg_cost_prune
+TESTING_REGRESS += col/f2/map_preagg_edge_day_stitch
 TESTING_REGRESS += col/f2/map_preagg_plan_where_dims
 TESTING_REGRESS += col/f2/marks_prewhere
 TESTING_REGRESS += col/f2/merge_step_reclaim
