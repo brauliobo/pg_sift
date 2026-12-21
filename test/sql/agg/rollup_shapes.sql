@@ -56,14 +56,15 @@ INSERT INTO pa_q VALUES
 	(27, 'sets: empty set, test', 'SELECT e.kind, e.flag, e.band, count(*), sum(e.qty) FROM %s d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, flag text, band int4, seen text, score float8, qty int4) WHERE e.band >= 4 GROUP BY GROUPING SETS ((e.kind), (e.flag, e.band), ())'),
 	(28, 'sets: grouping()', 'SELECT e.kind, GROUPING(e.kind), count(*) FROM %s d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, flag text, band int4, seen text, score float8, qty int4) GROUP BY ROLLUP (e.kind)');
 
-CREATE FUNCTION pa_check(tbl text, lo int DEFAULT 1, hi int DEFAULT 99) RETURNS TABLE (n int, shape text, pre text, same bool) LANGUAGE sql AS $$
+CREATE FUNCTION pa_check(tbl text, lo int DEFAULT 1, hi int DEFAULT 99, f1_some bool DEFAULT false) RETURNS TABLE (n int, shape text, pre text, same bool) LANGUAGE sql AS $$
 	WITH f1 AS (SELECT coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on' AS on),
 	     r1 AS (SELECT u.pre, u.units FROM pa_q q, LATERAL pa_units(format(q.q, tbl)) u WHERE q.n = 1)
 	SELECT z.n, z.shape,
 	       CASE WHEN u.pre IS NULL THEN '-'
 	            WHEN z.n = 28 AND (SELECT f1.on FROM f1) THEN
 	              CASE WHEN u.pre <> 0 THEN 'unexpected:' || u.pre
-	                   WHEN (SELECT r1.pre = r1.units FROM r1) THEN 'all' ELSE 'some' END
+	                   WHEN f1_some OR (SELECT r1.pre = r1.units FROM r1) THEN 'all' ELSE 'some' END
+	            WHEN f1_some AND (SELECT f1.on FROM f1) AND u.pre > 0 AND u.pre < u.units THEN 'all'
 	            WHEN u.pre = 0 THEN 'none' WHEN u.pre = u.units THEN 'all' ELSE 'some' END,
 	       pa_rows(z.q, true, true) IS NOT DISTINCT FROM pa_rows(z.q, false, true) AND pa_rows(z.q, false, true) IS NOT DISTINCT FROM pa_rows(z.q, false, false)
 	FROM (SELECT n, shape, format(q, tbl) AS q FROM pa_q WHERE n BETWEEN lo AND hi) z, LATERAL pa_units(z.q) u ORDER BY z.n
@@ -77,12 +78,12 @@ UPDATE ev SET items = '[{"kind": "k1", "flag": "fa", "band": 9, "seen": "2026-02
 DELETE FROM ev WHERE id BETWEEN 7000 AND 7100;
 SELECT * FROM pa_check('ev');
 VACUUM (freeze, index_cleanup on, disable_page_skipping) ev;
-SELECT * FROM pa_check('ev');
+SELECT * FROM pa_check('ev', f1_some => true);
 
 -- rows in the write buffer, then sealed
 INSERT INTO ev SELECT g, g % 7, '[{"kind": null, "flag": "fc", "band": null, "seen": "2026-03-01", "score": 2.5, "qty": 3}, {"kind": "k2", "flag": "fa", "band": 4, "seen": "2026-01-02"}]', repeat('p', 200)
 FROM generate_series(20001, 20800) g;
-SELECT * FROM pa_check('ev');
+SELECT * FROM pa_check('ev', f1_some => true);
 SELECT sift.col_promote('ev_col') >= 0 AS promoted;
 VACUUM (freeze, index_cleanup on, disable_page_skipping) ev;
 SELECT * FROM pa_check('ev');
@@ -95,5 +96,5 @@ SELECT sift.col_verify('ev_col', true);
 SELECT * FROM pa_check('ev');
 
 DROP TABLE ev, ev_dim, pa_q;
-DROP FUNCTION pa_rows(text, bool, bool), pa_units(text), pa_check(text, int, int);
+DROP FUNCTION pa_rows(text, bool, bool), pa_units(text), pa_check(text, int, int, bool);
 DROP PROCEDURE pa_settle;

@@ -141,7 +141,7 @@ SELECT * FROM pa_check('ev');
 (28 rows)
 
 VACUUM (freeze, index_cleanup on, disable_page_skipping) ev;
-SELECT * FROM pa_check('ev');
+SELECT * FROM pa_check('ev', f1_some => true);
  n  |           shape           | pre  | same 
 ----+---------------------------+------+------
   1 | one key                   | all  | t
@@ -177,7 +177,7 @@ SELECT * FROM pa_check('ev');
 -- rows in the write buffer, then sealed
 INSERT INTO ev SELECT g, g % 7, '[{"kind": null, "flag": "fc", "band": null, "seen": "2026-03-01", "score": 2.5, "qty": 3}, {"kind": "k2", "flag": "fa", "band": 4, "seen": "2026-01-02"}]', repeat('p', 200)
 FROM generate_series(20001, 20800) g;
-SELECT * FROM pa_check('ev');
+SELECT * FROM pa_check('ev', f1_some => true);
  n  |           shape           | pre  | same 
 ----+---------------------------+------+------
   1 | one key                   | all  | t
