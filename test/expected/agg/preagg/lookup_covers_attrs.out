@@ -1,4 +1,3 @@
-NOTICE:  identifier "pg_regress/agg/preagg/list_lookup_candidate_covers_attrs_and_grain" will be truncated to "pg_regress/agg/preagg/list_lookup_candidate_covers_attrs_and_gr"
 -- Verify list_lookup preagg candidate selection checks both fact grouping
 -- columns (SAGG_SRC_ATTR) and calendar-month alignment against the query window.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
