@@ -656,6 +656,45 @@ pass_skip_payload(const SiftHybridCtx *hx, const SiftHybridOutGran *og, const Si
 	return SIFT_SKIP_GRAN_PRESENT;
 }
 
+static uint8
+rew_skip_payload(const SiftHybridOutGran *og, const SiftSkipColDesc *dd, uint16 param, uint8 *dflags, SiftPartBuf *data)
+{
+	const SiftSkipIndexHeader *rh = (const SiftSkipIndexHeader *) og->rew_skip_sec;
+	const char *rsec = (const char *) og->rew_skip_sec;
+	const SiftSkipColDesc *rdesc;
+	const uint32 *roff;
+	const uint8 *rflags;
+	uint32		glen;
+
+	if (rh == NULL || og->rew_skip_len < sizeof(*rh) || rh->magic != SIFT_SKIP_MAGIC ||
+		rh->version != SIFT_SKIP_VERSION || rh->ngranules != 1 ||
+		!sift_range_within(sizeof(*rh), (uint64) rh->nentries * sizeof(SiftSkipColDesc), og->rew_skip_len))
+		return SIFT_SKIP_GRAN_NONE;
+	rdesc = (const SiftSkipColDesc *) (rsec + sizeof(*rh));
+	for (uint32 e = 0; e < rh->nentries; e++)
+	{
+		if (rdesc[e].col != dd->col || rdesc[e].kind != dd->kind)
+			continue;
+		if (dd->kind != SIFT_SKIP_DICT_BITSET && !sift_skip_param_joins(dd->kind, rdesc[e].param, dd->param))
+			continue;
+		if (!sift_range_within(rdesc[e].meta_off, 2 * sizeof(uint32) + 1, og->rew_skip_len))
+			return SIFT_SKIP_GRAN_NONE;
+		roff = (const uint32 *) (rsec + rdesc[e].meta_off);
+		rflags = (const uint8 *) (roff + 2);
+		if (rflags[0] != SIFT_SKIP_GRAN_PRESENT || roff[1] < roff[0])
+			return SIFT_SKIP_GRAN_NONE;
+		glen = roff[1] - roff[0];
+		if (dd->kind == SIFT_SKIP_DICT_BITSET && glen != (uint32) param * 8)
+			return SIFT_SKIP_GRAN_NONE;
+		if (!sift_range_within((uint64) rdesc[e].data_off + roff[0], glen, og->rew_skip_len))
+			return SIFT_SKIP_GRAN_NONE;
+		*dflags |= rdesc[e].flags;
+		sift_part_buf_append(data, rsec + rdesc[e].data_off + roff[0], glen);
+		return SIFT_SKIP_GRAN_PRESENT;
+	}
+	return SIFT_SKIP_GRAN_NONE;
+}
+
 /* The param of entry dd in the output part: a dictionary bitset has a word for every 64 codes of the union dictionary; false when the output keeps no such entry */
 static bool
 out_skip_param(const SiftHybridCtx *hx, const SiftSkipColDesc *dd, uint16 *param)
@@ -742,14 +781,28 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 		for (uint32 g = 0; g < ng && fit; g++)
 		{
 			const SiftHybridOutGran *og = &grans[g];
-			const SiftSkipColDesc *pd = og->is_pass ? pass_skip_desc(&hx->in[og->src_part], &dd[k]) : NULL;
 
 			flags[g] = SIFT_SKIP_GRAN_NONE;
-			if (pd != NULL)
+			if (og->is_pass)
 			{
-				dflags |= pd->flags;
-				flags[g] = pass_skip_payload(hx, og, pd, param, &data);
-				fit = data.len <= limit;
+				const SiftSkipColDesc *pd = pass_skip_desc(&hx->in[og->src_part], &dd[k]);
+
+				if (pd != NULL)
+				{
+					dflags |= pd->flags;
+					flags[g] = pass_skip_payload(hx, og, pd, param, &data);
+					fit = data.len <= limit;
+				}
+			}
+			else if (og->rew_skip_sec != NULL)
+			{
+				uint8		rf = rew_skip_payload(og, &dd[k], param, &dflags, &data);
+
+				if (rf == SIFT_SKIP_GRAN_PRESENT)
+				{
+					flags[g] = rf;
+					fit = data.len <= limit;
+				}
 			}
 			off[g + 1] = (uint32) data.len;
 		}

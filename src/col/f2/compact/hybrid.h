@@ -101,6 +101,8 @@ typedef struct SiftHybridOutGran
 	int			nexcs;
 	void	   *rew_pa_sec;		/* 1-granule serialized SEC_PREAGG when !is_pass */
 	uint64		rew_pa_len;
+	void	   *rew_skip_sec;	/* 1-granule serialized SEC_SKIP_INDEX when !is_pass */
+	uint64		rew_skip_len;
 	const void *derived_sec;
 	uint64		derived_len;
 } SiftHybridOutGran;

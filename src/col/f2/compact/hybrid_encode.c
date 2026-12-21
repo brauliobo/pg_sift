@@ -8,9 +8,11 @@
 #include "access/transam.h"
 
 #include "col/fsst.h"
+#include "col/f2/aux_budget.h"
 #include "col/f2/compact/hybrid.h"
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
+#include "col/skip/skip.h"
 
 void
 sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, uint8 *out, bool *cut_out)
@@ -238,6 +240,33 @@ sift_hybrid_encode_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, in
 			og->gd.flags |= SIFT_GDESC_PREAGG_SKIP;
 		og->gd.flags |= SIFT_GDESC_HAS_PREAGG;
 		og->rew_pa_sec = sift_preagg_v2_finish(pa, &og->rew_pa_len);
+	}
+	{
+		bool		want_skip = false;
+
+		if (hx->spec->skip_decl != NULL)
+			for (int c = 0; c < nc && !want_skip; c++)
+				want_skip = hx->spec->skip_decl[c] != 0;
+		for (int p = 0; p < hx->ngens && !want_skip; p++)
+			want_skip = hx->in[p].skip_blob != NULL;
+		if (want_skip)
+		{
+			SiftRows	grows = rows;
+			int			gstart[2] = {0, cnt};
+			SiftAuxBudget saux = {.cap = SIFT_AUX_SKIP_AGG_CAP,.rem = SIFT_AUX_SKIP_AGG_CAP,
+				.d_total = og->gd.data_len,.d_comp = og->gd.data_len,
+				.nrows = (uint32) Max(cnt, SIFT_AUX_SKIP_MIN_ROWS),.ng = 2,.level = SIFT_MAX_PART_LEVEL};
+			SiftPartBuf sbuf = {0};
+
+			grows.cols = gcols;
+			grows.nrows = cnt;
+			grows.skip_decl = hx->spec->skip_decl;
+			if (sift_skip_build(&grows, gstart, 1, (const SiftDictEnc *const *) hx->dp.dicts, NULL, &saux, &sbuf))
+			{
+				og->rew_skip_sec = sbuf.data;
+				og->rew_skip_len = sbuf.len;
+			}
+		}
 	}
 	if (hx->derived != NULL)
 		sift_hybrid_lookup_encode(hx, gcols, og);

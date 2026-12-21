@@ -136,6 +136,7 @@ TESTING_REGRESS += col/f2/fsm_wal
 TESTING_REGRESS += col/f2/heapref_l0_wal
 TESTING_REGRESS += col/f2/hybrid_compact_and_lockfree_del
 TESTING_REGRESS += col/f2/hybrid_join_regress
+TESTING_REGRESS += col/f2/hybrid_skip_index_keep
 TESTING_REGRESS += col/f2/hybrid_splice_regress
 TESTING_REGRESS += col/f2/iin_key_exact
 TESTING_REGRESS += col/f2/index_format_compat
