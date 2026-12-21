@@ -19,6 +19,7 @@
 #include "utils/pg_locale.h"
 #include "utils/uuid.h"
 
+#include "core/store/table_qual.h"
 #include "col/f2/agg/proj/key.h"
 #include "col/am.h"
 #include "col/am/preds.h"
@@ -128,15 +129,11 @@ static bool
 list_of(KeyClass kc, int scale, Oid elemtype, Datum array, SiftProjConst *vals, int *n)
 {
 	ArrayType  *arr = DatumGetArrayTypeP(array);
-	int16		len;
-	bool		byval;
-	char		align;
 	Datum	   *el;
 	bool	   *nl;
 	int			cnt;
 
-	get_typlenbyvalalign(elemtype, &len, &byval, &align);
-	deconstruct_array(arr, elemtype, len, byval, align, &el, &nl, &cnt);
+	sift_store_deconstruct_array(arr, elemtype, &el, &nl, &cnt);
 	*n = 0;
 	for (int j = 0; j < cnt; j++)
 	{

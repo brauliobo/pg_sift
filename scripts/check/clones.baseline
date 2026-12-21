@@ -172,9 +172,7 @@ src/col/f2/agg/map_preagg_kmap.c	26
 src/col/f2/agg/preagg_elem.c	8
 src/col/f2/agg/preagg_injective.c	17
 src/col/f2/agg/preagg_pred.c	36
-src/col/f2/agg/proj/key.c	8
 src/col/f2/agg/proj/proj.c	13
-src/col/f2/agg/proj/sort_plan.c	9
 src/col/f2/agg/scan.c	17
 src/col/f2/agg/scope/run_map_each.c	8
 src/col/f2/agg/scope/run_member.c	25
@@ -264,13 +262,13 @@ src/col/f2/rowbuf/rowbuf.h	8
 src/col/f2/scan/sparse_part.c	8
 src/col/f2/scan/stride.c	8
 src/col/f2/scope/build_fused_par.c	22
-src/col/f2/scope/chunk_pack.c	32
+src/col/f2/scope/chunk_pack.c	24
 src/col/f2/scope/chunk_part.c	124
 src/col/f2/scope/chunk_plane_spans.c	10
 src/col/f2/scope/chunk_tree.c	37
 src/col/f2/scope/hot_cache.c	20
 src/col/f2/scope/hot_cache_layout.h	21
-src/col/f2/scope/pack_par.c	16
+src/col/f2/scope/pack_par.c	8
 src/col/f2/scope/prebuilt.c	19
 src/col/f2/scope/unnamed.c	12
 src/col/f2/sink/ext.c	18
@@ -322,7 +320,6 @@ src/core/memtrack_test.c	17
 src/core/shm/combiner.c	20
 src/core/shm/dhash.c	42
 src/core/shm/tid_dyn.c	18
-src/core/store/table_qual.c	9
 src/core/tidbridge.c	11
 src/table/am.c	8
 src/table/f1/am.c	12

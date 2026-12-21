@@ -306,16 +306,8 @@ str_eq_qual(const SiftStoreSchema *t, Expr *clause)
 	q = copyObject(op);
 	l = linitial(q->args);
 	r = lsecond(q->args);
-	if (IsA(r, Var) && IsA(l, Const))
-	{
-		q->opno = get_commutator(q->opno);
-		if (!OidIsValid(q->opno))
-			return NULL;
-		q->opfuncid = get_opcode(q->opno);
-		q->args = list_make2(r, l);
-		l = r;
-		r = lsecond(q->args);
-	}
+	if (!sift_store_commute_opexpr(q, &l, &r))
+		return NULL;
 	l = sift_strip_relabel(l);
 	if (l == NULL || !IsA(l, Var) || ((Var *) l)->varlevelsup != 0 || !IsA(r, Const) || ((Const *) r)->constisnull)
 		return NULL;

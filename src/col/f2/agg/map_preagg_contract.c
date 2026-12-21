@@ -456,19 +456,9 @@ plan_cube_matches_map(const SiftAggSpec *spec, Relation base, const SiftColSchem
 			cov_out->refuse = AGG_REFUSE_DERIVED_SHAPE;
 		return false;
 	}
-	if (!sift_agg_map_cube_req_dims_ok(spec, base, schema, first, cd, &dim_direct))
-	{
-		if (cov_out != NULL)
-			cov_out->refuse = AGG_REFUSE_DERIVED_SHAPE;
-		return false;
-	}
-	if (is_map && !plan_cube_cal_aligned(spec, schema, first, cd))
-	{
-		if (cov_out != NULL)
-			cov_out->refuse = AGG_REFUSE_DERIVED_SHAPE;
-		return false;
-	}
-	if (is_map && !plan_cube_covers_map_quals(spec, schema, first, cd))
+	if (!sift_agg_map_cube_req_dims_ok(spec, base, schema, first, cd, &dim_direct) ||
+		(is_map && (!plan_cube_cal_aligned(spec, schema, first, cd) ||
+					!plan_cube_covers_map_quals(spec, schema, first, cd))))
 	{
 		if (cov_out != NULL)
 			cov_out->refuse = AGG_REFUSE_DERIVED_SHAPE;

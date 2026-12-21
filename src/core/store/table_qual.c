@@ -142,16 +142,8 @@ table_compare(const SiftStoreSchema *t, OpExpr *op)
 
 	if (list_length(q->args) != 2)
 		return NULL;
-	if (IsA(r, Var) && IsA(l, Const))
-	{
-		q->opno = get_commutator(q->opno);
-		if (!OidIsValid(q->opno))
-			return NULL;
-		q->opfuncid = get_opcode(q->opno);
-		q->args = list_make2(r, l);
-		l = r;
-		r = lsecond(q->args);
-	}
+	if (!sift_store_commute_opexpr(q, &l, &r))
+		return NULL;
 	att = table_column(t, l);
 	if (att == 0 || !IsA(r, Const) || ((Const *) r)->constisnull || !table_key_type(((Const *) r)->consttype) ||
 		!(((Const *) r)->consttype == exprType(l) || (table_const_type(((Const *) r)->consttype) && table_const_type(exprType(l)))))
@@ -164,18 +156,41 @@ table_compare(const SiftStoreSchema *t, OpExpr *op)
 	return (Expr *) q;
 }
 
-static bool
-table_array_exact(const SiftStoreSchema *t, AttrNumber attno, Oid typid, ArrayType *arr)
+bool
+sift_store_commute_opexpr(OpExpr *q, Node **lp, Node **rp)
+{
+	if (IsA(*rp, Var) && IsA(*lp, Const))
+	{
+		q->opno = get_commutator(q->opno);
+		if (!OidIsValid(q->opno))
+			return false;
+		q->opfuncid = get_opcode(q->opno);
+		q->args = list_make2(*rp, *lp);
+		*lp = *rp;
+		*rp = lsecond(q->args);
+	}
+	return true;
+}
+
+void
+sift_store_deconstruct_array(ArrayType *arr, Oid elemtype, Datum **el, bool **nl, int *n)
 {
 	int16		len;
 	bool		byval;
 	char		align;
+
+	get_typlenbyvalalign(elemtype, &len, &byval, &align);
+	deconstruct_array(arr, elemtype, len, byval, align, el, nl, n);
+}
+
+static bool
+table_array_exact(const SiftStoreSchema *t, AttrNumber attno, Oid typid, ArrayType *arr)
+{
 	Datum	   *el;
 	bool	   *nl;
 	int			n;
 
-	get_typlenbyvalalign(typid, &len, &byval, &align);
-	deconstruct_array(arr, typid, len, byval, align, &el, &nl, &n);
+	sift_store_deconstruct_array(arr, typid, &el, &nl, &n);
 	for (int i = 0; i < n; i++)
 		if (!nl[i] && !table_value_exact(typid, table_scale(t, attno), typid, el[i], true))
 			return false;
