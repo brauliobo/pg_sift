@@ -3297,12 +3297,12 @@ col/f2/scope/chunk_pack.c	callback	read_cold
 col/f2/scope/chunk_pack.c	loop	collect_clipped_spans estimate_packed sift_scope_chunk_planes
 col/f2/scope/chunk_pack.c	loop*2	planes_move_bytes
 col/f2/scope/chunk_pack.c	loop*6	pack_stream_chunks
-col/f2/scope/chunk_part.c	allocate	sift_scope_lz4_pack
-col/f2/scope/chunk_part.c	allocate loop*8	sift_scope_l1_exact_delta
 col/f2/scope/chunk_part.c	loop	append_bin_items emit_byte_split emit_key_bin plan_stream_items sift_scope_chunk_key_bound
 col/f2/scope/chunk_part.c	loop*2	plan_key_bins
 col/f2/scope/chunk_part.c	loop*6	key_off_in_sec sift_scope_preserve_stream
 col/f2/scope/chunk_part.c	loop*9	sift_scope_partition_stream_ex
+col/f2/scope/chunk_part_pack.c	allocate	sift_scope_lz4_pack
+col/f2/scope/chunk_part_pack.c	allocate loop*8	sift_scope_l1_exact_delta
 col/f2/scope/chunk_plane_spans.c	loop*2	sift_scope_plane_spans
 col/f2/scope/chunk_planes.c	loop	sift_scope_spans_valid
 col/f2/scope/chunk_tree.c	allocate	lru_keep

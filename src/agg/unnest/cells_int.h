@@ -18,6 +18,7 @@ extern uint64 sift_agg_raw_elem_cols(const SiftAggSpec *spec, const SiftAggElemE
 extern bool sift_agg_cells_filter_dims(const SiftAggExt *x);
 extern bool sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim);
 extern bool sift_agg_cells_month_key_ok(const SiftAggSpec *spec, int key_idx);
+extern bool sift_agg_two_const_double(const Node *n, double *out);
 extern bool sift_agg_cells_may_raise(const SiftAggSpec *spec);
 extern bool sift_agg_cells_pgexpr_ok(const Node *e);
 extern bool sift_agg_cells_attr_input_ok(const SiftAggCol *k);

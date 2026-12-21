@@ -247,6 +247,7 @@ agg/two/exec_cohort.c
 agg/unique_key.c
 agg/unique_key.h
 agg/unnest/
+agg/unnest/cells_two_num.c
 agg/unnest/cells_vqual.c
 agg/unnest/recordset.c
 agg/vclass.h
@@ -1255,6 +1256,7 @@ col/f2/scope/chunk_cow.h
 col/f2/scope/chunk_em.c
 col/f2/scope/chunk_pack.c
 col/f2/scope/chunk_part.c
+col/f2/scope/chunk_part_pack.c
 col/f2/scope/chunk_plane_spans.c
 col/f2/scope/chunk_planes.c
 col/f2/scope/chunk_tree.c
