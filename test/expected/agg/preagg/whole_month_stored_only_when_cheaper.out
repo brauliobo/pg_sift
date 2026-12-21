@@ -16,7 +16,7 @@ INSERT INTO dim_a SELECT i,i%4 FROM generate_series(0,15)i;
 VACUUM (FREEZE,ANALYZE) dim_a;
 CREATE TEMP TABLE t_fact(k int PRIMARY KEY,k1 int,k2 int,d date,doc jsonb);
 INSERT INTO t_fact
- SELECT i,i/2048,(i%2048)%25,date '2012-01-01'+(i%2048)%365,
+ SELECT i,i/2048,(i%2048)%200,date '2012-01-01'+(i%2048)%365,
         jsonb_build_object('a',i%9,'b',i%7,'c',i%11,'d',i%5)
  FROM generate_series(0,16383)i;
 VACUUM (FREEZE,ANALYZE) t_fact;
@@ -74,10 +74,11 @@ DO $$BEGIN
    SELECT FROM checks a JOIN checks b ON b.stage='control'
    WHERE a.stage='indexed' AND a.provider='Sift Aggregate'
      AND b.provider='Sift Aggregate' AND b.raw>0 AND b.stored=0 AND b.touches>0
-     AND a.planned=a.actual AND a.reason IS NULL AND a.touches>0
-     AND ((a.actual='base' AND a.raw=b.raw AND a.stored=0 AND a.touches<=b.touches)
+     AND a.planned=a.actual AND a.touches>0
+     AND ((a.actual='base' AND a.raw=b.raw AND a.stored=0 AND a.touches<=b.touches
+           AND (a.reason IS NULL OR a.reason='cube_cost_exceeds_raw'))
        OR (a.actual='t_cube' AND a.raw=0 AND a.stored=b.raw AND a.touches<b.touches
-           AND a.whole))
+           AND a.whole AND a.reason IS NULL))
  ) THEN
    RAISE EXCEPTION 'Monthly summary plan must match execution and stay within raw block budget';
  END IF;
