@@ -55,9 +55,10 @@ typedef struct SiftCompactLineageSrc
 	uint32		ngranules;
 	uint32		flags;
 	uint32		reserved;
+	SiftPartDesc desc;
 } SiftCompactLineageSrc;
 
-StaticAssertDecl(sizeof(SiftCompactLineageSrc) == 40, "SiftCompactLineageSrc must be 40 bytes");
+StaticAssertDecl(sizeof(SiftCompactLineageSrc) == 40 + sizeof(SiftPartDesc), "SiftCompactLineageSrc size mismatch");
 
 typedef struct SiftCompactLineageGran
 {

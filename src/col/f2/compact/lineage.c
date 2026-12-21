@@ -50,6 +50,7 @@ init_lineage_src(SiftCompactLineageSrc *src, const SiftPartDesc *d, uint32 ngran
 	src->ndead = ndead;
 	src->ngranules = ngranules;
 	src->live_rows = d->nrows - ndead;
+	src->desc = *d;
 	*expected_live += src->live_rows;
 	*any_dv |= ndead > 0;
 	if (fold != NULL && sift_compact_fold != NULL && sift_compact_fold->folds_part(fold, d->part_gen))
