@@ -850,9 +850,8 @@ two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec
 		root->parse->hasWindowFuncs || root->parse->hasTargetSRFs ||
 		root->parse->limitCount != NULL || root->parse->limitOffset != NULL)
 		return false;
-	if (answered <= 0.0 && !OidIsValid(spec->derived_list_preagg) && !OidIsValid(spec->derived_preagg))
-		return false;
-	if (root->parent_root->parse->hasAggs)
+	if (root->parent_root->parse->hasAggs &&
+		(answered > 0.0 || OidIsValid(spec->derived_list_preagg) || OidIsValid(spec->derived_preagg)))
 		return true;
 	for (int k = 0; k < Max(spec->nparts, 1); k++)
 	{
