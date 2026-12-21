@@ -288,8 +288,15 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	}
 	for (int s = 0; s < nspans; s++)
 		sift_agg_map_apply_bound(m, o, &saved[s]);
-	if (nspans > 0)
-		sift_preagg_note_elem_hit(saved[nspans - 1].pb.stored, o, saved[nspans - 1].pb.cube, m->u->stats);
+	for (int s = 0; s < nspans; s++)
+	{
+		if (s == 0 || saved[s].pb.stored != saved[0].pb.stored)
+		{
+			sift_preagg_note_elem_hit(saved[s].pb.stored, o, saved[s].pb.cube, m->u->stats);
+			if (s > 0)
+				break;
+		}
+	}
 	return true;
 }
 
