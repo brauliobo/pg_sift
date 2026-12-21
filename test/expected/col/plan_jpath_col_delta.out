@@ -130,6 +130,24 @@ BEGIN
   IF new_path_sum IS DISTINCT FROM 42.5 THEN
     RAISE EXCEPTION 'expected new col_delta JSON path sum 42.5, got %', new_path_sum;
   END IF;
+
+  -- A real seal/compaction after the update must still invalidate the cached lists.
+  PERFORM sift.stats_reset();
+  INSERT INTO w4_facts (entity_id, ts, doc)
+  SELECT (g % 50) + 1,
+         date '2026-01-01' + ((g % 300) || ' days')::interval,
+         jsonb_build_object(
+           'items', jsonb_build_array(
+             jsonb_build_object('k1', 'c' || (g % 5), 'k2', 's' || (g % 4), 'tag', 'p', 'val', ((g % 10) + 1)::float8)
+           ),
+           'm', jsonb_build_object('a', ((g % 10) + 1)::float8, 'b', ((g % 5) + 1)::float8)
+         )
+  FROM generate_series(1, 200) g;
+  PERFORM sift.maintain('w4_facts_col'::regclass);
+  PERFORM w4_plan_hits(q_single);
+  IF COALESCE((SELECT value FROM sift.stats() WHERE name = 'leaf_stats_dir_read'), 0) < 1 THEN
+    RAISE EXCEPTION 'expected seal/compaction to invalidate cached plan directory';
+  END IF;
 END $$;
 DROP FUNCTION w4_plan_hits(text);
 DROP TABLE w4_facts CASCADE;

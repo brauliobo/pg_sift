@@ -238,7 +238,23 @@ part_id_place(const SiftPartitionEntry *entries, const uint32 *ht, uint32 mask, 
 	return -1;
 }
 
-/* Match existing partition lists in `s` against `mr` by (part_id, manifest_gen) and reuse unchanged lists. */
+static bool
+partlist_unchanged(const SiftPlanPartList *old_list, const SiftPartitionEntry *old_e,
+				   const SiftPartitionEntry *new_e)
+{
+	if (old_list->manifest_gen == new_e->manifest_gen)
+		return true;
+	return old_e->nparts == new_e->nparts &&
+		old_e->total_rows == new_e->total_rows &&
+		old_e->total_dead == new_e->total_dead &&
+		old_e->total_bytes == new_e->total_bytes &&
+		old_e->l0_count == new_e->l0_count &&
+		old_e->l1_count_low == new_e->l1_count_low &&
+		(old_e->flags & ~SIFT_PARTENTRY_HAS_COL_DELTA) ==
+			(new_e->flags & ~SIFT_PARTENTRY_HAS_COL_DELTA);
+}
+
+/* Match existing partition lists in `s` against `mr` and reuse unchanged lists. */
 static void
 reuse_lists(const SiftPlanSnapshot *s, const SiftManifestRead *mr, SiftPlanPartList *out, bool *reused)
 {
@@ -250,10 +266,11 @@ reuse_lists(const SiftPlanSnapshot *s, const SiftManifestRead *mr, SiftPlanPartL
 		{
 			int			k = part_id_place(s->partitions, s->part_id_ht, s->part_id_mask, mr->entries[i].part_id);
 
-			if (k >= 0 && s->partlists[k].manifest_gen == mr->entries[i].manifest_gen)
+			if (k >= 0 && partlist_unchanged(&s->partlists[k], &s->partitions[k], &mr->entries[i]))
 			{
 				reused[k] = true;
 				out[i] = s->partlists[k];
+				out[i].manifest_gen = mr->entries[i].manifest_gen;
 			}
 		}
 		return;
@@ -261,10 +278,11 @@ reuse_lists(const SiftPlanSnapshot *s, const SiftManifestRead *mr, SiftPlanPartL
 	for (int i = 0; i < mr->n; i++)
 		for (int k = 0; k < s->npartitions; k++)
 			if (s->partlists[k].part_id == mr->entries[i].part_id &&
-				s->partlists[k].manifest_gen == mr->entries[i].manifest_gen)
+				partlist_unchanged(&s->partlists[k], &s->partitions[k], &mr->entries[i]))
 			{
 				reused[k] = true;
 				out[i] = s->partlists[k];
+				out[i].manifest_gen = mr->entries[i].manifest_gen;
 				break;
 			}
 }
