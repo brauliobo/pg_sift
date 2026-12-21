@@ -146,7 +146,7 @@ add_cube_group(const SiftRows *rows, SiftPreaggPlan *plan, uint8 flags, int grou
 	{
 		if (flags & SIFT_PCUBE_LIST)
 			cd->flags |= SIFT_PCUBE_PER_FACT;
-		for (int i = 0; i < ndist && cd->ndistinct < 2; i++)
+		for (int i = 0; i < ndist && cd->ndistinct < SIFT_PREAGG_V2_MAX_DIST; i++)
 			if (!listed(dims, ndims, dist[i]))
 				cd->dist_leaf[cd->ndistinct++] = (uint16) dist[i];
 	}

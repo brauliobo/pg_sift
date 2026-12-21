@@ -276,10 +276,10 @@ bucket_dist(const SiftRows *rows, const ColInfo *ci, int nc, const int *gstart, 
 
 	if (dc == NULL || dc->nbuckets <= 0)
 		return 0;
-	for (int d = 0; d < dc->ndist && nedist < 2; d++)
+	for (int d = 0; d < dc->ndist && nedist < SIFT_PREAGG_V2_MAX_DIST; d++)
 		if (dc->dist[d] < nc && ci[dc->dist[d]].dist)
 			dist[nedist++] = dc->dist[d];
-	if (nedist == 2)
+	if (nedist == SIFT_PREAGG_V2_MAX_DIST)
 		return nedist;
 	if (rows->nsort > 0 && rows->sort_cols != NULL && ng > 0)
 	{
@@ -310,11 +310,11 @@ bucket_dist(const SiftRows *rows, const ColInfo *ci, int nc, const int *gstart, 
 		if (ci[c].dist && ci[c].dkind != SIFT_PDIM_NULLFLAG)
 			cand[ncand++] = c;
 	qsort_arg(cand, ncand, sizeof(int), card_cmp, (void *) ci);
-	for (int i = 0; i < ncand && nedist < 2; i++)
+	for (int i = 0; i < ncand && nedist < SIFT_PREAGG_V2_MAX_DIST; i++)
 		if (!listed(dist, nedist, cand[i]))
 			dist[nedist++] = cand[i];
 	pfree(cand);
-	for (int c = 0; c < nc && nedist < 2 && ng > 0; c++)
+	for (int c = 0; c < nc && nedist < SIFT_PREAGG_V2_MAX_DIST && ng > 0; c++)
 	{
 		const SiftColIn *col = &rows->cols[c];
 
