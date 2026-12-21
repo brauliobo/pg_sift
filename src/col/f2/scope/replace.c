@@ -145,6 +145,7 @@ replace_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMemTracker *mt, uint64
 	const SiftColDeltaPartMap *map;
 	const SiftColDeltaGranMap *gm;
 	const SiftF2ScopeCfg *sc = p->sc;
+	const uint8 want_extra = sc->nrings > 1 ? (uint8) ((1U << (sc->nrings - 1)) - 1) : 0;
 	const SiftScopeReadMask *mask = (p->nfkeys > 0 && p->nchanged == 0 && p->meta != NULL) ? sift_f2s_keys_mask(p, &p->added_span) : NULL;
 	MemoryContext owner = GetMemoryChunkContext(p);
 	bool	   *want;
@@ -161,8 +162,6 @@ replace_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMemTracker *mt, uint64
 		delta_fallback(SIFT_DELTA_SCHEMA_CONVERSION, "column delta requires schema conversion");
 		goto failed;
 	}
-	const uint8 want_extra = sc->nrings > 1 ? (uint8) ((1U << (sc->nrings - 1)) - 1) : 0;
-
 	want = palloc0(part->hdr.ncols);
 	sift_f2s_project_want(p, s, sc, p->need, SIFT_F2S_NEED_ALL, want_extra, p->excl_leaf, want);
 	if (p->predicate != NULL)
