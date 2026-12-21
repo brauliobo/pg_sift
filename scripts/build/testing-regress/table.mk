@@ -82,6 +82,7 @@ TESTING_REGRESS += table/f2/unified_parity
 TESTING_REGRESS += table/f2/update_nokey_stream
 TESTING_REGRESS += table/f2/vacuum_full_settled
 TESTING_REGRESS += table/f2/vacuum_resident
+TESTING_REGRESS += table/f2/maintain_noop_cleanup
 TESTING_REGRESS += table/f2/vacuum_settle_dv
 TESTING_REGRESS += table/f2/vacuum_tail_room
 TESTING_REGRESS += table/f2/vblock_bounds

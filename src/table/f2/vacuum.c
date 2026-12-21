@@ -677,8 +677,21 @@ update_relstats(Relation rel, FullTransactionId oldest, const struct VacuumCutof
 	BlockNumber relallvisible,
 				relallfrozen;
 
+	Form_pg_class form = rel->rd_rel;
+	TransactionId frozenxid = XidFromFullTransactionId(oldest);
+	bool		changed;
+
 	sift_tbl_vm_fractions(rel, nblocks, &relallvisible, &relallfrozen, &allvisfrac);
-	sift_vac_update_relstats(rel, nblocks, live, relallvisible, relallfrozen, rel->rd_rel->relhasindex, XidFromFullTransactionId(oldest), cutoffs->OldestMxact, &fz, &mz, false);
+	changed = form->relpages != (int32) nblocks ||
+		form->reltuples != (float4) live ||
+		form->relallvisible != (int32) relallvisible ||
+#if PG_VERSION_NUM >= 180000
+		form->relallfrozen != (int32) relallfrozen ||
+#endif
+		(TransactionIdIsNormal(frozenxid) && TransactionIdPrecedes(form->relfrozenxid, frozenxid)) ||
+		(MultiXactIdIsValid(cutoffs->OldestMxact) && MultiXactIdPrecedes(form->relminmxid, cutoffs->OldestMxact));
+	if (changed)
+		sift_vac_update_relstats(rel, nblocks, live, relallvisible, relallfrozen, form->relhasindex, frozenxid, cutoffs->OldestMxact, &fz, &mz, false);
 	sift_pgstat_report_vacuum(rel, (PgStat_Counter) live, (PgStat_Counter) meta.total_dead, GetCurrentTimestamp());
 }
 
@@ -897,24 +910,33 @@ sift_tbl_f2_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs
 			rewrite_deferred = settle_all(rel, store, &mr, &cutoffs, oldest_fx, raw_oldest_fx, target_fx, aggressive, keep_dead, vc.nblocks, elevel, explicit_maintain);
 			sift_f2_tier_maintain(rel, store, oldest_fx, keep_dead);
 			rewrite_deferred |= index_deferred || !sift_tbl_vm_vacuum_opts(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen, skip_indexes);
+			const bool	work_done = vc.total_dead > 0 || already_swept || sift_col_meta_read(rel).manifest_version != manifest_before;
+			const bool	do_cleanup = !explicit_maintain || work_done;
+
 			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
 			sift_f2_vacuum_progress_indexes(vc.nindexes, 0);
-			for (int i = 0; i < vc.nindexes; i++)
+			if (do_cleanup)
 			{
-				IndexVacuumInfo ivinfo = {.index = vc.indexes[i],.heaprel = rel,.estimated_count = true,.message_level = DEBUG2,.strategy = bstrategy,
-				.num_heap_tuples = (double) (sift_col_meta_read(rel).total_rows)};
+				for (int i = 0; i < vc.nindexes; i++)
+				{
+					IndexVacuumInfo ivinfo = {.index = vc.indexes[i],.heaprel = rel,.estimated_count = true,.message_level = DEBUG2,.strategy = bstrategy,
+					.num_heap_tuples = (double) (sift_col_meta_read(rel).total_rows)};
 
-				vc.stats[i] = index_vacuum_cleanup(&ivinfo, vc.stats[i]);
-				sift_f2_vacuum_progress_indexes(vc.nindexes, i + 1);
+					vc.stats[i] = index_vacuum_cleanup(&ivinfo, vc.stats[i]);
+					sift_f2_vacuum_progress_indexes(vc.nindexes, i + 1);
+				}
 			}
 			if (!skip_indexes)
 				vac_close_indexes(vc.nindexes, vc.indexes, NoLock);
 			if (store->nscopes > 0)
 				(void) sift_f2_scope_refresh(rel);
 			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_FINAL_CLEANUP);
-			new_oldest = recompute_oldest(rel, oldest_fx);
-			store_oldest_active(rel, new_oldest, oldest_fx);
-			update_relstats(rel, new_oldest, &cutoffs);
+			if (do_cleanup)
+			{
+				new_oldest = recompute_oldest(rel, oldest_fx);
+				store_oldest_active(rel, new_oldest, oldest_fx);
+				update_relstats(rel, new_oldest, &cutoffs);
+			}
 		}
 		PG_FINALLY(2);
 		{
