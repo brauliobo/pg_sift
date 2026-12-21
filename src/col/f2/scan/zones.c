@@ -283,3 +283,46 @@ sift_f2_sparse_preload_zones(Relation rel, const SiftPart *part, const SiftSecDi
 		}
 	}
 }
+
+bool
+sift_f2_entry_meets_keys(const SiftPartitionEntry *e, const SiftF2KeySet *ks)
+{
+	const SiftPartDesc d = {.part_gen = UINT64_MAX};
+	bool		hi_inf = true;
+
+	if (!sift_f2_entry_overlaps(e, ks))
+		return false;
+	if (ks->n_in_vals == 0 && ks->n <= 1)
+		return true;
+	for (int i = 0; i < SIFT_BOUND_BYTES; i++)
+		if (e->key_hi[i] != 0)
+		{
+			hi_inf = false;
+			break;
+		}
+	if (hi_inf)
+	{
+		SiftPartDesc open_d = d;
+
+		memcpy(open_d.key_lo, e->key_lo, SIFT_BOUND_BYTES);
+		memset(open_d.key_hi, 0xFF, SIFT_BOUND_BYTES);
+		if (ks->n_in_vals > 0)
+			return sift_f2_part_overlaps(&open_d, ks);
+		for (int i = 0; i < ks->n; i++)
+		{
+			const SiftF2KeyRange *r = ks->n > SIFT_F2_MAX_RANGES ? &ks->overflow[i] : &ks->range[i];
+
+			if (sift_manifest_overlaps(e->key_lo, e->key_hi, r->has_lo ? r->lo : NULL, r->has_hi ? r->hi : NULL))
+				return true;
+		}
+		return false;
+	}
+	else
+	{
+		SiftPartDesc closed_d = d;
+
+		memcpy(closed_d.key_lo, e->key_lo, SIFT_BOUND_BYTES);
+		memcpy(closed_d.key_hi, e->key_hi, SIFT_BOUND_BYTES);
+		return sift_f2_part_overlaps(&closed_d, ks);
+	}
+}

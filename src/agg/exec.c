@@ -372,7 +372,6 @@ run_fused_unnest(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 	pfree(alone);
 }
 
-static void bind_params(SiftAggState *st);
 
 /* Payload column count for star-open ordering so superset arms publish shared dims before subset arms. */
 static int
@@ -620,8 +619,8 @@ bind_group_bound(SiftAggState *st)
  * The values of the parameters of the scan, read when they hold the ones of the run: the InitPlans of a Gather run after its nodes began and before its workers start, and a worker
  * receives them after its nodes began
  */
-static void
-bind_params(SiftAggState *st)
+void
+exec_agg_bind_params(SiftAggState *st)
 {
 	ExprContext *ecx = st->css.ss.ps.ps_ExprContext;
 
@@ -667,7 +666,7 @@ agg_run_scan(SiftAggState *st, EState *estate)
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
 	SiftAggFuseCohort *c;
 
-	bind_params(st);
+	exec_agg_bind_params(st);
 	exec_agg_enter_sources(st, estate);
 	st->ran = true;
 	if (st->path_avgs && !exec_agg_path_avgs_ok(st, estate->es_snapshot))
@@ -949,58 +948,10 @@ agg_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 {
 	SiftAggState *st = (SiftAggState *) node;
 
-	bind_params(st);
+	exec_agg_bind_params(st);
 	if (st->path_avgs)
 		sift_agg_par_node_set_alone(st->par, !exec_agg_path_avgs_ok(st, node->ss.ps.state->es_snapshot));
 	return sift_agg_par_node_estimate(st->par, pcxt);
-}
-
-static void
-agg_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
-{
-	SiftAggState *st = (SiftAggState *) node;
-
-	sift_agg_par_node_initialize(st->par, pcxt, coordinate);
-	if (agg_parallel(st))
-		sift_agg_fuse_detach(&st->arm);
-}
-
-static void
-agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
-{
-	SiftAggState *st = (SiftAggState *) node;
-
-	bind_params(st);
-	if (st->path_avgs)
-	{
-		st->path_avgs_checked = false;
-		sift_agg_par_node_set_alone(st->par, !exec_agg_path_avgs_ok(st, node->ss.ps.state->es_snapshot));
-	}
-	sift_agg_par_node_reinitialize(st->par, pcxt, coordinate);
-	if (agg_parallel(st))
-		sift_agg_fuse_detach(&st->arm);
-}
-
-static void
-agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
-{
-	SiftAggState *st = (SiftAggState *) node;
-
-	bind_params(st);
-	sift_agg_par_node_worker(st->par, coordinate);
-	if (agg_parallel(st))
-		sift_agg_fuse_detach(&st->arm);
-}
-
-static void
-agg_shutdown(CustomScanState *node)
-{
-	SiftAggState    *st = (SiftAggState *) node;
-
-	if (st->par != NULL)
-		sift_agg_par_node_shutdown(st->par);
-	if (st->pg_fallback != NULL)
-		ExecShutdownNode(st->pg_fallback);
 }
 
 static const CustomExecMethods agg_exec_methods = {
@@ -1011,10 +962,10 @@ static const CustomExecMethods agg_exec_methods = {
 	.ReScanCustomScan = agg_rescan,
 	.ExplainCustomScan = exec_agg_explain,
 	.EstimateDSMCustomScan = agg_par_estimate,
-	.InitializeDSMCustomScan = agg_par_initialize,
-	.ReInitializeDSMCustomScan = agg_par_reinitialize,
-	.InitializeWorkerCustomScan = agg_par_worker,
-	.ShutdownCustomScan = agg_shutdown,
+	.InitializeDSMCustomScan = exec_agg_par_initialize,
+	.ReInitializeDSMCustomScan = exec_agg_par_reinitialize,
+	.InitializeWorkerCustomScan = exec_agg_par_worker,
+	.ShutdownCustomScan = exec_agg_shutdown,
 };
 
 SIFT_CSCAN_CREATE_STATE(agg_create_state, SiftAggState, agg_exec_methods, NULL)

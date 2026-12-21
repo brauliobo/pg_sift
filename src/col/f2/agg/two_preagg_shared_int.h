@@ -121,5 +121,7 @@ struct TwoSharedScan
 
 extern void two_preagg_shared_reset_cache(TwoSharedScan *sh);
 extern void two_preagg_shared_flush_all(void *arg);
+extern bool two_preagg_shared_arm_whole_done(const TwoSharedScan *sh, int i, uint64 gen);
+extern void two_preagg_shared_arm_whole_add(TwoSharedScan *sh, int i, uint64 gen);
 
 #endif

@@ -74,6 +74,11 @@ extern void exec_agg_explain(CustomScanState *node, List *ancestors, ExplainStat
 extern void exec_agg_scan(SiftAggState *st, Snapshot snap);
 extern bool exec_agg_path_avgs_ok(SiftAggState *st, Snapshot snap);
 extern void exec_agg_use_postgres(SiftAggState *st);
+extern void exec_agg_bind_params(SiftAggState *st);
+extern void exec_agg_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
+extern void exec_agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
+extern void exec_agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate);
+extern void exec_agg_shutdown(CustomScanState *node);
 /* The groups of the next partition once those of the last were given (SiftAggSpec.part_finish); false after the last */
 extern bool exec_next_part(SiftAggState *st);
 

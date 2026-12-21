@@ -273,6 +273,7 @@ extern const SiftParPartRef *sift_f2_agg_morsel_next(F2MorselCursor *c, const Si
 extern int *sift_f2_agg_scan_leaves(const AggScan *s, int *nleaves);
 /* The place among the scan's columns of the first sort column of a row Top-N, -1 when the sort key is computed from a column (a date bin) and no column of the scan holds its values */
 extern int sift_f2_agg_rows_bound_leaf(const AggScan *s);
+extern void sift_f2_agg_scan_set_rows_bound(const AggScan *s, IndexScanDesc scan);
 /* Per column of the scan: a text the sink takes as the codes of a granule's dictionary when the chunk has one */
 extern bool *sift_f2_agg_dict_leaves(const AggScan *s);
 extern void sift_f2_agg_configure_scan(AggScan *s, IndexScanDesc scan, Relation index, const SiftColPrune *zones, int nzones,

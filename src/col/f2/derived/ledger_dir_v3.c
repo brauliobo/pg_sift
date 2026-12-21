@@ -353,3 +353,22 @@ sift_test_derived_scope_key_rows(PG_FUNCTION_ARGS)
 	PG_RETURN_INT64((int64) next.header.total_linked_rows);
 }
 #endif
+
+/*
+ * Batch extents without coalescing: part headers, extlist pages, and directory blocks
+ * live in metadata slabs while part payloads live in the general FSM, and FSM reclaim
+ * classifies each extent by its start block alone.
+ */
+void
+sift_derived_retire_push(Relation index, SiftExtent *batch, int *nbatch, const SiftExtent *ext, int n, FullTransactionId horizon)
+{
+	for (int i = 0; i < n; i++)
+	{
+		if (*nbatch == SIFT_FSM_QUEUE_CAP)
+		{
+			sift_fsm_release(index, batch, *nbatch, horizon);
+			*nbatch = 0;
+		}
+		batch[(*nbatch)++] = ext[i];
+	}
+}

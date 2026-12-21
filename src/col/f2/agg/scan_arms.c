@@ -257,3 +257,19 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 	for (int i = 0; i < cohort->narms; i++)
 		sift_f2_agg_scan_end(&a.s[i]);
 }
+
+/* A row Top-N leaves out the granules whose zone of the first sort column holds no row better than the K-th best it has */
+void
+sift_f2_agg_scan_set_rows_bound(const AggScan *s, IndexScanDesc scan)
+{
+	const int	col = sift_f2_agg_rows_bound_leaf(s);
+
+	if (col >= 0)
+	{
+		int			sink_leaf = 0;
+
+		for (int i = 0; i < col; i++)
+			sink_leaf += s->cols[i].leaf >= 0;
+		sift_f2_scan_set_bound(scan, sink_leaf, sift_agg_rows_bound(s->rows));
+	}
+}

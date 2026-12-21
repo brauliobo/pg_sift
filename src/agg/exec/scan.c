@@ -342,3 +342,51 @@ sift_agg_exec_detach_bypassed(PlanState *ps)
 			((SiftAggState *) outer)->arm.detached = true;
 	}
 }
+
+void
+exec_agg_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
+{
+	SiftAggState *st = (SiftAggState *) node;
+
+	sift_agg_par_node_initialize(st->par, pcxt, coordinate);
+	if (st->par != NULL && sift_agg_par_node_attached(st->par))
+		sift_agg_fuse_detach(&st->arm);
+}
+
+void
+exec_agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate)
+{
+	SiftAggState *st = (SiftAggState *) node;
+
+	exec_agg_bind_params(st);
+	if (st->path_avgs)
+	{
+		st->path_avgs_checked = false;
+		sift_agg_par_node_set_alone(st->par, !exec_agg_path_avgs_ok(st, node->ss.ps.state->es_snapshot));
+	}
+	sift_agg_par_node_reinitialize(st->par, pcxt, coordinate);
+	if (st->par != NULL && sift_agg_par_node_attached(st->par))
+		sift_agg_fuse_detach(&st->arm);
+}
+
+void
+exec_agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
+{
+	SiftAggState *st = (SiftAggState *) node;
+
+	exec_agg_bind_params(st);
+	sift_agg_par_node_worker(st->par, coordinate);
+	if (st->par != NULL && sift_agg_par_node_attached(st->par))
+		sift_agg_fuse_detach(&st->arm);
+}
+
+void
+exec_agg_shutdown(CustomScanState *node)
+{
+	SiftAggState    *st = (SiftAggState *) node;
+
+	if (st->par != NULL)
+		sift_agg_par_node_shutdown(st->par);
+	if (st->pg_fallback != NULL)
+		ExecShutdownNode(st->pg_fallback);
+}

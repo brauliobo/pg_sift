@@ -851,3 +851,65 @@ two_preagg_ctx_needs_hybrid_month(const TwoPreaggCtx *ctx)
 	return false;
 }
 
+bool
+two_preagg_shared_arm_whole_done(const TwoSharedScan *sh, int i, uint64 gen)
+{
+	const uint32 *ht = sh->whole_ht[i];
+	uint32		mask,
+				at;
+
+	if (sh->whole_n[i] == 0 || ht == NULL)
+		return false;
+	mask = sh->whole_hmask[i];
+	at = (uint32) sift_fmix64(gen) & mask;
+	while (ht[at] != 0)
+	{
+		if (sh->whole_gens[i][ht[at] - 1] == gen)
+			return true;
+		at = (at + 1) & mask;
+	}
+	return false;
+}
+
+void
+two_preagg_shared_arm_whole_add(TwoSharedScan *sh, int i, uint64 gen)
+{
+	uint32		at;
+
+	if (two_preagg_shared_arm_whole_done(sh, i, gen))
+		return;
+	if (sh->whole_n[i] == sh->whole_cap[i])
+	{
+		const int	ncap = Max(sh->whole_cap[i] * 2, 8);
+
+		sh->whole_gens[i] = sh->whole_gens[i] != NULL
+			? repalloc_array(sh->whole_gens[i], uint64, ncap)
+			: palloc_array(uint64, ncap);
+		sh->whole_cap[i] = ncap;
+	}
+	if (sh->whole_ht[i] == NULL || (uint32) (sh->whole_n[i] + 1) * 2 > sh->whole_hmask[i] + 1)
+	{
+		const uint32 hcap = pg_nextpower2_32(Max((uint32) (sh->whole_n[i] + 1) * 4, 16u));
+		uint32	   *ht = palloc0_array(uint32, hcap);
+		const uint32 mask = hcap - 1;
+
+		for (int k = 0; k < sh->whole_n[i]; k++)
+		{
+			uint32		pos = (uint32) sift_fmix64(sh->whole_gens[i][k]) & mask;
+
+			while (ht[pos] != 0)
+				pos = (pos + 1) & mask;
+			ht[pos] = (uint32) (k + 1);
+		}
+		if (sh->whole_ht[i] != NULL)
+			pfree(sh->whole_ht[i]);
+		sh->whole_ht[i] = ht;
+		sh->whole_hmask[i] = mask;
+	}
+	sh->whole_gens[i][sh->whole_n[i]] = gen;
+	at = (uint32) sift_fmix64(gen) & sh->whole_hmask[i];
+	while (sh->whole_ht[i][at] != 0)
+		at = (at + 1) & sh->whole_hmask[i];
+	sh->whole_ht[i][at] = (uint32) (++sh->whole_n[i]);
+}
+

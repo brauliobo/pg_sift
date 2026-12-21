@@ -351,25 +351,6 @@ fill_page(char *img, int from, int count, BlockNumber next, void *arg)
 
 static int compare_block(const void *a, const void *b) { const BlockNumber x = *(const BlockNumber *) a, y = *(const BlockNumber *) b; return (x > y) - (x < y); }
 
-/*
- * Batch extents without coalescing: part headers, extlist pages, and directory blocks
- * live in metadata slabs while part payloads live in the general FSM, and FSM reclaim
- * classifies each extent by its start block alone.
- */
-static void
-retire_push(Relation index, SiftExtent *batch, int *nbatch, const SiftExtent *ext, int n, FullTransactionId horizon)
-{
-	for (int i = 0; i < n; i++)
-	{
-		if (*nbatch == SIFT_FSM_QUEUE_CAP)
-		{
-			sift_fsm_release(index, batch, *nbatch, horizon);
-			*nbatch = 0;
-		}
-		batch[(*nbatch)++] = ext[i];
-	}
-}
-
 static SiftBlockSort *
 retirement_diff(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous)
 {
@@ -452,7 +433,7 @@ retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *pre
 #endif
 		SiftExtent *ext = sift_part_blocks(sift_part_open_desc(index, &desc, sift_derived_part_id(index)), &n);
 
-		retire_push(index, batch, &nbatch, ext, n, horizon);
+		sift_derived_retire_push(index, batch, &nbatch, ext, n, horizon);
 		MemoryContextSwitchTo(outer);
 		MemoryContextReset(part);
 	}
@@ -466,7 +447,7 @@ retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *pre
 		BlockNumber block = previous->blocks[i];
 
 		if (nblocks == 0 || bsearch(&block, blocks, nblocks, sizeof(*blocks), compare_block) == NULL)
-			retire_push(index, batch, &nbatch, &(SiftExtent) {block, 1}, 1, horizon);
+			sift_derived_retire_push(index, batch, &nbatch, &(SiftExtent) {block, 1}, 1, horizon);
 	}
 	if (nbatch > 0)
 		sift_fsm_release(index, batch, nbatch, horizon);

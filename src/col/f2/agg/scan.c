@@ -705,22 +705,6 @@ sift_f2_agg_rows_bound_leaf(const AggScan *s)
 	return -1;
 }
 
-/* A row Top-N leaves out the granules whose zone of the first sort column holds no row better than the K-th best it has */
-static void
-scan_set_rows_bound(const AggScan *s, IndexScanDesc scan)
-{
-	const int	col = sift_f2_agg_rows_bound_leaf(s);
-
-	if (col >= 0)
-	{
-		int			sink_leaf = 0;
-
-		for (int i = 0; i < col; i++)
-			sink_leaf += s->cols[i].leaf >= 0;
-		sift_f2_scan_set_bound(scan, sink_leaf, sift_agg_rows_bound(s->rows));
-	}
-}
-
 /* Whether the rows of a part reach the threads as the scan reaches its own consumer: the part is all-visible, so that no row of it needs a look at the heap */
 static bool
 par_part_ok(void *arg, const SiftPartDesc *d)
@@ -783,7 +767,7 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	sift_f2_scan_set_bridge(scan, bridge, NULL, NULL);
 	if (s->spec->tid_range)
 		sift_f2_scan_set_tid_range(scan, s->spec->tid_lo, s->spec->tid_hi);
-	scan_set_rows_bound(s, scan);
+	sift_f2_agg_scan_set_rows_bound(s, scan);
 	if (s->preagg != NULL)
 		sift_f2_scan_set_gran_sink(scan, sift_agg_preagg_try_granule, s->preagg);
 	sift_f2_scan_set_pin_win(scan, s->par != NULL ? sift_agg_par_window(s->par) : s->pin != NULL ? sift_agg_pinrun_window(s->pin) : window);
@@ -947,7 +931,7 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	sift_f2_scan_set_dict_leaves(s->scan, sift_f2_agg_dict_leaves(s));
 	sift_f2_scan_set_deferred(s->scan, true);
 	sift_f2_scan_count_granules(s->scan, &s->grans);
-	scan_set_rows_bound(s, s->scan);
+	sift_f2_agg_scan_set_rows_bound(s, s->scan);
 	zones = sift_f2_agg_zone_tests(spec, index, star, &nzones, stats);
 	sift_f2_scan_set_zones(s->scan, zones, nzones); sift_f2_agg_scan_set_ext(s->scan, spec, index);
 	s->preagg = s->emit != NULL && !spec->tid_range && !sift_agg_spec_distinct(spec) ? sift_agg_preagg_begin(spec, NULL, sift_col_rel(index)->first, &s->vet, &s->vis, stats) : NULL;
