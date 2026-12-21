@@ -532,7 +532,10 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 	SiftColMetaPageData meta;
 	SiftDerivedLinkHeader header;
 	PreaggCubeStatsCache cubes;
-	double		nblocks = (double) RelationGetNumberOfBlocks(derived_rel) * month_share;
+	double		total_blocks = (double) RelationGetNumberOfBlocks(derived_rel);
+	double		data_blocks,
+				fixed_blocks,
+				nblocks;
 	double		parts;
 	bool		improved = false;
 
@@ -542,6 +545,9 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 	sift_horizon_read_unguard(derived_rel, guarded);
 	if (!cubes.valid || cubes.sample_part_bytes <= 0)
 		return false;
+	fixed_blocks = Min((double) meta.meta_slab_end, total_blocks);
+	data_blocks = total_blocks - fixed_blocks;
+	nblocks = fixed_blocks + data_blocks * month_share;
 	parts = Max((double) header.total_derived_bytes / (double) cubes.sample_part_bytes, 1.0);
 	for (int k = 0; k < cubes.ncubes; k++)
 	{
@@ -615,6 +621,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 				pages = 0.0,
 				decode_work = 0.0,
 				streamed = 0.0;
+	int			n_unserved = 0;
 
 	if (nspecs < 1 || sift_agg_force)
 		return true;
@@ -642,8 +649,12 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 				pages += arm_pages;
 			decode_work += arm_work;
 		}
+		else
+			n_unserved++;
 	}
 
+	if (n_unserved > 0)
+		streamed = Max(streamed, (double) n_unserved / (double) nspecs);
 	if (window_days > 0.0 && full_days < window_days)
 		streamed = Max(streamed, 1.0 - full_days / window_days);
 	stream_cost = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0) *
