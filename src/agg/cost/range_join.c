@@ -29,6 +29,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
 #include "agg/cost/derived_preagg.h"
+#include "agg/cost/range_join_internal.h"
 #include "agg/engine.h"
 #include "agg/ext.h"
 #include "agg/safety.h"
@@ -36,8 +37,8 @@
 #include "core/steps.h"
 
 /* the constants of column `resno` of the VALUES list a CTE or a VALUES entry reads, false when it is anything else; skips NULLs only when allow_null */
-static bool
-list_column_vals(PlannerInfo *root, RangeTblEntry *rte, int resno, bool allow_null, List **out)
+bool
+sift_agg_range_join_list_vals(PlannerInfo *root, RangeTblEntry *rte, int resno, bool allow_null, List **out)
 {
 	RangeTblEntry *values = rte;
 
@@ -88,7 +89,7 @@ list_column(PlannerInfo *root, RangeTblEntry *rte, int resno)
 {
 	List	   *out;
 
-	return list_column_vals(root, rte, resno, false, &out) ? out : NIL;
+	return sift_agg_range_join_list_vals(root, rte, resno, false, &out) ? out : NIL;
 }
 
 /* the btree operator of the strategy for the type, 0 when it has none */
@@ -262,21 +263,21 @@ sift_agg_range_join_rows(PlannerInfo *root, RelOptInfo *rel)
 		range_join_clause(root, rel, rinfo);
 }
 
-static const Var *
-strip_var(const Node *n)
+const Var *
+sift_agg_range_join_strip_var(const Node *n)
 {
 	while (n != NULL && IsA(n, RelabelType))
 		n = (const Node *) ((const RelabelType *) n)->arg;
 	return n != NULL && IsA(n, Var) && ((const Var *) n)->varlevelsup == 0 ? (const Var *) n : NULL;
 }
 
-static bool
-dim_range_consts(PlannerInfo *root, const Var *rng, List **out)
+bool
+sift_agg_range_join_dim_range_consts(PlannerInfo *root, const Var *rng, List **out)
 {
 	RangeTblEntry *rte = planner_rt_fetch(rng->varno, root);
 	RelOptInfo *dim = rng->varno < (Index) root->simple_rel_array_size ? root->simple_rel_array[rng->varno] : NULL;
 
-	if (list_column_vals(root, rte, rng->varattno, true, out))
+	if (sift_agg_range_join_list_vals(root, rte, rng->varattno, true, out))
 		return true;
 	if (dim != NULL && dim->rtekind == RTE_SUBQUERY && dim->subroot != NULL)
 	{
@@ -290,8 +291,8 @@ dim_range_consts(PlannerInfo *root, const Var *rng, List **out)
 			foreach_node(TargetEntry, t, q->targetList)
 				if (t->resno == rng->varattno && !t->resjunk)
 					te = t;
-			v = te != NULL ? strip_var((const Node *) te->expr) : NULL;
-			if (v != NULL && list_column_vals(dim->subroot, rt_fetch(v->varno, q->rtable), v->varattno, true, out))
+			v = te != NULL ? sift_agg_range_join_strip_var((const Node *) te->expr) : NULL;
+			if (v != NULL && sift_agg_range_join_list_vals(dim->subroot, rt_fetch(v->varno, q->rtable), v->varattno, true, out))
 				return true;
 		}
 	}
@@ -306,14 +307,14 @@ dim_range_consts(PlannerInfo *root, const Var *rng, List **out)
 				const OpExpr *op = (const OpExpr *) cl;
 				const Node *a = linitial(op->args),
 						   *b = lsecond(op->args);
-				const Var  *v = strip_var(a);
+				const Var  *v = sift_agg_range_join_strip_var(a);
 				const Const *c = IsA(b, Const) ? (const Const *) b : NULL;
 				const bool	eq = get_oprrest(op->opno) == F_EQSEL;
 				bool		sub = op->opfuncid == F_RANGE_CONTAINED_BY;
 
 				if (v == NULL && IsA(a, Const))
 				{
-					v = strip_var(b);
+					v = sift_agg_range_join_strip_var(b);
 					c = (const Const *) a;
 					sub = op->opfuncid == F_RANGE_CONTAINS;
 				}
@@ -326,7 +327,7 @@ dim_range_consts(PlannerInfo *root, const Var *rng, List **out)
 			else if (IsA(cl, ScalarArrayOpExpr))
 			{
 				const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) cl;
-				const Var  *v = list_length(sa->args) == 2 ? strip_var(linitial(sa->args)) : NULL;
+				const Var  *v = list_length(sa->args) == 2 ? sift_agg_range_join_strip_var(linitial(sa->args)) : NULL;
 				const Node *arr = list_length(sa->args) == 2 ? lsecond(sa->args) : NULL;
 
 				if (sa->useOr && v != NULL && v->varno == rng->varno && v->varattno == rng->varattno &&
@@ -361,7 +362,7 @@ dim_range_consts(PlannerInfo *root, const Var *rng, List **out)
 			continue;
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 		{
-			const Var  *v = strip_var((const Node *) em->em_expr);
+			const Var  *v = sift_agg_range_join_strip_var((const Node *) em->em_expr);
 
 			if (v != NULL && v->varno == rng->varno && v->varattno == rng->varattno)
 				has_rng = true;
@@ -568,9 +569,9 @@ const_range_qual(const Node *q, Index relid, Var **col_out, List **ranges_out)
 		}
 		else if (op->opfuncid != F_ELEM_CONTAINED_BY_RANGE)
 			return false;
-		if (strip_var(a) != NULL && strip_var(a)->varno == relid && strip_var(a)->varattno > 0 && IsA(b, Const))
+		if (sift_agg_range_join_strip_var(a) != NULL && sift_agg_range_join_strip_var(a)->varno == relid && sift_agg_range_join_strip_var(a)->varattno > 0 && IsA(b, Const))
 		{
-			*col_out = (Var *) strip_var(a);
+			*col_out = (Var *) sift_agg_range_join_strip_var(a);
 			*ranges_out = ((const Const *) b)->constisnull ? NIL : list_make1((Const *) b);
 			return true;
 		}
@@ -642,14 +643,14 @@ collect_int_bound_clause(const Node *clause, Index relid, AttrNumber attno, bool
 		return;
 	op = (const OpExpr *) clause;
 	opno = op->opno;
-	v = strip_var(linitial(op->args));
+	v = sift_agg_range_join_strip_var(linitial(op->args));
 	if (v != NULL && v->varno == relid && v->varattno == attno && const_int64_val(lsecond(op->args), &cval))
 	{
 		/* opno as-is */
 	}
 	else
 	{
-		v = strip_var(lsecond(op->args));
+		v = sift_agg_range_join_strip_var(lsecond(op->args));
 		if (v == NULL || v->varno != relid || v->varattno != attno || !const_int64_val(linitial(op->args), &cval))
 			return;
 		opno = get_commutator(opno);
@@ -740,7 +741,7 @@ inner_int_bounds(PlannerInfo *root, const Var *other, int64 *lo_out, int64 *hi_o
 			other->varattno <= list_length(body->parse->targetList))
 		{
 			const TargetEntry *tle = (const TargetEntry *) list_nth(body->parse->targetList, other->varattno - 1);
-			const Var  *cv = strip_var((const Node *) tle->expr);
+			const Var  *cv = sift_agg_range_join_strip_var((const Node *) tle->expr);
 
 			if (cv != NULL)
 			{
@@ -789,7 +790,7 @@ equi_lead_prune_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix
 
 			foreach_node(EquivalenceMember, em, ec->ec_members)
 			{
-				const Var  *v = strip_var((const Node *) em->em_expr);
+				const Var  *v = sift_agg_range_join_strip_var((const Node *) em->em_expr);
 
 				if (v != NULL && v->varno == rel->relid && v->varattno == att)
 				{
@@ -803,7 +804,7 @@ equi_lead_prune_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix
 				continue;
 			foreach_node(EquivalenceMember, em, ec->ec_members)
 			{
-				const Var  *other = strip_var((const Node *) em->em_expr);
+				const Var  *other = sift_agg_range_join_strip_var((const Node *) em->em_expr);
 				int64		lo,
 							hi;
 				uint32		keep = 0;
@@ -826,6 +827,29 @@ equi_lead_prune_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix
 		}
 	}
 	return share;
+}
+
+bool
+sift_agg_range_join_clause_vars(const Node *clause, Index relid, const Var **col_out, const Var **rng_out)
+{
+	const OpExpr *op = (const OpExpr *) clause;
+	const Node *a,
+			   *b;
+	const Var  *col,
+			   *rng;
+
+	if (!IsA(clause, OpExpr) || list_length(op->args) != 2 ||
+		(op->opfuncid != F_ELEM_CONTAINED_BY_RANGE && op->opfuncid != F_RANGE_CONTAINS_ELEM))
+		return false;
+	a = op->opfuncid == F_RANGE_CONTAINS_ELEM ? lsecond(op->args) : linitial(op->args);
+	b = op->opfuncid == F_RANGE_CONTAINS_ELEM ? linitial(op->args) : lsecond(op->args);
+	col = sift_agg_range_join_strip_var(a);
+	rng = sift_agg_range_join_strip_var(b);
+	if (col == NULL || rng == NULL || col->varno != relid || rng->varno == relid || rng->varattno <= 0)
+		return false;
+	*col_out = col;
+	*rng_out = rng;
+	return true;
 }
 
 double
@@ -856,23 +880,14 @@ sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo
 		foreach_node(RestrictInfo, rinfo, rel->joininfo)
 		{
 			SIFT_WALK_STEP(ji_w);
-			const OpExpr *op = (const OpExpr *) rinfo->clause;
-			const Node *a,
-					   *b;
 			const Var  *col,
 					   *rng;
 			List	   *ranges = NIL;
 
-			if (!IsA(rinfo->clause, OpExpr) || list_length(op->args) != 2 ||
-				(op->opfuncid != F_ELEM_CONTAINED_BY_RANGE && op->opfuncid != F_RANGE_CONTAINS_ELEM))
+			if (!sift_agg_range_join_clause_vars((const Node *) rinfo->clause, rel->relid, &col, &rng) ||
+				col->varattno != att)
 				continue;
-			a = op->opfuncid == F_RANGE_CONTAINS_ELEM ? lsecond(op->args) : linitial(op->args);
-			b = op->opfuncid == F_RANGE_CONTAINS_ELEM ? linitial(op->args) : lsecond(op->args);
-			col = strip_var(a);
-			rng = strip_var(b);
-			if (col == NULL || rng == NULL || col->varno != rel->relid || col->varattno != att || rng->varno == rel->relid || rng->varattno <= 0)
-				continue;
-			if (dim_range_consts(root, rng, &ranges))
+			if (sift_agg_range_join_dim_range_consts(root, rng, &ranges))
 				share = Min(share, prune_ranges_share(root, rel, ix, view, granules, (Var *) col, ranges));
 		}
 	}
@@ -887,176 +902,3 @@ sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo
 	return share;
 }
 
-static bool
-period_datum_day(Oid type, Datum value, double *day)
-{
-	if (type == DATEOID)
-		*day = (double) DatumGetDateADT(value);
-	else if (type == TIMESTAMPOID || type == TIMESTAMPTZOID)
-		*day = floor((double) DatumGetTimestamp(value) / (double) USECS_PER_DAY);
-	else
-		return false;
-	return true;
-}
-
-static int
-op_date_strategy(Oid opno, Oid col_type)
-{
-	TypeCacheEntry *tc = lookup_type_cache(col_type, TYPECACHE_BTREE_OPFAMILY);
-
-	if (!OidIsValid(tc->btree_opf))
-		return 0;
-	return get_op_opfamily_strategy(opno, tc->btree_opf);
-}
-
-/*
- * Accumulate window_days and cb(lo, hi, ctx) across constant periods from a
- * VALUES/CTE range-dim join (SAGG_J_RANGE_SMALL) on `rel`. Handles both
- * `col <@ rng` / `rng @> col` (daterange) and `(col >= lo AND col <= hi)`
- * column pairs from the same VALUES/CTE relation.
- */
-bool
-sift_agg_range_join_periods(PlannerInfo *root, RelOptInfo *rel,
-							const SiftAggSpec *spec,
-							AttrNumber *att_out,
-							double (*cb)(double lo, double hi, void *ctx),
-							void *ctx,
-							double *window_days_out,
-							double *cb_sum_out)
-{
-	double		window_days = 0.0;
-	double		cb_sum = 0.0;
-	AttrNumber	found_att = InvalidAttrNumber;
-
-	if (root == NULL || rel == NULL || spec == NULL || spec->ext == NULL)
-		return false;
-	for (int d = 0; d < spec->ext->ndims; d++)
-	{
-		const SiftAggXDim *xd = &spec->ext->dim[d];
-		const Var  *lo_var = NULL,
-				   *hi_var = NULL;
-		AttrNumber	pair_att = InvalidAttrNumber;
-		bool		lo_strict = false,
-					hi_strict = false;
-
-		if (xd->mode != SAGG_J_RANGE_SMALL || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0)
-			continue;
-		SIFT_LINEAR_WALK(ji_w, list_length(rel->joininfo));
-		foreach_node(RestrictInfo, rinfo, rel->joininfo)
-		{
-			SIFT_WALK_STEP(ji_w);
-			const OpExpr *op = (const OpExpr *) rinfo->clause;
-			const Node *a,
-					   *b;
-			const Var  *col,
-					   *other;
-			List	   *ranges = NIL;
-			int			strat;
-
-			if (!IsA(rinfo->clause, OpExpr) || list_length(op->args) != 2)
-				continue;
-			if (op->opfuncid == F_ELEM_CONTAINED_BY_RANGE || op->opfuncid == F_RANGE_CONTAINS_ELEM)
-			{
-				a = op->opfuncid == F_RANGE_CONTAINS_ELEM ? lsecond(op->args) : linitial(op->args);
-				b = op->opfuncid == F_RANGE_CONTAINS_ELEM ? linitial(op->args) : lsecond(op->args);
-				col = strip_var(a);
-				other = strip_var(b);
-				if (col == NULL || other == NULL || col->varno != rel->relid || other->varno == rel->relid || other->varattno <= 0)
-					continue;
-				if (!dim_range_consts(root, other, &ranges))
-					continue;
-				SIFT_LINEAR_WALK(rng_w, list_length(ranges));
-				foreach_ptr(Const, c, ranges)
-				{
-					SIFT_WALK_STEP(rng_w);
-					TypeCacheEntry *rt = lookup_type_cache(c->consttype, TYPECACHE_RANGE_INFO);
-					RangeBound	lower,
-								upper;
-					bool		empty = false;
-					double		lo,
-								hi;
-
-					if (c->constisnull || rt->rngelemtype == NULL)
-						continue;
-					range_deserialize(rt, DatumGetRangeTypeP(c->constvalue), &lower, &upper, &empty);
-					if (empty || lower.infinite || upper.infinite)
-						continue;
-					if (!period_datum_day(rt->rngelemtype->type_id, lower.val, &lo) ||
-						!period_datum_day(rt->rngelemtype->type_id, upper.val, &hi))
-						continue;
-					if (!lower.inclusive)
-						lo += 1.0;
-					if (!upper.inclusive)
-						hi -= 1.0;
-					if (hi < lo)
-						continue;
-					window_days += hi - lo + 1.0;
-					cb_sum += cb(lo, hi, ctx);
-					found_att = col->varattno;
-				}
-				continue;
-			}
-			a = linitial(op->args);
-			b = lsecond(op->args);
-			col = strip_var(a);
-			other = strip_var(b);
-			if (col == NULL || other == NULL || col->varno != rel->relid || other->varno == rel->relid || other->varattno <= 0)
-				continue;
-			strat = op_date_strategy(op->opno, exprType((Node *) col));
-			if (strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber)
-			{
-				lo_var = other;
-				lo_strict = (strat == BTGreaterStrategyNumber);
-				pair_att = col->varattno;
-			}
-			else if (strat == BTLessEqualStrategyNumber || strat == BTLessStrategyNumber)
-			{
-				hi_var = other;
-				hi_strict = (strat == BTLessStrategyNumber);
-				pair_att = col->varattno;
-			}
-		}
-		if (lo_var != NULL && hi_var != NULL && lo_var->varno == hi_var->varno &&
-			lo_var->varno > 0 && lo_var->varno < (Index) root->simple_rel_array_size)
-		{
-			RangeTblEntry *rte = planner_rt_fetch(lo_var->varno, root);
-			List	   *los = NIL,
-					   *his = NIL;
-
-			if (list_column_vals(root, rte, lo_var->varattno, false, &los) &&
-				list_column_vals(root, rte, hi_var->varattno, false, &his) &&
-				list_length(los) > 0 && list_length(los) == list_length(his))
-			{
-				ListCell   *lc,
-						   *hc;
-
-				forboth(lc, los, hc, his)
-				{
-					const Const *cl = (const Const *) lfirst(lc);
-					const Const *ch = (const Const *) lfirst(hc);
-					double		lo,
-								hi;
-
-					if (!period_datum_day(cl->consttype, cl->constvalue, &lo) ||
-						!period_datum_day(ch->consttype, ch->constvalue, &hi))
-						continue;
-					if (lo_strict)
-						lo += 1.0;
-					if (hi_strict)
-						hi -= 1.0;
-					if (hi < lo)
-						continue;
-					window_days += hi - lo + 1.0;
-					cb_sum += cb(lo, hi, ctx);
-					found_att = pair_att;
-				}
-			}
-		}
-	}
-	if (window_days <= 0.0 || !AttributeNumberIsValid(found_att))
-		return false;
-	*att_out = found_att;
-	*window_days_out = window_days;
-	*cb_sum_out = cb_sum;
-	return true;
-}
