@@ -28,6 +28,7 @@
 #include "parser/parsetree.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "core/catalog.h"
 
 #include "agg/agg.h"
 #include "agg/plan/ast.h"
@@ -627,10 +628,25 @@ int_key(Oid typid)
 	return (cls == SAGG_C_I32 || cls == SAGG_C_I64) && typid != NUMERICOID;
 }
 
+static bool
+fact_has_preagg(const RelOptInfo *fact)
+{
+	const Oid	preagg_am = sift_catalog()->preagg_am;
+
+	if (!OidIsValid(preagg_am) || fact == NULL)
+		return false;
+	foreach_ptr(IndexOptInfo, ix, fact->indexlist)
+		if (ix->relam == preagg_am)
+			return true;
+	return false;
+}
+
 /* the join needs the lookup of this node: the planner of the star join (of tables, not of their joins) or of the unnest alone takes every other, and the push of the keys into the scan (join/push.h) the aggregates of a semi join of a small table */
 static bool
 needs_lookup(PlannerInfo *root, const SiftAggJoinShape *sh, bool rows)
 {
+	const bool	has_preagg = fact_has_preagg(sh->fact);
+
 	if (sh->elem != NULL || sh->resid != NIL || sh->splits != NIL || sh->test_dims != NIL)
 		return true;
 	for (int i = 0; i < sh->nd; i++)
@@ -640,7 +656,7 @@ needs_lookup(PlannerInfo *root, const SiftAggJoinShape *sh, bool rows)
 		if (d->lateral || d->nkeys == 0 || d->on != NIL || d->rel->reloptkind != RELOPT_BASEREL || (d->mode == SAGG_J_INNER_EQUI && bms_membership(d->rels) != BMS_SINGLETON) ||
 			!sift_agg_dim_rel_ok(root, d->rel, sh->nd))
 			return true;
-		if (d->mode == SAGG_J_SEMI_EQUI && (rows || sh->nd > 1 || d->nkeys > 1 || !root->parse->hasAggs || bms_membership(d->rels) != BMS_SINGLETON || !sift_agg_push_small_side(root, d->rel)))
+		if (d->mode == SAGG_J_SEMI_EQUI && (rows || sh->nd > 1 || d->nkeys > 1 || !root->parse->hasAggs || bms_membership(d->rels) != BMS_SINGLETON || !sift_agg_push_small_side(root, d->rel) || has_preagg))
 			return true;
 		if (d->mode != SAGG_J_INNER_EQUI && d->mode != SAGG_J_LEFT_EQUI && d->mode != SAGG_J_SEMI_EQUI)
 			return true;
