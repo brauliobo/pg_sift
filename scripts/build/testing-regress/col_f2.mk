@@ -188,6 +188,7 @@ TESTING_REGRESS += col/f2/preagg_build_efficiency
 TESTING_REGRESS += col/f2/preagg_compact_fact_deps
 TESTING_REGRESS += col/f2/preagg_delta_cliffs
 TESTING_REGRESS += col/f2/preagg_dense_map_cost
+TESTING_REGRESS += col/f2/preagg_dict_growth
 TESTING_REGRESS += col/f2/preagg_grouping_sets_storage
 TESTING_REGRESS += col/f2/preagg_list_delete
 TESTING_REGRESS += col/f2/preagg_list_part_leaves
