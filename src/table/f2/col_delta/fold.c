@@ -575,6 +575,30 @@ fold_put_xpay(SiftRowBuf *rb, uint16 leaf_idx, int r, int cap, const SiftCell *c
 }
 
 static void
+fold_finish_resized_pcol(FoldGroupCtx *g)
+{
+	SiftRowBuf *rb = g->rb;
+	uint32	   *es;
+	uint32		new_total;
+
+	if (g->resized_pcol < 0 || g->resized_delta == 0)
+		return;
+	es = rb->estart[g->resized_pcol];
+	new_total = g->elem_old_total - g->elem_old_cnt + g->elem_new_cnt;
+	if (rb->parent != NULL)
+		for (int c = 0; c < rb->ncols; c++)
+			if (rb->parent[c] == g->resized_pcol && rb->nelem[c] != new_total)
+				fold_resize_elem_col(rb, (uint16) c, rb->kinds[c],
+									 g->elem_off, g->elem_old_cnt, g->elem_new_cnt,
+									 g->elem_old_total);
+	for (int k = (int) g->p->row_ordinal + 1; k <= rb->n; k++)
+		es[k] = (uint32) ((int64) es[k] + g->resized_delta);
+	rb->nelem[g->resized_pcol] = es[rb->n];
+	g->resized_pcol = -1;
+	g->resized_delta = 0;
+}
+
+static void
 fold_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *arg)
 {
 	FoldGroupCtx *g = arg;
@@ -599,6 +623,8 @@ fold_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem
 			return;
 		if (elem_idx == 0)
 		{
+			if (g->resized_pcol >= 0 && g->resized_pcol != pcol)
+				fold_finish_resized_pcol(g);
 			uint32		off = rb->estart[pcol][r];
 			uint32		old_cnt = rb->estart[pcol][r + 1] - off;
 			uint32		total = rb->estart[pcol][rb->n];
@@ -676,21 +702,7 @@ fold_apply_group(SiftRowBuf *rb, const SiftColDeltaPatch *p)
 	FoldGroupCtx ctx = {.rb = rb,.p = p,.resized_pcol = -1};
 
 	sift_cdi_walk_group(p, fold_group_cell_cb, &ctx);
-	if (ctx.resized_pcol >= 0 && ctx.resized_delta != 0)
-	{
-		uint32	   *es = rb->estart[ctx.resized_pcol];
-		uint32		new_total = ctx.elem_old_total - ctx.elem_old_cnt + ctx.elem_new_cnt;
-
-		if (rb->parent != NULL)
-			for (int c = 0; c < rb->ncols; c++)
-				if (rb->parent[c] == ctx.resized_pcol && rb->nelem[c] != new_total)
-					fold_resize_elem_col(rb, (uint16) c, rb->kinds[c],
-										 ctx.elem_off, ctx.elem_old_cnt, ctx.elem_new_cnt,
-										 ctx.elem_old_total);
-		for (int k = (int) p->row_ordinal + 1; k <= rb->n; k++)
-			es[k] = (uint32) ((int64) es[k] + ctx.resized_delta);
-		rb->nelem[ctx.resized_pcol] = es[rb->n];
-	}
+	fold_finish_resized_pcol(&ctx);
 }
 
 static void
