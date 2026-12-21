@@ -104,6 +104,7 @@ typedef struct PartBind
 	bool		has_cond_stream;		/* true when any aggregate is bound to ASRC_COND_STREAM */
 	const SiftVariantExcSummary *exc;
 	int			nexc;
+	const struct SiftGranuleStateSec *cd;
 } PartBind;
 
 extern SiftGranuleView sift_agg_correction_view(const SiftF2GranOffer *o, const bool *want);
@@ -180,8 +181,10 @@ struct SiftAggPreagg
 	int64	   *bin_out[SIFT_AGG_MAX_KEYS];	/* of a binned key, its bins */
 	int		   *agg_leaf;		/* of each aggregate, -1 for count(*) */
 	MemoryContext pcx;			/* what the part in hand is bound to */
+	MemoryContext pcx_alt;		/* secondary bound-part slot for sliced derived scans */
 	MemoryContext gcx;			/* what a granule reads */
 	PartBind	pb;
+	PartBind	pb_alt;
 	Relation    base;
 	SiftPreaggStored stored;
 	SiftPreaggStored month_stored;

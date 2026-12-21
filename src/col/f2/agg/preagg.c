@@ -29,6 +29,7 @@
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
+#include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/totals.h"
 #include "agg/group/int.h"
@@ -195,6 +196,8 @@ sift_agg_preagg_end(SiftAggPreagg *pa)
 	sift_agg_totals_end(pa->totals);
 	pa->totals = NULL;
 	sift_agg_preagg_close_stored(pa);
+	if (pa->pcx_alt != NULL)
+		MemoryContextDelete(pa->pcx_alt);
 	MemoryContextDelete(pa->pcx);
 	MemoryContextDelete(pa->gcx);
 }
@@ -604,6 +607,8 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 	pb->fcol_dim = palloc(Max(pa->spec->nfcols, 1) * sizeof(int));
 	pb->rel = record != NULL ? pa->stored.index : o->rel;
 	pb->part = record != NULL ? sift_part_open_desc(pa->stored.index, &record->part, sift_derived_part_id(pa->stored.index)) : o->part;
+	pb->cd = record != NULL && (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0 ?
+		sift_preagg_cd_read(pa->stored.index, record, pb->part) : NULL;
 	pb->pp = sift_preagg_record_open(&pa->stored, pb->rel, pb->part, record, o);
 	pb->cond = pb->pp != NULL ? sift_preagg_cond_open(pb->rel, pb->part) : NULL;
 	if (pb->cond != NULL)

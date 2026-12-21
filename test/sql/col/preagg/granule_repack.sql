@@ -32,11 +32,21 @@ CREATE TEMP TABLE metrics (
   stage text,
   parts bigint,
   size_bytes bigint,
-  slack_bytes bigint
+  slack_bytes bigint,
+  shared_hit bigint
 );
 
+CREATE FUNCTION pg_temp.measure_hit() RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+  plan json;
+BEGIN
+  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT k1, count(*), sum(val) FROM facts GROUP BY k1' INTO plan;
+  EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT k1, count(*), sum(val) FROM facts GROUP BY k1' INTO plan;
+  RETURN (plan->0->'Plan'->>'Shared Hit Blocks')::bigint;
+END $$;
+
 INSERT INTO metrics
-SELECT '0_initial', sp.parts, st.size_bytes, st.slack_bytes
+SELECT '0_initial', sp.parts, st.size_bytes, st.slack_bytes, pg_temp.measure_hit()
 FROM sift.status('preagg_gran') st, sift.space('preagg_gran') sp;
 
 -- 50 rounds of 1-row updates across different granules with zero row growth.
@@ -44,7 +54,8 @@ CREATE TEMP TABLE round_metrics (
   round int,
   parts bigint,
   size_bytes bigint,
-  slack_bytes bigint
+  slack_bytes bigint,
+  shared_hit bigint
 );
 DO $$
 DECLARE r int;
@@ -54,13 +65,13 @@ BEGIN
     PERFORM sift.maintain('facts_col');
     PERFORM sift.maintain('preagg_gran');
     INSERT INTO round_metrics
-    SELECT r, sp.parts, st.size_bytes, st.slack_bytes
+    SELECT r, sp.parts, st.size_bytes, st.slack_bytes, pg_temp.measure_hit()
     FROM sift.status('preagg_gran') st, sift.space('preagg_gran') sp;
   END LOOP;
 END $$;
 
 INSERT INTO metrics
-SELECT '1_after_50_rounds', sp.parts, st.size_bytes, st.slack_bytes
+SELECT '1_after_50_rounds', sp.parts, st.size_bytes, st.slack_bytes, pg_temp.measure_hit()
 FROM sift.status('preagg_gran') st, sift.space('preagg_gran') sp;
 
 DO $$
@@ -68,18 +79,19 @@ DECLARE
   b record;
   max_parts bigint;
   max_size bigint;
+  max_hit bigint;
   repacks bigint;
   /* SIFT_PREAGG_DEAD_PCT (15%) triggers repack before more than ceil(100/15)+1 parts accumulate. */
   part_bound constant bigint := ceil(100.0 / 15) + 1;
 BEGIN
   SELECT * INTO b FROM metrics WHERE stage = '0_initial';
-  SELECT max(parts), max(size_bytes) INTO max_parts, max_size FROM round_metrics;
+  SELECT max(parts), max(size_bytes), max(shared_hit) INTO max_parts, max_size, max_hit FROM round_metrics;
   SELECT count(*) INTO repacks
   FROM (SELECT parts, lag(parts) OVER (ORDER BY round) AS prev_parts FROM round_metrics) t
   WHERE prev_parts IS NOT NULL AND parts < prev_parts;
-  IF max_parts > part_bound OR max_size >= b.size_bytes * 3 OR repacks < 1 THEN
-    RAISE EXCEPTION 'preagg_gran repack check failed (init_parts: %, max_parts: % > %, init_size: %, max_size: %, repacks: %)',
-      b.parts, max_parts, part_bound, b.size_bytes, max_size, repacks;
+  IF max_parts > part_bound OR max_size >= b.size_bytes * 3 OR max_hit > b.shared_hit * 2 OR repacks < 1 THEN
+    RAISE EXCEPTION 'preagg_gran repack check failed (init_parts: %, max_parts: % > %, init_size: %, max_size: %, init_hit: %, max_hit: %, repacks: %)',
+      b.parts, max_parts, part_bound, b.size_bytes, max_size, b.shared_hit, max_hit, repacks;
   END IF;
 END $$;
 

@@ -561,7 +561,7 @@ sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_ge
 		total += seen[i].total;
 		live += seen[i].live < seen[i].total ? seen[i].live : seen[i].total;
 	}
-	return total > 0 && (total - live) * 100 >= total * SIFT_PREAGG_DEAD_PCT;
+	return live > 0 && (total - live) * 100 >= live * SIFT_PREAGG_DEAD_PCT;
 }
 
 extern bool sift_derived_wants_restart(Relation index);

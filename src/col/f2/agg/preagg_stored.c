@@ -286,8 +286,10 @@ prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, 
 
 		if (record->link.flags & SIFT_DERIVED_BATCH_CD)
 		{
-			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sift_preagg_stored_cd(&pa->stored, record),
-																   sift_derived_payload_slot(record, o->g));
+			const SiftGranuleStateSec *cd = pa->pb.bound && pa->pb.derived &&
+				pa->pb.part != NULL && pa->pb.part->hdr.part_gen == record->link.derived_gen ?
+				pa->pb.cd : sift_preagg_stored_cd(&pa->stored, record);
+			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(cd, sift_derived_payload_slot(record, o->g));
 
 			if (!sift_preagg_cd_is_zero(applied))
 			{
@@ -384,13 +386,41 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 			bms_free(implied);
 		}
 	}
-	if ((!pb->bound || !pb->derived || pb->gen != offer->desc->part_gen ||
-		 pb->part->hdr.part_gen != record->link.derived_gen || pb->pp == NULL ||
-		 pb->pp->sec_tag != sift_preagg_record_section(&pa->stored, record, offer)) &&
-		!sift_agg_preagg_bind_part(pa, &bound, record))
 	{
-		note_preagg_fallback(pa, SIFT_PREAGG_FB_PART_BIND_FAILED);
-		return false;
+		const uint16 want_tag = sift_preagg_record_section(&pa->stored, record, offer);
+		const bool	hit_cur = pb->bound && pb->derived && pb->gen == offer->desc->part_gen &&
+			pb->part->hdr.part_gen == record->link.derived_gen && pb->pp != NULL &&
+			pb->pp->sec_tag == want_tag;
+
+		if (!hit_cur)
+		{
+			const bool	hit_alt = pa->pb_alt.bound && pa->pb_alt.derived &&
+				pa->pb_alt.gen == offer->desc->part_gen &&
+				pa->pb_alt.part->hdr.part_gen == record->link.derived_gen &&
+				pa->pb_alt.pp != NULL && pa->pb_alt.pp->sec_tag == want_tag;
+
+			if (hit_alt || (pb->bound && pb->derived &&
+							(!pa->pb_alt.bound || !pa->pb_alt.derived ||
+							 pb->part->hdr.ngranules >= pa->pb_alt.part->hdr.ngranules)))
+			{
+				PartBind	tmp_pb;
+				MemoryContext tmp_cx;
+
+				if (pa->pcx_alt == NULL)
+					pa->pcx_alt = sift_mem_allocset_exact_create(MemoryContextGetParent(pa->pcx), "sift agg preagg part");
+				tmp_pb = pa->pb;
+				pa->pb = pa->pb_alt;
+				pa->pb_alt = tmp_pb;
+				tmp_cx = pa->pcx;
+				pa->pcx = pa->pcx_alt;
+				pa->pcx_alt = tmp_cx;
+			}
+			if (!hit_alt && !sift_agg_preagg_bind_part(pa, &bound, record))
+			{
+				note_preagg_fallback(pa, SIFT_PREAGG_FB_PART_BIND_FAILED);
+				return false;
+			}
+		}
 	}
 	if (!pb->usable || !sift_agg_preagg_preds_answerable(pb, &bound) || !sift_agg_preagg_quals_safe(pb, &bound))
 	{
@@ -667,11 +697,13 @@ row_try_combine_month_day(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 		saved_stored = pa->stored;
 		pa->stored = pa->month_stored;
 		pa->pb.bound = false;
+		pa->pb_alt.bound = false;
 		ok = stored_plan_preds_ok(pa, &month_offer) &&
 			fold_derived(pa, month_rec, &month_offer, slot, NULL, 0, grans);
 		pa->month_stored = pa->stored;
 		pa->stored = saved_stored;
 		pa->pb.bound = false;
+		pa->pb_alt.bound = false;
 		if (is_part)
 		{
 			pa->month_part_gen = o->desc->part_gen;
