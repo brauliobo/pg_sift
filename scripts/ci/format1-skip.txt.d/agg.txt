@@ -161,7 +161,6 @@ installcheck-agg/scope/route_most_selective
 installcheck-agg/scope/route_outer_level_cte
 installcheck-agg/scope/union_semi_probe
 installcheck-agg/fused_map_member_parity
-installcheck-agg/join/filter_elem_text
 installcheck-agg/topn/knn_gist_subplan
 installcheck-agg/scope/union_semi_probe_direct_semi
 installcheck-agg/scope/union_semi_probe_dual_map

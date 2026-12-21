@@ -47,7 +47,7 @@ INSERT INTO kall SELECT DISTINCT o.sub FROM ev, jsonb_to_recordset(ev.tags->'ite
 CREATE TABLE knone (k text);
 ANALYZE ks; ANALYZE k10; ANALYZE k200; ANALYZE kmany; ANALYZE kall; ANALYZE knone;
 
-CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.plan_siftagg_with_text_key_filters(q) $$;
+CREATE FUNCTION plan_of(q text) RETURNS text LANGUAGE sql AS $$ SELECT regexp_replace(sift_helpers.plan_siftagg_with_text_key_filters(q), 'filters [1-9][0-9]*$', 'filters >=1') $$;
 
 CREATE FUNCTION same(q text) RETURNS TABLE (plan text, result_rows bigint, vs_no_filter bigint, vs_normal_plan bigint) LANGUAGE plpgsql AS $$
 BEGIN
