@@ -12,6 +12,7 @@ CREATE TABLE facts (
     tag text NOT NULL,
     pad text NOT NULL
 );
+-- 60000 wide rows ensure the projection merge exceeds maintenance_work_mem = 512kB and exercises the low-memory merge path.
 INSERT INTO facts (id, entity_id, k1, val, ts, tag, pad)
 SELECT g,
        ((g - 1) % 500) + 1,
