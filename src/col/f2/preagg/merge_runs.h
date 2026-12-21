@@ -21,6 +21,12 @@ typedef struct SiftMergeGranRun
  * Non-exact slots (lacking SIFT_CLNG_GRAN_EXACT) become dirty runs to rebuild;
  * exact runs are checked for lookup state, DV/CD alignment, and dict remaps.
  */
+extern bool sift_merge_gran_dv_clean(const SiftDerivedRecord *r, const SiftCompactLineageGran *gmap,
+									 uint32 out_gran, const SiftGranuleStateSec *folded_gs, uint32 src_gran_idx);
+extern bool sift_merge_gran_clean(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *src,
+								  const SiftCompactLineageGran *gmap, uint32 out_gran, uint32 src_base, uint32 src_gran,
+								  const SiftGranuleStateSec *folded_gs, bool relevant_fold, bool dv_miss);
+
 extern int sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 									  const SiftCompactLineageView *lin,
 									  const SiftCompactLineageGran *gmap,

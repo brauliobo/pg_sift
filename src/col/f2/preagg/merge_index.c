@@ -179,16 +179,14 @@ lookup_headers_match(const SiftDerivedListPart *a, const SiftDerivedListPart *b)
 }
 
 static bool
-open_list_merge_payload(Relation index, const SiftCompactLineageView *lin, uint32 si, uint32 src_gran_base,
-						const SiftDerivedRecord *r, const SiftGranuleStateSec *folded_gs, bool relevant_fold,
-						SiftDerivedBuild *build, SiftMergeLookupSources *srcs, bool *all_base_ref, bool *any_base_ref)
+open_list_merge_payload(Relation index, const SiftCompactLineageView *lin, uint32 si,
+						const SiftDerivedRecord *r, SiftDerivedBuild *build,
+						SiftMergeLookupSources *srcs, bool *all_base_ref, bool *any_base_ref)
 {
 	const SiftDerivedPayloadRange range = sift_derived_payload_range(r);
 	const int	p = srcs->n;
 
-	if (!sift_preagg_cd_folded_matches(index, r, &lin->sources[si], src_gran_base, range.logical_start, range.len,
-									   folded_gs, relevant_fold, false) ||
-		(r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_GRANULE_PAYLOAD)))
+	if (r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_GRANULE_PAYLOAD))
 		return false;
 	*all_base_ref &= (r->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
 	*any_base_ref |= (r->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
@@ -207,9 +205,11 @@ static bool
 open_list_merge_sources(Relation index, const SiftCompactLineageView *lin, const SiftCompactLineageGran *lgmap,
 						uint32 ng, const SiftGranuleStateSec *folded_gs, bool relevant_fold,
 						const SiftDerivedLedger *previous, SiftDerivedBuild *build,
-						SiftMergeLookupSources *srcs, bool *all_base_ref, bool *any_base_ref)
+						SiftMergeLookupSources *srcs, SiftMergeLookupState *gstate,
+						bool *all_base_ref, bool *any_base_ref)
 {
 	uint32	   *src_gran_base = palloc_array(uint32, Max(lin->hdr.nsources, 1));
+	bool		any_clean = false;
 
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, open_list_merge_sources_visits, count));
 	if (build->lookup_view == NULL || build->lookup_view->snapshot == NULL)
@@ -224,21 +224,37 @@ open_list_merge_sources(Relation index, const SiftCompactLineageView *lin, const
 	for (uint32 g = 0; g < ng; g++)
 	{
 		const uint32 si = lgmap[g].src_idx, sg = lgmap[g].src_granule;
+		const SiftCompactLineageSrc *src = &lin->sources[si];
 		const int	last = srcs->n - 1;
+		const SiftDerivedRecord *r;
+		bool		dv_miss;
 
+		if (!(lgmap[g].flags & SIFT_CLNG_GRAN_EXACT))
+		{
+			gstate[g] = SIFT_MLU_DIRTY;
+			continue;
+		}
 		if (last < 0 || srcs->lineage[last] != si ||
 			!sift_derived_range_contains(sift_derived_payload_range(srcs->recs[last]), sg))
 		{
-			const SiftDerivedRecord *r = sift_derived_granule_record(previous, lin->sources[si].src_gen, sg);
-
+			r = sift_derived_granule_record(previous, src->src_gen, sg);
 			if (r == NULL || !sift_derived_range_contains(sift_derived_payload_range(r), sg) ||
-				!open_list_merge_payload(index, lin, si, src_gran_base[si], r, folded_gs, relevant_fold, build,
-										 srcs, all_base_ref, any_base_ref))
+				!open_list_merge_payload(index, lin, si, r, build, srcs, all_base_ref, any_base_ref))
 				return false;
 		}
+		r = srcs->recs[srcs->n - 1];
+		dv_miss = r->link.src_dv_gen != src->dv_gen || r->link.src_ndead != src->ndead;
+		if (!sift_merge_gran_clean(index, r, src, lgmap, g, src_gran_base[si], sg,
+								   folded_gs, relevant_fold, dv_miss))
+		{
+			gstate[g] = SIFT_MLU_DIRTY;
+			continue;
+		}
 		srcs->gmap[g] = (SiftCompactLineageGran) {.src_idx = (uint32) (srcs->n - 1), .src_granule = sg, .flags = lgmap[g].flags};
+		gstate[g] = SIFT_MLU_CLEAN;
+		any_clean = true;
 	}
-	return true;
+	return any_clean;
 }
 
 static bool
@@ -262,14 +278,17 @@ merge_lookup_parts(Relation heap, Relation index, const SiftDerivedBase *base, c
 	gstate = palloc_array(SiftMergeLookupState, ng);
 	sift_merge_lookup_plan_begin(&lplan, index, spec, previous, build);
 	if (!open_list_merge_sources(index, lin, gmap, ng, folded_gs, relevant_fold, previous, build,
-								 &srcs, &all_base_ref, &any_base_ref))
+								 &srcs, gstate, &all_base_ref, &any_base_ref))
 		goto cleanup;
 	if (any_base_ref && !all_base_ref)
 		goto cleanup;
 	for (uint32 g = 0; g < ng; g++)
 	{
-		const SiftDerivedRecord *r = srcs.recs[srcs.gmap[g].src_idx];
+		const SiftDerivedRecord *r;
 
+		if (gstate[g] == SIFT_MLU_DIRTY)
+			continue;
+		r = srcs.recs[srcs.gmap[g].src_idx];
 		gstate[g] = sift_merge_lookup_check_slot(&lplan, r, sift_derived_payload_slot(r, srcs.gmap[g].src_granule));
 		if (gstate[g] == SIFT_MLU_UNUSABLE)
 			goto cleanup;

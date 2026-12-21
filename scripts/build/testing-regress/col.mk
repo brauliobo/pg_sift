@@ -99,6 +99,7 @@ TESTING_REGRESS += col/f2/derived_preagg_calendar
 TESTING_REGRESS += col/f2/derived_preagg_compact_merge
 TESTING_REGRESS += col/f2/derived_preagg_core
 TESTING_REGRESS += col/f2/derived_preagg_corr_fallback_dv_miss
+TESTING_REGRESS += col/f2/derived_preagg_list_lookup_part_merge
 TESTING_REGRESS += col/f2/derived_preagg_corr_fallback_granule
 TESTING_REGRESS += col/f2/derived_preagg_dimensions
 TESTING_REGRESS += col/f2/derived_preagg_fact
