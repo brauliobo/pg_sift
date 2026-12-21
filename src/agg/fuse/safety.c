@@ -28,6 +28,7 @@
 #include "agg/scan_src.h"
 #include "agg/sort_raises.h"
 #include "agg/vexpr.h"
+#include "col/api/rel.h"
 
 static bool
 expr_may_raise(PlannerInfo *root, const Node *n)
@@ -482,34 +483,45 @@ check_source_path_bounds(const SiftAggSpec *spec, const SiftStoreOps *ops, Relat
 						 const Bitmapset *f8_paths, const Bitmapset *exact_paths, bool col_f8,
 						 bool *ok, bool *f8_bounded, bool *exact_ok, bool *unnest_raise, bool *other_raise)
 {
-	if (f8_paths != NULL)
+	/* Share one memoized snapshot across float8_paths_bounded and paths_exact when called outside planning. */
+	const bool	col_plan = sift_col_plan_begin();
+
+	PG_TRY();
 	{
-		if (ops->jsonb != NULL && ops->jsonb->float8_paths_bounded != NULL)
+		if (f8_paths != NULL)
 		{
-			if (!ops->jsonb->float8_paths_bounded(host, is_table, f8_paths, 0x1p400))
+			if (ops->jsonb != NULL && ops->jsonb->float8_paths_bounded != NULL)
+			{
+				if (!ops->jsonb->float8_paths_bounded(host, is_table, f8_paths, 0x1p400))
+				{
+					*f8_bounded = false;
+					if (spec->ext == NULL || !spec->ext->unnest)
+						*ok = false;
+					else
+						*unnest_raise = true;
+				}
+			}
+			else
 			{
 				*f8_bounded = false;
-				if (spec->ext == NULL || !spec->ext->unnest)
-					*ok = false;
-				else
+				if (!col_f8 && spec->ext != NULL && spec->ext->unnest)
 					*unnest_raise = true;
+				else
+					*other_raise = true;
 			}
 		}
-		else
+		if (*ok && exact_paths != NULL &&
+			(ops->jsonb == NULL || ops->jsonb->paths_exact == NULL || !ops->jsonb->paths_exact(host, is_table, exact_paths)))
 		{
-			*f8_bounded = false;
-			if (!col_f8 && spec->ext != NULL && spec->ext->unnest)
-				*unnest_raise = true;
-			else
-				*other_raise = true;
+			*exact_ok = false;
+			*unnest_raise = true;
 		}
 	}
-	if (*ok && exact_paths != NULL &&
-		(ops->jsonb == NULL || ops->jsonb->paths_exact == NULL || !ops->jsonb->paths_exact(host, is_table, exact_paths)))
+	PG_FINALLY();
 	{
-		*exact_ok = false;
-		*unnest_raise = true;
+		sift_col_plan_end(col_plan);
 	}
+	PG_END_TRY();
 }
 
 void
