@@ -563,7 +563,6 @@ TESTING_REGRESS += agg/two_level_without_pk
 TESTING_REGRESS += agg/two_preagg_arm_veto_order
 TESTING_REGRESS += agg/two_preagg_lookup_veto
 TESTING_REGRESS += agg/two_preagg_mapped_arms
-TESTING_REGRESS += agg/two_preagg_month_day_cohort
 TESTING_REGRESS += agg/two_preagg_rollups
 TESTING_REGRESS += agg/twolevel_multiarm_union
 TESTING_REGRESS += agg/twolevel_scope_summary

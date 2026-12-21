@@ -551,12 +551,6 @@ sift_preagg_plan_is_month_only(const SiftPreaggIndexSpec *definition)
 	return saw_month && !saw_day;
 }
 
-static inline double
-two_stream_page_share(double star_sel)
-{
-	return 0.08 + 0.92 * star_sel;
-}
-
 static bool
 arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_share, double range_share,
 						  double *arm_best, double *arm_work, double *arm_pages, bool *arm_month_only)
@@ -586,7 +580,7 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 	cov_share = month_only ? month_share : range_share;
 	fixed_blocks = Min((double) meta.meta_slab_end, total_blocks);
 	data_blocks = total_blocks - fixed_blocks;
-	nblocks = fixed_blocks + data_blocks * cov_share * two_stream_page_share(star_sel);
+	nblocks = fixed_blocks + data_blocks * cov_share;
 	parts = Max((double) header.total_derived_bytes / (double) cubes.sample_part_bytes, 1.0);
 	for (int k = 0; k < cubes.ncubes; k++)
 	{
@@ -703,7 +697,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 	}
 
 	if (n_unserved > 0)
-		streamed = Max(streamed, (double) n_unserved / (double) nspecs);
+		streamed = 1.0;
 	if (window_days > 0.0 && full_days < window_days && n_month_only > 0)
 		streamed = Max(streamed, 1.0 - full_days / window_days);
 	double		stream_blocks = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0);
@@ -721,7 +715,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 		stream_blocks = Max(bfixed + (btotal - bfixed) * range_share, 1.0);
 	}
 	stream_cost = stream_blocks *
-		two_stream_page_share(star_sel) * TWO_STREAM_BASE_PAGE_COST +
+		(0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
 		star_sel * base_rows * range_share * (TWO_STREAM_ROW_COST + dead_probe_cost);
 	stored_cost = sift_preagg_stored_read_work(pages, decode_work) * TWO_STORED_WORK_COST +
 		streamed * stream_cost;
