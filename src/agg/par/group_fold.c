@@ -240,7 +240,7 @@ batch_to_local(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVe
 	SiftAggGroup *g = l->g;
 
 	l->growth = batch_growth(g, bs->n_active);
-	if (l->growth && e->relief)
+	if (l->growth && e->relief && !sift_mem_fits(g->budget, sift_mem_used(&g->mt), batch_growth(g, 1)))
 	{
 		e->relief(e->relief_arg);
 		l->growth = 0;
@@ -273,6 +273,7 @@ batch_to_local(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVe
 			return;
 		}
 	}
+	l->growth = 0;
 	sift_agg_group_update(g, bs, keyvec, argvec);
 	if (e->relief)
 		e->relief(e->relief_arg);
@@ -449,7 +450,7 @@ par_local_load(const void *local)
 			(l->env->lean ? sift_agg_par_dist_load(l->dist_out) : SIFT_DIST_CACHE_SLOTS * sizeof(*l->seen) + group_dist_dict_load(g) * SEEN_ENTRY_BYTES);
 	for (int s = 0; s < g->nsets; s++)
 		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;
-	return Max(bytes, MemoryContextMemAllocated(l->cx, true)) + l->growth;
+	return bytes + l->growth;
 }
 
 static uint64

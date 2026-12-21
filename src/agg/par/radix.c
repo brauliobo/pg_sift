@@ -248,13 +248,6 @@ sift_par_next_part(SiftParCoord *c, uint32 *part)
 
 /* ---- Phase 1: the local table and the writes into the partitions ---- */
 
-typedef struct RadixSpillHdr
-{
-	int32		prev_fn;
-	uint32		len;
-	int64		prev_off;
-} RadixSpillHdr;
-
 struct SiftRadixLocal
 {
 	SiftParCoord *coord;
@@ -268,9 +261,7 @@ struct SiftRadixLocal
 	uint64	   *part_items;		/* the records pushed to each partition: added to est_rows when the scan is done */
 	uint32		pool_next;		/* the chunks of the pool this participant took and has not used: [pool_next, pool_end) */
 	uint32		pool_end;
-	BufFile    *spill_file;		/* SINGLE partitioned spill file for this participant (TemporaryDataOnDisk pattern) */
-	int32		tail_fn[SIFT_MAX_RADIX_PARTS];
-	off_t		tail_off[SIFT_MAX_RADIX_PARTS];
+	BufFile    *spill_file[SIFT_MAX_RADIX_PARTS];	/* per-partition sequential spill files for this participant */
 	SiftRecBuf	rec;			/* the record being built */
 	bool		has_ht;			/* false: the caller keeps the groups (sift_radix_local_new_raw) */
 };
@@ -284,8 +275,6 @@ local_init_common(SiftRadixLocal *l, SiftParCoord *c)
 	l->stage_used = palloc0(sizeof(uint32) * c->n_parts);
 	l->stage_items = palloc0(sizeof(uint32) * c->n_parts);
 	l->part_items = palloc0(sizeof(uint64) * c->n_parts);
-	for (uint32 p = 0; p < SIFT_MAX_RADIX_PARTS; p++)
-		l->tail_fn[p] = -1;
 }
 
 SiftRadixLocal *
@@ -385,37 +374,28 @@ reserve(SiftRadixLocal *l, SiftRadixPart *part, uint32 len, uint32 *chunk, uint3
 }
 
 static void
-spill_name(char *name, Size size, const SiftParCoord *c, uint32 worker)
+spill_name(char *name, Size size, const SiftParCoord *c, uint32 worker, uint32 part)
 {
-	snprintf(name, size, "g%u_w%u", c->rescan_gen, worker);
+	snprintf(name, size, "g%u_w%u_p%u", c->rescan_gen, worker, part);
 }
 
 static void
 spill_block(SiftRadixLocal *l, uint32 p, const void *block, uint32 len)
 {
 	SiftRadixPart *part = &l->coord->parts[p];
-	RadixSpillHdr hdr;
-	int			fn;
-	off_t		off;
 
-	if (l->spill_file == NULL)
+	if (l->spill_file[p] == NULL)
 	{
-		char		name[48];
+		char		name[64];
 		int			w = sift_par_participant();
 
 		SIFT_INVARIANT(w >= 0 && (uint32) w < l->coord->n_participants,
 					   "parallel radix participant index fits the coordinator");
-		spill_name(name, sizeof(name), l->coord, (uint32) w);
-		l->spill_file = BufFileCreateFileSet(&l->coord->spill_files.fs, name);
+		spill_name(name, sizeof(name), l->coord, (uint32) w, p);
+		l->spill_file[p] = BufFileCreateFileSet(&l->coord->spill_files.fs, name);
 	}
-	BufFileTell(l->spill_file, &fn, &off);
-	hdr.prev_fn = l->tail_fn[p];
-	hdr.len = len;
-	hdr.prev_off = (int64) l->tail_off[p];
-	BufFileWrite(l->spill_file, &hdr, sizeof(hdr));
-	BufFileWrite(l->spill_file, block, len);
-	l->tail_fn[p] = fn;
-	l->tail_off[p] = off;
+	BufFileWrite(l->spill_file[p], &len, sizeof(len));
+	BufFileWrite(l->spill_file[p], block, len);
 	if (pg_atomic_read_u32(&part->spilled) == 0)
 		pg_atomic_write_u32(&part->spilled, 1);
 }
@@ -572,10 +552,13 @@ sift_radix_local_dist_add(SiftRadixLocal *l, SiftAggSlot64 *slot, uint64 v)
 static void
 radix_local_free(SiftRadixLocal *l)
 {
-	if (l->spill_file != NULL)
+	for (uint32 p = 0; p < l->coord->n_parts; p++)
 	{
-		BufFileClose(l->spill_file);
-		l->spill_file = NULL;
+		if (l->spill_file[p] != NULL)
+		{
+			BufFileClose(l->spill_file[p]);
+			l->spill_file[p] = NULL;
+		}
 	}
 	if (l->has_ht)
 		sift_ht_destroy(&l->ht);
@@ -598,24 +581,11 @@ sift_radix_local_finish(SiftRadixLocal *l)
 		stage_flush(l, p);
 		if (l->part_items[p])
 			pg_atomic_fetch_add_u64(&l->coord->parts[p].est_rows, l->part_items[p]);
-	}
-	if (l->spill_file != NULL)
-	{
-		SiftRadixSpillDir dir[SIFT_MAX_RADIX_PARTS];
-		int			dir_fn;
-		off_t		dir_off;
-		uint32		w = (uint32) sift_par_participant();
-
-		BufFileTell(l->spill_file, &dir_fn, &dir_off);
-		for (uint32 p = 0; p < l->coord->n_parts; p++)
-			dir[p] = (SiftRadixSpillDir) {.fn = l->tail_fn[p],.pad = 0,.off = (int64) l->tail_off[p]};
-		BufFileWrite(l->spill_file, dir, l->coord->n_parts * sizeof(SiftRadixSpillDir));
-		BufFileClose(l->spill_file);
-		l->spill_file = NULL;
-		SIFT_INVARIANT(w < SIFT_RADIX_MAX_WORKERS, "radix spill participant index must fit spill_dir");
-		l->coord->spill_dir[w].off = (int64) dir_off;
-		pg_write_barrier();
-		l->coord->spill_dir[w].fn = dir_fn;
+		if (l->spill_file[p] != NULL)
+		{
+			BufFileClose(l->spill_file[p]);
+			l->spill_file[p] = NULL;
+		}
 	}
 	radix_local_free(l);
 }
@@ -680,29 +650,30 @@ sift_radix_spill_reader_free(SiftRadixSpillReader *sr)
 }
 
 static void
-scan_spill_blocks(BufFile *f, SiftRadixSpillDir head, uint8 **bufp, uint32 *capp, MemoryContext cx, SiftRadixBlockFn fn, void *arg)
+scan_spill_blocks(BufFile *f, uint8 **bufp, uint32 *capp, MemoryContext cx, SiftRadixBlockFn fn, void *arg)
 {
-	while (head.fn >= 0)
+	for (;;)
 	{
-		RadixSpillHdr hdr;
+		uint32		len;
+		size_t		n;
 
 		CHECK_FOR_INTERRUPTS();
-		if (BufFileSeek(f, head.fn, (off_t) head.off, SEEK_SET) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek parallel spill block")));
-		BufFileReadExact(f, &hdr, sizeof(hdr));
-		if (hdr.len > *capp)
+		n = BufFileRead(f, &len, sizeof(len));
+		if (n == 0)
+			break;
+		if (n != sizeof(len))
+			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not read parallel spill block header")));
+		if (len > *capp)
 		{
 			MemoryContext old = MemoryContextSwitchTo(cx);
 
-			*capp = hdr.len;
+			*capp = len;
 			/* check-memory: allow single spill block read buffer bounded by uint32 block length */
 			*bufp = *bufp != NULL ? repalloc_huge(*bufp, *capp) : MemoryContextAllocHuge(cx, *capp);
 			MemoryContextSwitchTo(old);
 		}
-		BufFileReadExact(f, *bufp, hdr.len);
-		fn(arg, *bufp, hdr.len);
-		head.fn = hdr.prev_fn;
-		head.off = hdr.prev_off;
+		BufFileReadExact(f, *bufp, len);
+		fn(arg, *bufp, len);
 	}
 }
 
@@ -731,34 +702,15 @@ scan_spill(SiftParCoord *c, SiftRadixSpillReader *sr, uint32 part, SiftRadixBloc
 	pg_read_barrier();
 	for (uint32 w = 0; w < c->n_participants && w < SIFT_RADIX_MAX_WORKERS; w++)
 	{
-		SiftRadixSpillDir head;
+		char		name[64];
+		BufFile    *f;
 
-		if (c->spill_dir[w].fn < 0)
+		spill_name(name, sizeof(name), c, w, part);
+		f = BufFileOpenFileSet(&c->spill_files.fs, name, O_RDONLY, true);
+		if (f == NULL)
 			continue;
-		if (!sr->tried[w])
-		{
-			char		name[48];
-			MemoryContext old = MemoryContextSwitchTo(sr->cx);
-			BufFile    *f;
-
-			sr->tried[w] = true;
-			spill_name(name, sizeof(name), c, w);
-			f = BufFileOpenFileSet(&c->spill_files.fs, name, O_RDONLY, true);
-			if (f != NULL)
-			{
-				if (BufFileSeek(f, c->spill_dir[w].fn, (off_t) c->spill_dir[w].off, SEEK_SET) != 0)
-					ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek parallel spill directory")));
-				/* check-memory: allow spill directory bounded by n_parts * 16 bytes per worker */
-				sr->dirs[w] = MemoryContextAlloc(sr->cx, (Size) c->n_parts * sizeof(SiftRadixSpillDir));
-				BufFileReadExact(f, sr->dirs[w], (Size) c->n_parts * sizeof(SiftRadixSpillDir));
-				sr->files[w] = f;
-			}
-			MemoryContextSwitchTo(old);
-		}
-		if (sr->files[w] == NULL)
-			continue;
-		head = sr->dirs[w][part];
-		scan_spill_blocks(sr->files[w], head, &sr->buf, &sr->cap, sr->cx, fn, arg);
+		scan_spill_blocks(f, &sr->buf, &sr->cap, sr->cx, fn, arg);
+		BufFileClose(f);
 	}
 	if (!pooled)
 	{

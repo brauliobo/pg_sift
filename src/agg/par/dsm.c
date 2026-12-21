@@ -24,9 +24,22 @@
 uint32
 sift_agg_par_radix_parts(SiftAggParStrategy strategy, int nworkers)
 {
+	uint32		desired;
+	uint64		hash_lim = get_hash_memory_limit();
+	uint64		pool_bytes = Min(hash_lim / 2, (uint64) SIFT_RADIX_DSM_POOL_MAX_BYTES);
+	uint32		pool_chunks = (uint32) Max(1, pool_bytes / SIFT_RADIX_CHUNK_SIZE);
+	uint32		participants = (uint32) Max(1, nworkers + parallel_leader_participation);
+	uint64		stage_budget = hash_lim / 2 / participants / 16;
+	uint32		stage_parts = (uint32) Max(1, stage_budget / SIFT_RADIX_STAGE_MIN);
+	uint32		cap = Min(pool_chunks, stage_parts);
+
 	if (strategy == SAGG_P_RADIX_UNGROUPED_DIST)
-		return pg_nextpower2_32(Min(Max((nworkers + 1) * 4, SIFT_MIN_RADIX_PARTS), SIFT_MAX_RADIX_PARTS));
-	return nworkers >= SIFT_PAR_WIDE_WORKERS ? SIFT_PAR_RADIX_PARTS_WIDE : SIFT_PAR_RADIX_PARTS;
+		desired = pg_nextpower2_32(Min(Max((nworkers + 1) * 4, SIFT_MIN_RADIX_PARTS), SIFT_MAX_RADIX_PARTS));
+	else
+		desired = nworkers >= SIFT_PAR_WIDE_WORKERS ? SIFT_PAR_RADIX_PARTS_WIDE : SIFT_PAR_RADIX_PARTS;
+	if (cap < desired)
+		desired = pg_prevpower2_32(Max(cap, SIFT_MIN_RADIX_PARTS));
+	return Max(desired, SIFT_MIN_RADIX_PARTS);
 }
 
 static uint32
@@ -166,7 +179,9 @@ sift_agg_par_admit(SiftAggParShape *sh, Size plan_window)
 	if (sh->strategy == SAGG_P_RADIX_GROUPED)
 	{
 		/* Give the scan room to keep a full local table through the last
-		 * accumulator slab resize when the partitions still fit alongside it. */
+		 * accumulator slab resize when the partitions still fit alongside it;
+		 * otherwise split available memory continuously so workers keep enough
+		 * local pre-aggregation room instead of collapsing to window_bytes. */
 		const Size stride = Max(sh->n_aggs, 1U) * sizeof(AggAcc);
 		const Size table = SIFT_PAR_LOCAL_GROUPS * (sizeof(SiftAggSlot64) + 1 + stride + stride / 2);
 		const Size local = table + SIFT_PAR_SCAN_BYTES + 2 * SIFT_PAR_MIN_SHARE_BYTES + sh->radix_nparts * SIFT_RADIX_STAGE;
@@ -175,8 +190,17 @@ sift_agg_par_admit(SiftAggParShape *sh, Size plan_window)
 
 		if (complete <= available && available - complete >= Max(min_pool, output))
 			private_bytes = Max(private_bytes, complete);
+		else
+		{
+			const Size pool_reserve = Max(min_pool, available / 2);
+			const Size share = available > pool_reserve ? available - pool_reserve : 0;
+
+			private_bytes = Max(private_bytes, Min(complete, share));
+		}
 	}
 	sh->max_chunks = Min(pool, available - private_bytes) / SIFT_RADIX_CHUNK_SIZE;
+	if (sh->strategy != SAGG_P_ROWS && sh->radix_nparts > sh->max_chunks)
+		sh->radix_nparts = pg_prevpower2_32(Max(sh->max_chunks, SIFT_MIN_RADIX_PARTS));
 	return bytes - pool + (Size) sh->max_chunks * SIFT_RADIX_CHUNK_SIZE;
 }
 
@@ -254,7 +278,8 @@ sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, co
 		SiftParCoord *coord = sift_par_coord_init_custom((char *) h + h->coord_off, seg, sh->radix_nparts,
 														max_chunks, sh->nworkers, SIFT_PAR_LOCAL_GROUPS);
 
-		coord->stage_cap = TYPEALIGN_DOWN(8, Min(SIFT_RADIX_STAGE, budget->slot_bytes / 16 / sh->radix_nparts));
+		coord->stage_cap = TYPEALIGN_DOWN(8, Max(SIFT_RADIX_STAGE_MIN,
+												 Min(SIFT_RADIX_STAGE, budget->slot_bytes / 16 / sh->radix_nparts)));
 	}
 #ifdef SIFT_TESTING
 	if (sift_test_phase_gate)
