@@ -386,6 +386,11 @@ sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber sla
 			int			start = r ? r->offset : 0;
 			bool		streamed = false;
 
+			if (e->nparts == 0)
+			{
+				memcpy(key, e->key_hi, SIFT_BOUND_BYTES);
+				continue;
+			}
 			if (t.nlists > 0 && e->nparts > holders)
 			{
 				full = true;
