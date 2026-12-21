@@ -6,12 +6,15 @@
 #include "core/progress.h"
 
 uint64
-sift_derived_step_cap(uint64 budget, bool building, bool has_build, bool budgeted)
+sift_derived_step_cap(uint64 budget, bool building, bool has_build, bool budgeted, bool is_global)
 {
-	uint64		cap = !budgeted ? 0 :
-		building && !has_build ? budget : Min(sift_vacuum_rewrite_cap(), budget);
+	const bool	step_active = sift_maint_step_active();
+	uint64		cap;
 
-	if (budgeted && sift_maint_step_active())
+	if (!budgeted || (!step_active && !building && !is_global))
+		return 0;
+	cap = building && !has_build ? budget : Min(sift_vacuum_rewrite_cap(), budget);
+	if (step_active)
 	{
 		const uint64 step_budget = sift_f2_step_budget();
 		const uint64 spent = sift_maint_step_bytes();

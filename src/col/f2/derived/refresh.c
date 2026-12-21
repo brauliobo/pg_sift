@@ -596,7 +596,9 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			const SiftDerivedLedger *old = same ? &previous : NULL;
 			if (old != NULL) { build->ledger.corr_ack_seq = old->corr_ack_seq; build->ledger.next_slice_id = old->next_slice_id; }
 			const bool building = previous.header.derived_state == SIFT_DERIVED_BUILDING;
-			const uint64 cap = sift_derived_step_cap(build->budget, building, ops->build != NULL, step != NULL);
+			const bool is_global = ops->kind == SIFT_AM_PREAGG &&
+				sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL;
+			const uint64 cap = sift_derived_step_cap(build->budget, building, ops->build != NULL, step != NULL, is_global);
 
 			if (ops->kind == SIFT_AM_SCOPE && sift_maint_step_active())
 				build->publication_cost = sift_derived_ledger_write_cost(index, &previous);

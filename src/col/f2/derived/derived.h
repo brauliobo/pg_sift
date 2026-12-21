@@ -501,7 +501,7 @@ extern bool sift_derived_needs_refresh(Relation heap, Relation index);
 extern bool sift_derived_has_preagg(Relation base);
 struct SiftTblVis;
 extern bool sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b);
-extern uint64 sift_derived_step_cap(uint64 budget, bool building, bool has_build, bool budgeted);
+extern uint64 sift_derived_step_cap(uint64 budget, bool building, bool has_build, bool budgeted, bool is_global);
 extern bool sift_derived_budget_hit(const SiftDerivedBuild *build);
 extern bool sift_derived_budget_yield(SiftDerivedBuild *build, uint32 next_granule);
 extern void sift_derived_progress_rows(SiftDerivedBuild *build, uint64 rows);
