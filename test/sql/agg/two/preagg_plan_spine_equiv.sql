@@ -169,3 +169,6 @@ BEGIN
         RAISE NOTICE '[04-agg-two-preagg-plan-spine:%] PASS (% rows)', q_name, (SELECT count(*) FROM _sft);
     END LOOP;
 END $$;
+
+DROP TABLE facts, spine_dim;
+DROP EXTENSION pg_sift;

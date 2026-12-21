@@ -168,3 +168,5 @@ NOTICE:  [04-agg-two-preagg-plan-spine:single_arm_spine_left] PASS (8 rows)
 NOTICE:  [04-agg-two-preagg-plan-spine:disjoint_union_arms] PASS (6 rows)
 NOTICE:  [04-agg-two-preagg-plan-spine:overlapping_3arm_spine] PASS (6 rows)
 NOTICE:  [04-agg-two-preagg-plan-spine:two_level_generic_agg] PASS (6 rows)
+DROP TABLE facts, spine_dim;
+DROP EXTENSION pg_sift;
