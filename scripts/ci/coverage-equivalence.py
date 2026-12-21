@@ -631,7 +631,7 @@ def measure_raw_profiles(
     if res.returncode != 0:
         raise RuntimeError(
             f'focus-gen --raw-profile failed (exit {res.returncode}):\n'
-            f'stdout: {res.stdout[-1000:]}\nstderr: {res.stderr[-1000:]}'
+            f'stdout: {res.stdout[-1000:]}\nstderr: {res.stderr}'
         )
     return out_dir
 
