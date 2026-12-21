@@ -68,7 +68,7 @@ typedef struct GranCtx
 	bool		packed_distinct;
 	bool		extrema_counts;
 	bool		fact_rollup;
-	bool		exempt;
+	bool		keep_rollup;
 	SiftPreaggBudget *budget;
 	uint32		enum_dict_n;
 	uint64		enum_hash[SIFT_PAG_ENUM_SLOTS];
@@ -607,21 +607,17 @@ fact_rollup(const SiftPreaggPlan *plan, const SiftPreaggCubeDesc *cd)
 }
 
 static bool
-rollup_folds_facts(const GranCtx *x)
-{
-	uint64		facts = 0;
-
-	for (uint64 i = 0; i < x->engine.ngroups; i++)
-		facts += x->grp[i].fact_count;
-	return facts >= SIFT_PAG_ROLLUP_MIN_FOLD * x->engine.ngroups;
-}
-
-static bool
 rollup_kept(GranCtx *x)
 {
 	const uint64 bytes = x->engine.ngroups * sift_pag_cell_size(x->cd);
+	uint64		facts = 0;
 
-	if (!x->fact_rollup || x->exempt || rollup_folds_facts(x))
+	if (!x->fact_rollup)
+		return true;
+	for (uint64 i = 0; i < x->engine.ngroups; i++)
+		facts += x->grp[i].fact_count;
+	if (facts >= SIFT_PAG_ROLLUP_MIN_FOLD * x->engine.ngroups ||
+		(x->keep_rollup && facts > x->engine.ngroups))
 		return true;
 	if (x->budget->unfolded + bytes > x->budget->slack)
 		return false;
@@ -653,7 +649,7 @@ sift_preagg_v2_cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketch
 {
 	GranCtx x = {.cd = cd,.sketches = sketches,.cols = cols,.dicts = dicts,.packed_distinct = plan->packed_distinct,.extrema_counts = plan->extrema_counts,
 		.fact_rollup = fact_rollup(plan, cd),
-		.exempt = cd >= plan->cube && cd < plan->cube + plan->ncubes && ((plan->exempt >> (cd - plan->cube)) & 1) != 0,
+		.keep_rollup = cd >= plan->cube && cd < plan->cube + plan->ncubes && ((plan->keep_rollups >> (cd - plan->cube)) & 1) != 0,
 		.budget = budget,.engine = {.cx = CurrentMemoryContext}};
 
 	if (cd->ndims == 0 && cd->nmeasures == 0 && cd->ndistinct == 0 && cd->nsketches == 0 && cd->flags == 0)
@@ -713,7 +709,7 @@ stream_open_run(SiftPreaggStream *s)
 		x->packed_distinct = s->plan.packed_distinct;
 		x->extrema_counts = s->plan.extrema_counts;
 		x->fact_rollup = fact_rollup(&s->plan, &s->plan.cube[k]);
-		x->exempt = ((s->plan.exempt >> k) & 1) != 0;
+		x->keep_rollup = ((s->plan.keep_rollups >> k) & 1) != 0;
 		x->budget = s->budget;
 		x->grp = NULL;
 		x->grp_cap = 0;

@@ -988,6 +988,8 @@ sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *
 	s->predicate = RelationGetIndexPredicate(index);
 	s->plan.ncols = base->store->ncols;
 	s->plan.exempt = (UINT64_C(1) << s->plan.ncubes) - 1;
+	if (s->lookup.decl != NULL)
+		s->plan.keep_rollups = (UINT64_C(1) << s->plan.ncubes) - 1;
 	s->plan.packed_distinct = true;
 	s->plan.extrema_counts = true;
 	for (int k = 0; k < s->plan.ncubes; k++)

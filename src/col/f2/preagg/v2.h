@@ -811,6 +811,7 @@ typedef struct SiftPreaggPlan
 	int			ncubes;
 	int			ncols;			/* of the rows */
 	uint64		exempt;			/* bit k: cube k is one the option preagg or buckets declared, which uses the explicit budget (sift_preagg_cube_declared) */
+	uint64		keep_rollups;	/* bit k: declared list_lookup rollup cube kept when it folds facts (facts > ngroups) */
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
 	SiftPreaggSketchSpec sketches[SIFT_PREAGG_MAX_CUBES][SIFT_PREAGG_MAX_SKETCHES];
 } SiftPreaggPlan;
