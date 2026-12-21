@@ -857,7 +857,9 @@ void sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
 {
 	uint64 total = 0;
 	for (uint32 g = 0; g < b->total_granules; g++) {
-		SiftScopeGranHead h = {0}; src->head(src->arg, g, &h);
+		SiftScopeGranHead h = {0};
+		CHECK_FOR_INTERRUPTS();
+		src->head(src->arg, g, &h);
 		total += h.nrows;
 	}
 	sift_progress_build_phase("scan", total);
@@ -870,8 +872,10 @@ void sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSource *sr
 {
 	uint64 total = 0;
 	for (uint32 i = 0; i < n; i++) {
+		SiftScopeGranHead h = {0};
+		CHECK_FOR_INTERRUPTS();
 		SIFT_INVARIANT(gidx[i] < b->total_granules && (i == 0 || gidx[i - 1] < gidx[i]), "scope build: a granule list that is not ascending or out of the parts");
-		SiftScopeGranHead h = {0}; src->head(src->arg, gidx[i], &h);
+		src->head(src->arg, gidx[i], &h);
 		total += h.nrows;
 	}
 	sift_progress_build_phase("scan", total);
