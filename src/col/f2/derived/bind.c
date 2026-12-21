@@ -629,3 +629,71 @@ sift_derived_same_base(const SiftDerivedLinkHeader *a, const SiftDerivedLinkHead
 	return a->base_relnumber == b->base_relnumber && a->base_spc_oid == b->base_spc_oid &&
 		a->base_schema_hash == b->base_schema_hash && a->spec_hash == b->spec_hash;
 }
+
+bool
+sift_derived_capture_identity(Relation heap, Relation index, uint32 *base_schema_hash, uint32 *spec_hash)
+{
+	SiftDerivedBase base;
+	SiftDerivedLinkHeader id;
+
+	if (index->rd_rel->relkind != RELKIND_INDEX)
+		return false;
+	base = sift_derived_bind(heap, index);
+	if (base.rel == NULL)
+		return false;
+	id = sift_derived_identity(&base, index);
+	sift_derived_base_close(&base, heap);
+	*base_schema_hash = id.base_schema_hash;
+	*spec_hash = id.spec_hash;
+	return true;
+}
+
+/*
+ * After a table/schema/column rename or schema move rewrites derived index options or rekeys the base sift_col index,
+ * advance the ledger header's base_schema_hash/spec_hash when it matched the pre-rename identity so the derived index
+ * stays ready without a full rebuild. Already-stale, detached or unbuilt indexes are left untouched.
+ */
+void
+sift_derived_rekey(Relation heap, Relation index, uint32 old_base_schema_hash, uint32 old_spec_hash)
+{
+	SiftDerivedBase base;
+	SiftDerivedLinkHeader new_id,
+				old_id;
+	SiftColMetaPageData meta;
+	SiftDerivedLedger prev = {0};
+
+	if (index->rd_rel->relkind != RELKIND_INDEX)
+		return;
+	base = sift_derived_bind(heap, index);
+	if (base.rel == NULL)
+		return;
+	new_id = sift_derived_identity(&base, index);
+	sift_derived_base_close(&base, heap);
+	if (new_id.base_schema_hash == old_base_schema_hash && new_id.spec_hash == old_spec_hash)
+		return;
+	old_id = new_id;
+	old_id.base_schema_hash = old_base_schema_hash;
+	old_id.spec_hash = old_spec_hash;
+	meta = sift_col_meta_read(index);
+	if (meta.derived_link_blk == InvalidBlockNumber)
+		return;
+	sift_derived_ledger_read(index, &meta, &prev, false);
+	if (prev.header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&prev.header, &old_id))
+	{
+		SiftDerivedLedger next = prev;
+		SiftUncommittedGuard guard;
+
+		next.header.base_schema_hash = new_id.base_schema_hash;
+		next.header.spec_hash = new_id.spec_hash;
+		sift_uncommitted_guard_init(&guard, index);
+		sift_derived_ledger_write(index, &next, &prev, &guard);
+		sift_uncommitted_guard_finish(&guard, false);
+	}
+	if (prev.records != NULL)
+	{
+		pfree(prev.records);
+		pfree(prev.blocks);
+	}
+	if (prev.epochs != NULL)
+		pfree(prev.epochs);
+}

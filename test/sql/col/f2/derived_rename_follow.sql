@@ -72,6 +72,10 @@ CREATE INDEX scope_a ON s1.facts USING sift_scope (entity_id, ts)
     WITH (base = facts_col, pairs = 'mem1(entity_id, scope_id)', measures = 'doc.m.*: [6.0, 8.0]')
     WHERE deleted_at IS NULL;
 
+CREATE INDEX proj_a ON s1.facts USING sift_proj (entity_id, ts)
+    WITH (base = facts_col)
+    WHERE deleted_at IS NULL;
+
 -- Case 1: Move facts to schema s2 while ents/maps/mem1 remain in s1.
 ALTER TABLE s1.facts SET SCHEMA s2;
 
@@ -103,8 +107,9 @@ SELECT count(*) AS maintain_ok FROM (
     SELECT * FROM sift.maintain('s1.scope_a')
 ) t;
 
--- Case 3: Rename jsonb column doc on facts.
+-- Case 3: Rename jsonb column doc on facts and referenced column on mem1_v2.
 ALTER TABLE s1.facts RENAME COLUMN doc TO doc_v2;
+ALTER TABLE s1.mem1_v2 RENAME COLUMN scope_id TO scope_id_v2;
 
 SELECT relation, state
 FROM sift.status()
@@ -115,6 +120,16 @@ SELECT count(*) AS maintain_ok FROM (
     SELECT * FROM sift.maintain('s1.preagg_list')
     UNION ALL
     SELECT * FROM sift.maintain('s1.scope_a')
+    UNION ALL
+    SELECT * FROM sift.maintain('s1.proj_a')
+) t;
+
+SELECT count(*) AS check_bad FROM (
+    SELECT * FROM sift.check('s1.preagg_list')
+    UNION ALL
+    SELECT * FROM sift.check('s1.scope_a')
+    UNION ALL
+    SELECT * FROM sift.check('s1.proj_a')
 ) t;
 
 -- Heap parity check after all three DDL forms.

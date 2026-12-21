@@ -68,6 +68,9 @@ HINT:  To build it without blocking the writers, name it, place it or keep it, m
 NOTICE:  sift_col index "mem1_entity_id_scope_id_sift_journal": 1 automatic choice (track_changes)
 DETAIL:  track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('mem1_entity_id_scope_id_sift_journal');
+CREATE INDEX proj_a ON s1.facts USING sift_proj (entity_id, ts)
+    WITH (base = facts_col)
+    WHERE deleted_at IS NULL;
 -- Case 1: Move facts to schema s2 while ents/maps/mem1 remain in s1.
 ALTER TABLE s1.facts SET SCHEMA s2;
 SELECT relation, state
@@ -77,9 +80,10 @@ ORDER BY relation::text;
     relation    | state 
 ----------------+-------
  s2.facts_col   | ready
- s2.preagg_list | stale
- s2.scope_a     | stale
-(3 rows)
+ s2.preagg_list | ready
+ s2.proj_a      | ready
+ s2.scope_a     | ready
+(4 rows)
 
 SELECT count(*) AS maintain_ok FROM (
     SELECT * FROM sift.maintain('s2.preagg_list')
@@ -103,9 +107,10 @@ ORDER BY relation::text;
     relation    | state 
 ----------------+-------
  s1.facts_col   | ready
- s1.preagg_list | stale
- s1.scope_a     | stale
-(3 rows)
+ s1.preagg_list | ready
+ s1.proj_a      | ready
+ s1.scope_a     | ready
+(4 rows)
 
 SELECT count(*) AS maintain_ok FROM (
     SELECT * FROM sift.maintain('s1.preagg_list')
@@ -117,8 +122,9 @@ SELECT count(*) AS maintain_ok FROM (
            2
 (1 row)
 
--- Case 3: Rename jsonb column doc on facts.
+-- Case 3: Rename jsonb column doc on facts and referenced column on mem1_v2.
 ALTER TABLE s1.facts RENAME COLUMN doc TO doc_v2;
+ALTER TABLE s1.mem1_v2 RENAME COLUMN scope_id TO scope_id_v2;
 SELECT relation, state
 FROM sift.status()
 WHERE table_name = 's1.facts'::regclass
@@ -126,18 +132,33 @@ ORDER BY relation::text;
     relation    | state 
 ----------------+-------
  s1.facts_col   | ready
- s1.preagg_list | stale
- s1.scope_a     | stale
-(3 rows)
+ s1.preagg_list | ready
+ s1.proj_a      | ready
+ s1.scope_a     | ready
+(4 rows)
 
 SELECT count(*) AS maintain_ok FROM (
     SELECT * FROM sift.maintain('s1.preagg_list')
     UNION ALL
     SELECT * FROM sift.maintain('s1.scope_a')
+    UNION ALL
+    SELECT * FROM sift.maintain('s1.proj_a')
 ) t;
  maintain_ok 
 -------------
-           2
+           3
+(1 row)
+
+SELECT count(*) AS check_bad FROM (
+    SELECT * FROM sift.check('s1.preagg_list')
+    UNION ALL
+    SELECT * FROM sift.check('s1.scope_a')
+    UNION ALL
+    SELECT * FROM sift.check('s1.proj_a')
+) t;
+ check_bad 
+-----------
+         0
 (1 row)
 
 -- Heap parity check after all three DDL forms.

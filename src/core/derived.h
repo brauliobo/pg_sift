@@ -37,6 +37,8 @@ extern void sift_derived_sync_parent_depend(Relation index);
 extern List *sift_derived_drop_bases(Relation heap, List *drop, bool concurrent);
 extern void sift_derived_restore_bases(Relation heap, Relation base, List *changed);
 extern void sift_derived_renamed_base(Relation heap, Oid base);
+extern bool sift_derived_capture_identity(Relation heap, Relation index, uint32 *base_schema_hash, uint32 *spec_hash);
+extern void sift_derived_rekey(Relation heap, Relation index, uint32 old_base_schema_hash, uint32 old_spec_hash);
 extern bool sift_derived_base_has_derived(Relation base);
 extern void sift_derived_check_base_alter(Relation heap, Relation base);
 extern bool sift_derived_wants_restart(Relation index);

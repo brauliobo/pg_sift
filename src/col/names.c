@@ -47,6 +47,7 @@
 #include "col/pg.h"
 #include "col/keystore/keystore.h"
 #include "core/restrict.h"
+#include "core/derived.h"
 #include "core/f1/store/store.h"
 #include "core/catname.h"
 
@@ -154,46 +155,51 @@ follow_attribute(Oid indexoid, int pos, const SiftNameChange *c)
 	index_close(index, NoLock);
 }
 
+typedef struct DerivedBefore
+{
+	Oid			oid;
+	uint32		base_schema_hash;
+	uint32		spec_hash;
+} DerivedBefore;
+
 /* The table's DDL lock protects its index list and column mappings. Only an index attribute that changes needs an exclusive index lock. */
 static void
 follow_column(Oid heapoid, AttrNumber attno, const SiftNameChange *c)
 {
 	Relation	heap = table_open(heapoid, NoLock);
 	Oid			colam = sift_col_am_oid();
+	List	   *indexes = RelationGetIndexList(heap);
+	List	   *derived = NIL;
 
-	foreach_oid(indexoid, RelationGetIndexList(heap))
+	foreach_oid(indexoid, indexes)
 	{
-		Oid			am = get_rel_relam(indexoid);
+		if (!sift_am_oid_is_derived(get_rel_relam(indexoid)))
+			continue;
+		Relation	index = index_open(indexoid, ShareUpdateExclusiveLock);
+		uint32		bhash = 0,
+					shash = 0;
+		List	   *renamed;
+
+		if (sift_derived_capture_identity(heap, index, &bhash, &shash))
+		{
+			DerivedBefore *d = palloc(sizeof(*d));
+
+			*d = (DerivedBefore) {.oid = indexoid,.base_schema_hash = bhash,.spec_hash = shash};
+			derived = lappend(derived, d);
+		}
+		renamed = sift_names_renamed_options(index, c);
+		if (renamed != NIL)
+			sift_col_set_options(index, renamed);
+		index_close(index, NoLock);
+	}
+	foreach_oid(indexoid, indexes)
+	{
 		HeapTuple	tp;
 		Form_pg_index ix;
 		List	   *positions = NIL;
-		char	   *amname = NULL;
 
-		if (am != colam)
-		{
-			HeapTuple	amtp = SearchSysCache1(AMOID, ObjectIdGetDatum(am));
-
-			if (HeapTupleIsValid(amtp))
-			{
-				amname = pstrdup(NameStr(((Form_pg_am) GETSTRUCT(amtp))->amname));
-				ReleaseSysCache(amtp);
-			}
-			if (amname == NULL ||
-				(strcmp(amname, "sift_scope") != 0 &&
-				 strcmp(amname, "sift_preagg") != 0 &&
-				 strcmp(amname, "sift_proj") != 0))
-				continue;
-		}
-		if (am != colam)
-		{
-			Relation	index = index_open(indexoid, ShareUpdateExclusiveLock);
-			List	   *renamed = sift_names_renamed_options(index, c);
-
-			if (renamed != NIL)
-				sift_col_set_options(index, renamed);
-			index_close(index, NoLock);
+		if (get_rel_relam(indexoid) != colam)
 			continue;
-		}
 		tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(indexoid));
 		SIFT_INVARIANT(HeapTupleIsValid(tp), "sift: cache lookup failed for index %u", indexoid);
 		ix = (Form_pg_index) GETSTRUCT(tp);
@@ -203,6 +209,17 @@ follow_column(Oid heapoid, AttrNumber attno, const SiftNameChange *c)
 		ReleaseSysCache(tp);
 		foreach_int(pos, positions)
 			follow_attribute(indexoid, pos, c);
+	}
+	if (derived != NIL)
+	{
+		CommandCounterIncrement();
+		foreach_ptr(DerivedBefore, d, derived)
+		{
+			Relation	index = index_open(d->oid, NoLock);
+
+			sift_derived_rekey(heap, index, d->base_schema_hash, d->spec_hash);
+			index_close(index, NoLock);
+		}
 	}
 	table_close(heap, NoLock);
 }
@@ -252,7 +269,28 @@ follow_references(const SiftNameChange *c)
 		index = index_open(indexoid, ShareUpdateExclusiveLock);
 		renamed = sift_names_renamed_options(index, c);
 		if (renamed != NIL)
+		{
+			Relation	heap = NULL;
+			uint32		bhash = 0,
+						shash = 0;
+			bool		rekey = false;
+
+			if (sift_am_oid_is_derived(index->rd_rel->relam))
+			{
+				heap = table_open(index->rd_index->indrelid, AccessShareLock);
+				rekey = sift_derived_capture_identity(heap, index, &bhash, &shash);
+			}
 			sift_col_set_options(index, renamed);
+			if (rekey)
+			{
+				CommandCounterIncrement();
+				index_close(index, NoLock);
+				index = index_open(indexoid, NoLock);
+				sift_derived_rekey(heap, index, bhash, shash);
+			}
+			if (heap != NULL)
+				table_close(heap, AccessShareLock);
+		}
 		index_close(index, NoLock);
 	}
 }
