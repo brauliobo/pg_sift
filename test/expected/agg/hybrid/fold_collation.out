@@ -36,14 +36,14 @@ FROM (VALUES
 	('c_ilike',		$q$SELECT count(*), sum(id) FROM fc_docs WHERE label COLLATE "C" ILIKE 'k' AND tenant < 20 AND body @@> 'common'$q$),
 	('c_lower',		$q$SELECT count(*), sum(id) FROM fc_docs WHERE lower(label COLLATE "C") LIKE 'ke%' AND tenant < 20 AND body @@> 'common'$q$)) v(name, q)
 ORDER BY name;
-     name     |       node       | same_rows 
---------------+------------------+-----------
- c_ilike      | Sift Hybrid Scan | t
- c_lower      | Sift Hybrid Scan | t
- ilike_eq     | Sift Hybrid Scan | t
- ilike_prefix | Sift Hybrid Scan | t
- lower_eq     | Sift Hybrid Scan | t
- lower_like   | Sift Hybrid Scan | t
+     name     |         node          | same_rows 
+--------------+-----------------------+-----------
+ c_ilike      | Sift Hybrid Scan      | t
+ c_lower      | Sift Hybrid Scan      | t
+ ilike_eq     | Sift Hybrid Aggregate | t
+ ilike_prefix | Sift Hybrid Aggregate | t
+ lower_eq     | Sift Hybrid Scan      | t
+ lower_like   | Sift Hybrid Scan      | t
 (6 rows)
 
 DROP FUNCTION fc_node(text), fc_rows(text);
