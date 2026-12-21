@@ -5,9 +5,11 @@
 
 #include "access/relation.h"
 #include "catalog/pg_statistic.h"
+#include "nodes/nodeFuncs.h"
 #include "port/pg_bitutils.h"
 #include "storage/bufmgr.h"
 #include "utils/date.h"
+#include "utils/datetime.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/syscache.h"
@@ -367,7 +369,162 @@ seen_oid_add(Oid *seen, int *nseen, int max_seen, Oid oid)
 }
 
 static bool
-arm_best_stored_candidate(Relation derived_rel, double star_sel, double *arm_best, double *arm_work, double *arm_pages)
+datum_day(Oid type, Datum value, double *day)
+{
+	if (type == DATEOID)
+		*day = (double) DatumGetDateADT(value);
+	else if (type == TIMESTAMPOID || type == TIMESTAMPTZOID)
+		*day = floor((double) DatumGetTimestamp(value) / (double) USECS_PER_DAY);
+	else
+		return false;
+	return true;
+}
+
+static double
+whole_month_days(double lo_day, double hi_day)
+{
+	int			y,
+				m,
+				d;
+	int			ms,
+				me;
+
+	if (hi_day < lo_day)
+		return 0.0;
+	j2date((int) lo_day + POSTGRES_EPOCH_JDATE, &y, &m, &d);
+	if (d > 1)
+	{
+		if (++m > 12)
+		{
+			m = 1;
+			y++;
+		}
+	}
+	ms = date2j(y, m, 1) - POSTGRES_EPOCH_JDATE;
+	j2date((int) hi_day + 1 + POSTGRES_EPOCH_JDATE, &y, &m, &d);
+	me = date2j(y, m, 1) - POSTGRES_EPOCH_JDATE;
+	return me > ms ? (double) (me - ms) : 0.0;
+}
+
+static double
+hist_span_days(Oid heap_oid, AttrNumber attno)
+{
+	AttStatsSlot slot;
+	double		lo,
+				hi,
+				days = 0.0;
+	HeapTuple	tp;
+
+	tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(heap_oid), Int16GetDatum(attno), BoolGetDatum(false));
+	if (!HeapTupleIsValid(tp))
+		return 0.0;
+	if (get_attstatsslot(&slot, tp, STATISTIC_KIND_HISTOGRAM, InvalidOid, ATTSTATSSLOT_VALUES))
+	{
+		if (slot.nvalues >= 2 && datum_day(slot.valuetype, slot.values[0], &lo) &&
+			datum_day(slot.valuetype, slot.values[slot.nvalues - 1], &hi))
+			days = hi - lo + 1.0;
+		free_attstatsslot(&slot);
+	}
+	ReleaseSysCache(tp);
+	return days;
+}
+
+static bool
+bounds_date_range(const SiftAggInput *in, const SiftAggBound *bounds, int nb,
+				  double *lo, double *hi, AttrNumber *att)
+{
+	for (int s = 0; s < in->ncols; s++)
+	{
+		bool		has_lo = false,
+					has_hi = false;
+		double		l = 0.0,
+					h = 0.0,
+					v;
+		Oid			typid = in->col[s].typid;
+
+		for (int i = 0; i < nb; i++)
+		{
+			const SiftAggBound *b = &bounds[i];
+
+			if (b->isnull || b->slot != s)
+				continue;
+			if (b->has_lo && datum_day(typid, Int64GetDatum(b->lo), &v))
+			{
+				l = has_lo ? Max(l, v) : v;
+				has_lo = true;
+			}
+			if (b->has_hi && datum_day(typid, Int64GetDatum(b->hi), &v))
+			{
+				h = has_hi ? Min(h, v) : v;
+				has_hi = true;
+			}
+		}
+		if (has_lo && has_hi && h >= l)
+		{
+			*lo = l;
+			*hi = h;
+			*att = in->col[s].attno;
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool
+qual_range_days_via_bounds(Relation heap, Relation index, const List *quals, Index relid,
+						   double *full_days, double *window_days, double *span_days)
+{
+	SiftAggInput in = {0};
+	SiftAggBound bounds[SIFT_AGG_MAX_BOUNDS];
+	int			nb = 0;
+	double		lo,
+				hi;
+	AttrNumber	range_att = InvalidAttrNumber;
+
+	*full_days = 0.0;
+	*window_days = 0.0;
+	*span_days = 0.0;
+	if (quals == NIL)
+		return false;
+	if (index != NULL)
+		sift_agg_input_init_rel(&in, index);
+	else
+		sift_agg_input_init_table(&in, heap);
+	foreach_node(Node, clause, quals)
+	{
+		SiftAggRangeSet rset = {0};
+
+		sift_agg_bounds_of(clause, relid, NULL, &in, &nb, bounds);
+		if (sift_agg_or_ranges_of(CurrentMemoryContext, clause, relid, NULL, &in, &rset))
+		{
+			for (int r = 0; r < rset.nranges; r++)
+			{
+				if (bounds_date_range(&in, rset.range[r].bound, rset.range[r].nbounds,
+									  &lo, &hi, &range_att))
+				{
+					*window_days += hi - lo + 1.0;
+					*full_days += whole_month_days(lo, hi);
+				}
+			}
+			if (rset.range != NULL)
+				pfree(rset.range);
+		}
+	}
+	if (bounds_date_range(&in, bounds, nb, &lo, &hi, &range_att))
+	{
+		*window_days = hi - lo + 1.0;
+		*full_days = whole_month_days(lo, hi);
+	}
+	if (*window_days <= 0.0 || !AttributeNumberIsValid(range_att))
+		return false;
+	*span_days = hist_span_days(RelationGetRelid(heap),
+								(AttrNumber) sift_agg_input_attno(&in, range_att));
+	return true;
+}
+
+static bool
+arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_share,
+						  double *arm_best, double *arm_work, double *arm_pages)
 {
 	bool		guarded;
 	SiftPreaggCostSynopsis syn;
@@ -375,7 +532,7 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double *arm_bes
 	SiftColMetaPageData meta;
 	SiftDerivedLinkHeader header;
 	PreaggCubeStatsCache cubes;
-	double		nblocks = (double) RelationGetNumberOfBlocks(derived_rel);
+	double		nblocks = (double) RelationGetNumberOfBlocks(derived_rel) * month_share;
 	double		parts;
 	bool		improved = false;
 
@@ -389,7 +546,7 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double *arm_bes
 	for (int k = 0; k < cubes.ncubes; k++)
 	{
 		const SiftPreaggCubeRead r = {
-			.cells = cubes.cube_cells[k] * parts,
+			.cells = cubes.cube_cells[k] * parts * month_share,
 			.blocks = cubes.soa_blocks[k],
 			.lead_keys = cubes.lead_keys[k],
 			.lead_sel = star_sel
@@ -408,6 +565,32 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double *arm_bes
 	return improved;
 }
 
+static bool
+cohort_eval_arm(Relation heap, const SiftAggSpec *sp, double star_sel, double month_share,
+				double *arm_work, double *arm_pages, Oid *arm_oid)
+{
+	List	   *oids = sift_preagg_stored_candidates(heap,
+													 OidIsValid(sp->derived_list_preagg) ? sp->derived_list_preagg : sp->derived_preagg,
+													 sp->derived_list_veto);
+	double		arm_best = -1.0;
+
+	*arm_work = 0.0;
+	*arm_pages = 0.0;
+	*arm_oid = InvalidOid;
+	if (oids == NIL)
+		return false;
+	foreach_oid(derived, oids)
+	{
+		Relation	drel = relation_open(derived, AccessShareLock);
+
+		if (arm_best_stored_candidate(drel, star_sel, month_share, &arm_best, arm_work, arm_pages))
+			*arm_oid = derived;
+		relation_close(drel, AccessShareLock);
+	}
+	list_free(oids);
+	return arm_best >= 0.0;
+}
+
 /*
  * Plan-time stored-vs-stream decision for a cohort of TWO_ARM_STORED arms.
  * Replaces the former execution-time shared_rollup_worth_stored() re-pricing so
@@ -424,6 +607,11 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 	double		base_rows,
 				stream_cost,
 				stored_cost,
+				full_days = 0.0,
+				window_days = 0.0,
+				span_days = 0.0,
+				month_share = 1.0,
+				range_share = 1.0,
 				pages = 0.0,
 				decode_work = 0.0,
 				streamed = 0.0;
@@ -434,30 +622,21 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 	heap = specs[0]->is_table ? base : relation_open(base->rd_index->indrelid, AccessShareLock);
 	index = specs[0]->is_table ? NULL : base;
 	base_rows = Max((double) heap->rd_rel->reltuples, 1.0);
+	if ((qual_range_days_via_bounds(heap, index, specs[0]->fact_quals, 1, &full_days, &window_days, &span_days) ||
+		 qual_range_days_via_bounds(heap, index, specs[0]->indexqual, INDEX_VAR, &full_days, &window_days, &span_days)) &&
+		span_days > 0.0)
+	{
+		month_share = Min(full_days / span_days, 1.0);
+		range_share = Min(window_days / span_days, 1.0);
+	}
 
 	for (int i = 0; i < nspecs; i++)
 	{
-		const SiftAggSpec *sp = specs[i];
-		List	   *oids = sift_preagg_stored_candidates(heap,
-														 OidIsValid(sp->derived_list_preagg) ? sp->derived_list_preagg : sp->derived_preagg,
-														 sp->derived_list_veto);
-		double		arm_best = -1.0;
-		double		arm_work = 0.0;
-		double		arm_pages = 0.0;
-		Oid			arm_oid = InvalidOid;
+		double		arm_work,
+					arm_pages;
+		Oid			arm_oid;
 
-		if (oids == NIL)
-			continue;
-		foreach_oid(derived, oids)
-		{
-			Relation	drel = relation_open(derived, AccessShareLock);
-
-			if (arm_best_stored_candidate(drel, star_sel, &arm_best, &arm_work, &arm_pages))
-				arm_oid = derived;
-			relation_close(drel, AccessShareLock);
-		}
-		list_free(oids);
-		if (arm_best >= 0.0)
+		if (cohort_eval_arm(heap, specs[i], star_sel, month_share, &arm_work, &arm_pages, &arm_oid))
 		{
 			if (seen_oid_add(seen, &nseen, lengthof(seen), arm_oid))
 				pages += arm_pages;
@@ -465,9 +644,11 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 		}
 	}
 
-	stream_cost = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap), 1.0) *
+	if (window_days > 0.0 && full_days < window_days)
+		streamed = Max(streamed, 1.0 - full_days / window_days);
+	stream_cost = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0) *
 		(0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
-		star_sel * base_rows * TWO_STREAM_ROW_COST;
+		star_sel * base_rows * range_share * TWO_STREAM_ROW_COST;
 	stored_cost = sift_preagg_stored_read_work(pages, decode_work) * TWO_STORED_WORK_COST +
 		streamed * stream_cost;
 	SIFT_PREAGG_RSTAT(rollup_priced);
