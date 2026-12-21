@@ -359,6 +359,11 @@ open_source(ScopeState *st, EState *estate, SiftScopeSpan span, OpenSource *os)
 	os->km = st->km;
 	st->kr_vals = NULL;
 	st->kr_nulls = NULL;
+	if (IsolationUsesXactSnapshot() && estate->es_snapshot != NULL && estate->es_snapshot->curcid > FirstCommandId)
+	{
+		st->fallback = "REPEATABLE READ after own DML";
+		return false;
+	}
 	if (!key_list(st, &os->keys, &os->nkeys) ||
 		(os->sc = sift_f2_scope_open_summary(st->rel, st->spec, st->km, estate->es_snapshot, span, os->keys, os->nkeys)) == NULL)
 		return false;
