@@ -116,9 +116,8 @@ sift_colp_gate_init(SiftColParGate *g)
 }
 
 void
-sift_colp_gate_open(SiftColParGate *g, Relation index)
+sift_colp_gate_open(SiftColParGate *g)
 {
-	sift_colb_init_meta(index);
 	pg_atomic_write_membarrier_u32(&g->ready, 1);
 	ConditionVariableBroadcast(&g->readycv);
 }
@@ -209,6 +208,7 @@ participate(ColShared *sh, char *parts, int slot, Relation heap, Relation index,
 static void
 open_gate(ColShared *sh, Relation heap, Relation index, int nlaunched)
 {
+	sift_colb_init_meta(index);
 	sh->gapn = nlaunched > 0 ? sift_col_build_gap(heap, index) : 0;	/* the leader alone leaves no peers */
 #ifdef SIFT_TESTING
 	if (sift_test_col_gap_blocks >= 0)
@@ -219,7 +219,7 @@ open_gate(ColShared *sh, Relation heap, Relation index, int nlaunched)
 	sh->nlaunched = nlaunched;
 	sh->budget = sift_colb_budget(nlaunched + 1);	/* fewer participants than planned share the memory between fewer */
 	pg_atomic_write_u32(&sh->next, nlaunched + 1);
-	sift_colp_gate_open(&sh->gate, index);
+	sift_colp_gate_open(&sh->gate);
 }
 
 static void

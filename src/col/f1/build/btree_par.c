@@ -161,8 +161,9 @@ colb_btree_build_par(Relation heap, Relation index, IndexInfo *info, const BtPla
 	info->ii_BrokenHotChain = true;
 	if (!sift_par_launch(ldr, "sift_col", index, nworkers, NULL))
 		return NULL;
+	sift_colb_init_meta(index);
 	sh->nlaunched = ldr->pcxt->nworkers_launched;
-	sift_colp_gate_open(&sh->gate, index);
+	sift_colp_gate_open(&sh->gate);
 	res = palloc0(sizeof(IndexBuildResult));
 	sift_build_heap_total(heap);
 	pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, SIFT_COL_PHASE_SCAN);

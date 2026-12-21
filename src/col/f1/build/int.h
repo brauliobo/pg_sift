@@ -228,7 +228,7 @@ typedef struct SiftColParGate
 } SiftColParGate;
 
 extern void sift_colp_gate_init(SiftColParGate *g);
-extern void sift_colp_gate_open(SiftColParGate *g, Relation index);
+extern void sift_colp_gate_open(SiftColParGate *g);
 extern void sift_colp_gate_await(SiftColParGate *g);
 extern void sift_colp_gate_add_counts(SiftColParGate *g, double reltuples, double indexed);
 extern void sift_colp_finish_part(SiftColPart *part, ColBuild *b, SiftWriteTarget *wt, SiftColParGate *gate, double reltuples);
