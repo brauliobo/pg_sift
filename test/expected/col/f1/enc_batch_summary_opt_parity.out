@@ -2,6 +2,7 @@
 -- and row construction under mixed types (int, float8, numeric, text, NULLs, jsonb).
 \timing off
 CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE facts (
@@ -28,9 +29,13 @@ FROM generate_series(1, 3000) AS g;
 VACUUM (FREEZE, ANALYZE) facts;
 CREATE INDEX facts_col_idx ON facts USING sift_col (id, bucket, k_str, k_long, m_i, m_f, m_num, doc)
     WITH (key_order = 'id');
-NOTICE:  sift_col "facts_col_idx": built 3,000 rows (96.0 KB, 32.8 B/row, 4.2x vs heap, 1 parts, 1 granules, codecs: 1 const, 4 delta, 6 coded)
-DETAIL:  Chosen from the data: paths.
-HINT:  Inspect layout with SELECT * FROM sift.status('public.facts_col_idx');
+NOTICE:  sift_col index "facts_col_idx": 3 automatic choices, 1 advice
+DETAIL:  advice: track_changes = the table has no one-column primary key; key_order = id; paths = doc.a int4, doc.b text;
+order_array_columns = id
+HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('facts_col_idx');
+NOTICE:  sift_col index "facts_col_idx" is column format minor 44, which a library before 4.3 cannot read
+DETAIL:  The choice order_array_columns writes it; sift.col_format_minor (15) numbers the formats of 3.x only, up to 15. sift.index_choices('facts_col_idx') says how to turn each choice off.
+HINT:  A superuser can SET sift.col_format_minor = 14 before the build to skip the choices that need it.
 -- Churn + maintain + verify
 INSERT INTO facts (id, bucket, k_str, k_long, m_i, m_f, m_num, doc)
 SELECT
@@ -49,11 +54,10 @@ VACUUM (ANALYZE) facts;
 SELECT sift.maintain('facts_col_idx');
        maintain       
 ----------------------
- (f,0,0,0,19,19,done)
+ (f,0,1,0,32,45,done)
 (1 row)
 
 SELECT sift.col_verify('facts_col_idx', true);
-NOTICE:  sift_col index "facts_col_idx": parts=2 granules=2 rows=3600 exact
  col_verify 
 ------------
  
@@ -134,7 +138,14 @@ BEGIN
     END LOOP;
 END $$;
 NOTICE:  [enc_batch_summary_opt_parity:mixed_nulls_and_measures] PASS (137 rows)
-NOTICE:  [enc_batch_summary_opt_parity:high_card_inline_str_filter] PASS (9 rows)
-NOTICE:  [enc_batch_summary_opt_parity:jsonb_leaf_agg] PASS (7 rows)
+ERROR:  [enc_batch_summary_opt_parity:high_card_inline_str_filter] expected Sift custom scan in plan:
+Sort
+  Sort Key: bucket
+  ->  HashAggregate
+        Group Key: bucket
+        ->  Seq Scan on facts
+              Filter: ((k_long IS NOT NULL) AND (id >= 500) AND (id <= 3500))
+
+CONTEXT:  PL/pgSQL function inline_code_block line 57 at RAISE
 DROP TABLE facts;
 DROP EXTENSION pg_sift;
