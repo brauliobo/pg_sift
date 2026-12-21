@@ -325,10 +325,10 @@ SELECT * FROM pg_temp.check_two('gran_shared_materialized_cte',
 -- Lookup invalidation & refresh: dirty granules fall back, refresh returns to scanned=0.
 UPDATE channels SET band = 'b0_v2' WHERE id = 1;
 SELECT * FROM pg_temp.check_two('gran_lookup_dirty_fallback',
-    pg_temp.rollup_sql('2011-12-20', '2012-04-30', 'date_trunc(''day'', f.stamp::timestamp)::date'), 0, false);
+    pg_temp.rollup_sql('2011-12-20', '2012-04-30', 'date_trunc(''day'', f.stamp::timestamp)::date'), 1, false);
             tag             | parity | arms | streamed | scanned | stored 
 ----------------------------+--------+------+----------+---------+--------
- gran_lookup_dirty_fallback | t      |    0 |        3 |       2 |      0
+ gran_lookup_dirty_fallback | t      |    1 |        2 |       2 |      2
 (1 row)
 
 SELECT busy FROM sift.maintain('cube_day_gran'::regclass);

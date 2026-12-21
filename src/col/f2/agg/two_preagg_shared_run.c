@@ -207,8 +207,23 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 	}
 	if (any_data_rej && sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
 	{
-		sh->bailed_all = true;
-		return false;
+		if (first_ok < 0)
+		{
+			sh->bailed_all = true;
+			return false;
+		}
+		all_ok = true;
+		for (int i = 0; i < sh->narms; i++)
+		{
+			if (!sh->active[i])
+				continue;
+			if (sh->ctxs[i].gran_data_rejected)
+			{
+				sh->arm_bailed[i] = true;
+				sh->active[i] = false;
+			}
+		}
+		sh->lead_idx = first_ok;
 	}
 	two_preagg_shared_flush_all(sh);
 	if (sh->deferred_stream && first_ok >= 0)
@@ -276,8 +291,29 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 	}
 	if (any_data_rej && sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
 	{
-		sh->bailed_all = true;
-		return false;
+		if (n_ok == 0)
+		{
+			sh->bailed_all = true;
+			return false;
+		}
+		for (int i = 0; i < sh->narms; i++)
+		{
+			if (!sh->active[i])
+				continue;
+			if (sh->ctxs[i].gran_data_rejected ||
+				(i == sh->lead_idx ? !lead_ok : sh->missed[i]))
+			{
+				sh->arm_bailed[i] = true;
+				sh->active[i] = false;
+				sh->missed[i] = false;
+				n_active--;
+			}
+		}
+		if (sh->arm_bailed[sh->lead_idx])
+		{
+			sh->lead_idx = first_ok;
+			lead_ok = true;
+		}
 	}
 	if (sh->deferred_stream)
 	{
@@ -739,6 +775,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 	sh.ctxs = ctxs;
 	sh.narms = narms;
 	sh.active = palloc0_array(bool, narms);
+	sh.arm_bailed = palloc0_array(bool, narms);
 	sh.missed = palloc0_array(bool, narms);
 	sh.served = palloc0_array(struct TwoGranSet *, narms);
 	sh.whole_gens = palloc0_array(uint64 *, narms);
@@ -910,15 +947,30 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 					else
 					{
 						for (int i = 0; i < narms; i++)
-							if (sh.active[i])
+						{
+							if (sh.arm_bailed[i])
+							{
+								arms[i].bailed = true;
+								arms[i].handled = false;
+								arms[i].needs_stream = false;
+							}
+							else if (sh.active[i])
 							{
 								arms[i].handled = true;
 								arms[i].needs_stream = sh.cov->any_uncovered;
 							}
+						}
 					}
 				}
 				else
 					arms[sh.lead_idx].handled = true;
+				for (int i = 0; i < narms; i++)
+					if (sh.arm_bailed[i])
+					{
+						arms[i].bailed = true;
+						arms[i].handled = false;
+						arms[i].needs_stream = false;
+					}
 			}
 
 			for (int i = 0; ok && !sh.deferred_stream && i < narms; i++)

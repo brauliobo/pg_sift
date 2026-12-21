@@ -357,6 +357,10 @@ bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 		}
 	sift_agg_preagg_bind_nullflag_preds(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, nf_dim, &pb->pbind, nf_covered);
 	pb->is_list = !is_map;
+	pb->reads_lookup = (ctx->plan->inner_elem_dims |
+		(ctx->ext != NULL ? (ctx->ext->mapped_elem_where_cols |
+							 ctx->ext->mapped_notnull_elem_mask |
+							 ctx->ext->mapped_null_elem_mask) : 0)) != 0;
 	return pb->pbind.nf_dim < 0 || pb->pbind.nf_want != 2;
 }
 
@@ -769,7 +773,7 @@ bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, c
 			sift_agg_preagg_elem_cal_ok(o, ctx->pcx, ctx->month_leaf, &cand->pbind, &cand->eb, NULL, NULL))
 		{
 			if (ta->try_fn == NULL) return true;
-			if (!sift_derived_list_granule_current(ctx->list_bind, ctx->pb.derived, o, rec))
+			if (cand->reads_lookup && !sift_derived_list_granule_current(ctx->list_bind, ctx->pb.derived, o, rec))
 				return (ctx->gran_data_rejected = true), false;
 			return ta->try_fn(ctx, o);
 		}

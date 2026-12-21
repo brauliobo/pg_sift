@@ -195,7 +195,7 @@ ORDER BY c.stage;
 SELECT c.stage,
        c.n > 0 AS non_empty,
        c.diff = 0 AS parity_ok,
-       c.streamed = 3 AS streamed_ok,
+       c.streamed = 2 AS streamed_ok,
        c.raw <= b.raw AS raw_ok
 FROM checks c
 CROSS JOIN (SELECT * FROM checks WHERE stage = 'no_index') b
