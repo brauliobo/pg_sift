@@ -643,7 +643,7 @@ sift_agg_preagg_dist_to(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb,
 }
 
 void
-sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, SiftVec *v, int64 *out)
+sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, bool out_date, SiftVec *v, int64 *out)
 {
 	SiftDateBin b = sift_agg_datebin(bin);
 	SiftBatchSel bs;
@@ -652,5 +652,13 @@ sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, SiftVec *v, int64
 	b.date_source &= !truncated;
 	all_rows(&bs, v->len);
 	sift_datebin_raise(sift_datebin_batch(&b, &bs, v, out, &err_row));
+	if (out_date)
+		for (uint32 r = 0; r < v->len; r++)
+			if (sift_vec_valid_at(v, r) && sift_ts_finite(out[r]))
+			{
+				const int64 q = out[r] / USECS_PER_DAY;
+
+				out[r] = (int32) (out[r] % USECS_PER_DAY < 0 ? q - 1 : q);
+			}
 	v->data = out;
 }

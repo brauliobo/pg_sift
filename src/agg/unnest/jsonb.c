@@ -804,48 +804,6 @@ sift_agg_unnest_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 	return true;
 }
 
-/* date_trunc(unit, date column)::date (or date_trunc(unit, date::timestamp)::date) for day/week/month/quarter/year */
-bool
-sift_agg_unnest_month_key(AggPlan *p, const Expr *e, SiftAggCol *k, int64 *stride_us)
-{
-	static const struct
-	{
-		const char *unit;
-		int64		us;
-	} units[] = {
-		{"day", SIFT_DATEBIN_DAY}, {"week", SIFT_DATEBIN_WEEK}, {"month", SIFT_DATEBIN_MONTH},
-		{"quarter", SIFT_DATEBIN_QUARTER}, {"year", SIFT_DATEBIN_YEAR}
-	};
-	const FuncExpr *out = (const FuncExpr *) e;
-	const FuncExpr *trunc,
-			   *cast;
-	const Const *unit;
-	const char *ustr;
-
-	if (p->xseed == NULL || !p->xseed->unnest || !IsA(e, FuncExpr) || !IsA(linitial(out->args), FuncExpr))
-		return false;
-	trunc = linitial(out->args);
-	if (list_length(trunc->args) != 2 || !IsA(linitial(trunc->args), Const) || !IsA(lsecond(trunc->args), FuncExpr))
-		return false;
-	cast = lsecond(trunc->args);
-	if (!((out->funcid == F_DATE_TIMESTAMPTZ && trunc->funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ && cast->funcid == F_TIMESTAMPTZ_DATE) ||
-		  (out->funcid == F_DATE_TIMESTAMP && trunc->funcid == F_DATE_TRUNC_TEXT_TIMESTAMP && cast->funcid == F_TIMESTAMP_DATE)))
-		return false;
-	unit = linitial(trunc->args);
-	if (unit->constisnull || unit->consttype != TEXTOID)
-		return false;
-	ustr = TextDatumGetCString(unit->constvalue);
-	for (int i = 0; i < lengthof(units); i++)
-		if (pg_strcasecmp(ustr, units[i].unit) == 0)
-		{
-			if (!sift_agg_plan_column(p, linitial(cast->args), false, k) || k->typid != DATEOID)
-				return false;
-			*stride_us = units[i].us;
-			return true;
-		}
-	return false;
-}
-
 SiftAggCol
 sift_agg_elem_vatt_col(int attno, Oid typid)
 {
