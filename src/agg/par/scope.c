@@ -222,7 +222,7 @@ scope_relief(void *arg)
 {
 	SiftAggParRun *r = arg;
 
-	if (r->eng->local_load(r->local) >= sift_agg_par_local_cap(r->eng->env, r->export_cap))
+	if (r->eng->local_load(r->local) >= r->export_cap)
 		sift_agg_par_export(r);
 }
 
