@@ -523,8 +523,26 @@ qual_range_days_via_bounds(Relation heap, Relation index, const List *quals, Ind
 }
 
 static bool
-arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_share,
-						  double *arm_best, double *arm_work, double *arm_pages)
+derived_is_month_only(Relation drel, const SiftColMetaPageData *meta)
+{
+	SiftPreaggFamilyMeta fm;
+	bool		saw_month = false;
+
+	if (!sift_agg_preagg_cached_family_meta(drel, meta, false, &fm))
+		return false;
+	for (uint16 k = 0; k < fm.hdr.ncubes && k < SIFT_PREAGG_MAX_CUBES; k++)
+	{
+		if ((fm.cube[k].cal_transforms & SIFT_CFAM_CAL_DAY) != 0)
+			return false;
+		if ((fm.cube[k].cal_transforms & SIFT_CFAM_CAL_MONTH) != 0)
+			saw_month = true;
+	}
+	return saw_month;
+}
+
+static bool
+arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_share, double range_share,
+						  double *arm_best, double *arm_work, double *arm_pages, bool *arm_month_only)
 {
 	bool		guarded;
 	SiftPreaggCostSynopsis syn;
@@ -535,24 +553,28 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 	double		total_blocks = (double) RelationGetNumberOfBlocks(derived_rel);
 	double		data_blocks,
 				fixed_blocks,
-				nblocks;
+				nblocks,
+				cov_share;
 	double		parts;
 	bool		improved = false;
+	bool		month_only;
 
 	guarded = sift_horizon_read_guard(derived_rel);
 	meta = sift_preagg_cost_synopsis_read_meta(derived_rel, &syn, &has_syn);
 	(void) sift_agg_preagg_cached_header(derived_rel, &meta, has_syn ? &syn : NULL, &header, &cubes);
+	month_only = derived_is_month_only(derived_rel, &meta);
 	sift_horizon_read_unguard(derived_rel, guarded);
 	if (!cubes.valid || cubes.sample_part_bytes <= 0)
 		return false;
+	cov_share = month_only ? month_share : range_share;
 	fixed_blocks = Min((double) meta.meta_slab_end, total_blocks);
 	data_blocks = total_blocks - fixed_blocks;
-	nblocks = fixed_blocks + data_blocks * month_share;
+	nblocks = fixed_blocks + data_blocks * cov_share;
 	parts = Max((double) header.total_derived_bytes / (double) cubes.sample_part_bytes, 1.0);
 	for (int k = 0; k < cubes.ncubes; k++)
 	{
 		const SiftPreaggCubeRead r = {
-			.cells = cubes.cube_cells[k] * parts * month_share,
+			.cells = cubes.cube_cells[k] * parts * cov_share,
 			.blocks = cubes.soa_blocks[k],
 			.lead_keys = cubes.lead_keys[k],
 			.lead_sel = star_sel
@@ -565,6 +587,7 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 			*arm_best = total;
 			*arm_work = w;
 			*arm_pages = nblocks;
+			*arm_month_only = month_only;
 			improved = true;
 		}
 	}
@@ -572,8 +595,8 @@ arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_sh
 }
 
 static bool
-cohort_eval_arm(Relation heap, const SiftAggSpec *sp, double star_sel, double month_share,
-				double *arm_work, double *arm_pages, Oid *arm_oid)
+cohort_eval_arm(Relation heap, const SiftAggSpec *sp, double star_sel, double month_share, double range_share,
+				double *arm_work, double *arm_pages, Oid *arm_oid, bool *arm_month_only)
 {
 	List	   *oids = sift_preagg_stored_candidates(heap,
 													 OidIsValid(sp->derived_list_preagg) ? sp->derived_list_preagg : sp->derived_preagg,
@@ -583,13 +606,14 @@ cohort_eval_arm(Relation heap, const SiftAggSpec *sp, double star_sel, double mo
 	*arm_work = 0.0;
 	*arm_pages = 0.0;
 	*arm_oid = InvalidOid;
+	*arm_month_only = false;
 	if (oids == NIL)
 		return false;
 	foreach_oid(derived, oids)
 	{
 		Relation	drel = relation_open(derived, AccessShareLock);
 
-		if (arm_best_stored_candidate(drel, star_sel, month_share, &arm_best, arm_work, arm_pages))
+		if (arm_best_stored_candidate(drel, star_sel, month_share, range_share, &arm_best, arm_work, arm_pages, arm_month_only))
 			*arm_oid = derived;
 		relation_close(drel, AccessShareLock);
 	}
@@ -621,7 +645,8 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 				pages = 0.0,
 				decode_work = 0.0,
 				streamed = 0.0;
-	int			n_unserved = 0;
+	int			n_unserved = 0,
+				n_month_only = 0;
 
 	if (nspecs < 1 || sift_agg_force)
 		return true;
@@ -642,12 +667,15 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 		double		arm_work,
 					arm_pages;
 		Oid			arm_oid;
+		bool		arm_month_only = false;
 
-		if (cohort_eval_arm(heap, specs[i], star_sel, month_share, &arm_work, &arm_pages, &arm_oid))
+		if (cohort_eval_arm(heap, specs[i], star_sel, month_share, range_share, &arm_work, &arm_pages, &arm_oid, &arm_month_only))
 		{
 			if (seen_oid_add(seen, &nseen, lengthof(seen), arm_oid))
 				pages += arm_pages;
 			decode_work += arm_work;
+			if (arm_month_only)
+				n_month_only++;
 		}
 		else
 			n_unserved++;
@@ -655,7 +683,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 
 	if (n_unserved > 0)
 		streamed = Max(streamed, (double) n_unserved / (double) nspecs);
-	if (window_days > 0.0 && full_days < window_days)
+	if (window_days > 0.0 && full_days < window_days && n_month_only > 0)
 		streamed = Max(streamed, 1.0 - full_days / window_days);
 	stream_cost = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0) *
 		(0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
