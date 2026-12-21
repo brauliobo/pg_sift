@@ -17,7 +17,7 @@ SELECT g,
        CASE WHEN g % 500 = 0 THEN NULL ELSE g % 10 END,
        CASE WHEN g % 200 = 0 THEN NULL ELSE (g % 150000) + 1 END,
        g % 100
-FROM generate_series(1, 200000) g;
+FROM generate_series(1, 200000) g; -- 200k rows exceed the parallel scan threshold for fused COUNT(DISTINCT) FILTER arms
 -- Add a group where no FILTER arm passes.
 INSERT INTO facts VALUES (200001, 99, 1, 0), (200002, 99, 2, 0);
 SET client_min_messages = warning;

@@ -26,7 +26,7 @@ SELECT
     't' || (g % 5),
     (g % 100)::float8 / 10.0,
     repeat('x', 100)
-FROM generate_series(1, 100000) AS g;
+FROM generate_series(1, 100000) AS g; -- 100k rows push uncapped group count well above LIMIT K so lock_k gating is exercised
 
 CREATE INDEX lock_k_facts_col ON lock_k_facts USING sift_col (id, k1, dim1, val);
 

@@ -23,11 +23,11 @@ CREATE TEMP TABLE facts (
 
 INSERT INTO maps
 SELECT 'm' || g, 'ok' || (g % 20)
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 60000) g; -- 60k dim rows trigger radix splitting under the capped dimension budget
 
 INSERT INTO facts
 SELECT g, 'm' || (((g * 17) % 60000) + 1), g % 100
-FROM generate_series(1, 100000) g;
+FROM generate_series(1, 100000) g; -- 100k fact rows keep the star join above parallel/spill costing thresholds
 
 CREATE INDEX facts_col ON facts USING sift_col (id, k, val);
 

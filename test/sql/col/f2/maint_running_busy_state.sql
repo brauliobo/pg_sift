@@ -27,7 +27,7 @@ SELECT g,
        '2024-01-01'::timestamptz + ((g % 365) || ' days')::interval,
        (g % 100),
        md5(g::text)
-FROM generate_series(1, 70000) g;
+FROM generate_series(1, 70000) g; -- 70k rows make manual sift.maintain() run long enough to observe maint_running = true
 
 CREATE INDEX facts_col_idx ON facts USING sift_col (id, ent_id, ts, val, pad);
 CREATE INDEX facts_preagg_idx ON facts USING sift_preagg (ent_id, val)

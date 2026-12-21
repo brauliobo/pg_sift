@@ -65,7 +65,7 @@ SELECT
     DATE '2025-01-01' + ((g - 1) % 365),
     NULL::timestamp,
     jsonb_build_object('a', 8.0, 'b', 7.0)
-FROM generate_series(1, 100000) AS g;
+FROM generate_series(1, 100000) AS g; -- 100k facts make star-join dimension open order and strict short-circuit measurable
 CREATE UNIQUE INDEX members_k1_ent_idx ON members (k1, entity_id) WHERE deleted_at IS NULL;
 CREATE INDEX groups_k2_idx ON groups (k2) WHERE deleted_at IS NULL;
 SET client_min_messages = warning;

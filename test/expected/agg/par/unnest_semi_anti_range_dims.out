@@ -39,7 +39,7 @@ SELECT
             'k3', ((g + 7) % 10)::double precision
         )
     )
-FROM generate_series(1, 80000) g;
+FROM generate_series(1, 80000) g; -- 80k rows cross the parallel launch threshold for LATERAL jsonb_each star-join dims
 SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, ts, doc)
     WITH (paths = 'doc.m.* float8');

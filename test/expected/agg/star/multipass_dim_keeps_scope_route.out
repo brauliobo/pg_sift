@@ -36,7 +36,7 @@ FROM generate_series(1, 50000) g;
 CREATE UNIQUE INDEX mem1_pairs_idx ON mem1 (scope_id, entity_id);
 INSERT INTO maps
 SELECT 'm' || g, 'ok' || (g % 20)
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 60000) g; -- 60k lookup-dim rows force multi-pass on the unrelated dimension
 INSERT INTO facts
 SELECT
     g,
@@ -52,7 +52,7 @@ SELECT
         ELSE DATE '2025-01-02' + ((g - 2001) % 97)
     END,
     g % 100
-FROM generate_series(1, 100000) g;
+FROM generate_series(1, 100000) g; -- 100k fact rows span multiple granules so scope-route retention is observable
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, k, ts, val)
     WITH (key_order = 'ts, entity_id');
 CREATE INDEX facts_scope ON facts USING sift_scope (entity_id, ts)

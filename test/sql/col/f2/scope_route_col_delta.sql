@@ -51,7 +51,7 @@ SELECT
     DATE '2025-01-01' + ((g - 1) / 100) % 365,
     NULL::timestamp,
     jsonb_build_object('a', 8.0, 'b', 7.0)
-FROM generate_series(1, 120000) AS g;
+FROM generate_series(1, 120000) AS g; -- 120k rows populate multiple scope granules before and after col_delta fold
 
 CREATE UNIQUE INDEX srcd_mem_active_idx ON srcd_mem (k1, entity_id) WHERE deleted_at IS NULL;
 

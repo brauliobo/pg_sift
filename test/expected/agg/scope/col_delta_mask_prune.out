@@ -27,7 +27,7 @@ SELECT
     NULL,
     'd' || (g % 5),
     (g % 10)::float8
-FROM generate_series(1, 80000) g;
+FROM generate_series(1, 80000) g; -- 80k rows span multiple granules so scope read masks prune outside the queried span
 INSERT INTO mem2 (k1, entity_id, deleted_at)
 VALUES (1, 1, NULL), (1, 2, NULL);
 INSERT INTO mem2 (k1, entity_id, deleted_at)

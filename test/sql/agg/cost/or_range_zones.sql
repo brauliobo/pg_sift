@@ -29,7 +29,7 @@ SELECT
     NULL::timestamp,
     (g % 100)::float8 / 10.0,
     repeat('x', 200)
-FROM generate_series(1, 200000) AS g;
+FROM generate_series(1, 200000) AS g; -- 200k rows populate enough granules for OR-of-AND zone pruning to drop most of the table
 
 CREATE INDEX or_range_facts_ts_idx ON or_range_facts (ts);
 SET client_min_messages = warning;

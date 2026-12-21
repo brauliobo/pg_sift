@@ -29,7 +29,7 @@ SELECT
     DATE '2025-01-01' + ((g - 1) % 365),
     (g % 100)::float8 / 10.0,
     repeat('p', 220)
-FROM generate_series(1, 80000) AS g;
+FROM generate_series(1, 80000) AS g; -- 80k rows span multiple granules so GROUPING SETS row estimate exceeds single-set cap
 
 CREATE INDEX gset_facts_ts_idx ON gset_facts (ts);
 CREATE INDEX gset_facts_col ON gset_facts USING sift_col (id, k1, dim1, dim2, ts, val)

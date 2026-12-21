@@ -26,7 +26,7 @@ SELECT
     date '2025-01-01' + (((g - 1) / 8192) * 15 + ((g - 1) % 10)),
     NULL,
     jsonb_build_object('m', jsonb_build_object('a', ((g % 10) + 1)::float8))
-FROM generate_series(1, 163840) AS g;
+FROM generate_series(1, 163840) AS g; -- 163,840 rows fill 20 granules (8192 rows each) to exercise Pin and Zone cache reuse
 
 VACUUM ANALYZE facts;
 

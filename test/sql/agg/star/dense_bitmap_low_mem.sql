@@ -20,11 +20,11 @@ CREATE TABLE mem1 (
 
 INSERT INTO facts
 SELECT g, ((g * 7919) % 1000000) + 1, DATE '2025-01-01' + (g % 365), (g % 100)::double precision
-FROM generate_series(1, 80000) g;
+FROM generate_series(1, 80000) g; -- 80k dim rows stress dense-bitmap sizing under low work_mem
 
 INSERT INTO mem1
 SELECT 1, (g * 8) % 1000000 + 1
-FROM generate_series(1, 120000) g;
+FROM generate_series(1, 120000) g; -- 120k fact rows keep the unordered child stream large enough to trigger eviction
 
 CREATE INDEX facts_col ON facts USING sift_col (k1, ts, val);
 ANALYZE facts;

@@ -32,7 +32,7 @@ SELECT
     date '2025-01-01' + ((g - 1) % 60),
     NULL,
     repeat('x', 80)
-FROM generate_series(1, 100000) AS g;
+FROM generate_series(1, 100000) AS g; -- 100k rows build multiple settled granules for multi-arm OR zone pruning and scope routing
 
 ANALYZE f_arms_items;
 

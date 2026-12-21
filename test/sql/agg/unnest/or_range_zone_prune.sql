@@ -23,7 +23,7 @@ SELECT
     date '2020-01-01' + (((g - 1) / 8192) * 15 + ((g - 1) % 10)),
     NULL,
     jsonb_build_object('m', jsonb_build_object('tag', ((g % 10) + 1)::float8))
-FROM generate_series(1, 245760) AS g;
+FROM generate_series(1, 245760) AS g; -- 245,760 rows fill 30 granules (8192 rows each) to test unnest OR-range zone pruning
 
 VACUUM ANALYZE facts;
 

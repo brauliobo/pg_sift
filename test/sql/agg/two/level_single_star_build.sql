@@ -38,7 +38,7 @@ FROM generate_series(1, 1000) g;
 
 INSERT INTO mem1
 SELECT 1, g, 't' || lpad(g::text, 5, '0')
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 60000) g; -- 60k rows exceed low work_mem so the star dimension spills and transfers ownership once
 
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, tag, ts, doc)
     WITH (paths = 'doc.items[]{k1 astext, tag astext, val float8}', preagg = basic);

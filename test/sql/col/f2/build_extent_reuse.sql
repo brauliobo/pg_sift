@@ -22,7 +22,7 @@ SELECT g,
        date '2020-01-01' + (g % 1460),
        md5(g::text) || md5((g + 1)::text),
        repeat('blk_' || (g % 8)::text || '_', 24)
-FROM generate_series(1, 250000) g;
+FROM generate_series(1, 250000) g; -- 250k rows force ranged spill_merge to allocate and reuse freed extents across builds
 
 VACUUM (FREEZE, ANALYZE) build_ext_reuse;
 

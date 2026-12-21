@@ -71,7 +71,7 @@ SELECT
         'b_1', round((5.0 + ((g * 11) % 50) / 10.0)::numeric, 1)
     ),
     repeat('x', 280)
-FROM generate_series(1, 200000) AS g;
+FROM generate_series(1, 200000) AS g; -- 200k facts scatter 200 rows/entity across ~9.5k heap pages so cold-share pricing fires
 CREATE INDEX ents_region_idx ON ents (region);
 CREATE INDEX facts_entity_id_idx ON facts (entity_id);
 SET client_min_messages = warning;

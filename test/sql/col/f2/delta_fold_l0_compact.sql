@@ -18,7 +18,7 @@ SELECT g, g % 10,
        md5(g::text) || md5((g * 3)::text) || md5((g * 7)::text) || md5((g * 11)::text) ||
        md5((g * 13)::text) || md5((g * 17)::text) || md5((g * 19)::text) || md5((g * 23)::text) ||
        md5((g * 29)::text) || md5((g * 31)::text)
-FROM generate_series(1, 130000) g;
+FROM generate_series(1, 130000) g; -- 130k rows create multiple L0/L2 parts so fold budget exhaustion leaves L0 work pending
 VACUUM (FREEZE, ANALYZE) fold_t;
 
 CREATE INDEX fold_t_idx ON fold_t USING sift_col (id, kind, payload)

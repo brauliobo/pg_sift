@@ -46,7 +46,7 @@ SELECT
     DATE '2025-01-01' + ((g - 1) % 365),
     NULL::timestamp,
     10.0 + (g % 7)
-FROM generate_series(1, 80000) AS g;
+FROM generate_series(1, 80000) AS g; -- 80k rows build multiple granules so outer-level CTE Scope Route pruning is visible
 
 CREATE UNIQUE INDEX mem2_k1_ent_idx ON mem2 (k1, entity_id) WHERE deleted_at IS NULL;
 

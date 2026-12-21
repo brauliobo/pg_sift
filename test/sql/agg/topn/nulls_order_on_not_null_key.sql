@@ -20,7 +20,7 @@ SELECT
     TIMESTAMP '2020-01-01' + ((((g * 7919) % 100000)) || ' seconds')::interval,
     g % 1000,
     repeat('x', 80)
-FROM generate_series(1, 100000) g;
+FROM generate_series(1, 100000) g; -- 100k rows span multiple granules so Top-N beats sort for default/explicit NULLS order
 
 CREATE INDEX facts_nn_col ON facts_nn USING sift_col (id, ts, v) WITH (key_order = 'ts');
 CREATE INDEX facts_nn_v_idx ON facts_nn (v);

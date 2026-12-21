@@ -31,7 +31,7 @@ SELECT
     date '2020-01-01' + (((g - 1) / 4096) * 15 + ((g - 1) % 10)),
     NULL,
     jsonb_build_object('m', jsonb_build_object('a', ((g % 10) + 1)::float8))
-FROM generate_series(1, 245760) AS g;
+FROM generate_series(1, 245760) AS g; -- 245,760 rows fill 30 granules (8192 rows each) so per-granule SEC_ZONES rereads show up
 
 VACUUM ANALYZE facts;
 

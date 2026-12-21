@@ -49,7 +49,7 @@ SELECT
             'k3', ((g + 7) % 10)::double precision
         )
     )
-FROM generate_series(30001, 100000) g;
+FROM generate_series(30001, 100000) g; -- 70k residual rows after the first 30k covered rows exceed the parallel worker threshold
 
 SELECT sift.maintain('par_dp_col') IS NOT NULL AS maintained;
 ANALYZE par_dp_facts;

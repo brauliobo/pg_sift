@@ -24,7 +24,7 @@ SELECT g,
        (g % 2500) + 1,
        '2024-01-01'::timestamptz + ((g % 365) || ' days')::interval,
        (g % 100)
-FROM generate_series(1, 120000) g;
+FROM generate_series(1, 120000) g; -- 120k rows create enough segments for sift_scope refresh scan progress to be sampled
 
 CREATE INDEX facts_col_idx ON facts USING sift_col (id, ent_id, ts, val);
 CREATE INDEX facts_scope_idx ON facts USING sift_scope (ent_id, ts)

@@ -77,7 +77,7 @@ SELECT
     DATE '2025-01-01' + ((g - 1) % 365),
     NULL::timestamp,
     5.0 + ((g * 7) % 50) / 10.0
-FROM generate_series(1, 60000) AS g;
+FROM generate_series(1, 60000) AS g; -- 60k rows populate multiple scope granules so warm memo cache-hit delta is bounded
 
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, dim1, ts, deleted_at, val)
 WITH (track_changes = id);

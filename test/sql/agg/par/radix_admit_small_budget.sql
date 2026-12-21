@@ -16,7 +16,7 @@ CREATE TABLE facts (
 
 INSERT INTO facts
 SELECT g, (g % 1000) + 1, g % 10, g % 100
-FROM generate_series(1, 200000) g;
+FROM generate_series(1, 200000) g; -- 200k rows exceed small work_mem so parallel radix admission splits budget across workers
 
 SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, k1, k2, val);
