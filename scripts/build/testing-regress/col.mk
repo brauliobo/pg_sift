@@ -266,6 +266,7 @@ TESTING_REGRESS += col/scope/index_only
 TESTING_REGRESS += col/scope/journal/auto
 TESTING_REGRESS += col/scope/journal/basic
 TESTING_REGRESS += col/scope/journal/format
+TESTING_REGRESS += col/scope/journal/set_am_drop
 TESTING_REGRESS += col/scope/journal/tag_choice
 TESTING_REGRESS += col/scope/journal/tags
 TESTING_REGRESS += col/scope/journal_edges

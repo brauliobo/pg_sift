@@ -10,8 +10,11 @@
 #include "commands/tablecmds.h"
 #include "commands/trigger.h"
 #include "storage/proc.h"
+#include "utils/lsyscache.h"
 
+#include "col/scope/scope.h"
 #include "core/compat.h"
+#include "core/derived.h"
 #include "core/restrict.h"
 #include "core/sift.h"
 
@@ -91,8 +94,18 @@ sift_create_trigger(CreateTrigStmt *stmt, Oid relid, Oid funcoid)
 void
 sift_drop_object(const ObjectAddress *object)
 {
+	/* Internal drops bypass sql_drop event triggers, so release unused scope journals here. */
+	bool		derived = object->classId == RelationRelationId &&
+		get_rel_relkind(object->objectId) == RELKIND_INDEX &&
+		sift_am_oid_is_derived(get_rel_relam(object->objectId));
+
 	sift_catalog_write_guard("a drop");
 	performDeletion(object, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
+	if (derived)
+	{
+		CommandCounterIncrement();
+		sift_scope_journal_drop_unused();
+	}
 }
 
 ObjectAddress

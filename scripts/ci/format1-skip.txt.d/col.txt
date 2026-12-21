@@ -93,3 +93,5 @@ installcheck-col/hybrid_array_ops_default_index
 installcheck-col/scope/journal_precreated_format1
 # Format 2 derived sift_preagg with granularity=part (e14ba06734).
 installcheck-col/f2/preagg_part_lowmem_publish
+# Uses sift_table (Format 2 only).
+installcheck-col/scope/journal/set_am_drop
