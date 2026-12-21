@@ -13,7 +13,7 @@ INSERT INTO events SELECT i, i % 8, i % 17 FROM generate_series(1, 4096) i;
 VACUUM (FREEZE, ANALYZE) events;
 CREATE INDEX events_col ON events USING sift_col(id, category, score) WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid');
 SET client_min_messages = warning;
-CREATE INDEX events_roll ON events USING sift_preagg(category) INCLUDE (score) WITH (granularity = 'granule', refresh = 'async');
+CREATE INDEX events_roll ON events USING sift_preagg(category) INCLUDE (score) WITH (granularity = 'granule', refresh = 'async', refresh_delay = 600000);
 RESET client_min_messages;
 SET sift.async_maintenance = on;
 INSERT INTO events SELECT i, i % 8, i % 17 FROM generate_series(4097, 6144) i;
