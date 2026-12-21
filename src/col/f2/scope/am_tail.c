@@ -1,9 +1,11 @@
 #include "postgres.h"
 
 #include "col/f2/derived/derived.h"
+#include "col/f2/derived/ledger_dir.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
 #include "col/f2/tail_int.h"
+#include "core/spool.h"
 #include "core/u64set.h"
 
 typedef struct ScopeChildMove
@@ -157,7 +159,8 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 				want_meta += 1 + (uint32) children[i].part->nextlist_pages;
 			}
 		}
-		if (want_meta <= SIFT_FSM_META_SLAB)
+		if (want_meta <= SIFT_FSM_META_SLAB &&
+			sift_derived_tail_has_gain(hw, cut, want_data, (uint64) nchildren, dir_meta, sift_fsm_reusable_blocks(index)))
 		{
 			if (want_data > 0)
 			{
@@ -276,15 +279,69 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 bool
 sift_scope_relocate_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
 {
-	for (int i = 0; i < previous->n; i++)
-	{
-		SiftDerivedRecord r;
+	bool		any = false;
+	bool		first = true;
+	SiftDerivedLedger cur = *previous;
+	bool		owns_cur = false;
 
-		(void) sift_derived_get(previous, i, &r);
-		if (r.link.derived_gen == 0)
-			continue;
-		if (sift_part_section(sift_part_open_desc(index, &r.part, 0), SEC_SCOPE_COW_DIR) != NULL)
-			return scope_relocate_cow_tail(index, previous, guard);
+	for (;;)
+	{
+		bool		has_cow = false;
+		BlockNumber hw_before;
+		bool		moved;
+
+		for (int i = 0; i < cur.n; i++)
+		{
+			SiftDerivedRecord r;
+
+			(void) sift_derived_get(&cur, i, &r);
+			if (r.link.derived_gen == 0)
+				continue;
+			if (sift_part_section(sift_part_open_desc(index, &r.part, 0), SEC_SCOPE_COW_DIR) != NULL)
+			{
+				has_cow = true;
+				break;
+			}
+		}
+		if (!has_cow)
+		{
+			if (!any)
+				any = sift_derived_move_idle_tail(index, &cur, guard);
+			break;
+		}
+		hw_before = sift_col_meta_read(index).high_water;
+		if (first)
+		{
+			moved = scope_relocate_cow_tail(index, &cur, guard);
+			first = false;
+		}
+		else
+		{
+			SiftUncommittedGuard g2;
+
+			sift_uncommitted_guard_init(&g2, index);
+			moved = scope_relocate_cow_tail(index, &cur, &g2);
+			if (!moved)
+				sift_uncommitted_guard_disarm(&g2);
+		}
+		if (!moved)
+			break;
+		any = true;
+		(void) sift_fsm_tail_shrink(index, true);
+		if (sift_col_meta_read(index).high_water >= hw_before)
+			break;
+		{
+			SiftColMetaPageData meta = sift_col_meta_read(index);
+
+			if (owns_cur && cur.input != NULL)
+				sift_spool_close(cur.input);
+			sift_derived_previous(index, &meta, &cur);
+			owns_cur = true;
+			if (cur.header.derived_state != SIFT_DERIVED_READY)
+				break;
+		}
 	}
-	return sift_derived_move_idle_tail(index, previous, guard);
+	if (owns_cur && cur.input != NULL)
+		sift_spool_close(cur.input);
+	return any;
 }
