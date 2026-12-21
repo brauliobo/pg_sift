@@ -840,7 +840,7 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 }
 
 static bool
-two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, double groups)
+two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, double groups, double answered)
 {
 	if (root->parent_root == NULL)
 		return false;
@@ -849,6 +849,8 @@ two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec
 		root->parse->groupingSets != NIL || root->parse->distinctClause != NIL ||
 		root->parse->hasWindowFuncs || root->parse->hasTargetSRFs ||
 		root->parse->limitCount != NULL || root->parse->limitOffset != NULL)
+		return false;
+	if (answered <= 0.0 && !OidIsValid(spec->derived_list_preagg) && !OidIsValid(spec->derived_preagg))
 		return false;
 	if (root->parent_root->parse->hasAggs)
 		return true;
@@ -887,7 +889,7 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 		return "this preagg mode can only be folded by the leader";
 	if ((why = plan_serial_why(root, rel, &spec, &child_paths, passes, as_written)) != NULL)
 		return why;
-	if (two_level_preagg_arm(root, rel, &spec, groups))
+	if (two_level_preagg_arm(root, rel, &spec, groups, answered))
 		return "a two-level aggregate answers its subquery in one process from stored aggregates";
 	set_topk(root, &spec, scan_tlist, having);
 	granule_rows = read_rows(root, rel, &spec, scan, &per_granule, false);
