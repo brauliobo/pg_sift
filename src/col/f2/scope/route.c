@@ -647,7 +647,12 @@ probe_members_with_meta(const SiftScopeStorage *storage, SiftF2Store *store, con
 		qsort(changed, nchanged, sizeof(int64), sift_cmp_i64);
 	}
 	if (nkeys > lengthof(kbuf))
-		skeys = palloc_array(int64, nkeys);
+	{
+		SiftMemTracker mem;
+
+		sift_mem_init(&mem, "sift scope probe keys", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
+		skeys = sift_mem_alloc(&mem, CurrentMemoryContext, (Size) nkeys * sizeof(int64));
+	}
 	memcpy(skeys, keys, nkeys * sizeof(int64));
 	qsort(skeys, nkeys, sizeof(int64), sift_cmp_i64);
 	for (uint32 i = 0; i < nmembers; i++)

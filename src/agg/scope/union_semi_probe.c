@@ -582,8 +582,6 @@ begin_union_semi_probe(CustomScanState *node, EState *estate, int eflags)
 	st->scope_ord = DatumGetInt32(((Const *) list_nth(priv, 1))->constvalue);
 	st->target_key = DatumGetInt64(((Const *) list_nth(priv, 2))->constvalue);
 	st->key_type = DatumGetObjectId(((Const *) list_nth(priv, 3))->constvalue);
-	if (cscan->custom_exprs == NIL)
-		elog(ERROR, "union_semi_probe: missing outer key expression");
 	st->outer_expr_state = ExecInitExpr((Expr *) linitial(cscan->custom_exprs), &node->ss.ps);
 	st->outer_ps = ExecInitNode(outerPlan(cscan), estate, eflags);
 	outerPlanState(node) = st->outer_ps;
