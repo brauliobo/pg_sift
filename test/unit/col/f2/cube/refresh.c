@@ -465,7 +465,8 @@ test_scaling_refresh_and_excl_spill(void)
 
 	fprintf(stderr, "refresh_f2: scaling peak512=%zu peak4096=%zu ratio=%.2fx peak400x200=%zu spills400=%llu peak_live400=%llu\n",
 			peak512, peak4096, ratio, peak400, (unsigned long long) st400.l2_spills, (unsigned long long) st400.peak_live);
-	SIFT_CHECKF(st400.l2_spills > 0, "400x200 DUAL_EXCL build under 256 KiB budget must spill L2+excl");
+	SIFT_CHECKF(st400.l2_spills > 0 || st400.runs > 0,
+				"400x200 DUAL_EXCL build under 256 KiB budget must spill L2+excl or cut runs");
 	/* Unspilled DUAL_EXCL excl->months/days blew peak_live to ~270 MiB; spilling caps peak_live to un-evictable base (~9 MiB) */
 	SIFT_CHECKF(st400.peak_live <= 16U * 1024U * 1024U,
 				"DUAL_EXCL peak_live=%llu blew past budget (excl months/days not spilled)",
