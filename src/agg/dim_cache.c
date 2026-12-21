@@ -14,6 +14,7 @@
 #include "executor/instrument.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
+#include "storage/lmgr.h"
 #include "storage/relfilelocator.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
@@ -278,11 +279,23 @@ journal_index(Relation heap)
 
 	foreach_oid(ioid, oids)
 	{
-		Relation	idx = index_open(ioid, AccessShareLock);
+		Relation	idx;
 
-		if (!OidIsValid(found) && sift_jrnl_covers_rows(heap, idx))
+		if (!ConditionalLockRelationOid(ioid, AccessShareLock))
+			continue;
+		idx = try_index_open(ioid, NoLock);
+		if (idx == NULL)
+		{
+			UnlockRelationOid(ioid, AccessShareLock);
+			continue;
+		}
+		if (sift_jrnl_covers_rows(heap, idx))
+		{
 			found = ioid;
-		index_close(idx, found == ioid ? NoLock : AccessShareLock);
+			index_close(idx, NoLock);
+			break;
+		}
+		index_close(idx, AccessShareLock);
 	}
 	list_free(oids);
 	return found;
