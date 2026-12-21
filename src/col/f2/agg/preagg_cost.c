@@ -882,7 +882,10 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 		const int	cube_lead = cube->ndims > 0 ? (int) cube->dim_leaf[0] : -1;
 		const bool	can_prune = w.can_prune &&
 			(map_qual_constrains_leaf(spec, first, natt, base_lead) || map_qual_constrains_leaf(spec, first, natt, cube_lead));
-		const double prune_share = (can_prune && spec->key_share > 0.0 && spec->key_share < 1.0) ? spec->key_share : 1.0;
+		const double scan_share = facts->base_rows > 0
+			? Min(rows / (double) facts->base_rows, 1.0)
+			: selectivity;
+		const double prune_share = (can_prune && scan_share > 0.0 && scan_share < 1.0) ? scan_share : 1.0;
 		const double linked_ratio = rows > 0.0 ? Min(rows, (double) facts->linked_rows) / rows : 0.0;
 		const double cov_frac = (map_cov.dim_direct && map_cov.cal_aligned) ? linked_ratio : 0.0;
 
