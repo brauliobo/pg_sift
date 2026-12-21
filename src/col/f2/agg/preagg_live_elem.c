@@ -307,7 +307,60 @@ sift_preagg_elem_live_replay_row(const SiftF2GranOffer *o, const SiftGranuleView
 		grp = elem_patch_find_or_add_group(cd, gran, cell_cap, nullmask, key);
 		cell_idx = (uint32) (((const char *) grp - (const char *) gran->cells) / sift_pag_cell_size(cd));
 		grp->row_count++;
-		if (per_fact)
+		{
+			int		eslot = -1;
+
+			if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
+			{
+				const int	leaf = cd->enum_leaf;
+				const ElemPatchLeaf *lf = &leaves[leaf];
+				SiftPreaggElemEnum *ee = (SiftPreaggElemEnum *) sift_pag_fact_enum(cd, grp);
+				uint64		h = 0;
+				bool		have = false;
+
+				if (lf->present)
+				{
+					const bool	is_elem_leaf = o->schema != NULL && leaf < o->schema->ncols &&
+											   o->schema->cols[leaf].parent == target_parent;
+					const uint32 idx = is_elem_leaf ? e : 0;
+
+					Assert(is_elem_leaf ? lf->cnt == nelem : lf->cnt == 1);
+					if (!lf->isnull[idx])
+					{
+						if (lf->kind != SIFT_CELL_STR)
+							return false;
+						h = sift_pag_enum_hash(lf->s[idx], lf->slen[idx]);
+						have = true;
+					}
+				}
+				else
+				{
+					SiftStrCell sc;
+
+					sift_granule_point_strs(v, leaf, &row, 1, &sc);
+					if (!sc.isnull)
+					{
+						h = sift_pag_enum_hash(sc.p, sc.len);
+						have = true;
+					}
+				}
+				if (have)
+				{
+					int		s;
+
+					for (s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
+						if (ee->hash[s] == h || ee->hash[s] == 0)
+						{
+							ee->hash[s] = h;
+							ee->cnt[s]++;
+							eslot = s;
+							break;
+						}
+					if (s == SIFT_PAG_ENUM_SLOTS)
+						return false;
+				}
+			}
+			if (per_fact)
 		{
 			for (int k = 0; k < nrfa; k++)
 				if (rfa[k].cell_idx == cell_idx)
@@ -348,7 +401,11 @@ sift_preagg_elem_live_replay_row(const SiftF2GranOffer *o, const SiftGranuleView
 				fv = lf->f[e];
 				sift_preagg_add_f8(pm, fv, true, mk == SIFT_PMEAS_F4);
 				if (cd->bin_meas == m + 1)
+				{
 					((SiftPreaggBins *) sift_pag_bins(cd, grp))->n[sift_pag_bin_f8(cd->bin_cut, fv)]++;
+					if (eslot >= 0 && (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN))
+						((uint32 *) sift_pag_fact_enum_nn(cd, grp))[eslot]++;
+				}
 				if (fa != NULL)
 					sift_pag_fact_add_f8(&fa->f.fsum[m], &fa->f.fcomp[m], &fa->f.flags[m], ++fa->f.cnt[m], fv,
 										 sift_nan_op(true, mk == SIFT_PMEAS_F4));
@@ -370,7 +427,11 @@ sift_preagg_elem_live_replay_row(const SiftF2GranOffer *o, const SiftGranuleView
 					pm->scale = o->schema->cols[leaf].scale;
 				}
 				if (cd->bin_meas == m + 1)
+				{
 					((SiftPreaggBins *) sift_pag_bins(cd, grp))->n[sift_pag_bin_i64(cd->bin_cut, iv)]++;
+					if (eslot >= 0 && (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN))
+						((uint32 *) sift_pag_fact_enum_nn(cd, grp))[eslot]++;
+				}
 				if (fa != NULL)
 				{
 					int128		s = sift_i128_from_parts(fa->f.isum_hi[m], fa->f.isum_lo[m]) + (int128) iv;
@@ -382,6 +443,7 @@ sift_preagg_elem_live_replay_row(const SiftF2GranOffer *o, const SiftGranuleView
 			}
 			else
 				return false;
+		}
 		}
 	}
 

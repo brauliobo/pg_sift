@@ -20,7 +20,8 @@ static bool
 patch_cd_section(Relation index, const SiftPreaggIndexSpec *spec,
 				 const void *in_data, uint64 in_len, uint32 ngranules,
 				 bool by_granule, uint64 src_gen, uint32 gran_hi,
-				 const SiftCorrRowBuf *corr, void **out_data, uint64 *out_len)
+				 bool apply_dv, const SiftCorrRowBuf *corr,
+				 void **out_data, uint64 *out_len)
 {
 	if (corr->ncorrs > 0)
 	{
@@ -36,7 +37,7 @@ patch_cd_section(Relation index, const SiftPreaggIndexSpec *spec,
 			.gran_lo = 0,
 			.gran_hi = gran_hi,
 			.out_base = 0,
-			.apply_dv = false,
+			.apply_dv = apply_dv,
 			.apply_cd = true,
 			.reject_dv = false
 		};
@@ -88,12 +89,14 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 	int			nsections = 0;
 	bool		ok = false;
 
+	const bool	dv_changed = old != NULL &&
+							 (old->link.src_dv_gen != cur_dv_gen || old->link.src_ndead != cur_ndead);
+
 	(void) heap;
 	if (spec->granularity == SIFT_PREAGG_GLOBAL ||
 		spec->ncond_streams > 0 || spec->predicate != NIL ||
 		old == NULL || old->link.derived_gen == 0 || old->part.ngranules != 1 ||
-		(old->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_UNSETTLED_DV)) ||
-		old->link.src_dv_gen != cur_dv_gen || old->link.src_ndead != cur_ndead)
+		(old->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_UNSETTLED_DV)))
 		return false;
 	bpart = sift_part_open_desc(base->rel, part, part_id);
 	if (base->store->host->build_col_remap != NULL &&
@@ -136,9 +139,10 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 			dvi++;
 		if (dv != NULL && dvi < dv->ndirty && dv->gran[dvi].granule_id == g)
 			dg = &dv->gran[dvi++];
-		if (gm == NULL)
+		if (gm == NULL && (!dv_changed || dg == NULL || dg->ndead == 0))
 			continue;
-		cd_digests[g] = sift_preagg_cd_granule_digest(gm, spec->att_bloom, spec->input_leaves, base->store);
+		if (gm != NULL)
+			cd_digests[g] = sift_preagg_cd_granule_digest(gm, spec->att_bloom, spec->input_leaves, base->store);
 		saved = MemoryContextSwitchTo(gran_cx);
 		/* check-memory: allow the row buffer holds one base granule. */
 		rb = sift_rowbuf_new(layout);
@@ -148,7 +152,7 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 		view = sift_granule_open_part(base->rel, bpart, bytes, dir[g].data_len, &dir[g]);
 		sift_rowbuf_add_granule_cols(rb, &view, layout, NULL, 0, dir[g].nrows, want);
 		snap = sift_corr_row_snapshot_before_fold(&corr, rb, part->part_gen, g, NULL);
-		if (!sift_preagg_cd_apply_rowbuf(rb, base->store, gm, want, dir[g].nrows))
+		if (gm != NULL && !sift_preagg_cd_apply_rowbuf(rb, base->store, gm, want, dir[g].nrows))
 		{
 			MemoryContextSwitchTo(saved);
 			goto cleanup;
@@ -176,7 +180,7 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 	if (pa_data == NULL || pa_len == 0)
 		goto cleanup;
 	if (!patch_cd_section(index, spec, pa_data, pa_len, 1, false,
-						  part->part_gen, bpart->hdr.ngranules, &corr, &out_data, &out_len))
+						  part->part_gen, bpart->hdr.ngranules, dv_changed, &corr, &out_data, &out_len))
 		goto cleanup;
 	sections[0] = (SiftSecInput) {.tag = SEC_PREAGG, .data = out_data, .len = out_len};
 	nsections = 1;
@@ -186,7 +190,7 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 		if (rollup_data == NULL || rollup_len == 0)
 			goto cleanup;
 		if (!patch_cd_section(index, spec, rollup_data, rollup_len, bpart->hdr.ngranules, true,
-							  part->part_gen, bpart->hdr.ngranules, &corr, &rollup_out, &rollup_out_len))
+							  part->part_gen, bpart->hdr.ngranules, dv_changed, &corr, &rollup_out, &rollup_out_len))
 			goto cleanup;
 		SIFT_INVARIANT(nsections < lengthof(sections), "append rollup partials to folded preagg sections");
 		sections[nsections++] = (SiftSecInput) {.tag = SEC_PREAGG_ROLLUP, .data = rollup_out, .len = rollup_out_len};
