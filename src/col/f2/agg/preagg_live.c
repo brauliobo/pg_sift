@@ -717,7 +717,7 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 			SiftColDeltaPatchIter it;
 
 			if (has_batch_cd || !rel_patch || !stored->live ||
-				cd->ndistinct > 0 || cd->nsketches > 0 || (cd->flags & SIFT_PCUBE_ELEM_ENUM) != 0)
+				cd->ndistinct > 0 || cd->nsketches > 0)
 				return false;
 			sift_col_delta_patches_all(&it, o->patch);
 			for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
