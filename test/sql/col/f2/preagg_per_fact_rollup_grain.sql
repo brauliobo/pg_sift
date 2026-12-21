@@ -120,11 +120,12 @@ END $$;
 
 SELECT $$date '2025-02-10' AND date '2025-05-20'$$ AS days \gset
 
--- Day x site grain: a per-fact rollup cell would hold about one fact, so the rollups are left out (4.1x the base index
--- when stored) and only the full cube answers from stored cells; every rollup form still answers as PostgreSQL does
+-- Day x site grain: declares list_lookup and averages >1 fact per (site_id, day) group, so since b871b1b200
+-- (keep_rollups for declared list_lookup cubes where facts > ngroups) all 3 rollup arms are kept and stored
+-- (about 4.1x the base index); every rollup form still answers as PostgreSQL does
 CREATE INDEX events_daily ON events USING sift_preagg (site_id, day)
   WITH (base = events_col, unnest = 'doc.items', dims = 'label, band', list_lookup = :'lookup', :pf);
-SELECT 'day_grain', pg_relation_size('events_daily') * 10 <= pg_relation_size('events_col') * 25,
+SELECT 'day_grain', pg_relation_size('events_daily') * 10 <= pg_relation_size('events_col') * 50,
        (SELECT count(*) FROM sift.check('events_daily')) = 0;
 SELECT 'day_grain_per_fact', * FROM pg_temp.check(pg_temp.per_fact(:'days'));
 SELECT 'day_grain_by_label', * FROM pg_temp.check(pg_temp.additive(:'days', 'label'));
