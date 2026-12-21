@@ -91,3 +91,4 @@ BEGIN
 END $$;
 NOTICE:  spine_preagg_after_replan PASS (6 rows)
 DROP TABLE facts, spine_dim;
+DROP EXTENSION pg_sift;
