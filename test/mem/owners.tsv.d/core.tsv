@@ -406,10 +406,11 @@ core/maint/pacer.c	loop	db_slot sift_pacer_should_yield sift_pacer_test_reset sl
 core/maint/pacer.c	loop*2	sift_backends_visit telemetry_init
 core/maint/pool.h	loop	sift_maint_collect_wakes sift_maint_pool_counts sift_maint_pool_needs_fast sift_maint_worker_busy sift_maint_worker_by_pid
 core/maint/rescan_start.c	loop	sift_maint_rescan_every_database
-core/maint/sched.c	loop	collapse_parallel find first_free reserve_locked sift_maint_kick_but sift_maint_requeue_refused sift_maint_run slot_take worker_for
+core/maint/sched.c	loop	collapse_parallel find first_free sift_maint_requeue_refused sift_maint_run sift_maint_worker_for slot_take
 core/maint/sched.c	loop*2	collapse_compact_l2_rel enqueue_locked hash_remove refuse sift_maint_complete sift_maint_shmem_init
 core/maint/sched_dispatch.c	loop	sift_maint_dispatch
 core/maint/sched_index.c	loop	heap_sift_down heap_sift_up sift_maint_idx_init
+core/maint/sched_kick.c	loop	reserve_locked sift_maint_kick_but
 core/maint/sched_pg.c	callback	host_clear_starved host_defer_cold host_note_starved host_other_workers host_pace host_should_yield host_spawn server_effective_max
 core/maint/sched_pg.c	loop	sift_maint_sched_worker_main
 core/maint/sched_pg.c	loop*2	sift_maint_sched_launcher_main
