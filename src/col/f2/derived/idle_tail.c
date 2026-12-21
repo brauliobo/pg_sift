@@ -316,7 +316,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 			nparts = filter_tail_parts(parts, nparts, cut, dir_meta, &want_data, &want_meta);
 			if (nparts == 0 && max_dir <= cut)
 				break;
-			if (want_meta <= SIFT_FSM_META_SLAB && want_data + (uint64) nparts + dir_meta <= hw - cut)
+			if (want_meta <= SIFT_FSM_META_SLAB && want_data + (uint64) nparts + dir_meta <= reusable)
 			{
 				if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
 						sift_maint_page_write_cost(index, want_data + (uint64) nparts + 5 + 6 * dir_meta), false))
