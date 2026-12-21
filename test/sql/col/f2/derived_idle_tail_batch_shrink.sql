@@ -75,8 +75,8 @@ BEGIN
         RAISE EXCEPTION 'unexpected shrink_blocked_by=%', blocked;
     END IF;
 
-    IF reus0 * 100 > sz0 * 15 THEN
-        RAISE EXCEPTION 'explicit maintain after churn did not reclaim space: size=%, reusable=%, parts=%', sz0, reus0, nparts;
+    IF reus0 * 100 < sz0 * 25 THEN
+        RAISE EXCEPTION 'setup did not leave enough reusable space before idle maintains: size=%, reusable=%, parts=%', sz0, reus0, nparts;
     END IF;
 
     FOR i IN 1..3 LOOP
@@ -91,8 +91,8 @@ BEGIN
         RAISE EXCEPTION 'unexpected shrink_blocked_by=%', blocked;
     END IF;
 
-    IF sz1 > sz0 THEN
-        RAISE EXCEPTION 'idle maintain grew index: before=%, after=%', sz0, sz1;
+    IF sz1 >= sz0 THEN
+        RAISE EXCEPTION 'idle maintains did not shrink index: before=%, after=%', sz0, sz1;
     END IF;
 
     IF reus1 * 100 > sz1 * 15 THEN

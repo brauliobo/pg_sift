@@ -24,6 +24,8 @@
 #include "core/visibility/visibility.h"
 #include "core/worker.h"
 
+static uint64 reclaim_skip_gen = 0;
+
 static const SiftPart *
 live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, bool *tail_dir)
 {
@@ -35,6 +37,8 @@ live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw
 	uint64 gen = ptype ? SiftPageGetOpaque(page)->gen : 0;
 
 	UnlockReleaseBuffer(buf);
+	if (reclaim_skip_gen != 0 && (ptype == SIFT_PT_DERIVED_LINK || gen >= reclaim_skip_gen))
+		return NULL;
 	if (ptype == SIFT_PT_DERIVED_LINK)
 	{
 		for (int i = 0; i < previous->nblocks; i++)
@@ -286,7 +290,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 
 			if (!sift_derived_part_touches_tail(p, cut, NULL))
 				continue;
-			if (p->is_packed || p->remote)
+			if (p->is_packed || p->remote || (reclaim_skip_gen != 0 && p->hdr.part_gen >= reclaim_skip_gen))
 			{
 				immovable_hi = Max(immovable_hi, sift_derived_part_hi_block(p));
 				continue;
@@ -426,10 +430,12 @@ move_ready_tail(Relation index, const SiftDerivedOps *ops)
 
 /* A reclamation turn, apart from refresh: the free end of the file given back, then the live tail of a ready derived index moved below a cut that gives back more than the move writes */
 SiftMaintStep
-sift_derived_reclaim(Relation index, const SiftMaintClaim *claim)
+sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 skip_gen_from)
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	SiftTailShrinkResult shrink;
+	uint64		prev_skip = reclaim_skip_gen;
+	bool volatile moved = false;
 
 	if (claim != NULL && sift_worker_paced() && sift_pacer_defer(claim->tier, RelationGetRelid(index)))
 	{
@@ -442,9 +448,26 @@ sift_derived_reclaim(Relation index, const SiftMaintClaim *claim)
 	if (shrink.standby_skipped)
 		sift_fsm_reclaim_maintenance(index);
 	if (shrink.lock_skipped || shrink.standby_skipped || ops->relocate_tail == NULL ||
-		sift_maint_step_spent(sift_f2_step_budget()) || !move_ready_tail(index, ops) ||
-		sift_fsm_tail_shrink(index, true).blocks_truncated == 0)
+		sift_maint_step_spent(sift_f2_step_budget()))
+		return SIFT_MSTEP_DONE;
+	reclaim_skip_gen = skip_gen_from;
+	PG_TRY();
+	{
+		moved = move_ready_tail(index, ops);
+	}
+	PG_FINALLY();
+	{
+		reclaim_skip_gen = prev_skip;
+	}
+	PG_END_TRY();
+	if (!moved || sift_fsm_tail_shrink(index, true).blocks_truncated == 0)
 		return SIFT_MSTEP_DONE;
 	return !sift_maint_step_spent(sift_f2_step_budget()) && sift_derived_reclaim_due(index) ?
 		SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+}
+
+SiftMaintStep
+sift_derived_reclaim(Relation index, const SiftMaintClaim *claim)
+{
+	return sift_derived_reclaim_after(index, claim, 0);
 }

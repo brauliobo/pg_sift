@@ -46,6 +46,7 @@ extern void sift_derived_queue_change(Relation base, SiftBaseChange change, SubT
 extern void sift_derived_flush_requests(void);
 extern SiftMaintStep sift_derived_step(Oid indexoid);
 extern SiftMaintStep sift_derived_reclaim(Relation index, const SiftMaintClaim *claim);
+extern SiftMaintStep sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 skip_gen_from);
 extern void sift_derived_maintain(Oid indexoid, struct MaintainResult *res);
 
 #endif
