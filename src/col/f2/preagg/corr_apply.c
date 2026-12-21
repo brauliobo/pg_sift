@@ -400,15 +400,61 @@ corr_dist_apply(CorrCellBuf *cb, SiftPreaggDistRef *ref, int64 val, bool is_add)
 	return true;
 }
 
+typedef struct CorrFactAcc
+{
+	uint32		cell_idx;
+	SiftPagFacts f;
+} CorrFactAcc;
+
+static bool
+corr_apply_elem_enum(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp,
+					 const SiftCorrVal *v, const char *strs, uint32 str_bytes,
+					 bool is_add, int *eslot_out)
+{
+	SiftPreaggElemEnum *ee = (SiftPreaggElemEnum *) sift_pag_fact_enum(cd, grp);
+	uint64		h;
+	int			s;
+
+	*eslot_out = -1;
+	if (v == NULL)
+		return false;
+	if (v->isnull & SIFT_CORR_VAL_NULL)
+		return true;
+	if (v->val < 0 || (uint64) v->val + v->str_len > str_bytes)
+		return false;
+	h = sift_pag_enum_hash(strs + v->val, v->str_len);
+	for (s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
+	{
+		if (ee->hash[s] == h || (is_add && ee->hash[s] == 0))
+		{
+			if (is_add)
+			{
+				ee->hash[s] = h;
+				ee->cnt[s]++;
+			}
+			else if (ee->cnt[s] == 0)
+				return false;
+			else if (--ee->cnt[s] == 0)
+				ee->hash[s] = 0;
+			*eslot_out = s;
+			return true;
+		}
+	}
+	return false;
+}
+
 static bool
 apply_one_row_cell(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
 				   CorrCellBuf *cb, const SiftCorrVal *vals, uint16 nvals,
-				   const char *strs, uint32 str_bytes, bool is_add, uint32 elem_idx, bool use_elem)
+				   const char *strs, uint32 str_bytes, bool is_add, uint32 elem_idx, bool use_elem,
+				   CorrFactAcc **rfa, int *nrfa, int *rfa_cap)
 {
 	uint16		null_mask = 0;
 	int64		keys[SIFT_PREAGG_MAX_DIMS] = {0};
 	SiftPreaggGroupHdr *grp;
 	int			bin = SIFT_PAG_NBINS;
+	int			eslot = -1;
+	CorrFactAcc *fa = NULL;
 
 	for (int d = 0; d < cd->ndims; d++)
 	{
@@ -432,6 +478,37 @@ apply_one_row_cell(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts
 	else
 		grp->row_count++;
 
+	if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
+	{
+		const SiftCorrVal *v = use_elem
+			? find_corr_val_at(vals, nvals, cd->enum_leaf, elem_idx)
+			: find_corr_val(vals, nvals, cd->enum_leaf);
+
+		if (!corr_apply_elem_enum(cd, grp, v, strs, str_bytes, is_add, &eslot))
+			return false;
+	}
+	if (rfa != NULL)
+	{
+		const uint32 cell_idx = (uint32) (((const char *) grp - (const char *) cb->cells) / cb->csize);
+
+		for (int k = 0; k < *nrfa; k++)
+			if ((*rfa)[k].cell_idx == cell_idx)
+			{
+				fa = &(*rfa)[k];
+				break;
+			}
+		if (fa == NULL)
+		{
+			if (*nrfa == *rfa_cap)
+			{
+				*rfa_cap = *rfa_cap == 0 ? 4 : *rfa_cap * 2;
+				*rfa = *rfa ? repalloc_array(*rfa, CorrFactAcc, *rfa_cap) : palloc_array(CorrFactAcc, *rfa_cap);
+			}
+			(*rfa)[*nrfa] = (CorrFactAcc) {.cell_idx = cell_idx};
+			fa = &(*rfa)[(*nrfa)++];
+		}
+	}
+
 	for (int m = 0; m < cd->nmeasures; m++)
 	{
 		const SiftCorrVal *v = use_elem
@@ -442,6 +519,44 @@ apply_one_row_cell(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts
 			return false;
 		if (!corr_apply_measure(cd, grp, m, v, is_add, &bin))
 			return false;
+		if (!(v->isnull & SIFT_CORR_VAL_NULL))
+		{
+			if (eslot >= 0 && cd->bin_meas == m + 1 && (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN))
+			{
+				uint32	   *nn = (uint32 *) sift_pag_fact_enum_nn(cd, grp);
+
+				if (is_add)
+					nn[eslot]++;
+				else if (nn[eslot] == 0)
+					return false;
+				else
+					nn[eslot]--;
+			}
+			if (fa != NULL)
+			{
+				const SiftPreaggMeasKind mk = cd->meas_kind[m];
+
+				if (mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8)
+				{
+					double		f = 0;
+
+					if (!corr_val_to_f8(v, &f))
+						return false;
+					sift_pag_fact_add_f8(&fa->f.fsum[m], &fa->f.fcomp[m], &fa->f.flags[m],
+										 ++fa->f.cnt[m], f, sift_nan_op(true, mk == SIFT_PMEAS_F4));
+				}
+				else if (mk == SIFT_PMEAS_INT64)
+				{
+					int128		s = sift_i128_from_parts(fa->f.isum_hi[m], fa->f.isum_lo[m]) + (int128) v->val;
+
+					fa->f.isum_hi[m] = (int64) (s >> 64);
+					fa->f.isum_lo[m] = (uint64) s;
+					fa->f.cnt[m]++;
+				}
+				else
+					return false;
+			}
+		}
 	}
 	for (int d = 0; d < cd->ndistinct; d++)
 	{
@@ -470,6 +585,11 @@ apply_one_row(const SiftPreaggCubeDesc *cd, int group_leaf, const SiftDictEnc *c
 	const SiftCorrVal *vals;
 	const char *strs;
 	const bool	is_add = (c->kind == SIFT_XFORM_CORR_PREAGG_ADD);
+	const bool	per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0;
+	CorrFactAcc *rfa = NULL;
+	int			nrfa = 0,
+				rfa_cap = 0;
+	bool		ok;
 
 	if (c->payload_len < sizeof(hdr) || (uint64) c->payload_off + c->payload_len > payload_bytes)
 		return false;
@@ -486,11 +606,55 @@ apply_one_row(const SiftPreaggCubeDesc *cd, int group_leaf, const SiftDictEnc *c
 		if (!find_corr_group(vals, hdr.nvals, group_leaf, &nelem))
 			return false;
 		for (uint32 e = 0; e < nelem; e++)
-			if (!apply_one_row_cell(cd, dicts, ncols, cb, vals, hdr.nvals, strs, hdr.str_bytes, is_add, e, true))
+			if (!apply_one_row_cell(cd, dicts, ncols, cb, vals, hdr.nvals, strs, hdr.str_bytes, is_add, e, true,
+									per_fact ? &rfa : NULL, &nrfa, &rfa_cap))
 				return false;
-		return true;
+		ok = true;
 	}
-	return apply_one_row_cell(cd, dicts, ncols, cb, vals, hdr.nvals, strs, hdr.str_bytes, is_add, 0, false);
+	else
+		ok = apply_one_row_cell(cd, dicts, ncols, cb, vals, hdr.nvals, strs, hdr.str_bytes, is_add, 0, false,
+								per_fact ? &rfa : NULL, &nrfa, &rfa_cap);
+	if (!ok || !per_fact)
+		return ok;
+	for (int k = 0; k < nrfa; k++)
+	{
+		SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) (cb->cells + (Size) rfa[k].cell_idx * cb->csize);
+		uint64	   *fc = (uint64 *) sift_pag_fact_count(cd, grp);
+
+		if (is_add)
+			(*fc)++;
+		else if (*fc == 0)
+			return false;
+		else
+			(*fc)--;
+		for (int m = 0; m < cd->nmeasures; m++)
+		{
+			SiftPreaggMeasure *fm;
+			double		favg;
+
+			if (rfa[k].f.cnt[m] == 0)
+				continue;
+			fm = (SiftPreaggMeasure *) sift_pag_fact_meas(cd, grp, m);
+			favg = sift_pag_facts_mean(&rfa[k].f, m, cd->meas_kind[m] >= SIFT_PMEAS_F4);
+			if (is_add)
+				sift_preagg_add_f8(fm, favg, true, cd->meas_kind[m] == SIFT_PMEAS_F4);
+			else if (!sift_preagg_sub_f8(fm, favg, true, cd->meas_kind[m] == SIFT_PMEAS_F4))
+				return false;
+			if (cd->bin_meas == m + 1)
+			{
+				SiftPreaggBins *bins = (SiftPreaggBins *) sift_pag_fact_bins(cd, grp);
+				const int	bin = sift_pag_bin_f8(cd->bin_cut, favg);
+
+				if (is_add)
+					bins->n[bin]++;
+				else if (bins->n[bin] == 0)
+					return false;
+				else
+					bins->n[bin]--;
+			}
+		}
+	}
+	return true;
 }
 
 static const SiftPreaggCubeDesc *sort_cd_ctx;
@@ -718,8 +882,7 @@ sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
 	{
 		cd[k] = pp->cube[k];
 		first_ptrs[k] = first_data + (Size) k * (ngranules + 1);
-		if (cd[k].nsketches != 0 ||
-			(cd[k].flags & SIFT_PCUBE_PER_FACT))
+		if (cd[k].nsketches != 0)
 			goto cleanup;
 		for (int d = 0; d < cd[k].ndims; d++)
 			if (cd[k].dim_kind[d] != SIFT_PDIM_INT64 &&

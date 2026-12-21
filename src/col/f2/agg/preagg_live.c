@@ -360,6 +360,7 @@ typedef struct LiveFold
 	SiftPreaggReads *reads;
 	uint32		base;
 	int			remove, insert;
+	uint32		cell_cap;
 	Size		limit, masks;
 	MemoryContext cx;
 } LiveFold;
@@ -380,6 +381,15 @@ live_apply(void *work, const void *batch, int sign, void *ctx)
 		if (!sift_preagg_v2_subtract(f->cube, gran, f->view, rows, f->remove, f->reads))
 			return f->reads->minmax ? SIFT_DELTA_EXTREMUM_INVALIDATED : SIFT_DELTA_UNSUBTRACTABLE_CELL;
 		gran->ncells = all;
+	}
+	else if (f->cube->flags & SIFT_PCUBE_ELEMENTS)
+	{
+		uint32		cell_cap = f->cell_cap > 0 ? f->cell_cap : gran->ncells;
+
+		for (int i = 0; i < f->insert; i++)
+			if (!sift_preagg_elem_live_replay_row(f->offer, f->view, f->cube, f->pa->pb.dict, gran, &cell_cap, rows[i]))
+				return SIFT_DELTA_UNSUPPORTED_PATCH;
+		f->cell_cap = cell_cap;
 	}
 	else
 		for (int i = 0; i < f->insert; i++)
@@ -508,8 +518,10 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 		if (pb->agg[j].src == ASRC_HLL)
 			reads.sketches = true;
 	if (!pa->stored.live || o->phys != NULL || pb->has_cond_stream ||
-		cd->flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT) ||
-		(cd->nsketches && reads.sketches))
+		(cd->nsketches && reads.sketches) ||
+		((cd->flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT)) &&
+		 (cd->ndistinct > 0 || (cd->flags & SIFT_PCUBE_ELEMENTS) == 0 ||
+		  (cd->flags & SIFT_PCUBE_PER_FACT) == 0)))
 		return "unsupported_cube";
 	for (int d = 0; d < cd->ndims; d++)
 	{
@@ -581,21 +593,24 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 			*work_cap = ncap;
 		}
 		{
-			LiveFold	lf = {pa, o, &view, cd, &reads, base_cells, nr, ni, limit, masks, pa->gcx};
+			LiveFold	lf = {pa, o, &view, cd, &reads, base_cells, nr, ni, *work_cap, limit, masks, pa->gcx};
 
 			reason = nr ? live_apply(gran, remove, -1, &lf) : NULL;
 			if (reason == NULL && ni)
 				reason = live_apply(gran, insert, 1, &lf);
+			if (lf.cell_cap > *work_cap)
+				*work_cap = lf.cell_cap;
 		}
 	}
 	else
 	{
+		LiveFold	lf = {pa, o, &view, cd, &reads, base_cells, nr, ni, gran->ncells + add, limit, masks, pa->gcx};
+
 		work.cells = palloc(bytes);
 		memcpy(work.cells, gran->cells, (Size) gran->ncells * sift_pag_cell_size(cd));
 		work.dist = (SiftPartBuf) {0};
 		sift_part_buf_append(&work.dist, gran->dist.data, gran->dist.len);
-		reason = sift_delta_fold(&ops, gran, &work, nr ? remove : NULL, ni ? insert : NULL,
-								 &(LiveFold) {pa, o, &view, cd, &reads, base_cells, nr, ni, limit, masks, pa->gcx});
+		reason = sift_delta_fold(&ops, gran, &work, nr ? remove : NULL, ni ? insert : NULL, &lf);
 	}
 	cost->peak = Max(cost->peak, masks + peak);
 	if (reason)
