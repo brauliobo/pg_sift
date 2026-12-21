@@ -140,4 +140,3 @@ unclassified-walk	src/col/f2/vacuum/request.c	sift_f2_vac_clear_asked_rel	027e2e
 unclassified-walk	src/col/f2/vacuum/request.c	maint_request_opts	e3c09da825201147	Only on a hash hit: one pass over the coalesced requests of the transaction to merge the repeated request into its twin.
 unclassified-walk	src/col/f2/vacuum/request.c	sift_f2_vac_asked	dbfed6ebde1812d2	Test-only count over the coalesced requests of the transaction.
 unbounded-retry	src/core/maint/sched_pg.c	sift_maint_sched_launcher_main	3b7a82be062c8bfb	Permanent background launcher event loop; sleeps on MyLatch until woken or SIGTERM.
-unclassified-walk	src/col/f2/agg/preagg_plan.c	sift_agg_preagg_has_elem_distinct	3f37eb7ca5ab05fa	Planner-time pass over one relation's indexlist checking preagg distinct measures.

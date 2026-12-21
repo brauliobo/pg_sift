@@ -91,24 +91,6 @@ sift_agg_plan_rel(const AggPlan *p)
 }
 
 const CustomPathMethods sift_agg_group_path_methods = {"Sift Aggregate", sift_agg_plan_path, NULL};
-static void
-scan_cost(AggPlan *p, double groups, Cost *startup, Cost *total)
-{
-	if (p->part_leaves != NIL)
-		sift_agg_partition_cost(p, groups, startup, total);
-	else if (!p->is_table)
-		sift_agg_price_cost(sift_agg_plan_bound_scan(p), groups, startup, total);
-	else
-		sift_agg_table_spec_cost(p->root, p->rel, p->relid, &p->spec, groups, startup, total);
-	if (p->text != NULL)
-	{
-		double		touch = 1.0,
-					text_cost = sift_agg_text_cost(p->root, p->rel, p->text, p->text_quals, p->text_queries, &touch);
-
-		/* a term the text index does not hold touches no granule, and the scan still pays for its opening */
-		*total = Max(*total * touch + text_cost, *startup);
-	}
-}
 
 typedef struct ScanExprs
 {
@@ -783,8 +765,12 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		NIL, NIL, pg_path != NULL ? (child_paths != NIL ? list_concat_copy(child_paths, list_make1(pg_path)) : list_make1(pg_path)) : child_paths);
 	sift_agg_scope_route_attach(p);
 	agg_rows = input_rows;
-	scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
-	agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, p->scan, groups, agg_rows, &cp->path);
+	sift_agg_plan_scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
+	double		preagg_scale = 1.0;
+
+	agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, p->scan, groups, agg_rows, &cp->path, &preagg_scale);
+	if (OidIsValid(p->spec.derived_preagg) && p->elem_rel != NULL)
+		extra_total *= preagg_scale;
 	if (p->elem_rel != NULL && !sift_agg_force && sift_agg_unnest_native_wins(p, cp->path.startup_cost))
 		return;
 	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * agg_rows;

@@ -914,7 +914,7 @@ sift_agg_preagg_open_cost(const RelOptInfo *rel, Cost open_cost)
 
 double
 sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec *spec, const SiftAggAggPrice *scan,
-					  double groups, double input_rows, Path *path)
+					  double groups, double input_rows, Path *path, double *scale_out)
 {
 	const Cost normal = path->total_cost;
 	const double scan_rows = base_scan_rows(root, rel, base, spec, scan);
@@ -922,6 +922,8 @@ sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec 
 	const double rows = choose_preagg(root, rel, base, spec, groups, scan_rows, normal, emit);
 	const double scale = rows / scan_rows;
 
+	if (scale_out != NULL)
+		*scale_out = 1.0;
 	if (!OidIsValid(spec->derived_preagg))
 		return input_rows;
 	{
@@ -931,7 +933,9 @@ sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec 
 		path->startup_cost = sift_agg_preagg_open_cost(rel, open_cost) + scan_work * scale;
 		path->total_cost = path->startup_cost + emit;
 	}
-	return Min(input_rows, rows);
+	if (scale_out != NULL)
+		*scale_out = scale;
+	return Min(Min(input_rows, rows), Max(input_rows * scale, groups));
 }
 
 void
