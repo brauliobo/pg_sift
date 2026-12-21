@@ -128,6 +128,77 @@ sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 #endif
 }
 
+#define SEC_CURSOR_SLOTS SIFT_SCOPE_SPILL_SLOTS_DEFAULT
+
+typedef struct SecCursor
+{
+	SiftScopeSection base;
+	char	   *buf[SEC_CURSOR_SLOTS];
+	uint64		buf_off[SEC_CURSOR_SLOTS];
+	uint32		buf_len[SEC_CURSOR_SLOTS];
+	uint32		lru[SEC_CURSOR_SLOTS];
+	uint32		clock;
+	uint32		buf_cap;
+} SecCursor;
+
+static void
+sec_cursor_read(void *arg, uint64 off, uint64 len, void *dst)
+{
+	SecCursor  *c = arg;
+	char	   *out = dst;
+
+	while (len > 0)
+	{
+		int			hit = -1;
+		int			victim = 0;
+
+		for (int i = 0; i < SEC_CURSOR_SLOTS; i++)
+		{
+			if (c->buf_len[i] > 0 && off >= c->buf_off[i] && off < c->buf_off[i] + c->buf_len[i])
+			{
+				hit = i;
+				break;
+			}
+			if (c->buf_len[i] == 0 || (c->buf_len[victim] > 0 && c->lru[i] < c->lru[victim]))
+				victim = i;
+		}
+		if (hit < 0)
+		{
+			const uint64 avail = c->base.len > off ? c->base.len - off : 0;
+			const uint32 take = (uint32) Min((uint64) c->buf_cap, avail);
+
+			hit = victim;
+			sift_scope_bytes_read(&c->base, off, take, c->buf[hit]);
+			c->buf_off[hit] = off;
+			c->buf_len[hit] = take;
+		}
+		c->lru[hit] = ++c->clock;
+		{
+			const uint64 avail = (c->buf_off[hit] + c->buf_len[hit]) - off;
+			const uint64 take = Min(len, avail);
+
+			memcpy(out, c->buf[hit] + (off - c->buf_off[hit]), take);
+			out += take;
+			off += take;
+			len -= take;
+		}
+	}
+}
+
+static void
+sec_cursor_wrap(SecCursor *c, SiftScopeSection *sec)
+{
+	if (sec->p != NULL || sec->read == NULL || sec->len == 0)
+		return;
+	c->base = *sec;
+	c->buf_cap = (uint32) Min((uint64) BLCKSZ, sec->len);
+	for (int i = 0; i < SEC_CURSOR_SLOTS; i++)
+		c->buf[i] = palloc(c->buf_cap);
+	sec->off = 0;
+	sec->read = sec_cursor_read;
+	sec->arg = c;
+}
+
 static bool
 join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPlan *plan,
 				uint32 o_ord, const SiftScopeL2Root *froot, bool wide, SiftJoinRefFn ref_fn, void *ref_arg)
@@ -391,6 +462,17 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 
 	if (track_pcontrib)
 		sift_pcw_init(&pcw, CurrentMemoryContext, pool_inline);
+	{
+		SecCursor	fresh_curs[10];
+		SiftScopeSection *fresh_secs[10] = {
+			&fresh.l1, &fresh.l2, &fresh.keydir, &fresh.topk, &fresh.monthmap,
+			&fresh.dayblocks, &fresh.excl, &fresh.l2_year, &fresh.part_cubes, &fresh.key_part_route
+		};
+		uint32		fresh_ik = 0;
+
+		memset(fresh_curs, 0, sizeof(fresh_curs));
+		for (uint32 ci = 0; ci < 10; ci++)
+			sec_cursor_wrap(&fresh_curs[ci], fresh_secs[ci]);
 	key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh key");
 	while (ik < old->hdr.nkeys || ip < job->nplans)
 	{
@@ -411,7 +493,20 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		}
 		else
 		{
-			const SiftScopeL2Root *f = sift_scope_l2_find(&fresh, pl->key, &(SiftScopeL2Root) {0});
+			const SiftScopeL2Root *f = NULL;
+
+			while (fresh_ik < fresh.hdr.nkeys)
+			{
+				const SiftScopeL2Root *cand = sift_scope_root_at(&fresh, fresh_ik, &(SiftScopeL2Root) {0});
+
+				if (cand->scope_key >= pl->key)
+				{
+					if (cand->scope_key == pl->key)
+						f = cand;
+					break;
+				}
+				fresh_ik++;
+			}
 			const bool	same = o != NULL && o->scope_key == pl->key;
 			const uint32 o_ord = ik;
 			SiftKeyPlan kp = *pl;
@@ -447,6 +542,20 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		MemoryContextSwitchTo(prev_cx);
 		MemoryContextReset(key_cx);
 		sift_scope_meta_trim(old);
+	}
+		for (uint32 ci = 0; ci < 10; ci++)
+		{
+			bool		used = false;
+
+			for (int si = 0; si < SEC_CURSOR_SLOTS; si++)
+				if (fresh_curs[ci].buf[si] != NULL)
+				{
+					pfree(fresh_curs[ci].buf[si]);
+					used = true;
+				}
+			if (used)
+				*fresh_secs[ci] = fresh_curs[ci].base;
+		}
 	}
 	if (track_pcontrib)
 		sift_pcw_finish(&pcw, job->spec.shape, job->spec.time_leaf >= 0, (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, true, &em.part_contrib);
