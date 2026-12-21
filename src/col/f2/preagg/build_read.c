@@ -13,6 +13,7 @@
 #include "col/f2/preagg/build_read.h"
 #include "col/f2/preagg/build_stream.h"
 #include "col/f2/preagg/cd_stamp.h"
+#include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/index_range.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/store/schema.h"
@@ -61,6 +62,86 @@ sift_preagg_physical_columns(const SiftPreaggPartInput *input, const bool *want)
 				phys_want[phys] = true;
 		}
 	return phys_want;
+}
+
+bool
+sift_preagg_dv_granule_newly_dead(const SiftDv *prior_dv, uint32 prior_slot,
+								  const SiftDv *cur_dv, uint32 g, uint16 nrows,
+								  uint16 *diff_buf, uint16 *ndiff_out)
+{
+	const SiftDvGran *pg = prior_dv != NULL ? sift_dv_granule(prior_dv, prior_slot) : NULL;
+	const SiftDvGran *dg = cur_dv != NULL ? sift_dv_granule(cur_dv, g) : NULL;
+	uint16		ndiff = 0;
+
+	*ndiff_out = 0;
+	if (dg == NULL || dg->ndead == 0)
+		return pg == NULL || pg->ndead == 0;
+	if (pg == NULL || pg->ndead == 0)
+	{
+		if (!sift_preagg_delta_ok(nrows, dg->ndead))
+			return false;
+		ndiff = (uint16) dg->ndead;
+		memcpy(diff_buf, dg->rows, (Size) ndiff * sizeof(uint16));
+		*ndiff_out = ndiff;
+		return true;
+	}
+	if (dg->ndead == pg->ndead && memcmp(dg->rows, pg->rows, (Size) dg->ndead * sizeof(uint16)) == 0)
+		return true;
+	for (int i = 0, j = 0; i < dg->ndead || j < pg->ndead;)
+	{
+		if (j == pg->ndead || (i < dg->ndead && dg->rows[i] < pg->rows[j]))
+		{
+			if (ndiff >= SIFT_PREAGG_DEAD_MAX)
+				return false;
+			diff_buf[ndiff++] = dg->rows[i++];
+		}
+		else if (i < dg->ndead && dg->rows[i] == pg->rows[j])
+		{
+			i++;
+			j++;
+		}
+		else
+			return false;
+	}
+	if (ndiff > 0 && !sift_preagg_delta_ok(nrows, ndiff))
+		return false;
+	*ndiff_out = ndiff;
+	return true;
+}
+
+bool
+sift_preagg_dv_diff_excluded(const SiftPreaggPartInput *input, const SiftGranuleDesc *gd, uint32 g,
+							 const SiftDv *prior_dv, uint32 prior_slot, const SiftDv *cur_dv,
+							 const bool *pred_want, const bool *pred_phys, MemoryContext gran_cx)
+{
+	uint16		diff_buf[SIFT_PREAGG_DEAD_MAX];
+	uint16		ndiff = 0;
+	MemoryContext outer;
+	SiftColIn  *cols;
+	const bool *selected;
+	bool		read_ok;
+	bool		any_pass = false;
+
+	if (input->predicate == NULL || input->predicate->qual == NULL)
+		return false;
+	if (!sift_preagg_dv_granule_newly_dead(prior_dv, prior_slot, cur_dv, g, gd->nrows, diff_buf, &ndiff))
+		return false;
+	if (ndiff == 0)
+		return true;
+	outer = MemoryContextSwitchTo(gran_cx);
+	cols = palloc_array(SiftColIn, input->base->store->spec.ncols);
+	read_ok = sift_preagg_read_granule(input, NULL, g, gd, pred_want, pred_phys, NULL, NULL, NULL, NULL,
+									   cols, &selected, NULL);
+	if (read_ok)
+		for (int r = 0; r < ndiff; r++)
+			if (selected == NULL || selected[diff_buf[r]])
+			{
+				any_pass = true;
+				break;
+			}
+	MemoryContextSwitchTo(outer);
+	MemoryContextReset(gran_cx);
+	return read_ok && !any_pass;
 }
 
 static bool

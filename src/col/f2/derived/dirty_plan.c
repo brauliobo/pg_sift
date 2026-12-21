@@ -15,6 +15,7 @@
 #include "col/f2/lookup/impact.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/build_read.h"
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/preagg/v2.h"
@@ -120,7 +121,7 @@ check_part_lineage(Relation base_rel, const SiftDerivedSourcePart *s, const Sift
 }
 
 static void
-diff_preagg_dv_bits(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+diff_preagg_dv_bits(Relation heap, Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 					const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous,
 					SiftPart *bpart, const SiftGranuleDesc *dir, uint32 ng,
 					bool by_granule, uint64 *dirty_bits, uint16 *reasons)
@@ -134,6 +135,11 @@ diff_preagg_dv_bits(Relation index, const SiftDerivedBase *base, const SiftPreag
 	const Bitmapset *local = sift_preagg_part_dicts(base->rel, bpart, remap, spec, dicts);
 	const SiftDv *cur_dv = NULL;
 	const SiftDv *prior_dv = NULL;
+	SiftDerivedPredicate predicate = {0};
+	bool	   *pred_want = NULL;
+	bool	   *pred_phys = NULL;
+	MemoryContext gran_cx = NULL;
+	SiftPreaggPartInput pred_input = {.base = base, .part = bpart, .remap = remap};
 	int			pos = sift_derived_lower(previous, desc->part_gen);
 	SiftDerivedRecord r;
 	uint32		covered = 0;
@@ -204,7 +210,24 @@ diff_preagg_dv_bits(Relation index, const SiftDerivedBase *base, const SiftPreag
 				sift_dv_granule(reuse_dv, g) != NULL && sift_dv_granule(reuse_dv, g)->ndead > 0)
 				dv_clean = false;
 			else if (!sift_dv_granule_equal(reuse_dv, batch_dv ? pslot : g, cur_dv, g))
+			{
 				dv_clean = false;
+				if (!unsettled && spec->predicate != NIL && cur_dv != NULL && heap != NULL)
+				{
+					if (gran_cx == NULL)
+					{
+						predicate = sift_derived_predicate_begin(heap, spec->predicate);
+						pred_input.predicate = &predicate;
+						pred_want = palloc0_array(bool, spec->plan.ncols);
+						sift_preagg_want_predicate(&pred_input, pred_want);
+						pred_phys = sift_preagg_physical_columns(&pred_input, pred_want);
+						gran_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived plan dv predicate");
+					}
+					dv_clean = sift_preagg_dv_diff_excluded(&pred_input, &dir[g], g, reuse_dv,
+															batch_dv ? pslot : g, cur_dv,
+															pred_want, pred_phys, gran_cx);
+				}
+			}
 			if (!dv_clean)
 			{
 				mark_bit(dirty_bits, g);
@@ -215,6 +238,9 @@ diff_preagg_dv_bits(Relation index, const SiftDerivedBase *base, const SiftPreag
 		if (!by_granule)
 			break;
 	}
+	if (gran_cx != NULL)
+		MemoryContextDelete(gran_cx);
+	sift_derived_predicate_end(&predicate);
 	if (covered < ng)
 	{
 		mark_range(dirty_bits, covered, ng - covered);
@@ -395,7 +421,7 @@ sift_derived_source_checked(Relation index, const SiftDerivedBase *base, const S
 }
 
 static void
-plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops,
+plan_one_part(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops,
 			  const SiftDerivedOps *base_ops, const SiftPreaggIndexSpec *preagg,
 			  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
 			  SiftDerivedListBuildView *lookup_view, struct SiftJournalVerdict *verdict,
@@ -505,7 +531,7 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 		(void) sift_plan_budget_charge(budget, (uint64) ng * sizeof(SiftGranuleDesc) + BLCKSZ);
 		if (!base_current)
 		{
-			diff_preagg_dv_bits(index, base, preagg, source, previous, bpart, dir, ng,
+			diff_preagg_dv_bits(heap, index, base, preagg, source, previous, bpart, dir, ng,
 								by_granule, dirty_bits, &pp->rebuild_reasons);
 			if (source->patched || part_has_batch_cd(previous, gen))
 			{
@@ -655,7 +681,7 @@ plan_defer_budget_part(Relation index, const SiftDerivedBase *base, const SiftDe
 }
 
 static void
-plan_step_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops,
+plan_step_part(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops,
 			   const SiftDerivedOps *base_ops, const SiftPreaggIndexSpec *preagg,
 			   const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
 			   SiftDerivedListBuildView *lookup_view, struct SiftJournalVerdict *verdict,
@@ -672,7 +698,7 @@ plan_step_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps
 			out->plan_budget_deferred = true;
 		return;
 	}
-	plan_one_part(index, base, ops, base_ops, preagg, previous, plan,
+	plan_one_part(heap, index, base, ops, base_ops, preagg, previous, plan,
 				  lookup_view, verdict, lctx, budget, source, allow_reuse, for_health,
 				  note_stats, by_granule, cursor, before || after, pp, matched_gens);
 	if (!before && !after)
@@ -684,7 +710,7 @@ plan_step_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps
 }
 
 void
-sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation index, const SiftDerivedBase *base,
+sift_derived_dirty_plan_build(Relation heap, Relation index, const SiftDerivedBase *base,
 							  const SiftDerivedOps *ops, const void *spec,
 							  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
 							  SiftDerivedListBuildView *lookup_view, struct SiftJournalVerdict *verdict,
@@ -766,7 +792,7 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 		const bool	before = !for_health && sift_derived_cursor_before(&cursor, sources[i].part.part_gen);
 		const bool	after = !for_health && sift_derived_cursor_after_target(out->target_gen, sources[i].part.part_gen);
 
-		plan_step_part(index, base, ops, &base_ops, preagg, previous, plan,
+		plan_step_part(heap, index, base, ops, &base_ops, preagg, previous, plan,
 					   lookup_view, verdict, &lctx, &budget, &sources[i], allow_reuse, for_health,
 					   note_stats, by_granule, cursor, scan_cap, before, after, pp,
 					   out, &matched_gens, &in_window_done);
@@ -799,7 +825,7 @@ sift_derived_dirty_plan_build(Relation heap pg_attribute_unused(), Relation inde
 			}
 			if (pp->dirty_bits != NULL)
 				pfree(pp->dirty_bits);
-			plan_step_part(index, base, ops, &base_ops, preagg, previous, plan,
+			plan_step_part(heap, index, base, ops, &base_ops, preagg, previous, plan,
 						   lookup_view, verdict, &lctx, &budget, &sources[i], allow_reuse, for_health,
 						   note_stats, by_granule, cursor, scan_cap, false, false, pp,
 						   out, &matched_gens, &in_window_done);

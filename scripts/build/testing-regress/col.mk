@@ -101,6 +101,7 @@ TESTING_REGRESS += col/f2/derived_preagg_core
 TESTING_REGRESS += col/f2/derived_preagg_corr_fallback_dv_miss
 TESTING_REGRESS += col/f2/derived_preagg_corr_fallback_granule
 TESTING_REGRESS += col/f2/derived_preagg_dimensions
+TESTING_REGRESS += col/f2/derived_preagg_excluded_dv_carry
 TESTING_REGRESS += col/f2/derived_preagg_fact
 TESTING_REGRESS += col/f2/derived_preagg_fair_cursor
 TESTING_REGRESS += col/f2/derived_preagg_global_inc

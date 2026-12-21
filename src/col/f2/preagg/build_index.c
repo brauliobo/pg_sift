@@ -170,10 +170,13 @@ lookup_stale_at(const PackedPreaggSource *prior, const SiftDerivedRecord *rec, u
 
 static bool
 granule_clean_in_prior(const PackedPreaggSource *prior, const SiftDerivedRecord *rec,
-					   const SiftPreaggPartInput *input, const SiftPreaggIndexSpec *spec, uint32 g)
+					   const SiftPreaggPartInput *input, const SiftPreaggIndexSpec *spec,
+					   const SiftGranuleDesc *gd, uint32 g,
+					   const bool *pred_want, const bool *pred_phys, MemoryContext gran_cx)
 {
 	const SiftDerivedPayloadRange range = sift_derived_payload_range(rec);
 	const uint32 pslot = sift_derived_range_slot(range, g);
+	const uint32 prior_slot = prior->batch_dv ? pslot : g;
 	const SiftPreaggCdDigest cur_cd = input->cd_map != NULL ?
 		sift_preagg_cd_granule_digest(sift_col_delta_gran_map(input->cd_map, g),
 									  spec->att_bloom, spec->input_leaves, input->base->store) :
@@ -184,8 +187,12 @@ granule_clean_in_prior(const PackedPreaggSource *prior, const SiftDerivedRecord 
 		return false;
 	if (lookup_stale_at(prior, rec, g))
 		return false;
-	return sift_dv_granule_equal(prior->dv, prior->batch_dv ? pslot : g, input->dv, g) &&
-		sift_preagg_cd_equal(sift_preagg_cd_slot(prior->cd, pslot), cur_cd);
+	if (!sift_preagg_cd_equal(sift_preagg_cd_slot(prior->cd, pslot), cur_cd))
+		return false;
+	if (sift_dv_granule_equal(prior->dv, prior_slot, input->dv, g))
+		return true;
+	return sift_preagg_dv_diff_excluded(input, gd, g, prior->dv, prior_slot, input->dv,
+										pred_want, pred_phys, gran_cx);
 }
 
 typedef struct PriorImageRemap
@@ -243,6 +250,8 @@ emit_carried_slice(const SiftDerivedRecord *reuse, SiftDerivedRecord record, con
 	const bool	carry_unsettled = (record.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0 &&
 		(kept.link.src_dv_gen == 0 || (kept.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
 
+	kept.link.src_dv_gen = record.link.src_dv_gen;
+	kept.link.src_ndead = record.link.src_ndead;
 	kept.link.flags = (kept.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
 		(carry_unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0) | SIFT_DERIVED_BATCH_DV;
 	if (certify)
@@ -502,7 +511,9 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 						uint32		clean_end = start;
 
 						while (clean_end < r_stop &&
-							   granule_clean_in_prior(&prior.src, &prior.rec, &input, spec, clean_end))
+							   granule_clean_in_prior(&prior.src, &prior.rec, &input, spec, &dir[clean_end], clean_end,
+													  pred_want != NULL ? pred_want : want,
+													  pred_phys != NULL ? pred_phys : phys_want, gran_cx))
 							clean_end++;
 						if (clean_end == r_stop && start == range.logical_start && r_stop == r_end)
 						{
@@ -524,7 +535,9 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 							}
 							stop = start + 1;
 							while (stop < r_stop &&
-								   !granule_clean_in_prior(&prior.src, &prior.rec, &input, spec, stop))
+								   !granule_clean_in_prior(&prior.src, &prior.rec, &input, spec, &dir[stop], stop,
+														   pred_want != NULL ? pred_want : want,
+														   pred_phys != NULL ? pred_phys : phys_want, gran_cx))
 								stop++;
 						}
 						else
@@ -782,9 +795,7 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 	}
 	for (int k = 0; k < dv->ndirty; k++)
 	{
-		const SiftDvGran *dg = &dv->gran[k];
-		const uint32 g = dg->granule_id;
-		const SiftDvGran *pg = NULL;
+		const uint32 g = dv->gran[k].granule_id;
 		uint16		diff_buf[SIFT_PREAGG_DEAD_MAX];
 		uint16		ndiff = 0;
 		uint16	   *rows;
@@ -793,48 +804,11 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 		if (prev_dv != NULL && p < prev_dv->ndirty && prev_dv->gran[p].granule_id < g)
 			goto cleanup;
 		if (prev_dv != NULL && p < prev_dv->ndirty && prev_dv->gran[p].granule_id == g)
-			pg = &prev_dv->gran[p++];
-		if (dg->ndead == 0)
-		{
-			if (pg != NULL && pg->ndead > 0)
-				goto cleanup;
+			p++;
+		if (!sift_preagg_dv_granule_newly_dead(prev_dv, g, dv, g, dir[g].nrows, diff_buf, &ndiff))
+			goto cleanup;
+		if (ndiff == 0)
 			continue;
-		}
-		if (pg == NULL)
-		{
-			if (!sift_preagg_delta_ok(dir[g].nrows, dg->ndead))
-				goto cleanup;
-			ndiff = (uint16) dg->ndead;
-			memcpy(diff_buf, dg->rows, (Size) ndiff * sizeof(uint16));
-		}
-		else
-		{
-			int			i = 0,
-						j = 0;
-
-			if (dg->ndead == pg->ndead && memcmp(dg->rows, pg->rows, (Size) dg->ndead * sizeof(uint16)) == 0)
-				continue;
-			while (i < dg->ndead || j < pg->ndead)
-			{
-				if (j == pg->ndead || (i < dg->ndead && dg->rows[i] < pg->rows[j]))
-				{
-					if (ndiff >= SIFT_PREAGG_DEAD_MAX)
-						goto cleanup;
-					diff_buf[ndiff++] = dg->rows[i++];
-				}
-				else if (i < dg->ndead && dg->rows[i] == pg->rows[j])
-				{
-					i++;
-					j++;
-				}
-				else
-					goto cleanup;
-			}
-			if (ndiff == 0)
-				continue;
-			if (!sift_preagg_delta_ok(dir[g].nrows, ndiff))
-				goto cleanup;
-		}
 		rows = palloc_array(uint16, ndiff);
 		if (spec->predicate != NIL)
 		{
