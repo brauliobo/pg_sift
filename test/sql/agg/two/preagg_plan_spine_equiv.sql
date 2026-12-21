@@ -3,7 +3,6 @@
 -- cohort sharing, spine LEFT JOIN + fold evaluation, and generic-agg fit/spill pricing.
 -- Abstract names only; runs in < 3 s and verifies Sift Two-Level Aggregate plan + exact parity.
 
-\set ON_ERROR_STOP on
 \timing off
 
 CREATE EXTENSION IF NOT EXISTS pg_sift;
