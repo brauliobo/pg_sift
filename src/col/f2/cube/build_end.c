@@ -676,7 +676,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	{
 		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = em_pool};
 
-		sift_scpool_init_blk(em_pool, b->run_cx, Min(pool_limit, (uint64) BLCKSZ), BLCKSZ, 1);
+		sift_scpool_init_blk(em_pool, b->run_cx, temp_file_limit == 0 ? pool_limit : Min(pool_limit, (uint64) BLCKSZ), BLCKSZ, 1);
 		sift_scpool_attach_budget(em_pool, b->pool_budget);
 		if (sift_em_finish(b->em, &em_wr))
 		{
