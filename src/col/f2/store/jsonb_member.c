@@ -421,7 +421,7 @@ float8_zones_bounded(Relation rel, const SiftF2Store *store, SiftF2PartPin *pin,
 			const SiftZone *z = &zones[g];
 
 			bounded = !(z->flags & SIFT_ZONE_HAS_NAN) &&
-				((z->flags & SIFT_ZONE_FLOAT) ? z->fmin >= -limit && z->fmax <= limit : scalar && z->nnull == pin->gdir[g].nrows);
+				((z->flags & SIFT_ZONE_FLOAT) ? z->fmin >= -limit && z->fmax <= limit : !scalar || z->nnull == pin->gdir[g].nrows);
 		}
 	}
 	return bounded;
@@ -556,8 +556,7 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 		}
 	}
 	schema = store != NULL ? store->schema : sift_col_rel(rel)->schema;
-	if (limit == NULL)
-		att_bloom = paths_att_bloom(schema, is_table, paths);
+	att_bloom = paths_att_bloom(schema, is_table, paths);
 	cx = AllocSetContextCreate(CurrentMemoryContext, "sift sealed paths", ALLOCSET_SMALL_SIZES);
 	covered = true;
 	for (int p = 0; covered && p < plan->npartitions; p++)
@@ -580,18 +579,15 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 				MemoryContextReset(cx);
 			}
 		}
-		else if (limit != NULL && plan->tails[p].has_col_delta)
-			covered = false;
 		for (int j = 0; covered && j < plan->partlists[p].nparts; j++)
 		{
 			const SiftPartDesc *d = &plan->partlists[p].parts[j];
 			MemoryContext old = MemoryContextSwitchTo(cx);
 
-			covered = (limit == NULL ?
-				part_col_delta_misses(rel, e, &plan->tails[p], d, plan->manifest_version, att_bloom) &&
-				part_paths_exact(rel, is_table ? store : NULL, d, (uint32) e->part_id, paths, strict_leaf) :
-				!BlockNumberIsValid(d->col_delta_blk) &&
-				part_float8_paths_bounded(rel, store, d, (uint32) e->part_id, paths, *limit));
+			covered = part_col_delta_misses(rel, e, &plan->tails[p], d, plan->manifest_version, att_bloom) &&
+				(limit == NULL ?
+					part_paths_exact(rel, is_table ? store : NULL, d, (uint32) e->part_id, paths, strict_leaf) :
+					part_float8_paths_bounded(rel, store, d, (uint32) e->part_id, paths, *limit));
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(cx);
 		}
