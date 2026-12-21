@@ -149,6 +149,7 @@ installcheck-agg/date_ts_bounds
 installcheck-agg/dim_cache_multi_journal
 installcheck-agg/dim_cache_nullable_journal
 installcheck-agg/explain_sift_telemetry
+installcheck-agg/two/arm3_null_label_stream
 installcheck-agg/lateral_inline_grouping_sets
 installcheck-agg/list_lookup_count_mapped_dim
 installcheck-agg/list_lookup_mapped_dim_quals

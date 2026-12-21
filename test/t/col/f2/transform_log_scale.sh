@@ -208,7 +208,10 @@ sbatch=$(sed -n '2p' <<<"$out_batch")
 sparity_b=$(sed -n '3p' <<<"$out_batch")
 diag "vac_batch=$sbatch"
 IFS='|' read -r rb hb wb fb nb <<<"$sbatch"
-check "batched vacuum publication: bounded root writes (<=1)" test "$wb" -le 1
+# Commit 30b82e3f74 enabled tail-shrink relocation of lineage event parts in
+# sift_transform_move_event(), which writes a second root part when moving an
+# event part during VACUUM (1 publication write + 1 tail-relocation write).
+check "batched vacuum publication: bounded root writes (<=2)" test "$wb" -le 2
 check "batched vacuum publication: zero full sorts" test "$fb" -eq 0
 check "batched vacuum publication: exact parity and clean check" test "$sparity_b" == "t|t|t|t|t"
 
