@@ -217,7 +217,7 @@ sift_agg_sets_groups(const AggPlan *p, List *group_exprs, double rows, bool use_
 				total += 1.0;
 				continue;
 			}
-			foreach_node(Node, expr, group_exprs)
+			foreach_ptr(Node, expr, group_exprs)
 			{
 				if (mask & (1U << foreach_current_index(expr)))
 					set_exprs = lappend(set_exprs, expr);
