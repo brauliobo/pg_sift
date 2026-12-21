@@ -116,6 +116,86 @@ $$) = 0 AS anti_join_not_pushed;
 anti_join_not_pushed
 t
 (1 row)
+-- Non-equality semi qual must not push a join test and must match heap
+SELECT plan_join_tests($$
+  SELECT e.id, sift.score(e.ctid)
+  FROM ents e
+  WHERE EXISTS (SELECT 1 FROM rel_a r WHERE r.id > e.id AND r.g = 1 AND r.id <= 1000)
+    AND e.body_txt @@> 'alpha'
+  ORDER BY sift.score(e.ctid) DESC
+  LIMIT 20
+$$) = 0 AS non_eq_semi_not_pushed;
+non_eq_semi_not_pushed
+t
+(1 row)
+WITH
+  semi_res AS (
+    SELECT e.id
+    FROM ents e
+    WHERE EXISTS (SELECT 1 FROM rel_a r WHERE r.id > e.id AND r.g = 1 AND r.id <= 1000)
+      AND e.body_txt @@> 'alpha'
+    ORDER BY e.id
+  ),
+  heap_res AS (
+    SELECT e.id
+    FROM ents e
+    WHERE EXISTS (SELECT 1 FROM rel_a r WHERE r.id > e.id AND r.g = 1 AND r.id <= 1000)
+      AND to_tsvector('simple', e.body_txt) @@ to_tsquery('simple', 'alpha')
+    ORDER BY e.id
+  )
+SELECT count(*) = 0 AS non_eq_semi_heap_parity
+FROM (
+  (SELECT * FROM semi_res EXCEPT ALL SELECT * FROM heap_res)
+  UNION ALL
+  (SELECT * FROM heap_res EXCEPT ALL SELECT * FROM semi_res)
+) d;
+non_eq_semi_heap_parity
+t
+(1 row)
+-- Cross-type equality semi-join (int vs bigint) in both operand orders
+CREATE TABLE rel_b (
+  g int NOT NULL,
+  id bigint NOT NULL
+);
+INSERT INTO rel_b SELECT g, id::bigint FROM rel_a;
+ANALYZE rel_b;
+WITH
+  lr_res AS (
+    SELECT e.id
+    FROM ents e
+    WHERE EXISTS (SELECT 1 FROM rel_b r WHERE e.id = r.id AND r.g = 1)
+      AND e.body_txt @@> 'alpha'
+    ORDER BY e.id
+  ),
+  rl_res AS (
+    SELECT e.id
+    FROM ents e
+    WHERE EXISTS (SELECT 1 FROM rel_b r WHERE r.id = e.id AND r.g = 1)
+      AND e.body_txt @@> 'alpha'
+    ORDER BY e.id
+  ),
+  heap_res AS (
+    SELECT e.id
+    FROM ents e
+    WHERE EXISTS (SELECT 1 FROM rel_b r WHERE r.id = e.id AND r.g = 1)
+      AND to_tsvector('simple', e.body_txt) @@ to_tsquery('simple', 'alpha')
+    ORDER BY e.id
+  )
+SELECT
+  (SELECT count(*) FROM (
+    (SELECT * FROM lr_res EXCEPT ALL SELECT * FROM heap_res)
+    UNION ALL
+    (SELECT * FROM heap_res EXCEPT ALL SELECT * FROM lr_res)
+  ) d) = 0 AS xtype_lr_parity,
+  (SELECT count(*) FROM (
+    (SELECT * FROM rl_res EXCEPT ALL SELECT * FROM heap_res)
+    UNION ALL
+    (SELECT * FROM heap_res EXCEPT ALL SELECT * FROM rl_res)
+  ) d) = 0 AS xtype_rl_parity;
+xtype_lr_parity|xtype_rl_parity
+t|t
+(1 row)
+DROP TABLE rel_b;
 -- Parity in both directions against INNER JOIN / heap
 WITH
   in_res AS (

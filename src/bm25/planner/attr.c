@@ -330,6 +330,32 @@ add_semi(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Node *docs_side, 
 	return true;
 }
 
+static bool
+semi_var_pair(Node *a, Node *b, Index relid, Index dim_relid, Node **mine, Node **other, bool *swapped)
+{
+	a = strip_implicit_coercions(a);
+	b = strip_implicit_coercions(b);
+	if (!IsA(a, Var) || !IsA(b, Var))
+		return false;
+	if (((Var *) a)->varno == relid && (dim_relid == 0 || ((Var *) b)->varno == dim_relid) && ((Var *) b)->varno != relid)
+	{
+		*mine = a;
+		*other = b;
+		if (swapped != NULL)
+			*swapped = false;
+		return true;
+	}
+	if (((Var *) b)->varno == relid && (dim_relid == 0 || ((Var *) a)->varno == dim_relid) && ((Var *) a)->varno != relid)
+	{
+		*mine = b;
+		*other = a;
+		if (swapped != NULL)
+			*swapped = true;
+		return true;
+	}
+	return false;
+}
+
 List *
 scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *rels, double *sel)
 {
@@ -349,26 +375,19 @@ scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *re
 	while ((i = bms_next_member(rel->eclass_indexes, i)) >= 0)
 	{
 		EquivalenceClass *ec = list_nth_node(EquivalenceClass, root->eq_classes, i);
-		Node	   *mine = NULL,
-				   *other = NULL;
-		Oid			opno = InvalidOid;
+		EquivalenceMember *em1,
+				   *em2;
+		Node	   *mine,
+				   *other;
+		Oid			opno;
 
 		if (ec->ec_has_const || ec->ec_broken || list_length(ec->ec_members) != 2)
 			continue;
-		foreach_node(EquivalenceMember, em, ec->ec_members)
-		{
-			Node	   *e = (Node *) em->em_expr;
-
-			while (IsA(e, RelabelType))
-				e = (Node *) ((RelabelType *) e)->arg;
-			if (em->em_is_child || !IsA(e, Var))
-				continue;
-			if (((Var *) e)->varno == rel->relid)
-				mine = e;
-			else
-				other = e;
-		}
-		if (mine == NULL || other == NULL)
+		em1 = linitial_node(EquivalenceMember, ec->ec_members);
+		em2 = lsecond_node(EquivalenceMember, ec->ec_members);
+		if (em1->em_is_child || em2->em_is_child)
+			continue;
+		if (!semi_var_pair((Node *) em1->em_expr, (Node *) em2->em_expr, rel->relid, 0, &mine, &other, NULL))
 			continue;
 		opno = get_opfamily_member(linitial_oid(ec->ec_opfamilies), ((Var *) mine)->vartype, ((Var *) other)->vartype, BTEqualStrategyNumber);
 		if (OidIsValid(opno))
@@ -376,42 +395,28 @@ scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *re
 	}
 	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
 	{
-		int			dim_relid = bms_singleton_member(sj->min_righthand);
+		Index		dim_relid = bms_singleton_member(sj->min_righthand);
 
 		foreach_node(RestrictInfo, ri, rel->joininfo)
 		{
 			OpExpr	   *op;
-			Node	   *lhs,
-					   *rhs,
-					   *mine = NULL,
-					   *other = NULL;
+			Node	   *mine,
+					   *other;
+			bool		swapped;
+			Oid			opno,
+						eq_opno;
 
-			if (!IsA(ri->clause, OpExpr))
+			if (ri->mergeopfamilies == NIL || !IsA(ri->clause, OpExpr))
 				continue;
 			op = (OpExpr *) ri->clause;
 			if (list_length(op->args) != 2)
 				continue;
-			lhs = (Node *) linitial(op->args);
-			rhs = (Node *) lsecond(op->args);
-			while (IsA(lhs, RelabelType))
-				lhs = (Node *) ((RelabelType *) lhs)->arg;
-			while (IsA(rhs, RelabelType))
-				rhs = (Node *) ((RelabelType *) rhs)->arg;
-			if (!IsA(lhs, Var) || !IsA(rhs, Var))
+			if (!semi_var_pair((Node *) linitial(op->args), (Node *) lsecond(op->args), rel->relid, dim_relid, &mine, &other, &swapped))
 				continue;
-			if (((Var *) lhs)->varno == rel->relid && ((Var *) rhs)->varno == dim_relid)
-			{
-				mine = lhs;
-				other = rhs;
-			}
-			else if (((Var *) rhs)->varno == rel->relid && ((Var *) lhs)->varno == dim_relid)
-			{
-				mine = rhs;
-				other = lhs;
-			}
-			else
-				continue;
-			add_semi(root, rel, ii, mine, other, op->opno, &semi, rels, sel);
+			opno = swapped ? get_commutator(op->opno) : op->opno;
+			eq_opno = get_opfamily_member(linitial_oid(ri->mergeopfamilies), ((Var *) mine)->vartype, ((Var *) other)->vartype, BTEqualStrategyNumber);
+			if (OidIsValid(opno) && opno == eq_opno)
+				add_semi(root, rel, ii, mine, other, opno, &semi, rels, sel);
 		}
 	}
 	return semi;
