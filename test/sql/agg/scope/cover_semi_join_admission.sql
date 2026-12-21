@@ -346,7 +346,7 @@ SELECT 'nested_in_refused' AS case_name, pg_temp.check_query($q$
     )
 $q$, false);
 
--- 3. Deferred lookup stays ordinary-only: single IN uses Stored summary, intersected cover-IN does not.
+-- 3. Deferred lookup reuses resolved SiftScopeSemi: both single IN and intersected cover-IN use Stored summary.
 SELECT 'lookup_ordinary_in' AS case_name, pg_temp.check_query($q$
   SELECT l.label, count(*) AS n
   FROM csa_facts f
@@ -366,7 +366,7 @@ SELECT 'lookup_cover_in_refused' AS case_name, pg_temp.check_query($q$
     AND f.foreign_id IN (SELECT foreign_id FROM csa_witness)
   GROUP BY l.label
   ORDER BY l.label
-$q$, false);
+$q$, true);
 
 -- 4. F1 refusal: scope->exec is NULL on Format 1, so intersected cover-IN must stay refused.
 CREATE FUNCTION pg_temp.check_f1_refusal() RETURNS text LANGUAGE plpgsql AS $$
