@@ -12,6 +12,7 @@
 #include "lib/stringinfo.h"
 #include "executor/nodeIndexscan.h"
 #include "utils/builtins.h"
+#include "utils/datum.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/timestamp.h"
@@ -624,11 +625,37 @@ bind_params(SiftAggState *st)
 {
 	ExprContext *ecx = st->css.ss.ps.ps_ExprContext;
 
+	if (st->rtkeys_cx != NULL)
+		MemoryContextReset(st->rtkeys_cx);
 	bind_group_bound(st);
 	for (int k = 0; k < st->nsources; k++)
 	{
 		if (st->sources[k].nrt > 0)
+		{
+			/* Runtime keys must outlive ExecScan's ResetExprContext() on ps_ExprContext (e.g. between agg_par_estimate/agg_par_worker and agg_next). */
+			MemoryContext old;
+
+			if (st->rtkeys_cx == NULL)
+				st->rtkeys_cx = sift_mem_allocset_create(st->css.ss.ps.state->es_query_cxt, "sift agg rtkeys");
+			old = MemoryContextSwitchTo(st->rtkeys_cx);
 			ExecIndexEvalRuntimeKeys(ecx, st->sources[k].rtkeys, st->sources[k].nrt);
+			for (int i = 0; i < st->sources[k].nrt; i++)
+			{
+				const IndexRuntimeKeyInfo *rt = &st->sources[k].rtkeys[i];
+				ScanKey		sk = rt->scan_key;
+
+				if (!(sk->sk_flags & SK_ISNULL))
+				{
+					int16		typlen;
+					bool		byval;
+
+					get_typlenbyval(exprType((Node *) rt->key_expr->expr), &typlen, &byval);
+					if (!byval)
+						sk->sk_argument = datumCopy(sk->sk_argument, false, typlen);
+				}
+			}
+			MemoryContextSwitchTo(old);
+		}
 		if (st->sources[k].index == NULL && st->sources[k].ops->zone != NULL)
 			st->sources[k].ops->zone->bind_quals(st->sources[k].heap, st->sources[k].quals, ecx);
 	}
@@ -865,6 +892,11 @@ agg_end(CustomScanState *node)
 	agg_fold_stats(st);
 	/* MEM[MEM-AGG-06]: agg_end teardown (the heap the groups of the query peaked at goes back to the system: sift_mem_release_os with the bytes of the groups context; was never trimmed) */
 	sift_mem_release_os(agg_run_end(st));
+	if (st->rtkeys_cx != NULL)
+	{
+		MemoryContextDelete(st->rtkeys_cx);
+		st->rtkeys_cx = NULL;
+	}
 	sift_agg_fuse_detach(&st->arm);
 	if (st->pg_fallback != NULL)
 		ExecEndNode(st->pg_fallback);

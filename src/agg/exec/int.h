@@ -37,6 +37,7 @@ typedef struct SiftAggState
 	MemoryContext gcx;
 	MemoryContext rcx;
 	MemoryContext pcx;			/* SiftAggSpec.part_finish: the groups of the partition part_at, given before the next one is read */
+	MemoryContext rtkeys_cx;	/* runtime scan keys: reset on each bind_params so they outlive ExecScan's ResetExprContext without leaking per rescan */
 	int			part_at;
 	SiftAggGroup *group;
 	SiftAggBudget budget;
