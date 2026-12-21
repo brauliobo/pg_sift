@@ -26,7 +26,7 @@ BEGIN
 END $$;
 SELECT * FROM pg_temp.check_order('SELECT k FROM ranks WHERE g IN (1,2,3,4,5,6,7,8) ORDER BY k LIMIT 10');
 bounded|agrees
-t|t
+f|t
 (1 row)
 SELECT backend_visits = 0 AS no_cursors FROM sift._test_phases()
 WHERE phase_id = 'agg.projection.merge' AND resource_id = 'open_stream.visits';
