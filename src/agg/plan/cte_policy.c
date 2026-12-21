@@ -313,6 +313,12 @@ typedef struct ProbedKey
 	int32		attnum;
 } ProbedKey;
 
+typedef struct ProbedCol
+{
+	ProbedKey	key;
+	const RelOptInfo *first_rel;
+} ProbedCol;
+
 static struct
 {
 	bool		active;
@@ -370,15 +376,27 @@ probe_once_stats_hook(PlannerInfo *root, RangeTblEntry *rte, AttrNumber attnum, 
 		return false;
 	const ProbedKey key = {rte->relid, attnum};
 	bool		found;
+	ProbedCol  *pc = hash_search(probes.probed, &key, HASH_ENTER, &found);
 
-	hash_search(probes.probed, &key, HASH_ENTER, &found);
 	if (!found)
+		pc->first_rel = rel;
+	if (pc->first_rel == rel)
 		return false;
 
 	RelOptInfo *shadow = palloc_object(RelOptInfo);
 
 	*shadow = *rel;
 	shadow->indexlist = NIL;
+	foreach_node(IndexOptInfo, idx, rel->indexlist)
+		if (idx->unique && idx->nkeycolumns == 1 && idx->indexkeys[0] == attnum && idx->indpred == NIL)
+		{
+			IndexOptInfo *u = palloc_object(IndexOptInfo);
+
+			*u = *idx;
+			u->sortopfamily = NULL;
+			shadow->indexlist = lappend(shadow->indexlist, u);
+			break;
+		}
 	vardata->rel = shadow;
 	vardata->statsTuple = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(rte->relid),
 										  Int16GetDatum(attnum), BoolGetDatum(rte->inh));
@@ -401,7 +419,7 @@ sift_cte_probe_once_begin(void)
 	probes.active = true;
 	probes.prev_hook = get_relation_stats_hook;
 	probes.probed = hash_create("sift cte probed columns", 16,
-								&(HASHCTL) {.keysize = sizeof(ProbedKey), .entrysize = sizeof(ProbedKey), .hcxt = CurrentMemoryContext},
+								&(HASHCTL) {.keysize = sizeof(ProbedKey), .entrysize = sizeof(ProbedCol), .hcxt = CurrentMemoryContext},
 								HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	get_relation_stats_hook = probe_once_stats_hook;
 	return true;
