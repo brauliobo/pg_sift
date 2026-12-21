@@ -177,3 +177,5 @@ installcheck-agg/scope/cover_semi_prefers_indexed
 installcheck-agg/scope/shape_coverage
 installcheck-agg/topn/nulls_order_on_not_null_key
 installcheck-agg/scope_route_materialized
+installcheck-agg/preagg/map_budget_scattered_keys
+installcheck-agg/two/level_single_star_build
