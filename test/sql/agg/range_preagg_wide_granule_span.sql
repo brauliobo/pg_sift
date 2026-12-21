@@ -6,6 +6,7 @@
 --   3. Single-day periods (disjoint accepted, overlapping duplicate refused).
 -- Overlapping periods where distinctness fails must still be refused.
 
+SET sift.test_create_format1 = off;
 LOAD 'pg_sift';
 SET client_min_messages = warning;
 SET jit = off;

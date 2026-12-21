@@ -2,6 +2,7 @@
 -- calendar month alignment before the planner claims full month coverage.
 -- Guarded EXPLAIN (SIFT) assertions require PG 18+.
 
+SET sift.test_create_format1 = off;
 LOAD 'pg_sift';
 SET client_min_messages = warning;
 SET jit = off;

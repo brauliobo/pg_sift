@@ -2,6 +2,7 @@
 -- must be answered from the list_lookup preagg via MAP_DIM_COUNT(d) and
 -- dim_null_mask, matching PG for NULL out_k1 / out_k2 values.
 
+SET sift.test_create_format1 = off;
 LOAD 'pg_sift';
 SET client_min_messages = warning;
 SET jit = off;

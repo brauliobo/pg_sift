@@ -1,6 +1,7 @@
 -- Binary-compatible RelabelType (varchar -> text) equality and IN quals on stored
 -- dimensions bind to the column when operator-family and collation permit byte
 -- equality. Non-deterministic ICU collations must still decline.
+SET sift.test_create_format1 = off;
 set client_min_messages = warning;
 set jit = off;
 set max_parallel_workers_per_gather = 0;

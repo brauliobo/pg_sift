@@ -6,6 +6,7 @@
 -- Asserts exact parity between sift-off and sift-on, plus plan labels only
 -- (no timing assertions).
 
+SET sift.test_create_format1 = off;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 LOAD 'pg_sift';
 SET jit = off;

@@ -4,6 +4,7 @@
 -- timestamptz comparisons depend on the session TimeZone (STABLE) and are not
 -- folded at plan time so cached plans stay correct across TimeZone changes.
 
+SET sift.test_create_format1 = off;
 LOAD 'pg_sift';
 SET client_min_messages = warning;
 SET jit = off;

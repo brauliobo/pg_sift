@@ -1,6 +1,7 @@
 -- Regression test: multi-relation UNION / HashAggregate dims with journaled leaves
 -- must hit Lookup Cache on warm repeats and invalidate on INSERT, UPDATE, and DELETE
 -- to any member relation.
+SET sift.test_create_format1 = off;
 \set ON_ERROR_STOP on
 \pset format unaligned
 SET client_min_messages = warning;

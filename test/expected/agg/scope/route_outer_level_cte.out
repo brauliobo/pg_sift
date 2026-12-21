@@ -1,5 +1,6 @@
 -- Outer-level MATERIALIZED CTE referenced from nested arms (ctelevelsup >= 1)
 -- must retain plan-time key-based Scope Route and exact EXCEPT ALL parity.
+SET sift.test_create_format1 = off;
 \set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET jit = off;

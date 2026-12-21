@@ -4,6 +4,7 @@
 -- it materializes the full 25,000-row Append+HashAggregate just to intersect
 -- with 50 surviving rows. With a matching sift_scope, a narrow-driven
 -- semi-probe checks only the surviving outer keys.
+SET sift.test_create_format1 = off;
 \pset format unaligned
 SET client_min_messages = warning;
 SET jit = off;

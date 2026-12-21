@@ -2,6 +2,7 @@
 -- 2-leg UNION HashAggregate when the narrow outer side has ~20k rows.
 -- Neutral names only.
 
+SET sift.test_create_format1 = off;
 SET sift.enable_agg = on;
 SET max_parallel_workers_per_gather = 0;
 

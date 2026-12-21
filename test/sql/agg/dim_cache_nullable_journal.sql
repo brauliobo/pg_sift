@@ -1,6 +1,7 @@
 -- Regression test: scope-created ctid journals on nullable leading keys must
 -- cover all rows for dim_cache: warm repeat hits Lookup Cache and DML on
 -- NULL-key rows preserves parity.
+SET sift.test_create_format1 = off;
 \set ON_ERROR_STOP on
 \pset format unaligned
 SET client_min_messages = warning;

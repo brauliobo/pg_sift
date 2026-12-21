@@ -15,6 +15,7 @@
 --      BitmapHeapScan (default) and IndexScan (enable_bitmapscan=off) B-tree probe shapes.
 --
 -- Fails today: both cases refuse Sift Aggregate on [cost] despite scan_cost (~2,529) << normal_cost (~19,781).
+SET sift.test_create_format1 = off;
 \set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 LOAD 'pg_sift';

@@ -2,6 +2,7 @@
 -- column (one broad scope and one narrow scope), scope routing attaches the
 -- most selective scope route regardless of SQL clause order.
 
+SET sift.test_create_format1 = off;
 \set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 LOAD 'pg_sift';

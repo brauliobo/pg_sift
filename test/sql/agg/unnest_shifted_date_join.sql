@@ -3,6 +3,7 @@
 -- fact WHERE bounds prove the arithmetic cannot overflow, and still raise with
 -- identical SQLSTATE when the input date is unbounded.
 
+SET sift.test_create_format1 = off;
 LOAD 'pg_sift';
 SET client_min_messages = warning;
 SET work_mem = '256MB';

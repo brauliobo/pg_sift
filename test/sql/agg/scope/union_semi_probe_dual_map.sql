@@ -1,6 +1,7 @@
 -- Direct dual-scope map expansion must not execute the broad 2-leg UNION
 -- HashAggregate subplan; narrow-driven union semi-probe handles it even when
 -- outer_expr is not in the join tlist and pair btree keys are reversed.
+SET sift.test_create_format1 = off;
 \pset format unaligned
 SET client_min_messages = warning;
 SET jit = off;

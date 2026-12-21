@@ -3,7 +3,7 @@
 -- non-lookup stored preaggs. Facts fold 32 to an entity-day so the per-fact
 -- rollups keep cells; at one fact an entity-day the rollups are left out and
 -- the matched and plain arms answer from rows with the same result.
-DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET jit = off;
 SET sift.async_maintenance = off;

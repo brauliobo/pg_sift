@@ -1,6 +1,7 @@
 -- Multi-month mid-month windows combine preagg_month (interior full months)
 -- with preagg_day (boundary days) on the single-stage map engine.
 
+SET sift.test_create_format1 = off;
 LOAD 'pg_sift';
 SET client_min_messages = warning;
 SET jit = off;

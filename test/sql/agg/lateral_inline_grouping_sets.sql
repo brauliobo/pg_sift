@@ -5,6 +5,7 @@
 -- grouping set). Verifies parity with sift off, Sift Aggregate usage,
 -- Answered From Stored Aggregates >= 1, and that raising casts still error.
 
+SET sift.test_create_format1 = off;
 LOAD 'pg_sift';
 SET client_min_messages = warning;
 SET jit = off;

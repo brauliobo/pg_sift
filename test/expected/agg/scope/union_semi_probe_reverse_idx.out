@@ -1,5 +1,6 @@
 -- Regression test for Sift Scope Union Semi-Probe reverse index selection
 -- and via-leg predicate enforcement.
+SET sift.test_create_format1 = off;
 \pset format unaligned
 SET client_min_messages = warning;
 SET jit = off;

@@ -1,5 +1,6 @@
 -- Regression test for Sift Scope Union Semi-Probe targetlist, projection,
 -- and residual join qualification handling.
+SET sift.test_create_format1 = off;
 \pset format unaligned
 SET client_min_messages = warning;
 SET work_mem = '256MB';
