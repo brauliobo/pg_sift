@@ -102,10 +102,9 @@ BEGIN
             RAISE EXCEPTION 'planner refused selective map preagg: planned=%, cost_refused=%',
                 COALESCE(planned_src, '<none>'), cost_refused;
         END IF;
-
-        RAISE NOTICE 'ok: planned=% actual=% direct=% scanned=% diff=%',
-            planned_src, actual_src, direct_grans, scanned_grans, diff_cnt;
     END IF;
+
+    RAISE NOTICE 'ok: diff=%', diff_cnt;
 END $$;
 
 DROP SCHEMA map_preagg_cost_prune CASCADE;

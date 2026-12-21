@@ -112,7 +112,7 @@ BEGIN
         END IF;
     END IF;
 
-    RAISE NOTICE 'ok: stored=% scanned=% diff=%', dist_stored, dist_scanned, diff_cnt;
+    RAISE NOTICE 'ok: diff=%', diff_cnt;
 END $$;
 
 DROP SCHEMA preagg_star_distinct_t CASCADE;

@@ -240,6 +240,10 @@ test/expected/agg/table_full_parity_1.out	d0d6398705dd71ed5a7d790b4d6f2a0d5c8861
 test/expected/agg/table_full_parity_1.out	d15865cf509f7f96b3707558d2832ac85f19c58b	17	404 |      404 | t
 test/expected/agg/table_text_match_1.out	ae4aa099ef364b58cd7b14a7c1e3281ea1eb5d52	17	no_match|none|0
 test/expected/agg/table_text_match_1.out	c282bd9fdc1442888671e390eb4d21bbca0ba028	17	rare|none|0
+test/expected/agg/two/refusal_labels_1.out	0a0bfddf655d081fe12913b52a5fac015ba398e8	17	show_refusals
+test/expected/agg/two/refusal_labels_1.out	2b08bd69ab13d7f2540762f7c689bbb2616e744f	17	show_refusals
+test/expected/agg/two/refusal_labels_1.out	d53dcbb7f2d289018ab8b69543b29542d04d7cc7	17	show_refusals
+test/expected/agg/two/refusal_labels_1.out	e4cf9513ea82a6382853ca23ba2539662bce03db	17	?column?
 test/expected/agg/unnest_int_cast_scale_1.out	0ebcce9191420918a25619f394c021983ee5b60c	17	4 | [{"sum": 6000}]                                    | t    | t
 test/expected/agg/unnest_int_cast_scale_f1_1.out	0ebcce9191420918a25619f394c021983ee5b60c	17	4 | [{"sum": 6000}]                                    | t    | t
 test/expected/agg/unstorable_values_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t

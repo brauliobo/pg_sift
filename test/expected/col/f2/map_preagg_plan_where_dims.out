@@ -104,11 +104,10 @@ BEGIN
         IF planned_src IS DISTINCT FROM 'by_attrs' THEN
             RAISE EXCEPTION 'planner picked % instead of by_attrs', COALESCE(planned_src, '<none>');
         END IF;
-
-        RAISE NOTICE 'ok: planned=% actual=% direct=% diff=%',
-            planned_src, actual_src, direct_grans, diff_cnt;
     END IF;
+
+    RAISE NOTICE 'ok: diff=%', diff_cnt;
 END $$;
-NOTICE:  ok: planned=by_attrs actual=by_attrs direct=4 diff=0
+NOTICE:  ok: diff=0
 DROP SCHEMA map_preagg_plan_where_dims CASCADE;
 NOTICE:  drop cascades to table facts

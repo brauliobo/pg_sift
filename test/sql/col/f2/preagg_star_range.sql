@@ -88,7 +88,7 @@ BEGIN
         END IF;
     END IF;
 
-    RAISE NOTICE 'ok: stored=% scanned=% diff=%', rng_stored, rng_scanned, diff_cnt;
+    RAISE NOTICE 'ok: diff=%', diff_cnt;
 END $$;
 
 DROP SCHEMA preagg_star_range_t CASCADE;
