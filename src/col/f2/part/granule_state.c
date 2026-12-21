@@ -180,6 +180,8 @@ sift_granule_state_read(Relation rel, const SiftPart *part)
 	uint64		len = 0;
 	SiftGranuleStateSec *sec;
 
+	bool		legacy = false;
+
 	if (part == NULL)
 		return NULL;
 	sift_phase_visit(sift_resource_id(col_granule_refresh, read_visits, count));
@@ -192,19 +194,31 @@ sift_granule_state_read(Relation rel, const SiftPart *part)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule state section is invalid.");
 	if (sec->hdr.version == SIFT_GRANULE_STATE_VERSION_LEGACY)
 	{
-		const uint64 legacy_entry_size = 48;
+		const uint64 legacy_entry_size = offsetof(SiftGranuleState, col_off);
+		SiftGranuleStateSec *out;
 
 		if (sec->hdr.col_count != 0 ||
 			(len - sizeof(SiftGranuleStateHeader)) / legacy_entry_size != sec->hdr.count ||
-			(len - sizeof(SiftGranuleStateHeader)) % legacy_entry_size != 0)
+			(len - sizeof(SiftGranuleStateHeader)) % legacy_entry_size != 0 ||
+			(uint64) sec->hdr.count > (MaxAllocSize - sizeof(SiftGranuleStateHeader)) / sizeof(SiftGranuleState))
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule state section is invalid.");
+		out = palloc(sizeof(SiftGranuleStateHeader) + (Size) sec->hdr.count * sizeof(SiftGranuleState));
+		out->hdr = sec->hdr;
+		out->hdr.version = SIFT_GRANULE_STATE_VERSION;
+		for (uint32 i = 0; i < sec->hdr.count; i++)
+		{
+			memcpy(&out->entries[i], (const char *) sec->entries + (Size) i * legacy_entry_size, legacy_entry_size);
+			out->entries[i].col_off = 0;
+			out->entries[i].col_count = 0;
+		}
 		pfree(sec);
-		return NULL;
+		sec = out;
+		legacy = true;
 	}
-	if (sec->hdr.version != SIFT_GRANULE_STATE_VERSION ||
-		(len - sizeof(SiftGranuleStateHeader)) < (uint64) sec->hdr.count * sizeof(SiftGranuleState) ||
-		(len - sizeof(SiftGranuleStateHeader) - (uint64) sec->hdr.count * sizeof(SiftGranuleState)) !=
-		(uint64) sec->hdr.col_count * sizeof(SiftGranuleColDigest))
+	else if (sec->hdr.version != SIFT_GRANULE_STATE_VERSION ||
+			 (len - sizeof(SiftGranuleStateHeader)) < (uint64) sec->hdr.count * sizeof(SiftGranuleState) ||
+			 (len - sizeof(SiftGranuleStateHeader) - (uint64) sec->hdr.count * sizeof(SiftGranuleState)) !=
+			 (uint64) sec->hdr.col_count * sizeof(SiftGranuleColDigest))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule state section is invalid.");
 	for (uint32 i = 0; i < sec->hdr.count; i++)
 	{
@@ -212,6 +226,8 @@ sift_granule_state_read(Relation rel, const SiftPart *part)
 			(i > 0 && sec->entries[i].slot <= sec->entries[i - 1].slot) ||
 			(uint64) sec->entries[i].col_off + sec->entries[i].col_count > sec->hdr.col_count)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule state section entries are invalid.");
+		if (legacy)
+			sec->entries[i].flags &= ~SIFT_GSTATE_EXACT_DIGEST;
 	}
 	return sec;
 }
