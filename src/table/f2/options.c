@@ -328,6 +328,9 @@ sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx)
 	if (terr != NULL)
 		store->epoch_kind = SIFT_EPOCH_NONE;
 	sift_tbl_f2_define_leaves(rel, store);
+	if (store->time_unit[0] != 0 && store->epoch_kind == SIFT_EPOCH_NONE &&
+		(store->opts.time_slice == NULL || store->opts.time_slice[0] == '\0'))
+		store->epoch_kind = SIFT_EPOCH_DAY;
 }
 
 /* ---- key_order ---- */
