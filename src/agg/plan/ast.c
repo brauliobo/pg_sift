@@ -222,7 +222,7 @@ sift_agg_collect_union_arms(const Query *setop_query, const Node *node,
 	if (!IsA(node, SetOperationStmt))
 		return false;
 	{
-		const SetOperationStmt *op = castNode(SetOperationStmt, node);
+		const SetOperationStmt *op = (const SetOperationStmt *) node;
 
 		return op->op == SETOP_UNION && op->all == want_all &&
 			sift_agg_collect_union_arms(setop_query, op->larg, want_all,
