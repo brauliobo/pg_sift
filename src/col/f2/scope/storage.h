@@ -50,6 +50,7 @@ extern SiftScopeRefreshResult sift_scope_storage_refresh(const SiftScopeStorage 
 extern Relation sift_scope_am_owner(const SiftScopeStorage *storage);
 extern void sift_scope_am_options(Relation index, SiftScopeOptions *options);
 extern bool sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref);
+extern bool sift_scope_am_stamps(Relation summary, SiftConnStamp *stamps, int max_stamps);
 extern bool sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta);
 extern bool sift_scope_am_links_base_rows(Relation index);
 extern double sift_scope_am_stored_share(Relation base, Relation summary);

@@ -283,6 +283,39 @@ sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref)
 }
 
 bool
+sift_scope_am_stamps(Relation summary, SiftConnStamp *stamps, int max_stamps)
+{
+	SiftColMetaPageData col_meta;
+	SiftDerivedLinkHeader header;
+	SiftDerivedRecord root;
+	SiftManifestScopeRef ref;
+	SiftScopeMeta meta;
+	bool		ok = false;
+
+	sift_horizon_vacuum_read_begin(summary);
+	PG_TRY();
+	{
+		col_meta = sift_col_meta_read(summary);
+		if (cached_scope_root(summary, &col_meta, &header, &root) &&
+			header.derived_state == SIFT_DERIVED_READY)
+		{
+			ref = summary_ref(&root);
+			sift_f2_scope_open_ref(summary, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+			for (int j = 0; j < max_stamps; j++)
+				memcpy(&stamps[j], meta.hdr.stamps[j].raw, sizeof(SiftConnStamp));
+			sift_scope_meta_close(&meta);
+			ok = true;
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(summary);
+	}
+	PG_END_TRY();
+	return ok;
+}
+
+bool
 sift_scope_am_delta_only(Relation base, Relation index, const SiftDerivedLedger *ledger, const SiftPlanSnapshot *plan)
 {
 	SiftScopeMeta meta;

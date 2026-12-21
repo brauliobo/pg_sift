@@ -19,6 +19,9 @@
 
 #include "col/am.h"
 #include "col/f1/maint/int.h"
+#include "col/f2/scope/storage.h"
+#include "col/scope/scope.h"
+#include "core/catalog.h"
 #include "core/f1/tomb/tomb.h"
 #include "core/f1/tomb/dv.h"
 #include "core/cachebudget.h"
@@ -26,6 +29,7 @@
 #include "core/dispatch.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
+#include "core/meta_peek.h"
 
 typedef struct LogEnt
 {
@@ -541,16 +545,188 @@ log_changes(SiftTombLog *log, DropArg *d)
 	}
 }
 
+/*
+ * Compute the safe trim horizon for a Format 1 journal index: the oldest
+ * committed stamp not yet absorbed by all dependent scope indexes, bounded
+ * by the oldest non-removable xid (frozen). Falls back to the wraparound
+ * age limit when no scope consumer exists, when connected children exist,
+ * or when any dependent scope consumer is unfilled.
+ */
+static TransactionId
+journal_consumer_horizon(Relation index, const SiftTombLog *log, TransactionId frozen)
+{
+	TransactionId fallback = ReadNextTransactionId() - (1U << 30);
+	Oid			idxoid = RelationGetRelid(index);
+	List	   *users;
+	TransactionId min_xmin = InvalidTransactionId;
+	bool		found = false;
+
+	if (!log->keys_cover || log->keys.lineage == 0)
+		return fallback;
+	users = sift_scope_users(idxoid);
+	if (users == NIL)
+		return fallback;
+	{
+		List	   *children = sift_conn_children(idxoid);
+
+		foreach_oid(child, children)
+		{
+			if (!list_member_oid(users, child))
+			{
+				list_free(children);
+				list_free(users);
+				return fallback;
+			}
+		}
+		list_free(children);
+	}
+	foreach_oid(user_oid, users)
+	{
+		Relation	user = index_open(user_oid, AccessShareLock);
+		SiftScopeSpecs *specs = sift_scope_specs(user);
+
+		if (specs == NULL)
+		{
+			index_close(user, AccessShareLock);
+			list_free(users);
+			return fallback;
+		}
+		if (user->rd_rel->relam == sift_catalog()->scope_am)
+		{
+			SiftConnStamp stamps[SIFT_SCOPE_JOURNALS] = {0};
+			int			nj = sift_scope_njournals(specs->s[0]);
+
+			if (!sift_scope_am_stamps(user, stamps, nj))
+			{
+				index_close(user, AccessShareLock);
+				list_free(users);
+				return fallback;
+			}
+			for (int j = 0; j < nj; j++)
+			{
+				if (stamps[j].lineage == log->keys.lineage)
+				{
+					if (!TransactionIdIsNormal(stamps[j].xmin))
+					{
+						index_close(user, AccessShareLock);
+						list_free(users);
+						return fallback;
+					}
+					if (!found || TransactionIdPrecedes(stamps[j].xmin, min_xmin))
+					{
+						min_xmin = stamps[j].xmin;
+						found = true;
+					}
+				}
+				else if (stamps[j].lineage == 0)
+				{
+					index_close(user, AccessShareLock);
+					list_free(users);
+					return fallback;
+				}
+			}
+		}
+		else if (sift_col_is_index(user) && sift_meta_resolve_major(user) == 1)
+		{
+			SiftDirSnapshot *dir = sift_dir_read(user);
+
+			for (int s = 0; s < specs->n; s++)
+			{
+				SiftConnStamp floor[SIFT_SCOPE_JOURNALS];
+				int			nj = sift_scope_njournals(specs->s[s]);
+
+				sift_scope_floor_get(&dir->meta, s, floor);
+				for (int j = 0; j < nj; j++)
+				{
+					if (floor[j].lineage == log->keys.lineage)
+					{
+						if (!TransactionIdIsNormal(floor[j].xmin))
+						{
+							index_close(user, AccessShareLock);
+							list_free(users);
+							return fallback;
+						}
+						if (!found || TransactionIdPrecedes(floor[j].xmin, min_xmin))
+						{
+							min_xmin = floor[j].xmin;
+							found = true;
+						}
+					}
+					else if (floor[j].lineage == 0)
+					{
+						index_close(user, AccessShareLock);
+						list_free(users);
+						return fallback;
+					}
+				}
+			}
+		}
+		else if (sift_col_is_index(user) && sift_meta_resolve_major(user) == SIFT_FORMAT2_MAJOR)
+		{
+			SiftScopeStorage storage = {.base = user,.summaries = user};
+
+			for (int s = 0; s < specs->n; s++)
+			{
+				SiftScopeMeta meta;
+				int			nj = sift_scope_njournals(specs->s[s]);
+
+				if (!sift_scope_storage_open(&storage, s, &meta, SIFT_SMETA_OPEN_LAZY_TOPK))
+				{
+					index_close(user, AccessShareLock);
+					list_free(users);
+					return fallback;
+				}
+				for (int j = 0; j < nj; j++)
+				{
+					SiftConnStamp st;
+
+					memcpy(&st, meta.hdr.stamps[j].raw, sizeof(SiftConnStamp));
+					if (st.lineage == log->keys.lineage)
+					{
+						if (!TransactionIdIsNormal(st.xmin))
+						{
+							sift_scope_meta_close(&meta);
+							index_close(user, AccessShareLock);
+							list_free(users);
+							return fallback;
+						}
+						if (!found || TransactionIdPrecedes(st.xmin, min_xmin))
+						{
+							min_xmin = st.xmin;
+							found = true;
+						}
+					}
+					else if (st.lineage == 0)
+					{
+						sift_scope_meta_close(&meta);
+						index_close(user, AccessShareLock);
+						list_free(users);
+						return fallback;
+					}
+				}
+				sift_scope_meta_close(&meta);
+			}
+		}
+		index_close(user, AccessShareLock);
+	}
+	list_free(users);
+	if (!found)
+		return fallback;
+	return TransactionIdPrecedes(frozen, min_xmin) ? frozen : min_xmin;
+}
+
 static void
 log_vacuum(Relation index, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats)
 {
 	SiftTombLog *log = sift_col_log(index);
-	DropArg		d = {.cb = cb,.state = cb_state,.frozen = GetOldestNonRemovableTransactionId(NULL),.aged = ReadNextTransactionId() - (1U << 30)};
+	TransactionId frozen = GetOldestNonRemovableTransactionId(NULL);
+	DropArg		d;
 	SiftTombChan chan;
 	uint64		cleared;
 
 	if (log == NULL)
 		return;
+	d = (DropArg) {.cb = cb,.state = cb_state,.frozen = frozen,.aged = journal_consumer_horizon(index, log, frozen)};
 	trim_journal(index, log, d.aged);
 	/* the records of transactions older than every snapshot are cleared from the units before anything is dropped, as the marks are: a reader that took the log and then the liveness sees the record or the clear bit */
 	cleared = sift_col_dv_fold(index, log, d.frozen);
