@@ -923,6 +923,15 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 				return w.cost;
 			}
 		}
+		if (!map_cov.cal_aligned)
+		{
+			w.cost.cube_ordinal = w.cand.cube_ordinal = matched_cube;
+			w.cost.linked_ratio = w.cand.linked_ratio = linked_ratio;
+			w.cost.coverage = w.cand.coverage = 0.0;
+			w.cost.cube = matched_cube;
+			w.cost.cost_veto = true;
+			return w.cost;
+		}
 		price_matched_cube(index, facts, definition, w.scaled, spec, groups, rows, selectivity, can_prune, false, matched_cube, 0.0, &w.cand, &w.cost);
 		w.cost.coverage = w.cand.coverage = cov_frac;
 	}
