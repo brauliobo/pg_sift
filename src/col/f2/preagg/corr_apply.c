@@ -100,12 +100,23 @@ corr_decode_dim(const SiftPreaggCubeDesc *cd, int d,
 		*key_out = 0;
 		return true;
 	}
-	if (cd->dim_kind[d] == SIFT_PDIM_INT64)
+	const SiftPreaggDimKind dk = cd->dim_kind[d];
+
+	if (dk == SIFT_PDIM_INT64)
 	{
 		*key_out = v->val;
 		return true;
 	}
-	if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
+	if (dk == SIFT_PDIM_MONTH)
+	{
+		if (v->val < SIFT_PAG_MONTH_DAY_MIN || v->val > SIFT_PAG_MONTH_DAY_MAX)
+			return false;
+		*key_out = sift_pag_date_month((int32) v->val);
+		return true;
+	}
+	if (sift_preagg_trunc_stride(dk) != 0)
+		return sift_preagg_trunc_value(dk, v->val, key_out);
+	if (dk == SIFT_PDIM_DICT32)
 	{
 		uint32		code = 0;
 		uint16		leaf = cd->dim_leaf[d];
@@ -449,6 +460,30 @@ apply_one_row_cell(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts
 }
 
 static bool
+corr_leaf_is_child(const SiftCorrVal *vals, uint16 nvals, uint16 leaf)
+{
+	for (uint16 i = 0; i < nvals; i++)
+		if (vals[i].leaf == leaf && (vals[i].isnull & SIFT_CORR_VAL_CHILD) != 0)
+			return true;
+	return false;
+}
+
+static bool
+corr_cube_has_child(const SiftPreaggCubeDesc *cd, const SiftCorrVal *vals, uint16 nvals)
+{
+	for (int d = 0; d < cd->ndims; d++)
+		if (corr_leaf_is_child(vals, nvals, cd->dim_leaf[d]))
+			return true;
+	for (int m = 0; m < cd->nmeasures; m++)
+		if (corr_leaf_is_child(vals, nvals, cd->meas_leaf[m]))
+			return true;
+	for (int d = 0; d < cd->ndistinct; d++)
+		if (corr_leaf_is_child(vals, nvals, cd->dist_leaf[d]))
+			return true;
+	return false;
+}
+
+static bool
 apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
 			  CorrCellBuf *cb, const SiftTransformCorrection *c,
 			  const uint8 *payload, uint32 payload_bytes)
@@ -466,7 +501,7 @@ apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int
 	vals = (const SiftCorrVal *) (payload + c->payload_off + sizeof(hdr));
 	strs = (const char *) (payload + c->payload_off + sizeof(hdr) + (uint64) hdr.nvals * sizeof(SiftCorrVal));
 
-	if (cd->flags & SIFT_PCUBE_ELEMENTS)
+	if ((cd->flags & SIFT_PCUBE_ELEMENTS) && corr_cube_has_child(cd, vals, hdr.nvals))
 	{
 		uint32		nelem = 0;
 
@@ -600,20 +635,26 @@ apply_corr_granule(Relation index, const SiftPreaggPart *pp, int k, uint32 g,
 		cb.cells = palloc((Size) gran.ncells * csize);
 		memcpy(cb.cells, gran.cells, (Size) gran.ncells * csize);
 	}
-	for (uint32 ci = 0; ci < corrs->ncorrs; ci++)
+	/* Apply adds before retractions so an updated extreme (new >= old max or new <= old min) keeps a known bound. */
+	for (int pass = 0; pass < 2 && ok; pass++)
 	{
-		const SiftTransformCorrection *c = &corrs->corrs[ci];
+		const uint8 want = (pass == 0) ? SIFT_XFORM_CORR_PREAGG_ADD : SIFT_XFORM_CORR_PREAGG_SUB;
 
-		if (c->kind != SIFT_XFORM_CORR_PREAGG_SUB && c->kind != SIFT_XFORM_CORR_PREAGG_ADD)
-			continue;
-		int			m = corr_match_any_filter(c, filters, nfilters, g, by_granule);
-
-		if (m == 0)
-			continue;
-		if (m < 0 || !apply_one_row(cd, dicts, ncols, &cb, c, corrs->payload, corrs->payload_bytes))
+		for (uint32 ci = 0; ci < corrs->ncorrs; ci++)
 		{
-			ok = false;
-			break;
+			const SiftTransformCorrection *c = &corrs->corrs[ci];
+
+			if (c->kind != want)
+				continue;
+			int			m = corr_match_any_filter(c, filters, nfilters, g, by_granule);
+
+			if (m == 0)
+				continue;
+			if (m < 0 || !apply_one_row(cd, dicts, ncols, &cb, c, corrs->payload, corrs->payload_bytes))
+			{
+				ok = false;
+				break;
+			}
 		}
 	}
 	if (ok)
@@ -700,10 +741,13 @@ sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
 		cd[k] = pp->cube[k];
 		first_ptrs[k] = first_data + (Size) k * (ngranules + 1);
 		if (cd[k].nsketches != 0 ||
-			(cd[k].flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)))
+			(cd[k].flags & SIFT_PCUBE_PER_FACT))
 			goto cleanup;
 		for (int d = 0; d < cd[k].ndims; d++)
-			if (cd[k].dim_kind[d] != SIFT_PDIM_INT64 && cd[k].dim_kind[d] != SIFT_PDIM_DICT32)
+			if (cd[k].dim_kind[d] != SIFT_PDIM_INT64 &&
+				cd[k].dim_kind[d] != SIFT_PDIM_DICT32 &&
+				cd[k].dim_kind[d] != SIFT_PDIM_MONTH &&
+				sift_preagg_trunc_stride(cd[k].dim_kind[d]) == 0)
 				goto cleanup;
 		for (int m = 0; m < cd[k].nmeasures; m++)
 			if (cd[k].meas_kind[m] != SIFT_PMEAS_INT64 &&
