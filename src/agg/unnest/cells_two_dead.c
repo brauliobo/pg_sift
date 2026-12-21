@@ -40,9 +40,9 @@ is_mapped_pres_rcol(const SiftAggExt *x, int rcol)
 static const Node *
 strip_bool_is_true(const Node *n)
 {
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	while (n != NULL && IsA(n, BooleanTest) && ((const BooleanTest *) n)->booltesttype == IS_TRUE)
-		n = sift_agg_cells_strip_relabel((const Node *) ((const BooleanTest *) n)->arg);
+		n = sift_strip_relabel_const((const Node *) ((const BooleanTest *) n)->arg);
 	return n;
 }
 
@@ -104,7 +104,7 @@ expr_false_when_mapped(const Node *n, const SiftAggExt *x, int *mapped_rcol_io, 
 static const SiftAggCol *
 direct_col(const SiftAggExt *x, const Node *expr)
 {
-	const Var *v = (const Var *) sift_agg_cells_strip_relabel(expr);
+	const Var *v = (const Var *) sift_strip_relabel_const(expr);
 
 	if (v == NULL || !IsA(v, Var) || v->varno != SIFT_AGG_PGX_RELID || v->varlevelsup != 0 ||
 		v->varattno < 1 || v->varattno > x->nrcol || x->rcol[v->varattno - 1].derive != 0)
@@ -115,13 +115,13 @@ direct_col(const SiftAggExt *x, const Node *expr)
 static const Node *
 gated_key(const Node *expr, const SiftAggExt *x, int *mapped_rcol, bool exact)
 {
-	const CaseExpr *ce = (const CaseExpr *) sift_agg_cells_strip_relabel(expr);
+	const CaseExpr *ce = (const CaseExpr *) sift_strip_relabel_const(expr);
 	const Const *def;
 	const CaseWhen *w;
 
 	if (ce == NULL || !IsA(ce, CaseExpr) || ce->arg != NULL || list_length(ce->args) != 1)
 		return NULL;
-	def = (const Const *) sift_agg_cells_strip_relabel((const Node *) ce->defresult);
+	def = (const Const *) sift_strip_relabel_const((const Node *) ce->defresult);
 	if (def == NULL || !IsA(def, Const) || !def->constisnull)
 		return NULL;
 	w = linitial_node(CaseWhen, ce->args);
@@ -294,7 +294,7 @@ sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftT
 static const SiftAggCol *
 mapped_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, const Node **other, bool exact)
 {
-	const CaseExpr *ce = (const CaseExpr *) sift_agg_cells_strip_relabel(expr);
+	const CaseExpr *ce = (const CaseExpr *) sift_strip_relabel_const(expr);
 	const CaseWhen *w;
 	const SiftAggCol *col;
 	const Node *branch;
@@ -333,7 +333,7 @@ sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *e
 static const Node *
 resid_arg(const Node *q)
 {
-	q = sift_agg_cells_strip_relabel(q);
+	q = sift_strip_relabel_const(q);
 	if (IsA(q, NullTest) && !((const NullTest *) q)->argisrow &&
 		(((const NullTest *) q)->nulltesttype == IS_NOT_NULL ||
 		 ((const NullTest *) q)->nulltesttype == IS_NULL))
@@ -444,7 +444,7 @@ sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, SiftTwoExtPlan 
 {
 	foreach_ptr(Node, original, x->resid)
 	{
-		const Node *q = sift_agg_cells_strip_relabel(original);
+		const Node *q = sift_strip_relabel_const(original);
 		const Node *arg = resid_arg(q);
 		int slot = -1;
 
@@ -491,7 +491,7 @@ static const Var *
 target_var(const Plan *plan, AttrNumber slot)
 {
 	const TargetEntry *te = get_tle_by_resno(plan->targetlist, slot);
-	const Node *expr = te != NULL ? sift_agg_cells_strip_relabel((const Node *) te->expr) : NULL;
+	const Node *expr = te != NULL ? sift_strip_relabel_const((const Node *) te->expr) : NULL;
 
 	return expr != NULL && IsA(expr, Var) ? (const Var *) expr : NULL;
 }
@@ -524,7 +524,7 @@ lookup_var(PlanState *ps, const PlanState *target, AttrNumber slot)
 	{
 		const IndexOnlyScan *ios = (const IndexOnlyScan *) target->plan;
 		const TargetEntry *te = get_tle_by_resno(ios->indextlist, v->varattno);
-		const Node *expr = te != NULL ? sift_agg_cells_strip_relabel((const Node *) te->expr) : NULL;
+		const Node *expr = te != NULL ? sift_strip_relabel_const((const Node *) te->expr) : NULL;
 
 		v = expr != NULL && IsA(expr, Var) ? (const Var *) expr : NULL;
 	}
@@ -561,7 +561,7 @@ collect_static_qual(SiftTwoDeadLookupPlan *out, Node *qual, Index rti)
 static const NestLoopParam *
 key_param(const NestLoop *loop, const Node *expr)
 {
-	const Param *param = (const Param *) sift_agg_cells_strip_relabel(expr);
+	const Param *param = (const Param *) sift_strip_relabel_const(expr);
 
 	if (loop == NULL || param == NULL || !IsA(param, Param) || param->paramkind != PARAM_EXEC)
 		return NULL;
@@ -581,7 +581,7 @@ collect_key_qual(SiftTwoDeadLookupPlan *out, PlanState *root, PlanState *join, c
 		return false;
 	for (int side = 0; side < 2; side++)
 	{
-		const Var *v = (const Var *) sift_agg_cells_strip_relabel(list_nth(op->args, side));
+		const Var *v = (const Var *) sift_strip_relabel_const(list_nth(op->args, side));
 		const NestLoopParam *param = key_param(loop, list_nth(op->args, 1 - side));
 
 		if (param == NULL || v == NULL || !IsA(v, Var) || v->varno != rti || v->varattno <= 0 ||
@@ -797,16 +797,16 @@ jexpr_build_obj_rcol(const SiftAggExt *x, const Node *n)
 	const Node *k, *v;
 	const Var *var;
 
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n == NULL || !IsA(n, FuncExpr))
 		return -1;
 	f = (const FuncExpr *) n;
 	if (f->funcid != F_JSONB_BUILD_OBJECT_ANY || f->funcvariadic || list_length(f->args) != 2)
 		return -1;
-	k = sift_agg_cells_strip_relabel((const Node *) linitial(f->args));
+	k = sift_strip_relabel_const((const Node *) linitial(f->args));
 	if (k == NULL || !IsA(k, Const) || ((const Const *) k)->constisnull)
 		return -1;
-	v = sift_agg_cells_strip_relabel((const Node *) lsecond(f->args));
+	v = sift_strip_relabel_const((const Node *) lsecond(f->args));
 	if (v == NULL || !IsA(v, Var))
 		return -1;
 	var = (const Var *) v;
@@ -818,7 +818,7 @@ jexpr_build_obj_rcol(const SiftAggExt *x, const Node *n)
 static bool
 is_null_const(const Node *n)
 {
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	return n != NULL && IsA(n, Const) && ((const Const *) n)->constisnull;
 }
 
@@ -831,7 +831,7 @@ sift_two_jexpr_injective_dim_pay(const SiftAggExt *x, int jslot, uint32 lookup_d
 
 	if (x == NULL || jslot < 0 || jslot >= list_length(x->jexpr))
 		return false;
-	expr = sift_agg_cells_strip_relabel((const Node *) list_nth(x->jexpr, jslot));
+	expr = sift_strip_relabel_const((const Node *) list_nth(x->jexpr, jslot));
 	if (expr == NULL)
 		return false;
 	if (IsA(expr, CaseExpr))
@@ -846,11 +846,11 @@ sift_two_jexpr_injective_dim_pay(const SiftAggExt *x, int jslot, uint32 lookup_d
 		if (c->arg != NULL || list_length(c->args) != 1)
 			return false;
 		w = linitial_node(CaseWhen, c->args);
-		cond = sift_agg_cells_strip_relabel((const Node *) w->expr);
+		cond = sift_strip_relabel_const((const Node *) w->expr);
 		if (cond == NULL || !IsA(cond, NullTest) || ((const NullTest *) cond)->argisrow)
 			return false;
 		nt = (const NullTest *) cond;
-		arg = sift_agg_cells_strip_relabel((const Node *) nt->arg);
+		arg = sift_strip_relabel_const((const Node *) nt->arg);
 		if (arg == NULL || !IsA(arg, Var))
 			return false;
 		var = (const Var *) arg;

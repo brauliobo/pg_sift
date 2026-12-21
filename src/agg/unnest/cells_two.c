@@ -34,7 +34,7 @@ two_const_double(const Node *n, double *out)
 	const Const *c;
 	double		v;
 
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n == NULL || !IsA(n, Const))
 		return false;
 	c = (const Const *) n;
@@ -64,7 +64,7 @@ two_const_double(const Node *n, double *out)
 static const Node *
 unwrap_num_cast(const Node *n)
 {
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	while (n != NULL && IsA(n, FuncExpr))
 	{
 		const FuncExpr *fe = (const FuncExpr *) n;
@@ -73,7 +73,7 @@ unwrap_num_cast(const Node *n)
 
 		if (fe->funcformat != COERCE_IMPLICIT_CAST || list_length(fe->args) != 1)
 			break;
-		arg = sift_agg_cells_strip_relabel((const Node *) linitial(fe->args));
+		arg = sift_strip_relabel_const((const Node *) linitial(fe->args));
 		atyp = exprType(arg);
 		if (atyp != INT2OID && atyp != INT4OID && atyp != INT8OID && atyp != FLOAT4OID && atyp != FLOAT8OID)
 			break;
@@ -89,7 +89,7 @@ resolve_const(const Node *n, const List *sub_tlist, const List *inner_tlist, con
 	const TargetEntry *te;
 	const Node *e;
 
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n == NULL)
 		return false;
 	if (IsA(n, Const))
@@ -104,7 +104,7 @@ resolve_const(const Node *n, const List *sub_tlist, const List *inner_tlist, con
 		te = get_tle_by_resno((List *) sub_tlist, v->varattno);
 		if (te == NULL)
 			return false;
-		e = sift_agg_cells_strip_relabel((const Node *) te->expr);
+		e = sift_strip_relabel_const((const Node *) te->expr);
 		if (e != NULL && IsA(e, Const))
 			return (*const_out = (const Const *) e), true;
 		if (e == NULL || !IsA(e, Var) || ((const Var *) e)->varattno < 1)
@@ -114,7 +114,7 @@ resolve_const(const Node *n, const List *sub_tlist, const List *inner_tlist, con
 	te = get_tle_by_resno((List *) inner_tlist, v->varattno);
 	if (te == NULL)
 		return false;
-	e = sift_agg_cells_strip_relabel((const Node *) te->expr);
+	e = sift_strip_relabel_const((const Node *) te->expr);
 	return e != NULL && IsA(e, Const) ? (*const_out = (const Const *) e, true) : false;
 }
 
@@ -158,11 +158,11 @@ two_elem_where_cols(const List *elem_where, uint64 *other_cols, uint64 *notnull_
 	*notnull_cols = 0;
 	foreach_ptr(Node, q, elem_where)
 	{
-		const Node *s = sift_agg_cells_strip_relabel(q);
+		const Node *s = sift_strip_relabel_const(q);
 
 		if (s != NULL && IsA(s, NullTest) && !((const NullTest *) s)->argisrow && ((const NullTest *) s)->nulltesttype == IS_NOT_NULL)
 		{
-			const Node *arg = sift_agg_cells_strip_relabel((const Node *) ((const NullTest *) s)->arg);
+			const Node *arg = sift_strip_relabel_const((const Node *) ((const NullTest *) s)->arg);
 
 			if (arg != NULL && IsA(arg, Var) && ((const Var *) arg)->varno == INDEX_VAR &&
 				((const Var *) arg)->varattno >= SIFT_AGG_ELEM_VATT && ((const Var *) arg)->varattno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS)
@@ -213,7 +213,7 @@ resolve_sub_var(const Node *n, const List *sub_tlist, const List *inner_tlist, c
 	const Var  *v, *v1, *v2;
 	const TargetEntry *te;
 
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n == NULL || !IsA(n, Var) || (v = (const Var *) n)->varattno < 1 || v->varno == OUTER_VAR || v->varno == INNER_VAR)
 		return false;
 	if (sub_attno != NULL)
@@ -221,14 +221,14 @@ resolve_sub_var(const Node *n, const List *sub_tlist, const List *inner_tlist, c
 	if (sub_tlist != NIL)
 	{
 		if ((te = get_tle_by_resno((List *) sub_tlist, v->varattno)) == NULL ||
-			(v1 = (const Var *) sift_agg_cells_strip_relabel((const Node *) te->expr)) == NULL ||
+			(v1 = (const Var *) sift_strip_relabel_const((const Node *) te->expr)) == NULL ||
 			!IsA(v1, Var) || v1->varattno < 1)
 			return false;
 	}
 	else
 		v1 = v;
 	if ((te = get_tle_by_resno((List *) inner_tlist, v1->varattno)) == NULL ||
-		(v2 = (const Var *) sift_agg_cells_strip_relabel((const Node *) te->expr)) == NULL ||
+		(v2 = (const Var *) sift_strip_relabel_const((const Node *) te->expr)) == NULL ||
 		!IsA(v2, Var) || v2->varno != INDEX_VAR || v2->varattno < 1)
 		return false;
 	if (v2->varattno <= inner->nkeys)
@@ -265,7 +265,7 @@ two_bin_atom(const Node *n, const List *sub_tlist, const List *inner_tlist, cons
 	const SiftAggCall *ia;
 	const Node *var_node;
 
-	if ((n = sift_agg_cells_strip_relabel(n)) == NULL)
+	if ((n = sift_strip_relabel_const(n)) == NULL)
 		return false;
 	if (IsA(n, NullTest))
 	{
@@ -316,7 +316,7 @@ two_bin_pred(const Node *pred, const List *sub_tlist, const List *inner_tlist, c
 
 	*bp = (SiftTwoBinPred) {0};
 	*map_only = false;
-	pred = sift_agg_cells_strip_relabel(pred);
+	pred = sift_strip_relabel_const(pred);
 	if (pred != NULL && IsA(pred, BoolExpr))
 	{
 		const BoolExpr *be = (const BoolExpr *) pred;
@@ -605,7 +605,7 @@ two_map_agg(const SiftAggSpec *outer, int j, const Node *expr, const List *sub_t
 
 		if (!two_bin_pred(pred, sub_tlist, inner_tlist, inner, &ia_idx, &am->map_only_bin, &am->bin))
 			return false;
-		res = sift_agg_cells_strip_relabel(res);
+		res = sift_strip_relabel_const(res);
 		if (IsA(res, Const) && !((const Const *) res)->constisnull)
 			want_nn = false;
 		else if (resolve_sub_var(res, sub_tlist, inner_tlist, inner, &is_key, &idx, &attno) &&
@@ -617,7 +617,7 @@ two_map_agg(const SiftAggSpec *outer, int j, const Node *expr, const List *sub_t
 	}
 	if (oa->kind == SAGG_COUNT)
 	{
-		expr = sift_agg_cells_strip_relabel(expr);
+		expr = sift_strip_relabel_const(expr);
 		if (IsA(expr, Const) && !((const Const *) expr)->constisnull)
 			return (am->src = STWO_AGG_FACT_COUNT), true;
 		if (!resolve_sub_var(expr, sub_tlist, inner_tlist, inner, &is_key, &idx, &attno))
@@ -754,7 +754,7 @@ two_map_key(const SiftAggSpec *outer, int key_idx, const Node *in_expr, const Si
 		return (*kp = (SiftTwoKeyPlan) {.kind = STWO_KEY_SPINE,.idx = ok->attno - 1}), true;
 	if (allow_ext && ext != NULL && !has_bin && resolve_const(in_expr, sub_tlist, inner_tlist, &const_node))
 	{
-		const Node *stripped = sift_agg_cells_strip_relabel(in_expr);
+		const Node *stripped = sift_strip_relabel_const(in_expr);
 
 		if (ext->nconsts >= lengthof(ext->consts))
 			return false;
@@ -848,10 +848,10 @@ two_map_key(const SiftAggSpec *outer, int key_idx, const Node *in_expr, const Si
 static int
 spine_key_in_outer(const SiftAggSpec *outer, const List *outer_inputs, const Node *sk)
 {
-	sk = sift_agg_cells_strip_relabel(sk);
+	sk = sift_strip_relabel_const(sk);
 	for (int i = 0; sk != NULL && i < outer->nkeys; i++)
 		if (outer->key[i].attno >= 1 && outer->key[i].attno <= list_length(outer_inputs) &&
-			equal(sk, sift_agg_cells_strip_relabel((const Node *) list_nth(outer_inputs, outer->key[i].attno - 1))))
+			equal(sk, sift_strip_relabel_const((const Node *) list_nth(outer_inputs, outer->key[i].attno - 1))))
 			return i;
 	return -1;
 }

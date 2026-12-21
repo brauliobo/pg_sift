@@ -509,11 +509,11 @@ vqual_atom_ok(const Node *atom, int *attno, Oid *vartype)
 		lhs = (const Node *) linitial(op->args);
 		rhs = (const Node *) lsecond(op->args);
 		opno = op->opno;
-		vn = sift_agg_cells_strip_relabel(lhs);
+		vn = sift_strip_relabel_const(lhs);
 		kn = rhs;
 		if (vn == NULL || !IsA(vn, Var))
 		{
-			vn = sift_agg_cells_strip_relabel(rhs);
+			vn = sift_strip_relabel_const(rhs);
 			kn = lhs;
 			opno = get_commutator(opno);
 		}
@@ -627,8 +627,8 @@ vqual_param_array_ok(const Node *clause)
 	}
 	if (ok)
 	{
-		lhs = sift_agg_cells_strip_relabel((const Node *) linitial(sa->args));
-		rhs = sift_agg_cells_strip_relabel((const Node *) lsecond(sa->args));
+		lhs = sift_strip_relabel_const((const Node *) linitial(sa->args));
+		rhs = sift_strip_relabel_const((const Node *) lsecond(sa->args));
 		ok = lhs != NULL && IsA(lhs, Var) && rhs != NULL && IsA(rhs, Param);
 	}
 	if (ok)
@@ -644,7 +644,7 @@ vqual_excl_ok(const Node *clause)
 {
 	const ScalarArrayOpExpr *sa = IsA(clause, ScalarArrayOpExpr) ? (const ScalarArrayOpExpr *) clause : NULL;
 	const Node *lhs = sa != NULL && !sa->useOr && list_length(sa->args) == 2 ?
-		sift_agg_cells_strip_relabel((const Node *) linitial(sa->args)) : NULL;
+		sift_strip_relabel_const((const Node *) linitial(sa->args)) : NULL;
 	const Var  *v = lhs != NULL && IsA(lhs, Var) ? (const Var *) lhs : NULL;
 	const Const *c = sa != NULL && v != NULL ? (const Const *) lsecond(sa->args) : NULL;
 	bool		ok = c != NULL && IsA(c, Const) && !c->constisnull &&

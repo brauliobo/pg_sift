@@ -27,7 +27,7 @@ target(const List *tlist, int attno)
 {
 	const TargetEntry *te = get_tle_by_resno(unconstify(List *, tlist), attno);
 
-	return te == NULL ? NULL : sift_agg_cells_strip_relabel((const Node *) te->expr);
+	return te == NULL ? NULL : sift_strip_relabel_const((const Node *) te->expr);
 }
 
 static bool

@@ -149,8 +149,8 @@ direct_test(TwoDirectTest *t, const Node *n, int natts)
 	else if (IsA(n, OpExpr) && list_length(((const OpExpr *) n)->args) == 2)
 	{
 		const OpExpr *test = (const OpExpr *) n;
-		const Node *left = sift_agg_cells_strip_relabel(linitial(test->args));
-		const Node *right = sift_agg_cells_strip_relabel(lsecond(test->args));
+		const Node *left = sift_strip_relabel_const(linitial(test->args));
+		const Node *right = sift_strip_relabel_const(lsecond(test->args));
 		const Node *arg = IsA(left, Const) ? left : right;
 		const Oid func = IsA(left, Const) ? get_opcode(get_commutator(test->opno)) : test->opfuncid;
 
@@ -171,7 +171,7 @@ direct_test(TwoDirectTest *t, const Node *n, int natts)
 	}
 	else
 		return false;
-	value = sift_agg_cells_strip_relabel(value);
+	value = sift_strip_relabel_const(value);
 	if (!IsA(value, Var))
 		return false;
 	const Var *v = (const Var *) value;
@@ -203,7 +203,7 @@ direct_case(TwoDirectInput *in, const CaseExpr *c, int natts)
 	}
 	else if (!direct_test(&in->test[in->ntests++], cond, natts))
 		return NULL;
-	return sift_agg_cells_strip_relabel((const Node *) when->result);
+	return sift_strip_relabel_const((const Node *) when->result);
 }
 
 static bool
@@ -248,7 +248,7 @@ sift_two_fold_direct_inputs(List *inputs, int natts)
 	foreach_ptr(Node, expr, inputs)
 	{
 		TwoDirectInput *in = &out[foreach_current_index(expr)];
-		const Node *n = sift_agg_cells_strip_relabel(expr);
+		const Node *n = sift_strip_relabel_const(expr);
 
 		if (IsA(n, CaseExpr))
 		{
@@ -280,12 +280,12 @@ sift_two_fold_direct_inputs(List *inputs, int natts)
 		if (IsA(n, CoalesceExpr))
 		{
 			const List *args = ((const CoalesceExpr *) n)->args;
-			const Node *last = list_length(args) == 2 ? sift_agg_cells_strip_relabel(lsecond(args)) : NULL;
+			const Node *last = list_length(args) == 2 ? sift_strip_relabel_const(lsecond(args)) : NULL;
 
 			if (last == NULL || !IsA(last, Const))
 				return NULL;
 			in->otherwise = (const Const *) last;
-			n = sift_agg_cells_strip_relabel(linitial(args));
+			n = sift_strip_relabel_const(linitial(args));
 		}
 		if (IsA(n, Var))
 		{

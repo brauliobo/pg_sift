@@ -11,7 +11,6 @@
 #include "agg/star/star.h"
 #include "agg/unnest/cells.h"
 
-#define sift_agg_cells_strip_relabel sift_strip_relabel_const
 
 extern int	sift_agg_cells_range_dim(const SiftAggExt *x);
 extern bool sift_agg_cells_agg_ok(const SiftAggSpec *spec, const SiftAggCall *a, bool allow_f2);

@@ -87,7 +87,7 @@ sift_agg_shift_date(int32 d0, const Interval *iv, int32 *out)
 static const FuncExpr *
 strip_func(const Node *n, Oid fnid, int nargs)
 {
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n == NULL || !IsA(n, FuncExpr))
 		return NULL;
 	const FuncExpr *f = (const FuncExpr *) n;
@@ -102,7 +102,7 @@ match_date_var(const Node *n, const SiftAggCol *cols, int ncols, SiftMonthUnit m
 	const Var  *v;
 	const SiftAggCol *dc;
 
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n == NULL || !IsA(n, Var))
 		return false;
 	v = (const Var *) n;
@@ -133,7 +133,7 @@ match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols,
 	SiftMonthUnit munit;
 	bool		tz;
 
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n == NULL || !IsA(n, FuncExpr))
 		return false;
 	date_cast = (const FuncExpr *) n;
@@ -146,7 +146,7 @@ match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols,
 	if (trunc == NULL)
 		return false;
 
-	n = sift_agg_cells_strip_relabel((const Node *) linitial(trunc->args));
+	n = sift_strip_relabel_const((const Node *) linitial(trunc->args));
 	if (n == NULL || !IsA(n, Const))
 		return false;
 	unit = (const Const *) n;
@@ -181,7 +181,7 @@ static bool
 split_shifted_month_op(const Node *expr, const Node **dt_out, const Node **iv_out,
 					   bool *int_days_out, bool *neg_days_out)
 {
-	const Node *n = sift_agg_cells_strip_relabel(expr);
+	const Node *n = sift_strip_relabel_const(expr);
 	const FuncExpr *outer_cast;
 	const OpExpr *op;
 	Oid			opfn;
@@ -219,7 +219,7 @@ split_shifted_month_op(const Node *expr, const Node **dt_out, const Node **iv_ou
 	if (outer_cast->funcid != F_DATE_TIMESTAMP || list_length(outer_cast->args) != 1)
 		return false;
 
-	n = sift_agg_cells_strip_relabel((const Node *) linitial(outer_cast->args));
+	n = sift_strip_relabel_const((const Node *) linitial(outer_cast->args));
 	if (n == NULL || !IsA(n, OpExpr))
 		return false;
 	op = (const OpExpr *) n;
@@ -261,7 +261,7 @@ match_month_expr(const Node *expr, const SiftAggCol *cols, int ncols, bool check
 	if (!match_month_trunc(dt_node, cols, ncols, munit, date_col, date_idx) &&
 		!match_date_var(dt_node, cols, ncols, SIFT_MUNIT_DAY, munit, date_col, date_idx))
 		return false;
-	iv_node = sift_agg_cells_strip_relabel(iv_node);
+	iv_node = sift_strip_relabel_const(iv_node);
 	if (int_days)
 	{
 		if (iv_node != NULL && IsA(iv_node, Const))
@@ -395,7 +395,7 @@ extract_unit_month_inv(const Node *unit_node)
 	char	   *s;
 	bool		ok;
 
-	unit_node = sift_agg_cells_strip_relabel(unit_node);
+	unit_node = sift_strip_relabel_const(unit_node);
 	if (unit_node == NULL || !IsA(unit_node, Const))
 		return false;
 	c = (const Const *) unit_node;
@@ -412,7 +412,7 @@ extract_unit_month_inv(const Node *unit_node)
 static bool
 node_is_date_var(const Node *n, int date_attno, bool allow_ts_cast)
 {
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n == NULL)
 		return false;
 	if (allow_ts_cast && IsA(n, FuncExpr))
@@ -420,7 +420,7 @@ node_is_date_var(const Node *n, int date_attno, bool allow_ts_cast)
 		const FuncExpr *f = (const FuncExpr *) n;
 
 		if ((f->funcid == F_TIMESTAMP_DATE || f->funcid == F_TIMESTAMPTZ_DATE) && list_length(f->args) == 1)
-			n = sift_agg_cells_strip_relabel((const Node *) linitial(f->args));
+			n = sift_strip_relabel_const((const Node *) linitial(f->args));
 	}
 	if (n == NULL || !IsA(n, Var))
 		return false;
@@ -445,7 +445,7 @@ month_inv_list(const List *args, const SiftAggCol *cols, int ncols, int date_att
 static bool
 month_inv_node(const Node *n, const SiftAggCol *cols, int ncols, int date_attno)
 {
-	n = sift_agg_cells_strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n == NULL || IsA(n, Const) || IsA(n, Param) || IsA(n, CaseTestExpr))
 		return true;
 	if (IsA(n, Var))
@@ -491,8 +491,8 @@ month_inv_node(const Node *n, const SiftAggCol *cols, int ncols, int date_attno)
 		if (list_length(op->args) == 2 &&
 			(opfn == F_DATE_GE || opfn == F_DATE_LT || opfn == F_DATE_LE || opfn == F_DATE_GT))
 		{
-			const Node *a = sift_agg_cells_strip_relabel((const Node *) linitial(op->args));
-			const Node *b = sift_agg_cells_strip_relabel((const Node *) lsecond(op->args));
+			const Node *a = sift_strip_relabel_const((const Node *) linitial(op->args));
+			const Node *b = sift_strip_relabel_const((const Node *) lsecond(op->args));
 			const Const *c = NULL;
 			bool		add_one = false;
 
