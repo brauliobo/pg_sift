@@ -146,6 +146,55 @@ spill_head_read(BufFile *f, SpillHead *h)
 }
 
 static void
+spill_read_from_buf(const char *buf, uint64 buf_len, uint64 *pos, void *dst, Size len)
+{
+	SIFT_INVARIANT(*pos <= buf_len && len <= buf_len - *pos, "scope summary: truncated spill snapshot");
+	memcpy(dst, buf + *pos, len);
+	*pos += len;
+}
+
+static void
+spill_head_read_buf(const char *buf, uint64 buf_len, uint64 *pos, SpillHead *h)
+{
+	uint8		len;
+	char		tmp[SPILL_HEAD_BYTES];
+	WireCur		c;
+
+	spill_read_from_buf(buf, buf_len, pos, &len, 1);
+	SIFT_INVARIANT(len <= sizeof(tmp), "scope summary: invalid spill header length");
+	spill_read_from_buf(buf, buf_len, pos, tmp, len);
+	wire_cur(&c, tmp, len);
+	h->prev.file = (int64) wire_get_var(&c) - 1;
+	h->prev.off = wire_get_var(&c);
+	h->nmonths = wire_get_var(&c);
+	h->nexcl_months = wire_get_var(&c);
+	h->raw_bytes = wire_get_var(&c);
+	h->comp_bytes = wire_get_var(&c);
+	SIFT_INVARIANT(!c.bad && c.p == c.end, "scope summary: damaged spill header");
+}
+
+/* Snapshot b->spills once sequentially when it fits within b->budget so unspill avoids random seeks. */
+static void
+spill_maybe_snapshot(SiftScopeBuild *b)
+{
+	uint64		total;
+	MemoryContext old;
+
+	if (b->spill_buf_tried || b->spills == NULL)
+		return;
+	b->spill_buf_tried = true;
+	total = b->spill_file_len;
+	if (total == 0 || total > b->budget || total > (uint64) MaxAllocSize)
+		return;
+	old = MemoryContextSwitchTo(b->run_cx);
+	b->spill_buf = palloc((Size) total);
+	SIFT_INVARIANT(BufFileSeek(b->spills, 0, 0, SEEK_SET) == 0, "scope summary: could not rewind the spill file");
+	BufFileReadExact(b->spills, b->spill_buf, (Size) total);
+	b->spill_buf_len = total;
+	MemoryContextSwitchTo(old);
+}
+
+static void
 unspill_months(SiftScopeBuild *b, KeyAcc *k)
 {
 	SpillHead	h;
@@ -153,23 +202,43 @@ unspill_months(SiftScopeBuild *b, KeyAcc *k)
 	char	   *cubes,
 			   *cube_at;
 	uint32		ntotal;
+	bool		use_buf;
+	uint64		pos = 0;
 
-	SIFT_INVARIANT(BufFileSeek(b->spills, k->spill.file, k->spill.off, SEEK_SET) == 0, "scope summary: could not seek the spill file");
-	spill_head_read(b->spills, &h);
+	spill_maybe_snapshot(b);
+	use_buf = (b->spill_buf != NULL && k->spill.file == 0);
+	if (use_buf)
+	{
+		pos = k->spill.off;
+		spill_head_read_buf(b->spill_buf, b->spill_buf_len, &pos, &h);
+	}
+	else
+	{
+		SIFT_INVARIANT(BufFileSeek(b->spills, k->spill.file, k->spill.off, SEEK_SET) == 0, "scope summary: could not seek the spill file");
+		spill_head_read(b->spills, &h);
+	}
 	SIFT_INVARIANT(h.nexcl_months == 0 || k->excl != NULL, "scope summary: spilled excl cubes without KeyExclAcc");
 	ntotal = h.nmonths + h.nexcl_months;
 	dir = palloc(sizeof(uint32) * 2 * ntotal);
 	cubes = cube_at = palloc(h.raw_bytes);
-	BufFileReadExact(b->spills, dir, sizeof(uint32) * 2 * ntotal);
+	if (use_buf)
+		spill_read_from_buf(b->spill_buf, b->spill_buf_len, &pos, dir, sizeof(uint32) * 2 * ntotal);
+	else
+		BufFileReadExact(b->spills, dir, sizeof(uint32) * 2 * ntotal);
 	if (h.comp_bytes > 0)
 	{
 		char	   *packed = palloc(h.comp_bytes);
 
-		BufFileReadExact(b->spills, packed, h.comp_bytes);
+		if (use_buf)
+			spill_read_from_buf(b->spill_buf, b->spill_buf_len, &pos, packed, h.comp_bytes);
+		else
+			BufFileReadExact(b->spills, packed, h.comp_bytes);
 		SIFT_INVARIANT(sift_colz_decompress(spill_codec(), packed, h.comp_bytes, cubes, h.raw_bytes),
 					   "scope summary: damaged spill frame");
 		pfree(packed);
 	}
+	else if (use_buf)
+		spill_read_from_buf(b->spill_buf, b->spill_buf_len, &pos, cubes, h.raw_bytes);
 	else
 		BufFileReadExact(b->spills, cubes, h.raw_bytes);
 	for (uint32 i = 0; i < h.nmonths; i++)
@@ -310,6 +379,7 @@ spill_l2_months(SiftScopeBuild *b, KeyAcc *k)
 	head_len = spill_head_write(b->spills, &h);
 	BufFileWrite(b->spills, dir, sizeof(uint32) * 2 * ntotal);
 	BufFileWrite(b->spills, body, body_len);
+	b->spill_file_len += head_len + sizeof(uint32) * 2 * ntotal + body_len;
 	k->spill_arrival = k->first_arrival;
 	if (packed != NULL)
 		pfree(packed);

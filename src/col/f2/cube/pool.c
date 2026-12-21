@@ -523,11 +523,13 @@ sift_scpool_seal(SiftScopePool *p)
 	if (s->file == NULL)
 		return;
 	sift_scope_spill_seal(s);
-	/* wbuf is freed by sift_scope_spill_seal; allow a sealed pool to cache up to two blocks of compressed bytes. */
-	if (s->prefix == NULL && s->disk_len > 0 &&
-		s->disk_len <= (uint64) s->blk * Max(s->nslots, 2) &&
-		pool_budget_charge(p, p->shared_held + s->disk_len))
+	/* wbuf is freed by sift_scope_spill_seal; cache compressed bytes when they fit the pool budget. */
+	if (s->prefix_cap < s->disk_len && s->disk_len > 0 &&
+		s->disk_len <= (uint64) s->blk * Max(s->nslots, SIFT_SCOPE_SPILL_SLOTS) &&
+		pool_budget_charge(p, p->shared_held + s->disk_len - s->prefix_cap))
 	{
+		if (s->owns_prefix && s->prefix != NULL)
+			pfree(s->prefix);
 		s->prefix = MemoryContextAlloc(s->mcxt, (Size) s->disk_len);
 		sift_scope_spill_seek(s, 0);
 		BufFileReadExact(s->file, s->prefix, (Size) s->disk_len);

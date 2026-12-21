@@ -279,6 +279,19 @@ sift_scope_spill_fetch(SiftScopeSpill *s, uint32 blk, uint32 raw)
 
 	sift_scope_spill_seek(s, s->blk_off[i]);
 	s->need_seek = true;
+	/* Cache small nslots=1 spills in compressed form to avoid BufFile thrashing. */
+	if (s->nslots == 1 && s->blks_decompressed > 0 && s->prefix_cap < s->disk_len &&
+		s->disk_len <= (uint64) 64 * 1024)
+	{
+		if (s->owns_prefix && s->prefix != NULL)
+			pfree(s->prefix);
+		s->prefix = MemoryContextAlloc(s->mcxt, (Size) s->disk_len);
+		sift_scope_spill_seek(s, 0);
+		BufFileReadExact(s->file, s->prefix, (Size) s->disk_len);
+		s->prefix_cap = s->disk_len;
+		s->owns_prefix = true;
+		sift_scope_spill_seek(s, s->blk_off[i]);
+	}
 	sift_scope_spill_read_block(s, blk, raw, s->rbuf[victim], &compressed, &capacity);
 	if (compressed != NULL)
 		pfree(compressed);

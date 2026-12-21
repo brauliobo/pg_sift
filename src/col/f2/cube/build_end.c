@@ -881,6 +881,12 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	}
 	sift_mem_delete_release(key_cx);
 	sift_scpool_close(&b->l1pool);
+	if (b->spill_buf != NULL)
+	{
+		pfree(b->spill_buf);
+		b->spill_buf = NULL;
+		b->spill_buf_len = 0;
+	}
 	sift_buffile_close(&b->spills);
 	if (b->nodes != NULL) { pfree(b->nodes); b->nodes = NULL; }
 	pfree(b->keys);

@@ -74,7 +74,20 @@ VACUUM (ANALYZE) mem1;
 
 -- Trigger a fallback rebuild under tight maintenance_work_mem with async_maintenance off.
 SET maintenance_work_mem = '128kB';
-SELECT 'maintain_status', status FROM sift.maintain('scope_a');
+DO $$
+DECLARE
+    j jsonb;
+    tr bigint;
+    tw bigint;
+BEGIN
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT status FROM sift.maintain(''scope_a'')' INTO j;
+    tr := (j->0->'Plan'->>'Temp Read Blocks')::bigint;
+    tw := (j->0->'Plan'->>'Temp Written Blocks')::bigint;
+    IF tr > 2.5 * tw THEN
+        RAISE EXCEPTION 'scope_refresh_fallback_sync: temp_read_blks (%) > 2.5 * temp_written_blks (%)', tr, tw;
+    END IF;
+    RAISE NOTICE 'maintain_temp_ratio_ok %', (tr <= 2.5 * tw);
+END $$;
 
 SELECT 'scope_rebuilt',
        state = 'ready' AND live_rows = (SELECT sum(rows) FROM sift.parts('facts_col') WHERE level > 0)
