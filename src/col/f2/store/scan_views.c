@@ -372,10 +372,11 @@ patch_loaded_elems(SiftStorePart *p)
 	{
 		MemoryContext old = MemoryContextSwitchTo(p->r->gcx);
 
-		sift_cdi_patch_granule((const SiftColDeltaGranMap *) p->r->gb->patch_arg,
-							   p->s->store->ncols, p->s->store->spec.parent,
-							   p->r->views, NULL, (int) p->r->gb->nrows, p->r->gcx,
-							   load_group_leaves_store, p);
+		sift_cdi_patch_granule_att((const SiftColDeltaGranMap *) p->r->gb->patch_arg,
+								   p->s->store->ncols, p->s->store->spec.parent,
+								   p->s->store->leaf_attno,
+								   p->r->views, NULL, (int) p->r->gb->nrows, p->r->gcx,
+								   load_group_leaves_store, p);
 		MemoryContextSwitchTo(old);
 	}
 }

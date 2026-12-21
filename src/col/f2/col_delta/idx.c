@@ -898,9 +898,27 @@ sift_cdi_schema_parent(const SiftColSchema *schema, MemoryContext cx)
 	return parent;
 }
 
+static int
+patch_leaf(int16 attnum, int ncols, const int16 *leaf_attno)
+{
+	if (leaf_attno == NULL)
+		return attnum - 1;
+	for (int c = 0; c < ncols; c++)
+		if (leaf_attno[c] == attnum)
+			return c;
+	return -1;
+}
+
 void
 sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx,
 					   SiftCdLoadLeavesFn load_leaves, void *load_ctx)
+{
+	sift_cdi_patch_granule_att(gm, ncols, parent, NULL, views, tids, n, cx, load_leaves, load_ctx);
+}
+
+void
+sift_cdi_patch_granule_att(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, const int16 *leaf_attno, ColView *views, uint64 *tids, int n, MemoryContext cx,
+						   SiftCdLoadLeavesFn load_leaves, void *load_ctx)
 {
 	bool	   *copied = MemoryContextAllocZero(cx, Max(ncols, 1));
 	ColView    *orig_views = NULL;
@@ -919,7 +937,7 @@ sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *pa
 	sift_col_delta_patches_all(&it, gm);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
 	{
-		int			leaf = p->attnum - 1;
+		int			leaf = patch_leaf(p->attnum, ncols, leaf_attno);
 
 		patch_check(p, n);
 		if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) != 0)
