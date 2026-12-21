@@ -9,7 +9,6 @@
 --   4. Enabling sift.explain_refusals=on adds 0 extra scope_hot hits and
 --      0 extra shared buffer hits.
 
-\set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 LOAD 'pg_sift';
 SET jit = off;
