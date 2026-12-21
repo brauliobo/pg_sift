@@ -81,8 +81,10 @@ FROM generate_series(1, 200000) AS g;
 CREATE INDEX ents_region_idx ON ents (region);
 CREATE INDEX facts_entity_id_idx ON facts (entity_id);
 
+SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, src_id, ts, deleted_at, doc)
 WITH (key_order = 'entity_id, ts', paths = 'doc.* float8', preagg = basic);
+RESET client_min_messages;
 
 VACUUM ANALYZE ents, maps, facts;
 

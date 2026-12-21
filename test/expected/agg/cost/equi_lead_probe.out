@@ -74,10 +74,10 @@ SELECT
 FROM generate_series(1, 200000) AS g;
 CREATE INDEX ents_region_idx ON ents (region);
 CREATE INDEX facts_entity_id_idx ON facts (entity_id);
+SET client_min_messages = warning;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, src_id, ts, deleted_at, doc)
 WITH (key_order = 'entity_id, ts', paths = 'doc.* float8', preagg = basic);
-NOTICE:  sift_col "facts_col": built 200,000 rows (240.0 KB, 1.2 B/row, 317.5x vs heap, 4 parts, 52 granules, codecs: 4 const, 8 delta, 8 packed, 16 coded)
-HINT:  Inspect layout with SELECT * FROM sift.status('public.facts_col');
+RESET client_min_messages;
 VACUUM ANALYZE ents, maps, facts;
 CREATE OR REPLACE FUNCTION pg_temp.explain_lines(sql_text text)
 RETURNS SETOF text LANGUAGE plpgsql AS $$
