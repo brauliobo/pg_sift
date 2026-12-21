@@ -15,6 +15,24 @@ typedef struct ScopeChildMove
 	SiftPartMove mv;
 } ScopeChildMove;
 
+typedef struct ScopeRootWrite
+{
+	Relation	index;
+	SiftSecInput *sections;
+	int			nsections;
+	uint64		gen;
+	uint32		nrows;
+	SiftPartDesc *new_desc;
+} ScopeRootWrite;
+
+static void
+scope_root_write_cb(void *arg)
+{
+	ScopeRootWrite *w = (ScopeRootWrite *) arg;
+
+	(void) sift_f2s_write_sections(w->index, 0, w->sections, w->nsections, w->gen, w->nrows, w->new_desc);
+}
+
 static int
 scope_child_cmp(const void *a, const void *b)
 {
@@ -257,9 +275,21 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 							sift_fsm_meta_move_set(prev_meta);
 							{
 								const uint64 new_gen = sift_manifest_new_gen(index, 1);
+								uint64		rwant = 0;
+								ScopeRootWrite rw = {
+									.index = index,
+									.sections = sections,
+									.nsections = lengthof(sections),
+									.gen = new_gen,
+									.nrows = (uint32) root->hdr.nrows,
+									.new_desc = &new_desc
+								};
 
-								(void) sift_f2s_write_sections(index, 0, sections, lengthof(sections),
-															   new_gen, (uint32) root->hdr.nrows, &new_desc);
+								if (sift_derived_part_touches_tail(root, cut, NULL))
+									rwant = Max(sift_tail_blocks_from(root->extents, root->hdr.total_extents, 0),
+												(sections[0].len + sections[1].len + BLCKSZ - 1) / BLCKSZ);
+								(void) sift_tail_write_below_cut(index, rwant, cut, guard, scope_root_write_cb, &rw);
+								sift_uncommitted_guard_track_part(guard, &new_desc, 0);
 								r->link.derived_gen = new_gen;
 							}
 							sift_fsm_meta_move_set(index);

@@ -701,3 +701,29 @@ sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId 
 {
 	(void) sift_f2_tail_relocate_ex(rel, store, horizon, hot_cut, false, false, 0, NULL);
 }
+
+bool
+sift_tail_write_below_cut(Relation rel, uint64 want_blocks, BlockNumber cut, SiftUncommittedGuard *guard, void (*write_fn)(void *arg), void *arg)
+{
+	int			max = (int) Min(want_blocks, (uint64) SIFT_TAIL_MAX_PIECES);
+	SiftExtent *ext = max > 0 ? palloc_array(SiftExtent, max) : NULL;
+	int			n = ext != NULL ? sift_fsm_alloc_below(rel, want_blocks, cut, false, ext, max) : 0;
+
+	if (n > 0)
+	{
+		if (guard != NULL)
+			sift_uncommitted_guard_track_extents(guard, ext, n);
+		sift_part_prefer_extents(rel, ext, n);
+	}
+	PG_TRY();
+	{
+		write_fn(arg);
+	}
+	PG_FINALLY();
+	{
+		if (n > 0)
+			sift_part_discard_preferred(&rel->rd_locator);
+	}
+	PG_END_TRY();
+	return n > 0;
+}

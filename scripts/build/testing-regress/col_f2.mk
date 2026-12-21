@@ -296,6 +296,7 @@ TESTING_REGRESS += col/f2/scope_part_refresh
 TESTING_REGRESS += col/f2/scope_prebuilt
 TESTING_REGRESS += col/f2/scope_publish_progress
 TESTING_REGRESS += col/f2/scope_reclaim_skip_gen
+TESTING_REGRESS += col/f2/scope_tail_root_below_cut
 TESTING_REGRESS += col/f2/scope_regress
 TESTING_REGRESS += col/f2/scope_route_compacted_spans
 TESTING_REGRESS += col/f2/scope_settled_granule_handoff
