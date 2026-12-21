@@ -448,8 +448,8 @@ sift_lease_take(SiftLeaseKind kind, const RelFileLocator *loc, uint64 n, uint64 
 	}
 }
 
-uint64
-sift_lease_vblock_cursor(const RelFileLocator *loc)
+static uint64
+lease_cursor(SiftLeaseKind kind, const RelFileLocator *loc)
 {
 	SiftMetaLeaseTable *t = lease_registry();
 	SiftMetaLeaseSlot *s;
@@ -459,11 +459,23 @@ sift_lease_vblock_cursor(const RelFileLocator *loc)
 
 	if (t == NULL || (s = slot_find(t, loc, &seq)) == NULL)
 		return UINT64_MAX;
-	end = pg_atomic_read_u64(&s->vb_end);
+	end = pg_atomic_read_u64(kind == SIFT_LEASE_VBLOCK ? &s->vb_end : &s->gen_end);
 	pg_read_barrier();
-	cur = end == 0 ? UINT64_MAX : pg_atomic_read_u64(&s->vb_cur);
+	cur = end == 0 ? UINT64_MAX : pg_atomic_read_u64(kind == SIFT_LEASE_VBLOCK ? &s->vb_cur : &s->gen_cur);
 	pg_read_barrier();
 	return pg_atomic_read_u64(&s->seq) == seq ? cur : UINT64_MAX;
+}
+
+uint64
+sift_lease_vblock_cursor(const RelFileLocator *loc)
+{
+	return lease_cursor(SIFT_LEASE_VBLOCK, loc);
+}
+
+uint64
+sift_lease_gen_cursor(const RelFileLocator *loc)
+{
+	return lease_cursor(SIFT_LEASE_GEN, loc);
 }
 
 #ifdef SIFT_TESTING

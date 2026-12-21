@@ -7,6 +7,7 @@
  * The metadata slab that ends the file is a holder too: its pages in use are taken down into the slabs below before the next cut.
  */
 #include "core/host.h"
+#include "core/shm/lease.h"
 #include "core/bounds.h"
 
 #include "commands/vacuum.h"
@@ -658,7 +659,7 @@ static bool
 relocate_cycles(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint64 skip_gen_from, SiftTailCursor *c, bool *lock_skipped)
 {
 	const bool	step = sift_maint_step_active();
-	const uint64 gen_floor = skip_gen_from != 0 ? skip_gen_from : sift_col_meta_read(rel).next_gen;
+	const uint64 gen_floor = skip_gen_from != 0 ? skip_gen_from : Min(sift_col_meta_read(rel).next_gen, sift_lease_gen_cursor(&rel->rd_locator));
 
 	for (int idle = 0; !sift_maint_step_spent(sift_f2_step_budget()) && (!step || idle < SIFT_TAIL_STEP_IDLE_WINDOWS);)
 	{

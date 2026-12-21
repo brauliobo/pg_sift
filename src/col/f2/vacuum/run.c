@@ -8,6 +8,7 @@
  */
 #include "postgres.h"
 #include "core/bounds.h"
+#include "core/shm/lease.h"
 
 #include "access/parallel.h"
 #include "access/relation.h"
@@ -528,7 +529,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 	BufferAccessStrategy prev_ring;
 	TimestampTz start = GetCurrentTimestamp();
 	SiftColMetaPageData meta_before = sift_col_meta_read(rel);
-	uint64		pass_gen_floor = meta_before.next_gen;
+	uint64		pass_gen_floor = Min(meta_before.next_gen, sift_lease_gen_cursor(&rel->rd_locator));
 	bool		changed;
 	const bool capture_cutoff = stats == NULL;
 

@@ -9,6 +9,7 @@
 #include "postgres.h"
 #include "core/bounds.h"
 #include "core/derived.h"
+#include "core/shm/lease.h"
 
 #include "access/genam.h"
 #include "access/htup_details.h"
@@ -849,7 +850,7 @@ sift_tbl_f2_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	TimestampTz start = GetCurrentTimestamp();
 	uint64		manifest_before = meta.manifest_version;
-	uint64		gen_before = meta.next_gen;
+	uint64		gen_before = Min(meta.next_gen, sift_lease_gen_cursor(&rel->rd_locator));
 	const bool	failsafe = VacuumFailsafeActive || vacuum_xid_failsafe_check(&cutoffs);
 	const bool	truncate = !failsafe && params->truncate == VACOPTVALUE_ENABLED && store->opts.vacuum_truncate;
 	const bool	skip_indexes = failsafe || params->index_cleanup == VACOPTVALUE_DISABLED;
