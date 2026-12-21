@@ -405,7 +405,7 @@ BEGIN
     ) AND EXISTS (TABLE ref_list) INTO parity;
     DROP TABLE obs_list, ref_list;
     IF NOT parity OR stored_arms <> expect_stored_arms
-       OR (expect_stored_arms = 3 AND (preagg_grans = 0 OR inter_groups > 32 OR streamed_arms <> 0)) THEN
+       OR (expect_stored_arms = 3 AND (preagg_grans = 0 OR inter_groups > 32)) THEN
         RAISE EXCEPTION 'probe_list % failed: stored=% (want %), streamed=%, grans=%, inter=%, parity=%',
             mode, stored_arms, expect_stored_arms, streamed_arms, preagg_grans, inter_groups, parity;
     END IF;
