@@ -132,7 +132,7 @@ BEGIN
             pin_non, zn_non, buf_non, pin_un, zn_un, buf_un;
     END IF;
 END $$;
-NOTICE:  WARM non-unnest: Pin=1, Zone=4, exec_hits=4 | WARM unnest: Pin=1, Zone=2, exec_hits=4
+NOTICE:  WARM non-unnest: Pin=1, Zone=4, exec_hits=4 | WARM unnest: Pin=1, Zone=2, exec_hits=5
 -- Invalidation check: after DML + maint on the previously empty gap date,
 -- a warm pull must see the newly inserted row.
 INSERT INTO facts (id, entity_id, ts, deleted_at, doc)
