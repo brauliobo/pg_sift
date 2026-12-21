@@ -88,6 +88,26 @@ preferred_failed(Relation rel)
 	sift_part_release_preferred(rel);
 }
 
+typedef struct TailRewriteArg
+{
+	Relation	rel;
+	const SiftF2Store *store;
+	const SiftTailSpan *span;
+	const TailItem *it;
+	FullTransactionId horizon;
+	int64		hot_cut;
+	bool		keep_dead;
+	bool		rewritten;
+} TailRewriteArg;
+
+static void
+tail_rewrite_cb(void *arg)
+{
+	TailRewriteArg *a = (TailRewriteArg *) arg;
+
+	a->rewritten = rewrite(a->rel, a->store, a->span->kind, a->it, a->horizon, a->hot_cut, a->keep_dead);
+}
+
 /* The holder is rewritten into blocks below max_blk, which the allocator reserves first: when the free space under it does not hold it, the file would be no shorter and nothing is rewritten */
 static bool
 move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, const TailItem *it, const SiftTailPick *pick, FullTransactionId horizon, int64 hot_cut, bool keep_dead, bool *any_rewritten)
@@ -95,31 +115,22 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 	int			max = (int) (span->blocks / SIFT_FSM_MAX_EXTENT + SIFT_FSM_NCLASSES + 1);
 	SiftExtent *ext = palloc(max * sizeof(SiftExtent));
 	int			n = sift_fsm_alloc_below(rel, span->blocks, pick->below_part, false, ext, max);
-	bool		rewritten = false;
-	MemoryContext old_cx;
+	TailRewriteArg arg = {
+		.rel = rel,
+		.store = store,
+		.span = span,
+		.it = it,
+		.horizon = horizon,
+		.hot_cut = hot_cut,
+		.keep_dead = keep_dead
+	};
 
 	if (n == 0)
 		n = sift_fsm_alloc_below(rel, span->blocks, pick->below_cut, false, ext, max);
 	if (n == 0)
 		return false;
-	old_cx = CurrentMemoryContext;
-	PG_TRY();
-	{
-		sift_part_prefer_extents(rel, ext, n);
-		rewritten = rewrite(rel, store, span->kind, it, horizon, hot_cut, keep_dead);
-	}
-	PG_CATCH();
-	{
-		ErrorData  *edata = sift_error_take(old_cx);
-
-		HOLD_INTERRUPTS();
-		preferred_failed(rel);
-		RESUME_INTERRUPTS();
-		sift_error_rethrow(edata);
-	}
-	PG_END_TRY();
-	sift_part_release_preferred(rel);
-	if (rewritten)
+	sift_tail_write_preferred(rel, ext, n, tail_rewrite_cb, &arg);
+	if (arg.rewritten)
 		*any_rewritten = true;
 	return true;
 }
@@ -702,6 +713,34 @@ sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId 
 	(void) sift_f2_tail_relocate_ex(rel, store, horizon, hot_cut, false, false, 0, NULL);
 }
 
+void
+sift_tail_write_preferred(Relation rel, const SiftExtent *ext, int n, void (*write_fn)(void *arg), void *arg)
+{
+	MemoryContext old_cx = CurrentMemoryContext;
+
+	if (n <= 0)
+	{
+		write_fn(arg);
+		return;
+	}
+	PG_TRY();
+	{
+		sift_part_prefer_extents(rel, ext, n);
+		write_fn(arg);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *edata = sift_error_take(old_cx);
+
+		HOLD_INTERRUPTS();
+		preferred_failed(rel);
+		RESUME_INTERRUPTS();
+		sift_error_rethrow(edata);
+	}
+	PG_END_TRY();
+	sift_part_release_preferred(rel);
+}
+
 bool
 sift_tail_write_below_cut(Relation rel, uint64 want_blocks, BlockNumber cut, SiftUncommittedGuard *guard, void (*write_fn)(void *arg), void *arg)
 {
@@ -709,21 +748,8 @@ sift_tail_write_below_cut(Relation rel, uint64 want_blocks, BlockNumber cut, Sif
 	SiftExtent *ext = max > 0 ? palloc_array(SiftExtent, max) : NULL;
 	int			n = ext != NULL ? sift_fsm_alloc_below(rel, want_blocks, cut, false, ext, max) : 0;
 
-	if (n > 0)
-	{
-		if (guard != NULL)
-			sift_uncommitted_guard_track_extents(guard, ext, n);
-		sift_part_prefer_extents(rel, ext, n);
-	}
-	PG_TRY();
-	{
-		write_fn(arg);
-	}
-	PG_FINALLY();
-	{
-		if (n > 0)
-			sift_part_discard_preferred(&rel->rd_locator);
-	}
-	PG_END_TRY();
+	if (n > 0 && guard != NULL)
+		sift_uncommitted_guard_track_extents(guard, ext, n);
+	sift_tail_write_preferred(rel, ext, n, write_fn, arg);
 	return n > 0;
 }

@@ -726,6 +726,26 @@ sift_f2s_write_root_header(Relation rel, int ord, ScopeChunkReader *old, const S
 	return sift_f2s_write_summary(rel, ord, &sec, gen, nkeys, NULL);
 }
 
+typedef struct ScopeRootHdrWrite
+{
+	Relation	rel;
+	uint32		ord;
+	ScopeChunkReader *r;
+	const void *hdr;
+	const void *hot;
+	uint64		gen;
+	uint32		nrows;
+	SiftManifestScopeRef upd;
+} ScopeRootHdrWrite;
+
+static void
+scope_root_hdr_write_cb(void *arg)
+{
+	ScopeRootHdrWrite *w = (ScopeRootHdrWrite *) arg;
+
+	w->upd = sift_f2s_write_root_header(w->rel, w->ord, w->r, w->hdr, w->hot, w->gen, w->nrows);
+}
+
 bool
 sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut,
 						 const SiftExtent *to, int nto, const SiftExtent *root_to, int nroot_to)
@@ -782,11 +802,20 @@ sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNu
 			ext->extent_count = sift_part_open(rel, mv.header_blk, gen, 0)->hdr.total_extents;
 			hot = palloc(r->hdr.hot_hdr_len);
 			sift_scope_ctree_packed_read(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, hot);
-			if (nroot_to > 0)
-				sift_part_prefer_extents(rel, root_to, nroot_to);
-			upd = sift_f2s_write_root_header(rel, ord, r, &r->hdr, hot, sift_manifest_new_gen(rel, 1), (uint32) part->hdr.nrows);
-			if (nroot_to > 0)
-				sift_part_release_preferred(rel);
+			{
+				ScopeRootHdrWrite w = {
+					.rel = rel,
+					.ord = ord,
+					.r = r,
+					.hdr = &r->hdr,
+					.hot = hot,
+					.gen = sift_manifest_new_gen(rel, 1),
+					.nrows = (uint32) part->hdr.nrows
+				};
+
+				sift_tail_write_preferred(rel, root_to, nroot_to, scope_root_hdr_write_cb, &w);
+				upd = w.upd;
+			}
 			consumed = true;
 			release.ext = sift_part_blocks(part, &release.n);
 			release.cap = release.n;
