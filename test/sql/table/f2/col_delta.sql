@@ -167,6 +167,8 @@ SELECT chk('rows agree after VACUUM', same_rows(), true);
 SELECT pg_relation_size('o') AS first_size \gset
 SELECT unnest(ARRAY['UPDATE o SET state = state + 1 WHERE id BETWEEN 100 AND 200', 'UPDATE oh SET state = state + 1 WHERE id BETWEEN 100 AND 200', 'VACUUM (FREEZE) o'])
 FROM generate_series(1, 8) \gexec
+-- Settle tail relocation for the part folded by the last round (07682a2a72 / 947c04556d skip current-pass parts).
+VACUUM (FREEZE) o;
 SELECT chk('eight rounds of updates and VACUUM do not grow the table', pg_relation_size('o') <= :first_size * 2, true);
 SELECT chk('rows agree after the rounds', same_rows(), true);
 
