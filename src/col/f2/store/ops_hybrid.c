@@ -20,16 +20,8 @@ typedef struct HybridSinkArg
 	void		(*sink) (void *arg, const SiftHybridBatch *batch);
 	void	   *arg;
 	bool		table;
-	AggVisMap	vis;			/* an index: the map is trusted for the rows of a part only while the part is current, for an MVCC snapshot, and not after a column delta moved its rows */
+	AggVisMap	vis;			/* an index: the per-block map is trusted only while the part is current and for an MVCC snapshot */
 } HybridSinkArg;
-
-static bool
-vm_trusted(void *arg)
-{
-	AggVisMap  *m = arg;
-
-	return sift_agg_vis_trusted(m) && !m->guard.remapped;
-}
 
 static void
 hybrid_sink(void *arg, const SiftF2Batch *b)
@@ -47,7 +39,7 @@ hybrid_sink(void *arg, const SiftF2Batch *b)
 	}
 	any = palloc(Max(words, 1) * sizeof(uint64));
 	sift_agg_vis_part(&a->vis, b->part);
-	hb = (SiftHybridBatch) {.tid = b->tid,.live = any,.maybe = b->maybe,.score = b->scores,.n = b->n,.exact_vis = false,.vm_trusted = vm_trusted,.vm_arg = &a->vis,.cols = b->views};
+	hb = (SiftHybridBatch) {.tid = b->tid,.live = any,.maybe = b->maybe,.score = b->scores,.n = b->n,.exact_vis = false,.vm_trusted = sift_agg_vis_trusted,.vm_arg = &a->vis,.cols = b->views};
 	for (int w = 0; w < words; w++)
 		any[w] = b->live[w] | b->maybe[w];
 	a->sink(a->arg, &hb);

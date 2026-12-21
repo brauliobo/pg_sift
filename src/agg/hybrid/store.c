@@ -78,16 +78,6 @@ sift_hybrid_heap_check(void *arg, SiftKey key, bool quals)
 	return ExecQual(st->residual_state, econtext) && (st->hints_exact || ExecQual(st->exists_state, econtext));
 }
 
-/* The heap's answer for the row at key, whatever the visibility map says */
-static bool
-heap_visible(HybridState *st, SiftKey key)
-{
-	ItemPointerData tid = sift_hybrid_tid_of(key);
-	bool		all_dead;
-
-	return table_index_fetch_tuple_check(st->heap, &tid, st->css.ss.ps.state->es_snapshot, &all_dead);
-}
-
 static text *
 index_text(void *arg)
 {
@@ -451,16 +441,35 @@ sift_hybrid_has_store_quals(const HybridState *st)
 	return st->is_table ? st->ops->hybrid->table_has_preds(st->table_quals) : st->nscan > 0 || st->n_ext_preds > 0;
 }
 
-/* The rows of b left in live that the heap shows: the rows of an all-visible page are no heap check while the store trusts the map for b, the others are one each */
+typedef struct HybridVisCand
+{
+	BlockNumber blk;
+	int			row;
+} HybridVisCand;
+
+static int
+hybrid_vis_cand_cmp(const void *a, const void *b)
+{
+	const HybridVisCand *x = a,
+			   *y = b;
+
+	if (x->blk != y->blk)
+		return x->blk < y->blk ? -1 : 1;
+	return x->row < y->row ? -1 : x->row > y->row;
+}
+
+/* The rows of b left in live that the heap shows: the rows of an all-visible page are no heap check while the store trusts the map for b, the others are grouped by block */
 void
 sift_hybrid_visible_batch(void *arg, const SiftHybridBatch *b, uint64 *live)
 {
 	HybridState *st = arg;
 	const uint64 *tid = b->tid;
 	const int	n = b->n;
-	int			m = 0;
+	int			m = 0,
+				ndirty = 0;
 	BlockNumber *blocks = palloc(Max(n, 1) * sizeof(BlockNumber));
 	int		   *row = palloc(Max(n, 1) * sizeof(int));
+	HybridVisCand *dirty = NULL;
 	uint64	   *allvis;
 
 	for (int i = 0; i < n; i++)
@@ -474,8 +483,40 @@ sift_hybrid_visible_batch(void *arg, const SiftHybridBatch *b, uint64 *live)
 	if (b->vm_trusted != NULL && !b->vm_trusted(b->vm_arg))
 		memset(allvis, 0, ((m + 63) / 64 + 1) * sizeof(uint64));
 	for (int j = 0; j < m; j++)
-		if (!(allvis[j / 64] >> (j % 64) & 1) && !heap_visible(st, tid[row[j]]))
-			live[row[j] / 64] &= ~(UINT64CONST(1) << (row[j] % 64));
+		if (!(allvis[j / 64] >> (j % 64) & 1))
+		{
+			if (dirty == NULL)
+				dirty = palloc(Max(m, 1) * sizeof(HybridVisCand));
+			dirty[ndirty++] = (HybridVisCand) {blocks[j], row[j]};
+		}
+	if (ndirty > 0)
+	{
+		qsort(dirty, ndirty, sizeof(HybridVisCand), hybrid_vis_cand_cmp);
+		for (int i = 0, j; i < ndirty; i = j)
+		{
+			uint64		offmask[SIFT_OFFMASK_WORDS] = {0};
+
+			for (j = i + 1; j < ndirty && dirty[j].blk == dirty[i].blk; j++)
+				;
+			for (int k = i; k < j; k++)
+			{
+				uint32		off = (uint32) (tid[dirty[k].row] & 0xFFFF);
+
+				if (off > 0 && off <= SIFT_OFFMASK_WORDS * 64)
+					offmask[(off - 1) / 64] |= UINT64CONST(1) << ((off - 1) % 64);
+			}
+			(void) sift_vis_filter_page(&st->vis, dirty[i].blk, offmask);
+			for (int k = i; k < j; k++)
+			{
+				uint32		off = (uint32) (tid[dirty[k].row] & 0xFFFF);
+
+				if (off == 0 || off > SIFT_OFFMASK_WORDS * 64 ||
+					!((offmask[(off - 1) / 64] >> ((off - 1) % 64)) & 1))
+					live[dirty[k].row / 64] &= ~(UINT64CONST(1) << (dirty[k].row % 64));
+			}
+		}
+		pfree(dirty);
+	}
 	pfree(blocks);
 	pfree(row);
 	pfree(allvis);

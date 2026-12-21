@@ -129,7 +129,7 @@ sift_agg_vet_f2_row(SiftAggVet *v, SiftVisF2Guard *guard, BlockNumber *vm_blk, b
 	if (blk != *vm_blk)
 	{
 		*vm_blk = blk;
-		*vm_visible = IsMVCCSnapshot(v->snap) && VM_ALL_VISIBLE(v->heap, blk, &v->vmbuf) && !guard->remapped && sift_vis_f2_current(guard);
+		*vm_visible = IsMVCCSnapshot(v->snap) && VM_ALL_VISIBLE(v->heap, blk, &v->vmbuf) && sift_vis_f2_current(guard);
 	}
 	return *vm_visible || sift_agg_vet_fetch(v, addr);
 }
