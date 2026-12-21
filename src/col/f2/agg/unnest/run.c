@@ -440,6 +440,7 @@ fold_heap_fallback(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *cols, const
 		{
 			const uint32 row = w * 64 + __builtin_ctzll(bits);
 
+			Assert(nrows < SIFT_VEC_LEN);
 			rows[nrows++] = (HeapFallbackRow) {.tid = b->tid[row],.row = row};
 		}
 	if (nrows > 1)

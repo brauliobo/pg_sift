@@ -18,8 +18,10 @@ CREATE TABLE events (id int PRIMARY KEY, member_id int, day date, amount int)
     WITH (parallel_workers = 2, autovacuum_enabled = false);
 CREATE FUNCTION pg_temp.populate(stride int) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
+    -- 131,072 rows (8 days x 16,384) needed to force multi-run scope EM partitioning.
     INSERT INTO events
     SELECT i, i % 512 + stride * (i / 16384),
+           -- 8 days x 16,384 rows to force multi-run scope EM partitioning.
            date '2025-01-01' + i / 16384, i % 97 FROM generate_series(0, 131071) i;
     CREATE INDEX events_base ON events USING sift_col (day, id, member_id, amount)
         WITH (key_order = 'day, id', time_slice = 'day', preagg = 'off', track_changes = 'ctid');
@@ -41,6 +43,7 @@ BEGIN
     EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, FORMAT JSON) ' || q INTO plan;
     stored := jsonb_path_exists(plan, '$.**."Scope Source" ? (@ == "Stored summary")');
     EXECUTE q INTO actual;
+    -- Matches the 131,072-row event table created above for exact parity check.
     SELECT actual = ROW(count(*), sum(i % 97)) INTO correct FROM generate_series(0, 131071, 8) i;
     DROP INDEX events_scope;
     PERFORM pg_stat_force_next_flush();
