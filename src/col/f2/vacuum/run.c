@@ -528,7 +528,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 	BufferAccessStrategy prev_ring;
 	TimestampTz start = GetCurrentTimestamp();
 	SiftColMetaPageData meta_before = sift_col_meta_read(rel);
-	uint64		pass_gen_floor = sift_manifest_new_gen(rel, 1);
+	uint64		pass_gen_floor = meta_before.next_gen;
 	bool		changed;
 	const bool capture_cutoff = stats == NULL;
 

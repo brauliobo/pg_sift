@@ -647,7 +647,7 @@ static bool
 relocate_cycles(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint64 skip_gen_from, SiftTailCursor *c, bool *lock_skipped)
 {
 	const bool	step = sift_maint_step_active();
-	const uint64 gen_floor = skip_gen_from != 0 ? skip_gen_from : sift_manifest_new_gen(rel, 1);
+	const uint64 gen_floor = skip_gen_from != 0 ? skip_gen_from : sift_col_meta_read(rel).next_gen;
 
 	for (int idle = 0; !sift_maint_step_spent(sift_f2_step_budget()) && (!step || idle < SIFT_TAIL_STEP_IDLE_WINDOWS);)
 	{
