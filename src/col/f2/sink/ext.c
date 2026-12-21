@@ -21,6 +21,7 @@
 #include "col/f2/l0/slab.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/format.h"
+#include "col/f2/part/pin_scan.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/granule/granule.h"
@@ -156,8 +157,18 @@ sift_f2_pull_begin_units(Relation index, Snapshot snap, const SiftF2PullSpec *sp
 
 static void close_cursors(SiftF2Pull *p);
 
+static void
+release_pin(SiftF2Pull *p)
+{
+	if (p->pin != NULL)
+	{
+		sift_f2_pin_unhold(p->pin);
+		p->pin = NULL;
+	}
+}
+
 const SiftF2PullStats *sift_f2_pull_stats(const SiftF2Pull *p) { return &p->stats; }
-void sift_f2_pull_end(SiftF2Pull *p) { close_cursors(p); if (p->host->end != NULL) p->host->end(p); MemoryContextDelete(p->cx); }
+void sift_f2_pull_end(SiftF2Pull *p) { close_cursors(p); release_pin(p); if (p->host->end != NULL) p->host->end(p); MemoryContextDelete(p->cx); }
 
 /* ---- the pending deletes of an entry, its parts, its granules ---- */
 
@@ -185,29 +196,21 @@ static void
 begin_part(SiftF2Pull *p)
 {
 	MemoryContext old;
+	release_pin(p);
 	MemoryContextReset(p->pcx);
 	old = MemoryContextSwitchTo(p->pcx);
+	SiftScanCacheStats *prev_cache = sift_cache_stats_push(&p->stats.cache);
 	p->pd = &p->list->parts[p->pi++];
-	p->part = sift_part_open_desc(p->index, p->pd, (uint32) p->e->part_id);
-	p->dir = sift_part_granule_dir(p->index, p->part);
-	p->dv = NULL;
-	p->tix = NULL;
+	p->pin = sift_f2_pin_hold(sift_f2_scan_pin(p->index, p->pd, (uint32) p->e->part_id));
+	p->part = p->pin->part;
+	p->dir = p->pin->gdir;
+	p->dv = p->pd->dv_blk != InvalidBlockNumber ? sift_f2_pin_dv(p->index, p->pin) : NULL;
+	p->tix = p->px != NULL ? sift_f2_pin_tidx(p->index, p->pin) : NULL;
+	if (p->px != NULL && p->tix == NULL)
+		SIFT_SEG_CORRUPT(p->index, p->part->hdr.part_gen, "The part has no usable TID index.");
 	p->cd = sift_cdi_snapshot_map((SiftDeltaPart) {p->index, p->e, p->tv, p->manifest_ver, p->part, &p->xc, NULL});
-	if (p->pd->dv_blk != InvalidBlockNumber)
-	{
-		uint16	   *rows = palloc(Max(p->part->hdr.ngranules, 1) * sizeof(uint16));
-		for (uint32 g = 0; g < p->part->hdr.ngranules; g++)
-			rows[g] = p->dir[g].nrows;
-		p->dv = sift_dv_read(p->index, p->pd, (uint32) p->e->part_id, rows);
-	}
-	if (p->px != NULL)
-	{
-		uint64		tlen;
-		p->tix = sift_part_read_section(p->index, p->part, SEC_TID_INDEX, &tlen);
-		if (p->tix == NULL || tlen != (uint64) p->part->hdr.ngranules * sizeof(*p->tix))
-			SIFT_SEG_CORRUPT(p->index, p->part->hdr.part_gen, "The part has no usable TID index.");
-	}
-	sift_f2_pull_prune_open(&p->prune, p->index, p->part, p->dir, p->cd, &p->stats);
+	sift_f2_pull_prune_open(&p->prune, p->index, p->pin, p->cd, &p->stats);
+	sift_cache_stats_pop(prev_cache);
 	sift_f2_pull_ahead_reset(p);
 	MemoryContextSwitchTo(old);
 }

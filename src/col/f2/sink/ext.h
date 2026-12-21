@@ -138,6 +138,7 @@ typedef struct SiftF2PullStats
 	int64		parts_skipped;			/* by the key range or the time bounds of the part */
 	int64		granules_key_skipped;	/* of the parts read: outside the key marks, or the zones of the lead key column */
 	int64		granules_router_skipped; /* ruled out by the scope router */
+	SiftScanCacheStats cache;
 	int64		granules_zone_skipped;	/* by the zones of the leaves of pred */
 	int64		granules_elem_skipped;	/* by the zones of the element leaves of elem_pred: no element passes, and no row the layout cannot hold is live: nothing of the granule was read */
 	int64		granules_elem_dict_skipped;	/* the same by the dictionary of an element leaf in the part */

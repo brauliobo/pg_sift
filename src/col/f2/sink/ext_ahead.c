@@ -76,15 +76,23 @@ read_ahead(SiftF2Pull *p)
 			spans[ns][0] = p->ahead[i];
 			spans[ns++][1] = p->ahead[i] + 1;
 		}
-	for (int i = 0; i < p->spec.ncols; i++)
-		want_leaf(want, p->spec.col[i].leaf);
-	for (int m = 0; m < p->spec.nmasks; m++)
-		want_leaf(want, p->spec.mask[m].leaf);
-	for (int g = 0; g < p->spec.ngroups; g++)
+	if (p->prune.npred > 0)
 	{
-		want_leaf(want, p->spec.group[g].leaf);
-		for (int c = 0; !p->spec.group[g].image && c < p->spec.group[g].nchild; c++)
-			want_leaf(want, p->spec.group[g].child[c].leaf);
+		for (int k = 0; k < p->prune.npred; k++)
+			want_leaf(want, p->prune.pred[k].col);
+	}
+	else
+	{
+		for (int i = 0; i < p->spec.ncols; i++)
+			want_leaf(want, p->spec.col[i].leaf);
+		for (int m = 0; m < p->spec.nmasks; m++)
+			want_leaf(want, p->spec.mask[m].leaf);
+		for (int g = 0; g < p->spec.ngroups; g++)
+		{
+			want_leaf(want, p->spec.group[g].leaf);
+			for (int c = 0; !p->spec.group[g].image && c < p->spec.group[g].nchild; c++)
+				want_leaf(want, p->spec.group[g].child[c].leaf);
+		}
 	}
 	pf = sift_f2_prefetch_cols(p->index, p->part, p->dir, (const uint32 (*)[2]) spans, ns, want, true);
 	pfree(want);

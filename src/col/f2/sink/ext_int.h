@@ -10,6 +10,7 @@
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/del/pend.h"
+#include "col/f2/gbuf/gbuf.h"
 #include "col/f2/prefetch/prefetch.h"
 #include "col/f2/pull_prune.h"
 #include "col/f2/rowbuf/rowbuf.h"
@@ -71,11 +72,12 @@ struct SiftF2Pull
 	const SiftPlanPartList *list;
 	SiftPendDelIndex *px;
 
+	SiftF2PartPin *pin;
 	SiftPart   *part;
 	const SiftPartDesc *pd;
 	SiftGranuleDesc *dir;
-	SiftDv	   *dv;
-	SiftTidIndexEntry *tix;
+	const SiftDv *dv;
+	const SiftTidIndexEntry *tix;
 	SiftColDeltaPartMap *cd;	/* what the column deltas of the part say the snapshot sees of it */
 	const SiftColDeltaGranMap *gm;	/* of the granule being read: NULL when the snapshot sees no patch of it, and for a slab */
 	uint32		g;				/* the granule being read */

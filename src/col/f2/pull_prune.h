@@ -9,6 +9,7 @@
 #define SIFT_COL_F2_PULL_PRUNE_H
 
 #include "col/f2/f2.h"
+#include "col/f2/gbuf/gbuf.h"
 #include "col/f2/sink/ext.h"
 #include "col/f2/key/plan.h"
 #include "col/granule/filter.h"
@@ -64,7 +65,7 @@ extern bool sift_f2_pull_prune_part(const SiftF2PullPrune *pr, const SiftPartiti
  * The part to read next: the granules its key marks and the router leave, and the zones of the leaves of the predicates, kept in the current memory context until the next part is opened. Counts the granules outside
  * the key marks in st. cd: the overlay of the part's column deltas for the snapshot, NULL when it sees none: the zones of a leaf say nothing of the granules that overlay patches in it.
  */
-extern void sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, const SiftPart *part, const SiftGranuleDesc *dir, const SiftColDeltaPartMap *cd, SiftF2PullStats *st);
+extern void sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, SiftF2PartPin *pin, const SiftColDeltaPartMap *cd, SiftF2PullStats *st);
 /* The next granule of the open part that the key marks, the router and the zones of the rows leave; false after the last. Counts the ones the zones ruled out in st */
 extern bool sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st);
 /* The granules of the open part to read from here on are those of the key marks inside [lo, hi) */

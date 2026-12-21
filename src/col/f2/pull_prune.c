@@ -16,6 +16,7 @@
 #include "col/f2/scope/route.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/part/format.h"
+#include "col/f2/part/pin_scan.h"
 #include "core/f2/manifest/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
 
@@ -115,20 +116,6 @@ has_exception(const SiftF2PullPrune *pr, uint32 g, int leaf)
 	return names(pr->exc, pr->nexc, g, leaf);
 }
 
-static SiftZone *
-read_zones(const SiftF2PullPrune *pr, int leaf)
-{
-	const SiftSecDirEntry *zs = sift_part_section(pr->part, SEC_ZONES);
-	const uint32 ng = pr->part->hdr.ngranules;
-	SiftZone   *z;
-
-	if (zs == NULL || zs->len != (uint64) pr->part->hdr.ncols * ng * sizeof(SiftZone))
-		return NULL;
-	z = palloc(ng * sizeof(SiftZone));
-	sift_part_read_section_bytes(pr->index, pr->part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), z);
-	return z;
-}
-
 /* a granule whose leaf of a predicate a column delta patches has no zone or dictionary of it that decides for it */
 static void
 add_patch_exceptions(SiftF2PullPrune *pr, const SiftColDeltaPartMap *cd)
@@ -160,34 +147,41 @@ elem_dicts(SiftF2PullPrune *pr, Relation index, const SiftPart *part)
 }
 
 void
-sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, const SiftPart *part, const SiftGranuleDesc *dir, const SiftColDeltaPartMap *cd, SiftF2PullStats *st)
+sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, SiftF2PartPin *pin, const SiftColDeltaPartMap *cd, SiftF2PullStats *st)
 {
+	const SiftPart *part = pin->part;
 	const uint32 ng = part->hdr.ngranules;
 	const int	nleaf = pr->npred + pr->nelem;
-	uint64		len;
 	uint32		kept = 0;
 
 	pr->part = part;
 	pr->zs = pr->nzone_tests > 0 ? sift_part_section(part, SEC_ZONES) : NULL;
-	pr->dir = dir;
+	pr->dir = pin->gdir;
 	pr->span = 0;
 	pr->next = 0;
 	pr->end = ng;
 	pr->zones = palloc0(Max(nleaf, 1) * sizeof(SiftZone *));
 	pr->zone_by_leaf = pr->nzone_tests > 0 ? palloc0((Size) part->hdr.ncols * sizeof(SiftZone *)) : NULL;
-	pr->exc = nleaf + pr->nzone_tests > 0 ? sift_part_read_section(index, part, SEC_VARIANT_EXC, &len) : NULL;
-	pr->nexc = pr->exc != NULL ? len / sizeof(SiftVariantExcSummary) : 0;
+	pr->nexc = 0;
+	pr->exc = nleaf + pr->nzone_tests > 0 ? sift_f2_pin_exc(index, pin, &pr->nexc) : NULL;
 	add_patch_exceptions(pr, cd);
 	for (int k = 0; k < nleaf; k++)
 	{
 		const int	leaf = (k < pr->npred ? pr->pred[k] : pr->elem[k - pr->npred]).col;
 
-		pr->zones[k] = read_zones(pr, leaf);
+		pr->zones[k] = (SiftZone *) sift_f2_pin_zones(index, pin, leaf);
 		if (pr->zone_by_leaf != NULL && (uint32) leaf < part->hdr.ncols && pr->zone_by_leaf[leaf] == NULL)
 			pr->zone_by_leaf[leaf] = pr->zones[k];
 	}
 	if (pr->zone_by_leaf != NULL)
-		pr->zone_by_leaf = sift_f2_prune_preload_zones(index, pr->zone_tests, pr->nzone_tests, part, pr->zs, pr->zone_by_leaf);
+	{
+		bool	   *leaves = palloc0(part->hdr.ncols);
+
+		sift_f2_prune_leaves(pr->zone_tests, pr->nzone_tests, leaves);
+		for (uint32 leaf = 0; leaf < part->hdr.ncols; leaf++)
+			if (leaves[leaf] && pr->zone_by_leaf[leaf] == NULL)
+				pr->zone_by_leaf[leaf] = (SiftZone *) sift_f2_pin_zones(index, pin, (int) leaf);
+	}
 	elem_dicts(pr, index, part);
 	if (pr->npred == 0)
 	{

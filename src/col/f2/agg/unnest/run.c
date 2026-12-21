@@ -879,6 +879,11 @@ sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since)
 	u->stats->aio_batches += (uint64) (now->aio_batches - since->aio_batches);
 	u->stats->aio_blocks += (uint64) (now->aio_blocks - since->aio_blocks);
 	u->stats->sparse_decodes += (uint64) (now->child_dict_sparse - since->child_dict_sparse);
+	for (int i = 0; i < SIFT_CACHE_CLS_COUNT; i++)
+	{
+		u->stats->cache.hits[i] += now->cache.hits[i] - since->cache.hits[i];
+		u->stats->cache.misses[i] += now->cache.misses[i] - since->cache.misses[i];
+	}
 }
 
 void
