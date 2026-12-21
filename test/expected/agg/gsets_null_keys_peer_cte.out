@@ -316,7 +316,7 @@ SELECT name, plan_tags(q) AS plan, parity_ok(q) AS parity FROM (VALUES
          name         |                                                                                   plan                                                                                   | parity 
 ----------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------
  3a_topn_gsets_direct | ->  Custom Scan (Sift Aggregate) | Grouping Sets: (), (entity_id), (entity_id, tag) | Lookup Joins: ANY_subquery (subquery) | ->  Custom Scan (Sift Streaming Aggregate) | t
- 3a_topn_gsets_joined | ->  Custom Scan (Sift Aggregate) | Lookup Joins: e, ANY_subquery (subquery) | ->  Custom Scan (Sift Streaming Aggregate)                                                 | t
+ 3a_topn_gsets_joined | ->  Custom Scan (Sift Aggregate) | Lookup Joins: e | ->  Custom Scan (Sift Streaming Aggregate)                                                                          | t
 (2 rows)
 
 -- 3B: DATEOID CASE WHEN memoization cache (byval date + pass-by-ref text + NULL + >2048 distinct dates)
