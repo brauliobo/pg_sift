@@ -971,11 +971,14 @@ agg/qual/step.c	loop	bin_step column_of unit_of
 agg/qual/step.c	loop*2	cover sift_agg_step_runs
 agg/qual/time_bounds.c	loop	peel_expr_to_var strip_relabel_const trunc_unit_step
 agg/qual/time_bounds.c	loop*2	parse_year_const
-agg/refuse.c	allocate	arm_of_candidate explain_note sift_agg_refuse watched
-agg/refuse.c	allocate*2	sift_agg_arms_save
-agg/refuse.c	callback	forget_cx
-agg/refuse.c	loop	candidate_label why_arms
-agg/refuse.c	sql	sift_agg_explain_why
+agg/refuse/arms.c	allocate	arm_of_candidate sift_agg_refuse
+agg/refuse/arms.c	allocate*2	sift_agg_arms_save
+agg/refuse/arms.c	loop	sift_refuse_why_arms
+agg/refuse/emit.c	allocate	explain_note
+agg/refuse/emit.c	loop	candidate_label
+agg/refuse/explain.c	allocate	sift_refuse_watched
+agg/refuse/explain.c	callback	forget_cx
+agg/refuse/explain.c	sql	sift_agg_explain_why
 agg/refuse_exec.c	loop sql	sift_agg_refusal_slugs
 agg/refuse_exec.c	loop*2	sift_agg_why_params
 agg/safety.c	loop	agg_index_col cte_raises outer_ref_walker user_call_raises

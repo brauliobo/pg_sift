@@ -150,7 +150,10 @@ agg/plan/preagg_am.h
 agg/plan_id.c
 agg/plan_id.h
 agg/qual/
-agg/refuse.c
+agg/refuse/refuse_int.h
+agg/refuse/emit.c
+agg/refuse/arms.c
+agg/refuse/explain.c
 agg/refuse.h
 agg/refuse_exec.c
 agg/rescan.h

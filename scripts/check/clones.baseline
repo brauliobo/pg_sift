@@ -71,7 +71,7 @@ src/agg/plan/rewrite.c	15
 src/agg/plan/rows_out.c	16
 src/agg/plan/union_collapse.c	9
 src/agg/qual/contains.c	10
-src/agg/refuse.c	10
+src/agg/refuse/explain.c	10
 src/agg/safety.c	19
 src/agg/scope/dim_compose.c	34
 src/agg/scope/dim_expr.c	9
