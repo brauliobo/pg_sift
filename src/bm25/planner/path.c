@@ -583,7 +583,7 @@ scan_path(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, const ScanEst *est, S
 	 * times as many, to the last match (sift_rank_next): that is its total cost, the one a consumer
 	 * that stops after a fraction of the rows interpolates from
 	 */
-	cp->path.total_cost = limited ? Max(dict + (postings + sc.docs * (push ? fe.sel : 1) * sc.tuple) / divisor, startup) :
+	cp->path.total_cost = limited ? Max(dict + (postings + sc.docs * (push ? fe.sel : (c->attr != NIL || c->semi != NIL) ? c->attr_sel : 1) * sc.tuple) / divisor, startup) :
 		startup + verify / divisor;
 	return cp;
 }

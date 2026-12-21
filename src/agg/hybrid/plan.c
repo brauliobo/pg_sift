@@ -768,6 +768,8 @@ add_choice_paths(HybridPlan *h)
 
 	h->ranked = bms_membership(h->root->all_baserels) == BMS_SINGLETON && sorted_by_score(h->root, h->rel, &h->pk);
 	h->k = h->ranked && !h->residual ? scan_limit(h->root, true) : 0;
+	if (h->quals == NIL && !h->ranked && sorted_by_score(h->root, h->rel, &h->pk) && scan_limit(h->root, true) > 0)
+		return;
 	estimate(h, &e);
 	dir = sift_hybrid_choose(&e, &costs);
 	if (h->params && sift_hybrid_both_apply(&e))
