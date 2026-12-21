@@ -286,6 +286,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 			if (ok_multi && cohort_stream_ok && sarms[0].needs_stream)
 			{
 				uint64		added_grans = 0;
+				int			added_stored_arms = 0;
 				TwoFold    *sf;
 
 				for (int i = 0; i < ncohort; i++)
@@ -293,6 +294,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 					const int	a = cohort[i];
 
 					added_grans += ists[a]->stats.grans_preagg - grans0[i];
+					added_stored_arms += ists[a]->stats.derived_preagg_used;
 					sift_two_note_inner_group(st, sarms[i].inner_group);
 					sift_agg_group_free(sarms[i].inner_group);
 					MemoryContextDelete(icxs[i]);
@@ -306,6 +308,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 				{
 					fold = sf;
 					st->preagg_grans += added_grans;
+					st->stored_preagg_arms += added_stored_arms;
 					for (int i = 0; i < ncohort; i++)
 						shared_done = bms_add_member(shared_done, cohort[i]);
 				}
