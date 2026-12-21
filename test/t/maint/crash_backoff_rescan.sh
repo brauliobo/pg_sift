@@ -9,6 +9,7 @@ plan 3
 node_init cl 7 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off
+sift.test_create_format1 = off
 sift.maintenance_naptime = 2000ms
 log_min_messages = warning"
 node_start cl || bail "start failed"
