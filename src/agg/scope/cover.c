@@ -43,6 +43,8 @@
 #include "agg/scope/ext.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
+#include "col/scope/scope.h"
+#include "core/catalog.h"
 #include "core/compat.h"
 #include "core/int_key.h"
 
@@ -561,9 +563,65 @@ sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members
 	return ok;
 }
 
+static bool
+rel_has_scope_pairs_index(PlannerInfo *root, Relids rels, Index cand_varno)
+{
+	Oid			scope_am = sift_catalog()->scope_am;
+	Oid			cand_relid;
+	int			rti = -1;
+
+	if (!OidIsValid(scope_am))
+		return false;
+	cand_relid = planner_rt_fetch(cand_varno, root)->relid;
+	if (!OidIsValid(cand_relid))
+		return false;
+	while ((rti = bms_next_member(rels, rti)) >= 0)
+	{
+		RelOptInfo *frel;
+
+		if (rti == cand_varno)
+			continue;
+		frel = root->simple_rel_array[rti];
+		if (frel == NULL || !sift_agg_scope_plain_relation(root, frel))
+			continue;
+		foreach_node(IndexOptInfo, ixinfo, frel->indexlist)
+		{
+			Relation	ix;
+			const SiftScopeSpecs *specs;
+			bool		found = false;
+
+			if (ixinfo->relam != scope_am)
+				continue;
+			ix = index_open(ixinfo->indexoid, AccessShareLock);
+			if (ix->rd_index->indisvalid && ix->rd_index->indislive)
+			{
+				specs = sift_scope_specs(ix);
+				for (int ord = 0; specs != NULL && ord < specs->n; ord++)
+				{
+					SiftScopeLeg legs[2];
+					int			nlegs = sift_scope_legs(ix, ord, legs);
+
+					for (int i = 0; i < nlegs; i++)
+						if (legs[i].rel == cand_relid)
+						{
+							found = true;
+							break;
+						}
+					if (found)
+						break;
+				}
+			}
+			index_close(ix, AccessShareLock);
+			if (found)
+				return true;
+		}
+	}
+	return false;
+}
+
 /*
  * When two scope semi-joins (or unique-reduced semi-joins) constrain the same integer member column of the fact table and neither is referenced outside its own filter and the member
- * equality, pick the wider one to verify at runtime (M(K) subset D) so the narrower scope can serve from its precomputed summary.
+ * equality, pick one to verify at runtime (M(K) subset D) so the other can serve from its precomputed summary. Prefer folding a rel with no sift_scope pairs index, then the wider one.
  */
 static Index
 cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out)
@@ -573,6 +631,7 @@ cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out)
 	Index		best = 0;
 	AttrNumber	best_att = InvalidAttrNumber;
 	double		best_rows = -1.0;
+	bool		best_indexed = true;
 
 	*member_att_out = InvalidAttrNumber;
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
@@ -583,6 +642,7 @@ cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out)
 		Index		ec_best = 0;
 		AttrNumber	ec_att = InvalidAttrNumber;
 		double		ec_rows = -1.0;
+		bool		ec_best_indexed = true;
 
 		if (ec->ec_broken || ec->ec_has_const || ec->ec_has_volatile || list_length(members) < 3)
 			continue;
@@ -626,19 +686,29 @@ cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out)
 				nother++;
 				continue;
 			}
+			bool		has_idx = rel_has_scope_pairs_index(root, rels, v->varno);
+
 			ncand++;
-			if (rel->rows > ec_rows || (rel->rows == ec_rows && v->varno < ec_best))
+			if (ec_best == 0 ||
+				(!has_idx && ec_best_indexed) ||
+				(has_idx == ec_best_indexed &&
+				 (rel->rows > ec_rows || (rel->rows == ec_rows && v->varno < ec_best))))
 			{
 				ec_rows = rel->rows;
 				ec_best = v->varno;
 				ec_att = v->varattno;
+				ec_best_indexed = has_idx;
 			}
 		}
-		if (ncand >= 2 && nother >= 1 && ec_best != 0 && ec_rows > best_rows)
+		if (ncand >= 2 && nother >= 1 && ec_best != 0 &&
+			(best == 0 ||
+			 (!ec_best_indexed && best_indexed) ||
+			 (ec_best_indexed == best_indexed && ec_rows > best_rows)))
 		{
 			best_rows = ec_rows;
 			best = ec_best;
 			best_att = ec_att;
+			best_indexed = ec_best_indexed;
 		}
 	}
 	bms_free(used);
