@@ -13,14 +13,14 @@ SET jit = off;
 SET timezone = 'UTC';
 
 CREATE TABLE members (member_id int, grp int, PRIMARY KEY (member_id, grp));
-INSERT INTO members SELECT i, i % 8 FROM generate_series(0, 1023) i;
+INSERT INTO members SELECT i, i % 8 FROM generate_series(0, 4095) i;
 CREATE TABLE events (id int PRIMARY KEY, member_id int, day date, amount int)
     WITH (parallel_workers = 2, autovacuum_enabled = false);
 CREATE FUNCTION pg_temp.populate(stride int) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
     INSERT INTO events
-    SELECT i, i % 128 + stride * (i / 4096),
-           date '2025-01-01' + i / 4096, i % 97 FROM generate_series(0, 32767) i;
+    SELECT i, i % 512 + stride * (i / 16384),
+           date '2025-01-01' + i / 16384, i % 97 FROM generate_series(0, 131071) i;
     CREATE INDEX events_base ON events USING sift_col (day, id, member_id, amount)
         WITH (key_order = 'day, id', time_slice = 'day', preagg = 'off', track_changes = 'ctid');
 END $$;
@@ -41,7 +41,7 @@ BEGIN
     EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, FORMAT JSON) ' || q INTO plan;
     stored := jsonb_path_exists(plan, '$.**."Scope Source" ? (@ == "Stored summary")');
     EXECUTE q INTO actual;
-    SELECT actual = ROW(count(*), sum(i % 97)) INTO correct FROM generate_series(0, 32767, 8) i;
+    SELECT actual = ROW(count(*), sum(i % 97)) INTO correct FROM generate_series(0, 131071, 8) i;
     DROP INDEX events_scope;
     PERFORM pg_stat_force_next_flush();
     RETURN NEXT;
@@ -49,24 +49,24 @@ END $$;
 
 SET max_parallel_maintenance_workers = 0;
 SET sift.test_limits = 'f2_granule_rows=128';
--- Each of eight days adds 128 distinct members, twice the full-build limit in total.
-SELECT pg_temp.populate(128);
+-- Each of eight days adds 512 distinct members, twice the full-build limit in total.
+SELECT pg_temp.populate(512);
 VACUUM (FREEZE, ANALYZE) events, members;
 SELECT count(*) FROM sift.parts('events_base') WHERE level > 0;
 SELECT * FROM pg_temp.trial(0, 2097152);
 SELECT temp_bytes AS b FROM pg_stat_database WHERE datname = current_database() \gset
-SELECT * FROM pg_temp.trial(2, 8192);
+SELECT * FROM pg_temp.trial(2, 65536);
 SELECT temp_bytes - :b BETWEEN 1 AND 330000 AS sparse_bytes FROM pg_stat_database WHERE datname = current_database();
 
 DROP INDEX events_base;
 TRUNCATE events;
--- Overlap leaves 464 member-months. Each batch contains both repeated and new members.
-SELECT pg_temp.populate(48);
+-- Overlap leaves 1856 member-months. Each batch contains both repeated and new members.
+SELECT pg_temp.populate(192);
 VACUUM (FREEZE, ANALYZE) events;
 SELECT * FROM pg_temp.trial(0, 2097152);
-SELECT * FROM pg_temp.trial(2, 8192);
+SELECT * FROM pg_temp.trial(2, 65536);
 SELECT temp_bytes AS b FROM pg_stat_database WHERE datname = current_database() \gset
-SELECT * FROM pg_temp.trial(0, 8192);
+SELECT * FROM pg_temp.trial(0, 65536);
 SELECT temp_bytes - :b BETWEEN 1 AND 460000 AS spill_bytes FROM pg_stat_database WHERE datname = current_database();
 -- The leader stitches every member range, even if workers claimed all of them.
 SELECT count(*) = 7 AND bool_and(backend_visits > 0) FILTER (WHERE resource_id <> 'merge_members.visits')
@@ -77,11 +77,11 @@ WHERE phase_id = 'scope.build.members' AND unit = 'count'
                         'em_stitch.visits', 'merge_members.visits', 'stitch_members.visits');
 DROP INDEX events_base;
 TRUNCATE events;
--- 576 entries exceed the exact cutoff of 512 but lie below the early rejection threshold.
-SELECT pg_temp.populate(64);
+-- 2304 entries exceed the exact cutoff of 2048 but lie below the early rejection threshold.
+SELECT pg_temp.populate(256);
 VACUUM (FREEZE, ANALYZE) events;
 SELECT * FROM pg_temp.trial(0, 2097152);
-SELECT * FROM pg_temp.trial(2, 8192);
+SELECT * FROM pg_temp.trial(2, 65536);
 DROP TABLE events, members;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
