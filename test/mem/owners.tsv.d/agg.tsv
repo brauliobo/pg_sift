@@ -48,6 +48,7 @@ agg/cost/price.c	loop*3	spec_cols
 agg/cost/range_join.c	allocate loop	merge_const_ranges
 agg/cost/range_join.c	loop	dim_range_consts range_conds sift_agg_range_join_prune strip_var
 agg/cost/range_join.c	loop*3	equi_lead_prune_share prune_ranges_share
+agg/cost/read.c	allocate*2	plan_qual_selectivity
 agg/cost/read.c	loop	plan_cte_scan_est_rows under_wrappers
 agg/cost/spill.c	loop	spill_groups_bound
 agg/cube.c	loop	int_op sift_agg_has_numeric_paths sift_agg_numeric_paths sift_agg_spec_cubeable sift_agg_spec_path_avgs spec_cube_aggs

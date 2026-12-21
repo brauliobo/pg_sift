@@ -407,13 +407,64 @@ plan_under_wrappers(const Plan *p, int depth)
 }
 
 /*
+ * Compute selectivity of quals on a single finished Plan scan relation using
+ * PostgreSQL's own clauselist_selectivity() over a minimal PlannerInfo.
+ */
+static Selectivity
+plan_qual_selectivity(const PlannedStmt *stmt, Index scanrelid, Oid relid,
+					  List *quals, double *reltuples_out)
+{
+	HeapTuple		reltup = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
+	Form_pg_class	rd;
+	PlannerGlobal	glob = {0};
+	PlannerInfo		root = {0};
+	Query			parse = {0};
+	RelOptInfo		rel = {0};
+	Selectivity		sel;
+
+	if (!HeapTupleIsValid(reltup))
+	{
+		*reltuples_out = 0.0;
+		return 1.0;
+	}
+	rd = (Form_pg_class) GETSTRUCT(reltup);
+	*reltuples_out = Max((double) rd->reltuples, 0.0);
+	rel.type = T_RelOptInfo;
+	rel.reloptkind = RELOPT_BASEREL;
+	rel.relid = scanrelid;
+	rel.relids = bms_make_singleton(scanrelid);
+	rel.rtekind = RTE_RELATION;
+	rel.tuples = *reltuples_out;
+	rel.pages = (BlockNumber) Max(rd->relpages, 1);
+	ReleaseSysCache(reltup);
+
+	glob.type = T_PlannerGlobal;
+	parse.type = T_Query;
+	parse.rtable = stmt->rtable;
+	root.type = T_PlannerInfo;
+	root.glob = &glob;
+	root.parse = &parse;
+	root.simple_rel_array_size = scanrelid + 1;
+	root.simple_rel_array = palloc0_array(RelOptInfo *, root.simple_rel_array_size);
+	root.simple_rte_array = palloc0_array(RangeTblEntry *, root.simple_rel_array_size);
+	root.simple_rel_array[scanrelid] = &rel;
+	root.simple_rte_array[scanrelid] = rt_fetch(scanrelid, stmt->rtable);
+
+	sel = clauselist_selectivity(&root, quals, scanrelid, JOIN_INNER, NULL);
+	bms_free(rel.relids);
+	pfree(root.simple_rel_array);
+	pfree(root.simple_rte_array);
+	return sel;
+}
+
+/*
  * Estimate the per-row qual cost and pre-filter rows fetched by a btree probe
  * plan node (BitmapHeapScan, IndexScan, or IndexOnlyScan). Post-filter
  * scan->plan_rows can be 100x smaller than the tuples actually fetched from
  * the index and checked against scan->qual.
  */
 static double
-plan_probe_fetch_rows(const Plan *scan, Oid relid, Cost *per_row_qual_out)
+plan_probe_fetch_rows(const PlannedStmt *stmt, const Plan *scan, Oid relid, Cost *per_row_qual_out)
 {
 	double		fetch_rows = scan->plan_rows;
 	Cost		per_row_qual = 0.0;
@@ -429,32 +480,14 @@ plan_probe_fetch_rows(const Plan *scan, Oid relid, Cost *per_row_qual_out)
 		fetch_rows = Max(fetch_rows, scan->lefttree->plan_rows);
 	else if ((IsA(scan, IndexScan) || IsA(scan, IndexOnlyScan)) && scan->qual != NIL)
 	{
-		Cost		spc_random = random_page_cost;
-		double		pages = 1.0;
+		double		reltuples = 0.0;
+		Selectivity	sel = plan_qual_selectivity(stmt, ((const Scan *) scan)->scanrelid,
+												relid, scan->qual, &reltuples);
+		double		est = sel > 0.0 ? scan->plan_rows / sel : reltuples;
 
-		if (rel_class_info(relid, NULL, &pages))
-		{
-			HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
-
-			if (HeapTupleIsValid(tup))
-			{
-				Form_pg_class rd = (Form_pg_class) GETSTRUCT(tup);
-				double		est_from_cost;
-
-				ReleaseSysCache(tup);
-				/*
-				 * Each heap tuple visited by an IndexScan with a residual qual
-				 * costs at least cpu_index_tuple_cost + cpu_tuple_cost + per_row_qual
-				 * plus up to spc_random for its page fetch. Lower-bound the pre-filter
-				 * rows from scan->total_cost bounded by reltuples.
-				 */
-				est_from_cost = (scan->total_cost - scan->startup_cost) /
-					Max(spc_random + cpu_index_tuple_cost + cpu_tuple_cost + per_row_qual, 0.01);
-				if (rd->reltuples > 0)
-					est_from_cost = Min(est_from_cost, (double) rd->reltuples);
-				fetch_rows = Max(fetch_rows, est_from_cost);
-			}
-		}
+		if (reltuples > 0.0)
+			est = Min(est, reltuples);
+		fetch_rows = Max(fetch_rows, clamp_row_est(est));
 	}
 	if (per_row_qual_out != NULL)
 		*per_row_qual_out = per_row_qual;
@@ -492,7 +525,7 @@ plan_cached_probe_run_cost(const PlannedStmt *stmt, const Plan *inner)
 	relid = rt_fetch(scanrelid, stmt->rtable)->relid;
 	if (!rel_class_info(relid, NULL, &pages))
 		return -1;
-	fetch_rows = plan_probe_fetch_rows(scan, relid, &per_row_qual);
+	fetch_rows = plan_probe_fetch_rows(stmt, scan, relid, &per_row_qual);
 	return cached_probe_cost(pages, fetch_rows, 1.0, scan->total_cost, 0.0, per_row_qual) +
 		(scan != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0.0);
 }
