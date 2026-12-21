@@ -865,7 +865,8 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 	}
 	{
 		SiftDerivedRecord record = {.link = {.src_gen = part->part_gen, .src_ndead = part->ndead, .src_dv_gen = part->dv_gen,
-			.flags = spec->granularity == SIFT_PREAGG_GLOBAL ? (old->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) : 0}};
+			.flags = spec->granularity == SIFT_PREAGG_GLOBAL ? (old->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) :
+				(ngrans == 0 ? (old->link.flags & (SIFT_DERIVED_PART_PARTIALS | SIFT_DERIVED_BATCH_CD)) : 0)}};
 
 		if (ngrans > 0)
 		{
