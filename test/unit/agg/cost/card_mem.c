@@ -157,6 +157,14 @@ sift_card_estimate(const SiftCardStatsView *view, const SiftCardQuery *q, SiftCa
 	est->g_eff = 4.0;
 }
 
+void
+sift_card_sample_kept(const SiftCardStatsView *s, const SiftCardQuery *q, bool *kept)
+{
+	(void) q;
+	if (s != NULL && s->n_sample > 0)
+		memset(kept, 1, s->n_sample * sizeof(*kept));
+}
+
 Selectivity
 clauselist_selectivity(PlannerInfo *root, List *clauses, int varRelid, JoinType jointype, SpecialJoinInfo *sjinfo)
 {
@@ -248,7 +256,11 @@ test_card_no_leaks(void)
 		{.flags = SIFT_CSTAT_HAS_NDV,.ndv_est = 500.0},
 		{.flags = SIFT_CSTAT_HAS_NDV,.ndv_est = 500.0},
 	};
-	SiftCardStatsView view = {.ncols = 2,.n_sample = 10,.total_live_rows = 1000,.cols = col_stats};
+	SiftSampleGranule samples[10];
+	SiftCardStatsView view = {.ncols = 2,.n_sample = 10,.total_live_rows = 1000,.cols = col_stats,.sample = samples};
+
+	for (uint32 g = 0; g < 10; g++)
+		samples[g] = (SiftSampleGranule) {.weight = 1};
 	ListCell	grp_cells[1] = {{.ptr_value = &var}};
 	List		grp_list = {.type = T_List,.length = 1,.max_length = 1,.elements = grp_cells};
 	ListCell	mixed_cells[2] = {{.ptr_value = &var}, {.ptr_value = &unindexed}};

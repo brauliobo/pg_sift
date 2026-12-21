@@ -3,7 +3,7 @@ POOL_LIB     = core/par/arena.c core/par/morsel.c core/par/pool.c core/par/radix
 HOST         = $(B)/agg/par/host.o
 GROUP_LIB    = agg/par/group.c agg/par/group_key.c core/nan_fold.c agg/group/cmp.c agg/distinct/u64.c agg/kern/hash.c
 DISTINCT_LIB = agg/par/distinct.c agg/par/distinct_p2.c agg/par/keytab.c agg/distinct/u64.c agg/kern/hash.c
-SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) agg/pipe.c agg/pipe_payload.c agg/join/series.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/gather.c
+SINK_LIB     = $(POOL_LIB) agg/par/wordsink.c $(GROUP_LIB) agg/pipe.c agg/pipe_payload.c agg/join/series.c agg/star/exec.c agg/star/probe.c agg/star/dense.c agg/star/push.c agg/star/row.c agg/gather.c
 WINDOW_LIB   = agg/win/datebin.c agg/tseries_fast.c agg/win/x_var.c
 
 TESTS   += core/par/arena core/par/pool core/par/ring agg/inset agg/gather agg/pct agg/jsonb_order agg/par/rows agg/par/radix agg/par/distinct \
@@ -89,6 +89,6 @@ LIB_agg/par/group  = $(POOL_LIB) agg/par/group_key.c core/nan_fold.c agg/group/c
 FX_agg/par/group   = $(HOST)
 LIB_agg/par/run    = $(POOL_LIB) agg/par/run_group.c agg/par/run_distinct.c agg/par/run_rows.c agg/par/group.c agg/par/group_key.c core/nan_fold.c agg/group/cmp.c agg/par/distinct.c agg/par/distinct_p2.c agg/par/keytab.c agg/distinct/u64.c agg/kern/hash.c agg/par/qual.c agg/par/derive.c agg/expr/str.c agg/par/rows.c agg/group/dist.c agg/group/rec.c agg/text_qual.c agg/topn/rows.c agg/vexpr.c col/f2/pin_win.c
 FX_agg/par/run     = $(HOST)
-LIB_agg/par/dist   = agg/kern/hash.c agg/distinct/u64.c
+LIB_agg/par/dist   = agg/kern/hash.c agg/distinct/u64.c agg/group/dist.c agg/group/spill.c agg/distinct/key.c agg/datum.c agg/group/fast.c agg/ht/generic.c
 LIB_agg/par/rows_dsm_pin = $(POOL_LIB) agg/par/gsink.c agg/par/tseries_run.c
 FX_agg/par/rows_dsm_pin  = $(HOST)
