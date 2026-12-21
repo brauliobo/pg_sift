@@ -64,40 +64,10 @@
 #include "table/dispatch.h"
 #include "table/f2/cost_hook.h"
 #include "table/f2/slot.h"
+#include "col/f2/agg/proj/sort_plan_internal.h"
 
-#define SORT_LIMIT_GUESS		100		/* the rows a LIMIT whose value the plan does not know is costed for */
-#define SORT_RESIDUAL_SEL_MIN	1e-6
-#define SORT_LOOKUP_MAX_ROWS	10000	/* the most rows a statement with no ORDER BY and no LIMIT may expect for a projection to seek them: it hands out all of them */
-#define SORT_RESIDUAL_MAX_ROWS	100000	/* the most rows a statement with quals no cell can judge may have vetted against the relation to fill its limit */
+static set_rel_pathlist_hook_type prev_pathlist_hook;
 
-/* What the plan carries, in custom_private (sort_pack / sort_unpack) */
-typedef struct SortSpec
-{
-	bool		table;			/* a sift_table; else a sift_col index */
-	Oid			derivedoid;
-	Oid			indexoid;
-	bool		residual;		/* the statement has quals no cell can judge: every row is vetted against the relation */
-	bool		ios;			/* every attribute the statement reads is in the cells of the projection: a row of a page the relation's visibility map says is all visible needs no fetch */
-	bool		null_arg;		/* a parameter of a qual is NULL: its strict operator passes no row, and the scan reads none */
-	int			limit;			/* the rows LIMIT and OFFSET ask for together: at execution -1 when there is no bound; in the plan the rows it is costed for */
-	Node	   *limit_expr;
-	Node	   *offset_expr;
-	int			norder;
-	int			order_att[SAGG_P_MAX];	/* of the order columns: the attribute of the relation the store reads, and of the table the sort reads */
-	AttrNumber	heap_att[SAGG_P_MAX];
-	Oid			sortop[SAGG_P_MAX];
-	Oid			collid[SAGG_P_MAX];
-	bool		desc[SAGG_P_MAX];
-	bool		nulls_first[SAGG_P_MAX];
-	bool		notnull[SAGG_P_MAX];
-	int			nkeys;
-	ScanKeyData *key;			/* of key_list, made when each scan begins */
-	List	   *key_list;
-	SortIosCols iosc;
-	char		proj[SIFT_PROJ_NAME_LEN];
-} SortSpec;
-
-static const CustomScanMethods sort_plan_methods;
 static set_rel_pathlist_hook_type prev_pathlist_hook;
 
 static List *
@@ -172,8 +142,8 @@ key_value(Node *arg, ExprContext *econtext, bool *null)
 		return placeholder_value(exprType(arg), &ok);
 	return ExecEvalExpr(ExecInitExpr((Expr *) arg, NULL), econtext, null);
 }
-static void
-sort_keys(SortSpec *s, const List *keys, ExprContext *econtext)
+void
+sift_agg_proj_sort_keys(SortSpec *s, const List *keys, ExprContext *econtext)
 {
 	s->key = palloc(Max(list_length(keys), 1) * sizeof(ScanKeyData));
 	s->nkeys = 0;
@@ -191,26 +161,26 @@ sort_keys(SortSpec *s, const List *keys, ExprContext *econtext)
 }
 
 /* Whether the plan reads a sift_table, which decides the slot of its tuples before the statement runs */
-static bool
-sort_on_table(const List *l)
+bool
+sift_agg_proj_sort_on_table(const List *l)
 {
 	return list_nth_int(linitial(l), 0);
 }
 
-static bool
-sort_is_ios(const List *l)
+bool
+sift_agg_proj_sort_is_ios(const List *l)
 {
 	return list_nth_int(linitial(l), 4);
 }
 
-static SortSpec *
-sort_unpack(const List *l)
+SortSpec *
+sift_agg_proj_sort_unpack(const List *l)
 {
 	const List *ints = linitial(l);
 	SortSpec   *s = palloc0(sizeof(SortSpec));
 	int			at = 0;
 
-	s->table = sort_on_table(l);
+	s->table = sift_agg_proj_sort_on_table(l);
 	at++;
 	s->indexoid = (Oid) list_nth_int(ints, at++);
 	s->residual = list_nth_int(ints, at++);
@@ -242,8 +212,8 @@ sort_unpack(const List *l)
 
 /* ---- what the statement asks, as a projection query ---- */
 
-static SiftAggProjQuery
-sort_query(const SortSpec *s, const SiftF2Store *store, const SiftProjPred *preds)
+SiftAggProjQuery
+sift_agg_proj_sort_query(const SortSpec *s, const SiftF2Store *store, const SiftProjPred *preds)
 {
 	SiftAggProjQuery q = {.norder = s->norder,.limit = s->limit};
 
@@ -505,7 +475,7 @@ compile_ios(SortPlan *p)
 static bool
 pick_projection(SortPlan *p, const SiftProjPred *preds)
 {
-	SiftAggProjQuery q = sort_query(&p->spec, p->store, preds);
+	SiftAggProjQuery q = sift_agg_proj_sort_query(&p->spec, p->store, preds);
 
 	if (p->spec.ios)
 		for (int i = 0; i < p->spec.iosc.n; i++)
@@ -564,7 +534,7 @@ compile_on(SortPlan *p)
 			return false;
 	if (!compile_quals(p) || (ulim && p->keys == NIL))
 		return false;
-	sort_keys(&p->spec, p->keys, NULL);
+	sift_agg_proj_sort_keys(&p->spec, p->keys, NULL);
 	if (!sift_agg_proj_preds_of_keys(p->store, RelationGetDescr(p->owner), p->spec.key, p->spec.nkeys, &preds, CurrentMemoryContext))
 		return false;
 	p->spec.ios = compile_ios(p);
@@ -671,8 +641,8 @@ sort_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 		sift_agg_proj_index_advice(root, rel, rte->relid);
 }
 
-static Plan *
-sort_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
+Plan *
+sift_agg_proj_sort_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	CustomScan *cs = makeNode(CustomScan);
 	List       *ints = linitial(best->custom_private);
@@ -684,7 +654,7 @@ sort_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	cs->scan.scanrelid = rel->relid;
 	cs->flags = best->flags;
 	cs->custom_private = best->custom_private;
-	cs->methods = &sort_plan_methods;
+	cs->methods = &sift_agg_proj_sort_plan_methods;
 	if (OidIsValid(indexoid))
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, indexoid);
 	if (OidIsValid(derivedoid))
@@ -692,316 +662,17 @@ sort_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	return &cs->scan.plan;
 }
 
-typedef struct ProjSortState
-{
-	CustomScanState css;
-	SortSpec   *spec;
-	Relation	index;
-	Relation    derived;
-	bool        guard;
-	SiftF2Store *store;
-	SiftAggProjHost host;
-	MemoryContext cx;
-	SiftAggSortScan *scan;
-	Tuplesortstate *sort;
-	TupleTableSlot *vet_slot;
-	SiftProjVetCache vet_cache;
-	IndexFetchTableData *fetch;	/* the relation's index fetch: on a sift_col the heap's, which follows a HOT chain from the root the projection holds; on a sift_table the lazy one, which decodes only the columns the statement reads */
-	TupleTableSlot *sort_slot;
-	Buffer		vmbuf;			/* ios: the page of the relation's visibility map in hand */
-	int64		nfetch;			/* ios: the rows the relation had to give because their page is not all visible */
-	TableScanDesc rel_scan;		/* no projection serves a statement with no ORDER BY: the relation is scanned and the quals of the node keep its rows */
-	bool		began;
-} ProjSortState;
-
-static Relation
-owner_of(const ProjSortState *st)
-{
-	return st->index != NULL ? st->index : st->css.ss.ss_currentRelation;
-}
-
-/* The version of the row at tid that the statement's snapshot sees, in slot: a sift_col row is found from the address of its index entry, the root of its HOT chain */
-static bool
-fetch_visible(ProjSortState *st, uint64 tid, TupleTableSlot *slot)
-{
-	return sift_agg_vet_fetch_tid(st->fetch, st->css.ss.ps.state->es_snapshot, slot, tid);
-}
-
-/* The row of vet_slot in the kind of slot the quals and the target list of the node were compiled for: a statement that reads cells only has a virtual slot of its own, which the relation's tuple is copied to */
-static TupleTableSlot *
-scan_slot_of_vet(ProjSortState *st)
-{
-	TupleTableSlot *scan = st->css.ss.ss_ScanTupleSlot;
-
-	return scan->tts_ops == st->vet_slot->tts_ops ? st->vet_slot : ExecCopySlot(scan, st->vet_slot);
-}
-
-/* The version of the row at tid the snapshot sees, in the slot of the scan */
-static bool
-fetch_row(ProjSortState *st, uint64 tid, TupleTableSlot *slot)
-{
-	if (sift_proj_vet_cache_take(&st->vet_cache, tid, slot))
-	{
-		st->nfetch += st->spec->ios;
-		return true;
-	}
-	if (!st->spec->ios)
-		return fetch_visible(st, tid, slot);
-	st->nfetch++;
-	if (!fetch_visible(st, tid, st->vet_slot))
-		return false;
-	ExecCopySlot(slot, st->vet_slot);
-	return true;
-}
-
-/* Whether the row at tid is visible and, when quals, the statement's quals hold on it: the row of a cell the projection could not judge */
-static bool
-vet_row(void *arg, SiftVisF2Guard *guard, uint64 tid, bool quals)
-{
-	ProjSortState  *st = arg;
-	ExprContext *econtext = st->css.ss.ps.ps_ExprContext;
-	bool		ok = true;
-
-	if (!quals && st->index != NULL && sift_agg_sort_ios_answers(guard, st->css.ss.ps.state->es_snapshot, st->css.ss.ss_currentRelation, tid, &st->vmbuf))
-		return true;
-	if (!fetch_visible(st, tid, st->vet_slot))
-		return false;
-	if (quals)
-	{
-		econtext->ecxt_scantuple = scan_slot_of_vet(st);
-		ok = ExecQual(st->css.ss.ps.qual, econtext);
-		ResetExprContext(econtext);
-	}
-	if (ok)
-		sift_proj_vet_cache_put(&st->vet_cache, st->cx, tid, st->vet_slot);
-	return ok;
-}
-
-/* No projection serves the statement: the relation's rows that satisfy its quals, the first limit of them in the order of the statement (all of them, as they come, when it has no order) */
-static void
-sort_relation(ProjSortState *st)
-{
-	const SortSpec *s = st->spec;
-	Relation	heap = st->css.ss.ss_currentRelation;
-	TupleDesc	td = RelationGetDescr(heap);
-	TableScanDesc scan = sift_table_beginscan(heap, st->css.ss.ps.state->es_snapshot, 0, NULL);
-	ExprContext *econtext = st->css.ss.ps.ps_ExprContext;
-	MemoryContext old;
-
-	if (s->norder == 0)
-	{
-		st->rel_scan = scan;
-		return;
-	}
-	old = MemoryContextSwitchTo(st->cx);
-	st->sort = tuplesort_begin_heap(td, s->norder, (AttrNumber *) s->heap_att, (Oid *) s->sortop, (Oid *) s->collid, (bool *) s->nulls_first, work_mem, NULL, TUPLESORT_ALLOWBOUNDED);
-	st->sort_slot = MakeSingleTupleTableSlot(td, &TTSOpsMinimalTuple);
-	MemoryContextSwitchTo(old);
-	if (s->limit > 0)
-		tuplesort_set_bound(st->sort, s->limit);
-	while (table_scan_getnextslot(scan, ForwardScanDirection, st->vet_slot))
-	{
-		CHECK_FOR_INTERRUPTS();
-		econtext->ecxt_scantuple = scan_slot_of_vet(st);
-		if (ExecQual(st->css.ss.ps.qual, econtext))
-			tuplesort_puttupleslot(st->sort, st->vet_slot);
-		ResetExprContext(econtext);
-	}
-	table_endscan(scan);
-	tuplesort_performsort(st->sort);
-}
-
-/* The keys and the bound are read from the parameters when each scan begins: a rescan has those of the outer row */
-static void
-sort_begin_scan(ProjSortState *st)
-{
-	SortSpec   *s = st->spec;
-	SiftProjPred *preds;
-	SiftAggProjQuery q;
-	MemoryContext old;
-
-	st->began = true;
-	sift_agg_source_enter(owner_of(st), st->index == NULL, st->css.ss.ps.state->es_snapshot);
-	st->cx = sift_mem_allocset_create(st->css.ss.ps.state->es_query_cxt, "sift proj sort scan");
-	old = MemoryContextSwitchTo(st->cx);
-	sort_keys(s, s->key_list, st->css.ss.ps.ps_ExprContext);
-	s->limit = s->null_arg ? 0 : sift_agg_sort_exec_limit(s->limit_expr, s->offset_expr, st->css.ss.ps.ps_ExprContext);
-	if (s->limit == 0)
-	{
-		MemoryContextSwitchTo(old);
-		return;
-	}
-	st->vet_slot = table_slot_create(st->css.ss.ss_currentRelation, NULL);
-	st->fetch = sift_table_index_fetch_begin(st->css.ss.ss_currentRelation);
-	st->host = (SiftAggProjHost) {.derived = st->derived,.rel = owner_of(st),.store = st->store,.heap = st->index != NULL ? st->css.ss.ss_currentRelation : NULL,
-		.snap = st->css.ss.ps.state->es_snapshot,.keys = s->key,.nkeys = s->nkeys,.npreds = s->nkeys};
-	st->guard = st->derived != NULL && sift_horizon_read_guard(st->derived);
-	if (sift_agg_proj_preds_of_keys(st->store, RelationGetDescr(owner_of(st)), s->key, s->nkeys, &preds, st->cx))
-	{
-		st->host.preds = preds;
-		q = sort_query(s, st->store, preds);
-		st->scan = sift_agg_proj_sort_begin(&st->host, &q, vet_row, st, s->residual, st->cx);
-	}
-	if (st->scan == NULL)
-		sort_relation(st);
-	MemoryContextSwitchTo(old);
-}
-
-static void
-sort_end_scan(ProjSortState *st)
-{
-	if (st->scan != NULL)
-		sift_agg_proj_sort_end(st->scan);
-	if (st->sort != NULL)
-		tuplesort_end(st->sort);
-	if (st->rel_scan != NULL)
-		table_endscan(st->rel_scan);
-	if (st->fetch != NULL)
-		table_index_fetch_end(st->fetch);
-	if (BufferIsValid(st->vmbuf))
-		ReleaseBuffer(st->vmbuf);
-	sift_proj_vet_cache_end(&st->vet_cache);
-	if (st->vet_slot != NULL)
-		ExecDropSingleTupleTableSlot(st->vet_slot);
-	if (st->sort_slot != NULL)
-		ExecDropSingleTupleTableSlot(st->sort_slot);
-	if (st->cx != NULL)
-		MemoryContextDelete(st->cx);
-	st->scan = NULL;
-	st->sort = NULL;
-	st->rel_scan = NULL;
-	st->vet_slot = st->sort_slot = NULL;
-	st->vmbuf = InvalidBuffer;
-	st->nfetch = 0;
-	st->fetch = NULL;
-	st->cx = NULL;
-	sift_horizon_read_unguard(st->derived, st->guard);
-	st->guard = false;
-	st->began = false;
-}
-
-static TupleTableSlot *
-sort_next(ScanState *ss)
-{
-	ProjSortState  *st = (ProjSortState *) ss;
-	TupleTableSlot *slot = ss->ss_ScanTupleSlot;
-	uint64		tid;
-	const SiftCell *row;
-
-	if (!st->began)
-		sort_begin_scan(st);
-	ExecClearTuple(slot);
-	if (st->spec->limit == 0)
-		return NULL;
-	if (st->rel_scan != NULL)
-		return table_scan_getnextslot(st->rel_scan, ForwardScanDirection, st->vet_slot) ? ExecCopySlot(slot, st->vet_slot) : NULL;
-	if (st->sort != NULL)
-		return tuplesort_gettupleslot(st->sort, true, false, st->sort_slot, NULL) ? ExecCopySlot(slot, st->sort_slot) : NULL;
-	while (sift_agg_proj_sort_next(st->scan, &tid, &row))
-	{
-		if (st->spec->ios && sift_agg_proj_sort_cells_current(st->scan) &&
-			(st->index == NULL || sift_agg_sort_ios_answers(sift_agg_proj_sort_guard(st->scan), ss->ps.state->es_snapshot, ss->ss_currentRelation, tid, &st->vmbuf)) &&
-			sift_agg_sort_ios_fill(slot, &st->spec->iosc, st->store, row, ss->ps.ps_ExprContext->ecxt_per_tuple_memory))
-			return slot;
-		if (fetch_row(st, tid, slot))
-			return slot;
-	}
-	return NULL;
-}
-
-static bool
-sort_recheck(ScanState *ss, TupleTableSlot *slot)
-{
-	return true;
-}
-
-static void
-sort_begin(CustomScanState *node, EState *estate, int eflags)
-{
-	ProjSortState  *st = (ProjSortState *) node;
-
-	st->spec = sort_unpack(((CustomScan *) node->ss.ps.plan)->custom_private);
-	if (!st->spec->table)
-		st->index = index_open(st->spec->indexoid, AccessShareLock);
-	if (OidIsValid(st->spec->derivedoid))
-		st->derived = index_open(st->spec->derivedoid, AccessShareLock);
-	st->store = sift_f2_store_open(owner_of(st));
-}
-
-static TupleTableSlot *
-sort_exec(CustomScanState *node)
-{
-	return ExecScan(&node->ss, sort_next, sort_recheck);
-}
-
-static void
-sort_end(CustomScanState *node)
-{
-	ProjSortState  *st = (ProjSortState *) node;
-
-	sort_end_scan(st);
-	if (st->derived != NULL)
-		index_close(st->derived, AccessShareLock);
-	if (st->index != NULL)
-		index_close(st->index, AccessShareLock);
-}
-
-static void
-sort_rescan(CustomScanState *node)
-{
-	sort_end_scan((ProjSortState *) node);
-	sift_cscan_rescan(node);
-}
-
-static void
-sort_explain(CustomScanState *node, List *ancestors, ExplainState *es)
-{
-	ProjSortState *st = (ProjSortState *) node;
-	SiftAggSortStats stats = st->scan != NULL ? sift_agg_proj_sort_stats(st->scan) : (SiftAggSortStats) {0};
-
-	if (st->derived != NULL)
-		sift_agg_proj_am_explain(st->derived, es, es->analyze ? stats.nparts : -1);
-	ExplainPropertyText("Projection", st->scan != NULL ? sift_agg_proj_sort_name(st->scan) : st->spec->proj, es);
-	if (st->spec->ios)
-		ExplainPropertyBool("Index Only", true, es);
-	if (es->analyze && st->began)
-	{
-		ExplainPropertyText("Source", st->scan != NULL ? "Ordered projection" : st->spec->limit == 0 ? "None" : "Base relation with bounded sort", es);
-		if (st->spec->ios && st->scan != NULL)
-			ExplainPropertyInteger("Heap Fetches", NULL, st->nfetch, es);
-		ExplainPropertyInteger("Projection Parts Sought", NULL, stats.nseeked, es);
-		ExplainPropertyInteger("Projection Granules Skipped", NULL, stats.granules_skipped, es);
-		ExplainPropertyInteger("Projection Granules Read", NULL, stats.granules_read, es);
-		ExplainPropertyInteger("Base Parts Read", NULL, stats.nbase, es);
-		ExplainPropertyInteger("Base Rows Read", NULL, stats.nrest_rows, es);
-	}
-}
-
-static const CustomExecMethods sort_exec_methods = {
-	.CustomName = "Sift Projection Scan",
-	.BeginCustomScan = sort_begin,
-	.ExecCustomScan = sort_exec,
-	.EndCustomScan = sort_end,
-	.ReScanCustomScan = sort_rescan,
-	.ExplainCustomScan = sort_explain,
-};
-
-SIFT_CSCAN_CREATE_STATE(sort_create_state, ProjSortState, sort_exec_methods,
-						sort_is_ios(cscan->custom_private) ? &TTSOpsVirtual : sort_on_table(cscan->custom_private) ? sift_f2_slot_ops() : &TTSOpsBufferHeapTuple)
-
-const CustomPathMethods sift_agg_proj_sort_path_methods = {"Sift Projection Scan", sort_plan_path, NULL};
-static const CustomScanMethods sort_plan_methods = {"Sift Projection Scan", sort_create_state};
 
 Oid
 sift_agg_proj_sort_derived_oid(const CustomScan *scan)
 {
-	return scan->methods == &sort_plan_methods ? (Oid) llast_int(linitial(scan->custom_private)) : InvalidOid;
+	return scan->methods == &sift_agg_proj_sort_plan_methods ? (Oid) llast_int(linitial(scan->custom_private)) : InvalidOid;
 }
 
 void
 sift_agg_proj_sort_plan_init(void)
 {
-	RegisterCustomScanMethods(&sort_plan_methods);
+	RegisterCustomScanMethods(&sift_agg_proj_sort_plan_methods);
 	prev_pathlist_hook = set_rel_pathlist_hook;
 	set_rel_pathlist_hook = sort_pathlist;
 }
