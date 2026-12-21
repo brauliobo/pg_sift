@@ -260,7 +260,6 @@ struct SiftAggMapPreagg
 	bool		emb_checked;
 	bool		emb_unusable;
 	bool		preds_checked;
-	bool		combine_dry_run;
 	uint64 dict_gen;
 	SiftDerivedRecord bound_record;
 	SiftPreaggBindLayout layout;
@@ -284,6 +283,30 @@ struct SiftAggMapPreagg
 	int64		span_hi[SIFT_PREAGG_VQUAL_MAX_SPANS];
 	SiftPreaggMisses misses;
 };
+
+typedef struct MapCellPlan
+{
+	uint32	   *cells, *mult, *ldim_first, *moff, *mrows;
+	uint32		ncells;
+	uint64		reserved;
+} MapCellPlan;
+
+typedef struct MapCombineSpan
+{
+	MapBind		pb;
+	SiftPreaggGran gran;
+	MapCellPlan	plan;
+	uint32		nmatch;
+	bool		pruned;
+	bool		need_live;
+	bool		whole;
+	bool		done;
+	bool		has_plan;
+	bool		use_vq_cells;
+	bool		use_month_cells;
+	bool		has_const_month;
+	int64		const_month;
+} MapCombineSpan;
 
 typedef bool (*MapPreaggTryFn) (SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable);
 extern bool sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggElemEval *eev,
@@ -368,6 +391,9 @@ extern bool sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer
 									  const SiftDerivedRecord *record, bool *incompat);
 extern void sift_agg_map_materialize_lazy_stored(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
 extern bool sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable);
+extern bool sift_agg_map_prepare_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan *sp, const char **miss_reason, bool *miss_fixable);
+extern void sift_agg_map_apply_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan *sp);
+extern void sift_agg_map_release_bound(SiftAggMapPreagg *m, MapCombineSpan *sp);
 extern bool sift_agg_on_const_true(List *on);
 extern bool sift_agg_map_dim_kdim_ok(const UnRun *u, int d, int *kdim_out);
 extern void sift_agg_map_dim_close(SiftAggMapPreagg *m);

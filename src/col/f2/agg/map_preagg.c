@@ -374,13 +374,6 @@ dist_vec_type(const SiftAggCall *a, bool is_str)
 	return is_str ? SVEC_STRVIEW : (sift_agg_class(a->arg.typid) == SAGG_C_I32 ? SVEC_I32 : SVEC_I64);
 }
 
-typedef struct MapCellPlan
-{
-	uint32	   *cells, *mult, *ldim_first, *moff, *mrows;
-	uint32		ncells;
-	uint64		reserved;
-} MapCellPlan;
-
 static bool
 build_cell_plan(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, MapCellPlan *plan)
 {
@@ -765,8 +758,62 @@ map_elements(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
 	return n;
 }
 
-bool
-sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable)
+void
+sift_agg_map_release_bound(SiftAggMapPreagg *m, MapCombineSpan *sp)
+{
+	if (sp->has_plan)
+	{
+		sift_agg_budget_release(m->u->budget, SIFT_AMEM_SPILL, sp->plan.reserved);
+		sp->has_plan = false;
+	}
+}
+
+void
+sift_agg_map_apply_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan *sp)
+{
+	const SiftPreaggCubeDesc *cd;
+	MapBind    *pb = &m->pb;
+
+	*pb = sp->pb;
+	m->use_vq_cells = sp->use_vq_cells;
+	m->use_month_cells = sp->use_month_cells;
+	m->has_const_month = sp->has_const_month;
+	m->const_month = sp->const_month;
+	if (sp->pruned)
+		return;
+	cd = &pb->pp->cube[pb->cube];
+	if ((sp->need_live || sp->whole) && !sp->gran.pruned_all)
+	{
+		m->members_read += map_elements(cd, &sp->gran);
+		m->member_rows_read += o->gd != NULL ? o->gd->nrows : o->desc->nrows;
+	}
+	if (!sp->gran.pruned_all && sp->gran.ncells > 0)
+	{
+		MemoryContext old = MemoryContextSwitchTo(m->gcx);
+
+		if (m->range_dim < 0 || m->use_month_cells)
+		{
+			fold_cells(m, cd, &sp->gran, &sp->plan);
+			if (pb->has_dist)
+				fold_dist_cells(m, o, cd, &sp->gran, &sp->plan);
+		}
+		else
+			for (uint32 p = 0; p < sp->nmatch; p++)
+			{
+				m->period_row = m->match_rows[p];
+				sift_agg_preagg_range_set_period(m->u->pipe->dim[m->range_dim], m->match_rows[p], m->rpay, m->spec->nkeys, m->rvec, m->rvalid);
+				fold_cells(m, cd, &sp->gran, &sp->plan);
+				if (pb->has_dist)
+					fold_dist_cells(m, o, cd, &sp->gran, &sp->plan);
+			}
+		MemoryContextSwitchTo(old);
+	}
+	sift_agg_map_release_bound(m, sp);
+}
+
+static bool
+try_bound_internal(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan *sp,
+				   const char **miss_reason, bool *miss_fixable)
 {
 	MapBind    *pb = &m->pb;
 	const SiftPreaggCubeDesc *cd;
@@ -776,6 +823,9 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 	SiftPreaggGran gran;
 	ZoneVerdict absence;
 	bool		pruned, need_live, whole, done = false;
+
+	if (sp != NULL)
+		memset(sp, 0, sizeof(*sp));
 
 	if (o->patch != NULL && pb->stored == NULL)
 		return map_set_miss(miss_reason, miss_fixable, "col_delta_patch", false);
@@ -810,14 +860,25 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 		return map_set_miss(miss_reason, miss_fixable, "pred_not_in_cube", true);
 	if (pruned)
 	{
-		if (!m->combine_dry_run)
+		if (sp != NULL)
+		{
+			sp->pb = *pb;
+			sp->pruned = true;
+			sp->done = true;
+			sp->use_vq_cells = m->use_vq_cells;
+			sp->use_month_cells = m->use_month_cells;
+			sp->has_const_month = m->has_const_month;
+			sp->const_month = m->const_month;
+		}
+		else
 			sift_preagg_note_elem_hit(pb->stored, o, pb->cube, m->u->stats);
 		return true;
 	}
 	need_live = sift_preagg_gran_live_dirty(pb->stored, pb->record, o);
 	if (sift_agg_map_dense_rejects(m, o, cd, &whole))
 		return map_set_miss(miss_reason, miss_fixable, "cube_cost_exceeds_raw", false);
-	MemoryContextReset(m->gcx);
+	if (sp == NULL)
+		MemoryContextReset(m->gcx);
 	old = MemoryContextSwitchTo(m->gcx);
 	if (!need_live && pb->pp->wire_layout == SIFT_PAG_WIRE_SOA)
 	{
@@ -837,7 +898,7 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 		sift_preagg_gran_read_view(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
 								   sift_preagg_stored_slot(pb->record, o->g), &gran);
 	}
-	if (!m->combine_dry_run && (need_live || whole) && !gran.pruned_all)
+	if (sp == NULL && (need_live || whole) && !gran.pruned_all)
 	{
 		m->members_read += map_elements(cd, &gran);
 		m->member_rows_read += o->gd != NULL ? o->gd->nrows : o->desc->nrows;
@@ -898,7 +959,22 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 			}
 			else
 			{
-				if (!m->combine_dry_run)
+				if (sp != NULL)
+				{
+					sp->pb = *pb;
+					sp->gran = gran;
+					sp->plan = plan;
+					sp->nmatch = nmatch;
+					sp->need_live = need_live;
+					sp->whole = whole;
+					sp->done = true;
+					sp->has_plan = true;
+					sp->use_vq_cells = m->use_vq_cells;
+					sp->use_month_cells = m->use_month_cells;
+					sp->has_const_month = m->has_const_month;
+					sp->const_month = m->const_month;
+				}
+				else
 				{
 					if (m->range_dim < 0 || m->use_month_cells)
 					{
@@ -918,8 +994,22 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 				}
 				done = true;
 			}
-			sift_agg_budget_release(m->u->budget, SIFT_AMEM_SPILL, plan.reserved);
+			if (sp == NULL || !done)
+				sift_agg_budget_release(m->u->budget, SIFT_AMEM_SPILL, plan.reserved);
 		}
+	}
+	else if (done && sp != NULL)
+	{
+		sp->pb = *pb;
+		sp->gran = gran;
+		sp->nmatch = nmatch;
+		sp->need_live = need_live;
+		sp->whole = whole;
+		sp->done = true;
+		sp->use_vq_cells = m->use_vq_cells;
+		sp->use_month_cells = m->use_month_cells;
+		sp->has_const_month = m->has_const_month;
+		sp->const_month = m->const_month;
 	}
 	else if (!done && *miss_reason == NULL)
 	{
@@ -927,7 +1017,20 @@ sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 		*miss_fixable = false;
 	}
 	MemoryContextSwitchTo(old);
-	if (done && !m->combine_dry_run)
+	if (done && sp == NULL)
 		sift_preagg_note_elem_hit(pb->stored, o, pb->cube, m->u->stats);
 	return done;
+}
+
+bool
+sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable)
+{
+	return try_bound_internal(m, o, NULL, miss_reason, miss_fixable);
+}
+
+bool
+sift_agg_map_prepare_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan *sp,
+						   const char **miss_reason, bool *miss_fixable)
+{
+	return try_bound_internal(m, o, sp, miss_reason, miss_fixable);
 }

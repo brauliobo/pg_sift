@@ -214,6 +214,20 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	day_rec = sift_preagg_stored_elem_record(day_stored, o);
 	if (month_rec == NULL || day_rec == NULL)
 		return false;
+	{
+		MapStoredPartCache *month_ce = sift_agg_map_part_cache_at(m, month_stored, month_idx);
+		MapStoredPartCache *day_ce = sift_agg_map_part_cache_at(m, day_stored, day_idx);
+
+		if (sift_agg_map_budget_rec_rejects(m, month_ce, o, month_rec) ||
+			sift_agg_map_preopen_budget_rejects(m, o, month_stored, month_ce, month_rec) ||
+			sift_agg_map_budget_rec_rejects(m, day_ce, o, day_rec) ||
+			sift_agg_map_preopen_budget_rejects(m, o, day_stored, day_ce, day_rec))
+		{
+			*miss_reason = "cube_cost_exceeds_raw";
+			*miss_fixable = false;
+			return false;
+		}
+	}
 	spans[nspans++] = (MapDateSpan) {split.interior_lo, split.interior_hi, true};
 	for (int i = 0; i < split.nboundary && nspans < (int) lengthof(spans); i++)
 		spans[nspans++] = (MapDateSpan) {split.boundary[i].lo, split.boundary[i].hi, false};
@@ -222,6 +236,8 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	bool		orig_use_month_cells = m->use_month_cells;
 	bool		orig_has_const_month = m->has_const_month;
 	int32		orig_const_month = m->const_month;
+	MapCombineSpan saved[3];
+	int			nprepared = 0;
 
 	preds = (SiftColPred *) m->u->ps.pred;
 	orig_lo = preds[lo_idx];
@@ -232,44 +248,48 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	preds[hi_idx].vals = &tmp_hi;
 
 	/*
-	 * Validate every span before folding any of them into pipe->group so a
-	 * failure on a later span never leaves an earlier span folded for the
-	 * fallback path to count again.
+	 * Read and validate every span once into m->gcx before folding any of
+	 * them into pipe->group so a failure on a later span never leaves an
+	 * earlier span folded for the fallback path to count again.
 	 */
+	MemoryContextReset(m->gcx);
 	ok = true;
-	for (int pass = 0; pass < 2 && ok; pass++)
+	for (int s = 0; s < nspans; s++)
 	{
-		m->combine_dry_run = (pass == 0);
-		for (int s = 0; s < nspans; s++)
-		{
-			SiftPreaggStored *st = spans[s].want_month ? month_stored : day_stored;
-			int				st_idx = spans[s].want_month ? month_idx : day_idx;
-			const SiftDerivedRecord *rec = spans[s].want_month ? month_rec : day_rec;
+		SiftPreaggStored *st = spans[s].want_month ? month_stored : day_stored;
+		int			st_idx = spans[s].want_month ? month_idx : day_idx;
+		const SiftDerivedRecord *rec = spans[s].want_month ? month_rec : day_rec;
 
-			tmp_lo.v.i = spans[s].lo;
-			tmp_hi.v.i = spans[s].hi;
-			m->preds_checked = false;
-			if (!bind_payload_cb(m, o, st, st_idx, rec, NULL) ||
-				!try_fn(m, o, miss_reason, miss_fixable))
-			{
-				ok = false;
-				break;
-			}
+		tmp_lo.v.i = spans[s].lo;
+		tmp_hi.v.i = spans[s].hi;
+		m->preds_checked = false;
+		if (!bind_payload_cb(m, o, st, st_idx, rec, NULL) ||
+			!sift_agg_map_prepare_bound(m, o, &saved[s], miss_reason, miss_fixable))
+		{
+			ok = false;
+			break;
 		}
+		nprepared++;
 	}
-	m->combine_dry_run = false;
 
 	preds[lo_idx] = orig_lo;
 	preds[hi_idx] = orig_hi;
 	m->preds_checked = false;
 	if (!ok)
 	{
+		for (int s = 0; s < nprepared; s++)
+			sift_agg_map_release_bound(m, &saved[s]);
 		m->use_vq_cells = orig_use_vq_cells;
 		m->use_month_cells = orig_use_month_cells;
 		m->has_const_month = orig_has_const_month;
 		m->const_month = orig_const_month;
+		return false;
 	}
-	return ok;
+	for (int s = 0; s < nspans; s++)
+		sift_agg_map_apply_bound(m, o, &saved[s]);
+	if (nspans > 0)
+		sift_preagg_note_elem_hit(saved[nspans - 1].pb.stored, o, saved[nspans - 1].pb.cube, m->u->stats);
+	return true;
 }
 
 bool
