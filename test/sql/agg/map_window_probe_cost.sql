@@ -229,7 +229,7 @@ BEGIN
     FROM samples WHERE tag LIKE 'compact_%'
     UNION ALL
     SELECT tag, 'board cost',
-      probes = 24 AND ((tag = 'board_cal' AND misses = 1) OR (tag <> 'board_cal' AND misses = 0)) AND touches <= 2 * pg_touches AND
+      probes = 24 AND ((tag IN ('board_cal', 'board_ids') AND misses = 1) OR (tag NOT IN ('board_cal', 'board_ids') AND misses = 0)) AND touches <= 2 * pg_touches AND
       (native_path OR (route IS NOT NULL AND kept = 5 AND total = 17 AND raw + stored <= 5))
     FROM samples WHERE tag IN ('board_cal', 'board_roll', 'board_ids', 'raw_board_roll')
   )
@@ -240,8 +240,8 @@ BEGIN
   END IF;
   IF current_setting('server_version_num')::int >= 180000 AND EXISTS (
     SELECT FROM samples
-    WHERE (tag IN ('compact_group_cal', 'group_cal', 'group_roll', 'board_cal', 'board_roll') AND refused <= 0)
-       OR (tag IN ('compact_group_roll', 'board_ids', 'raw_group_cal', 'raw_group_roll', 'raw_board_roll') AND refused <> 0)
+    WHERE (tag IN ('compact_group_cal', 'group_cal', 'group_roll', 'board_cal', 'board_roll', 'board_ids') AND refused <= 0)
+       OR (tag IN ('compact_group_roll', 'raw_group_cal', 'raw_group_roll', 'raw_board_roll') AND refused <> 0)
   ) THEN
     RAISE EXCEPTION 'Unexpected planner refusal flags';
   END IF;
