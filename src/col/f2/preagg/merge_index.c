@@ -20,6 +20,7 @@
 #include "col/f2/preagg/merge_runs.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/granule/int.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/spool.h"
@@ -147,6 +148,110 @@ merge_opened_parts_ex(Relation index, const SiftDerivedBase *base, const SiftPar
 	out->part = sift_part_write(index, &in);
 	SIFT_PREAGG_STAT_ADD(payload_bytes_written, out->part.nbytes);
 	sift_uncommitted_guard_track_part(&build->guard, &out->part, SIFT_DERIVED_PART_ID);
+	return true;
+}
+
+static void
+release_folded_sources(Relation base_rel, const SiftCompactLineageView *lin, uint64 part_id)
+{
+	if (!(lin->hdr.flags & SIFT_CLNG_DELTA_FOLDED))
+		return;
+	for (uint32 i = 0; i < lin->hdr.nsources; i++)
+	{
+		const SiftCompactLineageSrc *s = &lin->sources[i];
+
+		if ((s->flags & SIFT_CLNG_SRC_FOLDED) && s->desc.header_blk != InvalidBlockNumber)
+		{
+			SiftPart   *old_bpart = sift_part_open_desc(base_rel, &s->desc, part_id);
+			int			nb = 0;
+			SiftExtent *blocks = sift_part_blocks(old_bpart, &nb);
+
+			if (nb > 0)
+				sift_fsm_release(base_rel, blocks, nb, InvalidFullTransactionId);
+		}
+	}
+}
+
+static bool
+try_folded_subtract_add(Relation heap, Relation index, const SiftDerivedBase *base,
+						const SiftPreaggIndexSpec *spec, const SiftDerivedSourcePart *src,
+						const SiftPartDesc *new_desc, const SiftCompactLineageView *lin,
+						const SiftGranuleStateSec *folded_gs, const SiftDerivedRecord *old_rec,
+						SiftDerivedBuild *build)
+{
+	const SiftCompactLineageSrc *s = &lin->sources[0];
+	SiftPart   *old_bpart;
+	const SiftGranuleDesc *old_dir;
+	SiftPreaggDvGran *grans;
+	uint32		first_dirty = s->ngranules, last_dirty = 0;
+	int			ngrans = 0;
+	SiftSecInput sub_sec[2];
+	int			sub_nsec = 0;
+	SiftPartIn	sub_in;
+	SiftDerivedRecord sub_rec = {0};
+	SiftDerivedRecord add_rec = {0};
+	SiftDerivedRecord out_rec = {.link = {.src_gen = new_desc->part_gen}, .part = {.level = new_desc->level}};
+	const SiftPart *merge_parts[2];
+	uint64		merge_rows[2];
+
+	if (lin->hdr.nsources != 1 || !(s->flags & SIFT_CLNG_SRC_FOLDED) ||
+		s->desc.header_blk == InvalidBlockNumber || s->ngranules == 0 ||
+		s->desc.ngranules != s->ngranules || s->desc.dv_blk != InvalidBlockNumber)
+		return false;
+	grans = palloc0_array(SiftPreaggDvGran, s->ngranules);
+	old_bpart = sift_part_open_desc(base->rel, &s->desc, src->part_id);
+	old_dir = sift_part_granule_dir(base->rel, old_bpart);
+	for (uint32 g = 0; g < s->ngranules; g++)
+	{
+		uint16	   *rows;
+
+		if (sift_preagg_cd_folded_matches(index, old_rec, s, 0, g, 1, folded_gs, true, false))
+			continue;
+		if (g < first_dirty)
+			first_dirty = g;
+		last_dirty = g;
+		rows = palloc_array(uint16, old_dir[g].nrows);
+		for (uint16 r = 0; r < old_dir[g].nrows; r++)
+			rows[r] = r;
+		grans[ngrans++] = (SiftPreaggDvGran) {.granule = g, .nrows = old_dir[g].nrows, .rows = rows};
+	}
+	if (ngrans == 0 || ngrans > (int) (s->ngranules / 2))
+		return false;
+	{
+		SiftPreaggDvPart delta = {.desc = s->desc, .part_id = src->part_id, .ngrans = ngrans, .grans = grans};
+
+		if (!sift_preagg_dv_subtract_section(index, base->rel, spec, old_rec, &delta, 1, sub_sec, &sub_nsec))
+			return false;
+	}
+	sub_in = (SiftPartIn) {.part_id = SIFT_DERIVED_PART_ID, .level = Max(new_desc->level, 1),
+		.ncols = spec->plan.ncols, .nrows = s->desc.nrows, .ngranules = 1,
+		.sections = sub_sec, .nsections = sub_nsec, .inline_extent_cap = -1,
+		.compress_sections = true};
+	sub_in.part_gen = sub_rec.link.derived_gen = sift_manifest_new_gen(index, 1);
+	sub_rec.part = sift_part_write(index, &sub_in);
+	sift_uncommitted_guard_track_part(&build->guard, &sub_rec.part, SIFT_DERIVED_PART_ID);
+
+	{
+		uint32		saved_n = build->ledger.n;
+		SiftDerivedSourcePart range_src = *src;
+
+		range_src.part = *new_desc;
+		sift_preagg_build_range(heap, index, base, &range_src, spec, first_dirty, last_dirty + 1, build, NULL);
+		if (build->ledger.n != saved_n + 1)
+			return false;
+		sift_derived_get(&build->ledger, saved_n, &add_rec);
+		build->ledger.n = saved_n;
+	}
+
+	merge_parts[0] = sift_part_open_desc(index, &sub_rec.part, SIFT_DERIVED_PART_ID);
+	merge_parts[1] = sift_part_open_desc(index, &add_rec.part, SIFT_DERIVED_PART_ID);
+	merge_rows[0] = sub_rec.part.nrows;
+	merge_rows[1] = add_rec.part.nrows;
+	if (!merge_opened_parts_ex(index, NULL, NULL, NULL, false, spec, merge_parts, merge_rows, 2,
+							   NULL, NULL, 0, &out_rec, build, NULL))
+		return false;
+	sift_derived_append(build, &out_rec);
+	release_folded_sources(base->rel, lin, src->part_id);
 	return true;
 }
 
@@ -618,6 +723,15 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 				(cd_miss && (members[i]->link.flags & SIFT_DERIVED_BATCH_CD) != 0) ||
 				(!dv_miss && !cd_miss))
 			{
+				if (n == 1 && relevant_fold && cd_miss && !dv_miss &&
+					try_folded_subtract_add(heap, index, base, spec, src, desc, &lin, folded_gs, members[0], build))
+				{
+					if (have_corrs && corrs.max_seq > build->ledger.corr_ack_seq)
+						build->ledger.corr_ack_seq = corrs.max_seq;
+					sift_transform_preagg_corrs_free(&corrs);
+					return true;
+				}
+				release_folded_sources(base->rel, &lin, src->part_id);
 				sift_transform_preagg_corrs_free(&corrs);
 				return false;
 			}
@@ -638,9 +752,19 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 							   any_corr ? &corrs : NULL, any_corr ? filters : NULL, any_corr ? n : 0,
 							   &record, build, NULL))
 	{
+		if (n == 1 && relevant_fold && any_corr &&
+			try_folded_subtract_add(heap, index, base, spec, src, desc, &lin, folded_gs, members[0], build))
+		{
+			if (have_corrs && corrs.max_seq > build->ledger.corr_ack_seq)
+				build->ledger.corr_ack_seq = corrs.max_seq;
+			sift_transform_preagg_corrs_free(&corrs);
+			return true;
+		}
+		release_folded_sources(base->rel, &lin, src->part_id);
 		sift_transform_preagg_corrs_free(&corrs);
 		return false;
 	}
+	release_folded_sources(base->rel, &lin, src->part_id);
 	if (!any_corr && all_global_members && n > 0)
 	{
 		record.link.flags |= SIFT_DERIVED_GLOBAL_MEMBER;
