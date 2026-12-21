@@ -79,7 +79,7 @@ sift_crun_bytes(uint8 kind, uint32 nrows)
 bool
 sift_crun_leaf_ok(const SiftColSchema *s, const SiftColDef *d)
 {
-	if (d->kind != SIFT_COLK_SCALAR || d->parent >= 0 || (d->path != NULL && d->path[0] != '\0') || (d->flags & SIFT_COLD_LOSSY) || sift_col_def_needs_wide(d))
+	if (d->kind != SIFT_COLK_SCALAR || d->parent >= 0 || sift_col_def_has_path(d) || (d->flags & SIFT_COLD_LOSSY) || sift_col_def_needs_wide(d))
 		return false;
 	switch (d->type)
 	{

@@ -111,7 +111,7 @@ find_leaf(const SiftColSchema *s, const char *name)
 	{
 		const SiftColDef *d = &s->cols[i];
 
-		if (d->parent < 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && (d->path == NULL || d->path[0] == '\0') && d->name != NULL && strcmp(d->name, name) == 0)
+		if (d->parent < 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && !sift_col_def_has_path(d) && d->name != NULL && strcmp(d->name, name) == 0)
 			return i;
 	}
 	return -1;
@@ -125,7 +125,7 @@ find_elem_leaf(const SiftColSchema *s, const char *name)
 	{
 		const SiftColDef *d = &s->cols[i];
 
-		if (d->parent >= 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && d->path != NULL && strcmp(d->path, name) == 0)
+		if (d->parent >= 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && strcmp(d->path, name) == 0)
 			return i;
 	}
 	return -1;
@@ -139,7 +139,7 @@ find_path_leaf(const SiftColSchema *s, const char *name)
 	{
 		const SiftColDef *d = &s->cols[i];
 
-		if (d->parent < 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && d->path != NULL && d->path[0] != '\0' && strcmp(d->path, name) == 0)
+		if (d->parent < 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && sift_col_def_has_path(d) && strcmp(d->path, name) == 0)
 			return i;
 	}
 	return -1;

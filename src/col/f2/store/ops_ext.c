@@ -124,7 +124,7 @@ quals_match_cube(Relation rel, const SiftF2Store *st, const int16 *phys, const S
 		if (leaf < 0)
 			return false;
 		d = &st->schema->cols[raw_leaf];
-		if ((d->path != NULL && d->path[0] != '\0') || !sift_agg_preagg_row_dim(d) ||
+		if (sift_col_def_has_path(d) || !sift_agg_preagg_row_dim(d) ||
 			(sift_agg_class(first_var->vartype) == SAGG_C_TEXT ? d->type != SIFT_COLT_TEXT : d->store != SIFT_COLS_INT))
 			return false;
 		if (IsA(clause, NullTest))

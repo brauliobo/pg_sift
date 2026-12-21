@@ -272,7 +272,7 @@ put_key_order(Out *o, Relation index)
 static const char *
 column_label(Relation index, const SiftColDef *d)
 {
-	return d->path != NULL && d->path[0] != '\0' ? d->path : NameStr(TupleDescAttr(index->rd_att, d->attno - 1)->attname);
+	return sift_col_def_has_path(d) ? d->path : NameStr(TupleDescAttr(index->rd_att, d->attno - 1)->attname);
 }
 
 static const char *

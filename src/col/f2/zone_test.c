@@ -27,7 +27,7 @@ sift_test_zone_verdict_f8(PG_FUNCTION_ARGS)
 	SiftColValue vals[16];
 	SiftColPred p = {.col = 0,.op = PG_GETARG_INT32(0),.nvals = Min(ArrayGetNItems(ARR_NDIM(consts), ARR_DIMS(consts)), 16),.vals = vals};
 	SiftZone	z = {.fmin = PG_GETARG_FLOAT8(2),.fmax = PG_GETARG_FLOAT8(3),.nnull = PG_GETARG_INT32(4),.flags = PG_GETARG_INT32(6)};
-	SiftColDef	d = {.parent = -1,.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_F8,.type = SIFT_COLT_FLOAT8};
+	SiftColDef	d = {.parent = -1,.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_F8,.type = SIFT_COLT_FLOAT8,.path = ""};
 
 	for (int j = 0; j < p.nvals; j++)
 		vals[j] = (SiftColValue) {.v.f = c[j]};
@@ -43,7 +43,7 @@ sift_test_zone_verdict_i8(PG_FUNCTION_ARGS)
 	SiftColValue vals[16];
 	SiftColPred p = {.col = 0,.op = PG_GETARG_INT32(0),.nvals = Min(ArrayGetNItems(ARR_NDIM(consts), ARR_DIMS(consts)), 16),.vals = vals};
 	SiftZone	z = {.min = PG_GETARG_INT64(2),.max = PG_GETARG_INT64(3),.nnull = PG_GETARG_INT32(4),.flags = PG_GETARG_INT32(6)};
-	SiftColDef	d = {.parent = -1,.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_INT,.type = SIFT_COLT_INT8};
+	SiftColDef	d = {.parent = -1,.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_INT,.type = SIFT_COLT_INT8,.path = ""};
 
 	for (int j = 0; j < p.nvals; j++)
 		vals[j] = (SiftColValue) {.v.i = c[j]};
@@ -55,7 +55,7 @@ leaf_of(const SiftColSchema *schema, const char *label)
 {
 	for (int i = 0; i < schema->ncols; i++)
 	{
-		const char *l = schema->cols[i].path != NULL && schema->cols[i].path[0] != '\0' ? schema->cols[i].path : schema->cols[i].name;
+		const char *l = sift_col_def_has_path(&schema->cols[i]) ? schema->cols[i].path : schema->cols[i].name;
 
 		if (l != NULL && strcmp(l, label) == 0)
 			return i;

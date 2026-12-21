@@ -288,7 +288,7 @@ leaf_at(const SiftF2Store *st, int att, const List *path, const char *suffix, bo
 	{
 		const SiftColDef *d = &sch->cols[c];
 
-		if (d->path != NULL && strncmp(d->path, text, len) == 0 && strcmp(d->path + len, suffix) == 0 && d->lane == 0 &&
+		if (strncmp(d->path, text, len) == 0 && strcmp(d->path + len, suffix) == 0 && d->lane == 0 &&
 			(!scalar || (d->kind == SIFT_COLK_SCALAR && d->parent < 0)))
 			return c;
 	}

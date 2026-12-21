@@ -35,7 +35,7 @@
 #include "core/memtrack.h"
 #include "table/f2/col_delta/col_delta.h"
 
-static bool def_plain(const SiftColDef *d) { return d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) && !(d->flags & SIFT_COLD_LOSSY) && (d->path == NULL || d->path[0] == '\0'); }
+static bool def_plain(const SiftColDef *d) { return d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) && !(d->flags & SIFT_COLD_LOSSY) && !sift_col_def_has_path(d); }
 static bool path_scalar(const SiftColDef *d) { return d->kind == SIFT_COLK_SCALAR && sift_col_def_has_kinds(d) && !(d->flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)); }
 static bool path_astext_scalar(const SiftColDef *d) { return d->kind == SIFT_COLK_SCALAR && d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT && (d->flags & SIFT_COLD_ASTEXT) && sift_col_def_has_kinds(d) && !(d->flags & SIFT_COLD_LOSSY); }
 bool sift_agg_preagg_row_dim(const SiftColDef *d) { return def_plain(d) || (d->parent < 0 && (path_scalar(d) || path_astext_scalar(d))); }

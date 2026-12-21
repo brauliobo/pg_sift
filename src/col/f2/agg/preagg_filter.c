@@ -236,7 +236,7 @@ sift_agg_filter_pred_zone_leaf(const SiftAggSpec *spec, const int *first,
 		return false;
 	d = &defs[leaf];
 	if (d->parent >= 0 || d->lane != 0 || sift_col_def_is_wide(d) ||
-		(d->flags & SIFT_COLD_LOSSY) || (d->path != NULL && d->path[0] != '\0'))
+		(d->flags & SIFT_COLD_LOSSY) || sift_col_def_has_path(d))
 		return false;
 	switch (pred->op)
 	{

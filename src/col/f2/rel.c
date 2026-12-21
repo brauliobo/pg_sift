@@ -113,7 +113,7 @@ sift_f2_def_top_key(const SiftColDef *d, const char **key, int *len)
 	size_t		nl;
 	int			k;
 
-	if (d->parent >= 0 || d->lane > 0 || d->path == NULL || d->path[0] == '\0' || d->name == NULL || (d->flags & SIFT_COLD_DERIVED))
+	if (d->parent >= 0 || d->lane > 0 || !sift_col_def_has_path(d) || d->name == NULL || (d->flags & SIFT_COLD_DERIVED))
 		return false;
 	nl = strlen(d->name);
 	if (strncmp(d->path, d->name, nl) != 0 || d->path[nl] != '.')
@@ -129,7 +129,7 @@ sift_f2_def_top_key(const SiftColDef *d, const char **key, int *len)
 bool
 sift_f2_def_map_key(const SiftColDef *d)
 {
-	const size_t n = d->path != NULL ? strlen(d->path) : 0;
+	const size_t n = strlen(d->path);
 
 	return d->parent >= 0 && n > 4 && strcmp(d->path + n - 4, "#key") == 0;
 }

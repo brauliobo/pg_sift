@@ -21,7 +21,7 @@ sift_preagg_find_group(const SiftColSchema *base, const char *name)
 	{
 		const SiftColDef *leaf = &base->cols[i];
 
-		if (leaf->kind != SIFT_COLK_GROUP || leaf->path == NULL || leaf->path[0] == '\0')
+		if (leaf->kind != SIFT_COLK_GROUP || !sift_col_def_has_path(leaf))
 			continue;
 		if (strcmp(leaf->path, name) == 0 ||
 			(strncmp(leaf->path, name, len) == 0 && strcmp(leaf->path + len, "[]") == 0))
@@ -105,7 +105,7 @@ measure_leaf(const SiftColSchema *base, int group, const SiftPreaggPathMeasure *
 	if (leaf >= 0 || m->fn != SPM_COUNT_DISTINCT)
 		return leaf;
 	fact = find_leaf(base, -1, m->name);
-	return fact >= 0 && base->cols[fact].path != NULL && base->cols[fact].path[0] == '\0' ? fact : -1;
+	return fact >= 0 && !sift_col_def_has_path(&base->cols[fact]) ? fact : -1;
 }
 
 static bool
@@ -125,7 +125,7 @@ lookup_paths(const SiftColSchema *base, const SiftListLookupDecl *decl, SiftPrea
 	if (!list || (decl->list_path != NULL && sift_preagg_find_group(base, decl->list_path) != out->group))
 		return "list_lookup must name the shredded list selected by unnest";
 	out->fk = find_leaf(base, -1, decl->fk);
-	if (out->fk < 0 || base->cols[out->fk].path == NULL || base->cols[out->fk].path[0] != '\0' ||
+	if (out->fk < 0 || sift_col_def_has_path(&base->cols[out->fk]) ||
 		(base->cols[out->fk].type != SIFT_COLT_INT2 && base->cols[out->fk].type != SIFT_COLT_INT4 && base->cols[out->fk].type != SIFT_COLT_INT8))
 		return psprintf("list_lookup foreign key \"%s\" is not an indexed integer column", decl->fk);
 	for (int i = 0; i < lengthof(decl->raw); i++)

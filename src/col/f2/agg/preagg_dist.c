@@ -50,7 +50,7 @@ sift_agg_preagg_zone_const_col_ok(const SiftF2GranOffer *o, int raw_leaf, int ph
 		return false;
 	d = &o->schema->cols[raw_leaf];
 	return d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) &&
-		!(d->flags & SIFT_COLD_LOSSY) && (d->path == NULL || d->path[0] == '\0') &&
+		!(d->flags & SIFT_COLD_LOSSY) && !sift_col_def_has_path(d) &&
 		d->store == SIFT_COLS_INT;
 }
 

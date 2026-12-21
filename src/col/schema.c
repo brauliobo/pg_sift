@@ -52,7 +52,8 @@ schema_check(const SiftColDef *defs, int n)
 			return "unknown leaf type";
 		if (d->store == SIFT_COLS_VAR && (d->kind != SIFT_COLK_SCALAR || d->parent != -1))
 			return "a variable-length leaf is a top level scalar";
-		if (d->path != NULL && strlen(d->path) > PG_UINT16_MAX)
+		Assert(d->path != NULL);
+		if (strlen(d->path) > PG_UINT16_MAX)
 			return "leaf path too long";
 		if (d->scale > (d->lanes > 1 || d->lane > 0 ? sift_limit(wide_digits, SIFT_COL_MAX_WIDE_SCALE) : sift_limit(int_digits, SIFT_COL_MAX_SCALE)) || (d->scale > 0 && d->store != SIFT_COLS_INT))
 			return "a scale belongs to an integer leaf and is at most 18 (38 for a wide one)";
@@ -83,8 +84,11 @@ schema_check(const SiftColDef *defs, int n)
 static void
 schema_put_def(StringInfo out, const SiftColDef *d, bool with_flags)
 {
-	const char *path = d->path ? d->path : "";
-	SiftColDefDisk disk = {d->id, d->parent, d->kind, d->store, with_flags ? d->flags : 0, d->attno, (uint16) strlen(path), d->type, d->scale, d->lanes, d->lane};
+	const char *path = d->path;
+	SiftColDefDisk disk;
+
+	Assert(path != NULL);
+	disk = (SiftColDefDisk) {d->id, d->parent, d->kind, d->store, with_flags ? d->flags : 0, d->attno, (uint16) strlen(path), d->type, d->scale, d->lanes, d->lane};
 
 	appendBinaryStringInfo(out, (const char *) &disk, sizeof(disk));
 	appendBinaryStringInfo(out, path, disk.pathlen);
@@ -149,7 +153,8 @@ schema_build(MemoryContext mcxt, const SiftColDef *defs, int n)
 	for (int i = 0; i < n; i++)
 	{
 		s->cols[i] = defs[i];
-		s->cols[i].path = text_copy(mcxt, defs[i].path ? defs[i].path : "");
+		Assert(defs[i].path != NULL);
+		s->cols[i].path = text_copy(mcxt, defs[i].path);
 		s->cols[i].name = defs[i].name ? text_copy(mcxt, defs[i].name) : NULL;
 		s->ngroups += defs[i].kind == SIFT_COLK_GROUP;
 		s->wide |= sift_col_def_needs_wide(&defs[i]);

@@ -149,7 +149,7 @@ sift_preagg_stored_implied_preds(const SiftPreaggStored *stored, Relation base, 
 		const SiftColDef *d = &schema->cols[pred[k].col];
 		AttrNumber att = d->attno;
 
-		if (d->parent >= 0 || d->lane != 0 || (d->path != NULL && *d->path != '\0') || att <= 0)
+		if (d->parent >= 0 || d->lane != 0 || sift_col_def_has_path(d) || att <= 0)
 			continue;
 		if (base->rd_index != NULL)
 			att = base->rd_index->indkey.values[att - 1];

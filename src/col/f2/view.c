@@ -264,7 +264,7 @@ sift_f2_decode_elem_view(const SiftColDef *d, const SiftGranuleView *v, int c, c
 	}
 	for (int j = 0; j < nelems; j++)
 		nl[elems[j]] = sn[j];
-	if (d->path[0] != '\0')
+	if (sift_col_def_has_path(d))
 	{
 		SiftExcReader er = {0};
 		const char **xp = (const char **) (uintptr_t) cv->xpay;

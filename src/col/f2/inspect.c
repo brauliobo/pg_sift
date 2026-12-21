@@ -590,7 +590,7 @@ sift_f2_sections(PG_FUNCTION_ARGS)
 	InitMaterializedSRF(fcinfo, 0);
 	sift_api_check_desc(rsi->setDesc, section_types, lengthof(section_types), lengthof(section_types));
 	for (int i = 0; i < c.nleaf; i++)
-		put_section(rsi, "chunks", schema->cols[i].path != NULL && schema->cols[i].path[0] != '\0' ? schema->cols[i].path : NameStr(TupleDescAttr(rel->rd_att, schema->cols[i].attno - 1)->attname), c.leaf[i]);
+		put_section(rsi, "chunks", sift_col_def_has_path(&schema->cols[i]) ? schema->cols[i].path : NameStr(TupleDescAttr(rel->rd_att, schema->cols[i].attno - 1)->attname), c.leaf[i]);
 	for (int k = 0; k < CAT_COUNT; k++)
 		put_section(rsi, cat_names[k], NULL, c.bytes[k]);
 	sift_api_close(&r, AccessShareLock);

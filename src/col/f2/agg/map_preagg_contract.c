@@ -86,7 +86,7 @@ schema_zone_const_col_ok(const SiftColSchema *schema, int leaf)
 		return false;
 	d = &schema->cols[leaf];
 	return d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) &&
-		!(d->flags & SIFT_COLD_LOSSY) && (d->path == NULL || d->path[0] == '\0') &&
+		!(d->flags & SIFT_COLD_LOSSY) && !sift_col_def_has_path(d) &&
 		d->store == SIFT_COLS_INT;
 }
 

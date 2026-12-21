@@ -744,7 +744,7 @@ col_def(int id, SiftCellKind kind)
 				is_f8 = kind == SIFT_CELL_F8;
 
 	return (SiftColDef) {.id = id,.parent = -1,.store = is_int ? SIFT_COLS_INT : is_f8 ? SIFT_COLS_F8 : SIFT_COLS_STR,
-		.type = is_int ? SIFT_COLT_INT8 : is_f8 ? SIFT_COLT_FLOAT8 : SIFT_COLT_TEXT};
+		.type = is_int ? SIFT_COLT_INT8 : is_f8 ? SIFT_COLT_FLOAT8 : SIFT_COLT_TEXT,.path = ""};
 }
 
 GranuleFixture *

@@ -188,7 +188,7 @@ leaf_label(const SiftColSchema *schema, int leaf)
 {
 	const SiftColDef *d = &schema->cols[leaf];
 
-	return d->path != NULL && d->path[0] != '\0' ? d->path : d->name;
+	return sift_col_def_has_path(d) ? d->path : d->name;
 }
 
 /* (index): the keys of the point directory of each part of the index, "kind:columns:unique:entries" of each, the parts apart by " | " (a part with no directory: "-") */

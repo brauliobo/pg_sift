@@ -358,7 +358,7 @@ find_lookup_raw_leaf(const SiftColSchema *schema, int group_leaf, const char *na
 	if (schema == NULL || group_leaf < 0 || group_leaf >= schema->ncols || name == NULL || *name == '\0')
 		return -1;
 	group = schema->cols[group_leaf].path;
-	if (group == NULL || *group == '\0')
+	if (!sift_col_def_has_path(&schema->cols[group_leaf]))
 		return -1;
 	glen = strlen(group);
 	for (int i = 0; i < schema->ncols; i++)
@@ -366,7 +366,7 @@ find_lookup_raw_leaf(const SiftColSchema *schema, int group_leaf, const char *na
 		const SiftColDef *col = &schema->cols[i];
 
 		if (col->parent != group_leaf || col->kind != SIFT_COLK_SCALAR || col->lane != 0 ||
-			(col->flags & SIFT_COLD_DERIVED) || col->path == NULL)
+			(col->flags & SIFT_COLD_DERIVED))
 			continue;
 		if (strcmp(col->path, name) == 0 ||
 			(strncmp(col->path, group, glen) == 0 && col->path[glen] == '.' && strcmp(col->path + glen + 1, name) == 0))

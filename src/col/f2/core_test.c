@@ -719,7 +719,7 @@ payload_text(const SiftColDef *d, const char *p, uint32 len)
 {
 	char	   *copy = memcpy(palloc(len), p, len);
 
-	if (d->path != NULL && d->path[0] != '\0')
+	if (sift_col_def_has_path(d))
 		return JsonbToCString(NULL, &((Jsonb *) copy)->root, len);
 	if (d->type == SIFT_COLT_NUMERIC)
 		return DatumGetCString(DirectFunctionCall1(numeric_out, PointerGetDatum(copy)));
@@ -770,7 +770,7 @@ leaf_put(const LeafOut *o, int row, int elem, int k)
 	pay = o->tag[k] ? sift_granule_exc_payload(o->v, o->col, k, &plen) : NULL;
 	sift_f2_tid_set(&tid, o->tid[row]);
 	v[0] = ItemPointerGetDatum(memcpy(palloc(sizeof(tid)), &tid, sizeof(tid)));
-	v[1] = CStringGetTextDatum(o->def->path != NULL && o->def->path[0] != '\0' ? o->def->path : o->def->name);
+	v[1] = CStringGetTextDatum(sift_col_def_has_path(o->def) ? o->def->path : o->def->name);
 	v[2] = Int32GetDatum(elem);
 	n[2] = elem < 0;
 	n[3] = o->isnull[k];

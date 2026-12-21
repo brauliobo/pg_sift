@@ -427,7 +427,7 @@ d_key_overflow(Derive *d)
 	for (int c = 0; c < defs->ncols; c++)
 	{
 		const SiftColDef *def = &defs->cols[c];
-		size_t		n = def->path ? strlen(def->path) : 0;
+		size_t		n = strlen(def->path);
 
 		if (def->parent < 0 || n <= 4 || strcmp(def->path + n - 4, "#key") != 0)
 			continue;

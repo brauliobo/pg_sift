@@ -42,7 +42,7 @@ bool
 sift_cgord_leaf_array_ok(const SiftColSchema *s, const SiftColDef *d)
 {
 	return sift_cgord_leaf_ok(s, d) || sift_cgord_leaf_numeric(s, d) ||
-		(d->kind == SIFT_COLK_SCALAR && d->parent < 0 && (d->path == NULL || d->path[0] == '\0') && !(d->flags & SIFT_COLD_LOSSY) && sift_cgord_leaf_text(d));
+		(d->kind == SIFT_COLK_SCALAR && d->parent < 0 && !sift_col_def_has_path(d) && !(d->flags & SIFT_COLD_LOSSY) && sift_cgord_leaf_text(d));
 }
 
 bool

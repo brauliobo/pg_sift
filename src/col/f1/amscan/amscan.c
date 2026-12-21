@@ -369,7 +369,7 @@ sift_col_amcanreturn(Relation index, int attno)
 		return false;
 	r = sift_col_rel(index);
 	d = &r->meta.cols[r->first[attno]];
-	if (r->nleaves[attno] != 1 || r->name[attno] || (d->path && d->path[0]) || (d->flags & SIFT_COLD_LOSSY))
+	if (r->nleaves[attno] != 1 || r->name[attno] || sift_col_def_has_path(d) || (d->flags & SIFT_COLD_LOSSY))
 		return false;
 	switch (d->type)
 	{

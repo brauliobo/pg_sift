@@ -653,7 +653,7 @@ vq_find_leaf(const SiftF2GranOffer *o, int attno, int *col_out)
 
 			SIFT_WALK_STEP(col_w);
 			if (d->attno == idx_att && d->parent < 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR &&
-				(d->path == NULL || d->path[0] == '\0') && sift_agg_preagg_row_dim(d))
+				!sift_col_def_has_path(d) && sift_agg_preagg_row_dim(d))
 			{
 				if (col_out != NULL)
 					*col_out = c;
