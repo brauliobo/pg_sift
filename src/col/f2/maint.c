@@ -177,8 +177,7 @@ f2_shrink_history(FunctionCallInfo fcinfo)
 {
 	Relation	index = open_f2(PG_GETARG_OID(0));
 	SiftColMetaPageData meta = sift_col_meta_read(index);
-	SiftFsmStats st = sift_fsm_stats_fast(index);
-	SiftShrinkBlock why = sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks);
+	SiftShrinkBlock why = sift_fsm_shrink_block(index, meta.shrink_blocked);
 	Datum		v[2] = {0};
 	bool		nulls[2] = {false};
 

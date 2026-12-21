@@ -28,20 +28,20 @@
 #include "core/visibility/visibility.h"
 #include "core/wal_conflict.h"
 
-/* Records whether the last shrink pass was blocked by readers, logging only a change or a cut (a blocked or idle VACUUM logs nothing each time) */
+/* Records the SiftShrinkBlock outcome of the last shrink pass, logging only a change or a cut (a blocked or idle VACUUM logs nothing each time) */
 static void
-note_shrink(Relation rel, bool blocked, bool cut)
+note_shrink(Relation rel, SiftShrinkBlock blocked, bool cut)
 {
 	uint32		holdoff = InterruptHoldoffCount;
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
 	SiftXlog	x = {0};
 
-	if (!cut && SIFT_COL_META(BufferGetPage(buf))->shrink_blocked == blocked)
+	if (!cut && SIFT_COL_META(BufferGetPage(buf))->shrink_blocked == (uint16) blocked)
 	{
 		UnlockReleaseBuffer(buf);
 		return;
 	}
-	sift_fsm_note_shrink_try(rel, buf, &x, blocked, cut, holdoff);
+	sift_fsm_note_shrink_try(rel, buf, &x, (uint16) blocked, cut, holdoff);
 }
 
 bool sift_fsm_scanned_here(Relation rel) { return rel->rd_refcnt > 1; }
@@ -324,19 +324,27 @@ SiftTailShrinkResult
 sift_fsm_tail_shrink(Relation rel, bool relocated)
 {
 	SiftTailShrinkResult res;
+	SiftShrinkBlock blocked;
 	SIFT_F2_GATE(SIFT_F2_GATE_TAIL_SHRINK);
 	if (sift_maint_standby_blocks_tail())
 	{
 		if (may_shrink(rel, relocated))
 			sift_maint_note_tail_deferred(MyDatabaseId);
+		note_shrink(rel, SIFT_SHRINK_STANDBY, false);
 		return (SiftTailShrinkResult) {.standby_skipped = true};
 	}
 	if (sift_xid_unassignable())
 		return (SiftTailShrinkResult) {0};
 	res = tail_shrink_pass(rel, relocated);
 	if (res.standby_skipped)
+	{
 		sift_maint_note_tail_deferred(MyDatabaseId);
+		blocked = SIFT_SHRINK_STANDBY;
+	}
+	else if (res.lock_skipped)
+		blocked = SIFT_SHRINK_LOCK;
 	else
-		note_shrink(rel, res.lock_skipped, res.blocks_truncated > 0);
+		blocked = SIFT_SHRINK_OPEN;
+	note_shrink(rel, blocked, res.blocks_truncated > 0);
 	return res;
 }

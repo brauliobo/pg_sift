@@ -9,6 +9,7 @@
 #include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/maint/pace.h"
+#include "core/ops.h"
 #include "core/shm/struct_epoch.h"
 
 void
@@ -453,4 +454,48 @@ sift_fsm_quarantine_peek(Relation rel)
 	p.feedback_horizon = sift_standby_feedback_horizon();
 	p.standby_horizon = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	return p;
+}
+
+/* Structured reclamation blocker: distinguishes feedback_xmin, safety_window, snapshot, structural_reader, and replay_floor. */
+const char *
+sift_fsm_reclaim_blocker(Relation rel, const SiftFsmQuarantinePeek *p)
+{
+	bool		held = p->blocks > 0 && FullTransactionIdIsValid(p->min_safexid);
+	FullTransactionId lag;
+
+	if ((p->blocks > 0 && p->vacuum_reading) || p->struct_reader_blocked)
+		return "structural_reader";
+	if (held && !FullTransactionIdPrecedes(p->min_safexid, p->horizon))
+	{
+		if (FullTransactionIdIsValid(p->feedback_horizon) &&
+			!FullTransactionIdPrecedes(p->min_safexid, p->feedback_horizon))
+			return "feedback_xmin";
+		return "snapshot";
+	}
+	lag = sift_fsm_quarantine_lag(rel, p->blocks, p->standby_horizon);
+	if (held && FullTransactionIdIsValid(lag) &&
+		!FullTransactionIdPrecedes(p->min_safexid, lag))
+		return "safety_window";
+	if (p->struct_replay_blocked)
+		return "replay_floor";
+	return "none";
+}
+
+/* Live shrink blocker from quarantine state, falling back to the last shrink attempt outcome in meta.shrink_blocked. */
+SiftShrinkBlock
+sift_fsm_shrink_block(Relation rel, uint16 shrink_blocked)
+{
+	SiftFsmQuarantinePeek p = sift_fsm_quarantine_peek(rel);
+	const char *blocker = sift_fsm_reclaim_blocker(rel, &p);
+
+	if ((p.blocks > 0 && p.vacuum_reading) || strcmp(blocker, "structural_reader") == 0)
+		return SIFT_SHRINK_LOCK;
+	if (strcmp(blocker, "feedback_xmin") == 0 || strcmp(blocker, "safety_window") == 0 ||
+		strcmp(blocker, "replay_floor") == 0)
+		return SIFT_SHRINK_STANDBY;
+	if (strcmp(blocker, "snapshot") == 0)
+		return SIFT_SHRINK_SNAPSHOT;
+	if (sift_maint_standby_blocks_tail() || shrink_blocked == SIFT_SHRINK_STANDBY)
+		return SIFT_SHRINK_STANDBY;
+	return shrink_blocked > 0 ? SIFT_SHRINK_LOCK : SIFT_SHRINK_OPEN;
 }

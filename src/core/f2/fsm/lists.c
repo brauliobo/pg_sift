@@ -351,7 +351,7 @@ sift_fsm_extend_high_water_try(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32
 }
 
 pg_noinline void
-sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool blocked, bool cut, uint32 holdoff)
+sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, uint16 blocked, bool cut, uint32 holdoff)
 {
 	PG_TRY();
 	{

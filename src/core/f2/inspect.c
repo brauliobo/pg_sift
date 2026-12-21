@@ -146,7 +146,7 @@ space_f2(const SiftApiRel *r, SiftApiSpace *s)
 	s->dead_rows = (int64) meta.total_dead;
 	s->bytes = (int64) meta.total_bytes;
 	s->last_shrink = meta.last_shrink_at;
-	s->shrink_blocked_by = sift_api_shrink_blocked_by(sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks + st.struct_pending_blocks));
+	s->shrink_blocked_by = sift_api_shrink_blocked_by(sift_fsm_shrink_block(r->rel, meta.shrink_blocked));
 	if (r->am == SIFT_API_TABLE)
 	{
 		uint64		used = Min(meta.next_vblock, sift_lease_vblock_cursor(&r->rel->rd_locator));

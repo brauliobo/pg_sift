@@ -542,7 +542,7 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	int64		size = (int64) RelationGetNumberOfBlocks(index) * BLCKSZ;
 	int64		reusable_bytes = (int64) st.reusable_blocks * BLCKSZ;
 	int64		free_bytes = (int64) (st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks) * BLCKSZ;
-	const char *shrink_blocked_by = sift_api_shrink_blocked_by(sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks));
+	const char *shrink_blocked_by = sift_api_shrink_blocked_by(sift_fsm_shrink_block(index, meta.shrink_blocked));
 	bool		busy = sift_f2_maintenance_busy(index);
 	static const char *const names[] = {
 		[SIFT_DERIVED_BUILDING] = "building", [SIFT_DERIVED_READY] = "ready",

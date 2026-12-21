@@ -27,6 +27,7 @@
 #include "core/catname.h"
 #include "core/derived.h"
 #include "core/explain.h"
+#include "core/maint/maint.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
@@ -596,44 +597,20 @@ sift_f2_sections(PG_FUNCTION_ARGS)
 	return (Datum) 0;
 }
 
-/* Structured reclamation blocker: distinguishes feedback_xmin, safety_window, snapshot, structural_reader, and replay_floor. */
+/* What keeps the quarantine of the allocator from being reused or cut: a VACUUM that reads, a standby, a snapshot older than its oldest extent, else the last shrink attempt outcome */
 static const char *
-reclaim_blocker(Relation rel, const SiftFsmQuarantinePeek *p)
+block_cause(uint16 shrink_blocked, const SiftFsmQuarantinePeek *p, const char *blocker)
 {
-	bool		held = p->blocks > 0 && FullTransactionIdIsValid(p->min_safexid);
-	FullTransactionId lag;
-
-	if ((p->blocks > 0 && p->vacuum_reading) || p->struct_reader_blocked)
-		return "structural_reader";
-	if (held && !FullTransactionIdPrecedes(p->min_safexid, p->horizon))
-	{
-		if (FullTransactionIdIsValid(p->feedback_horizon) &&
-			!FullTransactionIdPrecedes(p->min_safexid, p->feedback_horizon))
-			return "feedback_xmin";
-		return "snapshot";
-	}
-	lag = sift_fsm_quarantine_lag(rel, p->blocks, p->standby_horizon);
-	if (held && FullTransactionIdIsValid(lag) &&
-		!FullTransactionIdPrecedes(p->min_safexid, lag))
-		return "safety_window";
-	if (p->struct_replay_blocked)
-		return "replay_floor";
-	return "none";
-}
-
-/* What keeps the quarantine of the allocator from being reused or cut: a VACUUM that reads, a standby, a snapshot older than its oldest extent, else the lock a cut did not get */
-static const char *
-block_cause(const SiftColMetaPageData *meta, const SiftFsmQuarantinePeek *p, const char *blocker)
-{
-	if (p->blocks > 0 && p->vacuum_reading)
+	if ((p->blocks > 0 && p->vacuum_reading) || strcmp(blocker, "structural_reader") == 0)
 		return "vacuum_read";
-	if (strcmp(blocker, "feedback_xmin") == 0 || strcmp(blocker, "safety_window") == 0 || strcmp(blocker, "replay_floor") == 0)
+	if (strcmp(blocker, "feedback_xmin") == 0 || strcmp(blocker, "safety_window") == 0 ||
+		strcmp(blocker, "replay_floor") == 0)
 		return "standby";
 	if (strcmp(blocker, "snapshot") == 0)
 		return "snapshot";
-	if (strcmp(blocker, "structural_reader") == 0)
-		return "vacuum_read";
-	return meta->shrink_blocked > 0 ? "lock" : "none";
+	if (sift_maint_standby_blocks_tail() || shrink_blocked == SIFT_SHRINK_STANDBY)
+		return "standby";
+	return shrink_blocked > 0 ? "lock" : "none";
 }
 
 static const Oid shrink_detail_types[8] = {
@@ -658,8 +635,8 @@ sift_shrink_detail(PG_FUNCTION_ARGS)
 	}
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	SiftFsmQuarantinePeek p = sift_fsm_quarantine_peek(rel);
-	const char *blocker = reclaim_blocker(rel, &p);
-	const char *cause = block_cause(&meta, &p, blocker);
+	const char *blocker = sift_fsm_reclaim_blocker(rel, &p);
+	const char *cause = block_cause(meta.shrink_blocked, &p, blocker);
 	Datum		v[8] = {
 		Int64GetDatum((int64) p.blocks), FullTransactionIdGetDatum(p.min_safexid),
 		FullTransactionIdGetDatum(p.horizon), FullTransactionIdGetDatum(p.standby_horizon),
