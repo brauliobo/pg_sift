@@ -56,7 +56,7 @@ ALTER INDEX mf_idx SET (merge_fanin = 2);
 SELECT sift.merge('mf_idx') AS merges_2;
  merges_2 
 ----------
-        9
+        8
 (1 row)
 
 SELECT count(*) AS segments FROM sift.segments('mf_idx');

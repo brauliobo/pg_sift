@@ -257,25 +257,20 @@ sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapsho
 		else
 			picked = pol->max_merge_bytes ? -1 : 0;
 	}
-	if (picked < 0)
+	for (int i = 0; picked < 0 && i + fanin <= q->eligible; i++)
 	{
-		uint64		floor_bytes = (pol->tier_base > 0 && q->n > 0) ? Min(pol->tier_base, q->order[0]->bytes) : (q->n > 0 ? q->order[0]->bytes : 1);
+		int			t = tier_of(q->order[i], pol);
 
-		for (int i = 0; picked < 0 && i + fanin <= q->eligible; i++)
+		if (tier_of(q->order[i + fanin - 1], pol) == t &&
+			q->order[i]->bytes <= q->cap && q->order[i + 1]->bytes <= q->cap - q->order[i]->bytes)
 		{
-			int			t = sift_merge_tier(q->order[i]->bytes, floor_bytes, fanin);
+			int			same = fanin;
 
-			if (sift_merge_tier(q->order[i + fanin - 1]->bytes, floor_bytes, fanin) == t &&
-				q->order[i]->bytes <= q->cap && q->order[i + 1]->bytes <= q->cap - q->order[i]->bytes)
-			{
-				int			same = fanin;
-
-				while (same < 2 * fanin && i + same < q->eligible &&
-					   sift_merge_tier(q->order[i + same]->bytes, floor_bytes, fanin) == t)
-					same++;
-				q->first = i;
-				picked = pol->max_merge_bytes ? window_fit(q, i, same) : same;
-			}
+			while (same < 2 * fanin && i + same < q->eligible &&
+				   tier_of(q->order[i + same], pol) == t)
+				same++;
+			q->first = i;
+			picked = pol->max_merge_bytes ? window_fit(q, i, same) : same;
 		}
 	}
 	if (picked < 0 && q->count > SIFT_MERGE_ENTRIES(fanin) && q->eligible >= 2)
