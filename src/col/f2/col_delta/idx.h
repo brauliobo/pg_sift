@@ -253,4 +253,16 @@ sift_cdi_gran_remaps(const SiftColDeltaGranMap *gm)
  */
 extern const SiftVariantExcSummary *sift_cdi_exceptions(const SiftColDeltaPartMap *map, const SiftVariantExcSummary *exc, int nexc, const bool *pruned_leaf, int ncols, int *nout);
 
+typedef struct GroupLeafCollectCtx
+{
+	const int16 *parent;
+	int			ncols;
+	bool	   *seen;
+	int		   *out;
+	int			n;
+	int			max_out;
+} GroupLeafCollectCtx;
+
+extern void sift_cdi_collect_group_leaf_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *arg);
+
 #endif							/* SIFT_COL_F2_COL_DELTA_IDX_H */

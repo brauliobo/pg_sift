@@ -76,6 +76,7 @@ extern const SiftDerivedOps sift_preagg_derived_ops;
 extern SiftPreaggGranularity sift_preagg_index_granularity(Relation index);
 extern const char *sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBase *base);
 extern void *sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
+extern void sift_preagg_spec_mark_inputs(SiftPreaggIndexSpec *s, const SiftDerivedBase *base);
 extern void sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 								  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 

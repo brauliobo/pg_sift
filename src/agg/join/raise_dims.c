@@ -16,6 +16,8 @@
 #include "utils/syscache.h"
 
 #include "agg/call_raises.h"
+#include "nodes/makefuncs.h"
+#include "optimizer/restrictinfo.h"
 #include "agg/join/pairs.h"
 #include "agg/plan/join.h"
 #include "agg/safety.h"
@@ -153,4 +155,52 @@ sift_agg_join_dim_always_read(PlannerInfo *root, RelOptInfo *out, Relids dim_rel
 		if (!sift_agg_join_path_always_read_first(root, p, dim_rels, need_block))
 			return false;
 	return true;
+}
+
+Node *
+sift_agg_join_fact_probe_quals(const PlannerInfo *root, const SiftAggJoinShape *sh)
+{
+	List	   *quals = root->parse->jointree != NULL && root->parse->jointree->quals != NULL
+		? list_copy(make_ands_implicit((Expr *) root->parse->jointree->quals)) : NIL;
+
+	if (sh->fact->baserestrictinfo != NIL)
+		quals = list_concat(quals, extract_actual_clauses(sh->fact->baserestrictinfo, false));
+	return quals != NIL ? (Node *) make_ands_explicit(quals) : NULL;
+}
+
+bool
+sift_agg_join_dim_raises(PlannerInfo *root, const SiftAggJoinDim *d, Node *pquals)
+{
+	bool		raises = agg_rinfos_may_raise(d->on) && agg_planned_rinfos_may_raise(root, d->on);
+
+	for (int k = 0; k < d->nkeys; k++)
+		raises |= agg_planned_expr_may_raise_after(root, unconstify(Node *, d->probe[k]), pquals);
+	return raises;
+}
+
+/* when PG's paths are hidden behind CustomPaths, fail closed for MemoizePath->param_exprs only if a non-SubPlan join/EC/lateral param expr may raise */
+static bool
+rinfos_memoize_may_raise(PlannerInfo *root, const List *rinfos)
+{
+	bool		raises = false;
+	foreach_node(RestrictInfo, ri, rinfos)
+		raises |= !ri->pseudoconstant && !IsA(ri->clause, SubPlan) && agg_planned_qual_may_raise(root, (Node *) ri->clause);
+	return raises;
+}
+
+bool
+sift_agg_join_memoize_params_may_raise(PlannerInfo *root, const SiftAggJoinShape *sh)
+{
+	bool		raises = rinfos_memoize_may_raise(root, sh->resid) || rinfos_memoize_may_raise(root, sh->fact->joininfo) ||
+		sift_agg_join_eclasses_raise(root, root->all_baserels) || (sh->series != NULL && agg_planned_expr_may_raise(root, (Node *) sh->series->args));
+	if (!raises && sh->series == NULL && sh->elem != NULL && !(raises = rinfos_memoize_may_raise(root, sh->elem->joininfo)) &&
+		root->simple_rte_array[sh->elem->relid] != NULL)
+		foreach_node(RangeTblFunction, rtf, root->simple_rte_array[sh->elem->relid]->functions)
+			raises |= !raises && agg_planned_expr_may_raise(root, IsA(rtf->funcexpr, FuncExpr) ? (Node *) ((const FuncExpr *) rtf->funcexpr)->args : rtf->funcexpr);
+	Node	   *pquals = sift_agg_join_fact_probe_quals(root, sh);
+	for (int d = 0; !raises && d < sh->nd; d++)
+		for (int k = (raises = rinfos_memoize_may_raise(root, sh->dim[d].on) || (sh->dim[d].rel != NULL && rinfos_memoize_may_raise(root, sh->dim[d].rel->joininfo))) ? sh->dim[d].nkeys : 0;
+			 k < sh->dim[d].nkeys && !raises; k++)
+			raises = agg_planned_expr_may_raise_after(root, unconstify(Node *, sh->dim[d].probe[k]), pquals);
+	return raises;
 }

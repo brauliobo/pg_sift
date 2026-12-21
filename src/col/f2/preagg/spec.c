@@ -941,34 +941,6 @@ sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBas
 	return preagg_spec(heap, index, base, &spec);
 }
 
-static void
-mark_inputs(SiftPreaggIndexSpec *s, const SiftDerivedBase *base)
-{
-	sift_phase_visit(sift_resource_id(col_derived_inputs, mark_inputs_visits, count));
-	for (int k = 0; k < s->plan.ncubes; k++)
-	{
-		const SiftPreaggCubeDesc *c = &s->plan.cube[k];
-
-		for (int i = 0; i < c->ndims; i++)
-			if (c->dim_leaf[i] < s->plan.ncols)
-				s->input_leaves = bms_add_member(s->input_leaves, c->dim_leaf[i]);
-		for (int i = 0; i < c->nmeasures; i++) s->input_leaves = bms_add_member(s->input_leaves, c->meas_leaf[i]);
-		for (int i = 0; i < c->ndistinct; i++) s->input_leaves = bms_add_member(s->input_leaves, c->dist_leaf[i]);
-		for (int i = 0; i < c->nsketches; i++) s->input_leaves = bms_add_member(s->input_leaves, s->plan.sketches[k][i].leaf);
-	}
-	for (int bit = -1; (bit = bms_next_member(base->required, bit)) >= 0;)
-	{
-		const int first = base->leaf[bit + FirstLowInvalidHeapAttributeNumber];
-		const int n = sift_f2_store_attr_leaves(base->store, base->store->leaf_attno[first]);
-		s->input_leaves = bms_add_range(s->input_leaves, first, first + n - 1);
-	}
-	for (int leaf = -1; (leaf = bms_next_member(s->input_leaves, leaf)) >= 0;)
-	{
-		const int parent = base->store->schema->cols[leaf].parent;
-		if (parent >= 0) s->input_leaves = bms_add_member(s->input_leaves, parent);
-	}
-}
-
 void *
 sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating)
 {
@@ -994,7 +966,7 @@ sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *
 	s->plan.extrema_counts = true;
 	for (int k = 0; k < s->plan.ncubes; k++)
 		s->plan.cube[k].max_groups_per_gran = UINT32_MAX;
-	mark_inputs(s, base);
+	sift_preagg_spec_mark_inputs(s, base);
 	for (int leaf = -1; (leaf = bms_next_member(s->input_leaves, leaf)) >= 0;)
 		s->att_bloom |= sift_cd_att_bit(sift_f2_delta_attnum(base->store, leaf));
 	return s;

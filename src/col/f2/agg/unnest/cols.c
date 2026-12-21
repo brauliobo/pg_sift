@@ -228,3 +228,62 @@ sift_f2_unnest_host_leaves(Relation host, bool table)
 		return (UnLeaves) {.schema = st->schema,.first = st->att_first,.key_leaf = sift_f2_path_key_leaves(st)};
 	return (UnLeaves) {.schema = r->schema,.first = r->first,.key_leaf = sift_f2_rel(host)->key_leaf};
 }
+
+static int64
+pruned_grans(const SiftF2PullStats *st)
+{
+	return st->granules_key_skipped + st->granules_zone_skipped + st->granules_elem_skipped;
+}
+
+void
+sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since)
+{
+	const SiftF2PullStats *now = sift_f2_pull_stats(u->pull);
+
+	u->stats->grans += (uint64) (now->granules_read - since->granules_read);
+	u->stats->grans_pruned_zone += (uint64) (pruned_grans(now) - pruned_grans(since));
+	u->stats->grans_pruned_router += (uint64) (now->granules_router_skipped - since->granules_router_skipped);
+	u->stats->grans_pruned_dict += (uint64) (now->granules_elem_dict_skipped - since->granules_elem_dict_skipped);
+	u->stats->dirty_rows += (uint64) (now->dirty_rows - since->dirty_rows);
+	u->stats->aio_batches += (uint64) (now->aio_batches - since->aio_batches);
+	u->stats->aio_blocks += (uint64) (now->aio_blocks - since->aio_blocks);
+	u->stats->sparse_decodes += (uint64) (now->child_dict_sparse - since->child_dict_sparse);
+	for (int i = 0; i < SIFT_CACHE_CLS_COUNT; i++)
+	{
+		u->stats->cache.hits[i] += now->cache.hits[i] - since->cache.hits[i];
+		u->stats->cache.misses[i] += now->cache.misses[i] - since->cache.misses[i];
+	}
+}
+
+void
+sift_f2_unnest_close(UnRun *u)
+{
+	sift_f2_unnest_xtest_close(u);
+	sift_f2_unnest_dict_close(u);
+	if (u->pipe != NULL)
+		u->stats->dim_probes += u->pipe->dim_probes;
+	if (u->star != NULL)
+		sift_agg_star_scan_end(u->star, u->pipe);
+	else
+		sift_agg_pipe_finish(u->pipe);
+	sift_agg_vet_end(&u->vet);
+	sift_agg_vis_free(&u->vis);
+	if (u->estate != NULL)
+	{
+		ExecDropSingleTupleTableSlot(u->hrow);
+		FreeExprContext(u->econtext, true);
+		FreeExecutorState(u->estate);
+	}
+	for (int s = 0; s < u->nst; s++)
+		if (u->st[s].rec != NULL)
+			sift_agg_recfn_free(u->st[s].rec);
+	sift_un_pair_buf_free(&u->hb);
+	if (u->mat_cx != NULL)
+	{
+		sift_agg_budget_release(u->budget, SIFT_AMEM_DECODE, u->mat_reserved);
+		u->mat_reserved = 0;
+		MemoryContextDelete(u->mat_cx);
+	}
+	MemoryContextDelete(u->bcx);
+	sift_mem_end(&u->rmt);
+}

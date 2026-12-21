@@ -229,4 +229,22 @@ fold_value(FoldStore *s, FoldKey key, bool create)
 	return &p->items[at].value;
 }
 
+
+extern void sift_col_delta_fold_apply_group(SiftRowBuf *rb, const SiftColDeltaPatch *p);
+
+typedef struct Placed
+{
+	uint64		tid;
+	uint64		part_gen;
+	uint32		granule_id;
+	uint16		row;
+} Placed;
+
+typedef struct Placement
+{
+	Placed	   *v;
+	int			n;
+} Placement;
+
+extern bool sift_col_delta_fold_place_hashed(Relation rel, const SiftPartDesc *d, const SiftPart *part, const SiftGranuleDesc *dir, const uint64 *want, int nwant, Placement *pl);
 #endif

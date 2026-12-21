@@ -477,7 +477,6 @@ fold_part_digest(void *fold, uint64 part_gen)
 	return sift_col_delta_fold_idx_part_digest(f->idx, sift_u64_lower_bound(f->gens, f->ngens, part_gen), trail_page_at, t, t->npages, f->nrecords);
 }
 
-static void fold_apply_group(SiftRowBuf *rb, const SiftColDeltaPatch *p);
 
 static void
 fold_apply(void *fold, uint64 part_gen, uint32 granule_id, uint32 row0, SiftRowBuf *rows, SiftExtent **release, int *nrelease)
@@ -499,195 +498,10 @@ fold_apply(void *fold, uint64 part_gen, uint32 granule_id, uint32 row0, SiftRowB
 		if (pt.attnum == SIFT_CD_ATT_TID_REMAP)
 			sift_rowbuf_set_tid(rows, pt.row_ordinal, (uint64) pt.val.i);
 		else if ((pt.flags & SIFT_CDCOL_GROUP_REPLACE) != 0)
-			fold_apply_group(rows, &pt);
+			sift_col_delta_fold_apply_group(rows, &pt);
 		else if (leaf >= 0 && sift_col_delta_fold_apply(rows, leaf, patch_as_now(f, part_gen, rows, leaf, &pt), &old, &oldlen))
 			release_wide(f, old, oldlen, release, nrelease);
 	}
-}
-
-typedef struct FoldGroupCtx
-{
-	SiftRowBuf *rb;
-	const SiftColDeltaPatch *p;
-	uint32		elem_off;
-	uint32		elem_total;
-	uint32		elem_old_cnt;
-	uint32		elem_new_cnt;
-	uint32		elem_old_total;
-	int16		resized_pcol;
-	int64		resized_delta;
-} FoldGroupCtx;
-
-static void
-fold_resize_elem_col(SiftRowBuf *rb, uint16 leaf_idx, SiftCellKind kind, uint32 off, uint32 old_cnt, uint32 new_cnt, uint32 total)
-{
-	uint32		new_total = total - old_cnt + new_cnt;
-
-	if (rb->isnull[leaf_idx] != NULL)
-		rb->isnull[leaf_idx] = sift_cdi_resize_elem_arr(rb->isnull[leaf_idx], sizeof(bool), off, old_cnt, new_cnt, total, rb->cx);
-	if (rb->tag != NULL && rb->tag[leaf_idx] != NULL)
-		rb->tag[leaf_idx] = sift_cdi_resize_elem_arr(rb->tag[leaf_idx], sizeof(uint8), off, old_cnt, new_cnt, total, rb->cx);
-	if (rb->kinds[leaf_idx] == SIFT_CELL_INT && rb->i[leaf_idx] != NULL)
-		rb->i[leaf_idx] = sift_cdi_resize_elem_arr(rb->i[leaf_idx], sizeof(int64), off, old_cnt, new_cnt, total, rb->cx);
-	else if (rb->kinds[leaf_idx] == SIFT_CELL_F8 && rb->f[leaf_idx] != NULL)
-		rb->f[leaf_idx] = sift_cdi_resize_elem_arr(rb->f[leaf_idx], sizeof(double), off, old_cnt, new_cnt, total, rb->cx);
-	if (rb->s[leaf_idx] != NULL)
-		rb->s[leaf_idx] = sift_cdi_resize_elem_arr(rb->s[leaf_idx], sizeof(char *), off, old_cnt, new_cnt, total, rb->cx);
-	if (rb->slen[leaf_idx] != NULL)
-		rb->slen[leaf_idx] = sift_cdi_resize_elem_arr(rb->slen[leaf_idx], sizeof(uint32), off, old_cnt, new_cnt, total, rb->cx);
-	if (rb->xpay != NULL && rb->xpay[leaf_idx] != NULL)
-	{
-		rb->xpay[leaf_idx] = sift_cdi_resize_elem_arr(rb->xpay[leaf_idx], sizeof(char *), off, old_cnt, new_cnt, total, rb->cx);
-		rb->xplen[leaf_idx] = sift_cdi_resize_elem_arr(rb->xplen[leaf_idx], sizeof(uint32), off, old_cnt, new_cnt, total, rb->cx);
-	}
-	rb->nelem[leaf_idx] = new_total;
-	rb->ecap[leaf_idx] = new_total;
-}
-
-static void
-fold_put_xpay(SiftRowBuf *rb, uint16 leaf_idx, int r, int cap, const SiftCell *cell)
-{
-	if (cell->xp != NULL)
-	{
-		char	   *copy;
-
-		if (rb->xpay == NULL)
-		{
-			rb->xpay = MemoryContextAllocZero(rb->cx, rb->ncols * sizeof(char **));
-			rb->xplen = MemoryContextAllocZero(rb->cx, rb->ncols * sizeof(uint32 *));
-		}
-		if (rb->xpay[leaf_idx] == NULL)
-		{
-			rb->xpay[leaf_idx] = MemoryContextAllocZero(rb->cx, Max(cap, 1) * sizeof(char *));
-			rb->xplen[leaf_idx] = MemoryContextAllocZero(rb->cx, Max(cap, 1) * sizeof(uint32));
-		}
-		copy = MemoryContextAlloc(rb->cx, Max(cell->xplen, 1));
-		if (cell->xplen > 0)
-			memcpy(copy, cell->xp, cell->xplen);
-		rb->xpay[leaf_idx][r] = copy;
-		rb->xplen[leaf_idx][r] = cell->xplen;
-	}
-	else if (rb->xpay != NULL && rb->xpay[leaf_idx] != NULL)
-	{
-		rb->xpay[leaf_idx][r] = NULL;
-		rb->xplen[leaf_idx][r] = 0;
-	}
-}
-
-static void
-fold_finish_resized_pcol(FoldGroupCtx *g)
-{
-	SiftRowBuf *rb = g->rb;
-	uint32	   *es;
-	uint32		new_total;
-
-	if (g->resized_pcol < 0 || g->resized_delta == 0)
-		return;
-	es = rb->estart[g->resized_pcol];
-	new_total = g->elem_old_total - g->elem_old_cnt + g->elem_new_cnt;
-	if (rb->parent != NULL)
-		for (int c = 0; c < rb->ncols; c++)
-			if (rb->parent[c] == g->resized_pcol && rb->nelem[c] != new_total)
-				fold_resize_elem_col(rb, (uint16) c, rb->kinds[c],
-									 g->elem_off, g->elem_old_cnt, g->elem_new_cnt,
-									 g->elem_old_total);
-	for (int k = (int) g->p->row_ordinal + 1; k <= rb->n; k++)
-		es[k] = (uint32) ((int64) es[k] + g->resized_delta);
-	rb->nelem[g->resized_pcol] = es[rb->n];
-	g->resized_pcol = -1;
-	g->resized_delta = 0;
-}
-
-static void
-fold_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *arg)
-{
-	FoldGroupCtx *g = arg;
-	SiftRowBuf *rb = g->rb;
-	int			r = g->p->row_ordinal;
-	int			idx;
-	int			cap;
-	SiftColDeltaPatch sp;
-	const char *old;
-	uint32		oldlen;
-
-	if (leaf_idx >= rb->ncols)
-		return;
-	if (is_elem)
-	{
-		int16		pcol = sift_rowbuf_elem_parent(rb, leaf_idx);
-
-		if (pcol < 0)
-			return;
-		if (elem_idx == 0)
-		{
-			if (g->resized_pcol >= 0 && g->resized_pcol != pcol)
-				fold_finish_resized_pcol(g);
-			uint32		off = rb->estart[pcol][r];
-			uint32		old_cnt = rb->estart[pcol][r + 1] - off;
-			uint32		total = rb->estart[pcol][rb->n];
-
-			g->elem_off = off;
-			g->elem_total = total - old_cnt + elem_count;
-			if (elem_count != old_cnt)
-			{
-				fold_resize_elem_col(rb, leaf_idx, kind, off, old_cnt, elem_count, total);
-				g->elem_old_cnt = old_cnt;
-				g->elem_new_cnt = elem_count;
-				g->elem_old_total = total;
-				g->resized_pcol = pcol;
-				g->resized_delta = (int64) elem_count - (int64) old_cnt;
-			}
-		}
-		if (elem_count == 0)
-			return;
-		idx = (int) (g->elem_off + elem_idx);
-		cap = (int) g->elem_total;
-		rb->isnull[leaf_idx][idx] = cell->isnull;
-		if (rb->tag != NULL && rb->tag[leaf_idx] != NULL)
-			rb->tag[leaf_idx][idx] = cell->tag;
-		if (kind == SIFT_CELL_INT)
-			rb->i[leaf_idx][idx] = cell->isnull ? 0 : cell->i;
-		else if (kind == SIFT_CELL_F8)
-			rb->f[leaf_idx][idx] = cell->isnull ? 0 : cell->f;
-		else
-		{
-			if (rb->s[leaf_idx] == NULL)
-			{
-				rb->s[leaf_idx] = MemoryContextAllocZero(rb->cx, Max(cap, 1) * sizeof(char *));
-				rb->slen[leaf_idx] = MemoryContextAllocZero(rb->cx, Max(cap, 1) * sizeof(uint32));
-			}
-			if (cell->isnull)
-			{
-				rb->s[leaf_idx][idx] = NULL;
-				rb->slen[leaf_idx][idx] = 0;
-			}
-			else
-			{
-				char	   *copy = MemoryContextAlloc(rb->cx, Max(cell->slen, 1));
-
-				if (cell->slen > 0)
-					memcpy(copy, cell->s, cell->slen);
-				rb->s[leaf_idx][idx] = copy;
-				rb->slen[leaf_idx][idx] = cell->slen;
-			}
-		}
-		fold_put_xpay(rb, leaf_idx, idx, cap, cell);
-		return;
-	}
-	if (elem_idx != 0)
-		return;
-	sp = sift_cdcol_patch_from_cell(g->p->row_ordinal, (int16) (leaf_idx + 1), kind, cell);
-	(void) sift_col_delta_fold_apply(rb, leaf_idx, &sp, &old, &oldlen);
-	fold_put_xpay(rb, leaf_idx, r, rb->n, cell);
-}
-
-static void
-fold_apply_group(SiftRowBuf *rb, const SiftColDeltaPatch *p)
-{
-	FoldGroupCtx ctx = {.rb = rb,.p = p,.resized_pcol = -1};
-
-	sift_cdi_walk_group(p, fold_group_cell_cb, &ctx);
-	fold_finish_resized_pcol(&ctx);
 }
 
 static void
@@ -704,20 +518,6 @@ fold_row_tids(void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint
 }
 
 /* ---- where the rows went ---- */
-
-typedef struct Placed
-{
-	uint64		tid;
-	uint64		part_gen;
-	uint32		granule_id;
-	uint16		row;
-} Placed;
-
-typedef struct Placement
-{
-	Placed	   *v;
-	int			n;
-} Placement;
 
 static int
 placed_cmp(const void *a, const void *b)
@@ -749,41 +549,6 @@ placed_twice(const Placement *pl)
 	return false;
 }
 
-typedef struct PlaceMatch
-{
-	Placement  *out;
-	int			cap;
-	uint64		tid;
-	uint64		gen;
-	bool		twice;
-} PlaceMatch;
-
-static void
-place_match(void *arg, uint32 granule, uint16 row)
-{
-	PlaceMatch *m = arg;
-	if (m->out->n == m->cap)
-		m->twice = true;
-	else
-		m->out->v[m->out->n++] = (Placed) {m->tid, m->gen, granule, row};
-}
-
-static bool
-place_hashed(Relation rel, const SiftPartDesc *d, const SiftPart *part, const SiftGranuleDesc *dir, const uint64 *want, int nwant, Placement *pl)
-{
-	SiftTidHashProbe probe = {0};
-	PlaceMatch	m = {.out = pl,.cap = nwant,.gen = d->part_gen};
-	for (int i = 0; i < nwant && !m.twice; i++)
-	{
-		if (want[i] < d->tid_min || want[i] > d->tid_max)
-			continue;
-		CHECK_FOR_INTERRUPTS();
-		m.tid = want[i];
-		sift_tid_hash_probe(rel, part, dir, d->nrows, m.tid, &probe, place_match, &m);
-	}
-	return m.twice;
-}
-
 /*
  * Every row of the outputs that a record to move names, found by the TID index of each part and the addresses of the granules it cannot exclude, in *pl: false when two rows have one address.
  * The addresses wanted are distinct, so a row found when every one of them has its row is a second row of one of them.
@@ -809,7 +574,7 @@ place_rows(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout, cons
 		part = sift_part_open(rel, out[k].header_blk, out[k].part_gen, (uint32) part_id);
 		dir = sift_part_granule_dir(rel, part);
 		if (sift_part_section(part, SEC_TID_HASH) != NULL && nwant <= Max((int) part->hdr.ngranules * 4, 16))
-			twice = place_hashed(rel, &out[k], part, dir, want, nwant, pl);
+			twice = sift_col_delta_fold_place_hashed(rel, &out[k], part, dir, want, nwant, pl);
 		else
 		{
 			tix = sift_part_read_section(rel, part, SEC_TID_INDEX, &len);
