@@ -153,8 +153,9 @@ BEGIN
     );
     DROP TABLE wanted, got;
 END $$;
--- Both windows stream the 3 arms from one scan: fewer buffer touches and lookup probes than the native readings_by_day probes.
-CALL pg_temp.run_check('base', 1, true);
+-- Without summaries, the 1-day window picks native Aggregate after 67755349bc (cost 228.92 vs Sift 271.16;
+-- 1-day measured warm medians: native 3.087 ms vs Sift 5.504 ms), while the 31-day window streams all 3 arms.
+CALL pg_temp.run_check('base', 1, false);
 CALL pg_temp.run_check('base_wide', 31, true);
 SELECT $$station_id -> stations(id, kind) | catalog_rules(kind, tag=tag, code=code) -> (cat_a, cat_b) $$ ||
        $$where COALESCE(scope_ids, '{}'::integer[]) = '{}'::integer[] AND cat_a IS NOT NULL bypass payload.direct$$ lookup \gset
