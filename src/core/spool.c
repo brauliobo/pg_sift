@@ -377,7 +377,7 @@ sift_spool_seek(SiftSpool *sp, uint64 pos)
 		return;
 	if (sp->file && pos >= sp->ref.mem)
 	{
-		SIFT_INVARIANT(BufFileSeek(sp->file, 0, (pgoff_t) (pos - sp->ref.mem), SEEK_SET) == 0,
+		SIFT_INVARIANT(BufFileSeek(sp->file, 0, (int64) (pos - sp->ref.mem), SEEK_SET) == 0,
 					   "sift: could not seek spool bytes");
 		sp->block = 0;
 		sp->pos = pos;
