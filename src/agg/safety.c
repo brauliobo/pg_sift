@@ -875,6 +875,10 @@ bool agg_planned_expr_may_raise(PlannerInfo *root, Node *n)
 { return agg_planned_expr_may_raise_after(root, n, root->parse->jointree != NULL ? root->parse->jointree->quals : NULL); }
 
 bool
+agg_planned_virtual_expr_may_raise_after(PlannerInfo *root, Node *n, Node *quals)
+{ RaiseWalk w = {.inits = root,.queries = root != NULL ? list_make1(root->parse) : NIL,.quals = quals,.glob = root != NULL ? root->glob : NULL,.planned = root,.base_queries = 1,.virtual_top = true}; return raising_walker(n, &w); }
+
+bool
 agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc)
 { RaiseWalk w = {.inits = root,.queries = root != NULL ? list_make1(root->parse) : NIL,.glob = root != NULL ? root->glob : NULL,.planned = root,.virtual_top = true,.ignore_bc_trunc = ignore_bc_trunc}; return raising_walker(n, &w); }
 

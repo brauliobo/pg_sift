@@ -841,13 +841,62 @@ probe_raises_unsafe(const AggPlan *p, Relids cut, const SiftAggJoinShape *sh)
 }
 
 static bool
-virtual_expr_may_raise(PlannerInfo *root, const Node *expr)
+virtual_expr_may_raise_after(PlannerInfo *root, const Node *expr, Node *quals)
 {
-	return expr != NULL && (root != NULL ? agg_planned_virtual_expr_may_raise(root, unconstify(Node *, expr)) : agg_node_may_raise(unconstify(Node *, expr)));
+	return expr != NULL && (root != NULL ? agg_planned_virtual_expr_may_raise_after(root, unconstify(Node *, expr), quals) : agg_node_may_raise(unconstify(Node *, expr)));
 }
 
 static bool
-pre_derive_raises(const AggPlan *p)
+virtual_expr_may_raise(PlannerInfo *root, const Node *expr)
+{
+	return virtual_expr_may_raise_after(root, expr, NULL);
+}
+
+typedef struct PgExprFactMap
+{
+	const AggPlan *p;
+	const SiftAggJoinShape *sh;
+	const SiftAggPgItem *it;
+} PgExprFactMap;
+
+static Node *
+pgexpr_fact_var_mutator(Node *node, PgExprFactMap *m)
+{
+	if (node == NULL)
+		return NULL;
+	if (IsA(node, Var))
+	{
+		const Var  *v = (const Var *) node;
+		const int	k = v->varattno - 1;
+
+		if (v->varno == SIFT_AGG_PGX_RELID && v->varlevelsup == 0 && k >= 0 && k < m->it->nin)
+		{
+			const SiftAggCol *c = &m->it->col[k];
+			int			attno = c->attno;
+
+			if (c->src == SAGG_SRC_ATTR && c->jleaf == 0 && c->jmember == 0 && attno > 0)
+			{
+				if (!m->p->spec.is_table)
+					attno = (m->p->index != NULL && attno <= m->p->index->ncolumns) ? m->p->index->indexkeys[attno - 1] : 0;
+				if (attno > 0)
+				{
+					Var *out = copyObject((Var *) node);
+
+					out->varno = m->sh->fact->relid;
+					out->varnosyn = m->sh->fact->relid;
+					out->varattno = attno;
+					out->varattnosyn = attno;
+					return (Node *) out;
+				}
+			}
+		}
+		return copyObject(node);
+	}
+	return expression_tree_mutator(node, pgexpr_fact_var_mutator, m);
+}
+
+static bool
+pre_derive_raises(const AggPlan *p, const SiftAggJoinShape *sh, Node *quals)
 {
 	if (p->derive_raises)
 		return true;
@@ -858,8 +907,21 @@ pre_derive_raises(const AggPlan *p)
 
 		if (d->kind == SVD_ARITH || d->kind == SVD_NUM_EXPR)
 			return true;
-		if (d->kind == SVD_PG_EXPR && (sift_agg_pgexpr_item(&p->spec, d, &it), virtual_expr_may_raise(p->root, (const Node *) it.expr)))
-			return true;
+		if (d->kind == SVD_PG_EXPR)
+		{
+			const Node *expr;
+
+			sift_agg_pgexpr_item(&p->spec, d, &it);
+			expr = (const Node *) it.expr;
+			if (quals != NULL && sh != NULL)
+			{
+				PgExprFactMap m = {.p = p,.sh = sh,.it = &it};
+
+				expr = pgexpr_fact_var_mutator(unconstify(Node *, expr), &m);
+			}
+			if (virtual_expr_may_raise_after(p->root, expr, quals))
+				return true;
+		}
 	}
 	return false;
 }
@@ -867,7 +929,7 @@ pre_derive_raises(const AggPlan *p)
 static bool
 post_join_may_raise(const AggPlan *p)
 {
-	return sift_agg_gen_raises(p->spec.gen_written) || sift_agg_gen_raises(p->spec.genref) || pre_derive_raises(p) ||
+	return sift_agg_gen_raises(p->spec.gen_written) || sift_agg_gen_raises(p->spec.genref) || pre_derive_raises(p, NULL, NULL) ||
 		(p->xseed != NULL && p->xseed->jexpr != NIL && virtual_expr_may_raise(p->root, (const Node *) p->xseed->jexpr)) ||
 		agg_planned_expr_may_raise(p->root, (Node *) p->spec.filter) ||
 		agg_planned_expr_may_raise(p->root, (Node *) p->root->parse->targetList) || agg_planned_expr_may_raise(p->root, p->root->parse->havingQual);
@@ -898,7 +960,7 @@ piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
 						return true;
 			}
 		}
-	if (!pre_derive_raises(p))
+	if (!pre_derive_raises(p, sh, fact_probe_quals(p->root, sh)))
 		return false;
 	for (int d = 0; d < sh->nd; d++)
 		if ((sh->dim[d].mode != SAGG_J_LEFT_EQUI && sh->dim[d].mode != SAGG_J_RANGE_LEFT) || sh->dim[d].on != NIL)

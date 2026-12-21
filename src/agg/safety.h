@@ -108,6 +108,7 @@ extern bool agg_planned_qual_may_raise(PlannerInfo *root, Node *n);
 extern bool agg_planned_expr_may_raise_after(PlannerInfo *root, Node *n, Node *quals);
 /* The same for n with virtual/renumbered Vars (INDEX_VAR, INNER_VAR, SIFT_AGG_PGX_RELID, rcol): checks initplans/subplans via root without resolving Vars against root->parse->rtable */
 extern bool agg_planned_virtual_expr_may_raise(PlannerInfo *root, Node *n);
+extern bool agg_planned_virtual_expr_may_raise_after(PlannerInfo *root, Node *n, Node *quals);
 extern bool agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc);
 /* The same for n, an expression of q of a LATERAL a rewrite drops before PostgreSQL plans it, which would plan (and fold) it and run it: a volatile call has an effect */
 extern bool agg_query_dropped_may_raise(Query *q, Node *n);
