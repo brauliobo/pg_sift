@@ -14,6 +14,34 @@
 #include "agg/unnest/cells_two.h"
 #include "core/memtrack.h"
 
+bool
+sift_two_xdim_keys_match(const SiftAggXDim *xd, const SiftAggXDim *yd, bool require_plain_attr)
+{
+	if (xd->mode != yd->mode || xd->nkeys != yd->nkeys || xd->null_safe != yd->null_safe)
+		return false;
+	if (sift_star_keeps_fact(xd->mode))
+		return true;
+	for (int k = 0; k < xd->nkeys; k++)
+	{
+		if (require_plain_attr &&
+			(xd->kx[k] != 0 || yd->kx[k] != 0 ||
+			 xd->fsrc[k] != SAGG_SRC_ATTR || yd->fsrc[k] != SAGG_SRC_ATTR))
+			return false;
+		if (xd->fsrc[k] != yd->fsrc[k] || xd->fatt[k] != yd->fatt[k] || xd->ftype[k] != yd->ftype[k])
+			return false;
+	}
+	return true;
+}
+
+void
+sift_two_bind_plan_hash(const TwoState *st, int a, TwoHash *hash, SiftTwoExtPlan *plan)
+{
+	if (hash == NULL)
+		return;
+	plan->spine_hash = hash;
+	plan->arm_desc = ExecGetResultType((PlanState *) list_nth(st->arms, a));
+}
+
 static bool
 cohort_star_shareable(const SiftAggState *lead, const SiftAggState *cand)
 {
@@ -27,18 +55,8 @@ cohort_star_shareable(const SiftAggState *lead, const SiftAggState *cand)
 		 lead->spec->route->dim != cand->spec->route->dim))
 		return false;
 	for (int d = 0; d < x->ndims; d++)
-	{
-		const SiftAggXDim *xd = &x->dim[d],
-				   *yd = &y->dim[d];
-
-		if (xd->mode != yd->mode || xd->nkeys != yd->nkeys || xd->null_safe != yd->null_safe)
+		if (!sift_two_xdim_keys_match(&x->dim[d], &y->dim[d], false))
 			return false;
-		if (sift_star_keeps_fact(xd->mode))
-			continue;
-		for (int k = 0; k < xd->nkeys; k++)
-			if (xd->fsrc[k] != yd->fsrc[k] || xd->fatt[k] != yd->fatt[k] || xd->ftype[k] != yd->ftype[k])
-				return false;
-	}
 	return true;
 }
 
@@ -171,7 +189,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 				{
 					const int	a = cohort[i];
 					PlanState  *arm = (PlanState *) list_nth(st->arms, a);
-					const int	id_att = a < list_length(st->arm_id_attnos) ? list_nth_int(st->arm_id_attnos, a) : 0;
+					const int	id_att = sift_two_arm_id_attno(st, a);
 
 					if (id_att <= 0 || sift_two_fold_arm_projection_raises(arm))
 						can = false;
@@ -205,11 +223,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 																	 st->ndims == 1 && st->dim_kind[0] == TWO_DIM_SPINE_LEFT, st->gcx)
 					: st->spec;
 
-				if (hash != NULL)
-				{
-					plans[a].spine_hash = hash;
-					plans[a].arm_desc = ExecGetResultType((PlanState *) list_nth(st->arms, a));
-				}
+				sift_two_bind_plan_hash(st, a, hash, &plans[a]);
 				if (disj)
 					afolds[i] = sift_two_fold_new(ospec, st->inputs, st->fold_cx, st->gcx,
 												  st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
@@ -326,10 +340,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 						n_handled++;
 						all_handled_disj &= bms_is_member(a, st->disjoint_arms);
 						if (disj)
-						{
-							st->cells += sift_two_fold_cells(afolds[i]);
-							st->arm_groups[st->n_arm_groups++] = sift_two_fold_finish(afolds[i]);
-						}
+							sift_two_commit_arm_fold(st, afolds[i]);
 						else
 							any_non_disj_ok = true;
 						shared_done = bms_add_member(shared_done, a);
@@ -352,8 +363,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 					fold = sift_two_drop_fold(st);
 				else if (fold_was_null && fold != NULL && any_non_disj_ok && n_handled > 0 && all_handled_disj && any_bailed)
 				{
-					st->cells += sift_two_fold_cells(fold);
-					st->arm_groups[st->n_arm_groups++] = sift_two_fold_finish(fold);
+					sift_two_commit_arm_fold(st, fold);
 					st->group = NULL;
 					fold = NULL;
 				}

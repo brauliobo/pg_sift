@@ -407,7 +407,7 @@ arm_pair_disjoint_via_key(const TwoPlan *t, int a, int b, AttrNumber att, Oid co
 	return false;
 }
 
-int
+static int
 sift_two_arm_id_attno(const TwoPlan *t, int arm_idx)
 {
 	const TwoArm *a;

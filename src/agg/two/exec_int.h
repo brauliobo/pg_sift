@@ -65,6 +65,20 @@ extern int	sift_two_partition_cohorts(const int *order, int nord, int narms, con
 									   bool has_pair, int pair_a0, int pair_a1,
 									   int *cohort_of, int *cohort_sz);
 struct SiftTwoExtPlan;
+struct SiftAggXDim;
+static inline int
+sift_two_arm_id_attno(const TwoState *st, int a)
+{
+	return a >= 0 && a < list_length(st->arm_id_attnos) ? list_nth_int(st->arm_id_attnos, a) : 0;
+}
+static inline void
+sift_two_commit_arm_fold(TwoState *st, TwoFold *afold)
+{
+	st->cells += sift_two_fold_cells(afold);
+	st->arm_groups[st->n_arm_groups++] = sift_two_fold_finish(afold);
+}
+extern void sift_two_bind_plan_hash(const TwoState *st, int a, TwoHash *hash, struct SiftTwoExtPlan *plan);
+extern bool sift_two_xdim_keys_match(const struct SiftAggXDim *xd, const struct SiftAggXDim *yd, bool require_plain_attr);
 extern bool sift_two_arm_star_open(struct SiftAggState *ist, const struct SiftTwoExtPlan *plan);
 extern void sift_two_arm_star_close(struct SiftAggState *ist);
 extern TwoFold *sift_two_open_fold(TwoState *st);

@@ -67,8 +67,6 @@ extern List *sift_two_candidates(PlannerInfo *root, RelOptInfo *input);
 extern bool sift_two_from(TwoPlan *t, RelOptInfo *cand);
 /* The shortest unique row id in sub's GROUP BY, or NIL (agg/two/disjoint.c) */
 extern List *sift_two_row_id(PlannerInfo *sub);
-/* 1-based output column of arm_idx that is a single non-null unique row id, or 0 (agg/two/disjoint.c) */
-extern int	sift_two_arm_id_attno(const TwoPlan *t, int arm_idx);
 /* Arms provably outer-group-disjoint from all other arms; fills *arm_id_attnos (agg/two/disjoint.c) */
 extern Bitmapset *sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos);
 /* the Vars of e are columns of the FROM item (0), of dim k (k + 1), or -1 if mixed / unknown */
@@ -105,5 +103,7 @@ typedef enum TwoArmRead
 extern TwoArmRead sift_two_arm_read(const Path *arm_path, bool has_row_id, const CustomPath **group, SiftAggSpec **ispec);
 extern Cost sift_two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, const SiftAggSpec *ispec, double *fold_cells);
 extern bool sift_two_arms_stream(const SiftAggSpec *const *specs, int nspecs, int narms);
+extern bool sift_two_gen_fits(const TwoPlan *t, double cells, double groups);
+extern bool sift_two_cohort_worth_stored(const TwoPlan *t, const List *stored_arms);
 
 #endif							/* SIFT_AGG_TWO_PLAN_INT_H */

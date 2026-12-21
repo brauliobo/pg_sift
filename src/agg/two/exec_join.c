@@ -588,26 +588,14 @@ star_filter_dims_compatible(const SiftAggState *a, const SiftAggState *b)
 		for (int j = 0; j < y->ndims; j++)
 		{
 			const SiftAggXDim *yd = &y->dim[j];
-			bool		same = true;
 
-			if (((matched >> j) & 1) || yd->mode != xd->mode || yd->nkeys != xd->nkeys ||
-				yd->null_safe != xd->null_safe || y->on[j] != NIL ||
+			if (((matched >> j) & 1) || y->on[j] != NIL ||
+				!sift_two_xdim_keys_match(xd, yd, true) ||
 				!same_star_dim_plan(estate, list_nth(pa, d), list_nth(pb, j)))
 				continue;
-			for (int k = 0; k < xd->nkeys; k++)
-				if (xd->kx[k] != 0 || yd->kx[k] != 0 ||
-					xd->fsrc[k] != SAGG_SRC_ATTR || yd->fsrc[k] != SAGG_SRC_ATTR ||
-					xd->fatt[k] != yd->fatt[k] || xd->ftype[k] != yd->ftype[k])
-				{
-					same = false;
-					break;
-				}
-			if (same)
-			{
-				matched |= UINT32_C(1) << j;
-				found = true;
-				break;
-			}
+			matched |= UINT32_C(1) << j;
+			found = true;
+			break;
 		}
 		if (!found)
 			return false;

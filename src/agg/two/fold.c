@@ -451,31 +451,39 @@ sift_two_fold_direct_const(const TwoDirectInput *inputs, int input)
 	return in->var == NULL && in->ntests == 0 ? in->otherwise : NULL;
 }
 
+static inline bool
+eval_spine_slot(TwoFold *f, const TwoDirectInput *in, int idx, TupleTableSlot *spine, bool reset_ecxt, Datum *d_out)
+{
+	bool		isnull = true;
+
+	*d_out = 0;
+	if (spine == NULL)
+		return false;
+	if (in->spine_expr)
+	{
+		if (reset_ecxt)
+			f->econtext->ecxt_outertuple = spine;
+		*d_out = ExecEvalExpr(f->in[idx].expr, f->econtext, &isnull);
+		if (reset_ecxt)
+			ResetExprContext(f->econtext);
+	}
+	else if (in->var != NULL && in->var->varno == OUTER_VAR)
+		*d_out = slot_getattr(spine, in->var->varattno, &isnull);
+	return !isnull;
+}
+
 bool
 sift_two_fold_eval_spine(TwoFold *f, const TwoDirectInput *inputs, int input, TupleTableSlot *spine, Datum *out)
 {
 	const TwoDirectInput *in = &inputs[input];
-	bool		isnull = true;
-	Datum		d = 0;
+	bool		nonnull = eval_spine_slot(f, in, input, spine, true, out);
 
-	if (spine != NULL)
+	if (!nonnull && in->otherwise != NULL)
 	{
-		if (in->spine_expr)
-		{
-			f->econtext->ecxt_outertuple = spine;
-			d = ExecEvalExpr(f->in[input].expr, f->econtext, &isnull);
-			ResetExprContext(f->econtext);
-		}
-		else if (in->var != NULL && in->var->varno == OUTER_VAR)
-			d = slot_getattr(spine, in->var->varattno, &isnull);
+		*out = in->otherwise->constvalue;
+		nonnull = !in->otherwise->constisnull;
 	}
-	if (isnull && in->otherwise != NULL)
-	{
-		d = in->otherwise->constvalue;
-		isnull = in->otherwise->constisnull;
-	}
-	*out = d;
-	return !isnull;
+	return nonnull;
 }
 
 void
@@ -505,10 +513,8 @@ sift_two_fold_values(TwoFold *f, const TwoDirectInput *inputs, const Datum *valu
 		Datum d = 0;
 		bool isnull = true;
 
-		if (in->spine_expr && spine != NULL)
-			d = ExecEvalExpr(f->in[i].expr, f->econtext, &isnull);
-		else if (v != NULL && v->varno == OUTER_VAR && spine != NULL)
-			d = slot_getattr(spine, v->varattno, &isnull);
+		if (eval_spine_slot(f, in, i, spine, false, &d))
+			isnull = false;
 		else if (v != NULL && v->varno != OUTER_VAR && values != NULL && direct_keeps(in, values, nulls))
 		{
 			d = values[v->varattno - 1];

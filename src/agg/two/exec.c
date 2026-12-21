@@ -436,8 +436,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	for (int a = 0; a < narms; a++)
 	{
 		const bool	arm_disjoint = !multi || bms_is_member(a, st->disjoint_arms);
-		const int	raw_id = !multi ? st->id_attno
-			: (a < list_length(st->arm_id_attnos) ? list_nth_int(st->arm_id_attnos, a) : 0);
+		const int	raw_id = !multi ? st->id_attno : sift_two_arm_id_attno(st, a);
 		const int	id_att = (arm_disjoint || candidate_pair) ? raw_id : 0;
 
 		if (preagg_arm_plan(st, estate, a, (PlanState *) list_nth(st->arms, a), id_att,
@@ -558,11 +557,8 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 					opened_arm = a;
 					run_preagg = sift_two_arm_star_open(ists[a], &plans[a]);
 				}
-				if (run_preagg && hash != NULL)
-				{
-					plans[a].spine_hash = hash;
-					plans[a].arm_desc = ExecGetResultType((PlanState *) list_nth(st->arms, a));
-				}
+				if (run_preagg)
+					sift_two_bind_plan_hash(st, a, hash, &plans[a]);
 				if (run_preagg && is_pair)
 				{
 					if (a == pair_a0)
@@ -611,10 +607,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 						sift_agg_group_free(active_grp);
 					}
 					if (run_preagg && multi)
-					{
-						st->cells += sift_two_fold_cells(afold);
-						st->arm_groups[st->n_arm_groups++] = sift_two_fold_finish(afold);
-					}
+						sift_two_commit_arm_fold(st, afold);
 					active_grp = NULL;
 				}
 				if (opened_arm >= 0)

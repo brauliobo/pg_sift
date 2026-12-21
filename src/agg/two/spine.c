@@ -25,8 +25,13 @@
 #include "agg/two/plan_int.h"
 #include "core/compat.h"
 
-int
-sift_two_side(const TwoPlan *t, Node *e)
+/*
+ * split_dim < 0: 0 for arms, d + 1 for dim[d].
+ * split_dim >= 0: 0 for arms or dims < split_dim, 1 for dim[split_dim].
+ * Returns -1 if mixed or unknown.
+ */
+static int
+vars_side(const TwoPlan *t, Node *e, int split_dim)
 {
 	int			side = -1;
 
@@ -39,10 +44,10 @@ sift_two_side(const TwoPlan *t, Node *e)
 			if (v->varno == t->srti)
 				s = 0;
 			else
-				for (int d = 0; d < t->ndims; d++)
+				for (int d = 0, limit = split_dim < 0 ? t->ndims : split_dim + 1; d < limit; d++)
 					if (bms_is_member(v->varno, t->dim[d].rels))
 					{
-						s = d + 1;
+						s = split_dim < 0 ? d + 1 : (d == split_dim ? 1 : 0);
 						break;
 					}
 		}
@@ -53,35 +58,10 @@ sift_two_side(const TwoPlan *t, Node *e)
 	return side < 0 ? 0 : side;
 }
 
-/* 0 if all Vars belong to arms or dims < dim_idx; 1 if all belong to dim[dim_idx]; -1 if mixed or unknown */
-static int
-step_side(const TwoPlan *t, int dim_idx, Node *e)
+int
+sift_two_side(const TwoPlan *t, Node *e)
 {
-	int			side = -1;
-
-	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS))
-	{
-		int			s = -2;
-
-		if (v->varlevelsup == 0 && v->varattno > 0)
-		{
-			if (bms_is_member(v->varno, t->dim[dim_idx].rels))
-				s = 1;
-			else if (v->varno == t->srti)
-				s = 0;
-			else
-				for (int d = 0; d < dim_idx; d++)
-					if (bms_is_member(v->varno, t->dim[d].rels))
-					{
-						s = 0;
-						break;
-					}
-		}
-		if (s == -2 || (side >= 0 && s != side))
-			return -1;
-		side = s;
-	}
-	return side < 0 ? 0 : side;
+	return vars_side(t, e, -1);
 }
 
 static bool
@@ -90,10 +70,13 @@ in_step_rels(const TwoPlan *t, int dim_idx, Node *e)
 	if (sift_two_has_phv(e, NULL))
 		return false;
 	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS))
-		if (v->varlevelsup != 0 || v->varattno <= 0 ||
-			(v->varno != t->srti && sift_two_side(t, (Node *) v) - 1 > dim_idx) ||
-			sift_two_side(t, (Node *) v) < 0)
+	{
+		const int	s = sift_two_side(t, (Node *) v);
+
+		if (v->varlevelsup != 0 || v->varattno <= 0 || s < 0 ||
+			(v->varno != t->srti && s - 1 > dim_idx))
 			return false;
+	}
 	return !contain_agg_clause(e) && !contain_subplans(e) && !agg_node_has_exec_param(e) &&
 		!contain_volatile_functions(e) && !contain_window_function(e);
 }
@@ -125,8 +108,8 @@ dim_pair(TwoPlan *t, int dim_idx, const RestrictInfo *ri)
 	r = sift_two_phvs(lsecond(op->args), t);
 	if (sift_two_has_phv(l, NULL) || sift_two_has_phv(r, NULL))
 		return false;
-	ls = step_side(t, dim_idx, l);
-	rs = step_side(t, dim_idx, r);
+	ls = vars_side(t, l, dim_idx);
+	rs = vars_side(t, r, dim_idx);
 	if (ls < 0 || rs < 0 || ls == rs || pull_var_clause(l, PVC_RECURSE_PLACEHOLDERS) == NIL || pull_var_clause(r, PVC_RECURSE_PLACEHOLDERS) == NIL)
 		return false;
 	d->cell_keys = lappend(d->cell_keys, ls == 0 ? l : r);
