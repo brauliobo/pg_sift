@@ -84,6 +84,24 @@ carry_deletes(Relation rel, uint64 part_id, SiftPart *const *src, const SiftPart
 	res->stripped = sift_fxid_max(res->stripped, stripped);
 }
 
+bool
+sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDesc *const *at, int n, bool freeze)
+{
+	const uint64 gran = (uint64) sift_f2_granule_rows();
+
+	for (int i = 0; i < n; i++)
+	{
+		if (sift_part_section(src[i], SEC_DERIVED_LIST) != NULL)
+			return false;
+		/* Zero-copy join concatenates granules as-is; parts holding sub-granule flushes belong in a merge. */
+		if (n > 1 && src[i]->hdr.ngranules > 0 &&
+			(src[i]->hdr.ngranules == 1 ? at[i]->nrows < gran
+			 : at[i]->nrows < (uint64) (src[i]->hdr.ngranules - 1) * gran))
+			return false;
+	}
+	return sift_parts_joinable(rel, src, n, freeze);
+}
+
 static bool
 join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, bool keep_level,
 		   SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
@@ -120,8 +138,6 @@ join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const S
 		sorted[i].flags = (sorted[i].flags & ~(SIFT_PART_FLAG_TIME_HOT | SIFT_PART_FLAG_TIME_COLD)) | side;
 		src[i] = sift_part_open(rel, at[i]->header_blk, at[i]->part_gen, (uint32) part_id);
 		src[i]->io_mode = SIFT_IOS_MAINT_SEQ;
-		if (sift_part_section(src[i], SEC_DERIVED_LIST) != NULL)
-			return false;
 		if (split && cut->epoch_kind != SIFT_EPOCH_NONE && has_mixed_time_nulls(rel, at[i], src[i], spec, cut))
 			return false;
 		level = Max(level, at[i]->level);
@@ -129,7 +145,7 @@ join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const S
 		ndead[i] = at[i]->ndead;
 		sorted[i].dv_blk = InvalidBlockNumber;
 	}
-	if (!sift_parts_joinable(rel, src, n, freeze) || sift_f2_part_key_sig(rel, src[0]) != sift_f2_spec_key_sig(spec) || (spec->preagg && sift_part_section(src[0], SEC_PREAGG) == NULL) || !sift_dv_join_sparse(nrows, ndead, n, sift_dead_rewrite_pct))
+	if (!sift_compact_parts_joinable(rel, src, at, n, freeze) || sift_f2_part_key_sig(rel, src[0]) != sift_f2_spec_key_sig(spec) || (spec->preagg && sift_part_section(src[0], SEC_PREAGG) == NULL) || !sift_dv_join_sparse(nrows, ndead, n, sift_dead_rewrite_pct))
 		return false;
 	res->new_gen = sift_manifest_new_gen(rel, 1);
 	if (spec->kll != NULL && sift_part_section(src[0], SEC_KLL) != NULL && sift_dv_join_keeps_sketch(nrows, ndead, n))

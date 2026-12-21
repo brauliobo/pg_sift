@@ -148,6 +148,9 @@ typedef struct SiftCompactGroup
 	bool		keep_level;		/* rewrite at the input level without promoting or pulling large L2 overlaps */
 } SiftCompactGroup;
 
+/* True when src/at can be concatenated zero-copy without merging micro-granules or derived-list sections. */
+extern bool sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDesc *const *at, int n, bool freeze);
+
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
 extern void sift_compact_release_part(const SiftPart *part, SiftExtent **rel_ext, int *nrel);
 

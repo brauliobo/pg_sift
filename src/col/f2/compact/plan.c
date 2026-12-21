@@ -370,16 +370,8 @@ group_joinable(const SiftCompactChain *chain, const SiftPartDesc **at, int n)
 	old = MemoryContextSwitchTo(scratch);
 	src = palloc(n * sizeof(SiftPart *));
 	for (int i = 0; i < n; i++)
-	{
 		src[i] = sift_part_open(chain->rel, at[i]->header_blk, at[i]->part_gen, (uint32) chain->part_id);
-		if (sift_part_section(src[i], SEC_DERIVED_LIST) != NULL)
-		{
-			ok = false;
-			break;
-		}
-	}
-	if (ok)
-		ok = sift_parts_joinable(chain->rel, src, n, false);
+	ok = sift_compact_parts_joinable(chain->rel, src, at, n, false);
 	MemoryContextSwitchTo(old);
 	sift_mem_delete_release(scratch);
 	return ok;
