@@ -162,6 +162,15 @@ index_col_attno(Relation idx, AttrNumber heap_attno)
 	return InvalidAttrNumber;
 }
 
+static int
+scankey_attno_cmp(const void *a, const void *b)
+{
+	const ScanKeyData *ka = (const ScanKeyData *) a;
+	const ScanKeyData *kb = (const ScanKeyData *) b;
+
+	return (ka->sk_attno > kb->sk_attno) - (ka->sk_attno < kb->sk_attno);
+}
+
 static bool
 probe_pair_index(Relation heap, Relation idx, AttrNumber a1, int64 v1, Oid t1,
 				 AttrNumber a2, int64 v2, Oid t2, Snapshot snap)
@@ -181,6 +190,7 @@ probe_pair_index(Relation heap, Relation idx, AttrNumber a1, int64 v1, Oid t1,
 				i64_to_datum(v1, t1));
 	ScanKeyInit(&skey[1], ia2, BTEqualStrategyNumber, i64_eq_func(t2),
 				i64_to_datum(v2, t2));
+	qsort(skey, 2, sizeof(ScanKeyData), scankey_attno_cmp);
 	scandesc = sift_index_beginscan(heap, idx, snap, 2);
 	index_rescan(scandesc, skey, 2, NULL, 0);
 	slot = table_slot_create(heap, NULL);
@@ -461,7 +471,7 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 
 	opath = probe_outer->cheapest_total_path;
 	probe_cost = opath->rows * 0.5;
-	if (opath->total_cost + probe_cost >= probe_inner->cheapest_total_path->total_cost)
+	if (probe_cost >= probe_inner->cheapest_total_path->total_cost)
 		return;
 	if (!find_matching_scope(subq, &scope_ix, &scope_ord, legs, &target_key, &key_type))
 		return;
