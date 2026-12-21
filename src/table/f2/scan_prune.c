@@ -190,7 +190,71 @@ sift_tbl_f2_prune_granule(const SiftTblF2Prune *p, Relation rel, const SiftF2Sto
 		dict_skip_exclude(p, rel, store, pin, g);
 }
 
-/* The integer, float or dictionary-coded string column of the granule that holds the attribute of a predicate as the slot reads it (sift_f2_slot_store), decoded; false for any other leaf, which the rows judge */
+static bool
+dict_str_view(SiftF2GranuleBuf *gb, int phys, ColView *v)
+{
+	uint32	   *codes;
+	bool	   *nulls;
+	uint8	   *tags;
+	SiftGranuleDict *dict;
+
+	if (gb->patch != NULL)
+		return false;
+	/* check-memory: allow bounded to one granule */
+	codes = palloc(sizeof(uint32) * gb->nrows);
+	nulls = palloc0(gb->nrows);
+	tags = palloc(gb->nrows);
+	dict = palloc(sizeof(SiftGranuleDict));
+	if (!sift_granule_str_codes(&gb->view, phys, codes, nulls, dict))
+	{
+		pfree(codes);
+		pfree(nulls);
+		pfree(tags);
+		pfree(dict);
+		return false;
+	}
+	sift_granule_tags(&gb->view, phys, tags);
+	for (int r = 0; r < gb->nrows; r++)
+		if (tags[r] == SIFT_COLTAG_WIDE_BLOB)
+		{
+			pfree(codes);
+			pfree(nulls);
+			pfree(tags);
+			pfree(dict);
+			return false;
+		}
+	*v = (ColView) {.kind = SIFT_CELL_STR,.isnull = nulls,.tag = tags,.dcode = codes,.dict = dict};
+	return true;
+}
+
+static bool
+decoded_str_view(SiftF2GranuleBuf *gb, int phys, ColView *v)
+{
+	const uint8 *tags;
+	const char **ss;
+	uint32	   *lens;
+
+	if (!gb->col_decoded[phys])
+		sift_f2_gbuf_decode(gb, phys, SIFT_CELL_STR);
+	tags = gb->col_tag[phys];
+	if (tags != NULL)
+		for (int r = 0; r < gb->nrows; r++)
+			if (tags[r] == SIFT_COLTAG_WIDE_BLOB)
+				return false;
+	/* check-memory: allow bounded to one granule */
+	ss = palloc(sizeof(char *) * gb->nrows);
+	/* check-memory: allow bounded to one granule */
+	lens = palloc(sizeof(uint32) * gb->nrows);
+	for (int r = 0; r < gb->nrows; r++)
+	{
+		ss[r] = gb->col_s[phys][r].p;
+		lens[r] = gb->col_s[phys][r].len;
+	}
+	*v = (ColView) {.kind = SIFT_CELL_STR,.isnull = gb->col_isnull[phys],.tag = tags,.s = ss,.slen = lens};
+	return true;
+}
+
+/* The integer, float or string column of the granule that holds the attribute of a predicate as the slot reads it (sift_f2_slot_store), decoded; false for any other leaf, which the rows judge */
 static bool
 attr_view(SiftF2GranuleBuf *gb, const SiftColPred *pr, ColView *v, bool *owned)
 {
@@ -209,39 +273,12 @@ attr_view(SiftF2GranuleBuf *gb, const SiftColPred *pr, ColView *v, bool *owned)
 		return false;
 	if (kind == SIFT_CELL_STR)
 	{
-		uint32	   *codes;
-		bool	   *nulls;
-		uint8	   *tags;
-		SiftGranuleDict *dict;
-
-		if (gb->patch != NULL)
-			return false;
-		/* check-memory: allow bounded to one granule */
-		codes = palloc(sizeof(uint32) * gb->nrows);
-		nulls = palloc0(gb->nrows);
-		tags = palloc(gb->nrows);
-		dict = palloc(sizeof(SiftGranuleDict));
-		if (!sift_granule_str_codes(&gb->view, phys, codes, nulls, dict))
+		if (dict_str_view(gb, phys, v) || decoded_str_view(gb, phys, v))
 		{
-			pfree(codes);
-			pfree(nulls);
-			pfree(tags);
-			pfree(dict);
-			return false;
+			*owned = true;
+			return true;
 		}
-		sift_granule_tags(&gb->view, phys, tags);
-		for (int r = 0; r < gb->nrows; r++)
-			if (tags[r] == SIFT_COLTAG_WIDE_BLOB)
-			{
-				pfree(codes);
-				pfree(nulls);
-				pfree(tags);
-				pfree(dict);
-				return false;
-			}
-		*v = (ColView) {.kind = SIFT_CELL_STR,.isnull = nulls,.tag = tags,.dcode = codes,.dict = dict};
-		*owned = true;
-		return true;
+		return false;
 	}
 	if (!gb->col_decoded[phys])
 		sift_f2_gbuf_decode(gb, phys, kind);
@@ -265,10 +302,18 @@ sift_tbl_f2_prune_rows(const SiftTblF2Prune *p, SiftF2GranuleBuf *gb, uint64 *se
 			sift_f2_pred_refuse(&gb->store->schema->cols[pr->col], pr, &p->psets[k], &v, gb->nrows, sel);
 			if (owned)
 			{
-				pfree((void *) v.dcode);
-				pfree((void *) v.isnull);
-				pfree((void *) v.tag);
-				pfree((void *) v.dict);
+				if (v.dcode != NULL)
+				{
+					pfree((void *) v.dcode);
+					pfree((void *) v.isnull);
+					pfree((void *) v.tag);
+					pfree((void *) v.dict);
+				}
+				else
+				{
+					pfree((void *) v.s);
+					pfree((void *) v.slen);
+				}
 			}
 		}
 	}

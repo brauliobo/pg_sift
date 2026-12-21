@@ -26,9 +26,42 @@ SELECT g,
 -- span multiple 8192-row granules so text pruning skips non-matching ones
 FROM generate_series(1, 65536) g;
 INSERT INTO items_heap SELECT * FROM items;
-VACUUM items;
 ANALYZE items;
 ANALYZE items_heap;
+-- Pre-VACUUM uncompacted parts/slabs must also pre-filter text predicates
+-- before slot materialization (Rows Removed by Filter = 0).
+DO $$
+DECLARE
+    plan_str  text := '';
+    plan_miss text := '';
+    rec record;
+    str_removed  int;
+    miss_removed int;
+BEGIN
+    FOR rec IN
+        EXECUTE 'EXPLAIN (ANALYZE, BUFFERS) SELECT id, payload FROM items WHERE tag = ''rare'''
+    LOOP
+        plan_str := plan_str || rec."QUERY PLAN" || E'\n';
+    END LOOP;
+
+    FOR rec IN
+        EXECUTE 'EXPLAIN (ANALYZE, BUFFERS) SELECT id, payload FROM items WHERE tag = ''never_exists'''
+    LOOP
+        plan_miss := plan_miss || rec."QUERY PLAN" || E'\n';
+    END LOOP;
+
+    str_removed  := COALESCE((regexp_match(plan_str,  'Rows Removed by Filter: ([0-9]+)'))[1]::int, 0);
+    miss_removed := COALESCE((regexp_match(plan_miss, 'Rows Removed by Filter: ([0-9]+)'))[1]::int, 0);
+
+    IF str_removed <> 0 THEN
+        RAISE EXCEPTION 'pre-VACUUM expected tag=''rare'' Rows Removed by Filter = 0, got %', str_removed;
+    END IF;
+    IF miss_removed <> 0 THEN
+        RAISE EXCEPTION 'pre-VACUUM expected tag=''never_exists'' Rows Removed by Filter = 0, got %', miss_removed;
+    END IF;
+END $$;
+VACUUM items;
+ANALYZE items;
 -- Bidirectional parity against heap for selective and nonexistent predicates.
 SELECT count(*) AS diff_rare FROM (
     (SELECT id, tag FROM items WHERE tag = 'rare'
