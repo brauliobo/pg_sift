@@ -3,6 +3,21 @@
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_walinspect;
+\ir test/common/sql/col/f2/wal_stats.sql
+CREATE FUNCTION pg_temp.wal_generic_bytes(lsn0 pg_lsn, lsn1 pg_lsn) RETURNS bigint
+LANGUAGE plpgsql AS $$
+DECLARE
+	hi pg_lsn := least(lsn1, pg_current_wal_lsn());
+	bytes bigint;
+BEGIN
+	IF hi <= lsn0 THEN
+		RETURN 0;
+	END IF;
+	SELECT COALESCE(sum(combined_size), 0) INTO bytes
+	FROM pg_get_wal_stats(lsn0, hi)
+	WHERE "resource_manager/record_type" = 'Generic';
+	RETURN bytes;
+END $$;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
@@ -94,13 +109,7 @@ BEGIN
     lsn0 := pg_current_wal_insert_lsn();
     SELECT status INTO st FROM sift.maintain('preagg_month_ucol');
     lsn1 := pg_current_wal_insert_lsn();
-    IF lsn1 > lsn0 THEN
-        SELECT COALESCE(sum(combined_size), 0) INTO wal_ent
-        FROM pg_get_wal_stats(lsn0, lsn1)
-        WHERE "resource_manager/record_type" = 'Generic';
-    ELSE
-        wal_ent := 0;
-    END IF;
+    wal_ent := pg_temp.wal_generic_bytes(lsn0, lsn1);
     IF st <> 'done' OR wal_ent <> 0 THEN
         RAISE EXCEPTION 'control ents_ucol.label update unexpectedly wrote % WAL bytes (status=%)', wal_ent, st;
     END IF;
@@ -155,13 +164,7 @@ BEGIN
     SELECT status INTO st FROM sift.maintain('preagg_month_ucol');
     lsn1 := pg_current_wal_insert_lsn();
     SELECT COALESCE((SELECT value FROM sift.stats() WHERE name = 'lookup_cache_misses'), 0) INTO miss1;
-    IF lsn1 > lsn0 THEN
-        SELECT COALESCE(sum(combined_size), 0) INTO wal_map
-        FROM pg_get_wal_stats(lsn0, lsn1)
-        WHERE "resource_manager/record_type" = 'Generic';
-    ELSE
-        wal_map := 0;
-    END IF;
+    wal_map := pg_temp.wal_generic_bytes(lsn0, lsn1);
 
     IF st <> 'done' OR wal_map <> 0 OR (miss1 - miss0) <> 0 THEN
         RAISE EXCEPTION 'unrelated maps_ucol.extra update triggered derived refresh: wal_bytes=%, lookup_cache_misses_delta=%, status=%',

@@ -6,6 +6,21 @@ NOTICE:  installing required extension "pg_sift"
 CREATE EXTENSION pg_sift_helpers;
 SET sift.test_create_format1 = off;
 CREATE EXTENSION pg_walinspect;
+\ir test/common/sql/col/f2/wal_stats.sql
+CREATE FUNCTION pg_temp.wal_generic_bytes(lsn0 pg_lsn, lsn1 pg_lsn) RETURNS bigint
+LANGUAGE plpgsql AS $$
+DECLARE
+	hi pg_lsn := least(lsn1, pg_current_wal_lsn());
+	bytes bigint;
+BEGIN
+	IF hi <= lsn0 THEN
+		RETURN 0;
+	END IF;
+	SELECT COALESCE(sum(combined_size), 0) INTO bytes
+	FROM pg_get_wal_stats(lsn0, hi)
+	WHERE "resource_manager/record_type" = 'Generic';
+	RETURN bytes;
+END $$;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 CREATE TABLE ev (id bigint, ts timestamptz, tenant int, kind int, amount numeric(12, 2), score float8, status text, name text, uid uuid, flag bool, payload jsonb);
@@ -22,7 +37,7 @@ CREATE INDEX ev_idx ON ev USING sift_col (id, ts, tenant, kind, amount, score, s
 RESET max_parallel_maintenance_workers;
 -- The build: bytes of the index and of the log for each row (the 16 bytes of a random uuid are the most of it)
 SELECT pg_relation_size('ev_idx') / 400000.0 < 30 AS index_bytes_per_row_ok,
-	   (SELECT combined_size / 400000.0 < 45 FROM pg_get_wal_stats((SELECT lsn FROM mark), pg_current_wal_insert_lsn()) WHERE "resource_manager/record_type" = 'Generic') AS build_wal_bytes_per_row_ok;
+	   pg_temp.wal_generic_bytes((SELECT lsn FROM mark), pg_current_wal_insert_lsn()) / 400000.0 < 45 AS build_wal_bytes_per_row_ok;
  index_bytes_per_row_ok | build_wal_bytes_per_row_ok 
 ------------------------+----------------------------
  t                      | t
@@ -59,7 +74,7 @@ DO $$ BEGIN
 		COMMIT;
 	END LOOP;
 END $$;
-SELECT (SELECT combined_size / 600.0 < 300 FROM pg_get_wal_stats((SELECT lsn FROM mark1), pg_current_wal_insert_lsn()) WHERE "resource_manager/record_type" = 'Generic') AS one_row_index_wal_bytes_ok;
+SELECT pg_temp.wal_generic_bytes((SELECT lsn FROM mark1), pg_current_wal_insert_lsn()) / 600.0 < 300 AS one_row_index_wal_bytes_ok;
  one_row_index_wal_bytes_ok 
 ----------------------------
  t
