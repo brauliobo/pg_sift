@@ -770,7 +770,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 
 			if (sub_dim < 0 ||
 				(sift_preagg_gran_nulls_read(read_rel, pb->pp, pb->cube, read_slot, &gn) &&
-				 sift_preagg_gran_nulls_all_have(&gn, sub_dim)))
+				 sift_preagg_gran_nulls_all_have(&gn, pb->pp->hdr.flags, sub_dim)))
 				return (ctx->gran_data_rejected = true, false);
 		}
 		if (sync)

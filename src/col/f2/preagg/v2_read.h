@@ -66,12 +66,14 @@ extern uint32 sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart 
 extern bool sift_preagg_gran_nulls_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGranNulls *out);
 
 static inline bool
-sift_preagg_gran_nulls_all_have(const SiftPreaggGranNulls *gn, int dim)
+sift_preagg_gran_nulls_all_have(const SiftPreaggGranNulls *gn, uint32 flags, int dim)
 {
+	if ((flags & SIFT_PAG_HAS_DIM_NULLS_ZERO) == 0 || dim < 0 || dim >= 16)
+		return false;
 	const uint16 n = gn->n & ~SIFT_PAG_NULLS_HAS_ZERO;
 
 	if ((gn->n & SIFT_PAG_NULLS_HAS_ZERO) != 0 ||
-		n == 0 || n == SIFT_PAG_NULLS_OVERFLOW || dim < 0 || dim >= 16)
+		n == 0 || n == SIFT_PAG_NULLS_OVERFLOW)
 		return false;
 	return ((gn->pat[0] >> dim) & 1) != 0;
 }

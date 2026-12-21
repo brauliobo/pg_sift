@@ -157,8 +157,7 @@ sift_preagg_gran_nulls_read(Relation rel, const SiftPreaggPart *pp, int cube, ui
 {
 	uint64		off;
 
-	if ((pp->hdr.flags & (SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO)) !=
-		(SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO) ||
+	if ((pp->hdr.flags & SIFT_PAG_HAS_DIM_NULLS) == 0 ||
 		cube < 0 || cube >= pp->hdr.ncubes || g >= pp->hdr.ngranules)
 		return false;
 	off = pp->hdr.cubes_off + (uint64) pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc) +
