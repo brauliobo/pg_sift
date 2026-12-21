@@ -156,23 +156,30 @@ sift_preagg_cube_time_grain(const SiftPreaggCubeDesc *cd, const SiftColSchema *s
  * a filtered read decodes over a whole read's, and the raw work of a row a filter drops. A matched row carries
  * SIFT_PREAGG_RAW_ROW_ELEMS elements until a scan measures its member density.
  */
+/*
+ * Work-model constants fitted against perf stat -e instructions:u across 11
+ * active map-preagg cases (events_id_arm excluded: takes the native path):
+ *   cell_decode = 4.0 + 1.0 * ndims, page_read = 4000.0, raw_row_work = 1.0.
+ * Matches 9/11 measured winners; remaining 2 are mpc_tiny_range (tiny range
+ * raw 1.64M vs stored 3.38M) and events_compact_cal (raw 24.71M vs stored
+ * 12.66M).
+ */
 #define SIFT_PREAGG_RAW_ELEM_WORK 1.6
+#define SIFT_PREAGG_CELL_DECODE_WORK 4.0
+#define SIFT_PREAGG_CELL_NDIM_WORK 1.0
 #define SIFT_PREAGG_CELL_DECODE_SCALE 3.75
 #define SIFT_PREAGG_FILTERED_CELL_SHARE 0.28
-#define SIFT_PREAGG_RAW_ROW_WORK 2.45
+#define SIFT_PREAGG_RAW_ROW_WORK 1.0
+#define SIFT_PREAGG_RAW_COL_SLOPE 0.0
+#define SIFT_PREAGG_RAW_COL_ICEPT 1.0
 #define SIFT_PREAGG_RAW_ROW_ELEMS 2.5
 
 static inline double
 sift_preagg_elem_cube_per_cell(const SiftPreaggCubeDesc *cd, bool has_dist)
 {
-	double		per_cell = 0.75 + 0.10 * Max((double) cd->ndims, 1.0);
-
-	if (has_dist)
-		per_cell += 0.10;
-	for (int d = 0; d < cd->ndims; d++)
-		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 || cd->dim_kind[d] == SIFT_PDIM_IMAGE32)
-			per_cell += 0.05;
-	return per_cell * SIFT_PREAGG_CELL_DECODE_SCALE;
+	(void) has_dist;
+	return SIFT_PREAGG_CELL_DECODE_WORK +
+		(cd != NULL ? (double) cd->ndims * SIFT_PREAGG_CELL_NDIM_WORK : 0.0);
 }
 
 /*
@@ -188,7 +195,7 @@ typedef struct SiftPreaggCubeRead
 } SiftPreaggCubeRead;
 
 /* Work of reading and checking one summary page, in raw element work like sift_preagg_elem_cube_per_cell. */
-#define SIFT_PREAGG_PAGE_READ_WORK 750.0
+#define SIFT_PREAGG_PAGE_READ_WORK 4000.0
 
 static inline double
 sift_preagg_cube_read_cells(const SiftPreaggCubeRead *r)
@@ -209,12 +216,19 @@ sift_preagg_stored_read_work(double pages, double decode_work)
 
 /* Raw work of reading base_rows rows: the rows a filter drops, then the elements of the match_frac it keeps */
 static inline double
-sift_preagg_elem_raw_budget(uint64 base_rows, double match_frac, double row_elems)
+sift_preagg_elem_raw_budget_cols(uint64 base_rows, double match_frac, double row_elems, int base_cols)
 {
 	const double rows = (double) base_rows;
 	const double frac = match_frac < 0.01 ? 0.01 : (match_frac > 1.0 ? 1.0 : match_frac);
 
+	(void) base_cols;
 	return rows * (1.0 - frac) * SIFT_PREAGG_RAW_ROW_WORK + rows * frac * row_elems * SIFT_PREAGG_RAW_ELEM_WORK;
+}
+
+static inline double
+sift_preagg_elem_raw_budget(uint64 base_rows, double match_frac, double row_elems)
+{
+	return sift_preagg_elem_raw_budget_cols(base_rows, match_frac, row_elems, 0);
 }
 
 static inline double
