@@ -657,8 +657,10 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 	if (col)
 	{
 		IndexVacuumInfo info = {.index = rel};
+		SiftMaintStep step = SIFT_MSTEP_DONE;
 
-		(void) sift_f2_vacuum_run(&info, NULL, force ? SIFT_F2_VACUUM_MERGE_ALL : SIFT_F2_VACUUM_MAINTAIN);
+		(void) sift_f2_vacuum_run_step(&info, NULL, force ? SIFT_F2_VACUUM_MERGE_ALL : SIFT_F2_VACUUM_MAINTAIN, &step);
+		res->step = step;
 	}
 	else
 	{

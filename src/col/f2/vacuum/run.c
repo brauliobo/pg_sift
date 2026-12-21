@@ -504,7 +504,7 @@ owed_tail(Relation rel, const void *arg pg_attribute_unused(), int message_level
 }
 
 IndexBulkDeleteResult *
-sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode)
+sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode, SiftMaintStep *step_out)
 {
 	sift_phase_visit(sift_resource_id(core_maint_partition, index_vacuum_visits, count));
 	const bool	full = mode == SIFT_F2_VACUUM_FULL || mode == SIFT_F2_VACUUM_MERGE_ALL;
@@ -525,6 +525,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	bool		within = false,
 				here;
 	int			scopes_refreshed = 0;
+	SiftMaintStep run_step = SIFT_MSTEP_DONE;
 	volatile bool vac_read = false,
 				vac_hold = false,
 				vac_owed = false,
@@ -639,6 +640,12 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 													   mode == SIFT_F2_VACUUM_MERGE_ALL, backpressure, full ? NULL : &cd_written);
 					if (step == SIFT_MSTEP_DONE && !backpressure && delta_work_remains(rel, entry))
 						step = SIFT_MSTEP_DEFERRED;
+					if (step == SIFT_MSTEP_MORE)
+						run_step = SIFT_MSTEP_MORE;
+					else if (step == SIFT_MSTEP_BUSY && run_step != SIFT_MSTEP_MORE)
+						run_step = SIFT_MSTEP_BUSY;
+					else if (step == SIFT_MSTEP_DEFERRED && run_step == SIFT_MSTEP_DONE)
+						run_step = SIFT_MSTEP_DEFERRED;
 					const bool	fold_only_more = !parallel && step == SIFT_MSTEP_MORE && written < budget &&
 						!full && cd_written >= sift_limit(col_delta_fold_budget, SIFT_COL_DELTA_HIGH_FOLD_BUDGET);
 
@@ -658,6 +665,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 				sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
 				within = written < budget && compacted && !sift_maint_step_spent(sift_f2_step_budget());
 				sweep_completed = within && !backpressure;
+				if (run_step == SIFT_MSTEP_DONE && (written >= budget || backpressure))
+					run_step = SIFT_MSTEP_MORE;
 				if (within && !backpressure)
 					(void) sift_compact_merge_neighbours(rel);
 				else if (written >= budget)
@@ -732,7 +741,15 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		MemoryContextDelete(cx);
 	}
 	PG_END_TRY();
+	if (step_out != NULL)
+		*step_out = run_step;
 	return stats;
+}
+
+IndexBulkDeleteResult *
+sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode)
+{
+	return sift_f2_vacuum_run_step(info, stats, mode, NULL);
 }
 
 #ifdef SIFT_TESTING

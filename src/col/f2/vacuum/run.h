@@ -56,6 +56,7 @@ typedef enum SiftF2VacuumMode
 } SiftF2VacuumMode;
 
 extern IndexBulkDeleteResult *sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode);
+extern IndexBulkDeleteResult *sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode, SiftMaintStep *step_out);
 
 /* One request of the queue for a sift_col index or a sift_table of format major 2, run by the step of core/maint/step.c */
 extern SiftMaintStep sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim);
