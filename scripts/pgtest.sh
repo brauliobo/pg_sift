@@ -610,10 +610,11 @@ leftovers() {
 par_jobs() {
 	[[ -z $1 ]] || { echo "$1"; return; }
 	local mem disk
-	mem=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null || echo $(( $(sysctl -n hw.memsize) / 1048576 )))
+	mem=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null || true)
+	[[ -n $mem ]] || mem=$(( $(sysctl -n hw.memsize) / 1048576 ))
 	disk=$(df -Pm "$TMP" 2>/dev/null | awk 'NR == 2 { print $4 }')
 	awk -v c="$(nproc 2>/dev/null || sysctl -n hw.ncpu)" -v m="$mem" -v d="${disk:-$mem}" -v mb="$2" \
-		'BEGIN { n = c; if (m / mb < n) n = int(m / mb); if (d / mb < n) n = int(d / mb); print n < 1 ? 1 : n }'
+		'BEGIN { n = c; if (m / mb < n) n = int(m / mb); if (d / mb < n) n = int(d / mb); print (n < 1 ? 1 : n) }'
 }
 
 # port_slots JOBS SPAN: JOBS, fewer when slot K (1 to JOBS) of SPAN ports from PORT + SPAN K would pass PORT_MAX; at least 1, which runs serially on PORT
