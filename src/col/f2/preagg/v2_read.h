@@ -63,6 +63,18 @@ extern SiftPreaggPart *sift_preagg_part_open_section(Relation rel, const struct 
 
 extern SiftPreaggPart *sift_preagg_part_open_embedded(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual);
 extern uint32 sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart *pp, int cube);
+extern bool sift_preagg_gran_nulls_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGranNulls *out);
+
+static inline bool
+sift_preagg_gran_nulls_all_have(const SiftPreaggGranNulls *gn, int dim)
+{
+	const uint16 n = gn->n & ~SIFT_PAG_NULLS_HAS_ZERO;
+
+	if ((gn->n & SIFT_PAG_NULLS_HAS_ZERO) != 0 ||
+		n == 0 || n == SIFT_PAG_NULLS_OVERFLOW || dim < 0 || dim >= 16)
+		return false;
+	return ((gn->pat[0] >> dim) & 1) != 0;
+}
 
 struct SiftPreaggReadSpec;
 struct SiftPreaggSoaGran;

@@ -77,9 +77,13 @@ sift_preagg_version_has_sketches(uint16 version)
 #define SIFT_PAG_HAS_PACKED_DIST	(UINT32_C(1) << 3)
 /* SiftPreaggGranNulls[ncubes][ngranules] follows the cube descriptors */
 #define SIFT_PAG_HAS_DIM_NULLS	(UINT32_C(1) << 4)
+/* High bit of SiftPreaggGranNulls.n records whether a group with dim_null_mask == 0 was seen */
+#define SIFT_PAG_HAS_DIM_NULLS_ZERO (UINT32_C(1) << 5)
 #define SIFT_PAG_NULL_PATTERNS	3
+#define SIFT_PAG_NULLS_HAS_ZERO	UINT16_C(0x8000)
+#define SIFT_PAG_NULLS_OVERFLOW	UINT16_C(0x7FFF)
 
-/* The distinct dim_null_mask values other than 0 of the groups of a granule; n = PG_UINT16_MAX: more than fit */
+/* The distinct non-zero dim_null_mask values of a granule; low 15 bits = count (SIFT_PAG_NULLS_OVERFLOW: > 3) */
 typedef struct SiftPreaggGranNulls
 {
 	uint16		n;

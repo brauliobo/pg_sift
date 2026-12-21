@@ -152,6 +152,21 @@ sift_preagg_part_open_embedded(Relation rel, const SiftPart *part, uint16 tag, u
 	return pp;
 }
 
+bool
+sift_preagg_gran_nulls_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGranNulls *out)
+{
+	uint64		off;
+
+	if ((pp->hdr.flags & (SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO)) !=
+		(SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO) ||
+		cube < 0 || cube >= pp->hdr.ncubes || g >= pp->hdr.ngranules)
+		return false;
+	off = pp->hdr.cubes_off + (uint64) pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc) +
+		((uint64) cube * pp->hdr.ngranules + g) * sizeof(SiftPreaggGranNulls);
+	preagg_read(rel, pp, off, sizeof(SiftPreaggGranNulls), out);
+	return true;
+}
+
 SiftPreaggPart *
 sift_preagg_part_open_section(Relation rel, const SiftPart *part, uint16 tag)
 {

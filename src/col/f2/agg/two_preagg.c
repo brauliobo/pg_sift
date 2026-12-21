@@ -763,6 +763,16 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		const SiftPreaggReadSpec *star = subtract || pb->pp->wire_layout != SIFT_PAG_WIRE_SOA
 			? NULL : two_preagg_star_read_spec(ctx, o, cd, &spec, &spec_key);
 
+		if (ctx->ext != NULL && ctx->ext->pair_disjoint_ecol >= 0)
+		{
+			const int	sub_dim = pb->cdim[ctx->ext->pair_disjoint_ecol];
+			SiftPreaggGranNulls gn;
+
+			if (sub_dim < 0 ||
+				(sift_preagg_gran_nulls_read(read_rel, pb->pp, pb->cube, read_slot, &gn) &&
+				 sift_preagg_gran_nulls_all_have(&gn, sub_dim)))
+				return (ctx->gran_data_rejected = true, false);
+		}
 		if (sync)
 		{
 			MemoryContextReset(ctx->gran_scratch_cx);

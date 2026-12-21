@@ -687,15 +687,18 @@ void
 sift_preagg_gran_nulls_add(SiftPreaggGranNulls *out, uint16 mask)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, gran_nulls_add_visits, count));
-	if (mask == 0 || out->n == PG_UINT16_MAX)
+	if (mask == 0)
+	{
+		out->n |= SIFT_PAG_NULLS_HAS_ZERO;
+		out->pat[0] = 0;
 		return;
-	for (int i = 0; i < out->n; i++)
-		if (out->pat[i] == mask)
-			return;
-	if (out->n == SIFT_PAG_NULL_PATTERNS)
-		out->n = PG_UINT16_MAX;
+	}
+	if ((out->n & SIFT_PAG_NULLS_HAS_ZERO) != 0)
+		return;
+	if ((out->n & ~SIFT_PAG_NULLS_HAS_ZERO) == 0)
+		out->pat[0] = mask, out->n = 1;
 	else
-		out->pat[out->n++] = mask;
+		out->pat[0] &= mask;
 }
 
 static void
@@ -775,7 +778,7 @@ sift_preagg_v2_assemble_packed(int ncubes, const SiftPreaggCubeDesc *cube,
 {
 	SiftPartBuf out = {0};
 	SiftPreaggSecHdr hdr = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = (uint16) ncubes,.ngranules = ng,
-	.flags = flags | SIFT_PAG_HAS_DIM_NULLS};
+	.flags = flags | SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO};
 	SiftPreaggCubeDesc cd[SIFT_PREAGG_MAX_CUBES];
 	uint64		at = sizeof(hdr) + (uint64) ncubes * (sizeof(SiftPreaggCubeDesc) + ng * sizeof(SiftPreaggGranNulls));
 
