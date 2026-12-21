@@ -564,7 +564,8 @@ derived_is_month_only(Relation drel, const SiftColMetaPageData *meta)
 	SiftPreaggFamilyMeta fm;
 	bool		saw_month = false;
 
-	if (!sift_agg_preagg_cached_family_meta(drel, meta, false, &fm))
+	if ((meta->common.compat_flags & SIFT_F24_CUBE_FAMILY_META) == 0 ||
+		!sift_agg_preagg_cached_family_meta(drel, meta, false, &fm))
 		return false;
 	for (uint16 k = 0; k < fm.hdr.ncubes && k < SIFT_PREAGG_MAX_CUBES; k++)
 	{
