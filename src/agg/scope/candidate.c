@@ -91,7 +91,11 @@ static bool
 refuse_scope_index(IndexOptInfo *ix, AggRefusal why)
 {
 	if (sift_agg_arms_noted())
-		sift_agg_arm_refused_by("sift_scope", why, get_rel_name(ix->indexoid));
+	{
+		SiftRefusalCandidate cand = {.indexoid = ix->indexoid, .amoid = ix->relam, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
+
+		sift_agg_arm_candidate_refused("sift_scope", &cand, why, get_rel_name(ix->indexoid), false);
+	}
 	return false;
 }
 

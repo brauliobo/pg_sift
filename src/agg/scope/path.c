@@ -719,7 +719,11 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 	}
 	sift_agg_force_price(&cp->path);
 	if (OidIsValid(p->spec.summary_oid))
-		sift_agg_arm_priced("sift_scope", cp->path.total_cost, sift_agg_normal_cost(out, -1));
+	{
+		SiftRefusalCandidate cand = {.indexoid = p->spec.summary_oid, .amoid = sift_catalog()->scope_am, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
+
+		sift_agg_arm_candidate_priced("sift_scope", &cand, cp->path.total_cost, sift_agg_normal_cost(out, -1));
+	}
 	sift_agg_arm_priced("scope", cp->path.total_cost, sift_agg_normal_cost(out, -1));
 	add_path(out, &cp->path);
 }

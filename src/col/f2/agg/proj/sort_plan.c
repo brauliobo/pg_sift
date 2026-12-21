@@ -30,6 +30,7 @@
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "core/limits.h"
+#include "core/steps.h"
 #include "utils/uuid.h"
 #include "utils/rel.h"
 #include "utils/tuplesort.h"
@@ -597,27 +598,36 @@ add_sort_path(SortPlan *p)
 	cp->methods = &sift_agg_proj_sort_path_methods;
 	cp->custom_private = sort_pack(&p->spec, p->keys);
 	if (p->derived != NULL && sift_agg_arms_noted())
-		sift_agg_arm_priced("sift_proj", cp->path.total_cost, sift_agg_normal_cost(p->rel, -1));
+	{
+		SiftRefusalCandidate cand = {.indexoid = RelationGetRelid(p->derived), .amoid = p->derived->rd_rel->relam, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
+
+		sift_agg_arm_candidate_priced("sift_proj", &cand, cp->path.total_cost, sift_agg_normal_cost(p->rel, -1));
+	}
 	add_path(p->rel, &cp->path);
 }
 
 static void
 sort_derived_paths(SortPlan *p, Relation heap, List *indexes)
 {
+	SIFT_LINEAR_WALK(ix_w, list_length(indexes));
 	foreach_ptr(IndexOptInfo, ix, indexes)
 	{
+		SiftRefusalCandidate cand = {.indexoid = ix->indexoid, .amoid = ix->relam, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
+
+		SIFT_WALK_STEP(ix_w);
+
 		p->derived = index_open(ix->indexoid, NoLock);
 		p->binding = sift_derived_bind(heap, p->derived);
 		p->owner = p->binding.rel;
 		p->ix = sift_agg_proj_am_base_index(p->rel, heap, p->owner);
 		if (p->owner == NULL)
-			sift_agg_arm_refused_by("sift_proj", AGG_REFUSE_DETACHED, RelationGetRelationName(p->derived));
+			sift_agg_arm_candidate_refused("sift_proj", &cand, AGG_REFUSE_DETACHED, RelationGetRelationName(p->derived), false);
 		else if (p->owner != heap && p->ix == NULL)
-			sift_agg_arm_refused_by("sift_proj", AGG_REFUSE_PREDICATE, RelationGetRelationName(p->derived));
+			sift_agg_arm_candidate_refused("sift_proj", &cand, AGG_REFUSE_PREDICATE, RelationGetRelationName(p->derived), false);
 		else if (compile_on(p))
 			add_sort_path(p);
 		else
-			sift_agg_arm_refused_by_shape("sift_proj", AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(p->derived));
+			sift_agg_arm_candidate_refused("sift_proj", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(p->derived), true);
 		sift_derived_base_close(&p->binding, heap);
 		index_close(p->derived, NoLock);
 	}
@@ -637,8 +647,16 @@ sort_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 	if (!shape_ok(root, rel, rte) || sift_rel_unique_bound(root, rel))
 	{
 		if (sift_agg_arms_noted())
+		{
+			SIFT_LINEAR_WALK(ix_w, list_length(indexes));
 			foreach_node(IndexOptInfo, ix, indexes)
-				sift_agg_arm_refused_by_shape("sift_proj", AGG_REFUSE_DERIVED_SHAPE, get_rel_name(ix->indexoid));
+			{
+				SiftRefusalCandidate cand = {.indexoid = ix->indexoid, .amoid = ix->relam, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
+
+				SIFT_WALK_STEP(ix_w);
+				sift_agg_arm_candidate_refused("sift_proj", &cand, AGG_REFUSE_DERIVED_SHAPE, get_rel_name(ix->indexoid), true);
+			}
+		}
 		return;
 	}
 	if (indexes != NIL)
@@ -974,10 +992,10 @@ SIFT_CSCAN_CREATE_STATE(sort_create_state, ProjSortState, sort_exec_methods,
 const CustomPathMethods sift_agg_proj_sort_path_methods = {"Sift Projection Scan", sort_plan_path, NULL};
 static const CustomScanMethods sort_plan_methods = {"Sift Projection Scan", sort_create_state};
 
-bool
-sift_agg_proj_sort_uses_derived(const CustomScan *scan)
+Oid
+sift_agg_proj_sort_derived_oid(const CustomScan *scan)
 {
-	return scan->methods == &sort_plan_methods && OidIsValid((Oid) llast_int(linitial(scan->custom_private)));
+	return scan->methods == &sort_plan_methods ? (Oid) llast_int(linitial(scan->custom_private)) : InvalidOid;
 }
 
 void

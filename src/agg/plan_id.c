@@ -156,11 +156,14 @@ collect_derived_scan(const CustomScan *scan, MemoryContext out_cx, List **oids, 
 {
 	const SiftCatalog *cat = sift_catalog();
 	MemoryContext scratch = CurrentMemoryContext;
+	const Oid	proj_oid = sift_agg_proj_sort_derived_oid(scan);
 
-	if (OidIsValid(cat->proj_am) && sift_agg_proj_sort_uses_derived(scan))
+	if (OidIsValid(proj_oid))
 	{
 		MemoryContextSwitchTo(out_cx);
-		*ams = list_append_unique_oid(*ams, cat->proj_am);
+		*oids = list_append_unique_oid(*oids, proj_oid);
+		if (OidIsValid(cat->proj_am))
+			*ams = list_append_unique_oid(*ams, cat->proj_am);
 		MemoryContextSwitchTo(scratch);
 	}
 	if (sift_is_scope_scan(scan) && scan->custom_private != NIL)

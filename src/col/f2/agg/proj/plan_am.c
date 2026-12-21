@@ -14,6 +14,7 @@
 #include "core/range.h"
 #include "core/opclass.h"
 #include "core/limits.h"
+#include "core/steps.h"
 #include "core/compat.h"
 #include "core/catalog.h"
 #include "col/f2/derived/proj.h"
@@ -49,15 +50,23 @@ sift_agg_proj_am_indexes(const RelOptInfo *rel)
 	Oid         am = sift_catalog()->proj_am;
 
 	if (sift_enable_agg && sift_enable_scan && OidIsValid(am))
+	{
+		SIFT_LINEAR_WALK(ix_w, list_length(rel->indexlist));
 		foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 		{
+			SIFT_WALK_STEP(ix_w);
 			if (ix->relam != am || ix->hypothetical)
 				continue;
 			if (ix->indpred == NIL || ix->predOK)
 				indexes = lappend(indexes, ix);
 			else if (sift_agg_arms_noted())
-				sift_agg_arm_refused_by("sift_proj", AGG_REFUSE_PREDICATE, get_rel_name(ix->indexoid));
+			{
+				SiftRefusalCandidate cand = {.indexoid = ix->indexoid, .amoid = ix->relam, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
+
+				sift_agg_arm_candidate_refused("sift_proj", &cand, AGG_REFUSE_PREDICATE, get_rel_name(ix->indexoid), false);
+			}
 		}
+	}
 	return indexes;
 }
 

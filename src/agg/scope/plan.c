@@ -552,7 +552,11 @@ compile_on(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra, RelOp
 		}
 	}
 	if (!ok && p->summary != NULL && mode != SCOPE_SCAN)
-		sift_agg_arm_refused_by_shape("sift_scope", AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(p->summary));
+	{
+		SiftRefusalCandidate cand = {.indexoid = RelationGetRelid(p->summary), .amoid = p->summary->rd_rel->relam, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
+
+		sift_agg_arm_candidate_refused("sift_scope", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(p->summary), true);
+	}
 	sift_agg_scope_close(p);
 	return ok;
 }
@@ -755,7 +759,11 @@ try_topk_path(ScopePlan *p, PlannerInfo *root, RelOptInfo *out, PathTarget *targ
 	cp->custom_private = list_make5(list_make1(sift_agg_scope_spec_pack(&p->spec)), p->fact_tlist, NIL, sift_agg_scope_exprs(p), sift_agg_spec_pack(&p->scan_spec));
 	sift_agg_force_price(&cp->path);
 	if (OidIsValid(p->spec.summary_oid))
-		sift_agg_arm_priced("sift_scope", cp->path.total_cost, join->total_cost);
+	{
+		SiftRefusalCandidate cand = {.indexoid = p->spec.summary_oid, .amoid = sift_catalog()->scope_am, .cube_ordinal = -1, .coverage = -1.0, .linked_ratio = -1.0};
+
+		sift_agg_arm_candidate_priced("sift_scope", &cand, cp->path.total_cost, join->total_cost);
+	}
 	if (cp->path.total_cost >= join->total_cost) { add_path(out, join); return false; }
 	add_path(out, &cp->path);
 	if (!list_member_ptr(out->pathlist, cp))

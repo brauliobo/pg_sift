@@ -152,17 +152,19 @@ emit_arm(const char *name, AggRefusal why, const char *detail, bool used, double
 
 	if (why == AGG_REFUSE_COST && a != NULL && why != a->why)
 	{
+		const bool	want_detail = sift_refuse_explaining || sift_refuse_why_store != NULL;
+
 		if (winner != NULL && OidIsValid(a->candidate_oid))
 		{
 			char *wname = get_rel_name(winner->candidate_oid);
 			base_text = "another summary candidate was selected";
-			detail = sift_refuse_explaining ? psprintf("winner=%s, scan_cost=%.2f vs winner_cost=%.2f, normal_cost=%.2f",
-										   wname ? wname : "summary", a->scan, winner->scan, a->normal) : NULL;
+			detail = want_detail ? psprintf("winner=%s, scan_cost=%.2f vs winner_cost=%.2f, normal_cost=%.2f",
+											wname ? wname : "summary", a->scan, winner->scan, a->normal) : NULL;
 		}
 		else if (a->normal >= 0 && a->scan * PG_COST_FUZZ < a->normal)
 		{
 			base_text = "another plan was chosen";
-			detail = !OidIsValid(a->candidate_oid) ? detail : sift_refuse_explaining ? psprintf("scan_cost=%.2f vs base_cost=%.2f", a->scan, a->normal) : NULL;
+			detail = !OidIsValid(a->candidate_oid) ? detail : want_detail ? psprintf("scan_cost=%.2f vs base_cost=%.2f", a->scan, a->normal) : NULL;
 		}
 	}
 	reason = !has_why ? NULL : detail ? psprintf("%s (%s)", base_text, detail) : base_text;

@@ -387,6 +387,19 @@ arm_match(const Plan *p, Oid arm_id)
 	return IsA(p, CustomScan) && sift_agg_plan_arm((const CustomScan *) p) == (SiftAggPlanArm) arm_id;
 }
 
+static const ArmPrice *
+arm_by_name(const List *list, const char *name)
+{
+	SIFT_LINEAR_WALK(w, list_length(list));
+	foreach_ptr(ArmPrice, x, list)
+	{
+		SIFT_WALK_STEP(w);
+		if (strcmp(x->name, name) == 0)
+			return x;
+	}
+	return NULL;
+}
+
 bool
 sift_refuse_why_arms(const PlannedStmt *ps)
 {
@@ -413,7 +426,7 @@ sift_refuse_why_arms(const PlannedStmt *ps)
 			top = lappend(top, a);
 	}
 	{
-		const ArmPrice *winner = NULL;
+		List	   *winners = NIL;
 
 		SIFT_LINEAR_WALK(top_w, list_length(top));
 		foreach_ptr(ArmPrice, a, top)
@@ -432,8 +445,8 @@ sift_refuse_why_arms(const PlannedStmt *ps)
 					}
 					a->used = OidIsValid(a->candidate_oid) ? list_member_oid(used_oids, a->candidate_oid)
 						: list_member_oid(used_ams, get_index_am_oid(a->name, true));
-					if (a->used && OidIsValid(a->candidate_oid) && winner == NULL)
-						winner = a;
+					if (a->used && OidIsValid(a->candidate_oid) && arm_by_name(winners, a->name) == NULL)
+						winners = lappend(winners, a);
 				}
 				else
 				{
@@ -449,12 +462,12 @@ sift_refuse_why_arms(const PlannedStmt *ps)
 		foreach_ptr(ArmPrice, a, top)
 		{
 			const bool	priced = !isinf(a->scan) && !refused_larger(a);
-			const ArmPrice *w = (!a->used && winner != NULL && OidIsValid(a->candidate_oid) &&
-								 strcmp(winner->name, a->name) == 0) ? winner : NULL;
+			const ArmPrice *w = (!a->used && OidIsValid(a->candidate_oid)) ? arm_by_name(winners, a->name) : NULL;
 
 			SIFT_WALK_STEP(rep_w);
 			sift_refuse_agg_report_arm(a->name, arm_why(a), arm_detail(a), a->used, priced ? a->scan : 0, priced ? a->normal : -1, a, w);
 		}
+		list_free(winners);
 	}
 	list_free(used_oids);
 	list_free(used_ams);
