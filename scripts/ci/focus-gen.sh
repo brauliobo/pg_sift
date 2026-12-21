@@ -236,19 +236,22 @@ diff_only_failure() {
 
 # measure COLLECTOR OUT COMMAND...: run COMMAND in a cluster life of its own and write COLLECTOR output to OUT
 measure() {
-	local collector=$1 out=$2 rc=0 stop_rc=0
+	local collector=$1 out=$2 rc=0 stop_rc=0 log
 	shift 2
+	log=$(mktemp "$WORK/cmd.XXXXXX")
 	reset
 	rm -rf "$SIFT_TMP/regress"
 	scripts/pgtest.sh start >/dev/null
-	"$@" >/dev/null 2>&1 || rc=$?
+	"$@" >"$log" 2>&1 || rc=$?
 	scripts/pgtest.sh stop >/dev/null || stop_rc=$?
 	if (( rc != 0 && stop_rc == 0 && ALLOW_REGRESS_DIFF )) && diff_only_failure; then
 		rc=0
 	fi
 	if (( rc != 0 )); then
 		echo "focus-gen: $* failed (exit $rc)" >&2
+		tail -n 60 "$log" >&2 || true
 	fi
+	rm -f "$log"
 	if (( stop_rc != 0 )); then
 		echo "focus-gen: stop failed after $* (exit $stop_rc)" >&2
 	fi
