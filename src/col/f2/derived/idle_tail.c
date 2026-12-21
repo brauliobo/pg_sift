@@ -210,13 +210,18 @@ sift_derived_part_hi_block(const SiftPart *p)
 bool
 sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out)
 {
+	SiftColMetaPageData meta = sift_col_meta_read(index);
 	const SiftF2Free space = sift_f2_inspect_free(index);
-	const uint64 available = space.reusable_blocks + space.quarantine_blocks;
+	const BlockNumber top = sift_fsm_slab_rehome_start(index, hw);
+	uint64		available;
 	uint64		reusable = space.reusable_blocks;
 	uint64		span;
 
+	meta.high_water = hw;
+	available = sift_f2_reclaimable_blocks(index, &meta, top);
 	if (available < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
-		available * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT || hw > RelationGetNumberOfBlocks(index) ||
+		available * 100 < (uint64) hw * (top != InvalidBlockNumber ? SIFT_TAIL_SHRINK_FREE_PCT : SIFT_TAIL_PIECES_PCT) ||
+		hw > RelationGetNumberOfBlocks(index) ||
 		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
 		return false;
 	if (space.quarantine_blocks)
@@ -233,7 +238,16 @@ sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNu
 		reusable = sift_fsm_reusable_blocks(index);
 	}
 	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT)
-		return false;
+	{
+		uint64 avail2 = sift_f2_reclaimable_blocks(index, &meta, top);
+
+		if (top == InvalidBlockNumber || hw <= top ||
+			avail2 < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
+			avail2 * 100 < (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT)
+			return false;
+		*cut_out = sift_fsm_rehome_cut(index, top, hw);
+		return *cut_out < hw;
+	}
 	span = Min(reusable, SIFT_TAIL_MOVE_BLOCKS);
 	if (span < SIFT_TAIL_SHRINK_MIN_BLOCKS)
 		return false;
@@ -338,7 +352,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 			want_meta += dir_meta;
 			if (want_meta <= SIFT_FSM_META_SLAB &&
 				hw - cut >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
-				want_data + (uint64) nparts + dir_meta <= reusable &&
+				want_data <= reusable &&
 				(want_data + (uint64) nparts + dir_meta <= hw - cut ||
 				 (hw - cut >= want_data + (uint64) nparts + SIFT_TAIL_SHRINK_MIN_BLOCKS)))
 			{
@@ -390,8 +404,9 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 bool
 sift_derived_reclaim_due(Relation index)
 {
-	const SiftF2Free space = sift_f2_inspect_free(index);
-	const uint64 blocks = space.quarantine_blocks + space.reusable_blocks + space.struct_pending_blocks;
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+	const BlockNumber top = sift_fsm_slab_rehome_start(index, meta.high_water);
+	const uint64 blocks = sift_f2_reclaimable_blocks(index, &meta, top);
 
 	return blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
 		blocks * 100 >= (uint64) RelationGetNumberOfBlocks(index) * SIFT_TAIL_SHRINK_FREE_PCT;

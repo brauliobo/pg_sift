@@ -102,6 +102,7 @@ typedef enum PiecesMove
 } PiecesMove;
 
 extern PiecesMove sift_f2_tail_move_pieces(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole);
+extern uint64 sift_f2_reclaimable_blocks(Relation rel, const SiftColMetaPageData *meta, BlockNumber top);
 extern bool sift_f2_tail_rehome_run(Relation rel, bool *lock_skipped);
 extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key, TailResume *resume);
 

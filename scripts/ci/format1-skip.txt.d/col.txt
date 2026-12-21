@@ -97,3 +97,5 @@ installcheck-col/f2/preagg_part_lowmem_publish
 installcheck-col/scope/journal/set_am_drop
 # Format 2 derived sift_proj spill/merge under tight maintenance_work_mem.
 installcheck-col/f2/proj_lowmem_merge
+# Format 2 derived index FSM metadata slab reclaim after sparse deletes.
+installcheck-col/f2/derived_sparse_meta_slab_reclaim

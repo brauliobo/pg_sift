@@ -63,8 +63,8 @@ rehome_headers(Relation rel, const Tail *t)
 #define SIFT_TAIL_RELOC_MIN_PCT		5
 #define SIFT_TAIL_RELOC_MIN_BLOCKS	((uint64) 256 * 1024 * 1024 / BLCKSZ)
 
-static bool
-reclaimable_significant(Relation rel, const SiftColMetaPageData *meta, BlockNumber top)
+uint64
+sift_f2_reclaimable_blocks(Relation rel, const SiftColMetaPageData *meta, BlockNumber top)
 {
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 	SiftFsmStats fs = sift_fsm_stats_fast(rel);
@@ -73,9 +73,18 @@ reclaimable_significant(Relation rel, const SiftColMetaPageData *meta, BlockNumb
 					(nblocks > meta->high_water ? nblocks - meta->high_water : 0);
 	uint32		used;
 
-	if (top != InvalidBlockNumber && meta->high_water > top && (reusable > 0 || sift_fsm_meta_short_below(rel, top, false) == 0) &&
+	if (top != InvalidBlockNumber && meta->high_water > top &&
+		(reusable > 0 || sift_fsm_meta_short_below(rel, top, false) == 0) &&
 		meta->high_water - top > (used = sift_fsm_meta_used_from(rel, top)))
 		reclaimable += Min((uint64) (meta->high_water - top - used), fs.meta_free);
+	return reclaimable;
+}
+
+static bool
+reclaimable_significant(Relation rel, const SiftColMetaPageData *meta, BlockNumber top)
+{
+	uint64		reclaimable = sift_f2_reclaimable_blocks(rel, meta, top);
+
 	return reclaimable > 0 && meta->high_water > 0 &&
 		(reclaimable >= SIFT_TAIL_RELOC_MIN_BLOCKS || reclaimable * 100 >= (uint64) meta->high_water * SIFT_TAIL_RELOC_MIN_PCT);
 }
