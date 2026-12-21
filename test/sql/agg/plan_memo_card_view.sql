@@ -132,3 +132,5 @@ $$;
 
 SELECT 'ok' AS status;
 DROP TABLE memo_cv_facts;
+
+DROP EXTENSION pg_sift;

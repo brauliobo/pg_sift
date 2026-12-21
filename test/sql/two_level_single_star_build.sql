@@ -146,3 +146,5 @@ BEGIN
 
     RAISE NOTICE 'single star build ok';
 END $$;
+
+DROP EXTENSION pg_sift;
