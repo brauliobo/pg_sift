@@ -492,10 +492,11 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		else
 		{
 			const SiftScopeL2Root *f = NULL;
+			SiftScopeL2Root fbuf = {0};
 
 			while (fresh_ik < fresh.hdr.nkeys)
 			{
-				const SiftScopeL2Root *cand = sift_scope_root_at(&fresh, fresh_ik, &(SiftScopeL2Root) {0});
+				const SiftScopeL2Root *cand = sift_scope_root_at(&fresh, fresh_ik, &fbuf);
 
 				if (cand->scope_key >= pl->key)
 				{
