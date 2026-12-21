@@ -450,7 +450,13 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	so = (SetOperationStmt *) subq->setOperations;
 	if (so->op != SETOP_UNION || so->all || list_length(subq->targetList) != 1)
 		return;
+	if (list_length(extra->restrictlist) != 1)
+		return;
 	if (!find_join_eq_outer(probe_outer, probe_inner, extra->restrictlist, &outer_expr))
+		return;
+	if (jointype == JOIN_INNER &&
+		bms_is_member(probe_inner->relid,
+					  pull_varnos(root, (Node *) joinrel->reltarget->exprs)))
 		return;
 
 	opath = probe_outer->cheapest_total_path;
@@ -502,7 +508,7 @@ plan_union_semi_probe(PlannerInfo *root, RelOptInfo *rel,
 	cscan->scan.scanrelid = 0;
 	cscan->flags = best_path->flags;
 	cscan->custom_plans = NIL;
-	cscan->custom_scan_tlist = copyObject(tlist);
+	cscan->custom_scan_tlist = copyObject(outer_plan->targetlist);
 	cscan->custom_exprs = list_make1(copyObject(p->outer_expr));
 	cscan->methods = &sift_agg_scope_union_semi_probe_methods;
 	priv = lappend(priv, makeConst(OIDOID, -1, InvalidOid, sizeof(Oid),
@@ -595,6 +601,8 @@ exec_union_semi_probe(CustomScanState *node)
 			hit = probe_twohop(st, member, snap);
 		if (!hit)
 			continue;
+		if (node->ss.ps.ps_ProjInfo != NULL)
+			return ExecProject(node->ss.ps.ps_ProjInfo);
 		return slot;
 	}
 }
