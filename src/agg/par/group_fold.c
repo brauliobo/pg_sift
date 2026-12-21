@@ -453,7 +453,7 @@ par_local_load(const void *local)
 			(l->env->lean ? sift_agg_par_dist_load(l->dist_out) : SIFT_DIST_CACHE_SLOTS * sizeof(*l->seen) + group_dist_dict_load(g) * SEEN_ENTRY_BYTES);
 	for (int s = 0; s < g->nsets; s++)
 		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;
-	return Max(bytes, MemoryContextMemAllocated(l->env->cx, true)) + l->growth;
+	return Max(bytes, MemoryContextMemAllocated(l->cx, true)) + l->growth;
 }
 
 static uint64
