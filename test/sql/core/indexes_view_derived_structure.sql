@@ -2,6 +2,7 @@
 \pset pager off
 
 CREATE EXTENSION pg_sift;
+SET sift.test_create_format1 = off;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET sift.progress_notices = off;
