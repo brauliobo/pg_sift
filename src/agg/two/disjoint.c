@@ -771,6 +771,7 @@ sift_two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, c
 								*summary_oid_out = sum_oid;
 							if (summary_read_out != NULL)
 								*summary_read_out = c;
+							return two_arm_stored_blend(stored, c / stored, cp, false);
 						}
 					}
 				}
