@@ -229,6 +229,14 @@ extern void sift_f2_agg_filter_proof_setup(AggScan *s);
 extern void sift_f2_agg_batch_prove_filters(AggScan *s, const SiftF2Batch *b);
 extern void sift_f2_agg_fill_elided_slice(void *arg);
 
+static inline void *
+sift_f2_agg_col_buf(AggScan *s, AggCol *c)
+{
+	if (c->buf == NULL)
+		c->buf = MemoryContextAllocAligned(s->cx, SIFT_VEC_LEN * (c->cls == SAGG_C_TEXT || c->cls == SAGG_C_DATUM || c->json ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	return c->buf;
+}
+
 static inline bool
 sift_f2_agg_col_elided(const AggScan *s, const AggCol *c)
 {

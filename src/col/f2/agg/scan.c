@@ -548,7 +548,7 @@ zone_offer(void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone)
 	{
 		SiftVec    *v = &s->cols[i].vec;
 
-		v->data = s->cols[i].buf;
+		v->data = sift_f2_agg_col_buf(s, &s->cols[i]);
 		((int64 *) v->data)[0] = zone[i].min;
 		((int64 *) v->data)[1] = zone[i].max;
 		v->type = SVEC_I64;

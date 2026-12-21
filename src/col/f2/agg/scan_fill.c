@@ -78,14 +78,6 @@ text_views(SiftStrView *out, const ColView *cv, int off, int n, const uint64 *ma
 				out[w * 64 + __builtin_ctzll(bits)] = sift_f2_agg_text_view(cv, off + w * 64 + __builtin_ctzll(bits), table);
 }
 
-static inline void *
-col_buf(AggScan *s, AggCol *c)
-{
-	if (c->buf == NULL)
-		c->buf = MemoryContextAllocAligned(s->cx, SIFT_VEC_LEN * (c->cls == SAGG_C_TEXT || c->cls == SAGG_C_DATUM || c->json ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-	return c->buf;
-}
-
 static inline void
 vec_borrow_or_copy(AggScan *s, AggCol *c, SiftVec *v, const void *src, Size bytes, bool can_borrow)
 {
@@ -93,7 +85,7 @@ vec_borrow_or_copy(AggScan *s, AggCol *c, SiftVec *v, const void *src, Size byte
 		v->data = (void *) src;
 	else
 	{
-		void	   *buf = col_buf(s, c);
+		void	   *buf = sift_f2_agg_col_buf(s, c);
 
 		v->data = buf;
 		memcpy(buf, src, bytes);
@@ -152,7 +144,7 @@ sift_f2_agg_fill_col(AggScan *s, AggCol *c, const ColView *cv, int off, int n, u
 				break;
 			}
 			v->type = SVEC_STRVIEW;
-			v->data = col_buf(s, c);
+			v->data = sift_f2_agg_col_buf(s, c);
 			if (cv->kind == SIFT_CELL_INT)
 				bool_texts(v->data, cv, off, n);
 			else
@@ -646,17 +638,17 @@ sift_f2_agg_fill_one_col(AggScan *s, int i, const ColView *views, const uint64 *
 		SIFT_EL_ADD(SIFT_EL_PAYLOAD_COL_FILLS, 1);
 	if (c->attno == SIFT_AGG_SCORE_ATTNO)
 	{
-		c->vec.data = col_buf(s, c);
+		c->vec.data = sift_f2_agg_col_buf(s, c);
 		sift_f2_agg_fill_score(c, score, off, n);
 	}
 	else if (c->jtype)
 	{
-		c->vec.data = col_buf(s, c);
+		c->vec.data = sift_f2_agg_col_buf(s, c);
 		sift_f2_agg_fill_type(c, cv, off, n);
 	}
 	else if (c->cls == SAGG_C_DATUM && c->jmember == 0)
 	{
-		c->vec.data = col_buf(s, c);
+		c->vec.data = sift_f2_agg_col_buf(s, c);
 		sift_f2_agg_fill_datum(c, views, off, n, s->batch_cx, mask);
 	}
 	else
@@ -664,7 +656,7 @@ sift_f2_agg_fill_one_col(AggScan *s, int i, const ColView *views, const uint64 *
 		uint64	   *rows;
 
 		if (c->jmember > 0)
-			c->vec.data = col_buf(s, c);
+			c->vec.data = sift_f2_agg_col_buf(s, c);
 		rows = c->jmember > 0 ? sift_f2_agg_fill_member(s, c, views, tid, off, n, mask) : fill_value(s, c, cv, part_gen, off, n, mask, active);
 
 		if (rows != NULL)
@@ -784,7 +776,7 @@ sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, 
 				{
 					SIFT_EL_ADD(SIFT_EL_FILTER_GATED_SKIPS, 1);
 					memset(c->valid, 0, sizeof(c->valid));
-					c->vec.data = c->buf; c->vec.valid = c->valid; c->vec.nan = NULL;
+					c->vec.data = sift_f2_agg_col_buf(s, c); c->vec.valid = c->valid; c->vec.nan = NULL;
 					c->vec.all_valid = false; c->vec.len = n; c->vec.dense = true; c->vec.sel = NULL;
 					continue;
 				}
