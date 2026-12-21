@@ -127,27 +127,18 @@ sink_output(Sink *s, int b, SiftPartDesc d)
 
 	const bool	keep_single = s->folding && s->src_ngens == 1 && s->out_level >= SIFT_MAX_PART_LEVEL;
 
-	if (sl->join_count == SIFT_EPOCH_JOIN_MAX || (!keep_single && sl->join_bytes + d.nbytes >= SIFT_COMPACT_FLOOR_BYTES))
-	{
-		int			keep_slot = keep_single && sl->join_count > 0 ? sl->join_slots[0] : -1;
-
+	if (!keep_single && (sl->join_count == SIFT_EPOCH_JOIN_MAX || sl->join_bytes + d.nbytes >= SIFT_COMPACT_FLOOR_BYTES))
 		join_open(s, b);
-		if (keep_slot >= 0 && keep_slot < s->nout && s->out[keep_slot].nrows > 0)
-		{
-			sl->join_slots[sl->join_count++] = keep_slot;
-			sl->join_bytes = s->out[keep_slot].nbytes;
-		}
-	}
 	if (s->nout == s->cap)
 	{
 		s->cap = Max(8, s->cap * 2);
 		*s->out_track = s->out = s->out != NULL ? repalloc(s->out, s->cap * sizeof(SiftPartDesc)) : MemoryContextAlloc(s->cx, s->cap * sizeof(SiftPartDesc));
 	}
-	if (keep_single || (!s->folding && d.nbytes < SIFT_COMPACT_FLOOR_BYTES))
+	if (!keep_single && !s->folding && d.nbytes < SIFT_COMPACT_FLOOR_BYTES)
 	{
 		sl->join_slots[sl->join_count++] = s->nout;
 		sl->join_bytes += d.nbytes;
-		if (!keep_single && s->adopt == NULL && s->adopt_cx == NULL && !s->single_out && d.nrows > 0 && s->out_level >= SIFT_MAX_PART_LEVEL)
+		if (s->adopt == NULL && s->adopt_cx == NULL && !s->single_out && d.nrows > 0 && s->out_level >= SIFT_MAX_PART_LEVEL)
 			s->adopt = sift_compact_adopt_part_dicts(s->rel, &d, s->part_id, s->cx, &s->adopt_cx);
 	}
 	s->out[s->nout++] = d;
@@ -630,6 +621,16 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 		join_open(&sink, b);
 	for (int i = 0; i < sink.nout; i++)
 		if (sink.out[i].nrows > 0) sink.out[live++] = sink.out[i];
+	if (sink.folding && sink.src_ngens == 1 && sink.out_level >= SIFT_MAX_PART_LEVEL && live > 1)
+	{
+		int		   *slots = palloc(sizeof(int) * live);
+
+		for (int i = 0; i < live; i++)
+			slots[i] = i;
+		sift_compact_join_outputs(sink.rel, sink.part_id, sink.out, slots, live, sink.spec, sink.cut, sink.bounds_hold, sink.horizon, sink.res);
+		pfree(slots);
+		live = 1;
+	}
 	*out = sink.out;
 	*nout = live;
 	if (granules_preserved != NULL) *granules_preserved = sink.granules_preserved && live == 1;
