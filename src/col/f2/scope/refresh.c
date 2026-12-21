@@ -478,11 +478,9 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		old = &handed_off;
 		composed = true;
 	}
-	if (!composed && !can_restamp && !ranged &&
-		!(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
+	if (!composed && !can_restamp && !ranged && mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
 		!sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, false, NULL) &&
-		(sift_f2s_diff_unchanged(&diff, changed.n) ||
-		 (mode != SCOPE_REFRESH_FORCED && sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)))
+		sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
 		free_pair_maps(pairs, edits);
 		SIFT_SCOPE_NOTE("overlay_skipped", false);
