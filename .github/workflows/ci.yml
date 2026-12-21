@@ -74,12 +74,12 @@ env:
   CCACHE_COMPILERCHECK: content
   CCACHE_MAXSIZE: 500M
 
-# a pull request run or a push to a non-main branch (6.0, integration/**) is cancelled by the next push to the same ref: `changes` scopes each push from the last green run so no commit is skipped.
-# A push to main never cancels the run of the one before it: that run finishes, and of the runs waiting behind it GitHub keeps the newest. A dispatch run has a group of its own, so a push never cancels it
+# a pull request run or a push to another branch (e.g. integration/**) is cancelled by the next push to the same ref: `changes` scopes each push from the last green run so no commit is skipped.
+# A push to main or 6.0 never cancels the run of the one before it: that run finishes, and of the runs waiting behind it GitHub keeps the newest. A dispatch run has a group of its own, so a push never cancels it
 # (main-verify.yml dispatches one when the head of main has none). No dispatch is cancelled by another.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ci-full' && format('-label-{0}', github.run_id) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/6.0') }}
 
 # `changes`, `lint` and `pg-includes` start independently; dependent jobs skip through `needs`. Any label other than `ci-full` starts a run of its own that skips
 # everything, in a group of its own, so it does not cancel the run of the pull request.
