@@ -362,7 +362,8 @@ const SiftDerivedOps sift_proj_derived_ops = {
 	.prepare = proj_prepare,
 	.build_part = proj_build_part,
 	.reuse_part = proj_reuse_part,
-	.hash_options = proj_hash_options
+	.hash_options = proj_hash_options,
+	.relocate_tail = sift_derived_move_idle_tail
 };
 
 Datum

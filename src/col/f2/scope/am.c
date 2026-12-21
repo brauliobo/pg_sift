@@ -19,10 +19,16 @@
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/tail_int.h"
 #include "core/catalog.h"
+#include "core/f2/inspect.h"
 #include "core/horizon.h"
+#include "core/maint/maint.h"
 #include "core/maint/pace.h"
 #include "core/maint/sched.h"
+#include "core/maint/vacuum.h"
+#include "core/restrict.h"
+#include "core/visibility/visibility.h"
 #include "core/progress.h"
 #include "core/u64set.h"
 
@@ -763,6 +769,335 @@ sift_scope_am_release_superseded(Relation index, const SiftPartDesc *old_root, c
 	MemoryContextDelete(cx);
 }
 
+static BlockNumber
+scope_part_hi_block(const SiftPart *p)
+{
+	SiftTailPart tail = {.stream = p->extents,.nstream = p->hdr.total_extents};
+	uint64		hi = Max((uint64) p->header_blk + 1, (uint64) sift_tail_stream_hi(&tail));
+
+	for (int k = 0; k < p->nextlist_pages; k++)
+		hi = Max(hi, (uint64) p->extlist_pages[k] + 1);
+	return (BlockNumber) Min(hi, (uint64) MaxBlockNumber);
+}
+
+static bool
+scope_part_touches_tail(const SiftPart *p, BlockNumber cut, uint64 *pwant)
+{
+	uint64		want = sift_tail_blocks_from(p->extents, p->hdr.total_extents, cut);
+	bool		touch = p->header_blk >= cut || want > 0;
+
+	for (int k = 0; !touch && k < p->nextlist_pages; k++)
+		touch = p->extlist_pages[k] >= cut;
+	if (pwant != NULL)
+		*pwant = want;
+	return touch;
+}
+
+static bool
+scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
+{
+	const SiftF2Free space = sift_f2_inspect_free(index);
+	const uint64 available = space.reusable_blocks + space.quarantine_blocks;
+	uint64		reusable = space.reusable_blocks;
+	const BlockNumber hw = sift_col_meta_read(index).high_water;
+	const uint32 dir_meta = (uint32) Max(previous->nblocks, 1);
+	BlockNumber cut;
+	SiftDerivedLedger next = *previous;
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope tail relocate");
+	MemoryContext old_cx = MemoryContextSwitchTo(cx);
+	bool volatile moved = false;
+
+	if (previous->nblocks > SIFT_TAIL_LIST_PAGES || available < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
+		available * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT || hw > RelationGetNumberOfBlocks(index) ||
+		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
+	{
+		MemoryContextSwitchTo(old_cx);
+		MemoryContextDelete(cx);
+		return false;
+	}
+	if (space.quarantine_blocks)
+	{
+		if (!sift_maint_standby_streams() && !sift_fsm_scanned_here(index) &&
+			ConditionalLockRelation(index, AccessExclusiveLock))
+		{
+			if (!sift_horizon_vacuum_reading(index) && !sift_maint_standby_streams())
+				(void) sift_fsm_reclaim_exclusive(index, true);
+			UnlockRelation(index, AccessExclusiveLock);
+		}
+		else
+			sift_fsm_reclaim_maintenance(index);
+		reusable = sift_fsm_reusable_blocks(index);
+	}
+	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT)
+	{
+		MemoryContextSwitchTo(old_cx);
+		MemoryContextDelete(cx);
+		return false;
+	}
+	{
+		uint64		span = Min(reusable, SIFT_TAIL_MOVE_BLOCKS);
+
+		if (span < SIFT_TAIL_SHRINK_MIN_BLOCKS)
+		{
+			MemoryContextSwitchTo(old_cx);
+			MemoryContextDelete(cx);
+			return false;
+		}
+		cut = hw - (BlockNumber) span;
+	}
+
+	next.records = previous->n > 0 ? palloc_array(SiftDerivedRecord, previous->n) : NULL;
+	next.input = NULL;
+	for (int i = 0; i < next.n; i++)
+		(void) sift_derived_get(previous, i, &next.records[i]);
+
+	typedef struct ScopeChildMove
+	{
+		uint64		part_gen;
+		BlockNumber old_hdr;
+		BlockNumber new_hdr;
+		const SiftPart *part;
+		SiftPartMove mv;
+	} ScopeChildMove;
+
+	ScopeChildMove *children = NULL;
+	int			nchildren = 0,
+				ccap = 0;
+	SiftU64Set	seen_child;
+
+	sift_u64set_init(&seen_child, 32);
+	for (int i = 0; i < next.n; i++)
+	{
+		const SiftDerivedRecord *r = &next.records[i];
+		const SiftPart *root;
+		const SiftSecDirEntry *cow_sec;
+
+		if (r->link.derived_gen == 0)
+			continue;
+		root = sift_part_open_desc(index, &r->part, 0);
+		cow_sec = sift_part_section(root, SEC_SCOPE_COW_DIR);
+		if (cow_sec == NULL)
+			continue;
+		{
+			const ScopeCowDir *dir = sift_scope_cow_open(index, root, sift_part_section(root, SEC_SCOPE_HDR));
+
+			for (uint32 s = 0; s < dir->n; s++)
+			{
+				const ScopeCowSpan *sp = &dir->spans[s];
+				const SiftPart *cp;
+
+				if (!BlockNumberIsValid(sp->header_blk) || !sift_u64set_add(&seen_child, sp->part_gen))
+					continue;
+				cp = sift_part_open(index, sp->header_blk, sp->part_gen, 0);
+				if (cp->is_packed || cp->remote != NULL)
+				{
+					BlockNumber chi = scope_part_hi_block(cp);
+
+					if (chi > cut)
+					{
+						if (chi >= hw)
+						{
+							MemoryContextSwitchTo(old_cx);
+							MemoryContextDelete(cx);
+							return false;
+						}
+						cut = chi;
+					}
+					continue;
+				}
+				if (!scope_part_touches_tail(cp, cut, NULL))
+					continue;
+				if (nchildren == ccap)
+				{
+					ccap = ccap == 0 ? 16 : ccap * 2;
+					children = children == NULL ?
+						palloc_array(ScopeChildMove, ccap) :
+						repalloc_array(children, ScopeChildMove, ccap);
+				}
+				children[nchildren++] = (ScopeChildMove) {
+					.part_gen = sp->part_gen,
+					.old_hdr = sp->header_blk,
+					.new_hdr = sp->header_blk,
+					.part = cp
+				};
+			}
+		}
+	}
+
+	Relation	prev_meta = sift_fsm_meta_move_set(index);
+
+	PG_TRY();
+	{
+		uint64		want_data = 0;
+		uint32		want_meta = dir_meta + (uint32) nchildren;
+		SiftExtent *to = NULL;
+		int			nto = 0;
+
+		for (int i = 0; i < nchildren; i++)
+		{
+			uint64		pwant = 0;
+
+			if (scope_part_touches_tail(children[i].part, cut, &pwant))
+			{
+				want_data += pwant;
+				want_meta += 1 + (uint32) children[i].part->nextlist_pages;
+			}
+		}
+		if (want_meta <= SIFT_FSM_META_SLAB)
+		{
+			if (want_data > 0)
+			{
+				const int	max = (int) Min(want_data, (uint64) SIFT_TAIL_MAX_PIECES);
+
+				to = palloc_array(SiftExtent, max);
+				nto = sift_fsm_alloc_below(index, want_data, cut, false, to, max);
+				if (nto > 0)
+					sift_uncommitted_guard_track_extents(guard, to, nto);
+			}
+			if ((want_data == 0 || nto > 0) && sift_fsm_move_meta_below(index, cut, want_meta))
+			{
+				int			to_at = 0;
+				uint32		to_used = 0;
+
+				for (int i = 0; i < nchildren; i++)
+				{
+					const SiftPart *cp = children[i].part;
+					const uint64 pwant = sift_tail_blocks_from(cp->extents, cp->hdr.total_extents, cut);
+					SiftExtent *pto = NULL;
+					int			pnto = 0;
+
+					if (pwant > 0)
+					{
+						uint64		rem = pwant;
+
+						pto = palloc_array(SiftExtent, nto + 1);
+						while (rem > 0)
+						{
+							uint32		take = (uint32) Min(rem, (uint64) to[to_at].nblocks - to_used);
+
+							pto[pnto++] = (SiftExtent) {to[to_at].start + to_used, take};
+							rem -= take;
+							to_used += take;
+							if (to_used == to[to_at].nblocks)
+							{
+								to_at++;
+								to_used = 0;
+							}
+						}
+					}
+					children[i].mv = sift_part_move_tail_guarded(index, cp, cut, pto, pnto, guard);
+					children[i].new_hdr = children[i].mv.header_blk;
+				}
+
+				for (int i = 0; i < next.n; i++)
+				{
+					SiftDerivedRecord *r = &next.records[i];
+					const SiftPart *root;
+					const SiftSecDirEntry *hdr_sec;
+					const SiftSecDirEntry *cow_sec;
+
+					if (r->link.derived_gen == 0)
+						continue;
+					for (int c = 0; c < nchildren; c++)
+					{
+						if (r->part.part_gen == children[c].part_gen &&
+							r->part.header_blk != children[c].new_hdr)
+						{
+							r->part.header_blk = children[c].new_hdr;
+							break;
+						}
+					}
+					root = sift_part_open_desc(index, &r->part, 0);
+					cow_sec = sift_part_section(root, SEC_SCOPE_COW_DIR);
+					if (cow_sec == NULL)
+						continue;
+					hdr_sec = sift_part_section(root, SEC_SCOPE_HDR);
+					{
+						const ScopeCowDir *old_dir = sift_scope_cow_open(index, root, hdr_sec);
+						const uint64 dir_size = sift_scope_cow_size(old_dir->n);
+						ScopeCowDir *new_dir = palloc(dir_size);
+						bool		changed = false;
+
+						memcpy(new_dir, old_dir, dir_size);
+						for (uint32 s = 0; s < new_dir->n; s++)
+						{
+							for (int c = 0; c < nchildren; c++)
+							{
+								if (new_dir->spans[s].part_gen == children[c].part_gen &&
+									new_dir->spans[s].header_blk != children[c].new_hdr)
+								{
+									new_dir->spans[s].header_blk = children[c].new_hdr;
+									changed = true;
+									break;
+								}
+							}
+						}
+						if (changed || scope_part_touches_tail(root, cut, NULL))
+						{
+							SiftSecInput sections[2] = {
+								{.tag = SEC_SCOPE_HDR, .flags = SIFT_SEC_FLAG_REQUIRED},
+								{.tag = SEC_SCOPE_COW_DIR, .flags = SIFT_SEC_FLAG_REQUIRED}
+							};
+							uint64		hdr_len = 0;
+							SiftPartDesc new_desc = {0};
+
+							sections[0].data = sift_part_read_section(index, root, SEC_SCOPE_HDR, &hdr_len);
+							sections[0].len = hdr_len;
+							sections[1].data = sift_scope_cow_encode(new_dir, &sections[1].len);
+							sift_fsm_meta_move_set(prev_meta);
+							{
+								const uint64 new_gen = sift_manifest_new_gen(index, 1);
+
+								(void) sift_f2s_write_sections(index, 0, sections, lengthof(sections),
+															   new_gen, (uint32) root->hdr.nrows, &new_desc);
+								r->link.derived_gen = new_gen;
+							}
+							sift_fsm_meta_move_set(index);
+							r->part = new_desc;
+						}
+					}
+				}
+				sift_derived_ledger_write_below(index, &next, previous, guard, cut);
+				{
+					FullTransactionId horizon = ReadNextFullTransactionId();
+
+					for (int i = 0; i < nchildren; i++)
+						sift_fsm_release(index, children[i].mv.freed, children[i].mv.nfreed, horizon);
+				}
+				moved = true;
+			}
+		}
+	}
+	PG_CATCH();
+	{
+		sift_fsm_meta_move_set(prev_meta);
+		MemoryContextSwitchTo(old_cx);
+		MemoryContextDelete(cx);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	sift_fsm_meta_move_set(prev_meta);
+	MemoryContextSwitchTo(old_cx);
+	MemoryContextDelete(cx);
+	return moved;
+}
+
+static bool
+scope_relocate_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
+{
+	for (int i = 0; i < previous->n; i++)
+	{
+		SiftDerivedRecord r;
+
+		(void) sift_derived_get(previous, i, &r);
+		if (r.link.derived_gen == 0)
+			continue;
+		if (sift_part_section(sift_part_open_desc(index, &r.part, 0), SEC_SCOPE_COW_DIR) != NULL)
+			return scope_relocate_cow_tail(index, previous, guard);
+	}
+	return sift_derived_move_idle_tail(index, previous, guard);
+}
+
 const SiftDerivedOps sift_scope_derived_ops = {
 	.kind = SIFT_AM_SCOPE,
 	.options = scope_options,
@@ -773,7 +1108,8 @@ const SiftDerivedOps sift_scope_derived_ops = {
 	.validate = scope_validate,
 	.hash_options = hash_options,
 	.refresh_needed = scope_refresh_needed,
-	.build = scope_build
+	.build = scope_build,
+	.relocate_tail = scope_relocate_tail
 };
 
 Datum

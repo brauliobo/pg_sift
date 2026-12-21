@@ -419,7 +419,8 @@ const SiftDerivedOps sift_preagg_derived_ops = {
 	.check_source = sift_preagg_index_source_current,
 	.merge_part = sift_preagg_index_merge,
 	.finish = sift_preagg_index_finish,
-	.hash_options = preagg_hash
+	.hash_options = preagg_hash,
+	.relocate_tail = sift_derived_move_idle_tail
 };
 
 Datum

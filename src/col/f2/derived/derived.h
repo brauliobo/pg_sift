@@ -393,6 +393,7 @@ typedef struct SiftDerivedOps
 	SiftMaintStep (*build)(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 						 const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 	void		(*hash_options)(Relation index, StringInfo spec);
+	bool		(*relocate_tail)(Relation index, const SiftDerivedLedger *previous, struct SiftUncommittedGuard *guard);
 } SiftDerivedOps;
 
 #define SIFT_DERIVED_RELOPTS(type, member) \

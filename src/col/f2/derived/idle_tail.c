@@ -354,7 +354,7 @@ sift_derived_reclaim_due(Relation index)
 }
 
 static bool
-move_ready_tail(Relation index)
+move_ready_tail(Relation index, const SiftDerivedOps *ops)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLedger previous;
@@ -367,7 +367,7 @@ move_ready_tail(Relation index)
 		sift_uncommitted_guard_init(&guard, index);
 		PG_TRY();
 		{
-			moved = sift_derived_move_idle_tail(index, &previous, &guard);
+			moved = ops->relocate_tail(index, &previous, &guard);
 		}
 		PG_CATCH();
 		{
@@ -382,10 +382,11 @@ move_ready_tail(Relation index)
 	return moved;
 }
 
-/* A reclamation turn, apart from refresh: the free end of the file given back, then the live tail of a ready preaggregate moved below a cut that gives back more than the move writes */
+/* A reclamation turn, apart from refresh: the free end of the file given back, then the live tail of a ready derived index moved below a cut that gives back more than the move writes */
 SiftMaintStep
 sift_derived_reclaim(Relation index, const SiftMaintClaim *claim)
 {
+	const SiftDerivedOps *ops = sift_derived_ops(index);
 	SiftTailShrinkResult shrink;
 
 	if (claim != NULL && sift_worker_paced() && sift_pacer_defer(claim->tier, RelationGetRelid(index)))
@@ -398,8 +399,8 @@ sift_derived_reclaim(Relation index, const SiftMaintClaim *claim)
 	shrink = sift_fsm_tail_shrink(index, false);
 	if (shrink.standby_skipped)
 		sift_fsm_reclaim_maintenance(index);
-	if (shrink.lock_skipped || shrink.standby_skipped || sift_derived_ops(index)->kind != SIFT_AM_PREAGG ||
-		sift_maint_step_spent(sift_f2_step_budget()) || !move_ready_tail(index) ||
+	if (shrink.lock_skipped || shrink.standby_skipped || ops->relocate_tail == NULL ||
+		sift_maint_step_spent(sift_f2_step_budget()) || !move_ready_tail(index, ops) ||
 		sift_fsm_tail_shrink(index, true).blocks_truncated == 0)
 		return SIFT_MSTEP_DONE;
 	return sift_maint_step_active() && !sift_maint_step_spent(sift_f2_step_budget()) && sift_derived_reclaim_due(index) ?
