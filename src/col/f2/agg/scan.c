@@ -70,8 +70,7 @@ col_init(AggScan *s, int leaf, const SiftAggCol *c, bool key, uint8 dcap, bool t
 {
 	AggCol	   *n;
 
-	if (s->ncols >= s->cols_cap)
-		elog(ERROR, "sift agg scan column slot overflow: %d >= %d", s->ncols, s->cols_cap);
+	SIFT_INVARIANT(s->ncols < s->cols_cap, "sift agg scan column slot overflow");
 	n = &s->cols[s->ncols];
 
 	*n = (AggCol) {.leaf = leaf,.attno = c->attno,.scale = c->scale,.json = c->jleaf > 0,.jtype = c->jtype,.jsonb_cast = c->jsonb_cast,.jint = c->jint,.jbase = c->jtype ? type_of_leaf_value(s, leaf) : 0,
