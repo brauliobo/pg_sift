@@ -49,14 +49,14 @@ scoped_cic	slope	12	sampled	clean	drop table if exists p{n}; create table p{n} (
 combo_text_filter	slope	8	exact	clean		select count(*) from {f} where txt <> 'x' || k_hi;	=	
 wbuf_group	slope	12	sampled	clean	drop table if exists wb{n}; create table wb{n} (id int, k int, t text) using sift_table; insert into wb{n} select g, g % 5000, 'name' || g % 100000 from generate_series(1, {n}) g;	select k, count(*), sum(id) from wb{n} group by 1;	=	
 leak_merge	leak	0	contexts	clean		select sift.col_merge('{f}_col'::regclass, true);	=	
-promote_col	slope	12	exact	clean	insert into {m} select g+10000000, g, g%5000, g%10, 'DE', 'n'||g, 1, 1, now(), 'wireless charger w'||g from generate_series(1,{n}) g;	select sift.col_promote('{m}_col'::regclass);		
+promote_col	slope	12	exact	clean	insert into {m} select g+10000000, g, g%5000, g%10, 'DE', 'n'||g, 1, 1, timestamp '2025-06-01', 'wireless charger w'||g from generate_series(1,{n}) g;	select sift.col_promote('{m}_col'::regclass);		
 promote_bm	slope	8	exact	clean	insert into {m} select g+10000000, g, g%5000, g%10, 'DE', 'n'||g, 1, 1, now(), 'wireless charger w'||g from generate_series(1,{n}) g;	select sift.promote('{m}_bm'::regclass);		
 merge_bm	slope	6	exact	clean	insert into {m} select g+10000000, g, g%5000, g%10, 'DE', 'n'||g, 1, 1, now(), 'wireless charger w'||g from generate_series(1,{n}) g;select sift.promote('{m}_bm'::regclass);	select sift.merge('{m}_bm'::regclass, true);		
 maintain_col	slope	12	exact	clean	update {m} set amount = amount + 1;	select sift.col_maintain('{m}_col'::regclass);		
 refresh_col	slope	12	sampled	clean		select * from sift.col_refresh('{m}_col'::regclass);	=	
 rollup_refresh	slope	12	sampled	clean		select sift.col_rollup_refresh('{m}_col'::regclass);	=	
 vacuum_deleted	slope	6	exact	clean	delete from {m} where k_lo < 6;	vacuum {m};	
-vacuum_inserted	slope	12	exact	clean	insert into {m} select g+10000000, g, g%5000, g%10, 'DE', 'n'||g, 1, 1, now(), 'wireless charger w'||g from generate_series(1,{n}) g;	vacuum {m};		
+vacuum_inserted	slope	12	exact	clean	insert into {m} select g+10000000, g, g%5000, g%10, 'DE', 'n'||g, 1, 1, timestamp '2025-06-01', 'wireless charger w'||g from generate_series(1,{n}) g;	vacuum {m};		
 table_maintain	slope	12	exact	clean	create table {s} using sift_table as select * from {f} order by id;update {s} set amount = amount + 1 where k_lo < 3;	select sift.table_maintain('{s}'::regclass);	=	
 table_scan_fresh_numbers_and_codes	slope	12	sampled	clean	@other set client_min_messages=warning; drop table if exists {s}; create table {s} using sift_table as select * from {f} order by id;	select count(*), sum(k_hi), sum(length(cat)) from {s};	=	
 table_scan_fresh_text_one_per_row	slope	12	sampled	clean	@other set client_min_messages=warning; drop table if exists {s}; create table {s} using sift_table as select * from {f} order by id;	select sum(length(txt)) from {s};	=	
