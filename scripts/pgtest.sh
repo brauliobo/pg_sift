@@ -503,6 +503,58 @@ batch_run() {
 # drop_db RC: true when the database of a batch that ended with RC goes: always in a cut, else when it passed and SIFT_KEEP_DB is unset
 drop_db() { [[ -n ${REGRESS_CUT:-} ]] || { (( $1 == 0 )) && [[ -z ${SIFT_KEEP_DB:-} ]]; }; }
 
+# run_isolated_batch OUT DB REPORT TEST...: run each TEST in its own fresh database so a mid-test failure never pollutes later tests in the batch.
+run_isolated_batch() {
+	local out=$1 db=$2 report=$3 t tout i=0 failed=0 rc=0 trc allow_file left now pg_out
+	shift 3
+	rm -rf "$out" && mkdir -p "$out/results"
+	: >"$out/regression.diffs"
+	: >"$out/regression.out"
+	allow_file=${SIFT_LEFTOVERS_ALLOW:-$REPO/scripts/run/leftovers.allow}
+	for t; do
+		i=$((i + 1))
+		tout=$out/.t_$i
+		trc=0
+		if [[ -n ${REGRESS_PREINSTALL:-} ]] && ! create_preinstalled_db "$db" 2>>"$report"; then
+			trc=1
+		elif ! pg_out=$(pg_regress "$tout" "$db" "$t" 2>&1); then
+			trc=1
+		fi
+		if [[ -n ${pg_out:-} ]]; then
+			printf '%s\n' "$pg_out" | { grep -E '^(ok|not ok) ' || true; } | sed "s/^\(not \)\?ok  *[0-9][0-9]*/\1ok $i/" | tee -a "$out/regression.out"
+			printf '%s\n' "$pg_out" | { grep -E '^# \(test process exited' || true; } | tee -a "$out/regression.out"
+		fi
+		if [[ -d $tout/results ]]; then
+			cp -a "$tout/results/." "$out/results/" 2>/dev/null || true
+		fi
+		pg_out=
+		if (( trc )); then
+			failed=$((failed + 1))
+			rc=1
+			[[ ! -f $tout/regression.diffs ]] || cat "$tout/regression.diffs" >>"$out/regression.diffs"
+		else
+			now=$(db_left "$db")
+			left=$(grep -vEf <(sed -En "s@^($t): (.*[^ ]) *# .*@\2@p" "$allow_file") <<<"$now" || true)
+			if [[ -n $left ]]; then
+				failed=$((failed + 1))
+				rc=1
+				{ sed "s/^/LEFTOVER $t: /" <<<"$left"; echo "not ok - $t leaves objects behind: end each test with the DROPs of what it creates (the extension last), or give the object and the reason in scripts/run/leftovers.allow"; } >>"$report"
+			fi
+		fi
+		dropdb -U postgres --force --if-exists "$db" >/dev/null 2>&1 || true
+		rm -rf "$tout"
+	done
+	printf '1..%d\n' "$i" | tee -a "$out/regression.out"
+	if (( failed )); then
+		printf '# %d of %d tests failed.\n' "$failed" "$i" | tee -a "$out/regression.out"
+		cat "$out/regression.diffs" >>"$report" 2>/dev/null || true
+	else
+		printf '# All %d tests passed.\n' "$i" | tee -a "$out/regression.out"
+		rm -f "$out/regression.diffs" "$out/regression.out"
+	fi
+	return $rc
+}
+
 batch_checks() {
 	local key=$1 db=$2 out report pats now left rc=0 unit
 	shift 2
@@ -512,6 +564,12 @@ batch_checks() {
 		ensure_tpl_sift 2>>"$report" || return 1
 	fi
 	leak_before "$unit" "$TMP/postgres.log"
+	if (( $# > 1 )); then
+		if [[ -n ${REGRESS_CUT:-} ]]; then run_isolated_batch "$out" "$db" "$report" "$@" >/dev/null || rc=1
+		else run_isolated_batch "$out" "$db" "$report" "$@" || rc=1; fi
+		leak_after "$unit" "$DATA" "$db" 2>>"$report" || { rc=1; echo "not ok - leaks memory or resources" >>"$report"; }
+		return $rc
+	fi
 	if [[ -n ${REGRESS_PREINSTALL:-} ]] && ! create_preinstalled_db "$db" 2>>"$report"; then
 		rc=1
 	elif ! if [[ -n ${REGRESS_CUT:-} ]]; then pg_regress "$out" "$db" "$@" >/dev/null; else pg_regress "$out" "$db" "$@"; fi; then
