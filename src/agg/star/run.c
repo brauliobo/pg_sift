@@ -240,6 +240,16 @@ load_from_radix(SiftAggStarRun *r, int d, uint64 budget, uint32 pass)
 	sift_star_read_of(r->x, d, budget, &rd);
 	if (r->chunk[d] > 0 || r->in_keys[d])
 	{
+		if (r->in_keys[d])
+		{
+			const uint64 wm = (uint64) work_mem * 1024ULL;
+			uint64		resident = 0;
+
+			for (int e = 0; e < r->x->ndims; e++)
+				if (e != d && r->have[e])
+					resident += r->dim[e].bytes;
+			rd.shape.budget = Min(wm > resident ? Max(wm - resident, 4096) : 4096, MaxAllocSize);
+		}
 		rd.shape.mode = pass_mode(r, d);
 		fits = sift_star_radix_load(rx, r->part[d], &rd.shape, &r->dim[d], !r->in_keys[d], r->in_keys[d],
 									r->in_keys[d], &r->chunk_more[d]);
