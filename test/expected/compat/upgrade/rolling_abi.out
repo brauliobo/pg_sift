@@ -50,7 +50,7 @@ SELECT * FROM pg_temp.refusal_slugs_bad();
 ERROR:  the SQL declaration of this pg_sift function does not match the library (a result row of 2 columns, the library writes 4)
 HINT:  Run ALTER EXTENSION pg_sift UPDATE in this database.
 SELECT * FROM pg_temp.explain_why_bad('SELECT grp, sum(amount) FROM ra_events GROUP BY grp');
-ERROR:  the SQL declaration of this pg_sift function does not match the library (a result row of 5 columns, the library writes 7)
+ERROR:  the SQL declaration of this pg_sift function does not match the library (a result row of 5 columns, the library writes 8)
 HINT:  Run ALTER EXTENSION pg_sift UPDATE in this database.
 \set VERBOSITY terse
 -- status: the 44 columns of the release candidate (no dirty_granules, no stale_scopes), and what sift.health and sift.indexes read of them
