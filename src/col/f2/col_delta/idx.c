@@ -26,7 +26,7 @@ sift_cdi_time_flags(const int *time_cols, const int16 *leaf, int nleaf)
 
 int
 sift_cdi_prepare(SiftColDeltaCol *cols, uint8 *flags_out, bool subxid, uint8 time_flags, uint64 new_tid, const SiftCellKind *kinds,
-				 const int16 *leaf, const SiftCell *cell, const bool *key_absent, int nleaf)
+				 const int16 *leaf, const SiftCell *cell, const bool *key_absent, const bool *group_replace, int nleaf)
 {
 	uint8		flags = SIFT_CDENT_FLAG_LEAF_ADDR | time_flags | (subxid ? SIFT_CDENT_FLAG_SUBXID : 0);
 	int			n = 0;
@@ -36,12 +36,211 @@ sift_cdi_prepare(SiftColDeltaCol *cols, uint8 *flags_out, bool subxid, uint8 tim
 	cols[n++] = (SiftColDeltaCol) {.attnum = SIFT_CD_ATT_TID_REMAP,.kind = SIFT_CELL_INT,.cell = {.i = (int64) new_tid}};
 	for (int i = 0; i < nleaf; i++)
 	{
-		cols[n++] = (SiftColDeltaCol) {.attnum = (int16) (leaf[i] + 1),.kind = kinds[leaf[i]],.cell = cell[i],.key_absent = key_absent != NULL && key_absent[i]};
-		if (cell[i].tag != 0)
+		bool		gr = group_replace != NULL && group_replace[i];
+
+		cols[n++] = (SiftColDeltaCol) {
+			.attnum = (int16) (leaf[i] + 1),
+			.kind = gr ? SIFT_CELL_STR : kinds[leaf[i]],
+			.cell = cell[i],
+			.key_absent = !gr && key_absent != NULL && key_absent[i],
+			.group_replace = gr,
+		};
+		if (!gr && cell[i].tag != 0)
 			flags |= SIFT_CDENT_FLAG_TAG_BYTE;
 	}
 	*flags_out = flags;
 	return n;
+}
+
+static uint32
+put_group_cell(uint8 *dst, uint32 pos, uint32 cap, SiftCellKind kind, const SiftCell *c)
+{
+	uint8		cflags = (c->isnull ? 1 : 0) | (c->xp != NULL ? 2 : 0) | (c->tag != 0 ? 4 : 0);
+	uint32		need = 1 + (c->tag != 0 ? 1 : 0);
+
+	if (c->xp != NULL)
+		need += 4 + (uint32) c->xplen;
+	else if (!c->isnull)
+		need += kind == SIFT_CELL_STR ? 4 + (uint32) c->slen : 8;
+	if (pos > cap || cap - pos < need)
+		return 0;
+	dst[pos++] = cflags;
+	if (c->tag != 0)
+		dst[pos++] = c->tag;
+	if (c->xp != NULL)
+	{
+		uint32		xplen = (uint32) c->xplen;
+
+		memcpy(dst + pos, &xplen, 4);
+		pos += 4;
+		if (xplen > 0)
+			memcpy(dst + pos, c->xp, xplen);
+		pos += xplen;
+	}
+	else if (!c->isnull)
+	{
+		if (kind == SIFT_CELL_INT)
+		{
+			memcpy(dst + pos, &c->i, 8);
+			pos += 8;
+		}
+		else if (kind == SIFT_CELL_F8)
+		{
+			memcpy(dst + pos, &c->f, 8);
+			pos += 8;
+		}
+		else
+		{
+			uint32		slen = (uint32) c->slen;
+
+			memcpy(dst + pos, &slen, 4);
+			pos += 4;
+			if (slen > 0)
+				memcpy(dst + pos, c->s, slen);
+			pos += slen;
+		}
+	}
+	return pos;
+}
+
+uint32
+sift_cdi_encode_group(uint8 *dst, uint32 cap, const SiftColSchema *schema, const SiftCellKind *kinds, const int16 *parent, int ncols, int attno, const SiftCell *newc, SiftCell *const *newe)
+{
+	uint32		pos = 2;
+	uint16		nleaves = 0;
+
+	if (cap < 2)
+		return 0;
+	for (int c = 0; c < ncols; c++)
+	{
+		uint16		leaf_idx;
+		uint8		is_elem;
+		uint32		count;
+
+		if (schema->cols[c].attno != attno)
+			continue;
+		leaf_idx = (uint16) c;
+		is_elem = parent[c] >= 0 ? 1 : 0;
+		count = is_elem ? (newc[parent[c]].isnull ? 0 : (uint32) newc[parent[c]].i) : 1;
+		if (cap - pos < 8)
+			return 0;
+		memcpy(dst + pos, &leaf_idx, 2);
+		dst[pos + 2] = (uint8) kinds[c];
+		dst[pos + 3] = is_elem;
+		memcpy(dst + pos + 4, &count, 4);
+		pos += 8;
+		for (uint32 j = 0; j < count; j++)
+		{
+			const SiftCell *cell = is_elem ? &newe[c][j] : &newc[c];
+
+			pos = put_group_cell(dst, pos, cap, kinds[c], cell);
+			if (pos == 0)
+				return 0;
+		}
+		nleaves++;
+	}
+	memcpy(dst, &nleaves, 2);
+	return pos;
+}
+
+bool
+sift_cdi_decode_group_cell(const uint8 **p, const uint8 *end, SiftCellKind kind, SiftCell *out)
+{
+	uint8		cflags;
+
+	*out = (SiftCell) {0};
+	if (*p >= end)
+		return false;
+	cflags = *(*p)++;
+	out->isnull = (cflags & 1) != 0;
+	if (cflags & 4)
+	{
+		if (*p >= end)
+			return false;
+		out->tag = *(*p)++;
+	}
+	if (cflags & 2)
+	{
+		uint32		xplen;
+
+		if (end - *p < 4)
+			return false;
+		memcpy(&xplen, *p, 4);
+		*p += 4;
+		if ((uint64) (end - *p) < xplen)
+			return false;
+		out->xp = (const char *) *p;
+		out->xplen = xplen;
+		*p += xplen;
+	}
+	else if (!out->isnull)
+	{
+		if (kind == SIFT_CELL_INT)
+		{
+			if (end - *p < 8)
+				return false;
+			memcpy(&out->i, *p, 8);
+			*p += 8;
+		}
+		else if (kind == SIFT_CELL_F8)
+		{
+			if (end - *p < 8)
+				return false;
+			memcpy(&out->f, *p, 8);
+			*p += 8;
+		}
+		else
+		{
+			uint32		slen;
+
+			if (end - *p < 4)
+				return false;
+			memcpy(&slen, *p, 4);
+			*p += 4;
+			if ((uint64) (end - *p) < slen)
+				return false;
+			out->s = (const char *) *p;
+			out->slen = slen;
+			*p += slen;
+		}
+	}
+	return true;
+}
+
+void
+sift_cdi_walk_group(const SiftColDeltaPatch *p, SiftCdGroupCellFn fn, void *ctx)
+{
+	const uint8 *cur = (const uint8 *) p->val.s;
+	const uint8 *end = cur + p->vlen;
+	uint16		nleaves;
+
+	if (end - cur < 2)
+		return;
+	memcpy(&nleaves, cur, 2);
+	cur += 2;
+	for (uint16 li = 0; li < nleaves; li++)
+	{
+		uint16		leaf_idx;
+		uint8		kind_b,
+					is_elem;
+		uint32		count;
+
+		if (end - cur < 8)
+			return;
+		memcpy(&leaf_idx, cur, 2);
+		kind_b = cur[2];
+		is_elem = cur[3];
+		memcpy(&count, cur + 4, 4);
+		cur += 8;
+		for (uint32 j = 0; j < count; j++)
+		{
+			SiftCell	cell;
+
+			if (!sift_cdi_decode_group_cell(&cur, end, (SiftCellKind) kind_b, &cell))
+				return;
+			fn(leaf_idx, (SiftCellKind) kind_b, is_elem != 0, j, count, &cell, ctx);
+		}
+	}
 }
 
 /* ---- the address changes of a chain ---- */
@@ -385,6 +584,11 @@ copy_view(ColView *v, int n, MemoryContext cx)
 			v->s = memcpy(palloc(Max(n, 1) * sizeof(char *)), v->s, n * sizeof(char *));
 			v->slen = memcpy(palloc(Max(n, 1) * sizeof(uint32)), v->slen, n * sizeof(uint32));
 		}
+		if (v->xpay != NULL)
+		{
+			v->xpay = memcpy(palloc(Max(n, 1) * sizeof(char *)), v->xpay, n * sizeof(char *));
+			v->xplen = memcpy(palloc(Max(n, 1) * sizeof(uint32)), v->xplen, n * sizeof(uint32));
+		}
 	}
 	MemoryContextSwitchTo(old);
 }
@@ -491,10 +695,253 @@ sift_cdi_remap_tids(const SiftColDeltaGranMap *gm, uint64 *tids, int n)
 	}
 }
 
+typedef struct GroupPatchCtx
+{
+	const SiftColDeltaPatch *p;
+	int			ncols;
+	const int16 *parent;
+	ColView    *views;
+	const ColView *orig_views;
+	bool	   *copied;
+	int			n;
+	MemoryContext cx;
+	uint32		elem_off;
+	uint32		elem_total;
+} GroupPatchCtx;
+
+static void
+view_elem_span(const ColView *pv, int n, int r, uint32 *off_out, uint32 *cnt_out, uint32 *total_out)
+{
+	uint32		off = 0,
+				cnt = 0,
+				total = 0;
+
+	for (int i = 0; i < n; i++)
+	{
+		uint32		c = pv->isnull[i] ? 0 : (uint32) pv->i[i];
+
+		if (i < r)
+			off += c;
+		else if (i == r)
+			cnt = c;
+		total += c;
+	}
+	*off_out = off;
+	*cnt_out = cnt;
+	*total_out = total;
+}
+
+void *
+sift_cdi_resize_elem_arr(const void *src, Size esz, uint32 off, uint32 old_cnt, uint32 new_cnt, uint32 total, MemoryContext cx)
+{
+	uint32		new_total = total - old_cnt + new_cnt;
+	char	   *dst = MemoryContextAllocZero(cx, Max(new_total, 1) * esz);
+
+	if (src != NULL)
+	{
+		if (off > 0)
+			memcpy(dst, src, off * esz);
+		if (total > off + old_cnt)
+			memcpy(dst + (off + new_cnt) * esz, (const char *) src + (off + old_cnt) * esz, (total - off - old_cnt) * esz);
+	}
+	return dst;
+}
+
+static void
+copy_view_resize(ColView *v, uint32 off, uint32 old_cnt, uint32 new_cnt, uint32 total, MemoryContext cx)
+{
+	if (v->isnull != NULL)
+		v->isnull = sift_cdi_resize_elem_arr(v->isnull, sizeof(bool), off, old_cnt, new_cnt, total, cx);
+	if (v->tag != NULL)
+		v->tag = sift_cdi_resize_elem_arr(v->tag, sizeof(uint8), off, old_cnt, new_cnt, total, cx);
+	if (v->keyp != NULL)
+		v->keyp = sift_cdi_resize_elem_arr(v->keyp, sizeof(bool), off, old_cnt, new_cnt, total, cx);
+	if (v->kind == SIFT_CELL_INT && v->i != NULL)
+		v->i = sift_cdi_resize_elem_arr(v->i, sizeof(int64), off, old_cnt, new_cnt, total, cx);
+	else if (v->kind == SIFT_CELL_F8 && v->f != NULL)
+		v->f = sift_cdi_resize_elem_arr(v->f, sizeof(double), off, old_cnt, new_cnt, total, cx);
+	else if (v->s != NULL)
+	{
+		v->s = sift_cdi_resize_elem_arr(v->s, sizeof(char *), off, old_cnt, new_cnt, total, cx);
+		v->slen = sift_cdi_resize_elem_arr(v->slen, sizeof(uint32), off, old_cnt, new_cnt, total, cx);
+	}
+	if (v->xpay != NULL)
+	{
+		v->xpay = sift_cdi_resize_elem_arr(v->xpay, sizeof(char *), off, old_cnt, new_cnt, total, cx);
+		v->xplen = sift_cdi_resize_elem_arr(v->xplen, sizeof(uint32), off, old_cnt, new_cnt, total, cx);
+	}
+}
+
+static void
+patch_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *arg)
+{
+	GroupPatchCtx *g = arg;
+	ColView    *v;
+	int			idx;
+	int			view_n;
+	SiftColDeltaPatch sp;
+
+	if (leaf_idx >= g->ncols)
+		return;
+	v = &g->views[leaf_idx];
+	if (v->isnull == NULL && v->keyp == NULL)
+		return;
+	if (is_elem)
+	{
+		int16		pcol;
+		uint32		off,
+					old_cnt,
+					total;
+
+		if (g->parent == NULL)
+			return;
+		pcol = g->parent[leaf_idx];
+		if (pcol < 0 || pcol >= g->ncols || g->orig_views[pcol].isnull == NULL || g->orig_views[pcol].i == NULL)
+			return;
+		if (elem_idx == 0)
+		{
+			view_elem_span(&g->orig_views[pcol], g->n, g->p->row_ordinal, &off, &old_cnt, &total);
+			g->elem_off = off;
+			g->elem_total = total - old_cnt + elem_count;
+			if (!g->copied[leaf_idx])
+			{
+				if (elem_count == old_cnt)
+					copy_view(v, (int) total, g->cx);
+				else
+					copy_view_resize(v, off, old_cnt, elem_count, total, g->cx);
+				g->copied[leaf_idx] = true;
+			}
+		}
+		idx = (int) (g->elem_off + elem_idx);
+		view_n = (int) g->elem_total;
+	}
+	else
+	{
+		if (elem_idx != 0)
+			return;
+		if (!g->copied[leaf_idx])
+			copy_view(v, g->n, g->cx);
+		g->copied[leaf_idx] = true;
+		idx = g->p->row_ordinal;
+		view_n = g->n;
+	}
+	sp = (SiftColDeltaPatch) {
+		.row_ordinal = (uint32) idx,
+		.attnum = (int16) (leaf_idx + 1),
+		.flags = (uint8) (SIFT_CDCOL_PACK_FLAGS(cell->isnull, kind) | (cell->tag != 0 ? SIFT_CDCOL_HAS_TAG : 0)),
+		.tag = cell->tag,
+		.vlen = (uint16) cell->slen,
+	};
+	if (kind == SIFT_CELL_INT)
+		sp.val.i = cell->i;
+	else if (kind == SIFT_CELL_F8)
+		sp.val.f = cell->f;
+	else
+		sp.val.s = cell->s;
+	put_cell(v, &sp, view_n, g->cx);
+	if (cell->xp != NULL)
+	{
+		if (v->xpay == NULL)
+		{
+			v->xpay = MemoryContextAllocZero(g->cx, Max(view_n, 1) * sizeof(char *));
+			v->xplen = MemoryContextAllocZero(g->cx, Max(view_n, 1) * sizeof(uint32));
+		}
+		((const char **) v->xpay)[idx] = cell->xp;
+		((uint32 *) v->xplen)[idx] = cell->xplen;
+	}
+	else if (v->xpay != NULL)
+	{
+		((const char **) v->xpay)[idx] = NULL;
+		((uint32 *) v->xplen)[idx] = 0;
+	}
+}
+
+typedef struct GroupLeafCollectCtx
+{
+	const int16 *parent;
+	int			ncols;
+	bool	   *seen;
+	int		   *out;
+	int			n;
+	int			max_out;
+} GroupLeafCollectCtx;
+
+static void
+collect_group_leaf_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *arg)
+{
+	GroupLeafCollectCtx *c = arg;
+
+	(void) kind;
+	(void) elem_count;
+	(void) cell;
+	if (elem_idx != 0 || leaf_idx >= c->ncols)
+		return;
+	if (!c->seen[leaf_idx] && c->n < c->max_out)
+	{
+		c->seen[leaf_idx] = true;
+		c->out[c->n++] = (int) leaf_idx;
+	}
+	if (is_elem && c->parent != NULL)
+	{
+		int16		pcol = c->parent[leaf_idx];
+
+		if (pcol >= 0 && pcol < c->ncols && !c->seen[pcol] && c->n < c->max_out)
+		{
+			c->seen[pcol] = true;
+			c->out[c->n++] = (int) pcol;
+		}
+	}
+}
+
+int
+sift_cdi_gran_group_leaves(const SiftColDeltaGranMap *gm, const int16 *parent, int ncols, int *out, int max_out)
+{
+	SiftColDeltaPatchIter it;
+	GroupLeafCollectCtx ctx = {.parent = parent,.ncols = ncols,.out = out,.max_out = max_out};
+	bool	   *seen = NULL;
+
+	if (gm == NULL || ncols <= 0 || max_out <= 0)
+		return 0;
+	sift_col_delta_patches_all(&it, gm);
+	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
+	{
+		if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) == 0)
+			continue;
+		if (seen == NULL)
+		{
+			seen = palloc0(ncols * sizeof(bool));
+			ctx.seen = seen;
+		}
+		sift_cdi_walk_group(p, collect_group_leaf_cb, &ctx);
+	}
+	if (seen != NULL)
+		pfree(seen);
+	return ctx.n;
+}
+
+static void
+patch_group_views(const SiftColDeltaPatch *p, int ncols, const int16 *parent, ColView *views, const ColView *orig_views, bool *copied, int n, MemoryContext cx)
+{
+	GroupPatchCtx ctx = {.p = p,.ncols = ncols,.parent = parent,.views = views,.orig_views = orig_views,.copied = copied,.n = n,.cx = cx};
+
+	sift_cdi_walk_group(p, patch_group_cell_cb, &ctx);
+}
+
+int16 *
+sift_cdi_schema_parent(const SiftColSchema *schema, MemoryContext cx)
+{
+	int16	   *parent = MemoryContextAlloc(cx, Max(schema->ncols, 1) * sizeof(int16));
+
+	for (int c = 0; c < schema->ncols; c++)
+		parent[c] = schema->cols[c].parent;
+	return parent;
+}
+
 void
-sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, ColView *views, uint64 *tids, int n, MemoryContext cx)
+sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx)
 {
 	bool	   *copied = MemoryContextAllocZero(cx, Max(ncols, 1));
+	ColView    *orig_views = NULL;
 	SiftColDeltaPatchIter it;
 
 	sift_cdi_remap_tids(gm, tids, n);
@@ -504,6 +951,16 @@ sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, ColView *views,
 		int			leaf = p->attnum - 1;
 
 		patch_check(p, n);
+		if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) != 0)
+		{
+			if (orig_views == NULL && parent != NULL)
+			{
+				orig_views = MemoryContextAlloc(cx, Max(ncols, 1) * sizeof(ColView));
+				memcpy(orig_views, views, ncols * sizeof(ColView));
+			}
+			patch_group_views(p, ncols, parent, views, orig_views, copied, n, cx);
+			continue;
+		}
 		if (leaf >= 0 && leaf < ncols && (views[leaf].isnull != NULL || views[leaf].keyp != NULL))
 		{
 			if (!copied[leaf])

@@ -6,6 +6,7 @@
 #include "access/detoast.h"
 
 #include "col/f2/col_delta/diff.h"
+#include "col/f2/col_delta/idx.h"
 #include "table/f2/col_delta/col_delta.h"
 
 static bool
@@ -229,9 +230,82 @@ own_strings(const SiftF2DiffEnv *env, SiftF2LeafDiff *d)
 	{
 		SiftCell   *c = &d->cell[i];
 
-		if (!c->isnull && env->f->kinds[d->leaf[i]] == SIFT_CELL_STR)
+		if (!d->group_replace[i] && !c->isnull && env->f->kinds[d->leaf[i]] == SIFT_CELL_STR)
 			c->s = memcpy(MemoryContextAlloc(env->cx, Max(c->slen, 1)), c->s, c->slen);
 	}
+}
+
+static bool
+att_has_shredded_group(const SiftF2Rel *f, const SiftColSchema *schema, int attno)
+{
+	for (int c = 0; c < f->ncols; c++)
+		if (schema->cols[c].attno == attno && f->parent[c] >= 0)
+			return true;
+	return false;
+}
+
+static int
+att_first_leaf(const SiftF2Rel *f, const SiftColSchema *schema, int attno)
+{
+	for (int c = 0; c < f->ncols; c++)
+		if (schema->cols[c].attno == attno)
+			return c;
+	return -1;
+}
+
+static void
+try_group_replace(const SiftF2DiffEnv *env, const SiftColSchema *schema, uint64 changed, const SiftCell *oc, SiftCell *const *oe, const SiftCell *nc, SiftCell *const *ne, SiftF2LeafDiff *out)
+{
+	const SiftF2Rel *f = env->f;
+	int			natts = env->index->rd_index->indnatts;
+	SiftF2LeafDiff res = {0};
+
+	for (int a = 0; a < natts && !res.rejected; a++)
+	{
+		int			attno = a + 1;
+
+		if (!((changed >> a) & 1))
+			continue;
+		if (att_has_shredded_group(f, schema, attno))
+		{
+			uint8	   *buf = MemoryContextAlloc(env->cx, SIFT_COL_DELTA_MAX_PAYLOAD);
+			uint32		len = sift_cdi_encode_group(buf, SIFT_COL_DELTA_MAX_PAYLOAD, schema, f->kinds, f->parent, f->ncols, attno, nc, ne);
+			int			first = att_first_leaf(f, schema, attno);
+
+			if (len == 0 || first < 0 || res.nchanged == SIFT_F2_DIFF_MAX_LEAVES)
+			{
+				pfree(buf);
+				res.rejected = true;
+				break;
+			}
+			res.leaf[res.nchanged] = (int16) first;
+			res.cell[res.nchanged] = (SiftCell) {.s = (const char *) buf,.slen = len,.isnull = false};
+			res.group_replace[res.nchanged++] = true;
+		}
+		else
+		{
+			bool	   *want_att = palloc0(Max(f->ncols, 1));
+			SiftF2LeafDiff sub;
+
+			for (int c = 0; c < f->ncols; c++)
+				want_att[c] = schema->cols[c].attno == attno;
+			sift_f2_leaf_diff(f->kinds, f->parent, want_att, f->ncols, oc, oe, nc, ne, &sub);
+			pfree(want_att);
+			if (sub.rejected || res.nchanged + sub.nchanged > SIFT_F2_DIFF_MAX_LEAVES)
+			{
+				res.rejected = true;
+				break;
+			}
+			for (int i = 0; i < sub.nchanged; i++)
+			{
+				res.leaf[res.nchanged] = sub.leaf[i];
+				res.cell[res.nchanged] = sub.cell[i];
+				res.group_replace[res.nchanged++] = false;
+			}
+		}
+	}
+	if (!res.rejected)
+		*out = res;
 }
 
 static void
@@ -279,6 +353,8 @@ diff_update(const SiftF2DiffEnv *env, HeapTuple oldt, HeapTuple newt, SiftF2Diff
 	for (int c = 0; c < env->f->ncols; c++)
 		want[c] = (changed >> (schema->cols[c].attno - 1)) & 1;
 	sift_f2_leaf_diff(env->f->kinds, env->f->parent, want, env->f->ncols, oc, oe, nc, ne, &res->leaves);
+	if (res->leaves.rejected)
+		try_group_replace(env, schema, changed, oc, oe, nc, ne, &res->leaves);
 	res->key_changed = key_attribute_changed(env, want, oc, nc);
 	own_strings(env, &res->leaves);
 	MemoryContextReset(rowcxt);

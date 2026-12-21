@@ -71,7 +71,15 @@ leaf_has_cd_patch(const SiftF2Store *store, const SiftColDeltaGranMap *gm, int l
 	if (gm == NULL)
 		return false;
 	attnum = sift_f2_delta_attnum(store, leaf);
-	return attnum > 0 && (gm->attnum_bloom & sift_cd_att_bit(attnum)) != 0;
+	if (attnum > 0 && (gm->attnum_bloom & sift_cd_att_bit(attnum)) != 0)
+		return true;
+	if (store->spec.parent != NULL && store->spec.parent[leaf] >= 0)
+	{
+		attnum = sift_f2_delta_attnum(store, store->spec.parent[leaf]);
+		if (attnum > 0 && (gm->attnum_bloom & sift_cd_att_bit(attnum)) != 0)
+			return true;
+	}
+	return false;
 }
 
 /*

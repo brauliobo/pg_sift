@@ -270,14 +270,32 @@ granule_views(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, c
 
 	if (nleaves == 0)
 		return;
-	chunks = palloc(nleaves * sizeof(int));
+	if (st->gm != NULL)
+	{
+		int		   *extra = palloc(c->schema->ncols * sizeof(int));
+		int			nextra = sift_cdi_gran_group_leaves(st->gm, c->f->parent, c->schema->ncols, extra, c->schema->ncols);
+
+		if (nextra > 0)
+		{
+			int		   *merged = palloc((nleaves + nextra) * sizeof(int));
+
+			memcpy(merged, leaves, nleaves * sizeof(int));
+			memcpy(merged + nleaves, extra, nextra * sizeof(int));
+			leaves = merged;
+			nleaves += nextra;
+		}
+		pfree(extra);
+	}
+	chunks = palloc(nleaves * 2 * sizeof(int));
 	for (int i = 0; i < nleaves; i++)
 	{
 		const int	leaf = leaves[i];
+		const int	pcol = c->f->parent != NULL ? c->f->parent[leaf] : -1;
 
-		if (st->gran.views[leaf].isnull != NULL || st->gran.views[leaf].keyp != NULL)
-			continue;
-		chunks[nc++] = leaf + 1;
+		if (st->gran.views[leaf].isnull == NULL && st->gran.views[leaf].keyp == NULL)
+			chunks[nc++] = leaf + 1;
+		if (st->gm != NULL && pcol >= 0 && st->gran.views[pcol].isnull == NULL && st->gran.views[pcol].keyp == NULL)
+			chunks[nc++] = pcol + 1;
 	}
 	if (nc > 0)
 		sift_lazy_granule_load(c->index, &st->lg, chunks, nc);
@@ -285,7 +303,10 @@ granule_views(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, c
 	for (int i = 0; i < nleaves; i++)
 	{
 		const int	leaf = leaves[i];
+		const int	pcol = c->f->parent != NULL ? c->f->parent[leaf] : -1;
 
+		if (st->gm != NULL && pcol >= 0 && st->gran.views[pcol].isnull == NULL && st->gran.views[pcol].keyp == NULL)
+			st->gran.views[pcol] = view_of(&c->schema->cols[pcol], &st->v, pcol, st->gran.n);
 		if (st->gran.views[leaf].isnull != NULL || st->gran.views[leaf].keyp != NULL)
 			continue;
 		if (c->f->key_leaf[leaf])
@@ -296,7 +317,7 @@ granule_views(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, c
 			st->gran.views[leaf] = sift_f2_decode_view(&c->schema->cols[leaf], &st->v, leaf, st->gran.n, false, rows, nrows);
 	}
 	if (st->gm != NULL)
-		sift_cdi_patch_granule(st->gm, c->schema->ncols, st->gran.views, st->gran.tid, st->gran.n, CurrentMemoryContext);
+		sift_cdi_patch_granule(st->gm, c->schema->ncols, c->f->parent, st->gran.views, st->gran.tid, st->gran.n, CurrentMemoryContext);
 }
 
 void
