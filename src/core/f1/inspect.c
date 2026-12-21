@@ -5,6 +5,7 @@
 #include "datatype/timestamp.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
+#include "utils/timestamp.h"
 
 #include "col/f1/seg/seg.h"
 #include "col/f1/wbuf.h"
