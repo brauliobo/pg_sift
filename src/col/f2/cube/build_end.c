@@ -676,20 +676,24 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	{
 		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = em_pool};
 
-		sift_scpool_init(em_pool, b->run_cx, pool_limit);
+		sift_scpool_init_blk(em_pool, b->run_cx, Min(pool_limit, (uint64) BLCKSZ), BLCKSZ, 1);
 		sift_scpool_attach_budget(em_pool, b->pool_budget);
 		if (sift_em_finish(b->em, &em_wr))
+		{
+			sift_scpool_seal(em_pool);
 			em.entity_month = sift_scpool_section(em_pool);
+		}
 		else
 			em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 		b->em = NULL;
 	}
 	else
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
-	sift_sbld_pcontrib_prepare(b, &out_pcw, b->l1pool.limit);
+	sift_sbld_pcontrib_prepare(b, &out_pcw, Min(b->l1pool.limit, pool_limit));
 	qsort(b->keys, b->nactive, sizeof(KeyAcc *), sift_sbld_key_ord_cmp);
 	if (b->nnodes > 1)
 		qsort(b->nodes, b->nnodes, sizeof(NodeRec), b->evictions > 0 ? sift_sbld_node_arrival_cmp : node_cmp);
+	sift_scpool_seal(&b->l1pool);
 	l1_sec = sift_scpool_section(&b->l1pool);
 	update_stream_room(b, st);
 
