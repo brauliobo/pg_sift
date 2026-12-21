@@ -289,19 +289,9 @@ semi_expr_ok(Node *node, void *ctx)
 }
 
 static bool
-semi_scan_worthwhile(PlannerInfo *root, RelOptInfo *dim)
+semi_scan_worthwhile(RelOptInfo *dim)
 {
-	Path		seq = {.parent = dim,.pathtarget = dim->reltarget};
-
-	if (dim->tuples <= 0 || dim->tuples > sift_limit(semi_set, SIFT_SEMI_MAX_SET) || dim->pages > (2 * 1024 * 1024) / BLCKSZ)
-		return false;
-	cost_seqscan(&seq, root, dim, NULL);
-	if (dim->cheapest_total_path)
-		return dim->cheapest_total_path->pathtype == T_SeqScan || compare_path_costs(dim->cheapest_total_path, &seq, TOTAL_COST) >= 0;
-	foreach_ptr(Path, path, dim->pathlist)
-		if (!path->param_info && compare_path_costs(path, &seq, TOTAL_COST) < 0)
-			return false;
-	return true;
+	return dim->tuples > 0 && dim->tuples <= sift_limit(semi_set, SIFT_SEMI_MAX_SET) && dim->pages <= (2 * 1024 * 1024) / BLCKSZ;
 }
 
 static bool
@@ -323,7 +313,7 @@ add_semi(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Node *docs_side, 
 	dim = root->simple_rel_array[kv->varno];
 	rte = planner_rt_fetch(kv->varno, root);
 	if (dim == NULL || dim->reloptkind != RELOPT_BASEREL || rte->rtekind != RTE_RELATION || rte->inh || rte->relkind != RELKIND_RELATION ||
-		dim->baserestrictinfo == NIL || !semi_scan_worthwhile(root, dim))
+		dim->baserestrictinfo == NIL || !semi_scan_worthwhile(dim))
 		return false;
 	foreach_node(RestrictInfo, ri, dim->baserestrictinfo)
 	{
