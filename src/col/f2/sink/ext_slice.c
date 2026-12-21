@@ -209,13 +209,36 @@ fill_granule_mask(SiftF2Pull *p, int m, uint16 off, uint16 cnt)
 	memset(p->mbits[m], st == SIFT_MASK_ALL_ONE ? 0xff : 0, SIFT_VEC_WORDS * sizeof(uint64));
 }
 
+typedef struct PatchMaskGroupCtx
+{
+	int			leaf;
+	uint64	   *bits;
+	uint64		bit;
+} PatchMaskGroupCtx;
+
+static void
+patch_mask_group_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *arg)
+{
+	PatchMaskGroupCtx *c = arg;
+
+	(void) kind;
+	(void) elem_count;
+	if (is_elem || elem_idx != 0 || (int) leaf_idx != c->leaf)
+		return;
+	if (sift_key_row_present(cell->isnull, cell->tag))
+		c->bits[0] |= c->bit;
+	else
+		c->bits[0] &= ~c->bit;
+}
+
 /* the rows of the slice whose key a column delta of the snapshot adds or removes, over what the granule says of it */
 static void
 patch_mask(SiftF2Pull *p, int m, uint16 off, uint16 cnt)
 {
 	SiftColDeltaPatchIter it;
+	const int	leaf = p->spec.mask[m].leaf;
 
-	sift_col_delta_patches_of(&it, p->gm, (int16) (p->spec.mask[m].leaf + 1));
+	sift_col_delta_patches_of(&it, p->gm, (int16) (leaf + 1));
 	for (const SiftColDeltaPatch *pt; (pt = sift_col_delta_patch_next(&it)) != NULL;)
 	{
 		uint16		j;
@@ -229,6 +252,22 @@ patch_mask(SiftF2Pull *p, int m, uint16 off, uint16 cnt)
 			p->mbits[m][j >> 6] |= bit;
 		else
 			p->mbits[m][j >> 6] &= ~bit;
+	}
+	sift_col_delta_patches_all(&it, p->gm);
+	for (const SiftColDeltaPatch *pt; (pt = sift_col_delta_patch_next(&it)) != NULL;)
+	{
+		uint16		j;
+		PatchMaskGroupCtx ctx;
+
+		if ((pt->flags & SIFT_CDCOL_GROUP_REPLACE) == 0 || pt->row_ordinal < off || pt->row_ordinal >= off + cnt)
+			continue;
+		j = pt->row_ordinal - off;
+		ctx = (PatchMaskGroupCtx) {
+			.leaf = leaf,
+			.bits = &p->mbits[m][j >> 6],
+			.bit = UINT64CONST(1) << (j & 63),
+		};
+		sift_cdi_walk_group(pt, patch_mask_group_cb, &ctx);
 	}
 }
 
