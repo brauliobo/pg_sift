@@ -162,11 +162,19 @@ sift_derived_list_bind_part(SiftDerivedListBindCtx *lctx, const SiftF2GranOffer 
 	sift_derived_apply_lookup_cert(stored != NULL ? &stored->ledger : NULL, record,
 								   &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
 	/* The builder omits the section if any probed key has more than one match. */
-	dlp->lookup_stale = !sift_derived_list_mvcc_cached(&lctx->mvcc_cache, lctx->cache_cx, dlp, o->snap);
-	if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
+	if (mapped)
 	{
-		sift_derived_list_close(dlp);
-		return NULL;
+		dlp->lookup_stale = !sift_derived_list_mvcc_cached(&lctx->mvcc_cache, lctx->cache_cx, dlp, o->snap);
+		if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
+		{
+			sift_derived_list_close(dlp);
+			return NULL;
+		}
+	}
+	else
+	{
+		dlp->lookup_stale = false;
+		dlp->mvcc_cached = true;
 	}
 	if (derived_list_matches_lctx(lctx, o, source, dlp))
 		return dlp;

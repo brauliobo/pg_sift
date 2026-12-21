@@ -103,6 +103,7 @@ typedef struct PreaggPlanCand
 	bool		lookup_checked;
 	bool		lookup_ready;
 	bool		has_lookup_cube;
+	bool		has_overall_rollup;
 	uint8		lookup_out_mask;
 	int			group_leaf;
 	int			lookup_raw_leaf[2];
@@ -449,6 +450,90 @@ lookup_expr_covered(const SiftAggSpec *spec, const PreaggPlanCand *pc, const Nod
 }
 
 static bool
+lookup_elem_leaf_is_key(const PreaggPlanCand *pc, int leaf)
+{
+	return leaf >= 0 && (leaf == pc->lookup_raw_leaf[0] || leaf == pc->lookup_raw_leaf[1]);
+}
+
+static bool
+lookup_col_uses_elem_key(const SiftAggSpec *spec, const PreaggPlanCand *pc, const SiftAggCol *c)
+{
+	if (c->derive > 0)
+	{
+		const SiftAggDerive *d = &spec->derive[c->derive - 1];
+
+		if (d->kind == SVD_PG_EXPR)
+		{
+			SiftAggPgItem it;
+
+			sift_agg_pgexpr_item(spec, d, &it);
+			for (int j = 0; j < it.nin; j++)
+				if (lookup_col_uses_elem_key(spec, pc, &it.col[j]))
+					return true;
+			return false;
+		}
+		for (int j = 0; j < d->ncond; j++)
+			if (lookup_col_uses_elem_key(spec, pc, &d->cond[j]))
+				return true;
+		return lookup_col_uses_elem_key(spec, pc, &d->src);
+	}
+	if (c->src == SAGG_SRC_ELEM)
+	{
+		const SiftAggXElem *e = &spec->ext->elem;
+		const int	leaf = (c->slot >= 0 && c->slot < e->ncols) ? e->col_leaf[c->slot] : -1;
+
+		return lookup_elem_leaf_is_key(pc, leaf);
+	}
+	return false;
+}
+
+static bool
+lookup_expr_uses_elem_key(const SiftAggSpec *spec, const PreaggPlanCand *pc, const Node *expr)
+{
+	const SiftAggExt *x = spec->ext;
+	List	   *vars = NIL;
+	bool		uses = false;
+
+	if (expr == NULL || !sift_agg_pgexpr_vars((const Expr *) expr, SIFT_AGG_PGX_RELID, 0, &vars))
+		return false;
+	foreach_ptr(Var, v, vars)
+	{
+		const int	ridx = v->varattno - 1;
+
+		if (ridx >= 0 && ridx < x->nrcol && x->rcol[ridx].src == SAGG_SRC_ELEM &&
+			lookup_col_uses_elem_key(spec, pc, &x->rcol[ridx]))
+		{
+			uses = true;
+			break;
+		}
+	}
+	list_free(vars);
+	return uses;
+}
+
+static bool
+spec_uses_no_lookup_elem_keys(const SiftAggSpec *spec, const PreaggPlanCand *pc)
+{
+	const SiftAggExt *x = spec->ext;
+
+	if (x == NULL)
+		return true;
+	for (int i = 0; i < spec->nkeys; i++)
+	{
+		const SiftAggCol *k = &spec->key[i];
+
+		if (k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == SIFT_AGG_JOINED_DIM)
+			return false;
+		if (lookup_col_uses_elem_key(spec, pc, k))
+			return false;
+	}
+	foreach_ptr(Node, q, x->resid)
+		if (lookup_expr_uses_elem_key(spec, pc, q))
+			return false;
+	return true;
+}
+
+static bool
 lookup_dims_cover(const SiftAggSpec *spec, const PreaggPlanCand *pc)
 {
 	const SiftAggExt *x = spec->ext;
@@ -530,6 +615,23 @@ preagg_plan_cand_load_lookup(PreaggPlanCand *entry, Relation heap, Relation base
 			}
 			else
 				entry->lookup_relid[i] = RelnameGetRelid(decl->relation[i]);
+		}
+		for (int c = 0; c < definition->plan.ncubes; c++)
+		{
+			const SiftPreaggCubeDesc *cd = &definition->plan.cube[c];
+			bool		indep = (cd->flags & SIFT_PCUBE_PER_FACT) != 0;
+
+			for (int d = 0; indep && d < cd->ndims; d++)
+			{
+				if (cd->dim_leaf[d] >= entry->lookup_ncols ||
+					lookup_elem_leaf_is_key(entry, cd->dim_leaf[d]))
+					indep = false;
+			}
+			if (indep)
+			{
+				entry->has_overall_rollup = true;
+				break;
+			}
 		}
 	}
 }
@@ -721,7 +823,8 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 						index = index_open(ix->indexoid, AccessShareLock);
 						preagg_plan_cand_load_lookup(pc, heap, base, index);
 						if (pc->lookup_ready && pc->group_leaf == spec->ext->elem.group_leaf &&
-							lookup_rels_match(root, pc->lookup_relid[0], pc->lookup_relid[1]) &&
+							((pc->has_overall_rollup && spec_uses_no_lookup_elem_keys(spec, pc)) ||
+							 lookup_rels_match(root, pc->lookup_relid[0], pc->lookup_relid[1])) &&
 							lookup_dims_cover(spec, pc))
 							matched = sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost, &lshare);
 						index_close(index, AccessShareLock);
