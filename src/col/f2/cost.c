@@ -34,7 +34,6 @@
 #include "core/limits.h"
 #include "col/f2/scan/ord_stream.h"
 #include "agg/cost/card.h"
-#include "agg/filter_adapt.h"
 #include "agg/vexpr.h"
 #include "core/sift.h"
 #include "catalog/pg_statistic.h"
@@ -139,15 +138,9 @@ filter_ops(PlannerInfo *root, const IndexOptInfo *index, int col, const List *cl
 }
 
 static int
-filter_columns(PlannerInfo *root, const IndexPath *path, bool index_only, double io_bytes_col, double *lead, double *ops, double *filt_cols, List **lists)
+filter_columns(PlannerInfo *root, const IndexPath *path, bool index_only, double *lead, double *ops, List **lists)
 {
 	const IndexOptInfo *index = path->indexinfo;
-	SiftConjunctInit init_stack[INDEX_MAX_KEYS];
-	int			order_stack[INDEX_MAX_KEYS];
-	SiftConjunctInit *init = index->ncolumns <= INDEX_MAX_KEYS ? init_stack : palloc(index->ncolumns * sizeof(SiftConjunctInit));
-	int		   *order = index->ncolumns <= INDEX_MAX_KEYS ? order_stack : palloc(index->ncolumns * sizeof(int));
-	double		running_sel = 1.0;
-	double		share = 0.0;
 	int			n = 0;
 
 	*lead = 1.0;
@@ -158,33 +151,12 @@ filter_columns(PlannerInfo *root, const IndexPath *path, bool index_only, double
 
 		if (l == NIL)
 			continue;
-		init[n] = (SiftConjunctInit) {
-			.col = c,
-			.barrier_group = 0,
-			.pass_prior = clauselist_selectivity(root, l, index->rel->relid, JOIN_INNER, NULL),
-			.cpu_ns_row = index_only ? 2.0 : filter_ops(root, index, c, l, lists),
-			.io_bytes_row = io_bytes_col,
-		};
-		*lead = Min(*lead, init[n].pass_prior);
 		n++;
-	}
-	if (n > 0)
-		sift_afilt_order_init(init, n, false, order);
-	for (int i = 0; i < n; i++)
-	{
-		const int	slot = order[i];
-		const double ghit = i == 0 ? 1.0 : sift_scattered_in_hit(running_sel);
+		const double filter = filter_ops(root, index, c, l, lists);
 
-		*ops += running_sel * init[slot].cpu_ns_row;
-		share += ghit;
-		running_sel *= init[slot].pass_prior;
+		*ops += index_only ? 2.0 : filter;
+		*lead = Min(*lead, clauselist_selectivity(root, l, index->rel->relid, JOIN_INNER, NULL));
 	}
-	if (init != init_stack)
-	{
-		pfree(init);
-		pfree(order);
-	}
-	*filt_cols = share;
 	return n;
 }
 
@@ -542,11 +514,9 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	if (f->nkey > 0)
 		f_mark = scattered_in_mark(root, path, r->schema, f->key_cols[0], f_mark, in.parts_surv, in.total_granules);
 	in.f_prune = sift_f_prune(rows * Min(Max(1.0, ceil(nparts * f_time)) / Max(nparts, 1.0), in.parts_surv / total_units), rows, f_mark, in.total_granules);
-	double		filt_cols;
-	const double io_bytes_col = in.total_bytes / (rows * (double) Max(index->ncolumns, 1));
-	const int	n_filt = filter_columns(root, path, index_only, io_bytes_col, &lead, &in.filt_ops, &filt_cols, &lists);
+	const int	n_filt = filter_columns(root, path, index_only, &lead, &in.filt_ops, &lists);
 	in.n_rest = returned_columns(path);
-	in.filt_share = Min(1.0, (n_filt > 0 ? filt_cols : (in.n_rest > 0 ? 0.0 : 1.0)) / (double) Max(index->ncolumns, 1));
+	in.filt_share = Min(1.0, Max(n_filt, in.n_rest > 0 ? 0 : 1) / (double) Max(index->ncolumns, 1));
 	in.rest_share = Min(1.0, in.n_rest / (double) Max(index->ncolumns, 1));
 	in.sel_lead = Max(lead, sel);
 	in.rescan = loop_count > 1.0;

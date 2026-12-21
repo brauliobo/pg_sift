@@ -131,34 +131,6 @@ sift_afilt_reset(SiftAdaptiveFilter *af, const SiftConjunctInit *init, bool io_c
 	memcpy(af->cur, af->order, af->n * sizeof(*af->order));
 }
 
-void
-sift_afilt_order_init(const SiftConjunctInit *init, int n, bool io_cold, int *order)
-{
-	int			cur[32];
-	int			seg_start[32];
-	int			seg_end[32];
-	SiftConjunctState st[32];
-	SiftAdaptiveFilter af = {
-		.n = n,
-		.order = order,
-		.cur = n <= 32 ? cur : palloc(n * sizeof(int)),
-		.seg_start = n <= 32 ? seg_start : palloc(n * sizeof(int)),
-		.seg_end = n <= 32 ? seg_end : palloc(n * sizeof(int)),
-		.st = n <= 32 ? st : palloc(n * sizeof(SiftConjunctState)),
-	};
-
-	if (n <= 0)
-		return;
-	sift_afilt_reset(&af, init, io_cold);
-	if (n > 32)
-	{
-		pfree(af.cur);
-		pfree(af.seg_start);
-		pfree(af.seg_end);
-		pfree(af.st);
-	}
-}
-
 const int *
 sift_afilt_order(const SiftAdaptiveFilter *af)
 {
