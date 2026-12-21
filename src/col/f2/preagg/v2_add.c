@@ -97,6 +97,9 @@ sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols,
 			{
 				const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) (cells.data + (uint64) i * csize);
 
+				if (!((cd->flags & SIFT_PCUBE_ELEMENTS) != 0 && cd->ndims > 1 &&
+					  (grp->dim_null_mask & (1u << (cd->ndims - 1))) != 0))
+					b->cube_elems[k] += grp->row_count;
 				for (int j = 0; j < cd->nsketches; j++)
 				{
 					SiftPreaggSketchRef *ref = (SiftPreaggSketchRef *) sift_pag_sketch(cd, grp, j);
@@ -137,6 +140,10 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 void *
 sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len)
 { return sift_preagg_v2_finish_ng(b, b->ng, len); }
+
+const uint64 *
+sift_preagg_v2_cube_elems(const SiftPreaggBuild *b)
+{ return b != NULL ? b->cube_elems : NULL; }
 
 static int
 cell_cmp(const void *a, const void *b)

@@ -381,8 +381,7 @@ read_cost_facts_cb(void *arg)
 		facts->definition = ctx->cached_def != NULL ? ctx->cached_def : sift_preagg_index_prepare(heap, index, &binding, false);
 		facts->has_family_meta = false;
 		memset(&facts->family_meta, 0, sizeof(facts->family_meta));
-		if (facts->definition != NULL && (meta.common.compat_flags & SIFT_F24_CUBE_FAMILY_META) != 0 &&
-			(facts->definition->plan.ncubes > 1 || facts->definition->ncond_streams > 0))
+		if (facts->definition != NULL && (meta.common.compat_flags & SIFT_F24_CUBE_FAMILY_META) != 0)
 			facts->has_family_meta = sift_agg_preagg_cached_family_meta(
 				index, &meta, facts->definition->granularity == SIFT_PREAGG_GLOBAL, &facts->family_meta);
 	}
@@ -588,11 +587,11 @@ scale_cube_stats(const PreaggCostMemo *facts, const SiftPreaggIndexSpec *definit
  */
 static double
 stored_equiv_rows(const SiftAggSpec *spec, const SiftPreaggCubeDesc *cube,
-				  double cells, double bytes, double uncovered, double boundary)
+				  double cells, double bytes, double uncovered, double boundary, double row_elems)
 {
 	const double fixed_startup = 16.0;
 	const double io_equiv = bytes / (double) BLCKSZ;
-	const double row_work = sift_preagg_elem_raw_budget(1, 1.0, SIFT_PREAGG_RAW_ROW_ELEMS);
+	const double row_work = sift_preagg_elem_raw_budget(1, 1.0, row_elems);
 	bool		has_dist = false;
 
 	for (int j = 0; j < spec->naggs; j++)
@@ -650,14 +649,18 @@ price_matched_cube(Relation index, const PreaggCostMemo *facts, const SiftPreagg
 		const double fm_bytes = (double) cm->stream_bytes * prune_share * stored_scale;
 		const double fm_cells = Max((double) cm->cell_count * prune_share * stored_scale, est_cells);
 
+		const double meta_row_elems = sift_preagg_cube_meta_row_elems(cm);
+
 		cost->rows = stored_equiv_rows(spec, cube, fm_cells > 0.0 ? fm_cells : groups, fm_bytes,
-									   uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary);
+									   uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary,
+									   meta_row_elems > 0.0 ? meta_row_elems : SIFT_PREAGG_RAW_ROW_ELEMS);
 		cost->rank = sift_preagg_cube_route_cost(cm, &rin);
 	}
 	else
 	{
 		cost->rows = stored_equiv_rows(spec, cube, est_cells > 0.0 ? est_cells : groups, est_bytes,
-									   uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary);
+									   uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary,
+									   SIFT_PREAGG_RAW_ROW_ELEMS);
 		cost->rank = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
 			.cube_bytes = est_bytes,
 			.est_cells = est_cells,
@@ -924,9 +927,14 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 
 			const double matched_rows = Max((double) est_rows * prune_share, 1.0);
 
+			const double meta_row_elems = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
+				? sift_preagg_cube_meta_row_elems(&facts->family_meta.cube[matched_cube])
+				: 0.0;
+			const double row_elems = meta_row_elems > 0.0 ? meta_row_elems : SIFT_PREAGG_RAW_ROW_ELEMS;
+
 			for (int j = 0; j < spec->naggs; j++)
 				has_dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
-			est = sift_preagg_elem_work_est(cube, (uint64) matched_rows, match_frac, SIFT_PREAGG_RAW_ROW_ELEMS, kept_cells,
+			est = sift_preagg_elem_work_est(cube, (uint64) matched_rows, match_frac, row_elems, kept_cells,
 											has_dist);
 			total_work = sift_preagg_stored_read_work(summary_pages, est.cell_work);
 			if (est.exceeds_raw || (est.raw_budget > 0.0 && total_work >= est.raw_budget))

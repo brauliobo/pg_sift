@@ -16,5 +16,6 @@ extern SiftPreaggStream *sift_preagg_stream_begin(const SiftPreaggPlan *plan, Si
 extern bool sift_preagg_stream_add(SiftPreaggStream *stream, const SiftColIn *cols, int nrows,
 								   const SiftDictEnc *const *dicts, const bool *selected, uint64 bytes);
 extern void *sift_preagg_stream_finish(SiftPreaggStream *stream, const SiftDictEnc *const *images, uint64 *len);
+extern const uint64 *sift_preagg_stream_cube_elems(const SiftPreaggStream *stream);
 
 #endif

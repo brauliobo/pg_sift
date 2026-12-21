@@ -912,6 +912,7 @@ extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftC
 extern void *sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len);
 /* The same for the first ng granules of a build whose directory was grown ahead of them (a streamed part): the section is of ng granules, not of the capacity */
 extern void *sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len);
+extern const uint64 *sift_preagg_v2_cube_elems(const SiftPreaggBuild *b);
 
 /* The bytes of a section from its parts: the cubes (their offsets are made here), first[k] the cell_first of cube k, the cells of each cube and the stream of the sets of distinct values */
 extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,

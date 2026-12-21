@@ -276,7 +276,8 @@ static void
 write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPartInput *input,
 		   const SiftDictEnc *const *dicts, const SiftGranuleDesc *dir, SiftSecInput sec,
 		   SiftSecInput partials, SiftSecInput raw_sec, const SiftPreaggCdDigest *cd_digests,
-		   const SiftPartDesc *desc, SiftDerivedRecord record, uint32 ng, uint64 rows, SiftDerivedBuild *build)
+		   const SiftPartDesc *desc, SiftDerivedRecord record, uint32 ng, uint64 rows,
+		   const uint64 *cube_elems, SiftDerivedBuild *build)
 {
 	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
 	SiftSecInput sections[9] = {sec};
@@ -347,7 +348,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 		}
 		const bool	has_deps = partials.tag == SEC_LOOKUP_DEPS && (partials.data != NULL || partials.fill != NULL);
 		const bool	has_rdep = has_deps && (partials.data != NULL ? (((const SiftLookupDepsHdr *) partials.data)->flags & SIFT_LDEP_HDR_HAS_RDEP) != 0 : sift_deps_writer_has_rdep(partials.fill_arg));
-		sift_preagg_f24_append_sections(index, spec, input, dicts, dir, &sec, record.link.flags, record.granule, ng, sections, &in.nsections, lengthof(sections));
+		sift_preagg_f24_append_sections(index, spec, input, dicts, dir, &sec, record.link.flags, record.granule, ng, cube_elems, rows, sections, &in.nsections, lengthof(sections));
 		sift_preagg_write_payload(index, &in, &record, build);
 		if (has_deps) sift_lookup_deps_note_written(index, has_rdep);
 	}
@@ -725,7 +726,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				if (sec.data == NULL)
 					partials = (SiftSecInput) {0};
 			}
-			write_cube(index, spec, &input, dicts, dir, sec, partials, raw_sec, batch_cd, desc, batch_record, g - start, rows, build);
+			write_cube(index, spec, &input, dicts, dir, sec, partials, raw_sec, batch_cd, desc, batch_record, g - start, rows,
+					   pa != NULL ? sift_preagg_v2_cube_elems(pa) : (stream != NULL ? sift_preagg_stream_cube_elems(stream) : NULL), build);
 		}
 		if (partials.tag == SEC_LOOKUP_DEPS && partials.fill != NULL)
 			sift_deps_writer_close(partials.fill_arg);

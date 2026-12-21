@@ -138,6 +138,7 @@ void *
 sift_preagg_family_meta_serialize(const void *pag_sec, uint64 pag_len,
 								  uint8 grain, uint16 dict_domains,
 								  uint64 predicate_hash, uint16 ncond_preds,
+								  const uint64 *cube_elems, uint64 member_rows,
 								  uint64 *len_out)
 {
 	const char *raw = (const char *) pag_sec;
@@ -238,7 +239,9 @@ sift_preagg_family_meta_serialize(const void *pag_sec, uint64 pag_len,
 			.cell_count = cell_count,
 			.stream_bytes = stream_bytes,
 			.block_count = (uint32) ((stream_bytes + BLCKSZ - 1) / BLCKSZ),
-			.avg_cells_per_gran = hdr.ngranules > 0 ? (uint32) ((cell_count + hdr.ngranules - 1) / hdr.ngranules) : 0
+			.avg_cells_per_gran = hdr.ngranules > 0 ? (uint32) ((cell_count + hdr.ngranules - 1) / hdr.ngranules) : 0,
+			.elem_count = cube_elems != NULL ? cube_elems[k] : 0,
+			.member_row_count = (cube_elems != NULL && cube_elems[k] > 0) ? member_rows : 0
 		};
 	}
 
@@ -354,6 +357,8 @@ sift_preagg_family_meta_accum(SiftPreaggFamilyMeta *dst, const SiftPreaggFamilyM
 		dst->cube[k].cell_count += src->cube[k].cell_count;
 		dst->cube[k].stream_bytes += src->cube[k].stream_bytes;
 		dst->cube[k].block_count += src->cube[k].block_count;
+		dst->cube[k].elem_count += src->cube[k].elem_count;
+		dst->cube[k].member_row_count += src->cube[k].member_row_count;
 		dst->cube[k].cal_transforms |= src->cube[k].cal_transforms;
 		dst->cube[k].dict_domains |= src->cube[k].dict_domains;
 		dst->cube[k].state_caps |= src->cube[k].state_caps;
@@ -371,6 +376,8 @@ sift_preagg_family_meta_scale(SiftPreaggFamilyMeta *fm, double factor)
 		fm->cube[k].cell_count = (uint64) ((double) fm->cube[k].cell_count * factor);
 		fm->cube[k].stream_bytes = (uint64) ((double) fm->cube[k].stream_bytes * factor);
 		fm->cube[k].block_count = (uint32) ((double) fm->cube[k].block_count * factor);
+		fm->cube[k].elem_count = (uint64) ((double) fm->cube[k].elem_count * factor);
+		fm->cube[k].member_row_count = (uint64) ((double) fm->cube[k].member_row_count * factor);
 	}
 }
 
@@ -409,6 +416,7 @@ sift_preagg_f24_append_sections(Relation index, const SiftPreaggIndexSpec *spec,
 								const SiftGranuleDesc *dir,
 								const SiftSecInput *pag_sec,
 								uint32 link_flags, uint32 first_gran, uint32 ng,
+								const uint64 *cube_elems, uint64 member_rows,
 								SiftSecInput *sections, int *nsections, int max_sections)
 {
 	uint64		fm_len = 0;
@@ -432,6 +440,7 @@ sift_preagg_f24_append_sections(Relation index, const SiftPreaggIndexSpec *spec,
 	fm_data = sift_preagg_family_meta_serialize(pag_sec->data, pag_sec->len,
 												(uint8) spec->granularity, dict_domains,
 												pred_hash, (uint16) spec->ncond_streams,
+												cube_elems, member_rows,
 												&fm_len);
 	if (fm_data != NULL && *nsections < max_sections)
 	{

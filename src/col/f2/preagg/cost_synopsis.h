@@ -57,9 +57,11 @@ typedef struct SiftPreaggCostSynopsisCube
 	uint16		fm_ncond_streams;		/* sparse conditional streams on this cube */
 	uint32		soa_blocks;				/* decode blocks of the sampled granules, 0: unknown */
 	uint32		lead_keys;				/* distinct leading-dimension keys per sampled block, summed */
+	uint64		fm_elem_count;			/* accumulated/scaled family-meta element count */
+	uint64		fm_member_row_count;	/* accumulated/scaled family-meta member row count */
 } SiftPreaggCostSynopsisCube;
 
-StaticAssertDecl(sizeof(SiftPreaggCostSynopsisCube) == 48, "SiftPreaggCostSynopsisCube must be 48 bytes");
+StaticAssertDecl(sizeof(SiftPreaggCostSynopsisCube) == 64, "SiftPreaggCostSynopsisCube must be 64 bytes");
 
 typedef struct SiftPreaggSoaSample
 {

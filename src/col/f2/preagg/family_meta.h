@@ -9,7 +9,7 @@
 #include "col/f2/preagg/v2.h"
 
 #define SIFT_PAG_FAMILY_META_MAGIC		UINT32_C(0x4D464150)	/* "PAFM" */
-#define SIFT_PAG_FAMILY_META_VERSION	1
+#define SIFT_PAG_FAMILY_META_VERSION	2
 
 /* Per-cube semantic state capability flags */
 #define SIFT_CFAM_CAP_ROW_COUNT			(UINT32_C(1) << 0)
@@ -72,9 +72,19 @@ typedef struct SiftPreaggCubeMeta
 	uint64		stream_bytes;		/* wire bytes of this cube (dir + sketches + cells + dist share) */
 	uint32		block_count;		/* 8 KB blocks covered by this cube */
 	uint32		avg_cells_per_gran;	/* mean cells per granule */
+	uint64		elem_count;			/* total raw elements/members aggregated into this cube */
+	uint64		member_row_count;	/* base rows corresponding to elem_count */
 } SiftPreaggCubeMeta;
 
-StaticAssertDecl(sizeof(SiftPreaggCubeMeta) == 56, "SiftPreaggCubeMeta must be 56 bytes");
+StaticAssertDecl(sizeof(SiftPreaggCubeMeta) == 72, "SiftPreaggCubeMeta must be 72 bytes");
+
+static inline double
+sift_preagg_cube_meta_row_elems(const SiftPreaggCubeMeta *cm)
+{
+	return (cm != NULL && cm->elem_count > 0 && cm->member_row_count > 0)
+		? (double) cm->elem_count / (double) cm->member_row_count
+		: 0.0;
+}
 
 typedef struct SiftPreaggFamilyMeta
 {
@@ -101,6 +111,7 @@ extern uint32 sift_preagg_cube_state_caps(const SiftPreaggCubeDesc *cd, uint32 p
 extern void *sift_preagg_family_meta_serialize(const void *pag_sec, uint64 pag_len,
 											   uint8 grain, uint16 dict_domains,
 											   uint64 predicate_hash, uint16 ncond_preds,
+											   const uint64 *cube_elems, uint64 member_rows,
 											   uint64 *len_out);
 extern bool sift_preagg_family_meta_read(Relation rel, const SiftPart *part, SiftPreaggFamilyMeta *out);
 extern void sift_preagg_family_meta_synth(const SiftPreaggPart *pp, uint8 grain, uint16 dict_domains,
@@ -118,6 +129,7 @@ extern void sift_preagg_f24_append_sections(Relation index, const struct SiftPre
 											const SiftGranuleDesc *dir,
 											const SiftSecInput *pag_sec,
 											uint32 link_flags, uint32 first_gran, uint32 ng,
+											const uint64 *cube_elems, uint64 member_rows,
 											SiftSecInput *sections, int *nsections, int max_sections);
 
 #endif							/* SIFT_PREAGG_FAMILY_META_H */

@@ -18,6 +18,7 @@
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/map_preagg_contract.h"
 #include "col/f2/agg/map_preagg_int.h"
+#include "col/f2/preagg/family_meta.h"
 #include "col/f2/preagg/v2_soa.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_lattice.h"
@@ -683,7 +684,23 @@ sift_agg_map_read_soa_gran(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 double
 sift_agg_map_row_elems(const SiftAggMapPreagg *m)
 {
-	return m->member_rows_read > 0 ? (double) m->members_read / (double) m->member_rows_read : SIFT_PREAGG_RAW_ROW_ELEMS;
+	if (m->member_rows_read > 0)
+		return (double) m->members_read / (double) m->member_rows_read;
+	if (m->cur_cache != NULL && m->cur_cache->stored != NULL && m->cur_cache->part != NULL &&
+		m->pb.cube >= 0 && m->pb.cube < SIFT_PREAGG_MAX_CUBES)
+	{
+		SiftPreaggFamilyMeta fm;
+
+		if (sift_preagg_family_meta_read(m->cur_cache->stored->index, m->cur_cache->part, &fm) &&
+			(uint16) m->pb.cube < fm.hdr.ncubes)
+		{
+			const double d = sift_preagg_cube_meta_row_elems(&fm.cube[m->pb.cube]);
+
+			if (d > 0.0)
+				return d;
+		}
+	}
+	return SIFT_PREAGG_RAW_ROW_ELEMS;
 }
 
 bool

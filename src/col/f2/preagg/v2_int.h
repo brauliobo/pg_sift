@@ -14,6 +14,7 @@ struct SiftPreaggBuild
 	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES];
 	uint32	   *first[SIFT_PREAGG_MAX_CUBES];
 	uint32		ncells[SIFT_PREAGG_MAX_CUBES];
+	uint64		cube_elems[SIFT_PREAGG_MAX_CUBES];
 	SiftPartBuf dist;
 	uint32		flags;
 	uint8		cube_flags[SIFT_PREAGG_MAX_CUBES];

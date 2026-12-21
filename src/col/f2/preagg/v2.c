@@ -764,6 +764,14 @@ stream_section(SiftPreaggStream *s, const SiftDictEnc *const *images, uint64 *le
 		MemoryContext old = MemoryContextSwitchTo(b->cx);
 
 		b->first[k][1] = cube_emit(&s->cubes[k], &b->cells[k], &b->dist, &b->cube_flags[k]);
+		for (uint64 i = 0; i < s->cubes[k].engine.ngroups; i++)
+		{
+			const SiftPreaggCubeDesc *cd = &s->plan.cube[k];
+
+			if (!((cd->flags & SIFT_PCUBE_ELEMENTS) != 0 && cd->ndims > 1 &&
+				  (s->cubes[k].grp[i].nullmask & (1u << (cd->ndims - 1))) != 0))
+				b->cube_elems[k] += s->cubes[k].grp[i].rows;
+		}
 		MemoryContextSwitchTo(old);
 		max_groups = Max(max_groups, b->first[k][1]);
 	}
@@ -890,5 +898,11 @@ sift_preagg_stream_finish(SiftPreaggStream *s, const SiftDictEnc *const *images,
 	merged = sift_preagg_merge_inputs(stream_read_run, s, s->nruns, 1, flags, SIFT_PREAGG_PART, &dicts, len);
 	sift_spool_close(s->runs);
 	return merged;
+}
+
+const uint64 *
+sift_preagg_stream_cube_elems(const SiftPreaggStream *s)
+{
+	return s != NULL && s->build != NULL ? s->build->cube_elems : NULL;
 }
 

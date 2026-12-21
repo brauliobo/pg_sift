@@ -276,6 +276,8 @@ sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 				for (uint16 k = 0; k < fm.hdr.ncubes; k++)
 				{
 					out->cube[k].fm_cell_count = fm.cube[k].cell_count;
+					out->cube[k].fm_elem_count = fm.cube[k].elem_count;
+					out->cube[k].fm_member_row_count = fm.cube[k].member_row_count;
 					out->cube[k].fm_stream_bytes = fm.cube[k].stream_bytes;
 					out->cube[k].fm_block_count = fm.cube[k].block_count;
 					out->cube[k].fm_ndims = fm.cube[k].ndims;
@@ -398,6 +400,8 @@ sift_preagg_cost_synopsis_to_family_meta(const SiftPreaggCostSynopsis *syn, Sift
 		out->cube[k].nmeasures = syn->cube[k].fm_nmeasures;
 		out->cube[k].ncond_streams = syn->cube[k].fm_ncond_streams;
 		out->cube[k].cell_count = syn->cube[k].fm_cell_count;
+		out->cube[k].elem_count = syn->cube[k].fm_elem_count;
+		out->cube[k].member_row_count = syn->cube[k].fm_member_row_count;
 		out->cube[k].stream_bytes = syn->cube[k].fm_stream_bytes;
 		out->cube[k].block_count = syn->cube[k].fm_block_count;
 	}
