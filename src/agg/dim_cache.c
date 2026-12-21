@@ -489,6 +489,30 @@ add_stamp(SiftDimTry *t, Relation heap, DimCacheRefuse *reason)
 	return true;
 }
 
+static bool collect_bitmap_plan(PlanState *ps, SiftDimTry *t, StringInfo id, DimCacheRefuse *reason);
+static bool collect_plan(PlanState *ps, SiftDimTry *t, StringInfo id, DimCacheRefuse *reason);
+
+static bool
+collect_bitmap_children(PlanState **plans, int nplans, const char *tag,
+						SiftDimTry *t, StringInfo id, DimCacheRefuse *reason)
+{
+	appendStringInfoString(id, tag);
+	for (int i = 0; i < nplans; i++)
+		if (!collect_bitmap_plan(plans[i], t, id, reason))
+			return false;
+	return true;
+}
+
+static bool
+collect_plan_children(PlanState **plans, int nplans,
+					  SiftDimTry *t, StringInfo id, DimCacheRefuse *reason)
+{
+	for (int i = 0; i < nplans; i++)
+		if (!collect_plan(plans[i], t, id, reason))
+			return false;
+	return true;
+}
+
 static bool
 collect_bitmap_plan(PlanState *ps, SiftDimTry *t, StringInfo id, DimCacheRefuse *reason)
 {
@@ -522,25 +546,13 @@ collect_bitmap_plan(PlanState *ps, SiftDimTry *t, StringInfo id, DimCacheRefuse 
 				return true;
 			}
 		case T_BitmapAnd:
-			{
-				BitmapAndState *ba = (BitmapAndState *) ps;
-
-				appendStringInfoString(id, "|band");
-				for (int i = 0; i < ba->nplans; i++)
-					if (!collect_bitmap_plan(ba->bitmapplans[i], t, id, reason))
-						return false;
-				return true;
-			}
+			return collect_bitmap_children(((BitmapAndState *) ps)->bitmapplans,
+										   ((BitmapAndState *) ps)->nplans,
+										   "|band", t, id, reason);
 		case T_BitmapOr:
-			{
-				BitmapOrState *bo = (BitmapOrState *) ps;
-
-				appendStringInfoString(id, "|bor");
-				for (int i = 0; i < bo->nplans; i++)
-					if (!collect_bitmap_plan(bo->bitmapplans[i], t, id, reason))
-						return false;
-				return true;
-			}
+			return collect_bitmap_children(((BitmapOrState *) ps)->bitmapplans,
+										   ((BitmapOrState *) ps)->nplans,
+										   "|bor", t, id, reason);
 		default:
 			*reason = DIMCACHE_UNSUPPORTED_PLAN;
 			return false;
@@ -620,23 +632,13 @@ collect_plan(PlanState *ps, SiftDimTry *t, StringInfo id, DimCacheRefuse *reason
 					add_stamp(t, heap, reason);
 			}
 		case T_Append:
-			{
-				AppendState *as = (AppendState *) ps;
-
-				for (int i = 0; i < as->as_nplans; i++)
-					if (!collect_plan(as->appendplans[i], t, id, reason))
-						return false;
-				return true;
-			}
+			return collect_plan_children(((AppendState *) ps)->appendplans,
+										 ((AppendState *) ps)->as_nplans,
+										 t, id, reason);
 		case T_MergeAppend:
-			{
-				MergeAppendState *ms = (MergeAppendState *) ps;
-
-				for (int i = 0; i < ms->ms_nplans; i++)
-					if (!collect_plan(ms->mergeplans[i], t, id, reason))
-						return false;
-				return true;
-			}
+			return collect_plan_children(((MergeAppendState *) ps)->mergeplans,
+										 ((MergeAppendState *) ps)->ms_nplans,
+										 t, id, reason);
 		case T_NestLoop:
 		case T_HashJoin:
 		case T_MergeJoin:

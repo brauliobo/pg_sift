@@ -757,19 +757,12 @@ plan_may_raise(const Plan *p)
 		return true;
 	if (plan_may_raise(outerPlan(p)) || plan_may_raise(innerPlan(p)))
 		return true;
-	if (IsA(p, Append))
+	if (IsA(p, Append) || IsA(p, MergeAppend))
 	{
+		List	   *plans = IsA(p, Append) ? ((const Append *) p)->appendplans : ((const MergeAppend *) p)->mergeplans;
 		ListCell   *lc;
 
-		foreach(lc, ((const Append *) p)->appendplans)
-			if (plan_may_raise((const Plan *) lfirst(lc)))
-				return true;
-	}
-	else if (IsA(p, MergeAppend))
-	{
-		ListCell   *lc;
-
-		foreach(lc, ((const MergeAppend *) p)->mergeplans)
+		foreach(lc, plans)
 			if (plan_may_raise((const Plan *) lfirst(lc)))
 				return true;
 	}
