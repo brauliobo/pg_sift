@@ -443,7 +443,7 @@ sift_agg_batch_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 	double		direct_rows;
 	CustomPath *cp;
 
-	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->parse->groupingSets != NIL ||
+	if (!sift_enable_agg || sift_planning_without_sift_agg || root->parse->commandType != CMD_SELECT || root->parse->groupingSets != NIL ||
 		agg_query_has_rls(root) || root->qual_security_level > 0 ||
 		root->parse->rowMarks != NIL || root->parse->hasWindowFuncs ||
 		input_rel == NULL)

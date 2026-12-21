@@ -138,17 +138,19 @@ prepare_fences(Query *alt, CteWalk *w, List **fences)
 	return copy;
 }
 
+bool sift_planning_without_sift_agg = false;
+
 static PlannedStmt *
 plan_postgres(SIFT_PLANNER_PARAMS)
 {
 	PlannedStmt *stmt;
 
 	sift_cte_move_readers(parse);
-	sift_enable_agg = false;
+	sift_planning_without_sift_agg = true;
 	PG_TRY();
 	{ stmt = cte_plan_query(SIFT_PLANNER_ARGS(parse)); }
 	PG_FINALLY();
-	{ sift_enable_agg = true; }
+	{ sift_planning_without_sift_agg = false; }
 	PG_END_TRY();
 	return stmt;
 }

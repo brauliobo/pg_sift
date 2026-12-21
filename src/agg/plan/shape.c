@@ -202,7 +202,7 @@ sift_agg_plan_query_ok(PlannerInfo *root, RelOptInfo *output_rel)
 {
 	const Query *parse = root->parse;
 
-	return sift_enable_agg && !parse->hasDistinctOn && !parse->hasTargetSRFs &&
+	return sift_enable_agg && !sift_planning_without_sift_agg && !parse->hasDistinctOn && !parse->hasTargetSRFs &&
 		(parse->hasAggs || parse->groupClause != NIL || parse->distinctClause != NIL) && output_rel->reltarget != NULL &&
 		!sift_agg_nulled_placeholder((Node *) list_make3(parse->targetList, parse->havingQual, parse->jointree), root);
 }

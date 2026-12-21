@@ -468,7 +468,7 @@ shape_ok(PlannerInfo *root)
 {
 	Query	   *parse = root->parse;
 
-	return sift_enable_agg && parse->hasAggs && !parse->hasRowSecurity && root->qual_security_level == 0 && !parse->hasDistinctOn && !parse->hasTargetSRFs &&
+	return sift_enable_agg && !sift_planning_without_sift_agg && parse->hasAggs && !parse->hasRowSecurity && root->qual_security_level == 0 && !parse->hasDistinctOn && !parse->hasTargetSRFs &&
 		(parse->groupingSets == NIL || list_length(parse->groupingSets) == 2);
 }
 
@@ -572,7 +572,7 @@ topk_shape_ok(PlannerInfo *root, int nrels)
 	const bool	limited = ((lim_c && off_c && root->limit_tuples >= 1 && root->limit_tuples <= SCOPE_TOPK_MAX) || ((lim_p || off_p) && (lim_c || lim_p) && (off_c || off_p))) &&
 		q->limitOption == LIMIT_OPTION_COUNT && (list_length(q->sortClause) == 1 || list_length(q->sortClause) == 2);
 
-	return sift_enable_agg && q->commandType == CMD_SELECT && plain && limited && !q->hasRowSecurity && root->qual_security_level == 0 && root->rowMarks == NIL &&
+	return sift_enable_agg && !sift_planning_without_sift_agg && q->commandType == CMD_SELECT && plain && limited && !q->hasRowSecurity && root->qual_security_level == 0 && root->rowMarks == NIL &&
 		nrels >= 2 && list_length(root->join_info_list) < nrels;
 }
 

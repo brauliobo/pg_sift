@@ -356,7 +356,7 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 
 	SIFT_PLAN_COUNT(joins);
 	if (shape.type == SSJ_OTHER || (extra->restrictlist == NIL && jointype != JOIN_FULL) ||
-		!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL ||
+		(!sift_enable_agg || sift_planning_without_sift_agg) || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL ||
 		outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||
 		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL ||
 		agg_query_has_rls(root) || root->qual_security_level > 0)

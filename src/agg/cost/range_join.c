@@ -253,7 +253,7 @@ range_join_clause(PlannerInfo *root, RelOptInfo *rel, RestrictInfo *rinfo)
 void
 sift_agg_range_join_rows(PlannerInfo *root, RelOptInfo *rel)
 {
-	if (!sift_enable_agg)
+	if (!sift_enable_agg || sift_planning_without_sift_agg)
 		return;
 	foreach_node(RestrictInfo, rinfo, rel->joininfo)
 		range_join_clause(root, rel, rinfo);

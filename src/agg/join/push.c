@@ -553,7 +553,7 @@ sift_agg_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 	const int	a = bms_next_member(input_rel->relids, -1),
 				b = bms_next_member(input_rel->relids, a);
 
-	if (!sift_enable_agg || !parse->hasAggs || agg_query_has_rls(root) || parse->hasDistinctOn || parse->hasTargetSRFs || parse->hasWindowFuncs || parse->groupingSets != NIL ||
+	if (!sift_enable_agg || sift_planning_without_sift_agg || !parse->hasAggs || agg_query_has_rls(root) || parse->hasDistinctOn || parse->hasTargetSRFs || parse->hasWindowFuncs || parse->groupingSets != NIL ||
 		bms_num_members(input_rel->relids) != 2 || out->reltarget == NULL ||
 		(root->join_info_list != NIL && !(list_length(root->join_info_list) == 1 && ((SpecialJoinInfo *) linitial(root->join_info_list))->jointype == JOIN_SEMI)))
 		return;
