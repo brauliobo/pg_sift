@@ -28,7 +28,7 @@ agg/cost/card.c	allocate loop*3	sift_agg_card_undecided
 agg/cost/card.c	loop	calendar_groups in_pred leaf_values mcv_has mixed_groups mstats_pg_fresh pg_counted range_add
 agg/cost/card.c	loop*2	sift_agg_stat_int_span
 agg/cost/card_est.c	allocate loop	pred_vals
-agg/cost/card_est.c	loop	joint_ndv_find mcv_find mcv_range mcv_sum rest_ndv scope_probe_key sift_card_estimate sift_card_mean single_in skip_factor vals_has vals_lower_bound vals_ordered with_mcvs_mean
+agg/cost/card_est.c	loop	eval_sample_granule joint_ndv_find mcv_find mcv_range mcv_sum prep_preds rest_ndv scope_probe_key sift_card_estimate sift_card_mean single_in skip_factor vals_has vals_lower_bound vals_ordered with_mcvs_mean
 agg/cost/card_est.c	loop*10	estimate
 agg/cost/card_est.c	loop*2	sift_card_ndv_multi sift_card_scope_rows
 agg/cost/card_est.c	loop*5	joint_backoff

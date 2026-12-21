@@ -7,6 +7,7 @@
 
 #include "agg/cost/card_est.h"
 #include "col/hist.h"
+#include "core/cmp.h"
 
 #define ST_SORT sort_i64
 #define ST_ELEMENT_TYPE int64
@@ -166,36 +167,15 @@ static bool
 vals_has(const PredVals *pv, uint32 lo, uint32 hi, uint64 v, bool is_hash)
 {
 	const uint32 end = hi;
-
-	while (lo < hi)
-	{
-		const uint32 mid = lo + (hi - lo) / 2;
-		const bool	below = is_hash ? pv->vals[mid] < v : (int64) pv->vals[mid] < (int64) v;
-
-		if (below)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
+	SIFT_BISECT(uint32, mid, lo, hi, is_hash ? pv->vals[mid] < v : (int64) pv->vals[mid] < (int64) v);
 	return lo < end && pv->vals[lo] == v;
 }
 
-/* the first index whose value is not below the signed x */
 static uint32
 vals_lower_bound(const PredVals *pv, int64 x)
 {
-	uint32		lo = 0,
-				hi = pv->n;
-
-	while (lo < hi)
-	{
-		const uint32 mid = lo + (hi - lo) / 2;
-
-		if ((int64) pv->vals[mid] < x)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
+	uint32 lo = 0, hi = pv->n;
+	SIFT_BISECT(uint32, mid, lo, hi, (int64) pv->vals[mid] < x);
 	return lo;
 }
 
@@ -716,20 +696,51 @@ eq_share_guessed(const SiftCardStatsView *s, const SiftCardPred *p)
 }
 
 static void
+val_arena_free(ValArena *a)
+{
+	while (a->nheap > 0)
+		pfree(a->heap[--a->nheap]);
+}
+
+static void
+prep_preds(const SiftCardStatsView *s, const SiftCardQuery *q, uint32 np, ValArena *arena, PredVals *pv, Single *sg)
+{
+	for (uint32 i = 0; i < np; i++)
+	{
+		pv[i] = pred_vals(arena, &q->preds[i]);
+		sg[i] = single_of(s, &q->preds[i], &pv[i]);
+	}
+}
+
+static double
+eval_sample_granule(const SiftCardStatsView *s, const SiftCardQuery *q, const PredVals *pv, const Single *sg,
+					uint32 np, uint32 g, double *pj_out, bool *shared_io)
+{
+	const SiftSampleGranule *sgr = &s->sample[g];
+	double pg = sgr->part_idx < s->nparts ? part_fraction(q, &s->parts[sgr->part_idx]) : 1.0;
+
+	for (uint32 i = 0; i < np && pg > 0; i++)
+	{
+		const SiftCardPred *pr = &q->preds[i];
+		const bool has_zone = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN;
+		const SiftCardZone z = has_zone ? sift_card_zone(s, pr->col, g) : (SiftCardZone) {0};
+		const double pj = has_zone ? zone_sel(pr, &s->cols[pr->col], &pv[i], &z, sgr->nrows, sg[i].sel) : sg[i].sel;
+
+		if (pj_out) pj_out[i] = pj;
+		if (shared_io) shared_io[i] |= pj > 0 && zone_valued(pr) && has_zone && zone_shared(&z);
+		if (pj <= 0) pg = 0;
+	}
+	return pg;
+}
+
+static void
 estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, ValArena *arena)
 {
 	const double n_rows = Max((double) s->total_live_rows, 1.0);
 	const uint32 np = Min(q->npreds, SIFT_CARD_MAX_PREDS);
 	Single		sg[SIFT_CARD_MAX_PREDS];
 	PredVals	pv[SIFT_CARD_MAX_PREDS];
-	double		rows_part = 0,
-				prod = 1.0,
-				min_sel = 1.0,
-				conf = 1.0,
-				s_part,
-				s_joint,
-				frac_gran = 1.0,
-				sel;
+	double		rows_part = 0, prod = 1.0, min_sel = 1.0, conf = 1.0, s_part, s_joint, frac_gran = 1.0, sel;
 	bool		zero = false;
 	const bool	sample_full = !s->has_l0 && s->n_sample > 0 && s->n_sample >= s->total_granules;
 
@@ -738,17 +749,14 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 	out->g_total = (double) s->total_granules;
 	out->has_uncovered_quals = q->has_uncovered || q->npreds > np;
 	for (uint32 p = 0; p < s->nparts; p++)
-	{
 		rows_part += part_fraction(q, &s->parts[p]) * (double) s->parts[p].rows;
-	}
 	if (s->nparts == 0)
 		rows_part = n_rows;
 	s_part = clamp01(rows_part / n_rows);
 	zero = rows_part == 0 && !s->has_l0 && s->nparts > 0;
+	prep_preds(s, q, np, arena, pv, sg);
 	for (uint32 i = 0; i < np; i++)
 	{
-		pv[i] = pred_vals(arena, &q->preds[i]);
-		sg[i] = single_of(s, &q->preds[i], &pv[i]);
 		zero |= sg[i].exact_zero;
 		prod *= sg[i].sel;
 		if (!eq_share_guessed(s, &q->preds[i]))
@@ -772,12 +780,7 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 	}
 	else if (s->n_sample > 0)
 	{
-		double		num = 0,
-					den = 0,
-					wsurv = 0,
-					wall = 0,
-					kept = 0,
-					dec[SIFT_CARD_MAX_PREDS] = {0};
+		double		num = 0, den = 0, wsurv = 0, wall = 0, kept = 0, dec[SIFT_CARD_MAX_PREDS] = {0};
 
 		for (uint32 g = 0; g < s->n_sample; g++)
 		{
@@ -785,37 +788,24 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 			const double w = (double) sgr->weight,
 						rows = (double) sgr->nrows * w;
 			double		pj[SIFT_CARD_MAX_PREDS];
-			double		pg = sgr->part_idx < s->nparts ? part_fraction(q, &s->parts[sgr->part_idx]) : 1.0;
+			double		pg = eval_sample_granule(s, q, pv, sg, np, g, pj, out->shared);
 			double		hit = 1.0;
-
-			for (uint32 i = 0; i < np && pg > 0; i++)
+	if (pg > 0)
 			{
-				const SiftCardPred *pr = &q->preds[i];
-				const SiftCardZone z = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ? sift_card_zone(s, pr->col, g) : (SiftCardZone) {0};
-
-				pj[i] = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ?
-					zone_sel(pr, &s->cols[pr->col], &pv[i], &z, sgr->nrows, sg[i].sel) : sg[i].sel;
-				out->shared[i] |= pj[i] > 0 && zone_valued(pr) && pr->col < s->ncols && zone_shared(&z);
-				if (pj[i] <= 0)
-					pg = 0;
-			}
-			if (pg > 0)
 				pg *= joint_backoff(s, q->preds, pj, (int) np);
-			for (uint32 i = 0; i < np && pg > 0; i++)
-				if (q->preds[i].kind == SCP_IN && q->preds[i].unknown_len && q->preds[i].col < s->ncols)
-				{
-					const SiftCardZone z = sift_card_zone(s, q->preds[i].col, g);
-
-					hit *= param_list_hit(&s->cols[q->preds[i].col], &z, sgr->nrows);
-				}
-			for (uint32 i = 0; i < np && pg > 0; i++)
-				if (q->preds[i].kind != SCP_SCOPE_IN && q->preds[i].col < s->ncols)
-				{
-					const SiftCardZone z = sift_card_zone(s, q->preds[i].col, g);
-
-					if (zone_decides(&q->preds[i], &z, sgr->nrows))
-						dec[i] += rows * hit;
-				}
+				for (uint32 i = 0; i < np; i++)
+					if (q->preds[i].kind == SCP_IN && q->preds[i].unknown_len && q->preds[i].col < s->ncols)
+					{
+						const SiftCardZone z = sift_card_zone(s, q->preds[i].col, g);
+						hit *= param_list_hit(&s->cols[q->preds[i].col], &z, sgr->nrows);
+					}
+				for (uint32 i = 0; i < np; i++)
+					if (q->preds[i].kind != SCP_SCOPE_IN && q->preds[i].col < s->ncols)
+					{
+						const SiftCardZone z = sift_card_zone(s, q->preds[i].col, g);
+						if (zone_decides(&q->preds[i], &z, sgr->nrows)) dec[i] += rows * hit;
+					}
+			}
 			kept += pg > 0 ? rows * hit : 0;
 			num += rows * pg;
 			den += rows;
@@ -878,8 +868,7 @@ sift_card_estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardE
 	arena.used = 0;
 	arena.nheap = 0;
 	estimate(s, q, out, &arena);
-	while (arena.nheap > 0)
-		pfree(arena.heap[--arena.nheap]);
+	val_arena_free(&arena);
 }
 
 void
@@ -892,30 +881,10 @@ sift_card_sample_kept(const SiftCardStatsView *s, const SiftCardQuery *q, bool *
 
 	arena.used = 0;
 	arena.nheap = 0;
-	for (uint32 i = 0; i < np; i++)
-	{
-		pv[i] = pred_vals(&arena, &q->preds[i]);
-		sg[i] = single_of(s, &q->preds[i], &pv[i]);
-	}
+	prep_preds(s, q, np, &arena, pv, sg);
 	for (uint32 g = 0; g < s->n_sample; g++)
-	{
-		const SiftSampleGranule *sgr = &s->sample[g];
-		double		pg = sgr->part_idx < s->nparts ? part_fraction(q, &s->parts[sgr->part_idx]) : 1.0;
-
-		for (uint32 i = 0; i < np && pg > 0; i++)
-		{
-			const SiftCardPred *pr = &q->preds[i];
-			const SiftCardZone z = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ? sift_card_zone(s, pr->col, g) : (SiftCardZone) {0};
-			const double pj = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ?
-				zone_sel(pr, &s->cols[pr->col], &pv[i], &z, sgr->nrows, sg[i].sel) : sg[i].sel;
-
-			if (pj <= 0)
-				pg = 0;
-		}
-		kept[g] = pg > 0;
-	}
-	while (arena.nheap > 0)
-		pfree(arena.heap[--arena.nheap]);
+		kept[g] = eval_sample_granule(s, q, pv, sg, np, g, NULL, NULL) > 0;
+	val_arena_free(&arena);
 }
 
 /* the mean of the non-NULL rows: the common values at their shares, the rest at the histogram's mean */
@@ -985,18 +954,8 @@ sift_card_ndv_multi(const double *d, int nkeys, double r_out, double cells)
 static double
 scope_probe_key(const SiftCardStatsView *s, uint64 key)
 {
-	uint32		lo = 0,
-				hi = s->n_scope;
-
-	while (lo < hi)
-	{
-		const uint32 mid = lo + (hi - lo) / 2;
-
-		if (s->scope[mid].key < (int64) key)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
+	uint32 lo = 0, hi = s->n_scope;
+	SIFT_BISECT(uint32, mid, lo, hi, s->scope[mid].key < (int64) key);
 	return (lo < s->n_scope && s->scope[lo].key == (int64) key) ? (double) s->scope[lo].nrows : 0.0;
 }
 
