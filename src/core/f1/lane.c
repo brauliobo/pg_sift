@@ -342,7 +342,7 @@ seal_open(Relation index, bool rotate, bool force, Size hdrsize, uint16 format, 
 		SiftWbufHeaderData hdr;
 
 		sift_lane_read_header(index, act, &hdr);
-		if (rotate || (force ? has_records(index, act) : sift_lane_npages(&hdr) >= limit))
+		if (rotate || ((force || sift_lane_npages(&hdr) >= limit) && has_records(index, act)))
 		{
 			if (snap->nsegs < sift_dir_cap(&snap->meta))
 			{

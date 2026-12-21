@@ -117,7 +117,7 @@ VACUUM vs;
 SELECT count(*) AS kept, (SELECT count(*) FROM sift.segments('vs_idx')) AS segments FROM sift.segments('vs_idx') JOIN small USING (gen);
  kept | segments 
 ------+----------
-    2 |        3
+    3 |        3
 (1 row)
 
 SELECT sift.verify('vs_idx', true);
