@@ -903,7 +903,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 		if (changed && !spent && sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
 		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
 			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);
-		if (!changed && res != NULL && step == SIFT_MSTEP_DONE && !spent) step = sift_derived_reclaim(index, NULL);
+		if (res != NULL && step == SIFT_MSTEP_DONE && !spent) step = sift_derived_reclaim(index, NULL);
 		if (changed || (step != SIFT_MSTEP_BUSY && step != SIFT_MSTEP_DEFERRED && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}
