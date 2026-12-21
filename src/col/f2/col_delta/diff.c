@@ -277,7 +277,25 @@ try_group_replace(const SiftF2DiffEnv *env, const SiftColSchema *schema, uint64 
 			uint32		len = sift_cdi_encode_group(buf, SIFT_COL_DELTA_MAX_PAYLOAD, schema, f->kinds, f->parent, f->ncols, attno, nc, ne);
 			int			first = att_first_leaf(f, schema, attno);
 
-			if (len == 0 || first < 0 || res.nchanged == SIFT_F2_DIFF_MAX_LEAVES)
+			if (len == 0 || first < 0)
+			{
+				pfree(buf);
+				res.rejected = true;
+				break;
+			}
+			{
+				uint8	   *obuf = palloc(SIFT_COL_DELTA_MAX_PAYLOAD);
+				uint32		olen = sift_cdi_encode_group(obuf, SIFT_COL_DELTA_MAX_PAYLOAD, schema, f->kinds, f->parent, f->ncols, attno, oc, oe);
+				bool		same = olen == len && memcmp(obuf, buf, len) == 0;
+
+				pfree(obuf);
+				if (same)
+				{
+					pfree(buf);
+					continue;
+				}
+			}
+			if (res.nchanged == SIFT_F2_DIFF_MAX_LEAVES)
 			{
 				pfree(buf);
 				res.rejected = true;
