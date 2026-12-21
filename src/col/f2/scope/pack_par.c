@@ -181,6 +181,32 @@ pack_window(PackWindow *w, int nthreads)
 	PG_END_TRY();
 }
 
+static ScopeSubChunk
+emit_sub(SiftScopeWrite *out, uint64 base_off, ScopeChunkReader *old_ctree, uint64 old_off,
+		 const char *src, char *fallback_buf, uint32 take, uint32 flags, uint32 crc)
+{
+	const uint64 sub_abs_off = out->len;
+
+	if (old_ctree != NULL && out->mark_reused != NULL && take > 0 &&
+		out->mark_reused(out->arg, old_off, take, SEC_SCOPE_COW_CHUNK))
+	{
+		out->len += take;
+		return (ScopeSubChunk) {.off = sub_abs_off - base_off, .len = take | flags, .crc = crc};
+	}
+	if (src == NULL && old_ctree != NULL && take > 0)
+	{
+		sift_scope_ctree_packed_read(old_ctree, old_off, take, fallback_buf);
+		src = fallback_buf;
+	}
+	if (take > 0)
+	{
+		sift_scope_write(out, src, take);
+		if (out->mark != NULL)
+			out->mark(out->arg, sub_abs_off, take, SEC_SCOPE_COW_CHUNK);
+	}
+	return (ScopeSubChunk) {.off = sub_abs_off - base_off, .len = take | flags, .crc = crc};
+}
+
 static uint64
 pack_subs_core(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level,
 			   StringInfo si_out, SiftScopeWrite *wr_out, uint32 *raw_crc_out, ScopeSubIndexPatch *patch)
@@ -686,7 +712,7 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 							  uint64 *new_blob_off, ScopeSubIndexPatch *patch)
 {
 	uint32		old_nsub = 0;
-	ScopeSubChunk *old_idx;
+	ScopeSubChunk *old_idx = NULL;
 	uint64		nsub64;
 	uint32		nsub;
 	ScopeSubChunk *new_idx;
@@ -704,21 +730,20 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	*new_blob_off = out->len;
 	if (raw_len == 0)
 		return 0;
-	if (old_ctree == NULL || old_blob_len < sizeof(uint32) || old_raw_len == 0 ||
-		(nspans > 0 && !spans_match_range(old_ctree->spans, old_ctree->nspans, old_raw_off, old_raw_len,
+	if (old_ctree != NULL && old_blob_len >= sizeof(uint32) && old_raw_len > 0 &&
+		(nspans == 0 || spans_match_range(old_ctree->spans, old_ctree->nspans, old_raw_off, old_raw_len,
 										  spans, nspans, start, raw_len)))
-		return sift_scope_pack_subs_to(raw_obj, start, raw_len, spans, nspans, level, out, NULL, patch);
-
-	if (out->reference_reused && (old_blob_off & SIFT_SCOPE_EXTENT_BIT) && raw_len == old_raw_len &&
-		sift_scpool_same_source(raw_obj, start, raw_len, old_ctree, old_raw_off))
 	{
-		*new_blob_off = old_blob_off;
-		return old_blob_len;
+		if (out->reference_reused && (old_blob_off & SIFT_SCOPE_EXTENT_BIT) && raw_len == old_raw_len &&
+			sift_scpool_same_source(raw_obj, start, raw_len, old_ctree, old_raw_off))
+		{
+			*new_blob_off = old_blob_off;
+			return old_blob_len;
+		}
+		sift_scope_ctree_packed_read(old_ctree, old_blob_off, sizeof(old_nsub), &old_nsub);
+		if (old_nsub == 0 || (uint64) sizeof(uint32) + (uint64) old_nsub * sizeof(ScopeSubChunk) > old_blob_len)
+			old_nsub = 0;
 	}
-
-	sift_scope_ctree_packed_read(old_ctree, old_blob_off, sizeof(old_nsub), &old_nsub);
-	if (old_nsub == 0 || (uint64) sizeof(uint32) + (uint64) old_nsub * sizeof(ScopeSubChunk) > old_blob_len)
-		return sift_scope_pack_subs_to(raw_obj, start, raw_len, spans, nspans, level, out, NULL, patch);
 
 	nsub64 = (raw_len + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
 	if (nsub64 > MaxAllocSize / sizeof(ScopeSubChunk))
@@ -726,10 +751,13 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 						errmsg("scope summary packed section exceeds sub-chunk limit"),
 						errhint("Use fewer keys per member or cluster the scope.")));
 	nsub = (uint32) nsub64;
-	old_idx = palloc((Size) old_nsub * sizeof(ScopeSubChunk));
-	sift_scope_ctree_packed_read(old_ctree,
-								 old_blob_off + sizeof(uint32), (uint64) old_nsub * sizeof(ScopeSubChunk), old_idx);
-	if (out->reference_reused && (old_blob_off & SIFT_SCOPE_EXTENT_BIT) && raw_len == old_raw_len && nsub == old_nsub)
+	if (old_nsub > 0)
+	{
+		old_idx = palloc((Size) old_nsub * sizeof(ScopeSubChunk));
+		sift_scope_ctree_packed_read(old_ctree,
+									 old_blob_off + sizeof(uint32), (uint64) old_nsub * sizeof(ScopeSubChunk), old_idx);
+	}
+	if (old_idx != NULL && out->reference_reused && (old_blob_off & SIFT_SCOPE_EXTENT_BIT) && raw_len == old_raw_len && nsub == old_nsub)
 	{
 		char	   *buf = palloc(SIFT_SCOPE_CHUNK_BYTES);
 		bool		same = true;
@@ -752,6 +780,10 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 		}
 	}
 	new_idx = palloc0((Size) nsub * sizeof(ScopeSubChunk));
+	base_off = out->len;
+	sift_scope_write(out, &nsub, sizeof(nsub));
+	idx_off = out->len;
+	sift_scope_write(out, new_idx, (uint64) nsub * sizeof(ScopeSubChunk));
 	cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CHUNK_BYTES);
 	wsubs = pack_slots(nsub, cap, false);
 	nthreads = pack_threads(wsubs);
@@ -762,11 +794,6 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	if (nspans > 0)
 		planes = palloc((Size) nthreads * SIFT_SCOPE_CHUNK_BYTES);
 	subs = palloc((Size) wsubs * sizeof(PackedSub));
-
-	base_off = out->len;
-	sift_scope_write(out, &nsub, sizeof(nsub));
-	idx_off = out->len;
-	sift_scope_write(out, new_idx, (uint64) nsub * sizeof(ScopeSubChunk));
 
 	for (uint32 first = 0; first < nsub; first += wsubs)
 	{
@@ -786,18 +813,13 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 		CHECK_FOR_INTERRUPTS();
 		for (uint32 i = 0; i < w.nsub; i++)
 		{
-			const uint64 sub_out_off = out->len - base_off;
-
 			if (subs[i].reused)
 			{
 				const uint32 old_packed = subs[i].clen;
 				const uint32 old_flags = old_idx[first + i].len & SIFT_SCOPE_SUB_PLANES;
-				char	   *dst = slots + (Size) i * cap;
 
-				sift_scope_ctree_packed_read(old_ctree,
-											 old_blob_off + old_idx[first + i].off, old_packed, dst);
-				sift_scope_write(out, dst, old_packed);
-				new_idx[first + i] = (ScopeSubChunk) {.off = sub_out_off, .len = old_packed | old_flags, .crc = subs[i].crc};
+				new_idx[first + i] = emit_sub(out, base_off, old_ctree, old_blob_off + old_idx[first + i].off,
+											  NULL, slots + (Size) i * cap, old_packed, old_flags, subs[i].crc);
 			}
 			else
 			{
@@ -805,8 +827,8 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 				const uint32 take = comp ? subs[i].clen : subs[i].len;
 				const char *src = comp ? slots + (Size) i * cap : raw + (Size) i * SIFT_SCOPE_CHUNK_BYTES;
 
-				sift_scope_write(out, src, take);
-				new_idx[first + i] = (ScopeSubChunk) {.off = sub_out_off, .len = take | (comp && subs[i].planes ? SIFT_SCOPE_SUB_PLANES : 0), .crc = subs[i].crc};
+				new_idx[first + i] = emit_sub(out, base_off, NULL, 0, src, NULL, take,
+											  comp && subs[i].planes ? SIFT_SCOPE_SUB_PLANES : 0, subs[i].crc);
 			}
 		}
 	}
@@ -814,7 +836,8 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	if (planes != NULL) pfree(planes);
 	pfree(slots);
 	pfree(raw);
-	pfree(old_idx);
+	if (old_idx != NULL)
+		pfree(old_idx);
 	*patch = (ScopeSubIndexPatch) {.idx_off = idx_off, .nsub = nsub, .index = new_idx};
 	return out->len - base_off;
 }
