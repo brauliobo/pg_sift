@@ -417,13 +417,13 @@ END$$;
 SELECT * FROM pg_temp.check_stream(0);
  par | streamed_arms | stored_arms | min_ne | max_ne | diff_rows 
 -----+---------------+-------------+--------+--------+-----------
-   0 |             3 |           0 |      7 |      7 |         0
+   0 |             3 |           3 |      7 |      7 |         0
 (1 row)
 
 SELECT * FROM pg_temp.check_stream(2);
  par | streamed_arms | stored_arms | min_ne | max_ne | diff_rows 
 -----+---------------+-------------+--------+--------+-----------
-   2 |             3 |           0 |      7 |      7 |         0
+   2 |             3 |           3 |      7 |      7 |         0
 (1 row)
 
 DROP FUNCTION pg_temp.check_stream(int);
