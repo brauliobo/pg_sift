@@ -124,12 +124,7 @@ jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const Sift
 		for (int j = 0; j < plan->partlists[p].nparts; j++)
 			if (BlockNumberIsValid(plan->partlists[p].parts[j].col_delta_blk))
 				return false;
-		if (plan->partlists[p].nparts > 0 && first_blk == InvalidBlockNumber)
-		{
-			first_gen = plan->partlists[p].parts[0].part_gen;
-			first_blk = plan->partlists[p].parts[0].header_blk;
-		}
-		total_parts += (uint32) plan->partlists[p].nparts;
+		sift_plan_part_anchor(&plan->partlists[p], &first_gen, &first_blk, &total_parts);
 	}
 	out->locator = rel->rd_locator;
 	out->manifest_version = plan->manifest_version;

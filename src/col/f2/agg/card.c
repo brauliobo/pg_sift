@@ -452,8 +452,6 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, bool 
 	CardSample *at;
 	F2CardView *fv;
 	SiftCardStatsView *v;
-	Size		off;
-	char	   *base;
 	double	   *unheld;
 	memset(chosen, 0, sizeof(chosen));
 	for (int i = 0; i < plan->npartitions; i++)
@@ -493,23 +491,8 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, bool 
 	unheld = palloc0(Max(f->ncols, 1) * sizeof(double));
 	sample_unheld(index, chosen, at, nsample, f->ncols, unheld);
 	MemoryContextSwitchTo(card_cx);
-	base = palloc0(sift_f2_card_view_size(f->ncols, plan->npartitions, nsample));
-	fv = (F2CardView *) base;
+	fv = sift_f2_card_view_alloc(f->ncols, plan->npartitions, nsample, card_cx, RelationGetRelid(index));
 	v = &fv->view;
-	off = MAXALIGN(sizeof(F2CardView));
-	v->cols = (SiftColCardStats *) (base + off);
-	off += MAXALIGN(f->ncols * sizeof(SiftColCardStats));
-	v->parts = (SiftCardPartition *) (base + off);
-	off += MAXALIGN(plan->npartitions * sizeof(SiftCardPartition));
-	v->sample = (SiftSampleGranule *) (base + off);
-	off += MAXALIGN(nsample * sizeof(SiftSampleGranule));
-	fv->col_loaded = (uint8 *) (base + off);
-	off += MAXALIGN(f->ncols);
-	fv->col_zones = (const SiftCardZone **) (base + off);
-	v->col_zones = fv->col_zones;
-	v->ensure_col = sift_f2_card_ensure_col;
-	fv->cx = card_cx;
-	fv->relid = RelationGetRelid(index);
 	fv->nchosen = (uint32) nchosen;
 	fv->granules = (uint32) granules;
 	fv->stride = stride;

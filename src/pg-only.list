@@ -476,8 +476,10 @@ col/f1_engine/store_ops_vet.c
 col/f2/agg/bridge.c
 col/f2/agg/bridge.h
 col/f2/agg/card.c
+col/f2/agg/card_int.h
 col/f2/agg/card_mstats.c
 col/f2/agg/card_mstats.h
+col/f2/agg/card_shm.c
 col/f2/agg/colstat.c
 col/f2/agg/colstat.h
 col/f2/agg/datum.c
@@ -492,6 +494,7 @@ col/f2/agg/map_preagg.h
 col/f2/agg/map_preagg_bind.c
 col/f2/agg/map_preagg_contract.c
 col/f2/agg/map_preagg_contract.h
+col/f2/agg/map_preagg_cover.c
 col/f2/agg/map_preagg_dim.c
 col/f2/agg/map_preagg_dim_cell.c
 col/f2/agg/map_preagg_emit.c
@@ -713,6 +716,7 @@ col/f2/col_delta/host.c
 col/f2/col_delta/host.h
 col/f2/col_delta/idx.c
 col/f2/col_delta/idx.h
+col/f2/col_delta/idx_exc.c
 col/f2/col_delta/reader.c
 col/f2/col_delta/srv.c
 col/f2/col_delta/validate.c
@@ -1113,6 +1117,7 @@ col/f2/preagg/section_cells.bounds.def
 col/f2/preagg/sketch.c
 col/f2/preagg/sketch.h
 col/f2/preagg/spec.c
+col/f2/preagg/spec_inputs.c
 col/f2/preagg/stats_test.c
 col/f2/preagg/stats_test.h
 col/f2/preagg/test.c

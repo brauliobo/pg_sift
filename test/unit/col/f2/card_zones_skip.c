@@ -25,6 +25,7 @@
 #include "test/common/pgshim.h"
 
 #include "col/f2/agg/card.c"
+#include "col/f2/agg/card_shm.c"
 
 /* ---- Shared globals / mocks ---- */
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
@@ -251,20 +252,20 @@ test_card_ensure_col_manifest_shrink(void)
 
 	/* Step 1: Build and store a card view with 40 granules (stride=1, n_sample=40) at manifest v1. */
 	setup_card_mocks(1, 40);
-	SIFT_CHECK(card_shm_make_key(&mock_rel, &cr, false, &mock_plan, false, &key));
+	SIFT_CHECK(sift_f2_card_shm_make_key(&mock_rel, &cr, false, &mock_plan, false, &key));
 	v_orig = build_view(&mock_rel, &cr, &mock_plan, false, CurrentMemoryContext, sampled, &nsampled);
 	SIFT_CHECK(v_orig != NULL && v_orig->n_sample == 40);
-	card_shm_store(&mock_rel, &key, (const F2CardView *) v_orig, sampled, nsampled);
+	sift_f2_card_shm_store(&mock_rel, &key, (const F2CardView *) v_orig, sampled, nsampled);
 
 	/* Step 2: Load from SHM (needs_chosen = true, n_sample = 40, stride = 1). */
-	v_shm = card_shm_load(&mock_rel, &key, CurrentMemoryContext, sampled, &nsampled);
+	v_shm = sift_f2_card_shm_load(&mock_rel, &key, CurrentMemoryContext, sampled, &nsampled);
 	SIFT_CHECK(v_shm != NULL && v_shm->n_sample == 40);
 	fv_shm = (F2CardView *) v_shm;
 	SIFT_CHECK(fv_shm->needs_chosen);
 
 	/* Step 3: Manifest shrinks from 40 granules (v1) to 5 granules (v2) before ensure_col() runs! */
 	setup_card_mocks(2, 5);
-	ensure_col(v_shm, 0);
+	sift_f2_card_ensure_col(v_shm, 0);
 
 	/* Must NOT crash/OOB under ASan, must detach stale shm_key and avoid writing mismatched col_zones. */
 	SIFT_CHECKF(fv_shm->col_loaded[0] == 1, "ensure_col must mark column loaded");
@@ -276,7 +277,7 @@ test_card_ensure_col_manifest_shrink(void)
 
 	/* Step 4: Verify SHM slot was NOT poisoned with v2's col_loaded=1 under v1's key! */
 	{
-		SiftCardStatsView *v_again = card_shm_load(&mock_rel, &key, CurrentMemoryContext, sampled, &nsampled);
+		SiftCardStatsView *v_again = sift_f2_card_shm_load(&mock_rel, &key, CurrentMemoryContext, sampled, &nsampled);
 
 		SIFT_CHECK(v_again != NULL);
 		SIFT_CHECKF(((F2CardView *) v_again)->col_loaded[0] == 0,

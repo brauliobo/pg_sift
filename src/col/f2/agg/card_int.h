@@ -77,6 +77,30 @@ typedef struct F2CardView
 extern Size sift_f2_card_view_size(uint32 ncols, uint32 nparts, uint32 nsample);
 extern void sift_f2_card_ensure_col(const SiftCardStatsView *s, uint32 col);
 
+static inline F2CardView *
+sift_f2_card_view_alloc(uint32 ncols, uint32 nparts, uint32 nsample, MemoryContext card_cx, Oid relid)
+{
+	char	   *base = palloc0(sift_f2_card_view_size(ncols, nparts, nsample));
+	F2CardView *fv = (F2CardView *) base;
+	SiftCardStatsView *v = &fv->view;
+	Size		off = MAXALIGN(sizeof(F2CardView));
+
+	v->cols = (SiftColCardStats *) (base + off);
+	off += MAXALIGN(ncols * sizeof(SiftColCardStats));
+	v->parts = (SiftCardPartition *) (base + off);
+	off += MAXALIGN(nparts * sizeof(SiftCardPartition));
+	v->sample = (SiftSampleGranule *) (base + off);
+	off += MAXALIGN(nsample * sizeof(SiftSampleGranule));
+	fv->col_loaded = (uint8 *) (base + off);
+	off += MAXALIGN(ncols);
+	fv->col_zones = (const SiftCardZone **) (base + off);
+	v->col_zones = fv->col_zones;
+	v->ensure_col = sift_f2_card_ensure_col;
+	fv->cx = card_cx;
+	fv->relid = relid;
+	return fv;
+}
+
 extern bool sift_f2_card_shm_make_key(Relation rel, const CardRel *cr, bool is_table,
 									  const SiftPlanSnapshot *plan, bool has_l0, CardShmKey *out);
 extern SiftCardStatsView *sift_f2_card_shm_load(Relation rel, const CardShmKey *key, MemoryContext card_cx,

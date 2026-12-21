@@ -87,14 +87,7 @@ sift_f2_card_shm_make_key(Relation rel, const CardRel *cr, bool is_table, const 
 		plan->npartitions < 0 || plan->npartitions > CARD_SHM_MAX_PARTS)
 		return false;
 	for (int i = 0; i < plan->npartitions; i++)
-	{
-		if (plan->partlists[i].nparts > 0 && first_blk == InvalidBlockNumber)
-		{
-			first_gen = plan->partlists[i].parts[0].part_gen;
-			first_blk = plan->partlists[i].parts[0].header_blk;
-		}
-		total_parts += (uint32) plan->partlists[i].nparts;
-	}
+		sift_plan_part_anchor(&plan->partlists[i], &first_gen, &first_blk, &total_parts);
 	memset(out, 0, sizeof(*out));
 	out->locator = rel->rd_locator;
 	out->manifest_version = plan->manifest_version;
@@ -153,8 +146,6 @@ sift_f2_card_shm_load(Relation rel, const CardShmKey *key, MemoryContext card_cx
 	F2CardView *fv;
 	SiftCardStatsView *v;
 	MemoryContext old;
-	Size		off;
-	char	   *base;
 
 	if (shm == NULL || (idx = card_shm_find_slot(shm, key, false)) < 0)
 		return NULL;
@@ -174,23 +165,8 @@ sift_f2_card_shm_load(Relation rel, const CardShmKey *key, MemoryContext card_cx
 		return NULL;
 	}
 	old = MemoryContextSwitchTo(card_cx);
-	base = palloc0(sift_f2_card_view_size(copy->ncols, copy->nparts, copy->n_sample));
-	fv = (F2CardView *) base;
+	fv = sift_f2_card_view_alloc(copy->ncols, copy->nparts, copy->n_sample, card_cx, RelationGetRelid(rel));
 	v = &fv->view;
-	off = MAXALIGN(sizeof(F2CardView));
-	v->cols = (SiftColCardStats *) (base + off);
-	off += MAXALIGN(copy->ncols * sizeof(SiftColCardStats));
-	v->parts = (SiftCardPartition *) (base + off);
-	off += MAXALIGN(copy->nparts * sizeof(SiftCardPartition));
-	v->sample = (SiftSampleGranule *) (base + off);
-	off += MAXALIGN(copy->n_sample * sizeof(SiftSampleGranule));
-	fv->col_loaded = (uint8 *) (base + off);
-	off += MAXALIGN(copy->ncols);
-	fv->col_zones = (const SiftCardZone **) (base + off);
-	v->col_zones = fv->col_zones;
-	v->ensure_col = sift_f2_card_ensure_col;
-	fv->cx = card_cx;
-	fv->relid = RelationGetRelid(rel);
 	fv->is_table = key->is_table;
 	fv->all_parts = copy->all_parts;
 	fv->needs_chosen = copy->nchosen > 0;
