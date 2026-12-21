@@ -251,9 +251,7 @@ needs_checkpoint(const SiftPartitionEntry *e, const TailList *list, int pages, B
 {
 	const int	checkpoint = (e->nparts + SIFT_PARTLIST_CAP - 1) / SIFT_PARTLIST_CAP;
 
-	if (!list->parts)
-		return true;
-	return pages > checkpoint && (list->highest >= cut || pages + move_reads(pages) > SIFT_TAIL_LIST_PAGES);
+	return pages > checkpoint && list->highest >= cut;
 }
 
 /* A packed slot swap checkpoints a single-page list at the same root switch. */
@@ -265,10 +263,11 @@ packed_swap(const TailList *list, BlockNumber cut)
 }
 
 static bool
-admit_list(TailResume *r, TailList *list, int holders, int pages, BlockNumber cut, int *left)
+admit_list(TailResume *r, TailList *list, int holders, int pages, BlockNumber cut, int *left, bool streamed)
 {
 	sift_phase_visit(sift_resource_id(col_tail_rehome, admit_list_visits, count));
-	const int	n = list->nparts;
+	const int	n = streamed ? (int) list->entry.nparts : list->nparts;
+	const int	avail = streamed ? list->nparts : n - r->offset;
 	const BlockNumber tail = sift_partentry_disk_tail_blk(&list->entry);
 	int			take = 0;
 
@@ -280,19 +279,80 @@ admit_list(TailResume *r, TailList *list, int holders, int pages, BlockNumber cu
 	}
 	if (list->highest >= cut || (BlockNumberIsValid(tail) && tail >= cut))
 		*left -= 2 * pages + 1;
-	while (take < Min(holders, n - r->offset) && move_reads(pages) <= *left)
+	while (take < Min(holders, avail) && move_reads(pages) <= *left)
 	{
 		*left -= move_reads(pages);
 		take++;
 		if (n > SIFT_PARTLIST_CAP)
 			pages++;
 	}
+	if (!take && avail > 0 && holders == r->limit)
+	{
+		*left = 0;
+		take = 1;
+	}
 	if (*left < 0 || (!take && n > r->offset))
 		return false;
-	list->parts += r->offset;
+	if (!streamed)
+		list->parts += r->offset;
 	list->nparts = take;
 	r->offset = r->offset + take < n ? r->offset + take : 0;
 	return true;
+}
+
+static void
+stream_partlist(Relation rel, const SiftPartitionEntry *e, int offset, int max_parts,
+				TailList *list, int *pages_out)
+{
+	SiftSourceCursor cursor;
+	SiftSourcePage page;
+	SiftPartDesc *parts = NULL;
+	int			cap = 0;
+	int			n = 0;
+	BlockNumber highest = 0;
+	uint64		reads = 0;
+
+	sift_source_begin(&cursor, e);
+	PG_TRY();
+	{
+		BlockNumber blk = cursor.next;
+
+		while (sift_source_next(rel, e, &cursor, &page))
+		{
+			if (BlockNumberIsValid(blk))
+				highest = Max(highest, blk);
+			for (uint32 i = 0; i < page.n; i++)
+			{
+				uint32		ord = page.first + i;
+
+				if ((int) ord < offset)
+					continue;
+				if (n < max_parts)
+				{
+					if (n == cap)
+					{
+						cap = Max(16, cap * 2);
+						parts = parts == NULL ? palloc_array(SiftPartDesc, cap) : repalloc_array(parts, SiftPartDesc, cap);
+					}
+					parts[n++] = page.parts[i];
+				}
+			}
+			blk = cursor.next != InvalidBlockNumber ? cursor.next :
+				cursor.add > 0 ? cursor.deltas[cursor.add - 1].block : InvalidBlockNumber;
+		}
+		for (int i = 0; i < cursor.depth; i++)
+			highest = Max(highest, cursor.deltas[i].block);
+		reads = cursor.reads;
+	}
+	PG_FINALLY();
+	{
+		sift_source_close(&cursor);
+	}
+	PG_END_TRY();
+	list->parts = parts;
+	list->nparts = n;
+	list->highest = highest;
+	*pages_out = (int) reads;
 }
 
 /* The key names the next partition. A list split across locks retains its descriptor ordinal through header updates. */
@@ -322,19 +382,31 @@ sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber sla
 			const SiftPartitionEntry *e = &leaf.entries[i];
 			TailList   *list = &t.lists[t.nlists];
 			int			before = left;
+			int			pages = 0;
 			int			start = r ? r->offset : 0;
-			int			available = r ? Min(left, (int) (r->budget / (8 * BLCKSZ))) : left;
-			int			unused = left - available;
+			bool		streamed = false;
 
 			if (t.nlists > 0 && e->nparts > holders)
 			{
 				full = true;
 				break;
 			}
-			list->parts = sift_manifest_read_parts_bounded(rel, e, &list->nparts, &available, &list->highest);
-			left = available + unused;
+			if (r)
+			{
+				stream_partlist(rel, e, start, holders, list, &pages);
+				left -= Min(left, pages);
+				streamed = true;
+			}
+			else
+			{
+				int			available = left;
+
+				list->parts = sift_manifest_read_parts_bounded(rel, e, &list->nparts, &available, &list->highest);
+				left = available;
+				pages = before - left;
+			}
 			if (r && e->nparts > SIFT_PARTLIST_CAP && r->prepared != e->part_id &&
-				needs_checkpoint(e, list, before - left, slab_lo))
+				needs_checkpoint(e, list, pages, slab_lo))
 			{
 				if (!t.nlists)
 					r->checkpoint = *e;
@@ -359,7 +431,7 @@ sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber sla
 			}
 			list->entry = *e;
 			list->path_hi = i == 0 ? leaf.path_hi : 0;
-			if (r && !admit_list(r, list, holders, before - left, slab_lo, &left))
+			if (r && !admit_list(r, list, holders, pages, slab_lo, &left, streamed))
 			{
 				r->incomplete = t.nlists == 0;
 				full = true;
