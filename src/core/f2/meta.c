@@ -7,6 +7,7 @@
 #include "port/pg_crc32c.h"
 
 #include "access/xlog.h"
+#include "access/xloginsert.h"
 #include "miscadmin.h"
 #include "storage/buf_internals.h"
 #include "storage/spin.h"
@@ -125,6 +126,24 @@ sift_blk_cover(Relation rel, const BlockNumber *blks, int n)
 {
 	if (!sift_blk_covered(rel, blks, n))
 		UnlockReleaseBuffer(sift_extend_zeroed_to(rel, blk_last(blks, n) + 1));
+}
+
+void
+sift_blk_extend_logged(Relation rel, BlockNumber nblocks)
+{
+	Buffer		last;
+
+	if (sift_main_nblocks(rel) >= nblocks)
+		return;
+	last = sift_extend_zeroed_to(rel, nblocks);
+	if (RelationNeedsWAL(rel))
+	{
+		START_CRIT_SECTION();
+		MarkBufferDirty(last);
+		log_newpage_buffer(last, false);
+		END_CRIT_SECTION();
+	}
+	UnlockReleaseBuffer(last);
 }
 
 /* Block 0 locked in share mode when that is free now; the content lock of a buffer is no LWLock in PostgreSQL 19, whose bufmgr.h tries only an exclusive one (ConditionalLockBuffer), which stands in for it */

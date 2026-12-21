@@ -280,12 +280,21 @@ prepare_slab_split(FsmCtx *c)
 {
 	Buffer		rootbuf = sift_fsm_lock_root(c->rel);
 	Page		root = BufferGetPage(rootbuf);
-	const int	want = pg_ceil_log2_32(sift_fsm_next_slab_blocks(SLABS(root)));
+	const uint32 nblocks = sift_fsm_next_slab_blocks(SLABS(root));
+	const int	want = pg_ceil_log2_32(nblocks);
 	bool		split = FSMM(root)->meta_free_count > 0 && slab_free_class(root, want, true) > want;
+	bool		extends = !split && slab_free_class(root, want, false) < 0;
 
 	UnlockReleaseBuffer(rootbuf);
 	if (split && !sift_fsm_release_room(c->rel, 1))
 		sift_fsm_queue_new_head(c);
+	if (extends)
+	{
+		BlockNumber hw = sift_fsm_high_water(c);
+
+		sift_fsm_high_water_check(c->rel, hw, nblocks);
+		sift_blk_extend_logged(c->rel, hw + nblocks);
+	}
 	return split;
 }
 
@@ -317,6 +326,7 @@ sift_fsm_claim_slab(FsmCtx *c)
 
 	CHECK_FOR_INTERRUPTS();
 	emptied = claim_slab_try(c, &x, InterruptHoldoffCount);
+	sift_blk_extend_logged(c->rel, sift_fsm_high_water(c));
 	if (emptied != InvalidBlockNumber)
 		sift_fsm_slab_mark(c->rel, &emptied, 1, true);
 	if (sift_fsm_stats_fast(c->rel).meta_free <= before)

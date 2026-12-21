@@ -256,6 +256,8 @@ extern Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode);
 extern Buffer sift_blk_new(Relation rel, BlockNumber blk);
 /* The relation reaches the highest of the blocks (extended with zeroed pages where it ends before): a later sift_blk_new of them, under a lock that excludes extension, only reads */
 extern void sift_blk_cover(Relation rel, const BlockNumber *blks, int n);
+/* Extend the relation with zeroed pages to nblocks and WAL-log the last page so standbys extend to match */
+extern void sift_blk_extend_logged(Relation rel, BlockNumber nblocks);
 /* Whether the relation already reaches every one of the blocks */
 extern bool sift_blk_covered(Relation rel, const BlockNumber *blks, int n);
 
