@@ -159,6 +159,7 @@ TESTING_REGRESS += col/f2/key_order
 TESTING_REGRESS += col/f2/lazy_granule_buffer_amp
 TESTING_REGRESS += col/f2/limits
 TESTING_REGRESS += col/f2/limits_ios
+TESTING_REGRESS += col/f2/list_lookup_preagg_cost_refusal
 TESTING_REGRESS += col/f2/maint_due_rank
 TESTING_REGRESS += col/f2/maint_parallel
 TESTING_REGRESS += col/f2/maint_regress

@@ -841,34 +841,46 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 			MemoryContextSwitchTo(scratch);
 			if (elem_unnest)
 			{
+				if (ix->indpred != NIL && !ix->predOK && !predicate_implied_by(pc->indpred, clauses, false))
+				{
+					MemoryContextSwitchTo(old_cx);
+					if (sift_agg_arms_noted())
+						sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_PREDICATE, pc->relname, false);
+					continue;
+				}
 				if (pc->is_list_lookup)
 				{
-					double		lcost, lshare = 1.0;
 					bool		matched = false;
 
-					if (ix->indpred == NIL || ix->predOK || predicate_implied_by(pc->indpred, clauses, false))
+					index = index_open(ix->indexoid, AccessShareLock);
+					preagg_plan_cand_load_lookup(pc, heap, base, index);
+					if (pc->lookup_ready && pc->group_leaf == spec->ext->elem.group_leaf &&
+						((pc->has_overall_rollup && spec_uses_no_lookup_elem_keys(spec, pc)) ||
+						 lookup_rels_match(root, pc->lookup_relid[0], pc->lookup_relid[1])) &&
+						lookup_dims_cover(spec, pc, base == heap ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema))
 					{
-						index = index_open(ix->indexoid, AccessShareLock);
-						preagg_plan_cand_load_lookup(pc, heap, base, index);
-						if (pc->lookup_ready && pc->group_leaf == spec->ext->elem.group_leaf &&
-							((pc->has_overall_rollup && spec_uses_no_lookup_elem_keys(spec, pc)) ||
-							 lookup_rels_match(root, pc->lookup_relid[0], pc->lookup_relid[1])) &&
-							lookup_dims_cover(spec, pc, base == heap ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema))
-							matched = sift_agg_derived_preagg_lookup_cost(root, rel, heap, index, base, spec, rows, &lcost, &lshare);
-						index_close(index, AccessShareLock);
+						probe.derived_preagg = ix->indexoid;
+						probe.derived_quals_implied = ix->indpred != NIL && predicate_implied_by(clauses, pc->indpred, false);
+						cost = sift_agg_derived_preagg_list_cost(root, rel, heap, index, base, spec, groups, rows,
+																 Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
+						matched = cost.cube >= 0;
 					}
+					index_close(index, AccessShareLock);
 					if (matched)
 					{
-						if (lcost < best_lookup_cost)
+						const double cscale = rows > 0.0 ? cost.rows / rows : 1.0;
+						const Cost	cand_cost = Max(normal - emit, 0.0) * cscale + emit;
+
+						if (cost.rank < best_lookup_cost)
 						{
 							SiftTwoExtPlan ext = {0};
 							uint32		lookup_dims = 0;
 							int			dead_left = -1,
 										mapped_rcol = -1;
 
-							best_lookup_cost = lcost;
+							best_lookup_cost = cost.rank;
 							spec->derived_list_preagg = ix->indexoid;
-							spec->derived_list_uncovered_share = lshare;
+							spec->derived_list_uncovered_share = cost.coverage >= 0.0 ? Max(0.0, 1.0 - cost.coverage) : 1.0;
 							spec->derived_dead_left_dim1 = 0;
 							if (sift_agg_two_filter_dims_ok(spec, -1, &ext, &lookup_dims, &dead_left, &mapped_rcol) &&
 								dead_left >= 0)
@@ -876,19 +888,15 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 						}
 						MemoryContextSwitchTo(old_cx);
 						root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, ix->indexoid);
-						sift_agg_arm_candidate_priced("sift_preagg", &cand, normal, normal);
+						cand.cube_ordinal = cost.cube_ordinal;
+						cand.coverage = cost.coverage;
+						cand.linked_ratio = cost.linked_ratio;
+						sift_agg_arm_candidate_priced("sift_preagg", &cand, cand_cost, normal);
 						continue;
 					}
 					MemoryContextSwitchTo(old_cx);
 					spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "derived_shape");
 					sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, pc->relname, true);
-					continue;
-				}
-				if (ix->indpred != NIL && !ix->predOK && !predicate_implied_by(pc->indpred, clauses, false))
-				{
-					MemoryContextSwitchTo(old_cx);
-					if (sift_agg_arms_noted())
-						sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_PREDICATE, pc->relname, false);
 					continue;
 				}
 			}

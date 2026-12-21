@@ -1,0 +1,1 @@
+col/f2/list_lookup_preagg_cost_refusal	src/col/f2/agg/preagg_plan.c:choose_preagg src/col/f2/agg/preagg_cost.c:price_matched_cube src/col/f2/agg/preagg_cost.c:sift_agg_derived_preagg_cost

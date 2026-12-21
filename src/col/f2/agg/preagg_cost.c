@@ -543,74 +543,6 @@ sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation bas
 	return facts->ready && facts->definition != NULL;
 }
 
-bool
-sift_agg_derived_preagg_lookup_cost(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double rows, double *cost_out, double *uncovered_share_out)
-{
-	PreaggCostMemo local = {0};
-	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
-	const SiftPreaggIndexSpec *definition = facts->definition;
-	double		covered, uncovered, stale_boundary, est_bytes, est_cells;
-	double		cal_uncov = 0.0;
-	uint32		cell_size = sizeof(SiftPreaggGroupHdr);
-	uint8		ndims = 0;
-
-	if (!facts->ready || definition == NULL)
-		return false;
-	if (spec != NULL && sift_preagg_plan_is_month_only(definition))
-	{
-		double		full_days = 0.0,
-					window_days = 0.0,
-					span_days = 0.0;
-
-		if (sift_agg_spec_range_days(root, rel, heap, base, spec, &full_days, &window_days, &span_days) &&
-			window_days > 0.0)
-		{
-			if (full_days <= 0.0)
-				return false;
-			cal_uncov = Max(0.0, 1.0 - full_days / window_days);
-		}
-	}
-	covered = Min(rows, (double) facts->linked_rows);
-	uncovered = Max(Max(0.0, rows - covered),
-					facts->base_rows > facts->linked_rows ? (double) (facts->base_rows - facts->linked_rows) : 0.0);
-	if (cal_uncov > 0.0)
-		uncovered = Max(uncovered, rows * cal_uncov);
-	if (uncovered_share_out != NULL)
-	{
-		double		link_uncov = facts->base_rows > 0
-			? Min(1.0, Max(0.0, (double) (facts->base_rows - facts->linked_rows)) / (double) facts->base_rows)
-			: 0.0;
-
-		*uncovered_share_out = Max(link_uncov, cal_uncov);
-	}
-	stale_boundary = facts->manifest_lag > 0
-		? Min(covered * 0.25, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
-	est_bytes = (double) facts->bytes;
-	if (definition->plan.ncubes > 0)
-	{
-		cell_size = (uint32) sift_pag_cell_size(&definition->plan.cube[0]);
-		ndims = definition->plan.cube[0].ndims;
-	}
-	est_cells = est_bytes / Max((double) cell_size, 1.0);
-	if (facts->cube_stats.valid && facts->cube_stats.total_cube_bytes > 0)
-	{
-		double		total_cells = 0.0;
-
-		for (int k = 0; k < facts->cube_stats.ncubes; k++)
-			total_cells += facts->cube_stats.cube_cells[k];
-		est_cells = total_cells * (est_bytes / (double) facts->cube_stats.total_cube_bytes);
-	}
-	*cost_out = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
-		.cube_bytes = est_bytes,
-		.est_cells = est_cells,
-		.uncovered_rows = uncovered,
-		.boundary_rows = stale_boundary,
-		.cell_size = cell_size,
-		.ndims = ndims
-	});
-	return true;
-}
-
 static void
 scale_cube_stats(const PreaggCostMemo *facts, const SiftPreaggIndexSpec *definition, double selectivity, bool can_prune,
 				 SiftPreaggCubeStats *out)
@@ -821,6 +753,37 @@ prepare_and_match_candidate(Relation heap, Relation index, Relation base, const 
 								   (is_map && map_cov != NULL && map_cov->refuse != AGG_REFUSE_NONE) ? map_cov->refuse : AGG_REFUSE_DERIVED_SHAPE,
 								   RelationGetRelationName(index), true);
 	return NULL;
+}
+
+SiftDerivedPreaggCost
+sift_agg_derived_preagg_list_cost(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation index, Relation base,
+								  const SiftAggSpec *spec, double groups, double rows, double selectivity)
+{
+	PreaggCostWork w;
+	const PreaggCostMemo *facts;
+	double		cal_uncov = 0.0;
+
+	init_cost_work(&w, index, rows);
+	facts = load_ready_scaled(heap, index, base, &w, selectivity);
+	if (facts == NULL || facts->definition->plan.ncubes <= 0)
+		return w.cost;
+	if (sift_preagg_plan_is_month_only(facts->definition))
+	{
+		double		full_days = 0.0,
+					window_days = 0.0,
+					span_days = 0.0;
+
+		if (sift_agg_spec_range_days(root, rel, heap, base, spec, &full_days, &window_days, &span_days) &&
+			window_days > 0.0)
+		{
+			if (full_days <= 0.0)
+				return w.cost;
+			cal_uncov = Max(0.0, 1.0 - full_days / window_days);
+		}
+	}
+	price_matched_cube(index, facts, facts->definition, w.scaled, spec, groups, rows, selectivity,
+					   w.can_prune ? 1.0 : 0.0, false, 0, cal_uncov, &w.cand, &w.cost);
+	return w.cost;
 }
 
 SiftDerivedPreaggCost
