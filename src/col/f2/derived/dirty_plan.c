@@ -316,6 +316,19 @@ sift_derived_source_current(Relation index, const SiftDerivedBase *base, const S
 		validated = e && e->dv_gen == (BlockNumberIsValid(source->part.dv_blk) ? source->part.dv_gen : 0) &&
 			e->ndead == source->part.ndead && e->settled == ((source->part.flags & SIFT_PART_FLAG_DV_SETTLED) != 0);
 	}
+	if (ops->kind == SIFT_AM_PROJ && ledger->header.link_mode == SIFT_DERIVED_MULTI_GEN)
+	{
+		int			next = sift_derived_lower(ledger, old->link.src_gen) + 1;
+
+		if (next < ledger->n)
+		{
+			SiftDerivedRecord item;
+			const SiftDerivedRecord *r = sift_derived_get(ledger, next, &item);
+
+			if (r->link.src_gen == old->link.src_gen)
+				return false;
+		}
+	}
 	if (validated && !has_cd && !ledger->has_batch_cd && sift_derived_epochs_sufficient(index, ops, &ledger->header))
 		return true;
 	if ((!validated && !ops->reuse_part(index, source, old)) ||

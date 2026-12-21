@@ -95,3 +95,5 @@ installcheck-col/scope/journal_precreated_format1
 installcheck-col/f2/preagg_part_lowmem_publish
 # Uses sift_table (Format 2 only).
 installcheck-col/scope/journal/set_am_drop
+# Format 2 derived sift_proj spill/merge under tight maintenance_work_mem.
+installcheck-col/f2/proj_lowmem_merge

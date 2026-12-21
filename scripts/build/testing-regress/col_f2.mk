@@ -215,6 +215,7 @@ TESTING_REGRESS += col/f2/proj_bytea_key
 TESTING_REGRESS += col/f2/proj_ddl_acid
 TESTING_REGRESS += col/f2/proj_leaves_indexes
 TESTING_REGRESS += col/f2/proj_pred_col_delta
+TESTING_REGRESS += col/f2/proj_lowmem_merge
 TESTING_REGRESS += col/f2/proj_tiered
 TESTING_REGRESS += col/f2/projections
 TESTING_REGRESS += col/f2/prune
