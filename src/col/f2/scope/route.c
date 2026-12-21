@@ -626,13 +626,13 @@ probe_members_with_meta(const SiftScopeStorage *storage, SiftF2Store *store, con
 	if (m->pair_ckpt_v2.len == 0)
 		return false;
 	sift_f2s_storage_cfg(storage, store, ord, &cfg);
-	if (!(storage->summaries == rel ? sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version) :
-		  sift_f2s_cfg_deltas_clear(rel, store, &cfg, NULL, plan->manifest_version)))
-		return false;
 	if (!sift_f2s_pair_edits(storage->summaries, ord, m, snap, keys, nkeys, NULL, &changed, &nchanged))
 		return false;
 	if (nchanged > 0)
 	{
+		if (!(storage->summaries == rel ? sift_f2s_deltas_clear(rel, store, ord, plan->manifest_version) :
+			  sift_f2s_cfg_deltas_clear(rel, store, &cfg, NULL, plan->manifest_version)))
+			return false;
 		if (sift_f2s_mem_leaf(&store->schema->cols[cfg.member_leaf]) ||
 			(p = named_parts_open(rel, store, plan, m, &cfg, snap, &heap)) == NULL)
 			return false;
