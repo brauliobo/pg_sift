@@ -22,7 +22,31 @@ base_var(List *targetlist, AttrNumber slot)
 	return v->varlevelsup == 0 && bms_is_empty(v->varnullingrels) ? v : NULL;
 }
 
-static bool base_pair_matches(PlanState *ps, AttrNumber kslot, AttrNumber pslot, const SiftDerivedListHdr *h);
+static bool
+base_pair_matches(PlanState *ps, AttrNumber kslot, AttrNumber pslot, const SiftDerivedListHdr *h);
+
+/*
+ * When ps is a CustomScanState and a Var uses INDEX_VAR, resolve slot through
+ * custom_scan_tlist. If the CustomScan wraps an outer child without custom
+ * subplans, return that child in *child_out so callers descend into it.
+ */
+static const Var *
+resolve_custom_scan_var(const PlanState *ps, AttrNumber slot, PlanState **child_out)
+{
+	const CustomScan *cscan;
+	const Var  *v;
+
+	*child_out = NULL;
+	if (!IsA(ps, CustomScanState))
+		return NULL;
+	cscan = (const CustomScan *) ps->plan;
+	v = base_var(cscan->custom_scan_tlist, slot);
+	if (v == NULL)
+		return NULL;
+	if (outerPlanState(ps) != NULL && cscan->custom_plans == NIL)
+		*child_out = outerPlanState(ps);
+	return v;
+}
 
 static bool
 append_pair_matches(PlanState **plans, int nplans, AttrNumber kslot, AttrNumber pslot, const SiftDerivedListHdr *h)
@@ -153,6 +177,21 @@ base_pair_matches(PlanState *ps, AttrNumber kslot, AttrNumber pslot, const SiftD
 	if (child != NULL)
 		return base_pair_matches(child, k->varattno, p->varattno, h);
 
+	if (IsA(ps, CustomScanState) && k->varno == INDEX_VAR)
+	{
+		PlanState  *k_child, *p_child;
+		const Var  *kv = resolve_custom_scan_var(ps, k->varattno, &k_child);
+		const Var  *pv = resolve_custom_scan_var(ps, p->varattno, &p_child);
+
+		if (kv == NULL || pv == NULL)
+			return false;
+		if (k_child != NULL && k_child == p_child)
+			return base_pair_matches(k_child, k->varattno, p->varattno, h);
+		if (kv->varno != pv->varno)
+			return false;
+		k = kv;
+		p = pv;
+	}
 	if (IsA(ps, IndexOnlyScanState) && k->varno == INDEX_VAR)
 	{
 		const IndexOnlyScan *scan = (IndexOnlyScan *) ps->plan;
@@ -278,6 +317,24 @@ entity_scan_pk_eq(PlanState *ps, AttrNumber pslot, const SiftDerivedListHdr *h, 
 		{
 			ps = ((CteScanState *) ps)->cteplanstate;
 			pslot = p->varattno;
+		}
+		else if (IsA(ps, CustomScanState) && p->varno == INDEX_VAR)
+		{
+			PlanState  *cs_child;
+			const Var  *cv = resolve_custom_scan_var(ps, p->varattno, &cs_child);
+
+			if (cv == NULL)
+				return false;
+			if (cs_child != NULL)
+			{
+				ps = cs_child;
+				pslot = p->varattno;
+			}
+			else
+			{
+				p = cv;
+				break;
+			}
 		}
 		else if (p->varno == OUTER_VAR && outerPlanState(ps) != NULL)
 		{
