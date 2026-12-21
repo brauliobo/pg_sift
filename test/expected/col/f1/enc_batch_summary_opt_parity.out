@@ -54,7 +54,7 @@ VACUUM (ANALYZE) facts;
 SELECT sift.maintain('facts_col_idx');
        maintain       
 ----------------------
- (f,0,1,0,32,45,done)
+ (f,0,1,0,32,28,done)
 (1 row)
 
 SELECT sift.col_verify('facts_col_idx', true);
