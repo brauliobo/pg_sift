@@ -435,6 +435,32 @@ values_bound(const List *clauses)
 	return (uint32) Min(n, MaxAllocSize / sizeof(uint64));
 }
 
+static bool
+card_expr_pred(SiftAggCardQuery *out, const Node *e, Index relid, const IndexOptInfo *ix)
+{
+	bool		taken;
+
+	if (agg_node_has_extern_param(e) && !is_param_list(e))
+		return false;
+	switch (nodeTag(e))
+	{
+		case T_OpExpr:
+			taken = op_pred(out, (OpExpr *) e, relid, ix);
+			if (taken && out->q.npreds > 0 && out->preds[out->q.npreds - 1].kind == SCP_EQ)
+				out->eq[out->q.npreds - 1] = (OpExpr *) e;
+			break;
+		case T_ScalarArrayOpExpr:
+			taken = in_pred(out, (ScalarArrayOpExpr *) e, relid, ix);
+			break;
+		case T_NullTest:
+			taken = null_pred(out, (NullTest *) e, relid, ix);
+			break;
+		default:
+			taken = false;
+	}
+	return taken || key_pred(out, e, relid, ix);
+}
+
 void
 sift_agg_card_query(const List *clauses, Index relid, const IndexOptInfo *ix, SiftAggCardQuery *out)
 {
@@ -443,32 +469,7 @@ sift_agg_card_query(const List *clauses, Index relid, const IndexOptInfo *ix, Si
 	out->vals = palloc(Max(out->cap, 1) * sizeof(uint64));
 	foreach_ptr(RestrictInfo, ri, (List *) clauses)
 	{
-		const Node *e = (Node *) ri->clause;
-		bool		taken;
-
-		if (agg_node_has_extern_param(e) && !is_param_list(e))
-		{
-			out->rest = lappend(out->rest, ri);
-			continue;
-		}
-		switch (nodeTag(e))
-		{
-			case T_OpExpr:
-				taken = op_pred(out, (OpExpr *) e, relid, ix);
-				if (taken && out->q.npreds > 0 && out->preds[out->q.npreds - 1].kind == SCP_EQ)
-					out->eq[out->q.npreds - 1] = (OpExpr *) e;
-				break;
-			case T_ScalarArrayOpExpr:
-				taken = in_pred(out, (ScalarArrayOpExpr *) e, relid, ix);
-				break;
-			case T_NullTest:
-				taken = null_pred(out, (NullTest *) e, relid, ix);
-				break;
-			default:
-				taken = false;
-		}
-		taken = taken || key_pred(out, e, relid, ix);
-		if (!taken)
+		if (!card_expr_pred(out, (Node *) ri->clause, relid, ix))
 			out->rest = lappend(out->rest, ri);
 	}
 	out->q = (SiftCardQuery) {.preds = out->preds,.npreds = out->q.npreds,.lead_col = -1,.has_uncovered = out->rest != NIL};
@@ -560,22 +561,124 @@ sift_agg_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, co
 	return applied;
 }
 
+static uint32
+expr_values_bound(const Node *e)
+{
+	uint64		n = 1;
+
+	if (IsA(e, ScalarArrayOpExpr))
+		n += sift_agg_const_array_len(lsecond(((const ScalarArrayOpExpr *) e)->args));
+	else if (IsA(e, BoolExpr) && ((const BoolExpr *) e)->boolop == AND_EXPR)
+	{
+		n = 0;
+		foreach_ptr(Node, arg, ((const BoolExpr *) e)->args)
+			n += expr_values_bound(arg);
+	}
+	return (uint32) Min(n, MaxAllocSize / sizeof(uint64));
+}
+
+static bool
+or_clause_kept(const BoolExpr *or_expr, Index relid, const IndexOptInfo *ix, const SiftCardStatsView *view, bool *out_kept)
+{
+	const uint32 ns = view->n_sample;
+	bool	   *arm_kept = palloc(ns * sizeof(bool));
+
+	memset(out_kept, 0, ns * sizeof(bool));
+	foreach_ptr(Node, arm, or_expr->args)
+	{
+		SiftAggCardQuery aq = {0};
+
+		aq.cap = expr_values_bound(arm);
+		aq.vals = palloc(Max(aq.cap, 1) * sizeof(uint64));
+		if (IsA(arm, BoolExpr) && ((const BoolExpr *) arm)->boolop == AND_EXPR)
+		{
+			foreach_ptr(Node, c, ((const BoolExpr *) arm)->args)
+				card_expr_pred(&aq, c, relid, ix);
+		}
+		else
+			card_expr_pred(&aq, arm, relid, ix);
+		if (aq.q.npreds == 0)
+		{
+			pfree(aq.vals);
+			pfree(arm_kept);
+			return false;
+		}
+		aq.q.preds = aq.preds;
+		sift_card_sample_kept(view, &aq.q, arm_kept);
+		pfree(aq.vals);
+		for (uint32 g = 0; g < ns; g++)
+			out_kept[g] |= arm_kept[g];
+	}
+	pfree(arm_kept);
+	return true;
+}
+
 double
 sift_agg_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, List *clauses, List **rest)
 {
 	SiftAggCardQuery cq;
 	SiftCardEst est;
+	List	   *plain = NIL,
+			   *ors = NIL;
 
 	if (view == NULL || view->n_sample == 0 || may_leak(root, rel))
 	{
 		*rest = clauses;
 		return -1;
 	}
-	sift_agg_card_query(clauses, rel->relid, ix, &cq);
-	sift_card_estimate(view, &cq.q, &est);
-	pfree(cq.vals);
-	*rest = cq.rest;
-	return est.g_total > 0 ? est.g_eff / est.g_total : -1;
+	foreach_ptr(RestrictInfo, ri, clauses)
+	{
+		if (IsA(ri->clause, BoolExpr) && ((const BoolExpr *) ri->clause)->boolop == OR_EXPR)
+			ors = lappend(ors, ri);
+		else
+			plain = lappend(plain, ri);
+	}
+	if (ors == NIL)
+	{
+		sift_agg_card_query(clauses, rel->relid, ix, &cq);
+		sift_card_estimate(view, &cq.q, &est);
+		pfree(cq.vals);
+		*rest = cq.rest;
+		return est.g_total > 0 ? est.g_eff / est.g_total : -1;
+	}
+	else
+	{
+		const uint32 ns = view->n_sample;
+		bool	   *kept = palloc(ns * sizeof(bool)),
+				   *or_kept = palloc(ns * sizeof(bool));
+		double		wsurv = 0,
+					wall = 0;
+
+		sift_agg_card_query(plain, rel->relid, ix, &cq);
+		if (cq.q.npreds > 0)
+			sift_card_sample_kept(view, &cq.q, kept);
+		else
+			memset(kept, 1, ns * sizeof(bool));
+		pfree(cq.vals);
+		*rest = cq.rest;
+		foreach_ptr(RestrictInfo, ri, ors)
+		{
+			if (or_clause_kept((const BoolExpr *) ri->clause, rel->relid, ix, view, or_kept))
+			{
+				for (uint32 g = 0; g < ns; g++)
+					kept[g] &= or_kept[g];
+			}
+			else
+				*rest = lappend(*rest, ri);
+		}
+		for (uint32 g = 0; g < ns; g++)
+		{
+			const double w = (double) view->sample[g].weight;
+
+			wsurv += kept[g] ? w : 0;
+			wall += w;
+		}
+		pfree(kept);
+		pfree(or_kept);
+		list_free(plain);
+		list_free(ors);
+		return wall > 0 ? wsurv / wall : -1;
+	}
 }
 
 /* the statistics of the integer leaf a comparison of rest (an equality or an order) holds against no column of rel, when its sampled zones have a shape; NULL: none */

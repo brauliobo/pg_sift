@@ -231,6 +231,7 @@ typedef struct SiftCardEst
 } SiftCardEst;
 
 extern void sift_card_estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out);
+extern void sift_card_sample_kept(const SiftCardStatsView *s, const SiftCardQuery *q, bool *kept);
 
 /* The mean of the values of an integer leaf that are not NULL: the one its format keeps, of the midpoints of its equal-depth buckets, or of its range when it has none; -1 without a range */
 extern double sift_card_mean(const SiftColCardStats *cs);

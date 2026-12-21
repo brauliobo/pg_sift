@@ -97,6 +97,13 @@ zone_answers(const Expr *clause)
 				return false;
 		return true;
 	}
+	if (IsA(clause, BoolExpr) && ((const BoolExpr *) clause)->boolop == AND_EXPR)
+	{
+		foreach_ptr(Expr, arm, ((const BoolExpr *) clause)->args)
+			if (!zone_answers(arm))
+				return false;
+		return true;
+	}
 	if (IsA(clause, NullTest))
 		return true;
 	if (IsA(clause, OpExpr))

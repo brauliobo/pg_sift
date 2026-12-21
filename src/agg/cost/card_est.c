@@ -882,6 +882,42 @@ sift_card_estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardE
 		pfree(arena.heap[--arena.nheap]);
 }
 
+void
+sift_card_sample_kept(const SiftCardStatsView *s, const SiftCardQuery *q, bool *kept)
+{
+	const uint32 np = Min(q->npreds, SIFT_CARD_MAX_PREDS);
+	ValArena	arena;
+	Single		sg[SIFT_CARD_MAX_PREDS];
+	PredVals	pv[SIFT_CARD_MAX_PREDS];
+
+	arena.used = 0;
+	arena.nheap = 0;
+	for (uint32 i = 0; i < np; i++)
+	{
+		pv[i] = pred_vals(&arena, &q->preds[i]);
+		sg[i] = single_of(s, &q->preds[i], &pv[i]);
+	}
+	for (uint32 g = 0; g < s->n_sample; g++)
+	{
+		const SiftSampleGranule *sgr = &s->sample[g];
+		double		pg = sgr->part_idx < s->nparts ? part_fraction(q, &s->parts[sgr->part_idx]) : 1.0;
+
+		for (uint32 i = 0; i < np && pg > 0; i++)
+		{
+			const SiftCardPred *pr = &q->preds[i];
+			const SiftCardZone z = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ? sift_card_zone(s, pr->col, g) : (SiftCardZone) {0};
+			const double pj = pr->col < s->ncols && pr->kind != SCP_SCOPE_IN ?
+				zone_sel(pr, &s->cols[pr->col], &pv[i], &z, sgr->nrows, sg[i].sel) : sg[i].sel;
+
+			if (pj <= 0)
+				pg = 0;
+		}
+		kept[g] = pg > 0;
+	}
+	while (arena.nheap > 0)
+		pfree(arena.heap[--arena.nheap]);
+}
+
 /* the mean of the non-NULL rows: the common values at their shares, the rest at the histogram's mean */
 static double
 with_mcvs_mean(const SiftColCardStats *cs, double rest_mean)
