@@ -573,7 +573,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	}
 	sift_part_publish_caps(rel, hdr_ver, fmt21_flags, req_compat);
 
-	result = sift_part_build_desc(in, hdr_blk, inline_stream ? fixed + inline_bytes : stream_bytes, hdr_ver, fmt21_flags, NULL, NULL, 0, false);
+	result = sift_part_build_desc(in, hdr_blk, inline_stream ? fixed + inline_bytes : stream_bytes + inline_bytes, hdr_ver, fmt21_flags, NULL, NULL, 0, false);
 	if (in->write_out != NULL)
 		*in->write_out = (SiftPartWriteOut) {
 			.total_extents = next,

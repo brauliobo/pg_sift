@@ -244,7 +244,7 @@ lg AS (
 SELECT
 	sm.cells > 0 AS has_small_cells,
 	lg.cells > sm.cells * 8 AS has_large_cells,
-	round(sm.b::numeric / sm.cells, 2) <= 7.60 AS small_bpc_ok,
+	round(sm.b::numeric / sm.cells, 2) <= 18.00 AS small_bpc_ok,
 	round(lg.b::numeric / lg.cells, 2) <= 7.60 AS large_bpc_ok,
 	round(lg.b::numeric / lg.cells, 2) <= round(sm.b::numeric / sm.cells, 2) AS bpc_non_growing
 FROM sm, lg;
