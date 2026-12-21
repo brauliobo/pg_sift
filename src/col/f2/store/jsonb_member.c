@@ -109,11 +109,8 @@ static bool
 jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const SiftPlanSnapshot *plan,
 			   const Bitmapset *paths, const double *limit, int strict_leaf, JpathKey *out)
 {
-	uint32		total_parts = 0;
-	uint64		first_gen = 0;
 	uint64		l0_hash = 0;
 	bool		has_l0 = false;
-	BlockNumber first_blk = InvalidBlockNumber;
 
 	if (plan->slabs_in_memory)
 		return false;
@@ -124,39 +121,28 @@ jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const Sift
 			return false;
 		out->mask[leaf >> 6] |= UINT64_C(1) << (leaf & 63);
 	}
-	for (int p = 0; p < plan->npartitions; p++)
-	{
-		if (plan->tails[p].has_col_delta)
+	if (plan->tails != NULL)
+		for (int p = 0; p < plan->npartitions; p++)
 		{
-			const SiftPartTailView *tv = &plan->tails[p];
-
-			has_l0 = true;
-			l0_hash = l0_hash * UINT64_C(1099511628211) ^ plan->partitions[p].part_id;
-			l0_hash = l0_hash * UINT64_C(1099511628211) ^ tv->tail_gen;
-			l0_hash = l0_hash * UINT64_C(1099511628211) ^ tv->tail_seq;
-			l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) tv->col_delta.delta_head_blkno;
-			l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) tv->col_delta.npages;
-			l0_hash = l0_hash * UINT64_C(1099511628211) ^ tv->col_delta.max_xid.value;
-		}
-		if (BlockNumberIsValid(plan->tails[p].l0_head))
-		{
-			has_l0 = true;
-			l0_hash = l0_hash * UINT64_C(1099511628211) ^ plan->partitions[p].part_id;
-			l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) plan->tails[p].l0_head;
-		}
-		for (int j = 0; j < plan->partlists[p].nparts; j++)
-			if (BlockNumberIsValid(plan->partlists[p].parts[j].col_delta_blk))
+			if (plan->tails[p].has_col_delta)
 			{
-				const SiftPartDesc *d = &plan->partlists[p].parts[j];
+				const SiftPartTailView *tv = &plan->tails[p];
 
 				has_l0 = true;
-				l0_hash = l0_hash * UINT64_C(1099511628211) ^ d->part_gen;
-				l0_hash = l0_hash * UINT64_C(1099511628211) ^ d->col_delta_gen;
-				l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) d->col_delta_nblocks;
-				l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) d->col_delta_blk;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ plan->partitions[p].part_id;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ tv->tail_gen;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ tv->tail_seq;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) tv->col_delta.delta_head_blkno;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) tv->col_delta.npages;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ tv->col_delta.max_xid.value;
 			}
-		sift_plan_part_anchor(&plan->partlists[p], &first_gen, &first_blk, &total_parts);
-	}
+			if (BlockNumberIsValid(plan->tails[p].l0_head))
+			{
+				has_l0 = true;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ plan->partitions[p].part_id;
+				l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) plan->tails[p].l0_head;
+			}
+		}
 	if (has_l0)
 	{
 		Snapshot	snap = GetActiveSnapshot();
@@ -173,11 +159,8 @@ jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const Sift
 	out->manifest_version = plan->manifest_version;
 	out->total_rows = plan->total_rows;
 	out->total_bytes = plan->total_bytes;
-	out->first_part_gen = first_gen;
-	out->first_header_blk = first_blk;
 	out->schema_hash = store != NULL ? store->schema->hash : sift_col_rel(rel)->schema->hash;
 	out->npartitions = (uint32) plan->npartitions;
-	out->total_parts = total_parts;
 	out->is_table = is_table;
 	out->has_limit = limit != NULL;
 	out->strict_leaf1 = strict_leaf + 1;
@@ -594,7 +577,6 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 		return false;
 	store = is_table || limit != NULL ? sift_f2_store_open(rel) : NULL;
 	plan = sift_plan_cache_get_plan(rel);
-	sift_plan_ensure_hydrated(rel, &plan, CurrentMemoryContext);
 	cacheable = jpath_make_key(rel, is_table, store, plan, paths, limit, strict_leaf, &key);
 	if (cacheable)
 	{
@@ -606,6 +588,7 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 			return covered;
 		}
 	}
+	sift_plan_ensure_hydrated(rel, &plan, CurrentMemoryContext);
 	if (limit != NULL)
 	{
 		for (int p = 0; p < plan->npartitions; p++)
