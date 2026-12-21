@@ -877,12 +877,18 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 		const SiftPreaggCubeDesc *cube = &definition->plan.cube[matched_cube];
 		const int  *first = spec->is_table ? sift_f2_store_open(base)->att_first : sift_col_rel(base)->first;
 		const int	natt = RelationGetNumberOfAttributes(base);
-		const int	base_lead = spec->is_table
-			? (sift_f2_store_open(base)->nkey > 0 ? (int) sift_f2_store_open(base)->key_cols[0] : -1)
-			: (sift_f2_rel(base)->nkey > 0 ? (int) sift_f2_rel(base)->key_cols[0] : -1);
+		const int	base_nkey = spec->is_table
+			? (int) sift_f2_store_open(base)->nkey
+			: (int) sift_f2_rel(base)->nkey;
+		const uint16 *base_keys = spec->is_table
+			? sift_f2_store_open(base)->key_cols
+			: sift_f2_rel(base)->key_cols;
+		const int	base_lead = base_nkey > 0 ? (int) base_keys[0] : -1;
+		const int	base_key2 = base_nkey > 1 ? (int) base_keys[1] : -1;
 		const int	cube_lead = cube->ndims > 0 ? (int) cube->dim_leaf[0] : -1;
+		const bool	base_lead_constrained = map_qual_constrains_leaf(spec, first, natt, base_lead);
 		const bool	can_prune = w.can_prune &&
-			(map_qual_constrains_leaf(spec, first, natt, base_lead) || map_qual_constrains_leaf(spec, first, natt, cube_lead));
+			(base_lead_constrained || map_qual_constrains_leaf(spec, first, natt, cube_lead));
 		const double scan_share = facts->base_rows > 0
 			? Min(rows / (double) facts->base_rows, 1.0)
 			: selectivity;
@@ -890,21 +896,28 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 			? Min(scan_share, spec->key_share)
 			: scan_share;
 		const double prune_share = (can_prune && eff_share > 0.0 && eff_share < 1.0) ? eff_share : 1.0;
+		const bool	has_lookup = map_has_lookup_dim(spec);
+		const bool	can_prune_key2 = can_prune && has_lookup && base_lead_constrained && base_key2 >= 0 &&
+			selectivity > 0.0 && selectivity < 1.0 &&
+			map_qual_constrains_leaf(spec, first, natt, base_key2) &&
+			sift_agg_preagg_find_dim(cube, base_key2) >= 0;
+		const double cell_prune_share = can_prune_key2 ? prune_share * selectivity : prune_share;
 		const double linked_ratio = rows > 0.0 ? Min(rows, (double) facts->linked_rows) / rows : 0.0;
 		const double cov_frac = (map_cov.dim_direct && map_cov.cal_aligned) ? linked_ratio : 0.0;
 
-		scale_cube_stats(facts, definition, prune_share, can_prune, w.scaled);
-		if (map_has_lookup_dim(spec))
+		scale_cube_stats(facts, definition, cell_prune_share, can_prune, w.scaled);
+		if (has_lookup)
 		{
 			/* rows already reflects key_share and range pruning from the base scan */
 			const double kept_cells = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].cell_count * prune_share
+				? (double) facts->family_meta.cube[matched_cube].cell_count * cell_prune_share
 				: (double) w.scaled[matched_cube].est_cells;
 			const double summary_bytes = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].stream_bytes * prune_share
+				? (double) facts->family_meta.cube[matched_cube].stream_bytes * cell_prune_share
 				: (double) w.scaled[matched_cube].bytes;
 			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
 			const uint64 est_rows = facts->base_rows > 0 ? facts->base_rows : (uint64) Max(rows, 1.0);
+			const double match_frac = facts->base_rows > 0 ? selectivity : 1.0;
 			bool		has_dist = false;
 			SiftMapPreaggWorkEst est;
 			double		total_work;
@@ -913,7 +926,7 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 
 			for (int j = 0; j < spec->naggs; j++)
 				has_dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
-			est = sift_preagg_elem_work_est(cube, (uint64) matched_rows, 1.0, SIFT_PREAGG_RAW_ROW_ELEMS, kept_cells,
+			est = sift_preagg_elem_work_est(cube, (uint64) matched_rows, match_frac, SIFT_PREAGG_RAW_ROW_ELEMS, kept_cells,
 											has_dist);
 			total_work = sift_preagg_stored_read_work(summary_pages, est.cell_work);
 			if (est.exceeds_raw || (est.raw_budget > 0.0 && total_work >= est.raw_budget))
@@ -927,7 +940,7 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 				return w.cost;
 			}
 		}
-		price_matched_cube(index, facts, definition, w.scaled, spec, groups, rows, selectivity, prune_share, false, matched_cube, 0.0, &w.cand, &w.cost);
+		price_matched_cube(index, facts, definition, w.scaled, spec, groups, rows, selectivity, cell_prune_share, false, matched_cube, 0.0, &w.cand, &w.cost);
 		w.cost.coverage = w.cand.coverage = cov_frac;
 	}
 	return w.cost;

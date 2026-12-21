@@ -105,7 +105,8 @@ BEGIN
     SELECT FROM checks WHERE raw + stored = 0 OR
       (variant = 'base' AND (stored <> 0 OR raw = 0)) OR
       (variant <> 'base' AND label = 'covered' AND (raw = 0 OR stored <> 1 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw')) OR
-      (variant <> 'base' AND label <> 'covered' AND (stored <> 0 OR raw = 0 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw'))
+      (variant <> 'base' AND label <> 'covered' AND (label = 'many' OR variant = 'single') AND (stored <> 0 OR raw = 0 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw')) OR
+      (variant = 'multiple' AND label = 'narrow' AND (stored <> 0 OR raw = 0 OR reason IS DISTINCT FROM 'no_matching_cube'))
   ) THEN
     RAISE EXCEPTION 'Unexpected routing/fallback in checks';
   END IF;
@@ -123,7 +124,7 @@ END $$;
 
 SELECT count(*) AS matched,
        count(*) FILTER (WHERE variant <> 'base' AND label = 'covered' AND stored = 1 AND raw > 0) AS covered_dense_raw,
-       count(*) FILTER (WHERE variant <> 'base' AND label <> 'covered' AND stored = 0 AND raw > 0 AND reason = 'cube_cost_exceeds_raw') AS rejected_raw
+       count(*) FILTER (WHERE variant <> 'base' AND label <> 'covered' AND stored = 0 AND raw > 0 AND reason IN ('cube_cost_exceeds_raw', 'no_matching_cube')) AS rejected_raw
 FROM checks;
 
 ROLLBACK;
