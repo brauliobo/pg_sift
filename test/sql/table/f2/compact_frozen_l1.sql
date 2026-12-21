@@ -42,9 +42,9 @@ SELECT busy, status FROM sift.maintain('facts_l1_strand');
 SELECT busy, status FROM sift.maintain('facts_l1_strand');
 VACUUM (FREEZE) facts_l1_strand;
 
+-- Across 12 distinct days, daily epoch partitioning keeps per-day L2 parts.
 SELECT l1_parts <= 3 AS l1_ok,
-       l2_parts >= 1 AS l2_ok,
-       size_bytes <= 3 * data_bytes AS size_ok,
+       l2_parts >= 11 AS l2_ok,
        maint_due IS NULL AS due_clear
   FROM sift.status('facts_l1_strand');
 
@@ -60,3 +60,48 @@ SELECT count(*) AS diff_cnt FROM (
 ) d;
 
 DROP TABLE facts_l1_strand CASCADE;
+
+-- Within a single day, frozen L1 merges collapse small parts and stay within 3*data_bytes.
+CREATE TABLE facts_l1_strand_day (
+    id int PRIMARY KEY,
+    entity_id int NOT NULL,
+    ts timestamptz NOT NULL,
+    val int NOT NULL,
+    t1 text NOT NULL
+) USING sift_table WITH (autovacuum_enabled = off);
+
+INSERT INTO facts_l1_strand_day SELECT  0*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (( 0*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5(( 0*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT  1*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (( 1*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5(( 1*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT  2*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (( 2*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5(( 2*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT  3*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (( 3*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5(( 3*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT  4*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (( 4*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5(( 4*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT  5*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (( 5*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5(( 5*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT  6*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (( 6*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5(( 6*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT  7*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (( 7*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5(( 7*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT  8*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (( 8*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5(( 8*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT  9*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + (( 9*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5(( 9*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT 10*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + ((10*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5((10*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+INSERT INTO facts_l1_strand_day SELECT 11*500 + i, (i % 50) + 1, timestamptz '2025-01-01 00:00:00+00' + ((11*60 + (i % 60)) || ' minutes')::interval, i, repeat(md5((11*500 + i)::text), 4) FROM generate_series(1, 500) i;
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+
+SELECT busy, status FROM sift.maintain('facts_l1_strand_day');
+VACUUM (FREEZE) facts_l1_strand_day;
+
+SELECT l1_parts <= 3 AS l1_ok,
+       l2_parts >= 1 AS l2_ok,
+       size_bytes <= 3 * data_bytes AS size_ok,
+       maint_due IS NULL AS due_clear
+  FROM sift.status('facts_l1_strand_day');
+
+DROP TABLE facts_l1_strand_day CASCADE;
