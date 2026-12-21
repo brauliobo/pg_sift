@@ -135,6 +135,9 @@ read_page(Relation index, BlockNumber blk, Page page, void *arg)
 			 (prev->link.src_gen == d->link.src_gen &&
 			  (prev->link.derived_gen == 0 || l->header.link_mode == SIFT_DERIVED_PART_1TO1)))))
 			SIFT_CORRUPT(index, "Block %u holds an invalid or unordered derived link.", blk);
+		if (!sift_derived_is_synthetic_gen(d->link.src_gen) &&
+			(prev == NULL || prev->link.src_gen != d->link.src_gen))
+			l->gens++;
 		r->last = item;
 		if (l->input != NULL)
 			sift_spool_write(l->input, &item, sizeof(item));
@@ -174,7 +177,7 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 		return;
 	}
 	if (stream)
-		ledger->input = sift_spool_begin();
+		ledger->input = sift_spool_budget(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2);
 	if (!header_only && index->rd_rel->relam == sift_catalog()->preagg_am)
 		ledger->verdict = sift_preagg_verdict(index);
 	if (sift_derived_meta_has_dir(meta))
@@ -198,6 +201,7 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 	});
 	if (stream)
 		sift_spool_rewind(ledger->input);
+	ledger->gens_valid = true;
 	if (ledger->n != n)
 		SIFT_CORRUPT(index, "The derived link ledger holds %d entries, the metapage says %u.", ledger->n, n);
 }

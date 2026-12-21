@@ -255,6 +255,7 @@ typedef struct SiftDerivedLedger
 	bool has_batch_cd;
 	bool lookup_certified;
 	bool has_diag;
+	bool gens_valid;
 	bool links_base_rows;
 	bool scope_absorbed;		/* the summary of the scope leaves out deleted rows and may count column delta cells (SIFT_F24_SCOPE_ABSORBED) */
 	uint16 diag_flags;
@@ -272,6 +273,7 @@ typedef struct SiftDerivedLedger
 	int		   *leaf_end;
 	BlockNumber *blocks;
 	int         n;
+	int         gens;
 	int         nblocks;
 	int         hint_pos;
 	uint64      hint_gen;

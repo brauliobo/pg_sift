@@ -121,6 +121,8 @@ sift_derived_ledger_gens(const SiftDerivedLedger *ledger)
 	int			n = 0;
 
 	sift_phase_visit(sift_resource_id(col_derived_inspect, ledger_gens_visits, count));
+	if (ledger->gens_valid)
+		return ledger->gens;
 	uint64 prev = 0;
 
 	for (int i = 0; i < ledger->n; i++)
@@ -132,6 +134,8 @@ sift_derived_ledger_gens(const SiftDerivedLedger *ledger)
 			n++;
 		prev = gen;
 	}
+	((SiftDerivedLedger *) ledger)->gens = n;
+	((SiftDerivedLedger *) ledger)->gens_valid = true;
 	return n;
 }
 

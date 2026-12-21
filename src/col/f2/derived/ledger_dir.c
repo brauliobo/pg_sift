@@ -540,9 +540,16 @@ sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 		sift_spool_rewind(ledger->input);
 	for (uint32 i = 0; i < n; i++)
 	{
-		check_record(index, ledger, sift_derived_get(ledger, i, &pair[i % 2]), i ? &pair[1 - i % 2] : NULL, packed, slices, false);
-		ledger->has_batch_cd |= (pair[i % 2].link.flags & SIFT_DERIVED_BATCH_CD) != 0;
+		const SiftDerivedRecord *cur = sift_derived_get(ledger, i, &pair[i % 2]);
+		const SiftDerivedRecord *prev = i ? &pair[1 - i % 2] : NULL;
+
+		check_record(index, ledger, cur, prev, packed, slices, false);
+		if (!sift_derived_is_synthetic_gen(cur->link.src_gen) &&
+			(prev == NULL || prev->link.src_gen != cur->link.src_gen))
+			ledger->gens++;
+		ledger->has_batch_cd |= (cur->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
 	}
+	ledger->gens_valid = true;
 }
 
 typedef struct PendingPart
