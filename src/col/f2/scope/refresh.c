@@ -249,7 +249,7 @@ rebuild_smaller(void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint6
 	if (4 * reread <= 3 * live)
 		return false;
 	dirty = sift_f2s_mark_dirty_chunks(r, keys, NULL, nkeys, NULL, NULL);
-	return sift_scope_rebuild_cost(reread, live, dirty, r->hdr.nchunks);
+	return sift_scope_rebuild_cost(reread, live, dirty, r->nkey_chunks);
 }
 
 
