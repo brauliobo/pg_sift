@@ -36,11 +36,13 @@ find_corr_val(const SiftCorrVal *vals, uint16 nvals, uint16 leaf)
 }
 
 static bool
-find_corr_group(const SiftCorrVal *vals, uint16 nvals, uint32 *nelem_out)
+find_corr_group(const SiftCorrVal *vals, uint16 nvals, int group_leaf, uint32 *nelem_out)
 {
+	if (group_leaf < 0)
+		return false;
 	for (uint16 i = 0; i < nvals; i++)
 	{
-		if (vals[i].isnull & SIFT_CORR_VAL_GROUP)
+		if ((vals[i].isnull & SIFT_CORR_VAL_GROUP) && vals[i].leaf == (uint16) group_leaf)
 		{
 			if (vals[i].val < 0 || vals[i].val > PG_INT32_MAX)
 				return false;
@@ -460,33 +462,7 @@ apply_one_row_cell(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts
 }
 
 static bool
-corr_leaf_is_child(const SiftCorrVal *vals, uint16 nvals, uint16 leaf)
-{
-	for (uint16 i = 0; i < nvals; i++)
-		if (vals[i].leaf == leaf && (vals[i].isnull & SIFT_CORR_VAL_CHILD) != 0)
-			return true;
-	return false;
-}
-
-static bool
-corr_any_leaf_is_child(const SiftCorrVal *vals, uint16 nvals, const uint16 *leaves, int nleaves)
-{
-	for (int i = 0; i < nleaves; i++)
-		if (corr_leaf_is_child(vals, nvals, leaves[i]))
-			return true;
-	return false;
-}
-
-static bool
-corr_cube_has_child(const SiftPreaggCubeDesc *cd, const SiftCorrVal *vals, uint16 nvals)
-{
-	return corr_any_leaf_is_child(vals, nvals, cd->dim_leaf, cd->ndims) ||
-		corr_any_leaf_is_child(vals, nvals, cd->meas_leaf, cd->nmeasures) ||
-		corr_any_leaf_is_child(vals, nvals, cd->dist_leaf, cd->ndistinct);
-}
-
-static bool
-apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
+apply_one_row(const SiftPreaggCubeDesc *cd, int group_leaf, const SiftDictEnc *const *dicts, int ncols,
 			  CorrCellBuf *cb, const SiftTransformCorrection *c,
 			  const uint8 *payload, uint32 payload_bytes)
 {
@@ -503,11 +479,11 @@ apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int
 	vals = (const SiftCorrVal *) (payload + c->payload_off + sizeof(hdr));
 	strs = (const char *) (payload + c->payload_off + sizeof(hdr) + (uint64) hdr.nvals * sizeof(SiftCorrVal));
 
-	if ((cd->flags & SIFT_PCUBE_ELEMENTS) && corr_cube_has_child(cd, vals, hdr.nvals))
+	if (cd->flags & SIFT_PCUBE_ELEMENTS)
 	{
 		uint32		nelem = 0;
 
-		if (!find_corr_group(vals, hdr.nvals, &nelem))
+		if (!find_corr_group(vals, hdr.nvals, group_leaf, &nelem))
 			return false;
 		for (uint32 e = 0; e < nelem; e++)
 			if (!apply_one_row_cell(cd, dicts, ncols, cb, vals, hdr.nvals, strs, hdr.str_bytes, is_add, e, true))
@@ -619,7 +595,7 @@ emit_corr_granule(SiftPreaggCubeDesc *cd, CorrCellBuf *cb, SiftPartBuf *out_cell
 
 static bool
 apply_corr_granule(Relation index, const SiftPreaggPart *pp, int k, uint32 g,
-				   SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
+				   SiftPreaggCubeDesc *cd, int group_leaf, const SiftDictEnc *const *dicts, int ncols,
 				   bool by_granule, const SiftTransformPreaggCorrs *corrs,
 				   const SiftPreaggCorrFilter *filters, int nfilters,
 				   SiftPartBuf *out_cells, SiftPartBuf *out_dist, uint32 *nlive_out)
@@ -652,7 +628,7 @@ apply_corr_granule(Relation index, const SiftPreaggPart *pp, int k, uint32 g,
 
 			if (m == 0)
 				continue;
-			if (m < 0 || !apply_one_row(cd, dicts, ncols, &cb, c, corrs->payload, corrs->payload_bytes))
+			if (m < 0 || !apply_one_row(cd, group_leaf, dicts, ncols, &cb, c, corrs->payload, corrs->payload_bytes))
 			{
 				ok = false;
 				break;
@@ -669,7 +645,7 @@ apply_corr_granule(Relation index, const SiftPreaggPart *pp, int k, uint32 g,
 
 static bool
 apply_corr_cube(Relation index, const SiftPreaggPart *pp, int k, uint32 ngranules,
-				SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
+				SiftPreaggCubeDesc *cd, int group_leaf, const SiftDictEnc *const *dicts, int ncols,
 				bool by_granule, const SiftTransformPreaggCorrs *corrs,
 				const SiftPreaggCorrFilter *filters, int nfilters,
 				uint32 *first_ptr, SiftPartBuf *out_cells, SiftPartBuf *out_dist, uint32 *cube_max_out)
@@ -682,7 +658,7 @@ apply_corr_cube(Relation index, const SiftPreaggPart *pp, int k, uint32 ngranule
 	{
 		uint32		nlive = 0;
 
-		if (!apply_corr_granule(index, pp, k, g, cd, dicts, ncols, by_granule,
+		if (!apply_corr_granule(index, pp, k, g, cd, group_leaf, dicts, ncols, by_granule,
 								corrs, filters, nfilters, out_cells, out_dist, &nlive))
 			return false;
 		total_cells += nlive;
@@ -762,7 +738,7 @@ sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
 	{
 		uint32		cube_max = 0;
 
-		if (!apply_corr_cube(index, pp, k, ngranules, &cd[k], dicts, ncols, by_granule,
+		if (!apply_corr_cube(index, pp, k, ngranules, &cd[k], spec->group_leaf, dicts, ncols, by_granule,
 							 corrs, filters, nfilters, first_ptrs[k], &cells_buf[k], &dist_buf, &cube_max))
 			goto cleanup;
 		if (cube_max > max_live)
