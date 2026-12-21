@@ -461,14 +461,10 @@ compile_bin(AggPlan *p, Expr *e, SiftAggCol *k)
 	int64		trunc_us;
 	bool		date_source;
 
-	if (sift_agg_unnest_month_key(p, e, k, &trunc_us))
-	{
-		p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = trunc_us,.origin = 0,.date_source = true};
-		return true;
-	}
 	if (sift_agg_date_trunc_bin(&rs, e, k, &trunc_us, &date_source))
 	{
-		p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = trunc_us,.date_source = date_source};
+		p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = trunc_us,.date_source = date_source,
+			.out_date = exprType((const Node *) e) == DATEOID};
 		return true;
 	}
 	if (!IsA(e, FuncExpr) || get_func_namespace(f->funcid) != PG_CATALOG_NAMESPACE)

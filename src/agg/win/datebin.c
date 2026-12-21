@@ -15,6 +15,7 @@ sift_datebin_init(SiftDateBin *b, const SiftInterval16 *stride, int64 origin)
 
 	b->origin = origin;
 	b->date_source = false;
+	b->out_date = false;
 	b->stride_us = 0;
 	if (!sift_ts_finite(origin))
 		b->stride_status = SDB_ORIGIN_RANGE;
@@ -43,7 +44,15 @@ sift_datebin_one(const SiftDateBin *b, int64 ts, int64 *out)
 	}
 	if (b->stride_status != SDB_OK)
 		return b->stride_status;
-	return sift_datebin_row(ts, b->origin, b->stride_us, out);
+	SiftDateBinStatus status = sift_datebin_row(ts, b->origin, b->stride_us, out);
+
+	if (status == SDB_OK && b->out_date && sift_ts_finite(*out))
+	{
+		const int64 q = *out / USECS_PER_DAY;
+
+		*out = (int32) (*out % USECS_PER_DAY < 0 ? q - 1 : q);
+	}
+	return status;
 }
 
 SiftDateBinStatus
@@ -53,7 +62,7 @@ sift_datebin_batch(const SiftDateBin *b, const SiftBatchSel *bs, const SiftVec *
 	SiftBatchIter it;
 	uint32		r;
 
-	if (b->stride_status == SDB_OK && !b->date_source)
+	if (b->stride_status == SDB_OK && !b->date_source && !b->out_date)
 		return sift_datebin_batch_run(b, bs, in, out, err_row);
 	sift_batch_iter_init(&it, bs);
 	while (sift_batch_iter_next(&it, &r))

@@ -98,6 +98,7 @@ installcheck-agg/filter_granule_decode
 installcheck-agg/filter_spill_replay
 installcheck-agg/rank_bounds_push
 installcheck-agg/having_filter_push
+installcheck-agg/preagg/date_trunc_date_cast
 installcheck-agg/time_expr_bounds
 installcheck-agg/extrema_distinct_preagg
 installcheck-agg/plan_union_buckets

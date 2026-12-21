@@ -263,7 +263,8 @@ kb_finish(SiftAggPreagg *pa, const PartBind *pb)
 		kb->vec[i].valid = kb->any_null[i] ? kb->valid[i] : NULL;
 		if (pa->bin_out[i] != NULL)
 			sift_agg_preagg_bin_key(sift_agg_key_bin(pa->spec, i),
-				sift_preagg_trunc_stride(pb->pp->cube[pb->cube].dim_kind[pb->key_dim[i]]) != 0, &kb->vec[i], pa->bin_out[i]);
+				sift_preagg_trunc_stride(pb->pp->cube[pb->cube].dim_kind[pb->key_dim[i]]) != 0,
+				pa->spec->key[i].typid == DATEOID, &kb->vec[i], pa->bin_out[i]);
 	}
 	return kb->vp;
 }
