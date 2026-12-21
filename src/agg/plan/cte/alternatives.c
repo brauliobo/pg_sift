@@ -353,8 +353,6 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 	rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
 	MemoryContextSwitchTo(caller);
 
-	const bool	probe_once = plain == NULL && sift_cte_probe_once_begin();
-
 	plan_with_fences(SIFT_PLANNER_ARGS(alt), parse, fences, w, &rewrites,
 					 &trial, caller, plain != NULL ? plain->planTree->total_cost : 0, true);
 	if (plain == NULL)
@@ -368,8 +366,6 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 				 sift_agg_union_scans_safe(trial.stmt, w->union_raising_rels, false) &&
 				 trial.has_agg && !sift_cte_fact_has_competing_index(trial.stmt, orig_parse))
 		{
-			if (probe_once)
-				sift_cte_probe_once_end(false);
 			return trial.stmt;
 		}
 		else
@@ -384,8 +380,6 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 			}
 		}
 	}
-	if (probe_once)
-		sift_cte_probe_once_end(false);
 	trial_refresh(&plain_trial, plain);
 	const bool	new_scope = trial.has_scope && !plain_trial.has_scope;
 	const bool	cheaper_union = w->scope_dimensions && !w->plain_dimension && !sift_agg_force &&

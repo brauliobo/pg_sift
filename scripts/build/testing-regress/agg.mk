@@ -42,6 +42,7 @@ TESTING_REGRESS += agg/cte/materialized
 TESTING_REGRESS += agg/cte/multi_spine_projection
 TESTING_REGRESS += agg/cte/plan_fastpath
 TESTING_REGRESS += agg/cte/plan_lateral_memo
+TESTING_REGRESS += agg/cte/plan_probe_once_span
 TESTING_REGRESS += agg/cte/plan_single_pass_dims
 TESTING_REGRESS += agg/cte/plan_skip_dominated_competing_index
 TESTING_REGRESS += agg/cte/qual_order

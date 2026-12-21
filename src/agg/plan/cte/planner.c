@@ -19,7 +19,6 @@ plan_kept_dimensions(SIFT_PLANNER_PARAMS, Query *dimensions, CteWalk *dw, Memory
 	CteWalk		w = {.memo = dw->memo, .join_origins = dw->join_origins};
 	MemoryContext cx;
 	Query	   *kept_q = cte_prepare_cte_variant(parse, caller, "sift kept dimensions plan", true, false, &w, &cx);
-	const bool	probe_once = sift_cte_probe_once_begin();
 	PlannedStmt *kept,
 			   *best = NULL;
 
@@ -27,8 +26,6 @@ plan_kept_dimensions(SIFT_PLANNER_PARAMS, Query *dimensions, CteWalk *dw, Memory
 	if ((kept = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(kept_q), parse, &w, cx, NULL, plain_out, plain_cx)) != NULL &&
 		(best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, dw, dcx, kept, NULL, NULL)) != kept)
 		MemoryContextDelete(cx);
-	if (probe_once)
-		sift_cte_probe_once_end(false);
 	return best;
 }
 
@@ -43,7 +40,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	Query	   *alt = NULL, *dimensions = NULL, *postgres = NULL, *lat = NULL;
 	PlannedStmt *best = NULL, *plain = NULL;
 	bool		collapsed,
-				try_lateral;
+				try_lateral,
+				probe_once = false;
 
 	if (!sift_enable_agg || parse->rowMarks != NIL || parse->hasModifyingCTE || parse->commandType == CMD_UTILITY)
 		return cte_plan_query(SIFT_PLANNER_ARGS(parse));
@@ -81,6 +79,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	}
 	if (parse->commandType == CMD_SELECT && sift_agg_prune_grouping_sets(parse))
 		sift_agg_plain_grouping_sets(parse);
+	probe_once = sift_cte_probe_once_begin();
 	if (parse->commandType == CMD_SELECT &&
 		(best = cte_plan_union_buckets_alternative(SIFT_PLANNER_ARGS(parse), caller)) != NULL)
 		goto done;
@@ -168,6 +167,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 			MemoryContextDelete(lcx);
 	}
 done:
+	if (probe_once)
+		sift_cte_probe_once_end(false);
 	if (plain_cx != NULL && best != plain)
 		MemoryContextDelete(plain_cx);
 	hash_destroy(memo.rels);

@@ -313,12 +313,6 @@ typedef struct ProbedKey
 	int32		attnum;
 } ProbedKey;
 
-typedef struct ProbedCol
-{
-	ProbedKey	key;
-	const PlannerInfo *first_root;
-} ProbedCol;
-
 static struct
 {
 	bool		active;
@@ -351,11 +345,9 @@ probe_once_stats_hook(PlannerInfo *root, RangeTblEntry *rte, AttrNumber attnum, 
 		return false;
 	const ProbedKey key = {rte->relid, attnum};
 	bool		found;
-	ProbedCol  *pc = hash_search(probes.probed, &key, HASH_ENTER, &found);
 
+	hash_search(probes.probed, &key, HASH_ENTER, &found);
 	if (!found)
-		pc->first_root = root;
-	if (pc->first_root == root)
 		return false;
 
 	RelOptInfo *shadow = palloc_object(RelOptInfo);
@@ -382,7 +374,7 @@ sift_cte_probe_once_begin(void)
 	probes.active = true;
 	probes.prev_hook = get_relation_stats_hook;
 	probes.probed = hash_create("sift cte probed columns", 16,
-								&(HASHCTL) {.keysize = sizeof(ProbedKey), .entrysize = sizeof(ProbedCol), .hcxt = CurrentMemoryContext},
+								&(HASHCTL) {.keysize = sizeof(ProbedKey), .entrysize = sizeof(ProbedKey), .hcxt = CurrentMemoryContext},
 								HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	get_relation_stats_hook = probe_once_stats_hook;
 	return true;
