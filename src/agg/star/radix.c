@@ -355,10 +355,10 @@ sift_star_radix_fit(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, Sif
 
 	if (can_repart && *nparts_io < max_parts && sift_star_parts_split(sh))
 	{
-		const uint64 est = Max(rx->bytes * 2, rx->nrows * 64);
+		const double avg_str = rx->nrows > 0 ? (double) rx->bytes / (double) rx->nrows : 0.0;
 		uint32		want = *nparts_io;
 
-		while (want < max_parts && est * 2 > sh->budget * (uint64) want)
+		while (want < max_parts && sift_star_table_est(sh, (double) rx->nrows / want, avg_str) > (double) sh->budget)
 			want <<= 1;
 		if (want > *nparts_io)
 		{
@@ -369,7 +369,7 @@ sift_star_radix_fit(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, Sif
 	for (;;)
 	{
 		fits = sift_star_radix_load(rx, part, sh, dim, false, true, false, chunk_more);
-		if ((fits && dim->bytes <= sh->budget / 2) || !can_repart || *nparts_io >= max_parts ||
+		if (fits || !can_repart || *nparts_io >= max_parts ||
 			!sift_star_parts_split(sh) || !sift_star_dim_splits(dim, *nparts_io * 2))
 			return fits;
 		sift_star_dim_free(dim);

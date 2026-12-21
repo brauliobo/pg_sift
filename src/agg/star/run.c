@@ -530,11 +530,14 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 			MemoryContextSwitchTo(r->cx);
 			if (sift_star_parts_split(&rd.shape) && sift_star_dim_splits(&r->dim[d], 2))
 			{
-				const uint64 est_rows = (uint64) Max(r->ps[d]->plan->plan_rows, (double) r->dim[d].nrows);
-				const uint64 est_bytes = Max(r->dim[d].bytes * 2, est_rows * (uint64) Max(r->ps[d]->plan->plan_width + 48, 64));
+				const double est_rows = Max(r->ps[d]->plan->plan_rows, (double) r->dim[d].nrows);
+				const double avg_str = r->dim[d].nrows > 0
+					? (double) r->dim[d].bytes / (double) r->dim[d].nrows
+					: (double) Max(r->ps[d]->plan->plan_width, 0);
 				uint32		n = 2;
 
-				while (n < (uint32) sift_limit(star_join_parts, STAR_MAX_PARTS) && est_bytes * 2 > budget * (uint64) n)
+				while (n < (uint32) sift_limit(star_join_parts, STAR_MAX_PARTS) &&
+					   sift_star_table_est(&rd.shape, est_rows / n, avg_str) > (double) budget)
 					n <<= 1;
 				nparts = n;
 			}
