@@ -319,6 +319,18 @@ emit_footer_split(ScopeStreamSeg *segs, uint16 nsegs, const SecPlan *sp,
 
 		if (b_end > flen)
 			b_end = flen;
+		if (b_end > pos && b_end - pos > eff_max)
+			return emit_byte_split(segs, nsegs, foff, flen, n, eff_max, 0, 0, false);
+		pos = b_end;
+	}
+	pos = 0;
+	for (uint32 j = 0; j < n; j++)
+	{
+		uint32		r1 = (uint32) (((uint64) sp->nrec * (j + 1)) / n);
+		uint64		b_end = (j + 1 == n) ? flen : recs_rel + (uint64) r1 * rec_size;
+
+		if (b_end > flen)
+			b_end = flen;
 		if (b_end <= pos)
 			continue;
 		segs[nsegs++] = (ScopeStreamSeg) {
