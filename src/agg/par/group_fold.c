@@ -240,7 +240,7 @@ batch_to_local(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVe
 	SiftAggGroup *g = l->g;
 
 	l->growth = batch_growth(g, bs->n_active);
-	if (l->growth && e->relief && !sift_mem_fits(g->budget, sift_mem_used(&g->mt) + e->direct_bytes + e->scan_bytes, batch_growth(g, 1)))
+	if (l->growth && e->relief && !sift_mem_fits(sift_agg_par_local_cap(e, g->budget), sift_mem_used(&g->mt), batch_growth(g, 1)))
 	{
 		e->relief(e->relief_arg);
 		l->growth = 0;
@@ -453,7 +453,7 @@ par_local_load(const void *local)
 			(l->env->lean ? sift_agg_par_dist_load(l->dist_out) : SIFT_DIST_CACHE_SLOTS * sizeof(*l->seen) + group_dist_dict_load(g) * SEEN_ENTRY_BYTES);
 	for (int s = 0; s < g->nsets; s++)
 		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;
-	return Max(bytes, MemoryContextMemAllocated(l->env->cx, true)) + l->growth;
+	return Max(bytes, MemoryContextMemAllocated(l->cx, true)) + l->growth;
 }
 
 static uint64
@@ -934,6 +934,15 @@ sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryC
 	for (int d = 0; spec->ext != NULL && d < spec->ext->ndims; d++)
 		if (sift_star_preserves_dim(spec->ext->dim[d].mode))
 			eng->scan_unmatched = par_scan_unmatched;
+}
+
+uint64
+sift_agg_par_local_cap(const void *env, uint64 budget)
+{
+	const ParEnv *e = env;
+	Size		fixed = e->direct_bytes + e->scan_bytes;
+
+	return budget > fixed ? budget - fixed : 0;
 }
 
 SiftAggGroup *
