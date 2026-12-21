@@ -10,7 +10,7 @@
   "participants": "per backend",
   "owners": [
     "core/progress_sql.c@sift_progress_sum",
-    "core/progress.c@sift_progress_rows",
+    "core/progress_sql.c@sift_progress_rows",
     "core/progress.c@sift_progress_visit",
     "core/progress.c@snapshot",
     "core/progress_sql.c@limit_defaults",
@@ -28,7 +28,7 @@
   "site": "core/progress_sql.c@sift_resource_usage",
   "sites": {
     "progress_sum.visits": "core/progress_sql.c@sift_progress_sum",
-    "progress_rows.visits": "core/progress.c@sift_progress_rows",
+    "progress_rows.visits": "core/progress_sql.c@sift_progress_rows",
     "progress_visit.visits": "core/progress.c@sift_progress_visit",
     "snapshot.visits": "core/progress.c@snapshot",
     "limit_defaults.visits": "core/progress_sql.c@limit_defaults",

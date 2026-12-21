@@ -101,7 +101,7 @@
 	X(core_progress_publish_progress_enter_visits, core_progress_publish, count, observed, sum, visit, "progress_enter.visits", NULL, "report", "core/progress.c@sift_progress_enter", "") \
 	X(core_progress_publish_progress_finish_visits, core_progress_publish, count, observed, sum, visit, "progress_finish.visits", NULL, "report", "core/progress.c@sift_progress_finish", "") \
 	X(core_progress_read_progress_sum_visits, core_progress_read, count, observed, sum, visit, "progress_sum.visits", NULL, "report", "core/progress_sql.c@sift_progress_sum", "") \
-	X(core_progress_read_progress_rows_visits, core_progress_read, count, observed, sum, visit, "progress_rows.visits", NULL, "report", "core/progress.c@sift_progress_rows", "") \
+	X(core_progress_read_progress_rows_visits, core_progress_read, count, observed, sum, visit, "progress_rows.visits", NULL, "report", "core/progress_sql.c@sift_progress_rows", "") \
 	X(core_progress_read_progress_visit_visits, core_progress_read, count, observed, sum, visit, "progress_visit.visits", NULL, "report", "core/progress.c@sift_progress_visit", "") \
 	X(core_progress_read_snapshot_visits, core_progress_read, count, observed, sum, visit, "snapshot.visits", NULL, "report", "core/progress.c@snapshot", "") \
 	X(core_progress_read_limit_defaults_visits, core_progress_read, count, observed, sum, visit, "limit_defaults.visits", NULL, "report", "core/progress_sql.c@limit_defaults", "") \

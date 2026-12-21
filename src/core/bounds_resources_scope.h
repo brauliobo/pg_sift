@@ -5,12 +5,12 @@
 #define SIFT_RESOURCES_SCOPE(X) \
 	X(scope_cube_cut_granule_cut_visits, scope_cube_cut, count, observed, sum, visit, "granule_cut.visits", NULL, "report", "col/f2/cube/build.c@granule_cut", "") \
 	X(scope_cube_cut_member_rows_visits, scope_cube_cut, count, observed, sum, visit, "member_rows.visits", NULL, "report", "col/f2/cube/build.c@member_rows", "") \
-	X(scope_cube_cut_member_head_visits, scope_cube_cut, count, observed, sum, visit, "member_head.visits", NULL, "report", "col/f2/cube/build_run.c@member_head", "") \
-	X(scope_cube_cut_member_merge_visits, scope_cube_cut, count, observed, sum, visit, "member_merge.visits", NULL, "report", "col/f2/cube/build_run.c@member_merge", "") \
-	X(scope_cube_cut_member_write_visits, scope_cube_cut, count, observed, sum, visit, "member_write.visits", NULL, "report", "col/f2/cube/build_run.c@member_write", "") \
-	X(scope_cube_cut_sbld_member_next_visits, scope_cube_cut, count, observed, sum, visit, "sbld_member_next.visits", NULL, "report", "col/f2/cube/build_run.c@sift_sbld_member_next", "") \
-	X(scope_cube_cut_sbld_member_put_visits, scope_cube_cut, count, observed, sum, visit, "sbld_member_put.visits", NULL, "report", "col/f2/cube/build_run.c@sift_sbld_member_put", "") \
-	X(scope_cube_cut_sbld_member_sort_visits, scope_cube_cut, count, observed, sum, visit, "sbld_member_sort.visits", NULL, "report", "col/f2/cube/build_run.c@sift_sbld_member_sort", "") \
+	X(scope_cube_cut_member_head_visits, scope_cube_cut, count, observed, sum, visit, "member_head.visits", NULL, "report", "col/f2/cube/build_member.c@member_head", "") \
+	X(scope_cube_cut_member_merge_visits, scope_cube_cut, count, observed, sum, visit, "member_merge.visits", NULL, "report", "col/f2/cube/build_member.c@member_merge", "") \
+	X(scope_cube_cut_member_write_visits, scope_cube_cut, count, observed, sum, visit, "member_write.visits", NULL, "report", "col/f2/cube/build_member.c@member_write", "") \
+	X(scope_cube_cut_sbld_member_next_visits, scope_cube_cut, count, observed, sum, visit, "sbld_member_next.visits", NULL, "report", "col/f2/cube/build_member.c@sift_sbld_member_next", "") \
+	X(scope_cube_cut_sbld_member_put_visits, scope_cube_cut, count, observed, sum, visit, "sbld_member_put.visits", NULL, "report", "col/f2/cube/build_member.c@sift_sbld_member_put", "") \
+	X(scope_cube_cut_sbld_member_sort_visits, scope_cube_cut, count, observed, sum, visit, "sbld_member_sort.visits", NULL, "report", "col/f2/cube/build_member.c@sift_sbld_member_sort", "") \
 	X(scope_build_flat_scope_write_flat_visits, scope_build_flat, count, observed, sum, visit, "scope_write_flat.visits", NULL, "report", "col/f2/cube/emit.c@sift_scope_write_flat", "") \
 	X(scope_build_members_em_hll_union_visits, scope_build_members, count, observed, sum, visit, "em_hll_union.visits", NULL, "report", "col/f2/cube/ent_month.c@em_hll_union", "") \
 	X(scope_build_members_em_finish_visits, scope_build_members, count, observed, sum, visit, "em_finish.visits", NULL, "report", "col/f2/cube/ent_month.c@sift_em_finish", "") \
@@ -56,7 +56,7 @@
 	X(scope_native_v3_plan_handoff_v3_visits, scope_native_v3, count, observed, sum, visit, "plan_handoff_v3.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@plan_handoff_v3", "") \
 	X(scope_native_v3_coalesce_runs_visits, scope_native_v3, count, observed, sum, visit, "coalesce_runs.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@v3_coalesce_part_runs", "") \
 	X(scope_native_v3_add_v3_slots_visits, scope_native_v3, count, observed, sum, visit, "add_v3_slots.visits", NULL, "report", "col/f2/scope/refresh_parts.c@add_v3_existing_slots", "") \
-	X(scope_native_v3_refresh_manifest_part_visits, scope_native_v3, count, observed, sum, visit, "refresh_manifest_part.visits", NULL, "report", "col/f2/scope/refresh.c@refresh_manifest_partition", "") \
+	X(scope_native_v3_refresh_manifest_part_visits, scope_native_v3, count, observed, sum, visit, "refresh_manifest_part.visits", NULL, "report", "col/f2/scope/refresh_parts.c@refresh_manifest_partition", "") \
 	X(scope_native_v3_refresh_parts_visits, scope_native_v3, count, observed, sum, visit, "refresh_parts.visits", NULL, "report", "col/f2/scope/refresh_parts.c@sift_f2s_refresh_parts", "") \
 	X(scope_pair_ckpt_v2_pair_iter_diff_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "pair_iter_diff.visits", NULL, "report", "col/f2/cube/pair_ckpt.c@sift_pair_iter_diff", "") \
 	X(scope_pair_ckpt_v2_encode_member_grans_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "encode_member_grans.visits", NULL, "report", "col/f2/cube/mpost.c@encode_member_grans", "") \
