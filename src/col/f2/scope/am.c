@@ -600,10 +600,11 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			sift_progress_build_inputs(partial_build ? (uint64) slice_nparts : total_in,
 									   partial_build && total_in > slice_nparts ? total_in - slice_nparts : 0);
 			result = partial_build ? SIFT_SCOPE_REFRESH_MORE : SIFT_SCOPE_REFRESH_READY;
-			if (partial_build && keep_ready)
-				has_staging = true;
-			else if (partial_build)
+			if (partial_build)
+			{
 				build->ledger.header.derived_state = SIFT_DERIVED_BUILDING;
+				has_staging = keep_ready;
+			}
 			else
 				note_scope_full_build(old == NULL ? "initial" : "fallback", (uint64) parts.n, old != NULL);
 		}
