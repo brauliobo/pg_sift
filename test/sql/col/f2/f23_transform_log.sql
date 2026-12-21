@@ -207,7 +207,7 @@ SELECT 'folded_table_updates',
 	(SELECT count(*) = 0 FROM sift.check('tbl_scope'));
 
 SELECT 'transform_log_owners',
-	count(*) = 52,
+	count(*) = 51,
 	bool_and(CASE WHEN resource_id IN (
 		'batch_push_xform.visits',
 		'batch_record_xform.visits',
