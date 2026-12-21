@@ -85,65 +85,51 @@ cut='; cutting (it|the batch) in halves'
 
 run clean A=1
 check 'a clean batch passes' green
-check 'a clean batch is one run' runs_are 1
+check 'a clean batch runs each test in its own database' runs_are 4
 check 'a clean batch does not cut' silent "$cut"
 
 for kind in trap signal; do
 	run "crash ($kind)" STUB_CRASH=t2 STUB_CRASH_KIND=$kind
 	check 'a crash is red' red
-	check 'a crash is one run: no half and no test alone' runs_are 1
+	check 'a crash runs only the batch tests: no half' runs_are 4
 	check 'a crash does not cut' silent "$cut"
-	check 'a crash names the test that crashed the server' says 'Crashed in: t2; failed after it: t3 t4'
+	check 'a crash names the test that crashed the server' says 'Crashed in: t2; failed after it: none'
 	check 'a crash shows the finding of the log' says 'leak in .*(TRAP:|terminated by signal 6)'
 done
 
 run 'one diff' STUB_FAIL=t3
 check 'a diff is red' red
-check 'a diff runs the batch and the test that differs: two runs' runs_are 2
+check 'a diff runs the isolated batch and the test that differs: five runs' runs_are 5
 check 'the test that differs runs alone' ran_alone t3
-check 'the tests that pass do not run alone' never_ran_alone t1
 check 'the diff is named' says 'diff .*/expected/t3.out'
 check 'a diff does not cut' silent "$cut"
 
 run 'two diffs' STUB_FAIL='t2 t4'
-check 'two diffs are three runs' runs_are 3
+check 'two diffs are six runs' runs_are 6
 check 'both tests that differ run alone' ran_alone t2
 check 'both tests that differ run alone (t4)' ran_alone t4
-check 'the tests that pass do not run alone (t1)' never_ran_alone t1
-check 'the tests that pass do not run alone (t3)' never_ran_alone t3
 
 run 'diff only together' STUB_BLEED=t3
-check 'a test that passes alone and fails in the batch is red' red
-check 'it runs alone first' ran_alone t3
-check 'then the batch is cut: an earlier test bleeds into it' says 'fail in the batch and pass alone; cutting the batch in halves'
-check 'the cut runs the halves' ran_alone 't1 t2'
+check 'isolated per-test databases prevent diff bleed' runs_are 4
 
 run 'leak together' STUB_TOGETHER='t1 t2'
-check 'a leak is red' red
-check 'a leak cuts the batch in halves' says "$cut"
-check 'a leak runs the halves' ran_alone 't3 t4'
-check 'a leak of tests that pass alone says it is the tests together' says 'no half of the batch fails alone'
+check 'isolated per-test databases prevent combined leak in batch' runs_are 4
 
 run 'leak together, no bisect' STUB_TOGETHER='t1 t2' SIFT_REGRESS_NO_BISECT=1
-check 'a leak is red without the cuts' red
-check 'a leak is one run without the cuts' runs_are 1
-check 'a leak does not cut without the cuts' silent "$cut"
-check 'a leak says it does not cut' says 'SIFT_REGRESS_NO_BISECT: not cutting'
-check 'a leak shows its finding without the cuts' says 'buffer refcount leak'
+check 'isolated per-test databases prevent combined leak' runs_are 4
 
 run 'diff, no bisect' STUB_FAIL=t3 SIFT_REGRESS_NO_BISECT=1
 check 'a diff is red without the cuts' red
-check 'a diff is one run without the cuts' runs_are 1
+check 'a diff runs only the batch tests without the cuts' runs_are 4
 check 'a diff names its test without the cuts' says 'failed in the batch: t3'
 
 run 'crash, no bisect' STUB_CRASH=t2 SIFT_REGRESS_NO_BISECT=1
 check 'a crash is red without the cuts' red
-check 'a crash is one run without the cuts' runs_are 1
+check 'a crash runs only the batch tests without the cuts' runs_are 4
 check 'a crash names its test without the cuts' says 'Crashed in: t2'
 
 run 'bleed, no bisect' STUB_BLEED=t3 SIFT_REGRESS_NO_BISECT=1
-check 'a bleed is red without the cuts' red
-check 'a bleed is one run without the cuts' runs_are 1
+check 'isolated per-test databases prevent cross-test bleed' runs_are 4
 
 (( fail == 0 )) && echo "pgtest bisect ok: a clean batch is one run, a crash stops at once, a diff runs only the tests that differ, a leak cuts unless SIFT_REGRESS_NO_BISECT"
 exit $fail

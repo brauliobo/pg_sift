@@ -182,7 +182,7 @@ run_stub_regress() {
 }
 
 run_stub_regress SIFT_REGRESS_DIR="$fx" "$REPO/scripts/pgtest.sh" regress || bad "stub unsharded regress failed"
-unsharded_argv=$(cat "$calls")
+unsharded_argv=$(paste -sd' ' "$calls")
 [[ $unsharded_argv == "deep/c sub/a sub/b" ]] || bad "unexpected unsharded argv: '$unsharded_argv'"
 
 shard_collected=()
