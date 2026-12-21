@@ -108,6 +108,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | keys of a scope key store (the distinct text, varchar or uuid values of a scope key column) | `1,073,741,824 codes` | ERROR 54000 before the strings are appended | — | `col/keystore/keystore.h` `SIFT_KEYSTORE_MAX_CODES` |
 | entries (a row of the batch and a scope key) that the rows of one batch expand to when a scope index is built, promoted or refilled: each row has an entry for every key of its member, 12 bytes each | `2,147,483,648 entries` | ERROR 54000 naming max_multiplicity | — | `col/scope/scope.h` `SIFT_SCOPE_BATCH_MAX_ENTRIES` |
 | write buffers of sift_col indexes that keep the values of their rows in the shared arena at one time (the test hook is sift._test_arena_slots) | `256 write buffers` | a row that finds no slot is written as a record that holds its values; the buffer written longest ago is sealed to give its slot back | — | `col/f1/wbuf/arena.c` `ARENA_SLOTS` |
+| backend-local cache slots for exact JSONB path checks against Format 2 L0 slabs | `16 entries` | the victim ring slot is overwritten and the next miss rescans the L0 slab | — | `col/f2/store/jsonb_member.c` `JPATH_L0_CACHE_SLOTS` |
 | segments waiting for the rollup refresh worker, for all databases (sift.col_rollup_queue) | `64 segments` | the request is dropped and counted (sift.col_rollup_counters); the scan reads the units and a later scan asks again | — | `col/f1/rollup.c` `ROLLUP_QUEUE` |
 | databases with a rollup refresh worker running | `8 databases` | no worker is started for the database; its requests wait in the queue, and sift.col_rollup_refresh(index) refreshes them in a session | — | `col/f1/rollup.c` `ROLLUP_WORKERS` |
 | workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16) | `15 workers` | fewer workers are launched than max_parallel_maintenance_workers allows | `max_parallel_maintenance_workers` | `col/f1/build_par.c` `MAX_WORKERS` |
@@ -232,7 +233,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `1d9178b2c4db44f5bbc5de054a203a39dd615ca848062d28833f7a7bcdb20948`.
+Schema 1, `6da7240a58ebe81a01b0a285064038e5ca9fa301d873f1745e0d466897267801`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -519,12 +520,12 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.transform_log` | `plan_handoff_map.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@sift_f2s_lineage_plan_handoff` | `col_compact/transform_log` |
 | `scope.cube.cut` | `granule_cut.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@granule_cut` | `scope_cube/cut` |
 | `scope.cube.cut` | `member_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@member_rows` | `scope_cube/cut` |
-| `scope.cube.cut` | `member_head.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@member_head` | `scope_cube/cut` |
-| `scope.cube.cut` | `member_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@member_merge` | `scope_cube/cut` |
-| `scope.cube.cut` | `member_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@member_write` | `scope_cube/cut` |
-| `scope.cube.cut` | `sbld_member_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@sift_sbld_member_next` | `scope_cube/cut` |
-| `scope.cube.cut` | `sbld_member_put.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@sift_sbld_member_put` | `scope_cube/cut` |
-| `scope.cube.cut` | `sbld_member_sort.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@sift_sbld_member_sort` | `scope_cube/cut` |
+| `scope.cube.cut` | `member_head.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_member.c@member_head` | `scope_cube/cut` |
+| `scope.cube.cut` | `member_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_member.c@member_merge` | `scope_cube/cut` |
+| `scope.cube.cut` | `member_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_member.c@member_write` | `scope_cube/cut` |
+| `scope.cube.cut` | `sbld_member_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_member.c@sift_sbld_member_next` | `scope_cube/cut` |
+| `scope.cube.cut` | `sbld_member_put.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_member.c@sift_sbld_member_put` | `scope_cube/cut` |
+| `scope.cube.cut` | `sbld_member_sort.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_member.c@sift_sbld_member_sort` | `scope_cube/cut` |
 | `scope.build.flat` | `scope_write_flat.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/emit.c@sift_scope_write_flat` | `scope_build/flat` |
 | `scope.build.members` | `em_hll_union.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/ent_month.c@em_hll_union` | `scope_build/members` |
 | `scope.build.members` | `em_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/ent_month.c@sift_em_finish` | `scope_build/members` |
@@ -569,9 +570,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.native.v3` | `plan_handoff_map.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@plan_handoff_map` | `scope_native/v3` |
 | `scope.native.v3` | `plan_handoff_v3.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@plan_handoff_v3` | `scope_native/v3` |
 | `scope.native.v3` | `coalesce_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@v3_coalesce_part_runs` | `scope_native/v3` |
-| `scope.native.v3` | `add_v3_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@add_v3_existing_slots` | `scope_native/v3` |
-| `scope.native.v3` | `refresh_manifest_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@refresh_manifest_partition` | `scope_native/v3` |
-| `scope.native.v3` | `refresh_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@refresh_parts` | `scope_native/v3` |
+| `scope.native.v3` | `add_v3_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh_parts.c@add_v3_existing_slots` | `scope_native/v3` |
+| `scope.native.v3` | `refresh_manifest_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh_parts.c@refresh_manifest_partition` | `scope_native/v3` |
+| `scope.native.v3` | `refresh_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh_parts.c@sift_f2s_refresh_parts` | `scope_native/v3` |
 | `scope.pair.ckpt_v2` | `pair_iter_diff.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pair_iter_diff` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `encode_member_grans.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@encode_member_grans` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `find_coarse.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@find_coarse` | `scope_pair/ckpt_v2` |
@@ -1228,7 +1229,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.progress.publish` | `progress_enter.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_enter` | `core_progress/publish` |
 | `core.progress.publish` | `progress_finish.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_finish` | `core_progress/publish` |
 | `core.progress.read` | `progress_sum.visits` | `count` | `observed` | `—` | `report` | `core/progress_sql.c@sift_progress_sum` | `core_progress/read` |
-| `core.progress.read` | `progress_rows.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_rows` | `core_progress/read` |
+| `core.progress.read` | `progress_rows.visits` | `count` | `observed` | `—` | `report` | `core/progress_sql.c@sift_progress_rows` | `core_progress/read` |
 | `core.progress.read` | `progress_visit.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_visit` | `core_progress/read` |
 | `core.progress.read` | `snapshot.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@snapshot` | `core_progress/read` |
 | `core.progress.read` | `limit_defaults.visits` | `count` | `observed` | `—` | `report` | `core/progress_sql.c@limit_defaults` | `core_progress/read` |
