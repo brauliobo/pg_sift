@@ -68,6 +68,7 @@ typedef struct GranCtx
 	bool		packed_distinct;
 	bool		extrema_counts;
 	bool		fact_rollup;
+	bool		exempt;
 	SiftPreaggBudget *budget;
 	uint32		enum_dict_n;
 	uint64		enum_hash[SIFT_PAG_ENUM_SLOTS];
@@ -620,7 +621,7 @@ rollup_kept(GranCtx *x)
 {
 	const uint64 bytes = x->engine.ngroups * sift_pag_cell_size(x->cd);
 
-	if (!x->fact_rollup || rollup_folds_facts(x))
+	if (!x->fact_rollup || x->exempt || rollup_folds_facts(x))
 		return true;
 	if (x->budget->unfolded + bytes > x->budget->slack)
 		return false;
@@ -651,7 +652,9 @@ sift_preagg_v2_cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketch
 			 uint32 *ncells, uint8 *cflags)
 {
 	GranCtx x = {.cd = cd,.sketches = sketches,.cols = cols,.dicts = dicts,.packed_distinct = plan->packed_distinct,.extrema_counts = plan->extrema_counts,
-		.fact_rollup = fact_rollup(plan, cd),.budget = budget,.engine = {.cx = CurrentMemoryContext}};
+		.fact_rollup = fact_rollup(plan, cd),
+		.exempt = cd >= plan->cube && cd < plan->cube + plan->ncubes && ((plan->exempt >> (cd - plan->cube)) & 1) != 0,
+		.budget = budget,.engine = {.cx = CurrentMemoryContext}};
 
 	if (cd->ndims == 0 && cd->nmeasures == 0 && cd->ndistinct == 0 && cd->nsketches == 0 && cd->flags == 0)
 	{
@@ -710,6 +713,7 @@ stream_open_run(SiftPreaggStream *s)
 		x->packed_distinct = s->plan.packed_distinct;
 		x->extrema_counts = s->plan.extrema_counts;
 		x->fact_rollup = fact_rollup(&s->plan, &s->plan.cube[k]);
+		x->exempt = ((s->plan.exempt >> k) & 1) != 0;
 		x->budget = s->budget;
 		x->grp = NULL;
 		x->grp_cap = 0;
