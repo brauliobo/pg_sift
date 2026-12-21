@@ -39,13 +39,18 @@ typedef struct JpathKey
 	uint64		total_bytes;
 	uint64		first_part_gen;
 	uint64		limit_bits;
+	uint64		l0_hash;
 	uint64		mask[JPATH_MASK_WORDS];
 	BlockNumber first_header_blk;
+	TransactionId snap_xmin;
+	TransactionId snap_xmax;
+	CommandId	snap_curcid;
 	uint32		schema_hash;
 	uint32		npartitions;
 	uint32		total_parts;
 	bool		is_table;
 	bool		has_limit;
+	bool		has_l0;
 	uint16		strict_leaf1;
 } JpathKey;
 
@@ -106,6 +111,8 @@ jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const Sift
 {
 	uint32		total_parts = 0;
 	uint64		first_gen = 0;
+	uint64		l0_hash = 0;
+	bool		has_l0 = false;
 	BlockNumber first_blk = InvalidBlockNumber;
 
 	if (plan->slabs_in_memory)
@@ -119,12 +126,30 @@ jpath_make_key(Relation rel, bool is_table, const SiftF2Store *store, const Sift
 	}
 	for (int p = 0; p < plan->npartitions; p++)
 	{
-		if (BlockNumberIsValid(plan->tails[p].l0_head) || plan->tails[p].has_col_delta)
+		if (plan->tails[p].has_col_delta)
 			return false;
+		if (BlockNumberIsValid(plan->tails[p].l0_head))
+		{
+			has_l0 = true;
+			l0_hash = l0_hash * UINT64_C(1099511628211) ^ plan->partitions[p].part_id;
+			l0_hash = l0_hash * UINT64_C(1099511628211) ^ (uint64) plan->tails[p].l0_head;
+		}
 		for (int j = 0; j < plan->partlists[p].nparts; j++)
 			if (BlockNumberIsValid(plan->partlists[p].parts[j].col_delta_blk))
 				return false;
 		sift_plan_part_anchor(&plan->partlists[p], &first_gen, &first_blk, &total_parts);
+	}
+	if (has_l0)
+	{
+		Snapshot	snap = GetActiveSnapshot();
+
+		if (snap == NULL || snap->xcnt > 0 || snap->subxcnt > 0 || snap->snapshot_type != SNAPSHOT_MVCC)
+			return false;
+		out->has_l0 = true;
+		out->l0_hash = l0_hash;
+		out->snap_xmin = snap->xmin;
+		out->snap_xmax = snap->xmax;
+		out->snap_curcid = snap->curcid;
 	}
 	out->locator = rel->rd_locator;
 	out->manifest_version = plan->manifest_version;
@@ -557,7 +582,7 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 	{
 		if (jpath_local_lookup(&key, &covered))
 			return covered;
-		if (jpath_shm_lookup(rel, &key, &covered))
+		if (!key.has_l0 && jpath_shm_lookup(rel, &key, &covered))
 		{
 			jpath_local_store(&key, covered);
 			return covered;
@@ -604,7 +629,8 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 	if (cacheable)
 	{
 		jpath_local_store(&key, covered);
-		jpath_shm_store(rel, &key, covered);
+		if (!key.has_l0)
+			jpath_shm_store(rel, &key, covered);
 	}
 	return covered;
 }
