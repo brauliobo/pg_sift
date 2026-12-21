@@ -28,6 +28,7 @@ typedef struct SiftDerivedPartPlan
 	uint32		lookup_kinds;
 	uint32		nwords;
 	uint64	   *dirty_bits;
+	uint64		dirty_rows;
 	uint64		candidate_rows;
 	uint64		candidate_bytes;
 	uint64		est_rewrite_bytes;
@@ -42,6 +43,7 @@ typedef struct SiftDerivedDirtyPlan
 	int			nparts;
 	uint64		total_rows;
 	uint64		dirty_parts;
+	uint64		dirty_rows;
 	uint64		candidate_granules;
 	uint64		candidate_rows;
 	uint64		candidate_bytes;

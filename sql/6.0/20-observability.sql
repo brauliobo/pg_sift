@@ -120,7 +120,6 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		SELECT s.relation,
 			   CASE WHEN NOT sift_internal.maint_is_healthy_recent(false, s.maint_failures, s.last_maint_at)
 			          OR coalesce(s.dirty_rows, 0) > c.refresh_threshold + c.refresh_scale * greatest(s.live_rows, 0)
-			          OR coalesce(s.dirty_granules, 0) > c.refresh_threshold + c.refresh_scale * greatest(s.live_rows, 0)
 			        THEN 'warn' ELSE 'info' END,
 			   'derived_lag', d.detail,
 			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)

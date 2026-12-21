@@ -269,6 +269,10 @@ plan_set_full_part(SiftDerivedPartPlan *pp, const SiftDerivedSourcePart *source,
 	if (dirty_bits != NULL)
 		pfree(dirty_bits);
 	pp->dirty_granules = ng;
+	pp->dirty_rows = old == NULL ? source->part.nrows :
+		(source->part.ndead > old->link.src_ndead ?
+		 source->part.ndead - old->link.src_ndead :
+		 old->link.src_ndead - source->part.ndead);
 	pp->candidate_rows = source->part.nrows;
 	pp->candidate_bytes = source->part.nbytes;
 	pp->est_rewrite_bytes = source->part.nbytes;
@@ -507,6 +511,9 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 		pp->dirty_bits = dirty_bits;
 		pp->nwords = nwords;
 		pp->dirty_granules = dg;
+		pp->dirty_rows = source->part.ndead > old->link.src_ndead ?
+			source->part.ndead - old->link.src_ndead :
+			old->link.src_ndead - source->part.ndead;
 		pp->candidate_rows = cand_rows;
 		pp->candidate_bytes = cand_bytes;
 		pp->est_rewrite_bytes = (payload_bytes * dg + ng - 1) / ng;
@@ -535,6 +542,7 @@ plan_accum_part(SiftDerivedDirtyPlan *out, SiftDerivedPartPlan *pp,
 	{
 		if (!pp->unsettled_carry)
 			out->dirty_parts++;
+		out->dirty_rows += pp->dirty_rows;
 		out->candidate_granules += pp->dirty_granules;
 		out->candidate_rows += pp->candidate_rows;
 		out->candidate_bytes += pp->candidate_bytes;

@@ -188,6 +188,7 @@ plan_base_impact(Relation base, Relation index, const SiftDerivedLedger *ledger,
 			{
 				out->dirty_parts++;
 				out->dirty_granules += ng;
+				out->dirty_rows += pd.nrows;
 				out->est_rewrite_bytes += pd.nbytes;
 			}
 			else if (!sift_u64set_has(&all_added, pd.part_gen))
@@ -201,6 +202,7 @@ plan_base_impact(Relation base, Relation index, const SiftDerivedLedger *ledger,
 					{
 						out->dirty_parts++;
 						out->dirty_granules += dg;
+						out->dirty_rows += pd.ndead;
 						out->est_rewrite_bytes += (pd.nbytes * dg + ng - 1) / ng;
 					}
 				}

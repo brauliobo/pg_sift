@@ -146,6 +146,7 @@ typedef struct SiftDerivedDirty
 {
 	int64		dirty_parts;
 	int64		dirty_granules;
+	int64		dirty_rows;
 	int64		est_rewrite_bytes;
 	uint64		version_lag;
 	bool		exact;
@@ -181,6 +182,7 @@ derived_dirty_exact(Relation heap, Relation index, const SiftDerivedBase *bindin
 		{
 			dirty->dirty_parts = (int64) splan.dirty_parts;
 			dirty->dirty_granules = (int64) splan.dirty_granules;
+			dirty->dirty_rows = (int64) splan.dirty_rows;
 			dirty->est_rewrite_bytes = (int64) splan.est_rewrite_bytes;
 			dirty->metadata_only_handoff = splan.metadata_only_handoff;
 			dirty->pairs_dirty = splan.pairs_dirty;
@@ -200,6 +202,7 @@ derived_dirty_exact(Relation heap, Relation index, const SiftDerivedBase *bindin
 
 						dirty->dirty_parts++;
 						dirty->dirty_granules += Max(part->ngranules, 1);
+						dirty->dirty_rows += (int64) part->nrows;
 						dirty->est_rewrite_bytes += (int64) part->nbytes;
 					}
 				if (dirty->dirty_parts == 0 && bver > full->header.synced_base_manifest_version)
@@ -226,6 +229,7 @@ derived_dirty_exact(Relation heap, Relation index, const SiftDerivedBase *bindin
 									  (SiftDerivedResumeCursor) {0}, 0, &dplan);
 		dirty->dirty_parts = (int64) dplan.dirty_parts;
 		dirty->dirty_granules = (int64) dplan.candidate_granules;
+		dirty->dirty_rows = (int64) dplan.dirty_rows;
 		dirty->est_rewrite_bytes = (int64) dplan.est_rewrite_bytes;
 		dirty->lookup_kinds = dplan.lookup_kinds;
 		dirty->lookup_dirty_parts = (int64) dplan.lookup_dirty_parts;
@@ -581,7 +585,7 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	put_i64(row, ST_REUSABLE_BYTES, reusable_bytes);
 	if (ctx.has_slack)
 		put_i64(row, ST_SLACK_BYTES, ctx.slack_bytes);
-	put_i64(row, ST_DIRTY_ROWS, 0);
+	put_i64(row, ST_DIRTY_ROWS, ctx.dirty.dirty_known ? ctx.dirty.dirty_rows : 0);
 	put_i64(row, ST_DEAD_ROWS, 0);
 	if (ctx.dirty.dirty_known)
 		put_i64(row, ST_DIRTY_GRANULES, ctx.dirty.dirty_granules);
