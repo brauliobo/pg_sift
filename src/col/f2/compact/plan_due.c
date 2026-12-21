@@ -18,7 +18,7 @@ cut_epochs(const SiftCompactCut *cut)
 static int
 l1_threshold(void)
 {
-	return sift_limit(compact_l1_max, SIFT_COMPACT_L1_MAX) + 1;
+	return Min(sift_limit(compact_fanout, SIFT_COMPACT_FANOUT), sift_limit(compact_l1_max, SIFT_COMPACT_L1_MAX));
 }
 
 static bool
