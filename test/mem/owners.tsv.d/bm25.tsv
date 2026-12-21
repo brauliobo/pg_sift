@@ -263,7 +263,8 @@ bm25/phrase.c	loop*4	phrase_match
 bm25/phrase.c	loop*7	phrase_group
 bm25/planner/attr.c	allocate	int8_blob
 bm25/planner/attr.c	allocate loop*2	qual_test
-bm25/planner/attr.c	loop	include_col scan_semi_tests
+bm25/planner/attr.c	loop	scan_semi_tests
+bm25/planner/attr.c	loop*2	include_col
 bm25/planner/match.c	allocate loop	sift_match_or_clause
 bm25/planner/match.c	loop	joined_limit pathkey_members sift_is_score_expr sift_key_is_whole
 bm25/planner/path.c	allocate*3 loop*2	const_queries

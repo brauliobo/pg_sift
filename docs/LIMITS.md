@@ -234,7 +234,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `6a682556f48a226b0cde5fa9b8b255b43ff30281918bce7f3b037c1225792014`.
+Schema 1, `03817f94c7ba3a7c87f46fe1e74df1b0cf4052045f259bc2ac4634dc9e3604ef`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -695,7 +695,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.lineage` | `preagg_request_lookup.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_request_lookup` | `col_derived/lineage` |
 | `col.derived.lineage` | `preagg_validate_lookup.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_validate_lookup` | `col_derived/lineage` |
 | `col.derived.lineage` | `relink_granules.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@relink_granules` | `col_derived/lineage` |
-| `col.derived.lineage` | `source_granules_match.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/write.c@source_granules_match` | `col_derived/lineage` |
+| `col.derived.lineage` | `source_granules_match.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/write_stream.c@source_granules_match` | `col_derived/lineage` |
 | `col.derived.lineage` | `write_rows.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/write.c@write_rows` | `col_derived/lineage` |
 | `col.derived.locality` | `merge_settled_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@merge_settled_epochs` | `col_derived/locality` |
 | `col.derived.locality` | `range_clean_in_plan.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/build_index.c@range_clean_in_plan` | `col_derived/locality` |

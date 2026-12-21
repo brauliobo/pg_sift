@@ -997,6 +997,7 @@ agg/scope/dim_compose.c	loop	find_layout_dim sift_agg_scope_compile_dim_group si
 agg/scope/dim_compose.c	loop*2	match_arr_flag_call
 agg/scope/dim_compose.c	loop*3	sift_agg_scope_dim_pack
 agg/scope/dim_compose.c	loop*4	sift_agg_scope_finalize_dims
+agg/scope/dim_expr.c	loop	derived_dim_walk
 agg/scope/key_rels.c	allocate loop	side_of
 agg/scope/key_rels.c	allocate loop*4	side_is_tree
 agg/scope/key_rels.c	loop*2	sift_agg_scope_try_key_rels

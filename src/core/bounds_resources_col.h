@@ -179,7 +179,7 @@
 	X(col_derived_lineage_preagg_request_lookup_visits, col_derived_lineage, count, observed, sum, visit, "preagg_request_lookup.visits", NULL, "report", "col/f2/preagg/am.c@sift_preagg_request_lookup", "") \
 	X(col_derived_lineage_preagg_validate_lookup_visits, col_derived_lineage, count, observed, sum, visit, "preagg_validate_lookup.visits", NULL, "report", "col/f2/preagg/am.c@sift_preagg_validate_lookup", "") \
 	X(col_derived_lineage_relink_granules_visits, col_derived_lineage, count, observed, sum, visit, "relink_granules.visits", NULL, "report", "col/f2/preagg/merge_index.c@relink_granules", "") \
-	X(col_derived_lineage_source_granules_match_visits, col_derived_lineage, count, observed, sum, visit, "source_granules_match.visits", NULL, "report", "col/granule/part/write.c@source_granules_match", "") \
+	X(col_derived_lineage_source_granules_match_visits, col_derived_lineage, count, observed, sum, visit, "source_granules_match.visits", NULL, "report", "col/granule/part/write_stream.c@source_granules_match", "") \
 	X(col_derived_lineage_write_rows_visits, col_derived_lineage, count, observed, sum, visit, "write_rows.visits", NULL, "report", "col/granule/part/write.c@write_rows", "") \
 	X(col_derived_locality_merge_settled_epochs_visits, col_derived_locality, count, observed, sum, visit, "merge_settled_epochs.visits", NULL, "report", "col/f2/derived/ledger.c@merge_settled_epochs", "") \
 	X(col_derived_locality_range_clean_in_plan_visits, col_derived_locality, count, observed, sum, visit, "range_clean_in_plan.visits", NULL, "report", "col/f2/preagg/build_index.c@range_clean_in_plan", "") \
