@@ -237,3 +237,4 @@ END;
 $$;
 
 DROP TABLE IF EXISTS maps, ents, facts CASCADE;
+DROP EXTENSION pg_sift;
