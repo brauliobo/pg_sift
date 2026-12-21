@@ -144,6 +144,18 @@ BEGIN
             r.temp_delta, r.bytes_after, round(r.temp_delta::numeric / r.bytes_after, 1),
             r.l2_before, r.l2_after;
     END IF;
+    -- Ensure streaming merge keeps output part count bounded (no per-granule/small-part explosion).
+    IF r.l2_after > ceil(128000.0 / 6000.0) THEN
+        RAISE EXCEPTION
+            'FAIL: overlapping L2 compaction produced too many parts: % (expected <= %)',
+            r.l2_after, ceil(128000.0 / 6000.0);
+    END IF;
+    -- Ensure compressed output stays well within the input bytes (including L1 + batch 16 at L2 rate).
+    IF r.bytes_after > r.bytes_before * 2 THEN
+        RAISE EXCEPTION
+            'FAIL: overlapping L2 compaction output % B exceeded 2x prior L2 bytes % B',
+            r.bytes_after, r.bytes_before;
+    END IF;
 END $$;
 SELECT 'ok' AS overlap_merge_check;
  overlap_merge_check 

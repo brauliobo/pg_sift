@@ -200,14 +200,14 @@ sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size inc
 	for (int b = 0; b < s->es.nbuckets; b++)
 		if (side_at_cap(s->es.items[b].rb, incoming_rows))
 			sink_flush(s, b, true);
-	for (Size used; ((used = sift_mem_used(s->mem)) >= s->flush_bytes ||
-					 used + 2 * incoming >= s->mem->budget) && sift_epoch_sink_held(&s->es) >= least_held;)
+	for (Size used, held; (((held = sift_epoch_sink_held(&s->es)) >= s->flush_bytes) ||
+						   ((used = sift_mem_used(s->mem)) + incoming >= s->mem->budget)) && held >= least_held;)
 	{
 		int			b = sift_epoch_sink_largest(&s->es);
 
 		if (b < 0)
 			return;
-		s->cut_deferred = merge != NULL && used < s->mem->budget && sift_compact_merge_under(merge, s->es.items[b].rb);
+		s->cut_deferred = merge != NULL && sift_mem_used(s->mem) < s->mem->budget && sift_compact_merge_under(merge, s->es.items[b].rb);
 		if (s->cut_deferred)
 			return;
 		sink_flush(s, b, true);
