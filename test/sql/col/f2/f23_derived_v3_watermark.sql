@@ -262,13 +262,14 @@ WHERE p.l0_parts > 0 AND c.done \g /dev/null
 
 SELECT more, busy FROM pg_temp.step('telemetry_pa', 10, 67108863) \gset r8_
 -- Clear ONLY DERIVED_ROOT_V3_HAS_RESUME (bit 1 of flags at 24+64+64=152) and resume.src_gen (at 24+64+16=104)
--- to construct the exact byte-for-byte on-disk rc8 affected V3 directory root (val_cnt=10 > nrecords=9, res_gen=0)
+-- to construct the exact byte-for-byte on-disk rc8 affected V3 directory root (val_cnt=11 > nrecords=9, res_gen=0):
+-- the MORE checkpoint keeps the 10 validated epochs and records the one source the claim settled.
 SELECT pg_temp.v3_root_blk('telemetry_pa') AS rblk \gset
 SELECT sift._test_f2_poke_sealed('telemetry_pa', :rblk, 24 + 64 + 16, 0, 8) \g /dev/null
 SELECT sift._test_f2_poke_sealed('telemetry_pa', :rblk, 24 + 64 + 64, 1, 4) \g /dev/null
 
 SELECT 'rc8_recover_read', :'r8_more'::bool, NOT :'r8_busy'::bool,
-	s.is_v3, s.val_ver > 0, s.val_cnt = 10, s.res_gen = 0,
+	s.is_v3, s.val_ver > 0, s.val_cnt = 11, s.res_gen = 0,
 	pg_temp.exact_parity(:'q_lu'), pg_temp.derived_clean('telemetry_pa')
 FROM pg_temp.v3_state('telemetry_pa') s;
 
