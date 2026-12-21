@@ -35,7 +35,7 @@ step s1end: COMMIT;
 step s1check: SELECT * FROM iso_pt_check();
     n|same|source
 -----+----+------
-39992|t   |scan  
+39992|t   |cubes 
 (1 row)
 
 
