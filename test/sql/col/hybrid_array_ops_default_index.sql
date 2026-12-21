@@ -84,21 +84,19 @@ DECLARE
     p_int  text := '';
     ln     text;
 BEGIN
-    IF current_setting('server_version_num')::int >= 180000 THEN
-        FOR ln IN EXECUTE $q$EXPLAIN (ANALYZE, BUFFERS, SIFT) SELECT id FROM ents_arr WHERE body @@> 'common' AND tags @> ARRAY['t0', 'special']$q$ LOOP
-            p_tags := p_tags || ln || E'\n';
-        END LOOP;
-        FOR ln IN EXECUTE $q$EXPLAIN (ANALYZE, BUFFERS, SIFT) SELECT id FROM ents_arr WHERE body @@> 'common' AND flag_ids && ARRAY[1]$q$ LOOP
-            p_int := p_int || ln || E'\n';
-        END LOOP;
-        IF p_tags NOT LIKE '%Sift Hybrid Scan%' THEN
-            RAISE EXCEPTION 'text[] @> did not use Sift Hybrid Scan on default sift_col:%', E'\n' || p_tags;
-        END IF;
-        IF p_int NOT LIKE '%Sift Hybrid Scan%' THEN
-            RAISE EXCEPTION 'int4[] && did not use Sift Hybrid Scan on default sift_col:%', E'\n' || p_int;
-        END IF;
-        RAISE NOTICE 'HYBRID OK (default)';
+    FOR ln IN EXECUTE $q$EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM ents_arr WHERE body @@> 'common' AND tags @> ARRAY['t0', 'special']$q$ LOOP
+        p_tags := p_tags || ln || E'\n';
+    END LOOP;
+    FOR ln IN EXECUTE $q$EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM ents_arr WHERE body @@> 'common' AND flag_ids && ARRAY[1]$q$ LOOP
+        p_int := p_int || ln || E'\n';
+    END LOOP;
+    IF p_tags NOT LIKE '%Sift Hybrid Scan%' THEN
+        RAISE EXCEPTION 'text[] @> did not use Sift Hybrid Scan on default sift_col:%', E'\n' || p_tags;
     END IF;
+    IF p_int NOT LIKE '%Sift Hybrid Scan%' THEN
+        RAISE EXCEPTION 'int4[] && did not use Sift Hybrid Scan on default sift_col:%', E'\n' || p_int;
+    END IF;
+    RAISE NOTICE 'HYBRID OK (default)';
 END $$;
 
 -- 3. Parity + plan check with array_lengths = on
