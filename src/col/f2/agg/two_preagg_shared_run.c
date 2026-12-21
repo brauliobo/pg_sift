@@ -665,7 +665,21 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 		streamed = Max(streamed, (double) n_unserved / (double) nspecs);
 	if (window_days > 0.0 && full_days < window_days && n_month_only > 0)
 		streamed = Max(streamed, 1.0 - full_days / window_days);
-	stream_cost = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0) *
+	double		stream_blocks = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0);
+
+	if (index != NULL)
+	{
+		SiftPreaggCostSynopsis syn;
+		bool		has_syn = false;
+		bool		guarded = sift_horizon_read_guard(index);
+		const SiftColMetaPageData bmeta = sift_preagg_cost_synopsis_read_meta(index, &syn, &has_syn);
+		const double btotal = (double) RelationGetNumberOfBlocks(index);
+		const double bfixed = Min((double) bmeta.meta_slab_end, btotal);
+
+		sift_horizon_read_unguard(index, guarded);
+		stream_blocks = Max(bfixed + (btotal - bfixed) * range_share, 1.0);
+	}
+	stream_cost = stream_blocks *
 		(0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
 		star_sel * base_rows * range_share * (TWO_STREAM_ROW_COST + dead_probe_cost);
 	stored_cost = sift_preagg_stored_read_work(pages, decode_work) * TWO_STORED_WORK_COST +
