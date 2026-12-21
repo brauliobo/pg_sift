@@ -290,6 +290,8 @@ proj_heap_sift_down(const ProjRun *runs, int *heap, int n, int i)
 	}
 }
 
+static void flush_rows(ProjWriter *w);
+
 static void
 proj_merge_runs(ProjWriter *w)
 {
@@ -310,6 +312,8 @@ proj_merge_runs(ProjWriter *w)
 		int			idx = heap[0];
 		ProjRun    *run = &w->runs[idx];
 
+		if (w->rows->n > 0 && w->rows->mem_bytes >= w->budget)
+			flush_rows(w);
 		sift_rowbuf_add(w->rows, run->tid, FrozenTransactionId, 0, 0, run->key, run->cells, NULL);
 		if (!proj_run_read_row(run, spec))
 			heap[0] = heap[--hlen];
