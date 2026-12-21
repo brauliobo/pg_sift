@@ -137,15 +137,39 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 			const bool	dv_miss = (r->link.src_dv_gen != src->dv_gen || r->link.src_ndead != src->ndead) && dv_ok[si] <= 0;
 			const bool	cd_miss = relevant_fold && !sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, relevant_fold, true);
 
-			if (corrs == NULL || !corrs->complete ||
+			if (cd_miss && !dv_miss && (corrs == NULL || !corrs->complete) &&
+				!(r->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)))
+			{
+				const bool	first_ok = sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, 1, folded_gs, relevant_fold, dv_ok[si] > 0);
+				uint32		sub = 1;
+
+				while (sub < span &&
+					   sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg + sub, 1, folded_gs, relevant_fold, dv_ok[si] > 0) == first_ok)
+					sub++;
+				if (!first_ok)
+				{
+					runs[nruns++] = (SiftMergeGranRun) {
+						.out_gran = g,
+						.span = sub,
+						.dirty = true
+					};
+					g += sub;
+					continue;
+				}
+				span = sub;
+			}
+			else if (corrs == NULL || !corrs->complete ||
 				(r->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) != 0 ||
 				(dv_miss && (r->link.src_dv_gen != 0 || r->link.src_ndead != 0)) ||
 				(cd_miss && (r->link.flags & SIFT_DERIVED_BATCH_CD) != 0) ||
 				(!dv_miss && !cd_miss))
 				return -1;
-			needs_corr = true;
-			apply_dv = dv_miss;
-			apply_cd = cd_miss;
+			else
+			{
+				needs_corr = true;
+				apply_dv = dv_miss;
+				apply_cd = cd_miss;
+			}
 		}
 		if (r->link.flags & SIFT_DERIVED_BASE_DICT_REF)
 		{
