@@ -16,6 +16,7 @@
 #include "col/f2/store/ops_int.h"
 #include "col/f2/cache.h"
 #include "col/f2/f2.h"
+#include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/slab.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/pin_scan.h"
@@ -522,6 +523,11 @@ l0_paths_exact(Relation rel, const SiftF2Store *store, const SiftPartitionEntry 
 			return false;
 		}
 		want[leaf] = true;
+	}
+	if (sift_l0_slab_is_href(rel, e->part_id, l0_head))
+	{
+		pfree(want);
+		return false;
 	}
 	rb = sift_rowbuf_new(spec);
 	sift_l0_slab_read_cols(rel, e->part_id, l0_head, rb, spec, GetActiveSnapshot(), want);

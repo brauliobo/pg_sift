@@ -414,6 +414,49 @@ prep_test_cols(UnRun *u, const SiftF2ExtBatch *b)
 			u->fv[i] = (SiftVec) {0};
 }
 
+typedef struct HeapFallbackRow
+{
+	uint64		tid;
+	uint32		row;
+} HeapFallbackRow;
+
+static int
+heap_fallback_cmp(const void *a, const void *b)
+{
+	const HeapFallbackRow *x = a,
+			   *y = b;
+
+	return (x->tid > y->tid) - (x->tid < y->tid);
+}
+
+static void
+fold_heap_fallback(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *cols, const uint64 *mask, int words, bool check_pulled, bool allow_tests)
+{
+	HeapFallbackRow rows[SIFT_VEC_LEN];
+	int			nrows = 0;
+
+	for (int w = 0; w < words; w++)
+		for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
+		{
+			const uint32 row = w * 64 + __builtin_ctzll(bits);
+
+			rows[nrows++] = (HeapFallbackRow) {.tid = b->tid[row],.row = row};
+		}
+	if (nrows > 1)
+		qsort(rows, nrows, sizeof(rows[0]), heap_fallback_cmp);
+	for (int i = 0; i < nrows; i++)
+	{
+		if (check_pulled && u->pulled <= u->seen)
+			break;
+		if (allow_tests && u->ntests > 0)
+			sift_f2_unnest_emit_test_heap_row(u, rows[i].tid, rows[i].row);
+		else
+			sift_f2_unnest_emit_heap_row(u, cols, rows[i].tid, rows[i].row);
+		if (!check_pulled && u->stream_rejected != NULL && *u->stream_rejected)
+			return;
+	}
+}
+
 void
 sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 {
@@ -513,18 +556,15 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 		}
 	}
 	u->parent_match_mask = 0;
-	for (int w = 0; w < words; w++)
-		for (uint64 bits = fallback[w] & bs->mask[w]; bits != 0; bits &= bits - 1)
-		{
-			const uint32 row = w * 64 + __builtin_ctzll(bits);
+	{
+		uint64		heap_mask[SIFT_VEC_WORDS];
 
-			if (u->ntests > 0)
-				sift_f2_unnest_emit_test_heap_row(u, b->tid[row], row);
-			else
-				sift_f2_unnest_emit_heap_row(u, u->fv, b->tid[row], row);
-			if (u->stream_rejected != NULL && *u->stream_rejected)
-				return;
-		}
+		for (int w = 0; w < words; w++)
+			heap_mask[w] = fallback[w] & bs->mask[w];
+		fold_heap_fallback(u, b, u->fv, heap_mask, words, false, true);
+		if (u->stream_rejected != NULL && *u->stream_rejected)
+			return;
+	}
 	sift_f2_unnest_heap_flush(u, u->fv);
 }
 
@@ -576,16 +616,20 @@ par_fold_heap_rows(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *cols, uint6
 	const SiftF2ElemStream *es = b->elem;
 	const int	words = (b->n + 63) / 64;
 
-	for (int w = 0; w < words; w++)
 	{
-		const uint64 heap = mask[w] & es->poison[w];
+		uint64		heap_mask[SIFT_VEC_WORDS];
 
-		mask[w] &= ~heap;
-		for (uint64 bits = heap; u->pulled > u->seen && bits != 0; bits &= bits - 1)
-			sift_f2_unnest_emit_heap_row(u, cols, b->tid[w * 64 + __builtin_ctzll(bits)], w * 64 + __builtin_ctzll(bits));
+		for (int w = 0; w < words; w++)
+		{
+			heap_mask[w] = mask[w] & es->poison[w];
+			mask[w] &= ~heap_mask[w];
+		}
+		if (u->pulled > u->seen)
+		{
+			fold_heap_fallback(u, b, cols, heap_mask, words, true, false);
+			sift_f2_unnest_heap_flush(u, cols);
+		}
 	}
-	if (u->pulled > u->seen)
-		sift_f2_unnest_heap_flush(u, cols);
 }
 
 /* The columns of the batch the threads read: those the leader computes (months, through the zone of the session, and key presences) for the rows of mask, the others as the pull decoded them */
