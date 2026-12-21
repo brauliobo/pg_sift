@@ -57,7 +57,11 @@ BEGIN
     SET LOCAL sift.enable_agg=on;
     SET LOCAL sift.enable_scan=on;
     SET LOCAL sift.enable_col_scan=on;
-    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON, SIFT) CREATE TEMP TABLE got_res AS ' || q INTO j;
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON, SIFT) CREATE TEMP TABLE got_res AS ' || q INTO j;
+    ELSE
+        EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) CREATE TEMP TABLE got_res AS ' || q INTO j;
+    END IF;
     IF NOT EXISTS(TABLE exp_res) OR
        EXISTS((TABLE exp_res EXCEPT ALL TABLE got_res) UNION ALL (TABLE got_res EXCEPT ALL TABLE exp_res)) THEN
         RAISE EXCEPTION '%: result mismatch against normal plan', label;
