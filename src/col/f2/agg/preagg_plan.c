@@ -853,8 +853,13 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 				? sift_agg_derived_map_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0))
 				: sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
 			MemoryContextSwitchTo(old_cx);
-			if (elem_unnest && cost.cost_veto && !sift_agg_force)
-				spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "cube_cost_exceeds_raw");
+			if (elem_unnest && !sift_agg_force)
+			{
+				if (cost.cost_veto)
+					spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "cube_cost_exceeds_raw");
+				else if (cost.shape_veto)
+					spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "derived_shape");
+			}
 			if (sift_agg_force && cost.cube >= 0 && cost.rows >= rows)
 				cost.rows = rows * 0.99;
 			if (cost.rows < rows)
