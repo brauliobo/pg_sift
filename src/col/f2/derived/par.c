@@ -795,6 +795,7 @@ launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
 				build->scanned_bytes += pg_atomic_read_u64(&sh->bytes_decoded);
 				sift_derived_progress_copied(build, pg_atomic_read_u64(&sh->rows_copied));
 				sift_derived_progress_carried(build, pg_atomic_read_u64(&sh->rows_carried));
+				sift_derived_progress_rows(build, pg_atomic_read_u64(&sh->rows_rescanned));
 #ifdef SIFT_TESTING
 				sift_f2_build_set_derived_workers(ldr->pcxt->nworkers_launched);
 #endif
