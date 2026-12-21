@@ -92,3 +92,4 @@ $$;
 NOTICE:  lock_k scan_cost: 64MB=455.1 2MB=455.1 ratio=1.00
 NOTICE:  lock_k array_agg: sift=t
 DROP TABLE lock_k_facts;
+DROP EXTENSION pg_sift;

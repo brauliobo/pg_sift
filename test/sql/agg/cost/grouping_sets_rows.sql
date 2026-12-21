@@ -129,3 +129,4 @@ END;
 $$;
 
 DROP TABLE gset_facts;
+DROP EXTENSION pg_sift;

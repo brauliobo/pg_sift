@@ -127,3 +127,4 @@ $$;
 NOTICE:  CUBE: sift=17485 pg=17485 ratio=1.00
 NOTICE:  ROLLUP: sift=7549 pg=7549 ratio=1.00
 DROP TABLE gset_facts;
+DROP EXTENSION pg_sift;

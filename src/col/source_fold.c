@@ -852,8 +852,10 @@ static Oid
 key_operator(Relation index, int a, Oid left, Oid right, int strat)
 {
 	const int	base = strat == COL_STRAT_NE ? BTEqualStrategyNumber : strat == COL_STRAT_NOT_LIKE ? COL_STRAT_LIKE : strat;
-	const Oid	opno = get_opfamily_member(index->rd_opfamily[a], left, right, base);
+	Oid			opno = get_opfamily_member(index->rd_opfamily[a], left, right, base);
 
+	if (!OidIsValid(opno) && index->rd_opcintype[a] != left)
+		opno = get_opfamily_member(index->rd_opfamily[a], index->rd_opcintype[a], right, base);
 	return base == strat || !OidIsValid(opno) ? opno : get_negator(opno);
 }
 

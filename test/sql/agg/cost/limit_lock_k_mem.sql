@@ -94,3 +94,4 @@ END;
 $$;
 
 DROP TABLE lock_k_facts;
+DROP EXTENSION pg_sift;
