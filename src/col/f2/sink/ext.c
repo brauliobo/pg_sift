@@ -578,19 +578,7 @@ begin_granule(SiftF2Pull *p)
 		return false;
 	}
 	if (p->spec.ngroups > 0)
-	{
 		begin_layout(p);
-		if (p->gm != NULL)
-		{
-			SiftColDeltaPatchIter it;
-			const SiftColDeltaPatch *de;
-
-			sift_col_delta_patches_all(&it, p->gm);
-			while ((de = sift_col_delta_patch_next(&it)) != NULL)
-				if (de->row_ordinal < p->n)
-					p->poison[de->row_ordinal >> 6] |= UINT64CONST(1) << (de->row_ordinal & 63);
-		}
-	}
 	elems = elems_ruled_out(p);
 	if (elems != SIFT_F2_ELEMS_MAYBE && !live_poison(p))
 	{
