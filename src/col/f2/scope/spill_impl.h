@@ -147,6 +147,12 @@ spill_write(SiftScopeSpill *s, const char *src, uint32 bytes)
 		BufFileWrite(s->file, src, bytes);
 }
 
+static inline int
+sift_scope_spill_codec(void)
+{
+	return sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4;
+}
+
 static inline void
 sift_scope_spill_flush(SiftScopeSpill *s)
 {
@@ -156,16 +162,17 @@ sift_scope_spill_flush(SiftScopeSpill *s)
 	const char *src = s->wbuf;
 	uint32		bytes = s->wlen;
 	bool		lz4 = false;
+	const int	codec = sift_scope_spill_codec();
 
 	if (bytes == 0)
 		return;
 	old = MemoryContextSwitchTo(s->mcxt);
-	if (sift_colz_available(SIFT_CC_ALG_LZ4))
+	if (sift_colz_available(codec))
 	{
-		const Size cap = sift_colz_bound(SIFT_CC_ALG_LZ4, s->wlen);
+		const Size cap = sift_colz_bound(codec, s->wlen);
 
 		packed = palloc(cap);
-		const Size clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 1, src, s->wlen, packed, cap);
+		const Size clen = sift_colz_compress(codec, codec == SIFT_CC_ALG_ZSTD ? 5 : 1, src, s->wlen, packed, cap);
 
 		if (clen > 0 && clen < bytes)
 		{
@@ -247,8 +254,8 @@ sift_scope_spill_read_block(SiftScopeSpill *s, uint32 blk, uint32 raw, char *dst
 			*capacity = (Size) span;
 		}
 		spill_read_encoded(s, s->blk_off[i], *compressed, (Size) span);
-		SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, *compressed, (Size) span, dst, raw),
-					   "%s: damaged LZ4 block", s->name);
+		SIFT_INVARIANT(sift_colz_decompress(sift_scope_spill_codec(), *compressed, (Size) span, dst, raw),
+					   "%s: damaged compressed spill block", s->name);
 	}
 	else
 		spill_read_encoded(s, s->blk_off[i], dst, raw);

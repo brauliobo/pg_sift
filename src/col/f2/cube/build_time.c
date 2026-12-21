@@ -70,7 +70,7 @@ sift_sbld_time_cut(SiftScopeBuild *b, KeyAcc *k, bool finish)
 
 	if (k->excl != NULL)
 		used += sift_smonth_bytes(&k->excl->months) + sift_sday_bytes(&k->excl->days);
-	if (used <= b->budget / 4 && (!finish || t->order.n == 0))
+	if (used <= b->budget / 2 && (!finish || t->order.n == 0))
 		return;
 	if (t->order.n == 0)
 	{

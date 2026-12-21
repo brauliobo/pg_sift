@@ -17,7 +17,7 @@
 #include "col/f2/cube/build_int.h"
 #include "col/f2/cube/kept.h"
 
-#define RUN_POOL_BLK	(8 * 1024)
+#define RUN_POOL_BLK	(32 * 1024)
 
 typedef struct RawHead
 {
@@ -106,8 +106,7 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 	sift_scpool_init_entries(&b->entries_pool, b->run_cx);
 	if (temp_file_limit == 0)
 		b->entries_pool.limit = Max(b->budget, b->entries_pool.limit);
-	sift_scpool_init_blk(&b->l1pool, b->run_cx, pool_limit, SIFT_SCOPE_SPILL_BLK,
-						 SIFT_SCOPE_SPILL_SLOTS * SIFT_SCOPE_POOL_BLK / SIFT_SCOPE_SPILL_BLK);
+	sift_scpool_init_blk(&b->l1pool, b->run_cx, pool_limit, SIFT_SCOPE_SPILL_BLK, 1);
 	sift_scpool_attach_budget(&b->l0pool, b->pool_budget);
 	sift_scpool_attach_budget(&b->entries_pool, b->pool_budget);
 	sift_scpool_attach_budget(&b->l1pool, b->pool_budget);
@@ -208,6 +207,8 @@ sift_sbld_key_acc(SiftScopeBuild *b, uint32 ord)
 	e->idx = b->nactive++;
 	b->keys[e->idx] = sift_sbld_key_new(b, ord);
 	b->keys[e->idx]->idx = e->idx;
+	if (b->nruns > 0 && !sift_sbld_l1_meas_only(b))
+		b->keys[e->idx]->l2_from_l1 = true;
 	return b->keys[e->idx];
 }
 
@@ -264,7 +265,9 @@ sift_sbld_cut_if_full(SiftScopeBuild *b)
 	b->stats.peak_live = Max(b->stats.peak_live, b->live);
 	if (b->live < b->acc_room && !sift_sbld_over_budget(b))
 		return;
-	if (sift_sbld_evict_if_over(b) || sift_sbld_over_budget(b))
+	if (sift_sbld_evict_if_over(b) ||
+		(MemoryContextMemAllocated(b->mcxt, true) > b->budget + b->budget / 4 &&
+		 MemoryContextMemAllocated(b->acc_cx, true) >= Min(b->budget / 2, (Size) (512 * 1024))))
 		sift_sbld_run_cut(b);
 }
 
@@ -671,11 +674,70 @@ cursor_take(RawCursors *c, uint32 i, char **owned)
 	return p;
 }
 
-/* Runs of fan at a time merged into one each, record by record in the order of the ordinals and of the runs */
+/* Fold a spill-free RawKey record into k during runs_merge_level without touching l1_sec */
+static bool
+fold_raw_for_merge(SiftScopeBuild *b, KeyAcc *k, RawRd *r, NodeRec **nodes, uint32 *nnodes, uint32 *capnodes)
+{
+	RawKey		rk;
+	SiftScopeSection run_nodes;
+
+	rd(r, &rk, sizeof(rk));
+	if (rk.spill.file >= 0)
+		return false;
+	run_nodes = (SiftScopeSection) {.p = r->p, .len = (uint64) rk.nnodes * sizeof(NodeRec)};
+	SIFT_INVARIANT(run_nodes.len <= (uint64) (r->end - r->p), "scope build: damaged nodes in run");
+	r->p += run_nodes.len;
+	fold_tables(b->spec.shape, r, &k->l2_all, &k->l2_months, &k->l2_days);
+	if (rk.has_excl)
+	{
+		sift_sbld_ensure_excl(b, k);
+		fold_tables(b->spec.shape, r, &k->excl->all, &k->excl->months, &k->excl->days);
+	}
+	fold_rings(b, r, k);
+	fold_mmap(r, k, k->narrivals);
+	SIFT_INVARIANT(r->p == r->end, "scope build: a run record longer than its key");
+	k->member_total += rk.member_total;
+	k->has_null_time |= rk.has_null_time;
+	k->l2_from_l1 |= rk.l2_from_l1;
+	if (rk.nnodes > 0)
+	{
+		if (*nnodes + rk.nnodes > *capnodes)
+		{
+			*capnodes = Max(*capnodes * 2, *nnodes + rk.nnodes);
+			*nodes = *nodes == NULL ? palloc(sizeof(NodeRec) * (*capnodes)) : repalloc(*nodes, sizeof(NodeRec) * (*capnodes));
+		}
+		for (uint32 j = 0; j < rk.nnodes; j++)
+		{
+			NodeRec		node = sift_sbld_node_at(&run_nodes, j);
+
+			node.first_arrival += k->narrivals;
+			(*nodes)[(*nnodes)++] = node;
+		}
+	}
+	k->narrivals += rk.narrivals;
+	return true;
+}
+
+static void
+emit_merged_key(const SiftScopeBuild *b, SiftScopePool *next, const KeyAcc *k, const NodeRec *nodes, uint32 nnodes)
+{
+	StringInfoData rec;
+	RawHead		h;
+
+	initStringInfo(&rec);
+	put_key(b, k, nodes, nnodes, NULL, &rec);
+	h = (RawHead) {k->ord, rec.len};
+	sift_scpool_append(next, &h, sizeof(h));
+	sift_scpool_append(next, rec.data, rec.len);
+	pfree(rec.data);
+}
+
+/* Runs of fan at a time merged into one each, folding same-ordinal spill-free records */
 static void
 runs_merge_level(SiftScopeBuild *b, uint32 fan)
 {
 	SiftScopePool *next = &b->raw[1 - b->raw_at];
+	MemoryContext merge_cx = sift_mem_allocset_exact_create(b->run_cx, "scope run merge key");
 	uint32		nruns = 0;
 
 	raw_pool_init(b, next);
@@ -687,18 +749,71 @@ runs_merge_level(SiftScopeBuild *b, uint32 fan)
 		cursors_open(b, &c, first, Min(fan, b->nruns - first));
 		while ((i = cursors_min(&c)) != UINT32_MAX)
 		{
-			const RawHead h = c.head[i];
+			const uint32 ord = c.head[i].ord;
+			uint32		cnt = 0;
 
-			CHECK_FOR_INTERRUPTS();
-			sift_scpool_append_section(next, &c.sec, c.off[i], sizeof(h) + h.len);
-			c.off[i] += sizeof(h) + h.len;
-			cursor_head(&c, i);
+			for (uint32 j = i; j < c.n; j++)
+				if (c.head[j].ord == ord)
+					cnt++;
+			if (cnt == 1)
+			{
+				const RawHead h = c.head[i];
+
+				CHECK_FOR_INTERRUPTS();
+				sift_scpool_append_section(next, &c.sec, c.off[i], sizeof(h) + h.len);
+				c.off[i] += sizeof(h) + h.len;
+				cursor_head(&c, i);
+			}
+			else
+			{
+				MemoryContext old = MemoryContextSwitchTo(merge_cx);
+				KeyAcc	   *k = NULL;
+				NodeRec    *nodes = NULL;
+				uint32		nnodes = 0,
+							capnodes = 0;
+
+				for (uint32 j = i; j < c.n; j++)
+				{
+					while (c.head[j].ord == ord)
+					{
+						const RawHead h = c.head[j];
+						char	   *owned;
+						const uint64 off = c.off[j];
+						const char *p = cursor_take(&c, j, &owned);
+						RawRd		r = {p, p + h.len};
+
+						CHECK_FOR_INTERRUPTS();
+						if (k == NULL)
+							k = sift_sbld_key_new(b, ord);
+						if (!fold_raw_for_merge(b, k, &r, &nodes, &nnodes, &capnodes))
+						{
+							if (k->narrivals > 0 || nnodes > 0)
+							{
+								emit_merged_key(b, next, k, nodes, nnodes);
+								MemoryContextReset(merge_cx);
+								k = NULL;
+								nodes = NULL;
+								nnodes = capnodes = 0;
+							}
+							sift_scpool_append_section(next, &c.sec, off, sizeof(h) + h.len);
+						}
+						if (owned != NULL)
+							pfree(owned);
+						cursor_head(&c, j);
+					}
+				}
+				if (k != NULL && (k->narrivals > 0 || nnodes > 0))
+					emit_merged_key(b, next, k, nodes, nnodes);
+				MemoryContextSwitchTo(old);
+				MemoryContextReset(merge_cx);
+			}
 		}
 		cursors_close(&c);
 		if (!b->spec.partial)
 			sift_progress_build_count(Min(first + fan, b->nruns), b->nruns);
 		b->run_end[nruns++] = next->len;
 	}
+	MemoryContextDelete(merge_cx);
 	sift_scpool_close(&b->raw[b->raw_at]);
 	b->raw_at = 1 - b->raw_at;
 	b->nruns = nruns;
@@ -715,11 +830,14 @@ sift_sbld_runs_end(SiftScopeBuild *b, StringInfo out)
 	sift_mem_reset_release(b->acc_cx);
 	sift_sbld_run_begin(b);
 	sift_scpool_seal(&b->raw[b->raw_at]);
-	if (!b->spec.partial && b->nruns > fan)
+	const bool	skip_merge = b->nruns <= 128 && b->raw[b->raw_at].spill.disk_len <= b->budget;
+
+	if (!b->spec.partial && !skip_merge && b->nruns > fan)
 		sift_progress_build_phase("spill_merge", b->nruns);
-	while (b->nruns > fan)
-		runs_merge_level(b, fan);
-	b->raw[b->raw_at].spill.nslots = Max(b->raw[b->raw_at].spill.nslots, b->nruns);
+	if (!skip_merge)
+		while (b->nruns > fan)
+			runs_merge_level(b, fan);
+	b->raw[b->raw_at].spill.nslots = Max(b->raw[b->raw_at].spill.nslots, Min(b->nruns, fan));
 	sift_sbld_emit(b, out, b->spec.output);
 }
 

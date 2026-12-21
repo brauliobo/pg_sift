@@ -343,7 +343,7 @@ emit_key_nodes_coalesced_pool(SiftScopeBuild *b, SiftEmitStream *st, const SiftS
 {
 	const uint32 raw_n = ev_n + (final_node != NULL ? 1 : 0);
 	const uint64 coal_limit = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 :
-		Min(pool_limit, (uint64) SIFT_EMIT_STREAM_POOL_CAP);
+		Min(Max(pool_limit, sift_sbld_temp_pool_limit(b->budget / 4)), (uint64) SIFT_EMIT_STREAM_POOL_CAP);
 	SiftScopeSort *ordered = &b->end_work.ordered;
 	SiftScopeSection sorted;
 	SiftScopeSection coal_sec = {0};
@@ -695,6 +695,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	if (b->nnodes > 1)
 		qsort(b->nodes, b->nnodes, sizeof(NodeRec), b->evictions > 0 ? sift_sbld_node_arrival_cmp : node_cmp);
 	sift_scpool_seal(&b->l1pool);
+	if (b->spills_open)
+		sift_scpool_seal(&b->spills);
 	l1_sec = sift_scpool_section(&b->l1pool);
 	update_stream_room(b, st);
 
@@ -886,7 +888,11 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	}
 	sift_mem_delete_release(key_cx);
 	sift_scpool_close(&b->l1pool);
-	sift_buffile_close(&b->spills);
+	if (b->spills_open)
+	{
+		sift_scpool_close(&b->spills);
+		b->spills_open = false;
+	}
 	if (b->nodes != NULL) { pfree(b->nodes); b->nodes = NULL; }
 	pfree(b->keys);
 	b->keys = NULL;

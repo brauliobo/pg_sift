@@ -30,7 +30,7 @@ em_key_cmp(const EmKey *x, const EmKey *y)
 }
 
 #define EM_CHECK_STRIDE	256
-#define EM_FAN_IN		8
+#define EM_FAN_IN		16
 #define EM_MAX_RUNS		((EM_FAN_IN - 1) * 16)
 #define EM_PARTS_MAX	8
 

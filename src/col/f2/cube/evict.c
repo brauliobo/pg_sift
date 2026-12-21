@@ -109,7 +109,7 @@ typedef struct SpillHead
 #define SPILL_HEAD_BYTES (5 * 5 + 10)
 
 static Size
-spill_head_write(BufFile *f, const SpillHead *h)
+spill_head_write(SiftScopePool *pool, const SpillHead *h)
 {
 	uint8		buf[1 + SPILL_HEAD_BYTES];
 	uint8	   *p = buf + 1;
@@ -121,20 +121,20 @@ spill_head_write(BufFile *f, const SpillHead *h)
 	p = sift_put_varint(p, h->raw_bytes);
 	p = sift_put_varint(p, h->comp_bytes);
 	buf[0] = p - buf - 1;
-	BufFileWrite(f, buf, p - buf);
+	sift_scpool_append(pool, buf, (uint64) (p - buf));
 	return p - buf;
 }
 
-static void
-spill_head_read(BufFile *f, SpillHead *h)
+static uint64
+spill_head_read(SiftScopePool *pool, uint64 pos, SpillHead *h)
 {
 	uint8		len;
 	char		buf[SPILL_HEAD_BYTES];
 	WireCur		c;
 
-	BufFileReadExact(f, &len, 1);
+	sift_scpool_read(pool, pos, 1, &len);
 	SIFT_INVARIANT(len <= sizeof(buf), "scope summary: invalid spill header length");
-	BufFileReadExact(f, buf, len);
+	sift_scpool_read(pool, pos + 1, len, buf);
 	wire_cur(&c, buf, len);
 	h->prev.file = (int64) wire_get_var(&c) - 1;
 	h->prev.off = wire_get_var(&c);
@@ -143,6 +143,7 @@ spill_head_read(BufFile *f, SpillHead *h)
 	h->raw_bytes = wire_get_var(&c);
 	h->comp_bytes = wire_get_var(&c);
 	SIFT_INVARIANT(!c.bad && c.p == c.end, "scope summary: damaged spill header");
+	return pos + 1 + len;
 }
 
 static void
@@ -153,25 +154,27 @@ unspill_months(SiftScopeBuild *b, KeyAcc *k)
 	char	   *cubes,
 			   *cube_at;
 	uint32		ntotal;
+	uint64		pos;
 
-	SIFT_INVARIANT(BufFileSeek(b->spills, k->spill.file, k->spill.off, SEEK_SET) == 0, "scope summary: could not seek the spill file");
-	spill_head_read(b->spills, &h);
+	SIFT_INVARIANT(b->spills_open && k->spill.file >= 0, "scope summary: could not seek the spill pool");
+	pos = spill_head_read(&b->spills, (uint64) k->spill.off, &h);
 	SIFT_INVARIANT(h.nexcl_months == 0 || k->excl != NULL, "scope summary: spilled excl cubes without KeyExclAcc");
 	ntotal = h.nmonths + h.nexcl_months;
 	dir = palloc(sizeof(uint32) * 2 * ntotal);
 	cubes = cube_at = palloc(h.raw_bytes);
-	BufFileReadExact(b->spills, dir, sizeof(uint32) * 2 * ntotal);
+	sift_scpool_read(&b->spills, pos, sizeof(uint32) * 2 * ntotal, dir);
+	pos += sizeof(uint32) * 2 * ntotal;
 	if (h.comp_bytes > 0)
 	{
 		char	   *packed = palloc(h.comp_bytes);
 
-		BufFileReadExact(b->spills, packed, h.comp_bytes);
+		sift_scpool_read(&b->spills, pos, h.comp_bytes, packed);
 		SIFT_INVARIANT(sift_colz_decompress(spill_codec(), packed, h.comp_bytes, cubes, h.raw_bytes),
 					   "scope summary: damaged spill frame");
 		pfree(packed);
 	}
 	else
-		BufFileReadExact(b->spills, cubes, h.raw_bytes);
+		sift_scpool_read(&b->spills, pos, h.raw_bytes, cubes);
 	for (uint32 i = 0; i < h.nmonths; i++)
 	{
 		SiftScopeCubeAcc cube;
@@ -283,33 +286,18 @@ spill_l2_months(SiftScopeBuild *b, KeyAcc *k)
 	h.raw_bytes = cubes.len;
 	body = cubes.data;
 	body_len = (uint32) cubes.len;
-	const int	codec = spill_codec();
-
-	if (cubes.len > 0 && sift_colz_available(codec))
+	if (!b->spills_open)
 	{
-		Size		cap = sift_colz_bound(codec, cubes.len);
-		Size		clen;
+		const uint64 lim = Max(b->l1pool.limit, (uint64) SIFT_SCOPE_SPILL_BLK * 2);
 
-		packed = palloc(cap);
-		clen = sift_colz_compress(codec, 1, cubes.data, cubes.len, packed, cap);
-		if (clen > 0 && clen < (Size) cubes.len)
-		{
-			h.comp_bytes = (uint32) clen;
-			body = packed;
-			body_len = (uint32) clen;
-		}
+		sift_scpool_init_blk(&b->spills, b->run_cx, lim, SIFT_SCOPE_SPILL_BLK, 1);
+		b->spills_open = true;
 	}
-	if (b->spills == NULL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(b->run_cx);
-
-		b->spills = BufFileCreateTemp(false);
-		MemoryContextSwitchTo(old);
-	}
-	BufFileTell(b->spills, &k->spill.file, &k->spill.off);
-	head_len = spill_head_write(b->spills, &h);
-	BufFileWrite(b->spills, dir, sizeof(uint32) * 2 * ntotal);
-	BufFileWrite(b->spills, body, body_len);
+	k->spill.file = 0;
+	k->spill.off = (off_t) b->spills.len;
+	head_len = spill_head_write(&b->spills, &h);
+	sift_scpool_append(&b->spills, dir, sizeof(uint32) * 2 * ntotal);
+	sift_scpool_append(&b->spills, body, body_len);
 	k->spill_arrival = k->first_arrival;
 	if (packed != NULL)
 		pfree(packed);
@@ -432,7 +420,7 @@ evict_admit(Size room)
 static inline Size
 acc_limit_floor(const SiftScopeBuild *b)
 {
-	return Min(b->budget / 2, (Size) (256 * 1024));
+	return Min(b->budget / 2, (Size) (512 * 1024));
 }
 
 /*
@@ -532,11 +520,18 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 		Size		room = evict_room(b);
 		bool		evicted = false;
 
+		if (fit_l2(b, room))
+		{
+			evicted = true;
+			room = evict_room(b);
+		}
 		while ((b->open_live > room || (!can_drop_l2 && b->open_live + b->l2m_live > room)) && flush_largest_open(b))
 		{
 			evicted = true;
+			if (fit_l2(b, evict_room(b)))
+				room = evict_room(b);
 			/* Materializing compact l1_rows into L2 cubes can inflate acc_cx past acc_limit; drop L2 or bail to run_cut (O(1 key) peak). */
-			if (can_cut && acc_cx_allocated(b) > cut_cap)
+			if (can_cut && acc_cx_allocated(b) > cut_cap && MemoryContextMemAllocated(b->mcxt, true) > b->budget)
 			{
 				b->stats.peak_live = Max(b->stats.peak_live, b->live);
 				return true;
@@ -546,12 +541,12 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 		if (!fit_l2(b, room) && !evicted)
 			break;
 	}
-	if (b->live > b->acc_room && !cut_frees(b))
+	if ((b->live > b->acc_room || sift_sbld_over_budget(b)) && !cut_frees(b))
 		while (b->live > (b->acc_room * 3) / 4 && (flush_largest_open(b) || (can_drop_l2 && drop_largest_l2(b))))
-			if (can_cut && acc_cx_allocated(b) > cut_cap)
+			if (can_cut && acc_cx_allocated(b) > cut_cap && MemoryContextMemAllocated(b->mcxt, true) > b->budget)
 				break;
 	b->stats.peak_live = Max(b->stats.peak_live, b->live);
-	return b->live > b->acc_room || (can_cut && acc_cx_allocated(b) > cut_cap);
+	return b->live > b->acc_room || (can_cut && acc_cx_allocated(b) > cut_cap && MemoryContextMemAllocated(b->mcxt, true) > b->budget);
 }
 
 /* ---------------------------------------------------------------------------

@@ -264,6 +264,7 @@ TESTING_REGRESS += col/f2/scope_build_envelope
 TESTING_REGRESS += col/f2/scope_build_evict_l1pool
 TESTING_REGRESS += col/f2/scope_build_hot_route
 TESTING_REGRESS += col/f2/scope_build_low_mem
+TESTING_REGRESS += col/f2/scope_build_tight_mem_temp
 TESTING_REGRESS += col/f2/scope_build_windows
 TESTING_REGRESS += col/f2/scope_cache_safety
 TESTING_REGRESS += col/f2/scope_chunk_part_4gb

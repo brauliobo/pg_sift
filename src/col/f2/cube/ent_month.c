@@ -378,6 +378,12 @@ em_drop(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 void sift_em_drop(SiftEntityMonthAcc *a) { em_drop(a, sift_buffile_close); }
 void sift_em_drop_unwind(SiftEntityMonthAcc *a) { em_drop(a, sift_buffile_close_unwind); }
 
+static int
+em_spill_codec(void)
+{
+	return sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4;
+}
+
 void
 sift_em_flush_frame(BufFile *f, StringInfo fbuf)
 {
@@ -385,19 +391,20 @@ sift_em_flush_frame(BufFile *f, StringInfo fbuf)
 	char	   *packed = NULL;
 	const char *body = fbuf->data;
 	uint32		wlen = (uint32) fbuf->len;
+	const int	codec = em_spill_codec();
 
 	if (fbuf->len == 0)
 		return;
 	CHECK_FOR_INTERRUPTS();
 	fh.raw_len = (uint32) fbuf->len;
 	fh.comp_len = 0;
-	if (sift_colz_available(SIFT_CC_ALG_LZ4))
+	if (sift_colz_available(codec))
 	{
-		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, fbuf->len);
+		Size		cap = sift_colz_bound(codec, fbuf->len);
 		Size		clen;
 
 		packed = palloc(cap);
-		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, fbuf->data, fbuf->len, packed, cap);
+		clen = sift_colz_compress(codec, codec == SIFT_CC_ALG_ZSTD ? 3 : 0, fbuf->data, fbuf->len, packed, cap);
 		if (clen > 0 && clen < (Size) fbuf->len)
 		{
 			fh.comp_len = (uint32) clen;
@@ -429,8 +436,8 @@ sift_em_frame_next(BufFile *f, EmFrameIn *in)
 		char	   *packed = palloc(fh.comp_len);
 
 		BufFileReadExact(f, packed, fh.comp_len);
-		SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, fh.comp_len, in->buf, fh.raw_len),
-					   "entity_month: damaged LZ4 spill frame");
+		SIFT_INVARIANT(sift_colz_decompress(em_spill_codec(), packed, fh.comp_len, in->buf, fh.raw_len),
+					   "entity_month: damaged compressed spill frame");
 		pfree(packed);
 	}
 	else
@@ -648,8 +655,9 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 	{
 		const Size width = sift_em_slot_width(a);
 		const uint32 next_ht = (uint64) (a->n + 1) * 2 > a->ht_cap ? a->ht_cap * 2 : a->ht_cap;
-		const Size overhead = (Size) next_ht * sizeof(uint32) + a->dim_bytes + (Size) a->nparts * EM_PART_MEM;
-		const Size slot_budget = (a->ndim_all > 0 || a->nparts > 0) ? a->budget / 2 : a->budget;
+		const Size part_mem = a->parted ? (Size) a->nparts * EM_PART_MEM : 0;
+		const Size overhead = (Size) next_ht * sizeof(uint32) + a->dim_bytes + part_mem;
+		const Size slot_budget = (a->ndim_all > 0 || a->parted) ? a->budget / 2 : a->budget;
 
 		if (a->n == a->cap)
 			cap = Min(a->cap == 0 ? 64U : (uint64) a->cap * 2, a->max_entries);

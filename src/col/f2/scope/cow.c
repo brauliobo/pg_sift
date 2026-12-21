@@ -159,7 +159,7 @@ void
 sift_f2s_obj_init(ScopeObjectOutput *obj, uint64 limit)
 {
 	obj->limit = limit;
-	sift_scpool_init(&obj->pool, CurrentMemoryContext, limit);
+	sift_scpool_init_blk(&obj->pool, CurrentMemoryContext, limit, SIFT_SCOPE_SPILL_BLK, 1);
 }
 
 void

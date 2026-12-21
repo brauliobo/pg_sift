@@ -13,7 +13,9 @@
 static void
 run_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), void (*drop_em) (SiftEntityMonthAcc *))
 {
-	close_file(&b->spills);
+	close_file(&b->spills.spill.file);
+	close_file(&b->spills.spill.offsets);
+	close_file(&b->spills.spill.flags);
 	sift_sbld_end_close(&b->end_work, &b->homes.parts, close_file);
 	close_file(&b->l0pool.spill.file);
 	close_file(&b->entries_pool.spill.file);

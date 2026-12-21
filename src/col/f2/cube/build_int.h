@@ -224,7 +224,8 @@ struct SiftScopeBuild
 	SiftMaxHeap open;			/* keys with >= SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
 	SiftMaxHeap open_small;		/* keys with < SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
 	SiftMaxHeap l2m_heap;		/* keys with level-2 month/day cubes in memory, largest est_l2m on top */
-	BufFile	   *spills;
+	SiftScopePool spills;
+	bool		spills_open;
 	const SiftScopeGranMask *mask;
 	SiftScopePool l0pool;
 	SiftScopePool entries_pool;

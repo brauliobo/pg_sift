@@ -99,11 +99,7 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 				wire_put_var(&k->l1_rows, wire_zig(dset_val[d]));
 	}
 	{
-		const Size	def_fold = k->nrefs + 1 < SIFT_SCOPE_L1_MIN ? SIFT_L1_ROWBUF_FOLD_SMALL : SIFT_L1_ROWBUF_FOLD;
-		const Size	per_key = b->budget / (Size) Max(b->nactive, 1U);
-		const Size	fold_at = (b->budget < 2 * SIFT_L1_ROWBUF_FOLD_SMALL && per_key >= SIFT_L1_ROWBUF_KEEP)
-			? Min(def_fold, Max((Size) BLCKSZ, per_key / 8))
-			: def_fold;
+		const Size	fold_at = k->nrefs + 1 < SIFT_SCOPE_L1_MIN ? SIFT_L1_ROWBUF_FOLD_SMALL : SIFT_L1_ROWBUF_FOLD;
 
 		if ((Size) k->l1_rows.len >= fold_at)
 			sift_sbld_l1_materialize(b, k);
