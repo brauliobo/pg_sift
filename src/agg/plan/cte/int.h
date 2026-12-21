@@ -73,7 +73,7 @@ extern PlannedStmt *cte_plan_query(SIFT_PLANNER_PARAMS);
 extern PlannedStmt *cte_plan_plain_in(SIFT_PLANNER_PARAMS, MemoryContext caller, MemoryContext *plain_cx, CteWalk *w, Query *postgres, bool scope_inline, bool isolate);
 extern Query *cte_prepare_cte_variant(const Query *parse, MemoryContext caller, const char *cx_name, bool has_cte, bool mark_dimensions, CteWalk *w, MemoryContext *cx_out);
 extern PlannedStmt *cte_plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryContext caller, MemoryContext cx, PlannedStmt **plain_out, MemoryContext *plain_cx, MemoryContext *best_cx, Query *postgres);
-extern PlannedStmt *cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk *w, MemoryContext cx, PlannedStmt *plain);
+extern PlannedStmt *cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk *w, MemoryContext cx, PlannedStmt *plain, PlannedStmt **plain_out, MemoryContext *plain_cx);
 extern PlannedStmt *cte_plan_lateral_share_alternative(SIFT_PLANNER_PARAMS, Query *lat, MemoryContext lcx, ScanMemo *memo, const SiftJoinOrigins *join_origins, MemoryContext caller, PlannedStmt *best, MemoryContext best_cx, const PlannedStmt *plain);
 extern PlannedStmt *cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryContext caller);
 

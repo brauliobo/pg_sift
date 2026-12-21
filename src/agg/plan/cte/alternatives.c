@@ -335,7 +335,8 @@ cte_plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, Memor
 }
 
 PlannedStmt *
-cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk *w, MemoryContext cx, PlannedStmt *plain)
+cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk *w, MemoryContext cx,
+							   PlannedStmt *plain, PlannedStmt **plain_out, MemoryContext *plain_cx)
 {
 	CteTrial	trial = {.cx = cx}, plain_trial = {0};
 	MemoryContext pcx = NULL;
@@ -343,6 +344,7 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 	Query	   *alt;
 	PlannedStmt *result;
 	CteRewrites rewrites;
+	bool		own_plain = false;
 	MemoryContext caller = MemoryContextSwitchTo(trial.cx);
 
 	alt = prepare_fences(parse, w, &fences);
@@ -357,11 +359,26 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 		sift_cte_probe_once_end(false);
 	if (plain == NULL)
 	{
-		if (alternative_order_ok(w, NULL, &trial) &&
-			sift_agg_union_scans_safe(trial.stmt, w->union_raising_rels, false) &&
-			trial.has_agg && !sift_cte_fact_has_competing_index(trial.stmt, orig_parse))
+		if (plain_out != NULL && *plain_out != NULL)
+		{
+			plain = *plain_out;
+			own_plain = true;
+		}
+		else if (alternative_order_ok(w, NULL, &trial) &&
+				 sift_agg_union_scans_safe(trial.stmt, w->union_raising_rels, false) &&
+				 trial.has_agg && !sift_cte_fact_has_competing_index(trial.stmt, orig_parse))
 			return trial.stmt;
-		plain = plan_in_cx(SIFT_PLANNER_ARGS(unconstify(Query *, orig_parse)), caller, "sift plain plan", true, &pcx);
+		else
+		{
+			plain = plan_in_cx(SIFT_PLANNER_ARGS(unconstify(Query *, orig_parse)), caller, "sift plain plan", true, &pcx);
+			own_plain = true;
+			if (plain_out != NULL && plain_cx != NULL)
+			{
+				*plain_out = plain;
+				*plain_cx = pcx;
+				pcx = NULL;
+			}
+		}
 	}
 	trial_refresh(&plain_trial, plain);
 	const bool	new_scope = trial.has_scope && !plain_trial.has_scope;
@@ -384,7 +401,7 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 	else
 	{
 		trial_discard(&trial, NULL, 0, plain_cost);
-		result = pcx != NULL ? NULL : plain;
+		result = own_plain ? NULL : plain;
 	}
 	if (pcx != NULL)
 		MemoryContextDelete(pcx);

@@ -13,7 +13,8 @@ planner_hook_type cte_prev_planner_hook;
  * every arm. Both statements probe each ordered index range once. NULL when the kept statement runs no aggregate scan: the dimension rewrite is then priced against the plain plan.
  */
 static PlannedStmt *
-plan_kept_dimensions(SIFT_PLANNER_PARAMS, Query *dimensions, CteWalk *dw, MemoryContext dcx, MemoryContext caller)
+plan_kept_dimensions(SIFT_PLANNER_PARAMS, Query *dimensions, CteWalk *dw, MemoryContext dcx, MemoryContext caller,
+					 PlannedStmt **plain_out, MemoryContext *plain_cx)
 {
 	CteWalk		w = {.memo = dw->memo, .join_origins = dw->join_origins};
 	MemoryContext cx;
@@ -23,8 +24,8 @@ plan_kept_dimensions(SIFT_PLANNER_PARAMS, Query *dimensions, CteWalk *dw, Memory
 			   *best = NULL;
 
 	MemoryContextSwitchTo(caller);
-	if ((kept = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(kept_q), parse, &w, cx, NULL)) != NULL &&
-		(best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, dw, dcx, kept)) != kept)
+	if ((kept = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(kept_q), parse, &w, cx, NULL, plain_out, plain_cx)) != NULL &&
+		(best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, dw, dcx, kept, NULL, NULL)) != kept)
 		MemoryContextDelete(cx);
 	if (probe_once)
 		sift_cte_probe_once_end(false);
@@ -86,13 +87,18 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	const bool	collapsed = dw.union_collapsed && dw.scope_keys == 0 && dw.union_raising_rels == NIL &&
 		!dw.full_join_order_needed && !sift_agg_force;
 
+	MemoryContext best_cx = NULL,
+				plain_cx = NULL,
+				lcx = NULL;
+	Query	   *lat = NULL;
+
 	if (collapsed && dw.plain_dimension &&
-		(best = plan_kept_dimensions(SIFT_PLANNER_ARGS(parse), dimensions, &dw, dcx, caller)) != NULL)
+		(best = plan_kept_dimensions(SIFT_PLANNER_ARGS(parse), dimensions, &dw, dcx, caller, &plain, &plain_cx)) != NULL)
 		goto done;
 	if (collapsed)
 	{
 		MemoryContextSwitchTo(caller);
-		best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, NULL);
+		best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, NULL, &plain, &plain_cx);
 		if (best != NULL)
 			goto done;
 		dimensions = NULL;
@@ -110,10 +116,6 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	}
 	const bool	try_lateral = has_cte && parse->commandType == CMD_SELECT && !sift_agg_force &&
 		dw.lateral_share_eligible;
-	MemoryContext best_cx = NULL,
-				plain_cx = NULL,
-				lcx = NULL;
-	Query	   *lat = NULL;
 
 	if (try_lateral)
 	{
@@ -128,7 +130,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		if (!dw.full_join_order_needed)
 			postgres = NULL;
 		plain = cte_plan_plain_in(SIFT_PLANNER_ARGS(parse), caller, &plain_cx, &dw, postgres, postgres == NULL, true);
-		best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, plain);
+		best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, plain, NULL, NULL);
 		if (best != plain)
 			best_cx = dcx;
 		else
@@ -168,9 +170,9 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		else
 			MemoryContextDelete(lcx);
 	}
+done:
 	if (plain_cx != NULL && best != plain)
 		MemoryContextDelete(plain_cx);
-done:
 	hash_destroy(memo.rels);
 	if (dw.join_origins != NULL)
 		sift_cte_restore_join_origins(best, dw.join_origins);
