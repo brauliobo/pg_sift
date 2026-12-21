@@ -717,7 +717,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 		if (plannable(&parts[i], level, cold))
 		{
 			count += level == 1 || !sift_part_consolidated(&parts[i]);
-			small += (rewrites && level != 1) ? part_is_unsettled_small(&parts[i]) : sift_part_small(&parts[i]);
+			small += rewrites ? part_is_unsettled_small(&parts[i]) : sift_part_small(&parts[i]);
 			level_bytes += parts[i].nbytes;
 		}
 	}
@@ -742,7 +742,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 		if (needs_rewrite && (rewrite == NULL || part->nbytes < rewrite->nbytes))
 			rewrite = part;
 		if (needs_rewrite || (all && (level == 1 || !sift_part_consolidated(part))) ||
-			(small >= SIFT_COMPACT_SMALL_MIN && ((rewrites && level != 1) ? part_is_unsettled_small(part) : sift_part_small(part))))
+			(small >= SIFT_COMPACT_SMALL_MIN && (rewrites ? part_is_unsettled_small(part) : sift_part_small(part))))
 		{
 			taken[i] = true;
 			at[n++] = part;
