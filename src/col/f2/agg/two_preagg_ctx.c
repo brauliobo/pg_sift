@@ -149,6 +149,8 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 				sift_preagg_stored_note_open(s);
 				noted = true;
 			}
+			else
+				s->open_noted = true;
 			s->attached = true;
 		}
 		two_preagg_sort_stored(ctx);
