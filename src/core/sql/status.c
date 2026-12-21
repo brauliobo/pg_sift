@@ -34,6 +34,7 @@
 #include "utils/resowner.h"
 #include "utils/syscache.h"
 
+#include "col/pg.h"
 #include "core/derived.h"
 #include "core/inspect.h"
 #include "core/memtrack.h"
@@ -253,7 +254,13 @@ put_format(StatusRow *row, const SiftApiRel *r, int64 size)
 	else if (size == 0 || r->inspect == NULL)
 		note = "empty";
 	else if (r->inspect->format_note[r->am] != NULL)
-		note = r->inspect->format_note[r->am];
+	{
+		if (r->am == SIFT_API_COL && r->peek.major == SIFT_FORMAT_MAJOR &&
+			sift_col_is_scope_journal(r->rel))
+			note = psprintf("Format %u.%u (stays in Format 1)", r->peek.major, r->peek.minor);
+		else
+			note = r->inspect->format_note[r->am];
+	}
 	else if (r->am == SIFT_API_BM25 && r->peek.major == SIFT_FORMAT_MAJOR && r->peek.minor >= SIFT_FORMAT_MINOR)
 		note = psprintf("Format %u.%u (current)", r->peek.major, r->peek.minor);
 	else

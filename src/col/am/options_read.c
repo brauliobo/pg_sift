@@ -191,6 +191,13 @@ sift_col_options_row_key(Relation index)
 
 COL_OPT_STR(sift_col_options_connect, connect, "")
 
+bool
+sift_col_is_scope_journal(Relation index)
+{
+	return strcmp(sift_col_options_row_key(index), "ctid") == 0 &&
+		strcmp(sift_col_options_connect(index), "off") == 0;
+}
+
 COL_OPT_STR(sift_col_options_scope, scope, "")
 
 COL_OPT_STR(sift_col_options_time_slice, time_slice, "")

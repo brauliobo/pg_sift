@@ -348,8 +348,13 @@ bool
 sift_conn_route_format1(Relation heap, Relation index)
 {
 	Oid			origin;
-	List	   *children = sift_conn_build_children(heap, index, &origin);
+	List	   *children;
 	bool		format1 = false;
+
+	if (sift_col_is_scope_journal(index))
+		return true;
+
+	children = sift_conn_build_children(heap, index, &origin);
 
 	foreach_oid(child, children)
 		if (sift_col_is_index_oid(child) && major_of(child) == SIFT_FORMAT_MAJOR)
