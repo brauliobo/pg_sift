@@ -185,7 +185,7 @@ static void
 crash_seed_slot_backoff(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel, SiftMaintKind kind, uint32 crashes, TimestampTz now)
 {
 	int64		backoff = sift_maint_kind_backoff_us(m, kind, crashes);
-	SiftMaintReq req = {.db = db,.rel = rel,.kind = kind,.tier = SIFT_MAINT_TIER_DEFAULT};
+	SiftMaintReq req = {.db = db,.rel = rel,.kind = kind,.tier = SIFT_MAINT_TIER_DEFAULT,.not_before = now + backoff};
 
 	(void) sift_maint_enqueue(m, host, &req);
 	sift_maint_begin(m);
@@ -197,7 +197,6 @@ crash_seed_slot_backoff(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oi
 		{
 			s->failures = crashes;
 			s->crashes = crashes;
-			s->not_before = now + backoff;
 			break;
 		}
 	}
