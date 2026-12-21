@@ -118,7 +118,7 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		  AND c.maint_blocker IN ('async_disabled', 'workers_disabled', 'launcher_unavailable')
 		UNION ALL
 		SELECT s.relation,
-			   CASE WHEN NOT sift_internal.maint_is_healthy_recent(false, s.maint_failures, s.last_maint_at)
+			   CASE WHEN NOT sift_internal.maint_is_healthy_recent(c.async_off, s.maint_failures, s.last_maint_at)
 			          OR coalesce(s.dirty_rows, 0) > c.refresh_threshold + c.refresh_scale * greatest(s.live_rows, 0)
 			          OR coalesce(s.dirty_granules, 0) > c.refresh_threshold + c.refresh_scale * greatest(s.live_rows, 0)
 			        THEN 'warn' ELSE 'info' END,
