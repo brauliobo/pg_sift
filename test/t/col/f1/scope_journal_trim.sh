@@ -36,8 +36,10 @@ sql n \
 	"INSERT INTO facts (entity_id, k1, val, ts)
 		SELECT ((g - 1) % 500) + 1, (g % 5) + 1, (g % 100), DATE '2025-01-01' + ((g % 30))
 		FROM generate_series(1, 5000) g" \
+	"SET sift.test_create_format1 = off" \
 	"CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, k1, val, ts, deleted_at)
 		WITH (key_order = 'entity_id, ts', preagg = 'basic')" \
+	"RESET sift.test_create_format1" \
 	"CREATE INDEX scope_a ON facts USING sift_scope (entity_id, ts)
 		WITH (
 			base = 'facts_col',

@@ -7,6 +7,7 @@
 plan 2
 node_init cl 7 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
+sift.test_create_format1 = off
 sift.async_maintenance = off
 sift.maintenance_naptime = 200ms
 log_min_messages = warning"
