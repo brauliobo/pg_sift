@@ -115,20 +115,17 @@ BEGIN
     END IF;
     DROP TABLE pg_temp.res_on, pg_temp.res_off;
 
-    IF current_setting('server_version_num')::int >= 180000 THEN
-        EXECUTE 'SELECT string_agg(x, E''\n'') FROM (SELECT * FROM pg_temp.explain_lines(' || quote_literal('EXPLAIN (ANALYZE, BUFFERS, SIFT) ' || q) || ') AS x) t' INTO plan_txt;
-        derived_idx := COALESCE((SELECT (regexp_match(plan_txt, 'Derived Index: ([^\n]+)'))[1]), 'NONE');
-        direct_grans := COALESCE((SELECT (regexp_match(plan_txt, '([0-9]+) direct granules'))[1]::int), 0);
-        residual_grans := COALESCE((SELECT (regexp_match(plan_txt, '([0-9]+) residual granules'))[1]::int), 0);
-        fallback_why := COALESCE((SELECT (regexp_match(plan_txt, 'fallback reason: ([^\n,]+)'))[1]), 'none');
+    EXECUTE 'SELECT string_agg(x, E''\n'') FROM (SELECT * FROM pg_temp.explain_lines(' || quote_literal('EXPLAIN (ANALYZE, BUFFERS) ' || q) || ') AS x) t' INTO plan_txt;
+    derived_idx := COALESCE((SELECT (regexp_match(plan_txt, 'Derived Index: ([^\n]+)'))[1]), 'NONE');
+    direct_grans := COALESCE((SELECT (regexp_match(plan_txt, '([0-9]+) direct granules'))[1]::int), 0);
+    residual_grans := COALESCE((SELECT (regexp_match(plan_txt, '([0-9]+) residual granules'))[1]::int), 0);
+    fallback_why := COALESCE((SELECT (regexp_match(plan_txt, 'fallback reason: ([^\n,]+)'))[1]), 'none');
 
-        IF derived_idx <> 'preagg_month' OR direct_grans < 1 OR residual_grans <> 0 THEN
-            RAISE EXCEPTION '[%] RUNTIME BUDGET REJECTED CLEAN PREAGG GRANULES: derived_idx=%, direct=%, residual=%, fallback=%',
-                label, derived_idx, direct_grans, residual_grans, fallback_why;
-        END IF;
-        RETURN format('%s:%s:direct:%s:residual:%s', label, derived_idx, direct_grans, residual_grans);
+    IF derived_idx <> 'preagg_month' OR direct_grans < 1 OR residual_grans <> 0 THEN
+        RAISE EXCEPTION '[%] RUNTIME BUDGET REJECTED CLEAN PREAGG GRANULES: derived_idx=%, direct=%, residual=%, fallback=%',
+            label, derived_idx, direct_grans, residual_grans, fallback_why;
     END IF;
-    RETURN format('%s:preagg_month:direct:ok:residual:0', label);
+    RETURN format('%s:%s:direct:%s:residual:%s', label, derived_idx, direct_grans, residual_grans);
 END;
 $$;
 SELECT pg_temp.check_preopen('contiguous_20_ents', 'grp_contig');
