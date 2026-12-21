@@ -945,6 +945,13 @@ sift_maint_launcher_register(void)
 	RegisterBackgroundWorker(&bw);
 }
 
+static void
+spawn_startup_rescan(SiftMaintShmem *m)
+{
+	if (cfg.async && !sift_maint_worker_starts_blocked(m))
+		(void) sift_maint_spawn_dynamic("sift_maint_startup_rescan_main", "sift maintenance startup rescan", maint_worker_type, InvalidOid, NULL);
+}
+
 	/*
 	 * Sleeps on its latch when no standby can connect; otherwise polls at SIFT_HORIZON_SAMPLE_SECS so newly-connected standbys start the horizon heartbeat promptly.
 	 */
@@ -962,8 +969,7 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 	pg_atomic_write_u32(&m->launcher_async, cfg.async);
 	pg_atomic_write_u32(&m->launcher, MyProcNumber + 1);
 	sift_shm_register_before_exit(launcher_exit_cb, 0);
-	if (cfg.async && !sift_maint_worker_starts_blocked(m))
-		(void) sift_maint_spawn_dynamic("sift_maint_startup_rescan_main", "sift maintenance startup rescan", maint_worker_type, InvalidOid, NULL);
+	spawn_startup_rescan(m);
 	for (;;)
 	{
 		bool		prev_async = cfg.async;
@@ -973,7 +979,9 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 		if (reload_config())
 		{
 			pg_atomic_write_u32(&m->launcher_async, cfg.async);
-			if (prev_async && !cfg.async)
+			if (!prev_async && cfg.async)
+				spawn_startup_rescan(m);
+			else if (prev_async && !cfg.async)
 				cleared_gen = pg_atomic_read_u32(&m->session_gen);
 		}
 		sift_standby_horizon_heartbeat();
