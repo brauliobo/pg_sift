@@ -134,4 +134,6 @@ BEGIN
     END IF;
     RAISE NOTICE 'ok: scope route preserved across % passes', passes_lo;
 END $$;
+DROP TABLE facts, maps, mem1, ents;
+DROP EXTENSION pg_sift;
 \endif
