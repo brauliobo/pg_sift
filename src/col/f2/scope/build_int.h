@@ -177,7 +177,7 @@ extern SiftManifestScopeRef sift_f2s_write_sections(Relation rel, int ord, const
 struct SiftDerivedLedger;
 struct SiftUncommittedGuard;
 extern bool sift_scope_relocate_tail(Relation index, const struct SiftDerivedLedger *previous,
-									 struct SiftUncommittedGuard *guard);
+									 struct SiftUncommittedGuard *guard, uint64 skip_gen_from);
 extern SiftManifestScopeRef sift_f2s_write_summary(Relation rel, int ord, const SiftSecInput *sec, uint64 gen, uint32 nkeys, SiftPartDesc *part);
 /* Pre-compute publication admission check for scope writes. */
 extern bool sift_f2s_reserve_publication(const SiftScopeStorage *storage, uint64 started);

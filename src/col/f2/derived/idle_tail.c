@@ -24,10 +24,8 @@
 #include "core/visibility/visibility.h"
 #include "core/worker.h"
 
-static uint64 reclaim_skip_gen = 0;
-
 static const SiftPart *
-live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, bool *tail_dir)
+live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, uint64 skip_gen_from, bool *tail_dir)
 {
 	sift_phase_visit(sift_resource_id(col_derived_refresh, live_tail_part_visits, count));
 	*tail_dir = false;
@@ -37,7 +35,7 @@ live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw
 	uint64 gen = ptype ? SiftPageGetOpaque(page)->gen : 0;
 
 	UnlockReleaseBuffer(buf);
-	if (reclaim_skip_gen != 0 && (ptype == SIFT_PT_DERIVED_LINK || gen >= reclaim_skip_gen))
+	if (skip_gen_from != 0 && (ptype == SIFT_PT_DERIVED_LINK || gen >= skip_gen_from))
 		return NULL;
 	if (ptype == SIFT_PT_DERIVED_LINK)
 	{
@@ -244,7 +242,7 @@ sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNu
 }
 
 bool
-sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
+sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from)
 {
 	sift_phase_visit(sift_resource_id(col_derived_refresh, move_idle_tail_visits, count));
 	const BlockNumber hw = sift_col_meta_read(index).high_water;
@@ -264,7 +262,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 	if (hw > RelationGetNumberOfBlocks(index) ||
 		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
 		return false;
-	part = live_tail_part(index, previous, hw, &tail_dir);
+	part = live_tail_part(index, previous, hw, skip_gen_from, &tail_dir);
 	if (!part && !tail_dir)
 		return false;
 	if (!sift_derived_tail_cut(index, previous, hw, &cut))
@@ -290,7 +288,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 
 			if (!sift_derived_part_touches_tail(p, cut, NULL))
 				continue;
-			if (p->is_packed || p->remote || (reclaim_skip_gen != 0 && p->hdr.part_gen >= reclaim_skip_gen))
+			if (p->is_packed || p->remote || (skip_gen_from != 0 && p->hdr.part_gen >= skip_gen_from))
 			{
 				immovable_hi = Max(immovable_hi, sift_derived_part_hi_block(p));
 				continue;
@@ -400,7 +398,7 @@ sift_derived_reclaim_due(Relation index)
 }
 
 static bool
-move_ready_tail(Relation index, const SiftDerivedOps *ops)
+move_ready_tail(Relation index, const SiftDerivedOps *ops, uint64 skip_gen_from)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLedger previous;
@@ -413,7 +411,7 @@ move_ready_tail(Relation index, const SiftDerivedOps *ops)
 		sift_uncommitted_guard_init(&guard, index);
 		PG_TRY();
 		{
-			moved = ops->relocate_tail(index, &previous, &guard);
+			moved = ops->relocate_tail(index, &previous, &guard, skip_gen_from);
 		}
 		PG_CATCH();
 		{
@@ -434,8 +432,7 @@ sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 s
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	SiftTailShrinkResult shrink;
-	uint64		prev_skip = reclaim_skip_gen;
-	bool volatile moved = false;
+	bool		moved;
 
 	if (claim != NULL && sift_worker_paced() && sift_pacer_defer(claim->tier, RelationGetRelid(index)))
 	{
@@ -450,16 +447,7 @@ sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 s
 	if (shrink.lock_skipped || shrink.standby_skipped || ops->relocate_tail == NULL ||
 		sift_maint_step_spent(sift_f2_step_budget()))
 		return SIFT_MSTEP_DONE;
-	reclaim_skip_gen = skip_gen_from;
-	PG_TRY();
-	{
-		moved = move_ready_tail(index, ops);
-	}
-	PG_FINALLY();
-	{
-		reclaim_skip_gen = prev_skip;
-	}
-	PG_END_TRY();
+	moved = move_ready_tail(index, ops, skip_gen_from);
 	if (!moved || sift_fsm_tail_shrink(index, true).blocks_truncated == 0)
 		return SIFT_MSTEP_DONE;
 	return !sift_maint_step_spent(sift_f2_step_budget()) && sift_derived_reclaim_due(index) ?

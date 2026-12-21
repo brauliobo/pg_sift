@@ -19,5 +19,7 @@
 ^src/table/f2/col_delta/(fold|fold_idx)\.c$	fast:{tbl}|{cheap}|^installcheck-col/f2/f23_granule_state$|{lifecycle}
 ^src/table/f2/col_delta/(fold|fold_idx)\.c$	^installcheck-col/f2/cd_folded_digest_domain$
 ^src/table/f2/col_delta/(fold|fold_idx)\.c$	fast:{tbl}|{cheap}|^installcheck-col/f2/cd_folded_digest_domain$|{lifecycle}
+^src/col/f2/(derived/idle_tail|scope/am_tail)\.c$	^installcheck-col/f2/scope_reclaim_skip_gen$
+^src/col/f2/(derived/idle_tail|scope/am_tail)\.c$	fast:{col}|{cheap}|^installcheck-col/f2/scope_reclaim_skip_gen$|{lifecycle}
 ^src/table/	fast:{tbl}|{cheap}|{lifecycle}
 ^src/(col/f2/(compact/|drop/|tail\.c$|tier/maint\.c$)|table/f2/(vacuum\.c$|vm/))	fast:^tap-shell-table/f2/vacuum_keep_dead_vm$|{lifecycle}

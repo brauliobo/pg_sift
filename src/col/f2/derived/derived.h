@@ -394,7 +394,7 @@ typedef struct SiftDerivedOps
 	SiftMaintStep (*build)(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 						 const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 	void		(*hash_options)(Relation index, StringInfo spec);
-	bool		(*relocate_tail)(Relation index, const SiftDerivedLedger *previous, struct SiftUncommittedGuard *guard);
+	bool		(*relocate_tail)(Relation index, const SiftDerivedLedger *previous, struct SiftUncommittedGuard *guard, uint64 skip_gen_from);
 } SiftDerivedOps;
 
 #define SIFT_DERIVED_RELOPTS(type, member) \
@@ -469,7 +469,7 @@ extern BlockNumber sift_derived_part_hi_block(const SiftPart *p);
 extern bool sift_derived_part_touches_tail(const SiftPart *p, BlockNumber cut, uint64 *pwant);
 extern SiftExtent *sift_derived_tail_take_extents(const SiftExtent *to, int nto, int *to_at, uint32 *to_used, uint64 pwant, int *pnto);
 extern bool sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out);
-extern bool sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard);
+extern bool sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from);
 extern bool sift_derived_reclaim_due(Relation index);
 extern void sift_derived_ledger_account_part(SiftDerivedLedger *ledger, const SiftDerivedRecord *r, bool add);
 extern bool sift_derived_cert_changed(const SiftDerivedLedger *next, const SiftDerivedLedger *prev);

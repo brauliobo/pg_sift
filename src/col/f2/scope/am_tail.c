@@ -37,7 +37,7 @@ scope_child_new_hdr(const ScopeChildMove *children, int nchildren, uint64 part_g
 }
 
 static bool
-scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
+scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from)
 {
 	const BlockNumber hw = sift_col_meta_read(index).high_water;
 	const uint32 dir_meta = (uint32) Max(previous->nblocks, 1);
@@ -66,9 +66,12 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 
 	bool		any_move = false;
 
-	for (int i = 0; i < previous->nblocks; i++)
-		if (previous->blocks[i] >= cut)
-			any_move = true;
+	if (skip_gen_from == 0)
+	{
+		for (int i = 0; i < previous->nblocks; i++)
+			if (previous->blocks[i] >= cut)
+				any_move = true;
+	}
 
 	sift_u64set_init(&seen_child, 32);
 	for (int i = 0; i < next.n; i++)
@@ -83,6 +86,22 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 		cow_sec = sift_part_section(root, SEC_SCOPE_COW_DIR);
 		if (cow_sec == NULL)
 			continue;
+		if (skip_gen_from != 0 && root->hdr.part_gen >= skip_gen_from)
+		{
+			BlockNumber rhi = sift_derived_part_hi_block(root);
+
+			if (rhi > cut)
+			{
+				if (rhi >= hw)
+				{
+					MemoryContextSwitchTo(old_cx);
+					MemoryContextDelete(cx);
+					return false;
+				}
+				cut = rhi;
+			}
+			continue;
+		}
 		if (sift_derived_part_touches_tail(root, cut, NULL))
 			any_move = true;
 		{
@@ -96,7 +115,8 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 				if (!BlockNumberIsValid(sp->header_blk) || !sift_u64set_add(&seen_child, sp->part_gen))
 					continue;
 				cp = sift_part_open(index, sp->header_blk, sp->part_gen, 0);
-				if (cp->is_packed || cp->remote != NULL)
+				if (cp->is_packed || cp->remote != NULL ||
+					(skip_gen_from != 0 && cp->hdr.part_gen >= skip_gen_from))
 				{
 					BlockNumber chi = sift_derived_part_hi_block(cp);
 
@@ -274,7 +294,7 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 }
 
 bool
-sift_scope_relocate_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
+sift_scope_relocate_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from)
 {
 	for (int i = 0; i < previous->n; i++)
 	{
@@ -284,7 +304,7 @@ sift_scope_relocate_tail(Relation index, const SiftDerivedLedger *previous, Sift
 		if (r.link.derived_gen == 0)
 			continue;
 		if (sift_part_section(sift_part_open_desc(index, &r.part, 0), SEC_SCOPE_COW_DIR) != NULL)
-			return scope_relocate_cow_tail(index, previous, guard);
+			return scope_relocate_cow_tail(index, previous, guard, skip_gen_from);
 	}
-	return sift_derived_move_idle_tail(index, previous, guard);
+	return sift_derived_move_idle_tail(index, previous, guard, skip_gen_from);
 }
