@@ -272,6 +272,23 @@ partlist_unchanged(const SiftPlanPartList *old_list, const SiftPartitionEntry *o
 			(new_e->flags & ~SIFT_PARTENTRY_HAS_COL_DELTA);
 }
 
+static void
+take_partlist(const SiftPlanSnapshot *src, const SiftPartitionEntry *new_e,
+			  int k, SiftPlanPartList *out, bool *reused, bool copy)
+{
+	reused[k] = true;
+	*out = src->partlists[k];
+	out->manifest_gen = new_e->manifest_gen;
+	if (copy && out->parts != NULL && out->nparts > 0)
+	{
+		Size		bytes = (Size) out->nparts * sizeof(SiftPartDesc);
+		SiftPartDesc *dup = palloc(bytes);
+
+		memcpy(dup, out->parts, bytes);
+		out->parts = dup;
+	}
+}
+
 /* Match existing partition lists in `src` against `mr` and reuse unchanged lists.
  * When `copy` is true (`src` is still pinned), clone the part arrays into the current context. */
 static void
@@ -286,19 +303,7 @@ reuse_lists(const SiftPlanSnapshot *src, const SiftManifestRead *mr, SiftPlanPar
 			int			k = part_id_place(src->partitions, src->part_id_ht, src->part_id_mask, mr->entries[i].part_id);
 
 			if (k >= 0 && partlist_unchanged(&src->partlists[k], &src->partitions[k], &mr->entries[i]))
-			{
-				reused[k] = true;
-				out[i] = src->partlists[k];
-				out[i].manifest_gen = mr->entries[i].manifest_gen;
-				if (copy && out[i].parts != NULL && out[i].nparts > 0)
-				{
-					Size		bytes = (Size) out[i].nparts * sizeof(SiftPartDesc);
-					SiftPartDesc *dup = palloc(bytes);
-
-					memcpy(dup, out[i].parts, bytes);
-					out[i].parts = dup;
-				}
-			}
+				take_partlist(src, &mr->entries[i], k, &out[i], reused, copy);
 		}
 		return;
 	}
@@ -307,17 +312,7 @@ reuse_lists(const SiftPlanSnapshot *src, const SiftManifestRead *mr, SiftPlanPar
 			if (src->partlists[k].part_id == mr->entries[i].part_id &&
 				partlist_unchanged(&src->partlists[k], &src->partitions[k], &mr->entries[i]))
 			{
-				reused[k] = true;
-				out[i] = src->partlists[k];
-				out[i].manifest_gen = mr->entries[i].manifest_gen;
-				if (copy && out[i].parts != NULL && out[i].nparts > 0)
-				{
-					Size		bytes = (Size) out[i].nparts * sizeof(SiftPartDesc);
-					SiftPartDesc *dup = palloc(bytes);
-
-					memcpy(dup, out[i].parts, bytes);
-					out[i].parts = dup;
-				}
+				take_partlist(src, &mr->entries[i], k, &out[i], reused, copy);
 				break;
 			}
 }
@@ -861,7 +856,7 @@ sift_plan_cache_get_plan(Relation rel)
 	inval = SharedInvalidMessageCounter;
 	cid = GetCurrentCommandId(false);
 	entry = hash_search(snaps, &rel->rd_locator, HASH_FIND, NULL);
-	if (entry != NULL && entry->inval == inval && entry->cid == cid)
+	if (entry != NULL && entry->inval == inval && entry->cid == cid && !entry->snap->retired)
 		return entry->snap;
 	snap = sift_plan_cache_get(rel, cx);
 	entry = hash_search(snaps, &rel->rd_locator, HASH_ENTER, NULL);
