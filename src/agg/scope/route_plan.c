@@ -224,6 +224,34 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 			share = card_route_share(v, indexoid, member_col, join_share);
 		else
 			route_refused(true, n == 0 ? "no_keys" : ord != 0 ? "ord != 0" : "no_card_stats");
+		if (share >= 1.0 && n > 0 && OidIsValid(summary_oid) && ActiveSnapshotSet())
+		{
+			Relation	index = index_open(indexoid, AccessShareLock);
+			Relation	summary = index_open(summary_oid, AccessShareLock);
+			MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift route share");
+			const struct SiftScopeRouter *r = ops->scope->build_router(index, summary, ord, GetActiveSnapshot(), k, n, cx);
+
+			if (r != NULL)
+			{
+				int64		kept = 0,
+							total = 0;
+
+				ops->scope->router_counts(r, &kept, &total);
+				if (total > 0 && kept < total)
+				{
+					const double exact = (double) kept / (double) total;
+
+					if (exact <= ROUTE_SHARE_MAX)
+					{
+						share = exact;
+						route_why = NULL;
+					}
+				}
+			}
+			MemoryContextDelete(cx);
+			index_close(summary, AccessShareLock);
+			index_close(index, AccessShareLock);
+		}
 		if (k != stk)
 			pfree(k);
 		if (memo != NULL)
