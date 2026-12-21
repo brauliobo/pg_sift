@@ -25,6 +25,7 @@
 #include "col/f2/del/pend.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/granule/granule.h"
+#include "core/cachebudget.h"
 #include "core/memtrack.h"
 #include "core/xid_cache.h"
 #include "agg/vexpr/str.h"
@@ -168,7 +169,7 @@ release_pin(SiftF2Pull *p)
 }
 
 const SiftF2PullStats *sift_f2_pull_stats(const SiftF2Pull *p) { return &p->stats; }
-void sift_f2_pull_end(SiftF2Pull *p) { close_cursors(p); release_pin(p); if (p->host->end != NULL) p->host->end(p); MemoryContextDelete(p->cx); }
+void sift_f2_pull_end(SiftF2Pull *p) { close_cursors(p); release_pin(p); if (p->host->end != NULL) p->host->end(p); sift_cache_delete_context(p->cx); }
 
 /* ---- the pending deletes of an entry, its parts, its granules ---- */
 
