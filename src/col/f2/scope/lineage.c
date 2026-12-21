@@ -555,6 +555,7 @@ typedef struct PreaggFloorCtx
 	uint64		synced_ver;
 	uint64		corr_ack_seq;
 	bool		has_logical;
+	bool		quarantined;
 	bool		ok;
 } PreaggFloorCtx;
 
@@ -566,7 +567,9 @@ read_preagg_floor_cb(void *arg)
 
 	if (idx == NULL)
 		return;
-	if (sift_index_ready(idx) && !sift_index_quarantined(idx))
+	if (sift_index_quarantined(idx))
+		ctx->quarantined = true;
+	else if (sift_index_ready(idx))
 	{
 		bool		guarded = sift_horizon_read_guard(idx);
 		SiftColMetaPageData imeta = sift_col_meta_read(idx);
@@ -604,6 +607,8 @@ min_preagg_synced_version(Relation rel, uint64 *min_ack_out)
 			min_ver = 0;
 			min_ack = 0;
 		}
+		else if (ctx.quarantined)
+			continue;
 		else if (ctx.ok)
 		{
 			if (ctx.synced_ver < min_ver)

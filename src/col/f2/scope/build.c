@@ -730,19 +730,25 @@ sift_f2s_build_scratch(ScopeBuilder one, Relation heap, Relation rel, SiftF2Stor
 	return ref;
 }
 
-/* The active summary of each scope ord below nscope (flags 0 for one that has none) */
-static SiftManifestScopeRef *
-current_refs(Relation rel, int nscope)
+/* The live ref (active summary or lineage log) for scope_ord, found without indexing by ord */
+static bool
+load_live_ref(Relation rel, int ord, SiftManifestScopeRef *out)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	int			n;
-	SiftManifestScopeRef *old = sift_manifest_read_scopes(rel, &meta, &n);
-	SiftManifestScopeRef *cur = palloc0(Max(nscope, 1) * sizeof(SiftManifestScopeRef));
+	SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, &meta, &n);
+	bool		found = false;
 
 	for (int i = 0; i < n; i++)
-		if (old[i].scope_ord < nscope && (old[i].flags & SIFT_SCOPEREF_ACTIVE))
-			cur[old[i].scope_ord] = old[i];
-	return cur;
+		if (refs[i].scope_ord == ord && (refs[i].flags & SIFT_SCOPEREF_LIVE))
+		{
+			*out = refs[i];
+			found = true;
+			break;
+		}
+	if (refs != NULL)
+		pfree(refs);
+	return found;
 }
 
 static bool
@@ -858,7 +864,6 @@ copy_summary(void *arg, uint64 off, uint64 len, char *out)
 void
 sift_f2_scope_move(Relation rel, int ord)
 {
-	int			nscope = sift_f2s_nscopes(sift_f2_store_open(rel));
 	SiftManifestScopeRef expect = {0};
 	SiftManifestScopeRef ref = {0};
 	volatile bool moved = false;
@@ -866,10 +871,7 @@ sift_f2_scope_move(Relation rel, int ord)
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		SiftManifestScopeRef *refs = current_refs(rel, nscope);
-
-		expect = refs[ord];
-		if (expect.flags & SIFT_SCOPEREF_ACTIVE)
+		if (load_live_ref(rel, ord, &expect))
 		{
 			SiftPart   *part = sift_part_open(rel, expect.header_blk, expect.meta_gen, 0);
 			const SiftSecDirEntry *sec = sift_part_section(part, SEC_SCOPE_HDR);
@@ -917,8 +919,7 @@ sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, B
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		cur = current_refs(rel, ord + 1)[ord];
-		if ((cur.flags & SIFT_SCOPEREF_ACTIVE) && cur.meta_gen == gen && cur.header_blk == header)
+		if (load_live_ref(rel, ord, &cur) && cur.meta_gen == gen && cur.header_blk == header)
 		{
 			SiftPart   *part = sift_part_open(rel, cur.header_blk, cur.meta_gen, 0);
 

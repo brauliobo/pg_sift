@@ -372,6 +372,8 @@ extern int	sift_transform_find_output(const SiftTransformRootView *rv, uint64 ou
 
 extern bool sift_transform_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep,
 									   SiftExtent **out_ext, int *out_n);
+extern bool sift_transform_move_event(Relation rel, uint32 slot, uint64 gen, BlockNumber header,
+									  BlockNumber cut, const SiftExtent *to, int nto);
 extern void sift_transform_verify(Relation rel, const SiftPart *root_part);
 typedef struct SiftTransformPreaggCorrs
 {

@@ -16,6 +16,7 @@
 #include "core/shm/dsmreg.h"
 #include "core/derived.h"
 #include "col/f2/compact/compact.h"
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/f2.h"
 #include "core/f2/manifest/owners.h"
 #include "col/f2/scope/bridge.h"
@@ -372,7 +373,12 @@ move_scope(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPa
 			return PIECES_NO_ROOM;
 		}
 	}
-	if (kind == TAIL_SCOPE_CHUNK)
+	if (kind == TAIL_SCOPE_CHUNK && it->scope_ord == SIFT_SCOPE_LINEAGE_ORD)
+	{
+		if (!sift_transform_move_event(rel, it->scope_slot, it->gen, it->scope_header, cut, to, n))
+			return PIECES_SKIPPED;
+	}
+	else if (kind == TAIL_SCOPE_CHUNK)
 	{
 		const uint64 root_blocks = it->scope_root_blocks;
 		const int	root_max = (int) Min(root_blocks, (uint64) SIFT_TAIL_MAX_PIECES);

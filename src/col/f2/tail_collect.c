@@ -1,6 +1,7 @@
 #include "core/host.h"
 #include "core/bounds.h"
 
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/part/format.h"
@@ -135,7 +136,7 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 				break;
 			r->scope++;
 		}
-		if (!(refs[i].flags & (r ? SIFT_SCOPEREF_HELD : SIFT_SCOPEREF_ACTIVE)) || refs[i].header_blk == InvalidBlockNumber)
+		if (!(refs[i].flags & (r ? SIFT_SCOPEREF_HELD : SIFT_SCOPEREF_LIVE)) || refs[i].header_blk == InvalidBlockNumber)
 			continue;
 		{
 			int			n = 0;
@@ -154,10 +155,42 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 					r->scope = i;
 					break;
 				}
-				tail_add(rel, t, TAIL_SCOPE, item, ext, n,
-						 (refs[i].flags & SIFT_SCOPEREF_LINEAGE) ? (SiftTailPart) {0} : movable_part(t, part));
+				tail_add(rel, t, TAIL_SCOPE, item, ext, n, movable_part(t, part));
 			}
-			if (root != NULL)
+			if (refs[i].flags & SIFT_SCOPEREF_LINEAGE)
+			{
+				if (!r && sift_part_section(part, SEC_TRANSFORM_EVENT) != NULL)
+				{
+					uint64		len = 0;
+					void	   *raw = NULL;
+					SiftTransformRootView rv;
+
+					MemoryContextSwitchTo(t->scan);
+					if (sift_transform_root_cache_lookup_part(rel, part->header_blk, part->hdr.part_gen, &rv) ||
+						((raw = sift_part_read_section(rel, part, SEC_TRANSFORM_EVENT, &len)) != NULL &&
+						 sift_transform_parse_root_bytes(rel, part->hdr.part_gen, raw, len, &rv)))
+					{
+						for (uint32 j = 0; j < rv.dir_hdr.ndir; j++)
+						{
+							SiftPart   *ep = sift_part_open(rel, rv.dir[j].header_blk, rv.dir[j].event_gen, 0);
+							TailItem	ci = item;
+
+							ext = sift_part_blocks(ep, &n);
+							ci.scope_ord = SIFT_SCOPE_LINEAGE_ORD;
+							ci.scope_slot = j;
+							ci.gen = rv.dir[j].event_gen;
+							ci.scope_header = rv.dir[j].header_blk;
+							ci.inline_extents = (SIFT_PAGE_PAYLOAD - ep->hdr.extents_off - ep->hdr.inline_meta_len) / sizeof(SiftExtent);
+							tail_add(rel, t, TAIL_SCOPE_CHUNK, ci, ext, n, movable_part(t, ep));
+						}
+						sift_transform_root_free(&rv);
+					}
+					else if (raw != NULL)
+						pfree(raw);
+					MemoryContextSwitchTo(old);
+				}
+			}
+			else if (root != NULL)
 			{
 				ScopeChunkExtent *chunks;
 				uint32		count;

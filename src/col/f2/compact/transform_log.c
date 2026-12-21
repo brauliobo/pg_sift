@@ -8,6 +8,7 @@
 #include "core/f2/col_delta/col_delta.h"
 #include "core/f2/extent.h"
 #include "core/f2/meta.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/u64set.h"
@@ -997,4 +998,124 @@ sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version,
 	}
 	pfree(keep);
 	sift_transform_root_free(&rv);
+}
+
+bool
+sift_transform_move_event(Relation rel, uint32 slot, uint64 gen, BlockNumber header,
+						  BlockNumber cut, const SiftExtent *to, int nto)
+{
+	SiftManifestScopeRef old_ref = {0};
+	SiftManifestScopeRef new_ref = {0};
+	SiftPartMove mv = {0};
+	SiftExtent *old_root_ext = NULL;
+	int			nold_root = 0;
+	SiftExtent *new_root_ext = NULL;
+	int			nnew_root = 0;
+	void	   *new_raw = NULL;
+	uint64		new_raw_len = 0;
+	bool		found = false;
+	bool		applied = false;
+	volatile bool moved = false;
+
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		SiftColMetaPageData meta = sift_col_meta_read(rel);
+		int			nrefs = 0;
+		SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, &meta, &nrefs);
+
+		for (int i = 0; i < nrefs; i++)
+			if ((refs[i].flags & SIFT_SCOPEREF_LINEAGE) && refs[i].header_blk != InvalidBlockNumber)
+			{
+				old_ref = refs[i];
+				found = true;
+				break;
+			}
+		if (refs != NULL)
+			pfree(refs);
+		if (found)
+		{
+			SiftPart   *root_part = sift_part_open(rel, old_ref.header_blk, old_ref.meta_gen, 0);
+			uint64		len = 0;
+			void	   *raw = NULL;
+			SiftTransformRootView rv;
+
+			if (sift_part_section(root_part, SEC_TRANSFORM_EVENT) != NULL &&
+				(sift_transform_root_cache_lookup_part(rel, root_part->header_blk, root_part->hdr.part_gen, &rv) ||
+				 ((raw = sift_part_read_section(rel, root_part, SEC_TRANSFORM_EVENT, &len)) != NULL &&
+				  sift_transform_parse_root_bytes(rel, root_part->hdr.part_gen, raw, len, &rv))))
+			{
+				if (slot < rv.dir_hdr.ndir && rv.dir[slot].event_gen == gen && rv.dir[slot].header_blk == header)
+				{
+					SiftPart   *ep = sift_part_open(rel, header, gen, 0);
+
+					if (!ep->is_packed && ep->remote == NULL)
+					{
+						SiftTransformDirEntry *dir_copy = palloc((Size) rv.dir_hdr.ndir * sizeof(*dir_copy));
+						SiftPart   *new_root;
+
+						memcpy(dir_copy, rv.dir, (Size) rv.dir_hdr.ndir * sizeof(*dir_copy));
+						old_root_ext = sift_part_blocks(root_part, &nold_root);
+						mv = sift_part_move_tail(rel, ep, cut, to, nto);
+						dir_copy[slot].header_blk = mv.header_blk;
+						new_ref = write_root_part_merged(rel, rv.root.next_seq, rv.dir_hdr.retired_seq,
+														 dir_copy, rv.dir_hdr.ndir, NULL, 0,
+														 rv.out_idx, rv.dir_hdr.nout_idx, NULL, 0,
+														 &new_raw, &new_raw_len);
+						new_root = sift_part_open(rel, new_ref.header_blk, new_ref.meta_gen, 0);
+						new_root_ext = sift_part_blocks(new_root, &nnew_root);
+						pfree(dir_copy);
+						moved = true;
+					}
+				}
+				sift_transform_root_free(&rv);
+			}
+			else if (raw != NULL)
+				pfree(raw);
+		}
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	if (!moved)
+	{
+		if (nto > 0)
+			sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
+		return false;
+	}
+	{
+		int			nrel = mv.nfreed + nold_root;
+		SiftExtent *rel_ext = palloc((Size) nrel * sizeof(SiftExtent));
+
+		if (mv.nfreed > 0)
+			memcpy(rel_ext, mv.freed, (Size) mv.nfreed * sizeof(SiftExtent));
+		if (nold_root > 0)
+			memcpy(rel_ext + mv.nfreed, old_root_ext, (Size) nold_root * sizeof(SiftExtent));
+		(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {
+			.update_scopes = &new_ref,
+			.nupdate_scopes = 1,
+			.expect_scopes = &old_ref,
+			.scope_applied = &applied,
+			.release = rel_ext,
+			.nrelease = nrel
+		});
+		pfree(rel_ext);
+	}
+	if (!applied)
+	{
+		if (mv.nmade > 0)
+			sift_fsm_release(rel, mv.made, mv.nmade, InvalidFullTransactionId);
+		if (nnew_root > 0)
+			sift_fsm_release(rel, new_root_ext, nnew_root, InvalidFullTransactionId);
+	}
+	else if (new_raw != NULL)
+		(void) sift_transform_root_cache_install(rel, 0, InvalidBlockNumber, &new_ref,
+												 new_raw, new_raw_len, NULL, 0, NULL);
+	else
+		sift_transform_root_cache_invalidate(&rel->rd_locator);
+	if (new_raw != NULL)
+		pfree(new_raw);
+	return applied;
 }
