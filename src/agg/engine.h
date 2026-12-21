@@ -405,6 +405,7 @@ typedef struct SiftAggSpec
 	bool		tid_range;		/* the WHERE bounds ctid: the rows whose heap row's ctid is in [tid_lo, tid_hi), as block << 16 | offset (agg/vet.h) */
 	bool		may_raise;		/* true if any expression, agg, key, or unnest/join part of the spec may raise (SiftAggFuse refuses to fuse) */
 	bool		date_range_raises;	/* true if the spec's only raising risk is date_bin/date_trunc 22008 on extreme BC dates/timestamps */
+	uint8		fuse_paths_flags;	/* plan-time fuse path safety decision (SIFT_FUSE_PATHS_*); 0 means check at executor start */
 	uint64		tid_lo;
 	uint64		tid_hi;
 	uint32		lock_k;			/* LIMIT + OFFSET of a query with no ORDER BY, HAVING or DISTINCT: any K groups with their exact aggregates answer it, so the group table takes no group after the K-th (0: all groups) */

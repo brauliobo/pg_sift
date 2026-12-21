@@ -28,6 +28,7 @@ tap-shell-agg/oom_hotpath
 tap-shell-agg/par_cancel_and_manifest_err
 installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread
 installcheck-agg/scope/deletes_heard_guard
+installcheck-agg/plan_memo_card_view
 installcheck-agg/scope/twohop_clean_io
 installcheck-agg/topn/plan_keys
 installcheck-agg/group/count_order_nan installcheck-agg/join/dim_parity installcheck-agg/window/frames_and_partkeys installcheck-agg/window/sum_overflow_cut

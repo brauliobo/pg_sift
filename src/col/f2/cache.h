@@ -106,6 +106,7 @@ typedef struct SiftPlanPartStats
 extern bool sift_plan_cache_nparts(Relation rel, uint64 version, SiftPlanPartStats *out);
 extern const SiftPlanSnapshot *sift_plan_cache_get_meta(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
+extern const SiftPlanSnapshot *sift_plan_cache_get_plan(Relation rel);
 extern const SiftPlanSnapshot *sift_plan_hydrated_get(Relation rel, MemoryContext mcxt);
 extern bool sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan, MemoryContext mcxt);
 extern SiftPlanTailStats sift_plan_tail_stats(Relation rel, const SiftPlanSnapshot **plan, MemoryContext mcxt);

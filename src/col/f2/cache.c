@@ -735,6 +735,59 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 	return sift_plan_cache_get_meta(rel, &meta, mcxt);
 }
 
+typedef struct PlanSnapMemo
+{
+	RelFileLocator locator;
+	uint64		inval;
+	CommandId	cid;
+	const SiftPlanSnapshot *snap;
+} PlanSnapMemo;
+
+static HTAB *
+plan_snap_table(MemoryContext cx, uint64 plan)
+{
+	static HTAB *snaps;
+	static uint64 epoch;
+
+	if (epoch != plan)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(RelFileLocator), .entrysize = sizeof(PlanSnapMemo), .hcxt = cx};
+
+		snaps = hash_create("sift planning snapshots", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		epoch = plan;
+	}
+	return snaps;
+}
+
+/*
+ * Planning-only memoized snapshot pinned in sift_col_plan_memo() so repeated
+ * cost probes reuse one cache lookup and pin per index per planning cycle.
+ */
+const SiftPlanSnapshot *
+sift_plan_cache_get_plan(Relation rel)
+{
+	uint64		plan;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	HTAB	   *snaps;
+	PlanSnapMemo *entry;
+	uint64		inval;
+	CommandId	cid;
+	const SiftPlanSnapshot *snap;
+
+	if (cx == NULL)
+		return sift_plan_cache_get(rel, CurrentMemoryContext);
+	snaps = plan_snap_table(cx, plan);
+	inval = SharedInvalidMessageCounter;
+	cid = GetCurrentCommandId(false);
+	entry = hash_search(snaps, &rel->rd_locator, HASH_FIND, NULL);
+	if (entry != NULL && entry->inval == inval && entry->cid == cid)
+		return entry->snap;
+	snap = sift_plan_cache_get(rel, cx);
+	entry = hash_search(snaps, &rel->rd_locator, HASH_ENTER, NULL);
+	*entry = (PlanSnapMemo) {.locator = rel->rd_locator,.inval = inval,.cid = cid,.snap = snap};
+	return snap;
+}
+
 void
 sift_plan_snapshot_account(SiftPlanSnapshot *s)
 {

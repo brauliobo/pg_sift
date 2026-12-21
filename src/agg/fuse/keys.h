@@ -19,6 +19,17 @@ struct SiftAggScanSrc;
 /* Plan-time check: true when no expression, key, aggregate, derivation, or join/unnest item in spec may raise */
 extern bool sift_agg_fuse_plan_ok(PlannerInfo *root, const SiftAggSpec *spec, bool *date_range_raises);
 
+/* Plan-time fuse path safety flags stored on SiftAggSpec.fuse_paths_flags */
+#define SIFT_FUSE_PATHS_DONE		0x01
+#define SIFT_FUSE_PATHS_F8_BOUNDED	0x02
+#define SIFT_FUSE_PATHS_EXACT_OK	0x04
+#define SIFT_FUSE_PATHS_UNNEST_RAISE 0x08
+#define SIFT_FUSE_PATHS_OTHER_RAISE	0x10
+#define SIFT_FUSE_PATHS_FAIL		0x20
+
+/* Compute plan-time float8/exact path safety for fuse and store it on spec->fuse_paths_flags */
+extern void sift_agg_fuse_plan_paths(SiftAggSpec *spec);
+
 extern bool sift_agg_group_order_may_raise(const SiftAggSpec *spec);
 
 /* Execution-time raising classes an arm may hit after plan-time checks pass */

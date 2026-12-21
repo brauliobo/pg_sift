@@ -427,7 +427,7 @@ sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 	const double parts = p->spec.excl_col != 0 && !p->spec.topk && src != NULL ? sift_agg_index_parts(src) : 0;
 	const Cost	page = random_page_cost * cold + SIFT_SCOPE_PAGE_OPS * cpu_operator_cost * (1.0 - cold);
 	const double sum_pages = Max((double) (src != NULL ? src->pages : p->leaf != NULL ? p->leaf->pages : 1), 1.0);
-	const SiftCardStatsView *view = src != NULL && !src->hypothetical ? sift_agg_rel_card_view(src->indexoid, false) : NULL;
+	const SiftCardStatsView *view = src != NULL && src != p->summary_index && !src->hypothetical ? sift_agg_rel_card_view(src->indexoid, false) : NULL;
 	const double nkeys = !p->spec.by_key && !p->spec.key_array ? 1.0 :
 		p->spec.key_array ?
 		(sift_agg_const_array_len((const Node *) p->key_expr) > 0 ? (double) sift_agg_const_array_len((const Node *) p->key_expr) : 10.0) :

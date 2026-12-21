@@ -814,7 +814,10 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	cp->path.parallel_safe = !postgres && !par_added && p->root->parent_root != NULL &&
 		sift_agg_join_parallel_safe(p->root, p->rel, p->out, &p->spec, having, child_paths);
 	p->spec.date_range_raises = false;
+	p->spec.fuse_paths_flags = 0;
 	p->spec.may_raise = !sift_agg_fuse_plan_ok(p->root, &p->spec, &p->spec.date_range_raises);
+	if (!p->spec.may_raise)
+		sift_agg_fuse_plan_paths(&p->spec);
 	cp->custom_private = list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, having);
 	p->spec.serial_because = NULL; p->spec.lock_k = 0;
 	p->spec.derived_preagg = InvalidOid;

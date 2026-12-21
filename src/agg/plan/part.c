@@ -477,7 +477,10 @@ compile_source(const PartPlan *pp, const SiftAggRelSource *s, AggPlan *p)
 {
 	const bool	ok = pp->compile(p, pp->stmt) && (s->part_att == NULL || sift_agg_spec_renames(&p->spec));
 	p->spec.date_range_raises = false;
+	p->spec.fuse_paths_flags = 0;
 	p->spec.may_raise = ok && !sift_agg_fuse_plan_ok(p->root, &p->spec, &p->spec.date_range_raises);
+	if (ok && !p->spec.may_raise)
+		sift_agg_fuse_plan_paths(&p->spec);
 	return ok;
 }
 

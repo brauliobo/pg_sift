@@ -5,6 +5,7 @@
 
 #include <math.h>
 
+#include "access/relation.h"
 #include "access/transam.h"
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_type_d.h"
@@ -470,6 +471,84 @@ sift_agg_fuse_cursor_exec(const EState *estate, int eflags)
 										 CURSOR_OPT_FAST_PLAN | CURSOR_OPT_BINARY)) != 0);
 }
 
+void
+sift_agg_fuse_plan_paths(SiftAggSpec *spec)
+{
+	Bitmapset  *f8_paths = NULL,
+			   *exact_paths = NULL;
+	bool		ok = true,
+				col_f8 = false,
+				f8_bounded = true,
+				exact_ok = true,
+				unnest_raise = false,
+				other_raise = false;
+	const Oid	relid = spec->relid;
+	const SiftStoreOps *ops;
+	Relation	host;
+	uint8		flags = SIFT_FUSE_PATHS_DONE;
+
+	spec->fuse_paths_flags = 0;
+	if (spec->nparts > 0 || !OidIsValid(relid))
+		return;
+	ops = sift_store_ops_for_oid(relid, spec->is_table);
+	if (ops == NULL)
+		return;
+	ok = spec_cols_cast_ok(spec, &f8_paths);
+	col_f8 = (f8_paths != NULL);
+	if (ok && spec->ext != NULL && spec->ext->unnest)
+	{
+		ok = elem_cast_ok(&spec->ext->elem, &exact_paths, &f8_paths, &unnest_raise);
+		for (int s = 0; s < spec->ext->nstreams && ok; s++)
+			ok = elem_cast_ok(&spec->ext->streams[s], &exact_paths, &f8_paths, &unnest_raise);
+	}
+	if (ok && (f8_paths != NULL || exact_paths != NULL))
+	{
+		host = relation_open(relid, AccessShareLock);
+		if (f8_paths != NULL)
+		{
+			if (ops->jsonb != NULL && ops->jsonb->float8_paths_bounded != NULL)
+			{
+				if (!ops->jsonb->float8_paths_bounded(host, spec->is_table, f8_paths, 0x1p400))
+				{
+					f8_bounded = false;
+					if (spec->ext == NULL || !spec->ext->unnest)
+						ok = false;
+					else
+						unnest_raise = true;
+				}
+			}
+			else
+			{
+				f8_bounded = false;
+				if (!col_f8 && spec->ext != NULL && spec->ext->unnest)
+					unnest_raise = true;
+				else
+					other_raise = true;
+			}
+		}
+		if (ok && exact_paths != NULL &&
+			(ops->jsonb == NULL || ops->jsonb->paths_exact == NULL || !ops->jsonb->paths_exact(host, spec->is_table, exact_paths)))
+		{
+			exact_ok = false;
+			unnest_raise = true;
+		}
+		relation_close(host, AccessShareLock);
+	}
+	if (!ok)
+		flags |= SIFT_FUSE_PATHS_FAIL;
+	if (f8_bounded)
+		flags |= SIFT_FUSE_PATHS_F8_BOUNDED;
+	if (exact_ok)
+		flags |= SIFT_FUSE_PATHS_EXACT_OK;
+	if (unnest_raise)
+		flags |= SIFT_FUSE_PATHS_UNNEST_RAISE;
+	if (other_raise)
+		flags |= SIFT_FUSE_PATHS_OTHER_RAISE;
+	spec->fuse_paths_flags = flags;
+	bms_free(f8_paths);
+	bms_free(exact_paths);
+}
+
 bool
 sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int nsources,
 					 PlanState *arm, int eflags, uint8 *raise_mask_out)
@@ -503,47 +582,58 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 				other_raise = true;
 	if (sift_agg_group_order_may_raise(spec))
 		other_raise = true;
-	ok = spec_cols_cast_ok(spec, &f8_paths);
-	col_f8 = (f8_paths != NULL);
-	if (ok && spec->ext != NULL && spec->ext->unnest)
+	if ((spec->fuse_paths_flags & SIFT_FUSE_PATHS_DONE) != 0)
 	{
-		ok = elem_cast_ok(&spec->ext->elem, &exact_paths, &f8_paths, &unnest_raise);
-		for (int s = 0; s < spec->ext->nstreams && ok; s++)
-			ok = elem_cast_ok(&spec->ext->streams[s], &exact_paths, &f8_paths, &unnest_raise);
+		ok = (spec->fuse_paths_flags & SIFT_FUSE_PATHS_FAIL) == 0;
+		f8_bounded = (spec->fuse_paths_flags & SIFT_FUSE_PATHS_F8_BOUNDED) != 0;
+		exact_ok = (spec->fuse_paths_flags & SIFT_FUSE_PATHS_EXACT_OK) != 0;
+		unnest_raise = (spec->fuse_paths_flags & SIFT_FUSE_PATHS_UNNEST_RAISE) != 0;
+		other_raise |= (spec->fuse_paths_flags & SIFT_FUSE_PATHS_OTHER_RAISE) != 0;
 	}
-	for (int k = 0; k < nsources && ok; k++)
+	else
 	{
-		const SiftAggScanSrc *s = &sources[k];
-		Relation	host = s->index != NULL ? s->index : s->heap;
-		const bool	is_table = s->index == NULL;
-
-		if (f8_paths != NULL)
+		ok = spec_cols_cast_ok(spec, &f8_paths);
+		col_f8 = (f8_paths != NULL);
+		if (ok && spec->ext != NULL && spec->ext->unnest)
 		{
-			if (s->ops->jsonb != NULL && s->ops->jsonb->float8_paths_bounded != NULL)
+			ok = elem_cast_ok(&spec->ext->elem, &exact_paths, &f8_paths, &unnest_raise);
+			for (int s = 0; s < spec->ext->nstreams && ok; s++)
+				ok = elem_cast_ok(&spec->ext->streams[s], &exact_paths, &f8_paths, &unnest_raise);
+		}
+		for (int k = 0; k < nsources && ok; k++)
+		{
+			const SiftAggScanSrc *s = &sources[k];
+			Relation	host = s->index != NULL ? s->index : s->heap;
+			const bool	is_table = s->index == NULL;
+
+			if (f8_paths != NULL)
 			{
-				if (!s->ops->jsonb->float8_paths_bounded(host, is_table, f8_paths, 0x1p400))
+				if (s->ops->jsonb != NULL && s->ops->jsonb->float8_paths_bounded != NULL)
+				{
+					if (!s->ops->jsonb->float8_paths_bounded(host, is_table, f8_paths, 0x1p400))
+					{
+						f8_bounded = false;
+						if (spec->ext == NULL || !spec->ext->unnest)
+							ok = false;
+						else
+							unnest_raise = true;
+					}
+				}
+				else
 				{
 					f8_bounded = false;
-					if (spec->ext == NULL || !spec->ext->unnest)
-						ok = false;
-					else
+					if (!col_f8 && spec->ext != NULL && spec->ext->unnest)
 						unnest_raise = true;
+					else
+						other_raise = true;
 				}
 			}
-			else
+			if (ok && exact_paths != NULL &&
+				(s->ops->jsonb == NULL || s->ops->jsonb->paths_exact == NULL || !s->ops->jsonb->paths_exact(host, is_table, exact_paths)))
 			{
-				f8_bounded = false;
-				if (!col_f8 && spec->ext != NULL && spec->ext->unnest)
-					unnest_raise = true;
-				else
-					other_raise = true;
+				exact_ok = false;
+				unnest_raise = true;
 			}
-		}
-		if (ok && exact_paths != NULL &&
-			(s->ops->jsonb == NULL || s->ops->jsonb->paths_exact == NULL || !s->ops->jsonb->paths_exact(host, is_table, exact_paths)))
-		{
-			exact_ok = false;
-			unnest_raise = true;
 		}
 	}
 	for (int j = 0; j < spec->naggs && ok; j++)

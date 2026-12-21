@@ -543,7 +543,8 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 	if (sift_stage_has_pending(rel))
 		return false;
 	store = is_table || limit != NULL ? sift_f2_store_open(rel) : NULL;
-	plan = sift_plan_hydrated_get(rel, CurrentMemoryContext);
+	plan = sift_plan_cache_get_plan(rel);
+	sift_plan_ensure_hydrated(rel, &plan, CurrentMemoryContext);
 	cacheable = jpath_make_key(rel, is_table, store, plan, paths, limit, strict_leaf, &key);
 	if (cacheable)
 	{

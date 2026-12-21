@@ -475,7 +475,7 @@ f2_preagg_answered(Oid relid, bool is_table, const SiftAggSpec *spec, List *qual
 		return 0.0;
 	}
 	rel = relation_open(relid, AccessShareLock);
-	plan = sift_plan_cache_get(rel, cx);
+	plan = sift_plan_cache_get_plan(rel);
 	if (plan->total_rows <= plan->total_dead)
 	{
 		relation_close(rel, AccessShareLock);

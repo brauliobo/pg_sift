@@ -8,7 +8,10 @@
 
 #include "access/genam.h"
 #include "access/relation.h"
+#include "access/xact.h"
 #include "catalog/pg_class_d.h"
+#include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
@@ -183,16 +186,79 @@ allvis_frac(Relation rel, bool is_table)
 	return frac;
 }
 
+typedef struct StatsMemoKey
+{
+	Oid			relid;
+	bool		is_table;
+} StatsMemoKey;
+
+typedef struct StatsMemo
+{
+	StatsMemoKey key;
+	uint64		inval;
+	CommandId	cid;
+	SiftStoreStats stats;
+} StatsMemo;
+
+static HTAB *
+stats_memo_table(MemoryContext cx, uint64 plan)
+{
+	static HTAB *stats;
+	static uint64 epoch;
+
+	if (epoch != plan)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(StatsMemoKey), .entrysize = sizeof(StatsMemo), .hcxt = cx};
+
+		stats = hash_create("sift planning store stats", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		epoch = plan;
+	}
+	return stats;
+}
+
 static bool
 f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 {
-	Relation	rel = relation_open(relid, AccessShareLock);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-	const double addr_frac = is_table ? 0.0 : sift_plan_tail_stats(rel, &plan, CurrentMemoryContext).addr_frac;
+	uint64		memo_plan;
+	MemoryContext cx = sift_col_plan_memo(&memo_plan);
+	HTAB	   *stats_ht = NULL;
+	StatsMemoKey mkey = {0};
+	uint64		inval = 0;
+	CommandId	cid = 0;
+	Relation	rel;
+	const SiftPlanSnapshot *plan;
+	double		addr_frac;
+
+	if (cx != NULL)
+	{
+		StatsMemo  *entry;
+
+		mkey.relid = relid;
+		mkey.is_table = is_table;
+		inval = SharedInvalidMessageCounter;
+		cid = GetCurrentCommandId(false);
+		stats_ht = stats_memo_table(cx, memo_plan);
+		entry = hash_search(stats_ht, &mkey, HASH_FIND, NULL);
+		if (entry != NULL && entry->inval == inval && entry->cid == cid)
+		{
+			*out = entry->stats;
+			return true;
+		}
+	}
+
+	rel = relation_open(relid, AccessShareLock);
+	plan = sift_plan_cache_get_plan(rel);
+	addr_frac = is_table ? 0.0 : sift_plan_tail_stats(rel, &plan, cx != NULL ? cx : CurrentMemoryContext).addr_frac;
 
 	*out = (SiftStoreStats) {.live_rows = (double) (plan->total_rows - Min(plan->total_dead, plan->total_rows)),.stored_bytes = (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ,
 		.allvis_frac = allvis_frac(rel, is_table),.addr_frac = addr_frac};
 	relation_close(rel, AccessShareLock);
+	if (stats_ht != NULL)
+	{
+		StatsMemo  *entry = hash_search(stats_ht, &mkey, HASH_ENTER, NULL);
+
+		*entry = (StatsMemo) {.key = mkey,.inval = inval,.cid = cid,.stats = *out};
+	}
 	return true;
 }
 

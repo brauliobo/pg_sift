@@ -115,7 +115,7 @@ sift_agg_spec_pack(const SiftAggSpec *s)
 		ints = lappend_int(lappend_int(ints, (int) s->part_index[k]), s->part_is_table[k]);
 	ints = lappend_int(ints, s->part_ncols);
 	ints = list_concat(ints, list_make5_int(s->par_strategy, s->par_workers, (int) s->text_indexoid, s->constant_groups, s->part_finish));
-	ints = put_int64(put_int64(lappend_int(lappend_int(lappend_int(lappend_int(ints, s->tid_range), s->may_raise), s->date_range_raises), s->vqual_ordered), (int64) s->tid_lo), (int64) s->tid_hi);
+	ints = put_int64(put_int64(lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(ints, s->tid_range), s->may_raise), s->date_range_raises), s->fuse_paths_flags), s->vqual_ordered), (int64) s->tid_lo), (int64) s->tid_hi);
 	ints = lappend_int(lappend_int(lappend_int(ints, (int) s->derived_preagg), s->derived_preagg_cube1), s->derived_quals_implied);
 	ints = sift_agg_derive_pack(lappend_int(lappend_int(lappend_int(ints, (int) s->derived_list_preagg), s->derived_dead_left_dim1), s->vqual_prune_n), s);
 	l = list_make5(ints, s->indexqual, s->filter, s->jsonqual, sift_agg_ext_pack(s->ext));
@@ -227,6 +227,7 @@ sift_agg_spec_unpack(const List *l, ParamListInfo params)
 	s->tid_range = list_nth_int(ints, at++);
 	s->may_raise = list_nth_int(ints, at++);
 	s->date_range_raises = list_nth_int(ints, at++);
+	s->fuse_paths_flags = (uint8) list_nth_int(ints, at++);
 	s->vqual_ordered = list_nth_int(ints, at++);
 	s->tid_lo = (uint64) take_int64(ints, &at);
 	s->tid_hi = (uint64) take_int64(ints, &at);

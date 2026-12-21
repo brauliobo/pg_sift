@@ -5,9 +5,11 @@
 
 #include "access/genam.h"
 #include "access/relation.h"
+#include "access/xact.h"
 #include "access/xlog.h"
 #include "port/atomics.h"
 #include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/memutils.h"
 
 #include "agg/stats.h"
@@ -938,14 +940,70 @@ card_shm_update_col(Relation rel, const F2CardView *fv, uint32 col)
 	pg_atomic_write_u32(&sl->seq, (s1 + 2 == 0) ? 2 : s1 + 2);
 }
 
+typedef struct CardViewMemoKey
+{
+	Oid			relid;
+	bool		is_table;
+} CardViewMemoKey;
+
+typedef struct CardViewMemo
+{
+	CardViewMemoKey key;
+	uint64		inval;
+	CommandId	cid;
+	const SiftCardStatsView *view;
+} CardViewMemo;
+
+static HTAB *
+card_view_memo_table(MemoryContext cx, uint64 plan)
+{
+	static HTAB *views;
+	static uint64 epoch;
+
+	if (epoch != plan)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(CardViewMemoKey), .entrysize = sizeof(CardViewMemo), .hcxt = cx};
+
+		views = hash_create("sift planning card views", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		epoch = plan;
+	}
+	return views;
+}
+
 const SiftCardStatsView *
 sift_f2_agg_card_view(Oid relid, bool is_table)
 {
-	Relation	rel = relation_open(relid, AccessShareLock);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-	const CardRel cr = card_rel(rel, is_table);
-	const bool	has_l0 = sift_plan_tail_stats(rel, &plan, CurrentMemoryContext).has_l0;
-	const SiftCardStatsView *cached = sift_plan_card_get(plan);
+	uint64		memo_plan;
+	MemoryContext cx = sift_col_plan_memo(&memo_plan);
+	HTAB	   *views = NULL;
+	CardViewMemoKey mkey = {0};
+	uint64		inval = 0;
+	CommandId	cid = 0;
+	Relation	rel;
+	const SiftPlanSnapshot *plan;
+	CardRel		cr;
+	bool		has_l0;
+	const SiftCardStatsView *cached;
+
+	if (cx != NULL)
+	{
+		CardViewMemo *entry;
+
+		mkey.relid = relid;
+		mkey.is_table = is_table;
+		inval = SharedInvalidMessageCounter;
+		cid = GetCurrentCommandId(false);
+		views = card_view_memo_table(cx, memo_plan);
+		entry = hash_search(views, &mkey, HASH_FIND, NULL);
+		if (entry != NULL && entry->inval == inval && entry->cid == cid)
+			return entry->view;
+	}
+
+	rel = relation_open(relid, AccessShareLock);
+	plan = sift_plan_cache_get_plan(rel);
+	cr = card_rel(rel, is_table);
+	has_l0 = sift_plan_tail_stats(rel, &plan, cx != NULL ? cx : CurrentMemoryContext).has_l0;
+	cached = sift_plan_card_get(plan);
 
 	if (am_leaf_plan == 0 || plan->checked_plan != am_leaf_plan)
 	{
@@ -984,6 +1042,13 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 		}
 		sift_plan_card_put(plan, view, card_cx, cr.schema_hash, sampled, nsampled);
 	}
+	cached = sift_plan_card_get(plan);
 	relation_close(rel, AccessShareLock);
-	return sift_plan_card_get(plan);
+	if (views != NULL)
+	{
+		CardViewMemo *entry = hash_search(views, &mkey, HASH_ENTER, NULL);
+
+		*entry = (CardViewMemo) {.key = mkey,.inval = inval,.cid = cid,.view = cached};
+	}
+	return cached;
 }
