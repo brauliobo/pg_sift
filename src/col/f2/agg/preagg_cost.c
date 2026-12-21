@@ -809,6 +809,46 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 }
 
 static bool
+qual_node_constrains_leaf(const Node *q, const int *first, int natt, int target_leaf)
+{
+	const Node *a = NULL,
+			   *b = NULL;
+	const Var  *v = NULL;
+
+	if (q == NULL)
+		return false;
+	if (IsA(q, BoolExpr))
+	{
+		const BoolExpr *be = (const BoolExpr *) q;
+
+		if (be->boolop == AND_EXPR)
+		{
+			foreach_ptr(Node, arg, be->args)
+				if (qual_node_constrains_leaf(arg, first, natt, target_leaf))
+					return true;
+			return false;
+		}
+		if (be->boolop == OR_EXPR && be->args != NIL)
+		{
+			foreach_ptr(Node, arg, be->args)
+				if (!qual_node_constrains_leaf(arg, first, natt, target_leaf))
+					return false;
+			return true;
+		}
+		return false;
+	}
+	if (IsA(q, OpExpr) && list_length(((const OpExpr *) q)->args) == 2)
+	{
+		a = strip_relabel((const Node *) linitial(((const OpExpr *) q)->args));
+		b = strip_relabel((const Node *) lsecond(((const OpExpr *) q)->args));
+	}
+	else if (IsA(q, ScalarArrayOpExpr) && list_length(((const ScalarArrayOpExpr *) q)->args) == 2)
+		a = strip_relabel((const Node *) linitial(((const ScalarArrayOpExpr *) q)->args));
+	v = (a != NULL && IsA(a, Var)) ? (const Var *) a : (b != NULL && IsA(b, Var)) ? (const Var *) b : NULL;
+	return v != NULL && v->varattno > 0 && v->varattno <= natt && first[v->varattno] == target_leaf;
+}
+
+static bool
 map_qual_constrains_leaf(const SiftAggSpec *spec, const int *first, int natt, int target_leaf)
 {
 	if (target_leaf < 0 || first == NULL || spec == NULL || spec->ext == NULL)
@@ -827,22 +867,8 @@ map_qual_constrains_leaf(const SiftAggSpec *spec, const int *first, int natt, in
 		const List *quals = pass == 0 ? spec->ext->where : spec->vqual;
 
 		foreach_ptr(Node, q, quals)
-		{
-			const Node *a = NULL,
-					   *b = NULL;
-			const Var  *v = NULL;
-
-			if (IsA(q, OpExpr) && list_length(((const OpExpr *) q)->args) == 2)
-			{
-				a = strip_relabel((const Node *) linitial(((const OpExpr *) q)->args));
-				b = strip_relabel((const Node *) lsecond(((const OpExpr *) q)->args));
-			}
-			else if (IsA(q, ScalarArrayOpExpr) && list_length(((const ScalarArrayOpExpr *) q)->args) == 2)
-				a = strip_relabel((const Node *) linitial(((const ScalarArrayOpExpr *) q)->args));
-			v = (a != NULL && IsA(a, Var)) ? (const Var *) a : (b != NULL && IsA(b, Var)) ? (const Var *) b : NULL;
-			if (v != NULL && v->varattno > 0 && v->varattno <= natt && first[v->varattno] == target_leaf)
+			if (qual_node_constrains_leaf(q, first, natt, target_leaf))
 				return true;
-		}
 	}
 	return false;
 }
