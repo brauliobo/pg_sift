@@ -400,9 +400,14 @@ lookup_attr_excluded(const SiftAggSpec *spec, const SiftAggCol *c)
 
 	if (c->src != SAGG_SRC_ATTR || c->derive != 0 || c->jleaf != 0)
 		return false;
-	if (spec->nkeys > 0 && spec->key[0].src == SAGG_SRC_ATTR && spec->key[0].derive == 0 &&
-		spec->key[0].jleaf == 0 && spec->key[0].attno == c->attno)
-		return true;
+	if (spec->nkeys > 0)
+	{
+		const int	ent_slot = (spec->nkeys > 1 && spec->key[0].src == SAGG_SRC_DIM) ? 1 : 0;
+
+		if (spec->key[ent_slot].src == SAGG_SRC_ATTR && spec->key[ent_slot].derive == 0 &&
+			spec->key[ent_slot].jleaf == 0 && spec->key[ent_slot].attno == c->attno)
+			return true;
+	}
 	if (x == NULL)
 		return false;
 	for (int d = 0; d < x->ndims; d++)
@@ -916,13 +921,8 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 				? sift_agg_derived_map_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0))
 				: sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
 			MemoryContextSwitchTo(old_cx);
-			if (elem_unnest && !sift_agg_force)
-			{
-				if (cost.cost_veto)
-					spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "cube_cost_exceeds_raw");
-				else if (cost.shape_veto)
-					spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "derived_shape");
-			}
+			if (elem_unnest && cost.cost_veto && !sift_agg_force)
+				spec->derived_list_veto = sift_preagg_veto_append(spec->derived_list_veto, ix->indexoid, "cube_cost_exceeds_raw");
 			if (sift_agg_force && cost.cube >= 0 && cost.rows >= rows)
 				cost.rows = rows * 0.99;
 			if (cost.rows < rows)

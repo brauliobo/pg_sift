@@ -186,7 +186,7 @@ FROM checks ORDER BY ord;
  clean        |  2 |    1 | f        | t           | f            | t           | t
  matched      | 16 |    1 | f        | t           | f            | t           | t
  stale        |  2 |    1 | f        | t           | f            | t           | t
- grouped      |  6 |    0 | t        | f           | f            | t           | t
+ grouped      |  6 |    0 | t        | f           | t            | t           | t
  plain        |  2 |    1 | f        | t           | t            | t           | t
  matched_fine | 15 |    0 | t        | f           | f            | t           | t
  plain_fine   |  2 |    0 | t        | f           | t            | t           | t
