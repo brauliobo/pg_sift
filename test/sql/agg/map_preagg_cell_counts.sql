@@ -93,14 +93,13 @@ BEGIN
       RAISE EXCEPTION 'Expected Sift Aggregate %/%', t.label, variant;
     END IF;
     g := p#>'{Sift,Granules}';
-    EXECUTE 'EXPLAIN (SIFT, FORMAT JSON) ' || q INTO j;
     INSERT INTO cal_checks VALUES (
       t.label, variant,
       blks::int,
       coalesce((g->>'Scanned')::int, 0),
       coalesce((g->>'Answered From Stored Aggregates')::int, 0),
-      (SELECT r->>'Slug' FROM jsonb_array_elements(coalesce(j#>'{0,Sift Refusals}', '[]'::jsonb)) r
-       WHERE r->>'Arm' = 'sift_preagg' AND r->>'Slug' = 'derived_shape' LIMIT 1)
+      (SELECT w.slug FROM sift.explain_why(q) w
+       WHERE w.arm = 'sift_preagg' AND w.slug = 'derived_shape' LIMIT 1)
     );
   END LOOP;
 END $$;
