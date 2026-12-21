@@ -3181,8 +3181,8 @@ col/f2/scan/scan.c	allocate*5 loop*4	scan_slab
 col/f2/scan/scan.c	allocate*6 loop*2	scan_granules
 col/f2/scan/scan.c	loop	eq_pass probe_skips prune_window sift_f2_first_reaching sift_f2_last_overlapping sift_f2_scan_bitmap_answers sift_f2_scan_sparse_rows stage_for_scan
 col/f2/scan/scan.c	loop*2	granule_ruled_out scan_pinned scan_span sift_f2_scan_active_rows walk_units
-col/f2/scan/scan_am.c	allocate callback	sift_f2_ambeginscan
-col/f2/scan/scan_am.c	callback	sift_f2_amrescan
+col/f2/scan/am.c	allocate callback	sift_f2_ambeginscan
+col/f2/scan/am.c	callback	sift_f2_amrescan
 col/f2/scan/sparse_part.c	allocate	load_decode_payload
 col/f2/scan/sparse_part.c	allocate loop*13	sift_f2_scan_run_granule
 col/f2/scan/sparse_part.c	allocate loop*2	load_group_leaves_sparse

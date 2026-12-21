@@ -146,7 +146,7 @@ agg/pipe_payload.c
 agg/plan/
 agg/plan/index_advice.c
 agg/plan/index_advice.h
-agg/plan/plan_fact.c
+agg/plan/fact.c
 agg/plan/preagg_am.h
 agg/plan_id.c
 agg/plan_id.h
@@ -1221,7 +1221,7 @@ col/f2/scan/rescan_cache.c
 col/f2/scan/rescan_cache.h
 col/f2/scan/ret.c
 col/f2/scan/scan.c
-col/f2/scan/scan_am.c
+col/f2/scan/am.c
 col/f2/scan/sparse_part.c
 col/f2/scan/stream.c
 col/f2/scan/stream.h

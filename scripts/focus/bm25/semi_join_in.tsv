@@ -1,0 +1,1 @@
+bm25/semi_join_in	src/bm25/planner/attr.c:scan_semi_tests src/bm25/planner/attr.c:add_semi src/bm25/planner/attr.c:semi_scan_worthwhile
