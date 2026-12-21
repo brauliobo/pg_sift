@@ -392,7 +392,8 @@ void
 sift_agg_join_key_prune_one(AggPlan *p, const Var *fvar, RelOptInfo *dim_rel, const Var *dvar)
 {
 	double		keys = 0;
-	const double share = sift_agg_join_key_share(p->root, p->rel, p->index, fvar, dim_rel, dvar, &keys);
+	const AttrNumber lead = sift_agg_base_lead_att(p->relid, p->is_table, p->index);
+	const double share = sift_agg_join_key_share(p->root, p->rel, lead, fvar, dim_rel, dvar, &keys);
 
 	if (share < p->spec.key_share)
 	{

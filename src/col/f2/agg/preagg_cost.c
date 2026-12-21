@@ -913,7 +913,9 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 		const SiftPreaggCubeDesc *cube = &definition->plan.cube[matched_cube];
 		const int  *first = spec->is_table ? sift_f2_store_open(base)->att_first : sift_col_rel(base)->first;
 		const int	natt = RelationGetNumberOfAttributes(base);
-		const int	base_lead = !spec->is_table && sift_f2_rel(base)->nkey > 0 ? (int) sift_f2_rel(base)->key_cols[0] : -1;
+		const int	base_lead = spec->is_table
+			? (sift_f2_store_open(base)->nkey > 0 ? (int) sift_f2_store_open(base)->key_cols[0] : -1)
+			: (sift_f2_rel(base)->nkey > 0 ? (int) sift_f2_rel(base)->key_cols[0] : -1);
 		const int	cube_lead = cube->ndims > 0 ? (int) cube->dim_leaf[0] : -1;
 		const bool	can_prune = w.can_prune &&
 			(map_qual_constrains_leaf(spec, first, natt, base_lead) || map_qual_constrains_leaf(spec, first, natt, cube_lead));

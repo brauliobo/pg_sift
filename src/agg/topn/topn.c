@@ -439,7 +439,7 @@ sift_agg_topn_leading_key_ordered(const SiftAggTopNSpec *spec)
 {
 	const int	att = spec->key[0].attno;
 
-	return !spec->is_table && sift_agg_col_order_ok(spec->key[0].typid, spec->collation[0], true) && sift_agg_rel_sorted_by(spec->indexoid, false, &att, 1) &&
+	return sift_agg_col_order_ok(spec->key[0].typid, spec->collation[0], true) && sift_agg_rel_sorted_by(spec->indexoid, spec->is_table, &att, 1) &&
 		spec->order[0].desc == spec->order[0].nulls_first;
 }
 
@@ -450,8 +450,8 @@ leading_key_clustered(const TopNPlan *p)
 {
 	const int	att = p->spec.key[0].attno;
 
-	if (!p->spec.is_table && sift_agg_col_order_ok(p->spec.key[0].typid, p->spec.collation[0], true) &&
-		sift_agg_rel_sorted_by(p->spec.indexoid, false, &att, 1))
+	if (sift_agg_col_order_ok(p->spec.key[0].typid, p->spec.collation[0], true) &&
+		sift_agg_rel_sorted_by(p->spec.indexoid, p->spec.is_table, &att, 1))
 		return 1.0;
 	return sift_agg_var_clustered(p->root, (Node *) p->lead, 0);
 }
@@ -515,7 +515,7 @@ index_total(TopNPlan *p, double k, double page)
 	}
 	const double prune = has_param ?
 		sift_agg_clause_prune(p->root, p->rel->baserestrictinfo,
-			p->spec.is_table ? sift_agg_table_lead(p->spec.indexoid) : sift_agg_lead_heap_att(p->src->ix)) : 1.0;
+			sift_agg_base_lead_att(p->spec.indexoid, p->spec.is_table, p->src->ix)) : 1.0;
 
 	scan_rel.reltarget = &target;
 	sift_agg_source_scan_price(p->root, &scan_rel, p->src, 0, &open, &scan);

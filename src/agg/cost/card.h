@@ -68,13 +68,15 @@ extern void sift_agg_range_join_rows(PlannerInfo *root, RelOptInfo *rel);
 extern PlannerInfo *sift_agg_cte_root(PlannerInfo *root, RangeTblEntry *rte);
 /* The attribute of the table the parts of the index are sorted by first (0: none) */
 extern AttrNumber sift_agg_lead_heap_att(const IndexOptInfo *ix);
+/* The attribute of the base relation (sift_table or sift_col index) sorted first (0: none) */
+extern AttrNumber sift_agg_base_lead_att(Oid relid, bool is_table, const IndexOptInfo *ix);
 
 /*
- * key_share.c: the share of the rows of the fact table a join keeps by the key fvar of the fact that the parts of its index ix are sorted by, and in *keys the keys the dimension dvar
+ * key_share.c: the share of the rows of the fact table a join keeps by the key fvar of the fact that the parts are sorted by (lead), and in *keys the keys the dimension dvar
  * of dim passes (0, share 1: the key is not that one). The keys of a CTE whose column is held to constants (`= c`, `= ANY (array)`) are those constants and their rows the share
  * the statistics of the fact give them; the keys of any other dimension are its rows times those PostgreSQL only guesses of it (sift_agg_lookup_keys_guess), each the mean rows of a key.
  */
-extern double sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, const IndexOptInfo *ix, const Var *fvar, RelOptInfo *dim, const Var *dvar, double *keys);
+extern double sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, AttrNumber lead, const Var *fvar, RelOptInfo *dim, const Var *dvar, double *keys);
 /*
  * The share of the granules (in *sel: of the rows) the quals of rel leave that do not read the key the parts of ix are sorted by first, at most cap: a join that keeps the granules of
  * some keys (sift_agg_join_key_share) keeps that share of them, as the parts hold the rows of each key ordered by the columns after it

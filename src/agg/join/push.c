@@ -290,7 +290,7 @@ key_prune(PlannerInfo *root, const PushJoin *j, const IndexOptInfo *ix, SiftAggS
 
 	get_atttypetypmodcoll(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno, &typid, &typmod, &collid);
 	fvar = makeVar(j->fact->relid, j->fact_attno, typid, typmod, collid, 0);
-	spec->key_share = sift_agg_join_key_share(root, j->fact, ix, fvar, j->dim, j->dim_var, &spec->key_runs);
+	spec->key_share = sift_agg_join_key_share(root, j->fact, sift_agg_lead_heap_att(ix), fvar, j->dim, j->dim_var, &spec->key_runs);
 }
 
 static void

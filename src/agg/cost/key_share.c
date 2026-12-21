@@ -14,6 +14,7 @@
 #include "utils/selfuncs.h"
 
 #include "agg/cost/card.h"
+#include "agg/source_rel.h"
 
 PlannerInfo *
 sift_agg_cte_root(PlannerInfo *root, RangeTblEntry *rte)
@@ -146,14 +147,20 @@ subquery_limit(PlannerInfo *root, const RelOptInfo *rel)
 	return lim >= 0 ? (double) lim : -1;
 }
 
+AttrNumber
+sift_agg_base_lead_att(Oid relid, bool is_table, const IndexOptInfo *ix)
+{
+	return is_table ? sift_agg_table_lead(relid) : sift_agg_lead_heap_att(ix);
+}
+
 double
-sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, const IndexOptInfo *ix, const Var *fvar, RelOptInfo *dim, const Var *dvar, double *keys)
+sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, AttrNumber lead, const Var *fvar, RelOptInfo *dim, const Var *dvar, double *keys)
 {
 	Expr	   *clause;
 	double		lim;
 
 	*keys = 0;
-	if (fvar->varattno != sift_agg_lead_heap_att(ix))
+	if (lead == 0 || fvar->varattno != lead)
 		return 1.0;
 	if ((clause = cte_keys_clause(root, dim, dvar->varattno, fvar, keys)) != NULL)
 		return clause_selectivity(root, (Node *) clause, fact->relid, JOIN_INNER, NULL);

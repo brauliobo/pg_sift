@@ -271,7 +271,7 @@ sift_agg_plan_read_share(const AggPlan *p, double join_rows)
 
 	if (p->spec.key_runs > 0)
 	{
-		const SiftCardStatsView *v = p->index != NULL ? sift_agg_rel_card_view(p->relid, p->is_table) : NULL;
+		const SiftCardStatsView *v = sift_agg_rel_card_view(p->relid, p->is_table);
 		const double granules = v != NULL ? (double) Max(v->total_granules, 1) : Max(1.0, ceil(Max(p->rel->tuples, 1.0) / sift_f2_granule_rows()));
 
 		read = Min(p->spec.key_share + p->spec.key_runs / granules, 1.0);

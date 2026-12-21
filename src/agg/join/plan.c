@@ -876,7 +876,7 @@ key_prune(AggPlan *p, const SiftAggJoinShape *sh)
 {
 	p->spec.key_share = 1.0;
 	p->spec.key_runs = 0;
-	for (int d = 0; d < sh->nd && p->index != NULL; d++)
+	for (int d = 0; d < sh->nd; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
 

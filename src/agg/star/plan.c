@@ -323,7 +323,7 @@ key_prune(AggPlan *p, const StarDim *dims, int nd)
 {
 	p->spec.key_share = 1.0;
 	p->spec.key_runs = 0;
-	for (int d = 0; d < nd && p->index != NULL; d++)
+	for (int d = 0; d < nd; d++)
 		if (!dims[d].left && dims[d].nkeys == 1)
 			sift_agg_join_key_prune_one(p, dims[d].fvar[0], dims[d].rel, dims[d].dvar[0]);
 }
