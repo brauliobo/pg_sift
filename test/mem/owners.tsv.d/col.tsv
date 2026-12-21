@@ -3167,7 +3167,7 @@ col/f2/scope/added.c	loop*2	heap_offer
 col/f2/scope/added_keys.c	allocate*2 loop	owned_members
 col/f2/scope/added_keys.c	loop	added_or_pending
 col/f2/scope/am_tail.c	allocate*5 loop*9	scope_relocate_cow_tail
-col/f2/scope/am_tail.c	loop*2	sift_scope_relocate_tail
+col/f2/scope/am_tail.c	loop	sift_scope_relocate_tail
 col/f2/scope/am.c	callback	hash_options scope_build scope_covers scope_options scope_prepare scope_prepare_concurrent_scan scope_refresh_needed scope_validate
 col/f2/scope/am.c	loop	append_part_blocks
 col/f2/scope/am.c	loop*2	cached_scope_root sift_scope_am_release_superseded

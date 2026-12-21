@@ -335,7 +335,10 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 			sift_u64set_free(&moved_gens);
 			want_meta += dir_meta;
 			if (want_meta <= SIFT_FSM_META_SLAB &&
-				sift_derived_tail_has_gain(hw, cut, want_data, (uint64) nparts, dir_meta, reusable))
+				hw - cut >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+				want_data + (uint64) nparts + dir_meta <= reusable &&
+				(want_data + (uint64) nparts + dir_meta <= hw - cut ||
+				 (hw - cut >= want_data + (uint64) nparts + SIFT_TAIL_SHRINK_MIN_BLOCKS)))
 			{
 				if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
 						sift_maint_page_write_cost(index, want_data + (uint64) nparts + 5 + 6 * dir_meta), false))

@@ -466,18 +466,6 @@ extern BlockNumber sift_derived_part_hi_block(const SiftPart *p);
 extern bool sift_derived_part_touches_tail(const SiftPart *p, BlockNumber cut, uint64 *pwant);
 extern SiftExtent *sift_derived_tail_take_extents(const SiftExtent *to, int nto, int *to_at, uint32 *to_used, uint64 pwant, int *pnto);
 extern bool sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out);
-static inline bool
-sift_derived_tail_has_gain(BlockNumber hw, BlockNumber cut, uint64 want_data,
-						   uint64 nparts, uint32 dir_meta, uint64 reusable)
-{
-	const uint64 need = want_data + nparts;
-
-	return hw > cut &&
-		hw - cut >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
-		need + dir_meta <= reusable &&
-		(need + dir_meta <= hw - cut ||
-		 hw - cut >= need + SIFT_TAIL_SHRINK_MIN_BLOCKS);
-}
 extern bool sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard);
 extern bool sift_derived_reclaim_due(Relation index);
 extern void sift_derived_ledger_account_part(SiftDerivedLedger *ledger, const SiftDerivedRecord *r, bool add);
