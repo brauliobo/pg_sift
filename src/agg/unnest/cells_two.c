@@ -964,7 +964,7 @@ plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAgg
 		(!inner_cov.month || common_outer_cov.month);
 	if (ext_out != NULL)
 	{
-		if ((ext_out->mapped_elem_multi_in_cols & ~common_outer_cov.elem) != 0)
+		if (sift_two_multi_in_collapses_dim(ext_out, common_outer_cov.elem))
 			covers_all = false;
 		for (int d = 0; d < SIFT_STAR_MAX_DIMS; d++)
 		{
