@@ -206,12 +206,70 @@ two_arm_star_sel(const CustomPath *g, const SiftAggSpec *spec)
 	return star_sel;
 }
 
+static double
+index_probe_cost(PlannerInfo *root, const Path *path)
+{
+	while (path != NULL)
+	{
+		if (IsA(path, SubqueryScanPath))
+			path = ((const SubqueryScanPath *) path)->subpath;
+		else if (IsA(path, LimitPath))
+			path = ((const LimitPath *) path)->subpath;
+		else
+			break;
+	}
+	if (path == NULL)
+		return 0.0;
+	if (IsA(path, IndexPath))
+	{
+		IndexPath  *ip = (IndexPath *) path;
+		Cost		startup = 0.0,
+					total = 0.0;
+		Selectivity sel = 0.0;
+		double		correlation = 0.0,
+					pages = 0.0;
+
+		if (ip->indexinfo != NULL && ip->indexinfo->amcostestimate != NULL)
+		{
+			ip->indexinfo->amcostestimate(root, ip, 1.0,
+										  &startup, &total, &sel, &correlation, &pages);
+			return total;
+		}
+	}
+	return 0.0;
+}
+
+static double
+dead_lookup_probe_cost(PlannerInfo *root, const CustomPath *g, const SiftAggSpec *const *specs, int nspecs)
+{
+	double		best = 0.0;
+
+	if (g == NULL || g->custom_paths == NIL)
+		return 0.0;
+	for (int i = 0; i < nspecs; i++)
+	{
+		const int	d = specs[i]->derived_dead_left_dim1 - 1;
+		const Path *child;
+		double		probe;
+
+		if (d < 0 || d >= list_length(g->custom_paths))
+			continue;
+		child = (const Path *) list_nth(g->custom_paths, d);
+		probe = index_probe_cost(root, child);
+		if (probe > best)
+			best = probe;
+	}
+	return best;
+}
+
 bool
 sift_two_cohort_worth_stored(const TwoPlan *t, const List *stored_arms)
 {
 	const SiftAggSpec *stored_specs[64];
 	const CustomPath *first_group = NULL;
 	const SiftStoreOps *ops;
+	double		star_sel,
+				probe_cost;
 	int			nstored = 0;
 
 	foreach_int(si, stored_arms)
@@ -233,5 +291,7 @@ sift_two_cohort_worth_stored(const TwoPlan *t, const List *stored_arms)
 	ops = sift_store_ops_for_oid(stored_specs[0]->relid, stored_specs[0]->is_table);
 	if (ops == NULL || ops->preagg == NULL || ops->preagg->cohort_worth_stored == NULL)
 		return true;
-	return ops->preagg->cohort_worth_stored(stored_specs, nstored, two_arm_star_sel(first_group, stored_specs[0]));
+	star_sel = two_arm_star_sel(first_group, stored_specs[0]);
+	probe_cost = dead_lookup_probe_cost(t->root, first_group, stored_specs, nstored);
+	return ops->preagg->cohort_worth_stored(stored_specs, nstored, star_sel, probe_cost);
 }

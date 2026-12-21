@@ -391,7 +391,7 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 #define TWO_STREAM_ROW_COST 0.011
 #define TWO_STORED_WORK_COST 0.000192
 
-extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel);
+extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
 
 static bool
 seen_oid_add(Oid *seen, int *nseen, int max_seen, Oid oid)
@@ -663,7 +663,7 @@ cohort_eval_arm(Relation heap, const SiftAggSpec *sp, double star_sel, double mo
  * planning and execution share a single decision point via custom_private stored_arms.
  */
 bool
-sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel)
+sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost)
 {
 	Relation	base,
 				heap,
@@ -723,7 +723,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 		streamed = Max(streamed, 1.0 - full_days / window_days);
 	stream_cost = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0) *
 		(0.08 + 0.92 * star_sel) * TWO_STREAM_BASE_PAGE_COST +
-		star_sel * base_rows * range_share * TWO_STREAM_ROW_COST;
+		star_sel * base_rows * range_share * (TWO_STREAM_ROW_COST + dead_probe_cost);
 	stored_cost = sift_preagg_stored_read_work(pages, decode_work) * TWO_STORED_WORK_COST +
 		streamed * stream_cost;
 	SIFT_PREAGG_RSTAT(rollup_priced);

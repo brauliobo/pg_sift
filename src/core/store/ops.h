@@ -148,7 +148,7 @@ typedef struct SiftPreaggOps
 	bool		(*keeps_cubes) (Oid relid, bool is_table);
 	double		(*answered) (Oid relid, bool is_table, const struct SiftAggSpec *spec, List *quals);
 	double		(*stored_share) (const struct SiftAggSpec *spec);
-	bool		(*cohort_worth_stored) (const struct SiftAggSpec *const *specs, int nspecs, double star_sel);
+	bool		(*cohort_worth_stored) (const struct SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
 } SiftPreaggOps;
 
 /* The leaves of the facts the summary of a scope keeps, as columns of the relation that keeps it (the attribute of a table, the position in an index) */

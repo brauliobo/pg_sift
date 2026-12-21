@@ -596,7 +596,7 @@ f2_preagg_stored_share(const SiftAggSpec *spec)
 	return share;
 }
 
-extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel);
+extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
 
 const SiftPreaggOps sift_f2_preagg_ops = {
 	.keeps_cubes = preagg_keeps_cubes,
