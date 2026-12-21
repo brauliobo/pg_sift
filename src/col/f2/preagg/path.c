@@ -10,8 +10,8 @@ suffix(const char *name, const char *end)
 	return n >= len && strcmp(name + n - len, end) == 0;
 }
 
-static int
-find_group(const SiftColSchema *base, const char *name)
+int
+sift_preagg_find_group(const SiftColSchema *base, const char *name)
 {
 	const size_t len = strlen(name);
 	const size_t wildcard_prefix = suffix(name, ".*") ? len - 2 : 0;
@@ -122,7 +122,7 @@ lookup_paths(const SiftColSchema *base, const SiftListLookupDecl *decl, SiftPrea
 {
 	const bool list = out->group >= 0 && suffix(base->cols[out->group].path, "[]");
 
-	if (!list || (decl->list_path != NULL && find_group(base, decl->list_path) != out->group))
+	if (!list || (decl->list_path != NULL && sift_preagg_find_group(base, decl->list_path) != out->group))
 		return "list_lookup must name the shredded list selected by unnest";
 	out->fk = find_leaf(base, -1, decl->fk);
 	if (out->fk < 0 || base->cols[out->fk].path == NULL || base->cols[out->fk].path[0] != '\0' ||
@@ -152,7 +152,7 @@ sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *
 
 	if (spec->unnest != NULL)
 	{
-		paths.group = find_group(base, spec->unnest);
+		paths.group = sift_preagg_find_group(base, spec->unnest);
 		if (paths.group < 0)
 			return psprintf("unnest path \"%s\" is not a group in the base paths", spec->unnest);
 	}

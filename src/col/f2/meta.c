@@ -123,6 +123,9 @@ typedef struct MetaPlanSlot
 	SiftMetaPeek peek;
 	bool		has_meta;
 	SiftColMetaPageData meta;
+	bool		has_tail;
+	Size		tail_len;
+	char		tail[SIFT_PAGE_PAYLOAD];
 } MetaPlanSlot;
 
 static MetaPlanSlot meta_plan_slots[META_PLAN_CACHE_SLOTS];
@@ -164,6 +167,8 @@ meta_plan_put(const RelFileLocator *locator, const SiftColMetaPageData *m)
 
 	slot->has_meta = true;
 	slot->meta = *m;
+	slot->has_tail = false;
+	slot->tail_len = 0;
 	slot->has_peek = true;
 	slot->peek = (SiftMetaPeek) {
 		.status = SIFT_FMT_KNOWN,
@@ -680,7 +685,21 @@ sift_col_meta_read_tail(Relation rel, void *tail_buf, Size tail_cap, Size *tail_
 	SiftStructRead read;
 	SiftColMetaPageData copy;
 	Size		tlen = 0;
+	bool		tail_ok = true;
 
+	if (meta_plan_depth > 0)
+	{
+		MetaPlanSlot *slot = meta_plan_find(&rel->rd_locator);
+
+		if (slot != NULL && slot->has_meta && slot->has_tail && slot->tail_len <= tail_cap)
+		{
+			if (tail_buf != NULL && slot->tail_len > 0)
+				memcpy(tail_buf, slot->tail, slot->tail_len);
+			if (tail_len_out != NULL)
+				*tail_len_out = slot->tail_len;
+			return slot->meta;
+		}
+	}
 	sift_struct_read_lock(rel, &read);
 	PG_TRY();
 	{
@@ -697,7 +716,11 @@ sift_col_meta_read_tail(Relation rel, void *tail_buf, Size tail_cap, Size *tail_
 				memcpy(tail_buf, SiftPageGetData(page) + base_end, avail);
 				tlen = avail;
 			}
+			else
+				tail_ok = false;
 		}
+		else if (copy.common.struct_size > base_end)
+			tail_ok = false;
 	}
 	PG_FINALLY();
 	{
@@ -707,7 +730,18 @@ sift_col_meta_read_tail(Relation rel, void *tail_buf, Size tail_cap, Size *tail_
 	if (tail_len_out != NULL)
 		*tail_len_out = tlen;
 	if (meta_plan_depth > 0)
+	{
+		MetaPlanSlot *slot = meta_plan_slot(&rel->rd_locator);
+
 		meta_plan_put(&rel->rd_locator, &copy);
+		if (tail_ok && tlen <= sizeof(slot->tail))
+		{
+			if (tail_buf != NULL && tlen > 0)
+				memcpy(slot->tail, tail_buf, tlen);
+			slot->tail_len = tlen;
+			slot->has_tail = true;
+		}
+	}
 	return copy;
 }
 
