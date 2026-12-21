@@ -850,6 +850,8 @@ two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec
 		root->parse->hasWindowFuncs || root->parse->hasTargetSRFs ||
 		root->parse->limitCount != NULL || root->parse->limitOffset != NULL)
 		return false;
+	if (root->parent_root->parse->hasAggs)
+		return true;
 	for (int k = 0; k < Max(spec->nparts, 1); k++)
 	{
 		const Oid	relid = sift_agg_spec_part_oid(spec, k);
