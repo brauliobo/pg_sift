@@ -36,7 +36,7 @@ defaultsizes	col/f1/test/cube_damage.c	1
 defaultsizes	col/f1/test/set_damage.c	1
 defaultsizes	col/f1/test/unit_damage.c	1
 defaultsizes	col/f1/track/dv.c	2
-defaultsizes	col/f1/verify.c	3
+defaultsizes	col/f1/verify.c	1
 defaultsizes	col/f1/wbuf/batches.c	4
 defaultsizes	col/f1/wbuf/lookup.c	1
 defaultsizes	col/f1/wbuf/ref.c	2
@@ -63,7 +63,7 @@ huge	bm25/wbind.c	2
 huge	bm25/wread.c	4
 huge	col/keystore/run.c	1
 huge	col/f1/amscan/ordered.c	1
-huge	col/f1/batch/batch.c	23
+huge	col/f1/batch/batch.c	17
 huge	col/f1/maint/fold.c	2
 huge	col/f1/order/order.c	1
 huge	col/f1/scan/ggroups.c	1
