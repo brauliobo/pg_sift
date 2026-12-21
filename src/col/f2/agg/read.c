@@ -206,7 +206,7 @@ view_of(const SiftColDef *d, const SiftGranuleView *v, int c, int n)
 	sift_granule_tags(v, c, tg);
 	cv.isnull = nl;
 	cv.tag = tg;
-	if (d->type == SIFT_COLT_NUMERIC)
+	if (d->type == SIFT_COLT_NUMERIC || d->path[0] != '\0')
 		sift_f2_decode_payloads(v, c, &cv);
 	return cv;
 }
