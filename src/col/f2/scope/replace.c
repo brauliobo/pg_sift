@@ -146,7 +146,10 @@ replace_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMemTracker *mt, uint64
 	const SiftColDeltaGranMap *gm;
 	const SiftF2ScopeCfg *sc = p->sc;
 	const uint8 want_extra = sc->nrings > 1 ? (uint8) ((1U << (sc->nrings - 1)) - 1) : 0;
-	const SiftScopeReadMask *mask = p->meta != NULL && (p->nfkeys > 0 || !p->added_span.all) ? sift_f2s_keys_mask(p, &p->added_span) : NULL;
+	const bool time_dirty = tail->has_col_delta && sc->time_leaf >= 0 &&
+		((sift_f2_rel(p->rel)->spec.time_cols[0] - 1 == sc->time_leaf && (tail->col_delta.flags & SIFT_CDLA_DIRTY_TIME0)) ||
+		 (sift_f2_rel(p->rel)->spec.time_cols[1] - 1 == sc->time_leaf && (tail->col_delta.flags & SIFT_CDLA_DIRTY_TIME1)));
+	const SiftScopeReadMask *mask = !time_dirty && p->meta != NULL && (p->nfkeys > 0 || !p->added_span.all) ? sift_f2s_keys_mask(p, &p->added_span) : NULL;
 	MemoryContext owner = GetMemoryChunkContext(p);
 	bool	   *want;
 
