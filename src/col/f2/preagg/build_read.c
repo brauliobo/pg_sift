@@ -79,6 +79,10 @@ leaf_has_cd_patch(const SiftF2Store *store, const SiftColDeltaGranMap *gm, int l
 		if (attnum > 0 && (gm->attnum_bloom & sift_cd_att_bit(attnum)) != 0)
 			return true;
 	}
+	/* GROUP_REPLACE patches are keyed under the owning attribute's first leaf. */
+	attnum = sift_f2_delta_attnum(store, store->att_first[store->leaf_attno[leaf]]);
+	if (attnum > 0 && (gm->attnum_bloom & sift_cd_att_bit(attnum)) != 0)
+		return true;
 	return false;
 }
 
