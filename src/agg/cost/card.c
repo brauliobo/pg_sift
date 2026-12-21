@@ -507,8 +507,11 @@ static bool
 or_clause_kept(const BoolExpr *or_expr, Index relid, const IndexOptInfo *ix, const SiftCardStatsView *view, bool *out_kept)
 {
 	const uint32 ns = view->n_sample;
-	bool	   *arm_kept = palloc(ns * sizeof(bool));
+	bool	   *arm_kept;
 
+	if (or_expr->args == NIL)
+		return false;
+	arm_kept = palloc(ns * sizeof(bool));
 	memset(out_kept, 0, ns * sizeof(bool));
 	foreach_ptr(Node, arm, or_expr->args)
 	{
