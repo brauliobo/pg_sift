@@ -27,6 +27,7 @@
 #include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/v2_soa.h"
 #include "col/f2/pred/pred.h"
+#include "col/f2/scope/route.h"
 #include "core/steps.h"
 
 static bool
@@ -896,6 +897,10 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	TwoPreaggCtx *ctx = arg;
 
 	if (!sift_agg_group_takes_cells(ctx->outer_group) || !two_preagg_pair_gran_ok(ctx, o))
+		return false;
+	if (ctx->u->ps.router != NULL &&
+		!(o->gd != NULL ? sift_scope_router_wants(ctx->u->ps.router, o->desc->part_gen, o->g)
+						: sift_scope_router_wants_part(ctx->u->ps.router, o->desc->part_gen)))
 		return false;
 	if (ctx->stored == NIL && !(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) && sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
 	{
