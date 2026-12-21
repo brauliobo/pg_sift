@@ -205,7 +205,7 @@ plan_base_impact(Relation base, Relation index, const SiftDerivedLedger *ledger,
 							out->dirty_parts++;
 							out->dirty_granules += dg;
 							out->dirty_rows += sift_derived_dirty_rows(pd.ndead, affected_rows,
-																	   plan->tails[i].has_col_delta);
+																	   pd.ndead == 0 && plan->tails[i].has_col_delta);
 							out->est_rewrite_bytes += (pd.nbytes * dg + ng - 1) / ng;
 						}
 				}
