@@ -154,3 +154,6 @@ BEGIN
         RAISE NOTICE '[compact_draft_lineage_filter:%] PASS (% rows)', q_name, (SELECT count(*) FROM _sft);
     END LOOP;
 END $$;
+
+DROP TABLE facts;
+DROP EXTENSION pg_sift;

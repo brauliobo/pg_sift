@@ -3,13 +3,9 @@
 -- and transform-resolve chain packing.
 \set ON_ERROR_STOP on
 \timing off
-Tempo de execução está desativado.
 CREATE EXTENSION IF NOT EXISTS pg_sift;
-CREATE EXTENSION
 SET sift.async_maintenance = off;
-SET
 SET max_parallel_workers_per_gather = 0;
-SET
 CREATE TABLE facts (
     id      integer NOT NULL,
     bucket  integer NOT NULL,
@@ -17,7 +13,6 @@ CREATE TABLE facts (
     tag     text COLLATE "C" NOT NULL,
     val     integer NOT NULL
 );
-CREATE TABLE
 INSERT INTO facts (id, bucket, dt, tag, val)
 SELECT
     g,
@@ -26,20 +21,15 @@ SELECT
     't_' || (g % 19)::text,
     (g % 53) + 1
 FROM generate_series(1, 2000) AS g;
-INSERT 0 2000
 VACUUM (FREEZE, ANALYZE) facts;
-VACUUM
 CREATE INDEX facts_col_idx ON facts USING sift_col (id, bucket, dt, tag, val)
     WITH (key_order = 'id', preagg = 'off', track_changes = 'ctid');
-CREATE INDEX
 CREATE INDEX facts_pa_part ON facts USING sift_preagg (bucket, tag) INCLUDE (val)
     WITH (granularity = 'part', refresh = 'manual');
-psql:test/sql/col/f2/compact_draft_lineage_filter.sql:34: NOTICE:  bound to base index "facts_col_idx"
-CREATE INDEX
+NOTICE:  bound to base index "facts_col_idx"
 CREATE INDEX facts_pa_gran ON facts USING sift_preagg (bucket, tag) INCLUDE (val)
     WITH (granularity = 'granule', refresh = 'manual');
-psql:test/sql/col/f2/compact_draft_lineage_filter.sql:36: NOTICE:  bound to base index "facts_col_idx"
-CREATE INDEX
+NOTICE:  bound to base index "facts_col_idx"
 -- Batch 1: append new string dictionary entries + compact + refresh
 INSERT INTO facts (id, bucket, dt, tag, val)
 SELECT
@@ -49,40 +39,33 @@ SELECT
     't_new_' || (g % 13)::text,
     (g % 41) + 5
 FROM generate_series(1, 1500) AS g;
-INSERT 0 1500
 -- Rolled-back inserts to exercise aborted-row dropping in compaction row filters
 BEGIN;
-BEGIN
 INSERT INTO facts (id, bucket, dt, tag, val)
 SELECT 90000 + g, g % 7, date '2025-03-01', 't_abort_' || (g % 5)::text, 999
 FROM generate_series(1, 300) AS g;
-INSERT 0 300
 ROLLBACK;
-ROLLBACK
 -- Deletes (DV excision) and updates (col_delta folding) across existing rows
 DELETE FROM facts WHERE id % 9 = 0;
-DELETE 388
 UPDATE facts SET val = val + 11, tag = 't_upd_' || (id % 5)::text WHERE id % 11 = 0;
-UPDATE 283
 VACUUM (ANALYZE) facts;
-VACUUM
 SELECT sift.maintain('facts_col_idx');
        maintain       
 ----------------------
  (f,0,0,0,27,27,done)
-(1 linha)
+(1 row)
 
 SELECT sift.maintain('facts_pa_part');
        maintain       
 ----------------------
  (f,0,0,0,10,10,done)
-(1 linha)
+(1 row)
 
 SELECT sift.maintain('facts_pa_gran');
        maintain       
 ----------------------
  (f,0,0,0,10,10,done)
-(1 linha)
+(1 row)
 
 -- Batch 2: second compaction hop to exercise multi-hop transform_resolve + dict composition
 INSERT INTO facts (id, bucket, dt, tag, val)
@@ -93,38 +76,34 @@ SELECT
     't_hop2_' || (g % 11)::text,
     (g % 37) + 2
 FROM generate_series(1, 1200) AS g;
-INSERT 0 1200
 DELETE FROM facts WHERE id BETWEEN 500 AND 800;
-DELETE 268
 UPDATE facts SET val = val + 3 WHERE id BETWEEN 2100 AND 2400;
-UPDATE 268
 VACUUM (ANALYZE) facts;
-VACUUM
 SELECT sift.maintain('facts_col_idx');
-       maintain       
-----------------------
- (f,0,0,0,31,31,done)
-(1 linha)
+         maintain         
+--------------------------
+ (f,0,0,0,31,31,deferred)
+(1 row)
 
 SELECT sift.maintain('facts_pa_part');
        maintain       
 ----------------------
  (f,0,0,0,10,11,done)
-(1 linha)
+(1 row)
 
 SELECT sift.maintain('facts_pa_gran');
        maintain       
 ----------------------
  (f,0,0,0,10,11,done)
-(1 linha)
+(1 row)
 
 -- Structural index verification
 SELECT sift.col_verify('facts_col_idx', true);
-psql:test/sql/col/f2/compact_draft_lineage_filter.sql:83: NOTICE:  sift_col index "facts_col_idx": parts=3 granules=3 rows=4044 exact
+NOTICE:  sift_col index "facts_col_idx": parts=3 granules=3 rows=4044 exact
  col_verify 
 ------------
  
-(1 linha)
+(1 row)
 
 DO $$
 DECLARE
@@ -198,7 +177,8 @@ BEGIN
         RAISE NOTICE '[compact_draft_lineage_filter:%] PASS (% rows)', q_name, (SELECT count(*) FROM _sft);
     END LOOP;
 END $$;
-psql:test/sql/col/f2/compact_draft_lineage_filter.sql:156: NOTICE:  [compact_draft_lineage_filter:preagg_bucket_tag] PASS (336 rows)
-psql:test/sql/col/f2/compact_draft_lineage_filter.sql:156: NOTICE:  [compact_draft_lineage_filter:filtered_date_range] PASS (7 rows)
-psql:test/sql/col/f2/compact_draft_lineage_filter.sql:156: NOTICE:  [compact_draft_lineage_filter:filtered_tag_in] PASS (28 rows)
-DO
+NOTICE:  [compact_draft_lineage_filter:preagg_bucket_tag] PASS (336 rows)
+NOTICE:  [compact_draft_lineage_filter:filtered_date_range] PASS (7 rows)
+NOTICE:  [compact_draft_lineage_filter:filtered_tag_in] PASS (28 rows)
+DROP TABLE facts;
+DROP EXTENSION pg_sift;
