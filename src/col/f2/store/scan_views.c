@@ -8,6 +8,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "col/f2/col_delta/idx.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/store/scan_int.h"
 #include "col/f2/store/schema.h"
@@ -328,6 +329,20 @@ sift_store_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const
 	pfree(want);
 }
 
+static void
+patch_loaded_elems(SiftStorePart *p)
+{
+	if (p->r->gb->patch_arg != NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(p->r->gcx);
+
+		sift_cdi_patch_granule((const SiftColDeltaGranMap *) p->r->gb->patch_arg,
+							   p->s->store->ncols, p->s->store->spec.parent,
+							   p->r->views, NULL, (int) p->r->gb->nrows, p->r->gcx);
+		MemoryContextSwitchTo(old);
+	}
+}
+
 void
 sift_store_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems)
 {
@@ -346,6 +361,7 @@ sift_store_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nel
 	}
 	old = MemoryContextSwitchTo(p->r->gcx);
 	sift_f2_decode_elem_view(&s->store->schema->cols[leaf], &p->r->gb->view, phys, elems, nelems, &p->r->views[leaf]);
+	patch_loaded_elems(p);
 	MemoryContextSwitchTo(old);
 }
 
@@ -438,6 +454,7 @@ sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mas
 		else
 			p->r->views[leaf] = decoded_view(p, leaf, phys, s->store->kinds[leaf], mask, rows, nrows);
 	}
+	patch_loaded_elems(p);
 }
 
 static bool *
