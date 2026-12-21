@@ -9,13 +9,13 @@ SET LOCAL max_parallel_workers_per_gather = 0;
 SET LOCAL max_parallel_maintenance_workers = 0;
 SET LOCAL jit = off;
 SET LOCAL sift.async_maintenance = off;
-CREATE TEMP TABLE pulses(seq int PRIMARY KEY, port int, board int, bank int, amps int, signs jsonb);
+CREATE TEMP TABLE pulses(seq int PRIMARY KEY, port int, grp int, bank int, amps int, signs jsonb);
 INSERT INTO pulses
 SELECT i, i % 8192, CASE WHEN i <> 65000 THEN (i % 8192) / 256 END, i % 32, hashint4(i),
        jsonb_build_object('v1', i % 31, 'v2', i % 23)
 -- 65,536 rows span 16 granules ordered by port so pre-vacuum heap visibility reduction (65,536 -> 2,049) is measurable.
 FROM generate_series(0, 65535) i;
-CREATE INDEX pulse_col ON pulses USING sift_col(seq, port, board, bank, amps, signs)
+CREATE INDEX pulse_col ON pulses USING sift_col(seq, port, grp, bank, amps, signs)
 WITH (key_order = 'port', paths = 'signs.* float8', preagg = 'off');
 ANALYZE pulses;
 CREATE TEMP TABLE work(label text, mode text, raw int, checked int, n int, PRIMARY KEY(label, mode));
@@ -32,12 +32,12 @@ DECLARE
     base text := 'SELECT k, count(*) AS n, count(DISTINCT seq) AS h FROM pulses CROSS JOIN LATERAL jsonb_each(signs) e(k, v) WHERE %s GROUP BY 1';
 BEGIN
     FOR t IN SELECT * FROM (VALUES
-      ('single',       'board = 0',               'board IS NULL', true),
-      ('reversed',     'board IS NULL',           'board = 0',     true),
-      ('list',         'board IN (0, 1, 1, NULL)','board IS NULL', true),
-      ('duplicate',    'board IN (0, 0, 1, 1)',   'board IS NULL', true),
-      ('all_null_arr', 'board IN (NULL, NULL) OR board = 0', 'board IS NULL', false),
-      ('mixed',        'board = 0 OR bank = 7',   'board IS NULL', false)
+      ('single',       'grp = 0',               'grp IS NULL', true),
+      ('reversed',     'grp IS NULL',           'grp = 0',     true),
+      ('list',         'grp IN (0, 1, 1, NULL)','grp IS NULL', true),
+      ('duplicate',    'grp IN (0, 0, 1, 1)',   'grp IS NULL', true),
+      ('all_null_arr', 'grp IN (NULL, NULL) OR grp = 0', 'grp IS NULL', false),
+      ('mixed',        'grp = 0 OR bank = 7',   'grp IS NULL', false)
     ) v(name, left_term, right_term, has_ctrl) LOOP
       FOREACH m IN ARRAY ARRAY['native', 'original', 'control'] LOOP
         CONTINUE WHEN m = 'control' AND NOT t.has_ctrl;
@@ -83,7 +83,7 @@ BEGIN
               set_config('sift.enable_scan', cfg, true),
               set_config('sift.enable_col_scan', cfg, true);
       BEGIN
-        EXECUTE format(base, 'board = 0 OR board IS NULL OR 1 / (seq - 4096) = 2');
+        EXECUTE format(base, 'grp = 0 OR grp IS NULL OR 1 / (seq - 4096) = 2');
         RAISE EXCEPTION 'Expected division by zero with %', cfg;
       EXCEPTION WHEN division_by_zero THEN NULL;
       END;
@@ -121,7 +121,7 @@ WHERE a.mode = 'original' AND b.mode = 'control' AND a.checked > 2 * b.checked +
 DELETE FROM pulses WHERE seq IN (0, 65000);
 SELECT k, count(*) AS n, count(DISTINCT seq) AS h
 FROM pulses CROSS JOIN LATERAL jsonb_each(signs) e(k, v)
-WHERE board = 0 OR (board IS NULL)
+WHERE grp = 0 OR (grp IS NULL)
 GROUP BY 1
 ORDER BY 1;
  k  |  n   |  h   

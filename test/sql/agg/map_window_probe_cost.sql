@@ -162,11 +162,11 @@ BEGIN
   FOR t IN SELECT * FROM (VALUES
     ('group_cal',  1, false, 'pairs', false),
     ('group_roll', 1, true,  'pairs', false),
-    ('board_cal',  2, false, 'join',  true),
-    ('board_roll', 2, true,  'join',  true),
-    ('board_ids',  2, false, 'ids',   true)
+    ('cal_arm',  2, false, 'join',  true),
+    ('roll_arm', 2, true,  'join',  true),
+    ('id_arm',  2, false, 'ids',   true)
   ) AS cases(tag, grp, shifted, kind, fenced)
-  WHERE stage = '' OR tag IN ('group_cal', 'group_roll') OR (stage = 'raw_' AND tag = 'board_roll') LOOP
+  WHERE stage = '' OR tag IN ('group_cal', 'group_roll') OR (stage = 'raw_' AND tag = 'roll_arm') LOOP
     IF t.kind = 'pairs' THEN
       members := 'SELECT unit_id FROM group_members WHERE group_id=' || t.grp;
     ELSIF t.kind = 'ids' THEN
@@ -228,10 +228,10 @@ BEGIN
       stored = 8 AND raw = 0 AND misses = 0 AND touches < pg_touches
     FROM samples WHERE tag LIKE 'compact_%'
     UNION ALL
-    SELECT tag, 'board cost',
-      probes = 24 AND ((tag IN ('board_cal', 'board_ids') AND misses = 1) OR (tag NOT IN ('board_cal', 'board_ids') AND misses = 0)) AND touches <= 2 * pg_touches AND
+    SELECT tag, 'grp cost',
+      probes = 24 AND ((tag IN ('cal_arm', 'id_arm') AND misses = 1) OR (tag NOT IN ('cal_arm', 'id_arm') AND misses = 0)) AND touches <= 2 * pg_touches AND
       (native_path OR (route IS NOT NULL AND kept = 5 AND total = 17 AND raw + stored <= 5))
-    FROM samples WHERE tag IN ('board_cal', 'board_roll', 'board_ids', 'raw_board_roll')
+    FROM samples WHERE tag IN ('cal_arm', 'roll_arm', 'id_arm', 'raw_board_roll')
   )
   SELECT string_agg(tag || ' (' || issue || ')', ', ' ORDER BY tag) INTO failures
   FROM checks WHERE ok IS NOT TRUE;
@@ -240,7 +240,7 @@ BEGIN
   END IF;
   IF current_setting('server_version_num')::int >= 180000 AND EXISTS (
     SELECT FROM samples
-    WHERE (tag IN ('compact_group_cal', 'group_cal', 'group_roll', 'board_cal', 'board_roll', 'board_ids') AND refused <= 0)
+    WHERE (tag IN ('compact_group_cal', 'group_cal', 'group_roll', 'cal_arm', 'roll_arm', 'id_arm') AND refused <= 0)
        OR (tag IN ('compact_group_roll', 'raw_group_cal', 'raw_group_roll', 'raw_board_roll') AND refused <> 0)
   ) THEN
     RAISE EXCEPTION 'Unexpected planner refusal flags';

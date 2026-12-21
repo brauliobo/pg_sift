@@ -6,10 +6,10 @@ SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET jit = off;
 SET sift.async_maintenance = off;
-CREATE TEMP TABLE pulses(seq int PRIMARY KEY, port int, board int, lane int, volts jsonb);
-CREATE TEMP TABLE taps(board int, lane int);
-CREATE TEMP TABLE buses(board int, lane int);
-CREATE TEMP TABLE hubs(board int, lane int);
+CREATE TEMP TABLE pulses(seq int PRIMARY KEY, port int, grp int, lane int, volts jsonb);
+CREATE TEMP TABLE taps(grp int, lane int);
+CREATE TEMP TABLE buses(grp int, lane int);
+CREATE TEMP TABLE hubs(grp int, lane int);
 INSERT INTO pulses
 SELECT i, i%8192, (i%8192)/256, i%32, jsonb_build_object('a', i%17, 'b', i%13, 'c', i%7)
 FROM generate_series(0,65535) i; -- 65536 rows span 8 default 8192-row granules so multi-column tuple intersection proves zone pruning skips non-matching granules.
@@ -19,7 +19,7 @@ INSERT INTO buses SELECT i,(i+1)%32 FROM generate_series(0,31) i;
 INSERT INTO buses VALUES (0,1),(NULL,1),(2,NULL);
 INSERT INTO hubs TABLE buses;
 INSERT INTO hubs VALUES (0,0),(0,0),(1,1);
-CREATE INDEX pulse_col ON pulses USING sift_col(seq,port,board,lane,volts)
+CREATE INDEX pulse_col ON pulses USING sift_col(seq,port,grp,lane,volts)
 WITH (key_order = 'port', paths = 'volts.* float8', preagg = 'off');
 VACUUM (FREEZE, ANALYZE) pulses, taps, buses, hubs;
 CREATE TEMP TABLE work (
@@ -43,16 +43,16 @@ BEGIN
         FOREACH kind IN ARRAY ARRAY['semi','inner','left'] LOOP
             FOREACH folded IN ARRAY ARRAY[false,true] LOOP
                 inputs := CASE WHEN folded THEN format(
-                    'WITH linked AS MATERIALIZED (SELECT t.board,t.lane FROM taps t %s JOIN %I b USING(board,lane))',
+                    'WITH linked AS MATERIALIZED (SELECT t.grp,t.lane FROM taps t %s JOIN %I b USING(grp,lane))',
                     CASE WHEN kind = 'left' THEN 'LEFT' ELSE 'INNER' END, bank) ELSE '' END;
                 joins := CASE WHEN kind = 'semi' THEN ''
-                              WHEN folded THEN 'JOIN linked USING(board,lane)'
-                              ELSE format('JOIN taps t USING(board,lane) %s JOIN %I b USING(board,lane)',
+                              WHEN folded THEN 'JOIN linked USING(grp,lane)'
+                              ELSE format('JOIN taps t USING(grp,lane) %s JOIN %I b USING(grp,lane)',
                                    CASE WHEN kind = 'left' THEN 'LEFT' ELSE 'INNER' END, bank) END;
                 cond := CASE WHEN kind <> 'semi' THEN ''
-                             WHEN folded THEN 'WHERE (p.board,p.lane) IN (SELECT board,lane FROM linked)'
-                             ELSE format('WHERE (p.board,p.lane) IN (SELECT board,lane FROM taps)
-                                          AND (p.board,p.lane) IN (SELECT board,lane FROM %I)', bank) END;
+                             WHEN folded THEN 'WHERE (p.grp,p.lane) IN (SELECT grp,lane FROM linked)'
+                             ELSE format('WHERE (p.grp,p.lane) IN (SELECT grp,lane FROM taps)
+                                          AND (p.grp,p.lane) IN (SELECT grp,lane FROM %I)', bank) END;
                 q := format($q$
                     %s SELECT k, count(*) AS hits, count(DISTINCT seq) AS distinct_hits,
                               sum((v#>>'{}')::float8) AS energy
@@ -105,7 +105,7 @@ BEGIN
         RAISE EXCEPTION 'Use common key tuples to bound fact work before expansion';
     END IF;
 END $$;
--- Permuted join key order (lane, board) vs (board, lane) still intersects and bounds fact work.
+-- Permuted join key order (lane, grp) vs (grp, lane) still intersects and bounds fact work.
 DO $$
 DECLARE
     j jsonb;
@@ -116,8 +116,8 @@ BEGIN
         EXPLAIN (ANALYZE, VERBOSE, FORMAT JSON, TIMING OFF)
         SELECT k, count(*) AS hits, count(DISTINCT seq) AS distinct_hits
         FROM pulses p
-        JOIN taps t ON p.lane = t.lane AND p.board = t.board
-        JOIN hubs h ON p.board = h.board AND p.lane = h.lane
+        JOIN taps t ON p.lane = t.lane AND p.grp = t.grp
+        JOIN hubs h ON p.grp = h.grp AND p.lane = h.lane
         CROSS JOIN LATERAL jsonb_each(volts) j(k,v)
         GROUP BY 1
     $q$ INTO j;

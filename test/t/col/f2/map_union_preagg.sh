@@ -42,11 +42,11 @@ INSERT INTO dim_pairs SELECT i, 1 FROM generate_series(1, 60) i;
 INSERT INTO dim_pairs SELECT 61 + 3 * (i - 1), 2 FROM generate_series(1, 60) i;
 
 CREATE TABLE dim_lookup (
-	board_id int NOT NULL,
+	g1 int NOT NULL,
 	metric_key text NOT NULL,
 	group_label text NOT NULL,
 	sub_label text,
-	PRIMARY KEY (board_id, metric_key)
+	PRIMARY KEY (g1, metric_key)
 );
 -- Intentionally leave 'k_unmatched' absent from dim_lookup to test unmatched LEFT JOIN rows
 INSERT INTO dim_lookup VALUES
@@ -59,7 +59,7 @@ CREATE TABLE facts (
 	row_id int PRIMARY KEY,
 	entity_id int NOT NULL,
 	obs_day date NOT NULL,
-	board_id int NOT NULL,
+	g1 int NOT NULL,
 	metrics jsonb NOT NULL,
 	archived_at timestamp
 );
@@ -78,16 +78,16 @@ SELECT i,
        CASE WHEN i % 41 = 0 THEN TIMESTAMP '2025-01-01 00:00:00' END
 FROM generate_series(0, 32767) i;
 
-CREATE INDEX facts_col ON facts USING sift_col (row_id, entity_id, obs_day, board_id, metrics, archived_at)
+CREATE INDEX facts_col ON facts USING sift_col (row_id, entity_id, obs_day, g1, metrics, archived_at)
 WITH (key_order = 'obs_day, entity_id', paths = 'metrics.* float8', preagg = 'off', track_changes = 'row_id');
 
-CREATE INDEX facts_map_preagg_day ON facts USING sift_preagg (entity_id, obs_day, board_id)
+CREATE INDEX facts_map_preagg_day ON facts USING sift_preagg (entity_id, obs_day, g1)
 WITH (base = 'facts_col', unnest = 'metrics.*',
       measures = 'avg(value), count(distinct row_id), count(distinct entity_id), buckets(value, 4, 12), per_fact',
       granularity = 'granule')
 WHERE archived_at IS NULL;
 
-CREATE INDEX facts_map_preagg_month ON facts USING sift_preagg (entity_id, date_trunc('month', obs_day::timestamp), board_id)
+CREATE INDEX facts_map_preagg_month ON facts USING sift_preagg (entity_id, date_trunc('month', obs_day::timestamp), g1)
 WITH (base = 'facts_col', unnest = 'metrics.*',
       measures = 'avg(value), count(distinct row_id), count(distinct entity_id), buckets(value, 4, 12), per_fact',
       granularity = 'granule')
@@ -139,7 +139,7 @@ WITH q AS (
 		FROM dim_entities e
 		WHERE e.entity_id IN (SELECT entity_id FROM dim_pairs WHERE cohort_id = 1)
 	), joined AS NOT MATERIALIZED (
-		SELECT f.row_id, f.entity_id, f.board_id, f.metrics,
+		SELECT f.row_id, f.entity_id, f.g1, f.metrics,
 		       CASE WHEN se.region_code IN (SELECT region_code FROM dim_regions WHERE region_group <> 'east')
 		            THEN se.region_code ELSE 'other' END AS reg_bucket
 		FROM facts f
@@ -152,7 +152,7 @@ WITH q AS (
 		       (e.value #>> '{}')::float8 AS v
 		FROM joined j
 		CROSS JOIN LATERAL jsonb_each(j.metrics) e
-		LEFT JOIN dim_lookup l ON l.board_id = j.board_id AND l.metric_key = e.key
+		LEFT JOIN dim_lookup l ON l.g1 = j.g1 AND l.metric_key = e.key
 	)
 	SELECT reg_bucket, grp_lbl, sub_lbl,
 	       round(avg(v)::numeric, 6) AS avg_v,
@@ -196,7 +196,7 @@ WITH q AS (
 	       count(DISTINCT f.entity_id) AS n_ent
 	FROM facts f
 	CROSS JOIN LATERAL jsonb_each(f.metrics) e
-	LEFT JOIN dim_lookup l ON l.board_id = f.board_id AND l.metric_key = e.key
+	LEFT JOIN dim_lookup l ON l.g1 = f.g1 AND l.metric_key = e.key
 	WHERE f.archived_at IS NULL AND f.obs_day BETWEEN DATE '2024-01-01' AND DATE '2024-01-31'
 	GROUP BY 1, 2
 	UNION ALL
@@ -206,7 +206,7 @@ WITH q AS (
 	       count(DISTINCT f.entity_id) AS n_ent
 	FROM facts f
 	CROSS JOIN LATERAL jsonb_each(f.metrics) e
-	LEFT JOIN dim_lookup l ON l.board_id = f.board_id AND l.metric_key = e.key
+	LEFT JOIN dim_lookup l ON l.g1 = f.g1 AND l.metric_key = e.key
 	WHERE f.archived_at IS NULL AND f.obs_day BETWEEN DATE '2024-03-01' AND DATE '2024-03-31'
 	GROUP BY 1, 2
 	$q$ AS txt
@@ -238,7 +238,7 @@ WITH q AS (
 	       count(*) FILTER (WHERE (e.value #>> '{}')::float8 >= 12) AS hi_cnt
 	FROM facts f
 	CROSS JOIN LATERAL jsonb_each(f.metrics) e
-	LEFT JOIN dim_lookup l ON l.board_id = f.board_id AND l.metric_key = e.key
+	LEFT JOIN dim_lookup l ON l.g1 = f.g1 AND l.metric_key = e.key
 	WHERE f.archived_at IS NULL AND f.obs_day BETWEEN DATE '2024-01-15' AND DATE '2024-03-10'
 	GROUP BY 1, 2
 	UNION ALL
@@ -248,7 +248,7 @@ WITH q AS (
 	       count(*) FILTER (WHERE (e.value #>> '{}')::float8 >= 12) AS hi_cnt
 	FROM facts f
 	CROSS JOIN LATERAL jsonb_each(f.metrics) e
-	LEFT JOIN dim_lookup l ON l.board_id = f.board_id AND l.metric_key = e.key
+	LEFT JOIN dim_lookup l ON l.g1 = f.g1 AND l.metric_key = e.key
 	WHERE f.archived_at IS NULL AND f.obs_day BETWEEN DATE '2024-02-15' AND DATE '2024-04-10'
 	GROUP BY 1, 2
 	$q$ AS txt
@@ -278,13 +278,13 @@ WITH q AS (
 		FROM dim_entities e
 		WHERE e.entity_id IN (SELECT entity_id FROM dim_pairs WHERE cohort_id = 1)
 	), trace AS NOT MATERIALIZED (
-		SELECT f.row_id, f.entity_id, f.board_id, f.metrics, 0 AS run,
+		SELECT f.row_id, f.entity_id, f.g1, f.metrics, 0 AS run,
 		       CASE WHEN se.region_code IN (SELECT region_code FROM dim_regions WHERE region_group = 'north')
 		            THEN jsonb_build_object('reg', se.region_code) END AS tag
 		FROM facts f JOIN selected_entities se ON se.entity_id = f.entity_id
 		WHERE f.archived_at IS NULL AND f.obs_day BETWEEN DATE '2024-01-10' AND DATE '2024-02-05'
 		UNION ALL
-		SELECT f.row_id, f.entity_id, f.board_id, f.metrics, 1 AS run,
+		SELECT f.row_id, f.entity_id, f.g1, f.metrics, 1 AS run,
 		       CASE WHEN se.region_code IN (SELECT region_code FROM dim_regions WHERE region_group = 'north')
 		            THEN jsonb_build_object('reg', se.region_code) END AS tag
 		FROM facts f JOIN selected_entities se ON se.entity_id = f.entity_id
@@ -296,7 +296,7 @@ WITH q AS (
 		       (e.value #>> '{}')::float8 AS v
 		FROM trace t
 		CROSS JOIN LATERAL jsonb_each(t.metrics) e
-		LEFT JOIN dim_lookup l ON l.board_id = t.board_id AND l.metric_key = e.key
+		LEFT JOIN dim_lookup l ON l.g1 = t.g1 AND l.metric_key = e.key
 	)
 	SELECT run, tag, grp_lbl, sub_lbl,
 	       round(avg(v)::numeric, 6) AS avg_v,
@@ -338,7 +338,7 @@ WITH q AS (
 	       count(DISTINCT f.row_id) AS n_rows
 	FROM facts f
 	CROSS JOIN LATERAL jsonb_each(f.metrics) e
-	LEFT JOIN dim_lookup l ON l.board_id = f.board_id AND l.metric_key = e.key
+	LEFT JOIN dim_lookup l ON l.g1 = f.g1 AND l.metric_key = e.key
 	WHERE f.archived_at IS NULL AND f.obs_day BETWEEN DATE '2024-01-15' AND DATE '2024-03-15'
 	GROUP BY 1
 	$q$ AS txt
@@ -370,7 +370,7 @@ SELECT public.check_parity($q$
 	       count(DISTINCT f.row_id) AS n_rows
 	FROM facts f
 	CROSS JOIN LATERAL jsonb_each(f.metrics) e
-	LEFT JOIN dim_lookup l ON l.board_id = f.board_id AND l.metric_key = e.key
+	LEFT JOIN dim_lookup l ON l.g1 = f.g1 AND l.metric_key = e.key
 	WHERE f.archived_at IS NULL AND f.obs_day BETWEEN DATE '2024-01-01' AND DATE '2024-02-29'
 	GROUP BY 1, 2
 	UNION ALL
@@ -379,7 +379,7 @@ SELECT public.check_parity($q$
 	       count(DISTINCT f.row_id) AS n_rows
 	FROM facts f
 	CROSS JOIN LATERAL jsonb_each(f.metrics) e
-	LEFT JOIN dim_lookup l ON l.board_id = f.board_id AND l.metric_key = e.key
+	LEFT JOIN dim_lookup l ON l.g1 = f.g1 AND l.metric_key = e.key
 	WHERE f.archived_at IS NULL AND f.obs_day BETWEEN DATE '2024-02-01' AND DATE '2024-03-31'
 	GROUP BY 1, 2
 $q$);

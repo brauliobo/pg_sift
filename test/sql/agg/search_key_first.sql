@@ -7,7 +7,7 @@ SET max_parallel_workers_per_gather = 0;
 CREATE TABLE ev (id int PRIMARY KEY, parent_id int NOT NULL, ts date NOT NULL, kind text NOT NULL, amount float8 NOT NULL, deleted_at timestamptz, memo text NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO ev SELECT i, 1 + (i::bigint * 7919) % 5000, date '2024-01-01' + (hashint4(i) & 1023) % 730, 'cat_' || chr(97 + i % 4), 1 + (i % 17) + 0.25 * (i % 4),
 	CASE WHEN i % 37 = 0 THEN now() END,
-	(ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'board', 'socket', 'fuse'])[1 + i % 8] || ' ' || (ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'board', 'socket', 'fuse'])[1 + (i * 3 + 1) % 8]
+	(ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'relay', 'socket', 'fuse'])[1 + i % 8] || ' ' || (ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'relay', 'socket', 'fuse'])[1 + (i * 3 + 1) % 8]
 	|| ' ' || (ARRAY['relay', 'cord', 'clamp', 'bolt', 'valve'])[1 + (i * 7) % 5]
 	FROM generate_series(1, 100000) i;
 CREATE INDEX ev_parent ON ev (parent_id, ts, deleted_at);

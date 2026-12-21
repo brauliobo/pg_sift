@@ -9,7 +9,7 @@ CREATE EXTENSION pg_sift;
 
 CREATE TEMP TABLE pulses (
     seq int PRIMARY KEY,
-    board int,
+    grp int,
     bank int,
     amps int,
     signs jsonb
@@ -27,7 +27,7 @@ VACUUM (FREEZE, ANALYZE) pulses;
 
 CREATE TEMP TABLE null_pulses (
     seq int PRIMARY KEY,
-    board int,
+    grp int,
     bank int,
     amps int,
     signs jsonb
@@ -51,18 +51,18 @@ SET LOCAL sift.async_maintenance = off;
 SET LOCAL work_mem = '32MB';
 SET LOCAL jit = off;
 
-CREATE INDEX pulse_col ON pulses USING sift_col (seq, board, bank, amps, signs)
-    WITH (key_order = 'board', paths = 'signs.* float8', preagg = 'off');
-CREATE INDEX pulse_agg ON pulses USING sift_preagg (board, bank) INCLUDE (amps)
+CREATE INDEX pulse_col ON pulses USING sift_col (seq, grp, bank, amps, signs)
+    WITH (key_order = 'relay', paths = 'signs.* float8', preagg = 'off');
+CREATE INDEX pulse_agg ON pulses USING sift_preagg (grp, bank) INCLUDE (amps)
     WITH (base = 'pulse_col', measures = 'sum(amps),count(*)', granularity = 'granule');
-CREATE INDEX pulse_map ON pulses USING sift_preagg (board, bank)
+CREATE INDEX pulse_map ON pulses USING sift_preagg (grp, bank)
     WITH (base = 'pulse_col', unnest = 'signs.*', measures = 'sum(value),count(*)', granularity = 'granule');
 
-CREATE INDEX null_pulse_col ON null_pulses USING sift_col (seq, board, bank, amps, signs)
-    WITH (key_order = 'board', paths = 'signs.* float8', preagg = 'off');
-CREATE INDEX null_pulse_agg ON null_pulses USING sift_preagg (board, bank) INCLUDE (amps)
+CREATE INDEX null_pulse_col ON null_pulses USING sift_col (seq, grp, bank, amps, signs)
+    WITH (key_order = 'relay', paths = 'signs.* float8', preagg = 'off');
+CREATE INDEX null_pulse_agg ON null_pulses USING sift_preagg (grp, bank) INCLUDE (amps)
     WITH (base = 'null_pulse_col', measures = 'sum(amps),count(*)', granularity = 'granule');
-CREATE INDEX null_pulse_map ON null_pulses USING sift_preagg (board, bank)
+CREATE INDEX null_pulse_map ON null_pulses USING sift_preagg (grp, bank)
     WITH (base = 'null_pulse_col', unnest = 'signs.*', measures = 'sum(value),count(*)', granularity = 'granule');
 
 CREATE TEMP TABLE results (
@@ -131,13 +131,13 @@ BEGIN
     FROM generate_series(1, 4100) i;
 
     FOR t IN SELECT * FROM (VALUES
-        ('single',   'board <> 13',                NULL),
-        ('sparse',   'board NOT IN (1,13,22)',     'board <> 1 AND board <> 13 AND board <> 22'),
-        ('repeat',   'board <> ALL(ARRAY[1,13,13])', 'board <> 1 AND board <> 13'),
+        ('single',   'grp <> 13',                NULL),
+        ('sparse',   'grp NOT IN (1,13,22)',     'grp <> 1 AND grp <> 13 AND grp <> 22'),
+        ('repeat',   'grp <> ALL(ARRAY[1,13,13])', 'grp <> 1 AND grp <> 13'),
         ('narrow',   'bank NOT IN (1,6)',          'bank <> 1 AND bank <> 6'),
-        ('empty',    'board <> ALL(ARRAY[]::int[])', 'TRUE'),
-        ('nullable', 'board NOT IN (1,NULL,13)',   NULL),
-        ('oversize', 'board <> ALL(' || big_arr || ')', NULL)
+        ('empty',    'grp <> ALL(ARRAY[]::int[])', 'TRUE'),
+        ('nullable', 'grp NOT IN (1,NULL,13)',   NULL),
+        ('oversize', 'grp <> ALL(' || big_arr || ')', NULL)
     ) v(name, pred, alt) LOOP
         FOREACH tag IN ARRAY ARRAY['scalar', 'map'] LOOP
             q := CASE WHEN tag = 'scalar'
@@ -151,9 +151,9 @@ BEGIN
     -- NULL-only input table: empty <> ALL must retain all NULL rows; non-empty / NULL-element must return 0 rows.
     PERFORM set_config('enable_seqscan', 'off', true);
     FOR t IN SELECT * FROM (VALUES
-        ('null_only_sparse',   'board NOT IN (1,13)'),
-        ('null_only_empty',    'board <> ALL(ARRAY[]::int[])'),
-        ('null_only_nullable', 'board NOT IN (1,NULL,13)')
+        ('null_only_sparse',   'grp NOT IN (1,13)'),
+        ('null_only_empty',    'grp <> ALL(ARRAY[]::int[])'),
+        ('null_only_nullable', 'grp NOT IN (1,NULL,13)')
     ) v(name, pred) LOOP
         FOREACH tag IN ARRAY ARRAY['scalar', 'map'] LOOP
             q := CASE WHEN tag = 'scalar'

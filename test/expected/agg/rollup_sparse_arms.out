@@ -13,9 +13,9 @@ CREATE TEMP TABLE rack(serial integer PRIMARY KEY, bin integer NOT NULL);
 INSERT INTO rack SELECT i, i % 5 FROM generate_series(1, 8192) i;
 CREATE TEMP TABLE feed(serial integer NOT NULL PRIMARY KEY);
 INSERT INTO feed SELECT i FROM generate_series(1, 8192, 16) i;
-CREATE TEMP TABLE wires(board int, pin text, band text, PRIMARY KEY(board, pin));
+CREATE TEMP TABLE wires(grp int, pin text, band text, PRIMARY KEY(grp, pin));
 INSERT INTO wires VALUES (0, 'a', 'm'), (0, 'b', 'm'), (1, 'a', 's');
-CREATE TEMP TABLE pulses(seq int PRIMARY KEY, serial int, stamp date, board int, volts jsonb);
+CREATE TEMP TABLE pulses(seq int PRIMARY KEY, serial int, stamp date, grp int, volts jsonb);
 INSERT INTO pulses
 SELECT i, 1 + i / 8, date '2004-01-01' + ((i * 163) % 512), i % 3,
        jsonb_build_object('a', i % 17, 'b', (i * 97) % 19, 'c', i % 37, 'd', i % 11)
@@ -32,7 +32,7 @@ CREATE TEMP TABLE metrics (
 );
 CREATE FUNCTION pg_temp.test_windows(ordering text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
-    a text := 'SELECT 1 AS win, p.seq, p.board, p.volts, r.bin FROM pulses p JOIN active r USING(serial)
+    a text := 'SELECT 1 AS win, p.seq, p.grp, p.volts, r.bin FROM pulses p JOIN active r USING(serial)
                WHERE stamp BETWEEN DATE ''2004-01-01'' AND DATE ''2004-01-10''';
     b text := replace(replace(a, '1 AS win', '2 AS win'), '2004-', '2005-');
     template text := $q$
@@ -41,7 +41,7 @@ DECLARE
         SELECT win, bin, coalesce(w.band, j.key) AS band, count(DISTINCT seq) AS ticks,
                count(DISTINCT seq) FILTER (WHERE (j.value #>> '{}')::float8 >= 9) AS high,
                avg((j.value #>> '{}')::float8) AS volts
-        FROM points p CROSS JOIN LATERAL jsonb_each(p.volts) j LEFT JOIN wires w ON w.board = p.board AND w.pin = j.key
+        FROM points p CROSS JOIN LATERAL jsonb_each(p.volts) j LEFT JOIN wires w ON w.grp = p.grp AND w.pin = j.key
         GROUP BY 1, 2, 3
     $q$;
     id text;
@@ -62,7 +62,7 @@ BEGIN
         stmt := format(template, arms);
         IF id IN ('pins', 'rows') THEN
             stmt := replace(replace(stmt, 'coalesce(w.band, j.key)', 'j.key'),
-                            ' LEFT JOIN wires w ON w.board = p.board AND w.pin = j.key', '');
+                            ' LEFT JOIN wires w ON w.grp = p.grp AND w.pin = j.key', '');
         END IF;
         IF id = 'rows' THEN
             stmt := replace(stmt, 'count(DISTINCT seq)', 'count(*)');
@@ -95,11 +95,11 @@ BEGIN
         DROP TABLE wanted, got;
     END LOOP;
 END $$;
-CREATE INDEX pulse_col ON pulses USING sift_col(seq, serial, stamp, board, volts)
+CREATE INDEX pulse_col ON pulses USING sift_col(seq, serial, stamp, grp, volts)
 WITH (key_order='serial, stamp', paths='volts.* float8', preagg='off');
 SELECT pg_temp.test_windows('serial') AS done \gset
 DROP INDEX pulse_col;
-CREATE INDEX pulse_col ON pulses USING sift_col(seq, serial, stamp, board, volts)
+CREATE INDEX pulse_col ON pulses USING sift_col(seq, serial, stamp, grp, volts)
 WITH (key_order='stamp, serial', paths='volts.* float8', preagg='off');
 SELECT pg_temp.test_windows('stamp') AS done \gset
 SELECT ordering, probe, scanned, pruned, n, ticks FROM metrics ORDER BY 1, 2;

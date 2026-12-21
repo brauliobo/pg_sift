@@ -10,14 +10,14 @@ SET LOCAL max_parallel_maintenance_workers = 0;
 SET LOCAL jit = off;
 SET LOCAL sift.async_maintenance = off;
 
-CREATE TEMP TABLE pulses(seq int PRIMARY KEY, port int, board int, lane int, volts jsonb);
+CREATE TEMP TABLE pulses(seq int PRIMARY KEY, port int, grp int, lane int, volts jsonb);
 INSERT INTO pulses
 SELECT i, i % 8192, CASE WHEN i <> 65000 THEN (i % 8192) / 256 END, i % 32,
        jsonb_build_object('a', i % 17, 'b', i % 13, 'c', i % 7)
--- 65,536 rows span ~25 granules ordered by port so selective board pruning (25 -> 3-4 granules) is measurable.
+-- 65,536 rows span ~25 granules ordered by port so selective grp pruning (25 -> 3-4 granules) is measurable.
 FROM generate_series(0, 65535) i;
 
-CREATE INDEX pulse_col ON pulses USING sift_col(seq, port, board, lane, volts)
+CREATE INDEX pulse_col ON pulses USING sift_col(seq, port, grp, lane, volts)
 WITH (key_order = 'port', paths = 'volts.* float8', preagg = 'off');
 ANALYZE pulses;
 
@@ -32,13 +32,13 @@ DECLARE
     a jsonb;
 BEGIN
     FOR c IN SELECT * FROM (VALUES
-      ('tuple',    '(board, lane) IN ((0, 0), (31, 31))',                                   'board IN (0, 31)'),
-      ('commute',  '(0 = lane AND board = 0) OR (31 = board AND lane = 31)',                'board IN (0, 31)'),
-      ('range',    '(board = 0 AND lane < 8) OR (board = 31 AND lane > 29)',                'board IN (0, 31)'),
-      ('overlap',  '(board IN (0, 1) AND lane = 0) OR (board IN (0, 31) AND lane IN (0, 1))', 'board IN (0, 1, 31)'),
-      ('mixed',    '(board = 0 AND lane = 0) OR (board = 31 AND lane = 31) OR lane = 28',   NULL),
-      ('nullable', '(board = 0 AND lane = 0) OR (board IS NULL AND lane < 16) OR (board = 31 AND lane = 31)', NULL),
-      ('empty_or', '(board = NULL AND lane = 0) OR (board = ANY(''{}''::int[]) AND lane = 31)', NULL)
+      ('tuple',    '(grp, lane) IN ((0, 0), (31, 31))',                                   'grp IN (0, 31)'),
+      ('commute',  '(0 = lane AND grp = 0) OR (31 = grp AND lane = 31)',                'grp IN (0, 31)'),
+      ('range',    '(grp = 0 AND lane < 8) OR (grp = 31 AND lane > 29)',                'grp IN (0, 31)'),
+      ('overlap',  '(grp IN (0, 1) AND lane = 0) OR (grp IN (0, 31) AND lane IN (0, 1))', 'grp IN (0, 1, 31)'),
+      ('mixed',    '(grp = 0 AND lane = 0) OR (grp = 31 AND lane = 31) OR lane = 28',   NULL),
+      ('nullable', '(grp = 0 AND lane = 0) OR (grp IS NULL AND lane < 16) OR (grp = 31 AND lane = 31)', NULL),
+      ('empty_or', '(grp = NULL AND lane = 0) OR (grp = ANY(''{}''::int[]) AND lane = 31)', NULL)
     ) t(name, pred, bound) LOOP
       FOREACH m IN ARRAY ARRAY['native', 'expanded', 'bound'] LOOP
         CONTINUE WHEN m = 'bound' AND c.bound IS NULL;
