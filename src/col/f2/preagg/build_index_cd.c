@@ -95,6 +95,7 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 	(void) heap;
 	if (spec->granularity == SIFT_PREAGG_GLOBAL ||
 		spec->ncond_streams > 0 || spec->predicate != NIL ||
+		spec->dict_leaves != NULL ||
 		old == NULL || old->link.derived_gen == 0 || old->part.ngranules != 1 ||
 		(old->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_UNSETTLED_DV)))
 		return false;

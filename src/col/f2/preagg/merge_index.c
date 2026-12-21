@@ -159,6 +159,7 @@ merge_opened_parts_ex(Relation index, const SiftDerivedBase *base, const SiftPar
 					  const SiftPreaggIndexSpec *spec, const SiftPart **src_parts, const uint64 *src_nrows,
 					  int n, const SiftTransformPreaggCorrs *corrs,
 					  const SiftPreaggCorrFilter *corr_filters, int ncorr_filters,
+					  const uint16 *rollup_tags,
 					  SiftDerivedRecord *out, SiftDerivedBuild *build, SiftSpool *runs)
 {
 	int         ncols = spec->plan.ncols;
@@ -166,7 +167,7 @@ merge_opened_parts_ex(Relation index, const SiftDerivedBase *base, const SiftPar
 	SiftPreaggMergePart *parts = palloc_array(SiftPreaggMergePart, n);
 	SiftDictEnc **dicts = palloc0_array(SiftDictEnc *, ncols);
 	const SiftPreaggMergeDicts dictionaries = {.base = (const SiftDictEnc *const *) dicts,.ncols = ncols};
-	SiftSecInput sec[2] = {{.tag = SEC_PREAGG}};
+	SiftSecInput sec[3] = {{.tag = SEC_PREAGG}};
 	SiftPreaggGranularity mode = spec->granularity == SIFT_PREAGG_GRANULE ? SIFT_PREAGG_GRANULE : SIFT_PREAGG_PART;
 	SiftPartIn  in = {.part_id = SIFT_DERIVED_PART_ID,.level = Max(out->part.level, 1),
 		.ncols = ncols,.sections = sec,.nsections = 1,.inline_extent_cap = -1};
@@ -222,16 +223,45 @@ merge_opened_parts_ex(Relation index, const SiftDerivedBase *base, const SiftPar
 		sec[0].data = corr_pa;
 		sec[0].len = corr_len;
 	}
+	if (rollup_tags != NULL)
+	{
+		SiftPreaggMergePart *rparts = palloc_array(SiftPreaggMergePart, n);
+		void	   *rdata;
+		uint64		rlen = 0;
+
+		for (int i = 0; i < n; i++)
+		{
+			rparts[i] = (SiftPreaggMergePart) {.rel = index,
+				.part = sift_preagg_part_open_section(index, inputs[i].part, rollup_tags[i]),
+				.remap = remap_code, .remap_arg = &inputs[i]};
+			if (rparts[i].part == NULL)
+				return false;
+		}
+		rdata = sift_preagg_merge_parts(rparts, n, SIFT_PREAGG_GRANULE, &dictionaries, &rlen);
+		if (rdata == NULL)
+			return false;
+		if (ncorr_filters > 0 && corrs != NULL)
+		{
+			void	   *cr = NULL;
+			uint64		cl = 0;
+
+			if (!sift_preagg_apply_corrections(index, spec, rdata, rlen, dictionaries.base, ncols,
+											   ((const SiftPreaggSecHdr *) rdata)->ngranules, true,
+											   corrs, corr_filters, ncorr_filters, &cr, &cl))
+				return false;
+			rdata = cr;
+			rlen = cl;
+		}
+		sec[in.nsections++] = (SiftSecInput) {.tag = SEC_PREAGG_ROLLUP, .data = rdata, .len = rlen};
+		out->link.flags |= SIFT_DERIVED_PART_PARTIALS;
+	}
 	if (base_dict_ref)
 		out->link.flags |= SIFT_DERIVED_BASE_DICT_REF;
 	else
 	{
 		dictsec = sift_dicts_section(dictionaries.base, ncols, 0, NULL);
 		if (dictsec.len > 0)
-		{
-			sec[1] = (SiftSecInput) {.tag = SEC_DICTS,.data = dictsec.data,.len = dictsec.len};
-			in.nsections = lengthof(sec);
-		}
+			sec[in.nsections++] = (SiftSecInput) {.tag = SEC_DICTS,.data = dictsec.data,.len = dictsec.len};
 	}
 	if (runs != NULL)
 	{
@@ -255,7 +285,7 @@ merge_opened_parts(Relation index, const SiftPreaggIndexSpec *spec, const SiftPa
 				   int n, SiftDerivedRecord *out, SiftDerivedBuild *build, SiftSpool *runs)
 {
 	return merge_opened_parts_ex(index, NULL, NULL, NULL, false, spec, src_parts, src_nrows,
-								 n, NULL, NULL, 0, out, build, runs);
+								 n, NULL, NULL, 0, NULL, out, build, runs);
 }
 
 static inline bool
@@ -783,10 +813,14 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 	src_parts = palloc_array(const SiftPart *, n);
 	src_nrows = palloc_array(uint64, n);
 	SiftPreaggCorrFilter *filters = palloc0_array(SiftPreaggCorrFilter, Max(n, 1));
+	uint16	   *rollup_tags = palloc_array(uint16, Max(n, 1));
 	bool		any_corr = false, all_base_ref = true, any_base_ref = false;
 	bool		all_global_members = (spec->granularity == SIFT_PREAGG_GLOBAL);
+	bool		any_part_partials = false;
+	bool		can_rollup = (lin.hdr.flags & SIFT_CLNG_GRANULE_CONCAT) != 0;
+	int			slot_base = 0;
 
-	for (int i = 0, slot_base = 0; i < n; i++)
+	for (int i = 0; i < n; i++)
 	{
 		const SiftCompactLineageSrc *s = &lin.sources[i];
 
@@ -810,10 +844,16 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 				sift_transform_preagg_corrs_free(&corrs);
 				return false;
 			}
-			filters[i] = (SiftPreaggCorrFilter) {.src_gen = s->src_gen, .apply_dv = dv_miss, .apply_cd = cd_miss,
+			filters[i] = (SiftPreaggCorrFilter) {.src_gen = s->src_gen, .gran_lo = 0, .gran_hi = s->ngranules,
+				.out_base = (uint32) slot_base, .apply_dv = dv_miss, .apply_cd = cd_miss,
 				.reject_dv = dv_miss && (members[i]->link.flags & SIFT_DERIVED_BATCH_CD) != 0};
 			any_corr = true;
 		}
+		const bool has_pp = (members[i]->link.flags & SIFT_DERIVED_PART_PARTIALS) != 0;
+
+		any_part_partials |= has_pp;
+		can_rollup &= has_pp || s->ngranules == 1;
+		rollup_tags[i] = has_pp ? SEC_PREAGG_ROLLUP : SEC_PREAGG;
 		all_base_ref &= (members[i]->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
 		any_base_ref |= (members[i]->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
 		all_global_members &= (members[i]->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
@@ -824,9 +864,15 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 		src_nrows[i] = s->live_rows != 0 || s->ndead != 0 ? s->live_rows : members[i]->part.nrows;
 		rows += src_nrows[i];
 	}
+	const bool want_part_partials = spec->granularity == SIFT_PREAGG_PART && desc->ngranules > 1 &&
+		((spec->stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0 ||
+		 sift_preagg_plan_keeps_fact_lists(&spec->plan) || any_part_partials);
+
 	if (rows != desc->nrows || (any_base_ref && !all_base_ref) ||
+		(want_part_partials && (!can_rollup || (uint32) slot_base != desc->ngranules)) ||
 		!merge_opened_parts_ex(index, base, part, &lin, all_base_ref, spec, src_parts, src_nrows, n,
 							   any_corr ? &corrs : NULL, any_corr ? filters : NULL, any_corr ? n : 0,
+							   want_part_partials ? rollup_tags : NULL,
 							   &record, build, NULL))
 	{
 		sift_transform_preagg_corrs_free(&corrs);
