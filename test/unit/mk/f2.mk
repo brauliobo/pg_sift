@@ -66,7 +66,7 @@ SCOPE_CUBE_BUILD_CORE = col/f2/cube/build.c col/f2/cube/build_l1.c col/f2/cube/b
 SCOPE_CUBE_BASE = $(F2_CUBE_READ) col/f2/cube/part_contrib.c col/f2/cube/part_contrib_codec.c col/f2/cube/mpost.c col/f2/cube/sdict.c col/f2/cube/topk.c col/f2/cube/heap.c \
                   col/f2/cube/route_parts.c col/f2/cube/same.c col/f2/cube/dset_filter.c col/f2/cube/dayblock_emit.c col/f2/cube/pairmap.c \
                   $(SCOPE_CUBE_BUILD_CORE) col/compress.c core/par/arena.c
-SCOPE_CUBE_BUILD = $(SCOPE_CUBE_BASE) col/f2/cube/build_run.c col/f2/cube/join.c col/f2/cube/join_coal.c
+SCOPE_CUBE_BUILD = $(SCOPE_CUBE_BASE) col/f2/cube/build_run.c col/f2/cube/build_member.c col/f2/cube/join.c col/f2/cube/join_coal.c
 SCOPE_CUBE_MERGE = $(SCOPE_CUBE_BUILD) col/f2/cube/merge.c col/f2/cube/dirty.c col/f2/cube/absorbed.c
 LIB_col/f2/cube/bloat = $(SCOPE_CUBE_MERGE)
 LIB_col/f2/cube/ceilings = $(SCOPE_CUBE_MERGE)
