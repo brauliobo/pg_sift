@@ -154,6 +154,7 @@ typedef struct SiftStarShape
 	bool		hi_inc;
 	bool		sparse;			/* SiftAggXDim.sparse: no dense form */
 	uint32		dense_span;		/* planner-proven dense span (0 when unknown) */
+	uint32		est_rows;		/* planner's estimated row count (0 when unknown) */
 	uint64		budget;			/* the bytes the table may take: the work_mem a join may use; adding past it fails */
 } SiftStarShape;
 

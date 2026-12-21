@@ -242,6 +242,7 @@ seed_dims(AggPlan *p, StarDim *dims, int nd)
 		p->ext_no_fanout &= dims[d].rel->relid != 0 && bms_membership(dims[d].rel->relids) == BMS_SINGLETON &&
 			sift_agg_rel_unique_on(dims[d].rel, dims[d].nkeys, keys);
 		xd->span = dims[d].span;
+		xd->plan_rows = dims[d].rel->rows;
 		xd->sparse = dims[d].sparse;
 		xd->guard_dims = dims[d].guard_dims;
 		xd->guard_any_row = dims[d].guard_any_row;

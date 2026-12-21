@@ -152,10 +152,11 @@ static bool
 dense_fits_hash(const SiftStarShape *sh, uint64 cap, uint32 nrows)
 {
 	const uint64 dense = sift_star_dense_bytes(sh, cap, 0);
+	const uint32 est = Max(nrows, sh->est_rows);
 
 	if (sh->dense_span > 0 && cap <= (uint64) sh->dense_span * 2)
 		return true;
-	return dense <= DENSE_SMALL_BYTES || dense <= sift_star_hash_bytes(sh, nrows, 0) * 2;
+	return dense <= DENSE_SMALL_BYTES || dense <= sift_star_hash_bytes(sh, est, 0) * 2;
 }
 
 /* Preserve slot offsets when growing upward; rebase only when base shifts. */

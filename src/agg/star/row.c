@@ -122,6 +122,8 @@ sift_star_shape_of(const SiftAggExt *x, int d, uint64 budget, SiftStarShape *sh)
 		.on = x->on[d] != NIL,.sparse = xd->sparse};
 	if (!xd->sparse && xd->span > 0.0 && xd->span <= (double) (PG_UINT32_MAX / 2))
 		sh->dense_span = (uint32) xd->span;
+	if (xd->plan_rows > 0.0)
+		sh->est_rows = (uint32) Min(xd->plan_rows, (double) PG_UINT32_MAX);
 	for (int k = 0; k < xd->nkeys; k++)
 	{
 		sh->kcls[k] = sift_star_period(xd->mode) ? SSC_INT : sift_star_cls_of_type(xd->ktype[k]);
