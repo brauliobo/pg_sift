@@ -213,6 +213,8 @@ sift_preagg_dv_source_aligned(Relation index, const SiftDerivedLedger *previous,
 			return false;
 		if (item->link.src_dv_gen == s->dv_gen && item->link.src_ndead == s->ndead)
 			seen_target = true;
+		SIFT_INVARIANT(item->link.derived_gen != 0,
+					   "aligned source record must have a derived payload");
 		part = sift_part_open_desc(index, &item->part, SIFT_DERIVED_PART_ID);
 		if (sift_part_section(part, SEC_DELVEC) != NULL)
 		{

@@ -303,6 +303,8 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 		sift_preagg_write_payload(index, &in, &record, build);
 		if (has_deps) sift_lookup_deps_note_written(index, has_rdep);
 	}
+	SIFT_INVARIANT(record.link.derived_gen != 0 || (record.link.flags & SIFT_DERIVED_HAS_WHERE_EXC) != 0,
+				   "preagg record without payload must be marked with SIFT_DERIVED_HAS_WHERE_EXC");
 	sift_derived_append(build, &record);
 }
 

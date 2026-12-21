@@ -629,6 +629,8 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 		any_base_ref |= (members[i]->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
 		all_global_members &= (members[i]->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
 		slot_base += (int) s->ngranules;
+		SIFT_INVARIANT(members[i]->link.derived_gen != 0,
+					   "compact merge source record must have a derived payload");
 		src_parts[i] = sift_part_open_desc(index, &members[i]->part, SIFT_DERIVED_PART_ID);
 		src_nrows[i] = s->live_rows != 0 || s->ndead != 0 ? s->live_rows : members[i]->part.nrows;
 		rows += src_nrows[i];

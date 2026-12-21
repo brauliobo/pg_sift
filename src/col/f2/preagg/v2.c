@@ -889,6 +889,6 @@ sift_preagg_stream_finish(SiftPreaggStream *s, const SiftDictEnc *const *images,
 		return NULL;
 	merged = sift_preagg_merge_inputs(stream_read_run, s, s->nruns, 1, flags, SIFT_PREAGG_PART, &dicts, len);
 	sift_spool_close(s->runs);
-	return merged != NULL && stream_fits(s, *len) ? merged : NULL;
+	return merged;
 }
 
