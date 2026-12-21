@@ -181,3 +181,6 @@ installcheck-agg/preagg/map_cost_narrow_window_uses_cube
 installcheck-agg/preagg/price_scaled_rows
 installcheck-agg/scope/col_delta_mask_prune
 installcheck-agg/scope/cover_semi_joininfo
+# Format 2 derived sift_preagg / preagg=basic (0c8c21f6e8, 7ebdd49c0a).
+installcheck-agg/map/scoped_preagg_partial_out_of_window_dead
+installcheck-agg/map/scoped_preagg_baked_dead_direct
