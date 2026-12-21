@@ -274,31 +274,10 @@ sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdx *x, int gen, uint32 granu
 	sift_col_delta_patches_all(&it, gm);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
 	{
-		uint32		idx = ncols;
-
 		if (p->attnum == SIFT_CD_ATT_TID_REMAP)
 			continue;
 		any = true;
-		for (uint32 i = 0; i < ncols; i++)
-			if (cols[i].attnum == p->attnum)
-			{
-				idx = i;
-				break;
-			}
-		if (idx == ncols)
-		{
-			if (ncols == cap)
-			{
-				cap = cap == 0 ? 8 : cap * 2;
-				cols = cols == NULL ? palloc_array(SiftGranuleColDigest, cap) : repalloc_array(cols, SiftGranuleColDigest, cap);
-			}
-			cols[ncols++] = (SiftGranuleColDigest) {
-				.attnum = p->attnum,
-				.hash_lo = SIFT_GSTATE_HASH_SEED0,
-				.hash_hi = SIFT_GSTATE_HASH_SEED1
-			};
-		}
-		sift_granule_state_digest_patch(&cols[idx].hash_lo, &cols[idx].hash_hi, p);
+		sift_granule_state_digest_col_patch(&cols, &ncols, &cap, p);
 	}
 	if (!any)
 	{

@@ -283,6 +283,20 @@ sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref)
 }
 
 bool
+sift_scope_f2_stamps(Relation user, int scope, SiftConnStamp *stamps, int max_stamps)
+{
+	SiftScopeStorage storage = {.base = user, .summaries = user};
+	SiftScopeMeta meta;
+
+	if (!sift_scope_storage_open(&storage, scope, &meta, SIFT_SMETA_OPEN_LAZY_TOPK))
+		return false;
+	for (int j = 0; j < max_stamps; j++)
+		memcpy(&stamps[j], meta.hdr.stamps[j].raw, sizeof(SiftConnStamp));
+	sift_scope_meta_close(&meta);
+	return true;
+}
+
+bool
 sift_scope_am_stamps(Relation summary, SiftConnStamp *stamps, int max_stamps)
 {
 	SiftColMetaPageData col_meta;

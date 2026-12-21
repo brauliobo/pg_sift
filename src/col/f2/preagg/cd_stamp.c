@@ -77,31 +77,10 @@ sift_preagg_cd_granule_digest(const SiftColDeltaGranMap *gm, uint64 att_bloom,
 	sift_col_delta_patches_all(&it, gm);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
 	{
-		uint32		idx = ncols;
-
 		if (!patch_relevant(p, att_bloom, inputs, store))
 			continue;
 		any = true;
-		for (uint32 i = 0; i < ncols; i++)
-			if (cols[i].attnum == p->attnum)
-			{
-				idx = i;
-				break;
-			}
-		if (idx == ncols)
-		{
-			if (ncols == cap)
-			{
-				cap = cap == 0 ? 8 : cap * 2;
-				cols = cols == NULL ? palloc_array(SiftGranuleColDigest, cap) : repalloc_array(cols, SiftGranuleColDigest, cap);
-			}
-			cols[ncols++] = (SiftGranuleColDigest) {
-				.attnum = p->attnum,
-				.hash_lo = SIFT_GSTATE_HASH_SEED0,
-				.hash_hi = SIFT_GSTATE_HASH_SEED1
-			};
-		}
-		sift_granule_state_digest_patch(&cols[idx].hash_lo, &cols[idx].hash_hi, p);
+		sift_granule_state_digest_col_patch(&cols, &ncols, &cap, p);
 	}
 	if (!any)
 	{

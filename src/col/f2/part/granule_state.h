@@ -66,6 +66,8 @@ StaticAssertDecl(offsetof(SiftGranuleStateSec, entries) == 16, "SiftGranuleState
 #define SIFT_GSTATE_HASH_SEED1		UINT64CONST(0xbf58476d1ce4e5b9)
 
 extern void sift_granule_state_digest_patch(uint64 *h0, uint64 *h1, const SiftColDeltaPatch *p);
+extern void sift_granule_state_digest_col_patch(SiftGranuleColDigest **cols, uint32 *ncols,
+												uint32 *cap, const SiftColDeltaPatch *p);
 extern void sift_granule_state_digest_finish(bool any, uint64 *h0, uint64 *h1);
 extern bool sift_granule_state_project_digest(const SiftGranuleStateSec *sec, const SiftGranuleState *st,
 											  uint64 att_bloom, uint64 *h0_out, uint64 *h1_out);

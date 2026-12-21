@@ -50,6 +50,38 @@ sift_granule_state_digest_patch(uint64 *h0, uint64 *h1, const SiftColDeltaPatch 
 }
 
 void
+sift_granule_state_digest_col_patch(SiftGranuleColDigest **cols, uint32 *ncols,
+									uint32 *cap, const SiftColDeltaPatch *p)
+{
+	SiftGranuleColDigest *arr = *cols;
+	uint32		n = *ncols;
+	uint32		idx = n;
+
+	for (uint32 i = 0; i < n; i++)
+		if (arr[i].attnum == p->attnum)
+		{
+			idx = i;
+			break;
+		}
+	if (idx == n)
+	{
+		if (n == *cap)
+		{
+			*cap = *cap == 0 ? 8 : *cap * 2;
+			arr = arr == NULL ? palloc_array(SiftGranuleColDigest, *cap) : repalloc_array(arr, SiftGranuleColDigest, *cap);
+			*cols = arr;
+		}
+		arr[n] = (SiftGranuleColDigest) {
+			.attnum = p->attnum,
+			.hash_lo = SIFT_GSTATE_HASH_SEED0,
+			.hash_hi = SIFT_GSTATE_HASH_SEED1
+		};
+		*ncols = n + 1;
+	}
+	sift_granule_state_digest_patch(&arr[idx].hash_lo, &arr[idx].hash_hi, p);
+}
+
+void
 sift_granule_state_digest_finish(bool any, uint64 *h0, uint64 *h1)
 {
 	if (!any)

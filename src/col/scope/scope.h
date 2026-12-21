@@ -225,6 +225,8 @@ typedef struct SiftScopeStamps
 extern void sift_scope_fill_stamps(const struct SiftScopeFill *f, SiftScopeStamps *out);
 /* The floor of scope in the metapage of a directory read (lineage 0: not filled) */
 extern void sift_scope_floor_get(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out);
+extern bool sift_scope_am_stamps(Relation summary, SiftConnStamp *stamps, int max_stamps);
+extern bool sift_scope_f2_stamps(Relation user, int scope, SiftConnStamp *stamps, int max_stamps);
 /* A segment written under mine is about to be published (a promotion): the floor goes down to them, or is set when the index has no entity segment */
 extern void sift_scope_floor_lower(Relation index, const SiftScopeStamps *mine);
 /* In the switch of the directory of a refill that read the entity segments ents and wrote every scope segment under mine */

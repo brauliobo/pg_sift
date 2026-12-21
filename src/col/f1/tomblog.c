@@ -19,7 +19,6 @@
 
 #include "col/am.h"
 #include "col/f1/maint/int.h"
-#include "col/f2/scope/storage.h"
 #include "col/scope/scope.h"
 #include "core/catalog.h"
 #include "core/f1/tomb/tomb.h"
@@ -651,48 +650,18 @@ journal_consumer_horizon(Relation index, const SiftTombLog *log, TransactionId f
 		}
 		else if (sift_col_is_index(user) && sift_meta_resolve_major(user) == SIFT_FORMAT2_MAJOR)
 		{
-			SiftScopeStorage storage = {.base = user,.summaries = user};
-
 			for (int s = 0; s < specs->n; s++)
 			{
-				SiftScopeMeta meta;
+				SiftConnStamp stamps[SIFT_SCOPE_JOURNALS] = {0};
 				int			nj = sift_scope_njournals(specs->s[s]);
 
-				if (!sift_scope_storage_open(&storage, s, &meta, SIFT_SMETA_OPEN_LAZY_TOPK))
+				if (!sift_scope_f2_stamps(user, s, stamps, nj) ||
+					!fold_stamp_horizon(stamps, nj, log->keys.lineage, &min_xmin, &found))
 				{
 					index_close(user, AccessShareLock);
 					list_free(users);
 					return fallback;
 				}
-				for (int j = 0; j < nj; j++)
-				{
-					SiftConnStamp st;
-
-					memcpy(&st, meta.hdr.stamps[j].raw, sizeof(SiftConnStamp));
-					if (st.lineage == log->keys.lineage)
-					{
-						if (!TransactionIdIsNormal(st.xmin))
-						{
-							sift_scope_meta_close(&meta);
-							index_close(user, AccessShareLock);
-							list_free(users);
-							return fallback;
-						}
-						if (!found || TransactionIdPrecedes(st.xmin, min_xmin))
-						{
-							min_xmin = st.xmin;
-							found = true;
-						}
-					}
-					else if (st.lineage == 0)
-					{
-						sift_scope_meta_close(&meta);
-						index_close(user, AccessShareLock);
-						list_free(users);
-						return fallback;
-					}
-				}
-				sift_scope_meta_close(&meta);
 			}
 		}
 		index_close(user, AccessShareLock);
