@@ -594,13 +594,15 @@ begin_granule(SiftF2Pull *p)
 			{
 				if (de->row_ordinal >= p->n)
 					continue;
-				bool		touches = (de->flags & SIFT_CDCOL_GROUP_REPLACE) != 0;
+				bool		touches = false;
 
 				for (int g = 0; !touches && g < p->spec.ngroups; g++)
 				{
 					const int16 gl = p->spec.group[g].leaf;
 
-					if (gl >= 0 && de->attnum == gl + 1)
+					if (p->spec.group[g].image != 0)
+						continue;
+					if ((de->flags & SIFT_CDCOL_GROUP_REPLACE) != 0 || (gl >= 0 && de->attnum == gl + 1))
 						touches = true;
 					for (int c = 0; !touches && c < p->spec.group[g].nchild; c++)
 					{
