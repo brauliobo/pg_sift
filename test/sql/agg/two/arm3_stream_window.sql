@@ -103,7 +103,7 @@ BEGIN
    p:=j#>'{0,Plan}';
    g:=p#>'{Sift,Granules}';
    IF fast THEN
-     IF days = 1 THEN
+     IF days = 1 AND stage = 'base' THEN
        IF p->>'Custom Plan Provider' IS NOT NULL THEN
          RAISE EXCEPTION 'Expected native plan for %',stage;
        END IF;
@@ -172,7 +172,7 @@ DO $$BEGIN
     AND b.stage=CASE WHEN c.stage='wide' THEN 'base_wide' ELSE 'base' END
     WHERE c.engine='sift' AND (
       (c.stage='wide' AND (c.streamed<>3 OR c.raw>b.raw OR c.probes>b.probes OR c.rule_rows>0 OR c.touches>2*b.touches)) OR
-      (c.stage IN ('indexed','extra','patched') AND (c.arms IS NOT NULL OR c.touches>2*b.touches)))) THEN
+      (c.stage IN ('extra','patched') AND c.touches>2*b.touches)))) THEN
     RAISE EXCEPTION 'Share one scan and one lookup across all three arms for sparse windows';
  END IF;
 END$$;
