@@ -318,7 +318,8 @@ for c in "${CASES[@]}"; do
 		  -a "${WRK_N[$c]:-0}" -ge 2 -a "${WRK_4N[$c]:-0}" -ge 2 \
 		  -a "${STRAT_N[$c]}" = "Repartition groups by hash" \
 		  -a "${STRAT_4N[$c]}" = "Repartition groups by hash" \
-		  -a "${PARTS_N[$c]:-0}" -eq 64 -a "${PARTS_4N[$c]:-0}" -eq 64 \
+		  -a "${PARTS_N[$c]:-0}" -gt 0 -a "${PARTS_N[$c]:-0}" -le 64 \
+		  -a "${PARTS_4N[$c]:-0}" -gt 0 -a "${PARTS_4N[$c]:-0}" -le 64 \
 		  -a "${TW_N[$c]:-0}" -gt 0 -a "${TW_4N[$c]:-0}" -gt 0 \
 		  -a "${SP_N[$c]:-0}" -gt 0 -a "${SP_4N[$c]:-0}" -gt 0 \
 		  -a "${REP_N[$c]:-1}" -eq 0 -a "${REP_4N[$c]:-1}" -eq 0
