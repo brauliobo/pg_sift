@@ -624,12 +624,15 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 	if (sink.folding && sink.src_ngens == 1 && sink.out_level >= SIFT_MAX_PART_LEVEL && live > 1)
 	{
 		int		   *slots = palloc(sizeof(int) * live);
+		int			kept = 0;
 
 		for (int i = 0; i < live; i++)
 			slots[i] = i;
 		sift_compact_join_outputs(sink.rel, sink.part_id, sink.out, slots, live, sink.spec, sink.cut, sink.bounds_hold, sink.horizon, sink.res);
 		pfree(slots);
-		live = 1;
+		for (int i = 0; i < live; i++)
+			if (sink.out[i].nrows > 0) sink.out[kept++] = sink.out[i];
+		live = kept;
 	}
 	*out = sink.out;
 	*nout = live;
