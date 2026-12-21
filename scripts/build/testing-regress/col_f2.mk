@@ -2,6 +2,7 @@
 TESTING_REGRESS += col/f2/2d_prune_aio
 TESTING_REGRESS += col/f2/agg_bridge_topn_mem
 TESTING_REGRESS += col/f2/agg_live
+TESTING_REGRESS += col/f2/agg_scan_col_slots
 TESTING_REGRESS += col/f2/am
 TESTING_REGRESS += col/f2/array_root_key
 TESTING_REGRESS += col/f2/arrays

@@ -68,7 +68,11 @@ type_of_leaf_value(const AggScan *s, int leaf)
 static void
 col_init(AggScan *s, int leaf, const SiftAggCol *c, bool key, uint8 dcap, bool takes_nan)
 {
-	AggCol	   *n = &s->cols[s->ncols];
+	AggCol	   *n;
+
+	if (s->ncols >= s->cols_cap)
+		elog(ERROR, "sift agg scan column slot overflow: %d >= %d", s->ncols, s->cols_cap);
+	n = &s->cols[s->ncols];
 
 	*n = (AggCol) {.leaf = leaf,.attno = c->attno,.scale = c->scale,.json = c->jleaf > 0,.jtype = c->jtype,.jsonb_cast = c->jsonb_cast,.jint = c->jint,.jbase = c->jtype ? type_of_leaf_value(s, leaf) : 0,
 		.typid = c->typid,.cls = sift_agg_col_class(c),.nan_ok = takes_nan,.key_only = key,.dict_caps = dcap,.is_table = s->is_table && c->jleaf == 0,.stage = SAGG_STAGE_ARG};
@@ -457,7 +461,8 @@ sift_f2_agg_scan_setup(AggScan *s, const SiftColDef *defs, const int *first, Sif
 	old = MemoryContextSwitchTo(s->cx);
 	s->defs = defs; s->star = star; s->grans0 = s->stats != NULL ? s->stats->grans : 0;
 	s->first = first;
-	s->cols = palloc0(planned_col_slots(s, first) * sizeof(AggCol));
+	s->cols_cap = planned_col_slots(s, first);
+	s->cols = palloc0(s->cols_cap * sizeof(AggCol));
 	s->keyvec = palloc0(Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	s->argvec = palloc0(Max(nvec, 1) * sizeof(SiftVec *));
 	setup_spec(s, first);

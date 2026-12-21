@@ -149,6 +149,7 @@ struct SiftAggScan
 	bool		members;		/* a column reads a member its leaves may not answer (of a map, or the integer cast of a float8 leaf): the batches keep the addresses of their rows */
 	SiftAggPreagg *preagg;		/* the cubes of the granules a part keeps (col/f1/preagg/preagg.h) */
 	int			ncols;
+	int			cols_cap;
 	AggCol	   *cols;
 	const SiftVec *scope_member;
 	SiftVec   **keyvec;
