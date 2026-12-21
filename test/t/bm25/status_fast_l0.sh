@@ -31,22 +31,30 @@ legacy_n=$(sql f1st \
 	"SELECT sift._test_wbuf_legacy_summary('docs_idx')")
 check "legacy summary rewrite touched 1 sealed buffer" test "${legacy_n}" == "1"
 
+# Measure backend CPU time (ms) via /proc/self/schedstat when readable so host
+# load preemption does not inflate the timing gate; fall back to wall clock.
+if [[ -r /proc/self/schedstat ]]; then
+	TIME_MS="split_part(pg_read_file('/proc/self/schedstat', 0, 256), ' ', 1)::numeric / 1e6"
+else
+	TIME_MS="extract(epoch FROM clock_timestamp()) * 1000"
+fi
+
 st=$(sql f1st "SELECT sift._test_wbuf_walk_calls(true)" \
 	"CREATE FUNCTION pg_temp.measure_status() RETURNS text LANGUAGE plpgsql AS \$\$
 DECLARE
-	t0 timestamptz;
-	t1 timestamptz;
+	t0 numeric;
+	t1 numeric;
 	r record;
 	walks bigint;
 BEGIN
-	t0 := clock_timestamp();
+	t0 := ${TIME_MS};
 	SELECT format_major, format_minor, format_note, l0_slabs, l0_parts, free_bytes, reusable_bytes, dirty_rows
 		INTO r FROM sift.status('docs_idx');
-	t1 := clock_timestamp();
+	t1 := ${TIME_MS};
 	PERFORM count(*) FROM sift.health();
 	PERFORM count(*) FROM sift.segments('docs_idx');
 	SELECT sift._test_wbuf_walk_calls(false) INTO walks;
-	RETURN round(extract(epoch FROM (t1 - t0)) * 1000, 2) || '|' ||
+	RETURN round(t1 - t0, 2) || '|' ||
 		r.format_major || '|' || r.format_minor || '|' || r.format_note || '|' ||
 		r.l0_slabs || '|' || r.l0_parts || '|' || r.free_bytes || '|' || r.reusable_bytes || '|' || r.dirty_rows || '|' || walks;
 END \$\$" "SELECT pg_temp.measure_status()")
@@ -57,14 +65,14 @@ diag "sift.status('docs_idx'): ${st_ms} ms, format=${fmt_maj}.${fmt_min} (${fmt_
 
 hl_ms=$(sql f1st "CREATE FUNCTION pg_temp.measure_health() RETURNS numeric LANGUAGE plpgsql AS \$\$
 DECLARE
-	t0 timestamptz;
-	t1 timestamptz;
+	t0 numeric;
+	t1 numeric;
 	n int;
 BEGIN
-	t0 := clock_timestamp();
+	t0 := ${TIME_MS};
 	SELECT count(*) INTO n FROM sift.health();
-	t1 := clock_timestamp();
-	RETURN round(extract(epoch FROM (t1 - t0)) * 1000, 2);
+	t1 := ${TIME_MS};
+	RETURN round(t1 - t0, 2);
 END \$\$" "SELECT pg_temp.measure_health()")
 diag "sift.health(): ${hl_ms} ms"
 
