@@ -3,6 +3,10 @@
 -- re-descend ordered btree indexes via get_actual_variable_range(), and the
 -- cache is keyed by (relid, attnum) so repeated scans within the same root
 -- also skip re-probing.
+SET client_min_messages = warning;
+LOAD 'pg_sift';
+-- sift_scope requires a Format 2 base index; pin Format 2 under SIFT_FORMAT=1.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE SCHEMA cte_probe_once_span;
 SET search_path = cte_probe_once_span, public;
 CREATE TABLE ents (
@@ -69,125 +73,93 @@ WITH (
     key_order = 'ent_id, d',
     paths = 'doc.items[]{k1 astext, k2 astext, tag astext, val float8}'
 );
-NOTICE:  sift_col "facts_col": built 12,000 rows (88.0 KB, 7.5 B/row, 18.8x vs heap, 1 parts, 2 granules, codecs: 1 const, 2 delta, 2 packed, 6 coded)
-HINT:  Inspect layout with SELECT * FROM sift.status('cte_probe_once_span.facts_col');
 CREATE INDEX scope_a ON facts USING sift_scope (ent_id, d)
 WITH (
     base = facts_col,
     pairs = 'mem_g(ent_id, grp_id) using mem_g_active',
     dims = 'src_id'
 ) WHERE (deleted_at IS NULL);
-NOTICE:  scope "_scope": the pairs of "mem_g" (ent_id, grp_id) are the distinct rows of its non-unique btree "mem_g_active" that satisfy (deleted_at IS NULL)
-DETAIL:  A pair may be several rows: a read with the meaning of IN or EXISTS counts a fact once, a join counts it once for each row and runs as written.
-NOTICE:  scope "_scope": making the journal index "mem_g_ent_id_grp_id_sift_journal" of "mem_g" (ent_id, grp_id)
-DETAIL:  The writers of "mem_g" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON cte_probe_once_span.mem_g USING sift_col (ent_id, grp_id) WITH (track_changes = 'ctid').
-NOTICE:  sift_col index "mem_g_ent_id_grp_id_sift_journal": 1 automatic choice (track_changes)
-DETAIL:  track_changes = ctid
-HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('mem_g_ent_id_grp_id_sift_journal');
 ANALYZE ents, mem_g, maps, facts;
-DO $$
-DECLARE
-    q text := $q$
-        WITH base AS (
-            SELECT f.id, f.ent_id, f.d, f.doc, e.etype, 'cur'::text AS per
-            FROM facts f
-            JOIN ents e ON e.id = f.ent_id
-            WHERE f.deleted_at IS NULL
-              AND f.d >= DATE '2025-02-01' AND f.d <= DATE '2025-05-31'
-              AND f.ent_id IN (SELECT ent_id FROM mem_g WHERE deleted_at IS NULL AND grp_id = 1)
-            UNION ALL
-            SELECT f.id, f.ent_id, f.d, f.doc, e.etype, 'prev'::text AS per
-            FROM facts f
-            JOIN ents e ON e.id = f.ent_id
-            WHERE f.deleted_at IS NULL
-              AND f.d >= DATE '2025-06-01' AND f.d <= DATE '2025-09-30'
-              AND f.ent_id IN (SELECT ent_id FROM mem_g WHERE deleted_at IS NULL AND grp_id = 1)
-        ),
-        u AS (
-            SELECT b.id, b.ent_id, b.per, mp.mk1, mp.mk2,
-                   (el->>'val')::float8 AS val
-            FROM base b
-            CROSS JOIN LATERAL jsonb_array_elements(b.doc->'items') el
-            INNER JOIN maps mp
-              ON COALESCE(mp.scope_ids, '{}'::int[]) = '{}'::int[]
-             AND mp.etype = b.etype AND mp.k1 = el->>'k1' AND mp.k2 = el->>'k2'
-            WHERE mp.mk1 IS NOT NULL
-        )
-        SELECT per, mk1, mk2, round(avg(val)::numeric, 6) AS avg_v, count(val) AS n_v FROM u GROUP BY 1, 2, 3
+SELECT $q$
+    WITH base AS (
+        SELECT f.id, f.ent_id, f.d, f.doc, e.etype, 'cur'::text AS per
+        FROM facts f
+        JOIN ents e ON e.id = f.ent_id
+        WHERE f.deleted_at IS NULL
+          AND f.d >= DATE '2025-02-01' AND f.d <= DATE '2025-05-31'
+          AND f.ent_id IN (SELECT ent_id FROM mem_g WHERE deleted_at IS NULL AND grp_id = 1)
         UNION ALL
-        SELECT per, mk1, NULL::text, round(avg(val)::numeric, 6) AS avg_v, count(val) AS n_v FROM u GROUP BY 1, 2
-        UNION ALL
-        SELECT per, NULL::text, NULL::text, round(avg(val)::numeric, 6) AS avg_v, count(val) AS n_v FROM u GROUP BY 1
-    $q$;
-    line text;
-    plan_sift text := '';
-    plan_pg text := '';
-    sift_plan_hits int;
-    pg_plan_hits int;
-    diff_cnt bigint;
-    -- Bound derivation: with a single probe-once span covering all planner
-    -- passes and (relid, attnum) deduplication, Sift probes each ordered btree
-    -- index at most once per statement, matching PG-only planning buffer hits.
-    -- Allow a small slack of 4 hits for minor metadata/catalog lookups that can
-    -- vary across PG versions/builds without masking a re-probe (each btree
-    -- re-probe on this schema adds ~10+ hits; without the fix Sift hit 118 vs 44).
-    max_slack constant int := 4;
-BEGIN
-    CREATE TEMP TABLE res_sift ON COMMIT DROP AS
-        SELECT ''::text AS per, ''::text AS mk1, ''::text AS mk2, 0::numeric AS avg_v, 0::bigint AS n_v WHERE false;
-    CREATE TEMP TABLE res_pg ON COMMIT DROP AS
-        SELECT ''::text AS per, ''::text AS mk1, ''::text AS mk2, 0::numeric AS avg_v, 0::bigint AS n_v WHERE false;
+        SELECT f.id, f.ent_id, f.d, f.doc, e.etype, 'prev'::text AS per
+        FROM facts f
+        JOIN ents e ON e.id = f.ent_id
+        WHERE f.deleted_at IS NULL
+          AND f.d >= DATE '2025-06-01' AND f.d <= DATE '2025-09-30'
+          AND f.ent_id IN (SELECT ent_id FROM mem_g WHERE deleted_at IS NULL AND grp_id = 1)
+    ),
+    u AS (
+        SELECT b.id, b.ent_id, b.per, mp.mk1, mp.mk2,
+               (el->>'val')::float8 AS val
+        FROM base b
+        CROSS JOIN LATERAL jsonb_array_elements(b.doc->'items') el
+        INNER JOIN maps mp
+          ON COALESCE(mp.scope_ids, '{}'::int[]) = '{}'::int[]
+         AND mp.etype = b.etype AND mp.k1 = el->>'k1' AND mp.k2 = el->>'k2'
+        WHERE mp.mk1 IS NOT NULL
+    )
+    SELECT per, mk1, mk2, round(avg(val)::numeric, 6) AS avg_v, count(val) AS n_v FROM u GROUP BY 1, 2, 3
+    UNION ALL
+    SELECT per, mk1, NULL::text, round(avg(val)::numeric, 6) AS avg_v, count(val) AS n_v FROM u GROUP BY 1, 2
+    UNION ALL
+    SELECT per, NULL::text, NULL::text, round(avg(val)::numeric, 6) AS avg_v, count(val) AS n_v FROM u GROUP BY 1
+$q$ AS q \gset
+-- Verify exact result parity between Sift and PG-only execution.
+CREATE TEMP TABLE res_sift AS SELECT ''::text AS per, ''::text AS mk1, ''::text AS mk2, 0::numeric AS avg_v, 0::bigint AS n_v WHERE false;
+CREATE TEMP TABLE res_pg AS SELECT ''::text AS per, ''::text AS mk1, ''::text AS mk2, 0::numeric AS avg_v, 0::bigint AS n_v WHERE false;
+SET sift.enable_agg = on;
+INSERT INTO res_sift :q;
+SET sift.enable_agg = off;
+INSERT INTO res_pg :q;
+SET sift.enable_agg = on;
+SELECT count(*) = 0 AS parity_ok FROM (
+    (SELECT * FROM res_sift EXCEPT ALL SELECT * FROM res_pg)
+    UNION ALL
+    (SELECT * FROM res_pg EXCEPT ALL SELECT * FROM res_sift)
+) d;
+ parity_ok 
+-----------
+ t
+(1 row)
 
-    EXECUTE 'INSERT INTO res_sift ' || q;
-    PERFORM set_config('sift.enable_agg', 'off', true);
-    EXECUTE 'INSERT INTO res_pg ' || q;
-    PERFORM set_config('sift.enable_agg', 'on', true);
+-- Warm up relcache/catcache/metadata caches for both modes.
+SET sift.enable_agg = off;
+EXPLAIN (BUFFERS, COSTS OFF) :q \g /dev/null
+SET sift.enable_agg = on;
+EXPLAIN (BUFFERS, COSTS OFF) :q \g /dev/null
+-- Measure warm user-index buffer hits via pg_statio_user_indexes (excluding
+-- pg_catalog reads inflated by CATCACHE_FORCE_RELEASE on assertion builds).
+-- With a single probe-once span covering all planner passes and (relid, attnum)
+-- deduplication, Sift probes each ordered btree index at most once per
+-- statement, touching no more user index buffers than PG-only planning.
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
+SELECT coalesce(sum(idx_blks_hit + idx_blks_read), 0) AS idx0
+FROM pg_statio_user_indexes WHERE schemaname = 'cte_probe_once_span' \gset
+SET sift.enable_agg = off;
+EXPLAIN (BUFFERS, COSTS OFF) :q \g /dev/null
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
+SELECT coalesce(sum(idx_blks_hit + idx_blks_read), 0) AS idx1
+FROM pg_statio_user_indexes WHERE schemaname = 'cte_probe_once_span' \gset
+SET sift.enable_agg = on;
+EXPLAIN (BUFFERS, COSTS OFF) :q \g /dev/null
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
+SELECT coalesce(sum(idx_blks_hit + idx_blks_read), 0) AS idx2
+FROM pg_statio_user_indexes WHERE schemaname = 'cte_probe_once_span' \gset
+SELECT (:idx1 - :idx0) > 0 AS pg_probed,
+       (:idx2 - :idx1) > 0 AS sift_probed,
+       (:idx2 - :idx1) <= (:idx1 - :idx0) AS probe_once_ok;
+ pg_probed | sift_probed | probe_once_ok 
+-----------+-------------+---------------
+ t         | t           | t
+(1 row)
 
-    SELECT count(*) INTO diff_cnt FROM (
-        (SELECT * FROM res_sift EXCEPT ALL SELECT * FROM res_pg)
-        UNION ALL
-        (SELECT * FROM res_pg EXCEPT ALL SELECT * FROM res_sift)
-    ) d;
-    IF diff_cnt <> 0 THEN
-        RAISE EXCEPTION 'PARITY FAIL: % differing rows', diff_cnt;
-    END IF;
-
-    -- Warm up relcache/catcache/metadata caches for both modes.
-    PERFORM set_config('sift.enable_agg', 'off', true);
-    FOR line IN EXECUTE 'EXPLAIN (BUFFERS, COSTS OFF) ' || q LOOP NULL; END LOOP;
-    PERFORM set_config('sift.enable_agg', 'on', true);
-    FOR line IN EXECUTE 'EXPLAIN (BUFFERS, COSTS OFF) ' || q LOOP NULL; END LOOP;
-
-    -- Measure warm steady-state Planning shared buffer hits.
-    PERFORM set_config('sift.enable_agg', 'off', true);
-    FOR line IN EXECUTE 'EXPLAIN (BUFFERS, COSTS OFF) ' || q LOOP
-        plan_pg := plan_pg || line || E'\n';
-    END LOOP;
-
-    PERFORM set_config('sift.enable_agg', 'on', true);
-    FOR line IN EXECUTE 'EXPLAIN (BUFFERS, COSTS OFF) ' || q LOOP
-        plan_sift := plan_sift || line || E'\n';
-    END LOOP;
-
-    pg_plan_hits   := COALESCE((regexp_match(plan_pg,   'Planning:\n\s+Buffers: shared hit=([0-9]+)'))[1]::int, 0);
-    sift_plan_hits := COALESCE((regexp_match(plan_sift, 'Planning:\n\s+Buffers: shared hit=([0-9]+)'))[1]::int, 0);
-
-    IF pg_plan_hits <= 0 OR sift_plan_hits <= 0 THEN
-        RAISE EXCEPTION 'SETUP FAIL: could not parse planning buffers (pg=%, sift=%)', pg_plan_hits, sift_plan_hits;
-    END IF;
-
-    IF sift_plan_hits > pg_plan_hits + max_slack THEN
-        RAISE EXCEPTION 'warm Sift planning touched % shared buffers vs PG-only % (bound: <= %)',
-            sift_plan_hits, pg_plan_hits, pg_plan_hits + max_slack;
-    END IF;
-
-    RAISE NOTICE 'probe_once ok: sift_plan_hits <= pg_plan_hits + %', max_slack;
-END $$;
-NOTICE:  probe_once ok: sift_plan_hits <= pg_plan_hits + 4
+DROP TABLE res_sift, res_pg;
 DROP SCHEMA cte_probe_once_span CASCADE;
-NOTICE:  drop cascades to 4 other objects
-DETAIL:  drop cascades to table ents
-drop cascades to table mem_g
-drop cascades to table maps
-drop cascades to table facts
