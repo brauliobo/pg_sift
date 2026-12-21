@@ -158,13 +158,13 @@ sift_granule_state_read(Relation rel, const SiftPart *part)
 		sec->hdr.magic != SIFT_GRANULE_STATE_MAGIC ||
 		(sec->hdr.flags & ~SIFT_GSTATE_HDR_KNOWN) != 0)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule state section is invalid.");
-	if (sec->hdr.version == SIFT_GRANULE_STATE_VERSION_V1)
+	if (sec->hdr.version == SIFT_GRANULE_STATE_VERSION_LEGACY)
 	{
-		const uint64 v1_entry_size = 48;
+		const uint64 legacy_entry_size = 48;
 
 		if (sec->hdr.col_count != 0 ||
-			(len - sizeof(SiftGranuleStateHeader)) / v1_entry_size != sec->hdr.count ||
-			(len - sizeof(SiftGranuleStateHeader)) % v1_entry_size != 0)
+			(len - sizeof(SiftGranuleStateHeader)) / legacy_entry_size != sec->hdr.count ||
+			(len - sizeof(SiftGranuleStateHeader)) % legacy_entry_size != 0)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The granule state section is invalid.");
 		pfree(sec);
 		return NULL;
