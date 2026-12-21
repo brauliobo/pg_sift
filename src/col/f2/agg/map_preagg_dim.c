@@ -96,7 +96,7 @@ dim_ok(SiftAggMapPreagg *m, const UnRun *u, int d, int *ldim_out, int *kdim_out,
 		return true;
 	if (xd->mode == SAGG_J_LEFT_EQUI && xd->npay > 0 && !xd->first_row && !xd->probed)
 		return sift_agg_map_dim_kdim_ok(u, d, kdim_out);
-	if (dim->shape.nkeys != 1 || dim->shape.kcls[0] != SSC_INT ||
+	if (!sift_agg_preagg_dim_keys_ok(dim, p->fslot[d], slot) ||
 		slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 || u->cols[slot].member || u->cols[slot].json || u->cols[slot].month)
 		return false;
 	if (dim->shape.mode == SAGG_J_RANGE_SMALL)
@@ -110,14 +110,8 @@ dim_ok(SiftAggMapPreagg *m, const UnRun *u, int d, int *ldim_out, int *kdim_out,
 	}
 	if (xd->npay != 0 || !(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI))
 		return false;
-	for (int k = 0; k < u->ps.npred; k++)
-		if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN && sift_f2_unnest_in_dim_keys(&u->ps.pred[k], dim))
-		{
-			if (*mdim_out < 0)
-				*mdim_out = d;
-			return true;
-		}
-	if (!sift_agg_preagg_add_filter_dim(dim, u->cols[slot].leaf, m->fdims, &m->nfdims))
+	if (!sift_agg_preagg_dim_filter_ok(dim, p->fslot[d], slot, u->cols[slot].leaf,
+									   u->ps.pred, u->ps.npred, false, m->fdims, &m->nfdims))
 		return false;
 	if (*mdim_out < 0)
 		*mdim_out = d;
@@ -700,14 +694,26 @@ ldim_lookup(const SiftStarDim *d, int64 key)
 	if (d->dense)
 		return sift_star_dense_row(d, key);
 	{
-		const uint64 h = sift_star_mix64(sift_star_mix64((uint64) key));
-		uint32		slot = (uint32) h & (d->ht_cap - 1);
+		const uint64 kh = sift_star_mix64((uint64) key);
+		uint64		h = 0;
+		uint32		slot;
+
+		for (int k = 0; k < d->shape.nkeys; k++)
+			h = sift_star_mix64(h * 31 + kh);
+		slot = (uint32) h & (d->ht_cap - 1);
 
 		for (; d->head[slot] != 0; slot = (slot + 1) & (d->ht_cap - 1))
 		{
 			const uint32 r0 = d->head[slot] - 1;
+			bool		eq = true;
 
-			if (!d->null[0][r0] && d->col[0][r0] == (uint64) key)
+			for (int k = 0; k < d->shape.nkeys; k++)
+				if (d->null[k][r0] || d->col[k][r0] != (uint64) key)
+				{
+					eq = false;
+					break;
+				}
+			if (eq)
 				return d->head[slot];
 		}
 		return 0;

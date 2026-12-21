@@ -242,8 +242,19 @@ filter_dims_f2(const SiftAggExt *x, int *ldim_out, int *kdim_out)
 			*kdim_out = d;
 			continue;
 		}
-		if (xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0)
+		if (xd->nkeys < 1 || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0)
 			return false;
+		if (xd->nkeys > 1)
+		{
+			if ((xd->mode != SAGG_J_INNER_EQUI && xd->mode != SAGG_J_SEMI_EQUI) ||
+				xd->fatt[0] <= 0 || !lookup_key_type_ok(xd->ftype[0]))
+				return false;
+			for (int k = 1; k < xd->nkeys; k++)
+				if (xd->fsrc[k] != SAGG_SRC_ATTR || xd->kx[k] != 0 ||
+					xd->fatt[k] != xd->fatt[0] || xd->ftype[k] != xd->ftype[0] ||
+					xd->ktype[k] != xd->ktype[0])
+					return false;
+		}
 		if (xd->mode == SAGG_J_RANGE_SMALL)
 		{
 			if (has_range || xd->fatt[0] <= 0)

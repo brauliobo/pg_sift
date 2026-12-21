@@ -14,6 +14,7 @@
 #include "core/bounds.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
+#include "col/f2/agg/unnest/int.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/pred/pred.h"
 
@@ -715,6 +716,32 @@ sift_agg_preagg_add_filter_dim(const SiftStarDim *dim, int raw_leaf,
 		return false;
 	fdims[(*nfdims)++] = (SiftPreaggFilterDim) {.dim = dim, .raw_leaf = raw_leaf};
 	return true;
+}
+
+bool
+sift_agg_preagg_dim_keys_ok(const SiftStarDim *dim, const int *fslots, int slot)
+{
+	if (dim->shape.nkeys < 1 || dim->shape.kcls[0] != SSC_INT)
+		return false;
+	for (int k = 1; k < dim->shape.nkeys; k++)
+		if (fslots[k] != slot || dim->shape.kcls[k] != SSC_INT)
+			return false;
+	return true;
+}
+
+bool
+sift_agg_preagg_dim_filter_ok(const SiftStarDim *dim, const int *fslots, int slot,
+							  int raw_leaf, const SiftColPred *preds, int npred,
+							  bool allow_eq, SiftPreaggFilterDim *fdims, int *nfdims)
+{
+	if (!sift_agg_preagg_dim_keys_ok(dim, fslots, slot))
+		return false;
+	for (int k = 0; k < npred; k++)
+		if (preds[k].col == raw_leaf &&
+			(preds[k].op == SIFT_COLOP_IN || (allow_eq && preds[k].op == SIFT_COLOP_EQ)) &&
+			sift_f2_unnest_in_dim_keys(&preds[k], dim))
+			return true;
+	return sift_agg_preagg_add_filter_dim(dim, raw_leaf, fdims, nfdims);
 }
 
 bool

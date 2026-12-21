@@ -241,6 +241,10 @@ extern bool sift_agg_preagg_elem_bind_init(SiftPreaggElemBind *eb, const SiftAgg
 extern bool sift_agg_preagg_star_dim_has(const struct SiftStarDim *dim, int64 key);
 extern bool sift_agg_preagg_add_filter_dim(const struct SiftStarDim *dim, int raw_leaf,
 										   SiftPreaggFilterDim *fdims, int *nfdims);
+extern bool sift_agg_preagg_dim_keys_ok(const struct SiftStarDim *dim, const int *fslots, int slot);
+extern bool sift_agg_preagg_dim_filter_ok(const struct SiftStarDim *dim, const int *fslots, int slot,
+										  int raw_leaf, const SiftColPred *preds, int npred,
+										  bool allow_eq, SiftPreaggFilterDim *fdims, int *nfdims);
 extern bool sift_agg_preagg_elem_bind_fdims(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 											const SiftPreaggFilterDim *fdims, int nfdims,
 											SiftPreaggElemBind *eb);

@@ -102,7 +102,7 @@ two_preagg_joins_ok(TwoPreaggCtx *ctx, const UnRun *u, const SiftTwoCellsPlan *p
 				return false;
 			continue;
 		}
-		if (dim->shape.kcls[0] != SSC_INT ||
+		if (!sift_agg_preagg_dim_keys_ok(dim, p->fslot[d], slot) ||
 			slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 ||
 			u->cols[slot].member || u->cols[slot].json || u->cols[slot].month)
 			return false;
@@ -111,32 +111,16 @@ two_preagg_joins_ok(TwoPreaggCtx *ctx, const UnRun *u, const SiftTwoCellsPlan *p
 			if (dim->shape.mode != SAGG_J_INNER_EQUI || dim->shape.on ||
 				(d == ext->mapping_entity_dim && !sift_agg_ldim_keys_unique(dim)))
 				return false;
-			for (int k = 1; k < dim->shape.nkeys; k++)
-				if (p->fslot[d][k] != slot || dim->shape.kcls[k] != SSC_INT)
-					return false;
 			continue;
 		}
-		if (dim->shape.nkeys != 1)
-			return false;
 		if (dim->shape.mode == SAGG_J_RANGE_SMALL && !dim->shape.on)
 			continue;
 		if (!(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI ||
 			  (dim->shape.mode == SAGG_J_INNER_EQUI && !dim->shape.on && plan_mult_invariant(plan))))
 			return false;
-		{
-			bool		has_in = false;
-
-			for (int k = 0; k < u->ps.npred; k++)
-				if (u->ps.pred[k].col == u->cols[slot].leaf &&
-					(u->ps.pred[k].op == SIFT_COLOP_IN || u->ps.pred[k].op == SIFT_COLOP_EQ) &&
-					sift_f2_unnest_in_dim_keys(&u->ps.pred[k], dim))
-				{
-					has_in = true;
-					break;
-				}
-			if (!has_in && !sift_agg_preagg_add_filter_dim(dim, u->cols[slot].leaf, ctx->fdims, &ctx->nfdims))
-				return false;
-		}
+		if (!sift_agg_preagg_dim_filter_ok(dim, p->fslot[d], slot, u->cols[slot].leaf,
+										   u->ps.pred, u->ps.npred, true, ctx->fdims, &ctx->nfdims))
+			return false;
 	}
 	return true;
 }
