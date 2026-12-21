@@ -81,6 +81,7 @@ extern double sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, AttrN
  * The share of the granules (in *sel: of the rows) the quals of rel leave that do not read the key the parts of ix are sorted by first, at most cap: a join that keeps the granules of
  * some keys (sift_agg_join_key_share) keeps that share of them, as the parts hold the rows of each key ordered by the columns after it
  */
+extern double sift_agg_off_key_sel(PlannerInfo *root, RelOptInfo *rel, AttrNumber lead, double cap);
 extern double sift_agg_off_key_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, double cap, double *sel);
 
 extern double sift_agg_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows);

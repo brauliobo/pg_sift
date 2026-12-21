@@ -30,14 +30,14 @@ CREATE TEMP TABLE res_col AS
 SELECT f.k2, sum(f.val) AS s
 FROM tbl_lead_key_prune.facts_col f
 JOIN tbl_lead_key_prune.dims d ON d.k1 = f.k1
-WHERE d.k1 IN (7, 14)
+WHERE d.tag = 7
 GROUP BY f.k2;
 
 CREATE TEMP TABLE res_tbl AS
 SELECT f.k2, sum(f.val) AS s
 FROM tbl_lead_key_prune.facts_tbl f
 JOIN tbl_lead_key_prune.dims d ON d.k1 = f.k1
-WHERE d.k1 IN (7, 14)
+WHERE d.tag = 7
 GROUP BY f.k2;
 
 SET sift.enable_agg = off;
@@ -45,7 +45,7 @@ CREATE TEMP TABLE res_pg AS
 SELECT f.k2, sum(f.val) AS s
 FROM tbl_lead_key_prune.facts_col f
 JOIN tbl_lead_key_prune.dims d ON d.k1 = f.k1
-WHERE d.k1 IN (7, 14)
+WHERE d.tag = 7
 GROUP BY f.k2;
 RESET sift.enable_agg;
 
@@ -62,13 +62,13 @@ DECLARE
     plan_tbl text := '';
 BEGIN
     FOR line IN EXECUTE
-        'EXPLAIN (COSTS ON) SELECT f.k2, sum(f.val) FROM tbl_lead_key_prune.facts_col f JOIN tbl_lead_key_prune.dims d ON d.k1 = f.k1 WHERE d.k1 IN (7, 14) GROUP BY f.k2'
+        'EXPLAIN (COSTS ON) SELECT f.k2, sum(f.val) FROM tbl_lead_key_prune.facts_col f JOIN tbl_lead_key_prune.dims d ON d.k1 = f.k1 WHERE d.tag = 7 GROUP BY f.k2'
     LOOP
         plan_col := plan_col || line || E'\n';
     END LOOP;
 
     FOR line IN EXECUTE
-        'EXPLAIN (COSTS ON) SELECT f.k2, sum(f.val) FROM tbl_lead_key_prune.facts_tbl f JOIN tbl_lead_key_prune.dims d ON d.k1 = f.k1 WHERE d.k1 IN (7, 14) GROUP BY f.k2'
+        'EXPLAIN (COSTS ON) SELECT f.k2, sum(f.val) FROM tbl_lead_key_prune.facts_tbl f JOIN tbl_lead_key_prune.dims d ON d.k1 = f.k1 WHERE d.tag = 7 GROUP BY f.k2'
     LOOP
         plan_tbl := plan_tbl || line || E'\n';
     END LOOP;

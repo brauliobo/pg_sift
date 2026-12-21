@@ -170,10 +170,9 @@ sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, AttrNumber lead, co
 	return Min(*keys / Max(ndistinct(root, fvar), 1.0), 1.0);
 }
 
-double
-sift_agg_off_key_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, double cap, double *sel)
+static List *
+off_key_quals(RelOptInfo *rel, AttrNumber lead)
 {
-	const AttrNumber lead = sift_agg_lead_heap_att(ix);
 	List	   *rest = NIL;
 
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
@@ -184,6 +183,20 @@ sift_agg_off_key_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *i
 		if (lead == 0 || !bms_is_member(lead - FirstLowInvalidHeapAttributeNumber, atts))
 			rest = lappend(rest, ri);
 	}
+	return rest;
+}
+
+double
+sift_agg_off_key_sel(PlannerInfo *root, RelOptInfo *rel, AttrNumber lead, double cap)
+{
+	return Min(clauselist_selectivity(root, off_key_quals(rel, lead), rel->relid, JOIN_INNER, NULL), cap);
+}
+
+double
+sift_agg_off_key_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, double cap, double *sel)
+{
+	List	   *rest = off_key_quals(rel, sift_agg_lead_heap_att(ix));
+
 	*sel = Min(clauselist_selectivity(root, rest, rel->relid, JOIN_INNER, NULL), cap);
 	return Min(sift_agg_index_prune(root, rel, ix, rest), cap);
 }

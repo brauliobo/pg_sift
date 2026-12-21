@@ -182,23 +182,28 @@ sift_agg_table_qual_cost(PlannerInfo *root, Oid relid, const List *vqual)
 void
 sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total)
 {
-	SiftAggCostIn in = {.tuples = rel->tuples,.pages = rel->pages,.rows = rel->rows,.f_prune = sift_agg_table_prune(root, rel->relid, rel->baserestrictinfo, sift_agg_table_lead(relid)),.groups = groups,
+	const AttrNumber lead = sift_agg_table_lead(relid);
+	SiftAggCostIn in = {.tuples = rel->tuples,.pages = rel->pages,.rows = rel->rows,.f_prune = sift_agg_table_prune(root, rel->relid, rel->baserestrictinfo, lead),.groups = groups,
 	.row_frac = sift_agg_rel_row_frac(relid),.ncols_read = sift_agg_spec_ncols_read(spec),.natts = rel->max_attr};
+	const double granules = Max(1.0, ceil(Max(in.tuples, 1.0) / sift_f2_granule_rows()));
+	double		join_range_share = 1.0;
 
 	in.open = sift_agg_open_cost(root, rel, spec, relid, true);
 	in.qual_row = sift_agg_table_qual_cost(root, relid, spec->vqual);
-	if (spec->key_runs > 0)
-	{
-		const double granules = Max(1.0, ceil(Max(in.tuples, 1.0) / sift_f2_granule_rows()));
-
-		in.f_prune = Min(in.f_prune, Min(spec->key_share + spec->key_runs / granules, 1.0));
-	}
 	if (spec->ext != NULL && spec->ext->ndims > 0)
 	{
-		const double granules = Max(1.0, ceil(Max(in.tuples, 1.0) / sift_f2_granule_rows()));
-
-		in.f_prune = Min(in.f_prune, sift_agg_range_join_prune(root, rel, NULL, spec, NULL, granules));
+		join_range_share = sift_agg_range_join_prune(root, rel, NULL, spec, NULL, granules);
+		in.f_prune = Min(in.f_prune, join_range_share);
+		if (join_range_share < 1.0)
+			in.rows = Min(in.rows, Max(in.f_prune * in.tuples, 1.0));
 		in.qual_row += sift_agg_in_lists_cost(NULL, rel->baserestrictinfo);
+	}
+	if (spec->key_runs > 0)
+	{
+		const double sel = sift_agg_off_key_sel(root, rel, lead, join_range_share);
+
+		in.f_prune = Min(in.f_prune, Min(spec->key_share + spec->key_runs / granules, 1.0));
+		in.rows = Min(in.rows, Max(spec->key_share * sel * in.tuples, 1.0));
 	}
 	sift_agg_scan_cost(&in, startup, total);
 }
