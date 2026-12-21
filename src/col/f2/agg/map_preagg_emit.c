@@ -730,8 +730,16 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 		}
 		if (eff_prunable == 0)
 		{
-			est_cells = (double) gc.ncells;
-			all_blocks = true;
+			if (ld >= 0 && match_frac > 0.0 && match_frac < 1.0)
+			{
+				est_cells = sift_preagg_pruned_cells((double) gc.ncells, match_frac, 0.0);
+				all_blocks = false;
+			}
+			else
+			{
+				est_cells = (double) gc.ncells;
+				all_blocks = true;
+			}
 		}
 		else if (eff_prunable == 1u &&
 				 ((rd == 0 && time_frac > 0.0 && time_frac < 1.0) || (ld == 0 && hull_frac > 0.0)))
