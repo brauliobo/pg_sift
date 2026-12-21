@@ -137,7 +137,7 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 			const bool	dv_miss = (r->link.src_dv_gen != src->dv_gen || r->link.src_ndead != src->ndead) && dv_ok[si] <= 0;
 			const bool	cd_miss = relevant_fold && !sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, relevant_fold, true);
 
-			if (cd_miss && !dv_miss &&
+			if (cd_miss && !dv_miss && (corrs == NULL || !corrs->complete) &&
 				!(r->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)))
 			{
 				const bool	first_ok = sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, 1, folded_gs, relevant_fold, dv_ok[si] > 0);

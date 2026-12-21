@@ -455,6 +455,52 @@ cleanup:
 	return ok;
 }
 
+static void
+fallback_corr_run(Relation heap, Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+				  const SiftDerivedSourcePart *src_part, const SiftPart *base_part, const SiftGranuleDesc *dir,
+				  const SiftCompactLineageView *lin, const SiftCompactLineageGran *gmap,
+				  const SiftGranuleStateSec *folded_gs, bool relevant_fold,
+				  const SiftDerivedLedger *previous, const SiftMergeGranRun *run, SiftDerivedBuild *build)
+{
+	const uint32 si = gmap[run->out_gran].src_idx;
+	const uint32 sg = gmap[run->out_gran].src_granule;
+	const SiftCompactLineageSrc *src = &lin->sources[si];
+	uint32		src_base = 0;
+
+	if (run->span <= 1 || !relevant_fold)
+	{
+		sift_preagg_build_range(heap, index, base, src_part, spec,
+								run->out_gran, run->out_gran + run->span, build, NULL);
+		return;
+	}
+	for (uint32 s = 0; s < si; s++)
+		src_base += lin->sources[s].ngranules;
+	for (uint32 k = 0; k < run->span; )
+	{
+		const bool	clean = sift_preagg_cd_folded_matches(index, &run->rec, src, src_base, sg + k, 1, folded_gs, relevant_fold, true);
+		uint32		len = 1;
+		SiftMergeGranRun sub = *run;
+		SiftDerivedRecord sub_rec;
+
+		while (k + len < run->span &&
+			   sift_preagg_cd_folded_matches(index, &run->rec, src, src_base, sg + k + len, 1, folded_gs, relevant_fold, true) == clean)
+			len++;
+		sub.out_gran = run->out_gran + k;
+		sub.slot_off = run->slot_off + k;
+		sub.span = len;
+		sub.needs_corr = false;
+		sub.apply_cd = false;
+		if (clean &&
+			rewrite_granule_run(index, base, spec, &src_part->part, base_part, dir, lin, previous, NULL,
+								&sub, build, &build->guard, &sub_rec))
+			sift_derived_append(build, &sub_rec);
+		else
+			sift_preagg_build_range(heap, index, base, src_part, spec,
+									sub.out_gran, sub.out_gran + len, build, NULL);
+		k += len;
+	}
+}
+
 static bool
 relink_granules(Relation heap, Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 				const SiftDerivedSourcePart *src_part, const SiftPart *base_part, const SiftCompactLineageView *lin,
@@ -516,8 +562,12 @@ relink_granules(Relation heap, Relation index, const SiftDerivedBase *base, cons
 		{
 			const uint64 saved_cap = build->scan_cap;
 			build->scan_cap = 0;
-			sift_preagg_build_range(heap, index, base, src_part, spec,
-									runs[i].out_gran, runs[i].out_gran + runs[i].span, build, NULL);
+			if (runs[i].needs_corr)
+				fallback_corr_run(heap, index, base, spec, src_part, base_part, dir, lin, gmap,
+								  folded_gs, relevant_fold, previous, &runs[i], build);
+			else
+				sift_preagg_build_range(heap, index, base, src_part, spec,
+										runs[i].out_gran, runs[i].out_gran + runs[i].span, build, NULL);
 			build->scan_cap = saved_cap;
 		}
 		else if (runs[i].needs_rewrite)
