@@ -621,7 +621,7 @@ rollup_kept(GranCtx *x)
 {
 	const uint64 bytes = x->engine.ngroups * sift_pag_cell_size(x->cd);
 
-	if (!x->fact_rollup || x->exempt || rollup_folds_facts(x))
+	if (!x->fact_rollup || rollup_folds_facts(x))
 		return true;
 	if (x->budget->unfolded + bytes > x->budget->slack)
 		return false;
