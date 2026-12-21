@@ -102,6 +102,40 @@ lappend_oid(List *list, Oid datum)
 	return list;
 }
 
+List *
+list_make2_impl(NodeTag t, ListCell datum1, ListCell datum2)
+{
+	List	   *list = palloc0(sizeof(List));
+
+	list->type = t;
+	list->length = 2;
+	list->max_length = 2;
+	list->elements = palloc(2 * sizeof(ListCell));
+	list->elements[0] = datum1;
+	list->elements[1] = datum2;
+	return list;
+}
+
+Integer *
+makeInteger(int i)
+{
+	Integer    *v = palloc0(sizeof(Integer));
+
+	v->type = T_Integer;
+	v->ival = i;
+	return v;
+}
+
+String *
+makeString(char *str)
+{
+	String	   *v = palloc0(sizeof(String));
+
+	v->type = T_String;
+	v->sval = str;
+	return v;
+}
+
 bool
 list_member_oid(const List *list, Oid datum)
 {
@@ -191,11 +225,11 @@ test_partitioned_elem_unnest_vetoes_only_list_lookup(void)
 	SIFT_CHECKF(list_length(spec.derived_list_veto) == 1,
 				"expected 1 vetoed list_lookup preagg, got %d",
 				list_length(spec.derived_list_veto));
-	SIFT_CHECK(list_member_oid(spec.derived_list_veto, OID_LIST_LOOKUP));
-	SIFT_CHECK(!list_member_oid(spec.derived_list_veto, OID_PLAIN_NO_OPTS));
-	SIFT_CHECK(!list_member_oid(spec.derived_list_veto, OID_PLAIN_WITH_OPTS));
-	SIFT_CHECK(!list_member_oid(spec.derived_list_veto, OID_HYPOTHETICAL));
-	SIFT_CHECK(!list_member_oid(spec.derived_list_veto, OID_OTHER_AM));
+	SIFT_CHECK(sift_preagg_veto_reason(spec.derived_list_veto, OID_LIST_LOOKUP) != NULL);
+	SIFT_CHECK(sift_preagg_stored_oid_allowed(OID_PLAIN_NO_OPTS, spec.derived_list_veto));
+	SIFT_CHECK(sift_preagg_stored_oid_allowed(OID_PLAIN_WITH_OPTS, spec.derived_list_veto));
+	SIFT_CHECK(sift_preagg_stored_oid_allowed(OID_HYPOTHETICAL, spec.derived_list_veto));
+	SIFT_CHECK(sift_preagg_stored_oid_allowed(OID_OTHER_AM, spec.derived_list_veto));
 	SIFT_CHECKF(open_balance == 0, "index_open/close balanced (%d)", open_balance);
 }
 
