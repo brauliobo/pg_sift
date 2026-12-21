@@ -18,6 +18,7 @@
 #include "col/api/ident.h"
 #include "col/am/int.h"
 #include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "core/catalog.h"
 #include "col/scope/scope.h"
 
@@ -571,7 +572,7 @@ sift_col_plan_cache_memo(uint64 *epoch)
 	const uint32 xcnt = snap != NULL ? snap->xcnt : 0;
 
 	if (cx == NULL)
-		cx = sift_mem_allocset_create(CacheMemoryContext, "sift cache plan memo");
+		cx = sift_cache_create_context("sift cache plan memo");
 	else if (last_inval != inval || last_cid != cid ||
 			 last_xmin != xmin || last_xmax != xmax || last_xcnt != xcnt)
 	{

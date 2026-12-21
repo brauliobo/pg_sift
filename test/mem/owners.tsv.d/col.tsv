@@ -1123,7 +1123,7 @@ col/f2/agg/bridge.h	loop	sift_f2_zone_shape
 col/f2/agg/bridge.h	loop*4	sift_f2_zone_hist
 col/f2/agg/card.c	allocate	card_open_part part_zones
 col/f2/agg/card.c	allocate*2 loop*2	copy_chosen_parts
-col/f2/agg/card.c	allocate*3 loop*9	build_view
+col/f2/agg/card.c	allocate*2 loop*9	build_view
 col/f2/agg/card.c	allocate*5 callback loop	sift_f2_card_ensure_col
 col/f2/agg/card.c	callback	sift_f2_agg_card_view
 col/f2/agg/card.c	loop	col_leaf column_bytes hydrate_chosen
@@ -1134,7 +1134,8 @@ col/f2/agg/card_mstats.c	loop*2	sort_mv_desc
 col/f2/agg/card_mstats.c	loop*3	sift_agg_preagg_granule_cells
 col/f2/agg/card_mstats.c	loop*4	sift_f2_card_fold_mstats_joints
 col/f2/agg/card_mstats.c	loop*5	fold_mstats_col
-col/f2/agg/card_shm.c	allocate*3 loop	sift_f2_card_shm_load
+col/f2/agg/card_int.h	allocate	sift_f2_card_view_alloc
+col/f2/agg/card_shm.c	allocate*2 loop	sift_f2_card_shm_load
 col/f2/agg/card_shm.c	loop	card_shm_find_slot card_shm_init sift_f2_card_shm_make_key
 col/f2/agg/colstat.c	allocate	stat_slot
 col/f2/agg/colstat.c	allocate*5 loop*2	sift_agg_colstat_begin
@@ -1871,8 +1872,8 @@ col/f2/compact/compact.c	allocate loop*2	add_part_rows sift_compact_batch_write
 col/f2/compact/compact.c	allocate loop*5	compact_online
 col/f2/compact/compact.c	allocate*2	sink_output
 col/f2/compact/compact.c	allocate*2 loop	par_written
-col/f2/compact/compact.c	loop	folds_any row_fits_elems sink_any_at_cap sink_flush sink_take
-col/f2/compact/compact.c	loop*2	sink_flush_due
+col/f2/compact/compact.c	loop	folds_any row_fits_elems sink_any_at_cap sink_take
+col/f2/compact/compact.c	loop*2	sink_flush sink_flush_due
 col/f2/compact/corr_row.c	allocate*13 loop*2	sift_corr_row_snapshot_before_fold
 col/f2/compact/corr_row.c	allocate*4 loop	reserve_corr sift_corr_row_attach_draft
 col/f2/compact/corr_row.c	loop	row_changed sift_corr_row_capture_dead sift_corr_row_diff_after_fold
@@ -1985,8 +1986,10 @@ col/f2/cost.c	loop*2	const_in_runs cost_part_count
 col/f2/cube/absorbed.c	allocate*2 loop*2	sift_scope_absorbed_read
 col/f2/cube/absorbed.c	loop	ent_lower sift_scope_absorbed_span_rows
 col/f2/cube/access.h	allocate	sift_scope_bytes_view
+col/f2/cube/assemble.c	allocate loop	sec_cursor_wrap
 col/f2/cube/assemble.c	allocate*4 loop*2	sift_plan_drops_ex
-col/f2/cube/assemble.c	allocate*5 loop*14	sift_refresh_run
+col/f2/cube/assemble.c	allocate*5 loop*18	sift_refresh_run
+col/f2/cube/assemble.c	callback loop*2	sec_cursor_read
 col/f2/cube/assemble.c	loop	join_key_stream
 col/f2/cube/assemble_em.c	allocate	sift_refresh_partial_em
 col/f2/cube/assemble_em.c	allocate loop*2	em_collect_affected_ents sift_refresh_part_local_em

@@ -128,15 +128,13 @@ sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 #endif
 }
 
-#define SEC_CURSOR_SLOTS SIFT_SCOPE_SPILL_SLOTS_DEFAULT
-
 typedef struct SecCursor
 {
 	SiftScopeSection base;
-	char	   *buf[SEC_CURSOR_SLOTS];
-	uint64		buf_off[SEC_CURSOR_SLOTS];
-	uint32		buf_len[SEC_CURSOR_SLOTS];
-	uint32		lru[SEC_CURSOR_SLOTS];
+	char	   *buf[SIFT_SCOPE_SPILL_SLOTS_DEFAULT];
+	uint64		buf_off[SIFT_SCOPE_SPILL_SLOTS_DEFAULT];
+	uint32		buf_len[SIFT_SCOPE_SPILL_SLOTS_DEFAULT];
+	uint32		lru[SIFT_SCOPE_SPILL_SLOTS_DEFAULT];
 	uint32		clock;
 	uint32		buf_cap;
 } SecCursor;
@@ -152,7 +150,7 @@ sec_cursor_read(void *arg, uint64 off, uint64 len, void *dst)
 		int			hit = -1;
 		int			victim = 0;
 
-		for (int i = 0; i < SEC_CURSOR_SLOTS; i++)
+		for (int i = 0; i < SIFT_SCOPE_SPILL_SLOTS_DEFAULT; i++)
 		{
 			if (c->buf_len[i] > 0 && off >= c->buf_off[i] && off < c->buf_off[i] + c->buf_len[i])
 			{
@@ -192,7 +190,7 @@ sec_cursor_wrap(SecCursor *c, SiftScopeSection *sec)
 		return;
 	c->base = *sec;
 	c->buf_cap = (uint32) Min((uint64) BLCKSZ, sec->len);
-	for (int i = 0; i < SEC_CURSOR_SLOTS; i++)
+	for (int i = 0; i < SIFT_SCOPE_SPILL_SLOTS_DEFAULT; i++)
 		c->buf[i] = palloc(c->buf_cap);
 	sec->off = 0;
 	sec->read = sec_cursor_read;
@@ -547,7 +545,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		{
 			bool		used = false;
 
-			for (int si = 0; si < SEC_CURSOR_SLOTS; si++)
+			for (int si = 0; si < SIFT_SCOPE_SPILL_SLOTS_DEFAULT; si++)
 				if (fresh_curs[ci].buf[si] != NULL)
 				{
 					pfree(fresh_curs[ci].buf[si]);
