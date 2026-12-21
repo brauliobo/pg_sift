@@ -548,6 +548,47 @@ sift_col_plan_memo(uint64 *plan)
 	return plan_memo;
 }
 
+/*
+ * Backend-lifetime memo shared across planning cycles for read-only lookups
+ * invalidated on invalidation messages, CommandId, or active snapshot changes.
+ * Named "sift cache ..." so the leak gate treats it as a bounded cache.
+ */
+MemoryContext
+sift_col_plan_cache_memo(uint64 *epoch)
+{
+	static MemoryContext cx;
+	static uint64 seq;
+	static uint64 last_inval;
+	static CommandId last_cid;
+	static TransactionId last_xmin;
+	static TransactionId last_xmax;
+	static uint32 last_xcnt;
+	const uint64 inval = SharedInvalidMessageCounter;
+	const CommandId cid = GetCurrentCommandId(false);
+	const Snapshot snap = ActiveSnapshotSet() ? GetActiveSnapshot() : NULL;
+	const TransactionId xmin = snap != NULL ? snap->xmin : InvalidTransactionId;
+	const TransactionId xmax = snap != NULL ? snap->xmax : InvalidTransactionId;
+	const uint32 xcnt = snap != NULL ? snap->xcnt : 0;
+
+	if (cx == NULL)
+		cx = sift_mem_allocset_create(CacheMemoryContext, "sift cache plan memo");
+	else if (last_inval != inval || last_cid != cid ||
+			 last_xmin != xmin || last_xmax != xmax || last_xcnt != xcnt)
+	{
+		MemoryContextReset(cx);
+		seq++;
+	}
+	if (seq == 0)
+		seq = 1;
+	last_inval = inval;
+	last_cid = cid;
+	last_xmin = xmin;
+	last_xmax = xmax;
+	last_xcnt = xcnt;
+	*epoch = seq;
+	return cx;
+}
+
 typedef struct PlanRel
 {
 	Oid			relid;

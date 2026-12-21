@@ -30,8 +30,11 @@
 #define SIFT_SEC_DECOMP_MAX 135266304
 #define SIFT_SCOPE_SPILL_CACHE_SLOTS 32
 #define SIFT_DROP_PAGE_EVENTS 1024
+#define SIFT_ROUTE_MEMO_MAX 256
 
 #define SIFT_LIMITS(X) \
+	X(route_memo_entries, "SIFT_ROUTE_MEMO_MAX", "core/limits.h", SIFT_ROUTE_MEMO_MAX, "entries", \
+	  "entries cached per cross-cycle scope route memo table before reset", "the memo table resets and recomputes on the next lookup", "-", 1) \
 	X(retry_tries, "-", "core/retry.h", 64, "attempts", "optimistic writes and reads", "serialization failure", "-", 1) \
 	X(chain_tries, "-", "core/retry.h", 1048576, "versions", "row version traversal", "serialization failure", "-", 1) \
 	X(scope_batch_granules, "SLOT_BATCH_MAX_GRANS", "col/f2/scope/int.h", SLOT_BATCH_MAX_GRANS, "granules", \

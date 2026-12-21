@@ -4,3 +4,4 @@ scope_spill_cache_slots	direct-mapped block cache for scope summary unspill read
 num_expr_bits	fixed 95-bit SiftI128 representation split between 128-bit and 256-bit accumulators; tested indirectly at 191-bit overflow
 rollup_queue	retired Format 1 on-demand rollup queue array bound (enqueue path removed in 6.0; retired SQL view in core/retired.c)
 rollup_workers	retired Format 1 per-database rollup worker table bound (background worker spawn removed in 6.0)
+route_memo_entries	backend-local cross-cycle scope route memo table cap; reaching the cap resets the table and recomputes on the next lookup

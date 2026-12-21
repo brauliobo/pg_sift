@@ -160,6 +160,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
+| entries cached per cross-cycle scope route memo table before reset | `256 entries` | the memo table resets and recomputes on the next lookup | — | `core/limits.h` `SIFT_ROUTE_MEMO_MAX` |
 | optimistic writes and reads | `64 attempts` | serialization failure | — | `core/retry.h` |
 | row version traversal | `1,048,576 versions` | serialization failure | — | `core/retry.h` |
 | inputs to one BM25 merge | `256 segments` | select a smaller group | — | `bm25/runs.h` `MAX_MERGE_FANIN` |

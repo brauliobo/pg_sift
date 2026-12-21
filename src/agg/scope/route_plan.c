@@ -33,6 +33,7 @@
 #include "agg/scope/scope.h"
 #include "agg/vexpr.h"
 #include "col/api/rel.h"
+#include "core/limits.h"
 #include "col/scope/scope.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
@@ -116,7 +117,6 @@ typedef struct RouteShareMemoKey
 	Oid			summary_oid;
 	int			ord;
 	int			member_col;
-	int			join_share_bp;
 	int			nkeys;
 	int64		keys[64];
 } RouteShareMemoKey;
@@ -126,40 +126,45 @@ typedef struct RouteShareMemo
 	RouteShareMemoKey key;
 	uint64		inval;
 	CommandId	cid;
+	int			join_share_bp;
+	bool		used_join_share;
 	double		share;
 	const char *why;
 } RouteShareMemo;
 
 static RouteShareMemo *
-route_share_memo_entry(const RouteShareMemoKey *key, bool *hit)
+route_share_memo_entry(const RouteShareMemoKey *key, int jsbp, bool *hit)
 {
 	static HTAB *entries;
 	static uint64 epoch;
 	uint64		plan;
-	MemoryContext cx = sift_col_plan_memo(&plan);
+	uint64		cache_epoch;
+	MemoryContext cx;
 	const uint64 inval = SharedInvalidMessageCounter;
 	const CommandId cid = GetCurrentCommandId(false);
 	RouteShareMemo *e;
 	bool		found = false;
 
 	*hit = false;
-	if (cx == NULL)
+	if (sift_col_plan_memo(&plan) == NULL)
 		return NULL;
-	if (epoch != plan)
-	{
-		HASHCTL		ctl = {.keysize = sizeof(RouteShareMemoKey),.entrysize = sizeof(RouteShareMemo),.hcxt = cx};
-
-		entries = hash_create("sift planning route share", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		epoch = plan;
-	}
-	e = hash_search(entries, key, HASH_ENTER, &found);
-	if (found && e->inval == inval && e->cid == cid)
+	cx = sift_col_plan_cache_memo(&cache_epoch);
+	e = hash_search(sift_col_plan_cache_memo_htab(&entries, &epoch, cx, cache_epoch,
+												  "sift route share",
+												  sizeof(RouteShareMemoKey),
+												  sizeof(RouteShareMemo),
+												  sift_limit(route_memo_entries, SIFT_ROUTE_MEMO_MAX)),
+					key, HASH_ENTER, &found);
+	if (found && e->inval == inval && e->cid == cid &&
+		(!e->used_join_share || e->join_share_bp == jsbp))
 	{
 		*hit = true;
 		return e;
 	}
 	e->inval = inval;
 	e->cid = cid;
+	e->join_share_bp = jsbp;
+	e->used_join_share = false;
 	return e;
 }
 
@@ -186,14 +191,16 @@ route_exact_share_memo(const SiftStoreOps *ops, Oid indexoid, Oid summary_oid, i
 	static HTAB *entries;
 	static uint64 epoch;
 	uint64		plan;
-	MemoryContext cx = sift_col_plan_memo(&plan);
 	const uint64 inval = SharedInvalidMessageCounter;
 	const CommandId cid = GetCurrentCommandId(false);
+	const Snapshot snap = GetActiveSnapshot();
 	RouteExactMemo *e = NULL;
 	double		exact = 1.0;
 
-	if (cx != NULL && n <= 64)
+	if (sift_col_plan_memo(&plan) != NULL && n <= 64)
 	{
+		uint64		cache_epoch;
+		MemoryContext cx = sift_col_plan_cache_memo(&cache_epoch);
 		RouteExactMemoKey key;
 		bool		found = false;
 
@@ -203,14 +210,12 @@ route_exact_share_memo(const SiftStoreOps *ops, Oid indexoid, Oid summary_oid, i
 		key.ord = ord;
 		key.nkeys = n;
 		memcpy(key.keys, k, (size_t) n * sizeof(int64));
-		if (epoch != plan)
-		{
-			HASHCTL		ctl = {.keysize = sizeof(RouteExactMemoKey),.entrysize = sizeof(RouteExactMemo),.hcxt = cx};
-
-			entries = hash_create("sift planning route exact share", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-			epoch = plan;
-		}
-		e = hash_search(entries, &key, HASH_ENTER, &found);
+		e = hash_search(sift_col_plan_cache_memo_htab(&entries, &epoch, cx, cache_epoch,
+													  "sift route exact share",
+													  sizeof(RouteExactMemoKey),
+													  sizeof(RouteExactMemo),
+													  sift_limit(route_memo_entries, SIFT_ROUTE_MEMO_MAX)),
+						&key, HASH_ENTER, &found);
 		if (found && e->inval == inval && e->cid == cid)
 			return e->exact;
 		e->inval = inval;
@@ -220,7 +225,7 @@ route_exact_share_memo(const SiftStoreOps *ops, Oid indexoid, Oid summary_oid, i
 		Relation	index = index_open(indexoid, AccessShareLock);
 		Relation	summary = index_open(summary_oid, AccessShareLock);
 		MemoryContext rcx = sift_mem_allocset_create(CurrentMemoryContext, "sift route share");
-		const struct SiftScopeRouter *r = ops->scope->build_router(index, summary, ord, GetActiveSnapshot(), k, n, rcx);
+		const struct SiftScopeRouter *r = ops->scope->build_router(index, summary, ord, snap, k, n, rcx);
 
 		if (r != NULL)
 		{
@@ -249,6 +254,7 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 	int			n;
 	RouteShareMemo *memo = NULL;
 	bool		hit = false;
+	const int	jsbp = join_share > 0.0 ? (int) (Min(join_share, 1.0) * 10000.0 + 0.5) : -1;
 
 	route_why = NULL;
 	if (route_refused(ops == NULL || ops->scope == NULL || ops->scope->build_router == NULL || ops->scope->router_counts == NULL || !OidIsValid(indexoid), "no_router"))
@@ -263,11 +269,10 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 		mkey.summary_oid = summary_oid;
 		mkey.ord = ord;
 		mkey.member_col = member_col;
-		mkey.join_share_bp = join_share > 0.0 ? (int) (Min(join_share, 1.0) * 10000.0 + 0.5) : -1;
 		mkey.nkeys = n;
 		if (n > 0)
 			memcpy(mkey.keys, k, (size_t) n * sizeof(int64));
-		memo = route_share_memo_entry(&mkey, &hit);
+		memo = route_share_memo_entry(&mkey, jsbp, &hit);
 		if (hit)
 		{
 			if (k != stk)
@@ -281,6 +286,7 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 	{
 		double		share = 1.0;
 		uint64		summary_rows = 0;
+		bool		used_join_share = false;
 
 		if (n > 0 && ord == 0 && v != NULL && v->n_scope > 0 && v->total_live_rows > 0)
 		{
@@ -298,9 +304,15 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 			share = card_route_share(v, indexoid, member_col, key_share);
 		}
 		else if (n > 0 && join_share > 0.0)
+		{
+			used_join_share = true;
 			share = card_route_share(v, indexoid, member_col, join_share);
+		}
 		else
+		{
+			used_join_share = true;
 			route_refused(true, n == 0 ? "no_keys" : ord != 0 ? "ord != 0" : "no_card_stats");
+		}
 		if (share >= 1.0 && n > 0 && OidIsValid(summary_oid) && ActiveSnapshotSet())
 		{
 			const double exact = route_exact_share_memo(ops, indexoid, summary_oid, ord, k, n);
@@ -315,6 +327,8 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid indexoid, Oid su
 			pfree(k);
 		if (memo != NULL)
 		{
+			memo->used_join_share = used_join_share;
+			memo->join_share_bp = jsbp;
 			memo->share = share;
 			memo->why = route_why;
 		}

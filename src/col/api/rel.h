@@ -452,6 +452,7 @@ extern PGDLLIMPORT bool sift_test_col_gkept_fail;	/* sift.test_col_gkept_fail: e
 extern bool sift_col_plan_begin(void);
 extern void sift_col_plan_end(bool started);
 extern MemoryContext sift_col_plan_memo(uint64 *plan);
+extern MemoryContext sift_col_plan_cache_memo(uint64 *epoch);
 
 static inline HTAB *
 sift_col_plan_memo_htab(HTAB **table, uint64 *epoch, MemoryContext cx, uint64 plan,
@@ -461,6 +462,22 @@ sift_col_plan_memo_htab(HTAB **table, uint64 *epoch, MemoryContext cx, uint64 pl
 	{
 		HASHCTL		ctl = {.keysize = keysize, .entrysize = entrysize, .hcxt = cx};
 
+		*table = hash_create(name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		*epoch = plan;
+	}
+	return *table;
+}
+
+static inline HTAB *
+sift_col_plan_cache_memo_htab(HTAB **table, uint64 *epoch, MemoryContext cx, uint64 plan,
+							  const char *name, Size keysize, Size entrysize, long max_entries)
+{
+	if (*epoch != plan || *table == NULL || hash_get_num_entries(*table) >= max_entries)
+	{
+		HASHCTL		ctl = {.keysize = keysize, .entrysize = entrysize, .hcxt = cx};
+
+		if (*epoch == plan && *table != NULL)
+			hash_destroy(*table);
 		*table = hash_create(name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		*epoch = plan;
 	}

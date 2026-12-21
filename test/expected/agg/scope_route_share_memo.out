@@ -228,6 +228,6 @@ $$;
 NOTICE:  Sift aggregate candidate declined [cost] — another plan was chosen
 DETAIL:  arm: single
 HINT:  None needed, the normal plan is estimated cheaper (compare scan_cost vs normal_cost); run ANALYZE <table> if row estimates are stale.
-NOTICE:  ok: buf_delta=12 scope_hot=8 ref_buf_delta=0 ref_hot_delta=0
+NOTICE:  ok: buf_delta=7 scope_hot=4 ref_buf_delta=0 ref_hot_delta=0
 DROP TABLE mem1, mem2, ents, facts CASCADE;
 DROP EXTENSION pg_sift;

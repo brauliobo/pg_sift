@@ -43,7 +43,7 @@ col/am/track.c	read	sift_chain_root
 col/am/track.c	sql	sift_col_track_old_rows
 col/api/ident.c	loop*5	sift_ident_take
 col/api/leaf.h	loop	sift_col_str_prefix
-col/api/rel.h	allocate	sift_col_plan_memo_htab
+col/api/rel.h	allocate	sift_col_plan_memo_htab sift_col_plan_cache_memo_htab
 col/arr_img.c	loop	sift_arr_img_open
 col/cache_stats.c	loop	backend_rows
 col/cache_stats.c	sql	sift_cache_stats

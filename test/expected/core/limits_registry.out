@@ -143,6 +143,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  rollup_tuples           | SIFT_PAGG_ROLLUP_TUPLES         |                4096 | t         | t
  rollup_workers          | ROLLUP_WORKERS                  |                   8 | t         | t
  rollups                 | SIFT_PAGG_MAX_ROLLUPS           |                   8 | t         | t
+ route_memo_entries      | SIFT_ROUTE_MEMO_MAX             |                 256 | t         | t
  rowbuf_elems            | ROWBUF_MAX_ELEMS                |           134217727 | t         | t
  rowbuf_rows             | ROWBUF_MAX_ROWS                 |            26843545 | t         | t
  rowlock_escalate_at     | SIFT_ROWLOCK_ESCALATE_AT        |               32768 | t         | t
@@ -210,7 +211,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset             | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb         | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes         | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(207 rows)
+(208 rows)
 
 DO $$
 BEGIN
