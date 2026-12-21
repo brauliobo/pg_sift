@@ -186,14 +186,14 @@ SELECT sum(value) FILTER (WHERE key = 'preagg_stored_opens') AS opens,
 FROM sift._test_read_stats();
 CALL pg_temp.run_check('wide', 31, true);
 
--- Summaries whose second label is NULL in the selected cells cannot split the arms: the 1-day window streams as without
--- them, opening the summaries once to read their granules' NULL labels and decoding none of their cells.
+-- Summaries whose second label is NULL in some selected cells cannot split the arms: the 1-day window opens the
+-- summaries once, decodes the mixed granule to confirm the NULL label, and streams all 3 arms with parity.
 -- One open reads the ledger, the part directory and the cube descriptors: at most 32 pages over the stream.
 SELECT c.stage,
        c.streamed = 3 AS streamed_ok,
        c.stored_arms = 0 AS stored_arms_ok,
        r.opens = 1 AS one_open_ok,
-       r.decoded = 0 AS no_decode_ok,
+       r.decoded > 0 AS decoded_ok,
        c.touches <= b.touches + 32 * r.opens AS touches_ok
 FROM metrics c
 JOIN metrics b ON b.stage = 'base'
@@ -240,10 +240,29 @@ FROM metrics c
 JOIN metrics b ON b.stage = 'base_wide'
 WHERE c.stage = 'nonnull_covered';
 
+-- When every group in the granule has cat_b NULL, the exact null-pattern summary proves it without decoding.
+UPDATE readings SET payload = payload - 'direct' WHERE jsonb_exists(payload, 'direct');
+UPDATE catalog_rules SET cat_b = NULL;
+DO $$ BEGIN PERFORM sift.maintain('readings_monthly'); PERFORM sift.maintain('readings_daily'); END $$;
+SELECT count(*) > 0 AS stats_reset FROM sift._test_read_stats(true);
+CALL pg_temp.run_check('all_null_1d', 1, true);
+CREATE TEMP TABLE all_null_reads AS
+SELECT sum(value) FILTER (WHERE key = 'preagg_stored_opens') AS opens,
+       sum(value) FILTER (WHERE key = 'preagg_gran_reads') AS decoded
+FROM sift._test_read_stats();
+SELECT c.stage,
+       c.streamed = 3 AS streamed_ok,
+       c.stored_arms = 0 AS stored_arms_ok,
+       r.opens >= 1 AS open_ok,
+       r.decoded = 0 AS no_decode_ok
+FROM metrics c
+CROSS JOIN all_null_reads r
+WHERE c.stage = 'all_null_1d';
+
 SELECT count(*) = 3 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
 WHERE phase_id = 'col.preagg.null_patterns' AND unit = 'count'
   AND resource_id IN ('assemble.visits', 'cube_nulls.visits', 'gran_nulls_add.visits');
 DROP FUNCTION pg_temp.reading_rows(int);
 DROP PROCEDURE pg_temp.run_check(text, int, bool);
-DROP TABLE metrics, indexed_reads, readings, catalog_rules, station_groups, stations;
+DROP TABLE metrics, indexed_reads, all_null_reads, readings, catalog_rules, station_groups, stations;
 DROP EXTENSION pg_sift_test;
