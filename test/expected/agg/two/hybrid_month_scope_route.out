@@ -233,8 +233,8 @@ SELECT r.stage,
        r.diff = 0 AS parity_ok,
        r.routed,
        r.streamed = 3 AS streamed_ok,
-       CASE WHEN r.stage IN ('segment_62d', 'after_del_62d_force') THEN r.stored_arms = 0 ELSE r.stored_arms = 3 END AS stored_arms_ok,
-       CASE WHEN r.stage = 'segment_62d' THEN r.stored = 0 WHEN r.stage = 'after_del_62d_force' THEN true ELSE r.stored > 0 END AS stored_grans_ok,
+       CASE WHEN r.stage = 'segment_62d' THEN r.stored_arms = 0 ELSE r.stored_arms = 3 END AS stored_arms_ok,
+       CASE WHEN r.stage = 'segment_62d' THEN r.stored = 0 ELSE r.stored > 0 END AS stored_grans_ok,
        r.raw > 0 AND r.raw <= (SELECT raw FROM results WHERE stage = 'total_62d') AS single_pass_raw_ok
 FROM results r
 ORDER BY r.stage;
