@@ -97,13 +97,13 @@ sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDe
 		total_rows += at[i]->nrows;
 		total_granules += src[i]->hdr.ngranules;
 	}
-	/* Zero-copy join concatenates granules as-is; route to merge when sub-granule parts would inflate the granule count. */
+	/* Zero-copy join concatenates granules as-is; route low-memory micro-granule runs to merge. */
 	if (n > 1 && total_granules > 0)
 	{
 		const uint64 gran = (uint64) sift_f2_granule_rows();
 		const uint64 packed_granules = (total_rows + gran - 1) / gran;
 
-		if (total_granules > packed_granules + 1)
+		if (total_granules > packed_granules + 1 && total_rows < total_granules * (gran / 8))
 			return false;
 	}
 	return sift_parts_joinable(rel, src, n, freeze);
