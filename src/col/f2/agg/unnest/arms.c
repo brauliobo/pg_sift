@@ -102,26 +102,15 @@ union_mask(SharedSpec *sh, int leaf)
 	return ps->nmasks++;
 }
 
-/* Check whether adding every group of arm u to sh stays within SIFT_F2_PULL_MAX_CHILD children per group */
+/* Check whether adding group g to dst stays within SIFT_F2_PULL_MAX_CHILD children */
 static bool
-groups_fit(const SiftF2PullSpec *ps, const SiftF2PullSpec *arm)
+group_fits(const SiftF2PullGroup *dst, const SiftF2PullGroup *g)
 {
-	for (int g = 0; g < arm->ngroups; g++)
-	{
-		const SiftF2PullGroup *ag = &arm->group[g];
-		int			k;
+	SiftF2PullGroup tmp = *dst;
 
-		for (k = 0; k < ps->ngroups && !same_group(&ps->group[k], ag); k++)
-			;
-		if (k < ps->ngroups)
-		{
-			SiftF2PullGroup tmp = ps->group[k];
-
-			for (int c = 0; c < ag->nchild; c++)
-				if (union_child(tmp.child, &tmp.nchild, &ag->child[c]) < 0)
-					return false;
-		}
-	}
+	for (int c = 0; c < g->nchild; c++)
+		if (union_child(tmp.child, &tmp.nchild, &g->child[c]) < 0)
+			return false;
 	return true;
 }
 
@@ -131,7 +120,7 @@ union_group(SharedSpec *sh, const SiftF2PullGroup *g, int *at, int *child)
 	SiftF2PullSpec *ps = &sh->ps;
 	int			k;
 
-	for (k = 0; k < ps->ngroups && !same_group(&ps->group[k], g); k++)
+	for (k = 0; k < ps->ngroups && !(same_group(&ps->group[k], g) && group_fits(&ps->group[k], g)); k++)
 		;
 	if (k == ps->ngroups)
 	{
@@ -258,8 +247,6 @@ intersect_zones(const SiftColSchema *sch, SharedSpec *sh, const SiftF2PullSpec *
 static bool
 union_arm(SharedSpec *sh, UnRun *u, ArmMap *m, const SiftColSchema *sch)
 {
-	if (!groups_fit(&sh->ps, &u->ps))
-		return false;
 	if (u->ps.ncols > 0)
 		m->col = palloc0(u->ps.ncols * sizeof(SiftVec));
 	if (u->ps.nmasks > 0)
