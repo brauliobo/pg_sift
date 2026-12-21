@@ -602,9 +602,9 @@ extern bool sift_f2s_prebuilt(Relation rel, int ord, SiftScopeMeta *m);
 extern void sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm);
 extern bool sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
 extern bool sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
-								   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out);
+								   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out, bool *journal_lagged);
 /* Are the pairs of the summary unchanged under snap; for_refresh: the check of a maintenance step, which keeps what it found for the refresh of its transaction */
-extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool for_refresh);
+extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool for_refresh, bool *journal_lagged);
 extern bool sift_derived_lock_inputs(Relation heap, Relation index, List **locks);
 extern bool sift_f2s_scope_tables_lock_nowait(Relation rel, int ord, List **locks);
 extern void sift_f2s_scope_tables_unlock(List *locks);

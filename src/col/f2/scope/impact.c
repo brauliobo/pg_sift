@@ -268,7 +268,7 @@ plan_pairs_impact(Relation index, const SiftDerivedLedger *ledger, const SiftSco
 		sift_f2s_scope_tables_unlock(locks);
 		return;
 	}
-	if (!sift_f2s_refresh_edits(index, 0, meta, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &changed, &edits, false, NULL))
+	if (!sift_f2s_refresh_edits(index, 0, meta, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &changed, &edits, false, NULL, NULL))
 	{
 		out->pairs_dirty = true;
 		out->metadata_only_handoff = false;

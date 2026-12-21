@@ -717,14 +717,11 @@ sift_maint_shrink_target(Relation rel, int64 *movable)
 bool
 sift_maint_buffer_above_shrink(Relation rel)
 {
-	SiftDirSnapshot *snap;
-	BlockNumber keep;
+	SiftDirSnapshot *snap = sift_dir_read(rel);
+	BlockNumber keep = shrink_keep(rel, snap);
+	uint64		wbuf_blocks = 0;
 	bool		above = false;
 
-	if (!online_cut_wanted(rel))
-		return false;
-	snap = sift_dir_read(rel);
-	keep = shrink_keep(rel, snap);
 	for (int i = 0; i < snap->nsegs && keep < snap->meta.high_water; i++)
 	{
 		int			k;
@@ -734,8 +731,16 @@ sift_maint_buffer_above_shrink(Relation rel)
 			continue;
 		lane = sift_lane_extents(rel, &snap->segs[i], &k);
 		for (int x = 0; x < k; x++)
+		{
 			above |= lane[x].start + lane[x].nblocks > keep;
+			wbuf_blocks += lane[x].nblocks;
+		}
 		pfree(lane);
+	}
+	if (above && !online_cut_wanted(rel))
+	{
+		SiftFreeStats fs = sift_store_free_stats(rel);
+		above = space_worth(fs.reusable, snap->meta.high_water) && fs.reusable >= (int64) wbuf_blocks;
 	}
 	sift_dir_free(snap);
 	return above;

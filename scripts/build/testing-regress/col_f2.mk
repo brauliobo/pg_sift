@@ -282,6 +282,7 @@ TESTING_REGRESS += col/f2/scope_fused_per_scope
 TESTING_REGRESS += col/f2/scope_idle_tail_shrink
 TESTING_REGRESS += col/f2/scope_inc_refresh
 TESTING_REGRESS += col/f2/scope_journal_errctx
+TESTING_REGRESS += col/f2/scope_journal_netzero_trim
 TESTING_REGRESS += col/f2/scope_key_rows_relink
 TESTING_REGRESS += col/f2/scope_layerb_query_matrix
 TESTING_REGRESS += col/f2/scope_live

@@ -443,12 +443,13 @@ deltas_unread(Relation base, Relation index, const SiftDerivedLedger *previous)
 
 /* for_refresh: the check of a maintenance step, whose refresh takes what it found */
 static bool
-scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous, bool for_refresh)
+scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous, bool for_refresh, bool restamp_journal)
 {
 	SiftScopeMeta meta;
 	SiftManifestScopeRef ref;
 	Snapshot	snap;
-	bool		changed;
+	bool		changed,
+				journal_lagged = false;
 
 	if (previous->n == 0 || sift_derived_record(previous, SIFT_SCOPE_STAGING_SRC_GEN) != NULL)
 		return true;
@@ -457,7 +458,9 @@ scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous, bo
 	if (snap == NULL)
 		return true;
 	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
-	changed = !sift_f2s_pair_journals_current(index, 0, &meta, snap, for_refresh);
+	changed = !sift_f2s_pair_journals_current(index, 0, &meta, snap, for_refresh, &journal_lagged);
+	if (!changed && restamp_journal && journal_lagged)
+		changed = true;
 	if (changed)
 	{
 		SiftConnStamp tmp[SIFT_SCOPE_JOURNALS] = {0};
@@ -473,7 +476,7 @@ scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous, bo
 static bool
 scope_refresh_needed(Relation base, Relation index, const SiftDerivedLedger *previous)
 {
-	if (scope_pairs_refresh_needed(index, previous, sift_maint_step_active()) || !sift_scope_am_links_base_rows(index) || deltas_unread(base, index, previous))
+	if (scope_pairs_refresh_needed(index, previous, sift_maint_step_active(), true) || !sift_scope_am_links_base_rows(index) || deltas_unread(base, index, previous))
 		return true;
 	return previous->n > 0 && sift_scope_cow_needs_repack(index, &previous->records[0].part);
 }
@@ -482,7 +485,7 @@ bool
 sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledger)
 {
 	List *locks = NIL;
-	bool changed = sift_f2s_scope_tables_lock_nowait(index, 0, &locks) && scope_pairs_refresh_needed(index, ledger, false);
+	bool changed = sift_f2s_scope_tables_lock_nowait(index, 0, &locks) && scope_pairs_refresh_needed(index, ledger, false, false);
 
 	sift_f2s_scope_tables_unlock(locks);
 	return changed;

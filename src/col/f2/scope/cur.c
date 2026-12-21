@@ -285,6 +285,22 @@ typedef struct ScopeWatermark
 
 static ScopeWatermark watermark;
 
+static bool
+watermark_ahead_of_meta(Relation rel, int ord, const SiftScopeMeta *m)
+{
+	const ScopeChunkReader *reader = m->chunk_reader;
+	int			nj;
+
+	if (reader == NULL || watermark.gen != reader->part->hdr.part_gen ||
+		!RelFileLocatorEquals(watermark.locator, rel->rd_locator))
+		return false;
+	nj = sift_scope_njournals(sift_scope_specs(rel)->s[ord]);
+	for (int j = 0; j < nj; j++)
+		if (memcmp(&watermark.stamp[j], m->hdr.stamps[j].raw, sizeof(SiftConnStamp)) != 0)
+			return true;
+	return false;
+}
+
 static void
 journal_stamps(Relation rel, int ord, const SiftScopeMeta *m, SiftConnStamp *stamp)
 {
@@ -341,7 +357,7 @@ sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap
 			changed.keys[n++] = changed.keys[i];
 	if (n >= SIFT_SCOPE_DUE_PAIR_EDITS)
 	{
-		if (rel->rd_rel->relam == sift_catalog()->scope_am && sift_f2s_pair_journals_current(rel, ord, m, snap, false))
+		if (rel->rd_rel->relam == sift_catalog()->scope_am && sift_f2s_pair_journals_current(rel, ord, m, snap, false, NULL))
 			return true;
 		refresh_for_edits(rel);
 	}
@@ -601,29 +617,39 @@ delta_journal(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint
 
 bool
 sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
-					   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out)
+					   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out, bool *journal_lagged)
 {
 	PairDelta  *d = delta_journal(rel, ord, m, snap, cap, allow_write);
+	const bool	wm_ahead = watermark_ahead_of_meta(rel, ord, m);
 	SiftConnWhy why;
 	uint32		nraw;
 
 	if (fallback_out != NULL)
 		*fallback_out = NULL;
 	if (d == NULL)
-		return refresh_edits_read(rel, ord, m, snap, cap, changed, edits, allow_write, fallback_out, &why, &nraw);
+	{
+		bool		ok = refresh_edits_read(rel, ord, m, snap, cap, changed, edits, allow_write, fallback_out, &why, &nraw);
+
+		if (journal_lagged != NULL)
+			*journal_lagged = wm_ahead || nraw > 0;
+		return ok;
+	}
 	MemoryContextSetParent(d->journal_cx, CurrentMemoryContext);
 	d->journal_cx = NULL;
 	*changed = d->changed;
 	*edits = d->edits;
 	if (fallback_out != NULL)
 		*fallback_out = d->fallback;
+	if (journal_lagged != NULL)
+		*journal_lagged = wm_ahead || d->nraw > 0;
 	return d->why == SIFT_CONN_OK;
 }
 
 bool
-sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool for_refresh)
+sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool for_refresh, bool *journal_lagged)
 {
 	const uint32 cap = SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
+	const bool	wm_ahead = watermark_ahead_of_meta(rel, ord, m);
 	PairDelta  *d = for_refresh ? delta_park(rel, ord, m, snap, true) : NULL;
 	MemoryContext old_cx = CurrentMemoryContext;
 	SiftConnKeys changed = {0};
@@ -639,6 +665,8 @@ sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Sn
 		old_cx = MemoryContextSwitchTo(d->journal_cx = sift_mem_allocset_create(d->cx, "sift scope pair delta journal"));
 	current = refresh_edits_read(rel, ord, m, snap, cap, &changed, &edits, for_refresh, &fallback, &why, &nraw) && changed.n == 0;
 	MemoryContextSwitchTo(old_cx);
+	if (journal_lagged != NULL)
+		*journal_lagged = wm_ahead || nraw > 0;
 	if (d != NULL)
 	{
 		d->why = why;

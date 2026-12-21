@@ -101,3 +101,5 @@ installcheck-col/f2/proj_lowmem_merge
 installcheck-col/f2/derived_sparse_meta_slab_reclaim
 # Format 2 derived sift_preagg with granularity=granule (ccdf4adbcf).
 installcheck-col/preagg/granule_repack
+# Format 2 sift_scope journal restamp and trim after net-zero membership churn.
+installcheck-col/f2/scope_journal_netzero_trim

@@ -1,0 +1,1 @@
+col/f2/scope_journal_netzero_trim	src/col/f2/scope/am.c:scope_pairs_refresh_needed src/col/f2/scope/am.c:scope_refresh_needed src/col/f2/scope/cur.c:sift_f2s_pair_journals_current src/col/f2/scope/cur.c:sift_f2s_refresh_edits src/col/f2/scope/cur.c:watermark_ahead_of_meta src/col/f2/scope/refresh.c:refresh_incremental src/core/f1/space/space.c:sift_maint_buffer_above_shrink

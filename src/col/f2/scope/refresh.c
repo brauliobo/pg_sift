@@ -391,7 +391,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	SiftScopeRefreshBudget rbudget;
 	uint32		member_cap;
 	SiftConnStamp fresh_stamps[SIFT_SCOPE_JOURNALS] = {0};
-	bool		can_restamp = false, composed = false, ranged = false;
+	bool		can_restamp = false, composed = false, ranged = false, journal_lagged = false;
 	SiftScopeHandoffPlan hplan = {0};
 	SiftScopeMeta handed_off;
 	const char *pair_fallback = NULL;
@@ -419,7 +419,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	sift_f2s_diff_deltas(rel, store, &cfg, old, mr, &diff);
 	if (sift_f2s_refresh_hold_after(&diff, frontier))
 		*held_out = true;
-	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits, true, &pair_fallback))
+	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits, true, &pair_fallback, &journal_lagged))
 	{
 		const char *ckpt_reason = NULL;
 		uint64		total_bytes = 0;
@@ -447,6 +447,15 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		sift_conn_keys_free(&changed);
 		note_fallback_reason(fallback_reason_out, "journal_unavailable");
 		return false;
+	}
+	else if (changed.n == 0 && journal_lagged && !ranged &&
+			 sift_scope_take(owner, base->ord, snap, fresh_stamps) == SIFT_CONN_OK)
+	{
+		const int	nj = sift_scope_njournals(sift_scope_specs(owner)->s[base->ord]);
+
+		for (int j = 0; j < nj; j++)
+			if (memcmp(&fresh_stamps[j], old->hdr.stamps[j].raw, sizeof(SiftConnStamp)) != 0)
+				can_restamp = true;
 	}
 	if (changed.n > 0 && storage->build != NULL)
 		storage->build->trigger = SIFT_DTRIG_SCOPE_PAIRS;
