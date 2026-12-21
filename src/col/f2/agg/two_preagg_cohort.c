@@ -32,17 +32,6 @@
 extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
 
 static bool
-seen_oid_add(Oid *seen, int *nseen, int max_seen, Oid oid)
-{
-	for (int s = 0; s < *nseen; s++)
-		if (seen[s] == oid)
-			return false;
-	if (*nseen < max_seen)
-		seen[(*nseen)++] = oid;
-	return true;
-}
-
-static bool
 datum_day(Oid type, Datum value, double *day)
 {
 	if (type == DATEOID)
@@ -347,8 +336,6 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 	Relation	base,
 				heap,
 				index;
-	Oid			seen[64];
-	int			nseen = 0;
 	double		base_rows,
 				stream_cost,
 				stored_cost,
@@ -385,8 +372,8 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 
 		if (cohort_eval_arm(heap, index != NULL ? index : heap, specs[i], star_sel, month_share, range_share, &arm_work, &arm_pages, &arm_oid, &arm_month_only))
 		{
-			if (seen_oid_add(seen, &nseen, lengthof(seen), arm_oid))
-				pages += arm_pages;
+			if (arm_pages > pages)
+				pages = arm_pages;
 			decode_work += arm_work;
 			if (arm_month_only)
 				n_month_only++;
