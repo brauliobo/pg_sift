@@ -179,3 +179,4 @@ installcheck-agg/star/multipass_dim_keeps_scope_route
 installcheck-agg/scope/cte_map_cost_decline
 installcheck-agg/preagg/map_cost_narrow_window_uses_cube
 installcheck-agg/scope/col_delta_mask_prune
+installcheck-agg/scope/cover_semi_joininfo
