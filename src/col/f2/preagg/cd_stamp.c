@@ -453,11 +453,15 @@ rowbuf_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 el
 					rb->xpay[leaf_idx] = sift_cdi_resize_elem_arr(rb->xpay[leaf_idx], sizeof(const char *), off, old_cnt, elem_count, total, rb->cx);
 					rb->xplen[leaf_idx] = sift_cdi_resize_elem_arr(rb->xplen[leaf_idx], sizeof(uint32), off, old_cnt, elem_count, total, rb->cx);
 				}
+				rb->nelem[leaf_idx] = new_total;
+				rb->ecap[leaf_idx] = new_total;
 			}
 			arr_len = new_total;
 		}
 		else
 			arr_len = g->elem_total - g->elem_old_cnt + g->elem_new_cnt;
+		if (elem_count == 0)
+			return;
 		idx = g->elem_off + elem_idx;
 	}
 	else
@@ -540,6 +544,19 @@ sift_preagg_cd_apply_rowbuf(SiftRowBuf *rb, const SiftF2Store *store, const Sift
 	sift_phase_visit(sift_resource_id(col_preagg_refresh, apply_rowbuf_visits, count));
 	if (gm == NULL)
 		return true;
+	{
+		SiftColDeltaPatchIter git;
+
+		sift_col_delta_patches_all(&git, gm);
+		for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&git)) != NULL;)
+		{
+			if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) == 0)
+				continue;
+			if (p->row_ordinal >= nrows)
+				return false;
+			rowbuf_apply_group(rb, want, p, nrows);
+		}
+	}
 	for (int leaf = 0; leaf < rb->ncols; leaf++)
 	{
 		SiftColDeltaPatchIter it;
@@ -559,10 +576,7 @@ sift_preagg_cd_apply_rowbuf(SiftRowBuf *rb, const SiftF2Store *store, const Sift
 			if (r >= nrows)
 				return false;
 			if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) != 0)
-			{
-				rowbuf_apply_group(rb, want, p, nrows);
 				continue;
-			}
 			if (rb->parent != NULL && rb->parent[leaf] >= 0)
 				return false;
 			if (!isnull && SIFT_CDCOL_KIND(p->flags) != rb->kinds[leaf])

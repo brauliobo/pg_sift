@@ -85,7 +85,7 @@ replace_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftColDeltaGranMap 
 		if (want[c])
 			views[sift_f2_delta_attnum(p->store, c) - 1] = sift_f2_decode_view(&p->store->schema->cols[c], &v,
 				c, rb->n, false, n < SIFT_POINT_ROWS_MAX ? rows : NULL, n);
-	sift_cdi_patch_granule(gm, ncols, sift_cdi_schema_parent(p->store->schema, CurrentMemoryContext), views, rb->tid, rb->n, CurrentMemoryContext);
+	sift_cdi_patch_granule(gm, ncols, sift_cdi_schema_parent(p->store->schema, CurrentMemoryContext), views, rb->tid, rb->n, CurrentMemoryContext, NULL, NULL);
 	for (int c = 0; c < rb->ncols; c++)
 	{
 		const ColView *view;

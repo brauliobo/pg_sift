@@ -229,8 +229,10 @@ extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntr
  * The cells and addresses of the n rows of a granule a scan decoded, patched with what the snapshot sees of the granule: tids[row] is the new address, the decoded leaves (views[leaf].isnull
  * not NULL) the new cells, copied into cx before they are written (the arrays the scan decoded are not changed). ncols: the leaves of the index.
  */
+typedef void (*SiftCdLoadLeavesFn)(void *ctx, const int *leaves, int nleaves);
 extern int16 *sift_cdi_schema_parent(const SiftColSchema *schema, MemoryContext cx);
-extern void sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx);
+extern void sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx,
+								   SiftCdLoadLeavesFn load_leaves, void *load_ctx);
 
 /* Only the addresses: tids[row] is the address the chain gave the row (what a TID bridge and a pending delete name it by) */
 extern uint64 *sift_cdi_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g, const SiftColDeltaGranMap *gm);

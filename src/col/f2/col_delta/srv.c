@@ -457,7 +457,7 @@ sift_cdi_map_patch(const SiftColDeltaPartMap *map, const SiftColSchema *schema, 
 
 	if (gm == NULL)
 		return false;
-	sift_cdi_patch_granule(gm, schema->ncols, sift_cdi_schema_parent(schema, cx), views, tids, n, cx);
+	sift_cdi_patch_granule(gm, schema->ncols, sift_cdi_schema_parent(schema, cx), views, tids, n, cx, NULL, NULL);
 	return sift_cdi_gran_remaps(gm);
 }
 

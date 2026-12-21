@@ -94,6 +94,43 @@ own_valid(SiftF2Pull *p, int i, uint16 cnt)
 	v->all_valid = false;
 }
 
+typedef struct PullGroupColCtx
+{
+	SiftF2Pull *p;
+	int			col;
+	uint16		leaf;
+	uint16		j;
+	uint16		cnt;
+} PullGroupColCtx;
+
+static void
+patch_col_group_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *arg)
+{
+	PullGroupColCtx *c = arg;
+	SiftVec    *v = &c->p->vec[c->col];
+	SiftColDeltaPatch sp;
+
+	(void) elem_count;
+	if (is_elem || elem_idx != 0 || leaf_idx != c->leaf)
+		return;
+	sp = (SiftColDeltaPatch) {
+		.row_ordinal = c->j,
+		.attnum = (int16) (leaf_idx + 1),
+		.flags = (uint8) (SIFT_CDCOL_PACK_FLAGS(cell->isnull, kind) | (cell->tag != 0 ? SIFT_CDCOL_HAS_TAG : 0)),
+		.tag = cell->tag,
+		.vlen = (uint16) cell->slen,
+	};
+	if (kind == SIFT_CELL_INT)
+		sp.val.i = cell->i;
+	else if (kind == SIFT_CELL_F8)
+		sp.val.f = cell->f;
+	else
+		sp.val.s = cell->s;
+	if (v->all_valid || v->valid != c->p->valid[c->col])
+		own_valid(c->p, c->col, c->cnt);
+	put_patch(c->p, c->col, c->j, &sp);
+}
+
 /* the cells of the rows [off, off + cnt) of column i that the column deltas the snapshot sees changed, over the cells the granule holds; a cell the vector cannot hold is the consumer's */
 static void
 patch_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
@@ -101,10 +138,19 @@ patch_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
 	SiftVec    *v = &p->vec[i];
 	SiftColDeltaPatchIter it;
 
+	sift_col_delta_patches_all(&it, p->gm);
+	for (const SiftColDeltaPatch *pt; (pt = sift_col_delta_patch_next(&it)) != NULL;)
+	{
+		if ((pt->flags & SIFT_CDCOL_GROUP_REPLACE) == 0 || pt->row_ordinal < off || pt->row_ordinal >= off + cnt)
+			continue;
+		PullGroupColCtx ctx = {.p = p,.col = i,.leaf = (uint16) p->spec.col[i].leaf,.j = pt->row_ordinal - off,.cnt = cnt};
+
+		sift_cdi_walk_group(pt, patch_col_group_cb, &ctx);
+	}
 	sift_col_delta_patches_of(&it, p->gm, (int16) (p->spec.col[i].leaf + 1));
 	for (const SiftColDeltaPatch *pt; (pt = sift_col_delta_patch_next(&it)) != NULL;)
 	{
-		if (pt->row_ordinal < off || pt->row_ordinal >= off + cnt)
+		if ((pt->flags & SIFT_CDCOL_GROUP_REPLACE) != 0 || pt->row_ordinal < off || pt->row_ordinal >= off + cnt)
 			continue;
 		if (v->all_valid || v->valid != p->valid[i])
 			own_valid(p, i, cnt);

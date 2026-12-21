@@ -8,6 +8,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "col/f2/col_delta/idx.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/store/scan_int.h"
 #include "col/f2/store/schema.h"
@@ -328,6 +329,57 @@ sift_store_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const
 	pfree(want);
 }
 
+static void
+load_group_leaves_store(void *ctx, const int *leaves, int nleaves)
+{
+	SiftStorePart *p = ctx;
+	const SiftStoreScan *s = p->s;
+	const SiftF2ColMap *map = p->r->gb->pin->col_map;
+	int		   *chunks = palloc(nleaves * sizeof(int));
+	int			nc = 0;
+
+	for (int i = 0; i < nleaves; i++)
+	{
+		const int	leaf = leaves[i];
+		const int	phys = (leaf >= 0 && leaf < s->store->ncols) ? (map != NULL ? map->phys_col[leaf] : leaf) : -1;
+
+		if (phys >= 0 && p->r->views[leaf].isnull == NULL)
+			chunks[nc++] = phys + 1;
+	}
+	if (nc > 0)
+		(void) sift_f2_gbuf_ensure_chunks(s->o->rel, p->r->gb, chunks, nc);
+	pfree(chunks);
+	for (int i = 0; i < nleaves; i++)
+	{
+		const int	leaf = leaves[i];
+		const int	phys = (leaf >= 0 && leaf < s->store->ncols) ? (map != NULL ? map->phys_col[leaf] : leaf) : -1;
+
+		if (phys < 0 || p->r->views[leaf].isnull != NULL)
+			continue;
+		if (s->store->schema->cols[leaf].parent >= 0)
+			p->r->views[leaf] = element_view(p, leaf, phys);
+		else if (map != NULL && map->phys_kind[leaf] == SIFT_CELL_INT && s->store->kinds[leaf] == SIFT_CELL_STR)
+			p->r->views[leaf] = widened_view(p, leaf, phys, map->old_scale[leaf], NULL, NULL, 0);
+		else
+			p->r->views[leaf] = decoded_view(p, leaf, phys, s->store->kinds[leaf], NULL, NULL, 0);
+	}
+}
+
+static void
+patch_loaded_elems(SiftStorePart *p)
+{
+	if (p->r->gb->patch_arg != NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(p->r->gcx);
+
+		sift_cdi_patch_granule((const SiftColDeltaGranMap *) p->r->gb->patch_arg,
+							   p->s->store->ncols, p->s->store->spec.parent,
+							   p->r->views, NULL, (int) p->r->gb->nrows, p->r->gcx,
+							   load_group_leaves_store, p);
+		MemoryContextSwitchTo(old);
+	}
+}
+
 void
 sift_store_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems)
 {
@@ -346,6 +398,7 @@ sift_store_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nel
 	}
 	old = MemoryContextSwitchTo(p->r->gcx);
 	sift_f2_decode_elem_view(&s->store->schema->cols[leaf], &p->r->gb->view, phys, elems, nelems, &p->r->views[leaf]);
+	patch_loaded_elems(p);
 	MemoryContextSwitchTo(old);
 }
 
@@ -438,6 +491,7 @@ sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mas
 		else
 			p->r->views[leaf] = decoded_view(p, leaf, phys, s->store->kinds[leaf], mask, rows, nrows);
 	}
+	patch_loaded_elems(p);
 }
 
 static bool *

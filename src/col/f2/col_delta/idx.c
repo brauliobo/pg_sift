@@ -232,6 +232,11 @@ sift_cdi_walk_group(const SiftColDeltaPatch *p, SiftCdGroupCellFn fn, void *ctx)
 		is_elem = cur[3];
 		memcpy(&count, cur + 4, 4);
 		cur += 8;
+		if (is_elem != 0 && count == 0)
+		{
+			fn(leaf_idx, (SiftCellKind) kind_b, true, 0, 0, NULL, ctx);
+			continue;
+		}
 		for (uint32 j = 0; j < count; j++)
 		{
 			SiftCell	cell;
@@ -812,6 +817,8 @@ patch_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 ele
 				g->copied[leaf_idx] = true;
 			}
 		}
+		if (elem_count == 0)
+			return;
 		idx = (int) (g->elem_off + elem_idx);
 		view_n = (int) g->elem_total;
 	}
@@ -938,12 +945,22 @@ sift_cdi_schema_parent(const SiftColSchema *schema, MemoryContext cx)
 }
 
 void
-sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx)
+sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx,
+					   SiftCdLoadLeavesFn load_leaves, void *load_ctx)
 {
 	bool	   *copied = MemoryContextAllocZero(cx, Max(ncols, 1));
 	ColView    *orig_views = NULL;
 	SiftColDeltaPatchIter it;
 
+	if (load_leaves != NULL && gm != NULL && ncols > 0)
+	{
+		int		   *extra = MemoryContextAlloc(cx, ncols * sizeof(int));
+		int			nextra = sift_cdi_gran_group_leaves(gm, parent, ncols, extra, ncols);
+
+		if (nextra > 0)
+			load_leaves(load_ctx, extra, nextra);
+		pfree(extra);
+	}
 	sift_cdi_remap_tids(gm, tids, n);
 	sift_col_delta_patches_all(&it, gm);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)

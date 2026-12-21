@@ -161,8 +161,16 @@ static ColView
 view_of(const SiftColDef *d, const SiftGranuleView *v, int c, int n)
 {
 	ColView		cv = {0};
-	bool	   *nl = palloc(n);
-	uint8	   *tg = palloc(n);
+	SiftChunk	ck;
+	bool	   *nl;
+	uint8	   *tg;
+
+	(void) n;
+	sift_chunk_open_col(v, c, &ck);
+	n = ck.nrows;
+	sift_chunk_close(&ck);
+	nl = palloc(Max(n, 1));
+	tg = palloc(Max(n, 1));
 
 	cv.kind = d->store == SIFT_COLS_INT ? SIFT_CELL_INT : (d->store == SIFT_COLS_STR || d->store == SIFT_COLS_VAR) ? SIFT_CELL_STR : SIFT_CELL_F8;
 	if (cv.kind == SIFT_CELL_INT)
@@ -317,7 +325,7 @@ granule_views(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, c
 			st->gran.views[leaf] = sift_f2_decode_view(&c->schema->cols[leaf], &st->v, leaf, st->gran.n, false, rows, nrows);
 	}
 	if (st->gm != NULL)
-		sift_cdi_patch_granule(st->gm, c->schema->ncols, c->f->parent, st->gran.views, st->gran.tid, st->gran.n, CurrentMemoryContext);
+		sift_cdi_patch_granule(st->gm, c->schema->ncols, c->f->parent, st->gran.views, st->gran.tid, st->gran.n, CurrentMemoryContext, NULL, NULL);
 }
 
 void

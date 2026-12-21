@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "access/detoast.h"
+#include "catalog/pg_type.h"
 
 #include "col/f2/col_delta/diff.h"
 #include "col/f2/col_delta/idx.h"
@@ -236,8 +237,12 @@ own_strings(const SiftF2DiffEnv *env, SiftF2LeafDiff *d)
 }
 
 static bool
-att_has_shredded_group(const SiftF2Rel *f, const SiftColSchema *schema, int attno)
+att_has_shredded_group(const SiftF2DiffEnv *env, const SiftColSchema *schema, int attno)
 {
+	const SiftF2Rel *f = env->f;
+
+	if (TupleDescAttr(env->index->rd_att, attno - 1)->atttypid != JSONBOID)
+		return false;
 	for (int c = 0; c < f->ncols; c++)
 		if (schema->cols[c].attno == attno && f->parent[c] >= 0)
 			return true;
@@ -266,7 +271,7 @@ try_group_replace(const SiftF2DiffEnv *env, const SiftColSchema *schema, uint64 
 
 		if (!((changed >> a) & 1))
 			continue;
-		if (att_has_shredded_group(f, schema, attno))
+		if (att_has_shredded_group(env, schema, attno))
 		{
 			uint8	   *buf = MemoryContextAlloc(env->cx, SIFT_COL_DELTA_MAX_PAYLOAD);
 			uint32		len = sift_cdi_encode_group(buf, SIFT_COL_DELTA_MAX_PAYLOAD, schema, f->kinds, f->parent, f->ncols, attno, nc, ne);

@@ -132,11 +132,10 @@ grow_column(SiftRowBuf *rb, int c, size_t oldn, size_t newn)
 		GROW(rb->i[c], oldn, newn);
 	else if (rb->kinds[c] == SIFT_CELL_F8)
 		GROW(rb->f[c], oldn, newn);
-	else
-	{
+	if (rb->s[c] != NULL || (rb->kinds[c] != SIFT_CELL_INT && rb->kinds[c] != SIFT_CELL_F8))
 		GROW(rb->s[c], oldn, newn);
+	if (rb->slen[c] != NULL || (rb->kinds[c] != SIFT_CELL_INT && rb->kinds[c] != SIFT_CELL_F8))
 		GROW(rb->slen[c], oldn, newn);
-	}
 	if (rb->xpay[c] != NULL)
 	{
 		grow_zero(rb, (void **) &rb->xpay[c], sizeof(char *), oldn, newn);

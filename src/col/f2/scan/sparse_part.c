@@ -267,6 +267,42 @@ f2_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 
 	MemoryContextSwitchTo(old);
 }
 
+typedef struct F2GroupLoadCtx
+{
+	Relation	rel;
+	const SiftColSchema *schema;
+	SiftLazyGranule *lg;
+	const SiftGranuleView *v;
+	ColView    *views;
+	int			n;
+} F2GroupLoadCtx;
+
+static void
+load_group_leaves_sparse(void *ctx, const int *leaves, int nleaves)
+{
+	F2GroupLoadCtx *g = ctx;
+	int		   *chunks = palloc(nleaves * sizeof(int));
+	int			nc = 0;
+
+	for (int i = 0; i < nleaves; i++)
+	{
+		const int	leaf = leaves[i];
+
+		if (leaf >= 0 && leaf < g->schema->ncols && g->views[leaf].isnull == NULL && !g->lg->loaded[leaf + 1])
+			chunks[nc++] = leaf + 1;
+	}
+	if (nc > 0)
+		sift_lazy_granule_load(g->rel, g->lg, chunks, nc);
+	pfree(chunks);
+	for (int i = 0; i < nleaves; i++)
+	{
+		const int	leaf = leaves[i];
+
+		if (leaf >= 0 && leaf < g->schema->ncols && g->views[leaf].isnull == NULL)
+			g->views[leaf] = sift_f2_decode_view(&g->schema->cols[leaf], g->v, leaf, g->n, false, NULL, 0);
+	}
+}
+
 static bool
 load_decode_payload(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg,
 					const SiftGranuleView *v, const uint64 *mask, uint32 nlive, int n,
@@ -307,7 +343,9 @@ load_decode_payload(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftLa
 		}
 		else
 		{
-			sift_cdi_patch_granule(gm, schema->ncols, sift_cdi_schema_parent(schema, gcx), views, payload_tids ? *tids_out : NULL, n, gcx);
+			F2GroupLoadCtx gl = {rel, schema, lg, v, views, n};
+
+			sift_cdi_patch_granule(gm, schema->ncols, sift_cdi_schema_parent(schema, gcx), views, payload_tids ? *tids_out : NULL, n, gcx, load_group_leaves_sparse, &gl);
 			hit = sift_cdi_gran_remaps(gm) && px != NULL;
 		}
 	}
@@ -517,7 +555,9 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 		sift_f2_scan_decode_pred_views(s, schema, &v, decided, n, rows, nrows, views);
 		if (gm != NULL)
 		{
-			sift_cdi_patch_granule(gm, schema->ncols, sift_cdi_schema_parent(schema, gcx), views, NULL, n, gcx);
+			F2GroupLoadCtx gl = {rel, schema, lg, &v, views, n};
+
+			sift_cdi_patch_granule(gm, schema->ncols, sift_cdi_schema_parent(schema, gcx), views, NULL, n, gcx, load_group_leaves_sparse, &gl);
 			pend_hit |= sift_cdi_gran_remaps(gm) && px != NULL;
 		}
 		{
