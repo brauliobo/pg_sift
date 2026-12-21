@@ -208,7 +208,7 @@ sift_f2_build_workers(Relation heap, IndexInfo *info)
 	double		tuples,
 				allvisfrac;
 
-	if (info->ii_ParallelWorkers < 1)
+	if (info->ii_ParallelWorkers < 1 || RelationGetNumberOfBlocks(heap) == 0)
 		return 0;
 	table_relation_estimate_size(heap, NULL, &pages, &tuples, &allvisfrac);
 	return Max(0, Min(info->ii_ParallelWorkers, (int) (tuples / sift_f2_granule_rows()) - 1));

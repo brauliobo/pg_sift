@@ -223,6 +223,8 @@ build_index(Relation heap, Relation index, IndexInfo *info)
 		sift_scope_start(heap, index, true);
 		PushActiveSnapshot(GetLatestSnapshot());
 	}
+	if (RelationGetNumberOfBlocks(heap) == 0)
+		info->ii_ParallelWorkers = 0;
 	plan = colb_choose(heap, index, info, heap_only);
 	if (plan.source == COLB_OLD)
 		res = colb_old_build(heap, index, plan.old);
