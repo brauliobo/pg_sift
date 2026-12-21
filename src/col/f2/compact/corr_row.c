@@ -300,7 +300,7 @@ sift_corr_row_snapshot_before_fold(const SiftCorrRowBuf *buf, const SiftRowBuf *
 	SiftCorrSnap *snap;
 
 	if (buf == NULL || !buf->enabled || buf->overflow || one == NULL || one->n == 0 ||
-		fold == NULL || sift_compact_fold == NULL || !sift_compact_fold->folds_granule(fold, src_gen, granule))
+		(fold != NULL && (sift_compact_fold == NULL || !sift_compact_fold->folds_granule(fold, src_gen, granule))))
 		return NULL;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift corr snap");
 	old = MemoryContextSwitchTo(cx);

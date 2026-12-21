@@ -30,6 +30,7 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 	SiftPart   *old_part;
 	const SiftGranuleDesc *dir;
 	SiftColDeltaPartMap *cd_map;
+	SiftPreaggCdDigest *cd_digests;
 	SiftDv	   *dv = NULL;
 	DeadBits	dead = NULL;
 	int			dvi = 0;
@@ -46,12 +47,13 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 	const void *old_dv_data = NULL;
 	void	   *out_data = NULL;
 	uint64		out_len = 0;
-	SiftSecInput sections[2];
+	SiftSecInput sections[3];
 	int			nsections = 0;
 	bool		ok = false;
 
 	(void) heap;
-	if (spec->ncond_streams > 0 || spec->predicate != NIL ||
+	if (spec->granularity == SIFT_PREAGG_GLOBAL ||
+		spec->ncond_streams > 0 || spec->predicate != NIL ||
 		old == NULL || old->link.derived_gen == 0 || old->part.ngranules != 1 ||
 		(old->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_UNSETTLED_DV)) ||
 		old->link.src_dv_gen != cur_dv_gen || old->link.src_ndead != cur_ndead)
@@ -82,6 +84,7 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 	phys_want = sift_preagg_physical_columns(&(SiftPreaggPartInput) {.base = base, .part = bpart}, want);
 	sift_corr_row_init(&corr, base->rel, work_cx);
 	corr.enabled = true;
+	cd_digests = sift_preagg_cd_begin(cd_map, bpart->hdr.ngranules);
 	for (uint32 g = 0; g < bpart->hdr.ngranules; g++)
 	{
 		const SiftColDeltaGranMap *gm = sift_col_delta_gran_map(cd_map, g);
@@ -98,6 +101,7 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 			dg = &dv->gran[dvi++];
 		if (gm == NULL)
 			continue;
+		cd_digests[g] = sift_preagg_cd_granule_digest(gm, spec->att_bloom, spec->input_leaves, base->store);
 		saved = MemoryContextSwitchTo(gran_cx);
 		/* check-memory: allow the row buffer holds one base granule. */
 		rb = sift_rowbuf_new(layout);
@@ -128,12 +132,13 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 		fold_rows += dir[g].nrows;
 		build->scanned_bytes += dir[g].data_len;
 	}
-	if (corr.ncorrs == 0)
+	if (fold_rows == 0)
 		goto cleanup;
 	old_part = sift_part_open_desc(index, &old->part, SIFT_DERIVED_PART_ID);
 	pa_data = sift_part_read_section(index, old_part, SEC_PREAGG, &pa_len);
 	if (pa_data == NULL || pa_len == 0)
 		goto cleanup;
+	if (corr.ncorrs > 0)
 	{
 		SiftTransformPreaggCorrs corrs = {
 			.complete = true,
@@ -156,6 +161,11 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 										   1, false, &corrs, &flt, 1, &out_data, &out_len))
 			goto cleanup;
 	}
+	else
+	{
+		out_data = (void *) pa_data;
+		out_len = pa_len;
+	}
 	sections[0] = (SiftSecInput) {.tag = SEC_PREAGG, .data = out_data, .len = out_len};
 	nsections = 1;
 	if (has_dv)
@@ -163,15 +173,29 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 		old_dv_data = sift_part_read_section(index, old_part, SEC_DELVEC, &old_dv_len);
 		if (old_dv_data != NULL && old_dv_len > 0)
 		{
-			sections[1] = (SiftSecInput) {.tag = SEC_DELVEC, .data = (void *) old_dv_data, .len = old_dv_len};
-			nsections = 2;
+			SIFT_INVARIANT(nsections < lengthof(sections), "append delvec to folded preagg sections");
+			sections[nsections++] = (SiftSecInput) {.tag = SEC_DELVEC, .data = (void *) old_dv_data, .len = old_dv_len};
 		}
 	}
 	{
 		SiftDerivedRecord record = {.link = {.src_gen = part->part_gen, .src_ndead = cur_ndead,
-			.src_dv_gen = cur_dv_gen,
-			.flags = spec->granularity == SIFT_PREAGG_GLOBAL ? (old->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) : 0}};
-		SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID, .level = part->level, .ncols = spec->plan.ncols,
+			.src_dv_gen = cur_dv_gen, .flags = 0}};
+		uint64		cd_len = 0;
+		bool		has_cd = false;
+		void	   *cd_data = sift_preagg_cd_serialize(cd_digests, dv, cur_dv_gen,
+													   (part->flags & SIFT_PART_FLAG_DV_SETTLED) != 0,
+													   0, bpart->hdr.ngranules, &has_cd, &cd_len);
+		SiftPartIn in;
+
+		if (cd_data != NULL)
+		{
+			SIFT_INVARIANT(nsections < lengthof(sections), "append granule state to folded preagg sections");
+			sift_granule_state_ensure_compat(index);
+			sections[nsections++] = (SiftSecInput) {.tag = SEC_GRANULE_STATE, .data = cd_data, .len = cd_len};
+			if (has_cd)
+				record.link.flags |= SIFT_DERIVED_BATCH_CD;
+		}
+		in = (SiftPartIn) {.part_id = SIFT_DERIVED_PART_ID, .level = part->level, .ncols = spec->plan.ncols,
 			.nrows = part->nrows, .ngranules = 1, .sections = sections, .nsections = nsections, .inline_extent_cap = -1};
 
 		sift_preagg_write_payload(index, &in, &record, build);
