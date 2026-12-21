@@ -284,7 +284,7 @@ SELECT pc_u4_on, pc_cte_on FROM (
 ) s \gset
 
 -- Measure warm relation buffer hits (fact table + sift index only, excluding catalog reads)
-SELECT pg_stat_force_next_flush(), pg_sleep(0.05), pg_stat_clear_snapshot() \g /dev/null
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
 SELECT coalesce((SELECT heap_blks_hit + heap_blks_read + coalesce(toast_blks_hit + toast_blks_read, 0) FROM pg_statio_user_tables WHERE relname = 'facts'), 0)
      + coalesce((SELECT idx_blks_hit + idx_blks_read FROM pg_statio_user_indexes WHERE indexrelname = 'facts_col'), 0) AS rel0 \gset
 
@@ -314,7 +314,7 @@ CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
 GROUP BY 1, 2
 ORDER BY 1, 2 \g /dev/null
 
-SELECT pg_stat_force_next_flush(), pg_sleep(0.05), pg_stat_clear_snapshot() \g /dev/null
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
 SELECT coalesce((SELECT heap_blks_hit + heap_blks_read + coalesce(toast_blks_hit + toast_blks_read, 0) FROM pg_statio_user_tables WHERE relname = 'facts'), 0)
      + coalesce((SELECT idx_blks_hit + idx_blks_read FROM pg_statio_user_indexes WHERE indexrelname = 'facts_col'), 0) AS rel1 \gset
 
@@ -344,7 +344,7 @@ CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
 GROUP BY 1, 2
 ORDER BY 1, 2 \g /dev/null
 
-SELECT pg_stat_force_next_flush(), pg_sleep(0.05), pg_stat_clear_snapshot() \g /dev/null
+SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot() \g /dev/null
 SELECT coalesce((SELECT heap_blks_hit + heap_blks_read + coalesce(toast_blks_hit + toast_blks_read, 0) FROM pg_statio_user_tables WHERE relname = 'facts'), 0)
      + coalesce((SELECT idx_blks_hit + idx_blks_read FROM pg_statio_user_indexes WHERE indexrelname = 'facts_col'), 0) AS rel2 \gset
 
