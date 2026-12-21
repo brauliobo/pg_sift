@@ -791,6 +791,22 @@ tbl_utility_next(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUt
 	(prev_utility != NULL ? prev_utility : standard_ProcessUtility) (pstmt, query, readonly, context, params, env, dest, qc);
 }
 
+static bool
+table_rebuild_stmt(Node *parse)
+{
+	if (IsA(parse, TruncateStmt))
+		return true;
+	if (IsA(parse, ReindexStmt))
+		return castNode(ReindexStmt, parse)->kind != REINDEX_OBJECT_INDEX;
+	if (IsA(parse, VacuumStmt))
+		return vacuum_full(parse);
+#if PG_VERSION_NUM >= 190000
+	return IsA(parse, RepackStmt);
+#else
+	return IsA(parse, ClusterStmt);
+#endif
+}
+
 static void
 tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
 {
@@ -803,6 +819,8 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	bool		outer_full = vacuum_full_rewrite;
 	bool		reindex = reindex_concurrently(parse);
 	bool		wake_reindex = false;
+	bool		defer_derived = false;
+	List	   *deferred_derived = NIL;
 	DropStmt   *drop = IsA(parse, DropStmt) ? castNode(DropStmt, parse) : NULL;
 	List	   *formats = formats_of(relids);
 	List	   *rebuilt = sift_tbl_rebind_read(reindex);
@@ -817,6 +835,7 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	if (drop != NULL && !drop->concurrent)
 		prepare_drop_indexes(drop, NULL);
 	wake_reindex = reindex && sift_tbl_wake_reindex_begin();
+	defer_derived = table_rebuild_stmt(parse) && sift_tbl_defer_derived_begin();
 	PG_TRY();
 	{
 		sift_vacuum_parallel_workers = vacuum_parallel(parse);
@@ -827,6 +846,8 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	}
 	PG_FINALLY();
 	{
+		if (defer_derived)
+			deferred_derived = sift_tbl_defer_derived_end();
 		if (wake_reindex)
 			sift_tbl_wake_reindex_end();
 		sift_vacuum_parallel_workers = workers;
@@ -837,6 +858,7 @@ tbl_utility_run(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUti
 	PG_END_TRY();
 	check_new_partitions(parse);
 	sift_tbl_rebind_rebuilt(rebuilt);
+	sift_tbl_refresh_deferred_derived(deferred_derived);
 	if (IsA(parse, DiscardStmt) && castNode(DiscardStmt, parse)->target == DISCARD_ALL)
 		sift_cache_discard_all();
 	each_table(relids, formats, named, parse, call_after);
@@ -944,6 +966,7 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 		case T_DropStmt:
 		case T_IndexStmt:
 		case T_ReindexStmt:
+		case T_TruncateStmt:
 		case T_VacuumStmt:
 #if PG_VERSION_NUM >= 190000
 		case T_RepackStmt:

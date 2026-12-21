@@ -300,12 +300,21 @@ populate_index(Relation heap, Relation index, const SiftDerivedBase *base, bool 
 		sift_progress_build_end();
 }
 
+void
+sift_derived_refresh_now(Relation heap, Relation index)
+{
+	SiftDerivedBase base = sift_derived_bind(heap, index);
+
+	(void) sift_derived_refresh(heap, index, &base, !sift_derived_async_build(index), NULL, NULL);
+	sift_derived_base_close(&base, heap);
+}
+
 /* Journal setup must commit before the scan: writers learn about new journals at relcache invalidation. */
 static void
 concurrent_scan(Relation heap, Relation index, const SiftDerivedOps *ops)
 {
 	ops->prepare_concurrent_scan(heap, index);
-	if (!sift_derived_async_build(index))
+	if (!sift_derived_async_build(index) && !sift_tbl_defer_derived_build(RelationGetRelid(index)))
 	{
 		SiftDerivedBase base = sift_derived_bind(heap, index);
 		IndexInfo  *info = BuildIndexInfo(index);
@@ -462,7 +471,8 @@ ambuild(Relation heap, Relation index, IndexInfo *info)
 		ops->prepare_build(heap, index, info);
 	sift_derived_depend(index, old, base.rel);
 	sift_col_meta_init(index, ops->kind, SIFT_F21_DERIVED_INDEX, 0, 0);
-	if (!sync || !info->ii_Concurrent || ops->prepare_concurrent_scan == NULL)
+	if (!sift_tbl_defer_derived_build(RelationGetRelid(index)) &&
+		(!sync || !info->ii_Concurrent || ops->prepare_concurrent_scan == NULL))
 		populate_index(heap, index, &base, sync, info);
 	result->heap_tuples = -1;
 	if (!sync && sift_async_maintenance && sift_maint_workers_disabled())

@@ -15,10 +15,14 @@
 #include "core/catalog.h"
 #include "core/derived.h"
 #include "core/maint/sched.h"
+#include "core/steps.h"
 #include "table/utility/build.h"
 
 static MemoryContext reindex_context;
 static List *reindex_builds;
+static bool defer_derived_active;
+static MemoryContext defer_derived_ctx;
+static List *defer_derived_indexes;
 
 void
 sift_tbl_wake_built_index(Oid oid)
@@ -127,4 +131,66 @@ sift_tbl_wake_reindex_end(void)
 	list_free(reindex_builds);
 	reindex_builds = NIL;
 	reindex_context = NULL;
+}
+
+bool
+sift_tbl_defer_derived_begin(void)
+{
+	if (defer_derived_active || !sift_db_has_extension())
+		return false;
+	defer_derived_active = true;
+	defer_derived_ctx = CurrentMemoryContext;
+	defer_derived_indexes = NIL;
+	return true;
+}
+
+List *
+sift_tbl_defer_derived_end(void)
+{
+	List	   *indexes = defer_derived_indexes;
+
+	defer_derived_active = false;
+	defer_derived_ctx = NULL;
+	defer_derived_indexes = NIL;
+	return indexes;
+}
+
+bool
+sift_tbl_defer_derived_build(Oid oid)
+{
+	MemoryContext old;
+
+	if (!defer_derived_active)
+		return false;
+	old = MemoryContextSwitchTo(defer_derived_ctx);
+	defer_derived_indexes = list_append_unique_oid(defer_derived_indexes, oid);
+	MemoryContextSwitchTo(old);
+	return true;
+}
+
+void
+sift_tbl_refresh_deferred_derived(List *indexes)
+{
+	SIFT_LINEAR_WALK(walk, list_length(indexes));
+
+	if (indexes == NIL)
+		return;
+	CommandCounterIncrement();
+	foreach_oid(oid, indexes)
+	{
+		Oid			heapoid = IndexGetRelation(oid, true);
+		Relation	heap;
+		Relation	index;
+
+		SIFT_WALK_STEP(walk);
+		if (!OidIsValid(heapoid) || (heap = try_table_open(heapoid, AccessShareLock)) == NULL)
+			continue;
+		index = try_index_open(oid, ShareUpdateExclusiveLock);
+		if (index != NULL && index->rd_index->indisvalid && sift_am_oid_is_derived(index->rd_rel->relam))
+			sift_derived_refresh_now(heap, index);
+		if (index != NULL)
+			index_close(index, ShareUpdateExclusiveLock);
+		table_close(heap, AccessShareLock);
+	}
+	list_free(indexes);
 }
