@@ -357,8 +357,6 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 
 	plan_with_fences(SIFT_PLANNER_ARGS(alt), parse, fences, w, &rewrites,
 					 &trial, caller, plain != NULL ? plain->planTree->total_cost : 0, true);
-	if (probe_once)
-		sift_cte_probe_once_end(false);
 	if (plain == NULL)
 	{
 		if (plain_out != NULL && *plain_out != NULL)
@@ -368,8 +366,12 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 		}
 		else if (alternative_order_ok(w, NULL, &trial) &&
 				 sift_agg_union_scans_safe(trial.stmt, w->union_raising_rels, false) &&
-				 trial.has_agg)
+				 trial.has_agg && !sift_cte_fact_has_competing_index(trial.stmt, orig_parse))
+		{
+			if (probe_once)
+				sift_cte_probe_once_end(false);
 			return trial.stmt;
+		}
 		else
 		{
 			plain = plan_in_cx(SIFT_PLANNER_ARGS(unconstify(Query *, orig_parse)), caller, "sift plain plan", true, &pcx);
@@ -382,6 +384,8 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 			}
 		}
 	}
+	if (probe_once)
+		sift_cte_probe_once_end(false);
 	trial_refresh(&plain_trial, plain);
 	const bool	new_scope = trial.has_scope && !plain_trial.has_scope;
 	const bool	cheaper_union = w->scope_dimensions && !w->plain_dimension && !sift_agg_force &&

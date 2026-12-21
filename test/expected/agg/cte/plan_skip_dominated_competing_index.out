@@ -231,7 +231,7 @@ FROM checks
 ORDER BY case_name;
       case_name       | uses_sift | plan_passes | plan_ok | parity_ok 
 ----------------------+-----------+-------------+---------+-----------
- dominated_btree_skip | t         |           2 | t       | t
+ dominated_btree_skip | t         |           3 | t       | t
  selective_btree_wins | f         |           3 | t       | t
 (2 rows)
 
