@@ -44,7 +44,7 @@ CREATE INDEX proj_a ON facts USING sift_proj (ts, entity_id)
     WITH (base = facts_col);
 
 SELECT idx,
-       s.used_blocks <= s.relation_blocks AS used_ok,
+       s.used_blocks <= s.high_water AS used_ok,
        s.free_blocks >= 0 AS free_ok
 FROM unnest(ARRAY['facts_col', 'preagg_day', 'scope_a', 'proj_a']) AS idx
 CROSS JOIN LATERAL sift.space(idx::regclass) AS s
@@ -63,7 +63,7 @@ SELECT sift.maintain('scope_a'::regclass) IS NOT NULL AS maintained_scope;
 SELECT sift.maintain('proj_a'::regclass) IS NOT NULL AS maintained_proj;
 
 SELECT idx,
-       s.used_blocks <= s.relation_blocks AS used_ok,
+       s.used_blocks <= s.high_water AS used_ok,
        s.free_blocks >= 0 AS free_ok
 FROM unnest(ARRAY['facts_col', 'preagg_day', 'scope_a', 'proj_a']) AS idx
 CROSS JOIN LATERAL sift.space(idx::regclass) AS s
