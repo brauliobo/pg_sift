@@ -47,23 +47,33 @@ COMMENT ON FUNCTION sift_internal.status_health(regclass) IS 'Internal: sift.sta
 -- Format 1 is never an error: a sift_col index or sift_table of Format 1 is listed once as info, with the optional upgrade.
 -- The checks of sift.health over the rows of sift.status given as jsonb (one object per relation, relation and table_name as oids), so that a caller that has the rows already (sift.indexes) reads
 -- them once. rel names the relation the rows are of (NULL: every one), which is what the two checks that are not of a relation ask.
+CREATE OR REPLACE FUNCTION sift_internal.maint_is_healthy_recent(async_off bool, maint_failures int4, last_maint_at timestamptz) RETURNS bool
+	LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $fn$
+	SELECT NOT async_off
+	   AND coalesce(maint_failures, 0) = 0
+	   AND coalesce(last_maint_at, '-infinity') >= now() - interval '10 minutes'
+$fn$;
+COMMENT ON FUNCTION sift_internal.maint_is_healthy_recent(bool, int4, timestamptz) IS 'Internal: true when async maintenance is enabled, has no consecutive failures, and ran within the grace window';
+
 CREATE OR REPLACE FUNCTION sift_internal.health_over(statuses jsonb, rel regclass DEFAULT NULL)
 RETURNS TABLE (relation regclass, severity text, check_name text, detail text, action_sql text)
 	LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
 	WITH cfg AS (
 		SELECT coalesce((SELECT setting FROM pg_settings WHERE name = 'sift.async_maintenance'), 'on') = 'off' AS async_off,
 			   sift_internal.maint_blocker() AS maint_blocker,
-			   coalesce((SELECT setting::int8 FROM pg_settings WHERE name = 'sift.shared_cache_kb'), 131072) AS shared_kb
+			   coalesce((SELECT setting::int8 FROM pg_settings WHERE name = 'sift.shared_cache_kb'), 131072) AS shared_kb,
+			   coalesce((SELECT setting::int8 FROM pg_settings WHERE name = 'sift.derived_refresh_threshold'), 1000) AS refresh_threshold,
+			   coalesce((SELECT setting::float8 FROM pg_settings WHERE name = 'sift.derived_refresh_scale_factor'), 0.01) AS refresh_scale
 	), st AS MATERIALIZED (
 		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.state, s.format_major, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
-			   s.maint_failures, s.free_bytes, s.shrink_blocked_by, s.dead_pct, s.dead_rows, s.live_rows, s.last_maint_at, s.l0_parts, s.l0_slabs, s.scopes, s.stale_scopes, s.maint_due,
-			   s.derived_lag, (j.elem ? 'derived_lag') AS has_derived_lag,
+			   s.maint_failures, s.free_bytes, s.shrink_blocked_by, s.dead_pct, s.dead_rows, s.dirty_rows, s.live_rows, s.last_maint_at, s.l0_parts, s.l0_slabs, s.scopes, s.stale_scopes, s.maint_due,
+			   s.dirty_granules, s.derived_lag, (j.elem ? 'derived_lag') AS has_derived_lag,
 			   i.indisvalid AND i.indisready AS is_valid, h.relpages, h.relallvisible, w.error_code, w.last_error, w.next_retry,
 			   s.live_rows + s.dead_rows AS total_rows
 		FROM jsonb_array_elements(statuses) AS j(elem)
 		CROSS JOIN LATERAL jsonb_to_record(j.elem) AS s(relation oid, table_name oid, am text, state text, format_major int2, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
-										 maint_failures int4, free_bytes int8, shrink_blocked_by text, dead_pct numeric, dead_rows int8, live_rows int8, last_maint_at timestamptz,
-										 l0_parts int4, l0_slabs int4, scopes int2, stale_scopes int2, maint_due text, derived_lag text)
+										 maint_failures int4, free_bytes int8, shrink_blocked_by text, dead_pct numeric, dead_rows int8, dirty_rows int8, live_rows int8, last_maint_at timestamptz,
+										 l0_parts int4, l0_slabs int4, scopes int2, stale_scopes int2, maint_due text, dirty_granules int8, derived_lag text)
 		LEFT JOIN pg_index i ON i.indexrelid = s.relation
 		LEFT JOIN pg_class h ON h.oid = s.table_name
 		LEFT JOIN LATERAL sift.worker_state(CASE WHEN s.maint_failures > 0 AND s.am IN ('sift', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope') THEN s.relation END) w ON true
@@ -103,9 +113,14 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		WHERE s.state = 'building' AND s.is_valid AND s.am IN ('sift_proj', 'sift_preagg', 'sift_scope')
 		  AND c.maint_blocker IN ('async_disabled', 'workers_disabled', 'launcher_unavailable')
 		UNION ALL
-		SELECT s.relation, 'warn', 'derived_lag', d.detail,
+		SELECT s.relation,
+			   CASE WHEN NOT sift_internal.maint_is_healthy_recent(c.async_off, s.maint_failures, s.last_maint_at)
+			          OR coalesce(s.dirty_rows, 0) > c.refresh_threshold + c.refresh_scale * greatest(s.live_rows, 0)
+			          OR coalesce(s.dirty_granules, 0) > c.refresh_threshold + c.refresh_scale * greatest(s.live_rows, 0)
+			        THEN 'warn' ELSE 'info' END,
+			   'derived_lag', d.detail,
 			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
-		FROM st s CROSS JOIN LATERAL (
+		FROM st s CROSS JOIN cfg c CROSS JOIN LATERAL (
 			SELECT CASE WHEN s.has_derived_lag THEN s.derived_lag
 						WHEN s.state IN ('ready', 'failing') AND s.am IN ('sift_proj', 'sift_preagg', 'sift_scope') THEN sift_internal.derived_lag(s.relation) END AS detail
 		) d
@@ -140,7 +155,7 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   CASE WHEN c.async_off THEN 'ALTER SYSTEM SET sift.async_maintenance = on; SELECT pg_reload_conf();'
 					ELSE format('SELECT sift.merge(%L);', s.relation::text) END
 		FROM st s CROSS JOIN cfg c
-		WHERE s.dead_pct >= 25 AND (c.async_off OR (s.total_rows >= 10000 AND coalesce(s.last_maint_at, '-infinity') < now() - interval '10 minutes'))
+		WHERE s.dead_pct >= 25 AND (c.async_off OR (s.total_rows >= 10000 AND NOT sift_internal.maint_is_healthy_recent(c.async_off, s.maint_failures, s.last_maint_at)))
 		UNION ALL
 		SELECT s.relation, 'warn', 'l0_backlog', format('Write backlog: %s L0 parts, %s slabs awaiting compaction', coalesce(s.l0_parts, 0), coalesce(s.l0_slabs, 0)),
 			   format('SELECT sift.promote(%L);', s.relation::text)
