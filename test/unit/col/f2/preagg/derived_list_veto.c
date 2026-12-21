@@ -266,7 +266,7 @@ void sift_agg_arm_candidate_priced(const char *arm, const SiftRefusalCandidate *
 void sift_agg_arm_candidate_refused(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape) { pgshim_unreached("sift_agg_arm_candidate_refused"); }
 SiftDerivedPreaggCost sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity) { pgshim_unreached("sift_agg_derived_map_preagg_cost"); }
 SiftDerivedPreaggCost sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity) { pgshim_unreached("sift_agg_derived_preagg_cost"); }
-bool sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, double rows, double *cost_out, double *uncovered_share_out) { pgshim_unreached("sift_agg_derived_preagg_lookup_cost"); }
+bool sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double rows, double *cost_out, double *uncovered_share_out) { pgshim_unreached("sift_agg_derived_preagg_lookup_cost"); }
 bool sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation base, const struct SiftPreaggIndexSpec **def_out) { pgshim_unreached("sift_agg_derived_preagg_lookup_ready"); }
 uint32 sift_agg_limit_of(Query *q) { pgshim_unreached("sift_agg_limit_of"); }
 void sift_agg_pgexpr_item(const SiftAggSpec *s, const SiftAggDerive *d, SiftAggPgItem *out) { pgshim_unreached("sift_agg_pgexpr_item"); }

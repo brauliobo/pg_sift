@@ -14,6 +14,7 @@
 #include "utils/memutils.h"
 #include "utils/syscache.h"
 
+#include "agg/cost/derived_preagg.h"
 #include "col/f2/agg/preagg_cost_hdr.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/preagg_source.h"
@@ -515,6 +516,41 @@ derived_is_month_only(Relation drel, const SiftColMetaPageData *meta)
 	return saw_month;
 }
 
+bool
+sift_agg_spec_range_days(Relation heap, Relation index, const SiftAggSpec *spec,
+						 double *full_days, double *window_days, double *span_days)
+{
+	return qual_range_days_via_bounds(heap, index, spec->fact_quals, 1, full_days, window_days, span_days) ||
+		qual_range_days_via_bounds(heap, index, spec->indexqual, INDEX_VAR, full_days, window_days, span_days) ||
+		(spec->ext != NULL &&
+		 qual_range_days_via_bounds(heap, index, spec->ext->where, INDEX_VAR, full_days, window_days, span_days));
+}
+
+bool
+sift_preagg_plan_is_month_only(const SiftPreaggIndexSpec *definition)
+{
+	bool		saw_month = false;
+	bool		saw_day = false;
+
+	if (definition == NULL)
+		return false;
+	for (int k = 0; k < definition->plan.ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *cd = &definition->plan.cube[k];
+
+		for (int d = 0; d < cd->ndims; d++)
+		{
+			const SiftPreaggDimKind kind = cd->dim_kind[d];
+
+			if (kind == SIFT_PDIM_MONTH || sift_preagg_trunc_stride(kind) == SIFT_DATEBIN_MONTH)
+				saw_month = true;
+			else if (sift_preagg_trunc_stride(kind) == SIFT_DATEBIN_DAY)
+				saw_day = true;
+		}
+	}
+	return saw_month && !saw_day;
+}
+
 static bool
 arm_best_stored_candidate(Relation derived_rel, double star_sel, double month_share, double range_share,
 						  double *arm_best, double *arm_work, double *arm_pages, bool *arm_month_only)
@@ -634,8 +670,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 	heap = specs[0]->is_table ? base : relation_open(base->rd_index->indrelid, AccessShareLock);
 	index = specs[0]->is_table ? NULL : base;
 	base_rows = Max((double) heap->rd_rel->reltuples, 1.0);
-	if ((qual_range_days_via_bounds(heap, index, specs[0]->fact_quals, 1, &full_days, &window_days, &span_days) ||
-		 qual_range_days_via_bounds(heap, index, specs[0]->indexqual, INDEX_VAR, &full_days, &window_days, &span_days)) &&
+	if (sift_agg_spec_range_days(heap, index, specs[0], &full_days, &window_days, &span_days) &&
 		span_days > 0.0)
 	{
 		month_share = Min(full_days / span_days, 1.0);
@@ -663,7 +698,7 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 
 	if (n_unserved > 0)
 		streamed = 1.0;
-	if (window_days > 0.0 && full_days < window_days && (n_month_only > 0 || full_days <= 0.0))
+	if (window_days > 0.0 && full_days < window_days && n_month_only > 0)
 		streamed = Max(streamed, 1.0 - full_days / window_days);
 	double		stream_blocks = Max((double) RelationGetNumberOfBlocks(index != NULL ? index : heap) * range_share, 1.0);
 
