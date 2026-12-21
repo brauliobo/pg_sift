@@ -84,10 +84,10 @@ CALL pg_temp.probe('total','NULL::int');
 TABLE checks;
     kind     | n  |    provider    | raw | pg  | touches | refused 
 -------------+----+----------------+-----+-----+---------+---------
- one         |  6 | Sift Aggregate |   6 | 560 |      31 | f
- pair        | 24 | Sift Aggregate |   6 | 560 |      31 | f
- composition |  4 | Sift Aggregate |   6 | 560 |      31 | f
- total       |  2 | Sift Aggregate |   6 | 560 |      31 | f
+ one         |  6 | Sift Aggregate |   6 | 560 |      18 | f
+ pair        | 24 | Sift Aggregate |   6 | 560 |      18 | f
+ composition |  4 | Sift Aggregate |   6 | 560 |      18 | f
+ total       |  2 | Sift Aggregate |   6 | 560 |      18 | f
 (4 rows)
 
 \if :{?strict}
