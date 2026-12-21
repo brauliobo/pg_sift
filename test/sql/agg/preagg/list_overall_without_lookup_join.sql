@@ -232,7 +232,7 @@ $$;
 
 SELECT pg_temp.check_overall('control_dead_lookup_cal', true, '2026-03-01', '2026-03-31');
 SELECT pg_temp.check_overall('unmapped_overall_cal', false, '2026-03-01', '2026-03-31');
-SELECT pg_temp.check_overall('unmapped_overall_mid', false, '2026-03-10', '2026-04-09', false);
+SELECT pg_temp.check_overall('unmapped_overall_mid', false, '2026-03-10', '2026-04-09');
 
 -- Negative check: grouping by a lookup element key without joining must stay refused.
 CREATE FUNCTION pg_temp.check_key_refused() RETURNS text LANGUAGE plpgsql AS $$

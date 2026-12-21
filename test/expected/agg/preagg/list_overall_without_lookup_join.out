@@ -232,10 +232,10 @@ SELECT pg_temp.check_overall('unmapped_overall_cal', false, '2026-03-01', '2026-
  unmapped_overall_cal: stored_arms=1 preagg_grans_pos=t interm_groups=0 parity=ok
 (1 row)
 
-SELECT pg_temp.check_overall('unmapped_overall_mid', false, '2026-03-10', '2026-04-09', false);
-                          check_overall                           
-------------------------------------------------------------------
- unmapped_overall_mid: stored_arms=0 preagg_grans_pos=f parity=ok
+SELECT pg_temp.check_overall('unmapped_overall_mid', false, '2026-03-10', '2026-04-09');
+                                  check_overall                                   
+----------------------------------------------------------------------------------
+ unmapped_overall_mid: stored_arms=1 preagg_grans_pos=t interm_groups=0 parity=ok
 (1 row)
 
 -- Negative check: grouping by a lookup element key without joining must stay refused.
