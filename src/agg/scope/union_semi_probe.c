@@ -17,6 +17,7 @@
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "catalog/pg_am.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_index.h"
 #include "executor/executor.h"
@@ -69,6 +70,7 @@ typedef struct UnionSemiProbeState
 	Relation	leg1_idx;
 	Relation	via_rel;
 	Relation	via_idx;
+	ExprState  *via_pred_state;
 	bool		leg0_ok;
 	bool		leg1_ok;
 } UnionSemiProbeState;
@@ -225,9 +227,22 @@ probe_twohop(UnionSemiProbeState *st, int64 member, Snapshot snap)
 	while (index_getnext_slot(scandesc, ForwardScanDirection, slot))
 	{
 		bool		isnull;
-		Datum		d = slot_getattr(slot, leg->via_join, &isnull);
+		Datum		d;
 		int64		via_val;
 
+		if (st->via_pred_state != NULL)
+		{
+			ExprContext *econtext = st->css.ss.ps.ps_ExprContext;
+			TupleTableSlot *saved = econtext->ecxt_scantuple;
+			bool		ok;
+
+			econtext->ecxt_scantuple = slot;
+			ok = ExecQual(st->via_pred_state, econtext);
+			econtext->ecxt_scantuple = saved;
+			if (!ok)
+				continue;
+		}
+		d = slot_getattr(slot, leg->via_join, &isnull);
 		if (isnull || !datum_to_i64(d, vtype, &via_val))
 			continue;
 		if (probe_pair_index(st->leg1_rel, st->leg1_idx, leg->member, via_val,
@@ -243,7 +258,7 @@ probe_twohop(UnionSemiProbeState *st, int64 member, Snapshot snap)
 }
 
 static Oid
-find_reverse_index(Oid relid, AttrNumber lead_attno)
+find_reverse_index(Oid relid, AttrNumber lead_attno, List *via_pred)
 {
 	Relation	rel = relation_open(relid, AccessShareLock);
 	List	   *idxlist = RelationGetIndexList(rel);
@@ -253,13 +268,22 @@ find_reverse_index(Oid relid, AttrNumber lead_attno)
 	{
 		Relation	ix = index_open(ixoid, AccessShareLock);
 
-		if (ix->rd_index->indisvalid && ix->rd_index->indislive &&
+		if (ix->rd_rel->relam == BTREE_AM_OID &&
+			ix->rd_indam->amgettuple != NULL &&
+			ix->rd_index->indisvalid && ix->rd_index->indislive &&
 			ix->rd_index->indnkeyatts >= 1 &&
 			ix->rd_index->indkey.values[0] == lead_attno)
 		{
-			best = ixoid;
-			index_close(ix, AccessShareLock);
-			break;
+			List	   *pred = RelationGetIndexPredicate(ix);
+
+			if (pred != NIL && via_pred != NIL && equal(pred, via_pred))
+			{
+				best = ixoid;
+				index_close(ix, AccessShareLock);
+				break;
+			}
+			if (pred == NIL && !OidIsValid(best))
+				best = ixoid;
 		}
 		index_close(ix, AccessShareLock);
 	}
@@ -341,7 +365,8 @@ find_matching_scope(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out,
 			if (!OidIsValid(legs[0].btree) || !OidIsValid(legs[1].btree) ||
 				!OidIsValid(legs[1].via_rel))
 				continue;
-			if (!OidIsValid(find_reverse_index(legs[1].via_rel, legs[1].via_member)))
+			if (!OidIsValid(find_reverse_index(legs[1].via_rel, legs[1].via_member,
+											   legs[1].via_pred)))
 				continue;
 			*scope_ix_out = cls->oid;
 			*scope_ord_out = ord;
@@ -570,8 +595,12 @@ begin_union_semi_probe(CustomScanState *node, EState *estate, int eflags)
 	st->leg1_rel = table_open(st->legs[1].rel, AccessShareLock);
 	st->leg1_idx = index_open(st->legs[1].btree, AccessShareLock);
 	st->via_rel = table_open(st->legs[1].via_rel, AccessShareLock);
-	via_idx_oid = find_reverse_index(st->legs[1].via_rel, st->legs[1].via_member);
+	via_idx_oid = find_reverse_index(st->legs[1].via_rel, st->legs[1].via_member,
+									 st->legs[1].via_pred);
 	st->via_idx = OidIsValid(via_idx_oid) ? index_open(via_idx_oid, AccessShareLock) : NULL;
+	st->via_pred_state = (st->legs[1].via_pred != NIL)
+		? ExecInitQual(st->legs[1].via_pred, NULL)
+		: NULL;
 	st->leg0_ok = (st->leg0_idx != NULL);
 	st->leg1_ok = (st->leg1_idx != NULL && st->via_idx != NULL);
 }

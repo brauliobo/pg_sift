@@ -47,6 +47,7 @@ INSERT INTO mem2(g_id, ent_id) SELECT 1, m FROM generate_series(1, 100) m;
 CREATE INDEX mem1_s_ent ON mem1(s_id, ent_id) WHERE deleted_at IS NULL AND ent_id IS NOT NULL;
 CREATE INDEX mem1_s_g   ON mem1(s_id, g_id)   WHERE deleted_at IS NULL AND g_id IS NOT NULL;
 CREATE INDEX mem2_g_ent ON mem2(g_id, ent_id) WHERE deleted_at IS NULL;
+CREATE INDEX mem2_ent_g ON mem2(ent_id, g_id) WHERE deleted_at IS NULL;
 
 CREATE INDEX mem1_j1 ON mem1 USING sift_col (ent_id, s_id) WITH (track_changes = ctid) WHERE deleted_at IS NULL;
 CREATE INDEX mem1_j2 ON mem1 USING sift_col (g_id, s_id)   WITH (track_changes = ctid) WHERE deleted_at IS NULL;
