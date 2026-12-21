@@ -582,7 +582,7 @@ rel_has_scope_pairs_index(PlannerInfo *root, Relids rels, Index cand_varno)
 		if (rti == cand_varno)
 			continue;
 		frel = root->simple_rel_array[rti];
-		if (frel == NULL || !sift_agg_scope_plain_relation(root, frel))
+		if (frel == NULL || !sift_agg_scope_fact_ok(root, frel))
 			continue;
 		foreach_node(IndexOptInfo, ixinfo, frel->indexlist)
 		{
