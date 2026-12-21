@@ -193,3 +193,6 @@ installcheck-agg/preagg/list_overall_granule_mid_month
 installcheck-agg/two_preagg_point_planning
 # Format 2 derived sift_preagg with granularity=granule (3bca726df7).
 installcheck-agg/preagg/map_preagg_day_attrs_choice
+# Format 2 derived sift_preagg (297f8cd002, 6a321ea063).
+installcheck-agg/preagg/values_range_month_refusal
+installcheck-agg/preagg/semijoin_route

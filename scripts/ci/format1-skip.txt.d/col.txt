@@ -90,3 +90,5 @@ installcheck-col/f2/pull_prune_zone_preload
 installcheck-col/hybrid_array_ops_default_index
 # Creates base index with Format 2 preagg='basic' and sift_scope (d6f9e980d2).
 installcheck-col/scope/journal_precreated_format1
+# Format 2 derived sift_preagg with granularity=part (e14ba06734).
+installcheck-col/f2/preagg_part_lowmem_publish
