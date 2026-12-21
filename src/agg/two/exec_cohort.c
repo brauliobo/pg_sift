@@ -283,23 +283,38 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 					PG_END_TRY();
 				}
 			}
-			if (ok_multi && cohort_stream_ok && sarms[0].needs_stream)
+			bool		any_needs_stream = false;
+
+			if (ok_multi && cohort_stream_ok)
+				for (int i = 0; i < ncohort; i++)
+					if (sarms[i].handled && sarms[i].needs_stream)
+						any_needs_stream = true;
+			if (any_needs_stream)
 			{
 				uint64		added_grans = 0;
 				int			added_stored_arms = 0;
+				List	   *stream_arms = NIL;
+				List	   *stream_ids = NIL;
 				TwoFold    *sf;
 
 				for (int i = 0; i < ncohort; i++)
 				{
 					const int	a = cohort[i];
 
-					added_grans += ists[a]->stats.grans_preagg - grans0[i];
-					added_stored_arms += ists[a]->stats.derived_preagg_used;
+					if (sarms[i].handled && sarms[i].needs_stream)
+					{
+						if (sarms[i].used_fallback)
+							sift_two_drain_inner_group(st, subs[a], csss[a], sarms[i].inner_group, hash, afolds[i]);
+						added_grans += ists[a]->stats.grans_preagg - grans0[i];
+						added_stored_arms += ists[a]->stats.derived_preagg_used;
+						stream_arms = lappend(stream_arms, list_nth(cohort_arms, i));
+						stream_ids = lappend_int(stream_ids, list_nth_int(cohort_ids, i));
+					}
 					sift_two_note_inner_group(st, sarms[i].inner_group);
 					sift_agg_group_free(sarms[i].inner_group);
 					MemoryContextDelete(icxs[i]);
 				}
-				sf = sift_two_stream_cov(st->spec, st->inputs, cohort_arms, cohort_ids,
+				sf = sift_two_stream_cov(st->spec, st->inputs, stream_arms, stream_ids,
 										 hash ? linitial(st->dims) : NIL, NULL,
 										 st->fold_cx, st->hash_cx, st->gcx,
 										 st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor,
@@ -310,7 +325,12 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 					st->preagg_grans += added_grans;
 					st->stored_preagg_arms += added_stored_arms;
 					for (int i = 0; i < ncohort; i++)
-						shared_done = bms_add_member(shared_done, cohort[i]);
+					{
+						if (sarms[i].handled && sarms[i].needs_stream)
+							shared_done = bms_add_member(shared_done, cohort[i]);
+						else if (sarms[i].bailed)
+							shared_bailed = bms_add_member(shared_bailed, cohort[i]);
+					}
 				}
 				else
 				{
@@ -318,6 +338,8 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 					for (int i = 0; i < ncohort; i++)
 						shared_bailed = bms_add_member(shared_bailed, cohort[i]);
 				}
+				list_free(stream_arms);
+				list_free(stream_ids);
 			}
 			else
 			{

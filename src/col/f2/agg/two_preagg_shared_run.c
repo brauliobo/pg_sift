@@ -483,16 +483,25 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			}
 			else
 			{
+				int			pull_idx = sh.lead_idx;
+
+				lead = ctxs[pull_idx].u;
 				lead->ps.gran_sink = shared_try_granule;
 				lead->ps.gran_flush = two_preagg_shared_flush_all;
 				lead->ps.gran_arg = &sh;
 				lead->ps.gran_bail = sh.cov != NULL && sh.allow_bail_all ? &sh.bailed_all : NULL;
 				lead_ps = lead->ps;
-				two_preagg_prepare_slab_fanout(sh.ctxs, sh.active, sh.narms, sh.lead_idx, sh_cx, &lead_ps, smap, slab_shared);
+				two_preagg_prepare_slab_fanout(sh.ctxs, sh.active, sh.narms, pull_idx, sh_cx, &lead_ps, smap, slab_shared);
 				SIFT_PREAGG_RSTAT(source_traversals);
 				lead->pull = sift_f2_pull_begin(lead->host, snap, &lead_ps);
 				while ((b = sift_f2_pull_next(lead->pull)) != NULL)
 				{
+					if (sh.lead_idx != pull_idx && sh.cov != NULL)
+					{
+						sh.deferred_stream = true;
+						sh.cov->any_uncovered = true;
+						continue;
+					}
 					two_preagg_batch_flush(&ctxs[sh.lead_idx]);
 					if (two_preagg_shared_can_bail(ctxs, sh.active, arms, narms, sh.lead_idx,
 												   b->part != NULL && sh.cov != NULL && sh.allow_bail_all))
@@ -504,16 +513,16 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 						ok = false;
 						break;
 					}
-					if (!arms[sh.lead_idx].used_fallback && lead->star != NULL)
+					if (!arms[pull_idx].used_fallback && lead->star != NULL)
 					{
 						sift_agg_star_open_raw(lead->star);
 						sift_agg_star_attach(lead->star, lead->pipe);
 					}
-					ctxs[sh.lead_idx].progress.used_fallback = true;
-					arms[sh.lead_idx].used_fallback = true;
+					ctxs[pull_idx].progress.used_fallback = true;
+					arms[pull_idx].used_fallback = true;
 					sift_f2_unnest_batch(lead, b);
 					if (b->part == NULL)
-						two_preagg_fanout_slab_batch(sh.ctxs, sh.narms, sh.lead_idx, arms, smap, slab_shared, b);
+						two_preagg_fanout_slab_batch(sh.ctxs, sh.narms, pull_idx, arms, smap, slab_shared, b);
 				}
 				if (ok && sh.bailed_all)
 				{
