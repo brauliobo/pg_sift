@@ -898,6 +898,59 @@ sift_derived_base_has_derived(Relation base)
 	return visit_derived_deps(base, NULL, NULL);
 }
 
+typedef struct BaseAlterCheckCtx
+{
+	Relation	heap;
+} BaseAlterCheckCtx;
+
+static void
+check_base_alter_cb(Relation base, Oid oid, void *arg)
+{
+	BaseAlterCheckCtx *ctx = arg;
+	Relation	derived = index_open(oid, AccessShareLock);
+	const SiftDerivedOps *ops = sift_derived_ops(derived);
+	SiftDerivedBase candidate = sift_derived_bound(ctx->heap, derived, base);
+	const char *why = NULL;
+
+	if (candidate.rel == NULL)
+		why = "the new base definition no longer covers the derived index";
+	else if (ops->base_error != NULL)
+		why = ops->base_error(ctx->heap, derived, &candidate);
+	else if (ops->prepare != NULL)
+	{
+		if (ops->prepare(ctx->heap, derived, &candidate, false) == NULL)
+			why = "the new base definition does not satisfy the derived index requirements";
+	}
+	else if (ops->validate != NULL)
+	{
+		if (!ops->validate(derived, &candidate, false))
+			why = "the new base definition does not satisfy the derived index requirements";
+	}
+	if (candidate.leaf != NULL)
+		pfree(candidate.leaf);
+	bms_free(candidate.required);
+	if (why != NULL)
+	{
+		char	   *dname = pstrdup(RelationGetRelationName(derived));
+
+		index_close(derived, AccessShareLock);
+		ereport(ERROR,
+				(errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
+				 errmsg("cannot alter index \"%s\": dependent index \"%s\" is incompatible with the new definition",
+						RelationGetRelationName(base), dname),
+				 errdetail("%s", why)));
+	}
+	index_close(derived, AccessShareLock);
+}
+
+void
+sift_derived_check_base_alter(Relation heap, Relation base)
+{
+	BaseAlterCheckCtx ctx = {.heap = heap};
+
+	(void) visit_derived_deps(base, check_base_alter_cb, &ctx);
+}
+
 /* By pre-commit the stages have drained and the writers have released their part locks. */
 void
 sift_derived_flush_requests(void)

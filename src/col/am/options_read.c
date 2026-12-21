@@ -12,6 +12,7 @@
 #include "col/f2/kll/kll.h"
 #include "col/scope/scope.h"
 #include "col/track_hear.h"
+#include "core/derived.h"
 #include "core/errctx.h"
 #include "core/limits.h"
 #include "core/ops.h"
@@ -151,6 +152,7 @@ sift_col_alter_reconcile(Relation index)
 	sift_col_track_reconcile(index);
 	heap = sift_col_open_heap_briefly(index, AccessShareLock, "resolve its connections and scopes");
 	sift_conn_route_alter(heap, index);
+	sift_derived_check_base_alter(heap, index);
 	sift_scope_alter(heap, index);
 	sift_list_lookup_ddl(&lookup);
 	table_close(heap, NoLock);

@@ -134,7 +134,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 
 	if (spec == NULL)
 	{
-		build->ledger.header.derived_state = SIFT_DERIVED_STALE;
+		build->ledger.header.derived_state = SIFT_DERIVED_DETACHED;
 		return SIFT_MSTEP_DONE;
 	}
 	build->previous = previous;
