@@ -625,6 +625,28 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 									 &ok, &f8_bounded, &exact_ok, &unnest_raise, &other_raise);
 		}
 	}
+	if (ok && f8_bounded && exact_ok && f8_paths == NULL && (spec->fuse_paths_flags & SIFT_FUSE_PATHS_DONE) != 0)
+	{
+		bool		need_f8 = false;
+
+		for (int j = 0; j < spec->naggs; j++)
+			if (agg_overflow_risk(&spec->agg[j]))
+				need_f8 = true;
+		if (need_f8)
+		{
+			bool		unused = false;
+			Bitmapset  *tmp_exact = NULL;
+
+			spec_cols_cast_ok(spec, &f8_paths);
+			if (spec->ext != NULL && spec->ext->unnest)
+			{
+				elem_cast_ok(&spec->ext->elem, &tmp_exact, &f8_paths, &unused);
+				for (int s = 0; s < spec->ext->nstreams; s++)
+					elem_cast_ok(&spec->ext->streams[s], &tmp_exact, &f8_paths, &unused);
+				bms_free(tmp_exact);
+			}
+		}
+	}
 	for (int j = 0; j < spec->naggs && ok; j++)
 		if (agg_overflow_risk(&spec->agg[j]) && !(f8_bounded && exact_ok && agg_bounded_f8(spec, &spec->agg[j], f8_paths)))
 			raise_mask |= FUSE_RAISE_OVF;
