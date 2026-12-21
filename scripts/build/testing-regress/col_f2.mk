@@ -102,6 +102,7 @@ TESTING_REGRESS += col/f2/f21_join_wide_shm_regress
 TESTING_REGRESS += col/f2/f23_agg_totals
 TESTING_REGRESS += col/f2/f23_cddir_dv_v2
 TESTING_REGRESS += col/f2/f23_derived_dir_v3
+TESTING_REGRESS += col/f2/derived_epoch_wal_growth
 TESTING_REGRESS += col/f2/f23_derived_v3_watermark
 TESTING_REGRESS += col/f2/f23_granule_state
 TESTING_REGRESS += col/f2/f23_list_preagg_and_unnest_probes
