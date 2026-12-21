@@ -46,11 +46,16 @@ sift_datebin_one(const SiftDateBin *b, int64 ts, int64 *out)
 		return b->stride_status;
 	SiftDateBinStatus status = sift_datebin_row(ts, b->origin, b->stride_us, out);
 
-	if (status == SDB_OK && b->out_date && sift_ts_finite(*out))
+	if (status == SDB_OK && b->out_date)
 	{
-		const int64 q = *out / USECS_PER_DAY;
+		if (sift_ts_finite(*out))
+		{
+			const int64 q = *out / USECS_PER_DAY;
 
-		*out = (int32) (*out % USECS_PER_DAY < 0 ? q - 1 : q);
+			*out = (int32) (*out % USECS_PER_DAY < 0 ? q - 1 : q);
+		}
+		else
+			*out = *out == INT64_MIN ? INT32_MIN : INT32_MAX;
 	}
 	return status;
 }

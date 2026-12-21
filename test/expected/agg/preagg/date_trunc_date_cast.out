@@ -146,4 +146,71 @@ NOTICE:  table "_pdtdc_u_on" does not exist, skipping
 NOTICE:  unit week: parity=ok, has_plan=t
 NOTICE:  unit month: parity=ok, has_plan=t
 NOTICE:  unit day: parity=ok, has_plan=t
+-- Parity matrix across day/week/month/quarter/year units, input types
+-- (date, date::timestamp, timestamptz, timestamptz AT TIME ZONE 'UTC'),
+-- a non-UTC session TimeZone, and infinity/-infinity values.
+CREATE TABLE pdtdc_edge (
+  id int NOT NULL,
+  d1 date NOT NULL,
+  ts_plain timestamp NOT NULL,
+  ts1 timestamptz NOT NULL,
+  val double precision NOT NULL
+);
+INSERT INTO pdtdc_edge VALUES
+  (1, '-infinity', '-infinity', '-infinity', 1.0),
+  (2, 'infinity', 'infinity', 'infinity', 2.0),
+  (3, '2026-01-01', '2026-01-01 00:30:00', '2026-01-01 00:30:00+00', 3.0),
+  (4, '2026-03-31', '2026-03-31 23:30:00', '2026-03-31 23:30:00+00', 4.0),
+  (5, '2026-04-01', '2026-04-01 01:00:00', '2026-04-01 01:00:00+00', 5.0),
+  (6, '2026-12-31', '2026-12-31 22:00:00', '2026-12-31 22:00:00+00', 6.0);
+CREATE INDEX pdtdc_edge_col ON pdtdc_edge USING sift_col (id, d1, ts_plain, ts1, val);
+ANALYZE pdtdc_edge;
+DO $$
+DECLARE
+  tz text;
+  u text;
+  expr text;
+  q text;
+  d1_cnt int;
+  d2_cnt int;
+BEGIN
+  FOREACH tz IN ARRAY ARRAY['UTC', 'America/Sao_Paulo'] LOOP
+    PERFORM set_config('TimeZone', tz, true);
+    FOREACH u IN ARRAY ARRAY['day', 'week', 'month', 'quarter', 'year'] LOOP
+      FOREACH expr IN ARRAY ARRAY[
+        'date_trunc(%L, d1)::date',
+        'date_trunc(%L, d1::timestamp)::date',
+        'date_trunc(%L, d1::timestamptz)::date',
+        'date_trunc(%L, ts_plain)::date',
+        'date_trunc(%L, ts1)::date',
+        'date_trunc(%L, ts1 AT TIME ZONE ''UTC'')::date'
+      ] LOOP
+        q := format('SELECT ' || expr || ' AS b, count(*) AS c, sum(val) AS s FROM pdtdc_edge GROUP BY 1 ORDER BY 1', u);
+
+        PERFORM set_config('sift.enable_agg', 'off', true);
+        PERFORM set_config('sift.enable_scan', 'off', true);
+        PERFORM set_config('sift.enable_col_scan', 'off', true);
+        DROP TABLE IF EXISTS _pdtdc_m_off;
+        EXECUTE 'CREATE TEMP TABLE _pdtdc_m_off AS ' || q;
+
+        PERFORM set_config('sift.enable_agg', 'on', true);
+        PERFORM set_config('sift.enable_scan', 'on', true);
+        PERFORM set_config('sift.enable_col_scan', 'on', true);
+        DROP TABLE IF EXISTS _pdtdc_m_on;
+        EXECUTE 'CREATE TEMP TABLE _pdtdc_m_on AS ' || q;
+
+        SELECT count(*) INTO d1_cnt FROM (SELECT * FROM _pdtdc_m_off EXCEPT ALL SELECT * FROM _pdtdc_m_on) x;
+        SELECT count(*) INTO d2_cnt FROM (SELECT * FROM _pdtdc_m_on EXCEPT ALL SELECT * FROM _pdtdc_m_off) x;
+        IF d1_cnt + d2_cnt <> 0 THEN
+          RAISE EXCEPTION 'matrix mismatch tz=% unit=% expr=%: off-on=%, on-off=%', tz, u, expr, d1_cnt, d2_cnt;
+        END IF;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+  RAISE NOTICE 'matrix: 60 cases ok';
+END $$;
+NOTICE:  table "_pdtdc_m_off" does not exist, skipping
+NOTICE:  table "_pdtdc_m_on" does not exist, skipping
+NOTICE:  matrix: 60 cases ok
+DROP TABLE pdtdc_edge CASCADE;
 DROP TABLE pdtdc_facts CASCADE;

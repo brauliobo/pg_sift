@@ -72,8 +72,12 @@ bin_cells(const SiftAggBin *b)
 {
 	if (b->status != SDB_OK)
 		return 0;
-	if (b->stride_us == SIFT_DATEBIN_MONTH)
+	if (b->stride_us == SIFT_DATEBIN_MONTH || b->stride_us == SIFT_DATEBIN_QUARTER)
 		return SIFT_AGG_CELL_DAY | SIFT_AGG_CELL_MONTH;
+	if (b->stride_us == SIFT_DATEBIN_YEAR)
+		return SIFT_AGG_CELL_DAY | SIFT_AGG_CELL_MONTH | SIFT_AGG_CELL_YEAR;
+	if (b->stride_us == SIFT_DATEBIN_WEEK)
+		return SIFT_AGG_CELL_DAY;
 	return b->stride_us % USECS_PER_DAY == 0 && b->origin % USECS_PER_DAY == 0 ? SIFT_AGG_CELL_DAY : 0;
 }
 
