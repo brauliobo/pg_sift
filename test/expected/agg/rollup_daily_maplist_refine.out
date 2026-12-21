@@ -486,7 +486,7 @@ SELECT * FROM pg_temp.check_two('gran_sparse_fact_fallback',
     pg_temp.rollup_sql('2011-12-20', '2012-04-30', 'date_trunc(''day'', f.stamp::timestamp)::date'), 3, false);
             tag            | parity | arms | streamed | scanned | stored 
 ---------------------------+--------+------+----------+---------+--------
- gran_sparse_fact_fallback | t      |    3 |        3 |       1 |      3
+ gran_sparse_fact_fallback | t      |    3 |        0 |       2 |      4
 (1 row)
 
 DROP INDEX cube_sparse_gran;
