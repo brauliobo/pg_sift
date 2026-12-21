@@ -16,6 +16,7 @@
 #include "test/common/bench.h"
 
 #include "core/maint/sched.c"
+#include "core/maint/sched_kick.c"
 #include "core/maint/sched_dispatch.c"
 #include "core/maint/sched_index.c"
 #include "core/maint/sched_pick.c"
