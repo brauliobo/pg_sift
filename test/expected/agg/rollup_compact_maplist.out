@@ -460,9 +460,9 @@ INSERT INTO rc_ticks VALUES (
 UPDATE rc_ticks SET samples = '{"p0": 11.0, "p1": 29.0}'::jsonb WHERE seq = 10;
 DELETE FROM rc_ticks WHERE seq IN (20, 21);
 UPDATE rc_band_map SET subband = 'hi2' WHERE id = 2;
--- Live parity BEFORE maintain (stale lookup + delta rows).
+-- Live parity BEFORE maintain: lookup-independent arm stays stored after 56f2534438, two lookup arms stream.
 SELECT 'live_before_maintain' AS phase, parity
-FROM pg_temp.probe_list(false, 0);
+FROM pg_temp.probe_list(false, 1);
         phase         | parity 
 ----------------------+--------
  live_before_maintain | t
