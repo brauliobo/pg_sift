@@ -724,20 +724,13 @@ cheaper_join(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim
 	const bool	fit = !reached_through(e, d) || (sift_agg_dim_rel_ok(root, e->rel, sh->nd) && sift_agg_dim_rel_ok(root, d->rel, sh->nd));
 	Path	   *best = NULL;
 	Cost		cost = choice_load(root, sh, e, read_path(e), rows) + choice_load(root, sh, d, read_path(d), rows);
-	Cost		pg_best = -1;
 
 	if (rel == NULL || rel->lateral_relids != NULL || !sift_agg_dim_rel_readable(root, rel))
 		return NULL;
-	foreach_ptr(Path, p, rel->pathlist)
-		if (p->param_info == NULL && (pg_best < 0 || p->total_cost < pg_best))
-			pg_best = p->total_cost;
 	foreach_ptr(Path, p, sift_agg_dim_join_paths(root, rel, read_path(e), read_path(d), !scoping_dim(e)))
 	{
 		const Cost	price = choice_load(root, sh, d, p, rows);
 
-		if (pg_best >= 0 && IsA(p, NestPath) && !list_member_ptr(rel->pathlist, p) &&
-			p->total_cost > pg_best)
-			continue;
 		if (price < cost || (!fit && best == NULL))
 		{
 			best = p;
