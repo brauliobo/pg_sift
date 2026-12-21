@@ -15,6 +15,8 @@ SET effective_cache_size = '4GB';
 
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 LOAD 'pg_sift';
+-- preagg=basic is F2-only (306b1757e0).
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
 CREATE TABLE cbp_ents (
     id int PRIMARY KEY,

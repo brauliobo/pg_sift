@@ -7,6 +7,7 @@
 #include "catalog/index.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_index.h"
 #include "nodes/pathnodes.h"
 #include "nodes/plannodes.h"
 #include "optimizer/clauses.h"
@@ -87,7 +88,7 @@ cached_probe_cost(double pages, double rows, double descents, Cost raw_cost, dou
 	const Cost	cpu = (descents * (SIFT_INDEX_DESCENT_OPS + extra_ops) + Min(rows, Max(pages, 1.0)) * SIFT_HEAP_VISIT_OPS) * cpu_operator_cost +
 		rows * (cpu_index_tuple_cost + cpu_tuple_cost + per_row_qual);
 
-	return Min(cpu + sift_agg_cold_share(pages) * raw_cost, raw_cost);
+	return cpu + sift_agg_cold_share(pages) * raw_cost;
 }
 
 /* the probe decodes the rows it fetches each time, which no cache holds (a sift_table of Format 1, table/f1/cost.c): it keeps the price its path has */
@@ -458,13 +459,35 @@ plan_qual_selectivity(const PlannedStmt *stmt, Index scanrelid, Oid relid,
 }
 
 /*
+ * Return true if indexid is a non-partial unique index and indexqual has at
+ * least one equality/qual per key column, bounding fetched tuples to <= 1.
+ */
+static bool
+index_is_unique_full_eq(Oid indexid, const List *indexqual)
+{
+	HeapTuple		htup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(indexid));
+	Form_pg_index	idx;
+	bool			ok;
+
+	if (!HeapTupleIsValid(htup))
+		return false;
+	idx = (Form_pg_index) GETSTRUCT(htup);
+	ok = idx->indisunique && idx->indimmediate &&
+		idx->indnkeyatts > 0 && list_length(indexqual) == idx->indnkeyatts &&
+		heap_attisnull(htup, Anum_pg_index_indpred, NULL);
+	ReleaseSysCache(htup);
+	return ok;
+}
+
+/*
  * Estimate the per-row qual cost and pre-filter rows fetched by a btree probe
  * plan node (BitmapHeapScan, IndexScan, or IndexOnlyScan). Post-filter
  * scan->plan_rows can be 100x smaller than the tuples actually fetched from
  * the index and checked against scan->qual.
  */
 static double
-plan_probe_fetch_rows(const PlannedStmt *stmt, const Plan *scan, Oid relid, Cost *per_row_qual_out)
+plan_probe_fetch_rows(const PlannedStmt *stmt, const Plan *scan, Oid relid, Oid indexid,
+					  Cost *per_row_qual_out)
 {
 	double		fetch_rows = scan->plan_rows;
 	Cost		per_row_qual = 0.0;
@@ -480,14 +503,21 @@ plan_probe_fetch_rows(const PlannedStmt *stmt, const Plan *scan, Oid relid, Cost
 		fetch_rows = Max(fetch_rows, scan->lefttree->plan_rows);
 	else if ((IsA(scan, IndexScan) || IsA(scan, IndexOnlyScan)) && scan->qual != NIL)
 	{
-		double		reltuples = 0.0;
-		Selectivity	sel = plan_qual_selectivity(stmt, ((const Scan *) scan)->scanrelid,
-												relid, scan->qual, &reltuples);
-		double		est = sel > 0.0 ? scan->plan_rows / sel : reltuples;
+		const List *indexqual = IsA(scan, IndexScan)
+			? ((const IndexScan *) scan)->indexqual
+			: ((const IndexOnlyScan *) scan)->indexqual;
 
-		if (reltuples > 0.0)
-			est = Min(est, reltuples);
-		fetch_rows = Max(fetch_rows, clamp_row_est(est));
+		if (!index_is_unique_full_eq(indexid, indexqual))
+		{
+			double		reltuples = 0.0;
+			Selectivity	sel = plan_qual_selectivity(stmt, ((const Scan *) scan)->scanrelid,
+													relid, scan->qual, &reltuples);
+			double		est = sel > 0.0 ? scan->plan_rows / sel : reltuples;
+
+			if (reltuples > 0.0)
+				est = Min(est, reltuples);
+			fetch_rows = Max(fetch_rows, clamp_row_est(est));
+		}
 	}
 	if (per_row_qual_out != NULL)
 		*per_row_qual_out = per_row_qual;
@@ -525,7 +555,7 @@ plan_cached_probe_run_cost(const PlannedStmt *stmt, const Plan *inner)
 	relid = rt_fetch(scanrelid, stmt->rtable)->relid;
 	if (!rel_class_info(relid, NULL, &pages))
 		return -1;
-	fetch_rows = plan_probe_fetch_rows(stmt, scan, relid, &per_row_qual);
+	fetch_rows = plan_probe_fetch_rows(stmt, scan, relid, indexid, &per_row_qual);
 	return cached_probe_cost(pages, fetch_rows, 1.0, scan->total_cost, 0.0, per_row_qual) +
 		(scan != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0.0);
 }
