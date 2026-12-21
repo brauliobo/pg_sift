@@ -432,7 +432,10 @@ add_part_rows(Relation rel, SiftCompactIn *in, Sink *sink, const SiftCodeMap *co
 		sink_flush_due(sink, least_held, merge, 0, 0);
 	}
 	merge->done[input] = in->g_lo == in->g_hi;
-	if (merge->done[input] && !in->share)
+	if (merge->done[input] && !in->share &&
+		!(fold != NULL && sift_compact_fold != NULL &&
+		  sift_compact_fold->folds_part(fold, in->d.part_gen) &&
+		  sift_transform_has_preagg(rel)))
 		sift_compact_release_part(part, rel_ext, nrel);
 	return merge->done[input];
 }
