@@ -808,12 +808,14 @@ patch_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 ele
 			view_elem_span(&g->orig_views[pcol], g->n, g->p->row_ordinal, &off, &old_cnt, &total);
 			g->elem_off = off;
 			g->elem_total = total - old_cnt + elem_count;
-			if (!g->copied[leaf_idx])
+			if (elem_count != old_cnt)
 			{
-				if (elem_count == old_cnt)
-					copy_view(v, (int) total, g->cx);
-				else
-					copy_view_resize(v, off, old_cnt, elem_count, total, g->cx);
+				copy_view_resize(v, off, old_cnt, elem_count, total, g->cx);
+				g->copied[leaf_idx] = true;
+			}
+			else if (!g->copied[leaf_idx])
+			{
+				copy_view(v, (int) total, g->cx);
 				g->copied[leaf_idx] = true;
 			}
 		}
@@ -970,10 +972,27 @@ sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *pa
 		patch_check(p, n);
 		if ((p->flags & SIFT_CDCOL_GROUP_REPLACE) != 0)
 		{
-			if (orig_views == NULL && parent != NULL)
+			if (parent != NULL)
 			{
-				orig_views = MemoryContextAlloc(cx, Max(ncols, 1) * sizeof(ColView));
+				if (orig_views == NULL)
+					orig_views = MemoryContextAlloc(cx, Max(ncols, 1) * sizeof(ColView));
 				memcpy(orig_views, views, ncols * sizeof(ColView));
+				for (int c = 0; c < ncols; c++)
+				{
+					int16		pc = parent[c];
+
+					if (pc >= 0 && pc < ncols && orig_views[pc].i == views[pc].i &&
+						views[pc].i != NULL && views[pc].isnull != NULL)
+					{
+						int64	   *pi = MemoryContextAlloc(cx, Max(n, 1) * sizeof(int64));
+						bool	   *pnull = MemoryContextAlloc(cx, Max(n, 1) * sizeof(bool));
+
+						memcpy(pi, views[pc].i, n * sizeof(int64));
+						memcpy(pnull, views[pc].isnull, n * sizeof(bool));
+						orig_views[pc].i = pi;
+						orig_views[pc].isnull = pnull;
+					}
+				}
 			}
 			patch_group_views(p, ncols, parent, views, orig_views, copied, n, cx);
 			continue;
