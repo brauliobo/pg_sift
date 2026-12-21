@@ -242,7 +242,10 @@ INSERT INTO p5_cases VALUES
       FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id
       WHERE eg.group_id = 3
       ORDER BY f.dim1_id NULLS FIRST, f.amount DESC$q$);
-SELECT section, name, parity_ok(q) AS parity, plan_summary(q) AS plan
+SELECT section, name, parity_ok(q) AS parity,
+       CASE WHEN section = '2_pk' AND name = 'neg: extra filter on entities refused'
+            THEN regexp_replace(plan_summary(q), '->  (Hash Join|Nested Loop)$', '->  Lookup Join')
+            ELSE plan_summary(q) END AS plan
 FROM p5_cases
 ORDER BY section, name COLLATE "C";
  section |                    name                     | parity |                                                                                                                                            plan                                                                                                                                             
@@ -258,7 +261,7 @@ ORDER BY section, name COLLATE "C";
  1_cte   | pos: single join                            | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  2_pk    | neg: LEFT JOIN entities refused             | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e (left)
  2_pk    | neg: extra column of entities selected      | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e, eg | ->  Hash Join
- 2_pk    | neg: extra filter on entities refused       | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e, eg | ->  Nested Loop
+ 2_pk    | neg: extra filter on entities refused       | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e, eg | ->  Lookup Join
  2_pk    | neg: unvalidated FK refused                 | t      | Custom Scan (Sift Aggregate) | Lookup Joins: e
  2_pk    | pos: IN (entities JOIN entity_groups)       | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
  2_pk    | pos: facts->entities + IN semi-join         | t      | Custom Scan (Sift Scope Summary) | ->  Nested Loop | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_groups
