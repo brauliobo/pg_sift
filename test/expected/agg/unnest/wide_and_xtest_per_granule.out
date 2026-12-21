@@ -450,7 +450,7 @@ SELECT * FROM pg_temp.check_xtest('xt_per_test_optin_mixed', $q$
 $q$);
         case_name        |    provider    | reread | low_bufs | parity 
 -------------------------+----------------+--------+----------+--------
- xt_per_test_optin_mixed | Sift Aggregate |   1036 | t        | t
+ xt_per_test_optin_mixed | Sift Aggregate |   1068 | t        | t
 (1 row)
 
 -- 2f. Verify DEBUG1 telemetry confirms:
