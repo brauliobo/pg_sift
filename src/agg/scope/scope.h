@@ -79,6 +79,8 @@ typedef struct ScopeDimFilter
 	uint8		neg;
 	int64		ival;
 	int			str_idx;
+	Oid			funcid;
+	Oid			collid;
 } ScopeDimFilter;
 
 typedef struct ScopeDimGroup

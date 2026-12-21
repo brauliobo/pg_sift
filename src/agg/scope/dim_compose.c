@@ -815,7 +815,7 @@ sift_agg_scope_dim_pack(const ScopeSpec *s)
 		const ScopeDimFilter *f = &s->dim_filters[i];
 
 		ints = list_concat(ints, list_make4_int(f->dim, f->op, f->neg, f->str_idx));
-		ints = list_concat(ints, list_make2_int((int) (uint32) (f->ival & UINT32_MAX), (int) (uint32) ((uint64) f->ival >> 32)));
+		ints = list_concat(ints, list_make4_int((int) (uint32) (f->ival & UINT32_MAX), (int) (uint32) ((uint64) f->ival >> 32), (int) f->funcid, (int) f->collid));
 	}
 	for (int i = 0; i < s->ngroup_dims; i++)
 		ints = list_concat(ints, list_make5_int(s->dim_groups[i].dim, (int) s->dim_groups[i].type, (int) s->dim_groups[i].coll,
@@ -853,7 +853,7 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 	s->ngroup_dims = list_nth_int(ints, 7);
 	s->ngroup_key_dims = list_nth_int(ints, 8);
 	SIFT_INVARIANT(s->ndim_filters >= 0 && s->ndim_joins >= 0 && s->ngroup_dims >= 0 &&
-				   at + (int64) s->ndim_filters * 6 + (int64) s->ngroup_dims * 5 + (int64) s->ndim_joins * 5 == list_length(ints),
+				   at + (int64) s->ndim_filters * 8 + (int64) s->ngroup_dims * 5 + (int64) s->ndim_joins * 5 == list_length(ints),
 				   "corrupt packed scope dimensions");
 	if (s->ndim_filters > 0)
 		s->dim_filters = palloc_array(ScopeDimFilter, s->ndim_filters);
@@ -861,7 +861,7 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 		s->dim_groups = palloc_array(ScopeDimGroup, s->ngroup_dims);
 	if (s->ndim_joins > 0)
 		s->dim_joins = palloc_array(ScopeDimJoin, s->ndim_joins);
-	for (int i = 0; i < s->ndim_filters; i++, at += 6)
+	for (int i = 0; i < s->ndim_filters; i++, at += 8)
 	{
 		const uint32 lo = (uint32) list_nth_int(ints, at + 4);
 		const uint32 hi = (uint32) list_nth_int(ints, at + 5);
@@ -871,7 +871,9 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 			.op = (uint8) list_nth_int(ints, at + 1),
 			.neg = (uint8) list_nth_int(ints, at + 2),
 			.str_idx = list_nth_int(ints, at + 3),
-			.ival = (int64) (((uint64) hi << 32) | lo)
+			.ival = (int64) (((uint64) hi << 32) | lo),
+			.funcid = (Oid) list_nth_int(ints, at + 6),
+			.collid = (Oid) list_nth_int(ints, at + 7)
 		};
 	}
 	for (int i = 0; i < s->ngroup_dims; i++, at += 5)
