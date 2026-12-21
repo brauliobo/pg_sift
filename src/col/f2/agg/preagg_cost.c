@@ -896,13 +896,30 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 		if (map_has_lookup_dim(spec))
 		{
 			/* rows already reflects key_share and range pruning from the base scan */
-			const double kept_cells = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].cell_count * prune_share
+			const SiftPreaggCubeMeta *cm = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
+				? &facts->family_meta.cube[matched_cube]
+				: NULL;
+			const double kept_cells = cm != NULL
+				? (double) cm->cell_count * prune_share
 				: (double) w.scaled[matched_cube].est_cells;
-			const double summary_bytes = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].stream_bytes * prune_share
+			const double summary_bytes = cm != NULL
+				? (double) cm->stream_bytes * prune_share
 				: (double) w.scaled[matched_cube].bytes;
-			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
+			const double data_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
+			const double total_grans = (cm != NULL && cm->avg_cells_per_gran > 0)
+				? ceil((double) cm->cell_count / (double) cm->avg_cells_per_gran)
+				: 0.0;
+			const double touched_grans = (total_grans > 0.0 && kept_cells > 0.0)
+				? Max(ceil(total_grans * prune_share), 1.0)
+				: 0.0;
+			const double total_stream_pages = cm != NULL && cm->stream_bytes > 0
+				? ceil((double) cm->stream_bytes / (double) BLCKSZ)
+				: 0.0;
+			/* Per-granule directory/meta/header blocks derived from the cube layout. */
+			const double meta_pages = (cm != NULL && cm->block_count > 0 && total_grans > 0.0)
+				? touched_grans * Max(ceil(((double) cm->block_count - total_stream_pages) / total_grans), 1.0)
+				: touched_grans;
+			const double summary_pages = data_pages + meta_pages;
 			const uint64 est_rows = facts->base_rows > 0 ? facts->base_rows : (uint64) Max(rows, 1.0);
 			const double match_frac = facts->base_rows > 0 ? selectivity : 1.0;
 			bool		has_dist = false;
