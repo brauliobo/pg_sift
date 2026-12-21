@@ -355,6 +355,59 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 
 extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel);
 
+static bool
+seen_oid_add(Oid *seen, int *nseen, int max_seen, Oid oid)
+{
+	for (int s = 0; s < *nseen; s++)
+		if (seen[s] == oid)
+			return false;
+	if (*nseen < max_seen)
+		seen[(*nseen)++] = oid;
+	return true;
+}
+
+static bool
+arm_best_stored_candidate(Relation derived_rel, double star_sel, double *arm_best, double *arm_work, double *arm_pages)
+{
+	bool		guarded;
+	SiftPreaggCostSynopsis syn;
+	bool		has_syn = false;
+	SiftColMetaPageData meta;
+	SiftDerivedLinkHeader header;
+	PreaggCubeStatsCache cubes;
+	double		nblocks = (double) RelationGetNumberOfBlocks(derived_rel);
+	double		parts;
+	bool		improved = false;
+
+	guarded = sift_horizon_read_guard(derived_rel);
+	meta = sift_preagg_cost_synopsis_read_meta(derived_rel, &syn, &has_syn);
+	(void) sift_agg_preagg_cached_header(derived_rel, &meta, has_syn ? &syn : NULL, &header, &cubes);
+	sift_horizon_read_unguard(derived_rel, guarded);
+	if (!cubes.valid || cubes.sample_part_bytes <= 0)
+		return false;
+	parts = Max((double) header.total_derived_bytes / (double) cubes.sample_part_bytes, 1.0);
+	for (int k = 0; k < cubes.ncubes; k++)
+	{
+		const SiftPreaggCubeRead r = {
+			.cells = cubes.cube_cells[k] * parts,
+			.blocks = cubes.soa_blocks[k],
+			.lead_keys = cubes.lead_keys[k],
+			.lead_sel = star_sel
+		};
+		const double w = sift_preagg_cube_read_cells(&r) * (0.85 * SIFT_PREAGG_CELL_DECODE_SCALE);
+		const double total = sift_preagg_stored_read_work(nblocks, w);
+
+		if (*arm_best < 0.0 || total < *arm_best)
+		{
+			*arm_best = total;
+			*arm_work = w;
+			*arm_pages = nblocks;
+			improved = true;
+		}
+	}
+	return improved;
+}
+
 /*
  * Plan-time stored-vs-stream decision for a cohort of TWO_ARM_STORED arms.
  * Replaces the former execution-time shared_rollup_worth_stored() re-pricing so
@@ -397,63 +450,17 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 			continue;
 		foreach_oid(derived, oids)
 		{
-			Relation	drel;
-			bool		guarded;
-			SiftPreaggCostSynopsis syn;
-			bool		has_syn = false;
-			SiftColMetaPageData meta;
-			SiftDerivedLinkHeader header;
-			PreaggCubeStatsCache cubes;
-			double		parts;
-			double		nblocks;
+			Relation	drel = relation_open(derived, AccessShareLock);
 
-			drel = relation_open(derived, AccessShareLock);
-			nblocks = (double) RelationGetNumberOfBlocks(drel);
-			guarded = sift_horizon_read_guard(drel);
-			meta = sift_preagg_cost_synopsis_read_meta(drel, &syn, &has_syn);
-			(void) sift_agg_preagg_cached_header(drel, &meta, has_syn ? &syn : NULL, &header, &cubes);
-			sift_horizon_read_unguard(drel, guarded);
-			if (cubes.valid && cubes.sample_part_bytes > 0)
-			{
-				parts = Max((double) header.total_derived_bytes / (double) cubes.sample_part_bytes, 1.0);
-				for (int k = 0; k < cubes.ncubes; k++)
-				{
-					const SiftPreaggCubeRead r = {
-						.cells = cubes.cube_cells[k] * parts,
-						.blocks = cubes.soa_blocks[k],
-						.lead_keys = cubes.lead_keys[k],
-						.lead_sel = star_sel
-					};
-					const double w = sift_preagg_cube_read_cells(&r) * (0.85 * SIFT_PREAGG_CELL_DECODE_SCALE);
-					const double total = sift_preagg_stored_read_work(nblocks, w);
-
-					if (arm_best < 0.0 || total < arm_best)
-					{
-						arm_best = total;
-						arm_work = w;
-						arm_pages = nblocks;
-						arm_oid = derived;
-					}
-				}
-			}
+			if (arm_best_stored_candidate(drel, star_sel, &arm_best, &arm_work, &arm_pages))
+				arm_oid = derived;
 			relation_close(drel, AccessShareLock);
 		}
 		list_free(oids);
 		if (arm_best >= 0.0)
 		{
-			bool		already = false;
-
-			for (int s = 0; s < nseen; s++)
-				if (seen[s] == arm_oid)
-				{
-					already = true;
-					break;
-				}
-			if (!already && nseen < lengthof(seen))
-			{
-				seen[nseen++] = arm_oid;
+			if (seen_oid_add(seen, &nseen, lengthof(seen), arm_oid))
 				pages += arm_pages;
-			}
 			decode_work += arm_work;
 		}
 	}

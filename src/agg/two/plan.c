@@ -9,9 +9,11 @@
 #include <math.h>
 
 #include "access/nbtree.h"
+#include "access/relation.h"
 #include "catalog/pg_aggregate.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_proc.h"
+#include "catalog/pg_statistic.h"
 #include "catalog/pg_type_d.h"
 #include "executor/nodeHash.h"
 #include "miscadmin.h"
@@ -770,6 +772,82 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 	return bytes <= avail;
 }
 
+static double
+two_arm_star_sel(const CustomPath *g, const SiftAggSpec *spec)
+{
+	Relation	base,
+				heap;
+	Oid			heap_oid;
+	double		base_rows,
+				star_sel = 1.0;
+
+	if (g == NULL || spec == NULL || spec->ext == NULL || g->custom_paths == NIL)
+		return 1.0;
+	base = relation_open(spec->relid, AccessShareLock);
+	heap = spec->is_table ? base : relation_open(base->rd_index->indrelid, AccessShareLock);
+	heap_oid = RelationGetRelid(heap);
+	base_rows = Max((double) heap->rd_rel->reltuples, 1.0);
+	for (int d = 0; d < spec->ext->ndims && d < list_length(g->custom_paths); d++)
+	{
+		const SiftAggXDim *xd = &spec->ext->dim[d];
+		const Path *child = (const Path *) list_nth(g->custom_paths, d);
+		HeapTuple	tp;
+
+		if (sift_star_keeps_fact(xd->mode) || xd->mode == SAGG_J_RANGE_SMALL ||
+			xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || child == NULL)
+			continue;
+		tp = SearchSysCache3(STATRELATTINH,
+							 ObjectIdGetDatum(heap_oid),
+							 Int16GetDatum(xd->fatt[0]),
+							 BoolGetDatum(false));
+		if (HeapTupleIsValid(tp))
+		{
+			const float4 sd = ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct;
+			const double ndv = sd > 0.0f ? (double) sd : (sd < 0.0f ? -(double) sd * base_rows : 0.0);
+
+			if (ndv > 0.0)
+				star_sel = Min(star_sel, Min(1.0, Max(0.0, child->rows / ndv)));
+			ReleaseSysCache(tp);
+		}
+	}
+	if (heap != base)
+		relation_close(heap, AccessShareLock);
+	relation_close(base, AccessShareLock);
+	return star_sel;
+}
+
+static bool
+two_cohort_worth_stored(const TwoPlan *t, const List *stored_arms)
+{
+	const SiftAggSpec *stored_specs[64];
+	const CustomPath *first_group = NULL;
+	const SiftStoreOps *ops;
+	double		star_sel;
+	int			nstored = 0;
+
+	foreach_int(si, stored_arms)
+	{
+		const CustomPath *g;
+		SiftAggSpec *sp;
+
+		if (nstored < lengthof(stored_specs) &&
+			sift_two_arm_read(t->arm[si].path, t->arm[si].id != NIL, &g, &sp) == TWO_ARM_STORED &&
+			sp != NULL)
+		{
+			if (first_group == NULL)
+				first_group = g;
+			stored_specs[nstored++] = sp;
+		}
+	}
+	if (nstored <= 0)
+		return true;
+	ops = sift_store_ops_for_oid(stored_specs[0]->relid, stored_specs[0]->is_table);
+	if (ops == NULL || ops->preagg == NULL || ops->preagg->cohort_worth_stored == NULL)
+		return true;
+	star_sel = two_arm_star_sel(first_group, stored_specs[0]);
+	return ops->preagg->cohort_worth_stored(stored_specs, nstored, star_sel);
+}
+
 static CustomPath *
 build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 {
@@ -815,40 +893,10 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
 	}
-	if (stored_arms != NIL)
+	if (stored_arms != NIL && !two_cohort_worth_stored(t, stored_arms))
 	{
-		const SiftAggSpec *stored_specs[64];
-		int			nstored = 0;
-
-		foreach_int(si, stored_arms)
-		{
-			const CustomPath *g;
-			SiftAggSpec *sp;
-
-			if (nstored < lengthof(stored_specs) &&
-				sift_two_arm_read(t->arm[si].path, t->arm[si].id != NIL, &g, &sp) == TWO_ARM_STORED &&
-				sp != NULL)
-				stored_specs[nstored++] = sp;
-		}
-		if (nstored > 0)
-		{
-			const SiftStoreOps *ops = sift_store_ops_for_oid(stored_specs[0]->relid, stored_specs[0]->is_table);
-			double		star_sel = 1.0;
-
-			for (int d = 0; d < t->ndims; d++)
-			{
-				const Path *dp = t->dim[d].path;
-
-				if (dp != NULL && dp->parent != NULL && dp->parent->tuples > 0.0)
-					star_sel = Min(star_sel, Min(1.0, Max(0.0, dp->rows / dp->parent->tuples)));
-			}
-			if (ops != NULL && ops->preagg != NULL && ops->preagg->cohort_worth_stored != NULL &&
-				!ops->preagg->cohort_worth_stored(stored_specs, nstored, star_sel))
-			{
-				list_free(stored_arms);
-				stored_arms = NIL;
-			}
-		}
+		list_free(stored_arms);
+		stored_arms = NIL;
 	}
 	startup = (sift_two_arms_stream(stream_specs, nstream, t->narms) ? richest + Max(fold_cells - richest_rows, 0.0) * cpu_tuple_cost :
 			   Max(startup - sift_agg_two_shared_savings(arms), 0.0)) +
