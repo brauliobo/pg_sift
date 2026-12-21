@@ -24,6 +24,7 @@
 #include "agg/vexpr.h"
 #include "col/am.h"
 #include "core/float4.h"
+#include "core/int_key.h"
 
 typedef struct Build
 {
@@ -62,12 +63,6 @@ fcol_index(Build *b, const Var *v)
 		return -1;
 	b->fcol[*b->nfcols] = col;
 	return (*b->nfcols)++;
-}
-
-static bool
-is_int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
 }
 
 static SiftPredStr
@@ -214,7 +209,7 @@ pred_kind(Oid coltype, Oid valtype, SiftPredOp op, SiftPredKind *kind)
 		case SAGG_C_I64:
 		case SAGG_C_BOOL:
 			*kind = SPK_INT;
-			return (is_int_type(coltype) && is_int_type(valtype)) ||
+			return (sift_oid_is_int(coltype) && sift_oid_is_int(valtype)) ||
 				(coltype == valtype && (coltype == DATEOID || coltype == TIMESTAMPOID || coltype == TIMESTAMPTZOID || coltype == BOOLOID));
 		case SAGG_C_F64:
 			*kind = SPK_F64;

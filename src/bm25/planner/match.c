@@ -27,22 +27,14 @@
 #include "bm25/planner/planner.h"
 #include "bm25/planner/int.h"
 
-static Node *
-strip_relabel(Node *expr)
-{
-	while (IsA(expr, RelabelType))
-		expr = (Node *) ((RelabelType *) expr)->arg;
-	return expr;
-}
-
 /* Is expr key column k, attno its column, else (0) keyexpr its expression? */
 static bool
 key_column_is(Node *expr, Index relid, int attno, Node *keyexpr)
 {
-	expr = strip_relabel(expr);
+	expr = sift_strip_relabel(expr);
 	if (attno != 0)
 		return IsA(expr, Var) && ((Var *) expr)->varno == relid && ((Var *) expr)->varlevelsup == 0 && ((Var *) expr)->varattno == attno;
-	return equal(expr, strip_relabel(keyexpr));
+	return equal(expr, sift_strip_relabel(keyexpr));
 }
 
 static bool
@@ -83,7 +75,7 @@ sift_key_is_whole(int nkey, const int *keys, const List *exprs, Index relid, Nod
 	const ListCell *keyexpr = exprs ? list_head(exprs) : NULL;
 	List	   *elems;
 
-	expr = strip_relabel(expr);
+	expr = sift_strip_relabel(expr);
 	if (nkey == 1)
 		return key_column_is(expr, relid, keys[0], keys[0] == 0 ? linitial(exprs) : NULL);
 	elems = sections_elements(expr);

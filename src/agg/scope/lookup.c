@@ -186,10 +186,10 @@ extract_left_key(const ScopePlan *p, const RelOptInfo *lrel, const RelOptInfo *m
 		bms_is_member(left_sj->ojrelid, ri->required_relids) ||
 		contain_volatile_functions((Node *) op))
 		return false;
-	a0 = sift_agg_strip_relabel(linitial(op->args));
+	a0 = sift_strip_relabel(linitial(op->args));
 	if (!IsA(a0, Var))
 		return false;
-	a1 = sift_agg_strip_relabel(lsecond(op->args));
+	a1 = sift_strip_relabel(lsecond(op->args));
 	if (!IsA(a1, Var))
 		return false;
 	dv = ((const Var *) a1)->varno == lrel->relid ? (const Var *) a1 : (const Var *) a0;
@@ -220,7 +220,7 @@ extract_ec_key(const ScopePlan *p, const RelOptInfo *lrel, const RelOptInfo *map
 
 		if (em->em_is_const || em->em_is_child)
 			continue;
-		bare = sift_agg_strip_relabel((Node *) em->em_expr);
+		bare = sift_strip_relabel((Node *) em->em_expr);
 		if (!IsA(bare, Var))
 			return false;
 		v = (const Var *) bare;

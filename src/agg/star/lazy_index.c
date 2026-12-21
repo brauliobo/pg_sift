@@ -16,14 +16,6 @@
 
 #include "agg/star/lazy_int.h"
 
-static const Node *
-strip_relabel(const Node *e)
-{
-	while (e != NULL && IsA(e, RelabelType))
-		e = (const Node *) ((const RelabelType *) e)->arg;
-	return e;
-}
-
 const Var *
 sift_star_lazy_resolve_ios_var(PlanState *scan_ps, const Var *v)
 {
@@ -31,7 +23,7 @@ sift_star_lazy_resolve_ios_var(PlanState *scan_ps, const Var *v)
 	{
 		const IndexOnlyScan *ios = (const IndexOnlyScan *) scan_ps->plan;
 		const TargetEntry *te = get_tle_by_resno(ios->indextlist, v->varattno);
-		const Node *e = te != NULL ? strip_relabel((const Node *) te->expr) : NULL;
+		const Node *e = te != NULL ? sift_strip_relabel_const((const Node *) te->expr) : NULL;
 
 		return e != NULL && IsA(e, Var) ? (const Var *) e : NULL;
 	}
@@ -112,8 +104,8 @@ sift_star_lazy_match_const_col(Relation ix, int col, const Node *ix_expr, Index 
 			continue;
 		for (int side = 0; side < 2; side++)
 		{
-			const Node *lhs = strip_relabel(list_nth(op->args, side));
-			const Node *rhs = strip_relabel(list_nth(op->args, 1 - side));
+			const Node *lhs = sift_strip_relabel_const(list_nth(op->args, side));
+			const Node *rhs = sift_strip_relabel_const(list_nth(op->args, 1 - side));
 			const Const *cst;
 			Oid			opno;
 			RegProcedure proc;
@@ -130,7 +122,7 @@ sift_star_lazy_match_const_col(Relation ix, int col, const Node *ix_expr, Index 
 				if (!IsA(v, Var) || v->varno != scanrelid || v->varattno != attno || v->varlevelsup != 0)
 					continue;
 			}
-			else if (ix_expr == NULL || !equal(lhs, strip_relabel(ix_expr)))
+			else if (ix_expr == NULL || !equal(lhs, sift_strip_relabel_const(ix_expr)))
 				continue;
 			opno = side == 0 ? op->opno : get_commutator(op->opno);
 			if (!OidIsValid(opno) ||

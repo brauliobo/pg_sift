@@ -53,9 +53,9 @@ sift_agg_att_not_null(Oid relid, int att)
 static bool
 key_is(const SiftAggKey *key, Index varno, AttrNumber attno, const Node *expr, Oid opfamily, Oid coll)
 {
-	const Node *e = strip_relabel((Node *) key->expr);
+	const Node *e = sift_strip_relabel((Node *) key->expr);
 
-	if (e == NULL || !(attno != 0 ? IsA(e, Var) && ((const Var *) e)->varno == varno && ((const Var *) e)->varattno == attno : !IsA(e, Var) && equal(e, strip_relabel((Node *) expr))))
+	if (e == NULL || !(attno != 0 ? IsA(e, Var) && ((const Var *) e)->varno == varno && ((const Var *) e)->varattno == attno : !IsA(e, Var) && equal(e, sift_strip_relabel((Node *) expr))))
 		return false;
 	return OidIsValid(key->opno) && get_op_opfamily_strategy(key->opno, opfamily) == BTEqualStrategyNumber &&
 		(!OidIsValid(coll) || key->collid == coll || (OidIsValid(key->collid) && get_collation_isdeterministic(key->collid)));
@@ -141,8 +141,8 @@ sift_agg_unique_key_under(Oid relid, Index varno, int nkey, const SiftAggKey *ke
 	memcpy(all, keys, n * sizeof(SiftAggKey));
 	foreach_ptr(OpExpr, op, quals)
 	{
-		const Node *e = IsA(op, OpExpr) && list_length(op->args) == 2 ? strip_relabel(linitial(op->args)) : NULL;
-		const Node *c = e != NULL ? strip_relabel(lsecond(op->args)) : NULL;
+		const Node *e = IsA(op, OpExpr) && list_length(op->args) == 2 ? sift_strip_relabel(linitial(op->args)) : NULL;
+		const Node *c = e != NULL ? sift_strip_relabel(lsecond(op->args)) : NULL;
 		Oid			opno = e != NULL ? op->opno : InvalidOid;
 
 		if (e != NULL && IsA(e, Const))
@@ -270,8 +270,8 @@ sift_agg_query_one_row_at_most(const Query *q)
 
 		if (!IsA(cl, OpExpr) || list_length((op = (OpExpr *) cl)->args) != 2)
 			continue;
-		l = strip_relabel(linitial(op->args));
-		r = strip_relabel(lsecond(op->args));
+		l = sift_strip_relabel(linitial(op->args));
+		r = sift_strip_relabel(lsecond(op->args));
 		if (IsA(r, Var))
 		{
 			Node	   *x = l;

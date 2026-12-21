@@ -137,8 +137,8 @@ static int
 case_test(const ScopePlan *p, const Node *n, Oid *time_type_io, const Const **c)
 {
 	const OpExpr *op = IsA(n, OpExpr) && list_length(((const OpExpr *) n)->args) == 2 ? (const OpExpr *) n : NULL;
-	const Node *l = op != NULL ? sift_agg_strip_relabel(linitial(op->args)) : NULL;
-	const Node *r = op != NULL ? sift_agg_strip_relabel(lsecond(op->args)) : NULL;
+	const Node *l = op != NULL ? sift_strip_relabel(linitial(op->args)) : NULL;
+	const Node *r = op != NULL ? sift_strip_relabel(lsecond(op->args)) : NULL;
 	Oid			opno = op != NULL ? op->opno : InvalidOid;
 	Oid			ltype;
 	int			strat;
@@ -271,7 +271,7 @@ unwrap_date_cast(const Node *n, bool *text_to_date)
 	if (n != NULL && IsA(n, CoerceViaIO))
 	{
 		const CoerceViaIO *c = (const CoerceViaIO *) n;
-		const Node *arg = sift_agg_strip_relabel((Node *) c->arg);
+		const Node *arg = sift_strip_relabel((Node *) c->arg);
 
 		if (c->resulttype == DATEOID &&
 			(c->coerceformat == COERCE_EXPLICIT_CAST || c->coerceformat == COERCE_IMPLICIT_CAST || c->coerceformat == COERCE_SQL_SYNTAX) &&
@@ -303,12 +303,12 @@ case_expr_ok(const ScopePlan *p, const CaseExpr *ce, bool text_to_date, bool all
 	}
 	else if (allow_any_type ? !agg_coll_det(ce->casecollid) : !sift_agg_scope_period_label_type_ok(ce->casetype, ce->casecollid))
 		return 0;
-	def = sift_agg_strip_relabel((Node *) ce->defresult);
+	def = sift_strip_relabel((Node *) ce->defresult);
 	if (def != NULL && (!IsA(def, Const) || (text_to_date && cast_text_to_date((const Const *) def) == NULL)))
 		return 0;
 	foreach_node(CaseWhen, w, ce->args)
 	{
-		const Node *res = sift_agg_strip_relabel((Node *) w->result);
+		const Node *res = sift_strip_relabel((Node *) w->result);
 
 		if (res == NULL || !IsA(res, Const) || case_arm_span(p, (const Node *) w->expr, &ttype, InvalidOid, &sp) == 0)
 			return 0;
@@ -329,7 +329,7 @@ unwrap_case_expr(const ScopePlan *p, const Node *n, CaseShiftSpec *out, bool all
 	Oid			fn;
 	bool		neg = false;
 
-	n = sift_agg_strip_relabel((Node *) n);
+	n = sift_strip_relabel((Node *) n);
 	if (n == NULL || (!IsA(n, CaseExpr) && !IsA(n, CoerceViaIO) && !IsA(n, FuncExpr) && !IsA(n, OpExpr)))
 		return 0;
 	*out = (CaseShiftSpec) {.orig = orig,.final_type = exprType(orig),.final_coll = exprCollation(orig)};
@@ -349,7 +349,7 @@ unwrap_case_expr(const ScopePlan *p, const Node *n, CaseShiftSpec *out, bool all
 	if (p->period_rel == NULL)
 		return 0;
 	if (IsA(n, FuncExpr) && list_length(((const FuncExpr *) n)->args) == 1 && ((const FuncExpr *) n)->funcid == F_DATE_TIMESTAMP)
-		n = sift_agg_strip_relabel(linitial(((const FuncExpr *) n)->args));
+		n = sift_strip_relabel(linitial(((const FuncExpr *) n)->args));
 	if (n == NULL || !IsA(n, OpExpr) || list_length(((const OpExpr *) n)->args) != 2)
 		return 0;
 	op = (const OpExpr *) n;
@@ -362,7 +362,7 @@ unwrap_case_expr(const ScopePlan *p, const Node *n, CaseShiftSpec *out, bool all
 		iv_node = linitial(op->args), arg = lsecond(op->args);
 	else
 		return 0;
-	iv_node = sift_agg_strip_relabel((Node *) iv_node);
+	iv_node = sift_strip_relabel((Node *) iv_node);
 	if (iv_node != NULL && IsA(iv_node, Var) && ((const Var *) iv_node)->varno == p->period_rel->relid &&
 		((const Var *) iv_node)->varlevelsup == 0 && ((const Var *) iv_node)->varattno > 0 &&
 		((const Var *) iv_node)->vartype == INTERVALOID)
@@ -371,10 +371,10 @@ unwrap_case_expr(const ScopePlan *p, const Node *n, CaseShiftSpec *out, bool all
 		out->iv_const = (const Const *) iv_node;
 	else
 		return 0;
-	arg = sift_agg_strip_relabel((Node *) arg);
+	arg = sift_strip_relabel((Node *) arg);
 	if (arg != NULL && IsA(arg, FuncExpr) && list_length(((const FuncExpr *) arg)->args) == 1 &&
 		((const FuncExpr *) arg)->funcid == F_TIMESTAMP_DATE)
-		arg = sift_agg_strip_relabel(linitial(((const FuncExpr *) arg)->args));
+		arg = sift_strip_relabel(linitial(((const FuncExpr *) arg)->args));
 	if (arg != NULL && IsA(arg, CoerceViaIO))
 		arg = unwrap_date_cast(arg, &out->text_to_date);
 	if (arg == NULL || !IsA(arg, CaseExpr))
@@ -474,7 +474,7 @@ eval_case_shift(const CaseShiftSpec *spec, const List *vrow, Const *c)
 	Timestamp	ts,
 				res_ts;
 
-	c = (Const *) sift_agg_strip_relabel((Node *) c);
+	c = (Const *) sift_strip_relabel((Node *) c);
 	if (c == NULL || !IsA(c, Const))
 		return NULL;
 	if (spec->text_to_date)

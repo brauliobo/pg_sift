@@ -103,7 +103,7 @@ jsonpath_vars(Node *vars, bool *ok)
 {
 	Jsonb	   *jb;
 
-	vars = strip_relabel(vars);
+	vars = sift_strip_relabel(vars);
 	*ok = IsA(vars, Const) && !((Const *) vars)->constisnull;
 	if (!*ok)
 		return NULL;

@@ -59,7 +59,7 @@ sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopeP
 	fe = (const FuncExpr *) rtf->funcexpr;
 	if ((fe->funcid != F_JSONB_EACH && fe->funcid != F_JSONB_EACH_TEXT) || list_length(fe->args) != 1)
 		return false;
-	arg = sift_agg_strip_relabel(linitial(fe->args));
+	arg = sift_strip_relabel(linitial(fe->args));
 	if (!IsA(arg, Var) || ((const Var *) arg)->varlevelsup != 0)
 		return false;
 	if (!bms_is_member(((const Var *) arg)->varno, rel->lateral_relids))
@@ -513,7 +513,7 @@ sift_agg_scope_map_each_out_col(ScopePlan *p, Node *n)
 static bool
 is_empty_text_array(const Node *n)
 {
-	const Node *b = sift_agg_strip_relabel((Node *) n);
+	const Node *b = sift_strip_relabel((Node *) n);
 
 	if (b != NULL && IsA(b, Const) && !((const Const *) b)->constisnull && ((const Const *) b)->consttype == TEXTARRAYOID)
 	{
@@ -527,7 +527,7 @@ is_empty_text_array(const Node *n)
 static bool
 is_map_var(const ScopePlan *p, const Node *n, AttrNumber attno)
 {
-	const Node *b = sift_agg_strip_relabel((Node *) n);
+	const Node *b = sift_strip_relabel((Node *) n);
 
 	return b != NULL && IsA(b, Var) && ((const Var *) b)->varno == p->map_rel->relid &&
 		((const Var *) b)->varattno == attno && ((const Var *) b)->varlevelsup == 0;
@@ -570,7 +570,7 @@ map_leaf_cast_ok(const ScopePlan *p, Oid typid)
 static bool
 match_map_val_extract(const ScopePlan *p, const Node *n, Oid *typid_out)
 {
-	const Node *b = sift_agg_strip_relabel((Node *) n);
+	const Node *b = sift_strip_relabel((Node *) n);
 	Oid			typid = InvalidOid;
 
 	if (b == NULL)
@@ -589,7 +589,7 @@ match_map_val_extract(const ScopePlan *p, const Node *n, Oid *typid_out)
 	if (!IsA(b, CoerceViaIO))
 		return false;
 	typid = ((const CoerceViaIO *) b)->resulttype;
-	b = sift_agg_strip_relabel((Node *) ((const CoerceViaIO *) b)->arg);
+	b = sift_strip_relabel((Node *) ((const CoerceViaIO *) b)->arg);
 	if (b == NULL || !map_leaf_cast_ok(p, typid))
 		return false;
 	if (p->map_is_text)

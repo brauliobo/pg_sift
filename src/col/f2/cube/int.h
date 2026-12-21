@@ -561,7 +561,6 @@ extern void sift_ent_route_write(StringInfo out, SiftEntHome *homes, uint64 n, u
 extern void sift_ent_route_write_stream(SiftScopeWrite *out, SiftEntHome *homes, uint64 n, uint64 max_part_gen);
 /* The section is what its header says it is (sizes, fences); false for anything else */
 extern uint32 sift_ent_route_lookup(const SiftScopeSection *section, int64 entity, int64 *homes, uint32 cap);
-extern void sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint64 gen);
 extern bool sift_ent_route_check(const SiftScopeSection *s);
 /* The route of an object of earlier parts and the route of the parts added since: the homes of both for every entity, up to max_part_gen */
 extern void sift_ent_route_merge(const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen, StringInfo out);

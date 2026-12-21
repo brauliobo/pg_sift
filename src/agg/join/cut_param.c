@@ -21,14 +21,6 @@ rels_of(const Path *p)
 	return bms_copy(IS_OTHER_REL(p->parent) ? p->parent->top_parent_relids : p->parent->relids);
 }
 
-static const Node *
-strip_relabel(const Node *n)
-{
-	while (n != NULL && IsA(n, RelabelType))
-		n = (const Node *) ((const RelabelType *) n)->arg;
-	return n;
-}
-
 static bool
 join_eq_rinfo(const RestrictInfo *ri)
 {
@@ -145,13 +137,13 @@ dim_key_enforced(PlannerInfo *root, const Path *scan, const SiftAggJoinDim *jd, 
 	const Node *fact_probe = scan->parent->reloptkind == RELOPT_OTHER_MEMBER_REL ?
 		adjust_appendrel_attrs_multilevel(root, unconstify(Node *, jd->probe[k]), scan->parent, scan->parent->top_parent) :
 		unconstify(Node *, jd->probe[k]);
-	const Node *target = strip_relabel((const Node *) jd->key[k]);
+	const Node *target = sift_strip_relabel_const((const Node *) jd->key[k]);
 	List	   *eqs = NIL;
 	bool		changed = true;
 
 	if (jd->null_safe[k] || jd->kexpr[k] != NULL)
 		return false;
-	fact_probe = strip_relabel(fact_probe);
+	fact_probe = sift_strip_relabel_const(fact_probe);
 	foreach_node(RestrictInfo, ri, enforced)
 	{
 		const OpExpr *op;
@@ -162,8 +154,8 @@ dim_key_enforced(PlannerInfo *root, const Path *scan, const SiftAggJoinDim *jd, 
 		op = (const OpExpr *) ri->clause;
 		if ((OidIsValid(jd->kcoll[k]) && op->inputcollid != jd->kcoll[k]) || !opno_matches_ri(jd->kopno[k], ri))
 			continue;
-		l = strip_relabel(linitial(op->args));
-		r = strip_relabel(lsecond(op->args));
+		l = sift_strip_relabel_const(linitial(op->args));
+		r = sift_strip_relabel_const(lsecond(op->args));
 		other = equal(l, fact_probe) ? r : equal(r, fact_probe) ? l : NULL;
 		if (other == NULL || !bms_is_subset(pull_varnos(root, unconstify(Node *, other)), frame_req))
 			continue;
@@ -189,8 +181,8 @@ dim_key_enforced(PlannerInfo *root, const Path *scan, const SiftAggJoinDim *jd, 
 			if (!join_eq_rinfo(jri))
 				continue;
 			jop = (const OpExpr *) jri->clause;
-			jl = strip_relabel(linitial(jop->args));
-			jr = strip_relabel(lsecond(jop->args));
+			jl = sift_strip_relabel_const(linitial(jop->args));
+			jr = sift_strip_relabel_const(lsecond(jop->args));
 			foreach_ptr(EqNode, en, eqs)
 			{
 				const Node *next = equal(jl, en->node) ? jr : equal(jr, en->node) ? jl : NULL;

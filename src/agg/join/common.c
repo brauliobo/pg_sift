@@ -28,12 +28,7 @@
 #include "agg/plan/part.h"
 #include "agg/plan/rows.h"
 #include "agg/star/run.h"
-
-static bool
-int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
-}
+#include "core/int_key.h"
 
 static bool
 text_type(Oid t)
@@ -78,8 +73,8 @@ sift_agg_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid)
 {
 	if (text_type(ftype) && text_type(dtype))
 		return sift_text_bytes_equal(inputcollid);
-	if (int_type(ftype))
-		return int_type(dtype);
+	if (sift_oid_is_int(ftype))
+		return sift_oid_is_int(dtype);
 	if (float_type(ftype))
 		return float_type(dtype);
 	if (sift_agg_date_ts_pair(ftype, dtype))

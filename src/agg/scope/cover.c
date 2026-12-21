@@ -97,8 +97,8 @@ check_sublink_eq(const Node *testexpr, int outer_rti, AttrNumber outer_att, int 
 
 	if (op == NULL || !scope_is_int_eq_op(op))
 		return false;
-	l = sift_agg_strip_relabel(linitial(op->args));
-	r = sift_agg_strip_relabel(lsecond(op->args));
+	l = sift_strip_relabel(linitial(op->args));
+	r = sift_strip_relabel(lsecond(op->args));
 	if (scope_is_var_att(l, outer_rti, outer_att) && r != NULL && IsA(r, Param))
 		p = (const Param *) r;
 	else if (scope_is_var_att(r, outer_rti, outer_att) && l != NULL && IsA(l, Param))
@@ -332,8 +332,8 @@ sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, 
 	op = (const OpExpr *) sl->testexpr;
 	if (!scope_is_int_eq_op(op))
 		return false;
-	l = sift_agg_strip_relabel(linitial(op->args));
-	r = sift_agg_strip_relabel(lsecond(op->args));
+	l = sift_strip_relabel(linitial(op->args));
+	r = sift_strip_relabel(lsecond(op->args));
 	if (l != NULL && IsA(l, Var) && r != NULL && IsA(r, Param) && ((const Param *) r)->paramkind == PARAM_SUBLINK)
 		dim_var = (const Var *) l;
 	else if (r != NULL && IsA(r, Var) && l != NULL && IsA(l, Param) && ((const Param *) l)->paramkind == PARAM_SUBLINK)
@@ -419,7 +419,7 @@ sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause)
 		p->spec.topk || p->spec.scan || p->spec.by_key || p->spec.by_member ||
 		!p->spec.key_given || p->spec.key_array || p->member_cover_expr != NULL || p->spec.has_member_rel)
 		return false;
-	lhs = sift_agg_strip_relabel(linitial(sa->args));
+	lhs = sift_strip_relabel(linitial(sa->args));
 	rhs = lsecond(sa->args);
 	if (lhs == NULL || !IsA(lhs, Var) || sift_agg_scope_index_col(p, (const Var *) lhs) != p->layout.member_col)
 		return false;

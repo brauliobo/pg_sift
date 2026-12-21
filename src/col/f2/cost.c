@@ -567,14 +567,6 @@ ord_withhold_unmatched(PlannerInfo *root pg_attribute_unused(), Oid relid pg_att
 
 /* ---- keyset pagination ---- */
 
-static const Node *
-strip_relabel(const Node *n)
-{
-	while (IsA(n, RelabelType))
-		n = (const Node *) ((const RelabelType *) n)->arg;
-	return n;
-}
-
 /* The executor compares the members of a row by the comparison function of the family of the column: the operator and that function are both in it */
 static bool
 comparable_in(Oid opno, Oid opfamily)
@@ -609,7 +601,7 @@ rowcompare_clause(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *
 		return NULL;
 	forthree(l, rc->largs, r, rc->rargs, o, rc->opnos)
 	{
-		const Node *left = strip_relabel(lfirst(l));
+		const Node *left = sift_strip_relabel_const(lfirst(l));
 		const Node *right = lfirst(r);
 
 		if (!IsA(left, Var) || ((const Var *) left)->varno != rel->relid || ((const Var *) left)->varlevelsup != 0 || ((const Var *) left)->varattno != ix->indexkeys[i] ||

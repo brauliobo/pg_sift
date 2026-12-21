@@ -908,4 +908,20 @@ sift_ts_to_tz(Timestamp ts, int *ovf)
 #define sift_rte_groupexprs(rte)	NIL
 #endif
 
+static inline const Node *
+sift_strip_relabel_const(const Node *n)
+{
+	while (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	return n;
+}
+
+static inline Node *
+sift_strip_relabel(Node *n)
+{
+	while (n != NULL && IsA(n, RelabelType))
+		n = (Node *) ((RelabelType *) n)->arg;
+	return n;
+}
+
 #endif							/* SIFT_COMPAT_H */

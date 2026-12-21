@@ -380,7 +380,6 @@ extern bool sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAgg
 extern bool sift_agg_scope_key_count_ok(const ScopePlan *p, int nparts);
 extern bool sift_agg_scope_scan_by_key_ok(const ScopePlan *p, const RelOptInfo *out, const GroupPathExtraData *extra, bool *by_key, Var **key_var);
 extern bool sift_agg_scope_runtime_stable_expr(Node *r);
-extern Node *sift_agg_strip_relabel(Node *n);
 extern bool sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask);
 /* The predicate of count(CASE WHEN pred THEN c END) of a constant c or sum(CASE WHEN pred THEN 1 ELSE 0 END) of integers, which count the rows count(*) FILTER (WHERE pred) does; NULL: none */
 extern const Node *sift_agg_scope_case_count(const Aggref *a, SiftAggKind kind);
@@ -469,12 +468,10 @@ typedef struct SiftScopeSlice
 
 typedef struct SiftScopeInputLayout
 {
-	int			ps_fallback;
 	SiftScopeSlice ps_dim_joins;
 	int			ps_key_rel;			/* -1 when !sp->key_rel */
 	int			ps_member_rel;		/* -1 when !sp->has_member_rel */
 	SiftScopeSlice ps_lookups;
-	int			n_ps;
 
 	int			expr_key;			/* -1 when !sp->key_given */
 	SiftScopeSlice expr_lo;			/* Max(sp->nperiods, 1) * sp->nlo */

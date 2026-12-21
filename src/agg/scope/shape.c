@@ -100,7 +100,7 @@ key_joined(PlannerInfo *root, const SiftScopeLeg *leg, int s)
 			continue;
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 		{
-			const Var  *v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
+			const Var  *v = (const Var *) sift_strip_relabel((Node *) em->em_expr);
 
 			if (!IsA(v, Var) || v->varlevelsup != 0)
 				continue;
@@ -145,7 +145,7 @@ key_expression(PlannerInfo *root, const SiftScopeLeg *leg, int s, int k)
 
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 		{
-			const Var  *v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
+			const Var  *v = (const Var *) sift_strip_relabel((Node *) em->em_expr);
 
 			if (IsA(v, Var) && v->varno == s && v->varattno == leg->key)
 				key = (Node *) em->em_expr;

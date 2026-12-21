@@ -121,19 +121,11 @@ table_scale(const SiftStoreSchema *t, AttrNumber attno)
 	return t->leaves->cols[t->att_first[attno]].scale;
 }
 
-static Node *
-strip_relabel(Node *e)
-{
-	while (e && IsA(e, RelabelType))
-		e = (Node *) ((RelabelType *) e)->arg;
-	return e;
-}
-
 /* The attribute of the table a Var of the query's own level is whose comparisons the store decides, 0 for any other expression */
 static AttrNumber
 table_column(const SiftStoreSchema *t, Node *e)
 {
-	e = strip_relabel(e);
+	e = sift_strip_relabel(e);
 	if (e == NULL || !IsA(e, Var) || ((Var *) e)->varlevelsup != 0 || !sift_store_table_col_exact(t, ((Var *) e)->varattno))
 		return 0;
 	return ((Var *) e)->varattno;
@@ -168,7 +160,7 @@ table_compare(const SiftStoreSchema *t, OpExpr *op)
 	if (strat < BTLessStrategyNumber || strat > BTGreaterStrategyNumber ||
 		!sift_store_table_operand_exact(exprType(l), table_scale(t, att), r, strat == BTEqualStrategyNumber))
 		return NULL;
-	linitial(q->args) = strip_relabel(l);
+	linitial(q->args) = sift_strip_relabel(l);
 	return (Expr *) q;
 }
 
@@ -204,7 +196,7 @@ table_in_list(const SiftStoreSchema *t, ScalarArrayOpExpr *sa)
 		!table_array_exact(t, att, exprType(l), DatumGetArrayTypeP(((Const *) r)->constvalue)))
 		return NULL;
 	sa = copyObject(sa);
-	linitial(sa->args) = strip_relabel(l);
+	linitial(sa->args) = sift_strip_relabel(l);
 	return (Expr *) sa;
 }
 
@@ -214,7 +206,7 @@ table_null_test(const SiftStoreSchema *t, NullTest *nt)
 	if (nt->argisrow || table_column(t, (Node *) nt->arg) == 0)
 		return NULL;
 	nt = copyObject(nt);
-	nt->arg = (Expr *) strip_relabel((Node *) nt->arg);
+	nt->arg = (Expr *) sift_strip_relabel((Node *) nt->arg);
 	return (Expr *) nt;
 }
 
@@ -222,7 +214,7 @@ OpExpr *
 sift_store_bool_qual(Expr *clause)
 {
 	const bool	neg = is_notclause(clause);
-	Node	   *arg = strip_relabel(neg ? linitial(((BoolExpr *) clause)->args) : (Node *) clause);
+	Node	   *arg = sift_strip_relabel(neg ? linitial(((BoolExpr *) clause)->args) : (Node *) clause);
 
 	return IsA(arg, Var) && exprType(arg) == BOOLOID ?
 		(OpExpr *) make_opclause(BooleanEqualOperator, BOOLOID, false, (Expr *) arg, (Expr *) makeBoolConst(!neg, false), InvalidOid, InvalidOid) : NULL;

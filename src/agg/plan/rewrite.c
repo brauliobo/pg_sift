@@ -940,13 +940,13 @@ constant_for(const RelOptInfo *rel, PathKey *pk, Index rti)
 	setup_eclass_member_iterator(&it, pk->pk_eclass, bms_make_singleton(rti));
 	while ((em = eclass_member_iterator_next(&it)) != NULL)
 	{
-		const Node *x = strip_relabel((Node *) em->em_expr);
+		const Node *x = sift_strip_relabel((Node *) em->em_expr);
 
 		if (IsA(x, Const) && bms_is_member(rti, em->em_relids))
 			return true;
 		if (IsA(x, Var) && ((const Var *) x)->varno == rti && ((const Var *) x)->varlevelsup == 0 && ((const Var *) x)->varattno > 0 &&
 			((const Var *) x)->varattno <= list_length(rel->subroot->parse->targetList) &&
-			IsA(strip_relabel((Node *) list_nth_node(TargetEntry, rel->subroot->parse->targetList, ((const Var *) x)->varattno - 1)->expr), Const))
+			IsA(sift_strip_relabel((Node *) list_nth_node(TargetEntry, rel->subroot->parse->targetList, ((const Var *) x)->varattno - 1)->expr), Const))
 			return true;
 	}
 	return false;

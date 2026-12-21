@@ -50,7 +50,7 @@ sift_agg_scope_compile_bin_qual(ScopePlan *p, const Expr *clause)
 bool
 sift_agg_scope_compile_bin_band(ScopePlan *p, Node *g)
 {
-	const Node *bare = sift_agg_strip_relabel(g);
+	const Node *bare = sift_strip_relabel(g);
 	const CaseExpr *ce;
 	const bool	map_mode = p->spec.map_each;
 	const uint8 full_mask = map_mode ? 31 : 63;
@@ -166,7 +166,7 @@ sift_agg_scope_compile_member_rollup(ScopePlan *p, List *tlist)
 	foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
 	{
 		Node	   *g = get_sortgroupclause_expr(sgc, tlist);
-		const Node *bare = sift_agg_strip_relabel(g);
+		const Node *bare = sift_strip_relabel(g);
 
 		if (bare != NULL && IsA(bare, Var) && sift_agg_scope_index_col(p, (const Var *) bare) == p->layout.member_col)
 			member_ref = sgc->tleSortGroupRef;

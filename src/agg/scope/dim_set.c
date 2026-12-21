@@ -31,8 +31,8 @@ sift_agg_scope_compile_dim_set(ScopePlan *p, const ScalarArrayOpExpr *sa)
 
 	if (list_length(sa->args) != 2)
 		return false;
-	l = sift_agg_strip_relabel(linitial(sa->args));
-	r = sift_agg_strip_relabel(lsecond(sa->args));
+	l = sift_strip_relabel(linitial(sa->args));
+	r = sift_strip_relabel(lsecond(sa->args));
 	if (agg_op_strategy(sa->opno, exprType(l)) != (sa->useOr ? BTEqualStrategyNumber : AGG_OP_NE) || !sift_agg_scope_runtime_stable_expr(r) ||
 		(d = sift_agg_scope_scalar_dim(p, l, &kind)) < 0 || !set_elem_ok(kind, get_element_type(exprType(r)), sa->inputcollid))
 		return false;

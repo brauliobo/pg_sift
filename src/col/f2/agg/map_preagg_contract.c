@@ -318,8 +318,8 @@ month_align_walker(Node *node, void *arg)
 
 		if (list_length(op->args) == 2)
 		{
-			const Node *a = sift_agg_strip_relabel(linitial(op->args));
-			const Node *b = sift_agg_strip_relabel(lsecond(op->args));
+			const Node *a = sift_strip_relabel(linitial(op->args));
+			const Node *b = sift_strip_relabel(lsecond(op->args));
 			const Var  *v = NULL;
 			const Const *c = NULL;
 			Oid			funcid = get_opcode(op->opno);

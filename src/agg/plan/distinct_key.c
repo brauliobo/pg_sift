@@ -39,15 +39,6 @@ typedef struct DistinctKeyCx
 	bool		changed;
 } DistinctKeyCx;
 
-static const Node *
-strip_relabel(const Node *n)
-{
-	if (n == NULL || !IsA(n, RelabelType))
-		return n;
-	check_stack_depth();
-	return strip_relabel((const Node *) ((const RelabelType *) n)->arg);
-}
-
 static bool
 ref_in_all_sets(const List *sets, Index ref)
 {
@@ -61,7 +52,7 @@ static const Expr *
 match_group_key(const DistinctKeyCx *cx, const Expr *arg, Oid dist_eqop)
 {
 	const Oid	arg_coll = exprCollation((Node *) arg);
-	const Node *arg_base = strip_relabel(sift_agg_ungroup_expr(cx->q, (Node *) arg));
+	const Node *arg_base = sift_strip_relabel_const(sift_agg_ungroup_expr(cx->q, (Node *) arg));
 
 	foreach_node(SortGroupClause, sgc, cx->q->groupClause)
 	{
@@ -75,7 +66,7 @@ match_group_key(const DistinctKeyCx *cx, const Expr *arg, Oid dist_eqop)
 		gexpr = (const Expr *) get_sortgroupclause_expr(sgc, cx->q->targetList);
 		if (gexpr == NULL || exprCollation((Node *) gexpr) != arg_coll)
 			continue;
-		gbase = strip_relabel(sift_agg_ungroup_expr(cx->q, (Node *) gexpr));
+		gbase = sift_strip_relabel_const(sift_agg_ungroup_expr(cx->q, (Node *) gexpr));
 		if (equal(arg_base, gbase))
 			return gexpr;
 	}

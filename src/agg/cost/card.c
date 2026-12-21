@@ -132,9 +132,9 @@ int_order_kept(const Node *e)
 			case F_FLOAT8_INT2:
 			case F_FLOAT8_INT4:
 			case F_FLOAT8_INT8:
-				return strip_relabel(linitial(f->args));
+				return sift_strip_relabel(linitial(f->args));
 		}
-	return strip_relabel((Node *) e);
+	return sift_strip_relabel((Node *) e);
 }
 
 static int
@@ -372,7 +372,7 @@ null_pred(SiftAggCardQuery *o, const NullTest *nt, Index relid, const IndexOptIn
 static int
 key_leaf_of(const IndexOptInfo *ix, Index relid, const Node *doc, const char *key)
 {
-	const Var  *v = (const Var *) strip_relabel((Node *) doc);
+	const Var  *v = (const Var *) sift_strip_relabel((Node *) doc);
 	const int	col = ix != NULL && IsA(v, Var) && v->varno == relid && v->varlevelsup == 0 && v->vartype == JSONBOID ? agg_index_col(ix, v->varattno) : -1;
 	const SiftStoreOps *ops = col >= 0 ? sift_store_ops_for_oid(ix->indexoid, false) : NULL;
 
@@ -1005,7 +1005,7 @@ mstats_pg_fresh(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix
 	if (n == 0 || view == NULL || rel->tuples <= 0 || view->total_live_rows == 0 || rel->tuples < view->total_live_rows * 0.5 || rel->tuples > view->total_live_rows * 2.0) return false;
 	for (int i = 0; i < n; i++)
 	{
-		const int	leaf = leaf_of(ix, rel->relid, strip_relabel(list_nth(group_exprs, i)));
+		const int	leaf = leaf_of(ix, rel->relid, sift_strip_relabel(list_nth(group_exprs, i)));
 		const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
 		List	   *one;
 		double		pg;
@@ -1049,7 +1049,7 @@ double sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptIn
 	if (view != NULL) sift_agg_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
 	foreach_ptr(Node, e, (List *) group_exprs)
 	{
-		d[n] = key_groups(root, rel, ix, view, &cq.q, strip_relabel(e), rows, dim_key_rels);
+		d[n] = key_groups(root, rel, ix, view, &cq.q, sift_strip_relabel(e), rows, dim_key_rels);
 		known += d[n++] >= 0;
 	}
 	bms_free(dim_key_rels);

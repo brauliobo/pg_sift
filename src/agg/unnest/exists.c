@@ -31,6 +31,7 @@
 #include "agg/unnest/path.h"
 #include "agg/unnest/test.h"
 #include "agg/vclass.h"
+#include "core/int_key.h"
 
 /* the cost the scan of the table has for each row of it, in operators, for a test of a document: the leaves of the elements are read for every granule of the index (the pull prunes none by the
  * quals of the table); a test of an array column compares the elements of the row with the values of its constant (sift_agg_array_test_ops) */
@@ -347,12 +348,6 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 
 /* ---- the columns of the elements the tests of the plan read, and one test's comparisons with the columns of its row ---- */
 
-static bool
-is_int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
-}
-
 /* the SiftCmpOp of the comparison opno: its btree strategy, or <> as the negator of an equality */
 static bool
 cmp_op_of(Oid opno, int *op)
@@ -406,7 +401,7 @@ outer_cmp(AggPlan *p, const TestBuilt *b, const OpExpr *op, SiftAggXCmp *out)
 	if (k == list_length(sp->parParam) || !sift_agg_plan_column(p, list_nth(sp->args, k), false, &col) ||
 		col.jmember > 0 || sift_agg_vatt_is_json(col.attno))
 		return false;
-	if (!((((const Var *) l)->vartype == FLOAT8OID && col.typid == FLOAT8OID) || (is_int_type(((const Var *) l)->vartype) && is_int_type(col.typid))) || !cmp_op_of(opno, &out->op))
+	if (!((((const Var *) l)->vartype == FLOAT8OID && col.typid == FLOAT8OID) || (sift_oid_is_int(((const Var *) l)->vartype) && sift_oid_is_int(col.typid))) || !cmp_op_of(opno, &out->op))
 		return false;
 	out->elem = b->map[((const Var *) l)->varattno - 1];
 	out->outer = col.attno;

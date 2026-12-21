@@ -63,7 +63,7 @@ static JsonbContainer *
 pattern_array(const Node *e)
 {
 	List	   *args = func_args(unconstify(Node *, e));
-	const Node *rhs = strip_relabel(call_func(e) == F_JSONB_CONTAINED ? linitial(args) : lsecond(args));
+	const Node *rhs = sift_strip_relabel(call_func(e) == F_JSONB_CONTAINED ? linitial(args) : lsecond(args));
 	Jsonb	   *pat;
 
 	if (!IsA(rhs, Const) || ((const Const *) rhs)->constisnull)
@@ -175,7 +175,7 @@ path_head(const JsonPath *jp, JsonPathItem *any, char **key)
 static const JsonPath *
 call_path(const Node *e)
 {
-	const Node *path = strip_relabel(lsecond(func_args(unconstify(Node *, e))));
+	const Node *path = sift_strip_relabel(lsecond(func_args(unconstify(Node *, e))));
 
 	return IsA(path, Const) && !((const Const *) path)->constisnull ? DatumGetJsonPathP(((const Const *) path)->constvalue) : NULL;
 }
@@ -215,10 +215,10 @@ sift_agg_unnest_path_array(const Node *e, bool table)
 		return sift_agg_array_test_array(e);
 	args = func_args(unconstify(Node *, e));
 	if (contains_call(call_func(e)) || exists_call(call_func(e)))
-		return (const Expr *) strip_relabel(call_func(e) == F_JSONB_CONTAINED ? lsecond(args) : linitial(args));
+		return (const Expr *) sift_strip_relabel(call_func(e) == F_JSONB_CONTAINED ? lsecond(args) : linitial(args));
 	if ((jp = call_path(e)) == NULL || !path_head(jp, &any, &key))
 		return NULL;
-	return key == NULL ? (const Expr *) strip_relabel(linitial(args)) : json_field((const Expr *) strip_relabel(linitial(args)), cstring_to_text(key));
+	return key == NULL ? (const Expr *) sift_strip_relabel(linitial(args)) : json_field((const Expr *) sift_strip_relabel(linitial(args)), cstring_to_text(key));
 }
 
 /* the containment clause doc @> '{..}' (constant <@ doc): its document side, the @> operator and its object pattern; NULL: no such clause */
@@ -233,9 +233,9 @@ object_pattern(const Node *clause, const Expr **doc, Oid *opno)
 	if (!IsA(clause, OpExpr) || !contains_call(fid))
 		return NULL;
 	args = ((const OpExpr *) clause)->args;
-	*doc = (const Expr *) strip_relabel(fid == F_JSONB_CONTAINS ? linitial(args) : lsecond(args));
+	*doc = (const Expr *) sift_strip_relabel(fid == F_JSONB_CONTAINS ? linitial(args) : lsecond(args));
 	*opno = fid == F_JSONB_CONTAINS ? ((const OpExpr *) clause)->opno : get_commutator(((const OpExpr *) clause)->opno);
-	pat = strip_relabel(fid == F_JSONB_CONTAINS ? lsecond(args) : linitial(args));
+	pat = sift_strip_relabel(fid == F_JSONB_CONTAINS ? lsecond(args) : linitial(args));
 	if (!IsA(pat, Const) || ((const Const *) pat)->constisnull)
 		return NULL;
 	jb = DatumGetJsonbP(((const Const *) pat)->constvalue);
@@ -543,7 +543,7 @@ path_clauses(PathCtx *c, const Node *e)
 
 	if (call_func(e) == F_JSONB_PATH_EXISTS)
 	{
-		const Node *arg = list_length(args) == 4 ? strip_relabel(lfourth(args)) : NULL;
+		const Node *arg = list_length(args) == 4 ? sift_strip_relabel(lfourth(args)) : NULL;
 
 		if (arg == NULL || !IsA(arg, Const) || ((const Const *) arg)->constisnull)
 			return NIL;
@@ -625,7 +625,7 @@ part_quals(const List *clauses)
 static List *
 exists_keys(const Node *e)
 {
-	const Const *k = (const Const *) strip_relabel(lsecond(func_args(unconstify(Node *, e))));
+	const Const *k = (const Const *) sift_strip_relabel(lsecond(func_args(unconstify(Node *, e))));
 	List	   *keys = NIL;
 	Datum	   *el;
 	bool	   *nl;

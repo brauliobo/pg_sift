@@ -23,14 +23,6 @@
 #include "agg/scope/scope.h"
 #include "core/catname.h"
 
-Node *
-sift_agg_strip_relabel(Node *n)
-{
-	while (n != NULL && IsA(n, RelabelType))
-		n = (Node *) ((RelabelType *) n)->arg;
-	return n;
-}
-
 /* The attribute of the pairs relation a Var of the pairs side is: its own, or the one the sub-select or CTE takes it from */
 AttrNumber
 sift_agg_scope_pairs_attno(const ScopePlan *p, const Var *v)
@@ -83,7 +75,7 @@ sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 	plain.aggfilter = NULL;
 	if (list_length(a->args) != 1 || !sift_agg_agg_kind(&plain, &kind) || kind != SAGG_COUNT_DISTINCT)
 		return false;
-	arg = sift_agg_strip_relabel((Node *) linitial_node(TargetEntry, a->args)->expr);
+	arg = sift_strip_relabel((Node *) linitial_node(TargetEntry, a->args)->expr);
 	if (a->aggfilter == NULL && arg != NULL && IsA(arg, CaseExpr))
 	{
 		const CaseExpr *ce = (const CaseExpr *) arg;
@@ -93,11 +85,11 @@ sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 			(ce->defresult != NULL && (!IsA(ce->defresult, Const) || !((Const *) ce->defresult)->constisnull)))
 			return false;
 		cw = linitial_node(CaseWhen, ce->args);
-		flt = sift_agg_strip_relabel((Node *) cw->expr);
-		arg = sift_agg_strip_relabel((Node *) cw->result);
+		flt = sift_strip_relabel((Node *) cw->expr);
+		arg = sift_strip_relabel((Node *) cw->result);
 	}
 	else if (a->aggfilter != NULL)
-		flt = sift_agg_strip_relabel((Node *) a->aggfilter);
+		flt = sift_strip_relabel((Node *) a->aggfilter);
 	v = arg != NULL && IsA(arg, Var) ? (const Var *) arg : NULL;
 	col = v != NULL ? sift_agg_scope_index_col(p, v) : -1;
 	if (col <= 0 ||
@@ -125,7 +117,7 @@ sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 		nt = (const NullTest *) flt;
 		if (nt->nulltesttype != IS_NOT_NULL || nt->argisrow)
 			return false;
-		slot = sift_agg_scope_measure_of(p, (const Expr *) sift_agg_strip_relabel((Node *) nt->arg));
+		slot = sift_agg_scope_measure_of(p, (const Expr *) sift_strip_relabel((Node *) nt->arg));
 		if (slot < 0)
 			return false;
 		fclause = SCOPE_FCLAUSE_DIST_NOTNULL;
@@ -192,8 +184,8 @@ key_args(const ScopePlan *p, List *args, Oid opno, Oid inputcollid, bool inner, 
 
 	if (list_length(args) != 2)
 		return false;
-	l = sift_agg_strip_relabel(linitial(args));
-	r = sift_agg_strip_relabel(lsecond(args));
+	l = sift_strip_relabel(linitial(args));
+	r = sift_strip_relabel(lsecond(args));
 	if (!array && !IsA(l, Var) && IsA(r, Var))
 	{
 		Node	   *t = l;

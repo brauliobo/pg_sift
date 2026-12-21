@@ -24,7 +24,7 @@ scope_is_int_type(Oid t)
 static inline bool
 scope_is_var_att(const Node *n, int varno, AttrNumber attno)
 {
-	n = sift_agg_strip_relabel((Node *) n);
+	n = sift_strip_relabel((Node *) n);
 	return n != NULL && IsA(n, Var) &&
 		((const Var *) n)->varno == varno &&
 		((const Var *) n)->varattno == attno &&

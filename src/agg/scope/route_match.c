@@ -39,7 +39,7 @@ resolve_join_var(const Query *d, const Node *n)
 		const Var  *v;
 		const RangeTblEntry *rte;
 
-		n = sift_agg_strip_relabel((Node *) n);
+		n = sift_strip_relabel((Node *) n);
 		if (n == NULL || !IsA(n, Var))
 			return NULL;
 		v = (const Var *) n;
@@ -197,8 +197,8 @@ route_query_key(const Query *d, AttrNumber out_att, const SiftScopeLeg *legs, in
 		op = (const OpExpr *) sl->testexpr;
 		if (!scope_is_int_eq_op(op))
 			continue;
-		l = sift_agg_strip_relabel(linitial(op->args));
-		r = sift_agg_strip_relabel(lsecond(op->args));
+		l = sift_strip_relabel(linitial(op->args));
+		r = sift_strip_relabel(lsecond(op->args));
 		if (r != NULL && IsA(r, Param) && ((const Param *) r)->paramkind == PARAM_SUBLINK)
 			v = resolve_join_var(d, l);
 		else if (l != NULL && IsA(l, Param) && ((const Param *) l)->paramkind == PARAM_SUBLINK)

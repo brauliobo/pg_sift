@@ -122,7 +122,7 @@ build_grouped_sub(Query *g, RangeTblEntry *rte, Index rti, List *eqs, List *rest
 		Expr	   *v;
 
 		sift_agg_key_equality((Node *) eq, &in, &out);
-		inner_left = strip_relabel(linitial(eq->args)) == (Node *) in;
+		inner_left = sift_strip_relabel(linitial(eq->args)) == (Node *) in;
 		inner = list_nth(eq->args, !inner_left);
 		outer = copyObject((Node *) list_nth(eq->args, inner_left));
 		IncrementVarSublevelsUp(outer, -1, 1);
@@ -189,7 +189,7 @@ ties_groupable(const List *eqs)
 		Node	   *inner;
 
 		sift_agg_key_equality((Node *) eq, &in, &out);
-		inner_left = strip_relabel(linitial(eq->args)) == (Node *) in;
+		inner_left = sift_strip_relabel(linitial(eq->args)) == (Node *) in;
 		inner = list_nth(eq->args, !inner_left);
 		if (!can_group_eq(exprType(inner), eq->opno, eq->inputcollid, exprCollation(inner)))
 			return false;
@@ -249,7 +249,9 @@ can_mark_in(const MarkCtx *mc, const SubLink *sl, List **eqs, List **rest,
 }
 
 static Node *
-unnest_exists(MarkCtx *mc, SubLink *sl, List *eqs, List *rest)
+unnest_sublink_left_join(MarkCtx *mc, SubLink *sl, List *eqs, List *rest,
+						 Expr *in_expr, Expr *out_expr, Oid opno, Oid coll,
+						 bool is_count)
 {
 	Query	   *q = mc->q;
 	Query	   *g = copyObject((Query *) sl->subselect);
@@ -258,60 +260,27 @@ unnest_exists(MarkCtx *mc, SubLink *sl, List *eqs, List *rest)
 	Var		   *mark = NULL;
 	JoinExpr   *j;
 
-	g->targetList = NIL;
-	rte->alias = makeAlias("sift_mark", NIL);
-	q->rtable = lappend(q->rtable, rte);
-	j = mk_left_join(q, (Node *) mk_rtref(rti));
-	j->quals = (Node *) make_ands_explicit(build_grouped_sub(g, rte, rti, eqs, rest, NULL, NULL, InvalidOid, InvalidOid, &mark));
-	q->jointree->fromlist = list_make1(j);
-	mark->varnullingrels = bms_make_singleton(j->rtindex);
-	mc->changed = true;
-	return mk_not_null((Expr *) mark);
-}
-
-static Node *
-unnest_in(MarkCtx *mc, SubLink *sl, List *eqs, List *rest, Expr *in_expr, Expr *out_expr, Oid opno, Oid coll)
-{
-	Query	   *q = mc->q;
-	Query	   *g = copyObject((Query *) sl->subselect);
-	RangeTblEntry *rte = makeNode(RangeTblEntry);
-	const Index rti = list_length(q->rtable) + 1;
-	Var		   *mark = NULL;
-	JoinExpr   *j;
-
-	g->targetList = NIL;
-	rte->alias = makeAlias("sift_mark", NIL);
+	if (!is_count)
+		g->targetList = NIL;
+	rte->alias = makeAlias(is_count ? "sift_cnt" : "sift_mark", NIL);
 	q->rtable = lappend(q->rtable, rte);
 	j = mk_left_join(q, (Node *) mk_rtref(rti));
 	j->quals = (Node *) make_ands_explicit(build_grouped_sub(g, rte, rti, eqs, rest, in_expr, out_expr, opno, coll, &mark));
 	q->jointree->fromlist = list_make1(j);
+	if (is_count)
+	{
+		Var		   *cnt;
+
+		if (g->targetList == NIL)
+			return (Node *) sl;
+		cnt = makeVarFromTargetEntry(rti, linitial_node(TargetEntry, g->targetList));
+		cnt->varnullingrels = bms_make_singleton(j->rtindex);
+		mc->changed = true;
+		return mk_coalesce_zero((Expr *) cnt);
+	}
 	mark->varnullingrels = bms_make_singleton(j->rtindex);
 	mc->changed = true;
 	return mk_not_null((Expr *) mark);
-}
-
-static Node *
-unnest_count(MarkCtx *mc, SubLink *sl, List *eqs, List *rest)
-{
-	Query	   *q = mc->q;
-	Query	   *g = copyObject((Query *) sl->subselect);
-	RangeTblEntry *rte = makeNode(RangeTblEntry);
-	const Index rti = list_length(q->rtable) + 1;
-	Var		   *mark = NULL;
-	Var		   *cnt;
-	JoinExpr   *j;
-
-	rte->alias = makeAlias("sift_cnt", NIL);
-	q->rtable = lappend(q->rtable, rte);
-	j = mk_left_join(q, (Node *) mk_rtref(rti));
-	j->quals = (Node *) make_ands_explicit(build_grouped_sub(g, rte, rti, eqs, rest, NULL, NULL, InvalidOid, InvalidOid, &mark));
-	q->jointree->fromlist = list_make1(j);
-	if (g->targetList == NIL)
-		return (Node *) sl;
-	cnt = makeVarFromTargetEntry(rti, linitial_node(TargetEntry, g->targetList));
-	cnt->varnullingrels = bms_make_singleton(j->rtindex);
-	mc->changed = true;
-	return mk_coalesce_zero((Expr *) cnt);
 }
 
 static Node *
@@ -380,7 +349,7 @@ mark_mutator(Node *n, MarkCtx *mc)
 			if (!mc->apply)
 				return mc->changed = true, n;
 			mc->done = lappend(mc->done, copyObject(n));
-			r = unnest_exists(mc, sl, eqs, rest);
+			r = unnest_sublink_left_join(mc, sl, eqs, rest, NULL, NULL, InvalidOid, InvalidOid, false);
 			mc->done = lappend(mc->done, r);
 			return r;
 		}
@@ -393,7 +362,7 @@ mark_mutator(Node *n, MarkCtx *mc)
 			if (!mc->apply)
 				return mc->changed = true, n;
 			mc->done = lappend(mc->done, copyObject(n));
-			r = unnest_in(mc, sl, eqs, rest, in_e, out_e, opno, coll);
+			r = unnest_sublink_left_join(mc, sl, eqs, rest, in_e, out_e, opno, coll, false);
 			mc->done = lappend(mc->done, r);
 			return r;
 		}
@@ -410,7 +379,7 @@ mark_mutator(Node *n, MarkCtx *mc)
 			if (!mc->apply)
 				return mc->changed = true, n;
 			mc->done = lappend(mc->done, copyObject(n));
-			r = unnest_count(mc, sl, eqs, rest);
+			r = unnest_sublink_left_join(mc, sl, eqs, rest, NULL, NULL, InvalidOid, InvalidOid, true);
 			mc->done = lappend(mc->done, r);
 			return r;
 		}

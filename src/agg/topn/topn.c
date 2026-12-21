@@ -361,7 +361,7 @@ compile_keys(TopNPlan *p)
 	foreach_node(SortGroupClause, sgc, q->sortClause)
 	{
 		Node	   *sort = (Node *) get_sortgroupclause_expr(sgc, q->targetList);
-		const Node *e = strip_relabel(sort);
+		const Node *e = sift_strip_relabel(sort);
 		SiftAggTopNSpec *s = &p->spec;
 		bool		reverse;
 

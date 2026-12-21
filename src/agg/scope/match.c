@@ -134,8 +134,8 @@ key_clause(const Node *c, int varno, AttrNumber attno, Expr **k)
 
 	if (list_length(args) != 2)
 		return false;
-	l = sift_agg_strip_relabel(linitial(args));
-	r = sift_agg_strip_relabel(lsecond(args));
+	l = sift_strip_relabel(linitial(args));
+	r = sift_strip_relabel(lsecond(args));
 	if (!array && !scope_is_var_att(l, varno, attno) && scope_is_var_att(r, varno, attno))
 	{
 		Node	   *t = l;
@@ -783,7 +783,7 @@ ec_column(const EquivalenceClass *ec, Index rel)
 
 	foreach_node(EquivalenceMember, em, sift_ec_parent_members(ec))
 	{
-		const Var  *v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
+		const Var  *v = (const Var *) sift_strip_relabel((Node *) em->em_expr);
 
 		if (!bms_is_member(rel, em->em_relids))
 			continue;

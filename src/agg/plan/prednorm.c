@@ -86,7 +86,7 @@ coalesce_column(PlannerInfo *root, OpExpr *op, int side)
 {
 	const CoalesceExpr *ce = list_nth(op->args, side);
 	Node	   *other = list_nth(op->args, 1 - side);
-	const Node *col = list_length(ce->args) == 2 ? strip_relabel(linitial(ce->args)) : NULL;
+	const Node *col = list_length(ce->args) == 2 ? sift_strip_relabel(linitial(ce->args)) : NULL;
 
 	if (col == NULL || !IsA(col, Var) || !IsA(lsecond(ce->args), Const) || (!IsA(other, Const) && !IsA(other, Param)) ||
 		(!never_null(root, (const Var *) col) && default_passes(root, op, lsecond(ce->args), other, side == 0)))
@@ -100,7 +100,7 @@ nullif_column(OpExpr *op, int side)
 {
 	const NullIfExpr *ni = list_nth(op->args, side);
 
-	return IsA(strip_relabel(linitial(ni->args)), Var) && op_strict(op->opno) ? with_operand(op, side, linitial(ni->args)) : NULL;
+	return IsA(sift_strip_relabel(linitial(ni->args)), Var) && op_strict(op->opno) ? with_operand(op, side, linitial(ni->args)) : NULL;
 }
 
 /* a LIKE pattern: '%r%' of its longest literal run r, its wildcards escaped, which every match holds */
@@ -162,7 +162,7 @@ not_distinct_equal(PlannerInfo *root, const BoolExpr *b)
 		return NULL;
 	l = linitial(d->args);
 	r = lsecond(d->args);
-	flip = IsA(strip_relabel(r), Var);
+	flip = IsA(sift_strip_relabel(r), Var);
 	if (flip && !OidIsValid(get_commutator(d->opno)))
 		return NULL;
 	if (flip)
@@ -172,7 +172,7 @@ not_distinct_equal(PlannerInfo *root, const BoolExpr *b)
 		l = r;
 		r = tmp;
 	}
-	if (!IsA(strip_relabel(l), Var))
+	if (!IsA(sift_strip_relabel(l), Var))
 		return NULL;
 	if (IsA(r, Param))
 		r = eval_const_expressions(root, r);
@@ -279,7 +279,7 @@ extract_or_eq(const Node *n, OrEqTerm *out)
 	}
 	else
 		return InvalidOid;
-	if (!IsA(strip_relabel(key), Var) || opno >= FirstNormalObjectId)
+	if (!IsA(sift_strip_relabel(key), Var) || opno >= FirstNormalObjectId)
 		return InvalidOid;
 	opfuncid = get_opcode(opno);
 	if (!OidIsValid(opfuncid) || !func_strict(opfuncid) || func_volatile(opfuncid) != PROVOLATILE_IMMUTABLE)

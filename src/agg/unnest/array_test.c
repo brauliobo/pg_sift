@@ -34,8 +34,8 @@ static bool
 call_sides(const Node *e, const Const **c, const Expr **array, bool *scalar)
 {
 	const List *args = IsA(e, OpExpr) ? ((const OpExpr *) e)->args : IsA(e, ScalarArrayOpExpr) ? ((const ScalarArrayOpExpr *) e)->args : NIL;
-	const Node *l = list_length(args) == 2 ? strip_relabel(linitial(args)) : NULL;
-	const Node *r = l != NULL ? strip_relabel(lsecond(args)) : NULL;
+	const Node *l = list_length(args) == 2 ? sift_strip_relabel(linitial(args)) : NULL;
+	const Node *r = l != NULL ? sift_strip_relabel(lsecond(args)) : NULL;
 	Oid			opno;
 	bool		left;
 

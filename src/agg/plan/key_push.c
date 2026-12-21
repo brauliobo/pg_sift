@@ -109,10 +109,10 @@ join_equality(Node *c, Index d, Index a, Var **dv, Var **av)
 	Var		   *l,
 			   *r;
 
-	if (!IsA(c, OpExpr) || list_length(op->args) != 2 || !IsA(strip_relabel(linitial(op->args)), Var) || !IsA(strip_relabel(lsecond(op->args)), Var))
+	if (!IsA(c, OpExpr) || list_length(op->args) != 2 || !IsA(sift_strip_relabel(linitial(op->args)), Var) || !IsA(sift_strip_relabel(lsecond(op->args)), Var))
 		return false;
-	l = (Var *) strip_relabel(linitial(op->args));
-	r = (Var *) strip_relabel(lsecond(op->args));
+	l = (Var *) sift_strip_relabel(linitial(op->args));
+	r = (Var *) sift_strip_relabel(lsecond(op->args));
 	if (l->varno == a)
 	{
 		Var		   *t = l;
@@ -152,7 +152,7 @@ sift_agg_key_sublink(Query *q, RangeTblEntry *drte, Index d, Var *dv, Node *key,
 	p->paramtypmod = dv->vartypmod;
 	p->paramcollid = dv->varcollid;
 	p->location = -1;
-	op->args = ((Var *) strip_relabel(linitial(op->args)))->varno == d ? list_make2(p, copyObject(key)) : list_make2(copyObject(key), p);
+	op->args = ((Var *) sift_strip_relabel(linitial(op->args)))->varno == d ? list_make2(p, copyObject(key)) : list_make2(copyObject(key), p);
 	sl->subLinkType = ANY_SUBLINK;
 	sl->testexpr = (Node *) op;
 	sl->operName = list_make1(makeString("="));
@@ -165,7 +165,7 @@ sift_agg_key_sublink(Query *q, RangeTblEntry *drte, Index d, Var *dv, Node *key,
 static bool
 fixed_operand(Node *n)
 {
-	n = strip_relabel(n);
+	n = sift_strip_relabel(n);
 	if (IsA(n, ArrayExpr))
 	{
 		foreach_ptr(Node, e, ((ArrayExpr *) n)->elements)
@@ -185,11 +185,11 @@ picks_rows(Node *c)
 	if (IsA(c, BoolExpr) && ((BoolExpr *) c)->boolop == NOT_EXPR)
 		c = linitial(((BoolExpr *) c)->args);
 	if (IsA(c, NullTest))
-		return !((NullTest *) c)->argisrow && IsA(strip_relabel((Node *) ((NullTest *) c)->arg), Var);
+		return !((NullTest *) c)->argisrow && IsA(sift_strip_relabel((Node *) ((NullTest *) c)->arg), Var);
 	if (IsA(c, Var))
 		return ((Var *) c)->vartype == BOOLOID;
-	return list_length(args) == 2 && ((IsA(strip_relabel(linitial(args)), Var) && fixed_operand(lsecond(args))) ||
-									  (IsA(strip_relabel(lsecond(args)), Var) && fixed_operand(linitial(args))));
+	return list_length(args) == 2 && ((IsA(sift_strip_relabel(linitial(args)), Var) && fixed_operand(lsecond(args))) ||
+									  (IsA(sift_strip_relabel(lsecond(args)), Var) && fixed_operand(linitial(args))));
 }
 
 /* the conditions of d alone (no other entry, no sub-select, nothing volatile), NIL when none picks rows */
@@ -256,7 +256,7 @@ key_array_pred(Query *q, RangeTblEntry *drte, Index d, Var *dv, Node *key, OpExp
 	Oid			opno = eq->opno;
 	List	   *perminfos = drte->perminfoindex == 0 ? NIL : list_make1(copyObject(getRTEPermissionInfo(q->rteperminfos, drte)));
 
-	if (((Var *) strip_relabel(linitial(eq->args)))->varno == d)
+	if (((Var *) sift_strip_relabel(linitial(eq->args)))->varno == d)
 	{
 		opno = get_commutator(opno);
 		if (!OidIsValid(opno))
@@ -337,8 +337,8 @@ sublink_keys_of(Query *sub, Index a, SubLink *sl)
 
 		if (!IsA(op, OpExpr) || list_length(op->args) != 2)
 			return NULL;
-		l = strip_relabel(linitial(op->args));
-		r = strip_relabel(lsecond(op->args));
+		l = sift_strip_relabel(linitial(op->args));
+		r = sift_strip_relabel(lsecond(op->args));
 		if (IsA(l, Var) && IsA(r, Param) && ((Param *) r)->paramkind == PARAM_SUBLINK && ((Param *) r)->paramid == 1)
 		{
 			av = (Var *) l;
@@ -359,9 +359,9 @@ sublink_keys_of(Query *sub, Index a, SubLink *sl)
 				return NULL;
 			tle = te;
 		}
-		if (tle == NULL || !IsA(strip_relabel((Node *) tle->expr), Var))
+		if (tle == NULL || !IsA(sift_strip_relabel((Node *) tle->expr), Var))
 			return NULL;
-		dv = (Var *) strip_relabel((Node *) tle->expr);
+		dv = (Var *) sift_strip_relabel((Node *) tle->expr);
 		if (dv->varno != 1 || dv->varlevelsup != 0 || dv->varattno <= 0 || av->varno != a || av->varlevelsup != 0 || av->varattno <= 0)
 			return NULL;
 		if (dv->vartype != av->vartype || !OidIsValid(opno) || lookup_type_cache(dv->vartype, TYPECACHE_EQ_OPR)->eq_opr != opno)
@@ -383,8 +383,8 @@ sublink_keys_of(Query *sub, Index a, SubLink *sl)
 			if (IsA(c, OpExpr) && list_length(((OpExpr *) c)->args) == 2 && eq == NULL)
 			{
 				OpExpr	   *op = (OpExpr *) c;
-				Node	   *l = strip_relabel(linitial(op->args));
-				Node	   *r = strip_relabel(lsecond(op->args));
+				Node	   *l = sift_strip_relabel(linitial(op->args));
+				Node	   *r = sift_strip_relabel(lsecond(op->args));
 
 				if (IsA(l, Var) && IsA(r, Var))
 				{

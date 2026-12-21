@@ -37,7 +37,7 @@ match_json_expr(const SiftAggRel *rel, const Expr *arg, SiftAggCol *measure, Lis
 		return true;
 	/* Retry numeric <-> float8 / int8 casts so numeric over F8 and float8 over INT map to their stored leaf */
 	{
-		const Node *bare = sift_agg_strip_relabel((Node *) arg);
+		const Node *bare = sift_strip_relabel((Node *) arg);
 
 		if (bare != NULL && IsA(bare, CoerceViaIO))
 		{
@@ -266,7 +266,7 @@ dim_out_walk(Node *n, DimOutCheck *ctx)
 bool
 sift_agg_scope_expr_hashable_det(Node *g)
 {
-	const Node *bare = sift_agg_strip_relabel(g);
+	const Node *bare = sift_strip_relabel(g);
 	TypeCacheEntry *tc;
 
 	if (!agg_coll_det(exprCollation(g)))
@@ -303,7 +303,7 @@ sift_agg_scope_check_dim_output_usage(PlannerInfo *root, Index relid, RelOptInfo
 		}
 		bms_free(vnos);
 		ctx.grp_exprs = lappend(ctx.grp_exprs, g);
-		bare = sift_agg_strip_relabel(g);
+		bare = sift_strip_relabel(g);
 		if (IsA(bare, Var) && ((const Var *) bare)->varattno == pk_att && ((const Var *) bare)->varlevelsup == 0)
 			ctx.pk_in_group = true;
 		if (IsA(bare, Var) && ((const Var *) bare)->varattno > 0 && ((const Var *) bare)->varlevelsup == 0)
@@ -563,8 +563,8 @@ sift_agg_scope_dim_join_edge(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dr
 			!IsA(ri->clause, OpExpr) || list_length(((const OpExpr *) ri->clause)->args) != 2)
 			return false;
 		op = (const OpExpr *) ri->clause;
-		a = (const Var *) sift_agg_strip_relabel(linitial(op->args));
-		b = (const Var *) sift_agg_strip_relabel(lsecond(op->args));
+		a = (const Var *) sift_strip_relabel(linitial(op->args));
+		b = (const Var *) sift_strip_relabel(lsecond(op->args));
 		if (!IsA(a, Var) || !IsA(b, Var) || a->varlevelsup != 0 || b->varlevelsup != 0 ||
 			!bms_is_empty(a->varnullingrels) || !bms_is_empty(b->varnullingrels))
 			return false;
@@ -610,7 +610,7 @@ sift_agg_scope_dim_join_edge(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dr
 
 				if (em->em_is_const || em->em_is_child)
 					continue;
-				v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
+				v = (const Var *) sift_strip_relabel((Node *) em->em_expr);
 				if (!IsA(v, Var) || v->varlevelsup != 0)
 				{
 					bad = true;

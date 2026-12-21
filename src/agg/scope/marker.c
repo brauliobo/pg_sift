@@ -64,7 +64,7 @@ stays(AggPlan *p, const char *why)
 static Const *
 arg_const(const FuncExpr *f, int i)
 {
-	Node	   *a = sift_agg_strip_relabel(list_nth(f->args, i));
+	Node	   *a = sift_strip_relabel(list_nth(f->args, i));
 
 	return IsA(a, Const) && !((Const *) a)->constisnull ? (Const *) a : NULL;
 }
@@ -73,7 +73,7 @@ arg_const(const FuncExpr *f, int i)
 static int
 fk_col(const AggPlan *p, const FuncExpr *f)
 {
-	const Var  *v = (const Var *) sift_agg_strip_relabel(lthird(f->args));
+	const Var  *v = (const Var *) sift_strip_relabel(lthird(f->args));
 
 	if (!IsA(v, Var) || v->varno != p->rel->relid || v->varlevelsup != 0)
 		return 0;

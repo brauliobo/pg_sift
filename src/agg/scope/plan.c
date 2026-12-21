@@ -54,7 +54,7 @@
 static void scope_refuse(const char *why, bool of_shape);
 
 static bool is_int(Oid typid) { return typid == INT2OID || typid == INT4OID || typid == INT8OID; }
-static bool member_var(const ScopePlan *p, const Node *n) { const Node *bare = sift_agg_strip_relabel((Node *) n); return bare != NULL && IsA(bare, Var) && sift_agg_scope_index_col(p, (const Var *) bare) == p->layout.member_col; }
+static bool member_var(const ScopePlan *p, const Node *n) { const Node *bare = sift_strip_relabel((Node *) n); return bare != NULL && IsA(bare, Var) && sift_agg_scope_index_col(p, (const Var *) bare) == p->layout.member_col; }
 
 /* The columns of the tuple the node leaves are those of its scan tlist, in the order the statement names them */
 static void

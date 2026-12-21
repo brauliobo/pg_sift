@@ -31,6 +31,7 @@
 #include "core/float4.h"
 #include "core/store/ops.h"
 #include "core/store/table_qual.h"
+#include "core/int_key.h"
 
 bool
 sift_hybrid_type_usable(Oid typid)
@@ -208,12 +209,6 @@ commuted(OpExpr *op)
 	return q;
 }
 
-static bool
-int_type(Oid typid)
-{
-	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
-}
-
 /* col <> rhs where col = rhs is a comparison of the store, for a constant its leaf holds as the column does (the same type, an integer of another width, a varchar for a text) */
 static bool
 ne_exact(IndexOptInfo *ix, Relation index, int col, OpExpr *op, const SiftColDef *def, Node *r)
@@ -223,7 +218,7 @@ ne_exact(IndexOptInfo *ix, Relation index, int col, OpExpr *op, const SiftColDef
 				rtype = exprType(r);
 
 	return OidIsValid(negator) && opfamily_strategy(negator, ix->opfamily[col]) == BTEqualStrategyNumber && sift_hybrid_type_usable(ltype) && sift_hybrid_type_usable(rtype) &&
-		(ltype == rtype || (int_type(ltype) && int_type(rtype)) || (is_text(ltype) && is_text(rtype))) && std_exact(index, def, ltype, op->inputcollid, BTEqualStrategyNumber, r, false);
+		(ltype == rtype || (sift_oid_is_int(ltype) && sift_oid_is_int(rtype)) || (is_text(ltype) && is_text(rtype))) && std_exact(index, def, ltype, op->inputcollid, BTEqualStrategyNumber, r, false);
 }
 
 static bool

@@ -123,7 +123,7 @@ sift_agg_scope_period_rel_rows(PlannerInfo *root, const RelOptInfo *rel)
 		ncols = list_length(linitial(vrte->values_lists));
 		foreach_node(TargetEntry, te, q->targetList)
 		{
-			const Node *e = sift_agg_strip_relabel((Node *) te->expr);
+			const Node *e = sift_strip_relabel((Node *) te->expr);
 
 			if (te->resjunk || te->resno != expected++)
 				return NIL;
@@ -141,7 +141,7 @@ sift_agg_scope_period_rel_rows(PlannerInfo *root, const RelOptInfo *rel)
 
 			foreach_node(TargetEntry, te, q->targetList)
 			{
-				const Node *e = sift_agg_strip_relabel((Node *) te->expr);
+				const Node *e = sift_strip_relabel((Node *) te->expr);
 
 				out_row = lappend(out_row, IsA(e, Const) ? (Node *) e :
 								  list_nth(vrow, ((const Var *) e)->varattno - 1));

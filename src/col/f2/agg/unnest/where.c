@@ -28,18 +28,10 @@
 #include "core/limits.h"
 #include "core/steps.h"
 
-static const Node *
-strip_relabel(const Node *n)
-{
-	while (n != NULL && IsA(n, RelabelType))
-		n = (const Node *) ((const RelabelType *) n)->arg;
-	return n;
-}
-
 static bool
 eval_where_rhs(EState *estate, const Node *rhs, Oid *typid_out, Datum *val_out, bool *isnull_out)
 {
-	rhs = strip_relabel(rhs);
+	rhs = sift_strip_relabel_const(rhs);
 	if (rhs == NULL)
 		return false;
 	if (IsA(rhs, Const))
@@ -141,7 +133,7 @@ where_key(Relation host, const SiftF2Store *store, EState *estate, const Node *q
 
 		if (nt->argisrow)
 			return false;
-		att = where_var_attno(host, store, strip_relabel((const Node *) nt->arg), bq_vars);
+		att = where_var_attno(host, store, sift_strip_relabel_const((const Node *) nt->arg), bq_vars);
 		if (att == 0)
 			return false;
 		*k = (ScanKeyData) {.sk_attno = att,
@@ -155,7 +147,7 @@ where_key(Relation host, const SiftF2Store *store, EState *estate, const Node *q
 		if (!sa->useOr || list_length(sa->args) != 2)
 			return false;
 		opno = sa->opno;
-		arg = strip_relabel((const Node *) linitial(sa->args));
+		arg = sift_strip_relabel_const((const Node *) linitial(sa->args));
 		rhs = (const Node *) lsecond(sa->args);
 	}
 	else
@@ -165,15 +157,15 @@ where_key(Relation host, const SiftF2Store *store, EState *estate, const Node *q
 		if (list_length(op->args) != 2)
 			return false;
 		opno = op->opno;
-		arg = strip_relabel((const Node *) linitial(op->args));
+		arg = sift_strip_relabel_const((const Node *) linitial(op->args));
 		rhs = (const Node *) lsecond(op->args);
-		if (where_var_attno(host, store, arg, bq_vars) == 0 && where_var_attno(host, store, strip_relabel(rhs), bq_vars) != 0)
+		if (where_var_attno(host, store, arg, bq_vars) == 0 && where_var_attno(host, store, sift_strip_relabel_const(rhs), bq_vars) != 0)
 		{
 			opno = get_commutator(opno);
 			if (!OidIsValid(opno))
 				return false;
 			rhs = (const Node *) linitial(op->args);
-			arg = strip_relabel((const Node *) lsecond(op->args));
+			arg = sift_strip_relabel_const((const Node *) lsecond(op->args));
 		}
 	}
 	att = where_var_attno(host, store, arg, bq_vars);
@@ -251,7 +243,7 @@ static bool
 flatten_bool_args(const Node *n, BoolExprType op, List **out, int limit)
 {
 	check_stack_depth();
-	n = strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n != NULL && IsA(n, BoolExpr) && ((const BoolExpr *) n)->boolop == op)
 	{
 		const BoolExpr *be = (const BoolExpr *) n;
@@ -309,7 +301,7 @@ or_arm_collect(Relation host, const SiftF2Store *store, EState *estate, const No
 	{
 		ScanKeyData k;
 		OrAttr	   *slot;
-		const Node *tn = strip_relabel(t);
+		const Node *tn = sift_strip_relabel_const(t);
 
 		SIFT_WALK_STEP(term_w);
 		if (tn == NULL)

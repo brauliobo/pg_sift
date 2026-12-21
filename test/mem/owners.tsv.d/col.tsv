@@ -2251,9 +2251,8 @@ col/f2/cube/route.c	allocate loop*14	write_route_body
 col/f2/cube/route.c	allocate*2 loop	sift_scope_member_pairmap
 col/f2/cube/route.c	allocate*2 loop*3	view_expand
 col/f2/cube/route.c	callback	route_close route_key route_member route_ordinal route_write_flat
-col/f2/cube/route.c	loop	pair_keys sift_ent_route_view_homes
+col/f2/cube/route.c	loop	sift_ent_route_view_homes
 col/f2/cube/route.c	loop*2	sift_ent_route_lookup sift_homes_fit
-col/f2/cube/route.c	loop*7	sift_ent_route_write_pairs
 col/f2/cube/route_parts.c	allocate loop*2	u64set_grow_ht
 col/f2/cube/route_parts.c	allocate*2 loop	u64set_add
 col/f2/cube/route_parts.c	allocate*2 loop*2	route_cur_next

@@ -154,8 +154,8 @@ static Query *
 keys_query(const Query *q, const Invert *iv)
 {
 	OpExpr	   *eq = copyObject(iv->eq);
-	Var		   *l = (Var *) strip_relabel(linitial(eq->args)),
-			   *r = (Var *) strip_relabel(lsecond(eq->args));
+	Var		   *l = (Var *) sift_strip_relabel(linitial(eq->args)),
+			   *r = (Var *) sift_strip_relabel(lsecond(eq->args));
 	Query	   *parents,
 			   *keys;
 

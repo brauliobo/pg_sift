@@ -13,6 +13,7 @@
 #include "agg/par/run_int.h"
 #include "agg/qual/bqual.h"
 #include "agg/vexpr.h"
+#include "core/int_key.h"
 
 /* the operator with its operands swapped: a constant on the left */
 static SiftCmpOp
@@ -27,12 +28,6 @@ unrelabel(Node *n)
 	while (n != NULL && IsA(n, RelabelType))
 		n = (Node *) ((RelabelType *) n)->arg;
 	return n;
-}
-
-static bool
-is_int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
 }
 
 static bool
@@ -59,7 +54,7 @@ int_of(const Const *c)
 static bool
 int_qual(const Var *v, const Const *c, SiftCmpOp op, ParQual *q)
 {
-	if (!(is_int_type(v->vartype) ? is_int_type(c->consttype) : is_time_type(v->vartype) && c->consttype == v->vartype))
+	if (!(sift_oid_is_int(v->vartype) ? sift_oid_is_int(c->consttype) : is_time_type(v->vartype) && c->consttype == v->vartype))
 		return false;
 	q->kind = PQK_INT;
 	q->op = op;
@@ -93,7 +88,7 @@ int_clause(Node *clause, const int *first, ParShape *sh, ParQual *q)
 	if (l == NULL || r == NULL || !IsA(l, Var) || !IsA(r, Const) || ((const Var *) l)->varno != SIFT_AGG_BQ_RELID ||
 		((const Var *) l)->varattno <= 0 || ((const Var *) l)->varattno >= SIFT_AGG_IXPR_VATT || ((const Const *) r)->constisnull)
 		return false;
-	if (!(is_int_type(((const Var *) l)->vartype) || is_time_type(((const Var *) l)->vartype)) || !sift_agg_cmp_op_of(name, &cmp) ||
+	if (!(sift_oid_is_int(((const Var *) l)->vartype) || is_time_type(((const Var *) l)->vartype)) || !sift_agg_cmp_op_of(name, &cmp) ||
 		!int_qual((const Var *) l, (const Const *) r, swapped ? commuted(cmp) : cmp, q))
 		return false;
 	q->at = par_add_leaf(sh, first != NULL ? first[((const Var *) l)->varattno] : 0, false);

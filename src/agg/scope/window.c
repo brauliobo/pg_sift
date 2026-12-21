@@ -59,7 +59,7 @@ const_interval_val(const Node *n, bool neg, Interval *iv_out)
 	const Const *c;
 	const Interval *iv;
 
-	n = sift_agg_strip_relabel((Node *) n);
+	n = sift_strip_relabel((Node *) n);
 	if (n == NULL || !IsA(n, Const))
 		return false;
 	c = (const Const *) n;
@@ -99,14 +99,14 @@ sift_agg_strip_period_interval(const Node *e, const ScopePlan *p, Interval *iv_o
 	if (neg_out != NULL)
 		*neg_out = false;
 	*shifted = false;
-	e = sift_agg_strip_relabel((Node *) e);
+	e = sift_strip_relabel((Node *) e);
 	if (e == NULL)
 		return NULL;
 	if (IsA(e, FuncExpr) && list_length(((const FuncExpr *) e)->args) == 1 &&
 		(((const FuncExpr *) e)->funcid == F_DATE_TIMESTAMP || ((const FuncExpr *) e)->funcid == F_DATE_TIMESTAMPTZ))
 	{
 		outer_cast = (const FuncExpr *) e;
-		e = sift_agg_strip_relabel(linitial(outer_cast->args));
+		e = sift_strip_relabel(linitial(outer_cast->args));
 	}
 	if (e == NULL || !IsA(e, OpExpr) || list_length(((const OpExpr *) e)->args) != 2)
 		return orig;
@@ -144,11 +144,11 @@ sift_agg_strip_period_interval(const Node *e, const ScopePlan *p, Interval *iv_o
 	{
 		*iv_out = iv;
 		*shifted = true;
-		return sift_agg_strip_relabel((Node *) arg);
+		return sift_strip_relabel((Node *) arg);
 	}
 	if (iv_var_out != NULL)
 	{
-		const Node *ivn = sift_agg_strip_relabel((Node *) iv_node);
+		const Node *ivn = sift_strip_relabel((Node *) iv_node);
 
 		if (ivn != NULL && IsA(ivn, Var))
 		{
@@ -161,7 +161,7 @@ sift_agg_strip_period_interval(const Node *e, const ScopePlan *p, Interval *iv_o
 				if (neg_out != NULL)
 					*neg_out = neg;
 				*shifted = true;
-				return sift_agg_strip_relabel((Node *) arg);
+				return sift_strip_relabel((Node *) arg);
 			}
 		}
 	}
@@ -171,7 +171,7 @@ sift_agg_strip_period_interval(const Node *e, const ScopePlan *p, Interval *iv_o
 ScopeTimeGrain
 sift_agg_scope_expr_grain(const Node *e)
 {
-	const Node *inner = sift_agg_strip_relabel((Node *) e);
+	const Node *inner = sift_strip_relabel((Node *) e);
 	ScopeTimeGrain grain = SCOPE_GRAIN_MONTH;
 	Interval	iv;
 	const Var  *iv_var = NULL;
@@ -186,7 +186,7 @@ sift_agg_scope_expr_grain(const Node *e)
 		inner = sift_agg_strip_zero_interval(inner);
 	if (IsA(inner, FuncExpr) && list_length(((const FuncExpr *) inner)->args) == 1 &&
 		(((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMP || ((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMPTZ))
-		inner = sift_agg_strip_relabel(linitial(((const FuncExpr *) inner)->args));
+		inner = sift_strip_relabel(linitial(((const FuncExpr *) inner)->args));
 	if (IsA(inner, FuncExpr) && list_length(((const FuncExpr *) inner)->args) >= 2)
 		(void) parse_grain(linitial(((const FuncExpr *) inner)->args), &grain);
 	return grain;
@@ -292,7 +292,7 @@ unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io, No
 	nargs = list_length(fe->args);
 	if (nargs == 1)
 	{
-		arg = sift_agg_strip_relabel(linitial(fe->args));
+		arg = sift_strip_relabel(linitial(fe->args));
 		if (!IsA(arg, Var) || sift_agg_scope_index_col(p, (const Var *) arg) != p->layout.time_col)
 			return false;
 		/* date::timestamp -> direct comparison against the date column */
@@ -349,7 +349,7 @@ unwrap_time_expr(const ScopePlan *p, Node **l_io, Node **r_io, int *strat_io, No
 			return false;
 		if (!parse_grain(linitial(fe->args), &grain))
 			return false;
-		arg = sift_agg_strip_relabel(lsecond(fe->args));
+		arg = sift_strip_relabel(lsecond(fe->args));
 		if (!IsA(arg, Var) || sift_agg_scope_index_col(p, (const Var *) arg) != p->layout.time_col)
 			return false;
 		if (nargs == 2)
@@ -418,9 +418,9 @@ expr_has_time_var(const ScopePlan *p, const Node *n)
 		int			nargs = list_length(fe->args);
 
 		if (nargs == 1)
-			return expr_has_time_var(p, sift_agg_strip_relabel(linitial(fe->args)));
+			return expr_has_time_var(p, sift_strip_relabel(linitial(fe->args)));
 		if (nargs == 2 || nargs == 3)
-			return expr_has_time_var(p, sift_agg_strip_relabel(lsecond(fe->args)));
+			return expr_has_time_var(p, sift_strip_relabel(lsecond(fe->args)));
 	}
 	return false;
 }
@@ -553,8 +553,8 @@ compile_range_qual(ScopePlan *p, const OpExpr *op, Node *l, Node *r)
 bool
 sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
 {
-	Node	   *l = list_length(op->args) == 2 ? sift_agg_strip_relabel(linitial(op->args)) : NULL;
-	Node	   *r = l ? sift_agg_strip_relabel(lsecond(op->args)) : NULL;
+	Node	   *l = list_length(op->args) == 2 ? sift_strip_relabel(linitial(op->args)) : NULL;
+	Node	   *r = l ? sift_strip_relabel(lsecond(op->args)) : NULL;
 	Node	   *hi_r = NULL;
 	Oid			opno = op->opno;
 	int			strat,

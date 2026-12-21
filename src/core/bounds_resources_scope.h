@@ -283,7 +283,6 @@
 	X(scope_pair_probe_route_key_visits, scope_pair_probe, count, observed, sum, visit, "route_key.visits", NULL, "report", "col/f2/cube/route.c@route_key", "") \
 	X(scope_pair_probe_route_member_visits, scope_pair_probe, count, observed, sum, visit, "route_member.visits", NULL, "report", "col/f2/cube/route.c@route_member", "") \
 	X(scope_pair_probe_route_ordinal_visits, scope_pair_probe, count, observed, sum, visit, "route_ordinal.visits", NULL, "report", "col/f2/cube/route.c@route_ordinal", "") \
-	X(scope_pair_probe_ent_route_write_pairs_visits, scope_pair_probe, count, observed, sum, visit, "ent_route_write_pairs.visits", NULL, "report", "col/f2/cube/route.c@sift_ent_route_write_pairs", "") \
 	X(scope_pair_probe_scope_member_pairmap_visits, scope_pair_probe, count, observed, sum, visit, "scope_member_pairmap.visits", NULL, "report", "col/f2/cube/route.c@sift_scope_member_pairmap", "") \
 	X(scope_pair_probe_close_pages_visits, scope_pair_probe, count, observed, sum, visit, "close_pages.visits", NULL, "report", "col/f2/scope/probe.c@close_pages", "") \
 	X(scope_pair_probe_drop_files_visits, scope_pair_probe, count, observed, sum, visit, "drop_files.visits", NULL, "report", "col/f2/scope/probe.c@drop_files", "") \

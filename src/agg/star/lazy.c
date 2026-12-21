@@ -44,14 +44,6 @@
 #define LAZY_MIN_TUPLES 1000.0
 #define LAZY_MIN_PAGES 16
 
-static const Node *
-strip_relabel(const Node *n)
-{
-	while (n != NULL && IsA(n, RelabelType))
-		n = (const Node *) ((const RelabelType *) n)->arg;
-	return n;
-}
-
 static PlanState *
 single_child(PlanState *ps)
 {
@@ -66,7 +58,7 @@ trace_var(PlanState *ps, PlanState *stop, AttrNumber resno)
 	for (;;)
 	{
 		const TargetEntry *te = get_tle_by_resno(ps->plan->targetlist, resno);
-		const Node *e = te != NULL ? strip_relabel((const Node *) te->expr) : NULL;
+		const Node *e = te != NULL ? sift_strip_relabel_const((const Node *) te->expr) : NULL;
 		const Var  *v;
 
 		if (e == NULL || !IsA(e, Var))
@@ -102,7 +94,7 @@ lazy_key_type_ok(Oid typid)
 static const NestLoopParam *
 find_nl_param(const NestLoop *loop, const Node *expr)
 {
-	const Param *p = (const Param *) strip_relabel(expr);
+	const Param *p = (const Param *) sift_strip_relabel_const(expr);
 
 	if (loop == NULL || p == NULL || !IsA(p, Param) || p->paramkind != PARAM_EXEC)
 		return NULL;
@@ -411,7 +403,7 @@ init_probed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 		{
 			for (int side = 0; side < 2 && !is_key; side++)
 			{
-				const Var  *v = (const Var *) strip_relabel(list_nth(op->args, side));
+				const Var  *v = (const Var *) sift_strip_relabel_const(list_nth(op->args, side));
 				const NestLoopParam *nlp = find_nl_param((const NestLoop *) join->plan, list_nth(op->args, 1 - side));
 
 				if (nlp == NULL || v == NULL || !IsA(v, Var) || v->varno != scanrelid ||

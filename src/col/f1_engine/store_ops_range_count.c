@@ -21,6 +21,7 @@
 #include "col/source_fold.h"
 #include "col/f1/reader.h"
 #include "col/f1/store_ops.h"
+#include "core/int_key.h"
 
 typedef struct SegCount
 {
@@ -94,17 +95,11 @@ offer(void *arg, const SiftF1ReaderOps *rd, void *src, const SiftSrcUnit *unit)
 	return true;
 }
 
-static bool
-int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
-}
-
 /* The key the leaf keeps for the constant: the integer, the days of a date, the microseconds of a timestamp; false for a type of another class than the column's */
 static bool
 key_of(const Const *k, Oid coltype, int64 *key)
 {
-	if (int_type(coltype) && int_type(k->consttype))
+	if (sift_oid_is_int(coltype) && sift_oid_is_int(k->consttype))
 		*key = k->consttype == INT2OID ? DatumGetInt16(k->constvalue) : k->consttype == INT4OID ? DatumGetInt32(k->constvalue) : DatumGetInt64(k->constvalue);
 	else if (k->consttype != coltype)
 		return false;

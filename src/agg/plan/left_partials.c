@@ -481,7 +481,7 @@ values_unique(const RangeTblEntry *l, const Var *lv, const OpExpr *tie)
 	const Query *s = l->subquery;
 	const RangeTblEntry *vrte = list_length(s->rtable) == 1 ? linitial_node(RangeTblEntry, s->rtable) : NULL;
 	const TargetEntry *te = get_tle_by_resno(s->targetList, lv->varattno);
-	const Var  *v = te != NULL ? (const Var *) strip_relabel((Node *) te->expr) : NULL;
+	const Var  *v = te != NULL ? (const Var *) sift_strip_relabel((Node *) te->expr) : NULL;
 	List	   *seen = NIL;
 	Oid			eqfn;
 
@@ -493,7 +493,7 @@ values_unique(const RangeTblEntry *l, const Var *lv, const OpExpr *tie)
 	eqfn = get_opcode(tie->opno);
 	foreach_ptr(List, row, vrte->values_lists)
 	{
-		const Node *cell = strip_relabel(list_nth(row, v->varattno - 1));
+		const Node *cell = sift_strip_relabel(list_nth(row, v->varattno - 1));
 		const Const *c;
 
 		if (!IsA(cell, Const))

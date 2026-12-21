@@ -135,7 +135,7 @@ const_int_or_bool(const Const *c, int64 *out)
 int
 sift_agg_scope_scalar_dim(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind *kind_out)
 {
-	const Node *bare = sift_agg_strip_relabel((Node *) n);
+	const Node *bare = sift_strip_relabel((Node *) n);
 
 	if (IsA(bare, Var))
 	{
@@ -218,7 +218,7 @@ match_arr_flag_call(const ScopePlan *p, const Node *n, int *dim_out, int *bit_ou
 			return false;
 		if (list_length(args) == 4)
 		{
-			const Node *silent = sift_agg_strip_relabel(lfourth(args));
+			const Node *silent = sift_strip_relabel(lfourth(args));
 
 			vars = jsonpath_vars(lthird(args), &vok);
 			if (!vok || !IsA(silent, Const) || ((const Const *) silent)->constisnull || DatumGetBool(((const Const *) silent)->constvalue))
@@ -233,8 +233,8 @@ match_arr_flag_call(const ScopePlan *p, const Node *n, int *dim_out, int *bit_ou
 	else
 		return false;
 
-	doc = sift_agg_strip_relabel(linitial(args));
-	path_arg = sift_agg_strip_relabel(lsecond(args));
+	doc = sift_strip_relabel(linitial(args));
+	path_arg = sift_strip_relabel(lsecond(args));
 	if (!IsA(doc, Var) || !IsA(path_arg, Const) || ((const Const *) path_arg)->constisnull)
 		return false;
 	col = sift_agg_scope_index_col(p, (const Var *) doc);
@@ -355,8 +355,8 @@ match_key_exists_dim(const ScopePlan *p, const Node *n, int *dim_out)
 	if (get_opcode(op->opno) != F_JSONB_EXISTS || list_length(op->args) != 2 ||
 		p->ops == NULL || p->ops->jsonb == NULL || p->ops->jsonb->key_leaf == NULL)
 		return false;
-	doc = sift_agg_strip_relabel(linitial(op->args));
-	key = sift_agg_strip_relabel(lsecond(op->args));
+	doc = sift_strip_relabel(linitial(op->args));
+	key = sift_strip_relabel(lsecond(op->args));
 	if (!IsA(doc, Var) || !IsA(key, Const) || ((const Const *) key)->constisnull || ((const Const *) key)->consttype != TEXTOID)
 		return false;
 	col = sift_agg_scope_index_col(p, (const Var *) doc);
@@ -377,7 +377,7 @@ match_key_exists_dim(const ScopePlan *p, const Node *n, int *dim_out)
 bool
 sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause_out)
 {
-	const Node *clause = sift_agg_strip_relabel((Node *) filter);
+	const Node *clause = sift_strip_relabel((Node *) filter);
 	SiftScopeLayoutDimKind kind;
 	int			d;
 
@@ -405,7 +405,7 @@ sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause
 	}
 	if (IsA(clause, BoolExpr) && ((const BoolExpr *) clause)->boolop == NOT_EXPR && list_length(((const BoolExpr *) clause)->args) == 1)
 	{
-		const Node *arg = sift_agg_strip_relabel(linitial(((const BoolExpr *) clause)->args));
+		const Node *arg = sift_strip_relabel(linitial(((const BoolExpr *) clause)->args));
 
 		if (IsA(arg, Var) && ((const Var *) arg)->vartype == BOOLOID)
 		{
@@ -434,8 +434,8 @@ sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause
 	if (IsA(clause, OpExpr) && list_length(((const OpExpr *) clause)->args) == 2)
 	{
 		const OpExpr *op = (const OpExpr *) clause;
-		const Node *l = sift_agg_strip_relabel(linitial(op->args));
-		const Node *r = sift_agg_strip_relabel(lsecond(op->args));
+		const Node *l = sift_strip_relabel(linitial(op->args));
+		const Node *r = sift_strip_relabel(lsecond(op->args));
 		const int	st = agg_op_strategy(op->opno, exprType(IsA(l, Const) ? r : l));
 		const uint8 neg = st == AGG_OP_NE;
 
@@ -623,8 +623,8 @@ sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause)
 			return sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_ARR_FLAG_HAS,.ival = INT64_C(1) << bit});
 		if (list_length(op->args) != 2)
 			return false;
-		l = sift_agg_strip_relabel(linitial(op->args));
-		r = sift_agg_strip_relabel(lsecond(op->args));
+		l = sift_strip_relabel(linitial(op->args));
+		r = sift_strip_relabel(lsecond(op->args));
 		st = agg_op_strategy(op->opno, exprType(IsA(l, Const) ? r : l));
 		if (st != BTEqualStrategyNumber && st != AGG_OP_NE)
 			return false;

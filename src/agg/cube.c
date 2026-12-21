@@ -11,12 +11,7 @@
 #include "agg/datum.h"
 #include "agg/expr/pg.h"
 #include "agg/ext.h"
-
-static bool
-int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
-}
+#include "core/int_key.h"
 
 static int64
 const_int(const Const *k)
@@ -53,7 +48,7 @@ linear_of(const Expr *e, SiftAggLinear *lin)
 	char		o;
 	int64		kv;
 
-	if (!IsA(e, OpExpr) || list_length(op->args) != 2 || !int_type(op->opresulttype) || (o = int_op(op->opfuncid)) == '\0')
+	if (!IsA(e, OpExpr) || list_length(op->args) != 2 || !sift_oid_is_int(op->opresulttype) || (o = int_op(op->opfuncid)) == '\0')
 		return false;
 	l = linitial(op->args);
 	r = lsecond(op->args);
@@ -61,7 +56,7 @@ linear_of(const Expr *e, SiftAggLinear *lin)
 	if (!var_left && !(IsA(l, Const) && IsA(r, Var)))
 		return false;
 	k = (const Const *) (var_left ? r : l);
-	if (k->constisnull || !int_type(k->consttype) || !int_type(((const Var *) (var_left ? l : r))->vartype))
+	if (k->constisnull || !sift_oid_is_int(k->consttype) || !sift_oid_is_int(((const Var *) (var_left ? l : r))->vartype))
 		return false;
 	kv = const_int(k);
 	if (o == '-' && var_left && kv == PG_INT64_MIN)
@@ -82,7 +77,7 @@ sift_agg_agg_linear(const SiftAggSpec *spec, const SiftAggCall *a, SiftAggLinear
 	if (d->kind != SVD_PG_EXPR)
 		return false;
 	sift_agg_pgexpr_item(spec, d, &it);
-	return it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR && it.col[0].jleaf == 0 && int_type(it.col[0].typid) && linear_of(it.expr, lin);
+	return it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR && it.col[0].jleaf == 0 && sift_oid_is_int(it.col[0].typid) && linear_of(it.expr, lin);
 }
 
 static __int128

@@ -187,14 +187,6 @@ raw_const_to_term(A_Const *c, const SiftColDef *col, SiftPreaggCondTerm *t)
 	return false;
 }
 
-static const Node *
-strip_relabel(const Node *node)
-{
-	while (node != NULL && IsA(node, RelabelType))
-		node = (const Node *) ((const RelabelType *) node)->arg;
-	return node;
-}
-
 static int
 var_to_phys_leaf(const Node *node, const SiftColSchema *schema,
 				 const int *first, const int16 *phys_map,
@@ -203,7 +195,7 @@ var_to_phys_leaf(const Node *node, const SiftColSchema *schema,
 	const Var  *v;
 	int			fleaf;
 
-	node = strip_relabel(node);
+	node = sift_strip_relabel_const(node);
 	if (node == NULL || !IsA(node, Var))
 		return -1;
 	v = (const Var *) node;
@@ -359,10 +351,10 @@ parse_cond_binop(const Node *node, const CondParseCtx *ctx, SiftPreaggCondPred *
 	if (op == 0 || lhs == NULL || rhs == NULL)
 		return false;
 	if ((leaf = resolve_cond_leaf(lhs, ctx, &sleaf)) >= 0)
-		cnode = ctx->is_raw ? rhs : strip_relabel(rhs);
+		cnode = ctx->is_raw ? rhs : sift_strip_relabel_const(rhs);
 	else if ((leaf = resolve_cond_leaf(rhs, ctx, &sleaf)) >= 0)
 	{
-		cnode = ctx->is_raw ? lhs : strip_relabel(lhs);
+		cnode = ctx->is_raw ? lhs : sift_strip_relabel_const(lhs);
 		op = flip_op(op);
 	}
 	else

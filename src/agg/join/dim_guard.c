@@ -139,14 +139,6 @@ sift_agg_join_guard_paths(PlannerInfo *root, RelOptInfo *out)
 	return list_concat(list_make3(total, startup, part), sorted);
 }
 
-static const Node *
-strip_relabel(const Node *n)
-{
-	while (n != NULL && IsA(n, RelabelType))
-		n = (const Node *) ((const RelabelType *) n)->arg;
-	return n;
-}
-
 static bool
 const_non_null(Node *n)
 {
@@ -260,7 +252,7 @@ values_src_of(PlannerInfo *root, Relids rels, bool need_any_row, ValuesSrc *src)
 static bool
 series_out_non_null(const Node *n)
 {
-	n = strip_relabel(n);
+	n = sift_strip_relabel_const(n);
 	if (n != NULL && (IsA(n, Var) || const_non_null(unconstify(Node *, n))))
 		return true;
 	if (n != NULL && IsA(n, FuncExpr) && list_length(((const FuncExpr *) n)->args) == 1)
@@ -270,7 +262,7 @@ series_out_non_null(const Node *n)
 		if (fid == F_TIMESTAMPTZ_DATE || fid == F_TIMESTAMP_DATE ||
 			fid == F_DATE_TIMESTAMPTZ || fid == F_DATE_TIMESTAMP)
 		{
-			const Node *a = strip_relabel(linitial(((const FuncExpr *) n)->args));
+			const Node *a = sift_strip_relabel_const(linitial(((const FuncExpr *) n)->args));
 
 			return a != NULL && (IsA(a, Var) || const_non_null(unconstify(Node *, a)));
 		}
@@ -312,7 +304,7 @@ sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_ro
 bool
 sift_agg_dim_expr_non_null(PlannerInfo *root, const Node *expr, Relids dim_rels)
 {
-	const Node *s = strip_relabel(expr);
+	const Node *s = sift_strip_relabel_const(expr);
 
 	if (s == NULL)
 		return false;
@@ -557,7 +549,7 @@ split_dim_op_args(PlannerInfo *root, const RestrictInfo *ri, Relids o_rels, cons
 static bool
 bare_dim_var(const Node *n, Relids o_rels)
 {
-	const Node *s = strip_relabel(n);
+	const Node *s = sift_strip_relabel_const(n);
 
 	return s != NULL && IsA(s, Var) && ((const Var *) s)->varlevelsup == 0 && bms_is_member(((const Var *) s)->varno, o_rels);
 }
@@ -732,7 +724,7 @@ quiet_guard_dim(PlannerInfo *root, const SiftAggGuardDim *dims, int nd, int nmai
 				for (int k = 0; keys_var && k < dims[g].nkeys; k++)
 					if (!((dims[g].null_safe >> k) & 1))
 					{
-						const Node *karg = strip_relabel(dims[g].keys[k]);
+						const Node *karg = sift_strip_relabel_const(dims[g].keys[k]);
 
 						keys_var = karg != NULL && IsA(karg, Var);
 					}
@@ -789,9 +781,9 @@ strict_clauses_cover_dim(PlannerInfo *root, const SiftAggGuardDim *gd, const Lis
 		}
 		bms_free(lv);
 		bms_free(rv);
-		dim_arg = strip_relabel(dim_arg);
+		dim_arg = sift_strip_relabel_const(dim_arg);
 		for (int k = 0; k < gd->nkeys; k++)
-			if (!((gd->null_safe >> k) & 1) && gd->keys[k] != NULL && equal(dim_arg, strip_relabel(gd->keys[k])))
+			if (!((gd->null_safe >> k) & 1) && gd->keys[k] != NULL && equal(dim_arg, sift_strip_relabel_const(gd->keys[k])))
 			{
 				covered |= UINT32_C(1) << k;
 				matched = true;

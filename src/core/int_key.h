@@ -4,6 +4,12 @@
 #include "postgres.h"
 #include "catalog/pg_type_d.h"
 
+static inline bool
+sift_oid_is_int(Oid type)
+{
+	return type == INT2OID || type == INT4OID || type == INT8OID;
+}
+
 static inline int64
 sift_int_key(Oid type, Datum value)
 {

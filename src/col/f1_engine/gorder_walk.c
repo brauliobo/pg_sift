@@ -28,6 +28,7 @@
 #include "col/f1_engine/gorder_walk.h"
 #include "core/compat.h"
 #include "core/sift.h"
+#include "core/int_key.h"
 
 /* the entries the walk examines at most: a qual that few rows pass, or an order of dead rows, is read faster from the units */
 #define GORD_SCAN_MIN	4096
@@ -102,15 +103,9 @@ typedef struct TieGroup
 } TieGroup;
 
 static bool
-int_type(Oid typid)
-{
-	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
-}
-
-static bool
 int_key_type(Oid typid)
 {
-	return int_type(typid) || typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID;
+	return sift_oid_is_int(typid) || typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID;
 }
 
 static int64
@@ -180,7 +175,7 @@ cmp_clause(const Node *n, Index relid, AttrNumber *att, int64 *val)
 	v = swap ? lsecond(op->args) : linitial(op->args);
 	c = swap ? linitial(op->args) : lsecond(op->args);
 	if (!IsA(v, Var) || !IsA(c, Const) || v->varno != (int) relid || v->varlevelsup != 0 || c->constisnull || !int_key_type(v->vartype) ||
-		!(c->consttype == v->vartype || (int_type(c->consttype) && int_type(v->vartype))))
+		!(c->consttype == v->vartype || (sift_oid_is_int(c->consttype) && sift_oid_is_int(v->vartype))))
 		return 0;
 	strat = btree_strategy(op->opno, v->vartype);
 	*att = v->varattno;

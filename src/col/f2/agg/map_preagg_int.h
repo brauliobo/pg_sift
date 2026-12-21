@@ -202,7 +202,6 @@ struct SiftAggMapPreagg
 	uint64		dims;			/* bit c: element column c is a dimension the statement reads */
 	uint64		fonly;			/* bit c: element column c is read by FILTER clauses alone (sift_agg_elem_filter_only) */
 	SiftAggElemEval *eev;
-	bool		own_eev;
 	SiftAggElemEval *mapped_eev;
 	uint64		mapped_eev_cols;
 	SiftTwoExtPlan *list_ext;

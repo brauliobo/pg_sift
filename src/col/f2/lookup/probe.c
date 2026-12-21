@@ -475,23 +475,15 @@ sift_derived_scan_lookup(SiftDerivedListCache *c)
 	return arg.ok;
 }
 
-static Node *
-strip_relabel(Node *n)
-{
-	while (n && IsA(n, RelabelType))
-		n = (Node *) ((RelabelType *) n)->arg;
-	return n;
-}
-
 static bool
 index_col_matches(Node *arg, AttrNumber att, Node *expr)
 {
-	Node	   *a = strip_relabel(arg);
+	Node	   *a = sift_strip_relabel(arg);
 
 	if (att > 0)
 		return a && IsA(a, Var) && ((const Var *) a)->varno == 1 &&
 			((const Var *) a)->varlevelsup == 0 && ((const Var *) a)->varattno == att;
-	return expr != NULL && (equal(arg, expr) || equal(a, strip_relabel(expr)));
+	return expr != NULL && (equal(arg, expr) || equal(a, sift_strip_relabel(expr)));
 }
 
 static bool

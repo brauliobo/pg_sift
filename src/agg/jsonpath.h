@@ -8,6 +8,7 @@
 
 #include "nodes/nodes.h"
 #include "nodes/pg_list.h"
+#include "core/compat.h"
 #include "utils/jsonb.h"
 #include "utils/jsonpath.h"
 #include "utils/numeric.h"
@@ -28,14 +29,6 @@ extern int	jsonpath_cmp_op(JsonPathItemType t);
 extern bool jsonpath_lit(JsonPathItem *v, const Jsonb *vars, Lit *lit);
 extern char *jsonpath_key(JsonPathItem *v);
 extern const Jsonb *jsonpath_vars(Node *vars, bool *ok);
-
-static inline Node *
-strip_relabel(Node *n)
-{
-	while (n && IsA(n, RelabelType))
-		n = (Node *) ((RelabelType *) n)->arg;
-	return n;
-}
 
 static inline List *
 func_args(Node *n)

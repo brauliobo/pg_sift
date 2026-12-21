@@ -146,10 +146,10 @@ sift_agg_key_equality(Node *c, Var **in, Var **out)
 		return false;
 	l = linitial(op->args);
 	r = lsecond(op->args);
-	if (!IsA(strip_relabel(l), Var) || !IsA(strip_relabel(r), Var))
+	if (!IsA(sift_strip_relabel(l), Var) || !IsA(sift_strip_relabel(r), Var))
 		return false;
-	lv = (Var *) strip_relabel(l);
-	rv = (Var *) strip_relabel(r);
+	lv = (Var *) sift_strip_relabel(l);
+	rv = (Var *) sift_strip_relabel(r);
 	*in = lv->varlevelsup == 0 ? lv : rv;
 	*out = lv->varlevelsup == 0 ? rv : lv;
 	if ((*in)->varlevelsup != 0 || (*in)->varno != 1 || (*in)->varattno <= 0 || (*out)->varlevelsup != 1 || (*out)->varattno <= 0 ||
@@ -485,7 +485,7 @@ group_by_ties(Query *g, RangeTblEntry *rte, Index rti, List *eqs, List *rest, bo
 		Expr	   *v;
 
 		sift_agg_key_equality((Node *) eq, &in, &out);
-		inner_left = strip_relabel(linitial(eq->args)) == (Node *) in;
+		inner_left = sift_strip_relabel(linitial(eq->args)) == (Node *) in;
 		inner = list_nth(eq->args, !inner_left);
 		outer = copyObject((Node *) list_nth(eq->args, inner_left));
 		IncrementVarSublevelsUp(outer, -1, 1);

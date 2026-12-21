@@ -345,14 +345,13 @@ sift_agg_scope_input_layout(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScop
 	int			n_lookup_nulls = 0;
 
 	memset(out, 0, sizeof(*out));
-	out->ps_fallback = p++;
+	p++;
 	out->ps_dim_joins = (SiftScopeSlice) {p, sp->ndim_joins};
 	p += sp->ndim_joins;
 	out->ps_key_rel = sp->key_rel ? p++ : -1;
 	out->ps_member_rel = sp->has_member_rel ? p++ : -1;
 	out->ps_lookups = (SiftScopeSlice) {p, sp->nlookups};
 	p += sp->nlookups;
-	out->n_ps = p;
 	if (n_ps >= 0)
 		SIFT_INVARIANT(p == n_ps, "scope custom_ps count %d does not match layout %d", n_ps, p);
 
@@ -634,7 +633,7 @@ pathkey_is_month_asc(const ScopePlan *p, const PathKey *pk)
 		pk->pk_opfamily != sift_default_btree_opfamily(p->spec.month_type))
 		return false;
 	foreach_node(EquivalenceMember, em, pk->pk_eclass->ec_members)
-		if (equal(sift_agg_strip_relabel((Node *) em->em_expr), sift_agg_strip_relabel((Node *) p->month_expr)))
+		if (equal(sift_strip_relabel((Node *) em->em_expr), sift_strip_relabel((Node *) p->month_expr)))
 			return true;
 	return false;
 }

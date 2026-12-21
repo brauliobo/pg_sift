@@ -382,7 +382,7 @@ path_test(const JsonPath *jp, const Jsonb *vars, PathTest *t)
 static bool
 const_true(const Node *n)
 {
-	n = strip_relabel(unconstify(Node *, n));
+	n = sift_strip_relabel(unconstify(Node *, n));
 	return IsA(n, Const) && !((const Const *) n)->constisnull && DatumGetBool(((const Const *) n)->constvalue);
 }
 
