@@ -6,23 +6,17 @@
 -- granules from preagg_month with exact parity vs sift off.
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET client_min_messages = warning;
-SET
 SET jit = off;
-SET
 SET max_parallel_workers_per_gather = 0;
-SET
 SET max_parallel_maintenance_workers = 0;
-SET
 CREATE TABLE ents (
     id int PRIMARY KEY,
     grp_contig boolean NOT NULL,
     grp_scatter boolean NOT NULL
 );
-CREATE TABLE
 INSERT INTO ents
 SELECT g, (g <= 20), (g % 10 = 1)
 FROM generate_series(1, 200) g;
-INSERT 0 200
 CREATE TABLE facts (
     id bigint PRIMARY KEY,
     entity_id int NOT NULL,
@@ -31,7 +25,6 @@ CREATE TABLE facts (
     deleted_at timestamptz,
     doc jsonb NOT NULL
 );
-CREATE TABLE
 INSERT INTO facts (id, entity_id, src_id, ts, deleted_at, doc)
 SELECT
     g,
@@ -48,23 +41,19 @@ SELECT
         'k6', (((g + 1) % 10) + 1)::float8
     )
 FROM generate_series(1, 48000) g;
-INSERT 0 48000
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, src_id, ts, deleted_at, doc)
 WITH (
     key_order = 'entity_id, ts',
     paths = 'doc.* float8',
     preagg = 'off'
 );
-CREATE INDEX
 CREATE INDEX preagg_month ON facts USING sift_preagg (entity_id, date_trunc('month'::text, ts::timestamp without time zone), src_id)
 WITH (
     base = facts_col, unnest = 'doc.*',
     measures = 'avg(value), count(distinct id), count(distinct entity_id), buckets(value, 6.0, 8.0), per_fact',
     granularity = granule
 ) WHERE deleted_at IS NULL;
-CREATE INDEX
 ANALYZE ents, facts;
-ANALYZE
 CREATE FUNCTION pg_temp.explain_lines(stmt text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 DECLARE r text;
 BEGIN
@@ -73,7 +62,6 @@ BEGIN
     END LOOP;
 END;
 $$;
-CREATE FUNCTION
 CREATE FUNCTION pg_temp.check_preopen(label text, filter_col text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
     q text;
@@ -157,4 +145,3 @@ SELECT pg_temp.check_preopen('scattered_20_ents', 'grp_scatter');
 
 DROP TABLE facts, ents CASCADE;
 DROP EXTENSION IF EXISTS pg_sift;
-
