@@ -899,11 +899,25 @@ sift_agg_map_note_miss(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 	const char *why = miss_reason != NULL ? miss_reason : (o->patch != NULL ? "col_delta_patch" : "no_matching_cube");
 	bool		fixable = miss_reason != NULL ? miss_fixable : (o->patch == NULL);
 
+	if (miss_reason == NULL && m->stored == NIL && m->lazy_stored == NIL &&
+		m->spec->derived_list_veto != NIL)
+	{
+		foreach_node(List, entry, m->spec->derived_list_veto)
+		{
+			const char *vr = strVal(lsecond(entry));
+
+			if (vr != NULL && strcmp(vr, "cube_cost_exceeds_raw") == 0)
+			{
+				why = vr;
+				break;
+			}
+		}
+	}
 	sift_preagg_note_miss(&m->misses, o->rel, why, fixable);
 	if (m->stored != NIL || m->lazy_stored != NIL || OidIsValid(m->spec->derived_preagg))
-	{
 		m->u->stats->coverage.residual++;
-		if (m->u->stats->coverage.reason[0] == '\0')
-			strlcpy(m->u->stats->coverage.reason, why, sizeof(m->u->stats->coverage.reason));
-	}
+	if ((m->stored != NIL || m->lazy_stored != NIL || OidIsValid(m->spec->derived_preagg) ||
+		 strcmp(why, "cube_cost_exceeds_raw") == 0) &&
+		m->u->stats->coverage.reason[0] == '\0')
+		strlcpy(m->u->stats->coverage.reason, why, sizeof(m->u->stats->coverage.reason));
 }

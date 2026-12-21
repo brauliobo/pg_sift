@@ -886,22 +886,18 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 		const double linked_ratio = rows > 0.0 ? Min(rows, (double) facts->linked_rows) / rows : 0.0;
 		const double cov_frac = (map_cov.dim_direct && map_cov.cal_aligned) ? linked_ratio : 0.0;
 
-		if (!can_prune)
-			scale_cube_stats(facts, definition, selectivity, false, w.scaled);
-		else
-			scale_cube_stats(facts, definition, prune_share, true, w.scaled);
+		scale_cube_stats(facts, definition, prune_share, can_prune, w.scaled);
 		if (map_has_lookup_dim(spec))
 		{
-			const double gran_share = (spec->key_share > 0.0 && spec->key_share < 1.0) ? spec->key_share : 1.0;
-			const double row_share = can_prune ? 1.0 : gran_share;
+			/* rows already reflects key_share and range pruning from the base scan */
 			const double kept_cells = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].cell_count * (can_prune ? prune_share : gran_share)
-				: (double) w.scaled[matched_cube].est_cells * row_share;
+				? (double) facts->family_meta.cube[matched_cube].cell_count * prune_share
+				: (double) w.scaled[matched_cube].est_cells;
 			const double summary_bytes = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].stream_bytes * (can_prune ? prune_share : gran_share)
-				: (double) w.scaled[matched_cube].bytes * row_share;
+				? (double) facts->family_meta.cube[matched_cube].stream_bytes * prune_share
+				: (double) w.scaled[matched_cube].bytes;
 			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
-			const uint64 est_rows = (uint64) Max(rows * row_share, 1.0);
+			const uint64 est_rows = (uint64) Max(rows, 1.0);
 			const double match_frac = selectivity;
 			bool		has_dist = false;
 			SiftMapPreaggWorkEst est;
@@ -923,7 +919,7 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 				return w.cost;
 			}
 		}
-		price_matched_cube(index, facts, definition, w.scaled, spec, groups, rows, selectivity, can_prune, false, matched_cube, 0.0, &w.cand, &w.cost);
+		price_matched_cube(index, facts, definition, w.scaled, spec, groups, rows, selectivity, false, false, matched_cube, 0.0, &w.cand, &w.cost);
 		w.cost.coverage = w.cand.coverage = cov_frac;
 	}
 	return w.cost;
