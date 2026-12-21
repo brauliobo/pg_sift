@@ -452,6 +452,8 @@ void sift_horizon_read_guard(void) { pgshim_unreached("sift_horizon_read_guard")
 void sift_horizon_read_unguard(void) { pgshim_unreached("sift_horizon_read_unguard"); }
 bool sift_is_agg_scan(const CustomScan *cs) { pgshim_unreached("sift_is_agg_scan"); }
 void sift_maint_rel_obs_note_trigger(Oid db, Oid rel, SiftDerivedTrigger trigger) { pgshim_unreached("sift_maint_rel_obs_note_trigger"); }
+void sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel) { pgshim_unreached("sift_maint_rel_purge"); }
+SiftMaintShmem *sift_maint_table(void) { pgshim_unreached("sift_maint_table"); }
 void sift_preagg_request_lookup(void) { pgshim_unreached("sift_preagg_request_lookup"); }
 void sift_run_in_subxact(void) { pgshim_unreached("sift_run_in_subxact"); }
 void sift_struct_read_active(void) { pgshim_unreached("sift_struct_read_active"); }
