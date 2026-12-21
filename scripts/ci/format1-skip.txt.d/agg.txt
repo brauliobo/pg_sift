@@ -181,4 +181,5 @@ installcheck-agg/preagg/map_budget_scattered_keys
 installcheck-agg/two/level_single_star_build
 installcheck-agg/star/multipass_dim_keeps_scope_route
 installcheck-agg/scope/cte_map_cost_decline
+installcheck-agg/preagg/map_cost_narrow_window_uses_cube
 installcheck-agg/two/arm4_rollup_and_subset_cache
