@@ -793,8 +793,6 @@ prepare_and_match_candidate(Relation heap, Relation index, Relation base, const 
 
 		if (!ok)
 		{
-			if (is_map && sift_preagg_plan_is_month_only(definition))
-				w->cost.shape_veto = true;
 			sift_agg_arm_candidate_refused("sift_preagg", &w->cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
 			return NULL;
 		}
