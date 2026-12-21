@@ -222,40 +222,40 @@ SELECT 'unref_entity_edits',
        pg_temp.except_all_parity(:'parity_q') AS parity,
        pg_temp.stored_granules(:'parity_q') = 24 AS all_stored;
 
--- 4. Referenced mapping UPDATE (1 key in granule 0 of part 1): rescans ONLY 1 granule (128 rows), 23 parts untouched
+-- 4. Referenced mapping UPDATE (1 key in granule 0 of part 1): raw-cube remap rescans 0 base rows, 23 parts untouched
 TRUNCATE pa_parts_before;
 INSERT INTO pa_parts_before SELECT part_gen FROM sift.parts('ld_facts_pa');
 UPDATE ld_lmap SET mapped_sub = 'ms1_v2' WHERE id = 1;
 SELECT sift.stats_reset() \g /dev/null
 SELECT sift.maintain('ld_facts_pa') \g /dev/null
 SELECT 'ref_lmap_update',
-       (SELECT value = 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
+       (SELECT value = 0 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS zero_rescan,
        (SELECT count(*) = 1 FROM (SELECT part_gen FROM sift.parts('ld_facts_pa') EXCEPT SELECT part_gen FROM pa_parts_before) d) AS one_part_rewritten,
        (SELECT count(*) = 23 FROM (SELECT part_gen FROM sift.parts('ld_facts_pa') INTERSECT SELECT part_gen FROM pa_parts_before) k) AS rest_kept,
        pg_temp.except_all_parity(:'parity_q') AS parity,
        pg_temp.stored_granules(:'parity_q') = 24 AS all_stored;
 
--- 5. Referenced mapping INSERT filling a previously-missing probe key in granule 0: rescans ONLY 1 granule
+-- 5. Referenced mapping INSERT filling a previously-missing probe key in granule 0: raw-cube remap rescans 0 base rows
 TRUNCATE pa_parts_before;
 INSERT INTO pa_parts_before SELECT part_gen FROM sift.parts('ld_facts_pa');
 INSERT INTO ld_lmap VALUES (1001, 't1', 'c_miss_1', 's0', 'mc_miss_1', 'ms_miss_1', '{}');
 SELECT sift.stats_reset() \g /dev/null
 SELECT sift.maintain('ld_facts_pa') \g /dev/null
 SELECT 'ref_lmap_insert_miss',
-       (SELECT value = 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
+       (SELECT value = 0 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS zero_rescan,
        (SELECT count(*) = 1 FROM (SELECT part_gen FROM sift.parts('ld_facts_pa') EXCEPT SELECT part_gen FROM pa_parts_before) d) AS one_part_rewritten,
        (SELECT count(*) = 23 FROM (SELECT part_gen FROM sift.parts('ld_facts_pa') INTERSECT SELECT part_gen FROM pa_parts_before) k) AS rest_kept,
        pg_temp.except_all_parity(:'parity_q') AS parity,
        pg_temp.stored_granules(:'parity_q') = 24 AS all_stored;
 
--- 6. Referenced mapping predicate change (excluding id=1001): rescans ONLY 1 granule
+-- 6. Referenced mapping predicate change (excluding id=1001): raw-cube remap rescans 0 base rows
 TRUNCATE pa_parts_before;
 INSERT INTO pa_parts_before SELECT part_gen FROM sift.parts('ld_facts_pa');
 UPDATE ld_lmap SET scope_ids = '{42}' WHERE id = 1001;
 SELECT sift.stats_reset() \g /dev/null
 SELECT sift.maintain('ld_facts_pa') \g /dev/null
 SELECT 'ref_lmap_pred_change',
-       (SELECT value = 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
+       (SELECT value = 0 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS zero_rescan,
        (SELECT count(*) = 1 FROM (SELECT part_gen FROM sift.parts('ld_facts_pa') EXCEPT SELECT part_gen FROM pa_parts_before) d) AS one_part_rewritten,
        (SELECT count(*) = 23 FROM (SELECT part_gen FROM sift.parts('ld_facts_pa') INTERSECT SELECT part_gen FROM pa_parts_before) k) AS rest_kept,
        pg_temp.except_all_parity(:'parity_q') AS parity,
