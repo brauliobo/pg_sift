@@ -222,6 +222,16 @@ sort_begin_scan(ProjSortState *st)
 	MemoryContextSwitchTo(old);
 }
 
+static inline void
+sift_drop_slot(TupleTableSlot **slot)
+{
+	if (*slot != NULL)
+	{
+		ExecDropSingleTupleTableSlot(*slot);
+		*slot = NULL;
+	}
+}
+
 static void
 sort_end_scan(ProjSortState *st)
 {
@@ -251,16 +261,8 @@ sort_end_scan(ProjSortState *st)
 		st->vmbuf = InvalidBuffer;
 	}
 	sift_proj_vet_cache_end(&st->vet_cache);
-	if (st->vet_slot != NULL)
-	{
-		ExecDropSingleTupleTableSlot(st->vet_slot);
-		st->vet_slot = NULL;
-	}
-	if (st->sort_slot != NULL)
-	{
-		ExecDropSingleTupleTableSlot(st->sort_slot);
-		st->sort_slot = NULL;
-	}
+	sift_drop_slot(&st->vet_slot);
+	sift_drop_slot(&st->sort_slot);
 	if (st->cx != NULL)
 	{
 		MemoryContextDelete(st->cx);

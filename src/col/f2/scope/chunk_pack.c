@@ -236,24 +236,28 @@ estimate_packed(const SiftScopeSection *obj, uint64 start, uint64 len, uint64 co
 	return samples == 0 ? 0 : len * bytes / (samples * sample_len);
 }
 
+static void
+read_raw_cb(const void *src, uint64 off, uint32 n, char *buf)
+{
+	sift_scope_chunk_raw_read((const SiftScopeSection *) src, off, n, buf);
+}
+
+static void
+crc_sink_cb(void *dst, const char *buf, uint32 n)
+{
+	pg_crc32c  *crc = (pg_crc32c *) dst;
+
+	COMP_CRC32C(*crc, buf, n);
+}
+
 static uint32
 raw_range_crc(const SiftScopeSection *raw_obj, uint64 off, uint32 len)
 {
 	pg_crc32c	crc;
-	char	   *buf = palloc(SIFT_SCOPE_CHUNK_BYTES);
-	uint32		at = 0;
 
 	INIT_CRC32C(crc);
-	while (at < len)
-	{
-		uint32		n = Min(SIFT_SCOPE_CHUNK_BYTES, len - at);
-
-		sift_scope_chunk_raw_read(raw_obj, off + at, n, buf);
-		COMP_CRC32C(crc, buf, n);
-		at += n;
-	}
+	sift_scope_chunk_stream_range(off, len, read_raw_cb, raw_obj, crc_sink_cb, &crc);
 	FIN_CRC32C(crc);
-	pfree(buf);
 	return crc;
 }
 

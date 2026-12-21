@@ -15,6 +15,35 @@ sift_scope_align_chunk_out(SiftScopeWrite *out, uint32 len)
 		sift_scope_write(out, zeros, next - out->len);
 }
 
+void
+sift_scope_chunk_stream_range(uint64 off, uint32 len, void (*read_fn)(const void *src, uint64 off, uint32 n, char *buf), const void *src, void (*sink_fn)(void *dst, const char *buf, uint32 n), void *dst)
+{
+	char	   *buf = palloc(SIFT_SCOPE_CHUNK_BYTES);
+	uint32		at = 0;
+
+	while (at < len)
+	{
+		uint32		n = Min(SIFT_SCOPE_CHUNK_BYTES, len - at);
+
+		read_fn(src, off + at, n, buf);
+		sink_fn(dst, buf, n);
+		at += n;
+	}
+	pfree(buf);
+}
+
+static void
+read_packed_cb(const void *src, uint64 off, uint32 n, char *buf)
+{
+	sift_scope_ctree_packed_read((ScopeChunkReader *) src, off, n, buf);
+}
+
+static void
+write_out_cb(void *dst, const char *buf, uint32 n)
+{
+	sift_scope_write((SiftScopeWrite *) dst, buf, n);
+}
+
 uint64
 sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 old_off, uint32 old_len, bool align_page)
 {
@@ -44,19 +73,8 @@ sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 
 	}
 	else
 	{
-		char	   *buf = palloc(SIFT_SCOPE_CHUNK_BYTES);
-		uint32		at = 0;
-
 		off = out->len;
-		while (at < old_len)
-		{
-			uint32		n = Min(SIFT_SCOPE_CHUNK_BYTES, old_len - at);
-
-			sift_scope_ctree_packed_read(old, old_off + at, n, buf);
-			sift_scope_write(out, buf, n);
-			at += n;
-		}
-		pfree(buf);
+		sift_scope_chunk_stream_range(old_off, old_len, read_packed_cb, old, write_out_cb, out);
 	}
 	if (out->mark != NULL && old_len > 0)
 		out->mark(out->arg, off, old_len, SEC_SCOPE_COW_CHUNK);

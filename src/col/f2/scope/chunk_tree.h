@@ -436,6 +436,7 @@ extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *s
 extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, StringInfo out, uint32 *raw_crc_out);
 extern uint64 sift_scope_pack_subs_to(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, SiftScopeWrite *out, uint32 *raw_crc_out, ScopeSubIndexPatch *patch);
 extern void sift_scope_align_chunk_out(SiftScopeWrite *out, uint32 len);
+extern void sift_scope_chunk_stream_range(uint64 off, uint32 len, void (*read_fn)(const void *src, uint64 off, uint32 n, char *buf), const void *src, void (*sink_fn)(void *dst, const char *buf, uint32 n), void *dst);
 extern uint64 sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 old_off, uint32 old_len, bool align_page);
 extern bool sift_scope_pack_par_ready(uint32 nitems);
 extern void sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
