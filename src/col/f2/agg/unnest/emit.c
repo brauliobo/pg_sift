@@ -138,6 +138,8 @@ heap_row_kept(UnRun *u, uint64 tid)
 	if (u->econtext != NULL)
 	{
 		u->econtext->ecxt_scantuple = ExecCopySlot(u->hrow, u->vet.slot);
+		/* ExecCopySlot leaves system attributes unset; hqual may test ctid. */
+		u->hrow->tts_tid = u->vet.slot->tts_tid;
 		ResetExprContext(u->econtext);
 	}
 	return u->hqual == NULL || ExecQual(u->hqual, u->econtext);
