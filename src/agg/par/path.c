@@ -800,12 +800,12 @@ sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *ser
 	return NULL;
 }
 
-/* each lookup join of an unnest is an equality join of one row of a table (or first row of each key) to the row, inner or left, that every participant builds from its own plan of the table */
+/* each lookup join of an unnest preserves no unmatched lookup rows */
 static bool
 unnest_dims_par(const SiftAggExt *x)
 {
 	for (int d = 0; d < x->ndims; d++)
-		if ((x->dim[d].mode != SAGG_J_INNER_EQUI && x->dim[d].mode != SAGG_J_LEFT_EQUI) || x->on[d] != NIL)
+		if (sift_star_preserves_dim(x->dim[d].mode))
 			return false;
 	return true;
 }
@@ -822,7 +822,7 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 	if (spec->ext != NULL && (spec->ext->unnest ? spec->is_table || spec->nparts > 0 : !sift_agg_ext_piped(spec->ext)))
 		return "the rows it unnests are made by the process that runs the scan";
 	if (spec->ext != NULL && spec->ext->unnest && !unnest_dims_par(spec->ext))
-		return "a lookup join of the rows it unnests keeps its unmatched rows, reads its first row or has a condition on its pairs";
+		return "a lookup join of the rows it unnests keeps its unmatched rows";
 	if (sift_agg_ext_piped(spec->ext) && (why = lookup_serial_why(root, spec, *child_paths, passes)) != NULL)
 		return why;
 	if (!sources_par(spec))
