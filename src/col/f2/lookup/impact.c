@@ -162,21 +162,17 @@ sift_lookup_plan_ctx_init(SiftLookupPlanCtx *lctx, Relation index,
 			return;
 		}
 		lctx->route = sift_lookup_route_open(index, ledger, view, cx, budget);
-		if (lctx->route != NULL && spec != NULL && !view->cache_failed)
+		if (lctx->route != NULL && spec != NULL)
 		{
-			SiftDerivedListCache *cache = ensure_cache(spec, view);
+			const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view_for_view(
+				&spec->lookup, spec->plan.ncols, view, &synth.hdr, NULL, cx);
 
-			if (cache != NULL)
+			if (dirty != NULL)
 			{
-				const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view(cache, &synth.hdr);
-
-				if (dirty != NULL)
-				{
-					lctx->cert_any_moved = !dirty->entity_unchanged || !dirty->lookup_unchanged;
-					lctx->cert_affected_bm = sift_lookup_route_affected(lctx->route, dirty, budget,
-																		&lctx->cert_route_exact);
-					lctx->cert_dirty_ready = true;
-				}
+				lctx->cert_any_moved = !dirty->entity_unchanged || !dirty->lookup_unchanged;
+				lctx->cert_affected_bm = sift_lookup_route_affected(lctx->route, dirty, budget,
+																	&lctx->cert_route_exact);
+				lctx->cert_dirty_ready = true;
 			}
 		}
 	}
@@ -198,11 +194,11 @@ base_part_pruned(const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 {
 	MemoryContext pcx;
 	MemoryContext saved;
-	SiftDerivedListCache *cache;
 	SiftDerivedListHdr hdr;
 	const SiftLookupDirtyView *dirty;
 	SiftPart   *bpart;
 	const SiftColRemap *remap;
+	int			fk = -1;
 	int			fk_phys;
 	bool		pruned = false;
 
@@ -211,32 +207,28 @@ base_part_pruned(const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 		return false;
 	pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup impact base prune");
 	saved = MemoryContextSwitchTo(pcx);
-	cache = ensure_cache(spec, view);
-	if (cache != NULL)
+	hdr = view->header;
+	hdr.entity_stamp = ledger->certified_lookup[0];
+	hdr.lookup_stamp = ledger->certified_lookup[1];
+	dirty = sift_derived_list_dirty_view_for_view(&spec->lookup, spec->plan.ncols, view, &hdr, &fk, pcx);
+	if (dirty != NULL)
 	{
-		hdr = cache->h;
-		hdr.entity_stamp = ledger->certified_lookup[0];
-		hdr.lookup_stamp = ledger->certified_lookup[1];
-		dirty = sift_derived_list_dirty_view(cache, &hdr);
-		if (dirty != NULL)
+		*any_journal_moved = !dirty->entity_unchanged || !dirty->lookup_unchanged;
+		if (dirty->lookup_unchanged && dirty->entity_exact && !dirty->entity_unkeyed_add)
 		{
-			*any_journal_moved = !dirty->entity_unchanged || !dirty->lookup_unchanged;
-			if (dirty->lookup_unchanged && dirty->entity_exact && !dirty->entity_unkeyed_add)
+			if (dirty->entity_ids.n == 0)
+				pruned = true;
+			else
 			{
-				if (dirty->entity_ids.n == 0)
-					pruned = true;
-				else
-				{
-					bpart = sift_part_open_desc(base->rel, &source->part, source->part_id);
+				bpart = sift_part_open_desc(base->rel, &source->part, source->part_id);
 					remap = base->store->host->build_col_remap != NULL ?
 						base->store->host->build_col_remap(base->store, base->rel, bpart, CurrentMemoryContext) : NULL;
-					fk_phys = remap != NULL ? remap->phys[cache->r.fk] : cache->r.fk;
+					fk_phys = remap != NULL ? remap->phys[fk] : fk;
 					(void) sift_plan_budget_charge(budget, BLCKSZ);
 					pruned = sift_deps_base_part_pruned(base->rel, bpart, fk_phys, dirty);
 				}
 			}
 		}
-	}
 	MemoryContextSwitchTo(saved);
 	MemoryContextDelete(pcx);
 	return pruned;
@@ -420,13 +412,12 @@ route_range_pruned(Relation index, SiftLookupPlanCtx *lctx, const SiftDerivedLed
 			*stamps_matched = true;
 			return true;
 		}
-		if (!view->cache_failed)
 		{
-			SiftDerivedListCache *cache = ensure_cache(spec, view);
+			const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view_for_view(
+				&spec->lookup, spec->plan.ncols, view, &synth.hdr, NULL, CurrentMemoryContext);
 
-			if (cache != NULL)
+			if (dirty != NULL)
 			{
-				const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view(cache, &synth.hdr);
 				bool		exact = false;
 				const uint8 *bm = sift_lookup_route_affected(lctx->route, dirty, lctx->budget, &exact);
 

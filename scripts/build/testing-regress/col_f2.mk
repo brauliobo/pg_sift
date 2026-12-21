@@ -206,6 +206,7 @@ TESTING_REGRESS += col/f2/preagg_lookup_reclaim_shrink
 TESTING_REGRESS += col/f2/preagg_lookup_route_leaves
 TESTING_REGRESS += col/f2/preagg_lookup_route_locality
 TESTING_REGRESS += col/f2/preagg_lookup_section_compression
+TESTING_REGRESS += col/f2/preagg_lookup_unused_key_no_heap_scan
 TESTING_REGRESS += col/f2/preagg_merge_uncovered_rollup
 TESTING_REGRESS += col/f2/preagg_packed_distinct_delete
 TESTING_REGRESS += col/f2/preagg_part_extreme_delete

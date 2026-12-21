@@ -295,8 +295,16 @@ extern bool sift_deps_base_part_pruned(Relation base_rel, const struct SiftPart 
 
 /* Shared refresh-wide dirty-key view accessor (cached per stamp pair in cache->dirty_views). */
 struct SiftDerivedListCache;
+struct SiftDerivedListBuildView;
+struct SiftListLookupSource;
 extern const SiftLookupDirtyView *sift_derived_list_dirty_view(struct SiftDerivedListCache *cache,
 															   const SiftDerivedListHdr *h);
+extern const SiftLookupDirtyView *sift_derived_list_dirty_view_for_view(const struct SiftListLookupSource *source,
+																		int ncols,
+																		const struct SiftDerivedListBuildView *view,
+																		const SiftDerivedListHdr *h,
+																		int *fk_out,
+																		MemoryContext cx);
 
 /* SEC_LOOKUP_DEPS (0x021B) validation, serialization, lookup and route-safe slot copy. */
 extern const char *sift_deps_sec_validate_header(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec);
