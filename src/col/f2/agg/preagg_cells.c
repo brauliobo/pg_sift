@@ -336,6 +336,19 @@ dist_flush(SiftAggPreagg *pa, const PartBind *pb, int j)
 	kb_reset(pa, pb);
 }
 
+static inline void
+dist_put_val(SiftAggPreagg *pa, const PartBind *pb, const SiftKeyDict *kd,
+			 SiftPreaggDimKind kind, int64 val, const SiftPreaggGroupHdr *grp)
+{
+	const int	r = pa->kb->n;
+
+	if (kind == SIFT_PDIM_IMAGE32)
+		put_image(&pa->dvec, kd, val, r);
+	else
+		sift_agg_preagg_dict_str_vec(&pa->dvec, kd, val, (uint32) r);
+	kb_put(pa, pb, grp);
+}
+
 static void
 merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const int *cells, int ncells, int j, const DistSet *sets)
 {
@@ -351,13 +364,8 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 		CHECK_FOR_INTERRUPTS();
 		for (uint32 k = 0; k < sets[i].n; k++)
 		{
-			const int	r = pa->kb->n;
-
-			if (kind == SIFT_PDIM_IMAGE32)
-				put_image(&pa->dvec, kd, sets[i].v[k], r);
-			else
-				sift_agg_preagg_dict_str_vec(&pa->dvec, kd, sets[i].v[k], (uint32) r);
-			kb_put(pa, pb, sift_pag_group(cd, gran->cells, cells[i]));
+			dist_put_val(pa, pb, kd, kind, sets[i].v[k],
+						 sift_pag_group(cd, gran->cells, cells[i]));
 			if (pa->kb->n == SIFT_VEC_LEN)
 				dist_flush(pa, pb, j);
 		}
@@ -491,14 +499,9 @@ merge_dist_star(const StarFoldCtx *ctx, int j, uint16 n, const int *cell_idx,
 		CHECK_FOR_INTERRUPTS();
 		for (uint32 k = 0; k < sets[ci].n; k++)
 		{
-			const int	r = pa->kb->n;
-
-			if (kind == SIFT_PDIM_IMAGE32)
-				put_image(&pa->dvec, kd, sets[ci].v[k], r);
-			else
-				sift_agg_preagg_dict_str_vec(&pa->dvec, kd, sets[ci].v[k], (uint32) r);
-			row_map[r] = m;
-			kb_put(pa, pb, sift_pag_group(ctx->cd, ctx->gran->cells, ctx->cells[ci]));
+			row_map[pa->kb->n] = m;
+			dist_put_val(pa, pb, kd, kind, sets[ci].v[k],
+						 sift_pag_group(ctx->cd, ctx->gran->cells, ctx->cells[ci]));
 			if (pa->kb->n == SIFT_VEC_LEN)
 			{
 				kb_gather_star(ctx, dim_rows, row_map, (uint16) pa->kb->n);

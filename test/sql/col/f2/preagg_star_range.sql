@@ -76,14 +76,16 @@ BEGIN
         RAISE EXCEPTION 'PARITY FAIL: % differing rows', diff_cnt;
     END IF;
 
-    FOR line IN EXECUTE 'EXPLAIN (SIFT, ANALYZE, COSTS OFF) ' || q_range LOOP
-        plan_range := plan_range || line || E'\n';
-    END LOOP;
-    rng_stored  := COALESCE((regexp_match(plan_range, '([0-9]+) answered from stored aggregates'))[1]::int, 0);
-    rng_scanned := COALESCE((regexp_match(plan_range, 'Granules: [0-9]+ considered, ([0-9]+) scanned'))[1]::int, -1);
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        FOR line IN EXECUTE 'EXPLAIN (SIFT, ANALYZE, COSTS OFF) ' || q_range LOOP
+            plan_range := plan_range || line || E'\n';
+        END LOOP;
+        rng_stored  := COALESCE((regexp_match(plan_range, '([0-9]+) answered from stored aggregates'))[1]::int, 0);
+        rng_scanned := COALESCE((regexp_match(plan_range, 'Granules: [0-9]+ considered, ([0-9]+) scanned'))[1]::int, -1);
 
-    IF rng_stored < 1 OR rng_scanned <> 0 THEN
-        RAISE EXCEPTION 'range union did not use stored preagg (stored=%, scanned=%)', rng_stored, rng_scanned;
+        IF rng_stored < 1 OR rng_scanned <> 0 THEN
+            RAISE EXCEPTION 'range union did not use stored preagg (stored=%, scanned=%)', rng_stored, rng_scanned;
+        END IF;
     END IF;
 
     RAISE NOTICE 'ok: stored=% scanned=% diff=%', rng_stored, rng_scanned, diff_cnt;

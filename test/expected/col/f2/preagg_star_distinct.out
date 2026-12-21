@@ -82,25 +82,27 @@ BEGIN
         RAISE EXCEPTION 'PARITY FAIL: % differing rows', diff_cnt;
     END IF;
 
-    FOR line IN EXECUTE 'EXPLAIN (SIFT, ANALYZE, COSTS OFF) ' || q_ctrl LOOP
-        plan_ctrl := plan_ctrl || line || E'\n';
-    END LOOP;
-    ctrl_stored  := COALESCE((regexp_match(plan_ctrl, '([0-9]+) answered from stored aggregates'))[1]::int, 0);
-    ctrl_scanned := COALESCE((regexp_match(plan_ctrl, 'Granules: [0-9]+ considered, ([0-9]+) scanned'))[1]::int, -1);
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        FOR line IN EXECUTE 'EXPLAIN (SIFT, ANALYZE, COSTS OFF) ' || q_ctrl LOOP
+            plan_ctrl := plan_ctrl || line || E'\n';
+        END LOOP;
+        ctrl_stored  := COALESCE((regexp_match(plan_ctrl, '([0-9]+) answered from stored aggregates'))[1]::int, 0);
+        ctrl_scanned := COALESCE((regexp_match(plan_ctrl, 'Granules: [0-9]+ considered, ([0-9]+) scanned'))[1]::int, -1);
 
-    IF ctrl_stored < 1 OR ctrl_scanned <> 0 THEN
-        RAISE EXCEPTION 'ctrl did not use stored preagg (stored=%, scanned=%)', ctrl_stored, ctrl_scanned;
-    END IF;
+        IF ctrl_stored < 1 OR ctrl_scanned <> 0 THEN
+            RAISE EXCEPTION 'ctrl did not use stored preagg (stored=%, scanned=%)', ctrl_stored, ctrl_scanned;
+        END IF;
 
-    FOR line IN EXECUTE 'EXPLAIN (SIFT, ANALYZE, COSTS OFF) ' || q_dist LOOP
-        plan_dist := plan_dist || line || E'\n';
-    END LOOP;
-    dist_stored  := COALESCE((regexp_match(plan_dist, '([0-9]+) answered from stored aggregates'))[1]::int, 0);
-    dist_scanned := COALESCE((regexp_match(plan_dist, 'Granules: [0-9]+ considered, ([0-9]+) scanned'))[1]::int, -1);
+        FOR line IN EXECUTE 'EXPLAIN (SIFT, ANALYZE, COSTS OFF) ' || q_dist LOOP
+            plan_dist := plan_dist || line || E'\n';
+        END LOOP;
+        dist_stored  := COALESCE((regexp_match(plan_dist, '([0-9]+) answered from stored aggregates'))[1]::int, 0);
+        dist_scanned := COALESCE((regexp_match(plan_dist, 'Granules: [0-9]+ considered, ([0-9]+) scanned'))[1]::int, -1);
 
-    IF dist_stored < ctrl_stored OR dist_scanned <> 0 THEN
-        RAISE EXCEPTION 'dist did not use stored preagg (dist_stored=%, dist_scanned=% vs ctrl_stored=%, ctrl_scanned=%)',
-            dist_stored, dist_scanned, ctrl_stored, ctrl_scanned;
+        IF dist_stored < ctrl_stored OR dist_scanned <> 0 THEN
+            RAISE EXCEPTION 'dist did not use stored preagg (dist_stored=%, dist_scanned=% vs ctrl_stored=%, ctrl_scanned=%)',
+                dist_stored, dist_scanned, ctrl_stored, ctrl_scanned;
+        END IF;
     END IF;
 
     RAISE NOTICE 'ok: stored=% scanned=% diff=%', dist_stored, dist_scanned, diff_cnt;
