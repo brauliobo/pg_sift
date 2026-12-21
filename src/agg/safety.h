@@ -15,6 +15,8 @@
 #include "nodes/primnodes.h"
 #include "utils/lsyscache.h"
 
+struct Plan;
+struct PlannedStmt;
 struct PlanState;
 struct SiftAggScanSrc;
 
@@ -92,6 +94,7 @@ extern bool agg_node_may_raise(Node *n);
 extern bool agg_unplanned_node_may_raise(Node *n);
 /* Non-volatile, no sub-plans, and cannot raise */
 extern bool agg_node_quiet(Node *n);
+extern bool sift_agg_subplan_is_quiet(const struct PlannedStmt *planned, const struct Plan *plan);
 extern bool agg_lookup_skip_unsafe(const struct PlanState *state, bool probed, const struct SiftAggScanSrc *fact);
 /* The same for the query of a CTE, whose scans of the CTEs of the levels above it the caller walks itself (agg/plan/cte.c); agg_node_may_raise takes those for raising */
 extern bool agg_cte_query_may_raise(Node *n);

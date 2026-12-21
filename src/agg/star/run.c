@@ -752,32 +752,6 @@ record_dim_bytes(SiftAggStarRun *r)
 }
 
 static bool
-plan_may_raise(const Plan *p)
-{
-	if (p == NULL)
-		return false;
-	if (agg_node_may_raise((Node *) p->targetlist) || agg_node_may_raise((Node *) p->qual))
-		return true;
-	if (plan_may_raise(outerPlan(p)) || plan_may_raise(innerPlan(p)))
-		return true;
-	if (IsA(p, Append) || IsA(p, MergeAppend))
-	{
-		List	   *plans = IsA(p, Append) ? ((const Append *) p)->appendplans : ((const MergeAppend *) p)->mergeplans;
-		ListCell   *lc;
-
-		foreach(lc, plans)
-			if (plan_may_raise((const Plan *) lfirst(lc)))
-				return true;
-	}
-	else if (IsA(p, SubqueryScan))
-	{
-		if (plan_may_raise(((const SubqueryScan *) p)->subplan))
-			return true;
-	}
-	return false;
-}
-
-static bool
 dim_is_strict(const SiftAggStarRun *r, int d)
 {
 	return d < r->x->nmain && sift_star_emptied_by_dim(r->x->dim[d].mode);
@@ -812,7 +786,8 @@ star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 		if (r->dirty[d])
 			free_dim(r, d);
 		if (d != r->deferred && r->x->dim[d].guard_dims == 0 && r->dirty[d] &&
-			r->ps[d] != NULL && plan_may_raise(r->ps[d]->plan))
+			r->ps[d] != NULL &&
+			!sift_agg_subplan_is_quiet(r->ps[d]->state->es_plannedstmt, r->ps[d]->plan))
 			any_raises = true;
 	}
 	if (r->deferred >= 0)
