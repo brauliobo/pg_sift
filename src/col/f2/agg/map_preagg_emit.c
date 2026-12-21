@@ -631,8 +631,9 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 			break;
 		}
 	base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
-	time_frac = map_time_frac(m, NULL, o, true, &time_covers_gran);
-	const double match_frac = map_match_frac(m, NULL, o);
+	const MapBind *vpb = m->pb.eb.vq != NULL ? &m->pb : NULL;
+	time_frac = map_time_frac(m, vpb, o, true, &time_covers_gran);
+	const double match_frac = map_match_frac(m, vpb, o);
 	budget = sift_preagg_elem_raw_budget(base_rows, match_frac, sift_agg_map_row_elems(m));
 	live_probe = need_live ? sift_preagg_elem_live_probe_work(base_rows, o->dead != NULL || o->pend_hit) : 0.0;
 	if (budget <= 0.0)
@@ -698,7 +699,9 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 
 					if (ld == 0 && m->dim_ctx.mem_in_pred >= 0)
 						(void) sift_agg_map_in_zone_bounds(&m->u->ps.pred[m->dim_ctx.mem_in_pred], &z, &ov_lo, &ov_hi);
-					if (z.nnull == 0 && ((ld == 0 && ov_lo <= z.min && ov_hi >= z.max) ||
+					const bool	all_keys_match = m->dim_ctx.mem_nkeys >= (uint64) ((z.max - z.min) + 1);
+
+					if (z.nnull == 0 && ((ld == 0 && ov_lo <= z.min && ov_hi >= z.max && all_keys_match) ||
 										 (ld > 0 && z.min >= m->dim_ctx.mem_min && z.max <= m->dim_ctx.mem_max)))
 						zall |= (uint16) (1u << ld);
 					else if (ov_hi >= ov_lo && gspan > 0.0)
@@ -720,28 +723,26 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 				const bool	d0_ov = offer_dim_zones_overlap(m, o, cd->dim_leaf[0]);
 
 				for (int d = 1; d < cd->ndims; d++)
-					if (((eff_prunable >> d) & 1u) != 0 &&
+					if (d != rd && ((eff_prunable >> d) & 1u) != 0 &&
 						(d0_ov || offer_dim_zones_overlap(m, o, cd->dim_leaf[d])))
 						eff_prunable &= (uint16) ~(1u << d);
 			}
 		}
 		if (eff_prunable == 0)
 		{
-			est_cells = (double) gc.ncells;
-			all_blocks = true;
+			est_cells = sift_preagg_pruned_cells((double) gc.ncells, match_frac, (double) gc.min_block_cells);
+			all_blocks = match_frac >= 0.9;
 		}
 		else if (eff_prunable == 1u &&
 				 ((rd == 0 && time_frac > 0.0 && time_frac < 1.0) || (ld == 0 && hull_frac > 0.0)))
 		{
-			const double frac = rd == 0 ? time_frac : hull_frac;
-
-			est_cells = Max((double) gc.min_block_cells, (double) gc.ncells * frac);
-			all_blocks = ld == 0 && hull_frac >= 0.9;
-			cube_tf = rd == 0 ? time_frac : 0.0;
+			est_cells = sift_preagg_pruned_cells((double) gc.ncells, match_frac, (double) gc.min_block_cells);
+			all_blocks = match_frac >= 0.9;
+			cube_tf = rd >= 0 && time_frac > 0.0 && time_frac < 1.0 ? time_frac : 0.0;
 		}
 		else if ((eff_prunable & 1u) == 0 && rd > 0 && time_frac > 0.0 && time_frac < 1.0)
 		{
-			est_cells = Max((double) gc.min_block_cells, (double) gc.ncells * time_frac);
+			est_cells = sift_preagg_pruned_cells((double) gc.ncells, match_frac, (double) gc.min_block_cells);
 			all_blocks = false;
 			cube_tf = time_frac;
 		}

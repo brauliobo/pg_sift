@@ -882,7 +882,10 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 		const int	cube_lead = cube->ndims > 0 ? (int) cube->dim_leaf[0] : -1;
 		const bool	can_prune = w.can_prune &&
 			(map_qual_constrains_leaf(spec, first, natt, base_lead) || map_qual_constrains_leaf(spec, first, natt, cube_lead));
-		const double prune_share = (can_prune && spec->key_share > 0.0 && spec->key_share < 1.0) ? spec->key_share : 1.0;
+		const double scan_share = facts->base_rows > 0
+			? Min(rows / (double) facts->base_rows, 1.0)
+			: selectivity;
+		const double prune_share = (can_prune && scan_share > 0.0 && scan_share < 1.0) ? scan_share : 1.0;
 		const double linked_ratio = rows > 0.0 ? Min(rows, (double) facts->linked_rows) / rows : 0.0;
 		const double cov_frac = (map_cov.dim_direct && map_cov.cal_aligned) ? linked_ratio : 0.0;
 
@@ -891,14 +894,16 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 		{
 			/* rows already reflects key_share and range pruning from the base scan */
 			const double kept_cells = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? (double) facts->family_meta.cube[matched_cube].cell_count * prune_share
+				? sift_preagg_pruned_cells((double) facts->family_meta.cube[matched_cube].cell_count,
+										   prune_share, 0.0)
 				: (double) w.scaled[matched_cube].est_cells;
 			const double summary_bytes = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
 				? (double) facts->family_meta.cube[matched_cube].stream_bytes * prune_share
 				: (double) w.scaled[matched_cube].bytes;
 			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
 			const uint64 est_rows = (uint64) Max(rows, 1.0);
-			const double match_frac = selectivity;
+			/* est_rows is already pruned by selectivity; do not apply it twice */
+			const double match_frac = 1.0;
 			bool		has_dist = false;
 			SiftMapPreaggWorkEst est;
 			double		total_work;

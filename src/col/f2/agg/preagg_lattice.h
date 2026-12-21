@@ -232,6 +232,20 @@ typedef struct SiftMapPreaggWorkEst
 	bool		exceeds_raw;
 } SiftMapPreaggWorkEst;
 
+/*
+ * Pruned cube cell estimate shared between plan-time costing and runtime
+ * pre-open budgeting so both stages scale stored cells by the same pruned-row
+ * share that sized the raw budget.
+ */
+static inline double
+sift_preagg_pruned_cells(double total_cells, double pruned_share, double min_cells)
+{
+	const double share = pruned_share > 0.0 && pruned_share < 1.0 ? pruned_share : 1.0;
+	const double est = total_cells * share;
+
+	return est < min_cells ? min_cells : est;
+}
+
 static inline SiftMapPreaggWorkEst
 sift_preagg_elem_work_est(const SiftPreaggCubeDesc *cd, uint64 base_rows,
 						  double match_frac, double row_elems, double kept_cells, bool has_dist)
