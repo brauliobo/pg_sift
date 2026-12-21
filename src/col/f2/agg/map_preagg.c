@@ -761,6 +761,11 @@ map_elements(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
 void
 sift_agg_map_release_bound(SiftAggMapPreagg *m, MapCombineSpan *sp)
 {
+	if (sp->gran.span != NULL)
+	{
+		sift_preagg_span_unref(sp->gran.span);
+		sp->gran.span = NULL;
+	}
 	if (sp->has_plan)
 	{
 		sift_agg_budget_release(m->u->budget, SIFT_AMEM_SPILL, sp->plan.reserved);
@@ -775,6 +780,7 @@ sift_agg_map_apply_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombi
 	MapBind    *pb = &m->pb;
 
 	*pb = sp->pb;
+	pb->record = sp->has_record ? &sp->record : NULL;
 	m->use_vq_cells = sp->use_vq_cells;
 	m->use_month_cells = sp->use_month_cells;
 	m->has_const_month = sp->has_const_month;
@@ -790,7 +796,6 @@ sift_agg_map_apply_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombi
 	if (!sp->gran.pruned_all && sp->gran.ncells > 0)
 	{
 		MemoryContext old = MemoryContextSwitchTo(m->gcx);
-
 		if (m->range_dim < 0 || m->use_month_cells)
 		{
 			fold_cells(m, cd, &sp->gran, &sp->plan);
@@ -863,6 +868,11 @@ try_bound_internal(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan
 		if (sp != NULL)
 		{
 			sp->pb = *pb;
+			if (pb->record != NULL)
+			{
+				sp->record = *pb->record;
+				sp->has_record = true;
+			}
 			sp->pruned = true;
 			sp->done = true;
 			sp->use_vq_cells = m->use_vq_cells;
@@ -962,7 +972,13 @@ try_bound_internal(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan
 				if (sp != NULL)
 				{
 					sp->pb = *pb;
+					if (pb->record != NULL)
+					{
+						sp->record = *pb->record;
+						sp->has_record = true;
+					}
 					sp->gran = gran;
+					sift_preagg_span_ref(sp->gran.span);
 					sp->plan = plan;
 					sp->nmatch = nmatch;
 					sp->need_live = need_live;

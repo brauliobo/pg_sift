@@ -294,9 +294,11 @@ typedef struct MapCellPlan
 typedef struct MapCombineSpan
 {
 	MapBind		pb;
+	SiftDerivedRecord record;
 	SiftPreaggGran gran;
 	MapCellPlan	plan;
 	uint32		nmatch;
+	bool		has_record;
 	bool		pruned;
 	bool		need_live;
 	bool		whole;
