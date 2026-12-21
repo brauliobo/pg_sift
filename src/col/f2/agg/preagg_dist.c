@@ -235,18 +235,6 @@ sift_agg_preagg_dist3_cells_ok(const SiftF2GranOffer *o, MemoryContext pcx,
 	return ok;
 }
 
-bool
-sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
-							  const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
-							  int naggs, const uint8 *dist_mode, const int *dist,
-							  const bool *dist_str, const uint8 *bin_mask,
-							  const SiftPreaggPredBind *pbind,
-							  const SiftZone **dist_zones, bool *dist_zones_done)
-{
-	return sift_agg_preagg_dist3_cells_ok(o, pcx, cd, gran, NULL, gran->ncells,
-										  naggs, dist_mode, dist, dist_str, bin_mask,
-										  pbind, dist_zones, dist_zones_done);
-}
 
 bool
 sift_agg_preagg_elem_bind_init(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,

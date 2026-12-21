@@ -176,7 +176,6 @@ agg/scope/map_each.c
 agg/scope/marker.c
 agg/scope/marker.h
 agg/scope/match.c
-agg/scope/union_semi_probe.c
 agg/scope/path.c
 agg/scope/periods.c
 agg/scope/periods_case.c
@@ -193,6 +192,7 @@ agg/scope/scope.h
 agg/scope/shape.c
 agg/scope/show.c
 agg/scope/spec.c
+agg/scope/union_semi_probe.c
 agg/scope/unread.c
 agg/scope/window.c
 agg/session.c
@@ -493,6 +493,7 @@ col/f2/agg/map_preagg_bind.c
 col/f2/agg/map_preagg_contract.c
 col/f2/agg/map_preagg_contract.h
 col/f2/agg/map_preagg_dim.c
+col/f2/agg/map_preagg_dim_cell.c
 col/f2/agg/map_preagg_emit.c
 col/f2/agg/map_preagg_int.h
 col/f2/agg/map_preagg_kmap.c
@@ -509,6 +510,7 @@ col/f2/agg/preagg_dist.h
 col/f2/agg/preagg_elem.c
 col/f2/agg/preagg_elem.h
 col/f2/agg/preagg_elem_month.c
+col/f2/agg/preagg_elem_where.c
 col/f2/agg/preagg_filter.c
 col/f2/agg/preagg_injective.c
 col/f2/agg/preagg_internal.h
@@ -517,13 +519,16 @@ col/f2/agg/preagg_live.c
 col/f2/agg/preagg_map.c
 col/f2/agg/preagg_overlay.bounds.def
 col/f2/agg/preagg_plan.c
+col/f2/agg/preagg_plan_elem.c
 col/f2/agg/preagg_pred.c
+col/f2/agg/preagg_pred_dpred.c
 col/f2/agg/preagg_scope.c
 col/f2/agg/preagg_scope.h
 col/f2/agg/preagg_soa.c
 col/f2/agg/preagg_source.c
 col/f2/agg/preagg_source.h
 col/f2/agg/preagg_source_pred.c
+col/f2/agg/preagg_source_preds.c
 col/f2/agg/preagg_stored.c
 col/f2/agg/preagg_time.c
 col/f2/agg/proj/ctx.c
@@ -787,6 +792,7 @@ col/f2/cube/dim.c
 col/f2/cube/dirty.c
 col/f2/cube/dirty.h
 col/f2/cube/dirty_sub.c
+col/f2/cube/dset.h
 col/f2/cube/dset_filter.c
 col/f2/cube/emit.c
 col/f2/cube/emit_stream.c
@@ -802,7 +808,6 @@ col/f2/cube/extrema_wire.h
 col/f2/cube/flat.bounds.def
 col/f2/cube/heap.c
 col/f2/cube/inspect.c
-col/f2/cube/dset.h
 col/f2/cube/int.h
 col/f2/cube/join.c
 col/f2/cube/join_coal.c
@@ -1087,13 +1092,13 @@ col/f2/preagg/index_range.c
 col/f2/preagg/index_range.h
 col/f2/preagg/measure.h
 col/f2/preagg/merge.c
-col/f2/preagg/merge_subtract.c
 col/f2/preagg/merge.h
 col/f2/preagg/merge_index.c
 col/f2/preagg/merge_lookup.c
 col/f2/preagg/merge_lookup.h
 col/f2/preagg/merge_runs.c
 col/f2/preagg/merge_runs.h
+col/f2/preagg/merge_subtract.c
 col/f2/preagg/null_patterns.bounds.def
 col/f2/preagg/part_stream.bounds.def
 col/f2/preagg/path.c
@@ -1111,9 +1116,8 @@ col/f2/preagg/stats_test.c
 col/f2/preagg/stats_test.h
 col/f2/preagg/test.c
 col/f2/preagg/v2.c
-col/f2/preagg/v2_add.c
-col/f2/preagg/v2_stage.c
 col/f2/preagg/v2.h
+col/f2/preagg/v2_add.c
 col/f2/preagg/v2_budget.c
 col/f2/preagg/v2_compact.h
 col/f2/preagg/v2_compat.h
@@ -1130,6 +1134,7 @@ col/f2/preagg/v2_soa_float.c
 col/f2/preagg/v2_soa_int.h
 col/f2/preagg/v2_soa_pack.c
 col/f2/preagg/v2_soa_prune.c
+col/f2/preagg/v2_stage.c
 col/f2/pred/membership.bounds.def
 col/f2/pred/pred.c
 col/f2/pred/pred.h
@@ -1211,8 +1216,9 @@ col/f2/scope/chunk_pack.c
 col/f2/scope/chunk_part.c
 col/f2/scope/chunk_plane_spans.c
 col/f2/scope/chunk_tree.c
-col/f2/scope/chunk_tree_verify.c
 col/f2/scope/chunk_tree.h
+col/f2/scope/chunk_tree_open.c
+col/f2/scope/chunk_tree_verify.c
 col/f2/scope/cow.c
 col/f2/scope/cur.c
 col/f2/scope/delta.c
@@ -1283,6 +1289,7 @@ col/f2/scope/replace.c
 col/f2/scope/route.c
 col/f2/scope/route.h
 col/f2/scope/route_members.c
+col/f2/scope/route_part.c
 col/f2/scope/scan.bounds.def
 col/f2/scope/scope.c
 col/f2/scope/scope.h
@@ -1608,6 +1615,7 @@ core/f2/fsm/merge.h
 core/f2/fsm/quarantine.c
 core/f2/fsm/reclaim.bounds.def
 core/f2/fsm/reclaim.c
+core/f2/fsm/reclaim_release.c
 core/f2/fsm/rehome.c
 core/f2/fsm/release.c
 core/f2/fsm/release_guard.c
@@ -1692,6 +1700,8 @@ core/leak_test.c
 core/limits.c
 core/locator.h
 core/log_pages.c
+core/maint/crash.c
+core/maint/crash.h
 core/maint/cut.c
 core/maint/db.c
 core/maint/dir_maint.h
@@ -1718,8 +1728,6 @@ core/maint/sched.c
 core/maint/sched.h
 core/maint/sched_dispatch.c
 core/maint/sched_index.c
-core/maint/crash.c
-core/maint/crash.h
 core/maint/sched_pg.c
 core/maint/sched_pick.c
 core/maint/sched_pick.h

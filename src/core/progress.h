@@ -19,7 +19,6 @@ typedef struct SiftProgressHandle
 
 extern bool sift_progress_begin(Relation index, SiftJob job);
 extern void sift_progress_phase(Relation index, const char *phase);
-extern void sift_progress_phase_total(Relation index, const char *phase, uint64 total);
 extern void sift_progress_step(int64 done, uint64 bytes);
 extern void sift_progress_end(bool began);
 extern void sift_progress_end_more(bool began, bool more);

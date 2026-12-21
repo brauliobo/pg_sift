@@ -638,18 +638,6 @@ sift_progress_phase(Relation index, const char *phase)
 #endif
 }
 
-void
-sift_progress_phase_total(Relation index, const char *phase, uint64 total)
-{
-	(void) index;
-	if (!active || active->row.job == SIFT_JOB_NONE)
-		return;
-	transition(active, phase, total ? sift_bound_value(total) : sift_bound_unknown());
-#ifdef SIFT_TESTING
-	if (sift_test_progress_gate == active->row.phase_seq && MyBackendType == B_BG_WORKER)
-		wait_at_gate(12);
-#endif
-}
 
 void
 sift_progress_step(int64 done, uint64 bytes)

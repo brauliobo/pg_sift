@@ -260,11 +260,6 @@ sift_f2_trace_phase(const SiftF2Trace *t, const char *phase)
 	sift_progress_phase(t->index, phase);
 }
 
-void
-sift_f2_trace_phase_total(const SiftF2Trace *t, const char *phase, uint64 total)
-{
-	sift_progress_phase_total(t->index, phase, total);
-}
 
 void
 sift_f2_trace_step(int64 done, uint64 bytes)

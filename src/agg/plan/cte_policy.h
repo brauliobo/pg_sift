@@ -25,6 +25,5 @@ extern bool sift_cte_probe_once_open(void);
 extern void sift_cte_probe_once_end(bool opened_before);
 
 /* True if any Sift-scanned fact relation has a valid non-Sift index on a column restricted in parse. */
-extern bool sift_cte_fact_has_competing_index(const PlannedStmt *stmt, const Query *parse);
 
 #endif							/* SIFT_AGG_PLAN_CTE_POLICY_H */
