@@ -15,8 +15,8 @@ cut_epochs(const SiftCompactCut *cut)
 	return cut != NULL && cut->epoch_kind != SIFT_EPOCH_NONE;
 }
 
-static int
-l1_threshold(void)
+uint32
+sift_compact_l1_threshold(void)
 {
 	return Min(sift_limit(compact_fanout, SIFT_COMPACT_FANOUT), sift_limit(compact_l1_max, SIFT_COMPACT_L1_MAX));
 }
@@ -74,7 +74,7 @@ sift_compact_light_maybe(const SiftPartitionEntry *e, const SiftCompactCut *cut,
 	if (e->l0_count == 0 && l1 == 0)
 		return false;
 	return (e->l0_count > 0 && sift_compact_l0_due(e->l0_count, e->total_bytes, 0, true, 0)) ||
-		l1 >= l1_threshold() || small >= SIFT_COMPACT_SMALL_MIN ||
+		l1 >= sift_compact_l1_threshold() || small >= SIFT_COMPACT_SMALL_MIN ||
 		(!keep_dead && e->total_dead > 0) || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ||
 		(cut->tier && cut->at != PG_INT64_MIN && (e->flags & SIFT_PARTENTRY_HOT_ACTIVE) != 0) ||
 		(l1 > 0 && cut_epochs(cut));

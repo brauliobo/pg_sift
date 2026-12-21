@@ -16,12 +16,6 @@
 
 int			sift_dead_rewrite_pct = 10;
 
-static uint32
-l1_threshold(void)
-{
-	return Min(sift_limit(compact_fanout, SIFT_COMPACT_FANOUT), sift_limit(compact_l1_max, SIFT_COMPACT_L1_MAX));
-}
-
 static bool
 cut_epochs(const SiftCompactCut *cut)
 {
@@ -737,7 +731,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	if (!dead_only && !rewrites)
 		all = level == 0 ? l0_due(count, level_bytes, settled_bytes(parts, nparts, cold), chain != NULL && chain->l0_crowded,
 							chain != NULL ? chain->policy.l0_threshold : 0) :
-			level == 1 && (uint32) count >= l1_threshold();
+			level == 1 && (uint32) count >= sift_compact_l1_threshold();
 	if (dead_only || level == 0)
 		small = 0;
 	for (int j = 0; j < (ef ? ef->count : nparts); j++)
