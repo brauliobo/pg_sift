@@ -1,1 +1,1 @@
-agg/scope/journal_not_source	src/agg/plan/plan.c:sift_agg_index_owned src/agg/source_rel.c:index_is_source src/agg/join/rels.c:decide_rel src/agg/cost/read.c:rel_scannable
+agg/scope/journal_not_source	src/agg/cost/read.c:rel_scannable src/agg/join/rels.c:decide_rel src/agg/plan/plan.c:sift_agg_index_owned src/agg/source_rel.c:index_is_source
