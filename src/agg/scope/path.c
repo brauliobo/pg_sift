@@ -597,7 +597,7 @@ scan_kept(const ScopePlan *p, const RelOptInfo *input_rel)
 
 	if (order != NULL && order->lead_att(p->spec.relid, is_table) == member)
 		return join_share;
-	return is_table ? 1.0 : sift_agg_scope_route_share_summary(p->ops, p->spec.relid, p->spec.summary_oid, p->spec.ord, p->key_expr, p->layout.member_col, join_share);
+	return sift_agg_scope_route_share_summary(p->ops, p->spec.relid, is_table, p->spec.summary_oid, p->spec.ord, p->key_expr, p->layout.member_col, join_share);
 }
 
 /* The steps that prune the partitions of a partitioned scope as it begins (agg/part_prune.c), packed as the last item of the private list of its plan; none for one relation */

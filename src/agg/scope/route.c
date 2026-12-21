@@ -21,6 +21,7 @@
 #include "agg/scalar.h"
 #include "agg/scope/marker.h"
 #include "agg/scope/route.h"
+#include "agg/source_rel.h"
 #include "agg/star/run.h"
 #include "agg/star/star.h"
 #include "col/scope/scope.h"
@@ -168,12 +169,12 @@ sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags)
 	n = route_eval_keys(ExecInitExpr(r->keys, ps), ps->ps_ExprContext, stack, lengthof(stack), &k);
 	if (n < 0)
 		return;
-	ops = sift_store_ops_require(spec->relid, false);
-	index = index_open(spec->relid, AccessShareLock);
+	ops = sift_store_ops_require(spec->relid, spec->is_table);
+	index = sift_agg_source_open(spec->relid, spec->is_table, AccessShareLock, NULL);
 	r->router = shared_route(ops, index, r, k, n, ps->state);
 	if (r->router != NULL)
 		ops->scope->router_counts(r->router, &r->kept, &r->total);
-	index_close(index, NoLock);
+	sift_agg_source_close(index, spec->is_table, NoLock);
 }
 
 void

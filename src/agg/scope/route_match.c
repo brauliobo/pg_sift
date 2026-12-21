@@ -296,7 +296,7 @@ route_member_matches(ScopePlan *p, const RelOptInfo *dim, AttrNumber fact_att, i
 bool
 sift_agg_scope_route_find(ScopePlan *p, IndexOptInfo *ix, AttrNumber fact_att, Oid *summary, ScopeRouteMatch match, void *arg)
 {
-	if (sift_agg_scope_index_usable(p, ix) && match(p, arg))
+	if (ix != NULL && sift_agg_scope_index_usable(p, ix) && match(p, arg))
 	{
 		if (summary != NULL)
 			*summary = InvalidOid;

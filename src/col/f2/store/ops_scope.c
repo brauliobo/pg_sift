@@ -95,12 +95,12 @@ key_codes_of(Oid key_type, SiftKeyMap *km, const Datum *keys, int nkeys, uint32 
 }
 
 static SiftScopeSpan
-scope_time_span(Relation index, const ScanKeyData *quals, int nquals)
+scope_time_span(Relation rel, const ScanKeyData *quals, int nquals)
 {
-	const int	leaf = sift_f2_rel(index)->spec.time_col - 1;
+	const SiftF2Store *s = sift_f2_store_open(rel);
+	const int	leaf = s->spec.time_cols[0] - 1;
 	/* check-memory: allow the schema and leaf map outlive the relcache entry; no catalog access before copying them */
-	const SiftColRel *r = sift_col_rel(index);
-	ColKeys ck = {.defs = r->schema->cols,.ndefs = r->schema->ncols,.first = r->first,.idesc = RelationGetDescr(index)};
+	ColKeys ck = {.defs = s->schema->cols,.ndefs = s->schema->ncols,.first = s->att_first,.idesc = RelationGetDescr(rel)};
 	SiftScopeSpan span = {.lo = PG_INT64_MIN,.hi = PG_INT64_MAX};
 	int64		unit;
 	int			attno;
@@ -151,7 +151,7 @@ scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_t
 	for (uint32 i = 0; i < (by_key ? n : 1); i++)
 	{
 		router[i] = NULL;
-		if (out[i].n > 0 && out[i].member != NULL && heap != rel)
+		if (out[i].n > 0 && out[i].member != NULL)
 		{
 			const SiftScopeSpan span = scope_time_span(rel, quals, nquals);
 
