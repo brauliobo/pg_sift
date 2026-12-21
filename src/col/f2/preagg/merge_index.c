@@ -252,6 +252,7 @@ merge_opened_parts_ex(Relation index, const SiftDerivedBase *base, const SiftPar
 			rdata = cr;
 			rlen = cl;
 		}
+		Assert(in.nsections < lengthof(sec));
 		sec[in.nsections++] = (SiftSecInput) {.tag = SEC_PREAGG_ROLLUP, .data = rdata, .len = rlen};
 		out->link.flags |= SIFT_DERIVED_PART_PARTIALS;
 	}
@@ -260,6 +261,7 @@ merge_opened_parts_ex(Relation index, const SiftDerivedBase *base, const SiftPar
 	else
 	{
 		dictsec = sift_dicts_section(dictionaries.base, ncols, 0, NULL);
+		Assert(in.nsections < lengthof(sec));
 		if (dictsec.len > 0)
 			sec[in.nsections++] = (SiftSecInput) {.tag = SEC_DICTS,.data = dictsec.data,.len = dictsec.len};
 	}
