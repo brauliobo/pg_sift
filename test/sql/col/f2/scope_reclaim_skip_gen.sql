@@ -68,9 +68,9 @@ CREATE TEMP TABLE srsg_metrics (
 INSERT INTO srsg_facts (id, entity_id, k1, k2, ts, tag, m)
 VALUES (900001, 5001, 1, 1, DATE '2024-06-16', 't_0', '{"a": 7.0}');
 SELECT sift.col_promote('srsg_facts_col') \g /dev/null
-SELECT pg_current_wal_lsn() AS w0 \gset
+SELECT pg_current_wal_insert_lsn() AS w0 \gset
 SELECT * FROM sift.maintain('srsg_scope') \g /dev/null
-SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), :'w0') AS wal_diff \gset
+SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'w0') AS wal_diff \gset
 INSERT INTO srsg_metrics
 SELECT 1, :wal_diff,
        (SELECT part_gen FROM sift.parts('srsg_scope') WHERE kind = 'immutable'),
@@ -80,9 +80,9 @@ SELECT 1, :wal_diff,
 INSERT INTO srsg_facts (id, entity_id, k1, k2, ts, tag, m)
 VALUES (900002, 5001, 1, 1, DATE '2024-06-17', 't_0', '{"a": 7.0}');
 SELECT sift.col_promote('srsg_facts_col') \g /dev/null
-SELECT pg_current_wal_lsn() AS w0 \gset
+SELECT pg_current_wal_insert_lsn() AS w0 \gset
 SELECT * FROM sift.maintain('srsg_scope') \g /dev/null
-SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), :'w0') AS wal_diff \gset
+SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'w0') AS wal_diff \gset
 INSERT INTO srsg_metrics
 SELECT 2, :wal_diff,
        (SELECT part_gen FROM sift.parts('srsg_scope') WHERE kind = 'immutable'),
@@ -92,9 +92,9 @@ SELECT 2, :wal_diff,
 INSERT INTO srsg_facts (id, entity_id, k1, k2, ts, tag, m)
 VALUES (900003, 5001, 1, 1, DATE '2024-06-18', 't_0', '{"a": 7.0}');
 SELECT sift.col_promote('srsg_facts_col') \g /dev/null
-SELECT pg_current_wal_lsn() AS w0 \gset
+SELECT pg_current_wal_insert_lsn() AS w0 \gset
 SELECT * FROM sift.maintain('srsg_scope') \g /dev/null
-SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), :'w0') AS wal_diff \gset
+SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'w0') AS wal_diff \gset
 INSERT INTO srsg_metrics
 SELECT 3, :wal_diff,
        (SELECT part_gen FROM sift.parts('srsg_scope') WHERE kind = 'immutable'),
@@ -104,9 +104,9 @@ SELECT 3, :wal_diff,
 INSERT INTO srsg_facts (id, entity_id, k1, k2, ts, tag, m)
 VALUES (900004, 5001, 1, 1, DATE '2024-06-19', 't_0', '{"a": 7.0}');
 SELECT sift.col_promote('srsg_facts_col') \g /dev/null
-SELECT pg_current_wal_lsn() AS w0 \gset
+SELECT pg_current_wal_insert_lsn() AS w0 \gset
 SELECT * FROM sift.maintain('srsg_scope') \g /dev/null
-SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), :'w0') AS wal_diff \gset
+SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'w0') AS wal_diff \gset
 INSERT INTO srsg_metrics
 SELECT 4, :wal_diff,
        (SELECT part_gen FROM sift.parts('srsg_scope') WHERE kind = 'immutable'),
