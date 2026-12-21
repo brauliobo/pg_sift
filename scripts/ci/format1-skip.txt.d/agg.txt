@@ -124,6 +124,7 @@ installcheck-agg/conditional_preagg_dirty_parity
 installcheck-agg/filter_json_order_and_union_collapse
 installcheck-agg/two/hybrid_month
 installcheck-agg/two/hybrid_month_scope_route
+installcheck-agg/two/cohort_partial_bail_dual_cube
 installcheck-agg/map_preagg_where_bins_enum
 installcheck-agg/two/hybrid_month_group_forms
 installcheck-agg/two/month_rollup_cost

@@ -111,6 +111,26 @@ shared_disable_deferred(TwoSharedScan *sh, bool any_partial)
 	return true;
 }
 
+static void
+shared_bail_paired(TwoSharedScan *sh, SiftTwoSharedArm *arms)
+{
+	for (int i = 0; i < sh->narms; i++)
+	{
+		const bool	bailed = (arms != NULL ? arms[i].bailed : sh->arm_bailed[i]);
+
+		if (bailed && sh->ctxs[i].ext != NULL && sh->ctxs[i].ext->pair_ok_grans != NULL)
+			for (int j = 0; j < sh->narms; j++)
+				if (sh->ctxs[j].ext != NULL && sh->ctxs[j].ext->pair_check_grans == sh->ctxs[i].ext->pair_ok_grans)
+				{
+					if (arms != NULL)
+						arms[j].bailed = true;
+					else
+						sh->arm_bailed[j] = true;
+					sh->active[j] = false;
+				}
+	}
+}
+
 static bool
 shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 {
@@ -144,7 +164,8 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 				any_data_rej = true;
 		}
 	}
-	if (any_data_rej && sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
+	if ((any_data_rej || (first_ok >= 0 && !all_ok)) &&
+		sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
 	{
 		if (first_ok < 0)
 		{
@@ -156,12 +177,14 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 		{
 			if (!sh->active[i])
 				continue;
-			if (sh->ctxs[i].gran_data_rejected)
+			if (sh->ctxs[i].gran_data_rejected ||
+				!two_preagg_shared_arm_whole_done(sh, i, o->desc->part_gen))
 			{
 				sh->arm_bailed[i] = true;
 				sh->active[i] = false;
 			}
 		}
+		shared_bail_paired(sh, NULL);
 		sh->lead_idx = first_ok;
 	}
 	two_preagg_shared_flush_all(sh);
@@ -194,6 +217,7 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 	bool		same_cov = true;
 	bool		any_partial = false;
 	bool		any_data_rej = false;
+	uint64		ok_mask = 0;
 
 	two_preagg_shared_reset_cache(sh);
 	for (int i = 0; i < sh->narms; i++)
@@ -213,6 +237,8 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 		if (ok)
 		{
 			n_ok++;
+			if (i < 64)
+				ok_mask |= UINT64CONST(1) << i;
 			if (first_ok < 0)
 				first_ok = i;
 			else if (!month_plans_equal(&sh->ctxs[first_ok], &sh->ctxs[i]))
@@ -228,7 +254,8 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 		else
 			sh->missed[i] = true;
 	}
-	if (any_data_rej && sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
+	if ((any_data_rej || (n_ok > 0 && n_ok < n_active)) &&
+		sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
 	{
 		if (n_ok == 0)
 		{
@@ -237,10 +264,11 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 		}
 		for (int i = 0; i < sh->narms; i++)
 		{
+			const bool	arm_ok = i < 64 ? ((ok_mask >> i) & 1) != 0 : (i == sh->lead_idx ? lead_ok : !sh->missed[i]);
+
 			if (!sh->active[i])
 				continue;
-			if (sh->ctxs[i].gran_data_rejected ||
-				(i == sh->lead_idx ? !lead_ok : sh->missed[i]))
+			if (sh->ctxs[i].gran_data_rejected || !arm_ok)
 			{
 				sh->arm_bailed[i] = true;
 				sh->active[i] = false;
@@ -248,6 +276,7 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 				n_active--;
 			}
 		}
+		shared_bail_paired(sh, NULL);
 		if (sh->arm_bailed[sh->lead_idx])
 		{
 			sh->lead_idx = first_ok;
@@ -291,30 +320,21 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 	TwoSharedScan *sh = pa->sh;
 	SiftTwoSharedArm *arms = pa->arms;
 	const bool	no_emb = o->desc->level > 0 || !sift_f2_rel_has_embedded_preagg(o->rel);
-	bool		any_bailed = false;
 
 	for (int i = 0; i < sh->narms; i++)
 	{
 		TwoPreaggCtx *ctx = &sh->ctxs[i];
 
+		if (!sh->active[i])
+			continue;
 		two_preagg_probe_one(ctx, o, no_emb);
 		if (arms[i].allow_bail && ctx->permanent_no_cube)
 		{
 			arms[i].bailed = true;
 			sh->active[i] = false;
-			any_bailed = true;
 		}
 	}
-	if (any_bailed)
-		shared_disable_deferred(sh, false);
-	for (int i = 0; i < sh->narms; i++)
-		if (arms[i].bailed && sh->ctxs[i].ext != NULL && sh->ctxs[i].ext->pair_ok_grans != NULL)
-			for (int j = 0; j < sh->narms; j++)
-				if (sh->ctxs[j].ext != NULL && sh->ctxs[j].ext->pair_check_grans == sh->ctxs[i].ext->pair_ok_grans)
-				{
-					arms[j].bailed = true;
-					sh->active[j] = false;
-				}
+	shared_bail_paired(sh, arms);
 	sh->lead_idx = -1;
 	for (int i = 0; i < sh->narms; i++)
 		if (sh->active[i])
@@ -333,13 +353,18 @@ shared_probe_cohort(TwoSharedScan *sh, SiftTwoSharedArm *arms, Snapshot snap)
 	bool		any_bail = false;
 	SharedProbeArg pa = {.sh = sh,.arms = arms};
 
+	sh->lead_idx = -1;
 	for (int i = 0; i < sh->narms; i++)
 	{
-		sh->active[i] = true;
-		any_bail |= arms[i].allow_bail;
+		sh->active[i] = !arms[i].bailed;
+		if (sh->active[i])
+		{
+			if (sh->lead_idx < 0)
+				sh->lead_idx = i;
+			any_bail |= arms[i].allow_bail;
+		}
 	}
-	sh->lead_idx = 0;
-	if (!any_bail)
+	if (!any_bail || sh->lead_idx < 0)
 		return;
 	sift_preagg_probe_first_granule(lead->vet.heap, lead->host, snap, shared_probe_granule_cb, &pa);
 }

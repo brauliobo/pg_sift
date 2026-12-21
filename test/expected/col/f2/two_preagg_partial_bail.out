@@ -264,7 +264,7 @@ BEGIN
 
     RAISE NOTICE 'PARITY_OK: 0 diffs';
 END $$;
-NOTICE:  PLAN: route=scope_a (_scope), stored_arms=0, streamed_arms=3, preagg_grans=0/5
+NOTICE:  PLAN: route=scope_a (_scope), stored_arms=1, streamed_arms=2, preagg_grans=3/5
 NOTICE:  PARITY_OK: 0 diffs
 COMMIT;
 DROP SCHEMA two_preagg_partial_bail CASCADE;
