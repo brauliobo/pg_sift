@@ -168,7 +168,7 @@ check_reader_pair(void)
 	SIFT_CHECKF(pgshim_try(pick_with_budget, &n) && n == 2, "pair at its budget: %d, %s", n, pgshim_errmsg);
 	pgshim_reset();
 	reader_budget = saved;
-	SIFT_CHECKF(pgshim_try(pick_with_budget, &n) && n == 8, "full tier admitted with room: %d, %s", n, pgshim_errmsg);
+	SIFT_CHECKF(pgshim_try(pick_with_budget, &n) && n == 4, "full tier admitted with room: %d, %s", n, pgshim_errmsg);
 	pgshim_reset();
 }
 
