@@ -131,6 +131,7 @@ TESTING_REGRESS += col/f2/lookup_mvcc_single_pass_and_zone_cache
 TESTING_REGRESS += col/f2/lookup_where_unaffected
 TESTING_REGRESS += col/f2/merge_budget
 TESTING_REGRESS += col/f2/preagg_bucket_dist_build
+TESTING_REGRESS += col/f2/preagg_live_pred_nonint
 TESTING_REGRESS += col/f2/preagg_scoped_arm_cost
 TESTING_REGRESS += col/fold_due_count
 TESTING_REGRESS += col/fold_keys_mem

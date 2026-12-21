@@ -47,19 +47,47 @@ live_value(const SiftF2GranOffer *o, const SiftGranuleView *v, int leaf, uint16 
 }
 
 static bool
-live_value_from(const SiftColDeltaGranMap *patch, const SiftGranuleView *v, int leaf, uint16 row, int64 *value, bool *null)
+live_cell_from(const SiftColDeltaGranMap *patch, const SiftGranuleView *v, int leaf, uint16 row,
+			   SiftCellKind kind, SiftCell *cell)
 {
 	const SiftColDeltaPatch *p = patch != NULL ? sift_col_delta_find_row(patch, leaf + 1, row) : NULL;
 
+	*cell = (SiftCell) {0};
 	if (p == NULL)
-		sift_granule_point_ints(v, leaf, &row, 1, value, null);
-	else
 	{
-		*null = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
-		if (!*null && SIFT_CDCOL_KIND(p->flags) != SIFT_CELL_INT)
+		if (kind == SIFT_CELL_INT)
+			sift_granule_point_ints(v, leaf, &row, 1, &cell->i, &cell->isnull);
+		else if (kind == SIFT_CELL_F8)
+			sift_granule_point_f8(v, leaf, &row, 1, &cell->f, &cell->isnull);
+		else if (kind == SIFT_CELL_STR)
+		{
+			SiftStrCell sc;
+
+			sift_granule_point_strs(v, leaf, &row, 1, &sc);
+			cell->isnull = sc.isnull;
+			cell->s = sc.p;
+			cell->slen = sc.len;
+		}
+		else
 			return false;
-		*value = *null ? 0 : p->val.i;
+		return true;
 	}
+	cell->isnull = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
+	if (cell->isnull)
+		return true;
+	if (SIFT_CDCOL_KIND(p->flags) != kind)
+		return false;
+	if (kind == SIFT_CELL_INT)
+		cell->i = p->val.i;
+	else if (kind == SIFT_CELL_F8)
+		cell->f = p->val.f;
+	else if (kind == SIFT_CELL_STR)
+	{
+		cell->s = p->val.s;
+		cell->slen = p->vlen;
+	}
+	else
+		return false;
 	return true;
 }
 
@@ -88,23 +116,16 @@ predicate_rows(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftColD
 			{
 				const int att = bit + FirstLowInvalidHeapAttributeNumber;
 				const int leaf = base->leaf[att];
-				SiftCell cell = {0};
+				const SiftCellKind kind = base->store->kinds[leaf];
+				SiftCell cell;
 
-				if (base->store->kinds[leaf] != SIFT_CELL_INT ||
+				if ((kind != SIFT_CELL_INT && kind != SIFT_CELL_F8 && kind != SIFT_CELL_STR) ||
 					sift_f2_store_attr_leaves(base->store, base->store->leaf_attno[leaf]) != 1)
 				{
 					unknown = true;
 					break;
 				}
-				if (!after)
-				{
-					if (!live_value_from(prior_patch, v, leaf, row, &cell.i, &cell.isnull))
-					{
-						unknown = true;
-						break;
-					}
-				}
-				else if (!live_value(o, v, leaf, row, &cell.i, &cell.isnull))
+				if (!live_cell_from(after ? o->patch : prior_patch, v, leaf, row, kind, &cell))
 				{
 					unknown = true;
 					break;
