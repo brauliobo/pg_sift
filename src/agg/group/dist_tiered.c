@@ -365,6 +365,11 @@ fused_flush_cb(void *arg, uint32 gid, uint64 val, uint64 mask)
 	const SiftAggSlot64 *s = c->by_gid != NULL ? c->by_gid[gid] : NULL;
 	uint64		m = mask;
 
+	if (c->g->dist_fused_put != NULL)
+	{
+		c->g->dist_fused_put(c->g->dist_arg, (uint32) (c->set - c->g->set), (uint32) (c->fg - c->g->fused_plan), s, val, mask);
+		return;
+	}
 	while (m != 0)
 	{
 		const int	arm = __builtin_ctzll(m);
@@ -437,6 +442,11 @@ fused_emit_mask_to_dist(SiftAggGroup *g, AggSet *set, int f, const AggFusedGroup
 	SiftDistinctKey *k = &g->dkey;
 	uint64		m = mask;
 
+	if (g->dist_fused_put != NULL)
+	{
+		g->dist_fused_put(g->dist_arg, (uint32) (set - g->set), (uint32) f, s, val, mask);
+		return;
+	}
 	if (g->dist_put == NULL)
 	{
 		SiftFusedSpill *fs = fused_spill_of(g, set, f);
@@ -710,6 +720,59 @@ group_dist_fused_single(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *arg
 	}
 	if (t.m > 0)
 		fused_flush_tile(g, set, f, &t);
+}
+
+/* Merge a batch of parallel fused distinct records straight into the shared fused state (or its spill file). */
+void
+group_dist_fused_merge_batch(SiftAggGroup *g, AggSet *set, int f, const uint32 *gids, const uint64 *vals, const uint64 *masks,
+							 const uint8 *prefix_buf, const uint32 *offs, const uint32 *plens, uint32 n)
+{
+	uint32		done = 0;
+
+	ensure_fused_arrays(g, set);
+	if (!fused_moved(set, f))
+	{
+		const uint64 self_bytes = set->dstate.fused[f] != NULL ? sift_fused_bytes(set->dstate.fused[f]) : 0;
+		const uint64 avail = avail_dist_budget(g, self_bytes);
+
+		if (set->dstate.fused[f] == NULL)
+		{
+			if (avail < 4096)
+				set->dstate.fused_moved[f] = true;
+			else
+				set->dstate.fused[f] = sift_fused_create(g->cx, avail);
+		}
+		else
+			sift_fused_set_budget(set->dstate.fused[f], avail);
+
+		if (!fused_moved(set, f))
+		{
+			done = sift_fused_add_batch(set->dstate.fused[f], gids, vals, masks, n);
+			if (done == n)
+				return;
+			fused_flush_to_dist(g, set, f);
+			set->dstate.fused_moved[f] = true;
+		}
+	}
+	if (done < n)
+	{
+		SiftFusedSpill *fs = fused_spill_of(g, set, f);
+
+		for (uint32 i = done; i < n; i++)
+		{
+			if (set->nk == 0)
+				sift_fused_spill_put(fs, NULL, 0, vals[i], masks[i]);
+			else
+			{
+				const uint32 plen = plens[i];
+
+				sift_dkey_reset(&g->dkey);
+				sift_bytes_put(&g->dkey, &plen, sizeof(plen));
+				sift_bytes_put(&g->dkey, prefix_buf + offs[i], plen);
+				sift_fused_spill_put(fs, g->dkey.buf, g->dkey.len, vals[i], masks[i]);
+			}
+		}
+	}
 }
 
 void

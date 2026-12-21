@@ -309,8 +309,6 @@ local_make(ParEnv *e, const SiftAggSpec *spec, bool whole, bool scan)
 	MemoryContextSwitchTo(old);
 	if (!whole)
 	{
-		if (!scan)
-			group_dist_unfuse(l->g);
 		for (int s = 0; s < l->g->nsets; s++)
 			l->g->set[s].plain_row = false;
 	}
@@ -944,7 +942,6 @@ sift_agg_par_merge_group(SiftAggParRun *r, SiftAggGroup *group)
 {
 	ParLocal	into = {.env = r->eng->env,.g = group};
 
-	group_dist_unfuse(group);
 	for (int s = 0; s < group->nsets; s++)
 		if (group->set[s].nk > 0)
 			group_table_only(group, &group->set[s]);

@@ -199,6 +199,7 @@ struct SiftAggGroup
 	SiftDistinctKey dkey;
 	SiftAggDistPut dist_put;		/* a participant of a parallel run: the rows of a COUNT(DISTINCT) go to the owner of their group instead of the set of this state */
 	void	   *dist_arg;
+	void		(*dist_fused_put) (void *arg, uint32 set_idx, uint32 fidx, const SiftAggSlot64 *s, uint64 val, uint64 mask);
 	SiftDistinctKey pkey;		/* the bytes of the group of a row: its nulls and its key */
 	int			nfilters;		/* FILTER (WHERE ..): the distinct clauses of the aggregates (group_filter.c) */
 	SiftClause *clause;
@@ -582,6 +583,8 @@ extern void group_dist_fused_group_arms(SiftAggGroup *g, AggSet *set, int f, con
 extern void group_dist_fused_plain_arms(SiftAggGroup *g, AggSet *set, int f, const SiftVec *v, uint64 arms,
 									   const SiftBatchSel *bs, const uint64 *frows);
 extern void group_dist_fused_single(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n);
+extern void group_dist_fused_merge_batch(SiftAggGroup *g, AggSet *set, int f, const uint32 *gids, const uint64 *vals, const uint64 *masks,
+										 const uint8 *prefix_buf, const uint32 *offs, const uint32 *plens, uint32 n);
 extern void group_dist_flush_set(SiftAggGroup *g, AggSet *set);
 extern void group_dist_tiered_finish(SiftAggGroup *g, AggSet *set);
 /* The counts of the grouped flat set of slot k to the groups of the table, and the set given back; *by_gid is made by the first call that needs it */

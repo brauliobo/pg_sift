@@ -107,6 +107,7 @@ StaticAssertDecl(offsetof(SiftAggRecHdr, hash64) == 8 && sizeof(SiftAggRecHdr) =
 
 #define AGGREC_DIST_INT		0x0008		/* a value of an integer COUNT(DISTINCT), see SiftAggDistRec */
 #define AGGREC_DATUM_KEYS	0x0010
+#define AGGREC_DIST_FUSED	0x0020		/* AGGREC_DIST_INT carrying uint64 arm_mask for fused group slot */
 
 /* A value of an integer COUNT(DISTINCT) (agg/par/dist.h): slot is the aggregate index, the plen bytes of its group (its nulls and its key) follow it */
 typedef struct SiftAggDistRec
