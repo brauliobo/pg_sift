@@ -3,8 +3,10 @@
 -- Also verifies exact parity and coverage counters vs serial, including after
 -- deletes and updates in covered granules.
 
+\set QUIET on
 SELECT current_setting('server_version_num')::int >= 180000 AS pg18 \gset
 \if :pg18
+SET client_min_messages = warning;
 
 SET jit = off;
 SET max_parallel_maintenance_workers = 0;
@@ -159,3 +161,5 @@ END $$;
 DROP TABLE par_dp_facts CASCADE;
 
 \endif
+\set QUIET off
+SELECT 'ok' AS status;
