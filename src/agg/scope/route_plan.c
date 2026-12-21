@@ -361,6 +361,8 @@ sift_agg_scope_route_attach(AggPlan *p)
 		}
 	if (have_best)
 	{
+		best.share = -1.0;
+		best.why = NULL;
 		p->route_why = NULL;
 		p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
 		*p->spec.route = best;
