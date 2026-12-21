@@ -226,30 +226,47 @@ static void
 sort_end_scan(ProjSortState *st)
 {
 	if (st->scan != NULL)
+	{
 		sift_agg_proj_sort_end(st->scan);
+		st->scan = NULL;
+	}
 	if (st->sort != NULL)
+	{
 		tuplesort_end(st->sort);
+		st->sort = NULL;
+	}
 	if (st->rel_scan != NULL)
+	{
 		table_endscan(st->rel_scan);
+		st->rel_scan = NULL;
+	}
 	if (st->fetch != NULL)
+	{
 		table_index_fetch_end(st->fetch);
+		st->fetch = NULL;
+	}
 	if (BufferIsValid(st->vmbuf))
+	{
 		ReleaseBuffer(st->vmbuf);
+		st->vmbuf = InvalidBuffer;
+	}
 	sift_proj_vet_cache_end(&st->vet_cache);
 	if (st->vet_slot != NULL)
+	{
 		ExecDropSingleTupleTableSlot(st->vet_slot);
+		st->vet_slot = NULL;
+	}
 	if (st->sort_slot != NULL)
+	{
 		ExecDropSingleTupleTableSlot(st->sort_slot);
+		st->sort_slot = NULL;
+	}
 	if (st->cx != NULL)
+	{
 		MemoryContextDelete(st->cx);
-	st->scan = NULL;
-	st->sort = NULL;
-	st->rel_scan = NULL;
-	st->vet_slot = st->sort_slot = NULL;
-	st->vmbuf = InvalidBuffer;
+		st->cx = NULL;
+	}
 	st->nfetch = 0;
-	st->fetch = NULL;
-	st->cx = NULL;
 	sift_horizon_read_unguard(st->derived, st->guard);
 	st->guard = false;
 	st->began = false;
