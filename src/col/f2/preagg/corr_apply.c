@@ -9,6 +9,7 @@
 #include "col/f2/compact/corr_row.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/v2.h"
 #include "core/memtrack.h"
@@ -20,6 +21,9 @@ typedef struct CorrCellBuf
 	uint32		cap;
 	uint32		csize;
 	bool		appended;
+	Relation	index;
+	const SiftPreaggGran *gran;
+	SiftPartBuf	dist;
 } CorrCellBuf;
 
 static const SiftCorrVal *
@@ -133,6 +137,111 @@ subtract_measure_i64(SiftPreaggMeasure *pm, int64 v)
 }
 
 static bool
+corr_dist_read_bytes(CorrCellBuf *cb, const SiftPreaggDistRef *ref, const uint8 **out, bool *need_free)
+{
+	const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
+
+	*need_free = false;
+	if (sift_pag_dist_inline(mode) || mode == SIFT_PDIST_EMPTY || ref->len == 0)
+	{
+		*out = NULL;
+		return true;
+	}
+	if ((ref->mode & SIFT_PDIST_PATCHED) != 0)
+	{
+		if ((uint64) ref->off + ref->len > cb->dist.len)
+			return false;
+		*out = (const uint8 *) (cb->dist.data + ref->off);
+		return true;
+	}
+	*out = sift_preagg_gran_dist_read(cb->index, cb->gran, ref);
+	if (*out == NULL)
+		return false;
+	*need_free = true;
+	return true;
+}
+
+static bool
+corr_dist_add_one(SiftPartBuf *out, const SiftPreaggDistRef *ref, const uint8 *bytes, int64 val,
+				  SiftPreaggDistRef *kept)
+{
+	const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
+	SiftPreaggSetWriter w;
+
+	if (mode == SIFT_PDIST_OVERFLOW)
+		return false;
+	sift_preagg_set_begin(&w, out);
+	do
+	{
+		SiftPreaggDistIter it;
+		int64		iv = 0;
+		uint32		mult = 0;
+		bool		placed = false;
+
+		if (mode == SIFT_PDIST_EMPTY || ref->count == 0)
+		{
+			sift_preagg_set_put(&w, val, 1);
+			continue;
+		}
+		if (!sift_preagg_dist_iter_init(&it, ref, bytes))
+			return false;
+		while (sift_preagg_dist_iter_next(&it, &iv, &mult))
+		{
+			if (!placed && val < iv)
+			{
+				sift_preagg_set_put(&w, val, 1);
+				placed = true;
+			}
+			else if (!placed && val == iv)
+			{
+				if (mult == SIFT_PDIST_MULT_SAT)
+					return false;
+				sift_preagg_set_put(&w, iv, mult + 1);
+				placed = true;
+				continue;
+			}
+			sift_preagg_set_put(&w, iv, mult);
+		}
+		if (it.bad)
+			return false;
+		if (!placed)
+			sift_preagg_set_put(&w, val, 1);
+	} while (sift_preagg_set_next_pass(&w));
+	*kept = w.ref;
+	return true;
+}
+
+static bool
+corr_dist_apply(CorrCellBuf *cb, SiftPreaggDistRef *ref, int64 val, bool is_add)
+{
+	const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
+	const uint8 *bytes = NULL;
+	bool		need_free = false;
+	bool		ok = false;
+	SiftPreaggDistRef kept = {0};
+
+	if (mode == SIFT_PDIST_OVERFLOW)
+		return false;
+	if (!corr_dist_read_bytes(cb, ref, &bytes, &need_free))
+		return false;
+	if (is_add)
+		ok = corr_dist_add_one(&cb->dist, ref, bytes, val, &kept);
+	else
+	{
+		bool		sat = false;
+
+		ok = sift_preagg_distinct_retract(&cb->dist, ref, bytes, &val, 1, &kept, &sat) && !sat;
+	}
+	if (need_free)
+		pfree((void *) bytes);
+	if (!ok)
+		return false;
+	kept.mode |= SIFT_PDIST_PATCHED;
+	*ref = kept;
+	return true;
+}
+
+static bool
 apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
 			  CorrCellBuf *cb, const SiftTransformCorrection *c,
 			  const uint8 *payload, uint32 payload_bytes)
@@ -159,7 +268,7 @@ apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int
 
 		if (v == NULL)
 			return false;
-		if (v->isnull)
+		if (v->isnull & SIFT_CORR_VAL_NULL)
 		{
 			null_mask |= UINT16_C(1) << d;
 			keys[d] = 0;
@@ -202,11 +311,23 @@ apply_one_row(const SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int
 
 		if (v == NULL || cd->meas_kind[m] != SIFT_PMEAS_INT64)
 			return false;
-		if (v->isnull)
+		if (v->isnull & SIFT_CORR_VAL_NULL)
 			continue;
 		if (is_add)
 			sift_preagg_add_i64(pm, v->val);
 		else if (!subtract_measure_i64(pm, v->val))
+			return false;
+	}
+	for (int d = 0; d < cd->ndistinct; d++)
+	{
+		const SiftCorrVal *v = find_corr_val(vals, hdr.nvals, cd->dist_leaf[d]);
+		SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(cd, grp, d);
+
+		if (v == NULL)
+			return false;
+		if (v->isnull & SIFT_CORR_VAL_NULL)
+			continue;
+		if (!corr_dist_apply(cb, ref, v->val, is_add))
 			return false;
 	}
 	return true;
@@ -249,9 +370,11 @@ corr_match_any_filter(const SiftTransformCorrection *c, const SiftPreaggCorrFilt
 	return 0;
 }
 
-static uint32
-emit_corr_granule(SiftPreaggCubeDesc *cd, CorrCellBuf *cb, SiftPartBuf *out_cells)
+static bool
+emit_corr_granule(SiftPreaggCubeDesc *cd, CorrCellBuf *cb, SiftPartBuf *out_cells, SiftPartBuf *out_dist,
+				  uint32 *nlive_out)
 {
+	const uint32 nd = sift_pag_cell_ndist(cd);
 	uint32		nlive = 0;
 
 	if (cb->appended && cb->ncells > 1)
@@ -262,15 +385,52 @@ emit_corr_granule(SiftPreaggCubeDesc *cd, CorrCellBuf *cb, SiftPartBuf *out_cell
 	for (uint32 i = 0; i < cb->ncells; i++)
 	{
 		const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) (cb->cells + (Size) i * cb->csize);
+		SiftPreaggGroupHdr *dst_grp;
 
 		if (grp->row_count == 0)
 			continue;
 		if (grp->dim_null_mask != 0)
 			cd->flags |= SIFT_PCUBE_NULL_GROUPS;
 		sift_part_buf_append(out_cells, grp, cb->csize);
+		dst_grp = (SiftPreaggGroupHdr *) (out_cells->data + out_cells->len - cb->csize);
+		dst_grp->flags &= ~SIFT_PGRP_DIST_OVERFLOW;
+		for (uint32 d = 0; d < nd; d++)
+		{
+			SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(cd, dst_grp, (int) d);
+			const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
+
+			if ((ref->mode & SIFT_PDIST_SAT_TOUCHED) != 0)
+				return false;
+			if (sift_pag_dist_inline(mode))
+				ref->mode = mode;
+			else if (mode == SIFT_PDIST_EMPTY || mode == SIFT_PDIST_OVERFLOW || ref->len == 0)
+			{
+				ref->off = (uint32) out_dist->len;
+				ref->len = 0;
+				ref->mode = mode;
+				if (mode == SIFT_PDIST_OVERFLOW)
+					dst_grp->flags |= SIFT_PGRP_DIST_OVERFLOW;
+			}
+			else
+			{
+				const uint8 *dbytes = NULL;
+				bool		need_free = false;
+				uint32		off;
+
+				if (!corr_dist_read_bytes(cb, ref, &dbytes, &need_free))
+					return false;
+				off = (uint32) out_dist->len;
+				sift_part_buf_append(out_dist, dbytes, ref->len);
+				if (need_free)
+					pfree((void *) dbytes);
+				ref->off = off;
+				ref->mode = mode;
+			}
+		}
 		nlive++;
 	}
-	return nlive;
+	*nlive_out = nlive;
+	return true;
 }
 
 static bool
@@ -278,11 +438,11 @@ apply_corr_granule(Relation index, const SiftPreaggPart *pp, int k, uint32 g,
 				   SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
 				   bool by_granule, const SiftTransformPreaggCorrs *corrs,
 				   const SiftPreaggCorrFilter *filters, int nfilters,
-				   SiftPartBuf *out_cells, uint32 *nlive_out)
+				   SiftPartBuf *out_cells, SiftPartBuf *out_dist, uint32 *nlive_out)
 {
 	const uint32 csize = sift_pag_cell_size(cd);
 	SiftPreaggGran gran;
-	CorrCellBuf cb = {.csize = csize};
+	CorrCellBuf cb = {.csize = csize, .index = index, .gran = &gran};
 	bool		ok = true;
 
 	sift_preagg_gran_read(index, pp, k, g, &gran);
@@ -310,9 +470,10 @@ apply_corr_granule(Relation index, const SiftPreaggPart *pp, int k, uint32 g,
 		}
 	}
 	if (ok)
-		*nlive_out = emit_corr_granule(cd, &cb, out_cells);
+		ok = emit_corr_granule(cd, &cb, out_cells, out_dist, nlive_out);
 	if (cb.cells != NULL)
 		pfree(cb.cells);
+	sift_part_buf_free(&cb.dist);
 	return ok;
 }
 
@@ -321,7 +482,7 @@ apply_corr_cube(Relation index, const SiftPreaggPart *pp, int k, uint32 ngranule
 				SiftPreaggCubeDesc *cd, const SiftDictEnc *const *dicts, int ncols,
 				bool by_granule, const SiftTransformPreaggCorrs *corrs,
 				const SiftPreaggCorrFilter *filters, int nfilters,
-				uint32 *first_ptr, SiftPartBuf *out_cells, uint32 *cube_max_out)
+				uint32 *first_ptr, SiftPartBuf *out_cells, SiftPartBuf *out_dist, uint32 *cube_max_out)
 {
 	uint32		total_cells = 0;
 	uint32		cube_max = 0;
@@ -332,7 +493,7 @@ apply_corr_cube(Relation index, const SiftPreaggPart *pp, int k, uint32 ngranule
 		uint32		nlive = 0;
 
 		if (!apply_corr_granule(index, pp, k, g, cd, dicts, ncols, by_granule,
-								corrs, filters, nfilters, out_cells, &nlive))
+								corrs, filters, nfilters, out_cells, out_dist, &nlive))
 			return false;
 		total_cells += nlive;
 		first_ptr[g + 1] = total_cells;
@@ -391,7 +552,7 @@ sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
 	{
 		cd[k] = pp->cube[k];
 		first_ptrs[k] = first_data + (Size) k * (ngranules + 1);
-		if (cd[k].nsketches != 0 || cd[k].ndistinct != 0 || cd[k].bin_meas != 0 ||
+		if (cd[k].nsketches != 0 || cd[k].bin_meas != 0 ||
 			(cd[k].flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)))
 			goto cleanup;
 		for (int d = 0; d < cd[k].ndims; d++)
@@ -407,7 +568,7 @@ sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
 		uint32		cube_max = 0;
 
 		if (!apply_corr_cube(index, pp, k, ngranules, &cd[k], dicts, ncols, by_granule,
-							 corrs, filters, nfilters, first_ptrs[k], &cells_buf[k], &cube_max))
+							 corrs, filters, nfilters, first_ptrs[k], &cells_buf[k], &dist_buf, &cube_max))
 			goto cleanup;
 		if (cube_max > max_live)
 			max_live = cube_max;
