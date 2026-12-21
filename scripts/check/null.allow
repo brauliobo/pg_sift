@@ -47,7 +47,7 @@ src/agg/unnest/exists.c	exists_subplan	list-first	sp is a SubPlan of the plan: i
 src/agg/unnest/jsonb.c	array_column	list-first	an index column whose indexkeys entry is 0 is an expression: the index has one indexprs entry for each of them, in order
 src/agg/first/node.c	first_begin	list-first	custom_private and custom_plans of a Sift Distinct On plan are the lists its own path function made: the packed columns and the one plan of the rows
 src/agg/safety.c	initplan_ok	list-first	subplan_runs_at_start has just tested plan_id against the length of glob->subroots, and the loop only reaches an init plan of this root
-src/col/f2/agg/proj/sort_plan.c	sift_agg_proj_sort_uses_derived	list-first	sort_plan_methods identifies a scan whose packed private list starts with the integers written by sort_pack
+src/col/f2/agg/proj/sort_plan.c	sift_agg_proj_sort_derived_oid	list-first	sort_plan_methods identifies a scan whose packed private list starts with the integers written by sort_pack
 src/col/f2/agg/proj/sort_plan.c	sort_plan_path	list-first	best is a CustomPath of sort_path_methods, whose custom_private is the list its own path function made, every entry present
 src/agg/scope/scan.c	scan_begin	list-first	custom_private and custom_exprs are the lists of the scope plan function for a scan of the facts of the members of a key: the spec and the scan spec are always there, and the key is the first of custom_exprs
 src/agg/scope/match.c	pairs_table	list-first	a pairs_query is kept only when single_table_query held, or is the query of sift_agg_match_two_paths, whose rtable is the list_make1 of the pairs table
