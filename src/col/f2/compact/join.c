@@ -84,6 +84,14 @@ carry_deletes(Relation rel, uint64 part_id, SiftPart *const *src, const SiftPart
 	res->stripped = sift_fxid_max(res->stripped, stripped);
 }
 
+/*
+ * Average rows per granule below 1/SIFT_JOIN_MICRO_GRAN_DIV of a full granule
+ * indicates a low-memory micro-granule flush (measured ~157 rows/granule at
+ * 256kB maintenance_work_mem vs. 1215+ rows/granule at 4MB and 6000 in
+ * core/f2/adopt_dv_guard).
+ */
+#define SIFT_JOIN_MICRO_GRAN_DIV	8
+
 bool
 sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDesc *const *at, int n, bool freeze)
 {
@@ -103,7 +111,7 @@ sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDe
 		const uint64 gran = (uint64) sift_f2_granule_rows();
 		const uint64 packed_granules = (total_rows + gran - 1) / gran;
 
-		if (total_granules > packed_granules + 1 && total_rows < total_granules * (gran / 8))
+		if (total_granules > packed_granules + 1 && total_rows < total_granules * (gran / SIFT_JOIN_MICRO_GRAN_DIV))
 			return false;
 	}
 	return sift_parts_joinable(rel, src, n, freeze);
