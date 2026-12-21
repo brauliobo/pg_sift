@@ -121,7 +121,7 @@ two_preagg_fanout_slab_batch(TwoPreaggCtx *ctxs, int narms, int lead_idx, SiftTw
 			smap[i].masks[k] = b->masks[smap[i].mask_idx[k]];
 		view.col = smap[i].col;
 		view.masks = smap[i].masks;
-		arms[i].used_fallback = true;
+		arms[i].has_l0_overlay = true;
 		saved_pcol = u->pcol;
 		u->pull = lead->pull;
 		u->pcol = smap[i].col_idx;

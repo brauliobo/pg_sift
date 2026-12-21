@@ -403,6 +403,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 				? (const SiftTwoExtPlan *) arms[i].plan : NULL;
 
 			arms[i].used_fallback = false;
+			arms[i].has_l0_overlay = false;
 			arms[i].needs_stream = false;
 			arms[i].handled = false;
 			arms[i].bailed = false;
@@ -512,13 +513,18 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 						ok = false;
 						break;
 					}
-					if (!arms[pull_idx].used_fallback && lead->star != NULL)
+					if (!arms[pull_idx].used_fallback && !arms[pull_idx].has_l0_overlay && lead->star != NULL)
 					{
 						sift_agg_star_open_raw(lead->star);
 						sift_agg_star_attach(lead->star, lead->pipe);
 					}
-					ctxs[pull_idx].progress.used_fallback = true;
-					arms[pull_idx].used_fallback = true;
+					if (b->part == NULL)
+						arms[pull_idx].has_l0_overlay = true;
+					else
+					{
+						ctxs[pull_idx].progress.used_fallback = true;
+						arms[pull_idx].used_fallback = true;
+					}
 					sift_f2_unnest_batch(lead, b);
 					if (b->part == NULL)
 						two_preagg_fanout_slab_batch(sh.ctxs, sh.narms, pull_idx, arms, smap, slab_shared, b);

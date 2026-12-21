@@ -195,6 +195,7 @@ typedef struct SiftTwoSharedArm
 	bool		allow_partial;
 	bool		bailed;
 	bool		used_fallback;
+	bool		has_l0_overlay;
 	bool		needs_stream;
 	bool		handled;
 } SiftTwoSharedArm;

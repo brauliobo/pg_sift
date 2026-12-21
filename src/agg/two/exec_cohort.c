@@ -362,9 +362,9 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 
 					if (ok_multi && sarms[i].handled)
 					{
-						if (sarms[i].used_fallback)
+						if (sarms[i].used_fallback || sarms[i].has_l0_overlay)
 						{
-							if (st->fallback_reason == NULL)
+							if (sarms[i].used_fallback && st->fallback_reason == NULL)
 								st->fallback_reason = "cohort arm used fallback";
 							sift_two_drain_inner_group(st, subs[a], csss[a], sarms[i].inner_group, hash, afolds[i]);
 						}
