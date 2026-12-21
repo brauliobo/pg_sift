@@ -149,11 +149,14 @@ installcheck-agg/range_preagg_wide_granule_span
 installcheck-agg/scope/route_most_selective
 installcheck-agg/scope/route_outer_level_cte
 installcheck-agg/scope/union_semi_probe
+installcheck-agg/scope/union_semi_probe_direct_semi
 installcheck-agg/scope/union_semi_probe_dual_map
 installcheck-agg/scope/union_semi_probe_large_narrow
 installcheck-agg/scope/union_semi_probe_quals
 installcheck-agg/scope/union_semi_probe_reverse_idx
 installcheck-agg/star/dense_bitmap_low_mem
+installcheck-agg/star/intersect_and_dim_order
+installcheck-agg/two/preagg_plan_spine_equiv
 installcheck-agg/two_preagg_arm_veto_order
 installcheck-agg/two_preagg_lookup_veto
 installcheck-agg/unnest_shifted_date_join

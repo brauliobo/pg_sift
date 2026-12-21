@@ -55,7 +55,8 @@ installcheck-col/volatile_notice installcheck-col/wbuf/arena/basic installcheck-
 installcheck-col/wbuf/arena/format installcheck-col/wbuf/arena/gc installcheck-col/wbuf/arena/relocate
 installcheck-col/wbuf/arena/shrink installcheck-col/wbuf/basic installcheck-col/wbuf/batch
 installcheck-col/wbuf/big_set installcheck-col/wbuf/cache installcheck-col/wbuf/keyrange installcheck-col/wbuf/lookup
-installcheck-col/wbuf/order_cache installcheck-col/wbuf/promote_stream installcheck-col/wbuf/read_priced
+installcheck-col/wbuf/order_cache installcheck-col/wbuf/promote_stream installcheck-col/cost_more_filters_not_costlier
+installcheck-col/wbuf/read_priced
 installcheck-col/wbuf/reader_memory installcheck-col/wbuf/ref_hot installcheck-col/wbuf/ref_prune
 installcheck-col/wbuf/scan_seal_suite installcheck-col/wbuf/slots installcheck-col/wildcard_keys
 installcheck-col/writer_spool_mem installcheck-col/writer_terms_mem installcheck-col/zone/jnull
