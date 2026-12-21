@@ -139,7 +139,7 @@ CREATE INDEX daily ON facts USING sift_preagg(entity_id,event_date)
  WITH(base='facts_col',unnest='doc.items',dims='label_a, label_b',
       measures='avg(val), count(val), buckets(val, 6.0, 8.0), per_fact',element_enum=flag,list_lookup=:'lookup',granularity=granule) WHERE inactive IS NULL;
 CALL pg_temp.probe('indexed',1,'NULL::jsonb');
-CALL pg_temp.probe('extra',1,$$jsonb_build_object('zone',zone)$$);
+CALL pg_temp.probe('extra',31,$$jsonb_build_object('zone',zone)$$);
 CALL pg_temp.probe('wide',31,'NULL::jsonb');
 CREATE TEMP TABLE coverage AS
  SELECT 'clean'::text AS stage,relation,state,live_rows,dirty_granules FROM sift.status()
