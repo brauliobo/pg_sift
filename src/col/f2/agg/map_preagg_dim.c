@@ -671,12 +671,10 @@ sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, 
 
 		if (d < 0 && !dc->req[i].is_str && raw >= 0)
 		{
-			const SiftColType ct = o->schema->cols[raw].type;
+			const SiftPreaggDimKind day_kind = sift_preagg_day_dim_for_col(o->schema->cols[raw].type);
 
-			if (ct == SIFT_COLT_DATE)
-				d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_DATE_DAY);
-			else if (ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ)
-				d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_TS_DAY);
+			if (day_kind != 0)
+				d = sift_agg_preagg_find_dim_kind(cd, phys, day_kind);
 		}
 		if (d < 0 && dc->req[i].month_inv)
 		{

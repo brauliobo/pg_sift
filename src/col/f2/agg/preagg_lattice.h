@@ -307,6 +307,7 @@ sift_agg_preagg_reads_for_aggs(const SiftPreaggCubeDesc *cd, const SiftAggCall *
 	if (has_bin && cd->bin_meas > 0)
 		reads.meas |= UINT32_C(1) << (cd->bin_meas - 1);
 	return reads;
+}
 
 static inline bool
 sift_preagg_is_month_dim(SiftPreaggDimKind kind)
@@ -324,14 +325,32 @@ sift_preagg_is_day_dim(SiftPreaggDimKind kind)
 }
 
 static inline bool
+sift_preagg_is_month_dim_for_col(SiftPreaggDimKind kind, SiftColType ct)
+{
+	if (ct == SIFT_COLT_DATE)
+		return kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH;
+	if (ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ)
+		return kind == SIFT_PDIM_TS_MONTH;
+	return sift_preagg_is_month_dim(kind);
+}
+
+static inline SiftPreaggDimKind
+sift_preagg_day_dim_for_col(SiftColType ct)
+{
+	if (ct == SIFT_COLT_DATE)
+		return SIFT_PDIM_DATE_DAY;
+	if (ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ)
+		return SIFT_PDIM_TS_DAY;
+	return (SiftPreaggDimKind) 0;
+}
+
+static inline bool
 sift_preagg_cube_has_day_or_month_dim(const SiftPreaggCubeDesc *cd,
 									  const SiftColSchema *schema,
-									  int leaf, bool month_ok)
+									  int leaf, bool day_ok, bool month_ok)
 {
-	const SiftColType ct = (schema != NULL && leaf >= 0 && leaf < schema->ncols)
-		? schema->cols[leaf].type : (SiftColType) 0;
-	const bool		is_date = (ct == SIFT_COLT_DATE);
-	const bool		is_ts = (ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ);
+	const SiftColType		ct = schema->cols[leaf].type;
+	const SiftPreaggDimKind day_kind = day_ok ? sift_preagg_day_dim_for_col(ct) : (SiftPreaggDimKind) 0;
 
 	for (int d = 0; d < cd->ndims; d++)
 	{
@@ -339,13 +358,9 @@ sift_preagg_cube_has_day_or_month_dim(const SiftPreaggCubeDesc *cd,
 
 		if (cd->dim_leaf[d] != leaf)
 			continue;
-		if ((is_date && k == SIFT_PDIM_DATE_DAY) ||
-			(is_ts && k == SIFT_PDIM_TS_DAY))
+		if (day_kind != 0 && k == day_kind)
 			return true;
-		if (month_ok &&
-			((is_date && (k == SIFT_PDIM_MONTH || k == SIFT_PDIM_DATE_MONTH)) ||
-			 (is_ts && k == SIFT_PDIM_TS_MONTH) ||
-			 (!is_date && !is_ts && sift_preagg_is_month_dim(k))))
+		if (month_ok && sift_preagg_is_month_dim_for_col(k, ct))
 			return true;
 	}
 	return false;
