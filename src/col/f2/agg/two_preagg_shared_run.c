@@ -490,7 +490,7 @@ qual_range_days_via_bounds(Relation heap, Relation index, const List *quals, Ind
 		sift_agg_input_init_rel(&in, index);
 	else
 		sift_agg_input_init_table(&in, heap);
-	foreach_node(Node, clause, quals)
+	foreach_ptr(Node, clause, quals)
 	{
 		SiftAggRangeSet rset = {0};
 
