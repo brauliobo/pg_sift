@@ -163,6 +163,7 @@ extern bool sift_derived_scan_lookup(SiftDerivedListCache *c);
 extern SiftDerivedListCache *sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx, SiftMemTracker *validation);
 extern void sift_derived_cache_end_scans(SiftDerivedListCache *c);
 extern void sift_derived_cache_close(SiftDerivedListCache *c, LOCKMODE lock);
+extern void sift_derived_cache_prefetch_fks(SiftDerivedListCache *c, int64 *fks, int nfks, MemoryContext scratch_cx);
 extern void sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *fk, const SiftColIn *flag, int nrows, const bool *selected, MemoryContext granule_cx);
 extern bool sift_derived_cache_entity(SiftDerivedListCache *c, int64 fk, const SiftDerivedStr **out);
 extern SiftDerivedLookupEntry *sift_derived_cache_probe(SiftDerivedListCache *c, const SiftDerivedLookupKey *key, SiftDerivedLookupEntry *scratch);

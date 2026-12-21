@@ -447,6 +447,23 @@ sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
 			continue;
 		ht = hash_create("sift remap groups", Max(16, (int) raw_ncells), &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		cells = palloc((Size) raw_ncells * csize);
+		if (cache->entity_idx != NULL)
+		{
+			int64	   *fks = palloc_array(int64, raw_ncells);
+			int			nfks = 0;
+
+			for (uint32 ci = 0; ci < raw_ncells; ci++)
+			{
+				const SiftPreaggGroupHdr *in_cell = (const SiftPreaggGroupHdr *) ((const char *) raw_cells + (uint64) ci * rsize);
+				bool		fk_null = (in_cell->dim_null_mask & (1U << m.fk_dim)) != 0;
+				bool		bypass = m.bypass_dim >= 0 && !(in_cell->dim_null_mask & (1U << m.bypass_dim)) && in_cell->keys[m.bypass_dim] != 0;
+
+				if (!bypass && !fk_null)
+					fks[nfks++] = in_cell->keys[m.fk_dim];
+			}
+			sift_derived_cache_prefetch_fks(cache, fks, nfks, CurrentMemoryContext);
+			pfree(fks);
+		}
 		for (uint32 ci = 0; ci < raw_ncells; ci++)
 		{
 			const SiftPreaggGroupHdr *in_cell = (const SiftPreaggGroupHdr *) ((const char *) raw_cells + (uint64) ci * rsize);

@@ -469,56 +469,36 @@ i64_cmp(const void *a, const void *b)
 }
 
 void
-sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *fk, const SiftColIn *flag, int nrows, const bool *selected, MemoryContext granule_cx)
+sift_derived_cache_prefetch_fks(SiftDerivedListCache *c, int64 *fks, int nfks, MemoryContext scratch_cx)
 {
-	int64	   *miss;
 	int			nmiss = 0;
 	int			m = 0;
-	int64		prev = 0;
-	bool		have_prev = false;
 	MemoryContext old;
 #ifdef SIFT_TESTING
 	int			batches = 0;
 #endif
 
-	if (!c->entity_idx || nrows <= 0)
+	if (!c->entity_idx || nfks <= 0)
 		return;
-	old = MemoryContextSwitchTo(granule_cx);
-	/* check-memory: allow bounded to one granule (<= 8192 rows) */
-	miss = palloc_array(int64, nrows);
-	for (int row = 0; row < nrows; row++)
+	for (int i = 0; i < nfks; i++)
 	{
-		uint8		tag = flag && flag->tag ? flag->tag[row] : 0;
-		bool		bypass = flag && sift_key_row_present(flag->isnull && flag->isnull[row], tag);
-		int64		key;
+		int64		key = fks[i];
 
-		if ((selected != NULL && !selected[row]) || bypass || (fk->isnull && fk->isnull[row]))
-			continue;
-		key = fk->i[row];
-		if (have_prev && key == prev)
-			continue;
-		prev = key;
-		have_prev = true;
 		if (c->last_fk_valid && c->last_fk == key)
 			continue;
 		if (entity_cache_find(c, key) != NULL)
 			continue;
-		miss[nmiss++] = key;
+		fks[nmiss++] = key;
 	}
 	if (nmiss < 2)
-	{
-		MemoryContextSwitchTo(old);
 		return;
-	}
-	qsort(miss, nmiss, sizeof(int64), i64_cmp);
+	qsort(fks, nmiss, sizeof(int64), i64_cmp);
 	for (int i = 0; i < nmiss; i++)
-		if (m == 0 || miss[i] != miss[m - 1])
-			miss[m++] = miss[i];
-	if (m == 1)
-	{
-		MemoryContextSwitchTo(old);
+		if (m == 0 || fks[i] != fks[m - 1])
+			fks[m++] = fks[i];
+	if (m < 2)
 		return;
-	}
+	old = MemoryContextSwitchTo(scratch_cx);
 	for (int off = 0; off < m; off += ENTITY_BATCH_MAX)
 	{
 		Datum		vals[ENTITY_BATCH_MAX];
@@ -533,8 +513,8 @@ sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *f
 
 		for (int i = off; i < end; i++)
 		{
-			entity_cache_put(c, miss[i], ENTITY_ATTR_NULL);
-			if (entity_key_datum(c, miss[i], &vals[nv]))
+			entity_cache_put(c, fks[i], ENTITY_ATTR_NULL);
+			if (entity_key_datum(c, fks[i], &vals[nv]))
 				nv++;
 		}
 		if (nv == 0)
@@ -560,13 +540,46 @@ sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *f
 #ifdef SIFT_TESTING
 		batches++;
 #endif
-		MemoryContextSwitchTo(granule_cx);
+		MemoryContextSwitchTo(scratch_cx);
 		pfree(arr);
 		CHECK_FOR_INTERRUPTS();
 	}
 #ifdef SIFT_TESTING
 	sift_test_derived_entity_batches = Max(sift_test_derived_entity_batches, batches);
 #endif
+	MemoryContextSwitchTo(old);
+}
+
+void
+sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *fk, const SiftColIn *flag, int nrows, const bool *selected, MemoryContext granule_cx)
+{
+	int64	   *miss;
+	int			nmiss = 0;
+	int64		prev = 0;
+	bool		have_prev = false;
+	MemoryContext old;
+
+	if (!c->entity_idx || nrows <= 0)
+		return;
+	old = MemoryContextSwitchTo(granule_cx);
+	/* check-memory: allow bounded to one granule (<= 8192 rows) */
+	miss = palloc_array(int64, nrows);
+	for (int row = 0; row < nrows; row++)
+	{
+		uint8		tag = flag && flag->tag ? flag->tag[row] : 0;
+		bool		bypass = flag && sift_key_row_present(flag->isnull && flag->isnull[row], tag);
+		int64		key;
+
+		if ((selected != NULL && !selected[row]) || bypass || (fk->isnull && fk->isnull[row]))
+			continue;
+		key = fk->i[row];
+		if (have_prev && key == prev)
+			continue;
+		prev = key;
+		have_prev = true;
+		miss[nmiss++] = key;
+	}
+	sift_derived_cache_prefetch_fks(c, miss, nmiss, granule_cx);
 	MemoryContextSwitchTo(old);
 }
 

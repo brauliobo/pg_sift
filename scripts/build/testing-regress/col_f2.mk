@@ -203,6 +203,7 @@ TESTING_REGRESS += col/f2/preagg_lookup_one_mapping
 TESTING_REGRESS += col/f2/preagg_lookup_one_mapping_shapes
 TESTING_REGRESS += col/f2/preagg_lookup_reclaim_cost
 TESTING_REGRESS += col/f2/preagg_lookup_reclaim_shrink
+TESTING_REGRESS += col/f2/preagg_lookup_remap_batched_entities
 TESTING_REGRESS += col/f2/preagg_lookup_route_leaves
 TESTING_REGRESS += col/f2/preagg_lookup_route_locality
 TESTING_REGRESS += col/f2/preagg_lookup_section_compression

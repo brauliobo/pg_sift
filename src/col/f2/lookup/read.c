@@ -645,6 +645,33 @@ sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDeriv
 		sift_deps_ref_iter_init(&it, dlp->ref_data + dlp->refs[g].off + refs_off,
 								(uint32) (dlp->refs[g].len - refs_off), false, dlp->hdr.n_out,
 								0, NULL, NULL);
+	if (cache->entity_idx != NULL)
+	{
+		SiftDepsRefIter pit = it;
+		int			cap = 64;
+		int			nfks = 0;
+		int64	   *fks = palloc_array(int64, cap);
+
+		while (sift_deps_ref_iter_next(&pit, &rec, &corrupt))
+		{
+			if (skip_unlisted_fk && (!dirty->entity_unkeyed_add || rec.out_len[0] != PG_UINT32_MAX) &&
+				!sift_conn_has(&dirty->entity_ids, rec.fk))
+				continue;
+			if (nfks == cap)
+			{
+				cap *= 2;
+				fks = repalloc_array(fks, int64, cap);
+			}
+			fks[nfks++] = rec.fk;
+		}
+		if (corrupt)
+		{
+			pfree(fks);
+			goto damaged;
+		}
+		sift_derived_cache_prefetch_fks(cache, fks, nfks, CurrentMemoryContext);
+		pfree(fks);
+	}
 	while (sift_deps_ref_iter_next(&it, &rec, &corrupt))
 	{
 		SiftDerivedLookupKey key = {0};
