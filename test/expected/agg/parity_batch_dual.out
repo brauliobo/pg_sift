@@ -78,7 +78,7 @@ SELECT pg_temp.matching('SELECT count(DISTINCT label) FROM facts') AS matching;
 matching
 t
 (1 row)
-SELECT sift_helpers.plan_text('SELECT count(DISTINCT label) FROM facts', true) ~ '32 hash partitions' AS partition_budget;
+SELECT sift_helpers.plan_text('SELECT count(DISTINCT label) FROM facts', true) ~ '4 hash partitions' AS partition_budget;
 partition_budget
 t
 (1 row)

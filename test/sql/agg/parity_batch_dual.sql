@@ -60,7 +60,7 @@ SET work_mem = '1536kB';
 SELECT pg_temp.matching('SELECT tenant_id, sum(set_id), sum(counter_b), min(counter_a), max(counter_b) FROM facts GROUP BY 1') AS matching;
 SELECT pg_temp.matching('SELECT label, count(DISTINCT value_txt) FROM facts GROUP BY 1') AS matching;
 SELECT pg_temp.matching('SELECT count(DISTINCT label) FROM facts') AS matching;
-SELECT sift_helpers.plan_text('SELECT count(DISTINCT label) FROM facts', true) ~ '32 hash partitions' AS partition_budget;
+SELECT sift_helpers.plan_text('SELECT count(DISTINCT label) FROM facts', true) ~ '4 hash partitions' AS partition_budget;
 SELECT count(*) = 0 AS temp_files_closed FROM pg_ls_tmpdir();
 
 DROP TABLE facts;
