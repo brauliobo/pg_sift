@@ -7,5 +7,6 @@ difftest difftest-bm25 difftest-mutants difftest-nopos
 installcheck-core/lease_retired_eviction
 installcheck-core/f2_maint_parity
 installcheck-core/indexes_view_derived_structure
+installcheck-core/f2/fsm_release_guard
 tap-shell-core/shm_tid_dyn_overflow
 difftest-col difftest-col-tbl f2-perf-gate installcheck-agg/hybrid/partial_preds installcheck-agg/hybrid/wide_keep_row installcheck-agg/hybrid/rescan_table
