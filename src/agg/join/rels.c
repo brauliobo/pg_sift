@@ -128,7 +128,7 @@ decide_rel(PlanRels *pr, const RelOptInfo *r)
 	{
 		const bool source = sift_agg_index_owned(ix);
 
-		owner |= source && !sift_scope_journal_managed(ix->indexoid);
+		owner |= source;
 		sifted |= source || ix->relam == am;
 	}
 	while (!owner && (part = bms_next_member(r->live_parts, part)) >= 0)

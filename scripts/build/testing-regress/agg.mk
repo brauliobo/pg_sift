@@ -423,6 +423,7 @@ TESTING_REGRESS += agg/scope/exact_share
 TESTING_REGRESS += agg/scope/filtered_distinct_summary
 TESTING_REGRESS += agg/scope/group_key
 TESTING_REGRESS += agg/scope/join_unnest_cost
+TESTING_REGRESS += agg/scope/journal_not_source
 TESTING_REGRESS += agg/scope/key_count_and_key_rels
 TESTING_REGRESS += agg/scope/key_table
 TESTING_REGRESS += agg/scope/key_table_choice

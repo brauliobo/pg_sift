@@ -43,6 +43,7 @@
 #include "agg/plan/int.h"
 #include "agg/jsonb_check.h"
 #include "agg/plan/join.h"
+#include "col/scope/scope.h"
 #include "agg/plan/part.h"
 #include "agg/plan/qual.h"
 #include "agg/plan/rows.h"
@@ -621,7 +622,7 @@ compile_keys(AggPlan *p, List *group_exprs)
 bool
 sift_agg_index_owned(const IndexOptInfo *ix)
 {
-	return !ix->hypothetical && sift_store_ops_may_own(ix->relam, false) && sift_agg_rel_owned(ix->indexoid, false);
+	return !ix->hypothetical && sift_store_ops_may_own(ix->relam, false) && sift_agg_rel_owned(ix->indexoid, false) && !sift_scope_journal_managed(ix->indexoid);
 }
 
 bool

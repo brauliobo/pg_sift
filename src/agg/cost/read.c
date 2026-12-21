@@ -272,7 +272,7 @@ rel_scannable(const PlannerInfo *root, const RelOptInfo *rel)
 			return sift_agg_rel_scannable(rte->relid);
 	}
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-		if (sift_agg_index_owned(ix) && !sift_scope_journal_managed(ix->indexoid))
+		if (sift_agg_index_owned(ix))
 			return true;
 	return false;
 }
