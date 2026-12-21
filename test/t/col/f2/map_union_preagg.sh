@@ -6,7 +6,7 @@ if [[ ${SIFT_FORMAT:-2} == 1 ]]; then
 	exit 0
 fi
 
-plan 7
+plan 8
 node_init mup 0 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off
@@ -268,6 +268,102 @@ SQL
 check "overlapping UNION ALL fused arms preserve multiplicity, hit daily map preagg, and match heap" test "$out" = '0|t|t|t'
 
 # 4. Two-window UNION ALL inside CTE (rewritten to range_dim + vqual) with hashed CASE SubPlan and unmatched LEFT JOIN
+# Use a denser fixture so stored daily cells are fewer than raw elements and cost chooses stored preagg.
+sql mup <<'SQL' >/dev/null || bail "create dense fixture"
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+SET jit = off;
+
+CREATE TABLE facts_dense (LIKE facts INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
+INSERT INTO facts_dense
+SELECT i,
+       1 + (i % 60),
+       DATE '2024-01-01' + ((i / 180) % 180),
+       i % 2,
+       jsonb_build_object(
+           'm_a', ((i * 7) % 17)::float8,
+           'm_b', ((i * 11) % 13)::float8,
+           'k_unmatched', ((i * 5) % 19)::float8
+       ),
+       CASE WHEN i % 41 = 0 THEN TIMESTAMP '2025-01-01 00:00:00' END
+FROM generate_series(0, 32767) i;
+
+CREATE INDEX facts_dense_col ON facts_dense USING sift_col (row_id, entity_id, obs_day, g1, metrics, archived_at)
+WITH (key_order = 'obs_day, entity_id', paths = 'metrics.* float8', preagg = 'off', track_changes = 'row_id');
+
+CREATE INDEX facts_dense_map_preagg_day ON facts_dense USING sift_preagg (entity_id, obs_day, g1)
+WITH (base = 'facts_dense_col', unnest = 'metrics.*',
+      measures = 'avg(value), count(distinct row_id), count(distinct entity_id), buckets(value, 4, 12), per_fact',
+      granularity = 'granule')
+WHERE archived_at IS NULL;
+
+CREATE INDEX facts_dense_map_preagg_month ON facts_dense USING sift_preagg (entity_id, date_trunc('month', obs_day::timestamp), g1)
+WITH (base = 'facts_dense_col', unnest = 'metrics.*',
+      measures = 'avg(value), count(distinct row_id), count(distinct entity_id), buckets(value, 4, 12), per_fact',
+      granularity = 'granule')
+WHERE archived_at IS NULL;
+
+VACUUM (FREEZE, ANALYZE) facts_dense;
+SQL
+
+out=$(sql mup <<'SQL'
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+WITH q AS (
+	SELECT $q$
+	WITH selected_entities AS MATERIALIZED (
+		SELECT e.entity_id, e.region_code
+		FROM dim_entities e
+		WHERE e.entity_id IN (SELECT entity_id FROM dim_pairs WHERE cohort_id = 1)
+	), trace AS NOT MATERIALIZED (
+		SELECT f.row_id, f.entity_id, f.g1, f.metrics, 0 AS run,
+		       CASE WHEN se.region_code IN (SELECT region_code FROM dim_regions WHERE region_group = 'north')
+		            THEN jsonb_build_object('reg', se.region_code) END AS tag
+		FROM facts_dense f JOIN selected_entities se ON se.entity_id = f.entity_id
+		WHERE f.archived_at IS NULL AND f.obs_day BETWEEN DATE '2024-01-10' AND DATE '2024-02-05'
+		UNION ALL
+		SELECT f.row_id, f.entity_id, f.g1, f.metrics, 1 AS run,
+		       CASE WHEN se.region_code IN (SELECT region_code FROM dim_regions WHERE region_group = 'north')
+		            THEN jsonb_build_object('reg', se.region_code) END AS tag
+		FROM facts_dense f JOIN selected_entities se ON se.entity_id = f.entity_id
+		WHERE f.archived_at IS NULL AND f.obs_day BETWEEN DATE '2024-04-10' AND DATE '2024-05-05'
+	), decoded AS (
+		SELECT t.row_id, t.entity_id, t.run, t.tag,
+		       COALESCE(l.group_label, e.key) AS grp_lbl,
+		       CASE WHEN l.group_label IS NOT NULL THEN nullif(l.sub_label, '') ELSE 'none' END AS sub_lbl,
+		       (e.value #>> '{}')::float8 AS v
+		FROM trace t
+		CROSS JOIN LATERAL jsonb_each(t.metrics) e
+		LEFT JOIN dim_lookup l ON l.g1 = t.g1 AND l.metric_key = e.key
+	)
+	SELECT run, tag, grp_lbl, sub_lbl,
+	       round(avg(v)::numeric, 6) AS avg_v,
+	       count(DISTINCT row_id) AS n_rows,
+	       count(DISTINCT entity_id) AS n_ent,
+	       count(DISTINCT row_id) FILTER (WHERE v >= 12) AS hi_rows,
+	       count(DISTINCT row_id) FILTER (WHERE v < 4) AS lo_rows
+	FROM decoded
+	GROUP BY 1, 2, 3, 4
+	$q$ AS txt
+), p AS (
+	SELECT public.explain_sift(txt) AS j, public.check_parity(txt) AS diff FROM q
+), node AS (
+	SELECT jsonb_path_query_first(j, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")') AS n,
+	       j, diff FROM p
+)
+SELECT
+	diff,
+	COALESCE((n #>> '{Sift,Granules,Answered From Stored Aggregates}')::int, 0) > 0,
+	NOT EXISTS (
+		SELECT FROM jsonb_array_elements(COALESCE(j #> '{0,Sift Refusals}', '[]'::jsonb)) r
+		WHERE r ->> 'Candidate Index' = 'facts_dense_map_preagg_day' AND r ->> 'Slug' = 'derived_shape'
+	)
+FROM node;
+SQL
+) || bail "two-window CTE range_dim check"
+check "two-window CTE with hashed CASE SubPlan hits stored preagg without derived_shape refusal and matches heap" test "$out" = '0|t|t'
+
+# 4b. Sparse fixture keeps cost refusal covered explicitly
 out=$(sql mup <<'SQL'
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -315,15 +411,15 @@ WITH q AS (
 )
 SELECT
 	diff,
-	COALESCE((n #>> '{Sift,Granules,Answered From Stored Aggregates}')::int, 0) > 0,
-	NOT EXISTS (
+	EXISTS (
 		SELECT FROM jsonb_array_elements(COALESCE(j #> '{0,Sift Refusals}', '[]'::jsonb)) r
-		WHERE r ->> 'Candidate Index' = 'facts_map_preagg_day' AND r ->> 'Slug' = 'derived_shape'
-	)
+		WHERE r ->> 'Candidate Index' = 'facts_map_preagg_day' AND r ->> 'Slug' = 'cost'
+	),
+	(n #>> '{Sift,Derived Coverage,Fallback Reason}') = 'cube_cost_exceeds_raw'
 FROM node;
 SQL
-) || bail "two-window CTE range_dim check"
-check "two-window CTE with hashed CASE SubPlan hits stored preagg without derived_shape refusal and matches heap" test "$out" = '0|t|t'
+) || bail "sparse two-window CTE cost refusal check"
+check "sparse two-window CTE refuses daily map preagg with cost / cube_cost_exceeds_raw and matches heap" test "$out" = '0|t|t'
 
 # 5. Monthly-only preagg with partial-month window exercises boundary residual cleanly with exact parity
 out=$(sql mup <<'SQL'
