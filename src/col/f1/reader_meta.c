@@ -4,6 +4,8 @@
  */
 #include "postgres.h"
 
+#include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/rel.h"
 
 #include "col/am.h"
@@ -139,8 +141,15 @@ sift_src_def_leaf(const SiftColDef *cols, int i, TupleDesc desc, SiftSrcLeaf *l)
 	l->colpath = l->kind != SCL_SCALAR || l->path != NIL || l->parent >= 0 ? pstrdup(def->path) : NULL;
 }
 
-SiftSrcLayout *
-sift_f1_idx_layout(Relation index)
+typedef struct LayoutMemo
+{
+	Oid			relid;
+	uint64		inval;
+	SiftSrcLayout *lay;
+} LayoutMemo;
+
+static SiftSrcLayout *
+idx_layout_build(Relation index)
 {
 	SiftColIndexMeta m = *sift_col_index_defs(index);	/* a copy: the cached state it points into is freed when reading an index expression reloads the entry */
 	const SiftColIndexMeta *meta = &m;
@@ -160,6 +169,37 @@ sift_f1_idx_layout(Relation index)
 			 lay->leaf[i].kind);
 	}
 	return lay;
+}
+
+SiftSrcLayout *
+sift_f1_idx_layout(Relation index)
+{
+	static HTAB *layouts;
+	static uint64 layouts_plan;
+	uint64		plan;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	const Oid	oid = RelationGetRelid(index);
+	const uint64 inval = SharedInvalidMessageCounter;
+	LayoutMemo *e;
+	MemoryContext old;
+
+	if (cx == NULL)
+		return idx_layout_build(index);
+	if (layouts_plan != plan || layouts == NULL)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(Oid), .entrysize = sizeof(LayoutMemo), .hcxt = cx};
+
+		layouts = hash_create("sift planning f1 layouts", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		layouts_plan = plan;
+	}
+	e = hash_search(layouts, &oid, HASH_FIND, NULL);
+	if (e != NULL && e->inval == inval)
+		return e->lay;
+	old = MemoryContextSwitchTo(cx);
+	e = hash_search(layouts, &oid, HASH_ENTER, NULL);
+	*e = (LayoutMemo) {.relid = oid, .inval = inval, .lay = idx_layout_build(index)};
+	MemoryContextSwitchTo(old);
+	return e->lay;
 }
 
 /* A leaf with a value in every row that is the group of the second order of a leaf holding every row: ORDER BY it reads those orders group after group (gord_bygroup) */
