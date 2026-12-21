@@ -218,7 +218,10 @@ try_bound_internal(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan
 		if (pb->bcol >= 0 && cd->bin_meas > 0)
 			reads.meas |= UINT32_C(1) << (cd->bin_meas - 1);
 		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
+		{
+			(void) map_set_miss(miss_reason, miss_fixable, "col_delta_patch", true);
 			gran.ncells = 0;
+		}
 	}
 	if (!done && gran.ncells > 0)
 	{
