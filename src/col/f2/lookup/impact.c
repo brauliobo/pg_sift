@@ -144,19 +144,24 @@ sift_lookup_plan_ctx_init(SiftLookupPlanCtx *lctx, Relation index,
 	lctx->budget = budget;
 	if (ledger == NULL || view == NULL || view->snapshot == NULL)
 		return;
-	lctx->route = sift_lookup_route_open(index, ledger, view, cx, budget);
 	if (!ledger->lookup_certified)
+	{
+		lctx->route = sift_lookup_route_open(index, ledger, view, cx, budget);
 		return;
-	if (lctx->route != NULL || verify_first_payload_identity(index, ledger, view, budget))
+	}
 	{
 		SiftDerivedListPart synth = sift_derived_list_stamp_part(&view->header, index, view->where,
 																 &ledger->certified_lookup[0],
 																 &ledger->certified_lookup[1]);
-		if (verdict != NULL && sift_derived_list_stamps_current(verdict, &synth, view->snapshot))
+
+		if (verdict != NULL &&
+			sift_derived_list_stamps_current(verdict, &synth, view->snapshot) &&
+			verify_first_payload_identity(index, ledger, view, budget))
 		{
 			lctx->cert_all_clean = true;
 			return;
 		}
+		lctx->route = sift_lookup_route_open(index, ledger, view, cx, budget);
 		if (lctx->route != NULL && spec != NULL && !view->cache_failed)
 		{
 			SiftDerivedListCache *cache = ensure_cache(spec, view);

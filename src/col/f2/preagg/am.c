@@ -216,6 +216,8 @@ typedef struct SiftJournalVerdict
 {
 	HTAB *entries;
 	bool lookup_certified;
+	bool certified_checked;
+	bool certified_current;
 	SiftConnStamp certified_lookup[2];
 } SiftJournalVerdict;
 
@@ -241,6 +243,8 @@ sift_preagg_verdict_certify(SiftJournalVerdict *verdict, bool certified, const S
 	if (verdict == NULL)
 		return;
 	verdict->lookup_certified = certified;
+	verdict->certified_checked = false;
+	verdict->certified_current = false;
 	if (certified)
 		memcpy(verdict->certified_lookup, stamps, sizeof(verdict->certified_lookup));
 }
@@ -295,6 +299,8 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 			base != NULL && base->store != NULL &&
 			base->store->host->host_kind == SIFT_F2_HOST_TABLE &&
 			sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL;
+	if (verdict != NULL && verdict->lookup_certified && verdict->certified_checked && verdict->certified_current)
+		return true;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg lookup stamp");
 	saved = MemoryContextSwitchTo(cx);
 	part = sift_part_open_desc(index, &old->part, sift_derived_part_id(index));
@@ -320,6 +326,11 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 	}
 	lookup = sift_derived_list_stamp_part(&hdr, index, where, entity_stamp, lookup_stamp);
 	current = sift_derived_list_stamps_current(verdict, &lookup, snap);
+	if (verdict != NULL && verdict->lookup_certified)
+	{
+		verdict->certified_checked = true;
+		verdict->certified_current = current;
+	}
 	if (!current && ((lookup.hdr.flags & SIFT_DERIVED_LIST_REFS) || sift_part_section(part, SEC_LOOKUP_DEPS) != NULL) && base != NULL)
 	{
 		SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
