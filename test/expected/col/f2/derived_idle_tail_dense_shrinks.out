@@ -1,6 +1,7 @@
 -- Idle sift.maintain() on a sift_preagg index whose reusable free space sits
 -- below a dense live tail of SIFT_PT_PARTHDR pages shrinks the file instead of
--- stalling on want_data + nparts + dir_meta <= hw - cut.
+-- stalling on want_data + nparts + dir_meta <= hw - cut, and continues past
+-- stale tail metadata pages whose gen matches a moved part (post_free_pct < 10%).
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
@@ -268,6 +269,13 @@ BEGIN
 
   IF dn_post.size_bytes >= dn_pre.size_bytes THEN
     RAISE EXCEPTION 'DENSE TAIL DID NOT SHRINK: size % -> %, free % -> % (% pct), reusable % -> %',
+      dn_pre.size_bytes, dn_post.size_bytes, dn_pre.free_bytes, dn_post.free_bytes,
+      round(100.0 * dn_post.free_bytes / dn_post.size_bytes, 1),
+      dn_pre.reusable_bytes, dn_post.reusable_bytes;
+  END IF;
+
+  IF 100.0 * dn_post.free_bytes / dn_post.size_bytes >= 10.0 THEN
+    RAISE EXCEPTION 'DENSE TAIL FREE PCT TOO HIGH: size % -> %, free % -> % (% pct), reusable % -> %',
       dn_pre.size_bytes, dn_post.size_bytes, dn_pre.free_bytes, dn_post.free_bytes,
       round(100.0 * dn_post.free_bytes / dn_post.size_bytes, 1),
       dn_pre.reusable_bytes, dn_post.reusable_bytes;
