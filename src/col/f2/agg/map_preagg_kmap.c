@@ -892,7 +892,7 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	if (month_rec == NULL || day_rec == NULL)
 		return false;
 	spans[nspans++] = (MapDateSpan) {split.interior_lo, split.interior_hi, true};
-	for (int i = 0; i < split.nboundary; i++)
+	for (int i = 0; i < split.nboundary && nspans < (int) lengthof(spans); i++)
 		spans[nspans++] = (MapDateSpan) {split.boundary[i].lo, split.boundary[i].hi, false};
 
 	preds = (SiftColPred *) m->u->ps.pred;
