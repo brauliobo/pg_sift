@@ -417,13 +417,17 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	if (i >= 0)
 	{
 		bool		tier_up,
-					unsettled_wait;
+					unsettled_wait,
+					delay_tightened = false;
 		TimestampTz not_before;
 
 		s = &m->slot[i];
 		if (eff.kind == SIFT_MK_DERIVED_REFRESH)
 		{
+			const uint32 prev_delay_ms = m->part_key[i].refresh.delay_ms;
+
 			eff.part_key.refresh = sift_maint_refresh_merge(m->part_key[i].refresh, eff.part_key.refresh);
+			delay_tightened = eff.part_key.refresh.delay_ms < prev_delay_ms;
 			m->part_key[i] = eff.part_key;
 			eff.wake_backoff |= sift_maint_refresh_ready(eff.part_key.refresh);
 			score = s->quanta == 0 ? sift_maint_request_score(m, &eff, tier) : sift_maint_score(tier, 0);
@@ -447,7 +451,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 				s->backoff_hits = 0;
 				res = SIFT_ENQ_UPGRADED;
 			}
-			else if (s->kind == SIFT_MK_DERIVED_REFRESH && !s->backed_off)
+			else if (s->kind == SIFT_MK_DERIVED_REFRESH && !s->backed_off && delay_tightened)
 			{
 				const TimestampTz deb = sift_maint_refresh_debounce(eff.part_key.refresh, now);
 
