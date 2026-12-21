@@ -143,7 +143,7 @@ FX_col/f2/compact/hybrid_dict = $(CPU)
 
 LIB_col/f2/compact/hybrid_splice = $(filter-out col/f2/preagg/v2_join.c,$(PREAGG_BUILD)) col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c col/granule/enc_str.c core/par/arena.c col/f2/mstats.c core/errctx.c
 LIB_col/f2/compact/hybrid_inputs = col/f2/compact/outputs.c col/f2/key/enc.c col/f2/key/marks.c col/f2/meta.c col/f2/part/format.c col/f2/preagg/decl.c core/f2/manifest/tree_io.c
-LIB_col/f2/compact/plan = col/f2/compact/ranges.c col/f2/compact/outputs.c col/f2/key/marks.c col/f2/key_sig.c col/f2/part/read.c
+LIB_col/f2/compact/plan = col/f2/compact/ranges.c col/f2/compact/outputs.c col/f2/key/marks.c col/f2/key_sig.c col/f2/part/read.c col/granule/part/join.c
 FX_col/f2/compact/plan = $(B)/col/f2/compact/plan_stubs.o
 LIB_col/f2/del/pend_big = core/errctx.c
 LIB_col/f2/gbuf_dv_pin = col/f2/gbuf/gbuf.c $(CACHEBUDGET_LIB)
