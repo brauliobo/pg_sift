@@ -554,7 +554,7 @@ sweep_store(const Step *s, const TierRun *t, SiftTierSweepTally *tally, SiftTier
 				break;
 			if (probe->n)
 				continue;
-			if (!ConditionalLockPage(s->rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock))
+			if (!sift_f2_maint_lock_try(s->rel))
 			{
 				tally->busy = true;
 				break;
@@ -562,7 +562,7 @@ sweep_store(const Step *s, const TierRun *t, SiftTierSweepTally *tally, SiftTier
 			refs = sift_tier_refs(s->rel, &n);
 			gate = sweep_gate(s);
 			st = sift_tier_sweep_key(t->be, scope, key, refs, n, &gate, tally, err);
-			UnlockPage(s->rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
+			sift_f2_maint_lock_release(s->rel);
 			if (st != SIFT_TIER_OK)
 				break;
 		}
@@ -700,12 +700,12 @@ sift_f2_tier_maintain(Relation rel, SiftF2Store *store, FullTransactionId horizo
 		ereport(WARNING, (errmsg("sift: \"%s\" is in a logical publication: its TTL does not run", RelationGetRelationName(rel))));
 	else if (ttl_slot >= 0)
 		ttl_step(&s, ttl_slot, sift_tier_cutoff(store, ttl_slot, s.now, ttl.retention_us));
-	if (has_tier && store->spec.time_cols[Max(ttl_slot, 0)] > 0 && ConditionalLockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock))
+	if (has_tier && store->spec.time_cols[Max(ttl_slot, 0)] > 0 && sift_f2_maint_lock_try(rel))
 	{
 		TierRun		t = {.pol = tier, .slot = Max(ttl_slot, 0)};
 		bool		complete = tier_step(&s, &t);
 
-		UnlockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
+		sift_f2_maint_lock_release(rel);
 		if (complete)
 			sweep(&s, &t);
 	}

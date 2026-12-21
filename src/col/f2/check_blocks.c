@@ -26,6 +26,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/part_lock.h"
 #include "core/restrict.h"
 
 #ifdef SIFT_TESTING
@@ -161,6 +162,13 @@ sift_f2_check_blocks(Relation rel)
 		left_out(rel, "the owners of its blocks", RecoveryInProgress() ? "the server is a standby, whose replay writes the relation" : "another session is writing the relation");
 		return;
 	}
+	if (!sift_f2_maint_lock_try(rel))
+	{
+		if (!held)
+			UnlockRelation(rel, ShareLock);
+		left_out(rel, "the owners of its blocks", "maintenance is running on the relation");
+		return;
+	}
 	/* the pages of the metadata pool are named by no page until the pool gives them back to the free list, which writes: a read-only transaction counts no block as a leak */
 	if (XactReadOnly)
 		left_out(rel, "the blocks that nothing names", "the transaction is read-only");
@@ -174,6 +182,7 @@ sift_f2_check_blocks(Relation rel)
 			left_out(rel, "the blocks that nothing names", "the orphan sweep is still pending");
 	}
 	check_owners(rel, leaks);
+	sift_f2_maint_lock_release(rel);
 	if (!held)
 		UnlockRelation(rel, ShareLock);
 }

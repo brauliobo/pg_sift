@@ -638,7 +638,7 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 		sift_check_maintain(RelationGetRelid(rel));
 	else
 		sift_inspect_maintain_table_acl(rel);
-	if (sift_f2_maintenance_busy(rel) || !ConditionalLockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock))
+	if (sift_f2_maintenance_busy(rel) || !sift_f2_maint_lock_try(rel))
 	{
 		res->busy = true;
 		res->step = SIFT_MSTEP_BUSY;
@@ -647,7 +647,7 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 	}
 	if (!ConditionalLockRelationOid(heapoid, ShareUpdateExclusiveLock))
 	{
-		UnlockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
+		sift_f2_maint_lock_release(rel);
 		res->busy = true;
 		res->step = SIFT_MSTEP_BUSY;
 		res->blocks_before = res->blocks_after = RelationGetNumberOfBlocks(rel);
@@ -679,7 +679,7 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 	}
 	after = f2_shape(rel);
 	UnlockRelationOid(heapoid, ShareUpdateExclusiveLock);
-	UnlockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
+	sift_f2_maint_lock_release(rel);
 	f2_result(&before, &after, res);
 }
 
