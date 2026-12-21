@@ -524,13 +524,19 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 				plans[pair_a0].pair_disjoint_ecol = pair_sub_ecol;
 				plans[pair_a0].pair_ok_grans = plans[pair_a1].pair_check_grans = pgs;
 			}
-			if (bms_num_members(eligible) >= 2)
+			if (!multi || bms_num_members(eligible) >= 2)
 			{
 				TwoFold    *cfold = fold;
 
 				sift_two_run_preagg_cohorts(st, estate, order, nord, narms, eligible, subs, csss, ists, plans,
 											has_pair, pair_a0, pair_a1, hash, &cfold, &shared_done, &shared_bailed);
 				fold = cfold;
+				/* a lone arm the hybrid did not serve retries its own runner */
+				if (!multi)
+				{
+					bms_free(shared_bailed);
+					shared_bailed = NULL;
+				}
 			}
 			for (int oi = 0; oi < nord; oi++)
 			{
