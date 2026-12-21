@@ -156,7 +156,8 @@ sort_groups(TwoState *st)
 }
 
 static bool
-preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_cell_keys, List *spine_join_keys,
+preagg_arm_plan(const TwoState *st, EState *estate, int arm_idx, PlanState *arm, int id_attno,
+				List *spine_cell_keys, List *spine_join_keys,
 				SubqueryScanState **sub_out, CustomScanState **css_out, SiftAggState **ist_out, SiftTwoExtPlan *plan_out)
 {
 	SubqueryScanState *sub = NULL;
@@ -201,10 +202,25 @@ preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_ce
 		sift_two_bind_dead_lookup_plan(&ist->spec->ext->dim[plan_out->dead_left_dim],
 									  list_nth(css->custom_ps, plan_out->dead_left_dim),
 									  ist->nsources == 1 ? &ist->sources[0] : NULL, &plan_out->dead_lookup, st->gcx);
+	if (plan_out->njexpr > 0 && st->jexpr_cache[arm_idx] == NULL)
+		st->jexpr_cache[arm_idx] = MemoryContextAllocZero(estate->es_query_cxt, plan_out->njexpr * sizeof(*st->jexpr_cache[arm_idx]));
+	plan_out->jexpr_cache = st->jexpr_cache[arm_idx];
 	*sub_out = sub;
 	*css_out = css;
 	*ist_out = ist;
 	return true;
+}
+
+static bool
+replan_arm_without_dist_id(const TwoState *st, EState *estate, int a,
+						   List *spine_cell_keys, List *spine_join_keys,
+						   SubqueryScanState **subs, CustomScanState **csss,
+						   SiftAggState **ists, SiftTwoExtPlan *plans)
+{
+	return preagg_arm_plan(st, estate, a, (PlanState *) list_nth(st->arms, a), 0,
+						   spine_cell_keys, spine_join_keys,
+						   &subs[a], &csss[a], &ists[a], &plans[a]) &&
+		plans[a].base.rewrite_dist_id == 0;
 }
 void
 sift_two_drain_inner_group(TwoState *st, SubqueryScanState *sub, CustomScanState *css, SiftAggGroup *igroup,
@@ -424,15 +440,10 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			: (a < list_length(st->arm_id_attnos) ? list_nth_int(st->arm_id_attnos, a) : 0);
 		const int	id_att = (arm_disjoint || candidate_pair) ? raw_id : 0;
 
-		if (preagg_arm_plan(st, (PlanState *) list_nth(st->arms, a), id_att,
+		if (preagg_arm_plan(st, estate, a, (PlanState *) list_nth(st->arms, a), id_att,
 							spine_cell_keys, spine_join_keys,
 							&subs[a], &csss[a], &ists[a], &plans[a]))
-		{
-			if (plans[a].njexpr > 0 && st->jexpr_cache[a] == NULL)
-				st->jexpr_cache[a] = MemoryContextAllocZero(estate->es_query_cxt, plans[a].njexpr * sizeof(*st->jexpr_cache[a]));
-			plans[a].jexpr_cache = st->jexpr_cache[a];
 			eligible = bms_add_member(eligible, a);
-		}
 	}
 	if (multi && !bms_is_empty(non_disjoint))
 	{
@@ -447,10 +458,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			{
 				if (!bms_is_member(a, eligible) || plans[a].base.rewrite_dist_id == 0)
 					continue;
-				if (!preagg_arm_plan(st, (PlanState *) list_nth(st->arms, a), 0,
-									 spine_cell_keys, spine_join_keys,
-									 &subs[a], &csss[a], &ists[a], &plans[a]) ||
-					plans[a].base.rewrite_dist_id != 0)
+				if (!replan_arm_without_dist_id(st, estate, a, spine_cell_keys, spine_join_keys, subs, csss, ists, plans))
 					eligible = bms_del_member(eligible, a);
 			}
 		}
@@ -489,17 +497,8 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 					for (int a = 0; a < narms; a++)
 						if (bms_is_member(a, eligible) && plans[a].base.rewrite_dist_id != 0)
 						{
-							if (!preagg_arm_plan(st, (PlanState *) list_nth(st->arms, a), 0,
-												 spine_cell_keys, spine_join_keys,
-												 &subs[a], &csss[a], &ists[a], &plans[a]) ||
-								plans[a].base.rewrite_dist_id != 0)
+							if (!replan_arm_without_dist_id(st, estate, a, spine_cell_keys, spine_join_keys, subs, csss, ists, plans))
 								eligible = bms_del_member(eligible, a);
-							else if (plans[a].njexpr > 0)
-							{
-								if (st->jexpr_cache[a] == NULL)
-									st->jexpr_cache[a] = MemoryContextAllocZero(estate->es_query_cxt, plans[a].njexpr * sizeof(*st->jexpr_cache[a]));
-								plans[a].jexpr_cache = st->jexpr_cache[a];
-							}
 						}
 				if (has_pair && (!bms_is_member(pair_a0, eligible) || !bms_is_member(pair_a1, eligible)))
 				{
