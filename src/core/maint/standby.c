@@ -20,6 +20,13 @@ sift_standby_sender_active(const WalSnd *w)
 		(w->state == WALSNDSTATE_CATCHUP || w->state == WALSNDSTATE_STREAMING);
 }
 
+/* Receive-only streams report write/flush without replay and cannot serve standby queries. */
+static bool
+sender_replays_wal(XLogRecPtr apply, XLogRecPtr received)
+{
+	return !(XLogRecPtrIsInvalid(apply) && !XLogRecPtrIsInvalid(received));
+}
+
 static bool
 standby_scan(bool sync_only, uint64 *lag_bytes, XLogRecPtr *replay_floor)
 {
@@ -51,14 +58,11 @@ standby_scan(bool sync_only, uint64 *lag_bytes, XLogRecPtr *replay_floor)
 		apply = w->apply;
 		received = Max(w->write, w->flush);
 		SpinLockRelease(&w->mutex);
-		if (!streams || (sync_only && sync_priority <= 0))
+		if (!streams || (sync_only && sync_priority <= 0) || !sender_replays_wal(apply, received))
 			continue;
 		found = true;
 		if (lag_bytes == NULL && replay_floor == NULL)
 			return true;
-		/* Receive-only streams report write/flush without replay and cannot serve standby queries. */
-		if (XLogRecPtrIsInvalid(apply) && !XLogRecPtrIsInvalid(received))
-			continue;
 		floor = Min(floor, apply);
 		if (lag_bytes != NULL && !XLogRecPtrIsInvalid(apply) && apply < insert)
 			*lag_bytes = Max(*lag_bytes, insert - apply);
