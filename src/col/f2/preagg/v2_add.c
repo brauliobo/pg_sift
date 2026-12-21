@@ -55,6 +55,11 @@ sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols,
 	sift_preagg_build_seal(b, g);
 	old = MemoryContextSwitchTo(b->gcx);
 	sift_preagg_budget_add_granule(b->budget, granule_bytes, nrows, b->plan.ncols);
+	if (selected == NULL)
+		b->member_rows += nrows;
+	else
+		for (int r = 0; r < nrows; r++)
+			b->member_rows += selected[r] ? 1 : 0;
 	for (int k = 0; k < b->plan.ncubes; k++)
 		used_all += sift_preagg_build_cube_bytes(b, k) + b->plan.cube[k].nsketches * sizeof(SiftPreaggSketchSpec);
 	for (int k = 0; k < b->plan.ncubes; k++)
@@ -144,6 +149,10 @@ sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len)
 const uint64 *
 sift_preagg_v2_cube_elems(const SiftPreaggBuild *b)
 { return b != NULL ? b->cube_elems : NULL; }
+
+uint64
+sift_preagg_v2_member_rows(const SiftPreaggBuild *b)
+{ return b != NULL ? b->member_rows : 0; }
 
 static int
 cell_cmp(const void *a, const void *b)

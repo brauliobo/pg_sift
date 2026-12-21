@@ -828,6 +828,12 @@ sift_preagg_stream_add(SiftPreaggStream *s, const SiftColIn *cols, int nrows,
 	const int	ncols = s->plan.ncols;
 	const Size	cap = s->budget->cap;
 	MemoryContext old = MemoryContextSwitchTo(s->build->gcx);
+
+	if (selected == NULL)
+		s->build->member_rows += nrows;
+	else
+		for (int r = 0; r < nrows; r++)
+			s->build->member_rows += selected[r] ? 1 : 0;
 	bool		ok = true;
 
 	sift_preagg_budget_add_granule(s->budget, bytes, nrows, ncols);
@@ -904,5 +910,11 @@ const uint64 *
 sift_preagg_stream_cube_elems(const SiftPreaggStream *s)
 {
 	return s != NULL && s->build != NULL ? s->build->cube_elems : NULL;
+}
+
+uint64
+sift_preagg_stream_member_rows(const SiftPreaggStream *s)
+{
+	return s != NULL && s->build != NULL ? s->build->member_rows : 0;
 }
 
