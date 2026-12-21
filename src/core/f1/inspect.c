@@ -281,6 +281,8 @@ maintain_directory(const SiftApiRel *r, MaintainResult *res, bool force)
 	SiftIndexStats before = {0},
 				after = {0};
 	uint64		busy_gen = 0;
+	TimestampTz start = GetCurrentTimestamp();
+	SiftJob		job = SIFT_JOB_PROMOTE;
 
 	res->blocks_before = RelationGetNumberOfBlocks(index);
 	if (!sift_maint_lock(index, false))
@@ -298,6 +300,7 @@ maintain_directory(const SiftApiRel *r, MaintainResult *res, bool force)
 			sift_maint_unlock(index);
 			rewritten = sift_mops_rewrite_ex(ops, index, &res->promoted);
 			res->merged = Max(0, rewritten);
+			job = SIFT_JOB_REWRITE;
 		}
 		else
 		{
@@ -308,6 +311,8 @@ maintain_directory(const SiftApiRel *r, MaintainResult *res, bool force)
 				CHECK_FOR_INTERRUPTS();
 			}
 			sift_maint_unlock(index);
+			if (res->merged > 0)
+				job = SIFT_JOB_MERGE;
 		}
 		sift_mops_cut_free_end(ops, index);
 		if (r->am == SIFT_API_BM25)
@@ -315,6 +320,7 @@ maintain_directory(const SiftApiRel *r, MaintainResult *res, bool force)
 		else
 			sift_col_stats(index, &after);
 		res->dead_rows = Max(0, before.dead_rows - after.dead_rows);
+		sift_worker_ok(index, job, start);
 	}
 	res->blocks_after = RelationGetNumberOfBlocks(index);
 	index_close(index, RowExclusiveLock);
