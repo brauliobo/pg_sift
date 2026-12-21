@@ -171,8 +171,8 @@ BEGIN
     END IF;
 END $$;
 NOTICE:  parity_ok: on=6 off=6
-NOTICE:  1p_62d: direct=15 residual=0 scanned=0 pruned=0 bufs=51 (max_possible_granules=30)
-NOTICE:  2p_62d: direct=14 residual=1 bufs=46
+NOTICE:  1p_62d: direct=15 residual=0 scanned=0 pruned=0 bufs=52 (max_possible_granules=30)
+NOTICE:  2p_62d: direct=14 residual=1 bufs=47
 DROP TABLE facts;
 DROP TABLE maps;
 DROP EXTENSION pg_sift;

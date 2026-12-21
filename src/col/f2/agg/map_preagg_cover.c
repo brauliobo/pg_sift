@@ -155,6 +155,16 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 
 	if (!map_find_date_span(m, o, &lo_idx, &hi_idx, &date_leaf, &split))
 		return false;
+	if (split.nboundary > 0)
+	{
+		int64		interior_days = (int64) split.interior_hi - (int64) split.interior_lo + 1;
+		int64		boundary_days = 0;
+
+		for (int i = 0; i < split.nboundary; i++)
+			boundary_days += (int64) split.boundary[i].hi - (int64) split.boundary[i].lo + 1;
+		if (interior_days <= boundary_days)
+			return false;
+	}
 	foreach_ptr(SiftPreaggStored, stored, m->stored)
 	{
 		int			cur = idx++;
