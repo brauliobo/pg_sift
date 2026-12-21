@@ -1,8 +1,7 @@
 -- Inner joins that mix a non-element key with element keys must keep element
--- hash keys on LATERAL lookup dimensions (PG cannot reorder them ahead of the
--- element scan). For non-lateral INNER joins whose element scan can raise,
--- demoted element keys remain in elem_resid so the cost model prices their
--- fanout instead of picking a quadratic expand().
+-- hash keys on both LATERAL and regular INNER lookup dimensions so they share
+-- the 3-key hash-probe path instead of demoting element keys into resid and
+-- falling back to expand() or plain PostgreSQL.
 
 LOAD 'pg_sift';
 SET client_min_messages = warning;
@@ -85,8 +84,8 @@ DECLARE
               AND f.entity_id IN (1, 2) AND x.val IS NOT NULL
             GROUP BY 1, 2
         $q$],
-        -- 3. Regular non-lateral INNER JOIN on (kind, k1, k2) with raising element scan
-        ARRAY['regular_inner_join', 'false', $q$
+        -- 3. Regular non-lateral INNER JOIN on (kind, k1, k2)
+        ARRAY['regular_inner_join', 'true', $q$
             SELECT m.out_k1, m.out_k2, count(*) AS n, avg(x.val) AS av
             FROM facts f JOIN ents e ON e.id = f.entity_id
             CROSS JOIN LATERAL jsonb_to_recordset(f.doc['items']) AS x(k1 text, k2 text, tag text, val float8)

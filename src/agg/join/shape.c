@@ -818,14 +818,37 @@ key_condition(PlannerInfo *root, SiftAggJoinDim *d, int k)
 }
 
 /*
- * Demote element keys of an INNER dimension only when it is non-lateral and
- * the element relation can raise: otherwise keeping them in the hash table
- * preserves error order without forcing expand() on the non-element keys.
+ * True iff d has a non-element join/residual condition that can drop a row
+ * before the element relation is evaluated (e.g. d.score > f.id).
  */
 static bool
-elem_keys_must_follow(const SiftAggJoinDim *d, bool elem_raises)
+has_non_elem_dim_qual(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim *d)
 {
-	return d->mode == SAGG_J_INNER_EQUI && !d->lateral && elem_raises;
+	Relids		elem = bms_make_singleton(sh->elem->relid);
+	List	   *lists[2] = {d->on, sh->resid};
+
+	for (int j = 0; j < 2; j++)
+		foreach_node(RestrictInfo, ri, lists[j])
+		{
+			Relids		vars = pull_varnos(root, (Node *) ri->clause);
+
+			if (bms_overlap(vars, d->rels) && !bms_overlap(vars, elem))
+				return true;
+		}
+	return false;
+}
+
+/*
+ * Demote element keys of an INNER dimension only when it is non-lateral, the
+ * element relation can raise, and a non-element condition on the dimension
+ * could drop rows before the element scan runs. Otherwise keeping all keys in
+ * the hash table preserves the multi-key hash probe without expand().
+ */
+static bool
+elem_keys_must_follow(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim *d, bool elem_raises)
+{
+	return d->mode == SAGG_J_INNER_EQUI && !d->lateral && elem_raises &&
+		has_non_elem_dim_qual(root, sh, d);
 }
 
 void
@@ -841,7 +864,7 @@ sift_agg_join_elem_keys_late(PlannerInfo *root, SiftAggJoinShape *sh)
 		SiftAggJoinDim *d = &sh->dim[i];
 		int			n = 0;
 
-		if (!elem_keys_must_follow(d, elem_raises))
+		if (!elem_keys_must_follow(root, sh, d, elem_raises))
 			continue;
 		for (int k = 0; k < d->nkeys; k++)
 			n += !elem_key(root, sh, d, k);
