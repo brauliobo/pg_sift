@@ -1326,13 +1326,16 @@ col/f2/agg/proj/sort_exec.c	loop*2	first_key_bounds query_with_preds rest_leaves
 col/f2/agg/proj/sort_exec.c	loop*3	open_part_streams part_next
 col/f2/agg/proj/sort_ios.c	allocate	sift_proj_vet_cache_put
 col/f2/agg/proj/sort_ios.c	loop	sift_agg_sort_ios_fill
-col/f2/agg/proj/sort_plan.c	allocate	compile_on placeholder_value sort_keys
-col/f2/agg/proj/sort_plan.c	allocate loop	sort_relation
-col/f2/agg/proj/sort_plan.c	allocate loop*2	sort_unpack
-col/f2/agg/proj/sort_plan.c	callback	sort_begin sort_end sort_exec sort_explain sort_pathlist sort_rescan
-col/f2/agg/proj/sort_plan.c	loop	compile_ios pick_projection rel_var sort_next store_att
+col/f2/agg/proj/sort_plan.c	allocate	compile_on placeholder_value
+col/f2/agg/proj/sort_plan.c	callback	sort_begin sort_end sort_exec sort_explain sort_pathlist
+col/f2/agg/proj/sort_plan.c	loop	compile_ios pick_projection rel_var store_att
 col/f2/agg/proj/sort_plan.c	loop*2	sort_pack
-col/f2/agg/proj/sort_plan.c	loop*3	sort_query
+col/f2/agg/proj/sort_plan_exec.c	allocate	sort_keys
+col/f2/agg/proj/sort_plan_exec.c	allocate loop	sort_relation
+col/f2/agg/proj/sort_plan_exec.c	allocate loop*2	sort_unpack
+col/f2/agg/proj/sort_plan_exec.c	callback	sort_rescan
+col/f2/agg/proj/sort_plan_exec.c	loop	sort_next
+col/f2/agg/proj/sort_plan_exec.c	loop*3	sort_query
 col/f2/agg/range_qual.c	allocate	sift_f2_agg_range_test
 col/f2/agg/range_qual.c	allocate*2	bound_test
 col/f2/agg/range_qual.c	allocate*3 loop	sift_f2_agg_time_bound_zones
@@ -1988,7 +1991,7 @@ col/f2/compact/ranges.c	allocate*2	sift_compact_ranges_begin
 col/f2/compact/tiered.c	allocate loop*4	sift_compact_pick_tiered
 col/f2/compact/tiered.c	loop	sift_compact_l0_crowded sift_compact_l0_pressure
 col/f2/compact/transform_draft.c	allocate*2 loop*2	capture_draft_core
-col/f2/compact/transform_log.c	allocate*2 loop	sift_transform_move_event
+col/f2/compact/transform_log_gc.c	allocate*2 loop	sift_transform_move_event
 col/f2/compact/transform_resolve.c	allocate	xform_bfs_init
 col/f2/compact/transform_resolve.c	allocate loop*2	resolve_event_gmap
 col/f2/compact/transform_resolve.c	allocate*5 loop*4	sift_transform_read_preagg_corrs
@@ -2405,12 +2408,13 @@ col/f2/derived/check.c	allocate loop	read_base_parts
 col/f2/derived/check.c	loop	collect_base_parts
 col/f2/derived/check.c	loop*5	check_storage
 col/f2/derived/dirty_apply.c	loop	sift_derived_carry_unsettled_part
-col/f2/derived/dirty_plan.c	allocate loop*4	split_lineage_part
 col/f2/derived/dirty_plan.c	allocate*2 loop	plan_one_part sift_derived_plan_from_sorted
 col/f2/derived/dirty_plan.c	allocate*2 loop*3	diff_preagg_dv_bits
 col/f2/derived/dirty_plan.c	allocate*2 loop*6	sift_derived_dirty_plan_build
-col/f2/derived/dirty_plan.c	loop	check_part_lineage ledger_part_bytes mark_range part_has_batch_cd range_has_dirty sift_derived_records_unsettled_carry_ok sift_derived_split_dirty_part
-col/f2/derived/dirty_plan.c	loop*2	sift_derived_split_bisect
+col/f2/derived/dirty_plan.c	loop	check_part_lineage ledger_part_bytes mark_range part_has_batch_cd sift_derived_records_unsettled_carry_ok
+col/f2/derived/dirty_plan_split.c	allocate loop*4	split_lineage_part
+col/f2/derived/dirty_plan_split.c	loop	range_has_dirty sift_derived_split_dirty_part
+col/f2/derived/dirty_plan_split.c	loop*2	sift_derived_split_bisect
 col/f2/derived/eval.c	loop	row_datum sift_derived_predicate_pass
 col/f2/derived/idle_tail.c	allocate loop	sift_derived_tail_take_extents
 col/f2/derived/idle_tail.c	allocate loop*3	relocate_tail_batch
@@ -2877,10 +2881,11 @@ col/f2/preagg/delta.c	allocate*3	take_dist
 col/f2/preagg/delta.c	allocate*3 loop*2	read_elem_f8 read_elem_ints
 col/f2/preagg/delta.c	allocate*4 loop*11	sift_preagg_v2_subtract
 col/f2/preagg/delta.c	allocate*9 loop*5	read_rows
-col/f2/preagg/delta.c	loop	elem_group_leaf group_hash indexed_group pending_rows rows_within unseen_rows
+col/f2/preagg/delta.c	loop	elem_group_leaf group_hash indexed_group rows_within
 col/f2/preagg/delta.c	loop*2	cell_codes_ok flush_dist_work indexed_group_at row_hash subtract_row_facts
 col/f2/preagg/delta.c	loop*3	leaves_in_granule sift_preagg_v2_subtract_cols subtract_cell_entry
 col/f2/preagg/delta.h	loop	sift_preagg_patch_points
+col/f2/preagg/delta_rows.c	loop	pending_rows unseen_rows
 col/f2/preagg/distinct.c	allocate loop	dist_grow
 col/f2/preagg/distinct.c	allocate loop*3	write_int_set
 col/f2/preagg/distinct.c	allocate*2 loop	sift_preagg_distinct_add
@@ -3602,8 +3607,7 @@ col/f2/store/jsonb_member.c	allocate loop*2	l0_paths_exact
 col/f2/store/jsonb_member.c	allocate*2 loop	sift_f2_path_granule_exact
 col/f2/store/jsonb_member.c	callback	sift_f2_jsonb_float8_paths_bounded sift_f2_jsonb_member_leaf sift_f2_jsonb_path_declared sift_f2_jsonb_paths_exact sift_f2_jsonb_recordset_exact
 col/f2/store/jsonb_member.c	loop	col_tags_exact jpath_local_lookup jpath_local_store jpath_shm_init jpath_shm_lookup jpath_shm_store leaf_at map_value_leaf
-col/f2/store/jsonb_member.c	loop*2	part_paths_exact paths_att_bloom
-col/f2/store/jsonb_member.c	loop*2	jpath_make_key
+col/f2/store/jsonb_member.c	loop*2	jpath_make_key part_paths_exact paths_att_bloom
 col/f2/store/jsonb_member.c	loop*3	float8_zones_bounded sealed_paths
 col/f2/store/ops.c	allocate	dup_of
 col/f2/store/ops.c	allocate callback loop	f2_schema
@@ -3674,7 +3678,7 @@ col/f2/store/store.c	loop*2	store_att_sig store_invalidate
 col/f2/tail.c	allocate	move_below move_pieces_locked publish_move
 col/f2/tail.c	allocate*2	move_scope
 col/f2/tail.c	allocate*2 loop*3	move_dv
-col/f2/tail.c	loop	find_part rehome_headers relocate_cycles skip_packed top_above
+col/f2/tail.c	loop	find_part relocate_cycles skip_packed top_above
 col/f2/tail.c	loop*2	relocate_pieces relocate_run
 col/f2/tail.c	read	copy_dv_page
 col/f2/tail_collect.c	allocate*2 loop	add_part
@@ -3684,6 +3688,7 @@ col/f2/tail_collect.c	loop*4	add_scopes
 col/f2/tail_plan.h	allocate loop*2	sift_tail_pick
 col/f2/tail_plan.h	loop	sift_tail_blocks_from sift_tail_stream_hi
 col/f2/tail_plan.h	loop*5	sift_tail_pick_cut
+col/f2/tail_rehome.c	loop	rehome_headers
 col/f2/tid/dir.c	allocate loop*3	sift_f2_tid_dir_granules
 col/f2/tid/dir.c	allocate*3 loop*2	dir_build
 col/f2/tid/dir.c	loop	part_rows
