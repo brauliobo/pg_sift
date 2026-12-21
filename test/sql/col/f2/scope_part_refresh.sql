@@ -92,7 +92,7 @@ FROM sift._test_f2_scope_pack_stats(false);
 SELECT 'part_local_visits', count(*) = 32,
 	bool_and(backend_visits > 0) FILTER (WHERE resource_id IN (
 		'plan_drops_part_local.visits', 'pcontrib_load_cold.visits', 'refresh_kept_load.visits',
-		'refresh_all_parts_dirty.visits', 'prepare_part_swap.visits',
+		'prepare_part_swap.visits',
 		'diff_partition_parts.visits', 'f2s_diff_parts.visits',
 		'seed_old_dict.visits', 'write_owners.visits'))
 FROM sift._test_phases()

@@ -703,23 +703,36 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 		const uint64 cost_granules = (job->nchanged == 0 && spec->remapped_compaction) ?
 			(uint64) (job->all_hi - job->all_lo) : (uint64) npass;
 
-		rebuild = sift_refresh_all_parts_dirty(job) && spec->rebuild_cost != NULL &&
+		rebuild = spec->rebuild_cost != NULL &&
 			spec->rebuild_cost(spec->rebuild_arg, keys, nkeys, cost_granules, live);
 	}
 	if (rebuild)
 		compact_full_rebuild(old, spec, pm, job->parts, job->part_ids, job->part_phys_first, job->nparts, src, out, stats, "rebuild_cost");
 	else
 	{
-		sift_refresh_run(job, src, out, stats);
-#ifdef SIFT_TESTING
-		if (stats != NULL)
+		uint64		total_mask = 0;
+
+		for (uint32 p = 0; p < job->nplans; p++)
+			total_mask += job->plans[p].nmask;
+		if (spec->defer_rebuild != NULL && spec->mem_budget > 0 &&
+			total_mask > spec->mem_budget / sizeof(uint32))
 		{
-			stats->exact_posting_hit_granules += job->exact_posting_hit_granules;
-			stats->granules_after_part_expand += job->granules_after_part_expand;
-			stats->granules_after_key_expand += job->granules_after_key_expand;
-			stats->em_repair_rows += job->em_repair_rows;
+			rebuild = true;
+			compact_full_rebuild(old, spec, pm, job->parts, job->part_ids, job->part_phys_first, job->nparts, src, out, stats, "refresh_budget");
 		}
+		else
+		{
+			sift_refresh_run(job, src, out, stats);
+#ifdef SIFT_TESTING
+			if (stats != NULL)
+			{
+				stats->exact_posting_hit_granules += job->exact_posting_hit_granules;
+				stats->granules_after_part_expand += job->granules_after_part_expand;
+				stats->granules_after_key_expand += job->granules_after_key_expand;
+				stats->em_repair_rows += job->em_repair_rows;
+			}
 #endif
+		}
 	}
 	sift_spm_free(job->sub);
 	pfree(pass);
