@@ -890,7 +890,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 	{
 		const bool began = sift_progress_begin(index, SIFT_JOB_ROLLUP);
 
-		sift_progress_build_phase("scan", 0);
+		sift_progress_build_phase("prepare", 0);
 		changed = sift_derived_refresh(heap, index, &base, true, NULL, &step);
 		sift_progress_end_more(began, step == SIFT_MSTEP_MORE);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
