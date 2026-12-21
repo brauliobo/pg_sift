@@ -28,6 +28,11 @@ tap-shell-agg/oom_hotpath
 tap-shell-agg/par_cancel_and_manifest_err
 installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread
 installcheck-agg/scope/deletes_heard_guard
+installcheck-agg/par/derived_preagg_residual
+installcheck-agg/par/radix_spill_sequential_reads
+installcheck-agg/par/unnest_semi_anti_range_dims
+installcheck-agg/par/fused_distinct_filter_arms
+installcheck-agg/cte/plan_union_part_cache_memo
 installcheck-agg/plan_memo_card_view
 installcheck-agg/scope/twohop_clean_io
 installcheck-agg/topn/plan_keys
