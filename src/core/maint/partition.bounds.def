@@ -25,7 +25,7 @@
   "sites": {
     "index_window.visits": "col/f2/vacuum/parallel.c@sift_maint_index_window",
     "compact_foreground.visits": "col/f2/vacuum/run.c@sift_compact_foreground",
-    "index_vacuum.visits": "col/f2/vacuum/run.c@sift_f2_vacuum_run",
+    "index_vacuum.visits": "col/f2/vacuum/run.c@sift_f2_vacuum_run_step",
     "settle_all.visits": "table/f2/vacuum.c@settle_all",
     "relation_vacuum.visits": "table/f2/vacuum.c@sift_tbl_f2_relation_vacuum",
     "table_vacuum.visits": "table/f2/vacuum.c@sift_tbl_f2_vacuum"

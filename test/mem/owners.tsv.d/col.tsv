@@ -150,7 +150,7 @@ col/f1/batch/batch.c	allocate*3 loop*3	sift_cbatch_row
 col/f1/batch/batch.c	allocate*4	vals_resize
 col/f1/batch/batch.c	allocate*4 loop	batch_resize_rows
 col/f1/batch/batch.c	allocate*5 loop	sift_cbatch_create
-col/f1/batch/batch.c	allocate*6 loop	sift_cbatch_release sift_cbatch_trim
+col/f1/batch/batch.c	allocate*6	cvals_resize
 col/f1/batch/batch.c	loop	batch_reserve_rows copy_str_rows sift_cbatch_bytes sift_cbatch_reset sift_cfound_done sift_cfound_view vals_reserve
 col/f1/batch/batch.c	loop*2	sift_cbatch_kinds_exact
 col/f1/batch/batch.c	loop*3	batch_check_keys sift_cbatch_add_ver
@@ -164,7 +164,7 @@ col/f1/batch/unit.c	loop	sift_cbatch_reserve unit_columns_plain
 col/f1/build/btree.c	loop	colb_btree_candidates feed_next_block
 col/f1/build/btree.c	loop*2 read	colb_btree_scan
 col/f1/build/btree_par.c	allocate loop	colb_btree_build_par
-col/f1/build/btree_par.c	loop	await_gate init_ranges participate range_of
+col/f1/build/btree_par.c	loop	init_ranges participate range_of
 col/f1/build/btree_pick.c	allocate*2 loop	pick_cost sim_begin
 col/f1/build/btree_pick.c	loop	colb_btree_best
 col/f1/build/btree_pick.c	loop read	sim_leaves
@@ -220,7 +220,8 @@ col/f1/build/spill.c	loop*3	colb_spill_sample
 col/f1/build_par.c	allocate	sift_colp_build
 col/f1/build_par.c	allocate loop	sift_colp_merge
 col/f1/build_par.c	allocate loop*2	sift_colp_collect
-col/f1/build_par.c	loop	await_gate merge_slice_room merge_slices par_participants participate
+col/f1/build_par.c	loop	merge_slice_room merge_slices par_participants participate
+col/f1/build_par.c	loop	sift_colp_gate_await
 col/f1/chunk.c	allocate loop	codec_decode_sel sift_cchunk_decode_u32 sift_cchunk_istr_codes
 col/f1/chunk.c	loop	bitmap_count kinds_parse sift_cchunk_decode_sel sift_cchunk_ovf_tag sift_cchunk_parse strs_lengths
 col/f1/chunk.c	loop*2	codec_decode tags_valid
@@ -770,7 +771,7 @@ col/f1/seg/probe.c	loop read	probe_key
 col/f1/seg/prune.c	allocate*2 loop*6	prune_words
 col/f1/seg/prune.c	loop	sift_cseg_pre_census sift_cseg_preagg_units
 col/f1/seg/prune.c	loop*3	sift_cseg_pre_stale sift_cseg_prune
-col/f1/seg/seg.c	allocate loop*2	sift_cseg_dir_shared sift_cseg_dir_units
+col/f1/seg/seg.c	allocate loop*2	sift_cseg_dir_units
 col/f1/seg/seg.c	allocate loop*3	sift_cseg_unit_plan
 col/f1/seg/seg.c	allocate*4 loop	head_read
 col/f1/seg/seg.c	allocate*7	sift_cseg_open
@@ -952,12 +953,18 @@ col/f1/unit_find.c	loop*3	page_hits sift_cunit_find_keyed
 col/f1/ver.c	loop	bits_of
 col/f1/ver.c	loop*3	sift_cver_decode
 col/f1/ver.c	loop*5	sift_cver_encode
+col/f1/verify.c	allocate	col_verify
 col/f1/verify.c	allocate	keys_begin
-col/f1/verify.c	allocate loop	col_verify
 col/f1/verify.c	allocate loop*4	check_wide
 col/f1/verify.c	allocate*2	rows_begin
 col/f1/verify.c	allocate*2 loop	heap_window
+col/f1/verify.c	callback	col_verify_after_store
+col/f1/verify.c	callback	col_verify_extra
 col/f1/verify.c	callback	sift_col_f1_check
+col/f1/verify.c	callback	step_heap
+col/f1/verify.c	callback	step_segment
+col/f1/verify.c	callback	step_store
+col/f1/verify.c	callback	step_totals
 col/f1/verify.c	loop	duplicate_key entity_hash has_scope_segments keys_in_one_view put_batch_keys scope_leaf_of scope_partial scope_same step_part_bounds step_scope verify_immutable verify_partition verify_wbuf
 col/f1/verify.c	loop*2	collect_batch put_segment_keys row_hash
 col/f1/wbuf/arena.c	allocate loop*3	wbuf_arena_read
@@ -1122,6 +1129,7 @@ col/f2/agg/bridge.c	loop*5	leaves_of
 col/f2/agg/bridge.h	loop	sift_f2_zone_shape
 col/f2/agg/bridge.h	loop*4	sift_f2_zone_hist
 col/f2/agg/card.c	allocate	card_open_part part_zones
+col/f2/agg/card.c	allocate	card_view_memo_table
 col/f2/agg/card.c	allocate*2 loop*2	copy_chosen_parts
 col/f2/agg/card.c	allocate*3 loop	card_shm_load
 col/f2/agg/card.c	allocate*3 loop*9	build_view
@@ -1137,6 +1145,7 @@ col/f2/agg/card_mstats.c	loop*4	sift_f2_card_fold_mstats_joints
 col/f2/agg/card_mstats.c	loop*5	fold_mstats_col
 col/f2/agg/colstat.c	allocate	stat_slot
 col/f2/agg/colstat.c	allocate*5 loop*2	sift_agg_colstat_begin
+col/f2/agg/colstat.c	callback	sift_agg_vis_trusted
 col/f2/agg/colstat.c	loop	fold_totals keep_part sift_agg_colstat_forget sift_agg_spec_minmax_only slice_totals totals_spec vis_range_lazy
 col/f2/agg/colstat.c	loop*2	sift_agg_colstat_offer
 col/f2/agg/colstat.c	loop*3	sift_agg_colstat_note
@@ -1158,24 +1167,29 @@ col/f2/agg/map_preagg_bind.c	allocate loop*3	sift_agg_map_list_lookup_init
 col/f2/agg/map_preagg_bind.c	allocate*2 loop	sift_agg_map_open_stored
 col/f2/agg/map_preagg_bind.c	allocate*2 loop*3	sift_agg_map_bind_payload
 col/f2/agg/map_preagg_bind.c	allocate*5 loop	bind_cubes
+col/f2/agg/map_preagg_bind.c	callback	map_lazy_cal_cb
 col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs
 col/f2/agg/map_preagg_bind.c	loop*2	cached_map_preagg_spec
 col/f2/agg/map_preagg_bind.c	loop*3	bin_filters bind_dims
 col/f2/agg/map_preagg_contract.c	allocate loop*2	sift_agg_map_enum_filters_bind
 col/f2/agg/map_preagg_contract.c	loop	cube_has_dist_leaf enum_aggs_count_only enum_hash_collision_free sift_agg_map_enum_group_bind sift_agg_map_enum_hash_count sift_agg_map_layout_req_dims_ok sift_agg_map_preagg_plan_match
+col/f2/agg/map_preagg_contract.c	loop*3	plan_cube_cal_aligned
 col/f2/agg/map_preagg_contract.c	loop*3	plan_cube_matches_map
 col/f2/agg/map_preagg_contract.c	loop*7	sift_agg_map_cube_req_dims_ok
 col/f2/agg/map_preagg_dim.c	allocate loop*10	init_jexpr
 col/f2/agg/map_preagg_dim.c	allocate*2	sift_agg_map_dim_part_init
 col/f2/agg/map_preagg_dim.c	allocate*2 loop	init_dim_vecs
 col/f2/agg/map_preagg_dim.c	allocate*2 loop*8	sift_agg_map_dim_init
-col/f2/agg/map_preagg_dim.c	loop	add_attr_slot_ex add_req_leaf_ex dim_ok gather_pay ldim_lookup rdim_intervals_finite sift_agg_map_dim_bind_cube sift_agg_map_dim_cell sift_agg_map_dim_gran_ok sift_agg_map_in_zone_bounds sift_agg_map_notnull_col
+col/f2/agg/map_preagg_dim.c	loop	add_attr_slot_ex add_req_leaf_ex gather_pay rdim_intervals_finite sift_agg_map_dim_bind_cube sift_agg_map_dim_cell sift_agg_map_dim_gran_ok sift_agg_map_in_zone_bounds sift_agg_map_notnull_col
 col/f2/agg/map_preagg_dim.c	loop*2	sift_agg_map_dim_verify_shift
 col/f2/agg/map_preagg_emit.c	allocate loop	sift_agg_map_bind_part
+col/f2/agg/map_preagg_emit.c	callback	map_plan_cal_cb
 col/f2/agg/map_preagg_emit.c	loop	apply_time_spans cube_dims_superset offer_int_zone_at sift_agg_map_dim_build_keys sift_agg_map_sort_stored
 col/f2/agg/map_preagg_emit.c	loop*2	sift_agg_map_dim_eval_jexpr
 col/f2/agg/map_preagg_emit.c	loop*3	sift_agg_map_budget_dominated sift_agg_map_dim_batch_reset sift_agg_map_dim_emit_prep
 col/f2/agg/map_preagg_emit.c	loop*4	map_time_frac sift_agg_map_preopen_budget_rejects
+col/f2/agg/map_preagg_emit.c	loop*9	sift_agg_map_build_read_spec
+col/f2/agg/map_preagg_kmap.c	allocate loop*3	map_try_combine_month_day
 col/f2/agg/map_preagg_kmap.c	allocate loop*4	inj_check_cell
 col/f2/agg/map_preagg_kmap.c	allocate*2 loop*4	chain_distinct_ok
 col/f2/agg/map_preagg_kmap.c	allocate*5 loop*4	sift_agg_map_dim_kmap_gran_injective
@@ -1212,21 +1226,33 @@ col/f2/agg/preagg_cost.c	loop*2	map_qual_constrains_leaf
 col/f2/agg/preagg_cost_hdr.c	loop	hdr_sample_family_meta hdr_unpack_synopsis_stats sift_agg_preagg_cached_family_meta sift_agg_preagg_cached_header
 col/f2/agg/preagg_cost_hdr.c	loop*2	hdr_sample_cube_stats
 col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init
+col/f2/agg/preagg_dist.c	allocate loop*3	sift_agg_preagg_elem_cell_passes
 col/f2/agg/preagg_dist.c	allocate*2	sift_agg_preagg_dist_dvals_grow
 col/f2/agg/preagg_dist.c	allocate*3 loop	sift_agg_preagg_dist3_cells_ok
 col/f2/agg/preagg_dist.c	allocate*4	sift_agg_preagg_pred_bind_alloc
+col/f2/agg/preagg_dist.c	loop	sift_agg_preagg_dim_filter_ok
+col/f2/agg/preagg_dist.c	loop	sift_agg_preagg_dim_keys_ok
 col/f2/agg/preagg_dist.c	loop	sift_agg_preagg_dist_score sift_agg_preagg_elem_verify_cells sift_agg_preagg_find_cal_dim sift_agg_preagg_find_dim_kind sift_agg_preagg_row_dim_leaf sift_agg_preagg_zone_const_part_ok vqual_cell_verdict
+col/f2/agg/preagg_dist.c	loop	sift_agg_preagg_elem_bind_fdims
+col/f2/agg/preagg_dist.c	loop	sift_agg_preagg_star_dim_has
+col/f2/agg/preagg_dist.c	loop*5	sift_agg_preagg_elem_post_vis_ok
+col/f2/agg/preagg_dist.c	loop*6	sift_agg_preagg_elem_bind_cube
 col/f2/agg/preagg_elem.c	allocate loop	sift_agg_preagg_preds_pass_or_partial
-col/f2/agg/preagg_elem.c	loop*2	range_day_pairs_distinct_ok
 col/f2/agg/preagg_elem.c	allocate*2 loop*3	sift_agg_preagg_range_match_month
-col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds sift_agg_preagg_cell_preds_pass sift_agg_preagg_dim_dicts sift_agg_preagg_find_dim sift_agg_preagg_find_dist sift_agg_preagg_find_meas sift_agg_preagg_load_range_zone sift_agg_preagg_range_month_aligned sift_agg_preagg_rebind_list_dicts span_cell_matches
-col/f2/agg/preagg_elem.c	loop*2	find_partial_month_dim sift_agg_preagg_pred_on_dim sift_agg_preagg_preds_unusable_in_part_ex
 col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds sift_agg_preagg_cell_preds_pass sift_agg_preagg_dim_dicts sift_agg_preagg_elem_where_passes sift_agg_preagg_find_dim sift_agg_preagg_find_dist sift_agg_preagg_find_meas sift_agg_preagg_load_range_zone sift_agg_preagg_range_month_aligned sift_agg_preagg_rebind_list_dicts span_cell_matches
+col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds sift_agg_preagg_cell_preds_pass sift_agg_preagg_dim_dicts sift_agg_preagg_find_dim sift_agg_preagg_find_dist sift_agg_preagg_find_meas sift_agg_preagg_load_range_zone sift_agg_preagg_range_month_aligned sift_agg_preagg_rebind_list_dicts span_cell_matches
 col/f2/agg/preagg_elem.c	loop*2	find_partial_month_dim sift_agg_preagg_mapped_masks_pass sift_agg_preagg_pred_on_dim sift_agg_preagg_preds_unusable_in_part_ex
+col/f2/agg/preagg_elem.c	loop*2	find_partial_month_dim sift_agg_preagg_pred_on_dim sift_agg_preagg_preds_unusable_in_part_ex
+col/f2/agg/preagg_elem.c	loop*2	range_day_pairs_distinct_ok
 col/f2/agg/preagg_elem.c	loop*3	sift_agg_preagg_range_rows_distinct_ok
 col/f2/agg/preagg_elem.c	loop*6	sift_agg_preagg_dist_cells_ok
 col/f2/agg/preagg_elem_month.c	allocate*3 loop*3	sift_agg_preagg_partial_months
+col/f2/agg/preagg_elem_month.c	loop	sift_agg_preagg_cube_has_month_dim
+col/f2/agg/preagg_elem_month.c	loop	sift_agg_preagg_cube_is_day_for_leaf
+col/f2/agg/preagg_elem_month.c	loop	sift_agg_preagg_cube_is_month_for_leaf
+col/f2/agg/preagg_elem_month.c	loop	sift_agg_preagg_find_date_span
 col/f2/agg/preagg_elem_month.c	loop	sift_agg_preagg_range_set_period_row
+col/f2/agg/preagg_elem_month.c	loop*2	sift_agg_preagg_date_bounds_month_viable
 col/f2/agg/preagg_elem_month.c	loop*2	sift_agg_preagg_range_set_period
 col/f2/agg/preagg_filter.c	allocate loop	sift_agg_filter_pred_zone_match
 col/f2/agg/preagg_filter.c	allocate*7 loop*2	sift_agg_preagg_fcols_begin
@@ -1246,8 +1272,12 @@ col/f2/agg/preagg_plan.c	allocate loop	lookup_plan_cache_of
 col/f2/agg/preagg_plan.c	allocate*3	lookup_level_get
 col/f2/agg/preagg_plan.c	callback loop	lookup_plan_cache_gone
 col/f2/agg/preagg_plan.c	loop	find_lookup_raw_leaf lookup_dims_cover sift_preagg_probe_first_granule
+col/f2/agg/preagg_plan.c	loop	spec_uses_no_lookup_elem_keys
 col/f2/agg/preagg_plan.c	loop*2	lookup_col_covered lookup_elem_leaf_covered lookup_rels_match
+col/f2/agg/preagg_plan.c	loop*2	lookup_col_uses_elem_key
+col/f2/agg/preagg_plan.c	loop*4	preagg_plan_cand_load_lookup
 col/f2/agg/preagg_pred.c	allocate	compile_node sift_agg_preagg_map_vqual_bind sift_agg_preagg_vqual_compile
+col/f2/agg/preagg_pred.c	allocate loop	sift_agg_preagg_dpred_eval_mask
 col/f2/agg/preagg_pred.c	allocate*2 loop	in_list_qual
 col/f2/agg/preagg_pred.c	loop	bind_qual_node pred_dim qual_exact_node qual_patched_node sift_agg_preagg_preds_answerable sift_agg_preagg_qual_col sift_agg_preagg_quals_exact sift_agg_preagg_quals_patched unwrap_var vq_arm_span vq_interval_verdict vq_merge_spans
 col/f2/agg/preagg_pred.c	loop*2	qual_passes sift_agg_preagg_bind_preds sift_agg_preagg_cell_passes sift_agg_preagg_vqual_implied vq_find_leaf
@@ -1263,11 +1293,14 @@ col/f2/agg/preagg_source.c	allocate loop	sift_preagg_cover_parts sift_preagg_sto
 col/f2/agg/preagg_source.c	allocate loop*2	sift_preagg_stored_sort
 col/f2/agg/preagg_source.c	allocate*3 loop*2	sift_agg_preagg_visible_parts
 col/f2/agg/preagg_source.c	loop	cube_has_req_leaf sift_preagg_bind_same_layout sift_preagg_cube_has_cal_leaf sift_preagg_stored_open
+col/f2/agg/preagg_source.c	loop	sift_preagg_plan_layout_preds_ok
+col/f2/agg/preagg_source.c	loop*2	sift_preagg_cube_covers_preds
 col/f2/agg/preagg_source.c	loop*4	stored_cov_misses
 col/f2/agg/preagg_source_pred.c	loop	pred_implied_by_list sift_preagg_stored_implied_preds
 col/f2/agg/preagg_stored.c	allocate	sift_agg_preagg_attach
 col/f2/agg/preagg_stored.c	allocate loop	sift_agg_preagg_cover
 col/f2/agg/preagg_stored.c	allocate*5 loop*2	fold_derived
+col/f2/agg/preagg_stored.c	loop	row_try_combine_month_day
 col/f2/agg/preagg_stored.c	loop*2	prior_cd_for_offer
 col/f2/agg/preagg_time.c	allocate	sift_agg_preagg_time_bound_qual
 col/f2/agg/preagg_time.c	loop*2	sift_agg_preagg_quals_safe
@@ -1332,6 +1365,8 @@ col/f2/agg/scan.c	allocate*3 loop*8	setup_spec
 col/f2/agg/scan.c	callback	sift_agg_scan_begin sift_agg_scan_end sift_agg_scan_morsel sift_agg_scan_rows sift_agg_scan_run_ext
 col/f2/agg/scan.c	loop	col_for lane_cols scan_run scan_set_rows_bound sift_f2_agg_bin_keys sift_f2_agg_flush_grans sift_f2_agg_rows_bound_leaf sift_f2_agg_sink zone_offer
 col/f2/agg/scan.c	loop*2	part_dict_offer
+col/f2/agg/scan_arms.c	allocate*2 loop	arms_zones
+col/f2/agg/scan_arms.c	allocate*3 loop*6	sift_agg_scan_run_arms
 col/f2/agg/scan_arms.c	callback loop	arms_mask
 col/f2/agg/scan_arms.c	loop*3	arms_sink
 col/f2/agg/scan_fill.c	allocate	sift_f2_agg_fill_one_col
@@ -1364,6 +1399,7 @@ col/f2/agg/scope/cover.c	allocate loop	live_key_members sift_f2_scope_verify_mem
 col/f2/agg/scope/cover.c	allocate loop*3	sift_f2_scope_meta_topk_in_reach
 col/f2/agg/scope/cover.c	callback	sift_f2_scope_members_covered
 col/f2/agg/scope/cover.c	loop	subset_sorted
+col/f2/agg/scope/dim_ext.c	allocate loop*3	collect_active_dim_fks
 col/f2/agg/scope/dim_ext.c	allocate*15 loop*13	prepare_one_dim_join
 col/f2/agg/scope/dim_ext.c	allocate*2 loop*4	derived_dims_prepare
 col/f2/agg/scope/dim_ext.c	allocate*7 loop*6	dim_prepare_common
@@ -1371,6 +1407,7 @@ col/f2/agg/scope/dim_ext.c	callback loop	derived_dim_cache_gone
 col/f2/agg/scope/dim_ext.c	loop	sift_f2_scope_collect_active_fks
 col/f2/agg/scope/dim_ext.c	loop*2	sift_f2_scope_dim_ext_needed
 col/f2/agg/scope/dim_set.c	allocate loop*2	prepare_set
+col/f2/agg/scope/dim_set.c	allocate loop*2	sift_f2_scope_dim_set_init_preds
 col/f2/agg/scope/dim_set.c	loop	sift_f2_scope_dim_sets_prepare
 col/f2/agg/scope/keys.c	allocate loop	sift_f2_scope_key_list
 col/f2/agg/scope/keys.c	allocate*2 loop	named_keys
@@ -1401,8 +1438,10 @@ col/f2/agg/scope/run.c	loop	read_open_source read_open_sources sift_f2_scope_dim
 col/f2/agg/scope/run_ext.c	allocate loop	find_bucket_i64
 col/f2/agg/scope/run_ext.c	allocate*2 loop	ext_emit_bucket sift_f2_scope_init_bound_exprs
 col/f2/agg/scope/run_ext.c	allocate*3 loop*4	ext_find_bucket
+col/f2/agg/scope/run_ext.c	allocate*6 loop*5	dim_emit_common
 col/f2/agg/scope/run_ext.c	loop	ext_accumulate sift_f2_scope_ext_bin_cnt sift_f2_scope_ext_cell_matches sift_f2_scope_ext_pk_lookup sift_f2_scope_read_merged sift_f2_scope_read_months sift_f2_scope_resolve_dim_out sift_f2_scope_union_window_spans
 col/f2/agg/scope/run_ext.c	loop*2	sift_f2_scope_open_summary
+col/f2/agg/scope/run_ext.c	loop*6	sift_f2_scope_select_dim
 col/f2/agg/scope/run_map_each.c	allocate*2 loop	emit_zero_map_row
 col/f2/agg/scope/run_map_each.c	allocate*2 loop*4	count_dim_distinct
 col/f2/agg/scope/run_map_each.c	allocate*2 loop*5	sift_f2_scope_map_each_emit
@@ -1410,6 +1449,7 @@ col/f2/agg/scope/run_map_each.c	allocate*3 loop*3	find_map_dim_bucket_h
 col/f2/agg/scope/run_map_each.c	loop	map_dim_vals_hash merge_slot_leaf sift_f2_scope_map_dim_acc
 col/f2/agg/scope/run_map_each.c	loop*2	sift_f2_scope_build_slot_groups
 col/f2/agg/scope/run_map_each.c	loop*4	compute_map_each_dist
+col/f2/agg/scope/run_map_each.c	loop*6	sift_f2_scope_dim_setup
 col/f2/agg/scope/run_member.c	allocate loop	sift_f2_scope_dist_check
 col/f2/agg/scope/run_member.c	allocate*2 loop*3	dist_check_edges merge_member_months
 col/f2/agg/scope/run_member.c	allocate*3 loop*4	collect_added collect_gone
@@ -1483,6 +1523,7 @@ col/f2/agg/two_preagg_derived.c	allocate loop	two_preagg_add_derived_cube
 col/f2/agg/two_preagg_derived.c	allocate loop*2	bind_cubes bind_payload
 col/f2/agg/two_preagg_derived.c	loop	bind_aggs bind_payload_cb cal_grain_unusable output_for_col output_for_pay
 col/f2/agg/two_preagg_derived.c	loop*2	bind_dims outputs_match
+col/f2/agg/two_preagg_derived.c	loop*2	two_try_combine_month_day
 col/f2/agg/two_preagg_derived.c	loop*3	sift_derived_list_gran_ok
 col/f2/agg/two_preagg_derived_keys.c	loop	append_pair_matches const_entity_matches entity_key_matches entity_scan_pk_eq quals_have_pk_eq two_preagg_derived_keys_match
 col/f2/agg/two_preagg_int.h	loop	two_bin_count_sum two_preagg_shared_can_bail
@@ -1507,18 +1548,29 @@ col/f2/agg/two_preagg_shared.c	callback loop	two_preagg_shared_flush_all
 col/f2/agg/two_preagg_shared.c	loop	two_preagg_shared_attach_dims two_preagg_stored_has_monthly_dim
 col/f2/agg/two_preagg_shared.c	loop*2	stored_plan_layout_calendar_viable two_preagg_init_dist two_preagg_pull two_preagg_read_dist
 col/f2/agg/two_preagg_shared.c	loop*5	two_preagg_shared_reset_cache
+col/f2/agg/two_preagg_shared_run.c	allocate*14 callback loop*19	sift_agg_unnest_two_level_multi
 col/f2/agg/two_preagg_shared_run.c	allocate*3 loop*3	arm_whole_add
 col/f2/agg/two_preagg_shared_run.c	allocate*5 loop*4	cov_add
-col/f2/agg/two_preagg_shared_run.c	callback loop	shared_try_granule
-col/f2/agg/two_preagg_shared_run.c	loop	arm_whole_done shared_disable_deferred shared_probe_cohort shared_try_whole_part
+col/f2/agg/two_preagg_shared_run.c	callback loop*2	shared_try_granule
+col/f2/agg/two_preagg_shared_run.c	loop	arm_best_stored_candidate
+col/f2/agg/two_preagg_shared_run.c	loop	arm_whole_done shared_disable_deferred shared_probe_cohort
+col/f2/agg/two_preagg_shared_run.c	loop	derived_is_month_only
+col/f2/agg/two_preagg_shared_run.c	loop	qual_range_days_via_bounds
+col/f2/agg/two_preagg_shared_run.c	loop	seen_oid_add
+col/f2/agg/two_preagg_shared_run.c	loop	sift_f2_preagg_cohort_worth_stored
+col/f2/agg/two_preagg_shared_run.c	loop*2	bounds_date_range
+col/f2/agg/two_preagg_shared_run.c	loop*4	shared_probe_granule_cb
 col/f2/agg/two_preagg_spine.c	allocate loop*8	two_preagg_spine_init
 col/f2/agg/two_preagg_spine.c	allocate*2	two_preagg_scratch_vec
 col/f2/agg/two_preagg_spine.c	allocate*2 loop*3	two_preagg_probe_spine_cached
 col/f2/agg/two_preagg_spine.c	loop	add_jexpr_attr eval_two_jexpr plan_mult_invariant two_preagg_bind_jexpr_part two_preagg_const_keys two_preagg_probe_spine two_preagg_put_ext_keys two_preagg_spine_close two_preagg_verify_jexpr_gran
+col/f2/agg/two_preagg_spine.c	loop	two_preagg_joins_ok
 col/f2/agg/two_preagg_spine.c	loop*3	init_one_two_jexpr two_preagg_find_month_leaf
 col/f2/agg/two_preagg_star_read.c	allocate loop	in_values
 col/f2/agg/two_preagg_star_read.c	loop	spec_key two_preagg_star_read_spec
 col/f2/agg/two_scope/collect.c	loop	cube_slots_exact
+col/f2/agg/two_scope/collect.c	loop	dim_filters_match
+col/f2/agg/two_scope/collect.c	loop	two_scope_prepare_dim_filters
 col/f2/agg/two_scope/collect.c	loop*2	out_dim_keys_eq
 col/f2/agg/two_scope/collect.c	loop*3	hash_out_dim_keys
 col/f2/agg/two_scope/emit.c	loop	build_probe_slot
@@ -1606,6 +1658,7 @@ col/f2/agg/unnest/run.c	callback	fact_index par_redo
 col/f2/agg/unnest/run.c	callback loop	par_elem_keep par_fold_slot sift_agg_unnest_run
 col/f2/agg/unnest/run.c	callback loop*2	par_next_batch
 col/f2/agg/unnest/run.c	loop	active_elem_span par_columns par_plain prep_test_cols presence_column sift_f2_unnest_close sift_f2_unnest_open_run stream_init unnest_par
+col/f2/agg/unnest/run.c	loop	sift_f2_unnest_count_grans
 col/f2/agg/unnest/run.c	loop*2	compute_columns elem_col_in_distinct emit_tested par_fold_heap_rows restrict_where
 col/f2/agg/unnest/run.c	loop*3	fill_flags
 col/f2/agg/unnest/run.c	loop*5	decide_tests
@@ -1769,6 +1822,7 @@ col/f2/build/validate.c	loop	insert_candidates scan_range sift_f2_validate_concu
 col/f2/build/validate.c	loop read	claim_word
 col/f2/build/validate.c	loop*2	collect_candidates scan_candidates
 col/f2/cache.c	allocate	build cache_init pin plan_meta_table sift_plan_cache_directory
+col/f2/cache.c	allocate	plan_snap_table
 col/f2/cache.c	allocate loop*2	next_scope_maps part_id_table
 col/f2/cache.c	loop	part_id_place sift_plan_cache_evict_all sift_plan_cache_l0_count sift_plan_cache_nparts
 col/f2/cache.c	loop*2	part_still_at
@@ -1859,8 +1913,8 @@ col/f2/compact/dict.c	allocate*8 loop*5	finish_column
 col/f2/compact/dict.c	allocate*9 loop*3	merge_column
 col/f2/compact/dict.c	loop	drop_candidate_col is_sort_col sift_dict_merge_finish
 col/f2/compact/epoch.c	allocate	sift_epoch_sink_preagg
-col/f2/compact/epoch.c	allocate*2	sift_epoch_sink_ensure sift_hyb_epochs_ensure
 col/f2/compact/epoch.c	allocate*2 loop*4	ht_rebuild
+col/f2/compact/epoch.c	allocate*3	epoch_ensure_raw
 col/f2/compact/epoch.c	loop	ht_append sift_epoch_sink_held sift_epoch_sink_largest word_eq
 col/f2/compact/epoch.c	loop*2	ht_lookup sift_epoch_split_rb
 col/f2/compact/epoch.c	loop*4	sift_epoch_parse
@@ -1916,6 +1970,7 @@ col/f2/compact/join.c	allocate	sift_compact_join_parts_at_level
 col/f2/compact/join.c	allocate*2 loop*2	carry_deletes
 col/f2/compact/join.c	allocate*4 loop*3	join_parts
 col/f2/compact/join.c	loop	has_mixed_time_nulls
+col/f2/compact/lineage.c	allocate*2 loop*4	build_lineage_core
 col/f2/compact/merge.c	allocate loop	sift_compact_key_order
 col/f2/compact/merge.c	allocate*3 loop	sift_compact_merge_begin
 col/f2/compact/merge.c	loop	sift_compact_merge_next sift_compact_merge_read sift_compact_merge_under
@@ -1932,18 +1987,16 @@ col/f2/compact/par.c	loop	finish_workers run_shares sift_compact_par_run
 col/f2/compact/par.c	loop*2	sift_compact_par_write
 col/f2/compact/par.c	write	write_wide
 col/f2/compact/plan.c	allocate	sift_compact_plan_chained_cut
-col/f2/compact/plan.c	allocate loop	sift_compact_candidates sift_compact_should_reorder
+col/f2/compact/plan.c	allocate loop	sift_compact_candidates
 col/f2/compact/plan.c	allocate loop*2	should_reorder_sorted
 col/f2/compact/plan.c	allocate loop*3	plan_join
 col/f2/compact/plan.c	allocate*2 loop	plan_l2_tiered
 col/f2/compact/plan.c	loop	component_end fit_budget plan_l2_small settled_bytes
 col/f2/compact/plan.c	loop*2	plan_bucket sift_compact_group_l0
 col/f2/compact/ranges.c	allocate*2	sift_compact_ranges_begin
-col/f2/compact/reorder.c	allocate loop*3	sift_compact_reorder_next
-col/f2/compact/reorder.c	allocate*4	sift_compact_reorder_begin
-col/f2/compact/reorder.c	loop*4	sift_compact_reorder_add
 col/f2/compact/tiered.c	allocate loop*4	sift_compact_pick_tiered
 col/f2/compact/tiered.c	loop	sift_compact_l0_crowded sift_compact_l0_pressure
+col/f2/compact/transform_draft.c	allocate*2 loop*3	capture_draft_core
 col/f2/compact/transform_resolve.c	allocate	xform_bfs_init
 col/f2/compact/transform_resolve.c	allocate loop*2	resolve_event_gmap
 col/f2/compact/transform_resolve.c	allocate*5 loop*4	sift_transform_read_preagg_corrs
@@ -1952,7 +2005,7 @@ col/f2/compact/wide.c	allocate loop	sift_compact_drop_cols_wide
 col/f2/connect.c	callback	sift_f2_connect_alter
 col/f2/connect.c	loop	each_parent needs_journal
 col/f2/cost.c	callback	ord_pathlist
-col/f2/cost.c	loop	filter_columns prefix_selectivity returned_columns rowcompare_clause sift_f2_native_order_matches time_selectivity
+col/f2/cost.c	loop	prefix_selectivity returned_columns rowcompare_clause sift_f2_native_order_matches time_selectivity
 col/f2/cost.c	loop*2	const_in_runs cost_part_count
 col/f2/cube/absorbed.c	allocate*2 loop*2	sift_scope_absorbed_read
 col/f2/cube/absorbed.c	loop	ent_lower sift_scope_absorbed_span_rows
@@ -1973,7 +2026,7 @@ col/f2/cube/build.c	allocate loop	sift_scope_dict_map
 col/f2/cube/build.c	allocate loop*2	sift_scope_build_begin
 col/f2/cube/build.c	allocate*2	member_note
 col/f2/cube/build.c	allocate*2 loop*15	granule_cut
-col/f2/cube/build.c	loop	key_takes member_rows part_gen_of sift_scope_build_pass2 sift_scope_build_pass_list sift_scope_build_seed_dict sift_scope_build_seed_strs tail_offer
+col/f2/cube/build.c	loop	key_takes member_rows part_gen_of sift_scope_build_seed_dict sift_scope_build_seed_strs tail_offer
 col/f2/cube/build.c	loop*2	granule_whole offer_run_topk
 col/f2/cube/build_end.c	allocate	emit_key_nodes_coalesced_stream sift_sbld_emit
 col/f2/cube/build_end.c	allocate loop	decode_end_block
@@ -1998,6 +2051,7 @@ col/f2/cube/cube.c	allocate*2 loop*3	sift_scube_copy
 col/f2/cube/cube.c	allocate*3 loop	sift_scube_dset_append
 col/f2/cube/cube.c	loop	dim_remapped row_leaves sift_scope_shape_equal sift_scube_add_rows sift_scube_sort sift_scube_view sift_smonth_add_rows sift_smonth_clear
 col/f2/cube/cube.c	loop*2	group_sub sift_scube_bytes sift_scube_fold_leaves sift_scube_free_tables
+col/f2/cube/cube.c	loop*2	sift_scube_group_merge
 col/f2/cube/cube.c	loop*3	sift_scube_add_row sift_scube_clear sift_scube_init_group sift_scube_sub_tracked
 col/f2/cube/cube.c	loop*4	sift_scube_merge
 col/f2/cube/cubewire.c		put_dim
@@ -2053,6 +2107,9 @@ col/f2/cube/dirty_sub.c	loop	collect_granule_contrib merge_leaf_bounds
 col/f2/cube/dirty_sub.c	loop*2	recompute_time_bounds repair_l2_from_slices sift_scope_patch_node sub_month_table
 col/f2/cube/dirty_sub.c	loop*4	sub_day_table
 col/f2/cube/dirty_sub.c	loop*6	repair_node_from_days
+col/f2/cube/dset.h	allocate loop*2	sift_dset_norm
+col/f2/cube/dset.h	loop	sift_dset_has_one
+col/f2/cube/dset.h	loop*3	sift_dset_full_has
 col/f2/cube/dset_filter.c	loop	sift_dset_filter_cube_row
 col/f2/cube/dset_filter.c	loop*2	sift_dset_filter_pick
 col/f2/cube/emit.c	allocate	sift_emit_block
@@ -2097,9 +2154,9 @@ col/f2/cube/evict.c	loop	fit_l2 fold_months_leaves sift_sbld_cut_excl_l1_meas
 col/f2/cube/evict.c	loop*2	ring_bytes sift_sbld_cut_excl_rows
 col/f2/cube/evict.c	loop*3	sift_sbld_evict_if_over
 col/f2/cube/evict.c	loop*4	sift_sbld_l1_materialize
-col/f2/cube/evict_l1.c	loop*9	sift_sbld_l1_push_rows
 col/f2/cube/evict.c	read*2	spill_head_read
 col/f2/cube/evict.c	write	spill_head_write
+col/f2/cube/evict_l1.c	loop*9	sift_sbld_l1_push_rows
 col/f2/cube/extrema_wire.h	allocate loop	get_dim_ext_counts
 col/f2/cube/extrema_wire.h	allocate loop*2	put_dim_ext_counts
 col/f2/cube/extrema_wire.h	loop	dim_ext_nonconst
@@ -2111,9 +2168,6 @@ col/f2/cube/heap.c	loop	heap_sift_down order_rank sift_down sift_up
 col/f2/cube/heap.c	loop*2	sift_topk_excl_mask sift_topk_write
 col/f2/cube/inspect.c	loop	roots_with_ring scope_inspect scope_row
 col/f2/cube/inspect.c	sql	sift_scope_section_sizes sift_scope_stats
-col/f2/cube/dset.h	allocate loop*2	sift_dset_norm
-col/f2/cube/dset.h	loop	sift_dset_has_one
-col/f2/cube/dset.h	loop*3	sift_dset_full_has
 col/f2/cube/int.h	loop	sift_scube_leaf_bin_merge sift_scube_leaf_bin_sub sift_scube_leaves_merge sift_src_map_gidx
 col/f2/cube/join.c	allocate	merge_excl_into
 col/f2/cube/join.c	allocate loop	sift_join_node_refs
@@ -2127,6 +2181,7 @@ col/f2/cube/join_coal.c	allocate loop*3	sift_l1_encode_full
 col/f2/cube/join_coal.c	allocate*4 loop*4	sift_join_coal_fold_members
 col/f2/cube/join_coal.c	loop	sift_join_key_has_coalescible
 col/f2/cube/join_coal.c	loop*2	dayblocks_unpack_sec
+col/f2/cube/kept.c	loop*4	sift_refresh_free_plans
 col/f2/cube/list_meas.c	loop*4	sift_scope_list_meas_write
 col/f2/cube/list_meas.c	loop*5	sift_scope_list_meas_read
 col/f2/cube/list_meas.h	loop	sift_scope_list_meas_slots
@@ -2160,10 +2215,11 @@ col/f2/cube/mpost_read.c	loop	mpost_rdep_part_cb mpost_validate_block mpost_vali
 col/f2/cube/native_v3_read.c	loop	sift_v3_key_months v3_key_months_cb
 col/f2/cube/object.c	allocate	topk_unpack
 col/f2/cube/object.c	loop	month_cell rings_valid section_find sift_bloom_add sift_bloom_block_has sift_scope_gidx_part sift_scope_key_refs sift_scope_key_year_cube_mask_stored sift_scope_meta_open_range sift_scope_node_cube_needs_stored sift_scope_node_refs sorted_list_has
-col/f2/cube/object_excl.c	allocate loop	sift_scope_excl_months
-col/f2/cube/object_excl.c	loop	excl_find_cell excl_find_key
+col/f2/cube/object.c	loop*2	l2_find_ordinal
 col/f2/cube/object.c	loop*2	sift_scope_node_hits_any
 col/f2/cube/object.c	loop*3	sift_scope_dayblocks_range_read
+col/f2/cube/object_excl.c	allocate loop	sift_scope_excl_months
+col/f2/cube/object_excl.c	loop	excl_find_cell excl_find_key
 col/f2/cube/object_fit.c	loop	sift_scope_excl_days_cubes sift_scope_key_days_cubes
 col/f2/cube/opt_stream.c	allocate loop	sift_opt_get_dim_sparse sift_opt_get_one_dset sift_opt_rebind_months sift_opt_stream_read_frame
 col/f2/cube/opt_stream.c	allocate loop*10	sift_opt_put_dim_sparse
@@ -2221,9 +2277,8 @@ col/f2/cube/refresh.c	allocate*2 loop*6	pass_list
 col/f2/cube/refresh.c	allocate*3 loop	sift_scope_refresh_combined
 col/f2/cube/refresh.c	allocate*3 loop*3	plan_dirty_key
 col/f2/cube/refresh.c	allocate*4 loop*3	plan_combined_key
-col/f2/cube/refresh.c	loop	finish_part_swap_job free_hits mark_member_keys needs_part_compaction remap_gidx union_sorted
+col/f2/cube/refresh.c	loop	free_hits mark_member_keys needs_part_compaction remap_gidx union_sorted
 col/f2/cube/refresh.c	loop*2	refresh_touched_fallback_cb remap_member_mask
-col/f2/cube/kept.c	loop*4	sift_refresh_free_plans
 col/f2/cube/repair_plan.c	allocate	sift_psub_begin
 col/f2/cube/repair_plan.c	allocate*2 loop	plan_meas_only_repair
 col/f2/cube/repair_plan.c	allocate*2 loop*2	sift_psub_finish
@@ -2261,6 +2316,7 @@ col/f2/cube/topk.c	allocate*2 loop*4	sift_mmap_write
 col/f2/cube/topk.c	allocate*3 loop*3	ties_time
 col/f2/cube/topk.c	allocate*4 loop	sift_mmap_add
 col/f2/cube/topk.c	allocate*4 loop*4	scan_months
+col/f2/cube/topk.c	loop	latest_ring_raw
 col/f2/cube/topk.c	loop	ring_next_live_masked set_finish sift_mmap_free sift_ring_start sift_rings_excl_masks sift_scope_monthmap_buckets sift_topk_read
 col/f2/cube/topk.c	loop*2	sift_rings_write sift_scope_monthmap_granules
 col/f2/cube/topk.c	loop*3	bucket_granules
@@ -2573,8 +2629,8 @@ col/f2/l0/xlog.c	write	sift_l0_xlog_redo
 col/f2/l0/xlog.c	write*2	sift_l0_xlog_append
 col/f2/lazy.c	loop	sift_lf_count sift_lf_granule
 col/f2/locate.c	allocate	sift_f2_tid_scan_open tid_index_private tid_visit
-col/f2/locate.c	allocate loop*2	part_granules
 col/f2/locate.c	allocate loop*2	hashed_granules locate_in_slabs
+col/f2/locate.c	allocate loop*2	part_granules
 col/f2/locate.c	allocate*3 loop	tid_index_of
 col/f2/locate.c	allocate*3 loop*2	gran_index
 col/f2/locate.c	allocate*4 loop*4	tid_index_build
@@ -2623,10 +2679,10 @@ col/f2/lookup/raw_cube_remap.c	loop	sift_raw_cube_same_payload
 col/f2/lookup/raw_cube_remap.c	loop*2	sift_derived_list_matches_plan sift_raw_cube_map_build
 col/f2/lookup/raw_cube_remap.c	loop*4	match_raw_cube
 col/f2/lookup/raw_cube_remap.c	loop*6	canonicalize_raw_dims
-col/f2/lookup/read.c	allocate	sift_lookup_rdep_dirty_granules
-col/f2/lookup/read.c	allocate*2	derived_list_open_impl
 col/f2/lookup/read.c	allocate	sift_derived_list_view_unpack
+col/f2/lookup/read.c	allocate	sift_lookup_rdep_dirty_granules
 col/f2/lookup/read.c	allocate loop	sift_derived_list_stale_slots
+col/f2/lookup/read.c	allocate*2	derived_list_open_impl
 col/f2/lookup/read.c	loop	decode_prefix rdep_mark_dirty_keys read_dependencies sift_lookup_refs_current_rdep where_attrs_mask
 col/f2/lookup/route.c	allocate loop	fold_prior_leaf
 col/f2/lookup/route.c	allocate loop*2	open_prior_leaves
@@ -2868,6 +2924,7 @@ col/f2/preagg/merge_subtract.c	allocate*9 loop*10	sift_preagg_dv_subtract_sectio
 col/f2/preagg/merge_subtract.c	loop	sift_preagg_plan_keeps_fact_lists
 col/f2/preagg/path.c	allocate loop*4	sift_preagg_paths_validate
 col/f2/preagg/path.c	loop	find_leaf lookup_paths
+col/f2/preagg/path.c	loop	sift_preagg_find_group
 col/f2/preagg/plan.c	allocate loop	sift_pag_derived_dist
 col/f2/preagg/plan.c	allocate loop*4	bucket_dist groups_fit
 col/f2/preagg/plan.c	allocate loop*6	plan_rows
@@ -2889,21 +2946,22 @@ col/f2/preagg/spec.c	loop*2	add_cube_distinct parse_grouping_ident same_dim_set 
 col/f2/preagg/spec.c	loop*3	per_fact_rollups
 col/f2/preagg/spec.c	loop*5	parse_grouping_sets
 col/f2/preagg/spec.c	loop*8	preagg_spec
-col/f2/preagg/v2_add.c	allocate loop	remap_cube
-col/f2/preagg/v2.c	loop	cube_emit elem_group_leaf fact_rollup groups_canonical rollup_folds_facts sift_preagg_v2_cube_granule stream_fits stream_open_run
-col/f2/preagg/v2_add.c	loop	remap_granule sift_preagg_v2_skip_granule
-col/f2/preagg/v2.c	allocate*2 loop*2	sift_preagg_v2_begin
 col/f2/preagg/v2.c	allocate*2	row_fact_for
+col/f2/preagg/v2.c	allocate*2 loop*2	sift_preagg_v2_begin
 col/f2/preagg/v2.c	allocate*3 loop	sift_preagg_stream_begin
 col/f2/preagg/v2.c	allocate*6	granule_group_init
+col/f2/preagg/v2.c	loop	cube_emit elem_group_leaf fact_rollup groups_canonical rollup_folds_facts sift_preagg_v2_cube_granule stream_fits stream_open_run
 col/f2/preagg/v2.c	loop*2	cols_exact cube_begin cube_exact flush_row_facts stream_section
-col/f2/preagg/v2_add.c	loop*2	sift_preagg_v2_remap_images
 col/f2/preagg/v2.c	loop*3	fold_rows tags_exact
-col/f2/preagg/v2_add.c	loop*3	remap_cell
 col/f2/preagg/v2.c	loop*4	fold_row
 col/f2/preagg/v2.c	loop*5	put_group
 col/f2/preagg/v2.c	loop*6	sift_preagg_stream_add
 col/f2/preagg/v2.h	loop	sift_pag_enum_hash
+col/f2/preagg/v2_add.c	allocate loop	remap_cube
+col/f2/preagg/v2_add.c	allocate*2 loop*2	sift_preagg_v2_grow
+col/f2/preagg/v2_add.c	loop	remap_granule sift_preagg_v2_skip_granule
+col/f2/preagg/v2_add.c	loop*2	sift_preagg_v2_remap_images
+col/f2/preagg/v2_add.c	loop*3	remap_cell
 col/f2/preagg/v2_add.c	loop*7	sift_preagg_v2_add_selected
 col/f2/preagg/v2_compact.h	allocate loop	sift_preagg_gran_unpack
 col/f2/preagg/v2_compact.h	loop	sift_pag_bins_nonzero sift_pag_pack_cube_granules sift_pag_unpack_bins sift_pag_unpack_fact_body sift_pag_unpack_meas_list sift_pag_unpack_sketch_body sift_preagg_gran_pack sift_preagg_gran_unpack_into
@@ -2940,13 +2998,9 @@ col/f2/preagg/v2_soa_float.c	allocate loop*2	pack_f8_vec unpack_f8_vec
 col/f2/preagg/v2_soa_float.c	allocate*3 loop*2	sift_soa_pack_float_meas
 col/f2/preagg/v2_soa_float.c	allocate*4 loop	sift_soa_unpack_float_payload
 col/f2/preagg/v2_soa_float.c	allocate*7 loop*4	pack_float_payload
-col/f2/preagg/v2_stage.c	allocate loop*2	sift_preagg_build_seal
-col/f2/preagg/v2_stage.c	allocate*2 loop*3	sift_preagg_v2_finish_ng
-col/f2/preagg/v2_stage.c	loop	pack_cube rank_cell_cmp reverse_cube_desc sift_preagg_build_fits
-col/f2/preagg/v2_stage.c	loop*2	rank_granule
-col/f2/preagg/v2_stage.c	loop*3	reverse_granule sift_preagg_v2_rank_leaves
 col/f2/preagg/v2_soa_pack.c	allocate loop*5	pack_sketch_stream
 col/f2/preagg/v2_soa_pack.c	allocate*2 loop*3	sift_preagg_soa_gran_pack
+col/f2/preagg/v2_soa_pack.c	allocate*3 loop	sift_preagg_v2_assemble
 col/f2/preagg/v2_soa_pack.c	allocate*3 loop*10	soa_pack_block
 col/f2/preagg/v2_soa_pack.c	allocate*4 loop*3	pack_meas_stream
 col/f2/preagg/v2_soa_pack.c	allocate*5 loop*2	pack_dist_stream
@@ -2954,6 +3008,11 @@ col/f2/preagg/v2_soa_pack.c	loop	pack_int_meas_vec
 col/f2/preagg/v2_soa_pack.c	loop*2	sift_preagg_soa_should_use
 col/f2/preagg/v2_soa_prune.c	allocate loop	sift_preagg_soa_try_skip
 col/f2/preagg/v2_soa_prune.c	loop*2	sift_preagg_soa_block_matches sift_preagg_soa_parse_block_dir
+col/f2/preagg/v2_stage.c	allocate loop*2	sift_preagg_build_seal
+col/f2/preagg/v2_stage.c	allocate*2 loop*3	sift_preagg_v2_finish_ng
+col/f2/preagg/v2_stage.c	loop	pack_cube rank_cell_cmp reverse_cube_desc sift_preagg_build_fits
+col/f2/preagg/v2_stage.c	loop*2	rank_granule
+col/f2/preagg/v2_stage.c	loop*3	reverse_granule sift_preagg_v2_rank_leaves
 col/f2/pred/ext.c	allocate	iin_fold_match
 col/f2/pred/ext.c	allocate*4 loop*3	sift_f2_iin_set_new
 col/f2/pred/ext.c	loop	elem_hash iin_has_upper iin_hash iin_set_add sift_f2_arr_match sift_f2_iprefix_test
@@ -2990,6 +3049,7 @@ col/f2/prune.c	loop	first_true key_bound_image lead_in_pred lead_narrow sift_f2_
 col/f2/prune.c	loop*2	lead_in_values
 col/f2/pull_prune.c	allocate loop	add_patch_exceptions elem_dicts sift_f2_pull_elem_runs
 col/f2/pull_prune.c	allocate*2 loop	sift_f2_pull_prune_begin
+col/f2/pull_prune.c	allocate*3 loop*4	sift_f2_pull_prune_open
 col/f2/pull_prune.c	loop	names sift_f2_pull_prune_all sift_f2_pull_prune_elems sift_f2_pull_prune_next zones_rule_out
 col/f2/pull_prune.c	loop*4	sift_f2_pull_prune_rows
 col/f2/pull_prune.c	loop*7	prune_rows_zone
@@ -3108,6 +3168,7 @@ col/f2/scan/stream.c	loop	sift_f2_stream_drain
 col/f2/scan/stride.c	loop	sift_f2_scan_stride_mask
 col/f2/scan/verdict.c	loop	sift_f2_heap_verdict sift_f2_row_verdict sift_f2_scan_few_rows sift_f2_scan_rows_to
 col/f2/scan/verdict.c	loop*2	nth_row sift_f2_scan_window
+col/f2/scan/zones.c	allocate*3 loop	sift_f2_prune_preload_zones
 col/f2/scan/zones.c	loop	sift_f2_prune_exclude_part sift_f2_prune_leaves sift_f2_zones_exclude table_range_admits
 col/f2/scan/zones.c	loop*2	tree_leaves zone_admits
 col/f2/scan/zones.c	loop*3	sift_f2_sparse_preload_zones
@@ -3216,14 +3277,15 @@ col/f2/scope/chunk_part.c	loop*9	sift_scope_partition_stream_ex
 col/f2/scope/chunk_plane_spans.c	loop*2	sift_scope_plane_spans
 col/f2/scope/chunk_tree.c	allocate	lru_keep
 col/f2/scope/chunk_tree.c	allocate loop	read_em_directory
-col/f2/scope/chunk_tree_verify.c	allocate loop*3	sift_scope_ctree_verify
 col/f2/scope/chunk_tree.c	allocate*2 loop*2	opt_blob_read read_em_ranges
 col/f2/scope/chunk_tree.c	allocate*3 loop*2	reader_sub_read
 col/f2/scope/chunk_tree.c	allocate*3 loop*4	reader_compact_read
+col/f2/scope/chunk_tree.c	allocate*4	reader_hot_hdr_read
 col/f2/scope/chunk_tree.c	allocate*9 loop*4	sift_scope_ctree_open
 col/f2/scope/chunk_tree.c	callback	sift_ctree_close sift_ctree_set_rel
 col/f2/scope/chunk_tree.c	callback loop	sift_ctree_read sift_ctree_trim
 col/f2/scope/chunk_tree.c	loop	chunk_index_for_off reader_sub_entry
+col/f2/scope/chunk_tree_verify.c	allocate loop*3	sift_scope_ctree_verify
 col/f2/scope/cow.c	allocate	read_root store_extent
 col/f2/scope/cow.c	allocate loop*5	sift_scope_part_blocks
 col/f2/scope/cow.c	allocate*2	sift_f2s_write_object
@@ -3418,11 +3480,15 @@ col/f2/scope/refresh_parts.c	allocate*2 loop*2	members_live
 col/f2/scope/refresh_parts.c	allocate*4 loop*4	v3_collect_dirty_runs
 col/f2/scope/refresh_parts.c	loop	sift_f2s_v3_plan_diff v3_part_dir_find_in
 col/f2/scope/refresh_parts.c	loop*2	v3_find_owner_for_gidx
-col/f2/scope/route.c	allocate	build_router route_open_chunked
+col/f2/scope/route.c	allocate	build_router_cb
+col/f2/scope/route.c	allocate	route_open_chunked
 col/f2/scope/route.c	allocate loop	member_list_router
+col/f2/scope/route.c	allocate loop*3	probe_members_with_meta
 col/f2/scope/route.c	allocate*2 loop	route_chunk_get
 col/f2/scope/route.c	allocate*2 loop*3	router_of
 col/f2/scope/route.c	callback loop	route_scope_read
+col/f2/scope/route.c	callback loop	sift_scope_router_equal
+col/f2/scope/route.c	loop	i64_in_sorted
 col/f2/scope/route.c	loop	route_chunk_index route_meta_acquire route_runs_cover sift_scope_router_filter_spans sift_scope_router_part_ngranules sift_scope_router_wants sift_scope_router_wants_any sift_scope_router_wants_part
 col/f2/scope/route.c	loop*2	route_part_runs route_time_safe sift_f2_scope_member_router sift_scope_router_sparse
 col/f2/scope/route.c	loop*3	sift_scope_router_part_granules
@@ -3486,6 +3552,7 @@ col/f2/sink/ext.c	callback loop	advance
 col/f2/sink/ext.c	loop	elem_rows empty_layout fill_elems head_chunks live_any live_poison live_slice_any pull_gen_skipped sift_f2_pull_reset_granule
 col/f2/sink/ext.c	loop*2	apply_pending_deletes body_chunks
 col/f2/sink/ext.c	loop*3	close_cursors sift_f2_pull_next
+col/f2/sink/ext_ahead.c	allocate loop*6	read_ahead
 col/f2/sink/ext_ahead.c	allocate*2 loop	granule_answered
 col/f2/sink/ext_ahead.c	loop	sift_f2_pull_next_granule
 col/f2/sink/ext_child.c	allocate loop*2	sift_f2_pull_read_slab
@@ -3526,11 +3593,13 @@ col/f2/store/jsonb_member.c	loop	col_tags_exact jpath_local_lookup jpath_local_s
 col/f2/store/jsonb_member.c	loop*2	part_paths_exact sealed_paths
 col/f2/store/jsonb_member.c	loop*3	float8_zones_bounded jpath_make_key
 col/f2/store/ops.c	allocate	dup_of
+col/f2/store/ops.c	allocate	stats_memo_table
 col/f2/store/ops.c	allocate callback loop	f2_schema
 col/f2/store/ops.c	allocate*2 loop	leaf_kinds
 col/f2/store/ops.c	callback	f2_cached_open f2_card_leaf f2_open f2_owns_rel f2_stats sift_f2_ops_leaf_holds
 col/f2/store/ops.c	callback loop	sift_f2_ops_sorted_by
 col/f2/store/ops_ext.c	allocate loop	cube_granule_coverage
+col/f2/store/ops_ext.c	callback	f2_preagg_stored_share
 col/f2/store/ops_ext.c	callback	jsonb_key_leaf order_lead_att preagg_keeps_cubes
 col/f2/store/ops_ext.c	callback loop*3	f2_preagg_answered
 col/f2/store/ops_ext.c	loop	heap_att_leaf is_sort_key_leaf
@@ -3538,11 +3607,13 @@ col/f2/store/ops_ext.c	loop*2	part_preagg_cov
 col/f2/store/ops_ext.c	loop*3	cube_matches_row
 col/f2/store/ops_ext.c	loop*4	cube_matches_unnest
 col/f2/store/ops_hybrid.c	allocate loop	folded_leaves hybrid_sink
-col/f2/store/ops_hybrid.c	callback	hybrid_scan hybrid_survey hybrid_table_has_preds vm_trusted
+col/f2/store/ops_hybrid.c	callback	hybrid_scan hybrid_survey hybrid_table_has_preds
 col/f2/store/ops_scope.c	allocate loop	key_codes_of
-col/f2/store/ops_scope.c	callback	derived_layout scope_build_member_router scope_build_router scope_key_codes scope_key_rows scope_key_summary_state scope_layout scope_readable scope_route_key scope_route_member scope_router_counts scope_topk_paths scope_topk_window_in_reach scope_upper_paths
+col/f2/store/ops_scope.c	callback	derived_layout scope_build_member_router scope_build_router scope_key_codes scope_layout scope_readable scope_route_key scope_route_member scope_router_counts scope_topk_paths scope_topk_window_in_reach scope_upper_paths
 col/f2/store/ops_scope.c	callback loop	scope_key_members
 col/f2/store/ops_scope.c	loop	scope_time_span
+col/f2/store/ops_scope.c	loop	visit_key_rows
+col/f2/store/ops_scope.c	loop	visit_key_state
 col/f2/store/ops_zone.c	allocate callback	zone_compile_quals
 col/f2/store/ops_zone.c	callback	zone_bind_quals zone_quals_keys
 col/f2/store/prefetch.c	loop	sift_store_prefetch_morsel sift_store_prefetch_was_offered
@@ -4091,5 +4162,3 @@ col/types.c	allocate	image_datum opaque_image sift_col_lanes_interval sift_col_n
 col/types.c	loop	make_lanes numeric_exception sift_col_datum_values_att type_of_tag
 col/types.c	loop*2	sift_col_type_of_oid
 col/types.c	loop*3	sift_col_numeric_key_exact
-col/f2/preagg/v2_soa_pack.c	allocate*3 loop	sift_preagg_v2_assemble
-col/f2/preagg/v2_add.c	allocate*2 loop*2	sift_preagg_v2_grow

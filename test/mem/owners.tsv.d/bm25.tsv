@@ -265,7 +265,7 @@ bm25/planner/attr.c	allocate	int8_blob
 bm25/planner/attr.c	allocate loop*2	qual_test
 bm25/planner/attr.c	loop*2	include_col scan_semi_tests
 bm25/planner/match.c	allocate loop	sift_match_or_clause
-bm25/planner/match.c	loop	joined_limit pathkey_members sift_is_score_expr sift_key_is_whole strip_relabel
+bm25/planner/match.c	loop	joined_limit pathkey_members sift_is_score_expr sift_key_is_whole
 bm25/planner/path.c	allocate*3 loop*2	const_queries
 bm25/planner/path.c	callback	sift_amcostestimate
 bm25/planner/path.c	loop	generic_query_sel push_edge push_window
@@ -417,8 +417,11 @@ bm25/segment/segment.c	loop	docdir_rank docmap_read sift_seg_attr_excludes sift_
 bm25/segment/segment.c	loop*2	expand_dl field_rows sift_seg_release_sb
 bm25/segment/segment.c	loop*3	sift_seg_attr_page_mask
 bm25/segment/segment.h	allocate	sift_seg_cache_get
-bm25/segment/sql.c	allocate loop	bm25_verify seen_entry
-bm25/segment/sql.c	allocate*2 loop*3	shared_ranges
+bm25/segment/sql.c	allocate loop	seen_entry
+bm25/segment/sql.c	callback	step_heap
+bm25/segment/sql.c	callback	step_segment
+bm25/segment/sql.c	callback	step_store
+bm25/segment/sql.c	callback	step_totals
 bm25/segment/sql.c	loop	disjoint_from_earlier dump_docs dump_postings heap_check_cb seen_find sift_bm25_stats_snap sift_worker_state_dir verify_heap
 bm25/segment/sql.c	loop*2	add_wbuf
 bm25/segment/sql.c	loop*2 sql	sift_segment_postings sift_segments

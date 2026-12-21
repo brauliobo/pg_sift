@@ -35,7 +35,7 @@
 	X(scope_native_v3_gidx_part_visits, scope_native_v3, count, observed, sum, visit, "gidx_part.visits", NULL, "report", "col/f2/cube/native_v3.c@sift_v3_gidx_part", "") \
 	X(scope_native_v3_granule_part_id_visits, scope_native_v3, count, observed, sum, visit, "granule_part_id.visits", NULL, "report", "col/f2/cube/native_v3.c@sift_v3_granule_part_id", "") \
 	X(scope_native_v3_meta_open_visits, scope_native_v3, count, observed, sum, visit, "meta_open.visits", NULL, "report", "col/f2/cube/native_v3.c@sift_v3_meta_open", "") \
-	X(scope_native_v3_part_dir_find_visits, scope_native_v3, count, observed, sum, visit, "part_dir_find.visits", NULL, "report", "col/f2/cube/native_v3.c@sift_v3_part_dir_find", "") \
+	X(scope_native_v3_part_dir_find_visits, scope_native_v3, count, observed, sum, visit, "part_dir_find.visits", NULL, "report", "col/f2/cube/native_v3.c@sift_v3_part_dir_find_at", "") \
 	X(scope_native_v3_part_owner_at_visits, scope_native_v3, count, observed, sum, visit, "part_owner_at.visits", NULL, "report", "col/f2/cube/native_v3.c@sift_v3_part_owner_at", "") \
 	X(scope_native_v3_resolve_local_visits, scope_native_v3, count, observed, sum, visit, "resolve_local.visits", NULL, "report", "col/f2/cube/native_v3.c@sift_v3_resolve_local", "") \
 	X(scope_native_v3_route_key_range_visits, scope_native_v3, count, observed, sum, visit, "route_key_range.visits", NULL, "report", "col/f2/cube/native_v3.c@sift_v3_route_key_range", "") \
@@ -283,7 +283,6 @@
 	X(scope_pair_probe_route_key_visits, scope_pair_probe, count, observed, sum, visit, "route_key.visits", NULL, "report", "col/f2/cube/route.c@route_key", "") \
 	X(scope_pair_probe_route_member_visits, scope_pair_probe, count, observed, sum, visit, "route_member.visits", NULL, "report", "col/f2/cube/route.c@route_member", "") \
 	X(scope_pair_probe_route_ordinal_visits, scope_pair_probe, count, observed, sum, visit, "route_ordinal.visits", NULL, "report", "col/f2/cube/route.c@route_ordinal", "") \
-	X(scope_pair_probe_ent_route_write_pairs_visits, scope_pair_probe, count, observed, sum, visit, "ent_route_write_pairs.visits", NULL, "report", "col/f2/scope/probe.c@sift_f2s_pair_pages", "") \
 	X(scope_pair_probe_scope_member_pairmap_visits, scope_pair_probe, count, observed, sum, visit, "scope_member_pairmap.visits", NULL, "report", "col/f2/cube/route.c@sift_scope_member_pairmap", "") \
 	X(scope_pair_probe_close_pages_visits, scope_pair_probe, count, observed, sum, visit, "close_pages.visits", NULL, "report", "col/f2/scope/probe.c@close_pages", "") \
 	X(scope_pair_probe_drop_files_visits, scope_pair_probe, count, observed, sum, visit, "drop_files.visits", NULL, "report", "col/f2/scope/probe.c@drop_files", "") \

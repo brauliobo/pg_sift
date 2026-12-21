@@ -87,7 +87,7 @@
 	X(core_maint_partition_drain_visits, core_maint_partition, count, observed, sum, visit, "drain.visits", NULL, "report", "col/f2/vacuum/parallel.c@drain", "") \
 	X(core_maint_partition_index_window_visits, core_maint_partition, count, observed, sum, visit, "index_window.visits", NULL, "report", "col/f2/vacuum/parallel.c@sift_maint_index_window", "") \
 	X(core_maint_partition_compact_foreground_visits, core_maint_partition, count, observed, sum, visit, "compact_foreground.visits", NULL, "report", "col/f2/vacuum/run.c@sift_compact_foreground", "") \
-	X(core_maint_partition_index_vacuum_visits, core_maint_partition, count, observed, sum, visit, "index_vacuum.visits", NULL, "report", "col/f2/vacuum/run.c@sift_f2_vacuum_run", "") \
+	X(core_maint_partition_index_vacuum_visits, core_maint_partition, count, observed, sum, visit, "index_vacuum.visits", NULL, "report", "col/f2/vacuum/run.c@sift_f2_vacuum_run_step", "") \
 	X(core_maint_partition_settle_all_visits, core_maint_partition, count, observed, sum, visit, "settle_all.visits", NULL, "report", "table/f2/vacuum.c@settle_all", "") \
 	X(core_maint_partition_relation_vacuum_visits, core_maint_partition, count, observed, sum, visit, "relation_vacuum.visits", NULL, "report", "table/f2/vacuum.c@sift_tbl_f2_relation_vacuum", "") \
 	X(core_maint_partition_table_vacuum_visits, core_maint_partition, count, observed, sum, visit, "table_vacuum.visits", NULL, "report", "table/f2/vacuum.c@sift_tbl_f2_vacuum", "") \

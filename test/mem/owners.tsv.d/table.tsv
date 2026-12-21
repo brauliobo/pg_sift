@@ -384,8 +384,6 @@ table/f2/vac_runs.c	read write	vac_tree_node
 table/f2/vac_stage.c	allocate loop	sift_vac_stage
 table/f2/vac_stage.c	loop	keep_parts stage_chunks stage_window
 table/f2/vac_stage.c	loop*2	vac_classify_parts
-table/f2/vacuum_fold.c	allocate loop	fold_partition
-table/f2/vacuum_fold.c	loop	sift_tbl_f2_fold_col_deltas
 table/f2/vacuum.c	allocate*2	grow_tids
 table/f2/vacuum.c	allocate*2 loop	collect_part
 table/f2/vacuum.c	allocate*3 loop	settle_partition
@@ -397,6 +395,8 @@ table/f2/vacuum.c	loop*2	batch_store collect_partition partition_oldest
 table/f2/vacuum.c	loop*3	granule_dead
 table/f2/vacuum.c	read	dv_oldest
 table/f2/vacuum.c	write	store_oldest_active
+table/f2/vacuum_fold.c	allocate loop	fold_partition
+table/f2/vacuum_fold.c	loop	sift_tbl_f2_fold_col_deltas
 table/f2/vm/clear.c	allocate*2 loop	vm_record_locked
 table/f2/vm/clear.c	loop	sift_vm_words_mark
 table/f2/vm/clear.c	loop*2	vm_clear_release

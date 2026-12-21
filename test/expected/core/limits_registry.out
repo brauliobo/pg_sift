@@ -1257,7 +1257,6 @@ scope.pair.join|next_group.visits|count|observed|scope_pair/join|
 scope.pair.join|probe_via.visits|count|observed|scope_pair/join|
 scope.pair.probe|close_pages.visits|count|observed|scope_pair/probe|
 scope.pair.probe|drop_files.visits|count|observed|scope_pair/probe|
-scope.pair.probe|ent_route_write_pairs.visits|count|observed|scope_pair/probe|
 scope.pair.probe|f2s_pair_attach.visits|count|observed|scope_pair/probe|
 scope.pair.probe|f2s_pair_pages.visits|count|observed|scope_pair/probe|
 scope.pair.probe|f2s_pair_share.visits|count|observed|scope_pair/probe|

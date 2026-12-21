@@ -232,7 +232,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `d5025dc98b2051ecb7070a1d703cdee8474348ba1863284fd1dddd406d4f648b`.
+Schema 1, `1d9178b2c4db44f5bbc5de054a203a39dd615ca848062d28833f7a7bcdb20948`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -549,7 +549,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.native.v3` | `gidx_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/native_v3.c@sift_v3_gidx_part` | `scope_native/v3` |
 | `scope.native.v3` | `granule_part_id.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/native_v3.c@sift_v3_granule_part_id` | `scope_native/v3` |
 | `scope.native.v3` | `meta_open.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/native_v3.c@sift_v3_meta_open` | `scope_native/v3` |
-| `scope.native.v3` | `part_dir_find.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/native_v3.c@sift_v3_part_dir_find` | `scope_native/v3` |
+| `scope.native.v3` | `part_dir_find.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/native_v3.c@sift_v3_part_dir_find_at` | `scope_native/v3` |
 | `scope.native.v3` | `part_owner_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/native_v3.c@sift_v3_part_owner_at` | `scope_native/v3` |
 | `scope.native.v3` | `resolve_local.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/native_v3.c@sift_v3_resolve_local` | `scope_native/v3` |
 | `scope.native.v3` | `route_key_range.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/native_v3.c@sift_v3_route_key_range` | `scope_native/v3` |
@@ -1049,7 +1049,6 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.pair.probe` | `route_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@route_key` | `scope_pair/probe` |
 | `scope.pair.probe` | `route_member.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@route_member` | `scope_pair/probe` |
 | `scope.pair.probe` | `route_ordinal.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@route_ordinal` | `scope_pair/probe` |
-| `scope.pair.probe` | `ent_route_write_pairs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@sift_f2s_pair_pages` | `scope_pair/probe` |
 | `scope.pair.probe` | `scope_member_pairmap.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/route.c@sift_scope_member_pairmap` | `scope_pair/probe` |
 | `scope.pair.probe` | `close_pages.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@close_pages` | `scope_pair/probe` |
 | `scope.pair.probe` | `drop_files.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/probe.c@drop_files` | `scope_pair/probe` |
@@ -1215,7 +1214,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.maint.partition` | `drain.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/parallel.c@drain` | `core_maint/partition` |
 | `core.maint.partition` | `index_window.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/parallel.c@sift_maint_index_window` | `core_maint/partition` |
 | `core.maint.partition` | `compact_foreground.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/run.c@sift_compact_foreground` | `core_maint/partition` |
-| `core.maint.partition` | `index_vacuum.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/run.c@sift_f2_vacuum_run` | `core_maint/partition` |
+| `core.maint.partition` | `index_vacuum.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/run.c@sift_f2_vacuum_run_step` | `core_maint/partition` |
 | `core.maint.partition` | `settle_all.visits` | `count` | `observed` | `—` | `report` | `table/f2/vacuum.c@settle_all` | `core_maint/partition` |
 | `core.maint.partition` | `relation_vacuum.visits` | `count` | `observed` | `—` | `report` | `table/f2/vacuum.c@sift_tbl_f2_relation_vacuum` | `core_maint/partition` |
 | `core.maint.partition` | `table_vacuum.visits` | `count` | `observed` | `—` | `report` | `table/f2/vacuum.c@sift_tbl_f2_vacuum` | `core_maint/partition` |

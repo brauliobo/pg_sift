@@ -83,7 +83,6 @@
     ["route_key.visits", "count", "observed", "sum", "visit", null, "report"],
     ["route_member.visits", "count", "observed", "sum", "visit", null, "report"],
     ["route_ordinal.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["ent_route_write_pairs.visits", "count", "observed", "sum", "visit", null, "report"],
     ["scope_member_pairmap.visits", "count", "observed", "sum", "visit", null, "report"],
     ["close_pages.visits", "count", "observed", "sum", "visit", null, "report"],
     ["drop_files.visits", "count", "observed", "sum", "visit", null, "report"],
