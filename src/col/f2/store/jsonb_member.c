@@ -454,8 +454,18 @@ paths_att_bloom(const SiftColSchema *schema, bool is_table, const Bitmapset *pat
 	for (int leaf = bms_next_member(paths, -1); leaf >= 0; leaf = bms_next_member(paths, leaf))
 	{
 		bloom |= sift_cd_att_bit((AttrNumber) (leaf + 1));
-		if (!is_table && leaf < schema->ncols && schema->cols[leaf].parent >= 0)
-			bloom |= sift_cd_att_bit((AttrNumber) (schema->cols[leaf].parent + 1));
+		if (!is_table && leaf < schema->ncols)
+		{
+			if (schema->cols[leaf].parent >= 0)
+				bloom |= sift_cd_att_bit((AttrNumber) (schema->cols[leaf].parent + 1));
+			if (schema->cols[leaf].attno > 0)
+				for (int c = 0; c < schema->ncols; c++)
+					if (schema->cols[c].attno == schema->cols[leaf].attno)
+					{
+						bloom |= sift_cd_att_bit((AttrNumber) (c + 1));
+						break;
+					}
+		}
 	}
 	return bloom;
 }
