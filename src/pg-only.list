@@ -159,6 +159,7 @@ agg/safety.h
 agg/safety_expr.c
 agg/safety_rls.c
 agg/scan_src.h
+agg/scope/ast_int.h
 agg/scope/bin_band.c
 agg/scope/candidate.c
 agg/scope/cover.c

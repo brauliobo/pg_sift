@@ -74,12 +74,6 @@ route_refused(bool refused, const char *why)
 	return refused;
 }
 
-const char *
-sift_agg_scope_route_why(void)
-{
-	return route_why;
-}
-
 static int
 const_int_keys(const Expr *expr, int64 *stack, int capacity, int64 **out)
 {

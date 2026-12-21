@@ -145,31 +145,6 @@ derived_list_matches_lctx(SiftDerivedListBindCtx *lctx, const SiftF2GranOffer *o
 					 quals_match(lctx, source, dlp, ext->dead_lookup.plan.static_quals)));
 }
 
-bool
-sift_preagg_layout_cache_matches(const SiftPreaggLayoutCache *lc, uint64 dict_gen,
-								 const SiftDerivedListPart *derived, const SiftPreaggPart *pp)
-{
-	return lc->dict_gen == dict_gen &&
-		lc->mapped == (derived != NULL) &&
-		(derived == NULL || memcmp(lc->outputs, derived->hdr.out_attnum, sizeof(lc->outputs)) == 0) &&
-		sift_preagg_bind_same_layout(&lc->layout, pp);
-}
-
-void
-sift_preagg_layout_cache_save(SiftPreaggLayoutCache *lc, uint64 dict_gen,
-							  const SiftDerivedListPart *derived, const SiftPreaggPart *pp,
-							  bool save_layout)
-{
-	if (save_layout)
-		sift_preagg_bind_save_layout(&lc->layout, pp);
-	else
-		lc->layout.ncubes = 0;
-	lc->dict_gen = dict_gen;
-	lc->mapped = derived != NULL;
-	if (derived != NULL)
-		memcpy(lc->outputs, derived->hdr.out_attnum, sizeof(lc->outputs));
-}
-
 SiftDerivedListPart *
 sift_derived_list_bind_part(SiftDerivedListBindCtx *lctx, const SiftF2GranOffer *o, Relation source,
 							const SiftPart *part, const SiftPreaggStored *stored, const SiftDerivedRecord *record)

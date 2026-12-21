@@ -123,7 +123,7 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 	ctx->gran_scratch_cx = sift_mem_allocset_create(ctx->gcx, "sift agg two preagg granule");
 	u->ps.router = router;
 	sift_mem_init(&ctx->validation_mem, "sift lookup validation", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
-	ctx->list_bind = palloc0(sizeof(*ctx->list_bind));
+	ctx->list_bind = sift_palloc0_aligned(SiftDerivedListBindCtx, 1);
 	*ctx->list_bind = (SiftDerivedListBindCtx) {
 		.u = ctx->u,
 		.ext = ctx->ext,
