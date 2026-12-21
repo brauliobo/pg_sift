@@ -748,7 +748,7 @@ finish_created_index(const IndexStmt *stmt)
 				sift_derived_sync_index_partitions(oid);
 			else
 			{
-				Relation    index = index_open(oid, NoLock);
+				Relation    index = index_open(sift_rel_must_exist(oid), NoLock);
 
 				sift_derived_sync_parent_depend(index);
 				index_close(index, NoLock);
