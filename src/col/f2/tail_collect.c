@@ -306,8 +306,8 @@ stream_partlist(Relation rel, const SiftPartitionEntry *e, int offset, int max_p
 {
 	SiftSourceCursor cursor;
 	SiftSourcePage page;
-	SiftPartDesc *parts = NULL;
-	int			cap = 0;
+	int			cap = Min(max_parts, e->nparts > (uint32) offset ? (int) (e->nparts - (uint32) offset) : 0);
+	SiftPartDesc *parts = cap > 0 ? palloc_array(SiftPartDesc, cap) : NULL;
 	int			n = 0;
 	BlockNumber highest = 0;
 	uint64		reads = 0;
@@ -331,7 +331,7 @@ stream_partlist(Relation rel, const SiftPartitionEntry *e, int offset, int max_p
 				{
 					if (n == cap)
 					{
-						cap = Max(16, cap * 2);
+						cap = Min(max_parts, Max(1, cap * 2));
 						parts = parts == NULL ? palloc_array(SiftPartDesc, cap) : repalloc_array(parts, SiftPartDesc, cap);
 					}
 					parts[n++] = page.parts[i];
