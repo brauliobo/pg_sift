@@ -105,6 +105,18 @@ sift_scope_journal_managed(Oid index)
 			heap_attisnull(tup, Anum_pg_index_indpred, NULL);
 		ReleaseSysCache(tup);
 	}
+	/* Every managed journal carries track_changes = 'ctid' in reloptions; skip pg_description when absent */
+	if (maybe)
+	{
+		tup = SearchSysCache1(RELOID, ObjectIdGetDatum(index));
+		if (HeapTupleIsValid(tup))
+		{
+			maybe = !heap_attisnull(tup, Anum_pg_class_reloptions, NULL);
+			ReleaseSysCache(tup);
+		}
+		else
+			maybe = false;
+	}
 	if (!maybe)
 		return false;
 	{
