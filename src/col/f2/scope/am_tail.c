@@ -175,7 +175,7 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 			{
 				int			to_at = 0;
 				uint32		to_used = 0;
-				bool		ledger_changed = nchildren > 0;
+				bool		ledger_changed = any_move || nchildren > 0;
 
 				for (int i = 0; i < nchildren; i++)
 				{
