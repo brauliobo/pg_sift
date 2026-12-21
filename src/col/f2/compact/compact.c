@@ -338,6 +338,8 @@ slice_rows(Sink *s, int nrows, int left, bool force_slice)
 			need = (live == 0 || (double) need * seen >= (double) cap * live) ? cap : Min(cap, (Size) ((double) need * seen / live) + s->row_bytes);
 		room = Max(room, need);
 	}
+	else if (room == 0 && used < s->mem->budget)
+		room = (s->mem->budget - used) / 2;
 	return Min(row_cap, (int) Min((Size) left, Max(room / s->row_bytes, 1)));
 }
 
