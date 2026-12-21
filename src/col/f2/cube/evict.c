@@ -432,7 +432,7 @@ evict_admit(Size room)
 static inline Size
 acc_limit_floor(const SiftScopeBuild *b)
 {
-	return Min(b->budget / 8, (Size) (256 * 1024));
+	return Min(b->budget / 2, (Size) (256 * 1024));
 }
 
 /*
