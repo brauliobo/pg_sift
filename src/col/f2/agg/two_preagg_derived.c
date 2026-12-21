@@ -772,9 +772,12 @@ bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, c
 		if (ppass != SIFT_PPASS_NONE &&
 			sift_agg_preagg_elem_cal_ok(o, ctx->pcx, ctx->month_leaf, &cand->pbind, &cand->eb, NULL, NULL))
 		{
-			if (ta->try_fn == NULL) return true;
 			if (cand->reads_lookup && !sift_derived_list_granule_current(ctx->list_bind, ctx->pb.derived, o, rec))
-				return (ctx->gran_data_rejected = true), false;
+			{
+				if (ta->try_fn != NULL) ctx->gran_data_rejected = true;
+				return false;
+			}
+			if (ta->try_fn == NULL) return true;
 			return ta->try_fn(ctx, o);
 		}
 		all_unusable &= ((o->gd == NULL || ppass != SIFT_PPASS_NONE) &&
@@ -843,7 +846,24 @@ two_try_combine_month_day(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoTryArg
 	preds[hi_idx].op = SIFT_COLOP_LE;
 	preds[hi_idx].vals = &tmp_hi;
 
-	for (int s = 0; s < nspans; s++)
+	{
+		TwoTryArg	preflight = {.ctx = ctx, .try_fn = NULL};
+
+		for (int s = 0; s < nspans; s++)
+		{
+			SiftPreaggStored *st = spans[s].want_month ? month_stored : day_stored;
+			const SiftDerivedRecord *rec = spans[s].want_month ? month_rec : day_rec;
+
+			tmp_lo.v.i = spans[s].lo;
+			tmp_hi.v.i = spans[s].hi;
+			if (!bind_payload_cb(&preflight, o, st, rec, NULL))
+			{
+				ok = false;
+				break;
+			}
+		}
+	}
+	for (int s = 0; ok && s < nspans; s++)
 	{
 		SiftPreaggStored *st = spans[s].want_month ? month_stored : day_stored;
 		const SiftDerivedRecord *rec = spans[s].want_month ? month_rec : day_rec;
