@@ -12,6 +12,7 @@ typedef struct SiftDerivedPreaggCost
 	double		coverage;
 	double		linked_ratio;
 	bool		cost_veto;		/* provably exceeds raw budget without leading pruning */
+	bool		shape_veto;		/* map candidate refused at plan time for shape mismatch */
 } SiftDerivedPreaggCost;
 
 struct SiftPreaggIndexSpec;
