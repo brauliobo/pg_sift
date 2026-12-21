@@ -3,6 +3,7 @@
 # "same" in the verdict: the mode and the hold are no stronger or longer than PostgreSQL's. Anything else says what it conflicts with and why. Opens at AccessShareLock, RowExclusiveLock and NoLock need no row.
 # A structural reader that uses a buffer lock acquires the metapage before reading directory pages. Records that change the metapage and FSM root register them in that order before chain or list pages.
 # scripts/check/locks.sh --list prints the acquisitions found, to copy a new row from. A lock that holds INSERT/UPDATE/DELETE/SELECT out for longer than O(page) is a defect, not a row to add.
+src/agg/dim_cache.c	journal_index	ConditionalLockRelationOid	AccessShareLock	1	index relation	call	O(us) probe	index_open at AccessShareLock	same: conditional AccessShareLock held for the probe only (weaker than PG's blocking index open)
 src/agg/dim_cache_keyed.c	keyed_shm_attach	LWLockAcquire	LW_EXCLUSIVE	1	probes.dsa.lock of sift_keyed_dim_1	call: once per backend on first attach	O(ns): mirror DSA handle into header	dsa_create / AddinShmemInitLock	same: in-memory pointer publish only, no I/O
 src/agg/dim_cache_keyed.c	keyed_shm_open	LWLockAcquire	LW_SHARED	1	scope_lock of sift_keyed_dim_1	call	O(ns): probe 8-way set in DSM, no I/O	BufMappingLock LW_SHARED	same: bounded 8-slot in-memory lookup
 src/agg/dim_cache_keyed.c	keyed_shm_open	LWLockAcquire	LW_EXCLUSIVE	1	scope_lock of sift_keyed_dim_1	call	O(ns): update or LRU-replace one slot in 8-way set, no I/O	BufMappingLock LW_EXCLUSIVE	same: bounded 8-slot in-memory update
