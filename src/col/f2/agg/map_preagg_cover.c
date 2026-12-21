@@ -417,8 +417,7 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	if (!m->emb_checked)
 	{
 		bool		emb_incompat = false;
-		const bool	no_emb = o->desc->level > 0 ||
-			(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
+		const bool	no_emb = o->desc->level > 0 || !sift_f2_rel_has_embedded_preagg(o->rel);
 
 		if (sift_agg_map_bind_payload(m, o, NULL, -1, NULL, &emb_incompat))
 			return try_fn(m, o, miss_reason, miss_fixable);

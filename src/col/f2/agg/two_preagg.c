@@ -899,7 +899,7 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if (ctx->stored == NIL && !(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) && sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
 	{
-		if (o->desc->level > 0 || (o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg))
+		if (o->desc->level > 0 || !sift_f2_rel_has_embedded_preagg(o->rel))
 			ctx->permanent_no_cube = true;
 		return false;
 	}

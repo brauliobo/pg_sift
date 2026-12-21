@@ -53,6 +53,11 @@ typedef struct SiftF2Rel
 } SiftF2Rel;
 
 extern SiftF2Rel *sift_f2_rel(Relation index);
+static inline bool
+sift_f2_rel_has_embedded_preagg(Relation rel)
+{
+	return rel != NULL && rel->rd_rel->relkind == RELKIND_INDEX && sift_f2_rel(rel)->spec.preagg;
+}
 /* Clone declarations and schema metadata into cx. The caller owns the leaf layout. */
 extern SiftPartSpec sift_part_spec_clone_options(const SiftPartSpec *src, MemoryContext cx);
 extern const char *sift_f2_scope_key_order(Relation index, const SiftColRel *r);

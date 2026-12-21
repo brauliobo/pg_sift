@@ -650,8 +650,7 @@ two_preagg_shared_attach_dims(TwoPreaggCtx *ctx, TwoFoldGran *f, const SiftPreag
 static void
 solo_probe_cb(void *arg, const SiftF2GranOffer *o)
 {
-	const bool	no_emb = o->desc->level > 0 ||
-		(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
+	const bool	no_emb = o->desc->level > 0 || !sift_f2_rel_has_embedded_preagg(o->rel);
 
 	two_preagg_probe_one((TwoPreaggCtx *) arg, o, no_emb);
 }
@@ -784,7 +783,7 @@ stored_plan_layout_calendar_viable(const TwoPreaggCtx *ctx, const SiftPreaggStor
 bool
 two_preagg_prune_stored_static(TwoPreaggCtx *ctx, Relation host)
 {
-	const bool	no_emb = host != NULL && host->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(host)->spec.preagg;
+	const bool	no_emb = host != NULL && !sift_f2_rel_has_embedded_preagg(host);
 	int			idx = 0;
 
 	if (ctx->stored == NIL)

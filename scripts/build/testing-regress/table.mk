@@ -84,6 +84,7 @@ TESTING_REGRESS += table/f2/tiered_wa_and_proj_par
 TESTING_REGRESS += table/f2/ttl_drop_acid
 TESTING_REGRESS += table/f2/ttl_drop_not_null_constraint
 TESTING_REGRESS += table/f2/unified_parity
+TESTING_REGRESS += table/f2/unnest_map_preagg_stored
 TESTING_REGRESS += table/f2/update_nokey_stream
 TESTING_REGRESS += table/f2/vacuum_full_settled
 TESTING_REGRESS += table/f2/vacuum_resident

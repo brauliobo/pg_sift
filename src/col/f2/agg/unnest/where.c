@@ -746,6 +746,19 @@ sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar,
 	EState	   *estate = u->econtext != NULL ? u->econtext->ecxt_estate :
 		(u->spec->exec != NULL && u->spec->exec->ps != NULL ? u->spec->exec->ps->state : NULL);
 
+	if (u->table)
+	{
+		SiftStoreQuals quals = {0};
+
+		sift_f2_store_compile_quals(u->host, sift_f2_store_open(u->host), u->x->where, u->spec->jsonqual, CurrentMemoryContext, &quals);
+		if (quals.nrt > 0 && u->econtext != NULL)
+			sift_f2_store_bind_quals(u->host, sift_f2_store_open(u->host), &quals, u->econtext);
+		ps->pred = quals.preds;
+		ps->npred = quals.npreds;
+		if (!quals.possible)
+			return SIFT_UNNEST_QUALS_EMPTY;
+		return quals.recheck ? SIFT_UNNEST_QUALS_PARTIAL : SIFT_UNNEST_QUALS_EXACT;
+	}
 	return parse_quals_ctx(u->host, u, estate, r, u->x->where, u->spec->vqual, u->spec->vqual_prune_n, star, nstar, &ps->pred, &ps->npred, &u->vqual_exact);
 }
 
@@ -781,7 +794,7 @@ sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, Sif
 	const SiftStarDim *dim[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
 	SiftStarPush push[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
 	bool		calls;
-	const List *eqs = u->table ? NIL : sift_agg_ext_required_elems(u->x, 0, &calls);
+	const List *eqs = sift_agg_ext_required_elems(u->x, 0, &calls);
 	SiftColPred *preds;
 	SiftColValue *eqvals;
 	Bitmapset  *leaves = NULL;

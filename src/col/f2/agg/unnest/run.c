@@ -919,7 +919,6 @@ sift_f2_unnest_open_run(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Sift
 	sift_agg_vet_begin(&u->vet, heap, snap, stats); sift_agg_vis_open(&u->vis, &u->vet, index);
 	u->ps = pull_spec(u);
 	for (int i = 0; i < u->ncols; i++) u->pcol[i] = i;
-	if (!u->table)
 	{
 		const SiftUnnestQualsState qs = sift_f2_unnest_where_preds(u, &r, keys, nkeys, &u->ps);
 

@@ -290,8 +290,7 @@ shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
 	SharedProbeArg *pa = arg;
 	TwoSharedScan *sh = pa->sh;
 	SiftTwoSharedArm *arms = pa->arms;
-	const bool	no_emb = o->desc->level > 0 ||
-		(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
+	const bool	no_emb = o->desc->level > 0 || !sift_f2_rel_has_embedded_preagg(o->rel);
 	bool		any_bailed = false;
 
 	for (int i = 0; i < sh->narms; i++)

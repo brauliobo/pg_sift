@@ -888,7 +888,7 @@ two_preagg_bind_or_try_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoP
 	const bool	whole_part = o->gd == NULL;
 	TwoTryArg	ta = {.ctx = ctx,.try_fn = try_fn};
 	bool		emb_incompat = false;
-	const bool	no_emb = o->desc->level > 0 || (o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
+	const bool	no_emb = o->desc->level > 0 || !sift_f2_rel_has_embedded_preagg(o->rel);
 
 	ctx->gran_no_months = false;
 	if (!ctx->bound || ctx->part_gen != o->desc->part_gen) two_preagg_bind_part(ctx, o);
