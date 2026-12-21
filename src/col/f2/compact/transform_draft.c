@@ -316,7 +316,7 @@ sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const SiftHybridCtx *
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, lineage_build_hybrid_visits, count));
 	capture_draft_core(d, hx->rel, hx->part_id, hx->spec, NULL, NULL, hx->ngens,
 					   NULL, hx, hx->fold,
-					   res->aborted_dropped == 0 && !hx->split,
+					   res->aborted_dropped == 0 && hx->single_out,
 					   res->aborted_dropped > 0, concat, grans, ng, out_desc, nrows);
 }
 

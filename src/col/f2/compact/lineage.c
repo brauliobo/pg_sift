@@ -193,7 +193,7 @@ sift_compact_lineage_build_hybrid(const SiftHybridCtx *hx, const SiftHybridOutGr
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, legacy_lineage_build_hybrid_visits, count));
 	return build_lineage_core(hx->rel, hx->spec, NULL, NULL, hx->ngens,
 							  NULL, hx, hx->fold,
-							  res->aborted_dropped == 0 && !hx->split, concat,
+							  res->aborted_dropped == 0 && hx->single_out, concat,
 							  grans, ng, nrows, len_out);
 }
 
