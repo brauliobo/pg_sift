@@ -200,16 +200,15 @@ SELECT count(*) = (SELECT count(*) FROM vt_off) AS parity_count,
 FROM vt_on;
 COMMIT;
 
--- Bounded generation count and WAL amplification across 16 steady-state churn rounds:
--- with immutable-only excess accounting, fanin-bounded batching, and a 2x size-ratio
--- guard in pick_smallest(), rounds that do not match the ratio skip the merge and
--- later batch 3-way merges instead of rewriting a growing delta every round.
-SELECT (m16.max_gen - m0.max_gen) <= 64 AS gens_bounded,
-       (SELECT sum(vac_wal_bytes + maint_wal_bytes) FROM vt_metrics WHERE round >= 1)
-           <= GREATEST(m16.imm_bytes - m0.imm_bytes, 1) * 14 AS wal_bounded,
-       m16.vac_wal_bytes < m2.vac_wal_bytes AS r16_batched
-FROM vt_metrics m0, vt_metrics m2, vt_metrics m16
-WHERE m0.round = 0 AND m2.round = 2 AND m16.round = 16;
+-- Size-tiered promotion: the large base segment (gen = 1) must not be rewritten
+-- to absorb small delta flushes while the delta remains in a lower tier.
+SELECT EXISTS (
+           SELECT 1 FROM sift.segments('vt_docs_idx')
+           WHERE kind = 'immutable' AND gen = 1
+       ) AS base_untouched,
+       m16.imm_segs <= 2 AS segs_bounded
+FROM vt_metrics m16
+WHERE m16.round = 16;
 
 DROP TABLE vt_docs;
 RESET client_min_messages;

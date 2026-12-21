@@ -6,15 +6,22 @@
 #include "core/bounds.h"
 #include "core/cmp.h"
 
+int
+sift_merge_tier(uint64 bytes, uint64 floor_bytes, int fanin)
+{
+	uint64		r = bytes / Max(floor_bytes, 1);
+	uint64		f = (uint64) Max(fanin, 2);
+	int			t = 0;
+
+	for (; r >= f; r /= f)
+		t++;
+	return t;
+}
+
 static int
 tier_of(const SiftSegEntry *s, const SiftMergePolicy *pol)
 {
-	uint64		r = s->bytes / Max(pol->tier_base, 1);
-	int			t = 0;
-
-	for (; r >= (uint64) pol->fanin; r /= pol->fanin)
-		t++;
-	return t;
+	return sift_merge_tier(s->bytes, pol->tier_base, pol->fanin);
 }
 
 bool
@@ -250,18 +257,22 @@ sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapsho
 		else
 			picked = pol->max_merge_bytes ? -1 : 0;
 	}
-	for (int i = 0; picked < 0 && i + fanin <= q->eligible; i++)
-		if (tier_of(q->order[i], pol) == tier_of(q->order[i + fanin - 1], pol) &&
-			q->order[i]->bytes <= q->cap && q->order[i + 1]->bytes <= q->cap - q->order[i]->bytes)
-		{
-			int			same = fanin;
+	if (picked < 0)
+	{
+		uint64		floor_bytes = (pol->tier_base > 0 && q->n > 0) ? Min(pol->tier_base, q->order[0]->bytes) : (q->n > 0 ? q->order[0]->bytes : 1);
 
-			while (same < 2 * fanin && i + same < q->eligible &&
-				   tier_of(q->order[i + same], pol) == tier_of(q->order[i], pol))
-				same++;
-			q->first = i;
-			picked = pol->max_merge_bytes ? window_fit(q, i, same) : same;
+		for (int i = 0; picked < 0 && i + fanin <= q->eligible; i++)
+		{
+			int			t = sift_merge_tier(q->order[i]->bytes, floor_bytes, fanin);
+
+			if (sift_merge_tier(q->order[i + fanin - 1]->bytes, floor_bytes, fanin) == t &&
+				q->order[i]->bytes <= q->cap && q->order[i + 1]->bytes <= q->cap - q->order[i]->bytes)
+			{
+				q->first = i;
+				picked = pol->max_merge_bytes ? window_fit(q, i, fanin) : fanin;
+			}
 		}
+	}
 	if (picked < 0 && q->count > SIFT_MERGE_ENTRIES(fanin) && q->eligible >= 2)
 	{
 		int			max_n = Min(q->eligible, fanin);

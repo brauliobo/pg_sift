@@ -63,6 +63,7 @@ extern int	sift_merge_pick(Relation index, const SiftMergePolicy *policy, const 
 							SiftSegEntry *sel);
 
 /* Are the n segments e[0..n) of one tier */
+extern int	sift_merge_tier(uint64 bytes, uint64 floor_bytes, int fanin);
 extern bool	sift_merge_same_tier(const SiftMergePolicy *policy, const SiftSegEntry *e, int n);
 
 /* qsort order of segment entries: smallest first */

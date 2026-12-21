@@ -484,29 +484,43 @@ pick_policy(Relation index, const SiftDirSnapshot *snap, bool force, bool dead_o
 }
 
 /*
- * The smallest segments, up to want of them, that are worth merging for the count: each after the first is at most
- * twice the size of the ones before it, so a segment past the tier of the others stays (its rewrite would
- * cost more than the count gains: a 0.1 MB segment next to one of 11 MB would rewrite the 11 MB at every VACUUM).
+ * The lowest size tier (bucketed by floor(log_fanin(bytes / floor_bytes))) that holds at least two immutable
+ * segments, taking up to want (capped at fanin) segments from that tier so a small segment is never merged into
+ * a large one across tiers.
  */
 static int
-pick_smallest(const SiftDirSnapshot *snap, int want, uint64 hard, MergeSel *sel)
+pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, uint64 hard, MergeSel *sel)
 {
 	SiftSegEntry *imm = palloc(Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
-	uint64		sum = 0;
-	int			n = 0,
-				k = 0;
+	uint64		floor_bytes;
+	int			n = 0;
 
 	for (int i = 0; i < snap->nsegs; i++)
 		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE)
 			imm[n++] = snap->segs[i];
 	qsort(imm, n, sizeof(SiftSegEntry), sift_seg_bytes_cmp);
-	for (; k < Min(n, want) && imm[k].bytes <= hard - sum && (k < 1 || imm[k].bytes <= 2 * sum); k++)
+	floor_bytes = n > 0 ? Max(imm[0].bytes, 1) : 1;
+	for (int i = 0; i + 1 < n; i++)
 	{
-		sel->seg[k] = imm[k];
-		sum += imm[k].bytes;
+		int			tier = sift_merge_tier(imm[i].bytes, floor_bytes, fanin);
+		uint64		sum = 0;
+		int			k = 0;
+
+		for (int j = i; j < n && k < Min(want, fanin) &&
+			 sift_merge_tier(imm[j].bytes, floor_bytes, fanin) == tier &&
+			 imm[j].bytes <= hard - sum; j++)
+		{
+			sel->seg[k++] = imm[j];
+			sum += imm[j].bytes;
+		}
+		if (k >= 2)
+		{
+			pfree(imm);
+			return k;
+		}
 	}
 	pfree(imm);
-	return k < 2 ? 0 : k;
+	return 0;
 }
 
 /*
@@ -592,6 +606,8 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 				k = 0;
 	bool		vacuum = counted && goal == SIFT_GOAL_VACUUM;
 
+	int			fanin = sift_index_options(index)->merge_fanin;
+
 	for (int i = 0; i < snap->nsegs; i++)
 		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE)
 			nimm++;
@@ -599,7 +615,7 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 	if (counted)
 		excess -= sift_merge_irreducible(snap, hard);
 	if (vacuum && excess > 0)
-		n = pick_smallest(snap, Min(sift_index_options(index)->merge_fanin, MAX_MERGE_FANIN), hard, sel);
+		n = pick_smallest(snap, Min(fanin, MAX_MERGE_FANIN), fanin, hard, sel);
 	if (n == 0)
 		n = pick_policy(index, snap, force, counted && excess <= 0, hard, sel);
 
