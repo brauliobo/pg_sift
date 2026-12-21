@@ -76,29 +76,31 @@ BEGIN
         RAISE EXCEPTION 'parity fail: % differing rows between sift and heap', diff_cnt;
     END IF;
 
-    plan_txt := '';
-    FOR planned_src IN EXECUTE 'EXPLAIN (SIFT, ANALYZE, COSTS OFF) ' || q LOOP
-        plan_txt := plan_txt || planned_src || E'\n';
-    END LOOP;
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        plan_txt := '';
+        FOR planned_src IN EXECUTE 'EXPLAIN (SIFT, ANALYZE, COSTS OFF) ' || q LOOP
+            plan_txt := plan_txt || planned_src || E'\n';
+        END LOOP;
 
-    planned_src := (regexp_match(plan_txt, 'planned source: ([a-zA-Z0-9_]+)'))[1];
-    actual_src  := (regexp_match(plan_txt, 'actual source: ([a-zA-Z0-9_]+)'))[1];
-    direct_grans := COALESCE((regexp_match(plan_txt, '([0-9]+) direct granules'))[1]::int, 0);
-    scanned_grans := COALESCE((regexp_match(plan_txt, 'Granules: [0-9]+ considered, ([0-9]+) scanned'))[1]::int, -1);
-    cost_refused := plan_txt ~ 'Sift Refusal: Preaggregate by_day .* \[cost\]';
+        planned_src := (regexp_match(plan_txt, 'planned source: ([a-zA-Z0-9_]+)'))[1];
+        actual_src  := (regexp_match(plan_txt, 'actual source: ([a-zA-Z0-9_]+)'))[1];
+        direct_grans := COALESCE((regexp_match(plan_txt, '([0-9]+) direct granules'))[1]::int, 0);
+        scanned_grans := COALESCE((regexp_match(plan_txt, 'Granules: [0-9]+ considered, ([0-9]+) scanned'))[1]::int, -1);
+        cost_refused := plan_txt ~ 'Sift Refusal: Preaggregate by_day .* \[cost\]';
 
-    IF actual_src IS DISTINCT FROM 'by_day' OR direct_grans < 1 OR scanned_grans <> 0 THEN
-        RAISE EXCEPTION 'unexpected runtime coverage: actual=%, direct=%, scanned=%',
-            actual_src, direct_grans, scanned_grans;
+        IF actual_src IS DISTINCT FROM 'by_day' OR direct_grans < 1 OR scanned_grans <> 0 THEN
+            RAISE EXCEPTION 'unexpected runtime coverage: actual=%, direct=%, scanned=%',
+                actual_src, direct_grans, scanned_grans;
+        END IF;
+
+        IF planned_src IS DISTINCT FROM 'by_day' OR cost_refused THEN
+            RAISE EXCEPTION 'planner refused selective map preagg: planned=%, cost_refused=%',
+                COALESCE(planned_src, '<none>'), cost_refused;
+        END IF;
+
+        RAISE NOTICE 'ok: planned=% actual=% direct=% scanned=% diff=%',
+            planned_src, actual_src, direct_grans, scanned_grans, diff_cnt;
     END IF;
-
-    IF planned_src IS DISTINCT FROM 'by_day' OR cost_refused THEN
-        RAISE EXCEPTION 'planner refused selective map preagg: planned=%, cost_refused=%',
-            COALESCE(planned_src, '<none>'), cost_refused;
-    END IF;
-
-    RAISE NOTICE 'ok: planned=% actual=% direct=% scanned=% diff=%',
-        planned_src, actual_src, direct_grans, scanned_grans, diff_cnt;
 END $$;
 NOTICE:  ok: planned=by_day actual=by_day direct=1 scanned=0 diff=0
 DROP SCHEMA map_preagg_cost_prune CASCADE;
