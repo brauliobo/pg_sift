@@ -3,6 +3,7 @@
 
 #include "agg/stats.h"
 #include "col/f2/lookup/route.h"
+#include "col/f2/part/granule_state.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/merge_index_internal.h"

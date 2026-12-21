@@ -1,6 +1,8 @@
 #include "postgres.h"
 
-#include "core/dsm.h"
+#include "core/build_guard.h"
+#include "core/maint/rescan_start.h"
+#include "core/shm/dsmreg.h"
 #include "core/maint/sched.h"
 #include "postmaster/bgworker.h"
 #include "storage/ipc.h"

@@ -1,9 +1,9 @@
 #include "postgres.h"
 
 #include "access/parallel.h"
-#include "col/f2/derived/am.h"
+#include "col/f2/derived/derived.h"
 #include "core/damage.h"
-#include "core/quarantine.h"
+#include "core/quarantine/quarantine.h"
 #include "core/subxact.h"
 #include "utils/rel.h"
 

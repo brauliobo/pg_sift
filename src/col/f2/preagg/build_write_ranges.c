@@ -1,6 +1,8 @@
 #include "postgres.h"
 
-#include "col/f2/preagg/build_index.h"
+#include "col/f2/preagg/am.h"
+#include "col/f2/preagg/build_index_cd.h"
+#include "col/f2/preagg/index_range.h"
 
 static void
 write_range(Relation index, const SiftPartDesc *part, const SiftPreaggIndexSpec *spec,
