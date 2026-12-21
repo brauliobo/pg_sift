@@ -373,6 +373,8 @@ sift_spool_seek(SiftSpool *sp, uint64 pos)
 {
 	SIFT_INVARIANT(pos <= sp->ref.len, "sift: a spool of %llu bytes sought to %llu",
 				   (unsigned long long) sp->ref.len, (unsigned long long) pos);
+	if (pos == sp->pos)
+		return;
 	if (sp->file && pos >= sp->ref.mem)
 	{
 		SIFT_INVARIANT(BufFileSeek(sp->file, 0, (pgoff_t) (pos - sp->ref.mem), SEEK_SET) == 0,
