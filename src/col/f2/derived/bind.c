@@ -379,7 +379,8 @@ sift_derived_depend(Relation index, Oid old, Relation base)
 	ObjectAddress from;
 	ObjectAddress to;
 
-	if (old == target || base->rd_rel->relkind != RELKIND_INDEX)
+	if (old == target ||
+		(base->rd_rel->relkind != RELKIND_INDEX && base->rd_rel->relkind != RELKIND_PARTITIONED_INDEX))
 		return;
 	LockRelation(base, AccessShareLock);
 	if (OidIsValid(old))

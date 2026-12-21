@@ -60,6 +60,7 @@ TESTING_REGRESS += col/dead_rewrite
 TESTING_REGRESS += col/decide_scale
 TESTING_REGRESS += col/delta_parity
 TESTING_REGRESS += col/delta_unchanged
+TESTING_REGRESS += col/derived_partitioned_depend
 TESTING_REGRESS += col/dict/bisect
 TESTING_REGRESS += col/dict/blocks_hash
 TESTING_REGRESS += col/dict/cache

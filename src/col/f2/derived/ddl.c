@@ -112,7 +112,42 @@ attach_base(Oid parent, Oid child)
 }
 
 static void
-sync_partition(Oid oid, Oid parent_base, SiftDerivedRefresh refresh, bool attach)
+check_same_options(Relation parent, Relation child)
+{
+	StringInfoData pspec;
+	StringInfoData cspec;
+
+	initStringInfo(&pspec);
+	initStringInfo(&cspec);
+	sift_derived_ops(parent)->hash_options(parent, &pspec);
+	sift_derived_ops(child)->hash_options(child, &cspec);
+	if (pspec.len != cspec.len || memcmp(pspec.data, cspec.data, pspec.len) != 0)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
+						errmsg("derived index \"%s\" definition does not match parent index \"%s\"",
+							   RelationGetRelationName(child), RelationGetRelationName(parent))));
+	pfree(pspec.data);
+	pfree(cspec.data);
+}
+
+void
+sift_derived_sync_parent_depend(Relation index)
+{
+	Relation    heap = table_open(sift_rel_must_exist(index->rd_index->indrelid), NoLock);
+	Oid         old = sift_derived_base_oid(heap, RelationGetRelid(index));
+	Oid         baseoid = pinned_base(heap, index);
+
+	if (OidIsValid(baseoid))
+	{
+		Relation    base = index_open(baseoid, AccessShareLock);
+
+		sift_derived_depend(index, old, base);
+		index_close(base, AccessShareLock);
+	}
+	table_close(heap, NoLock);
+}
+
+static void
+sync_partition(Relation parent, Oid oid, Oid parent_base, SiftDerivedRefresh refresh, bool attach)
 {
 	static const char *const policies[] = {
 		[SIFT_DERIVED_ASYNC] = "async", [SIFT_DERIVED_VACUUM] = "vacuum", [SIFT_DERIVED_MANUAL] = "manual"
@@ -125,6 +160,7 @@ sync_partition(Oid oid, Oid parent_base, SiftDerivedRefresh refresh, bool attach
 	List       *options = NIL;
 
 	check_stack_depth();
+	check_same_options(parent, index);
 	if (OidIsValid(parent_base))
 	{
 		const char *name = sift_derived_base_name(index);
@@ -161,7 +197,7 @@ sync_partition(Oid oid, Oid parent_base, SiftDerivedRefresh refresh, bool attach
 		List       *children = find_inheritance_children(oid, NoLock);
 
 		foreach_oid(child, children)
-			sync_partition(child, base, refresh, attach);
+			sync_partition(index, child, base, refresh, attach);
 		list_free(children);
 	}
 	index_close(index, NoLock);
@@ -180,7 +216,7 @@ sync_attached(Relation parent, Oid child, bool attach)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
 						errmsg("derived index \"%s\" must bind to a local base index \"%s\"",
 							   RelationGetRelationName(parent), sift_derived_base_name(parent))));
-	sync_partition(child, base, refresh, attach);
+	sync_partition(parent, child, base, refresh, attach);
 	table_close(heap, NoLock);
 }
 
@@ -215,6 +251,7 @@ sift_derived_sync_index_partitions(Oid oid)
 	Relation    parent = index_open(oid, NoLock);
 	List       *children = find_inheritance_children(oid, NoLock);
 
+	sift_derived_sync_parent_depend(parent);
 	foreach_oid(child, children)
 		sync_attached(parent, child, false);
 	list_free(children);

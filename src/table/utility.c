@@ -573,6 +573,8 @@ alter_derived_tree(Oid oid, AlterTableStmt *stmt, List *cmds, bool rebind, bool 
 	{
 		List       *children = find_inheritance_children(oid, NoLock);
 
+		if (rebind)
+			sift_derived_sync_parent_depend(index);
 		foreach_oid(child, children)
 			alter_derived_tree(child, stmt, cmds, rebind, tuning);
 		list_free(children);
@@ -740,8 +742,18 @@ finish_created_index(const IndexStmt *stmt)
 	{
 		bool partitioned = get_rel_relkind(oid) == RELKIND_PARTITIONED_INDEX;
 
-		if (partitioned && derived && stmt->relation->inh)
-			sift_derived_sync_index_partitions(oid);
+		if (partitioned && derived)
+		{
+			if (stmt->relation->inh)
+				sift_derived_sync_index_partitions(oid);
+			else
+			{
+				Relation    index = index_open(oid, NoLock);
+
+				sift_derived_sync_parent_depend(index);
+				index_close(index, NoLock);
+			}
+		}
 		if (partitioned || stmt->concurrent)
 			sift_tbl_wake_built_index(oid);
 	}
