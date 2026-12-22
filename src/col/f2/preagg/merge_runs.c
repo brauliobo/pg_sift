@@ -48,6 +48,7 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 	int8	   *dv_ok = palloc0_array(int8, Max(ns, 1));
 	int			nruns = 0;
 	bool		any_rewrite = false;
+	bool		any_clean = false;
 
 	for (uint32 i = 0, base_g = 0; i < ns; i++)
 	{
@@ -89,7 +90,34 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 		bool		apply_cd = false;
 
 		if (r == NULL)
-			return -1;
+		{
+			uint32		dspan = 1;
+
+			while (g + dspan < ng)
+			{
+				if (!(gmap[g + dspan].flags & SIFT_CLNG_GRAN_EXACT))
+				{
+					dspan++;
+					continue;
+				}
+				const uint32 nsi = gmap[g + dspan].src_idx;
+				const uint32 nsg = gmap[g + dspan].src_granule;
+
+				if (sift_derived_granule_record(previous, lin->sources[nsi].src_gen, nsg) != NULL)
+					break;
+				dspan++;
+			}
+			if (nruns > 0 && runs[nruns - 1].dirty && !runs[nruns - 1].needs_corr)
+				runs[nruns - 1].span += dspan;
+			else
+				runs[nruns++] = (SiftMergeGranRun) {
+					.out_gran = g,
+					.span = dspan,
+					.dirty = true
+				};
+			g += dspan;
+			continue;
+		}
 		range = sift_derived_payload_range(r);
 		if (range.len == 0 || !sift_derived_range_contains(range, sg))
 			return -1;
@@ -119,7 +147,12 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 					const SiftDerivedRecord *nr = sift_derived_granule_record(previous, lin->sources[nsi].src_gen, nsg);
 					SiftMergeLookupState nst;
 
-					if (nr == NULL || nsg < nr->granule || nsg >= nr->granule + sift_derived_granule_span(nr))
+					if (nr == NULL)
+					{
+						span++;
+						continue;
+					}
+					if (nsg < nr->granule || nsg >= nr->granule + sift_derived_granule_span(nr))
 						return -1;
 					nst = sift_merge_lookup_check_slot(lplan, nr, sift_derived_payload_slot(nr, nsg));
 					if (nst == SIFT_MLU_UNUSABLE)
@@ -239,6 +272,7 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 		if (needs_rewrite && (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
 			return -1;
 		any_rewrite |= needs_rewrite;
+		any_clean = true;
 		runs[nruns++] = (SiftMergeGranRun) {
 			.rec = *r,
 			.src_gen = src->src_gen,
@@ -255,6 +289,8 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 		};
 		g += span;
 	}
+	if (!any_clean)
+		return -1;
 	*any_rewrite_out = any_rewrite;
 	return nruns;
 }
