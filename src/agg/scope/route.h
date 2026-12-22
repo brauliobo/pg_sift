@@ -60,5 +60,6 @@ extern void sift_agg_scope_route_explain(const SiftAggScopeRoute *r, Oid indexoi
 /* path.c: detach/reattach has_member_subset scope summary paths around Sift Aggregate path generation so they can embed a cheaper Sift Aggregate fallback child */
 extern List *sift_agg_scope_detach_subset_paths(RelOptInfo *out);
 extern void sift_agg_scope_reattach_subset_paths(PlannerInfo *root, RelOptInfo *out, List *detached);
+extern bool sift_agg_scope_out_has_summary_path(const RelOptInfo *out);
 
 #endif							/* SIFT_AGG_SCOPE_ROUTE_H */

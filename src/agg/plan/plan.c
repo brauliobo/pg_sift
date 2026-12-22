@@ -790,7 +790,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	sift_agg_plan_scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
 	double		preagg_scale = 1.0;
 
-	agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, p->scan, groups, agg_rows, &cp->path, &preagg_scale);
+	if (!sift_agg_scope_out_has_summary_path(p->out) || sift_agg_arms_noted())
+		agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, p->scan, groups, agg_rows, &cp->path, &preagg_scale);
 	if (OidIsValid(p->spec.derived_preagg) && p->elem_rel != NULL)
 		extra_total *= preagg_scale;
 	if (p->elem_rel != NULL && !sift_agg_force && sift_agg_unnest_native_wins(p, cp->path.startup_cost))

@@ -675,6 +675,31 @@ scope_sift_fallback(const RelOptInfo *out, const CustomPath *scope_cp, Cost max_
 	return memcpy(copy, best, sz);
 }
 
+bool
+sift_agg_scope_out_has_summary_path(const RelOptInfo *out)
+{
+	const Cost	normal = out != NULL ? sift_agg_normal_cost(out, -1) : -1.0;
+
+	if (out == NULL)
+		return false;
+	foreach_ptr(Path, path, out->pathlist)
+	{
+		const CustomPath *cp;
+		const ScopeSpec *sp;
+
+		if (!IsA(path, CustomPath) || ((const CustomPath *) path)->methods != &sift_agg_scope_path_methods ||
+			(normal >= 0 && path->total_cost >= normal))
+			continue;
+		cp = (const CustomPath *) path;
+		if (cp->custom_private == NIL || linitial(cp->custom_private) == NIL)
+			continue;
+		sp = sift_agg_scope_spec_unpack(linitial(linitial(cp->custom_private)));
+		if (!sp->scan)
+			return true;
+	}
+	return false;
+}
+
 List *
 sift_agg_scope_detach_subset_paths(RelOptInfo *out)
 {

@@ -209,4 +209,5 @@ installcheck-agg/scope/journal_not_source
 installcheck-agg/scope/multi_dim_expr_group
 installcheck-agg/two/disjoint_in_list_notnull
 installcheck-agg/scope/dual_scope_fallback_preagg
+installcheck-agg/scope/summary_skips_sibling_preaggs
 installcheck-agg/two/live_subtract_no_minmax

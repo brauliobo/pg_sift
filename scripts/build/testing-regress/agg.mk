@@ -464,6 +464,7 @@ TESTING_REGRESS += agg/scope/sublink
 TESTING_REGRESS += agg/scope/sublink_f1
 TESTING_REGRESS += agg/scope/summary_and_proj_mem
 TESTING_REGRESS += agg/scope/summary_io_hygiene
+TESTING_REGRESS += agg/scope/summary_skips_sibling_preaggs
 TESTING_REGRESS += agg/scope/table_scope_and_arrays
 TESTING_REGRESS += agg/scope/text_spill
 TESTING_REGRESS += agg/scope/topn_delta
