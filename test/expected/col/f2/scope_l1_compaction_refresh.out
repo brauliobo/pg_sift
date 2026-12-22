@@ -1,0 +1,5 @@
+\set ECHO none
+baseline|t|t|t|t
+batch1|t|t|t|t|t|t|t
+l1_compacted|t|t
+batch2|t|t|t|t|t|t|t

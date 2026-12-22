@@ -313,7 +313,7 @@ drop_l2(SiftScopeBuild *b, KeyAcc *k)
 		sift_sbld_pcontrib_flush_key(b, k);
 	b->stats.l2_spills++;
 	b->stats.l2_spill_bytes += sift_sbld_l1_meas_only(b) ? spill_l2_months(b, k) : k->est_l2m;
-	k->l2_from_l1 = !sift_sbld_l1_meas_only(b);
+	k->l2_from_l1 = !sift_sbld_l1_meas_only(b) && !sift_sbld_track_pcontrib(b);
 	sift_smonth_free(&k->l2_months);
 	sift_sday_free(&k->l2_days);
 	if (k->excl != NULL)

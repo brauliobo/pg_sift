@@ -476,6 +476,12 @@ sift_sbld_pcontrib_fold_key(SiftScopeBuild *b, KeyAcc *k, SiftPartContribWriter 
 void
 sift_sbld_part_switch(SiftScopeBuild *b, KeyAcc *k)
 {
+	if (b->spec.l1_full_shape && b->cur_part_gen != 0)
+	{
+		if (k->open_part_gen != 0 && k->open_part_gen != b->cur_part_gen)
+			sift_sbld_flush_l1(b, k, false);
+		k->open_part_gen = b->cur_part_gen;
+	}
 	if (!b->has_part_ids || b->cur_part_id == 0)
 		return;
 	if (k->open_part_id == 0) { k->open_part_id = b->cur_part_id; return; }

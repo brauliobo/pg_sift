@@ -326,6 +326,9 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 
 	bs.slice_base = base;
 	bs.flags |= old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY;
+	bs.l1_full_shape = job->all_hi > job->all_lo &&
+		(old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 &&
+		sift_shape_needs_pcontrib(job->spec.shape);
 	if (job->nretired_gens == 0 && job->all_lo == job->all_hi)
 		bs.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	else if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)

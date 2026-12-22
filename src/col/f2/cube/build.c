@@ -751,6 +751,28 @@ note_homes(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const
 	sift_homes_runs(&b->homes, src, gidx, h, b->caller);
 	sift_homes_keep_part(&b->homes, b->spec.source != NULL ? b->spec.source->active_gen : part_gen_of(b, gidx));
 }
+static uint64
+part_gen_in(const SiftScopePartMapEntry *parts, uint32 nparts, uint32 gidx)
+{
+	uint32		lo = 0,
+				span = nparts;
+
+	while (span > 0)
+	{
+		uint32		half = span >> 1;
+		uint32		mid = lo + half;
+
+		if (parts[mid].base_granule_idx + parts[mid].ngranules <= gidx)
+		{
+			lo = mid + 1;
+			span -= half + 1;
+		}
+		else
+			span = half;
+	}
+	return lo < nparts ? parts[lo].part_gen : 0;
+}
+
 void
 sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx)
 {
@@ -766,6 +788,7 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	MemoryContextReset(b->gran_cx);
 	b->in_granule = true;
 	b->cur_part_id = b->has_part_ids ? (b->spec.source != NULL && b->spec.source->write_owners != NULL ? b->spec.source->active_part_id : sift_scope_part_id_in(b->parts, NULL, b->part_ids, b->nparts, gidx)) : 0;
+	b->cur_part_gen = b->spec.l1_full_shape ? part_gen_in(b->parts, b->nparts, gidx) : 0;
 	sift_em_set_part(b->em, b->cur_part_id);
 	SRC_CALL(b, src->head(src->arg, gidx, &h));
 	b->stats.granules++;

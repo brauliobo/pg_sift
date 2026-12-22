@@ -284,6 +284,8 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		spec.output = &output;
 		spec.scratch = &scratch;
 		spec.remapped_compaction = remapped_compaction;
+		spec.retired_lossless = diff->nretired > 0 && diff->nadded > 0 &&
+			sift_f2s_lineage_retired_lossless(rel, diff, p);
 		if (!diff->partial && (storage->base != storage->summaries || sift_f2s_par_defer_ok(storage, heap, old->map_meas.n)))
 		{
 			spec.defer_rebuild = &defer_rebuild;

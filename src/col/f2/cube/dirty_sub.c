@@ -383,82 +383,6 @@ collect_granule_contrib(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 }
 
 bool
-sift_scope_load_l2_state(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint32 ord, SiftKeySubState *l2)
-{
-	SiftScopeCubeAcc all;
-
-	if (!sift_scope_key_cube(old, r, SIFT_SCOPE_NO_MONTH, &all))
-		return false;
-	if ((r->flags & SIFT_L2_PART_LOCAL) != 0)
-	{
-		SiftScopeCubeAcc *ka = NULL;
-		SiftScopeMonthTable *km = NULL;
-		SiftScopeDayTable *kd = NULL;
-		SiftKeyExcl *ke = NULL;
-
-		if (!sift_v3_load_cold(old, r, ord, NULL, 0, all.shape, &ka, &km, &kd, &ke) || ka == NULL)
-		{
-			sift_scube_free(&all);
-			return false;
-		}
-		sift_scope_sub_state_init(l2, all.shape, old->hdr.time_leaf >= 0,
-								  (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-								  (old->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0);
-		sift_scube_free(&all);
-		sift_scube_merge(&l2->all, ka, NULL);
-		sift_scube_free(ka);
-		pfree(ka);
-		if (km != NULL)
-		{
-			sift_smonth_merge(&l2->months, l2->shape, km, NULL);
-			sift_smonth_free(km);
-			pfree(km);
-		}
-		if (kd != NULL)
-		{
-			sift_sday_merge(&l2->days, l2->shape, kd, NULL);
-			sift_sday_free(kd);
-			pfree(kd);
-		}
-		l2->excl = ke;
-		return true;
-	}
-	sift_scope_sub_state_init(l2, all.shape, old->hdr.time_leaf >= 0,
-							  (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-							  (old->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0);
-	sift_scube_free(&l2->all);
-	l2->all = all;
-	if (l2->has_time && r->nmonths > 0)
-	{
-		const uint64 cbase = (r->flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 ? sift_scope_l2_base(r) : 0;
-		SiftScopeMonthCell *cells = palloc(sizeof(*cells) * r->nmonths);
-		bool		ok = true;
-
-		sift_scope_bytes_read(&old->l2, sift_scope_l2_month_dir_off(r), (uint64) r->nmonths * sizeof(*cells), cells);
-		for (uint32 j = 0; j < r->nmonths && ok; j++)
-		{
-			SiftScopeCubeAcc mc;
-
-			ok = sift_scope_bytes_fit(&old->l2, cbase + cells[j].cube_off, cells[j].cube_len) &&
-				sift_scube_read_ext(old, &old->l2, cbase + cells[j].cube_off, cells[j].cube_len, SIFT_SCOPE_NEED_ALL, &mc);
-			if (ok)
-			{
-				sift_smonth_merge_cube(&l2->months, l2->shape, cells[j].month_id, &mc, NULL);
-				sift_scube_free(&mc);
-			}
-		}
-		pfree(cells);
-		if (!ok)
-			return false;
-	}
-	if (l2->has_time && old->dayblocks.len > 0)
-		sift_scope_dayblocks_unpack_key(old, ord, &l2->days);
-	if (l2->dual_excl && old->excl.len > 0)
-		sift_scope_excl_merge_key(old, ord, l2->shape, &l2->excl);
-	return true;
-}
-
-bool
 sift_scope_sub_gran_into(SiftKeySubState *l2, const SiftKeySubState *g,
 						 SiftScopeSubLoss *loss_all, bool *time_all,
 						 SiftScopeSubLoss *loss_mo, bool *time_mo,
@@ -648,6 +572,12 @@ sift_scope_patch_node(const SiftScopeMeta *old, const SiftScopeL1Node *nd, uint6
 	SiftScopeL1Node d = {0};
 
 	*time_widened = false;
+	if ((nd->flags & SIFT_L1_FULL_SHAPE) != 0)
+	{
+		if (owned != NULL)
+			pfree(owned);
+		return false;
+	}
 	sift_scope_sub_state_init(&nd_ex, l1_sh, has_time, dual_excl, false);
 	if (!sift_scope_load_l1_node_state(old, nd, l1_sh, dual_excl, &nd_all, &nd_mo, &nd_day, &nd_ex))
 	{
@@ -810,6 +740,17 @@ repair_l2_from_slices(const SiftScopeMeta *old, const SiftKeyPlan *p, SiftKeySub
 	return exact;
 }
 
+static bool
+never_gone_cb(const void *arg, uint32 d, int64 id, int32 month, uint64 part_id)
+{
+	(void) arg;
+	(void) d;
+	(void) id;
+	(void) month;
+	(void) part_id;
+	return false;
+}
+
 bool
 sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 						const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
@@ -826,7 +767,9 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 	bool		any_patched = false;
 	struct SiftPartSubCtx *psub;
 	const SiftDsetGone by_dirty = sift_dset_gone_dirty(dirty);
-	const SiftDsetGone *gone = nretired == 0 && dirty != NULL ? &by_dirty : NULL;
+	const SiftDsetGone never_gone = {never_gone_cb, NULL};
+	const bool	lossless_ret = nretired > 0 && spec != NULL && spec->retired_lossless && dirty == NULL;
+	const SiftDsetGone *gone = nretired == 0 && dirty != NULL ? &by_dirty : lossless_ret ? &never_gone : NULL;
 
 	if (ord == UINT32_MAX || !sift_scope_load_l2_state(old, p->old, ord, &l2))
 		return false;
@@ -848,13 +791,16 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 
 		if (!all_dirty && mask == 0)
 			continue;
-		if (all_dirty && sift_scope_shape_equal(&l2.shape, &l2.l1_sh))
+		if (all_dirty && (sift_scope_shape_equal(&l2.shape, &l2.l1_sh) || (node->flags & SIFT_L1_FULL_SHAPE) != 0))
 		{
+			const SiftScopeShape nsh = (node->flags & SIFT_L1_FULL_SHAPE) != 0 ? l2.shape : l2.l1_sh;
 			SiftKeySubState node_st;
 
-			sift_scope_sub_state_init(&node_st, l2.l1_sh, l2.has_time, l2.dual_excl, l2.null_filt);
-			if (!sift_scope_load_l1_node_state(old, node, l2.l1_sh, l2.dual_excl,
+			sift_scope_sub_state_init(&node_st, nsh, l2.has_time, l2.dual_excl, l2.null_filt);
+			sift_scube_free(&node_st.all);
+			if (!sift_scope_load_l1_node_state(old, node, nsh, l2.dual_excl,
 											   &node_st.all, &node_st.months, &node_st.days, &node_st) ||
+				(psub != NULL && !sift_psub_sub(psub, sift_scope_node_part_id(old, node), &node_st)) ||
 				!subtract_gran_into_l2(&l2, &node_st, &loss_all, &time_all,
 									   &loss_mo, &time_mo, &loss_day, &time_day, &loss_ex, &time_ex))
 				exact = false;
@@ -961,6 +907,16 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 	}
 	if (exact && gone != NULL)
 		sift_scope_sub_dsets_exact(&l2, gone, 0, &loss_all, &loss_mo, &loss_ex);
+	if (exact && lossless_ret)
+	{
+		/* Every row of retired parts is preserved unchanged in the added parts being merged in. */
+		loss_all.dsets = 0;
+		loss_all.groups = 0;
+		loss_mo.dsets = 0;
+		loss_mo.groups = 0;
+		loss_ex.dsets = 0;
+		loss_ex.groups = 0;
+	}
 	if (exact)
 		exact = repair_l2_from_slices(old, p, &l2, &loss_all, &loss_mo);
 	if (exact)

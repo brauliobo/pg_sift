@@ -114,6 +114,7 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_L1_HAS_MONTHS			(1U << 3)
 /* bit 4 is retired and never written */
 #define SIFT_L1_MONTHS_FROM_DAYS	(1U << 7)	/* measure-only L1 months are derived from L1 days; month_dir_off/nmonths omitted */
+#define SIFT_L1_FULL_SHAPE			(1U << 8)	/* L1 node cubes carry full summary shape even under SIFT_SMETA_L1_MEAS_ONLY */
 
 #define SIFT_L2_SINGLE_L1			(1U << 0)
 #define SIFT_L2_HAS_TOPK			(1U << 1)
@@ -672,7 +673,7 @@ typedef struct SiftScopeBuildSpec
 	const uint32 *append_dict_len;
 	uint32		append_dict_n;
 	struct SiftScopeWrite *output, *scratch;
-	bool		partial, multi_part_ids;
+	bool		partial, multi_part_ids, l1_full_shape;
 	uint32		key_shard_id;		/* when key_shard_n > 1: only accumulate keys with ord % key_shard_n == key_shard_id */
 	uint32		key_shard_n;		/* 0 or 1: all keys (unsharded) */
 	uint8      *em_hll;
@@ -686,6 +687,7 @@ typedef struct SiftScopeBuildSpec
 	bool	   *defer_rebuild;		/* optional out: signal caller to run parallel full rebuild instead of serial compact_full_rebuild */
 	const char **defer_rebuild_reason;	/* optional out: reason when *defer_rebuild is set (available in release builds) */
 	bool		remapped_compaction;	/* true when lineage handoff remapped unchanged granules of a compacted part */
+	bool		retired_lossless;	/* true when every retired part is losslessly contained in diff->added (0 folded deletes/deltas) */
 	const struct SiftScopeAbsorbed *absorbed;	/* the deleted rows the source leaves out and the object records (cube/absorbed.h), NULL: none */
 	const SiftScopeGranSource *old_src;	/* a repair: the rows the old object counts, NULL: those of the source */
 	const SiftScopeGranSource *taken_src;	/* a repair: only the rows of old_src the source no longer counts, NULL: none */

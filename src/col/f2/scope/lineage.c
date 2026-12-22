@@ -402,6 +402,90 @@ sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired
 	return folded;
 }
 
+bool
+sift_f2s_lineage_retired_lossless(Relation rel, const SiftF2PartDiff *diff, const struct SiftF2ScopeParts *parts)
+{
+	SiftLineageLog log = {0};
+	SiftU64Set	need,
+				covered,
+				added;
+	const uint32 lossy_flags = SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW;
+	const uint32 xform_lossy = SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_ABORTED_REMOVED;
+	bool		ok = true;
+
+	if (diff == NULL || diff->nretired == 0 || diff->nadded == 0)
+		return false;
+	sift_u64set_init(&need, Max(diff->nretired, 4U));
+	sift_u64set_init(&covered, Max(diff->nretired, 4U));
+	sift_u64set_init(&added, Max(diff->nadded, 4U));
+	for (uint32 i = 0; i < diff->nretired; i++)
+		(void) sift_u64set_add(&need, diff->retired[i]);
+	for (uint32 i = 0; i < diff->nadded; i++)
+		(void) sift_u64set_add(&added, diff->added[i].part_gen);
+	/* Check inline SEC_TRANSFORM_EVENT on newly added parts first (embedded single-output compactions). */
+	if (parts != NULL)
+	{
+		for (int i = 0; i < parts->n + parts->nadd && ok; i++)
+		{
+			const SiftF2ScopeSlot *sl = &parts->s[i];
+			SiftPart   *part = sl->part;
+			SiftTransformEventView ev = {0};
+			bool		matched = false;
+
+			if (!sift_u64set_has(&added, sl->part_gen))
+				continue;
+			if (part == NULL && BlockNumberIsValid(sl->d.header_blk))
+				part = sift_part_open(rel, sl->d.header_blk, sl->d.part_gen, 0);
+			if (part == NULL || !sift_transform_read_part_event(rel, part, &ev))
+				continue;
+			for (uint32 j = 0; j < ev.hdr.nsrc; j++)
+				if (sift_u64set_has(&need, ev.srcs[j].gen))
+					matched = true;
+			if (matched)
+			{
+				if ((ev.hdr.flags & xform_lossy) != 0)
+					ok = false;
+				else
+					for (uint32 j = 0; j < ev.hdr.nsrc; j++)
+						if (sift_u64set_has(&need, ev.srcs[j].gen))
+							(void) sift_u64set_add(&covered, ev.srcs[j].gen);
+			}
+			sift_transform_event_free(&ev);
+		}
+	}
+	if (ok && covered.n < need.n && sift_f2s_lineage_read(rel, &log))
+	{
+		for (uint32 i = 0; i < log.nevents && ok; i++)
+		{
+			const SiftLineageEvent *ev = &log.events[i];
+			bool		matched = false;
+
+			for (uint16 j = 0; j < ev->hdr.nold; j++)
+				if (sift_u64set_has(&need, ev->old_parts[j].part_gen))
+					matched = true;
+			if (!matched)
+				continue;
+			if ((ev->hdr.flags & lossy_flags) != 0 || ev->hdr.nnew == 0)
+			{
+				ok = false;
+				break;
+			}
+			for (uint16 j = 0; j < ev->hdr.nold; j++)
+				if (sift_u64set_has(&need, ev->old_parts[j].part_gen))
+					(void) sift_u64set_add(&covered, ev->old_parts[j].part_gen);
+			for (uint16 k = 0; k < ev->hdr.nnew; k++)
+				if (!sift_u64set_has(&added, ev->new_parts[k].part_gen))
+					(void) sift_u64set_add(&need, ev->new_parts[k].part_gen);
+		}
+		sift_f2s_lineage_free(&log);
+	}
+	ok = ok && covered.n == need.n;
+	sift_u64set_free(&added);
+	sift_u64set_free(&covered);
+	sift_u64set_free(&need);
+	return ok;
+}
+
 static void
 collect_summary_gens(const SiftScopeMeta *m, SiftU64Set *named)
 {

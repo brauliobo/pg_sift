@@ -148,6 +148,7 @@ typedef struct KeyAcc
 	bool		l2_from_l1;		/* rebuild evicted months and days from full-shape L1 nodes */
 	uint32		spill_arrival;	/* end of the most recent spill's L1 arrival range */
 	uint64		open_part_id;	/* owning base partition id of open L1 / current partition acc */
+	uint64		open_part_gen;	/* part generation of open L1 when l1_full_shape keeps nodes part-gen aligned */
 	bool		pcontrib_flushed;	/* at least one partition contribution flushed to b->pcw */
 } KeyAcc;
 
@@ -243,6 +244,7 @@ struct SiftScopeBuild
 	bool		has_part_ids;
 	bool		multi_part_ids;
 	uint64		cur_part_id;
+	uint64		cur_part_gen;
 	SiftPartContribWriter pcw;
 	SiftScopeSection pcw_sec;
 	SiftScopePartContribHdr pcw_hdr;
@@ -294,7 +296,7 @@ sift_sbld_em_in_shard(const SiftScopeBuild *b, int64 member)
 static inline bool
 sift_sbld_l1_meas_only(const SiftScopeBuild *b)
 {
-	return (b->spec.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+	return (b->spec.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && !b->spec.l1_full_shape;
 }
 
 static inline bool
@@ -306,7 +308,7 @@ sift_sbld_mpost_want(const SiftScopeBuild *b, uint32 gidx)
 static inline bool
 sift_sbld_track_pcontrib(const SiftScopeBuild *b)
 {
-	return b->multi_part_ids && sift_sbld_l1_meas_only(b) && sift_shape_needs_pcontrib(b->spec.shape);
+	return b->multi_part_ids && (b->spec.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && sift_shape_needs_pcontrib(b->spec.shape);
 }
 
 static inline void

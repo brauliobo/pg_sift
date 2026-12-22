@@ -151,6 +151,7 @@ extern void sift_f2s_lineage_free(SiftLineageLog *log);
 extern void sift_f2s_lineage_prune(Relation rel);
 extern void sift_f2s_commit_lineage_cas(Relation rel, SiftManifestScopeRef *new_ref, const SiftManifestScopeRef *old_ref, SiftExtent *rel_ext, int nrel);
 extern bool sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired, bool deltas_only, uint64 *rows);
+extern bool sift_f2s_lineage_retired_lossless(Relation rel, const SiftF2PartDiff *diff, const struct SiftF2ScopeParts *parts);
 extern List *sift_f2s_scope_dependents(Relation rel);
 
 typedef struct SiftScopeGenSwap

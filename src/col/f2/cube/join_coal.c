@@ -125,6 +125,8 @@ sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *
 	d->all_cube_off = blk->len;
 	sift_scube_write(blk, all);
 	d->all_cube_len = blk->len - d->all_cube_off;
+	if (all->shape.ndims > 0 || all->shape.nrollups > 0 || all->shape.ndsets > 0)
+		d->flags |= SIFT_L1_FULL_SHAPE;
 	if (months->n > UINT16_MAX)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("scope level-1 month count %u exceeds %u limit", months->n, UINT16_MAX),
@@ -190,6 +192,8 @@ sift_join_coalescible_state(SiftCoalMemMode amode, uint32 arefs, uint32 abloom_l
 {
 	const SiftCoalMemMode bmode = node_mem_mode(b);
 
+	if ((b->flags & SIFT_L1_FULL_SHAPE) != 0)
+		return false;
 	if (arefs + b->nrefs > SIFT_SCOPE_L1_CAP)
 		return false;
 	if (arefs >= SIFT_SCOPE_L1_MIN && b->nrefs >= SIFT_SCOPE_L1_MIN)
@@ -213,6 +217,8 @@ sift_join_coalescible_state(SiftCoalMemMode amode, uint32 arefs, uint32 abloom_l
 bool
 sift_join_coalescible_pair(const SiftScopeL1Node *a, const SiftScopeL1Node *b)
 {
+	if (((a->flags | b->flags) & SIFT_L1_FULL_SHAPE) != 0)
+		return false;
 	return sift_join_coalescible_state(node_mem_mode(a), a->nrefs, a->bloom_len,
 									   node_mem_mode(a) == SIFT_COAL_MEM_EXACT ? a->bloom_len / sizeof(int64) : a->member_count, b);
 }
@@ -220,6 +226,8 @@ sift_join_coalescible_pair(const SiftScopeL1Node *a, const SiftScopeL1Node *b)
 bool
 sift_join_bloom_pair_candidate(SiftCoalMemMode amode, uint32 arefs, uint32 abloom_len, const SiftScopeL1Node *b)
 {
+	if ((b->flags & SIFT_L1_FULL_SHAPE) != 0)
+		return false;
 	if (arefs + b->nrefs > SIFT_SCOPE_L1_CAP)
 		return false;
 	if (arefs >= SIFT_SCOPE_L1_MIN && b->nrefs >= SIFT_SCOPE_L1_MIN)

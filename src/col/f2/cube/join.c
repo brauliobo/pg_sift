@@ -811,6 +811,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 			const bool	bloom_start = !can_coal && coalesce_nodes &&
 				!sift_scope_independent_slices(spec->flags, spec->time_leaf) &&
 				i + 1 < n && ns[i].part_id == ns[i + 1].part_id &&
+				(ns[i].nd.flags & SIFT_L1_FULL_SHAPE) == 0 &&
 				(ns[i].nd.flags & SIFT_L1_HAS_BLOOM) != 0 &&
 				sift_join_bloom_pair_candidate(SIFT_COAL_MEM_BLOOM, ns[i].nd.nrefs, ns[i].nd.bloom_len, &ns[i + 1].nd);
 

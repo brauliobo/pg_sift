@@ -3,6 +3,8 @@
 #include "core/cmp.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/native_v3.h"
+#include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/l1_meas.h"
 #include "core/bounds.h"
@@ -443,6 +445,19 @@ sift_scope_sub_state_ensure_excl(SiftKeySubState *st)
 	}
 }
 
+static void
+project_cube_to_shape(SiftScopeCubeAcc *c, SiftScopeShape want)
+{
+	SiftScopeCubeAcc proj;
+
+	if (sift_scope_shape_equal(&c->shape, &want))
+		return;
+	sift_scube_init(&proj, want);
+	sift_scube_merge_leaves(&proj, c);
+	sift_scube_free(c);
+	*c = proj;
+}
+
 static bool
 load_node_months(const char *blk, uint32 cbase, uint32 dir_off, uint32 nmonths, SiftScopeShape l1_sh, SiftScopeMonthTable *months)
 {
@@ -458,6 +473,7 @@ load_node_months(const char *blk, uint32 cbase, uint32 dir_off, uint32 nmonths, 
 		ok = sift_scube_read(blk + (cell.cube_off - cbase), cell.cube_len, &mc);
 		if (ok)
 		{
+			project_cube_to_shape(&mc, l1_sh);
 			sift_smonth_merge_cube(months, l1_sh, cell.month_id, &mc, NULL);
 			sift_scube_free(&mc);
 		}
@@ -480,6 +496,8 @@ sift_scope_load_l1_node_state(const SiftScopeMeta *old, const SiftScopeL1Node *n
 	sift_smonth_init(months);
 	sift_sday_init(days);
 	ok = sift_scube_read(blk + (nd->all_cube_off - base), nd->all_cube_len, all);
+	if (ok)
+		project_cube_to_shape(all, l1_sh);
 	if (ok && nd->nmonths > 0)
 		ok = load_node_months(blk, cbase, nd->month_dir_off - base, nd->nmonths, l1_sh, months);
 	if (ok && nd->day_len > 0)
@@ -491,10 +509,92 @@ sift_scope_load_l1_node_state(const SiftScopeMeta *old, const SiftScopeL1Node *n
 		sift_scope_sub_state_ensure_excl(excl);
 		ok = sift_l1_excl_read(blk + (nd->excl_off - base), nd->excl_len,
 							   &excl->excl->all, &excl->excl->months, &excl->excl->days);
+		if (ok && !sift_scope_shape_equal(&excl->excl->all.shape, &l1_sh))
+		{
+			project_cube_to_shape(&excl->excl->all, l1_sh);
+			for (uint32 j = 0; j < excl->excl->months.n; j++)
+				project_cube_to_shape(&excl->excl->months.e[j].cube, l1_sh);
+		}
 	}
 	if (owned != NULL)
 		pfree(owned);
 	return ok;
+}
+
+bool
+sift_scope_load_l2_state(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint32 ord, SiftKeySubState *l2)
+{
+	SiftScopeCubeAcc all;
+
+	if (!sift_scope_key_cube(old, r, SIFT_SCOPE_NO_MONTH, &all))
+		return false;
+	if ((r->flags & SIFT_L2_PART_LOCAL) != 0)
+	{
+		SiftScopeCubeAcc *ka = NULL;
+		SiftScopeMonthTable *km = NULL;
+		SiftScopeDayTable *kd = NULL;
+		SiftKeyExcl *ke = NULL;
+
+		if (!sift_v3_load_cold(old, r, ord, NULL, 0, all.shape, &ka, &km, &kd, &ke) || ka == NULL)
+		{
+			sift_scube_free(&all);
+			return false;
+		}
+		sift_scope_sub_state_init(l2, all.shape, old->hdr.time_leaf >= 0,
+								  (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+								  (old->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0);
+		sift_scube_free(&all);
+		sift_scube_merge(&l2->all, ka, NULL);
+		sift_scube_free(ka);
+		pfree(ka);
+		if (km != NULL)
+		{
+			sift_smonth_merge(&l2->months, l2->shape, km, NULL);
+			sift_smonth_free(km);
+			pfree(km);
+		}
+		if (kd != NULL)
+		{
+			sift_sday_merge(&l2->days, l2->shape, kd, NULL);
+			sift_sday_free(kd);
+			pfree(kd);
+		}
+		l2->excl = ke;
+		return true;
+	}
+	sift_scope_sub_state_init(l2, all.shape, old->hdr.time_leaf >= 0,
+							  (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+							  (old->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0);
+	sift_scube_free(&l2->all);
+	l2->all = all;
+	if (l2->has_time && r->nmonths > 0)
+	{
+		const uint64 cbase = (r->flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 ? sift_scope_l2_base(r) : 0;
+		SiftScopeMonthCell *cells = palloc(sizeof(*cells) * r->nmonths);
+		bool		ok = true;
+
+		sift_scope_bytes_read(&old->l2, sift_scope_l2_month_dir_off(r), (uint64) r->nmonths * sizeof(*cells), cells);
+		for (uint32 j = 0; j < r->nmonths && ok; j++)
+		{
+			SiftScopeCubeAcc mc;
+
+			ok = sift_scope_bytes_fit(&old->l2, cbase + cells[j].cube_off, cells[j].cube_len) &&
+				sift_scube_read_ext(old, &old->l2, cbase + cells[j].cube_off, cells[j].cube_len, SIFT_SCOPE_NEED_ALL, &mc);
+			if (ok)
+			{
+				sift_smonth_merge_cube(&l2->months, l2->shape, cells[j].month_id, &mc, NULL);
+				sift_scube_free(&mc);
+			}
+		}
+		pfree(cells);
+		if (!ok)
+			return false;
+	}
+	if (l2->has_time && old->dayblocks.len > 0)
+		sift_scope_dayblocks_unpack_key(old, ord, &l2->days);
+	if (l2->dual_excl && old->excl.len > 0)
+		sift_scope_excl_merge_key(old, ord, l2->shape, &l2->excl);
+	return true;
 }
 
 static void
@@ -615,6 +715,8 @@ sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, con
 			const char *blk = patched[i].block;
 
 			ok = sift_scube_read(blk + nd->all_cube_off, nd->all_cube_len, &n_all);
+			if (ok)
+				project_cube_to_shape(&n_all, l2->l1_sh);
 			if (ok && nd->nmonths > 0)
 				ok = load_node_months(blk, 0, nd->month_dir_off, nd->nmonths, l2->l1_sh, &n_mo);
 			if (ok && nd->day_len > 0)
@@ -626,6 +728,12 @@ sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, con
 				sift_scope_sub_state_ensure_excl(&n_ex);
 				ok = sift_l1_excl_read(blk + nd->excl_off, nd->excl_len,
 									   &n_ex.excl->all, &n_ex.excl->months, &n_ex.excl->days);
+				if (ok && !sift_scope_shape_equal(&n_ex.excl->all.shape, &l2->l1_sh))
+				{
+					project_cube_to_shape(&n_ex.excl->all, l2->l1_sh);
+					for (uint32 j = 0; j < n_ex.excl->months.n; j++)
+						project_cube_to_shape(&n_ex.excl->months.e[j].cube, l2->l1_sh);
+				}
 			}
 		}
 		else
