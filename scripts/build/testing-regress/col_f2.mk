@@ -215,6 +215,7 @@ TESTING_REGRESS += col/f2/parallel_tail_prune
 TESTING_REGRESS += col/f2/part_preagg_caps_paths
 TESTING_REGRESS += col/f2/part_shortcut_filters
 TESTING_REGRESS += col/f2/partitioned_agg
+TESTING_REGRESS += col/f2/path_avg_l0_bounded
 TESTING_REGRESS += col/f2/perf_build_stage
 TESTING_REGRESS += col/f2/perf_maint_compact_vac
 TESTING_REGRESS += col/f2/perf_read_guarantees
