@@ -298,7 +298,6 @@ tail_shrink_pass(Relation rel, bool relocated)
 	if (!may_shrink(rel, relocated))
 		return res;
 	sift_fsm_meta_pool_drain(rel);
-	(void) sift_fsm_reclaim(rel);
 	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	(void) tail_cut(rel, relocated, false, standby, sift_fsm_reclaim_cb);
 	nblocks = RelationGetNumberOfBlocks(rel);

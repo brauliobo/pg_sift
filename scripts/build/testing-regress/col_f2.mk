@@ -303,6 +303,7 @@ TESTING_REGRESS += col/f2/scope_par_fused
 TESTING_REGRESS += col/f2/scope_par_l1_coalesce
 TESTING_REGRESS += col/f2/scope_parallel_refresh
 TESTING_REGRESS += col/f2/scope_part_refresh
+TESTING_REGRESS += col/f2/scope_post_snapshot_shrink
 TESTING_REGRESS += col/f2/scope_prebuilt
 TESTING_REGRESS += col/f2/scope_publish_progress
 TESTING_REGRESS += col/f2/scope_reclaim_skip_gen

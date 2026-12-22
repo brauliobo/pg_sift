@@ -138,6 +138,22 @@ typedef enum RepackMode
 	REPACK_PREVIEW
 } RepackMode;
 
+/* True when repacking would spill new list pages into an empty tail slab instead of waiting for matured metadata below it. */
+static bool
+spills_into_empty_tail_slab(Page root, BlockNumber hw, uint32 meta_free, const ExtVec *idle, int newpages)
+{
+	const SiftFsmSlab *tail = sift_fsm_slab_ending_at(SLABS(root), hw);
+	uint32		tail_free;
+
+	if (tail == NULL || sift_fsm_slab_used(tail) != 0)
+		return false;
+	tail_free = tail->nblocks;
+	for (Size i = 0; i < idle->n; i++)
+		if (idle->v[i].start >= tail->start && idle->v[i].start < tail->start + tail->nblocks)
+			tail_free -= idle->v[i].nblocks;
+	return newpages > (int) (meta_free - tail_free);
+}
+
 /* Write replacement pages before switching the root. If space is short, return
  * matured metadata to the bitmaps first, then retry the full merge. */
 static uint64
@@ -334,7 +350,9 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 						*new_hw = hw;
 					action = 1;
 				}
-				else if ((newpages += sift_fsm_queue_pages_for(pending.n)) > (int) (meta_free + home.nblocks))
+				else if ((newpages += sift_fsm_queue_pages_for(pending.n)) > (int) (meta_free + home.nblocks) ||
+						 (new_hw != NULL && !meta_only && metafree > 0 && home.nblocks == 0 &&
+						  spills_into_empty_tail_slab(root, hw, meta_free, &idle, newpages)))
 					action = 2;
 				else
 				{
@@ -449,6 +467,11 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 		if (new_hw != NULL && metafree > 0)
 		{
 			sift_fsm_recycle_tail_slabs(c);
+			freed_before = freed;
+			continue;
+		}
+		if (new_hw != NULL && !claimed && !slab_moved && idle.n > 0 && cut != InvalidBlockNumber)
+		{
 			freed_before = freed;
 			continue;
 		}
