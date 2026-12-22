@@ -218,6 +218,7 @@ TESTING_REGRESS += agg/lateral_inline_grouping_sets
 TESTING_REGRESS += agg/lateral_table_params
 TESTING_REGRESS += agg/lateral_unnest_parallel
 TESTING_REGRESS += agg/lazy_permuted_btree_keys
+TESTING_REGRESS += agg/left_join_bool_filter_array_len_phv
 TESTING_REGRESS += agg/limit_refusals
 TESTING_REGRESS += agg/limits_plan_exec_boundary
 TESTING_REGRESS += agg/list_cube_high_card

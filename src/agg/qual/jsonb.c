@@ -822,11 +822,14 @@ vars_mutator(Node *n, VarsCtx *ctx)
 		foreach_node(CaseWhen, w, c->args)
 		{
 			CaseWhen   *nw = palloc(sizeof(CaseWhen));
+			const PlaceHolderVar *phv = c->arg == NULL && foreach_current_index(w) == 0 && IsA(w->expr, PlaceHolderVar) ? (const PlaceHolderVar *) w->expr : NULL;
+			/* below_join(phv, TRUE) from placeholder.c is always true on fact rows; only unmatched preserved-dim rows see NULL */
+			const bool	present_guard = phv != NULL && bms_is_empty(phv->phnullingrels) && IsA(phv->phexpr, Const) && ((const Const *) phv->phexpr)->consttype == BOOLOID && !((const Const *) phv->phexpr)->constisnull && DatumGetBool(((const Const *) phv->phexpr)->constvalue);
 			*nw = *w;
 			ctx->guarded = was_guarded || c->arg != NULL || foreach_current_index(w) > 0;
 			ctx->truth = c->arg == NULL;
 			nw->expr = (Expr *) vars_mutator((Node *) w->expr, ctx);
-			ctx->guarded = true; ctx->truth = false;
+			ctx->guarded = present_guard ? was_guarded : true; ctx->truth = false;
 			nw->result = (Expr *) vars_mutator((Node *) w->result, ctx);
 			args = lappend(args, nw);
 		}
