@@ -462,9 +462,51 @@ move_ready_tail(Relation index, const SiftDerivedOps *ops, uint64 skip_gen_from)
 }
 
 static bool
+derived_tail_pinned(Relation index, const SiftColMetaPageData *meta, BlockNumber cut)
+{
+	SiftDerivedLedger previous;
+	bool		pinned = false;
+
+	sift_derived_previous(index, meta, &previous);
+	if (previous.header.derived_state != SIFT_DERIVED_READY)
+		pinned = true;
+	for (int i = 0; !pinned && i < previous.nblocks; i++)
+		if (previous.blocks[i] >= cut)
+			pinned = true;
+	if (!pinned && previous.n > 0)
+	{
+		SiftU64Set	seen;
+
+		sift_u64set_init(&seen, 32);
+		for (int i = 0; !pinned && i < previous.n; i++)
+		{
+			SiftDerivedRecord r;
+
+			(void) sift_derived_get(&previous, i, &r);
+			if (r.link.derived_gen == 0 || !sift_u64set_add(&seen, r.link.derived_gen))
+				continue;
+			if (r.part.header_blk >= cut)
+				pinned = true;
+			else
+			{
+				const SiftPart *p = sift_part_open_desc(index, &r.part, sift_derived_part_id(index));
+
+				if (sift_derived_part_touches_tail(p, cut, NULL))
+					pinned = true;
+			}
+		}
+		sift_u64set_free(&seen);
+	}
+	if (previous.input != NULL)
+		sift_spool_close(previous.input);
+	return pinned;
+}
+
+static bool
 rehome_tail_meta_slabs(Relation index)
 {
-	const BlockNumber hw = sift_col_meta_read(index).high_water;
+	const SiftColMetaPageData meta = sift_col_meta_read(index);
+	const BlockNumber hw = meta.high_water;
 	const BlockNumber top = sift_fsm_slab_rehome_start(index, hw);
 	BlockNumber cut;
 	uint32		shortage;
@@ -480,7 +522,7 @@ rehome_tail_meta_slabs(Relation index)
 		return false;
 	used = sift_fsm_meta_used_from(index, cut);
 	shortage = sift_fsm_meta_short_below(index, cut, true);
-	if (!shortage && !used)
+	if ((!shortage && !used) || derived_tail_pinned(index, &meta, cut))
 		return false;
 	while (shortage > 0)
 	{
