@@ -130,6 +130,12 @@ sift_maint_after_seal(Relation index, bool allow_self_promote)
 	sift_mops_after_seal(&bm25_ops, index, allow_self_promote);
 }
 
+void
+sift_maint_self_promote(Relation index)
+{
+	sift_mops_self_promote(&bm25_ops, index);
+}
+
 bool
 sift_maint_make_room(Relation index)
 {

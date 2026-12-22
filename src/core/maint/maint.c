@@ -466,11 +466,23 @@ sift_mops_merge_step(const SiftMaintOps *ops, Relation index, bool wait)
  * nearly full any inserter merges itself, waiting for the maintenance lock
  * (inserts slow down instead of failing).
  */
+static void
+maybe_self_promote(const SiftMaintOps *ops, Relation index, int threshold)
+{
+	SiftDirSnapshot *snap = sift_dir_read(index);
+	int			nsealed = 0;
+
+	for (int i = 0; i < snap->nsegs; i++)
+		nsealed += snap->segs[i].kind == SIFT_SEG_WBUF_SEALED;
+	if (nsealed >= threshold && !in_backoff(&snap->meta) && !sift_tbl_bulk_load_pending(index->rd_index->indrelid))
+		sift_mops_promote(ops, index, false, SELF_PROMOTE_BUDGET);
+	sift_dir_free(snap);
+}
+
 void
 sift_mops_after_seal(const SiftMaintOps *ops, Relation index, bool allow_self_promote)
 {
 	SiftDirSnapshot *snap;
-	int			nsealed = 0;
 	int			threshold = allow_self_promote ? SELF_PROMOTE_SEALED : SELF_PROMOTE_HARD_SEALED;
 
 	snap = sift_dir_read(index);
@@ -484,12 +496,13 @@ sift_mops_after_seal(const SiftMaintOps *ops, Relation index, bool allow_self_pr
 	if (sift_async_maintenance)
 		sift_maint_request_worker(index, ops->worker);
 	sift_dir_free(snap);
-	snap = sift_dir_read(index);
-	for (int i = 0; i < snap->nsegs; i++)
-		nsealed += snap->segs[i].kind == SIFT_SEG_WBUF_SEALED;
-	if (nsealed >= threshold && !in_backoff(&snap->meta) && !sift_tbl_bulk_load_pending(index->rd_index->indrelid))
-		sift_mops_promote(ops, index, false, SELF_PROMOTE_BUDGET);
-	sift_dir_free(snap);
+	maybe_self_promote(ops, index, threshold);
+}
+
+void
+sift_mops_self_promote(const SiftMaintOps *ops, Relation index)
+{
+	maybe_self_promote(ops, index, SELF_PROMOTE_SEALED);
 }
 
 /*

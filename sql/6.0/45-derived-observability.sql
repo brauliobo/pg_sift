@@ -64,6 +64,7 @@ CREATE OR REPLACE VIEW sift.workers AS
 	LEFT JOIN LATERAL sift_internal.rel_observability(c.oid) o ON true
 	WHERE c.relkind IN ('r', 'm') AND sift._may_inspect(c.oid) AND w.segments IS NOT NULL;
 COMMENT ON VIEW sift.workers IS 'One row per sift, sift_col, sift_proj, sift_preagg and sift_scope index and per sift_table the caller can look at: segments, write buffers, whether maintenance runs, failures, next retry, last error, due reason, last ok step, quarantine state, cumulative maintenance cost, derived batch churn, last refresh trigger, next scheduled run, and preagg hit/overlay/fallback counters.';
+GRANT SELECT ON sift.workers TO PUBLIC;
 
 CREATE OR REPLACE FUNCTION sift.maint_history(rel regclass DEFAULT NULL)
 RETURNS TABLE (

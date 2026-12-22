@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
-# The maintenance of a sift_table holds a memory that follows its budget and not its size (Spec 95, WS-95-1b). Every case is built at 1x, 2x and 4x of 8192 rows (8 to 10 times
+# The maintenance of a sift_table holds a memory that follows its budget and not its size (Spec 95, WS-95-1b). Every case is built at 1x, 2x and 4x of 16384 rows (8 to 10 times
 # compressible payloads, parts written under a 64 MB maintenance_work_mem) and measured in a backend of its own at a 512 kB budget under temp_file_limit = 1MB:
 #   alpha_mem  = peak(4x) / peak(1x), the peaks above a floor of the budget; at most 1.15            beta_exact = the slope of the bytes the memory scopes counted; at most 2 B/row
 #   beta_rss   = the slope of the anonymous memory of the backend; at most 8 B/row                    temp_bytes = pg_stat_database.temp_bytes the case wrote; none
@@ -12,7 +12,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 [[ -r /proc/self/status && -r /proc/self/schedstat ]] || { echo '1..0 # SKIP needs /proc'; exit 0; }
-N1=8192
+N1=16384
 SCALES=(1 2 4)
 BUDGET=524288
 MWM=512kB

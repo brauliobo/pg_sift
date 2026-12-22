@@ -52,6 +52,14 @@ quarantine_backpressure(Relation rel, uint64 min_blocks, uint64 extra_blocks)
 	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	quarantine_backpressure_read_try(rel, buf0, &hw, &mvcc_blocks, &not_live, holdoff);
 	UnlockReleaseBuffer(buf0);
+	/*
+	 * Keep forward progress on small/single-part relations: lookahead
+	 * (extra_blocks > 0) guards against overshooting an existing pinned
+	 * quarantine, but must not starve the first compaction when quarantine
+	 * is empty (mvcc_blocks == 0).
+	 */
+	if (extra_blocks > 0 && mvcc_blocks == 0)
+		return false;
 	mvcc_blocks += extra_blocks;
 	if (mvcc_blocks < min_blocks)
 		return false;

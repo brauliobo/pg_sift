@@ -68,14 +68,15 @@ static SiftMaintTicket worker_ticket;
 StaticAssertDecl(sizeof(SiftMaintTicket) <= SIFT_BGW_BUILD_OFFSET, "bgw_extra holds the reservation and code ID");
 StaticAssertDecl(offsetof(SiftMaintShmem, incompatible) == 0, "maintenance startup flag offset is fixed");
 
+static GucSource async_guc_source(void) { struct config_generic *g = find_option("sift.async_maintenance", false, true, LOG); return g != NULL ? g->source : PGC_S_DEFAULT; }
 static bool table_made_here;
+static void note_dynamic_async(SiftMaintShmem *m, bool async) { if (!launcher_registered && async_guc_source() < PGC_S_USER) pg_atomic_write_u32(&m->launcher_async, async ? 1 : 0); }
 
 static void
 table_init(SIFT_DSM_INIT_ARGS)
 {
-	int			tranche = sift_tranche_new("SiftMaintShmem");
-
-	sift_maint_shmem_init(ptr, tranche, cfg.max_workers, cfg.naptime_ms);
+	sift_maint_shmem_init(ptr, sift_tranche_new("SiftMaintShmem"), cfg.max_workers, cfg.naptime_ms);
+	pg_atomic_write_u32(&((SiftMaintShmem *) ptr)->launcher_async, cfg.async ? 1 : 0);
 	table_made_here = true;
 }
 
@@ -89,16 +90,17 @@ sift_maint_table(void)
 		/* MEM[MEM-SHM-06]: DSM maintenance queue sift_maint (fixed; 65536x128 B slots) */
 		if ((table = sift_dsm_try(TABLE_NAME, sift_maint_shmem_size(), table_init)) != NULL)
 		{
-			uint32		prev = pg_atomic_read_u32(&table->max_workers);
+			uint32		prev = pg_atomic_read_u32(&table->max_workers), prev_async = pg_atomic_read_u32(&table->launcher_async);
 
 			sift_tranche_register(table->tranche, "SiftMaintShmem");
 			sift_maint_set_limits(table, cfg.max_workers, cfg.naptime_ms);
+			note_dynamic_async(table, cfg.async);
 			sift_standby_horizon_attach(&table->horizon);
 			if (table_made_here)
 				sift_maint_crash_reap_leftovers(table, &sift_maint_server_host);
 			if (table_made_here && cfg.async && !launcher_registered && OidIsValid(MyDatabaseId))
 				sift_maint_rescan_database(table, MyDatabaseId);
-			if (prev == 0 && cfg.max_workers > 0 && cfg.async && !launcher_registered &&
+			if ((prev == 0 || (prev_async == 0 && cfg.async)) && cfg.max_workers > 0 && cfg.async && !launcher_registered &&
 				IsUnderPostmaster && MyProc != NULL && MyBackendType == B_BACKEND && !sift_maint_idle(table))
 				sift_maint_dispatch(table, &sift_maint_server_host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
 		}
@@ -109,15 +111,15 @@ sift_maint_table(void)
 static void
 sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms)
 {
+	bool		prev_async = cfg.async;
 	uint32		prev = table != NULL ? pg_atomic_read_u32(&table->max_workers) : (uint32) cfg.max_workers;
 
 	cfg.async = async_maintenance;
 	cfg.max_workers = max_workers;
 	cfg.naptime_ms = naptime_ms;
 	table_tried = false;
-	if (table != NULL)
-		sift_maint_set_limits(table, max_workers, naptime_ms);
-	if (prev == 0 && max_workers > 0 && async_maintenance && !launcher_registered &&
+	if (table != NULL) { sift_maint_set_limits(table, max_workers, naptime_ms); note_dynamic_async(table, async_maintenance); }
+	if ((prev == 0 || !prev_async) && max_workers > 0 && async_maintenance && !launcher_registered &&
 		IsUnderPostmaster && MyProc != NULL && MyBackendType == B_BACKEND)
 	{
 		SiftMaintShmem *m = sift_maint_table();
@@ -136,8 +138,6 @@ static TimestampTz host_now(void) { return GetCurrentTimestamp(); }
 static int host_self_pid(void) { return MyProcPid; }
 static bool host_pid_alive(int pid) { return BackendPidGetProc(pid) != NULL; }
 static void host_wake(int procno) { sift_shm_wake(procno); }
-
-static GucSource async_guc_source(void) { struct config_generic *g = find_option("sift.async_maintenance", false, true, LOG); return g != NULL ? g->source : PGC_S_DEFAULT; }
 
 static bool
 host_spawn(Oid db, SiftMaintTicket t)

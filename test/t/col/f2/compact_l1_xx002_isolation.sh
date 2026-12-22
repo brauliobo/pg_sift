@@ -149,7 +149,8 @@ check "cold planner stays strict (XX002) under on_corruption=error" \
 # 7. Restart / rescan: broken manual first child + broken async child must NOT block healthy later sibling.
 sql n "SET sift.async_maintenance = off" \
 	"INSERT INTO telemetry_events SELECT g, (g % 8) + 1, (g % 50) + 1 FROM generate_series(6145, 6656) g" \
-	"SELECT sift.promote('telemetry_col')" >/dev/null || bail "post-restart insert failed"
+	"SELECT sift.promote('telemetry_col')" \
+	"SELECT sift.merge('telemetry_col', true)" >/dev/null || bail "post-restart insert failed"
 log_mark=$(node_log n | wc -l)
 node_stop n || bail "node stop failed"
 node_start n || bail "node restart failed"

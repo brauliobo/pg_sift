@@ -287,7 +287,8 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 			}
 			continue;
 		}
-		if (!all && e->l0_count < (int) sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX) &&
+		if (!all && !AmAutoVacuumWorkerProcess() &&
+			e->l0_count < (int) sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX) &&
 			sift_fsm_quarantine_backpressure_for(rel, (groups[k].output_bytes + BLCKSZ - 1) / BLCKSZ))
 		{
 			if (paced != NULL && r == SIFT_MSTEP_DONE)

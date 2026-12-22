@@ -39,6 +39,7 @@ COMMENT ON FUNCTION sift.maintain(regclass) IS 'One maintenance step of a sift, 
 DO $$ BEGIN
 	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.status(regclass)') AND NOT ARRAY['stale_scopes', 'struct_pending_blocks'] <@ proargnames) THEN
 		DROP VIEW IF EXISTS sift.indexes;
+		DROP VIEW IF EXISTS sift.workers;
 		DROP FUNCTION sift.status(regclass);
 	END IF;
 END $$;

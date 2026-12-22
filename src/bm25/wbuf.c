@@ -587,7 +587,7 @@ fill_stage(Page cp, Page np, void *arg)
 }
 
 /* The staged docs go to the tail of a lane in one record, and those that do not fit it to a new page in another */
-static void
+static bool
 flush_stage(Relation index, WbufStage *s)
 {
 	WbufHint	hint = *get_hint(index);
@@ -601,12 +601,12 @@ flush_stage(Relation index, WbufStage *s)
 	int			lane;
 
 	if (total == 0)
-		return;
+		return false;
 	if (sift_index_quarantined(index))
 	{
 		sift_quarantine_stopped(index, SIFT_SKIP_WRITE);
 		stage_clear(s);
-		return;
+		return false;
 	}
 	buf = lock_open_tail(index, &hint, &lane);
 	c.bytes = stage_take(s, ROOM(BufferGetPage(buf)), &c);
@@ -646,6 +646,7 @@ flush_stage(Relation index, WbufStage *s)
 	*get_hint(index) = hint;
 	if (crossed)
 		sift_maint_after_seal(index, s->stmt_docs >= SELF_PROMOTE_MIN_DOCS);
+	return crossed;
 }
 
 /* The stage of an index that is still in use is written, and its slot is free: of an index that is gone or has another file (a REINDEX or a TRUNCATE rebuilt it from the rows) it is dropped */
@@ -720,7 +721,7 @@ stage_for(Relation index)
 }
 
 static bool
-stage_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl, const uint16 *fdl, int nfields, bool use_pos, uint32 stmt_docs)
+stage_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl, const uint16 *fdl, int nfields, bool use_pos, uint32 stmt_docs, uint8 *deferred_seals)
 {
 	WbufStage  *s = stage_for(index);
 	bool		store_pos = use_pos && terms_pos_inlineable(terms, nterms, nfields),
@@ -736,7 +737,8 @@ stage_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nte
 			put_piece(STAGE_PAGE(s), 0, tid, dl, fdl, nfields, false, terms, nterms, tb, store_pos, pb, has_empty);
 			return false;
 		}
-		flush_stage(index, s);
+		if (flush_stage(index, s) && stmt_docs < SELF_PROMOTE_MIN_DOCS && *deferred_seals < SELF_PROMOTE_SEALED)
+			(*deferred_seals)++;
 	}
 	return sift_wbuf_append(index, tid, terms, nterms, dl, fdl, nfields);
 }
@@ -880,6 +882,7 @@ typedef struct SiftInsertState
 	SiftDocKeys keys;
 	uint32		layout;
 	uint32		stmt_docs;
+	uint8		deferred_seals;
 	bool		pos_eligible;
 } SiftInsertState;
 
@@ -958,11 +961,23 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 	st->stmt_docs++;
 	crossed = (keyed || !stageable(heap, heap_tid)) ?
 		sift_wbuf_append(index, heap_tid, terms, n, dl, fdl, sift_analyzer_nfields(an)) :
-		stage_append(index, heap_tid, terms, n, dl, fdl, sift_analyzer_nfields(an), use_pos, st->stmt_docs);
+		stage_append(index, heap_tid, terms, n, dl, fdl, sift_analyzer_nfields(an), use_pos, st->stmt_docs, &st->deferred_seals);
 	sift_analyzer_reset(an);
 	if (keyed && checkUnique != UNIQUE_CHECK_NO)
 		sift_bm25_unique_release(index, key);
 	if (crossed)
+	{
 		sift_maint_after_seal(index, st->stmt_docs >= SELF_PROMOTE_MIN_DOCS);
+		if (st->stmt_docs < SELF_PROMOTE_MIN_DOCS && st->deferred_seals < SELF_PROMOTE_SEALED)
+			st->deferred_seals++;
+	}
+	if (st->deferred_seals > 0 && st->stmt_docs >= SELF_PROMOTE_MIN_DOCS)
+	{
+		while (st->deferred_seals > 0)
+		{
+			st->deferred_seals--;
+			sift_maint_self_promote(index);
+		}
+	}
 	return unique;
 }

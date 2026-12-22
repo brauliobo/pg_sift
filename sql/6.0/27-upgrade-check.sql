@@ -384,16 +384,18 @@ BEGIN
 	-- a 6.0 release candidate with an older sift.status signature: the update drops sift.status(regclass) and sift.indexes and makes them again (15-unified-api.sql), which an object that
 	-- depends on either stops (the rule of sift.indexes itself is the extension's)
 	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.status(regclass)') AND NOT ARRAY['stale_scopes', 'struct_pending_blocks'] <@ proargnames) THEN
-		FOR r IN SELECT DISTINCT CASE d.classid WHEN 'pg_rewrite'::regclass THEN (SELECT w.ev_class::regclass::text FROM pg_rewrite w WHERE w.oid = d.objid)
+		FOR r IN SELECT DISTINCT CASE d.classid WHEN 'pg_rewrite'::regclass THEN w.ev_class::regclass::text
 												  WHEN 'pg_proc'::regclass THEN d.objid::regprocedure::text
 												  ELSE pg_describe_object(d.classid, d.objid, d.objsubid) END AS dep,
 						CASE d.refclassid WHEN 'pg_proc'::regclass THEN 'sift.status(regclass)' ELSE 'sift.indexes' END AS used
 				 FROM pg_depend d
+				 LEFT JOIN pg_rewrite w ON d.classid = 'pg_rewrite'::regclass AND w.oid = d.objid
 				 WHERE ((d.refclassid = 'pg_proc'::regclass AND d.refobjid = to_regprocedure('sift.status(regclass)'))
 						OR (d.refclassid = 'pg_class'::regclass AND d.refobjid = to_regclass('sift.indexes')))
 				   AND d.deptype = 'n'
-				   AND (d.classid <> 'pg_rewrite'::regclass OR (SELECT w.ev_class FROM pg_rewrite w WHERE w.oid = d.objid) IS DISTINCT FROM to_regclass('sift.indexes'))
-				   AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = d.classid AND e.objid = d.objid AND e.deptype = 'e')
+				   AND w.ev_class IS DISTINCT FROM to_regclass('sift.indexes')
+				   AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.deptype = 'e' AND
+						((e.classid = d.classid AND e.objid = d.objid) OR (e.classid = 'pg_class'::regclass AND e.objid = w.ev_class)))
 				 ORDER BY 1, 2
 		LOOP
 			ord := 5; phase := 'pre_dep'; object := r.dep; kind := 'dependency'; detected := 'depends on ' || r.used; status := 'blocker'; action_sql := NULL; size_bytes := NULL;
