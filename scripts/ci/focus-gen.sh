@@ -16,6 +16,8 @@ source "$REPO/scripts/build/source-snapshot.sh"
 RAW_OUT=""
 ALLOW_REGRESS_DIFF=0
 RAW_JOBS=${SIFT_FOCUS_JOBS:-1}
+TEST_TIMEOUT_SECS=${SIFT_FOCUS_TEST_TIMEOUT:-300}
+TEST_TIMEOUT=()
 while (( $# > 0 )); do
 	case "$1" in
 		--raw-profile)
@@ -56,6 +58,15 @@ done
 
 (( $# >= 0 ))
 [[ $RAW_JOBS =~ ^[1-9][0-9]*$ ]] || { echo "focus-gen: --jobs must be a positive integer: $RAW_JOBS" >&2; exit 1; }
+[[ $TEST_TIMEOUT_SECS =~ ^[0-9]+$ ]] || { echo "focus-gen: SIFT_FOCUS_TEST_TIMEOUT must be a non-negative integer: $TEST_TIMEOUT_SECS" >&2; exit 1; }
+if (( TEST_TIMEOUT_SECS > 0 )); then
+	for tm in timeout gtimeout; do
+		if command -v "$tm" >/dev/null 2>&1; then
+			TEST_TIMEOUT=("$tm" -k 20 "$TEST_TIMEOUT_SECS")
+			break
+		fi
+	done
+fi
 TESTS=("$@")
 ALL=0
 if [[ -n $RAW_OUT ]]; then
@@ -242,13 +253,21 @@ measure() {
 	reset
 	rm -rf "$SIFT_TMP/regress"
 	scripts/pgtest.sh start >/dev/null
-	"$@" >"$log" 2>&1 || rc=$?
+	${TEST_TIMEOUT[@]+"${TEST_TIMEOUT[@]}"} "$@" >"$log" 2>&1 || rc=$?
 	scripts/pgtest.sh stop >/dev/null || stop_rc=$?
-	if (( rc != 0 && stop_rc == 0 && ALLOW_REGRESS_DIFF )) && diff_only_failure; then
+	local timed_out=0
+	if (( (rc == 124 || rc == 137) && ${#TEST_TIMEOUT[@]} > 0 )); then
+		timed_out=1
+	fi
+	if (( rc != 0 && !timed_out && stop_rc == 0 && ALLOW_REGRESS_DIFF )) && diff_only_failure; then
 		rc=0
 	fi
 	if (( rc != 0 )); then
-		echo "focus-gen: $* failed (exit $rc)" >&2
+		if (( timed_out )); then
+			echo "focus-gen: $* timed out after ${TEST_TIMEOUT_SECS}s (exit $rc)" >&2
+		else
+			echo "focus-gen: $* failed (exit $rc)" >&2
+		fi
 		tail -n 60 "$log" >&2 || true
 	fi
 	rm -f "$log"
