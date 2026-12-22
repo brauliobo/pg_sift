@@ -795,7 +795,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	if (!sift_agg_scope_out_has_summary_path(p->out) || sift_agg_arms_noted())
 		agg_rows = sift_agg_price_preagg(p->root, p->rel, p->relid, &p->spec, p->scan, groups, agg_rows, &cp->path, &preagg_scale);
 	if (OidIsValid(p->spec.derived_preagg) && p->elem_rel != NULL)
-		extra_total *= preagg_scale;
+		extra_total = extra_startup + Max(extra_total - extra_startup, 0.0) * preagg_scale;
 	if (p->elem_rel != NULL && !sift_agg_force && sift_agg_unnest_native_wins(p, cp->path.startup_cost))
 		return;
 	cp->path.total_cost += sift_agg_aggs_row_cost(p->root, &p->spec) * agg_rows;
@@ -805,7 +805,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		const double skip = 1.0 - p->spec.derived_list_uncovered_share;
 
 		extra_startup = Max(0.0, extra_startup - p->dead_dim_startup * skip);
-		extra_total = Max(0.0, extra_total - p->dead_dim_total * skip);
+		extra_total = Max(extra_startup, extra_total - p->dead_dim_total * skip);
 	}
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
@@ -813,6 +813,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	spill = sift_agg_group_spill_cost(&p->spec, held, agg_rows, &need);
 	cp->path.startup_cost += extra_startup + passes_extra + spill;
 	cp->path.total_cost += extra_total + passes_extra + spill;
+	if (cp->path.total_cost < cp->path.startup_cost)
+		cp->path.total_cost = cp->path.startup_cost;
 	p->spec.groups_est = (uint32) Min(groups, (double) INT_MAX);
 	serial_total = sift_agg_forced(cp->path.total_cost);
 	sift_agg_threads_price(p->root, p->rel, &p->spec, p->scan, groups, sift_agg_open_cost(p->root, p->rel, &p->spec, p->relid, p->is_table) + extra_startup + passes_extra + spill, &cp->path);
