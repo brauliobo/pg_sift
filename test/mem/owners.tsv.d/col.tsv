@@ -1207,6 +1207,7 @@ col/f2/agg/map_preagg_kmap.c	loop*3	sift_agg_kmap_dim_keys_unique sift_agg_map_d
 col/f2/agg/map_preagg_kmap.c	loop*4	kmap_col_depends
 col/f2/agg/map_preagg_kmap.c	loop*5	sift_agg_map_ldim_distinct_ok
 col/f2/agg/map_preagg_month_day.c	loop	sift_agg_map_month_day_split_ok
+col/f2/agg/member.c	allocate	sift_f2_agg_member_raise_expr
 col/f2/agg/member.c	allocate loop	map_layout_for sift_f2_agg_member_new
 col/f2/agg/member.c	allocate loop*2	sift_f2_agg_fill_member
 col/f2/agg/member.c	allocate loop*5	fill_map_member
@@ -1387,12 +1388,12 @@ col/f2/agg/scan_fill.c	allocate loop	sift_f2_agg_dict_leaves sift_f2_agg_fill_ex
 col/f2/agg/scan_fill.c	allocate loop*4	sift_f2_agg_cols_setup
 col/f2/agg/scan_fill.c	loop	bool_texts count_rereads ensure_stage_leaves fill_held fill_presence fill_stage_cols mask_count sift_f2_agg_ensure_col_leaves sift_f2_agg_fill_score sift_f2_agg_fill_type sift_f2_agg_refuse_nans
 col/f2/agg/scan_fill.c	loop*2	any_null gate_raises sift_f2_agg_raise_at
-col/f2/agg/scan_fill.c	loop*3	sift_f2_agg_fill_col sift_f2_agg_pipe_raises text_views
-col/f2/agg/scan_fill.c	loop*4	fcol_gate_rows promote_vec_stage
+col/f2/agg/scan_fill.c	loop*3	fcol_gate_rows sift_f2_agg_fill_col sift_f2_agg_pipe_raises text_views
+col/f2/agg/scan_fill.c	loop*4	promote_vec_stage
 col/f2/agg/scan_fill.c	loop*8	sift_f2_agg_fold_prepare
 col/f2/agg/scan_filter.c	allocate loop*12	sift_f2_agg_filter_proof_setup
 col/f2/agg/scan_filter.c	allocate loop*5	derive_joined
-col/f2/agg/scan_filter.c	callback	raise_late_row
+col/f2/agg/scan_filter.c	callback	raise_late_jexpr raise_late_row
 col/f2/agg/scan_filter.c	loop	join_derive key_raising sift_f2_agg_batch_prove_filters sift_f2_agg_fill_elided_slice
 col/f2/agg/scan_filter.c	loop*2	clause_zone_all_true derived_raising join_raising vec_raising
 col/f2/agg/scan_filter.c	loop*3	groups_raising sift_f2_agg_cut_equi_filter

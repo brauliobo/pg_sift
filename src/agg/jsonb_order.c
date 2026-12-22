@@ -327,22 +327,36 @@ filter_conjunct_raise_ok(const AggPlan *p)
 	return filter_arg_raise_ok(p) && p->ops->jsonb->raise_in_groups;
 }
 
-/* every raising read of quals is evaluated unconditionally within its own top-level conjunct (not inside a later OR arm or CASE) */
+/* every raising read of q is evaluated unconditionally within its own top-level conjunct or flat OR arm */
+static bool
+filter_arm_always(const AggPlan *p, const SiftAggSpec *s, Node *q, bool *guarded)
+{
+	Bitmapset  *qreads;
+	Reads		qalways = {p, s};
+
+	if (is_orclause(q))
+	{
+		foreach_ptr(Node, arm, ((const BoolExpr *) q)->args)
+			if (!filter_arm_always(p, s, arm, guarded))
+				return false;
+		return true;
+	}
+	qreads = expr_leaves(p, s, (const Expr *) q);
+	if (qreads == NULL)
+		return true;
+	(void) always_reads(q, &qalways);
+	if (!bms_is_subset(qreads, qalways.leaves))
+		return false;
+	*guarded |= qalways.guarded;
+	return true;
+}
+
 static bool
 filter_conjuncts_always(const AggPlan *p, const SiftAggSpec *s, const List *quals, bool *guarded)
 {
 	foreach_ptr(Node, q, quals)
-	{
-		Bitmapset  *qreads = expr_leaves(p, s, (const Expr *) q);
-		Reads		qalways = {p, s};
-
-		if (qreads == NULL)
-			continue;
-		(void) always_reads(q, &qalways);
-		if (!bms_is_subset(qreads, qalways.leaves))
+		if (!filter_arm_always(p, s, q, guarded))
 			return false;
-		*guarded |= qalways.guarded;
-	}
 	return true;
 }
 
@@ -479,7 +493,31 @@ rcol_in_join(const SiftAggExt *x, int idx)
 }
 
 static bool
-join_exprs_computed(const AggPlan *p, const SiftAggSpec *s, List *exprs)
+is_array_length_col(const AggPlan *p, const SiftAggCol *c)
+{
+	const SiftColSchema *sch = p->leaves.schema;
+
+	return c->jmember > 0 && c->jleaf > 0 && sch != NULL && c->jleaf <= sch->ncols &&
+		sch->cols[c->jleaf - 1].kind == SIFT_COLK_GROUP;
+}
+
+/* Format 2 star join evaluates rewritten jexpr on raising rows in exact PG short-circuit order when every skipped raising rcol is a jsonb_array_length member and jexpr has no other raising ops */
+static bool
+jexpr_lazy_ok(const AggPlan *p, const SiftAggSpec *s, const Bitmapset *skipped)
+{
+	Bitmapset  *lazy = NULL;
+
+	if (!p->ops->jsonb->raise_in_groups || s->ext->unnest || s->rows ||
+		contain_leaked_vars((Node *) s->ext->jexpr) || contain_subplans((Node *) s->ext->jexpr))
+		return false;
+	for (int i = 0; i < s->ext->nrcol; i++)
+		if (is_array_length_col(p, &s->ext->rcol[i]))
+			note_col(p, &lazy, &s->ext->rcol[i]);
+	return bms_is_subset(skipped, lazy);
+}
+
+static bool
+join_exprs_computed(const AggPlan *p, const SiftAggSpec *s, List *exprs, bool allow_lazy)
 {
 	foreach_ptr(Expr, e, exprs)
 	{
@@ -490,7 +528,8 @@ join_exprs_computed(const AggPlan *p, const SiftAggSpec *s, List *exprs)
 			continue;
 		(void) reads_raising_var((Node *) e, &all);
 		(void) always_reads((Node *) e, &always);
-		if (!bms_is_subset(all.leaves, always.leaves))
+		if (!bms_is_subset(all.leaves, always.leaves) &&
+			!(allow_lazy && jexpr_lazy_ok(p, s, bms_difference(all.leaves, always.leaves))))
 			return true;
 	}
 	return false;
@@ -511,9 +550,9 @@ read_leaves(const AggPlan *p, bool *filtered, bool *computed, bool *guarded)
 			note_col(p, &leaves, &s->ext->rcol[i]);
 	if (s->ext != NULL && p->ops != NULL && p->ops->jsonb != NULL)
 	{
-		*computed |= join_exprs_computed(p, s, s->ext->kexpr) || join_exprs_computed(p, s, s->ext->resid) || join_exprs_computed(p, s, s->ext->jexpr);
+		*computed |= join_exprs_computed(p, s, s->ext->kexpr, false) || join_exprs_computed(p, s, s->ext->resid, false) || join_exprs_computed(p, s, s->ext->jexpr, true);
 		for (int d = 0; d < s->ext->ndims; d++)
-			*computed |= join_exprs_computed(p, s, s->ext->on[d]);
+			*computed |= join_exprs_computed(p, s, s->ext->on[d], false);
 	}
 	for (int a = 0; a < s->naggs; a++)
 	{

@@ -9,6 +9,8 @@
 
 #include "access/htup_details.h"
 #include "executor/tuptable.h"
+#include "nodes/makefuncs.h"
+#include "utils/fmgroids.h"
 #include "utils/fmgrprotos.h"
 #include "utils/jsonb.h"
 #include "utils/builtins.h"
@@ -608,4 +610,19 @@ sift_f2_agg_member_raise(AggScan *s, const AggCol *c, const ColView *views, cons
 	if (m.kind == MC_FLOAT)
 		sift_agg_json_float_int_raise(c->typid, m.f);
 	sift_agg_json_exception_raise(c->typid, c->jsonb_cast, m.pay, m.plen, s->batch_cx);
+}
+
+Expr *
+sift_f2_agg_member_raise_expr(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r)
+{
+	const Cell	m = member_cell(s, c, views, r, members_before(c, views, r), row_members(c, views, r), tid != NULL ? tid[r] : 0);
+
+	if (c->member->length && m.kind == MC_JSONB)
+	{
+		Datum		d = PointerGetDatum(memcpy(MemoryContextAlloc(s->batch_cx, m.plen), m.pay, m.plen));
+		Const	   *arg = makeConst(JSONBOID, -1, InvalidOid, -1, d, false, false);
+
+		return (Expr *) makeFuncExpr(F_JSONB_ARRAY_LENGTH, INT4OID, list_make1(arg), InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
+	}
+	return NULL;
 }

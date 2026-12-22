@@ -10,6 +10,7 @@
 
 #include <math.h>
 
+#include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "port/pg_bitutils.h"
 
@@ -333,16 +334,81 @@ join_raising(const AggScan *s, const AggRaises *r, int i, SiftAggPipeGate *g)
 		g->first[d + 1] = first_raising(s, r, d < 0 ? x->resid : x->on[d], i, &g->first_col[d + 1]);
 }
 
+static bool
+col_lazy_jexpr(const AggScan *s, int k)
+{
+	return k >= 0 && s->cols[k].jmember > 0 && s->cols[k].member != NULL && s->cols[k].member->length;
+}
+
+/* the first non-lazy column whose cast raised in row i that jexpr reads (-1: none); lazy_out set when a lazy-raisable column raised in jexpr */
+static int
+jexpr_raising(const AggScan *s, const AggRaises *r, int i, bool *lazy_out)
+{
+	foreach_node(Var, v, pull_var_clause((Node *) s->spec->ext->jexpr, PVC_RECURSE_PLACEHOLDERS))
+	{
+		const int	k = slot_raising(s, r, s->pipe->rslot[v->varattno - 1], i);
+
+		if (k < 0)
+			continue;
+		if (!col_lazy_jexpr(s, k))
+			return k;
+		if (lazy_out != NULL)
+			*lazy_out = true;
+	}
+	return -1;
+}
+
+static Node *
+late_jexpr_mutator(Node *n, const LateRow *lr)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+		const int	k = slot_raising(lr->s, lr->r, lr->s->pipe->rslot[v->varattno - 1], lr->i);
+
+		if (col_lazy_jexpr(lr->s, k))
+		{
+			Expr	   *re = sift_f2_agg_member_raise_expr(lr->s, &lr->s->cols[k], lr->views, lr->tid, lr->off + lr->i);
+
+			if (re != NULL)
+				return (Node *) re;
+		}
+		return copyObject(n);
+	}
+	return expression_tree_mutator(n, late_jexpr_mutator, (void *) lr);
+}
+
+static void
+raise_late_jexpr(const void *arg, SiftAggPipe *p, SiftAggPipeBatch *b)
+{
+	const LateRow *lr = arg;
+
+	foreach_ptr(Expr, je, p->spec->ext->jexpr)
+	{
+		Expr	   *rewritten;
+		MemoryContext old;
+
+		if (conds_raising(lr->s, lr->r, je, lr->i) < 0)
+			continue;
+		old = MemoryContextSwitchTo(lr->s->batch_cx);
+		rewritten = (Expr *) late_jexpr_mutator((Node *) je, lr);
+		MemoryContextSwitchTo(old);
+		sift_agg_pipe_eval_expr(p, b, rewritten);
+	}
+}
+
 /*
  * the first column whose cast raised in row i that a key or an aggregate of the groups, an expression of the joined rows or the row of a row Top-N reads (-1: none): PostgreSQL computes them for
  * each pair that reaches them
  */
 static int
-groups_raising(const AggScan *s, const AggRaises *r, int i)
+groups_raising(const AggScan *s, const AggRaises *r, int i, bool *lazy_jexpr)
 {
 	const SiftAggPipe *p = s->pipe;
 	const int	fvec = sift_agg_spec_fvec(s->spec);
-	int			k = conds_raising(s, r, s->spec->ext->jexpr, i);
+	int			k = jexpr_raising(s, r, i, lazy_jexpr);
 
 	for (int j = 0; k < 0 && j < s->spec->nkeys; j++)
 		k = slot_raising(s, r, p->key_slot[j], i);
@@ -419,13 +485,17 @@ sift_f2_agg_pipe_raise_row(AggScan *s, const ColView *views, const uint64 *tid, 
 	int			k;
 	int		   *fcol = NULL;
 
+	bool		lazy_jexpr = false;
+
 	if ((r->where[i >> 6] >> (i & 63)) & 1)
 		sift_f2_agg_raise_at(s, views, tid, r, off, i);
 	if ((k = series_raising(s, r, i)) >= 0)
 		raise_late_row(&lr, k);
 	join_raising(s, r, i, &g);
-	g.groups_col = groups_raising(s, r, i);
+	g.groups_col = groups_raising(s, r, i, &lazy_jexpr);
 	g.raise_groups = g.groups_col >= 0;
+	if (lazy_jexpr)
+		g.raise_jexpr = raise_late_jexpr;
 	if (!g.raise_groups)
 		g.filter_col = (fcol = pipe_filter_raising(s, r, i));
 	if (!sift_agg_gate_reads(&g))

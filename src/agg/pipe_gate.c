@@ -9,7 +9,7 @@
 bool
 sift_agg_gate_reads(const SiftAggPipeGate *g)
 {
-	bool		reads = g->raise_groups || g->filter_col != NULL || g->exists_err != NULL;
+	bool		reads = g->raise_groups || g->raise_jexpr != NULL || g->filter_col != NULL || g->exists_err != NULL;
 
 	for (int i = 0; i <= SIFT_STAR_MAX_DIMS; i++)
 		reads |= g->first[i] != 0;

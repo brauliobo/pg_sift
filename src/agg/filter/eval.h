@@ -104,6 +104,9 @@ extern bool sift_clause_reads(const SiftClause *c, int vec);
 /* The rows of 0 .. n_raw - 1 for which every pred is true, into out (SIFT_VEC_WORDS words); the bits past n_raw are zero */
 extern void sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 *out);
 
+/* The rows of active that reach pred idx of c in PostgreSQL's left-to-right order (preceding conjuncts true, preceding arms of idx's OR group not true) */
+extern void sift_clause_pred_reach(const SiftClause *c, int idx, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 *out);
+
 /* Union into out (SIFT_VEC_WORDS words) the rows of active kept by any clause in gates; copies active when gates intersects all_true */
 extern void sift_clause_union_rows(const SiftClause *clauses, SiftVec *const *vecs, uint32 n_raw,
 								   const uint64 *active, uint64 gates, uint64 all_true, uint64 *out);

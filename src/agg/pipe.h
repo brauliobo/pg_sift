@@ -21,6 +21,8 @@
 #include "agg/join/lookup.h"
 #include "agg/star/star.h"
 
+typedef struct SiftAggPipe SiftAggPipe;
+
 typedef struct SiftAggPipeBatch SiftAggPipeBatch;
 
 typedef struct SiftAggKeyExpr SiftAggKeyExpr;
@@ -31,6 +33,7 @@ typedef struct SiftAggPipeGate
 	SiftAggBatchFn reach;		/* where the pairs that reach the groups go instead of the pipe's sink (NULL: the sink) */
 	void	   *reach_arg;
 	void		(*raise) (const void *arg, int col);	/* a raising row: raises the error of its value col, as a pair reaches a condition of the join or the groups that read it; the expressions of the joined rows are not computed */
+	void		(*raise_jexpr) (const void *arg, SiftAggPipe *p, SiftAggPipeBatch *b);	/* a raising row whose short-circuiting jexpr reads a lazy-raisable value: evaluates rewritten jexpr on joined pairs in PG order */
 	const void *raise_arg;
 	int			key_col[SIFT_STAR_MAX_DIMS];	/* 1 + the value of the row that raised the keys of dimension d read first, which a pair raises when it reaches the dimension (0: none) */
 	bool		raise_groups;	/* the groups read a value of the row that raised, groups_col the first (else they drop the pairs) */
@@ -51,8 +54,10 @@ extern bool sift_agg_gate_reads(const SiftAggPipeGate *g);
 /* An expression of the columns of the pairs (SiftAggExt.rcol): a key a dimension is probed by, or an expression of the joined rows; ps: the node, when it runs a sub-plan */
 extern SiftAggKeyExpr *sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e);
 extern void sift_agg_key_expr_reset(SiftAggKeyExpr *ke);
+/* Evaluate a temporary rewritten jexpr on the active pairs of batch b (for lazy raising in exact PG short-circuit order) */
+extern void sift_agg_pipe_eval_expr(SiftAggPipe *p, SiftAggPipeBatch *b, Expr *e);
 
-typedef struct SiftAggPipe
+struct SiftAggPipe
 {
 	const SiftAggSpec *spec;
 	SiftAggGroup *group;
@@ -103,7 +108,7 @@ typedef struct SiftAggPipe
 	MemoryContext cx;
 	uint64		rows_out;
 	uint64		dim_probes;		/* total active rows probed via sift_star_probe */
-} SiftAggPipe;
+};
 
 /* The types of the fact slots (SVEC_I64, SVEC_F64 or SVEC_STRVIEW); the dimensions are in place with their parts chosen */
 extern SiftAggPipe *sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group, SiftAggRows *rows, int nfact, const SiftVecType *ftype);

@@ -348,6 +348,8 @@ extern AggMember *sift_f2_agg_member_new(const AggScan *s, const SiftAggCol *c);
 extern uint64 *sift_f2_agg_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n, const uint64 *mask);
 /* PostgreSQL's error for the cast of the member of row r of the batch */
 extern void sift_f2_agg_member_raise(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r);
+/* A PostgreSQL Expr that raises the exact error of member row r when evaluated (NULL if not lazy-raisable) */
+extern Expr *sift_f2_agg_member_raise_expr(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r);
 /* the end of the rows the scan read again for their members */
 extern void sift_f2_agg_member_end(AggScan *s);
 

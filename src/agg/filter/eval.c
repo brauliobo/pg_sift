@@ -382,6 +382,42 @@ sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const 
 }
 
 void
+sift_clause_pred_reach(const SiftClause *c, int idx, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 *out)
+{
+	const uint32 words = (n_raw + 63) / 64;
+	int			group_start = idx;
+
+	if (c->pred[idx].group != 0)
+		while (group_start > 0 && c->pred[group_start - 1].group == c->pred[idx].group)
+			group_start--;
+	if (group_start == 0)
+	{
+		memset(out, 0, sizeof(uint64) * SIFT_VEC_WORDS);
+		for (uint32 w = 0; w < words; w++)
+			out[w] = active != NULL ? active[w] :
+				w + 1 < words || (n_raw & 63) == 0 ? ~UINT64_C(0) : (UINT64_C(1) << (n_raw & 63)) - 1;
+	}
+	else
+	{
+		SiftClause	prefix = *c;
+
+		prefix.npred = group_start;
+		sift_clause_eval(&prefix, vecs, n_raw, active, out);
+	}
+	if (group_start < idx)
+	{
+		SiftClause	or_pre = {0};
+		uint64		or_true[SIFT_VEC_WORDS];
+
+		or_pre.npred = idx - group_start;
+		memcpy(or_pre.pred, c->pred + group_start, sizeof(SiftPred) * or_pre.npred);
+		sift_clause_eval(&or_pre, vecs, n_raw, out, or_true);
+		for (uint32 w = 0; w < words; w++)
+			out[w] &= ~or_true[w];
+	}
+}
+
+void
 sift_clause_union_rows(const SiftClause *clauses, SiftVec *const *vecs, uint32 n_raw,
 					   const uint64 *active, uint64 gates, uint64 all_true, uint64 *out)
 {

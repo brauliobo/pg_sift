@@ -178,7 +178,7 @@ agg/ext.h	loop	sift_agg_elem_ord_slot sift_agg_stream_joined
 agg/filter/eval.c	allocate loop*3	sift_in_set_build
 agg/filter/eval.c	loop	sift_clause_reads
 agg/filter/eval.c	loop*2	sift_clause_union_rows sift_in_set_has
-agg/filter/eval.c	loop*3	eval_int_cmp_word
+agg/filter/eval.c	loop*3	eval_int_cmp_word sift_clause_pred_reach
 agg/filter/eval.c	loop*9	sift_clause_eval
 agg/filter/pg.c	allocate	pred_like str_of
 agg/filter/pg.c	allocate loop	pred_in
@@ -541,7 +541,7 @@ agg/jsonb_exact.c	loop*2	trace_expr_to_rel
 agg/jsonb_exact.c	loop*3	index_exact_and_bounded
 agg/jsonb_exact_safe.c	loop	is_count_derived_expr json_expr_safe_for_jsonb numeric_cast_arg_covered resolve_json_source_subquery unwrap_nullif_denom
 agg/jsonb_exact_safe.c	loop*2	shallow_call_raises
-agg/jsonb_order.c	loop	conversions converted guarded_reads join_drops_rows raises_in_groups rcol_in_join
+agg/jsonb_order.c	loop	conversions converted guarded_reads jexpr_lazy_ok join_drops_rows raises_in_groups rcol_in_join
 agg/jsonb_order.c	loop*2	note_arg rows_other_safe
 agg/jsonb_order.c	loop*4	reads_as
 agg/jsonb_order.c	loop*8	read_leaves
@@ -817,7 +817,8 @@ agg/pipe.c	allocate*2 loop*5	expand_on
 agg/pipe.c	loop	count_active gather_pre_match key_expr_vec_bs keys_computed mark_kept mask_any_active pairs_pass pairs_reach probe_dim reach_groups_bs restrict_part series_stage sift_agg_pipe_clone sift_agg_pipe_finish sift_agg_pipe_run sift_agg_vec_col sift_agg_vec_fclause stage
 agg/pipe.c	loop*2	expand resid_levels semi_once update_groups
 agg/pipe.c	loop*3	sift_agg_pipe_unmatched
-agg/pipe.c	loop*6	check_filter_raises reach_groups_rowwise
+agg/pipe.c	loop*5	check_filter_raises
+agg/pipe.c	loop*6	reach_groups_rowwise
 agg/pipe.h	allocate loop*2	sift_agg_pipe_filter_raising
 agg/pipe_gate.c	loop*2	sift_agg_gate_reads sift_agg_pipe_cells sift_agg_pipe_dist_cells
 agg/pipe_payload.c	allocate	vec_buffer

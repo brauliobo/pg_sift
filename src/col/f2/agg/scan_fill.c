@@ -400,33 +400,14 @@ fcol_gate_rows(AggScan *s, const AggCol *c, uint64 *out)
 	for (int f = 0; f < spec->nfilters; f++)
 	{
 		const SiftClause *cl = &s->gate_clause[f];
-		int			first = -1;
 
 		for (int p = 0; p < cl->npred; p++)
-			if (cl->pred[p].vec >= 0 && cl->pred[p].vec < spec->nfcols && s->argvec[fvec + cl->pred[p].vec] == &c->vec)
-			{
-				first = p;
-				break;
-			}
-		if (first < 0)
-			continue;
-		if (cl->pred[first].group != 0)
-			while (first > 0 && cl->pred[first - 1].group == cl->pred[first].group)
-				first--;
-		if (first == 0)
 		{
-			memcpy(out, s->bs.mask, sizeof(uint64) * SIFT_VEC_WORDS);
-			return;
-		}
-		else
-		{
-			SiftClause	prefix = *cl;
-
-			prefix.npred = first;
-			memset(bits, 0, sizeof(bits));
-			sift_clause_eval(&prefix, s->argvec + fvec, s->bs.n_raw, NULL, bits);
+			if (cl->pred[p].vec < 0 || cl->pred[p].vec >= spec->nfcols || s->argvec[fvec + cl->pred[p].vec] != &c->vec)
+				continue;
+			sift_clause_pred_reach(cl, p, s->argvec + fvec, s->bs.n_raw, s->bs.mask, bits);
 			for (int w = 0; w < SIFT_VEC_WORDS; w++)
-				out[w] |= bits[w] & s->bs.mask[w];
+				out[w] |= bits[w];
 		}
 	}
 }

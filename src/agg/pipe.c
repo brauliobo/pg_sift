@@ -346,6 +346,24 @@ key_expr_vec_bs(SiftAggPipe *p, SiftAggKeyExpr *ke, SiftAggPipeBatch *b, const S
 
 static const SiftVec *key_expr_vec(SiftAggPipe *p, SiftAggKeyExpr *ke, SiftAggPipeBatch *b) { return key_expr_vec_bs(p, ke, b, b->bs); }
 
+void
+sift_agg_pipe_eval_expr(SiftAggPipe *p, SiftAggPipeBatch *b, Expr *e)
+{
+	MemoryContext tmp = AllocSetContextCreate(CurrentMemoryContext, "sift late jexpr", ALLOCSET_SMALL_SIZES);
+	SiftAggKeyExpr *ke;
+
+	PG_TRY();
+	{
+		ke = sift_agg_key_expr_new(tmp, NULL, p->spec->ext, e);
+		(void) key_expr_vec_bs(p, ke, b, b->bs);
+	}
+	PG_FINALLY();
+	{
+		MemoryContextDelete(tmp);
+	}
+	PG_END_TRY();
+}
+
 /* a dimension with a key more than once: the pairs of (row, dimension row), a batch of them at a time, go on to the next dimension and then to the groups */
 static void
 expand(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
@@ -698,25 +716,12 @@ check_filter_raises(SiftAggPipe *p, SiftAggPipeBatch *b)
 		{
 			const int	vec = cl->pred[idx].vec;
 			const int	col = vec >= 0 && vec < spec->nfcols ? p->gate->filter_col[fvec + vec] : -1;
-			int			prefix_n = idx;
 
 			if (col < 0)
 				continue;
-			if (cl->pred[idx].group != 0)
-				while (prefix_n > 0 && cl->pred[prefix_n - 1].group == cl->pred[idx].group)
-					prefix_n--;
-			if (prefix_n == 0)
+			sift_clause_pred_reach(cl, idx, fvecs, b->bs->n_raw, b->bs->mask, bits);
+			if (mask_any_active(bits, b->bs))
 				p->gate->raise(p->gate->raise_arg, col);
-			else
-			{
-				SiftClause	prefix = *cl;
-
-				prefix.npred = prefix_n;
-				memset(bits, 0, sizeof(bits));
-				sift_clause_eval(&prefix, fvecs, b->bs->n_raw, b->bs->mask, bits);
-				if (mask_any_active(bits, b->bs))
-					p->gate->raise(p->gate->raise_arg, col);
-			}
 		}
 		for (int v = 0; v < fvec; v++)
 			if (sift_agg_vec_fclause(spec, v) == f + 1 && p->gate->filter_col[v] >= 0)
@@ -733,6 +738,8 @@ check_filter_raises(SiftAggPipe *p, SiftAggPipeBatch *b)
 static void
 reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 {
+	if (p->gate->raise_jexpr != NULL)
+		p->gate->raise_jexpr(p->gate->raise_arg, p, b);
 	if (p->gate->raise_groups)
 		p->gate->raise(p->gate->raise_arg, p->gate->groups_col);
 	if (p->gate->filter_col != NULL)
