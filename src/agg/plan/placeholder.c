@@ -165,12 +165,19 @@ sift_agg_placeholder_strip(Node *n)
 	return below_join_stripped(n, NULL);
 }
 
-/* unwrap PlaceHolderVars that are not nulled by any outer join (keeping PG18 grouping_rtindex out) */
+/* unwrap PlaceHolderVars that are not nulled by any outer join, or only by a LEFT JOIN that nulls their whole input (strict callers reject NULL) */
 const Node *
 sift_agg_placeholder_unwrap(const PlannerInfo *root, const Node *n)
 {
-	while (n != NULL && IsA(n, PlaceHolderVar) && bms_is_empty(outer_nulling((PlannerInfo *) root, (const PlaceHolderVar *) n)))
-		n = (const Node *) ((const PlaceHolderVar *) n)->phexpr;
+	while (n != NULL && IsA(n, PlaceHolderVar))
+	{
+		const PlaceHolderVar *phv = (const PlaceHolderVar *) n;
+		const Relids oj = outer_nulling((PlannerInfo *) root, phv);
+
+		if (!bms_is_empty(oj) && !input_nulled_by((PlannerInfo *) root, phv, oj))
+			break;
+		n = (const Node *) phv->phexpr;
+	}
 	return n;
 }
 

@@ -611,6 +611,7 @@ TESTING_REGRESS += agg/unnest/each_null_and_number_guards
 TESTING_REGRESS += agg/unnest/exists_lookup
 TESTING_REGRESS += agg/unnest/jsonb_object_keys_ord_path
 TESTING_REGRESS += agg/unnest/lateral_read_ahead
+TESTING_REGRESS += agg/unnest/left_join_path_exists_phv
 TESTING_REGRESS += agg/unnest/map_list_compute_threads
 TESTING_REGRESS += agg/unnest/map_member_casts
 TESTING_REGRESS += agg/unnest/table_doc_exists_group

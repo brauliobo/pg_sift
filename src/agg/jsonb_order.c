@@ -619,8 +619,8 @@ join_drops_rows(const SiftAggExt *x)
 
 /*
  * the scan raises the errors of its reads of a row (not of its quals: casts says those) for the rows that reach the groups through the join: a star join of a format that holds them there
- * (SiftJsonbOps.raise_in_groups), or an unnest of tests alone of one that raises them at the end of a join that preserves no dimension and tests no condition after its keys
- * (SiftJsonbOps.tests_raise_in_groups), whose rows the quals of the table keep before the join drops them
+ * (SiftJsonbOps.raise_in_groups), an unnest of tests alone (SiftJsonbOps.tests_raise_in_groups, whose late_reads gate raises in reach_groups after every dimension), or a lateral unnest of one
+ * that preserves no dimension and tests no condition after its keys (SiftJsonbOps.unnest_raise_rows)
  */
 static bool
 raises_in_groups(const AggPlan *p, const List *casts, const Bitmapset *other, bool raise_rows)
@@ -633,6 +633,8 @@ raises_in_groups(const AggPlan *p, const List *casts, const Bitmapset *other, bo
 		return p->ops->jsonb->raise_in_groups;
 	if (other == NULL && casts != NIL && (raise_rows || p->ops->jsonb->unnest_raise_rows))
 		return true;
+	if (x->row_tests)
+		return held;
 	for (int d = 0; d < x->ndims; d++)
 		held &= !sift_star_preserves_dim(x->dim[d].mode);
 	return held;
