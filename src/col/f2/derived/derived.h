@@ -596,6 +596,13 @@ sift_derived_part_repack_payloads(const SiftDerivedLedger *previous, uint64 part
 			nseen++;
 		}
 	}
+	/* Consolidate all payloads once fragmentation exceeds ceil(100 / SIFT_PREAGG_DEAD_PCT). */
+	if (nseen > (100 + SIFT_PREAGG_DEAD_PCT - 1) / SIFT_PREAGG_DEAD_PCT)
+	{
+		if (out != NULL)
+			out->all = true;
+		return true;
+	}
 	for (int i = 0; i < nseen; i++)
 	{
 		total += seen[i].total;
