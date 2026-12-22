@@ -403,7 +403,7 @@ core/maint/maint.c	loop	make_room_locked open_index_table_first promote_sealed r
 core/maint/maint.c	loop*3	sift_maint_worker_stay
 core/maint/pace.c	loop	sift_horizon_ring_lagged wal_reserve
 core/maint/pace.c	loop*2	ring_copy sift_f2_pace_pay
-core/maint/pacer.c	loop	sift_pacer_should_yield sift_pacer_test_reset slot_counters_init telemetry_counters_init
+core/maint/pacer.c	loop	sift_pacer_should_yield sift_pacer_test_reset slot_activity slot_counters_init telemetry_counters_init
 core/maint/pacer.c	loop*2	db_slot sift_backends_visit telemetry_init
 core/maint/pool.h	loop	sift_maint_collect_wakes sift_maint_pool_counts sift_maint_pool_needs_fast sift_maint_worker_busy sift_maint_worker_by_pid
 core/maint/rescan_start.c	loop	sift_maint_rescan_every_database
