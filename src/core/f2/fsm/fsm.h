@@ -345,6 +345,7 @@ extern SiftFsmRecycleCounters sift_fsm_recycle_counters;
 /* True when MVCC quarantine holds >= min_blocks (or SIFT_FSM_PIN_MIN_BLOCKS) and >= 30% of live blocks after attempting reclaim */
 extern bool sift_fsm_quarantine_backpressure_min(Relation rel, uint64 min_blocks);
 extern bool sift_fsm_quarantine_backpressure(Relation rel);
+extern bool sift_fsm_quarantine_backpressure_for(Relation rel, uint64 extra_blocks);
 
 /*
  * The free run at the end of the file given back: the matured extents are reclaimed (under the lock of the cut, the quarantined ones too: no reader of an older manifest can be there), and when at least SIFT_TAIL_SHRINK_FREE_PCT of the blocks are free (and at least

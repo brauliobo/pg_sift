@@ -285,6 +285,15 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 			}
 			continue;
 		}
+		if (!all && e->l0_count < (int) sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX) &&
+			sift_fsm_quarantine_backpressure_for(rel, (groups[k].output_bytes + BLCKSZ - 1) / BLCKSZ))
+		{
+			if (paced != NULL && r == SIFT_MSTEP_DONE)
+				sift_maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
+			if (r == SIFT_MSTEP_DONE)
+				r = SIFT_MSTEP_DEFERRED;
+			continue;
+		}
 		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, InvalidOid, GetCurrentTimestamp())))
 			return SIFT_MSTEP_MORE;
 		if (!sift_f2_vac_can_rewrite(groups[k].output_bytes, groups[k].n))

@@ -98,12 +98,11 @@ FROM sift.maintain('col_idx');
 (1 row)
 
 SELECT st.free_bytes::numeric / GREATEST(st.size_bytes, 1) <= 0.20 AS free_pct_ok,
-       sp.pending_blocks = 0 AS no_pending,
-       st.l0_parts = 0 AS no_l0
+       sp.pending_blocks = 0 AS no_pending
 FROM sift.status('col_idx') st, sift.space('col_idx') sp;
- free_pct_ok | no_pending | no_l0 
--------------+------------+-------
- t           | t          | t
+ free_pct_ok | no_pending 
+-------------+------------
+ t           | t
 (1 row)
 
 SELECT count(*) = 0 AS check_ok FROM sift.check('col_idx', true);

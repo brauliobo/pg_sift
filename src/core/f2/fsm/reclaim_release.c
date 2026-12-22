@@ -35,8 +35,8 @@ quarantine_backpressure_read_try(Relation rel, Buffer buf0, BlockNumber *hw, uin
 	PG_END_TRY();
 }
 
-bool
-sift_fsm_quarantine_backpressure_min(Relation rel, uint64 min_blocks)
+static bool
+quarantine_backpressure(Relation rel, uint64 min_blocks, uint64 extra_blocks)
 {
 	uint32		holdoff;
 	Buffer		buf0;
@@ -51,6 +51,7 @@ sift_fsm_quarantine_backpressure_min(Relation rel, uint64 min_blocks)
 	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	quarantine_backpressure_read_try(rel, buf0, &hw, &mvcc_blocks, &not_live, holdoff);
 	UnlockReleaseBuffer(buf0);
+	mvcc_blocks += extra_blocks;
 	if (mvcc_blocks < min_blocks)
 		return false;
 	hw = Min(hw, RelationGetNumberOfBlocks(rel));
@@ -64,9 +65,21 @@ sift_fsm_quarantine_backpressure_min(Relation rel, uint64 min_blocks)
 }
 
 bool
+sift_fsm_quarantine_backpressure_min(Relation rel, uint64 min_blocks)
+{
+	return quarantine_backpressure(rel, min_blocks, 0);
+}
+
+bool
+sift_fsm_quarantine_backpressure_for(Relation rel, uint64 extra_blocks)
+{
+	return quarantine_backpressure(rel, SIFT_FSM_PIN_MIN_BLOCKS, extra_blocks);
+}
+
+bool
 sift_fsm_quarantine_backpressure(Relation rel)
 {
-	return sift_fsm_quarantine_backpressure_min(rel, SIFT_FSM_PIN_MIN_BLOCKS);
+	return quarantine_backpressure(rel, SIFT_FSM_PIN_MIN_BLOCKS, 0);
 }
 
 void

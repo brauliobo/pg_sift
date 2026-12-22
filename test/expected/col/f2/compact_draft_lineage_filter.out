@@ -52,7 +52,7 @@ VACUUM (ANALYZE) facts;
 SELECT sift.maintain('facts_col_idx');
        maintain       
 ----------------------
- (f,0,0,0,26,26,done)
+ (f,0,0,0,15,15,done)
 (1 row)
 
 SELECT sift.maintain('facts_pa_part');
@@ -82,7 +82,7 @@ VACUUM (ANALYZE) facts;
 SELECT sift.maintain('facts_col_idx');
        maintain       
 ----------------------
- (f,0,0,0,34,34,done)
+ (f,0,0,0,28,28,done)
 (1 row)
 
 SELECT sift.maintain('facts_pa_part');

@@ -726,7 +726,22 @@ sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransaction
 		*lock_skipped = false;
 	sift_rehome_stats = (SiftRehomeStats) {.reason = "idle"};
 	if (!sift_maint_step_active())
-		return relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, skip_gen_from, &c, lock_skipped);
+	{
+		more = relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, skip_gen_from, &c, lock_skipped);
+		/* When skipping current-pass parts leaves >= 60% of the file as reusable free space (>= 1.5x live), pack the tail in the same pass. */
+		if (!more && skip_gen_from != 0)
+		{
+			const BlockNumber hw = sift_col_meta_read(rel).high_water;
+			const uint64 reusable = sift_fsm_reusable_blocks(rel);
+
+			if (reusable >= SIFT_FSM_PIN_MIN_BLOCKS && reusable * 5 >= (uint64) hw * 3)
+			{
+				c = (SiftTailCursor) {0};
+				more = relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, 0, &c, lock_skipped);
+			}
+		}
+		return more;
+	}
 	c = sift_maint_tail_cursor(RelationGetRelid(rel));
 	more = relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, skip_gen_from, &c, lock_skipped);
 	sift_maint_tail_cursor_set(RelationGetRelid(rel), &c);

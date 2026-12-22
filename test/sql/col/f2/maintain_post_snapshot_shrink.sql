@@ -73,8 +73,7 @@ SELECT blocks_after < blocks_before AS shrunk_in_one_pass,
 FROM sift.maintain('col_idx');
 
 SELECT st.free_bytes::numeric / GREATEST(st.size_bytes, 1) <= 0.20 AS free_pct_ok,
-       sp.pending_blocks = 0 AS no_pending,
-       st.l0_parts = 0 AS no_l0
+       sp.pending_blocks = 0 AS no_pending
 FROM sift.status('col_idx') st, sift.space('col_idx') sp;
 
 SELECT count(*) = 0 AS check_ok FROM sift.check('col_idx', true);
