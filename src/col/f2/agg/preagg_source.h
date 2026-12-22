@@ -43,6 +43,7 @@ typedef struct SiftPreaggStored
 	bool		live;
 	SiftDerivedBase binding;
 	SiftPreaggGranularity granularity;
+	bool		has_lookup;
 	uint8		ndims;
 	uint32		cell_size;
 	uint64		derived_bytes;
@@ -186,7 +187,7 @@ sift_preagg_record_unit(const SiftPreaggStored *stored, const SiftDerivedRecord 
 {
 	if (stored == NULL || record == NULL || desc == NULL)
 		return SIFT_PREAGG_UNIT_NONE;
-	if (stored->granularity == SIFT_PREAGG_GRANULE)
+	if (stored->granularity == SIFT_PREAGG_GRANULE || stored->has_lookup)
 		return SIFT_PREAGG_UNIT_PER_GRANULE;
 	if (stored->granularity != SIFT_PREAGG_PART)
 		return SIFT_PREAGG_UNIT_NONE;
@@ -215,7 +216,7 @@ sift_preagg_record_unit(const SiftPreaggStored *stored, const SiftDerivedRecord 
 static inline bool
 sift_preagg_offer_reads_partials(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
 {
-	if (o->gd == NULL || !(record->link.flags & SIFT_DERIVED_PART_PARTIALS))
+	if (o->gd == NULL || stored->has_lookup || !(record->link.flags & SIFT_DERIVED_PART_PARTIALS))
 		return false;
 	if (sift_derived_is_slice(record))
 		return true;

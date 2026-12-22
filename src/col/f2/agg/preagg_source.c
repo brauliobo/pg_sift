@@ -229,6 +229,7 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	stored->live = heap != base;
 	stored->binding = binding;
 	stored->granularity = sift_preagg_index_granularity(derived);
+	stored->has_lookup = spec->lookup.decl != NULL;
 	stored->ndims = spec->plan.cube[0].ndims;
 	stored->cell_size = (uint32) sift_pag_cell_size(&spec->plan.cube[0]);
 	for (int k = 1; k < spec->plan.ncubes; k++)
@@ -527,6 +528,8 @@ stored_record(SiftPreaggStored *stored, uint64 gen, uint32 granule, bool baselin
 static inline bool
 whole_part_record_ok(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftPartDesc *desc)
 {
+	if (stored->has_lookup)
+		return false;
 	return stored->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
 		(!sift_derived_is_slice(record) && record->granule == 0 &&
 		 sift_derived_granule_span(record) == desc->ngranules &&
@@ -897,7 +900,7 @@ sift_preagg_live_record(SiftPreaggStored *stored, const SiftPartDesc *desc, uint
 		sift_preagg_stored_part(stored, desc);
 
 	if (r != NULL && r->link.derived_gen != 0 &&
-		(stored->granularity == SIFT_PREAGG_GRANULE || whole_part_record_ok(stored, r, desc)))
+		(stored->granularity == SIFT_PREAGG_GRANULE || stored->has_lookup || whole_part_record_ok(stored, r, desc)))
 		return r;
 	if (desc->level > 0)
 		strlcpy(coverage->reason, "missing_generation", sizeof(coverage->reason));
