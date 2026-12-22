@@ -717,9 +717,12 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	}
 
 	const bool	stable_cow = out->reference_reused || out->mark_reused != NULL;
+	const bool	split_footers = out->mark != NULL;
 
-	nhot_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, cold_end, hot_hdr_start, hot_target, hot_cap, stable_cow, hot_segs);
-	ncold_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, 0, cold_end, cold_target, cold_cap, stable_cow, cold_segs);
+	nhot_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, cold_end, hot_hdr_start, hot_target, hot_cap,
+											   stable_cow, split_footers, hot_segs);
+	ncold_segs = sift_scope_partition_stream_ex(&kl, dir, tr.nsec, 0, cold_end, cold_target, cold_cap,
+												stable_cow, split_footers, cold_segs);
 	if (stable_cow && old_ctree != NULL && (old_ctree->nextents > 0 || old_ctree->cow != NULL))
 	{
 		nhot_segs = sift_scope_preserve_stream(raw_obj, old_ctree, true, hot_segs, nhot_segs);

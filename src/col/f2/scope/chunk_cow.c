@@ -468,12 +468,12 @@ cow_dir_dead_bytes(const ScopeCowDir *dir, uint64 *live, uint64 *total_len, uint
 }
 
 /*
- * Spans to write: the new ones, every live span of a backing part below a
- * quarter live utilization, and (when post-write index-wide dead bytes would
- * reach SIFT_SCOPE_COW_DEAD_PCT) every live span of any backing part with dead
- * bytes. Sparse parts already selected for repack contribute only their live
- * bytes to the post-write total so they do not spuriously trigger index-wide
- * coalescing of healthy backing parts.
+ * Spans to write: the new ones, every live span of a backing part below half
+ * live utilization, and (when post-write index-wide dead bytes would reach
+ * SIFT_SCOPE_COW_DEAD_PCT) every live span of any backing part with dead bytes.
+ * Sparse parts already selected for repack contribute only their live bytes to
+ * the post-write total so they do not spuriously trigger index-wide coalescing
+ * of healthy backing parts.
  */
 static bool
 cow_dir_select(const ScopeCowDir *dir, bool *write)

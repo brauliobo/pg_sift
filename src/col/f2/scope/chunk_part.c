@@ -529,7 +529,8 @@ append_bin_items(KeyBin *bins, uint32 nb, bool stable, bool boost_l2,
 }
 
 static bool
-plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_max, bool stable,
+plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_max,
+				  bool stable, bool split_footers,
 				  KeyBin *all_bins, PlanItem *items, uint32 *nitems_out, uint32 *nfixed_out)
 {
 	uint32		nall_bins = 0,
@@ -566,7 +567,7 @@ plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_
 				uint32		frec = footer_rec_size(sp[i].sec.tag);
 				uint32		fmax = fmin;
 
-				if (frec > 0 && sp[i].nrec > 1 && sp[i].footer_len > SIFT_SCOPE_COMPACT_BYTES)
+				if (split_footers && frec > 0 && sp[i].nrec > 1 && sp[i].footer_len > SIFT_SCOPE_COMPACT_BYTES)
 				{
 					uint64		by_chunk = ceil_div_u64(sp[i].footer_len, 2 * SIFT_PAGE_PAYLOAD);
 
@@ -615,7 +616,7 @@ plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_
 uint16
 sift_scope_partition_stream_ex(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
 							   uint64 stream_start, uint64 stream_end, uint16 target,
-							   uint64 max_raw, bool stable, ScopeStreamSeg *segs)
+							   uint64 max_raw, bool stable, bool split_footers, ScopeStreamSeg *segs)
 {
 	SecPlan		sp[SIFT_SCOPE_SECTIONS_CAP];
 	KeyBin		all_bins[SIFT_SCOPE_CTREE_MAX_CHUNKS];
@@ -785,10 +786,10 @@ sift_scope_partition_stream_ex(const ScopeKeyLayout *kl, const SiftScopeSecEntry
 		}
 	}
 
-	if (!plan_stream_items(kl, sp, nsp, eff_max, stable, all_bins, items, &nitems, &nfixed))
+	if (!plan_stream_items(kl, sp, nsp, eff_max, stable, split_footers, all_bins, items, &nitems, &nfixed))
 	{
 		if (eff_max < cap_limit &&
-			plan_stream_items(kl, sp, nsp, cap_limit, stable, all_bins, items, &nitems, &nfixed))
+			plan_stream_items(kl, sp, nsp, cap_limit, stable, split_footers, all_bins, items, &nitems, &nfixed))
 			eff_max = cap_limit;
 		else
 			return emit_byte_split(segs, 0, stream_start, stream_len,
@@ -850,7 +851,7 @@ sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *d
 							uint64 stream_start, uint64 stream_end, uint16 target, ScopeStreamSeg *segs)
 {
 	return sift_scope_partition_stream_ex(kl, dir, nsec, stream_start, stream_end, target,
-										  SIFT_SCOPE_CHUNK_MAX_RAW, false, segs);
+										  SIFT_SCOPE_CHUNK_MAX_RAW, false, false, segs);
 }
 
 uint16
