@@ -697,8 +697,8 @@ agg/par/node.c	allocate*5 loop*3	list_units
 agg/par/node.c	loop	add_stats chunk_budget lookup_keys lookup_read sift_agg_par_count_distinct sift_agg_par_node_shutdown units_share
 agg/par/node.c	loop*2	rebalance_morsels sift_agg_par_fold_stats sift_agg_par_node_explain
 agg/par/path.c	callback loop	pick_workers
-agg/par/path.c	loop	cold_ns is_key_column lookup_serial_why osa_pairs par_input sift_agg_par_add_path sift_agg_par_add_rows sources_par two_level_preagg_arm unnest_dims_par unnest_reread_rows
-agg/par/path.c	loop*2	ext_ms scan_ms sift_agg_par_distinct_why
+agg/par/path.c	loop	cold_ns is_key_column lookup_serial_why osa_pairs par_input sift_agg_par_add_path sift_agg_par_add_rows sift_agg_par_distinct_why sources_par two_level_preagg_arm unnest_dims_par unnest_reread_rows
+agg/par/path.c	loop*2	ext_ms scan_ms
 agg/par/path.c	loop*3	unnest_threads_wanted
 agg/par/path.c	loop*6	probed_subpath_safe
 agg/par/pinrun.c	allocate	sift_agg_pinrun_new

@@ -965,8 +965,7 @@ group_dist_finish(SiftAggGroup *g)
 		if (set->nk == 0)
 			for (int k = 0; k < g->ndist; k++)
 			{
-				if (group_dist_valued(g, (uint32) k) ||
-					(group_dist_fused_counted(g, set, k) && set->dstate.dist == NULL))
+				if (group_dist_valued(g, (uint32) k))
 					continue;
 				if (set->dstate.dict != NULL && set->dstate.dict[k].direct)
 					set->plain[g->dagg[k]].v0 += set->dstate.dict[k].direct_n;

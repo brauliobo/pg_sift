@@ -915,15 +915,6 @@ group_dist_tiered_finish(SiftAggGroup *g, AggSet *set)
 		pfree(by_gid);
 }
 
-/* The fused arm k of a set of no keys has its count in its accumulator (fused_finish_cb or fused_spill_emit_cb), not in SiftDistinct */
-bool
-group_dist_fused_counted(const SiftAggGroup *g, const AggSet *set, int k)
-{
-	const int	f = g->dfused[k];
-
-	return f >= 0 && (g->dist_put == NULL || !fused_moved(set, f));
-}
-
 void
 group_dist_tiered_free_set(AggSet *set)
 {

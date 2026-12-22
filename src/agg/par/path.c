@@ -487,19 +487,16 @@ const char *
 sift_agg_par_distinct_why(const SiftAggSpec *spec)
 {
 	uint32		ndist = 0;
-	bool		has_tail = false,
-				plain_set = spec->nkeys == 0 && spec->nsets == 0;
+	bool		has_tail = false;
 
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		ndist += sift_agg_kind_distinct(spec->agg[j].kind);
 		has_tail |= sift_agg_has_record_tail(&spec->agg[j]);
 	}
-	for (int i = 0; i < spec->nsets; i++)
-		plain_set |= spec->set_mask[i] == 0;
-	if (has_tail && ndist > 0 && spec->nkeys == 0)
+	if (has_tail && ndist > 0 && spec->nkeys == 0 && spec->nsets == 0)
 		return "an aggregate that keeps its values beside a count(DISTINCT) of no keys runs in one process";
-	if (ndist > sift_limit(par_dist, SIFT_PAR_MAX_DIST) || (ndist > 0 && plain_set && (spec->nkeys > 0 || spec->nsets > 0)))
+	if (ndist > sift_limit(par_dist, SIFT_PAR_MAX_DIST))
 		return "its counts of DISTINCT values cannot be split by group among the workers";
 	return NULL;
 }

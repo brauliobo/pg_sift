@@ -588,7 +588,6 @@ extern void group_dist_flush_set(SiftAggGroup *g, AggSet *set);
 extern void group_dist_tiered_finish(SiftAggGroup *g, AggSet *set);
 /* The counts of the grouped flat set of slot k to the groups of the table, and the set given back; *by_gid is made by the first call that needs it */
 extern void group_dist_gflat_emit(SiftAggGroup *g, AggSet *set, int k, const SiftAggSlot64 ***by_gid);
-extern bool group_dist_fused_counted(const SiftAggGroup *g, const AggSet *set, int k);
 extern void group_dist_tiered_free_set(AggSet *set);
 /* the grouped flat sets of a set of keys and the tier of each distinct slot, allocated together (gflat_of, ensure_tiered_arrays) */
 extern void group_dist_gflat_free(AggSet *set);

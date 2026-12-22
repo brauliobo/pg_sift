@@ -136,7 +136,14 @@ combine_accs(ParLocal *l, AggAcc *dst, const AggAcc *src, const char *tail)
 			sift_agg_acc_combine(e->op[j], sift_agg_nan_op(&e->spec->agg[j]), &dst[j], &src[j]);
 }
 
-/* The hash the group has in its table: the key of the group is in the bytes after [plen][nulls]; a set of no keys is hashed by the value */
+/* The routing hash of an empty grouping set in SAGG_P_RADIX_GROUPED: its AGGREC_PLAIN and AGGREC_DIST records share one partition owner */
+static inline uint64
+plain_set_hash(uint32 set_idx)
+{
+	return sift_aggk_hash1((uint64) set_idx);
+}
+
+/* The hash the group has in its table: the key of the group is in the bytes after [plen][nulls]; a set of no keys is hashed by the value in SAGG_P_RADIX_UNGROUPED_DIST and by set_idx in SAGG_P_RADIX_GROUPED */
 static uint64
 dist_record_hash(const ParLocal *l, uint32 set_idx, const uint8 *bytes, uint32 len)
 {
@@ -145,7 +152,8 @@ dist_record_hash(const ParLocal *l, uint32 set_idx, const uint8 *bytes, uint32 l
 	uint64		nulls;
 
 	if (set->nk == 0)
-		return sift_aggk_hash1(sift_aggk_hash_bytes(bytes, len));
+		return l->env->hdr->strategy == SAGG_P_RADIX_UNGROUPED_DIST ?
+			sift_aggk_hash1(sift_aggk_hash_bytes(bytes, len)) : plain_set_hash(set_idx);
 	if (l->g->gkeys != NULL)
 		return group_dist_key_hash(bytes);
 	memcpy(&plen, bytes, sizeof(plen));
@@ -498,7 +506,7 @@ export_plain(ParLocal *l, int s, SiftAggRecPut put, void *arg)
 	AggAcc	   *out = palloc(accs);
 	TailCursor	tc = {0, true};
 	bool		more;
-	SiftAggRecHdr h = {.set_idx = (uint16) s,.flags = AGGREC_PLAIN};
+	SiftAggRecHdr h = {.set_idx = (uint16) s,.flags = AGGREC_PLAIN,.hash64 = plain_set_hash((uint32) s)};
 
 	do
 	{

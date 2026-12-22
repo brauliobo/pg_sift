@@ -133,7 +133,7 @@ sift_hybrid_agg_add_par_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out
 	if (nworkers == 0)
 		return;
 	if (sift_agg_par_count_distinct(spec) > 0)
-		strategy = spec->nkeys == 0 ? SAGG_P_RADIX_UNGROUPED_DIST : SAGG_P_RADIX_GROUPED;
+		strategy = spec->nkeys == 0 && spec->nsets == 0 ? SAGG_P_RADIX_UNGROUPED_DIST : SAGG_P_RADIX_GROUPED;
 	else if (groups <= (double) sift_agg_par_two_stage_cap((uint32) nworkers))
 		strategy = SAGG_P_TWO_STAGE;
 	else
