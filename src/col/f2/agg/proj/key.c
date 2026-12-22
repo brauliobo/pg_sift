@@ -1,8 +1,10 @@
 /*
  * col/f2/agg/proj/key.c - the keys of a statement's index scan as the predicates a projection tests its cells for (col/f2/agg/proj/pred.h). A key that cannot be tested on cells exactly (a null
- * test, a pattern, a float, a text ordered by a collation that is not bytewise, a date against a timestamp, a numeric the scaled integer cannot hold) makes the statement read the base.
+ * test, a pattern, a text ordered by a collation that is not bytewise, a date against a timestamp, a numeric the scaled integer cannot hold) makes the statement read the base.
  */
 #include "postgres.h"
+
+#include <math.h>
 
 #include "access/skey.h"
 #include "access/stratnum.h"
@@ -28,6 +30,7 @@ typedef enum KeyClass
 {
 	KC_NONE = 0,
 	KC_INT,
+	KC_FLOAT,
 	KC_NUMERIC,
 	KC_TEXT,
 	KC_BYTEA,
@@ -41,6 +44,12 @@ integer_type(Oid t)
 }
 
 static bool
+float_type(Oid t)
+{
+	return t == FLOAT4OID || t == FLOAT8OID;
+}
+
+static bool
 text_type(Oid t)
 {
 	return t == TEXTOID || t == VARCHAROID;
@@ -51,6 +60,8 @@ class_of(Oid att, Oid arg)
 {
 	if (integer_type(att) && integer_type(arg))
 		return KC_INT;
+	if (float_type(att) && float_type(arg))
+		return KC_FLOAT;
 	if (att != arg)
 		return text_type(att) && text_type(arg) ? KC_TEXT : KC_NONE;
 	switch (att)
@@ -112,6 +123,28 @@ int_value(Oid type, Datum d)
 	}
 }
 
+static double
+float_value(Oid type, Datum d)
+{
+	return type == FLOAT4OID ? (double) DatumGetFloat4(d) : DatumGetFloat8(d);
+}
+
+static SiftCellKind
+cell_kind_of(KeyClass kc)
+{
+	switch (kc)
+	{
+		case KC_FLOAT:
+			return SIFT_CELL_F8;
+		case KC_TEXT:
+		case KC_UUID:
+		case KC_BYTEA:
+			return SIFT_CELL_STR;
+		default:
+			return SIFT_CELL_INT;
+	}
+}
+
 static SiftProjConst
 bytes_value(KeyClass kc, Datum d)
 {
@@ -153,6 +186,14 @@ list_of(KeyClass kc, int scale, Oid elemtype, Datum array, SiftProjConst *vals, 
 		}
 		else if (kc == KC_INT)
 			vals[(*n)++] = (SiftProjConst) {.i = int_value(elemtype, el[j])};
+		else if (kc == KC_FLOAT)
+		{
+			double		v = float_value(elemtype, el[j]);
+
+			if (isnan(v))
+				return false;
+			vals[(*n)++] = (SiftProjConst) {.f = v};
+		}
 		else
 			vals[(*n)++] = bytes_value(kc, el[j]);
 	}
@@ -180,7 +221,7 @@ numeric_scalar(int scale, StrategyNumber st, Datum d, SiftProjPred *p, SiftProjC
 	return true;
 }
 
-static bool
+bool
 sift_agg_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyData *sk, SiftProjPred *out, MemoryContext cx)
 {
 	Oid			att = TupleDescAttr(td, sk->sk_attno - 1)->atttypid;
@@ -188,6 +229,7 @@ sift_agg_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyD
 	int			leaf = store->att_first[sk->sk_attno];
 	Oid			arg = OidIsValid(sk->sk_subtype) ? sk->sk_subtype : att;
 	KeyClass	kc;
+	SiftCellKind ck;
 	StrategyNumber st = sk->sk_strategy;
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftProjConst *vals;
@@ -204,7 +246,8 @@ sift_agg_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyD
 	if (array)
 		arg = ARR_ELEMTYPE(DatumGetArrayTypeP(sk->sk_argument));
 	kc = class_of(att, arg);
-	if ((kc == KC_BYTEA && !store->headerless) || kc == KC_NONE || (kc == KC_TEXT || kc == KC_UUID || kc == KC_BYTEA ? store->kinds[leaf] != SIFT_CELL_STR : store->kinds[leaf] != SIFT_CELL_INT))
+	ck = cell_kind_of(kc);
+	if ((kc == KC_BYTEA && !store->headerless) || kc == KC_NONE || store->kinds[leaf] != ck)
 		goto done;
 	if (kc == KC_TEXT && !(OidIsValid(sk->sk_collation) && get_collation_isdeterministic(sk->sk_collation)))
 		goto done;
@@ -213,11 +256,16 @@ sift_agg_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyD
 	if (kc == KC_TEXT && st != BTEqualStrategyNumber && st != COL_STRAT_NE && !sift_agg_proj_collation_bytewise(sk->sk_collation))
 		goto done;
 	vals = palloc(Max(array ? ArrayGetNItems(ARR_NDIM(DatumGetArrayTypeP(sk->sk_argument)), ARR_DIMS(DatumGetArrayTypeP(sk->sk_argument))) : 1, 1) * sizeof(SiftProjConst));
-	*out = (SiftProjPred) {.leaf = (int16) leaf,.op = array ? SPO_IN : (uint8) (st - BTLessStrategyNumber),.bytes = kc == KC_TEXT || kc == KC_UUID || kc == KC_BYTEA,.nvals = 1,.vals = vals};
+	*out = (SiftProjPred) {.leaf = (int16) leaf,.op = array ? SPO_IN : (uint8) (st - BTLessStrategyNumber),.kind = ck,.nvals = 1,.vals = vals};
 	if (array)
 		ok = list_of(kc, store->scales[leaf], arg, sk->sk_argument, vals, &out->nvals);
 	else if (kc == KC_NUMERIC)
 		ok = numeric_scalar(store->scales[leaf], st, sk->sk_argument, out, &vals[0]);
+	else if (kc == KC_FLOAT)
+	{
+		vals[0] = (SiftProjConst) {.f = float_value(arg, sk->sk_argument)};
+		ok = true;
+	}
 	else
 	{
 		vals[0] = kc == KC_INT ? (SiftProjConst) {.i = int_value(arg, sk->sk_argument)} : bytes_value(kc, sk->sk_argument);

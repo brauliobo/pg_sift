@@ -4,19 +4,23 @@
 #include "core/host.h"
 
 #include "col/f2/agg/proj/in_seek.h"
+#include "core/cmp.h"
 
 static int
 const_cmp(const void *a, const void *b, void *arg)
 {
 	const SiftProjConst *x = a,
 			   *y = b;
+	SiftCellKind kind = *(const SiftCellKind *) arg;
 
-	if (*(const bool *) arg)
+	if (kind == SIFT_CELL_STR)
 	{
 		int			c = memcmp(x->s, y->s, Min(x->len, y->len));
 
 		return c != 0 ? c : (x->len < y->len ? -1 : x->len > y->len);
 	}
+	if (kind == SIFT_CELL_F8)
+		return sift_f8_cmp(x->f, y->f);
 	return x->i < y->i ? -1 : x->i > y->i;
 }
 
@@ -24,12 +28,12 @@ int
 sift_agg_in_seek_values(const SiftProjPred *in, SiftProjConst *out)
 {
 	int			n = 0;
-	bool		bytes = in->bytes;
+	SiftCellKind kind = in->kind;
 
 	memcpy(out, in->vals, in->nvals * sizeof(*out));
-	qsort_arg(out, in->nvals, sizeof(*out), const_cmp, &bytes);
+	qsort_arg(out, in->nvals, sizeof(*out), const_cmp, &kind);
 	for (int i = 0; i < in->nvals; i++)
-		if (n == 0 || const_cmp(&out[n - 1], &out[i], &bytes) != 0)
+		if (n == 0 || const_cmp(&out[n - 1], &out[i], &kind) != 0)
 			out[n++] = out[i];
 	return n;
 }

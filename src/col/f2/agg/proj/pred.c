@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "col/f2/agg/proj/pred.h"
+#include "core/cmp.h"
 
 static int
 compare(const SiftProjPred *p, const SiftCell *c, const SiftProjConst *k)
@@ -11,8 +12,10 @@ compare(const SiftProjPred *p, const SiftCell *c, const SiftProjConst *k)
 	uint32		n = Min(c->slen, k->len);
 	int			r;
 
-	if (!p->bytes)
+	if (p->kind == SIFT_CELL_INT)
 		return c->i < k->i ? -1 : c->i > k->i;
+	if (p->kind == SIFT_CELL_F8)
+		return sift_f8_cmp(c->f, k->f);
 	r = n > 0 ? memcmp(c->s, k->s, n) : 0;
 	return r != 0 ? r : (c->slen < k->len ? -1 : c->slen > k->len);
 }

@@ -142,6 +142,19 @@ key_value(Node *arg, ExprContext *econtext, bool *null)
 		return placeholder_value(exprType(arg), &ok);
 	return ExecEvalExpr(ExecInitExpr((Expr *) arg, NULL), econtext, null);
 }
+static void
+sort_key_init(const List *k, ExprContext *econtext, ScanKeyData *sk, bool *null_arg)
+{
+	const List *a = linitial(k);
+	bool		null;
+	Datum		v = key_value(lsecond(k), econtext, &null);
+
+	if (null_arg != NULL)
+		*null_arg |= null;
+	ScanKeyEntryInitialize(sk, list_nth_int(a, 4), list_nth_int(a, 0), list_nth_int(a, 1), (Oid) list_nth_int(a, 2), (Oid) list_nth_int(a, 3),
+						   (RegProcedure) list_nth_int(a, 5), v);
+}
+
 void
 sift_agg_proj_sort_keys(SortSpec *s, const List *keys, ExprContext *econtext)
 {
@@ -149,15 +162,7 @@ sift_agg_proj_sort_keys(SortSpec *s, const List *keys, ExprContext *econtext)
 	s->nkeys = 0;
 	s->null_arg = false;
 	foreach_ptr(List, k, keys)
-	{
-		const List *a = linitial(k);
-		bool		null;
-		Datum		v = key_value(lsecond(k), econtext, &null);
-
-		s->null_arg |= null;
-		ScanKeyEntryInitialize(&s->key[s->nkeys++], list_nth_int(a, 4), list_nth_int(a, 0), list_nth_int(a, 1), (Oid) list_nth_int(a, 2), (Oid) list_nth_int(a, 3),
-							   (RegProcedure) list_nth_int(a, 5), v);
-	}
+		sort_key_init(k, econtext, &s->key[s->nkeys++], &s->null_arg);
 }
 
 /* Whether the plan reads a sift_table, which decides the slot of its tuples before the statement runs */
@@ -412,6 +417,16 @@ implied_by_index(const SortPlan *p, const RestrictInfo *ri)
 	return predicate != NIL && predicate_implied_by(list_make1(ri->clause), predicate, false);
 }
 
+static bool
+key_supported(const SortPlan *p, const List *k)
+{
+	ScanKeyData sk;
+	SiftProjPred pred;
+
+	sort_key_init(k, NULL, &sk, NULL);
+	return sift_agg_proj_pred_of_key(p->store, RelationGetDescr(p->owner), &sk, &pred, CurrentMemoryContext);
+}
+
 /*
  * Every restriction of the relation as a key, or as a residual qual the relation decides on the rows the projection hands out (those are vetted before they count toward the limit); false
  * when one cannot be evaluated twice (a volatile one, a pseudoconstant, a security barrier), or when the residuals select so few rows that filling the limit would vet more than SORT_RESIDUAL_MAX_ROWS.
@@ -428,7 +443,7 @@ compile_quals(SortPlan *p)
 		if (ri->pseudoconstant || ri->security_level > 0 || contain_volatile_functions((Node *) ri->clause))
 			return false;
 		k = qual_key(p, ri->clause);
-		if (k != NIL && (p->kept == NULL || p->kept[p->store->att_first[linitial_int(linitial(k))]]))
+		if (k != NIL && (p->kept == NULL || p->kept[p->store->att_first[linitial_int(linitial(k))]]) && key_supported(p, k))
 			p->keys = lappend(p->keys, k);
 		else if (!implied_by_index(p, ri))
 			residual = lappend(residual, ri);

@@ -215,7 +215,7 @@ first_key_bounds(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const Si
 	{
 		const SiftProjPred *p = &preds[i];
 
-		if (p->leaf != spec->key[0].leaf || p->bytes || p->nvals < 1)
+		if (p->leaf != spec->key[0].leaf || p->kind != SIFT_CELL_INT || p->nvals < 1)
 			continue;
 		switch ((SiftProjOp) p->op)
 		{

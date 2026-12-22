@@ -51,7 +51,10 @@ key_column(const SiftProjSpec *spec, const SiftAggProjSeek *s, const SiftProjPre
 	{
 		int			kind = s->ks.cols[k].kind;
 
-		if (spec->key[k].leaf == p->leaf && p->bytes == (kind == SIFT_KK_TEXT || kind == SIFT_KK_UUID) && (p->bytes || kind == SIFT_KK_INT8))
+		if (spec->key[k].leaf == p->leaf &&
+			((p->kind == SIFT_CELL_STR && (kind == SIFT_KK_TEXT || kind == SIFT_KK_UUID)) ||
+			 (p->kind == SIFT_CELL_INT && kind == SIFT_KK_INT8) ||
+			 (p->kind == SIFT_CELL_F8 && kind == SIFT_KK_FLOAT8)))
 			return k;
 	}
 	return -1;
@@ -64,7 +67,12 @@ key_vals(const SiftProjPred *p)
 	SiftKeyVal *v = palloc(Max(p->nvals, 1) * sizeof(SiftKeyVal));
 
 	for (int i = 0; i < p->nvals; i++)
-		v[i] = p->bytes ? (SiftKeyVal) {.p = (const uint8 *) p->vals[i].s,.len = p->vals[i].len} : (SiftKeyVal) {.i = p->vals[i].i};
+		if (p->kind == SIFT_CELL_STR)
+			v[i] = (SiftKeyVal) {.p = (const uint8 *) p->vals[i].s,.len = p->vals[i].len};
+		else if (p->kind == SIFT_CELL_F8)
+			v[i] = (SiftKeyVal) {.f = p->vals[i].f};
+		else
+			v[i] = (SiftKeyVal) {.i = p->vals[i].i};
 	return v;
 }
 
