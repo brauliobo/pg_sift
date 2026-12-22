@@ -251,8 +251,8 @@ sift_f2s_delta_only(Relation base, Relation index, const SiftScopeMeta *meta, co
 			if (BlockNumberIsValid(plan->partlists[i].parts[j].dv_blk))
 				return false;
 	}
-	if (!deltas || snap == NULL || !parts_match(plan, meta, snap, true))
-		return false;
+	if (!deltas || (meta != NULL && (snap == NULL || !parts_match(plan, meta, snap, true)))) return false;
+	if (meta == NULL) return true;
 	sift_f2s_storage_cfg(&storage, store, 0, &cfg);
 	return sift_f2s_cfg_deltas_clear(base, store, &cfg, NULL, plan->manifest_version);
 }

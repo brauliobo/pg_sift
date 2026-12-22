@@ -337,7 +337,8 @@ sift_scope_am_delta_only(Relation base, Relation index, const SiftDerivedLedger 
 	bool current;
 
 	if (ledger->n == 0 || ledger->header.derived_state != SIFT_DERIVED_READY ||
-		sift_derived_record(ledger, SIFT_SCOPE_STAGING_SRC_GEN) != NULL)
+		sift_derived_record(ledger, SIFT_SCOPE_STAGING_SRC_GEN) != NULL ||
+		!sift_f2s_delta_only(base, index, NULL, plan))
 		return false;
 	ref = summary_ref(&ledger->records[0]);
 	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);

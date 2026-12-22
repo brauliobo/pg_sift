@@ -684,7 +684,7 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 		SCOPE_REFRESH_DUE : SCOPE_REFRESH_FORCED;
 
 	sift_mem_init(&mem, "scope_refresh", cx, false, SIFT_BUDGET_MAINT_MEM, 1, 1);
-	sift_f2_scope_open_ref(storage->summaries, &ref, &old, SIFT_SMETA_OPEN_NO_CACHE_PUT);
+	sift_f2_scope_open_ref(storage->summaries, &ref, &old, SIFT_SMETA_OPEN_NO_CACHE_PUT | SIFT_SMETA_OPEN_LAZY_TOPK);
 	cap_maint_reader_lru(&old);
 	patched = !sift_maint_step_lock_waiter() &&
 		refresh_incremental(storage, heap, store, cfg, mr, snap, &old, mode,
@@ -719,7 +719,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 
 	if (!sift_f2s_buildable(heap, rel, store, base, mr, snap))
 		return ref;
-	if (!sift_f2s_object(rel, base->ord, &old, SIFT_SMETA_OPEN_NO_CACHE_PUT))
+	if (!sift_f2s_object(rel, base->ord, &old, SIFT_SMETA_OPEN_NO_CACHE_PUT | SIFT_SMETA_OPEN_LAZY_TOPK))
 	{
 		SIFT_SCOPE_NOTE_FALLBACK_REASON("no_previous");
 		return rebuild_full(heap, rel, store, base, mr, snap);

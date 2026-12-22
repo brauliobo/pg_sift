@@ -29,6 +29,7 @@ extern void sift_f2s_bridge_attach(void);
 extern bool sift_f2s_bridge_fence(Relation rel, BlockNumber start, uint32 nblocks, FullTransactionId release);
 extern bool sift_f2s_bridge_needed(Relation rel);
 extern void sift_f2s_bridge_prune(Relation rel);
+extern void sift_f2s_bridge_prune_shm(Relation rel);
 extern int	sift_f2s_bridge_build_begin(Relation rel);
 extern void sift_f2s_bridge_build_end(int slot, bool defer_to_xact);
 

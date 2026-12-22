@@ -727,7 +727,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	sift_f2s_bridge_build_end(bridge_pin, changed && !sift_index_ready(index));
 	sift_f2s_lineage_consumer_end(lineage_consumer);
 	sift_horizon_read_unguard(base->rel, guarded);
-	if (changed && base->rel != NULL && ops->kind == SIFT_AM_SCOPE) sift_f2s_bridge_prune(base->rel);
+	if (changed && base->rel != NULL && ops->kind == SIFT_AM_SCOPE) sift_f2s_bridge_prune_shm(base->rel);
 	if (populate && base->rel != NULL && header->derived_state == SIFT_DERIVED_READY &&
 		header->synced_base_manifest_version > 0 && (step == NULL || *step == SIFT_MSTEP_DONE))
 		sift_maint_rel_obs_note_synced(MyDatabaseId, RelationGetRelid(index),

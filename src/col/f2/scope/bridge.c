@@ -494,9 +494,12 @@ mark_named(Relation rel, BridgeInputs *inputs)
 	return sift_f2s_foreach_summary(rel, mark_summary_cb, inputs);
 }
 
+static bool bridge_skip_lineage;
+
 void
 sift_f2s_bridge_prune(Relation rel)
 {
+	const bool	prune_lineage = !bridge_skip_lineage;
 	BridgeShm  *s = bridge_get(false);
 	const RelFileLocator loc = rel->rd_locator;
 	BridgeStripe *st;
@@ -508,7 +511,8 @@ sift_f2s_bridge_prune(Relation rel)
 
 	if (s == NULL)
 	{
-		sift_f2s_lineage_prune(rel);
+		if (prune_lineage)
+			sift_f2s_lineage_prune(rel);
 		return;
 	}
 	st = stripe_of(s, &loc);
@@ -532,7 +536,8 @@ sift_f2s_bridge_prune(Relation rel)
 	sift_shm_unlock(&st->lock);
 	if (!have)
 	{
-		sift_f2s_lineage_prune(rel);
+		if (prune_lineage)
+			sift_f2s_lineage_prune(rel);
 		return;
 	}
 	if (sift_f2s_lineage_has_consumers(rel))
@@ -572,7 +577,25 @@ sift_f2s_bridge_prune(Relation rel)
 				st->entries[i].in_use = false;
 		sift_shm_unlock(&st->lock);
 	}
-	sift_f2s_lineage_prune(rel);
+	if (prune_lineage)
+		sift_f2s_lineage_prune(rel);
+}
+
+void
+sift_f2s_bridge_prune_shm(Relation rel)
+{
+	const bool	prev = bridge_skip_lineage;
+
+	bridge_skip_lineage = true;
+	PG_TRY();
+	{
+		sift_f2s_bridge_prune(rel);
+	}
+	PG_FINALLY();
+	{
+		bridge_skip_lineage = prev;
+	}
+	PG_END_TRY();
 }
 
 bool

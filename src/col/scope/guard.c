@@ -77,22 +77,73 @@ journal_healthy(Relation idx)
  * The restore of a binary upgrade makes the dumped journal an empty index of the new default format, whose file the old one replaces when the upgrade ends: its format and its tags say
  * nothing, so the journal the scope made (its comment, which the dump keeps) is the one taken, over an index of the user's that the same test passes.
  */
+static int
+journal_cand_rank(Oid ioid, Relation open_idx, AttrNumber scope_key)
+{
+	if (IsBinaryUpgrade)
+		return sift_scope_journal_managed(ioid) ? 2 : 0;
+	if (open_idx != NULL)
+		return journal_rank(open_idx, scope_key);
+	{
+		Relation	idx = index_open(ioid, AccessShareLock);
+		int			rank = journal_rank(idx, scope_key);
+
+		index_close(idx, AccessShareLock);
+		return rank;
+	}
+}
+
 static Oid
 journal_scan(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btree)
 {
-	List	   *pair_pred = sift_scope_index_predicate(pair_btree);
+	List	   *pair_pred = NIL;
+	bool		have_pair_pred = false;
 	Oid			best = InvalidOid;
 	int			best_rank = -1;
 
 	foreach_oid(ioid, RelationGetIndexList(rel))
 	{
-		Relation	idx = index_open(ioid, AccessShareLock);
-		bool		ok = journal_shape(idx, member, scope_key) && (IsBinaryUpgrade || journal_healthy(idx));
-		List	   *jpred = ok ? RelationGetIndexPredicate(idx) : NIL;
+		Relation	idx;
+		bool		ok;
+		List	   *jpred;
 		int			rank;
 
-		ok = ok && (jpred == NIL || predicate_implied_by(jpred, pair_pred, false));
-		rank = !ok ? -1 : IsBinaryUpgrade ? (sift_scope_journal_managed(ioid) ? 2 : 0) : journal_rank(idx, scope_key);
+		if (ioid == pair_btree)
+			continue;
+		idx = index_open(ioid, AccessShareLock);
+		ok = journal_shape(idx, member, scope_key) && (IsBinaryUpgrade || journal_healthy(idx));
+		jpred = ok ? RelationGetIndexPredicate(idx) : NIL;
+		if (ok && jpred != NIL)
+		{
+			if (!have_pair_pred)
+			{
+				pair_pred = sift_scope_index_predicate(pair_btree);
+				have_pair_pred = true;
+			}
+			ok = predicate_implied_by(jpred, pair_pred, false);
+		}
+		if (!ok)
+		{
+			index_close(idx, AccessShareLock);
+			continue;
+		}
+		/* Avoid reading the journal directory/tomb header when only one candidate exists. */
+		if (!OidIsValid(best))
+		{
+			best = ioid;
+			index_close(idx, AccessShareLock);
+			continue;
+		}
+		if (best_rank < 0)
+		{
+			best_rank = journal_cand_rank(best, NULL, scope_key);
+			if (best_rank == 2)
+			{
+				index_close(idx, AccessShareLock);
+				return best;
+			}
+		}
+		rank = journal_cand_rank(ioid, idx, scope_key);
 		index_close(idx, AccessShareLock);
 		if (rank == 2)
 			return ioid;
