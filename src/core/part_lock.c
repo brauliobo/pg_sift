@@ -173,7 +173,11 @@ sift_part_lock_mode_held(Relation rel, uint32 part_id, SiftPartLockKind kind, LO
 
 typedef union AppendSlot
 {
-	pg_atomic_uint64 appends;
+	struct
+	{
+		pg_atomic_uint64 appends;
+		pg_atomic_uint64 cd_appends;
+	};
 	char		pad[PG_CACHE_LINE_SIZE];
 } AppendSlot;
 
@@ -190,16 +194,25 @@ appends_init(SIFT_DSM_INIT_ARGS)
 	AppendCounts *t = (AppendCounts *) TYPEALIGN(PG_CACHE_LINE_SIZE, ptr);
 
 	for (int i = 0; i < SIFT_PART_APPEND_SLOTS; i++)
+	{
 		pg_atomic_init_u64(&t->slot[i].appends, 0);
+		pg_atomic_init_u64(&t->slot[i].cd_appends, 0);
+	}
+}
+
+static AppendSlot *
+append_slot(const RelFileLocator *locator, uint32 part_id)
+{
+	if (append_counts == NULL)
+		/* MEM[MEM-SHM-22]: DSM counts of the in-place writes of the newest pages of the column delta chains (4096 cache lines) */
+		append_counts = (AppendCounts *) TYPEALIGN(PG_CACHE_LINE_SIZE, sift_dsm_join(APPENDS_TABLE_NAME, sizeof(AppendCounts) + PG_CACHE_LINE_SIZE, appends_init));
+	return &append_counts->slot[part_shard_hash(locator, part_id, 0) % SIFT_PART_APPEND_SLOTS];
 }
 
 pg_atomic_uint64 *
 sift_part_append_counter(const RelFileLocator *locator, uint32 part_id)
 {
-	if (append_counts == NULL)
-		/* MEM[MEM-SHM-22]: DSM counts of the in-place writes of the newest pages of the column delta chains (4096 cache lines) */
-		append_counts = (AppendCounts *) TYPEALIGN(PG_CACHE_LINE_SIZE, sift_dsm_join(APPENDS_TABLE_NAME, sizeof(AppendCounts) + PG_CACHE_LINE_SIZE, appends_init));
-	return &append_counts->slot[part_shard_hash(locator, part_id, 0) % SIFT_PART_APPEND_SLOTS].appends;
+	return &append_slot(locator, part_id)->appends;
 }
 
 uint64
@@ -207,4 +220,17 @@ sift_part_appends(const RelFileLocator *locator, uint32 part_id)
 {
 	pg_memory_barrier();
 	return pg_atomic_read_u64(sift_part_append_counter(locator, part_id));
+}
+
+pg_atomic_uint64 *
+sift_part_cd_append_counter(const RelFileLocator *locator, uint32 part_id)
+{
+	return &append_slot(locator, part_id)->cd_appends;
+}
+
+uint64
+sift_part_cd_appends(const RelFileLocator *locator, uint32 part_id)
+{
+	pg_memory_barrier();
+	return pg_atomic_read_u64(sift_part_cd_append_counter(locator, part_id));
 }

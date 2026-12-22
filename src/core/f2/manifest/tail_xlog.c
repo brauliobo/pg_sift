@@ -86,6 +86,8 @@ sift_part_tail_write_xlog(Relation rel, Buffer buf, const SiftXlPartTailSet *rec
 {
 	Page		page = BufferGetPage(buf);
 	pg_atomic_uint64 *appends = sift_part_append_counter(&rel->rd_locator, rec->part_id);
+	bool		cd_changed = rec->is_new || memcmp(&PT(page)->col_delta, &rec->col_delta, sizeof(rec->col_delta)) != 0;
+	pg_atomic_uint64 *cd_appends = cd_changed ? sift_part_cd_append_counter(&rel->rd_locator, rec->part_id) : NULL;
 
 	if (RelationNeedsWAL(rel) && !sift_vm_rmgr_active())
 	{
@@ -111,6 +113,8 @@ sift_part_tail_write_xlog(Relation rel, Buffer buf, const SiftXlPartTailSet *rec
 		END_CRIT_SECTION();
 	}
 	(void) pg_atomic_fetch_add_u64(appends, 1);
+	if (cd_appends != NULL)
+		(void) pg_atomic_fetch_add_u64(cd_appends, 1);
 	UnlockReleaseBuffer(buf);
 }
 

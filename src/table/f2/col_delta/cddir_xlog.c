@@ -104,11 +104,17 @@ sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddir
 	bool		v2_cov = (rec->flags & SIFT_XL_CDDIR_V2_COV) != 0;
 	BlockNumber dblk = BufferGetBlockNumber(dbuf);
 	pg_atomic_uint64 *cnt = NULL;
+	pg_atomic_uint64 *cd_cnt = NULL;
 
 	Assert(has_tail == BufferIsValid(tbuf));
 	Assert(!is_new || newhdr != NULL);
 	if (has_tail)
-		cnt = sift_part_append_counter(&rel->rd_locator, SiftPageGetOpaque(BufferGetPage(tbuf))->part_id);
+	{
+		uint32		part_id = SiftPageGetOpaque(BufferGetPage(tbuf))->part_id;
+
+		cnt = sift_part_append_counter(&rel->rd_locator, part_id);
+		cd_cnt = sift_part_cd_append_counter(&rel->rd_locator, part_id);
+	}
 
 	if (RelationNeedsWAL(rel) && !sift_vm_rmgr_active())
 	{
@@ -119,7 +125,10 @@ sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddir
 		apply_dir_and_tail(dpage, dblk, tpage, rec, newhdr, ents, cov, ncov);
 		sift_xlog_finish(&x);
 		if (cnt != NULL)
+		{
 			(void) pg_atomic_fetch_add_u64(cnt, 1);
+			(void) pg_atomic_fetch_add_u64(cd_cnt, 1);
+		}
 		return;
 	}
 
@@ -154,7 +163,10 @@ sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddir
 	}
 	END_CRIT_SECTION();
 	if (cnt != NULL)
+	{
 		(void) pg_atomic_fetch_add_u64(cnt, 1);
+		(void) pg_atomic_fetch_add_u64(cd_cnt, 1);
+	}
 }
 
 void

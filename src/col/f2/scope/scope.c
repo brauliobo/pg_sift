@@ -73,7 +73,7 @@ bool
 sift_f2_scope_reads_any(Relation rel, const int16 *leaves, int n)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	const SiftPlanSnapshot *plan = sift_f2s_nscopes(store) > 0 ? sift_plan_cache_get(rel, CurrentMemoryContext) : NULL;
 	for (int ord = 0; ord < sift_f2s_nscopes(store); ord++)
 	{
 		SiftF2ScopeCfg sc;

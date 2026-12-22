@@ -276,4 +276,5 @@ uint64 sift_manifest_new_gen(Relation rel, uint32 n) { pgshim_unreached("sift_ma
 void sift_newlog_end(SiftNewPageLog *l) { pgshim_unreached("sift_newlog_end"); }
 void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_expect"); }
 pg_atomic_uint64 * sift_part_append_counter(const RelFileLocator *locator, uint32 part_id) { pgshim_unreached("sift_part_append_counter"); }
+pg_atomic_uint64 * sift_part_cd_append_counter(const RelFileLocator *locator, uint32 part_id) { pgshim_unreached("sift_part_cd_append_counter"); }
 void sift_xlog_done(SiftXlog *x) { pgshim_unreached("sift_xlog_done"); }

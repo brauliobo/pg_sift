@@ -93,6 +93,8 @@ extern void sift_part_unlock_pair(const RelFileLocator *locator, uint32 part_a, 
 
 extern pg_atomic_uint64 *sift_part_append_counter(const RelFileLocator *locator, uint32 part_id);
 extern uint64 sift_part_appends(const RelFileLocator *locator, uint32 part_id);
+extern pg_atomic_uint64 *sift_part_cd_append_counter(const RelFileLocator *locator, uint32 part_id);
+extern uint64 sift_part_cd_appends(const RelFileLocator *locator, uint32 part_id);
 
 typedef enum SiftPartLockKind
 {

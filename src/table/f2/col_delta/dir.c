@@ -386,6 +386,7 @@ append_in_place(SiftColDeltaDiskChain *d, BlockNumber head, BlockNumber dir_head
 	Relation	rel = d->rel;
 	uint32		part_id = (uint32) d->entry->part_id;
 	pg_atomic_uint64 *counter = sift_part_append_counter(&rel->rd_locator, part_id);
+	pg_atomic_uint64 *cd_counter = sift_part_cd_append_counter(&rel->rd_locator, part_id);
 	Buffer		buf = sift_blk_read(rel, head, BUFFER_LOCK_EXCLUSIVE),
 				dbuf = InvalidBuffer;
 	Page		page = BufferGetPage(buf);
@@ -423,6 +424,7 @@ append_in_place(SiftColDeltaDiskChain *d, BlockNumber head, BlockNumber dir_head
 	sift_col_delta_xlog_append(rel, buf, dbuf, batch);
 	d->chain_mask |= sift_cd_chain_mask(batch->attnum_bloom);
 	(void) pg_atomic_fetch_add_u64(counter, 1);
+	(void) pg_atomic_fetch_add_u64(cd_counter, 1);
 	if (dbuf != InvalidBuffer)
 		UnlockReleaseBuffer(dbuf);
 	UnlockReleaseBuffer(buf);

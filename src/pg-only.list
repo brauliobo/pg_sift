@@ -739,6 +739,8 @@ col/f2/col_delta/idx.c
 col/f2/col_delta/idx.h
 col/f2/col_delta/idx_exc.c
 col/f2/col_delta/reader.c
+col/f2/col_delta/remap_cache.c
+col/f2/col_delta/remap_cache.h
 col/f2/col_delta/srv.c
 col/f2/col_delta/validate.c
 col/f2/compact/adopt.c

@@ -543,6 +543,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	FullTransactionId safexid;
 	Buffer volatile buf0 = InvalidBuffer;
 	pg_atomic_uint64 **bump_ptrs = NULL;
+	pg_atomic_uint64 **cd_bump_ptrs = NULL;
 	SiftXlog   *x = palloc0(sizeof(SiftXlog));
 	SiftColMetaPageData committed = {0};
 	bool volatile matched = true;
@@ -624,8 +625,12 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	if (ch->ntail_bump > 0)
 	{
 		bump_ptrs = palloc(ch->ntail_bump * sizeof(pg_atomic_uint64 *));
+		cd_bump_ptrs = palloc(ch->ntail_bump * sizeof(pg_atomic_uint64 *));
 		for (int i = 0; i < ch->ntail_bump; i++)
+		{
 			bump_ptrs[i] = sift_part_append_counter(&rel->rd_locator, (uint32) ch->tail_bump_parts[i]);
+			cd_bump_ptrs[i] = sift_part_cd_append_counter(&rel->rd_locator, (uint32) ch->tail_bump_parts[i]);
+		}
 	}
 	if (publish->lock == NULL)
 	{
@@ -696,7 +701,10 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 				sift_owner_stats.locked_pages += pgBufferUsage.shared_blks_hit + pgBufferUsage.shared_blks_read - locked_start;
 			}
 			for (int i = 0; i < ch->ntail_bump; i++)
+			{
 				(void) pg_atomic_fetch_add_u64(bump_ptrs[i], 1);
+				(void) pg_atomic_fetch_add_u64(cd_bump_ptrs[i], 1);
+			}
 			created->n = 0;
 			created->pending = InvalidBlockNumber;
 			*version = new_version;
