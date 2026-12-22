@@ -224,8 +224,8 @@ sift_l0_dir_promote(const SiftL0PageIO *io, BlockNumber cold_tail, uint32 nshard
 		const SiftL0SlabPageData *sl;
 		BlockNumber prev;
 
-		if (steps >= SIFT_L0_HEAPREF_MAX_PAGES)
-			SIFT_DAMAGE_INDEX(NULL, errmsg("sift: the L0 chain through block %u exceeds %u pages", cold_tail, SIFT_L0_HEAPREF_MAX_PAGES));
+		if (steps >= SIFT_L0_HEAPREF_HARD_PAGES)
+			SIFT_DAMAGE_INDEX(NULL, errmsg("sift: the L0 chain through block %u exceeds %u pages", cold_tail, SIFT_L0_HEAPREF_HARD_PAGES));
 		sl = SIFT_L0_SL(io->read_lock(io->ctx, blk, SIFT_PT_L0_SLAB));
 		if (steps == 0)
 		{

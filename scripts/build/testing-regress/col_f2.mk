@@ -163,6 +163,7 @@ TESTING_REGRESS += col/f2/json_leaf_tail_batch
 TESTING_REGRESS += col/f2/jsonb_array_overflow
 TESTING_REGRESS += col/f2/jsonb_int_recheck
 TESTING_REGRESS += col/f2/key_order
+TESTING_REGRESS += col/f2/l0_href_oltp_no_inline_flush
 TESTING_REGRESS += col/f2/lazy_granule_buffer_amp
 TESTING_REGRESS += col/f2/limits
 TESTING_REGRESS += col/f2/limits_ios

@@ -122,12 +122,18 @@ sift_l0_href_first(const SiftL0PageIO *io, const SiftL0HeapRef *refs, uint32 n)
 	return blk;
 }
 
-/* The references the tail page takes: read under a share lock that is let go before any page is taken, as the lock of the tail is not held while the allocator is asked for pages */
+/* The references the tail page takes (0 when sealed): read under a share lock that is let go before any page is taken */
 static uint32
-tail_room(const SiftL0PageIO *io, BlockNumber tail)
+tail_room(const SiftL0PageIO *io, BlockNumber tail, bool *sealed, uint16 *chain_pages, uint32 *chain_rows)
 {
-	uint32		room = sift_l0_href_room(io->read_lock(io->ctx, tail, SIFT_PT_L0_SLAB));
+	const char *pg = io->read_lock(io->ctx, tail, SIFT_PT_L0_SLAB);
+	const SiftL0SlabPageData *sl = (const SiftL0SlabPageData *) SiftPageGetData(pg);
+	uint32		room;
 
+	*sealed = (sl->flags & SIFT_L0_SLAB_SEALED) != 0;
+	*chain_pages = sl->chain_pages;
+	*chain_rows = sl->chain_rows;
+	room = *sealed ? 0 : sift_l0_href_room(pg);
 	io->read_unlock(io->ctx, tail);
 	return room;
 }
@@ -146,27 +152,39 @@ sift_l0_href_chain_append(const SiftL0PageIO *io, BlockNumber tail, const SiftL0
 	{
 		BlockNumber last_blk = tail;
 		BlockNumber fresh[SIFT_L0_REC_PAGES];
-		char	   *last;
+		char	   *last = NULL;
 		uint32		take;
-		int			nfresh = record_new_pages(tail_room(io, tail), n),
+		bool		tail_sealed;
+		uint16		prev_pages;
+		uint32		prev_rows;
+		uint32		room = tail_room(io, tail, &tail_sealed, &prev_pages, &prev_rows);
+		int			nfresh = record_new_pages(room, n),
 					used = 0;
 
 		for (int i = 0; i < nfresh; i++)
 			fresh[i] = io->alloc(io->ctx);
 		io->record_begin(io->ctx);
-		last = io->record_page(io->ctx, tail, SIFT_PT_L0_SLAB, false);
-		take = Min(n, sift_l0_href_room(last));
-		if (take > 0)
-			sift_l0_href_add(last, refs, take);
-		refs += take;
-		n -= take;
+		if (!tail_sealed)
+		{
+			last = io->record_page(io->ctx, tail, SIFT_PT_L0_SLAB, false);
+			take = Min(n, sift_l0_href_room(last));
+			if (take > 0)
+				sift_l0_href_add(last, refs, take);
+			refs += take;
+			n -= take;
+		}
 		while (n > 0 && used < nfresh)
 		{
 			BlockNumber nb = fresh[used++];
 			char	   *np = io->record_page(io->ctx, nb, SIFT_PT_L0_SLAB, true);
 
-			sift_l0_href_seal(last);
-			sift_l0_href_format(np, last_blk, SL(last)->chain_pages + 1, SL(last)->chain_rows);
+			if (last != NULL)
+			{
+				sift_l0_href_seal(last);
+				prev_pages = SL(last)->chain_pages;
+				prev_rows = SL(last)->chain_rows;
+			}
+			sift_l0_href_format(np, last_blk, prev_pages + 1, prev_rows);
 			take = Min(n, (uint32) SIFT_L0_HEAPREF_CAP);
 			sift_l0_href_add(np, refs, take);
 			refs += take;
@@ -562,39 +580,76 @@ sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 /* ---- the writers of one partition, under its lock: no group commit, no shared memory (a backend that is alone writes here) ---- */
 
 /* The chain at tail takes n more references: it is a chain of references, not sealed, and the rows and pages stay within what a flush is asked at */
+/*
+ * Soft vs hard limits for a cold heapref chain: explicit sift.test_limits overrides below
+ * SIFT_L0_SLAB_FLUSH_ROWS are honored strictly; in normal operation, soft_rows (4096) triggers
+ * async maintenance and caps non-OLTP batches (>= SIFT_L0_MICRO_MIN), while small OLTP
+ * transactions (< SIFT_L0_MICRO_MIN) keep appending O(1) up to the hard back-pressure ceiling
+ * instead of flushing the entire slab synchronously inside PRE_COMMIT.
+ */
+static void
+href_eff_limits(uint32 *soft_rows, uint32 *hard_rows, uint32 *hard_pages)
+{
+	uint32		lim_rows = (uint32) sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS);
+
+	*soft_rows = lim_rows;
+	if (lim_rows < SIFT_L0_SLAB_FLUSH_ROWS)
+	{
+		*hard_rows = lim_rows;
+		*hard_pages = SIFT_L0_HEAPREF_MAX_PAGES;
+		return;
+	}
+	*hard_rows = SIFT_L0_HEAPREF_HARD_ROWS;
+	*hard_pages = SIFT_L0_HEAPREF_HARD_PAGES;
+}
+
+/* The chain at tail takes n more references: small OLTP appends (< SIFT_L0_MICRO_MIN) may extend up to the hard ceiling (opening a fresh page past a sealed tail); larger batches stop at the soft flush threshold */
 static bool
 chain_takes(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
 {
 	Buffer		buf;
 	const SiftL0SlabPageData *sl;
+	uint32		soft_rows,
+				hard_rows,
+				hard_pages,
+				row_lim,
+				page_lim;
+	bool		oltp = n < SIFT_L0_MICRO_MIN;
 	bool		ok;
 
 	if (sift_l0_slab_is_dir(rel, part_id, tail))
 		return false;
+	href_eff_limits(&soft_rows, &hard_rows, &hard_pages);
+	row_lim = oltp ? hard_rows : soft_rows;
+	page_lim = oltp ? hard_pages : SIFT_L0_HEAPREF_MAX_PAGES;
 	buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
 	sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
-	ok = (sl->flags & (SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_SEALED)) == SIFT_L0_SLAB_HEAPREF &&
-		sl->chain_rows < sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) && sl->chain_pages < SIFT_L0_HEAPREF_MAX_PAGES && sl->chain_rows + n <= SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP;
+	ok = (sl->flags & SIFT_L0_SLAB_HEAPREF) != 0 &&
+		((sl->flags & SIFT_L0_SLAB_SEALED) == 0 || (oltp && hard_rows > soft_rows)) &&
+		sl->chain_rows < row_lim && sl->chain_pages < page_lim && sl->chain_rows + n <= page_lim * SIFT_L0_HEAPREF_CAP;
 
 	sift_page_expect(rel, BufferGetPage(buf), tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
 	UnlockReleaseBuffer(buf);
 	return ok;
 }
 
-/* A chain that has reached a limit is sealed, as a chain of batches is: the next write finds it so and writes a part. The record is opened only for a tail that is full */
+/* A chain that has reached the hard ceiling is sealed so the next write flushes it; the soft threshold wakes async maintenance without stalling OLTP PRE_COMMIT */
 static bool
 seal_if_full(Relation rel, uint64 part_id, BlockNumber tail)
 {
 	Buffer		buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
 	const SiftL0SlabPageData *sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
-	uint32		flush_rows = (uint32) sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS);
+	uint32		soft_rows,
+				hard_rows,
+				hard_pages;
 	bool		full,
 				watchdog;
 	SiftXlog	x;
 
+	href_eff_limits(&soft_rows, &hard_rows, &hard_pages);
 	sift_page_expect(rel, BufferGetPage(buf), tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
-	full = sl->chain_rows >= flush_rows || sl->chain_pages >= SIFT_L0_HEAPREF_MAX_PAGES;
-	watchdog = full || sl->chain_rows >= flush_rows / 2 || sl->chain_pages >= SIFT_L0_HEAPREF_MAX_PAGES / 2 ||
+	full = sl->chain_rows >= hard_rows || sl->chain_pages >= hard_pages;
+	watchdog = full || sl->chain_rows >= soft_rows / 2 || sl->chain_pages >= SIFT_L0_HEAPREF_MAX_PAGES / 2 ||
 		(sl->flags & SIFT_L0_SLAB_SEALED) != 0;
 	UnlockReleaseBuffer(buf);
 	if (!full)
@@ -602,7 +657,7 @@ seal_if_full(Relation rel, uint64 part_id, BlockNumber tail)
 	buf = sift_blk_read(rel, tail, BUFFER_LOCK_EXCLUSIVE);
 	sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
 	sift_page_expect(rel, BufferGetPage(buf), tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
-	if (sl->chain_rows < flush_rows && sl->chain_pages < SIFT_L0_HEAPREF_MAX_PAGES)
+	if (sl->chain_rows < hard_rows && sl->chain_pages < hard_pages)
 	{
 		UnlockReleaseBuffer(buf);
 		return watchdog;
@@ -733,6 +788,7 @@ static bool
 href_place_room(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
 {
 	Buffer		buf;
+	const SiftL0SlabPageData *sl;
 	bool		room;
 
 	if (tail == InvalidBlockNumber)
@@ -740,7 +796,8 @@ href_place_room(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
 	if (!chain_takes(rel, part_id, tail, n))
 		return false;
 	buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
-	room = sift_l0_href_room(BufferGetPage(buf)) >= n;
+	sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
+	room = (sl->flags & SIFT_L0_SLAB_SEALED) == 0 && sift_l0_href_room(BufferGetPage(buf)) >= n;
 	UnlockReleaseBuffer(buf);
 	return room;
 }
