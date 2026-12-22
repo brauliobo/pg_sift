@@ -653,7 +653,11 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 		MemoryContextSwitchTo(prev);
 		ev = sift_transform_encode_inline(hx->draft, ng, &ev_len);
 		if (ev != NULL && ev_len > 0)
+		{
+			if ((hx->draft->flags & SIFT_XFORM_F_COL_LINEAGE) != 0)
+				sift_col_meta_upgrade_minor(hx->rel, SIFT_F2_FMT_2_4, SIFT_F25_COL_LINEAGE_DIGEST);
 			sift_part_add_section(secs, &nsec, SEC_TRANSFORM_EVENT, 0, ev, ev_len, false);
+		}
 	}
 	if (hx->draft == NULL || hx->fold != NULL)
 	{

@@ -646,9 +646,15 @@ proj_merge_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	if (!sift_compact_lineage_read_for_ledger(base->rel, part, previous, &lin))
 		return false;
 	if (!(lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) ||
-		(lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0 ||
 		lin.hdr.nsources == 0 || lin.hdr.out_nrows != desc->nrows)
 		return false;
+	if ((lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0)
+	{
+		const uint64 proj_bloom = proj_col_delta_bloom(opaque);
+
+		if (proj_bloom == 0 || lin.hdr.folded_att_bloom == 0 || (lin.hdr.folded_att_bloom & proj_bloom) != 0)
+			return false;
+	}
 	for (uint32 i = 0; i < lin.hdr.nsources; i++)
 	{
 		const SiftCompactLineageSrc *s = &lin.sources[i];

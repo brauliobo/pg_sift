@@ -27,7 +27,7 @@
 
 static const SiftDerivedRecord *
 split_lineage_clean_rec(const SiftCompactLineageView *lin, const SiftCompactLineageGran *gr,
-						uint32 g, const SiftDerivedLedger *previous)
+						uint32 g, const SiftDerivedLedger *previous, uint64 att_bloom)
 {
 	const SiftCompactLineageSrc *src;
 	const SiftDerivedRecord *rec;
@@ -35,16 +35,28 @@ split_lineage_clean_rec(const SiftCompactLineageView *lin, const SiftCompactLine
 	const uint32 bad_flags = SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV |
 		SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_CD |
 		SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_LOOKUP_STAMPS;
+	const bool	col_lin = (gr->flags & SIFT_CLNG_GRAN_COL_LINEAGE) != 0;
+	const bool	folded = (gr->flags & SIFT_CLNG_GRAN_FOLDED) != 0;
 
 	if ((gr->flags & SIFT_CLNG_GRAN_EXACT) == 0 ||
-		(gr->flags & (SIFT_CLNG_GRAN_DV_EXCISED | SIFT_CLNG_GRAN_FOLDED)) != 0 ||
+		(gr->flags & SIFT_CLNG_GRAN_DV_EXCISED) != 0 ||
 		gr->src_idx >= lin->hdr.nsources || gr->src_granule != g)
 		return NULL;
+	if (col_lin || folded)
+	{
+		if (att_bloom == 0 || lin->gran_att_bloom == NULL || (lin->gran_att_bloom[g] & att_bloom) != 0)
+			return NULL;
+	}
 	src = &lin->sources[gr->src_idx];
 	rec = sift_derived_granule_record(previous, src->src_gen, gr->src_granule);
 	if (rec == NULL || rec->link.derived_gen == 0 || (rec->link.flags & bad_flags) != 0)
 		return NULL;
-	if (rec->link.src_dv_gen != src->dv_gen || rec->link.src_ndead != src->ndead)
+	if (col_lin)
+	{
+		if (rec->link.src_dv_gen != 0 || rec->link.src_ndead != 0)
+			return NULL;
+	}
+	else if (rec->link.src_dv_gen != src->dv_gen || rec->link.src_ndead != src->ndead)
 		return NULL;
 	range = sift_derived_payload_range(rec);
 	if (range.len == 0 || !sift_derived_range_contains(range, g))
@@ -64,7 +76,7 @@ split_lineage_dv_dirty(const SiftDerivedPartPlan *pp, const SiftDv *cur_dv, uint
 
 static bool
 split_lineage_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_idx,
-				   const SiftDerivedLedger *previous, SiftPreaggSplitOut *out)
+				   const SiftDerivedLedger *previous, uint64 att_bloom, SiftPreaggSplitOut *out)
 {
 	const SiftPartDesc *desc = &pp->source.part;
 	SiftCompactLineageView lin;
@@ -99,7 +111,7 @@ split_lineage_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_id
 	{
 		const SiftCompactLineageGran *gr = &lin.grans[g];
 		const SiftDerivedRecord *rec = split_lineage_dv_dirty(pp, cur_dv, g)
-			? NULL : split_lineage_clean_rec(&lin, gr, g, previous);
+			? NULL : split_lineage_clean_rec(&lin, gr, g, previous, att_bloom);
 		uint32		span = 1;
 		bool		carried = false;
 
@@ -112,7 +124,7 @@ split_lineage_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_id
 			while (span < max_sub &&
 				   !split_lineage_dv_dirty(pp, cur_dv, g + span) &&
 				   lin.grans[g + span].src_idx == gr->src_idx &&
-				   split_lineage_clean_rec(&lin, &lin.grans[g + span], g + span, previous) == rec)
+				   split_lineage_clean_rec(&lin, &lin.grans[g + span], g + span, previous, att_bloom) == rec)
 				span++;
 			kept.link.src_gen = desc->part_gen;
 			kept.link.src_dv_gen = 0;
@@ -160,7 +172,7 @@ split_lineage_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_id
 
 void
 sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_idx,
-							  const SiftDerivedLedger *previous, SiftPreaggSplitOut *out)
+							  const SiftDerivedLedger *previous, uint64 att_bloom, SiftPreaggSplitOut *out)
 {
 	const SiftPartDesc *desc = &pp->source.part;
 	const bool	has_dv = desc->dv_blk != InvalidBlockNumber;
@@ -173,7 +185,7 @@ sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, 
 	sift_derived_range_iter_init(&it, previous, desc->part_gen);
 	if (previous == NULL || pp->dirty_bits == NULL || !sift_derived_range_iter_next(&it))
 	{
-		if (split_lineage_part(base_rel, pp, part_idx, previous, out))
+		if (split_lineage_part(base_rel, pp, part_idx, previous, att_bloom, out))
 			return;
 		PUSH_SPLIT(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange,
 				   ((SiftPreaggDirtyRange) {part_idx, 0, desc->ngranules, -1}));

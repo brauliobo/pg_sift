@@ -79,8 +79,11 @@ parse_event_bytes(Relation rel, uint64 gen, void *raw, uint64 len, SiftTransform
 	if (len < sizeof(SiftTransformEvent))
 		SIFT_SEG_CORRUPT(rel, gen, "The transformation event section is truncated.");
 	memcpy(&out->hdr, p, sizeof(out->hdr));
-	if (out->hdr.magic != SIFT_TRANSFORM_EVENT_MAGIC || out->hdr.version != SIFT_TRANSFORM_VERSION)
+	if (out->hdr.magic != SIFT_TRANSFORM_EVENT_MAGIC ||
+		(out->hdr.version != SIFT_TRANSFORM_VERSION && out->hdr.version != SIFT_TRANSFORM_VERSION_V2))
 		SIFT_SEG_CORRUPT(rel, gen, "The transformation event header is invalid.");
+	if (out->hdr.version == SIFT_TRANSFORM_VERSION && out->hdr.ncol_digests != 0)
+		SIFT_SEG_CORRUPT(rel, gen, "The transformation event header has invalid v1 digest count.");
 	if (out->hdr.bytes != len)
 		SIFT_SEG_CORRUPT(rel, gen, "The transformation event byte length does not match.");
 	crc = sift_crc32c(p + offsetof(SiftTransformEvent, seq), len - offsetof(SiftTransformEvent, seq));
@@ -94,7 +97,10 @@ parse_event_bytes(Relation rel, uint64 gen, void *raw, uint64 len, SiftTransform
 		(uint64) out->hdr.ndicts * sizeof(SiftTransformDict),
 		(uint64) out->hdr.ncodes * sizeof(uint32)
 	};
-	need = sizeof(SiftTransformEvent) + sz[0] + sz[1] + sz[2] + sz[3] + sz[4] + sz[5];
+	const uint64 base_need = sizeof(SiftTransformEvent) + sz[0] + sz[1] + sz[2] + sz[3] + sz[4] + sz[5];
+	const uint64 col_off_bytes = out->hdr.ncol_digests > 0 ? TYPEALIGN(8, base_need) : base_need;
+
+	need = col_off_bytes + (uint64) out->hdr.ncol_digests * sizeof(SiftTransformColDigest);
 	if (need != len)
 		SIFT_SEG_CORRUPT(rel, gen, "The transformation event payload size does not match counts.");
 	p += sizeof(SiftTransformEvent);
@@ -104,9 +110,30 @@ parse_event_bytes(Relation rel, uint64 gen, void *raw, uint64 len, SiftTransform
 	out->states = sz[3] ? (const SiftTransformState *) p : NULL; p += sz[3];
 	out->dicts = sz[4] ? (const SiftTransformDict *) p : NULL; p += sz[4];
 	out->codes = sz[5] ? (const uint32 *) p : NULL;
+	out->ncol_digests = out->hdr.ncol_digests;
+	out->col_digests = out->hdr.ncol_digests > 0
+		? (const SiftTransformColDigest *) ((const char *) raw + col_off_bytes)
+		: NULL;
 	for (uint32 i = 0; i < out->hdr.ndicts; i++)
 		if ((uint64) out->dicts[i].code_off + out->dicts[i].ncodes > out->hdr.ncodes)
 			SIFT_SEG_CORRUPT(rel, gen, "The transformation event dictionary remap is out of range.");
+	if (out->hdr.version >= SIFT_TRANSFORM_VERSION_V2)
+	{
+		for (uint32 i = 0; i < out->hdr.nstates; i++)
+		{
+			const SiftTransformState *st = &out->states[i];
+
+			if (st->flags & (SIFT_XFORM_STATE_GRAN_FOLD | SIFT_XFORM_STATE_COL_LINEAGE))
+			{
+				uint32		coff = 0,
+							ccnt = 0;
+
+				sift_xform_state_unpack_cols(st->delta_hash_hi, &coff, &ccnt);
+				if (st->src_idx >= out->hdr.nsrc || (uint64) coff + ccnt > out->ncol_digests)
+					SIFT_SEG_CORRUPT(rel, gen, "The transformation event column digest slice is out of range.");
+			}
+		}
+	}
 	out->backing = raw;
 	return true;
 }
@@ -149,6 +176,39 @@ event_section(Relation rel, const SiftPart *part, uint16 tag, const char *name, 
 	return sift_part_read_section_kept(rel, part, sec, 0, *len, cx);
 }
 
+/* Single-slot cache for immutable SEC_TRANSFORM_EVENT bytes to avoid double reads across dirty_plan + merge_part */
+#define SIFT_XFORM_EV_CACHE_MAX (64 * 1024)
+static struct
+{
+	RelFileLocator rlocator;
+	uint64		gen;
+	BlockNumber header_blk;
+	uint64		len;
+	char		data[SIFT_XFORM_EV_CACHE_MAX];
+} xform_ev_cache;
+
+static void *
+xform_ev_cache_get(Relation rel, uint64 gen, BlockNumber header_blk, uint64 *len_out)
+{
+	if (xform_ev_cache.len == 0 || xform_ev_cache.gen != gen || xform_ev_cache.header_blk != header_blk ||
+		!RelFileLocatorEquals(xform_ev_cache.rlocator, rel->rd_locator))
+		return NULL;
+	*len_out = xform_ev_cache.len;
+	return memcpy(palloc((Size) xform_ev_cache.len), xform_ev_cache.data, (Size) xform_ev_cache.len);
+}
+
+static void
+xform_ev_cache_put(Relation rel, uint64 gen, BlockNumber header_blk, const void *raw, uint64 len)
+{
+	if (raw == NULL || len == 0 || len > SIFT_XFORM_EV_CACHE_MAX)
+		return;
+	xform_ev_cache.rlocator = rel->rd_locator;
+	xform_ev_cache.gen = gen;
+	xform_ev_cache.header_blk = header_blk;
+	xform_ev_cache.len = len;
+	memcpy(xform_ev_cache.data, raw, (Size) len);
+}
+
 /* The view holds only the sections it parses: the part is opened in a context of its own, so a walk of the log keeps no part per event */
 bool
 sift_transform_read_event(Relation rel, const SiftTransformDirEntry *e, bool load_corrs,
@@ -163,11 +223,17 @@ sift_transform_read_event(Relation rel, const SiftTransformDirEntry *e, bool loa
 	memset(out, 0, sizeof(*out));
 	if (e == NULL || !BlockNumberIsValid(e->header_blk))
 		return false;
+	if (!load_corrs && (raw = xform_ev_cache_get(rel, e->event_gen, e->header_blk, &len)) != NULL)
+	{
+		parse_event_bytes(rel, e->event_gen, raw, len, out);
+		return true;
+	}
 	part_cx = sift_mem_allocset_create(view_cx, "sift transform event part");
 	MemoryContextSwitchTo(part_cx);
 	part = sift_part_open(rel, e->header_blk, e->event_gen, 0);
 	raw = event_section(rel, part, SEC_TRANSFORM_EVENT, "SEC_TRANSFORM_EVENT", view_cx, &len);
 	parse_event_bytes(rel, e->event_gen, raw, len, out);
+	xform_ev_cache_put(rel, e->event_gen, e->header_blk, raw, len);
 	if (load_corrs && out->hdr.ncorrections > 0)
 	{
 		raw = event_section(rel, part, SEC_TRANSFORM_CORRECTIONS, "SEC_TRANSFORM_CORRECTIONS", view_cx, &len);
@@ -175,6 +241,23 @@ sift_transform_read_event(Relation rel, const SiftTransformDirEntry *e, bool loa
 	}
 	MemoryContextSwitchTo(view_cx);
 	MemoryContextDelete(part_cx);
+	return true;
+}
+
+bool
+sift_transform_read_cached_part_event(Relation rel, uint64 part_gen, BlockNumber header_blk,
+									  SiftTransformEventView *out)
+{
+	uint64		len = 0;
+	void	   *raw;
+
+	memset(out, 0, sizeof(*out));
+	if (!BlockNumberIsValid(header_blk))
+		return false;
+	raw = xform_ev_cache_get(rel, part_gen, header_blk, &len);
+	if (raw == NULL)
+		return false;
+	parse_event_bytes(rel, part_gen, raw, len, out);
 	return true;
 }
 
@@ -187,9 +270,14 @@ sift_transform_read_part_event(Relation rel, const SiftPart *part, SiftTransform
 	memset(out, 0, sizeof(*out));
 	if (part == NULL || sift_part_section(part, SEC_TRANSFORM_EVENT) == NULL)
 		return false;
-	raw = sift_part_read_section(rel, part, SEC_TRANSFORM_EVENT, &len);
+	raw = xform_ev_cache_get(rel, part->hdr.part_gen, part->header_blk, &len);
 	if (raw == NULL)
-		return false;
+	{
+		raw = sift_part_read_section(rel, part, SEC_TRANSFORM_EVENT, &len);
+		if (raw == NULL)
+			return false;
+		xform_ev_cache_put(rel, part->hdr.part_gen, part->header_blk, raw, len);
+	}
 	parse_event_bytes(rel, part->hdr.part_gen, raw, len, out);
 	return true;
 }
@@ -249,9 +337,10 @@ encode_event_bytes(const SiftTransformDraft *d, uint64 seq, uint64 manifest_befo
 				   uint64 manifest_after, uint64 *len_out)
 {
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, encode_event_bytes_visits, count));
+	const bool	use_v2 = (d->flags & SIFT_XFORM_F_COL_LINEAGE) != 0 || d->ncol_digests > 0;
 	SiftTransformEvent hdr = {
 		.magic = SIFT_TRANSFORM_EVENT_MAGIC,
-		.version = SIFT_TRANSFORM_VERSION,
+		.version = use_v2 ? SIFT_TRANSFORM_VERSION_V2 : SIFT_TRANSFORM_VERSION,
 		.flags = d->flags,
 		.seq = seq,
 		.manifest_before = manifest_before,
@@ -263,7 +352,8 @@ encode_event_bytes(const SiftTransformDraft *d, uint64 seq, uint64 manifest_befo
 		.nstates = d->nstates,
 		.ndicts = d->ndicts,
 		.ncodes = d->ncodes,
-		.ncorrections = d->ncorrections
+		.ncorrections = d->ncorrections,
+		.ncol_digests = use_v2 ? d->ncol_digests : 0
 	};
 	SiftPartBuf ev_buf = {0};
 	const struct { const void *p; uint64 sz; } chunks[] = {
@@ -279,6 +369,18 @@ encode_event_bytes(const SiftTransformDraft *d, uint64 seq, uint64 manifest_befo
 	for (int i = 0; i < (int) lengthof(chunks); i++)
 		if (chunks[i].sz > 0)
 			sift_part_buf_append(&ev_buf, chunks[i].p, chunks[i].sz);
+	if (use_v2 && d->ncol_digests > 0 && d->col_digests != NULL)
+	{
+		uint64		pad = TYPEALIGN(8, ev_buf.len) - ev_buf.len;
+
+		if (pad > 0)
+		{
+			static const uint8 zeros[8] = {0};
+
+			sift_part_buf_append(&ev_buf, zeros, pad);
+		}
+		sift_part_buf_append(&ev_buf, d->col_digests, (uint64) d->ncol_digests * sizeof(*d->col_digests));
+	}
 	hdr.bytes = (uint32) ev_buf.len;
 	hdr.crc32c = sift_crc32c(ev_buf.data + offsetof(SiftTransformEvent, seq),
 							 ev_buf.len - offsetof(SiftTransformEvent, seq));
@@ -734,7 +836,17 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 		if (nnew_out > 1)
 			qsort(new_out, nnew_out, sizeof(*new_out), out_entry_cmp);
 
+		bool		any_col_lineage = false;
+
+		for (int i = 0; i < ndrafts; i++)
+			if ((drafts[i].flags & SIFT_XFORM_F_COL_LINEAGE) != 0 || drafts[i].ncol_digests > 0)
+			{
+				any_col_lineage = true;
+				break;
+			}
 		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_TRANSFORM_LOG);
+		if (any_col_lineage)
+			sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_4, SIFT_F25_COL_LINEAGE_DIGEST);
 		prep.ref = sift_transform_write_root_part_merged(rel, next_seq, retired_seq,
 										  prev_dir, prev_ndir, new_dir, (uint32) ndrafts,
 										  prev_out, prev_nout, new_out, nnew_out,

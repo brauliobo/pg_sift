@@ -87,7 +87,8 @@ ledger_part_bytes(const SiftDerivedLedger *ledger, uint64 src_gen)
 }
 
 static bool
-check_part_lineage(Relation base_rel, const SiftDerivedSourcePart *s, const SiftDerivedLedger *previous, bool by_granule)
+check_part_lineage(Relation base_rel, const SiftDerivedSourcePart *s, const SiftDerivedLedger *previous,
+				   bool by_granule, uint64 att_bloom)
 {
 	MemoryContext old;
 	MemoryContext tmp;
@@ -100,9 +101,7 @@ check_part_lineage(Relation base_rel, const SiftDerivedSourcePart *s, const Sift
 	old = CurrentMemoryContext;
 	tmp = sift_mem_allocset_create(old, "sift derived plan lineage");
 	MemoryContextSwitchTo(tmp);
-	has = sift_compact_lineage_read_for_ledger(base_rel,
-											   sift_part_open_desc(base_rel, &s->part, s->part_id),
-											   previous, &lin);
+	has = sift_compact_lineage_read_desc(base_rel, &s->part, s->part_id, previous, &lin);
 	if (has)
 	{
 		if (lin.hdr.out_nrows != s->part.nrows)
@@ -123,6 +122,19 @@ check_part_lineage(Relation base_rel, const SiftDerivedSourcePart *s, const Sift
 					any_present = true;
 			}
 			has = has && any_present;
+		}
+		else if (lin.grans != NULL && lin.gran_att_bloom != NULL && att_bloom != 0 &&
+				 lin.hdr.ngranules == s->part.ngranules && s->part.ngranules > 0)
+		{
+			const uint32 si = lin.grans[0].src_idx;
+			const SiftDerivedRecord *sr = si < lin.hdr.nsources ? sift_derived_record(previous, lin.sources[si].src_gen) : NULL;
+
+			has = sr != NULL && (sr->link.flags & SIFT_DERIVED_UNSETTLED_DV) == 0;
+			for (uint32 g = 0; g < s->part.ngranules && has; g++)
+				if (!(lin.grans[g].flags & SIFT_CLNG_GRAN_EXACT) ||
+					lin.grans[g].src_idx != si || lin.grans[g].src_granule != g ||
+					(lin.gran_att_bloom[g] & att_bloom) != 0)
+					has = false;
 		}
 		else
 			for (uint32 k = 0; k < lin.hdr.nsources && has; k++)
@@ -624,7 +636,8 @@ plan_one_part(Relation heap, Relation index, const SiftDerivedBase *base, const 
 			pfree(dirty_bits);
 		return;
 	}
-	if (ops->merge_part != NULL && old == NULL && check_part_lineage(base->rel, source, previous, by_granule))
+	if (ops->merge_part != NULL && old == NULL &&
+		check_part_lineage(base->rel, source, previous, by_granule, preagg != NULL ? preagg->att_bloom : 0))
 	{
 		pp->has_lineage = true;
 		pp->rebuild_reasons |= SIFT_DREBUILD_LINEAGE;

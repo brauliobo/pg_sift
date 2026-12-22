@@ -174,6 +174,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	if (busy) defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
 	else if (sift_maint_step_cap_yield()) busy = true;
 	const bool	par_ok = !busy && ops->parallel && (ops->allow_parallel == NULL || ops->allow_parallel(spec));
+
+	if (previous != NULL && previous->n > 0 && !(dplan.dirty_parts > 0 && dplan.rebuild_reasons == SIFT_DREBUILD_LINEAGE && n == previous->n)) sift_fsm_reclaim_maintenance(index);
 	if (par_ok && parallel_n > 0 &&
 		(info != NULL || (sift_maint_stage(phase, 0, (uint64) n), true)) &&
 		sift_derived_parallel_build(heap, index, base, info, parts, parallel_n, spec, build))
@@ -203,8 +205,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	{
 		const bool	by_granule = build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
 
-		if (info == NULL && dplan.dirty_parts > 0)
-			sift_maint_stage(phase, 0, dplan.dirty_parts);
+		if (info == NULL && dplan.dirty_parts > 0) sift_maint_stage(phase, 0, dplan.dirty_parts);
 		build->ledger.output = palloc0_object(SiftDerivedOutput);
 		build->ledger.output->records = sift_spool_budget(build->budget / 8);
 		build->checked_missing_prev = true;
@@ -446,6 +447,7 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 	return n == prev_gens;
 }
 
+static bool last_refresh_payload_unchanged = false;
 bool
 sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step)
 {
@@ -606,10 +608,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			}
 			else
 			{
-				if (previous.n > 0)
-					sift_fsm_reclaim_maintenance(index);
-				if (plan != NULL && ops->build == NULL)
-					parts = build_parts(heap, index, base, old, plan, build, info, cap, building);
+				if (previous.n > 0 && (plan == NULL || ops->build != NULL)) sift_fsm_reclaim_maintenance(index);
+				if (plan != NULL && ops->build == NULL) parts = build_parts(heap, index, base, old, plan, build, info, cap, building);
 			}
 
 			if (parts == SIFT_MSTEP_DONE && (plan != NULL || scope_snapshot) && ops->build != NULL)
@@ -738,6 +738,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		sift_maint_rel_obs_note_run(MyDatabaseId, RelationGetRelid(index), build->written_bytes,
 			(uint64) Max(0, (GetCurrentTimestamp() - refresh_start) / 1000), build->reused_batches, build->rebuilt_batches,
 			!sift_maint_step_active() ? SIFT_DTRIG_MANUAL : build->trigger != SIFT_DTRIG_NONE ? build->trigger : SIFT_DTRIG_BASE_L0);
+	last_refresh_payload_unchanged = changed && build->written_bytes == 0 && build->rebuilt_batches == 0 && previous.n > 0 && build->ledger.n == previous.n && build->ledger.header.total_derived_bytes == previous.header.total_derived_bytes;
 	return changed;
 }
 
@@ -909,10 +910,10 @@ derived_step(Oid indexoid, MaintainResult *res)
 		changed = sift_derived_refresh(heap, index, &base, true, NULL, &step);
 		sift_progress_end_more(began, step == SIFT_MSTEP_MORE);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
-		const bool fresh_tail = res != NULL && !is_preagg && changed && step == SIFT_MSTEP_DONE &&
-			pre.clean && !pre.bloated && sift_derived_fresh_tail(index, blocks_before, &meta_after);
+		const bool carry_tail = res != NULL && is_preagg && changed && last_refresh_payload_unchanged && step == SIFT_MSTEP_DONE && pre.clean && !pre.bloated && !pre.quarantined_bloat && RelationGetNumberOfBlocks(index) <= blocks_before;
+		const bool fresh_tail = carry_tail || (res != NULL && !is_preagg && changed && step == SIFT_MSTEP_DONE && pre.clean && !pre.bloated && sift_derived_fresh_tail(index, blocks_before, &meta_after));
 
-		have_meta_after = fresh_tail;
+		have_meta_after = fresh_tail && !carry_tail;
 		if (changed && !spent && !fresh_tail && sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
 		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
 			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);

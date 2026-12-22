@@ -19,6 +19,7 @@
 #define SIFT_TRANSFORM_EVENT_MAGIC	UINT32_C(0x54524D45)	/* "TRME" */
 #define SIFT_TRANSFORM_CORR_MAGIC	UINT32_C(0x54524D43)	/* "TRMC" */
 #define SIFT_TRANSFORM_VERSION		1
+#define SIFT_TRANSFORM_VERSION_V2	2
 #define SIFT_TRANSFORM_DICT_CAP		(UINT64_C(2) << 20)
 
 /* Event flags (dr2.md section 3) */
@@ -31,6 +32,7 @@
 #define SIFT_XFORM_F_COMPLETE_CORR		(UINT16_C(1) << 6)
 #define SIFT_XFORM_F_ABORTED_REMOVED	(UINT16_C(1) << 7)
 #define SIFT_XFORM_F_PARTIAL_RUNS		(UINT16_C(1) << 8)
+#define SIFT_XFORM_F_COL_LINEAGE		(UINT16_C(1) << 9)	/* v2: per-granule attnum_bloom + per-column content digests */
 
 /* Per-part flags */
 #define SIFT_XFORM_PART_FOLDED			(UINT32_C(1) << 0)
@@ -42,6 +44,7 @@
 #define SIFT_XFORM_RUN_EXACT			(UINT32_C(1) << 0)
 #define SIFT_XFORM_RUN_DV_EXCISED		(UINT32_C(1) << 1)
 #define SIFT_XFORM_RUN_DELTA_FOLDED		(UINT32_C(1) << 2)
+#define SIFT_XFORM_RUN_COL_LINEAGE		(UINT32_C(1) << 3)	/* rewritten granule matched 1:1 to source via per-column content digests */
 
 /* Per-dict flags (explicitly distinguish identity, remapped, and unavailable) */
 #define SIFT_XFORM_DICT_IDENTITY		(UINT16_C(1) << 0)
@@ -50,7 +53,9 @@
 
 /* Per-state flags */
 #define SIFT_XFORM_STATE_PART_FOLD		(UINT32_C(1) << 0)
+#define SIFT_XFORM_STATE_GRAN_FOLD		(UINT32_C(1) << 1)	/* v2: per-granule folded attnum_bloom (delta_hash_lo) + col_digests slice (delta_hash_hi) */
 #define SIFT_XFORM_STATE_OVERFLOW		(UINT32_C(1) << 2)
+#define SIFT_XFORM_STATE_COL_LINEAGE	(UINT32_C(1) << 3)	/* v2: rewritten granule attnum_bloom (delta_hash_lo) + per-column content digests (delta_hash_hi) */
 
 /* Correction kinds */
 #define SIFT_XFORM_CORR_SIGNED			1
@@ -96,7 +101,7 @@ typedef struct SiftTransformEvent
 	uint32		ndicts;
 	uint32		ncodes;
 	uint32		ncorrections;
-	uint32		reserved;
+	uint32		ncol_digests;	/* v1: 0; v2: trailing SiftTransformColDigest count (8-byte aligned after codes[]) */
 } SiftTransformEvent;
 
 StaticAssertDecl(sizeof(SiftTransformEvent) == 80, "SiftTransformEvent must be 80 bytes");
@@ -152,6 +157,30 @@ typedef struct SiftTransformState
 } SiftTransformState;
 
 StaticAssertDecl(sizeof(SiftTransformState) == 48, "SiftTransformState must be 48 bytes");
+
+/* Per-column 128-bit content or folded-delta digest stored in SEC_TRANSFORM_EVENT v2 tail */
+typedef struct SiftTransformColDigest
+{
+	int16		attnum;
+	uint16		reserved[3];
+	uint64		hash_lo;
+	uint64		hash_hi;
+} SiftTransformColDigest;
+
+StaticAssertDecl(sizeof(SiftTransformColDigest) == 24, "SiftTransformColDigest must be 24 bytes");
+
+static inline uint64
+sift_xform_state_pack_cols(uint32 col_off, uint32 col_count)
+{
+	return ((uint64) col_count << 32) | (uint64) col_off;
+}
+
+static inline void
+sift_xform_state_unpack_cols(uint64 packed, uint32 *col_off, uint32 *col_count)
+{
+	*col_off = (uint32) (packed & UINT32_MAX);
+	*col_count = (uint32) (packed >> 32);
+}
 
 typedef struct SiftTransformCorrection
 {
@@ -242,6 +271,8 @@ typedef struct SiftTransformEventView
 	const SiftTransformState *states;
 	const SiftTransformDict *dicts;
 	const uint32 *codes;
+	const SiftTransformColDigest *col_digests;
+	uint32		ncol_digests;
 	void	   *backing;
 	const SiftTransformCorrection *corrs;
 	const uint8 *corr_payload;
@@ -273,6 +304,7 @@ typedef struct SiftTransformDraft
 	uint32		nstates;
 	uint32		ndicts;
 	uint32		ncodes;
+	uint32		ncol_digests;
 	uint32		ncorrections;
 	uint32		nfolded_del;
 	uint32		nfolded_upd;
@@ -283,6 +315,7 @@ typedef struct SiftTransformDraft
 	SiftTransformState *states;
 	SiftTransformDict *dicts;
 	uint32	   *codes;
+	SiftTransformColDigest *col_digests;
 	SiftTransformCorrection *corrs;
 	uint8	   *corr_payload;
 	uint32		corr_payload_bytes;
@@ -314,6 +347,8 @@ extern void sift_transform_preagg_caps(Relation rel, bool *need_str_dicts, bool 
 extern bool sift_transform_inline_ok(Relation rel, bool need_bridge, const char *inputs, Size stride, int nold);
 extern void *sift_transform_encode_inline(SiftTransformDraft *d, uint32 ngranules, uint64 *len_out);
 extern bool sift_transform_read_part_event(Relation rel, const SiftPart *part, SiftTransformEventView *out);
+extern bool sift_transform_read_cached_part_event(Relation rel, uint64 part_gen, BlockNumber header_blk,
+												  SiftTransformEventView *out);
 extern int	sift_transform_collect_inline_inputs(Relation rel, const char *inputs, Size stride, int nold, SiftTransformDraft **out_drafts);
 struct SiftColMetaPageData;
 extern bool sift_transform_find_lineage_ref(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out);
@@ -396,6 +431,9 @@ extern uint64 sift_transform_max_seq_at_version(Relation rel, uint64 max_manifes
 extern bool sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
 										  const struct SiftDerivedLedger *previous,
 										  struct SiftCompactLineageView *out);
+extern bool sift_transform_resolve_preagg_desc(Relation base_rel, const SiftPartDesc *desc,
+											   const struct SiftDerivedLedger *previous,
+											   struct SiftCompactLineageView *out);
 extern bool sift_transform_read_preagg_corrs(Relation base_rel, const SiftPart *part,
 											 const struct SiftDerivedLedger *previous,
 											 SiftTransformPreaggCorrs *out);

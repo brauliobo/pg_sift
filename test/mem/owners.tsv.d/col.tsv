@@ -2031,12 +2031,20 @@ col/f2/compact/plan_due.c	loop*2	sift_compact_group_l0
 col/f2/compact/ranges.c	allocate*2	sift_compact_ranges_begin
 col/f2/compact/tiered.c	allocate loop*4	sift_compact_pick_tiered
 col/f2/compact/tiered.c	loop	sift_compact_l0_crowded sift_compact_l0_pressure
+col/f2/compact/col_digest.c	allocate	sift_col_digest_rowbuf
+col/f2/compact/col_digest.c	allocate loop	sift_col_digest_cols sift_xform_init_gran_blooms
+col/f2/compact/col_digest.c	allocate loop*3	sift_xform_build_folded_gs
+col/f2/compact/col_digest.c	allocate loop*4	sift_hybrid_match_col_lineage
+col/f2/compact/col_digest.c	loop	sift_xform_event_gran_bloom
+col/f2/compact/col_digest.c	loop*4	digest_one_col
 col/f2/compact/transform_draft.c	allocate*2 loop*2	capture_draft_core
+col/f2/compact/transform_log.c	allocate	xform_ev_cache_get
 col/f2/compact/transform_log_gc.c	allocate*2 loop	sift_transform_move_event
 col/f2/compact/transform_resolve.c	allocate	xform_bfs_init
 col/f2/compact/transform_resolve.c	allocate loop*2	resolve_event_gmap
 col/f2/compact/transform_resolve.c	allocate*5 loop*4	sift_transform_read_preagg_corrs
 col/f2/compact/transform_resolve.c	loop	collect_part_event_gens xform_bfs_pop_event
+col/f2/compact/transform_resolve.c	loop*2	resolve_preagg_core
 col/f2/compact/wide.c	allocate loop	sift_compact_drop_cols_wide
 col/f2/connect.c	callback	sift_f2_connect_alter
 col/f2/connect.c	loop	each_parent needs_journal
@@ -2497,7 +2505,7 @@ col/f2/derived/dirty_plan.c	allocate*2 loop	plan_one_part
 col/f2/derived/dirty_plan.c	allocate*2 loop*6	sift_derived_dirty_plan_build
 col/f2/derived/dirty_plan.c	allocate*3 loop*4	diff_preagg_dv_bits
 col/f2/derived/dirty_plan.c	loop	dicts_need_dpart ledger_part_bytes mark_range part_has_batch_cd sift_derived_range_count_dirty sift_derived_range_has_dirty sift_derived_records_unsettled_carry_ok
-col/f2/derived/dirty_plan.c	loop*2	check_part_lineage
+col/f2/derived/dirty_plan.c	loop*3	check_part_lineage
 col/f2/derived/dirty_plan_split.c	allocate loop*4	split_lineage_part
 col/f2/derived/dirty_plan_split.c	loop*3	sift_derived_split_bisect
 col/f2/derived/dirty_plan_split.c	loop*4	sift_derived_split_dirty_part
@@ -2515,7 +2523,7 @@ col/f2/derived/ledger.c	allocate	sift_derived_track_payload_gen
 col/f2/derived/ledger.c	allocate write	sift_derived_ledger_write_below
 col/f2/derived/ledger.c	allocate*2 loop	append_record
 col/f2/derived/ledger.c	callback loop	read_page
-col/f2/derived/ledger.c	loop	fill_page ledger_has_flag sift_derived_granule_record sift_derived_ledger_write_cost
+col/f2/derived/ledger.c	loop	fill_page ledger_has_flag ledger_payloads_identical sift_derived_granule_record sift_derived_ledger_write_cost
 col/f2/derived/ledger.c	read	sift_derived_ledger_first
 col/f2/derived/ledger_dir.c		fill_node
 col/f2/derived/ledger_dir.c	allocate loop*5	sift_derived_dir_touched_pages
@@ -3034,6 +3042,7 @@ col/f2/preagg/merge_index.c	callback	remap_code
 col/f2/preagg/merge_index.c	loop*3	fallback_corr_run
 col/f2/preagg/merge_lookup.c	allocate loop*4	sift_merge_lineage_gmap
 col/f2/preagg/merge_lookup.c	loop*2	has_dict_distinct
+col/f2/preagg/merge_runs.c	allocate*2 loop*4	sift_merge_try_col_lineage_carry
 col/f2/preagg/merge_runs.c	allocate*2 loop*7	sift_merge_build_gran_runs
 col/f2/preagg/merge_runs.c	loop	merge_dirty_span sift_merge_emit_carried_run sift_merge_sources_sliced
 col/f2/preagg/merge_subtract.c	allocate*9 loop*10	sift_preagg_dv_subtract_section

@@ -15,6 +15,7 @@
 #include "col/f2/compact/transform_log.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/meta.h"
+#include "col/f2/part/granule_state.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/scope/lineage.h"
 #include "col/f2/store/store.h"
@@ -103,7 +104,7 @@ coalesce_granule_runs(const struct SiftHybridOutGran *grans, uint32 ng, const Si
 
 	for (uint32 g = 0; g < ng;)
 	{
-		if (pass_only && !grans[g].is_pass)
+		if (pass_only && !grans[g].is_pass && !grans[g].has_col_lineage)
 		{
 			g++;
 			continue;
@@ -113,21 +114,25 @@ coalesce_granule_runs(const struct SiftHybridOutGran *grans, uint32 ng, const Si
 		uint32		rflags = SIFT_XFORM_RUN_EXACT;
 		uint32		cnt = 1;
 
+		if (grans[g].has_col_lineage)
+			rflags |= SIFT_XFORM_RUN_COL_LINEAGE;
 		if (!grans[g].is_pass)
 		{
-			if (srcs[si].ndead > 0)
+			if (srcs[si].ndead > 0 && !grans[g].has_col_lineage)
 				rflags |= SIFT_XFORM_RUN_DV_EXCISED;
 			if (srcs[si].flags & SIFT_XFORM_PART_FOLDED)
 				rflags |= SIFT_XFORM_RUN_DELTA_FOLDED;
 		}
-		while (g + cnt < ng && (!pass_only || grans[g + cnt].is_pass) &&
+		while (g + cnt < ng && (!pass_only || grans[g + cnt].is_pass || grans[g + cnt].has_col_lineage) &&
 			   grans[g + cnt].src_part == si && grans[g + cnt].src_g == sg + cnt)
 		{
 			uint32		nf = SIFT_XFORM_RUN_EXACT;
 
+			if (grans[g + cnt].has_col_lineage)
+				nf |= SIFT_XFORM_RUN_COL_LINEAGE;
 			if (!grans[g + cnt].is_pass)
 			{
-				if (srcs[si].ndead > 0)
+				if (srcs[si].ndead > 0 && !grans[g + cnt].has_col_lineage)
 					nf |= SIFT_XFORM_RUN_DV_EXCISED;
 				if (srcs[si].flags & SIFT_XFORM_PART_FOLDED)
 					nf |= SIFT_XFORM_RUN_DELTA_FOLDED;
@@ -151,22 +156,105 @@ coalesce_granule_runs(const struct SiftHybridOutGran *grans, uint32 ng, const Si
 
 static void
 finalize_draft_fold_state(SiftTransformDraft *d, Relation rel, void *fold,
+						  const SiftPartDesc *const *descs, const uint32 *src_ngranules,
+						  const SiftHybridCtx *hx, int ngens, int ncols,
+						  const SiftHybridOutGran *grans, uint32 ng,
 						  const SiftPartBuf *dict_buf, const SiftPartBuf *code_buf, bool any_fold)
 {
+	SiftPartBuf state_buf = {0};
+	SiftPartBuf col_buf = {0};
+	const bool	allow_v2 = sift_col_lineage_write_allowed(rel);
+
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, finalize_draft_fold_state_visits, count));
 	if (any_fold)
 	{
 		uint64		cut = 0;
 		uint64		bloom = sift_transform_folded_bloom_cut(rel, fold, &cut);
-
-		d->flags |= SIFT_XFORM_F_DELTA_FOLDED;
-		d->states = palloc0_array(SiftTransformState, 1);
-		d->nstates = 1;
-		d->states[0] = (SiftTransformState) {
+		SiftTransformState pst = {
 			.src_idx = 0, .granule = UINT32_MAX, .delta_cut = cut, .delta_hash_lo = bloom,
 			.flags = SIFT_XFORM_STATE_PART_FOLD
 		};
+
+		d->flags |= SIFT_XFORM_F_DELTA_FOLDED;
+		sift_part_buf_append(&state_buf, &pst, sizeof(pst));
+		if (allow_v2 && fold != NULL && sift_compact_fold != NULL &&
+			sift_compact_fold->folded_granule_state != NULL)
+		{
+			for (int i = 0; i < ngens; i++)
+			{
+				const SiftPartDesc *sd = hx != NULL ? &hx->in[i].d : descs[i];
+				const uint32 sng = hx != NULL ? hx->in[i].ngranules : src_ngranules[i];
+				const bool	settled_dv = sd->dv_blk != InvalidBlockNumber &&
+					(sd->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 && sd->ndead > 0;
+
+				if (!sift_compact_fold->folds_part(fold, sd->part_gen))
+					continue;
+				for (uint32 g = 0; g < sng; g++)
+				{
+					uint64		gcut = 0, h0 = 0, h1 = 0;
+					SiftGranuleColDigest *cols = NULL;
+					uint32		gncols = 0;
+					uint64		gbloom = 0;
+					uint32		col_off = (uint32) (col_buf.len / sizeof(SiftTransformColDigest));
+					SiftTransformState gst;
+
+					if (!sift_compact_fold->folded_granule_state(fold, sd->part_gen, g, &gcut, &h0, &h1, &cols, &gncols))
+						continue;
+					for (uint32 c = 0; c < gncols; c++)
+					{
+						SiftTransformColDigest td = {
+							.attnum = cols[c].attnum,
+							.hash_lo = cols[c].hash_lo,
+							.hash_hi = cols[c].hash_hi
+						};
+
+						gbloom |= sift_cd_att_bit(cols[c].attnum);
+						sift_part_buf_append(&col_buf, &td, sizeof(td));
+					}
+					if (cols != NULL)
+						pfree(cols);
+					gst = (SiftTransformState) {
+						.src_idx = (uint32) i,
+						.granule = g,
+						.dv_gen = settled_dv ? sd->dv_gen : 0,
+						.delta_cut = gcut,
+						.delta_hash_lo = gbloom,
+						.delta_hash_hi = sift_xform_state_pack_cols(col_off, gncols),
+						.flags = SIFT_XFORM_STATE_GRAN_FOLD
+					};
+					sift_part_buf_append(&state_buf, &gst, sizeof(gst));
+					d->flags |= SIFT_XFORM_F_COL_LINEAGE;
+				}
+			}
+		}
 	}
+	if (allow_v2 && grans != NULL && ncols > 0)
+	{
+		for (uint32 g = 0; g < ng; g++)
+		{
+			uint32		col_off;
+			SiftTransformState cst;
+
+			if (!grans[g].has_col_lineage || grans[g].out_col_digests == NULL)
+				continue;
+			col_off = (uint32) (col_buf.len / sizeof(SiftTransformColDigest));
+			sift_part_buf_append(&col_buf, grans[g].out_col_digests,
+								 (uint64) ncols * sizeof(SiftTransformColDigest));
+			cst = (SiftTransformState) {
+				.src_idx = grans[g].src_part,
+				.granule = grans[g].src_g,
+				.delta_hash_lo = grans[g].col_diff_bloom,
+				.delta_hash_hi = sift_xform_state_pack_cols(col_off, (uint32) ncols),
+				.flags = SIFT_XFORM_STATE_COL_LINEAGE
+			};
+			sift_part_buf_append(&state_buf, &cst, sizeof(cst));
+			d->flags |= SIFT_XFORM_F_COL_LINEAGE;
+		}
+	}
+	d->states = (SiftTransformState *) state_buf.data;
+	d->nstates = (uint32) (state_buf.len / sizeof(SiftTransformState));
+	d->col_digests = (SiftTransformColDigest *) col_buf.data;
+	d->ncol_digests = (uint32) (col_buf.len / sizeof(SiftTransformColDigest));
 	d->dicts = (SiftTransformDict *) dict_buf->data;
 	d->ndicts = (uint32) (dict_buf->len / sizeof(SiftTransformDict));
 	d->codes = (uint32 *) code_buf->data;
@@ -291,7 +379,8 @@ capture_draft_core(SiftTransformDraft *d, Relation rel, uint64 part_id, const Si
 		d->flags |= SIFT_XFORM_F_DV_EXCISED;
 	if (aborted_removed)
 		d->flags |= SIFT_XFORM_F_ABORTED_REMOVED;
-	finalize_draft_fold_state(d, rel, fold, &dict_buf, &code_buf, any_fold);
+	finalize_draft_fold_state(d, rel, fold, descs, src_ngranules, hx, ngens, nc, grans, ng,
+							  &dict_buf, &code_buf, any_fold);
 	if (grans != NULL && sift_compact_all_grans_mapped(grans, ng))
 	{
 		coalesce_granule_runs(grans, ng, d->srcs, false, d);
@@ -508,6 +597,7 @@ sift_transform_draft_clone(const SiftTransformDraft *src)
 	dst.states = src->nstates > 0 && src->states != NULL ? memcpy(palloc((Size) src->nstates * sizeof(*dst.states)), src->states, (Size) src->nstates * sizeof(*dst.states)) : NULL;
 	dst.dicts = src->ndicts > 0 && src->dicts != NULL ? memcpy(palloc((Size) src->ndicts * sizeof(*dst.dicts)), src->dicts, (Size) src->ndicts * sizeof(*dst.dicts)) : NULL;
 	dst.codes = src->ncodes > 0 && src->codes != NULL ? memcpy(palloc((Size) src->ncodes * sizeof(*dst.codes)), src->codes, (Size) src->ncodes * sizeof(*dst.codes)) : NULL;
+	dst.col_digests = src->ncol_digests > 0 && src->col_digests != NULL ? memcpy(palloc((Size) src->ncol_digests * sizeof(*dst.col_digests)), src->col_digests, (Size) src->ncol_digests * sizeof(*dst.col_digests)) : NULL;
 	dst.corrs = src->ncorrections > 0 && src->corrs != NULL ? memcpy(palloc((Size) src->ncorrections * sizeof(*dst.corrs)), src->corrs, (Size) src->ncorrections * sizeof(*dst.corrs)) : NULL;
 	dst.corr_payload = src->corr_payload_bytes > 0 && src->corr_payload != NULL ? memcpy(palloc(src->corr_payload_bytes), src->corr_payload, src->corr_payload_bytes) : NULL;
 	return dst;
@@ -530,6 +620,8 @@ sift_transform_draft_free(SiftTransformDraft *d)
 		pfree(d->dicts);
 	if (d->codes != NULL)
 		pfree(d->codes);
+	if (d->col_digests != NULL)
+		pfree(d->col_digests);
 	if (d->corrs != NULL)
 		pfree(d->corrs);
 	if (d->corr_payload != NULL)
@@ -665,12 +757,14 @@ sift_transform_collect_inline_inputs(Relation rel, const char *inputs, Size stri
 			.nstates = ev.hdr.nstates,
 			.ndicts = ev.hdr.ndicts,
 			.ncodes = ev.hdr.ncodes,
+			.ncol_digests = ev.ncol_digests,
 			.srcs = (SiftTransformPart *) unconstify(SiftTransformPart *, ev.srcs),
 			.outs = (SiftTransformPart *) unconstify(SiftTransformPart *, ev.outs),
 			.runs = (SiftTransformRun *) unconstify(SiftTransformRun *, ev.runs),
 			.states = (SiftTransformState *) unconstify(SiftTransformState *, ev.states),
 			.dicts = (SiftTransformDict *) unconstify(SiftTransformDict *, ev.dicts),
 			.codes = (uint32 *) unconstify(uint32 *, ev.codes),
+			.col_digests = (SiftTransformColDigest *) unconstify(SiftTransformColDigest *, ev.col_digests),
 		};
 		if (list == NULL)
 			list = palloc0_array(SiftTransformDraft, nold);

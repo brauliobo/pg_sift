@@ -130,7 +130,7 @@ extern void sift_derived_report_telemetry(const SiftDerivedDirtyPlan *dplan, con
 										  uint16 defer_reasons);
 extern void sift_derived_dirty_plan_free(SiftDerivedDirtyPlan *plan);
 extern void sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_idx,
-										  const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
+										  const SiftDerivedLedger *previous, uint64 att_bloom, SiftPreaggSplitOut *out);
 extern void sift_derived_split_add_part(const SiftDerivedPartPlan *pp, int part_idx,
 										const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
 extern void sift_derived_split_bisect(SiftPreaggSplitOut *split, const SiftDerivedPartPlan *parts,

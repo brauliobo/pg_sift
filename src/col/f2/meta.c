@@ -588,13 +588,26 @@ void
 sift_col_meta_note_ok(Relation rel, SiftJob job, TimestampTz start, bool burst)
 {
 	TimestampTz now = GetCurrentTimestamp();
-	SiftColMetaPageData cur = sift_col_meta_read(rel);
 	OkNote		n = {job, now, (uint32) Min(Max(now - start, 0) / 1000, PG_UINT32_MAX)};
+	bool		is_derived = false;
 
-	if (burst && cur.failures_consec == 0 && cur.maint_ok_at != 0 && now - cur.maint_ok_at < SIFT_META_OK_BURST_US)
-		return;
+	if (burst)
+	{
+		SiftColMetaPageData cur = sift_col_meta_read(rel);
+
+		if (cur.failures_consec == 0 && cur.maint_ok_at != 0 && now - cur.maint_ok_at < SIFT_META_OK_BURST_US)
+			return;
+		is_derived = sift_am_is_derived(cur.common.am_kind);
+	}
+	else if (job == SIFT_JOB_ROLLUP)
+	{
+		const SiftCatalog *cat = sift_catalog();
+		const Oid	am = rel->rd_rel->relam;
+
+		is_derived = am == cat->proj_am || am == cat->preagg_am || am == cat->scope_am;
+	}
 	meta_note(rel, note_ok, &n);
-	if (job == SIFT_JOB_ROLLUP && sift_am_is_derived(cur.common.am_kind))
+	if (job == SIFT_JOB_ROLLUP && is_derived)
 	{
 		SiftMaintShmem *m = sift_maint_table();
 

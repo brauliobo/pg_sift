@@ -21,6 +21,10 @@
 
 struct SiftPartCodecs;
 struct SiftAuxBudget;
+struct SiftTransformColDigest;
+struct SiftTransformEventView;
+struct SiftCompactLineageSrc;
+struct SiftGranuleStateSec;
 
 typedef struct SiftHybridIn
 {
@@ -78,11 +82,14 @@ typedef struct SiftHybridOutGran
 {
 	bool		is_pass;
 	bool		has_lineage_src;
+	bool		has_col_lineage;	/* Format 2.5 Bit 58: matched 1:1 to source via per-column content digests */
 	bool		remapped;
 	bool		key_cut;
 	bool		km_broken;		/* a key row is NaN or a variant exception: the marks cannot order the granule */
-	uint16		src_part;		/* input index when is_pass */
-	uint32		src_g;			/* input granule index when is_pass */
+	uint16		src_part;		/* input index when is_pass, has_lineage_src, or has_col_lineage */
+	uint32		src_g;			/* input granule index when is_pass, has_lineage_src, or has_col_lineage */
+	uint64		col_diff_bloom;	/* attnum bloom of columns whose content digest differed from (src_part, src_g) */
+	struct SiftTransformColDigest *out_col_digests;	/* ncols per-column content digests when !is_pass */
 	int64		epoch_id;
 	SiftGranuleDesc gd;
 	SiftTidIndexEntry tix;
@@ -149,8 +156,10 @@ typedef struct SiftHybClassItem
 	bool		epoch_ok;
 	bool		small;			/* under a quarter of the granule rows of its part */
 	uint32		live_rows;		/* live rows surviving decode_rewrites (when rewrite) */
+	uint32		src_nrows;		/* pre-DV row count of rewritten source granule */
 	bool		rows_in_epoch;	/* every live row falls in epoch_id (when rewrite) */
 	int64		epoch_id;
+	struct SiftTransformColDigest *src_col_digests;	/* pre-DV ncols per-column content digests (level > 0) */
 	uint8		lo[SIFT_KEY_BYTES_MAX];
 	uint8		hi[SIFT_KEY_BYTES_MAX];
 } SiftHybClassItem;
@@ -221,9 +230,22 @@ sift_compact_all_grans_mapped(const SiftHybridOutGran *grans, uint32 ng)
 	if (ng == 0)
 		return false;
 	for (uint32 g = 0; g < ng; g++)
-		if (!grans[g].is_pass && !grans[g].has_lineage_src)
+		if (!grans[g].is_pass && !grans[g].has_lineage_src && !grans[g].has_col_lineage)
 			return false;
 	return true;
 }
+
+extern bool sift_col_lineage_write_allowed(Relation rel);
+extern struct SiftTransformColDigest *sift_col_digest_cols(Relation rel, const SiftColIn *cols, int ncols, int nrows);
+extern struct SiftTransformColDigest *sift_col_digest_rowbuf(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec);
+extern void sift_hybrid_match_col_lineage(const SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total,
+										  int64 epoch_id, SiftHybridOutGran *out, uint32 ng);
+extern struct SiftGranuleStateSec *sift_xform_build_folded_gs(const struct SiftTransformEventView *ev,
+															  uint32 nsrcs, const struct SiftCompactLineageSrc *srcs);
+struct SiftCompactLineageGran;
+extern uint64 sift_xform_event_gran_bloom(const struct SiftTransformEventView *ev, uint32 src_idx,
+										  uint32 src_granule, bool *found_out);
+extern uint64 *sift_xform_init_gran_blooms(const struct SiftTransformEventView *ev,
+										   struct SiftCompactLineageGran *gmap, uint32 ng);
 
 #endif							/* SIFT_COMPACT_HYBRID_H */

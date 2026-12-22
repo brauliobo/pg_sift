@@ -202,7 +202,26 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 				   gmap[g + span].src_idx == si && gmap[g + span].src_granule == sg + span)
 				span++;
 		}
-		if (!sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, spec->att_bloom, relevant_fold, dv_ok[si] > 0))
+		if ((gmap[g].flags & SIFT_CLNG_GRAN_COL_LINEAGE) &&
+			lin->gran_att_bloom != NULL &&
+			(lin->gran_att_bloom[g] & spec->att_bloom) == 0 &&
+			r->link.src_dv_gen == 0 && r->link.src_ndead == 0 &&
+			(r->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_BATCH_CD)) == 0)
+		{
+			span = 1;
+		}
+		else if ((gmap[g].flags & SIFT_CLNG_GRAN_COL_LINEAGE) &&
+				 !(gmap[g].flags & (SIFT_CLNG_GRAN_DV_EXCISED | SIFT_CLNG_GRAN_FOLDED)))
+		{
+			runs[nruns++] = (SiftMergeGranRun) {
+				.out_gran = g,
+				.span = 1,
+				.dirty = true
+			};
+			g += 1;
+			continue;
+		}
+		else if (!sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, spec->att_bloom, relevant_fold, dv_ok[si] > 0))
 		{
 			const bool	dv_miss = (r->link.src_dv_gen != src->dv_gen || r->link.src_ndead != src->ndead) && dv_ok[si] <= 0;
 			const bool	cd_miss = relevant_fold && !sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, spec->att_bloom, relevant_fold, true);
@@ -338,4 +357,100 @@ sift_merge_emit_carried_run(Relation base_rel, const SiftPart *base_part,
 		sift_derived_certify_lookup(&r, build->lookup_view->stamps.stamp);
 	sift_derived_append_carried(build, &r);
 	sift_derived_progress_carried(build, r.part.nrows);
+}
+
+bool
+sift_merge_try_col_lineage_carry(const SiftPreaggIndexSpec *spec, const SiftPartDesc *desc,
+								 const SiftCompactLineageView *lin, const SiftDerivedLedger *previous,
+								 SiftDerivedBuild *build)
+{
+	const uint32 ng = desc->ngranules;
+	const uint32 bad_flags = SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV |
+		SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BATCH_CD;
+	uint32		si;
+	bool		any_col_lin = false;
+	const SiftCompactLineageSrc *src;
+	int			pos;
+	SiftDerivedRecord r;
+	SiftDerivedRecord *carried = NULL;
+	int			ncarried = 0;
+	int			cap = 0;
+	uint32		covered = 0;
+	uint64		total_rows = 0;
+
+	if (previous == NULL || previous->n == 0 || spec->lookup.decl != NULL || spec->att_bloom == 0 ||
+		lin->grans == NULL || lin->gran_att_bloom == NULL || ng == 0 || lin->hdr.ngranules != ng ||
+		lin->hdr.out_nrows != desc->nrows)
+		return false;
+	si = lin->grans[0].src_idx;
+	if (si >= lin->hdr.nsources)
+		return false;
+	for (uint32 g = 0; g < ng; g++)
+	{
+		if (!(lin->grans[g].flags & SIFT_CLNG_GRAN_EXACT) ||
+			(lin->grans[g].flags & SIFT_CLNG_GRAN_DV_EXCISED) != 0 ||
+			lin->grans[g].src_idx != si || lin->grans[g].src_granule != g ||
+			(lin->gran_att_bloom[g] & spec->att_bloom) != 0)
+			return false;
+		if (lin->grans[g].flags & SIFT_CLNG_GRAN_COL_LINEAGE)
+			any_col_lin = true;
+	}
+	if (!any_col_lin)
+		return false;
+	src = &lin->sources[si];
+	pos = sift_derived_lower(previous, src->src_gen);
+	while (sift_derived_next_record(previous, src->src_gen, &pos, &r))
+	{
+		if (r.link.derived_gen == 0 || (r.link.flags & bad_flags) != 0 ||
+			r.link.src_dv_gen != 0 || r.link.src_ndead != 0)
+		{
+			if (carried != NULL)
+				pfree(carried);
+			return false;
+		}
+		if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF)
+		{
+			for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
+			{
+				bool		unmapped = false;
+				uint32		ncodes = 0;
+				const uint32 *cm = sift_compact_lineage_dict_map(lin, si, (uint16) leaf, &unmapped, &ncodes);
+
+				if (unmapped || cm != NULL)
+				{
+					if (carried != NULL)
+						pfree(carried);
+					return false;
+				}
+			}
+		}
+		if (ncarried == cap)
+		{
+			cap = cap > 0 ? cap * 2 : 8;
+			carried = carried != NULL
+				? repalloc_array(carried, SiftDerivedRecord, cap)
+				: palloc_array(SiftDerivedRecord, cap);
+		}
+		r.link.src_gen = desc->part_gen;
+		r.link.src_dv_gen = 0;
+		r.link.src_ndead = 0;
+		r.link.flags &= ~SIFT_DERIVED_RETAINED;
+		carried[ncarried++] = r;
+		if (previous->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+			covered += sift_derived_granule_span(&r);
+		else
+			covered = ng;
+		total_rows += r.part.nrows;
+	}
+	if (ncarried == 0 || covered != ng || total_rows != desc->nrows)
+	{
+		if (carried != NULL)
+			pfree(carried);
+		return false;
+	}
+	for (int i = 0; i < ncarried; i++)
+		sift_derived_append_carried(build, &carried[i]);
+	pfree(carried);
+	sift_derived_progress_carried(build, desc->nrows);
+	return true;
 }

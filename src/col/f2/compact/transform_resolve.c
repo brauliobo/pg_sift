@@ -7,6 +7,7 @@
 #include "core/bounds.h"
 #include "core/u64set.h"
 
+#include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/lineage.h"
 #include "col/f2/compact/transform_log.h"
 #include "col/f2/derived/derived.h"
@@ -27,6 +28,8 @@ typedef struct ResolvedChain
 	uint64	   *src_seq;
 	uint32		nsrcs;
 	SiftCompactLineageGran *gmap;
+	uint64	   *gran_att_bloom;
+	struct SiftGranuleStateSec *event_folded_gs;
 	uint32		ngranules;
 	bool		have_gmap;
 	DictEntryBuf *dicts;
@@ -186,7 +189,8 @@ resolve_event_gmap(const SiftTransformEventView *ev, uint32 dst_idx,
 		{
 			uint32		gf = SIFT_CLNG_GRAN_EXACT |
 				((run->flags & SIFT_XFORM_RUN_DV_EXCISED) ? SIFT_CLNG_GRAN_DV_EXCISED : 0) |
-				((run->flags & SIFT_XFORM_RUN_DELTA_FOLDED) ? SIFT_CLNG_GRAN_FOLDED : 0);
+				((run->flags & SIFT_XFORM_RUN_DELTA_FOLDED) ? SIFT_CLNG_GRAN_FOLDED : 0) |
+				((run->flags & SIFT_XFORM_RUN_COL_LINEAGE) ? SIFT_CLNG_GRAN_COL_LINEAGE : 0);
 
 			gmap[run->dst_first + k] = (SiftCompactLineageGran) {
 				.src_idx = run->src_idx, .src_granule = run->src_first + k, .flags = gf
@@ -275,6 +279,9 @@ init_resolved_from_event(const SiftTransformEventView *ev, uint32 dst_idx, uint3
 		if (!gmap_ok)
 			return false;
 		rc->have_gmap = (rc->gmap != NULL);
+		if (rc->have_gmap)
+			rc->gran_att_bloom = sift_xform_init_gran_blooms(ev, rc->gmap, out_ngranules);
+		rc->event_folded_gs = sift_xform_build_folded_gs(ev, rc->nsrcs, rc->srcs);
 	}
 	return true;
 }
@@ -354,6 +361,13 @@ expand_one_hop(ResolvedChain *rc, uint32 si, const SiftTransformEventView *pev, 
 					rc->gmap[g].src_idx = si + pmap[sg].src_idx;
 					rc->gmap[g].src_granule = pmap[sg].src_granule;
 					rc->gmap[g].flags |= pmap[sg].flags;
+					if (rc->gran_att_bloom != NULL)
+					{
+						if (pev->hdr.version >= SIFT_TRANSFORM_VERSION_V2 && (pev->hdr.flags & SIFT_XFORM_F_COL_LINEAGE))
+							rc->gran_att_bloom[g] |= sift_xform_event_gran_bloom(pev, pmap[sg].src_idx, pmap[sg].src_granule, NULL);
+						else if (pev->hdr.flags & SIFT_XFORM_F_DELTA_FOLDED)
+							extract_event_fold_state(pev, &rc->gran_att_bloom[g], NULL);
+					}
 				}
 				else if (rc->gmap[g].src_idx > si)
 					rc->gmap[g].src_idx += pnsrc - 1;
@@ -469,10 +483,19 @@ pack_resolved_view(const ResolvedChain *rc, SiftCompactLineageView *out)
 		sift_part_buf_append(&out_buf, dict_buf.data, dict_buf.len);
 	if (hdr.ncodes > 0)
 		sift_part_buf_append(&out_buf, code_buf.data, code_buf.len);
-	if (dict_buf.data != NULL)
-		pfree(dict_buf.data);
-	if (code_buf.data != NULL)
-		pfree(code_buf.data);
+	uint64		bloom_off = 0;
+
+	if (hdr.ngranules > 0 && rc->gran_att_bloom != NULL)
+	{
+		static const uint8 zeros[8] = {0};
+		uint64		pad = TYPEALIGN(8, out_buf.len) - out_buf.len;
+
+		if (pad > 0) sift_part_buf_append(&out_buf, zeros, pad);
+		bloom_off = out_buf.len;
+		sift_part_buf_append(&out_buf, rc->gran_att_bloom, (uint64) hdr.ngranules * sizeof(uint64));
+	}
+	if (dict_buf.data != NULL) pfree(dict_buf.data);
+	if (code_buf.data != NULL) pfree(code_buf.data);
 
 	memset(out, 0, sizeof(*out));
 	out->hdr = hdr;
@@ -485,56 +508,49 @@ pack_resolved_view(const ResolvedChain *rc, SiftCompactLineageView *out)
 	out->dicts = hdr.ndicts > 0 ? (const SiftCompactLineageDict *) p : NULL;
 	p += (uint64) hdr.ndicts * sizeof(SiftCompactLineageDict);
 	out->codes = hdr.ncodes > 0 ? (const uint32 *) p : NULL;
+	out->gran_att_bloom = bloom_off > 0 ? (const uint64 *) (out_buf.data + bloom_off) : NULL;
+	out->event_folded_gs = rc->event_folded_gs;
 }
 
 static void
 free_resolved_chain(ResolvedChain *rc)
 {
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, free_resolved_chain_visits, count));
-	if (rc->srcs != NULL)
-		pfree(rc->srcs);
-	if (rc->src_seq != NULL)
-		pfree(rc->src_seq);
-	if (rc->gmap != NULL)
-		pfree(rc->gmap);
+	if (rc->srcs != NULL) pfree(rc->srcs);
+	if (rc->src_seq != NULL) pfree(rc->src_seq);
+	if (rc->gmap != NULL) pfree(rc->gmap);
+	if (rc->gran_att_bloom != NULL) pfree(rc->gran_att_bloom);
 	for (uint32 i = 0; i < rc->ndicts; i++)
-		if (rc->dicts[i].codes != NULL)
-			pfree(rc->dicts[i].codes);
-	if (rc->dicts != NULL)
-		pfree(rc->dicts);
+		if (rc->dicts[i].codes != NULL) pfree(rc->dicts[i].codes);
+	if (rc->dicts != NULL) pfree(rc->dicts);
 }
 
-bool
-sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
-							  const SiftDerivedLedger *previous, SiftCompactLineageView *out)
+static bool
+resolve_preagg_core(Relation base_rel, uint64 part_gen, BlockNumber header_blk, uint32 ngranules, uint64 nrows,
+					const SiftPart *part, const SiftDerivedLedger *previous, SiftCompactLineageView *out)
 {
-	sift_phase_visit(sift_resource_id(col_compact_transform_log, resolve_preagg_visits, count));
 	SiftTransformRootView rv = {0};
 	SiftTransformEventView ev = {0};
 	ResolvedChain rc = {0};
 	uint32		dst_idx = 0;
 	int			dir_idx;
+	bool		has_root = false, have_ev = false;
 
-	bool		has_root = sift_transform_read_root(base_rel, &rv);
-	bool		have_ev = false;
-
-	if (has_root)
+	if (part == NULL && BlockNumberIsValid(header_blk) &&
+		sift_transform_read_cached_part_event(base_rel, part_gen, header_blk, &ev))
+		have_ev = true;
+	else
 	{
-		dir_idx = sift_transform_find_output(&rv, part->hdr.part_gen, &dst_idx);
-		if (dir_idx >= 0)
+		has_root = sift_transform_read_root(base_rel, &rv);
+		if (has_root && (dir_idx = sift_transform_find_output(&rv, part_gen, &dst_idx)) >= 0)
 			have_ev = sift_transform_read_event(base_rel, &rv.dir[dir_idx], false, &ev);
+		if (!have_ev && part != NULL)
+		{
+			dst_idx = 0;
+			have_ev = sift_transform_read_part_event(base_rel, part, &ev);
+		}
 	}
-	if (!have_ev)
-	{
-		dst_idx = 0;
-		have_ev = sift_transform_read_part_event(base_rel, part, &ev);
-	}
-	if (!have_ev)
-	{
-		sift_transform_root_free(&rv);
-		return false;
-	}
-	if (!init_resolved_from_event(&ev, dst_idx, part->hdr.ngranules, part->hdr.nrows, &rc))
+	if (!have_ev || !init_resolved_from_event(&ev, dst_idx, ngranules, nrows, &rc))
 	{
 		sift_transform_event_free(&ev);
 		sift_transform_root_free(&rv);
@@ -556,20 +572,15 @@ sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
 				int			pdir;
 				SiftTransformEventView pev = {0};
 
-				if (ledger_has_src_gen(previous, rc.srcs[si].src_gen))
-					continue;
+				if (ledger_has_src_gen(previous, rc.srcs[si].src_gen)) continue;
 				pdir = sift_transform_find_output(&rv, rc.srcs[si].src_gen, &pdst);
-				if (pdir < 0 || rv.dir[pdir].seq >= rc.src_seq[si])
-					continue;
-				if (!sift_transform_read_event(base_rel, &rv.dir[pdir], false, &pev))
-					continue;
+				if (pdir < 0 || rv.dir[pdir].seq >= rc.src_seq[si]) continue;
+				if (!sift_transform_read_event(base_rel, &rv.dir[pdir], false, &pev)) continue;
 				expanded = expand_one_hop(&rc, si, &pev, pdst);
 				sift_transform_event_free(&pev);
-				if (expanded)
-					break;
+				if (expanded) break;
 			}
-			if (!expanded)
-				break;
+			if (!expanded) break;
 		}
 	}
 
@@ -577,6 +588,21 @@ sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
 	free_resolved_chain(&rc);
 	sift_transform_root_free(&rv);
 	return true;
+}
+
+bool
+sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
+							  const SiftDerivedLedger *previous, SiftCompactLineageView *out)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, resolve_preagg_visits, count));
+	return resolve_preagg_core(base_rel, part->hdr.part_gen, part->header_blk, part->hdr.ngranules, part->hdr.nrows, part, previous, out);
+}
+
+bool
+sift_transform_resolve_preagg_desc(Relation base_rel, const SiftPartDesc *desc,
+								   const SiftDerivedLedger *previous, SiftCompactLineageView *out)
+{
+	return resolve_preagg_core(base_rel, desc->part_gen, desc->header_blk, desc->ngranules, desc->nrows, NULL, previous, out);
 }
 
 static uint64 *
@@ -702,7 +728,7 @@ append_scope_part_refs(SiftPartBuf *buf, const SiftTransformPart *src, uint32 n,
 static bool
 run_maps_granules(const SiftTransformEventView *ev, uint32 run_flags)
 {
-	run_flags &= SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED;
+	run_flags &= SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED | SIFT_XFORM_RUN_COL_LINEAGE;
 	return run_flags == SIFT_XFORM_RUN_EXACT ||
 		(run_flags == (SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED) && !(ev->hdr.flags & SIFT_XFORM_F_ABORTED_REMOVED));
 }

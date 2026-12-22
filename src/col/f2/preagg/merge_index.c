@@ -755,11 +755,15 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 
 	if (src->patched || desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
 		return false;
-	part = sift_part_open_desc(base->rel, desc, src->part_id);
-	if (!sift_compact_lineage_read_for_ledger(base->rel, part, previous, &lin))
+	if (!sift_compact_lineage_read_desc(base->rel, desc, src->part_id, previous, &lin))
 		return false;
+	if (sift_merge_try_col_lineage_carry(spec, desc, &lin, previous, build))
+		return true;
+	part = sift_part_open_desc(base->rel, desc, src->part_id);
 	const bool	relevant_fold = (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0 && (lin.hdr.folded_att_bloom & spec->att_bloom) != 0;
-	SiftGranuleStateSec *folded_gs = relevant_fold ? sift_granule_state_read(base->rel, part) : NULL;
+	SiftGranuleStateSec *folded_gs = relevant_fold
+		? (lin.event_folded_gs != NULL ? lin.event_folded_gs : sift_granule_state_read(base->rel, part))
+		: NULL;
 	if (relevant_fold && folded_gs == NULL)
 		return false;
 	const bool	f24 = (sift_col_meta_read(base->rel).common.compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0;

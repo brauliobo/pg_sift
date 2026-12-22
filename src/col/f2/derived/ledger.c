@@ -496,6 +496,29 @@ sift_derived_cert_changed(const SiftDerivedLedger *next, const SiftDerivedLedger
 		 memcmp(next->certified_lookup, prev->certified_lookup, sizeof(prev->certified_lookup)) != 0);
 }
 
+static bool
+ledger_payloads_identical(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous)
+{
+	if (previous == NULL || ledger->n != previous->n || ledger->n <= 0 ||
+		ledger->header.link_mode != previous->header.link_mode ||
+		ledger->header.total_linked_rows != previous->header.total_linked_rows ||
+		ledger->header.total_derived_bytes != previous->header.total_derived_bytes)
+		return false;
+	for (int i = 0; i < ledger->n; i++)
+	{
+		SiftDerivedRecord a,
+						b;
+		const SiftDerivedRecord *pa = sift_derived_get(ledger, i, &a);
+		const SiftDerivedRecord *pb = sift_derived_get(previous, i, &b);
+
+		if (pa->link.derived_gen != pb->link.derived_gen ||
+			pa->payload_slice != pb->payload_slice ||
+			pa->part.nbytes != pb->part.nbytes)
+			return false;
+	}
+	return true;
+}
+
 void
 sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts, BlockNumber below)
 {
@@ -530,9 +553,13 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 		BlockNumber blk = directory ?
 			sift_derived_dir_write(index, ledger, previous, w.gen, guard, &blocks, &nblocks, below) :
 			sift_f2_chain_write(index, &(SiftChainSpec) {Max(ledger->n, 1), LINK_CAP, alloc_page, &w, fill_page, &w});
+		const bool	reuse_syn = ledger_payloads_identical(ledger, previous);
 		SiftPreaggCostSynopsis synopsis;
-		const bool has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, blk, w.gen,
-			(v3 ? SIFT_F23_DERIVED_DIR_V3 : directory ? SIFT_F21_PREAGG_GRANULE_DIR : 0) | (has_slices ? SIFT_F24_DERIVED_PAYLOAD_SLICES : 0), &synopsis);
+		bool		has_synopsis = false;
+
+		if (!reuse_syn)
+			has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, blk, w.gen,
+				(v3 ? SIFT_F23_DERIVED_DIR_V3 : directory ? SIFT_F21_PREAGG_GRANULE_DIR : 0) | (has_slices ? SIFT_F24_DERIVED_PAYLOAD_SLICES : 0), &synopsis);
 		SIFT_CRASH_POINT_IF(below != InvalidBlockNumber, f2_derived_tail_move_post_p1_pre_p2);
 		publish = sift_manifest_publish_lock(index, LW_EXCLUSIVE);
 		Buffer      buf = sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE);
@@ -540,6 +567,15 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 		SiftXlog    x = sift_xlog_start(index);
 		Page        page = sift_xlog_register(&x, buf, 0);
 		SiftColMetaPageData *meta = SIFT_COL_META(page);
+
+		if (reuse_syn)
+		{
+			const Size	base_end = sift_col_meta_base_size(meta);
+			const Size	tlen = meta->common.struct_size > base_end ? meta->common.struct_size - base_end : 0;
+
+			if (tlen > 0)
+				has_synopsis = sift_preagg_cost_synopsis_decode(meta, (const char *) SiftPageGetData(page) + base_end, tlen, &synopsis);
+		}
 
 		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 |
 									   SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS |

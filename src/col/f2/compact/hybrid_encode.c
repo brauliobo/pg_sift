@@ -115,6 +115,8 @@ sift_hybrid_encode_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, in
 	gi.max_xid = frozen ? sift_xid_to_fxid(FrozenTransactionId) : sift_xid_to_fxid(hi);
 	memset(og, 0, sizeof(*og));
 	og->epoch_id = epoch_id;
+	if (hx->draft != NULL && sift_col_lineage_write_allowed(hx->rel))
+		og->out_col_digests = sift_col_digest_cols(hx->rel, gcols, nc, cnt);
 	og->gd = sift_granule_encode_buf(&gbuf, &gi);
 	og->rec = gbuf.data;
 	og->tids = memcpy(palloc(cnt * sizeof(uint64)), rows.tid + from, cnt * sizeof(uint64));

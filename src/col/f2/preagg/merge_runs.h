@@ -42,5 +42,8 @@ extern int sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec 
 extern void sift_merge_emit_carried_run(Relation base_rel, const SiftPart *base_part,
 										const SiftPartDesc *desc, const SiftGranuleDesc **dir,
 										const SiftMergeGranRun *run, SiftDerivedBuild *build);
+extern bool sift_merge_try_col_lineage_carry(const SiftPreaggIndexSpec *spec, const SiftPartDesc *desc,
+											 const SiftCompactLineageView *lin, const SiftDerivedLedger *previous,
+											 SiftDerivedBuild *build);
 
 #endif

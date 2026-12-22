@@ -332,6 +332,20 @@ lineage_gmap_is_concat(const SiftCompactLineageView *v)
 }
 
 bool
+sift_compact_lineage_read_desc(Relation rel, const SiftPartDesc *desc, uint32 part_id,
+							   const SiftDerivedLedger *previous, SiftCompactLineageView *out)
+{
+	memset(out, 0, sizeof(*out));
+	if (sift_transform_resolve_preagg_desc(rel, desc, previous, out))
+	{
+		if (lineage_gmap_is_concat(out))
+			out->hdr.flags |= SIFT_CLNG_GRANULE_CONCAT;
+		return true;
+	}
+	return sift_compact_lineage_read_for_ledger(rel, sift_part_open_desc(rel, desc, part_id), previous, out);
+}
+
+bool
 sift_compact_lineage_read_for_ledger(Relation rel, const SiftPart *part,
 									 const SiftDerivedLedger *previous, SiftCompactLineageView *out)
 {

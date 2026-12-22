@@ -24,6 +24,7 @@
 #define SIFT_CLNG_GRAN_EXACT			(UINT32_C(1) << 0)
 #define SIFT_CLNG_GRAN_DV_EXCISED		(UINT32_C(1) << 1)
 #define SIFT_CLNG_GRAN_FOLDED			(UINT32_C(1) << 2)
+#define SIFT_CLNG_GRAN_COL_LINEAGE		(UINT32_C(1) << 3)	/* rewritten granule matched 1:1 via SEC_TRANSFORM_EVENT v2 per-column digests */
 
 /* Per-dict remap flags */
 #define SIFT_CLNG_DICT_UNMAPPED			(UINT32_C(1) << 0)
@@ -80,6 +81,8 @@ typedef struct SiftCompactLineageDict
 
 StaticAssertDecl(sizeof(SiftCompactLineageDict) == 16, "SiftCompactLineageDict must be 16 bytes");
 
+struct SiftGranuleStateSec;
+
 typedef struct SiftCompactLineageView
 {
 	SiftCompactLineageHdr hdr;
@@ -87,6 +90,8 @@ typedef struct SiftCompactLineageView
 	const SiftCompactLineageGran *grans;
 	const SiftCompactLineageDict *dicts;
 	const uint32 *codes;
+	const uint64 *gran_att_bloom;				/* [hdr.ngranules] per-output-granule changed/folded attnum bloom (v2) */
+	struct SiftGranuleStateSec *event_folded_gs;	/* per-granule folded col digests synthesized from v2 event (optional) */
 	void	   *backing;
 	bool		legacy_join;
 } SiftCompactLineageView;
@@ -97,6 +102,8 @@ struct SiftHybridOutGran;
 
 extern bool sift_compact_lineage_read_for_ledger(Relation rel, const SiftPart *part,
 												 const struct SiftDerivedLedger *previous, SiftCompactLineageView *out);
+extern bool sift_compact_lineage_read_desc(Relation rel, const SiftPartDesc *desc, uint32 part_id,
+										   const struct SiftDerivedLedger *previous, SiftCompactLineageView *out);
 struct SiftU64Set;
 extern void sift_compact_lineage_source_gens(Relation rel, const SiftPart *part, struct SiftU64Set *gens);
 extern const uint32 *sift_compact_lineage_dict_map(const SiftCompactLineageView *v, uint32 src_idx, uint16 leaf,

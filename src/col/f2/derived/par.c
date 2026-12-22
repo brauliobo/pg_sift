@@ -885,7 +885,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 				ok = false;
 				break;
 			}
-			sift_derived_split_dirty_part(base->rel, pp, i, previous, &split);
+			sift_derived_split_dirty_part(base->rel, pp, i, previous, preagg != NULL ? preagg->att_bloom : 0, &split);
 		}
 		else if (part_preagg && !(build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS && pp->has_old))
 			sift_derived_split_add_part(pp, i, previous, &split);

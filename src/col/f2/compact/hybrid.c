@@ -388,6 +388,11 @@ decode_rewrites(SiftHybridCtx *hx, SiftHybClassItem *items, uint32 total, SiftCo
 		one = sift_rowbuf_new(hx->spec);
 		sift_rowbuf_add_granule(one, &v, vers, hx->spec, NULL);
 		MemoryContextSwitchTo(old);
+		if (hx->draft != NULL && in->d.level > 0 && sift_col_lineage_write_allowed(hx->rel))
+		{
+			it->src_nrows = (uint32) one->n;
+			it->src_col_digests = sift_col_digest_rowbuf(hx->rel, one, hx->spec);
+		}
 		sift_corr_row_capture_dead(hx->corr_buf, one, in->d.part_gen, it->g, 0, in->dead.settled);
 		{
 			SiftCorrSnap *csnap = sift_corr_row_snapshot_before_fold(hx->corr_buf, one, in->d.part_gen, it->g, hx->fold);
@@ -592,6 +597,8 @@ interleave_side(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, 
 				}
 		}
 	}
+	if (hx->draft != NULL && sift_col_lineage_write_allowed(hx->rel))
+		sift_hybrid_match_col_lineage(hx, items, total, epoch_id, out, ng);
 	*ng_out = ng;
 	return out;
 }
