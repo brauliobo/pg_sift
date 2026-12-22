@@ -307,17 +307,15 @@ collect_agg_fact_oids(const Plan *p, const void *arg)
 	return false;
 }
 
-typedef struct ProbedKey
+typedef struct ProbedRel
 {
 	Oid			relid;
-	int32		attnum;
-} ProbedKey;
-
-typedef struct ProbedCol
-{
-	ProbedKey	key;
 	const RelOptInfo *first_rel;
-} ProbedCol;
+	const PlannerInfo *shadow_root[4];
+	const RelOptInfo *shadow_rel[4];
+	RelOptInfo *shadow[4];
+	int			nshadows;
+} ProbedRel;
 
 static struct
 {
@@ -345,20 +343,50 @@ rel_for_rte(const PlannerInfo *root, const RangeTblEntry *rte)
 }
 
 static bool
-rel_has_ordered_index_on(const RelOptInfo *rel, AttrNumber attnum)
+rel_has_ordered_index(const RelOptInfo *rel)
 {
 	if (rel == NULL)
 		return false;
 	foreach_node(IndexOptInfo, idx, rel->indexlist)
-		if (idx->sortopfamily != NULL && idx->indpred == NIL && idx->indexkeys[0] == attnum)
+		if (idx->sortopfamily != NULL && idx->indpred == NIL)
 			return true;
 	return false;
 }
 
+static RelOptInfo *
+shadow_rel_for(ProbedRel *pr, const PlannerInfo *root, const RelOptInfo *rel)
+{
+	for (int i = 0; i < pr->nshadows; i++)
+		if (pr->shadow_root[i] == root && pr->shadow_rel[i] == rel)
+			return pr->shadow[i];
+
+	RelOptInfo *shadow = palloc_object(RelOptInfo);
+
+	*shadow = *rel;
+	shadow->indexlist = NIL;
+	foreach_node(IndexOptInfo, idx, rel->indexlist)
+		if (idx->unique && idx->nkeycolumns == 1 && idx->indpred == NIL)
+		{
+			IndexOptInfo *u = palloc_object(IndexOptInfo);
+
+			*u = *idx;
+			u->sortopfamily = NULL;
+			shadow->indexlist = lappend(shadow->indexlist, u);
+		}
+	int			slot = pr->nshadows < lengthof(pr->shadow) ? pr->nshadows++ : lengthof(pr->shadow) - 1;
+
+	pr->shadow_root[slot] = root;
+	pr->shadow_rel[slot] = rel;
+	pr->shadow[slot] = shadow;
+	return shadow;
+}
+
 /*
  * get_actual_variable_range() re-descends the same ordered index for every inlined
- * UNION ALL arm. The first arm probes; later arms read pg_statistic through a copy
- * of the rel without indexes, so histogram and ndistinct estimates stay intact.
+ * UNION ALL arm. The first RelOptInfo probes normally; later RelOptInfos of the same
+ * relation share one shadow RelOptInfo across all their columns (preserving single-column
+ * unique indexes with sortopfamily cleared) so RelOptInfo-identity checks in
+ * estimate_num_groups() stay intact without re-descending ordered indexes.
  *
  * Callers like brincostestimate() pass an uninitialized VariableStatData as an
  * out-parameter, so resolve the RelOptInfo from root rather than reading vardata->rel.
@@ -372,32 +400,20 @@ probe_once_stats_hook(PlannerInfo *root, RangeTblEntry *rte, AttrNumber attnum, 
 		return false;
 	const RelOptInfo *rel = rel_for_rte(root, rte);
 
-	if (!rel_has_ordered_index_on(rel, attnum))
+	if (!rel_has_ordered_index(rel))
 		return false;
-	const ProbedKey key = {rte->relid, attnum};
 	bool		found;
-	ProbedCol  *pc = hash_search(probes.probed, &key, HASH_ENTER, &found);
+	ProbedRel  *pr = hash_search(probes.probed, &rte->relid, HASH_ENTER, &found);
 
 	if (!found)
-		pc->first_rel = rel;
-	if (pc->first_rel == rel)
+	{
+		pr->first_rel = rel;
+		pr->nshadows = 0;
+	}
+	if (pr->first_rel == rel)
 		return false;
 
-	RelOptInfo *shadow = palloc_object(RelOptInfo);
-
-	*shadow = *rel;
-	shadow->indexlist = NIL;
-	foreach_node(IndexOptInfo, idx, rel->indexlist)
-		if (idx->unique && idx->nkeycolumns == 1 && idx->indexkeys[0] == attnum && idx->indpred == NIL)
-		{
-			IndexOptInfo *u = palloc_object(IndexOptInfo);
-
-			*u = *idx;
-			u->sortopfamily = NULL;
-			shadow->indexlist = lappend(shadow->indexlist, u);
-			break;
-		}
-	vardata->rel = shadow;
+	vardata->rel = shadow_rel_for(pr, root, rel);
 	vardata->statsTuple = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(rte->relid),
 										  Int16GetDatum(attnum), BoolGetDatum(rte->inh));
 	vardata->freefunc = NULL;
@@ -419,7 +435,7 @@ sift_cte_probe_once_begin(void)
 	probes.active = true;
 	probes.prev_hook = get_relation_stats_hook;
 	probes.probed = hash_create("sift cte probed columns", 16,
-								&(HASHCTL) {.keysize = sizeof(ProbedKey), .entrysize = sizeof(ProbedCol), .hcxt = CurrentMemoryContext},
+								&(HASHCTL) {.keysize = sizeof(Oid), .entrysize = sizeof(ProbedRel), .hcxt = CurrentMemoryContext},
 								HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	get_relation_stats_hook = probe_once_stats_hook;
 	return true;
