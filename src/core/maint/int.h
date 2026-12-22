@@ -50,6 +50,16 @@ typedef struct SpaceMove
 	uint64		recut;			/* testing: the units the move treats as cut again */
 } SpaceMove;
 extern void sift_space_move(Relation rel, SiftWriteTarget *wt, const void *arg);
+
+typedef struct SpaceShift
+{
+	const SiftSegEntry *entry;
+	SiftExtent *release;
+	int			nrelease;
+	uint64		budget;
+	uint64		written;
+} SpaceShift;
+extern void sift_space_shift(Relation rel, SiftWriteTarget *wt, const void *arg);
 extern int64 backoff_ms(const SiftMetaPageData *meta);
 extern int64 sift_maint_kind_backoff_ms(const SiftMetaPageData *meta, bool p0_drain);
 extern TimestampTz sift_maint_f1_retry_at(const SiftMetaPageData *meta, bool p0_drain);

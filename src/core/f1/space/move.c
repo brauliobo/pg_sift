@@ -32,6 +32,22 @@ sift_space_move(Relation rel, SiftWriteTarget *wt, const void *arg)
 	sift_log_maint(rel, "relocated", GetCurrentTimestamp(), move->entry->ndocs, fresh.bytes);
 }
 
+void
+sift_space_shift(Relation rel, SiftWriteTarget *wt, const void *arg)
+{
+	SpaceShift *shift = (SpaceShift *) arg;
+	SiftSegEntry fresh;
+	SiftMaintSwitch sw = {.old = &shift->entry->gen,.nold = 1,.neu = &fresh};
+	TimestampTz start = GetCurrentTimestamp();
+
+	shift->written = sift_store_shift(rel, wt, shift->entry, shift->budget, &fresh, &shift->release, &shift->nrelease);
+	if (shift->written == 0)
+		return;
+	sift_wt_publish(wt, &(SiftDirChange) {.fn = sift_maint_switch_segments,.arg = &sw,.nadd = 1,.release = shift->release,
+					.nrelease = shift->nrelease,.extra = InvalidBuffer});
+	sift_log_maint(rel, "shifted", start, shift->entry->ndocs, fresh.bytes);
+}
+
 #ifdef SIFT_TESTING
 /*
  * Moves the segment that ends the file highest into the free blocks below, whatever the screens of the space step say (the caller holds the relation exclusively): the switch

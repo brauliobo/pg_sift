@@ -32,8 +32,10 @@
 /* STOR[STOR-F2-08]: F1 freelist truncate floor and min-run blindness (8 MB / 128 KB holes) */
 #define TRUNCATE_MIN_BLOCKS	1000
 #define TRUNCATE_FRACTION	16
+#define RELOCATE_FRACTION	4
 
 static bool space_worth(int64 blocks, BlockNumber nblocks);
+static bool relocate_worth(int64 gain, uint64 moved, BlockNumber nblocks);
 
 /*
  * The scan for candidates runs without blocking appenders. A segment created meanwhile (allocated before it is in the directory) is excluded by
@@ -397,6 +399,15 @@ space_worth(int64 blocks, BlockNumber nblocks)
 	return blocks > 0 && (blocks >= TRUNCATE_MIN_BLOCKS || blocks >= nblocks / TRUNCATE_FRACTION);
 }
 
+/* Relocating live segments rewrites and WAL-logs every moved block: require net shrinkage at least equal to the copy and a quarter of the file (unless resuming). */
+static bool
+relocate_worth(int64 gain, uint64 moved, BlockNumber nblocks)
+{
+	if (gain <= 0 || (uint64) gain < moved)
+		return false;
+	return gain >= TRUNCATE_MIN_BLOCKS || gain >= nblocks / RELOCATE_FRACTION;
+}
+
 /* The bytes the space step copied since sift_maint_space_budget began (a round that moves segments down may cut nothing yet) */
 static uint64 space_copied;
 
@@ -454,7 +465,9 @@ space_plan(Relation rel, const SiftDirSnapshot *snap, uint64 budget, SpaceSeg *s
 	SiftFreeProfile *fp = sift_store_free_profile(rel, SPACE_MIN_RUN);
 	int			best = 0,
 				step = 0;
-	uint64		moved = 0;
+	uint64		moved = 0,
+				best_moved = 0,
+				all_moved = 0;
 	int64		all = 0;
 	BlockNumber step_limit = 0;
 	BlockNumber hwm = snap->meta.high_water;
@@ -476,7 +489,11 @@ space_plan(Relation rel, const SiftDirSnapshot *snap, uint64 budget, SpaceSeg *s
 		SIFT_BISECT(BlockNumber, mid, lo, hi, sift_free_profile_below(fp, mid) < (int64) moved);
 		end = Max(end, lo);
 		net = (int64) top - (int64) end;
-		all = Max(all, net);
+		if (net > all)
+		{
+			all = net;
+			all_moved = moved;
+		}
 		if (moved * BLCKSZ > budget)
 			continue;
 		step = j;
@@ -485,17 +502,18 @@ space_plan(Relation rel, const SiftDirSnapshot *snap, uint64 budget, SpaceSeg *s
 		{
 			*gain = net;
 			best = j;
+			best_moved = moved;
 			*limit = end;
 		}
 	}
 	sift_free_profile_free(fp);
-	if (space_worth(*gain, hwm))
+	if (space_resume ? space_worth(*gain, hwm) : relocate_worth(*gain, best_moved, hwm))
 		return best;
 	/*
 	 * The cut is out of reach of the allowance (segments in the middle of the free blocks: each prefix of the ones that end the file leaves the next
 	 * one near the end), but the whole move is worth it: the top ones go down now and the next round, or VACUUM, finds the rest
 	 */
-	if (step > 0 && space_worth(all, hwm) && step_limit < top)
+	if (step > 0 && (space_resume ? space_worth(all, hwm) : relocate_worth(all, all_moved, hwm)) && step_limit < top)
 	{
 		*limit = step_limit;
 		return step;
@@ -514,32 +532,6 @@ space_entry(const SiftDirSnapshot *snap, uint64 gen)
 }
 
 
-/* The shift of the segment that ends the file: its highest runs go down into the free blocks below them, as far as the allowance reaches */
-typedef struct SpaceShift
-{
-	const SiftSegEntry *entry;
-	SiftExtent *release;
-	int			nrelease;
-	uint64		budget;
-	uint64		written;
-} SpaceShift;
-
-static void
-space_shift(Relation rel, SiftWriteTarget *wt, const void *arg)
-{
-	SpaceShift *shift = (SpaceShift *) arg;
-	SiftSegEntry fresh;
-	SiftMaintSwitch sw = {.old = &shift->entry->gen,.nold = 1,.neu = &fresh};
-	TimestampTz start = GetCurrentTimestamp();
-
-	shift->written = sift_store_shift(rel, wt, shift->entry, shift->budget, &fresh, &shift->release, &shift->nrelease);
-	if (shift->written == 0)
-		return;
-	sift_wt_publish(wt, &(SiftDirChange) {.fn = sift_maint_switch_segments,.arg = &sw,.nadd = 1,.release = shift->release,
-					.nrelease = shift->nrelease,.extra = InvalidBuffer});
-	sift_log_maint(rel, "shifted", start, shift->entry->ndocs, fresh.bytes);
-}
-
 /*
  * No segment fits the allowance whole (the one that ends the file is larger than it): the highest runs of that one go down a round at a time,
  * when the free blocks below it are worth the lock, and on to the end once a round has begun, so that the last of them is not left above a few free blocks. The segment keeps its generation and the cached state of a backend
@@ -553,10 +545,10 @@ space_shift_round(Relation rel, const SiftDirSnapshot *snap, const SpaceSeg *seg
 
 	if (snap->nsegs == 0 || (e = space_entry(snap, seg[0].gen)) == NULL ||
 		e->kind != SIFT_SEG_IMMUTABLE ||
-		(!space_resume && space_copied == 0 && !space_worth(sift_store_free_below(rel, seg[0].end, SPACE_MIN_RUN), snap->meta.high_water)))
+		(!space_resume && space_copied == 0 && !relocate_worth(sift_store_free_below(rel, seg[0].end, SPACE_MIN_RUN), 0, snap->meta.high_water)))
 		return false;
 	shift = (SpaceShift) {.entry = e,.budget = *budget};
-	if (run_step(rel, false, space_shift, &shift) != SIFT_STEP_DONE || shift.written == 0)
+	if (run_step(rel, false, sift_space_shift, &shift) != SIFT_STEP_DONE || shift.written == 0)
 		return false;
 	*budget -= Min(shift.written, *budget);
 	space_copied += shift.written;
@@ -942,7 +934,7 @@ sift_maint_space_budget(Relation rel, SiftRelocatePage relocate_page, int elevel
 	 * relation is locked): do not stop the relation for it
 	 */
 	if (!space_worth(sift_store_tail_blocks(rel), nblocks) &&
-		!(budget > 0 && (space_resume || space_worth(sift_store_free_stats(rel).blocks, nblocks))))
+		!(budget > 0 && (space_resume || relocate_worth(sift_store_free_stats(rel).blocks, 0, nblocks))))
 	{
 		sift_maint_note_shrink(rel, SIFT_SHRINK_OPEN, false);
 		return 0;
