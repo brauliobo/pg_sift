@@ -9,7 +9,17 @@
 #include "agg/ht/ht.h"
 #include "agg/engine.h"
 #include "core/compat.h"
+#include "core/cpu.h"
 #include "core/memtrack.h"
+
+#if defined(__x86_64__)
+#include <immintrin.h>
+#endif
+
+bool		sift_ht_use_simd = true;
+#if defined(__x86_64__)
+bool		sift_ht_use_avx2 = false;
+#endif
 
 typedef struct SiftHtChunk
 {
@@ -48,15 +58,63 @@ sift_ht_match16(const uint8 *ctrl, uint8 b)
 #if defined(__x86_64__)
 	return sift_ht_match16_fast(ctrl, b);
 #elif defined(SIFT_HAVE_NEON)
-	SiftHtMask	m = sift_ht_match16_fast(ctrl, b);
-	uint32		bits = 0;
+	if (!sift_ht_use_simd)
+		return sift_ht_match16_scalar(ctrl, b);
+	{
+		SiftHtMask	m = sift_ht_match16_fast(ctrl, b);
+		uint32		bits = 0;
 
-	for (; m; SIFT_HT_MASK_CLEAR(m))
-		bits |= (uint32) 1 << SIFT_HT_MASK_NEXT(m);
-	return bits;
+		for (; m; SIFT_HT_MASK_CLEAR(m))
+			bits |= (uint32) 1 << SIFT_HT_MASK_NEXT(m);
+		return bits;
+	}
 #else
 	return sift_ht_match16_scalar(ctrl, b);
 #endif
+}
+
+#if defined(__x86_64__)
+SIFT_TARGET_AVX2 uint32
+sift_ht_next_occupied_avx2(const SiftSaltedHT *ht, uint32 pos)
+{
+	while (pos + 32 <= ht->capacity + SIFT_HT_GROUP_WIDTH)
+	{
+		const uint32 m = (uint32) _mm256_movemask_epi8(_mm256_loadu_si256((const __m256i *) (ht->ctrl + pos)));
+
+		if (m != 0)
+			return Min(pos + (uint32) __builtin_ctz(m), ht->capacity);
+		pos += 32;
+	}
+	while (pos < ht->capacity)
+	{
+		const uint32 m = (uint32) _mm_movemask_epi8(_mm_loadu_si128((const __m128i *) (ht->ctrl + pos)));
+
+		if (m != 0)
+			return Min(pos + (uint32) __builtin_ctz(m), ht->capacity);
+		pos += 16;
+	}
+	return ht->capacity;
+}
+#endif
+
+static void
+ht_rebind(const SiftCpu *cpu)
+{
+	sift_ht_use_simd = (cpu->active > SIFT_SIMD_SCALAR);
+#if defined(__x86_64__)
+	sift_ht_use_avx2 = (cpu->active >= SIFT_SIMD_AVX2 && (cpu->flags & SIFT_CPU_AVX2));
+#endif
+}
+
+void
+sift_ht_simd_init(void)
+{
+	static bool done;
+
+	if (done)
+		return;
+	done = true;
+	sift_cpu_register(ht_rebind);
 }
 
 uint64

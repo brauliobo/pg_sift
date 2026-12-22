@@ -4,8 +4,11 @@
  */
 #include "postgres.h"
 
+#include "agg/ht/ht.h"
 #include "agg/kern/kern.h"
 #include "col/codec/codec.h"
+#include "col/hll.h"
+#include "col/kll.h"
 #include "bm25/bitmap/bitmap.h"
 #include "bm25/bitmap/kern.h"
 #include "col/granule/cfilt/kern.h"
@@ -14,6 +17,7 @@
 #include "core/cpu.h"
 #include "core/f2/bitscatter.h"
 #include "core/fmv.h"
+#include "core/par/radix.h"
 #include "core/testrng.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -193,6 +197,234 @@ test_hash_and_bitmap_rebind(const SiftSimdLevel *levels, int nlevels)
 	}
 }
 
+static void
+test_hll_rebind_and_parity(const SiftSimdLevel *levels, int nlevels)
+{
+	/* Exercise both linear-counting (~10k) and harmonic-sum (~80k) dense regimes */
+	static const uint32 counts[] = {10000, 80000};
+
+	for (size_t ci = 0; ci < lengthof(counts); ci++)
+	{
+		SiftHll		a,
+					b;
+		StringInfoData blob_ref,
+					blob_got;
+		uint8		reg_ref[SIFT_HLL_M],
+					reg_blob_ref[SIFT_HLL_M];
+		int64		est_ref;
+		uint64		rng = 0x517CC1B727220A95ULL ^ (uint64) counts[ci];
+
+		sift_cpu_set_level(SIFT_SIMD_SCALAR);
+		sift_hll_init(&a, CurrentMemoryContext);
+		sift_hll_init(&b, CurrentMemoryContext);
+		for (uint32 i = 0; i < counts[ci]; i++)
+		{
+			sift_hll_add(&a, sift_splitmix_next(&rng));
+			if ((i & 1) == 0)
+				sift_hll_add(&b, sift_splitmix_next(&rng));
+		}
+		initStringInfo(&blob_ref);
+		SIFT_CHECK(sift_hll_encode(&b, &blob_ref));
+		SIFT_CHECK(sift_hll_check((const uint8 *) blob_ref.data, (uint32) blob_ref.len));
+
+		{
+			SiftHll		m1,
+						m2;
+
+			sift_hll_init(&m1, CurrentMemoryContext);
+			sift_hll_merge(&m1, &a);
+			sift_hll_merge(&m1, &b);
+			memcpy(reg_ref, m1.r, SIFT_HLL_M);
+			est_ref = sift_hll_estimate(&m1);
+
+			sift_hll_init(&m2, CurrentMemoryContext);
+			sift_hll_merge(&m2, &a);
+			sift_hll_merge_blob(&m2, (const uint8 *) blob_ref.data);
+			memcpy(reg_blob_ref, m2.r, SIFT_HLL_M);
+			SIFT_CHECK(memcmp(reg_ref, reg_blob_ref, SIFT_HLL_M) == 0);
+			pfree(m1.r);
+			pfree(m2.r);
+		}
+
+		for (int li = 0; li < nlevels; li++)
+		{
+			SiftHll		m1,
+						m2;
+
+			sift_cpu_set_level(levels[li]);
+			initStringInfo(&blob_got);
+			SIFT_CHECK(sift_hll_encode(&b, &blob_got));
+			SIFT_CHECK(blob_got.len == blob_ref.len && memcmp(blob_got.data, blob_ref.data, blob_ref.len) == 0);
+
+			sift_hll_init(&m1, CurrentMemoryContext);
+			sift_hll_merge(&m1, &a);
+			sift_hll_merge(&m1, &b);
+			SIFT_CHECK(memcmp(m1.r, reg_ref, SIFT_HLL_M) == 0);
+			SIFT_CHECK(sift_hll_estimate(&m1) == est_ref);
+
+			sift_hll_init(&m2, CurrentMemoryContext);
+			sift_hll_merge(&m2, &a);
+			sift_hll_merge_blob(&m2, (const uint8 *) blob_got.data);
+			SIFT_CHECK(memcmp(m2.r, reg_blob_ref, SIFT_HLL_M) == 0);
+			SIFT_CHECK(sift_hll_estimate(&m2) == est_ref);
+
+			pfree(blob_got.data);
+			pfree(m1.r);
+			pfree(m2.r);
+		}
+		pfree(blob_ref.data);
+		pfree(a.r);
+		pfree(b.r);
+	}
+}
+
+static void
+test_ht_rebind_and_parity(const SiftSimdLevel *levels, int nlevels)
+{
+	uint8		ctrl[160];
+	SiftSaltedHT ht = {.ctrl = ctrl,.capacity = 128};
+	uint64		rng = 0xCAFEBABE12345678ULL;
+	uint32		occ_ref[129];
+
+	memset(ctrl, 0, sizeof(ctrl));
+	/* Sparse + boundary occupied slots across 128 capacity + 16 mirror */
+	ctrl[3] = 0x81;
+	ctrl[19] = 0x9C;
+	ctrl[63] = 0x80;
+	ctrl[97] = 0xFF;
+	ctrl[127] = 0xAB;
+	memcpy(ctrl + 128, ctrl, 16);
+
+	sift_cpu_set_level(SIFT_SIMD_SCALAR);
+	SIFT_CHECK(!sift_ht_use_simd);
+	for (uint32 pos = 0; pos <= 128; pos++)
+		occ_ref[pos] = sift_ht_next_occupied(&ht, pos);
+
+	for (int li = 0; li < nlevels; li++)
+	{
+		sift_cpu_set_level(levels[li]);
+		SIFT_CHECK(sift_ht_use_simd == (sift_cpu.active > SIFT_SIMD_SCALAR));
+		for (uint32 pos = 0; pos <= 128; pos++)
+			SIFT_CHECK(sift_ht_next_occupied(&ht, pos) == occ_ref[pos]);
+
+		for (int t = 0; t < 64; t++)
+		{
+			uint8		grp[17];
+			uint8		tag = (uint8) (sift_splitmix_next(&rng) & 0xFF);
+			const uint8 *p = grp + (t & 1);
+			uint32		expect = sift_ht_match16_scalar(p, tag);
+			uint32		walked = 0;
+
+			for (int i = 0; i < 17; i++)
+				grp[i] = (i % 3 == 0) ? tag : (uint8) (sift_splitmix_next(&rng) & 0xFF);
+			expect = sift_ht_match16_scalar(p, tag);
+			for (SiftHtMask m = sift_ht_match16_fast(p, tag); m; SIFT_HT_MASK_CLEAR(m))
+				walked |= (uint32) 1 << SIFT_HT_MASK_NEXT(m);
+			SIFT_CHECK(sift_ht_match16(p, tag) == expect);
+			SIFT_CHECK(walked == expect);
+		}
+	}
+}
+
+typedef struct RadixSumCtx
+{
+	uint64		sum;
+	uint64		bytes;
+} RadixSumCtx;
+
+static bool
+radix_sum_chunk(void *arg, const uint8 *data, uint32 len)
+{
+	RadixSumCtx *ctx = arg;
+
+	for (uint32 i = 0; i < len; i += 8)
+	{
+		uint64		v;
+
+		memcpy(&v, data + i, sizeof(v));
+		ctx->sum += v;
+	}
+	ctx->bytes += len;
+	return true;
+}
+
+static void
+test_radix_rebind_and_parity(const SiftSimdLevel *levels, int nlevels)
+{
+	uint64		ref_sum = 0,
+				ref_bytes = 0;
+
+	for (int li = 0; li < nlevels; li++)
+	{
+		void	   *slab = palloc(2 * 1024 * 1024);
+		SiftArena	arena;
+		SiftRadixOut out;
+		RadixSumCtx ctx = {0, 0};
+
+		sift_cpu_set_level(levels[li]);
+		sift_arena_init(&arena, slab, 2 * 1024 * 1024);
+		sift_radix_init(&out, &arena);
+		for (uint64 i = 0; i < 4096; i++)
+		{
+			uint64		rec[2] = {i, i * 17 + 3};
+
+			SIFT_CHECK(sift_radix_put(&out, (uint32) (i & (SIFT_RADIX_PARTS - 1)), rec, sizeof(rec)));
+		}
+		sift_radix_publish();
+		for (uint32 p = 0; p < SIFT_RADIX_PARTS; p++)
+			SIFT_CHECK(sift_radix_scan(&out, p, radix_sum_chunk, &ctx));
+		if (li == 0)
+		{
+			ref_sum = ctx.sum;
+			ref_bytes = ctx.bytes;
+		}
+		else
+		{
+			SIFT_CHECK(ctx.sum == ref_sum);
+			SIFT_CHECK(ctx.bytes == ref_bytes);
+		}
+		pfree(slab);
+	}
+}
+
+static void
+test_kll_fmv_parity(const SiftSimdLevel *levels, int nlevels)
+{
+	uint8		ref_wire[SIFT_KLL_WIRE_MAX];
+	uint32		ref_len = 0;
+	double		ref_q[3] = {0};
+	static const double ps[3] = {0.1, 0.5, 0.9};
+
+	for (int li = 0; li < nlevels; li++)
+	{
+		SiftKll		kll;
+		uint8		wire[SIFT_KLL_WIRE_MAX];
+		uint32		len;
+		double		q[3];
+		uint64		rng = 0xDEADBEEF42ULL;
+
+		sift_cpu_set_level(levels[li]);
+		SIFT_CHECK(sift_kll_init_seeded(&kll, 200, 12345, CurrentMemoryContext));
+		for (int i = 0; i < 4000; i++)
+			SIFT_CHECK(sift_kll_add(&kll, (double) (sift_splitmix_next(&rng) % 100000) * 0.25));
+		len = sift_kll_encode(&kll, wire, sizeof(wire));
+		SIFT_CHECK(len > 0 && sift_kll_check(wire, len));
+		SIFT_CHECK(sift_kll_quantiles(&kll, ps, 3, q));
+		if (li == 0)
+		{
+			ref_len = len;
+			memcpy(ref_wire, wire, len);
+			memcpy(ref_q, q, sizeof(ref_q));
+		}
+		else
+		{
+			SIFT_CHECK(len == ref_len && memcmp(wire, ref_wire, len) == 0);
+			SIFT_CHECK(memcmp(q, ref_q, sizeof(ref_q)) == 0);
+		}
+		sift_kll_free(&kll);
+	}
+}
+
 int
 main(void)
 {
@@ -205,6 +437,9 @@ main(void)
 	sift_cf_simd_init();
 	sift_like_simd_init();
 	sift_aggk_hash_init();
+	sift_hll_simd_init();
+	sift_ht_simd_init();
+	sift_radix_simd_init();
 
 	levels[nlevels++] = SIFT_SIMD_SCALAR;
 	if (sift_cpu.detected >= SIFT_SIMD_AVX2)
@@ -217,6 +452,10 @@ main(void)
 	test_cfilt_rebind_and_parity(levels, nlevels);
 	test_like_rebind_and_parity(levels, nlevels);
 	test_hash_and_bitmap_rebind(levels, nlevels);
+	test_hll_rebind_and_parity(levels, nlevels);
+	test_ht_rebind_and_parity(levels, nlevels);
+	test_radix_rebind_and_parity(levels, nlevels);
+	test_kll_fmv_parity(levels, nlevels);
 
 	sift_cpu_set_level(sift_cpu.detected);
 	return sift_check_summary();

@@ -8,8 +8,8 @@
 #include <sys/auxv.h>
 #endif
 
-/* One rebind per dispatch table: BM25 kernels, bitmap codec, column kernels, shredder, aggregation, chunk codec (6 today) */
-#define SIFT_MAX_REBINDS 16
+/* One rebind per dispatch table: BM25, bitmap, column, shredder, aggregation, chunk codec, HLL, HT, radix, etc. */
+#define SIFT_MAX_REBINDS 32
 
 SiftCpu		sift_cpu;
 

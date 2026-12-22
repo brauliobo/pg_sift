@@ -55,8 +55,11 @@
 #include "agg/agg.h"
 #include "agg/expr/str.h"
 #include "agg/gpu/cfg.h"
+#include "agg/ht/ht.h"
 #include "agg/kern/kern.h"
 #include "agg/refuse.h"
+#include "col/hll.h"
+#include "core/par/radix.h"
 #include "col/f2/agg/proj/sort_plan.h"
 #include "col/granule/cfilt/simd.h"
 #include "col/like/simd.h"
@@ -420,6 +423,9 @@ _PG_init(void)
 	sift_like_simd_init();
 	sift_vx_str_init();
 	sift_aggk_hash_init();
+	sift_ht_simd_init();
+	sift_hll_simd_init();
+	sift_radix_simd_init();
 	sift_vis_init();
 	sift_quarantine_plan_init();
 	sift_kernels_init();

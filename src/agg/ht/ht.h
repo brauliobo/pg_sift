@@ -99,11 +99,17 @@ typedef struct SiftSaltedHT
 /* The bit i of the result is set when ctrl[i] == b, i < 16: the scalar specification and the level compiled for */
 extern uint32 sift_ht_match16_scalar(const uint8 *ctrl, uint8 b);
 extern uint32 sift_ht_match16(const uint8 *ctrl, uint8 b);
+extern void sift_ht_simd_init(void);
+extern bool sift_ht_use_simd;
+#if defined(__x86_64__)
+extern bool sift_ht_use_avx2;
+extern uint32 sift_ht_next_occupied_avx2(const SiftSaltedHT *ht, uint32 pos);
+#endif
 
 /*
  * The same compare for the probe loops, as the mask the instruction gives with no further step: SSE2 a bit a lane (PMOVMSKB), NEON four bits a lane (a
  * compare and one narrowing shift: no table of bit weights, no chain of pairwise adds). SIFT_HT_MASK_NEXT is the index of the first matching lane,
- * SIFT_HT_MASK_CLEAR drops it; a mask is empty when it is 0.
+ * SIFT_HT_MASK_CLEAR drops it; a mask is empty when it is 0. Respects sift.simd = 'scalar' via sift_ht_use_simd bound by sift_cpu_register().
  */
 #if defined(__x86_64__)
 typedef uint32 SiftHtMask;
@@ -111,7 +117,9 @@ typedef uint32 SiftHtMask;
 static inline SiftHtMask
 sift_ht_match16_fast(const uint8 *ctrl, uint8 b)
 {
-	return (uint32) _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *) ctrl), _mm_set1_epi8((char) b)));
+	if (__builtin_expect(sift_ht_use_simd, 1))
+		return (uint32) _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *) ctrl), _mm_set1_epi8((char) b)));
+	return sift_ht_match16_scalar(ctrl, b);
 }
 
 #define SIFT_HT_MASK_NEXT(m)	((uint32) __builtin_ctz(m))
@@ -122,9 +130,20 @@ typedef uint64 SiftHtMask;
 static inline SiftHtMask
 sift_ht_match16_fast(const uint8 *ctrl, uint8 b)
 {
-	const uint8x16_t eq = vceqq_u8(vld1q_u8(ctrl), vdupq_n_u8(b));
+	if (__builtin_expect(sift_ht_use_simd, 1))
+	{
+		const uint8x16_t eq = vceqq_u8(vld1q_u8(ctrl), vdupq_n_u8(b));
 
-	return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)), 0);
+		return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)), 0);
+	}
+	{
+		uint64		m = 0;
+
+		for (int i = 0; i < SIFT_HT_GROUP_WIDTH; i++)
+			if (ctrl[i] == b)
+				m |= UINT64CONST(0xF) << (4 * i);
+		return m;
+	}
 }
 
 #define SIFT_HT_MASK_NEXT(m)	((uint32) (__builtin_ctzll(m) >> 2))
@@ -252,19 +271,50 @@ sift_ht_prefetch_key(const SiftSaltedHT *ht, uint64 hash)
 		__builtin_prefetch(s->key.wide.ref);
 }
 
-/* The index of the first occupied slot at or after pos (capacity when there is none): 16 control bytes at a time, whose top bits are the occupied ones. ctrl has 16 bytes after the capacity */
+/* The index of the first occupied slot at or after pos (capacity when there is none): 16 (SSE2/NEON) or 32 (AVX2) control bytes at a time, whose top bits are the occupied ones. ctrl has 16 bytes after the capacity */
 static inline uint32
 sift_ht_next_occupied(const SiftSaltedHT *ht, uint32 pos)
 {
+#if defined(__x86_64__)
+	if (__builtin_expect(sift_ht_use_simd, 1))
+	{
+		if (pos < ht->capacity)
+		{
+			const uint32 m = (uint32) _mm_movemask_epi8(_mm_loadu_si128((const __m128i *) (ht->ctrl + pos)));
+
+			if (m != 0)
+				return Min(pos + (uint32) __builtin_ctz(m), ht->capacity);
+			pos += 16;
+			if (__builtin_expect(sift_ht_use_avx2, 1))
+				return sift_ht_next_occupied_avx2(ht, pos);
+			while (pos < ht->capacity)
+			{
+				const uint32 m2 = (uint32) _mm_movemask_epi8(_mm_loadu_si128((const __m128i *) (ht->ctrl + pos)));
+
+				if (m2 != 0)
+					return Min(pos + (uint32) __builtin_ctz(m2), ht->capacity);
+				pos += 16;
+			}
+		}
+		return ht->capacity;
+	}
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+	if (__builtin_expect(sift_ht_use_simd, 1))
+	{
+		while (pos < ht->capacity)
+		{
+			const uint8x16_t occ = vcltzq_s8(vreinterpretq_s8_u8(vld1q_u8(ht->ctrl + pos)));
+			const uint64 m = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(occ), 4)), 0);
+
+			if (m != 0)
+				return Min(pos + (uint32) (__builtin_ctzll(m) >> 2), ht->capacity);
+			pos += 16;
+		}
+		return ht->capacity;
+	}
+#endif
 	while (pos < ht->capacity)
 	{
-#if defined(__x86_64__)
-		const uint32 m = (uint32) _mm_movemask_epi8(_mm_loadu_si128((const __m128i *) (ht->ctrl + pos)));
-
-		if (m != 0)
-			return Min(pos + (uint32) __builtin_ctz(m), ht->capacity);
-		pos += 16;
-#else
 		uint64		w;
 
 		memcpy(&w, ht->ctrl + pos, sizeof(w));
@@ -272,7 +322,6 @@ sift_ht_next_occupied(const SiftSaltedHT *ht, uint32 pos)
 		if (w != 0)
 			return Min(pos + ((uint32) __builtin_ctzll(w) >> 3), ht->capacity);
 		pos += 8;
-#endif
 	}
 	return ht->capacity;
 }

@@ -26,6 +26,7 @@ typedef struct SiftHll
 	uint8	   *r;				/* the register array once dense, else NULL */
 } SiftHll;
 
+extern void sift_hll_simd_init(void);
 extern void sift_hll_init(SiftHll *h, MemoryContext cxt);
 extern void sift_hll_add(SiftHll *h, uint64 hash);
 /* Merges a stored sketch (sift_hll_check passed) or another one into h */

@@ -386,8 +386,9 @@ agg/ht/generic.h	allocate loop	sift_genkey_presize_tab
 agg/ht/ht.c	allocate	ext_resize ht_arena_put
 agg/ht/ht.c	allocate*2	ht_alloc
 agg/ht/ht.c	loop	ht_arena_clear ht_capacity_for ht_find_empty ht_free_sets ht_grow ht_upsert_run sift_ht_init_ex sift_ht_match16 sift_ht_match16_scalar sift_ht_shrink_to
-agg/ht/ht.c	loop*2	ht_find ht_upsert
-agg/ht/ht.h	loop	sift_ht_next_occupied sift_radix_parts
+agg/ht/ht.c	loop*2	ht_find ht_upsert sift_ht_next_occupied_avx2
+agg/ht/ht.h	loop	sift_ht_match16_fast sift_radix_parts
+agg/ht/ht.h	loop*3	sift_ht_next_occupied
 agg/ht/rawkey.c	allocate	sift_rawkeys_presize sift_rawkeys_reset
 agg/ht/rawkey.c	allocate loop*2	raw_grow_table
 agg/ht/rawkey.c	allocate*2	raw_grow_entries raw_keep_bytes sift_rawkeys_new

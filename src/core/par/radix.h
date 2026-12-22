@@ -45,6 +45,7 @@ sift_radix_part(uint64 h)
 	return (uint32) (h >> (64 - SIFT_RADIX_BITS));
 }
 
+extern void sift_radix_simd_init(void);
 extern void sift_radix_init(SiftRadixOut *o, SiftArena *a);
 
 /*

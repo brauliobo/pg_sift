@@ -2,9 +2,10 @@
  * core/par/radix.c - the partition streams of core/par/radix.h.
  */
 #include "core/par/radix.h"
+#include "core/cpu.h"
 
-#ifdef __SSE2__
-#include <emmintrin.h>
+#if defined(__x86_64__)
+#include <immintrin.h>
 #endif
 
 void
@@ -43,26 +44,109 @@ stream_reserve(SiftRadixOut *o, uint32 p, uint32 len)
 }
 
 /* A full line of a stream, past the caches where the host has the instruction: the threads of phase 2 read it from other cores, long after it was written */
-static inline void
-line_copy(void *dst, const void *src)
+typedef struct SiftRadixOps
 {
-#ifdef __SSE2__
+	void		(*line_copy) (void *dst, const void *src);
+	void		(*publish) (void);
+} SiftRadixOps;
+
+static void
+line_copy_scalar(void *dst, const void *src)
+{
+	memcpy(dst, src, SIFT_RADIX_LINE);
+}
+
+static void
+publish_scalar(void)
+{
+}
+
+static const SiftRadixOps radix_ops_scalar = {
+	.line_copy = line_copy_scalar,
+	.publish = publish_scalar,
+};
+
+#if defined(__x86_64__)
+static void
+line_copy_sse2(void *dst, const void *src)
+{
 	if (((uintptr_t) dst & 15) == 0)
 	{
 		for (int i = 0; i < SIFT_RADIX_LINE / 16; i++)
-			_mm_stream_si128((__m128i *) dst + i, _mm_load_si128((const __m128i *) src + i));
+			_mm_stream_si128((__m128i *) dst + i, _mm_loadu_si128((const __m128i *) src + i));
 		return;
 	}
-#endif
 	memcpy(dst, src, SIFT_RADIX_LINE);
+}
+
+static SIFT_TARGET_AVX2 void
+line_copy_avx2(void *dst, const void *src)
+{
+	if (((uintptr_t) dst & 31) == 0)
+	{
+		for (int i = 0; i < SIFT_RADIX_LINE / 32; i++)
+			_mm256_stream_si256((__m256i *) dst + i, _mm256_loadu_si256((const __m256i *) src + i));
+		return;
+	}
+	line_copy_sse2(dst, src);
+}
+
+static void
+publish_x86(void)
+{
+	_mm_sfence();
+}
+
+static const SiftRadixOps radix_ops_sse2 = {
+	.line_copy = line_copy_sse2,
+	.publish = publish_x86,
+};
+
+static const SiftRadixOps radix_ops_avx2 = {
+	.line_copy = line_copy_avx2,
+	.publish = publish_x86,
+};
+#endif
+
+static const SiftRadixOps *radix_ops = &radix_ops_scalar;
+
+static void
+radix_rebind(const SiftCpu *cpu)
+{
+#if defined(__x86_64__)
+	if (cpu->active == SIFT_SIMD_SCALAR)
+		radix_ops = &radix_ops_scalar;
+	else if (cpu->active >= SIFT_SIMD_AVX2 && (cpu->flags & SIFT_CPU_AVX2))
+		radix_ops = &radix_ops_avx2;
+	else
+		radix_ops = &radix_ops_sse2;
+#else
+	(void) cpu;
+	radix_ops = &radix_ops_scalar;
+#endif
+}
+
+void
+sift_radix_simd_init(void)
+{
+	static bool done;
+
+	if (done)
+		return;
+	done = true;
+	sift_cpu_register(radix_rebind);
+}
+
+static inline void
+line_copy(void *dst, const void *src)
+{
+	radix_ops->line_copy(dst, src);
 }
 
 void
 sift_radix_publish(void)
 {
-#ifdef __SSE2__
-	_mm_sfence();
-#endif
+	radix_ops->publish();
 }
 
 void *

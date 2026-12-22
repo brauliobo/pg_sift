@@ -473,7 +473,9 @@ core/par/morsel.c	loop*3	sift_morsel_init_weighted
 core/par/pool.c	loop	lease_init lease_total_busy live_thread_reserve pool_wait sift_par_pool_start
 core/par/pool.c	loop*2	pool_main pool_stop_all
 core/par/pool.c	loop*3	pool_create
-core/par/radix.c	loop	line_copy sift_radix_mark sift_radix_rewind sift_radix_scan
+core/par/radix.c	callback	line_copy_scalar publish_scalar publish_x86
+core/par/radix.c	callback loop	line_copy_avx2 line_copy_sse2
+core/par/radix.c	loop	sift_radix_mark sift_radix_rewind sift_radix_scan
 core/par/topk.c	loop	sift_bound_raise sift_up swap_elems
 core/par/topk.c	loop*2	sift_down
 core/par/topk.c	loop*8	sift_par_topk_merge

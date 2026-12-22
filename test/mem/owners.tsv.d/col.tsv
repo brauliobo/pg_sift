@@ -4190,10 +4190,11 @@ col/granule/vec.c	loop*3	i64_to_bool_avx2
 col/granule/vec.c	loop*5	cursor_fill_ints
 col/hist.h	loop	sift_hist_below
 col/hll.c	allocate loop	densify
-col/hll.c	loop	compact sift_hll_build
-col/hll.c	loop*2	sift_hll_check sift_hll_merge sift_hll_merge_blob
-col/hll.c	loop*3	sift_hll_estimate
-col/hll.c	loop*4	sift_hll_encode
+col/hll.c	callback loop	hll_count_zero_avx2 hll_count_zero_scalar hll_merge_dense_avx2 hll_merge_dense_neon hll_merge_dense_scalar hll_merge_packed6_avx2 hll_merge_packed6_scalar hll_pack6_avx2 hll_pack6_neon hll_pack6_scalar
+col/hll.c	callback loop*2	hll_count_zero_neon hll_merge_packed6_neon
+col/hll.c	loop	compact sift_hll_build sift_hll_merge sift_hll_merge_blob
+col/hll.c	loop*2	sift_hll_check sift_hll_encode
+col/hll.c	loop*4	sift_hll_estimate
 col/ixscan.c	loop	fetch_heap index_row sift_ix_att_pos sift_ixscan_init sift_ixscan_next_slot
 col/jsonb.c	allocate	keep_payload track_shred_keys
 col/jsonb.c	allocate loop*2	fill_group sift_col_shred_row_rc take_image_marks
@@ -4226,8 +4227,8 @@ col/kll.c	allocate loop	regrow sift_kll_merge
 col/kll.c	allocate loop*2	sift_kll_decode sift_kll_encode sift_kll_quantiles_without sift_kll_sec_build
 col/kll.c	allocate loop*3	weighted_view
 col/kll.c	loop	among compress fill_caps get_le level_to_compact merge_runs param_k put_le quantile_of sift_kll_sec_find sift_kll_spec_col_is sift_kll_weight skip_blank
-col/kll.c	loop*2	crc_update levels_sorted_within sift_kll_quantiles sift_kll_sec_check wire_parse
-col/kll.c	loop*3	compact_level quantile_left
+col/kll.c	loop*2	compact_level crc_update levels_sorted_within sift_kll_quantiles sift_kll_sec_check wire_parse
+col/kll.c	loop*3	quantile_left
 col/kll.c	loop*7	sift_kll_spec_parse
 col/like/neon.c	callback loop*2	sift_like_find_neon sift_like_fold_ascii_neon sift_like_has_high_neon
 col/like/simd.c	callback loop	fold_ascii_scalar has_high_scalar sift_like_find_scalar

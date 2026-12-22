@@ -3,6 +3,7 @@
  * second item of a full level, the merge of two sketches in one pass over their levels, and the stored form. The portable core: core/host.h and the C library only, no global state.
  */
 #include "col/kll.h"
+#include "core/fmv.h"
 #include "core/limits.h"
 #include "core/span.h"
 
@@ -150,6 +151,13 @@ scratch(SiftKll *s, uint32 n)
 	return s->tmp;
 }
 
+/* Stride-2 compaction extraction: FMV vectorizes with AVX2/AVX-512/NEON and respects sift.simd = 'scalar' */
+SIFT_FMV_DEFINE_VOID(static, kll_pick2, (double *SIFT_RESTRICT dst, const double *SIFT_RESTRICT src, uint32 n), (dst, src, n),
+{
+	for (uint32 j = 0; j < n; j++)
+		dst[j] = src[2 * j];
+})
+
 /*
  * Level h keeps its first item when it has an odd count and hands every second one of the rest, from an even or odd place by the generator, to level h + 1 (made when it is the top):
  * the lower levels move up by the number of items that left, the merged level h + 1 is written ahead of its old items.
@@ -183,8 +191,7 @@ compact_level(SiftKll *s, unsigned h)
 	picks = scratch(s, count);
 	it = s->items;
 	keep = left ? it[lo] : 0;
-	for (uint32 j = 0; j < count; j++)
-		picks[j] = it[lo + left + par + 2 * j];
+	kll_pick2(picks, it + lo + left + par, count);
 	up_lo = s->lvl[h + 1];
 	up_sz = s->lvl[h + 2] - up_lo;
 	w = up_lo - count;
