@@ -45,7 +45,7 @@ jobs:
       BUILD_PG: ${{ matrix.pg || inputs.pg }}
       CACHE_FLAVOR: ${{ matrix.name == 'prev-pg' && format('prev-pg{0}', matrix.pg) || matrix.name }}
       CCACHE_COMPRESS: 1
-      CCACHE_COMPRESSLEVEL: 6
+      CCACHE_COMPRESSLEVEL: 1
       CCACHE_COMPILERCHECK: content
       CCACHE_MAXSIZE: 500M
     steps:
@@ -140,6 +140,7 @@ jobs:
           SIFT_ROOT_NAME: ${{ matrix.name == 'prev-pg' && 'prev-pg' || '' }}
           SIFT_BUNDLE_PGTOOLS: ${{ matrix.name == 'testing' && '1' || '' }}
         run: |
+          ccache -z >/dev/null || true
           read -ra flavor_list <<<"$FLAVORS"
           scripts/ci/build.sh "$RUNNER_TEMP/bin" "${flavor_list[@]}"
 
@@ -149,6 +150,7 @@ jobs:
           CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_NOHASHDIR: 1
         run: |
+          ccache -z >/dev/null || true
           out="$RUNNER_TEMP/bin"
           scripts/run/fuzz.sh --build-only "$out/root-fuzz"
           tar -C "$out" -cf - root-fuzz | zstd -T4 -3 -q -o "$out/sift-bin.tar.zst"
@@ -160,7 +162,7 @@ jobs:
           ccache -s
 
       - name: Keep the compiler cache
-        if: ${{ steps.ccache-cache.outcome == 'success' && steps.ccache-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.ccache-cache.outcome == 'success' && steps.ccache-cache.outputs.cache-hit != 'true' }}
         uses: ./.github/actions/cache-save
         with:
           key: ${{ steps.ccache.outputs.key }}

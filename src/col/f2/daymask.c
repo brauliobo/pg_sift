@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "col/f2/daymask.h"
+#include "core/popcount.h"
 
 #define DAYMASK_USECS_PER_DAY	INT64CONST(86400000000)
 
@@ -156,7 +157,7 @@ sift_daymask_add_granule(SiftDaymaskBuilder *b, const SiftColIn *col, int nrows)
 			bits[off >> 6] |= UINT64CONST(1) << (off & 63);
 		}
 		for (uint32 w = 0; w < nwords; w++)
-			ndays += (uint32) __builtin_popcountll(bits[w]);
+			ndays += sift_pc64(bits[w]);
 		if (ndays <= SIFT_DAYMASK_SPARSE_CAP && (uint64) ndays * sizeof(uint16) < (uint64) nwords * sizeof(uint64))
 		{
 			uint16		offs[SIFT_DAYMASK_SPARSE_CAP];

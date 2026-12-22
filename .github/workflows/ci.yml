@@ -70,7 +70,7 @@ permissions:
 env:
   SIFT_PUBLIC_TREE: ${{ github.event.repository.private == false }}
   CCACHE_COMPRESS: 1
-  CCACHE_COMPRESSLEVEL: 6
+  CCACHE_COMPRESSLEVEL: 1
   CCACHE_COMPILERCHECK: content
   CCACHE_MAXSIZE: 500M
 
@@ -199,7 +199,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      CCACHE_MAXSIZE: 200M
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v6
 
@@ -230,7 +230,7 @@ jobs:
         env:
           PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
       - uses: ./.github/actions/cache-save
-        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
         with:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
           prefix: ccache-lint-${{ runner.arch }}-
@@ -575,13 +575,6 @@ jobs:
         run: |
           ccache -c >/dev/null || true
           ccache -s
-      - uses: ./.github/actions/cache-save
-        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
-          prefix: ccache-macos-${{ runner.arch }}-
-
       - uses: ./.github/actions/cache-save
         if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
         with:

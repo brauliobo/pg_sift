@@ -33,7 +33,7 @@ fast_build_env() { # SRC: exports what makes a build quicker: a compiler cache k
 	if command -v ccache >/dev/null; then
 		# Keep pgtest's RAM cache selection from overriding the directory CI restores.
 		export CCACHE_DIR="${CCACHE_DIR:-$(ccache --get-config cache_dir)}"
-		export CCACHE_NOHASHDIR=1 CCACHE_BASEDIR=$1 CCACHE_COMPRESS=1 CCACHE_COMPRESSLEVEL=${CCACHE_COMPRESSLEVEL:-6} CCACHE_COMPILERCHECK=${CCACHE_COMPILERCHECK:-content} CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-500M}
+		export CCACHE_NOHASHDIR=1 CCACHE_BASEDIR=$1 CCACHE_COMPRESS=1 CCACHE_COMPRESSLEVEL=${CCACHE_COMPRESSLEVEL:-1} CCACHE_COMPILERCHECK=${CCACHE_COMPILERCHECK:-content} CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-500M}
 	fi
 	[[ -n ${SIFT_LTO:-} ]] || ! command -v ld.lld >/dev/null || export PG_LDFLAGS="${PG_LDFLAGS:-} -fuse-ld=lld"
 }
@@ -59,7 +59,7 @@ build_failure() { # FLAVOR LOG: the lines that name the failure (compiler and li
 }
 
 stage_flavor() { # OUT FLAVOR: runs as its own process (--stage), where set -e holds; in a `||` list it would be off and a failed build would go on to be staged
-	local out=$1 f=$2 src=${SIFT_SRC_DIR:-$1/src} jobs=${SIFT_MAKE_JOBS:-4} name=${SIFT_ROOT_NAME:-$2} root isa tools=0 isa_st=0
+	local out=$1 f=$2 src=${SIFT_SRC_DIR:-$1/src} jobs=${SIFT_MAKE_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)} name=${SIFT_ROOT_NAME:-$2} root isa tools=0 isa_st=0
 	root=$1/root-$name
 	fast_build_env "$src"
 	[[ $f != sb8 ]] || root=$root/root
@@ -107,7 +107,7 @@ if [[ ${1:-} == --selftest ]]; then
 	[[ $(build_failure selftest "$d/log" | grep -c "call to undeclared function") == 1 ]] || { echo "selftest: the failure report lacks the compiler error that precedes 200 lines of noise"; exit 1; }
 	# the compiler cache keys an object by its content and the linker is lld, unless SIFT_LTO links through the compiler's own plugin
 	if command -v ccache >/dev/null; then
-		[[ $(unset CCACHE_BASEDIR CCACHE_NOHASHDIR CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_COMPILERCHECK CCACHE_MAXSIZE; fast_build_env /src/tree; echo "$CCACHE_BASEDIR $CCACHE_NOHASHDIR $CCACHE_COMPRESS $CCACHE_COMPRESSLEVEL $CCACHE_COMPILERCHECK $CCACHE_MAXSIZE") == '/src/tree 1 1 6 content 500M' ]] ||
+		[[ $(unset CCACHE_BASEDIR CCACHE_NOHASHDIR CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_COMPILERCHECK CCACHE_MAXSIZE; fast_build_env /src/tree; echo "$CCACHE_BASEDIR $CCACHE_NOHASHDIR $CCACHE_COMPRESS $CCACHE_COMPRESSLEVEL $CCACHE_COMPILERCHECK $CCACHE_MAXSIZE") == '/src/tree 1 1 1 content 500M' ]] ||
 			{ echo "selftest: the build does not configure ccache defaults (CCACHE_BASEDIR, CCACHE_NOHASHDIR, CCACHE_COMPRESS, CCACHE_COMPRESSLEVEL, CCACHE_COMPILERCHECK, CCACHE_MAXSIZE)"; exit 1; }
 	fi
 	if command -v ld.lld >/dev/null; then
