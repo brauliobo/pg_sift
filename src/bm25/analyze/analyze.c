@@ -602,6 +602,104 @@ sift_analyzer_spare_terms(SiftAnalyzer *a, size_t n)
 	return a->spare;
 }
 
+/*
+ * Expands synthetic prefix terms from already-analyzed base terms (preserving
+ * positions on the input terms and regenerating any legacy prefix terms).
+ */
+int
+sift_analyzer_expand_prefixes(SiftAnalyzer *a, const SiftTermFreq *in, int nterms, SiftTermFreq **out)
+{
+	const int	max_terms = (int) sift_limit(doc_terms, SIFT_MAX_DOC_TERMS);
+	size_t		used = 0;
+	int			npfx = 0,
+				nbase = 0,
+				total;
+	uint32		k = 0;
+
+	if (a->cfg.prefix_len == 0 || nterms == 0)
+	{
+		*out = (SiftTermFreq *) in;
+		return nterms;
+	}
+	if (!bag_table(a, 64, 0))
+		return -1;
+	for (int i = 0; i < nterms; i++)
+	{
+		const char *b = in[i].term;
+		int			len = in[i].len;
+		int			skip = 0,
+					wlen,
+					prev = 0;
+		char		field = 0;
+
+		if (len == 0)
+			continue;
+		if (SIFT_FIELD_TERM(b[0], a->cfg.nfields))
+		{
+			if (len > 1 && b[1] == SIFT_PREFIX_SEP)
+				continue;
+			field = b[0];
+			skip = 1;
+		}
+		else if (b[0] == SIFT_PREFIX_SEP)
+			continue;
+		else if (SIFT_SYNTHETIC_TERM(b))
+		{
+			nbase++;
+			continue;
+		}
+		nbase++;
+		wlen = len - skip;
+		for (int l = 1; l <= a->cfg.prefix_len && prev < wlen; l++)
+		{
+			const char *w = b + skip;
+			int			n = prefix_end(a, w, wlen, prev);
+			char	   *dst;
+
+			REQUIRE_ROOM(a, buf, bufcap, used + 2 + n + DST_CAP, -1);
+			dst = a->buf + used;
+			if (field)
+				*dst++ = field;
+			*dst++ = SIFT_PREFIX_SEP;
+			memcpy(dst, w, n);
+			if (bag_add(a, &used, &npfx, (dst - (a->buf + used)) + n, in[i].tf, max_terms) < 0)
+				return -1;
+			prev = n;
+		}
+	}
+	total = nbase + npfx;
+	if (total > max_terms)
+		ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("sift: document has more than %d distinct terms", max_terms),
+				 errhint("Index smaller documents.")));
+	REQUIRE_ROOM(a, terms, termcap, total, -1);
+	for (int i = 0; i < nterms; i++)
+	{
+		const char *b = in[i].term;
+		int			len = in[i].len;
+
+		if (len == 0)
+			continue;
+		if (b[0] == SIFT_PREFIX_SEP || (SIFT_FIELD_TERM(b[0], a->cfg.nfields) && len > 1 && b[1] == SIFT_PREFIX_SEP))
+			continue;
+		a->terms[k++] = in[i];
+	}
+	for (int t = 0; t < npfx; t++)
+	{
+		BagTerm    *b = &a->bag[t];
+
+		a->terms[k++] = (SiftTermFreq)
+		{
+			.term = a->buf + b->off, .len = b->len,
+			.tf = Min(b->tf, (uint32) sift_limit(term_tf, SIFT_MAX_TF)),
+			.hash = (uint32) (b->h >> 32)
+		};
+	}
+	*out = a->terms;
+	return (int) k;
+}
+
 /* ts: the analyzer's stop words keep a position, so each token has its own; the loop is compiled for both so the others pay nothing */
 int
 sift_analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint32 *dl)

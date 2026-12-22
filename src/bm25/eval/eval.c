@@ -181,6 +181,7 @@ indexed_leaf(SiftPlan *p, const SiftQNode *n, Place at)
 {
 	char	   *term = MemoryContextAlloc(p->mcxt, Max(n->textlen + 2, SIFT_MAX_TERM_BYTES + 1));
 	int			len = 0;
+	EvalNode   *e;
 
 	if (n->kind == SQ_TERM)
 		return term_leaf(p, n, term, sift_term_encode_field(term, n->field, n->text, n->textlen), at, NULL);
@@ -188,7 +189,9 @@ indexed_leaf(SiftPlan *p, const SiftQNode *n, Place at)
 		term[len++] = SIFT_FIELD_BYTE(n->field);
 	term[len++] = SIFT_PREFIX_SEP;
 	memcpy(term + len, n->text, n->textlen);
-	return term_leaf(p, n, term, len + n->textlen, at, NULL);
+	e = term_leaf(p, n, term, len + n->textlen, at, NULL);
+	p->leaves[e->leaf].gram = true;
+	return e;
 }
 
 /* A phrase with more terms than this finds its repeated terms by hash, not by comparing every pair */

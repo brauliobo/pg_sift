@@ -175,6 +175,7 @@ sift_fields_next(const char **s, const char **name, int *len)
 extern void sift_analyzer_config_default(SiftAnalyzerConfig *cfg);
 extern void sift_analyzer_config_from_options(const SiftOptions *opts, SiftAnalyzerConfig *cfg);
 extern SiftTermFreq *sift_analyzer_spare_terms(SiftAnalyzer *a, size_t n);
+extern int	sift_analyzer_expand_prefixes(SiftAnalyzer *a, const SiftTermFreq *in, int nterms, SiftTermFreq **out);
 extern void sift_analyzer_config_from_index(Relation index, SiftAnalyzerConfig *cfg);
 extern void sift_analyzer_config_with_fields(const SiftOptions *opts, const char *fields, SiftAnalyzerConfig *cfg);
 

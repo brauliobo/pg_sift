@@ -955,8 +955,10 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 
 		sift_analyzer_config_from_index(index, &cfg);
 		st = indexInfo->ii_AmCache = MemoryContextAllocZero(indexInfo->ii_Context, sizeof(*st));
-		st->analyzer = sift_analyzer_create(&cfg, indexInfo->ii_Context);
 		st->layout = cfg.hash;
+		/* Synthetic prefix terms are expanded at segment promotion; wbuf scans match prefixes on base tokens. */
+		cfg.prefix_len = 0;
+		st->analyzer = sift_analyzer_create(&cfg, indexInfo->ii_Context);
 		st->pos_eligible = opts->positions && !cfg.keyword &&
 			sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT);
 		sift_bm25_doc_keys(index, &st->keys, indexInfo->ii_Context);

@@ -425,7 +425,7 @@ dump_postings(void *arg, const SiftKey *keys, const uint8 *tf, const uint16 *dl,
 }
 
 static void
-add_wbuf(bloom_filter *bf, Relation index, const SiftSegEntry *e)
+add_wbuf(bloom_filter *bf, Relation index, const SiftSegEntry *e, SiftAnalyzer *pfx_an)
 {
 	SiftWbufReader *r = sift_wbuf_open(index, e, CurrentMemoryContext, NULL, NULL);
 	SiftWbufDoc	d;
@@ -438,8 +438,22 @@ add_wbuf(bloom_filter *bf, Relation index, const SiftSegEntry *e)
 		if (d.deleted)
 			continue;
 		fp_add(bf, 0, key, 0);
-		for (int i = 0; i < d.nterms; t += d.len[i++])
-			fp_add(bf, sift_term_hash64(t, d.len[i]), key, d.tf[i]);
+		if (pfx_an != NULL && d.nterms > 0)
+		{
+			SiftTermFreq *in = sift_analyzer_spare_terms(pfx_an, d.nterms);
+			SiftTermFreq *terms;
+			int			n;
+
+			for (int i = 0; i < d.nterms; t += d.len[i++])
+				in[i] = (SiftTermFreq) {.term = t, .len = d.len[i], .tf = d.tf[i], .hash = d.hash[i]};
+			n = sift_analyzer_expand_prefixes(pfx_an, in, d.nterms, &terms);
+			for (int i = 0; i < n; i++)
+				fp_add(bf, sift_term_hash64(terms[i].term, terms[i].len), key, terms[i].tf);
+			sift_analyzer_reset(pfx_an);
+		}
+		else
+			for (int i = 0; i < d.nterms; t += d.len[i++])
+				fp_add(bf, sift_term_hash64(t, d.len[i]), key, d.tf[i]);
 	}
 	sift_wbuf_close(r);
 }
@@ -493,6 +507,8 @@ verify_heap(Relation index, const SiftDirSnapshot *snap, Snapshot snapshot, uint
 	HeapCheck	hc = {.index = index};
 	HeapDump	dump = {0};
 
+	sift_analyzer_config_from_index(index, &cfg);
+	hc.an = sift_analyzer_create(&cfg, cxt);
 	hc.bf = bloom_create(Max(nelems, 1), sift_mem_maint_kb(), pg_prng_uint64(&pg_global_prng_state));
 	dump.bf = hc.bf;
 	for (int i = 0; i < snap->nsegs; i++)
@@ -510,10 +526,8 @@ verify_heap(Relation index, const SiftDirSnapshot *snap, Snapshot snapshot, uint
 			MemoryContextDelete(segcx);
 		}
 		else
-			add_wbuf(hc.bf, index, &snap->segs[i]);
+			add_wbuf(hc.bf, index, &snap->segs[i], cfg.prefix_len ? hc.an : NULL);
 	}
-	sift_analyzer_config_from_index(index, &cfg);
-	hc.an = sift_analyzer_create(&cfg, cxt);
 	sift_bm25_doc_keys(index, &hc.keys, cxt);
 	hc.rowcx = sift_mem_allocset_create(cxt, "sift verify heap row");
 	info->ii_Concurrent = true;

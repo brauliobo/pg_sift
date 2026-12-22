@@ -1,0 +1,1 @@
+bm25/wbuf/prefix_wal	src/bm25/analyze/analyze.c:sift_analyzer_expand_prefixes src/bm25/eval/eval.c:indexed_leaf src/bm25/segment/sql.c:add_wbuf src/bm25/step.c:write_docs src/bm25/wbind.c:doc_hits src/bm25/wbind.c:node_may_match src/bm25/wbind.c:note_tf_sum src/bm25/wbind.c:wbuf_leaf_ok src/bm25/wbind.c:wbuf_tab_build src/bm25/wbuf.c:sift_aminsert

@@ -29,7 +29,8 @@ node_may_match(const SiftPlan *p, const EvalNode *n, const uint64 *bloom, int nw
 		case EN_NOTHING:
 			return false;
 		case EN_LEAF:
-			return p->leaves[n->leaf].m != NULL || sift_wbuf_bloom_has(bloom, nwords, p->leaves[n->leaf].hash);
+			return p->leaves[n->leaf].m != NULL || p->leaves[n->leaf].gram ||
+				sift_wbuf_bloom_has(bloom, nwords, p->leaves[n->leaf].hash);
 		case EN_NOT:
 		case EN_ALL:
 			return true;
@@ -62,7 +63,9 @@ wbuf_leaf_ok(void *arg, const uint64 *bloom, int nwords)
 	const SiftPlan *p = arg;
 
 	for (int i = 0; i < p->nleaves; i++)
-		if (p->leaves[i].scoring && (p->leaves[i].m != NULL || sift_wbuf_bloom_has(bloom, nwords, p->leaves[i].hash)))
+		if (p->leaves[i].scoring &&
+			(p->leaves[i].m != NULL || p->leaves[i].gram ||
+			 sift_wbuf_bloom_has(bloom, nwords, p->leaves[i].hash)))
 			return true;
 	return false;
 }
@@ -87,6 +90,8 @@ typedef struct WbufTab
 	uint32		mask;
 	int		   *wild;
 	int			nwild;
+	int		   *gram;
+	int			ngram;
 	int			nexact;
 } WbufTab;
 
@@ -101,9 +106,13 @@ wbuf_tab_build(const SiftPlan *p, WbufTab *tab)
 {
 	uint32		size = 8;
 
-	*tab = (WbufTab) {.next = palloc(Max(p->nleaves, 1) * sizeof(int32)),.wild = palloc(Max(p->nleaves, 1) * sizeof(int))};
+	*tab = (WbufTab) {
+		.next = palloc(Max(p->nleaves, 1) * sizeof(int32)),
+		.wild = palloc(Max(p->nleaves, 1) * sizeof(int)),
+		.gram = palloc(Max(p->nleaves, 1) * sizeof(int))
+	};
 	for (int i = 0; i < p->nleaves; i++)
-		tab->nexact += p->leaves[i].m == NULL;
+		tab->nexact += p->leaves[i].m == NULL && !p->leaves[i].gram;
 	while (size < 2 * (uint32) tab->nexact)
 		size *= 2;
 	tab->mask = size - 1;
@@ -116,6 +125,11 @@ wbuf_tab_build(const SiftPlan *p, WbufTab *tab)
 		if (l->m != NULL)
 		{
 			tab->wild[tab->nwild++] = i;
+			continue;
+		}
+		if (l->gram)
+		{
+			tab->gram[tab->ngram++] = i;
 			continue;
 		}
 		for (s = l->hash & tab->mask; tab->head[s]; s = (s + 1) & tab->mask)
@@ -132,6 +146,7 @@ wbuf_tab_free(WbufTab *tab)
 	pfree(tab->head);
 	pfree(tab->next);
 	pfree(tab->wild);
+	pfree(tab->gram);
 }
 
 /* The first leaf of the plain leaves with the term of the doc at hash/t/len, or -1 */
@@ -369,6 +384,16 @@ note_tf(DocHits *h, int leaf, uint8 tf)
 	h->best[leaf] = Max(h->best[leaf], tf);
 }
 
+static void
+note_tf_sum(DocHits *h, int leaf, uint8 tf)
+{
+	uint32		sum = (uint32) h->best[leaf] + tf;
+
+	if (h->best[leaf] == 0)
+		h->touched[h->ntouched++] = leaf;
+	h->best[leaf] = (uint8) Min(sum, (uint32) SIFT_MAX_TF);
+}
+
 /*
  * Which leaves the doc has a term of (hit[]), the best tf of every scoring leaf, and one more document for every term of a scoring
  * leaf that it has (deleted docs count like in the statistics): one pass over the terms of the doc, a plain leaf found by its hash in
@@ -425,6 +450,38 @@ doc_hits(SiftPlan *p, const WbufTab *tab, const SiftWbufDoc *d, DocHits *h)
 				leaf_wbuf_count(p, l, t, d->len[j]);
 				note_tf(h, tab->wild[w], d->tf[j]);
 			}
+		}
+		for (int g = 0; g < tab->ngram; g++)
+		{
+			int			gi = tab->gram[g];
+			EvalLeaf   *l = &p->leaves[gi];
+			bool		counts = l->scoring && p->scoring;
+			int			skip = l->field ? 1 : 0;
+			int			plen = l->node->textlen - skip - 1;
+
+			if ((!counts && h->hit[gi]) || d->len[j] <= skip || d->len[j] < skip + plen)
+				continue;
+			if (skip && t[0] != l->node->text[0])
+				continue;
+			if (SIFT_SYNTHETIC_TERM(t + skip) || memcmp(t + skip, l->node->text + skip + 1, plen) != 0)
+				continue;
+			if (!h->hit[gi])
+			{
+				h->hit[gi] = true;
+				if (counts)
+				{
+					if (h->ent[gi] == NULL)
+					{
+						char		key[SIFT_MAX_TERM_BYTES + 1] = {0};
+
+						memcpy(key, l->node->text, l->node->textlen);
+						h->ent[gi] = leaf_wbuf_term(p, l, key);
+					}
+					h->ent[gi]->df++;
+				}
+			}
+			if (counts)
+				note_tf_sum(h, gi, d->tf[j]);
 		}
 	}
 }

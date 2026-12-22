@@ -29,6 +29,7 @@ typedef struct EvalLeaf
 	uint8		field;			/* the index field the leaf searches (1..), 0: the whole text */
 	SiftTermMatcher *m;			/* NULL for a plain term */
 	uint32		hash;			/* plain term: sift_term_hash */
+	bool		gram;			/* indexed prefix term ([field] SEP prefix): exact lookup in segments, prefix match in wbufs */
 	bool		scoring;		/* a positive leaf: counts in the score */
 	const SiftQNode *phrase;	/* the phrase this leaf is a term of, or NULL */
 	int			optional;		/* phrase number for conditional scoring, or -1 */

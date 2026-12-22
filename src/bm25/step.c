@@ -296,6 +296,16 @@ write_docs(Relation index, SiftWriteTarget *wt, Tuplesortstate *sort, DocText *d
 	SiftInvBuf *inv = inv_create_for(index, inv_budget(sort), CurrentMemoryContext, dt != NULL || with_pos);
 	RunList		runs = {.run = palloc(sizeof(SiftRun *)),.max = 1};
 	DocCursor	c = {.sort = sort,.terms = palloc(sizeof(SiftTermFreq)),.maxterms = 1};
+	SiftAnalyzer *pfx_an = NULL;
+
+	if (with_pos || dt == NULL)
+	{
+		SiftAnalyzerConfig cfg;
+
+		sift_analyzer_config_from_index(index, &cfg);
+		if (cfg.prefix_len)
+			pfx_an = sift_analyzer_create(&cfg, CurrentMemoryContext);
+	}
 
 	for (;;)
 	{
@@ -321,7 +331,11 @@ write_docs(Relation index, SiftWriteTarget *wt, Tuplesortstate *sort, DocText *d
 		}
 		else if (dt != NULL && !sift_doctext_terms(dt, &tid, &terms, &nterms, &dl, &len))
 			continue;
+		if (pfx_an != NULL)
+			nterms = sift_analyzer_expand_prefixes(pfx_an, terms, nterms, &terms);
 		inv_add_doc(inv, &runs, with_pos ? NULL : dt, &tid, terms, nterms, dl, len);
+		if (pfx_an != NULL)
+			sift_analyzer_reset(pfx_an);
 	}
 	sift_doctext_close(dt);
 	if (runs.n == 0 && sift_inv_empty(inv))
