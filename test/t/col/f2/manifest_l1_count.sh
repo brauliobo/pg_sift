@@ -109,10 +109,10 @@ requests=$(sql "$p" 'SELECT sift._test_maint_workers_hold(1) = 1' "${gate[@]}" \
 	"SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'days_col'::regclass" 'SELECT sift._test_maint_workers_hold(0)') ||
 	bail "time slice gate flushes failed"
 mapfile -t requests <<<"$requests"
-check "flush beside small L1 parts of two days queues no compaction (${requests[*]:0:3})" test "${requests[*]:0:3}" = 't t -'
-check "flush of a second small L1 part of one day queues one L2 compaction (${requests[*]:3:2})" test "${requests[*]:3:2}" = 't compact_l2'
+check "flush beside closed-epoch L1 parts of two days queues compact_l2 (${requests[*]:0:3})" test "${requests[*]:0:3}" = 't t compact_l2'
+check "flush of a second small L1 part of one day keeps compact_l2 queued (${requests[*]:3:2})" test "${requests[*]:3:2}" = 't compact_l2'
 check "the maintenance drains the queue of the time slice index (${requests[*]:5})" test "${requests[*]:5}" = 't 0 0'
-check "the L1 parts of the second day merge and the first day's part stays in L1" test "$(sql "$p" "SELECT count(*) FROM sift.parts('days_col') WHERE level = 1")" = 1
+check "closed-epoch L1 parts promote to L2 and only the open epoch stays in L1" test "$(sql "$p" "SELECT count(*) FROM sift.parts('days_col') WHERE level = 1")" = 0
 
 rel=pairs
 sql "$p" 'CREATE TABLE pairs (id int NOT NULL, v int NOT NULL)' \
