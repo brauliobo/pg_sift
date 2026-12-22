@@ -98,6 +98,10 @@ SELECT count(*) FROM (SELECT * FROM sift._test_f2_partitions('records_base') WHE
 CROSS JOIN LATERAL sift._test_f2_compact('records_base', p.part_id, p.key_lo,
 	ARRAY(SELECT part_gen FROM sift._test_f2_parts('records_base', p.part_id, p.key_lo) WHERE level = 0)) c
 WHERE c.done \g /dev/null
+SELECT count(*) FROM sift._test_f2_partitions('records_base') p
+CROSS JOIN LATERAL sift._test_f2_compact('records_base', p.part_id, p.key_lo,
+	ARRAY(SELECT part_gen FROM sift._test_f2_parts('records_base', p.part_id, p.key_lo) WHERE level = 1)) c
+WHERE c.done \g /dev/null
 
 CREATE INDEX records_pa ON records USING sift_preagg (grp) INCLUDE (val)
 	WITH (granularity = 'granule', refresh = 'manual');
