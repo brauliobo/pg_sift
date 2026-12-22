@@ -104,7 +104,8 @@ SELECT * FROM sift._test_f2_alloc('events_col', 640) \gset
 SELECT sift._test_f2_release('events_col', :reserve_start, :reserve_nblocks_out, 'old') AS released \gset
 SELECT sift._test_f2_reclaim('events_col') AS reclaimed \gset
 SELECT sift._test_f2_release('events_col', :start, :nblocks_out, 'now') AS released \gset
-SELECT greatest(relation_blocks, high_water) AS hw FROM sift.space('events_col') \gset
+SELECT greatest(s.relation_blocks, m.high_water) AS hw
+FROM sift.space('events_col') s, sift._test_f2_meta('events_col') m \gset
 SELECT sift._test_f2_extend_file('events_col', :hw + 8) AS extended \gset
 SELECT :start, :start + :nblocks_out, pg_current_xact_id();
 COMMIT;
