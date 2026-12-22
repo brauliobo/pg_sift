@@ -72,6 +72,12 @@ sift_agg_map_month_day_pair(PlannerInfo *root, RelOptInfo *rel,
 
 	if (veto_io != NULL && *veto_io != NIL)
 	{
+		const char *month_veto = sift_preagg_veto_reason(*veto_io, month_oid);
+		const char *day_veto = sift_preagg_veto_reason(*veto_io, day_oid);
+
+		if ((month_veto != NULL && strcmp(month_veto, "cube_cost_exceeds_raw") == 0) ||
+			(day_veto != NULL && strcmp(day_veto, "cube_cost_exceeds_raw") == 0))
+			return InvalidOid;
 		foreach_node(List, entry, *veto_io)
 		{
 			const Oid	oid = (Oid) intVal(linitial(entry));

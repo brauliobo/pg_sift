@@ -187,6 +187,7 @@ TESTING_REGRESS += col/f2/map_preagg_cost_prune
 TESTING_REGRESS += col/f2/map_preagg_edge_day_stitch
 TESTING_REGRESS += col/f2/map_preagg_plan_where_dims
 TESTING_REGRESS += col/f2/map_preagg_rolling_window_cost
+TESTING_REGRESS += col/f2/map_preagg_short_window_cost
 TESTING_REGRESS += col/f2/map_preagg_ts_calendar
 TESTING_REGRESS += col/f2/marks_prewhere
 TESTING_REGRESS += col/f2/merge_step_reclaim

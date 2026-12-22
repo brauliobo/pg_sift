@@ -31,6 +31,7 @@
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/family_meta.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/store/scan.h"
 #include "core/horizon.h"
@@ -597,11 +598,11 @@ scale_cube_stats(const PreaggCostMemo *facts, const SiftPreaggIndexSpec *definit
  */
 static double
 stored_equiv_rows(const SiftAggSpec *spec, const SiftPreaggCubeDesc *cube,
-				  double cells, double bytes, double uncovered, double boundary, double row_elems)
+				  double cells, double bytes, double uncovered, double boundary, double match_frac, double row_elems)
 {
 	const double fixed_startup = 16.0;
 	const double io_equiv = bytes / (double) BLCKSZ;
-	const double row_work = sift_preagg_elem_raw_budget(1, 1.0, row_elems);
+	const double row_work = sift_preagg_elem_raw_budget(1, match_frac, row_elems);
 	bool		has_dist = false;
 
 	for (int j = 0; j < spec->naggs; j++)
@@ -663,14 +664,14 @@ price_matched_cube(Relation index, const PreaggCostMemo *facts, const SiftPreagg
 
 		cost->rows = stored_equiv_rows(spec, cube, fm_cells > 0.0 ? fm_cells : groups, fm_bytes,
 									   uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary,
-									   meta_row_elems > 0.0 ? meta_row_elems : SIFT_PREAGG_RAW_ROW_ELEMS);
+									   selectivity, meta_row_elems > 0.0 ? meta_row_elems : SIFT_PREAGG_RAW_ROW_ELEMS);
 		cost->rank = sift_preagg_cube_route_cost(cm, &rin);
 	}
 	else
 	{
 		cost->rows = stored_equiv_rows(spec, cube, est_cells > 0.0 ? est_cells : groups, est_bytes,
 									   uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary,
-									   SIFT_PREAGG_RAW_ROW_ELEMS);
+									   selectivity, SIFT_PREAGG_RAW_ROW_ELEMS);
 		cost->rank = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
 			.cube_bytes = est_bytes,
 			.est_cells = est_cells,
@@ -936,51 +937,41 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 			map_qual_constrains_leaf(spec, first, natt, base_key2) &&
 			sift_agg_preagg_find_dim(cube, base_key2) >= 0;
 		const double cell_prune_share = can_prune_key2
-			? prune_share * selectivity
+			? (prune_share < scan_share ? prune_share * selectivity : Min(prune_share, selectivity))
 			: (can_prune && !has_lookup && selectivity > 0.0 && selectivity < 1.0)
-				? Min(prune_share, selectivity)
-				: prune_share;
+				? Min(prune_share, selectivity) : prune_share;
 		const double linked_ratio = rows > 0.0 ? Min(rows, (double) facts->linked_rows) / rows : 0.0;
 		const double cov_frac = (map_cov.dim_direct && map_cov.cal_aligned) ? linked_ratio : 0.0;
+		const SiftPreaggCubeMeta *cm = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
+			? &facts->family_meta.cube[matched_cube] : NULL;
+		const double est_grans = (cm != NULL && definition->granularity == SIFT_PREAGG_GRANULE && facts->base_granules > 0)
+			? Max((double) facts->base_granules * prune_share, 1.0) : 0.0;
+		const double gran_cells = (cm != NULL && facts->base_granules > 0)
+			? (cm->avg_cells_per_gran > 0 ? (double) cm->avg_cells_per_gran : (double) cm->cell_count / (double) facts->base_granules) : 0.0;
+		const double min_blk_cells = est_grans > 0.0 ? est_grans * Min(gran_cells, (double) SIFT_PAG_SOA_BLK_MIN) : 0.0;
+		const double eff_cell_share = (cm != NULL && cm->cell_count > 0 && min_blk_cells > 0.0)
+			? Min(Max(cell_prune_share, min_blk_cells / (double) cm->cell_count), 1.0) : cell_prune_share;
 
-		scale_cube_stats(facts, definition, cell_prune_share, can_prune, w.scaled);
+		scale_cube_stats(facts, definition, eff_cell_share, can_prune, w.scaled);
 		if (has_lookup)
 		{
-			/* rows already reflects key_share and range pruning from the base scan */
-			const SiftPreaggCubeMeta *cm = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? &facts->family_meta.cube[matched_cube] : NULL;
-			const double kept_cells = cm != NULL
-				? (double) cm->cell_count * cell_prune_share
-				: (double) w.scaled[matched_cube].est_cells;
-			const double cube_bytes = cm != NULL
-				? (facts->bytes > 0 ? Min((double) cm->stream_bytes, (double) facts->bytes) : (double) cm->stream_bytes)
-				: 0.0;
-			const double one_gran_bytes = (cm != NULL && definition->granularity == SIFT_PREAGG_GRANULE &&
-										   facts->base_granules > 0)
-				? cube_bytes / (double) facts->base_granules
-				: 0.0;
-			const double io_share = can_prune_key2 ? prune_share * scan_share : prune_share;
-			const double summary_bytes = cm != NULL
-				? Max(cube_bytes * io_share, one_gran_bytes)
-				: (double) w.scaled[matched_cube].bytes;
+			const double kept_cells = Max(cm != NULL ? (double) cm->cell_count * cell_prune_share : (double) w.scaled[matched_cube].est_cells, min_blk_cells);
+			const double cube_bytes = cm != NULL ? (facts->bytes > 0 ? Min((double) cm->stream_bytes, (double) facts->bytes) : (double) cm->stream_bytes) : 0.0;
+			const double one_gran_bytes = (cm != NULL && definition->granularity == SIFT_PREAGG_GRANULE && facts->base_granules > 0) ? cube_bytes / (double) facts->base_granules : 0.0;
+			const double summary_bytes = cm != NULL ? Max(cube_bytes * prune_share, one_gran_bytes) : (double) w.scaled[matched_cube].bytes;
 			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
 			const uint64 est_rows = facts->base_rows > 0 ? facts->base_rows : (uint64) Max(rows, 1.0);
 			const double match_frac = facts->base_rows > 0 ? selectivity : 1.0;
+			const double matched_rows = Max((double) est_rows * prune_share, 1.0);
+			const double meta_row_elems = cm != NULL ? sift_preagg_cube_meta_row_elems(cm) : 0.0;
+			const double row_elems = meta_row_elems > 0.0 ? meta_row_elems : SIFT_PREAGG_RAW_ROW_ELEMS;
 			bool		has_dist = false;
 			SiftMapPreaggWorkEst est;
 			double		total_work;
 
-			const double matched_rows = Max((double) est_rows * prune_share, 1.0);
-
-			const double meta_row_elems = facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes
-				? sift_preagg_cube_meta_row_elems(&facts->family_meta.cube[matched_cube])
-				: 0.0;
-			const double row_elems = meta_row_elems > 0.0 ? meta_row_elems : SIFT_PREAGG_RAW_ROW_ELEMS;
-
 			for (int j = 0; j < spec->naggs; j++)
 				has_dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
-			est = sift_preagg_elem_work_est(cube, (uint64) matched_rows, match_frac, row_elems, kept_cells,
-											has_dist);
+			est = sift_preagg_elem_work_est(cube, (uint64) matched_rows, match_frac, row_elems, kept_cells, has_dist);
 			total_work = sift_preagg_stored_read_work(summary_pages, est.cell_work);
 			if (est.exceeds_raw || (est.raw_budget > 0.0 && total_work >= est.raw_budget))
 			{
@@ -993,7 +984,13 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 				return w.cost;
 			}
 		}
-		price_matched_cube(index, facts, definition, w.scaled, spec, groups, rows, selectivity, cell_prune_share, false, matched_cube, 0.0, &w.cand, &w.cost);
+		if (!map_cov.cal_aligned)
+		{
+			w.cost.shape_veto = true;
+			sift_agg_arm_candidate_refused("sift_preagg", &w.cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
+			return w.cost;
+		}
+		price_matched_cube(index, facts, definition, w.scaled, spec, groups, rows, selectivity, eff_cell_share, false, matched_cube, 0.0, &w.cand, &w.cost);
 		w.cost.coverage = w.cand.coverage = cov_frac;
 	}
 	return w.cost;
