@@ -549,3 +549,26 @@ sift_f2s_object_pairs(SiftF2ScopeParts *p)
 	MemoryContextSwitchTo(old);
 	return pm;
 }
+
+bool
+sift_f2s_int_type(Oid type)
+{
+	return type == INT2OID || type == INT4OID || type == INT8OID;
+}
+
+SiftKeyMap *
+sift_f2s_key_map(Relation heap, Relation index, const SiftScopeSpec *spec, bool write)
+{
+	Relation	rel;
+	AttrNumber	member,
+				key;
+	SiftKeyMap *km;
+
+	if (heap == index)
+		(void) sift_scope_relation_index(heap, index, spec, &rel, &member, &key);
+	else
+		sift_scope_relation(heap, index, spec, &rel, &member, &key);
+	km = sift_keymap_open(rel, key, write);
+	table_close(rel, NoLock);
+	return km;
+}

@@ -474,9 +474,9 @@ scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous, bo
 }
 
 static bool
-scope_refresh_needed(Relation base, Relation index, const SiftDerivedLedger *previous)
+scope_refresh_needed(Relation base, Relation index, const SiftDerivedLedger *previous, bool for_refresh)
 {
-	if (scope_pairs_refresh_needed(index, previous, sift_maint_step_active(), true) || !sift_scope_am_links_base_rows(index) || deltas_unread(base, index, previous))
+	if (scope_pairs_refresh_needed(index, previous, for_refresh, true) || !sift_scope_am_links_base_rows(index) || deltas_unread(base, index, previous))
 		return true;
 	return previous->n > 0 && sift_scope_cow_needs_repack(index, &previous->records[0].part);
 }

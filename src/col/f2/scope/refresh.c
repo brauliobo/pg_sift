@@ -374,6 +374,88 @@ static void handoff_cleanup(bool composed, SiftScopeHandoffPlan *hplan, SiftScop
 	sift_f2s_lineage_plan_free(hplan);
 }
 
+/* Metadata-only journal stamp advance when no fact partitions, deltas, or memberships changed. */
+static bool
+refresh_restamp_only(const SiftScopeStorage *storage, Relation owner, int ord, const SiftScopeMeta *old,
+					 const SiftConnStamp *fresh_stamps, SiftScopeRefreshBudget *rbudget,
+					 SiftManifestScopeRef *ref, SiftPartDesc *summary)
+{
+	SiftScopeSection whole = old->l0;
+	SiftScopeTrailer tr;
+	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
+	SiftScopeMetaHeader new_hdr = old->hdr;
+	const int	nj = sift_scope_njournals(sift_scope_specs(owner)->s[ord]);
+	const uint64 started = sift_maint_step_bytes();
+	uint64		hdr_off = UINT64_MAX;
+	ScopeObjectOutput out;
+	SiftScopeWrite sw;
+	bool	   *chunk_dirty = NULL;
+
+	if (old->len < sizeof(new_hdr) + sizeof(tr))
+		return false;
+	whole.p = old->l0.p != NULL ? old->l0.p - old->l0.off : NULL;
+	whole.off = 0;
+	whole.len = old->len;
+	sift_scope_bytes_read(&whole, whole.len - sizeof(tr), sizeof(tr), &tr);
+	if (tr.magic != SIFT_SCOPE_META_MAGIC || tr.nsec == 0 || tr.nsec > SIFT_SCOPE_SECTIONS_CAP)
+		return false;
+	sift_scope_bytes_read(&whole, tr.dir_off, tr.nsec * sizeof(dir[0]), dir);
+	for (uint32 i = 0; i < tr.nsec; i++)
+		if (dir[i].tag == SEC_SCOPE_HDR && dir[i].len >= sizeof(new_hdr))
+		{
+			hdr_off = dir[i].off;
+			break;
+		}
+	if (hdr_off == UINT64_MAX)
+		return false;
+	if (!sift_f2s_reserve_publication(storage, started))
+	{
+		*ref = (SiftManifestScopeRef) {0};
+		return true;
+	}
+	StaticAssertStmt(SIFT_SCOPE_JOURNALS == 3, "unrolled journal stamp copy matches SIFT_SCOPE_JOURNALS");
+	if (nj > 0) memcpy(&new_hdr.stamps[0], &fresh_stamps[0], sizeof(SiftConnStamp));
+	if (nj > 1) memcpy(&new_hdr.stamps[1], &fresh_stamps[1], sizeof(SiftConnStamp));
+	if (nj > 2) memcpy(&new_hdr.stamps[2], &fresh_stamps[2], sizeof(SiftConnStamp));
+	if (summary != NULL)
+		new_hdr.meta_epoch = old->hdr.meta_epoch != 0 ? old->hdr.meta_epoch : summary->part_gen;
+	sift_f2s_refresh_budget_attach(rbudget, &out);
+	out.pool.borrow_source = old->chunk_reader;
+	sw = (SiftScopeWrite) {
+		.append = sift_scpool_write_cb,
+		.arg = &out.pool,
+		.borrow = sift_scpool_borrow,
+		.borrow_source = old->chunk_reader
+	};
+	if (hdr_off > 0)
+		sift_scope_stream_range(&sw, &whole, 0, hdr_off);
+	sift_scope_write(&sw, &new_hdr, sizeof(new_hdr));
+	if (hdr_off + sizeof(new_hdr) < whole.len)
+		sift_scope_stream_range(&sw, &whole, hdr_off + sizeof(new_hdr), whole.len - (hdr_off + sizeof(new_hdr)));
+	if (old->chunk_reader != NULL)
+	{
+		const ScopeChunkReader *ocr = (const ScopeChunkReader *) old->chunk_reader;
+
+		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
+	}
+	if (sift_maint_step_lock_waiter())
+	{
+		sift_f2s_obj_close(&out);
+		*ref = (SiftManifestScopeRef) {0};
+	}
+	else
+	{
+		*ref = sift_f2s_write_object(storage, ord, &out, 0, old->hdr.nkeys, new_hdr.flags,
+									 (ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
+		if (ref->flags & SIFT_SCOPEREF_ACTIVE)
+			sift_f2s_range_resume_clear(owner, ord);
+		SIFT_SCOPE_NOTE("restamp", false);
+	}
+	if (chunk_dirty != NULL)
+		pfree(chunk_dirty);
+	return true;
+}
+
 typedef enum ScopeRefreshMode { SCOPE_REFRESH_DUE, SCOPE_REFRESH_FORCED, SCOPE_REFRESH_MERGED } ScopeRefreshMode;
 
 static bool
@@ -459,8 +541,13 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	}
 	if (changed.n > 0 && storage->build != NULL)
 		storage->build->trigger = SIFT_DTRIG_SCOPE_PAIRS;
-	if (summary != NULL && sift_f2s_diff_unchanged(&diff, changed.n) && !can_restamp)
-		return (free_pair_maps(pairs, edits), true);
+	if (sift_f2s_diff_unchanged(&diff, changed.n))
+	{
+		if (summary != NULL && !can_restamp)
+			return (free_pair_maps(pairs, edits), true);
+		if (can_restamp && refresh_restamp_only(storage, owner, base->ord, old, fresh_stamps, &rbudget, ref, summary))
+			return (free_pair_maps(pairs, edits), true);
+	}
 	if (diff.nretired > 0 && changed.n == 0)
 	{
 		SiftScopeMeta handoff_old = *old;

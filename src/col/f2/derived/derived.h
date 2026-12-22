@@ -391,7 +391,7 @@ typedef struct SiftDerivedOps
 	bool		(*merge_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *part,
 							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 	void		(*finish)(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
-	bool        (*refresh_needed)(Relation base, Relation index, const SiftDerivedLedger *previous);
+	bool        (*refresh_needed)(Relation base, Relation index, const SiftDerivedLedger *previous, bool for_refresh);
 	SiftMaintStep (*build)(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 						 const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 	void		(*hash_options)(Relation index, StringInfo spec);

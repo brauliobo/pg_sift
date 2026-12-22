@@ -596,7 +596,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			header->derived_state != previous.header.derived_state ||
 			(header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
 			 (plan == NULL || !sift_scope_am_delta_only(base->rel, index, &previous, plan))) ||
-			(plan != NULL && ops->refresh_needed != NULL && ops->refresh_needed(base->rel, index, &previous)))
+			(plan != NULL && ops->refresh_needed != NULL && ops->refresh_needed(base->rel, index, &previous, true)))
 		{
 			const SiftDerivedLedger *old = same ? &previous : NULL;
 			if (old != NULL) { build->ledger.corr_ack_seq = old->corr_ack_seq; build->ledger.next_slice_id = old->next_slice_id; }
@@ -824,7 +824,7 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 			meta = sift_col_meta_read(index);
 			sift_derived_ledger_read(index, &meta, &ledger, false);
 			same = (same || sift_scope_am_delta_only(binding.rel, index, &ledger, sift_plan_cache_get(binding.rel, CurrentMemoryContext))) &&
-				!ops->refresh_needed(binding.rel, index, &ledger);
+				!ops->refresh_needed(binding.rel, index, &ledger, false);
 			sift_horizon_read_unguard(index, guarded);
 			sift_horizon_read_unguard(binding.rel, base_guarded);
 		}

@@ -103,6 +103,8 @@ installcheck-col/f2/derived_sparse_meta_slab_reclaim
 installcheck-col/preagg/granule_repack
 # Format 2 sift_scope journal restamp and trim after net-zero membership churn.
 installcheck-col/f2/scope_journal_netzero_trim
+# Format 2 sift_scope dual-leg via redundant membership restamp without amplification.
+installcheck-col/f2/scope_twohop_redundant_via
 # Format 2 sift_scope temp-file amplification bound under tight maintenance_work_mem.
 installcheck-col/f2/scope_build_tight_mem_temp
 # Uses sift_table and sift_proj (Format 2 only).

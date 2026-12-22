@@ -466,6 +466,24 @@ sift_f2s_changed_pairs_open(Relation owner, Relation heap, int ord, const SiftSc
 	return edits;
 }
 
+SiftScopePairMap *
+sift_f2s_changed_pairs(Relation owner, int ord, const SiftScopeMeta *old, Snapshot snap,
+					   SiftConnKeys *changed, bool allow_write, const char **fallback_out)
+{
+	Relation	heap;
+	SiftScopePairMap *edits;
+
+	if (changed->n == 0)
+	{
+		if (fallback_out != NULL) *fallback_out = NULL;
+		return NULL;
+	}
+	heap = table_open(sift_scope_fact_oid(owner), AccessShareLock);
+	edits = sift_f2s_changed_pairs_open(owner, heap, ord, old, snap, changed, allow_write, fallback_out);
+	table_close(heap, NoLock);
+	return edits;
+}
+
 /*
  * The pair changes of one summary under one snapshot, as the check that a refresh is due found them. The refresh of the same transaction takes
  * them instead of reading the journals, probing the edits or diffing the checkpoint again: only the same summary generation, journal stamps and
@@ -648,7 +666,7 @@ sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot s
 bool
 sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool for_refresh, bool *journal_lagged)
 {
-	const uint32 cap = SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
+	const uint32 cap = for_refresh ? sift_f2s_refresh_member_cap(NULL) : SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
 	const bool	wm_ahead = watermark_ahead_of_meta(rel, ord, m);
 	PairDelta  *d = for_refresh ? delta_park(rel, ord, m, snap, true) : NULL;
 	MemoryContext old_cx = CurrentMemoryContext;
