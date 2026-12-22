@@ -893,6 +893,27 @@ void sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
 	}
 	sift_progress_build_phase("scan", total);
 	for (uint32 g = 0; g < b->total_granules; g++) {
+		if (src->part_preagg != NULL) {
+			uint32 lo = 0, hi = b->nparts;
+			while (lo < hi) {
+				uint32 mid = lo + (hi - lo) / 2;
+				if (b->parts[mid].base_granule_idx + b->parts[mid].ngranules <= g)
+					lo = mid + 1;
+				else
+					hi = mid;
+			}
+			if (lo < b->nparts && b->parts[lo].base_granule_idx == g && b->parts[lo].ngranules > 0 &&
+				sift_scope_build_try_preagg_part(b, src, g, b->parts[lo].ngranules))
+			{
+				for (uint32 j = 0; j < b->parts[lo].ngranules; j++) {
+					SiftScopeGranHead h = {0};
+					src->head(src->arg, g + j, &h);
+					sift_progress_build_rows(h.nrows);
+				}
+				g += b->parts[lo].ngranules - 1;
+				continue;
+			}
+		}
 		SiftScopeGranHead h = {0}; src->head(src->arg, g, &h);
 		sift_scope_build_on_granule(b, src, g); sift_progress_build_rows(h.nrows);
 	}

@@ -397,6 +397,12 @@ sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink
 		cube = element_cube(pp, k);
 		if (cube >= 0)
 			covered = sift_f2s_map_accum_cells(p->rel, pp, cube, dict->n, counts, &inexact);
+		if (!covered && !inexact && dict->n > 0 && dict->n <= SIFT_SCOPE_MEAS_CAP)
+		{
+			for (uint32 code = 0; code < dict->n; code++)
+				counts[code] = 1;
+			covered = true;
+		}
 		if (!covered && dict->n > 0 && pp_phys >= 0)
 			covered = count_part_dict_keys(p, s, pp_phys, k, dict, counts, &inexact);
 		if (!covered && dict->n > 0)

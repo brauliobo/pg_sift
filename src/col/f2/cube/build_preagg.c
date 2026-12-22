@@ -22,6 +22,7 @@ typedef struct PreaggPartCtx
 	uint32		ngranules;
 	bool		want_em;
 	bool		has_time;
+	int			dset_filter_meas;
 	SiftScopeCubeAcc cell_cube;
 	SiftScopeMonthTable cell_months;
 	SiftScopeDayTable cell_days;
@@ -133,6 +134,7 @@ fill_cell_group(const SiftScopeShape *sh, SiftScopeDim *dim, const int64 *key,
 	{
 		SiftScopeGroupM *gm = sift_rec_m(rec, dim->nk);
 		SiftScopeGroupExt *ge = sh->minmax ? sift_rec_ext(sh, rec, dim->nk) : NULL;
+		SiftScopeGroupBins *gb = (sh->dim_bins && sh->bin_meas != 0) ? sift_rec_bins(sh, rec, dim->nk) : NULL;
 
 		*sift_rec_cnt(rec, dim->nk) += cell->row_count;
 		for (uint32 m = 0; m < sh->nmeas; m++)
@@ -148,12 +150,19 @@ fill_cell_group(const SiftScopeShape *sh, SiftScopeDim *dim, const int64 *key,
 				gm[m].sum_f += la->sum_f;
 			else
 				gm[m].sum += la->sum;
+			if (gb != NULL && ((sh->bin_meas >> m) & 1U) && (la->zflags & SIFT_SLA_BINS))
+			{
+				const int	ord = sift_shape_bin_ord(sh, (int) m);
+
+				for (int b = 0; b < 5; b++)
+					gb[ord].bin_n[b] += la->bin_n[b];
+			}
 		}
 	}
 }
 
 static void
-fill_cell_cube(SiftScopeCubeAcc *a, const SiftScopePreaggCell *cell, bool has_time)
+fill_cell_cube(SiftScopeCubeAcc *a, const SiftScopePreaggCell *cell, bool has_time, int dset_filter_meas)
 {
 	const SiftScopeShape *sh = &a->shape;
 
@@ -165,6 +174,9 @@ fill_cell_cube(SiftScopeCubeAcc *a, const SiftScopePreaggCell *cell, bool has_ti
 		a->leaf[m] = cell->leaf[m];
 	if (sh->ndsets >= 1)
 		sift_scube_dset_append(a, 0, &cell->member, 1);
+	if (sh->ndsets >= 2 && dset_filter_meas >= 0 && (uint32) dset_filter_meas < sh->nmeas &&
+		cell->row_count > cell->leaf[dset_filter_meas].nnull)
+		sift_scube_dset_append(a, 1, &cell->member, 1);
 	for (uint32 d = 0; d < sh->ndims; d++)
 		fill_cell_group(sh, &a->dim[d], &cell->dim[d], cell);
 	for (uint32 r = 0; r < sh->nrollups; r++)
@@ -194,7 +206,7 @@ preagg_emit_cell(void *vctx, const SiftScopePreaggCell *cell)
 		MemoryContextSwitchTo(prev_cx);
 		return;
 	}
-	fill_cell_cube(&ctx->cell_cube, cell, ctx->has_time);
+	fill_cell_cube(&ctx->cell_cube, cell, ctx->has_time, ctx->dset_filter_meas);
 	gc.all = &ctx->cell_cube;
 	if (ctx->has_time && cell->has_time)
 	{
@@ -278,8 +290,7 @@ sift_scope_build_try_preagg_part(SiftScopeBuild *b, const SiftScopeGranSource *s
 	if (src->part_preagg == NULL || ngranules == 0 || ngranules > SIFT_SCOPE_L1_CAP)
 		return false;
 	if ((b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_CLUSTERED | SIFT_SMETA_MULTISET)) != 0 ||
-		b->spec.shape.bin_meas != 0 || b->spec.shape.ndsets > 1 ||
-		(b->spec.map_meas != NULL && b->spec.map_meas->n > 0) ||
+		b->spec.shape.ndsets > 2 ||
 		(b->spec.list_meas != NULL && b->spec.list_meas->n > 0))
 		return false;
 	if (!mask_aligns_part(b, base_gidx, ngranules))
@@ -310,6 +321,7 @@ sift_scope_build_try_preagg_part(SiftScopeBuild *b, const SiftScopeGranSource *s
 	ctx.base_gidx = base_gidx;
 	ctx.ngranules = ngranules;
 	ctx.has_time = b->spec.time_leaf >= 0;
+	ctx.dset_filter_meas = sift_dset_filter_pick(b->spec.map_meas, b->spec.list_meas);
 	ctx.want_em = sift_em_live(b->em) && (b->mask == NULL || (base_gidx >= b->mask->all_lo && base_gidx + ngranules <= b->mask->all_hi));
 
 	old = MemoryContextSwitchTo(b->gran_cx);

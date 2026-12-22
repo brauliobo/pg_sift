@@ -511,6 +511,7 @@ static void remap_cube(void *arg, uint32 g, SiftScopeGranCube *c) { const RemapS
 static uint32 remap_tail_ring(void *arg, uint32 g, uint32 ring, uint32 max, SiftScopeTail *out) { const RemapSrc *rs = arg; return rs->inner->tail_ring(rs->inner->arg, remap_gidx(rs, g), ring, max, out); }
 static void remap_rows(void *arg, uint32 g, SiftScopeRows *r, const SiftScopeDictMap **map) { const RemapSrc *rs = arg; rs->inner->rows(rs->inner->arg, remap_gidx(rs, g), r, map); }
 static uint32 remap_runs(void *arg, uint32 g, SiftEntHome *out) { const RemapSrc *rs = arg; return rs->inner->runs(rs->inner->arg, remap_gidx(rs, g), out); }
+static bool remap_part_preagg(void *arg, uint32 base_gidx, uint32 ngranules, SiftScopePreaggCellFn emit, void *ctx) { const RemapSrc *rs = arg; return rs->inner->part_preagg(rs->inner->arg, remap_gidx(rs, base_gidx), ngranules, emit, ctx); }
 
 static void
 remap_member_mask(void *arg, const int64 *members, uint32 n, uint32 first, uint32 ng, bool *keep)
@@ -582,7 +583,8 @@ compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, S
 		.tail_ring = src->tail_ring != NULL ? remap_tail_ring : NULL,
 		.rows = src->rows != NULL ? remap_rows : NULL,
 		.runs = src->runs != NULL ? remap_runs : NULL,
-		.member_mask = src->member_mask != NULL ? remap_member_mask : NULL
+		.member_mask = src->member_mask != NULL ? remap_member_mask : NULL,
+		.part_preagg = src->part_preagg != NULL ? remap_part_preagg : NULL
 	};
 	uint32		cur = 0;
 

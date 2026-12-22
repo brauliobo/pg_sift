@@ -286,13 +286,14 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		spec.remapped_compaction = remapped_compaction;
 		spec.retired_lossless = diff->nretired > 0 && diff->nadded > 0 &&
 			sift_f2s_lineage_retired_lossless(rel, diff, p);
-		if (!diff->partial && (storage->base != storage->summaries || sift_f2s_par_defer_ok(storage, heap, old->map_meas.n)))
+		SiftF2ScopeSiblingPreagg *volatile sp = sift_f2s_sibling_preagg_open(heap, rel, store, &cfg, p->excl_leaf);
+
+		if (sp == NULL && !diff->partial &&
+			(storage->base != storage->summaries || sift_f2s_par_defer_ok(storage, heap, old->map_meas.n)))
 		{
 			spec.defer_rebuild = &defer_rebuild;
 			spec.defer_rebuild_reason = &defer_reason;
 		}
-		SiftF2ScopeSiblingPreagg *volatile sp = sift_f2s_sibling_preagg_open(heap, rel, store, &cfg, p->excl_leaf);
-
 		p->sibling_preagg = sp;
 		PG_TRY();
 		{
