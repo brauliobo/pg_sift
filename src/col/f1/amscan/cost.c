@@ -17,6 +17,7 @@
 #include "utils/array.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
+#include "agg/settings.h"
 #include "col/pg.h"
 #include "col/am.h"
 #include "col/f1/amscan/int.h"
@@ -526,15 +527,24 @@ static void
 plain_index_for_rows_only(PlannerInfo *root, IndexOptInfo *ii)
 {
 	Query	   *q = root->parse;
+	uint16		engine;
+	bool		agg_query;
 
-	if (ii->relam != sift_col_am_oid() || sift_col_index_oid_engine(ii->indexoid) != 1 ||
-		!(q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL || q->distinctClause != NIL || q->hasWindowFuncs ||
-		  (q->sortClause != NIL && (q->limitCount != NULL || q->limitOffset != NULL))))
+	if (ii->relam != sift_col_am_oid() || !sift_enable_agg)
 		return;
-	for (int i = 0; i < ii->nkeycolumns; i++)
-		if (ii->opcintype[i] != ANYELEMENTOID)
-			return;
-	if (!index_holds_columns_read(root, ii) || point_lookup_only(root, ii))
+	engine = sift_col_index_oid_engine(ii->indexoid);
+	if (engine != SIFT_FORMAT_MAJOR && engine != SIFT_FORMAT2_MAJOR)
+		return;
+	agg_query = q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL || q->distinctClause != NIL || q->hasWindowFuncs;
+	if (!agg_query && (engine != SIFT_FORMAT_MAJOR || q->sortClause == NIL || (q->limitCount == NULL && q->limitOffset == NULL)))
+		return;
+	if (engine == SIFT_FORMAT_MAJOR)
+	{
+		for (int i = 0; i < ii->nkeycolumns; i++)
+			if (ii->opcintype[i] != ANYELEMENTOID)
+				return;
+	}
+	if (!index_holds_columns_read(root, ii) || (engine == SIFT_FORMAT_MAJOR && point_lookup_only(root, ii)))
 		return;
 	ii->amhasgetbitmap = ii->amhasgettuple = false;
 }

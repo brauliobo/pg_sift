@@ -69,11 +69,11 @@ ORDER BY name, force, noted, attempt;
 SELECT name, force, provider, cost FROM bse_plans WHERE NOT noted AND attempt = 3 ORDER BY name, force;
     name     | force |     provider      |      cost       
 -------------+-------+-------------------+-----------------
- day range   | f     | Sift Aggregate    | 96.69..96.76
+ day range   | f     | Sift Aggregate    | 96.96..97.03
  day range   | t     | Sift Aggregate    | 0.00..0.00
  grouped     | f     | Sift Aggregate    | 98.12..98.19
  grouped     | t     | Sift Aggregate    | 0.00..0.00
- kind range  | f     | Sift Aggregate    | 67.34..67.68
+ kind range  | f     | Sift Aggregate    | 67.51..67.85
  kind range  | t     | Sift Aggregate    | 0.00..0.00
  lookup join | f     | Sift Aggregate    | 57.20..231.38
  lookup join | t     | Sift Aggregate    | 0.00..0.00
@@ -111,15 +111,15 @@ SELECT name, arm, used, round(scan_cost::numeric, 2) AS scan_cost, round(normal_
 FROM bse_queries, sift.explain_why(q) ORDER BY name, arm, scan_cost;
     name     |     arm     | used | scan_cost | normal_cost 
 -------------+-------------+------+-----------+-------------
- day range   | sift_preagg | t    |     97.81 |      481.63
+ day range   | sift_preagg | t    |     98.09 |      481.63
  day range   | sift_preagg | f    |           |            
- day range   | single      | t    |     96.76 |     1898.03
+ day range   | single      | t    |     97.03 |     1898.03
  grouped     | sift_preagg | t    |     98.83 |      550.05
  grouped     | sift_preagg | f    |           |            
  grouped     | single      | t    |     98.19 |     1795.63
- kind range  | sift_preagg | t    |     67.39 |      531.98
+ kind range  | sift_preagg | t    |     67.57 |      531.98
  kind range  | sift_preagg | f    |           |            
- kind range  | single      | t    |     67.68 |     1547.22
+ kind range  | single      | t    |     67.85 |     1547.22
  lookup join | sift_preagg | t    |     72.66 |      404.29
  lookup join | sift_preagg | f    |           |            
  lookup join | single      | t    |    231.38 |     2090.23

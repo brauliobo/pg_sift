@@ -1,0 +1,1 @@
+col/f2/agg_no_bitmap_scan_hijack	src/col/f1/amscan/cost.c:adjust_indexes src/col/f1/amscan/cost.c:index_holds_columns_read src/col/f1/amscan/cost.c:plain_index_for_rows_only
