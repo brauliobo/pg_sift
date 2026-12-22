@@ -283,29 +283,6 @@ where_col(const AggScan *s, const AggCol *c)
 	return s->bq != NULL && quals_read(s, c);
 }
 
-void
-sift_f2_agg_raises(AggScan *s, uint64 *const *cols, int n, AggRaises *r)
-{
-	r->cols = cols;
-	r->kept = r->uncast = s->bs;
-	memset(r->rows, 0, sizeof(r->rows));
-	memset(r->where, 0, sizeof(r->where));
-	if (cols == NULL)
-		return;
-	if (s->bq != NULL)
-		sift_agg_bq_filter(s->bq, &r->kept);
-	if (s->bq_uncast != NULL)
-		sift_agg_bq_filter(s->bq_uncast, &r->uncast);
-	for (int k = 0; k < s->ncols; k++)
-		for (int w = 0; cols[k] != NULL && w < (n + 63) / 64; w++)
-		{
-			const uint64 hit = cols[k][w] & cast_rows(s, &s->cols[k], r)[w];
-
-			r->rows[w] |= hit;
-			r->where[w] |= where_col(s, &s->cols[k]) ? hit : 0;
-		}
-}
-
 /* the cast of column k raised in row i */
 bool
 sift_f2_agg_col_raises(const AggScan *s, const AggRaises *r, int k, int i)
@@ -481,23 +458,6 @@ gate_raises(AggScan *s, uint64 *const *raises)
 				raises[k][w] &= keep[w];
 		}
 	s->bs = all;
-}
-
-/*
- * PostgreSQL's error for the first row whose cast raises that PostgreSQL casts (one the batch quals keep, or any row of a column they read themselves): in the row, the error PostgreSQL meets first.
- * When sift_f2_agg_raise_kept returns, no row of the batch raises
- */
-void
-sift_f2_agg_raise_kept(AggScan *s, const ColView *views, const uint64 *tid, uint64 *const *raises, int off, int n)
-{
-	AggRaises	r;
-
-	if (raises != NULL && s->gate_clause != NULL)
-		gate_raises(s, raises);
-	sift_f2_agg_raises(s, raises, n, &r);
-	for (int w = 0; w < (n + 63) / 64; w++)
-		if (r.rows[w] != 0)
-			sift_f2_agg_raise_at(s, views, tid, &r, off, w * 64 + __builtin_ctzll(r.rows[w]));
 }
 
 /* the presence of the key on each row, from the tags of its leaf (SIFT_COLTAG_ROOTKEY: a document that is no object and holds the key as jsonb_exists finds it); a SQL NULL document has it not */
@@ -846,24 +806,6 @@ sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, con
 		left += (uint32) pg_popcount64(s->bs.mask[w] &= ~gone[w]);
 	s->bs.n_active = (uint16) left;
 	s->bs.all_active = left == (uint32) n;
-}
-
-/* The vectors of the columns of the n rows from off of a batch: the rows of the selection s->bs are the ones that matter. The rows whose cast raises, for sift_f2_agg_raise_kept once the rows
- * that reach the cast are known (NULL: none) */
-uint64 **
-sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n)
-{
-	uint64	  **raises = NULL;
-
-	reset_slice_state(s);
-	for (int i = 0; i < s->ncols; i++)
-		if (!s->cols[i].lane)
-		{
-			sift_f2_agg_ensure_col_leaves(s, i, s->bs.mask, false);
-			sift_f2_agg_fill_one_col(s, i, views, tid, score, part_gen, off, n, s->bs.mask, s->bs.n_active, &raises);
-		}
-	count_rereads(s, n);
-	return raises;
 }
 
 /* The columns that hold a NaN no aggregate folds, for the rows the selection s->bs keeps */

@@ -320,13 +320,9 @@ extern void sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStore
 extern SiftStrView sift_f2_agg_text_view(const ColView *cv, int row, bool table);
 extern void sift_f2_agg_ensure_col_leaves(AggScan *s, int i, const uint64 *mask, bool count_payload);
 extern void sift_f2_agg_fill_one_col(AggScan *s, int i, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n, const uint64 *mask, int active, uint64 ***raises);
-extern uint64 **sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n);
 extern bool sift_f2_agg_fold_prepare(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n);
-extern void sift_f2_agg_raise_kept(AggScan *s, const ColView *views, const uint64 *tid, uint64 *const *raises, int off, int n);
 /* The vectors of the columns of the scan, and the FILTER clauses that gate a column that can raise when nothing else reads it (AggScan.gate_clause) */
 extern void sift_f2_agg_cols_setup(AggScan *s);
-/* The rows of the n rows of a batch PostgreSQL meets an error in, before the batch quals run; and its first error in row i of the batch from off */
-extern void sift_f2_agg_raises(AggScan *s, uint64 *const *cols, int n, AggRaises *r);
 /* The rows of a star join whose casts raise, before the batch quals run: each error raised where PostgreSQL meets it, and the rows that raise nothing out of the batch */
 extern void sift_f2_agg_raise_at(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int i);
 extern void sift_f2_agg_raise_row(AggScan *s, const AggCol *c, const ColView *views, const uint64 *tid, int r);

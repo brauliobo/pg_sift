@@ -1,0 +1,1 @@
+agg/cohort_arms_zone_prune_deferred	src/col/f2/agg/scan_arms.c:arms_consume src/col/f2/agg/scan_arms.c:arms_fill_gate src/col/f2/agg/scan_arms.c:arms_mask src/col/f2/agg/scan_arms.c:arms_zones src/col/f2/agg/scan_arms.c:gate_pred_to_col_pred src/col/f2/agg/scan_arms.c:gate_zone_tests src/col/f2/agg/scan_arms.c:sift_agg_scan_run_arms

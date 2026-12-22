@@ -1367,16 +1367,18 @@ col/f2/agg/scan.c	callback	sift_agg_scan_begin sift_agg_scan_end sift_agg_scan_m
 col/f2/agg/scan.c	loop	col_for lane_cols scan_run sift_f2_agg_bin_keys sift_f2_agg_rows_bound_leaf zone_offer
 col/f2/agg/scan.c	loop*2	part_dict_offer
 col/f2/agg/scan.c	loop*7	planned_col_slots
-col/f2/agg/scan_arms.c	allocate*2 loop	arms_zones
-col/f2/agg/scan_arms.c	allocate*3 loop*6	sift_agg_scan_run_arms
+col/f2/agg/scan_arms.c	allocate*2 loop	gate_pred_to_col_pred
+col/f2/agg/scan_arms.c	allocate*2 loop*3	gate_zone_tests
+col/f2/agg/scan_arms.c	allocate*4 loop	arms_zones
+col/f2/agg/scan_arms.c	allocate*4 loop*8	sift_agg_scan_run_arms
 col/f2/agg/scan_arms.c	callback loop	arms_mask
 col/f2/agg/scan_arms.c	loop	sift_f2_agg_scan_set_rows_bound
-col/f2/agg/scan_arms.c	loop*3	arms_sink
+col/f2/agg/scan_arms.c	loop*3	arms_fill_gate arms_sink
 col/f2/agg/scan_fill.c	allocate	sift_f2_agg_fill_one_col
 col/f2/agg/scan_fill.c	allocate loop	sift_f2_agg_dict_leaves sift_f2_agg_fill_exceptions
 col/f2/agg/scan_fill.c	allocate loop*4	sift_f2_agg_cols_setup
-col/f2/agg/scan_fill.c	loop	bool_texts count_rereads ensure_stage_leaves fill_held fill_presence fill_stage_cols mask_count sift_f2_agg_ensure_col_leaves sift_f2_agg_fill_cols sift_f2_agg_fill_score sift_f2_agg_fill_type sift_f2_agg_raise_kept sift_f2_agg_refuse_nans
-col/f2/agg/scan_fill.c	loop*2	any_null gate_raises sift_f2_agg_raise_at sift_f2_agg_raises
+col/f2/agg/scan_fill.c	loop	bool_texts count_rereads ensure_stage_leaves fill_held fill_presence fill_stage_cols mask_count sift_f2_agg_ensure_col_leaves sift_f2_agg_fill_score sift_f2_agg_fill_type sift_f2_agg_refuse_nans
+col/f2/agg/scan_fill.c	loop*2	any_null gate_raises sift_f2_agg_raise_at
 col/f2/agg/scan_fill.c	loop*3	sift_f2_agg_fill_col sift_f2_agg_pipe_raises text_views
 col/f2/agg/scan_fill.c	loop*4	fcol_gate_rows promote_vec_stage
 col/f2/agg/scan_fill.c	loop*8	sift_f2_agg_fold_prepare

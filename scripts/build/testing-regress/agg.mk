@@ -21,6 +21,7 @@ TESTING_REGRESS += agg/case_filter_else
 TESTING_REGRESS += agg/child/input_bound
 TESTING_REGRESS += agg/clickbench_suite2_smoke
 TESTING_REGRESS += agg/clickhouse_sql
+TESTING_REGRESS += agg/cohort_arms_zone_prune_deferred
 TESTING_REGRESS += agg/cohort_paired_distinct
 TESTING_REGRESS += agg/combo/cap
 TESTING_REGRESS += agg/connect_dim_cache_f1

@@ -41,23 +41,42 @@ arms_select(const AggArms *a, AggScan *s, const uint64 *mask, uint16 n_active)
 	s->bs.has_sel = false;
 }
 
-static uint64 **
-arms_fill(const AggArms *a, AggScan *s, const uint64 *mask, uint16 n_active)
+static void
+arms_fill_gate(const AggArms *a, AggScan *s, const uint64 *mask, uint16 n_active)
 {
-	arms_select(a, s, mask, n_active);
-	return sift_f2_agg_fill_cols(s, a->b->views, a->b->tid, NULL, a->b->part != NULL ? a->b->part->part_gen : 0, a->off, a->n);
-}
+	const int	fvec = sift_agg_spec_fvec(s->spec);
+	const uint64 part_gen = a->b->part != NULL ? a->b->part->part_gen : 0;
+	uint64	  **raises = NULL;
 
-/* the arm takes every live row of the pass: no gate of its own quals and no quals that no scan key says (its batch quals) */
-static bool
-takes_all(const AggScan *s)
-{
-	return s->gate == NULL && s->bq == NULL;
+	arms_select(a, s, mask, n_active);
+	if (s->batch_cx != NULL)
+		MemoryContextReset(s->batch_cx);
+	for (int p = 0; p < s->gate->npred; p++)
+	{
+		const int	v = s->gate->pred[p].vec;
+		const SiftVec *vec;
+		bool		seen = false;
+
+		if (v < 0 || v >= s->spec->nfcols)
+			continue;
+		for (int q = 0; q < p && !seen; q++)
+			seen = s->gate->pred[q].vec == v;
+		if (seen)
+			continue;
+		vec = s->argvec[fvec + v];
+		for (int i = 0; i < s->ncols; i++)
+			if (!s->cols[i].lane && &s->cols[i].vec == vec)
+			{
+				sift_f2_agg_ensure_col_leaves(s, i, mask, false);
+				sift_f2_agg_fill_one_col(s, i, a->b->views, a->b->tid, NULL, part_gen, a->off, a->n, mask, n_active, &raises);
+				break;
+			}
+	}
 }
 
 /*
- * the rows of the pass the arm takes: all of them when the arms have the keys of the leader and the arm has no batch quals, else those its gate and then its batch quals allow (the casts
- * of the arm raise for the rows its gate allows, as in a scan of its own)
+ * The rows of the pass the arm takes before batch quals: all live rows when the arm has no per-arm gate, else only those its gate allows, materializing only gate columns first so deferred
+ * payload leaves are skipped when no row survives.
  */
 static uint16
 arms_mask(void *ctx, int arm, const uint64 *live, uint64 *out)
@@ -65,26 +84,18 @@ arms_mask(void *ctx, int arm, const uint64 *live, uint64 *out)
 	AggArms	   *a = ctx;
 	AggScan	   *s = &a->s[arm];
 	uint64		allowed[SIFT_VEC_WORDS];
-	uint64	  **raises;
 	uint16		n = 0;
 
-	if (takes_all(s))
+	if (s->gate == NULL)
 	{
 		memcpy(out, live, SIFT_VEC_WORDS * sizeof(uint64));
 		return a->n_live;
 	}
-	raises = arms_fill(a, s, live, a->n_live);
-	if (s->gate != NULL)
-		sift_clause_eval(s->gate, s->argvec + sift_agg_spec_fvec(s->spec), a->n, NULL, allowed);
+	arms_fill_gate(a, s, live, a->n_live);
+	sift_clause_eval(s->gate, s->argvec + sift_agg_spec_fvec(s->spec), a->n, NULL, allowed);
 	for (int w = 0; w < SIFT_VEC_WORDS; w++)
-		n += pg_popcount64(out[w] = s->gate != NULL ? live[w] & allowed[w] : live[w]);
-	arms_select(a, s, out, n);
-	sift_f2_agg_raise_kept(s, a->b->views, a->b->tid, raises, a->off, a->n);
-	if (s->bq == NULL)
-		return n;
-	sift_agg_bq_filter(s->bq, &s->bs);
-	memcpy(out, s->bs.mask, SIFT_VEC_WORDS * sizeof(uint64));
-	return s->bs.n_active;
+		n += pg_popcount64(out[w] = live[w] & allowed[w]);
+	return n;
 }
 
 static void
@@ -92,11 +103,11 @@ arms_consume(void *ctx, int arm, const uint64 *mask, uint16 n_active)
 {
 	AggArms	   *a = ctx;
 	AggScan	   *s = &a->s[arm];
+	const uint64 part_gen = a->b->part != NULL ? a->b->part->part_gen : 0;
 
-	if (takes_all(s))
-		sift_f2_agg_raise_kept(s, a->b->views, a->b->tid, arms_fill(a, s, mask, n_active), a->off, a->n);
-	else
-		arms_select(a, s, mask, n_active);
+	arms_select(a, s, mask, n_active);
+	if (!sift_f2_agg_fold_prepare(s, a->b->views, NULL, a->b->tid, part_gen, a->off, a->n))
+		return;
 	sift_f2_agg_refuse_nans(s);
 	sift_f2_agg_derive_columns(s);
 	sift_f2_agg_bin_keys(s, &s->bs);
@@ -147,26 +158,165 @@ arms_part_offer(void *arg, const SiftPartDesc *d, bool countable, bool *tids_unn
 	return false;
 }
 
+static bool
+gate_pred_to_col_pred(const SiftAggSpec *spec, const int *first, const SiftColSchema *schema,
+					  const SiftPred *pred, SiftColPred *out)
+{
+	int			leaf;
+
+	if (!sift_agg_filter_pred_zone_leaf(spec, first, schema->cols, schema->ncols, pred, &leaf))
+		return false;
+	*out = (SiftColPred) {.col = leaf};
+	switch (pred->op)
+	{
+		case SPO_EQ:
+			out->op = SIFT_COLOP_EQ;
+			break;
+		case SPO_NE:
+			out->op = SIFT_COLOP_NE;
+			break;
+		case SPO_LT:
+			out->op = SIFT_COLOP_LT;
+			break;
+		case SPO_LE:
+			out->op = SIFT_COLOP_LE;
+			break;
+		case SPO_GT:
+			out->op = SIFT_COLOP_GT;
+			break;
+		case SPO_GE:
+			out->op = SIFT_COLOP_GE;
+			break;
+		case SPO_IS_NULL:
+			out->op = SIFT_COLOP_ISNULL;
+			return true;
+		case SPO_NOT_NULL:
+			out->op = SIFT_COLOP_NOTNULL;
+			return true;
+		case SPO_IN:
+			out->op = SIFT_COLOP_IN;
+			if (pred->empty_array || pred->set.empty || pred->set.n == 0)
+				return true;
+			if (pred->set.has_nan)
+				return false;
+			{
+				SiftColValue *vals = palloc0_array(SiftColValue, pred->set.n);
+
+				for (uint32 i = 0; i < pred->set.n; i++)
+				{
+					if (pred->kind == SPK_INT)
+						vals[i].v.i = pred->set.values[i].i;
+					else
+						vals[i].v.f = pred->set.values[i].f;
+				}
+				out->vals = vals;
+				out->nvals = (int) pred->set.n;
+			}
+			return true;
+		default:
+			return false;
+	}
+	{
+		SiftColValue *val = palloc0_object(SiftColValue);
+
+		if (pred->kind == SPK_INT)
+			val->v.i = pred->i;
+		else
+			val->v.f = pred->f;
+		out->vals = val;
+		out->nvals = 1;
+	}
+	return true;
+}
+
+static void
+gate_zone_tests(const SiftAggSpec *spec, const int *first, const SiftColSchema *schema, const SiftClause *gate,
+				SiftColPred *preds, int *npreds, SiftColPrune *or_kids, int *nor_kids)
+{
+	uint32		seen_groups = 0;
+
+	*npreds = 0;
+	*nor_kids = 0;
+	if (gate == NULL)
+		return;
+	for (int p = 0; p < gate->npred; p++)
+	{
+		const int	grp = gate->pred[p].group;
+
+		if (grp == 0)
+		{
+			if (gate_pred_to_col_pred(spec, first, schema, &gate->pred[p], &preds[*npreds]))
+				(*npreds)++;
+			continue;
+		}
+		if (grp < 0 || grp >= 32 || ((seen_groups >> grp) & 1))
+			continue;
+		seen_groups |= 1u << grp;
+		{
+			SiftColPred gbuf[SIFT_CLAUSE_MAX_PREDS];
+			int			m = 0;
+			bool		all_ok = true;
+
+			for (int q = 0; q < gate->npred && all_ok; q++)
+				if (gate->pred[q].group == grp)
+					all_ok = gate_pred_to_col_pred(spec, first, schema, &gate->pred[q], &gbuf[m++]);
+			if (all_ok && m > 0)
+			{
+				SiftColPred *gp = palloc_array(SiftColPred, m);
+				SiftColPrune *kids = palloc0_array(SiftColPrune, m);
+
+				memcpy(gp, gbuf, m * sizeof(SiftColPred));
+				for (int k = 0; k < m; k++)
+					kids[k] = (SiftColPrune) {.preds = &gp[k],.npreds = 1};
+				or_kids[(*nor_kids)++] = (SiftColPrune) {.any = true,.nkids = m,.kids = kids};
+			}
+		}
+	}
+}
+
 static const SiftColPrune *
-arms_zones(const AggArms *a, const SiftAggScanArm *arms, Relation index, int *nzones)
+arms_zones(const AggArms *a, const SiftAggScanArm *arms, Relation host, const SiftColSchema *schema, const int *first, int *nzones)
 {
 	const int	narms = a->cohort->narms;
 	SiftColPrune *per_arm;
 
 	if (narms == 1)
-		return sift_f2_agg_zone_tests(a->s[0].spec, index, arms[0].star, nzones, a->s[0].stats);
+		return sift_f2_agg_zone_tests(a->s[0].spec, host, arms[0].star, nzones, a->s[0].stats);
 	per_arm = palloc0(narms * sizeof(SiftColPrune));
 	for (int i = 0; i < narms; i++)
 	{
 		int			nz = 0;
-		const SiftColPrune *az = sift_f2_agg_zone_tests(a->s[i].spec, index, arms[i].star, &nz, a->s[i].stats);
+		int			np = 0;
+		int			nk = 0;
+		SiftColPred pbuf[SIFT_CLAUSE_MAX_PREDS];
+		SiftColPrune kbuf[SIFT_CLAUSE_MAX_PREDS];
+		const SiftColPrune *az = sift_f2_agg_zone_tests(a->s[i].spec, host, arms[i].star, &nz, a->s[i].stats);
 
-		if (nz == 0)
+		gate_zone_tests(a->s[i].spec, first, schema, arms[i].gate, pbuf, &np, kbuf, &nk);
+		if (nz + np + nk == 0)
 		{
 			*nzones = 0;
 			return NULL;
 		}
-		per_arm[i] = nz == 1 ? az[0] : (SiftColPrune) {.any = false,.nkids = nz,.kids = az};
+		if (np > 0)
+		{
+			SiftColPred *ap = palloc_array(SiftColPred, np);
+
+			memcpy(ap, pbuf, np * sizeof(SiftColPred));
+			per_arm[i].preds = ap;
+			per_arm[i].npreds = np;
+		}
+		if (nz + nk > 0)
+		{
+			SiftColPrune *ak = palloc_array(SiftColPrune, nz + nk);
+
+			if (nz > 0)
+				memcpy(ak, az, nz * sizeof(SiftColPrune));
+			if (nk > 0)
+				memcpy(ak + nz, kbuf, nk * sizeof(SiftColPrune));
+			per_arm[i].kids = ak;
+			per_arm[i].nkids = nz + nk;
+		}
 	}
 	{
 		SiftColPrune *uni = palloc0(sizeof(SiftColPrune));
@@ -224,11 +374,27 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 		SIFT_INVARIANT(!sq.recheck, "sift: a fused aggregate scan of a table with a qual its store does not decide");
 		if (sq.possible)
 		{
-			SiftStoreScanOpts o = {.rel = heap,.store = store,.snap = snap,.preds = sq.preds,.npreds = sq.npreds,.leaves = leaves,.nleaves = nleaves,
-				.nan_leaves = nan_leaves,.grans = &a.s[0].grans,.tids_unneeded = tids_unneeded};
+			int			nzones = 0;
+			const SiftColPrune *zones = arms_zones(&a, arms, heap, schema, first, &nzones);
+			bool		want_dict = false;
+			bool	   *tdict = NULL;
 
-			sift_f2_store_scan_sink(&o, arms_sink, &a);
-			sift_f2_agg_flush_grans(&a.s[0]);
+			for (int i = 0; i < cohort->narms && !want_dict; i++)
+				want_dict = a.s[i].rows != NULL || a.s[i].members;
+			if (want_dict)
+			{
+				tdict = palloc0(Max(store->ncols, 1) * sizeof(bool));
+				for (int j = 0; j < nleaves; j++)
+					tdict[leaves[j]] |= dict_leaves[j];
+			}
+			{
+				SiftStoreScanOpts o = {.rel = heap,.store = store,.snap = snap,.preds = sq.preds,.npreds = sq.npreds,.leaves = leaves,.nleaves = nleaves,
+					.nan_leaves = nan_leaves,.dict_leaves = tdict,.grans = &a.s[0].grans,.tids_unneeded = tids_unneeded,
+					.deferred_leaves = true,.zones = zones,.nzones = nzones};
+
+				sift_f2_store_scan_sink(&o, arms_sink, &a);
+				sift_f2_agg_flush_grans(&a.s[0]);
+			}
 		}
 	}
 	else
@@ -243,7 +409,7 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 		a.s[0].router = sift_agg_scope_router(arms[0].spec);
 		if (!cohort->same_keys && cohort->union_keys.n > 0)
 			((F2Scan *) scan->opaque)->union_keys = &cohort->union_keys;
-		zones = arms_zones(&a, arms, index, &nzones);
+		zones = arms_zones(&a, arms, index, schema, first, &nzones);
 		sift_f2_agg_configure_scan(&a.s[0], scan, index, zones, nzones, dict_leaves, arms_part_offer);
 		sift_f2_scan_sink(scan, arms_sink, &a, leaves, nleaves);
 		sift_f2_agg_flush_grans(&a.s[0]);
