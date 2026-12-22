@@ -103,7 +103,43 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 		root = sift_part_open_desc(index, &r->part, 0);
 		cow_sec = sift_part_section(root, SEC_SCOPE_COW_DIR);
 		if (cow_sec == NULL)
+		{
+			if (!sift_u64set_add(&seen_child, root->hdr.part_gen))
+				continue;
+			if (root->is_packed || root->remote != NULL ||
+				(skip_gen_from != 0 && root->hdr.part_gen >= skip_gen_from))
+			{
+				BlockNumber chi = sift_derived_part_hi_block(root);
+
+				if (chi > cut)
+				{
+					if (chi >= hw)
+					{
+						MemoryContextSwitchTo(old_cx);
+						MemoryContextDelete(cx);
+						return false;
+					}
+					cut = chi;
+				}
+				continue;
+			}
+			if (!sift_derived_part_touches_tail(root, cut, NULL))
+				continue;
+			if (nchildren == ccap)
+			{
+				ccap = ccap == 0 ? 16 : ccap * 2;
+				children = children == NULL ?
+					palloc_array(ScopeChildMove, ccap) :
+					repalloc_array(children, ScopeChildMove, ccap);
+			}
+			children[nchildren++] = (ScopeChildMove) {
+				.part_gen = root->hdr.part_gen,
+				.old_hdr = root->header_blk,
+				.new_hdr = root->header_blk,
+				.part = root
+			};
 			continue;
+		}
 		if (skip_gen_from != 0 && root->hdr.part_gen >= skip_gen_from)
 		{
 			BlockNumber rhi = sift_derived_part_hi_block(root);
@@ -181,7 +217,8 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 	PG_TRY();
 	{
 		uint64		want_data = 0;
-		uint32		want_meta = dir_meta + (uint32) nchildren;
+		uint32		want_meta = dir_meta + 1;
+		int			kept = 0;
 		SiftExtent *to = NULL;
 		int			nto = 0;
 
@@ -191,11 +228,13 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 
 			if (sift_derived_part_touches_tail(children[i].part, cut, &pwant))
 			{
+				children[kept++] = children[i];
 				want_data += pwant;
 				want_meta += 1 + (uint32) children[i].part->nextlist_pages;
 			}
 		}
-		if (want_meta <= SIFT_FSM_META_SLAB)
+		nchildren = kept;
+		if ((any_move || nchildren > 0) && want_meta <= SIFT_FSM_META_SLAB)
 		{
 			if (want_data > 0)
 			{

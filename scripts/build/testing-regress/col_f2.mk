@@ -317,6 +317,7 @@ TESTING_REGRESS += col/f2/scope_spill_directory
 TESTING_REGRESS += col/f2/scope_split_run_limit
 TESTING_REGRESS += col/f2/scope_split_slot_delta_parity
 TESTING_REGRESS += col/f2/scope_staged_new_keys
+TESTING_REGRESS += col/f2/scope_steady_write_reclaim
 TESTING_REGRESS += col/f2/scope_subchunk_cache
 TESTING_REGRESS += col/f2/scope_tail_root_below_cut
 TESTING_REGRESS += col/f2/scope_text_codes_lagged

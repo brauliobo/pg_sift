@@ -582,7 +582,7 @@ sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 s
 	moved = move_ready_tail(index, ops, skip_gen_from);
 	if (moved)
 		truncated += sift_fsm_tail_shrink(index, true).blocks_truncated;
-	if (skip_gen_from == 0 && rehome_tail_meta_slabs(index))
+	if (rehome_tail_meta_slabs(index))
 		truncated += sift_fsm_tail_shrink(index, true).blocks_truncated;
 	if (truncated == 0)
 		return SIFT_MSTEP_DONE;

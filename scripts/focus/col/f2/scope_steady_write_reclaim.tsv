@@ -1,0 +1,1 @@
+col/f2/scope_steady_write_reclaim	src/col/f2/derived/idle_tail.c:sift_derived_reclaim_after src/col/f2/scope/am_tail.c:scope_relocate_cow_tail
