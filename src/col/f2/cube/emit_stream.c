@@ -192,7 +192,7 @@ static void stream_share_room(SiftEmitStream *st)
 void sift_emit_stream_set_budget(SiftEmitStream *st, SiftScopePoolBudget *budget)
 {
 	st->pool_budget = budget;
-#define ATTACH_POOL(p) if (st->has_##p) sift_scpool_attach_budget(&st->p, budget);
+#define ATTACH_POOL(p) if (st->has_##p) { if (budget != NULL && st->p.spill.file == NULL) st->p.spill.blk = SIFT_SCOPE_SPILL_BLK; sift_scpool_attach_budget(&st->p, budget); }
 	STREAM_POOLS(ATTACH_POOL)
 #undef ATTACH_POOL
 	if (st->opt != NULL) sift_opt_writers_set_budget(st->opt, budget);
@@ -259,7 +259,7 @@ static void stream_close(SiftEmitStream *st, void (*close_pool) (SiftScopePool *
 
 static void init_pool(SiftScopePool *p, SiftScopeWrite *wr, bool *flag, MemoryContext mcxt, uint64 limit)
 {
-	sift_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS);
+	sift_scpool_init(p, mcxt, limit);
 	if (wr != NULL)
 		*wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = p};
 	*flag = true;

@@ -322,6 +322,7 @@ main(void)
 }
 
 extern void pgshim_unreached(const char *what) __attribute__((noreturn));
+MemoryContext sift_cache_create_context_in(MemoryContext parent, const char *name) { pgshim_unreached("sift_cache_create_context_in"); }
 Size sift_cache_cx_bytes(MemoryContext cx) { pgshim_unreached("sift_cache_cx_bytes"); }
 void sift_cache_destroy_hash(struct HTAB *hash) { pgshim_unreached("sift_cache_destroy_hash"); }
 bool sift_cache_used_in_xact(uint64 tick) { pgshim_unreached("sift_cache_used_in_xact"); }

@@ -656,9 +656,8 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 	{
 		const Size width = sift_em_slot_width(a);
 		const uint32 next_ht = (uint64) (a->n + 1) * 2 > a->ht_cap ? a->ht_cap * 2 : a->ht_cap;
-		const Size part_mem = a->parted ? (Size) a->nparts * EM_PART_MEM : 0;
-		const Size overhead = (Size) next_ht * sizeof(uint32) + a->dim_bytes + part_mem;
-		const Size slot_budget = (a->ndim_all > 0 || a->parted) ? a->budget / 2 : a->budget;
+		const Size overhead = (Size) next_ht * sizeof(uint32) + a->dim_bytes + (Size) a->nparts * EM_PART_MEM;
+		const Size slot_budget = (a->ndim_all > 0 || a->nparts > 0) ? a->budget / 2 : a->budget;
 
 		if (a->n == a->cap)
 			cap = Min(a->cap == 0 ? 64U : (uint64) a->cap * 2, a->max_entries);

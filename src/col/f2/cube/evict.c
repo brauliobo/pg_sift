@@ -567,7 +567,9 @@ sift_sbld_ensure_excl(const SiftScopeBuild *b, KeyAcc *k)
 {
 	if (k->excl == NULL)
 	{
-		k->excl = MemoryContextAllocZero(b->excl_cx, sizeof(KeyExclAcc));
+		MemoryContext cx = CurrentMemoryContext == b->acc_cx ? b->excl_cx : CurrentMemoryContext;
+
+		k->excl = MemoryContextAllocZero(cx, sizeof(KeyExclAcc));
 		sift_scube_init_group(&k->excl->all, b->spec.shape);
 		sift_smonth_init(&k->excl->months);
 		sift_sday_init(&k->excl->days);
