@@ -424,15 +424,29 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 	return moved;
 }
 
-bool
-sift_derived_reclaim_due(Relation index)
+#define SIFT_DERIVED_PRE_BLOAT_PCT	25
+
+static bool
+derived_reclaim_at_pct(Relation index, uint64 pct)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	const BlockNumber top = derived_tail_rehome_start(index, meta.high_water, sift_fsm_reusable_blocks(index));
 	const uint64 blocks = sift_f2_reclaimable_blocks(index, &meta, top);
 
 	return blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
-		blocks * 100 >= (uint64) RelationGetNumberOfBlocks(index) * SIFT_TAIL_SHRINK_FREE_PCT;
+		blocks * 100 >= (uint64) RelationGetNumberOfBlocks(index) * pct;
+}
+
+bool
+sift_derived_reclaim_due(Relation index)
+{
+	return derived_reclaim_at_pct(index, SIFT_TAIL_SHRINK_FREE_PCT);
+}
+
+bool
+sift_derived_reclaim_bloated(Relation index)
+{
+	return derived_reclaim_at_pct(index, SIFT_DERIVED_PRE_BLOAT_PCT);
 }
 
 static bool

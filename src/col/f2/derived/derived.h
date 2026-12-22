@@ -474,6 +474,7 @@ extern SiftExtent *sift_derived_tail_take_extents(const SiftExtent *to, int nto,
 extern bool sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out);
 extern bool sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from);
 extern bool sift_derived_reclaim_due(Relation index);
+extern bool sift_derived_reclaim_bloated(Relation index);
 extern void sift_derived_ledger_account_part(SiftDerivedLedger *ledger, const SiftDerivedRecord *r, bool add);
 extern bool sift_derived_cert_changed(const SiftDerivedLedger *next, const SiftDerivedLedger *prev);
 extern bool sift_derived_next_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *record);
@@ -512,9 +513,27 @@ sift_derived_range_iter_next(SiftDerivedRangeIter *it)
 /* Distinct payload ids tracked before forcing a repack. */
 #define SIFT_DERIVED_MAX_PAYLOAD_LEVELS 64
 
+typedef struct SiftDerivedRepackSet
+{
+	uint64		pids[SIFT_DERIVED_MAX_PAYLOAD_LEVELS];
+	int			n;
+	bool		all;
+} SiftDerivedRepackSet;
+
+static inline bool
+sift_derived_repack_contains(const SiftDerivedRepackSet *set, uint64 pid)
+{
+	if (set->all)
+		return true;
+	for (int i = 0; i < set->n; i++)
+		if (set->pids[i] == pid)
+			return true;
+	return false;
+}
+
 /* Repack once shadowed payload reaches SIFT_PREAGG_DEAD_PCT (15%) of backing payload. */
 static inline bool
-sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_gen)
+sift_derived_part_repack_payloads(const SiftDerivedLedger *previous, uint64 part_gen, SiftDerivedRepackSet *out)
 {
 	SiftDerivedRangeIter it;
 	struct
@@ -527,6 +546,11 @@ sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_ge
 	uint64		total = 0;
 	uint64		live = 0;
 
+	if (out != NULL)
+	{
+		out->n = 0;
+		out->all = false;
+	}
 	if (previous == NULL)
 		return false;
 	sift_derived_range_iter_init(&it, previous, part_gen);
@@ -550,7 +574,11 @@ sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_ge
 		if (i == nseen)
 		{
 			if (nseen == (int) lengthof(seen))
+			{
+				if (out != NULL)
+					out->all = true;
 				return true;
+			}
 			seen[nseen].pid = pid;
 			seen[nseen].total = rec_total;
 			seen[nseen].live = rec_live;
@@ -561,8 +589,22 @@ sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_ge
 	{
 		total += seen[i].total;
 		live += seen[i].live < seen[i].total ? seen[i].live : seen[i].total;
+		if (out != NULL && seen[i].live < seen[i].total && out->n < (int) lengthof(out->pids))
+			out->pids[out->n++] = seen[i].pid;
 	}
-	return live > 0 && (total - live) * 100 >= live * SIFT_PREAGG_DEAD_PCT;
+	if (live == 0 || (total - live) * 100 < live * SIFT_PREAGG_DEAD_PCT)
+	{
+		if (out != NULL)
+			out->n = 0;
+		return false;
+	}
+	return true;
+}
+
+static inline bool
+sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_gen)
+{
+	return sift_derived_part_repack_payloads(previous, part_gen, NULL);
 }
 
 extern bool sift_derived_wants_restart(Relation index);

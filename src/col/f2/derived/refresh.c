@@ -913,8 +913,9 @@ derived_step(Oid indexoid, MaintainResult *res)
 	else if (!sift_index_quarantined(index))
 	{
 		const bool began = sift_progress_begin(index, SIFT_JOB_ROLLUP);
-		const bool pre_bloated = res != NULL && sift_derived_ops(index)->kind == SIFT_AM_PREAGG &&
-			sift_derived_reclaim_due(index);
+		const bool is_preagg = sift_derived_ops(index)->kind == SIFT_AM_PREAGG;
+		const bool pre_bloated = res != NULL && is_preagg &&
+			sift_derived_reclaim_bloated(index);
 		const uint64 pre_quarantine = res != NULL ? sift_fsm_stats_fast(index).quarantine_blocks : 0;
 		const bool pre_quarantined_bloat = pre_quarantine >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
 			pre_quarantine * 100 >= (uint64) blocks_before * SIFT_TAIL_SHRINK_FREE_PCT;
@@ -928,7 +929,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 		if (changed && !spent && sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
 		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
 			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);
-		if (res != NULL && step == SIFT_MSTEP_DONE && !spent)
+		if (res != NULL && step == SIFT_MSTEP_DONE && !spent &&
+			(!changed || pre_bloated || pre_quarantined_bloat || !is_preagg))
 		{
 			const uint64 skip = (changed && !pre_bloated) ? pass_gen_floor : 0;
 

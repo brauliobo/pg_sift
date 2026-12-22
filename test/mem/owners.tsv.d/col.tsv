@@ -2437,7 +2437,8 @@ col/f2/derived/bind.c	loop*2	map_leaves sift_derived_plan_base_oid sift_derived_
 col/f2/derived/check.c	allocate loop	read_base_parts
 col/f2/derived/check.c	loop	collect_base_parts
 col/f2/derived/check.c	loop*5	check_storage
-col/f2/derived/derived.h	loop*3	sift_derived_part_needs_repack
+col/f2/derived/derived.h	loop	sift_derived_repack_contains
+col/f2/derived/derived.h	loop*3	sift_derived_part_repack_payloads
 col/f2/derived/dirty_apply.c	loop	sift_derived_carry_unsettled_part
 col/f2/derived/dirty_plan.c	allocate	dv_payload_cache_get
 col/f2/derived/dirty_plan.c	allocate*2 loop	plan_one_part
