@@ -11,6 +11,7 @@
 #include "access/xact.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_class_d.h"
+#include "common/hashfn.h"
 #include "common/int.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
@@ -257,7 +258,8 @@ typedef struct ScopeMemoKey
 	Oid			summary_oid;
 	int			ord;
 	int			nkeys;
-	int64		keys[64];
+	uint64		keys_hash;
+	const int64 *keys;
 } ScopeMemoKey;
 
 typedef struct KeyRowsMemo
@@ -280,16 +282,54 @@ typedef struct KeyStateMemo
 	double		dirty_lookup_pages;
 } KeyStateMemo;
 
-static void
-fill_scope_memo_key(ScopeMemoKey *mkey, Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys)
+static uint64
+scope_keys_hash(const int64 *keys, int nkeys)
 {
-	memset(mkey, 0, sizeof(*mkey));
-	mkey->base_oid = base_oid;
-	mkey->summary_oid = summary_oid;
-	mkey->ord = ord;
-	mkey->nkeys = nkeys;
-	if (nkeys > 0)
-		memcpy(mkey->keys, keys, (size_t) nkeys * sizeof(int64));
+	return nkeys > 0 ? hash_bytes_extended((const unsigned char *) keys, (int) ((size_t) nkeys * sizeof(int64)), 0) : 0;
+}
+
+static uint32
+scope_memo_hash(const void *key, Size size)
+{
+	const ScopeMemoKey *k = (const ScopeMemoKey *) key;
+	uint64		h = hash_combine64(murmurhash64((uint64) k->base_oid),
+								   murmurhash64((uint64) k->summary_oid));
+
+	h = hash_combine64(h, murmurhash64(((uint64) (uint32) k->ord << 32) | (uint32) k->nkeys));
+	h = hash_combine64(h, k->keys_hash);
+	return (uint32) (h ^ (h >> 32));
+}
+
+static int
+scope_memo_cmp(const void *a, const void *b, Size size)
+{
+	const ScopeMemoKey *l = (const ScopeMemoKey *) a;
+	const ScopeMemoKey *r = (const ScopeMemoKey *) b;
+
+	if (l->base_oid != r->base_oid || l->summary_oid != r->summary_oid ||
+		l->ord != r->ord || l->nkeys != r->nkeys || l->keys_hash != r->keys_hash)
+		return 1;
+	return l->nkeys > 0 && memcmp(l->keys, r->keys, (size_t) l->nkeys * sizeof(int64)) != 0;
+}
+
+static HTAB *
+scope_memo_htab(HTAB **entries, uint64 *epoch, MemoryContext cx, uint64 plan,
+				const char *name, Size entrysize)
+{
+	if (*epoch != plan)
+	{
+		HASHCTL		ctl = {
+			.keysize = sizeof(ScopeMemoKey),
+			.entrysize = entrysize,
+			.hcxt = cx,
+			.hash = scope_memo_hash,
+			.match = scope_memo_cmp
+		};
+
+		*entries = hash_create(name, 16, &ctl, HASH_ELEM | HASH_FUNCTION | HASH_COMPARE | HASH_CONTEXT);
+		*epoch = plan;
+	}
+	return *entries;
 }
 
 static void *
@@ -298,9 +338,15 @@ scope_memo_enter(HTAB **entries, uint64 *epoch, MemoryContext cx, uint64 plan,
 				 int ord, const int64 *keys, int nkeys, uint64 inval, CommandId cid,
 				 bool *hit)
 {
-	ScopeMemoKey mkey;
-	HTAB	   *ht = sift_col_plan_memo_htab(entries, epoch, cx, plan, name,
-											 sizeof(ScopeMemoKey), entrysize);
+	ScopeMemoKey mkey = {
+		.base_oid = base_oid,
+		.summary_oid = summary_oid,
+		.ord = ord,
+		.nkeys = nkeys,
+		.keys_hash = scope_keys_hash(keys, nkeys),
+		.keys = nkeys > 0 ? keys : NULL
+	};
+	HTAB	   *ht = scope_memo_htab(entries, epoch, cx, plan, name, entrysize);
 	struct
 	{
 		ScopeMemoKey key;
@@ -309,8 +355,19 @@ scope_memo_enter(HTAB **entries, uint64 *epoch, MemoryContext cx, uint64 plan,
 	}		   *hdr;
 	bool		found = false;
 
-	fill_scope_memo_key(&mkey, base_oid, summary_oid, ord, keys, nkeys);
 	hdr = hash_search(ht, &mkey, HASH_ENTER, &found);
+	if (!found)
+	{
+		if (nkeys > 0)
+		{
+			int64	   *copy = MemoryContextAlloc(cx, (size_t) nkeys * sizeof(int64));
+
+			memcpy(copy, keys, (size_t) nkeys * sizeof(int64));
+			hdr->key.keys = copy;
+		}
+		else
+			hdr->key.keys = NULL;
+	}
 	if (found && hdr->inval == inval && hdr->cid == cid)
 	{
 		*hit = true;
@@ -373,7 +430,7 @@ scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nk
 	static HTAB *entries;
 	static uint64 epoch;
 	uint64		plan = 0;
-	MemoryContext cx = nkeys >= 0 && nkeys <= 64 ? sift_col_plan_memo(&plan) : NULL;
+	MemoryContext cx = nkeys >= 0 ? sift_col_plan_memo(&plan) : NULL;
 	KeyRowsCtx	ctx = {keys, nkeys, rows};
 
 	*rows = 0;
@@ -544,7 +601,7 @@ scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *key
 	static HTAB *entries;
 	static uint64 epoch;
 	uint64		plan = 0;
-	MemoryContext cx = nkeys >= 0 && nkeys <= 64 ? sift_col_plan_memo(&plan) : NULL;
+	MemoryContext cx = nkeys >= 0 ? sift_col_plan_memo(&plan) : NULL;
 	double		local_pages = 0.0;
 	KeyStateCtx ctx = {keys, nkeys, published, dirty_members, dirty_lookup_pages != NULL ? dirty_lookup_pages : &local_pages};
 

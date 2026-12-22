@@ -1056,7 +1056,9 @@ agg/scope/route.c	loop*2	sift_agg_scope_route_clear_star
 agg/scope/route_match.c	loop	dim_has_rel resolve_join_var route_member_matches route_var_in
 agg/scope/route_match.c	loop*3	route_query_key_vars
 agg/scope/route_plan.c	allocate	sift_agg_scope_route_unpack
+agg/scope/route_plan.c	allocate*2 loop	route_memo_enter
 agg/scope/route_plan.c	allocate*2 loop*7	sift_agg_scope_route_attach
+agg/scope/route_plan.c	callback	route_memo_hash
 agg/scope/route_plan.c	loop	const_int_keys route_by sift_agg_scope_plan_route_share
 agg/scope/route_plan.c	loop*2	consider_route
 agg/scope/scan.c	allocate callback	scan_begin

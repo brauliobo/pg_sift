@@ -43,7 +43,7 @@ col/am/track.c	read	sift_chain_root
 col/am/track.c	sql	sift_col_track_old_rows
 col/api/ident.c	loop*5	sift_ident_take
 col/api/leaf.h	loop	sift_col_str_prefix
-col/api/rel.h	allocate	sift_col_plan_cache_memo_htab sift_col_plan_memo_htab
+col/api/rel.h	allocate	sift_col_plan_memo_htab
 col/arr_img.c	loop	sift_arr_img_open
 col/cache_stats.c	loop	backend_rows
 col/cache_stats.c	sql	sift_cache_stats
@@ -3695,8 +3695,9 @@ col/f2/store/ops_ext.c	loop*3	cube_matches_row
 col/f2/store/ops_ext.c	loop*4	cube_matches_unnest
 col/f2/store/ops_hybrid.c	allocate loop	folded_leaves hybrid_sink
 col/f2/store/ops_hybrid.c	callback	hybrid_scan hybrid_survey hybrid_table_has_preds
+col/f2/store/ops_scope.c	allocate	scope_memo_enter scope_memo_htab
 col/f2/store/ops_scope.c	allocate loop	key_codes_of
-col/f2/store/ops_scope.c	callback	derived_layout scope_build_member_router scope_build_router scope_key_codes scope_key_rows scope_key_summary_state scope_layout scope_readable scope_route_key scope_route_member scope_router_counts scope_topk_paths scope_topk_window_in_reach scope_upper_paths
+col/f2/store/ops_scope.c	callback	derived_layout scope_build_member_router scope_build_router scope_key_codes scope_key_rows scope_key_summary_state scope_layout scope_memo_hash scope_readable scope_route_key scope_route_member scope_router_counts scope_topk_paths scope_topk_window_in_reach scope_upper_paths
 col/f2/store/ops_scope.c	callback loop	scope_key_members
 col/f2/store/ops_scope.c	loop	scope_time_span visit_key_rows visit_key_state
 col/f2/store/ops_zone.c	allocate callback	zone_compile_quals

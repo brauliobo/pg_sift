@@ -455,6 +455,7 @@ TESTING_REGRESS += agg/scope/refusals
 TESTING_REGRESS += agg/scope/route_exists_cte_multi
 TESTING_REGRESS += agg/scope/route_intersect
 TESTING_REGRESS += agg/scope/route_member_equality
+TESTING_REGRESS += agg/scope/route_memo_over_64_keys
 TESTING_REGRESS += agg/scope/route_most_selective
 TESTING_REGRESS += agg/scope/route_outer_level_cte
 TESTING_REGRESS += agg/scope/router_time_window

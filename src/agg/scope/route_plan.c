@@ -10,6 +10,7 @@
 #include "access/genam.h"
 #include "access/xact.h"
 #include "catalog/pg_type_d.h"
+#include "common/hashfn.h"
 #include "common/int.h"
 #include "lib/qunique.h"
 #include "nodes/makefuncs.h"
@@ -45,6 +46,8 @@
 
 /* EXPLAIN (SIFT): why the last share sift_agg_scope_route_share_summary priced keeps every granule (NULL: it cuts them) */
 static const char *route_why;
+/* true when the last share sift_agg_scope_route_share_summary priced fell back to join_share (or non-const keys) */
+static bool route_used_join_share;
 
 /* dimension xd of the join keeps only the fact rows whose key k, a column of the index, has a row of it */
 static bool
@@ -112,19 +115,20 @@ card_route_share(const SiftCardStatsView *v, Oid indexoid, int member_col, doubl
 	return route_refused(est > ROUTE_SHARE_MAX, "est_share > 0.60") ? 1.0 : est;
 }
 
-typedef struct RouteShareMemoKey
+typedef struct RouteMemoKey
 {
 	Oid			indexoid;
 	Oid			summary_oid;
 	int			ord;
 	int			member_col;
 	int			nkeys;
-	int64		keys[64];
-} RouteShareMemoKey;
+	uint64		keys_hash;
+	const int64 *keys;
+} RouteMemoKey;
 
 typedef struct RouteShareMemo
 {
-	RouteShareMemoKey key;
+	RouteMemoKey key;
 	uint64		inval;
 	CommandId	cid;
 	int			join_share_bp;
@@ -133,8 +137,87 @@ typedef struct RouteShareMemo
 	const char *why;
 } RouteShareMemo;
 
+static uint64
+route_keys_hash(const int64 *keys, int nkeys)
+{
+	return nkeys > 0 ? hash_bytes_extended((const unsigned char *) keys, (int) ((size_t) nkeys * sizeof(int64)), 0) : 0;
+}
+
+static uint32
+route_memo_hash(const void *key, Size size)
+{
+	const RouteMemoKey *k = (const RouteMemoKey *) key;
+	uint64		h = hash_combine64(murmurhash64((uint64) k->indexoid),
+								   murmurhash64((uint64) k->summary_oid));
+
+	h = hash_combine64(h, murmurhash64(((uint64) (uint32) k->ord << 32) | (uint32) k->member_col));
+	h = hash_combine64(h, murmurhash64((uint64) k->nkeys));
+	h = hash_combine64(h, k->keys_hash);
+	return (uint32) (h ^ (h >> 32));
+}
+
+static int
+route_memo_cmp(const void *a, const void *b, Size size)
+{
+	const RouteMemoKey *l = (const RouteMemoKey *) a;
+	const RouteMemoKey *r = (const RouteMemoKey *) b;
+
+	if (l->indexoid != r->indexoid || l->summary_oid != r->summary_oid ||
+		l->ord != r->ord || l->member_col != r->member_col ||
+		l->nkeys != r->nkeys || l->keys_hash != r->keys_hash)
+		return 1;
+	return l->nkeys > 0 && memcmp(l->keys, r->keys, (size_t) l->nkeys * sizeof(int64)) != 0;
+}
+
+static void *
+route_memo_enter(HTAB **entries, uint64 *epoch, MemoryContext cx, uint64 cache_epoch,
+				 const char *name, Size entrysize, const RouteMemoKey *key, bool *found)
+{
+	const long	max_entries = sift_limit(route_memo_entries, SIFT_ROUTE_MEMO_MAX);
+	RouteMemoKey *hdr;
+
+	if (*epoch != cache_epoch || *entries == NULL || hash_get_num_entries(*entries) >= max_entries)
+	{
+		HASHCTL		ctl = {
+			.keysize = sizeof(RouteMemoKey),
+			.entrysize = entrysize,
+			.hcxt = cx,
+			.hash = route_memo_hash,
+			.match = route_memo_cmp
+		};
+
+		if (*epoch == cache_epoch && *entries != NULL)
+		{
+			HASH_SEQ_STATUS status;
+			RouteMemoKey *item;
+
+			hash_seq_init(&status, *entries);
+			while ((item = hash_seq_search(&status)) != NULL)
+				if (item->keys != NULL)
+					pfree(unconstify(int64 *, item->keys));
+			hash_destroy(*entries);
+		}
+		*entries = hash_create(name, 16, &ctl, HASH_ELEM | HASH_FUNCTION | HASH_COMPARE | HASH_CONTEXT);
+		*epoch = cache_epoch;
+	}
+	hdr = hash_search(*entries, key, HASH_ENTER, found);
+	if (!*found)
+	{
+		if (key->nkeys > 0)
+		{
+			int64	   *copy = MemoryContextAlloc(cx, (size_t) key->nkeys * sizeof(int64));
+
+			memcpy(copy, key->keys, (size_t) key->nkeys * sizeof(int64));
+			hdr->keys = copy;
+		}
+		else
+			hdr->keys = NULL;
+	}
+	return hdr;
+}
+
 static RouteShareMemo *
-route_share_memo_entry(const RouteShareMemoKey *key, int jsbp, bool *hit)
+route_share_memo_entry(const RouteMemoKey *key, int jsbp, bool *hit)
 {
 	static HTAB *entries;
 	static uint64 epoch;
@@ -150,12 +233,8 @@ route_share_memo_entry(const RouteShareMemoKey *key, int jsbp, bool *hit)
 	if (sift_col_plan_memo(&plan) == NULL)
 		return NULL;
 	cx = sift_col_plan_cache_memo(&cache_epoch);
-	e = hash_search(sift_col_plan_cache_memo_htab(&entries, &epoch, cx, cache_epoch,
-												  "sift route share",
-												  sizeof(RouteShareMemoKey),
-												  sizeof(RouteShareMemo),
-												  sift_limit(route_memo_entries, SIFT_ROUTE_MEMO_MAX)),
-					key, HASH_ENTER, &found);
+	e = route_memo_enter(&entries, &epoch, cx, cache_epoch,
+						 "sift route share", sizeof(RouteShareMemo), key, &found);
 	if (found && e->inval == inval && e->cid == cid &&
 		(!e->used_join_share || e->join_share_bp == jsbp))
 	{
@@ -169,18 +248,9 @@ route_share_memo_entry(const RouteShareMemoKey *key, int jsbp, bool *hit)
 	return e;
 }
 
-typedef struct RouteExactMemoKey
-{
-	Oid			indexoid;
-	Oid			summary_oid;
-	int			ord;
-	int			nkeys;
-	int64		keys[64];
-} RouteExactMemoKey;
-
 typedef struct RouteExactMemo
 {
-	RouteExactMemoKey key;
+	RouteMemoKey key;
 	uint64		inval;
 	CommandId	cid;
 	double		exact;
@@ -198,25 +268,23 @@ route_exact_share_memo(const SiftStoreOps *ops, Oid relid, bool is_table, Oid su
 	RouteExactMemo *e = NULL;
 	double		exact = 1.0;
 
-	if (sift_col_plan_memo(&plan) != NULL && n <= 64)
+	if (sift_col_plan_memo(&plan) != NULL && n >= 0)
 	{
 		uint64		cache_epoch;
 		MemoryContext cx = sift_col_plan_cache_memo(&cache_epoch);
-		RouteExactMemoKey key;
+		RouteMemoKey key = {
+			.indexoid = relid,
+			.summary_oid = summary_oid,
+			.ord = ord,
+			.member_col = 0,
+			.nkeys = n,
+			.keys_hash = route_keys_hash(k, n),
+			.keys = n > 0 ? k : NULL
+		};
 		bool		found = false;
 
-		memset(&key, 0, sizeof(key));
-		key.indexoid = relid;
-		key.summary_oid = summary_oid;
-		key.ord = ord;
-		key.nkeys = n;
-		memcpy(key.keys, k, (size_t) n * sizeof(int64));
-		e = hash_search(sift_col_plan_cache_memo_htab(&entries, &epoch, cx, cache_epoch,
-													  "sift route exact share",
-													  sizeof(RouteExactMemoKey),
-													  sizeof(RouteExactMemo),
-													  sift_limit(route_memo_entries, SIFT_ROUTE_MEMO_MAX)),
-						&key, HASH_ENTER, &found);
+		e = route_memo_enter(&entries, &epoch, cx, cache_epoch,
+							 "sift route exact share", sizeof(RouteExactMemo), &key, &found);
 		if (found && e->inval == inval && e->cid == cid)
 			return e->exact;
 		e->inval = inval;
@@ -258,27 +326,29 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid relid, bool is_t
 	const int	jsbp = join_share > 0.0 ? (int) (Min(join_share, 1.0) * 10000.0 + 0.5) : -1;
 
 	route_why = NULL;
+	route_used_join_share = false;
 	if (route_refused(ops == NULL || ops->scope == NULL || ops->scope->build_router == NULL || ops->scope->router_counts == NULL || !OidIsValid(relid), "no_router"))
 		return 1.0;
 	n = const_int_keys(keys, stk, lengthof(stk), &k);
-	if (n >= 0 && n <= (int) lengthof(stk))
+	if (n >= 0)
 	{
-		RouteShareMemoKey mkey;
+		RouteMemoKey mkey = {
+			.indexoid = relid,
+			.summary_oid = summary_oid,
+			.ord = ord,
+			.member_col = member_col,
+			.nkeys = n,
+			.keys_hash = route_keys_hash(k, n),
+			.keys = n > 0 ? k : NULL
+		};
 
-		memset(&mkey, 0, sizeof(mkey));
-		mkey.indexoid = relid;
-		mkey.summary_oid = summary_oid;
-		mkey.ord = ord;
-		mkey.member_col = member_col;
-		mkey.nkeys = n;
-		if (n > 0)
-			memcpy(mkey.keys, k, (size_t) n * sizeof(int64));
 		memo = route_share_memo_entry(&mkey, jsbp, &hit);
 		if (hit)
 		{
 			if (k != stk)
 				pfree(k);
 			route_why = memo->why;
+			route_used_join_share = memo->used_join_share;
 			return memo->share;
 		}
 	}
@@ -286,6 +356,7 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid relid, bool is_t
 	if (n >= 0)
 	{
 		double		share = 1.0;
+		double		key_share = -1.0;
 		uint64		summary_rows = 0;
 		bool		used_join_share = false;
 
@@ -293,15 +364,14 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid relid, bool is_t
 		{
 			bool		exact = false;
 			double		rows = sift_card_scope_rows(v, (const uint64 *) k, (uint32) n, &exact);
-			double		key_share = Min(Max(rows / (double) v->total_live_rows, 0.0), 1.0);
 
+			key_share = Min(Max(rows / (double) v->total_live_rows, 0.0), 1.0);
 			share = card_route_share(v, relid, member_col, key_share);
 		}
 		else if (n > 0 && OidIsValid(summary_oid) && v != NULL && v->total_live_rows > 0 &&
 				 ops->scope->key_rows != NULL && ops->scope->key_rows(relid, summary_oid, ord, k, n, &summary_rows))
 		{
-			double		key_share = Min(Max((double) summary_rows / (double) v->total_live_rows, 0.0), 1.0);
-
+			key_share = Min(Max((double) summary_rows / (double) v->total_live_rows, 0.0), 1.0);
 			share = card_route_share(v, relid, member_col, key_share);
 		}
 		else if (n > 0 && join_share > 0.0)
@@ -314,7 +384,7 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid relid, bool is_t
 			used_join_share = true;
 			route_refused(true, n == 0 ? "no_keys" : ord != 0 ? "ord != 0" : "no_card_stats");
 		}
-		if (share >= 1.0 && n > 0 && OidIsValid(summary_oid) && ActiveSnapshotSet())
+		if (share >= 1.0 && key_share <= ROUTE_SHARE_MAX && n > 0 && OidIsValid(summary_oid) && ActiveSnapshotSet())
 		{
 			const double exact = route_exact_share_memo(ops, relid, is_table, summary_oid, ord, k, n);
 
@@ -326,6 +396,7 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid relid, bool is_t
 		}
 		if (k != stk)
 			pfree(k);
+		route_used_join_share = used_join_share;
 		if (memo != NULL)
 		{
 			memo->used_join_share = used_join_share;
@@ -335,6 +406,7 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid relid, bool is_t
 		}
 		return share;
 	}
+	route_used_join_share = true;
 	return join_share > 0.0 ? card_route_share(v, relid, member_col, join_share) : 1.0;
 }
 
@@ -352,7 +424,8 @@ sift_agg_scope_plan_route_share(const AggPlan *p, double join_share)
 
 		for (SiftAggScopeRoute *n = r->next; n != NULL; n = n->next)
 		{
-			const double ns = sift_agg_scope_route_share_summary(p->ops, p->relid, p->is_table, n->summary_oid, n->ord, n->keys, n->member_col, -1.0);
+			const double ns = n->share >= 0.0 ? n->share :
+				sift_agg_scope_route_share_summary(p->ops, p->relid, p->is_table, n->summary_oid, n->ord, n->keys, n->member_col, -1.0);
 
 			if (ns < 1.0)
 			{
@@ -400,16 +473,23 @@ route_fact_attno(const AggPlan *p, AttrNumber fatt)
 
 #define SIFT_AGG_SCOPE_ROUTES_MAX	8
 
-static bool
-route_better(const SiftAggScopeRoute *a, const SiftAggScopeRoute *b)
+typedef struct RouteCand
 {
-	return a->share < b->share || (a->share == b->share && a->once && !b->once);
+	SiftAggScopeRoute route;
+	bool		needs_join_share;
+} RouteCand;
+
+static bool
+route_better(const RouteCand *a, const RouteCand *b)
+{
+	return a->route.share < b->route.share ||
+		(a->route.share == b->route.share && a->route.once && !b->route.once);
 }
 
 static void
 consider_route(AggPlan *p, SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
 			   RelOptInfo *rel, AttrNumber fatt, AttrNumber att,
-			   SiftAggScopeRoute *cands, int *ncands)
+			   RouteCand *cands, int *ncands)
 {
 	int			ord;
 	Expr	   *keys;
@@ -420,7 +500,10 @@ consider_route(AggPlan *p, SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
 	{
 		const bool	once = xd->mode == SAGG_J_SEMI_EQUI;
 		const double share = sift_agg_scope_route_share_summary(p->ops, p->relid, p->is_table, summary, ord, keys, xd->fatt[k], -1.0);
-		SiftAggScopeRoute cand = {.summary_oid = summary, .ord = ord, .keys = keys, .dim = d, .joined = dim->reloptkind != RELOPT_BASEREL, .once = once, .member_col = xd->fatt[k], .share = share, .why = route_why};
+		RouteCand	cand = {
+			.route = {.summary_oid = summary, .ord = ord, .keys = keys, .dim = d, .joined = dim->reloptkind != RELOPT_BASEREL, .once = once, .member_col = xd->fatt[k], .share = share, .why = route_why},
+			.needs_join_share = route_used_join_share
+		};
 
 		if (xd->nkeys == 1 && xd->npay == 0 && p->spec.ext->on[d] == NIL && !OidIsValid(xd->scope_summary_oid))
 		{
@@ -429,7 +512,7 @@ consider_route(AggPlan *p, SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
 			xd->scope_keys = keys;
 		}
 		for (int i = 0; i < *ncands; i++)
-			if (cands[i].summary_oid == summary && cands[i].ord == ord && equal(cands[i].keys, keys))
+			if (cands[i].route.summary_oid == summary && cands[i].route.ord == ord && equal(cands[i].route.keys, keys))
 			{
 				if (route_better(&cand, &cands[i]))
 					cands[i] = cand;
@@ -453,7 +536,7 @@ consider_route(AggPlan *p, SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
 /* try every pairs relation of a scope key k of dimension dim of the join: the dimension itself, or each member relation of the join that holds the key of the fact */
 static void
 route_by(AggPlan *p, RelOptInfo *dim, SiftAggXDim *xd, int d, int k,
-		 SiftAggScopeRoute *cands, int *ncands)
+		 RouteCand *cands, int *ncands)
 {
 	const AttrNumber fatt = route_fact_attno(p, xd->fatt[k]);
 	int			r = -1;
@@ -480,7 +563,7 @@ sift_agg_scope_route_attach(AggPlan *p)
 	RelOptInfo *candidate = NULL;
 	AttrNumber fact = InvalidAttrNumber;
 	AttrNumber member = InvalidAttrNumber;
-	SiftAggScopeRoute cands[SIFT_AGG_SCOPE_ROUTES_MAX];
+	RouteCand	cands[SIFT_AGG_SCOPE_ROUTES_MAX];
 	int			ncands = 0;
 
 	if (!sift_agg_scope || p->spec.route != NULL || x == NULL || x->quals_first || (!p->is_table && p->index == NULL) || p->spec.nparts != 0 || p->ops == NULL || p->ops->scope == NULL || p->ops->scope->route_key == NULL)
@@ -508,7 +591,7 @@ sift_agg_scope_route_attach(AggPlan *p)
 
 		for (int i = 1; i < ncands; i++)
 		{
-			SiftAggScopeRoute cur = cands[i];
+			RouteCand	cur = cands[i];
 			int			j = i - 1;
 
 			while (j >= 0 && route_better(&cur, &cands[j]))
@@ -519,16 +602,34 @@ sift_agg_scope_route_attach(AggPlan *p)
 			cands[j + 1] = cur;
 		}
 		p->route_why = NULL;
-		for (int i = 0; i < ncands; i++)
 		{
-			SiftAggScopeRoute *node = palloc0(sizeof(SiftAggScopeRoute));
+			double		share = cands[0].route.share;
+			const char *why = cands[0].route.why;
 
-			cands[i].share = -1.0;
-			cands[i].why = NULL;
-			cands[i].next = NULL;
-			*node = cands[i];
-			*tail = node;
-			tail = &node->next;
+			for (int i = 0; i < ncands; i++)
+			{
+				SiftAggScopeRoute *node = palloc0(sizeof(SiftAggScopeRoute));
+
+				cands[i].route.next = NULL;
+				*node = cands[i].route;
+				*tail = node;
+				tail = &node->next;
+				if (i > 0 && cands[i].route.share < 1.0)
+				{
+					share = share < 1.0 ? share * cands[i].route.share : cands[i].route.share;
+					why = NULL;
+				}
+			}
+			if (cands[0].needs_join_share)
+			{
+				p->spec.route->share = -1.0;
+				p->spec.route->why = NULL;
+			}
+			else
+			{
+				p->spec.route->share = share;
+				p->spec.route->why = why;
+			}
 		}
 		return;
 	}
