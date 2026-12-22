@@ -157,12 +157,20 @@ cell_dims(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr 
 			}
 		}
 	}
-	for (int c = 0; staged == 0 && c < ctx->u->nel; c++)
+	for (int c = 0; c < ctx->u->nel; c++)
 		if (pb->cdim[c] >= 0)
 		{
 			const int	d = pb->cdim[c];
+			bool		need = staged == 0;
 
-			if ((grp->dim_null_mask >> d) & 1)
+			if (!need)
+				for (int i = 0; i < ctx->outer_spec->nkeys; i++)
+					if (ctx->keyvec[i] == &ctx->ev[c] && !((staged >> i) & 1))
+					{
+						need = true;
+						break;
+					}
+			if (!need || ((grp->dim_null_mask >> d) & 1))
 				continue;
 			sift_agg_preagg_dict_str_vec(&ctx->ev[c], &pb->dict[d], grp->keys[d], n);
 			ctx->ev[c].valid[n >> 6] |= UINT64CONST(1) << (n & 63);

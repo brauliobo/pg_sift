@@ -231,12 +231,8 @@ two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, const SiftF2Gra
 		dlp->lookup_stale = !sift_derived_list_mvcc_cached(&shared->mvcc_cache, shared->part_cx, dlp, o->snap);
 		if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
 		{
-		dlp->lookup_stale = !sift_derived_list_mvcc_cached(&shared->mvcc_cache, shared->part_cx, dlp, o->snap);
-		if (dlp->lookup_stale && !sift_derived_list_mvcc_bypass(dlp, o->snap))
-		{
 			sift_derived_list_close(dlp);
 			dlp = NULL;
-		}
 		}
 	}
 	if (dlp != NULL)
@@ -467,7 +463,8 @@ two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const
 	MemoryContext old;
 	TwoSharedDim *sd;
 
-	if (sh == NULL || gran->ncells == 0 || dim < 0)
+	if (sh == NULL || gran->ncells == 0 || dim < 0 ||
+		(vec_type == SVEC_STRVIEW && !ctx->derived_shared))
 		return NULL;
 	for (int i = 0; i < sh->ndim_cache; i++)
 	{

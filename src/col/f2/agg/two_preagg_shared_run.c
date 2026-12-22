@@ -141,6 +141,31 @@ shared_bail_paired(TwoSharedScan *sh, SiftTwoSharedArm *arms)
 	}
 }
 
+static int
+shared_recompute_active(const TwoSharedScan *sh, int *n_active_out, int *n_ok_out, uint64 *ok_mask_out)
+{
+	int			n_active = 0;
+	int			first_ok = -1;
+	uint64		ok_mask = 0;
+
+	for (int i = 0; i < sh->narms; i++)
+	{
+		if (!sh->active[i])
+			continue;
+		n_active++;
+		if (i < 64)
+			ok_mask |= UINT64CONST(1) << i;
+		if (first_ok < 0)
+			first_ok = i;
+	}
+	if (n_active_out != NULL)
+		*n_active_out = n_active;
+	if (n_ok_out != NULL)
+		*n_ok_out = n_active;
+	*ok_mask_out = ok_mask;
+	return first_ok;
+}
+
 static void
 shared_record_cov(TwoSharedScan *sh, uint64 part_gen, uint32 granule, uint32 ok_mask, int first_ok)
 {
@@ -215,6 +240,12 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 			}
 		}
 		shared_bail_paired(sh, NULL);
+		first_ok = shared_recompute_active(sh, NULL, NULL, &ok_mask);
+		if (first_ok < 0)
+		{
+			sh->bailed_all = true;
+			return false;
+		}
 		sh->lead_idx = first_ok;
 	}
 	two_preagg_shared_flush_all(sh);
@@ -305,6 +336,12 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 			}
 		}
 		shared_bail_paired(sh, NULL);
+		first_ok = shared_recompute_active(sh, &n_active, &n_ok, &ok_mask);
+		if (first_ok < 0)
+		{
+			sh->bailed_all = true;
+			return false;
+		}
 		if (sh->arm_bailed[sh->lead_idx])
 		{
 			sh->lead_idx = first_ok;

@@ -679,6 +679,8 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 						run_preagg_arm(st, estate, subs[a], csss[a], ists[a], outer_spec, &plans[a], hash, afold, allow_bail);
 					if (!run_preagg)
 					{
+						if (!multi)
+							fold = NULL;
 						st->group = NULL;
 						sift_agg_group_free(active_grp);
 					}

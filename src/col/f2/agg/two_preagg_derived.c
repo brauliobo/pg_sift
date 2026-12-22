@@ -217,16 +217,26 @@ sift_derived_list_close_validations(List *validations)
 		sift_derived_cache_close(v->cache, AccessShareLock);
 }
 
-void
-two_preagg_close_stored(TwoPreaggCtx *ctx)
+static void
+detach_derived_cubes(TwoPreaggCtx *ctx, bool clear_list)
 {
-	sift_derived_list_close_validations(ctx->list_bind->validations);
 	if (ctx->derived_cubes != NULL)
 	{
 		if (!ctx->derived_shared)
 			sift_derived_list_release(&ctx->derived_cubes->derived);
-		ctx->derived_cubes = NULL;
+		for (TwoPartBind *cand = ctx->derived_cubes; cand != NULL; cand = cand->next)
+			cand->derived = NULL;
+		if (clear_list) ctx->derived_cubes = NULL;
 	}
+	ctx->pb.derived = NULL;
+	ctx->derived_shared = false;
+}
+
+void
+two_preagg_close_stored(TwoPreaggCtx *ctx)
+{
+	sift_derived_list_close_validations(ctx->list_bind->validations);
+	detach_derived_cubes(ctx, true);
 	sift_derived_list_close_mvcc_cache(ctx->list_bind->mvcc_cache);
 	ctx->list_bind->mvcc_cache = NIL;
 	if (!ctx->stored_shared)
@@ -692,13 +702,9 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 			ctx->bound_record = *record;
 		return pb->usable;
 	}
-	if (ctx->shared != NULL)
-		two_preagg_shared_flush(ctx->shared);
-	else
-		two_preagg_batch_flush(ctx);
-	if (ctx->derived_cubes != NULL && !ctx->derived_shared)
-		sift_derived_list_release(&ctx->derived_cubes->derived);
-	ctx->derived_shared = false;
+	if (ctx->shared != NULL) two_preagg_shared_flush(ctx->shared);
+	else two_preagg_batch_flush(ctx);
+	detach_derived_cubes(ctx, false);
 	MemoryContextReset(ctx->payload_cx);
 	old = MemoryContextSwitchTo(ctx->payload_cx);
 	record = sift_preagg_bind_record(&ctx->bound_record, record);
@@ -707,34 +713,22 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	{
 		if (derived != NULL && !derived_list_matches_lctx(ctx->list_bind, o, rel, derived))
 			derived = NULL;
-		if (derived != NULL)
-		{
-			pp = derived->preagg;
-			ctx->derived_shared = true;
-		}
-		else if (!sift_preagg_record_covers_offer(stored, record, o))
-			pp = NULL;
+		if (derived != NULL) { pp = derived->preagg; ctx->derived_shared = true; }
+		else if (!sift_preagg_record_covers_offer(stored, record, o)) pp = NULL;
 	}
 	else
 	{
 		SiftPart   *opened = record != NULL ? sift_part_open_desc(rel, &record->part, SIFT_DERIVED_PART_ID) : NULL;
 
-		if (opened != NULL)
-			sift_part_set_read_page(opened, palloc0(sizeof(SiftPartReadPage)), 0);
+		if (opened != NULL) sift_part_set_read_page(opened, palloc0(sizeof(SiftPartReadPage)), 0);
 		part = opened != NULL ? opened : o->part;
 		derived = sift_derived_list_bind_part(ctx->list_bind, o, rel, part, stored, record);
-		if (derived != NULL)
-			pp = derived->preagg;
+		if (derived != NULL) pp = derived->preagg;
 		else if (record == NULL || sift_preagg_record_covers_offer(stored, record, o))
 			pp = sift_preagg_record_open(stored, rel, part, record, o);
 	}
 	MemoryContextSwitchTo(old);
-	if (dict_gen != 0)
-	{
-		dict.rel = rel;
-		dict.part = part;
-		dict.desc = &record->part;
-	}
+	if (dict_gen != 0) { dict.rel = rel; dict.part = part; dict.desc = &record->part; }
 	if (ctx->bound && pb->stored == stored && ctx->dict_gen == dict_gen &&
 		ctx->layout_mapped == (derived != NULL) &&
 		(derived == NULL || memcmp(ctx->layout_outputs, derived->hdr.out_attnum, sizeof(ctx->layout_outputs)) == 0) &&

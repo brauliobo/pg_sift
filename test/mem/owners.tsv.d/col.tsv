@@ -1527,7 +1527,7 @@ col/f2/agg/two_preagg.c	callback	two_preagg_try_granule
 col/f2/agg/two_preagg.c	loop	month_in_plan two_preagg_fold_cells two_preagg_try_bound
 col/f2/agg/two_preagg.c	loop*2	emit_dist_batch two_preagg_emit_reduced
 col/f2/agg/two_preagg.c	loop*3	batch_reset prep_batch_sel
-col/f2/agg/two_preagg.c	loop*4	cell_dims
+col/f2/agg/two_preagg.c	loop*5	cell_dims
 col/f2/agg/two_preagg.c	loop*5	push_dist push_matches
 col/f2/agg/two_preagg.c	loop*6	two_preagg_fold_dist
 col/f2/agg/two_preagg_cohort.c	allocate loop*2	two_preagg_pair_verify_null_sub
@@ -1548,7 +1548,7 @@ col/f2/agg/two_preagg_ctx.c	allocate*5 loop*5	two_preagg_ctx_init
 col/f2/agg/two_preagg_derived.c	allocate	quals_match two_preagg_open_stored
 col/f2/agg/two_preagg_derived.c	allocate loop	two_preagg_add_derived_cube
 col/f2/agg/two_preagg_derived.c	allocate loop*2	bind_cubes bind_payload
-col/f2/agg/two_preagg_derived.c	loop	bind_aggs bind_payload_cb cal_grain_unusable output_for_col output_for_pay
+col/f2/agg/two_preagg_derived.c	loop	bind_aggs bind_payload_cb cal_grain_unusable detach_derived_cubes output_for_col output_for_pay
 col/f2/agg/two_preagg_derived.c	loop*2	bind_dims bind_nn_check_cube outputs_match
 col/f2/agg/two_preagg_derived.c	loop*3	sift_derived_list_gran_ok two_try_combine_month_day
 col/f2/agg/two_preagg_derived_keys.c	loop	append_pair_matches const_entity_matches entity_key_matches entity_scan_pk_eq quals_have_pk_eq two_preagg_derived_keys_match
@@ -1577,7 +1577,7 @@ col/f2/agg/two_preagg_shared.c	loop*5	two_preagg_shared_reset_cache
 col/f2/agg/two_preagg_shared_run.c	allocate*15 callback loop*20	sift_agg_unnest_two_level_multi
 col/f2/agg/two_preagg_shared_run.c	allocate*5 loop*4	cov_add
 col/f2/agg/two_preagg_shared_run.c	callback loop*4	shared_try_granule
-col/f2/agg/two_preagg_shared_run.c	loop	shared_disable_deferred shared_probe_cohort shared_record_cov
+col/f2/agg/two_preagg_shared_run.c	loop	shared_disable_deferred shared_probe_cohort shared_recompute_active shared_record_cov
 col/f2/agg/two_preagg_shared_run.c	loop*2	shared_bail_paired shared_probe_granule_cb shared_try_whole_part
 col/f2/agg/two_preagg_spine.c	allocate loop*8	two_preagg_spine_init
 col/f2/agg/two_preagg_spine.c	allocate*2	two_preagg_scratch_vec
