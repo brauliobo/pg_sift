@@ -24,6 +24,7 @@
 #include "col/f2/heap_probe.h"
 #include "col/f2/lookup/decl.h"
 #include "col/pg.h"
+#include "col/f2/agg/col_synopsis.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/build/int.h"
 #include "col/api/validate.h"
@@ -942,6 +943,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	if (sift_maint_standby_blocks_tail())
 		(void) sift_fsm_reclaim(index);
 	(void) sift_fsm_tail_shrink(index, false);
+	sift_col_plan_synopsis_refresh(index, false);
 #ifdef SIFT_TESTING
 	if (info->ii_Concurrent)
 		last_cic_tail_held_sre = CheckRelationLockedByMe(heap, ShareRowExclusiveLock, true);

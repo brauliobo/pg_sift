@@ -21,6 +21,7 @@
 #include "col/f2/marks.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/scope/bridge.h"
+#include "col/f2/scope/plan_synopsis.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/schema.h"
@@ -814,30 +815,29 @@ sift_f2_scope_excl_ok(Relation rel, int ord, int col)
 bool
 sift_f2_scope_layout_storage(const SiftScopeStorage *storage, int ord, SiftF2ScopeLayout *out)
 {
-	Relation	rel = storage->base;
-	Relation	owner = storage->summaries;
+	Relation	rel = storage->base, owner = storage->summaries;
 	const SiftF2Store *store = sift_f2_store_open(rel);
 	SiftF2ScopeCfg sc;
 	SiftScopeMeta meta;
 	SiftScopeMapMeasures cached_maps;
 	SiftScopeBaseBins base_bins = {0};
-	bool		have_meta = false;
-	bool		has_base_bins = false;
-	int			base_nmeas;
+	bool		have_meta = false, has_base_bins = false;
+	int			base_nmeas, topk = 0;
 	const SiftPlanSnapshot *plan;
 	const SiftManifestScopeRef *ref;
 	SiftF2ScopeLayout dims_layout = {0};
 	uint64      summary_gen = 0;
 	Bitmapset  *rings = NULL;
-	int         topk = 0;
 
 	if (owner == rel && !sift_f2s_supported(rel, store, ord))
 		return false;
 	sift_f2s_storage_cfg(storage, store, ord, &sc);
 	base_nmeas = sc.shape.nmeas;
-	plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	if (owner != rel)
+		have_meta = sift_scope_plan_synopsis_fill_layout(rel, owner, store, sc.time_leaf, &dims_layout, &has_base_bins, &base_bins, &summary_gen, &topk, &rings);
+	if (!have_meta)
 	{
-		const SiftPlanSnapshot *owner_plan = owner == rel ? plan : sift_plan_cache_get(owner, CurrentMemoryContext);
+		const SiftPlanSnapshot *owner_plan = owner == rel ? (plan = sift_plan_cache_get(rel, CurrentMemoryContext)) : ((plan = sift_plan_cache_get(rel, CurrentMemoryContext)), sift_plan_cache_get(owner, CurrentMemoryContext));
 
 		ref = sift_scope_storage_ref(storage, plan, ord);
 		if (ref != NULL)

@@ -551,11 +551,7 @@ sift_agg_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	List	   *plain = NIL,
 			   *ors = NIL;
 
-	if (view == NULL || view->n_sample == 0 || may_leak(root, rel))
-	{
-		*rest = clauses;
-		return -1;
-	}
+	if (view == NULL || (view->n_sample == 0 && view->total_granules == 0) || may_leak(root, rel)) { *rest = clauses; return -1; }
 	foreach_ptr(RestrictInfo, ri, clauses)
 	{
 		if (IsA(ri->clause, BoolExpr) && ((const BoolExpr *) ri->clause)->boolop == OR_EXPR)
@@ -571,6 +567,7 @@ sift_agg_card_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 		*rest = cq.rest;
 		return est.g_total > 0 ? est.g_eff / est.g_total : -1;
 	}
+	else if (view->n_sample == 0) { *rest = clauses; return -1; }
 	else
 	{
 		const uint32 ns = view->n_sample;

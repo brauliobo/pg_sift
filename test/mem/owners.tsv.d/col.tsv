@@ -1128,9 +1128,12 @@ col/f2/agg/card.c	allocate*2 loop*2	copy_chosen_parts
 col/f2/agg/card.c	allocate*2 loop*9	build_view
 col/f2/agg/card.c	allocate*5 callback loop	sift_f2_card_ensure_col
 col/f2/agg/card.c	callback	sift_f2_agg_card_view
-col/f2/agg/card.c	loop	col_leaf column_bytes hydrate_chosen
+col/f2/agg/card.c	loop	col_leaf column_bytes hydrate_chosen sift_f2_card_build_full
 col/f2/agg/card.c	loop*2	fold_leaf sample_unheld
 col/f2/agg/card.c	loop*4	choose_parts
+col/f2/agg/col_synopsis.c	loop	build_col_synopsis sift_col_plan_synopsis_has_preagg sift_col_plan_synopsis_has_preagg_meta sift_col_plan_synopsis_load_meta_view sift_col_plan_synopsis_load_view sift_col_plan_synopsis_stats
+col/f2/agg/col_synopsis.c	loop*2	materialize_synopsis_view
+col/f2/agg/col_synopsis.c	loop write	sift_col_plan_synopsis_refresh
 col/f2/agg/card_int.h	allocate	sift_f2_card_view_alloc
 col/f2/agg/card_mstats.c	loop	col_to_leaf sift_f2_card_fill_col_stats
 col/f2/agg/card_mstats.c	loop*2	sort_mv_desc
@@ -2045,7 +2048,8 @@ col/f2/connect.c	callback	sift_f2_connect_alter
 col/f2/connect.c	loop	each_parent needs_journal
 col/f2/cost.c	callback	ord_pathlist
 col/f2/cost.c	loop	filter_columns prefix_selectivity returned_columns rowcompare_clause sift_f2_native_order_matches time_selectivity
-col/f2/cost.c	loop*2	const_in_runs cost_part_count
+col/f2/cost.c	loop*2	const_in_runs
+col/f2/cost.c	loop*3	cost_part_count
 col/f2/cube/absorbed.c	allocate*2 loop*2	sift_scope_absorbed_read
 col/f2/cube/absorbed.c	loop	ent_lower sift_scope_absorbed_span_rows
 col/f2/cube/access.h	allocate	sift_scope_bytes_view
@@ -2823,6 +2827,7 @@ col/f2/meta.c	read	lock_meta sift_col_meta_copies_trigger sift_col_meta_read_now
 col/f2/meta.c	read write	init_fork_set_schema_hash
 col/f2/meta.c	write	meta_note meta_set_heard sift_col_meta_set_probed sift_col_meta_set_schema_hash sift_col_meta_upgrade_minor
 col/f2/meta.c	write*3	sift_col_meta_init
+col/f2/meta_plan.c	allocate	sift_col_meta_plan_get_inline sift_col_meta_read_tail_inline
 col/f2/mstats.c	allocate loop*2	mstats_assemble
 col/f2/mstats.c	allocate*2 loop	sift_mstats_begin
 col/f2/mstats.c	allocate*4 loop*4	sift_mstats_finish
@@ -3456,7 +3461,7 @@ col/f2/scope/cow.c	loop	extent_retained logical_to_phys note_written_part
 col/f2/scope/cur.c	allocate	sift_f2s_changed_pairs_open xids_copy
 col/f2/scope/cur.c	allocate*2	delta_park
 col/f2/scope/cur.c	callback	delta_forget sift_f2s_readiness
-col/f2/scope/cur.c	loop	attrs_bloom delta_chain_overlaps journal_stamps object_flagged sift_f2s_meta_map sift_f2s_pair_edits sift_f2s_read_bloom sift_f2s_scope_tables_lock_nowait watermark_ahead_of_meta
+col/f2/scope/cur.c	loop	attrs_bloom delta_chain_overlaps journal_stamps object_flagged sift_f2s_meta_map sift_f2s_pair_edits sift_f2s_pairs_unchanged_stamps sift_f2s_read_bloom sift_f2s_scope_tables_lock_nowait watermark_ahead_of_meta
 col/f2/scope/cur.c	loop*2	sift_f2s_named_rows
 col/f2/scope/cur.c	loop*3	parts_match
 col/f2/scope/delta.c	loop	month_less_rest range_cube_dims sift_f2_scope_range_cube
@@ -3666,6 +3671,9 @@ col/f2/scope/scope.c	loop	keys_unmoved layout_dim_reads_leaf sift_f2_scope_ring_
 col/f2/scope/scope.c	loop*2	sift_f2_scope_reads_any
 col/f2/scope/scope.c	loop*3	bridge_resolve
 col/f2/scope/scope.c	loop*5	sift_f2_scope_layout_storage
+col/f2/scope/plan_synopsis.c	allocate loop*7	sift_scope_plan_synopsis_build
+col/f2/scope/plan_synopsis.c	loop	find_scope_root_record sift_scope_plan_synopsis_find_key
+col/f2/scope/plan_synopsis.c	loop*4	sift_scope_plan_synopsis_fill_layout
 col/f2/scope/sibling_preagg.c	allocate*2 loop*4	load_dim_maps sift_f2s_sibling_preagg_open
 col/f2/scope/sibling_preagg.c	allocate*3 loop*6	sift_f2s_part_preagg
 col/f2/scope/sibling_preagg.c	allocate*4 loop*7	assemble_map_gran
@@ -3784,8 +3792,8 @@ col/f2/store/ops_hybrid.c	callback	hybrid_scan hybrid_survey hybrid_table_has_pr
 col/f2/store/ops_scope.c	allocate	scope_memo_enter scope_memo_htab
 col/f2/store/ops_scope.c	allocate loop	key_codes_of
 col/f2/store/ops_scope.c	callback	derived_layout scope_build_member_router scope_build_router scope_key_codes scope_key_rows scope_key_summary_state scope_layout scope_memo_hash scope_readable scope_route_key scope_route_member scope_router_counts scope_topk_paths scope_topk_window_in_reach scope_upper_paths
-col/f2/store/ops_scope.c	callback loop	scope_key_members
-col/f2/store/ops_scope.c	loop	scope_time_span visit_key_rows visit_key_state
+col/f2/store/ops_scope.c	callback loop	scope_key_members scope_route_share_est
+col/f2/store/ops_scope.c	loop	scope_time_span try_synopsis_key_rows try_synopsis_key_state visit_key_rows visit_key_state
 col/f2/store/ops_zone.c	allocate callback	zone_compile_quals
 col/f2/store/ops_zone.c	callback	zone_bind_quals zone_quals_keys
 col/f2/store/prefetch.c	loop	sift_store_prefetch_morsel sift_store_prefetch_was_offered

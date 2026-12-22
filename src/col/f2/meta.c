@@ -45,7 +45,7 @@ check_inline(Relation rel, Page page, const SiftColMetaPageData *m)
 {
 	const SiftMetaInlineHeader *h = INLINE_HDR(page);
 	const Size	base_end = (Size) m->inline_off + m->inline_len;
-	const bool	allow_tail = (m->common.compat_flags & SIFT_F24_PLANNER_COST_SYNOPSIS) != 0;
+	const bool	allow_tail = (m->common.compat_flags & SIFT_META_TAIL_SYNOPSIS_MASK) != 0;
 
 	if (!(m->common.ro_compat_flags & SIFT_ROCOMPAT_META_INLINE) || m->inline_off != sift_col_meta_size(m) ||
 		(allow_tail ? m->common.struct_size < base_end : m->common.struct_size != base_end) ||
@@ -81,8 +81,10 @@ sift_col_meta_validate(Relation rel, Page page, bool for_write)
 	if (m->common.compat_flags & SIFT_COMPAT_PACK_OWNERS)
 	{
 		const SiftOwnerRoot *root = SIFT_OWNER_ROOT(m);
+		const Size	base_end = sift_col_meta_size(m) + m->inline_len;
+		const bool	allow_tail = (m->common.compat_flags & SIFT_META_TAIL_SYNOPSIS_MASK) != 0;
 
-		if (BLCKSZ != 8192 || m->common.struct_size != sift_col_meta_size(m) + m->inline_len ||
+		if (BLCKSZ != 8192 || (allow_tail ? m->common.struct_size < base_end : m->common.struct_size != base_end) ||
 			root->layout != SIFT_OWNER_LAYOUT || root->height != SIFT_OWNER_HEIGHT || root->reserved ||
 			(root->blk == InvalidBlockNumber ? root->gen != 0 : root->gen == 0 || root->blk < SIFT_FIRST_SLAB_BLKNO || root->blk >= m->high_water))
 			SIFT_CORRUPT(rel, "The packed ownership root is invalid.");
@@ -111,131 +113,6 @@ sift_col_meta_validate(Relation rel, Page page, bool for_write)
 	if (m->jrnl_blk != InvalidBlockNumber && m->jrnl_blk >= m->high_water)
 		SIFT_CORRUPT(rel, "The key journal anchor is out of range (block %u, high water %u).", m->jrnl_blk, m->high_water);
 	return m;
-}
-
-#define META_PLAN_CACHE_SLOTS 16
-
-typedef struct MetaPlanSlot
-{
-	uint64		gen;
-	RelFileLocator locator;
-	bool		has_peek;
-	SiftMetaPeek peek;
-	bool		has_meta;
-	SiftColMetaPageData meta;
-	bool		has_tail;
-	Size		tail_len;
-	char		tail[SIFT_PAGE_PAYLOAD];
-} MetaPlanSlot;
-
-static MetaPlanSlot meta_plan_slots[META_PLAN_CACHE_SLOTS];
-static int	meta_plan_depth;
-static uint64 meta_plan_gen = 1;
-
-static inline MetaPlanSlot *
-meta_plan_bucket(const RelFileLocator *locator)
-{
-	uint32		h = (uint32) locator->relNumber ^ ((uint32) locator->dbOid * 2654435761u);
-
-	return &meta_plan_slots[h & (META_PLAN_CACHE_SLOTS - 1)];
-}
-
-static inline MetaPlanSlot *
-meta_plan_find(const RelFileLocator *locator)
-{
-	MetaPlanSlot *slot = meta_plan_bucket(locator);
-
-	if (slot->gen == meta_plan_gen && RelFileLocatorEquals(slot->locator, *locator))
-		return slot;
-	return NULL;
-}
-
-static inline MetaPlanSlot *
-meta_plan_slot(const RelFileLocator *locator)
-{
-	MetaPlanSlot *slot = meta_plan_bucket(locator);
-
-	if (slot->gen != meta_plan_gen || !RelFileLocatorEquals(slot->locator, *locator))
-		*slot = (MetaPlanSlot) {.gen = meta_plan_gen,.locator = *locator};
-	return slot;
-}
-
-static void
-meta_plan_put(const RelFileLocator *locator, const SiftColMetaPageData *m)
-{
-	MetaPlanSlot *slot = meta_plan_slot(locator);
-
-	slot->has_meta = true;
-	slot->meta = *m;
-	slot->has_tail = false;
-	slot->tail_len = 0;
-	slot->has_peek = true;
-	slot->peek = (SiftMetaPeek) {
-		.status = SIFT_FMT_KNOWN,
-		.major = m->common.format_major,
-		.minor = m->common.format_minor,
-		.flags = (m->state_flags & SIFT_F2_META_PREFIX_QUARANTINED) ? SIFT_META_QUARANTINED : 0,
-	};
-}
-
-void
-sift_meta_plan_cache_begin(void)
-{
-	meta_plan_depth++;
-}
-
-void
-sift_meta_plan_cache_end(void)
-{
-	if (--meta_plan_depth <= 0)
-	{
-		meta_plan_depth = 0;
-		meta_plan_gen++;
-	}
-}
-
-void
-sift_col_meta_plan_cache_invalidate(const RelFileLocator *locator)
-{
-	if (meta_plan_depth <= 0)
-		return;
-	if (locator == NULL)
-	{
-		meta_plan_gen++;
-		return;
-	}
-	{
-		MetaPlanSlot *slot = meta_plan_find(locator);
-
-		if (slot != NULL)
-			slot->gen = 0;
-	}
-}
-
-bool
-sift_col_meta_plan_cache_peek(const RelFileLocator *locator, SiftMetaPeek *out)
-{
-	MetaPlanSlot *slot;
-
-	if (meta_plan_depth <= 0)
-		return false;
-	slot = meta_plan_find(locator);
-	if (slot == NULL || !slot->has_peek)
-		return false;
-	*out = slot->peek;
-	return true;
-}
-
-void
-sift_col_meta_plan_cache_put_peek(const RelFileLocator *locator, SiftMetaPeek peek)
-{
-	MetaPlanSlot *slot;
-
-	if (meta_plan_depth <= 0)
-		return;
-	slot = meta_plan_slot(locator);
-	slot->has_peek = true;
-	slot->peek = peek;
 }
 
 static inline Buffer
@@ -294,18 +171,12 @@ sift_col_meta_read(Relation rel)
 	SiftColMetaPageData copy;
 
 	/* Never serve pre-epoch cached metadata inside an active SiftStructRead: structural pages from an earlier manifest may already be recycled. */
-	if (meta_plan_depth > 0 && !sift_struct_read_active())
-	{
-		const MetaPlanSlot *slot = meta_plan_find(&rel->rd_locator);
-
-		if (slot != NULL && slot->has_meta)
-			return slot->meta;
-	}
+	if (sift_col_meta_plan_get_meta(&rel->rd_locator, &copy))
+		return copy;
 	sift_struct_read_lock(rel, &read);
 	copy = *SIFT_COL_META(BufferGetPage(read.meta));
+	sift_col_meta_plan_put_page(&rel->rd_locator, BufferGetPage(read.meta));
 	sift_struct_read_end(&read);
-	if (meta_plan_depth > 0)
-		meta_plan_put(&rel->rd_locator, &copy);
 	return copy;
 }
 
@@ -326,16 +197,8 @@ sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta)
 		*meta = *SIFT_COL_META(BufferGetPage(buf));
 		return true;
 	}
-	if (meta_plan_depth > 0 && !sift_struct_read_active())
-	{
-		const MetaPlanSlot *slot = meta_plan_find(&rel->rd_locator);
-
-		if (slot != NULL && slot->has_meta)
-		{
-			*meta = slot->meta;
-			return true;
-		}
-	}
+	if (sift_col_meta_plan_get_meta(&rel->rd_locator, meta))
+		return true;
 	sift_standby_recycled_attach();
 	buf = ReadBuffer(rel, SIFT_METAPAGE_BLKNO);
 	if (!sift_blk_share_now(buf))
@@ -344,9 +207,8 @@ sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta)
 		return false;
 	}
 	*meta = *sift_col_meta_validate(rel, BufferGetPage(buf), false);
+	sift_col_meta_plan_put_page(&rel->rd_locator, BufferGetPage(buf));
 	UnlockReleaseBuffer(buf);
-	if (meta_plan_depth > 0)
-		meta_plan_put(&rel->rd_locator, meta);
 	return true;
 }
 
@@ -676,85 +538,20 @@ sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int
 	SiftStructRead read;
 	SiftColMetaPageData copy;
 
+	if (sift_col_meta_plan_get_inline(&rel->rd_locator, &copy, inline_entries, n))
+		return copy;
 	sift_struct_read_lock(rel, &read);
 	PG_TRY();
 	{
 		copy = *SIFT_COL_META(BufferGetPage(read.meta));
 		sift_col_meta_copy_inline(BufferGetPage(read.meta), inline_entries, n);
+		sift_col_meta_plan_put_page(&rel->rd_locator, BufferGetPage(read.meta));
 	}
 	PG_FINALLY();
 	{
 		sift_struct_read_end(&read);
 	}
 	PG_END_TRY();
-	if (meta_plan_depth > 0)
-		meta_plan_put(&rel->rd_locator, &copy);
-	return copy;
-}
-
-SiftColMetaPageData
-sift_col_meta_read_tail(Relation rel, void *tail_buf, Size tail_cap, Size *tail_len_out)
-{
-	SiftStructRead read;
-	SiftColMetaPageData copy;
-	Size		tlen = 0;
-	bool		tail_ok = true;
-
-	if (meta_plan_depth > 0)
-	{
-		MetaPlanSlot *slot = meta_plan_find(&rel->rd_locator);
-
-		if (slot != NULL && slot->has_meta && slot->has_tail && slot->tail_len <= tail_cap)
-		{
-			if (tail_buf != NULL && slot->tail_len > 0)
-				memcpy(tail_buf, slot->tail, slot->tail_len);
-			if (tail_len_out != NULL)
-				*tail_len_out = slot->tail_len;
-			return slot->meta;
-		}
-	}
-	sift_struct_read_lock(rel, &read);
-	PG_TRY();
-	{
-		const Page	page = BufferGetPage(read.meta);
-		const Size	base_end = sift_col_meta_base_size(SIFT_COL_META(page));
-
-		copy = *SIFT_COL_META(page);
-		if (tail_buf != NULL && copy.common.struct_size > base_end)
-		{
-			const Size	avail = (Size) copy.common.struct_size - base_end;
-
-			if (avail <= tail_cap)
-			{
-				memcpy(tail_buf, SiftPageGetData(page) + base_end, avail);
-				tlen = avail;
-			}
-			else
-				tail_ok = false;
-		}
-		else if (copy.common.struct_size > base_end)
-			tail_ok = false;
-	}
-	PG_FINALLY();
-	{
-		sift_struct_read_end(&read);
-	}
-	PG_END_TRY();
-	if (tail_len_out != NULL)
-		*tail_len_out = tlen;
-	if (meta_plan_depth > 0)
-	{
-		MetaPlanSlot *slot = meta_plan_slot(&rel->rd_locator);
-
-		meta_plan_put(&rel->rd_locator, &copy);
-		if (tail_ok && tlen <= sizeof(slot->tail))
-		{
-			if (tail_buf != NULL && tlen > 0)
-				memcpy(slot->tail, tail_buf, tlen);
-			slot->tail_len = tlen;
-			slot->has_tail = true;
-		}
-	}
 	return copy;
 }
 
@@ -763,24 +560,46 @@ sift_col_meta_set_inline(Page p0, const SiftPartitionEntry *ents, int n)
 {
 	SiftColMetaPageData *m = SIFT_COL_META(p0);
 	SiftMetaInlineHeader *h = (SiftMetaInlineHeader *) ((char *) m + sift_col_meta_size(m));
+	char		saved_tail[SIFT_PAGE_PAYLOAD];
+	Size		saved_len = 0;
+	const Size	old_base_end = sift_col_meta_base_size(m);
+	const bool	keep_col_syn = (m->common.compat_flags & SIFT_F25_COL_SYNOPSIS) != 0 &&
+		m->common.struct_size > old_base_end &&
+		(Size) m->common.struct_size - old_base_end <= sizeof(saved_tail);
+	Size		new_base_end;
 
 	Assert(n <= SIFT_META_INLINE_MAX_PARTS);
-	m->common.compat_flags &= ~SIFT_F24_PLANNER_COST_SYNOPSIS;
+	if (keep_col_syn)
+	{
+		saved_len = (Size) m->common.struct_size - old_base_end;
+		memcpy(saved_tail, SiftPageGetData(p0) + old_base_end, saved_len);
+	}
+	m->common.compat_flags &= ~SIFT_META_TAIL_SYNOPSIS_MASK;
 	if (n < 0)
 	{
 		m->inline_off = m->inline_len = 0;
 		memset(h, 0, sizeof(SiftMetaInlineHeader) + SIFT_META_INLINE_MAX_PARTS * sizeof(SiftPartitionEntry));
-		sift_meta_seal(p0, sift_col_meta_size(m));
-		return;
+		new_base_end = sift_col_meta_size(m);
 	}
-	*h = (SiftMetaInlineHeader) {.magic = SIFT_META_INLINE_MAGIC,.version = SIFT_META_INLINE_VERSION,.flags = SIFT_META_INLINE_PARTDIR,.time_leaf = {-1, -1},.n_inline_parts = n,
-	.parts_off = sizeof(SiftMetaInlineHeader)};
-	memcpy((char *) h + sizeof(SiftMetaInlineHeader), ents, n * sizeof(SiftPartitionEntry));
-	memset((char *) h + sizeof(SiftMetaInlineHeader) + n * sizeof(SiftPartitionEntry), 0, (SIFT_META_INLINE_MAX_PARTS - n) * sizeof(SiftPartitionEntry));
-	m->inline_off = sift_col_meta_size(m);
-	m->inline_len = sizeof(SiftMetaInlineHeader) + n * sizeof(SiftPartitionEntry);
-	m->common.ro_compat_flags |= SIFT_ROCOMPAT_META_INLINE;
-	sift_meta_seal(p0, (Size) m->inline_off + m->inline_len);
+	else
+	{
+		*h = (SiftMetaInlineHeader) {.magic = SIFT_META_INLINE_MAGIC,.version = SIFT_META_INLINE_VERSION,.flags = SIFT_META_INLINE_PARTDIR,.time_leaf = {-1, -1},.n_inline_parts = n,
+		.parts_off = sizeof(SiftMetaInlineHeader)};
+		memcpy((char *) h + sizeof(SiftMetaInlineHeader), ents, n * sizeof(SiftPartitionEntry));
+		memset((char *) h + sizeof(SiftMetaInlineHeader) + n * sizeof(SiftPartitionEntry), 0, (SIFT_META_INLINE_MAX_PARTS - n) * sizeof(SiftPartitionEntry));
+		m->inline_off = sift_col_meta_size(m);
+		m->inline_len = sizeof(SiftMetaInlineHeader) + n * sizeof(SiftPartitionEntry);
+		m->common.ro_compat_flags |= SIFT_ROCOMPAT_META_INLINE;
+		new_base_end = (Size) m->inline_off + m->inline_len;
+	}
+	if (keep_col_syn && new_base_end + saved_len <= SIFT_PAGE_PAYLOAD)
+	{
+		memcpy(SiftPageGetData(p0) + new_base_end, saved_tail, saved_len);
+		m->common.compat_flags |= SIFT_F25_COL_SYNOPSIS;
+		sift_meta_seal(p0, new_base_end + saved_len);
+	}
+	else
+		sift_meta_seal(p0, new_base_end);
 }
 
 static void

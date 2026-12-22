@@ -22,6 +22,7 @@
 #include "col/f2/scope/chunk_cow.h"
 #include "col/f2/scope/delta_journal.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/plan_synopsis.h"
 #include "col/f2/tail_int.h"
 #include "core/catalog.h"
 #include "core/f2/inspect.h"
@@ -467,13 +468,24 @@ sift_scope_am_links_base_rows(Relation index)
 double
 sift_scope_am_stored_share(Relation base, Relation summary)
 {
-	const SiftColMetaPageData meta = sift_col_meta_read(summary);
+	SiftScopePlanSynopsis syn;
+	bool		has_syn = false;
+	const SiftColMetaPageData meta = sift_scope_plan_synopsis_read_meta(summary, &syn, &has_syn);
 	const SiftColMetaPageData bmeta = sift_col_meta_read(base);
-	const uint64 covered = Min(meta.total_rows, bmeta.total_rows);
+	const uint64 covered = Min(has_syn ? syn.hdr.covered_base_rows : meta.total_rows, bmeta.total_rows);
 	SiftDerivedLinkHeader header;
 	SiftDerivedRecord root;
 
-	if (bmeta.total_rows == 0 || !cached_scope_root(summary, &meta, &header, &root) ||
+	if (bmeta.total_rows == 0)
+		return 0.0;
+	if (has_syn)
+	{
+		if (syn.hdr.link_hdr.derived_state != SIFT_DERIVED_READY ||
+			bmeta.total_rows - covered > sift_f2s_overlay_rows(covered))
+			return 0.0;
+		return (double) covered / (double) bmeta.total_rows;
+	}
+	if (!cached_scope_root(summary, &meta, &header, &root) ||
 		header.derived_state != SIFT_DERIVED_READY || bmeta.total_rows - covered > sift_f2s_overlay_rows(covered))
 		return 0.0;
 	return (double) covered / (double) bmeta.total_rows;

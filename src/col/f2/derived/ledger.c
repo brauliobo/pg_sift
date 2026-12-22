@@ -15,6 +15,7 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/cost_synopsis.h"
+#include "col/f2/scope/plan_synopsis.h"
 #include "col/f2/preagg/stats_test.h"
 #include "core/catalog.h"
 #include "core/catname.h"
@@ -568,12 +569,20 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 			sift_derived_dir_write(index, ledger, previous, w.gen, guard, &blocks, &nblocks, below) :
 			sift_f2_chain_write(index, &(SiftChainSpec) {Max(ledger->n, 1), LINK_CAP, alloc_page, &w, fill_page, &w});
 		const bool	reuse_syn = ledger_payloads_identical(ledger, previous);
+		const bool	is_scope = index->rd_rel->relam == sift_catalog()->scope_am;
 		SiftPreaggCostSynopsis synopsis;
+		SiftScopePlanSynopsis scope_syn;
 		bool		has_synopsis = false;
+		bool		has_scope_syn = false;
 
 		if (!reuse_syn)
-			has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, blk, w.gen,
-				(v4 ? (SIFT_F23_DERIVED_DIR_V3 | SIFT_F25_DERIVED_EPOCH_TREE) : v3 ? SIFT_F23_DERIVED_DIR_V3 : directory ? SIFT_F21_PREAGG_GRANULE_DIR : 0) | (has_slices ? SIFT_F24_DERIVED_PAYLOAD_SLICES : 0), &synopsis);
+		{
+			if (is_scope)
+				has_scope_syn = sift_scope_plan_synopsis_build(index, ledger, &scope_syn);
+			else
+				has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, blk, w.gen,
+					(v4 ? (SIFT_F23_DERIVED_DIR_V3 | SIFT_F25_DERIVED_EPOCH_TREE) : v3 ? SIFT_F23_DERIVED_DIR_V3 : directory ? SIFT_F21_PREAGG_GRANULE_DIR : 0) | (has_slices ? SIFT_F24_DERIVED_PAYLOAD_SLICES : 0), &synopsis);
+		}
 		SIFT_CRASH_POINT_IF(below != InvalidBlockNumber, f2_derived_tail_move_post_p1_pre_p2);
 		publish = sift_manifest_publish_lock(index, LW_EXCLUSIVE);
 		Buffer      buf = sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE);
@@ -588,7 +597,12 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 			const Size	tlen = meta->common.struct_size > base_end ? meta->common.struct_size - base_end : 0;
 
 			if (tlen > 0)
-				has_synopsis = sift_preagg_cost_synopsis_decode(meta, (const char *) SiftPageGetData(page) + base_end, tlen, &synopsis);
+			{
+				if (is_scope)
+					has_scope_syn = sift_scope_plan_synopsis_decode(meta, (const char *) SiftPageGetData(page) + base_end, tlen, &scope_syn);
+				else
+					has_synopsis = sift_preagg_cost_synopsis_decode(meta, (const char *) SiftPageGetData(page) + base_end, tlen, &synopsis);
+			}
 		}
 
 		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 |
@@ -628,7 +642,10 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 		meta->manifest_version++;
 		meta->total_rows = ledger->header.total_linked_rows;
 		meta->total_bytes = ledger->header.total_derived_bytes;
-		sift_preagg_cost_synopsis_apply(page, &synopsis, has_synopsis);
+		if (is_scope)
+			sift_scope_plan_synopsis_apply(page, &scope_syn, has_scope_syn);
+		else
+			sift_preagg_cost_synopsis_apply(page, &synopsis, has_synopsis);
 		sift_xlog_done(&x);
 		sift_meta_memo_inval(index);
 		sift_manifest_publish_unlock(publish);

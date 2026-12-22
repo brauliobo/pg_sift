@@ -164,6 +164,10 @@ extern bool sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta);
 extern void sift_col_meta_plan_cache_invalidate(const RelFileLocator *locator);
 extern bool sift_col_meta_plan_cache_peek(const RelFileLocator *locator, SiftMetaPeek *out);
 extern void sift_col_meta_plan_cache_put_peek(const RelFileLocator *locator, SiftMetaPeek peek);
+extern void sift_col_meta_plan_put_page(const RelFileLocator *locator, Page page);
+extern bool sift_col_meta_plan_get_meta(const RelFileLocator *locator, SiftColMetaPageData *out);
+extern bool sift_col_meta_plan_get_inline(const RelFileLocator *locator, SiftColMetaPageData *meta_out,
+										  SiftPartitionEntry **inline_entries, int *n);
 
 /* The parts of the relation may count the rows at the extremes of their pre-aggregate measures (SIFT_ROCOMPAT_PREAGG_EXTREMA) */
 extern bool sift_col_meta_preagg_extrema(Relation rel);
@@ -199,6 +203,8 @@ extern const SiftPartitionEntry *sift_col_meta_inline(Page page);
 extern void sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n);
 extern SiftColMetaPageData sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n);
 extern SiftColMetaPageData sift_col_meta_read_tail(Relation rel, void *tail_buf, Size tail_cap, Size *tail_len_out);
+extern SiftColMetaPageData sift_col_meta_read_tail_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n,
+														  void *tail_buf, Size tail_cap, Size *tail_len_out);
 
 /* Puts the entries (at most SIFT_META_INLINE_MAX_PARTS, in key order) in the inline summary of the page being logged, or takes the summary away when n < 0 */
 extern void sift_col_meta_set_inline(Page p0, const SiftPartitionEntry *ents, int n);

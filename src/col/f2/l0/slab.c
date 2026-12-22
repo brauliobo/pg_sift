@@ -12,6 +12,7 @@
 #include "core/errctx.h"
 #include "core/shm/dsmreg.h"
 #include "col/f2/vacuum/run.h"
+#include "col/f2/agg/col_synopsis.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/l0/batch_codec.h"
@@ -993,6 +994,7 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	PG_END_TRY();
 	pfree(rel_ext);
 	if (admitted && BlockNumberIsValid(d.header_blk))
-		sift_derived_request_for_base_part(rel, d.level > 0 ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_PUBLISHED, 0);
+		sift_col_plan_synopsis_refresh(rel, rel->rd_rel->relkind != RELKIND_INDEX),
+			sift_derived_request_for_base_part(rel, d.level > 0 ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_PUBLISHED, 0);
 	return admitted;
 }

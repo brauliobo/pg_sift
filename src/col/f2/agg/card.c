@@ -21,6 +21,7 @@
 #include "core/memtrack.h"
 #include "col/f2/stats.h"
 #include "col/f2/agg/card_int.h"
+#include "col/f2/agg/col_synopsis.h"
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
 #include "col/f2/scope/scope.h"
@@ -571,6 +572,28 @@ card_view_memo_table(MemoryContext cx, uint64 plan)
 								   sizeof(SiftPlanRelKey), sizeof(CardViewMemo));
 }
 
+F2CardView *
+sift_f2_card_build_full(Relation rel, bool is_table, const SiftPlanSnapshot *plan,
+						MemoryContext card_cx, uint32 *schema_hash_out)
+{
+	const CardRel cr = card_rel(rel, is_table);
+	SiftPlanCardPart sampled[SIFT_AGG_CARD_PARTS];
+	int			nsampled = 0;
+	SiftCardStatsView *v;
+	F2CardView *fv;
+
+	if (schema_hash_out != NULL)
+		*schema_hash_out = cr.schema_hash;
+	if (cr.ncols <= 0 || cr.ncols > SIFT_COL_SYNOPSIS_MAX_COLS)
+		return NULL;
+	v = build_view(rel, &cr, plan, false, card_cx, sampled, &nsampled);
+	fv = (F2CardView *) v;
+	fv->is_table = is_table;
+	for (uint32 c = 0; c < v->ncols; c++)
+		sift_f2_card_ensure_col(v, c);
+	return fv;
+}
+
 const SiftCardStatsView *
 sift_f2_agg_card_view(Oid relid, bool is_table)
 {
@@ -597,8 +620,25 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 	}
 
 	rel = relation_open(relid, AccessShareLock);
-	plan = sift_plan_cache_get_plan(rel);
 	cr = card_rel(rel, is_table);
+	{
+		SiftCardStatsView *syn_view = sift_col_plan_synopsis_load_meta_view(rel, cr.schema_hash, (uint32) cr.ncols,
+																			cr.timed, is_table,
+																			cx != NULL ? cx : CurrentMemoryContext);
+
+		if (syn_view != NULL)
+		{
+			if (views != NULL)
+			{
+				CardViewMemo *entry = hash_search(views, &mkey, HASH_ENTER, NULL);
+
+				*entry = (CardViewMemo) {.key = mkey,.inval = inval,.cid = cid,.view = syn_view};
+			}
+			relation_close(rel, AccessShareLock);
+			return syn_view;
+		}
+	}
+	plan = sift_plan_cache_get_plan(rel);
 	has_l0 = sift_plan_tail_stats(rel, &plan, cx != NULL ? cx : CurrentMemoryContext).has_l0;
 	cached = sift_plan_card_get(plan);
 
@@ -626,8 +666,13 @@ sift_f2_agg_card_view(Oid relid, bool is_table)
 				sift_stat_add(SIFT_STAT_LEAF_SHARED, 1);
 			else
 			{
-				view = build_view(rel, &cr, plan, has_l0, card_cx, sampled, &nsampled);
-				((F2CardView *) view)->is_table = is_table;
+				view = sift_col_plan_synopsis_load_view(rel, plan, cr.schema_hash, (uint32) cr.ncols,
+														cr.timed, has_l0, is_table, card_cx);
+				if (view == NULL)
+				{
+					view = build_view(rel, &cr, plan, has_l0, card_cx, sampled, &nsampled);
+					((F2CardView *) view)->is_table = is_table;
+				}
 				if (can_shm)
 				{
 					((F2CardView *) view)->has_shm_key = true;

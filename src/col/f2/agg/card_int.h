@@ -76,6 +76,8 @@ typedef struct F2CardView
 
 extern Size sift_f2_card_view_size(uint32 ncols, uint32 nparts, uint32 nsample);
 extern void sift_f2_card_ensure_col(const SiftCardStatsView *s, uint32 col);
+extern F2CardView *sift_f2_card_build_full(Relation rel, bool is_table, const SiftPlanSnapshot *plan,
+										   MemoryContext card_cx, uint32 *schema_hash_out);
 
 static inline F2CardView *
 sift_f2_card_view_alloc(uint32 ncols, uint32 nparts, uint32 nsample, MemoryContext card_cx, Oid relid)

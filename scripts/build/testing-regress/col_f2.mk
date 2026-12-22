@@ -144,6 +144,7 @@ TESTING_REGRESS += col/f2/f25_col_dyn_jsonb
 TESTING_REGRESS += col/f2/f25_col_lineage_digest
 TESTING_REGRESS += col/f2/f25_derived_epoch_tree
 TESTING_REGRESS += col/f2/f25_pag2_sparse_seek
+TESTING_REGRESS += col/f2/f25_plan_synopses
 TESTING_REGRESS += col/f2/f25_scope_opt_split
 TESTING_REGRESS += col/f2/f25_subgran_marks_and_daymask
 TESTING_REGRESS += col/f2/f2src_vis_fence

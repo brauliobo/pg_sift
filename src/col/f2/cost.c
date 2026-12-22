@@ -466,7 +466,24 @@ cost_part_count(Relation rel, uint64 version)
 		if (ring[i].valid && ring[i].manifest == version && RelFileLocatorEquals(ring[i].locator, rel->rd_locator))
 			return ring[i].stats;
 	if (!sift_plan_cache_nparts(rel, version, &stats))
-		(void) sift_manifest_any_partition(rel, count_parts, &stats);
+	{
+		SiftPartitionEntry *ents = NULL;
+		int			nents = 0;
+
+		(void) sift_col_meta_read_inline(rel, &ents, &nents);
+		if (nents > 0 && ents != NULL)
+		{
+			for (int i = 0; i < nents; i++)
+				count_parts(rel, &ents[i], &stats);
+			pfree(ents);
+		}
+		else
+		{
+			if (ents != NULL)
+				pfree(ents);
+			(void) sift_manifest_any_partition(rel, count_parts, &stats);
+		}
+	}
 	for (int i = 0; i < COST_PART_CACHE_SIZE; i++)
 		if (ring[i].valid && RelFileLocatorEquals(ring[i].locator, rel->rd_locator))
 		{
@@ -487,9 +504,16 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	List	   *lists = NIL;
 	const Selectivity sel = sift_col_handed_sel(root, path, true);
 	Relation	rel = index_open(index->indexoid, AccessShareLock);
-	const SiftShmIndexMeta meta = sift_f2_manifest_meta_plan(rel);
-	const SiftColRel *r = sift_col_plan_rel(rel);
-	const SiftF2Rel *f = sift_f2_rel(rel);
+	SiftShmIndexMeta meta;
+	const SiftColRel *r;
+	const SiftF2Rel *f;
+
+	sift_meta_plan_cache_begin_glob(root != NULL ? root->glob : NULL);
+	PG_TRY();
+	{
+	meta = sift_f2_manifest_meta_plan(rel);
+	r = sift_col_plan_rel(rel);
+	f = sift_f2_rel(rel);
 	double		rows = Max((double) meta.total_rows - (double) meta.total_dead, 1.0);
 	const double f_time = time_selectivity(root, path, r, f);
 	double		f_mark = f->nkey > 0 ? prefix_selectivity(root, path, r->schema, f->key_cols, f->nkey) : 1.0;
@@ -540,6 +564,12 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	*indexPages = Max(index->pages, 1);
 	if (lookups > 0)
 		point_cost(root, index, loop_count, rows, sel, lookups, Min(1.0, Max(list_length(path->indexclauses), 1) / (double) Max(index->ncolumns, 1)), indexStartupCost, indexTotalCost, indexPages);
+	}
+	PG_FINALLY();
+	{
+		sift_meta_plan_cache_end_glob(true);
+	}
+	PG_END_TRY();
 	index_close(rel, NoLock);
 }
 
@@ -547,28 +577,37 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 
 /* The planner offers the order of the key columns of an index only when its scan gives it (sift_f2_native_order_matches): the opclasses tell the planner every index of sift_col has one */
 static void
-ord_withhold_unmatched(PlannerInfo *root pg_attribute_unused(), Oid relid pg_attribute_unused(), RelOptInfo *rel)
+ord_withhold_unmatched(PlannerInfo *root, Oid relid pg_attribute_unused(), RelOptInfo *rel)
 {
 	const SiftCatalog *cat = sift_catalog();
 
-	foreach_node(IndexOptInfo, ii, rel->indexlist)
+	sift_meta_plan_cache_begin_glob(root != NULL ? root->glob : NULL);
+	PG_TRY();
 	{
-		Relation	index;
-
-		if (ii->relam != cat->col_am)
-			continue;
-		index = ii->hypothetical ? NULL : index_open(ii->indexoid, NoLock);
-		if (index != NULL && sift_col_is_scope_journal(index))
+		foreach_node(IndexOptInfo, ii, rel->indexlist)
 		{
-			ii->sortopfamily = NULL;
-			ii->amhasgettuple = false;
-			ii->amhasgetbitmap = false;
+			Relation	index;
+
+			if (ii->relam != cat->col_am)
+				continue;
+			index = ii->hypothetical ? NULL : index_open(ii->indexoid, NoLock);
+			if (index != NULL && sift_col_is_scope_journal(index))
+			{
+				ii->sortopfamily = NULL;
+				ii->amhasgettuple = false;
+				ii->amhasgetbitmap = false;
+			}
+			else if (ii->sortopfamily != NULL && (index == NULL || !sift_f2_native_order_matches(index)))
+				ii->sortopfamily = NULL;
+			if (index != NULL)
+				index_close(index, NoLock);
 		}
-		else if (ii->sortopfamily != NULL && (index == NULL || !sift_f2_native_order_matches(index)))
-			ii->sortopfamily = NULL;
-		if (index != NULL)
-			index_close(index, NoLock);
 	}
+	PG_FINALLY();
+	{
+		sift_meta_plan_cache_end_glob(true);
+	}
+	PG_END_TRY();
 }
 
 /* ---- keyset pagination ---- */

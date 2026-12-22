@@ -13,6 +13,7 @@
 #include "storage/lmgr.h"
 #include "storage/predicate.h"
 
+#include "col/f2/agg/col_synopsis.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/f2.h"
@@ -462,6 +463,8 @@ commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, SiftPartDesc *d, v
 	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = p->part_id,.key_lo = p->key_lo,.add_parts = d,.nadd = 1,
 		.key_sig = sift_f2_spec_key_sig(&st->spec),.committed = committed});
 	sift_part_lock_release(rel, p->part_id, SIFT_PART_CHANGE, ExclusiveLock);
+	if (committed != NULL && *committed)
+		sift_col_plan_synopsis_refresh(rel, rel->rd_rel->relkind != RELKIND_INDEX);
 	return true;
 }
 

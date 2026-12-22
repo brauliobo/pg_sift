@@ -377,6 +377,23 @@ sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot
 	return sift_f2s_pair_edits(rel, ord, m, snap, NULL, 0, NULL, &none, &n) && n == 0;
 }
 
+bool
+sift_f2s_pairs_unchanged_stamps(Relation rel, int ord, const SiftScopeStampImage *stamps,
+								uint64 summary_gen, Snapshot snap)
+{
+	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
+	SiftConnKeys changed = {0};
+	const int	nj = sift_scope_njournals(sift_scope_specs(rel)->s[ord]);
+
+	if (watermark.gen == summary_gen && RelFileLocatorEquals(watermark.locator, rel->rd_locator))
+		memcpy(stamp, watermark.stamp, sizeof(watermark.stamp));
+	else
+		for (int j = 0; j < nj && j < SIFT_SCOPE_JOURNALS; j++)
+			memcpy(&stamp[j], stamps[j].raw, sizeof(SiftConnStamp));
+	return sift_scope_changed(rel, ord, stamp, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
+							  NULL, 0, NULL, &changed) == SIFT_CONN_OK && changed.n == 0;
+}
+
 static SiftScopePairMap *
 changed_pairs_fallback(const char **fallback_out, const char *reason, uint32 nchanged)
 {

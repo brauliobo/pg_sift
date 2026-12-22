@@ -21,6 +21,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
 #include "col/f2/part/format.h"
+#include "col/f2/agg/col_synopsis.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/storage.h"
 #include "col/f2/store/store.h"
@@ -476,6 +477,18 @@ f2_preagg_answered(Oid relid, bool is_table, const SiftAggSpec *spec, List *qual
 		return 0.0;
 	}
 	rel = relation_open(relid, AccessShareLock);
+	{
+		bool		known = false;
+		const bool	has_preagg = sift_col_plan_synopsis_has_preagg_meta(rel, &known);
+
+		if (known && !has_preagg)
+		{
+			relation_close(rel, AccessShareLock);
+			MemoryContextSwitchTo(old);
+			MemoryContextDelete(cx);
+			return 0.0;
+		}
+	}
 	plan = sift_plan_cache_get_plan(rel);
 	if (plan->total_rows <= plan->total_dead)
 	{
@@ -483,6 +496,18 @@ f2_preagg_answered(Oid relid, bool is_table, const SiftAggSpec *spec, List *qual
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(cx);
 		return 0.0;
+	}
+	{
+		bool		known = false;
+		const bool	has_preagg = sift_col_plan_synopsis_has_preagg(rel, plan, &known);
+
+		if (known && !has_preagg)
+		{
+			relation_close(rel, AccessShareLock);
+			MemoryContextSwitchTo(old);
+			MemoryContextDelete(cx);
+			return 0.0;
+		}
 	}
 	if (!is_table)
 	{

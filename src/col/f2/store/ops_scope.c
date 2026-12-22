@@ -23,6 +23,7 @@
 #include "col/am/preds.h"
 #include "col/f2/f2.h"
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/plan_synopsis.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/scope/storage.h"
 #include "col/f2/store/ops_int.h"
@@ -426,6 +427,50 @@ store_key_rows(void *m, const void *ctx, bool ok)
 }
 
 static bool
+try_synopsis_key_rows(Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows)
+{
+	Relation	summary;
+	SiftScopePlanSynopsis syn;
+	bool		has_syn = false;
+	Snapshot	snap;
+	bool		ok = false;
+
+	if (!OidIsValid(summary_oid))
+		return false;
+	summary = try_index_open(summary_oid, AccessShareLock);
+	if (summary == NULL)
+		return false;
+	(void) sift_scope_plan_synopsis_read_meta(summary, &syn, &has_syn);
+	if (has_syn && (syn.hdr.flags & SIFT_SSYN_HAS_SUMMARY) != 0 &&
+		syn.hdr.link_hdr.derived_state == SIFT_DERIVED_READY)
+	{
+		snap = sift_f2s_fresh_snapshot();
+		if (snap != NULL)
+		{
+			if (sift_f2s_pairs_unchanged_stamps(summary, ord, syn.hdr.stamps, syn.hdr.summary_gen, snap))
+			{
+				uint64		total = 0;
+
+				for (int i = 0; i < nkeys; i++)
+				{
+					const SiftScopePlanSynopsisKey *tk = sift_scope_plan_synopsis_find_key(&syn, keys[i]);
+
+					if (tk != NULL)
+						total += tk->row_count;
+					else if (sift_scope_plan_synopsis_may_have_key(&syn, keys[i]))
+						total += syn.hdr.median_key_rows;
+				}
+				*rows = total;
+				ok = true;
+			}
+			UnregisterSnapshot(snap);
+		}
+	}
+	index_close(summary, NoLock);
+	return ok;
+}
+
+static bool
 scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows)
 {
 	static HTAB *entries;
@@ -437,6 +482,8 @@ scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nk
 	*rows = 0;
 	if (!OidIsValid(summary_oid))
 		return false;
+	if (try_synopsis_key_rows(summary_oid, ord, keys, nkeys, rows))
+		return true;
 	return scope_memo_call(&entries, &epoch, cx, plan, "sift planning scope key rows",
 						   sizeof(KeyRowsMemo), base_oid, summary_oid, ord, keys, nkeys,
 						   visit_key_rows, &ctx, load_key_rows, store_key_rows);
@@ -596,6 +643,51 @@ store_key_state(void *m, const void *ctx, bool ok)
 }
 
 static bool
+try_synopsis_key_state(Oid summary_oid, int ord, const int64 *keys, int nkeys,
+					   bool *published, int *dirty_members, double *dirty_lookup_pages)
+{
+	Relation	summary;
+	SiftScopePlanSynopsis syn;
+	bool		has_syn = false;
+	Snapshot	snap;
+	bool		ok = false;
+
+	if (!OidIsValid(summary_oid))
+		return false;
+	summary = try_index_open(summary_oid, AccessShareLock);
+	if (summary == NULL)
+		return false;
+	(void) sift_scope_plan_synopsis_read_meta(summary, &syn, &has_syn);
+	if (has_syn && (syn.hdr.flags & SIFT_SSYN_HAS_SUMMARY) != 0 &&
+		syn.hdr.link_hdr.derived_state == SIFT_DERIVED_READY)
+	{
+		snap = sift_f2s_fresh_snapshot();
+		if (snap != NULL)
+		{
+			if (sift_f2s_pairs_unchanged_stamps(summary, ord, syn.hdr.stamps, syn.hdr.summary_gen, snap))
+			{
+				*published = false;
+				*dirty_members = 0;
+				if (dirty_lookup_pages != NULL)
+					*dirty_lookup_pages = 0.0;
+				for (int i = 0; i < nkeys; i++)
+				{
+					if (sift_scope_plan_synopsis_may_have_key(&syn, keys[i]))
+					{
+						*published = true;
+						break;
+					}
+				}
+				ok = true;
+			}
+			UnregisterSnapshot(snap);
+		}
+	}
+	index_close(summary, NoLock);
+	return ok;
+}
+
+static bool
 scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys,
 						bool *published, int *dirty_members, double *dirty_lookup_pages)
 {
@@ -606,9 +698,65 @@ scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *key
 	double		local_pages = 0.0;
 	KeyStateCtx ctx = {keys, nkeys, published, dirty_members, dirty_lookup_pages != NULL ? dirty_lookup_pages : &local_pages};
 
+	if (try_synopsis_key_state(summary_oid, ord, keys, nkeys, published, dirty_members, dirty_lookup_pages))
+		return true;
 	return scope_memo_call(&entries, &epoch, cx, plan, "sift planning scope key state",
 						   sizeof(KeyStateMemo), base_oid, summary_oid, ord, keys, nkeys,
 						   visit_key_state, &ctx, load_key_state, store_key_state);
+}
+
+static bool
+scope_route_share_est(Oid summary_oid, int ord, const int64 *keys, int nkeys, double *share_out)
+{
+	Relation	summary;
+	SiftScopePlanSynopsis syn;
+	bool		has_syn = false;
+	Snapshot	snap;
+	bool		ok = false;
+
+	if (!OidIsValid(summary_oid) || nkeys <= 0)
+		return false;
+	summary = try_index_open(summary_oid, AccessShareLock);
+	if (summary == NULL)
+		return false;
+	(void) sift_scope_plan_synopsis_read_meta(summary, &syn, &has_syn);
+	if (has_syn && (syn.hdr.flags & SIFT_SSYN_HAS_SUMMARY) != 0 &&
+		syn.hdr.link_hdr.derived_state == SIFT_DERIVED_READY)
+	{
+		snap = sift_f2s_fresh_snapshot();
+		if (snap != NULL)
+		{
+			if (sift_f2s_pairs_unchanged_stamps(summary, ord, syn.hdr.stamps, syn.hdr.summary_gen, snap))
+			{
+				if ((syn.hdr.flags & SIFT_SSYN_CLUSTERED) != 0 && syn.hdr.total_granules > 0)
+				{
+					uint64		grans = 0;
+					bool		all_exact = true;
+
+					for (int i = 0; i < nkeys; i++)
+					{
+						const SiftScopePlanSynopsisKey *tk = sift_scope_plan_synopsis_find_key(&syn, keys[i]);
+
+						if (tk != NULL)
+							grans += tk->granule_count;
+						else if (sift_scope_plan_synopsis_may_have_key(&syn, keys[i]))
+						{
+							all_exact = false;
+							break;
+						}
+					}
+					if (all_exact)
+					{
+						*share_out = Min((double) grans / (double) syn.hdr.total_granules, 1.0);
+						ok = true;
+					}
+				}
+			}
+			UnregisterSnapshot(snap);
+		}
+	}
+	index_close(summary, NoLock);
+	return ok;
 }
 
 static const struct SiftScopeRouter *
@@ -670,6 +818,7 @@ const SiftScopeOps sift_f2_scope_ops = {
 	.topk_window_in_reach = scope_topk_window_in_reach,
 	.members_covered = sift_f2_scope_members_covered,
 	.key_summary_state = scope_key_summary_state,
+	.route_share_est = scope_route_share_est,
 	.build_router = scope_build_router,
 	.build_member_router = scope_build_member_router,
 	.router_nparts = sift_scope_router_nparts,

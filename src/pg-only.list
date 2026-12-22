@@ -488,6 +488,8 @@ col/f2/agg/card_int.h
 col/f2/agg/card_mstats.c
 col/f2/agg/card_mstats.h
 col/f2/agg/card_shm.c
+col/f2/agg/col_synopsis.c
+col/f2/agg/col_synopsis.h
 col/f2/agg/colstat.c
 col/f2/agg/colstat.h
 col/f2/agg/datum.c
@@ -1053,6 +1055,7 @@ col/f2/marks.c
 col/f2/marks.h
 col/f2/meta.c
 col/f2/meta.h
+col/f2/meta_plan.c
 col/f2/ops.c
 col/f2/order.c
 col/f2/pack.bounds.def
@@ -1314,6 +1317,8 @@ col/f2/scope/members_sort.bounds.def
 col/f2/scope/merge.bounds.def
 col/f2/scope/over.c
 col/f2/scope/over_cache.c
+col/f2/scope/plan_synopsis.c
+col/f2/scope/plan_synopsis.h
 col/f2/scope/over_days.c
 col/f2/scope/over_delta.c
 col/f2/scope/over_dv.c

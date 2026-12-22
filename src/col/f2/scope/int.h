@@ -604,6 +604,8 @@ extern bool sift_f2s_prebuilt(Relation rel, int ord, SiftScopeMeta *m);
 /* gm: the part generations the summary names -> their index in its part map */
 extern void sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm);
 extern bool sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
+extern bool sift_f2s_pairs_unchanged_stamps(Relation rel, int ord, const SiftScopeStampImage *stamps,
+											uint64 summary_gen, Snapshot snap);
 extern bool sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
 								   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out, bool *journal_lagged);
 /* Are the pairs of the summary unchanged under snap; for_refresh: the check of a maintenance step, which keeps what it found for the refresh of its transaction */

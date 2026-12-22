@@ -277,6 +277,7 @@ typedef struct SiftScopeOps
 	bool		(*members_covered) (Oid base_oid, Oid summary_oid, int ord, int64 key, const int64 *vals, int nvals);
 	bool		(*key_summary_state) (Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys,
 									  bool *published, int *dirty_members, double *dirty_lookup_pages);
+	bool		(*route_share_est) (Oid summary_oid, int ord, const int64 *keys, int nkeys, double *share_out);
 	const struct SiftScopeRouter *(*build_router) (Relation index, Relation summary, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx);
 	const struct SiftScopeRouter *(*build_member_router) (Relation index, Relation summary, int ord, Snapshot snap, const int64 *members, int nmembers, MemoryContext cx);
 	uint32		(*router_nparts) (const struct SiftScopeRouter *r);

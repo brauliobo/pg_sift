@@ -835,10 +835,19 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 	{
 		double		p[SIFT_CARD_MAX_PREDS];
 
-		for (uint32 i = 0; i < np; i++)
-			p[i] = sg[i].sel;
-		s_joint = s_part * joint_backoff(s, q->preds, p, (int) np);
 		frac_gran = s_part;
+		for (uint32 i = 0; i < np; i++)
+		{
+			p[i] = sg[i].sel;
+			if (q->preds[i].col < s->ncols && q->preds[i].kind != SCP_SCOPE_IN)
+			{
+				const SiftColCardStats *cs = sift_card_col(s, q->preds[i].col);
+
+				if (cs != NULL && (cs->flags & SIFT_CSTAT_HAS_RANGE) != 0)
+					frac_gran = Min(frac_gran, Max(clamp01(cs->zone_overlap_ratio) + (1.0 - clamp01(cs->zone_overlap_ratio)) * clamp01(sg[i].sel), 1.0 / Max(out->g_total, 1.0)));
+			}
+		}
+		s_joint = s_part * joint_backoff(s, q->preds, p, (int) np);
 		if (np > 1)
 			out->confidence = Min(out->confidence, CONF_NO_SAMPLE);
 	}

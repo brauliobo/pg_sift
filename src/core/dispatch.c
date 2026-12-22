@@ -351,14 +351,14 @@ entry_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rt
 {
 	if (!plan_bypass && sift_db_has_extension())
 	{
-		sift_meta_plan_cache_begin();
+		sift_meta_plan_cache_begin_glob(root->glob);
 		PG_TRY();
 		{
 			sift.rel_paths(root, rel, rti, rte);
 		}
 		PG_FINALLY();
 		{
-			sift_meta_plan_cache_end();
+			sift_meta_plan_cache_end_glob(true);
 		}
 		PG_END_TRY();
 	}
@@ -371,14 +371,14 @@ entry_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, R
 {
 	if (!plan_bypass && sift_db_has_extension())
 	{
-		sift_meta_plan_cache_begin();
+		sift_meta_plan_cache_begin_glob(root->glob);
 		PG_TRY();
 		{
 			sift.join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 		}
 		PG_FINALLY();
 		{
-			sift_meta_plan_cache_end();
+			sift_meta_plan_cache_end_glob(true);
 		}
 		PG_END_TRY();
 	}
@@ -391,14 +391,14 @@ entry_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input,
 {
 	if (!plan_bypass && sift_db_has_extension())
 	{
-		sift_meta_plan_cache_begin();
+		sift_meta_plan_cache_begin_glob(root->glob);
 		PG_TRY();
 		{
 			sift.upper_paths(root, stage, input, output, extra);
 		}
 		PG_FINALLY();
 		{
-			sift_meta_plan_cache_end();
+			sift_meta_plan_cache_end_glob(true);
 		}
 		PG_END_TRY();
 	}

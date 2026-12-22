@@ -382,8 +382,11 @@ sift_agg_scope_route_share_summary(const SiftStoreOps *ops, Oid relid, bool is_t
 		}
 		if (share >= 1.0 && key_share <= ROUTE_SHARE_MAX && n > 0 && OidIsValid(summary_oid) && ActiveSnapshotSet())
 		{
-			const double exact = route_exact_share_memo(ops, relid, is_table, summary_oid, ord, k, n);
+			double		exact = 1.0;
 
+			if (ops->scope->route_share_est == NULL ||
+				!ops->scope->route_share_est(summary_oid, ord, k, n, &exact))
+				exact = route_exact_share_memo(ops, relid, is_table, summary_oid, ord, k, n);
 			if (exact <= ROUTE_SHARE_MAX)
 			{
 				share = exact;

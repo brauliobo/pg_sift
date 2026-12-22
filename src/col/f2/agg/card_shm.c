@@ -244,6 +244,8 @@ sift_f2_card_shm_store(Relation rel, const CardShmKey *key, const F2CardView *fv
 	sl->data.n_joints = Min(v->n_joints, SIFT_CARD_JOINT_MAX);
 	if (sl->data.n_joints > 0 && v->joints != NULL) memcpy(sl->data.joints, v->joints, sl->data.n_joints * sizeof(SiftCardJoint));
 	memset(sl->data.col_loaded, 0, sizeof(sl->data.col_loaded));
+	if (v->ncols > 0)
+		memcpy(sl->data.col_loaded, fv->col_loaded, v->ncols);
 	memset(sl->data.col_zslot, -1, sizeof(sl->data.col_zslot));
 	memcpy(sl->data.cols, v->cols, v->ncols * sizeof(SiftColCardStats));
 	if (v->nparts > 0)
