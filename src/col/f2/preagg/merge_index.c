@@ -852,7 +852,6 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 			any_corr = true;
 		}
 		const bool has_pp = (members[i]->link.flags & SIFT_DERIVED_PART_PARTIALS) != 0;
-
 		any_part_partials |= has_pp;
 		can_rollup &= has_pp || s->ngranules == 1;
 		rollup_tags[i] = has_pp ? SEC_PREAGG_ROLLUP : SEC_PREAGG;
@@ -869,12 +868,13 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 	const bool want_part_partials = spec->granularity == SIFT_PREAGG_PART && desc->ngranules > 1 &&
 		((spec->stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0 ||
 		 sift_preagg_plan_keeps_fact_lists(&spec->plan) || any_part_partials);
+	const bool keep_part_partials = want_part_partials && can_rollup && (uint32) slot_base == desc->ngranules;
 
 	if (rows != desc->nrows || (any_base_ref && !all_base_ref) ||
-		(want_part_partials && (!can_rollup || (uint32) slot_base != desc->ngranules)) ||
+		(want_part_partials && sift_preagg_plan_keeps_fact_lists(&spec->plan) && !keep_part_partials) ||
 		!merge_opened_parts_ex(index, base, part, &lin, all_base_ref, spec, src_parts, src_nrows, n,
 							   any_corr ? &corrs : NULL, any_corr ? filters : NULL, any_corr ? n : 0,
-							   want_part_partials ? rollup_tags : NULL,
+							   keep_part_partials ? rollup_tags : NULL,
 							   &record, build, NULL))
 	{
 		sift_transform_preagg_corrs_free(&corrs);
