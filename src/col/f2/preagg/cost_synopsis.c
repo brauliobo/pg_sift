@@ -11,6 +11,7 @@
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/preagg/cost_synopsis.h"
+#include "col/f2/preagg/merge.h"
 #include "col/f2/preagg/v2_soa.h"
 #include "core/catalog.h"
 #include "core/page_io.h"
@@ -250,7 +251,21 @@ sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 					}
 				}
 			}
-			if (sift_preagg_family_meta_read(index, part, &pm))
+			bool		got_pm = sift_preagg_family_meta_read(index, part, &pm);
+
+			if (!got_pm && is_global)
+			{
+				uint64		pag_len = 0;
+				void	   *pag_raw = sift_part_read_section(index, part, SEC_PREAGG, &pag_len);
+				uint64		fm_len = 0;
+				void	   *fm_raw = pag_raw != NULL
+					? sift_preagg_family_meta_serialize(pag_raw, pag_len, (uint8) SIFT_PREAGG_GLOBAL,
+														0, 0, 0, NULL, 0, &fm_len)
+					: NULL;
+
+				got_pm = fm_raw != NULL && sift_preagg_family_meta_decode(fm_raw, fm_len, &pm);
+			}
+			if (got_pm)
 			{
 				sift_preagg_family_meta_scale(&pm, sift_derived_part_share(&samples[i]));
 				sift_preagg_family_meta_accum(&fm, &pm);
