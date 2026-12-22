@@ -644,12 +644,17 @@ sift_part_publish_caps(Relation rel, uint16 hdr_ver, uint32 fmt21_flags, uint64 
 		((fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0) |
 		((fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F24_BLOCKED_SECTIONS : 0) |
 		((fmt21_flags & SIFT_PART_F24_COMPACT_VERS) ? SIFT_F24_COMPACT_VERS : 0);
+	SiftColMetaPageData meta;
 	uint16		target_minor;
 
 	if (rel == NULL || add_bits == 0 || RelationGetNumberOfBlocks(rel) == 0 || !sift_meta_is_f2(rel))
 		return;
-	if ((fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0 ||
-		(req_compat & (SIFT_F24_MERGEABLE_STATS | SIFT_F24_PREAGG_CELL_COUNTS | SIFT_F25_PAG2_SEEK)) != 0)
+	meta = sift_col_meta_read(rel);
+	if ((req_compat & SIFT_F25_PAG2_SEEK) != 0 && sift_f25_write_allowed() &&
+		meta.common.format_minor >= SIFT_F2_FMT_2_4)
+		target_minor = SIFT_F2_FMT_2_5;
+	else if ((fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0 ||
+			 (req_compat & (SIFT_F24_MERGEABLE_STATS | SIFT_F24_PREAGG_CELL_COUNTS | SIFT_F25_PAG2_SEEK)) != 0)
 		target_minor = SIFT_F2_FMT_2_4;
 	else if ((fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) != 0)
 		target_minor = SIFT_F2_FMT_2_3;
@@ -658,6 +663,7 @@ sift_part_publish_caps(Relation rel, uint16 hdr_ver, uint32 fmt21_flags, uint64 
 		target_minor = SIFT_F2_FMT_2_1;
 	else
 		target_minor = SIFT_F2_FMT_2_0;
-	if ((sift_col_meta_read(rel).common.compat_flags & add_bits) != add_bits)
+	if ((meta.common.compat_flags & add_bits) != add_bits ||
+		(target_minor >= SIFT_F2_FMT_2_5 && meta.common.format_minor < target_minor))
 		sift_col_meta_upgrade_minor(rel, target_minor, add_bits);
 }

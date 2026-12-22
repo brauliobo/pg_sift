@@ -603,6 +603,7 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 			}
 		}
 
+		const bool	was_f24 = meta->common.format_minor >= SIFT_F2_FMT_2_4;
 		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 |
 									   SIFT_F25_DERIVED_EPOCH_TREE |
 									   SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS |
@@ -610,8 +611,7 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 									   SIFT_F24_DERIVED_DIAGNOSTICS | SIFT_F24_SCOPE_ABSORBED);
 		if (v3)
 		{
-			meta->common.compat_flags |= SIFT_F23_DERIVED_DIR_V3;
-			meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_3);
+			meta->common.compat_flags |= SIFT_F23_DERIVED_DIR_V3, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_3);
 			if (v4)
 				meta->common.compat_flags |= SIFT_F25_DERIVED_EPOCH_TREE, meta->common.format_minor = Max(meta->common.format_minor, sift_f25_write_allowed() ? SIFT_F2_FMT_2_5 : SIFT_F2_FMT_2_4);
 			if (ledger->corr_ack_seq != 0 || ledger->next_slice_id != 0)
@@ -619,15 +619,13 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 			if (has_diag)
 				meta->common.compat_flags |= SIFT_F24_DERIVED_DIAGNOSTICS, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 		}
-		else if (directory)
-			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR;
-		if (ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
-			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_RANGES;
-		if (has_lookup_refs)
-			meta->common.compat_flags |= SIFT_F21_LOOKUP_REFS;
+		else if (directory) meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR;
+		if (ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS) meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_RANGES;
+		if (has_lookup_refs) meta->common.compat_flags |= SIFT_F21_LOOKUP_REFS;
 		if (has_slices)
 			meta->common.compat_flags |= SIFT_F24_DERIVED_PAYLOAD_SLICES, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
-		if (sift_format_write_ceiling >= SIFT_F2_FMT_2_4 && sift_format_version >= SIFT_F2_FMT_2_4 && meta->common.format_minor >= SIFT_F2_FMT_2_1)
+		if (sift_f25_write_allowed() && was_f24) meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_5);
+		else if (sift_format_write_ceiling >= SIFT_F2_FMT_2_4 && sift_format_version >= SIFT_F2_FMT_2_4 && meta->common.format_minor >= SIFT_F2_FMT_2_1)
 			meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 		if (ledger_has_flag(ledger, SIFT_DERIVED_CONTRIB_NODE))
 			meta->common.compat_flags |= SIFT_F24_CONTRIB_TREE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);

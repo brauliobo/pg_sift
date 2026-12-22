@@ -545,7 +545,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		else
 			header->derived_state = SIFT_DERIVED_BUILDING;
 		if (plan != NULL && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
-			(current || l1_parts_current(heap, index, base, ops, &previous, plan, true, build->unchanged)))
+			(current || (sift_derived_epochs_sufficient(index, ops, &meta, &previous) && l1_parts_current(heap, index, base, ops, &previous, plan, true, build->unchanged))))
 		{
 			if (info == NULL)
 			{
@@ -784,15 +784,15 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 			meta = sift_col_meta_read(index);
 			sift_derived_ledger_read(index, &meta, &ledger, true);
 			same = false;
-			if (sift_derived_epochs_sufficient(index, ops, &meta, &ledger))
+			const bool	epochs_ok = sift_derived_epochs_sufficient(index, ops, &meta, &ledger);
+			if (epochs_ok)
 			{
 				SiftDerivedLedger check = {0};
-				if (sift_derived_track_col_delta(ops))
-					sift_plan_ensure_hydrated(binding.rel, &plan, CurrentMemoryContext);
+				if (sift_derived_track_col_delta(ops)) sift_plan_ensure_hydrated(binding.rel, &plan, CurrentMemoryContext);
 				same = checked_epochs(index, binding.rel, ops, plan, &ledger, meta.nderived_links, &check);
 				if (check.epochs) pfree(check.epochs);
 			}
-			if (!same)
+			if (!same && (epochs_ok || meta.nderived_links == 0))
 			{
 				sift_derived_previous(index, &meta, &ledger);
 				same = l1_parts_current(heap, index, &binding, ops, &ledger, plan, false, NULL);
