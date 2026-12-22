@@ -393,6 +393,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		(has_lookup || ((sink != NULL ? desc->ngranules : end - first) > 1 &&
 		 ((spec->stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0 ||
 		  sift_preagg_plan_keeps_fact_lists(&spec->plan) || input.cd_map != NULL ||
+		  (spec->granularity == SIFT_PREAGG_PART && base->rel == heap) ||
 		  (old != NULL && (old->link.flags & SIFT_DERIVED_PART_PARTIALS)))));
 	if (!by_granule && !part_partials)
 		old = NULL;

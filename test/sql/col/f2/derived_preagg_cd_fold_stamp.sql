@@ -47,10 +47,12 @@ END $$;
 UPDATE facts_cd_fold SET val = 60 WHERE id = 49;
 SELECT pg_temp.assert_parity('before_maintain_1');
 
--- Maintain #1: first col_delta on a multi-granule whole-part preagg seeds per-granule partials (9e3dd9b41d).
+-- Maintain #1: incremental col_delta fold decodes only granule 0 (<= 8,192 rows).
 SELECT sift.stats_reset();
 SELECT busy, status FROM sift.maintain('preagg_cd_fold');
-SELECT pg_temp.assert_parity('after_seed_maintain');
+SELECT coalesce((SELECT value FROM sift.stats(local => true)
+                 WHERE name = 'base_rows_rescanned'), 0) <= 8192 AS first_fold_one_granule;
+SELECT pg_temp.assert_parity('after_maintain_1');
 
 -- Update another interior row in granule 0 only.
 UPDATE facts_cd_fold SET val = 61 WHERE id = 50;

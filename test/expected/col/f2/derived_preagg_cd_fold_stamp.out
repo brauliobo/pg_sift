@@ -46,7 +46,7 @@ SELECT pg_temp.assert_parity('before_maintain_1');
  
 (1 row)
 
--- Maintain #1: first col_delta on a multi-granule whole-part preagg seeds per-granule partials (9e3dd9b41d).
+-- Maintain #1: incremental col_delta fold decodes only granule 0 (<= 8,192 rows).
 SELECT sift.stats_reset();
  stats_reset 
 -------------
@@ -59,7 +59,14 @@ SELECT busy, status FROM sift.maintain('preagg_cd_fold');
  f    | done
 (1 row)
 
-SELECT pg_temp.assert_parity('after_seed_maintain');
+SELECT coalesce((SELECT value FROM sift.stats(local => true)
+                 WHERE name = 'base_rows_rescanned'), 0) <= 8192 AS first_fold_one_granule;
+ first_fold_one_granule 
+------------------------
+ t
+(1 row)
+
+SELECT pg_temp.assert_parity('after_maintain_1');
  assert_parity 
 ---------------
  
