@@ -169,9 +169,15 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   format('SELECT sift.promote(%L);', s.relation::text)
 		FROM st s WHERE s.l0_slabs >= 32 OR (s.am = 'sift_col' AND s.format_major >= 2 AND NOT s.quarantined AND sift_internal.l0_backlog_due(s.relation))
 		UNION ALL
-		SELECT s.relation, 'warn', 'stale_scope', format('%s of %s scope summaries wait for a refresh of their dirty keys', s.stale_scopes, s.scopes),
+		SELECT s.relation,
+			   CASE WHEN s.am = 'sift_scope'
+			          AND s.state <> 'stale'
+			          AND sift_internal.maint_is_healthy_recent(false, s.maint_failures, s.last_maint_at)
+			          AND coalesce(s.dirty_rows, 0) <= c.refresh_threshold + c.refresh_scale * greatest(s.live_rows, 0)
+			        THEN 'info' ELSE 'warn' END,
+			   'stale_scope', format('%s of %s scope summaries wait for a refresh of their dirty keys', s.stale_scopes, s.scopes),
 			   format('SELECT * FROM sift.maintain(%L);', s.relation::text)
-		FROM st s WHERE s.stale_scopes > 0
+		FROM st s CROSS JOIN cfg c WHERE s.stale_scopes > 0
 		UNION ALL
 		SELECT s.relation, 'info', 'heap_visibility_low',
 			   format('Only %s%% of heap pages all-visible; scans perform extra heap vetting', round(100.0 * s.relallvisible / s.relpages)),

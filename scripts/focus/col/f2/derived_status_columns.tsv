@@ -1,0 +1,1 @@
+col/f2/derived_status_columns	src/col/f2/derived/inspect.c:derived_maint_due src/col/f2/derived/inspect.c:derived_status_read_cb src/col/f2/derived/inspect.c:sift_derived_status src/core/sql/inspect_ops.h:put_ratio src/core/sql/status.c:status_one

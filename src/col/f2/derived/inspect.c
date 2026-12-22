@@ -475,6 +475,7 @@ typedef struct DerivedStatusReadCtx
 	int64		data_bytes;
 	int64		slack_bytes;
 	bool		has_slack;
+	bool		lagging;
 } DerivedStatusReadCtx;
 
 static void
@@ -494,10 +495,16 @@ derived_status_read_cb(void *arg)
 	ctx->state = derived_state(ctx->index, &binding, &ledger.header);
 	ctx->dirty = derived_dirty_summary(ctx->heap, ctx->index, ctx->meta, &binding, &ledger,
 									   has_scope_root ? &scope_root : NULL, ctx->state);
-	if (ctx->row->check_derived_lag && ctx->state == SIFT_DERIVED_READY)
-		ctx->row->derived_lag = derived_lag(ctx->index, ctx->heap,
-											has_scope_root ? &scope_root : NULL,
-											&ctx->dirty, is_scope);
+	if (ctx->state == SIFT_DERIVED_READY)
+	{
+		const char *lag = derived_lag(ctx->index, ctx->heap,
+									  has_scope_root ? &scope_root : NULL,
+									  &ctx->dirty, is_scope);
+
+		ctx->lagging = lag != NULL;
+		if (ctx->row->check_derived_lag)
+			ctx->row->derived_lag = lag;
+	}
 	if (ledger.has_diag)
 	{
 		ctx->has_slack = true;
@@ -540,6 +547,31 @@ derived_status_read_cb(void *arg)
 	sift_horizon_read_unguard(ctx->index, guarded);
 }
 
+static const char *
+derived_maint_due(Relation index, const SiftColMetaPageData *meta, const SiftF2Free *st,
+				  const DerivedStatusReadCtx *ctx, bool is_scope)
+{
+	int64		rel_blocks = RelationGetNumberOfBlocks(index);
+	int64		high_water = sift_fsm_effective_high_water(index, meta->high_water, (BlockNumber) rel_blocks);
+	int64		tail_blocks = (int64) sift_fsm_tail_blocks_fast(index, meta->high_water, (BlockNumber) rel_blocks);
+	bool		due_refresh = ctx->lagging || ctx->dirty.base_behind || ctx->dirty.pairs_dirty ||
+							  ctx->dirty.lookup_dirty || ctx->dirty.resume_pending ||
+							  ctx->dirty.dirty_granules > 0 || ctx->dirty.dirty_parts > 0;
+
+	if (ctx->state == SIFT_DERIVED_STALE)
+		return "derived_rebuild";
+	if (ctx->state == SIFT_DERIVED_BUILDING)
+		return "derived_refresh";
+	if (ctx->state == SIFT_DERIVED_READY && due_refresh)
+		return is_scope ? "scope_refresh" : "derived_refresh";
+	if (ctx->state == SIFT_DERIVED_READY &&
+		(int64) st->reusable_blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+		(int64) st->reusable_blocks * 100 >= (int64) SIFT_TAIL_SHRINK_FREE_PCT * high_water &&
+		(tail_blocks > 0 || rel_blocks > high_water))
+		return "tail_shrink";
+	return NULL;
+}
+
 void
 sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index)
 {
@@ -547,6 +579,7 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	SiftF2Free	st = sift_f2_inspect_free(index);
 	DerivedStatusReadCtx ctx = {.row = row, .heap = heap, .base = base, .index = index, .meta = &meta};
 	ErrorData  *e;
+	bool		is_scope = index->rd_rel->relam == sift_catalog()->scope_am;
 	int64		size = (int64) RelationGetNumberOfBlocks(index) * BLCKSZ;
 	int64		reusable_bytes = (int64) st.reusable_blocks * BLCKSZ;
 	int64		free_bytes = (int64) (st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks) * BLCKSZ;
@@ -574,11 +607,17 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	}
 	else
 	{
+		const char *due = derived_maint_due(index, &meta, &st, &ctx, is_scope);
+
 		put_text(row, ST_STATE, meta.failures_consec > 0 &&
 			(ctx.state == SIFT_DERIVED_READY || ctx.state == SIFT_DERIVED_BUILDING) ? "failing" :
 			busy && ctx.state == SIFT_DERIVED_READY ? "maintaining" : names[ctx.state]);
+		if (due != NULL)
+			put_text(row, ST_MAINT_DUE, due);
 	}
 	put_i64(row, ST_LIVE_ROWS, ctx.live_rows);
+	put_ratio(row, ST_B_PER_ROW, size, ctx.live_rows);
+	put_percent(row, ST_UTIL_PCT, size - free_bytes - (ctx.has_slack ? ctx.slack_bytes : 0), size);
 	put_i64(row, ST_DATA_BYTES, ctx.data_bytes);
 	put_i64(row, ST_META_BYTES, Max(0, size - ctx.data_bytes - free_bytes - ctx.slack_bytes));
 	put_i64(row, ST_FREE_BYTES, free_bytes);
@@ -589,6 +628,15 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	put_i64(row, ST_DEAD_ROWS, 0);
 	if (ctx.dirty.dirty_known)
 		put_i64(row, ST_DIRTY_GRANULES, ctx.dirty.dirty_granules);
+	if (is_scope)
+	{
+		int16		scopes = (e == NULL && (ctx.state == SIFT_DERIVED_READY || ctx.state == SIFT_DERIVED_STALE)) ? 1 : 0;
+		bool		scope_stale = scopes > 0 && (ctx.state == SIFT_DERIVED_STALE || ctx.lagging);
+
+		put(row, ST_SCOPES, Int16GetDatum(scopes));
+		put(row, ST_STALE_SCOPES, Int16GetDatum(scope_stale ? 1 : 0));
+	}
+	put_i64(row, ST_STRUCT_PENDING_BLOCKS, st.struct_pending_blocks);
 	put_bool(row, ST_MAINT_RUNNING, busy);
 	put_i32(row, ST_MAINT_FAILURES, meta.failures_consec);
 	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);

@@ -112,13 +112,6 @@ active_indexes(void)
 }
 
 static void
-put_ratio(StatusRow *row, int col, int64 num, int64 den)
-{
-	if (den > 0)
-		put(row, col, sift_api_ratio((uint64) Max(num, 0), (uint64) den));
-}
-
-static void
 row_begin(StatusRow *row, const Candidate *c)
 {
 	row->derived_lag = NULL;
