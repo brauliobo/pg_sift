@@ -149,8 +149,8 @@ attrs_bloom(Bitmapset *attrs)
 }
 
 /* The columns the summary reads or may be asked to read, as the bloom of attributes a column delta page keeps */
-static uint64
-read_bloom(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout)
+uint64
+sift_f2s_read_bloom(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout)
 {
 	uint64		bloom = 0;
 
@@ -204,7 +204,7 @@ deltas_clear(Relation rel, uint64 version, uint64 bloom)
 bool
 sift_f2s_table_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
 {
-	return deltas_clear(rel, 0, read_bloom(rel, store, cfg, NULL));
+	return deltas_clear(rel, 0, sift_f2s_read_bloom(rel, store, cfg, NULL));
 }
 
 bool
@@ -223,7 +223,7 @@ bool
 sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, uint64 version)
 {
 	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_DELTAS);
-	return deltas_clear(rel, version, read_bloom(rel, store, cfg, layout));
+	return deltas_clear(rel, version, sift_f2s_read_bloom(rel, store, cfg, layout));
 }
 
 bool

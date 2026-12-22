@@ -148,10 +148,20 @@ plan_base_impact(Relation base, Relation index, const SiftDerivedLedger *ledger,
 		.version = plan->manifest_version
 	};
 	sift_f2s_diff_parts(base, meta, &mr, &diff);
-	if (diff.nretired > 0 && sift_f2s_lineage_plan_handoff(base, meta, &diff, true, &hplan))
+	if (diff.nretired > 0)
 	{
-		have_handoff = true;
-		out->can_handoff = true;
+		const SiftScopeStorage storage = {.base = base, .summaries = index};
+		const SiftF2Store *store = sift_f2_store_open(base);
+		SiftF2ScopeCfg cfg;
+		uint64		read_bloom;
+
+		sift_f2s_storage_cfg(&storage, store, 0, &cfg);
+		read_bloom = sift_f2s_read_bloom(base, store, &cfg, NULL);
+		if (sift_f2s_lineage_plan_handoff(base, meta, &diff, read_bloom, true, &hplan))
+		{
+			have_handoff = true;
+			out->can_handoff = true;
+		}
 	}
 	sift_u64set_init(&dirty_added, Max(diff.nadded, 4U));
 	sift_u64set_init(&all_added, Max(diff.nadded, 4U));

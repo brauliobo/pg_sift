@@ -126,15 +126,24 @@ find_first_gm(const EventGranMap *gms, uint32 nm, uint64 old_gen, uint32 cur)
  * granules are those the summary counts
  */
 bool
-sift_f2s_lineage_map_holds(const SiftLineageEvent *ev, const SiftLineageGranMap *gm, const SiftScopeAbsorbed *absorbed)
+sift_f2s_lineage_map_holds(const SiftLineageEvent *ev, const SiftLineageGranMap *gm,
+						   const SiftScopeAbsorbed *absorbed, uint64 read_bloom)
 {
+	const bool	delta_irrel = (ev->hdr.flags & SIFT_LINEAGE_F_FOLDED_DELTA) != 0 &&
+		ev->has_folded_bloom && read_bloom != 0 &&
+		(ev->folded_att_bloom & read_bloom) == 0;
+
 	sift_phase_visit(sift_resource_id(scope_refresh_absorb, f2s_lineage_map_holds_visits, count));
 	for (uint16 j = 0; j < ev->hdr.nold; j++)
 		if (ev->old_parts[j].part_gen == gm->old_gen)
-			return (ev->old_fold != NULL ? ev->old_fold[j] : 0) == sift_scope_absorbed_digest_of(absorbed, gm->old_gen) &&
+		{
+			const uint64 fold_digest = delta_irrel ? 0 : (ev->old_fold != NULL ? ev->old_fold[j] : 0);
+
+			return fold_digest == sift_scope_absorbed_digest_of(absorbed, gm->old_gen) &&
 				((gm->flags & SIFT_LINEAGE_GMAP_EXCISED) ?
 				 ev->old_parts[j].ndead == sift_scope_absorbed_span_rows(absorbed, gm->old_gen, 0, UINT32_MAX) :
 				 sift_scope_absorbed_span_rows(absorbed, gm->old_gen, gm->old_granule, gm->ngranules) == 0);
+		}
 	return false;
 }
 
@@ -142,7 +151,7 @@ bool
 sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const SiftLineageLog *log,
 							SiftHandoffAffPart *aff, uint32 naff, uint32 naff_runs, ScopeGenerationRunV3 *runs,
 							const SiftGenMap *part_to_aff, const SiftU64Set *retired_set, const SiftU64Set *added_set,
-							SiftHandoffRemap *out)
+							uint64 read_bloom, SiftHandoffRemap *out)
 {
 	TrackRunV3 **ptruns = palloc0_array(TrackRunV3 *, naff);
 	uint32	   *pntruns = palloc0_array(uint32, naff);
@@ -234,7 +243,7 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 		if (!ev_valid)
 			continue;
 		for (uint32 i = 0; i < nm; i++)
-			ev_cnt[e] += sift_f2s_lineage_map_holds(ev, &ev->gran_map[i], &absorbed);
+			ev_cnt[e] += sift_f2s_lineage_map_holds(ev, &ev->gran_map[i], &absorbed, read_bloom);
 		ev_aidx[e] = ev_cnt[e] > 0 ? aidx : naff;
 		ev_off[e] = total_gm;
 		total_gm += ev_cnt[e];
@@ -251,7 +260,7 @@ sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff
 			if (ev_aidx[e] >= naff)
 				continue;
 			for (uint32 i = 0; i < ev->hdr.nmap; i++)
-				if (sift_f2s_lineage_map_holds(ev, &ev->gran_map[i], &absorbed))
+				if (sift_f2s_lineage_map_holds(ev, &ev->gran_map[i], &absorbed, read_bloom))
 				{
 					by_old[pos] = (EventGranMap) {.ev_idx = e, .gm = ev->gran_map[i]};
 					by_new[pos] = by_old[pos];

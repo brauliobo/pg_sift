@@ -52,17 +52,20 @@ ledger_has_src_gen(const SiftDerivedLedger *prev, uint64 src_gen)
 	return sift_derived_next_record(prev, src_gen, &pos, &tmp);
 }
 
-static void
+static bool
 extract_event_fold_state(const SiftTransformEventView *ev, uint64 *bloom, uint64 *cut)
 {
+	bool		found = false;
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, extract_event_fold_state_visits, count));
 	for (uint32 i = 0; i < ev->hdr.nstates; i++)
 		if (ev->states[i].flags & SIFT_XFORM_STATE_PART_FOLD)
 		{
+			found = true;
 			*bloom |= ev->states[i].delta_hash_lo;
-			if (ev->states[i].delta_cut > *cut)
+			if (cut != NULL && ev->states[i].delta_cut > *cut)
 				*cut = ev->states[i].delta_cut;
 		}
+	return found;
 }
 
 static void
@@ -734,13 +737,9 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 		uint64		old_off,
 					dfold_off,
 					new_off,
-					map_off,
-					fold_off;
-		uint32		nfold = 0,
-					ndel = 0,
-					nupd = 0;
+					map_off;
 
-		if (!sift_transform_read_event(rel, &rv.dir[i], true, &ev))
+		if (!sift_transform_read_event(rel, &rv.dir[i], false, &ev))
 			continue;
 		dst->hdr.seq = ev.hdr.seq;
 		dst->hdr.base_manifest_version = ev.hdr.manifest_before;
@@ -752,7 +751,10 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 		if (ev.hdr.flags & (SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_ABORTED_REMOVED))
 			dst->hdr.flags |= SIFT_LINEAGE_F_FOLDED_DEL;
 		if (ev.hdr.flags & SIFT_XFORM_F_DELTA_FOLDED)
+		{
 			dst->hdr.flags |= SIFT_LINEAGE_F_FOLDED_DELTA;
+			dst->has_folded_bloom = extract_event_fold_state(&ev, &dst->folded_att_bloom, NULL);
+		}
 		if ((ev.hdr.flags & SIFT_XFORM_F_EXACT_RUNS) &&
 			!(dst->hdr.flags & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA)))
 			dst->hdr.flags |= SIFT_LINEAGE_F_PURE;
@@ -788,40 +790,12 @@ sift_transform_to_scope_log(Relation rel, SiftLineageLog *log)
 					dst->hdr.flags |= SIFT_LINEAGE_F_PARTIAL_MAP;
 			}
 		}
-		fold_off = raw_buf.len;
-		for (uint32 j = 0; j < ev.hdr.ncorrections && ev.corrs != NULL; j++)
-		{
-			const SiftTransformCorrection *c = &ev.corrs[j];
-			SiftTransformFoldPayload pl = {0};
-			SiftLineageFoldedRow fr;
-
-			if (c->kind != SIFT_XFORM_CORR_SIGNED && c->kind != SIFT_XFORM_CORR_DELETE)
-				continue;
-
-			if (c->payload_len == sizeof(pl) && ev.corr_payload != NULL)
-				memcpy(&pl, ev.corr_payload + c->payload_off, sizeof(pl));
-			fr = (SiftLineageFoldedRow) {
-				.old_gen = c->source_gen,
-				.tid = pl.tid,
-				.old_granule = c->src_granule,
-				.old_row = pl.old_row,
-				.flags = c->flags
-			};
-			if (c->kind == SIFT_XFORM_CORR_SIGNED)
-				nupd++;
-			else
-				ndel++;
-			nfold++;
-			sift_part_buf_append(&raw_buf, &fr, sizeof(fr));
-		}
-		dst->hdr.nfolded_del = (uint16) Min(ndel, UINT16_MAX);
-		dst->hdr.nfolded_upd = (uint16) Min(nupd, UINT16_MAX);
 		/* Store offsets temporarily in pointers; fix up after raw_buf stops growing */
 		dst->old_parts = dst->hdr.nold > 0 ? (SiftLineagePartRef *) (uintptr_t) (old_off + 1) : NULL;
 		dst->old_fold = dst->hdr.nold > 0 ? (uint64 *) (uintptr_t) (dfold_off + 1) : NULL;
 		dst->new_parts = dst->hdr.nnew > 0 ? (SiftLineagePartRef *) (uintptr_t) (new_off + 1) : NULL;
 		dst->gran_map = dst->hdr.nmap > 0 ? (SiftLineageGranMap *) (uintptr_t) (map_off + 1) : NULL;
-		dst->folded = nfold > 0 ? (SiftLineageFoldedRow *) (uintptr_t) (fold_off + 1) : NULL;
+		dst->folded = NULL;
 		sift_transform_event_free(&ev);
 	}
 #define FIX_REL_PTR(base, p) ((p) != NULL ? (void *) ((base) + ((uintptr_t) (p) - 1)) : NULL)

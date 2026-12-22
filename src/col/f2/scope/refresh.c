@@ -561,31 +561,36 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		if (can_restamp && refresh_restamp_only(storage, owner, base->ord, old, fresh_stamps, &rbudget, ref, summary))
 			return (free_pair_maps(pairs, edits), true);
 	}
-	if (diff.nretired > 0 && changed.n == 0)
+	if (diff.nretired > 0)
 	{
-		SiftScopeMeta handoff_old = *old;
+		const uint64 read_bloom = sift_f2s_read_bloom(rel, store, &cfg, NULL);
 
-		if (can_restamp)
+		if (changed.n == 0)
 		{
-			const int	nj = sift_scope_njournals(sift_scope_specs(owner)->s[base->ord]);
+			SiftScopeMeta handoff_old = *old;
 
-			StaticAssertStmt(SIFT_SCOPE_JOURNALS == 3, "unrolled journal stamp copy matches SIFT_SCOPE_JOURNALS");
-			if (nj > 0) memcpy(&handoff_old.hdr.stamps[0], &fresh_stamps[0], sizeof(SiftConnStamp));
-			if (nj > 1) memcpy(&handoff_old.hdr.stamps[1], &fresh_stamps[1], sizeof(SiftConnStamp));
-			if (nj > 2) memcpy(&handoff_old.hdr.stamps[2], &fresh_stamps[2], sizeof(SiftConnStamp));
+			if (can_restamp)
+			{
+				const int	nj = sift_scope_njournals(sift_scope_specs(owner)->s[base->ord]);
+
+				StaticAssertStmt(SIFT_SCOPE_JOURNALS == 3, "unrolled journal stamp copy matches SIFT_SCOPE_JOURNALS");
+				if (nj > 0) memcpy(&handoff_old.hdr.stamps[0], &fresh_stamps[0], sizeof(SiftConnStamp));
+				if (nj > 1) memcpy(&handoff_old.hdr.stamps[1], &fresh_stamps[1], sizeof(SiftConnStamp));
+				if (nj > 2) memcpy(&handoff_old.hdr.stamps[2], &fresh_stamps[2], sizeof(SiftConnStamp));
+			}
+			if (sift_f2s_lineage_try_handoff(storage, rel, &handoff_old, &diff, read_bloom, ref, summary))
+			{
+				if (ref->flags & SIFT_SCOPEREF_ACTIVE)
+					sift_progress_build_inputs((uint64) diff.nkept + diff.nadded, 0);
+				return (free_pair_maps(pairs, edits), true);
+			}
 		}
-		if (sift_f2s_lineage_try_handoff(storage, rel, &handoff_old, &diff, ref, summary))
+		hplan.pool_budget = &rbudget.pool_budget;
+		if (sift_f2s_lineage_compose_handoff(rel, old, &diff, read_bloom, &hplan, &handed_off))
 		{
-			if (ref->flags & SIFT_SCOPEREF_ACTIVE)
-				sift_progress_build_inputs((uint64) diff.nkept + diff.nadded, 0);
-			return (free_pair_maps(pairs, edits), true);
+			old = &handed_off;
+			composed = true;
 		}
-	}
-	hplan.pool_budget = &rbudget.pool_budget;
-	if (diff.nretired > 0 && sift_f2s_lineage_compose_handoff(rel, old, &diff, &hplan, &handed_off))
-	{
-		old = &handed_off;
-		composed = true;
 	}
 	if (!composed && !can_restamp && !ranged && mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
 		!sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, false, NULL) &&

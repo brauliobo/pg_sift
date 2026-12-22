@@ -18,13 +18,25 @@
 #include "core/u64set.h"
 
 static bool
-maps_hold(const SiftLineageEvent *ev, const SiftScopeAbsorbed *absorbed)
+maps_hold(const SiftLineageEvent *ev, const SiftScopeAbsorbed *absorbed, uint64 read_bloom)
 {
 	sift_phase_visit(sift_resource_id(scope_refresh_absorb, maps_hold_visits, count));
 	for (uint16 i = 0; i < ev->hdr.nmap; i++)
-		if (!sift_f2s_lineage_map_holds(ev, &ev->gran_map[i], absorbed))
+		if (!sift_f2s_lineage_map_holds(ev, &ev->gran_map[i], absorbed, read_bloom))
 			return false;
 	return true;
+}
+
+static bool
+event_pure_for_scope(const SiftLineageEvent *ev, uint64 read_bloom)
+{
+	if (ev->hdr.flags & SIFT_LINEAGE_F_PURE)
+		return (ev->hdr.flags & SIFT_LINEAGE_F_GRANULE_MAP) != 0;
+	return (ev->hdr.flags & SIFT_LINEAGE_F_FOLDED_DELTA) != 0 &&
+		(ev->hdr.flags & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_OVERFLOW)) == 0 &&
+		(ev->hdr.flags & (SIFT_LINEAGE_F_GRANULE_MAP | SIFT_LINEAGE_F_PARTIAL_MAP)) != 0 &&
+		ev->has_folded_bloom && read_bloom != 0 &&
+		(ev->folded_att_bloom & read_bloom) == 0;
 }
 
 static void
@@ -186,7 +198,7 @@ handoff_plan_set_common(SiftScopeHandoffPlan *plan, uint32 nparts, uint64 total_
 
 static bool
 plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const SiftLineageLog *log,
-				 bool allow_extra, SiftScopeHandoffPlan *plan)
+				 uint64 read_bloom, bool allow_extra, SiftScopeHandoffPlan *plan)
 {
 	uint32		nparts = old->hdr.nparts;
 	const uint32 cap = nparts + log->nevents;
@@ -253,9 +265,9 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 				pfree(old_idx);
 			continue;
 		}
-		if (!all_named || !(ev->hdr.flags & SIFT_LINEAGE_F_PURE) ||
-			!(ev->hdr.flags & SIFT_LINEAGE_F_GRANULE_MAP) ||
-			ev->hdr.nnew != 1 || ev->hdr.nmap != ev->hdr.nold || !maps_hold(ev, &absorbed))
+		if (!all_named || !event_pure_for_scope(ev, read_bloom) ||
+			ev->hdr.nnew != 1 || ev->hdr.nmap != ev->hdr.nold || ev->gran_map == NULL ||
+			!maps_hold(ev, &absorbed, read_bloom))
 		{
 			if (old_idx != old_idx_stack)
 				pfree(old_idx);
@@ -263,7 +275,9 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 			break;
 		}
 		for (uint16 i = 0; i < ev->hdr.nold; i++)
-			if (parts[old_idx[i]].ngranules != ev->gran_map[i].ngranules ||
+			if (ev->gran_map[i].old_gen != ev->old_parts[i].part_gen ||
+				ev->gran_map[i].old_granule != 0 ||
+				parts[old_idx[i]].ngranules != ev->gran_map[i].ngranules ||
 				(owners && owners[old_idx[i]] != ev->hdr.part_id))
 			{
 				ok = false;
@@ -413,7 +427,7 @@ append_section_slice(StringInfo dst, const SiftScopeSection *sec, uint64 off, ui
 
 static bool
 plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const SiftLineageLog *log,
-				bool allow_extra, SiftScopeHandoffPlan *plan)
+				uint64 read_bloom, bool allow_extra, SiftScopeHandoffPlan *plan)
 {
 	const uint64 nparts_dir = old->root_v3.npartitions;
 	const uint64 nstreams = old->root_v3.nstreams;
@@ -597,9 +611,9 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 		}
 		if (!any_named)
 			continue;
-		if (!ok || !all_named || !(ev->hdr.flags & SIFT_LINEAGE_F_PURE) ||
-			!(ev->hdr.flags & SIFT_LINEAGE_F_GRANULE_MAP) ||
-			ev->hdr.nnew != 1 || ev->hdr.nmap != ev->hdr.nold || ev->gran_map == NULL || !maps_hold(ev, &absorbed))
+		if (!ok || !all_named || !event_pure_for_scope(ev, read_bloom) ||
+			ev->hdr.nnew != 1 || ev->hdr.nmap != ev->hdr.nold || ev->gran_map == NULL ||
+			!maps_hold(ev, &absorbed, read_bloom))
 		{
 			ok = false;
 			break;
@@ -609,6 +623,11 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 			uint32		count = 0;
 			uint32		r;
 
+			if (ev->gran_map[i].old_gen != ev->old_parts[i].part_gen || ev->gran_map[i].old_granule != 0)
+			{
+				ok = false;
+				break;
+			}
 			SIFT_INVARIANT(sift_f2s_gen_map_find(&by_gen, ev->old_parts[i].part_gen, &r), "missing handoff run");
 			while (r != UINT32_MAX)
 			{
@@ -656,8 +675,19 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 		handoff_extra_free(&ex);
 		if (gen_swaps != NULL)
 			pfree(gen_swaps);
-		ok = allow_extra && naff_runs > 0 &&
-			sift_f2s_lineage_plan_remap(old, diff, log, aff, naff, naff_runs, runs, &part_to_aff, &retired_set, &added_set, &rm);
+		ok = naff_runs > 0 &&
+			sift_f2s_lineage_plan_remap(old, diff, log, aff, naff, naff_runs, runs, &part_to_aff,
+										&retired_set, &added_set, read_bloom, &rm);
+		if (ok && !allow_extra && (rm.ex.n > 0 || rm.nrem_retired > 0))
+		{
+			handoff_extra_free(&rm.ex);
+			if (rm.gen_swaps != NULL) pfree(rm.gen_swaps);
+			if (rm.rem_retired != NULL) pfree(rm.rem_retired);
+			if (rm.runs != NULL) pfree(rm.runs);
+			if (rm.run_counts != NULL) pfree(rm.run_counts);
+			memset(&rm, 0, sizeof(rm));
+			ok = false;
+		}
 		ex = rm.ex;
 		gen_swaps = rm.gen_swaps;
 		ngen_swaps = rm.ngen_swaps;
@@ -775,7 +805,7 @@ sift_f2s_lineage_plan_free(SiftScopeHandoffPlan *plan)
 
 bool
 sift_f2s_lineage_plan_handoff(Relation rel, const SiftScopeMeta *old, const SiftF2PartDiff *diff,
-							  bool allow_extra_added, SiftScopeHandoffPlan *plan)
+							  uint64 read_bloom, bool allow_extra_added, SiftScopeHandoffPlan *plan)
 {
 	SiftLineageLog log = {0};
 	SiftScopePoolBudget *saved_pb = plan->pool_budget;
@@ -787,8 +817,8 @@ sift_f2s_lineage_plan_handoff(Relation rel, const SiftScopeMeta *old, const Sift
 		return false;
 	plan->is_v3 = sift_scope_is_native_v3(old);
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, plan_handoff_map_visits, count));
-	ok = plan->is_v3 ? plan_handoff_v3(old, diff, &log, allow_extra_added, plan) :
-		plan_handoff_map(old, diff, &log, allow_extra_added, plan);
+	ok = plan->is_v3 ? plan_handoff_v3(old, diff, &log, read_bloom, allow_extra_added, plan) :
+		plan_handoff_map(old, diff, &log, read_bloom, allow_extra_added, plan);
 	sift_f2s_lineage_free(&log);
 	return ok;
 }
@@ -854,9 +884,9 @@ sift_f2s_lineage_apply_meta(const SiftScopeMeta *old, SiftScopeHandoffPlan *plan
 
 bool
 sift_f2s_lineage_compose_handoff(Relation rel, const SiftScopeMeta *old, SiftF2PartDiff *diff,
-								 SiftScopeHandoffPlan *plan, SiftScopeMeta *handed_off)
+								 uint64 read_bloom, SiftScopeHandoffPlan *plan, SiftScopeMeta *handed_off)
 {
-	if (!sift_f2s_lineage_plan_handoff(rel, old, diff, true, plan))
+	if (!sift_f2s_lineage_plan_handoff(rel, old, diff, read_bloom, true, plan))
 		return false;
 	if (!sift_f2s_lineage_apply_meta(old, plan, handed_off))
 	{
@@ -880,7 +910,7 @@ sift_f2s_lineage_compose_handoff(Relation rel, const SiftScopeMeta *old, SiftF2P
 bool
 sift_f2s_lineage_try_handoff(const SiftScopeStorage *storage, Relation rel,
 							 const SiftScopeMeta *old, const SiftF2PartDiff *diff,
-							 SiftManifestScopeRef *ref, SiftPartDesc *summary)
+							 uint64 read_bloom, SiftManifestScopeRef *ref, SiftPartDesc *summary)
 {
 	SiftScopeHandoffPlan plan;
 	SiftScopeMetaHeader new_hdr;
@@ -890,7 +920,7 @@ sift_f2s_lineage_try_handoff(const SiftScopeStorage *storage, Relation rel,
 	bool	   *chunk_dirty = NULL;
 	const uint64 started = sift_maint_step_bytes();
 
-	if (!sift_f2s_lineage_plan_handoff(rel, old, diff, false, &plan))
+	if (!sift_f2s_lineage_plan_handoff(rel, old, diff, read_bloom, false, &plan))
 		return false;
 	if (!sift_f2s_reserve_publication(storage, started))
 	{

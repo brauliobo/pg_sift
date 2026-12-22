@@ -398,6 +398,7 @@ extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2St
 extern bool sift_f2s_delta_only(Relation base, Relation index, const SiftScopeMeta *meta, const SiftPlanSnapshot *plan);
 extern uint64 sift_f2s_named_rows(const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
+extern uint64 sift_f2s_read_bloom(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout);
 extern Bitmapset *sift_f2s_route_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, bool with_time);
 extern bool sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int leaf);
 extern void sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc);
