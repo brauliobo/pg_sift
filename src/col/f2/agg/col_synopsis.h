@@ -88,6 +88,6 @@ extern SiftCardStatsView *sift_col_plan_synopsis_load_view(Relation rel, const S
 extern bool sift_col_plan_synopsis_stats(Relation rel, uint64 *live_rows_out);
 extern bool sift_col_plan_synopsis_has_preagg(Relation rel, const SiftPlanSnapshot *plan, bool *known_out);
 extern bool sift_col_plan_synopsis_has_preagg_meta(Relation rel, bool *known_out);
-extern void sift_col_plan_synopsis_refresh(Relation rel, bool is_table);
+extern void sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only);
 
 #endif							/* SIFT_COL_PLAN_SYNOPSIS_H */

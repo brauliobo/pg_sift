@@ -214,10 +214,11 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 	void	   *wire = NULL;
 	uint64		wire_len = 0;
 
-	if (hdr_ver < SIFT_PARTHDR_VERSION_2_1 || rel == NULL ||
-		(rel->rd_rel->relkind != RELKIND_RELATION && rel->rd_rel->relkind != RELKIND_INDEX))
+	if (hdr_ver < SIFT_PARTHDR_VERSION_2_1 || rel == NULL)
 		return false;
 	is_index = rel->rd_rel->relkind == RELKIND_INDEX;
+	if (is_index ? !sift_col_is_index(rel) : rel->rd_rel->relkind != RELKIND_RELATION || !sift_tbl_is_table(rel))
+		return false;
 	if ((in->flags & SIFT_PART_FLAG_SCOPE) != 0 || in->ngranules == 0 || in->ncols == 0 || in->nrows == 0)
 		return false;
 	if (find_sec(secs, *nsec, SEC_DYN_JSONB) != NULL)

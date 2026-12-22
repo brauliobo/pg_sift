@@ -464,7 +464,7 @@ commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, SiftPartDesc *d, v
 		.key_sig = sift_f2_spec_key_sig(&st->spec),.committed = committed});
 	sift_part_lock_release(rel, p->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	if (committed != NULL && *committed)
-		sift_col_plan_synopsis_refresh(rel, rel->rd_rel->relkind != RELKIND_INDEX);
+		sift_col_plan_synopsis_refresh(rel, rel->rd_rel->relkind != RELKIND_INDEX, true);
 	return true;
 }
 

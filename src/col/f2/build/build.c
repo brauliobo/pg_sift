@@ -943,7 +943,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	if (sift_maint_standby_blocks_tail())
 		(void) sift_fsm_reclaim(index);
 	(void) sift_fsm_tail_shrink(index, false);
-	sift_col_plan_synopsis_refresh(index, false);
+	sift_col_plan_synopsis_refresh(index, false, false);
 #ifdef SIFT_TESTING
 	if (info->ii_Concurrent)
 		last_cic_tail_held_sre = CheckRelationLockedByMe(heap, ShareRowExclusiveLock, true);

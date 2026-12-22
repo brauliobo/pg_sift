@@ -973,7 +973,7 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 			{
 				if (run->fold != NULL) sift_compact_fold->finish(run->fold, true, InterruptHoldoffCount);
 				(void) sift_mem_used(&mem);
-				sift_col_plan_synopsis_refresh(rel, rel->rd_rel->relkind != RELKIND_INDEX), sift_derived_request_for_base(rel);
+				sift_col_plan_synopsis_refresh(rel, rel->rd_rel->relkind != RELKIND_INDEX, true), sift_derived_request_for_base(rel);
 			}
 		}
 		else res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY;

@@ -994,7 +994,7 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	PG_END_TRY();
 	pfree(rel_ext);
 	if (admitted && BlockNumberIsValid(d.header_blk))
-		sift_col_plan_synopsis_refresh(rel, rel->rd_rel->relkind != RELKIND_INDEX),
+		sift_col_plan_synopsis_refresh(rel, rel->rd_rel->relkind != RELKIND_INDEX, true),
 			sift_derived_request_for_base_part(rel, d.level > 0 ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_PUBLISHED, 0);
 	return admitted;
 }

@@ -295,11 +295,13 @@ sift_col_plan_synopsis_has_preagg(Relation rel, const SiftPlanSnapshot *plan, bo
 }
 
 static bool
-build_col_synopsis(Relation rel, bool is_table, SiftColPlanSynopsis *out, uint64 *target_version_out)
+build_col_synopsis(Relation rel, bool is_table, bool single_part, SiftColPlanSynopsis *out, uint64 *target_version_out)
 {
 	MemoryContext scratch = AllocSetContextCreate(CurrentMemoryContext, "sift col plan synopsis", ALLOCSET_SMALL_SIZES);
 	MemoryContext old = MemoryContextSwitchTo(scratch);
-	const SiftPlanSnapshot *plan;
+	const SiftPlanSnapshot *plan = NULL;
+	SiftPlanSnapshot local_plan = {0};
+	SiftPlanPartList local_pl = {0};
 	F2CardView *fv;
 	const SiftCardStatsView *v;
 	uint32		schema_hash = 0;
@@ -307,7 +309,48 @@ build_col_synopsis(Relation rel, bool is_table, SiftColPlanSynopsis *out, uint64
 
 	memset(out, 0, sizeof(*out));
 	*target_version_out = 0;
-	plan = sift_plan_cache_get(rel, scratch);
+	if (single_part)
+	{
+		SiftStructRead read;
+		SiftPartitionEntry *ents = NULL;
+		int			nents = 0;
+		SiftColMetaPageData m = {0};
+		bool		have_local = false;
+
+		sift_struct_read_begin(rel, &read);
+		PG_TRY();
+		{
+			m = sift_col_meta_read_inline(rel, &ents, &nents);
+			if (m.nscopes == 0 && m.npartitions == 1 && nents == 1 && ents != NULL &&
+				m.total_rows > m.total_dead && ents[0].nparts >= 2)
+			{
+				local_pl.part_id = ents[0].part_id;
+				local_pl.manifest_gen = ents[0].manifest_gen;
+				local_pl.parts = sift_manifest_read_parts(rel, &ents[0], &local_pl.nparts);
+				have_local = local_pl.nparts >= 2;
+			}
+		}
+		PG_FINALLY();
+		{
+			sift_struct_read_end(&read);
+		}
+		PG_END_TRY();
+		if (have_local)
+		{
+			local_plan.locator = rel->rd_locator;
+			local_plan.manifest_version = m.manifest_version;
+			local_plan.total_rows = m.total_rows;
+			local_plan.total_dead = m.total_dead;
+			local_plan.total_bytes = m.total_bytes;
+			local_plan.npartitions = 1;
+			local_plan.partitions = ents;
+			local_plan.partlists = &local_pl;
+			local_plan.cx = scratch;
+			plan = &local_plan;
+		}
+	}
+	else
+		plan = sift_plan_cache_get(rel, scratch);
 	if (plan != NULL && plan->total_rows > plan->total_dead)
 	{
 		fv = sift_f2_card_build_full(rel, is_table, plan, scratch, &schema_hash);
@@ -358,7 +401,7 @@ build_col_synopsis(Relation rel, bool is_table, SiftColPlanSynopsis *out, uint64
 }
 
 void
-sift_col_plan_synopsis_refresh(Relation rel, bool is_table)
+sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only)
 {
 	SiftColPlanSynopsis syn;
 	uint64		target_version = 0;
@@ -368,6 +411,7 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table)
 	SiftXlog	x = {0};
 	uint32		holdoff;
 	char		wire[SIFT_PAGE_PAYLOAD];
+	bool		single_part = false;
 
 	if (rel == NULL || !sift_f24_ext_write_allowed() || RecoveryInProgress() ||
 		sift_am_is_derived(sift_derived_kind(rel->rd_rel->relam)))
@@ -378,7 +422,7 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table)
 		const SiftColMetaPageData m = sift_col_meta_read_inline(rel, &ents, &nents);
 		uint32		total_parts = 0;
 
-		if (m.nscopes != 0 || m.total_rows <= m.total_dead)
+		if (m.nscopes != 0 || m.total_rows <= m.total_dead || (local_only && m.npartitions > 1))
 		{
 			if (ents != NULL)
 				pfree(ents);
@@ -390,8 +434,9 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table)
 			pfree(ents);
 		if (nents > 0 && total_parts < 2)
 			return;
+		single_part = m.npartitions == 1 && nents == 1;
 	}
-	if (!build_col_synopsis(rel, is_table, &syn, &target_version))
+	if (!build_col_synopsis(rel, is_table, single_part, &syn, &target_version))
 		return;
 
 	syn_bytes = sift_col_plan_synopsis_bytes(syn.hdr.ncols, syn.hdr.njoints);
