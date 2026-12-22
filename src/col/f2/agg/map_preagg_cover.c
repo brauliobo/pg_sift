@@ -291,10 +291,21 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 			return false;
 		}
 	}
-	spans[0] = (MapDateSpan) {split.interior_lo, split.interior_hi, true};
-	nspans = 1;
+	const bool	same_preds = o->npreds == m->u->ps.npred && lo_idx >= 0 && lo_idx < o->npreds &&
+		hi_idx >= 0 && hi_idx < o->npreds;
+	const bool	has_date_zone = same_preds && o->zones != NULL &&
+		o->zones[lo_idx] != NULL && !(o->zones[lo_idx]->flags & SIFT_ZONE_NONE) &&
+		(o->exceptions == NULL || !o->exceptions[lo_idx]);
+	const int64 gmin = has_date_zone ? o->zones[lo_idx]->min : 0;
+	const int64 gmax = has_date_zone ? o->zones[lo_idx]->max : 0;
+
+	if (!has_date_zone || (gmax >= split.interior_lo && gmin <= split.interior_hi))
+		spans[nspans++] = (MapDateSpan) {split.interior_lo, split.interior_hi, true};
 	for (int i = 0; i < split.nboundary && nspans < (int) lengthof(spans); i++)
-		spans[nspans++] = (MapDateSpan) {split.boundary[i].lo, split.boundary[i].hi, false};
+		if (!has_date_zone || (gmax >= split.boundary[i].lo && gmin <= split.boundary[i].hi))
+			spans[nspans++] = (MapDateSpan) {split.boundary[i].lo, split.boundary[i].hi, false};
+	if (nspans < 2 || !spans[0].want_month)
+		return false;
 
 	bool		orig_use_vq_cells = m->use_vq_cells;
 	bool		orig_use_month_cells = m->use_month_cells;
@@ -304,6 +315,7 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	bool		raw_span[3] = {false, false, false};
 	int			nprepared = 0;
 	int			last_cube = -1;
+	SiftF2GranOffer sub_o = *o;
 
 	preds = (SiftColPred *) m->u->ps.pred;
 	orig_lo = preds[lo_idx];
@@ -321,6 +333,17 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	 * from the raw granule after the month span is applied.
 	 */
 	MemoryContextReset(m->gcx);
+	/* Narrowed date sub-spans invalidate outer rows_pass and date decided flags. */
+	sub_o.rows_pass = false;
+	if (same_preds && o->decided != NULL)
+	{
+		bool	   *sub_decided = MemoryContextAlloc(m->gcx, sizeof(bool) * o->npreds);
+
+		memcpy(sub_decided, o->decided, sizeof(bool) * o->npreds);
+		sub_decided[lo_idx] = false;
+		sub_decided[hi_idx] = false;
+		sub_o.decided = sub_decided;
+	}
 	ok = true;
 	for (int s = 0; s < nspans; s++)
 	{
@@ -331,8 +354,8 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		tmp_lo.v.i = spans[s].lo;
 		tmp_hi.v.i = spans[s].hi;
 		m->preds_checked = false;
-		if (!bind_payload_cb(m, o, st, st_idx, rec, NULL) ||
-			!sift_agg_map_prepare_bound(m, o, &saved[s], miss_reason, miss_fixable))
+		if (!bind_payload_cb(m, &sub_o, st, st_idx, rec, NULL) ||
+			!sift_agg_map_prepare_bound(m, &sub_o, &saved[s], miss_reason, miss_fixable))
 		{
 			if (spans[s].want_month)
 			{
@@ -371,7 +394,7 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		if (saved[s].pb.stored != NULL)
 			sift_preagg_stored_scan(saved[s].pb.stored);
 	}
-	sift_preagg_note_elem_hit(saved[last_cube].pb.stored, o, saved[last_cube].pb.cube, m->u->stats);
+	sift_preagg_note_elem_hit(saved[0].pb.stored, o, saved[0].pb.cube, m->u->stats);
 	return true;
 }
 
@@ -394,36 +417,70 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		int			span_lo = -1, span_hi = -1, span_leaf = -1;
 		SiftPreaggMonthDaySplit span_split;
 		const bool	unaligned_date_span = map_find_date_span(m, o, &span_lo, &span_hi, &span_leaf, &span_split);
-		bool		skip_month = unaligned_date_span;
-
-		if (skip_month && o->zones != NULL && span_lo >= 0 && span_lo < o->npreds &&
+		const bool	same_preds = unaligned_date_span && o->npreds == m->u->ps.npred &&
+			span_lo >= 0 && span_lo < o->npreds && span_hi >= 0 && span_hi < o->npreds;
+		const bool	has_date_zone = same_preds && o->zones != NULL &&
 			o->zones[span_lo] != NULL && !(o->zones[span_lo]->flags & SIFT_ZONE_NONE) &&
-			(o->exceptions == NULL || !o->exceptions[span_lo]))
+			(o->exceptions == NULL || !o->exceptions[span_lo]);
+		bool		date_preds_zall = same_preds && o->decided != NULL &&
+			o->decided[span_lo] && o->decided[span_hi];
+		bool		skip_month = unaligned_date_span;
+		bool		prefer_month = false;
+		bool		try_combine = unaligned_date_span;
+
+		if (!date_preds_zall && has_date_zone && o->zones[span_lo]->nnull == 0)
 		{
 			const int64 gmin = o->zones[span_lo]->min;
 			const int64 gmax = o->zones[span_lo]->max;
+			int32		win_lo = span_split.interior_lo;
+			int32		win_hi = span_split.interior_hi;
 
+			for (int i = 0; i < span_split.nboundary; i++)
+			{
+				if (span_split.boundary[i].lo < win_lo)
+					win_lo = span_split.boundary[i].lo;
+				if (span_split.boundary[i].hi > win_hi)
+					win_hi = span_split.boundary[i].hi;
+			}
+			date_preds_zall = gmin >= win_lo && gmax <= win_hi;
+		}
+
+		if (date_preds_zall)
+		{
 			skip_month = false;
+			prefer_month = true;
+			try_combine = false;
+		}
+		else if (has_date_zone)
+		{
+			const int64 gmin = o->zones[span_lo]->min;
+			const int64 gmax = o->zones[span_lo]->max;
+			const bool	ov_interior = gmax >= span_split.interior_lo && gmin <= span_split.interior_hi;
+			bool		ov_boundary = false;
+
 			for (int i = 0; i < span_split.nboundary; i++)
 			{
 				if (gmax >= span_split.boundary[i].lo && gmin <= span_split.boundary[i].hi)
 				{
-					skip_month = true;
+					ov_boundary = true;
 					break;
 				}
 			}
+			skip_month = ov_boundary;
+			prefer_month = ov_interior && !ov_boundary;
+			try_combine = ov_interior && ov_boundary;
 		}
 
-		if (map_try_combine_month_day(m, o, try_fn, miss_reason, miss_fixable))
+		if (try_combine && map_try_combine_month_day(m, o, try_fn, miss_reason, miss_fixable))
 			return true;
 		const uint64 prev_mask = m->stored_rejected_mask | m->part_rejected_mask;
 		const bool	fast_tried = m->bound && m->pb.usable && m->pb.stored != NULL &&
 			!m->pb.stored->rejected &&
 			!(skip_month && stored_is_month_for_leaf(m, m->pb.stored, span_leaf)) &&
+			!(prefer_month && !stored_is_month_for_leaf(m, m->pb.stored, span_leaf)) &&
 			sift_agg_map_stored_plan_preds_ok(m, o, m->pb.stored);
 		SiftPreaggStored *const fast_stored = fast_tried ? m->pb.stored : NULL;
 		const int	fast_idx = fast_tried ? m->pb.stored_idx : -1;
-		int			idx = 0;
 
 		if (fast_tried)
 		{
@@ -438,37 +495,45 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 				return true;
 		}
 		SIFT_LINEAR_WALK(stored_w, list_length(m->stored));
-		foreach_ptr(SiftPreaggStored, stored, m->stored)
+		for (int pass = prefer_month ? 0 : 1; pass < 2; pass++)
 		{
-			const SiftDerivedRecord *rec;
-			MapStoredPartCache *ce;
-			bool		incompat = false;
-			const int	cur_idx = idx++;
-			const bool	skip = stored->rejected || (cur_idx < 64 && ((prev_mask >> cur_idx) & 1)) ||
-				(skip_month && stored_is_month_for_leaf(m, stored, span_leaf)) ||
-				(fast_tried && stored == fast_stored);
+			int			idx = 0;
 
-			SIFT_WALK_STEP(stored_w);
-			if (skip || !sift_agg_map_stored_plan_preds_ok(m, o, stored))
-				continue;
-			if (sift_agg_map_budget_dominated(m, stored))
-			{ *miss_reason = "cube_cost_exceeds_raw"; *miss_fixable = false; continue; }
-			rec = sift_preagg_stored_elem_record(stored, o);
-			if (rec == NULL)
-				continue;
-			ce = sift_agg_map_part_cache_at(m, stored, cur_idx);
-			if (sift_agg_map_budget_rec_rejects(m, ce, o, rec) ||
-				sift_agg_map_preopen_budget_rejects(m, o, stored, ce, rec))
-			{ *miss_reason = "cube_cost_exceeds_raw"; *miss_fixable = false; continue; }
-			if (bind_payload_cb(m, o, stored, cur_idx, rec, &incompat))
+			foreach_ptr(SiftPreaggStored, stored, m->stored)
 			{
-				if (try_fn(m, o, miss_reason, miss_fixable)) return true;
-				continue;
-			}
-			if (incompat)
-			{
-				stored->rejected = true;
-				if (cur_idx < 64) m->stored_rejected_mask |= UINT64CONST(1) << cur_idx;
+				const SiftDerivedRecord *rec;
+				MapStoredPartCache *ce;
+				bool		incompat = false;
+				const int	cur_idx = idx++;
+				const bool	is_month = (prefer_month || skip_month) && stored_is_month_for_leaf(m, stored, span_leaf);
+				const bool	skip = stored->rejected || (cur_idx < 64 && ((prev_mask >> cur_idx) & 1)) ||
+					(skip_month && is_month) ||
+					(fast_tried && stored == fast_stored);
+
+				if (prefer_month && ((pass == 0) != is_month))
+					continue;
+				SIFT_WALK_STEP(stored_w);
+				if (skip || !sift_agg_map_stored_plan_preds_ok(m, o, stored))
+					continue;
+				if (sift_agg_map_budget_dominated(m, stored))
+				{ *miss_reason = "cube_cost_exceeds_raw"; *miss_fixable = false; continue; }
+				rec = sift_preagg_stored_elem_record(stored, o);
+				if (rec == NULL)
+					continue;
+				ce = sift_agg_map_part_cache_at(m, stored, cur_idx);
+				if (sift_agg_map_budget_rec_rejects(m, ce, o, rec) ||
+					sift_agg_map_preopen_budget_rejects(m, o, stored, ce, rec))
+				{ *miss_reason = "cube_cost_exceeds_raw"; *miss_fixable = false; continue; }
+				if (bind_payload_cb(m, o, stored, cur_idx, rec, &incompat))
+				{
+					if (try_fn(m, o, miss_reason, miss_fixable)) return true;
+					continue;
+				}
+				if (incompat)
+				{
+					stored->rejected = true;
+					if (cur_idx < 64) m->stored_rejected_mask |= UINT64CONST(1) << cur_idx;
+				}
 			}
 		}
 	}

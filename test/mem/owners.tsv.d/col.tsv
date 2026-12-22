@@ -1173,11 +1173,14 @@ col/f2/agg/map_preagg_contract.c	loop*3	plan_cube_cal_aligned plan_cube_covers_m
 col/f2/agg/map_preagg_contract.c	loop*7	sift_agg_map_cube_req_dims_ok
 col/f2/agg/map_preagg_cover.c	allocate	map_lazy_open_stored
 col/f2/agg/map_preagg_cover.c	allocate loop	map_fold_raw_span
+col/f2/agg/map_preagg_cover.c	allocate loop*5	map_try_combine_month_day
 col/f2/agg/map_preagg_cover.c	allocate*12 loop*6	sift_agg_map_preagg_begin
 col/f2/agg/map_preagg_cover.c	callback	skip_other_granule
 col/f2/agg/map_preagg_cover.c	loop	bind_payload_cb sift_agg_map_bind_granule sift_agg_map_preagg_end
 col/f2/agg/map_preagg_cover.c	loop*5	map_try_combine_month_day
 col/f2/agg/map_preagg_dim.c	allocate loop	map_dim_sort_in_vals
+col/f2/agg/map_preagg_cover.c	loop	bind_payload_cb sift_agg_map_preagg_end
+col/f2/agg/map_preagg_cover.c	loop*3	sift_agg_map_bind_granule
 col/f2/agg/map_preagg_dim.c	allocate loop*10	init_jexpr
 col/f2/agg/map_preagg_dim.c	allocate*2	sift_agg_map_dim_part_init
 col/f2/agg/map_preagg_dim.c	allocate*2 loop	init_dim_vecs
