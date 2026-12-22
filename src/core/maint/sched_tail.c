@@ -48,3 +48,88 @@ sift_maint_tail_cursor_set(Oid rel, const SiftTailCursor *cursor)
 		*slot = running ? (SiftMaintTailSlot) {.db = MyDatabaseId,.rel = rel,.cursor = *cursor} : (SiftMaintTailSlot) {0};
 	sift_maint_end(m);
 }
+
+#define SIFT_MAINT_CLEAN_LOCAL_SLOTS 32
+static SiftMaintCleanStamp local_clean[SIFT_MAINT_CLEAN_LOCAL_SLOTS];
+static uint32 local_clean_next;
+
+static SiftMaintCleanStamp *
+clean_slot(SiftMaintCleanStamp *arr, int n, Oid db, Oid spc, Oid relnum)
+{
+	for (int i = 0; i < n; i++)
+		if (arr[i].relnum == relnum && arr[i].db == db && arr[i].spc == spc)
+			return &arr[i];
+	return NULL;
+}
+
+bool
+sift_maint_clean_get(Oid db, Oid spc, Oid relnum, SiftMaintCleanStamp *out)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintCleanStamp *slot;
+	bool		found = false;
+
+	if (!OidIsValid(relnum))
+		return false;
+	if (m == NULL)
+	{
+		if ((slot = clean_slot(local_clean, SIFT_MAINT_CLEAN_LOCAL_SLOTS, db, spc, relnum)) != NULL)
+		{
+			*out = *slot;
+			return true;
+		}
+		return false;
+	}
+	sift_maint_begin(m);
+	if ((slot = clean_slot(m->clean, SIFT_MAINT_CLEAN_SLOTS, db, spc, relnum)) != NULL)
+	{
+		*out = *slot;
+		found = true;
+	}
+	sift_maint_end(m);
+	return found;
+}
+
+void
+sift_maint_clean_set(const SiftMaintCleanStamp *stamp)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintCleanStamp *slot;
+
+	if (!OidIsValid(stamp->relnum))
+		return;
+	if (m == NULL)
+	{
+		if ((slot = clean_slot(local_clean, SIFT_MAINT_CLEAN_LOCAL_SLOTS, stamp->db, stamp->spc, stamp->relnum)) == NULL &&
+			(slot = clean_slot(local_clean, SIFT_MAINT_CLEAN_LOCAL_SLOTS, InvalidOid, InvalidOid, InvalidOid)) == NULL)
+			slot = &local_clean[local_clean_next++ % SIFT_MAINT_CLEAN_LOCAL_SLOTS];
+		*slot = *stamp;
+		return;
+	}
+	sift_maint_begin(m);
+	if ((slot = clean_slot(m->clean, SIFT_MAINT_CLEAN_SLOTS, stamp->db, stamp->spc, stamp->relnum)) == NULL &&
+		(slot = clean_slot(m->clean, SIFT_MAINT_CLEAN_SLOTS, InvalidOid, InvalidOid, InvalidOid)) == NULL)
+		slot = &m->clean[SIFT_RING_SLOT(m->clean_next, SIFT_MAINT_CLEAN_SLOTS)];
+	*slot = *stamp;
+	sift_maint_end(m);
+}
+
+void
+sift_maint_clean_invalidate(Oid db, Oid spc, Oid relnum)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintCleanStamp *slot;
+
+	if (!OidIsValid(relnum))
+		return;
+	if (m == NULL)
+	{
+		if ((slot = clean_slot(local_clean, SIFT_MAINT_CLEAN_LOCAL_SLOTS, db, spc, relnum)) != NULL)
+			*slot = (SiftMaintCleanStamp) {0};
+		return;
+	}
+	sift_maint_begin(m);
+	if ((slot = clean_slot(m->clean, SIFT_MAINT_CLEAN_SLOTS, db, spc, relnum)) != NULL)
+		*slot = (SiftMaintCleanStamp) {0};
+	sift_maint_end(m);
+}

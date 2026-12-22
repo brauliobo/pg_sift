@@ -517,6 +517,119 @@ owed_tail(Relation rel, const void *arg pg_attribute_unused(), int message_level
 	(void) sift_fsm_tail_shrink(rel, false);
 }
 
+static uint64
+fsm_reusable_from_stats(const SiftFsmStats *fs)
+{
+	uint64		reusable = 0;
+
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		reusable += fs->class_blocks[k];
+	return reusable;
+}
+
+/*
+ * O(1) clean-index fast path: when a previous foreground pass verified that at the current manifest version every part is already sealed with no DVs, no partition has a PartTail /
+ * L0 slab / pending-delete chain, and no FSM quarantine, orphan sweep, tail truncation, tier/TTL policy, or hot-cut movement is due, skip the four full-manifest / all-parts passes.
+ */
+static bool
+clean_maint_fast_path(Relation rel, SiftF2VacuumMode mode, bool changed, SiftCompactCut cut, SiftColMetaPageData *meta_out)
+{
+	SiftMaintCleanStamp clean;
+	SiftColMetaPageData meta;
+	SiftTierPolicy tier;
+	SiftTtlPolicy ttl;
+	SiftFsmStats fs;
+
+	if (mode == SIFT_F2_VACUUM_MERGE_ALL || changed || !rel->rd_index->indisvalid)
+		return false;
+	if (!sift_maint_clean_get(rel->rd_locator.dbOid, rel->rd_locator.spcOid, rel->rd_locator.relNumber, &clean))
+		return false;
+	meta = sift_col_meta_read(rel);
+	if (meta.manifest_version != clean.manifest_version ||
+		meta.next_gen != clean.next_gen ||
+		meta.scope_dir_gen != clean.scope_dir_gen ||
+		meta.tier_dir_gen != clean.tier_dir_gen ||
+		meta.state_flags != clean.state_flags ||
+		meta.npartitions != clean.npartitions ||
+		meta.high_water != clean.high_water ||
+		meta.total_dead != 0 ||
+		meta.jrnl_blk != InvalidBlockNumber ||
+		meta.failures_consec != 0 ||
+		(clean.has_hot_parts && cut.at != clean.hot_cut))
+		return false;
+	if (RelationGetNumberOfBlocks(rel) > meta.high_water ||
+		sift_fsm_sweep_due(rel) ||
+		sift_tier_policy_of(rel, &tier) ||
+		sift_ttl_policy_of(rel, &ttl))
+		return false;
+	fs = sift_fsm_stats_fast(rel);
+	if (fs.quarantine_blocks != 0 || fs.struct_pending_blocks != 0 ||
+		fs.meta_free != clean.meta_free ||
+		fsm_reusable_from_stats(&fs) != clean.reusable_blocks)
+		return false;
+	if (sift_col_track_on(rel))
+	{
+		SiftColMetaPageData after_track;
+
+		(void) sift_f2_track_seal_step(rel, false, !AmAutoVacuumWorkerProcess(), 0);
+		after_track = sift_col_meta_read(rel);
+		if (memcmp(&after_track, &meta, sizeof(meta)) != 0)
+			return false;
+	}
+	*meta_out = meta;
+	return true;
+}
+
+static void
+clean_maint_record(Relation rel, const SiftColMetaPageData *meta, const SiftManifestRead *mr, uint64 settled_version, SiftCompactCut cut)
+{
+	SiftTierPolicy tier;
+	SiftTtlPolicy ttl;
+	SiftFsmStats fs;
+	bool		has_hot_parts = false;
+
+	if (settled_version == 0 ||
+		meta->manifest_version != settled_version ||
+		mr->version != settled_version ||
+		meta->total_dead != 0 ||
+		meta->jrnl_blk != InvalidBlockNumber ||
+		meta->failures_consec != 0 ||
+		RelationGetNumberOfBlocks(rel) > meta->high_water ||
+		sift_fsm_sweep_due(rel) ||
+		sift_tier_policy_of(rel, &tier) ||
+		sift_ttl_policy_of(rel, &ttl))
+		return;
+	for (int i = 0; i < mr->n; i++)
+	{
+		const SiftPartitionEntry *e = &mr->entries[i];
+
+		if (e->l0_slab_blk != InvalidBlockNumber || e->pend_del_blk != InvalidBlockNumber ||
+			e->l0_count != 0 || e->total_dead != 0)
+			return;
+		if (e->flags & (SIFT_PARTENTRY_HOT_ACTIVE | SIFT_PARTENTRY_HAS_HOT_PART))
+			has_hot_parts = true;
+	}
+	fs = sift_fsm_stats_fast(rel);
+	if (fs.quarantine_blocks != 0 || fs.struct_pending_blocks != 0)
+		return;
+	sift_maint_clean_set(&(SiftMaintCleanStamp) {
+		.db = rel->rd_locator.dbOid,
+		.spc = rel->rd_locator.spcOid,
+		.relnum = rel->rd_locator.relNumber,
+		.high_water = meta->high_water,
+		.manifest_version = meta->manifest_version,
+		.next_gen = meta->next_gen,
+		.scope_dir_gen = meta->scope_dir_gen,
+		.tier_dir_gen = meta->tier_dir_gen,
+		.reusable_blocks = fsm_reusable_from_stats(&fs),
+		.hot_cut = cut.at,
+		.state_flags = meta->state_flags,
+		.npartitions = meta->npartitions,
+		.meta_free = fs.meta_free,
+		.has_hot_parts = has_hot_parts,
+	});
+}
+
 IndexBulkDeleteResult *
 sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode, SiftMaintStep *step_out)
 {
@@ -572,6 +685,29 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 			vac_hold = sift_maint_rel_vacuum_begin(RelationGetRelid(rel), capture_cutoff);
 		sift_f2_trace_begin(&tr, rel, SIFT_JOB_VACUUM, info->message_level == INFO);
 		sift_errctx_push(&ctx, RelationGetRelid(rel));
+		sift_horizon_vacuum_read_begin(rel);
+		vac_read = true;
+		sift_stage_flush(rel);
+		if (clean_maint_fast_path(rel, mode, changed, cut, &meta))
+		{
+			sift_horizon_vacuum_read_end(rel);
+			vac_read = false;
+			sift_f2_vac_clear_asked_rel(RelationGetRelid(rel));
+			stats->num_pages = RelationGetNumberOfBlocks(rel);
+			stats->num_index_tuples = meta.total_rows - meta.total_dead;
+			sift_errctx_pop(&ctx);
+			sift_f2_say_vacuum(&tr, info->message_level, stats->tuples_removed, false);
+			sift_f2_trace_end(&tr);
+			vac_done = true;
+			sift_f2_pace_pay();
+		}
+		else
+		{
+		uint64		settled_version = 0;
+		bool		reloc_lock_skipped = false;
+
+		sift_horizon_vacuum_read_end(rel);
+		vac_read = false;
 		const uint64 reclaimed_before = sift_fsm_reclaim(rel);
 		const bool	quarantine_released = !full && reclaimed_before >= SIFT_FSM_PIN_MIN_BLOCKS;
 
@@ -600,12 +736,12 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 
 			sift_horizon_vacuum_read_begin(rel);
 			vac_read = true;
-			mr = sift_manifest_read_range(rel, NULL, NULL);
 			sift_f2_trace_phase(&tr, "seal");
-			sift_f2_vac_seal_parts(rel, horizon, NULL);
+			sift_f2_vac_seal_parts(rel, horizon, NULL, &settled_version);
 			if (rel->rd_index->indisvalid && sift_col_track_on(rel))
 				(void) sift_f2_track_seal_step(rel, false, !AmAutoVacuumWorkerProcess(), 0);
 			sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon, false);
+			mr = sift_manifest_read_range(rel, NULL, NULL);
 			here = full || !hand_off(rel, &f->spec, &mr, horizon, cut, backpressure);
 			sift_horizon_vacuum_read_end(rel);
 			vac_read = false;
@@ -741,7 +877,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 			if (!append_work)
 			{
 				(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, mode != SIFT_F2_VACUUM_MERGE_ALL && scopes_refreshed > 0, false,
-												mode == SIFT_F2_VACUUM_MAINTAIN && !quarantine_released && cd_written == 0 ? pass_gen_floor : 0, NULL);
+												mode == SIFT_F2_VACUUM_MAINTAIN && !quarantine_released && cd_written == 0 ? pass_gen_floor : 0, &reloc_lock_skipped);
 				if (mode == SIFT_F2_VACUUM_MAINTAIN && !sift_maint_step_spent(sift_f2_step_budget()) &&
 					!sift_fsm_quarantine_backpressure(rel) && sift_f2_tail_rehome_settled(rel) &&
 					sift_fsm_reusable_blocks(rel) >= 2 * SIFT_FSM_SLAB_FIRST &&
@@ -770,13 +906,18 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 		}
 		if (here && within)
 			sift_f2_vac_clear_asked_rel(RelationGetRelid(rel));
-		pfree(mr.entries);
 		(void) sift_col_open_meta(rel, &meta);
 		if (rel->rd_index->indisvalid && (changed || memcmp(&meta, &meta_before, sizeof(meta)) != 0))
 		{
 			sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
 			(void) sift_col_open_meta(rel, &meta);
 		}
+		if (!AmAutoVacuumWorkerProcess() && rel->rd_index->indisvalid &&
+			here && sweep_completed && run_step == SIFT_MSTEP_DONE &&
+			!vac_owed && !shrink.lock_skipped && !shrink.standby_skipped && !reloc_lock_skipped &&
+			!sift_xid_unassignable() && !IsInParallelMode() && !sift_maint_standby_blocks_tail())
+			clean_maint_record(rel, &meta, &mr, settled_version, cut);
+		pfree(mr.entries);
 		stats->num_pages = RelationGetNumberOfBlocks(rel);
 		stats->num_index_tuples = meta.total_rows - meta.total_dead;
 		sift_errctx_pop(&ctx);
@@ -784,6 +925,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 		sift_f2_trace_end(&tr);
 		vac_done = sweep_completed;
 		sift_f2_pace_pay();
+		}
 	}
 	PG_FINALLY();
 	{

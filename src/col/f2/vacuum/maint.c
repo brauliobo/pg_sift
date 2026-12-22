@@ -582,7 +582,7 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 		{
 			SiftPartitionEntry fresh;
 
-			sift_f2_vac_seal_parts(rel, horizon, &target);
+			sift_f2_vac_seal_parts(rel, horizon, &target, NULL);
 			if (!backpressure && sift_manifest_find_entry(rel, target.part_id, target.key_lo, &fresh))
 				merge_due = sift_compact_merge_due(rel, &fresh);
 			sift_f2s_bridge_prune(rel);

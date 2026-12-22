@@ -53,6 +53,9 @@ extern void sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCu
 /* The tail cursor of a relation of this database, shared by the backends that step its maintenance; a cursor with no key and no cycle frees the slot */
 extern SiftTailCursor sift_maint_tail_cursor(Oid rel);
 extern void sift_maint_tail_cursor_set(Oid rel, const SiftTailCursor *cursor);
+extern bool sift_maint_clean_get(Oid db, Oid spc, Oid relnum, SiftMaintCleanStamp *out);
+extern void sift_maint_clean_set(const SiftMaintCleanStamp *stamp);
+extern void sift_maint_clean_invalidate(Oid db, Oid spc, Oid relnum);
 extern void sift_maint_rescan_db(void);
 extern pg_atomic_uint64 *sift_pacer_wal_bucket(SiftMaintShmem *m);
 extern pg_atomic_uint64 *sift_pacer_rel_wal_bucket(SiftMaintShmem *m, Oid rel);

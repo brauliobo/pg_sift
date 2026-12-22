@@ -83,6 +83,7 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_DBSTATE_HASH		(2 * SIFT_MAINT_DBSTATE)
 #define SIFT_MAINT_REL_HOLDS		64
 #define SIFT_MAINT_TAIL_CURSORS		64
+#define SIFT_MAINT_CLEAN_SLOTS		256
 #define SIFT_MAINT_DERIVED_INCR_BYTES	(4 * 1024 * 1024)
 #define SIFT_MAINT_COMPACT_L2_REL_CAP	8
 #define SIFT_MAINT_NO_POS			UINT16_MAX
@@ -262,6 +263,24 @@ typedef struct SiftTailCursor
 	uint16		stalls;			/* the cycles in a row that left the high-water mark where it was */
 	bool		progress;		/* a window of the cycle moved something */
 } SiftTailCursor;
+
+typedef struct SiftMaintCleanStamp
+{
+	Oid			db;
+	Oid			spc;
+	Oid			relnum;
+	BlockNumber high_water;
+	uint64		manifest_version;
+	uint64		next_gen;
+	uint64		scope_dir_gen;
+	uint64		tier_dir_gen;
+	uint64		reusable_blocks;
+	int64		hot_cut;
+	uint32		state_flags;
+	uint32		npartitions;
+	uint32		meta_free;
+	bool		has_hot_parts;
+} SiftMaintCleanStamp;
 
 typedef struct SiftMaintTailSlot
 {
@@ -597,6 +616,8 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	int16		dbstate_hash[SIFT_MAINT_DBSTATE_HASH];
 	SiftMaintTailSlot tail[SIFT_MAINT_TAIL_CURSORS];
 	SiftRing	tail_next;		/* the slot of tail[] a relation that finds none full takes */
+	SiftMaintCleanStamp clean[SIFT_MAINT_CLEAN_SLOTS];
+	SiftRing	clean_next;
 	SiftMaintRelHold rel_holds[SIFT_MAINT_REL_HOLDS];
 	uint32		rel_holds_active;
 	uint8		rel_holds_pad[PG_CACHE_LINE_SIZE - sizeof(uint32)];

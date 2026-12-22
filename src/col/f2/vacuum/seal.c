@@ -17,7 +17,7 @@
  * committed are noted in sealable, which the caller frees
  */
 static bool
-has_unsealed(Relation rel, const SiftPartitionEntry *e, SiftXidHorizonCache *hc, SiftVacSealable **sealable, int *nsealable)
+has_unsealed(Relation rel, const SiftPartitionEntry *e, SiftXidHorizonCache *hc, SiftVacSealable **sealable, int *nsealable, bool *all_settled)
 {
 	int			np;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
@@ -29,12 +29,22 @@ has_unsealed(Relation rel, const SiftPartitionEntry *e, SiftXidHorizonCache *hc,
 	{
 		SiftPartDesc d = parts[p];
 
+		if (d.dv_blk != InvalidBlockNumber)
+			*all_settled = false;
 		if (sift_part_try_seal(rel, (uint32) e->part_id, &d, hc))
-			(*sealable)[(*nsealable)++] = (SiftVacSealable) {.part_gen = d.part_gen,.header_blk = d.header_blk};
-		else if (!dv_due && d.dv_blk != InvalidBlockNumber && !(d.flags & SIFT_PART_FLAG_DV_SETTLED))
 		{
-			(void) sift_dv_refresh_desc(rel, &d);
-			dv_due = sift_dv_settle_due(&d, hc->horizon);
+			*all_settled = false;
+			(*sealable)[(*nsealable)++] = (SiftVacSealable) {.part_gen = d.part_gen,.header_blk = d.header_blk};
+		}
+		else
+		{
+			if (!(d.flags & SIFT_PART_FLAG_ALL_VISIBLE))
+				*all_settled = false;
+			if (!dv_due && d.dv_blk != InvalidBlockNumber && !(d.flags & SIFT_PART_FLAG_DV_SETTLED))
+			{
+				(void) sift_dv_refresh_desc(rel, &d);
+				dv_due = sift_dv_settle_due(&d, hc->horizon);
+			}
 		}
 	}
 	pfree(parts);
@@ -132,26 +142,31 @@ sift_f2_vac_settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand,
 	sift_part_lock_release(rel, cand->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 }
 
-static void
+static bool
 seal_partition(Relation rel, const SiftPartitionEntry *entry, SiftXidHorizonCache *hc)
 {
 	SiftVacSealable *sealable;
 	int			nsealable;
+	bool		all_settled = true;
 
 	sift_vacuum_delay_point();
-	if (has_unsealed(rel, entry, hc, &sealable, &nsealable))
+	if (has_unsealed(rel, entry, hc, &sealable, &nsealable, &all_settled))
 		sift_f2_vac_settle_or_seal_parts(rel, entry, true, NULL, 0, true, hc->horizon, NULL, sealable, nsealable);
 	pfree(sealable);
 	sift_f2_pace_pay();
+	return all_settled;
 }
 
 /*
  * Seals the parts of target (NULL: of every partition) whose inserters or deleters have all settled past horizon; the manifest and the parts are read under the read guard of a
- * VACUUM, so no compaction frees the extents of the parts read
+ * VACUUM, so no compaction frees the extents of the parts read. When settled_version is non-NULL and target is NULL, stores the manifest version if every part in every partition was
+ * already ALL_VISIBLE with no deletion vector and the manifest version did not change during the pass (0 otherwise).
  */
 void
-sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, const SiftPartitionEntry *target)
+sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, const SiftPartitionEntry *target, uint64 *settled_version)
 {
+	if (settled_version != NULL)
+		*settled_version = 0;
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
@@ -162,13 +177,28 @@ sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, const SiftPartit
 		if (target == NULL)
 		{
 			SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+			bool		all_settled = true;
 
-			for (int i = 0; i < mr.n && !sift_maint_step_spent(sift_f2_step_budget()); i++)
-				seal_partition(rel, &mr.entries[i], &hc);
+			for (int i = 0; i < mr.n; i++)
+			{
+				if (sift_maint_step_spent(sift_f2_step_budget()))
+				{
+					all_settled = false;
+					break;
+				}
+				all_settled &= seal_partition(rel, &mr.entries[i], &hc);
+			}
+			if (all_settled && settled_version != NULL)
+			{
+				uint64		cur_ver = sift_col_meta_read(rel).manifest_version;
+
+				if (cur_ver == mr.version)
+					*settled_version = cur_ver;
+			}
 			pfree(mr.entries);
 		}
 		else if (!sift_maint_step_spent(sift_f2_step_budget()) && sift_manifest_find_entry(rel, target->part_id, target->key_lo, &fresh))
-			seal_partition(rel, &fresh, &hc);
+			(void) seal_partition(rel, &fresh, &hc);
 	}
 	PG_FINALLY();
 	{
