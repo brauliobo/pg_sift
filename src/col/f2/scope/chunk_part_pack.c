@@ -500,3 +500,96 @@ sift_scope_pack_route_subs(const SiftScopeSection *raw_obj, const SiftScopeSecEn
 	pfree(ents);
 	return out->len - base_off;
 }
+
+uint64
+sift_scope_pack_opt_dir(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
+						SiftScopeWrite *out, ScopeChunkReader *old_ctree, uint64 *new_blob_off)
+{
+	const uint32 nblk = (uint32) ((raw_len + SIFT_SCOPE_OPT_DIR_BLK - 1) / SIFT_SCOPE_OPT_DIR_BLK);
+	const uint32 marker = SIFT_SCOPE_OPT_VAR_BIT;
+	const uint64 old_blob_off = old_ctree != NULL ? old_ctree->opt_dir.blob_off : 0;
+	const uint64 old_blob_len = old_ctree != NULL ? old_ctree->opt_dir.blob_len : 0;
+	uint32		old_cnt = 0;
+	ScopeOptSubEntry *old_ents;
+	ScopeOptSubEntry *ents;
+	char	   *raw_buf;
+	char	   *comp_buf;
+	Size		comp_cap;
+	uint64		base_off;
+
+	*new_blob_off = out->len;
+	if (raw_len == 0)
+		return 0;
+	old_ents = sift_scope_opt_read_old_ents(old_ctree, old_blob_off, old_blob_len, &old_cnt);
+	ents = palloc0((Size) nblk * sizeof(*ents));
+	raw_buf = palloc(SIFT_SCOPE_OPT_DIR_BLK);
+	comp_cap = sift_colz_available(SIFT_CC_ALG_LZ4) ? sift_colz_bound(SIFT_CC_ALG_LZ4, SIFT_SCOPE_OPT_DIR_BLK) : SIFT_SCOPE_OPT_DIR_BLK;
+	comp_buf = palloc(Max(comp_cap, (Size) SIFT_SCOPE_OPT_DIR_BLK));
+	base_off = out->len;
+	sift_scope_write(out, &marker, sizeof(marker));
+	for (uint32 i = 0; i < nblk; i++)
+	{
+		const uint64 roff = (uint64) i * SIFT_SCOPE_OPT_DIR_BLK;
+		const uint32 rlen = (uint32) Min((uint64) SIFT_SCOPE_OPT_DIR_BLK, raw_len - roff);
+		uint32		crc;
+		bool		reused = false;
+
+		CHECK_FOR_INTERRUPTS();
+		sift_scope_chunk_raw_read(raw_obj, start + roff, rlen, raw_buf);
+		crc = sift_crc32c(raw_buf, rlen);
+		ents[i].raw_off = roff;
+		ents[i].raw_len = rlen;
+		ents[i].crc = crc;
+		ents[i].blob_off = out->len - base_off;
+		if (i < old_cnt && old_ents[i].raw_len == rlen && old_ents[i].crc == crc)
+		{
+			const uint32 clen = old_ents[i].comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
+
+			if (out->mark_reused != NULL && clen > 0 && old_ents[i].blob_off + clen <= old_blob_len &&
+				out->mark_reused(out->arg, old_blob_off + old_ents[i].blob_off, clen, SEC_SCOPE_COW_CHUNK))
+			{
+				ents[i].comp_len = old_ents[i].comp_len;
+				out->len += clen;
+				continue;
+			}
+			if (clen > 0 && old_ents[i].blob_off + clen <= old_blob_len)
+			{
+				if (clen > comp_cap)
+				{
+					comp_cap = clen;
+					comp_buf = repalloc(comp_buf, comp_cap);
+				}
+				sift_scope_ctree_packed_read(old_ctree, old_blob_off + old_ents[i].blob_off, clen, comp_buf);
+				sift_scope_write(out, comp_buf, clen);
+				ents[i].comp_len = old_ents[i].comp_len;
+				reused = true;
+			}
+		}
+		if (!reused)
+		{
+			Size		clen = sift_colz_available(SIFT_CC_ALG_LZ4)
+				? sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw_buf, rlen, comp_buf, comp_cap) : 0;
+
+			if (clen > 0 && clen < rlen)
+			{
+				sift_scope_write(out, comp_buf, (uint64) clen);
+				ents[i].comp_len = (uint32) clen;
+			}
+			else
+			{
+				sift_scope_write(out, raw_buf, rlen);
+				ents[i].comp_len = rlen | SIFT_SCOPE_OPT_RAW_BIT;
+			}
+		}
+		if (out->mark != NULL && out->len > base_off + ents[i].blob_off)
+			out->mark(out->arg, base_off + ents[i].blob_off,
+					  out->len - (base_off + ents[i].blob_off), SEC_SCOPE_COW_CHUNK);
+	}
+	sift_scope_write(out, ents, (uint64) nblk * sizeof(*ents));
+	sift_scope_write(out, &nblk, sizeof(nblk));
+	pfree(raw_buf);
+	pfree(comp_buf);
+	if (old_ents != NULL) pfree(old_ents);
+	pfree(ents);
+	return out->len - base_off;
+}

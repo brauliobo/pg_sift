@@ -20,6 +20,7 @@
 #include "col/f2/scope/budget.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
+#include "col/f2/scope/delta_journal.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/tail_int.h"
 #include "core/catalog.h"
@@ -874,9 +875,36 @@ sift_scope_am_release_superseded(Relation index, const SiftPartDesc *old_root, c
 	MemoryContext old_cx = MemoryContextSwitchTo(cx);
 	SiftPart   *old_p = sift_part_open(index, old_root->header_blk, old_root->part_gen, 0);
 	SiftPart   *new_p = sift_part_open(index, new_root->header_blk, new_root->part_gen, 0);
+	ScopeDeltaJournalHdr old_dj,
+				new_dj;
+	const bool	old_is_dj = sift_scope_dj_read_hdr(index, old_p, &old_dj);
+	const bool	new_is_dj = sift_scope_dj_read_hdr(index, new_p, &new_dj);
+
+	if (new_is_dj && !old_is_dj && new_dj.base_header_blk == old_root->header_blk)
+	{
+		MemoryContextSwitchTo(old_cx);
+		MemoryContextDelete(cx);
+		return;
+	}
 	int			nb = 0;
 	SiftExtent *base = sift_part_blocks(old_p, &nb);
 	SiftExtVec	vec = {.ext = base, .n = nb, .cap = nb};
+
+	if (old_is_dj)
+	{
+		if (new_is_dj && new_dj.base_header_blk == old_dj.base_header_blk)
+		{
+			if (vec.n > 0)
+				sift_fsm_release(index, vec.ext, vec.n, InvalidFullTransactionId);
+			MemoryContextSwitchTo(old_cx);
+			MemoryContextDelete(cx);
+			return;
+		}
+		append_part_blocks(index, old_dj.base_header_blk, old_dj.base_part_gen, &vec);
+		old_p = sift_part_open(index, old_dj.base_header_blk, old_dj.base_part_gen, 0);
+	}
+	if (new_is_dj)
+		new_p = sift_part_open(index, new_dj.base_header_blk, new_dj.base_part_gen, 0);
 	const SiftSecDirEntry *old_sec = sift_part_section(old_p, SEC_SCOPE_COW_DIR);
 	const SiftSecDirEntry *new_sec = sift_part_section(new_p, SEC_SCOPE_COW_DIR);
 

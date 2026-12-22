@@ -727,6 +727,75 @@ sift_scope_ctree_opt_blob_valid(const ScopeChunkReader *r, const ScopePackedRang
 	return sift_range_within(b->blob_off, b->blob_len, packed_len);
 }
 
+static uint64
+opt_dir_read(ScopeChunkReader *r, const ScopePackedRange *b, uint64 off, uint64 len, char *dst)
+{
+	const uint64 take = Min(len, b->raw_off + b->raw_len - off);
+	uint32		nblk = 0;
+	uint64		idx_off;
+	uint64		pos = off - b->raw_off;
+	uint64		rem = take;
+	char	   *out = dst;
+
+	if (b->blob_len < 2 * sizeof(uint32))
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt_dir blob.");
+	sift_scope_ctree_packed_read(r, b->blob_off + b->blob_len - sizeof(uint32), sizeof(uint32), &nblk);
+	if (nblk == 0 || (uint64) nblk * sizeof(ScopeOptSubEntry) + 2 * sizeof(uint32) > b->blob_len)
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope opt_dir block count.");
+	idx_off = b->blob_off + b->blob_len - sizeof(uint32) - (uint64) nblk * sizeof(ScopeOptSubEntry);
+	while (rem > 0)
+	{
+		const uint32 idx = (uint32) (pos / SIFT_SCOPE_OPT_DIR_BLK);
+		const uint32 in_off = (uint32) (pos % SIFT_SCOPE_OPT_DIR_BLK);
+		ScopeOptSubEntry e;
+		uint32		n;
+		ScopeHotSubKey key;
+		bool		reused;
+
+		if (idx >= nblk)
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope opt_dir block index out of range.");
+		sift_scope_ctree_packed_read(r, idx_off + (uint64) idx * sizeof(e), sizeof(e), &e);
+		if (e.raw_len == 0 || in_off >= e.raw_len || e.raw_len > SIFT_SCOPE_OPT_DIR_BLK)
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope opt_dir block entry.");
+		n = (uint32) Min(rem, (uint64) (e.raw_len - in_off));
+		key = sift_scope_sub_key(r, b->blob_off, b->blob_len, SIFT_SCOPE_STREAM_OPT_DIR, idx);
+		reused = scope_sub_is_reused(r, &key);
+		if (!reader_cached(r, &key, in_off, n, e.raw_len, out, reused))
+		{
+			const uint32 clen = e.comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
+			char		raw[SIFT_SCOPE_OPT_DIR_BLK];
+
+			if (e.blob_off + clen > b->blob_len)
+				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt_dir block payload.");
+			if ((e.comp_len & SIFT_SCOPE_OPT_RAW_BIT) != 0)
+			{
+				if (clen != e.raw_len)
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid raw scope opt_dir block length.");
+				sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, raw);
+			}
+			else
+			{
+				char	   *cbuf = palloc(Max(clen, 1U));
+
+				sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, cbuf);
+				sift_colz_require(SIFT_CC_ALG_LZ4, "scope opt_dir block");
+				if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, cbuf, clen, raw, e.raw_len))
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Damaged scope opt_dir block.");
+				pfree(cbuf);
+			}
+			if (sift_crc32c(raw, e.raw_len) != e.crc)
+				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope opt_dir block checksum mismatch.");
+			memcpy(out, raw + in_off, n);
+			if (!r->verify && !r->no_put)
+				(void) sift_scope_hot_sub_put(&key, r->relhash, raw, e.raw_len);
+		}
+		pos += n;
+		out += n;
+		rem -= n;
+	}
+	return take;
+}
+
 void
 sift_ctree_read(void *arg, uint64 off, uint64 len, void *out)
 {
@@ -746,6 +815,8 @@ sift_ctree_read(void *arg, uint64 off, uint64 len, void *out)
 			take = Min(len, r->rawlen - off);
 			reader_hot_hdr_read(r, local, take, dst);
 		}
+		else if (opt_blob_has(&r->opt_dir, off))
+			take = opt_dir_read(r, &r->opt_dir, off, len, dst);
 		else if (opt_blob_has(&r->lazy_groups, off))
 			take = opt_blob_read(r, SIFT_SCOPE_STREAM_LAZY_GROUPS, &r->lazy_groups, off, len, dst);
 		else if (opt_blob_has(&r->dset_stream, off))
@@ -753,7 +824,8 @@ sift_ctree_read(void *arg, uint64 off, uint64 len, void *out)
 		else if (off >= r->route_start)
 		{
 			const uint64 route_end = r->dset_stream.raw_len > 0 ? r->dset_stream.raw_off :
-				(r->lazy_groups.raw_len > 0 ? r->lazy_groups.raw_off : r->tail_start);
+				(r->lazy_groups.raw_len > 0 ? r->lazy_groups.raw_off :
+				 (r->opt_dir.raw_len > 0 ? r->opt_dir.raw_off : r->tail_start));
 
 			if (off >= route_end)
 			{
@@ -763,6 +835,8 @@ sift_ctree_read(void *arg, uint64 off, uint64 len, void *out)
 					next = Min(next, r->dset_stream.raw_off);
 				if (r->lazy_groups.raw_len > 0 && r->lazy_groups.raw_off > off)
 					next = Min(next, r->lazy_groups.raw_off);
+				if (r->opt_dir.raw_len > 0 && r->opt_dir.raw_off > off)
+					next = Min(next, r->opt_dir.raw_off);
 				take = Min(len, next - off);
 				memset(dst, 0, take);
 			}

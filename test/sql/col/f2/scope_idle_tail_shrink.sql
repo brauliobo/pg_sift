@@ -84,6 +84,10 @@ FROM generate_series(1, 3000) g;
 SELECT status FROM sift.maintain('sits_col');
 SELECT status FROM sift.maintain('sits_scope');
 
+CREATE TEMP TABLE sits_c1_pre AS
+SELECT size_bytes, free_bytes, reusable_bytes
+FROM sift.status('sits_scope');
+
 DELETE FROM sits_facts WHERE id <= 9000;
 VACUUM sits_facts;
 SELECT status FROM sift.maintain('sits_col');
@@ -91,10 +95,6 @@ SELECT status FROM sift.maintain('sits_scope');
 
 SELECT txid_current() > 0 AS xid1;
 SELECT txid_current() > 0 AS xid2;
-
-CREATE TEMP TABLE sits_c1_pre AS
-SELECT size_bytes, free_bytes, reusable_bytes
-FROM sift.status('sits_scope');
 
 SELECT i, status FROM generate_series(1, 4) i, sift.maintain('sits_scope');
 SELECT txid_current() > 0 AS xid3;

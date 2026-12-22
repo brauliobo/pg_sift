@@ -173,15 +173,15 @@ ORDER BY 1;
  f24_mix_23 | 2.4 | t           |          0
 (4 rows)
 
--- 3. Capability bit boundary: bits 25..36 accepted (28 & 36 reserved); unknown bit 60 and minor 5 rejected cleanly
+-- 3. Capability bit boundary: bits 25..36 accepted (28 & 36 reserved); unknown bit 60 and future minor 6 rejected cleanly
 SELECT sift._test_f2_upgrade_format('f24_col', 4, ((1::int8 << 37) - (1::int8 << 25))) AS caps_25_36_ok;
  caps_25_36_ok 
 ---------------
  2.4
 (1 row)
 
-SELECT sift._test_f2_upgrade_format('f24_col', 5, 0);
-ERROR:  sift: target format minor 5 exceeds supported 2.4
+SELECT sift._test_f2_upgrade_format('f24_col', 6, 0);
+ERROR:  sift: target format minor 6 exceeds supported 2.5
 SELECT sift._test_f2_upgrade_format('f24_col', 4, (1::int8 << 60));
 ERROR:  sift: unknown format capability bits 0x1000000000000000
 -- 4. Strict unknown-feature vs corruption classification (zero quarantine rows)

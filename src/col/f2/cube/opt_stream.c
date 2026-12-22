@@ -99,24 +99,26 @@ sift_opt_writers_set_budget(SiftOptWriters *w, SiftScopePoolBudget *budget)
 static bool opt_read_footer(const SiftScopeSection *sec, uint32 expect_magic, SiftScopeOptStreamFooter *ft);
 
 static bool
-writer_seed_one(SiftOptStreamWriter *w, const SiftScopeSection *sec)
+writer_seed_one(SiftOptStreamWriter *w, const SiftScopeSection *sec, const SiftScopeSection *opt_dir)
 {
 	SiftScopeOptStreamFooter ft;
+	const SiftScopeSection *dir_sec = (opt_dir != NULL && opt_dir->len > 0) ? opt_dir : sec;
 	uint64		last_off = 0;
 	uint32		last_cnt;
 	uint32		lens[SIFT_OPT_STREAM_RESTART];
 
 	if (sec->len == 0)
 		return true;
-	if (!opt_read_footer(sec, w->magic, &ft))
+	if (!(dir_sec == opt_dir ? sift_opt_dir_read_footer(opt_dir, w->magic, &ft) : opt_read_footer(sec, w->magic, &ft)))
 		return false;
 	last_cnt = ft.nframes - (ft.nrestarts - 1U) * SIFT_OPT_STREAM_RESTART;
-	sift_scope_bytes_read(sec, ft.restarts_off + (uint64) (ft.nrestarts - 1U) * sizeof(uint64), sizeof(last_off), &last_off);
-	sift_scope_bytes_read(sec, ft.lengths_off + (uint64) (ft.nrestarts - 1U) * SIFT_OPT_STREAM_RESTART * sizeof(uint32),
+	sift_scope_bytes_read(dir_sec, ft.restarts_off + (uint64) (ft.nrestarts - 1U) * sizeof(uint64), sizeof(last_off), &last_off);
+	sift_scope_bytes_read(dir_sec, ft.lengths_off + (uint64) (ft.nrestarts - 1U) * SIFT_OPT_STREAM_RESTART * sizeof(uint32),
 						  (uint64) last_cnt * sizeof(uint32), lens);
 	for (uint32 i = 0; i < last_cnt; i++)
 		last_off += lens[i];
 	w->base_sec = *sec;
+	w->base_dir_sec = *dir_sec;
 	w->base_nframes = ft.nframes;
 	w->base_nrestarts = ft.nrestarts;
 	w->base_pay_len = last_off;
@@ -132,7 +134,8 @@ sift_opt_writers_seed(SiftOptWriters *w, const SiftScopeMeta *old)
 {
 	if (w == NULL || old == NULL)
 		return;
-	if (writer_seed_one(&w->dset, &old->dset_streams) && writer_seed_one(&w->group, &old->lazy_groups))
+	if (writer_seed_one(&w->dset, &old->dset_streams, &old->opt_dir) &&
+		writer_seed_one(&w->group, &old->lazy_groups, &old->opt_dir))
 		w->base_src = old;
 }
 
@@ -187,12 +190,12 @@ sift_opt_stream_emit(SiftOptStreamWriter *w, SiftScopeWrite *out,
 	ft.nrestarts = w->nrestarts;
 	ft.restarts_off = out->len - s;
 	if (w->base_nrestarts > 0)
-		sift_scope_stream_range(out, &w->base_sec, w->base_restarts_off, (uint64) w->base_nrestarts * sizeof(uint64));
+		sift_scope_stream_range(out, &w->base_dir_sec, w->base_restarts_off, (uint64) w->base_nrestarts * sizeof(uint64));
 	if (w->active)
 		sift_scpool_stream_and_close(out, &w->restarts);
 	ft.lengths_off = out->len - s;
 	if (w->base_nframes > 0)
-		sift_scope_stream_range(out, &w->base_sec, w->base_lengths_off, (uint64) w->base_nframes * sizeof(uint32));
+		sift_scope_stream_range(out, &w->base_dir_sec, w->base_lengths_off, (uint64) w->base_nframes * sizeof(uint32));
 	if (w->active)
 		sift_scpool_stream_and_close(out, &w->lengths);
 	sift_scope_write(out, &ft, sizeof(ft));
@@ -920,8 +923,9 @@ sift_opt_rebind_cube(StringInfo out, const SiftScopeMeta *src, const SiftScopeSe
 		{
 			char	   *fbuf = NULL;
 			uint32		flen = 0;
-			bool		ok = sift_opt_stream_read_frame(src, SIFT_OPT_STREAM_MAGIC_DSET,
-														(uint32) dord, true, false, &fbuf, &flen);
+			bool		ok = src->opt_dir.len > 0
+				? sift_opt_stream_read_frame_v2(&src->dset_streams, &src->opt_dir, SIFT_OPT_STREAM_MAGIC_DSET, (uint32) dord, true, false, &fbuf, &flen)
+				: sift_opt_stream_read_frame(src, SIFT_OPT_STREAM_MAGIC_DSET, (uint32) dord, true, false, &fbuf, &flen);
 
 			SIFT_INVARIANT(ok, "scope opt rebind: missing dset frame %llu", (unsigned long long) dord);
 			wire_put_var(out, sift_opt_stream_append(&dst_opt->dset, fbuf, flen));
@@ -931,8 +935,9 @@ sift_opt_rebind_cube(StringInfo out, const SiftScopeMeta *src, const SiftScopeSe
 		{
 			char	   *fbuf = NULL;
 			uint32		flen = 0;
-			bool		ok = sift_opt_stream_read_frame(src, SIFT_OPT_STREAM_MAGIC_GROUP,
-														(uint32) gord, false, false, &fbuf, &flen);
+			bool		ok = src->opt_dir.len > 0
+				? sift_opt_stream_read_frame_v2(&src->lazy_groups, &src->opt_dir, SIFT_OPT_STREAM_MAGIC_GROUP, (uint32) gord, false, false, &fbuf, &flen)
+				: sift_opt_stream_read_frame(src, SIFT_OPT_STREAM_MAGIC_GROUP, (uint32) gord, false, false, &fbuf, &flen);
 
 			SIFT_INVARIANT(ok, "scope opt rebind: missing group frame %llu", (unsigned long long) gord);
 			wire_put_var(out, sift_opt_stream_append(&dst_opt->group, fbuf, flen));

@@ -814,8 +814,13 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 
 	if (opt != NULL)
 	{
-		sift_opt_stream_emit(&opt->dset, out, dir, nsec, SEC_SCOPE_DSET_STREAMS);
-		sift_opt_stream_emit(&opt->group, out, dir, nsec, SEC_SCOPE_LAZY_GROUPS);
+		if (opt->v2)
+			sift_opt_writers_emit_v2(opt, out, dir, nsec);
+		else
+		{
+			sift_opt_stream_emit(&opt->dset, out, dir, nsec, SEC_SCOPE_DSET_STREAMS);
+			sift_opt_stream_emit(&opt->group, out, dir, nsec, SEC_SCOPE_LAZY_GROUPS);
+		}
 	}
 
 	sift_scope_write_pad(out);

@@ -672,8 +672,9 @@ read_ext_kind(const SiftScopeMeta *m, uint32 magic, uint32 ord, bool is_dset,
 		uint32		flen = 0;
 		bool		ok;
 
-		if (m == NULL ||
-			!sift_opt_stream_read_frame(m, magic, ord, is_dset, true, &fbuf, &flen))
+		if (m == NULL || !(m->opt_dir.len > 0
+			? sift_opt_stream_read_frame_v2(is_dset ? &m->dset_streams : &m->lazy_groups, &m->opt_dir, magic, ord, is_dset, true, &fbuf, &flen)
+			: sift_opt_stream_read_frame(m, magic, ord, is_dset, true, &fbuf, &flen)))
 			return false;
 		ok = is_dset
 			? sift_opt_get_dset_frame(fbuf, flen, a, (uint8) pmask, (uint8) wmask)

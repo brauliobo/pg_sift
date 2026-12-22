@@ -652,7 +652,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 
 	em.l0 = output != NULL && output->len != 0 ? (SiftScopeSection) {.len = output->len} : sift_scpool_section(&b->l0pool);
 	em.l0_entries_sec = sift_scpool_section(&b->entries_pool);
-	em.l0_entries_untimed = !has_time; em.legacy_f2 = b->spec.legacy_f2; em.no_opt_streams = b->spec.no_opt_streams;
+	em.l0_entries_untimed = !has_time; em.legacy_f2 = b->spec.legacy_f2; em.opt_stream_v2 = b->spec.opt_stream_v2; em.no_opt_streams = b->spec.no_opt_streams;
 	em.ndims_meta = b->spec.shape.ndims; em.nrollups_meta = b->spec.shape.nrollups;
 	em.l0_nentries = em.l0_entries_sec.len / sift_scope_l0_entry_bytes(em.l0_entries_untimed);
 #ifdef SIFT_TESTING

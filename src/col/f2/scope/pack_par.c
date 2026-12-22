@@ -785,11 +785,11 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 }
 
 static uint32
-opt_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap, uint64 off, uint64 end)
+opt_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap, uint64 off, uint64 end, uint32 max_sub)
 {
 	while (off < end)
 	{
-		const uint32 step = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES * 16, end - off);
+		const uint32 step = (uint32) Min((uint64) max_sub, end - off);
 
 		if (*cnt == *cap)
 		{
@@ -822,12 +822,12 @@ opt_try_cow_reuse(SiftScopeWrite *out, uint64 base_off, ScopeOptSubEntry *ent,
 
 uint64
 sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
-						 uint32 expect_magic, int level, SiftScopeWrite *out,
+						 const ScopePackedRange *opt_dir, uint32 expect_magic, int level, SiftScopeWrite *out,
 						 ScopeChunkReader *old_ctree, uint64 old_blob_off, uint64 old_blob_len,
 						 uint64 old_raw_off, uint64 old_raw_len,
 						 uint64 *new_blob_off, ScopeSubIndexPatch *patch)
 {
-	SiftScopeOptStreamFooter ft;
+	SiftScopeOptStreamFooter ft = {0};
 	uint64	   *restarts;
 	ScopeOptSubEntry *ents = NULL,
 			   *old_ents = NULL;
@@ -840,29 +840,56 @@ sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 r
 			   *comp_buf = NULL;
 	Size		raw_cap = 0,
 				comp_cap = 0;
+	const bool	is_v2 = opt_dir != NULL && opt_dir->raw_len >= sizeof(SiftScopeOptDirHdr);
+	const uint32 max_sub = is_v2 ? SIFT_SCOPE_CHUNK_BYTES : SIFT_SCOPE_CHUNK_BYTES * 16;
+	uint64		pay_end;
+	uint64		restarts_abs;
 
 	*patch = (ScopeSubIndexPatch) {0};
 	*new_blob_off = out->len;
 	if (raw_len == 0)
 		return 0;
-	if (raw_len < sizeof(ft))
-		return sift_scope_pack_or_reuse_subs(raw_obj, start, raw_len, NULL, 0, level, out,
-											 old_ctree, old_blob_off, old_blob_len, old_raw_off, old_raw_len,
-											 new_blob_off, patch);
-	par_raw_read(raw_obj, start + raw_len - sizeof(ft), sizeof(ft), &ft);
-	if (ft.magic != expect_magic || ft.version != SIFT_OPT_STREAM_VER || ft.nrestarts == 0 ||
-		ft.restarts_off > raw_len - sizeof(ft) || (uint64) ft.nrestarts * sizeof(uint64) > raw_len - sizeof(ft) - ft.restarts_off)
-		return sift_scope_pack_or_reuse_subs(raw_obj, start, raw_len, NULL, 0, level, out,
-											 old_ctree, old_blob_off, old_blob_len, old_raw_off, old_raw_len,
-											 new_blob_off, patch);
+	if (is_v2)
+	{
+		SiftScopeOptDirHdr dh;
+
+		par_raw_read(raw_obj, opt_dir->raw_off, sizeof(dh), &dh);
+		if (dh.magic != SIFT_OPT_DIR_MAGIC || dh.version != SIFT_OPT_STREAM_VER_V2 || dh.flags != 0)
+			return sift_scope_pack_or_reuse_subs(raw_obj, start, raw_len, NULL, 0, level, out,
+												 old_ctree, old_blob_off, old_blob_len, old_raw_off, old_raw_len,
+												 new_blob_off, patch);
+		ft = expect_magic == SIFT_OPT_STREAM_MAGIC_DSET ? dh.dset : dh.group;
+		if (ft.magic != expect_magic || ft.version != SIFT_OPT_STREAM_VER_V2 || ft.nrestarts == 0 ||
+			ft.restarts_off > opt_dir->raw_len || (uint64) ft.nrestarts * sizeof(uint64) > opt_dir->raw_len - ft.restarts_off)
+			return sift_scope_pack_or_reuse_subs(raw_obj, start, raw_len, NULL, 0, level, out,
+												 old_ctree, old_blob_off, old_blob_len, old_raw_off, old_raw_len,
+												 new_blob_off, patch);
+		pay_end = raw_len;
+		restarts_abs = opt_dir->raw_off + ft.restarts_off;
+	}
+	else
+	{
+		if (raw_len < sizeof(ft))
+			return sift_scope_pack_or_reuse_subs(raw_obj, start, raw_len, NULL, 0, level, out,
+												 old_ctree, old_blob_off, old_blob_len, old_raw_off, old_raw_len,
+												 new_blob_off, patch);
+		par_raw_read(raw_obj, start + raw_len - sizeof(ft), sizeof(ft), &ft);
+		if (ft.magic != expect_magic || ft.version != SIFT_OPT_STREAM_VER || ft.nrestarts == 0 ||
+			ft.restarts_off > raw_len - sizeof(ft) || (uint64) ft.nrestarts * sizeof(uint64) > raw_len - sizeof(ft) - ft.restarts_off)
+			return sift_scope_pack_or_reuse_subs(raw_obj, start, raw_len, NULL, 0, level, out,
+												 old_ctree, old_blob_off, old_blob_len, old_raw_off, old_raw_len,
+												 new_blob_off, patch);
+		pay_end = ft.restarts_off;
+		restarts_abs = start + ft.restarts_off;
+	}
 	restarts = palloc((Size) ft.nrestarts * sizeof(uint64));
-	par_raw_read(raw_obj, start + ft.restarts_off, (uint64) ft.nrestarts * sizeof(uint64), restarts);
+	par_raw_read(raw_obj, restarts_abs, (uint64) ft.nrestarts * sizeof(uint64), restarts);
 	for (uint32 b = 0; b < ft.nrestarts; b++)
 	{
 		const uint64 lo = restarts[b];
-		const uint64 hi = b + 1 < ft.nrestarts ? restarts[b + 1] : ft.restarts_off;
+		const uint64 hi = b + 1 < ft.nrestarts ? restarts[b + 1] : pay_end;
 
-		if (lo > hi || hi > ft.restarts_off || (b == 0 && lo != 0))
+		if (lo > hi || hi > pay_end || (b == 0 && lo != 0))
 		{
 			pfree(restarts);
 			if (ents != NULL)
@@ -871,10 +898,11 @@ sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 r
 												 old_ctree, old_blob_off, old_blob_len, old_raw_off, old_raw_len,
 												 new_blob_off, patch);
 		}
-		opt_blocks_add(&ents, &cnt, &cap, lo, hi);
+		opt_blocks_add(&ents, &cnt, &cap, lo, hi, max_sub);
 	}
 	pfree(restarts);
-	opt_blocks_add(&ents, &cnt, &cap, ft.restarts_off, raw_len);
+	if (!is_v2)
+		opt_blocks_add(&ents, &cnt, &cap, ft.restarts_off, raw_len, max_sub);
 
 	old_ents = sift_scope_opt_read_old_ents(old_ctree, old_blob_off, old_blob_len, &old_cnt);
 

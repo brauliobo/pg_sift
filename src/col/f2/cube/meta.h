@@ -664,6 +664,9 @@ typedef struct SiftScopeBuildSpec
 	bool		store_l0;		/* retain whole and single-key slices even without base preaggregates */
 	bool		row_filter;		/* rows.excluded carries the scope predicate */
 	bool		legacy_f2;		/* Format 2.0/2.1: omit Format 2.3 part-local L2 and opt streams */
+	bool		opt_stream_v2;	/* Format 2.5: emit separated SEC_SCOPE_OPT_DIR (OptStream v2) */
+	bool		delta_journal_ok;	/* Format 2.5: allow O(delta) SEC_SCOPE_DELTA_JOURNAL emission */
+	StringInfo	delta_out;		/* optional output buffer for O(delta) SEC_SCOPE_DELTA_JOURNAL */
 	bool		no_opt_streams;	/* intermediate worker shard: keep cubes LZ4-compressed inline */
 	uint8		ntopk_rings;	/* 0 or 1: the ring of the time leaf; up to SIFT_SCOPE_TOPK_RINGS_CAP with the extra order leaves */
 	int16		extra_leaf[SIFT_SCOPE_TOPK_RINGS_CAP - 1];	/* the order leaf of ring 1..ntopk_rings - 1 */
@@ -781,8 +784,15 @@ struct SiftScopeMeta
 	ScopeRootV3 root_v3;
 	SiftScopeSection dset_streams, lazy_groups;	/* len is zero on legacy objects (0x041E, 0x0421) */
 	SiftOptStreamCache opt_cache[2];	/* 0: dset_streams, 1: lazy_groups */
+	SiftScopeSection opt_dir;	/* Format 2.5 separated opt-stream directory (0x0424); len is zero on v1 objects */
 	SiftScopeSection absorbed;	/* the deleted rows the cubes no longer count (0x0423, col/f2/cube/absorbed.h); len is zero when none */
 	SiftScopeSection list_cube;	/* Format 2.5 per-scope unnest/enum cube (0x0425, col/f2/cube/list_cube.h); len is zero when absent */
+	struct SiftScopeMeta *delta_overlay;	/* Format 2.5 persistent delta journal overlay (0x0426), NULL when none */
+	char	   *delta_buf;		/* owned raw buffer backing delta_overlay */
+	uint64		delta_base_gen;	/* base SCT2 part_gen when opened from SEC_SCOPE_DELTA_JOURNAL */
+	uint32		delta_base_blk;	/* base SCT2 header_blk when opened from SEC_SCOPE_DELTA_JOURNAL */
+	uint32		delta_base_nbytes;	/* base SCT2 nbytes for compaction threshold */
+	uint64		delta_journal_bytes;	/* current delta journal byte size */
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeRollupDef rollup_def[SIFT_SCOPE_ROLLUPS_CAP];
 	uint16		ndims_meta;

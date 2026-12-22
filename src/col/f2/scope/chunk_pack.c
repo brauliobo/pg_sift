@@ -584,8 +584,8 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	uint32		npatches = 0;
 	ScopeColdInput cold = {.raw = raw_obj};
 	const SiftScopeSection masked = {.len = raw_obj->len,.read = read_cold,.arg = &cold};
-	uint64		monthmap_meta = 0, dset_meta_off = 0, lazy_meta_off = 0, opt_start = 0;
-	ScopePackedRange dset_rng = {0}, lazy_rng = {0};
+	uint64		monthmap_meta = 0, dset_meta_off = 0, lazy_meta_off = 0, opt_dir_meta_off = 0, opt_start = 0;
+	ScopePackedRange dset_rng = {0}, lazy_rng = {0}, opt_dir_rng = {0};
 	bool		complete = false;
 
 	sift_phase_visit(sift_resource_id(scope_cube_pack, ctree_pack_impl_visits, count));
@@ -667,8 +667,14 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 			dset_rng = (ScopePackedRange) {.raw_off = dir[i].off, .raw_len = dir[i].len};
 		if (dir[i].tag == SEC_SCOPE_LAZY_GROUPS)
 			lazy_rng = (ScopePackedRange) {.raw_off = dir[i].off, .raw_len = dir[i].len};
+		if (dir[i].tag == SEC_SCOPE_OPT_DIR)
+			opt_dir_rng = (ScopePackedRange) {.raw_off = dir[i].off, .raw_len = dir[i].len};
 	}
-	opt_start = dset_rng.raw_len > 0 ? dset_rng.raw_off : (lazy_rng.raw_len > 0 ? lazy_rng.raw_off : tail_start);
+	if (opt_dir_rng.raw_len > 0)
+		cth.version = SIFT_SCOPE_CTREE_VER_V6;
+	opt_start = dset_rng.raw_len > 0 ? dset_rng.raw_off :
+		(lazy_rng.raw_len > 0 ? lazy_rng.raw_off :
+		 (opt_dir_rng.raw_len > 0 ? opt_dir_rng.raw_off : tail_start));
 	if (!have_route || (pair_data != 0 && route_start < pair_data)) route_start = opt_start;
 	if (!have_em) em_start = route_start;
 	if (!have_dict) dict_start = em_start;
@@ -776,6 +782,11 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	sift_scope_write(out, &dset_rng, sizeof(dset_rng));
 	lazy_meta_off = out->len;
 	sift_scope_write(out, &lazy_rng, sizeof(lazy_rng));
+	if (cth.version >= SIFT_SCOPE_CTREE_VER_V6)
+	{
+		opt_dir_meta_off = out->len;
+		sift_scope_write(out, &opt_dir_rng, sizeof(opt_dir_rng));
+	}
 
 	if (hot_hdr_raw_len >= MaxAllocSize || out->len > UINT32_MAX)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -808,7 +819,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 
 		if (nchunks == 1 && cold_data_len > 0 && hot_data_len > 0 &&
 			cold_data_len + hot_data_len <= SIFT_SCOPE_COMPACT_BYTES &&
-			em_raw_len == 0 && route_raw_len <= SIFT_SCOPE_CHUNK_BYTES && dset_rng.raw_len <= SIFT_SCOPE_CHUNK_BYTES && lazy_rng.raw_len <= SIFT_SCOPE_CHUNK_BYTES && dict_raw_len <= SIFT_SCOPE_CHUNK_BYTES)
+			em_raw_len == 0 && route_raw_len <= SIFT_SCOPE_CHUNK_BYTES && dset_rng.raw_len <= SIFT_SCOPE_CHUNK_BYTES && lazy_rng.raw_len <= SIFT_SCOPE_CHUNK_BYTES && opt_dir_rng.raw_len == 0 && dict_raw_len <= SIFT_SCOPE_CHUNK_BYTES)
 		{
 			StringInfoData compact;
 			uint32		whole_crc = 0;
@@ -868,11 +879,14 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				  &cth.reserved[0], &cth.reserved[1], patches, &npatches))
 		goto cleanup;
 	if (dset_rng.raw_len > 0 && !pack_stopped(out))
-		dset_rng.blob_len = sift_scope_pack_opt_subs(raw_obj, dset_rng.raw_off, dset_rng.raw_len, SIFT_OPT_STREAM_MAGIC_DSET, out->mark != NULL && !small_stream(dset_rng.raw_len) ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(dset_rng.raw_len), out, old_ctree, old_ctree != NULL ? old_ctree->dset_stream.blob_off : 0, old_ctree != NULL ? old_ctree->dset_stream.blob_len : 0, old_ctree != NULL ? old_ctree->dset_stream.raw_off : 0, old_ctree != NULL ? old_ctree->dset_stream.raw_len : 0, &dset_rng.blob_off, &patches[npatches]);
+		dset_rng.blob_len = sift_scope_pack_opt_subs(raw_obj, dset_rng.raw_off, dset_rng.raw_len, &opt_dir_rng, SIFT_OPT_STREAM_MAGIC_DSET, out->mark != NULL && !small_stream(dset_rng.raw_len) ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(dset_rng.raw_len), out, old_ctree, old_ctree != NULL ? old_ctree->dset_stream.blob_off : 0, old_ctree != NULL ? old_ctree->dset_stream.blob_len : 0, old_ctree != NULL ? old_ctree->dset_stream.raw_off : 0, old_ctree != NULL ? old_ctree->dset_stream.raw_len : 0, &dset_rng.blob_off, &patches[npatches]);
 	if (dset_rng.raw_len > 0 && patches[npatches].index != NULL) npatches++;
 	if (lazy_rng.raw_len > 0 && !pack_stopped(out))
-		lazy_rng.blob_len = sift_scope_pack_opt_subs(raw_obj, lazy_rng.raw_off, lazy_rng.raw_len, SIFT_OPT_STREAM_MAGIC_GROUP, out->mark != NULL && !small_stream(lazy_rng.raw_len) ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(lazy_rng.raw_len), out, old_ctree, old_ctree != NULL ? old_ctree->lazy_groups.blob_off : 0, old_ctree != NULL ? old_ctree->lazy_groups.blob_len : 0, old_ctree != NULL ? old_ctree->lazy_groups.raw_off : 0, old_ctree != NULL ? old_ctree->lazy_groups.raw_len : 0, &lazy_rng.blob_off, &patches[npatches]);
+		lazy_rng.blob_len = sift_scope_pack_opt_subs(raw_obj, lazy_rng.raw_off, lazy_rng.raw_len, &opt_dir_rng, SIFT_OPT_STREAM_MAGIC_GROUP, out->mark != NULL && !small_stream(lazy_rng.raw_len) ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(lazy_rng.raw_len), out, old_ctree, old_ctree != NULL ? old_ctree->lazy_groups.blob_off : 0, old_ctree != NULL ? old_ctree->lazy_groups.blob_len : 0, old_ctree != NULL ? old_ctree->lazy_groups.raw_off : 0, old_ctree != NULL ? old_ctree->lazy_groups.raw_len : 0, &lazy_rng.blob_off, &patches[npatches]);
 	if (lazy_rng.raw_len > 0 && patches[npatches].index != NULL) npatches++;
+	if (opt_dir_rng.raw_len > 0 && !pack_stopped(out))
+		opt_dir_rng.blob_len = sift_scope_pack_opt_dir(raw_obj, opt_dir_rng.raw_off, opt_dir_rng.raw_len,
+													   out, old_ctree, &opt_dir_rng.blob_off);
 	if (em_raw_len > 0 && out->mark != NULL)
 	{
 		em_off = out->len;
@@ -921,6 +935,8 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		out->write_at(out->arg, dict_meta_off + sizeof(dict_off), &dict_len, sizeof(dict_len));
 		out->write_at(out->arg, dset_meta_off, &dset_rng, sizeof(dset_rng));
 		out->write_at(out->arg, lazy_meta_off, &lazy_rng, sizeof(lazy_rng));
+		if (cth.version >= SIFT_SCOPE_CTREE_VER_V6)
+			out->write_at(out->arg, opt_dir_meta_off, &opt_dir_rng, sizeof(opt_dir_rng));
 		for (uint32 p = 0; p < npatches; p++)
 			out->write_at(out->arg, patches[p].idx_off, patches[p].index, (uint64) patches[p].nsub * sizeof(ScopeSubChunk));
 	}
@@ -936,6 +952,8 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		memcpy(si->data + dict_meta_off + sizeof(dict_off), &dict_len, sizeof(dict_len));
 		memcpy(si->data + dset_meta_off, &dset_rng, sizeof(dset_rng));
 		memcpy(si->data + lazy_meta_off, &lazy_rng, sizeof(lazy_rng));
+		if (cth.version >= SIFT_SCOPE_CTREE_VER_V6)
+			memcpy(si->data + opt_dir_meta_off, &opt_dir_rng, sizeof(opt_dir_rng));
 		for (uint32 p = 0; p < npatches; p++)
 			memcpy(si->data + patches[p].idx_off, patches[p].index, (Size) patches[p].nsub * sizeof(ScopeSubChunk));
 	}

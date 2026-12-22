@@ -42,6 +42,7 @@ typedef struct SiftOptStreamWriter
 	SiftScopePool restarts;
 	SiftScopePool lengths;
 	SiftScopeSection base_sec;
+	SiftScopeSection base_dir_sec;
 	uint32		base_nframes;
 	uint32		base_nrestarts;
 	uint64		base_pay_len;
@@ -54,6 +55,7 @@ typedef struct SiftOptWriters
 	SiftOptStreamWriter dset;
 	SiftOptStreamWriter group;
 	const SiftScopeMeta *base_src;
+	bool		v2;
 } SiftOptWriters;
 
 extern void sift_opt_writers_init(SiftOptWriters *w, MemoryContext mcxt, uint64 limit, SiftScopePoolBudget *budget);
@@ -63,10 +65,19 @@ extern void sift_opt_writers_close(SiftOptWriters *w, bool unwind);
 extern uint32 sift_opt_stream_append(SiftOptStreamWriter *w, const void *data, uint32 len);
 extern void sift_opt_stream_emit(SiftOptStreamWriter *w, SiftScopeWrite *out,
 								 SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag);
+extern void sift_opt_writers_emit_v2(SiftOptWriters *w, SiftScopeWrite *out,
+									 SiftScopeSecEntry *dir, uint32 *nsec);
+extern bool sift_opt_dir_read_footer(const SiftScopeSection *opt_dir, uint32 expect_magic,
+									 SiftScopeOptStreamFooter *ft);
 
 extern bool sift_opt_stream_read_frame(const SiftScopeMeta *m, uint32 expect_magic, uint32 ordinal,
 									   bool is_dset, bool count_stats, char **buf_out, uint32 *len_out);
+extern bool sift_opt_stream_read_frame_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir,
+										  uint32 expect_magic, uint32 ordinal, bool is_dset, bool count_stats,
+										  char **buf_out, uint32 *len_out);
 extern bool sift_opt_stream_verify(const SiftScopeSection *sec, uint32 expect_magic);
+extern bool sift_opt_stream_verify_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir,
+									  uint32 expect_magic);
 
 extern uint8 sift_opt_dset_present_mask(const SiftScopeCubeAcc *a);
 extern uint16 sift_opt_group_present_mask(const SiftScopeCubeAcc *a);

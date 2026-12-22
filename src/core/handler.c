@@ -165,6 +165,7 @@ static const struct config_enum_entry format_version_options[] = {
 	{"2.2", SIFT_F2_FMT_2_2, false},
 	{"2.3", SIFT_F2_FMT_2_3, false},
 	{"2.4", SIFT_F2_FMT_2_4, false},
+	{"2.5", SIFT_F2_FMT_2_5, false},
 	{NULL, 0, false}
 };
 

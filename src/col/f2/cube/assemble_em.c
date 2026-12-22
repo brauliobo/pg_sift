@@ -763,6 +763,7 @@ sift_refresh_try_patch(SiftRefreshJob *job, const SiftScopeMeta *old, const Sift
 	if (use_opt)
 	{
 		sift_opt_writers_init(&opt_wr, CurrentMemoryContext, pool_inline, NULL);
+		opt_wr.v2 = em->opt_stream_v2;
 		if (old->dset_streams.len > 0 || old->lazy_groups.len > 0)
 			sift_opt_writers_seed(&opt_wr, old);
 	}

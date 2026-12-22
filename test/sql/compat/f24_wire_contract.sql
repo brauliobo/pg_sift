@@ -124,9 +124,9 @@ FROM unnest(ARRAY['f24_mix_20', 'f24_mix_21', 'f24_mix_22', 'f24_mix_23']::regcl
 	LATERAL sift.index_format(r) f
 ORDER BY 1;
 
--- 3. Capability bit boundary: bits 25..36 accepted (28 & 36 reserved); unknown bit 60 and minor 5 rejected cleanly
+-- 3. Capability bit boundary: bits 25..36 accepted (28 & 36 reserved); unknown bit 60 and future minor 6 rejected cleanly
 SELECT sift._test_f2_upgrade_format('f24_col', 4, ((1::int8 << 37) - (1::int8 << 25))) AS caps_25_36_ok;
-SELECT sift._test_f2_upgrade_format('f24_col', 5, 0);
+SELECT sift._test_f2_upgrade_format('f24_col', 6, 0);
 SELECT sift._test_f2_upgrade_format('f24_col', 4, (1::int8 << 60));
 
 -- 4. Strict unknown-feature vs corruption classification (zero quarantine rows)

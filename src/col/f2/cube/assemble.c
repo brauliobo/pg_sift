@@ -248,6 +248,112 @@ ranked_ref(void *arg, SiftScopeGranRef ref)
 	return ref;
 }
 
+static bool
+sift_refresh_try_delta_journal(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftScopeMeta *fresh,
+							   SiftEmit *em, bool renumber, bool track_pcontrib, bool wide, uint64 pool_inline)
+{
+	const SiftScopeMeta *ov = old->delta_overlay;
+	const uint32 ov_nkeys = ov != NULL ? ov->hdr.nkeys : 0;
+	const uint32 max_keys = (uint32) (((uint64) old->hdr.nkeys * 15U) / 100U);
+	SiftEmit	delta_em;
+	SiftEmitStream *dst;
+	MemoryContext key_cx;
+	uint32		ovi = 0,
+				ip = 0,
+				fresh_ik = 0,
+				out_keys = 0;
+
+	if (!track_pcontrib || !job->spec.delta_journal_ok || job->spec.delta_out == NULL ||
+		job->spec.legacy_f2 || renumber || job->nretired_gens != 0 ||
+		old->hdr.nkeys < 32 || job->nplans == 0 || ov_nkeys + job->nplans > max_keys ||
+		old->excl.len != 0 || fresh->excl.len != 0 ||
+		(old->hdr.flags & (SIFT_SMETA_L1_OFF64 | SIFT_SMETA_OFF64)) != 0)
+		return false;
+	if (old->delta_base_nbytes > 0 &&
+		old->delta_journal_bytes * 100 >= (uint64) old->delta_base_nbytes * 15)
+		return false;
+	for (uint32 i = 0; i < job->nplans; i++)
+	{
+		if (job->plans[i].old == NULL || job->plans[i].old_ord >= old->hdr.nkeys ||
+			(i > 0 && job->plans[i].old_ord <= job->plans[i - 1].old_ord))
+			return false;
+		if (ov != NULL && sift_scope_l2_find(ov, job->plans[i].key, NULL) != NULL)
+			return false;
+	}
+
+	resetStringInfo(job->spec.delta_out);
+	delta_em = *em;
+	delta_em.l0 = (SiftScopeSection) {0};
+	delta_em.l0_entries = NULL;
+	delta_em.l0_entries_sec = (SiftScopeSection) {0};
+	delta_em.l0_nentries = 0;
+	delta_em.pairs = NULL;
+	delta_em.pair_ckpt_v2 = (SiftScopeSection) {0};
+	delta_em.route = NULL;
+	delta_em.route_len = 0;
+	delta_em.route_merge = false;
+	delta_em.route_nunion = 0;
+	delta_em.member_postings = (SiftScopeSection) {0};
+	delta_em.entity_month = (SiftScopeSection) {0};
+	delta_em.part_contrib = (SiftScopeSection) {0};
+	delta_em.no_opt_streams = true;
+	delta_em.opt_stream_v2 = false;
+	delta_em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS | SIFT_SMETA_NATIVE_V3);
+	if (delta_em.part_owners == NULL)
+		delta_em.hdr.flags &= ~SIFT_SMETA_PART_ALIGNED;
+
+	dst = sift_emit_stream_begin(job->spec.delta_out, NULL, &delta_em, pool_inline, CurrentMemoryContext);
+	key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope delta journal key");
+	while (ovi < ov_nkeys || ip < job->nplans)
+	{
+		SiftScopeL2Root ovbuf = {0};
+		const SiftScopeL2Root *ovr = ovi < ov_nkeys ? sift_scope_root_at(ov, ovi, &ovbuf) : NULL;
+		const SiftKeyPlan *pl = ip < job->nplans ? &job->plans[ip] : NULL;
+		MemoryContext prev_cx = MemoryContextSwitchTo(key_cx);
+
+		CHECK_FOR_INTERRUPTS();
+		if (pl == NULL || (ovr != NULL && ovr->scope_key < pl->key))
+		{
+			sift_join_rec_copy_stream(dst, ov, ovi, ovr, NULL, NULL);
+			out_keys++;
+			ovi++;
+		}
+		else
+		{
+			const SiftScopeL2Root *f = NULL;
+			SiftScopeL2Root fbuf = {0};
+			SiftKeyPlan kp = *pl;
+
+			while (fresh_ik < fresh->hdr.nkeys)
+			{
+				const SiftScopeL2Root *cand = sift_scope_root_at(fresh, fresh_ik, &fbuf);
+
+				if (cand->scope_key >= pl->key)
+				{
+					if (cand->scope_key == pl->key)
+						f = cand;
+					break;
+				}
+				fresh_ik++;
+			}
+			ip++;
+			sift_refresh_kept_load(job, &kp);
+			if (sift_refresh_join_key_stream(dst, job, fresh, &kp, pl->old_ord, f, wide, NULL, NULL))
+				out_keys++;
+		}
+		MemoryContextSwitchTo(prev_cx);
+		MemoryContextReset(key_cx);
+	}
+	MemoryContextDelete(key_cx);
+	sift_emit_stream_finish(dst, &delta_em);
+	if (out_keys == 0 || job->spec.delta_out->len == 0)
+	{
+		resetStringInfo(job->spec.delta_out);
+		return false;
+	}
+	return true;
+}
+
 void
 sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
 {
@@ -484,6 +590,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	}
 
 	em.legacy_f2 = job->spec.legacy_f2;
+	em.opt_stream_v2 = job->spec.opt_stream_v2;
 	const bool	track_pcontrib = job->part_ids != NULL &&
 		(old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 &&
 		sift_shape_needs_pcontrib(job->spec.shape) &&
@@ -491,7 +598,8 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 
 	if (old->topk_packed && !sift_scope_meta_ensure_topk((SiftScopeMeta *) old))
 		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: malformed topk section"));
-	if (sift_refresh_try_patch(job, old, &fresh, &em, renumber, track_pcontrib, wide, pool_inline))
+	if (sift_refresh_try_patch(job, old, &fresh, &em, renumber, track_pcontrib, wide, pool_inline) ||
+		sift_refresh_try_delta_journal(job, old, &fresh, &em, renumber, track_pcontrib, wide, pool_inline))
 	{
 		sift_scpool_close(&pool);
 		sift_scpool_close(&entries_pool);
@@ -551,7 +659,15 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		CHECK_FOR_INTERRUPTS();
 		if (pl == NULL || (o != NULL && o->scope_key < pl->key))
 		{
-			sift_join_rec_copy_stream(st, old, ik, o, ref_fn, &sr);
+			SiftScopeL2Root ovbuf = {0};
+			uint32		ov_ord = UINT32_MAX;
+			const SiftScopeL2Root *ovr = old->delta_overlay != NULL
+				? sift_scope_l2_find_ord(old->delta_overlay, o->scope_key, &ovbuf, &ov_ord) : NULL;
+
+			if (ovr != NULL)
+				sift_join_rec_copy_stream(st, old->delta_overlay, ov_ord, ovr, ref_fn, &sr);
+			else
+				sift_join_rec_copy_stream(st, old, ik, o, ref_fn, &sr);
 			if (track_pcontrib)
 				sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, ik, NULL, 0, &old_pcur, true);
 			out_ord++;

@@ -42,6 +42,7 @@
 
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/budget.h"
+#include "col/f2/scope/delta_journal.h"
 #include "col/f2/scope/impact.h"
 #include "col/f2/scope/lineage.h"
 #include "col/f2/scope/build_int.h"
@@ -275,7 +276,13 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		const char *defer_reason = NULL;
 		bool	   *chunk_dirty;
 		const uint32 nkeys = pm->nkeys;
+		StringInfoData delta_buf;
 
+		initStringInfo(&delta_buf);
+		spec.delta_journal_ok = storage->build != NULL && spec.opt_stream_v2 &&
+			!ranged && !diff->partial && changed->n == 0 && diff->nretired == 0 &&
+			old->excl.len == 0 && old->hdr.nkeys > 0;
+		spec.delta_out = spec.delta_journal_ok ? &delta_buf : NULL;
 		if (rb_in != NULL) sift_f2s_refresh_budget_bind(rbudget, &spec);
 		else sift_f2s_refresh_budget_init(rbudget, CurrentMemoryContext, spec.mem_budget, &spec);
 		sift_f2s_refresh_budget_attach(rbudget, &out);
@@ -315,17 +322,46 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 			sift_f2_scope_last_build.internal_rebuild_reason = NULL;
 #endif
 			note_fallback_reason(fallback_reason_out, dreason);
+			pfree(delta_buf.data);
 			sift_f2s_obj_close(&out);
 			if (chunk_dirty != NULL) pfree(chunk_dirty);
 			return false;
 		}
 		if (sift_maint_step_lock_waiter())
 		{
+			pfree(delta_buf.data);
 			sift_f2s_obj_close(&out);
 			*ref = (SiftManifestScopeRef) {0};
 		}
+		else if (delta_buf.len > 0 &&
+				 sift_scope_dj_write(storage, cfg.ord, old, delta_buf.data, (uint32) delta_buf.len,
+									 0, gen, nkeys, ref, summary, started))
+		{
+			pfree(delta_buf.data);
+			sift_f2s_obj_close(&out);
+			if (ref->flags & SIFT_SCOPEREF_ACTIVE)
+			{
+				if (storage->build != NULL && !ranged && !diff->partial)
+				{
+					storage->build->ledger.header.total_linked_rows = spec.nrows;
+					storage->build->ledger.links_base_rows = true;
+					storage->build->ledger.scope_absorbed = spec.absorbed != NULL &&
+						(spec.absorbed->nentries > 0 || FullTransactionIdIsValid(spec.absorbed->seen));
+				}
+				sift_f2s_range_resume_clear(owner, cfg.ord);
+			}
+		}
 		else
 		{
+			const bool	dj_fallback = delta_buf.len > 0;
+
+			pfree(delta_buf.data);
+			if (dj_fallback)
+			{
+				sift_f2s_obj_close(&out);
+				if (chunk_dirty != NULL) pfree(chunk_dirty);
+				return false;
+			}
 			*ref = sift_f2s_write_object(storage, cfg.ord, &out, gen, nkeys, spec.flags,
 										 (ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
 			if (ref->flags & SIFT_SCOPEREF_ACTIVE)

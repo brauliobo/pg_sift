@@ -184,20 +184,30 @@ sift_scope_meta_trim(const SiftScopeMeta *m)
 void
 sift_scope_meta_close(SiftScopeMeta *m)
 {
+	if (m->delta_overlay != NULL)
+	{
+		sift_scope_meta_close(m->delta_overlay);
+		m->delta_overlay = NULL;
+	}
 	if (m->hot_unpin != NULL && m->hot_pin != NULL)
 		m->hot_unpin(m->hot_pin);
 	if (m->chunk_close != NULL && m->chunk_reader != NULL)
 		m->chunk_close(m->chunk_reader);
 	if (m->owner != NULL)
 		MemoryContextDelete(m->owner);
-	else if (m->topk.read == sift_scope_topk_read_blocks)
+	else
 	{
-		if (m->topk_cx != NULL) MemoryContextDelete(m->topk_cx);
-		if (m->topk.arg != NULL) pfree(m->topk.arg);
+		if (m->delta_buf != NULL)
+			pfree(m->delta_buf);
+		if (m->topk.read == sift_scope_topk_read_blocks)
+		{
+			if (m->topk_cx != NULL) MemoryContextDelete(m->topk_cx);
+			if (m->topk.arg != NULL) pfree(m->topk.arg);
+		}
+		else if (m->topk_raw != NULL)
+			pfree(m->topk_raw);
 	}
-	else if (m->topk_raw != NULL)
-		pfree(m->topk_raw);
-	m->hot_pin = m->chunk_reader = m->topk.arg = m->topk_raw = NULL;
+	m->hot_pin = m->chunk_reader = m->topk.arg = m->topk_raw = m->delta_buf = NULL;
 	m->hot_unpin = m->chunk_close = NULL;
 	m->owner = m->topk_cx = NULL;
 	m->topk.read = NULL;
@@ -315,6 +325,7 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	else (void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_PART_CONTRIB, &m->part_contrib);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DSET_STREAMS, &m->dset_streams);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_LAZY_GROUPS, &m->lazy_groups);
+	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_OPT_DIR, &m->opt_dir);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_ABSORBED, &m->absorbed);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_LIST_CUBE, &m->list_cube);
 	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DIMS_META, &m->dims_meta))
@@ -490,6 +501,14 @@ sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScope
 uint32
 sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeGranRef *out)
 {
+	if (m->delta_overlay != NULL)
+	{
+		SiftScopeL2Root dr;
+		const SiftScopeL2Root *ov = sift_scope_l2_find(m->delta_overlay, r->scope_key, &dr);
+
+		if (ov != NULL)
+			return sift_scope_key_refs(m->delta_overlay, ov, out);
+	}
 	uint64		n = 0;
 	for (uint32 i = 0; i < r->l1_count; i++)
 	{
@@ -629,6 +648,14 @@ static inline SiftScopeNeedMask legacy_need(bool distinct, bool dim_bins) {
 bool
 sift_scope_key_cube_mask_stored(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeNeedMask need, SiftScopeCubeAcc *out)
 {
+	if (m->delta_overlay != NULL)
+	{
+		SiftScopeL2Root dr;
+		const SiftScopeL2Root *ov = sift_scope_l2_find(m->delta_overlay, r->scope_key, &dr);
+
+		if (ov != NULL)
+			return sift_scope_key_cube_mask_stored(m->delta_overlay, ov, month, need, out);
+	}
 	const SiftScopeSection *s = &m->l2;
 	const uint64 base = (r->flags & SIFT_L2_REL_OFF) != 0 ? sift_scope_l2_base(r) : 0;
 	const uint64 cbase = (r->flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 ? sift_scope_l2_base(r) : 0;
@@ -708,6 +735,14 @@ sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 bool
 sift_scope_key_year_cube_mask_stored(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeNeedMask need, SiftScopeCubeAcc *out)
 {
+	if (m->delta_overlay != NULL)
+	{
+		SiftScopeL2Root br;
+		uint32		dord = UINT32_MAX;
+
+		if (sift_scope_l2_find_ord(m->delta_overlay, sift_scope_root_at(m, key_ord, &br)->scope_key, NULL, &dord) != NULL)
+			return sift_scope_key_year_cube_mask_stored(m->delta_overlay, dord, year, need, out);
+	}
 	uint32		cnt,
 				lo = 0,
 				hi;
@@ -822,6 +857,14 @@ sift_scope_dayblocks_range_read(const SiftScopeSection *sec, uint64 entries_off,
 bool
 sift_scope_key_dayrange_cube_stored(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out)
 {
+	if (m->delta_overlay != NULL)
+	{
+		SiftScopeL2Root br;
+		uint32		dord = UINT32_MAX;
+
+		if (sift_scope_l2_find_ord(m->delta_overlay, sift_scope_root_at(m, key_ord, &br)->scope_key, NULL, &dord) != NULL)
+			return sift_scope_key_dayrange_cube_stored(m->delta_overlay, dord, lo_day, hi_day, out);
+	}
 	uint32		cnt;
 	uint64		pool,
 				off;
@@ -836,6 +879,14 @@ sift_scope_key_dayrange_cube_stored(const SiftScopeMeta *m, uint32 key_ord, int3
 bool
 sift_scope_key_days_cubes_stored(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has)
 {
+	if (m->delta_overlay != NULL)
+	{
+		SiftScopeL2Root br;
+		uint32		dord = UINT32_MAX;
+
+		if (sift_scope_l2_find_ord(m->delta_overlay, sift_scope_root_at(m, key_ord, &br)->scope_key, NULL, &dord) != NULL)
+			return sift_scope_key_days_cubes_stored(m->delta_overlay, dord, lo_day, hi_day, day, has);
+	}
 	uint32		cnt;
 	uint64		pool,
 				off;

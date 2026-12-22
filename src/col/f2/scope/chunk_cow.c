@@ -8,6 +8,7 @@
 #include "col/f2/derived/derived.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
+#include "col/f2/scope/delta_journal.h"
 #include "core/span.h"
 #include "core/page_io.h"
 #include "core/maint/pace.h"
@@ -896,6 +897,19 @@ void
 sift_scope_cow_link(Relation rel, const SiftPartDesc *root, const SiftPartDesc *staging, SiftDerivedBuild *build)
 {
 	SiftPart   *p1 = sift_part_open_desc(rel, root, 0);
+	ScopeDeltaJournalHdr dj;
+
+	if (sift_scope_dj_read_hdr(rel, p1, &dj))
+	{
+		const FullTransactionId frozen = sift_xid_to_fxid(FrozenTransactionId);
+		SiftDerivedRecord base_rec = {.link = {.src_gen = dj.base_part_gen + 1, .derived_gen = dj.base_part_gen},
+			.part = {.part_gen = dj.base_part_gen, .header_blk = dj.base_header_blk, .nbytes = dj.base_nbytes,
+				.flags = SIFT_PART_FLAG_SCOPE,
+				.dv_blk = InvalidBlockNumber, .col_delta_blk = InvalidBlockNumber, .min_xid = frozen, .max_xid = frozen}};
+
+		sift_derived_append(build, &base_rec);
+		p1 = sift_part_open(rel, dj.base_header_blk, dj.base_part_gen, 0);
+	}
 	ScopeCowDir *d1 = (ScopeCowDir *) sift_scope_cow_open(rel, p1, sift_part_section(p1, SEC_SCOPE_HDR));
 	SiftPart   *p2 = staging != NULL ? sift_part_open_desc(rel, staging, 0) : NULL;
 	ScopeCowDir *d2 = p2 != NULL ? (ScopeCowDir *) sift_scope_cow_open(rel, p2, sift_part_section(p2, SEC_SCOPE_HDR)) : NULL;

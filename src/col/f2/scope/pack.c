@@ -7,6 +7,7 @@
 #include "col/compress.h"
 #include "col/codec/codec.h"
 #include "col/f2/scope/chunk_tree.h"
+#include "col/f2/scope/delta_journal.h"
 #include "col/f2/scope/scope.h"
 #include "core/f2/meta.h"
 #include "core/memtrack.h"
@@ -63,7 +64,9 @@ sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, ui
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope summary");
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	bool		ok = sift_scope_ctree_open(rel, part, m, flags);
+	bool		ok = sift_part_section(part, SEC_SCOPE_DELTA_JOURNAL) != NULL
+		? sift_scope_dj_open(rel, part, m, flags)
+		: sift_scope_ctree_open(rel, part, m, flags);
 
 	MemoryContextSwitchTo(old);
 	if (ok)

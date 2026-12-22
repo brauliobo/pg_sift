@@ -372,6 +372,8 @@ sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *
 	SiftEmitStream *st = emit_stream_alloc_init(parent, caller, em->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS, sift_hdr_rings(&em->hdr),
 												em->hdr.time_leaf >= 0, (em->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, false, use_opt, pool_limit);
 
+	if (st->opt != NULL)
+		st->opt->v2 = em->opt_stream_v2;
 	st->local_out = (SiftScopeWrite) {.append = sift_scope_write_flat, .arg = flat, .len = flat != NULL ? (uint64) flat->len : 0};
 	st->out = stream == NULL ? &st->local_out : stream;
 	st->raw_topk = (em->hdr.flags & SIFT_SMETA_L2_ONLY) != 0 && sift_colz_available(SIFT_CC_ALG_ZSTD);

@@ -502,6 +502,7 @@ typedef struct SiftEmit
 	SiftScopeSection l0_entries_sec;
 	bool		l0_entries_untimed;
 	bool		legacy_f2;
+	bool		opt_stream_v2;
 	bool		no_opt_streams;
 	uint32		l0_nentries;
 	SiftScopeSection dict;

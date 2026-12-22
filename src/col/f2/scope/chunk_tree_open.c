@@ -112,7 +112,8 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	head_n = Min(packed_len, (uint64) sizeof(first));
 	sift_scope_ctree_packed_read(r, 0, head_n, first);
 	memcpy(&hdr, first, sizeof(hdr));
-	if (hdr.magic != SIFT_SCOPE_CTREE_MAGIC || (hdr.version != SIFT_SCOPE_CTREE_VER && hdr.version != SIFT_SCOPE_CTREE_VER_V4) ||
+	if (hdr.magic != SIFT_SCOPE_CTREE_MAGIC ||
+		(hdr.version != SIFT_SCOPE_CTREE_VER_V6 && hdr.version != SIFT_SCOPE_CTREE_VER && hdr.version != SIFT_SCOPE_CTREE_VER_V4) ||
 		hdr.nchunks == 0 || hdr.nchunks > SIFT_SCOPE_CTREE_MAX_CHUNKS)
 		return false;
 	if (hdr.chunks_off < sizeof(hdr) || hdr.chunks_off > hdr.hot_hdr_off || (hdr.chunks_off - sizeof(hdr)) % sizeof(ScopePlaneSpan) != 0)
@@ -120,7 +121,9 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	need = hdr.chunks_off + (uint64) hdr.nchunks * sizeof(ScopeKeyRangeChunk) + 4 * sizeof(uint64) + sizeof(int) + 6 * sizeof(uint64);
 	if (cow != NULL)
 		need += sizeof(ScopePackedRange);
-	if (hdr.version >= SIFT_SCOPE_CTREE_VER)
+	if (hdr.version >= SIFT_SCOPE_CTREE_VER_V6)
+		need += 3 * sizeof(ScopePackedRange);
+	else if (hdr.version >= SIFT_SCOPE_CTREE_VER)
 		need += 2 * sizeof(ScopePackedRange);
 	if (hdr.hot_hdr_off < need || hdr.hot_hdr_off > packed_len || hdr.hot_hdr_off > MaxAllocSize)
 		return false;
@@ -136,7 +139,8 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	}
 	r->locator = rel->rd_locator;
 	r->relhash = sift_f2_rel_hash(rel);
-	if (nextents != 0 && nextents != (hdr.version >= SIFT_SCOPE_CTREE_VER ? SIFT_SCOPE_EXTENT_SLOTS(hdr.nchunks) : SIFT_SCOPE_EXTENT_SLOTS_V4(hdr.nchunks)))
+	if (nextents != 0 && nextents != (hdr.version >= SIFT_SCOPE_CTREE_VER_V6 ? SIFT_SCOPE_EXTENT_SLOTS_V6(hdr.nchunks) :
+									  hdr.version >= SIFT_SCOPE_CTREE_VER ? SIFT_SCOPE_EXTENT_SLOTS(hdr.nchunks) : SIFT_SCOPE_EXTENT_SLOTS_V4(hdr.nchunks)))
 		return false;
 	r->hdr = hdr;
 	r->rawlen = hdr.raw_total_len;
@@ -166,6 +170,9 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		memcpy(&r->dset_stream, hbuf + at, sizeof(r->dset_stream));
 		at += sizeof(r->dset_stream);
 		memcpy(&r->lazy_groups, hbuf + at, sizeof(r->lazy_groups));
+		at += sizeof(r->lazy_groups);
+		if (hdr.version >= SIFT_SCOPE_CTREE_VER_V6)
+			memcpy(&r->opt_dir, hbuf + at, sizeof(r->opt_dir));
 	}
 	if (halloc != NULL)
 		pfree(halloc);
@@ -207,7 +214,8 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 
 	if (!sift_scope_ctree_opt_blob_valid(r, &r->monthmap, r->cold_end, packed_len) ||
 		!sift_scope_ctree_opt_blob_valid(r, &r->dset_stream, r->tail_start, packed_len) ||
-		!sift_scope_ctree_opt_blob_valid(r, &r->lazy_groups, r->tail_start, packed_len))
+		!sift_scope_ctree_opt_blob_valid(r, &r->lazy_groups, r->tail_start, packed_len) ||
+		!sift_scope_ctree_opt_blob_valid(r, &r->opt_dir, r->tail_start, packed_len))
 		return false;
 	if (cow != NULL && r->em_start < r->route_start && !sift_scope_ctree_read_em_directory(r, packed_len))
 		return false;
