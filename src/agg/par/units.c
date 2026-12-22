@@ -29,7 +29,7 @@ typedef struct Units
 	uint64		nrefs;
 	uint64		total_work;
 	bool		zone_ordered;
-	char		arena[FLEXIBLE_ARRAY_MEMBER];
+	char		arena[FLEXIBLE_ARRAY_MEMBER] pg_attribute_aligned(MAXIMUM_ALIGNOF);
 } Units;
 
 typedef struct Writer

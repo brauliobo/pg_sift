@@ -52,7 +52,7 @@ SELECT l0_parts,
 FROM sift.status('fold_t_idx');
  l0_parts | l2_not_fragmented | has_l0_backlog 
 ----------+-------------------+----------------
-        1 | t                 | f
+        2 | t                 | f
 (1 row)
 
 -- Verify count parity under sift scan vs seqscan.

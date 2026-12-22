@@ -703,7 +703,7 @@ append_record(SiftDerivedBuild *build, const SiftDerivedRecord *record, bool car
 		l->records[l->n] = *record;
 	}
 	l->n++;
-	if (!sift_derived_is_synthetic_gen(record->link.src_gen) && !(record->link.flags & SIFT_DERIVED_RETAINED))
+	if (!l->links_base_rows && !sift_derived_is_synthetic_gen(record->link.src_gen) && !(record->link.flags & SIFT_DERIVED_RETAINED))
 		l->header.total_linked_rows += record->part.nrows;
 	else if (record->link.src_gen == SIFT_DERIVED_GLOBAL_GEN)
 		for (int i = 0; i < lengthof(l->header.global_derived_bytes); i++)
