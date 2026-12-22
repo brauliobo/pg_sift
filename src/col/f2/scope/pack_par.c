@@ -803,6 +803,23 @@ opt_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap, uint64 off, uin
 	return *cnt;
 }
 
+static bool
+opt_try_cow_reuse(SiftScopeWrite *out, uint64 base_off, ScopeOptSubEntry *ent,
+				  const ScopeOptSubEntry *old_ent, uint64 old_blob_off, uint64 old_blob_len)
+{
+	const uint32 clen = old_ent->comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
+
+	if (out->mark_reused == NULL || clen == 0 || old_ent->blob_off + clen > old_blob_len)
+		return false;
+	if (!out->mark_reused(out->arg, old_blob_off + old_ent->blob_off, clen, SEC_SCOPE_COW_CHUNK))
+		return false;
+	ent->crc = old_ent->crc;
+	ent->blob_off = out->len - base_off;
+	ent->comp_len = old_ent->comp_len;
+	out->len += clen;
+	return true;
+}
+
 uint64
 sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
 						 uint32 expect_magic, int level, SiftScopeWrite *out,
@@ -889,18 +906,9 @@ sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 r
 
 		CHECK_FOR_INTERRUPTS();
 		if (out->mark_reused != NULL && i < old_cnt && old_ents[i].raw_len == rlen &&
-			sift_scpool_same_source(raw_obj, start + ents[i].raw_off, rlen, old_ctree, old_raw_off + old_ents[i].raw_off))
-		{
-			const uint32 clen = old_ents[i].comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
-
-			if (old_ents[i].blob_off + clen <= old_blob_len &&
-				out->mark_reused(out->arg, old_blob_off + old_ents[i].blob_off, clen, SEC_SCOPE_COW_CHUNK))
-			{
-				ents[i].crc = old_ents[i].crc; ents[i].blob_off = out->len - base_off;
-				ents[i].comp_len = old_ents[i].comp_len; out->len += clen;
-				continue;
-			}
-		}
+			sift_scpool_same_source(raw_obj, start + ents[i].raw_off, rlen, old_ctree, old_raw_off + old_ents[i].raw_off) &&
+			opt_try_cow_reuse(out, base_off, &ents[i], &old_ents[i], old_blob_off, old_blob_len))
+			continue;
 		if (rlen > raw_cap)
 		{
 			raw_cap = rlen;
@@ -914,15 +922,10 @@ sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 r
 		{
 			const uint32 clen = old_ents[i].comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
 
+			if (opt_try_cow_reuse(out, base_off, &ents[i], &old_ents[i], old_blob_off, old_blob_len))
+				continue;
 			if (old_ents[i].blob_off + clen <= old_blob_len)
 			{
-				if (out->mark_reused != NULL && clen > 0 &&
-					out->mark_reused(out->arg, old_blob_off + old_ents[i].blob_off, clen, SEC_SCOPE_COW_CHUNK))
-				{
-					ents[i].comp_len = old_ents[i].comp_len;
-					out->len += clen;
-					continue;
-				}
 				if (clen > comp_cap)
 				{
 					comp_cap = clen;

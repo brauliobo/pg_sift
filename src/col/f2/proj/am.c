@@ -261,6 +261,20 @@ proj_run_ensure_buf(ProjRun *run, int c, uint32 len)
 	}
 }
 
+static const char *
+proj_run_read_bytes(ProjRun *run, int c, uint32 *len_out, const char *empty)
+{
+	uint32		len;
+
+	sift_spool_read(run->spool, &len, sizeof(len));
+	*len_out = len;
+	if (len == 0)
+		return empty;
+	proj_run_ensure_buf(run, c, len);
+	sift_spool_read(run->spool, run->str_buf[c], len);
+	return run->str_buf[c];
+}
+
 static bool
 proj_run_read_row(ProjRun *run, const SiftPartSpec *spec)
 {
@@ -278,15 +292,7 @@ proj_run_read_row(ProjRun *run, const SiftPartSpec *spec)
 		cell->isnull = (hdr & 1) != 0;
 		cell->tag = hdr >> 1;
 		if (cell->tag != 0)
-		{
-			sift_spool_read(run->spool, &cell->xplen, sizeof(cell->xplen));
-			if (cell->xplen > 0)
-			{
-				proj_run_ensure_buf(run, c, cell->xplen);
-				sift_spool_read(run->spool, run->str_buf[c], cell->xplen);
-				cell->xp = run->str_buf[c];
-			}
-		}
+			cell->xp = proj_run_read_bytes(run, c, &cell->xplen, NULL);
 		else if (!cell->isnull)
 		{
 			if (spec->kinds[c] == SIFT_CELL_INT)
@@ -294,17 +300,7 @@ proj_run_read_row(ProjRun *run, const SiftPartSpec *spec)
 			else if (spec->kinds[c] == SIFT_CELL_F8)
 				sift_spool_read(run->spool, &cell->f, sizeof(cell->f));
 			else if (spec->kinds[c] == SIFT_CELL_STR)
-			{
-				sift_spool_read(run->spool, &cell->slen, sizeof(cell->slen));
-				if (cell->slen > 0)
-				{
-					proj_run_ensure_buf(run, c, cell->slen);
-					sift_spool_read(run->spool, run->str_buf[c], cell->slen);
-					cell->s = run->str_buf[c];
-				}
-				else
-					cell->s = "";
-			}
+				cell->s = proj_run_read_bytes(run, c, &cell->slen, "");
 		}
 	}
 	run->pos++;
