@@ -943,10 +943,16 @@ sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, H
 	target = (SiftColDeltaTarget) {.part_gen = loc.gb->pin->part_gen,.granule_id = loc.gb->granule_id,.row_ordinal = loc.row,.tid = old_tid};
 	sift_f2_gbuf_unref(loc.gb);
 	len = sift_col_delta_encode(rec, sizeof(rec), &target, GetCurrentTransactionId(), HeapTupleHeaderGetCmax(oldt->t_data), flags, cols, ncols);
-	if (len == 0 || !sift_f2_col_delta_admit_index(res.leaves.nchanged, f->ncols, len - sizeof(SiftColDeltaEntryHdr),
-												   tv.has_col_delta ? tv.col_delta.npages : 0, stage_pages(st, ent)) ||
-		(!queued && !sift_stage_cancel_tid(st, new_tid)))
-		return false;
+	{
+		uint32		chain_pages = tv.has_col_delta ? tv.col_delta.npages : 0;
+		uint32		staged = stage_pages(st, ent);
+		uint32		cap = sift_col_delta_index_max_pages(loc.entry.total_bytes, SIFT_COL_DELTA_MAX_PAGES);
+
+		if (len == 0 || chain_pages + staged >= cap ||
+			!sift_f2_col_delta_admit_index(res.leaves.nchanged, f->ncols, len - sizeof(SiftColDeltaEntryHdr), chain_pages, staged) ||
+			(!queued && !sift_stage_cancel_tid(st, new_tid)))
+			return false;
+	}
 	stage_record(st, ent, &loc.entry, anchor_tid, new_tid, rec);
 	flush_stage_if_full(env->index, st);
 	return true;

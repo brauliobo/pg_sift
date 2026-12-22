@@ -123,6 +123,9 @@ append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, F
 	SiftColDeltaAnchor a = sift_manifest_read_col_delta(rel, e);
 	uint32		remaining;
 	uint32		max_pages = (uint32) sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES);
+
+	if (rel->rd_rel->relkind == RELKIND_INDEX)
+		max_pages = sift_col_delta_index_max_pages(e->total_bytes, max_pages);
 	MemoryContext old_cx = CurrentMemoryContext;
 	uint32		holdoff;
 	SiftColDeltaDiskChain *d;

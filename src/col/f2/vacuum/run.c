@@ -125,10 +125,12 @@ bool
 sift_f2_fold_due(Relation rel, SiftColDeltaAnchor anchor, uint64 bytes)
 {
 	uint32		npages = anchor.npages;
-	uint32		ceiling = Min(SIFT_CDDIR_SOFT_FOLD_PAGES, sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES));
+	uint32		max_pages = (uint32) sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES);
+	uint32		ceiling = Min(SIFT_CDDIR_SOFT_FOLD_PAGES, max_pages);
 
 	if (rel->rd_rel->relkind != RELKIND_INDEX)
 		return sift_col_delta_fold_due(npages, bytes);
+	ceiling = Min(ceiling, (uint32) (2 * SIFT_COL_DELTA_FOLD_MAX_PAGES));
 	return npages >= ceiling || (!(anchor.flags & SIFT_CDLA_TID_ONLY) && npages >= SIFT_COL_DELTA_FOLD_MIN_PAGES &&
 		(uint64) npages * BLCKSZ * SIFT_COMPACT_L2_SHARE >= bytes);
 }
@@ -732,12 +734,12 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 				(reusable >= SIFT_FSM_PIN_MIN_BLOCKS &&
 				 reusable * 100 >= (uint64) cur_meta.high_water * SIFT_TAIL_RELOCATE_PCT);
 			const bool	append_work = mode == SIFT_F2_VACUUM_MAINTAIN && stats->tuples_removed == 0 &&
-				meta_before.total_dead == 0 && !bloated &&
+				meta_before.total_dead == 0 && !bloated && cd_written == 0 &&
 				(written > 0 || ((cur_meta.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 && cur_meta.total_l0 > 0));
 
 			if (!append_work)
 				(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, mode != SIFT_F2_VACUUM_MERGE_ALL && scopes_refreshed > 0, false,
-												mode == SIFT_F2_VACUUM_MAINTAIN && !quarantine_released ? pass_gen_floor : 0, NULL);
+												mode == SIFT_F2_VACUUM_MAINTAIN && !quarantine_released && cd_written == 0 ? pass_gen_floor : 0, NULL);
 		}
 		if (here)
 		{

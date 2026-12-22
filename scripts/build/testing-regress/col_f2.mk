@@ -61,6 +61,7 @@ TESTING_REGRESS += col/f2/delta_admission
 TESTING_REGRESS += col/f2/delta_bulk
 TESTING_REGRESS += col/f2/delta_chain
 TESTING_REGRESS += col/f2/delta_key_presence
+TESTING_REGRESS += col/f2/delta_pinned_meta_cap
 TESTING_REGRESS += col/f2/delta_pred_prune
 TESTING_REGRESS += col/f2/delta_pressure
 TESTING_REGRESS += col/f2/delta_pull_sink

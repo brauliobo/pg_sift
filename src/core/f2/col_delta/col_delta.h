@@ -37,11 +37,21 @@
 #define SIFT_COL_DELTA_FOLD_MAX_PAGES	16
 #define SIFT_COL_DELTA_FOLD_SHARE		64
 #define SIFT_COL_DELTA_HIGH_FOLD_PAGES	(4 * SIFT_COL_DELTA_FOLD_MAX_PAGES)
+#define SIFT_COL_DELTA_INDEX_CAP_SHARE	8		/* cap sift_col chain pages at 1/8 of partition bytes so pinned snapshots spill to L0 */
 #define SIFT_COL_DELTA_HIGH_FOLD_BUDGET	(16 * 1024 * 1024)
 #define SIFT_COL_DELTA_STAGE_BYTES		(128 * 1024)
 #define SIFT_COL_DELTA_TBL_STAGE_BYTES	(80 * 1024)
 #define SIFT_COL_DELTA_MAX_PAGES		60000	/* what the 16 bits of the anchor's page count can name (480 MB): no update is admitted to a chain that would pass it; a fold is asked for long before */
 #define SIFT_COL_DELTA_MAX_ROW_ORDINAL	8192
+
+static inline uint32
+sift_col_delta_index_max_pages(uint64 part_bytes, uint32 limit)
+{
+	uint64		share = part_bytes / ((uint64) BLCKSZ * SIFT_COL_DELTA_INDEX_CAP_SHARE);
+	uint64		cap = Max((uint64) (2 * SIFT_COL_DELTA_FOLD_MAX_PAGES), share);
+
+	return (uint32) Min(cap, (uint64) limit);
+}
 
 static inline bool
 sift_col_delta_fold_due(uint32 npages, uint64 part_bytes)

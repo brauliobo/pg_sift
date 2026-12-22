@@ -364,6 +364,17 @@ meta_below_reserve(Page root)
 	return FSMM(root)->meta_free_count < sift_fsm_meta_reserve(SLABS(root)->nslabs);
 }
 
+bool
+sift_fsm_meta_has_spare(Relation rel)
+{
+	Buffer		rootbuf = sift_fsm_share_root(rel);
+	Page		root = BufferGetPage(rootbuf);
+	bool		spare = FSMM(root)->meta_free_count > sift_fsm_meta_reserve(SLABS(root)->nslabs);
+
+	UnlockReleaseBuffer(rootbuf);
+	return spare;
+}
+
 /* STOR[STOR-F2-03]: FSM small-index meta reserve and multi-extent fallback (cuts EOF growth) */
 bool
 sift_fsm_below_reserve(FsmCtx *c)

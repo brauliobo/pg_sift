@@ -227,6 +227,7 @@ extern void sift_fsm_alloc_stream_into(Relation rel, uint64 nblocks, uint32 chun
  * it has one, which takes no exclusive lock of block 0 and one record of the root for a batch of them
  */
 extern BlockNumber sift_fsm_alloc_meta_page(Relation rel);
+extern bool sift_fsm_meta_has_spare(Relation rel);
 
 /* The pages of the pool of the file go back to the slabs: before whoever looks for the pages that nothing names (the sweep of the orphans, the check of the blocks) */
 extern void sift_fsm_meta_pool_drain(Relation rel);
