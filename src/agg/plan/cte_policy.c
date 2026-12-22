@@ -395,6 +395,7 @@ shadow_rel_for(ProbedRel *pr, const PlannerInfo *root, const RelOptInfo *rel)
 			*key = idx->indexkeys[0];
 			u->indexkeys = key;
 			u->sortopfamily = NULL;
+			u->hypothetical = true;
 			shadow->indexlist = lappend(shadow->indexlist, u);
 		}
 	ShadowRel  *entry = palloc_object(ShadowRel);
@@ -455,7 +456,8 @@ probe_once_stats_hook(PlannerInfo *root, RangeTblEntry *rte, AttrNumber attnum, 
 	if (pr->first_rel == rel)
 		return false;
 
-	vardata->rel = shadow_rel_for(pr, root, rel);
+	if (vardata->rel == rel)
+		vardata->rel = shadow_rel_for(pr, root, rel);
 	vardata->statsTuple = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(rte->relid),
 										  Int16GetDatum(attnum), BoolGetDatum(rte->inh));
 	vardata->freefunc = NULL;
