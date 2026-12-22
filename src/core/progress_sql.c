@@ -374,6 +374,15 @@ format_reason_mask(uint16 mask, const char *const *names, int n, StringInfo buf)
 	return buf->len > 0 ? buf->data : "none";
 }
 
+static const char *const rebuild_reason_names[] = {
+	"new_part", "dv", "unsettled_dv", "col_delta",
+	"lookup", "lineage", "dict_or_meta", "full_part"
+};
+
+static const char *const defer_reason_names[] = {
+	"budget", "lock_waiter", "cursor", "unsettled_carry"
+};
+
 static Reading
 reason_observation(const char *id, uint16 mask, const char *reason)
 {
@@ -418,13 +427,6 @@ sample_rows(Report *out, const ProgressRow *r, const ProgressSample *s, int ordi
 			emit(out, r, s, ordinal, observation("rows.carried", "rows", r->carried));
 			if (r->refresh_recorded)
 			{
-				static const char *const rebuild_names[] = {
-					"new_part", "dv", "unsettled_dv", "col_delta",
-					"lookup", "lineage", "dict_or_meta", "full_part"
-				};
-				static const char *const defer_names[] = {
-					"budget", "lock_waiter", "cursor", "unsettled_carry"
-				};
 				StringInfoData rbuf;
 
 				initStringInfo(&rbuf);
@@ -435,9 +437,9 @@ sample_rows(Report *out, const ProgressRow *r, const ProgressSample *s, int ordi
 				emit(out, r, s, ordinal, observation("bytes.decoded", "bytes", r->decoded_bytes));
 				emit(out, r, s, ordinal, observation("payload.bytes.written", "bytes", r->unique_written_bytes));
 				emit(out, r, s, ordinal, reason_observation("refresh.rebuild", r->rebuild_reasons,
-					format_reason_mask(r->rebuild_reasons, rebuild_names, lengthof(rebuild_names), &rbuf)));
+					format_reason_mask(r->rebuild_reasons, rebuild_reason_names, lengthof(rebuild_reason_names), &rbuf)));
 				emit(out, r, s, ordinal, reason_observation("refresh.defer", r->defer_reasons,
-					format_reason_mask(r->defer_reasons, defer_names, lengthof(defer_names), &rbuf)));
+					format_reason_mask(r->defer_reasons, defer_reason_names, lengthof(defer_reason_names), &rbuf)));
 				pfree(rbuf.data);
 			}
 		}
@@ -670,8 +672,10 @@ sift_progress_legacy(const ProgressRow *r, void *arg)
 {
 	ReturnSetInfo *rsi = arg;
 	ProgressSample sum;
-	Datum		v[12];
-	bool		nulls[12] = {false};
+	Datum		v[17] = {0};
+	bool		nulls[17] = {false};
+	StringInfoData rbuf = {0};
+	StringInfoData dbuf = {0};
 
 	if ((r->job == SIFT_JOB_NONE && r->phase != SIFT_PHASE_COUNT) || !sift_may_inspect_rel(r->rel))
 		return;
@@ -691,7 +695,30 @@ sift_progress_legacy(const ProgressRow *r, void *arg)
 	v[9] = Int64GetDatum((int64) sum.mem_budget);
 	v[10] = Int64GetDatum(r->prior_spills + sum.spills);
 	v[11] = Int64GetDatum((r->prior_temp + sum.io[IO_temp_blks_written]) * BLCKSZ);
+	nulls[12] = !r->subphase[0];
+	if (!nulls[12])
+		v[12] = CStringGetTextDatum(r->subphase);
+	v[13] = Int64GetDatum((int64) r->copied);
+	v[14] = Int64GetDatum((int64) r->carried);
+	nulls[15] = !r->refresh_recorded && r->rebuild_reasons == 0;
+	if (!nulls[15])
+	{
+		initStringInfo(&rbuf);
+		v[15] = CStringGetTextDatum(format_reason_mask(r->rebuild_reasons, rebuild_reason_names,
+													   lengthof(rebuild_reason_names), &rbuf));
+	}
+	nulls[16] = !r->refresh_recorded && r->defer_reasons == 0;
+	if (!nulls[16])
+	{
+		initStringInfo(&dbuf);
+		v[16] = CStringGetTextDatum(format_reason_mask(r->defer_reasons, defer_reason_names,
+													   lengthof(defer_reason_names), &dbuf));
+	}
 	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
+	if (rbuf.data != NULL)
+		pfree(rbuf.data);
+	if (dbuf.data != NULL)
+		pfree(dbuf.data);
 }
 
 void

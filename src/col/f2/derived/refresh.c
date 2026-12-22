@@ -144,6 +144,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	{
 		SiftDerivedListBuildView *view = palloc_object(SiftDerivedListBuildView);
 
+		sift_progress_subphase("lookup_prepare");
 		*view = sift_derived_list_prepare_on(&((const SiftPreaggIndexSpec *) spec)->lookup, info == NULL);
 		if (view->status == SIFT_LOOKUP_BUSY)
 			return SIFT_MSTEP_BUSY;
@@ -151,10 +152,12 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		view->cx = build->guard.cx;
 		build->lookup_view = view;
 	}
+	sift_progress_subphase("source_collect");
 	sorted = sift_derived_sources(base->rel, plan,
 		sift_derived_col_delta_bloom(ops, spec), build->budget, build->unchanged);
 	uint64      dirty_done = 0, last_prev_gen = 0;
 	if (info == NULL) { sift_maint_set_phase(SIFT_PHASE_PLAN); sift_progress_build_phase("plan", 0); }
+	sift_progress_subphase("dirty_plan");
 	sift_derived_plan_from_sorted(heap, index, base, ops, spec, previous, plan,
 								  build->lookup_view, previous != NULL ? previous->verdict : NULL,
 								  sorted, cursor, info != NULL ? 0 : cap, &dplan);

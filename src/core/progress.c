@@ -619,6 +619,7 @@ transition(Frame *f, const char *phase, SiftBoundValue goal)
 	r->goal = goal;
 	r->phase_seq++;
 	strlcpy(r->label, phase, sizeof(r->label));
+	r->subphase[0] = '\0';
 	publish(f, CHECKPOINT_ONLY);
 	sift_progress_resume();
 }
@@ -805,6 +806,30 @@ sift_progress_build_phase(const char *phase, uint64 total)
 #endif
 	transition(f, phase, total ? sift_bound_value(total) : sift_bound_unknown());
 	if (strcmp(phase, "scan") == 0) build_gate(30);
+}
+
+void
+sift_progress_subphase(const char *subphase)
+{
+	Frame	   *f = active;
+	ProgressRow *r;
+
+	if (!f || f->ordinal)
+		return;
+	r = &f->row;
+	if (subphase == NULL || !subphase[0])
+	{
+		if (!r->subphase[0])
+			return;
+		r->subphase[0] = '\0';
+	}
+	else
+	{
+		if (strcmp(r->subphase, subphase) == 0)
+			return;
+		strlcpy(r->subphase, subphase, sizeof(r->subphase));
+	}
+	sift_progress_checkpoint();
 }
 
 void
