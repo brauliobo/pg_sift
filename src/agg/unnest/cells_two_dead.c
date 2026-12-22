@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "access/stratnum.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/execnodes.h"
 #include "nodes/makefuncs.h"
@@ -20,11 +21,13 @@
 
 #include "agg/cost/card.h"
 #include "agg/first/node.h"
+#include "agg/ht/ht.h"
 #include "agg/safety.h"
 #include "agg/scope/route.h"
 #include "agg/unnest/cells_int.h"
 #include "agg/unnest/cells_two.h"
 #include "agg/unnest/jsonb.h"
+#include "core/opclass.h"
 
 static bool
 is_mapped_pres_rcol(const SiftAggExt *x, int rcol)
@@ -913,4 +916,44 @@ sift_two_jexpr_injective_dim_pay(const SiftAggExt *x, int jslot, uint32 lookup_d
 		default:
 			return false;
 	}
+}
+
+static int
+elem_var_slot(const Node *n, Oid *vt)
+{
+	const Var  *v = (n = sift_strip_relabel_const(n)) != NULL && IsA(n, Var) ? (const Var *) n : NULL;
+
+	if (v == NULL || v->varno != INDEX_VAR || v->varattno < SIFT_AGG_ELEM_VATT || v->varattno >= SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS)
+		return -1;
+	if (vt != NULL)
+		*vt = v->vartype;
+	return v->varattno - SIFT_AGG_ELEM_VATT;
+}
+
+int
+sift_agg_two_elem_single_eq_slot(const Node *s)
+{
+	Oid			vt = InvalidOid, opno = InvalidOid, coll = InvalidOid, opf;
+	int			slot = -1;
+
+	if (s != NULL && IsA(s, OpExpr) && list_length(((const OpExpr *) s)->args) == 2)
+	{
+		const OpExpr *op = (const OpExpr *) s;
+		const Node *l = sift_strip_relabel_const(linitial(op->args)), *r = sift_strip_relabel_const(lsecond(op->args));
+		bool		lc = l != NULL && (IsA(l, Const) || (IsA(l, Param) && ((const Param *) l)->paramkind == PARAM_EXTERN));
+		bool		rc = r != NULL && (IsA(r, Const) || (IsA(r, Param) && ((const Param *) r)->paramkind == PARAM_EXTERN));
+
+		if ((rc && (slot = elem_var_slot(l, &vt)) >= 0) || (lc && (slot = elem_var_slot(r, &vt)) >= 0))
+		{ opno = op->opno; coll = op->inputcollid; }
+	}
+	else if (s != NULL && IsA(s, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) s)->useOr &&
+			 list_length(((const ScalarArrayOpExpr *) s)->args) == 2 &&
+			 sift_agg_const_array_len(lsecond(((const ScalarArrayOpExpr *) s)->args)) == 1 &&
+			 (slot = elem_var_slot(linitial(((const ScalarArrayOpExpr *) s)->args), &vt)) >= 0)
+	{ opno = ((const ScalarArrayOpExpr *) s)->opno; coll = ((const ScalarArrayOpExpr *) s)->inputcollid; }
+	if (slot < 0 || !OidIsValid(opf = sift_default_btree_opfamily(vt)) ||
+		get_op_opfamily_strategy(opno, opf) != BTEqualStrategyNumber ||
+		((vt == TEXTOID || vt == VARCHAROID || vt == BPCHAROID) && !sift_text_bytes_equal(coll)))
+		return -1;
+	return slot;
 }

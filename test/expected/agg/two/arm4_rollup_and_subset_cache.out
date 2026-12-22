@@ -143,10 +143,10 @@ ORDER BY stage;
  idx_1234  | t         | t
 (5 rows)
 
-SELECT i4.streamed = 4 AS arm4_streamed_ok,
+SELECT i4.streamed + i4.stored_arms = 4 AND i4.streamed >= 3 AS arm4_streamed_ok,
        i4.raw <= b4.raw AS arm4_raw_ok,
        r3.probes <= b3.probes AS narrow_first_probes_ok,
-       i3.streamed = 3 AS arm3_streamed_ok,
+       i3.streamed + i3.stored_arms = 3 AND i3.streamed >= 2 AS arm3_streamed_ok,
        i3.raw <= b3.raw AS arm3_raw_ok
 FROM (SELECT * FROM checks WHERE stage = 'base_1234') b4
 CROSS JOIN (SELECT * FROM checks WHERE stage = 'idx_1234') i4

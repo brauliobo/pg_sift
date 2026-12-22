@@ -119,13 +119,16 @@ elem_var_cols_walker(Node *n, uint64 *cols)
 }
 
 static void
-two_elem_where_cols(const List *elem_where, uint64 *other_cols, uint64 *notnull_cols)
+two_elem_where_cols(const List *elem_where, uint64 *other_cols, uint64 *notnull_cols, uint64 *multi_cols)
 {
+	uint64		single_cols = 0;
+
 	*other_cols = 0;
 	*notnull_cols = 0;
 	foreach_ptr(Node, q, elem_where)
 	{
 		const Node *s = sift_strip_relabel_const(q);
+		int			slot;
 
 		if (s != NULL && IsA(s, NullTest) && !((const NullTest *) s)->argisrow && ((const NullTest *) s)->nulltesttype == IS_NOT_NULL)
 		{
@@ -151,8 +154,13 @@ two_elem_where_cols(const List *elem_where, uint64 *other_cols, uint64 *notnull_
 			}
 		}
 		else
+		{
 			elem_var_cols_walker(q, other_cols);
+			if ((slot = sift_agg_two_elem_single_eq_slot(s)) >= 0)
+				single_cols |= UINT64CONST(1) << slot;
+		}
 	}
+	*multi_cols = *other_cols & ~single_cols;
 }
 
 static bool
@@ -485,14 +493,16 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 	if (allow_ext && ext != NULL)
 	{
 		uint64		other_cols = 0,
-					nn_cols = 0;
+					nn_cols = 0,
+					multi_cols = 0;
 
-		two_elem_where_cols(x->elem_where, &other_cols, &nn_cols);
+		two_elem_where_cols(x->elem_where, &other_cols, &nn_cols, &multi_cols);
 		ext->dead_lookup.raw_elem_cols |= raw_elem_keys | other_cols | nn_cols;
 		nn_cols &= ~(*elem_dims | other_cols);
 		if (pg_popcount64(nn_cols) > 1 || (nn_cols != 0 && x->elem.col_leaf[pg_rightmost_one_pos64(nn_cols)] < 0))
 			return false;
 		ext->elem_where_cols = other_cols;
+		ext->elem_where_multi_cols = multi_cols;
 		ext->elem_notnull_cols = nn_cols;
 		ext->lookup_dims = lookup_dims;
 		sift_agg_two_classify_mapping_dim(ext, key_lookup_dims);

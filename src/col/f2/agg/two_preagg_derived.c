@@ -352,7 +352,7 @@ bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggPar
 		(ctx->ext != NULL ? (ctx->ext->elem_where_cols | ctx->ext->mapped_elem_where_cols | mapped_null) : 0);
 	const uint64 opt_nn_dims = mapped_nn & ~must_dims;
 	const uint64 non_single_dims = ctx->ext != NULL
-		? (ctx->ext->elem_where_cols | ctx->ext->mapped_elem_multi_in_cols | mapped_nn | mapped_null)
+		? (ctx->ext->elem_where_multi_cols | ctx->ext->mapped_elem_multi_in_cols | mapped_nn | mapped_null)
 		: 0;
 	const uint64 req_dims = must_dims | opt_nn_dims;
 	const int	nmust = pg_popcount64(must_dims);

@@ -151,6 +151,7 @@ typedef struct SiftTwoExtPlan
 	uint64		mapped_elem_where_cols;
 	uint64		mapped_elem_multi_in_cols;	/* elem cols filtered by IN (...) with > 1 value */
 	uint64		elem_where_cols;	/* elem_where columns required as cube dims */
+	uint64		elem_where_multi_cols;	/* elem_where columns not fixed to a single value */
 	uint64		elem_notnull_cols;	/* <= 1 measure col tested solely by IS NOT NULL */
 	int			filter_ecol;	/* companion filter element column (-1: none) */
 	int			agg_fclause[SIFT_TWO_CELLS_MAX_AGGS]; /* >0: inner filter idx */
@@ -220,6 +221,7 @@ sift_two_multi_in_collapses_dim(const SiftTwoExtPlan *ext, uint64 outer_elem_dim
 	return ext != NULL && (ext->mapped_elem_multi_in_cols & ~outer_elem_dims) != 0;
 }
 extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);
+extern int sift_agg_two_elem_single_eq_slot(const Node *s);
 extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact,
 										  SiftTwoDeadLookup *lookup, MemoryContext cx);
 extern bool sift_two_jexpr_injective_dim_pay(const SiftAggExt *x, int jslot, uint32 lookup_dims,
