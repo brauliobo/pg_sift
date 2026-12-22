@@ -499,12 +499,14 @@ typedef struct TopTerms
 /* bm25/eval/eval.c: the terms of leaf l in segment s with a bound of at least min_bound; true when there are more than limit (the leaf keeps the first limit). left_out: the largest bound of the others */
 extern SIFT_INTERNAL bool expand_tail(SiftPlan *p, EvalLeaf *l, int s, int limit, int min_bound, uint8 *left_out);
 /* bm25/tail.c: wide leaves: the name of the leaf, its one union term in every segment, and its deferral */
+extern SIFT_INTERNAL int tail_wide_key(const SiftQNode *n, char *buf);
 extern SIFT_INTERNAL void tail_wide_names(SiftPlan *p, EvalLeaf *l);
+extern SIFT_INTERNAL void tail_conj_sb_span(SiftPlan *p, const EvalLeaf *l, int s, uint32 *lo_out, uint32 *hi_out);
 extern SIFT_INTERNAL void tail_widen_leaf(SiftPlan *p, EvalLeaf *l);
 extern SIFT_INTERNAL void tail_defer_leaf(SiftPlan *p, EvalLeaf *l);
 extern SIFT_INTERNAL int tail_wbuf_terms(EvalLeaf *l, LeafTerm **out);
-extern SIFT_INTERNAL double tail_wide_blended_df(SiftPlan *p, EvalLeaf *l, TopTerms *tt);
-extern SIFT_INTERNAL double tail_weigh_top(SiftPlan *p, EvalLeaf *l, TopTerms *tt);
+extern SIFT_INTERNAL double tail_wide_blended_df(SiftPlan *p, EvalLeaf *l, TopTerms *tt, uint64 *nterms);
+extern SIFT_INTERNAL double tail_weigh_top(SiftPlan *p, EvalLeaf *l, TopTerms *tt, uint64 *nterms);
 extern SIFT_INTERNAL void tail_top_install(SiftPlan *p, EvalLeaf *l, TopTerms *tt, float4 w);
 extern SIFT_INTERNAL void score_wbuf(SiftPlan *p);
 extern SIFT_INTERNAL const LeafTerm *leaf_weighed(const EvalLeaf *l, const char *term, int len);

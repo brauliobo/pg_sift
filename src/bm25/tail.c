@@ -22,12 +22,41 @@
 #include "bm25/wbuf.h"
 #include "core/cmp.h"
 #include "core/f1/store/store.h"
+#include "core/memtrack.h"
 
 #ifdef SIFT_TESTING
 #define TAIL_STAT(f)	(sift_rank_stats.f++)
 #else
 #define TAIL_STAT(f)	((void) 0)
 #endif
+
+/*
+ * The cache key of a wide leaf (0 when it exceeds SIFT_PREFIX_KEY_MAX): [field byte] [SEP] text for a prefix,
+ * or 0xFF kind fuzzy field text for any other wide matcher.
+ */
+int
+tail_wide_key(const SiftQNode *n, char *key)
+{
+	int			len = 0;
+
+	if (n->kind == SQ_PREFIX)
+	{
+		if (n->field)
+			key[len++] = SIFT_FIELD_BYTE(n->field);
+		key[len++] = SIFT_PREFIX_SEP;
+	}
+	else
+	{
+		key[len++] = 0xFF;
+		key[len++] = n->kind;
+		key[len++] = n->fuzzy;
+		key[len++] = n->field;
+	}
+	if (len + n->textlen > SIFT_PREFIX_KEY_MAX)
+		return 0;
+	memcpy(key + len, n->text, n->textlen);
+	return len + n->textlen;
+}
 
 /*
  * The name of the term a wide prefix reads as (what indexed_leaf makes of a prefix of the leaf's field); the name of any other wide leaf is one
@@ -60,6 +89,108 @@ tail_wide_names(SiftPlan *p, EvalLeaf *l)
 	l->wide_key = l->wide_keylen <= SIFT_PREFIX_KEY_MAX ? key : NULL;
 }
 
+/*
+ * Intersects segment s's superblock span [h->sb_lo, h->sb_hi] with any required EN_AND sibling's
+ * posting superblock bounds (and any active filter/bridge) so a wide prefix union only decodes
+ * superblocks that can match the conjunction. Returns lo > hi when segment s cannot match.
+ */
+void
+tail_conj_sb_span(SiftPlan *p, const EvalLeaf *l, int s, uint32 *lo_out, uint32 *hi_out)
+{
+	const SiftSegHeaderData *h = p->seg[s]->hdr;
+	uint32		lo = h->sb_lo,
+				hi = h->sb_hi;
+
+	if (p->filter)
+	{
+		if (p->filter->nsb == 0)
+		{
+			*lo_out = 1;
+			*hi_out = 0;
+			return;
+		}
+		lo = Max(lo, p->filter->sb[0].sb);
+		hi = Min(hi, p->filter->sb[p->filter->nsb - 1].sb);
+	}
+	if (p->bridge && lo <= hi)
+	{
+		if (p->bridge->nsbs == 0)
+		{
+			*lo_out = 1;
+			*hi_out = 0;
+			return;
+		}
+		lo = Max(lo, p->bridge->sbs[0].sb);
+		hi = Min(hi, p->bridge->sbs[p->bridge->nsbs - 1].sb);
+	}
+	if (lo <= hi && p->root != NULL && p->root->kind == EN_AND)
+	{
+		for (int c = 0; c < p->root->nchild && lo <= hi; c++)
+		{
+			const EvalNode *ch = p->root->child[c];
+			const EvalLeaf *sib;
+			const LeafTerm *t;
+
+			if (ch->kind != EN_LEAF)
+				continue;
+			sib = &p->leaves[ch->leaf];
+			if (sib == l || sib->deferred || sib->nterms == NULL)
+				continue;
+			if (sib->nterms[s] == 0)
+			{
+				lo = 1;
+				hi = 0;
+				break;
+			}
+			if (sib->nterms[s] != 1 || lo == hi || p->no_reads)
+				continue;
+			t = &sib->terms[s][0];
+			if (t->info.flags & SIFT_TERM_INLINE)
+			{
+				uint32		slo = UINT32_MAX,
+							shi = 0;
+
+				for (uint32 k = 0; k < t->info.df; k++)
+				{
+					uint32		gid = SIFT_GID(t->info.inline_keys[k]);
+
+					slo = Min(slo, gid);
+					shi = Max(shi, gid);
+				}
+				lo = Max(lo, slo);
+				hi = Min(hi, shi);
+			}
+			else if (t->info.df <= 4096)
+			{
+				MemoryContext tcxt = sift_mem_allocset_create(CurrentMemoryContext, "sift conj sb");
+				SiftPostingCursor *pc = t->blob
+					? sift_post_open_blob(&t->info, t->blob, tcxt)
+					: sift_post_open(&p->seg[s]->sr, &t->info, tcxt);
+				int			ngb = 0;
+				const SiftGroupBounds *gb = sift_post_bounds(pc, &ngb);
+
+				if (gb != NULL)
+				{
+					if (ngb == 0)
+					{
+						lo = 1;
+						hi = 0;
+					}
+					else
+					{
+						lo = Max(lo, gb[0].gid);
+						hi = Min(hi, gb[ngb - 1].gid);
+					}
+				}
+				MemoryContextDelete(tcxt);
+				sift_sr_release(&p->seg[s]->sr);
+			}
+		}
+	}
+	*lo_out = lo;
+	*hi_out = hi;
+}
+
 /* Frees what the leaf reads in segment s: expanded terms, or the union term and its blob (its name is the leaf's) */
 static void
 leaf_release(EvalLeaf *l, int s)
@@ -86,11 +217,24 @@ static void
 union_seg(SiftPlan *p, EvalLeaf *l, int s, int min_bound, uint8 *left_out)
 {
 	SiftScoreRef ref = {(float4) p->st->dir->meta.k1, (float4) p->st->dir->meta.b, p->seg[s]->hdr->avgdl_ref};
-	LeafTerm   *t = MemoryContextAllocZero(p->mcxt, sizeof(LeafTerm));
+	LeafTerm   *t;
+	uint32		sb_lo,
+				sb_hi;
 
+	tail_conj_sb_span(p, l, s, &sb_lo, &sb_hi);
+	if (sb_lo > sb_hi)
+	{
+		l->nterms[s] = 0;
+		l->terms[s] = NULL;
+		if (left_out)
+			*left_out = 0;
+		return;
+	}
+	t = MemoryContextAllocZero(p->mcxt, sizeof(LeafTerm));
 	if (l->field && sift_seg_nfields(p->seg[s]) >= l->field)
 		ref.avgdl_ref[l->field - 1] = sift_seg_field_avgdl_ref(p->seg[s], l->field - 1);
-	t->blob = sift_prefix_union(p->seg[s], l->m, l->wide_key, l->wide_keylen, &ref, p->scoring && l->scoring, min_bound, p->mcxt, &t->info, left_out, &t->blob_pinned);
+	t->blob = sift_prefix_union(p->seg[s], l->m, l->wide_key, l->wide_keylen, &ref, p->scoring && l->scoring,
+								min_bound, sb_lo, sb_hi, p->mcxt, &t->info, left_out, &t->blob_pinned);
 	t->term = l->wide;
 	t->len = l->widelen;
 	l->nterms[s] = t->info.df > 0;
@@ -726,7 +870,7 @@ wide_merge(SiftPlan *p, EvalLeaf *l, TopTerms *tt, TermStream *ts, const char *h
  * time: the terms are not kept, and the accumulation is that of leaf_blended_df over the distinct terms in the same order.
  */
 double
-tail_wide_blended_df(SiftPlan *p, EvalLeaf *l, TopTerms *tt)
+tail_wide_blended_df(SiftPlan *p, EvalLeaf *l, TopTerms *tt, uint64 *nterms)
 {
 	WideAcc		acc = {.ndocs = p->stats.ndocs};
 	TermStream *ts = palloc0((p->nsegs + 1) * sizeof(TermStream));
@@ -758,18 +902,20 @@ tail_wide_blended_df(SiftPlan *p, EvalLeaf *l, TopTerms *tt)
 	}
 	pfree(ts);
 	pfree(wb);
+	if (nterms)
+		*nterms = acc.n;
 	return wide_result(&acc);
 }
 
 /* The top terms of a deferred leaf and the blended df, from the dictionaries; the leaf reads no term before this */
 double
-tail_weigh_top(SiftPlan *p, EvalLeaf *l, TopTerms *tt)
+tail_weigh_top(SiftPlan *p, EvalLeaf *l, TopTerms *tt, uint64 *nterms)
 {
 	tt->e = Min(Max(sift_max_expansions, 1), WIDE_TOP_MAX);
 	tt->t = palloc0(tt->e * sizeof(TopTerm));
 	l->tail_mb = MemoryContextAllocZero(p->mcxt, Max(p->nsegs, 1));
 	l->all_mb = MemoryContextAllocZero(p->mcxt, Max(p->nsegs, 1));
-	return tail_wide_blended_df(p, l, tt);
+	return tail_wide_blended_df(p, l, tt, nterms);
 }
 
 /* The kept terms of the deferred leaf (top_install) once its weight is known */
@@ -790,7 +936,7 @@ sift_plan_install_top(SiftPlan *p)
 
 		if (l->warm)
 		{
-			tail_weigh_top(p, l, &tt);
+			tail_weigh_top(p, l, &tt, NULL);
 			install_top(p, l, &tt);
 		}
 	}

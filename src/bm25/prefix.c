@@ -85,6 +85,7 @@ typedef struct Union
 	uint8	   *acc;			/* tf of every slot of the superblock being merged (a dense one), made by the first */
 	uint64		dirty[(1 << SLOT_BITS) / 64 / 64];	/* the blocks of 64 slots of acc that hold a tf */
 	bool		spilled;		/* over budget: postings go to parts */
+	uint64		nterms;			/* dictionary terms matched by m in this segment */
 	SpillPart  *parts;
 	int			nparts;
 	uint32		width;			/* superblocks per partition */
@@ -261,20 +262,28 @@ static void
 union_spill_start(Union *u)
 {
 	const SiftSegHeaderData *h = u->seg->hdr;
-	uint32		nsb = h->sb_hi - h->sb_lo + 1;
+	uint32		lo_off = u->from - h->sb_lo,
+				hi_off = u->to - h->sb_lo;
+	uint32		c0 = lo_off / SB_CHUNK,
+				c1 = hi_off / SB_CHUNK;
 	SpillRec	buf[SPILL_IO_CAP];
 
 	UNION_STAT(u->total > sift_prefix_stats.peak, peak, u->total);
-	spill_init(h->sb_lo, h->sb_hi, &u->parts, &u->nparts, &u->width);
-	for (uint32 c = 0; c < (nsb + SB_CHUNK - 1) / SB_CHUNK; c++)
+	spill_init(u->from, u->to, &u->parts, &u->nparts, &u->width);
+	for (uint32 c = c0; c <= c1; c++)
 	{
+		uint32		i0,
+					i1;
+
 		if (u->sb[c] == NULL)
 			continue;
-		for (uint32 i = c * SB_CHUNK; i < Min(nsb, (c + 1) * SB_CHUNK); i++)
+		i0 = Max(c * SB_CHUNK, lo_off);
+		i1 = Min(hi_off + 1, (c + 1) * SB_CHUNK);
+		for (uint32 i = i0; i < i1; i++)
 		{
 			SbPostings *b = &u->sb[c][i % SB_CHUNK];
 			uint32		gid = h->sb_lo + i;
-			SpillPart  *sp = &u->parts[(gid - h->sb_lo) / u->width];
+			SpillPart  *sp = &u->parts[(gid - u->from) / u->width];
 
 			for (uint32 j = 0; j < b->n;)
 			{
@@ -313,12 +322,14 @@ union_postings(Union *u, const SiftTermInfo *info)
 			uint32		gid = SIFT_GID(key);
 			uint8		tf = u->scoring ? info->inline_tf[i] : 1;
 
+			union_check(u, gid, key);
+			if (gid < u->from || gid > u->to)
+				continue;
 			if (u->spilled)
 			{
 				SpillRec	rec = {.gid = gid, .val = SLOT(key) << 8 | tf};
 
-				union_check(u, gid, key);
-				spill_write(&u->parts[(gid - u->seg->hdr->sb_lo) / u->width], &rec, 1);
+				spill_write(&u->parts[(gid - u->from) / u->width], &rec, 1);
 			}
 			else
 				union_add(u, gid, key, tf);
@@ -345,7 +356,7 @@ union_postings(Union *u, const SiftTermInfo *info)
 			SpillPart  *sp;
 
 			union_check(u, g->gid, 1);
-			sp = &u->parts[(g->gid - u->seg->hdr->sb_lo) / u->width];
+			sp = &u->parts[(g->gid - u->from) / u->width];
 			for (uint32 j = 0; j < k;)
 			{
 				uint32		m = Min(k - j, SPILL_IO_CAP);
@@ -378,6 +389,7 @@ union_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 
 	if (!sift_matcher_match(u->m, term, len))
 		return true;
+	u->nterms++;
 	if (info->max_bound < u->min_bound)
 	{
 		u->left_out = Max(u->left_out, info->max_bound);
@@ -662,8 +674,8 @@ union_emit_parts(Union *u, SpillPart *parts, int nparts)
 }
 
 static const uint8 *
-union_build(SiftSegment *seg, SiftTermMatcher *m, const SiftScoreRef *ref, bool scoring, int min_bound, MemoryContext mcxt,
-			SiftTermInfo *info, uint8 *left_out)
+union_build(SiftSegment *seg, SiftTermMatcher *m, const SiftScoreRef *ref, bool scoring, int min_bound,
+			uint32 sb_lo, uint32 sb_hi, MemoryContext mcxt, SiftTermInfo *info, uint8 *left_out, uint64 *nterms_out)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift prefix union");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -684,31 +696,35 @@ union_build(SiftSegment *seg, SiftTermMatcher *m, const SiftScoreRef *ref, bool 
 		sift_matcher_bounds(m, &lo, &lolen, &hi, &hilen);
 		u.field = lolen > 0 && SIFT_FIELD_TERM(lo[0], sift_seg_nfields(seg)) ? (unsigned char) lo[0] - SIFT_FIELD_BASE + 1 : 0;
 	}
-	union_scan(&u, h->sb_lo, h->sb_hi);
+	union_scan(&u, sb_lo, sb_hi);
 	if (u.spilled)
 		union_emit_parts(&u, u.parts, u.nparts);
 	else if (union_direct(&u))
-		union_emit(&u, h->sb_lo);
+		union_emit(&u, sb_lo);
 	else
-		union_emit_range(&u, h->sb_lo, h->sb_hi);
+		union_emit_range(&u, sb_lo, sb_hi);
 	if (u.any)
 		blob = sift_postw_end_term_mem(u.w, info, mcxt);
 	info->ldf = info->df;		/* the union holds live docs only */
 	info->slot = -1;
 	if (left_out)
 		*left_out = u.left_out;
+	if (nterms_out)
+		*nterms_out = u.nterms;
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return blob;
 }
 
-/* A blob is named by the segment (index file and generation) and the term it stands for */
+/* A blob is named by the segment (index file and generation), superblock span, and the term it stands for */
 typedef struct CacheKey
 {
 	RelFileLocator rel;
 	uint64		gen;
 	BlockNumber header_blk;
 	uint64		live_ndocs;		/* the union holds live docs only: another VACUUM makes another blob */
+	uint32		sb_lo;
+	uint32		sb_hi;
 	uint16		keylen;
 	bool		scoring;
 	uint8		min_bound;		/* the union leaves the terms with a smaller bound out: 0 is the union of all of them */
@@ -721,6 +737,7 @@ typedef struct CacheEnt
 	SiftTermInfo info;
 	uint8	   *blob;			/* with its padding; NULL for an inline term */
 	uint8		left_out;		/* the largest bound among the terms the union left out */
+	uint64		nterms;			/* dictionary terms matched by the leaf in this segment */
 	Size		size;
 	uint64		used;			/* sift_cache_tick() of its last use */
 	bool		stale;
@@ -735,7 +752,8 @@ static CacheEnt *cache_newest;
 static CacheEnt *cache_lru;
 
 static void
-cache_key(const SiftSegment *seg, const char *key, int keylen, bool scoring, int min_bound, CacheKey *k)
+cache_key(const SiftSegment *seg, const char *key, int keylen, bool scoring, int min_bound,
+		  uint32 sb_lo, uint32 sb_hi, CacheKey *k)
 {
 	uint64		sum_dl;
 
@@ -744,6 +762,8 @@ cache_key(const SiftSegment *seg, const char *key, int keylen, bool scoring, int
 	k->gen = seg->entry.gen;
 	k->header_blk = seg->entry.header_blk;
 	sift_seg_live_totals((SiftSegment *) seg, &k->live_ndocs, &sum_dl);
+	k->sb_lo = sb_lo;
+	k->sb_hi = sb_hi;
 	k->keylen = keylen;
 	k->scoring = scoring;
 	k->min_bound = (uint8) min_bound;
@@ -842,7 +862,7 @@ sift_prefix_drop_file(const RelFileLocator *loc)
 }
 
 static void
-cache_put(const CacheKey *k, const SiftTermInfo *info, const uint8 *blob, uint8 left_out)
+cache_put(const CacheKey *k, const SiftTermInfo *info, const uint8 *blob, uint8 left_out, uint64 nterms)
 {
 	Size		size = sizeof(CacheEnt) + (blob ? (Size) info->post_len + SIFT_KERN_PAD : 0);
 	CacheEnt   *e;
@@ -868,6 +888,7 @@ cache_put(const CacheKey *k, const SiftTermInfo *info, const uint8 *blob, uint8 
 	e->info = *info;
 	e->blob = copy;
 	e->left_out = left_out;
+	e->nterms = nterms;
 	e->size = size;
 	e->pins = 0;
 	e->stale = false;
@@ -878,26 +899,53 @@ cache_put(const CacheKey *k, const SiftTermInfo *info, const uint8 *blob, uint8 
 
 /*
  * A cached blob answers a scoring request, and the other way round only with its own kind; the union of all the terms answers a request that leaves terms out
- * (it holds them, which the caller's score allows), and a union that leaves terms out answers the request for the same bound only. The caller holds the cache lock and pins the entry before it lets go.
+ * (it holds them, which the caller's score allows), and a union that leaves terms out answers the request for the same bound only. A full-segment union also
+ * answers any narrowed [sb_lo, sb_hi] request. The caller holds the cache lock and pins the entry before it lets go.
  */
 static CacheEnt *
-cache_find(const SiftSegment *seg, const char *key, int keylen, bool scoring, int min_bound)
+cache_find(const SiftSegment *seg, const char *key, int keylen, bool scoring, int min_bound, uint32 sb_lo, uint32 sb_hi)
 {
+	const SiftSegHeaderData *h = seg->hdr;
 	const int	bounds[2] = {0, min_bound};
+	const uint32 rlo[2] = {h->sb_lo, sb_lo};
+	const uint32 rhi[2] = {h->sb_hi, sb_hi};
+	int			nr = (sb_lo != h->sb_lo || sb_hi != h->sb_hi) ? 2 : 1;
 	CacheEnt   *e = NULL;
 	CacheKey	k;
 
 	if (cache == NULL)
 		return NULL;
-	for (int b = 0; b < (min_bound > 0 ? 2 : 1) && e == NULL; b++)
-		for (int plain = 0; plain <= !scoring && e == NULL; plain++)
-		{
-			cache_key(seg, key, keylen, !plain, bounds[b], &k);
-			e = hash_search(cache, &k, HASH_FIND, NULL);
-			if (e && e->stale)
-				e = NULL;
-		}
+	for (int r = 0; r < nr && e == NULL; r++)
+		for (int b = 0; b < (min_bound > 0 ? 2 : 1) && e == NULL; b++)
+			for (int plain = 0; plain <= !scoring && e == NULL; plain++)
+			{
+				cache_key(seg, key, keylen, !plain, bounds[b], rlo[r], rhi[r], &k);
+				e = hash_search(cache, &k, HASH_FIND, NULL);
+				if (e && e->stale)
+					e = NULL;
+			}
 	return e;
+}
+
+bool
+sift_prefix_cache_has(const SiftSegment *seg, const char *key, int keylen, bool scoring,
+					  int min_bound, uint32 sb_lo, uint32 sb_hi, int lim)
+{
+	const SiftSegHeaderData *h = seg->hdr;
+	CacheEnt   *e;
+	bool		found;
+
+	if (key == NULL || keylen <= 0 || keylen > SIFT_PREFIX_KEY_MAX || sift_cache_limit_bytes() == 0)
+		return false;
+	sb_lo = Max(sb_lo, h->sb_lo);
+	sb_hi = Min(sb_hi, h->sb_hi);
+	if (sb_lo > sb_hi)
+		return false;
+	sift_host_cache_lock();
+	e = cache_find(seg, key, keylen, scoring, min_bound, sb_lo, sb_hi);
+	found = e != NULL && e->nterms > (uint64) lim;
+	sift_host_cache_unlock();
+	return found;
 }
 
 static void
@@ -922,20 +970,33 @@ cache_unpin(void *arg)
  */
 const uint8 *
 sift_prefix_union(SiftSegment *seg, SiftTermMatcher *m, const char *key, int keylen, const SiftScoreRef *ref,
-				  bool scoring, int min_bound, MemoryContext mcxt, SiftTermInfo *info, uint8 *left_out, bool *pinned)
+				  bool scoring, int min_bound, uint32 sb_lo, uint32 sb_hi, MemoryContext mcxt,
+				  SiftTermInfo *info, uint8 *left_out, bool *pinned)
 {
+	const SiftSegHeaderData *h = seg->hdr;
 	bool		cached = key != NULL && keylen <= SIFT_PREFIX_KEY_MAX && sift_cache_limit_bytes() > 0;
 	const uint8 *blob;
 	uint8		left = 0;
+	uint64		nterms = 0;
 
 	*pinned = false;
+	sb_lo = Max(sb_lo, h->sb_lo);
+	sb_hi = Min(sb_hi, h->sb_hi);
+	if (sb_lo > sb_hi)
+	{
+		memset(info, 0, sizeof(SiftTermInfo));
+		info->slot = -1;
+		if (left_out)
+			*left_out = 0;
+		return NULL;
+	}
 	if (cached)
 	{
 		CacheEnt   *e;
 		MemoryContextCallback *pin = MemoryContextAlloc(mcxt, sizeof(*pin));
 
 		sift_host_cache_lock();
-		e = cache_find(seg, key, keylen, scoring, min_bound);
+		e = cache_find(seg, key, keylen, scoring, min_bound, sb_lo, sb_hi);
 		if (e)
 		{
 			*info = e->info;
@@ -952,14 +1013,14 @@ sift_prefix_union(SiftSegment *seg, SiftTermMatcher *m, const char *key, int key
 		sift_host_cache_unlock();
 		pfree(pin);
 	}
-	blob = union_build(seg, m, ref, scoring, min_bound, mcxt, info, &left);
+	blob = union_build(seg, m, ref, scoring, min_bound, sb_lo, sb_hi, mcxt, info, &left, &nterms);
 	if (cached)
 	{
 		CacheKey	k;
 
-		cache_key(seg, key, keylen, scoring, min_bound, &k);
+		cache_key(seg, key, keylen, scoring, min_bound, sb_lo, sb_hi, &k);
 		sift_host_cache_lock();
-		cache_put(&k, info, blob, left);
+		cache_put(&k, info, blob, left, nterms);
 		sift_host_cache_unlock();
 	}
 	if (left_out)

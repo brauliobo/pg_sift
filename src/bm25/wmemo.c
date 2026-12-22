@@ -109,15 +109,15 @@ memo_eligible(const SiftPlan *p, const EvalLeaf *l)
 
 /* The name of the index state and the leaf: the index file, the document count of the plan, every segment and the leaf's own name */
 static uint8 *
-memo_name(const SiftPlan *p, const EvalLeaf *l, uint32 *len)
+memo_name_key(const SiftPlan *p, const char *key, int keylen, uint32 *len)
 {
-	Size		n = sizeof(RelFileLocator) + sizeof(double) + 2 * sizeof(int32) + p->nsegs * sizeof(MemoPart) + l->wide_keylen;
+	Size		n = sizeof(RelFileLocator) + sizeof(double) + 2 * sizeof(int32) + p->nsegs * sizeof(MemoPart) + keylen;
 	uint8	   *b = palloc0(n),
 			   *w = b;
 	RelFileLocator rel = p->seg[0]->index->rd_locator;
 	double		ndocs = p->stats.ndocs;
 	int32		nsegs = p->nsegs,
-				keylen = l->wide_keylen;
+				klen = keylen;
 
 	memcpy(w, &rel, sizeof(rel));
 	w += sizeof(rel);
@@ -125,8 +125,8 @@ memo_name(const SiftPlan *p, const EvalLeaf *l, uint32 *len)
 	w += sizeof(ndocs);
 	memcpy(w, &nsegs, sizeof(nsegs));
 	w += sizeof(nsegs);
-	memcpy(w, &keylen, sizeof(keylen));
-	w += sizeof(keylen);
+	memcpy(w, &klen, sizeof(klen));
+	w += sizeof(klen);
 	for (int s = 0; s < p->nsegs; s++)
 	{
 		MemoPart	mp = {.gen = p->seg[s]->entry.gen,.header_blk = p->seg[s]->entry.header_blk};
@@ -137,9 +137,15 @@ memo_name(const SiftPlan *p, const EvalLeaf *l, uint32 *len)
 		memcpy(w, &mp, sizeof(mp));
 		w += sizeof(mp);
 	}
-	memcpy(w, l->wide_key, l->wide_keylen);
+	memcpy(w, key, keylen);
 	*len = n;
 	return b;
+}
+
+static uint8 *
+memo_name(const SiftPlan *p, const EvalLeaf *l, uint32 *len)
+{
+	return memo_name_key(p, l->wide_key, l->wide_keylen, len);
 }
 
 static uint64
@@ -189,8 +195,29 @@ sift_wide_memo_find(const SiftPlan *p, const EvalLeaf *l, SiftWideMemo *out, uin
 	return e != NULL;
 }
 
+bool
+sift_wide_memo_check(const SiftPlan *p, const char *key, int keylen, int lim)
+{
+	uint32		len;
+	uint8	   *name;
+	uint64		hash;
+	MemoEnt    *e;
+	bool		hit;
+
+	if (sift_cache_limit_bytes() == 0 || key == NULL || keylen <= 0 || p->nsegs == 0 || p->nwbuf > 0)
+		return false;
+	name = memo_name_key(p, key, keylen, &len);
+	hash = memo_hash(name, len);
+	sift_host_cache_lock();
+	e = memo_find(name, len, hash);
+	hit = e != NULL && e->memo.nterms > (uint64) lim;
+	sift_host_cache_unlock();
+	pfree(name);
+	return hit;
+}
+
 void
-sift_wide_memo_store(const SiftPlan *p, const EvalLeaf *l, double df_blend, const uint8 *all_mb)
+sift_wide_memo_store(const SiftPlan *p, const EvalLeaf *l, double df_blend, const uint8 *all_mb, uint64 nterms)
 {
 	uint32		len;
 	uint8	   *name;
@@ -223,7 +250,7 @@ sift_wide_memo_store(const SiftPlan *p, const EvalLeaf *l, double df_blend, cons
 			hash_search(memo_tab, &hash, HASH_REMOVE, NULL);
 		else
 		{
-			*e = (MemoEnt) {.hash = hash,.memo = {df_blend, -INFINITY, 0},.namelen = len,.nsegs = p->nsegs};
+			*e = (MemoEnt) {.hash = hash,.memo = {df_blend, nterms, -INFINITY, 0},.namelen = len,.nsegs = p->nsegs};
 			e->all_mb = (uint8 *) (e + 1);
 			e->name = e->all_mb + p->nsegs;
 			memcpy(e->all_mb, all_mb, p->nsegs);

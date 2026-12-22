@@ -14,13 +14,16 @@
 typedef struct SiftWideMemo
 {
 	double		df_blend;
+	uint64		nterms;
 	float4		theta;
 	int64		k;
 } SiftWideMemo;
 
 /* The leaf of a ranked plan of one leaf, the write buffers holding none of its terms, and a name to find it by (all_mb: [nsegs]) */
-extern void sift_wide_memo_store(const SiftPlan *p, const EvalLeaf *l, double df_blend, const uint8 *all_mb);
+extern void sift_wide_memo_store(const SiftPlan *p, const EvalLeaf *l, double df_blend, const uint8 *all_mb, uint64 nterms);
 extern void sift_wide_memo_hint(const SiftPlan *p, const EvalLeaf *l, int64 k, float4 theta);
+/* True when the memo already records this leaf for the current immutable segments with more than lim distinct live terms */
+extern bool sift_wide_memo_check(const SiftPlan *p, const char *key, int keylen, int lim);
 /* The index file is built again in place: its generations start again, so the memos of the file name the contents before */
 extern void sift_wide_memo_drop_file(const RelFileLocator *loc);
 

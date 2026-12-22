@@ -19,6 +19,7 @@
 #include "bm25/eval/int.h"
 #include "bm25/prefix.h"
 #include "bm25/segment/segment.h"
+#include "bm25/wmemo.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/f1/store/store.h"
@@ -567,6 +568,41 @@ leaf_term_count(const SiftPlan *p, const EvalLeaf *l)
 }
 
 /*
+ * True when leaf l is inside a top-level EN_AND with a selective required plain-term sibling
+ * (already resolved before matcher leaves), so keeping > WIDE_TOP_MAX separate cursors would
+ * re-scan dictionary blocks and posting blobs instead of using a superblock-pruned cached union.
+ */
+static bool
+conj_selective_sibling(const SiftPlan *p, const EvalLeaf *l)
+{
+	if (p->root == NULL || p->root->kind != EN_AND || p->nsegs == 0)
+		return false;
+	for (int c = 0; c < p->root->nchild; c++)
+	{
+		const EvalNode *ch = p->root->child[c];
+		const EvalLeaf *sib;
+		uint64		df = 0;
+		bool		multi_sb = false;
+
+		if (ch->kind != EN_LEAF)
+			continue;
+		sib = &p->leaves[ch->leaf];
+		if (sib == l || sib->node->kind != SQ_TERM)
+			continue;
+		for (int s = 0; s < p->nsegs; s++)
+		{
+			if (sib->nterms[s] == 0)
+				return true;
+			df += sib->terms[s][0].info.df;
+			multi_sb |= p->seg[s]->hdr->sb_hi > p->seg[s]->hdr->sb_lo;
+		}
+		if (multi_sb && df <= Max(p->seg_ndocs / 16, (uint64) 1))
+			return true;
+	}
+	return false;
+}
+
+/*
  * A dictionary keeps the terms of vacuumed docs until its segment is rewritten.
  * They match nothing, so the limit applies to terms with a live posting;
  * a leaf over sift.max_expansions or the global plan expansion budget widens.
@@ -576,19 +612,63 @@ resolve_leaf(SiftPlan *p, EvalLeaf *l)
 {
 	const SiftQNode *node = l->node;
 	const int	rem = p->exp_budget > p->exp_used ? p->exp_budget - p->exp_used : 0;
-	int			lim;
+	bool		conj_narrow;
+	int			leaf_lim,
+				lim;
 	bool		over,
 				hit_plan;
 
 	l->m = node->kind == SQ_TERM ? NULL : sift_matcher_create(node);
 	if (l->m == NULL)
 		l->hash = sift_term_hash(node->text, node->textlen);
-	lim = l->m == NULL ? sift_max_expansions : Min(sift_max_expansions, rem);
+	conj_narrow = l->m != NULL && !p->capped && l->phrase == NULL && conj_selective_sibling(p, l);
+	leaf_lim = conj_narrow ? Min(sift_max_expansions, WIDE_TOP_MAX) : sift_max_expansions;
+	lim = l->m == NULL ? sift_max_expansions : Min(leaf_lim, rem);
 	over = l->m != NULL && !p->capped && lim == 0 && p->nsegs > 0;
 	hit_plan = over;
 	l->nterms = MemoryContextAllocZero(p->mcxt, p->nsegs * sizeof(int));
 	l->terms = MemoryContextAllocZero(p->mcxt, p->nsegs * sizeof(LeafTerm *));
 	l->tail_none = 1.0;
+
+	/* Probe backend wide memo / prefix union cache before scanning the dictionary. */
+	if (l->m != NULL && !p->capped && l->phrase == NULL && !over && p->nsegs > 0)
+	{
+		char		key[SIFT_PREFIX_KEY_MAX];
+		int			keylen = tail_wide_key(node, key);
+
+		if (keylen > 0)
+		{
+			if (p->scoring && !p->recheck && l->scoring)
+			{
+				if (sift_wide_memo_check(p, key, keylen, lim))
+				{
+					tail_defer_leaf(p, l);
+					return;
+				}
+			}
+			else
+			{
+				bool		all_cached = true;
+
+				for (int s = 0; s < p->nsegs && all_cached; s++)
+				{
+					uint32		sb_lo,
+								sb_hi;
+
+					tail_conj_sb_span(p, l, s, &sb_lo, &sb_hi);
+					if (sb_lo <= sb_hi &&
+						!sift_prefix_cache_has(p->seg[s], key, keylen, p->scoring && l->scoring, 0, sb_lo, sb_hi, lim))
+						all_cached = false;
+				}
+				if (all_cached)
+				{
+					tail_widen_leaf(p, l);
+					return;
+				}
+			}
+		}
+	}
+
 	for (int s = 0; s < p->nsegs && !over; s++)
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -597,7 +677,7 @@ resolve_leaf(SiftPlan *p, EvalLeaf *l)
 	}
 	if (l->m != NULL && !p->capped && !over && distinct_terms(p, l) > lim)
 		over = !expand_live(p, l, lim) || distinct_terms(p, l) > lim;
-	if (over && lim < sift_max_expansions)
+	if (over && lim < leaf_lim)
 		hit_plan = true;
 	if (l->m != NULL && !over)
 	{
@@ -791,8 +871,13 @@ plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, cons
 	p->complement = complement_branch(p->root);
 	if (p->recheck && !p->scoring)
 		p->sure = sure_tree(p);
+	/* Resolve plain terms first so conjunctive AND siblings can narrow matcher leaves. */
 	for (int i = 0; i < p->nleaves; i++)
-		resolve_leaf(p, &p->leaves[i]);
+		if (p->leaves[i].node->kind == SQ_TERM)
+			resolve_leaf(p, &p->leaves[i]);
+	for (int i = 0; i < p->nleaves; i++)
+		if (p->leaves[i].node->kind != SQ_TERM)
+			resolve_leaf(p, &p->leaves[i]);
 	bind_field_totals(p, shared);
 	if (shared)
 		import_wbuf(p, shared);

@@ -835,11 +835,13 @@ weigh_leaf(SiftPlan *p, EvalLeaf *l)
 	if (l->wide)
 	{
 		if (!l->deferred)
-			df_blend = tail_wide_blended_df(p, l, NULL);
+			df_blend = tail_wide_blended_df(p, l, NULL, NULL);
 		else if (!sift_wide_memo_warm(p, l, &df_blend))
 		{
-			df_blend = tail_weigh_top(p, l, &tt);
-			sift_wide_memo_store(p, l, df_blend, l->all_mb);
+			uint64		nterms = 0;
+
+			df_blend = tail_weigh_top(p, l, &tt, &nterms);
+			sift_wide_memo_store(p, l, df_blend, l->all_mb, nterms);
 		}
 	}
 	else
