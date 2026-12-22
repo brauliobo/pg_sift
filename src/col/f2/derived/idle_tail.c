@@ -221,6 +221,8 @@ bool
 sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(index);
+	const BlockNumber nblocks = RelationGetNumberOfBlocks(index);
+	const BlockNumber eff_hw = sift_fsm_effective_high_water(index, hw, nblocks);
 	const SiftF2Free space = sift_f2_inspect_free(index);
 	uint64		available;
 	uint64		reusable = space.reusable_blocks;
@@ -230,8 +232,8 @@ sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNu
 	meta.high_water = hw;
 	available = sift_f2_reclaimable_blocks(index, &meta, top);
 	if (available < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
-		available * 100 < (uint64) hw * (top != InvalidBlockNumber ? SIFT_TAIL_SHRINK_FREE_PCT : SIFT_TAIL_PIECES_PCT) ||
-		hw > RelationGetNumberOfBlocks(index) ||
+		available * 100 < (uint64) eff_hw * (top != InvalidBlockNumber ? SIFT_TAIL_SHRINK_FREE_PCT : SIFT_TAIL_PIECES_PCT) ||
+		eff_hw == 0 || eff_hw > nblocks ||
 		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
 		return false;
 	if (space.quarantine_blocks)
@@ -247,23 +249,23 @@ sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNu
 			sift_fsm_reclaim_maintenance(index);
 		reusable = sift_fsm_reusable_blocks(index);
 	}
-	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT)
+	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) eff_hw * SIFT_TAIL_PIECES_PCT)
 	{
 		uint64 avail2 = sift_f2_reclaimable_blocks(index, &meta, top);
 
-		if (top == InvalidBlockNumber || hw <= top ||
+		if (top == InvalidBlockNumber || eff_hw <= top ||
 			avail2 < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
-			avail2 * 100 < (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT)
+			avail2 * 100 < (uint64) eff_hw * SIFT_TAIL_SHRINK_FREE_PCT)
 			return false;
-		*cut_out = sift_fsm_rehome_cut(index, top, hw);
-		return *cut_out < hw;
+		*cut_out = sift_fsm_rehome_cut(index, top, eff_hw);
+		return *cut_out < eff_hw;
 	}
 	span = Min(reusable, SIFT_TAIL_MOVE_BLOCKS);
 	if (span < SIFT_TAIL_SHRINK_MIN_BLOCKS)
 		return false;
-	*cut_out = hw - (BlockNumber) span;
+	*cut_out = eff_hw > span ? eff_hw - (BlockNumber) span : 0;
 	if (top != InvalidBlockNumber && top < *cut_out)
-		*cut_out = Min(*cut_out, sift_fsm_rehome_cut(index, top, hw));
+		*cut_out = Min(*cut_out, sift_fsm_rehome_cut(index, top, eff_hw));
 	return true;
 }
 
@@ -271,7 +273,9 @@ bool
 sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from)
 {
 	sift_phase_visit(sift_resource_id(col_derived_refresh, move_idle_tail_visits, count));
-	const BlockNumber hw = sift_col_meta_read(index).high_water;
+	const BlockNumber raw_hw = sift_col_meta_read(index).high_water;
+	const BlockNumber nblocks = RelationGetNumberOfBlocks(index);
+	const BlockNumber hw = sift_fsm_effective_high_water(index, raw_hw, nblocks);
 	uint32 dir_meta = 1;
 	BlockNumber cut, immovable_hi = 0, max_dir = 0;
 	SiftDerivedLedger next = *previous;
@@ -285,13 +289,13 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 	int nto = 0;
 	bool tail_dir = false;
 
-	if (hw > RelationGetNumberOfBlocks(index) ||
+	if (hw == 0 || hw > nblocks ||
 		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
 		return false;
 	part = live_tail_part(index, previous, hw, skip_gen_from, &tail_dir);
 	if (!part && !tail_dir)
 		return false;
-	if (!sift_derived_tail_cut(index, previous, hw, &cut))
+	if (!sift_derived_tail_cut(index, previous, raw_hw, &cut))
 		return false;
 	reusable = sift_fsm_reusable_blocks(index);
 	const BlockNumber span_cut = reusable >= SIFT_TAIL_SHRINK_MIN_BLOCKS
@@ -507,15 +511,17 @@ static bool
 rehome_tail_meta_slabs(Relation index)
 {
 	const SiftColMetaPageData meta = sift_col_meta_read(index);
-	const BlockNumber hw = meta.high_water;
-	const BlockNumber top = sift_fsm_slab_rehome_start(index, hw);
+	const BlockNumber raw_hw = meta.high_water;
+	const BlockNumber nblocks = RelationGetNumberOfBlocks(index);
+	const BlockNumber hw = sift_fsm_effective_high_water(index, raw_hw, nblocks);
+	const BlockNumber top = sift_fsm_slab_rehome_start(index, raw_hw);
 	BlockNumber cut;
 	uint32		shortage;
 	uint32		used;
 	bool		adopted = false;
 	uint32 volatile moved = 0;
 
-	if (top == InvalidBlockNumber || hw > RelationGetNumberOfBlocks(index) ||
+	if (top == InvalidBlockNumber || hw == 0 || hw > nblocks ||
 		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
 		return false;
 	cut = sift_fsm_rehome_cut(index, top, hw);
