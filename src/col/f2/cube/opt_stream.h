@@ -87,7 +87,15 @@ extern void sift_opt_put_group_frame(StringInfo out, const SiftScopeCubeAcc *a, 
 extern bool sift_opt_get_group_frame(const char *p, uint32 len, SiftScopeCubeAcc *a,
 									 uint16 expect_mask, uint16 want_mask, bool want_dim_bins, uint8 ext_mode);
 
+#define SIFT_EXT_TOP2_MIN_ROWS	128U
+#define SIFT_EXT_TOP2_KEY_ROWS	4096U
+static inline uint32
+sift_ext_top2_key_min(uint64 row_count)
+{
+	return row_count >= SIFT_EXT_TOP2_KEY_ROWS ? SIFT_EXT_TOP2_MIN_ROWS : 0U;
+}
 extern void sift_scube_write_opt(StringInfo out, const SiftScopeCubeAcc *a, SiftOptWriters *opt);
+extern void sift_scube_write_ex(StringInfo out, const SiftScopeCubeAcc *a, SiftOptWriters *opt, uint32 top2_min_rows);
 extern bool sift_scube_read_ext(const SiftScopeMeta *m, const SiftScopeSection *s, uint64 off, uint32 len,
 								SiftScopeNeedMask need, SiftScopeCubeAcc *a);
 extern void sift_opt_rebind_cube(StringInfo out, const SiftScopeMeta *src, const SiftScopeSection *sec,

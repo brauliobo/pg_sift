@@ -540,7 +540,7 @@ clean_maint_fast_path(Relation rel, SiftF2VacuumMode mode, bool changed, SiftCom
 	SiftTtlPolicy ttl;
 	SiftFsmStats fs;
 
-	if (mode == SIFT_F2_VACUUM_MERGE_ALL || changed || !rel->rd_index->indisvalid)
+	if (mode == SIFT_F2_VACUUM_MERGE_ALL || changed || !rel->rd_index->indisvalid || sift_f2_scoped(rel))
 		return false;
 	if (!sift_maint_clean_get(rel->rd_locator.dbOid, rel->rd_locator.spcOid, rel->rd_locator.relNumber, &clean))
 		return false;
@@ -589,6 +589,7 @@ clean_maint_record(Relation rel, const SiftColMetaPageData *meta, const SiftMani
 	bool		has_hot_parts = false;
 
 	if (settled_version == 0 ||
+		sift_f2_scoped(rel) ||
 		meta->manifest_version != settled_version ||
 		mr->version != settled_version ||
 		meta->total_dead != 0 ||

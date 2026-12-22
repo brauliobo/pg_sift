@@ -313,15 +313,16 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 	initStringInfo(blk);
 	if (mode == SIFT_COAL_MEM_EXACT)
 		ncmembers = sift_i64_sort_unique(cmembers, ncmembers);
-	sift_l1_encode_full(blk, d, refs, nrefs,
-						mode == SIFT_COAL_MEM_EXACT ? cmembers : NULL,
-						mode == SIFT_COAL_MEM_EXACT ? ncmembers : 0,
-						mode == SIFT_COAL_MEM_BLOOM ? bloom : NULL,
-						mode == SIFT_COAL_MEM_BLOOM ? bloom_len : 0,
-						&c_all, &c_months, &c_days,
-						c_excl != NULL && c_excl->all.row_count > 0 ? &c_excl->all : NULL,
-						c_excl != NULL ? &c_excl->months : NULL,
-						c_excl != NULL ? &c_excl->days : NULL);
+	sift_l1_encode_full_ex(blk, d, refs, nrefs,
+						   mode == SIFT_COAL_MEM_EXACT ? cmembers : NULL,
+						   mode == SIFT_COAL_MEM_EXACT ? ncmembers : 0,
+						   mode == SIFT_COAL_MEM_BLOOM ? bloom : NULL,
+						   mode == SIFT_COAL_MEM_BLOOM ? bloom_len : 0,
+						   &c_all, &c_months, &c_days,
+						   c_excl != NULL && c_excl->all.row_count > 0 ? &c_excl->all : NULL,
+						   c_excl != NULL ? &c_excl->months : NULL,
+						   c_excl != NULL ? &c_excl->days : NULL,
+						   b->spec.no_opt_streams ? 2U : sift_ext_top2_key_min(c_all.row_count));
 	if (cmembers != NULL)
 		pfree(cmembers);
 	if (bloom != NULL)
@@ -801,8 +802,11 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			if (k->l2_months.n > 0) rec.root.flags |= SIFT_L2_HAS_MONTHS;
 			if (b->end_work.time.order.n == 0)
 			{
+				const uint32 top2_min = (sift_emit_stream_is_shard(st) || b->spec.no_opt_streams) ? 2U :
+					sift_ext_top2_key_min(k->l2_all.row_count);
+
 				initStringInfo(&l2);
-				sift_l2_block_opt(&l2, &rec.root, &k->l2_all, &k->l2_months, sift_emit_stream_opt(st));
+				sift_l2_block_ex(&l2, &rec.root, &k->l2_all, &k->l2_months, sift_emit_stream_opt(st), top2_min);
 				rec.l2block = l2.data; rec.l2block_len = l2.len;
 			}
 			if (has_time)

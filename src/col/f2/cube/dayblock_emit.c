@@ -28,7 +28,7 @@ stream_cube(SiftScopeWrite *out, const SiftScopeCubeAcc *cube, SiftOptWriters *o
 	uint32		len;
 
 	initStringInfo(&cb);
-	sift_scube_write_opt(&cb, cube, opt);
+	sift_scube_write_ex(&cb, cube, opt, sift_ext_top2_key_min(cube->row_count));
 	len = (uint32) cb.len;
 	sift_scope_write(out, cb.data, (uint64) len);
 	pfree(cb.data);

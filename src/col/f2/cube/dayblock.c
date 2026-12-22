@@ -8,6 +8,7 @@
 #include "core/cmp.h"
 #include "col/compress.h"
 #include "col/f2/cube/dayblock_int.h"
+#include "col/f2/cube/opt_stream.h"
 
 #define SDAY_SORTED_MAX			16
 
@@ -440,7 +441,7 @@ sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out)
 	acc.time_max_cnt = de->time_max_cnt;
 	if (t->shape.nmeas > 0)
 		memcpy(acc.leaf, t->meas + (Size) de->slot * t->shape.nmeas, (Size) t->shape.nmeas * sizeof(SiftScopeLeafAgg));
-	sift_scube_write(out, &acc);
+	sift_scube_write_opt(out, &acc, NULL);
 }
 
 /* Pack all days in [start, start + nentries) belonging to (key_ord, month_id) into 1 DayBlock (costed sparse vs dense) */

@@ -14,7 +14,7 @@ static void
 pcontrib_ensure_excl(SiftKeyExcl **ex, SiftScopeShape shape)
 {
 	if (*ex != NULL) return;
-	*ex = palloc(sizeof(SiftKeyExcl));
+	*ex = palloc0(sizeof(SiftKeyExcl));
 	sift_scube_init(&(*ex)->all, shape);
 	sift_smonth_init(&(*ex)->months);
 	sift_sday_init(&(*ex)->days);

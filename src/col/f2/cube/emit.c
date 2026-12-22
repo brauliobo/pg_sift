@@ -144,7 +144,8 @@ sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows)
 }
 
 uint32
-sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len, SiftOptWriters *opt)
+sift_scope_write_months_ex(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len,
+						   SiftOptWriters *opt, uint32 top2_min_rows)
 {
 	SiftScopeMonthCell *cells = palloc(sizeof(*cells) * months->n);
 	uint32		dir;
@@ -155,7 +156,7 @@ sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint3
 		uint32		at = blk->len;
 		uint32		len;
 
-		sift_scube_write_opt(blk, &months->e[i].cube, opt);
+		sift_scube_write_ex(blk, &months->e[i].cube, opt, top2_min_rows);
 		len = blk->len - at;
 		if (opt == NULL && months->n == 1 && len == all_len && memcmp(blk->data + all_off, blk->data + at, len) == 0)
 		{
@@ -168,6 +169,12 @@ sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint3
 	appendBinaryStringInfo(blk, (char *) cells, months->n * sizeof(*cells));
 	pfree(cells);
 	return dir;
+}
+
+uint32
+sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len, SiftOptWriters *opt)
+{
+	return sift_scope_write_months_ex(blk, months, all_off, all_len, opt, SIFT_EXT_TOP2_MIN_ROWS);
 }
 
 static bool
@@ -191,11 +198,11 @@ same_cube_inline(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b)
 
 /* The level-2 block of a key: its all-time cube, the cubes of its months, their directory */
 void
-sift_l2_block_opt(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all,
-				  const SiftScopeMonthTable *months, SiftOptWriters *opt)
+sift_l2_block_ex(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all,
+				 const SiftScopeMonthTable *months, SiftOptWriters *opt, uint32 top2_min_rows)
 {
 	root->all_cube_off = blk->len;
-	sift_scube_write_opt(blk, all, opt);
+	sift_scube_write_ex(blk, all, opt, top2_min_rows);
 	root->all_cube_len = blk->len - root->all_cube_off;
 	sift_smonth_sort(months);
 	if (months->n > UINT16_MAX)
@@ -213,8 +220,15 @@ sift_l2_block_opt(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc 
 			appendBinaryStringInfo(blk, (char *) &cell, sizeof(cell));
 		}
 		else
-			root->month_dir_off = sift_scope_write_months(blk, months, root->all_cube_off, root->all_cube_len, opt);
+			root->month_dir_off = sift_scope_write_months_ex(blk, months, root->all_cube_off, root->all_cube_len, opt, top2_min_rows);
 	}
+}
+
+void
+sift_l2_block_opt(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all,
+				  const SiftScopeMonthTable *months, SiftOptWriters *opt)
+{
+	sift_l2_block_ex(blk, root, all, months, opt, SIFT_EXT_TOP2_MIN_ROWS);
 }
 
 void

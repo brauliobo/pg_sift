@@ -5,6 +5,8 @@
 #include "core/cmp.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
+#include "col/f2/cube/emit_stream.h"
+#include "col/f2/cube/opt_stream.h"
 
 static void
 node_append(SiftScopeBuild *b, const NodeRec *n)
@@ -47,8 +49,10 @@ sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo bl
 	if (excl && sift_sbld_l1_meas_only(b) && k->l1_excl->days.n > 0)
 		sift_smonth_from_days(&k->l1_excl->months, sift_sbld_l1_shape(b), &k->l1_excl->days);
 	sift_smonth_sort(&k->l1_months);
-	sift_l1_encode(blk, d, k->refs, k->nrefs, has_members ? k->members : NULL, has_members ? k->nmembers : 0, &k->l1_all, &k->l1_months, &k->l1_days,
-				   excl ? &k->l1_excl->all : NULL, excl ? &k->l1_excl->months : NULL, excl ? &k->l1_excl->days : NULL);
+	sift_l1_encode_full_ex(blk, d, k->refs, k->nrefs, has_members ? k->members : NULL, has_members ? k->nmembers : 0, NULL, 0,
+						   &k->l1_all, &k->l1_months, &k->l1_days,
+						   excl ? &k->l1_excl->all : NULL, excl ? &k->l1_excl->months : NULL, excl ? &k->l1_excl->days : NULL,
+						   b->spec.no_opt_streams ? 2U : sift_ext_top2_key_min(k->l1_all.row_count));
 	k->has_null_time |= b->spec.time_leaf >= 0 && !sift_scope_months_cover(&k->l1_months, d->row_count);
 	n->block_len = blk->len;
 	n->pm_ord = k->ord;

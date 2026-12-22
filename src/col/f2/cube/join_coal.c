@@ -77,11 +77,11 @@ bloom_est_members(uint64 set_bits, uint32 bloom_len)
 }
 
 void
-sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *refs, uint32 nrefs,
-					const int64 *members, uint32 nmembers, const char *raw_bloom, uint32 raw_bloom_len,
-					const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days,
-					const SiftScopeCubeAcc *excl_all, const SiftScopeMonthTable *excl_months,
-					const SiftScopeDayTable *excl_days)
+sift_l1_encode_full_ex(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *refs, uint32 nrefs,
+					   const int64 *members, uint32 nmembers, const char *raw_bloom, uint32 raw_bloom_len,
+					   const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days,
+					   const SiftScopeCubeAcc *excl_all, const SiftScopeMonthTable *excl_months,
+					   const SiftScopeDayTable *excl_days, uint32 top2_min_rows)
 {
 	sift_phase_visit(sift_resource_id(scope_cube_pack, l1_encode_full_visits, count));
 	d->nrefs = nrefs;
@@ -123,7 +123,7 @@ sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *
 		d->flags |= SIFT_L1_HAS_BLOOM;
 	}
 	d->all_cube_off = blk->len;
-	sift_scube_write(blk, all);
+	sift_scube_write_ex(blk, all, NULL, top2_min_rows);
 	d->all_cube_len = blk->len - d->all_cube_off;
 	if (months->n > UINT16_MAX)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
@@ -166,7 +166,7 @@ sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *
 			if (d->nmonths > 0)
 			{
 				d->flags |= SIFT_L1_HAS_MONTHS;
-				d->month_dir_off = sift_scope_write_months(blk, months, d->all_cube_off, d->all_cube_len, NULL);
+				d->month_dir_off = sift_scope_write_months_ex(blk, months, d->all_cube_off, d->all_cube_len, NULL, top2_min_rows);
 			}
 		}
 	}
@@ -182,6 +182,18 @@ sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *
 		sift_l1_excl_write(excl_all, excl_months, excl_days, blk);
 		d->excl_len = blk->len - d->excl_off;
 	}
+}
+
+void
+sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *refs, uint32 nrefs,
+					const int64 *members, uint32 nmembers, const char *raw_bloom, uint32 raw_bloom_len,
+					const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days,
+					const SiftScopeCubeAcc *excl_all, const SiftScopeMonthTable *excl_months,
+					const SiftScopeDayTable *excl_days)
+{
+	sift_l1_encode_full_ex(blk, d, refs, nrefs, members, nmembers, raw_bloom, raw_bloom_len,
+						   all, months, days, excl_all, excl_months, excl_days,
+						   sift_ext_top2_key_min(all->row_count));
 }
 
 /* Metadata check for coalescing two adjacent nodes (same-origin OR cross-origin, exact / Bloom OR / fragmented range fallback) */

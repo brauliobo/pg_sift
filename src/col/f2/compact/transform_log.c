@@ -545,22 +545,29 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 	if (ndrafts <= 0)
 		return prep;
 
-	/* Skip persisting no-op compaction events when no preagg, scope dependent, or external lineage consumer is pinned. */
-	if (!sift_transform_has_preagg(rel) && !sift_f2s_lineage_has_consumers(rel) && !sift_f2s_bridge_needed(rel))
+	/* Skip persisting no-op compaction events when no preagg, standalone scope dependent, or external lineage consumer is pinned. */
+	if (!sift_transform_has_preagg(rel) && !sift_f2s_lineage_has_consumers(rel))
 	{
-		const uint16 useful_flags = SIFT_XFORM_F_EXACT_RUNS | SIFT_XFORM_F_PARTIAL_RUNS |
-			SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_COMPLETE_CORR |
-			SIFT_XFORM_F_ABORTED_REMOVED;
-		bool		any_useful = false;
+		List	   *scopes = sift_f2s_scope_dependents(rel);
+		bool		has_scope_dep = scopes != NIL;
 
-		for (int i = 0; i < ndrafts; i++)
-			if (drafts[i].nruns > 0 || drafts[i].ncorrections > 0 || (drafts[i].flags & useful_flags) != 0)
-			{
-				any_useful = true;
-				break;
-			}
-		if (!any_useful)
-			return prep;
+		list_free(scopes);
+		if (!has_scope_dep)
+		{
+			const uint16 useful_flags = SIFT_XFORM_F_EXACT_RUNS | SIFT_XFORM_F_PARTIAL_RUNS |
+				SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_COMPLETE_CORR |
+				SIFT_XFORM_F_ABORTED_REMOVED;
+			bool		any_useful = false;
+
+			for (int i = 0; i < ndrafts; i++)
+				if (drafts[i].nruns > 0 || drafts[i].ncorrections > 0 || (drafts[i].flags & useful_flags) != 0)
+				{
+					any_useful = true;
+					break;
+				}
+			if (!any_useful)
+				return prep;
+		}
 	}
 
 	have_prev = sift_transform_root_cache_lookup(rel, &meta, &old_ref, &prev, &prep.old_ext, &prep.nold_ext, &found_ref);

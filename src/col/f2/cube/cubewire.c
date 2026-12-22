@@ -235,7 +235,7 @@ put_payload(StringInfo out, const SiftScopeCubeAcc *a, uint32 wire_bin_meas, boo
 	if (ext_mode & SIFT_EXT_WIRE_COUNTS)
 		put_leaf_ext_counts(out, a);
 	if (ext_mode & SIFT_EXT_WIRE_TOP2)
-		put_leaf_ext_top2(out, a);
+		put_leaf_ext_top2(out, a, sift_ext_top2_min_rows(ext_mode));
 	if (!ext_groups)
 		for (uint32 i = 0; i < s.ndims + s.nrollups; i++)
 			put_dim(out, a, i, wire_bin_meas, ext_mode);
@@ -245,7 +245,7 @@ put_payload(StringInfo out, const SiftScopeCubeAcc *a, uint32 wire_bin_meas, boo
 }
 
 void
-sift_scube_write_opt(StringInfo out, const SiftScopeCubeAcc *a, SiftOptWriters *opt)
+sift_scube_write_ex(StringInfo out, const SiftScopeCubeAcc *a, SiftOptWriters *opt, uint32 top2_min_rows)
 {
 	SiftScopeCubeHeader h = {0};
 	StringInfoData raw;
@@ -256,8 +256,9 @@ sift_scube_write_opt(StringInfo out, const SiftScopeCubeAcc *a, SiftOptWriters *
 	const bool	ext_dsets = opt != NULL && a->shape.ndsets > 0;
 	const bool	ext_groups = opt != NULL && (a->shape.ndims > 0 || a->shape.nrollups > 0);
 	const bool	ext_counts = cube_has_exact_counts(a);
-	const bool	ext_top2 = ext_counts && cube_has_ext_top2(a);
-	const uint8 ext_mode = (ext_counts ? SIFT_EXT_WIRE_COUNTS : 0U) | (ext_top2 ? SIFT_EXT_WIRE_TOP2 : 0U);
+	const bool	ext_top2 = ext_counts && cube_has_ext_top2(a, top2_min_rows);
+	const uint8 ext_mode = (ext_counts ? SIFT_EXT_WIRE_COUNTS : 0U) |
+		(ext_top2 ? (SIFT_EXT_WIRE_TOP2 | (top2_min_rows <= 2U ? SIFT_EXT_WIRE_TOP2_FULL : 0U)) : 0U);
 
 	SIFT_INVARIANT(!a->partial, "scope cube: refusing to serialize partially loaded cube");
 	if (a->shape.dim_bins && (a->shape.ndims > 0 || a->shape.nrollups > 0))
@@ -366,9 +367,15 @@ write_tail:
 }
 
 void
+sift_scube_write_opt(StringInfo out, const SiftScopeCubeAcc *a, SiftOptWriters *opt)
+{
+	sift_scube_write_ex(out, a, opt, SIFT_EXT_TOP2_MIN_ROWS);
+}
+
+void
 sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a)
 {
-	sift_scube_write_opt(out, a, NULL);
+	sift_scube_write_ex(out, a, NULL, 2U);
 }
 
 static void

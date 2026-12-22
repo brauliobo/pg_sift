@@ -591,7 +591,7 @@ sift_opt_put_dim_sparse(StringInfo out, const SiftScopeCubeAcc *a, uint32 i, uin
 		if ((ext_mode & SIFT_EXT_WIRE_COUNTS) && a->shape.minmax)
 			put_dim_ext_counts(out, a, d, m);
 		if ((ext_mode & SIFT_EXT_WIRE_TOP2) && a->shape.minmax)
-			put_dim_ext_top2(out, a, d, m);
+			put_dim_ext_top2(out, a, d, m, sift_ext_top2_min_rows(ext_mode));
 		if ((wire_bin_meas >> m) & 1U)
 		{
 			const uint32 ord = sift_shape_bin_ord(&a->shape, m);

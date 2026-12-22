@@ -903,8 +903,10 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 		}
 		else
 		{
+			const uint32 top2_min = sift_ext_top2_key_min(all.row_count);
+
 			initStringInfo(&l2);
-			sift_l2_block_opt(&l2, &rec.root, &all, &months, sift_emit_stream_opt(st));
+			sift_l2_block_ex(&l2, &rec.root, &all, &months, sift_emit_stream_opt(st), top2_min);
 			rec.l2block = l2.data;
 			rec.l2block_len = l2.len;
 			rec.root.all_cube_off = 0;

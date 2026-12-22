@@ -362,6 +362,7 @@ emit_stream_alloc_init(MemoryContext parent, MemoryContext caller, bool wide, ui
 	return st;
 }
 SiftOptWriters *sift_emit_stream_opt(SiftEmitStream *st) { return st != NULL ? st->opt : NULL; }
+bool sift_emit_stream_is_shard(const SiftEmitStream *st) { return st != NULL && st->shard_mode; }
 void sift_emit_stream_set_opt(SiftEmitStream *st, SiftOptWriters *opt) { if (st != NULL) st->opt = opt; }
 SiftEmitStream *
 sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *em, uint64 pool_limit, MemoryContext parent)

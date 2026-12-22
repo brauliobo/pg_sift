@@ -21,6 +21,7 @@
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
+#include "col/f2/cube/opt_stream.h"
 
 /* Cap per-L1 distinct members so high-cardinality scopes stay O(1) and fall back to [member_lo, member_hi]. */
 #define L1_MEMBERS_CAP		4096
@@ -333,7 +334,7 @@ store_slice(SiftScopeBuild *b, uint32 gidx, const SiftScopeCubeAcc *cube)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many level-0 scope slices"),
 						errhint("Use fewer keys per member or cluster the scope.")));
 	initStringInfo(&sb);
-	sift_scube_write(&sb, cube);
+	sift_scube_write_opt(&sb, cube, NULL);
 	e.cube_off = (uint32) off;
 	e.cube_len = sb.len;
 	if (direct)
