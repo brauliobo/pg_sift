@@ -328,6 +328,8 @@ static struct
 	get_relation_stats_hook_type prev_hook;
 	HTAB	   *probed;
 	MemoryContext mcxt;
+	const VariableStatData *subquery_vardata;
+	const PlannerInfo *subquery_root;
 } probes;
 
 static const RelOptInfo *
@@ -415,13 +417,28 @@ shadow_rel_for(ProbedRel *pr, const PlannerInfo *root, const RelOptInfo *rel)
  *
  * Callers like brincostestimate() pass an uninitialized VariableStatData as an
  * out-parameter, so resolve the RelOptInfo from root rather than reading vardata->rel.
+ * When examine_simple_variable() recurses from an outer RTE_SUBQUERY / RTE_CTE into
+ * its subroot, vardata->rel must remain the outer query's RelOptInfo (whose indexlist
+ * is already NIL); overwriting it with a subroot shadow breaks get_actual_variable_range()
+ * in the outer root.
  */
 static bool
 probe_once_stats_hook(PlannerInfo *root, RangeTblEntry *rte, AttrNumber attnum, VariableStatData *vardata)
 {
 	if (probes.prev_hook != NULL && probes.prev_hook(root, rte, attnum, vardata))
 		return true;
-	if (rte->rtekind != RTE_RELATION || attnum <= 0)
+	if ((rte->rtekind == RTE_SUBQUERY && !rte->inh) ||
+		(rte->rtekind == RTE_CTE && !rte->self_reference))
+	{
+		probes.subquery_vardata = vardata;
+		probes.subquery_root = root;
+		return false;
+	}
+	bool		from_subquery = (vardata == probes.subquery_vardata && root != probes.subquery_root);
+
+	probes.subquery_vardata = NULL;
+	probes.subquery_root = NULL;
+	if (from_subquery || rte->rtekind != RTE_RELATION || attnum <= 0)
 		return false;
 	const RelOptInfo *rel = rel_for_rte(root, rte);
 
@@ -460,6 +477,8 @@ sift_cte_probe_once_begin(void)
 	probes.active = true;
 	probes.prev_hook = get_relation_stats_hook;
 	probes.mcxt = CurrentMemoryContext;
+	probes.subquery_vardata = NULL;
+	probes.subquery_root = NULL;
 	probes.probed = hash_create("sift cte probed columns", 16,
 								&(HASHCTL) {.keysize = sizeof(Oid), .entrysize = sizeof(ProbedRel), .hcxt = CurrentMemoryContext},
 								HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
@@ -482,6 +501,8 @@ sift_cte_probe_once_end(bool opened_before)
 	probes.active = false;
 	probes.probed = NULL;
 	probes.mcxt = NULL;
+	probes.subquery_vardata = NULL;
+	probes.subquery_root = NULL;
 }
 
 bool
