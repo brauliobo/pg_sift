@@ -724,6 +724,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 			}
 		}
 		within &= !sift_maint_step_spent(sift_f2_step_budget());
+		bool		post_packed = false;
 		if (here && within)
 		{
 			if (written > 0 && sift_fsm_reclaim(rel) > 0)
@@ -738,8 +739,23 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 				(written > 0 || ((cur_meta.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 && cur_meta.total_l0 > 0));
 
 			if (!append_work)
+			{
 				(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, mode != SIFT_F2_VACUUM_MERGE_ALL && scopes_refreshed > 0, false,
 												mode == SIFT_F2_VACUUM_MAINTAIN && !quarantine_released && cd_written == 0 ? pass_gen_floor : 0, NULL);
+				if (mode == SIFT_F2_VACUUM_MAINTAIN && !sift_maint_step_spent(sift_f2_step_budget()) &&
+					!sift_fsm_quarantine_backpressure(rel) && sift_f2_tail_rehome_settled(rel) &&
+					sift_fsm_reusable_blocks(rel) >= 2 * SIFT_FSM_SLAB_FIRST &&
+					sift_manifest_pack_due(rel))
+				{
+					(void) sift_fsm_reclaim(rel);
+					if (sift_compact_pack_tails(rel) > 0)
+					{
+						sift_fsm_meta_pool_drain(rel);
+						(void) sift_fsm_reclaim(rel);
+						post_packed = true;
+					}
+				}
+			}
 		}
 		if (here)
 		{
@@ -748,7 +764,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 			{
 				sift_f2_trace_phase(&tr, "shrink");
 				shrink = sift_fsm_tail_shrink(rel, false);
-				if (shrink.standby_skipped)
+				if (shrink.standby_skipped || post_packed)
 					sift_fsm_reclaim_maintenance(rel);
 			}
 		}

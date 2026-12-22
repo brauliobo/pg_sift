@@ -166,6 +166,7 @@ struct SiftF2Store;
 /* VACUUM, after its compactions: what pins the high-water mark above the free space under it (a part, a scope summary, a projection part, the pages of a projection directory) is rewritten into that space, so that the cut of the file can take its old place (f2_tail.c) */
 extern void sift_f2_tail_relocate(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut);
 extern bool sift_f2_tail_relocate_ex(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint64 skip_gen_from, bool *lock_skipped);
+extern bool sift_f2_tail_rehome_settled(Relation rel);
 extern void sift_tail_write_preferred(Relation rel, const SiftExtent *ext, int n, void (*write_fn)(void *arg), void *arg);
 extern bool sift_tail_write_below_cut(Relation rel, uint64 want_blocks, BlockNumber cut, struct SiftUncommittedGuard *guard, void (*write_fn)(void *arg), void *arg);
 

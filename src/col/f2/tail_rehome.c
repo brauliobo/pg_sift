@@ -90,6 +90,19 @@ reclaimable_significant(Relation rel, const SiftColMetaPageData *meta, BlockNumb
 		(reclaimable >= SIFT_TAIL_RELOC_MIN_BLOCKS || reclaimable * 100 >= (uint64) meta->high_water * SIFT_TAIL_RELOC_MIN_PCT);
 }
 
+bool
+sift_f2_tail_rehome_settled(Relation rel)
+{
+	SiftColMetaPageData meta;
+	BlockNumber top;
+
+	if (sift_rehome_stats.reason == NULL || strcmp(sift_rehome_stats.reason, "complete") != 0)
+		return false;
+	meta = sift_col_meta_read(rel);
+	top = sift_fsm_slab_rehome_start(rel, meta.high_water);
+	return top == InvalidBlockNumber || !reclaimable_significant(rel, &meta, top);
+}
+
 SiftRehomeStats sift_rehome_stats;
 
 typedef struct Rehome
