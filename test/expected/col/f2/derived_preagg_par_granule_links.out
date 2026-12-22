@@ -1,0 +1,9 @@
+\set ECHO none
+base_parts|t
+granule_workers|t
+granule_check|t
+granule_parity|t
+granule_maint_check|t
+part_workers|t
+part_check|t
+part_parity|t

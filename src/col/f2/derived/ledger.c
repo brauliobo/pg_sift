@@ -651,17 +651,20 @@ sift_derived_ledger_account_part(SiftDerivedLedger *ledger, const SiftDerivedRec
 bool
 sift_derived_track_payload_gen(SiftDerivedBuild *build, uint64 gen)
 {
+	MemoryContext old;
+	bool		added;
+
 	if (gen == 0 || build->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
 		return true;
+	old = MemoryContextSwitchTo(build->guard.cx != NULL ? build->guard.cx : CurrentMemoryContext);
 	if (build->seen_payloads == NULL)
 	{
-		MemoryContext old = MemoryContextSwitchTo(build->guard.cx != NULL ? build->guard.cx : CurrentMemoryContext);
-
 		build->seen_payloads = palloc_object(SiftU64Set);
 		sift_u64set_init(build->seen_payloads, 16);
-		MemoryContextSwitchTo(old);
 	}
-	return sift_u64set_add(build->seen_payloads, gen);
+	added = sift_u64set_add(build->seen_payloads, gen);
+	MemoryContextSwitchTo(old);
+	return added;
 }
 
 static void

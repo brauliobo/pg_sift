@@ -133,7 +133,7 @@ execute_claims(Participant *p)
 		const SiftDerivedSourcePart *src = &claim->source;
 		MemoryContext old = MemoryContextSwitchTo(p->cx);
 		SiftDerivedOutput out = {0};
-		SiftDerivedBuild b = {.budget = w->budget,.mem = &p->mem,
+		SiftDerivedBuild b = {.budget = w->budget,.mem = &p->mem,.guard.cx = p->cx,
 			.ledger.header.link_mode = w->link_mode,.ledger.output = &out};
 
 		out.records = sift_spool_shared(p->arena, &w->files.fs, psprintf("claim-%d", i));
