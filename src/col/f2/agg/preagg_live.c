@@ -725,6 +725,7 @@ bool
 sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord *record,
 							   const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 							   const SiftKeyDict *dicts, const SiftPreaggReads *reads_in,
+							   uint64 rel_att_bloom, const Bitmapset *rel_inputs,
 							   SiftPreaggGran *gran)
 {
 	uint64		prior[SIFT_DV_MASK_WORDS] = {0};
@@ -746,10 +747,13 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 
 	if (stored != NULL)
 	{
-		if (!sift_preagg_cd_matches_offer(stored, record, o, &has_applied_cd))
+		const uint64 eff_bloom = rel_inputs != NULL ? rel_att_bloom : stored->att_bloom;
+		const Bitmapset *eff_inputs = rel_inputs != NULL ? rel_inputs : stored->inputs;
+
+		if (!sift_preagg_cd_matches_offer(stored, record, o, eff_bloom, eff_inputs, &has_applied_cd))
 		{
 			const bool	has_batch_cd = record != NULL && (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
-			const bool	rel_patch = o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0;
+			const bool	rel_patch = o->patch != NULL && (o->patch->attnum_bloom & eff_bloom) != 0;
 			SiftColDeltaPatchIter it;
 
 			if (has_batch_cd || !rel_patch || !stored->live ||
@@ -768,7 +772,7 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 					has_live_patch = true;
 					continue;
 				}
-				if (!bms_is_member(p->attnum - 1, stored->inputs))
+				if (!bms_is_member(p->attnum - 1, eff_inputs))
 					continue;
 				return false;
 			}

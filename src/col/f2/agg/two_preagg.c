@@ -817,7 +817,9 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 														   pb->meas, pb->nn_meas, has_bin,
 														   pb->has_dist, (cd->flags & SIFT_PCUBE_PER_FACT) != 0);
 
-			if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
+			if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads,
+												pb->stored != NULL ? pb->stored->att_bloom : 0,
+												pb->stored != NULL ? pb->stored->inputs : NULL, &gran))
 				gran.ncells = 0;
 		}
 		if (gran.ncells > 0)

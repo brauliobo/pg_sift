@@ -644,39 +644,44 @@ sift_preagg_gran_baseline(SiftPreaggStored *stored, const SiftDerivedRecord *rec
 
 bool
 sift_preagg_cd_matches_offer(SiftPreaggStored *stored, const SiftDerivedRecord *record,
-							 const SiftF2GranOffer *o, bool *has_applied_out)
+							 const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs,
+							 bool *has_applied_out)
 {
-	const bool	rel_patch = stored != NULL && o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0;
 	const bool	has_batch_cd = record != NULL && (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
+	const SiftPreaggCdDigest applied = has_batch_cd ?
+		sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record),
+							sift_derived_payload_slot(record, o->g)) :
+		(SiftPreaggCdDigest) {0, 0, 0};
+	const bool	has_applied = !sift_preagg_cd_is_zero(applied);
+	const uint64 eff_bloom = has_applied || inputs == NULL ? (stored != NULL ? stored->att_bloom : 0) : att_bloom;
+	const Bitmapset *eff_inputs = has_applied || inputs == NULL ? (stored != NULL ? stored->inputs : NULL) : inputs;
+	const bool	rel_patch = stored != NULL && o->patch != NULL && (o->patch->attnum_bloom & eff_bloom) != 0;
 
 	if (has_applied_out != NULL)
 		*has_applied_out = false;
-	if (!rel_patch && !has_batch_cd)
+	if (!rel_patch && !has_applied)
 		return true;
 	{
-		const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, stored->att_bloom,
-																	 stored->inputs, stored->binding.store);
-		const SiftPreaggCdDigest applied = has_batch_cd ?
-			sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record),
-								sift_derived_payload_slot(record, o->g)) :
-			(SiftPreaggCdDigest) {0, 0, 0};
+		const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, eff_bloom,
+																	 eff_inputs, stored->binding.store);
 
 		if (!sift_preagg_cd_equal(cur, applied))
 			return false;
 		if (has_applied_out != NULL)
-			*has_applied_out = !sift_preagg_cd_is_zero(applied);
+			*has_applied_out = has_applied;
 	}
 	return true;
 }
 
 bool
-sift_preagg_gran_live_dirty(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
+sift_preagg_gran_live_dirty(SiftPreaggStored *stored, const SiftDerivedRecord *record,
+							const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs)
 {
 	const bool	has_src_dead = record != NULL && record->link.src_ndead > 0;
 
 	if (stored == NULL || !stored->live || stored->granularity != SIFT_PREAGG_GRANULE)
 		return false;
-	if (o->pend_hit || !sift_preagg_cd_matches_offer(stored, record, o, NULL))
+	if (o->pend_hit || !sift_preagg_cd_matches_offer(stored, record, o, att_bloom, inputs, NULL))
 		return true;
 	if (o->dead != NULL || has_src_dead)
 	{

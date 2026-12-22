@@ -161,6 +161,8 @@ typedef struct MapBind
 	uint64	   *enum_hash;		/* [naggs]: sift_pag_enum_hash(const) when enum_direct */
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];	/* of each dimension of strings */
 	SiftKeyDict ddict[SIFT_PREAGG_MAX_DIST];	/* of each distinct column of strings */
+	uint64		cd_att_bloom;
+	const Bitmapset *cd_inputs;
 } MapBind;
 
 typedef struct MapStoredPartCache
@@ -465,5 +467,8 @@ map_bind_dist_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 }
 
 extern bool sift_agg_map_month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out);
+extern void sift_agg_map_cd_filter(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+								   const SiftPreaggStored *stored, const SiftPreaggCubeDesc *cd,
+								   const MapBind *pb, uint64 *att_bloom_out, const Bitmapset **inputs_out);
 
 #endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_INT_H */

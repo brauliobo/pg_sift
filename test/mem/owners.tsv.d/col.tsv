@@ -1164,7 +1164,9 @@ col/f2/agg/map_preagg_bind.c	callback	map_lazy_cal_cb
 col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs
 col/f2/agg/map_preagg_bind.c	loop*2	cached_map_preagg_spec
 col/f2/agg/map_preagg_bind.c	loop*3	bin_filters bind_dims
-col/f2/agg/map_preagg_bound.c	loop	map_elements sift_agg_map_apply_bound try_bound_internal
+col/f2/agg/map_preagg_bound.c	loop	map_cd_mark_attnos map_elements sift_agg_map_apply_bound try_bound_internal
+col/f2/agg/map_preagg_bound.c	loop*2	map_cd_mark_cube
+col/f2/agg/map_preagg_bound.c	loop*14	sift_agg_map_cd_filter
 col/f2/agg/map_preagg_contract.c	allocate loop*2	sift_agg_map_enum_filters_bind
 col/f2/agg/map_preagg_contract.c	loop	cube_has_dist_leaf enum_aggs_count_only enum_hash_collision_free sift_agg_map_enum_group_bind sift_agg_map_enum_hash_count sift_agg_map_layout_req_dims_ok sift_agg_map_preagg_plan_match
 col/f2/agg/map_preagg_contract.c	loop*3	plan_cube_cal_aligned plan_cube_covers_map_quals plan_cube_matches_map

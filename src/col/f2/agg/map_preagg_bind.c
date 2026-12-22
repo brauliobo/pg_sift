@@ -938,6 +938,8 @@ sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPre
 			if (m->u->ps.pred[k].op == SIFT_COLOP_ISNULL || m->u->ps.pred[k].op == SIFT_COLOP_NOTNULL)
 				n_nf_preds++;
 		schema_ok = bind_cubes(m, o, pp, derived, stored, &dict, n_nf_preds, bind_cx);
+		if (pb->usable && stored != NULL)
+			sift_agg_map_cd_filter(m, o, stored, &pp->cube[pb->cube], pb, &pb->cd_att_bloom, &pb->cd_inputs);
 		if (schema_incompat != NULL && pp != NULL && pp->hdr.ncubes > 0 && !pb->usable && !schema_ok &&
 			o->gd != NULL && o->phys == NULL)
 		{

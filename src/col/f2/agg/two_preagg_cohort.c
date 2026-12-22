@@ -600,7 +600,9 @@ verify_null_sub_with_bins(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sif
 			reads.meas |= UINT32_C(1) << rnn_meas;
 		if (rcd->bin_meas > 0)
 			reads.meas |= UINT32_C(1) << (rcd->bin_meas - 1);
-		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, rcd, rdict, &reads, &rgran))
+		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, rcd, rdict, &reads,
+											pb->stored != NULL ? pb->stored->att_bloom : 0,
+											pb->stored != NULL ? pb->stored->inputs : NULL, &rgran))
 			return (ctx->gran_data_rejected = true, false);
 	}
 	if (rgran.ncells == 0)

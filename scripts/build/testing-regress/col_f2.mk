@@ -184,6 +184,7 @@ TESTING_REGRESS += col/f2/maintain_compaction_tail_shrink
 TESTING_REGRESS += col/f2/maintain_l0_tail_shrink
 TESTING_REGRESS += col/f2/maintain_post_snapshot_shrink
 TESTING_REGRESS += col/f2/maintenance_cost
+TESTING_REGRESS += col/f2/map_preagg_coldelta_unqueried
 TESTING_REGRESS += col/f2/map_preagg_cost_prune
 TESTING_REGRESS += col/f2/map_preagg_edge_day_stitch
 TESTING_REGRESS += col/f2/map_preagg_plan_where_dims

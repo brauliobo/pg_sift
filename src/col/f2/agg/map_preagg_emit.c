@@ -585,7 +585,9 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 				best_all_blocks = true,
 				clean_all_over = true,
 				time_covers_gran = false;
-	const bool	need_live = sift_preagg_gran_live_dirty(stored, rec, o);
+	uint64		cd_bloom = stored != NULL ? stored->att_bloom : 0;
+	const Bitmapset *cd_inputs = stored != NULL ? stored->inputs : NULL;
+	bool		need_live;
 	int			best_cube = -1;
 	uint16		best_bmask = 0;
 	double		budget,
@@ -593,6 +595,12 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 				time_frac,
 				best_time_frac = 0.0,
 				best_work = 0.0;
+
+	if (o->patch != NULL && stored != NULL)
+		sift_agg_map_cd_filter(m, o, stored, NULL, NULL, &cd_bloom, &cd_inputs);
+	need_live = sift_preagg_gran_live_dirty(stored, rec, o, cd_bloom, cd_inputs);
+	if (stored != NULL && cd_inputs != stored->inputs)
+		bms_free((Bitmapset *) cd_inputs);
 
 	if (sift_agg_force || !m->dim_ctx.has_mem_filter || stored == NULL || ce == NULL || rec == NULL ||
 		gen == 0 || stored->plan_layout.ncubes <= 0 || !sift_preagg_record_covers_offer(stored, rec, o))

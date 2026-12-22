@@ -308,6 +308,7 @@ struct SiftPreaggReads;
 extern bool sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord *record,
 										   const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 										   const struct SiftKeyDict *dicts, const struct SiftPreaggReads *reads_in,
+										   uint64 rel_att_bloom, const Bitmapset *rel_inputs,
 										   SiftPreaggGran *gran);
 
 struct SiftScopeRouter;
@@ -339,9 +340,10 @@ extern const SiftDv *sift_preagg_part_baseline(const SiftPreaggStored *stored, c
 extern const SiftDvGran *sift_preagg_gran_baseline(SiftPreaggStored *stored, const SiftDerivedRecord *record,
 												 const SiftF2GranOffer *o);
 extern bool sift_preagg_cd_matches_offer(SiftPreaggStored *stored, const SiftDerivedRecord *record,
-										 const SiftF2GranOffer *o, bool *has_applied_out);
+										 const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs,
+										 bool *has_applied_out);
 extern bool sift_preagg_gran_live_dirty(SiftPreaggStored *stored, const SiftDerivedRecord *record,
-										const SiftF2GranOffer *o);
+										const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs);
 extern const struct SiftGranuleStateSec *sift_preagg_stored_cd(SiftPreaggStored *stored, const SiftDerivedRecord *record);
 extern void sift_preagg_stored_scan(SiftPreaggStored *stored);
 

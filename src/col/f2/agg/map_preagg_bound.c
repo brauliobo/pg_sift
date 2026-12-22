@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
+#include "optimizer/optimizer.h"
 #include "utils/memutils.h"
 
 #include "agg/datum.h"
@@ -15,8 +16,10 @@
 #include "col/f2/agg/map_preagg_contract.h"
 #include "col/f2/agg/map_preagg_int.h"
 #include "col/f2/agg/preagg_lattice.h"
+#include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/distinct.h"
+#include "col/f2/store/schema.h"
 #include "core/cmp.h"
 #include "core/popcount.h"
 
@@ -162,7 +165,7 @@ try_bound_internal(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan
 			sift_preagg_note_elem_hit(pb->stored, o, pb->cube, m->u->stats);
 		return true;
 	}
-	need_live = sift_preagg_gran_live_dirty(pb->stored, pb->record, o);
+	need_live = sift_preagg_gran_live_dirty(pb->stored, pb->record, o, pb->cd_att_bloom, pb->cd_inputs);
 	if (sift_agg_map_dense_rejects(m, o, cd, &whole))
 		return map_set_miss(miss_reason, miss_fixable, "cube_cost_exceeds_raw", false);
 	if (sp == NULL)
@@ -198,7 +201,8 @@ try_bound_internal(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan
 		SiftPreaggReads reads = sift_agg_preagg_reads_for_aggs(cd, m->spec->agg, m->spec->naggs,
 															   pb->meas, pb->nn_meas, pb->bcol >= 0,
 															   pb->has_dist, pb->is_per_fact);
-		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
+		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads,
+											pb->cd_att_bloom, pb->cd_inputs, &gran))
 		{
 			(void) map_set_miss(miss_reason, miss_fixable, "col_delta_patch", true);
 			gran.ncells = 0;
@@ -311,4 +315,192 @@ sift_agg_map_prepare_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCom
 						   const char **miss_reason, bool *miss_fixable)
 {
 	return try_bound_internal(m, o, sp, miss_reason, miss_fixable);
+}
+
+static void
+map_cd_mark_leaf(Bitmapset **used, const SiftF2Store *store, int leaf)
+{
+	int			first;
+	int			n;
+
+	if (leaf < 0 || leaf >= store->ncols)
+		return;
+	first = store->att_first[store->leaf_attno[leaf]];
+	n = sift_f2_store_attr_leaves(store, store->leaf_attno[leaf]);
+	*used = bms_add_range(*used, first, first + n - 1);
+}
+
+static bool
+map_cd_mark_attnos(const SiftPreaggStored *stored, const Bitmapset *attnos, Bitmapset **used)
+{
+	for (int bit = -1; (bit = bms_next_member(attnos, bit)) >= 0;)
+	{
+		const int	att = bit + FirstLowInvalidHeapAttributeNumber;
+
+		if (att <= 0 || stored->binding.leaf == NULL)
+			return false;
+		if (stored->binding.leaf[att] >= 0)
+			map_cd_mark_leaf(used, stored->binding.store, stored->binding.leaf[att]);
+	}
+	return true;
+}
+
+static void
+map_cd_mark_cube(const SiftPreaggCubeDesc *cd, const SiftF2Store *store, Bitmapset **used, bool *bail)
+{
+	if (cd->nsketches > 0)
+	{
+		*bail = true;
+		return;
+	}
+	for (int i = 0; i < cd->nmeasures; i++)
+		map_cd_mark_leaf(used, store, cd->meas_leaf[i]);
+	for (int i = 0; i < cd->ndistinct; i++)
+		map_cd_mark_leaf(used, store, cd->dist_leaf[i]);
+	if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
+		map_cd_mark_leaf(used, store, cd->enum_leaf);
+}
+
+void
+sift_agg_map_cd_filter(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+					   const SiftPreaggStored *stored, const SiftPreaggCubeDesc *cd,
+					   const MapBind *pb, uint64 *att_bloom_out, const Bitmapset **inputs_out)
+{
+	const SiftF2Store *store;
+	Bitmapset  *used = NULL;
+	Bitmapset  *attnos = NULL;
+	Bitmapset  *rel;
+	List	   *indpred;
+	bool		bail = false;
+
+	*att_bloom_out = stored != NULL ? stored->att_bloom : 0;
+	*inputs_out = stored != NULL ? stored->inputs : NULL;
+	if (stored == NULL || stored->inputs == NULL || stored->binding.store == NULL ||
+		stored->has_lookup || m->u->table || (o != NULL && o->phys != NULL))
+		return;
+	if (pb == NULL && m->spec->vqual != NIL)
+		return;
+	store = stored->binding.store;
+
+	if (cd != NULL)
+		map_cd_mark_cube(cd, store, &used, &bail);
+	else
+		for (int k = 0; k < stored->plan_layout.ncubes && !bail; k++)
+			map_cd_mark_cube(&stored->plan_layout.cube[k], store, &used, &bail);
+	if (bail)
+	{
+		bms_free(used);
+		return;
+	}
+	for (int i = 0; i < m->u->ncols; i++)
+		map_cd_mark_leaf(&used, store, m->u->cols[i].leaf);
+	for (int p = 0; p < m->u->ps.npred; p++)
+		map_cd_mark_leaf(&used, store, m->u->ps.pred[p].col);
+	map_cd_mark_leaf(&used, store, m->range_leaf);
+	map_cd_mark_leaf(&used, store, m->month_leaf);
+	map_cd_mark_leaf(&used, store, m->dim_ctx.mem_leaf);
+	for (int i = 0; i < m->dim_ctx.nreq; i++)
+		map_cd_mark_leaf(&used, store, m->dim_ctx.req[i].raw_leaf);
+	for (int k = 0; k < m->nfdims; k++)
+		map_cd_mark_leaf(&used, store, m->fdims[k].raw_leaf);
+	if (m->spec->scope_weights != NULL && m->u->scope_col >= 0 && m->u->scope_col < m->u->ncols)
+		map_cd_mark_leaf(&used, store, m->u->cols[m->u->scope_col].leaf);
+
+	indpred = RelationGetIndexPredicate(stored->index);
+	if (indpred != NIL)
+		pull_varattnos((Node *) indpred, 1, &attnos);
+	if (m->spec->fact_quals != NIL)
+		pull_varattnos((Node *) m->spec->fact_quals, 1, &attnos);
+	if (attnos != NULL)
+	{
+		const bool	ok = map_cd_mark_attnos(stored, attnos, &used);
+
+		bms_free(attnos);
+		if (!ok)
+		{
+			bms_free(used);
+			return;
+		}
+	}
+	if (pb != NULL && cd != NULL)
+	{
+		uint32		dmask = 0;
+
+		if (pb->key_dim >= 0)
+			dmask |= UINT32_C(1) << pb->key_dim;
+		if (pb->nn_dim >= 0)
+			dmask |= UINT32_C(1) << pb->nn_dim;
+		for (int c = 0; c < m->u->nel; c++)
+			if (pb->cdim[c] >= 0)
+				dmask |= UINT32_C(1) << pb->cdim[c];
+		if (pb->pbind.nf_dim >= 0)
+			dmask |= UINT32_C(1) << pb->pbind.nf_dim;
+		if (pb->scope.mode != SIFT_PSCOPE_NONE && pb->scope.scope_dim >= 0)
+			dmask |= UINT32_C(1) << pb->scope.scope_dim;
+		for (int p = 0; p < m->u->ps.npred; p++)
+			if (pb->eb.pred_dim != NULL && pb->eb.pred_dim[p] >= 0)
+				dmask |= UINT32_C(1) << pb->eb.pred_dim[p];
+		if (pb->eb.vq != NULL)
+		{
+			map_cd_mark_leaf(&used, store, pb->eb.vq->leaf);
+			for (int k = 0; k < pb->eb.vq->nexcl; k++)
+			{
+				map_cd_mark_leaf(&used, store, pb->eb.vq->excl[k].col);
+				if (pb->eb.excl_dim[k] >= 0)
+					dmask |= UINT32_C(1) << pb->eb.excl_dim[k];
+			}
+			for (int k = 0; k < pb->eb.vq->ndpred; k++)
+			{
+				map_cd_mark_leaf(&used, store, pb->eb.vq->dpred[k].col);
+				if (pb->eb.dpred_dim[k] >= 0)
+					dmask |= UINT32_C(1) << pb->eb.dpred_dim[k];
+			}
+		}
+		if (pb->eb.vq_month_dim >= 0)
+			dmask |= UINT32_C(1) << pb->eb.vq_month_dim;
+		if (pb->eb.range_month_dim >= 0)
+			dmask |= UINT32_C(1) << pb->eb.range_month_dim;
+		if (pb->eb.month_key_dim >= 0)
+			dmask |= UINT32_C(1) << pb->eb.month_key_dim;
+		for (int k = 0; k < pb->eb.nfdims; k++)
+			if (pb->eb.fdim_cube[k] >= 0)
+				dmask |= UINT32_C(1) << pb->eb.fdim_cube[k];
+		for (int i = 0; i < m->dim_ctx.nreq; i++)
+		{
+			if (pb->db.req[i].dim >= 0)
+				dmask |= UINT32_C(1) << pb->db.req[i].dim;
+			else
+				map_cd_mark_leaf(&used, store, pb->db.req[i].phys_leaf);
+		}
+		for (int j = 0; j < m->spec->naggs; j++)
+		{
+			if (pb->meas[j] <= -2 && pb->meas[j] > MAP_DIST_ONLY)
+				dmask |= UINT32_C(1) << (-2 - pb->meas[j]);
+			if (pb->dist_mode[j] == DIST_SRC_DIM && pb->dist[j] >= 0)
+				dmask |= UINT32_C(1) << pb->dist[j];
+			else if (pb->dist_mode[j] == DIST_SRC_ZONE_CONST && pb->dist[j] >= 0)
+				map_cd_mark_leaf(&used, store, pb->dist[j]);
+		}
+		for (int d = 0; d < cd->ndims; d++)
+			if ((dmask >> d) & 1)
+				map_cd_mark_leaf(&used, store, cd->dim_leaf[d]);
+	}
+
+	rel = bms_copy(stored->inputs);
+	for (int leaf = -1; (leaf = bms_next_member(stored->inputs, leaf)) >= 0;)
+	{
+		if (leaf < store->ncols &&
+			store->schema->cols[leaf].parent < 0 &&
+			sift_f2_store_attr_leaves(store, store->leaf_attno[leaf]) == 1 &&
+			!bms_is_member(leaf, used))
+			rel = bms_del_member(rel, leaf);
+	}
+	bms_free(used);
+	if (bms_equal(rel, stored->inputs))
+	{
+		bms_free(rel);
+		return;
+	}
+	*att_bloom_out = sift_preagg_inputs_att_bloom(rel, store);
+	*inputs_out = rel;
 }
