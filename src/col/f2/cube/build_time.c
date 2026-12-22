@@ -67,10 +67,17 @@ sift_sbld_time_cut(SiftScopeBuild *b, KeyAcc *k, bool finish)
 {
 	TimeRuns   *t = &b->end_work.time;
 	Size		used = sift_smonth_bytes(&k->l2_months) + sift_sday_bytes(&k->l2_days);
+	Size		key_used = used + sift_scube_bytes(&k->l2_all);
 
 	if (k->excl != NULL)
-		used += sift_smonth_bytes(&k->excl->months) + sift_sday_bytes(&k->excl->days);
-	if (used <= b->budget / 2 && (!finish || t->order.n == 0))
+	{
+		const Size	excl_time = sift_smonth_bytes(&k->excl->months) + sift_sday_bytes(&k->excl->days);
+
+		used += excl_time;
+		key_used += excl_time + sift_scube_bytes(&k->excl->all);
+	}
+	if ((used == 0 || (used <= b->budget / 2 && key_used <= b->budget * 3 / 4)) &&
+		(!finish || t->order.n == 0))
 		return;
 	if (t->order.n == 0)
 	{

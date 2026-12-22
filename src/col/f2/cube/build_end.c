@@ -609,6 +609,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	sift_mheap_free(&b->l2m_heap);
 	if (b->open_size != NULL) { pfree(b->open_size); b->open_size = NULL; }
 	if (b->l2m_size != NULL) { pfree(b->l2m_size); b->l2m_size = NULL; }
+	if (b->homes.runs != NULL) { pfree(b->homes.runs); b->homes.runs = NULL; }
 
 	memset(&em, 0, sizeof(em));
 	em.hdr.scope_ord = b->spec.scope_ord;
