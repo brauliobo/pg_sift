@@ -285,11 +285,32 @@ cpu_slots(void)
 	return Max((int) sysconf(_SC_NPROCESSORS_ONLN), 1);
 }
 
+static uint64
+slot_activity(SiftPacerDbSlot *s)
+{
+	uint64		fg_ts = pg_atomic_read_u64(&s->fg.last_fg_ts);
+	uint64		ts = pg_atomic_read_u64(&s->w.last_sample_ts);
+
+	if (fg_ts > ts)
+		ts = fg_ts;
+	for (int i = 0; i < SIFT_TIERS; i++)
+	{
+		uint64		st = pg_atomic_read_u64(&s->w.starved_at[i]);
+
+		if (st > ts)
+			ts = st;
+	}
+	return ts;
+}
+
 static SiftPacerDbSlot *
 db_slot(SiftPacerTelemetry *t, Oid db, bool create)
 {
 	uint32		start = sift_fmix32(db) % PACER_DB_SLOTS;
 	SiftPacerDbSlot *empty = NULL;
+	SiftPacerDbSlot *victim = NULL;
+	uint32		victim_db = InvalidOid;
+	uint64		victim_ts = PG_UINT64_MAX;
 
 	/* sift_pacer_forget_db clears slots to InvalidOid without tombstones, so scan the full ring. */
 	for (uint32 k = 0; k < PACER_DB_SLOTS; k++)
@@ -301,6 +322,17 @@ db_slot(SiftPacerTelemetry *t, Oid db, bool create)
 			return s;
 		if (empty == NULL && cur == InvalidOid)
 			empty = s;
+		else if (create && cur != InvalidOid)
+		{
+			uint64		ts = slot_activity(s);
+
+			if (victim == NULL || ts < victim_ts)
+			{
+				victim = s;
+				victim_db = cur;
+				victim_ts = ts;
+			}
+		}
 	}
 	if (!create)
 		return NULL;
@@ -320,6 +352,13 @@ db_slot(SiftPacerTelemetry *t, Oid db, bool create)
 			return s;
 		if (cur == InvalidOid && (pg_atomic_compare_exchange_u32(&s->db, &cur, db) || cur == db))
 			return s;
+	}
+	/* All slots are occupied: reclaim the least recently active slot so per-DB starvation tracking stays live. */
+	if (victim != NULL && pg_atomic_compare_exchange_u32(&victim->db, &victim_db, db))
+	{
+		slot_counters_init(&victim->fg, &victim->w);
+		pg_write_barrier();
+		return victim;
 	}
 	return NULL;
 }
