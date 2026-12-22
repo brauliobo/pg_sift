@@ -12,3 +12,5 @@ installcheck-maint/derived_maintain_reclaim_loop
 installcheck-maint/preagg_parallel_lineage_split
 # F2-only: creates a derived sift_preagg over a Format 2 base index.
 installcheck-maint/maint_history
+# F2-only: creates a derived sift_preagg over a Format 2 base index.
+installcheck-maint/workers_observability

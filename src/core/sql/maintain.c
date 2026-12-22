@@ -167,7 +167,7 @@ sift_maintain(PG_FUNCTION_ARGS)
 			if (!res.busy)
 				sift_maint_rel_obs_note_run(MyDatabaseId, relid, wal_delta,
 											(uint64) Max(0, (GetCurrentTimestamp() - start) / 1000),
-											0, 0, SIFT_DTRIG_NONE);
+											0, 0, SIFT_DTRIG_MANUAL);
 			sift_maint_history_note_step(MyDatabaseId, relid, SIFT_MK_N, SIFT_TIER_P1,
 										 res.busy && res.step == SIFT_MSTEP_DONE ? SIFT_MSTEP_BUSY : res.step,
 										 SIFT_DTRIG_MANUAL, SIFT_MHIST_MANUAL | SIFT_MHIST_HAS_BLOCKS,
