@@ -115,7 +115,7 @@ col/f1/amscan/amscan.c	callback	sift_col_amcanreturn sift_col_amendscan sift_col
 col/f1/amscan/amscan.c	loop	col_scan_unit col_tomb_hides col_tomb_keep
 col/f1/amscan/amscan.c	loop*3	col_fast_tuple sift_col_unordered_next
 col/f1/amscan/cost.c	callback	col_set_rel_pathlist sift_col_amcostestimate
-col/f1/amscan/cost.c	loop	exec_param_of_parent ios_var_columns plain_index_for_rows_only probe_loops redundant_scans
+col/f1/amscan/cost.c	loop	adjust_indexes exec_param_of_parent ios_var_columns plain_index_for_rows_only probe_loops redundant_scans
 col/f1/amscan/cost.c	loop*2	index_holds_columns_read point_lookup_qual
 col/f1/amscan/ord_merge.c	allocate*2 loop*2	text_tournament
 col/f1/amscan/ord_merge.c	allocate*4 loop*2	sift_ordm_open_from

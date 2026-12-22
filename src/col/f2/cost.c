@@ -555,10 +555,16 @@ ord_withhold_unmatched(PlannerInfo *root pg_attribute_unused(), Oid relid pg_att
 	{
 		Relation	index;
 
-		if (ii->relam != cat->col_am || ii->sortopfamily == NULL)
+		if (ii->relam != cat->col_am)
 			continue;
 		index = ii->hypothetical ? NULL : index_open(ii->indexoid, NoLock);
-		if (index == NULL || !sift_f2_native_order_matches(index))
+		if (index != NULL && sift_col_is_scope_journal(index))
+		{
+			ii->sortopfamily = NULL;
+			ii->amhasgettuple = false;
+			ii->amhasgetbitmap = false;
+		}
+		else if (ii->sortopfamily != NULL && (index == NULL || !sift_f2_native_order_matches(index)))
 			ii->sortopfamily = NULL;
 		if (index != NULL)
 			index_close(index, NoLock);
@@ -677,7 +683,7 @@ sift_f2_native_order_matches(Relation index)
 	const SiftF2Rel *f;
 	const int	nk = IndexRelationGetNumberOfKeyAttributes(index);
 
-	if (sift_col_ops(index)->major != SIFT_FORMAT2_MAJOR || nk > SIFT_BOUND_COMPS)
+	if (sift_col_is_scope_journal(index) || sift_col_ops(index)->major != SIFT_FORMAT2_MAJOR || nk > SIFT_BOUND_COMPS)
 		return false;
 	f = sift_f2_rel(index);
 	r = sift_col_rel(index);

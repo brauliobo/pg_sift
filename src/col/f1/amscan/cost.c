@@ -210,7 +210,7 @@ col_costestimate(PlannerInfo *root, IndexPath *path, double loop_count, Cost *in
 
 	irel = index_open(index->indexoid, AccessShareLock);
 	/* the key log of a scope is read by the scope alone: priced as out of use, without the reads of its directory that a price from its statistics takes in every plan */
-	if (sift_col_rel(irel)->stale || sift_scope_journal_managed(index->indexoid))
+	if (sift_col_is_scope_journal(irel) || sift_scope_journal_managed(index->indexoid) || sift_col_rel(irel)->stale)
 	{
 		index_close(irel, AccessShareLock);
 		*indexStartupCost = *indexTotalCost = COL_SCAN_STALE;
@@ -553,13 +553,32 @@ plain_index_for_rows_only(PlannerInfo *root, IndexOptInfo *ii)
 static void
 adjust_indexes(PlannerInfo *root, Oid relid pg_attribute_unused(), RelOptInfo *rel)
 {
-	foreach_node(IndexOptInfo, ii, rel->indexlist)
+	ListCell   *lc;
+
+	foreach(lc, rel->indexlist)
+	{
+		IndexOptInfo *ii = lfirst_node(IndexOptInfo, lc);
+
 		if (ii->relam == sift_col_am_oid())
 		{
+			if (!ii->hypothetical)
+			{
+				Relation	index = index_open(ii->indexoid, NoLock);
+				bool		journal = sift_col_is_scope_journal(index);
+
+				index_close(index, NoLock);
+				if (journal)
+				{
+					/* A connect=off ctid scope journal is a change log for sift_scope alone; dropping it from rel->indexlist keeps get_actual_variable_range, costing and cardinality hooks from reading its pages. */
+					rel->indexlist = foreach_delete_current(rel->indexlist, lc);
+					continue;
+				}
+			}
 			plain_index_for_rows_only(root, ii);
 			if (!sift_enable_col_scan)
 				ii->amhasgetbitmap = ii->amhasgettuple = false;
 		}
+	}
 }
 
 static void

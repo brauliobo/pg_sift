@@ -54,6 +54,7 @@ TESTING_REGRESS += col/f2/compact_partition_progress
 TESTING_REGRESS += col/f2/compact_tail_skip_gen
 TESTING_REGRESS += col/f2/compact_time_slice_l1
 TESTING_REGRESS += col/f2/compact_time_slice_wal
+TESTING_REGRESS += col/f2/connect_off_warm_plan_hits
 TESTING_REGRESS += col/f2/connect_parent
 TESTING_REGRESS += col/f2/corrupt_bounds
 TESTING_REGRESS += col/f2/cube/refresh_race

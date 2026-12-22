@@ -1,0 +1,1 @@
+col/f2/connect_off_warm_plan_hits	src/col/am/options_read.c:sift_col_is_scope_journal src/col/f1/amscan/cost.c:adjust_indexes src/col/f1/amscan/cost.c:col_costestimate src/col/f2/cost.c:ord_withhold_unmatched src/col/f2/cost.c:sift_f2_native_order_matches
