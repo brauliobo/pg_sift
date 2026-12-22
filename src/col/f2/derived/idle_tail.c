@@ -457,7 +457,7 @@ move_ready_tail(Relation index, const SiftDerivedOps *ops, uint64 skip_gen_from)
 		}
 		PG_END_TRY();
 		if (!moved)
-			sift_uncommitted_guard_disarm(&guard);
+			sift_uncommitted_guard_abort_quiet(&guard);
 	}
 	if (previous.input != NULL)
 		sift_spool_close(previous.input);

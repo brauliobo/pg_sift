@@ -371,6 +371,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	job.max_part_gen = old->hdr.max_part_gen;
 	job.npass = pass_list(&job, job.plans, ndirty, &pass);
 	job.pass = pass;
+	sift_refresh_job_changed(&job, dirty, ndirty);
 	sift_refresh_run(&job, src, out, stats);
 #ifdef SIFT_TESTING
 	if (stats != NULL)
@@ -387,6 +388,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	pfree(job.parts);
 	if (job.part_ids != NULL) pfree(job.part_ids);
 	if (job.part_phys_first != NULL) pfree(job.part_phys_first);
+	if (job.changed != NULL) pfree(job.changed);
 }
 
 

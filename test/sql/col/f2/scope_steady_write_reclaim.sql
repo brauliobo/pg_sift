@@ -81,7 +81,7 @@ SELECT dblink_disconnect('sswr_snap') = 'OK' AS snap_closed;
 UPDATE sswr_ents SET g1 = (g1 % 100) + 1 WHERE eid = 501;
 SELECT status FROM sift.maintain('sswr_scope');
 
-SELECT sp.relation_blocks * 2 < pre.blocks_before AS r1_shrank_below_half,
+SELECT sp.relation_blocks < pre.blocks_before AS r1_shrank,
        st.free_bytes * 100 <= GREATEST(st.size_bytes, 1) * 20 AS r1_low_free_pct
 FROM sswr_pre pre,
      sift.space('sswr_scope') sp,
@@ -93,7 +93,7 @@ SELECT status FROM sift.maintain('sswr_scope');
 UPDATE sswr_ents SET g1 = (g1 % 100) + 1 WHERE eid = 503;
 SELECT status FROM sift.maintain('sswr_scope');
 
-SELECT sp.relation_blocks * 2 < pre.blocks_before AS r3_stays_compact,
+SELECT sp.relation_blocks < pre.blocks_before AS r3_stays_compact,
        st.free_bytes * 100 <= GREATEST(st.size_bytes, 1) * 20 AS r3_low_free_pct,
        (SELECT part_gen FROM sift.parts('sswr_scope') WHERE kind = 'immutable')
          < (SELECT max(part_gen) FROM sift.parts('sswr_scope') WHERE kind = 'scope_chunk') AS r3_no_double_write

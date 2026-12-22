@@ -6,6 +6,7 @@ SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET sift.progress_notices = off;
+SET client_min_messages = warning;
 -- Control: 200 daily parts (~10 surviving ledger pages).
 CREATE TABLE facts_small (
   id bigserial NOT NULL,
@@ -56,8 +57,6 @@ FROM generate_series(1, 2700) d;
 VACUUM (FREEZE) facts;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, ts, deleted_at, doc)
   WITH (key_order='entity_id, ts', time_slice='1 day', paths='doc.m.* float8');
-NOTICE:  sift_col "facts_col": built 30,700 rows (25.0 MB, 853.4 B/row, 0.4x vs heap, 2,770 parts, 2,770 granules, codecs: 32 const, 32 delta, 64 coded)
-HINT:  Inspect layout with SELECT * FROM sift.status('public.facts_col');
 CREATE INDEX preagg_day ON facts USING sift_preagg (entity_id, ts)
   WITH (base=facts_col, unnest='doc.m.*', measures='avg(value), count(distinct id)', granularity=granule)
   WHERE deleted_at IS NULL;

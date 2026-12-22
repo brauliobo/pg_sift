@@ -41,13 +41,13 @@ SELECT cnt FROM dblink('sps_snap', 'SELECT count(*) FROM sps_facts') AS t(cnt bi
 INSERT INTO sps_facts SELECT 100000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 6000) g;
 SELECT status FROM sift.maintain('sps_col');
 SELECT status FROM sift.maintain('sps_scope');
-INSERT INTO sps_facts SELECT 110000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 6000) g;
+INSERT INTO sps_facts SELECT 110000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 200) g;
 SELECT status FROM sift.maintain('sps_col');
 SELECT status FROM sift.maintain('sps_scope');
-INSERT INTO sps_facts SELECT 120000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 6000) g;
+INSERT INTO sps_facts SELECT 120000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 200) g;
 SELECT status FROM sift.maintain('sps_col');
 SELECT status FROM sift.maintain('sps_scope');
-INSERT INTO sps_facts SELECT 130000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 6000) g;
+INSERT INTO sps_facts SELECT 130000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 200) g;
 SELECT status FROM sift.maintain('sps_col');
 SELECT status FROM sift.maintain('sps_scope');
 

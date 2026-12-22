@@ -371,6 +371,8 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 				}
 				moved = true;
 			}
+			else if (nto > 0)
+				sift_uncommitted_guard_abort_quiet(guard);
 		}
 	}
 	PG_CATCH();

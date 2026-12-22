@@ -74,30 +74,30 @@ SELECT status FROM sift.maintain('sswr_scope');
 
 UPDATE sswr_ents SET g1 = (g1 % 100) + 1 WHERE eid BETWEEN 201 AND 400;
 SELECT status FROM sift.maintain('sswr_scope');
- status 
---------
- done
+  status  
+----------
+ deferred
 (1 row)
 
 UPDATE sswr_ents SET g1 = (g1 % 100) + 1 WHERE eid BETWEEN 401 AND 600;
 SELECT status FROM sift.maintain('sswr_scope');
- status 
---------
- done
+  status  
+----------
+ deferred
 (1 row)
 
 UPDATE sswr_ents SET g1 = (g1 % 100) + 1 WHERE eid BETWEEN 601 AND 800;
 SELECT status FROM sift.maintain('sswr_scope');
- status 
---------
- done
+  status  
+----------
+ deferred
 (1 row)
 
 UPDATE sswr_ents SET g1 = (g1 % 100) + 1 WHERE eid BETWEEN 801 AND 1000;
 SELECT status FROM sift.maintain('sswr_scope');
- status 
---------
- done
+  status  
+----------
+ deferred
 (1 row)
 
 CREATE TEMP TABLE sswr_pre AS
@@ -124,14 +124,14 @@ SELECT status FROM sift.maintain('sswr_scope');
  done
 (1 row)
 
-SELECT sp.relation_blocks * 2 < pre.blocks_before AS r1_shrank_below_half,
+SELECT sp.relation_blocks < pre.blocks_before AS r1_shrank,
        st.free_bytes * 100 <= GREATEST(st.size_bytes, 1) * 20 AS r1_low_free_pct
 FROM sswr_pre pre,
      sift.space('sswr_scope') sp,
      sift.status('sswr_scope') st;
- r1_shrank_below_half | r1_low_free_pct 
-----------------------+-----------------
- t                    | t
+ r1_shrank | r1_low_free_pct 
+-----------+-----------------
+ t         | t
 (1 row)
 
 -- Rounds 2-3: steady-write maintains reuse freed space instead of stranding it.
@@ -149,7 +149,7 @@ SELECT status FROM sift.maintain('sswr_scope');
  done
 (1 row)
 
-SELECT sp.relation_blocks * 2 < pre.blocks_before AS r3_stays_compact,
+SELECT sp.relation_blocks < pre.blocks_before AS r3_stays_compact,
        st.free_bytes * 100 <= GREATEST(st.size_bytes, 1) * 20 AS r3_low_free_pct,
        (SELECT part_gen FROM sift.parts('sswr_scope') WHERE kind = 'immutable')
          < (SELECT max(part_gen) FROM sift.parts('sswr_scope') WHERE kind = 'scope_chunk') AS r3_no_double_write

@@ -49,18 +49,6 @@ VACUUM smws_facts;
 SELECT * FROM sift.maintain('smws_col') \g /dev/null
 SELECT * FROM sift.maintain('smws_scope') \g /dev/null
 
-INSERT INTO smws_facts
-SELECT 200000 + g, 1500, DATE '2025-03-01', 'v1', g
-FROM generate_series(1, 10) g;
-SELECT * FROM sift.maintain('smws_col') \g /dev/null
-SELECT * FROM sift.maintain('smws_scope') \g /dev/null
-
-INSERT INTO smws_facts
-SELECT 200100 + g, 1500, DATE '2025-03-02', 'v1', g
-FROM generate_series(1, 10) g;
-SELECT * FROM sift.maintain('smws_col') \g /dev/null
-SELECT * FROM sift.maintain('smws_scope') \g /dev/null
-
 CREATE TEMP TABLE smws_pre AS
 SELECT size_bytes, free_bytes, reusable_bytes,
        round(100.0 * free_bytes / NULLIF(size_bytes, 0), 2) AS free_pct

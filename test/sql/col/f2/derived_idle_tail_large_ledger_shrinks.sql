@@ -7,6 +7,7 @@ SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET sift.progress_notices = off;
+SET client_min_messages = warning;
 
 -- Control: 200 daily parts (~10 surviving ledger pages).
 CREATE TABLE facts_small (

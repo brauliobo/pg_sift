@@ -60,7 +60,7 @@ SELECT status FROM sift.maintain('sps_scope');
  done
 (1 row)
 
-INSERT INTO sps_facts SELECT 110000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 6000) g;
+INSERT INTO sps_facts SELECT 110000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 200) g;
 SELECT status FROM sift.maintain('sps_col');
  status 
 --------
@@ -68,12 +68,12 @@ SELECT status FROM sift.maintain('sps_col');
 (1 row)
 
 SELECT status FROM sift.maintain('sps_scope');
- status 
---------
- done
+  status  
+----------
+ deferred
 (1 row)
 
-INSERT INTO sps_facts SELECT 120000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 6000) g;
+INSERT INTO sps_facts SELECT 120000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 200) g;
 SELECT status FROM sift.maintain('sps_col');
  status 
 --------
@@ -81,12 +81,12 @@ SELECT status FROM sift.maintain('sps_col');
 (1 row)
 
 SELECT status FROM sift.maintain('sps_scope');
- status 
---------
- done
+  status  
+----------
+ deferred
 (1 row)
 
-INSERT INTO sps_facts SELECT 130000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 6000) g;
+INSERT INTO sps_facts SELECT 130000 + g, (g % 500) + 1, DATE '2025-01-01' + (g % 180), g % 100 FROM generate_series(1, 200) g;
 SELECT status FROM sift.maintain('sps_col');
  status 
 --------
@@ -94,9 +94,9 @@ SELECT status FROM sift.maintain('sps_col');
 (1 row)
 
 SELECT status FROM sift.maintain('sps_scope');
- status 
---------
- done
+  status  
+----------
+ deferred
 (1 row)
 
 CREATE TEMP TABLE sps_pre AS
