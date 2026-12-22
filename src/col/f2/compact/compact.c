@@ -151,7 +151,7 @@ static void
 sink_flush_level(Sink *s, int b, bool whole, uint16 out_level)
 {
 	SiftEpochSinkSlot *sl = &s->es.items[b];
-	MemoryContext scratch = sift_mem_allocset_create(s->cx, "sift compact output");
+	MemoryContext scratch = sift_mem_allocset_exact_create(s->cx, "sift compact output");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	uint32		flags = (s->split ? sift_epoch_part_flag(s->cut, sl->epoch_id) : 0) |
 		(whole && out_level >= SIFT_MAX_PART_LEVEL ? SIFT_PART_FLAG_BUILT : 0);
@@ -618,7 +618,7 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 	if (!split)
 		(void) sink_slot_rb(&sink, sift_epoch_sink_ensure(&sink.es, 0));
 	merge = sift_compact_merge_begin(at, ngens, false);
-	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact granule");
+	granule_cx = sift_mem_allocset_exact_create(CurrentMemoryContext, "sift compact granule");
 	for (int i; (i = sift_compact_merge_next(merge)) >= 0;)
 	{
 		SiftCompactIn  *c = &in[i];
@@ -709,7 +709,7 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	SiftCompactParResult result;
 
 	sift_host_pin_heap();
-	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2 * nparticipants, 1));
+	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_exact_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2 * nparticipants, 1));
 	old = MemoryContextSwitchTo(mem.root_cx);
 	memset(res, 0, sizeof(*res));
 	sift_xid_horizon_init(&hc, horizon);
@@ -933,7 +933,7 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 	bool		done = false;
 
 	sift_host_pin_heap();
-	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2, 1));
+	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_exact_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2, 1));
 	MemoryContext root = mem.root_cx, old = MemoryContextSwitchTo(root);
 	run = palloc_object(CompactRun);
 	*run = (CompactRun) {.bridge_slot = -1};

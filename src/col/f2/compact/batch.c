@@ -126,7 +126,7 @@ sift_compact_batch_stage(SiftCompactBatch *b, SiftSpool *source, int n)
 	SiftCompactChunk *run;
 	bool done = false;
 
-	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(old, "f2_compact"), true, sift_maint_worker_budget_bytes(2, 1));
+	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_exact_create(old, "f2_compact"), true, sift_maint_worker_budget_bytes(2, 1));
 	MemoryContextSwitchTo(mem.root_cx);
 	run = palloc0(sizeof(*run));
 	PG_TRY();
