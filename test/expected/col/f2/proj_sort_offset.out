@@ -12,7 +12,7 @@ SELECT g, (g * 7919) % 1000, g % 50
 FROM generate_series(1, 3000) g;
 CREATE INDEX po_col ON po USING sift_col (id, k, v) WITH (key_order = 'id');
 CREATE INDEX po_proj ON po USING sift_proj (k DESC, id DESC) INCLUDE (v) WITH (base = 'po_col', refresh = 'manual');
-VACUUM (ANALYZE) po;
+ANALYZE po;
 CREATE FUNCTION po_check(label text, q text) RETURNS TABLE(name text, uses_proj bool, nrows int, parity bool) LANGUAGE plpgsql AS $$
 DECLARE
 	l text;
@@ -39,6 +39,20 @@ BEGIN
 	DROP TABLE po_a, po_b;
 	RETURN QUERY SELECT label, seen, cnt, diff_cnt = 0;
 END $$;
+-- unvacuumed heap (allvisfrac = 0): heap fetch cost must stay page-bounded so projection still beats Seq Scan + Sort
+SELECT relallvisible = 0 AS heap_not_all_visible FROM pg_class WHERE oid = 'po'::regclass;
+ heap_not_all_visible 
+----------------------
+ t
+(1 row)
+
+SELECT * FROM po_check('unvacuumed_offset_10', 'SELECT id, k, v FROM po ORDER BY k DESC, id DESC OFFSET 10');
+         name         | uses_proj | nrows | parity 
+----------------------+-----------+-------+--------
+ unvacuumed_offset_10 | t         |  2990 | t
+(1 row)
+
+VACUUM (ANALYZE) po;
 SELECT * FROM po_check('offset_0', 'SELECT id, k, v FROM po ORDER BY k DESC, id DESC OFFSET 0');
    name   | uses_proj | nrows | parity 
 ----------+-----------+-------+--------

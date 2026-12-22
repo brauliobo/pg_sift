@@ -29,6 +29,7 @@
 #include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
+#include "utils/spccache.h"
 #include "core/limits.h"
 #include "core/steps.h"
 #include "utils/uuid.h"
@@ -561,9 +562,25 @@ compile_on(SortPlan *p)
 }
 
 static double
-row_fetch_cost(const SortPlan *p)
+fetch_cost(const SortPlan *p, double read)
 {
-	return p->ix == NULL ? (p->spec.ios ? 0 : SIFT_TBL_F2_FETCH_ROW_US / SIFT_TBL_COST_UNIT_US) : random_page_cost * (p->spec.ios ? 1.0 - p->rel->allvisfrac : 1.0);
+	double		frac,
+				pages,
+				fetched,
+				spc_random;
+	BlockNumber rel_pages;
+
+	if (p->ix == NULL)
+		return p->spec.ios ? 0 : read * (SIFT_TBL_F2_FETCH_ROW_US / SIFT_TBL_COST_UNIT_US);
+	frac = p->spec.ios ? 1.0 - p->rel->allvisfrac : 1.0;
+	if (frac <= 0.0 || read <= 0.0)
+		return 0.0;
+	pages = Max((double) p->rel->pages, 1.0);
+	/* index_pages_fetched asserts, on PostgreSQL 19, that the pages of the table are within the total the planner summed with the index's */
+	rel_pages = (BlockNumber) Min((double) p->rel->pages, Max(p->root->total_table_pages + p->ix->pages, 1.0));
+	fetched = Min(index_pages_fetched(read, rel_pages, (double) p->ix->pages, p->root), pages);
+	get_tablespace_page_costs(p->rel->reltablespace, &spc_random, NULL);
+	return fetched * frac * spc_random;
 }
 
 static void
@@ -579,7 +596,7 @@ add_sort_path(SortPlan *p)
 	cp->path.pathkeys = p->root->query_pathkeys;
 	cp->path.rows = rows;
 	cp->path.startup_cost = 100 * cpu_operator_cost + p->base_rows * cpu_tuple_cost;
-	cp->path.total_cost = cp->path.startup_cost + read * (cpu_tuple_cost + row_fetch_cost(p));
+	cp->path.total_cost = cp->path.startup_cost + read * cpu_tuple_cost + fetch_cost(p, read);
 	cp->methods = &sift_agg_proj_sort_path_methods;
 	cp->custom_private = sort_pack(&p->spec, p->keys);
 	if (p->derived != NULL && sift_agg_arms_noted())
