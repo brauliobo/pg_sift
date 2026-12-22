@@ -330,14 +330,17 @@ sift_fsm_meta_reserve(uint32 nslabs)
 	return nslabs <= SIFT_FSM_SMALL_SLAB_LIMIT ? SIFT_FSM_SMALL_META_RESERVE : SIFT_FSM_META_RESERVE;
 }
 
-/* Size the next metadata slab from live slab blocks so trimmed small stubs do not jump straight to large slabs. */
+/* Size the next metadata slab from live slab blocks; once past the small-slab limit, keep it strictly above the reserve. */
 static inline uint32
 sift_fsm_next_slab_blocks(const SiftFsmSlabTable *t)
 {
-	uint32		total = 0, n = SIFT_FSM_SLAB_FIRST;
+	uint32		total = 0,
+				n = SIFT_FSM_SLAB_FIRST;
 
 	for (uint32 i = 0; i < t->nslabs; i++)
 		total += t->slab[i].nblocks;
+	if (t->nslabs + 1 > SIFT_FSM_SMALL_SLAB_LIMIT)
+		total = Max(total, sift_fsm_meta_reserve(t->nslabs + 1) + 1);
 	while (n < total && n < SIFT_FSM_META_SLAB)
 		n *= 2;
 	return n;
