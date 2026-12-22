@@ -13,6 +13,7 @@ DICT_HASH_SLOTS	slots in the thread-local dictionary hash cache for star probes,
 LAZY_RANGE_MAX_GAP	maximum gap between consecutive sorted integer keys batched into one B-tree range scan; larger gaps fall back to point probes with identical results
 LAZY_RANGE_MAX_SPAN	maximum key span of a single batched B-tree range scan; wider spans split into separate scans with identical results
 ROUTE_CHUNK_SLOTS	LRU chunk slots per cached scope summary reader (fixed window over decompressed 64 KB chunks)
+SIFT_SEC_BLK_CACHE_SLOTS	LRU decompressed 64 KB block slots per open blocked section directory (col/f2/part/sec_comp.c); misses decode the block on demand with identical results
 ROUTE_INDEX_SLOTS	cached chunk directory entries per scope summary reader (fixed 128-entry window)
 ROUTE_META_CACHE_SLOTS	slots in the per-backend scope summary reader cache (bounded by sift_backend_cache_kb; LRU eviction)
 SIFT_MAINT_CLEAN_LOCAL_SLOTS	slots in the backend-local ring buffer of clean-index maintenance stamps when shared memory is unavailable; evictions only bypass the no-op maintenance fast path with identical results

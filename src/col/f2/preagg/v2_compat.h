@@ -23,7 +23,7 @@ StaticAssertDecl(offsetof(SiftPreaggGroupHdr, keys) == 16, "SiftPreaggGroupHdr.k
 static inline bool
 sift_preagg_version_is_soa(uint16 version)
 {
-	return version == SIFT_PREAGG_SOA_VERSION;
+	return version == SIFT_PREAGG_SOA_VERSION || version == SIFT_PREAGG_SEEK_VERSION;
 }
 
 static inline bool

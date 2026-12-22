@@ -2873,9 +2873,11 @@ col/f2/part/read.c	loop read	read_streamed
 col/f2/part/read.c	loop*2	sift_part_slice_ranges
 col/f2/part/read.c	read	read_page
 col/f2/part/sec_comp.c	allocate	decode_one_block sift_part_decompress_section
-col/f2/part/sec_comp.c	allocate loop	compress_sections_impl sift_part_blocked_decompress_all sift_part_blocked_dir_open sift_part_blocked_read_slice
+col/f2/part/sec_comp.c	allocate loop	compress_sections_impl sec_block_cache_get sift_part_blocked_decompress_all
+col/f2/part/sec_comp.c	allocate loop*2	sift_part_blocked_dir_open
 col/f2/part/sec_comp.c	allocate*2 loop	compress_section_blocked
 col/f2/part/sec_comp.c	allocate*2 loop*2	sift_part_check_blocked_section
+col/f2/part/sec_comp.c	loop	sec_block_cache_find sift_part_blocked_read_slice
 col/f2/part/sec_comp.c	loop*3	sift_part_prepare_sections
 col/f2/part/vis.c	allocate loop	pend_index
 col/f2/part/vis.c	allocate loop*3	sift_part_count_visible
@@ -3092,7 +3094,7 @@ col/f2/preagg/v2_read.c	allocate*4 loop	gran_read_stored
 col/f2/preagg/v2_read.c	loop	sift_preagg_check_granule_dir sift_preagg_check_sketches sift_preagg_cube_skipped_grans
 col/f2/preagg/v2_read.c	loop*4	sift_preagg_check_cubes
 col/f2/preagg/v2_read.c	loop*5	sift_preagg_gran_dist_batch_read
-col/f2/preagg/v2_soa.c	allocate*3 loop*2	sift_preagg_soa_gran_lead_keys
+col/f2/preagg/v2_soa.c	allocate*3 loop*3	sift_preagg_soa_gran_lead_keys
 col/f2/preagg/v2_soa.c	allocate*3 loop*5	sift_soa_unpack_meas_stream
 col/f2/preagg/v2_soa.c	allocate*4 loop*2	unpack_dist_stream
 col/f2/preagg/v2_soa.c	allocate*6 loop*12	soa_decode_block
@@ -3114,13 +3116,15 @@ col/f2/preagg/v2_soa_float.c	allocate*7 loop*4	pack_float_payload
 col/f2/preagg/v2_soa_pack.c	allocate loop*5	pack_sketch_stream
 col/f2/preagg/v2_soa_pack.c	allocate*2 loop*3	sift_preagg_soa_gran_pack
 col/f2/preagg/v2_soa_pack.c	allocate*3 loop	sift_preagg_v2_assemble
-col/f2/preagg/v2_soa_pack.c	allocate*3 loop*10	soa_pack_block
+col/f2/preagg/v2_soa_pack.c	allocate*3 loop*11	soa_pack_block
 col/f2/preagg/v2_soa_pack.c	allocate*4 loop*3	pack_meas_stream
 col/f2/preagg/v2_soa_pack.c	allocate*5 loop*2	pack_dist_stream
-col/f2/preagg/v2_soa_pack.c	loop	pack_int_meas_vec
+col/f2/preagg/v2_soa_pack.c	loop	pack_int_meas_vec soa_gran_use_seek_blocks
 col/f2/preagg/v2_soa_pack.c	loop*2	sift_preagg_soa_should_use
 col/f2/preagg/v2_soa_prune.c	allocate loop	sift_preagg_soa_try_skip
-col/f2/preagg/v2_soa_prune.c	loop*2	sift_preagg_soa_block_matches sift_preagg_soa_parse_block_dir
+col/f2/preagg/v2_soa_prune.c	loop	soa_key_matches_bound soa_seek_matches_bound
+col/f2/preagg/v2_soa_prune.c	loop*2	sift_preagg_soa_block_matches
+col/f2/preagg/v2_soa_prune.c	loop*3	sift_preagg_soa_parse_block_dir
 col/f2/preagg/v2_stage.c	allocate loop*2	sift_preagg_build_seal
 col/f2/preagg/v2_stage.c	allocate*2 loop*3	sift_preagg_v2_finish_ng
 col/f2/preagg/v2_stage.c	loop	pack_cube rank_cell_cmp reverse_cube_desc sift_preagg_build_fits

@@ -22,13 +22,17 @@ typedef struct SiftSecCompression
 
 StaticAssertDecl(sizeof(SiftSecCompression) == 16, "SiftSecCompression must be 16 bytes");
 
+#define SIFT_SEC_BLK_CACHE_SLOTS 4
+
 struct SiftSecBlockDir
 {
 	MemoryContext cx;
 	SiftSecBlockHdr hdr;
 	SiftSecBlockDesc *descs;
-	uint32		cached_blk;
-	char	   *cached_data;
+	uint32		cached_blk[SIFT_SEC_BLK_CACHE_SLOTS];
+	uint32		cached_age[SIFT_SEC_BLK_CACHE_SLOTS];
+	char	   *cached_data[SIFT_SEC_BLK_CACHE_SLOTS];
+	uint32		cache_tick;
 };
 
 #ifdef SIFT_TESTING
@@ -248,7 +252,8 @@ sift_part_blocked_dir_open(Relation rel, const SiftPart *part, const SiftSecDirE
 	dir->cx = cx;
 	dir->hdr = hdr;
 	dir->descs = (SiftSecBlockDesc *) (dir + 1);
-	dir->cached_blk = UINT32_MAX;
+	for (int s = 0; s < SIFT_SEC_BLK_CACHE_SLOTS; s++)
+		dir->cached_blk[s] = UINT32_MAX;
 	read_sec_raw(rel, part, sec, sizeof(hdr), descs_bytes, dir->descs);
 
 	hdr_check = hdr;
@@ -326,6 +331,48 @@ decode_one_block(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 #endif
 }
 
+static int
+sec_block_cache_find(const SiftSecBlockDir *dir, uint32 blk)
+{
+	for (int s = 0; s < SIFT_SEC_BLK_CACHE_SLOTS; s++)
+		if (dir->cached_blk[s] == blk && dir->cached_data[s] != NULL)
+			return s;
+	return -1;
+}
+
+static char *
+sec_block_cache_get(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+					SiftSecBlockDir *dir, uint32 blk)
+{
+	int			slot = sec_block_cache_find(dir, blk);
+
+	if (slot >= 0)
+	{
+		dir->cached_age[slot] = ++dir->cache_tick;
+#ifdef SIFT_TESTING
+		blocked_stats.cache_hits++;
+#endif
+		return dir->cached_data[slot];
+	}
+	slot = 0;
+	for (int s = 1; s < SIFT_SEC_BLK_CACHE_SLOTS; s++)
+	{
+		if (dir->cached_blk[s] == UINT32_MAX)
+		{
+			slot = s;
+			break;
+		}
+		if (dir->cached_blk[slot] != UINT32_MAX && dir->cached_age[s] < dir->cached_age[slot])
+			slot = s;
+	}
+	if (dir->cached_data[slot] == NULL)
+		dir->cached_data[slot] = MemoryContextAlloc(dir->cx, dir->hdr.block_size);
+	decode_one_block(rel, part, sec, dir, blk, dir->cached_data[slot]);
+	dir->cached_blk[slot] = blk;
+	dir->cached_age[slot] = ++dir->cache_tick;
+	return dir->cached_data[slot];
+}
+
 void
 sift_part_blocked_read_slice(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 							 SiftSecBlockDir *dir, uint64 off, uint64 len, void *dst)
@@ -339,25 +386,15 @@ sift_part_blocked_read_slice(Relation rel, const SiftPart *part, const SiftSecDi
 						 (unsigned long long) dir->hdr.raw_len, sec->tag);
 	if (len == 0)
 		return;
-	if (dir->cached_data == NULL)
-		dir->cached_data = MemoryContextAlloc(dir->cx, blk_sz);
 
 	while (len > 0)
 	{
 		const uint32 blk = (uint32) (off / blk_sz);
 		const uint32 in_blk = (uint32) (off % blk_sz);
 		const uint32 take = (uint32) Min(len, (uint64) (dir->descs[blk].raw_len - in_blk));
+		const char *data = sec_block_cache_get(rel, part, sec, dir, blk);
 
-		if (dir->cached_blk != blk)
-		{
-			decode_one_block(rel, part, sec, dir, blk, dir->cached_data);
-			dir->cached_blk = blk;
-		}
-#ifdef SIFT_TESTING
-		else
-			blocked_stats.cache_hits++;
-#endif
-		memcpy(out, dir->cached_data + in_blk, take);
+		memcpy(out, data + in_blk, take);
 		out += take;
 		off += take;
 		len -= take;
@@ -374,11 +411,12 @@ sift_part_blocked_decompress_all(Relation rel, const SiftPart *part, const SiftS
 	for (uint32 b = 0; b < dir->hdr.nblocks; b++)
 	{
 		char	   *at = data + (uint64) b * blk_sz;
+		int			slot = sec_block_cache_find(dir, b);
 
 		CHECK_FOR_INTERRUPTS();
-		if (dir->cached_blk == b && dir->cached_data != NULL)
+		if (slot >= 0)
 		{
-			memcpy(at, dir->cached_data, dir->descs[b].raw_len);
+			memcpy(at, dir->cached_data[slot], dir->descs[b].raw_len);
 #ifdef SIFT_TESTING
 			blocked_stats.cache_hits++;
 #endif
@@ -532,6 +570,8 @@ preagg_section_compat(const SiftSecInput *sec)
 	memcpy(&hdr, raw, sizeof(hdr));
 	if (hdr.magic != SIFT_PREAGG_MAGIC)
 		return 0;
+	if (hdr.version >= SIFT_PREAGG_SEEK_VERSION)
+		return SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2 | SIFT_F25_PAG2_SEEK;
 	if (hdr.version >= SIFT_PREAGG_SOA_VERSION)
 		return SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2;
 	if (hdr.version >= SIFT_PREAGG_VERSION)
@@ -609,7 +649,7 @@ sift_part_publish_caps(Relation rel, uint16 hdr_ver, uint32 fmt21_flags, uint64 
 	if (rel == NULL || add_bits == 0 || RelationGetNumberOfBlocks(rel) == 0 || !sift_meta_is_f2(rel))
 		return;
 	if ((fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0 ||
-		(req_compat & (SIFT_F24_MERGEABLE_STATS | SIFT_F24_PREAGG_CELL_COUNTS)) != 0)
+		(req_compat & (SIFT_F24_MERGEABLE_STATS | SIFT_F24_PREAGG_CELL_COUNTS | SIFT_F25_PAG2_SEEK)) != 0)
 		target_minor = SIFT_F2_FMT_2_4;
 	else if ((fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) != 0)
 		target_minor = SIFT_F2_FMT_2_3;

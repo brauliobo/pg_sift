@@ -30,6 +30,7 @@
  *   v2..v4 (legacy): SiftPreaggCubeDescV2 (88 B, 4 dims / 8 meas / 4 dist) + SiftPreaggGroupHdrV2 (48 B, uint8 dim_null_mask), gran_dir holds cell indices.
  *   v5..v7 (compact widened): SiftPreaggCubeDesc (152 B, 16 dims / 16 meas / 8 dist) + compact variable-width cells (v2_compact.h), gran_dir holds byte offsets.
  *   v8 (SoA columnar blocks): SiftPreaggCubeDesc (152 B) + adaptive 512..2048-cell SoA blocks with zone maps, per-stream codecs & CRC32C (v2_soa.h); tiny granules stay compact row.
+ *   v9 (SoA sparse-entity seek): SiftPreaggCubeDesc (152 B) + 64-cell micro-blocks with per-block 64-bit lead-key Bloom and delta-varint sparse seek directory (SIFT_F25_PAG2_SEEK).
  * Any future change to a persisted PAG2 struct size MUST bump the wire version and keep the legacy decoder intact.
  */
 #define SIFT_PREAGG_V2_VERSION		2
@@ -39,6 +40,7 @@
 #define SIFT_PREAGG_SKETCH_VERSION	6
 #define SIFT_PREAGG_PACKED_VERSION	7
 #define SIFT_PREAGG_SOA_VERSION		8
+#define SIFT_PREAGG_SEEK_VERSION	9
 #define SIFT_PREAGG_MAX_CUBES	48
 #define SIFT_PREAGG_V2_MAX_DIMS	4
 #define SIFT_PREAGG_V2_MAX_MEAS	8
@@ -52,7 +54,7 @@
 static inline bool
 sift_preagg_version_ok(uint16 version)
 {
-	return version >= SIFT_PREAGG_V2_VERSION && version <= SIFT_PREAGG_SOA_VERSION;
+	return version >= SIFT_PREAGG_V2_VERSION && version <= SIFT_PREAGG_SEEK_VERSION;
 }
 
 static inline bool

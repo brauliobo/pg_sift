@@ -11,6 +11,7 @@
 #include "col/f2/preagg/v2_soa_int.h"
 #include "core/bounds.h"
 #include "core/page_io.h"
+#include "core/sift.h"
 #include "core/varint.h"
 
 static inline uint32
@@ -353,9 +354,46 @@ pack_sketch_stream(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n, Si
 	pfree(present);
 }
 
+static inline bool
+soa_seek_dim_eligible(SiftPreaggDimKind kind)
+{
+	return kind == SIFT_PDIM_INT64 || kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32;
+}
+
+static bool
+soa_gran_use_seek_blocks(const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells)
+{
+	const uint32 csize = sift_pag_cell_size(cd);
+	bool		have_prev = false;
+	int64		prev_kv = 0;
+	uint32		runs = 0;
+
+	if (sift_format_version < SIFT_F2_FMT_2_4 || !sift_f24_ext_write_allowed())
+		return false;
+	if (cd->ndims < 1 || !soa_seek_dim_eligible((SiftPreaggDimKind) cd->dim_kind[0]) ||
+		ncells < 2u * SIFT_PAG_SOA_BLK_MIN)
+		return false;
+	for (uint32 i = 0; i < ncells; i++)
+	{
+		const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize);
+
+		if (grp->dim_null_mask & 1u)
+			continue;
+		if (!have_prev || grp->keys[0] != prev_kv)
+		{
+			prev_kv = grp->keys[0];
+			have_prev = true;
+			runs++;
+		}
+	}
+	/* Only split into 64-cell micro-blocks when many sparse leading keys share each 512-cell block. */
+	return runs >= SIFT_PAG_SOA_SEEK_MIN_KEYS && (uint64) runs * 16u >= (uint64) ncells;
+}
+
 static void
 soa_pack_block(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n,
-			   SiftPreaggSoaBlockMeta *meta, SiftPartBuf *out)
+			   bool emit_seek, SiftPreaggSoaBlockMeta *meta,
+			   SiftPartBuf *seek_buf, SiftPartBuf *out)
 {
 	const uint32 csize = sift_pag_cell_size(cd);
 	const uint32 nd = sift_pag_cell_ndist(cd);
@@ -400,6 +438,11 @@ soa_pack_block(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n,
 		bool		have_val = false;
 		uint8		alias_id = 0;
 		bool		aliased = false;
+		bool		lead_sorted = true;
+		uint32		nlead = 0;
+		int64		prev_kv = 0;
+		int64		sk_keys[SIFT_PAG_SOA_MICRO_MAX];
+		uint32		sk_cnt[SIFT_PAG_SOA_MICRO_MAX];
 
 		if (meta->all_null_mask & (1u << d))
 			continue;
@@ -413,6 +456,38 @@ soa_pack_block(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n,
 			dim_vecs[d][i] = (uint64) kv;
 			if (!is_null)
 			{
+				if (d == 0 && emit_seek)
+				{
+					meta->lead_bloom |= sift_soa_lead_bloom_bits(kv);
+					if (!have_val)
+					{
+						nlead = 1;
+						prev_kv = kv;
+						if (n <= SIFT_PAG_SOA_MICRO_MAX)
+						{
+							sk_keys[0] = kv;
+							sk_cnt[0] = 1;
+						}
+					}
+					else if (uns ? ((uint64) kv < (uint64) prev_kv) : (kv < prev_kv))
+					{
+						lead_sorted = false;
+						nlead++;
+						prev_kv = kv;
+					}
+					else if (kv != prev_kv)
+					{
+						if (lead_sorted && nlead < SIFT_PAG_SOA_MICRO_MAX)
+						{
+							sk_keys[nlead] = kv;
+							sk_cnt[nlead] = 1;
+						}
+						nlead++;
+						prev_kv = kv;
+					}
+					else if (lead_sorted && nlead > 0 && nlead <= SIFT_PAG_SOA_MICRO_MAX)
+						sk_cnt[nlead - 1]++;
+				}
 				if (!have_val)
 				{
 					meta->min_key[d] = meta->max_key[d] = kv;
@@ -432,6 +507,25 @@ soa_pack_block(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n,
 					if (kv > meta->max_key[d])
 						meta->max_key[d] = kv;
 				}
+			}
+		}
+		if (d == 0 && emit_seek && have_val)
+		{
+			meta->has_lead_bloom = true;
+			meta->nlead_keys = nlead;
+			if (!(meta->has_null_mask & 1u) && lead_sorted &&
+				nlead >= 1 && nlead <= n / 2u && n <= SIFT_PAG_SOA_MICRO_MAX)
+			{
+				const uint64 sstart = seek_buf->len;
+
+				sift_pag_put_varint(seek_buf, sk_cnt[0]);
+				for (uint32 k = 1; k < nlead; k++)
+				{
+					sift_pag_put_varint(seek_buf, (uint64) sk_keys[k] - (uint64) sk_keys[k - 1]);
+					sift_pag_put_varint(seek_buf, sk_cnt[k]);
+				}
+				meta->seek_off = (uint32) sstart;
+				meta->seek_len = (uint32) (seek_buf->len - sstart);
 			}
 		}
 		if (uns && sift_soa_vec_equal_u64(dim_vecs[d], rows, n))
@@ -549,12 +643,15 @@ sift_preagg_soa_gran_pack(const SiftPreaggCubeDesc *cd, const void *cells,
 						  uint32 ncells, SiftPartBuf *out)
 {
 	const uint32 csize = sift_pag_cell_size(cd);
-	uint32		est_bpc;
+	bool		use_seek;
+	uint32		blk_min;
+	uint32		blk_max;
 	uint32		target;
 	uint32		nblocks = 0;
 	uint32		bcap;
 	SiftPreaggSoaBlockMeta *metas;
 	SiftPartBuf payload = {0};
+	SiftPartBuf seek_buf = {0};
 	SiftPartBuf dir = {0};
 	uint32		pos = 0;
 
@@ -566,17 +663,30 @@ sift_preagg_soa_gran_pack(const SiftPreaggCubeDesc *cd, const void *cells,
 		sift_preagg_gran_pack(cd, cells, ncells, out);
 		return;
 	}
-	est_bpc = 4u + (uint32) cd->ndims * 2u + (uint32) cd->nmeasures * 5u +
-		(cd->bin_meas != 0 ? 4u : 0u) + (uint32) cd->ndistinct * 4u;
-	target = SIFT_PAG_SOA_BLK_TARGET_BYTES / Max(est_bpc, 1u);
-	target = Max(SIFT_PAG_SOA_BLK_MIN, Min(SIFT_PAG_SOA_BLK_MAX, target));
-	bcap = (ncells + SIFT_PAG_SOA_BLK_MIN - 1u) / SIFT_PAG_SOA_BLK_MIN + 1u;
+	use_seek = soa_gran_use_seek_blocks(cd, cells, ncells);
+	if (use_seek)
+	{
+		blk_min = SIFT_PAG_SOA_MICRO_MIN;
+		blk_max = SIFT_PAG_SOA_MICRO_MAX;
+		target = SIFT_PAG_SOA_MICRO_MIN;
+	}
+	else
+	{
+		const uint32 est_bpc = 4u + (uint32) cd->ndims * 2u + (uint32) cd->nmeasures * 5u +
+			(cd->bin_meas != 0 ? 4u : 0u) + (uint32) cd->ndistinct * 4u;
+
+		blk_min = SIFT_PAG_SOA_BLK_MIN;
+		blk_max = SIFT_PAG_SOA_BLK_MAX;
+		target = SIFT_PAG_SOA_BLK_TARGET_BYTES / Max(est_bpc, 1u);
+		target = Max(blk_min, Min(blk_max, target));
+	}
+	bcap = (ncells + blk_min - 1u) / blk_min + 1u;
 	metas = palloc_array(SiftPreaggSoaBlockMeta, bcap);
 
 	while (pos < ncells)
 	{
 		uint32		rem = ncells - pos;
-		uint32		take = rem <= SIFT_PAG_SOA_BLK_MAX && rem <= target + SIFT_PAG_SOA_BLK_MIN / 2u ?
+		uint32		take = rem <= blk_max && rem <= target + blk_min / 2u ?
 			rem : Min(rem, target);
 		SiftPreaggSoaBlockMeta *bm;
 
@@ -586,7 +696,8 @@ sift_preagg_soa_gran_pack(const SiftPreaggCubeDesc *cd, const void *cells,
 			metas = repalloc_array(metas, SiftPreaggSoaBlockMeta, bcap);
 		}
 		bm = &metas[nblocks++];
-		soa_pack_block(cd, (const char *) cells + (uint64) pos * csize, take, bm, &payload);
+		soa_pack_block(cd, (const char *) cells + (uint64) pos * csize, take,
+					   use_seek, bm, &seek_buf, &payload);
 		bm->block_off = (uint32) (payload.len - bm->block_len);
 		pos += take;
 	}
@@ -619,10 +730,18 @@ sift_preagg_soa_gran_pack(const SiftPreaggCubeDesc *cd, const void *cells,
 					sift_pag_put_varint(&dir, (uint64) bm->max_key[d] - (uint64) bm->min_key[d]);
 				}
 			}
+			if (use_seek && !(bm->all_null_mask & 1u))
+			{
+				sift_part_buf_append(&dir, &bm->lead_bloom, sizeof(bm->lead_bloom));
+				sift_pag_put_varint(&dir, bm->nlead_keys);
+				sift_pag_put_u8(&dir, bm->seek_len > 0 ? UINT8_C(1) : UINT8_C(0));
+				if (bm->seek_len > 0)
+					sift_part_buf_append(&dir, seek_buf.data + bm->seek_off, bm->seek_len);
+			}
 		}
 	}
 
-	sift_pag_put_u8(out, SIFT_SOA_SLICE_BLOCKS);
+	sift_pag_put_u8(out, use_seek ? SIFT_SOA_SLICE_SEEK_BLOCKS : SIFT_SOA_SLICE_BLOCKS);
 	sift_pag_put_varint(out, nblocks);
 	sift_pag_put_varint(out, ncells);
 	sift_pag_put_varint(out, dir.len);
@@ -630,6 +749,7 @@ sift_preagg_soa_gran_pack(const SiftPreaggCubeDesc *cd, const void *cells,
 	sift_part_buf_append(out, payload.data, payload.len);
 
 	sift_part_buf_free(&dir);
+	sift_part_buf_free(&seek_buf);
 	sift_part_buf_free(&payload);
 	pfree(metas);
 }
@@ -669,7 +789,7 @@ sift_preagg_soa_gran_inspect(const SiftPreaggCubeDesc *cd,
 			*row_bytes_out += wlen;
 		return true;
 	}
-	if (slice_kind != SIFT_SOA_SLICE_BLOCKS)
+	if (!sift_soa_slice_is_blocks(slice_kind))
 		return false;
 	if (!sift_span_try_read_varint32(&sp, &nblocks) || !sift_span_try_read_varint32(&sp, &ncells))
 		return false;
@@ -802,7 +922,19 @@ sift_preagg_v2_assemble_packed(int ncubes, const SiftPreaggCubeDesc *cube,
 	if (flags & SIFT_PAG_HAS_PACKED_DIST)
 		hdr.version = SIFT_PREAGG_PACKED_VERSION;
 	if (use_soa)
-		hdr.version = SIFT_PREAGG_SOA_VERSION;
+	{
+		bool		has_seek = false;
+
+		for (int k = 0; k < ncubes && !has_seek; k++)
+			for (uint32 g = 0; g < ng; g++)
+				if (wdir[k][g] < wdir[k][g + 1] &&
+					(uint8) packed[k].data[wdir[k][g]] == SIFT_SOA_SLICE_SEEK_BLOCKS)
+				{
+					has_seek = true;
+					break;
+				}
+		hdr.version = has_seek ? SIFT_PREAGG_SEEK_VERSION : SIFT_PREAGG_SOA_VERSION;
+	}
 	hdr.dist_off = dist->len > 0 ? at : 0;
 	sift_part_buf_reserve(&out, at + dist->len);
 	sift_part_buf_append(&out, &hdr, sizeof(hdr));

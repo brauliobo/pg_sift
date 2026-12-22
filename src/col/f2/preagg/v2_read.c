@@ -315,9 +315,10 @@ gran_read_stored(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
 	if (layout == SIFT_PAG_WIRE_SOA && spec != NULL && (spec->max_stored_work > 0.0 || spec->bound_mask != 0) &&
 		(r->span == NULL || from < r->from || to > r->to))
 	{
-		uint8 peek[256]; uint32 need = 0; bool pruned = false, exceeded = false;
-		preagg_read(rel, pp, from, Min(wlen, sizeof(peek)), peek);
-		if (!sift_preagg_soa_try_skip(cd, peek, (size_t) Min(wlen, sizeof(peek)), wlen, spec, &need, &pruned, &exceeded))
+		uint8 peek[2048]; uint32 need = 0; bool pruned = false, exceeded = false;
+		const size_t plen = (size_t) Min(wlen, sizeof(peek));
+		preagg_read(rel, pp, from, plen, peek);
+		if (!sift_preagg_soa_try_skip(cd, peek, plen, wlen, spec, &need, &pruned, &exceeded))
 			CORRUPT(rel, pp->part, "the cells of a granule");
 		if (need > 0)
 		{
@@ -331,6 +332,12 @@ gran_read_stored(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
 		{
 			out->pruned_all = pruned; out->borrowed = borrow;
 			if (exceeded && spec->budget_exceeded != NULL) *spec->budget_exceeded = true;
+			return;
+		}
+		if (plen == wlen)
+		{
+			if (!unpack_cells_into(pp, cd, r, layout, byte_dir, borrow, peek, wlen, csize, mlen, spec, out))
+				CORRUPT(rel, pp->part, "the cells of a granule");
 			return;
 		}
 	}
@@ -500,59 +507,65 @@ sift_preagg_gran_dist_batch_read(Relation rel, const SiftPreaggGran *gran,
 	}
 	if (n_disk == 0)
 		return;
-	if (max_end - min_off <= PREAGG_SPAN_BYTES)
 	{
-		const uint8 *span = sift_preagg_dist_span_read(rel, gran->pp, min_off, max_end - min_off);
+		const SiftSecDirEntry *sec = sift_part_section(gran->pp->part, gran->pp->sec_tag);
+		const uint64 max_span = (sec != NULL && (sec->flags & SIFT_SEC_FLAG_BLOCKED) != 0) ?
+			SIFT_SEC_BLOCK_SIZE : PREAGG_SPAN_BYTES;
 
-		for (int i = 0; i < n; i++)
+		if (max_end - min_off <= max_span)
 		{
-			const SiftPreaggDistRef *ref = refs[i];
+			const uint8 *span = sift_preagg_dist_span_read(rel, gran->pp, min_off, max_end - min_off);
 
-			if (ref != NULL && ref->len > 0 && (ref->mode & SIFT_PDIST_PATCHED) == 0)
-				out[i] = span + (ref->off - min_off);
-		}
-		return;
-	}
-	/* Coalesce consecutive on-disk refs into bounded spans */
-	for (int i = 0; i < n; )
-	{
-		const SiftPreaggDistRef *r0 = refs[i];
-		uint64		lo,
-					hi;
-		int			end = i + 1;
-		const uint8 *span;
-
-		if (r0 == NULL || r0->len == 0 || (r0->mode & SIFT_PDIST_PATCHED) != 0)
-		{
-			i++;
-			continue;
-		}
-		lo = r0->off;
-		hi = (uint64) r0->off + r0->len;
-		while (end < n)
-		{
-			const SiftPreaggDistRef *rk = refs[end];
-
-			if (rk != NULL && rk->len > 0 && (rk->mode & SIFT_PDIST_PATCHED) == 0)
+			for (int i = 0; i < n; i++)
 			{
-				const uint64 nlo = Min(lo, (uint64) rk->off);
-				const uint64 nhi = Max(hi, (uint64) rk->off + rk->len);
+				const SiftPreaggDistRef *ref = refs[i];
 
-				if (nhi - nlo > PREAGG_SPAN_BYTES)
-					break;
-				lo = nlo;
-				hi = nhi;
+				if (ref != NULL && ref->len > 0 && (ref->mode & SIFT_PDIST_PATCHED) == 0)
+					out[i] = span + (ref->off - min_off);
 			}
-			end++;
+			return;
 		}
-		span = sift_preagg_dist_span_read(rel, gran->pp, lo, hi - lo);
-		for (int k = i; k < end; k++)
+		/* Coalesce consecutive on-disk refs into bounded spans */
+		for (int i = 0; i < n; )
 		{
-			const SiftPreaggDistRef *rk = refs[k];
+			const SiftPreaggDistRef *r0 = refs[i];
+			uint64		lo,
+						hi;
+			int			end = i + 1;
+			const uint8 *span;
 
-			if (rk != NULL && rk->len > 0 && (rk->mode & SIFT_PDIST_PATCHED) == 0)
-				out[k] = span + (rk->off - lo);
+			if (r0 == NULL || r0->len == 0 || (r0->mode & SIFT_PDIST_PATCHED) != 0)
+			{
+				i++;
+				continue;
+			}
+			lo = r0->off;
+			hi = (uint64) r0->off + r0->len;
+			while (end < n)
+			{
+				const SiftPreaggDistRef *rk = refs[end];
+
+				if (rk != NULL && rk->len > 0 && (rk->mode & SIFT_PDIST_PATCHED) == 0)
+				{
+					const uint64 nlo = Min(lo, (uint64) rk->off);
+					const uint64 nhi = Max(hi, (uint64) rk->off + rk->len);
+
+					if (nhi - nlo > max_span)
+						break;
+					lo = nlo;
+					hi = nhi;
+				}
+				end++;
+			}
+			span = sift_preagg_dist_span_read(rel, gran->pp, lo, hi - lo);
+			for (int k = i; k < end; k++)
+			{
+				const SiftPreaggDistRef *rk = refs[k];
+
+				if (rk != NULL && rk->len > 0 && (rk->mode & SIFT_PDIST_PATCHED) == 0)
+					out[k] = span + (rk->off - lo);
+			}
+			i = end;
 		}
-		i = end;
 	}
 }

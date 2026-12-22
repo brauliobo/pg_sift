@@ -200,6 +200,8 @@ typedef struct MapStoredPartCache
 	struct SiftDerivedListPart *derived;
 	SiftPreaggCellCounts *counts;
 	int			rej_cube;
+	uint64		row_elems_gen;
+	double		row_elems;
 } MapStoredPartCache;
 
 typedef struct MapLazyStored

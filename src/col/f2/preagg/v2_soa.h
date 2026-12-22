@@ -13,10 +13,29 @@
 #define SIFT_PAG_SOA_BLK_MIN			512u
 #define SIFT_PAG_SOA_BLK_MAX			2048u
 #define SIFT_PAG_SOA_BLK_TARGET_BYTES	4096u
+/* Format 2.5 (PAG2 v9) adaptive micro-block bounds for sorted leading dims. */
+#define SIFT_PAG_SOA_MICRO_MIN			64u
+#define SIFT_PAG_SOA_MICRO_MAX			(SIFT_PAG_SOA_MICRO_MIN + SIFT_PAG_SOA_MICRO_MIN / 2u)
+#define SIFT_PAG_SOA_SEEK_MIN_KEYS		64u
 
-/* Granule slice framing tag in PAG2 v8. */
+/* Granule slice framing tag in PAG2 v8/v9. */
 #define SIFT_SOA_SLICE_ROW				UINT8_C(1)
 #define SIFT_SOA_SLICE_BLOCKS			UINT8_C(2)
+#define SIFT_SOA_SLICE_SEEK_BLOCKS		UINT8_C(3)
+
+static inline bool
+sift_soa_slice_is_blocks(uint8 slice_kind)
+{
+	return slice_kind == SIFT_SOA_SLICE_BLOCKS || slice_kind == SIFT_SOA_SLICE_SEEK_BLOCKS;
+}
+
+static inline uint64
+sift_soa_lead_bloom_bits(int64 key)
+{
+	const uint64 h = sift_fmix64((uint64) key);
+
+	return (UINT64_C(1) << (h & 63u)) | (UINT64_C(1) << ((h >> 32) & 63u));
+}
 
 /* Measure sub-stream flags shared between v2_soa_pack.c and v2_soa.c. */
 #define SIFT_SOA_MEAS_CNT_ALIAS_ROWS	(UINT8_C(1) << 0)
@@ -125,6 +144,11 @@ typedef struct SiftPreaggSoaBlockMeta
 	uint32		block_len;
 	uint16		has_null_mask;
 	uint16		all_null_mask;
+	uint64		lead_bloom;
+	uint32		nlead_keys;
+	uint32		seek_off;
+	uint32		seek_len;
+	bool		has_lead_bloom;
 	int64		min_key[SIFT_PREAGG_MAX_DIMS];
 	int64		max_key[SIFT_PREAGG_MAX_DIMS];
 } SiftPreaggSoaBlockMeta;
@@ -160,6 +184,7 @@ extern void sift_preagg_soa_cube_pack(const SiftPreaggCubeDesc *cd, uint32 ng,
 									  uint32 *wdir, SiftPartBuf *packed);
 extern bool sift_preagg_soa_block_matches(const SiftPreaggCubeDesc *cd,
 										  const SiftPreaggSoaBlockMeta *bm,
+										  const uint8 *dir_buf,
 										  const SiftPreaggReadSpec *spec);
 extern bool sift_preagg_soa_gran_unpack_into(const SiftPreaggCubeDesc *cd,
 											 const void *wire, uint64 wlen,
@@ -184,7 +209,8 @@ extern bool sift_preagg_soa_gran_lead_keys(const SiftPreaggCubeDesc *cd, const v
 										   uint64 *nblocks_out, uint64 *lead_keys_out);
 extern bool sift_preagg_soa_parse_block_dir(const SiftPreaggCubeDesc *cd,
 											const uint8 *dir_buf, uint32 dir_len,
-											uint32 nblocks, uint32 payload_len,
+											uint8 slice_kind, uint32 nblocks,
+											uint32 payload_len,
 											SiftPreaggSoaBlockMeta *metas);
 extern void sift_preagg_ensure_granule_dir(Relation rel, const SiftPreaggPart *pp, const SiftPreaggCubeDesc *cd, SiftPreaggRead *r);
 extern bool sift_preagg_gran_exceeds_budget(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,

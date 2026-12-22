@@ -699,7 +699,7 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 		SIFT_PREAGG_STAT_ADD(stream_bytes_decoded, sp.len);
 		return sift_preagg_gran_unpack(cd, sp.ptr, sp.len, cells_out, ncells_out);
 	}
-	if (slice_kind != SIFT_SOA_SLICE_BLOCKS)
+	if (!sift_soa_slice_is_blocks(slice_kind))
 		return false;
 	if (!sift_span_try_read_varint32(&sp, &nblocks) || nblocks == 0 ||
 		!sift_span_try_read_varint32(&sp, &total_cells) || total_cells == 0 ||
@@ -711,7 +711,7 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 		SiftSpan	dsp = sift_span_make(sp.ptr, dir_len);
 
 		metas = palloc_array(SiftPreaggSoaBlockMeta, nblocks);
-		if (!sift_preagg_soa_parse_block_dir(cd, dsp.ptr, (uint32) dsp.len, nblocks, payload_len, metas))
+		if (!sift_preagg_soa_parse_block_dir(cd, dsp.ptr, (uint32) dsp.len, slice_kind, nblocks, payload_len, metas))
 		{
 			pfree(metas);
 			return false;
@@ -726,7 +726,7 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 
 		for (uint32 b = 0; b < nblocks; b++)
 		{
-			if (sift_preagg_soa_block_matches(cd, &metas[b], spec))
+			if (sift_preagg_soa_block_matches(cd, &metas[b], sp.ptr, spec))
 			{
 				keep[b] = true;
 				kept_cells += metas[b].ncells;
@@ -917,16 +917,24 @@ sift_preagg_soa_gran_lead_keys(const SiftPreaggCubeDesc *cd, const void *wire, u
 			pfree(cells);
 		return true;
 	}
-	if (slice_kind != SIFT_SOA_SLICE_BLOCKS ||
+	if (!sift_soa_slice_is_blocks(slice_kind) ||
 		!sift_span_try_read_varint32(&sp, &nblocks) || nblocks == 0 ||
 		!sift_span_try_read_varint32(&sp, &total_cells) || total_cells == 0 ||
 		!sift_span_try_read_varint32(&sp, &dir_len) || dir_len > sp.len)
 		return false;
 	metas = palloc_array(SiftPreaggSoaBlockMeta, nblocks);
-	if (!sift_preagg_soa_parse_block_dir(cd, sp.ptr, dir_len, nblocks, (uint32) (sp.len - dir_len), metas))
+	if (!sift_preagg_soa_parse_block_dir(cd, sp.ptr, dir_len, slice_kind, nblocks, (uint32) (sp.len - dir_len), metas))
 	{
 		pfree(metas);
 		return false;
+	}
+	if (slice_kind == SIFT_SOA_SLICE_SEEK_BLOCKS)
+	{
+		for (uint32 b = 0; b < nblocks; b++)
+			*lead_keys_out += (uint64) metas[b].nlead_keys + ((metas[b].has_null_mask & 1u) != 0 ? 1u : 0u);
+		*nblocks_out += nblocks;
+		pfree(metas);
+		return true;
 	}
 	for (uint32 b = 0; b < nblocks; b++)
 		if (metas[b].ncells > max_block)

@@ -1,6 +1,6 @@
 /*
- * col/f2/preagg/v2_soa_prune.c - PAG2 v8 columnar (SoA) block directory parser and
- * zone-map pruner: skips blocks or whole slices whose dimension bounds miss the read spec.
+ * col/f2/preagg/v2_soa_prune.c - PAG2 v8/v9 columnar (SoA) block directory parser and
+ * zone-map / Bloom / sparse-seek pruner: skips blocks or whole slices whose dimension bounds miss the read spec.
  */
 /* check-memory: allow-allocs bounded per-slice block directory (one meta a block) */
 #include "core/host.h"
@@ -9,9 +9,57 @@
 #include "core/span.h"
 #include "core/varint.h"
 
+static bool
+soa_key_matches_bound(int64 key, bool uns, const SiftPreaggDimBound *b)
+{
+	if (b->has_lo && (uns ? ((uint64) key < (uint64) b->lo) : (key < b->lo)))
+		return false;
+	if (b->has_hi && (uns ? ((uint64) key > (uint64) b->hi) : (key > b->hi)))
+		return false;
+	if (b->nspans > 0 && b->span_lo != NULL && b->span_hi != NULL)
+	{
+		for (uint16 s = 0; s < b->nspans; s++)
+		{
+			const bool	lo_ok = uns ? ((uint64) key >= (uint64) b->span_lo[s]) : (key >= b->span_lo[s]);
+			const bool	hi_ok = uns ? ((uint64) key <= (uint64) b->span_hi[s]) : (key <= b->span_hi[s]);
+
+			if (lo_ok && hi_ok)
+				return true;
+		}
+		return false;
+	}
+	return true;
+}
+
+static bool
+soa_seek_matches_bound(const SiftPreaggSoaBlockMeta *bm, const uint8 *dir_buf,
+					   bool uns, const SiftPreaggDimBound *b)
+{
+	SiftSpan	sp = sift_span_make(dir_buf + bm->seek_off, bm->seek_len);
+	int64		cur = bm->min_key[0];
+	uint32		cnt = 0;
+
+	if (!sift_span_try_read_varint32(&sp, &cnt))
+		return true;
+	if (soa_key_matches_bound(cur, uns, b))
+		return true;
+	for (uint32 k = 1; k < bm->nlead_keys; k++)
+	{
+		uint64		delta = 0;
+
+		if (!sift_span_try_read_varint(&sp, &delta) || !sift_span_try_read_varint32(&sp, &cnt))
+			return true;
+		cur = (int64) ((uint64) cur + delta);
+		if (soa_key_matches_bound(cur, uns, b))
+			return true;
+	}
+	return false;
+}
+
 bool
 sift_preagg_soa_block_matches(const SiftPreaggCubeDesc *cd,
 							  const SiftPreaggSoaBlockMeta *bm,
+							  const uint8 *dir_buf,
 							  const SiftPreaggReadSpec *spec)
 {
 	if (spec == NULL || spec->bound_mask == 0)
@@ -60,11 +108,31 @@ sift_preagg_soa_block_matches(const SiftPreaggCubeDesc *cd,
 
 				if (lo_ok && hi_ok)
 				{
+					if (d == 0 && bm->has_lead_bloom && b->span_lo[s] == b->span_hi[s])
+					{
+						const uint64 bits = sift_soa_lead_bloom_bits(b->span_lo[s]);
+
+						if ((bm->lead_bloom & bits) != bits)
+							continue;
+					}
 					any = true;
 					break;
 				}
 			}
 			if (!any)
+				return false;
+		}
+		else if (d == 0 && bm->has_lead_bloom && b->has_lo && b->has_hi && b->lo == b->hi)
+		{
+			const uint64 bits = sift_soa_lead_bloom_bits(b->lo);
+
+			if ((bm->lead_bloom & bits) != bits)
+				return false;
+		}
+		if (d == 0 && bm->seek_len > 0 && dir_buf != NULL &&
+			(b->has_lo || b->has_hi || b->nspans > 0))
+		{
+			if (!soa_seek_matches_bound(bm, dir_buf, uns, b))
 				return false;
 		}
 	}
@@ -73,10 +141,12 @@ sift_preagg_soa_block_matches(const SiftPreaggCubeDesc *cd,
 
 bool
 sift_preagg_soa_parse_block_dir(const SiftPreaggCubeDesc *cd, const uint8 *dir_buf, uint32 dir_len,
-								uint32 nblocks, uint32 payload_len, SiftPreaggSoaBlockMeta *metas)
+								uint8 slice_kind, uint32 nblocks, uint32 payload_len, SiftPreaggSoaBlockMeta *metas)
 {
+	const bool	has_seek = slice_kind == SIFT_SOA_SLICE_SEEK_BLOCKS;
 	SiftSpan	sp_local = sift_span_make(dir_buf, dir_len);
 	SiftSpan   *sp = &sp_local;
+
 	for (uint32 b = 0; b < nblocks; b++)
 	{
 		SiftPreaggSoaBlockMeta *bm = &metas[b];
@@ -108,6 +178,48 @@ sift_preagg_soa_parse_block_dir(const SiftPreaggCubeDesc *cd, const uint8 *dir_b
 				bm->min_key[d] = uns ? (int64) v : sift_unzigzag(v);
 				bm->max_key[d] = (int64) ((uint64) bm->min_key[d] + delta);
 			}
+			if (has_seek && !(bm->all_null_mask & 1u))
+			{
+				uint8		has_seek_idx = 0;
+
+				if (!sift_span_try_read_bytes(sp, &bm->lead_bloom, sizeof(bm->lead_bloom)) ||
+					!sift_span_try_read_varint32(sp, &bm->nlead_keys) ||
+					bm->nlead_keys == 0 || bm->nlead_keys > bm->ncells ||
+					!sift_span_try_read_u8(sp, &has_seek_idx) || has_seek_idx > 1u)
+					return false;
+				bm->has_lead_bloom = true;
+				if (has_seek_idx == 1u)
+				{
+					const bool	uns = sift_pag_dim_unsigned(cd->dim_kind[0]);
+					int64		cur = bm->min_key[0];
+					uint32		cnt = 0;
+					uint64		sum_cnt = 0;
+
+					if ((bm->has_null_mask & 1u) != 0 || bm->nlead_keys > bm->ncells / 2u)
+						return false;
+					bm->seek_off = (uint32) (sp->ptr - dir_buf);
+					if (!sift_span_try_read_varint32(sp, &cnt) || cnt == 0)
+						return false;
+					sum_cnt = cnt;
+					for (uint32 k = 1; k < bm->nlead_keys; k++)
+					{
+						uint64		delta = 0;
+						int64		next;
+
+						if (!sift_span_try_read_varint(sp, &delta) || delta == 0 ||
+							!sift_span_try_read_varint32(sp, &cnt) || cnt == 0)
+							return false;
+						next = (int64) ((uint64) cur + delta);
+						if (uns ? ((uint64) next <= (uint64) cur) : (next <= cur))
+							return false;
+						cur = next;
+						sum_cnt += cnt;
+					}
+					if (sum_cnt != bm->ncells || cur != bm->max_key[0])
+						return false;
+					bm->seek_len = (uint32) (sp->ptr - dir_buf) - bm->seek_off;
+				}
+			}
 		}
 	}
 	return sift_span_empty(*sp);
@@ -136,7 +248,7 @@ sift_preagg_soa_try_skip(const SiftPreaggCubeDesc *cd, const uint8 *hdr_buf, siz
 		}
 		return true;
 	}
-	if (slice_kind != SIFT_SOA_SLICE_BLOCKS || !sift_span_try_read_varint32(&sp, &nblocks) || nblocks == 0 ||
+	if (!sift_soa_slice_is_blocks(slice_kind) || !sift_span_try_read_varint32(&sp, &nblocks) || nblocks == 0 ||
 		!sift_span_try_read_varint32(&sp, &total_cells) || total_cells == 0 || !sift_span_try_read_varint32(&sp, &dir_len))
 		return false;
 	dir_off = (uint32) (sp.ptr - hdr_buf);
@@ -157,9 +269,9 @@ sift_preagg_soa_try_skip(const SiftPreaggCubeDesc *cd, const uint8 *hdr_buf, siz
 	{
 		SiftSpan	dsp = sift_span_make(sp.ptr, dir_len);
 		SiftPreaggSoaBlockMeta *metas = palloc_array(SiftPreaggSoaBlockMeta, nblocks);
-		if (!sift_preagg_soa_parse_block_dir(cd, dsp.ptr, (uint32) dsp.len, nblocks, (uint32) (wlen - dir_off - dir_len), metas)) { pfree(metas); return false; }
+		if (!sift_preagg_soa_parse_block_dir(cd, dsp.ptr, (uint32) dsp.len, slice_kind, nblocks, (uint32) (wlen - dir_off - dir_len), metas)) { pfree(metas); return false; }
 		for (uint32 b = 0; b < nblocks; b++)
-			if (sift_preagg_soa_block_matches(cd, &metas[b], spec)) { kept_cells += metas[b].ncells; kept_blocks++; }
+			if (sift_preagg_soa_block_matches(cd, &metas[b], dsp.ptr, spec)) { kept_cells += metas[b].ncells; kept_blocks++; }
 		pfree(metas);
 	}
 	if (kept_cells == 0)

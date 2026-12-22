@@ -36,7 +36,7 @@ inspect_soa_gran(const SiftPreaggCubeDesc *cd, const uint8 *wire, uint64 wlen,
 		out->prunable_dim_mask = 0;
 		return true;
 	}
-	if (slice_kind != SIFT_SOA_SLICE_BLOCKS)
+	if (!sift_soa_slice_is_blocks(slice_kind))
 		return false;
 	if (!sift_span_try_read_varint32(&sp, &nblocks) || nblocks == 0)
 		return false;
@@ -60,7 +60,7 @@ inspect_soa_gran(const SiftPreaggCubeDesc *cd, const uint8 *wire, uint64 wlen,
 		uint32		min_cells = PG_UINT32_MAX;
 		uint16		pmask = 0;
 
-		if (!sift_preagg_soa_parse_block_dir(cd, sp.ptr, dir_len, nblocks,
+		if (!sift_preagg_soa_parse_block_dir(cd, sp.ptr, dir_len, slice_kind, nblocks,
 											 (uint32) (wlen - dir_off - dir_len), metas))
 		{
 			pfree(metas);

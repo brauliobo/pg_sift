@@ -698,21 +698,25 @@ sift_agg_map_read_soa_gran(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 double
 sift_agg_map_row_elems(const SiftAggMapPreagg *m)
 {
+	MapStoredPartCache *ce = m->cur_cache;
+
 	if (m->member_rows_read > 0)
 		return (double) m->members_read / (double) m->member_rows_read;
-	if (m->cur_cache != NULL && m->cur_cache->stored != NULL && m->cur_cache->part != NULL &&
+	if (ce != NULL && ce->stored != NULL && ce->part != NULL &&
 		m->pb.cube >= 0 && m->pb.cube < SIFT_PREAGG_MAX_CUBES)
 	{
-		SiftPreaggFamilyMeta fm;
-
-		if (sift_preagg_family_meta_read(m->cur_cache->stored->index, m->cur_cache->part, &fm) &&
-			(uint16) m->pb.cube < fm.hdr.ncubes)
+		if (ce->row_elems_gen != ce->part_gen_cached || ce->part_gen_cached == 0)
 		{
-			const double d = sift_preagg_cube_meta_row_elems(&fm.cube[m->pb.cube]);
+			SiftPreaggFamilyMeta fm;
 
-			if (d > 0.0)
-				return d;
+			ce->row_elems_gen = ce->part_gen_cached;
+			ce->row_elems = 0.0;
+			if (sift_preagg_family_meta_read(ce->stored->index, ce->part, &fm) &&
+				(uint16) m->pb.cube < fm.hdr.ncubes)
+				ce->row_elems = sift_preagg_cube_meta_row_elems(&fm.cube[m->pb.cube]);
 		}
+		if (ce->row_elems > 0.0)
+			return ce->row_elems;
 	}
 	return SIFT_PREAGG_RAW_ROW_ELEMS;
 }
