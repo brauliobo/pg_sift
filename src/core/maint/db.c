@@ -454,6 +454,9 @@ sift_maint_db_promote_tail_deferred(SiftMaintShmem *m)
 	{
 		m->tail_deferred = false;
 		m->rescan_needed = clear_db_rescan(m, InvalidOid, NULL);
+		for (int i = 0; i < SIFT_MAINT_RECENT; i++)
+			if (m->recent[i].skip == SIFT_SKIP_STANDBY_STREAM)
+				m->recent[i].skip = SIFT_SKIP_NONE;
 	}
 	sift_maint_end(m);
 }

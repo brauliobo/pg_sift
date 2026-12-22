@@ -58,9 +58,10 @@ out=$(shrunk && echo t)
 check "once the standby lets the blocks go, the cut runs" test "$out" == t
 catchup primary standby || bail "the standby did not catch up after the cut"
 check "the standby reads the cut index as the primary does" test "$(sql standby "SET enable_seqscan = off" "SELECT count(*), sum(v) FROM sh WHERE id > 0")" == "$(sql primary "SET enable_seqscan = off" "SELECT count(*), sum(v) FROM sh WHERE id > 0")"
-check "under standby_conflicts=on with zero replay lag, tail_shrink is strictly vetoed" \
+check "under standby_conflicts=on with zero replay lag, tail_shrink truncates the free tail safely" \
 	test "$(sql primary "SELECT sift._test_f2_extend_file('sh_ix', (SELECT relation_blocks + 32 FROM sift.space('sh_ix')))" >/dev/null && \
-		sql primary "SET sift.standby_conflicts = on" "SELECT lock_skipped = false AND blocks_truncated = 0 AND file_blocks > high_water FROM sift._test_f2_tail_shrink('sh_ix')")" == t
+		sql primary "SET sift.standby_conflicts = on" "SELECT lock_skipped = false AND blocks_truncated >= 32 AND file_blocks = high_water FROM sift._test_f2_tail_shrink('sh_ix')")" == t
+catchup primary standby || bail "the standby did not catch up after standby_conflicts=on cut"
 check "primary matches heap via EXCEPT ALL and passes sift.check" \
 	test "$(sql primary \
 		"CREATE TEMP TABLE hp AS SELECT id, v FROM sh" \

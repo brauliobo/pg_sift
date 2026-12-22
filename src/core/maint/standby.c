@@ -89,5 +89,7 @@ sift_maint_sync_standby_lag(uint64 *lag_bytes)
 bool
 sift_maint_standby_blocks_tail(void)
 {
-	return sift_standby_conflicts && sift_maint_standby_streams();
+	uint64		lag;
+
+	return sift_standby_conflicts && sift_maint_standby_info(&lag, NULL) && lag >= SIFT_STANDBY_DEFER_LAG;
 }

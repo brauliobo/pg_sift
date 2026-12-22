@@ -274,6 +274,15 @@ sift_f2_tail_rehome_run(Relation rel, bool *lock_skipped)
 	BlockNumber top = sift_fsm_slab_rehome_start(rel, meta.high_water);
 	if (top == InvalidBlockNumber || !reclaimable_significant(rel, &meta, top))
 		return true;
+	if (sift_maint_standby_streams())
+	{
+		BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+		uint64		matured = 0;
+
+		(void) sift_fsm_suffix_blocks(rel, nblocks, &matured);
+		if (sift_fsm_reusable_blocks(rel) == 0 && matured == 0 && nblocks <= meta.high_water)
+			return true;
+	}
 	h.resume.budget = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1), (Size) 2 << 20);
 	h.resume.limit = Min(SIFT_TAIL_MOVE_HOLDERS, h.resume.budget / (64 * 1024));
 	window = sift_mem_allocset_create(pass, "sift tail rehome window");

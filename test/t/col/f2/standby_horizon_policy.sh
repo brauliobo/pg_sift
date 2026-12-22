@@ -49,7 +49,7 @@ node_start standby || bail "standby start failed"
 catchup primary standby || bail "standby did not catch up"
 
 out=$(sql primary "SELECT tail_policy FROM sift_internal.shrink_detail('facts_ix')")
-check "with streaming standby and standby_conflicts=on: tail_policy is standby_deferred" test "$out" == "standby_deferred"
+check "with caught-up streaming standby and standby_conflicts=on: tail_policy is standby_horizon" test "$out" == "standby_horizon"
 
 out=$(sql standby "SELECT coalesce(sift_internal.maint_worker_blocker(), 'none'), EXISTS (SELECT 1 FROM sift.health() WHERE check_name = 'maint_workers_starved')")
 check "standby suppresses false maint_workers_starved warning" test "$out" == "none|f"
@@ -159,7 +159,7 @@ size_streaming=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')
 check "pinned reader survives replay catchup and streaming vetoes OS truncation even at zero lag" \
 	test "$size_streaming" -ge "$size_pinned"
 
-# Release pinned reader: horizons clear -> internal reuse succeeds while OS truncation remains vetoed.
+# Release pinned reader: horizons clear -> internal reuse and OS truncation succeed under caught-up streaming.
 sess_say snap_s2 "COMMIT;"
 sess_close snap_s2
 sql standby "ALTER SYSTEM SET hot_standby_feedback = off" "SELECT pg_reload_conf()" >/dev/null
@@ -173,53 +173,43 @@ reclaim_reusable() {
 }
 reusable=0
 wait_for reclaim_reusable 30
-sql primary "VACUUM facts" >/dev/null || bail "streaming vacuum after reclaim failed"
 check "online internal reuse reclaims blocks under streaming standby once horizons clear" \
 	test "$reusable" -ge 4
-size_before_reuse=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
-sql primary "INSERT INTO facts SELECT g, g % 16, g % 100 FROM generate_series(300001, 305000) g" "VACUUM facts" >/dev/null || bail "reuse insert failed"
-size_after_reuse=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
-check "writes reuse reclaimed internal blocks without growing or truncating under streaming" \
-	test "$size_after_reuse" -eq "$size_before_reuse"
+size_before_shrink=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
+sql primary "VACUUM facts" >/dev/null || bail "streaming vacuum after reclaim failed"
+size_after_shrink=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
+check "caught-up streaming standby allows horizon-safe OS truncation once horizons clear" \
+	test "$size_after_shrink" -lt "$size_before_shrink"
 
-# Sender leaves with NO further writes -> deferred shrink is rediscovered automatically and truncates the safe suffix.
-node_stop standby || bail "standby stop failed"
-wait_for "[[ \$(sql primary \"SELECT count(*) FROM pg_stat_replication\") == 0 ]]" 30 || bail "sender did not disconnect"
-shrunk_after_leave() {
-	local cur
-	cur=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
-	((cur < size_after_reuse))
-}
-check "sender disconnect with no further writes rediscovers deferred shrink and truncates tail" \
-	wait_for shrunk_after_leave 30
-
-# Late sender arriving right at the truncation gate -> truncation safely vetoed, then rediscovered when sender leaves again.
-sql primary "CREATE EXTENSION IF NOT EXISTS pg_sift_test" "SELECT sift._test_f2_extend_file('facts_ix', (SELECT relation_blocks + 64 FROM sift.space('facts_ix')))" >/dev/null || bail "extend for late sender failed"
-size_late=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
+# Lagging standby (>= 64 MiB) switches tail_policy to standby_deferred and vetoes OS truncation at the gate,
+# then catching up with NO further writes rediscovers deferred shrink and truncates the extended tail.
 tap_tx_hold primary trunc_gate "SELECT pg_advisory_lock($((48000 + $(phase SIFT_F2_GATE_TRUNCATE))))"
-sql primary "SELECT sift._test_maint_enqueue('facts_ix'::regclass::oid, 8)" >/dev/null || bail "enqueue late sender tail shrink failed"
+sql primary "CREATE EXTENSION IF NOT EXISTS pg_sift_test" "SELECT sift._test_f2_extend_file('facts_ix', (SELECT relation_blocks + 64 FROM sift.space('facts_ix')))" >/dev/null || bail "extend for lagging sender failed"
+size_late=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
+sql primary "SELECT sift._test_maint_enqueue('facts_ix'::regclass::oid, 8)" >/dev/null || bail "enqueue lagging sender tail shrink failed"
 tap_tx_wait_blocked primary || bail "tail shrink did not reach truncate gate"
-node_start standby || bail "standby restart for late sender failed"
-catchup primary standby || bail "late standby catchup failed"
-wait_for "[[ \$(sql primary \"SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'\") == 1 ]]" 30 || bail "late standby not streaming"
+sql standby "SELECT pg_wal_replay_pause()" >/dev/null || bail "replay pause for lag veto failed"
+sql primary "SELECT count(*) FROM (SELECT pg_logical_emit_message(true, 'w13_lag', repeat('x', 1048576)) FROM generate_series(1, 70)) s" >/dev/null || bail "emit lag WAL failed"
+wait_for "[[ \$(sql primary \"SELECT coalesce(pg_wal_lsn_diff(pg_current_wal_insert_lsn(), replay_lsn)::bigint, 0) >= 67108864 FROM pg_stat_replication LIMIT 1\") == t ]]" 30 || bail "standby lag did not exceed 64 MiB"
 tap_tx_release trunc_gate
-wait_for "[[ \$(sql primary \"SELECT last_skip FROM sift.activity(true) WHERE job = 'tail_shrink' AND kind = 'completed' LIMIT 1\") == standby_stream ]]" 20 || bail "late sender did not report standby_stream"
-check "late sender arriving right at the truncation gate safely vetoes OS truncation" \
+wait_for "[[ \$(sql primary \"SELECT last_skip FROM sift.activity(true) WHERE job = 'tail_shrink' AND kind = 'completed' LIMIT 1\") == standby_stream ]]" 20 || bail "lagging sender did not report standby_stream"
+out=$(sql primary "SELECT tail_policy FROM sift_internal.shrink_detail('facts_ix')")
+check "with lagging streaming standby (>= 64 MiB) and standby_conflicts=on: tail_policy is standby_deferred" test "$out" == "standby_deferred"
+check "lagging sender at the truncation gate safely vetoes OS truncation" \
 	test "$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")" -eq "$size_late"
 
-# Stop late sender with NO further writes -> deferred shrink is rediscovered again and truncates the extended tail.
-node_stop standby || bail "standby stop 2 failed"
-wait_for "[[ \$(sql primary \"SELECT count(*) FROM pg_stat_replication\") == 0 ]]" 30 || bail "late sender did not disconnect"
+# Resume standby replay with NO further writes -> deferred shrink is rediscovered automatically and truncates the extended tail.
+sql standby "SELECT pg_wal_replay_resume()" >/dev/null || bail "replay resume after lag veto failed"
+catchup primary standby || bail "standby catchup after lag veto failed"
 shrunk_late() {
 	local cur
 	cur=$(sql primary "SELECT relation_blocks FROM sift.space('facts_ix')")
 	((cur < size_late))
 }
-check "deferred shrink after late sender veto is rediscovered with no further writes" \
+check "deferred shrink after lagging sender catchup is rediscovered with no further writes" \
 	wait_for shrunk_late 30
 
-# Restart standby and verify heap parity (EXCEPT ALL), primary/replica consistency, and sift.check.
-node_start standby || bail "standby final start failed"
+# Verify heap parity (EXCEPT ALL), primary/replica consistency, and sift.check.
 catchup primary standby || bail "standby final catchup failed"
 check "primary matches heap via EXCEPT ALL and passes sift.check" \
 	test "$(sql primary \
