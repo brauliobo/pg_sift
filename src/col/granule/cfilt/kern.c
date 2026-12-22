@@ -10,6 +10,7 @@
 #include "core/popcount.h"
 #include "core/steps.h"
 
+#include "col/codec/codec.h"
 #include "col/granule/cfilt/kern.h"
 #include "col/granule/cfilt/simd.h"
 
@@ -162,27 +163,22 @@ is_range(const SiftCfTest *t)
 
 /* ---- offsets at the widths of an array: vector compares ---- */
 
-#define DEFINE_WIDTH_RANGE(W, T) \
-	SIFT_FMV_DEFINE_VOID(static, cf_range_w##W, (const uint8 *SIFT_RESTRICT p, uint32 n, T a, T span, uint64 *SIFT_RESTRICT out), (p, n, a, span, out), \
-	{ \
-		uint32 nw = (n + 63) / 64; \
-		for (uint32 w = 0; w < nw; w++) \
-		{ \
-			T v[BLOCK]; \
-			uint32 cnt = n - w * BLOCK < BLOCK ? n - w * BLOCK : BLOCK; \
-			uint64 m = 0; \
-			memset(v, 0, sizeof(v)); \
-			memcpy(v, p + (size_t) w * BLOCK * sizeof(T), cnt * sizeof(T)); \
-			for (uint32 j = 0; j < BLOCK; j++) \
-				m |= (uint64) ((T) (v[j] - a) <= span) << j; \
-			out[w] = m; \
-		} \
-	})
+static void
+range_width(const uint8 *packed, uint32 slot, uint32 bytes, uint32 n, uint64 a, uint64 span, uint64 *out)
+{
+	uint32		n512 = n & ~511U;
 
-DEFINE_WIDTH_RANGE(8, uint8)
-DEFINE_WIDTH_RANGE(16, uint16)
-DEFINE_WIDTH_RANGE(32, uint32)
-DEFINE_WIDTH_RANGE(64, uint64)
+	if (n512 > 0)
+		sift_cck->range[slot](packed, n512, a, span, out);
+	if (n > n512)
+	{
+		uint64		tail[SIFT_COL_SELWORDS];
+		uint32		rem = n - n512;
+
+		sift_cck->range[slot](packed + (size_t) n512 * bytes, rem, a, span, tail);
+		memcpy(out + (n512 >> 6), tail, words_of(rem) * sizeof(uint64));
+	}
+}
 
 /* The offsets of one block of cnt values, 64 bits each at most: p is the start of the block, avail the bytes of the chunk from there */
 static void
@@ -227,16 +223,16 @@ offsets_in_range(const uint8 *packed, uint32 bits, uint32 n, uint64 a, uint64 sp
 		case 8:
 			if (sift_cf_simd_w8(packed, n, (uint8) a, (uint8) span, out))
 				return;
-			cf_range_w8(packed, n, (uint8) a, (uint8) span, out);
+			range_width(packed, SIFT_COLW_8, 1, n, (uint8) a, (uint8) span, out);
 			return;
 		case 16:
-			cf_range_w16(packed, n, (uint16) a, (uint16) span, out);
+			range_width(packed, SIFT_COLW_16, 2, n, (uint16) a, (uint16) span, out);
 			return;
 		case 32:
-			cf_range_w32(packed, n, (uint32) a, (uint32) span, out);
+			range_width(packed, SIFT_COLW_32, 4, n, (uint32) a, (uint32) span, out);
 			return;
 		case 64:
-			cf_range_w64(packed, n, a, span, out);
+			range_width(packed, SIFT_COLW_64, 8, n, a, span, out);
 			return;
 		default:
 			break;
@@ -816,7 +812,7 @@ sift_cf_for_vert(const SiftCfForVert *c, const SiftCfTest *t, uint64 *out)
 		if (is_range(t))
 		{
 			cf_unpack_rows(bsrc, c->bits, rows, tmp);
-			cf_range_w32((const uint8 *) tmp, cnt, (uint32) a, (uint32) span, bout);
+			range_width((const uint8 *) tmp, SIFT_COLW_32, 4, cnt, (uint32) a, (uint32) span, bout);
 		}
 		else if (bm != NULL || (t->kind == SIFT_CFT_MEMBER && c->base == 0 && t->nmember > 0))
 		{

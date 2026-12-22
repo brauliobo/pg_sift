@@ -3,8 +3,10 @@
  */
 #include "postgres.h"
 
+#include "agg/kern/kern.h"
 #include "col/codec/int.h"
 #include "col/granule/cfilt/cc.h"
+#include "core/cmp.h"
 #include "core/par/arena.h"
 
 _Thread_local SiftCfCcStats sift_cf_cc_stats;
@@ -174,4 +176,67 @@ bool
 sift_cf_cc_filter(const SiftCc *cc, const SiftCfTest *t, uint64 *dense)
 {
 	return sift_cf_cc_filter_live(cc, t, NULL, dense);
+}
+
+void
+sift_cf_set_i64_keys(const int64 *keys, uint32 nn, const int64 *set, uint32 nset, const uint64 *live, uint64 *out)
+{
+	if (nset <= 12)
+	{
+		for (uint32 off = 0; off < nn; off += SIFT_VEC_LEN)
+			sift_aggk->in_set_i64(out + (off >> 6), keys + off, (uint16) Min((uint32) SIFT_VEC_LEN, nn - off), set, (uint8) nset);
+		return;
+	}
+	if (nset <= 512)
+	{
+		uint32		cap = 32;
+		uint32		mask;
+		int64		ht_k[1024];
+		uint8		ht_u[1024];
+		uint64		bf[8] = {0};
+		uint64		hv[SIFT_VEC_LEN];
+
+		while (cap < nset * 2)
+			cap <<= 1;
+		mask = cap - 1;
+		memset(ht_u, 0, cap);
+		for (uint32 k = 0; k < nset; k++)
+		{
+			uint64		h = sift_aggk_hash1((uint64) set[k]);
+			uint32		slot = (uint32) h & mask;
+
+			bf[(h >> 6) & 7] |= UINT64CONST(1) << (h & 63);
+			while (ht_u[slot] && ht_k[slot] != set[k])
+				slot = (slot + 1) & mask;
+			ht_k[slot] = set[k];
+			ht_u[slot] = 1;
+		}
+		for (uint32 off = 0; off < nn; off += SIFT_VEC_LEN)
+		{
+			uint16		cnt = (uint16) Min((uint32) SIFT_VEC_LEN, nn - off);
+
+			sift_aggk->hash_i64(hv, keys + off, NULL, cnt, false);
+			for (uint16 i = 0; i < cnt; i++)
+			{
+				uint64		h = hv[i];
+				uint32		r;
+
+				if (!((bf[(h >> 6) & 7] >> (h & 63)) & 1))
+					continue;
+				r = off + i;
+				if (live != NULL && !((live[r >> 6] >> (r & 63)) & 1))
+					continue;
+				for (uint32 s = (uint32) h & mask; ht_u[s]; s = (s + 1) & mask)
+					if (ht_k[s] == keys[r])
+					{
+						out[r >> 6] |= UINT64CONST(1) << (r & 63);
+						break;
+					}
+			}
+		}
+		return;
+	}
+	for (uint32 i = 0; i < nn; i++)
+		if (live == NULL || ((live[i >> 6] >> (i & 63)) & 1))
+			out[i >> 6] |= (uint64) (bsearch(&keys[i], set, nset, sizeof(int64), sift_cmp_i64) != NULL) << (i & 63);
 }

@@ -2,6 +2,8 @@
  * col/granule_vec.c - a range of rows of a chunk decoded straight into the native vector of the aggregation engine (agg/vec.h), and the layout of the lengths of an array column.
  */
 #include "core/host.h"
+#include "core/cpu.h"
+#include "core/simd_isa.h"
 
 #include "agg/vexpr/str.h"
 #include "col/granule/int.h"
@@ -273,27 +275,122 @@ cursor_strs(SiftGranVecCursor *cur, int k0, int k1, const char ***p, uint32 **le
 	*len = cur->batch_len;
 }
 
+#if defined(__x86_64__)
+SIFT_TARGET_AVX2 static void
+narrow_i64_i32_avx2(const int64 *src, int n, int32 *dst)
+{
+	int			r = 0;
+
+	for (; r + 8 <= n; r += 8)
+	{
+		__m256i		a = _mm256_loadu_si256((const __m256i *) (src + r));
+		__m256i		b = _mm256_loadu_si256((const __m256i *) (src + r + 4));
+		__m256i		shuf_a = _mm256_shuffle_epi32(a, _MM_SHUFFLE(2, 0, 2, 0));
+		__m256i		shuf_b = _mm256_shuffle_epi32(b, _MM_SHUFFLE(2, 0, 2, 0));
+		__m128i		lo = _mm_unpacklo_epi64(_mm256_castsi256_si128(shuf_a), _mm256_extracti128_si256(shuf_a, 1));
+		__m128i		hi = _mm_unpacklo_epi64(_mm256_castsi256_si128(shuf_b), _mm256_extracti128_si256(shuf_b, 1));
+
+		_mm_storeu_si128((__m128i *) (dst + r), lo);
+		_mm_storeu_si128((__m128i *) (dst + r + 4), hi);
+	}
+	for (; r < n; r++)
+		dst[r] = (int32) src[r];
+}
+
+SIFT_TARGET_AVX2 static void
+i64_to_bool_avx2(const int64 *src, int n, uint8 *dst)
+{
+	const __m256i zero = _mm256_setzero_si256();
+	int			r = 0;
+
+	for (; r + 8 <= n; r += 8)
+	{
+		__m256i		a = _mm256_cmpeq_epi64(_mm256_loadu_si256((const __m256i *) (src + r)), zero);
+		__m256i		b = _mm256_cmpeq_epi64(_mm256_loadu_si256((const __m256i *) (src + r + 4)), zero);
+		uint32		m = (~((uint32) _mm256_movemask_pd(_mm256_castsi256_pd(a)) |
+						   ((uint32) _mm256_movemask_pd(_mm256_castsi256_pd(b)) << 4))) & 0xFFu;
+
+		for (int i = 0; i < 8; i++)
+			dst[r + i] = (uint8) ((m >> i) & 1);
+	}
+	for (; r < n; r++)
+		dst[r] = src[r] != 0;
+}
+#endif
+
 static void
 cursor_fill_ints(SiftGranVecCursor *cur, int k0, int k1, int nrows, SiftVec *dst, const uint64 *valid)
 {
 	const SiftChunk *c = &cur->chunk;
-	int64	   *vals = cursor_num(cur);
-	int			k = 0;
+	int64	   *vals;
 
 	want(c, is_int_enc(c->enc));
-	cursor_ints(cur, k0, k1, vals);
 	if (c->enc == SIFT_CENC_NUM64)
 		dst->scale = (int16) *(const int64 *) c->body;
-	for (int r = 0; r < nrows; r++)
+	if (dst->all_valid)
 	{
-		bool		ok = dst->all_valid || word_bit(valid, r);
+		if (dst->type == SVEC_I64 || dst->type == SVEC_NUM64)
+		{
+			vals = cursor_num(cur);
+			cursor_ints(cur, k0, k1, vals);
+			if (nrows > 0)
+				memcpy(dst->data, vals, (size_t) nrows * sizeof(int64));
+			return;
+		}
+		vals = cursor_num(cur);
+		cursor_ints(cur, k0, k1, vals);
+		if (dst->type == SVEC_I32)
+		{
+			int32	   *o = (int32 *) dst->data;
 
-		if (dst->type == SVEC_BOOL)
-			((uint8 *) dst->data)[r] = ok ? vals[k++] != 0 : 0;
-		else if (dst->type == SVEC_I32)
-			((int32 *) dst->data)[r] = ok ? (int32) vals[k++] : 0;
-		else
-			((int64 *) dst->data)[r] = ok ? vals[k++] : 0;
+#if defined(__x86_64__)
+			if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+			{
+				narrow_i64_i32_avx2(vals, nrows, o);
+				return;
+			}
+#endif
+			for (int r = 0; r < nrows; r++)
+				o[r] = (int32) vals[r];
+			return;
+		}
+		{
+			uint8	   *o = (uint8 *) dst->data;
+
+#if defined(__x86_64__)
+			if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+			{
+				i64_to_bool_avx2(vals, nrows, o);
+				return;
+			}
+#endif
+			for (int r = 0; r < nrows; r++)
+				o[r] = vals[r] != 0;
+			return;
+		}
+	}
+	vals = cursor_num(cur);
+	cursor_ints(cur, k0, k1, vals);
+	if (dst->type == SVEC_BOOL)
+	{
+		uint8	   *o = (uint8 *) dst->data;
+
+		for (int r = 0, k = 0; r < nrows; r++)
+			o[r] = word_bit(valid, r) ? vals[k++] != 0 : 0;
+	}
+	else if (dst->type == SVEC_I32)
+	{
+		int32	   *o = (int32 *) dst->data;
+
+		for (int r = 0, k = 0; r < nrows; r++)
+			o[r] = word_bit(valid, r) ? (int32) vals[k++] : 0;
+	}
+	else
+	{
+		int64	   *o = (int64 *) dst->data;
+
+		for (int r = 0, k = 0; r < nrows; r++)
+			o[r] = word_bit(valid, r) ? vals[k++] : 0;
 	}
 }
 
@@ -382,10 +479,17 @@ cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint16 nrows, SiftVec *dst
 			{
 				const double *vals = cursor_f8(cur, k0, k1);
 				double	   *o = dst->data;
-				int			k = 0;
 
-				for (int r = 0; r < nrows; r++)
-					o[r] = (dst->all_valid || word_bit(valid, r)) ? vals[k++] : 0;
+				if (dst->all_valid)
+				{
+					if (nrows > 0)
+						memcpy(o, vals, (size_t) nrows * sizeof(double));
+				}
+				else
+				{
+					for (int r = 0, k = 0; r < nrows; r++)
+						o[r] = word_bit(valid, r) ? vals[k++] : 0;
+				}
 			}
 			break;
 		case SVEC_DICT32:

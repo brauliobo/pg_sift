@@ -105,7 +105,7 @@ $(B)/col/f2/stream_tranche.o: $(B)/gen/core/code_id.h
 
 LIB_col/f2/f24_blocked_wide_rowpack = col/compress.c core/par/arena.c
 
-LIB_col/f2/hybrid_join = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c col/f2/compact/hybrid_dict.c col/f2/compact/hybrid_encode.c col/f2/compact/epoch.c col/f2/marks.c col/granule/part/join.c col/granule/part/vers_codec.c col/f2/part/agg_totals.c col/f2/rowbuf/cluster.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/reorder.c core/range.c col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c col/f2/tid/hash.c col/f2/aux_budget.c
+LIB_col/f2/hybrid_join = core/par/arena.c $(CODEC_SRC) $(AGG_KERNELS) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c col/f2/compact/hybrid_dict.c col/f2/compact/hybrid_encode.c col/f2/compact/epoch.c col/f2/marks.c col/granule/part/join.c col/granule/part/vers_codec.c col/f2/part/agg_totals.c col/f2/rowbuf/cluster.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/reorder.c core/range.c col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c col/f2/tid/hash.c col/f2/aux_budget.c
 FX_col/f2/hybrid_join = $(CPU)
 
 TESTS += col/f2/scope/pack
@@ -125,7 +125,7 @@ LIB_col/f2/build_stage_perf = col/f2/build/p1_summary.c col/f2/build/p1_codecs.c
 
 TESTS += col/granule/part/limits
 AUTOSTUB += col/granule/part/limits
-LIB_col/granule/part/limits = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/granule.c $(CACHEBUDGET_LIB)
+LIB_col/granule/part/limits = core/par/arena.c $(CODEC_SRC) $(AGG_KERNELS) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/granule.c $(CACHEBUDGET_LIB)
 FX_col/granule/part/limits = $(CPU)
 
 TESTS += col/f2/sip_cost
@@ -139,7 +139,7 @@ TESTS += agg/cost/card_int_range
 AUTOSTUB += agg/cost/card_int_range
 LIB_agg/cost/card_int_range = agg/cost/card_est.c col/f2/mstats.c col/kll.c col/f2/agg/card_mstats.c col/f2/stats.c
 
-LIB_col/f2/compact/hybrid_dict = core/par/arena.c $(CODEC_SRC) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c core/errctx.c
+LIB_col/f2/compact/hybrid_dict = core/par/arena.c $(CODEC_SRC) $(AGG_KERNELS) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c core/errctx.c
 FX_col/f2/compact/hybrid_dict = $(CPU)
 
 LIB_col/f2/compact/hybrid_splice = $(filter-out col/f2/preagg/v2_join.c,$(PREAGG_BUILD)) col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c col/granule/enc_str.c core/par/arena.c col/f2/mstats.c core/errctx.c

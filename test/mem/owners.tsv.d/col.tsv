@@ -4031,6 +4031,7 @@ col/fsst.c	loop*3	sift_fsst_put_table
 col/fsst.c	loop*4	index_table
 col/fsst.c	loop*5	next_table
 col/granule/cfilt/cc.c	loop	cf_rle cf_scale_set
+col/granule/cfilt/cc.c	loop*8	sift_cf_set_i64_keys
 col/granule/cfilt/kern.c	loop	collect_set_offsets dict_bound finish_live invert match_summary set_bitmap set_bits sift_cf_bool sift_cfilt_stat_read_local vblock_is_live
 col/granule/cfilt/kern.c	loop*2	offsets_in_range sift_cf_for_vert sift_cf_rle unpack_block vblock_bitmap_scalar
 col/granule/cfilt/kern.c	loop*3	hpack_tail_test sift_cf_for vblock_set_scalar
@@ -4052,8 +4053,8 @@ col/granule/cfilt/str_simd.c	loop*6	fsst_live
 col/granule/codes.c	loop	sift_cc_blob_u32 sift_part_dict_find
 col/granule/codes.c	loop*2	sift_granule_str_codes_cap
 col/granule/codes.c	loop*4	sift_granule_str_codes_runs
-col/granule/dec.c	loop	check_row_list rows_of_bitmap sift_chunk_exc_mask sift_chunk_f8_sel sift_chunk_ints_sel sift_chunk_open sift_chunk_open_str_inline sift_chunk_open_str_view sift_chunk_rank_advance sift_str_own_free
-col/granule/dec.c	loop*2	exc_check exc_unpack sift_chunk_f8 sift_chunk_fixed16_sel sift_chunk_nonnull_rows
+col/granule/dec.c	loop	check_row_list sift_chunk_exc_mask sift_chunk_f8_sel sift_chunk_ints_sel sift_chunk_open sift_chunk_open_str_inline sift_chunk_open_str_view sift_chunk_rank_advance sift_str_own_free
+col/granule/dec.c	loop*2	exc_check exc_unpack rows_of_bitmap sift_chunk_f8 sift_chunk_fixed16_sel sift_chunk_nonnull_rows
 col/granule/dec.c	loop*3	sift_chunk_ints
 col/granule/dec.c	loop*9	sift_chunk_strs_own
 col/granule/dec_alp.c	loop	alp_patches
@@ -4081,7 +4082,7 @@ col/granule/enc_str.c	loop*2	dict_codes put_block put_fsst put_halves put_inline
 col/granule/enc_str.c	loop*3	sift_dict_enc_adopt
 col/granule/enc_str.c	loop*4	put_dict sift_chunk_put_str
 col/granule/enc_str.c	loop*5	sift_dict_enc_build
-col/granule/filter.c	loop	cascade_set dense_clear_tail dense_invert dense_result_live dict_lower frame_is_live fsst_each_dense fsst_set_contains live_is_empty nulltest_rows sift_cfilt_compile
+col/granule/filter.c	loop	dense_clear_tail dense_invert dense_result_live dict_lower frame_is_live fsst_each_dense fsst_set_contains live_is_empty nulltest_rows sift_cfilt_compile
 col/granule/filter.c	loop*2	float_dense fsst_rows fsst_set_dense
 col/granule/filter.c	loop*3	dense_live_make key_exists_rows sift_fsst_pred_prepare
 col/granule/filter.c	loop*4	set_equal_codes
@@ -4161,8 +4162,10 @@ col/granule/vec.c	allocate loop	sift_granule_dict_views
 col/granule/vec.c	allocate*3 loop	sift_granule_array_layout_valid
 col/granule/vec.c	allocate*3 loop*2	sift_array_layout_from_lengths
 col/granule/vec.c	allocate*4	cursor_strs
-col/granule/vec.c	loop	bitmap_rows bits_slice cursor_fill_ints sift_granule_dict_materialize_range sift_key_present_check
-col/granule/vec.c	loop*2	cursor_decode cursor_fill_strs sift_array_layout_runs sift_vec_cursor_key_present
+col/granule/vec.c	loop	bitmap_rows bits_slice sift_granule_dict_materialize_range sift_key_present_check
+col/granule/vec.c	loop*2	cursor_decode cursor_fill_strs narrow_i64_i32_avx2 sift_array_layout_runs sift_vec_cursor_key_present
+col/granule/vec.c	loop*3	i64_to_bool_avx2
+col/granule/vec.c	loop*5	cursor_fill_ints
 col/hist.h	loop	sift_hist_below
 col/hll.c	allocate loop	densify
 col/hll.c	loop	compact sift_hll_build

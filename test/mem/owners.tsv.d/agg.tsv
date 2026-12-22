@@ -176,10 +176,11 @@ agg/expr/str.c	loop	sift_vx_derive sift_vx_utf8_len
 agg/expr/str.c	loop*2	is_ascii utf8_len_avx2
 agg/ext.h	loop	sift_agg_elem_ord_slot sift_agg_stream_joined
 agg/filter/eval.c	allocate loop*3	sift_in_set_build
-agg/filter/eval.c	loop	sift_clause_reads
+agg/filter/eval.c	loop	active_at_least apply_pred_mask apply_valid_mask sift_clause_reads
 agg/filter/eval.c	loop*2	sift_clause_union_rows sift_in_set_has
-agg/filter/eval.c	loop*3	eval_int_cmp_word sift_clause_pred_reach
-agg/filter/eval.c	loop*9	sift_clause_eval
+agg/filter/eval.c	loop*3	sift_clause_pred_reach
+agg/filter/eval.c	loop*6	eval_pred_vec
+agg/filter/eval.c	loop*7	sift_clause_eval
 agg/filter/pg.c	allocate	pred_like str_of
 agg/filter/pg.c	allocate loop	pred_in
 agg/filter/pg.c	loop	canon_pred fcol_index
@@ -318,10 +319,10 @@ agg/group/fast.c	loop*2	sift_pack_batch sift_str_batch_upsert
 agg/group/filter.c	allocate loop	group_filter_init
 agg/group/filter.c	loop	group_filter_take
 agg/group/filter.c	loop*2	group_filter_use
-agg/group/gid_fold.c	loop	gid_best_f64 gid_best_i64 gid_sum_i128
-agg/group/gid_fold.c	loop*2	gid_map_ptrs
-agg/group/gid_fold.c	loop*8	group_compact_gid_fold
-agg/group/gid_fold.c	loop*9	group_gid_fold_slice
+agg/group/gid_fold.c	loop	gid_best_f64 gid_best_i64 gid_compact_sel gid_sum_i128
+agg/group/gid_fold.c	loop*2	gid_map_ptrs gid_sum_f64_try
+agg/group/gid_fold.c	loop*9	group_compact_gid_fold
+agg/group/gid_fold.c	loop*11	group_gid_fold_slice
 agg/group/group.c	allocate loop	set_init
 agg/group/group.c	allocate*3 loop*3	sift_agg_group_new_within
 agg/group/group.c	allocate*4	code_epoch_next

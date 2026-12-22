@@ -1,7 +1,7 @@
 # The tests that decode real granules: the granule writer (col/granule/fixture.c) and the decoders on the column codec, linked on the cpu stand-in of test/common.
 # A test of this kind adds the sources it needs in LIB_PATH (src paths) and links GRANULE_LIB and GRANULE_FX (FX_PATH). col/granule/stubs.c holds the
 # storage-layer symbols the writer and the reader reach and a test does not.
-GRANULE_LIB   = core/par/arena.c $(CODEC_SRC) $(GRANULE_WRITE) $(GRANULE_READ) \
+GRANULE_LIB   = core/par/arena.c $(CODEC_SRC) $(AGG_KERNELS) $(GRANULE_WRITE) $(GRANULE_READ) \
                 col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c \
                 bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c
 GRANULE_FX    = $(B)/col/granule/fixture.o $(B)/col/granule/stubs.o $(CPU)

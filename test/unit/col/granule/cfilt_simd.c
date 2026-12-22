@@ -8,6 +8,7 @@
 #include <unistd.h>
 #endif
 
+#include "col/codec/codec.h"
 #include "col/granule/cfilt/kern.h"
 #include "col/granule/cfilt/simd.h"
 #include "core/cpu.h"
@@ -271,6 +272,7 @@ main(void)
 	SiftSimdLevel simd_lvl;
 
 	sift_cpu_init();
+	sift_cc_kernels_init();
 	simd_lvl = sift_cpu.detected;
 	SIFT_CHECK(simd_lvl >= SIFT_SIMD_AVX2 || simd_lvl == SIFT_SIMD_SCALAR);
 

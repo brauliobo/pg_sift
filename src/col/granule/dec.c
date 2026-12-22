@@ -4,6 +4,7 @@
  */
 #include "core/host.h"
 
+#include "agg/kern/kern.h"
 #include "col/compress.h"
 #include "col/fsst.h"
 #include "col/granule/int.h"
@@ -408,15 +409,23 @@ sift_chunk_validity_len(const SiftChunkRef *ref, int nrows)
 static uint16
 rows_of_bitmap(const uint8 *bm, int nrows, uint16 *out, uint16 cap)
 {
-	uint16		n = 0;
+	uint16		n = 0, tmp[SIFT_VEC_LEN + SIFT_SEL_SLACK];
+	uint64		words[SIFT_VEC_WORDS];
 
-	for (int r = 0; r < nrows; r++)
-		if ((bm[r >> 3] >> (r & 7)) & 1)
-		{
-			if (n == cap)
-				return cap + 1;
-			out[n++] = r;
-		}
+	for (int base = 0; base < nrows; base += SIFT_VEC_LEN)
+	{
+		uint16		chunk = (uint16) Min(SIFT_VEC_LEN, nrows - base), cnt;
+		uint32		nw = (chunk + 63) >> 6;
+
+		words[nw - 1] = 0;
+		memcpy(words, bm + (base >> 3), (chunk + 7) >> 3);
+		if (chunk & 63)
+			words[nw - 1] &= (UINT64CONST(1) << (chunk & 63)) - 1;
+		if ((cnt = sift_aggk->mask_to_sel16(tmp, words, chunk)) > cap - n)
+			return cap + 1;
+		for (uint16 i = 0; i < cnt; i++)
+			out[n++] = (uint16) (base + tmp[i]);
+	}
 	return n;
 }
 

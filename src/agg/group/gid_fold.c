@@ -94,6 +94,102 @@ gid_sum_i128(SiftI128 *sum, const SiftVec *v, const uint32 *gid_by_row, const ui
 	sift_aggk->sum_gid_i64_to_i128(sum, gid_by_row, v->data, sel, nv);
 }
 
+static uint16
+gid_compact_sel(const uint16 *sel, uint16 n, const uint64 *m0, const uint64 *m1, uint16 *out)
+{
+	if (n > 0 && sel[0] == 0 && sel[n - 1] == n - 1)
+	{
+		if (m0 != NULL && m1 != NULL)
+		{
+			uint64		comb[SIFT_VEC_WORDS];
+
+			sift_aggk->mask_and(comb, m0, m1, n);
+			return sift_aggk->mask_to_sel16(out, comb, n);
+		}
+		return sift_aggk->mask_to_sel16(out, m0 != NULL ? m0 : m1, n);
+	}
+	{
+		uint16		nv = 0;
+
+		for (uint16 k = 0; k < n; k++)
+		{
+			const uint16 r = sel[k];
+
+			if ((m0 == NULL || ((m0[r >> 6] >> (r & 63)) & 1)) &&
+				(m1 == NULL || ((m1[r >> 6] >> (r & 63)) & 1)))
+				out[nv++] = r;
+		}
+		return nv;
+	}
+}
+
+/*
+ * Fast per-group float8 sum when !sift_agg_exact_float and all non-zero active values share one fsum bin
+ * with no lower bits: sum_gid_f64_fast is exact, and each group's sum deposits cleanly into its fsum state.
+ */
+static bool
+gid_sum_f64_try(const double *v, const uint32 *gid_by_row, const uint16 *sel, uint16 nv, uint32 ng,
+				double *fsum, uint8 *pzero, int *bin_out)
+{
+	int			bin = -1;
+
+	memset(pzero, 0, ng);
+	for (uint16 k = 0; k < nv; k++)
+	{
+		uint64		bits;
+		int			exp,
+					top,
+					shift;
+
+		memcpy(&bits, &v[sel[k]], sizeof(bits));
+		if ((bits << 1) == 0)
+		{
+			if (bits == 0)
+				pzero[gid_by_row[sel[k]]] = 1;
+			continue;
+		}
+		exp = (bits >> 52) & 0x7FF;
+		if (exp == 0 || exp == 0x7FF)
+			return false;
+		top = (exp - 1 + 52) / SIFT_AGG_FSUM_BITS;
+		shift = top * SIFT_AGG_FSUM_BITS - (exp - 1);
+		if ((bin >= 0 && top != bin) || (bits & ((UINT64CONST(1) << shift) - 1)) != 0)
+			return false;
+		bin = top;
+	}
+	if (bin >= 0)
+	{
+		memset(fsum, 0, ng * sizeof(double));
+		sift_aggk->sum_gid_f64_fast(fsum, gid_by_row, v, sel, nv);
+		for (uint32 bg = 0; bg < ng; bg++)
+			if (!isfinite(fsum[bg]))
+				return false;
+	}
+	*bin_out = bin;
+	return true;
+}
+
+static inline void
+gid_fsum_deposit(AggAcc *acc, double sum, int bin, uint8 pzero, int64 cnt)
+{
+	if (pzero)
+		acc->n |= (int64) SIFT_AGG_FSUM_POS_ZERO << SIFT_AGG_FSUM_FLAG_SHIFT;
+	if (bin >= 0 && sum != 0)
+	{
+		if (bin > fsum_top(acc))
+			fsum_raise(acc, bin);
+		if (fsum_top(acc) - bin < 3)
+		{
+			int64		cols[3];
+
+			fsum_cols(acc, cols);
+			cols[fsum_top(acc) - bin] += (int64) ldexp(sum, 1074 - bin * SIFT_AGG_FSUM_BITS);
+			fsum_set_cols(acc, cols);
+		}
+	}
+	acc->n += cnt;
+}
+
 void
 group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, uint16 n, SiftVec *const *argvec)
 {
@@ -101,7 +197,7 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 	void	   *uniq[SIFT_VEC_LEN];
 	int64		all_cnt[SIFT_VEC_LEN];
 	int64		cnt[SIFT_VEC_LEN];
-	uint16		sel_v[SIFT_VEC_LEN];
+	uint16		sel_v[SIFT_VEC_LEN + SIFT_SEL_SLACK];
 	const uint64 *cached_valid = NULL;
 	uint16		cached_nv = 0;
 	const SiftVec *mm_vec = NULL;
@@ -122,12 +218,6 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 
 		if (wo < 0)
 			continue;
-		if (v->type == SVEC_F64 && (a->kind == SAGG_SUM || a->kind == SAGG_AVG))
-		{
-			for (uint16 k = 0; k < n; k++)
-				fold_row(g, a, (AggAcc *) (cslots[k] + wo), v, NULL, g->sel[k]);
-			continue;
-		}
 		if (v->all_valid)
 		{
 			sel_use = g->sel;
@@ -138,10 +228,7 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 		{
 			if (v->valid != cached_valid)
 			{
-				cached_nv = 0;
-				for (uint16 k = 0; k < n; k++)
-					if (is_valid(v, g->sel[k]))
-						sel_v[cached_nv++] = g->sel[k];
+				cached_nv = gid_compact_sel(g->sel, n, v->valid, NULL, sel_v);
 				if (cached_nv > 0)
 				{
 					memset(cnt, 0, ng * sizeof(int64));
@@ -155,6 +242,31 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 		}
 		if (nv == 0)
 			continue;
+		if (v->type == SVEC_F64 && (a->kind == SAGG_SUM || a->kind == SAGG_AVG))
+		{
+			double		fsum[SIFT_VEC_LEN];
+			uint8		pzero[SIFT_VEC_LEN];
+			int			bin = -1;
+			bool		fast = !sift_agg_exact_float;
+
+			for (uint32 bg = 0; fast && bg < ng; bg++)
+				if (cnt_use[bg] > 0 && fsum_has_nan((const AggAcc *) ((uint64 *) uniq[bg] + wo)))
+					fast = false;
+			if (fast && gid_sum_f64_try((const double *) v->data, gid_by_row, sel_use, nv, ng, fsum, pzero, &bin))
+			{
+				for (uint32 bg = 0; bg < ng; bg++)
+					if (cnt_use[bg] > 0)
+						gid_fsum_deposit((AggAcc *) ((uint64 *) uniq[bg] + wo), fsum[bg], bin, pzero[bg], cnt_use[bg]);
+			}
+			else
+				for (uint16 k = 0; k < nv; k++)
+				{
+					const uint16 r = sel_use[k];
+
+					fold_row(g, a, (AggAcc *) ((uint64 *) uniq[gid_by_row[r]] + wo), v, NULL, r);
+				}
+			continue;
+		}
 		if (a->kind == SAGG_COUNT)
 		{
 			for (uint32 bg = 0; bg < ng; bg++)
@@ -258,7 +370,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 	void	   *uniq[SIFT_VEC_LEN];
 	int64		all_cnt[SIFT_VEC_LEN];
 	int64		cnt[SIFT_VEC_LEN];
-	uint16		sel_v[SIFT_VEC_LEN];
+	uint16		sel_v[SIFT_VEC_LEN + SIFT_SEL_SLACK];
 	int			cached_fclause = -1;
 	const uint64 *cached_valid = NULL;
 	uint16		cached_nv = 0;
@@ -290,7 +402,8 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 			(a->kind == SAGG_COUNT_STAR || (v != NULL && v->nan == NULL &&
 			 (a->kind == SAGG_COUNT ||
 			  ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && !group_sum_wide(a) &&
-			   (v->type == SVEC_I32 || v->type == SVEC_I64 || v->type == SVEC_NUM64)) ||
+			   (v->type == SVEC_I32 || v->type == SVEC_I64 || v->type == SVEC_NUM64 ||
+				(v->type == SVEC_F64 && !sift_agg_exact_float))) ||
 			  ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) &&
 			   (v->type == SVEC_I64 || v->type == SVEC_NUM64 || v->type == SVEC_F64)))));
 
@@ -323,15 +436,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 				{
 					const uint64 *fbits = fc > 0 ? sift_fmasks_bits(g->fmasks, fc - 1) : NULL;
 
-					cached_nv = 0;
-					for (uint16 k = 0; k < n; k++)
-					{
-						const uint16 r = g->sel[k];
-
-						if ((fbits == NULL || ((fbits[r >> 6] >> (r & 63)) & 1)) &&
-							(vbits == NULL || ((vbits[r >> 6] >> (r & 63)) & 1)))
-							sel_v[cached_nv++] = r;
-					}
+					cached_nv = gid_compact_sel(g->sel, n, fbits, vbits, sel_v);
 					cached_fclause = fc;
 					cached_valid = vbits;
 					cached_cnt_ok = false;
@@ -370,19 +475,46 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 			}
 			else if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
 			{
-				SiftI128	sum128[SIFT_VEC_LEN];
+				if (v->type == SVEC_F64)
+				{
+					double		fsum[SIFT_VEC_LEN];
+					uint8		pzero[SIFT_VEC_LEN];
+					int			bin = -1;
+					bool		fast = true;
 
-				gid_sum_i128(sum128, v, gid_by_row, sel_use, nv, ng);
-				for (uint32 bg = 0; bg < ng; bg++)
-					if (cnt_use[bg] > 0)
+					for (uint32 bg = 0; fast && bg < ng; bg++)
+						if (cnt_use[bg] > 0 && fsum_has_nan((const AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off)))
+							fast = false;
+					if (fast && gid_sum_f64_try((const double *) v->data, gid_by_row, sel_use, nv, ng, fsum, pzero, &bin))
 					{
-						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
-						SiftI128	s = acc_i128(acc);
-
-						sift_i128_add(&s, sum128[bg]);
-						acc_set_i128(acc, s);
-						acc->n += cnt_use[bg];
+						for (uint32 bg = 0; bg < ng; bg++)
+							if (cnt_use[bg] > 0)
+								gid_fsum_deposit((AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off), fsum[bg], bin, pzero[bg], cnt_use[bg]);
 					}
+					else
+						for (uint16 k = 0; k < nv; k++)
+						{
+							const uint16 r = sel_use[k];
+
+							fold_row(g, a, (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[gid_by_row[r]]) + off), v, NULL, r);
+						}
+					continue;
+				}
+				{
+					SiftI128	sum128[SIFT_VEC_LEN];
+
+					gid_sum_i128(sum128, v, gid_by_row, sel_use, nv, ng);
+					for (uint32 bg = 0; bg < ng; bg++)
+						if (cnt_use[bg] > 0)
+						{
+							AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
+							SiftI128	s = acc_i128(acc);
+
+							sift_i128_add(&s, sum128[bg]);
+							acc_set_i128(acc, s);
+							acc->n += cnt_use[bg];
+						}
+				}
 			}
 			else
 			{

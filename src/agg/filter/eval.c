@@ -4,7 +4,9 @@
 #include "agg/filter/eval.h"
 #include "agg/datum.h"
 #include "agg/batch.h"
+#include "agg/kern/kern.h"
 #include "agg/scalar.h"
+#include "agg/vexpr/str.h"
 
 #include <math.h>
 
@@ -267,34 +269,251 @@ sift_clause_reads(const SiftClause *c, int vec)
 	return reads;
 }
 
-static inline uint64
-eval_int_cmp_word(SiftPredOp op, const SiftVec *v, uint32 base, uint32 lim, int64 target)
+static inline bool
+active_at_least(const uint64 *out, const uint64 *any, uint32 words, uint32 min_rows)
 {
-	uint64		m = 0;
+	uint32		cnt = 0;
 
-	if (v->type == SVEC_I64 || v->type == SVEC_NUM64)
+	for (uint32 w = 0; w < words; w++)
 	{
-		const int64 *d = (const int64 *) v->data + base;
-
-		for (uint32 b = 0; b < lim; b++)
-			m |= (uint64) op_holds(op, sift_i64_cmp(d[b], target)) << b;
-		return m;
+		cnt += sift_pc64(out[w] & ~any[w]);
+		if (cnt >= min_rows)
+			return true;
 	}
-	if (v->type == SVEC_I32)
+	return false;
+}
+
+static inline void
+apply_pred_mask(uint64 *any, const uint64 *out, const SiftVec *v, const uint64 *tmp, uint32 words, bool invert)
+{
+	for (uint32 w = 0; w < words; w++)
 	{
-		const int32 *d = (const int32 *) v->data + base;
+		const uint64 vm = v->all_valid ? ~UINT64_C(0) : v->valid[w];
 
-		for (uint32 b = 0; b < lim; b++)
-			m |= (uint64) op_holds(op, sift_i64_cmp((int64) d[b], target)) << b;
-		return m;
+		any[w] |= (out[w] & ~any[w]) & vm & (invert ? ~tmp[w] : tmp[w]);
 	}
+}
+
+static inline void
+apply_valid_mask(uint64 *any, const uint64 *out, const SiftVec *v, uint32 words)
+{
+	for (uint32 w = 0; w < words; w++)
+		any[w] |= (out[w] & ~any[w]) & (v->all_valid ? ~UINT64_C(0) : v->valid[w]);
+}
+
+static bool
+eval_pred_vec(const SiftPred *p, const SiftVec *v, uint32 n_raw, uint32 words, const uint64 *out, uint64 *any)
+{
+	uint64		tmp[SIFT_VEC_WORDS];
+
+	if (p->op == SPO_IN || p->op == SPO_NOT_IN)
 	{
-		const uint8 *d = (const uint8 *) v->data + base;
+		const bool	neg = p->op == SPO_NOT_IN;
 
-		for (uint32 b = 0; b < lim; b++)
-			m |= (uint64) op_holds(op, sift_i64_cmp((int64) d[b], target)) << b;
-		return m;
+		if (p->empty_array)
+		{
+			if (neg)
+				for (uint32 w = 0; w < words; w++)
+					any[w] |= out[w];
+			return true;
+		}
+		if (v->nan != NULL)
+			return false;
+		if (p->kind == SPK_INT && (v->type == SVEC_I64 || v->type == SVEC_NUM64) && p->set.n > 0 && p->set.n <= 16)
+		{
+			int64		sv[16];
+
+			for (uint32 k = 0; k < p->set.n; k++)
+				sv[k] = p->set.values[k].i;
+			sift_aggk->in_set_i64(tmp, (const int64 *) v->data, (uint16) n_raw, sv, (uint8) p->set.n);
+			apply_pred_mask(any, out, v, tmp, words, neg);
+			return true;
+		}
+		if (p->kind == SPK_INT && v->type == SVEC_I32 && p->set.n > 0)
+		{
+			int64		mn = PG_INT64_MAX,
+						mx = PG_INT64_MIN;
+			uint32		nin = 0;
+
+			for (uint32 k = 0; k < p->set.n; k++)
+			{
+				const int64 x = p->set.values[k].i;
+
+				if (x >= PG_INT32_MIN && x <= PG_INT32_MAX)
+				{
+					mn = Min(mn, x);
+					mx = Max(mx, x);
+					nin++;
+				}
+			}
+			if (nin == 0)
+			{
+				if (neg)
+					apply_valid_mask(any, out, v, words);
+				return true;
+			}
+			if ((uint64) (mx - mn) < 4096)
+			{
+				uint8		lut[4096 + SIFT_AK_LUT_PAD];
+				const uint32 nlut = (uint32) (mx - mn) + 1;
+
+				memset(lut, 0, nlut + SIFT_AK_LUT_PAD);
+				for (uint32 k = 0; k < p->set.n; k++)
+				{
+					const int64 x = p->set.values[k].i;
+
+					if (x >= PG_INT32_MIN && x <= PG_INT32_MAX)
+						lut[(uint32) (x - mn)] = 1;
+				}
+				sift_aggk->lut_u32(tmp, (const uint32 *) v->data, (uint16) n_raw, (uint32) (int32) mn, nlut, lut);
+				apply_pred_mask(any, out, v, tmp, words, neg);
+				return true;
+			}
+			return false;
+		}
+		if (p->kind == SPK_STR && v->type == SVEC_DICT32 && v->dict != NULL)
+		{
+			const SiftGranuleDict *d = v->dict;
+
+			if (d->n == 0)
+			{
+				if (neg)
+					apply_valid_mask(any, out, v, words);
+				return true;
+			}
+			if (d->n <= 4096)
+			{
+				uint8		lut[4096 + SIFT_AK_LUT_PAD];
+				uint32		matches = 0,
+							first = 0;
+
+				memset(lut, 0, d->n + SIFT_AK_LUT_PAD);
+				for (uint32 c = 0; c < d->n; c++)
+				{
+					const SiftPredValue dv = {.s = {(const uint8 *) (d->bytes + d->off[c]), d->off[c + 1] - d->off[c]}};
+
+					if (sift_in_set_has(&p->set, dv))
+					{
+						lut[c] = 1;
+						if (matches++ == 0)
+							first = c;
+					}
+				}
+				if (matches == 0 || matches == d->n)
+				{
+					if ((matches == d->n) != neg)
+						apply_valid_mask(any, out, v, words);
+					return true;
+				}
+				if (matches == 1)
+					sift_aggk->cmp_i32(tmp, (const int32 *) v->data, (uint16) n_raw, SCMP_EQ, (int32) first);
+				else
+					sift_aggk->lut_u32(tmp, (const uint32 *) v->data, (uint16) n_raw, 0, d->n, lut);
+				apply_pred_mask(any, out, v, tmp, words, neg);
+				return true;
+			}
+		}
+		return false;
 	}
+	if (v->nan != NULL)
+		return false;
+	if (p->kind == SPK_INT && p->op >= SPO_EQ && p->op <= SPO_GE)
+	{
+		StaticAssertStmt((int) SPO_EQ == (int) SCMP_EQ && (int) SPO_GE == (int) SCMP_GE, "SiftPredOp and SiftCmpOp must match");
+		if (v->type == SVEC_I64 || v->type == SVEC_NUM64)
+		{
+			sift_aggk->cmp_i64(tmp, (const int64 *) v->data, (uint16) n_raw, (SiftCmpOp) p->op, p->i);
+			apply_pred_mask(any, out, v, tmp, words, false);
+			return true;
+		}
+		if (v->type == SVEC_I32)
+		{
+			if (p->i >= PG_INT32_MIN && p->i <= PG_INT32_MAX)
+			{
+				sift_aggk->cmp_i32(tmp, (const int32 *) v->data, (uint16) n_raw, (SiftCmpOp) p->op, (int32) p->i);
+				apply_pred_mask(any, out, v, tmp, words, false);
+			}
+			else if (op_holds(p->op, p->i > PG_INT32_MAX ? -1 : 1))
+				apply_valid_mask(any, out, v, words);
+			return true;
+		}
+		if (v->type == SVEC_BOOL)
+		{
+			const bool	h0 = op_holds(p->op, sift_i64_cmp(0, p->i));
+			const bool	h1 = op_holds(p->op, sift_i64_cmp(1, p->i));
+
+			if (h0 == h1)
+			{
+				if (h0)
+					apply_valid_mask(any, out, v, words);
+				return true;
+			}
+			return false;
+		}
+		return false;
+	}
+	if (p->kind == SPK_F64 && p->op >= SPO_EQ && p->op <= SPO_GE && v->type == SVEC_F64)
+	{
+		sift_aggk->cmp_f64(tmp, (const double *) v->data, (uint16) n_raw, (SiftCmpOp) p->op, p->f);
+		apply_pred_mask(any, out, v, tmp, words, false);
+		return true;
+	}
+	if (p->kind == SPK_STR && (p->op == SPO_EQ || p->op == SPO_NE))
+	{
+		const bool	neg = p->op == SPO_NE;
+
+		if (v->type == SVEC_STRVIEW)
+		{
+			const SiftStrView target = sift_vstr_make((const char *) p->s.bytes, p->s.len);
+
+			sift_aggk->cmp_strview_eq(tmp, (const SiftStrView *) v->data, v->all_valid ? NULL : v->valid, (uint16) n_raw, target);
+			apply_pred_mask(any, out, v, tmp, words, neg);
+			return true;
+		}
+		if (v->type == SVEC_DICT32 && v->dict != NULL)
+		{
+			const SiftGranuleDict *d = v->dict;
+
+			if (d->n == 0)
+			{
+				if (neg)
+					apply_valid_mask(any, out, v, words);
+				return true;
+			}
+			if (d->n <= 4096)
+			{
+				uint8		lut[4096 + SIFT_AK_LUT_PAD];
+				uint32		matches = 0,
+							first = 0;
+
+				memset(lut, 0, d->n + SIFT_AK_LUT_PAD);
+				for (uint32 c = 0; c < d->n; c++)
+				{
+					const uint32 len = d->off[c + 1] - d->off[c];
+
+					if (len == p->s.len && (len == 0 || memcmp(d->bytes + d->off[c], p->s.bytes, len) == 0))
+					{
+						lut[c] = 1;
+						if (matches++ == 0)
+							first = c;
+					}
+				}
+				if (matches == 0 || matches == d->n)
+				{
+					if ((matches == d->n) != neg)
+						apply_valid_mask(any, out, v, words);
+					return true;
+				}
+				if (matches == 1)
+					sift_aggk->cmp_i32(tmp, (const int32 *) v->data, (uint16) n_raw, SCMP_EQ, (int32) first);
+				else
+					sift_aggk->lut_u32(tmp, (const uint32 *) v->data, (uint16) n_raw, 0, d->n, lut);
+				apply_pred_mask(any, out, v, tmp, words, neg);
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 void
@@ -335,34 +554,8 @@ sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const 
 				}
 				continue;
 			}
-			if (p->kind == SPK_INT && p->op >= SPO_EQ && p->op <= SPO_GE && v->nan == NULL &&
-				(v->type == SVEC_I64 || v->type == SVEC_NUM64 || v->type == SVEC_I32 || v->type == SVEC_BOOL))
-			{
-				for (uint32 w = 0; w < words; w++)
-				{
-					const uint64 rows = (out[w] & ~any[w]) & (v->all_valid ? ~UINT64_C(0) : v->valid[w]);
-
-					if (rows == 0)
-						continue;
-					if ((rows & (rows - 1)) != 0 && sift_pc64(rows) >= 12)
-					{
-						const uint32 base = 64 * w;
-						const uint32 lim = Min(64U, n_raw - base);
-
-						any[w] |= rows & eval_int_cmp_word(p->op, v, base, lim, p->i);
-					}
-					else
-					{
-						for (uint64 m = rows; m != 0; m &= m - 1)
-						{
-							const uint32 bit = pg_rightmost_one_pos64(m);
-
-							any[w] |= (uint64) op_holds(p->op, sift_i64_cmp(sift_vec_int(v, 64 * w + bit), p->i)) << bit;
-						}
-					}
-				}
+			if (active_at_least(out, any, words, 8) && eval_pred_vec(p, v, n_raw, words, out, any))
 				continue;
-			}
 			for (uint32 w = 0; w < words; w++)
 				for (uint64 rows = out[w] & ~any[w]; rows != 0; rows &= rows - 1)
 				{

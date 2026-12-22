@@ -302,26 +302,26 @@ dense_result_live(uint64 *dense, const uint64 *live, uint32 nn, uint32 live_nn)
 
 static SiftCfiltResult dense_result(uint64 *dense, uint32 nn) { return dense_result_live(dense, NULL, nn, nn); }
 
-/* Single-pass set test on a cascade: 1-key set as one range, multi-key set via fused SIMD/bitmap kernels (col/granule/cfilt/cc.h), fallback decode only when declined */
+/* Single-pass set test on a cascade: prune to granule bounds, try fused SIMD/bitmap kernels, else SIMD in_set_i64 */
 static void
 cascade_set(const SiftCc *cc, const SiftCTest *t, uint32 nn, const uint64 *live, uint64 *dense)
 {
-	if (t->nset == 1)
-		sift_cc_filter_live(cc, t->set[0], t->set[0], live, dense);
-	else if (sift_cf_cc_filter_live(cc, &(SiftCfTest) {.kind = SIFT_CFT_SET,.set = t->set,.nset = t->nset}, live, dense))
-		memset(dense + (nn + 63) / 64, 0, sizeof(uint64) * (DENSE_WORDS - (nn + 63) / 64));
-	else
-	{
-		int64	   *keys = sift_alloc(sizeof(int64) * ((size_t) nn + SIFT_COL_PAD / 8));
+	uint32		lo = 0, hi = t->nset, lo2, nset;
+	const int64 *set;
 
-		SIFT_CFSTAT_ADD(SIFT_CFSTAT_FULL_DECODED_ARRAYS, 1);
-		sift_cc_decode(cc, keys);
-		memset(dense, 0, sizeof(uint64) * DENSE_WORDS);
-		for (uint32 i = 0; i < nn; i++)
-			if (live == NULL || ((live[i >> 6] >> (i & 63)) & 1))
-				dense[i >> 6] |= (uint64) (bsearch(&keys[i], t->set, t->nset, sizeof(int64), sift_cmp_i64) != NULL) << (i & 63);
-		sift_free(keys);
-	}
+	SIFT_BISECT(uint32, m, lo, hi, t->set[m] < sift_cc_min(cc));
+	lo2 = lo; hi = t->nset;
+	SIFT_BISECT(uint32, m, lo2, hi, t->set[m] <= sift_cc_max(cc));
+	set = t->set + lo; nset = lo2 - lo;
+	if (nset == 0) { memset(dense, 0, sizeof(uint64) * DENSE_WORDS); return; }
+	if (nset == 1) { sift_cc_filter_live(cc, set[0], set[0], live, dense); return; }
+	if (sift_cf_cc_filter_live(cc, &(SiftCfTest) {.kind = SIFT_CFT_SET,.set = set,.nset = nset}, live, dense)) { memset(dense + (nn + 63) / 64, 0, sizeof(uint64) * (DENSE_WORDS - (nn + 63) / 64)); return; }
+	int64	   *keys = sift_alloc(sizeof(int64) * ((size_t) nn + SIFT_COL_PAD / 8));
+	SIFT_CFSTAT_ADD(SIFT_CFSTAT_FULL_DECODED_ARRAYS, 1);
+	sift_cc_decode(cc, keys);
+	memset(dense, 0, sizeof(uint64) * DENSE_WORDS);
+	sift_cf_set_i64_keys(keys, nn, set, nset, live, dense);
+	sift_free(keys);
 }
 
 /* The test of a numeric leaf on a cascade of its keys */
