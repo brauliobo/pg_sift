@@ -54,6 +54,24 @@ scope_child_new_hdr(const ScopeChildMove *children, int nchildren, uint64 part_g
 	return hit != NULL ? hit->new_hdr : InvalidBlockNumber;
 }
 
+static void
+scope_child_push(ScopeChildMove **children, int *nchildren, int *ccap, const SiftPart *part)
+{
+	if (*nchildren == *ccap)
+	{
+		*ccap = *ccap == 0 ? 16 : *ccap * 2;
+		*children = *children == NULL ?
+			palloc_array(ScopeChildMove, *ccap) :
+			repalloc_array(*children, ScopeChildMove, *ccap);
+	}
+	(*children)[(*nchildren)++] = (ScopeChildMove) {
+		.part_gen = part->hdr.part_gen,
+		.old_hdr = part->header_blk,
+		.new_hdr = part->header_blk,
+		.part = part
+	};
+}
+
 static bool
 scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from)
 {
@@ -81,15 +99,6 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 	int			nchildren = 0,
 				ccap = 0;
 	SiftU64Set	seen_child;
-
-	bool		any_move = false;
-
-	if (skip_gen_from == 0)
-	{
-		for (int i = 0; i < previous->nblocks; i++)
-			if (previous->blocks[i] >= cut)
-				any_move = true;
-	}
 
 	sift_u64set_init(&seen_child, 32);
 	for (int i = 0; i < next.n; i++)
@@ -125,22 +134,10 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 			}
 			if (!sift_derived_part_touches_tail(root, cut, NULL))
 				continue;
-			if (nchildren == ccap)
-			{
-				ccap = ccap == 0 ? 16 : ccap * 2;
-				children = children == NULL ?
-					palloc_array(ScopeChildMove, ccap) :
-					repalloc_array(children, ScopeChildMove, ccap);
-			}
-			children[nchildren++] = (ScopeChildMove) {
-				.part_gen = root->hdr.part_gen,
-				.old_hdr = root->header_blk,
-				.new_hdr = root->header_blk,
-				.part = root
-			};
+			scope_child_push(&children, &nchildren, &ccap, root);
 			continue;
 		}
-		if (skip_gen_from != 0 && root->hdr.part_gen >= skip_gen_from)
+		if (root->is_packed || root->remote != NULL)
 		{
 			BlockNumber rhi = sift_derived_part_hi_block(root);
 
@@ -156,8 +153,6 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 			}
 			continue;
 		}
-		if (sift_derived_part_touches_tail(root, cut, NULL))
-			any_move = true;
 		{
 			const ScopeCowDir *dir = sift_scope_cow_open(index, root, sift_part_section(root, SEC_SCOPE_HDR));
 
@@ -188,28 +183,25 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 				}
 				if (!sift_derived_part_touches_tail(cp, cut, NULL))
 					continue;
-				if (nchildren == ccap)
-				{
-					ccap = ccap == 0 ? 16 : ccap * 2;
-					children = children == NULL ?
-						palloc_array(ScopeChildMove, ccap) :
-						repalloc_array(children, ScopeChildMove, ccap);
-				}
-				children[nchildren++] = (ScopeChildMove) {
-					.part_gen = sp->part_gen,
-					.old_hdr = sp->header_blk,
-					.new_hdr = sp->header_blk,
-					.part = cp
-				};
+				scope_child_push(&children, &nchildren, &ccap, cp);
 			}
 		}
 	}
 
-	if (!any_move && nchildren == 0)
+	if (cut >= hw || hw - cut < SIFT_TAIL_SHRINK_MIN_BLOCKS)
 	{
 		MemoryContextSwitchTo(old_cx);
 		MemoryContextDelete(cx);
 		return false;
+	}
+
+	bool		any_move = false;
+
+	if (skip_gen_from == 0)
+	{
+		for (int i = 0; i < previous->nblocks; i++)
+			if (previous->blocks[i] >= cut)
+				any_move = true;
 	}
 
 	Relation	prev_meta = sift_fsm_meta_move_set(index);
@@ -219,6 +211,7 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 		uint64		want_data = 0;
 		uint32		want_meta = dir_meta + 1;
 		int			kept = 0;
+		int			nchild_moves;
 		SiftExtent *to = NULL;
 		int			nto = 0;
 
@@ -234,6 +227,38 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 			}
 		}
 		nchildren = kept;
+		nchild_moves = kept;
+		if (nchild_moves > 1)
+			qsort(children, nchild_moves, sizeof(*children), scope_child_cmp);
+		for (int i = 0; i < next.n; i++)
+		{
+			const SiftDerivedRecord *r = &next.records[i];
+			const SiftPart *root;
+			const ScopeCowDir *dir;
+			uint64		rpwant = 0;
+			bool		child_moved = false;
+
+			if (r->link.derived_gen == 0)
+				continue;
+			root = sift_part_open_desc(index, &r->part, 0);
+			if (sift_part_section(root, SEC_SCOPE_COW_DIR) == NULL ||
+				!sift_derived_part_touches_tail(root, cut, &rpwant))
+				continue;
+			any_move = true;
+			dir = sift_scope_cow_open(index, root, sift_part_section(root, SEC_SCOPE_HDR));
+			for (uint32 s = 0; s < dir->n; s++)
+				if (BlockNumberIsValid(scope_child_new_hdr(children, nchild_moves, dir->spans[s].part_gen)))
+				{
+					child_moved = true;
+					break;
+				}
+			if (!child_moved && sift_u64set_add(&seen_child, root->hdr.part_gen))
+			{
+				scope_child_push(&children, &nchildren, &ccap, root);
+				want_data += rpwant;
+				want_meta += 1 + (uint32) root->nextlist_pages;
+			}
+		}
 		if ((any_move || nchildren > 0) && want_meta <= SIFT_FSM_META_SLAB)
 		{
 			if (want_data > 0)
