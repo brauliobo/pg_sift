@@ -616,5 +616,6 @@ const SiftScopeOps sift_f2_scope_ops = {
 	.router_nparts = sift_scope_router_nparts,
 	.router_counts = scope_router_counts,
 	.router_equal = sift_scope_router_equal,
+	.router_intersect = sift_scope_router_intersect,
 	.probe_members = scope_probe_members
 };

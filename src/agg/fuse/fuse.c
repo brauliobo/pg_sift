@@ -273,11 +273,9 @@ sift_agg_fuse_dependencies(EState *estate, PlanState *root)
 static bool
 same_route(const SiftAggSpec *a, const SiftAggSpec *b)
 {
-	if (a->marker != NULL || b->marker != NULL || (a->route == NULL) != (b->route == NULL))
+	if (a->marker != NULL || b->marker != NULL)
 		return false;
-	return a->route == NULL ||
-		(a->route->summary_oid == b->route->summary_oid &&
-		 a->route->ord == b->route->ord && a->route->once == b->route->once && equal(a->route->keys, b->route->keys));
+	return sift_agg_scope_route_same(a->route, b->route);
 }
 
 static bool

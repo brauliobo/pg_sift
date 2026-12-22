@@ -722,6 +722,7 @@ extern const CustomPathMethods *sift_agg_group_methods(void);
 extern List *sift_agg_spec_pack(const SiftAggSpec *s);
 /* The spec of a plan; with the parameters of an execution (NULL: while planning), the external parameters its PostgreSQL expressions read are their values */
 extern SiftAggSpec *sift_agg_spec_unpack(const List *l, ParamListInfo params);
+extern void sift_agg_scope_route_free(struct SiftAggScopeRoute *r);
 static inline void
 sift_agg_spec_free(SiftAggSpec *spec)
 {
@@ -730,7 +731,7 @@ sift_agg_spec_free(SiftAggSpec *spec)
 	if (spec->ext != NULL)
 		pfree(spec->ext);
 	if (spec->route != NULL)
-		pfree(spec->route);
+		sift_agg_scope_route_free(spec->route);
 	pfree(spec);
 }
 /* The attribute of the parent that a column of the plan names, in the relation of partition source the node reads */

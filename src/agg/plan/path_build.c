@@ -98,7 +98,9 @@ void
 sift_agg_spec_collect_params(const SiftAggSpec *spec, List **out)
 {
 	sift_agg_collect_params((Node *) list_make4(spec->indexqual, spec->vqual, spec->filter, spec->topk_count), out);
-	sift_agg_collect_params((Node *) list_make3(spec->route != NULL ? spec->route->keys : NULL, spec->prune_array, spec->skip), out);
+	sift_agg_collect_params((Node *) list_make2(spec->prune_array, spec->skip), out);
+	for (const SiftAggScopeRoute *r = spec->route; r != NULL; r = r->next)
+		sift_agg_collect_params((Node *) r->keys, out);
 	foreach_ptr(List, item, spec->pgexpr)
 		sift_agg_collect_params(linitial(item), out);
 	if (spec->ext == NULL)

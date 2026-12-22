@@ -156,24 +156,70 @@ shared_route(const SiftStoreOps *ops, Relation index, const SiftAggScopeRoute *r
 }
 
 void
+sift_agg_scope_route_free(SiftAggScopeRoute *r)
+{
+	while (r != NULL)
+	{
+		SiftAggScopeRoute *next = r->next;
+
+		pfree(r);
+		r = next;
+	}
+}
+
+bool
+sift_agg_scope_route_same(const SiftAggScopeRoute *a, const SiftAggScopeRoute *b)
+{
+	while (a != NULL && b != NULL)
+	{
+		if (a->summary_oid != b->summary_oid || a->ord != b->ord || a->once != b->once ||
+			(a->keys == NULL) != (b->keys == NULL) ||
+			(a->keys != NULL && !equal(a->keys, b->keys)))
+			return false;
+		a = a->next;
+		b = b->next;
+	}
+	return a == NULL && b == NULL;
+}
+
+void
 sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags)
 {
-	SiftAggScopeRoute *r = spec->route;
+	SiftAggScopeRoute *head = spec->route;
 	const SiftStoreOps *ops;
 	Relation	index;
-	int64		stack[64], *k;
-	int			n;
+	const struct SiftScopeRouter *combined = NULL;
 
-	if (r == NULL || r->keys == NULL || (eflags & EXEC_FLAG_EXPLAIN_ONLY))
-		return;
-	n = route_eval_keys(ExecInitExpr(r->keys, ps), ps->ps_ExprContext, stack, lengthof(stack), &k);
-	if (n < 0)
+	if (head == NULL || head->keys == NULL || (eflags & EXEC_FLAG_EXPLAIN_ONLY))
 		return;
 	ops = sift_store_ops_require(spec->relid, spec->is_table);
 	index = sift_agg_source_open(spec->relid, spec->is_table, AccessShareLock, NULL);
-	r->router = shared_route(ops, index, r, k, n, ps->state);
-	if (r->router != NULL)
-		ops->scope->router_counts(r->router, &r->kept, &r->total);
+	for (SiftAggScopeRoute *r = head; r != NULL; r = r->next)
+	{
+		int64		stack[64],
+				   *k;
+		int			n;
+		const struct SiftScopeRouter *router;
+
+		if (r->keys == NULL)
+			continue;
+		n = route_eval_keys(ExecInitExpr(r->keys, ps), ps->ps_ExprContext, stack, lengthof(stack), &k);
+		if (n < 0)
+			continue;
+		router = shared_route(ops, index, r, k, n, ps->state);
+		if (k != stack)
+			pfree(k);
+		if (router == NULL)
+			continue;
+		r->router = router;
+		if (combined == NULL)
+			combined = router;
+		else if (ops->scope->router_intersect != NULL)
+			combined = ops->scope->router_intersect(combined, router, ps->state->es_query_cxt);
+	}
+	head->router = combined;
+	if (combined != NULL)
+		ops->scope->router_counts(combined, &head->kept, &head->total);
 	sift_agg_source_close(index, spec->is_table, NoLock);
 }
 

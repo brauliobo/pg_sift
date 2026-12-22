@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "utils/memutils.h"
+
 #include "col/f2/scope/route.h"
 
 static const SiftScopeRoutePart *
@@ -215,4 +217,196 @@ sift_scope_router_sparse(const SiftScopeRouter *r, uint64 part_gen, uint32 ngran
 		cur += take;
 	}
 	return n <= 8;
+}
+
+static uint32
+wanted_named_parts(const SiftScopeRouter *r)
+{
+	uint32		n = 0;
+
+	for (uint32 i = 0; i < r->nparts;)
+	{
+		const uint64 gen = r->parts[i].part_gen;
+		bool		wanted = false;
+
+		while (i < r->nparts && r->parts[i].part_gen == gen)
+			wanted |= r->parts[i++].wanted;
+		n += wanted;
+	}
+	return n;
+}
+
+static uint32
+part_gen_end(const SiftScopeRouter *r, uint32 start)
+{
+	const uint64 gen = r->parts[start].part_gen;
+	uint32		end = start + 1;
+
+	while (end < r->nparts && r->parts[end].part_gen == gen)
+		end++;
+	return end;
+}
+
+static uint64
+intersect_seg_bits(uint64 *dst, uint32 dst_base,
+				   const SiftScopeReadMask *ma, uint32 a_base,
+				   const SiftScopeReadMask *mb, uint32 b_base, uint32 len)
+{
+	uint64		kept = 0;
+
+	for (uint32 g = 0; g < len; g++)
+	{
+		if ((ma == NULL || sift_rmask_want(ma, a_base + g)) &&
+			(mb == NULL || sift_rmask_want(mb, b_base + g)))
+		{
+			const uint32 pos = dst_base + g;
+
+			dst[pos >> 6] |= UINT64CONST(1) << (pos & 63);
+			kept++;
+		}
+	}
+	return kept;
+}
+
+static void
+intersect_part_runs(uint64 gen,
+					const SiftScopeReadMask *ma, const SiftScopeRoutePart *pa, uint32 na,
+					const SiftScopeReadMask *mb, const SiftScopeRoutePart *pb, uint32 nb,
+					SiftScopeRouter *out, uint32 *nruns, uint32 *ngrans)
+{
+	uint32		i = 0,
+				j = 0,
+				cur = 0;
+
+	while (true)
+	{
+		bool		in_a,
+					in_b;
+		uint32		seg_hi,
+					len;
+
+		while (i < na && pa[i].phys_first + pa[i].ngranules <= cur)
+			i++;
+		while (j < nb && pb[j].phys_first + pb[j].ngranules <= cur)
+			j++;
+		if (i == na && j == nb)
+			break;
+		in_a = i < na && pa[i].phys_first <= cur;
+		in_b = j < nb && pb[j].phys_first <= cur;
+		if (!in_a && !in_b)
+		{
+			const uint32 next_a = i < na ? pa[i].phys_first : UINT32_MAX;
+			const uint32 next_b = j < nb ? pb[j].phys_first : UINT32_MAX;
+
+			cur = Min(next_a, next_b);
+			continue;
+		}
+		if (in_a && in_b)
+			seg_hi = Min(pa[i].phys_first + pa[i].ngranules, pb[j].phys_first + pb[j].ngranules);
+		else if (in_a)
+		{
+			seg_hi = pa[i].phys_first + pa[i].ngranules;
+			if (j < nb && pb[j].phys_first < seg_hi)
+				seg_hi = pb[j].phys_first;
+		}
+		else
+		{
+			seg_hi = pb[j].phys_first + pb[j].ngranules;
+			if (i < na && pa[i].phys_first < seg_hi)
+				seg_hi = pa[i].phys_first;
+		}
+		len = seg_hi - cur;
+		if (out != NULL)
+		{
+			const uint32 base = *ngrans;
+			const uint64 kept = intersect_seg_bits(out->mask.want, base,
+												   in_a ? ma : NULL, in_a ? pa[i].base + (cur - pa[i].phys_first) : 0,
+												   in_b ? mb : NULL, in_b ? pb[j].base + (cur - pb[j].phys_first) : 0,
+												   len);
+
+			out->parts[*nruns] = (SiftScopeRoutePart) {
+				.part_gen = gen,
+				.base = base,
+				.phys_first = cur,
+				.ngranules = len,
+				.wanted = kept > 0
+			};
+			out->mask.kept += kept;
+		}
+		(*nruns)++;
+		*ngrans += len;
+		cur = seg_hi;
+	}
+}
+
+static void
+intersect_pass(const SiftScopeRouter *a, const SiftScopeRouter *b,
+			   SiftScopeRouter *out, uint32 *nruns, uint32 *ngrans)
+{
+	uint32		ia = 0,
+				ib = 0;
+
+	*nruns = 0;
+	*ngrans = 0;
+	while (ia < a->nparts || ib < b->nparts)
+	{
+		const bool	has_a = ia < a->nparts;
+		const bool	has_b = ib < b->nparts;
+		const uint64 gen_a = has_a ? a->parts[ia].part_gen : UINT64_MAX;
+		const uint64 gen_b = has_b ? b->parts[ib].part_gen : UINT64_MAX;
+
+		if (has_a && (!has_b || gen_a < gen_b))
+		{
+			const uint32 ea = part_gen_end(a, ia);
+
+			intersect_part_runs(gen_a, &a->mask, &a->parts[ia], ea - ia, NULL, NULL, 0, out, nruns, ngrans);
+			ia = ea;
+		}
+		else if (has_b && (!has_a || gen_b < gen_a))
+		{
+			const uint32 eb = part_gen_end(b, ib);
+
+			intersect_part_runs(gen_b, NULL, NULL, 0, &b->mask, &b->parts[ib], eb - ib, out, nruns, ngrans);
+			ib = eb;
+		}
+		else
+		{
+			const uint32 ea = part_gen_end(a, ia);
+			const uint32 eb = part_gen_end(b, ib);
+
+			intersect_part_runs(gen_a, &a->mask, &a->parts[ia], ea - ia, &b->mask, &b->parts[ib], eb - ib, out, nruns, ngrans);
+			ia = ea;
+			ib = eb;
+		}
+	}
+}
+
+const SiftScopeRouter *
+sift_scope_router_intersect(const SiftScopeRouter *a, const SiftScopeRouter *b, MemoryContext cx)
+{
+	SiftScopeRouter *out;
+	uint32		nruns,
+				ngrans;
+	uint32		wa,
+				wb,
+				ea,
+				eb;
+
+	if (a == NULL)
+		return b;
+	if (b == NULL || a == b)
+		return a;
+	intersect_pass(a, b, NULL, &nruns, &ngrans);
+	out = MemoryContextAllocZero(cx, sizeof(SiftScopeRouter));
+	out->mask.n = ngrans;
+	out->mask.want = MemoryContextAllocZero(cx, Max((ngrans + UINT64CONST(63)) / 64, 1) * sizeof(uint64));
+	out->parts = MemoryContextAlloc(cx, Max(nruns, 1) * sizeof(SiftScopeRoutePart));
+	intersect_pass(a, b, out, &nruns, &ngrans);
+	out->nparts = nruns;
+	wa = wanted_named_parts(a);
+	wb = wanted_named_parts(b);
+	ea = a->parts_touched > wa ? a->parts_touched - wa : 0;
+	eb = b->parts_touched > wb ? b->parts_touched - wb : 0;
+	out->parts_touched = wanted_named_parts(out) + Min(ea, eb);
+	return out;
 }

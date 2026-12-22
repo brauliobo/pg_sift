@@ -239,6 +239,7 @@ scope_intersect(const SiftScopeOps *a, const SiftScopeOps *b, MemoryContext cx)
 	o->router_nparts = BOTH(router_nparts);
 	o->router_counts = BOTH(router_counts);
 	o->router_equal = BOTH(router_equal);
+	o->router_intersect = BOTH(router_intersect);
 	return o;
 }
 

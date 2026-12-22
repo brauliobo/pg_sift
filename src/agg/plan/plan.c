@@ -977,8 +977,9 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 	root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->relid);
 	if (OidIsValid(spec->text_indexoid))
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->text_indexoid);
-	if (spec->route != NULL && OidIsValid(spec->route->summary_oid))
-		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->route->summary_oid);
+	for (const SiftAggScopeRoute *r = spec->route; r != NULL; r = r->next)
+		if (OidIsValid(r->summary_oid))
+			root->glob->relationOids = lappend_oid(root->glob->relationOids, r->summary_oid);
 	for (int k = 0; k < spec->nparts; k++)
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->part_index[k]);
 	sift_agg_spec_free(spec);

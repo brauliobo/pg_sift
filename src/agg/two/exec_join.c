@@ -621,14 +621,7 @@ arms_scan_compatible(const SiftAggState *a, const SiftAggState *b)
 		return false;
 	const bool	star_route = a->spec->route != NULL && a->spec->route->keys == NULL;
 
-	if (a->spec->route != NULL &&
-		((a->spec->route->keys == NULL) != (b->spec->route->keys == NULL) ||
-		 a->spec->route->summary_oid != b->spec->route->summary_oid ||
-		 a->spec->route->ord != b->spec->route->ord ||
-		 a->spec->route->once != b->spec->route->once ||
-		 (a->spec->route->keys != NULL
-		  ? !equal(a->spec->route->keys, b->spec->route->keys)
-		  : a->star == NULL)))
+	if (!sift_agg_scope_route_same(a->spec->route, b->spec->route) || (star_route && a->star == NULL))
 		return false;
 	sa = &a->sources[0];
 	sb = &b->sources[0];
