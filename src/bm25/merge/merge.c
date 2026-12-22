@@ -236,6 +236,13 @@ sift_merge_pick_dead(Relation index, const SiftMergePolicy *pol, const SiftDirSn
 	return n;
 }
 
+static inline bool
+same_subtier(const SiftSegEntry *hi, const SiftSegEntry *lo, int fanin)
+{
+	return sift_merge_tier(hi->bytes, lo->bytes, fanin) == 0 &&
+		sift_merge_tier(hi->ndocs, lo->ndocs, fanin) == 0;
+}
+
 int
 sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapshot *snap, bool force, SiftSegEntry *sel)
 {
@@ -265,9 +272,7 @@ sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapsho
 			q->order[i + fanin - 1]->bytes < pol->tier_base;
 
 		if (tier_of(q->order[i + fanin - 1], pol) == t &&
-			(!sub_base ||
-			 (sift_merge_tier(q->order[i + fanin - 1]->bytes, q->order[i]->bytes, fanin) == 0 &&
-			  sift_merge_tier(q->order[i + fanin - 1]->ndocs, q->order[i]->ndocs, fanin) == 0)) &&
+			(!sub_base || same_subtier(q->order[i + fanin - 1], q->order[i], fanin)) &&
 			q->order[i]->bytes <= q->cap && q->order[i + 1]->bytes <= q->cap - q->order[i]->bytes)
 		{
 			int			same = fanin;
@@ -275,7 +280,9 @@ sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapsho
 			while (same < 2 * fanin && i + same < q->eligible &&
 				   tier_of(q->order[i + same], pol) == t &&
 				   (!sub_base ||
-					sift_merge_tier(q->order[i + same]->bytes, q->order[i]->bytes, fanin) <= 1))
+					(q->order[i + same]->bytes < pol->tier_base
+					 ? same_subtier(q->order[i + same], q->order[i], fanin)
+					 : sift_merge_tier(q->order[i + same]->bytes, q->order[i]->bytes, fanin) <= 1)))
 				same++;
 			q->first = i;
 			picked = pol->max_merge_bytes ? window_fit(q, i, same) : same;
