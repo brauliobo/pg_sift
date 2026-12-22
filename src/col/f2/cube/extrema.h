@@ -92,26 +92,6 @@ sift_ext_add_one(const SiftScopeShape *s, uint32 m, bool first, int64 v,
 	sift_ext_merge(s, m, !first, true, minp, maxp, min_c, max_c, v, v, 1, 1);
 }
 
-static inline bool
-sift_ext_sub(const SiftScopeShape *s, uint32 m, bool src_has, uint64 rem_nn,
-			 int64 *dmin, int64 *dmax, uint64 *dmin_c, uint64 *dmax_c,
-			 int64 smin, int64 smax, uint64 smin_c, uint64 smax_c)
-{
-	bool		lost = false;
-
-	if (!src_has)
-		return false;
-	if (rem_nn == 0)
-	{
-		*dmin = *dmax = 0;
-		*dmin_c = *dmax_c = 0;
-		return false;
-	}
-	lost |= sift_ext_sub_bound(sift_scope_meas_cmp_shape(s, m, smin, *dmin) == 0, dmin_c, smin_c);
-	lost |= sift_ext_sub_bound(sift_scope_meas_cmp_shape(s, m, smax, *dmax) == 0, dmax_c, smax_c);
-	return lost;
-}
-
 #define SIFT_EXT_TOP2_DELTA_MAX	UINT32_C(0x00FFFFFF)
 #define SIFT_EXT_TOP2_CNT_SAT	UINT8_MAX
 

@@ -307,6 +307,22 @@ emit_aligned_block(SiftScopeWrite *out, const char *p, const SiftScopeSection *s
 		sift_emit_block(out, p, sec, off, len, base, cells, nmonths, delta);
 }
 
+void
+sift_emit_relocate_l1_node(SiftScopeL1Node *d, uint32 old_base, uint64 at)
+{
+	d->flags = (d->flags & ~SIFT_L1_REL_OFF) | SIFT_L1_CELL_REL;
+	d->ref_off = (uint32) at;
+	if (d->bloom_len > 0)
+		d->bloom_off = (uint32) (at + (d->bloom_off - old_base));
+	d->all_cube_off = (uint32) (at + (d->all_cube_off - old_base));
+	if (d->nmonths > 0)
+		d->month_dir_off = (uint32) (at + (d->month_dir_off - old_base));
+	if (d->day_len > 0)
+		d->day_off = (uint32) (at + (d->day_off - old_base));
+	if (d->excl_len > 0)
+		d->excl_off = (uint32) (at + (d->excl_off - old_base));
+}
+
 uint64
 sift_emit_begin_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag)
 {
@@ -485,17 +501,7 @@ sift_emit_l1_node(SiftScopeWrite *out, uint64 l1_start, uint32 node_id, uint32 k
 	d.key_ordinal = key_ord;
 	if (at + nr->block_len <= UINT32_MAX)
 	{
-		d.flags = (d.flags & ~SIFT_L1_REL_OFF) | SIFT_L1_CELL_REL;
-		d.ref_off = (uint32) at;
-		if (d.bloom_len > 0)
-			d.bloom_off = (uint32) (at + (d.bloom_off - old_base));
-		d.all_cube_off = (uint32) (at + (d.all_cube_off - old_base));
-		if (d.nmonths > 0)
-			d.month_dir_off = (uint32) (at + (d.month_dir_off - old_base));
-		if (d.day_len > 0)
-			d.day_off = (uint32) (at + (d.day_off - old_base));
-		if (d.excl_len > 0)
-			d.excl_off = (uint32) (at + (d.excl_off - old_base));
+		sift_emit_relocate_l1_node(&d, old_base, at);
 		*out_hi = 0;
 	}
 	else

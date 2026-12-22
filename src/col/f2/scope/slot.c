@@ -20,6 +20,7 @@
 #include "table/f2/tbl.h"
 
 #include "col/f2/scope/build_int.h"
+#include "col/f2/scope/sibling_preagg.h"
 
 SiftF2ScopeSlot *
 sift_f2s_slot_of(SiftF2ScopeParts *p, uint32 gidx, uint32 *g)
@@ -683,30 +684,7 @@ sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
 	all->has_time = sc->time_leaf >= 0;
 	all->time_min = tmin;
 	all->time_max = tmax;
-	for (int m = 0; m < sc->shape.nmeas; m++)
-	{
-		const SiftPreaggMeasure *pm = sift_pag_measure(&pp->cube[cube], grp, m_idx[m]);
-		SiftScopeLeafAgg *la = &all->leaf[m];
-		bool		flt = (sc->shape.float_meas >> m) & 1U;
-
-		la->nnull = grp->row_count - pm->count_nonnull;
-		if (flt)
-		{
-			la->zflags = SIFT_SLA_FLOAT;
-			la->sum_f = pm->u.f.sum_hi + pm->u.f.sum_lo;
-			if (pm->count_nonnull > 0)
-			{
-				memcpy(&la->min, &pm->u.f.min_f, sizeof(int64));
-				memcpy(&la->max, &pm->u.f.max_f, sizeof(int64));
-			}
-		}
-		else
-		{
-			la->sum = sift_i128_from_parts(pm->u.i.sum_hi, (uint64) pm->u.i.sum_lo);
-			la->min = pm->u.i.min_i;
-			la->max = pm->u.i.max_i;
-		}
-	}
+	sift_f2s_preagg_measures_to_leaves(&pp->cube[cube], grp, m_idx, &sc->shape, 0, all->leaf);
 	if (sc->time_leaf >= 0)
 	{
 		sift_smonth_merge_cube(months, sc->shape, month_id, all, NULL);

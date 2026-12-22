@@ -860,7 +860,6 @@ sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *
 {
 	const SiftScopePool *p = obj->arg;
 	const uint64 *start = hot ? old->hot_start : old->cold_start;
-	const uint64 base = hot ? old->cold_end : 0;
 	ScopeStreamSeg result[SIFT_SCOPE_CTREE_MAX_CHUNKS];
 	bool		selected[SIFT_SCOPE_CTREE_MAX_CHUNKS] = {0};
 	uint64		cursor;
@@ -868,28 +867,16 @@ sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *
 
 	if (nsegs == 0 || start == NULL || obj->read != sift_scpool_read || p->borrow_source != old)
 		return nsegs;
+	const uint64 end_limit = segs[nsegs - 1].off + segs[nsegs - 1].len;
+	uint32		ref_i = 0;
+	uint16		chunk_k = UINT16_MAX, k;
+	uint64		len, dst;
+
 	cursor = segs[0].off;
-	for (uint32 i = 0; i < p->nrefs; i++)
+	while (sift_scope_chunk_next_reusable(obj, old, hot, &ref_i, &chunk_k, selected,
+										  cursor, end_limit, false, &k, &len, &dst))
 	{
-		const SiftScopePoolRef *ref = &p->refs[i];
-		const uint64 from = ref->source.off;
-		uint16		k = sift_u64_lower_bound(start, old->hdr.nchunks, Max(from, base) - base);
-
-		for (; k < old->hdr.nchunks && base + start[k + 1] <= from + ref->len; k++)
-		{
-			const ScopeKeyRangeChunk *was = &old->chunks[k];
-			const uint64 src = base + start[k];
-			const uint64 len = start[k + 1] - start[k];
-			const uint64 dst = ref->off + (src - from) - obj->off;
-			const uint64 packed = hot ? was->hot_off : was->cold_off;
-			const uint32 packed_len = hot ? was->hot_len : was->cold_len;
-			const bool	reusable = (packed & SIFT_SCOPE_EXTENT_BIT) != 0 ||
-				(old->cow != NULL && packed_len > 0 &&
-				 sift_scope_cow_has_range(old->cow, packed, packed_len, SEC_SCOPE_COW_CHUNK));
-
-			if (selected[k] || !reusable || dst < cursor ||
-				dst + len > segs[nsegs - 1].off + segs[nsegs - 1].len)
-				continue;
+		const ScopeKeyRangeChunk *was = &old->chunks[k];
 			while (cursor < dst)
 			{
 				const ScopeStreamSeg *first = &segs[next];
@@ -915,7 +902,6 @@ sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *
 			cursor = dst + len;
 			while (next < nsegs && segs[next].off + segs[next].len <= cursor)
 				next++;
-		}
 	}
 	if (n == 0 || n + nsegs - next > lengthof(result))
 		return nsegs;

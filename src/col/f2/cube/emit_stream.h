@@ -188,6 +188,7 @@ extern void sift_key_rec_free(SiftKeyRec *rec, bool free_node_blocks);
 extern void sift_emit_block(SiftScopeWrite *out, const char *p, const SiftScopeSection *section, uint64 lo, uint32 len,
 							uint32 base_off, uint32 cells, uint32 nmonths, int64 delta);
 extern uint64 sift_emit_begin_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag);
+extern void sift_emit_relocate_l1_node(SiftScopeL1Node *d, uint32 old_base, uint64 at);
 extern void sift_emit_end_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint64 start);
 extern void sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, const SiftEmit *em, bool *off64);
 extern void sift_emit_l1_node(SiftScopeWrite *out, uint64 l1_start, uint32 node_id, uint32 key_ord,

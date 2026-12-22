@@ -162,7 +162,7 @@ installcheck-agg/preagg_combine_month_day
 installcheck-agg/preagg_combine_month_day_row_two
 installcheck-agg/preagg_list_lookup_per_fact_rollup
 installcheck-agg/range_preagg_wide_granule_span
-installcheck-agg/scope/route_exists_cte_multi_scope
+installcheck-agg/scope/route_exists_cte_multi
 installcheck-agg/scope/route_intersect
 installcheck-agg/scope/route_most_selective
 installcheck-agg/scope/route_outer_level_cte

@@ -807,6 +807,7 @@ col/f2/cube/build_end_close.c
 col/f2/cube/build_int.h
 col/f2/cube/build_l1.c
 col/f2/cube/build_member.c
+col/f2/cube/build_preagg.c
 col/f2/cube/build_run.c
 col/f2/cube/build_time.c
 col/f2/cube/cube.c
@@ -1339,6 +1340,8 @@ col/f2/scope/route_part.c
 col/f2/scope/scan.bounds.def
 col/f2/scope/scope.c
 col/f2/scope/scope.h
+col/f2/scope/sibling_preagg.c
+col/f2/scope/sibling_preagg.h
 col/f2/scope/slot.c
 col/f2/scope/spill.h
 col/f2/scope/spill_encode.bounds.def

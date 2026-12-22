@@ -46,7 +46,7 @@ SELECT g,
            )
        ),
        NULL
-FROM generate_series(1, 65536) g;
+FROM generate_series(1, 65536) g; -- 8 granules (8192 rows each) for multi-part list-lookup carry
 
 VACUUM (FREEZE, ANALYZE) facts, ents, dims;
 

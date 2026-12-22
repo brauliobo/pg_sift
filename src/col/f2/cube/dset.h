@@ -4,21 +4,7 @@
 static inline bool
 sift_dset_has_one(const SiftScopeDSet *s, int64 id)
 {
-	uint32		lo = 0,
-				hi = s->n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (s->ids[mid] == id)
-			return true;
-		if (s->ids[mid] < id)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return false;
+	return sift_i64_has(s->ids, s->n, id);
 }
 
 /* True when a full SIFT_SCOPE_DSET_CAP set already holds every id in ids[0..n) */

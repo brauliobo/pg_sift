@@ -491,6 +491,19 @@ extern uint16 sift_scope_preserve_stream_direct(const SiftScopeSection *obj, con
 extern uint64 sift_scope_pack_route_subs(const SiftScopeSection *raw_obj, const SiftScopeSecEntry *dir, uint32 nsec,
 										 uint64 route_start, uint64 route_raw_len, int level, SiftScopeWrite *out,
 										 ScopeChunkReader *old_ctree, uint64 *out_off);
+extern bool sift_scope_chunk_next_reusable(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
+										   uint32 *ref_i, uint16 *chunk_k, const bool *selected,
+										   uint64 cursor, uint64 limit, bool skip_empty,
+										   uint16 *k_out, uint64 *len_out, uint64 *dst_out);
+extern ScopeOptSubEntry *sift_scope_opt_read_old_ents(ScopeChunkReader *old_ctree,
+													  uint64 old_blob_off, uint64 old_blob_len,
+													  uint32 *old_cnt_out);
+extern uint32 sift_scope_opt_prepare_sub(SiftScopeWrite *out, uint64 base_off, ScopeOptSubEntry *ent,
+										 const SiftScopeSection *raw_obj, uint64 raw_off,
+										 char **raw_buf, Size *raw_cap);
+extern void sift_scope_opt_compress_sub(SiftScopeWrite *out, ScopeOptSubEntry *ent,
+										const char *raw_buf, uint32 rlen, int level,
+										char **comp_buf, Size *comp_cap);
 extern void sift_scope_fill_chunk_keys(const SiftScopeSection *raw_obj, const ScopeKeyLayout *kl,
 									   const ScopeChunkReader *old_ctree, bool stable_cow, bool direct,
 									   const ScopeStreamSeg *hot_segs, uint16 nhot_segs,

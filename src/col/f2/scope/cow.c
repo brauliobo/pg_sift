@@ -407,6 +407,36 @@ sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutpu
 	return ref;
 }
 
+bool
+sift_f2s_publish_borrowed_object(const SiftScopeStorage *storage, int ord, const SiftScopeMeta *old,
+								 ScopeObjectOutput *out, uint32 smeta_flags, bool allow_borrow,
+								 SiftManifestScopeRef *ref, SiftPartDesc *summary, uint64 started)
+{
+	bool	   *chunk_dirty = NULL;
+	bool		written = false;
+
+	if (old->chunk_reader != NULL && allow_borrow)
+	{
+		const ScopeChunkReader *ocr = (const ScopeChunkReader *) old->chunk_reader;
+
+		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
+	}
+	if (sift_maint_step_lock_waiter())
+	{
+		sift_f2s_obj_close(out);
+		*ref = (SiftManifestScopeRef) {0};
+	}
+	else
+	{
+		*ref = sift_f2s_write_object(storage, ord, out, 0, old->hdr.nkeys, smeta_flags,
+									 (ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
+		written = true;
+	}
+	if (chunk_dirty != NULL)
+		pfree(chunk_dirty);
+	return written;
+}
+
 #define SIFT_SCOPE_ROOT_MAGIC	0x53435232U
 
 typedef struct ScopeRootHeader

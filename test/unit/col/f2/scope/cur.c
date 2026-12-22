@@ -62,7 +62,7 @@ member_bloom(SiftF2HostKind kind)
 	SiftF2ScopeCfg sc = {.member_leaf = 2,.time_leaf = -1};
 
 	read_leaf = 2;
-	return read_bloom(NULL, &store, &sc, NULL);
+	return sift_f2s_read_bloom(NULL, &store, &sc, NULL);
 }
 
 int

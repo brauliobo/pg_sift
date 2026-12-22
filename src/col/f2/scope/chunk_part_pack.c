@@ -125,13 +125,126 @@ sift_scope_lz4_pack(const char *raw, uint64 len, StringInfo out)
 		pfree(packed);
 }
 
+bool
+sift_scope_chunk_next_reusable(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
+							   uint32 *ref_i, uint16 *chunk_k, const bool *selected,
+							   uint64 cursor, uint64 limit, bool skip_empty,
+							   uint16 *k_out, uint64 *len_out, uint64 *dst_out)
+{
+	const SiftScopePool *p = obj->arg;
+	const uint64 *start = hot ? old->hot_start : old->cold_start;
+	const uint64 base = hot ? old->cold_end : 0;
+
+	while (*ref_i < p->nrefs)
+	{
+		const SiftScopePoolRef *ref = &p->refs[*ref_i];
+
+		if (*chunk_k == UINT16_MAX)
+			*chunk_k = sift_u64_lower_bound(start, old->hdr.nchunks, Max(ref->source.off, base) - base);
+		while (*chunk_k < old->hdr.nchunks && base + start[*chunk_k + 1] <= ref->source.off + ref->len)
+		{
+			const uint16 k = (*chunk_k)++;
+			const ScopeKeyRangeChunk *was = &old->chunks[k];
+			const uint64 src = base + start[k];
+			const uint64 len = start[k + 1] - start[k];
+			const uint64 dst = ref->off + (src - ref->source.off) - obj->off;
+			const uint64 packed = hot ? was->hot_off : was->cold_off;
+			const uint32 packed_len = hot ? was->hot_len : was->cold_len;
+
+			if (selected[k] || (skip_empty && len == 0) || dst < cursor || dst + len > limit)
+				continue;
+			if ((packed & SIFT_SCOPE_EXTENT_BIT) == 0 &&
+				!(old->cow != NULL && packed_len > 0 &&
+				  sift_scope_cow_has_range(old->cow, packed, packed_len, SEC_SCOPE_COW_CHUNK)))
+				continue;
+			*k_out = k;
+			*len_out = len;
+			*dst_out = dst;
+			return true;
+		}
+		(*ref_i)++;
+		*chunk_k = UINT16_MAX;
+	}
+	return false;
+}
+
+uint32
+sift_scope_opt_prepare_sub(SiftScopeWrite *out, uint64 base_off, ScopeOptSubEntry *ent,
+						   const SiftScopeSection *raw_obj, uint64 raw_off,
+						   char **raw_buf, Size *raw_cap)
+{
+	const uint32 rlen = ent->raw_len;
+	uint32		crc;
+
+	if (rlen > *raw_cap)
+	{
+		*raw_cap = rlen;
+		*raw_buf = *raw_buf == NULL ? palloc(*raw_cap) : repalloc(*raw_buf, *raw_cap);
+	}
+	sift_scope_chunk_raw_read(raw_obj, raw_off, rlen, *raw_buf);
+	crc = sift_crc32c(*raw_buf, rlen);
+	ent->crc = crc;
+	ent->blob_off = out->len - base_off;
+	return crc;
+}
+
+ScopeOptSubEntry *
+sift_scope_opt_read_old_ents(ScopeChunkReader *old_ctree, uint64 old_blob_off,
+							 uint64 old_blob_len, uint32 *old_cnt_out)
+{
+	uint32		om = 0, oc = 0;
+
+	*old_cnt_out = 0;
+	if (old_ctree == NULL || old_blob_len < 2 * sizeof(uint32))
+		return NULL;
+	sift_scope_ctree_packed_read(old_ctree, old_blob_off, sizeof(om), &om);
+	if (om != SIFT_SCOPE_OPT_VAR_BIT)
+		return NULL;
+	sift_scope_ctree_packed_read(old_ctree, old_blob_off + old_blob_len - sizeof(oc), sizeof(oc), &oc);
+	if (oc == 0 || (uint64) oc * sizeof(ScopeOptSubEntry) + 2 * sizeof(uint32) > old_blob_len)
+		return NULL;
+	{
+		const uint64 oidx = old_blob_off + old_blob_len - sizeof(uint32) - (uint64) oc * sizeof(ScopeOptSubEntry);
+		ScopeOptSubEntry *old_ents = palloc((Size) oc * sizeof(ScopeOptSubEntry));
+
+		sift_scope_ctree_packed_read(old_ctree, oidx, (uint64) oc * sizeof(ScopeOptSubEntry), old_ents);
+		*old_cnt_out = oc;
+		return old_ents;
+	}
+}
+
+void
+sift_scope_opt_compress_sub(SiftScopeWrite *out, ScopeOptSubEntry *ent,
+							const char *raw_buf, uint32 rlen, int level,
+							char **comp_buf, Size *comp_cap)
+{
+	const Size	bound = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, rlen), (Size) rlen);
+	Size		clen;
+
+	if (bound > *comp_cap)
+	{
+		*comp_cap = bound;
+		*comp_buf = *comp_buf == NULL ? palloc(*comp_cap) : repalloc(*comp_buf, *comp_cap);
+	}
+	clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, level, raw_buf, rlen, *comp_buf, bound);
+	if (clen > 0 && clen < (Size) rlen)
+	{
+		sift_scope_write(out, *comp_buf, clen);
+		ent->comp_len = (uint32) clen;
+	}
+	else
+	{
+		sift_scope_write(out, raw_buf, rlen);
+		ent->comp_len = rlen | SIFT_SCOPE_OPT_RAW_BIT;
+	}
+}
+
 uint16
 sift_scope_preserve_stream_direct(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
 								  uint64 stream_start, uint64 stream_end, ScopeStreamSeg *segs)
 {
 	const SiftScopePool *p = obj->arg;
 	const uint64 *start = hot ? old->hot_start : old->cold_start;
-	const uint64 base = hot ? old->cold_end : 0;
 	bool		selected[SIFT_SCOPE_CTREE_MAX_CHUNKS] = {0};
 	uint64		cursor = stream_start,
 				reused_bytes = 0;
@@ -140,26 +253,14 @@ sift_scope_preserve_stream_direct(const SiftScopeSection *obj, const ScopeChunkR
 	if (stream_end <= stream_start || old == NULL || start == NULL ||
 		obj->read != sift_scpool_read || p->borrow_source != old)
 		return 0;
-	for (uint32 i = 0; i < p->nrefs; i++)
+	uint32		ref_i = 0;
+	uint16		chunk_k = UINT16_MAX, k;
+	uint64		len, dst;
+
+	while (sift_scope_chunk_next_reusable(obj, old, hot, &ref_i, &chunk_k, selected,
+										  cursor, stream_end, true, &k, &len, &dst))
 	{
-		const SiftScopePoolRef *ref = &p->refs[i];
-		const uint64 from = ref->source.off;
-		uint16		k = sift_u64_lower_bound(start, old->hdr.nchunks, Max(from, base) - base);
-
-		for (; k < old->hdr.nchunks && base + start[k + 1] <= from + ref->len; k++)
-		{
-			const ScopeKeyRangeChunk *was = &old->chunks[k];
-			const uint64 src = base + start[k];
-			const uint64 len = start[k + 1] - start[k];
-			const uint64 dst = ref->off + (src - from) - obj->off;
-			const uint64 packed = hot ? was->hot_off : was->cold_off;
-			const uint32 packed_len = hot ? was->hot_len : was->cold_len;
-			const bool	reusable = (packed & SIFT_SCOPE_EXTENT_BIT) != 0 ||
-				(old->cow != NULL && packed_len > 0 &&
-				 sift_scope_cow_has_range(old->cow, packed, packed_len, SEC_SCOPE_COW_CHUNK));
-
-			if (selected[k] || !reusable || len == 0 || dst < cursor || dst + len > stream_end)
-				continue;
+		const ScopeKeyRangeChunk *was = &old->chunks[k];
 			while (cursor < dst)
 			{
 				const uint64 take = Min(dst - cursor, (uint64) SIFT_SCOPE_CHUNK_BYTES);
@@ -176,7 +277,6 @@ sift_scope_preserve_stream_direct(const SiftScopeSection *obj, const ScopeChunkR
 			selected[k] = true;
 			reused_bytes += len;
 			cursor = dst + len;
-		}
 	}
 	while (cursor < stream_end)
 	{
@@ -334,24 +434,7 @@ sift_scope_pack_route_subs(const SiftScopeSection *raw_obj, const SiftScopeSecEn
 	}
 	if (pos < route_raw_len)
 		route_blocks_add(&ents, &cnt, &cap, pos, route_raw_len);
-	if (old_ctree != NULL && old_blob_len >= 2 * sizeof(uint32))
-	{
-		uint32		om = 0, oc = 0;
-
-		sift_scope_ctree_packed_read(old_ctree, old_blob_off, sizeof(om), &om);
-		if (om == SIFT_SCOPE_OPT_VAR_BIT)
-		{
-			sift_scope_ctree_packed_read(old_ctree, old_blob_off + old_blob_len - sizeof(oc), sizeof(oc), &oc);
-			if (oc > 0 && (uint64) oc * sizeof(ScopeOptSubEntry) + 2 * sizeof(uint32) <= old_blob_len)
-			{
-				const uint64 oidx = old_blob_off + old_blob_len - sizeof(uint32) - (uint64) oc * sizeof(ScopeOptSubEntry);
-
-				old_ents = palloc((Size) oc * sizeof(ScopeOptSubEntry));
-				sift_scope_ctree_packed_read(old_ctree, oidx, (uint64) oc * sizeof(ScopeOptSubEntry), old_ents);
-				old_cnt = oc;
-			}
-		}
-	}
+	old_ents = sift_scope_opt_read_old_ents(old_ctree, old_blob_off, old_blob_len, &old_cnt);
 	base_off = out->len;
 	sift_scope_write(out, &marker, sizeof(marker));
 	for (uint32 i = 0; i < cnt; i++)
@@ -383,15 +466,7 @@ sift_scope_pack_route_subs(const SiftScopeSection *raw_obj, const SiftScopeSecEn
 		}
 		if (reused)
 			continue;
-		if (rlen > raw_cap)
-		{
-			raw_cap = rlen;
-			raw_buf = raw_buf == NULL ? palloc(raw_cap) : repalloc(raw_buf, raw_cap);
-		}
-		sift_scope_chunk_raw_read(raw_obj, route_start + ents[i].raw_off, rlen, raw_buf);
-		crc = sift_crc32c(raw_buf, rlen);
-		ents[i].crc = crc;
-		ents[i].blob_off = out->len - base_off;
+		crc = sift_scope_opt_prepare_sub(out, base_off, &ents[i], raw_obj, route_start + ents[i].raw_off, &raw_buf, &raw_cap);
 		if (old_ents != NULL && out->mark_reused != NULL)
 		{
 			for (uint32 j = 0; j < old_cnt; j++)
@@ -411,25 +486,7 @@ sift_scope_pack_route_subs(const SiftScopeSection *raw_obj, const SiftScopeSecEn
 		}
 		if (!reused)
 		{
-			const Size	bound = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, rlen), (Size) rlen);
-			Size		clen;
-
-			if (bound > comp_cap)
-			{
-				comp_cap = bound;
-				comp_buf = comp_buf == NULL ? palloc(comp_cap) : repalloc(comp_buf, comp_cap);
-			}
-			clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, level, raw_buf, rlen, comp_buf, bound);
-			if (clen > 0 && clen < (Size) rlen)
-			{
-				sift_scope_write(out, comp_buf, clen);
-				ents[i].comp_len = (uint32) clen;
-			}
-			else
-			{
-				sift_scope_write(out, raw_buf, rlen);
-				ents[i].comp_len = rlen | SIFT_SCOPE_OPT_RAW_BIT;
-			}
+			sift_scope_opt_compress_sub(out, &ents[i], raw_buf, rlen, level, &comp_buf, &comp_cap);
 			if (out->mark != NULL && out->len > base_off + ents[i].blob_off)
 				out->mark(out->arg, base_off + ents[i].blob_off,
 						  out->len - (base_off + ents[i].blob_off), SEC_SCOPE_COW_CHUNK);

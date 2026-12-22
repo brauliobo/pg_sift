@@ -42,7 +42,7 @@ SELECT
             jsonb_build_object('k1', ((g + 3) % 20) + 1, 'tag', 'b', 'val', (g % 7) + 1)
         )
     )
-FROM generate_series(1, 80000) g;
+FROM generate_series(1, 80000) g; -- multi-granule fact table for shared scope-router cost and plan
 SET client_min_messages = warning;
 CREATE INDEX facts_col_idx ON facts USING sift_col (id, ent_id, dt, c1, v1, doc)
   WITH (paths = 'doc.items[]{k1 int4, tag text, val int4}');

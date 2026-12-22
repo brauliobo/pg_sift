@@ -24,7 +24,7 @@ SELECT g,
        date '2024-01-01' + (g % 60),
        g % 257,
        (g % 100)::double precision
-FROM generate_series(1, 98304) g;
+FROM generate_series(1, 98304) g; -- 12 granules (8192 rows each) for multi-part compaction relink
 
 VACUUM (FREEZE, ANALYZE) facts;
 
@@ -82,7 +82,7 @@ BEGIN
     PERFORM set_config('sift.enable_scan', 'off', true);
     PERFORM set_config('sift.enable_col_scan', 'off', true);
     CREATE TEMP TABLE ref_out ON COMMIT DROP AS
-    SELECT k1, ts, c1, count(*) AS cnt, sum(v1)::numeric(20,4) AS s_v1
+    SELECT k1, ts, c1, count(*) AS cnt, sum(v1)::numeric(20,4) AS s_val1
     FROM facts GROUP BY 1, 2, 3;
 
     PERFORM set_config('sift.enable_agg', 'on', true);
@@ -92,7 +92,7 @@ BEGIN
     PERFORM set_config('enable_indexscan', 'off', true);
     PERFORM set_config('enable_bitmapscan', 'off', true);
     CREATE TEMP TABLE sift_out ON COMMIT DROP AS
-    SELECT k1, ts, c1, count(*) AS cnt, sum(v1)::numeric(20,4) AS s_v1
+    SELECT k1, ts, c1, count(*) AS cnt, sum(v1)::numeric(20,4) AS s_val1
     FROM facts GROUP BY 1, 2, 3;
 
     SELECT count(*) INTO bad_parity FROM (

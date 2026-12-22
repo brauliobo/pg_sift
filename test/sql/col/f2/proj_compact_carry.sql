@@ -20,7 +20,7 @@ CREATE TABLE facts (
 -- Batch 1: 8 granules (65,536 rows), k1 in 1..8 -> L2 part
 INSERT INTO facts
 SELECT g, 1 + (g - 1) / 8192, (g * 7919) % 10000, g % 1000
-FROM generate_series(1, 65536) g;
+FROM generate_series(1, 65536) g; -- 8 granules (8192 rows each) for L2 compaction carry
 
 VACUUM (FREEZE, ANALYZE) facts;
 

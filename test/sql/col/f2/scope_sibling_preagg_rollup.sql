@@ -34,7 +34,7 @@ SELECT
   ((g - 1) % 4) + 1,
   (((g::bigint * 1103515245 + 12345) % 100000))::int,
   (((g::bigint * 1664525 + 1013904223) % 100000)) / 100.0
-FROM generate_series(1, 80000) g;
+FROM generate_series(1, 80000) g; -- multi-granule parts to exercise sibling preagg whole-part rollup
 
 CREATE INDEX facts_col_idx ON facts USING sift_col (ent_id, dt, c1, v1, v2);
 SELECT count(*) >= 0 AS maintained FROM sift.maintain('scope_sibling_preagg_rollup.facts_col_idx');

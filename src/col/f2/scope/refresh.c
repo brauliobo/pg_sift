@@ -412,8 +412,6 @@ refresh_restamp_only(const SiftScopeStorage *storage, Relation owner, int ord, c
 	uint64		hdr_off = UINT64_MAX;
 	ScopeObjectOutput out;
 	SiftScopeWrite sw;
-	bool	   *chunk_dirty = NULL;
-
 	if (old->len < sizeof(new_hdr) + sizeof(tr))
 		return false;
 	whole.p = old->l0.p != NULL ? old->l0.p - old->l0.off : NULL;
@@ -455,27 +453,12 @@ refresh_restamp_only(const SiftScopeStorage *storage, Relation owner, int ord, c
 	sift_scope_write(&sw, &new_hdr, sizeof(new_hdr));
 	if (hdr_off + sizeof(new_hdr) < whole.len)
 		sift_scope_stream_range(&sw, &whole, hdr_off + sizeof(new_hdr), whole.len - (hdr_off + sizeof(new_hdr)));
-	if (old->chunk_reader != NULL)
+	if (sift_f2s_publish_borrowed_object(storage, ord, old, &out, new_hdr.flags, true, ref, summary, started))
 	{
-		const ScopeChunkReader *ocr = (const ScopeChunkReader *) old->chunk_reader;
-
-		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
-	}
-	if (sift_maint_step_lock_waiter())
-	{
-		sift_f2s_obj_close(&out);
-		*ref = (SiftManifestScopeRef) {0};
-	}
-	else
-	{
-		*ref = sift_f2s_write_object(storage, ord, &out, 0, old->hdr.nkeys, new_hdr.flags,
-									 (ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
 		if (ref->flags & SIFT_SCOPEREF_ACTIVE)
 			sift_f2s_range_resume_clear(owner, ord);
 		SIFT_SCOPE_NOTE("restamp", false);
 	}
-	if (chunk_dirty != NULL)
-		pfree(chunk_dirty);
 	return true;
 }
 

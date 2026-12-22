@@ -40,7 +40,7 @@ SELECT g,
            )
        ),
        NULL
-FROM generate_series(1, 65536) g;
+FROM generate_series(1, 65536) g; -- 8 granules (8192 rows each) for multi-part list-lookup carry
 VACUUM (FREEZE, ANALYZE) facts, ents, dims;
 CREATE INDEX ents_col ON ents USING sift_col (id, kind) WITH (track_changes = 'id');
 CREATE INDEX dims_col ON dims USING sift_col (id) WITH (track_changes = 'id');

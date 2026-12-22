@@ -205,7 +205,7 @@ src/col/f2/cube/dayblock.c	11
 src/col/f2/cube/dayblock_emit.c	46
 src/col/f2/cube/dim.c	8
 src/col/f2/cube/dirty_sub.c	9
-src/col/f2/cube/emit.c	23
+src/col/f2/cube/emit.c	11
 src/col/f2/cube/emit_stream.c	47
 src/col/f2/cube/ent_month.c	10
 src/col/f2/cube/ent_month_read.c	18
@@ -215,7 +215,7 @@ src/col/f2/cube/join.c	28
 src/col/f2/cube/join_coal.c	8
 src/col/f2/cube/list_meas.c	8
 src/col/f2/cube/map_meas.c	8
-src/col/f2/cube/merge_par.c	34
+src/col/f2/cube/merge_par.c	21
 src/col/f2/cube/object.c	17
 src/col/f2/cube/pairmap.c	16
 src/col/f2/cube/pool.c	10

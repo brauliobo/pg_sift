@@ -137,7 +137,6 @@ sift_f2s_sibling_preagg_open(Relation heap, Relation base, const SiftF2Store *st
 	MemoryContext cx;
 	MemoryContext old;
 	SiftF2ScopeSiblingPreagg *sp;
-	int			cap = 0;
 
 	if (heap == NULL || base == NULL || store == NULL || sc == NULL ||
 		excl_leaf >= 0 || sc->predicate != NIL || sc->mem != NULL ||
@@ -152,15 +151,19 @@ sift_f2s_sibling_preagg_open(Relation heap, Relation base, const SiftF2Store *st
 	if (oids == NIL)
 		return NULL;
 
+	const int	n_oids = list_length(oids);
+
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope sibling preagg");
 	old = MemoryContextSwitchTo(cx);
 	sp = palloc0_object(SiftF2ScopeSiblingPreagg);
 	sp->cx = cx;
+	sp->cands = palloc_array(SiblingPreaggCand, n_oids);
 
 	PG_TRY();
 	{
-		foreach_oid(oid, oids)
+		for (int i = 0; i < n_oids; i++)
 		{
+			Oid			oid = list_nth_oid(oids, i);
 			SiblingPreaggCand cand = {0};
 			int			matched_cube = -1;
 
@@ -185,12 +188,6 @@ sift_f2s_sibling_preagg_open(Relation heap, Relation base, const SiftF2Store *st
 				continue;
 			}
 			cand.cube = matched_cube;
-			if (sp->ncands == cap)
-			{
-				cap = cap == 0 ? 4 : cap * 2;
-				sp->cands = sp->cands == NULL ? palloc_array(SiblingPreaggCand, cap) :
-					repalloc_array(sp->cands, SiblingPreaggCand, cap);
-			}
 			sp->cands[sp->ncands++] = cand;
 		}
 	}
@@ -283,6 +280,40 @@ validate_gran_cells(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 	return true;
 }
 
+void
+sift_f2s_preagg_measures_to_leaves(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
+								   const int *meas_map, const SiftScopeShape *shape,
+								   uint8 extra_zflags, SiftScopeLeafAgg *leaves)
+{
+	for (int m = 0; m < shape->nmeas; m++)
+	{
+		const SiftPreaggMeasure *pm = sift_pag_measure(cd, grp, meas_map[m]);
+		SiftScopeLeafAgg *la = &leaves[m];
+		const bool	flt = ((shape->float_meas >> m) & 1U) != 0;
+
+		la->nnull = grp->row_count - pm->count_nonnull;
+		la->zflags = extra_zflags | (flt ? SIFT_SLA_FLOAT : 0);
+		if (flt)
+		{
+			la->sum_f = pm->u.f.sum_hi + pm->u.f.sum_lo;
+			if (pm->count_nonnull > 0)
+			{
+				memcpy(&la->min, &pm->u.f.min_f, sizeof(int64));
+				memcpy(&la->max, &pm->u.f.max_f, sizeof(int64));
+			}
+		}
+		else
+		{
+			la->sum = sift_i128_from_parts(pm->u.i.sum_hi, (uint64) pm->u.i.sum_lo);
+			if (pm->count_nonnull > 0)
+			{
+				la->min = pm->u.i.min_i;
+				la->max = pm->u.i.max_i;
+			}
+		}
+	}
+}
+
 static void
 emit_gran_cells(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 				const SiftF2ScopeCfg *sc, const SiblingPreaggCand *cand,
@@ -308,33 +339,7 @@ emit_gran_cells(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 
 			cell.dim[d] = ((grp->dim_null_mask >> pd) & 1U) != 0 ? SIFT_SCOPE_DIM_NULL : grp->keys[pd];
 		}
-		for (int m = 0; m < sc->shape.nmeas; m++)
-		{
-			const SiftPreaggMeasure *pm = sift_pag_measure(cd, grp, cand->meas_map[m]);
-			SiftScopeLeafAgg *la = &cell.leaf[m];
-			const bool	flt = ((sc->shape.float_meas >> m) & 1U) != 0;
-
-			la->nnull = grp->row_count - pm->count_nonnull;
-			la->zflags = SIFT_SLA_SUMSQ_OVF | (flt ? SIFT_SLA_FLOAT : 0);
-			if (flt)
-			{
-				la->sum_f = pm->u.f.sum_hi + pm->u.f.sum_lo;
-				if (pm->count_nonnull > 0)
-				{
-					memcpy(&la->min, &pm->u.f.min_f, sizeof(int64));
-					memcpy(&la->max, &pm->u.f.max_f, sizeof(int64));
-				}
-			}
-			else
-			{
-				la->sum = sift_i128_from_parts(pm->u.i.sum_hi, (uint64) pm->u.i.sum_lo);
-				if (pm->count_nonnull > 0)
-				{
-					la->min = pm->u.i.min_i;
-					la->max = pm->u.i.max_i;
-				}
-			}
-		}
+		sift_f2s_preagg_measures_to_leaves(cd, grp, cand->meas_map, &sc->shape, SIFT_SLA_SUMSQ_OVF, cell.leaf);
 		emit(ctx, &cell);
 	}
 }

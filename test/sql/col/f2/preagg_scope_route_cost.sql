@@ -33,7 +33,7 @@ SELECT
     ((g - 1) % 4) + 1,
     (((g - 1) / 40) % 10) + 1,
     (g % 10) + 1
-FROM generate_series(1, 160000) g;
+FROM generate_series(1, 160000) g; -- 20 granules so planner distinguishes preagg vs scope-routed scan cost
 
 CREATE INDEX facts_col_idx ON facts USING sift_col (ent_id, dt, c1, c2, v1);
 SELECT * FROM sift.maintain('preagg_scope_route_cost_t.facts_col_idx') \g /dev/null

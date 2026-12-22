@@ -405,6 +405,8 @@ extern void sift_scube_view(SiftScopeCubeAcc *a, SiftScopeShape shape, SiftScope
 /* The cube of a read that found no rows: every measure a reader asks for is zero; never freed */
 extern const SiftScopeCubeAcc *sift_scube_none(void);
 extern void sift_scube_clear(SiftScopeCubeAcc *a);
+extern void sift_scube_set_time(SiftScopeCubeAcc *dst, int64 time_min, int64 time_max,
+								uint64 time_nn, uint64 time_min_cnt, uint64 time_max_cnt);
 extern void sift_scube_free(SiftScopeCubeAcc *a);
 extern void sift_scube_free_tables(SiftScopeCubeAcc *a);
 extern void sift_scube_flatten_leaves(SiftScopeCubeAcc *a);

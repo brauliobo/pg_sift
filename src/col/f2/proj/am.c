@@ -638,7 +638,6 @@ proj_merge_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	SiftCompactLineageView lin;
 	SiftDerivedRecord *carried = NULL;
 	int			ncarried = 0;
-	int			cap = 0;
 
 	if (previous == NULL || previous->n == 0 || src->patched ||
 		desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
@@ -669,13 +668,8 @@ proj_merge_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 			found++;
 			if (r.link.derived_gen == 0)
 				continue;
-			if (ncarried == cap)
-			{
-				cap = cap == 0 ? Max((int) lin.hdr.nsources, 8) : cap * 2;
-				carried = carried == NULL
-					? palloc_array(SiftDerivedRecord, cap)
-					: repalloc_array(carried, SiftDerivedRecord, cap);
-			}
+			if (carried == NULL)
+				carried = palloc_array(SiftDerivedRecord, previous->n);
 			r.link.src_gen = desc->part_gen;
 			r.link.src_dv_gen = 0;
 			r.link.src_ndead = 0;

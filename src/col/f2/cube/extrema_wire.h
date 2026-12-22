@@ -26,6 +26,33 @@ ext_want_top2_bound(uint64 cnt, uint64 cnt2)
 }
 
 static inline bool
+cube_dims_any_ext(const SiftScopeCubeAcc *a, bool check_top2)
+{
+	if (!a->shape.minmax)
+		return false;
+	for (uint32 i = 0; i < a->shape.ndims + a->shape.nrollups; i++)
+	{
+		const SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
+
+		for (uint32 g = 0; g < d->ngroups; g++)
+		{
+			char	   *rec = sift_dim_rec(&a->shape, d, g);
+			const SiftScopeGroupM *gm = sift_rec_m(rec, d->nk);
+			const SiftScopeGroupExt *ge = sift_rec_ext(&a->shape, rec, d->nk);
+
+			for (uint32 m = 0; m < a->shape.nmeas; m++)
+				if (check_top2 ?
+					(gm[m].nn > 1 &&
+					 (ext_want_top2_bound(ge[m].min_cnt, sift_ext_pack_cnt(ge[m].min2_pack)) ||
+					  ext_want_top2_bound(ge[m].max_cnt, sift_ext_pack_cnt(ge[m].max2_pack)))) :
+					(gm[m].nn > 0 && (ge[m].min_cnt == 0 || ge[m].max_cnt == 0)))
+					return true;
+		}
+	}
+	return false;
+}
+
+static inline bool
 cube_has_ext_top2(const SiftScopeCubeAcc *a)
 {
 	if (a->row_count <= 1)
@@ -41,25 +68,7 @@ cube_has_ext_top2(const SiftScopeCubeAcc *a)
 			ext_want_top2_bound(l->max_cnt, sift_ext_pack_cnt(l->max2_pack)))
 			return true;
 	}
-	if (a->shape.minmax)
-		for (uint32 i = 0; i < a->shape.ndims + a->shape.nrollups; i++)
-		{
-			const SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
-
-			for (uint32 g = 0; g < d->ngroups; g++)
-			{
-				char	   *rec = sift_dim_rec(&a->shape, d, g);
-				const SiftScopeGroupM *gm = sift_rec_m(rec, d->nk);
-				const SiftScopeGroupExt *ge = sift_rec_ext(&a->shape, rec, d->nk);
-
-				for (uint32 m = 0; m < a->shape.nmeas; m++)
-					if (gm[m].nn > 1 &&
-						(ext_want_top2_bound(ge[m].min_cnt, sift_ext_pack_cnt(ge[m].min2_pack)) ||
-						 ext_want_top2_bound(ge[m].max_cnt, sift_ext_pack_cnt(ge[m].max2_pack))))
-						return true;
-			}
-		}
-	return false;
+	return cube_dims_any_ext(a, true);
 }
 
 static inline bool
@@ -77,23 +86,7 @@ cube_has_exact_counts(const SiftScopeCubeAcc *a)
 		if (a->row_count > l->nnull && !(l->zflags & SIFT_SLA_SKIP) && (l->min_cnt == 0 || l->max_cnt == 0))
 			return false;
 	}
-	if (a->shape.minmax)
-		for (uint32 i = 0; i < a->shape.ndims + a->shape.nrollups; i++)
-		{
-			const SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
-
-			for (uint32 g = 0; g < d->ngroups; g++)
-			{
-				char	   *rec = sift_dim_rec(&a->shape, d, g);
-				const SiftScopeGroupM *gm = sift_rec_m(rec, d->nk);
-				const SiftScopeGroupExt *ge = sift_rec_ext(&a->shape, rec, d->nk);
-
-				for (uint32 m = 0; m < a->shape.nmeas; m++)
-					if (gm[m].nn > 0 && (ge[m].min_cnt == 0 || ge[m].max_cnt == 0))
-						return false;
-			}
-		}
-	return true;
+	return !cube_dims_any_ext(a, false);
 }
 
 static inline uint64

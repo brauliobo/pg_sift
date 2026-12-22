@@ -3,6 +3,7 @@
  */
 #include "core/host.h"
 #include "core/bounds.h"
+#include "core/cmp.h"
 
 #include "col/f2/cube/build_int.h"
 
@@ -45,18 +46,8 @@ key_takes_part(const SiftScopeBuild *b, uint32 ord, uint32 base_gidx)
 		return true;
 	lo = m->off[ord];
 	hi = m->off[ord + 1];
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (m->gidx[mid] == base_gidx)
-			return true;
-		if (m->gidx[mid] < base_gidx)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return false;
+	SIFT_BISECT(uint32, mid, lo, hi, m->gidx[mid] < base_gidx);
+	return lo < m->off[ord + 1] && m->gidx[lo] == base_gidx;
 }
 
 /* Every masked key must take either all granules of [base, base + ng) or none of them. */
@@ -78,15 +69,7 @@ mask_aligns_part(const SiftScopeBuild *b, uint32 base_gidx, uint32 ngranules)
 					hi = m->off[ord + 1],
 					end = hi;
 
-		while (lo < hi)
-		{
-			uint32		mid = lo + (hi - lo) / 2;
-
-			if (m->gidx[mid] < base_gidx)
-				lo = mid + 1;
-			else
-				hi = mid;
-		}
+		SIFT_BISECT(uint32, mid, lo, hi, m->gidx[mid] < base_gidx);
 		if (lo == end || m->gidx[lo] >= end_gidx)
 			continue;
 		if (m->gidx[lo] != base_gidx || lo + ngranules > end || m->gidx[lo + ngranules - 1] != end_gidx - 1)
@@ -105,7 +88,7 @@ touched_add_month(TouchedKey *tk, int32 month_id, MemoryContext cx)
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
 
-		tk->capmonths = tk->capmonths == 0 ? 8 : tk->capmonths * 2;
+		tk->capmonths = tk->capmonths == 0 ? 8 : (uint32) Min((Size) tk->capmonths * 2, MaxAllocSize / sizeof(int32));
 		tk->months = tk->months == NULL ? palloc(tk->capmonths * sizeof(int32)) :
 			repalloc(tk->months, tk->capmonths * sizeof(int32));
 		MemoryContextSwitchTo(old);
@@ -128,7 +111,7 @@ touched_get_or_add(PreaggPartCtx *ctx, uint32 ord, bool *added)
 	{
 		MemoryContext old = MemoryContextSwitchTo(ctx->b->gran_cx);
 
-		ctx->captouched = ctx->captouched == 0 ? 16 : ctx->captouched * 2;
+		ctx->captouched = ctx->captouched == 0 ? 16 : Min(ctx->captouched * 2, ctx->b->pm->nkeys);
 		ctx->touched = ctx->touched == NULL ? palloc(ctx->captouched * sizeof(TouchedKey)) :
 			repalloc(ctx->touched, ctx->captouched * sizeof(TouchedKey));
 		MemoryContextSwitchTo(old);
@@ -147,14 +130,7 @@ fill_cell_cube(SiftScopeCubeAcc *a, const SiftScopePreaggCell *cell, bool has_ti
 	sift_scube_clear(a);
 	a->row_count = cell->row_count;
 	if (has_time && cell->has_time)
-	{
-		a->has_time = true;
-		a->time_min = cell->time;
-		a->time_max = cell->time;
-		a->time_nn = cell->row_count;
-		a->time_min_cnt = cell->row_count;
-		a->time_max_cnt = cell->row_count;
-	}
+		sift_scube_set_time(a, cell->time, cell->time, cell->row_count, cell->row_count, cell->row_count);
 	for (uint32 m = 0; m < sh->nmeas; m++)
 		a->leaf[m] = cell->leaf[m];
 	if (sh->ndsets >= 1)

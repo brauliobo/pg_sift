@@ -303,6 +303,43 @@ sift_scope_keep_l2(SiftKeyPlan *p, SiftKeySubState *l2)
 	sift_sday_free(&l2->days);
 }
 
+static bool
+finish_patch_plan(SiftRefreshJob *job, const SiftScopeMeta *old, SiftKeyPlan *p,
+				  SiftKeySubState *l2, struct SiftPartSubCtx *psub, const SiftDsetGone *gone,
+				  Delta *dl, SiftKeyNodeRec *patched, bool ok,
+				  SiftScopeSubLoss loss[4], const bool time_lost[4], uint32 hit_granules)
+{
+	if (ok)
+		sift_scope_sub_dsets_exact(l2, gone, 0, &loss[0], &loss[1], &loss[3]);
+	ok = ok && loss_is_exact(&loss[0]) && loss_is_exact(&loss[1]) &&
+		sift_scope_repair_l2_from_l1(old, p, patched, l2, &loss[0], time_lost[0], &loss[1], time_lost[1],
+									 &loss[2], time_lost[2], &loss[3], time_lost[3]) &&
+		sift_psub_finish(psub, gone, l2, p);
+	sift_psub_free(psub);
+	delta_free(dl, ok);
+	if (!ok)
+	{
+		sift_scope_sub_state_free(l2);
+		for (uint32 i = 0; i < p->old->l1_count; i++)
+			if (patched[i].block != NULL)
+				pfree((void *) patched[i].block);
+		pfree(patched);
+		return false;
+	}
+	sift_scope_keep_l2(p, l2);
+	p->patched_nodes = patched;
+	sift_sort_u64(dl->rows, dl->nrows);
+	p->taken = dl->rows;
+	p->ntaken = dl->nrows;
+	p->slices = dl->slices;
+	p->nslices = dl->nslices;
+	p->mask = palloc(sizeof(uint32));
+#ifdef SIFT_TESTING
+	job->exact_posting_hit_granules += hit_granules;
+#endif
+	return true;
+}
+
 bool
 sift_scope_take_rows(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
 					 const SiftScopeDirty *d, const SiftScopeGranSource *src, const uint32 *taken, uint32 ntaken,
@@ -332,35 +369,7 @@ sift_scope_take_rows(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, c
 		ok = take_node(&dl, old, sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0}), src, taken, ntaken,
 					   live, nlive, &l2, psub, &patched[i], &found, loss, time_lost);
 	ok = ok && found == ntaken;
-	if (ok)
-		sift_scope_sub_dsets_exact(&l2, &gone, 0, &loss[0], &loss[1], &loss[3]);
-	ok = ok && loss_is_exact(&loss[0]) && loss_is_exact(&loss[1]) &&
-		sift_scope_repair_l2_from_l1(old, p, patched, &l2, &loss[0], time_lost[0], &loss[1], time_lost[1],
-									 &loss[2], time_lost[2], &loss[3], time_lost[3]) &&
-		sift_psub_finish(psub, &gone, &l2, p);
-	sift_psub_free(psub);
-	delta_free(&dl, ok);
-	if (!ok)
-	{
-		sift_scope_sub_state_free(&l2);
-		for (uint32 i = 0; i < p->old->l1_count; i++)
-			if (patched[i].block != NULL)
-				pfree((void *) patched[i].block);
-		pfree(patched);
-		return false;
-	}
-	sift_scope_keep_l2(p, &l2);
-	p->patched_nodes = patched;
-	sift_sort_u64(dl.rows, dl.nrows);
-	p->taken = dl.rows;
-	p->ntaken = dl.nrows;
-	p->slices = dl.slices;
-	p->nslices = dl.nslices;
-	p->mask = palloc(sizeof(uint32));
-#ifdef SIFT_TESTING
-	job->exact_posting_hit_granules += ntaken;
-#endif
-	return true;
+	return finish_patch_plan(job, old, p, &l2, psub, &gone, &dl, patched, ok, loss, time_lost, ntaken);
 }
 
 static bool
@@ -515,35 +524,9 @@ sift_scope_patch_membership(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 		ok = patch_mem_node(&dl, old, sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0}),
 							d, src, hits, nhits, &l2, psub, &patched[i], &found, loss, time_lost, &next_new_sid);
 	ok = ok && found == nhits;
-	if (ok)
-		sift_scope_sub_dsets_exact(&l2, &gone, 0, &loss[0], &loss[1], &loss[3]);
-	ok = ok && loss_is_exact(&loss[0]) && loss_is_exact(&loss[1]) &&
-		sift_scope_repair_l2_from_l1(old, p, patched, &l2, &loss[0], time_lost[0], &loss[1], time_lost[1],
-									 &loss[2], time_lost[2], &loss[3], time_lost[3]) &&
-		sift_psub_finish(psub, &gone, &l2, p);
-	sift_psub_free(psub);
-	delta_free(&dl, ok);
-	if (!ok)
-	{
-		sift_scope_sub_state_free(&l2);
-		for (uint32 i = 0; i < p->old->l1_count; i++)
-			if (patched[i].block != NULL)
-				pfree((void *) patched[i].block);
-		pfree(patched);
+	if (!finish_patch_plan(job, old, p, &l2, psub, &gone, &dl, patched, ok, loss, time_lost, nhits))
 		return false;
-	}
 	job->new_l0_slices = next_new_sid - old->hdr.nl0_slices;
-	sift_scope_keep_l2(p, &l2);
-	p->patched_nodes = patched;
-	sift_sort_u64(dl.rows, dl.nrows);
-	p->taken = dl.rows;
-	p->ntaken = dl.nrows;
-	p->slices = dl.slices;
-	p->nslices = dl.nslices;
-	p->mask = palloc(sizeof(uint32));
-#ifdef SIFT_TESTING
-	job->exact_posting_hit_granules += nhits;
-#endif
 	return true;
 }
 

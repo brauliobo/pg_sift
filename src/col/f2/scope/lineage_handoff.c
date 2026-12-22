@@ -681,10 +681,26 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 		if (ok && !allow_extra && (rm.ex.n > 0 || rm.nrem_retired > 0))
 		{
 			handoff_extra_free(&rm.ex);
-			if (rm.gen_swaps != NULL) pfree(rm.gen_swaps);
-			if (rm.rem_retired != NULL) pfree(rm.rem_retired);
-			if (rm.runs != NULL) pfree(rm.runs);
-			if (rm.run_counts != NULL) pfree(rm.run_counts);
+			if (rm.gen_swaps != NULL)
+			{
+				pfree(rm.gen_swaps);
+				rm.gen_swaps = NULL;
+			}
+			if (rm.rem_retired != NULL)
+			{
+				pfree(rm.rem_retired);
+				rm.rem_retired = NULL;
+			}
+			if (rm.runs != NULL)
+			{
+				pfree(rm.runs);
+				rm.runs = NULL;
+			}
+			if (rm.run_counts != NULL)
+			{
+				pfree(rm.run_counts);
+				rm.run_counts = NULL;
+			}
 			memset(&rm, 0, sizeof(rm));
 			ok = false;
 		}
@@ -917,7 +933,6 @@ sift_f2s_lineage_try_handoff(const SiftScopeStorage *storage, Relation rel,
 	bool		need_rewrite;
 	ScopeObjectOutput out;
 	SiftScopeWrite sw;
-	bool	   *chunk_dirty = NULL;
 	const uint64 started = sift_maint_step_bytes();
 
 	if (!sift_f2s_lineage_plan_handoff(rel, old, diff, read_bloom, false, &plan))
@@ -943,28 +958,14 @@ sift_f2s_lineage_try_handoff(const SiftScopeStorage *storage, Relation rel,
 	};
 	sift_f2s_handoff_build_object(old, &plan, summary, &sw, &new_hdr, &need_rewrite);
 
-	if (old->chunk_reader != NULL && !need_rewrite)
+	if (sift_f2s_publish_borrowed_object(storage, old->hdr.scope_ord, old, &out, new_hdr.flags, !need_rewrite,
+										 ref, summary, started))
 	{
-		const ScopeChunkReader *ocr = (const ScopeChunkReader *) old->chunk_reader;
-
-		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
-	}
-	if (sift_maint_step_lock_waiter())
-	{
-		sift_f2s_obj_close(&out);
-		*ref = (SiftManifestScopeRef) {0};
-	}
-	else
-	{
-		*ref = sift_f2s_write_object(storage, old->hdr.scope_ord, &out, 0, old->hdr.nkeys, new_hdr.flags,
-									 (ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
 		SIFT_SCOPE_NOTE_METADATA_SWAP();
 		SIFT_SCOPE_NOTE_LINEAGE_REPLAY(plan.nproduced_added);
 		SIFT_SCOPE_NOTE("handoff", false);
 	}
 
-	if (chunk_dirty != NULL)
-		pfree(chunk_dirty);
 	sift_f2s_lineage_plan_free(&plan);
 	return true;
 }

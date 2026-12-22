@@ -163,7 +163,7 @@ agg/expr/pg.c	allocate	sift_agg_pgexpr_reset_cache
 agg/expr/pg.c	allocate loop	sift_agg_pgexpr_open val_cache_insert
 agg/expr/pg.c	allocate loop*2	val_cache_rehash
 agg/expr/pg.c	allocate*2	val_cache_new
-agg/expr/pg.c	loop	eval_one_row renumber_mutator sift_agg_case_count_pred sift_agg_pgexpr_bind sift_agg_pgexpr_item_at sift_agg_spec_pg_inputs val_cache_lookup
+agg/expr/pg.c	loop	eval_one_row renumber_mutator sift_agg_case_count_pred sift_agg_pgexpr_bind sift_agg_pgexpr_item_at sift_agg_spec_expr_serial_why sift_agg_spec_pg_inputs val_cache_lookup
 agg/expr/pg.c	loop*2	eval_val_cached sift_agg_pgexpr_derive_put sift_agg_pgexpr_eval sift_agg_pgexpr_eval_rows sift_agg_spec_serial_why sift_agg_strip_zero_interval
 agg/expr/safety.c	loop	sift_agg_ext_exprs sift_agg_has_float_sum_avg
 agg/expr/str.c	allocate	sift_vx_out_init_sized
@@ -909,15 +909,15 @@ agg/plan/part_price.c	allocate	sift_agg_plan_bound_scan
 agg/plan/part_price.c	allocate loop*3	sum_template
 agg/plan/part_price.c	loop	leaves_alike
 agg/plan/path_build.c	allocate	renumber_aggs_walker retain_group_path
-agg/plan/path_build.c	loop	subpath_has_gather
+agg/plan/path_build.c	loop	sift_agg_spec_collect_params subpath_has_gather
 agg/plan/pk_strip.c	allocate	collect_clusters
 agg/plan/pk_strip.c	allocate loop*2	strip_one_in_query
 agg/plan/pk_strip.c	loop	fk_constraint_valid pk_constraint_valid strip_query
 agg/plan/placeholder.c	loop	contents_mutator elem_left_join fact_present kept_dims_join present_atts sift_agg_placeholder_unwrap
 agg/plan/plan.c	allocate	add_scan_var compile_sets
 agg/plan/plan.c	allocate*2	compile_keys spec_room
-agg/plan/plan.c	loop	compile_agg group_agg_paths sift_agg_plan_path sift_agg_scan_paths sift_agg_upper_paths uncollated
-agg/plan/plan.c	loop*2	distinct_counts_rows var_is_map_key
+agg/plan/plan.c	loop	compile_agg group_agg_paths sift_agg_scan_paths sift_agg_upper_paths uncollated
+agg/plan/plan.c	loop*2	distinct_counts_rows sift_agg_plan_path var_is_map_key
 agg/plan/prednorm.c	allocate loop	like_run
 agg/plan/prednorm.c	allocate*2 loop*3	normalize_or_clause
 agg/plan/prednorm.c	allocate*3 loop	build_or_saop
@@ -1017,6 +1017,7 @@ agg/scope/marker.c	allocate	marker_keys marker_of sift_agg_marker_unpack
 agg/scope/marker.c	loop	fk_col scope_ord
 agg/scope/match.c	loop	joined_by_member roles_of sift_agg_scope_cte_query sift_agg_scope_folded_semi
 agg/scope/match.c	loop*2	paths_exclusive
+agg/scope/path.c	allocate	scope_sift_fallback
 agg/scope/path.c	allocate*2 loop*2	sift_agg_scope_alike
 agg/scope/path.c	loop	scope_plan_path sift_agg_scope_index_col sift_agg_scope_measure_col sift_agg_scope_out_price sift_agg_scope_summary_groups
 agg/scope/path.c	loop*3	sift_agg_scope_input_layout
@@ -1041,14 +1042,16 @@ agg/scope/rewrite.c	allocate	sift_agg_scope_rewrite
 agg/scope/rewrite.c	loop	key_column
 agg/scope/rewrite.c	loop*2	add_scopes
 agg/scope/route.c	allocate loop	sift_agg_route_keys
-agg/scope/route.c	allocate*2 loop	shared_route
+agg/scope/route.c	allocate*2 loop	shared_route_lookup
 agg/scope/route.c	callback loop	shared_route_gone
-agg/scope/route.c	loop	sift_agg_scope_route_clear_star
+agg/scope/route.c	loop	sift_agg_scope_route_begin sift_agg_scope_route_bind_star sift_agg_scope_route_free sift_agg_scope_route_same
+agg/scope/route.c	loop*2	sift_agg_scope_route_clear_star
 agg/scope/route_match.c	loop	dim_has_rel resolve_join_var route_member_matches route_var_in
-agg/scope/route_match.c	loop*2	route_query_key
+agg/scope/route_match.c	loop*3	route_query_key_vars
 agg/scope/route_plan.c	allocate	sift_agg_scope_route_unpack
-agg/scope/route_plan.c	allocate*2 loop*3	sift_agg_scope_route_attach
-agg/scope/route_plan.c	loop	const_int_keys route_by
+agg/scope/route_plan.c	allocate*2 loop*7	sift_agg_scope_route_attach
+agg/scope/route_plan.c	loop	const_int_keys route_by sift_agg_scope_plan_route_share
+agg/scope/route_plan.c	loop*2	consider_route
 agg/scope/scan.c	allocate callback	scan_begin
 agg/scope/scan.c	allocate loop*2	run_keys
 agg/scope/scan.c	allocate loop*7	sift_agg_scope_fold

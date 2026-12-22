@@ -699,6 +699,24 @@ patch_desc_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, ui
 	sift_emit_end_section(out, dir, nsec, s);
 }
 
+static uint64
+emit_concat_pool(SiftScopeWrite *out, uint64 sec_start,
+				 const SiftScopeSection *a, uint64 a_len,
+				 const SiftScopeSection *b, uint64 b_len, uint64 *delta_out)
+{
+	uint64		pool;
+
+	if (a_len > 0)
+		sift_scope_stream_range(out, a, 0, a_len);
+	sift_scope_write_pad(out);
+	*delta_out = out->len - sec_start;
+	if (b_len > 0)
+		sift_scope_stream_range(out, b, 0, b_len);
+	pool = out->len - sec_start;
+	sift_scope_write_pad(out);
+	return pool;
+}
+
 bool
 sift_refresh_try_patch(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 					   SiftEmit *em, bool renumber, bool track_pcontrib, bool wide, uint64 pool_inline)
@@ -820,14 +838,7 @@ sift_refresh_try_patch(SiftRefreshJob *job, const SiftScopeMeta *old, const Sift
 
 	/* 2. SEC_SCOPE_L1 */
 	s = sift_emit_begin_section(out, dir, &nsec, SEC_SCOPE_L1);
-	if (old_l1_pool > 0)
-		sift_scope_stream_range(out, &old->l1, 0, old_l1_pool);
-	sift_scope_write_pad(out);
-	l1_delta = out->len - s;
-	if (pat_l1_pool > 0)
-		sift_scope_stream_range(out, &patched.l1, 0, pat_l1_pool);
-	pool = out->len - s;
-	sift_scope_write_pad(out);
+	pool = emit_concat_pool(out, s, &old->l1, old_l1_pool, &patched.l1, pat_l1_pool, &l1_delta);
 	if (old_nnodes > 0)
 		sift_scope_stream_range(out, &old->l1, old_l1_roff, (uint64) old_nnodes * sizeof(SiftScopeL1Node));
 	for (uint32 j = 0; j < pat_nnodes; j++)
@@ -841,17 +852,7 @@ sift_refresh_try_patch(SiftRefreshJob *job, const SiftScopeMeta *old, const Sift
 		old_base = (d.flags & SIFT_L1_REL_OFF) != 0 ? 0 : d.ref_off;
 		d.node_id = old_nnodes + j;
 		d.key_ordinal = job->plans[d.key_ordinal].old_ord;
-		d.flags = (d.flags & ~SIFT_L1_REL_OFF) | SIFT_L1_CELL_REL;
-		d.ref_off = (uint32) at;
-		if (d.bloom_len > 0)
-			d.bloom_off = (uint32) (at + (d.bloom_off - old_base));
-		d.all_cube_off = (uint32) (at + (d.all_cube_off - old_base));
-		if (d.nmonths > 0)
-			d.month_dir_off = (uint32) (at + (d.month_dir_off - old_base));
-		if (d.day_len > 0)
-			d.day_off = (uint32) (at + (d.day_off - old_base));
-		if (d.excl_len > 0)
-			d.excl_off = (uint32) (at + (d.excl_off - old_base));
+		sift_emit_relocate_l1_node(&d, old_base, at);
 		sift_scope_write(out, &d, sizeof(d));
 	}
 	sift_scope_write(out, (uint32[2]) {old_nnodes + pat_nnodes, 0}, 2 * sizeof(uint32));
@@ -876,14 +877,7 @@ sift_refresh_try_patch(SiftRefreshJob *job, const SiftScopeMeta *old, const Sift
 
 	/* 5. SEC_SCOPE_L2 */
 	s = sift_emit_begin_section(out, dir, &nsec, SEC_SCOPE_L2);
-	if (old_l2_pool > 0)
-		sift_scope_stream_range(out, &old->l2, 0, old_l2_pool);
-	sift_scope_write_pad(out);
-	l2_delta = out->len - s;
-	if (pat_l2_pool > 0)
-		sift_scope_stream_range(out, &patched.l2, 0, pat_l2_pool);
-	pool = out->len - s;
-	sift_scope_write_pad(out);
+	pool = emit_concat_pool(out, s, &old->l2, old_l2_pool, &patched.l2, pat_l2_pool, &l2_delta);
 	{
 		uint32		cur = 0;
 

@@ -271,6 +271,31 @@ typedef struct EmptyExecArg
 	bool		truncating;
 } EmptyExecArg;
 
+static SiftFsmSlabTable *
+lock_prev_chain(FsmCtx *c, SiftXlog *x, Page root,
+				BlockNumber prev_blk, BlockNumber owner_blk, Page *prev_page_out)
+{
+	SiftFsmSlabTable *pt;
+	Page		prev_page = root;
+
+	if (prev_blk == SIFT_FSM_BLKNO)
+		pt = SLABS(root);
+	else
+	{
+		Buffer		prev_buf = sift_fsm_chain_read_buf(c->rel, prev_blk, BUFFER_LOCK_EXCLUSIVE);
+
+		prev_page = sift_xlog_register(x, prev_buf, 0);
+		pt = &SIFT_FSM_CHAINP(prev_page)->slabs;
+	}
+	if (pt->chain != owner_blk)
+	{
+		sift_fsm_xlog_abort_own(c, x);
+		return NULL;
+	}
+	*prev_page_out = prev_page;
+	return pt;
+}
+
 /* Execute one planned empty-slab drop with direct page access and full ownership revalidation. */
 static uint32
 exec_empty_victim_fn(FsmCtx *c, SiftXlog *x, Page root, SiftFsmSlabTable *t, Buffer volatile *extra_buf, const void *arg)
@@ -302,23 +327,11 @@ exec_empty_victim_fn(FsmCtx *c, SiftXlog *x, Page root, SiftFsmSlabTable *t, Buf
 	if (lone)
 	{
 		BlockNumber next = t->chain;
-		SiftFsmSlabTable *pt;
-		Page		prev_page = root;
+		Page		prev_page;
+		SiftFsmSlabTable *pt = lock_prev_chain(c, x, root, v->prev_blk, v->owner_blk, &prev_page);
 
-		if (v->prev_blk == SIFT_FSM_BLKNO)
-			pt = SLABS(root);
-		else
-		{
-			Buffer		prev_buf = sift_fsm_chain_read_buf(c->rel, v->prev_blk, BUFFER_LOCK_EXCLUSIVE);
-
-			prev_page = sift_xlog_register(x, prev_buf, 0);
-			pt = &SIFT_FSM_CHAINP(prev_page)->slabs;
-		}
-		if (pt->chain != v->owner_blk)
-		{
-			sift_fsm_xlog_abort_own(c, x);
+		if (pt == NULL)
 			return PG_UINT32_MAX;
-		}
 		pt->chain = next;
 		if (prev_page != root)
 			sift_fsm_slab_page_seal(prev_page);
@@ -435,20 +448,9 @@ exec_host_move_fn(FsmCtx *c, SiftXlog *x, Page root, SiftFsmSlabTable *t, Buffer
 		sift_fsm_xlog_abort_own(c, x);
 		return 0;
 	}
-	if (p->prev_blk == SIFT_FSM_BLKNO)
-		pt = SLABS(root);
-	else
-	{
-		Buffer		prev_buf = sift_fsm_chain_read_buf(c->rel, p->prev_blk, BUFFER_LOCK_EXCLUSIVE);
-
-		prev_page = sift_xlog_register(x, prev_buf, 0);
-		pt = &SIFT_FSM_CHAINP(prev_page)->slabs;
-	}
-	if (pt->chain != p->owner_blk)
-	{
-		sift_fsm_xlog_abort_own(c, x);
+	pt = lock_prev_chain(c, x, root, p->prev_blk, p->owner_blk, &prev_page);
+	if (pt == NULL)
 		return 0;
-	}
 	old_host = t->slab[0];
 	new_host = t->slab[at];
 	old_off = p->owner_blk - old_host.start;

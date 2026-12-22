@@ -99,7 +99,7 @@ core/f1/space/move.c	loop*2	sift_maint_relocate_test
 core/f1/space/space.c	allocate	space_chain
 core/f1/space/space.c	allocate loop*4	sift_maint_shrink
 core/f1/space/space.c	allocate*2 loop*2	space_relocate
-core/f1/space/space.c	loop	chain_from cut_lock_try sift_maint_space_rounds space_entry space_plan vacuum_verbose
+core/f1/space/space.c	loop	chain_from cut_lock_try sift_maint_space_rounds space_entry space_plan_pass vacuum_verbose
 core/f1/space/space.c	loop*2	sift_maint_buffer_above_shrink space_segments
 core/f1/store/dirmemo.c	allocate	memo_put
 core/f1/store/dirmemo.c	allocate*2 loop*3	sift_dir_shared_sbs
@@ -216,10 +216,10 @@ core/f2/fsm/lists.c	loop write	sift_fsm_push_free_run_step
 core/f2/fsm/lists.c	loop*2	sift_fsm_walk_list
 core/f2/fsm/lists.c	loop*2 write*2	sift_fsm_push_class_in
 core/f2/fsm/lists.c	write	sift_fsm_note_shrink_try sift_fsm_pop_class_try
-core/f2/fsm/quarantine.c	loop	sift_fsm_root_v2_init
+core/f2/fsm/quarantine.c	loop	sift_fsm_root_v2_init sift_fsm_tail_blocker
 core/f2/fsm/quarantine.c	read	sift_fsm_quarantine_peek
 core/f2/fsm/reclaim.c	allocate*2	slab_blocks
-core/f2/fsm/reclaim.c	loop	compact_queue list_extents pages_within
+core/f2/fsm/reclaim.c	loop	compact_queue list_extents pages_within spills_into_empty_tail_slab
 core/f2/fsm/reclaim.c	loop write*2	reclaim_step_try
 core/f2/fsm/reclaim.c	loop*2 write	sift_fsm_release_mvcc_in
 core/f2/fsm/reclaim.c	loop*3	promote_entries
@@ -242,10 +242,12 @@ core/f2/fsm/slab.c	loop*3	sift_fsm_slabs_drop
 core/f2/fsm/slab.c	write	meta_take_record
 core/f2/fsm/slab.c	write*2	adopt_slab_try claim_slab_record
 core/f2/fsm/slab_reclaim.c	allocate*2 loop*5	plan_empty_dir
-core/f2/fsm/slab_reclaim.c	loop	plan_suffix_cb sift_fsm_trim_slab_suffixes sparse_cursor_get sparse_floor_cb
-core/f2/fsm/slab_reclaim.c	loop write	exec_suffix_victim_fn
+core/f2/fsm/slab_reclaim.c	loop	plan_suffix_cb sift_fsm_trim_slab_suffixes slab_first_free sparse_cursor_get sparse_floor_cb
+core/f2/fsm/slab_reclaim.c	loop write	exec_host_move_fn exec_suffix_victim_fn
+core/f2/fsm/slab_reclaim.c	loop*2	plan_host_move_cb
 core/f2/fsm/slab_reclaim.c	loop*3	sift_fsm_recycle_slabs_batch sift_fsm_rehome_sparse_lists
-core/f2/fsm/slab_reclaim.c	write*2	exec_empty_victim_fn lock_owner_table
+core/f2/fsm/slab_reclaim.c	write	exec_empty_victim_fn lock_prev_chain
+core/f2/fsm/slab_reclaim.c	write*2	lock_owner_table
 core/f2/fsm/struct_queue.c	allocate loop	sift_fsm_reclaim_struct_batch
 core/f2/fsm/struct_queue.c	allocate loop*2 write	fence_batch
 core/f2/fsm/struct_queue.c	allocate write	sift_fsm_stage_batch

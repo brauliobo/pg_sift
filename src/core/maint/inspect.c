@@ -795,7 +795,7 @@ sift_maint_history(PG_FUNCTION_ARGS)
 	sift_api_check_desc(rsi->setDesc, history_types, MH_NCOLS, MH_NCOLS);
 	if (m == NULL)
 		return (Datum) 0;
-	rows = palloc(SIFT_MAINT_HISTORY_SLOTS * sizeof(*rows));
+	rows = palloc(SIFT_MAINT_HISTORY_SLOTS * sizeof(*rows));	/* check-memory: allow fixed-size ring buffer copy (SIFT_MAINT_HISTORY_SLOTS = 256) */
 	sift_shm_lock(&m->lock);
 	for (int i = 0; i < SIFT_MAINT_HISTORY_SLOTS; i++)
 	{

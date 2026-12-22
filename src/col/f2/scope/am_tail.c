@@ -73,6 +73,32 @@ scope_child_push(ScopeChildMove **children, int *nchildren, int *ccap, const Sif
 }
 
 static bool
+scope_tail_raise_cut(const SiftPart *part, BlockNumber hw, BlockNumber *cut)
+{
+	BlockNumber hi = sift_derived_part_hi_block(part);
+
+	if (hi > *cut)
+	{
+		if (hi >= hw)
+			return false;
+		*cut = hi;
+	}
+	return true;
+}
+
+static bool
+scope_tail_collect_child(const SiftPart *part, uint64 skip_gen_from, BlockNumber hw, BlockNumber *cut,
+						 ScopeChildMove **children, int *nchildren, int *ccap)
+{
+	if (part->is_packed || part->remote != NULL ||
+		(skip_gen_from != 0 && part->hdr.part_gen >= skip_gen_from))
+		return scope_tail_raise_cut(part, hw, cut);
+	if (sift_derived_part_touches_tail(part, *cut, NULL))
+		scope_child_push(children, nchildren, ccap, part);
+	return true;
+}
+
+static bool
 scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from)
 {
 	const BlockNumber hw = sift_col_meta_read(index).high_water;
@@ -113,43 +139,22 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 		cow_sec = sift_part_section(root, SEC_SCOPE_COW_DIR);
 		if (cow_sec == NULL)
 		{
-			if (!sift_u64set_add(&seen_child, root->hdr.part_gen))
-				continue;
-			if (root->is_packed || root->remote != NULL ||
-				(skip_gen_from != 0 && root->hdr.part_gen >= skip_gen_from))
+			if (sift_u64set_add(&seen_child, root->hdr.part_gen) &&
+				!scope_tail_collect_child(root, skip_gen_from, hw, &cut, &children, &nchildren, &ccap))
 			{
-				BlockNumber chi = sift_derived_part_hi_block(root);
-
-				if (chi > cut)
-				{
-					if (chi >= hw)
-					{
-						MemoryContextSwitchTo(old_cx);
-						MemoryContextDelete(cx);
-						return false;
-					}
-					cut = chi;
-				}
-				continue;
+				MemoryContextSwitchTo(old_cx);
+				MemoryContextDelete(cx);
+				return false;
 			}
-			if (!sift_derived_part_touches_tail(root, cut, NULL))
-				continue;
-			scope_child_push(&children, &nchildren, &ccap, root);
 			continue;
 		}
 		if (root->is_packed || root->remote != NULL)
 		{
-			BlockNumber rhi = sift_derived_part_hi_block(root);
-
-			if (rhi > cut)
+			if (!scope_tail_raise_cut(root, hw, &cut))
 			{
-				if (rhi >= hw)
-				{
-					MemoryContextSwitchTo(old_cx);
-					MemoryContextDelete(cx);
-					return false;
-				}
-				cut = rhi;
+				MemoryContextSwitchTo(old_cx);
+				MemoryContextDelete(cx);
+				return false;
 			}
 			continue;
 		}
@@ -164,26 +169,12 @@ scope_relocate_cow_tail(Relation index, const SiftDerivedLedger *previous, SiftU
 				if (!BlockNumberIsValid(sp->header_blk) || !sift_u64set_add(&seen_child, sp->part_gen))
 					continue;
 				cp = sift_part_open(index, sp->header_blk, sp->part_gen, 0);
-				if (cp->is_packed || cp->remote != NULL ||
-					(skip_gen_from != 0 && cp->hdr.part_gen >= skip_gen_from))
+				if (!scope_tail_collect_child(cp, skip_gen_from, hw, &cut, &children, &nchildren, &ccap))
 				{
-					BlockNumber chi = sift_derived_part_hi_block(cp);
-
-					if (chi > cut)
-					{
-						if (chi >= hw)
-						{
-							MemoryContextSwitchTo(old_cx);
-							MemoryContextDelete(cx);
-							return false;
-						}
-						cut = chi;
-					}
-					continue;
+					MemoryContextSwitchTo(old_cx);
+					MemoryContextDelete(cx);
+					return false;
 				}
-				if (!sift_derived_part_touches_tail(cp, cut, NULL))
-					continue;
-				scope_child_push(&children, &nchildren, &ccap, cp);
 			}
 		}
 	}

@@ -414,3 +414,4 @@ MAP_LDIM_ZONES_MAX_BYTES	maximum bytes read for an external base SEC_ZONES slice
 SIFT_DAYBLOCK_KEY_PACK_MAX_RAW	maximum raw payload bytes packed into a single multi-month key-packed dayblock (4 KiB in col/f2/cube/dayblock_int.h): larger keys fall back to per-month dayblocks without changing results
 SCOPE_MAX_BIN_BANDS	maximum CASE score-band buckets served from stored 5-bin scope histograms (6 in agg/scope/scope.h: 5 value bins plus NULL); queries with more bands fall back without changing results
 SIFT_LOOKUP_ROUTE_MAX_LEAVES	leaves of the lookup route directory: route publication folds leaves to stay under it, a layout bound and not a limit a user can reach
+SIFT_EXT_TOP2_MAX_CNT	wire-format threshold in col/f2/cube/extrema_wire.h: emit a second-extremum delta only when the primary extremum count is 1, not a user-facing limit

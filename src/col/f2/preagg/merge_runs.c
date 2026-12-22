@@ -46,6 +46,41 @@ sift_merge_sources_sliced(const SiftCompactLineageView *lin, const SiftDerivedLe
 	return false;
 }
 
+static bool
+merge_dirty_span(const SiftDerivedLedger *previous, const SiftCompactLineageView *lin,
+				 const SiftCompactLineageGran *gmap, uint32 g, uint32 ng,
+				 SiftMergeLookupPlan *lplan, uint32 *span_out)
+{
+	uint32		span = 1;
+
+	while (g + span < ng)
+	{
+		if (gmap[g + span].flags & SIFT_CLNG_GRAN_EXACT)
+		{
+			const uint32 nsi = gmap[g + span].src_idx;
+			const uint32 nsg = gmap[g + span].src_granule;
+			const SiftDerivedRecord *nr = sift_derived_granule_record(previous, lin->sources[nsi].src_gen, nsg);
+
+			if (nr != NULL)
+			{
+				if (lplan == NULL)
+					break;
+				if (nsg < nr->granule || nsg >= nr->granule + sift_derived_granule_span(nr))
+					return false;
+				SiftMergeLookupState nst = sift_merge_lookup_check_slot(lplan, nr, sift_derived_payload_slot(nr, nsg));
+
+				if (nst == SIFT_MLU_UNUSABLE)
+					return false;
+				if (nst != SIFT_MLU_DIRTY)
+					break;
+			}
+		}
+		span++;
+	}
+	*span_out = span;
+	return true;
+}
+
 int
 sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 						   const SiftCompactLineageView *lin,
@@ -106,22 +141,9 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 
 		if (r == NULL)
 		{
-			uint32		dspan = 1;
+			uint32		dspan;
 
-			while (g + dspan < ng)
-			{
-				if (!(gmap[g + dspan].flags & SIFT_CLNG_GRAN_EXACT))
-				{
-					dspan++;
-					continue;
-				}
-				const uint32 nsi = gmap[g + dspan].src_idx;
-				const uint32 nsg = gmap[g + dspan].src_granule;
-
-				if (sift_derived_granule_record(previous, lin->sources[nsi].src_gen, nsg) != NULL)
-					break;
-				dspan++;
-			}
+			merge_dirty_span(previous, lin, gmap, g, ng, NULL, &dspan);
 			if (nruns > 0 && runs[nruns - 1].dirty && !runs[nruns - 1].needs_corr)
 				runs[nruns - 1].span += dspan;
 			else
@@ -150,32 +172,8 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 				return -1;
 			if (st == SIFT_MLU_DIRTY)
 			{
-				while (g + span < ng)
-				{
-					if (!(gmap[g + span].flags & SIFT_CLNG_GRAN_EXACT))
-					{
-						span++;
-						continue;
-					}
-					const uint32 nsi = gmap[g + span].src_idx;
-					const uint32 nsg = gmap[g + span].src_granule;
-					const SiftDerivedRecord *nr = sift_derived_granule_record(previous, lin->sources[nsi].src_gen, nsg);
-					SiftMergeLookupState nst;
-
-					if (nr == NULL)
-					{
-						span++;
-						continue;
-					}
-					if (nsg < nr->granule || nsg >= nr->granule + sift_derived_granule_span(nr))
-						return -1;
-					nst = sift_merge_lookup_check_slot(lplan, nr, sift_derived_payload_slot(nr, nsg));
-					if (nst == SIFT_MLU_UNUSABLE)
-						return -1;
-					if (nst != SIFT_MLU_DIRTY)
-						break;
-					span++;
-				}
+				if (!merge_dirty_span(previous, lin, gmap, g, ng, lplan, &span))
+					return -1;
 				runs[nruns++] = (SiftMergeGranRun) {
 					.out_gran = g,
 					.span = span,

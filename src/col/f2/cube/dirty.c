@@ -601,6 +601,18 @@ sift_scope_load_l2_state(const SiftScopeMeta *old, const SiftScopeL2Root *r, uin
 	return true;
 }
 
+void
+sift_scube_set_time(SiftScopeCubeAcc *dst, int64 time_min, int64 time_max,
+					uint64 time_nn, uint64 time_min_cnt, uint64 time_max_cnt)
+{
+	dst->has_time = true;
+	dst->time_min = time_min;
+	dst->time_max = time_max;
+	dst->time_nn = time_nn;
+	dst->time_min_cnt = time_min_cnt;
+	dst->time_max_cnt = time_max_cnt;
+}
+
 static void
 apply_cube_meas_repair(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 nmeas,
 					   const SiftScopeSubLoss *loss, bool fix_time)
@@ -618,14 +630,7 @@ apply_cube_meas_repair(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint3
 		}
 	}
 	if (fix_time && src->has_time)
-	{
-		dst->has_time = true;
-		dst->time_min = src->time_min;
-		dst->time_max = src->time_max;
-		dst->time_nn = src->time_nn;
-		dst->time_min_cnt = src->time_min_cnt;
-		dst->time_max_cnt = src->time_max_cnt;
-	}
+		sift_scube_set_time(dst, src->time_min, src->time_max, src->time_nn, src->time_min_cnt, src->time_max_cnt);
 }
 
 static void

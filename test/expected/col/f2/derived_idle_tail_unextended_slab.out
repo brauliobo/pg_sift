@@ -19,7 +19,7 @@ SELECT i,
        (i % 200),
        'k_' || lpad((i % 20000)::text, 8, '0'),
        (i % 1000) + 1
-FROM generate_series(1, 72000) i;
+FROM generate_series(1, 72000) i; -- spans multiple slabs to exercise idle tail slab shrink
 VACUUM FREEZE facts;
 CREATE INDEX col_idx ON facts USING sift_col (d, k1, k2, val)
   WITH (key_order = 'd, k1', time_slice = '1 day', preagg = 'off');
