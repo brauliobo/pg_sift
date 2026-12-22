@@ -336,6 +336,33 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 	sift_derived_append(build, &record);
 }
 
+/* Extend a rebuild batch across contiguous granules that are also scheduled for repack. */
+static uint32
+repack_rebuild_stop(const SiftDerivedLedger *previous, uint64 part_gen, uint32 stop, uint32 end,
+					bool repack_sliced, const SiftDerivedRepackSet *repack_set)
+{
+	if (!repack_sliced)
+		return stop;
+	if (repack_set->all)
+		return end;
+	while (stop < end)
+	{
+		const SiftDerivedRecord *next = sift_derived_granule_record(previous, part_gen, stop);
+
+		if (next == NULL || (next->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+		{
+			stop++;
+			continue;
+		}
+		const SiftDerivedPayloadRange nr = sift_derived_payload_range(next);
+
+		if (nr.payload_id != 0 && !sift_derived_repack_contains(repack_set, nr.payload_id))
+			break;
+		stop = Min(end, sift_derived_range_end(nr));
+	}
+	return stop;
+}
+
 static void
 build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const SiftPartDesc *desc, uint32 part_id,
 		   const SiftPreaggIndexSpec *spec, SiftDerivedRecord record, uint32 first, uint32 end,
@@ -435,6 +462,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	const bool	repack_sliced = (first == 0 && end == desc->ngranules && old != NULL &&
 								 (by_granule || slice_partials) &&
 								 sift_derived_part_repack_payloads(previous, desc->part_gen, &repack_set));
+	if (repack_sliced && slice_partials)
+		repack_set.all = true;
 	for (uint32 g = first; g < end;)
 	{
 		const uint32 start = g;
@@ -514,12 +543,14 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 														   pred_want != NULL ? pred_want : want,
 														   pred_phys != NULL ? pred_phys : phys_want, gran_cx))
 								stop++;
+							if (stop == r_stop)
+								stop = repack_rebuild_stop(previous, desc->part_gen, r_stop, end, repack_sliced, &repack_set);
 						}
 						else if (!repack_rec || !repack_set.all)
-							stop = r_stop;
+							stop = repack_rebuild_stop(previous, desc->part_gen, r_stop, end, repack_sliced, &repack_set);
 					}
 					else if (!repack_rec || !repack_set.all)
-						stop = r_stop;
+						stop = repack_rebuild_stop(previous, desc->part_gen, r_stop, end, repack_sliced, &repack_set);
 				}
 			}
 		}

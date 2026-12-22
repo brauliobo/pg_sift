@@ -171,7 +171,7 @@ DO $$BEGIN
  IF EXISTS (SELECT FROM checks c JOIN checks b ON b.engine=c.engine
     AND b.stage=CASE WHEN c.stage='wide' THEN 'base_wide' ELSE 'base' END
     WHERE c.engine='sift' AND (
-      (c.stage='wide' AND (c.streamed<>3 OR c.raw>b.raw OR c.probes>b.probes OR c.rule_rows>0 OR c.touches>2*b.touches)) OR
+      (c.stage='wide' AND (c.streamed<>2 OR c.stored_arms<>1 OR c.raw>b.raw OR c.probes>b.probes OR c.rule_rows>0 OR c.touches>2*b.touches)) OR
       (c.stage IN ('extra','patched') AND c.touches>2*b.touches)))) THEN
     RAISE EXCEPTION 'Share one scan and one lookup across all three arms for sparse windows';
  END IF;

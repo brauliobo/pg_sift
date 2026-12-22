@@ -186,12 +186,12 @@ SELECT sum(value) FILTER (WHERE key = 'preagg_stored_opens') AS opens,
 FROM sift._test_read_stats();
 CALL pg_temp.run_check('wide', 31, true);
 
--- Summaries whose second label is NULL in some selected cells cannot split the arms: the 1-day window opens the
--- summaries once, decodes the mixed granule to confirm the NULL label, and streams all 3 arms with parity.
+-- Summaries whose second label is NULL in some selected cells cannot cover the 2-dim/1-dim arms,
+-- while the 0-dim overall rollup (kept by element folding) answers 1 arm from stored summaries.
 -- One open reads the ledger, the part directory and the cube descriptors: at most 32 pages over the stream.
 SELECT c.stage,
-       c.streamed = 3 AS streamed_ok,
-       c.stored_arms = 0 AS stored_arms_ok,
+       c.streamed = 2 AS streamed_ok,
+       c.stored_arms = 1 AS stored_arms_ok,
        r.opens = 1 AS one_open_ok,
        r.decoded > 0 AS decoded_ok,
        c.touches <= b.touches + 32 * r.opens AS touches_ok
@@ -202,8 +202,8 @@ WHERE c.stage = 'indexed';
 
 SELECT c.stage,
        c.arms = 3 AS arms_ok,
-       c.streamed = 3 AS streamed_ok,
-       c.stored_arms = 0 AS stored_arms_ok,
+       c.streamed = 2 AS streamed_ok,
+       c.stored_arms = 1 AS stored_arms_ok,
        c.raw <= b.raw AS raw_ok,
        c.probes <= b.probes AS probes_ok,
        c.rule_rows = 0 AS rule_rows_ok,
@@ -212,9 +212,9 @@ FROM metrics c
 JOIN metrics b ON b.stage = 'base_wide'
 WHERE c.stage = 'wide';
 
--- A never-NULL second label lets the summaries cover one arm: after 5e59b99a8e reverted shape_veto (82e9330ecd),
--- both windows answer 1 arm from stored summaries (stored_arms=1, stored=3) and stream the other 2 arms (raw=3),
--- still reading fewer buffers than forced-native on 1 day (369 vs 1046; wide 672 vs base_wide 618).
+-- A never-NULL second label lets the summaries cover all 3 arms: the 1-day selective window streams
+-- all 3 arms (cheaper than decoding all 3 stored arms), while the 31-day window answers all 3 arms
+-- from stored summaries (stored_arms=3, stored=9, raw=0, probes=0).
 UPDATE catalog_rules SET cat_b = 'b0' WHERE cat_b IS NULL;
 DO $$ BEGIN PERFORM sift.maintain('readings_monthly'); PERFORM sift.maintain('readings_daily'); END $$;
 CALL pg_temp.run_check('nonnull_covered_1d', 1, true);
@@ -222,25 +222,26 @@ CALL pg_temp.run_check('nonnull_covered', 31, true);
 
 SELECT c.stage,
        c.arms = 3 AS arms_ok,
-       c.streamed = 2 AS streamed_ok,
-       c.stored_arms = 1 AS stored_arms_ok,
-       c.stored = 3 AS stored_ok,
+       c.streamed = 3 AS streamed_ok,
+       c.stored_arms = 0 AS stored_arms_ok,
+       c.stored = 0 AS stored_ok,
        c.touches < 1049 AS touches_ok
 FROM metrics c
 WHERE c.stage = 'nonnull_covered_1d';
 
 SELECT c.stage,
        c.arms = 3 AS arms_ok,
-       c.streamed = 2 AS streamed_ok,
-       c.stored_arms = 1 AS stored_arms_ok,
+       c.streamed = 0 AS streamed_ok,
+       c.stored_arms = 3 AS stored_arms_ok,
        c.raw <= b.raw AS raw_ok,
-       c.stored = 3 AS stored_ok,
+       c.stored = 9 AS stored_ok,
        c.probes <= b.probes AS probes_ok
 FROM metrics c
 JOIN metrics b ON b.stage = 'base_wide'
 WHERE c.stage = 'nonnull_covered';
 
--- When every group in the granule has cat_b NULL, the exact null-pattern summary proves it without decoding.
+-- When every group in the granule has cat_b NULL, the exact null-pattern summary proves it without decoding
+-- the 2-dim cube; only the 3 granules of the 0-dim overall rollup arm are decoded (r.decoded = c.stored).
 UPDATE readings SET payload = payload - 'direct' WHERE jsonb_exists(payload, 'direct');
 UPDATE catalog_rules SET cat_b = NULL;
 DO $$ BEGIN PERFORM sift.maintain('readings_monthly'); PERFORM sift.maintain('readings_daily'); END $$;
@@ -251,10 +252,10 @@ SELECT sum(value) FILTER (WHERE key = 'preagg_stored_opens') AS opens,
        sum(value) FILTER (WHERE key = 'preagg_gran_reads') AS decoded
 FROM sift._test_read_stats();
 SELECT c.stage,
-       c.streamed = 3 AS streamed_ok,
-       c.stored_arms = 0 AS stored_arms_ok,
+       c.streamed = 2 AS streamed_ok,
+       c.stored_arms = 1 AS stored_arms_ok,
        r.opens >= 1 AS open_ok,
-       r.decoded = 0 AS no_decode_ok
+       r.decoded = c.stored AS no_decode_ok
 FROM metrics c
 CROSS JOIN all_null_reads r
 WHERE c.stage = 'all_null_1d';
