@@ -8,6 +8,8 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "storage/lmgr.h"
+#include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/snapmgr.h"
 #include "utils/varlena.h"
@@ -251,34 +253,120 @@ cached_scope_root(Relation index, const SiftColMetaPageData *meta, SiftDerivedLi
 	return found;
 }
 
+typedef struct ScopeAmRefMemoKey
+{
+	Oid			base_oid;
+	Oid			summary_oid;
+} ScopeAmRefMemoKey;
+
+typedef struct ScopeAmRefMemo
+{
+	ScopeAmRefMemoKey key;
+	uint64		inval;
+	CommandId	cid;
+	SiftManifestScopeRef ref;
+	SiftDerivedLinkHeader header;
+	bool		found;
+	bool		ok;
+} ScopeAmRefMemo;
+
+static HTAB *
+scope_am_ref_memo_table(MemoryContext cx, uint64 plan)
+{
+	static HTAB *entries;
+	static uint64 epoch;
+
+	return sift_col_plan_memo_htab(&entries, &epoch, cx, plan, "sift planning scope am ref",
+								   sizeof(ScopeAmRefMemoKey), sizeof(ScopeAmRefMemo));
+}
+
+bool
+sift_scope_am_ref_header(const SiftScopeStorage *storage, SiftManifestScopeRef *ref,
+						 SiftDerivedLinkHeader *header_out, bool *found_out)
+{
+	uint64		plan;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	HTAB	   *ht = NULL;
+	ScopeAmRefMemoKey key = {.base_oid = RelationGetRelid(storage->base), .summary_oid = RelationGetRelid(storage->summaries)};
+	uint64		inval = 0;
+	CommandId	cid = 0;
+
+	if (cx != NULL)
+	{
+		ScopeAmRefMemo *entry;
+
+		ht = scope_am_ref_memo_table(cx, plan);
+		inval = SharedInvalidMessageCounter;
+		cid = GetCurrentCommandId(false);
+		entry = hash_search(ht, &key, HASH_FIND, NULL);
+		if (entry != NULL && entry->inval == inval && entry->cid == cid)
+		{
+			if (entry->ok && ref != NULL)
+				*ref = entry->ref;
+			if (header_out != NULL)
+				*header_out = entry->header;
+			if (found_out != NULL)
+				*found_out = entry->found;
+			return entry->ok;
+		}
+	}
+	{
+		SiftDerivedBase base = {.rel = storage->base, .store = sift_f2_store_open(storage->base)};
+		SiftDerivedLinkHeader identity = sift_derived_identity(&base, storage->summaries);
+		SiftColMetaPageData meta;
+		SiftDerivedLinkHeader header = {0};
+		SiftDerivedRecord root;
+		SiftManifestScopeRef got = {0};
+		bool		found = false;
+		bool		ok = false;
+
+		sift_horizon_vacuum_read_begin(storage->summaries);
+		PG_TRY();
+		{
+			meta = sift_col_meta_read(storage->summaries);
+			found = cached_scope_root(storage->summaries, &meta, &header, &root);
+			if (found && header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&header, &identity))
+			{
+				got = summary_ref(&root);
+				ok = true;
+			}
+		}
+		PG_FINALLY();
+		{
+			sift_horizon_vacuum_read_end(storage->summaries);
+		}
+		PG_END_TRY();
+		if (ht != NULL)
+		{
+			ScopeAmRefMemo *entry = hash_search(ht, &key, HASH_ENTER, NULL);
+
+			*entry = (ScopeAmRefMemo) {
+				.key = key, .inval = inval, .cid = cid,
+				.ref = got, .header = header, .found = found, .ok = ok
+			};
+		}
+		if (ok && ref != NULL)
+			*ref = got;
+		if (header_out != NULL)
+			*header_out = header;
+		if (found_out != NULL)
+			*found_out = found;
+		return ok;
+	}
+}
+
 bool
 sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref)
 {
-	SiftDerivedBase base = {.rel = storage->base,.store = sift_f2_store_open(storage->base)};
-	SiftDerivedLinkHeader identity = sift_derived_identity(&base, storage->summaries);
-	SiftColMetaPageData meta;
-	SiftDerivedLinkHeader header;
-	SiftDerivedRecord root;
-	bool		ok = false;
+	SiftDerivedLinkHeader header = {0};
+	bool		ok = sift_scope_am_ref_header(storage, ref, &header, NULL);
 
-	sift_horizon_vacuum_read_begin(storage->summaries);
-	PG_TRY();
-	{
-		meta = sift_col_meta_read(storage->summaries);
-		if (cached_scope_root(storage->summaries, &meta, &header, &root) &&
-			header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&header, &identity))
-		{
-			*ref = summary_ref(&root);
-			ok = true;
-		}
-	}
-	PG_FINALLY();
-	{
-		sift_horizon_vacuum_read_end(storage->summaries);
-	}
-	PG_END_TRY();
 	if (!ok)
+	{
+		SiftDerivedBase base = {.rel = storage->base, .store = sift_f2_store_open(storage->base)};
+
 		sift_derived_note_unusable(storage->summaries, &base, &header, "sift_scope");
+	}
 	return ok;
 }
 

@@ -33,6 +33,7 @@
 #include "utils/tuplestore.h"
 
 #include "agg/agg.h"
+#include "agg/scope/route.h"
 #include "agg/cscan.h"
 #include "agg/scan_src.h"
 #include "col/f2/agg/scan.h"
@@ -86,7 +87,24 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 	if (st->rel != NULL && sift_keymap_type(st->spec->key_type))
 		st->km = sift_f2_scope_plan_keymap(st->rel, st->spec->summary_oid, st->spec->ord);
 	foreach_ptr(Plan, child, cs->custom_plans)
-		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
+	{
+		const bool	defer = foreach_current_index(child) == 0 && st->spec->fallback_final;
+		const bool	prev_defer = sift_agg_defer_route_init;
+		PlanState  *ps;
+
+		if (defer)
+			sift_agg_defer_route_init = true;
+		PG_TRY();
+		{
+			ps = ExecInitNode(child, estate, eflags);
+		}
+		PG_FINALLY();
+		{
+			sift_agg_defer_route_init = prev_defer;
+		}
+		PG_END_TRY();
+		node->custom_ps = lappend(node->custom_ps, ps);
+	}
 	{
 		SiftScopeInputLayout layout;
 

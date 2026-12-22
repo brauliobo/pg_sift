@@ -16,7 +16,7 @@ extra_pack(const ScopeSpec *s)
 	List	   *quals = NIL;
 
 	if (s->nkey_rel_groups == 0 && s->ntopk_dims == 0 && !s->month_shifted && !s->by_member && !s->map_each && !s->has_period_shift &&
-		!s->has_member_cover && !s->has_member_rel && s->nlookups == 0 && s->nbin_bands == 0)
+		!s->has_member_cover && !s->has_member_rel && !s->has_member_subset && !s->fallback_final && s->nlookups == 0 && s->nbin_bands == 0)
 		return NIL;
 	ints = list_make3_int(s->nkey_rel_groups, s->nkey_rel_key_groups, s->ntopk_dims);
 	for (int i = 0; i < s->nkey_rel_groups; i++)
@@ -27,14 +27,16 @@ extra_pack(const ScopeSpec *s)
 												(int) s->topk_dims[k].fk_att, (int) s->topk_dims[k].fk_type));
 		quals = lappend(quals, s->topk_dims[k].quals);
 	}
-	if (s->month_shifted || s->by_member || s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0 || s->nbin_bands > 0)
+	if (s->month_shifted || s->by_member || s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel ||
+		s->has_member_subset || s->fallback_final || s->nlookups > 0 || s->nbin_bands > 0)
 	{
 		ints = list_concat(ints, list_make5_int(s->month_shifted, s->shift_months, s->shift_days,
 												(int) (int32) ((uint64) s->shift_time >> 32),
 												(int) (int32) (uint32) s->shift_time));
 		ints = lappend_int(ints, (s->by_member ? 1 : 0) | (s->member_rollup ? 2 : 0));
 	}
-	if (s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0 || s->nbin_bands > 0)
+	if (s->map_each || s->has_period_shift || s->has_member_cover || s->has_member_rel ||
+		s->has_member_subset || s->fallback_final || s->nlookups > 0 || s->nbin_bands > 0)
 	{
 		const int	nslots = s->map_each ? Max(s->nmap_active, 1) : 0;
 

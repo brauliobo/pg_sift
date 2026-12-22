@@ -134,7 +134,7 @@ agg/exec.c	allocate*2 loop*2	run_fused_unnest
 agg/exec.c	allocate*3 loop*8	agg_run_fused
 agg/exec.c	callback	agg_exec agg_par_estimate agg_rescan
 agg/exec.c	callback loop	agg_end
-agg/exec.c	loop	agg_batch_next agg_fetch_end agg_fusable agg_group_next agg_next_row agg_run_rows agg_scan_rows finish_arms require_formats star_open_rank
+agg/exec.c	loop	agg_batch_next agg_bind_deferred_route agg_fetch_end agg_fusable agg_group_next agg_next_row agg_run_rows agg_scan_rows finish_arms require_formats star_open_rank
 agg/exec.c	loop*2	exec_agg_bind_params
 agg/exec/explain.c	callback	exec_agg_explain
 agg/exec/scan.c	allocate	agg_scan_source

@@ -59,6 +59,7 @@ typedef struct SiftAggState
 	bool		ran;
 	bool		explain_only;
 	bool		source_entered;
+	bool		route_deferred;
 	SiftAggFuseArm arm;			/* in the registry of the statement: arms of one index and one set of keys scan once */
 	SiftAggParNode *par;			/* a parallel node: the participants' scan of the units of the index (agg/par/node.c) */
 	int64		dict_shared0[2];	/* the backend's counts of shared dictionaries hit and missed when the node began */

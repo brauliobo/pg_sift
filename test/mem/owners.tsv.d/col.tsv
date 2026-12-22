@@ -3645,7 +3645,9 @@ col/f2/scope/spool.c	read	load_page sift_scope_spool_next
 col/f2/scope/spool.c	write	write_run
 col/f2/scope/storage.c	allocate	sift_scope_storage_ref
 col/f2/scope/storage.c	allocate loop*2	sift_f2s_expect_refs
+col/f2/scope/storage.c	allocate loop*4	derived_summary_parts_bridged
 col/f2/scope/storage.c	allocate*2	append_extents
+col/f2/scope/storage.c	callback	sift_f2s_derived_readiness
 col/f2/scope/storage.c	loop	refs_extents release_made
 col/f2/scope/storage.c	loop*2	replaced_extents scopes_match_expect
 col/f2/scope/tid_memo.c	allocate	push push_gran

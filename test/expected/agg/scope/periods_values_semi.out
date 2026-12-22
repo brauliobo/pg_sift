@@ -381,8 +381,8 @@ JOIN periods ON f.event_date <@ periods.rng
 WHERE f.deleted_at IS NULL
   AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id = 1)
 GROUP BY 1, 2;
-                                                      QUERY PLAN                                                       
------------------------------------------------------------------------------------------------------------------------
+                                                                                          QUERY PLAN                                                                                          
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (Sift Scope Summary)
    Index: facts_cluster_col
    Scope Index: facts_cluster_col (cluster_id)
@@ -390,22 +390,19 @@ GROUP BY 1, 2;
    Scope Row Matching: Once per member
    Scope Group Key: cluster_id
    Scope Source: Summary or join
-   ->  GroupAggregate
-         Group Key: "*VALUES*".column1, (date_trunc('month'::text, (f.event_date)::timestamp with time zone))
-         ->  Custom Scan (Sift Sort)
-               Sort Key: "*VALUES*".column1, date_trunc('month'::text, (f.event_date)::timestamp with time zone), f.id
-               ->  Nested Loop
-                     Join Filter: (f.event_date <@ "*VALUES*".column2)
-                     ->  Hash Semi Join
-                           Hash Cond: (f.entity_id = entity_clusters.entity_id)
-                           ->  Seq Scan on facts f
-                                 Filter: (deleted_at IS NULL)
-                           ->  Hash
-                                 ->  Seq Scan on entity_clusters
-                                       Filter: ((deleted_at IS NULL) AND (cluster_id = 1))
-                     ->  Materialize
-                           ->  Values Scan on "*VALUES*"
-(22 rows)
+   ->  Custom Scan (Sift Aggregate)
+         Index: facts_cluster_col
+         Pushed Filter: (deleted_at IS NULL)
+         Scope Route: facts_cluster_col (cluster_id)
+         Scope Row Matching: Once per member
+         Strategy: Hashed
+         Aggregates: avg(((doc ->> 'overall'::text))::double precision), count(DISTINCT id), count(*) FILTER (WHERE (((doc ->> 'overall'::text))::double precision >= '8'::double precision))
+         Lookup Joins: entity_clusters (semi)
+         JSONB Fields Read: doc['overall'] double precision
+         ->  Values Scan on "*VALUES*"
+         ->  Seq Scan on entity_clusters
+               Filter: ((deleted_at IS NULL) AND (cluster_id = 1))
+(19 rows)
 
 EXPLAIN (COSTS OFF)
 SELECT round(avg((f.doc->>'overall')::float8)::numeric, 6) AS avg_v,
@@ -420,35 +417,36 @@ WHERE f.deleted_at IS NULL
     SELECT ec.entity_id FROM assignments a JOIN entity_clusters ec ON ec.cluster_id = a.cluster_id
     WHERE a.deleted_at IS NULL AND ec.deleted_at IS NULL AND a.tenant_id = 101
   );
-                                                               QUERY PLAN                                                               
-----------------------------------------------------------------------------------------------------------------------------------------
+                                                                                          QUERY PLAN                                                                                          
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (Sift Scope Summary)
    Index: facts_cluster_col
    Scope Index: facts_cluster_col (tenant_id)
    Scope Key Count: 1
    Scope Row Matching: Once per member
    Scope Source: Summary or join
-   ->  Aggregate
-         ->  Sort
-               Sort Key: f.id
-               ->  Hash Join
-                     Hash Cond: (f.entity_id = assignments.entity_id)
-                     ->  Seq Scan on facts f
-                           Filter: ((deleted_at IS NULL) AND (event_date >= '01-01-2025'::date) AND (event_date <= '12-31-2025'::date))
-                     ->  Hash
-                           ->  Unique
-                                 ->  Sort
-                                       Sort Key: assignments.entity_id
-                                       ->  Append
-                                             ->  Seq Scan on assignments
-                                                   Filter: ((deleted_at IS NULL) AND (entity_id IS NOT NULL) AND (tenant_id = 101))
-                                             ->  Hash Join
-                                                   Hash Cond: (ec.cluster_id = a.cluster_id)
-                                                   ->  Seq Scan on entity_clusters ec
-                                                         Filter: (deleted_at IS NULL)
-                                                   ->  Hash
-                                                         ->  Seq Scan on assignments a
-                                                               Filter: ((deleted_at IS NULL) AND (tenant_id = 101))
-(27 rows)
+   ->  Custom Scan (Sift Aggregate)
+         Index: facts_cluster_col
+         Pushed Filter: (deleted_at IS NULL) AND (event_date >= '01-01-2025'::date) AND (event_date <= '12-31-2025'::date)
+         Scope Route: facts_cluster_col (tenant_id)
+         Scope Row Matching: Once per matching key and member
+         Strategy: Plain
+         Aggregates: avg(((doc ->> 'overall'::text))::double precision), count(DISTINCT id), count(*) FILTER (WHERE (((doc ->> 'overall'::text))::double precision >= '8'::double precision))
+         Lookup Joins: assignments, a, ec
+         JSONB Fields Read: doc['overall'] double precision
+         ->  Unique
+               ->  Sort
+                     Sort Key: assignments.entity_id
+                     ->  Append
+                           ->  Seq Scan on assignments
+                                 Filter: ((deleted_at IS NULL) AND (entity_id IS NOT NULL) AND (tenant_id = 101))
+                           ->  Hash Join
+                                 Hash Cond: (ec.cluster_id = a.cluster_id)
+                                 ->  Seq Scan on entity_clusters ec
+                                       Filter: (deleted_at IS NULL)
+                                 ->  Hash
+                                       ->  Seq Scan on assignments a
+                                             Filter: ((deleted_at IS NULL) AND (tenant_id = 101))
+(28 rows)
 
 DROP TABLE r2_cases, ts_facts, facts, assignments, entity_clusters;

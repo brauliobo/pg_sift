@@ -8,7 +8,9 @@
 #include "utils/hsearch.h"
 #include "utils/inval.h"
 
+#include "col/f2/derived/derived.h"
 #include "col/f2/l0/stage.h"
+#include "col/f2/scope/bridge.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
 #include "core/catalog.h"
@@ -23,6 +25,7 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/quarantine/quarantine.h"
 #include "core/tempfile.h"
 
 const SiftManifestScopeRef *
@@ -408,6 +411,145 @@ sift_f2s_readiness_memo(Relation rel, Snapshot snap)
 	status = readiness_uncached(rel, snap);
 	entry = hash_search(ht, &key, HASH_ENTER, NULL);
 	*entry = (ScopeReadinessMemo) {
+		.key = key,
+		.inval = inval,
+		.cid = cid,
+		.snap_cid = snap->curcid,
+		.status = status
+	};
+	return status;
+}
+
+typedef struct DerivedReadinessKey
+{
+	Oid			base_oid;
+	Oid			summary_oid;
+	Snapshot	snap;
+} DerivedReadinessKey;
+
+typedef struct DerivedReadinessMemo
+{
+	DerivedReadinessKey key;
+	uint64		inval;
+	CommandId	cid;
+	CommandId	snap_cid;
+	SiftScopeReadiness status;
+} DerivedReadinessMemo;
+
+static HTAB *
+derived_readiness_memo_table(MemoryContext cx, uint64 plan)
+{
+	static HTAB *entries;
+	static uint64 epoch;
+
+	return sift_col_plan_memo_htab(&entries, &epoch, cx, plan, "sift planning derived scope readiness",
+								   sizeof(DerivedReadinessKey), sizeof(DerivedReadinessMemo));
+}
+
+static bool
+derived_summary_parts_bridged(Relation base, Relation summary, const SiftPlanSnapshot *plan, const SiftManifestScopeRef *ref)
+{
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift scope bridge check");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
+	bool		ok = true;
+
+	sift_horizon_vacuum_read_begin(summary);
+	PG_TRY();
+	{
+		SiftScopeMeta m;
+
+		sift_f2_scope_open_ref(summary, ref, &m, SIFT_SMETA_OPEN_LAZY_TOPK);
+		if (m.hdr.nparts > 0)
+		{
+			SiftGenMap	live;
+			uint32		nplan = 0;
+			uint64	   *retired = palloc(m.hdr.nparts * sizeof(uint64));
+			uint32		nretired = 0;
+
+			for (int k = 0; k < plan->npartitions; k++)
+				nplan += plan->partlists[k].nparts;
+			sift_f2s_gen_map_init(&live, Max(nplan, 1U));
+			for (int k = 0; k < plan->npartitions; k++)
+				for (int j = 0; j < plan->partlists[k].nparts; j++)
+					sift_f2s_gen_map_put(&live, plan->partlists[k].parts[j].part_gen, 0);
+			for (uint32 i = 0; i < m.hdr.nparts; i++)
+			{
+				const SiftScopePartMapEntry *e = sift_scope_part_at(&m, i, &(SiftScopePartMapEntry) {0});
+				uint32		at;
+
+				if (e->part_gen != 0 && !sift_f2s_gen_map_find(&live, e->part_gen, &at))
+					retired[nretired++] = e->part_gen;
+			}
+			if (nretired > 0)
+			{
+				SiftGenMap	named, covered;
+				uint64		unnamed_rows = 0;
+
+				sift_f2s_meta_map(&m, &named);
+				sift_f2s_gen_map_init(&covered, Max(nplan, 1U));
+				ok = sift_f2s_bridge_coverage(base, retired, nretired, &live, &named, &covered, &unnamed_rows);
+			}
+		}
+		sift_scope_meta_close(&m);
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(summary);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(scratch);
+	}
+	PG_END_TRY();
+	return ok;
+}
+
+static SiftScopeReadiness
+derived_readiness_uncached(Relation base, Relation summary)
+{
+	SiftScopeStorage storage = {.base = base, .summaries = summary};
+	SiftManifestScopeRef ref = {0};
+	SiftDerivedLinkHeader header = {0};
+	const SiftPlanSnapshot *plan;
+	bool		found = false;
+
+	if (!sift_index_ready(summary) || sift_index_quarantined(summary))
+		return SIFT_SCOPE_STALE;
+	if (!sift_scope_am_ref_header(&storage, &ref, &header, &found))
+		return (found && header.derived_state == SIFT_DERIVED_STALE) ? SIFT_SCOPE_STALE : SIFT_SCOPE_READY;
+	plan = sift_plan_cache_get_plan(base);
+	if (plan == NULL || header.synced_base_manifest_version == plan->manifest_version)
+		return SIFT_SCOPE_READY;
+	return derived_summary_parts_bridged(base, summary, plan, &ref) ? SIFT_SCOPE_READY : SIFT_SCOPE_STALE;
+}
+
+SiftScopeReadiness
+sift_f2s_derived_readiness(Relation base, Relation summary, Snapshot snap)
+{
+	SiftScopeReadiness status = sift_f2s_readiness(base, snap);
+	uint64		plan;
+	MemoryContext cx;
+	HTAB	   *ht;
+	DerivedReadinessKey key = {0};
+	DerivedReadinessMemo *entry;
+	uint64		inval;
+	CommandId	cid;
+
+	if (status != SIFT_SCOPE_READY)
+		return status;
+	cx = sift_col_plan_memo(&plan);
+	if (cx == NULL)
+		return derived_readiness_uncached(base, summary);
+	ht = derived_readiness_memo_table(cx, plan);
+	key.base_oid = RelationGetRelid(base);
+	key.summary_oid = RelationGetRelid(summary);
+	key.snap = snap;
+	inval = SharedInvalidMessageCounter;
+	cid = GetCurrentCommandId(false);
+	entry = hash_search(ht, &key, HASH_FIND, NULL);
+	if (entry != NULL && entry->inval == inval && entry->cid == cid && entry->snap_cid == snap->curcid)
+		return entry->status;
+	status = derived_readiness_uncached(base, summary);
+	entry = hash_search(ht, &key, HASH_ENTER, NULL);
+	*entry = (DerivedReadinessMemo) {
 		.key = key,
 		.inval = inval,
 		.cid = cid,

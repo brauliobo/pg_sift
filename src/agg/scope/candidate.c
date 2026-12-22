@@ -137,7 +137,15 @@ sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix)
 		if (p->ops == NULL || p->ops->scope != p->scope)
 			return false;
 		base_rel = relation_open(oid, AccessShareLock);
-		status = p->scope->readiness(base_rel, GetActiveSnapshot());
+		if (p->scope->derived_readiness != NULL)
+		{
+			Relation	summary_rel = index_open(ix->indexoid, AccessShareLock);
+
+			status = p->scope->derived_readiness(base_rel, summary_rel, GetActiveSnapshot());
+			index_close(summary_rel, NoLock);
+		}
+		else
+			status = p->scope->readiness(base_rel, GetActiveSnapshot());
 		relation_close(base_rel, NoLock);
 		switch (status)
 		{

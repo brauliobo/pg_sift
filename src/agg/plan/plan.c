@@ -885,7 +885,8 @@ group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel
 	}
 	if (input_rel->reloptkind == RELOPT_JOINREL)
 	{
-		List	   *subset_scopes;
+		List	   *summary_scopes;
+		const RelOptInfo *prev_skip_out = NULL;
 
 		if (!sift_agg_rels_have_index(root, input_rel->relids))
 			return;
@@ -893,12 +894,16 @@ group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel
 		for (int i = 0; i < sift_store_ops_count(); i++)
 			if (sift_store_ops_at(i)->scope != NULL)
 				sift_store_ops_at(i)->scope->upper_paths(root, input_rel, output_rel, extra);
-		subset_scopes = sift_agg_scope_detach_subset_paths(output_rel);
-		sift_agg_lookup_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
-		sift_agg_unnest_upper_paths(root, input_rel, output_rel, extra);
-		sift_agg_join_push_paths(root, input_rel, output_rel, extra);
-		if (subset_scopes != NIL)
-			sift_agg_scope_reattach_subset_paths(root, output_rel, subset_scopes);
+		summary_scopes = sift_agg_scope_detach_summary_paths(output_rel, &prev_skip_out);
+		PG_TRY(); {
+			sift_agg_lookup_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
+			sift_agg_unnest_upper_paths(root, input_rel, output_rel, extra);
+			sift_agg_join_push_paths(root, input_rel, output_rel, extra);
+		} PG_FINALLY(); {
+			sift_agg_scope_restore_skip_preagg(prev_skip_out);
+		} PG_END_TRY();
+		if (summary_scopes != NIL)
+			sift_agg_scope_reattach_summary_paths(root, output_rel, summary_scopes, prev_skip_out);
 		return;
 	}
 	if (!sift_agg_plan_shape(root, input_rel, output_rel))

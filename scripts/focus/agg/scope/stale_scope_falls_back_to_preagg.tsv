@@ -1,0 +1,1 @@
+agg/scope/stale_scope_falls_back_to_preagg	src/agg/scope/candidate.c:sift_agg_scope_candidate src/agg/scope/path.c:sift_agg_scope_detach_summary_paths src/agg/scope/spec.c:extra_pack src/col/f2/scope/storage.c:sift_f2s_derived_readiness

@@ -468,6 +468,7 @@ TESTING_REGRESS += agg/scope/shredded_path_float4_numeric
 TESTING_REGRESS += agg/scope/shredded_path_preagg_summary
 TESTING_REGRESS += agg/scope/slab_cache_exact
 TESTING_REGRESS += agg/scope/small_key_choice
+TESTING_REGRESS += agg/scope/stale_scope_falls_back_to_preagg
 TESTING_REGRESS += agg/scope/sublink
 TESTING_REGRESS += agg/scope/sublink_f1
 TESTING_REGRESS += agg/scope/summary_and_proj_mem

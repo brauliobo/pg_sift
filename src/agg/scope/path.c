@@ -691,6 +691,14 @@ scope_sift_fallback(const RelOptInfo *out, const CustomPath *scope_cp, Cost max_
 	return memcpy(copy, best, sz);
 }
 
+static const RelOptInfo *detached_skip_preagg_out;
+
+void
+sift_agg_scope_restore_skip_preagg(const RelOptInfo *prev_skip_out)
+{
+	detached_skip_preagg_out = prev_skip_out;
+}
+
 bool
 sift_agg_scope_out_has_summary_path(const RelOptInfo *out)
 {
@@ -698,6 +706,8 @@ sift_agg_scope_out_has_summary_path(const RelOptInfo *out)
 
 	if (out == NULL)
 		return false;
+	if (out == detached_skip_preagg_out)
+		return true;
 	foreach_ptr(Path, path, out->pathlist)
 	{
 		const CustomPath *cp;
@@ -716,11 +726,24 @@ sift_agg_scope_out_has_summary_path(const RelOptInfo *out)
 	return false;
 }
 
-List *
-sift_agg_scope_detach_subset_paths(RelOptInfo *out)
+static bool
+scope_expr_has_param(Node *node, void *ctx)
 {
-	List	   *detached = NIL;
+	if (node == NULL)
+		return false;
+	if (IsA(node, Param))
+		return true;
+	return expression_tree_walker(node, scope_expr_has_param, ctx);
+}
 
+List *
+sift_agg_scope_detach_summary_paths(RelOptInfo *out, const RelOptInfo **prev_skip_out)
+{
+	const Cost	normal = out != NULL ? sift_agg_normal_cost(out, -1) : -1.0;
+	List	   *detached = NIL;
+	bool		skip_preagg = false;
+
+	*prev_skip_out = detached_skip_preagg_out;
 	foreach_ptr(Path, path, out->pathlist)
 	{
 		CustomPath *cp;
@@ -732,18 +755,24 @@ sift_agg_scope_detach_subset_paths(RelOptInfo *out)
 		if (cp->custom_private == NIL || linitial(cp->custom_private) == NIL)
 			continue;
 		sp = sift_agg_scope_spec_unpack(linitial(linitial(cp->custom_private)));
-		if (!sp->scan && sp->has_member_subset)
+		if (!sp->scan)
 		{
+			if (!sp->has_member_subset && sift_agg_scope_keys_bound(sp) &&
+				!scope_expr_has_param((Node *) lfourth(cp->custom_private), NULL) &&
+				(normal < 0 || path->total_cost < normal))
+				skip_preagg = true;
 			out->pathlist = foreach_delete_current(out->pathlist, path);
 			detached = lappend(detached, cp);
 		}
 	}
+	detached_skip_preagg_out = skip_preagg ? out : NULL;
 	return detached;
 }
 
 void
-sift_agg_scope_reattach_subset_paths(PlannerInfo *root, RelOptInfo *out, List *detached)
+sift_agg_scope_reattach_summary_paths(PlannerInfo *root, RelOptInfo *out, List *detached, const RelOptInfo *prev_skip_out)
 {
+	detached_skip_preagg_out = prev_skip_out;
 	foreach_ptr(CustomPath, cp, detached)
 	{
 		Path	   *old_fb = cp->custom_paths != NIL ? linitial(cp->custom_paths) : NULL;

@@ -652,6 +652,7 @@ scope_router_counts(const struct SiftScopeRouter *r, int64 *kept, int64 *total)
 const SiftScopeOps sift_f2_scope_ops = {
 	.readable = scope_readable,
 	.readiness = sift_f2s_readiness,
+	.derived_readiness = sift_f2s_derived_readiness,
 	.nscopes = sift_f2_nscopes,
 	.layout = scope_layout,
 	.derived_layout = derived_layout,

@@ -84,6 +84,8 @@ open_table(SiftAggScanSrc *src, Oid tableoid)
 }
 
 /* The keys of an index source, or the compiled quals of a table: past require_formats, every source has its format */
+bool		sift_agg_defer_route_init = false;
+
 static void
 begin_source(SiftAggState *st, CustomScanState *node, EState *estate, SiftAggScanSrc *src)
 {
@@ -263,7 +265,10 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 		}
 	}
 	sift_agg_marker_begin(st->spec, estate, eflags);
-	sift_agg_scope_route_begin(st->spec, &node->ss.ps, eflags);
+	if (sift_agg_defer_route_init && st->spec->route != NULL && st->spec->route->keys != NULL)
+		st->route_deferred = true;
+	else
+		sift_agg_scope_route_begin(st->spec, &node->ss.ps, eflags);
 	for (int k = 0; k < st->nsources; k++)
 	{
 		st->sources[k].spec = sift_agg_spec_of_source(st->spec, k);
@@ -758,6 +763,15 @@ agg_recheck(ScanState *ss, TupleTableSlot *slot)
 	return true;
 }
 
+static void
+agg_bind_deferred_route(SiftAggState *st, CustomScanState *node)
+{
+	st->route_deferred = false;
+	sift_agg_scope_route_begin(st->spec, &node->ss.ps, st->eflags);
+	for (int k = 0; k < st->nsources; k++)
+		st->sources[k].router = sift_agg_scope_router(st->sources[k].spec);
+}
+
 static TupleTableSlot *
 agg_exec(CustomScanState *node)
 {
@@ -765,6 +779,8 @@ agg_exec(CustomScanState *node)
 	SiftAggState *st = (SiftAggState *) node;
 	TupleTableSlot *slot;
 
+	if (st->route_deferred)
+		agg_bind_deferred_route(st, node);
 	if (st->path_avgs && !st->ran && !agg_parallel(st))
 		agg_run(st, node->ss.ps.state);
 	if (st->fallback != NULL)

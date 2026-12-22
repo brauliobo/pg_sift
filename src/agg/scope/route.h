@@ -53,6 +53,7 @@ extern bool sift_agg_scope_route_same(const SiftAggScopeRoute *a, const SiftAggS
 extern int sift_agg_route_keys(Oid type, Datum value, int64 *stack, int capacity, int64 **out);
 extern const struct SiftScopeRouter *sift_agg_scope_route_build(const struct SiftStoreOps *ops, Relation index, Oid summary_oid, int ord, ExprState *keys, ExprContext *econtext, Snapshot snap,
 															  MemoryContext cx);
+extern bool sift_agg_defer_route_init;
 extern void sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags);
 extern void sift_agg_scope_route_bind_star(SiftAggSpec *spec, struct SiftAggScanSrc *sources, int nsources,
 										   struct SiftAggStarRun *star, Snapshot snap, MemoryContext cx);
@@ -62,9 +63,10 @@ extern bool sift_agg_scope_routers_equal(const struct SiftAggScanSrc *a, const s
 extern const struct SiftScopeRouter *sift_agg_scope_router(const SiftAggSpec *spec);
 extern void sift_agg_scope_route_explain(const SiftAggScopeRoute *r, Oid indexoid, ExplainState *es);
 
-/* path.c: detach/reattach has_member_subset scope summary paths around Sift Aggregate path generation so they can embed a cheaper Sift Aggregate fallback child */
-extern List *sift_agg_scope_detach_subset_paths(RelOptInfo *out);
-extern void sift_agg_scope_reattach_subset_paths(PlannerInfo *root, RelOptInfo *out, List *detached);
+/* path.c: detach/reattach scope summary paths around Sift Aggregate path generation so they can embed a cheaper Sift Aggregate fallback child */
+extern List *sift_agg_scope_detach_summary_paths(RelOptInfo *out, const RelOptInfo **prev_skip_out);
+extern void sift_agg_scope_reattach_summary_paths(PlannerInfo *root, RelOptInfo *out, List *detached, const RelOptInfo *prev_skip_out);
+extern void sift_agg_scope_restore_skip_preagg(const RelOptInfo *prev_skip_out);
 extern bool sift_agg_scope_out_has_summary_path(const RelOptInfo *out);
 
 #endif							/* SIFT_AGG_SCOPE_ROUTE_H */

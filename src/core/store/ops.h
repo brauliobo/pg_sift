@@ -241,6 +241,7 @@ typedef struct SiftScopeOps
 {
 	bool		(*readable) (Relation rel);
 	SiftScopeReadiness (*readiness) (Relation rel, Snapshot snap);
+	SiftScopeReadiness (*derived_readiness) (Relation base, Relation summary, Snapshot snap);
 	int			(*nscopes) (Relation rel);
 	bool		(*layout) (Relation rel, int ord, SiftScopeLayout *out);
 	bool		(*derived_layout) (Relation base, Relation summary, SiftScopeLayout *out);
