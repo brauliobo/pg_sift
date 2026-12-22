@@ -125,9 +125,9 @@ static const SiftMaintOps bm25_ops = {
 };
 
 void
-sift_maint_after_seal(Relation index)
+sift_maint_after_seal(Relation index, bool allow_self_promote)
 {
-	sift_mops_after_seal(&bm25_ops, index);
+	sift_mops_after_seal(&bm25_ops, index, allow_self_promote);
 }
 
 bool

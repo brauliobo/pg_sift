@@ -232,7 +232,7 @@ sift_col_build_merge(Relation index, BlockNumber gap, uint32 gapn, int workers)
 void
 sift_col_maint_after_seal(Relation index)
 {
-	sift_mops_after_seal(&maint_col_ops, index);
+	sift_mops_after_seal(&maint_col_ops, index, true);
 	if (sift_cwbuf_arena_asked_back(index))
 		sift_mops_promote(&maint_col_ops, index, false, INT_MAX);
 }

@@ -516,6 +516,7 @@ typedef struct WbufStage
 	Oid			relid;			/* InvalidOid: the slot is free */
 	RelFileLocator locator;
 	SubTransactionId subid;
+	uint32		stmt_docs;		/* docs staged for this index in the current statement */
 	PGAlignedBlock page;		/* a page of the narrow format with the staged records */
 } WbufStage;
 
@@ -674,7 +675,7 @@ flush_stage(Relation index, WbufStage *s)
 	UnlockReleaseBuffer(buf);
 	*get_hint(index) = hint;
 	if (crossed)
-		sift_maint_after_seal(index);
+		sift_maint_after_seal(index, s->stmt_docs >= SELF_PROMOTE_MIN_DOCS);
 }
 
 /* The stage of an index that is still in use is written, and its slot is free: of an index that is gone or has another file (a REINDEX or a TRUNCATE rebuilt it from the rows) it is dropped */
@@ -733,11 +734,13 @@ stage_for(Relation index)
 		s = free_slot();
 		s->relid = RelationGetRelid(index);
 		s->locator = index->rd_locator;
+		s->stmt_docs = 0;
 		stage_clear(s);
 	}
 	else if (!RelFileLocatorEquals(s->locator, index->rd_locator))
 	{
 		s->locator = index->rd_locator;
+		s->stmt_docs = 0;
 		stage_clear(s);
 	}
 	else if (s->subid != GetCurrentSubTransactionId())
@@ -747,7 +750,7 @@ stage_for(Relation index)
 }
 
 static bool
-stage_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl, const uint16 *fdl, int nfields, bool use_pos)
+stage_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl, const uint16 *fdl, int nfields, bool use_pos, uint32 stmt_docs)
 {
 	WbufStage  *s = stage_for(index);
 	bool		store_pos = use_pos && terms_pos_inlineable(terms, nterms, nfields),
@@ -755,6 +758,7 @@ stage_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nte
 	int			tb;
 	uint32		pb;
 
+	s->stmt_docs = stmt_docs;
 	for (int attempt = 0; attempt < 2; attempt++)
 	{
 		if (fit(STAGE_BYTES - stage_bytes(s), terms, nterms, nfields, store_pos, &tb, &pb, &has_empty) == nterms)
@@ -905,6 +909,7 @@ typedef struct SiftInsertState
 	SiftUniqueProbe *prober;
 	SiftDocKeys keys;
 	uint32		layout;
+	uint32		stmt_docs;
 	bool		pos_eligible;
 } SiftInsertState;
 
@@ -973,13 +978,14 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 	sift_field_dl(terms, n, sift_analyzer_nfields(an), fdl);
 	if (keyed && checkUnique != UNIQUE_CHECK_NO)
 		unique = sift_bm25_unique_check(st->prober, values, isnull, heap_tid, checkUnique, key, st->layout);
+	st->stmt_docs++;
 	crossed = (keyed || !stageable(heap, heap_tid)) ?
 		sift_wbuf_append(index, heap_tid, terms, n, dl, fdl, sift_analyzer_nfields(an)) :
-		stage_append(index, heap_tid, terms, n, dl, fdl, sift_analyzer_nfields(an), use_pos);
+		stage_append(index, heap_tid, terms, n, dl, fdl, sift_analyzer_nfields(an), use_pos, st->stmt_docs);
 	sift_analyzer_reset(an);
 	if (keyed && checkUnique != UNIQUE_CHECK_NO)
 		sift_bm25_unique_release(index, key);
 	if (crossed)
-		sift_maint_after_seal(index);
+		sift_maint_after_seal(index, st->stmt_docs >= SELF_PROMOTE_MIN_DOCS);
 	return unique;
 }

@@ -123,8 +123,8 @@ extern const SiftMaintOps *sift_mops_of(Relation index);
 extern void sift_bm25_maint_init(void);
 
 /* Called by aminsert after an append crossed write_buffer_limit */
-extern void sift_mops_after_seal(const SiftMaintOps *ops, Relation index);
-extern void sift_maint_after_seal(Relation index);
+extern void sift_mops_after_seal(const SiftMaintOps *ops, Relation index, bool allow_self_promote);
+extern void sift_maint_after_seal(Relation index, bool allow_self_promote);
 
 /* Promote up to limit sealed write buffers; returns the number promoted */
 extern int	sift_mops_promote(const SiftMaintOps *ops, Relation index, bool wait, int limit);

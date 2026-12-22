@@ -24,8 +24,10 @@ typedef struct SiftWriteTarget SiftWriteTarget;
 
 #define ROOM_SPARE			16		/* directory entries below the limit from which inserters merge */
 #define ROOM_SEGMENTS		(SIFT_DIR_POLICY_MAX - ROOM_SPARE)
-#define SELF_PROMOTE_SEALED	4		/* sealed segments from which an inserter promotes itself */
-#define SELF_PROMOTE_BUDGET	1		/* max sealed segments promoted per foreground seal */
+#define SELF_PROMOTE_SEALED		4	/* sealed segments from which a bulk inserter promotes itself */
+#define SELF_PROMOTE_HARD_SEALED 64	/* sealed segments from which any inserter promotes itself */
+#define SELF_PROMOTE_BUDGET		1	/* max sealed segments promoted per foreground seal */
+#define SELF_PROMOTE_MIN_DOCS	32	/* min docs a statement writes before it self-promotes at SELF_PROMOTE_SEALED */
 
 typedef void (*StepFn) (Relation index, SiftWriteTarget *wt, const void *arg);
 

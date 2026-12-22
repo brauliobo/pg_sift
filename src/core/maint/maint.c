@@ -460,15 +460,18 @@ sift_mops_merge_step(const SiftMaintOps *ops, Relation index, bool wait)
 
 /*
  * Promotion is asynchronous when allowed. Back-pressure: with many sealed
- * segments waiting, the inserter promotes itself unless maintenance is busy,
- * and with the directory nearly full it merges itself, waiting for the
- * maintenance lock (inserts slow down instead of failing).
+ * segments waiting, a bulk inserter (allow_self_promote) promotes itself from
+ * SELF_PROMOTE_SEALED unless maintenance is busy, while small OLTP statements
+ * only seal and wake workers until SELF_PROMOTE_HARD_SEALED; with the directory
+ * nearly full any inserter merges itself, waiting for the maintenance lock
+ * (inserts slow down instead of failing).
  */
 void
-sift_mops_after_seal(const SiftMaintOps *ops, Relation index)
+sift_mops_after_seal(const SiftMaintOps *ops, Relation index, bool allow_self_promote)
 {
 	SiftDirSnapshot *snap;
 	int			nsealed = 0;
+	int			threshold = allow_self_promote ? SELF_PROMOTE_SEALED : SELF_PROMOTE_HARD_SEALED;
 
 	snap = sift_dir_read(index);
 	if (snap->nsegs >= room_segments(snap))
@@ -484,7 +487,7 @@ sift_mops_after_seal(const SiftMaintOps *ops, Relation index)
 	snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
 		nsealed += snap->segs[i].kind == SIFT_SEG_WBUF_SEALED;
-	if (nsealed >= SELF_PROMOTE_SEALED && !in_backoff(&snap->meta) && !sift_tbl_bulk_load_pending(index->rd_index->indrelid))
+	if (nsealed >= threshold && !in_backoff(&snap->meta) && !sift_tbl_bulk_load_pending(index->rd_index->indrelid))
 		sift_mops_promote(ops, index, false, SELF_PROMOTE_BUDGET);
 	sift_dir_free(snap);
 }

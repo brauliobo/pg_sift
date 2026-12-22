@@ -67,6 +67,26 @@ diag "after foreground seal: sealed=$post_sealed immutable=$post_imm"
 check "foreground BM25 write promotes at most 1 sealed buffer per budget" test "$post_imm" -eq 1
 check "remaining sealed buffers are left for async maintenance or subsequent steps" test "$post_sealed" -ge 3
 
+# Single-row OLTP UPDATEs crossing write_buffer_limit while >= SELF_PROMOTE_SEALED
+# sealed buffers are queued must only seal (no inline promotion before the hard cap).
+out=$(sql bfb <<'SQL'
+SET sift.async_maintenance = off;
+SELECT format(
+	'UPDATE docs SET body = ''alpha delta '' || (SELECT string_agg(''u%s_'' || k, '' '') FROM generate_series(1, 32) k) WHERE id = %s;',
+	g, g)
+FROM generate_series(1, 220) g
+\gexec
+
+SELECT count(*) FILTER (WHERE kind = 'sealed buffer') AS sealed,
+       count(*) FILTER (WHERE kind = 'immutable') AS immutable
+FROM sift.segments('docs_bm25');
+SQL
+) || bail "single-row OLTP updates failed"
+
+IFS='|' read -r oltp_sealed oltp_imm <<<"$(tail -n 1 <<<"$out")"
+diag "after single-row OLTP seals: sealed=$oltp_sealed immutable=$oltp_imm"
+check "single-row OLTP updates seal without inline promotion below hard cap" test "$oltp_imm" -eq 1 -a "$oltp_sealed" -gt "$post_sealed"
+
 # Exact search parity and sift.check() while sealed buffers remain and after draining.
 out=$(sql bfb <<'SQL'
 SET enable_seqscan = off;
