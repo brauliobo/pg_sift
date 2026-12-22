@@ -291,102 +291,122 @@ sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, 
 	int			semi_rhs = 0,
 				dim_rti;
 	Oid			dim_oid;
-	const SubLink *sl = NULL;
-	const Query *sub;
-	const OpExpr *op;
-	const Node *l,
-			   *r;
-	const Var  *dim_var;
-	AttrNumber	dim_att,
-				d_att = InvalidAttrNumber;
+	const Var  *dim_var = NULL;
+	AttrNumber	d_att = InvalidAttrNumber;
 	Query	   *matched = NULL;
 
 	if (p->route || p->spec.topk || p->spec.scan || p->outer || p->pairs == NULL || d == NULL ||
 		p->pairs->baserestrictinfo != NIL || p->pairs->cheapest_total_path == NULL)
 		return false;
 	rte = planner_rt_fetch(p->pairs->relid, p->root);
-	if (rte->rtekind != RTE_CTE || rte->self_reference || rte->ctelevelsup != 0)
+	if (rte->rtekind != RTE_CTE || rte->self_reference)
 		return false;
 	if (!scope_plain_select(d, true, false) || agg_query_reads_rls(d))
 		return false;
 	if (!flatten_tree((Node *) d->jointree, false, &rtis, &quals, &semi_rhs) || list_length(rtis) != 1)
 		return false;
 	dim_rti = linitial_int(rtis);
-	if (!scope_plain_rel_rte(d, dim_rti, InvalidOid))
+	if (!scope_plain_rel_rte(d, dim_rti, InvalidOid) || contain_volatile_functions((Node *) quals))
 		return false;
 	dim_oid = rt_fetch(dim_rti, d->rtable)->relid;
 	foreach_ptr(Node, q, quals)
 	{
 		if (IsA(q, SubLink))
-		{
-			if (sl != NULL)
-				return false;
-			sl = (const SubLink *) q;
-		}
-		else if (IsA(q, NullTest) && ((const NullTest *) q)->nulltesttype == IS_NOT_NULL && !((const NullTest *) q)->argisrow)
 			continue;
+		if (IsA(q, NullTest) && ((const NullTest *) q)->nulltesttype == IS_NOT_NULL && !((const NullTest *) q)->argisrow)
+			continue;
+		return false;
+	}
+	foreach_ptr(Node, q, quals)
+	{
+		const SubLink *sl;
+		const Query *sub;
+		const OpExpr *op;
+		const Node *l,
+				   *r;
+		const Var  *cand_var;
+		AttrNumber	cand_att,
+					cand_d_att = InvalidAttrNumber;
+		Query	   *cand_matched = NULL;
+
+		if (!IsA(q, SubLink))
+			continue;
+		sl = (const SubLink *) q;
+		if (sl->subLinkType != ANY_SUBLINK || sl->subselect == NULL || !IsA(sl->subselect, Query) ||
+			sl->testexpr == NULL || !IsA(sl->testexpr, OpExpr))
+			continue;
+		op = (const OpExpr *) sl->testexpr;
+		if (!scope_is_int_eq_op(op))
+			continue;
+		l = sift_strip_relabel(linitial(op->args));
+		r = sift_strip_relabel(lsecond(op->args));
+		if (l != NULL && IsA(l, Var) && r != NULL && IsA(r, Param) && ((const Param *) r)->paramkind == PARAM_SUBLINK)
+			cand_var = (const Var *) l;
+		else if (r != NULL && IsA(r, Var) && l != NULL && IsA(l, Param) && ((const Param *) l)->paramkind == PARAM_SUBLINK)
+			cand_var = (const Var *) r;
+		else
+			continue;
+		if (cand_var->varno != dim_rti || cand_var->varlevelsup != 0 || cand_var->varattno <= 0)
+			continue;
+		cand_att = cand_var->varattno;
+		{
+			bool		nt_ok = true;
+
+			foreach_ptr(Node, nq, quals)
+				if (IsA(nq, NullTest) && !scope_is_not_null(nq, dim_rti, cand_att))
+				{
+					nt_ok = false;
+					break;
+				}
+			if (!nt_ok)
+				continue;
+		}
+		if (!table_col_is_unique(dim_oid, cand_att))
+			continue;
+		foreach_node(TargetEntry, te, d->targetList)
+			if (!te->resjunk && scope_is_var_att((const Node *) te->expr, dim_rti, cand_att))
+			{
+				cand_d_att = te->resno;
+				break;
+			}
+		if (cand_d_att == InvalidAttrNumber)
+			continue;
+		sub = (const Query *) sl->subselect;
+		if (contain_vars_of_level((Node *) sub, 1) || sub->hasRowSecurity || agg_query_reads_rls(sub))
+			continue;
+		if (nlegs == 1)
+		{
+			List	   *sub_rtis = NIL,
+					   *sub_quals = NIL;
+			int			sub_semi = 0;
+			const TargetEntry *ste;
+
+			if (!scope_plain_select(sub, false, false) || list_length(sub->targetList) != 1)
+				continue;
+			if (!flatten_tree((Node *) sub->jointree, false, &sub_rtis, &sub_quals, &sub_semi) || list_length(sub_rtis) != 1)
+				continue;
+			ste = linitial_node(TargetEntry, sub->targetList);
+			if (!scope_plain_rel_rte(sub, linitial_int(sub_rtis), legs[0].rel) ||
+				!scope_is_var_att((const Node *) ste->expr, linitial_int(sub_rtis), legs[0].member))
+				continue;
+			cand_matched = (Query *) sub;
+		}
+		else if (nlegs == 2)
+		{
+			const char *why = NULL;
+
+			cand_matched = sift_agg_scope_match_two_paths(sub, legs, true, &why);
+			if (cand_matched == NULL)
+				continue;
+		}
 		else
 			return false;
+		dim_var = cand_var;
+		d_att = cand_d_att;
+		matched = cand_matched;
+		break;
 	}
-	if (sl == NULL || sl->subLinkType != ANY_SUBLINK || sl->subselect == NULL || !IsA(sl->subselect, Query) ||
-		sl->testexpr == NULL || !IsA(sl->testexpr, OpExpr))
-		return false;
-	op = (const OpExpr *) sl->testexpr;
-	if (!scope_is_int_eq_op(op))
-		return false;
-	l = sift_strip_relabel(linitial(op->args));
-	r = sift_strip_relabel(lsecond(op->args));
-	if (l != NULL && IsA(l, Var) && r != NULL && IsA(r, Param) && ((const Param *) r)->paramkind == PARAM_SUBLINK)
-		dim_var = (const Var *) l;
-	else if (r != NULL && IsA(r, Var) && l != NULL && IsA(l, Param) && ((const Param *) l)->paramkind == PARAM_SUBLINK)
-		dim_var = (const Var *) r;
-	else
-		return false;
-	if (dim_var->varno != dim_rti || dim_var->varlevelsup != 0 || dim_var->varattno <= 0)
-		return false;
-	dim_att = dim_var->varattno;
-	foreach_ptr(Node, q, quals)
-		if (IsA(q, NullTest) && !scope_is_not_null(q, dim_rti, dim_att))
-			return false;
-	if (!table_col_is_unique(dim_oid, dim_att))
-		return false;
-	foreach_node(TargetEntry, te, d->targetList)
-		if (!te->resjunk && scope_is_var_att((const Node *) te->expr, dim_rti, dim_att))
-		{
-			d_att = te->resno;
-			break;
-		}
-	if (d_att == InvalidAttrNumber)
-		return false;
-	sub = (const Query *) sl->subselect;
-	if (contain_vars_of_level((Node *) sub, 1) || sub->hasRowSecurity || agg_query_reads_rls(sub))
-		return false;
-	if (nlegs == 1)
-	{
-		List	   *sub_rtis = NIL,
-				   *sub_quals = NIL;
-		int			sub_semi = 0;
-		const TargetEntry *ste;
-
-		if (!scope_plain_select(sub, false, false) || list_length(sub->targetList) != 1)
-			return false;
-		if (!flatten_tree((Node *) sub->jointree, false, &sub_rtis, &sub_quals, &sub_semi) || list_length(sub_rtis) != 1)
-			return false;
-		ste = linitial_node(TargetEntry, sub->targetList);
-		if (!scope_plain_rel_rte(sub, linitial_int(sub_rtis), legs[0].rel) ||
-			!scope_is_var_att((const Node *) ste->expr, linitial_int(sub_rtis), legs[0].member))
-			return false;
-		matched = (Query *) sub;
-	}
-	else if (nlegs == 2)
-	{
-		const char *why = NULL;
-
-		matched = sift_agg_scope_match_two_paths(sub, legs, true, &why);
-		if (matched == NULL)
-			return false;
-	}
-	else
+	if (matched == NULL)
 		return false;
 	{
 		Var		   *mv = makeVar(p->pairs->relid, d_att, dim_var->vartype, dim_var->vartypmod, dim_var->varcollid, 0);
@@ -619,6 +639,28 @@ rel_has_scope_pairs_index(PlannerInfo *root, Relids rels, Index cand_varno)
 	return false;
 }
 
+static bool
+cover_semi_rel_ok(PlannerInfo *root, RelOptInfo *rel)
+{
+	const RangeTblEntry *rte = planner_rt_fetch(rel->relid, root);
+
+	if (sift_agg_scope_plain_relation(root, rel))
+		return agg_rel_security_ok(root, rel);
+	if (rte->rtekind != RTE_SUBQUERY || rte->security_barrier || rte->securityQuals != NIL ||
+		rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL || rel->joininfo != NIL ||
+		rte->subquery == NULL)
+		return false;
+	{
+		const Query *sub = rel->subroot != NULL ? rel->subroot->parse : rte->subquery;
+
+		if (sub == NULL || sub->hasRowSecurity || sub->hasTargetSRFs ||
+			agg_query_reads_rls(sub) || contain_volatile_functions((Node *) sub) ||
+			contain_vars_of_level((Node *) sub, 1))
+			return false;
+	}
+	return agg_rel_security_ok(root, rel) && !contain_volatile_functions((Node *) rel->baserestrictinfo);
+}
+
 /*
  * When two scope semi-joins (or unique-reduced semi-joins) constrain the same integer member column of the fact table and neither is referenced outside its own filter and the member
  * equality, pick one to verify at runtime (M(K) subset D) so the other can serve from its precomputed summary. Prefer folding a rel with no sift_scope pairs index, then the wider one.
@@ -658,7 +700,7 @@ cover_semi(PlannerInfo *root, Relids rels, AttrNumber *member_att_out)
 				break;
 			}
 			rel = root->simple_rel_array[v->varno];
-			if (rel == NULL || !sift_agg_scope_plain_relation(root, rel) || !agg_rel_security_ok(root, rel) ||
+			if (rel == NULL || !cover_semi_rel_ok(root, rel) ||
 				rel->cheapest_total_path == NULL || bms_is_member(v->varno, used) ||
 				!sift_agg_scope_rel_is_semi(root, v->varno) ||
 				(v->vartype != INT2OID && v->vartype != INT4OID && v->vartype != INT8OID) ||
@@ -734,6 +776,7 @@ sift_agg_scope_attach_cover_semi(ScopePlan *p)
 	if (p->folded != 0 && p->folded_member_att != InvalidAttrNumber)
 	{
 		RelOptInfo *crel = p->root->simple_rel_array[p->folded];
+		const RangeTblEntry *crte;
 		Oid			mtype;
 		int32		mtypmod;
 		Oid			mcollid;
@@ -742,7 +785,20 @@ sift_agg_scope_attach_cover_semi(ScopePlan *p)
 
 		if (p->spec.has_member_rel || crel == NULL || crel->cheapest_total_path == NULL)
 			return false;
-		get_atttypetypmodcoll(planner_rt_fetch(p->folded, p->root)->relid, p->folded_member_att, &mtype, &mtypmod, &mcollid);
+		crte = planner_rt_fetch(p->folded, p->root);
+		if (crte->rtekind == RTE_SUBQUERY)
+		{
+			const Query *sub = crel->subroot != NULL ? crel->subroot->parse : crte->subquery;
+			const TargetEntry *te = sub != NULL ? get_tle_by_resno(sub->targetList, p->folded_member_att) : NULL;
+
+			if (te == NULL)
+				return false;
+			mtype = exprType((Node *) te->expr);
+			mtypmod = exprTypmod((Node *) te->expr);
+			mcollid = exprCollation((Node *) te->expr);
+		}
+		else
+			get_atttypetypmodcoll(crte->relid, p->folded_member_att, &mtype, &mtypmod, &mcollid);
 		mv = makeVar(p->folded, p->folded_member_att, mtype, mtypmod, mcollid, 0);
 		pt = create_empty_pathtarget();
 		add_column_to_pathtarget(pt, (Expr *) mv, 0);

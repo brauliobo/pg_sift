@@ -478,9 +478,25 @@ sift_agg_scope_candidate_cost(const ScopePlan *p)
 	Path		price = {0};
 	const IndexOptInfo *src = p->summary_index != NULL ? p->summary_index : p->index;
 	const double pages = (double) (src != NULL ? src->pages : p->leaf != NULL ? p->leaf->pages : p->fact->pages);
+	double		tie = pages * 1e-6;
 
 	sift_agg_scope_read_price(p, &price);
-	return price.total_cost + pages * 1e-6;
+	if (p->spec.has_member_rel && !p->spec.has_member_subset && p->spec.key_given && !p->spec.key_array &&
+		p->key_expr != NULL && IsA(p->key_expr, Const) && !((const Const *) p->key_expr)->constisnull &&
+		p->scope->key_rows != NULL)
+	{
+		const Const *kc = (const Const *) p->key_expr;
+		int64		stack[4],
+				   *keys = NULL;
+		const int	nkeys = sift_agg_route_keys(kc->consttype, kc->constvalue, stack, lengthof(stack), &keys);
+		uint64		rows = 0;
+
+		if (nkeys == 1 && p->scope->key_rows(p->spec.relid, p->spec.summary_oid, p->spec.ord, keys, 1, &rows))
+			tie += log1p((double) rows);
+		if (keys != NULL && keys != stack)
+			pfree(keys);
+	}
+	return price.total_cost + tie;
 }
 
 /* What the node pays once, however many partitions it reads: a record for each of the rows it leaves (a cube of a key or a month, a row of a ring), the dimensions it joins and the keys it reads */
