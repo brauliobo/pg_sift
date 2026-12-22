@@ -709,6 +709,7 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 		sift_tbl_f2_vacuum(rel, &params, GetAccessStrategy(BAS_VACUUM), true);
 	}
 	after = f2_shape(rel);
+	res->shrink_blocked = (uint16) sift_fsm_shrink_block(rel, sift_col_meta_read(rel).shrink_blocked);
 	UnlockRelationOid(heapoid, ShareUpdateExclusiveLock);
 	sift_f2_maint_lock_release(rel);
 	f2_result(&before, &after, res);

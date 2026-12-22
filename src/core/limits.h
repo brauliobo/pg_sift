@@ -358,6 +358,9 @@
 	X(maint_workers, "SIFT_MAINT_MAX_WORKERS", "core/maint/sched.h", SIFT_MAINT_MAX_WORKERS, "workers", \
 	  "background maintenance workers the scheduler runs at one time", \
 	  "a larger sift.max_maint_workers runs this many", "sift.max_maint_workers", 1) \
+	X(maint_history_slots, "SIFT_MAINT_HISTORY_SLOTS", "core/maint/history.h", SIFT_MAINT_HISTORY_SLOTS, "runs", \
+	  "completed manual and background maintenance runs kept in the shared-memory audit ring (sift.maint_history)", \
+	  "the oldest run is overwritten", "-", 0) \
 	X(zstd_dict_bytes, "SIFT_ZSTD_DICT_MAX_BYTES", "col/compress.h", SIFT_ZSTD_DICT_MAX_BYTES, "bytes", \
 	  "the dictionary of the zstd compression of a part", \
 	  "a larger dictionary is not written; the part is compressed without it", "-", 1) \

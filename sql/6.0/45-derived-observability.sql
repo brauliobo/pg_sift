@@ -60,3 +60,30 @@ CREATE OR REPLACE VIEW sift.workers AS
 	LEFT JOIN LATERAL sift_internal.rel_observability(c.oid) o ON true
 	WHERE c.relkind IN ('r', 'm') AND sift._may_inspect(c.oid) AND w.segments IS NOT NULL;
 COMMENT ON VIEW sift.workers IS 'One row per sift, sift_col, sift_proj, sift_preagg and sift_scope index and per sift_table the caller can look at: segments, write buffers, whether maintenance runs, failures, next retry, last error, due reason, last ok step, quarantine state, cumulative maintenance cost, derived batch churn, last refresh trigger, next scheduled run, and preagg hit/overlay/fallback counters.';
+
+CREATE OR REPLACE FUNCTION sift.maint_history(rel regclass DEFAULT NULL)
+RETURNS TABLE (
+	relation regclass,
+	am text,
+	job text,
+	status text,
+	trigger_reason text,
+	started_at timestamptz,
+	finished_at timestamptz,
+	duration_ms int8,
+	scanned_rows int8,
+	copied_rows int8,
+	carried_rows int8,
+	bytes_written int8,
+	wal_bytes int8,
+	blocks_before int8,
+	blocks_after int8,
+	blocks_shrunk int8,
+	rebuild_reasons text,
+	shrink_skip_reason text,
+	sqlstate text
+)
+AS 'MODULE_PATHNAME', 'sift_maint_history'
+LANGUAGE C STABLE SET search_path = pg_catalog, pg_temp;
+GRANT EXECUTE ON FUNCTION sift.maint_history(regclass) TO PUBLIC;
+COMMENT ON FUNCTION sift.maint_history(regclass) IS 'Recent completed manual and background maintenance runs from shared memory (newest first), filtered to relations the caller may inspect.';

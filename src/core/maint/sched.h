@@ -27,6 +27,7 @@
 #include "postgres.h"
 
 #include "datatype/timestamp.h"
+#include "core/maint/history.h"
 #include "core/maint/refresh.h"
 #include "core/range.h"
 #include "core/ring.h"
@@ -643,6 +644,9 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 		pg_atomic_uint64 last_rss_after;
 		pg_atomic_uint64 last_budget_bytes;
 	}			rss;
+	SiftMaintHistoryEntry history[SIFT_MAINT_HISTORY_SLOTS];
+	uint64		history_seq;
+	SiftRing	history_next;
 #ifdef SIFT_TESTING
 	SiftMaintTestWatch test_watch;
 #endif
@@ -899,6 +903,11 @@ extern void sift_maint_rel_obs_note_trigger(Oid db, Oid rel, SiftDerivedTrigger 
 extern void sift_maint_rel_obs_note_preagg(Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks);
 extern void sift_maint_rel_obs_note_synced(Oid db, Oid rel, Oid index_relnum, Oid base_relnum, uint64 synced_ver);
 extern uint64 sift_maint_rel_obs_synced_ver(Oid db, Oid rel, Oid index_relnum, Oid base_relnum);
+extern void sift_maint_history_note_step(Oid db, Oid rel, SiftMaintKind kind, SiftPacerTier tier,
+										 SiftMaintStep step, SiftDerivedTrigger trigger, uint8 flags,
+										 TimestampTz started_at, int64 bytes_written, int64 wal_bytes,
+										 int64 blocks_before, int64 blocks_after, uint16 shrink_blocked,
+										 uint32 sqlstate);
 /* The reason (and the SQLSTATE of an ERROR, 0 keeps the one noted) the step of a claim ended as it did; nothing when the claim is no longer the caller's */
 extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, SiftMaintSkip why, uint32 sqlstate);
 extern void sift_maint_note_unsettled(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, uint64 horizon);

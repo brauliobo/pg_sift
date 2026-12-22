@@ -8,20 +8,26 @@
 #include "postgres.h"
 #include "core/bounds.h"
 
+#include "access/xact.h"
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "funcapi.h"
+#include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "utils/builtins.h"
 #include "utils/rel.h"
+#include "utils/syscache.h"
+#include "utils/timestamp.h"
 
 #include "core/cachebudget.h"
+#include "core/catalog.h"
 #include "core/inspect.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
 #include "core/maint/sched_pick.h"
 #include "core/memtrack.h"
+#include "core/progress_internal.h"
 #include "core/sql/sql.h"
 #include "core/sql/api.h"
 #include "table/wal.h"
@@ -33,6 +39,7 @@ PG_FUNCTION_INFO_V1(sift_maint_blocker);
 PG_FUNCTION_INFO_V1(sift_rel_observability);
 PG_FUNCTION_INFO_V1(sift_runtime_capabilities);
 PG_FUNCTION_INFO_V1(sift_maint_rss);
+PG_FUNCTION_INFO_V1(sift_maint_history);
 
 /* columns of sift_internal.maint_queue, in the order of sql/6.0/15-unified-api.sql */
 enum QueueCol
@@ -618,4 +625,248 @@ sift_maint_rss(PG_FUNCTION_ARGS)
 		v[6] = Int64GetDatum((int64) pg_atomic_read_u64(&m->rss.last_budget_bytes));
 	}
 	return sift_result_row(fcinfo, v, nulls);
+}
+
+StaticAssertDecl(sizeof(SiftMaintHistoryEntry) == 128, "maint_history entry is two cache lines");
+
+enum HistoryCol
+{
+	MH_RELATION,
+	MH_AM,
+	MH_JOB,
+	MH_STATUS,
+	MH_TRIGGER_REASON,
+	MH_STARTED_AT,
+	MH_FINISHED_AT,
+	MH_DURATION_MS,
+	MH_SCANNED_ROWS,
+	MH_COPIED_ROWS,
+	MH_CARRIED_ROWS,
+	MH_BYTES_WRITTEN,
+	MH_WAL_BYTES,
+	MH_BLOCKS_BEFORE,
+	MH_BLOCKS_AFTER,
+	MH_BLOCKS_SHRUNK,
+	MH_REBUILD_REASONS,
+	MH_SHRINK_SKIP_REASON,
+	MH_SQLSTATE,
+	MH_NCOLS
+};
+
+static const Oid history_types[MH_NCOLS] = {
+	REGCLASSOID, TEXTOID, TEXTOID, TEXTOID, TEXTOID,
+	TIMESTAMPTZOID, TIMESTAMPTZOID, INT8OID,
+	INT8OID, INT8OID, INT8OID, INT8OID, INT8OID,
+	INT8OID, INT8OID, INT8OID,
+	TEXTOID, TEXTOID, TEXTOID
+};
+
+static void
+history_fill_progress(Oid rel, SiftMaintHistoryEntry *e)
+{
+	const ProgressHistory *h = sift_progress_last();
+	int64		prog_written = 0;
+
+	sift_phase_visit(sift_resource_id(core_maint_inspect, history_fill_progress_visits, count));
+	if (h == NULL)
+		return;
+	for (int i = 0; i < h->count; i++)
+	{
+		const ProgressRow *r = &h->rows[i];
+
+		if (r->rel != rel || (e->started_at != 0 && r->started < e->started_at))
+			continue;
+		if (r->phase == SIFT_PHASE_COUNT)
+		{
+			ProgressSample s = sift_progress_sum(r);
+
+			if (strcmp(r->label, "scan") == 0)
+			{
+				e->scanned_rows += (int64) s.done;
+				e->copied_rows += (int64) r->copied;
+				e->carried_rows += (int64) r->carried;
+				e->rebuild_reasons |= r->rebuild_reasons;
+				prog_written += (int64) (r->refresh_recorded && r->unique_written_bytes > 0 ? r->unique_written_bytes : s.bytes);
+			}
+			else
+				prog_written += (int64) s.bytes;
+		}
+	}
+	if (e->bytes_written == 0 && prog_written > 0)
+		e->bytes_written = prog_written;
+}
+
+void
+sift_maint_history_note_step(Oid db, Oid rel, SiftMaintKind kind, SiftPacerTier tier,
+							 SiftMaintStep step, SiftDerivedTrigger trigger, uint8 flags,
+							 TimestampTz started_at, int64 bytes_written, int64 wal_bytes,
+							 int64 blocks_before, int64 blocks_after, uint16 shrink_blocked,
+							 uint32 sqlstate)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintHistoryEntry e = {0};
+	TimestampTz finished_at = GetCurrentTimestamp();
+	SiftApiAm	am;
+
+	if (m == NULL || !OidIsValid(db) || !OidIsValid(rel))
+		return;
+	e.db = db;
+	e.rel = rel;
+	e.started_at = started_at != 0 ? started_at : finished_at;
+	e.finished_at = finished_at;
+	e.duration_ms = e.finished_at > e.started_at ? (e.finished_at - e.started_at) / 1000 : 0;
+	e.bytes_written = Max(bytes_written, 0);
+	e.wal_bytes = Max(wal_bytes, 0);
+	e.blocks_before = Max(blocks_before, 0);
+	e.blocks_after = Max(blocks_after, 0);
+	e.blocks_shrunk = e.blocks_before > e.blocks_after ? e.blocks_before - e.blocks_after : 0;
+	e.sqlstate = sqlstate;
+	e.shrink_blocked = shrink_blocked;
+	e.kind = (uint8) kind;
+	e.tier = (uint8) tier;
+	e.step = (uint8) step;
+	e.trigger = (uint8) trigger;
+	e.flags = flags;
+	if (IsTransactionState() && sift_api_am_by_oid(sift_relid_relam(rel), &am))
+		e.am = (uint8) (am + 1);
+	history_fill_progress(rel, &e);
+	sift_shm_lock(&m->lock);
+	if (kind == SIFT_MK_DERIVED_REFRESH && (e.trigger == SIFT_DTRIG_NONE || e.bytes_written == 0))
+	{
+		const SiftMaintRelObs *obs = rel_obs_find_locked(m, db, rel, false);
+
+		if (obs != NULL)
+		{
+			if (e.trigger == SIFT_DTRIG_NONE)
+				e.trigger = obs->last_trigger;
+			if (e.bytes_written == 0)
+				e.bytes_written = (int64) obs->last_bytes_written;
+		}
+	}
+	e.seq = ++m->history_seq;
+	m->history[SIFT_RING_SLOT(m->history_next, SIFT_MAINT_HISTORY_SLOTS)] = e;
+	sift_shm_unlock(&m->lock);
+}
+
+static int
+history_cmp_desc(const void *a, const void *b)
+{
+	const SiftMaintHistoryEntry *ea = a;
+	const SiftMaintHistoryEntry *eb = b;
+
+	return ea->seq < eb->seq ? 1 : ea->seq > eb->seq ? -1 : 0;
+}
+
+static char *
+history_rebuild_reasons(uint16 mask)
+{
+	static const char *const names[] = {
+		"new_part", "dv", "unsettled_dv", "col_delta",
+		"lookup", "lineage", "dict_or_meta", "full_part"
+	};
+	StringInfoData buf;
+
+	sift_phase_visit(sift_resource_id(core_maint_inspect, history_rebuild_reasons_visits, count));
+	if (mask == 0)
+		return NULL;
+	initStringInfo(&buf);
+	for (unsigned i = 0; i < lengthof(names); i++)
+	{
+		if ((mask & (1U << i)) == 0)
+			continue;
+		if (buf.len > 0)
+			appendStringInfoChar(&buf, ',');
+		appendStringInfoString(&buf, names[i]);
+	}
+	return buf.len > 0 ? buf.data : NULL;
+}
+
+Datum
+sift_maint_history(PG_FUNCTION_ARGS)
+{
+	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
+	Oid			filter_rel = PG_ARGISNULL(0) ? InvalidOid : PG_GETARG_OID(0);
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintHistoryEntry *rows;
+	int			n = 0;
+
+	sift_phase_visit(sift_resource_id(core_maint_inspect, maint_history_visits, count));
+	InitMaterializedSRF(fcinfo, 0);
+	sift_api_check_desc(rsi->setDesc, history_types, MH_NCOLS, MH_NCOLS);
+	if (m == NULL)
+		return (Datum) 0;
+	rows = palloc(SIFT_MAINT_HISTORY_SLOTS * sizeof(*rows));
+	sift_shm_lock(&m->lock);
+	for (int i = 0; i < SIFT_MAINT_HISTORY_SLOTS; i++)
+	{
+		const SiftMaintHistoryEntry *e = &m->history[i];
+
+		if (e->seq != 0 && e->db == MyDatabaseId &&
+			(!OidIsValid(filter_rel) || e->rel == filter_rel))
+			rows[n++] = *e;
+	}
+	sift_shm_unlock(&m->lock);
+	if (n > 1)
+		qsort(rows, (size_t) n, sizeof(*rows), history_cmp_desc);
+	for (int i = 0; i < n; i++)
+	{
+		const SiftMaintHistoryEntry *e = &rows[i];
+		Datum		v[MH_NCOLS] = {0};
+		bool		nulls[MH_NCOLS] = {false};
+		const char *am_name = NULL;
+		const char *trig;
+		const char *shrink_skip;
+		char	   *rebuild;
+		SiftApiAm	am;
+
+		if (!SearchSysCacheExists1(RELOID, ObjectIdGetDatum(e->rel)) || !sift_may_inspect_rel(e->rel))
+			continue;
+		if (e->am > 0)
+			am_name = sift_api_am_name((SiftApiAm) (e->am - 1));
+		else if (sift_api_am_by_oid(sift_relid_relam(e->rel), &am))
+			am_name = sift_api_am_name(am);
+		trig = sift_derived_trigger_name((SiftDerivedTrigger) e->trigger);
+		rebuild = history_rebuild_reasons(e->rebuild_reasons);
+		shrink_skip = sift_api_shrink_blocked_by(e->shrink_blocked);
+		v[MH_RELATION] = ObjectIdGetDatum(e->rel);
+		nulls[MH_AM] = am_name == NULL;
+		if (am_name != NULL)
+			v[MH_AM] = CStringGetTextDatum(am_name);
+		v[MH_JOB] = CStringGetTextDatum((e->flags & SIFT_MHIST_MANUAL) ? "maintain" :
+										sift_maint_job_name((SiftMaintKind) e->kind, (SiftPacerTier) e->tier));
+		v[MH_STATUS] = CStringGetTextDatum(sift_maint_outcome_name((int) e->step));
+		nulls[MH_TRIGGER_REASON] = trig == NULL;
+		if (trig != NULL)
+			v[MH_TRIGGER_REASON] = CStringGetTextDatum(trig);
+		v[MH_STARTED_AT] = TimestampTzGetDatum(e->started_at);
+		v[MH_FINISHED_AT] = TimestampTzGetDatum(e->finished_at);
+		v[MH_DURATION_MS] = Int64GetDatum(e->duration_ms);
+		v[MH_SCANNED_ROWS] = Int64GetDatum(e->scanned_rows);
+		v[MH_COPIED_ROWS] = Int64GetDatum(e->copied_rows);
+		v[MH_CARRIED_ROWS] = Int64GetDatum(e->carried_rows);
+		v[MH_BYTES_WRITTEN] = Int64GetDatum(e->bytes_written);
+		v[MH_WAL_BYTES] = Int64GetDatum(e->wal_bytes);
+		if ((e->flags & SIFT_MHIST_HAS_BLOCKS) != 0)
+		{
+			v[MH_BLOCKS_BEFORE] = Int64GetDatum(e->blocks_before);
+			v[MH_BLOCKS_AFTER] = Int64GetDatum(e->blocks_after);
+			v[MH_BLOCKS_SHRUNK] = Int64GetDatum(e->blocks_shrunk);
+		}
+		else
+			nulls[MH_BLOCKS_BEFORE] = nulls[MH_BLOCKS_AFTER] = nulls[MH_BLOCKS_SHRUNK] = true;
+		nulls[MH_REBUILD_REASONS] = rebuild == NULL;
+		if (rebuild != NULL)
+			v[MH_REBUILD_REASONS] = CStringGetTextDatum(rebuild);
+		nulls[MH_SHRINK_SKIP_REASON] = shrink_skip == NULL;
+		if (shrink_skip != NULL)
+			v[MH_SHRINK_SKIP_REASON] = CStringGetTextDatum(shrink_skip);
+		nulls[MH_SQLSTATE] = e->sqlstate == 0;
+		if (e->sqlstate != 0)
+			v[MH_SQLSTATE] = CStringGetTextDatum(unpack_sql_state((int) e->sqlstate));
+		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
+		if (rebuild != NULL)
+			pfree(rebuild);
+	}
+	pfree(rows);
+	return (Datum) 0;
 }

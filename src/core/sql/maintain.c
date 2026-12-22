@@ -158,15 +158,21 @@ sift_maintain(PG_FUNCTION_ARGS)
 			SiftApiRel r = sift_api_open(relid, AccessShareLock);
 			TimestampTz start = GetCurrentTimestamp();
 			uint64		wal_before = pgWalUsage.wal_bytes;
+			uint64		wal_delta;
 
 			if (r.inspect != NULL)
 				r.inspect->maintain(&r, &res, false);
 			sift_api_close(&r, AccessShareLock);
+			wal_delta = pgWalUsage.wal_bytes >= wal_before ? pgWalUsage.wal_bytes - wal_before : 0;
 			if (!res.busy)
-				sift_maint_rel_obs_note_run(MyDatabaseId, relid,
-											pgWalUsage.wal_bytes >= wal_before ? pgWalUsage.wal_bytes - wal_before : 0,
+				sift_maint_rel_obs_note_run(MyDatabaseId, relid, wal_delta,
 											(uint64) Max(0, (GetCurrentTimestamp() - start) / 1000),
 											0, 0, SIFT_DTRIG_NONE);
+			sift_maint_history_note_step(MyDatabaseId, relid, SIFT_MK_N, SIFT_TIER_P1,
+										 res.busy && res.step == SIFT_MSTEP_DONE ? SIFT_MSTEP_BUSY : res.step,
+										 SIFT_DTRIG_MANUAL, SIFT_MHIST_MANUAL | SIFT_MHIST_HAS_BLOCKS,
+										 start, 0, (int64) wal_delta, res.blocks_before, res.blocks_after,
+										 res.shrink_blocked, 0);
 		}
 		if (fg_paced)
 			sift_f2_pace_pay();

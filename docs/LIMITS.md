@@ -203,6 +203,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | ranking units of a top-k query up to which the batched block-max ranking is used | `65,536 units` | normal plan: the query is ranked by max-score over the superblocks instead | — | `bm25/bounds.c` `RANK_BATCH_MAX_UNITS` |
 | blocks of segment pages one wave of the read-ahead of a ranked query asks for | `512 blocks` | the next wave starts after the blocks of this one | — | `core/f1/store/store.h` `SIFT_PREFETCH_MAX_BLKS` |
 | background maintenance workers the scheduler runs at one time | `256 workers` | a larger sift.max_maint_workers runs this many | `sift.max_maint_workers` | `core/maint/sched.h` `SIFT_MAINT_MAX_WORKERS` |
+| completed manual and background maintenance runs kept in the shared-memory audit ring (sift.maint_history) | `256 runs` | the oldest run is overwritten | — | `core/maint/history.h` `SIFT_MAINT_HISTORY_SLOTS` |
 | retired extents per manifest release batch | `508 extents` | stage detached queue pages before publication | — | `core/f2/fsm/fsm.h` `SIFT_FSM_PAGE_CAP` |
 | slabs of the free-space map root | `198 slabs` | further slabs go in the chain | — | `core/f2/fsm/fsm.h` `SIFT_FSM_ROOT_SLABS` |
 | slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/fsm/fsm.h` `SIFT_FSM_CHAIN_SLABS` |
@@ -234,7 +235,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `03817f94c7ba3a7c87f46fe1e74df1b0cf4052045f259bc2ac4634dc9e3604ef`.
+Schema 1, `ae5e63ec50fbe75d80c49d2eeb84520e9d31960b964cd286b6797ff76dfc23ae`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -1213,6 +1214,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.maint.inspect` | `rel_obs_find_locked.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@rel_obs_find_locked` | `core_maint/obs` |
 | `core.maint.inspect` | `maint_obs_read.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@sift_maint_obs_read` | `core_maint/obs` |
 | `core.maint.inspect` | `rel_observability.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@sift_rel_observability` | `core_maint/obs` |
+| `core.maint.inspect` | `history_fill_progress.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@history_fill_progress` | `core_maint/obs` |
+| `core.maint.inspect` | `history_rebuild_reasons.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@history_rebuild_reasons` | `core_maint/obs` |
+| `core.maint.inspect` | `maint_history.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@sift_maint_history` | `core_maint/obs` |
 | `core.maint.partition` | `drain.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/parallel.c@drain` | `core_maint/partition` |
 | `core.maint.partition` | `index_window.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/parallel.c@sift_maint_index_window` | `core_maint/partition` |
 | `core.maint.partition` | `compact_foreground.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/run.c@sift_compact_foreground` | `core_maint/partition` |

@@ -10,7 +10,10 @@
   "participants": "per backend",
   "owners": [
     "core/maint/inspect.c@sift_maint_obs_read",
-    "core/maint/inspect.c@sift_rel_observability"
+    "core/maint/inspect.c@sift_rel_observability",
+    "core/maint/inspect.c@history_fill_progress",
+    "core/maint/inspect.c@history_rebuild_reasons",
+    "core/maint/inspect.c@sift_maint_history"
   ],
   "windows": 1,
   "inputs": {
@@ -20,12 +23,18 @@
   "site": "core/maint/inspect.c@rel_obs_find_locked",
   "sites": {
     "maint_obs_read.visits": "core/maint/inspect.c@sift_maint_obs_read",
-    "rel_observability.visits": "core/maint/inspect.c@sift_rel_observability"
+    "rel_observability.visits": "core/maint/inspect.c@sift_rel_observability",
+    "history_fill_progress.visits": "core/maint/inspect.c@history_fill_progress",
+    "history_rebuild_reasons.visits": "core/maint/inspect.c@history_rebuild_reasons",
+    "maint_history.visits": "core/maint/inspect.c@sift_maint_history"
   },
   "resources": [
     ["rel_obs_find_locked.visits", "count", "observed", "sum", "visit", null, "report"],
     ["maint_obs_read.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["rel_observability.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["rel_observability.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["history_fill_progress.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["history_rebuild_reasons.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["maint_history.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "core_maint/obs",
   "fixture": "test/sql/col/f2/derived_observability.sql",

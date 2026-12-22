@@ -177,6 +177,7 @@ typedef struct MaintainResult
 	int64		blocks_before;
 	int64		blocks_after;
 	SiftMaintStep step;
+	uint16		shrink_blocked;
 } MaintainResult;
 
 typedef struct SiftInspectOps

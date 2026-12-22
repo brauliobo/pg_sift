@@ -864,6 +864,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 	Relation    heap, index;
 	SiftDerivedBase base;
 	TimestampTz start = GetCurrentTimestamp();
+	uint64		wal_before = pgWalUsage.wal_bytes;
+	BlockNumber blocks_before;
 	bool        changed;
 	List       *locks = NIL;
 	SiftMaintStep step = SIFT_MSTEP_DONE;
@@ -897,8 +899,9 @@ derived_step(Oid indexoid, MaintainResult *res)
 		table_close(heap, AccessShareLock);
 		return SIFT_MSTEP_BUSY;
 	}
+	blocks_before = RelationGetNumberOfBlocks(index);
 	if (res != NULL)
-		res->blocks_before = res->blocks_after = RelationGetNumberOfBlocks(index);
+		res->blocks_before = res->blocks_after = blocks_before;
 	sift_maint_step_watch_rel(heapoid);
 	sift_maint_step_watch_rel(indexoid);
 	base = sift_derived_bind(heap, index);
@@ -924,7 +927,17 @@ derived_step(Oid indexoid, MaintainResult *res)
 		if (changed || (step != SIFT_MSTEP_BUSY && step != SIFT_MSTEP_DEFERRED && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}
-	if (res != NULL) res->blocks_after = RelationGetNumberOfBlocks(index);
+	{
+		BlockNumber blocks_after = RelationGetNumberOfBlocks(index);
+		uint16		shrink_blocked = (uint16) sift_fsm_shrink_block(index, sift_col_meta_read(index).shrink_blocked);
+
+		if (res != NULL)
+			res->blocks_after = blocks_after;
+		sift_maint_history_note_step(MyDatabaseId, indexoid, SIFT_MK_DERIVED_REFRESH, SIFT_TIER_P2, step,
+									 !sift_maint_step_active() ? SIFT_DTRIG_MANUAL : SIFT_DTRIG_NONE, SIFT_MHIST_HAS_BLOCKS,
+									 start, 0, (int64) (pgWalUsage.wal_bytes >= wal_before ? pgWalUsage.wal_bytes - wal_before : 0),
+									 (int64) blocks_before, (int64) blocks_after, shrink_blocked, 0);
+	}
 	index_close(index, ShareUpdateExclusiveLock);
 	sift_derived_base_close(&base, heap);
 	sift_f2s_scope_tables_unlock(locks);

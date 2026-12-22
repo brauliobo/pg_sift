@@ -496,6 +496,7 @@ static uint64 step_total;
 static uint64 step_written;
 static uint64 step_objects;
 static uint64 step_wal_at;
+static TimestampTz step_started_at;
 static int step_aux_workers;
 #ifdef SIFT_TESTING
 static int step_peak_aux_workers;
@@ -690,6 +691,7 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	sift_pacer_queue_relation(claim->rel);
 	(void) sift_maint_step_begin();
 	step_claim = *claim;
+	step_started_at = start;
 	step_skip = SIFT_SKIP_NONE;
 	step_unsettled_horizon = 0;
 	step_last_yielded = false;
@@ -710,11 +712,16 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	if (r == SIFT_MSTEP_FAILED && sift_maint_skip_is_transient(step_skip))
 		r = step_skip == SIFT_SKIP_LOCK_BUSY ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 	step_progress(step_phase);
-	if (claim->kind != SIFT_MK_DERIVED_REFRESH && step_written > 0 &&
-		(r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE))
-		sift_maint_rel_obs_note_run(claim->db, claim->rel, step_written,
-									(uint64) Max(0, (GetCurrentTimestamp() - start) / 1000),
-									0, 0, SIFT_DTRIG_NONE);
+	if (claim->kind != SIFT_MK_DERIVED_REFRESH)
+	{
+		if (step_written > 0 && (r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE))
+			sift_maint_rel_obs_note_run(claim->db, claim->rel, step_written,
+										(uint64) Max(0, (GetCurrentTimestamp() - start) / 1000),
+										0, 0, SIFT_DTRIG_NONE);
+		sift_maint_history_note_step(claim->db, claim->rel, claim->kind, claim->tier, r, SIFT_DTRIG_NONE, 0, start,
+									 (int64) step_written, (int64) (pgWalUsage.wal_bytes >= step_wal_at ? pgWalUsage.wal_bytes - step_wal_at : 0),
+									 0, 0, 0, 0);
+	}
 	sift_maint_step_end();
 	stepping = false;
 	sift_maint_note_skip(table, claim, MyProcPid, skip_of(r), 0);
@@ -780,6 +787,11 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 		err = CopyErrorData();
 		recover_from_error(cx);
 		sift_f2_pace_reset();
+		if (was_stepping)
+			sift_maint_history_note_step(step_claim.db, step_claim.rel, step_claim.kind, step_claim.tier, SIFT_MSTEP_FAILED,
+										 SIFT_DTRIG_NONE, 0, step_started_at, (int64) step_written,
+										 (int64) (pgWalUsage.wal_bytes >= step_wal_at ? pgWalUsage.wal_bytes - step_wal_at : 0),
+										 0, 0, 0, (uint32) err->sqlerrcode);
 		if (sift_maint_handle_step_error(m, &sift_maint_server_host, &step_claim, MyProcPid, was_stepping, err))
 			note_step_failed(cx, err);
 		FreeErrorData(err);

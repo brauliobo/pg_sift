@@ -394,7 +394,8 @@ core/maint/db.c	loop*2	dbs_hash_remove note_backoff sift_maint_db_rescan_next si
 core/maint/drain.c	callback	drain_utility
 core/maint/drain.c	loop	drain release_all
 core/maint/inspect.c	allocate loop sql	sift_maint_queue
-core/maint/inspect.c	loop	atomic_max_u64 queue_tally rel_obs_find_locked sift_maint_obs_read
+core/maint/inspect.c	allocate loop*2 sql	sift_maint_history
+core/maint/inspect.c	loop	atomic_max_u64 history_fill_progress history_rebuild_reasons queue_tally rel_obs_find_locked sift_maint_obs_read
 core/maint/inspect.c	sql	sift_maint_blocker sift_maint_pacer sift_maint_rss sift_maint_worker_blocker_sql sift_rel_observability sift_runtime_capabilities
 core/maint/jobs.c	loop	sift_maint_kind_of_name
 core/maint/maint.c	allocate*3 loop	sift_maint_inputs

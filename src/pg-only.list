@@ -1756,6 +1756,7 @@ core/maint/db.c
 core/maint/dir_maint.h
 core/maint/drain.c
 core/maint/drain.h
+core/maint/history.h
 core/maint/inspect.c
 core/maint/int.h
 core/maint/jobs.c
