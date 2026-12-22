@@ -340,7 +340,7 @@ two_preagg_shared_sel_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sif
 	TwoSharedScan *sh = ctx->shared;
 	const TwoPartBind *pb = &ctx->pb;
 	const Oid	relid = RelationGetRelid(read_rel);
-	const uint64 mapped_nn = ctx->ext != NULL ? ctx->ext->mapped_notnull_elem_mask : 0;
+	const uint64 mapped_nn = ctx->ext != NULL ? (ctx->ext->mapped_notnull_elem_mask & ~pb->gran_nn_mask) : 0;
 	MemoryContext old;
 	TwoSharedSel *s;
 	uint32		nsel = 0;

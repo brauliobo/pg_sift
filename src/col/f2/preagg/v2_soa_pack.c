@@ -687,6 +687,7 @@ void
 sift_preagg_gran_nulls_add(SiftPreaggGranNulls *out, uint16 mask)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_null_patterns, gran_nulls_add_visits, count));
+	out->pat[1] |= mask;
 	if (mask == 0)
 	{
 		out->n |= SIFT_PAG_NULLS_HAS_ZERO;
@@ -778,7 +779,7 @@ sift_preagg_v2_assemble_packed(int ncubes, const SiftPreaggCubeDesc *cube,
 {
 	SiftPartBuf out = {0};
 	SiftPreaggSecHdr hdr = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = (uint16) ncubes,.ngranules = ng,
-	.flags = flags | SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO};
+	.flags = flags | SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO | SIFT_PAG_HAS_DIM_NULLS_ANY};
 	SiftPreaggCubeDesc cd[SIFT_PREAGG_MAX_CUBES];
 	uint64		at = sizeof(hdr) + (uint64) ncubes * (sizeof(SiftPreaggCubeDesc) + ng * sizeof(SiftPreaggGranNulls));
 

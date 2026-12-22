@@ -79,6 +79,8 @@ sift_preagg_version_has_sketches(uint16 version)
 #define SIFT_PAG_HAS_DIM_NULLS	(UINT32_C(1) << 4)
 /* High bit of SiftPreaggGranNulls.n records whether a group with dim_null_mask == 0 was seen */
 #define SIFT_PAG_HAS_DIM_NULLS_ZERO (UINT32_C(1) << 5)
+/* SiftPreaggGranNulls.pat[1] holds the bitwise OR of dim_null_mask across all non-empty cells */
+#define SIFT_PAG_HAS_DIM_NULLS_ANY	(UINT32_C(1) << 6)
 #define SIFT_PAG_NULL_PATTERNS	3
 #define SIFT_PAG_NULLS_HAS_ZERO	UINT16_C(0x8000)
 #define SIFT_PAG_NULLS_OVERFLOW	UINT16_C(0x7FFF)

@@ -78,6 +78,15 @@ sift_preagg_gran_nulls_all_have(const SiftPreaggGranNulls *gn, uint32 flags, int
 	return ((gn->pat[0] >> dim) & 1) != 0;
 }
 
+/* True when the granule has dim-null metadata and no non-empty cell has any dim in dim_mask NULL. */
+static inline bool
+sift_preagg_gran_nulls_none_have_mask(const SiftPreaggGranNulls *gn, uint32 flags, uint16 dim_mask)
+{
+	if ((flags & SIFT_PAG_HAS_DIM_NULLS_ANY) == 0 || gn->n == 0)
+		return false;
+	return (gn->pat[1] & dim_mask) == 0;
+}
+
 struct SiftPreaggReadSpec;
 struct SiftPreaggSoaGran;
 typedef struct SiftPreaggGran

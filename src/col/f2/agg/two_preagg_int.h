@@ -66,6 +66,9 @@ typedef struct TwoPartBind
 	int			cube;
 	int			key_dim;
 	int			cdim[SIFT_AGG_XELEM_COLS];
+	uint64		gran_nn_mask;	/* mapped_notnull_elem_mask verified per granule via nn_check_cube */
+	int			nn_check_cube;	/* cube in pp checked for non-null dims (-1: none) */
+	uint16		nn_check_dim_mask;
 	int			nn_meas;		/* >= 0: measure index for elem_notnull_cols, -1: none */
 	int			attr_dim[SIFT_AGG_MAX_KEYS];	/* cube dim for STWO_KEY_ATTR, -1: zone/none */
 	int			attr_zleaf[SIFT_AGG_MAX_KEYS];	/* physical leaf for zone-const STWO_KEY_ATTR */

@@ -82,7 +82,7 @@ two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPr
 										  ctx->pb.is_list, ctx->use_vq_cells))
 		return false;
 	if (ctx->ext != NULL &&
-		!sift_agg_preagg_mapped_masks_pass(ctx->pb.cdim, ctx->ext->mapped_notnull_elem_mask,
+		!sift_agg_preagg_mapped_masks_pass(ctx->pb.cdim, ctx->ext->mapped_notnull_elem_mask & ~ctx->pb.gran_nn_mask,
 										   ctx->ext->mapped_null_elem_mask, grp))
 		return false;
 	if (ctx->pb.nn_meas >= 0 &&
@@ -763,6 +763,14 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		const SiftPreaggReadSpec *star = subtract || pb->pp->wire_layout != SIFT_PAG_WIRE_SOA
 			? NULL : two_preagg_star_read_spec(ctx, o, cd, &spec, &spec_key);
 
+		if (pb->nn_check_cube >= 0)
+		{
+			SiftPreaggGranNulls gn;
+
+			if (!sift_preagg_gran_nulls_read(read_rel, pb->pp, pb->nn_check_cube, read_slot, &gn) ||
+				!sift_preagg_gran_nulls_none_have_mask(&gn, pb->pp->hdr.flags, pb->nn_check_dim_mask))
+				return (ctx->gran_data_rejected = true, false);
+		}
 		if (ctx->ext != NULL && ctx->ext->pair_disjoint_ecol >= 0)
 		{
 			const int	sub_dim = pb->cdim[ctx->ext->pair_disjoint_ecol];
