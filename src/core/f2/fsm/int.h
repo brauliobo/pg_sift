@@ -331,6 +331,9 @@ sift_fsm_meta_reserve(uint32 nslabs)
 	return nslabs <= SIFT_FSM_SMALL_SLAB_LIMIT ? SIFT_FSM_SMALL_META_RESERVE : SIFT_FSM_META_RESERVE;
 }
 
+/* Hysteresis threshold for claiming a new metadata slab: larger indexes trim to SIFT_FSM_META_RESERVE (16) and grow below SIFT_FSM_SMALL_META_RESERVE (8). */
+#define SIFT_FSM_META_GROW_RESERVE	SIFT_FSM_SMALL_META_RESERVE
+
 /* Size the next metadata slab from live slab blocks; once past the small-slab limit, keep it strictly above the reserve. */
 static inline uint32
 sift_fsm_next_slab_blocks(const SiftFsmSlabTable *t)

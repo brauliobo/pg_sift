@@ -560,6 +560,7 @@ sift_derived_part_repack_payloads(const SiftDerivedLedger *previous, uint64 part
 		uint64		live;
 	} seen[SIFT_DERIVED_MAX_PAYLOAD_LEVELS];
 	int			nseen = 0;
+	int			nrecs = 0;
 	uint64		total = 0;
 	uint64		live = 0;
 
@@ -580,6 +581,7 @@ sift_derived_part_repack_payloads(const SiftDerivedLedger *previous, uint64 part
 
 		if (pid == 0 || rec_total == 0)
 			continue;
+		nrecs++;
 		for (i = 0; i < nseen; i++)
 		{
 			if (seen[i].pid == pid)
@@ -616,12 +618,14 @@ sift_derived_part_repack_payloads(const SiftDerivedLedger *previous, uint64 part
 		return false;
 	}
 	/*
-	 * Consolidate unshadowed slices too once a repacking part has fragmented
-	 * past half the dead-pct bound or half its live granules.
+	 * Consolidate unshadowed slices too once a repacking payload has been split
+	 * into non-contiguous slices across other payloads (nrecs > nseen), or slice
+	 * count exceeds half the dead-pct bound or half the live granules.
 	 */
 	if (out != NULL &&
-		(nseen * 2 > (100 + SIFT_PREAGG_DEAD_PCT - 1) / SIFT_PREAGG_DEAD_PCT + 1 ||
-		 (uint64) nseen * 2 >= live))
+		(nrecs > nseen ||
+		 nrecs * 2 > (100 + SIFT_PREAGG_DEAD_PCT - 1) / SIFT_PREAGG_DEAD_PCT + 1 ||
+		 (uint64) nrecs * 2 >= live))
 		out->all = true;
 	return true;
 }

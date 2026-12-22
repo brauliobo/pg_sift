@@ -359,9 +359,20 @@ sift_fsm_adopt_slabs(FsmCtx *c, const SiftExtent *ext, int n)
 }
 
 static bool
+meta_below_grow_reserve(Page root)
+{
+	return FSMM(root)->meta_free_count < SIFT_FSM_META_GROW_RESERVE;
+}
+
+static bool
 meta_below_reserve(Page root)
 {
-	return FSMM(root)->meta_free_count < sift_fsm_meta_reserve(SLABS(root)->nslabs);
+	const SiftFsmMetaPageData *m = FSMM(root);
+
+	if (m->meta_free_count < SIFT_FSM_META_GROW_RESERVE)
+		return true;
+	return m->meta_free_count < sift_fsm_meta_reserve(SLABS(root)->nslabs) &&
+		(m->quarantine_extents > 0 || sift_fsm_struct_pending(root) > 0);
 }
 
 bool
@@ -400,17 +411,27 @@ reclaim_struct_for_alloc(FsmCtx *c, bool recycle)
 	c->in_reclaim = false;
 }
 
+static bool
+below_grow_reserve(FsmCtx *c)
+{
+	Buffer		rootbuf = sift_fsm_lock_root(c->rel);
+	bool		low = meta_below_grow_reserve(BufferGetPage(rootbuf));
+
+	UnlockReleaseBuffer(rootbuf);
+	return low;
+}
+
 static void
 grow_meta_reserve(FsmCtx *c)
 {
 	reclaim_before_claim(c);
-	if (sift_fsm_below_reserve(c))
+	if (below_grow_reserve(c))
 	{
 		BlockNumber pages[SIFT_LEASE_PAGES];
 		int			n = sift_lease_page_drain(&c->rel->rd_locator, pages);
 
 		sift_fsm_slab_mark(c->rel, pages, n, true);
-		if (sift_fsm_below_reserve(c))
+		if (below_grow_reserve(c))
 			sift_fsm_claim_slab(c);
 	}
 }
@@ -530,7 +551,8 @@ meta_batch_record(Relation rel, SiftXlog *x, BlockNumber *out, bool pool_lost)
 	*x = sift_xlog_start(rel);
 	root = sift_xlog_register(x, sift_fsm_lock_root(rel), 0);
 	spare = FSMM(root)->meta_free_count;
-	reserve = sift_fsm_meta_reserve(SLABS(root)->nslabs);
+	reserve = (FSMM(root)->quarantine_extents > 0 || sift_fsm_struct_pending(root) > 0) ?
+		sift_fsm_meta_reserve(SLABS(root)->nslabs) : SIFT_FSM_META_GROW_RESERVE;
 	blocked = pool_lost && FSMM(root)->pool_mask != 0 && sift_fsm_names_all_extents(rel);
 	if (spare <= reserve + 1 || blocked)
 	{

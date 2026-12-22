@@ -894,9 +894,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 	sift_maint_step_watch_rel(heapoid);
 	sift_maint_step_watch_rel(indexoid);
 	base = sift_derived_bind(heap, index);
-	if (base.rel != NULL)
-		sift_maint_step_watch_rel(RelationGetRelid(base.rel));
-	bool		have_meta_after = false;
+	if (base.rel != NULL) sift_maint_step_watch_rel(RelationGetRelid(base.rel));
+	bool		have_meta_after = false, fresh_tail = false;
 	SiftColMetaPageData meta_after = {0};
 	if (base.rel == NULL && sift_derived_base_quarantined(heap, index)) { sift_maint_skip(SIFT_SKIP_DEP_QUARANTINED); step = SIFT_MSTEP_DEFERRED; }
 	else if (!sift_index_quarantined(index))
@@ -904,14 +903,14 @@ derived_step(Oid indexoid, MaintainResult *res)
 		const bool began = sift_progress_begin(index, SIFT_JOB_ROLLUP);
 		const bool is_preagg = sift_derived_ops(index)->kind == SIFT_AM_PREAGG;
 		const SiftDerivedPreReclaim pre = res != NULL ? sift_derived_reclaim_pre(index, blocks_before, is_preagg) : (SiftDerivedPreReclaim) {0};
-		const uint64 pass_gen_floor = res != NULL ? sift_manifest_new_gen(index, 1) : 0;
+		const uint64 pass_gen_floor = (res != NULL && (pre.quarantined_bloat || !is_preagg)) ? sift_manifest_new_gen(index, 1) : 0;
 
 		sift_progress_build_phase("prepare", 0);
 		changed = sift_derived_refresh(heap, index, &base, true, NULL, &step);
 		sift_progress_end_more(began, step == SIFT_MSTEP_MORE);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
 		const bool carry_tail = res != NULL && is_preagg && changed && last_refresh_payload_unchanged && step == SIFT_MSTEP_DONE && pre.clean && !pre.bloated && !pre.quarantined_bloat && RelationGetNumberOfBlocks(index) <= blocks_before;
-		const bool fresh_tail = carry_tail || (res != NULL && changed && step == SIFT_MSTEP_DONE && pre.clean && !pre.bloated && sift_derived_fresh_tail(index, blocks_before, &meta_after));
+		fresh_tail = carry_tail || (res != NULL && changed && step == SIFT_MSTEP_DONE && pre.clean && !pre.bloated && sift_derived_fresh_tail(index, blocks_before, &meta_after));
 
 		have_meta_after = fresh_tail && !carry_tail;
 		if (have_meta_after) sift_fsm_meta_pool_drain(index);
@@ -937,10 +936,9 @@ derived_step(Oid indexoid, MaintainResult *res)
 	}
 	{
 		BlockNumber blocks_after = RelationGetNumberOfBlocks(index);
-		uint16		shrink_blocked = (uint16) sift_fsm_shrink_block(index, (have_meta_after ? meta_after : sift_col_meta_read(index)).shrink_blocked);
-
-		if (res != NULL)
-			res->blocks_after = blocks_after;
+		const SiftColMetaPageData m_after = have_meta_after ? meta_after : sift_col_meta_read(index);
+		uint16		shrink_blocked = fresh_tail && m_after.shrink_blocked == 0 ? 0 : (uint16) sift_fsm_shrink_block(index, m_after.shrink_blocked);
+		if (res != NULL) res->blocks_after = blocks_after;
 		sift_maint_history_note_step(MyDatabaseId, indexoid, SIFT_MK_DERIVED_REFRESH, SIFT_TIER_P2, step,
 									 !sift_maint_step_active() ? SIFT_DTRIG_MANUAL : SIFT_DTRIG_NONE, SIFT_MHIST_HAS_BLOCKS,
 									 start, 0, (int64) (pgWalUsage.wal_bytes >= wal_before ? pgWalUsage.wal_bytes - wal_before : 0),

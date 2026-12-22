@@ -359,7 +359,8 @@ lowest_class(FsmCtx *c, int cls)
 		found.struct_pending = sift_fsm_struct_pending(root) > 0;
 		found.reusable = sift_fsm_root_reusable(m);
 		found.may_recycle = sift_fsm_root_may_recycle(m, t);
-		found.below_reserve = m->meta_free_count < sift_fsm_meta_reserve(t->nslabs);
+		found.below_reserve = m->meta_free_count < SIFT_FSM_META_GROW_RESERVE ||
+			(m->meta_free_count < sift_fsm_meta_reserve(t->nslabs) && (found.queued || found.struct_pending));
 		for (int k = cls; k < SIFT_FSM_NCLASSES; k++)
 		{
 			BlockNumber start;
