@@ -562,6 +562,14 @@ sift_agg_fuse_plan_paths(SiftAggSpec *spec)
 	if (ok && (f8_paths != NULL || exact_paths != NULL))
 	{
 		host = relation_open(relid, AccessShareLock);
+		if (ops->jsonb != NULL && ops->jsonb->paths_plan_cheap != NULL &&
+			!ops->jsonb->paths_plan_cheap(host, spec->is_table))
+		{
+			relation_close(host, AccessShareLock);
+			bms_free(f8_paths);
+			bms_free(exact_paths);
+			return;
+		}
 		check_source_path_bounds(spec, ops, host, spec->is_table, f8_paths, exact_paths, col_f8,
 								 &ok, &f8_bounded, &exact_ok, &unnest_raise, &other_raise);
 		relation_close(host, AccessShareLock);

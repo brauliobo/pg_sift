@@ -428,6 +428,7 @@ typedef struct SiftJsonbOps
 								 * no numeric read as datums) */
 	bool		array_length;	/* the scan reads jsonb_array_length of a list the paths option declares as a member whose leaf is the group of the list (SiftAggCol.jmember), and raises PostgreSQL's error for a value that is no array */
 	bool		unnest_keys;	/* its unnest reads whether a document has a key (SIFT_AGG_JPRES_VATT) beside the elements, from the chunks of the leaf of the key */
+	bool		(*paths_plan_cheap) (Relation rel, bool is_table);
 	bool		(*paths_exact) (Relation rel, bool is_table, const Bitmapset *paths);
 	bool		(*recordset_exact) (Relation rel, bool is_table, int group_leaf, const Bitmapset *paths);
 	bool		(*float8_paths_bounded) (Relation rel, bool is_table, const Bitmapset *paths, double limit);

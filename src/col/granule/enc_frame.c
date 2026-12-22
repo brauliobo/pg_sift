@@ -4,12 +4,15 @@
  */
 #include "postgres.h"
 
+#include "col/cfilt_stats.h"
 #include "col/codec/codec.h"
 #include "col/compress.h"
+#include "col/granule/filter.h"
 #include "col/granule/granule.h"
 #include "col/granule/int.h"
 #include "core/par/sbuf.h"
 #include "core/damage.h"
+#include "core/popcount.h"
 
 #define FRAME_HDR_BYTES		8
 
@@ -324,4 +327,64 @@ sift_frames_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out)
 			i++;
 		} while (i < m && idx[i] / SIFT_FRAME_ROWS == frame);
 	}
+}
+
+bool
+sift_frames_int_filter(const SiftChunk *c, const uint64 *live, uint64 *dense, SiftFrameCcFn fn, void *arg)
+{
+	uint32		nn = c->nnonnull;
+	uint32		nframes = (nn + SIFT_FRAME_ROWS - 1) / SIFT_FRAME_ROWS;
+	uint64		fdense[SIFT_GRANULE_ROWS / 64];
+	bool		ok = true;
+
+	StaticAssertStmt(SIFT_FRAME_ROWS % 64 == 0, "a frame of ints must fill whole words of the dense mask");
+	memset(dense, 0, (nn + 63) / 64 * sizeof(uint64));
+	SIFT_CFSTAT_FRAMED_BEGIN();
+	for (uint32 f = 0; f < nframes; f++)
+	{
+		uint32		base = f * SIFT_FRAME_ROWS;
+		uint32		w0 = base >> 6;
+		uint32		len;
+		int			cnt;
+		uint32		fw,
+					flive_nn;
+		const char *p;
+		SiftCc	   *cc;
+		int			fres;
+
+		p = frame_at(c, f, &len, &cnt);
+		fw = ((uint32) cnt + 63) / 64;
+		if (live != NULL)
+		{
+			flive_nn = 0;
+			for (uint32 w = 0; w < fw; w++)
+				flive_nn += sift_pc64(live[w0 + w]);
+			if (flive_nn == 0)
+			{
+				SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
+				continue;
+			}
+		}
+		else
+			flive_nn = (uint32) cnt;
+		cc = sift_cc_blob_open(p, len, (uint32) cnt, NULL);
+		fres = fn(cc, (uint32) cnt, live != NULL ? live + w0 : NULL, flive_nn, fdense, arg);
+		sift_cc_close(cc);
+		if (fres == SIFT_CFILT_UNSUPPORTED)
+		{
+			ok = false;
+			break;
+		}
+		if (fres == SIFT_CFILT_ALL_TRUE)
+		{
+			for (uint32 w = 0; w < fw; w++)
+				dense[w0 + w] = live != NULL ? live[w0 + w] : ~UINT64CONST(0);
+			if ((uint32) cnt & 63)
+				dense[w0 + fw - 1] &= (UINT64CONST(1) << ((uint32) cnt & 63)) - 1;
+		}
+		else if (fres == SIFT_CFILT_BITS)
+			memcpy(dense + w0, fdense, fw * sizeof(uint64));
+	}
+	SIFT_CFSTAT_FRAMED_END();
+	return ok;
 }

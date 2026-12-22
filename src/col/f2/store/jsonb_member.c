@@ -709,6 +709,27 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 }
 
 bool
+sift_f2_jsonb_paths_plan_cheap(Relation rel, bool is_table)
+{
+	const SiftPlanSnapshot *plan;
+
+	if (sift_stage_has_pending(rel))
+		return false;
+	plan = sift_plan_cache_get_plan(rel);
+	if (plan->tails != NULL)
+	{
+		for (int p = 0; p < plan->npartitions; p++)
+			if (BlockNumberIsValid(plan->tails[p].l0_head))
+				return false;
+		return true;
+	}
+	for (int p = 0; p < plan->npartitions; p++)
+		if (BlockNumberIsValid(sift_partentry_disk_tail_blk(&plan->partitions[p])))
+			return false;
+	return true;
+}
+
+bool
 sift_f2_jsonb_paths_exact(Relation rel, bool is_table, const Bitmapset *paths)
 {
 	return sealed_paths(rel, is_table, paths, NULL, -1);

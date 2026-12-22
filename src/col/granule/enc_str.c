@@ -287,12 +287,14 @@ put_fsst(StringInfo s, const SiftColIn *col, int n, int nn, const SiftChunkOpts 
 	return pays;
 }
 
-/* Whether the symbol table's strings are kept over the codec's list of them: the deepest cold level keeps them when no larger, the others when no more than a third larger */
+/* Whether the symbol table's strings are kept over the codec's list of them: the deepest cold level keeps them when no larger (or within 5% of a framed block, since FSST already supports 256-row sparse checkpoints and compressed filtering), the others when no more than a third larger */
 static bool
-fsst_beats_block(Size fsst, Size block, SiftCompressTier tier)
+fsst_beats_block(Size fsst, Size block, SiftCompressTier tier, bool block_framed)
 {
 	/* STOR[STOR-CODEC-04]: L2 takes FSST only when it is no larger than the zstd block (1.00x, was 1.05x; B/str) */
-	return tier == SIFT_TIER_COLD_L2 ? fsst <= block : block * 4 > fsst * 3;
+	if (tier == SIFT_TIER_COLD_L2)
+		return block_framed ? (uint64) fsst * 100 <= (uint64) block * 105 : fsst <= block;
+	return block * 4 > fsst * 3;
 }
 
 /* The strings of a cold column that no dictionary holds: the symbol table, or the codec's list when that is smaller by more than the margin of fsst_beats_block or the table does not pay (or the owner keeps compression off) */
@@ -307,7 +309,7 @@ put_cold_strs(StringInfo s, const SiftColIn *col, int n, int nn, const SiftChunk
 	sift_sb_init(&block);
 	sift_sb_init(&fsst);
 	mods = put_block(&block, col->s, col->slen, col->isnull, n, nn, opt);
-	use_fsst = opt->alg >= 0 && put_fsst(&fsst, col, n, nn, opt) && fsst_beats_block(fsst.len, block.len, opt->tier);
+	use_fsst = opt->alg >= 0 && put_fsst(&fsst, col, n, nn, opt) && fsst_beats_block(fsst.len, block.len, opt->tier, (mods & SIFT_ENC_FRAMED) != 0);
 	sift_sb_append(s, use_fsst ? fsst.data : block.data, use_fsst ? fsst.len : block.len);
 	sift_free(block.data);
 	sift_free(fsst.data);
@@ -533,7 +535,7 @@ sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 		if (put_part_fsst(&part, col, n, nn, opt))
 		{
 			mods = put_block(&block, col->s, col->slen, col->isnull, n, nn, opt);
-			if (fsst_beats_block(part.len, block.len, opt->tier))
+			if (fsst_beats_block(part.len, block.len, opt->tier, (mods & SIFT_ENC_FRAMED) != 0))
 			{
 				sift_sb_append(s, part.data, part.len);
 				ref->enc |= SIFT_CENC_STR_FSST | SIFT_ENC_PART_DICT;

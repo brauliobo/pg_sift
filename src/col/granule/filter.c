@@ -400,6 +400,10 @@ float_dense(const SiftChunk *c, const SiftCTest *test, const uint64 *live, uint3
 	return dense_result_live(dense, live, nn, live_nn);
 }
 
+static int
+framed_cc_cb(const SiftCc *cc, uint32 cnt, const uint64 *live, uint32 live_nn, uint64 *fdense, void *arg)
+{ return (int) cascade_test(cc, (const SiftCTest *) arg, cnt, live, live_nn, fdense); }
+
 static SiftCfiltResult
 numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *live, uint32 live_nn, uint64 *dense)
 {
@@ -433,8 +437,11 @@ numeric_dense(const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *live, u
 		case SIFT_CENC_INT_FOR:
 		case SIFT_CENC_INT_DELTA:
 		case SIFT_CENC_RLE:
-			if (cp->def->store != SIFT_COLS_INT || sift_chunk_framed(c))
+			if (cp->def->store != SIFT_COLS_INT)
 				return SIFT_CFILT_UNSUPPORTED;
+			if (sift_chunk_framed(c))
+				return sift_frames_int_filter(c, live, dense, framed_cc_cb, (void *) &cp->ct) ?
+					dense_result_live(dense, live, nn, live_nn) : SIFT_CFILT_UNSUPPORTED;
 			cc = sift_cc_blob_open(c->body, c->body_len, nn, NULL);
 			break;
 		case SIFT_CENC_NUM64:

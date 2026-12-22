@@ -19,13 +19,39 @@
 #ifdef SIFT_TESTING
 static uint64 cfilt_local_stats[SIFT_CFSTAT_COUNT];
 static SiftCfiltStatHook cfilt_stat_hook;
+static _Thread_local int cfilt_framed_depth;
+static _Thread_local bool cfilt_framed_packed;
 
 void sift_cfilt_stat_set_hook(SiftCfiltStatHook hook) { __atomic_store_n(&cfilt_stat_hook, hook, __ATOMIC_RELEASE); }
 
 void
+sift_cfilt_stat_framed_begin(void)
+{
+	if (cfilt_framed_depth++ == 0)
+		cfilt_framed_packed = false;
+}
+
+void
+sift_cfilt_stat_framed_end(void)
+{
+	if (--cfilt_framed_depth == 0 && cfilt_framed_packed)
+	{
+		cfilt_framed_packed = false;
+		sift_cfilt_stat_add(SIFT_CFSTAT_PACKED_PASSES, 1);
+	}
+}
+
+void
 sift_cfilt_stat_add(SiftCfiltStatId id, uint64 delta)
 {
-	SiftCfiltStatHook hook = (delta != 0 && (uint32) id < SIFT_CFSTAT_COUNT) ? __atomic_load_n(&cfilt_stat_hook, __ATOMIC_ACQUIRE) : NULL;
+	SiftCfiltStatHook hook;
+
+	if (id == SIFT_CFSTAT_PACKED_PASSES && delta != 0 && cfilt_framed_depth > 0)
+	{
+		cfilt_framed_packed = true;
+		return;
+	}
+	hook = (delta != 0 && (uint32) id < SIFT_CFSTAT_COUNT) ? __atomic_load_n(&cfilt_stat_hook, __ATOMIC_ACQUIRE) : NULL;
 
 	if (hook != NULL)
 		hook(id, delta);

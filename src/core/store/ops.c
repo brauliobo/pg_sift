@@ -199,6 +199,7 @@ jsonb_intersect(const SiftJsonbOps *a, const SiftJsonbOps *b, MemoryContext cx)
 	AND(where_flags);
 	AND(table_elems);
 #undef AND
+	o->paths_plan_cheap = BOTH(paths_plan_cheap);
 	o->paths_exact = BOTH(paths_exact);
 	o->float8_paths_bounded = BOTH(float8_paths_bounded);
 	o->unnest_run = BOTH(unnest_run);

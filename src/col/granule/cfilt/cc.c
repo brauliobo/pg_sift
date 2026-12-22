@@ -124,6 +124,68 @@ cf_scale(const CcNode *nd, const SiftCfTest *t, const uint64 *live, uint64 *out)
 }
 
 static SiftCfResult
+cf_cold_blocks(const CcNode *nd, const SiftCfTest *t, const uint64 *live, uint64 *out)
+{
+	const uint32 n = nd->n;
+	const uint32 nblks = (n + 1024 - 1) / 1024;
+	const uint32 nw = (n + 63) / 64;
+
+	if (n == 0)
+		return SIFT_CF_FALSE;
+	SIFT_CFSTAT_ADD(SIFT_CFSTAT_PACKED_PASSES, 1);
+	memset(out, 0, nw * sizeof(uint64));
+	for (uint32 b = 0; b < nblks; b++)
+	{
+		const uint32 from = b * 1024;
+		const uint32 cnt = Min(1024u, n - from);
+		const uint32 w0 = from >> 6;
+		const uint32 bw = (cnt + 63) / 64;
+		uint64	   *bo = out + w0;
+		const uint64 *bl = live != NULL ? live + w0 : NULL;
+		int64		run[1024 + SIFT_COL_PAD / 8];
+
+		if (bl != NULL)
+		{
+			uint64		acc = 0;
+
+			for (uint32 w = 0; w < bw; w++)
+				acc |= bl[w];
+			if (acc == 0)
+			{
+				SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
+				continue;
+			}
+		}
+		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
+		SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_DECODED, 1);
+		if (nd->tag == SIFT_CCN_DELTA_BYTE)
+			cc_delta_byte_block(nd, b, cnt, run);
+		else
+			cc_bss_range(nd, from, cnt, run);
+		if (t->kind == SIFT_CFT_SET || t->kind == SIFT_CFT_NSET)
+		{
+			sift_cf_set_i64_keys(run, cnt, t->set, t->nset, bl, bo);
+			if (t->kind == SIFT_CFT_NSET)
+			{
+				for (uint32 w = 0; w < bw; w++)
+					bo[w] = ~bo[w];
+				if (cnt & 63)
+					bo[bw - 1] &= (UINT64CONST(1) << (cnt & 63)) - 1;
+			}
+		}
+		else
+		{
+			for (uint32 j = 0; j < cnt; j++)
+				bo[j >> 6] |= (uint64) sift_cf_test_value(t, run[j]) << (j & 63);
+		}
+		if (bl != NULL)
+			for (uint32 w = 0; w < bw; w++)
+				bo[w] &= bl[w];
+	}
+	return SIFT_CF_BITS;
+}
+
+static SiftCfResult
 cf_node(const CcNode *nd, const SiftCfTest *t, const SiftCfBounds *bnd, const uint64 *live, uint64 *out)
 {
 	switch (nd->tag)
@@ -138,6 +200,9 @@ cf_node(const CcNode *nd, const SiftCfTest *t, const SiftCfBounds *bnd, const ui
 			return sift_cf_for_vert(&(SiftCfForVert) {.base = nd->base,.bits = nd->W,.n = nd->n,.words = nd->words,.range = *bnd,.live = live}, t, out);
 		case SIFT_CCN_DELTA:
 			return sift_cf_delta_vert(&(SiftCfDeltaVert) {.first = nd->base,.step = nd->mind,.bits = nd->W,.n = nd->n,.check = nd->chk,.words = nd->words,.range = *bnd,.live = live}, t, out);
+		case SIFT_CCN_DELTA_BYTE:
+		case SIFT_CCN_BSS:
+			return cf_cold_blocks(nd, t, live, out);
 		case SIFT_CCN_RLE:
 			return cf_rle(nd, t, out);
 		case SIFT_CCN_DICT:

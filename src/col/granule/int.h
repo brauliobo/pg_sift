@@ -219,6 +219,8 @@ typedef void (*SiftFramePut) (StringInfo frame, int first, int cnt, void *arg);
 extern void sift_frames_put(StringInfo s, int nn, SiftFramePut put, void *arg);
 extern void sift_frame_f8_put(StringInfo s, const double *vals, int cnt, int alg);
 extern bool sift_chunk_framed(const SiftChunk *c);
+typedef int (*SiftFrameCcFn) (const SiftCc *cc, uint32 cnt, const uint64 *live, uint32 live_nn, uint64 *fdense, void *arg);
+extern bool sift_frames_int_filter(const SiftChunk *c, const uint64 *live, uint64 *dense, SiftFrameCcFn fn, void *arg);
 
 /* The offsets and bytes of the strings of frame f, palloc'd; returns how many strings it holds */
 extern int	sift_frame_strs(const SiftChunk *c, uint32 f, uint32 **off, char **bytes);
