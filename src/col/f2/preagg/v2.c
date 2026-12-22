@@ -611,13 +611,17 @@ rollup_kept(GranCtx *x)
 {
 	const uint64 bytes = x->engine.ngroups * sift_pag_cell_size(x->cd);
 	uint64		facts = 0;
+	uint64		rows = 0;
 
 	if (!x->fact_rollup)
 		return true;
 	for (uint64 i = 0; i < x->engine.ngroups; i++)
+	{
 		facts += x->grp[i].fact_count;
+		rows += x->grp[i].rows;
+	}
 	if (facts >= SIFT_PAG_ROLLUP_MIN_FOLD * x->engine.ngroups ||
-		(x->keep_rollup && facts > x->engine.ngroups))
+		(x->keep_rollup && (facts > x->engine.ngroups || rows > x->engine.ngroups)))
 		return true;
 	if (x->budget->unfolded + bytes > x->budget->slack)
 		return false;

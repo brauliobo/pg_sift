@@ -88,6 +88,19 @@ SELECT (10000 + i)::bigint,
            ))
        END
 FROM generate_series(1, 5000) i;
+-- Granule 2 (Mar 2025): 1-fact-per-cell clean granule — all 5,000 rows have distinct (ent_id, d, c1)
+-- (facts == ngroups, > 64 KB slack), while each fact has 2 items with distinct out_k1 (rows == 2 * ngroups).
+-- cube[2] folds elements (rows > ngroups) so rollup_kept() keeps it; cube[1] folds neither facts nor elements.
+INSERT INTO facts
+SELECT (20001 + i)::bigint,
+       1 + (i % 20),
+       date '2025-03-01' + ((i / 20) % 25),
+       'u' || (i / 500),
+       jsonb_build_object('items', jsonb_build_array(
+         jsonb_build_object('k1', 'a' || (i % 4),       'k2', 'b' || (i % 3),       'val', (2 + (i % 3))::float8),
+         jsonb_build_object('k1', 'a' || ((i + 1) % 4), 'k2', 'b' || ((i + 1) % 3), 'val', (8 + (i % 2))::float8)
+       ))
+FROM generate_series(0, 4999) i;
 CREATE INDEX col_idx ON facts USING sift_col (id, ent_id, d, c1, doc)
   WITH (key_order = 'd, ent_id',
         paths = 'doc.fixed astext, doc.items[]{k1 astext, k2 astext, val float8}',
@@ -324,6 +337,26 @@ SELECT pg_temp.run_case('mixed_rollup3',           'rollup3',           '2025-01
                         run_case                         
 ---------------------------------------------------------
  mixed_rollup3: stored_arms=3 preagg_grans_ok=t parity=0
+(1 row)
+
+-- 1-fact-per-cell granule (Mar, facts == ngroups, rows == 2 * ngroups):
+-- cube[2] kept (folds elements), cube[1] dropped (unfolded), 0 parity diffs
+SELECT pg_temp.run_case('single_fact_overall1_avg_only', 'overall1_avg_only', '2025-03-01', '2025-03-25', 1, 1);
+                                run_case                                 
+-------------------------------------------------------------------------
+ single_fact_overall1_avg_only: stored_arms=1 preagg_grans_ok=t parity=0
+(1 row)
+
+SELECT pg_temp.run_case('single_fact_overall1_single',   'overall1_single',   '2025-03-01', '2025-03-25', 1, 1);
+                               run_case                                
+-----------------------------------------------------------------------
+ single_fact_overall1_single: stored_arms=1 preagg_grans_ok=t parity=0
+(1 row)
+
+SELECT pg_temp.run_case('single_fact_rollup3',           'rollup3',           '2025-03-01', '2025-03-25', 2, 2);
+                           run_case                            
+---------------------------------------------------------------
+ single_fact_rollup3: stored_arms=2 preagg_grans_ok=t parity=0
 (1 row)
 
 DROP SCHEMA two_mapped_nn_overall CASCADE;
