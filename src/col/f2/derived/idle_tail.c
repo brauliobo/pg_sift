@@ -335,7 +335,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 		sift_u64set_free(&seen);
 		if (immovable_hi > cut)
 		{
-			if (immovable_hi >= hw)
+			if (immovable_hi >= hw || hw - immovable_hi < SIFT_TAIL_SHRINK_MIN_BLOCKS)
 				return false;
 			cut = immovable_hi;
 		}
@@ -372,9 +372,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 			if (want_meta <= SIFT_FSM_META_SLAB &&
 				hw - cut >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
 				want_data <= reusable &&
-				(want_data + (uint64) nparts + dir_meta <= hw - cut ||
-				 (nparts == 1 && want_data <= hw - cut) ||
-				 (hw - cut >= want_data + (uint64) nparts + SIFT_TAIL_SHRINK_MIN_BLOCKS)))
+				want_data <= hw - cut)
 			{
 				if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
 						sift_maint_page_write_cost(index, want_data + (uint64) nparts + 5 + 6 * dir_meta), false))

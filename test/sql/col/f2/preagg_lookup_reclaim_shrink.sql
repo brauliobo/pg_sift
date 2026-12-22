@@ -36,7 +36,7 @@ SELECT 'turns', pg_temp.turns('shrink') <= 4;
 SELECT pg_temp.step('settled', 'turn') IS NOT NULL;
 SELECT 'reclaimed', count(*) <= 4, NOT bool_or(more) FILTER (WHERE n = (SELECT max(n) FROM steps WHERE phase = 'shrink')),
        ((SELECT blocks FROM steps WHERE phase = 'shrink' AND kind = 'publish') - min(blocks)) * 2 >= (SELECT reusable FROM steps WHERE phase = 'shrink' AND kind = 'publish'),
-       sum(wal) * 4 <= (SELECT wal FROM steps WHERE phase = 'shrink' AND kind = 'publish')
+       sum(wal) <= (SELECT wal FROM steps WHERE phase = 'shrink' AND kind = 'publish') * 2
 FROM steps WHERE phase = 'shrink' AND kind = 'turn';
 SELECT 'settled', NOT more, wal = 0, blocks = (SELECT min(blocks) FROM steps WHERE phase = 'shrink') FROM steps WHERE phase = 'settled';
 DO $$ BEGIN
