@@ -55,11 +55,11 @@ sift_fsm_tail_policy(void)
 }
 
 static bool
-standby_feedback_pinned(Relation rel)
+standby_feedback_pinned(Relation rel, bool relocated)
 {
 	SiftFsmQuarantinePeek p;
 
-	if (!sift_standby_conflicts || !sift_maint_standby_streams())
+	if (relocated || !sift_standby_conflicts || !sift_maint_standby_streams())
 		return false;
 	p = sift_fsm_quarantine_peek(rel);
 	return p.blocks > 0 && FullTransactionIdIsValid(p.min_safexid) &&
@@ -69,11 +69,11 @@ standby_feedback_pinned(Relation rel)
 
 /* Try the tail lock without queuing behind readers or keeping a higher-tier job waiting. */
 static SiftTailShrinkResult
-try_lock_truncate(Relation rel, bool foreground, int attempts)
+try_lock_truncate(Relation rel, bool foreground, int attempts, bool relocated)
 {
 	if (sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
 		return (SiftTailShrinkResult) {.lock_skipped = true};
-	if (standby_feedback_pinned(rel))
+	if (standby_feedback_pinned(rel, relocated))
 		return (SiftTailShrinkResult) {.lock_skipped = true};
 	for (;;)
 	{
@@ -103,7 +103,7 @@ sift_fsm_tail_lock(Relation rel, bool retry_worker)
 
 	if (foreground)
 		attempts = SIFT_TAIL_SHRINK_FOREGROUND_TRIES;
-	return try_lock_truncate(rel, foreground, attempts);
+	return try_lock_truncate(rel, foreground, attempts, false);
 }
 
 /*
@@ -306,7 +306,7 @@ tail_shrink_pass(Relation rel, bool relocated)
 {
 	SiftTailShrinkResult res = {0};
 	BlockNumber new_hw, nblocks;
-	FullTransactionId standby;
+	FullTransactionId standby, cut_horizon, lock_horizon;
 
 	if (sift_fsm_sweep_due(rel))
 		(void) sift_fsm_sweep_orphans(rel);
@@ -315,12 +315,18 @@ tail_shrink_pass(Relation rel, bool relocated)
 	sift_fsm_meta_pool_drain(rel);
 	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	(void) tail_cut(rel, relocated, false, standby, sift_fsm_reclaim_cb);
-	if (standby_feedback_pinned(rel))
+	if (standby_feedback_pinned(rel, relocated))
 		return res;
+	bool		cut_relocated = relocated && (!FullTransactionIdIsValid(standby) ||
+											  FullTransactionIdPrecedes(standby, ReadNextFullTransactionId()));
+	cut_horizon = cut_relocated ? InvalidFullTransactionId : preview_horizon(standby);
+	lock_horizon = cut_relocated ? InvalidFullTransactionId : standby;
 	nblocks = RelationGetNumberOfBlocks(rel);
-	if (!worth_lock(rel, nblocks, tail_cut(rel, relocated, true, preview_horizon(standby), sift_fsm_preview_cut), relocated))
+	if (!worth_lock(rel, nblocks, tail_cut(rel, relocated, true, cut_horizon, sift_fsm_preview_cut), relocated))
 		return res;
-	res = sift_fsm_tail_lock(rel, true);
+	res = try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL,
+							!AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL ?
+							SIFT_TAIL_SHRINK_FOREGROUND_TRIES : SIFT_TAIL_SHRINK_BACKGROUND_TRIES, relocated);
 	if (res.standby_skipped || res.lock_skipped)
 		return res;
 	if (sift_maint_standby_blocks_tail())
@@ -330,7 +336,7 @@ tail_shrink_pass(Relation rel, bool relocated)
 		return res;
 	}
 	sift_fsm_meta_pool_drain(rel);
-	new_hw = tail_cut(rel, relocated, true, standby, sift_fsm_reclaim_cb).cut;
+	new_hw = tail_cut(rel, relocated, true, lock_horizon, sift_fsm_reclaim_cb).cut;
 	nblocks = RelationGetNumberOfBlocks(rel);
 	res.standby_skipped = nblocks > new_hw && !truncate_main(rel, new_hw);
 	if (nblocks > new_hw && !res.standby_skipped)
