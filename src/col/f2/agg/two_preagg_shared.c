@@ -337,13 +337,23 @@ two_preagg_shared_flush(TwoSharedScan *shared)
 	two_preagg_shared_flush_all(shared);
 }
 
+static bool
+two_shared_gran_key_eq(const TwoSharedGranKey *a, const TwoSharedGranKey *b)
+{
+	return a->relid == b->relid && a->part_gen == b->part_gen && a->sec_tag == b->sec_tag &&
+		a->cube == b->cube && a->slot == b->slot && a->spec_key == b->spec_key;
+}
+
 TwoSharedSel *
 two_preagg_shared_sel_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 						  const SiftPreaggGran *gran, Relation read_rel, uint64 read_gen, uint32 read_slot)
 {
 	TwoSharedScan *sh = ctx->shared;
 	const TwoPartBind *pb = &ctx->pb;
-	const Oid	relid = RelationGetRelid(read_rel);
+	const TwoSharedGranKey key = {
+		.relid = RelationGetRelid(read_rel),.part_gen = read_gen,.sec_tag = pb->pp->sec_tag,
+		.cube = pb->cube,.slot = read_slot,.spec_key = gran->read_key
+	};
 	const uint64 mapped_nn = ctx->ext != NULL ? (ctx->ext->mapped_notnull_elem_mask & ~pb->gran_nn_mask) : 0;
 	MemoryContext old;
 	TwoSharedSel *s;
@@ -355,9 +365,7 @@ two_preagg_shared_sel_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sif
 	{
 		const TwoSharedSelEntry *e = &sh->sel_cache[i];
 
-		if (e->relid == relid && e->part_gen == read_gen && e->sec_tag == pb->pp->sec_tag &&
-			e->cube == pb->cube && e->slot == read_slot &&
-			e->spec_key == gran->read_key &&
+		if (two_shared_gran_key_eq(&e->key, &key) &&
 			e->nn_meas == pb->nn_meas && e->is_list == pb->is_list &&
 			e->use_vq_cells == ctx->use_vq_cells && e->partial == ctx->mplan.partial &&
 			e->nmonths == ctx->mplan.nmonths && e->mapped_notnull == mapped_nn)
@@ -385,8 +393,7 @@ two_preagg_shared_sel_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sif
 	s->nsel = nsel;
 	if (sh->nsel_cache < lengthof(sh->sel_cache))
 		sh->sel_cache[sh->nsel_cache++] = (TwoSharedSelEntry) {
-			.relid = relid,.part_gen = read_gen,.sec_tag = pb->pp->sec_tag,.cube = pb->cube,.slot = read_slot,.spec_key = gran->read_key,
-			.nn_meas = pb->nn_meas,.is_list = pb->is_list,
+			.key = key,.nn_meas = pb->nn_meas,.is_list = pb->is_list,
 			.use_vq_cells = ctx->use_vq_cells,.partial = ctx->mplan.partial,
 			.nmonths = ctx->mplan.nmonths,.mapped_notnull = mapped_nn,.sel = s
 		};
@@ -450,7 +457,10 @@ two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const
 						  int dim, uint8 vec_type, bool is_month, const uint32 *sel, uint32 nsel)
 {
 	TwoSharedScan *sh = ctx->shared;
-	const Oid	relid = RelationGetRelid(read_rel);
+	const TwoSharedGranKey key = {
+		.relid = RelationGetRelid(read_rel),.part_gen = read_gen,.sec_tag = pb->pp->sec_tag,
+		.cube = pb->cube,.slot = read_slot,.spec_key = gran->read_key
+	};
 	const uint8 month_unit = is_month && ctx->ext != NULL ? (uint8) ctx->ext->month_unit : (uint8) SIFT_MUNIT_MONTH;
 	const bool	month_shifted = is_month && ctx->ext != NULL && ctx->ext->month_shifted;
 	const Interval month_shift = month_shifted ? ctx->ext->month_const_iv : (Interval) {0};
@@ -463,9 +473,7 @@ two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const
 	{
 		const TwoSharedDimEntry *e = &sh->dim_cache[i];
 
-		if (e->relid == relid && e->part_gen == read_gen && e->sec_tag == pb->pp->sec_tag &&
-			e->cube == pb->cube && e->slot == read_slot &&
-			e->spec_key == gran->read_key &&
+		if (two_shared_gran_key_eq(&e->key, &key) &&
 			e->dim == dim && e->vec_type == vec_type && e->is_month == is_month &&
 			(!is_month || (e->month_unit == month_unit && e->month_shifted == month_shifted &&
 						   e->cal_stride == pb->eb.cal_stride && e->cal_typid == pb->eb.cal_typid &&
@@ -533,7 +541,7 @@ two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const
 	}
 	if (sh->ndim_cache < lengthof(sh->dim_cache))
 		sh->dim_cache[sh->ndim_cache++] = (TwoSharedDimEntry) {
-			.relid = relid,.part_gen = read_gen,.sec_tag = pb->pp->sec_tag,.cube = pb->cube,.slot = read_slot,.spec_key = gran->read_key,.dim = dim,
+			.key = key,.dim = dim,
 			.vec_type = vec_type,.is_month = is_month,.month_unit = month_unit,.month_shifted = month_shifted,
 			.cal_stride = pb->eb.cal_stride,.cal_typid = pb->eb.cal_typid,.cal_date_source = pb->eb.cal_date_source,
 			.month_shift = month_shift,.d = sd

@@ -84,9 +84,11 @@ SELECT 'scope shape', EXISTS (SELECT FROM sift.explain_why(
 
 SET enable_sort = on;
 SET sift.agg_force = off;
+SET random_page_cost = 20;
 SELECT 'cost', EXISTS (SELECT FROM sift.explain_why(
 	'SELECT id, amount FROM events WHERE archived_at IS NULL ORDER BY event_date, id') w
 	WHERE w.arm = 'sift_proj' AND NOT w.used AND w.slug = 'cost' AND w.scan_cost > w.normal_cost);
+RESET random_page_cost;
 SET sift.agg_force = on;
 BEGIN ISOLATION LEVEL SERIALIZABLE;
 SELECT 'serializable', am, EXISTS (SELECT FROM sift.explain_why(ready_query) w

@@ -171,12 +171,6 @@ sift_scope_write_months_ex(StringInfo blk, const SiftScopeMonthTable *months, ui
 	return dir;
 }
 
-uint32
-sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len, SiftOptWriters *opt)
-{
-	return sift_scope_write_months_ex(blk, months, all_off, all_len, opt, SIFT_EXT_TOP2_MIN_ROWS);
-}
-
 static bool
 same_cube_inline(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b)
 {

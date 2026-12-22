@@ -449,6 +449,15 @@ sift_derived_reclaim_bloated(Relation index)
 	return derived_reclaim_at_pct(index, SIFT_DERIVED_PRE_BLOAT_PCT);
 }
 
+bool
+sift_derived_reclaim_quarantined_bloat(Relation index, BlockNumber blocks)
+{
+	const uint64 quarantine = sift_fsm_stats_fast(index).quarantine_blocks;
+
+	return quarantine >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+		quarantine * 100 >= (uint64) blocks * SIFT_TAIL_SHRINK_FREE_PCT;
+}
+
 static bool
 move_ready_tail(Relation index, const SiftDerivedOps *ops, uint64 skip_gen_from)
 {

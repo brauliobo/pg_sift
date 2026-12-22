@@ -65,21 +65,6 @@
 #include "core/visibility/visibility.h"
 
 #ifdef SIFT_TESTING
-uint64 sift_merge_width, sift_link_reused, sift_link_streamed, sift_retired_peak;
-
-PG_FUNCTION_INFO_V1(sift_test_refresh_bounds);
-
-Datum
-sift_test_refresh_bounds(PG_FUNCTION_ARGS)
-{
-	Datum v[] = {Int64GetDatum(sift_merge_width), Int64GetDatum(sift_link_reused),
-		Int64GetDatum(sift_link_streamed), Int64GetDatum(sift_retired_peak)};
-	bool n[lengthof(v)] = {0};
-
-	sift_merge_width = sift_link_reused = sift_link_streamed = sift_retired_peak = 0;
-	return sift_result_row(fcinfo, v, n);
-}
-
 uint64 sift_derived_request_keys;
 static uint64 plan_hydrations;
 static uint64 l1_parts_walked;
@@ -914,11 +899,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 	{
 		const bool began = sift_progress_begin(index, SIFT_JOB_ROLLUP);
 		const bool is_preagg = sift_derived_ops(index)->kind == SIFT_AM_PREAGG;
-		const bool pre_bloated = res != NULL && is_preagg &&
-			sift_derived_reclaim_bloated(index);
-		const uint64 pre_quarantine = res != NULL ? sift_fsm_stats_fast(index).quarantine_blocks : 0;
-		const bool pre_quarantined_bloat = pre_quarantine >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
-			pre_quarantine * 100 >= (uint64) blocks_before * SIFT_TAIL_SHRINK_FREE_PCT;
+		const bool pre_bloated = res != NULL && is_preagg && sift_derived_reclaim_bloated(index);
+		const bool pre_quarantined_bloat = res != NULL && sift_derived_reclaim_quarantined_bloat(index, blocks_before);
 		const uint64 pass_gen_floor = res != NULL ? sift_manifest_new_gen(index, 1) : 0;
 
 		sift_progress_build_phase("prepare", 0);
@@ -932,17 +914,21 @@ derived_step(Oid indexoid, MaintainResult *res)
 		if (res != NULL && step == SIFT_MSTEP_DONE && !spent &&
 			(!changed || pre_bloated || pre_quarantined_bloat || !is_preagg))
 		{
-			const uint64 skip = (changed && !pre_bloated) ? pass_gen_floor : 0;
+			uint64 skip = (changed && !pre_bloated) ? pass_gen_floor : 0;
+			bool more = true;
 
-			while ((step = sift_derived_reclaim_after(index, NULL, skip)) == SIFT_MSTEP_MORE && !sift_maint_step_active())
-				CHECK_FOR_INTERRUPTS();
-			if (step == SIFT_MSTEP_DONE && skip != 0 && pre_quarantined_bloat &&
-				!sift_maint_step_spent(sift_f2_step_budget()) &&
-				RelationGetNumberOfBlocks(index) >= blocks_before &&
-				sift_derived_reclaim_due(index))
+			while (more)
 			{
-				while ((step = sift_derived_reclaim_after(index, NULL, 0)) == SIFT_MSTEP_MORE && !sift_maint_step_active())
+				step = sift_derived_reclaim_after(index, NULL, skip);
+				if (step == SIFT_MSTEP_MORE && !sift_maint_step_active())
 					CHECK_FOR_INTERRUPTS();
+				else if (step == SIFT_MSTEP_DONE && skip != 0 && pre_quarantined_bloat &&
+						 !sift_maint_step_spent(sift_f2_step_budget()) &&
+						 RelationGetNumberOfBlocks(index) >= blocks_before &&
+						 sift_derived_reclaim_due(index))
+					skip = 0;
+				else
+					more = false;
 			}
 		}
 		if (changed || (step != SIFT_MSTEP_BUSY && step != SIFT_MSTEP_DEFERRED && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))

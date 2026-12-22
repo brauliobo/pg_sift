@@ -14,7 +14,7 @@ typedef struct TwoSharedPayload
 	SiftPreaggGran gran;
 } TwoSharedPayload;
 
-typedef struct TwoSharedSelEntry
+typedef struct TwoSharedGranKey
 {
 	Oid			relid;
 	uint64		part_gen;
@@ -22,6 +22,11 @@ typedef struct TwoSharedSelEntry
 	int			cube;
 	uint32		slot;
 	uint64		spec_key;
+} TwoSharedGranKey;
+
+typedef struct TwoSharedSelEntry
+{
+	TwoSharedGranKey key;
 	int			nn_meas;
 	bool		is_list;
 	bool		use_vq_cells;
@@ -45,12 +50,7 @@ typedef struct TwoSharedCompEntry
 
 typedef struct TwoSharedDimEntry
 {
-	Oid			relid;
-	uint64		part_gen;
-	uint16		sec_tag;
-	int			cube;
-	uint32		slot;
-	uint64		spec_key;
+	TwoSharedGranKey key;
 	int			dim;
 	uint8		vec_type;
 	bool		is_month;

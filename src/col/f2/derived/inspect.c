@@ -719,6 +719,21 @@ sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_blo
 }
 
 #ifdef SIFT_TESTING
+uint64 sift_merge_width, sift_link_reused, sift_link_streamed, sift_retired_peak;
+
+PG_FUNCTION_INFO_V1(sift_test_refresh_bounds);
+
+Datum
+sift_test_refresh_bounds(PG_FUNCTION_ARGS)
+{
+	Datum v[] = {Int64GetDatum(sift_merge_width), Int64GetDatum(sift_link_reused),
+		Int64GetDatum(sift_link_streamed), Int64GetDatum(sift_retired_peak)};
+	bool n[lengthof(v)] = {0};
+
+	sift_merge_width = sift_link_reused = sift_link_streamed = sift_retired_peak = 0;
+	return sift_result_row(fcinfo, v, n);
+}
+
 PG_FUNCTION_INFO_V1(sift_test_derived_diag_work);
 
 Datum

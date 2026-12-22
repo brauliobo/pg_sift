@@ -775,7 +775,6 @@ extern void sift_scope_topk_append_blocks(const SiftScopeMeta *old, const SiftSc
 										  SiftScopeWrite *out, uint16 *flags_out, uint64 *delta_out);
 extern bool sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows);
 struct SiftOptWriters;
-extern uint32 sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len, struct SiftOptWriters *opt);
 extern uint32 sift_scope_write_months_ex(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len, struct SiftOptWriters *opt, uint32 top2_min_rows);
 extern void sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months);
 extern void sift_scope_write_flat(void *arg, const void *bytes, uint64 n);
