@@ -63,6 +63,21 @@ predicate_matches_exact(Relation derived, const List *scope_pred)
 		predicate_implied_by((List *) scope_pred, preagg_pred, false);
 }
 
+static int
+cube_measure_slot(const SiftPreaggCubeDesc *cd, int leaf, bool want_flt)
+{
+	for (int pm = 0; pm < cd->nmeasures; pm++)
+	{
+		const SiftPreaggMeasKind mk = cd->meas_kind[pm];
+		const bool	is_flt = mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8;
+		const bool	is_int = mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64;
+
+		if (cd->meas_leaf[pm] == leaf && (want_flt ? is_flt : is_int))
+			return pm;
+	}
+	return -1;
+}
+
 static bool
 match_cube(const SiftPreaggCubeDesc *cd, const SiftF2Store *store, const SiftF2ScopeCfg *sc,
 		   bool has_maps, int map_key_leaf, int map_val_leaf, uint32 map_slot_mask,
@@ -135,20 +150,8 @@ match_cube(const SiftPreaggCubeDesc *cd, const SiftF2Store *store, const SiftF2S
 	{
 		const int	first_slot = sc->map_meas->entry[0].slot;
 		const bool	want_flt = ((sc->shape.float_meas >> first_slot) & 1U) != 0;
-		int			found = -1;
+		const int	found = cube_measure_slot(cd, map_val_leaf, want_flt);
 
-		for (int pm = 0; pm < cd->nmeasures; pm++)
-		{
-			const SiftPreaggMeasKind mk = cd->meas_kind[pm];
-			const bool	is_flt = mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8;
-			const bool	is_int = mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64;
-
-			if (cd->meas_leaf[pm] == map_val_leaf && (want_flt ? is_flt : is_int))
-			{
-				found = pm;
-				break;
-			}
-		}
 		if (found < 0)
 			return false;
 		cand->map_meas_idx = found;
@@ -167,25 +170,14 @@ match_cube(const SiftPreaggCubeDesc *cd, const SiftF2Store *store, const SiftF2S
 	{
 		const int	leaf = sc->meas_leaf[sm];
 		const bool	want_flt = ((sc->shape.float_meas >> sm) & 1U) != 0;
-		int			found_pm = -1;
+		int			found_pm;
 		int			found_dim = -1;
 
 		cand->meas_map[sm] = -1;
 		cand->meas_from_dim[sm] = -1;
 		if ((map_slot_mask >> sm) & 1U)
 			continue;
-		for (int pm = 0; pm < cd->nmeasures; pm++)
-		{
-			const SiftPreaggMeasKind mk = cd->meas_kind[pm];
-			const bool	is_flt = mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8;
-			const bool	is_int = mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64;
-
-			if (cd->meas_leaf[pm] == leaf && (want_flt ? is_flt : is_int))
-			{
-				found_pm = pm;
-				break;
-			}
-		}
+		found_pm = cube_measure_slot(cd, leaf, want_flt);
 		if (found_pm < 0 && !want_flt)
 		{
 			for (int d = 0; d < row_ndims; d++)

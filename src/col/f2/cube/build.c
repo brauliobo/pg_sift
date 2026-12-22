@@ -731,33 +731,8 @@ live_rows(const SiftScopeBuild *b, const SiftScopeGranHead *h)
 	return h->filter.nnull;
 }
 
-static uint64
-part_gen_of(const SiftScopeBuild *b, uint32 gidx)
-{
-	uint32		lo = 0,
-				hi = b->nparts;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-		const SiftScopePartMapEntry *p = &b->parts[mid];
-
-		if (p->base_granule_idx + p->ngranules <= gidx)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo < b->nparts ? b->parts[lo].part_gen : 0;
-}
-
-static void
-note_homes(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h)
-{
-	sift_homes_runs(&b->homes, src, gidx, h, b->caller);
-	sift_homes_keep_part(&b->homes, b->spec.source != NULL ? b->spec.source->active_gen : part_gen_of(b, gidx));
-}
-static uint64
-part_gen_in(const SiftScopePartMapEntry *parts, uint32 nparts, uint32 gidx)
+static uint32
+part_idx_in(const SiftScopePartMapEntry *parts, uint32 nparts, uint32 gidx)
 {
 	uint32		lo = 0,
 				span = nparts;
@@ -775,7 +750,28 @@ part_gen_in(const SiftScopePartMapEntry *parts, uint32 nparts, uint32 gidx)
 		else
 			span = half;
 	}
+	return lo;
+}
+
+static uint64
+part_gen_in(const SiftScopePartMapEntry *parts, uint32 nparts, uint32 gidx)
+{
+	uint32		lo = part_idx_in(parts, nparts, gidx);
+
 	return lo < nparts ? parts[lo].part_gen : 0;
+}
+
+static uint64
+part_gen_of(const SiftScopeBuild *b, uint32 gidx)
+{
+	return part_gen_in(b->parts, b->nparts, gidx);
+}
+
+static void
+note_homes(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h)
+{
+	sift_homes_runs(&b->homes, src, gidx, h, b->caller);
+	sift_homes_keep_part(&b->homes, b->spec.source != NULL ? b->spec.source->active_gen : part_gen_of(b, gidx));
 }
 
 void
@@ -894,14 +890,7 @@ void sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
 	sift_progress_build_phase("scan", total);
 	for (uint32 g = 0; g < b->total_granules; g++) {
 		if (src->part_preagg != NULL) {
-			uint32 lo = 0, hi = b->nparts;
-			while (lo < hi) {
-				uint32 mid = lo + (hi - lo) / 2;
-				if (b->parts[mid].base_granule_idx + b->parts[mid].ngranules <= g)
-					lo = mid + 1;
-				else
-					hi = mid;
-			}
+			uint32 lo = part_idx_in(b->parts, b->nparts, g);
 			if (lo < b->nparts && b->parts[lo].base_granule_idx == g && b->parts[lo].ngranules > 0 &&
 				sift_scope_build_try_preagg_part(b, src, g, b->parts[lo].ngranules))
 			{

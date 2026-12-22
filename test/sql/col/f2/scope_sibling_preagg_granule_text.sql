@@ -43,7 +43,7 @@ SELECT
   'b' || (((g - 1) % 2) + 1)::text,
   hashtext(g::text),
   CASE WHEN g % 10 = 0 THEN 1 ELSE NULL END
-FROM generate_series(1, 120000) g;
+FROM generate_series(1, 120000) g; -- multi-part base so sibling preagg block-read savings are measurable
 
 CREATE INDEX col_idx ON facts USING sift_col (ent_id, dt, k2, t1, t2, val, flag)
   WITH (key_order = 'ent_id, dt');

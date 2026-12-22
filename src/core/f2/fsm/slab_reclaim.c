@@ -69,23 +69,6 @@ is_root_kept(const SiftFsmSlabDir *d, int k)
 	return d->on[k] == 0 && (uint32) (d->slab[k] - SLABS(d->page[0])->slab) < SIFT_FSM_KEEP_SLABS;
 }
 
-bool
-sift_fsm_may_recycle_empty(FsmCtx *c)
-{
-	Buffer		rootbuf = sift_fsm_share_root(c->rel);
-	Page		root = BufferGetPage(rootbuf);
-	const SiftFsmSlabTable *t = SLABS(root);
-	uint32		meta_free = FSMM(root)->meta_free_count;
-	bool		may;
-
-	may = (t->chain != 0 || t->nslabs > SIFT_FSM_KEEP_SLABS) &&
-		meta_free > sift_fsm_meta_reserve(t->nslabs);
-	if (!may && (t->chain != 0 || t->nslabs > 1))
-		may = meta_free >= sift_fsm_meta_reserve(t->nslabs) + SIFT_TAIL_SHRINK_MIN_BLOCKS;
-	UnlockReleaseBuffer(rootbuf);
-	return may;
-}
-
 static bool
 plan_add_empty(const SiftFsmSlabDir *d, int k, bool truncating, bool *taken, uint32 *page_nslabs,
 			   uint32 *sim_nslabs, uint32 *sim_meta_free, BlockNumber *sim_hw,
