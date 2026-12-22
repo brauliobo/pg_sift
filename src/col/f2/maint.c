@@ -112,12 +112,20 @@ typedef struct ExtentRows
 {
 	FunctionCallInfo fcinfo;
 	ReturnSetInfo *rsi;
+	BlockNumber rel_blocks;
 } ExtentRows;
 
 static void
 put_extent_row(void *arg, SiftF2BlockKind kind, uint64 gen, BlockNumber start, uint32 nblocks)
 {
 	ExtentRows *er = arg;
+
+	if (kind == SIFT_BLK_SLAB_FREE)
+	{
+		if (start >= er->rel_blocks)
+			return;
+		nblocks = Min(nblocks, er->rel_blocks - start);
+	}
 	Datum		v[5] = {
 		CStringGetTextDatum(sift_f2_block_extent_name(kind)),
 		Int64GetDatum((int64) gen),
@@ -134,7 +142,7 @@ static Datum
 f2_extents(FunctionCallInfo fcinfo)
 {
 	Relation	rel = open_f2_rel(PG_GETARG_OID(0));
-	ExtentRows	er = {fcinfo, (ReturnSetInfo *) fcinfo->resultinfo};
+	ExtentRows	er = {fcinfo, (ReturnSetInfo *) fcinfo->resultinfo, RelationGetNumberOfBlocks(rel)};
 	SiftF2BlockWalk w = {
 		.rel = rel,
 		.emit = put_extent_row,
