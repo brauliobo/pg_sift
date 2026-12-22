@@ -913,33 +913,31 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 	{
 		const SiftPreaggIndexSpec *definition = facts->definition;
 		const SiftPreaggCubeDesc *cube = &definition->plan.cube[matched_cube];
-		const int  *first = spec->is_table ? sift_f2_store_open(base)->att_first : sift_col_rel(base)->first;
+		const SiftF2Store *store = spec->is_table ? sift_f2_store_open(base) : NULL;
+		const int  *first = store != NULL ? store->att_first : sift_col_rel(base)->first;
 		const int	natt = RelationGetNumberOfAttributes(base);
-		const int	base_nkey = spec->is_table
-			? (int) sift_f2_store_open(base)->nkey
-			: (int) sift_f2_rel(base)->nkey;
-		const uint16 *base_keys = spec->is_table
-			? sift_f2_store_open(base)->key_cols
-			: sift_f2_rel(base)->key_cols;
+		const int	base_nkey = store != NULL ? (int) store->nkey : (int) sift_f2_rel(base)->nkey;
+		const uint16 *base_keys = store != NULL ? store->key_cols : sift_f2_rel(base)->key_cols;
 		const int	base_lead = base_nkey > 0 ? (int) base_keys[0] : -1;
 		const int	base_key2 = base_nkey > 1 ? (int) base_keys[1] : -1;
 		const int	cube_lead = cube->ndims > 0 ? (int) cube->dim_leaf[0] : -1;
 		const bool	base_lead_constrained = map_qual_constrains_leaf(spec, first, natt, base_lead);
 		const bool	can_prune = w.can_prune &&
 			(base_lead_constrained || map_qual_constrains_leaf(spec, first, natt, cube_lead));
-		const double scan_share = facts->base_rows > 0
-			? Min(rows / (double) facts->base_rows, 1.0)
-			: selectivity;
+		const double scan_share = facts->base_rows > 0 ? Min(rows / (double) facts->base_rows, 1.0) : selectivity;
 		const double eff_share = (spec->key_share > 0.0 && spec->key_share < 1.0)
-			? Min(scan_share, spec->key_share)
-			: scan_share;
+			? Min(scan_share, spec->key_share) : scan_share;
 		const double prune_share = (can_prune && eff_share > 0.0 && eff_share < 1.0) ? eff_share : 1.0;
 		const bool	has_lookup = map_has_lookup_dim(spec);
 		const bool	can_prune_key2 = can_prune && has_lookup && base_lead_constrained && base_key2 >= 0 &&
 			selectivity > 0.0 && selectivity < 1.0 &&
 			map_qual_constrains_leaf(spec, first, natt, base_key2) &&
 			sift_agg_preagg_find_dim(cube, base_key2) >= 0;
-		const double cell_prune_share = can_prune_key2 ? prune_share * selectivity : prune_share;
+		const double cell_prune_share = can_prune_key2
+			? prune_share * selectivity
+			: (can_prune && !has_lookup && selectivity > 0.0 && selectivity < 1.0)
+				? Min(prune_share, selectivity)
+				: prune_share;
 		const double linked_ratio = rows > 0.0 ? Min(rows, (double) facts->linked_rows) / rows : 0.0;
 		const double cov_frac = (map_cov.dim_direct && map_cov.cal_aligned) ? linked_ratio : 0.0;
 
