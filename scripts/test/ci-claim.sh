@@ -123,4 +123,37 @@ out=$(claim_once 'J_ID=(installcheck-bm25/parallel/pushdown)')
 # the lock of a live lane is respected: the claim waits (here until the time limit)
 out=$(claim_once 'mkdir "$BASE/claim.lock"; echo $$ >"$BASE/claim.lock/pid"; sleep 3 & echo $! >"$BASE/claim.lock/pid"' 2)
 [[ -z $out ]] || fail "the lock of a live lane was taken: $out"
+# claim.cursor advances past claimed jobs without skipping an unclaimed job that did not fit earlier
+out=$("$BASH" -c '
+	set -uo pipefail
+	eval "$(sed -n "/^claim() {/, \$p" "$1/scripts/ci/claim.sh")"
+	BASE=$(mktemp -d "$TMP/base.XXXXXX"); mkdir -p "$BASE/claims" "$BASE/running"; LANE=lane1
+	J_ID=(big small tiny); declare -A EST_MB=([big]=90 [small]=40 [tiny]=40) J_AFTER=(); BUDGET_MB=100 JOB_MB=40
+	echo 50 >"$BASE/running/other"
+	claim && a=$CLAIMED || a=fail
+	c1=$(cat "$BASE/claim.cursor")
+	rm -f "$BASE/running/other" "$BASE/running/$a"
+	claim && b=$CLAIMED || b=fail
+	c2=$(cat "$BASE/claim.cursor")
+	rm -f "$BASE/running/$b"
+	claim && c=$CLAIMED || c=fail
+	c3=$(cat "$BASE/claim.cursor")
+	claim && d=$CLAIMED || d=$?
+	echo "$a/$c1 $b/$c2 $c/$c3 $d/$(cat "$BASE/claim.cursor")"
+	rm -rf "$BASE"' _ "$REPO" 2>&1)
+[[ $out == 'small/0 big/1 tiny/3 1/3' ]] || fail "claim.cursor skipped or mis-advanced: $out"
+# scale_scratch_budget scales local multi-lane runs up to 70% of free space, leaves hosted CI and explicit overrides untouched
+out=$("$BASH" -c '
+	set -uo pipefail
+	eval "$(sed -n "/^scale_scratch_budget() {/,/^}/p" "$1/scripts/ci/scratch.sh")"
+	df() { printf "Filesystem 1024-blocks Used Available Capacity Mounted\ntmpfs 30000000 10000000 %s 33%% /tmp\n" "$FAKE_KB"; }
+	for c in "12 - - - 20971520" "16 - - - 20971520" "4 - - - 20971520" "12 1 - - 20971520" "12 - 5120 - 20971520" "12 - - 3600 20971520" "12 - - - 4194304"; do
+		read -r LANES ci cm cb FAKE_KB <<<"$c"
+		unset CI CI_MAX_MB CI_BUDGET_MB
+		[[ $ci == - ]] || CI=$ci; [[ $cm == - ]] || CI_MAX_MB=$cm; [[ $cb == - ]] || CI_BUDGET_MB=$cb
+		MAX_MB=${CI_MAX_MB:-3072}; BUDGET_MB=${CI_BUDGET_MB:-$(( MAX_MB > 3072 ? MAX_MB - 1272 : 1800 ))}
+		scale_scratch_budget /tmp
+		printf "%s/%s " "$BUDGET_MB" "$MAX_MB"
+	done' _ "$REPO" 2>&1)
+[[ $out == '12000/13272 13064/14336 1800/3072 1800/3072 3848/5120 3600/3072 1800/3072 ' ]] || fail "scale_scratch_budget gave '$out'"
 exit $bad

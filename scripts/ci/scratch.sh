@@ -22,6 +22,23 @@ reap_stale "$TMPBASE"
 [[ -n ${CI:-} ]] || "$S/bench/pressure.sh" --wait || echo "ci: the box is still under pressure after the wait, starting anyway" >&2   # a shared box: the lanes would stall the others
 rm -rf "$BASE" && mkdir -p "$LOG" "$LOG/peak" "$BASE/claims" "$BASE/running" "$PG_TEST_PORT_DIR"
 proc_id "$MAIN" >"$BASE/run.pid"   # scripts/ci.sh stop DIR ends this run by this pid, never by a name
+# scale_scratch_budget DIR: on a local multi-lane run with default CI_MAX_MB/CI_BUDGET_MB, raise MAX_MB and BUDGET_MB with LANES up to 70% of free space on the scratch filesystem so
+# 8..16 local lanes do not starve on the 1800 MB hosted-runner default (hosted CI and explicit CI_MAX_MB/CI_BUDGET_MB overrides stay untouched)
+scale_scratch_budget() {
+	[[ -z ${CI:-} && -z ${CI_MAX_MB:-} && -z ${CI_BUDGET_MB:-} ]] || return 0
+	(( LANES > 4 )) || return 0
+	local avail want_max cap_max
+	avail=$(df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }')
+	[[ $avail =~ ^[0-9]+$ && $avail -gt 0 ]] || return 0
+	want_max=$(( LANES * 1000 + 1272 ))
+	cap_max=$(( avail * 70 / 100 ))
+	(( want_max <= cap_max )) || want_max=$cap_max
+	if (( want_max > MAX_MB )); then
+		MAX_MB=$want_max
+		BUDGET_MB=$(( MAX_MB - 1272 ))
+	fi
+}
+scale_scratch_budget "$BASE"
 t0=$SECONDS
 
 dir_mb() { python3 -I "$S/ci/scratch-size.py" "$1"; }

@@ -13,6 +13,7 @@ difftest-fuzz-tbl	47	47	47	47
 smoke	39	41	36	46
 isolation-3	36	44	31	33
 isolation-4	29	38	38	26
+release-library-regress	40	40	40	40
 release-library-regress-1	36	36	36	36
 difftest-col-tbl	23	32	22	24
 shapes-matrix	31	31	31	31
