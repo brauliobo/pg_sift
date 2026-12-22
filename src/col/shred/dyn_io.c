@@ -119,7 +119,11 @@ sift_dyn_skip_may_match_str(const SiftDynZone *z, const char *s, uint32 slen)
 static bool
 subcol_read_row(const SiftDynPart *p, const DynSubcol *sc, uint32 row, SiftDynValue *out)
 {
-	uint8		tag = sc->tags[row];
+	uint8		tag;
+
+	if (sc->tags == NULL)
+		return false;
+	tag = sc->tags[row];
 
 	memset(out, 0, sizeof(*out));
 	out->tag = (SiftDynTypeTag) tag;
@@ -191,6 +195,8 @@ sift_dyn_get_value(const SiftDynPart *p, uint32 row, const char *key, uint32 kle
 	sc = sift_dyn_find_subcol(p, key, klen);
 	if (sc >= 0)
 		return subcol_read_row(p, &p->subcols[sc], row, out);
+	if (p->res_row_off == NULL)
+		return false;
 	for (uint64 i = p->res_row_off[row]; i < p->res_row_off[row + 1]; i++)
 	{
 		const DynResEntry *re = &p->res_entries[i];
@@ -318,6 +324,7 @@ sift_dyn_reconstruct_jsonb(const SiftDynPart *p, uint32 row)
 #define SIFT_DYN_WIRE_LZ4			0x0002u
 #define SIFT_DYN_WIRE_COMPACT_RES	0x0004u
 #define SIFT_DYN_WIRE_COMPACT_BOOL	0x0008u
+#define SIFT_DYN_WIRE_ZONES_ONLY	0x0010u
 #define SIFT_DYN_COMPRESS_MIN		256u
 
 #define SIFT_DYN_SC_UNIFORM_TAG		0x01u
@@ -386,19 +393,21 @@ buf_write(char **buf, uint64 *len, uint64 *cap, const void *src, uint64 n)
 		pfree(narrow_); \
 	} while (0)
 
-void *
-sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
+static void *
+dyn_serialize_impl(const SiftDynPart *p, bool zones_only, uint64 *len_out)
 {
 	char	   *raw = NULL;
 	uint64		raw_len = 0,
 				raw_cap = 0;
-	uint16		flags = SIFT_DYN_WIRE_COMPACT_BOOL;
+	uint16		flags = SIFT_DYN_WIRE_COMPACT_BOOL | (zones_only ? SIFT_DYN_WIRE_ZONES_ONLY | SIFT_DYN_WIRE_COMPACT_RES : 0);
 	DynWireHdr	hdr = {
 		.magic = SIFT_DYN_MAGIC, .version = SIFT_DYN_VERSION, .nrows = p->stats.nrows,
 		.ngranules = p->stats.ngranules, .granule_rows = p->granule_rows, .blob_threshold = p->blob_threshold,
 		.nsubcols = p->nsubcols, .n_distinct_keys = p->stats.n_distinct_keys,
-		.key_names_len = p->key_names_len, .str_arena_len = p->str_arena_len,
-		.blob_arena_len = p->blob_arena_len, .n_res_entries = p->n_res_entries,
+		.key_names_len = p->key_names_len,
+		.str_arena_len = zones_only ? 0 : p->str_arena_len,
+		.blob_arena_len = zones_only ? 0 : p->blob_arena_len,
+		.n_res_entries = zones_only ? 0 : p->n_res_entries,
 		.raw_input_bytes = p->stats.raw_input_bytes, .mixed_type_subcols = p->stats.mixed_type_subcols,
 		.blob_values = p->stats.blob_values, .jsonb_att = p->jsonb_att
 	};
@@ -407,18 +416,30 @@ sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
 		flags |= SIFT_DYN_WIRE_COMPACT_RES;
 
 	buf_write(&raw, &raw_len, &raw_cap, p->key_names, p->key_names_len);
-	buf_write(&raw, &raw_len, &raw_cap, p->str_arena, p->str_arena_len);
-	buf_write(&raw, &raw_len, &raw_cap, p->blob_arena, p->blob_arena_len);
-	if (p->n_res_entries > 0)
+	if (!zones_only)
 	{
-		buf_write(&raw, &raw_len, &raw_cap, p->res_row_off, (uint64) (p->stats.nrows + 1) * sizeof(uint64));
-		buf_write(&raw, &raw_len, &raw_cap, p->res_entries, p->n_res_entries * sizeof(DynResEntry));
+		buf_write(&raw, &raw_len, &raw_cap, p->str_arena, p->str_arena_len);
+		buf_write(&raw, &raw_len, &raw_cap, p->blob_arena, p->blob_arena_len);
+		if (p->n_res_entries > 0)
+		{
+			buf_write(&raw, &raw_len, &raw_cap, p->res_row_off, (uint64) (p->stats.nrows + 1) * sizeof(uint64));
+			buf_write(&raw, &raw_len, &raw_cap, p->res_entries, p->n_res_entries * sizeof(DynResEntry));
+		}
 	}
 	for (uint32 s = 0; s < p->nsubcols; s++)
 	{
 		const DynSubcol *sc = &p->subcols[s];
 		uint8		sc_flags = 0;
 		bool		uniform_tag = true;
+
+		if (zones_only)
+		{
+			DynWireSubcol ws = {sc->name_off, sc->name_len, sc->dominant_tag, 0, sc->type_mask, 0};
+
+			buf_write(&raw, &raw_len, &raw_cap, &ws, sizeof(ws));
+			buf_write(&raw, &raw_len, &raw_cap, sc->zones, (uint64) p->stats.ngranules * sizeof(SiftDynZone));
+			continue;
+		}
 
 		for (uint32 r = 0; r < p->stats.nrows; r++)
 		{
@@ -567,6 +588,18 @@ sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
 	}
 }
 
+void *
+sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
+{
+	return dyn_serialize_impl(p, false, len_out);
+}
+
+void *
+sift_dyn_serialize_zones(const SiftDynPart *p, uint64 *len_out)
+{
+	return dyn_serialize_impl(p, true, len_out);
+}
+
 static bool
 buf_read(const char *src, uint64 total, uint64 *pos, void *dst, uint64 n)
 {
@@ -674,26 +707,31 @@ sift_dyn_deserialize(const void *buf, uint64 len)
 		if (!buf_read(src, src_len, &pos, p->blob_arena, hdr.blob_arena_len))
 			goto fail;
 	}
-	p->res_row_off = palloc0((Size) (hdr.nrows + 1) * sizeof(uint64));
-	if (!(hdr.flags & SIFT_DYN_WIRE_COMPACT_RES))
+	if (!(hdr.flags & SIFT_DYN_WIRE_ZONES_ONLY))
 	{
-		if (!buf_read(src, src_len, &pos, p->res_row_off, (uint64) (hdr.nrows + 1) * sizeof(uint64)))
-			goto fail;
-	}
-	if (hdr.n_res_entries > 0)
-	{
-		p->res_entries = MemoryContextAlloc(cx, (Size) (hdr.n_res_entries * sizeof(DynResEntry)));
-		if (!buf_read(src, src_len, &pos, p->res_entries, hdr.n_res_entries * sizeof(DynResEntry)))
-			goto fail;
-		for (uint64 i = 0; i < hdr.n_res_entries; i++)
+		p->res_row_off = palloc0((Size) (hdr.nrows + 1) * sizeof(uint64));
+		if (!(hdr.flags & SIFT_DYN_WIRE_COMPACT_RES))
 		{
-			const DynResEntry *re = &p->res_entries[i];
+			if (!buf_read(src, src_len, &pos, p->res_row_off, (uint64) (hdr.nrows + 1) * sizeof(uint64)))
+				goto fail;
+		}
+		if (hdr.n_res_entries > 0)
+		{
+			p->res_entries = MemoryContextAlloc(cx, (Size) (hdr.n_res_entries * sizeof(DynResEntry)));
+			if (!buf_read(src, src_len, &pos, p->res_entries, hdr.n_res_entries * sizeof(DynResEntry)))
+				goto fail;
+			for (uint64 i = 0; i < hdr.n_res_entries; i++)
+			{
+				const DynResEntry *re = &p->res_entries[i];
 
-			p->stats.residual_bytes += re->key_len + (re->tag >= SIFT_DYN_STRING ? re->v.s.len : 8);
+				p->stats.residual_bytes += re->key_len + (re->tag >= SIFT_DYN_STRING ? re->v.s.len : 8);
+			}
 		}
 	}
 	if (hdr.nsubcols > 0)
 	{
+		const bool	zones_only = (hdr.flags & SIFT_DYN_WIRE_ZONES_ONLY) != 0;
+
 		p->subcols = palloc0((Size) hdr.nsubcols * sizeof(DynSubcol));
 		for (uint32 s = 0; s < hdr.nsubcols; s++)
 		{
@@ -707,6 +745,13 @@ sift_dyn_deserialize(const void *buf, uint64 len)
 			sc->dominant_tag = ws.dominant_tag;
 			sc->type_mask = ws.type_mask;
 			sc->nvariants = ws.nvariants;
+			if (zones_only)
+			{
+				sc->zones = palloc((Size) Max(hdr.ngranules, 1) * sizeof(SiftDynZone));
+				if (!buf_read(src, src_len, &pos, sc->zones, (uint64) hdr.ngranules * sizeof(SiftDynZone)))
+					goto fail;
+				continue;
+			}
 			sc->tags = palloc(Max(hdr.nrows, 1));
 			if (ws.sc_flags & SIFT_DYN_SC_UNIFORM_TAG)
 				memset(sc->tags, sc->dominant_tag, hdr.nrows);

@@ -375,7 +375,7 @@ map_value_leaf(const SiftF2Store *st, int att, const List *path)
 		else if (st->schema->cols[c].parent == group)
 			value = c;
 	return key >= 0 && value >= 0 && st->schema->cols[key].store == SIFT_COLS_STR &&
-		(float_leaf(&st->schema->cols[value]) || st->schema->cols[value].store == SIFT_COLS_STR) ? value : -1;
+		(value_leaf(&st->schema->cols[value]) || st->schema->cols[value].store == SIFT_COLS_STR) ? value : -1;
 }
 
 int

@@ -24,6 +24,7 @@
 #include "col/f2/point_dir.h"
 #include "col/f2/pull_prune.h"
 #include "col/f2/scope/route.h"
+#include "col/f2/store/scan.h"
 #include "col/f2/uniq/unique.h"
 #include "col/f2/view.h"
 #include "col/granule/cfilt/str_simd.h"
@@ -346,7 +347,26 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 		F2_GRANS(s, pruned_tid);
 		return true;
 	}
-	return !probe_skips(rel, s, part, pp, zones, g0, g, exceptions, decided);
+	if (!probe_skips(rel, s, part, pp, zones, g0, g, exceptions, decided))
+		return true;
+	if (s->ndyn_preds > 0)
+	{
+		SiftStorePrune dpr = sift_f2_dyn_prune_granule(rel, schema, pin, s->dyn_preds, s->ndyn_preds, g,
+													   sift_cdi_map_granule(pp->cd_map, g), false);
+
+		if (dpr == SIFT_STORE_PRUNE_ZONE)
+		{
+			F2_STAT(zone_skipped);
+			F2_GRANS(s, pruned_zone);
+			return true;
+		}
+		if (dpr == SIFT_STORE_PRUNE_SKIP)
+		{
+			F2_GRANS(s, pruned_skip);
+			return true;
+		}
+	}
+	return false;
 }
 
 static void

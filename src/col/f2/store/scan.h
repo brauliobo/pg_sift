@@ -23,6 +23,15 @@
 struct SiftTidBridge;
 struct SiftScopeRouter;
 
+typedef enum SiftStorePrune
+{
+	SIFT_STORE_PRUNE_KEEP = 0,
+	SIFT_STORE_PRUNE_SILENT,
+	SIFT_STORE_PRUNE_ZONE,
+	SIFT_STORE_PRUNE_SKIP,
+	SIFT_STORE_PRUNE_BLOOM
+} SiftStorePrune;
+
 typedef enum SiftDynPredKind
 {
 	SIFT_DYNP_I64_RANGE = 0,
@@ -90,6 +99,10 @@ typedef struct SiftStoreScanOpts
 struct SiftF2PartPin;
 struct SiftPredSet;
 struct SiftVariantExcSummary;
+struct SiftColDeltaGranMap;
+extern SiftStorePrune sift_f2_dyn_prune_granule(Relation rel, const struct SiftColSchema *schema, struct SiftF2PartPin *pin,
+												const SiftDynPred *dyn_preds, int ndyn_preds, uint32 g,
+												const struct SiftColDeltaGranMap *patches, bool all_patched);
 /* Whether a row of granule g of the pinned part, of nrows rows, may pass the zone test z over the leaves of schema, the exceptions of the part those of exc; phys maps the leaves to those of the part (NULL: the same) */
 extern bool sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, struct SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows,
 								const struct SiftVariantExcSummary *exc, int nexc, const int16 *phys);

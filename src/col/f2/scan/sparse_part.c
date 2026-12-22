@@ -668,7 +668,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 	uint32		ng;
 	MemoryContext old;
 
-	if (s->router == NULL || d->ngranules == 0 || s->preloaded != NULL || s->cands != NULL ||
+	if (s->router == NULL || d->ngranules == 0 || s->preloaded != NULL || s->cands != NULL || s->ndyn_preds > 0 ||
 		(s->npreds == 0 && (s->part_dict_sink != NULL || s->zone_sink != NULL)) ||
 		(sift_cache_limit_bytes() > 0 && sift_f2_pin_is_cached(rel, sift_f2_store_open(rel), d)))
 		return false;

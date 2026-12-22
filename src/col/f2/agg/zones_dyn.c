@@ -78,26 +78,75 @@ dyn_typeof_number_key(const Node *clause, AttrNumber jsonb_att, const char **key
 	return true;
 }
 
-static bool
-dyn_var_is_jsonb(TupleDesc td, const Var *doc)
+static AttrNumber
+dyn_host_attno(Relation host, TupleDesc td, const Var *doc)
 {
 	Form_pg_attribute att;
 
-	if (doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 ||
-		doc->varattno <= 0 || doc->varattno > td->natts)
-		return false;
+	if (doc->varno != SIFT_AGG_BQ_RELID || doc->varlevelsup != 0 || doc->varattno <= 0)
+		return 0;
+	if (host->rd_rel->relkind == RELKIND_INDEX)
+	{
+		for (int i = 0; i < td->natts; i++)
+			if (host->rd_index->indkey.values[i] == doc->varattno)
+			{
+				att = TupleDescAttr(td, i);
+				return !att->attisdropped && att->atttypid == JSONBOID ? (AttrNumber) (i + 1) : 0;
+			}
+		return 0;
+	}
+	if (doc->varattno > td->natts)
+		return 0;
 	att = TupleDescAttr(td, doc->varattno - 1);
-	return !att->attisdropped && att->atttypid == JSONBOID;
+	return !att->attisdropped && att->atttypid == JSONBOID ? doc->varattno : 0;
 }
 
 static bool
-dyn_extract_int_expr(const Node *n, TupleDesc td, AttrNumber *attno_out, const char **key_out, Oid *ltype_out, bool *case_guarded)
+dyn_member_var(const SiftAggSpec *spec, TupleDesc td, const Node *n, bool want_str,
+			   AttrNumber *attno_out, const char **key_out, Oid *ltype_out)
+{
+	const Node *e = sift_f2_agg_strip_relabel_node(n);
+	const Var  *v;
+	SiftAggCol	col;
+	List	   *path;
+	Form_pg_attribute att;
+
+	if (e == NULL || !IsA(e, Var))
+		return false;
+	v = (const Var *) e;
+	if (v->varno != SIFT_AGG_BQ_RELID || v->varlevelsup != 0 || !sift_agg_vatt_is_member(v->varattno))
+		return false;
+	col = sift_agg_member_col(spec, v->varattno);
+	path = sift_agg_member_path(spec, col.jmember);
+	if (list_length(path) != 1 || col.attno <= 0 || col.attno > td->natts)
+		return false;
+	att = TupleDescAttr(td, col.attno - 1);
+	if (att->attisdropped || att->atttypid != JSONBOID)
+		return false;
+	if (want_str)
+	{
+		if (col.typid != TEXTOID || col.jsonb_cast)
+			return false;
+	}
+	else if (col.typid != INT8OID && col.typid != INT4OID && col.typid != INT2OID)
+		return false;
+	*attno_out = col.attno;
+	*key_out = strVal(linitial(path));
+	if (ltype_out != NULL)
+		*ltype_out = col.typid;
+	return true;
+}
+
+static bool
+dyn_extract_int_expr(const SiftAggSpec *spec, Relation host, const Node *n, TupleDesc td,
+					 AttrNumber *attno_out, const char **key_out, Oid *ltype_out, bool *case_guarded)
 {
 	const Node *e = sift_f2_agg_strip_relabel_node(n);
 	const char *guard_key = NULL;
 	const Var  *doc;
 	const char *key;
 	Oid			typid;
+	AttrNumber	hatt;
 
 	*case_guarded = false;
 	if (e != NULL && IsA(e, CaseExpr))
@@ -117,6 +166,12 @@ dyn_extract_int_expr(const Node *n, TupleDesc td, AttrNumber *attno_out, const c
 	}
 	if (e == NULL)
 		return false;
+	if (dyn_member_var(spec, td, e, false, attno_out, key_out, ltype_out))
+	{
+		if (guard_key != NULL && strcmp(guard_key, *key_out) != 0)
+			return false;
+		return true;
+	}
 	if (IsA(e, CoerceViaIO))
 	{
 		const CoerceViaIO *cio = (const CoerceViaIO *) e;
@@ -139,7 +194,8 @@ dyn_extract_int_expr(const Node *n, TupleDesc td, AttrNumber *attno_out, const c
 	}
 	else
 		return false;
-	if (!dyn_var_is_jsonb(td, doc))
+	hatt = dyn_host_attno(host, td, doc);
+	if (hatt == 0)
 		return false;
 	if (guard_key != NULL)
 	{
@@ -150,7 +206,7 @@ dyn_extract_int_expr(const Node *n, TupleDesc td, AttrNumber *attno_out, const c
 		if (!dyn_typeof_number_key((const Node *) cw->expr, doc->varattno, &gk2) || strcmp(gk2, key) != 0)
 			return false;
 	}
-	*attno_out = doc->varattno;
+	*attno_out = hatt;
 	*key_out = key;
 	*ltype_out = typid;
 	return true;
@@ -165,7 +221,8 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 	int			nout = 0;
 
 	*n = 0;
-	if (spec->vqual == NIL || host == NULL || host->rd_rel->relkind != RELKIND_RELATION)
+	if (spec->vqual == NIL || host == NULL ||
+		(host->rd_rel->relkind != RELKIND_RELATION && host->rd_rel->relkind != RELKIND_INDEX))
 		return NULL;
 	tupdesc = RelationGetDescr(host);
 	for (int a = 1; a <= tupdesc->natts; a++)
@@ -205,11 +262,17 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 		if (opno == TextEqualOperator && sift_text_bytes_equal(op->inputcollid))
 		{
 			const Node *cnode = rhs;
+			bool		matched = dyn_member_var(spec, tupdesc, lhs, true, &attno, &key, NULL);
 
-			if (!sift_agg_json_member((const Expr *) lhs, true, &doc, &key) || !dyn_var_is_jsonb(tupdesc, doc))
+			if (!matched && sift_agg_json_member((const Expr *) lhs, true, &doc, &key))
+				matched = (attno = dyn_host_attno(host, tupdesc, doc)) != 0;
+			if (!matched)
 			{
 				cnode = lhs;
-				if (!sift_agg_json_member((const Expr *) rhs, true, &doc, &key) || !dyn_var_is_jsonb(tupdesc, doc))
+				matched = dyn_member_var(spec, tupdesc, rhs, true, &attno, &key, NULL);
+				if (!matched && sift_agg_json_member((const Expr *) rhs, true, &doc, &key))
+					matched = (attno = dyn_host_attno(host, tupdesc, doc)) != 0;
+				if (!matched)
 					continue;
 			}
 			if (exprType(cnode) == TEXTOID && sift_f2_agg_eval_const_or_runtime(spec, cnode, &val, &isnull) && !isnull)
@@ -221,7 +284,7 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 				memcpy(copy, VARDATA_ANY(t), slen);
 				copy[slen] = '\0';
 				out[nout++] = (SiftDynPred) {
-					.attno = doc->varattno, .key = pstrdup(key), .klen = (uint32) strlen(key),
+					.attno = attno, .key = pstrdup(key), .klen = (uint32) strlen(key),
 					.kind = SIFT_DYNP_STR_EQ, .str = copy, .slen = slen,
 					.unambig_str = sift_agg_json_text_unambiguous(copy)
 				};
@@ -229,10 +292,10 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 			}
 		}
 		/* 2. (col->>'key')::int8/int4/int2 <op> const (or CASE WHEN jsonb_typeof(...)='number' THEN ... END <op> const) */
-		if (!dyn_extract_int_expr(lhs, tupdesc, &attno, &key, &ltype, &case_guarded))
+		if (!dyn_extract_int_expr(spec, host, lhs, tupdesc, &attno, &key, &ltype, &case_guarded))
 		{
 			opno = get_commutator(opno);
-			if (!OidIsValid(opno) || !dyn_extract_int_expr(rhs, tupdesc, &attno, &key, &ltype, &case_guarded))
+			if (!OidIsValid(opno) || !dyn_extract_int_expr(spec, host, rhs, tupdesc, &attno, &key, &ltype, &case_guarded))
 				continue;
 			rhs = lhs;
 		}
@@ -293,4 +356,14 @@ sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n)
 	}
 	*n = nout;
 	return nout > 0 ? out : NULL;
+}
+
+void
+sift_f2_agg_scan_set_dyn(IndexScanDesc scan, const SiftAggSpec *spec, Relation index)
+{
+	int			ndyn = 0;
+	const SiftDynPred *dyn = sift_f2_agg_dyn_preds(spec, index, &ndyn);
+
+	if (ndyn > 0)
+		sift_f2_scan_set_dyn_preds(scan, dyn, ndyn);
 }

@@ -156,6 +156,8 @@ typedef struct F2Scan
 
 	const SiftColPrune *zones;	/* the zone tests beyond the predicates (sift_f2_scan_set_zones): a granule one of them rules out is not read */
 	int			nzones;
+	const struct SiftDynPred *dyn_preds;	/* SEC_DYN_JSONB predicates extracted from vqual for granule zone/skip pruning */
+	int			ndyn_preds;
 	SiftF2GranCounts *grans;	/* not NULL: the granules the scan read and those it ruled out are counted here (sift_f2_scan_count_granules) */
 	uint64		dirty_rows;		/* rows of dirty granules read when grans == NULL */
 	struct SiftPinWin *pinwin;	/* the granules the compute threads of the backend filter and decode: the scan hands them over instead of reading them (col/f2/pin_win.h) */
@@ -311,7 +313,7 @@ extern bool sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int r, Da
 static inline bool
 sift_f2_scan_whole_parts(const F2Scan *s)
 {
-	return s->npreds == 0 && s->nzones == 0 && s->bridge == NULL && s->row_mask == NULL && s->router == NULL && !s->tid_range && s->nrowcmp == 0;
+	return s->npreds == 0 && s->nzones == 0 && s->ndyn_preds == 0 && s->bridge == NULL && s->row_mask == NULL && s->router == NULL && !s->tid_range && s->nrowcmp == 0;
 }
 
 static inline int

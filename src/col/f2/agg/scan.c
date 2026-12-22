@@ -740,6 +740,7 @@ sift_f2_agg_configure_scan(AggScan *s, IndexScanDesc scan, Relation index, const
 	sift_f2_scan_count_granules(scan, &s->grans);
 	sift_f2_scan_set_zones(scan, zones, nzones);
 	sift_f2_agg_scan_set_ext(scan, s->spec, index);
+	sift_f2_agg_scan_set_dyn(scan, s->spec, index);
 }
 
 static void
@@ -931,7 +932,7 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	sift_f2_scan_count_granules(s->scan, &s->grans);
 	sift_f2_agg_scan_set_rows_bound(s, s->scan);
 	zones = sift_f2_agg_zone_tests(spec, index, star, &nzones, stats);
-	sift_f2_scan_set_zones(s->scan, zones, nzones); sift_f2_agg_scan_set_ext(s->scan, spec, index);
+	sift_f2_scan_set_zones(s->scan, zones, nzones); sift_f2_agg_scan_set_ext(s->scan, spec, index); sift_f2_agg_scan_set_dyn(s->scan, spec, index);
 	s->preagg = s->emit != NULL && !spec->tid_range && !sift_agg_spec_distinct(spec) ? sift_agg_preagg_begin(spec, NULL, sift_col_rel(index)->first, &s->vet, &s->vis, stats) : NULL;
 	if (s->preagg != NULL)
 		sift_f2_scan_set_gran_sink(s->scan, sift_agg_preagg_try_granule, s->preagg);

@@ -320,22 +320,40 @@ dyn_legacy_att_safe(Relation rel, AttrNumber attno)
 	return njsonb == 1;
 }
 
-static SiftStorePrune
-dyn_prune_granule(const SiftStorePart *p, uint32 g, const SiftColDeltaGranMap *patches, bool all_patched)
+static uint64
+dyn_delta_bloom(Relation rel, const SiftColSchema *schema, AttrNumber attno)
 {
-	const SiftStoreScanOpts *o = p->s->o;
-	const SiftDynPart *dp;
-	int16		dp_att;
+	uint64		bloom = 0;
 
-	if (o->ndyn_preds <= 0 || (p->pin->part->hdr.fmt21_flags & SIFT_PART_F21_DYN_JSONB) == 0)
+	if (rel->rd_rel->relkind != RELKIND_INDEX || schema == NULL)
+		return sift_cd_att_bit(attno);
+	for (int l = 0; l < schema->ncols; l++)
+		if (schema->cols[l].attno == attno)
+			bloom |= sift_cd_att_bit((int16) (l + 1));
+	return bloom;
+}
+
+SiftStorePrune
+sift_f2_dyn_prune_granule(Relation rel, const SiftColSchema *schema, SiftF2PartPin *pin,
+						  const SiftDynPred *dyn_preds, int ndyn_preds, uint32 g,
+						  const SiftColDeltaGranMap *patches, bool all_patched)
+{
+	const SiftDynPart *dp;
+	SiftDynStats st;
+	int16		dp_att;
+	bool		complete_keys;
+
+	if (ndyn_preds <= 0 || (pin->part->hdr.fmt21_flags & SIFT_PART_F21_DYN_JSONB) == 0)
 		return SIFT_STORE_PRUNE_KEEP;
-	dp = sift_f2_pin_dyn(o->rel, p->pin);
-	if (dp == NULL || !dyn_granules_aligned(p->pin->part, p->pin->gdir, dp))
+	dp = sift_f2_pin_dyn(rel, pin);
+	if (dp == NULL || !dyn_granules_aligned(pin->part, pin->gdir, dp))
 		return SIFT_STORE_PRUNE_KEEP;
+	st = sift_dyn_part_stats(dp);
 	dp_att = sift_dyn_part_attno(dp);
-	for (int i = 0; i < o->ndyn_preds; i++)
+	complete_keys = st.n_subcols == st.n_distinct_keys && st.residual_bytes == 0;
+	for (int i = 0; i < ndyn_preds; i++)
 	{
-		const SiftDynPred *d = &o->dyn_preds[i];
+		const SiftDynPred *d = &dyn_preds[i];
 		int			sc;
 		const SiftDynZone *z;
 
@@ -344,13 +362,17 @@ dyn_prune_granule(const SiftStorePart *p, uint32 g, const SiftColDeltaGranMap *p
 			if (d->attno != dp_att)
 				continue;
 		}
-		else if (!dyn_legacy_att_safe(o->rel, d->attno))
+		else if (!dyn_legacy_att_safe(rel, d->attno))
 			continue;
-		if (granule_attr_patched(p, g, patches, all_patched, sift_cd_att_bit(d->attno)))
+		if (all_patched || (patches != NULL && (patches->attnum_bloom & dyn_delta_bloom(rel, schema, d->attno)) != 0))
 			continue;
 		sc = sift_dyn_find_subcol(dp, d->key, d->klen);
 		if (sc < 0)
+		{
+			if (complete_keys)
+				return SIFT_STORE_PRUNE_ZONE;
 			continue;
+		}
 		z = sift_dyn_subcol_zone(dp, sc, g);
 		if (z == NULL)
 			continue;
@@ -467,7 +489,7 @@ sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out
 		}
 	if (o->ndyn_preds > 0)
 	{
-		SiftStorePrune dpr = dyn_prune_granule(p, g, patches, all_patched);
+		SiftStorePrune dpr = sift_f2_dyn_prune_granule(o->rel, schema, p->pin, o->dyn_preds, o->ndyn_preds, g, patches, all_patched);
 
 		if (dpr != SIFT_STORE_PRUNE_KEEP)
 			res = dpr;

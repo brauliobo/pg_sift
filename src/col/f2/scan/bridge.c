@@ -71,7 +71,8 @@ sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, const SiftColDeltaPartMap *cd
 		*dv_done_out = false;
 	if (s->bridge == NULL)
 	{
-		F2_GRANS(s, scanned);
+		if (s->preloaded == NULL)
+			F2_GRANS(s, scanned);
 		return n;
 	}
 	tids = palloc(Max(n, 1) * sizeof(uint64));

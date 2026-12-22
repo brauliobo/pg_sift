@@ -677,8 +677,10 @@ sift_agg_json_map_member(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, 
 		return false;
 	const SiftColDef *d = &sift_agg_rel_leaves(rel)->cols[leaf];
 	const bool text_int = sift_oid_is_int(typid) && !jsonb_cast;
+	const bool map_int = rel->table == NULL && jsonb->exact_values && d->parent >= 0 && d->store == SIFT_COLS_INT;
 
-	if (text_int && ((!jsonb->exact_values && !jsonb->path_casts) || (rel->table != NULL && jsonb->exact_values) || d->store != SIFT_COLS_F8 || d->parent >= 0 || doc->varattno >= SIFT_AGG_IXPR_VATT))
+	if (text_int && (doc->varattno >= SIFT_AGG_IXPR_VATT ||
+					 (!map_int && ((!jsonb->exact_values && !jsonb->path_casts) || (rel->table != NULL && jsonb->exact_values) || d->store != SIFT_COLS_F8 || d->parent >= 0))))
 		return false;
 	if (d->parent < 0 && !jsonb_cast && !text_int)
 		*path = NIL;

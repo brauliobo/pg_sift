@@ -32,15 +32,6 @@ typedef struct RowVis
 	bool		(*row) (SiftStorePart *p, uint16 r);
 } RowVis;
 
-typedef enum SiftStorePrune
-{
-	SIFT_STORE_PRUNE_KEEP = 0,
-	SIFT_STORE_PRUNE_SILENT,
-	SIFT_STORE_PRUNE_ZONE,
-	SIFT_STORE_PRUNE_SKIP,
-	SIFT_STORE_PRUNE_BLOOM
-} SiftStorePrune;
-
 struct SiftStoreScan
 {
 	const SiftStoreScanOpts *o;

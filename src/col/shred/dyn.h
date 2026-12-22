@@ -150,6 +150,7 @@ extern Jsonb *sift_dyn_reconstruct_jsonb(const SiftDynPart *p, uint32 row);
 
 /* Self-contained SEC_DYN_JSONB binary serialization / deserialization */
 extern void *sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out);
+extern void *sift_dyn_serialize_zones(const SiftDynPart *p, uint64 *len_out);
 extern SiftDynPart *sift_dyn_deserialize(const void *buf, uint64 len);
 
 #endif							/* SIFT_SHRED_DYN_H */

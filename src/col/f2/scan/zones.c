@@ -20,6 +20,15 @@ sift_f2_scan_set_zones(IndexScanDesc scan, const SiftColPrune *zones, int nzones
 	s->nzones = nzones;
 }
 
+void
+sift_f2_scan_set_dyn_preds(IndexScanDesc scan, const SiftDynPred *preds, int npreds)
+{
+	F2Scan	   *s = scan->opaque;
+
+	s->dyn_preds = preds;
+	s->ndyn_preds = npreds;
+}
+
 static bool
 table_range_admits(Relation rel, SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows,
 				   const SiftVariantExcSummary *exc, int nexc, const int16 *phys)

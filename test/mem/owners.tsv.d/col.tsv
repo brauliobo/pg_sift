@@ -1746,6 +1746,7 @@ col/f2/agg/zones.c	allocate*4 loop	extract_iin_pred
 col/f2/agg/zones.c	allocate*6 loop*2	sift_f2_agg_star_zone_tests
 col/f2/agg/zones.c	loop	index_col sift_f2_agg_strip_relabel_node str_has_upper_or_high
 col/f2/agg/zones_dyn.c	allocate*2 loop	sift_f2_agg_dyn_preds
+col/f2/agg/zones_dyn.c	loop	dyn_host_attno
 col/f2/batch.c	allocate	chunk_alloc
 col/f2/batch.c	loop	sift_str_arena_free
 col/f2/build/build.c	allocate	sift_f2_build_part_gen write_part_rb
@@ -2803,8 +2804,10 @@ col/f2/par.c	allocate	plan_add sift_f2_par_plan_build sift_f2_scan_morsel_begin
 col/f2/par.c	callback	release_at_reset sift_f2_plan_window
 col/f2/par.c	loop	plan_unit
 col/f2/par.c	loop*2	plan_span stream_partition
-col/f2/part/dyn_part.c	allocate*8 loop*5	sift_dyn_part_build_sec
+col/f2/part/dyn_part.c	allocate*2	dyn_decode_jsonb
+col/f2/part/dyn_part.c	allocate*22 loop*7	sift_dyn_part_build_sec
 col/f2/part/dyn_part.c	loop	find_sec
+col/f2/part/dyn_part.c	loop*3	find_index_map_cols
 col/f2/part/format.c	allocate	move_stream_pieces open_at read_page_copy
 col/f2/part/format.c	allocate loop	part_abandon_quiet
 col/f2/part/format.c	allocate loop*2	sift_part_inline_sections
@@ -3748,7 +3751,7 @@ col/f2/store/scan_filter.c	allocate loop*4	sift_store_eval_undecided
 col/f2/store/scan_filter.c	allocate*2 loop*3	sift_store_granule_prune
 col/f2/store/scan_filter.c	allocate*3 loop	sift_store_filter_compile
 col/f2/store/scan_filter.c	allocate*7 loop*3	sift_store_filter_part_init
-col/f2/store/scan_filter.c	loop	dyn_granules_aligned dyn_legacy_att_safe dyn_prune_granule row_verdict sift_store_partition_in_window sift_store_pred_likely_selective
+col/f2/store/scan_filter.c	loop	dyn_delta_bloom dyn_granules_aligned dyn_legacy_att_safe row_verdict sift_f2_dyn_prune_granule sift_store_partition_in_window sift_store_pred_likely_selective
 col/f2/store/scan_filter.c	loop*2	select_candidates sift_store_filter_deferred_pdel sift_store_init_point_cands
 col/f2/store/scan_plan.c	allocate loop	add_part_units
 col/f2/store/scan_plan.c	allocate loop*2	sift_f2_store_par_plan
@@ -4216,9 +4219,9 @@ col/shred/dyn.c	allocate*4 loop	builder_intern_key
 col/shred/dyn.c	loop	key_hash pick_dominant_tag sift_dyn_builder_add_jsonb
 col/shred/dyn_int.h	loop	dyn_bloom_str
 col/shred/dyn_io.c	allocate	buf_read_alloc
-col/shred/dyn_io.c	allocate*18 loop*9	sift_dyn_deserialize
+col/shred/dyn_io.c	allocate*19 loop*9	sift_dyn_deserialize
 col/shred/dyn_io.c	allocate*2	buf_write
-col/shred/dyn_io.c	allocate*3 loop*5	sift_dyn_serialize
+col/shred/dyn_io.c	allocate*3 loop*5	dyn_serialize_impl
 col/shred/dyn_io.c	loop	sift_dyn_find_subcol sift_dyn_get_value subcol_read_row
 col/shred/dyn_io.c	loop*2	sift_dyn_reconstruct_jsonb
 col/shred/kern.c	callback loop	minmax_i64_scalar state_bits_scalar state_counts_scalar

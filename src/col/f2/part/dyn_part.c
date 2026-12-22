@@ -1,8 +1,9 @@
 /*
  * col/f2/part/dyn_part.c - Wire automatic per-part dynamic JSONB shredding (SEC_DYN_JSONB)
- * into Format 2.1 sift_table part writes.
+ * into Format 2.1+ sift_table and sift_col part writes.
  *
- * When a Format 2.1 sift_table part has a JSONBOID column, decodes its JSONB values across
+ * When a Format 2.1+ sift_table part has an unshredded JSONBOID column, or a sift_col index
+ * part has a top-level map-shredded JSONBOID column (`doc.*`), decodes its JSONB values across
  * granules during sift_part_write(), runs SiftDynBuilder (col/shred/dyn.c), and appends a
  * self-contained SEC_DYN_JSONB section so SiftF2PartPin readers can serve dynamic subcolumns,
  * residual-only reconstruction, and active zone/bloom skip pruning directly from persisted parts.
@@ -11,17 +12,153 @@
 
 #include "catalog/pg_type_d.h"
 #include "miscadmin.h"
+#include "utils/builtins.h"
 #include "utils/jsonb.h"
 #include "utils/memutils.h"
+#include "utils/numeric.h"
 #include "utils/rel.h"
 
+#include "col/col.h"
 #include "col/f2/part/wide.h"
 #include "col/f2/store/store.h"
 #include "col/granule/granule.h"
 #include "col/shred/dyn.h"
 #include "col/shred/shred.h"
+#include "core/compat.h"
 #include "core/memtrack.h"
 #include "table/f2/tbl.h"
+
+static Jsonb *
+dyn_decode_jsonb(const char *p, uint32 len, char **jbuf, uint32 *jbuf_cap, MemoryContext row_cx, MemoryContext scratch)
+{
+	if (p == NULL || len < 1)
+		return NULL;
+	if (*jbuf_cap < len)
+	{
+		*jbuf_cap = Max(len, 4096U);
+		*jbuf = *jbuf ? repalloc(*jbuf, *jbuf_cap) : palloc(*jbuf_cap);
+	}
+	memcpy(*jbuf, p, len);
+	if (VARSIZE_ANY(*jbuf) > len)
+		return NULL;
+	if (!VARATT_IS_EXTENDED(*jbuf))
+		return (Jsonb *) *jbuf;
+	{
+		Jsonb	   *jb;
+
+		MemoryContextSwitchTo(row_cx);
+		jb = DatumGetJsonbP(PointerGetDatum(*jbuf));
+		MemoryContextSwitchTo(scratch);
+		return jb;
+	}
+}
+
+static void
+dyn_put_jsonb_val(SiftDynBuilder *b, const char *ks, uint32 kl, Jsonb *jb)
+{
+	JsonbValue	v;
+
+	if (jb == NULL)
+		return;
+	if (JsonbExtractScalar(&jb->root, &v))
+	{
+		switch (v.type)
+		{
+			case jbvNull:
+				sift_dyn_builder_put_null(b, ks, kl);
+				break;
+			case jbvBool:
+				sift_dyn_builder_put_bool(b, ks, kl, v.val.boolean);
+				break;
+			case jbvString:
+				sift_dyn_builder_put_str(b, ks, kl, v.val.string.val, (uint32) v.val.string.len);
+				break;
+			case jbvNumeric:
+				{
+					bool		have_err = false;
+					int64		iv = sift_numeric_int8(v.val.numeric, &have_err);
+
+					if (!have_err && DatumGetInt32(DirectFunctionCall1(numeric_scale, NumericGetDatum(v.val.numeric))) == 0)
+						sift_dyn_builder_put_i64(b, ks, kl, iv);
+					else
+					{
+						double		fv = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, NumericGetDatum(v.val.numeric)));
+
+						sift_dyn_builder_put_f64(b, ks, kl, fv);
+					}
+					break;
+				}
+			default:
+				break;
+		}
+		return;
+	}
+	sift_dyn_builder_put_raw_json(b, ks, kl, JsonContainerIsArray(&jb->root) ? SIFT_DYN_ARRAY : SIFT_DYN_OBJECT,
+								  (const char *) &jb->root, VARSIZE_ANY_EXHDR(jb));
+}
+
+static bool
+find_index_map_cols(Relation rel, const SiftF2Store *store, int part_ncols,
+					int *jsonb_att_out, int *group_col_out, int *key_col_out, int *val_col_out)
+{
+	TupleDesc	tupdesc = RelationGetDescr(rel);
+	const int	ncols = Min(store->ncols, part_ncols);
+
+	if (store->host == NULL || store->host->am_kind != SIFT_AM_COL || store->schema == NULL)
+		return false;
+	for (int a = 1; a <= tupdesc->natts && a <= store->natts; a++)
+	{
+		Form_pg_attribute att = TupleDescAttr(tupdesc, a - 1);
+		const char *attname;
+		size_t		attlen;
+		int			gcol = -1,
+					kcol = -1,
+					vcol = -1,
+					nvals = 0;
+
+		if (att->attisdropped || att->atttypid != JSONBOID)
+			continue;
+		attname = NameStr(att->attname);
+		attlen = strlen(attname);
+		for (int c = 0; c < ncols; c++)
+		{
+			const SiftColDef *d = &store->schema->cols[c];
+
+			if (d->attno == a && d->kind == SIFT_COLK_GROUP && d->parent < 0 && d->path != NULL &&
+				strncmp(d->path, attname, attlen) == 0 && strcmp(d->path + attlen, ".*") == 0)
+			{
+				gcol = c;
+				break;
+			}
+		}
+		if (gcol < 0 || store->kinds[gcol] != SIFT_CELL_INT)
+			continue;
+		for (int c = 0; c < ncols; c++)
+		{
+			const SiftColDef *d = &store->schema->cols[c];
+
+			if (d->parent != gcol)
+				continue;
+			if (d->store == SIFT_COLS_STR && d->path != NULL && strstr(d->path, "#key") != NULL)
+				kcol = c;
+			else
+			{
+				vcol = c;
+				nvals++;
+			}
+		}
+		if (kcol < 0 || vcol < 0 || nvals != 1 || store->kinds[kcol] != SIFT_CELL_STR)
+			continue;
+		if (store->kinds[vcol] != SIFT_CELL_INT && store->kinds[vcol] != SIFT_CELL_F8 && store->kinds[vcol] != SIFT_CELL_STR)
+			continue;
+		*jsonb_att_out = a;
+		*group_col_out = gcol;
+		*key_col_out = kcol;
+		*val_col_out = vcol;
+		return true;
+	}
+	return false;
+}
 
 static const SiftSecInput *
 find_sec(const SiftSecInput *secs, int nsec, uint16 tag)
@@ -36,9 +173,15 @@ bool
 sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, int *nsec, uint16 hdr_ver)
 {
 	TupleDesc	tupdesc;
+	bool		is_index;
 	int			jsonb_att = 0;
 	SiftF2Store *store;
-	int			jsonb_col;
+	int			jsonb_col = -1,
+				group_col = -1,
+				key_col = -1,
+				val_col = -1;
+	SiftCellKind val_kind = SIFT_CELL_INT;
+	bool		val_is_bool = false;
 	const SiftSecInput *gdir_sec,
 			   *gran_sec,
 			   *dicts_sec;
@@ -51,18 +194,30 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 				row_cx;
 	SiftDynBuilder *b;
 	SiftDynPart *dp;
-	SiftStrCell *cells;
-	uint8	   *tags;
+	SiftStrCell *cells = NULL;
+	uint8	   *tags = NULL;
+	int64	   *g_cnt = NULL;
+	bool	   *g_null = NULL;
+	SiftStrCell *key_cells = NULL;
+	uint8	   *val_tags = NULL;
+	int64	   *val_ints = NULL;
+	double	   *val_f8s = NULL;
+	SiftStrCell *val_strs = NULL;
+	bool	   *val_null = NULL;
+	uint32		elem_cap = 0;
 	char	   *jbuf = NULL;
 	uint32		jbuf_cap = 0;
 	char	   *gbuf = NULL;
 	uint32		gbuf_cap = 0;
 	uint64		non_empty = 0;
+	bool		incomplete = false;
 	void	   *wire = NULL;
 	uint64		wire_len = 0;
 
-	if (hdr_ver < SIFT_PARTHDR_VERSION_2_1 || rel == NULL || rel->rd_rel->relkind != RELKIND_RELATION)
+	if (hdr_ver < SIFT_PARTHDR_VERSION_2_1 || rel == NULL ||
+		(rel->rd_rel->relkind != RELKIND_RELATION && rel->rd_rel->relkind != RELKIND_INDEX))
 		return false;
+	is_index = rel->rd_rel->relkind == RELKIND_INDEX;
 	if ((in->flags & SIFT_PART_FLAG_SCOPE) != 0 || in->ngranules == 0 || in->ncols == 0 || in->nrows == 0)
 		return false;
 	if (find_sec(secs, *nsec, SEC_DYN_JSONB) != NULL)
@@ -78,46 +233,56 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 	if (store == NULL)
 		return false;
 
-	tupdesc = RelationGetDescr(rel);
-	for (int a = 1; a <= tupdesc->natts && a <= store->natts; a++)
+	if (is_index)
 	{
-		Form_pg_attribute att = TupleDescAttr(tupdesc, a - 1);
-
-		if (!att->attisdropped && att->atttypid == JSONBOID &&
-			(store->path_first == NULL || store->path_first[a] < 0))
-		{
-			jsonb_att = a;
-			break;
-		}
+		if (!find_index_map_cols(rel, store, in->ncols, &jsonb_att, &group_col, &key_col, &val_col))
+			return false;
+		val_kind = store->kinds[val_col];
+		val_is_bool = store->schema->cols[val_col].type == SIFT_COLT_BOOL;
 	}
-	if (jsonb_att == 0)
-		return false;
-
-	jsonb_col = store->att_first[jsonb_att];
+	else
 	{
-		const SiftSecInput *schema_sec = find_sec(secs, *nsec, SEC_SCHEMA);
-
-		if (schema_sec != NULL && schema_sec->fill == NULL && schema_sec->data != NULL && schema_sec->len >= 4)
+		tupdesc = RelationGetDescr(rel);
+		for (int a = 1; a <= tupdesc->natts && a <= store->natts; a++)
 		{
-			int			nids = 0;
-			const SiftPartColIdentity *ids = sift_tbl_f2_schema_identities(schema_sec->data, schema_sec->len, &nids);
+			Form_pg_attribute att = TupleDescAttr(tupdesc, a - 1);
 
-			if (ids != NULL)
+			if (!att->attisdropped && att->atttypid == JSONBOID &&
+				(store->path_first == NULL || store->path_first[a] < 0))
 			{
-				jsonb_col = -1;
-				for (int p = 0; p < nids && p < in->ncols; p++)
-					if (ids[p].attnum == jsonb_att && ids[p].path_hash16 == 0 && ids[p].phys_kind == SIFT_CELL_STR)
-					{
-						jsonb_col = p;
-						break;
-					}
+				jsonb_att = a;
+				break;
 			}
 		}
-		else if (jsonb_col < 0 || jsonb_col >= store->ncols || store->kinds[jsonb_col] != SIFT_CELL_STR)
+		if (jsonb_att == 0)
+			return false;
+
+		jsonb_col = store->att_first[jsonb_att];
+		{
+			const SiftSecInput *schema_sec = find_sec(secs, *nsec, SEC_SCHEMA);
+
+			if (schema_sec != NULL && schema_sec->fill == NULL && schema_sec->data != NULL && schema_sec->len >= 4)
+			{
+				int			nids = 0;
+				const SiftPartColIdentity *ids = sift_tbl_f2_schema_identities(schema_sec->data, schema_sec->len, &nids);
+
+				if (ids != NULL)
+				{
+					jsonb_col = -1;
+					for (int p = 0; p < nids && p < in->ncols; p++)
+						if (ids[p].attnum == jsonb_att && ids[p].path_hash16 == 0 && ids[p].phys_kind == SIFT_CELL_STR)
+						{
+							jsonb_col = p;
+							break;
+						}
+				}
+			}
+			else if (jsonb_col < 0 || jsonb_col >= store->ncols || store->kinds[jsonb_col] != SIFT_CELL_STR)
+				return false;
+		}
+		if (jsonb_col < 0 || jsonb_col >= in->ncols)
 			return false;
 	}
-	if (jsonb_col < 0 || jsonb_col >= in->ncols)
-		return false;
 
 	dicts_sec = find_sec(secs, *nsec, SEC_DICTS);
 	if (dicts_sec != NULL && (dicts_sec->fill != NULL || dicts_sec->data == NULL || dicts_sec->len > PG_UINT32_MAX))
@@ -164,10 +329,16 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 		};
 
 		b = sift_dyn_builder_create(&cfg);
-		cells = palloc((Size) SIFT_GRANULE_ROWS * sizeof(SiftStrCell));
 		tags = palloc((Size) SIFT_GRANULE_ROWS * sizeof(uint8));
+		if (is_index)
+		{
+			g_cnt = palloc((Size) SIFT_GRANULE_ROWS * sizeof(int64));
+			g_null = palloc((Size) SIFT_GRANULE_ROWS * sizeof(bool));
+		}
+		else
+			cells = palloc((Size) SIFT_GRANULE_ROWS * sizeof(SiftStrCell));
 
-		for (uint32 g = 0; g < in->ngranules; g++)
+		for (uint32 g = 0; g < in->ngranules && !incomplete; g++)
 		{
 			const SiftGranuleDesc *gd = &gdir[g];
 			const char *rec;
@@ -193,6 +364,136 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 			MemoryContextSwitchTo(row_cx);
 			v = has_dicts ? sift_granule_open_part(rel, tmp_part, rec, gd->data_len, gd)
 				: sift_granule_open(rel, rec, gd->data_len, gd);
+			if (is_index)
+			{
+				int			nelems = sift_granule_chunk_len(&v, key_col);
+				uint32		elem_off = 0;
+
+				if (nelems < 0 || nelems != sift_granule_chunk_len(&v, val_col))
+				{
+					MemoryContextSwitchTo(scratch);
+					incomplete = true;
+					break;
+				}
+				sift_granule_ints(&v, group_col, g_cnt, g_null);
+				sift_granule_tags(&v, group_col, tags);
+				if (nelems > 0)
+				{
+					if ((uint32) nelems > elem_cap)
+					{
+						MemoryContextSwitchTo(scratch);
+						elem_cap = Max((uint32) nelems, elem_cap * 2);
+						key_cells = key_cells ? repalloc(key_cells, (Size) elem_cap * sizeof(SiftStrCell)) : palloc((Size) elem_cap * sizeof(SiftStrCell));
+						val_tags = val_tags ? repalloc(val_tags, (Size) elem_cap * sizeof(uint8)) : palloc((Size) elem_cap * sizeof(uint8));
+						if (val_kind == SIFT_CELL_INT)
+						{
+							val_ints = val_ints ? repalloc(val_ints, (Size) elem_cap * sizeof(int64)) : palloc((Size) elem_cap * sizeof(int64));
+							val_null = val_null ? repalloc(val_null, (Size) elem_cap * sizeof(bool)) : palloc((Size) elem_cap * sizeof(bool));
+						}
+						else if (val_kind == SIFT_CELL_F8)
+						{
+							val_f8s = val_f8s ? repalloc(val_f8s, (Size) elem_cap * sizeof(double)) : palloc((Size) elem_cap * sizeof(double));
+							val_null = val_null ? repalloc(val_null, (Size) elem_cap * sizeof(bool)) : palloc((Size) elem_cap * sizeof(bool));
+						}
+						else
+							val_strs = val_strs ? repalloc(val_strs, (Size) elem_cap * sizeof(SiftStrCell)) : palloc((Size) elem_cap * sizeof(SiftStrCell));
+						MemoryContextSwitchTo(row_cx);
+					}
+					sift_granule_strs(&v, key_col, key_cells);
+					sift_granule_tags(&v, val_col, val_tags);
+					if (val_kind == SIFT_CELL_INT)
+						sift_granule_ints(&v, val_col, val_ints, val_null);
+					else if (val_kind == SIFT_CELL_F8)
+						sift_granule_f8(&v, val_col, val_f8s, val_null);
+					else
+						sift_granule_strs(&v, val_col, val_strs);
+				}
+				MemoryContextSwitchTo(scratch);
+
+				for (uint16 r = 0; r < gd->nrows && !incomplete; r++)
+				{
+					if (g_null[r])
+					{
+						if (tags[r] == SIFT_COLTAG_OBJECT)
+						{
+							uint32		rlen = 0;
+							const char *ref = sift_granule_exc_payload(&v, group_col, r, &rlen);
+							Jsonb	   *jb = dyn_decode_jsonb(ref, rlen, &jbuf, &jbuf_cap, row_cx, scratch);
+
+							if (jb == NULL)
+							{
+								incomplete = true;
+								break;
+							}
+							sift_dyn_builder_add_jsonb(b, jb);
+							non_empty++;
+						}
+						else
+						{
+							sift_dyn_builder_begin_row(b);
+							sift_dyn_builder_end_row(b);
+						}
+						continue;
+					}
+					{
+						uint32		cnt = (uint32) g_cnt[r];
+
+						if (g_cnt[r] < 0 || elem_off + cnt > (uint32) nelems)
+						{
+							incomplete = true;
+							break;
+						}
+						sift_dyn_builder_begin_row(b);
+						for (uint32 e = elem_off; e < elem_off + cnt; e++)
+						{
+							const char *ks = key_cells[e].p;
+							uint32		kl = key_cells[e].len;
+							bool		vnull;
+
+							if (ks == NULL)
+							{
+								incomplete = true;
+								break;
+							}
+							vnull = val_kind == SIFT_CELL_STR ? val_strs[e].p == NULL : val_null[e];
+							if (!vnull)
+							{
+								if (val_kind == SIFT_CELL_INT)
+								{
+									if (val_is_bool)
+										sift_dyn_builder_put_bool(b, ks, kl, val_ints[e] != 0);
+									else
+										sift_dyn_builder_put_i64(b, ks, kl, val_ints[e]);
+								}
+								else if (val_kind == SIFT_CELL_F8)
+									sift_dyn_builder_put_f64(b, ks, kl, val_f8s[e]);
+								else
+									sift_dyn_builder_put_str(b, ks, kl, val_strs[e].p, val_strs[e].len);
+							}
+							else if (val_tags[e] == SIFT_COLTAG_JNULL)
+								sift_dyn_builder_put_null(b, ks, kl);
+							else if (val_tags[e] != 0)
+							{
+								uint32		rlen = 0;
+								const char *ref = sift_granule_exc_payload(&v, val_col, e, &rlen);
+								Jsonb	   *jb = dyn_decode_jsonb(ref, rlen, &jbuf, &jbuf_cap, row_cx, scratch);
+
+								if (jb == NULL)
+								{
+									incomplete = true;
+									break;
+								}
+								dyn_put_jsonb_val(b, ks, kl, jb);
+							}
+						}
+						sift_dyn_builder_end_row(b);
+						if (cnt > 0)
+							non_empty++;
+						elem_off += cnt;
+					}
+				}
+				continue;
+			}
 			sift_granule_strs(&v, jsonb_col, cells);
 			sift_granule_tags(&v, jsonb_col, tags);
 			MemoryContextSwitchTo(scratch);
@@ -213,26 +514,11 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 						continue;
 					}
 				}
-				if (cells[r].p != NULL && cells[r].len >= 1)
 				{
-					Jsonb	   *jb;
+					Jsonb	   *jb = dyn_decode_jsonb(cells[r].p, cells[r].len, &jbuf, &jbuf_cap, row_cx, scratch);
 
-					if (jbuf_cap < cells[r].len)
+					if (jb != NULL)
 					{
-						jbuf_cap = Max(cells[r].len, 4096U);
-						jbuf = jbuf ? repalloc(jbuf, jbuf_cap) : palloc(jbuf_cap);
-					}
-					memcpy(jbuf, cells[r].p, cells[r].len);
-					if (VARSIZE_ANY(jbuf) <= cells[r].len)
-					{
-						if (!VARATT_IS_EXTENDED(jbuf))
-							jb = (Jsonb *) jbuf;
-						else
-						{
-							MemoryContextSwitchTo(row_cx);
-							jb = DatumGetJsonbP(PointerGetDatum(jbuf));
-							MemoryContextSwitchTo(scratch);
-						}
 						sift_dyn_builder_add_jsonb(b, jb);
 						non_empty++;
 						continue;
@@ -243,11 +529,11 @@ sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, 
 			}
 		}
 
-		if (non_empty > 0)
+		if (non_empty > 0 && !incomplete)
 		{
 			dp = sift_dyn_builder_finish(b);
 			MemoryContextSwitchTo(old);
-			wire = sift_dyn_serialize(dp, &wire_len);
+			wire = is_index ? sift_dyn_serialize_zones(dp, &wire_len) : sift_dyn_serialize(dp, &wire_len);
 			MemoryContextSwitchTo(scratch);
 			sift_dyn_part_free(dp);
 		}

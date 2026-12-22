@@ -301,6 +301,7 @@ extern void sift_f2_agg_time_bound_zones(const SiftAggSpec *spec, const SiftAggI
 extern void sift_f2_agg_star_zone_tests(const struct SiftAggStarRun *star, const SiftColSchema *schema, const int *first, bool table, SiftColPrune *zones, int *n);
 extern const SiftColPrune *sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const struct SiftAggStarRun *star, int *n, SiftAggScanStats *stats);
 extern const SiftDynPred *sift_f2_agg_dyn_preds(const SiftAggSpec *spec, Relation host, int *n);
+extern void sift_f2_agg_scan_set_dyn(IndexScanDesc scan, const SiftAggSpec *spec, Relation index);
 extern void sift_f2_agg_ext_preds(const SiftAggSpec *spec, Relation rel, const SiftColSchema *schema, const int *first, SiftColPred **out, int *nout);
 extern void sift_f2_agg_scan_set_ext(IndexScanDesc scan, const SiftAggSpec *spec, Relation index);
 /* The granules the scan counted since the last call, added to its stats */

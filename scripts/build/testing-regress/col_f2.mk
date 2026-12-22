@@ -140,6 +140,7 @@ TESTING_REGRESS += col/f2/f23_unique_filter
 TESTING_REGRESS += col/f2/f24_b_exact_validation
 TESTING_REGRESS += col/f2/f24_c_blocked_wide_rowpack
 TESTING_REGRESS += col/f2/f24_d_compact_encodings
+TESTING_REGRESS += col/f2/f25_col_dyn_jsonb
 TESTING_REGRESS += col/f2/f2src_vis_fence
 TESTING_REGRESS += col/f2/filtered_union_exact
 TESTING_REGRESS += col/f2/float_zones
