@@ -13,6 +13,7 @@
 #include "commands/defrem.h"
 #include "utils/snapmgr.h"
 
+#include "col/compress.h"
 #include "col/f2/compact/lineage.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/derived/dirty_plan.h"
@@ -130,6 +131,8 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 			share_records(sh, records, build);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
+		sift_colz_cctx_release();
+		sift_mem_trim_os();
 		if (sh->creating)
 			sift_f2_progress_part_done(index, parts[at].part.nrows);
 		else if (sh->report_progress && !IsParallelWorker())
@@ -250,6 +253,8 @@ build_worker_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *part, Rela
 			share_records(sh, records, build);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
+		sift_colz_cctx_release();
+		sift_mem_trim_os();
 	}
 	MemoryContextDelete(cx);
 }
@@ -309,6 +314,8 @@ build_dirty_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *parts,
 			share_records(sh, records, build);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
+		sift_colz_cctx_release();
+		sift_mem_trim_os();
 		build->previous = NULL;
 #ifdef SIFT_TESTING
 		if (IsParallelWorker())

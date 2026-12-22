@@ -24,6 +24,7 @@
 #include "agg/stats.h"
 #include "agg/order/bsort.h"
 #include "core/spool.h"
+#include "col/compress.h"
 #include "col/f2/cache.h"
 #include "col/f2/part/format.h"
 #include "col/f2/compact/transform_log.h"
@@ -277,6 +278,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				build->plan_dirty_bits = NULL;
 				MemoryContextSwitchTo(cx);
 				MemoryContextReset(part_cx);
+				sift_colz_cctx_release();
+				sift_mem_trim_os();
 				if ((busy = sift_maint_step_lock_waiter())) { build->yielded = false; defer_reasons |= SIFT_DDEFER_LOCK_WAITER; break; }
 				const bool	whole = !build->yielded && !prefix_stale;
 

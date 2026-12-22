@@ -3058,11 +3058,11 @@ col/f2/prefetch/prefetch.c	allocate*3 loop*2	sift_pf_plan
 col/f2/prefetch/prefetch.c	loop	sift_pf_batch sift_pf_survivor_spans
 col/f2/proj/am.c	allocate callback loop	proj_prepare
 col/f2/proj/am.c	allocate loop*4	proj_write_part
-col/f2/proj/am.c	allocate loop*5	proj_merge_runs
-col/f2/proj/am.c	allocate*2 loop	proj_run_read_row
+col/f2/proj/am.c	allocate*2	proj_run_ensure_buf
 col/f2/proj/am.c	allocate*2 loop*2	proj_spill_run
+col/f2/proj/am.c	allocate*4 loop*4	proj_merge_runs
 col/f2/proj/am.c	callback	proj_build_part proj_col_delta_bloom proj_hash_options proj_options proj_reuse_part proj_validate
-col/f2/proj/am.c	loop	proj_heap_sift_down
+col/f2/proj/am.c	loop	proj_heap_sift_down proj_run_close proj_run_read_row
 col/f2/proj/am.c	loop*2	proj_read_columns
 col/f2/proj/am.c	loop*4	sift_derived_proj_spec
 col/f2/proj/am.c	sql	sift_proj_handler

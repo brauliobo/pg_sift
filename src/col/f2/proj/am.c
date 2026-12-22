@@ -165,9 +165,9 @@ typedef struct ProjRun
 	uint64		pos;
 	uint64		tid;
 	uint8		key[SIFT_BOUND_BYTES];
-	SiftCell	cells[SIFT_PROJ_LAYOUT_MAX];
-	char	   *str_buf[SIFT_PROJ_LAYOUT_MAX];
-	Size		str_cap[SIFT_PROJ_LAYOUT_MAX];
+	SiftCell   *cells;
+	char	  **str_buf;
+	Size	   *str_cap;
 } ProjRun;
 
 typedef struct ProjWriter
@@ -189,10 +189,39 @@ typedef struct ProjWriter
 } ProjWriter;
 
 static void
+proj_write_cell(SiftSpool *sp, SiftCellKind kind, const SiftCell *cell)
+{
+	uint8		hdr = (cell->isnull ? 1 : 0) | (cell->tag << 1);
+
+	sift_spool_write(sp, &hdr, sizeof(hdr));
+	if (cell->tag != 0)
+	{
+		uint32		xplen = cell->xp != NULL ? cell->xplen : 0;
+
+		sift_spool_write(sp, &xplen, sizeof(xplen));
+		if (xplen > 0)
+			sift_spool_write(sp, cell->xp, xplen);
+		return;
+	}
+	if (cell->isnull)
+		return;
+	if (kind == SIFT_CELL_INT)
+		sift_spool_write(sp, &cell->i, sizeof(cell->i));
+	else if (kind == SIFT_CELL_F8)
+		sift_spool_write(sp, &cell->f, sizeof(cell->f));
+	else if (kind == SIFT_CELL_STR)
+	{
+		sift_spool_write(sp, &cell->slen, sizeof(cell->slen));
+		if (cell->slen > 0 && cell->s != NULL)
+			sift_spool_write(sp, cell->s, cell->slen);
+	}
+}
+
+static void
 proj_spill_run(ProjWriter *w)
 {
 	const SiftPartSpec *spec = &w->layout->spec;
-	SiftSpool  *sp = sift_spool_budget(BLCKSZ);
+	SiftSpool  *sp = sift_spool_budget(0);
 	uint32		n = (uint32) w->rows->n;
 
 	sift_rowbuf_sort(w->rows, spec);
@@ -204,9 +233,7 @@ proj_spill_run(ProjWriter *w)
 		{
 			SiftCell	cell = sift_rowbuf_cell(w->rows, c, (int) r);
 
-			sift_spool_write(sp, &cell, sizeof(SiftCell));
-			if (cell.tag == 0 && spec->kinds[c] == SIFT_CELL_STR && cell.slen > 0 && cell.s != NULL)
-				sift_spool_write(sp, cell.s, cell.slen);
+			proj_write_cell(sp, spec->kinds[c], &cell);
 		}
 	}
 	if (w->nruns == w->runs_cap)
@@ -222,6 +249,18 @@ proj_spill_run(ProjWriter *w)
 	sift_mem_release_os(w->budget);
 }
 
+static void
+proj_run_ensure_buf(ProjRun *run, int c, uint32 len)
+{
+	if (run->str_cap[c] < len)
+	{
+		run->str_cap[c] = Max((Size) len, 64);
+		run->str_buf[c] = run->str_buf[c] == NULL
+			? palloc(run->str_cap[c])
+			: repalloc(run->str_buf[c], run->str_cap[c]);
+	}
+}
+
 static bool
 proj_run_read_row(ProjRun *run, const SiftPartSpec *spec)
 {
@@ -232,25 +271,60 @@ proj_run_read_row(ProjRun *run, const SiftPartSpec *spec)
 	for (int c = 0; c < spec->ncols; c++)
 	{
 		SiftCell   *cell = &run->cells[c];
+		uint8		hdr;
 
-		sift_spool_read(run->spool, cell, sizeof(SiftCell));
-		if (cell->tag == 0 && spec->kinds[c] == SIFT_CELL_STR && cell->slen > 0)
+		*cell = (SiftCell) {0};
+		sift_spool_read(run->spool, &hdr, sizeof(hdr));
+		cell->isnull = (hdr & 1) != 0;
+		cell->tag = hdr >> 1;
+		if (cell->tag != 0)
 		{
-			if (run->str_cap[c] < cell->slen)
+			sift_spool_read(run->spool, &cell->xplen, sizeof(cell->xplen));
+			if (cell->xplen > 0)
 			{
-				run->str_cap[c] = Max(cell->slen, 64);
-				run->str_buf[c] = run->str_buf[c] == NULL
-					? palloc(run->str_cap[c])
-					: repalloc(run->str_buf[c], run->str_cap[c]);
+				proj_run_ensure_buf(run, c, cell->xplen);
+				sift_spool_read(run->spool, run->str_buf[c], cell->xplen);
+				cell->xp = run->str_buf[c];
 			}
-			sift_spool_read(run->spool, run->str_buf[c], cell->slen);
-			cell->s = run->str_buf[c];
 		}
-		else if (cell->tag == 0 && spec->kinds[c] == SIFT_CELL_STR)
-			cell->s = "";
+		else if (!cell->isnull)
+		{
+			if (spec->kinds[c] == SIFT_CELL_INT)
+				sift_spool_read(run->spool, &cell->i, sizeof(cell->i));
+			else if (spec->kinds[c] == SIFT_CELL_F8)
+				sift_spool_read(run->spool, &cell->f, sizeof(cell->f));
+			else if (spec->kinds[c] == SIFT_CELL_STR)
+			{
+				sift_spool_read(run->spool, &cell->slen, sizeof(cell->slen));
+				if (cell->slen > 0)
+				{
+					proj_run_ensure_buf(run, c, cell->slen);
+					sift_spool_read(run->spool, run->str_buf[c], cell->slen);
+					cell->s = run->str_buf[c];
+				}
+				else
+					cell->s = "";
+			}
+		}
 	}
 	run->pos++;
 	return true;
+}
+
+static void
+proj_run_close(ProjRun *run, int ncols)
+{
+	for (int c = 0; c < ncols; c++)
+		if (run->str_buf != NULL && run->str_buf[c] != NULL)
+		{
+			pfree(run->str_buf[c]);
+			run->str_buf[c] = NULL;
+		}
+	if (run->spool != NULL)
+	{
+		sift_spool_close(run->spool);
+		run->spool = NULL;
+	}
 }
 
 static int
@@ -298,14 +372,23 @@ static void
 proj_merge_runs(ProjWriter *w)
 {
 	const SiftPartSpec *spec = &w->layout->spec;
+	int			ncols = Max(spec->ncols, 1);
 	int		   *heap = palloc_array(int, w->nruns);
+	SiftCell   *all_cells = palloc_array(SiftCell, (Size) w->nruns * ncols);
+	char	  **all_str = palloc0_array(char *, (Size) w->nruns * ncols);
+	Size	   *all_cap = palloc0_array(Size, (Size) w->nruns * ncols);
 	int			hlen = 0;
 
 	for (int i = 0; i < w->nruns; i++)
 	{
+		w->runs[i].cells = all_cells + (Size) i * ncols;
+		w->runs[i].str_buf = all_str + (Size) i * ncols;
+		w->runs[i].str_cap = all_cap + (Size) i * ncols;
 		sift_spool_rewind(w->runs[i].spool);
 		if (proj_run_read_row(&w->runs[i], spec))
 			heap[hlen++] = i;
+		else
+			proj_run_close(&w->runs[i], spec->ncols);
 	}
 	for (int i = hlen / 2 - 1; i >= 0; i--)
 		proj_heap_sift_down(w->runs, heap, hlen, i);
@@ -318,18 +401,19 @@ proj_merge_runs(ProjWriter *w)
 			flush_rows(w);
 		sift_rowbuf_add(w->rows, run->tid, FrozenTransactionId, 0, 0, run->key, run->cells, NULL);
 		if (!proj_run_read_row(run, spec))
+		{
+			proj_run_close(run, spec->ncols);
 			heap[0] = heap[--hlen];
+		}
 		if (hlen > 0)
 			proj_heap_sift_down(w->runs, heap, hlen, 0);
 	}
 	pfree(heap);
 	for (int i = 0; i < w->nruns; i++)
-	{
-		for (int c = 0; c < spec->ncols; c++)
-			if (w->runs[i].str_buf[c] != NULL)
-				pfree(w->runs[i].str_buf[c]);
-		sift_spool_close(w->runs[i].spool);
-	}
+		proj_run_close(&w->runs[i], spec->ncols);
+	pfree(all_cap);
+	pfree(all_str);
+	pfree(all_cells);
 	pfree(w->runs);
 	w->runs = NULL;
 	w->nruns = 0;
