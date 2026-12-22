@@ -9,7 +9,7 @@ DECLARE
 	stop timestamptz := clock_timestamp() + make_interval(secs => seconds);
 BEGIN
 	WHILE clock_timestamp() < stop LOOP
-		IF NOT EXISTS (SELECT FROM sift_internal.maint_queue() WHERE relation = idx) THEN RETURN true; END IF;
+		IF NOT EXISTS (SELECT FROM sift_internal.maint_queue() WHERE relation = idx AND job = 'derived_refresh') THEN RETURN true; END IF;
 		PERFORM pg_sleep(0.02);
 	END LOOP;
 	RETURN false;
@@ -93,7 +93,7 @@ SELECT sift._test_maint_enqueue('dyc_base'::regclass, 11) IN ('queued', 'coalesc
  t
 (1 row)
 
-SELECT sift._test_maint_rel_stats('dyc_preagg', true) IS NOT NULL AS watching;
+SELECT sift._test_maint_rel_stats('dyc_preagg', true, 'derived_refresh') IS NOT NULL AS watching;
  watching 
 ----------
  t
@@ -112,7 +112,7 @@ SELECT state, maint_failures FROM sift.status('dyc_preagg');
  ready |              0
 (1 row)
 
-SELECT attempts BETWEEN 1 AND 4 AS bounded_claims FROM sift._test_maint_rel_stats('dyc_preagg');
+SELECT attempts BETWEEN 1 AND 4 AS bounded_claims FROM sift._test_maint_rel_stats('dyc_preagg', false, 'derived_refresh');
  bounded_claims 
 ----------------
  t
