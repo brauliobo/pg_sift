@@ -42,6 +42,7 @@
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/list_meas.h"
+#include "col/f2/scope/list_cube.h"
 #include "col/f2/scope/map_meas.h"
 
 static void
@@ -482,9 +483,14 @@ build_serial(SiftScopeCursor *scan, int excl_leaf, const SiftScopeBuildSpec *spe
 		}
 		else
 		{
+			StringInfoData lc_buf = {0};
+
+			sift_f2s_list_cube_attach(scan, b, spec->legacy_f2, excl_leaf, 0, scan->input->granules, 0, 0, &lc_buf);
 			if (scan->cfg->report_progress)
 				sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
 			sift_scope_build_end(b, NULL, SIFT_SCOPE_BUILD_STATS);
+			if (lc_buf.data != NULL)
+				pfree(lc_buf.data);
 		}
 	}
 	PG_CATCH();

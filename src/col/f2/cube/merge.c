@@ -16,6 +16,7 @@
 #include "core/bounds.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/list_cube.h"
 #include "col/f2/cube/mpost.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/part_contrib.h"
@@ -24,7 +25,7 @@
 #include "core/tempfile.h"
 
 /* What the writer of an object decides from its size, not from the spec */
-#define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_DICT64 | SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS | SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3)
+#define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_DICT64 | SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS | SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3 | SIFT_SMETA_LIST_CUBE)
 
 static inline void
 merge_sample_peak(const SiftScopeMergeJob *job, MemoryContext root_cx)
@@ -638,8 +639,27 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	sift_scpool_attach_budget(&mp_pool, pb);
 	if (!sift_mpost_merge_sources(job, &mp_pool, &em.member_postings))
 		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: malformed member postings section"));
-	merge_sample_peak(job, root_cx);
-	sift_emit_stream_finish(st, &em);
+	{
+		StringInfoData lc_buf = {0};
+		const SiftScopeMeta **lc_src = job->nsrc > 0 ? palloc(job->nsrc * sizeof(*lc_src)) : NULL;
+
+		for (uint32 i = 0; i < job->nsrc; i++)
+			lc_src[i] = job->src[i].meta;
+		initStringInfo(&lc_buf);
+		if (lc_src != NULL && sift_slc_merge(lc_src, job->nsrc, &lc_buf))
+		{
+			em.list_cube = (SiftScopeSection) {.p = lc_buf.data, .len = (uint64) lc_buf.len};
+			em.hdr.flags |= SIFT_SMETA_LIST_CUBE;
+		}
+		else
+			em.hdr.flags &= ~SIFT_SMETA_LIST_CUBE;
+		if (lc_src != NULL)
+			pfree(lc_src);
+		merge_sample_peak(job, root_cx);
+		sift_emit_stream_finish(st, &em);
+		if (lc_buf.data != NULL)
+			pfree(lc_buf.data);
+	}
 	sift_scpool_close(&mp_pool);
 	sift_pcw_close(&pcw);
 	*stp = NULL;

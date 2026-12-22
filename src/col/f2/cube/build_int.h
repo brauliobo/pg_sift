@@ -238,6 +238,7 @@ struct SiftScopeBuild
 	uint32		nnodes;
 	uint32		capnodes;
 	SiftScopePartMapEntry *parts;
+	SiftScopeSection list_cube;
 	uint64	   *part_ids;
 	uint32	   *part_phys_first;
 	uint64		first_part_id;

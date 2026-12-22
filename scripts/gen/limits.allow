@@ -418,6 +418,13 @@ SIFT_TB_MAX_DEPTH	maximum expression nesting depth peeled when deriving inverse 
 MAP_LDIM_ZONES_MAX_BYTES	maximum bytes read for an external base SEC_ZONES slice per part in offer_ldim_int_zone (64 KiB in col/f2/agg/map_preagg_emit.c): larger slices skip the pre-open join-hull proof without changing results
 SIFT_DAYBLOCK_KEY_PACK_MAX_RAW	maximum raw payload bytes packed into a single multi-month key-packed dayblock (4 KiB in col/f2/cube/dayblock_int.h): larger keys fall back to per-month dayblocks without changing results
 SCOPE_MAX_BIN_BANDS	maximum CASE score-band buckets served from stored 5-bin scope histograms (6 in agg/scope/scope.h: 5 value bins plus NULL); queries with more bands fall back without changing results
+SCOPE_MAX_LC_COLS	maximum jsonb_to_recordset output columns mapped against SEC_SCOPE_LIST_CUBE (32 in agg/scope/scope.h); wider recordsets fall back to Sift Aggregate without changing results
+SCOPE_MAX_LC_FILTERS	maximum element WHERE and FILTER predicates tracked for SEC_SCOPE_LIST_CUBE (16 in agg/scope/scope.h); queries with more predicates fall back without changing results
+SIFT_SLC_MAX_CELLS	maximum distinct (scope_key, group, month, str_ids) cells retained per SEC_SCOPE_LIST_CUBE build (262144 in col/f2/cube/list_cube.h); overflowing groups are marked incomplete and fall back cleanly
+SIFT_SLC_MAX_GROUPS	maximum shredded array groups summarized in SEC_SCOPE_LIST_CUBE (4 in col/f2/cube/list_cube.h); extra groups fall back to Sift Aggregate without changing results
+SIFT_SLC_MAX_STR	maximum string key/enum leaves per SEC_SCOPE_LIST_CUBE group (3 in col/f2/cube/list_cube.h); extra leaves fall back cleanly
+SIFT_SLC_MAX_STRINGS	maximum distinct dictionary strings retained in SEC_SCOPE_LIST_CUBE (65536 in col/f2/cube/list_cube.h); high-cardinality groups are marked incomplete and fall back cleanly
+SIFT_SLC_MAX_VAL	maximum numeric measure leaves per SEC_SCOPE_LIST_CUBE group (2 in col/f2/cube/list_cube.h); extra leaves fall back cleanly
 SIFT_LOOKUP_ROUTE_MAX_LEAVES	leaves of the lookup route directory: route publication folds leaves to stay under it, a layout bound and not a limit a user can reach
 SIFT_EXT_TOP2_MAX_CNT	wire-format threshold in col/f2/cube/extrema_wire.h: emit a second-extremum delta only when the primary extremum count is 1, not a user-facing limit
 SIFT_SCOPE_OPT_LRU_SLOTS	per-reader opt-stream sub-chunk LRU slots in col/f2/scope/chunk_tree.h (4): bounded internal cache avoiding EOF/payload eviction without changing results

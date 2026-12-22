@@ -24,6 +24,8 @@ typedef struct SiftPlanScopeMap
 	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
 	int			nrollups;
 	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
+	uint8		nlist_cubes;
+	SiftScopeLayoutListCube list_cubes[SIFT_SCOPE_LAYOUT_LIST_CUBES];
 } SiftPlanScopeMap;
 
 typedef struct SiftPlanPreagg

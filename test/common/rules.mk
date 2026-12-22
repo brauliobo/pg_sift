@@ -17,7 +17,7 @@ GRANULE_READ   = col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c
 
 # Format 2 scope-cube core sources shared by test/unit (mk/f2.mk) and the f2granule target of test/fuzz
 F2_CUBE_READ   = col/f2/cube/cubewire.c col/f2/cube/cube.c col/f2/cube/dim.c col/f2/cube/opt_stream.c col/f2/cube/native_v3.c col/f2/cube/native_v3_read.c \
-                 col/f2/cube/pair_ckpt.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/object.c col/f2/cube/object_excl.c col/f2/cube/object_fit.c col/f2/cube/list_meas.c \
+                 col/f2/cube/pair_ckpt.c col/f2/cube/mpost_read.c col/f2/rdep.c col/f2/cube/object.c col/f2/cube/object_excl.c col/f2/cube/object_fit.c col/f2/cube/list_meas.c col/f2/cube/list_cube.c \
                  col/f2/cube/route.c col/f2/cube/ring_io.c col/f2/cube/map_meas.c col/f2/cube/dayblock.c col/f2/cube/dayblock_sparse.c \
                  col/f2/cube/dayblock_widen.c col/f2/cube/ent_month.c col/f2/cube/ent_month_day.c col/f2/cube/ent_month_part.c col/f2/cube/ent_month_read.c col/f2/cube/pool.c \
                  col/f2/cube/emit_stream.c col/f2/cube/emit.c

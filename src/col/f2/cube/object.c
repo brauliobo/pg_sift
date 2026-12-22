@@ -316,6 +316,7 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DSET_STREAMS, &m->dset_streams);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_LAZY_GROUPS, &m->lazy_groups);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_ABSORBED, &m->absorbed);
+	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_LIST_CUBE, &m->list_cube);
 	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DIMS_META, &m->dims_meta))
 	{
 		SiftScopeDimsMetaHdr dmh = {0};

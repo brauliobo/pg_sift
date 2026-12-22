@@ -36,6 +36,7 @@ typedef enum ScopeColKind
 	SCOPE_COL_PERIOD,
 	SCOPE_COL_LOOKUP,
 	SCOPE_COL_BIN_BAND,
+	SCOPE_COL_LC_STR,
 	SCOPE_COL_KIND_COUNT
 } ScopeColKind;
 
@@ -56,6 +57,24 @@ scope_col_idx(int col, ScopeColKind kind)
 
 #define SCOPE_TOPK_MAX	1000
 #define SCOPE_MAX_BIN_BANDS 6
+#define SCOPE_MAX_LC_FILTERS 16
+#define SCOPE_MAX_LC_COLS 32
+
+typedef enum ScopeLcFilterOp
+{
+	SLC_FLT_EQ = 0,
+	SLC_FLT_NE = 1,
+	SLC_FLT_IS_NULL = 2,
+	SLC_FLT_IS_NOT_NULL = 3
+} ScopeLcFilterOp;
+
+typedef struct ScopeListCubeFilter
+{
+	uint8		str_idx;
+	uint8		op;
+	uint8		is_where;
+	int16		val_idx;
+} ScopeListCubeFilter;
 #define SCOPE_FCLAUSE_DIST_DIM 0x0400
 #define SCOPE_FCLAUSE_DIST_NOTNULL 0x0800
 #define SCOPE_FCLAUSE_ARR_FLAG 0x1000
@@ -212,6 +231,13 @@ typedef struct ScopeSpec
 	int			bin_band_meas;		/* measure slot for bin bands (-1 when map_each uses active slot) */
 	uint8		bin_band_masks[SCOPE_MAX_BIN_BANDS]; /* 6-bit mask per band: bits 0..4 = bin_n[0..4], bit 5 = nnull */
 	List	   *bin_band_vals;		/* nbin_bands Consts: output label per band */
+	bool		list_cube;			/* CROSS JOIN LATERAL jsonb_to_recordset over SEC_SCOPE_LIST_CUBE */
+	uint8		lc_group_idx;
+	uint8		lc_ngroup_strs;
+	uint8		lc_group_str[SIFT_SCOPE_LAYOUT_LC_STR];
+	uint8		lc_nfilters;
+	ScopeListCubeFilter lc_filters[SCOPE_MAX_LC_FILTERS];
+	List	   *lc_filter_vals;		/* List of String* constants for SLC_FLT_EQ/NE */
 } ScopeSpec;
 
 typedef struct SiftScopeMemberWeight
@@ -341,6 +367,10 @@ typedef struct ScopePlan
 	Expr	   *bin_band_expr;		/* GROUP BY CASE expression compiled into bin_band_* */
 	int			bin_qual_meas;		/* fact-level bin filter measure (-1: none) */
 	int			bin_qual_mask;		/* fact-level 6-bit bin filter mask */
+	RelOptInfo *lc_rel;				/* LATERAL jsonb_to_recordset RTE_FUNCTION rel (list_cube.c) */
+	int			lc_ncols;
+	int8		lc_col_str[SCOPE_MAX_LC_COLS];
+	int8		lc_col_val[SCOPE_MAX_LC_COLS];
 } ScopePlan;
 
 /* The statement binds the keys of the summary: by an expression, or by the relations it joins to the key (intersected with the keys it names) */

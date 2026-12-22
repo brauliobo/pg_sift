@@ -313,9 +313,12 @@ typedef struct SiftF2ScopeLayout
 	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
 	int			nrollups;
 	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
+	uint8		nlist_cubes;
+	SiftScopeLayoutListCube list_cubes[SIFT_SCOPE_LAYOUT_LIST_CUBES];
 } SiftF2ScopeLayout;
 
 extern bool sift_f2_scope_layout_storage(const SiftScopeStorage *storage, int ord, SiftF2ScopeLayout *out);
 extern bool sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out);
+extern bool sift_f2_scope_list_cube_clean(const SiftF2Scope *sc);
 
 #endif							/* SIFT_F2_SCOPE_H */

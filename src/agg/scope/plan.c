@@ -128,6 +128,11 @@ compile_agg(ScopePlan *p, Aggref *written)
 	}
 	if (p->spec.map_each && sift_agg_scope_map_each_agg(p, written, a, &g))
 		;
+	else if (p->spec.list_cube)
+	{
+		if (!sift_agg_scope_list_cube_agg(p, written, a, &g))
+			return false;
+	}
 	else if (sift_agg_agg_kind(a, &g.kind) && (arg = (const Expr *) sift_agg_scope_case_count(a, g.kind)) != NULL)
 	{
 		int			bmask;
@@ -231,6 +236,13 @@ compile_walk(Node *n, ScopePlan *p)
 
 		if (ms >= 0)
 			return add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_MAP_KEY, ms)), false;
+	}
+	if (p->spec.list_cube)
+	{
+		const int	ls = sift_agg_scope_list_cube_out_col(p, n);
+
+		if (ls >= 0)
+			return add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_LC_STR, ls)), false;
 	}
 	if (p->spec.nlookup_groups > 0)
 	{
@@ -350,6 +362,8 @@ compile_groups(ScopePlan *p)
 			add_col(p, (Expr *) g, sift_agg_scope_period_col(p, g));
 		else if (p->spec.map_each && sift_agg_scope_map_each_group(p, g))
 			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_MAP_KEY, p->spec.nmap_groups - 1));
+		else if (p->spec.list_cube && sift_agg_scope_list_cube_group(p, g, &kr_idx))
+			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_LC_STR, kr_idx));
 		else if (p->nlookup_rels > 0 && sift_agg_scope_compile_lookup_group(p, g, &kr_idx))
 			add_col(p, (Expr *) g, scope_col_slot(SCOPE_COL_LOOKUP, kr_idx));
 		else if (sift_agg_scope_compile_bin_band(p, g))
@@ -442,14 +456,16 @@ static bool
 compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 {
 	sift_agg_scope_periods_begin(p);
-	if (!((p->map_rel == NULL || sift_agg_scope_map_each_prepare(p)) && compile_groups(p) && sift_agg_scope_add_dim_out_exprs(p, out, extra) &&
+	if (!((p->map_rel == NULL || sift_agg_scope_map_each_prepare(p)) &&
+		  (p->lc_rel == NULL || sift_agg_scope_list_cube_prepare(p)) && compile_groups(p) && sift_agg_scope_add_dim_out_exprs(p, out, extra) &&
 		  sift_agg_scope_add_lookup_out_exprs(p, out, extra) && sift_agg_scope_key_filter(p) && compile_fact_quals(p) &&
 		  sift_agg_scope_compile_dim_joins(p) && sift_agg_scope_compile_lookups(p) &&
 		  (!p->spec.grouped_const || p->spec.key_given) &&
 		  ((p->spec.key_given && !p->spec.key_array) || p->spec.by_key || p->spec.nkey_rel_groups > 0 || !p->spec.by_month) &&
 		  compile_exprs(p, (Node *) out->reltarget->exprs) && (extra->havingQual == NULL || compile_exprs(p, extra->havingQual)) &&
 		  sift_agg_scope_finalize_dims(p) && (p->spec.nperiods == 0 || p->spec.ndim_joins == 0) &&
-		  (!p->spec.map_each || sift_agg_scope_map_each_finalize(p)) && sift_agg_scope_finalize_lookups(p) &&
+		  (!p->spec.map_each || sift_agg_scope_map_each_finalize(p)) &&
+		  (!p->spec.list_cube || sift_agg_scope_list_cube_finalize(p)) && sift_agg_scope_finalize_lookups(p) &&
 		  sift_agg_scope_finalize_bin_bands(p) &&
 		  (!p->spec.by_member || (p->layout.has_entity_month && p->layout.has_dsets && p->spec.key_given && !p->spec.key_array && !p->spec.has_dim_usage && p->spec.nkey_rel_groups == 0 && !p->spec.by_key)) &&
 		  (!p->spec.member_rollup || (!p->has_distinct_agg && !p->spec.by_month && !p->spec.map_each && p->spec.nlookups == 0 && p->leaf == NULL)) &&
@@ -940,6 +956,7 @@ sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 	{
 		if (sift_agg_scope_try_periods(scope, root, input_rel, out, extra, &semi) || sift_agg_scope_try_dim_compose(scope, root, input_rel, out, extra) ||
 			sift_agg_scope_try_key_rels(scope, root, input_rel, out, extra) || sift_agg_scope_try_map_each(scope, root, input_rel, out, extra, &semi) ||
+			sift_agg_scope_try_list_cube(scope, root, input_rel, out, extra, &semi) ||
 			sift_agg_scope_try_deferred_lookup(scope, root, input_rel, out, extra, &semi))
 			return;
 		return scope_refuse(sift_agg_scope_shape_why(root, semi.base), true);

@@ -44,6 +44,7 @@
 #include "col/f2/scope/handoff.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/list_meas.h"
+#include "col/f2/scope/list_cube.h"
 #include "col/f2/scope/map_meas.h"
 #include "core/tempfile.h"
 
@@ -249,6 +250,8 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 		b = sift_scope_build_begin(&spec, scan->pm);
 		sift_f2s_dims_seed(b, dim_plan);
 		sift_f2s_scan(scan, b, sh->excl_leaf, dim_plan, quota.first, quota.end, mem);
+		StringInfoData lc_buf = {0};
+		sift_f2s_list_cube_attach(scan, b, spec.legacy_f2, sh->excl_leaf, quota.first, quota.end, spec.key_shard_id, spec.key_shard_n, &lc_buf);
 #ifdef SIFT_TESTING
 		SiftScopeBuildStats stats;
 		pg_atomic_fetch_add_u64(&sh->granule_visits, scan->granule_visits);
@@ -258,6 +261,7 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 #else
 		sift_scope_build_end(b, NULL, NULL);
 #endif
+		if (lc_buf.data != NULL) pfree(lc_buf.data);
 		(void) sift_mem_used(mem);
 #ifdef SIFT_TESTING
 		elog(DEBUG1, "id=%d pid=%d sift scope build: participant granules = " UINT64_FORMAT ", directory loads = " UINT64_FORMAT ", peak bytes = %zu, budget = %zu",

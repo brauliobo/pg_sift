@@ -456,6 +456,8 @@ read_open_source(ScopeState *st, const SiftScopeMonthWindow *w, OpenSource *os)
 		}
 		ok = ok && !st->inexact;
 	}
+	else if (st->spec->list_cube)
+		ok = sift_f2_scope_list_cube_run(st, sc, w, os->keys, os->nkeys);
 	else if (st->spec->topk)
 		ok = sift_f2_scope_topk_run(&st->css, st->spec, st->scan_spec, st->rel, sc, st->km, st->limit, st->offset, w, os->keys, os->nkeys,
 									&st->vals, &st->nulls, &st->nrows, &st->cap_rows, &st->heap_fetches, &st->fallback);

@@ -108,6 +108,13 @@ sift_scope_build_set_last_phys_first(SiftScopeBuild *b, uint32 phys_first)
 }
 
 void
+sift_scope_build_set_list_cube(SiftScopeBuild *b, const char *data, uint64 len)
+{
+	if (b != NULL && data != NULL && len > 0)
+		b->list_cube = (SiftScopeSection) {.p = data, .len = len};
+}
+
+void
 sift_scope_build_ring_order(SiftScopeBuild *b, const SiftTopKOrder *order)
 {
 	b->ring_order = order;

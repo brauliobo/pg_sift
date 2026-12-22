@@ -2240,10 +2240,29 @@ col/f2/cube/mask.c	allocate*2 loop*2	mark_months
 col/f2/cube/mask.c	allocate*3 loop*3	mark_key
 col/f2/cube/mask.c	loop	mark_keys rmask_count sift_rmask_want_span sift_scope_rmask_build
 col/f2/cube/mask.c	loop*2	mark_changed
+col/f2/agg/scope/run_list_cube.c	allocate loop*8	sift_f2_scope_list_cube_run
+col/f2/agg/scope/run_list_cube.c	allocate*2	lc_table_init
+col/f2/agg/scope/run_list_cube.c	allocate*2 loop	lc_emit_group
+col/f2/agg/scope/run_list_cube.c	allocate*3 loop*3	lc_table_find_or_add
+col/f2/agg/scope/run_list_cube.c	loop	lc_dict_find lc_group_eq lc_group_hash
+col/f2/cube/list_cube.c	allocate loop*8	sift_slc_merge
+col/f2/cube/list_cube.c	allocate*2	sift_slc_read_dict
+col/f2/cube/list_cube.c	allocate*2 loop	sift_slc_read_key
+col/f2/cube/list_cube.c	allocate*2 loop*3	slc_find_or_add_cell
+col/f2/cube/list_cube.c	allocate*4 loop*10	sift_slc_builder_finish
+col/f2/cube/list_cube.c	allocate*4 loop*3	slc_intern_str
+col/f2/cube/list_cube.c	allocate*6	sift_slc_builder_new
+col/f2/cube/list_cube.c	loop	cell_key_eq cmp_cell_entry hash_cell_key slc_builder_merge_cell slc_hash_bytes
+col/f2/cube/list_cube.c	loop*2	sift_slc_builder_add
 col/f2/cube/merge.c	allocate callback	sec_win_read
 col/f2/cube/merge.c	allocate loop	merge_entity_months
 col/f2/cube/merge.c	allocate*2	sift_scope_merge_with
-col/f2/cube/merge.c	allocate*2 loop	merge_with_pools
+col/f2/cube/merge.c	allocate*3 loop*2	merge_with_pools
+col/f2/scope/list_cube.c	allocate	read_tags_opt
+col/f2/scope/list_cube.c	allocate*7 loop*10	scan_granule_group
+col/f2/scope/list_cube.c	allocate*8 loop*7	sift_f2s_list_cube_build
+col/f2/scope/list_cube.c	loop	group_has_map_key sift_f2s_list_cube_layout tags_all_exact
+col/f2/scope/list_cube.c	loop*2	sift_f2s_list_cube_detect
 col/f2/cube/merge.c	allocate*5 loop*8	sift_scope_merge_key_range
 col/f2/cube/merge.c	callback	win_excl_read win_l1_read
 col/f2/cube/merge.c	callback loop*2	merge_entries

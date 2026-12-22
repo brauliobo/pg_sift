@@ -1075,10 +1075,14 @@ agg/scope/scope.h	loop*2	sift_agg_scope_has_member_lookup
 agg/scope/shape.c	allocate loop*3	scope_legs
 agg/scope/shape.c	loop	reads_volatile scope_rels
 agg/scope/show.c	loop*2	sift_agg_scope_const_keys
+agg/scope/list_cube.c	allocate loop*2	sift_agg_scope_try_list_cube
+agg/scope/list_cube.c	loop	lc_expected_path lc_rel_isolated sift_agg_scope_list_cube_group
+agg/scope/list_cube.c	loop*2	sift_agg_scope_list_cube_out_col
+agg/scope/list_cube.c	loop*4	sift_agg_scope_list_cube_prepare
 agg/scope/spec.c	allocate*4 loop*3	sift_agg_scope_spec_unpack
-agg/scope/spec.c	allocate*5 loop*8	extra_unpack
+agg/scope/spec.c	allocate*5 loop*10	extra_unpack
+agg/scope/spec.c	loop*10	extra_pack
 agg/scope/spec.c	loop*3	sift_agg_scope_spec_pack
-agg/scope/spec.c	loop*8	extra_pack
 agg/scope/union_semi_probe.c	allocate	scope_index_oids sift_agg_union_semi_probe_paths
 agg/scope/union_semi_probe.c	allocate callback	create_union_semi_probe_state
 agg/scope/union_semi_probe.c	callback	begin_union_semi_probe end_union_semi_probe plan_union_semi_probe rescan_union_semi_probe

@@ -427,6 +427,7 @@ TESTING_REGRESS += agg/scope/distinct_frames
 TESTING_REGRESS += agg/scope/dset_distinct_member
 TESTING_REGRESS += agg/scope/dual_scope_fallback_preagg
 TESTING_REGRESS += agg/scope/exact_share
+TESTING_REGRESS += agg/scope/f25_summary_unnest_list_enum
 TESTING_REGRESS += agg/scope/filtered_distinct_summary
 TESTING_REGRESS += agg/scope/group_key
 TESTING_REGRESS += agg/scope/join_unnest_cost

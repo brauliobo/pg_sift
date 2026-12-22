@@ -524,6 +524,7 @@ typedef struct SiftEmit
 	const uint64 *part_owners;
 	const uint32 *part_phys_first;
 	SiftScopeSection part_contrib;
+	SiftScopeSection list_cube;
 	const SiftScopePartSource *source;
 } SiftEmit;
 

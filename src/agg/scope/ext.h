@@ -99,6 +99,14 @@ extern int	sift_agg_scope_map_each_out_col(ScopePlan *p, Node *n);
 extern bool sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCall *g);
 extern bool sift_agg_scope_map_bin_filter(const ScopePlan *p, const Node *n, int *mask);
 extern bool sift_agg_scope_map_each_finalize(ScopePlan *p);
+/* list_cube.c: CROSS JOIN LATERAL jsonb_to_recordset over SEC_SCOPE_LIST_CUBE */
+extern bool sift_agg_scope_try_list_cube(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel,
+										 RelOptInfo *out, GroupPathExtraData *extra, const SiftScopeSemi *semi);
+extern bool sift_agg_scope_list_cube_prepare(ScopePlan *p);
+extern bool sift_agg_scope_list_cube_group(ScopePlan *p, Node *g, int *slot_out);
+extern int	sift_agg_scope_list_cube_out_col(ScopePlan *p, const Node *n);
+extern bool sift_agg_scope_list_cube_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCall *g);
+extern bool sift_agg_scope_list_cube_finalize(ScopePlan *p);
 /* bin_band.c: GROUP BY CASE score-band histogram over stored bin_n[5] */
 extern bool sift_agg_scope_compile_bin_qual(ScopePlan *p, const Expr *clause);
 extern bool sift_agg_scope_compile_bin_band(ScopePlan *p, Node *g);

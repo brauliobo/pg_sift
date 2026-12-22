@@ -183,6 +183,21 @@ typedef struct SiftScopeLayoutRollup
 	uint8		dim[3];
 } SiftScopeLayoutRollup;
 
+#define SIFT_SCOPE_LAYOUT_LIST_CUBES	4
+#define SIFT_SCOPE_LAYOUT_LC_STR		3
+#define SIFT_SCOPE_LAYOUT_LC_VAL		2
+
+typedef struct SiftScopeLayoutListCube
+{
+	uint16		parent_leaf;
+	uint8		nstr;
+	uint8		nval;
+	uint8		complete;
+	uint16		str_leaf[SIFT_SCOPE_LAYOUT_LC_STR];
+	uint16		val_leaf[SIFT_SCOPE_LAYOUT_LC_VAL];
+	uint8		val_is_float[SIFT_SCOPE_LAYOUT_LC_VAL];
+} SiftScopeLayoutListCube;
+
 typedef struct SiftScopeLayout
 {
 	uint64		summary_gen;
@@ -206,6 +221,8 @@ typedef struct SiftScopeLayout
 	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
 	int			nrollups;
 	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
+	uint8		nlist_cubes;
+	SiftScopeLayoutListCube list_cubes[SIFT_SCOPE_LAYOUT_LIST_CUBES];
 } SiftScopeLayout;
 
 /*

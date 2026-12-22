@@ -53,7 +53,7 @@ scope_layout_storage(Relation rel, Relation summary, int ord, SiftScopeLayout *o
 	sift_errctx_pop(&ctx);
 	if (!found)
 		return false;
-	*out = (SiftScopeLayout) {.summary_gen = l.summary_gen,.ring_cols = l.ring_cols,.topk = l.topk,.member_col = l.member_col,.time_col = l.time_col,.has_entity_month = l.has_entity_month,.has_em_day_masks = l.has_em_day_masks,.has_dsets = l.has_dsets,.nmeas = l.nmeas,.float_meas = l.float_meas,.bin_meas = l.bin_meas,.complete_map_meas = l.complete_map_meas,.ndims = l.ndims,.nrollups = l.nrollups};
+	*out = (SiftScopeLayout) {.summary_gen = l.summary_gen,.ring_cols = l.ring_cols,.topk = l.topk,.member_col = l.member_col,.time_col = l.time_col,.has_entity_month = l.has_entity_month,.has_em_day_masks = l.has_em_day_masks,.has_dsets = l.has_dsets,.nmeas = l.nmeas,.float_meas = l.float_meas,.bin_meas = l.bin_meas,.complete_map_meas = l.complete_map_meas,.ndims = l.ndims,.nrollups = l.nrollups,.nlist_cubes = l.nlist_cubes};
 	memcpy(out->meas_col, l.meas_col, sizeof(l.meas_col));
 	memcpy(out->meas_path, l.meas_path, sizeof(l.meas_path));
 	memcpy(out->meas_key, l.meas_key, sizeof(l.meas_key));
@@ -61,6 +61,7 @@ scope_layout_storage(Relation rel, Relation summary, int ord, SiftScopeLayout *o
 	memcpy(out->meas_scale, l.meas_scale, sizeof(l.meas_scale));
 	memcpy(out->dims, l.dims, sizeof(l.dims));
 	memcpy(out->rollups, l.rollups, sizeof(l.rollups));
+	memcpy(out->list_cubes, l.list_cubes, sizeof(l.list_cubes));
 	return true;
 }
 

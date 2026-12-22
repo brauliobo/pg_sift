@@ -52,6 +52,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_PART_ALIGNED		(1U << 23)	/* L1 nodes do not cross base partition boundaries; SEC_SCOPE_PART_OWNER present */
 #define SIFT_SMETA_NATIVE_V3		(1U << 24)	/* Format 2.3 native partition-local ScopeRootV3 (0x041C/0x041D/0x0422) */
 #define SIFT_SMETA_EM_DAY_MASKS		(1U << 25)	/* SEC_SCOPE_ENTITY_MONTH entries may carry per-day presence bitmasks */
+#define SIFT_SMETA_LIST_CUBE		(1U << 26)	/* Format 2.5 SEC_SCOPE_LIST_CUBE (0x0425) per-scope unnest/enum cube */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
 #define SIFT_SCOPE_PP_AUTO_PCT		75
@@ -711,6 +712,7 @@ extern Size sift_scope_build_key_bytes(SiftScopeShape shape, bool timed);
 extern uint32 sift_scope_build_add_part(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules);
 extern uint32 sift_scope_build_add_part_owned(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules, uint64 part_id);
 extern void sift_scope_build_set_last_phys_first(SiftScopeBuild *b, uint32 phys_first);
+extern void sift_scope_build_set_list_cube(SiftScopeBuild *b, const char *data, uint64 len);
 /* The canonical codes of the n strings of a part's dictionary, in the order of its local codes (the map of SiftScopeGranCube) */
 extern const uint32 *sift_scope_dict_map(SiftScopeBuild *b, uint32 n, const char *const *strs);
 /* Continues the canonical dictionary of an object: its codes stay valid */
@@ -780,6 +782,7 @@ struct SiftScopeMeta
 	SiftScopeSection dset_streams, lazy_groups;	/* len is zero on legacy objects (0x041E, 0x0421) */
 	SiftOptStreamCache opt_cache[2];	/* 0: dset_streams, 1: lazy_groups */
 	SiftScopeSection absorbed;	/* the deleted rows the cubes no longer count (0x0423, col/f2/cube/absorbed.h); len is zero when none */
+	SiftScopeSection list_cube;	/* Format 2.5 per-scope unnest/enum cube (0x0425, col/f2/cube/list_cube.h); len is zero when absent */
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeRollupDef rollup_def[SIFT_SCOPE_ROLLUPS_CAP];
 	uint16		ndims_meta;

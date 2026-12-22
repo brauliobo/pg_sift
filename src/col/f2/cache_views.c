@@ -129,6 +129,8 @@ sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 				copy_scope_dims(&dims_out->has_entity_month, &dims_out->has_dsets, &dims_out->ndims, dims_out->dims, &dims_out->nrollups, dims_out->rollups,
 								m->has_entity_month, m->has_dsets, m->ndims, m->dims, m->nrollups, m->rollups);
 				dims_out->has_em_day_masks = m->has_em_day_masks;
+				dims_out->nlist_cubes = m->nlist_cubes;
+				memcpy(dims_out->list_cubes, m->list_cubes, sizeof(dims_out->list_cubes));
 				dims_out->ring_cols = NULL;
 				for (int q = 0; q < m->nrings; q++)
 					dims_out->ring_cols = bms_add_member(dims_out->ring_cols, m->ring_cols[q]);
@@ -155,6 +157,8 @@ fill_scope_map(SiftPlanScopeMap *dst, int ord, uint64 meta_gen, uint32 schema_ha
 		copy_scope_dims(&dst->has_entity_month, &dst->has_dsets, &dst->ndims, dst->dims, &dst->nrollups, dst->rollups,
 						dims->has_entity_month, dims->has_dsets, dims->ndims, dims->dims, dims->nrollups, dims->rollups);
 		dst->has_em_day_masks = dims->has_em_day_masks;
+		dst->nlist_cubes = dims->nlist_cubes;
+		memcpy(dst->list_cubes, dims->list_cubes, sizeof(dst->list_cubes));
 		for (int c = -1; (c = bms_next_member(dims->ring_cols, c)) >= 0 && dst->nrings < SIFT_SCOPE_TOPK_RINGS_CAP;)
 			dst->ring_cols[dst->nrings++] = c;
 	}

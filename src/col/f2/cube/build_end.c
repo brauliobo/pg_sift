@@ -626,8 +626,9 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	em.base_bins = base_bins.bin_meas != 0 ? &base_bins : NULL;
 	em.list_meas = b->spec.list_meas;
 	em.absorbed = b->spec.absorbed;
+	em.list_cube = b->list_cube;
 	em.hdr.njournals = (b->spec.flags & SIFT_SMETA_TWO_HOP) ? 3 : 1;
-	em.hdr.flags = b->spec.flags;
+	em.hdr.flags = b->spec.flags | (b->list_cube.len > 0 ? SIFT_SMETA_LIST_CUBE : 0);
 	em.hdr.member_leaf = b->spec.member_leaf;
 	em.hdr.time_leaf = b->spec.time_leaf;
 	em.hdr.topk = b->spec.topk;
