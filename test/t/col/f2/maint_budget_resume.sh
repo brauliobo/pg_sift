@@ -132,10 +132,10 @@ check "deferred scope leaves manifest and dirty buffers unchanged" test "$after_
 out=$(sql "$p" "SELECT NOT busy, status FROM sift.maintain('records_scope')") || bail "manual scope maintain failed"
 check "manual sift.maintain on scope reports done when complete" test "$out" = 't|done'
 
-# 2. Explicit deferred and busy status on manual sift.maintain().
+# 2. Scope refresh over a sift_table with L0 slab (caf7286176 / 09d51d799c) and busy status under lock contention.
 sql "$p" "INSERT INTO items_tbl VALUES (2000, 1, DATE '2025-01-01', 10)" >/dev/null || bail "items_tbl insert failed"
-out=$(sql "$p" "SELECT busy, status FROM sift.maintain('items_scope')") || bail "deferred scope maintain failed"
-check "manual sift.maintain reports explicit deferred status when L0 exists" test "$out" = 'f|deferred'
+out=$(sql "$p" "SELECT busy, status FROM sift.maintain('items_scope')") || bail "scope maintain with L0 failed"
+check "manual sift.maintain reports done when sift_table has unflushed L0" test "$out" = 'f|done'
 sql "$p" "VACUUM (FREEZE) items_tbl" "SELECT sift.maintain('items_tbl')" >/dev/null || bail "items_tbl compact failed"
 out=$(sql "$p" "SELECT busy, status FROM sift.maintain('items_scope')") || bail "items_scope maintain after compact failed"
 check "manual sift.maintain reports done once L0 is compacted" test "$out" = 'f|done'
