@@ -171,6 +171,7 @@ sift_derived_range_slice(SiftDerivedRecord *record, uint32 sub_start, uint32 sub
 		return false;
 	if (prorate_rows)
 		record->part.nrows = (record->part.nrows * sub_len) / r.len;
+	record->part.ndead = 0;
 	record->granule = sub_start;
 	sift_derived_set_slice(record, new_phys, sub_len);
 	return true;

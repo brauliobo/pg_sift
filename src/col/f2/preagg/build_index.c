@@ -260,6 +260,8 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 	record.part.ngranules = in.ngranules;
 	if (sec.data != NULL)
 	{
+		uint64		slice_ndead = 0;
+
 		if (batch_dv)
 			record.link.flags |= SIFT_DERIVED_BATCH_DV;
 		if (partials.data != NULL || partials.fill != NULL)
@@ -304,6 +306,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 				if (sift_preagg_dv_slice(input->dv, record.granule, ng, &slice, &grans))
 				{
 					SiftDvHorizon hz;
+					slice_ndead = sift_dv_ndead(&slice);
 					sift_dvd_horizon_open(&hz);
 					dv.data = sift_dvd_serialize_packed(&slice, dir + record.granule, &hz.ops, &dv.len);
 					pfree(grans);
@@ -323,6 +326,9 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 		const bool	has_rdep = has_deps && (partials.data != NULL ? (((const SiftLookupDepsHdr *) partials.data)->flags & SIFT_LDEP_HDR_HAS_RDEP) != 0 : sift_deps_writer_has_rdep(partials.fill_arg));
 		sift_preagg_f24_append_sections(index, spec, input, dicts, dir, &sec, record.link.flags, record.granule, ng, cube_elems, member_rows, sections, &in.nsections, lengthof(sections));
 		sift_preagg_write_payload(index, &in, &record, build);
+		if ((record.link.flags & SIFT_DERIVED_BATCH_DV) != 0 &&
+			(record.link.flags & SIFT_DERIVED_UNSETTLED_DV) == 0)
+			record.part.ndead = slice_ndead;
 		if (has_deps) sift_lookup_deps_note_written(index, has_rdep);
 	}
 	SIFT_INVARIANT(record.link.derived_gen != 0 || (record.link.flags & SIFT_DERIVED_HAS_WHERE_EXC) != 0,

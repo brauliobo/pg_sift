@@ -1,0 +1,5 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+del_16_ok|t|t
+parity_16_slices|t
+parity_mixed_deletes|t

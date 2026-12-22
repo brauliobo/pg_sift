@@ -6,6 +6,7 @@
 #include "core/bounds.h"
 
 #include "port/pg_bitutils.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 
 #include "agg/order/bsort.h"
@@ -137,6 +138,55 @@ check_part_lineage(Relation base_rel, const SiftDerivedSourcePart *s, const Sift
 	return has;
 }
 
+typedef struct DvPayloadCacheEntry
+{
+	uint64		derived_gen;
+	SiftPart   *dpart;
+	bool		dicts_checked;
+	bool		dicts_ok;
+	bool		dv_loaded;
+	const SiftDv *dv;
+} DvPayloadCacheEntry;
+
+static bool
+dicts_need_dpart(const SiftDerivedRecord *r, const SiftPreaggIndexSpec *spec, const Bitmapset *local)
+{
+	if (r->link.flags & SIFT_DERIVED_BASE_DICT_REF)
+		return false;
+	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
+		if (!bms_is_member(leaf, local))
+			return true;
+	return false;
+}
+
+static DvPayloadCacheEntry *
+dv_payload_cache_get(HTAB **cache, Relation index, const SiftDerivedRecord *r)
+{
+	DvPayloadCacheEntry *entry;
+	bool		found;
+
+	if (*cache == NULL)
+	{
+		HASHCTL		ctl = {
+			.keysize = sizeof(uint64),
+			.entrysize = sizeof(DvPayloadCacheEntry),
+			.hcxt = CurrentMemoryContext
+		};
+
+		*cache = hash_create("sift dv diff payloads", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	entry = hash_search(*cache, &r->link.derived_gen, HASH_ENTER, &found);
+	if (!found)
+	{
+		entry->dpart = sift_part_open_desc(index, &r->part, SIFT_DERIVED_PART_ID);
+		entry->dicts_checked = false;
+		entry->dicts_ok = false;
+		entry->dv_loaded = false;
+		entry->dv = NULL;
+	}
+	return entry;
+}
+
 static void
 diff_preagg_dv_bits(Relation heap, Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 					const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous,
@@ -157,6 +207,7 @@ diff_preagg_dv_bits(Relation heap, Relation index, const SiftDerivedBase *base, 
 	bool	   *pred_phys = NULL;
 	MemoryContext gran_cx = NULL;
 	SiftPreaggPartInput pred_input = {.base = base, .part = bpart, .remap = remap};
+	HTAB	   *payload_cache = NULL;
 	int			pos = sift_derived_lower(previous, desc->part_gen);
 	SiftDerivedRecord r;
 	uint32		covered = 0;
@@ -170,13 +221,14 @@ diff_preagg_dv_bits(Relation heap, Relation index, const SiftDerivedBase *base, 
 		cur_dv = sift_dv_read(base->rel, desc, source->part_id, grows);
 	}
 	if (pos < previous->n && sift_derived_get(previous, pos, &r)->link.src_gen == desc->part_gen &&
-		r.link.derived_gen != 0 && !(r.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV)))
+		r.link.derived_gen != 0 && !(r.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV)) &&
+		r.link.src_ndead > 0 && !(r.link.flags & SIFT_DERIVED_UNSETTLED_DV))
 	{
 		if (by_granule)
 		{
-			SiftPart   *dpart = sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
+			DvPayloadCacheEntry *ce = dv_payload_cache_get(&payload_cache, index, &r);
 
-			prior_dv = sift_preagg_packed_dv(index, &r, dpart, bpart->hdr.ngranules, bpart->hdr.nrows, dir);
+			prior_dv = sift_preagg_packed_dv(index, &r, ce->dpart, bpart->hdr.ngranules, bpart->hdr.nrows, dir);
 		}
 		else
 			prior_dv = sift_preagg_cd_part_dv(index, &r, dir, ng);
@@ -188,7 +240,8 @@ diff_preagg_dv_bits(Relation heap, Relation index, const SiftDerivedBase *base, 
 		const uint32 stop = Min(start + span, ng);
 		const bool	batch_dv = (r.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
 		const SiftDv *reuse_dv;
-		SiftPart   *dpart;
+		DvPayloadCacheEntry *ce = NULL;
+		bool		dicts_ok;
 
 		if (start > covered)
 		{
@@ -204,8 +257,21 @@ diff_preagg_dv_bits(Relation heap, Relation index, const SiftDerivedBase *base, 
 				break;
 			continue;
 		}
-		dpart = sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
-		if (!sift_preagg_dicts_match(index, &r, dpart, spec, local, dicts))
+		if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF)
+			dicts_ok = (local == NULL);
+		else if (!dicts_need_dpart(&r, spec, local))
+			dicts_ok = true;
+		else
+		{
+			ce = dv_payload_cache_get(&payload_cache, index, &r);
+			if (!ce->dicts_checked)
+			{
+				ce->dicts_ok = sift_preagg_dicts_match(index, &r, ce->dpart, spec, local, dicts);
+				ce->dicts_checked = true;
+			}
+			dicts_ok = ce->dicts_ok;
+		}
+		if (!dicts_ok)
 		{
 			mark_range(dirty_bits, start, stop - start);
 			*reasons |= SIFT_DREBUILD_DICT_OR_META;
@@ -214,10 +280,59 @@ diff_preagg_dv_bits(Relation heap, Relation index, const SiftDerivedBase *base, 
 				break;
 			continue;
 		}
-		reuse_dv = batch_dv ?
-			sift_preagg_packed_dv(index, &r, dpart, dpart->hdr.ngranules, dpart->hdr.nrows,
-								  dir + sift_derived_payload_base_granule(&r)) :
-			prior_dv;
+		if (batch_dv && !unsettled && !(r.link.flags & SIFT_DERIVED_UNSETTLED_DV) &&
+			r.link.src_dv_gen == (has_dv ? desc->dv_gen : 0) && r.link.src_ndead == desc->ndead)
+		{
+			covered = stop;
+			if (!by_granule)
+				break;
+			continue;
+		}
+		if (batch_dv && !unsettled && !(r.link.flags & SIFT_DERIVED_UNSETTLED_DV) &&
+			r.link.src_dv_gen <= (has_dv ? desc->dv_gen : 0) && r.part.ndead > 0)
+		{
+			uint64		cur_slice_ndead = 0;
+
+			for (uint32 g = start; g < stop; g++)
+			{
+				const SiftDvGran *dg = cur_dv != NULL ? sift_dv_granule(cur_dv, g) : NULL;
+
+				if (dg != NULL)
+					cur_slice_ndead += (uint64) dg->ndead;
+			}
+			if (cur_slice_ndead == r.part.ndead)
+			{
+				covered = stop;
+				if (!by_granule)
+					break;
+				continue;
+			}
+			if (stop - start == 1 && spec->predicate == NIL)
+			{
+				mark_bit(dirty_bits, start);
+				*reasons |= SIFT_DREBUILD_DV;
+				covered = stop;
+				if (!by_granule)
+					break;
+				continue;
+			}
+		}
+		if (!batch_dv)
+			reuse_dv = prior_dv;
+		else if (r.link.src_ndead == 0 || (r.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0)
+			reuse_dv = NULL;
+		else
+		{
+			if (ce == NULL)
+				ce = dv_payload_cache_get(&payload_cache, index, &r);
+			if (!ce->dv_loaded)
+			{
+				ce->dv = sift_preagg_packed_dv(index, &r, ce->dpart, ce->dpart->hdr.ngranules, ce->dpart->hdr.nrows,
+											   dir + sift_derived_payload_base_granule(&r));
+				ce->dv_loaded = true;
+			}
+			reuse_dv = ce->dv;
+		}
 		for (uint32 g = start; g < stop; g++)
 		{
 			const uint32 pslot = sift_derived_payload_slot(&r, g);
