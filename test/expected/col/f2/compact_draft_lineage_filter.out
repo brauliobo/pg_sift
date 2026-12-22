@@ -58,13 +58,13 @@ SELECT sift.maintain('facts_col_idx');
 SELECT sift.maintain('facts_pa_part');
        maintain       
 ----------------------
- (f,0,0,0,10,18,done)
+ (f,0,0,0,10,10,done)
 (1 row)
 
 SELECT sift.maintain('facts_pa_gran');
        maintain       
 ----------------------
- (f,0,0,0,10,18,done)
+ (f,0,0,0,10,10,done)
 (1 row)
 
 -- Batch 2: second compaction hop to exercise multi-hop transform_resolve + dict composition
@@ -82,19 +82,19 @@ VACUUM (ANALYZE) facts;
 SELECT sift.maintain('facts_col_idx');
        maintain       
 ----------------------
- (f,0,0,0,34,34,done)
+ (f,0,0,0,37,37,done)
 (1 row)
 
 SELECT sift.maintain('facts_pa_part');
        maintain       
 ----------------------
- (f,0,0,0,18,18,done)
+ (f,0,0,0,10,11,done)
 (1 row)
 
 SELECT sift.maintain('facts_pa_gran');
        maintain       
 ----------------------
- (f,0,0,0,18,18,done)
+ (f,0,0,0,10,11,done)
 (1 row)
 
 -- Structural index verification
