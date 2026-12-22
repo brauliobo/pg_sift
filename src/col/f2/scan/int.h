@@ -212,6 +212,9 @@ extern bool sift_f2_zones_exclude(Relation rel, const F2Scan *s, const SiftColSc
 extern bool sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs,
 									   const SiftZone *const *zone_by_leaf, uint32 g, uint32 nrows,
 									   const SiftVariantExcSummary *exc, int nexc);
+extern bool *sift_f2_zones_filter_batch(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs,
+									   const SiftZone *const *zone_by_leaf, const uint32 *gids, const SiftGranuleDesc *gds, uint32 ng,
+									   const SiftVariantExcSummary *exc, int nexc);
 
 /* col/f2/scan/verdict.c */
 extern Verdict sift_f2_heap_verdict(const F2Scan *s, const bool *decided);

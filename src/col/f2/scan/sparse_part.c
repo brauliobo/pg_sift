@@ -720,6 +720,9 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			gds[i] = sift_part_read_gdesc(rel, part, gids[i]);
 		sift_f2_sparse_preload_zones(rel, part, zs, schema, s->preds, s->npreds, gids, ng, pred_z, has_pred_z);
 		SiftZone  **zone_by_leaf = s->nzones > 0 ? sift_f2_prune_preload_zones(rel, s->zones, s->nzones, part, zs, NULL) : NULL;
+		bool	   *zone_excl = (s->nzones > 0 && ng >= 8u && zone_by_leaf != NULL) ?
+			((exc_loaded ? (void) 0 : ensure_exc(rel, s, pp.cd_map, schema, part, &exc_loaded, &exc, &nexc)),
+			 sift_f2_zones_filter_batch(rel, s, schema, part, zs, (const SiftZone *const *) zone_by_leaf, gids, gds, ng, exc, nexc)) : NULL;
 
 		for (uint32 i = 0; i < ng; i++)
 		{
@@ -752,16 +755,13 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 					}
 				}
 			}
-			if (s->nzones > 0)
+			if (s->nzones > 0 && (zone_excl != NULL ? zone_excl[i] :
+								  ((exc_loaded ? (void) 0 : ensure_exc(rel, s, pp.cd_map, schema, part, &exc_loaded, &exc, &nexc)),
+								   sift_f2_zones_exclude_part(rel, s, schema, part, zs, (const SiftZone *const *) zone_by_leaf, g, gds[i].nrows, exc, nexc))))
 			{
-				if (!exc_loaded)
-					ensure_exc(rel, s, pp.cd_map, schema, part, &exc_loaded, &exc, &nexc);
-				if (sift_f2_zones_exclude_part(rel, s, schema, part, zs, (const SiftZone *const *) zone_by_leaf, g, gds[i].nrows, exc, nexc))
-				{
-					F2_STAT(zone_skipped);
-					F2_GRANS(s, pruned_zone);
-					continue;
-				}
+				F2_STAT(zone_skipped);
+				F2_GRANS(s, pruned_zone);
+				continue;
 			}
 			/* Cheap numeric/int/date/float predicates first; defer string/exc reads until needed. */
 			for (int pass = 0; pass < 2 && !skip; pass++)

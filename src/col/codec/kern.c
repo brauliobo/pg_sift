@@ -237,6 +237,46 @@ sift_cc_f8_from_keys_scalar(int64 *a, uint32 n)
 	}
 }
 
+void
+sift_cc_bss_decode_f8_scalar(const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out)
+{
+	for (uint32 i = 0; i < n; i++)
+		for (uint32 b = 0; b < 8; b++)
+			((uint8 *) &out[i])[b] = planes[(uint64) b * nvals + k0 + i];
+}
+
+static inline uint64
+alprd_bits_scalar(const uint8 *p, uint64 len, uint64 at, uint8 w)
+{
+	uint64		byte = at >> 3,
+				acc = 0;
+
+	memcpy(&acc, p + byte, Min(sizeof(acc), len - byte));
+#ifdef WORDS_BIGENDIAN
+	acc = __builtin_bswap64(acc);
+#endif
+	return (acc >> (at & 7)) & ((UINT64CONST(1) << w) - 1);
+}
+
+bool
+sift_cc_alprd_decode_f8_scalar(const uint8 *codes, uint64 clen, const uint8 *rights, uint64 rlen,
+							   const uint16 *dict, uint8 nd, uint8 rb, uint8 tz,
+							   uint32 k0, uint32 n, double *out)
+{
+	for (uint32 i = 0; i < n; i++)
+	{
+		const uint32 row = k0 + i;
+		const uint64 code = alprd_bits_scalar(codes, clen, (uint64) row * 3, 3);
+		uint64		u;
+
+		if (code >= (uint64) nd)
+			return false;
+		u = (((uint64) dict[code] << rb) | alprd_bits_scalar(rights, rlen, (uint64) row * rb, rb)) << tz;
+		memcpy(&out[i], &u, sizeof(double));
+	}
+	return true;
+}
+
 const SiftCcKernels sift_cc_kernels_scalar = {
 	.unpack32 = unpack32_scalar,
 	.unpack_range32 = unpack_range32_scalar,
@@ -255,6 +295,8 @@ const SiftCcKernels sift_cc_kernels_scalar = {
 	.for_i64_sel = {sift_cc_for_sel_u8_scalar, sift_cc_for_sel_u16_scalar, sift_cc_for_sel_u32_scalar, sift_cc_for_sel_u64_scalar},
 	.gather_u32 = sift_cc_gather_u32_scalar,
 	.f8_from_keys = sift_cc_f8_from_keys_scalar,
+	.bss_decode_f8 = sift_cc_bss_decode_f8_scalar,
+	.alprd_decode_f8 = sift_cc_alprd_decode_f8_scalar,
 };
 
 #if defined(SIFT_HAVE_NEON)
@@ -276,6 +318,8 @@ const SiftCcKernels sift_cc_kernels_neon = {
 	.for_i64_sel = {sift_cc_for_sel_u8_neon, sift_cc_for_sel_u16_neon, sift_cc_for_sel_u32_neon, sift_cc_for_sel_u64_neon},
 	.gather_u32 = sift_cc_gather_u32_neon,
 	.f8_from_keys = sift_cc_f8_from_keys_neon,
+	.bss_decode_f8 = sift_cc_bss_decode_f8_neon,
+	.alprd_decode_f8 = sift_cc_alprd_decode_f8_scalar,
 };
 #endif
 

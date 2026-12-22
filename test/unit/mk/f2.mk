@@ -230,5 +230,11 @@ CONTEXT_TESTS = col/f2/f24_blocked_wide_rowpack col/f2/f24_d_compact_encodings c
                 col/f2/cube/refresh col/f2/cube/single_granule
 $(foreach t,$(CONTEXT_TESTS),$(eval FX_$(t) += $(FX_CONTEXT)))
 
+PREAGG_SOA_TESTS = col/f2/preagg_join col/f2/delvec_preagg_keystore col/f2/preagg/delta_fact col/f2/preagg/v2_dist_lazy \
+                   col/f2/preagg/wire_compat col/f2/preagg/v2_soa_fact col/f2/build_regress col/f2/card_zones_skip \
+                   col/f2/compact/hybrid_splice col/f2/check_aux col/f2/preagg_hybrid_safety col/f2/preagg/dist_values \
+                   col/f2/preagg/distinct col/f2/preagg/elem_priority col/f2/preagg/merge
+$(foreach t,$(PREAGG_SOA_TESTS),$(eval LIB_$(t) += $$(COL_KERNELS) $$(filter-out bm25/bitmap/bitmap.c,$$(BITMAP_KERNELS)))$(eval FX_$(t) += $$(CPU)))
+
 TESTS += col/f2/mstats_fences
 LIB_col/f2/mstats_fences = col/f2/mstats.c col/kll.c

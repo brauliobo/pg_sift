@@ -724,11 +724,11 @@ sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 					pruned_blocks = 0;
 #endif
 
+		sift_preagg_soa_filter_blocks(cd, metas, nblocks, sp.ptr, spec, keep);
 		for (uint32 b = 0; b < nblocks; b++)
 		{
-			if (sift_preagg_soa_block_matches(cd, &metas[b], sp.ptr, spec))
+			if (keep[b])
 			{
-				keep[b] = true;
 				kept_cells += metas[b].ncells;
 #ifdef SIFT_TESTING
 				kept_blocks++;

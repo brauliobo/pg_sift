@@ -432,4 +432,6 @@ CC_SHARED(f8_from_keys)(int64 *a, uint32 n)
 		.for_i64_sel = {sift_cc_for_sel_u8_scalar, sift_cc_for_sel_u16_scalar, sift_cc_for_sel_u32_scalar, (sel64_fn)}, \
 		.gather_u32 = CC_SHARED(gather_u32), \
 		.f8_from_keys = CC_SHARED(f8_from_keys), \
+		.bss_decode_f8 = sift_cc_bss_decode_f8_avx2, \
+		.alprd_decode_f8 = sift_cc_alprd_decode_f8_avx2, \
 	}

@@ -6,8 +6,65 @@
 #include "core/host.h"
 
 #include "col/f2/preagg/v2_soa_int.h"
+#include "core/simd_kern.h"
 #include "core/span.h"
 #include "core/varint.h"
+
+static inline int64
+soa_ord_key(int64 key, bool uns)
+{
+	return uns ? (int64) ((uint64) key ^ (UINT64_C(1) << 63)) : key;
+}
+
+static bool
+soa_spans_overlap_vec(const int64 *span_lo, const int64 *span_hi, uint16 nspans,
+					  int64 lo, int64 hi, bool uns,
+					  bool check_bloom, uint64 lead_bloom)
+{
+	const int64 lo_ord = soa_ord_key(lo, uns);
+	const int64 hi_ord = soa_ord_key(hi, uns);
+
+	for (uint16 base = 0; base < nspans; base += 64u)
+	{
+		const uint32 cnt = Min((uint32) (nspans - base), 64u);
+		int64		slo[64 + SIFT_COL_PAD / sizeof(int64)];
+		int64		shi[64 + SIFT_COL_PAD / sizeof(int64)];
+		uint64		keep[SIFT_COL_SELWORDS];
+
+		if (uns)
+		{
+			for (uint32 i = 0; i < cnt; i++)
+			{
+				slo[i] = soa_ord_key(span_lo[base + i], true);
+				shi[i] = soa_ord_key(span_hi[base + i], true);
+			}
+		}
+		else
+		{
+			memcpy(slo, span_lo + base, (size_t) cnt * sizeof(int64));
+			memcpy(shi, span_hi + base, (size_t) cnt * sizeof(int64));
+		}
+		sift_colk->zone_range(slo, shi, cnt, lo_ord, hi_ord, keep);
+		if (keep[0] == 0)
+			continue;
+		if (!check_bloom)
+			return true;
+		for (uint64 m = keep[0]; m != 0; m &= m - 1u)
+		{
+			const uint16 s = (uint16) (base + (uint32) __builtin_ctzll(m));
+
+			if (span_lo[s] == span_hi[s])
+			{
+				const uint64 bits = sift_soa_lead_bloom_bits(span_lo[s]);
+
+				if ((lead_bloom & bits) != bits)
+					continue;
+			}
+			return true;
+		}
+	}
+	return false;
+}
 
 static bool
 soa_key_matches_bound(int64 key, bool uns, const SiftPreaggDimBound *b)
@@ -18,6 +75,8 @@ soa_key_matches_bound(int64 key, bool uns, const SiftPreaggDimBound *b)
 		return false;
 	if (b->nspans > 0 && b->span_lo != NULL && b->span_hi != NULL)
 	{
+		if (b->nspans >= 8u)
+			return soa_spans_overlap_vec(b->span_lo, b->span_hi, b->nspans, key, key, uns, false, 0);
 		for (uint16 s = 0; s < b->nspans; s++)
 		{
 			const bool	lo_ok = uns ? ((uint64) key >= (uint64) b->span_lo[s]) : (key >= b->span_lo[s]);
@@ -101,7 +160,12 @@ sift_preagg_soa_block_matches(const SiftPreaggCubeDesc *cd,
 		{
 			bool		any = false;
 
-			for (uint16 s = 0; s < b->nspans; s++)
+			if (b->nspans >= 8u)
+				any = soa_spans_overlap_vec(b->span_lo, b->span_hi, b->nspans,
+											bm->min_key[d], bm->max_key[d], uns,
+											d == 0 && bm->has_lead_bloom, bm->lead_bloom);
+			else
+				for (uint16 s = 0; s < b->nspans; s++)
 			{
 				const bool	lo_ok = uns ? ((uint64) bm->max_key[d] >= (uint64) b->span_lo[s]) : (bm->max_key[d] >= b->span_lo[s]);
 				const bool	hi_ok = uns ? ((uint64) bm->min_key[d] <= (uint64) b->span_hi[s]) : (bm->min_key[d] <= b->span_hi[s]);
@@ -137,6 +201,80 @@ sift_preagg_soa_block_matches(const SiftPreaggCubeDesc *cd,
 		}
 	}
 	return true;
+}
+
+void
+sift_preagg_soa_filter_blocks(const SiftPreaggCubeDesc *cd,
+							  const SiftPreaggSoaBlockMeta *metas,
+							  uint32 nblocks,
+							  const uint8 *dir_buf,
+							  const SiftPreaggReadSpec *spec,
+							  bool *keep)
+{
+	if (nblocks == 0)
+		return;
+	if (spec == NULL || spec->bound_mask == 0)
+	{
+		memset(keep, 1, nblocks);
+		return;
+	}
+	memset(keep, 0, nblocks);
+	for (uint32 base = 0; base < nblocks; base += 64u)
+	{
+		const uint32 cnt = Min(nblocks - base, 64u);
+		uint64		alive = cnt == 64u ? ~UINT64_C(0) : ((UINT64_C(1) << cnt) - 1u);
+
+		if (cnt >= 8u)
+		{
+			for (int d = 0; d < cd->ndims && alive != 0; d++)
+			{
+				const SiftPreaggDimBound *b;
+				const bool	uns = sift_pag_dim_unsigned(cd->dim_kind[d]);
+				int64		mn[64 + SIFT_COL_PAD / sizeof(int64)];
+				int64		mx[64 + SIFT_COL_PAD / sizeof(int64)];
+				uint64		zw[SIFT_COL_SELWORDS];
+				uint64		all_null_bits = 0;
+				int64		lo_ord,
+							hi_ord;
+
+				if (!(spec->bound_mask & (1u << d)))
+					continue;
+				b = &spec->dim_bound[d];
+				if (b->require_null || (!b->has_lo && !b->has_hi))
+					continue;
+				lo_ord = b->has_lo ? soa_ord_key(b->lo, uns) : INT64_MIN;
+				hi_ord = b->has_hi ? soa_ord_key(b->hi, uns) : INT64_MAX;
+				for (uint32 i = 0; i < cnt; i++)
+				{
+					const SiftPreaggSoaBlockMeta *bm = &metas[base + i];
+
+					if (bm->all_null_mask & (1u << d))
+					{
+						all_null_bits |= UINT64_C(1) << i;
+						mn[i] = 0;
+						mx[i] = 0;
+					}
+					else
+					{
+						mn[i] = soa_ord_key(bm->min_key[d], uns);
+						mx[i] = soa_ord_key(bm->max_key[d], uns);
+					}
+				}
+				if (lo_ord > hi_ord)
+					zw[0] = 0;
+				else
+					sift_colk->zone_range(mn, mx, cnt, lo_ord, hi_ord, zw);
+				alive &= b->require_nonnull ? (zw[0] & ~all_null_bits) : (zw[0] | all_null_bits);
+			}
+		}
+		for (uint64 m = alive; m != 0; m &= m - 1u)
+		{
+			const uint32 idx = base + (uint32) __builtin_ctzll(m);
+
+			if (sift_preagg_soa_block_matches(cd, &metas[idx], dir_buf, spec))
+				keep[idx] = true;
+		}
+	}
 }
 
 bool
@@ -269,9 +407,14 @@ sift_preagg_soa_try_skip(const SiftPreaggCubeDesc *cd, const uint8 *hdr_buf, siz
 	{
 		SiftSpan	dsp = sift_span_make(sp.ptr, dir_len);
 		SiftPreaggSoaBlockMeta *metas = palloc_array(SiftPreaggSoaBlockMeta, nblocks);
+		bool	   *keep;
+
 		if (!sift_preagg_soa_parse_block_dir(cd, dsp.ptr, (uint32) dsp.len, slice_kind, nblocks, (uint32) (wlen - dir_off - dir_len), metas)) { pfree(metas); return false; }
+		keep = palloc_array(bool, nblocks);
+		sift_preagg_soa_filter_blocks(cd, metas, nblocks, dsp.ptr, spec, keep);
 		for (uint32 b = 0; b < nblocks; b++)
-			if (sift_preagg_soa_block_matches(cd, &metas[b], dsp.ptr, spec)) { kept_cells += metas[b].ncells; kept_blocks++; }
+			if (keep[b]) { kept_cells += metas[b].ncells; kept_blocks++; }
+		pfree(keep);
 		pfree(metas);
 	}
 	if (kept_cells == 0)

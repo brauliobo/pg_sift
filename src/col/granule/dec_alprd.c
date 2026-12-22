@@ -100,10 +100,38 @@ row_f8(const SiftAlpRd *rd, uint32 i, uint32 *x)
 void
 sift_alp_rd_f8(const SiftAlpRd *rd, int k0, int k1, double *out)
 {
-	uint32		x = exc_seek(rd, 0, k0);
+	if (k1 <= k0)
+		return;
+	if (!sift_cck->alprd_decode_f8(rd->codes, rd->clen, rd->rights, rd->rlen,
+								   rd->dict, (uint8) rd->nd, (uint8) rd->rb, (uint8) rd->tz,
+								   (uint32) k0, (uint32) (k1 - k0), out))
+	{
+		uint32		x = exc_seek(rd, 0, k0);
 
-	for (int i = k0; i < k1; i++)
-		out[i - k0] = row_f8(rd, i, &x);
+		for (int i = k0; i < k1; i++)
+			out[i - k0] = row_f8(rd, i, &x);
+		return;
+	}
+	if (rd->n_exc > 0)
+	{
+		const uint64 rmask = ((UINT64CONST(1) << rd->rb) - 1) << rd->tz;
+		const uint32 lshift = (uint32) rd->rb + (uint32) rd->tz;
+		uint32		x = exc_seek(rd, 0, k0);
+
+		for (; x < rd->n_exc; x++)
+		{
+			const uint32 pos = exc_pos(rd, x);
+			uint16		l;
+			uint64		u;
+
+			if (pos >= (uint32) k1)
+				break;
+			memcpy(&l, rd->exc + 2 * (uint64) rd->n_exc + 2 * (uint64) x, 2);
+			memcpy(&u, &out[pos - k0], sizeof(u));
+			u = (u & rmask) | ((uint64) l << lshift);
+			memcpy(&out[pos - k0], &u, sizeof(u));
+		}
+	}
 }
 
 void

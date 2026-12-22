@@ -297,6 +297,12 @@ typedef struct SiftCcKernels
 	void		(*for_i64_sel[4]) (const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
 	void		(*gather_u32) (const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 	void		(*f8_from_keys) (int64 *a, uint32 n);
+	/* 8-byte-plane BSS float8 transpose: out[i] bytes b = planes[b * nvals + k0 + i], i < n */
+	void		(*bss_decode_f8) (const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out);
+	/* Batched ALP-RD decode without exceptions; false if any 3-bit code >= nd */
+	bool		(*alprd_decode_f8) (const uint8 *codes, uint64 clen, const uint8 *rights, uint64 rlen,
+									const uint16 *dict, uint8 nd, uint8 rb, uint8 tz,
+									uint32 k0, uint32 n, double *out);
 } SiftCcKernels;
 
 /* Rebound by the cpu module on the backend, never while a worker decodes: workers read it as a constant */

@@ -49,7 +49,9 @@ col/cache_stats.c	loop	backend_rows
 col/cache_stats.c	sql	sift_cache_stats
 col/cluster.c	allocate*5 loop*3	sift_col_leaf_clustering
 col/cluster.c	loop*4	order_correlation
+col/codec/avx2.c	callback loop	sift_cc_bss_decode_f8_avx2
 col/codec/avx2.c	callback loop*2	sift_cc_gather_u32_avx2
+col/codec/avx2.c	callback loop*3	sift_cc_alprd_decode_f8_avx2
 col/codec/avx2.c	loop	range64w
 col/codec/avx2.c	loop*2	sift_cc_for_sel_u64_avx2
 col/codec/avx512.c	callback loop	sift_cc_f8_from_keys_avx512 sift_cc_gather_u32_avx512
@@ -71,10 +73,11 @@ col/codec/get.c	loop*14	cc_node_range
 col/codec/get.c	loop*2	nd_get
 col/codec/get.c	loop*6	sift_cc_decode_sel
 col/codec/int.h	loop	cc_put_widths sift_cc_bits_of sift_cc_zero_pad unwrap
-col/codec/kern.c	callback loop	alp_f4_scalar alp_f8_scalar alp_keys_f4_scalar alp_keys_f8_scalar max32_scalar prefix32_scalar prefix64_scalar scale32_scalar scale64_scalar sift_cc_f8_from_keys_scalar sift_cc_gather_u32_scalar
-col/codec/kern.c	callback loop*2	rle_expand32_scalar
+col/codec/kern.c	callback loop	alp_f4_scalar alp_f8_scalar alp_keys_f4_scalar alp_keys_f8_scalar max32_scalar prefix32_scalar prefix64_scalar scale32_scalar scale64_scalar sift_cc_alprd_decode_f8_scalar sift_cc_f8_from_keys_scalar sift_cc_gather_u32_scalar
+col/codec/kern.c	callback loop*2	rle_expand32_scalar sift_cc_bss_decode_f8_scalar
 col/codec/kern.c	callback loop*4	unpack32_scalar unpack_range32_scalar
 col/codec/neon.c	callback	sift_cc_alp_f4_neon sift_cc_alp_f8_neon sift_cc_alp_keys_f4_neon sift_cc_alp_keys_f8_neon sift_cc_max32_neon sift_cc_prefix32_neon sift_cc_prefix64_neon sift_cc_rle_expand32_neon sift_cc_scale32_neon sift_cc_scale64_neon sift_cc_unpack32_neon sift_cc_unpack_range32_neon
+col/codec/neon.c	callback loop	sift_cc_bss_decode_f8_neon
 col/codec/neon.c	callback loop*2	sift_cc_gather_u32_neon
 col/codec/parse.c	allocate	cc_alloc cc_alloc0
 col/codec/parse.c	callback	need
@@ -1297,10 +1300,13 @@ col/f2/agg/preagg_pred.c	loop*3	zone_all
 col/f2/agg/preagg_pred.c	loop*4	vq_compile_span_clause
 col/f2/agg/preagg_pred_dpred.c	allocate loop	sift_agg_preagg_dpred_eval_mask
 col/f2/agg/preagg_scope.c	loop	sift_agg_preagg_scope_scale_cell
-col/f2/agg/preagg_soa.c	allocate*2 loop*7	sift_agg_preagg_fold_soa
-col/f2/agg/preagg_soa.c	loop	apply_qual_bounds dict_lookup_code soa_cell_acc soa_cell_passes
+col/f2/agg/preagg_soa.c	allocate*2 loop*6	sift_agg_preagg_fold_soa
+col/f2/agg/preagg_soa.c	loop	apply_qual_bounds dict_lookup_code soa_cell_acc
+col/f2/agg/preagg_soa.c	loop*2	soa_eval_chunk_mask
 col/f2/agg/preagg_soa.c	loop*3	sift_agg_preagg_apply_pred_bound
+col/f2/agg/preagg_soa.c	loop*4	soa_eval_int_pred_vec soa_eval_qual
 col/f2/agg/preagg_soa.c	loop*8	sift_agg_preagg_build_read_spec
+col/f2/agg/preagg_soa.c	loop*9	soa_eval_dim_pred
 col/f2/agg/preagg_source.c	allocate	sift_preagg_stored_residual
 col/f2/agg/preagg_source.c	allocate loop	sift_preagg_stored_open_shared
 col/f2/agg/preagg_source.c	allocate loop*2	sift_preagg_stored_sort
@@ -3125,12 +3131,13 @@ col/f2/preagg/v2_soa.c	allocate*4 loop*2	unpack_dist_stream
 col/f2/preagg/v2_soa.c	allocate*6 loop*12	soa_decode_block
 col/f2/preagg/v2_soa.c	allocate*7 loop*4	sift_preagg_soa_gran_unpack_projected
 col/f2/preagg/v2_soa.c	loop	lead_key_runs row_slice_lead_keys sift_soa_resolve_stream soa_find_stream unpack_int_meas_vec unpack_present_cells
-col/f2/preagg/v2_soa_codec.c	allocate loop	sift_soa_get_present
+col/f2/preagg/v2_soa_codec.c	allocate	sift_soa_get_present
 col/f2/preagg/v2_soa_codec.c	allocate*3 loop*10	sift_soa_encode_u64
-col/f2/preagg/v2_soa_codec.c	loop	sift_soa_get_bitmap sift_soa_put_bitmap
-col/f2/preagg/v2_soa_codec.c	loop*2	bp_encode
-col/f2/preagg/v2_soa_codec.c	loop*6	bp_decode
-col/f2/preagg/v2_soa_codec.c	loop*7	sift_soa_decode_u64
+col/f2/preagg/v2_soa_codec.c	loop	sift_soa_put_bitmap
+col/f2/preagg/v2_soa_codec.c	loop*2	bp_encode soa_get_bitmap_counted
+col/f2/preagg/v2_soa_codec.c	loop*4	sift_soa_decode_u64
+col/f2/preagg/v2_soa_codec.c	loop*6	bp_decode_for
+col/f2/preagg/v2_soa_codec.c	loop*7	bp_decode_delta_for
 col/f2/preagg/v2_soa_fact.c	allocate loop	put_elem_alias_mask soa_ensure_aos_meas
 col/f2/preagg/v2_soa_fact.c	allocate*2 loop*3	enum_dict_intern
 col/f2/preagg/v2_soa_float.c	allocate loop	sift_soa_unpack_float_meas
@@ -3146,10 +3153,11 @@ col/f2/preagg/v2_soa_pack.c	allocate*4 loop*3	pack_meas_stream
 col/f2/preagg/v2_soa_pack.c	allocate*5 loop*2	pack_dist_stream
 col/f2/preagg/v2_soa_pack.c	loop	pack_int_meas_vec soa_gran_use_seek_blocks
 col/f2/preagg/v2_soa_pack.c	loop*2	sift_preagg_soa_should_use
-col/f2/preagg/v2_soa_prune.c	allocate loop	sift_preagg_soa_try_skip
+col/f2/preagg/v2_soa_prune.c	allocate*2 loop	sift_preagg_soa_try_skip
 col/f2/preagg/v2_soa_prune.c	loop	soa_key_matches_bound soa_seek_matches_bound
 col/f2/preagg/v2_soa_prune.c	loop*2	sift_preagg_soa_block_matches
-col/f2/preagg/v2_soa_prune.c	loop*3	sift_preagg_soa_parse_block_dir
+col/f2/preagg/v2_soa_prune.c	loop*3	sift_preagg_soa_parse_block_dir soa_spans_overlap_vec
+col/f2/preagg/v2_soa_prune.c	loop*4	sift_preagg_soa_filter_blocks
 col/f2/preagg/v2_stage.c	allocate loop*2	sift_preagg_build_seal
 col/f2/preagg/v2_stage.c	allocate*2 loop*3	sift_preagg_v2_finish_ng
 col/f2/preagg/v2_stage.c	loop	pack_cube rank_cell_cmp reverse_cube_desc sift_preagg_build_fits
@@ -3316,6 +3324,7 @@ col/f2/scan/stream.c	loop	sift_f2_stream_drain
 col/f2/scan/stride.c	loop*3	sift_f2_scan_stride_mask
 col/f2/scan/verdict.c	loop	sift_f2_heap_verdict sift_f2_row_verdict sift_f2_scan_few_rows sift_f2_scan_rows_to
 col/f2/scan/verdict.c	loop*2	nth_row sift_f2_scan_window
+col/f2/scan/zones.c	allocate loop*6	sift_f2_zones_filter_batch
 col/f2/scan/zones.c	allocate*3 loop	sift_f2_prune_preload_zones
 col/f2/scan/zones.c	loop	sift_f2_prune_exclude_part sift_f2_prune_leaves sift_f2_zones_exclude table_range_admits
 col/f2/scan/zones.c	loop*2	sift_f2_entry_meets_keys tree_leaves zone_admits
@@ -4062,13 +4071,13 @@ col/granule/codes.c	loop	sift_cc_blob_u32 sift_part_dict_find
 col/granule/codes.c	loop*2	sift_granule_str_codes_cap
 col/granule/codes.c	loop*4	sift_granule_str_codes_runs
 col/granule/dec.c	loop	check_row_list sift_chunk_exc_mask sift_chunk_f8_sel sift_chunk_ints_sel sift_chunk_open sift_chunk_open_str_inline sift_chunk_open_str_view sift_chunk_rank_advance sift_str_own_free
-col/granule/dec.c	loop*2	exc_check exc_unpack rows_of_bitmap sift_chunk_f8 sift_chunk_fixed16_sel sift_chunk_nonnull_rows
+col/granule/dec.c	loop*2	exc_check exc_unpack rows_of_bitmap sift_chunk_fixed16_sel sift_chunk_nonnull_rows
 col/granule/dec.c	loop*3	sift_chunk_ints
 col/granule/dec.c	loop*9	sift_chunk_strs_own
-col/granule/dec_alp.c	loop	alp_patches
-col/granule/dec_alp.c	loop*2	sift_alp_f8
-col/granule/dec_alp.c	loop*3	sift_alp_f8_sel
-col/granule/dec_alprd.c	loop	sift_alp_rd_f8 sift_alp_rd_f8_sel
+col/granule/dec_alp.c	loop	alp_patches sift_alp_f8
+col/granule/dec_alp.c	loop*2	sift_alp_f8_sel
+col/granule/dec_alprd.c	loop	sift_alp_rd_f8_sel
+col/granule/dec_alprd.c	loop*2	sift_alp_rd_f8
 col/granule/dec_fsst.c	loop	checkpoint_offsets chunk_open sift_fsst_chunk_offsets
 col/granule/dec_fsst.c	loop*2	sift_fsst_chunk_select
 col/granule/dec_fsst.c	loop*3	sift_fsst_chunk_range
@@ -4082,9 +4091,9 @@ col/granule/enc.c	loop*6	f8_est_alprd put_alp_rd
 col/granule/enc_alp.c	loop	sift_alp_npatch
 col/granule/enc_alp.c	loop*2	sift_alp_put
 col/granule/enc_alp.c	loop*5	sift_f8_est_alp
-col/granule/enc_frame.c	loop	sift_frames_block_strs sift_frames_ints sift_frames_put
+col/granule/enc_frame.c	loop	sift_frames_block_strs sift_frames_f8 sift_frames_ints sift_frames_put
 col/granule/enc_frame.c	loop*2	sift_frame_f8_put sift_frames_f8_sel sift_frames_ints_sel sift_frames_strs_sel
-col/granule/enc_frame.c	loop*3	sift_frames_f8 sift_frames_strs
+col/granule/enc_frame.c	loop*3	sift_frames_strs
 col/granule/enc_str.c	loop	put_block_frame put_fsst_payload put_view sift_chunk_payload sift_chunk_put_spliced sift_dict_find str_total
 col/granule/enc_str.c	loop*2	dict_codes put_block put_fsst put_halves put_inline put_part_fsst uuid_clustered
 col/granule/enc_str.c	loop*3	sift_dict_enc_adopt

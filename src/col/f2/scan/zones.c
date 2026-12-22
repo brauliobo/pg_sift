@@ -7,6 +7,7 @@
 #include "agg/qual/time_bounds.h"
 #include "agg/sip.h"
 #include "core/cmp.h"
+#include "core/simd_kern.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/store/scan.h"
 #include "col/granule/part/range_zone.h"
@@ -254,6 +255,162 @@ sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *s
 						   const SiftVariantExcSummary *exc, int nexc)
 {
 	return sift_f2_prune_exclude_part(rel, s->zones, s->nzones, schema, part, zs, zone_by_leaf, g, nrows, exc, nexc);
+}
+
+static bool
+zone_pred_int_bounds(const SiftColPred *p, int64 *lo_out, int64 *hi_out, bool *is_range)
+{
+	if (p->op == SIFT_COLOP_NOTNULL)
+	{
+		*is_range = false;
+		return true;
+	}
+	if (p->nvals != 1 || p->vals[0].isnull || p->vals[0].overflow)
+		return false;
+	*is_range = true;
+	switch (p->op)
+	{
+		case SIFT_COLOP_EQ:
+			*lo_out = p->vals[0].v.i;
+			*hi_out = p->vals[0].v.i;
+			return true;
+		case SIFT_COLOP_GE:
+			*lo_out = p->vals[0].v.i;
+			*hi_out = PG_INT64_MAX;
+			return true;
+		case SIFT_COLOP_GT:
+			if (p->vals[0].v.i == PG_INT64_MAX)
+			{
+				*lo_out = 1;
+				*hi_out = 0;
+			}
+			else
+			{
+				*lo_out = p->vals[0].v.i + 1;
+				*hi_out = PG_INT64_MAX;
+			}
+			return true;
+		case SIFT_COLOP_LE:
+			*lo_out = PG_INT64_MIN;
+			*hi_out = p->vals[0].v.i;
+			return true;
+		case SIFT_COLOP_LT:
+			if (p->vals[0].v.i == PG_INT64_MIN)
+			{
+				*lo_out = 1;
+				*hi_out = 0;
+			}
+			else
+			{
+				*lo_out = PG_INT64_MIN;
+				*hi_out = p->vals[0].v.i - 1;
+			}
+			return true;
+		default:
+			return false;
+	}
+}
+
+bool *
+sift_f2_zones_filter_batch(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs,
+						   const SiftZone *const *zone_by_leaf, const uint32 *gids, const SiftGranuleDesc *gds, uint32 ng,
+						   const SiftVariantExcSummary *exc, int nexc)
+{
+	const ZoneSrc src = {.rel = rel,.part = part,.zs = zs,.zone_by_leaf = zone_by_leaf};
+	bool	   *excluded;
+
+	if (s->nzones <= 0 || ng < 8u || zone_by_leaf == NULL)
+		return NULL;
+	excluded = palloc0_array(bool, ng);
+	for (uint32 base = 0; base < ng; base += 64u)
+	{
+		const uint32 cnt = Min(ng - base, 64u);
+		uint64		alive = cnt == 64u ? ~UINT64_C(0) : ((UINT64_C(1) << cnt) - 1u);
+
+		if (cnt >= 8u && zone_by_leaf != NULL)
+		{
+			for (int zi = 0; zi < s->nzones && alive != 0; zi++)
+			{
+				const SiftColPrune *z = &s->zones[zi];
+
+				if (z->has_safe_guard || z->range_head > 0 || z->nkids > 0 || z->npreds <= 0)
+					continue;
+				for (int k = 0; k < z->npreds && alive != 0; k++)
+				{
+					const SiftColPred *p = &z->preds[k];
+					const int	leaf = p->col;
+					const SiftColDef *def = &schema->cols[leaf];
+					int64		lo = 0,
+								hi = 0;
+					bool		is_range = false;
+					int64		mn[64 + SIFT_COL_PAD / sizeof(int64)];
+					int64		mx[64 + SIFT_COL_PAD / sizeof(int64)];
+					uint32		nnull[64 + SIFT_COL_PAD / sizeof(uint32)];
+					uint32		nvals[64 + SIFT_COL_PAD / sizeof(uint32)];
+					uint64		zw[SIFT_COL_SELWORDS];
+					uint64		bypass = 0;
+
+					if (def->store != SIFT_COLS_INT || sift_col_def_range_lane(def) || sift_col_def_has_kinds(def) ||
+						(uint32) leaf >= part->hdr.ncols || zone_by_leaf[leaf] == NULL ||
+						!zone_pred_int_bounds(p, &lo, &hi, &is_range))
+						continue;
+					for (uint32 j = 0; j < cnt; j++)
+					{
+						const uint32 g = gids[base + j];
+						const SiftZone *zv = &zone_by_leaf[leaf][g];
+
+						nnull[j] = zv->nnull;
+						nvals[j] = gds[base + j].nrows;
+						if (sift_f2_exc_blocks_pred(rel, NULL, part, def, p, exc, nexc, g, leaf))
+						{
+							bypass |= UINT64_C(1) << j;
+							mn[j] = 0;
+							mx[j] = 0;
+							continue;
+						}
+						if (is_range && !sift_zone_has_int_range(zv))
+						{
+							if (!(zv->flags & SIFT_ZONE_NONE))
+								bypass |= UINT64_C(1) << j;
+							mn[j] = 0;
+							mx[j] = 0;
+						}
+						else
+						{
+							mn[j] = zv->min;
+							mx[j] = zv->max;
+						}
+					}
+					zw[0] = alive;
+					sift_colk->zone_notnull(nnull, nvals, cnt, zw);
+					alive = (zw[0] & ~bypass) | (alive & bypass);
+					if (is_range && alive != 0)
+					{
+						if (lo > hi)
+							zw[0] = 0;
+						else
+							sift_colk->zone_range(mn, mx, cnt, lo, hi, zw);
+						alive &= (zw[0] | bypass);
+					}
+				}
+			}
+		}
+		for (uint32 j = 0; j < cnt; j++)
+		{
+			if (!(alive & (UINT64_C(1) << j)))
+			{
+				excluded[base + j] = true;
+				continue;
+			}
+			for (int zi = 0; zi < s->nzones; zi++)
+				if (!zone_admits(&src, schema, &s->zones[zi], gids[base + j], gds[base + j].nrows, exc, nexc, NULL))
+				{
+					excluded[base + j] = true;
+					break;
+				}
+		}
+	}
+	return excluded;
 }
 
 void

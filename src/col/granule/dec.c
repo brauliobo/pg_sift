@@ -699,9 +699,7 @@ sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out)
 			else
 			{
 				body_holds(c, (uint64) c->nnonnull * 8);
-				for (int i = 0; i < n; i++)
-					for (int b = 0; b < 8; b++)
-						((uint8 *) &out[i])[b] = (uint8) body[(uint64) b * c->nnonnull + k0 + i];
+				sift_cck->bss_decode_f8((const uint8 *) body, (uint32) c->nnonnull, (uint32) k0, (uint32) n, out);
 			}
 			break;
 		default:

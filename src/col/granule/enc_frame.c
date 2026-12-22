@@ -246,9 +246,14 @@ sift_frames_f8(const SiftChunk *c, int k0, int k1, double *out)
 			if (!sift_colz_decompress(hdr[0], p + sizeof(hdr), hdr[2], planes, hdr[1]))
 				SIFT_FAIL_CORRUPT("sift: a frame of doubles does not inflate to its length");
 		}
-		for (int i = Max(k0 - base, 0); i < Min(k1 - base, cnt); i++)
-			for (int b = 0; b < 8; b++)
-				((uint8 *) &out[base + i - k0])[b] = planes[b * cnt + i];
+		{
+			const int	lo = Max(k0 - base, 0);
+			const int	hi = Min(k1 - base, cnt);
+
+			if (hi > lo)
+				sift_cck->bss_decode_f8(planes, (uint32) cnt, (uint32) lo, (uint32) (hi - lo),
+										out + base + lo - k0);
+		}
 		sift_free(planes);
 	}
 }

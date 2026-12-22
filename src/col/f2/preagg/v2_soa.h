@@ -186,6 +186,12 @@ extern bool sift_preagg_soa_block_matches(const SiftPreaggCubeDesc *cd,
 										  const SiftPreaggSoaBlockMeta *bm,
 										  const uint8 *dir_buf,
 										  const SiftPreaggReadSpec *spec);
+extern void sift_preagg_soa_filter_blocks(const SiftPreaggCubeDesc *cd,
+										  const SiftPreaggSoaBlockMeta *metas,
+										  uint32 nblocks,
+										  const uint8 *dir_buf,
+										  const SiftPreaggReadSpec *spec,
+										  bool *keep);
 extern bool sift_preagg_soa_gran_unpack_into(const SiftPreaggCubeDesc *cd,
 											 const void *wire, uint64 wlen,
 											 SiftPartBuf *cells_buf, uint32 *ncells_out);

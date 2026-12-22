@@ -9,8 +9,12 @@
 #include "miscadmin.h"
 
 #include "agg/gen/gen.h"
+#include "agg/kern/kern.h"
 #include "agg/vexpr/str.h"
+#include "col/codec/codec.h"
+#include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
+#include "col/f2/pred/pred.h"
 #include "col/f2/preagg/stats_test.h"
 
 static void
@@ -448,20 +452,266 @@ soa_cell_acc(const PartBind *pb, const SiftAggSpec *spec, const SiftPreaggCubeDe
 	return true;
 }
 
-static bool
-soa_cell_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOffer *o,
-				const SiftPreaggSoaGran *soa, uint32 r)
+static inline uint64
+soa_bit_tail(uint32 n, uint32 w)
 {
-	SiftPreaggGroupHdr grp;
+	const uint32 rem = n - (w << 6);
 
-	grp.row_count = soa->row_count[r];
-	grp.dim_null_mask = soa->dim_null_mask != NULL ? soa->dim_null_mask[r] : 0;
-	grp.flags = soa->grp_flags != NULL ? soa->grp_flags[r] : 0;
-	for (int d = 0; d < cd->ndims; d++)
-		if (soa->dim_mask & (1u << d))
-			grp.keys[d] = sift_preagg_dict_dim(cd->dim_kind[d]) ?
-				(int64) soa->dim_u32[d][r] : soa->dim_i64[d][r];
-	return sift_agg_preagg_cell_passes(pb, cd, o, &grp);
+	return rem >= 64u ? ~UINT64CONST(0) : (UINT64CONST(1) << rem) - 1u;
+}
+
+static inline bool
+soa_colop_to_scmp(SiftColOp op, SiftCmpOp *out)
+{
+	switch (op)
+	{
+		case SIFT_COLOP_EQ:
+			*out = SCMP_EQ;
+			return true;
+		case SIFT_COLOP_NE:
+			*out = SCMP_NE;
+			return true;
+		case SIFT_COLOP_LT:
+			*out = SCMP_LT;
+			return true;
+		case SIFT_COLOP_LE:
+			*out = SCMP_LE;
+			return true;
+		case SIFT_COLOP_GT:
+			*out = SCMP_GT;
+			return true;
+		case SIFT_COLOP_GE:
+			*out = SCMP_GE;
+			return true;
+		default:
+			return false;
+	}
+}
+
+static inline void
+soa_eval_int_pred_vec(const int64 *vals, uint16 chunk, const SiftColPred *p, SiftPredSet *ps, uint64 *out_bits)
+{
+	const uint32 nwords = ((uint32) chunk + 63u) >> 6;
+	SiftCmpOp	scmp;
+
+	if (soa_colop_to_scmp(p->op, &scmp))
+	{
+		sift_aggk->cmp_i64(out_bits, vals, chunk, scmp, p->vals[0].v.i);
+		return;
+	}
+	if (p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN)
+	{
+		int64		set[64];
+		uint8		nset = 0;
+
+		if (p->nvals <= 64)
+		{
+			for (int j = 0; j < p->nvals; j++)
+				if (!p->vals[j].isnull)
+					set[nset++] = p->vals[j].v.i;
+			if (nset == 0)
+			{
+				for (uint32 w = 0; w < nwords; w++)
+					out_bits[w] = p->op == SIFT_COLOP_NOTIN ? soa_bit_tail(chunk, w) : 0;
+			}
+			else
+			{
+				sift_aggk->in_set_i64(out_bits, vals, chunk, set, nset);
+				if (p->op == SIFT_COLOP_NOTIN)
+					for (uint32 w = 0; w < nwords; w++)
+						out_bits[w] = (~out_bits[w]) & soa_bit_tail(chunk, w);
+			}
+			return;
+		}
+	}
+	memset(out_bits, 0, (size_t) nwords * sizeof(uint64));
+	for (uint16 j = 0; j < chunk; j++)
+		if (sift_f2_in_i64(ps, p, vals[j]) == (p->op == SIFT_COLOP_IN))
+			out_bits[j >> 6] |= UINT64CONST(1) << (j & 63u);
+}
+
+static void
+soa_eval_dim_pred(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
+				  const SiftPreaggSoaGran *soa, uint32 base, uint16 chunk,
+				  int d, const SiftColPred *p, SiftPredSet *ps, uint64 *out_bits)
+{
+	const SiftPreaggDimKind kind = cd->dim_kind[d];
+	const uint32 nwords = ((uint32) chunk + 63u) >> 6;
+	uint64		null_bits[SIFT_VEC_WORDS];
+
+	if (kind == SIFT_PDIM_NULLFLAG)
+	{
+		if (p->op == SIFT_COLOP_ISNULL)
+			sift_aggk->cmp_i64(out_bits, soa->dim_i64[d] + base, chunk, SCMP_EQ, 0);
+		else if (p->op == SIFT_COLOP_NOTNULL)
+			sift_aggk->cmp_i64(out_bits, soa->dim_i64[d] + base, chunk, SCMP_NE, 0);
+		else
+			memset(out_bits, 0, (size_t) nwords * sizeof(uint64));
+		return;
+	}
+	if (soa->dim_null_mask != NULL)
+	{
+		const uint16 *nm = soa->dim_null_mask + base;
+
+		memset(null_bits, 0, (size_t) nwords * sizeof(uint64));
+		for (uint16 j = 0; j < chunk; j++)
+			if ((nm[j] >> d) & 1u)
+				null_bits[j >> 6] |= UINT64CONST(1) << (j & 63u);
+	}
+	if (p->op == SIFT_COLOP_ISNULL)
+	{
+		if (soa->dim_null_mask == NULL)
+			memset(out_bits, 0, (size_t) nwords * sizeof(uint64));
+		else
+			memcpy(out_bits, null_bits, (size_t) nwords * sizeof(uint64));
+		return;
+	}
+	if (p->op == SIFT_COLOP_NOTNULL)
+	{
+		if (soa->dim_null_mask == NULL)
+			for (uint32 w = 0; w < nwords; w++)
+				out_bits[w] = soa_bit_tail(chunk, w);
+		else
+			for (uint32 w = 0; w < nwords; w++)
+				out_bits[w] = (~null_bits[w]) & soa_bit_tail(chunk, w);
+		return;
+	}
+	if (kind == SIFT_PDIM_INT64 ||
+		(sift_preagg_trunc_stride(kind) != 0 && !sift_preagg_trunc_is_date(kind)))
+		soa_eval_int_pred_vec(soa->dim_i64[d] + base, chunk, p, ps, out_bits);
+	else if (sift_preagg_trunc_is_date(kind))
+	{
+		int64		days[SIFT_VEC_LEN];
+		const int64 *keys = soa->dim_i64[d] + base;
+
+		for (uint16 j = 0; j < chunk; j++)
+		{
+			const int64 key = keys[j];
+
+			days[j] = !sift_ts_finite(key) ? (key < 0 ? PG_INT32_MIN : PG_INT32_MAX) :
+				sift_pag_floor_div(key, SIFT_DATEBIN_DAY);
+		}
+		soa_eval_int_pred_vec(days, chunk, p, ps, out_bits);
+	}
+	else if (kind == SIFT_PDIM_MONTH)
+	{
+		const int64 *keys = soa->dim_i64[d] + base;
+
+		memset(out_bits, 0, (size_t) nwords * sizeof(uint64));
+		for (uint16 j = 0; j < chunk; j++)
+			if (sift_agg_preagg_month_pred_verdict(p, (int32) keys[j]) == Z_ALL)
+				out_bits[j >> 6] |= UINT64CONST(1) << (j & 63u);
+	}
+	else if (kind == SIFT_PDIM_DICT32)
+	{
+		const SiftGranuleDict *dict = &dicts[d].d;
+		const uint32 *codes = soa->dim_u32[d] + base;
+
+		if (dict->n > 0 && dict->n <= 256 && sift_cck->max32(codes, chunk) < dict->n)
+		{
+			uint8		lut[256 + SIFT_AK_LUT_PAD];
+
+			for (uint32 c = 0; c < dict->n; c++)
+			{
+				const uint32 off = dict->off[c];
+
+				lut[c] = sift_f2_str_pred_in(ps, p, dict->bytes + off, dict->off[c + 1] - off) ? 1u : 0u;
+			}
+			memset(lut + dict->n, 0, SIFT_AK_LUT_PAD);
+			sift_aggk->lut_u32(out_bits, codes, chunk, 0, dict->n, lut);
+		}
+		else
+		{
+			memset(out_bits, 0, (size_t) nwords * sizeof(uint64));
+			for (uint16 j = 0; j < chunk; j++)
+			{
+				if (soa->dim_null_mask != NULL && ((soa->dim_null_mask[base + j] >> d) & 1u))
+					continue;
+				{
+					const uint32 code = sift_granule_dict_code((int64) codes[j], dict);
+					const uint32 off = dict->off[code];
+
+					if (sift_f2_str_pred_in(ps, p, dict->bytes + off, dict->off[code + 1] - off))
+						out_bits[j >> 6] |= UINT64CONST(1) << (j & 63u);
+				}
+			}
+		}
+	}
+	else
+		memset(out_bits, 0, (size_t) nwords * sizeof(uint64));
+
+	if (soa->dim_null_mask != NULL)
+	{
+		if (p->op == SIFT_COLOP_NOTIN && p->nvals == 0)
+			for (uint32 w = 0; w < nwords; w++)
+				out_bits[w] |= null_bits[w];
+		else
+			for (uint32 w = 0; w < nwords; w++)
+				out_bits[w] &= ~null_bits[w];
+	}
+}
+
+static void
+soa_eval_qual(const PartBind *pb, const SiftPreaggCubeDesc *cd,
+			  const SiftPreaggSoaGran *soa, uint32 base, uint16 chunk,
+			  const SiftPreaggQual *q, uint64 *out_bits)
+{
+	const uint32 nwords = ((uint32) chunk + 63u) >> 6;
+
+	if (q->kind == PQ_PRED)
+	{
+		soa_eval_dim_pred(cd, pb->dict, soa, base, chunk, pb->qual_dim[q->leaf_id], &q->pred, NULL, out_bits);
+		return;
+	}
+	if (q->kind == PQ_AND)
+	{
+		uint64		tmp[SIFT_VEC_WORDS];
+
+		for (uint32 w = 0; w < nwords; w++)
+			out_bits[w] = soa_bit_tail(chunk, w);
+		for (int i = 0; i < q->nkids; i++)
+		{
+			soa_eval_qual(pb, cd, soa, base, chunk, &q->kids[i], tmp);
+			if (sift_aggk->mask_and(out_bits, out_bits, tmp, chunk) == 0)
+				return;
+		}
+		return;
+	}
+	memset(out_bits, 0, (size_t) nwords * sizeof(uint64));
+	for (int i = 0; i < q->nkids; i++)
+	{
+		uint64		tmp[SIFT_VEC_WORDS];
+
+		soa_eval_qual(pb, cd, soa, base, chunk, &q->kids[i], tmp);
+		for (uint32 w = 0; w < nwords; w++)
+			out_bits[w] |= tmp[w];
+	}
+}
+
+static uint16
+soa_eval_chunk_mask(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOffer *o,
+					const SiftPreaggSoaGran *soa, uint32 base, uint16 chunk, bool has_preds, uint64 *mask)
+{
+	uint64		pred_bits[SIFT_VEC_WORDS];
+
+	sift_aggk->cmp_i64(mask, (const int64 *) (soa->row_count + base), chunk, SCMP_NE, 0);
+	if (!has_preds)
+		return sift_aggk->mask_and(mask, mask, mask, chunk);
+	for (int k = 0; k < o->npreds; k++)
+	{
+		if (pb->pred_dim[k] < 0 || (o->decided != NULL && o->decided[k]))
+			continue;
+		soa_eval_dim_pred(cd, pb->dict, soa, base, chunk, pb->pred_dim[k], &o->preds[k], &o->psets[k], pred_bits);
+		if (sift_aggk->mask_and(mask, mask, pred_bits, chunk) == 0)
+			return 0;
+	}
+	for (int k = 0; k < pb->nquals; k++)
+	{
+		soa_eval_qual(pb, cd, soa, base, chunk, &pb->quals[k], pred_bits);
+		if (sift_aggk->mask_and(mask, mask, pred_bits, chunk) == 0)
+			return 0;
+	}
+	return sift_aggk->mask_and(mask, mask, mask, chunk);
 }
 
 static void
@@ -512,26 +762,28 @@ sift_agg_preagg_fold_soa(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gran
 
 	for (uint32 base = 0; base < soa->ncells; base += SIFT_VEC_LEN)
 	{
-		const uint32 chunk = Min(soa->ncells - base, (uint32) SIFT_VEC_LEN);
-		uint16		nout = 0;
-		bool		all_pass = true;
+		const uint16 chunk = (uint16) Min(soa->ncells - base, (uint32) SIFT_VEC_LEN);
+		uint64		mask[SIFT_VEC_WORDS];
+		uint16		sel16[SIFT_VEC_LEN + SIFT_SEL_SLACK];
+		uint16		nout;
+		bool		all_pass;
 		bool		used_dict32 = false;
 
 		CHECK_FOR_INTERRUPTS();
-		for (uint32 r = base; r < base + chunk; r++)
-		{
-			if (soa->row_count[r] == 0 || (has_preds && !soa_cell_passes(pb, cd, o, soa, r)))
-			{
-				all_pass = false;
-				continue;
-			}
-			if (!soa_cell_acc(pb, pa->spec, cd, soa, r, &acc[(Size) nout * naggs]))
-				return false;
-			Assert(nout < lengthof(sel));
-			sel[nout++] = r;
-		}
+		if (soa_eval_chunk_mask(pb, cd, o, soa, base, chunk, has_preds, mask) == 0)
+			continue;
+		nout = sift_aggk->mask_to_sel16(sel16, mask, chunk);
 		if (nout == 0)
 			continue;
+		all_pass = (nout == chunk);
+		for (uint16 m = 0; m < nout; m++)
+		{
+			const uint32 r = base + sel16[m];
+
+			if (!soa_cell_acc(pb, pa->spec, cd, soa, r, &acc[(Size) m * naggs]))
+				return false;
+			sel[m] = r;
+		}
 
 		memset(kb->valid, 0, sizeof(kb->valid));
 		memset(kb->any_null, 0, sizeof(kb->any_null));
@@ -556,15 +808,7 @@ sift_agg_preagg_fold_soa(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gran
 				if (all_pass && soa->dim_null_mask == NULL && pb->dict[d].d.n > 0)
 				{
 					/* Zero-copy SVEC_DICT32 fast path directly over SoA uint32 dict codes */
-					bool		in_range = true;
-
-					for (uint16 m = 0; m < nout; m++)
-						if (soa->dim_u32[d][base + m] >= pb->dict[d].d.n)
-						{
-							in_range = false;
-							break;
-						}
-					if (in_range)
+					if (sift_cck->max32(soa->dim_u32[d] + base, nout) < pb->dict[d].d.n)
 					{
 						kb->vec[i].data = soa->dim_u32[d] + base;
 						kb->vec[i].all_valid = true;

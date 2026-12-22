@@ -64,8 +64,9 @@ sift_alp_f8(const SiftChunk *c, int k0, int n, double *out)
 		int64	   *keys = sift_alloc(Max(n, 1) * sizeof(int64));
 
 		sift_cc_decode_range(cc, k0, n, keys);
-		for (int i = 0; i < n; i++)
-			out[i] = sift_col_f8_from_key(keys[i]);
+		sift_cck->f8_from_keys(keys, (uint32) n);
+		if (n > 0)
+			memcpy(out, keys, (Size) n * sizeof(double));
 		sift_free(keys);
 	}
 	for (uint32 i = 0; i < p.n; i++)
@@ -88,8 +89,9 @@ sift_alp_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out)
 	uint32		i = 0;
 
 	sift_cc_decode_sel(cc, idx, m, keys);
-	for (int j = 0; j < m; j++)
-		out[j] = sift_col_f8_from_key(keys[j]);
+	sift_cck->f8_from_keys(keys, (uint32) m);
+	if (m > 0)
+		memcpy(out, keys, (Size) m * sizeof(double));
 	for (int j = 0; j < m && i < p.n; j++)
 	{
 		while (i < p.n && alp_patch_at(&p, i) < idx[j])

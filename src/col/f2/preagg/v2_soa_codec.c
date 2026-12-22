@@ -5,9 +5,11 @@
 /* check-memory: allow-allocs bounded scratch buffers for per-block vector encoding */
 #include "core/host.h"
 
+#include "col/codec/codec.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/v2_soa_int.h"
 #include "core/bounds.h"
+#include "core/simd_kern.h"
 #include "core/span.h"
 #include "core/varint.h"
 
@@ -72,7 +74,7 @@ bp_encode(const uint64 *vals, uint32 n, uint8 bw, SiftPartBuf *out)
 }
 
 static bool
-bp_decode(SiftSpan *sp, uint32 n, uint8 bw, uint64 *out)
+bp_decode_for(SiftSpan *sp, uint32 n, uint8 bw, uint64 base, uint64 *out)
 {
 	uint64		nbytes;
 	const uint8 *src;
@@ -84,37 +86,60 @@ bp_decode(SiftSpan *sp, uint32 n, uint8 bw, uint64 *out)
 		return false;
 	if (bw == 0)
 	{
-		if (n > 0)
-			memset(out, 0, (size_t) n * sizeof(uint64));
+		if (base == 0)
+		{
+			if (n > 0)
+				memset(out, 0, (size_t) n * sizeof(uint64));
+		}
+		else
+		{
+			for (; i < n; i++)
+				out[i] = base;
+		}
 		return true;
 	}
 	if (bw == 64)
-		return sift_span_try_read_bytes(sp, out, (size_t) n * sizeof(uint64));
+	{
+		if (!sift_span_try_read_bytes(sp, out, (size_t) n * sizeof(uint64)))
+			return false;
+		if (base != 0)
+			sift_cck->for_i64[SIFT_COLW_64](out, n, (int64) base, (int64 *) out);
+		return true;
+	}
 	nbytes = ((uint64) n * bw + 7u) >> 3;
 	if (nbytes > sp->len)
 		return false;
 	src = sp->ptr;
 	if (bw == 8)
-		for (; i < n; i++)
-			out[i] = src[i];
+		sift_cck->for_i64[SIFT_COLW_8](src, n, (int64) base, (int64 *) out);
 	else if (bw == 16)
-		for (; i < n; i++)
-		{
-			uint16		v16;
-
-			memcpy(&v16, src + (size_t) i * 2u, 2u);
-			out[i] = v16;
-		}
+		sift_cck->for_i64[SIFT_COLW_16](src, n, (int64) base, (int64 *) out);
 	else if (bw == 32)
-		for (; i < n; i++)
-		{
-			uint32		v32;
-
-			memcpy(&v32, src + (size_t) i * 4u, 4u);
-			out[i] = v32;
-		}
+		sift_cck->for_i64[SIFT_COLW_32](src, n, (int64) base, (int64 *) out);
 	else
 	{
+		uint32		tail_start;
+
+		if (bw < 32 && nbytes >= SIFT_COL_PAD)
+		{
+			uint32		tmp[256];
+
+			while (i + 8u <= n)
+			{
+				const uint64 byte_off = bitpos >> 3;
+				uint32		chunk = Min(n - i, 256u) & ~7u;
+
+				while (chunk >= 8u && byte_off + (((uint64) chunk * bw) >> 3) + SIFT_COL_PAD > nbytes)
+					chunk = (chunk >> 1) & ~7u;
+				if (chunk < 8u)
+					break;
+				sift_colk->unpack(src + byte_off, bw, chunk, tmp);
+				sift_cck->for_i64[SIFT_COLW_32](tmp, chunk, (int64) base, (int64 *) (out + i));
+				i += chunk;
+				bitpos += (uint64) chunk * bw;
+			}
+		}
+		tail_start = i;
 		mask = (UINT64_C(1) << bw) - 1u;
 		if (bw <= 56 && nbytes >= sizeof(uint64))
 		{
@@ -149,9 +174,105 @@ bp_decode(SiftSpan *sp, uint32 n, uint8 bw, uint64 *out)
 			}
 			out[i] = v;
 		}
+		if (base != 0 && tail_start < n)
+			sift_cck->for_i64[SIFT_COLW_64](out + tail_start, n - tail_start, (int64) base, (int64 *) (out + tail_start));
 	}
 	sp->ptr += nbytes;
 	sp->len -= (size_t) nbytes;
+	return true;
+}
+
+static bool
+bp_decode_delta_for(SiftSpan *sp, uint32 n, uint8 bw, uint64 first, uint64 dmin_u, uint64 *out)
+{
+	out[0] = first;
+	if (n <= 1u)
+		return true;
+	if (bw <= 32)
+	{
+		const uint32 m = n - 1u;
+		const uint64 nbytes = ((uint64) m * bw + 7u) >> 3;
+		const uint8 *src;
+		uint32		tmp[257];
+		uint32		pos = 0;
+		uint64		bitpos = 0;
+		const uint64 mask = bw == 32 ? UINT32_MAX : ((UINT64_C(1) << bw) - 1u);
+
+		if (nbytes > sp->len)
+			return false;
+		src = sp->ptr;
+		tmp[0] = 0;
+		while (pos < m)
+		{
+			const uint32 chunk = Min(m - pos, 256u);
+
+			if (bw == 0)
+				memset(tmp + 1, 0, (size_t) chunk * sizeof(uint32));
+			else if (bw == 8)
+				for (uint32 k = 0; k < chunk; k++)
+					tmp[k + 1] = src[pos + k];
+			else if (bw == 16)
+				for (uint32 k = 0; k < chunk; k++)
+				{
+					uint16		v16;
+
+					memcpy(&v16, src + (size_t) (pos + k) * 2u, 2u);
+					tmp[k + 1] = v16;
+				}
+			else if (bw == 32)
+				memcpy(tmp + 1, src + (size_t) pos * 4u, (size_t) chunk * sizeof(uint32));
+			else if ((chunk & 7u) == 0 && (bitpos & 7u) == 0 &&
+					 (bitpos >> 3) + (((uint64) chunk * bw) >> 3) + SIFT_COL_PAD <= nbytes)
+			{
+				sift_colk->unpack(src + (bitpos >> 3), bw, chunk, tmp + 1);
+				bitpos += (uint64) chunk * bw;
+			}
+			else
+			{
+				const uint64 safe_bytes = nbytes >= sizeof(uint64) ? nbytes - sizeof(uint64) : 0;
+				uint32		k = 0;
+
+				if (nbytes >= sizeof(uint64))
+					for (; k < chunk && (bitpos >> 3) <= safe_bytes; k++, bitpos += bw)
+					{
+						uint64		w;
+
+						memcpy(&w, src + (bitpos >> 3), sizeof(w));
+						tmp[k + 1] = (uint32) ((w >> (bitpos & 7u)) & mask);
+					}
+				for (; k < chunk; k++, bitpos += bw)
+				{
+					uint64		v = 0;
+					uint64		byte_i = bitpos >> 3;
+					uint32		bit_off = (uint32) (bitpos & 7u);
+					uint32		rem = bw;
+					uint32		shift = 0;
+
+					while (rem > 0)
+					{
+						const uint32 take = Min(rem, 8u - bit_off);
+						const uint64 piece = (src[byte_i] >> bit_off) & ((1u << take) - 1u);
+
+						v |= piece << shift;
+						shift += take;
+						rem -= take;
+						byte_i++;
+						bit_off = 0;
+					}
+					tmp[k + 1] = (uint32) v;
+				}
+			}
+			sift_cck->prefix64(tmp, chunk + 1u, (int64 *) (out + pos), (int64) out[pos], (int64) dmin_u);
+			pos += chunk;
+		}
+		sp->ptr += nbytes;
+		sp->len -= (size_t) nbytes;
+		return true;
+	}
+	if (!bp_decode_for(sp, n - 1u, bw, 0, out + 1))
+		return false;
+	for (uint32 i = 1; i < n; i++)
+		out[i] = out[i - 1u] + dmin_u + out[i];
 	return true;
 }
 
@@ -179,20 +300,48 @@ sift_soa_put_bitmap(const uint8 *flags, uint32 n, SiftPartBuf *out)
 	out->len = base + nbytes;
 }
 
-bool
-sift_soa_get_bitmap(SiftSpan *sp, uint32 n, uint8 *flags)
+static bool
+soa_get_bitmap_counted(SiftSpan *sp, uint32 n, uint8 *flags, uint32 *np_out)
 {
 	const uint64 nbytes = ((uint64) n + 7u) >> 3;
 	const uint8 *src;
+	const uint32 n_vec = n & ~63u;
+	uint32		done = 0;
+	uint32		np = 0;
 
 	if (nbytes > sp->len)
 		return false;
 	src = sp->ptr;
-	for (uint32 i = 0; i < n; i++)
-		flags[i] = (src[i >> 3] >> (i & 7u)) & 1u;
+	while (done < n_vec)
+	{
+		uint64		words[64];
+		const uint32 chunk = Min(n_vec - done, 4096u);
+		const uint32 nwords = chunk >> 6;
+
+		memcpy(words, src + (done >> 3), (size_t) nwords * sizeof(uint64));
+		sift_colk->bits_to_flags(words, chunk, flags + done);
+		if (np_out != NULL)
+			np += (uint32) sift_colk->bits_count(words, nwords);
+		done += chunk;
+	}
+	for (uint32 i = done; i < n; i++)
+	{
+		const uint8 f = (src[i >> 3] >> (i & 7u)) & 1u;
+
+		flags[i] = f;
+		np += f;
+	}
+	if (np_out != NULL)
+		*np_out = np;
 	sp->ptr += nbytes;
 	sp->len -= (size_t) nbytes;
 	return true;
+}
+
+bool
+sift_soa_get_bitmap(SiftSpan *sp, uint32 n, uint8 *flags)
+{
+	return soa_get_bitmap_counted(sp, n, flags, NULL);
 }
 
 uint8
@@ -488,11 +637,7 @@ sift_soa_decode_u64(uint8 codec, const uint8 *data, uint32 len,
 					return false;
 				if (is_signed)
 					base = (uint64) sift_unzigzag(base);
-				if (!bp_decode(&sp, n, bw, out) || !sift_span_empty(sp))
-					return false;
-				for (uint32 i = 0; i < n; i++)
-					out[i] += base;
-				return true;
+				return bp_decode_for(&sp, n, bw, base, out) && sift_span_empty(sp);
 			}
 
 		case SIFT_SOA_CODEC_DELTA_FOR:
@@ -508,15 +653,7 @@ sift_soa_decode_u64(uint8 codec, const uint8 *data, uint32 len,
 				if (is_signed)
 					first = (uint64) sift_unzigzag(first);
 				dmin_u = (uint64) sift_unzigzag(dmin_u);
-				out[0] = first;
-				if (n > 1)
-				{
-					if (!bp_decode(&sp, n - 1u, bw, out + 1))
-						return false;
-					for (uint32 i = 1; i < n; i++)
-						out[i] = out[i - 1u] + dmin_u + out[i];
-				}
-				return sift_span_empty(sp);
+				return bp_decode_delta_for(&sp, n, bw, first, dmin_u, out) && sift_span_empty(sp);
 			}
 
 		case SIFT_SOA_CODEC_WIDTH_EXC:
@@ -530,10 +667,8 @@ sift_soa_decode_u64(uint8 codec, const uint8 *data, uint32 len,
 					return false;
 				if (is_signed)
 					base = (uint64) sift_unzigzag(base);
-				if (!bp_decode(&sp, n, bw, out))
+				if (!bp_decode_for(&sp, n, bw, base, out))
 					return false;
-				for (uint32 i = 0; i < n; i++)
-					out[i] += base;
 				if (!sift_span_try_read_varint32(&sp, &nexc) || nexc > n)
 					return false;
 				for (uint32 e = 0; e < nexc; e++)
@@ -582,18 +717,11 @@ uint8 *
 sift_soa_get_present(SiftSpan *sp, uint32 n, uint32 *np_out)
 {
 	uint8	   *present = palloc_array(uint8, n);
-	uint32		np = 0;
 
-	if (!sift_soa_get_bitmap(sp, n, present))
+	if (!soa_get_bitmap_counted(sp, n, present, np_out))
 	{
 		pfree(present);
 		return NULL;
-	}
-	if (np_out != NULL)
-	{
-		for (uint32 i = 0; i < n; i++)
-			np += present[i];
-		*np_out = np;
 	}
 	return present;
 }

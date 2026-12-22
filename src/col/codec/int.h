@@ -41,6 +41,7 @@ extern void sift_cc_for_sel_u32_neon(const void *a, const uint32 *idx, uint32 n,
 extern void sift_cc_for_sel_u64_neon(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
 extern void sift_cc_gather_u32_neon(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 extern void sift_cc_f8_from_keys_neon(int64 *a, uint32 n);
+extern void sift_cc_bss_decode_f8_neon(const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out);
 #endif
 
 #if defined(__clang__)
@@ -103,6 +104,10 @@ extern void sift_cc_for_sel_u32_scalar(const void *a, const uint32 *idx, uint32 
 extern void sift_cc_for_sel_u64_scalar(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
 extern void sift_cc_gather_u32_scalar(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 extern void sift_cc_f8_from_keys_scalar(int64 *a, uint32 n);
+extern void sift_cc_bss_decode_f8_scalar(const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out);
+extern bool sift_cc_alprd_decode_f8_scalar(const uint8 *codes, uint64 clen, const uint8 *rights, uint64 rlen,
+										   const uint16 *dict, uint8 nd, uint8 rb, uint8 tz,
+										   uint32 k0, uint32 n, double *out);
 #if defined(__x86_64__)
 extern void sift_cc_range_u8_avx2(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
 extern void sift_cc_range_u16_avx2(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
@@ -115,6 +120,10 @@ extern void sift_cc_for_i64_u64_avx2(const void *a, uint32 n, int64 base, int64 
 extern void sift_cc_for_sel_u64_avx2(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
 extern void sift_cc_gather_u32_avx2(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 extern void sift_cc_f8_from_keys_avx2(int64 *a, uint32 n);
+extern void sift_cc_bss_decode_f8_avx2(const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out);
+extern bool sift_cc_alprd_decode_f8_avx2(const uint8 *codes, uint64 clen, const uint8 *rights, uint64 rlen,
+										 const uint16 *dict, uint8 nd, uint8 rb, uint8 tz,
+										 uint32 k0, uint32 n, double *out);
 extern void sift_cc_range_u8_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
 extern void sift_cc_range_u16_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
 extern void sift_cc_range_u32_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
