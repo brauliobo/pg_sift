@@ -185,7 +185,36 @@ RESET sift.enable_scan;
 SELECT (SELECT count(*) FROM (TABLE f25_sift2 EXCEPT ALL TABLE f25_pg2) t) +
        (SELECT count(*) FROM (TABLE f25_pg2 EXCEPT ALL TABLE f25_sift2) t) AS compact_parity_diffs;
 
--- 4. Format 2.5 minor upgrade check (2.4 -> 2.5 in-place)
+-- 4. 1-row INSERT growing base partition count + introducing a new dim dict value
+--    must update v3 part_dir and dict when opened from SEC_SCOPE_DELTA_JOURNAL
+INSERT INTO f25_facts VALUES (
+    9999999, 1, DATE '2025-07-15', 3, 7.5, 'x_new', 'y1',
+    '{"m":{"m1":7,"m2":8,"m3":5,"m4":6}}'::jsonb
+);
+SELECT status FROM sift.maintain('f25_col');
+SELECT status FROM sift.maintain('f25_scope');
+SELECT count(*) AS dj_ins_check_errs FROM sift.check('f25_scope', true);
+
+CREATE TEMP TABLE f25_sift3 AS
+SELECT c1, c3, count(*) AS cnt, round(sum(c2)::numeric, 6) AS sc2
+FROM f25_facts f
+WHERE f.ent_id IN (SELECT ent_id FROM f25_maps WHERE k1 = 1)
+GROUP BY c1, c3;
+
+SET sift.enable_agg = off;
+SET sift.enable_scan = off;
+CREATE TEMP TABLE f25_pg3 AS
+SELECT c1, c3, count(*) AS cnt, round(sum(c2)::numeric, 6) AS sc2
+FROM f25_facts f
+WHERE f.ent_id IN (SELECT ent_id FROM f25_maps WHERE k1 = 1)
+GROUP BY c1, c3;
+RESET sift.enable_agg;
+RESET sift.enable_scan;
+
+SELECT (SELECT count(*) FROM (TABLE f25_sift3 EXCEPT ALL TABLE f25_pg3) t) +
+       (SELECT count(*) FROM (TABLE f25_pg3 EXCEPT ALL TABLE f25_sift3) t) AS dj_ins_parity_diffs;
+
+-- 5. Format 2.5 minor upgrade check (2.4 -> 2.5 in-place)
 SELECT sift._test_f2_upgrade_format('f25_scope', 5, 0) AS upgraded_25;
 SELECT major || '.' || minor AS fmt_after_upgrade FROM sift.index_format('f25_scope');
 SELECT count(*) AS f25_check_errs FROM sift.check('f25_scope', true);

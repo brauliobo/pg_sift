@@ -149,6 +149,8 @@ sift_scope_plan_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 		out->hdr.flags |= SIFT_SSYN_HAS_MAP_MEAS;
 	if ((meta.hdr.flags & SIFT_SMETA_LIST_MEAS) != 0)
 		out->hdr.flags |= SIFT_SSYN_HAS_LIST_MEAS;
+	if ((meta.hdr.flags & SIFT_SMETA_LIST_CUBE) != 0 && meta.list_cube.len > 0)
+		out->hdr.flags |= SIFT_SSYN_HAS_LIST_CUBE;
 	if (meta.has_base_bins)
 		out->hdr.flags |= SIFT_SSYN_HAS_BASE_BINS;
 	if ((meta.hdr.flags & SIFT_SMETA_CLUSTERED) != 0)
@@ -157,7 +159,7 @@ sift_scope_plan_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 	{
 		const bool	base_bins_ok = !meta.has_base_bins ||
 			(meta.base_bins.bin_meas & ~((UINT32_C(1) << SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS) - 1)) == 0;
-		bool		layout_ok = (out->hdr.flags & SIFT_SSYN_HAS_MAP_MEAS) == 0 &&
+		bool		layout_ok = (out->hdr.flags & (SIFT_SSYN_HAS_MAP_MEAS | SIFT_SSYN_HAS_LIST_CUBE)) == 0 &&
 			base_bins_ok &&
 			meta.ndims_meta <= SIFT_SCOPE_LAYOUT_DIMS &&
 			meta.nrollups_meta <= SIFT_SCOPE_LAYOUT_ROLLUPS;

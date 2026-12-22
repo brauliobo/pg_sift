@@ -160,7 +160,7 @@ CREATE INDEX orders_base ON orders USING sift_col (id, member, kind, priority, s
 CREATE INDEX orders_scope ON orders USING sift_scope (member)
 	WITH (pairs = 'org_members(member, org)', measures = 'score', refresh = 'manual');
 UPDATE orders SET kind = id, priority = id % 5;
-VACUUM (FREEZE, ANALYZE) orders;
+ANALYZE orders;
 SET plan_cache_mode = force_generic_plan;
 PREPARE group_orders AS
 	SELECT kind, count(*), sum(score) FROM orders JOIN org_members USING (member) WHERE org = 2 GROUP BY kind;

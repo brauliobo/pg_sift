@@ -11,6 +11,7 @@
 #include "lib/stringinfo.h"
 
 #include "col/compress.h"
+#include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/opt_stream.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
@@ -105,6 +106,14 @@ sift_scope_dj_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 
 		pfree(raw);
 		return false;
 	}
+	if (sift_scope_is_native_v3(m) != sift_scope_is_native_v3(dm))
+	{
+		sift_scope_meta_close(dm);
+		sift_scope_meta_close(m);
+		pfree(dm);
+		pfree(raw);
+		return false;
+	}
 	m->delta_overlay = dm;
 	m->delta_buf = raw;
 	m->delta_base_gen = hdr.base_part_gen;
@@ -112,12 +121,24 @@ sift_scope_dj_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 
 	m->delta_base_nbytes = hdr.base_nbytes;
 	m->delta_journal_bytes = sizeof(hdr) + (uint64) hdr.comp_len;
 	m->hdr.nparts = dm->hdr.nparts;
+	m->hdr.max_part_gen = dm->hdr.max_part_gen;
+	m->hdr.total_granules = dm->hdr.total_granules;
 	m->hdr.meta_epoch = dm->hdr.meta_epoch;
 	memcpy(m->hdr.stamps, dm->hdr.stamps, sizeof(m->hdr.stamps));
 	m->parts = dm->parts;
 	m->partmap = dm->partmap;
 	if (dm->part_owner.len > 0)
 		m->part_owner = dm->part_owner;
+	if (dm->part_dir.len > 0)
+	{
+		m->part_dir = dm->part_dir;
+		m->root_v3 = dm->root_v3;
+	}
+	if (dm->dict.len > 0)
+	{
+		m->dict = dm->dict;
+		m->hdr.flags = (m->hdr.flags & ~SIFT_SMETA_DICT64) | (dm->hdr.flags & SIFT_SMETA_DICT64);
+	}
 	m->absorbed = dm->absorbed;
 	return true;
 }
