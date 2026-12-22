@@ -532,7 +532,7 @@ flush_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, bool
 		else
 #endif
 		{
-			if (p->rb->n < SIFT_L0_MICRO_MIN && !layout_uncommitted(rel))
+			if (st->bulk_rows == 0 && p->rb->n < SIFT_L0_MICRO_MIN && !layout_uncommitted(rel))
 				done = append_slab(rel, st, p, run, &committed);
 			if (done == SIFT_L0_NO_ROOM)
 				done = write_part(rel, st, p, &compressed);
