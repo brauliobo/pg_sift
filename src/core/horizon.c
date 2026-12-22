@@ -320,10 +320,13 @@ sift_standby_feedback_horizon(void)
 #endif
 	if (ReplicationSlotCtl != NULL && max_replication_slots > 0)
 	{
+		/* PostgreSQL declares replication_slots[1] because the struct has no other member; index via a decayed pointer so -fstrict-flex-arrays=3 -fsanitize=bounds does not trap on i >= 1. */
+		ReplicationSlot *slots = (ReplicationSlot *) ((char *) ReplicationSlotCtl + offsetof(ReplicationSlotCtlData, replication_slots));
+
 		LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
 		for (int i = 0; i < max_replication_slots; i++)
 		{
-			ReplicationSlot *s = &ReplicationSlotCtl->replication_slots[i];
+			ReplicationSlot *s = &slots[i];
 			TransactionId xmin;
 
 			if (!s->in_use || !SlotIsPhysical(s))

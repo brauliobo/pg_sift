@@ -88,10 +88,13 @@ any_slot_decodes(void)
 {
 	bool		found = false;
 
+	/* PostgreSQL declares replication_slots[1] because the struct has no other member; index via a decayed pointer so -fstrict-flex-arrays=3 -fsanitize=bounds does not trap on i >= 1. */
+	ReplicationSlot *slots = (ReplicationSlot *) ((char *) ReplicationSlotCtl + offsetof(ReplicationSlotCtlData, replication_slots));
+
 	LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
 	for (int i = 0; i < max_replication_slots && !found; i++)
 	{
-		ReplicationSlot *s = &ReplicationSlotCtl->replication_slots[i];
+		ReplicationSlot *s = &slots[i];
 
 		SpinLockAcquire(&s->mutex);
 		found = s->in_use && SlotIsLogical(s) && s->data.database == MyDatabaseId && strcmp(NameStr(s->data.plugin), "pgoutput") != 0;
