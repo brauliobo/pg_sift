@@ -99,5 +99,8 @@ bloom_add(uint64 *bloom, int nwords, uint32 h)
 
 extern bool sift_wbuf_has_docs(Relation index, const SiftSegEntry *entry);
 extern void sift_wbuf_stamp_summary(Relation index, const SiftSegEntry *entry);
+extern void sift_wbuf_open_add(const RelFileLocator *loc, uint64 gen, uint64 ndocs, uint64 sum_dl);
+extern void sift_wbuf_open_clear(const RelFileLocator *loc, uint64 gen);
+extern bool sift_wbuf_open_totals(const RelFileLocator *loc, uint64 gen, uint64 *ndocs, uint64 *sum_dl);
 
 #endif							/* SIFT_WBUF_INT_H */

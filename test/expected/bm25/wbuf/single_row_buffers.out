@@ -1,0 +1,213 @@
+-- Steady-state single-row OLTP UPDATEs touching a BM25 index should touch
+-- ~1 index buffer per row (the lane WBUFDATA tail page), without per-statement
+-- metapage reads or global WBUFHEADER exclusive locks / WAL writes.
+CREATE TABLE wbuf_oltp_bufs (
+  id bigint PRIMARY KEY,
+  c1 text NOT NULL,
+  u1 int NOT NULL DEFAULT 0
+) WITH (fillfactor = 100);
+INSERT INTO wbuf_oltp_bufs
+SELECT g, 'alpha' || (g % 200) || ' token' || g, 0
+FROM generate_series(1, 3000) g;
+CREATE INDEX wbuf_oltp_bufs_idx ON wbuf_oltp_bufs USING sift (c1);
+VACUUM ANALYZE wbuf_oltp_bufs;
+-- Warm up active write buffer and relcache hint
+UPDATE wbuf_oltp_bufs SET u1 = u1 + 1 WHERE id = 1;
+-- Flush pending backend stats before resetting so only steady-state updates are counted
+SELECT pg_stat_force_next_flush();
+ pg_stat_force_next_flush 
+--------------------------
+ 
+(1 row)
+
+SELECT pg_stat_reset();
+ pg_stat_reset 
+---------------
+ 
+(1 row)
+
+SELECT format('UPDATE wbuf_oltp_bufs SET c1 = %L WHERE id = %s;',
+              'alpha' || (g % 200) || ' tok' || g, 20 + g * 25)
+FROM generate_series(0, 99) g
+\gexec
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha0 tok0' WHERE id = 20;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha1 tok1' WHERE id = 45;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha2 tok2' WHERE id = 70;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha3 tok3' WHERE id = 95;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha4 tok4' WHERE id = 120;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha5 tok5' WHERE id = 145;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha6 tok6' WHERE id = 170;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha7 tok7' WHERE id = 195;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha8 tok8' WHERE id = 220;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha9 tok9' WHERE id = 245;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha10 tok10' WHERE id = 270;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha11 tok11' WHERE id = 295;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha12 tok12' WHERE id = 320;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha13 tok13' WHERE id = 345;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha14 tok14' WHERE id = 370;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha15 tok15' WHERE id = 395;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha16 tok16' WHERE id = 420;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha17 tok17' WHERE id = 445;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha18 tok18' WHERE id = 470;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha19 tok19' WHERE id = 495;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha20 tok20' WHERE id = 520;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha21 tok21' WHERE id = 545;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha22 tok22' WHERE id = 570;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha23 tok23' WHERE id = 595;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha24 tok24' WHERE id = 620;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha25 tok25' WHERE id = 645;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha26 tok26' WHERE id = 670;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha27 tok27' WHERE id = 695;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha28 tok28' WHERE id = 720;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha29 tok29' WHERE id = 745;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha30 tok30' WHERE id = 770;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha31 tok31' WHERE id = 795;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha32 tok32' WHERE id = 820;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha33 tok33' WHERE id = 845;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha34 tok34' WHERE id = 870;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha35 tok35' WHERE id = 895;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha36 tok36' WHERE id = 920;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha37 tok37' WHERE id = 945;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha38 tok38' WHERE id = 970;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha39 tok39' WHERE id = 995;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha40 tok40' WHERE id = 1020;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha41 tok41' WHERE id = 1045;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha42 tok42' WHERE id = 1070;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha43 tok43' WHERE id = 1095;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha44 tok44' WHERE id = 1120;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha45 tok45' WHERE id = 1145;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha46 tok46' WHERE id = 1170;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha47 tok47' WHERE id = 1195;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha48 tok48' WHERE id = 1220;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha49 tok49' WHERE id = 1245;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha50 tok50' WHERE id = 1270;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha51 tok51' WHERE id = 1295;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha52 tok52' WHERE id = 1320;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha53 tok53' WHERE id = 1345;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha54 tok54' WHERE id = 1370;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha55 tok55' WHERE id = 1395;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha56 tok56' WHERE id = 1420;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha57 tok57' WHERE id = 1445;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha58 tok58' WHERE id = 1470;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha59 tok59' WHERE id = 1495;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha60 tok60' WHERE id = 1520;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha61 tok61' WHERE id = 1545;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha62 tok62' WHERE id = 1570;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha63 tok63' WHERE id = 1595;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha64 tok64' WHERE id = 1620;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha65 tok65' WHERE id = 1645;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha66 tok66' WHERE id = 1670;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha67 tok67' WHERE id = 1695;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha68 tok68' WHERE id = 1720;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha69 tok69' WHERE id = 1745;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha70 tok70' WHERE id = 1770;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha71 tok71' WHERE id = 1795;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha72 tok72' WHERE id = 1820;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha73 tok73' WHERE id = 1845;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha74 tok74' WHERE id = 1870;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha75 tok75' WHERE id = 1895;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha76 tok76' WHERE id = 1920;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha77 tok77' WHERE id = 1945;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha78 tok78' WHERE id = 1970;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha79 tok79' WHERE id = 1995;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha80 tok80' WHERE id = 2020;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha81 tok81' WHERE id = 2045;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha82 tok82' WHERE id = 2070;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha83 tok83' WHERE id = 2095;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha84 tok84' WHERE id = 2120;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha85 tok85' WHERE id = 2145;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha86 tok86' WHERE id = 2170;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha87 tok87' WHERE id = 2195;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha88 tok88' WHERE id = 2220;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha89 tok89' WHERE id = 2245;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha90 tok90' WHERE id = 2270;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha91 tok91' WHERE id = 2295;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha92 tok92' WHERE id = 2320;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha93 tok93' WHERE id = 2345;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha94 tok94' WHERE id = 2370;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha95 tok95' WHERE id = 2395;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha96 tok96' WHERE id = 2420;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha97 tok97' WHERE id = 2445;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha98 tok98' WHERE id = 2470;
+UPDATE wbuf_oltp_bufs SET c1 = 'alpha99 tok99' WHERE id = 2495;
+SELECT pg_stat_force_next_flush();
+ pg_stat_force_next_flush 
+--------------------------
+ 
+(1 row)
+
+SELECT pg_stat_clear_snapshot();
+ pg_stat_clear_snapshot 
+------------------------
+ 
+(1 row)
+
+-- 100 steady-state single-row updates should touch <= 130 index buffers (1.0/row + rare lane grows)
+SELECT (coalesce(idx_blks_hit, 0) + coalesce(idx_blks_read, 0)) <= 130 AS within_budget
+FROM pg_statio_user_indexes
+WHERE indexrelname = 'wbuf_oltp_bufs_idx';
+ within_budget 
+---------------
+ t
+(1 row)
+
+-- Open write buffer summary reflects all 101 buffered rows without per-statement WBUFHEADER writes
+SELECT kind, ndocs
+FROM sift.segments('wbuf_oltp_bufs_idx')
+WHERE kind = 'buffer';
+  kind  | ndocs 
+--------+-------
+ buffer |   101
+(1 row)
+
+-- Structural integrity and bidirectional parity
+SELECT sift.verify('wbuf_oltp_bufs_idx', true);
+ verify 
+--------
+ 
+(1 row)
+
+SELECT count(*) AS check_problems FROM sift.check('wbuf_oltp_bufs_idx', true);
+ check_problems 
+----------------
+              0
+(1 row)
+
+DO $$
+DECLARE
+  n_diff int;
+BEGIN
+  SET LOCAL enable_seqscan = off;
+  CREATE TEMP TABLE idx_hits AS
+    SELECT id FROM wbuf_oltp_bufs WHERE sift.match(c1, 'alpha20') ORDER BY id;
+  SET LOCAL enable_seqscan = on;
+  SET LOCAL enable_indexscan = off;
+  SET LOCAL enable_bitmapscan = off;
+  CREATE TEMP TABLE seq_hits AS
+    SELECT id FROM wbuf_oltp_bufs WHERE c1 LIKE 'alpha20 %' ORDER BY id;
+  RESET enable_indexscan;
+  RESET enable_bitmapscan;
+
+  SELECT count(*) INTO n_diff FROM (
+    (SELECT id FROM idx_hits EXCEPT ALL SELECT id FROM seq_hits)
+    UNION ALL
+    (SELECT id FROM seq_hits EXCEPT ALL SELECT id FROM idx_hits)
+  ) d;
+  IF n_diff <> 0 THEN
+    RAISE EXCEPTION 'BM25 parity mismatch: % rows differ', n_diff;
+  END IF;
+END $$;
+-- Sealing & promoting stamps exact summary and preserves integrity
+SELECT sift.promote('wbuf_oltp_bufs_idx') IS NOT NULL AS promoted;
+ promoted 
+----------
+ t
+(1 row)
+
+SELECT sift.verify('wbuf_oltp_bufs_idx', true);
+ verify 
+--------
+ 
+(1 row)
+
+DROP TABLE wbuf_oltp_bufs;

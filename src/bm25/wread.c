@@ -3,11 +3,14 @@
  */
 #include "postgres.h"
 
+#include "common/hashfn.h"
 #include "miscadmin.h"
 #ifdef SIFT_TESTING
 #include "fmgr.h"
 #endif
+#include "port/atomics.h"
 #include "storage/bufmgr.h"
+#include "storage/s_lock.h"
 #include "utils/rel.h"
 
 #include "bm25/am.h"
@@ -15,6 +18,7 @@
 #include "core/f1/lane.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
+#include "core/shm/dsmreg.h"
 #include "bm25/wbuf.h"
 #include "bm25/wbuf_int.h"
 
@@ -600,6 +604,169 @@ wbuf_read_summary_page(Page page, SiftWbufSummaryData *out)
 	return true;
 }
 
+#define WBUF_OPEN_TABLE_NAME	"sift_bm25_wbuf_open"
+#define WBUF_OPEN_SLOTS			256
+#define WBUF_OPEN_PROBES		8
+
+typedef struct WbufOpenSlot
+{
+	pg_atomic_uint64 tag;		/* 0: empty, 1: claiming, even != 0: active hash64(loc, gen) & ~1 */
+	pg_atomic_uint64 ndocs;
+	pg_atomic_uint64 sum_dl;
+	char		pad[PG_CACHE_LINE_SIZE - 3 * sizeof(pg_atomic_uint64)];
+} WbufOpenSlot;
+
+typedef struct WbufOpenTable
+{
+	WbufOpenSlot slot[WBUF_OPEN_SLOTS];
+} WbufOpenTable;
+
+static WbufOpenTable *wbuf_open_shm;
+
+static void
+wbuf_open_init(SIFT_DSM_INIT_ARGS)
+{
+	WbufOpenTable *t = (WbufOpenTable *) TYPEALIGN(PG_CACHE_LINE_SIZE, ptr);
+
+	for (int i = 0; i < WBUF_OPEN_SLOTS; i++)
+	{
+		pg_atomic_init_u64(&t->slot[i].tag, 0);
+		pg_atomic_init_u64(&t->slot[i].ndocs, 0);
+		pg_atomic_init_u64(&t->slot[i].sum_dl, 0);
+	}
+}
+
+static WbufOpenTable *
+wbuf_open_table(void)
+{
+	if (wbuf_open_shm == NULL)
+		/* MEM[MEM-SHM-23]: DSM lock-free open BM25 wbuf document totals (256 cache lines) */
+		wbuf_open_shm = (WbufOpenTable *) TYPEALIGN(PG_CACHE_LINE_SIZE,
+													sift_dsm_join(WBUF_OPEN_TABLE_NAME,
+																  sizeof(WbufOpenTable) + PG_CACHE_LINE_SIZE,
+																  wbuf_open_init));
+	return wbuf_open_shm;
+}
+
+static uint64
+wbuf_open_tag(const RelFileLocator *loc, uint64 gen)
+{
+	uint64		key[3] = {((uint64) loc->spcOid << 32) | loc->dbOid, (uint64) loc->relNumber, gen};
+	uint64		h = hash_any_extended((const unsigned char *) key, sizeof(key), 0x57425546ULL) & ~UINT64CONST(1);
+
+	return h == 0 ? 2 : h;
+}
+
+void
+sift_wbuf_open_add(const RelFileLocator *loc, uint64 gen, uint64 ndocs, uint64 sum_dl)
+{
+	WbufOpenTable *t = wbuf_open_table();
+	uint64		tag = wbuf_open_tag(loc, gen);
+	uint32		base = (uint32) ((tag >> 1) & (WBUF_OPEN_SLOTS - 1));
+
+	if (gen == 0 || (ndocs == 0 && sum_dl == 0))
+		return;
+	for (uint32 i = 0; i < WBUF_OPEN_PROBES; i++)
+	{
+		WbufOpenSlot *s = &t->slot[(base + i) & (WBUF_OPEN_SLOTS - 1)];
+
+		if (pg_atomic_read_u64(&s->tag) == tag)
+		{
+			pg_atomic_fetch_add_u64(&s->ndocs, ndocs);
+			pg_atomic_fetch_add_u64(&s->sum_dl, sum_dl);
+			return;
+		}
+	}
+	for (int attempt = 0; attempt < 16; attempt++)
+	{
+		for (uint32 i = 0; i < WBUF_OPEN_PROBES; i++)
+		{
+			WbufOpenSlot *s = &t->slot[(base + i) & (WBUF_OPEN_SLOTS - 1)];
+			uint64		cur = pg_atomic_read_u64(&s->tag);
+
+			if (cur == tag)
+			{
+				pg_atomic_fetch_add_u64(&s->ndocs, ndocs);
+				pg_atomic_fetch_add_u64(&s->sum_dl, sum_dl);
+				return;
+			}
+			if (cur == 0 && pg_atomic_compare_exchange_u64(&s->tag, &cur, 1))
+			{
+				pg_atomic_write_u64(&s->ndocs, ndocs);
+				pg_atomic_write_u64(&s->sum_dl, sum_dl);
+				pg_write_barrier();
+				pg_atomic_write_u64(&s->tag, tag);
+				return;
+			}
+		}
+		{
+			WbufOpenSlot *s = &t->slot[base];
+			uint64		cur = pg_atomic_read_u64(&s->tag);
+
+			if (cur == tag)
+			{
+				pg_atomic_fetch_add_u64(&s->ndocs, ndocs);
+				pg_atomic_fetch_add_u64(&s->sum_dl, sum_dl);
+				return;
+			}
+			if ((cur & 1) == 0 && pg_atomic_compare_exchange_u64(&s->tag, &cur, 1))
+			{
+				pg_atomic_write_u64(&s->ndocs, ndocs);
+				pg_atomic_write_u64(&s->sum_dl, sum_dl);
+				pg_write_barrier();
+				pg_atomic_write_u64(&s->tag, tag);
+				return;
+			}
+		}
+		pg_spin_delay();
+	}
+}
+
+void
+sift_wbuf_open_clear(const RelFileLocator *loc, uint64 gen)
+{
+	WbufOpenTable *t = wbuf_open_table();
+	uint64		tag = wbuf_open_tag(loc, gen);
+	uint32		base = (uint32) ((tag >> 1) & (WBUF_OPEN_SLOTS - 1));
+
+	if (gen == 0)
+		return;
+	for (uint32 i = 0; i < WBUF_OPEN_PROBES; i++)
+	{
+		WbufOpenSlot *s = &t->slot[(base + i) & (WBUF_OPEN_SLOTS - 1)];
+		uint64		cur = tag;
+
+		if (pg_atomic_compare_exchange_u64(&s->tag, &cur, 0))
+			return;
+	}
+}
+
+bool
+sift_wbuf_open_totals(const RelFileLocator *loc, uint64 gen, uint64 *ndocs, uint64 *sum_dl)
+{
+	WbufOpenTable *t = wbuf_open_table();
+	uint64		tag = wbuf_open_tag(loc, gen);
+	uint32		base = (uint32) ((tag >> 1) & (WBUF_OPEN_SLOTS - 1));
+
+	if (gen == 0)
+		return false;
+	for (uint32 i = 0; i < WBUF_OPEN_PROBES; i++)
+	{
+		WbufOpenSlot *s = &t->slot[(base + i) & (WBUF_OPEN_SLOTS - 1)];
+
+		if (pg_atomic_read_u64(&s->tag) == tag)
+		{
+			pg_read_barrier();
+			*ndocs = pg_atomic_read_u64(&s->ndocs);
+			*sum_dl = pg_atomic_read_u64(&s->sum_dl);
+			pg_read_barrier();
+			if (pg_atomic_read_u64(&s->tag) == tag)
+				return true;
+		}
+	}
+	return false;
+}
+
 void
 sift_wbuf_stamp_summary(Relation index, const SiftSegEntry *entry)
 {
@@ -617,9 +784,11 @@ sift_wbuf_stamp_summary(Relation index, const SiftSegEntry *entry)
 		already = wbuf_read_summary_page(hp, &existing);
 	UnlockReleaseBuffer(hb);
 	if (already && (existing.flags & SIFT_WBUF_SUMMARY_SEALED))
+	{
+		sift_wbuf_open_clear(&index->rd_locator, entry->gen);
 		return;
-	if (!already)
-		wbuf_walk_totals(index, entry, &ndocs, &sum_dl);
+	}
+	wbuf_walk_totals(index, entry, &ndocs, &sum_dl);
 	hb = sift_lane_read_locked(index, entry->header_blk, BUFFER_LOCK_EXCLUSIVE);
 	hp = BufferGetPage(hb);
 	if (sift_page_layout_ok(hp) && SiftPageGetOpaque(hp)->type == SIFT_PT_WBUFHEADER &&
@@ -634,9 +803,12 @@ sift_wbuf_stamp_summary(Relation index, const SiftSegEntry *entry)
 		{
 			SiftXlog	state = sift_xlog_start(index);
 
-			if (append)
-				sum = (SiftWbufSummaryData) {.magic = SIFT_WBUF_SUMMARY_MAGIC, .ndocs = ndocs, .sum_dl = sum_dl};
-			sum.flags |= SIFT_WBUF_SUMMARY_SEALED;
+			sum = (SiftWbufSummaryData) {
+				.magic = SIFT_WBUF_SUMMARY_MAGIC,
+				.flags = SIFT_WBUF_SUMMARY_SEALED,
+				.ndocs = ndocs,
+				.sum_dl = sum_dl
+			};
 			hp = sift_xlog_register(&state, hb, 0);
 			memcpy(SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, &sum, sizeof(sum));
 			if (append)
@@ -645,6 +817,7 @@ sift_wbuf_stamp_summary(Relation index, const SiftSegEntry *entry)
 		}
 	}
 	UnlockReleaseBuffer(hb);
+	sift_wbuf_open_clear(&index->rd_locator, entry->gen);
 }
 
 void
@@ -661,7 +834,25 @@ sift_wbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *ndocs, uint
 	have_summary = wbuf_read_summary_page(page, &sum);
 	UnlockReleaseBuffer(buf);
 	*npages = 1 + sift_lane_npages(&hdr);
-	if (have_summary)
+	if (entry->kind == SIFT_SEG_WBUF_OPEN)
+	{
+		uint64		open_ndocs = 0,
+					open_sum_dl = 0;
+
+		if (sift_wbuf_open_totals(&index->rd_locator, entry->gen, &open_ndocs, &open_sum_dl))
+		{
+			*ndocs = (have_summary ? sum.ndocs : 0) + open_ndocs;
+			*sum_dl = (have_summary ? sum.sum_dl : 0) + open_sum_dl;
+			return;
+		}
+		if (have_summary && (sum.ndocs > 0 || sum.sum_dl > 0))
+		{
+			*ndocs = sum.ndocs;
+			*sum_dl = sum.sum_dl;
+			return;
+		}
+	}
+	else if (have_summary && ((sum.flags & SIFT_WBUF_SUMMARY_SEALED) || sum.ndocs > 0 || sum.sum_dl > 0))
 	{
 		*ndocs = sum.ndocs;
 		*sum_dl = sum.sum_dl;

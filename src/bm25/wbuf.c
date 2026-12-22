@@ -125,13 +125,15 @@ sift_wbuf_seal_vacuum(Relation index)
 	return gen;
 }
 
-/* Cached per relation: the active segment and the lane tails last seen */
+/* Cached per relation: the active segment, lane tails, and immutable format flags */
 typedef struct WbufHint
 {
 	uint64		gen;			/* 0: unknown */
 	uint16		format;			/* of that buffer */
 	BlockNumber hdr;
 	BlockNumber tail[SIFT_LANES];
+	bool		has_bm25_64bit;
+	bool		bm25_64bit;
 } WbufHint;
 
 static WbufHint *
@@ -363,38 +365,6 @@ fill_piece(Page cp, Page np, void *arg)
 	}
 }
 
-/* Maintain open write-buffer document totals on WBUFHEADER while holding a lane tail lock (canonical tail -> header order). */
-static void
-wbuf_add_summary(Relation index, BlockNumber hdr_blk, uint64 gen, uint64 ndocs, uint64 sum_dl)
-{
-	Buffer		hb;
-	Page		hp;
-
-	if (ndocs == 0 && sum_dl == 0)
-		return;
-	hb = sift_lane_read_locked(index, hdr_blk, BUFFER_LOCK_EXCLUSIVE);
-	hp = BufferGetPage(hb);
-	if (sift_page_layout_ok(hp) && SiftPageGetOpaque(hp)->type == SIFT_PT_WBUFHEADER &&
-		SiftPageGetOpaque(hp)->gen == gen &&
-		SiftPageGetUsed(hp) >= SIFT_WBUF_SUMMARY_OFF + sizeof(SiftWbufSummaryData))
-	{
-		SiftWbufSummaryData sum;
-
-		memcpy(&sum, SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, sizeof(sum));
-		if (sum.magic == SIFT_WBUF_SUMMARY_MAGIC)
-		{
-			SiftXlog	state = sift_xlog_start(index);
-
-			sum.ndocs += ndocs;
-			sum.sum_dl += sum_dl;
-			hp = sift_xlog_register(&state, hb, 0);
-			memcpy(SiftPageGetData(hp) + SIFT_WBUF_SUMMARY_OFF, &sum, sizeof(sum));
-			sift_xlog_finish(&state);
-		}
-	}
-	UnlockReleaseBuffer(hb);
-}
-
 /*
  * Writes the doc starting at the locked tail cur; returns whether the segment
  * reached write_buffer_limit. Leaves the final tail block in *tail.
@@ -459,7 +429,7 @@ write_doc(Relation index, WbufHint *h, int lane, Buffer cur, ItemPointer tid, co
 			i += n;
 		}
 	}
-	wbuf_add_summary(index, h->hdr, h->gen, 1, dl);
+	sift_wbuf_open_add(&index->rd_locator, h->gen, 1, dl);
 	*tail = BufferGetBlockNumber(cur);
 	UnlockReleaseBuffer(cur);
 	return crossed;
@@ -648,7 +618,7 @@ flush_stage(Relation index, WbufStage *s)
 		edit_fields(&ed, hint.format);
 		append_recs(ed.page, hint.format, &c);
 		sift_page_edit_end(index, &ed, 1);
-		wbuf_add_summary(index, hint.hdr, hint.gen, c.ndocs, c.sum_dl);
+		sift_wbuf_open_add(&index->rd_locator, hint.gen, c.ndocs, c.sum_dl);
 		/* Drop the already WAL-logged prefix before linking so a savepoint rollback or error cannot double-flush it */
 		if (rem > 0)
 		{
@@ -668,7 +638,7 @@ flush_stage(Relation index, WbufStage *s)
 		if (hint.format >= SIFT_WBUF_FORMAT_WIDE)
 			wide_bloom(BufferGetPage(buf), hint.format, NULL, 0, f.wide);
 		buf = sift_lane_link(index, hint.gen, hint.hdr, lane, buf, hdr_size(hint.format), limit_pages(index), fill_stage, &f, &crossed);
-		wbuf_add_summary(index, hint.hdr, hint.gen, f.copy.ndocs, f.copy.sum_dl);
+		sift_wbuf_open_add(&index->rd_locator, hint.gen, f.copy.ndocs, f.copy.sum_dl);
 		stage_clear(s);
 	}
 	hint.tail[lane] = BufferGetBlockNumber(buf);
@@ -951,6 +921,7 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 	if ((st = indexInfo->ii_AmCache) == NULL)
 	{
 		const SiftOptions *opts = sift_index_options(index);
+		WbufHint   *hint = get_hint(index);
 		SiftAnalyzerConfig cfg;
 
 		sift_analyzer_config_from_index(index, &cfg);
@@ -959,8 +930,12 @@ sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
 		/* Synthetic prefix terms are expanded at segment promotion; wbuf scans match prefixes on base tokens. */
 		cfg.prefix_len = 0;
 		st->analyzer = sift_analyzer_create(&cfg, indexInfo->ii_Context);
-		st->pos_eligible = opts->positions && !cfg.keyword &&
-			sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT);
+		if (!hint->has_bm25_64bit)
+		{
+			hint->bm25_64bit = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT);
+			hint->has_bm25_64bit = true;
+		}
+		st->pos_eligible = opts->positions && !cfg.keyword && hint->bm25_64bit;
 		sift_bm25_doc_keys(index, &st->keys, indexInfo->ii_Context);
 	}
 	t = sift_bm25_keys_doc(&st->keys, values, isnull, CurrentMemoryContext);
