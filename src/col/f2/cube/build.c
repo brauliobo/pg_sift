@@ -520,7 +520,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	uint32	   *seen = NULL;
 	uint32		seen_gen = 0;
 	uint32		first_ord = UINT32_MAX;
-	bool		one_key = true;
+	bool		one_key = b->mask == NULL;
 	bool		dual = (b->spec.flags & SIFT_SMETA_DUAL_EXCL) != 0,
 				want_em = em_want(b, gidx);
 	bool		fold_members;
@@ -582,6 +582,11 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		owners = rows.has_first_owners && rows.first_owners_pm == b->pm && start == rows.first_owned_row
 			? (SiftScopeOwners) {b->pm, rows.first_owners_pos, rows.first_owners_end} : sift_spm_owners(b->pm, m);
 		while (sift_spm_next(&owners, &ord))
+		{
+			if (first_ord == UINT32_MAX)
+				first_ord = ord;
+			else if (ord != first_ord)
+				one_key = false;
 			if (ord != skip_ord && key_takes(b, ord, gidx))
 			{
 				if (mset.no_uid)
@@ -593,9 +598,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 						run_idx = sift_sbld_run_put(&mset, start, len, sift_sbld_run_uid(&mset, m), excl);
 					sift_sbld_member_put(&mset, ord, run_idx, excl);
 				}
-				if (first_ord == UINT32_MAX) first_ord = ord;
-				else if (ord != first_ord) one_key = false;
 			}
+		}
 		r += len;
 	}
 	if (mset.total == 0)
