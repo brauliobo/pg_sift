@@ -295,20 +295,23 @@ sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
 	AttrNumber	top_attno = InvalidAttrNumber;
 	const bool	zone_order = spec_zone_order(pn->spec, &zone_desc, &zone_nf, &top_attno);
 
-	if (pn->hdr != NULL)
+	if (zone_order)
 	{
-		const Size	room = pn->hdr->part_ref_bytes > hdr_overhead ? pn->hdr->part_ref_bytes - hdr_overhead : BLCKSZ;
+		if (pn->hdr != NULL)
+		{
+			const Size	room = pn->hdr->part_ref_bytes > hdr_overhead ? pn->hdr->part_ref_bytes - hdr_overhead : BLCKSZ;
 
-		arena_cap = Max((Size) BLCKSZ, (room / BLCKSZ) * BLCKSZ);
-	}
-	else
-	{
-		const Size	fixed_base = sift_agg_par_leader_bytes(pn) + (pn->nsources + 1) * sizeof(uint64);
-		const Size	min_need = add_size(fixed_base, add_size(pn->plan_window, hdr_overhead));
-		const Size	spare = budget > min_need ? budget - min_need : 0;
-		const Size	want = Min(spare / 4, UNITS_ARENA_MAX_BYTES);
+			arena_cap = Max((Size) BLCKSZ, (room / BLCKSZ) * BLCKSZ);
+		}
+		else
+		{
+			const Size	fixed_base = sift_agg_par_leader_bytes(pn) + (pn->nsources + 1) * sizeof(uint64);
+			const Size	min_need = add_size(fixed_base, add_size(pn->plan_window, hdr_overhead));
+			const Size	spare = budget > min_need ? budget - min_need : 0;
+			const Size	want = Min(spare / 4, UNITS_ARENA_MAX_BYTES);
 
-		arena_cap = Max((Size) BLCKSZ, (want / BLCKSZ) * BLCKSZ);
+			arena_cap = Max((Size) BLCKSZ, (want / BLCKSZ) * BLCKSZ);
+		}
 	}
 	bytes = offsetof(Units, arena) + sift_spool_arena_size(arena_cap);
 	u = palloc0(bytes);

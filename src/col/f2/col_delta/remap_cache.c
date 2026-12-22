@@ -469,9 +469,16 @@ sift_cdi_remap_lookup(Relation rel, const SiftPartitionEntry *entry, uint64 ver,
 		cd_remap_store(rel, entry, cd_appends, false, NULL, NULL, NULL, 0, 0, 0);
 		return (SiftCdRemap) {0};
 	}
-	if ((tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 &&
-		(sift_cache_limit_bytes() == 0 || (Size) tv.col_delta.npages * BLCKSZ > sift_cache_limit_bytes() / 2))
+	if ((tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0)
 	{
+		if (cd_remaps.by_key != NULL)
+		{
+			CdRemapKey	key = cd_remap_key(rel, entry->part_id);
+			CdRemapSlot *stale = hash_search(cd_remaps.by_key, &key, HASH_FIND, NULL);
+
+			if (stale != NULL)
+				cd_remap_drop(stale);
+		}
 		result = indexed_point_lookup(rel, entry, &tv, ver, tid);
 		if (result.part_gen != 0 && tail_out != NULL)
 			*tail_out = tv;

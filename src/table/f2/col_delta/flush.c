@@ -23,6 +23,7 @@
 #include "core/errctx.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
+#include "core/horizon.h"
 #include "core/limits.h"
 #include "core/bounds.h"
 #include "core/memtrack.h"
@@ -125,7 +126,18 @@ append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, F
 	uint32		max_pages = (uint32) sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES);
 
 	if (rel->rd_rel->relkind == RELKIND_INDEX)
-		max_pages = sift_col_delta_index_max_pages(e->total_bytes, max_pages);
+	{
+		uint32		pinned_cap = sift_col_delta_index_max_pages(e->total_bytes, max_pages);
+
+		if (pinned_cap < max_pages)
+		{
+			FullTransactionId my_xid = GetTopFullTransactionIdIfAny();
+			FullTransactionId target = FullTransactionIdIsValid(my_xid) ? my_xid : ReadNextFullTransactionId();
+
+			if (FullTransactionIdPrecedes(sift_horizon(rel), target))
+				max_pages = pinned_cap;
+		}
+	}
 	MemoryContext old_cx = CurrentMemoryContext;
 	uint32		holdoff;
 	SiftColDeltaDiskChain *d;

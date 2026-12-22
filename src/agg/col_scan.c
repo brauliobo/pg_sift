@@ -112,10 +112,64 @@ index_key_pos(const IndexOptInfo *ix, AttrNumber attno)
 	return -1;
 }
 
+static bool
+is_index_rowcompare_clause(const IndexOptInfo *ix, const RowCompareExpr *rc, Index relid)
+{
+	ListCell   *lc;
+	int			i = 0;
+
+	if (list_length(rc->largs) == 0 || list_length(rc->largs) != list_length(rc->opnos))
+		return false;
+	foreach(lc, rc->largs)
+	{
+		const Node *arg = sift_strip_relabel_const(lfirst(lc));
+		const Oid	opno = list_nth_oid(rc->opnos, i++);
+		int			k;
+
+		if (!IsA(arg, Var) || ((const Var *) arg)->varno != relid || ((const Var *) arg)->varlevelsup != 0 ||
+			(k = index_key_pos(ix, ((const Var *) arg)->varattno)) < 0 ||
+			!op_in_opfamily(opno, ix->opfamily[k]))
+			return false;
+	}
+	return true;
+}
+
 /* True if standard PostgreSQL indxpath can push this clause to ix as a ScanKey. */
 static bool
 is_index_opfamily_clause(PlannerInfo *root, const IndexOptInfo *ix, const Expr *clause, Index relid)
 {
+	if (IsA(clause, Var))
+	{
+		const Var  *v = (const Var *) clause;
+
+		return v->vartype == BOOLOID && v->varno == relid && v->varlevelsup == 0 &&
+			index_key_pos(ix, v->varattno) >= 0;
+	}
+	if (IsA(clause, BoolExpr))
+	{
+		const BoolExpr *be = (const BoolExpr *) clause;
+
+		if (be->boolop == NOT_EXPR && list_length(be->args) == 1)
+		{
+			const Node *arg = sift_strip_relabel_const(linitial(be->args));
+
+			return IsA(arg, Var) && ((const Var *) arg)->vartype == BOOLOID &&
+				((const Var *) arg)->varno == relid && ((const Var *) arg)->varlevelsup == 0 &&
+				index_key_pos(ix, ((const Var *) arg)->varattno) >= 0;
+		}
+		if ((be->boolop == OR_EXPR || be->boolop == AND_EXPR) && be->args != NIL)
+		{
+			ListCell   *lc;
+
+			foreach(lc, be->args)
+				if (!is_index_opfamily_clause(root, ix, (const Expr *) lfirst(lc), relid))
+					return false;
+			return true;
+		}
+		return false;
+	}
+	if (IsA(clause, RowCompareExpr))
+		return is_index_rowcompare_clause(ix, (const RowCompareExpr *) clause, relid);
 	if (IsA(clause, NullTest))
 	{
 		const NullTest *nt = (const NullTest *) clause;
@@ -137,16 +191,23 @@ is_index_opfamily_clause(PlannerInfo *root, const IndexOptInfo *ix, const Expr *
 		r = sift_strip_relabel_const(lsecond(op->args));
 		if (IsA(l, Var) && ((const Var *) l)->varno == relid && ((const Var *) l)->varlevelsup == 0 &&
 			!bms_is_member(relid, pull_varnos(root, (Node *) r)) &&
-			(k = index_key_pos(ix, ((const Var *) l)->varattno)) >= 0 &&
-			op_in_opfamily(op->opno, ix->opfamily[k]))
-			return true;
+			(k = index_key_pos(ix, ((const Var *) l)->varattno)) >= 0)
+		{
+			const Oid	typid = ((const Var *) l)->vartype;
+
+			if (op_in_opfamily(op->opno, ix->opfamily[k]) ||
+				!OidIsValid(get_opfamily_member(ix->opfamily[k], typid, typid, BTEqualStrategyNumber)))
+				return true;
+		}
 		if (IsA(r, Var) && ((const Var *) r)->varno == relid && ((const Var *) r)->varlevelsup == 0 &&
 			!bms_is_member(relid, pull_varnos(root, (Node *) l)) &&
 			(k = index_key_pos(ix, ((const Var *) r)->varattno)) >= 0)
 		{
 			const Oid	comm = get_commutator(op->opno);
+			const Oid	typid = ((const Var *) r)->vartype;
 
-			if (OidIsValid(comm) && op_in_opfamily(comm, ix->opfamily[k]))
+			if ((OidIsValid(comm) && op_in_opfamily(comm, ix->opfamily[k])) ||
+				!OidIsValid(get_opfamily_member(ix->opfamily[k], typid, typid, BTEqualStrategyNumber)))
 				return true;
 		}
 		return false;
@@ -266,6 +327,7 @@ col_scan_try_source(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *
 			   *pushed_rinfos = NIL;
 	SiftAggInput test_in = src->input;
 	bool		has_non_opfamily = false;
+	bool		has_opfamily = false;
 	bool		cover;
 	Relation	heap;
 	int			natts,
@@ -312,11 +374,14 @@ col_scan_try_source(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *
 		}
 		if (pushed)
 		{
+			const bool	opfam = is_index_opfamily_clause(root, src->ix, ri->clause, rel->relid);
+
 			pushed_rinfos = lappend(pushed_rinfos, ri);
-			has_non_opfamily |= !is_index_opfamily_clause(root, src->ix, ri->clause, rel->relid);
+			has_opfamily |= opfam;
+			has_non_opfamily |= !opfam;
 		}
 	}
-	if (!has_non_opfamily)
+	if (!has_non_opfamily || has_opfamily)
 		return;
 	if (vexpr_clauses != NIL)
 	{
@@ -372,7 +437,7 @@ sift_agg_col_scan_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, Range
 	SiftAggRelSource *src;
 	int			nsrc;
 
-	if (!sift_enable_col_scan || !enable_indexscan || sift_planning_without_sift_agg ||
+	if (!sift_enable_agg || !sift_enable_col_scan || !enable_indexscan || sift_planning_without_sift_agg ||
 		rte->rtekind != RTE_RELATION || rel->reloptkind != RELOPT_BASEREL ||
 		rel->baserestrictinfo == NIL || root->rowMarks != NIL || root->parse->rowMarks != NIL ||
 		root->parse->resultRelation == rel->relid ||

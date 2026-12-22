@@ -130,7 +130,7 @@ sift_f2_fold_due(Relation rel, SiftColDeltaAnchor anchor, uint64 bytes)
 
 	if (rel->rd_rel->relkind != RELKIND_INDEX)
 		return sift_col_delta_fold_due(npages, bytes);
-	ceiling = Min(ceiling, (uint32) (2 * SIFT_COL_DELTA_FOLD_MAX_PAGES));
+	ceiling = Min(ceiling, sift_col_delta_index_max_pages(bytes, max_pages));
 	return npages >= ceiling || (!(anchor.flags & SIFT_CDLA_TID_ONLY) && npages >= SIFT_COL_DELTA_FOLD_MIN_PAGES &&
 		(uint64) npages * BLCKSZ * SIFT_COMPACT_L2_SHARE >= bytes);
 }
@@ -287,7 +287,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 			}
 			continue;
 		}
-		if (!all && !AmAutoVacuumWorkerProcess() &&
+		if (!all && !l0_only && !AmAutoVacuumWorkerProcess() &&
 			e->l0_count < (int) sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX) &&
 			sift_fsm_quarantine_backpressure_for(rel, (groups[k].output_bytes + BLCKSZ - 1) / BLCKSZ))
 		{

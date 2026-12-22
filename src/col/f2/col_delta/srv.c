@@ -35,6 +35,7 @@
 #include "core/f2/manifest/int.h"
 #include "core/f2/manifest/walk.h"
 #include "core/hash.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/cddir_xlog.h"
@@ -428,6 +429,8 @@ struct SiftCdRemapCache
 	int			cap;
 	uint32	   *ht;				/* the place in entries of a part_id, plus one */
 	uint32		mask;
+	bool		pinned_checked;
+	bool		pinned;
 };
 
 static struct SiftCdRemapCache *
@@ -760,8 +763,24 @@ sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, H
 	{
 		uint32		chain_pages = tv.has_col_delta ? tv.col_delta.npages : 0;
 		uint32		staged = stage_pages(st, ent);
-		uint32		cap = sift_col_delta_index_max_pages(loc.entry.total_bytes, SIFT_COL_DELTA_MAX_PAGES);
+		uint32		pinned_cap = sift_col_delta_index_max_pages(loc.entry.total_bytes, SIFT_COL_DELTA_MAX_PAGES);
+		uint32		cap = SIFT_COL_DELTA_MAX_PAGES;
 
+		if (chain_pages + staged >= pinned_cap)
+		{
+			struct SiftCdRemapCache *c = cache_of(st);
+
+			if (!c->pinned_checked)
+			{
+				FullTransactionId my_xid = GetTopFullTransactionIdIfAny();
+				FullTransactionId target = FullTransactionIdIsValid(my_xid) ? my_xid : ReadNextFullTransactionId();
+
+				c->pinned = FullTransactionIdPrecedes(sift_horizon(env->index), target);
+				c->pinned_checked = true;
+			}
+			if (c->pinned)
+				cap = pinned_cap;
+		}
 		if (len == 0 || chain_pages + staged >= cap ||
 			!sift_f2_col_delta_admit_index(res.leaves.nchanged, f->ncols, len - sizeof(SiftColDeltaEntryHdr), chain_pages, staged) ||
 			(!queued && !sift_stage_cancel_tid(st, new_tid)))

@@ -26,7 +26,7 @@ agg/call_raises_cache.c	loop	classify_builtin_name lookup_builtin_proc
 agg/col_scan.c	allocate*2	col_scan_try_source
 agg/col_scan.c	allocate*3 loop	col_scan_run
 agg/col_scan.c	callback	col_scan_begin col_scan_end col_scan_exec col_scan_explain col_scan_rescan
-agg/col_scan.c	loop	col_scan_add_bq_cols col_scan_covered col_scan_held_col index_key_pos sift_agg_col_scan_rel_paths
+agg/col_scan.c	loop	col_scan_add_bq_cols col_scan_covered col_scan_held_col index_key_pos is_index_opfamily_clause is_index_rowcompare_clause sift_agg_col_scan_rel_paths
 agg/col_scan.c	loop*2	col_scan_add_attr col_scan_next col_scan_take_rows
 agg/cost/card.c	allocate	sift_agg_card_query
 agg/cost/card.c	allocate loop*3	sift_agg_card_undecided

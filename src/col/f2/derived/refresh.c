@@ -671,7 +671,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					build->ledger.corr_ack_seq != previous.corr_ack_seq ||
 					memcmp(&build->ledger.resume, &previous.resume, sizeof(previous.resume)) != 0 ||
 					(header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
-					 (ops->build != NULL || !populate || previous.header.derived_state != SIFT_DERIVED_READY));
+					 (ops->build != NULL || !populate || previous.header.derived_state != SIFT_DERIVED_READY ||
+					  !previous.header.synced_base_manifest_version));
 				sift_derived_preserve_validated(&build->ledger, &previous, same, build->settled, build->nsettled);
 				if (changed && build->publication_cost > 0 && !build->publication_admitted &&
 					!sift_maint_step_can_write_est(sift_f2_step_budget(), build->publication_cost, true))

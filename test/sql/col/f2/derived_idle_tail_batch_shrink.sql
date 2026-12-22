@@ -71,7 +71,7 @@ BEGIN
       FROM sift.status('tail_batch_preagg');
     SELECT count(*)::int INTO nparts FROM sift.parts('tail_batch_preagg');
 
-    IF blocked IS NOT NULL THEN
+    IF blocked IS NOT NULL AND blocked <> 'tail_pinned' THEN
         RAISE EXCEPTION 'unexpected shrink_blocked_by=%', blocked;
     END IF;
 

@@ -57,14 +57,18 @@ INSERT INTO dim_entities VALUES (1, 'a'), (2, 'b');
 INSERT INTO dim_mappings VALUES (1, 'a', 'k1', 'alpha'), (2, 'b', 'k2', 'beta');
 VACUUM (FREEZE, ANALYZE) dim_entities, dim_mappings;
 
-CREATE TABLE facts (id int PRIMARY KEY, entity_id int, body jsonb);
-CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, body)
+CREATE TABLE facts (id int PRIMARY KEY, entity_id int, tag text, body jsonb);
+CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, tag, body)
   WITH (key_order = 'id', paths = 'body.items[]{key astext, val float8}', preagg = 'off', track_changes = 'id');
-INSERT INTO facts SELECT 10000 + i, 2, '{"items":[{"key":"k2","val":3}]}' FROM generate_series(1, 8192) i;
-INSERT INTO facts SELECT i, 1, '{"items":[{"key":"k1","val":2}]}' FROM generate_series(1, 8192) i;
+INSERT INTO facts SELECT 10000 + i, 2, 'z', '{"items":[{"key":"k2","val":3}]}' FROM generate_series(1, 8192) i;
+INSERT INTO facts SELECT i, 1, 'a', '{"items":[{"key":"k1","val":2}]}' FROM generate_series(1, 8192) i;
 SELECT count(*) = 2 AS two_fact_parts FROM sift._test_f2_parts('facts_col', 1, NULL) WHERE level = 1;
 
 CREATE INDEX facts_lk_part ON facts USING sift_preagg (entity_id)
+  WITH (unnest = 'body.items', dims = 'label', measures = 'avg(val), count(val), per_fact',
+        granularity = 'part', refresh = 'manual',
+        list_lookup = 'entity_id -> dim_entities(entity_id, kind) | dim_mappings(kind, raw_key=key) -> (label)');
+CREATE INDEX facts_lk_fb ON facts USING sift_preagg (entity_id, tag)
   WITH (unnest = 'body.items', dims = 'label', measures = 'avg(val), count(val), per_fact',
         granularity = 'part', refresh = 'manual',
         list_lookup = 'entity_id -> dim_entities(entity_id, kind) | dim_mappings(kind, raw_key=key) -> (label)');
@@ -78,6 +82,11 @@ SELECT done FROM sift._test_f2_compact('facts_col', 1, NULL,
 SELECT sift.stats_reset();
 SELECT busy FROM sift.maintain('facts_lk_part');
 SELECT value = 0 AS lookup_part_zero_scan FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
+SET sift.test_fail_relink_rewrite = 1;
+SELECT sift.stats_reset();
+SELECT busy FROM sift.maintain('facts_lk_fb');
+SET sift.test_fail_relink_rewrite = 0;
+SELECT value = 0 AS lookup_fb_zero_scan FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 SELECT sift.stats_reset();
 SELECT busy FROM sift.maintain('facts_lk_gran');
 SELECT value = 0 AS lookup_gran_zero_scan FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
@@ -87,6 +96,7 @@ SELECT pg_temp.exact_parity($$SELECT m.label, count(*), sum((it->>'val')::float8
   JOIN dim_mappings m ON m.kind = e.kind AND m.raw_key = it->>'key'
   GROUP BY m.label$$) AS lookup_parity,
        (SELECT count(*) = 0 FROM sift.check('facts_lk_part')) AS lookup_part_clean,
+       (SELECT count(*) = 0 FROM sift.check('facts_lk_fb')) AS lookup_fb_clean,
        (SELECT count(*) = 0 FROM sift.check('facts_lk_gran')) AS lookup_gran_clean;
 DROP TABLE facts, dim_entities, dim_mappings;
 
