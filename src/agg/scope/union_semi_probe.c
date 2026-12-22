@@ -583,9 +583,9 @@ begin_union_semi_probe(CustomScanState *node, EState *estate, int eflags)
 	st->scope_ord = DatumGetInt32(((Const *) list_nth(priv, 1))->constvalue);
 	st->target_key = DatumGetInt64(((Const *) list_nth(priv, 2))->constvalue);
 	st->key_type = DatumGetObjectId(((Const *) list_nth(priv, 3))->constvalue);
-	st->outer_expr_state = ExecInitExpr((Expr *) linitial(cscan->custom_exprs), &node->ss.ps);
 	st->outer_ps = ExecInitNode(outerPlan(cscan), estate, eflags);
 	outerPlanState(node) = st->outer_ps;
+	st->outer_expr_state = ExecInitExpr((Expr *) linitial(cscan->custom_exprs), &node->ss.ps);
 
 	ix = index_open(st->scope_ix, AccessShareLock);
 	sift_scope_legs(ix, st->scope_ord, st->legs);
@@ -612,6 +612,7 @@ exec_union_semi_probe(CustomScanState *node)
 	UnionSemiProbeState *st = (UnionSemiProbeState *) node;
 	Snapshot	snap = node->ss.ps.state->es_snapshot;
 	ExprContext *econtext = node->ss.ps.ps_ExprContext;
+	TupleTableSlot *scan_slot = node->ss.ss_ScanTupleSlot;
 
 	for (;;)
 	{
@@ -624,7 +625,14 @@ exec_union_semi_probe(CustomScanState *node)
 
 		if (TupIsNull(slot))
 			return NULL;
-		econtext->ecxt_scantuple = slot;
+		/*
+		 * ExecInitCustomScan fixes scanops (and resultops when ps_ProjInfo == NULL)
+		 * to TTSOpsVirtual because custom_scan_tlist is set; copy the outer child's
+		 * slot into ss_ScanTupleSlot so all attributes are deformed and callers see
+		 * the virtual slot they were compiled against.
+		 */
+		ExecCopySlot(scan_slot, slot);
+		econtext->ecxt_scantuple = scan_slot;
 		econtext->ecxt_outertuple = slot;
 		d = ExecEvalExprSwitchContext(st->outer_expr_state, econtext, &isnull);
 		if (isnull)
@@ -643,7 +651,7 @@ exec_union_semi_probe(CustomScanState *node)
 			continue;
 		if (node->ss.ps.ps_ProjInfo != NULL)
 			return ExecProject(node->ss.ps.ps_ProjInfo);
-		return slot;
+		return scan_slot;
 	}
 }
 

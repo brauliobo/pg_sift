@@ -767,7 +767,17 @@ agg_exec(CustomScanState *node)
 
 	if (st->path_avgs && !st->ran && !agg_parallel(st))
 		agg_run(st, node->ss.ps.state);
-	slot = st->fallback != NULL ? ExecProcNode(st->fallback) : ExecScan(&node->ss, agg_next, agg_recheck);
+	if (st->fallback != NULL)
+	{
+		TupleTableSlot *out_slot = node->ss.ps.ps_ProjInfo != NULL
+			? node->ss.ps.ps_ProjInfo->pi_state.resultslot
+			: node->ss.ss_ScanTupleSlot;
+		TupleTableSlot *row = ExecProcNode(st->fallback);
+
+		slot = TupIsNull(row) ? NULL : ExecCopySlot(out_slot, row);
+	}
+	else
+		slot = ExecScan(&node->ss, agg_next, agg_recheck);
 
 	MemoryContextSwitchTo(old);
 	return slot;
