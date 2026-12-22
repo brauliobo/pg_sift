@@ -290,7 +290,7 @@ spill_l2_months(SiftScopeBuild *b, KeyAcc *k)
 	{
 		const uint64 lim = Max(b->l1pool.limit, (uint64) SIFT_SCOPE_SPILL_BLK * 2);
 
-		sift_scpool_init_blk(&b->spills, b->run_cx, lim, SIFT_SCOPE_SPILL_BLK, 1);
+		sift_scpool_init_blk(&b->spills, b->run_cx, lim, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS);
 		b->spills_open = true;
 	}
 	k->spill.file = 0;

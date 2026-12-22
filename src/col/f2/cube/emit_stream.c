@@ -259,7 +259,7 @@ static void stream_close(SiftEmitStream *st, void (*close_pool) (SiftScopePool *
 
 static void init_pool(SiftScopePool *p, SiftScopeWrite *wr, bool *flag, MemoryContext mcxt, uint64 limit)
 {
-	sift_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_SPILL_BLK, 1);
+	sift_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS);
 	if (wr != NULL)
 		*wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = p};
 	*flag = true;

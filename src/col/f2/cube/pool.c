@@ -133,12 +133,11 @@ static void
 pool_fit_spill(SiftScopePool *p)
 {
 	SiftScopeSpill *s = &p->spill;
-	const uint64 div = s->nslots <= 1 ? 1 : (uint64) s->nslots + 1;
 	uint64		room = spill_room(p->limit);
 
-	if (s->nslots <= 1 && p->shared != NULL && p->shared->limit / 24 > room)
+	if (p->shared != NULL && p->shared->limit / 24 > room)
 		room = p->shared->limit / 24;
-	s->blk = (uint32) Min((uint64) s->blk, Max(room / div, (uint64) BLCKSZ));
+	s->blk = (uint32) Min((uint64) s->blk, Max(room, (uint64) BLCKSZ));
 	s->nslots = Max(1, Min(s->nslots, sift_scpool_read_slots(p->limit, s->blk)));
 }
 
