@@ -242,8 +242,11 @@ sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since)
 
 	u->stats->grans += (uint64) (now->granules_read - since->granules_read);
 	u->stats->grans_pruned_zone += (uint64) (pruned_grans(now) - pruned_grans(since));
+	u->stats->grans_pruned_bloom += (uint64) (now->granules_bloom_skipped - since->granules_bloom_skipped);
+	u->stats->grans_pruned_skip += (uint64) (now->granules_skip_skipped - since->granules_skip_skipped);
 	u->stats->grans_pruned_router += (uint64) (now->granules_router_skipped - since->granules_router_skipped);
-	u->stats->grans_pruned_dict += (uint64) (now->granules_elem_dict_skipped - since->granules_elem_dict_skipped);
+	u->stats->grans_pruned_dict += (uint64) ((now->granules_dict_skipped - since->granules_dict_skipped) +
+											 (now->granules_elem_dict_skipped - since->granules_elem_dict_skipped));
 	u->stats->dirty_rows += (uint64) (now->dirty_rows - since->dirty_rows);
 	u->stats->aio_batches += (uint64) (now->aio_batches - since->aio_batches);
 	u->stats->aio_blocks += (uint64) (now->aio_blocks - since->aio_blocks);

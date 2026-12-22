@@ -59,6 +59,23 @@ want_leaf(bool *want, int leaf)
 		want[leaf] = true;
 }
 
+static bool
+pred_window_all(const SiftF2Pull *p, int k)
+{
+	for (int i = 0; i < p->ahead_n; i++)
+		if (!sift_f2_pull_prune_pred_all(&p->prune, p->ahead[i], k))
+			return false;
+	return true;
+}
+
+static bool
+col_is_narrow(const SiftColSchema *schema, int col)
+{
+	const SiftColStore st = schema->cols[col].store;
+
+	return st == SIFT_COLS_INT || st == SIFT_COLS_F4 || st == SIFT_COLS_F8;
+}
+
 /* the chunks of the granules of the window: the _tid, the lengths and the elements of the arrays, the columns and the keys of the masks */
 static void
 read_ahead(SiftF2Pull *p)
@@ -78,8 +95,18 @@ read_ahead(SiftF2Pull *p)
 		}
 	if (p->prune.npred > 0)
 	{
+		const SiftColSchema *schema = sift_col_rel(p->index)->schema;
+		bool		have_narrow = false;
+
 		for (int k = 0; k < p->prune.npred; k++)
+			if (col_is_narrow(schema, p->prune.pred[k].col) && !pred_window_all(p, k))
+				have_narrow = true;
+		for (int k = 0; k < p->prune.npred; k++)
+		{
+			if ((have_narrow && !col_is_narrow(schema, p->prune.pred[k].col)) || pred_window_all(p, k))
+				continue;
 			want_leaf(want, p->prune.pred[k].col);
+		}
 	}
 	else
 	{

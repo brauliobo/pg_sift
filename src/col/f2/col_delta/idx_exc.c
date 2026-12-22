@@ -69,7 +69,11 @@ pruned_leaf_excs(const SiftColDeltaGranMap *gm, const bool *pruned_leaf, int nco
 	}
 	for (int leaf = 0; leaf < ncols; leaf++)
 		if (seen[leaf])
-			out[n++] = (SiftVariantExcSummary) {.granule = gm->granule_id,.col = (uint16) leaf};
+			out[n++] = (SiftVariantExcSummary) {
+				.granule = gm->granule_id,
+				.col = (uint16) leaf,
+				.class_flags = (uint16) (SIFT_EXC_CLS_VALID | (1u << SIFT_COLTAG_UNKNOWN))
+			};
 	pfree(seen);
 	return n;
 }

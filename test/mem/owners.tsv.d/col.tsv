@@ -3117,9 +3117,9 @@ col/f2/prune.c	loop	first_true key_bound_image lead_in_pred lead_narrow sift_f2_
 col/f2/prune.c	loop*2	lead_in_values
 col/f2/pull_prune.c	allocate loop	add_patch_exceptions elem_dicts sift_f2_pull_elem_runs
 col/f2/pull_prune.c	allocate*2 loop	sift_f2_pull_prune_begin
-col/f2/pull_prune.c	allocate*3 loop*4	sift_f2_pull_prune_open
-col/f2/pull_prune.c	loop	names sift_f2_pull_prune_all sift_f2_pull_prune_elems sift_f2_pull_prune_next zones_rule_out
-col/f2/pull_prune.c	loop*4	sift_f2_pull_prune_rows
+col/f2/pull_prune.c	allocate*2 loop*5	sift_f2_pull_prune_rows
+col/f2/pull_prune.c	allocate*5 loop*5	sift_f2_pull_prune_open
+col/f2/pull_prune.c	loop	names sift_f2_pull_prune_all sift_f2_pull_prune_elems sift_f2_pull_prune_next skips_rule_out zones_rule_out
 col/f2/pull_prune.c	loop*7	prune_rows_zone
 col/f2/rdep.c	allocate*2	rdep_grow_recs
 col/f2/rdep.c	allocate*2 loop	rdep_buf_reserve
@@ -3645,9 +3645,9 @@ col/f2/sink/ext.c	callback loop	advance
 col/f2/sink/ext.c	loop	elem_rows empty_layout fill_elems head_chunks live_any live_poison live_slice_any pull_gen_skipped sift_f2_pull_reset_granule
 col/f2/sink/ext.c	loop*2	apply_pending_deletes body_chunks
 col/f2/sink/ext.c	loop*3	close_cursors sift_f2_pull_next
-col/f2/sink/ext_ahead.c	allocate loop*6	read_ahead
+col/f2/sink/ext_ahead.c	allocate loop*7	read_ahead
 col/f2/sink/ext_ahead.c	allocate*2 loop	granule_answered
-col/f2/sink/ext_ahead.c	loop	sift_f2_pull_next_granule
+col/f2/sink/ext_ahead.c	loop	pred_window_all sift_f2_pull_next_granule
 col/f2/sink/ext_child.c	allocate loop*2	sift_f2_pull_read_slab
 col/f2/sink/ext_child.c	allocate loop*3	sift_f2_pull_decode_groups
 col/f2/sink/ext_child.c	allocate*2	empty_child

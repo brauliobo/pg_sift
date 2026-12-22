@@ -269,6 +269,7 @@ TESTING_REGRESS += col/f2/proj_tiered
 TESTING_REGRESS += col/f2/projections
 TESTING_REGRESS += col/f2/prune
 TESTING_REGRESS += col/f2/pull_prune
+TESTING_REGRESS += col/f2/pull_prune_skip_and_dict
 TESTING_REGRESS += col/f2/quarantine
 TESTING_REGRESS += col/f2/query_regress
 TESTING_REGRESS += col/f2/relcache_scan_delta
