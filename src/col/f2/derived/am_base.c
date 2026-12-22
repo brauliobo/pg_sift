@@ -556,13 +556,7 @@ void
 sift_derived_request(Relation index)
 {
 	if (!sift_derived_allows_async_refresh(index))
-	{
-		SiftMaintShmem *m = sift_maint_table();
-
-		if (m != NULL)
-			sift_maint_rel_purge(m, MyDatabaseId, RelationGetRelid(index));
 		return;
-	}
 	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0, NULL);
 }
 
@@ -684,6 +678,12 @@ derived_is_building(Relation index)
 		return false;
 	}
 	return ctx.building;
+}
+
+bool
+sift_derived_options_async_refresh(const void *opts)
+{
+	return opts == NULL || ((const SiftDerivedOptions *) opts)->refresh == SIFT_DERIVED_ASYNC;
 }
 
 bool

@@ -363,7 +363,7 @@ sift_f2_pace_fg_leave(void)
 static void
 reload_pending(void)
 {
-	if (ConfigReloadPending && (MyBackendType == B_BG_WORKER || AmAutoVacuumWorkerProcess()))
+	if (ConfigReloadPending && !IsInParallelMode() && (MyBackendType == B_BG_WORKER || AmAutoVacuumWorkerProcess()))
 	{
 		ConfigReloadPending = false;
 		ProcessConfigFile(PGC_SIGHUP);

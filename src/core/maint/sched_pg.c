@@ -474,7 +474,7 @@ sleep_until_woken(void)
 static bool
 reload_config(void)
 {
-	if (!ConfigReloadPending)
+	if (!ConfigReloadPending || IsInParallelMode())
 		return false;
 	ConfigReloadPending = false;
 	ProcessConfigFile(PGC_SIGHUP);

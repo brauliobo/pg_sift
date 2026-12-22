@@ -41,6 +41,8 @@ extern bool sift_derived_capture_identity(Relation heap, Relation index, uint32 
 extern void sift_derived_rekey(Relation heap, Relation index, uint32 old_base_schema_hash, uint32 old_spec_hash);
 extern bool sift_derived_base_has_derived(Relation base);
 extern void sift_derived_check_base_alter(Relation heap, Relation base);
+extern bool sift_derived_allows_async_refresh(Relation index);
+extern bool sift_derived_options_async_refresh(const void *opts);
 extern bool sift_derived_wants_restart(Relation index);
 extern void sift_derived_request(Relation index);
 extern void sift_derived_request_delayed(Relation index);

@@ -181,6 +181,12 @@ sift_maint_step_lock_waiter(void)
 		return true;
 	if (ConfigReloadPending && MyBackendType == B_BG_WORKER)
 	{
+		if (IsInParallelMode())
+		{
+			sift_maint_skip(SIFT_SKIP_PAUSED);
+			step_lock_yielded = true;
+			return true;
+		}
 		ConfigReloadPending = false;
 		ProcessConfigFile(PGC_SIGHUP);
 	}

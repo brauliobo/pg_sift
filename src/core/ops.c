@@ -445,13 +445,16 @@ alter_maintenance(Relation index, ArrayType *before, bool col)
 {
 	Oid			oid = RelationGetRelid(index);
 	SiftMaintOptions *old = before ? (SiftMaintOptions *) index->rd_indam->amoptions(PointerGetDatum(before), false) : NULL;
+	const bool	derived = sift_am_oid_is_derived(index->rd_rel->relam);
+	const bool	disabled = !sift_maint_options(index)->enabled || (derived && !sift_derived_allows_async_refresh(index));
+	const bool	was_disabled = old != NULL && (!old->enabled || (derived && !sift_derived_options_async_refresh(old)));
 
-	if (!sift_maint_options(index)->enabled)
+	if (disabled)
 	{
 		if (sift_maint_rel_vacuum_begin(oid, true))
 			sift_maint_rel_vacuum_end(oid, true, true);
 	}
-	else if (old && !old->enabled && sift_async_maintenance)
+	else if (was_disabled && sift_async_maintenance)
 		sift_meta_restart_maintenance(index, col);
 }
 
