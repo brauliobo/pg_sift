@@ -425,19 +425,22 @@ checkpoint_pairs_changed(Relation index, const SiftScopeMeta *old, Snapshot snap
 	return differ;
 }
 
-/* The summary absorbs settled column deltas of the base it has not read */
+/* The summary absorbs settled column deltas or deletes of the base it has not read */
 static bool
-deltas_unread(Relation base, Relation index, const SiftDerivedLedger *previous)
+deltas_unread(Relation base, Relation index, const SiftDerivedLedger *previous, bool for_refresh)
 {
 	SiftScopeMeta meta;
 	SiftManifestScopeRef ref;
+	const uint64 min_absorb = (!for_refresh ||
+		(sift_maint_step_active() && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)) ?
+		SIFT_SCOPE_DUE_PAIR_EDITS : 1;
 	bool		unread;
 
 	if (previous->n == 0 || previous->header.derived_state != SIFT_DERIVED_READY)
 		return false;
 	ref = summary_ref(&previous->records[0]);
 	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
-	unread = sift_f2s_plan_deltas_unread(base, index, &meta, sift_plan_cache_get(base, CurrentMemoryContext));
+	unread = sift_f2s_plan_deltas_unread(base, index, &meta, sift_plan_cache_get(base, CurrentMemoryContext), min_absorb);
 	sift_scope_meta_close(&meta);
 	return unread;
 }
@@ -477,7 +480,7 @@ scope_pairs_refresh_needed(Relation index, const SiftDerivedLedger *previous, bo
 static bool
 scope_refresh_needed(Relation base, Relation index, const SiftDerivedLedger *previous, bool for_refresh)
 {
-	if (scope_pairs_refresh_needed(index, previous, for_refresh, true) || !sift_scope_am_links_base_rows(index) || deltas_unread(base, index, previous))
+	if (scope_pairs_refresh_needed(index, previous, for_refresh, true) || !sift_scope_am_links_base_rows(index) || deltas_unread(base, index, previous, for_refresh))
 		return true;
 	return previous->n > 0 && sift_scope_cow_needs_repack(index, &previous->records[0].part);
 }

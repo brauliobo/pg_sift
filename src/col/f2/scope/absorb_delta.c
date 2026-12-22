@@ -335,9 +335,9 @@ sift_f2s_diff_deltas(Relation rel, const SiftF2Store *store, const SiftF2ScopeCf
 	d->nabsorbing = sift_u64_sort_dedup(d->absorbing, d->nabsorbing);
 }
 
-/* A summary (meta) of index that absorbs column deltas has a settled one of its measures in the partitions of the plan it has not read */
+/* A summary (meta) of index that absorbs settled column deltas or deletes has unread ones in the partitions of the plan */
 bool
-sift_f2s_plan_deltas_unread(Relation base, Relation index, const SiftScopeMeta *meta, const SiftPlanSnapshot *plan)
+sift_f2s_plan_deltas_unread(Relation base, Relation index, const SiftScopeMeta *meta, const SiftPlanSnapshot *plan, uint64 min_absorb)
 {
 	const SiftScopeStorage storage = {.base = base,.summaries = index};
 	const SiftF2Store *store = sift_f2_store_open(base);
@@ -355,5 +355,44 @@ sift_f2s_plan_deltas_unread(Relation base, Relation index, const SiftScopeMeta *
 	sift_scope_absorbed_read(&meta->absorbed, &a);
 	for (int i = 0; i < plan->npartitions && !unread && bloom != 0; i++)
 		unread = deltas_unread(base, &plan->partitions[i], plan->manifest_version, &a, horizon, bloom);
+	if (!unread && min_absorb > 0 && plan->total_dead > 0 && plan->partlists != NULL)
+	{
+		SiftGenMap	named = {0};
+		bool		have_named = false;
+		uint64		absorbable = 0;
+
+		for (int i = 0; i < plan->npartitions && absorbable < min_absorb; i++)
+		{
+			if (plan->partitions[i].total_dead == 0)
+				continue;
+			for (int j = 0; j < plan->partlists[i].nparts && absorbable < min_absorb; j++)
+			{
+				const SiftPartDesc *d = &plan->partlists[i].parts[j];
+				uint64		rows;
+				uint32		at;
+
+				if (!sift_f2s_part_at_watermark(d, meta->hdr.flags))
+					continue;
+				rows = sift_f2s_absorbable_rows(d, &a, horizon);
+				if (rows == 0)
+					continue;
+				if (!have_named)
+				{
+					sift_f2s_meta_map(meta, &named);
+					have_named = true;
+				}
+				if (sift_f2s_gen_map_find(&named, d->part_gen, &at))
+					absorbable += rows;
+			}
+		}
+		if (have_named)
+		{
+			if (named.gen != NULL)
+				pfree(named.gen);
+			if (named.val != NULL)
+				pfree(named.val);
+		}
+		unread = absorbable >= min_absorb;
+	}
 	return unread;
 }
