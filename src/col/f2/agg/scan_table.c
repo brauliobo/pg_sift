@@ -32,16 +32,26 @@ sift_f2_agg_scan_nan_leaves(const AggScan *s, int nleaves)
 	return nan_ok;
 }
 
-/* Per leaf of the store: the text leaves a row Top-N takes as dictionary codes */
+/* Per leaf of the store: the text leaves the sink takes as dictionary codes */
 static const bool *
 table_dict_leaves(const AggScan *s, int nleaves)
 {
 	const bool *by_col = sift_f2_agg_dict_leaves(s);
 	bool	   *dict = palloc0(Max(nleaves, 1) * sizeof(bool));
+	bool	   *blocked = palloc0(Max(nleaves, 1) * sizeof(bool));
 
 	for (int i = 0; i < s->ncols; i++)
 		if (s->cols[i].leaf >= 0)
-			dict[s->cols[i].leaf] |= by_col[i];
+		{
+			if (by_col[i])
+				dict[s->cols[i].leaf] = true;
+			else
+				blocked[s->cols[i].leaf] = true;
+		}
+	for (int leaf = 0; leaf < nleaves; leaf++)
+		if (blocked[leaf])
+			dict[leaf] = false;
+	pfree(blocked);
 	return dict;
 }
 
@@ -94,7 +104,7 @@ sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *q
 	sift_f2_agg_scan_setup(s, store->schema->cols, store->att_first, star);
 	s->leaves = sift_f2_agg_scan_leaves(s, &nleaves);
 	*o = (SiftStoreScanOpts) {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.leaves = s->leaves,.nleaves = nleaves,
-		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.dict_leaves = s->rows != NULL || s->members ? table_dict_leaves(s, store->ncols) : NULL,
+		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.dict_leaves = table_dict_leaves(s, store->ncols),
 		.router = s->router,.grans = &s->grans,.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range,.deferred_leaves = true};
 	table_merge_ext(s->spec, rel, store, o);
 	table_set_bound(s, o);
@@ -209,7 +219,9 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	o.dyn_preds = sift_f2_agg_dyn_preds(s->spec, rel, &o.ndyn_preds);
 	table_merge_ext(s->spec, rel, store, &o);
 	o.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols);
-	o.dict_leaves = s->rows != NULL || s->members ? table_dict_leaves(s, store->ncols) : NULL;
+	o.dict_leaves = table_dict_leaves(s, store->ncols);
+	if (next_chunk == NULL && sift_f2_agg_can_part_dict(s))
+		o.part_dict_sink = sift_f2_agg_part_dict_offer;
 	o.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range;
 	o.deferred_leaves = true;
 	s->preagg = s->scope_member == NULL && use_quals->possible && !s->spec->tid_range && s->rows == NULL && s->group != NULL ? sift_agg_preagg_begin(s->spec, s->group, store->att_first, NULL, NULL, s->stats) : NULL;

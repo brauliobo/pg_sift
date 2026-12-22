@@ -67,3 +67,18 @@ sift_f2_agg_scan_leaves(const AggScan *s, int *nleaves)
 	*nleaves = n;
 	return leaves;
 }
+
+bool
+sift_f2_agg_can_part_dict(const AggScan *s)
+{
+	if (s->emit != NULL || s->pipe != NULL || s->rows != NULL || s->gate != NULL || s->group == NULL ||
+		s->bq != NULL || s->bq_uncast != NULL || s->spec->ext != NULL ||
+		s->scope_member != NULL || s->router != NULL || s->spec->cpu_rows != NULL || s->spec->tid_range ||
+		s->nbins != 0 || s->nderived != 0 || s->ncols <= 0 || s->ncols > SC_DICT_COLS ||
+		!group_dist_dict_only(s->group))
+		return false;
+	for (int i = 0; i < s->ncols; i++)
+		if (s->cols[i].leaf < 0 || !col_dict_ok(&s->cols[i]) || !(s->cols[i].dict_caps & AGG_DCAP_DIST))
+			return false;
+	return true;
+}

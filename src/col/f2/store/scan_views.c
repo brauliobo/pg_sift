@@ -10,6 +10,7 @@
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/part/pin_scan.h"
+#include "col/f2/part/vis.h"
 #include "col/f2/store/scan_int.h"
 #include "col/f2/store/schema.h"
 #include "col/f2/view.h"
@@ -550,6 +551,53 @@ sift_store_scan_init_phys(SiftStorePart *p)
 			p->r->has_out_only = true;
 			break;
 		}
+}
+
+bool
+sift_store_part_dicts_answer(SiftStorePart *p)
+{
+	const SiftStoreScan *s = p->s;
+	const SiftStoreScanOpts *o = s->o;
+	const SiftVariantExcSummary *exc;
+	SiftGranuleDict *dicts;
+	int			nexc = 0;
+	bool		answered;
+
+	if (o->part_dict_sink == NULL || o->dict_leaves == NULL || s->sink == NULL ||
+		o->npreds != 0 || o->nzones != 0 || o->ndyn_preds != 0 ||
+		o->bridge != NULL || o->row_mask != NULL || o->router != NULL ||
+		o->tid_range || o->bound != NULL)
+		return false;
+	if (s->tvis.serializable || o->snap->snapshot_type != SNAPSHOT_MVCC ||
+		p->has_col_delta || p->d->ndead != 0 ||
+		sift_vis_part_class(p->d, p->px != NULL || s->staged_px != NULL, s->tvis.snap_xmin) != SIFT_VIS_PART_CLEAN)
+		return false;
+	exc = sift_f2_pin_exc(o->rel, p->pin, &nexc);
+	dicts = palloc0(Max(o->nleaves, 1) * sizeof(SiftGranuleDict));
+	for (int j = 0; j < o->nleaves; j++)
+	{
+		const int	leaf = o->leaves[j];
+		const int	phys = p->r->phys != NULL ? p->r->phys[leaf] : leaf;
+		const SiftPartDict *pd;
+		bool		has_exc = false;
+
+		if (!o->dict_leaves[leaf] || phys < 0)
+			continue;
+		for (int k = 0; k < nexc; k++)
+			if (exc[k].col == phys)
+			{
+				has_exc = true;
+				break;
+			}
+		if (has_exc)
+			continue;
+		pd = sift_part_dict_load(o->rel, p->pin->part, phys, SIFT_DICT_KIND_STR);
+		if (pd != NULL)
+			dicts[j] = (SiftGranuleDict) {.n = pd->n,.off = pd->off,.bytes = pd->bytes,.part = true};
+	}
+	answered = o->part_dict_sink(s->sink_arg, p->d, dicts);
+	pfree(dicts);
+	return answered;
 }
 
 void

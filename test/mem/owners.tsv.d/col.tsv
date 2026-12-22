@@ -1364,8 +1364,8 @@ col/f2/agg/scan.c	allocate*3 loop	sift_f2_agg_scan_setup
 col/f2/agg/scan.c	allocate*3 loop*12	setup_pipe
 col/f2/agg/scan.c	allocate*3 loop*8	setup_spec
 col/f2/agg/scan.c	callback	sift_agg_scan_begin sift_agg_scan_end sift_agg_scan_morsel sift_agg_scan_rows sift_agg_scan_run_ext
+col/f2/agg/scan.c	callback loop*2	sift_f2_agg_part_dict_offer
 col/f2/agg/scan.c	loop	col_for lane_cols scan_run sift_f2_agg_bin_keys sift_f2_agg_rows_bound_leaf zone_offer
-col/f2/agg/scan.c	loop*2	part_dict_offer
 col/f2/agg/scan.c	loop*7	planned_col_slots
 col/f2/agg/scan_arms.c	allocate*2 loop	gate_pred_to_col_pred
 col/f2/agg/scan_arms.c	allocate*2 loop*3	gate_zone_tests
@@ -1393,11 +1393,11 @@ col/f2/agg/scan_int.h	allocate	sift_f2_agg_col_buf
 col/f2/agg/scan_plan.c	allocate callback	sift_agg_scan_plan
 col/f2/agg/scan_plan.c	callback	sift_agg_scan_morsel_begin sift_agg_scan_morsel_stream sift_agg_scan_plan_stream
 col/f2/agg/scan_sink.c	allocate loop	sift_f2_agg_scan_leaves
-col/f2/agg/scan_sink.c	loop	sift_f2_agg_flush_grans sift_f2_agg_sink
+col/f2/agg/scan_sink.c	loop	sift_f2_agg_can_part_dict sift_f2_agg_flush_grans sift_f2_agg_sink
 col/f2/agg/scan_table.c	allocate	sift_f2_agg_scan_table_morsels table_merge_ext
 col/f2/agg/scan_table.c	allocate callback loop	sift_agg_fold_begin
-col/f2/agg/scan_table.c	allocate loop	sift_f2_agg_scan_nan_leaves table_dict_leaves
-col/f2/agg/scan_table.c	allocate*2 loop*2	scope_table_unit_quals
+col/f2/agg/scan_table.c	allocate loop	sift_f2_agg_scan_nan_leaves
+col/f2/agg/scan_table.c	allocate*2 loop*2	scope_table_unit_quals table_dict_leaves
 col/f2/agg/scan_table.c	callback	sift_agg_fold_cols sift_agg_scan_table table_par_done
 col/f2/agg/scan_table.c	callback loop	sift_agg_fold_batch_scored
 col/f2/agg/scan_table.c	loop	sift_f2_agg_has_key sift_f2_agg_scan_table_run sift_f2_agg_unit_weights
@@ -3732,7 +3732,7 @@ col/f2/store/scan_plan.c	allocate loop	add_part_units
 col/f2/store/scan_plan.c	allocate loop*2	sift_f2_store_par_plan
 col/f2/store/scan_views.c	allocate callback loop*3	sift_store_deferred_load_leaves
 col/f2/store/scan_views.c	allocate loop	build_phys_bitmap sift_store_ensure_want_chunks
-col/f2/store/scan_views.c	allocate loop*2	load_group_leaves_store
+col/f2/store/scan_views.c	allocate loop*2	load_group_leaves_store sift_store_part_dicts_answer
 col/f2/store/scan_views.c	allocate*3 loop	decoded_view widened_view
 col/f2/store/scan_views.c	allocate*4 loop	codes_view
 col/f2/store/scan_views.c	allocate*6 loop	constant_view

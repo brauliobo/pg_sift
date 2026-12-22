@@ -18,6 +18,7 @@ TESTING_REGRESS += table/f1/scan_fetch_price
 TESTING_REGRESS += table/f1/tomb_spill_temp_limit_abort
 TESTING_REGRESS += table/f1/vacuum_truncate
 TESTING_REGRESS += table/f2/abort_scan_refs
+TESTING_REGRESS += table/f2/agg_dict_and_part_distinct
 TESTING_REGRESS += table/f2/alter_type_prune
 TESTING_REGRESS += table/f2/autottl_rekey
 TESTING_REGRESS += table/f2/batch_qual_prune

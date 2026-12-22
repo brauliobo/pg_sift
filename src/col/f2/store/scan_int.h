@@ -149,6 +149,7 @@ extern void sift_store_deferred_load_leaves(void *ctx, const int *leaves, int nl
 extern void sift_store_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems);
 extern bool sift_store_deferred_leaf_zone(void *ctx, int leaf, SiftZone *zone_out, uint32 *nrows_out);
 extern void sift_store_scan_init_phys(SiftStorePart *p);
+extern bool sift_store_part_dicts_answer(SiftStorePart *p);
 extern void sift_store_scan_refuse_unsure(SiftStorePart *p);
 
 /* scan_filter.c */

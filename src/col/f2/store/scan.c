@@ -170,7 +170,7 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 		if (!s->o->tids_unneeded)
 			sift_store_ensure_want_chunks(p, NULL, true);
 		r->tids = s->o->tids_unneeded ? NULL : sift_f2_gbuf_tids(r->gb);
-		*b = (SiftF2Batch) {.views = r->views,.tid = r->tids,.live = r->live,.scores = bscores,.maybe = r->maybe,.n = n,
+		*b = (SiftF2Batch) {.views = r->views,.tid = r->tids,.live = r->live,.scores = bscores,.maybe = r->maybe,.n = n,.part = p->d,
 			.load_leaves = sift_store_deferred_load_leaves,.load_elems = sift_store_deferred_load_elems,
 			.leaf_zone = sift_store_deferred_leaf_zone,.load_ctx = p};
 		return true;
@@ -180,7 +180,7 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	nsparse = sift_store_extract_sparse_rows(keep, (uint32) any, n, sparse_rows);
 	sift_store_scan_load_views(p, s->out_want, keep, nsparse > 0 ? sparse_rows : NULL, nsparse);
 	sift_store_scan_refuse_unsure(p);
-	*b = (SiftF2Batch) {.views = r->views,.tid = r->tids,.live = r->live,.scores = bscores,.maybe = r->maybe,.n = n};
+	*b = (SiftF2Batch) {.views = r->views,.tid = r->tids,.live = r->live,.scores = bscores,.maybe = r->maybe,.n = n,.part = p->d};
 	return true;
 }
 
@@ -286,11 +286,16 @@ part_open_pin(SiftStorePart *p)
 	part_read_begin(p);
 	sift_f2_pin_slot_attach(sift_f2_pin_open(s->o->rel, s->store, p->d, (uint32) p->e->part_id), &p->pin_slot, &p->pin);
 	p->pin->ext_holds++;
+	sift_store_scan_init_phys(p);
+	if (s->vis == &table_vis && sift_store_part_dicts_answer(p))
+	{
+		p->started = true;
+		return;
+	}
 	if (s->o->gran_sink != NULL && p->pin->part->read_page == NULL)
 		sift_part_set_read_page(p->pin->part, MemoryContextAllocZero(p->pin->cx, sizeof(SiftPartReadPage)), 0);
 	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, &p->r->spans, p->cx);
 	p->r->g = p->r->nspans > 0 ? p->r->spans.items[0][0] : 0;
-	sift_store_scan_init_phys(p);
 	if (!sift_store_filter_part_init(p))
 		p->r->nspans = 0;
 	if (s->o->bound != NULL)

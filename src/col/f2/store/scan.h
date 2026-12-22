@@ -84,6 +84,7 @@ typedef struct SiftStoreScanOpts
 	const SiftF2Bound *bound;	/* a sift_table: what a row must beat to stay in the heap of a row Top-N (sift_f2_scan_set_bound): a granule whose zone of bound_leaf holds none is not read */
 	int			bound_leaf;		/* the leaf of the store the first sort column is */
 	const bool *dict_leaves;	/* a sift_table: [store->ncols], the text leaves the sink takes as the codes of a granule's dictionary when the chunk has one (sift_f2_scan_set_dict_leaves) */
+	SiftF2PartDictSink part_dict_sink;	/* a sift_table: offered the part dictionaries of an all-visible, unpatched whole part before its granules are read (sift_f2_scan_set_part_dict_sink) */
 } SiftStoreScanOpts;
 
 struct SiftF2PartPin;

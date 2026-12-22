@@ -554,8 +554,6 @@ enum
 	SC_DICT = 1 << 5			/* a COUNT(DISTINCT) of text columns is the strings of the dictionaries of a part read whole */
 };
 
-#define SC_DICT_COLS	(SIFT_AGG_MAX_KEYS + 16)
-
 /* No row of the part needs a look at the heap: its inserts settled before the snapshot, or the visibility map has every page of its rows all-visible */
 static bool
 part_visible(AggScan *s, const SiftPartDesc *d)
@@ -667,13 +665,13 @@ sift_f2_agg_fold_slice(AggScan *s, const ColView *views, const float4 *score, co
 }
 
 /* A part of a statement that is nothing but the COUNT(DISTINCT) of columns of text, and that the scan would read whole: the strings of its dictionaries are the strings of its rows, and no row is read */
-static bool
-part_dict_offer(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)
+bool
+sift_f2_agg_part_dict_offer(void *arg, const SiftPartDesc *d, const SiftGranuleDict *dicts)
 {
 	AggScan	   *s = arg;
 	SiftDictSrc src[SC_DICT_COLS];
 
-	if (s->visible_part == NULL || !(s->shortcuts & SC_DICT) || s->visible_part->part_gen != d->part_gen)
+	if (!s->is_table && (s->visible_part == NULL || !(s->shortcuts & SC_DICT) || s->visible_part->part_gen != d->part_gen))
 		return false;
 	for (int i = 0; i < s->ncols; i++)
 	{
@@ -734,7 +732,7 @@ sift_f2_agg_configure_scan(AggScan *s, IndexScanDesc scan, Relation index, const
 	else
 	{
 		sift_f2_scan_set_part_sink(scan, part_offer);
-		sift_f2_scan_set_part_dict_sink(scan, part_dict_offer);
+		sift_f2_scan_set_part_dict_sink(scan, sift_f2_agg_part_dict_offer);
 		sift_f2_scan_set_zone_sink(scan, zone_offer);
 	}
 	sift_f2_scan_set_dict_leaves(scan, dict_leaves != NULL ? dict_leaves : sift_f2_agg_dict_leaves(s));
@@ -800,7 +798,7 @@ agg_scan_shortcuts(const AggScan *s, int nkeys, bool chunked)
 	sc |= (sc & SC_CUBES) && !s->spec->tid_range ? SC_PREAGG : 0;
 	sc |= solo && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL) ? SC_PAR : 0;
 	sc |= solo && s->rows == NULL && s->group != NULL && s->bq == NULL ? SC_PIN : 0;
-	sc |= plain && part_whole(s) && s->gate == NULL && s->group != NULL && s->nbins == 0 && s->nderived == 0 && s->ncols <= SC_DICT_COLS && group_dist_dict_only(s->group) ? SC_DICT : 0;
+	sc |= sift_f2_agg_can_part_dict(s) ? SC_DICT : 0;
 	return sc;
 }
 
