@@ -98,6 +98,7 @@ extern SiftManifestRead sift_plan_cache_directory(Relation rel);
 extern uint64 sift_plan_cache_l0_count(Relation rel, uint32 *npartitions);
 extern bool sift_plan_cache_open_cached(Relation rel);
 extern bool sift_plan_cache_matches(Relation rel, const SiftShmIndexMeta *meta);
+extern bool sift_plan_cache_peek_route(Relation rel, const uint8 *key, SiftManifestRoute *route);
 
 static inline void
 sift_plan_part_anchor(const SiftPlanPartList *pl, uint64 *first_gen, BlockNumber *first_blk, uint32 *total_parts)

@@ -38,9 +38,17 @@ SELECT 'first L0 batch builds remap once across 20 autocommit txs' AS check, c[1
 FROM sift._test_col_delta_remap_builds() c;
 
 -- Second batch of 20 autocommit single-row L0 updates: 0 rebuilds (warm backend cache survives L0 commits)
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_reset();
 SELECT format('UPDATE t SET deleted_at = ''2026-01-02 00:00:00+00''::timestamptz WHERE id = %s;', 5021 + g)
 FROM generate_series(0, 19) g
 \gexec
+SELECT pg_stat_force_next_flush();
+SELECT pg_stat_clear_snapshot();
+SELECT 'second L0 batch within 8 index buffers per row' AS check,
+       coalesce(idx_blks_hit, 0) + coalesce(idx_blks_read, 0) <= 160 AS ok
+FROM pg_statio_user_indexes
+WHERE indexrelname = 't_idx';
 UPDATE t_heap SET deleted_at = '2026-01-02 00:00:00+00'::timestamptz WHERE id BETWEEN 5021 AND 5040;
 SELECT 'second L0 batch reuses cached remap with 0 rebuilds' AS check, c[1] = 20 AND c[2] = 0 AS ok
 FROM sift._test_col_delta_remap_builds() c;

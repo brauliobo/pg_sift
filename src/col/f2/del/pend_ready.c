@@ -34,30 +34,37 @@ xid_resolved(Page page, const SiftPendDelPageData *pd)
 }
 
 static bool
-chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growing, bool may_flush_slab, bool urgent, BlockNumber *blocked_slab)
+chain_ready(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv_in, Page head_page,
+			int min_normal, int growing, bool may_flush_slab, bool urgent, BlockNumber *blocked_slab)
 {
 	SiftWalk	w = SIFT_WALK_INIT(rel, "the pending deletes");
-	SiftPartTailView tv;
+	SiftPartTailView local_tv;
+	const SiftPartTailView *tv = tv_in;
 	bool		index_ready = (sift_pend_del_wait_reason(rel, false) & SIFT_PEND_DEL_WAIT_INDEX) == 0;
 	bool		check_slab;
 	bool		due = false, ready = false;
 	int			normal = growing;
 
-	sift_part_tail_read(rel, e, &tv);
-	check_slab = tv.l0_head != InvalidBlockNumber;
-	for (BlockNumber blk = tv.pd_head; sift_walk_on(&w, blk);)
+	if (tv == NULL)
 	{
-		Buffer		buf = sift_pd_lock_page(rel, blk, (uint32) e->part_id, BUFFER_LOCK_SHARE);
-		Page		page = BufferGetPage(buf);
+		sift_part_tail_read(rel, e, &local_tv);
+		tv = &local_tv;
+	}
+	check_slab = tv->l0_head != InvalidBlockNumber;
+	for (BlockNumber blk = tv->pd_head; sift_walk_on(&w, blk);)
+	{
+		bool		first = blk == tv->pd_head;
+		Buffer		buf = (first && head_page != NULL) ? InvalidBuffer : sift_pd_lock_page(rel, blk, (uint32) e->part_id, BUFFER_LOCK_SHARE);
+		Page		page = buf != InvalidBuffer ? BufferGetPage(buf) : head_page;
 		const SiftPendDelPageData *pd = (const SiftPendDelPageData *) SiftPageGetData(page);
 		uint16		flags = pd->flags;
 		FullTransactionId min_xid = pd->min_xid;
 		bool		transactional = urgent && index_ready && FullTransactionIdIsNormal(pd->max_xid);
 		bool		resolved = (flags & SIFT_PEND_DEL_WAIT_MASK) == SIFT_PEND_DEL_WAITING && xid_resolved(page, pd);
-		bool		first = blk == tv.pd_head;
 
 		blk = pd->next_blk;
-		UnlockReleaseBuffer(buf);
+		if (buf != InvalidBuffer)
+			UnlockReleaseBuffer(buf);
 		if ((flags & SIFT_PEND_DEL_SETTLED) != 0)
 			return ready || (first && min_normal == 0);
 		/* A fold replaces the unsettled chain, so a slab-blocked page pins it even when another page is ready. */
@@ -66,7 +73,7 @@ chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growi
 			if (!may_flush_slab || !sift_l0_slab_flush_available(rel, e))
 			{
 				if (blocked_slab != NULL)
-					*blocked_slab = tv.l0_head;
+					*blocked_slab = tv->l0_head;
 				return false;
 			}
 			check_slab = false;
@@ -86,9 +93,16 @@ chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growi
 }
 
 bool
+sift_pend_del_chain_ready_at(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, Page head_page,
+							 int min_normal, int growing, bool may_flush_slab, bool urgent, BlockNumber *blocked_slab)
+{
+	return chain_ready(rel, e, tv, head_page, min_normal, growing, may_flush_slab, urgent, blocked_slab);
+}
+
+bool
 sift_pend_del_chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growing, bool may_flush_slab)
 {
-	return chain_ready(rel, e, min_normal, growing, may_flush_slab, false, NULL);
+	return chain_ready(rel, e, NULL, NULL, min_normal, growing, may_flush_slab, false, NULL);
 }
 
 bool
@@ -96,13 +110,14 @@ sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo, int gr
 {
 	SiftPartitionEntry e;
 
-	return sift_manifest_find_entry(rel, part_id, key_lo, &e) && chain_ready(rel, &e, SIFT_PEND_DEL_FOLD_PAGES, growing, may_flush_slab, false, blocked_slab);
+	return sift_manifest_find_entry(rel, part_id, key_lo, &e) &&
+		chain_ready(rel, &e, NULL, NULL, SIFT_PEND_DEL_FOLD_PAGES, growing, may_flush_slab, false, blocked_slab);
 }
 
 bool
 sift_pend_del_worker_ready(Relation rel, const SiftPartitionEntry *e, bool urgent)
 {
-	return chain_ready(rel, e, SIFT_PEND_DEL_FOLD_PAGES, 0, true, urgent, NULL);
+	return chain_ready(rel, e, NULL, NULL, SIFT_PEND_DEL_FOLD_PAGES, 0, true, urgent, NULL);
 }
 
 void
@@ -112,4 +127,13 @@ sift_pend_del_request_ready(Relation rel, uint64 part_id, const uint8 *key_lo)
 
 	if (sift_maint_here_available() && sift_manifest_find_entry(rel, part_id, key_lo, &e) && sift_pend_del_worker_ready(rel, &e, true))
 		(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, part_id, key_lo);
+}
+
+void
+sift_pend_del_request_ready_at(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, bool head_ready)
+{
+	if (!sift_maint_here_available())
+		return;
+	if (head_ready || sift_pend_del_chain_ready_at(rel, e, tv, NULL, SIFT_PEND_DEL_FOLD_PAGES, 0, true, true, NULL))
+		(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, e->part_id, e->key_lo);
 }

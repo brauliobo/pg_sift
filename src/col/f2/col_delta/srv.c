@@ -755,7 +755,11 @@ sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, H
 	move = staged_move_of(st, old_tid);
 	anchor_tid = move == NULL ? old_tid : move->anchor_tid;
 	if (!sift_cdi_locate_published(env->index, store, st, anchor_tid, &loc, &tv, env->range))
+	{
+		if (st->routing.entry.part_id == 0)
+			(void) sift_plan_cache_peek_route(env->index, env->range != NULL ? env->range->lo : NULL, &st->routing);
 		return false;
+	}
 	ent = cache_entry(cache_of(st), loc.entry.part_id);
 	target = (SiftColDeltaTarget) {.part_gen = loc.gb->pin->part_gen,.granule_id = loc.gb->granule_id,.row_ordinal = loc.row,.tid = old_tid};
 	sift_f2_gbuf_unref(loc.gb);

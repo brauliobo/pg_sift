@@ -542,50 +542,78 @@ append_target(Relation rel, uint32 part_id, BlockNumber head, int *pages)
 }
 
 static bool
-place_target(Relation rel, const SiftPartitionEntry *e, BlockNumber pd_head, const SiftPendDelRec *recs, int n)
+place_target(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPendDelRec *recs, int n)
 {
 	int			pages;
 	Buffer		buf;
 	Page		pg;
-	bool		room;
+	bool		ok;
 
-	buf = append_target(rel, (uint32) e->part_id, pd_head, &pages);
+	buf = append_target(rel, (uint32) e->part_id, tv->pd_head, &pages);
 	pg = BufferGetPage(buf);
-	room = pd_room(pg, recs, n, 0) == n;
+	if (pd_room(pg, recs, n, 0) != n)
+	{
+		UnlockReleaseBuffer(buf);
+		return false;
+	}
+	if (BufferGetBlockNumber(buf) == tv->pd_head)
+	{
+		ok = !sift_pend_del_chain_ready_at(rel, e, tv, pg, SIFT_PEND_DEL_FOLD_PAGES, 0, false, false, NULL);
+		UnlockReleaseBuffer(buf);
+		return ok;
+	}
 	UnlockReleaseBuffer(buf);
-	return room && !sift_pend_del_chain_ready(rel, e, SIFT_PEND_DEL_FOLD_PAGES, 0, false);
+	return !sift_pend_del_chain_ready_at(rel, e, tv, NULL, SIFT_PEND_DEL_FOLD_PAGES, 0, false, false, NULL);
 }
 
 bool
-sift_pend_del_can_place(Relation rel, const SiftPartitionEntry *e, const SiftPendDelRec *recs, int n)
+sift_pend_del_can_place(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPendDelRec *recs, int n)
 {
 	int			held;
-	SiftPartTailView tv;
 
-	sift_part_tail_read(rel, e, &tv);
-	return tv.pd_head == InvalidBlockNumber ? sift_pd_encode(recs, n, SIFT_PEND_DEL_CAP, 0, NULL, &held) == n :
-		place_target(rel, e, tv.pd_head, recs, n);
+	return tv->pd_head == InvalidBlockNumber ? sift_pd_encode(recs, n, SIFT_PEND_DEL_CAP, 0, NULL, &held) == n :
+		place_target(rel, e, tv, recs, n);
 }
 
-void
-sift_pend_del_place(SiftXlog *x, Relation rel, const SiftPartitionEntry *e, const SiftPendDelRec *recs, int n)
+Buffer
+sift_pend_del_try_lock(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPendDelRec *recs, int n, bool *legacy_forward)
+{
+	Buffer		buf;
+	Page		pg;
+
+	*legacy_forward = false;
+	if (tv->pd_head == InvalidBlockNumber)
+		return InvalidBuffer;
+	buf = sift_pd_lock_page(rel, tv->pd_head, (uint32) e->part_id, BUFFER_LOCK_EXCLUSIVE);
+	pg = BufferGetPage(buf);
+	if ((PD(pg)->flags & SIFT_PEND_DEL_REV) == 0)
+	{
+		UnlockReleaseBuffer(buf);
+		*legacy_forward = true;
+		return InvalidBuffer;
+	}
+	if (pd_room(pg, recs, n, 0) != n ||
+		sift_pend_del_chain_ready_at(rel, e, tv, pg, SIFT_PEND_DEL_FOLD_PAGES, 0, false, false, NULL))
+	{
+		UnlockReleaseBuffer(buf);
+		return InvalidBuffer;
+	}
+	return buf;
+}
+
+Page
+sift_pend_del_place(SiftXlog *x, Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, Buffer locked_buf, const SiftPendDelRec *recs, int n)
 {
 	int			pages;
-	SiftPartTailView tv;
-	Buffer		buf;
+	Buffer		buf = locked_buf != InvalidBuffer ? locked_buf : append_target(rel, (uint32) e->part_id, tv->pd_head, &pages);
 	SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
 	SiftXlPdAppend rec = {0};
-	Page		pg;
-	int			took;
-
-	sift_part_tail_read(rel, e, &tv);
-	buf = append_target(rel, (uint32) e->part_id, tv.pd_head, &pages);
-	pg = sift_xlog_register(x, buf, 0);
-	took = pd_put(pg, recs, n, &rec, enc);
+	Page		pg = sift_xlog_register(x, buf, 0);
+	int			took = pd_put(pg, recs, n, &rec, enc);
 
 	sift_pd_apply(pg, &rec, enc);
-
 	SIFT_INVARIANT(took == n, "pending deletes fit after the preflight under the partition lock");
+	return pg;
 }
 
 static BlockNumber

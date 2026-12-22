@@ -25,6 +25,7 @@
 #include "core/memtrack.h"
 #include "core/cachebudget.h"
 #include "core/cache_lru.h"
+#include "core/f2/manifest/int.h"
 #include "core/shm/manifest.h"
 
 #define SIFT_CARD_VERSION_TOL	16
@@ -760,6 +761,18 @@ bool
 sift_plan_cache_matches(Relation rel, const SiftShmIndexMeta *meta)
 {
 	return snapshot_matches(cached(&rel->rd_locator), meta);
+}
+
+bool
+sift_plan_cache_peek_route(Relation rel, const uint8 *key, SiftManifestRoute *route)
+{
+	const SiftPlanSnapshot *s = cached(&rel->rd_locator);
+
+	if (s == NULL || s->npartitions <= 0 || (key == NULL && s->npartitions > 1))
+		return false;
+	route->entry = s->partitions[key == NULL ? 0 : sift_mf_leaf_search(s->partitions, s->npartitions, key)];
+	route->version = s->manifest_version;
+	return true;
 }
 
 bool

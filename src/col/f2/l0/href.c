@@ -603,11 +603,9 @@ href_eff_limits(uint32 *soft_rows, uint32 *hard_rows, uint32 *hard_pages)
 	*hard_pages = SIFT_L0_HEAPREF_HARD_PAGES;
 }
 
-/* The chain at tail takes n more references: small OLTP appends (< SIFT_L0_MICRO_MIN) may extend up to the hard ceiling (opening a fresh page past a sealed tail); larger batches stop at the soft flush threshold */
 static bool
-chain_takes(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
+href_page_takes(Relation rel, uint64 part_id, BlockNumber tail, Page pg, uint32 n, bool in_place)
 {
-	Buffer		buf;
 	const SiftL0SlabPageData *sl;
 	uint32		soft_rows,
 				hard_rows,
@@ -615,20 +613,30 @@ chain_takes(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
 				row_lim,
 				page_lim;
 	bool		oltp = n < SIFT_L0_MICRO_MIN;
-	bool		ok;
 
-	if (sift_l0_slab_is_dir(rel, part_id, tail))
+	if (sift_l0_page_is_dir((const char *) pg))
 		return false;
+	sift_page_expect(rel, pg, tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
 	href_eff_limits(&soft_rows, &hard_rows, &hard_pages);
 	row_lim = oltp ? hard_rows : soft_rows;
 	page_lim = oltp ? hard_pages : SIFT_L0_HEAPREF_MAX_PAGES;
-	buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
-	sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
-	ok = (sl->flags & SIFT_L0_SLAB_HEAPREF) != 0 &&
-		((sl->flags & SIFT_L0_SLAB_SEALED) == 0 || (oltp && hard_rows > soft_rows)) &&
-		sl->chain_rows < row_lim && sl->chain_pages < page_lim && sl->chain_rows + n <= page_lim * SIFT_L0_HEAPREF_CAP;
+	sl = (const SiftL0SlabPageData *) SiftPageGetData(pg);
+	if ((sl->flags & SIFT_L0_SLAB_HEAPREF) == 0)
+		return false;
+	if ((sl->flags & SIFT_L0_SLAB_SEALED) != 0 && (in_place || !(oltp && hard_rows > soft_rows)))
+		return false;
+	if (!(sl->chain_rows < row_lim && sl->chain_pages < page_lim && sl->chain_rows + n <= page_lim * SIFT_L0_HEAPREF_CAP))
+		return false;
+	return !in_place || sift_l0_href_room(pg) >= n;
+}
 
-	sift_page_expect(rel, BufferGetPage(buf), tail, SIFT_PT_L0_SLAB, 0, (uint32) part_id);
+/* The chain at tail takes n more references: small OLTP appends (< SIFT_L0_MICRO_MIN) may extend up to the hard ceiling (opening a fresh page past a sealed tail); larger batches stop at the soft flush threshold */
+static bool
+chain_takes(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
+{
+	Buffer		buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
+	bool		ok = href_page_takes(rel, part_id, tail, BufferGetPage(buf), n, false);
+
 	UnlockReleaseBuffer(buf);
 	return ok;
 }
@@ -785,21 +793,44 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 }
 
 static bool
-href_place_room(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
+href_place_room(Relation rel, uint64 part_id, BlockNumber tail, uint32 n, Buffer *locked_out)
 {
 	Buffer		buf;
-	const SiftL0SlabPageData *sl;
 	bool		room;
 
 	if (tail == InvalidBlockNumber)
 		return n <= SIFT_L0_HEAPREF_CAP;
-	if (!chain_takes(rel, part_id, tail, n))
-		return false;
-	buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
-	sl = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
-	room = (sl->flags & SIFT_L0_SLAB_SEALED) == 0 && sift_l0_href_room(BufferGetPage(buf)) >= n;
+	buf = sift_blk_read(rel, tail, locked_out != NULL ? BUFFER_LOCK_EXCLUSIVE : BUFFER_LOCK_SHARE);
+	room = href_page_takes(rel, part_id, tail, BufferGetPage(buf), n, true);
+	if (room && locked_out != NULL)
+	{
+		*locked_out = buf;
+		return true;
+	}
 	UnlockReleaseBuffer(buf);
 	return room;
+}
+
+static bool
+l0_bounds_would_widen(const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftL0Bounds *bounds)
+{
+	SiftL0Bounds next;
+
+	if (!sift_partentry_is_tail_backed(e) || tv->l0_head == InvalidBlockNumber || bounds == NULL)
+		return false;
+	next = sift_l0_bounds_widen(true, &tv->l0_bounds, bounds);
+	return memcmp(&tv->l0_bounds, &next, sizeof(next)) != 0;
+}
+
+static bool
+pd_page_head_ready(Relation rel, Page pd_pg)
+{
+	const SiftPendDelPageData *pd = (const SiftPendDelPageData *) SiftPageGetData(pd_pg);
+
+	return (pd->flags & (SIFT_PEND_DEL_SETTLED | SIFT_PEND_DEL_WAITING | SIFT_PEND_DEL_WAIT_SLAB)) == 0 &&
+		pd->next_blk == InvalidBlockNumber &&
+		FullTransactionIdIsNormal(pd->max_xid) &&
+		(sift_pend_del_wait_reason(rel, false) & SIFT_PEND_DEL_WAIT_INDEX) == 0;
 }
 
 SiftL0Append
@@ -812,18 +843,46 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	SiftUncommittedGuard *guard;
 	SiftXlog   *x;
 	uint32		holdoff;
+	volatile Buffer pd_buf = InvalidBuffer;
+	volatile Buffer l0_buf = InvalidBuffer;
+	bool		head_ready = false;
 
 	if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &e))
 		return SIFT_L0_MOVED;
 	sift_part_tail_read(rel, &e, &tv);
-	if (!href_place_room(rel, part_id, tv.l0_head, n) || !sift_pend_del_can_place(rel, &e, dels, ndel))
+	if (tv.l0_head != InvalidBlockNumber && tv.pd_head != InvalidBlockNumber && !l0_bounds_would_widen(&e, &tv, bounds))
 	{
-		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
-		return SIFT_L0_NO_ROOM;
-	}
+		bool		legacy_forward = false;
 
-	if (tv.l0_head != InvalidBlockNumber && bounds != NULL)
-		sift_part_tail_widen_l0_bounds(rel, &e, &tv, bounds);
+		pd_buf = sift_pend_del_try_lock(rel, &e, &tv, dels, ndel, &legacy_forward);
+		if (pd_buf != InvalidBuffer)
+		{
+			Buffer		locked = InvalidBuffer;
+
+			if (!href_place_room(rel, part_id, tv.l0_head, n, &locked))
+			{
+				UnlockReleaseBuffer(pd_buf);
+				sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
+				return SIFT_L0_NO_ROOM;
+			}
+			l0_buf = locked;
+		}
+		else if (!legacy_forward)
+		{
+			sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
+			return SIFT_L0_NO_ROOM;
+		}
+	}
+	if (pd_buf == InvalidBuffer)
+	{
+		if (!href_place_room(rel, part_id, tv.l0_head, n, NULL) || !sift_pend_del_can_place(rel, &e, &tv, dels, ndel))
+		{
+			sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
+			return SIFT_L0_NO_ROOM;
+		}
+		if (tv.l0_head != InvalidBlockNumber && bounds != NULL)
+			sift_part_tail_widen_l0_bounds(rel, &e, &tv, bounds);
+	}
 	guard = palloc(sizeof(*guard));
 	x = palloc0(sizeof(*x));
 	holdoff = InterruptHoldoffCount;
@@ -832,7 +891,8 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	{
 		SiftMetaNew slab_page = {InvalidBlockNumber},
 					pend_page = {InvalidBlockNumber};
-		Page		pg;
+		Page		pd_pg = NULL,
+					pg;
 
 		if (tv.l0_head == InvalidBlockNumber)
 			slab_page = sift_meta_new(rel, guard);
@@ -844,7 +904,12 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 #endif
 		*x = sift_xlog_start(rel);
 		if (tv.pd_head != InvalidBlockNumber)
-			sift_pend_del_place(x, rel, &e, dels, ndel);
+		{
+			Buffer		pb = pd_buf;
+
+			pd_buf = InvalidBuffer;
+			pd_pg = sift_pend_del_place(x, rel, &e, &tv, pb, dels, ndel);
+		}
 		else
 		{
 			edit.set_pend_del = true;
@@ -853,7 +918,12 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 			edit.new_pend_del_recs = (uint64) ndel;
 		}
 		if (tv.l0_head != InvalidBlockNumber)
-			pg = sift_xlog_register(x, sift_blk_read(rel, tv.l0_head, BUFFER_LOCK_EXCLUSIVE), 0);
+		{
+			Buffer		lb = l0_buf;
+
+			l0_buf = InvalidBuffer;
+			pg = sift_xlog_register(x, lb != InvalidBuffer ? lb : sift_blk_read(rel, tv.l0_head, BUFFER_LOCK_EXCLUSIVE), 0);
+		}
 		else
 		{
 			pg = sift_xlog_register(x, sift_blk_new(rel, slab_page.blk), GENERIC_XLOG_FULL_IMAGE);
@@ -868,12 +938,18 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 				edit.new_l0_bounds = *bounds;
 		}
 		sift_l0_href_add(pg, refs, n);
+		if (pd_pg != NULL)
+			head_ready = pd_page_head_ready(rel, pd_pg);
 		sift_xlog_done(x);
 		if (edit.set_l0_slab || edit.set_pend_del)
 			sift_part_tail_commit_heads(rel, &e, &tv, &edit);
 	}
 	PG_CATCH();
 	{
+		if (l0_buf != InvalidBuffer)
+			UnlockReleaseBuffer(l0_buf);
+		if (pd_buf != InvalidBuffer)
+			UnlockReleaseBuffer(pd_buf);
 		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
 		sift_uncommitted_guard_rethrow(guard, published);
 	}
@@ -881,7 +957,10 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	sift_uncommitted_guard_disarm(guard);
 	pfree(x);
 	pfree(guard);
-	sift_pend_del_request_ready(rel, part_id, key_lo);
+	if (edit.set_l0_slab || edit.set_pend_del)
+		sift_pend_del_request_ready(rel, part_id, key_lo);
+	else
+		sift_pend_del_request_ready_at(rel, &e, &tv, head_ready);
 	sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	if (edit.set_l0_slab)
 		sift_l0_slab_request_flush(rel, part_id, key_lo);

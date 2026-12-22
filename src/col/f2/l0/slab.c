@@ -569,7 +569,7 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 	sift_part_tail_read(rel, &e, &tv);
 	SlabChain	c = chain_to_append(rel, part_id, tv.l0_head);
 
-	if (c.live || !chain_has_room(&c, 1) || !sift_pend_del_can_place(rel, &e, dels, ndel))
+	if (c.live || !chain_has_room(&c, 1) || !sift_pend_del_can_place(rel, &e, &tv, dels, ndel))
 	{
 		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		return SIFT_L0_NO_ROOM;
@@ -596,7 +596,7 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 #endif
 		*x = sift_xlog_start(rel);
 		if (tv.pd_head != InvalidBlockNumber)
-			sift_pend_del_place(x, rel, &e, dels, ndel);
+			(void) sift_pend_del_place(x, rel, &e, &tv, InvalidBuffer, dels, ndel);
 		if (tv.l0_head == InvalidBlockNumber)
 		{
 			edit.set_l0_slab = true;
