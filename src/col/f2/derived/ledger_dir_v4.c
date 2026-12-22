@@ -214,7 +214,8 @@ sift_derived_v4_decode_root(Relation index, BlockNumber blk, const GranuleDirPag
 	const uint32 leaves = page->ordinal;
 	const uint32 max_leaves = (uint32) Max(2, nrecords + 1);
 
-	if (!leaves || leaves > max_leaves || (uint64) leaves * V4_LEAF_LZ4_CAP < (uint64) nrecords ||
+	if (!leaves || leaves > max_leaves || (nrecords == 0 && leaves != 1) ||
+		(uint64) leaves * V4_LEAF_LZ4_CAP < (uint64) nrecords ||
 		mode < SIFT_DERIVED_PART_1TO1 || mode > SIFT_DERIVED_GRANULE_LINKS ||
 		page->root.derived_state < SIFT_DERIVED_BUILDING || page->root.derived_state > SIFT_DERIVED_STALE)
 		SIFT_CORRUPT(index, "Block %u has an invalid Format 2.5 derived directory root.", blk);

@@ -613,7 +613,7 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 			meta->common.compat_flags |= SIFT_F23_DERIVED_DIR_V3;
 			meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_3);
 			if (v4)
-				meta->common.compat_flags |= SIFT_F25_DERIVED_EPOCH_TREE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
+				meta->common.compat_flags |= SIFT_F25_DERIVED_EPOCH_TREE, meta->common.format_minor = Max(meta->common.format_minor, sift_f25_write_allowed() ? SIFT_F2_FMT_2_5 : SIFT_F2_FMT_2_4);
 			if (ledger->corr_ack_seq != 0 || ledger->next_slice_id != 0)
 				meta->common.compat_flags |= SIFT_F24_LOGICAL_LINEAGE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 			if (has_diag)

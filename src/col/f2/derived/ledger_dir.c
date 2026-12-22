@@ -252,7 +252,7 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 		DIR_HEADER + extra + bytes + stamps > SIFT_PAGE_PAYLOAD ||
 		((!keyed || (!root && level > 0)) && page->ordinal != at) ||
 		(!keyed && n != entry_count(shape, level, at)) ||
-		(level == 0 ? (n > leaf_cap || (!n && shape->nrecords) || n > shape->nrecords - ledger->n) :
+		(level == 0 ? (n > leaf_cap || (!n && (!root || shape->nrecords)) || n > shape->nrecords - ledger->n) :
 		 n != entry_count(shape, level, at)))
 		SIFT_CORRUPT(index, "Block %u has an invalid derived directory page.", blk);
 	if (level > 0 && v3)
@@ -268,9 +268,23 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 	}
 	if (level == 0 && keyed && !root)
 	{
-		const uint32 first_gen = v4 ? (uint32) v4_decoded[0].link.src_gen :
-			(uint32) ((const SiftDerivedRecord *) entries)->link.src_gen;
+		uint32		first_gen;
 
+		if (v4)
+		{
+			SiftDerivedRecord rec0;
+			const SiftDerivedRecord *r0 = v4_decoded != NULL ? &v4_decoded[0] : first;
+
+			if (r0 == NULL)
+			{
+				sift_derived_v4_leaf_decode_one(index, blk, entries,
+												page_used - DIR_HEADER - extra - stamps, n, 0, &rec0);
+				r0 = &rec0;
+			}
+			first_gen = (uint32) r0->link.src_gen;
+		}
+		else
+			first_gen = (uint32) ((const SiftDerivedRecord *) entries)->link.src_gen;
 		if (page->ordinal != first_gen)
 			SIFT_CORRUPT(index, "Block %u has an invalid derived directory generation.", blk);
 	}
