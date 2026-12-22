@@ -1164,7 +1164,8 @@ col/f2/agg/map_preagg_bind.c	callback	map_lazy_cal_cb
 col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs
 col/f2/agg/map_preagg_bind.c	loop*2	cached_map_preagg_spec
 col/f2/agg/map_preagg_bind.c	loop*3	bin_filters bind_dims
-col/f2/agg/map_preagg_bound.c	loop	map_cd_mark_attnos map_elements sift_agg_map_apply_bound try_bound_internal
+col/f2/agg/map_preagg_bound.c	allocate loop	try_bound_internal
+col/f2/agg/map_preagg_bound.c	loop	map_cd_mark_attnos map_elements sift_agg_map_apply_bound
 col/f2/agg/map_preagg_bound.c	loop*2	map_cd_mark_cube
 col/f2/agg/map_preagg_bound.c	loop*14	sift_agg_map_cd_filter
 col/f2/agg/map_preagg_contract.c	allocate loop*2	sift_agg_map_enum_filters_bind
@@ -1173,14 +1174,13 @@ col/f2/agg/map_preagg_contract.c	loop*3	plan_cube_cal_aligned plan_cube_covers_m
 col/f2/agg/map_preagg_contract.c	loop*7	sift_agg_map_cube_req_dims_ok
 col/f2/agg/map_preagg_cover.c	allocate	map_lazy_open_stored
 col/f2/agg/map_preagg_cover.c	allocate loop	map_fold_raw_span
-col/f2/agg/map_preagg_cover.c	allocate loop*5	map_try_combine_month_day
+col/f2/agg/map_preagg_cover.c	allocate loop*4	map_try_combine_month_day
 col/f2/agg/map_preagg_cover.c	allocate*12 loop*6	sift_agg_map_preagg_begin
 col/f2/agg/map_preagg_cover.c	callback	skip_other_granule
-col/f2/agg/map_preagg_cover.c	loop	bind_payload_cb sift_agg_map_preagg_end
+col/f2/agg/map_preagg_cover.c	loop	bind_payload_cb map_find_month_day_stored map_fold_raw_range sift_agg_map_preagg_end
+col/f2/agg/map_preagg_cover.c	loop*2	map_try_combine_range_month_day
 col/f2/agg/map_preagg_cover.c	loop*3	sift_agg_map_bind_granule
 col/f2/agg/map_preagg_dim.c	allocate loop	map_dim_sort_in_vals
-col/f2/agg/map_preagg_cover.c	loop	bind_payload_cb sift_agg_map_preagg_end
-col/f2/agg/map_preagg_cover.c	loop*3	sift_agg_map_bind_granule
 col/f2/agg/map_preagg_dim.c	allocate*2	sift_agg_map_dim_part_init
 col/f2/agg/map_preagg_dim.c	allocate*2 loop	init_dim_vecs
 col/f2/agg/map_preagg_dim.c	allocate*2 loop*8	sift_agg_map_dim_init
@@ -1206,8 +1206,12 @@ col/f2/agg/map_preagg_kmap.c	loop*2	collect_kmap_keys sift_agg_map_dim_close
 col/f2/agg/map_preagg_kmap.c	loop*3	sift_agg_kmap_dim_keys_unique sift_agg_map_dim_kdim_first
 col/f2/agg/map_preagg_kmap.c	loop*4	kmap_col_depends
 col/f2/agg/map_preagg_kmap.c	loop*5	sift_agg_map_ldim_distinct_ok
+col/f2/agg/map_preagg_month_day.c	allocate*2 loop	sift_agg_map_narrow_range_preds
 col/f2/agg/map_preagg_month_day.c	loop	sift_agg_map_month_day_split_ok
 col/f2/agg/member.c	allocate	sift_f2_agg_member_raise_expr
+col/f2/agg/map_preagg_month_day.c	loop*2	sift_agg_map_split_range_dim
+col/f2/agg/map_preagg_month_day.c	loop*3	sift_agg_map_classify_range_zone
+col/f2/agg/map_preagg_month_day.c	loop*4	sift_agg_map_build_sub_rdim
 col/f2/agg/member.c	allocate loop	map_layout_for sift_f2_agg_member_new
 col/f2/agg/member.c	allocate loop*2	sift_f2_agg_fill_member
 col/f2/agg/member.c	allocate loop*5	fill_map_member

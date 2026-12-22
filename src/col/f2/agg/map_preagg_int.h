@@ -314,6 +314,7 @@ typedef struct MapCombineSpan
 	SiftDerivedRecord record;
 	SiftPreaggGran gran;
 	MapCellPlan	plan;
+	uint32	   *match_rows;
 	uint32		nmatch;
 	bool		has_record;
 	bool		pruned;

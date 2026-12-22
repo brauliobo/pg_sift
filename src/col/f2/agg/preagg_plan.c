@@ -976,14 +976,14 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 		}
 		if (scratch != NULL)
 			MemoryContextDelete(scratch);
-		if (elem_unnest && !sift_agg_force && !OidIsValid(spec->derived_preagg))
+		if (elem_unnest && !sift_agg_force)
 		{
 			double		cover_share = 0.0;
 			Oid			month_oid = sift_agg_map_month_day_pair(root, rel, heap, base, spec,
 																indexes, rows, &spec->derived_list_veto,
 																&cover_share);
 
-			if (OidIsValid(month_oid))
+			if (OidIsValid(month_oid) && !OidIsValid(spec->derived_preagg))
 				spec->derived_preagg = month_oid;
 		}
 	}

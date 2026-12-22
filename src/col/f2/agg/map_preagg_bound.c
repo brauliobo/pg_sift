@@ -84,14 +84,18 @@ sift_agg_map_apply_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombi
 				sift_agg_map_fold_dist_cells(m, o, cd, &sp->gran, &sp->plan);
 		}
 		else
+		{
+			const uint32 *rows = sp->match_rows != NULL ? sp->match_rows : m->match_rows;
+
 			for (uint32 p = 0; p < sp->nmatch; p++)
 			{
-				m->period_row = m->match_rows[p];
-				sift_agg_preagg_range_set_period(m->u->pipe->dim[m->range_dim], m->match_rows[p], m->rpay, m->spec->nkeys, m->rvec, m->rvalid);
+				m->period_row = rows[p];
+				sift_agg_preagg_range_set_period(m->u->pipe->dim[m->range_dim], rows[p], m->rpay, m->spec->nkeys, m->rvec, m->rvalid);
 				sift_agg_map_fold_cells(m, cd, &sp->gran, &sp->plan);
 				if (pb->has_dist)
 					sift_agg_map_fold_dist_cells(m, o, cd, &sp->gran, &sp->plan);
 			}
+		}
 		MemoryContextSwitchTo(old);
 	}
 	sift_agg_map_release_bound(m, sp);
@@ -247,6 +251,11 @@ try_bound_internal(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan
 					sift_preagg_span_ref(sp->gran.span);
 					sp->plan = plan;
 					sp->nmatch = nmatch;
+					if (m->range_dim >= 0 && !m->use_month_cells && nmatch > 0)
+					{
+						sp->match_rows = MemoryContextAlloc(m->gcx, sizeof(uint32) * nmatch);
+						memcpy(sp->match_rows, m->match_rows, sizeof(uint32) * nmatch);
+					}
 					sp->need_live = need_live;
 					sp->whole = whole;
 					sp->done = true;
