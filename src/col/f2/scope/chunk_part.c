@@ -315,7 +315,7 @@ emit_footer_split(ScopeStreamSeg *segs, uint16 nsegs, const SecPlan *sp,
 
 	if (n > sp->nrec)
 		n = sp->nrec;
-	stride = Max((uint64) 1, (uint64) (2 * SIFT_PAGE_PAYLOAD) / rec_size);
+	stride = Max((uint64) 1, SIFT_PAYLOAD_BYTES(2) / rec_size);
 	while (ceil_div_u64(sp->nrec, stride) > n && stride <= UINT64_MAX / 2)
 		stride *= 2;
 	nchunks = ceil_div_u64(sp->nrec, stride);
@@ -569,7 +569,7 @@ plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_
 
 				if (split_footers && frec > 0 && sp[i].nrec > 1 && sp[i].footer_len > SIFT_SCOPE_COMPACT_BYTES)
 				{
-					uint64		by_chunk = ceil_div_u64(sp[i].footer_len, 2 * SIFT_PAGE_PAYLOAD);
+					uint64		by_chunk = ceil_div_u64(sp[i].footer_len, SIFT_PAYLOAD_BYTES(2));
 
 					fmax = (uint32) Max((uint64) fmin,
 										Min((uint64) sp[i].nrec, Min(by_chunk, (uint64) SIFT_SCOPE_CTREE_MAX_CHUNKS)));
