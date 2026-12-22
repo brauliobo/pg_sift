@@ -369,6 +369,7 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 				hw - cut >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
 				want_data <= reusable &&
 				(want_data + (uint64) nparts + dir_meta <= hw - cut ||
+				 (nparts == 1 && want_data <= hw - cut) ||
 				 (hw - cut >= want_data + (uint64) nparts + SIFT_TAIL_SHRINK_MIN_BLOCKS)))
 			{
 				if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
