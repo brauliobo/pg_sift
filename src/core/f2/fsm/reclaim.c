@@ -811,10 +811,14 @@ sift_fsm_reclaim_maintenance(Relation rel)
 	Buffer		root = sift_fsm_share_root(rel);
 	Page		page = BufferGetPage(root);
 	const SiftFsmMetaPageData *m = FSMM(page);
+	const SiftFsmSlabTable *t = SLABS(page);
+	const uint32 reserve = sift_fsm_meta_reserve(t->nslabs);
+	const bool	may_recycle = ((t->chain != 0 || t->nslabs > SIFT_FSM_KEEP_SLABS) && m->meta_free_count > reserve) ||
+		((t->chain != 0 || t->nslabs > 1) && m->meta_free_count >= reserve + SIFT_TAIL_SHRINK_MIN_BLOCKS);
 	const bool	idle = m->quarantine_blocks == 0 &&
 		!BlockNumberIsValid(m->quarantine_head) &&
 		sift_fsm_struct_pending(page) == 0 &&
-		m->meta_free_count < sift_fsm_meta_reserve(SLABS(page)->nslabs) + SIFT_TAIL_SHRINK_MIN_BLOCKS;
+		!may_recycle;
 
 	UnlockReleaseBuffer(root);
 	if (idle)

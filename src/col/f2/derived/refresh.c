@@ -913,10 +913,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
 			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);
 		if (res != NULL && step == SIFT_MSTEP_DONE && !spent &&
-			(!changed || pre_bloated || pre_quarantined_bloat || !is_preagg) &&
-			!(changed && !pre_bloated && !pre_quarantined_bloat &&
-			  RelationGetNumberOfBlocks(index) > blocks_before &&
-			  sift_col_meta_read(index).high_water >= RelationGetNumberOfBlocks(index)))
+			(!changed || pre_bloated || pre_quarantined_bloat || !is_preagg))
 		{
 			uint64 skip = (changed && !pre_bloated) ? pass_gen_floor : 0;
 

@@ -150,7 +150,6 @@ sift_fsm_tail_coarse(Relation rel, BlockNumber hw, BlockNumber nblocks)
 	Buffer		root = sift_fsm_share_root(rel);
 	Page		page = BufferGetPage(root);
 	const SiftFsmMetaPageData *m = FSMM(page);
-	const uint64 reserve = sift_fsm_meta_reserve(SLABS(page)->nslabs);
 	SiftTailCoarse c = {
 		.reusable = sift_fsm_root_reusable(m),
 		.quarantine = m->quarantine_blocks,
@@ -158,12 +157,9 @@ sift_fsm_tail_coarse(Relation rel, BlockNumber hw, BlockNumber nblocks)
 		.struct_pending = sift_fsm_struct_pending(page),
 		.beyond_hw = nblocks > hw ? (uint64) (nblocks - hw) : 0,
 	};
-	const uint64 meta_pot = c.meta_free + c.struct_pending;
-	const uint64 meta_reclaimable = meta_pot >= reserve + SIFT_TAIL_SHRINK_MIN_BLOCKS ?
-		meta_pot - reserve : 0;
 
 	UnlockReleaseBuffer(root);
-	c.total = c.reusable + c.quarantine + meta_reclaimable + c.beyond_hw;
+	c.total = c.reusable + c.quarantine + c.meta_free + c.struct_pending + c.beyond_hw;
 	return c;
 }
 
