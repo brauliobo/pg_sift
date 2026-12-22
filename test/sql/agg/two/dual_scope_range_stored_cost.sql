@@ -113,7 +113,7 @@ BEGIN
     (SELECT * FROM _m_off EXCEPT ALL SELECT * FROM _m_on)
   ) d;
 
-  EXECUTE 'EXPLAIN (ANALYZE, SIFT, FORMAT JSON) ' || q INTO plan;
+  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON) ' || q INTO plan;
   picked_two_level := COALESCE(plan->0->'Plan'->>'Custom Plan Provider', '') = 'Sift Two-Level Aggregate';
   non_cte_cost := (plan->0->'Plan'->>'Total Cost')::numeric
                   - COALESCE((plan->0->'Plan'->'Plans'->0->>'Total Cost')::numeric, 0);

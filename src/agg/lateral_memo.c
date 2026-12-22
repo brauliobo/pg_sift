@@ -554,10 +554,14 @@ sift_agg_lateral_memo_plan_keyed(PlannerInfo *root, Query *kq, const Query *keys
 		if (ok && keys_has_deferred_srf(keys) && path_has_func_scan(out->outerjoinpath))
 		{
 			Query	   *kq_fenced = copyObject(kq_key);
-			RangeTblEntry *krte = linitial_node(RangeTblEntry, kq_fenced->rtable);
 
-			if (krte->rtekind == RTE_SUBQUERY && fence_deferred_keys(krte->subquery))
-				ok = plan_keyed_once(root, kq_fenced, aliasname, out);
+			if (kq_fenced->rtable != NIL)
+			{
+				RangeTblEntry *krte = linitial_node(RangeTblEntry, kq_fenced->rtable);
+
+				if (krte->rtekind == RTE_SUBQUERY && fence_deferred_keys(krte->subquery))
+					ok = plan_keyed_once(root, kq_fenced, aliasname, out);
+			}
 		}
 		oldcxt = MemoryContextSwitchTo(memo->cxt);
 		e = palloc0(sizeof(KeyedDimMemoEntry));
