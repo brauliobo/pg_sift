@@ -353,15 +353,13 @@ lowest_class(FsmCtx *c, int cls)
 		Page		root = BufferGetPage(rootbuf);
 		const SiftFsmMetaPageData *m = FSMM(root);
 		const SiftFsmSlabTable *t = SLABS(root);
-		const uint32 reserve = sift_fsm_meta_reserve(t->nslabs);
 		BlockNumber lowest = InvalidBlockNumber;
 
 		found.queued = m->quarantine_extents > 0;
 		found.struct_pending = sift_fsm_struct_pending(root) > 0;
 		found.reusable = sift_fsm_root_reusable(m);
-		found.may_recycle = ((t->chain != 0 || t->nslabs > SIFT_FSM_KEEP_SLABS) && m->meta_free_count > reserve) ||
-			((t->chain != 0 || t->nslabs > 1) && m->meta_free_count >= reserve + SIFT_TAIL_SHRINK_MIN_BLOCKS);
-		found.below_reserve = m->meta_free_count < reserve;
+		found.may_recycle = sift_fsm_root_may_recycle(m, t);
+		found.below_reserve = m->meta_free_count < sift_fsm_meta_reserve(t->nslabs);
 		for (int k = cls; k < SIFT_FSM_NCLASSES; k++)
 		{
 			BlockNumber start;

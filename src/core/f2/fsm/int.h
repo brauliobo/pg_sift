@@ -355,6 +355,14 @@ extern bool sift_fsm_below_reserve(FsmCtx *c);
 extern Buffer sift_fsm_chain_read_buf(Relation rel, BlockNumber blk, int mode);
 extern int	sift_fsm_table_find(const SiftFsmSlabTable *t, BlockNumber blk);
 extern bool sift_fsm_slab_all_free(const SiftFsmSlab *s);
+static inline bool
+sift_fsm_root_may_recycle(const SiftFsmMetaPageData *m, const SiftFsmSlabTable *t)
+{
+	const uint32 reserve = sift_fsm_meta_reserve(t->nslabs);
+
+	return ((t->chain != 0 || t->nslabs > SIFT_FSM_KEEP_SLABS) && m->meta_free_count > reserve) ||
+		((t->chain != 0 || t->nslabs > 1) && m->meta_free_count >= reserve + SIFT_TAIL_SHRINK_MIN_BLOCKS);
+}
 extern uint32 sift_fsm_recycle_slabs_batch(FsmCtx *c, uint32 limit, bool truncating);
 extern uint32 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit);
 extern uint32 sift_fsm_trim_slab_suffixes(FsmCtx *c, uint32 limit);

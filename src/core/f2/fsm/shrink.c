@@ -300,8 +300,6 @@ tail_shrink_pass(Relation rel, bool relocated)
 	sift_fsm_meta_pool_drain(rel);
 	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	(void) tail_cut(rel, relocated, false, standby, sift_fsm_reclaim_cb);
-	if (!may_shrink(rel, relocated))
-		return res;
 	nblocks = RelationGetNumberOfBlocks(rel);
 	if (!worth_lock(rel, nblocks, tail_cut(rel, relocated, true, preview_horizon(standby), sift_fsm_preview_cut), relocated))
 		return res;

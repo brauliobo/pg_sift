@@ -480,11 +480,12 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	if (populate && base->rel && !ops->build && info == NULL)
 	{
 		sift_derived_ledger_read(index, &meta, &previous, true);
-		if (sift_derived_same_base(header, &previous.header) && sift_derived_epochs_sufficient(index, ops, &meta, &previous))
+		if (sift_derived_same_base(header, &previous.header) && previous.header.derived_state == SIFT_DERIVED_READY)
 		{
 			plan = sift_plan_cache_get(base->rel, CurrentMemoryContext);
 			sift_plan_ensure_hydrated(base->rel, &plan, CurrentMemoryContext);
-			current = checked_epochs(index, base->rel, ops, plan, &previous, meta.nderived_links, &build->ledger);
+			if (checked_epochs(index, base->rel, ops, plan, &previous, meta.nderived_links, &build->ledger))
+				current = sift_derived_epochs_sufficient(index, ops, &meta, &previous);
 		}
 	}
 	if (!current)
@@ -894,34 +895,35 @@ derived_step(Oid indexoid, MaintainResult *res)
 	base = sift_derived_bind(heap, index);
 	if (base.rel != NULL)
 		sift_maint_step_watch_rel(RelationGetRelid(base.rel));
+	bool		have_meta_after = false;
+	SiftColMetaPageData meta_after = {0};
 	if (base.rel == NULL && sift_derived_base_quarantined(heap, index)) { sift_maint_skip(SIFT_SKIP_DEP_QUARANTINED); step = SIFT_MSTEP_DEFERRED; }
 	else if (!sift_index_quarantined(index))
 	{
 		const bool began = sift_progress_begin(index, SIFT_JOB_ROLLUP);
 		const bool is_preagg = sift_derived_ops(index)->kind == SIFT_AM_PREAGG;
-		const bool pre_bloated = res != NULL && is_preagg && sift_derived_reclaim_bloated(index);
-		const bool pre_quarantined_bloat = res != NULL && sift_derived_reclaim_quarantined_bloat(index, blocks_before);
+		const SiftDerivedPreReclaim pre = res != NULL ? sift_derived_reclaim_pre(index, blocks_before, is_preagg) : (SiftDerivedPreReclaim) {0};
 		const uint64 pass_gen_floor = res != NULL ? sift_manifest_new_gen(index, 1) : 0;
 
 		sift_progress_build_phase("prepare", 0);
 		changed = sift_derived_refresh(heap, index, &base, true, NULL, &step);
 		sift_progress_end_more(began, step == SIFT_MSTEP_MORE);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
+		const bool fresh_tail = res != NULL && !is_preagg && changed && step == SIFT_MSTEP_DONE &&
+			pre.clean && !pre.bloated && sift_derived_fresh_tail(index, blocks_before, &meta_after);
 
-		if (changed && !spent && (res == NULL || step != SIFT_MSTEP_DONE) &&
-			sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
+		have_meta_after = fresh_tail;
+		if (changed && !spent && !fresh_tail && sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
 		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
 			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);
-		if (res != NULL && step == SIFT_MSTEP_DONE && !spent &&
-			(!changed || pre_bloated || pre_quarantined_bloat || !is_preagg))
+		if (res != NULL && step == SIFT_MSTEP_DONE && !spent && !fresh_tail && (!changed || pre.bloated || pre.quarantined_bloat || !is_preagg))
 		{
-			uint64 skip = (changed && !pre_bloated) ? pass_gen_floor : 0;
-
+			uint64 skip = (changed && !pre.bloated) ? pass_gen_floor : 0;
 			for (bool more = true; more;)
 			{
 				step = sift_derived_reclaim_after(index, NULL, skip);
 				if (step == SIFT_MSTEP_MORE && !sift_maint_step_active()) CHECK_FOR_INTERRUPTS();
-				else if (step == SIFT_MSTEP_DONE && skip != 0 && pre_quarantined_bloat &&
+				else if (step == SIFT_MSTEP_DONE && skip != 0 && pre.quarantined_bloat &&
 						 !sift_maint_step_spent(sift_f2_step_budget()) &&
 						 RelationGetNumberOfBlocks(index) >= blocks_before && sift_derived_reclaim_due(index))
 					skip = 0;
@@ -933,7 +935,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 	}
 	{
 		BlockNumber blocks_after = RelationGetNumberOfBlocks(index);
-		uint16		shrink_blocked = (uint16) sift_fsm_shrink_block(index, sift_col_meta_read(index).shrink_blocked);
+		uint16		shrink_blocked = (uint16) sift_fsm_shrink_block(index, (have_meta_after ? meta_after : sift_col_meta_read(index)).shrink_blocked);
 
 		if (res != NULL)
 			res->blocks_after = blocks_after;

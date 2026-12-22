@@ -424,8 +424,6 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 	return moved;
 }
 
-#define SIFT_DERIVED_PRE_BLOAT_PCT	25
-
 static bool
 derived_reclaim_at_pct(Relation index, uint64 pct)
 {
@@ -433,7 +431,8 @@ derived_reclaim_at_pct(Relation index, uint64 pct)
 	const BlockNumber nblocks = RelationGetNumberOfBlocks(index);
 	const SiftTailCoarse coarse = sift_fsm_tail_coarse(index, meta.high_water, nblocks);
 
-	if (!sift_fsm_tail_enough(coarse.total, nblocks, false))
+	if (coarse.total < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
+		coarse.total * 100 < (uint64) nblocks * pct)
 		return false;
 	const BlockNumber top = derived_tail_rehome_start(index, meta.high_water, coarse.reusable);
 	const uint64 blocks = sift_f2_reclaimable_blocks(index, &meta, top);
@@ -448,19 +447,38 @@ sift_derived_reclaim_due(Relation index)
 	return derived_reclaim_at_pct(index, SIFT_TAIL_SHRINK_FREE_PCT);
 }
 
-bool
-sift_derived_reclaim_bloated(Relation index)
+SiftDerivedPreReclaim
+sift_derived_reclaim_pre(Relation index, BlockNumber blocks, bool is_preagg)
 {
-	return derived_reclaim_at_pct(index, SIFT_DERIVED_PRE_BLOAT_PCT);
+	const SiftTailCoarse c = sift_fsm_tail_coarse(index, blocks, blocks);
+
+	return (SiftDerivedPreReclaim) {
+		.clean = c.reusable == 0 && c.quarantine == 0 && c.struct_pending == 0,
+		.bloated = is_preagg && c.total >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+			c.total * 100 >= (uint64) blocks * SIFT_DERIVED_PRE_BLOAT_PCT &&
+			derived_reclaim_at_pct(index, SIFT_DERIVED_PRE_BLOAT_PCT),
+		.quarantined_bloat = c.quarantine >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+			c.quarantine * 100 >= (uint64) blocks * SIFT_TAIL_SHRINK_FREE_PCT,
+	};
 }
 
 bool
-sift_derived_reclaim_quarantined_bloat(Relation index, BlockNumber blocks)
+sift_derived_fresh_tail(Relation index, BlockNumber blocks_before, SiftColMetaPageData *meta_out)
 {
-	const uint64 quarantine = sift_fsm_stats_fast(index).quarantine_blocks;
+	const BlockNumber nblocks = RelationGetNumberOfBlocks(index);
 
-	return quarantine >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
-		quarantine * 100 >= (uint64) blocks * SIFT_TAIL_SHRINK_FREE_PCT;
+	if (nblocks <= blocks_before)
+		return false;
+	*meta_out = sift_col_meta_read(index);
+	if (meta_out->high_water < nblocks)
+		return false;
+	{
+		const SiftTailCoarse post = sift_fsm_tail_coarse(index, meta_out->high_water, nblocks);
+		const uint64 post_free = post.reusable + post.quarantine + post.beyond_hw;
+
+		return post_free < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
+			post_free * 100 < (uint64) nblocks * 15;
+	}
 }
 
 static bool
@@ -611,14 +629,6 @@ sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 s
 	if (shrink.lock_skipped || shrink.standby_skipped || ops->relocate_tail == NULL ||
 		sift_maint_step_spent(sift_f2_step_budget()))
 		return SIFT_MSTEP_DONE;
-	{
-		const SiftColMetaPageData meta = sift_col_meta_read(index);
-		const BlockNumber nblocks = RelationGetNumberOfBlocks(index);
-		const SiftTailCoarse coarse = sift_fsm_tail_coarse(index, meta.high_water, nblocks);
-
-		if (!sift_fsm_tail_enough(coarse.total, nblocks, false))
-			return SIFT_MSTEP_DONE;
-	}
 	moved = move_ready_tail(index, ops, skip_gen_from);
 	if (moved)
 		truncated += sift_fsm_tail_shrink(index, true).blocks_truncated;

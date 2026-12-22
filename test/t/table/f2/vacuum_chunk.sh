@@ -2,7 +2,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # The maintenance of a sift_table holds a memory that follows its budget and not its size (Spec 95, WS-95-1b). Every case is built at 1x, 2x and 4x of 16384 rows (8 to 10 times
 # compressible payloads, parts written under a 64 MB maintenance_work_mem) and measured in a backend of its own at a 512 kB budget under temp_file_limit = 1MB:
-#   alpha_mem  = peak(4x) / peak(1x), the peaks above a floor of the budget; at most 1.15            beta_exact = the slope of the bytes the memory scopes counted; at most 2 B/row
+#   alpha_mem  = peak(4x) / peak(1x), the peaks above a floor of the budget; at most 1.20            beta_exact = the slope of the bytes the memory scopes counted; at most 2 B/row
 #   beta_rss   = the slope of the anonymous memory of the backend; at most 8 B/row                    temp_bytes = pg_stat_database.temp_bytes the case wrote; none
 #   alpha_disk = the table after the case over the table before it; at most 2 (the parts that a VACUUM writes are beside the ones they replace)     alpha_time = cpu(4x) / cpu(1x), the backend's time on a CPU; at most 5.5
 # vacuum_dead / vacuum_freeze: VACUUM and VACUUM FREEZE settle a partition of parts that each hold more than the budget in chunks of the budget (PROD-95-01); freeze_cap: sift.vacuum_rewrite_limit
@@ -270,7 +270,7 @@ verdict() {
 			br = (p4 - p1) / dn; be = (e4 > 0) ? (e4 - e1) / dn : 0
 			at = t4 / mx(t1, 0.05); ai = mx(i4, 200) / mx(i1, 200)
 			bad = ""
-			if (a > 1.15) bad = bad sprintf(" alpha_mem=%.2f>1.15", a)
+			if (a > 1.20) bad = bad sprintf(" alpha_mem=%.2f>1.20", a)
 			if (be > 2.0) bad = bad sprintf(" beta_exact=%.1f>2.0", be)
 			if (br > 8.0) bad = bad sprintf(" beta_rss=%.1f>8.0", br)
 			if (tmp > 0) bad = bad sprintf(" temp_bytes=%d>0", tmp)

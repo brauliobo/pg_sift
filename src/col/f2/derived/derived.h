@@ -474,9 +474,18 @@ extern bool sift_derived_part_touches_tail(const SiftPart *p, BlockNumber cut, u
 extern SiftExtent *sift_derived_tail_take_extents(const SiftExtent *to, int nto, int *to_at, uint32 *to_used, uint64 pwant, int *pnto);
 extern bool sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out);
 extern bool sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from);
+#define SIFT_DERIVED_PRE_BLOAT_PCT	25
+
+typedef struct SiftDerivedPreReclaim
+{
+	bool		clean;
+	bool		bloated;
+	bool		quarantined_bloat;
+} SiftDerivedPreReclaim;
+
 extern bool sift_derived_reclaim_due(Relation index);
-extern bool sift_derived_reclaim_bloated(Relation index);
-extern bool sift_derived_reclaim_quarantined_bloat(Relation index, BlockNumber blocks);
+extern SiftDerivedPreReclaim sift_derived_reclaim_pre(Relation index, BlockNumber blocks, bool is_preagg);
+extern bool sift_derived_fresh_tail(Relation index, BlockNumber blocks_before, SiftColMetaPageData *meta_out);
 extern void sift_derived_ledger_account_part(SiftDerivedLedger *ledger, const SiftDerivedRecord *r, bool add);
 extern bool sift_derived_cert_changed(const SiftDerivedLedger *next, const SiftDerivedLedger *prev);
 extern bool sift_derived_next_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *record);
