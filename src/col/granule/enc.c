@@ -225,6 +225,20 @@ put_bits(StringInfo s, const int64 *vals, int nn)
 	sift_free(bits);
 }
 
+typedef struct IntFrameArg
+{
+	const int64 *vals;
+	const SiftChunkOpts *opt;
+} IntFrameArg;
+
+static void
+put_int_frame(StringInfo s, int off, int count, void *arg)
+{
+	const IntFrameArg *a = (const IntFrameArg *) arg;
+
+	sift_put_cc_ints(s, a->vals + off, count, a->opt);
+}
+
 void
 sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt)
 {
@@ -296,31 +310,9 @@ sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 		enc = sift_put_cc_ints(&plain, vals, nn, opt);
 		if (plain.len >= 16384)
 		{
-			typedef struct IntFrames
-			{
-				const int64 *vals;
-				const SiftChunkOpts *opt;
-			} IntFrames;
-			IntFrames	arg = {vals, opt};
-			SiftChunkFrameHdr hdr = {(uint32) ((nn + SIFT_FRAME_ROWS - 1) / SIFT_FRAME_ROWS), SIFT_FRAME_ROWS};
-			uint32	   *off = sift_alloc0((hdr.nframes + 1) * sizeof(uint32));
-			StringInfoData frames;
-			uint32		table = MAXALIGN((hdr.nframes + 1) * sizeof(uint32));
+			IntFrameArg arg = {vals, opt};
 
-			sift_sb_init(&frames);
-			for (uint32 f = 0; f < hdr.nframes; f++)
-			{
-				sift_put_cc_ints(&frames, arg.vals + (int) (f * SIFT_FRAME_ROWS),
-								 Min(SIFT_FRAME_ROWS, nn - (int) (f * SIFT_FRAME_ROWS)), arg.opt);
-				sift_sb_pad8(&frames);
-				off[f + 1] = frames.len;
-			}
-			sift_sb_append(s, (char *) &hdr, sizeof(hdr));
-			sift_sb_append(s, (char *) off, (hdr.nframes + 1) * sizeof(uint32));
-			sift_sb_spaces(s, table - (hdr.nframes + 1) * sizeof(uint32));
-			sift_sb_append(s, frames.data, frames.len);
-			sift_free(off);
-			sift_free(frames.data);
+			sift_frames_put(s, nn, put_int_frame, &arg);
 			ref->enc |= SIFT_CENC_INT_FOR | SIFT_ENC_FRAMED;
 		}
 		else

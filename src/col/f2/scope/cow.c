@@ -276,7 +276,7 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 	ScopeChunkTreeHdr tree = {0};
 
 	packed->read(packed->arg, 0, sizeof(tree), &tree);
-	const bool	opt_v2 = tree.version >= SIFT_SCOPE_CTREE_VER_V6;
+	const bool	opt_v2 = tree.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT;
 	const uint64 compat = SIFT_F21_SCOPE_COW_V2 | SIFT_F23_PAIR_JOURNAL | SIFT_F24_REVERSE_DEP_POSTINGS |
 		(f24 ? SIFT_F24_SMP2 : 0) | (opt_v2 ? SIFT_F25_SCOPE_OPT_SPLIT : 0) |
 		((flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 ? SIFT_F21_L1_MEAS_ONLY : 0) |
@@ -372,7 +372,7 @@ sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutpu
 			ScopeChunkTreeHdr tree;
 
 			pw.read(pw.arg, 0, sizeof(tree), &tree);
-			const uint64 header_bytes = (uint64) (tree.version >= SIFT_SCOPE_CTREE_VER_V6 ? SIFT_SCOPE_EXTENT_SLOTS_V6(tree.nchunks) : SIFT_SCOPE_EXTENT_SLOTS(tree.nchunks)) * BLCKSZ;
+			const uint64 header_bytes = (uint64) (tree.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT ? SIFT_SCOPE_EXTENT_SLOTS_OPT_SPLIT(tree.nchunks) : SIFT_SCOPE_EXTENT_SLOTS(tree.nchunks)) * BLCKSZ;
 
 			const uint64 root_min_bytes = prebuilt ? 2 * header_bytes : Min(2 * SIFT_SCOPE_COMPACT_BYTES, 2 * header_bytes);
 
@@ -382,7 +382,7 @@ sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutpu
 						   scope_part_cost(rel, pw.len, packed->file == NULL && scope_fits_inline(pw.len)) + storage->publication_cost, true, started))
 			{
 				enable_measure_only(rel, smeta_flags);
-				if (tree.version >= SIFT_SCOPE_CTREE_VER_V6)
+				if (tree.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT)
 					sift_col_meta_upgrade_minor(rel, sift_f25_write_allowed() ? SIFT_F2_FMT_2_5 : SIFT_F2_FMT_2_4, SIFT_F25_SCOPE_OPT_SPLIT);
 				if (gen == 0)
 					gen = sift_manifest_new_gen(rel, 1);
@@ -480,7 +480,7 @@ read_root(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, ScopeC
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Truncated scope root.");
 	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(hdr), &hdr);
 	if (hdr.magic != SIFT_SCOPE_ROOT_MAGIC || hdr.nextents < SIFT_SCOPE_EXTENT_SLOTS_V4(1) ||
-		hdr.nextents > SIFT_SCOPE_EXTENT_SLOTS_V6(SIFT_SCOPE_CTREE_MAX_CHUNKS) || hdr.first_gen == 0 || hdr.owner_gen == 0)
+		hdr.nextents > SIFT_SCOPE_EXTENT_SLOTS_OPT_SPLIT(SIFT_SCOPE_CTREE_MAX_CHUNKS) || hdr.first_gen == 0 || hdr.owner_gen == 0)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid scope root.");
 	len = hdr.nextents * sizeof(ScopeChunkExtent);
 	if (sizeof(hdr) + len > sec->len)
@@ -672,11 +672,11 @@ write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old,
 	const uint64 aux_at = tree.chunks_off + tree.nchunks * sizeof(*chunks) + 5 * sizeof(uint64) + sizeof(int);
 	const uint64 opt_at = aux_at + 5 * sizeof(uint64);
 	uint64		aux[2][2];
-	const int	nopt = tree.version >= SIFT_SCOPE_CTREE_VER_V6 ? 3 : (tree.version >= SIFT_SCOPE_CTREE_VER ? 2 : 0);
+	const int	nopt = tree.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT ? 3 : (tree.version >= SIFT_SCOPE_CTREE_VER ? 2 : 0);
 	ScopePackedRange opt_rng[3] = {{0}, {0}, {0}};
 	SiftSecInput sec = {.tag = SEC_SCOPE_ROOT,.flags = SIFT_SEC_FLAG_REQUIRED,.fill = fill_root,.fill_arg = &root};
 
-	root.hdr.nextents = tree.version >= SIFT_SCOPE_CTREE_VER_V6 ? SIFT_SCOPE_EXTENT_SLOTS_V6(tree.nchunks) : SIFT_SCOPE_EXTENT_SLOTS(tree.nchunks);
+	root.hdr.nextents = tree.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT ? SIFT_SCOPE_EXTENT_SLOTS_OPT_SPLIT(tree.nchunks) : SIFT_SCOPE_EXTENT_SLOTS(tree.nchunks);
 	sec.len = sizeof(root.hdr) + root.hdr.nextents * sizeof(*root.extents) + tree.hot_hdr_off + tree.hot_hdr_len;
 	packed->read(packed->arg, tree.chunks_off, tree.nchunks * sizeof(*chunks), chunks);
 	for (int i = 0; i < lengthof(aux); i++)
@@ -728,7 +728,7 @@ write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old,
 			store_extent(rel, ord, root.hdr.first_gen, 2 * tree.nchunks + 3 + i, root.extents, packed, old, &opt_rng[i].blob_off, opt_rng[i].blob_len);
 		packed->write_at(packed->arg, opt_at, opt_rng, (uint64) nopt * sizeof(opt_rng[0]));
 	}
-	if (tree.version >= SIFT_SCOPE_CTREE_VER_V6)
+	if (tree.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT)
 		sift_col_meta_upgrade_minor(rel, sift_f25_write_allowed() ? SIFT_F2_FMT_2_5 : SIFT_F2_FMT_2_4, SIFT_F25_SCOPE_OPT_SPLIT);
 	packed->write_at(packed->arg, 0, &tree, sizeof(tree));
 	root.hdr.crc = root_crc(&root.hdr, root.extents);

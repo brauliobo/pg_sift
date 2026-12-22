@@ -181,7 +181,7 @@ SELECT i, 1 + ((i - 1) / 1024), date '2025-01-01' + ((i - 1) % 28), NULL,
 	jsonb_build_object('items', jsonb_build_array(
 		jsonb_build_object('k1', 'a' || (1 + (i % 8)), 'k2', 'b' || (1 + (i % 4)), 'tag', 'p', 'val', 6.0 + (i % 4))
 	))
-FROM generate_series(1, 65536) i;
+FROM generate_series(1, 65536) i; -- 8 granules (65,536 rows) so derived refresh populates multi-page epoch tree slices
 
 CREATE INDEX f25_sfacts_col ON f25_sfacts USING sift_col (id, entity_id, ts, deleted_at, doc)
 	WITH (key_order = 'entity_id, ts',

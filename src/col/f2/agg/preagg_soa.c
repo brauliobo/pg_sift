@@ -507,7 +507,7 @@ soa_eval_int_pred_vec(const int64 *vals, uint16 chunk, const SiftColPred *p, Sif
 		if (p->nvals <= 64)
 		{
 			for (int j = 0; j < p->nvals; j++)
-				if (!p->vals[j].isnull)
+				if (!p->vals[j].isnull && nset < 64)
 					set[nset++] = p->vals[j].v.i;
 			if (nset == 0)
 			{

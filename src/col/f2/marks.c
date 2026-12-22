@@ -82,8 +82,8 @@ sift_f2_store_rel(const SiftF2Store *s)
 
 /* ---- the writer ---- */
 
-static SiftKeyVal
-cell_val(const SiftColIn *c, int row)
+SiftKeyVal
+sift_f2_marks_cell_val(const SiftColIn *c, int row)
 {
 	SiftKeyVal	v = {0};
 
@@ -113,6 +113,12 @@ cell_val(const SiftColIn *c, int row)
 			}
 	}
 	return v;
+}
+
+static SiftKeyVal
+cell_val(const SiftColIn *c, int row)
+{
+	return sift_f2_marks_cell_val(c, row);
 }
 
 /* A NaN has no place in the order of the keys of the rows (its key is below or above the infinities by its sign), and a NULL that carries a tag stands for a value the column could not hold (a number
@@ -228,6 +234,47 @@ sift_f2_key_marks_cap_subgran(SiftF2KeyMarksStream *s, uint64 max_sub_bytes)
 }
 
 void
+sift_f2_marks_add_granule_sub(SiftKeyMarksBuilder *b, const SiftKeySpec *spec, const uint16 *key_cols,
+							  int time_col, const SiftColIn *gcols, int nrows)
+{
+	for (int f0 = 0; f0 < nrows; f0 += SIFT_KEY_SUBGRAN_ROWS)
+	{
+		const int	f1 = Min(f0 + SIFT_KEY_SUBGRAN_ROWS, nrows);
+		SiftKeyVal	sfirst[SIFT_KEY_COLS_MAX],
+					slast[SIFT_KEY_COLS_MAX];
+		int64		tmin = PG_INT64_MAX,
+					tmax = PG_INT64_MIN;
+
+		for (int k = 0; k < spec->ncols; k++)
+		{
+			sfirst[k] = sift_f2_marks_cell_val(&gcols[key_cols[k]], f0);
+			slast[k] = sift_f2_marks_cell_val(&gcols[key_cols[k]], f1 - 1);
+		}
+		if (time_col >= 0 && gcols[time_col].i != NULL)
+		{
+			const SiftColIn *tc = &gcols[time_col];
+
+			for (int r = f0; r < f1; r++)
+			{
+				if (tc->isnull != NULL && tc->isnull[r])
+					continue;
+				if (tc->tag != NULL && tc->tag[r] != 0)
+				{
+					tmin = PG_INT64_MIN;
+					tmax = PG_INT64_MAX;
+					break;
+				}
+				if (tc->i[r] < tmin)
+					tmin = tc->i[r];
+				if (tc->i[r] > tmax)
+					tmax = tc->i[r];
+			}
+		}
+		sift_key_marks_add_sub(b, sfirst, slast, tmin, tmax);
+	}
+}
+
+void
 sift_f2_key_marks_add_granule(SiftF2KeyMarksStream *s, const SiftColIn *gcols, int nrows)
 {
 	SiftKeyVal	first[SIFT_KEY_COLS_MAX],
@@ -257,45 +304,7 @@ sift_f2_key_marks_add_granule(SiftF2KeyMarksStream *s, const SiftColIn *gcols, i
 		return;
 	}
 	if (s->subgran)
-	{
-		const int	tcol = (int) s->sub_time_col - 1;
-
-		for (int f0 = 0; f0 < nrows; f0 += SIFT_KEY_SUBGRAN_ROWS)
-		{
-			const int	f1 = Min(f0 + SIFT_KEY_SUBGRAN_ROWS, nrows);
-			SiftKeyVal	sfirst[SIFT_KEY_COLS_MAX],
-						slast[SIFT_KEY_COLS_MAX];
-			int64		tmin = PG_INT64_MAX,
-						tmax = PG_INT64_MIN;
-
-			for (int k = 0; k < s->spec.ncols; k++)
-			{
-				sfirst[k] = cell_val(&gcols[s->sort_cols[k]], f0);
-				slast[k] = cell_val(&gcols[s->sort_cols[k]], f1 - 1);
-			}
-			if (tcol >= 0 && gcols[tcol].i != NULL)
-			{
-				const SiftColIn *tc = &gcols[tcol];
-
-				for (int r = f0; r < f1; r++)
-				{
-					if (tc->isnull != NULL && tc->isnull[r])
-						continue;
-					if (tc->tag != NULL && tc->tag[r] != 0)
-					{
-						tmin = PG_INT64_MIN;
-						tmax = PG_INT64_MAX;
-						break;
-					}
-					if (tc->i[r] < tmin)
-						tmin = tc->i[r];
-					if (tc->i[r] > tmax)
-						tmax = tc->i[r];
-				}
-			}
-			sift_key_marks_add_sub(s->b, sfirst, slast, tmin, tmax);
-		}
-	}
+		sift_f2_marks_add_granule_sub(s->b, &s->spec, s->sort_cols, (int) s->sub_time_col - 1, gcols, nrows);
 	sift_key_marks_add(s->b, first, last);
 	for (int k = 0; k < s->spec.ncols; k++)
 	{

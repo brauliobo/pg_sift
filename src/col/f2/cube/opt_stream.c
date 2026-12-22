@@ -311,29 +311,13 @@ sift_opt_stream_verify(const SiftScopeSection *sec, uint32 expect_magic)
 {
 	SiftScopeOptStreamFooter ft;
 	uint64		off = 0;
-	uint32		lens[SIFT_OPT_STREAM_RESTART];
 
 	if (sec->len == 0)
 		return true;
 	if (!opt_read_footer(sec, expect_magic, &ft))
 		return false;
-	for (uint32 b = 0; b < ft.nrestarts; b++)
-	{
-		uint64		roff = 0;
-		const uint32 cnt = Min(SIFT_OPT_STREAM_RESTART, ft.nframes - b * SIFT_OPT_STREAM_RESTART);
-
-		sift_scope_bytes_read(sec, ft.restarts_off + (uint64) b * sizeof(uint64), sizeof(roff), &roff);
-		if (roff != off)
-			return false;
-		sift_scope_bytes_read(sec, ft.lengths_off + (uint64) b * SIFT_OPT_STREAM_RESTART * sizeof(uint32),
-							  (uint64) cnt * sizeof(uint32), lens);
-		for (uint32 i = 0; i < cnt; i++)
-		{
-			if (off > ft.restarts_off || lens[i] > ft.restarts_off - off)
-				return false;
-			off += lens[i];
-		}
-	}
+	if (!sift_opt_stream_verify_ranges(sec, &ft, ft.restarts_off, &off))
+		return false;
 	return off <= ft.restarts_off && ft.restarts_off - off < MAXIMUM_ALIGNOF;
 }
 

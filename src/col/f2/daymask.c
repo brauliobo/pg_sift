@@ -2,9 +2,10 @@
  * col/f2/daymask.c - writer, reader, verifier, and O(1) range tester for SEC_TIME_DAYMASK (0x0223).
  */
 #include "core/host.h"
+#include "core/popcount.h"
 
 #include "col/f2/daymask.h"
-#include "core/popcount.h"
+#include "col/granule/part/int.h"
 
 #define DAYMASK_USECS_PER_DAY	INT64CONST(86400000000)
 
@@ -35,13 +36,16 @@ static void
 dm_reserve_payload(SiftDaymaskBuilder *b, uint64 extra)
 {
 	uint64		need = b->plen + extra;
+	uint64		ncap;
 
 	if (need <= b->pcap)
 		return;
-	b->pcap = b->pcap ? b->pcap * 2 : 256;
-	while (b->pcap < need)
-		b->pcap *= 2;
-	b->payload = b->payload ? repalloc(b->payload, (Size) b->pcap) : palloc((Size) b->pcap);
+	ncap = b->pcap ? b->pcap * 2 : 256;
+	while (ncap < need)
+		ncap *= 2;
+	ncap = Min(ncap, (uint64) MaxAllocSize);
+	b->payload = b->payload ? repalloc(b->payload, (Size) ncap) : palloc((Size) ncap);
+	b->pcap = ncap;
 }
 
 SiftDaymaskBuilder *
@@ -66,6 +70,21 @@ sift_daymask_free(SiftDaymaskBuilder *b)
 	pfree(b);
 }
 
+static bool
+dm_append_payload(SiftDaymaskBuilder *b, SiftDaymaskGran *e, uint8 mode, uint8 count, const void *src, uint64 bytes)
+{
+	if (b->plen + bytes > MaxAllocSize)
+		return false;
+	e->mode = mode;
+	e->count = count;
+	e->data = b->plen;
+	dm_reserve_payload(b, bytes);
+	memcpy(b->payload + b->plen, src, (Size) bytes);
+	b->plen += bytes;
+	b->grans[b->ng++] = *e;
+	return true;
+}
+
 void
 sift_daymask_add_granule(SiftDaymaskBuilder *b, const SiftColIn *col, int nrows)
 {
@@ -78,9 +97,11 @@ sift_daymask_add_granule(SiftDaymaskBuilder *b, const SiftColIn *col, int nrows)
 		return;
 	if (b->ng == b->gcap)
 	{
-		b->gcap = b->gcap ? b->gcap * 2 : 64;
-		b->grans = b->grans ? repalloc(b->grans, (Size) b->gcap * sizeof(SiftDaymaskGran)) :
-			palloc((Size) b->gcap * sizeof(SiftDaymaskGran));
+		uint32		ncap = b->gcap ? b->gcap * 2 : 64;
+
+		b->grans = b->grans ? repalloc(b->grans, (Size) ncap * sizeof(SiftDaymaskGran)) :
+			palloc((Size) ncap * sizeof(SiftDaymaskGran));
+		b->gcap = ncap;
 	}
 	if (col == NULL || col->i == NULL || nrows <= 0)
 	{
@@ -165,36 +186,18 @@ sift_daymask_add_granule(SiftDaymaskBuilder *b, const SiftColIn *col, int nrows)
 			uint64		bytes;
 
 			for (uint32 w = 0; w < nwords; w++)
-				for (uint64 m = bits[w]; m != 0; m &= m - 1)
+				for (uint64 m = bits[w]; m != 0 && k < SIFT_DAYMASK_SPARSE_CAP; m &= m - 1)
 					offs[k++] = (uint16) (w * 64 + __builtin_ctzll(m));
 			bytes = (uint64) k * sizeof(uint16);
-			if (b->plen + bytes <= PG_UINT32_MAX)
-			{
-				e.mode = SIFT_DM_SPARSE;
-				e.count = (uint8) k;
-				e.data = b->plen;
-				dm_reserve_payload(b, bytes);
-				memcpy(b->payload + b->plen, offs, (Size) bytes);
-				b->plen += bytes;
-				b->grans[b->ng++] = e;
+			if (dm_append_payload(b, &e, SIFT_DM_SPARSE, (uint8) k, offs, bytes))
 				return;
-			}
 		}
 		else
 		{
 			uint64		bytes = (uint64) nwords * sizeof(uint64);
 
-			if (b->plen + bytes <= PG_UINT32_MAX)
-			{
-				e.mode = SIFT_DM_BITSET;
-				e.count = (uint8) nwords;
-				e.data = b->plen;
-				dm_reserve_payload(b, bytes);
-				memcpy(b->payload + b->plen, bits, (Size) bytes);
-				b->plen += bytes;
-				b->grans[b->ng++] = e;
+			if (dm_append_payload(b, &e, SIFT_DM_BITSET, (uint8) nwords, bits, bytes))
 				return;
-			}
 		}
 	}
 	e.mode = SIFT_DM_FULL;
@@ -237,6 +240,20 @@ sift_daymask_finish(SiftDaymaskBuilder *b, uint64 *len)
 	return out;
 }
 
+void
+sift_daymask_add_section(SiftDaymaskBuilder **bp, SiftSecInput *secs, int *nsec)
+{
+	uint64		dm_len = 0;
+	void	   *dm_sec;
+
+	if (*bp == NULL)
+		return;
+	dm_sec = sift_daymask_finish(*bp, &dm_len);
+	*bp = NULL;
+	if (dm_sec != NULL && dm_len > 0)
+		sift_part_add_section(secs, nsec, SEC_TIME_DAYMASK, 0, dm_sec, dm_len, false);
+}
+
 const char *
 sift_daymask_open(const void *blob, uint64 len, uint32 ngranules, SiftDaymask *dm)
 {
@@ -246,15 +263,11 @@ sift_daymask_open(const void *blob, uint64 len, uint32 ngranules, SiftDaymask *d
 	if (blob == NULL || len < sizeof(hdr))
 		return "the time daymask section is shorter than its header";
 	memcpy(&hdr, blob, sizeof(hdr));
-	if (hdr.magic != SIFT_DAYMASK_MAGIC || hdr.version != SIFT_DAYMASK_VERSION)
-		return "the time daymask section has an unknown magic or version";
-	if ((hdr.flags & ~SIFT_DAYMASK_FLAG_USEC) != 0)
-		return "the time daymask section has unknown flags";
-	if (hdr.ngranules != ngranules)
-		return "the time daymask section granule count does not match the part";
+	if (hdr.magic != SIFT_DAYMASK_MAGIC || hdr.version != SIFT_DAYMASK_VERSION || (hdr.flags & ~SIFT_DAYMASK_FLAG_USEC) != 0)
+		return "the time daymask section has an unknown magic, version, or flags";
 	gbytes = (uint64) hdr.ngranules * sizeof(SiftDaymaskGran);
-	if (len != sizeof(hdr) + gbytes + hdr.payload_len)
-		return "the time daymask section length does not match its header";
+	if (hdr.ngranules != ngranules || len != sizeof(hdr) + gbytes + hdr.payload_len)
+		return "the time daymask section header does not match its length or granules";
 	*dm = (SiftDaymask) {
 		.grans = (const SiftDaymaskGran *) ((const uint8 *) blob + sizeof(hdr)),
 		.payload = (const uint8 *) blob + sizeof(hdr) + gbytes,

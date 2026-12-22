@@ -525,7 +525,7 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	SiftSecInput sec = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
 
 	if (r == NULL || r->hdr.magic != SIFT_SCOPE_CTREE_MAGIC ||
-		(r->hdr.version != SIFT_SCOPE_CTREE_VER_V6 && r->hdr.version != SIFT_SCOPE_CTREE_VER && r->hdr.version != SIFT_SCOPE_CTREE_VER_V4) ||
+		(r->hdr.version != SIFT_SCOPE_CTREE_VER_OPT_SPLIT && r->hdr.version != SIFT_SCOPE_CTREE_VER && r->hdr.version != SIFT_SCOPE_CTREE_VER_V4) ||
 		r->hdr.nchunks == 0 || r->hdr.nchunks > SIFT_SCOPE_CTREE_MAX_CHUNKS || r->hdr.hot_hdr_raw_len == 0)
 		return false;
 	head_part = r->dict_start - r->hot_hdr_start;
@@ -599,7 +599,7 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	chunks_off = sizeof(cth) + (uint64) nspans * sizeof(ScopePlaneSpan);
 	meta_end = chunks_off + (uint64) cth.nchunks * sizeof(ScopeKeyRangeChunk) +
 		4 * sizeof(uint64) + sizeof(int) + 6 * sizeof(uint64) +
-		(cth.version >= SIFT_SCOPE_CTREE_VER_V6 ? 3 * sizeof(ScopePackedRange) :
+		(cth.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT ? 3 * sizeof(ScopePackedRange) :
 		 cth.version >= SIFT_SCOPE_CTREE_VER ? 2 * sizeof(ScopePackedRange) : 0);
 	if (meta_end >= MaxAllocSize)
 	{
@@ -662,7 +662,7 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	{
 		appendBinaryStringInfo(&prefix, (const char *) &dset_rng, (int) sizeof(dset_rng));
 		appendBinaryStringInfo(&prefix, (const char *) &lazy_rng, (int) sizeof(lazy_rng));
-		if (cth.version >= SIFT_SCOPE_CTREE_VER_V6)
+		if (cth.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT)
 			appendBinaryStringInfo(&prefix, (const char *) &opt_dir_rng, (int) sizeof(opt_dir_rng));
 	}
 	SIFT_INVARIANT((uint64) prefix.len == meta_end, "scope fast_flip: prefix size mismatch");

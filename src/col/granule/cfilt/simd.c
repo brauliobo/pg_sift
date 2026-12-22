@@ -52,54 +52,71 @@ vblock_lane(const uint8 *a, uint32 l, uint32 sh, bool cross, uint32 mask)
 	return ((x >> sh) | (y << (32 - sh))) & mask;
 }
 
-static void
-vblock_set_scalar(const uint8 *src, uint32 W, uint32 rows, const uint32 *vals, uint32 nset, uint64 *out)
+static inline void
+vblock_decode_row(const uint8 *src, uint32 W, uint32 r, uint32 mask, uint32 lanes[32])
 {
-	uint32		mask = W >= 32 ? ~0u : (1u << W) - 1;
+	uint32		bp = r * W,
+				sh = bp & 31;
+	const uint8 *a = src + (size_t) (bp >> 5) * 128;
+
+	for (uint32 l = 0; l < 32; l++)
+		lanes[l] = vblock_lane(a, l, sh, sh + W > 32, mask);
+}
+
+static inline bool
+vblock_in_set(uint32 v, const uint32 *vals, uint32 nset)
+{
+	for (uint32 k = 0; k < nset; k++)
+		if (v == vals[k])
+			return true;
+	return false;
+}
+
+static uint32
+vblock_match_row(const uint32 lanes[32], const uint32 *vals, uint32 nset, const uint64 *bm, uint64 lim)
+{
+	uint32		rmask = 0;
+
+	if (vals != NULL)
+	{
+		for (uint32 l = 0; l < 32; l++)
+			if (vblock_in_set(lanes[l], vals, nset))
+				rmask |= 1u << l;
+	}
+	else
+	{
+		for (uint32 l = 0; l < 32; l++)
+			if (lanes[l] <= lim && ((bm[lanes[l] >> 6] >> (lanes[l] & 63)) & 1))
+				rmask |= 1u << l;
+	}
+	return rmask;
+}
+
+static void
+vblock_scan_scalar(const uint8 *src, uint32 W, uint32 rows, const uint32 *vals, uint32 nset,
+				   const uint64 *bm, uint64 lim, uint64 *out)
+{
+	const uint32 mask = W >= 32 ? ~0u : (1u << W) - 1;
 
 	for (uint32 r = 0; r < rows; r++)
 	{
-		uint32		bp = r * W,
-					sh = bp & 31,
-					rmask = 0;
-		const uint8 *a = src + (size_t) (bp >> 5) * 128;
+		uint32		lanes[32];
 
-		for (uint32 l = 0; l < 32; l++)
-		{
-			uint32		v = vblock_lane(a, l, sh, sh + W > 32, mask);
-
-			for (uint32 k = 0; k < nset; k++)
-				if (v == vals[k])
-				{
-					rmask |= 1u << l;
-					break;
-				}
-		}
-		sift_cf_vblock_row_store(out, r, rmask);
+		vblock_decode_row(src, W, r, mask, lanes);
+		sift_cf_vblock_row_store(out, r, vblock_match_row(lanes, vals, nset, bm, lim));
 	}
+}
+
+static void
+vblock_set_scalar(const uint8 *src, uint32 W, uint32 rows, const uint32 *vals, uint32 nset, uint64 *out)
+{
+	vblock_scan_scalar(src, W, rows, vals, nset, NULL, 0, out);
 }
 
 static void
 vblock_bitmap_scalar(const uint8 *src, uint32 W, uint32 rows, const uint64 *bm, uint64 lim, uint64 *out)
 {
-	uint32		mask = W >= 32 ? ~0u : (1u << W) - 1;
-
-	for (uint32 r = 0; r < rows; r++)
-	{
-		uint32		bp = r * W,
-					sh = bp & 31,
-					rmask = 0;
-		const uint8 *a = src + (size_t) (bp >> 5) * 128;
-
-		for (uint32 l = 0; l < 32; l++)
-		{
-			uint32		v = vblock_lane(a, l, sh, sh + W > 32, mask);
-
-			if (v <= lim && ((bm[v >> 6] >> (v & 63)) & 1))
-				rmask |= 1u << l;
-		}
-		sift_cf_vblock_row_store(out, r, rmask);
-	}
+	vblock_scan_scalar(src, W, rows, NULL, 0, bm, lim, out);
 }
 
 static const SiftCfSimdOps cf_simd_scalar = {

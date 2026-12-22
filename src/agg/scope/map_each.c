@@ -36,9 +36,10 @@ is_int_oid(Oid t)
 	return t == INT2OID || t == INT4OID || t == INT8OID;
 }
 
-static bool
-map_rel_fn_path(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
-				bool allow_join, int *col_out, bool *is_text_out, List **path_out)
+bool
+sift_agg_scope_fn_rel_path(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
+						   bool allow_join, bool want_recordset, int *col_out, bool *is_text_out,
+						   List **path_out, const RangeTblFunction **rtf_out)
 {
 	const RangeTblEntry *rte;
 	const RangeTblFunction *rtf;
@@ -55,10 +56,14 @@ map_rel_fn_path(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
 		rte->securityQuals != NIL || list_length(rte->functions) != 1)
 		return false;
 	rtf = linitial_node(RangeTblFunction, rte->functions);
-	if (rtf->funcexpr == NULL || !IsA(rtf->funcexpr, FuncExpr) || rtf->funccoltypes != NIL)
+	if (rtf->funcexpr == NULL || !IsA(rtf->funcexpr, FuncExpr))
+		return false;
+	if (want_recordset ? (rtf->funccolnames == NIL || rtf->funccoltypes == NIL) : (rtf->funccoltypes != NIL))
 		return false;
 	fe = (const FuncExpr *) rtf->funcexpr;
-	if ((fe->funcid != F_JSONB_EACH && fe->funcid != F_JSONB_EACH_TEXT) || list_length(fe->args) != 1)
+	if (list_length(fe->args) != 1)
+		return false;
+	if (want_recordset ? (fe->funcid != F_JSONB_TO_RECORDSET) : (fe->funcid != F_JSONB_EACH && fe->funcid != F_JSONB_EACH_TEXT))
 		return false;
 	var = sift_agg_scope_map_arg_chain(linitial(fe->args), path_out != NULL ? &path : NULL);
 	if (var == NULL || !bms_is_member(var->varno, rel->lateral_relids))
@@ -71,7 +76,16 @@ map_rel_fn_path(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
 		*is_text_out = (fe->funcid == F_JSONB_EACH_TEXT);
 	if (path_out != NULL)
 		*path_out = path;
+	if (rtf_out != NULL)
+		*rtf_out = rtf;
 	return true;
+}
+
+static bool
+map_rel_fn_path(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
+				bool allow_join, int *col_out, bool *is_text_out, List **path_out)
+{
+	return sift_agg_scope_fn_rel_path(root, rel, p, allow_join, false, col_out, is_text_out, path_out, NULL);
 }
 
 bool
@@ -97,8 +111,8 @@ sift_agg_scope_mentions_rel(Node *n, Index relid)
 	return relids_mention_walker(n, &relid);
 }
 
-static bool
-map_rel_isolated(PlannerInfo *root, const RelOptInfo *map_rel, Relids all_rels)
+bool
+sift_agg_scope_fn_rel_isolated(PlannerInfo *root, const RelOptInfo *map_rel, Relids all_rels)
 {
 	const Index mid = map_rel->relid;
 	int			r = -1;
@@ -169,7 +183,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 			period_rel = rel;
 		}
 	}
-	if (map_rel == NULL || !map_rel_isolated(root, map_rel, rels))
+	if (map_rel == NULL || !sift_agg_scope_fn_rel_isolated(root, map_rel, rels))
 		return false;
 	no_mp = bms_del_member(bms_copy(rels), map_rel->relid);
 	if (period_rel != NULL)
@@ -401,8 +415,8 @@ map_col_schema(const ScopePlan *p, SiftStoreSchema *sch)
 	return p->ops->schema(p->spec.relid, true, sch) ? sch->leaves : NULL;
 }
 
-static char *
-map_expected_path(const SiftColSchema *cs, int att, const List *path)
+char *
+sift_agg_scope_expected_path(const SiftColSchema *cs, int att, const List *path, const char *suffix)
 {
 	const char *col_name = NULL;
 	StringInfoData b;
@@ -419,8 +433,14 @@ map_expected_path(const SiftColSchema *cs, int att, const List *path)
 	appendStringInfoString(&b, col_name);
 	foreach_node(String, k, path)
 		appendStringInfo(&b, ".%s", strVal(k));
-	appendStringInfoString(&b, ".*");
+	appendStringInfoString(&b, suffix);
 	return b.data;
+}
+
+static char *
+map_expected_path(const SiftColSchema *cs, int att, const List *path)
+{
+	return sift_agg_scope_expected_path(cs, att, path, ".*");
 }
 
 bool

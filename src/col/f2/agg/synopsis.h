@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/col_synopsis.h - Format 2.5 optional Block 0 planner cardinality
+ * col/f2/agg/synopsis.h - Format 2.5 optional Block 0 planner cardinality
  * synopsis for sift_col / sift_table (SIFT_F25_COL_SYNOPSIS, bit 60).
  *
  * Strictly cost-only: never used for candidate exclusion, correctness proofs,

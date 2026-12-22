@@ -134,9 +134,8 @@ src/col/f1/dict/order.c	8
 src/col/f1/dict/parse.c	16
 src/col/f1/gquant.c	20
 src/col/f1/kern/anc.h	18
-src/col/f1/kern/avx2.c	42
+src/col/f1/kern/avx2.c	33
 src/col/f1/kern/avx512.c	16
-src/col/f1/kern/kern.c	9
 src/col/f1/kern/neon.c	17
 src/col/f1/maint/fold.c	9
 src/col/f1/maint/funcs.c	18
@@ -190,7 +189,7 @@ src/col/f2/build/p1_codecs.c	8
 src/col/f2/build/p1_summary.c	8
 src/col/f2/build/stage_cursor.c	76
 src/col/f2/build/stage_slice.c	32
-src/col/f2/build/stream_aux.c	16
+src/col/f2/build/stream_aux.c	8
 src/col/f2/build/stream_write.c	19
 src/col/f2/col_delta/srv.c	10
 src/col/f2/compact/epoch.c	20
@@ -242,7 +241,6 @@ src/col/f2/l0/href.c	8
 src/col/f2/l0/slab.c	55
 src/col/f2/l0/stage_test.c	9
 src/col/f2/lookup/cache.c	10
-src/col/f2/marks.c	8
 src/col/f2/part/dyn_part.c	12
 src/col/f2/part/pin_scan.c	11
 src/col/f2/part/read.c	11

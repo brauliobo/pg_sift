@@ -94,7 +94,7 @@ typedef struct BoundScan
 	uint32		ndirty;
 	BoundCand  *cand;
 	uint32		ncand;
-	uint32		cap;
+	uint32		max_cand;
 	uint8	   *blk_tf;
 	uint32		tfcap;
 	uint16		zero[SIFT_OFFMASK_WORDS * 64];
@@ -109,6 +109,54 @@ cand_score_cmp(const void *a, const void *b)
 	if (ca->score != cb->score)
 		return ca->score > cb->score ? -1 : 1;
 	return bound_entry_cmp(&ca->ent, &cb->ent);
+}
+
+static void
+cand_push(BoundScan *bs, const BoundCand *c)
+{
+	if (bs->max_cand == 0)
+		return;
+	if (bs->ncand < bs->max_cand)
+	{
+		uint32		pos;
+
+		if (bs->cand == NULL)
+			bs->cand = MemoryContextAlloc(bs->cx, (Size) bs->max_cand * sizeof(BoundCand));
+		pos = bs->ncand++;
+		while (pos > 0)
+		{
+			uint32		parent = (pos - 1) >> 1;
+
+			if (cand_score_cmp(c, &bs->cand[parent]) <= 0)
+				break;
+			bs->cand[pos] = bs->cand[parent];
+			pos = parent;
+		}
+		bs->cand[pos] = *c;
+		return;
+	}
+	if (cand_score_cmp(&bs->cand[0], c) <= 0)
+		return;
+	{
+		uint32		pos = 0;
+
+		while (pos * 2 + 1 < bs->ncand)
+		{
+			uint32		left = pos * 2 + 1;
+			uint32		worst = pos;
+
+			if (cand_score_cmp(&bs->cand[left], c) > 0)
+				worst = left;
+			if (left + 1 < bs->ncand &&
+				cand_score_cmp(&bs->cand[left + 1], worst == pos ? c : &bs->cand[worst]) > 0)
+				worst = left + 1;
+			if (worst == pos)
+				break;
+			bs->cand[pos] = bs->cand[worst];
+			pos = worst;
+		}
+		bs->cand[pos] = *c;
+	}
 }
 
 static inline uint64
@@ -218,38 +266,9 @@ tighten_block(BoundScan *bs, SiftPostingCursor *pc, const sift_grp *g, const Sif
 	{
 		const uint16 *drow = dl[pg] ? dl[pg] : bs->zero;
 
-		for (int w = 0; w < SIFT_OFFMASK_WORDS; w++)
-		{
-			uint64		all = tm[pg][w];
-			uint64		live = tmc[pg][w];
-
-			if (all == 0)
-				continue;
-			if (live == 0)
-			{
-				rank += sift_pc64(all);
-				continue;
-			}
-			while (all)
-			{
-				int			bit = pg_rightmost_one_pos64(all);
-				uint64		m = UINT64CONST(1) << bit;
-
-				if (live & m)
-				{
-					uint8		q = sift_kern_bound_u8(bm, tf ? tf[rank] : 1, drow[w * 64 + bit]);
-
-					if (q > max_q)
-					{
-						max_q = q;
-						if (max_q >= cur_bound)
-							return cur_bound;
-					}
-				}
-				rank++;
-				all &= all - 1;
-			}
-		}
+		max_q = sift_bm25_row_max_bound(bm, tm[pg], tmc[pg], tf, drow, max_q, cur_bound, &rank);
+		if (max_q >= cur_bound)
+			return cur_bound;
 	}
 	return max_q;
 }
@@ -356,16 +375,13 @@ bound_term_cb(void *arg, const char *term, int len, const SiftTermInfo *info)
 			}
 			if (changed)
 			{
-				if (bs->ncand == bs->cap)
-				{
-					bs->cap = Max(64, bs->cap * 2);
-					SIFT_REGROW_HUGE_IN(bs->cx, bs->cand, (Size) bs->cap * sizeof(BoundCand));
-				}
-				bs->cand[bs->ncand++] = (BoundCand) {
+				BoundCand	c = {
 					.ent = {.post_off = info->post_off,.sb = pg,.pad = 0},
 					.score = (uint64) info->df * drop
 				};
-				memcpy(bs->cand[bs->ncand - 1].ent.blk, eff, SIFT_BLKS_PER_SB);
+
+				memcpy(c.ent.blk, eff, SIFT_BLKS_PER_SB);
+				cand_push(bs, &c);
 			}
 			i++;
 		}
@@ -445,6 +461,7 @@ sift_seg_refresh_bounds(SiftSegment *seg, const SiftScoreRef *ref)
 	bs.ref = ref ? *ref : (SiftScoreRef) {1.2f, 0.75f, 0};
 	bs.nfields = sift_seg_nfields(seg);
 	bs.cx = cx;
+	bs.max_cand = Min(bh.cap, (uint32) SIFT_LIVE2_BOUNDS_MAX);
 	bs.termcx = sift_mem_allocset_create(cx, "sift live bounds term");
 	dm = docmap(seg);
 	live2(seg)->rok = false;
@@ -477,9 +494,7 @@ sift_seg_refresh_bounds(SiftSegment *seg, const SiftScoreRef *ref)
 	}
 	if (bs.ndirty > 0)
 		sift_dict_scan(seg->dict, NULL, 0, NULL, 0, bound_term_cb, &bs);
-	nout = Min(bs.ncand, bh.cap);
-	if (bs.ncand > bh.cap)
-		qsort(bs.cand, bs.ncand, sizeof(BoundCand), cand_score_cmp);
+	nout = bs.ncand;
 	if (nout > 0)
 	{
 		entries = MemoryContextAlloc(cx, (Size) nout * sizeof(SiftLive2BoundEntry));

@@ -233,5 +233,19 @@ extern void sift_col_meta_maybe_upgrade_24(Relation rel);
  * ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE and the hint to REINDEX it, a damaged page is SIFT_CORRUPT.
  */
 extern const SiftColMetaPageData *sift_col_open_meta(Relation rel, SiftColMetaPageData *out);
+extern void sift_col_meta_tail_apply(Page page, uint64 set_flag, uint64 clear_mask,
+									 void *wire, Size syn_bytes, Size crc_off, Size crc_from);
+extern bool sift_col_meta_tail_check_hdr(const SiftColMetaPageData *meta, uint64 flag,
+										 const void *tail, Size tail_len, Size hdr_len, void *hdr_out);
+static inline bool
+sift_col_meta_derived_links_match(const SiftColMetaPageData *meta, uint64 link_gen, BlockNumber link_blk, uint32 nlinks)
+{
+	return link_gen == meta->derived_link_gen && link_blk == meta->derived_link_blk && nlinks == meta->nderived_links;
+}
+static inline bool
+sift_col_meta_tail_crc_ok(const void *tail, Size tail_len, Size crc_from, uint32 expect_crc)
+{
+	return tail_len >= crc_from && sift_crc32c((const char *) tail + crc_from, tail_len - crc_from) == expect_crc;
+}
 
 #endif							/* SIFT_COL_META_H */

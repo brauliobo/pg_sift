@@ -336,7 +336,8 @@ sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftM
 
 typedef struct ScopeReadinessKey
 {
-	Oid			relid;
+	Oid			base_oid;
+	Oid			summary_oid;
 	Snapshot	snap;
 } ScopeReadinessKey;
 
@@ -357,6 +358,38 @@ readiness_memo_table(MemoryContext cx, uint64 plan)
 
 	return sift_col_plan_memo_htab(&entries, &epoch, cx, plan, "sift planning scope readiness",
 								   sizeof(ScopeReadinessKey), sizeof(ScopeReadinessMemo));
+}
+
+static bool
+readiness_memo_get(HTAB *ht, const ScopeReadinessKey *key, Snapshot snap,
+				   uint64 *inval_out, CommandId *cid_out, SiftScopeReadiness *status_out)
+{
+	ScopeReadinessMemo *entry;
+
+	*inval_out = SharedInvalidMessageCounter;
+	*cid_out = GetCurrentCommandId(false);
+	entry = hash_search(ht, key, HASH_FIND, NULL);
+	if (entry != NULL && entry->inval == *inval_out && entry->cid == *cid_out && entry->snap_cid == snap->curcid)
+	{
+		*status_out = entry->status;
+		return true;
+	}
+	return false;
+}
+
+static void
+readiness_memo_put(HTAB *ht, const ScopeReadinessKey *key, Snapshot snap,
+				   uint64 inval, CommandId cid, SiftScopeReadiness status)
+{
+	ScopeReadinessMemo *entry = hash_search(ht, key, HASH_ENTER, NULL);
+
+	*entry = (ScopeReadinessMemo) {
+		.key = *key,
+		.inval = inval,
+		.cid = cid,
+		.snap_cid = snap->curcid,
+		.status = status
+	};
 }
 
 static SiftScopeReadiness
@@ -381,69 +414,41 @@ readiness_uncached(Relation rel, Snapshot snap)
 	return nstaged != 0 ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
 }
 
-SiftScopeReadiness
-sift_f2s_readiness_memo(Relation rel, Snapshot snap)
+static SiftScopeReadiness derived_readiness_uncached(Relation base, Relation summary);
+
+static SiftScopeReadiness
+readiness_memo_eval(Relation base, Relation summary, Snapshot snap)
 {
 	uint64		plan;
-	MemoryContext cx;
+	MemoryContext cx = sift_col_plan_memo(&plan);
 	HTAB	   *ht;
-	ScopeReadinessKey key = {0};
-	ScopeReadinessMemo *entry;
+	ScopeReadinessKey key = {
+		.base_oid = RelationGetRelid(base),
+		.summary_oid = summary != NULL ? RelationGetRelid(summary) : InvalidOid,
+		.snap = snap
+	};
 	uint64		inval;
 	CommandId	cid;
 	SiftScopeReadiness status;
 
+	if (cx == NULL)
+		return summary != NULL ? derived_readiness_uncached(base, summary) : readiness_uncached(base, snap);
+	ht = readiness_memo_table(cx, plan);
+	if (readiness_memo_get(ht, &key, snap, &inval, &cid, &status))
+		return status;
+	status = summary != NULL ? derived_readiness_uncached(base, summary) : readiness_uncached(base, snap);
+	readiness_memo_put(ht, &key, snap, inval, cid, status);
+	return status;
+}
+
+SiftScopeReadiness
+sift_f2s_readiness_memo(Relation rel, Snapshot snap)
+{
 	if (IsolationIsSerializable())
 		return SIFT_SCOPE_SERIALIZABLE;
 	if (snap == NULL || snap->snapshot_type != SNAPSHOT_MVCC)
 		return SIFT_SCOPE_SNAPSHOT;
-	cx = sift_col_plan_memo(&plan);
-	if (cx == NULL)
-		return readiness_uncached(rel, snap);
-	ht = readiness_memo_table(cx, plan);
-	key.relid = RelationGetRelid(rel);
-	key.snap = snap;
-	inval = SharedInvalidMessageCounter;
-	cid = GetCurrentCommandId(false);
-	entry = hash_search(ht, &key, HASH_FIND, NULL);
-	if (entry != NULL && entry->inval == inval && entry->cid == cid && entry->snap_cid == snap->curcid)
-		return entry->status;
-	status = readiness_uncached(rel, snap);
-	entry = hash_search(ht, &key, HASH_ENTER, NULL);
-	*entry = (ScopeReadinessMemo) {
-		.key = key,
-		.inval = inval,
-		.cid = cid,
-		.snap_cid = snap->curcid,
-		.status = status
-	};
-	return status;
-}
-
-typedef struct DerivedReadinessKey
-{
-	Oid			base_oid;
-	Oid			summary_oid;
-	Snapshot	snap;
-} DerivedReadinessKey;
-
-typedef struct DerivedReadinessMemo
-{
-	DerivedReadinessKey key;
-	uint64		inval;
-	CommandId	cid;
-	CommandId	snap_cid;
-	SiftScopeReadiness status;
-} DerivedReadinessMemo;
-
-static HTAB *
-derived_readiness_memo_table(MemoryContext cx, uint64 plan)
-{
-	static HTAB *entries;
-	static uint64 epoch;
-
-	return sift_col_plan_memo_htab(&entries, &epoch, cx, plan, "sift planning derived scope readiness",
-								   sizeof(DerivedReadinessKey), sizeof(DerivedReadinessMemo));
+	return readiness_memo_eval(rel, NULL, snap);
 }
 
 static bool
@@ -525,36 +530,8 @@ SiftScopeReadiness
 sift_f2s_derived_readiness(Relation base, Relation summary, Snapshot snap)
 {
 	SiftScopeReadiness status = sift_f2s_readiness(base, snap);
-	uint64		plan;
-	MemoryContext cx;
-	HTAB	   *ht;
-	DerivedReadinessKey key = {0};
-	DerivedReadinessMemo *entry;
-	uint64		inval;
-	CommandId	cid;
 
 	if (status != SIFT_SCOPE_READY)
 		return status;
-	cx = sift_col_plan_memo(&plan);
-	if (cx == NULL)
-		return derived_readiness_uncached(base, summary);
-	ht = derived_readiness_memo_table(cx, plan);
-	key.base_oid = RelationGetRelid(base);
-	key.summary_oid = RelationGetRelid(summary);
-	key.snap = snap;
-	inval = SharedInvalidMessageCounter;
-	cid = GetCurrentCommandId(false);
-	entry = hash_search(ht, &key, HASH_FIND, NULL);
-	if (entry != NULL && entry->inval == inval && entry->cid == cid && entry->snap_cid == snap->curcid)
-		return entry->status;
-	status = derived_readiness_uncached(base, summary);
-	entry = hash_search(ht, &key, HASH_ENTER, NULL);
-	*entry = (DerivedReadinessMemo) {
-		.key = key,
-		.inval = inval,
-		.cid = cid,
-		.snap_cid = snap->curcid,
-		.status = status
-	};
-	return status;
+	return readiness_memo_eval(base, summary, snap);
 }

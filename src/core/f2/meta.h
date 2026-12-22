@@ -175,11 +175,11 @@ extern bool sift_test_legacy_part_tail;
  */
 #define SIFT_F25_CAP_BASE_BIT		55
 #define SIFT_F25_PAG2_SEEK			(UINT64CONST(1) << 55)	/* PAG2 v9 sparse-entity seek directory, 64-cell micro-blocks, and 64-bit lead-key Bloom */
-#define SIFT_F25_SCOPE_OPT_SPLIT	(UINT64CONST(1) << 56)	/* SCT2 v6 + OptStream v2 separated directory (SEC_SCOPE_OPT_DIR) and <= 64 KiB opt sub-chunks */
+#define SIFT_F25_SCOPE_OPT_SPLIT	(UINT64CONST(1) << 56)	/* SCT2 opt-split + OptStream v2 separated directory (SEC_SCOPE_OPT_DIR) and <= 64 KiB opt sub-chunks */
 #define SIFT_F25_SUBGRAN_MARKS		(UINT64CONST(1) << 57)	/* SEC_KEY_MARKS v2 sub-granule marks + framed sift_col chunks + SEC_TIME_DAYMASK */
 #define SIFT_F25_COL_LINEAGE_DIGEST	(UINT64CONST(1) << 58)	/* SEC_TRANSFORM_EVENT v2 per-granule attnum_bloom + per-column content digests */
 #define SIFT_F25_DERIVED_EPOCH_TREE	(UINT64CONST(1) << 59)	/* DerivedRootV4 CoW B-tree EpochTree + 48 B normalized physical-part slice records */
-#define SIFT_F25_COL_SYNOPSIS		(UINT64CONST(1) << 60)	/* optional Block 0 planner cardinality synopsis for sift_col / sift_table (col/f2/agg/col_synopsis.h) */
+#define SIFT_F25_COL_SYNOPSIS		(UINT64CONST(1) << 60)	/* optional Block 0 planner cardinality synopsis for sift_col / sift_table (col/f2/agg/synopsis.h) */
 #define SIFT_F25_SCOPE_SYNOPSIS		(UINT64CONST(1) << 61)	/* optional Block 0 planner summary synopsis for sift_scope (col/f2/scope/plan_synopsis.h) */
 #define SIFT_META_TAIL_SYNOPSIS_MASK (SIFT_F24_PLANNER_COST_SYNOPSIS | SIFT_F25_COL_SYNOPSIS | SIFT_F25_SCOPE_SYNOPSIS)
 #define SIFT_COMPAT_EXT_WORD		(UINT64CONST(1) << 63)	/* RESERVED: extended capability word */

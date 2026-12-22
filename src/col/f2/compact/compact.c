@@ -12,7 +12,7 @@
 #include "col/f2/compact/corr_row.h"
 #include "col/f2/compact/dead.h"
 #include "col/f2/compact/hybrid.h"
-#include "col/f2/agg/col_synopsis.h"
+#include "col/f2/agg/synopsis.h"
 #include "col/f2/compact/lineage.h"
 #include "col/f2/compact/merge.h"
 #include "col/f2/compact/par.h"

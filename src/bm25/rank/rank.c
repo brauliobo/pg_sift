@@ -102,6 +102,16 @@ kids_skip(RankSeg *rs, float4 theta, int n, const int *ord, const double *rest,
 }
 
 /* the union of the groups the kids of an OR root have in block b, on the pages of live */
+static inline void
+or_offmask_words(uint64 *dst, const uint8 *row, int w)
+{
+	uint64		tmp[SIFT_OFFMASK_WORDS] = {0};
+
+	memcpy(tmp, row, w);
+	for (int j = 0; j < (w + 7) / 8; j++)
+		dst[j] |= tmp[j];
+}
+
 static void
 kids_mask(const RankSeg *rs, int b, uint32 live, RankWork *wk)
 {
@@ -120,26 +130,10 @@ kids_mask(const RankSeg *rs, int b, uint32 live, RankWork *wk)
 		for (; pm; pm &= pm - 1, idx++)
 		{
 			int			pg = pg_rightmost_one_pos32(pm);
-			const uint8 *row = g->off + (size_t) idx * g->w;
 
 			if (!(live >> pg & 1))
 				continue;
-			if (g->w < 8)
-			{
-				uint64		v = 0;
-
-				memcpy(&v, row, g->w);
-				wk->res[pg][0] |= v;
-			}
-			else if (((uintptr_t) row & 7) == 0)
-				sift_colk->bits_or(wk->res[pg], (const uint64 *) row, g->w / 8);
-			else
-			{
-				uint64		tmp[SIFT_OFFMASK_WORDS];
-
-				memcpy(tmp, row, g->w);
-				sift_colk->bits_or(wk->res[pg], tmp, g->w / 8);
-			}
+			or_offmask_words(wk->res[pg], g->off + (size_t) idx * g->w, g->w);
 		}
 	}
 }

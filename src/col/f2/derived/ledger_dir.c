@@ -34,18 +34,11 @@ shape_of(int n, int leaves, int *end, bool keyed, bool certified, bool v3, bool 
 {
 	const int	fan = v4 ? (int) V4_BRANCH_CAP : v3 ? (int) V3_BRANCH_CAP :
 		certified ? (int) CERT_BRANCH_CAP : keyed ? (int) KEYED_BRANCH_CAP : (int) BRANCH_CAP;
-	DirShape shape = {.nrecords = n,.keyed = keyed || v3 || v4,.v3 = v3 || v4,.v4 = v4,.fan = fan,.levels = 1,.count = {leaves},.end = end};
+	DirShape	shape = {.nrecords = n,.keyed = keyed || v3 || v4,.v3 = v3 || v4,.v4 = v4,.fan = fan,.end = end};
 
-	for (int k = 0;; k++)
-	{
-		shape.offset[k] = shape.npages;
-		shape.npages += shape.count[k];
-		if (shape.count[k] == 1)
-			return shape;
-		SIFT_INVARIANT(k + 1 < GRANULE_DIR_LEVELS, "granule directory levels fit the record limit");
-		shape.count[k + 1] = (shape.count[k] + shape.fan - 1) / shape.fan;
-		shape.levels++;
-	}
+	sift_derived_tree_shape_levels(fan, GRANULE_DIR_LEVELS, leaves,
+								   shape.count, shape.offset, &shape.levels, &shape.npages);
+	return shape;
 }
 
 static int

@@ -62,35 +62,7 @@ dyn_put_jsonb_val(SiftDynBuilder *b, const char *ks, uint32 kl, Jsonb *jb)
 		return;
 	if (JsonbExtractScalar(&jb->root, &v))
 	{
-		switch (v.type)
-		{
-			case jbvNull:
-				sift_dyn_builder_put_null(b, ks, kl);
-				break;
-			case jbvBool:
-				sift_dyn_builder_put_bool(b, ks, kl, v.val.boolean);
-				break;
-			case jbvString:
-				sift_dyn_builder_put_str(b, ks, kl, v.val.string.val, (uint32) v.val.string.len);
-				break;
-			case jbvNumeric:
-				{
-					bool		have_err = false;
-					int64		iv = sift_numeric_int8(v.val.numeric, &have_err);
-
-					if (!have_err && DatumGetInt32(DirectFunctionCall1(numeric_scale, NumericGetDatum(v.val.numeric))) == 0)
-						sift_dyn_builder_put_i64(b, ks, kl, iv);
-					else
-					{
-						double		fv = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, NumericGetDatum(v.val.numeric)));
-
-						sift_dyn_builder_put_f64(b, ks, kl, fv);
-					}
-					break;
-				}
-			default:
-				break;
-		}
+		sift_dyn_builder_put_jbv(b, ks, kl, &v);
 		return;
 	}
 	sift_dyn_builder_put_raw_json(b, ks, kl, JsonContainerIsArray(&jb->root) ? SIFT_DYN_ARRAY : SIFT_DYN_OBJECT,

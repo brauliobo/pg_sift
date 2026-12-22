@@ -671,7 +671,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 			opt_dir_rng = (ScopePackedRange) {.raw_off = dir[i].off, .raw_len = dir[i].len};
 	}
 	if (opt_dir_rng.raw_len > 0)
-		cth.version = SIFT_SCOPE_CTREE_VER_V6;
+		cth.version = SIFT_SCOPE_CTREE_VER_OPT_SPLIT;
 	opt_start = dset_rng.raw_len > 0 ? dset_rng.raw_off :
 		(lazy_rng.raw_len > 0 ? lazy_rng.raw_off :
 		 (opt_dir_rng.raw_len > 0 ? opt_dir_rng.raw_off : tail_start));
@@ -782,7 +782,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	sift_scope_write(out, &dset_rng, sizeof(dset_rng));
 	lazy_meta_off = out->len;
 	sift_scope_write(out, &lazy_rng, sizeof(lazy_rng));
-	if (cth.version >= SIFT_SCOPE_CTREE_VER_V6)
+	if (cth.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT)
 	{
 		opt_dir_meta_off = out->len;
 		sift_scope_write(out, &opt_dir_rng, sizeof(opt_dir_rng));
@@ -935,7 +935,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		out->write_at(out->arg, dict_meta_off + sizeof(dict_off), &dict_len, sizeof(dict_len));
 		out->write_at(out->arg, dset_meta_off, &dset_rng, sizeof(dset_rng));
 		out->write_at(out->arg, lazy_meta_off, &lazy_rng, sizeof(lazy_rng));
-		if (cth.version >= SIFT_SCOPE_CTREE_VER_V6)
+		if (cth.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT)
 			out->write_at(out->arg, opt_dir_meta_off, &opt_dir_rng, sizeof(opt_dir_rng));
 		for (uint32 p = 0; p < npatches; p++)
 			out->write_at(out->arg, patches[p].idx_off, patches[p].index, (uint64) patches[p].nsub * sizeof(ScopeSubChunk));
@@ -952,7 +952,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		memcpy(si->data + dict_meta_off + sizeof(dict_off), &dict_len, sizeof(dict_len));
 		memcpy(si->data + dset_meta_off, &dset_rng, sizeof(dset_rng));
 		memcpy(si->data + lazy_meta_off, &lazy_rng, sizeof(lazy_rng));
-		if (cth.version >= SIFT_SCOPE_CTREE_VER_V6)
+		if (cth.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT)
 			memcpy(si->data + opt_dir_meta_off, &opt_dir_rng, sizeof(opt_dir_rng));
 		for (uint32 p = 0; p < npatches; p++)
 			memcpy(si->data + patches[p].idx_off, patches[p].index, (Size) patches[p].nsub * sizeof(ScopeSubChunk));

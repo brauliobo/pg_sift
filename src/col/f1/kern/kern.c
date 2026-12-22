@@ -106,15 +106,15 @@ sift_colk_unpack_scalar(const uint8 *src, uint32 bits, uint32 n, uint32 *dst)
 }
 
 void
-sift_colk_int_stats_scalar(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq)
+sift_colk_int_stats_tail(const int64 *a, uint32 i, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq)
 {
-	int64		s = 0,
-				lo = INT64_MAX,
-				hi = INT64_MIN;
-	uint64		q0 = 0,
-				q1 = 0;
+	int64		s = *sum,
+				lo = *mn,
+				hi = *mx;
+	uint64		q0 = sq[0],
+				q1 = sq[1];
 
-	for (uint32 i = 0; i < n; i++)
+	for (; i < n; i++)
 	{
 		int64		v = a[i];
 		uint64		sqr = (uint64) v * (uint64) v;	/* unsigned: a value past 2^31 (a float key, a wide integer) is not in the contract, but its square must not be undefined */
@@ -133,13 +133,24 @@ sift_colk_int_stats_scalar(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64
 }
 
 void
-sift_colk_gather_stats_scalar(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int64 *mn, int64 *mx)
+sift_colk_int_stats_scalar(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq)
 {
-	int64		s = 0,
-				lo = INT64_MAX,
-				hi = INT64_MIN;
+	*mn = INT64_MAX;
+	*mx = INT64_MIN;
+	*sum = 0;
+	sq[0] = 0;
+	sq[1] = 0;
+	sift_colk_int_stats_tail(a, 0, n, mn, mx, sum, sq);
+}
 
-	for (uint32 k = 0; k < n; k++)
+void
+sift_colk_gather_stats_tail(const int64 *a, const uint32 *idx, uint32 k, uint32 n, int64 *sum, int64 *mn, int64 *mx)
+{
+	int64		s = *sum,
+				lo = *mn,
+				hi = *mx;
+
+	for (; k < n; k++)
 	{
 		int64		v = a[idx[k]];
 
@@ -150,6 +161,15 @@ sift_colk_gather_stats_scalar(const int64 *a, const uint32 *idx, uint32 n, int64
 	*sum = s;
 	*mn = lo;
 	*mx = hi;
+}
+
+void
+sift_colk_gather_stats_scalar(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int64 *mn, int64 *mx)
+{
+	*sum = 0;
+	*mn = INT64_MAX;
+	*mx = INT64_MIN;
+	sift_colk_gather_stats_tail(a, idx, 0, n, sum, mn, mx);
 }
 
 /* Eight flags a step: the byte replicated, one bit kept per lane, and each lane's nonzero turned into 1 (no carry out of a lane: at most 0x80 + 0x7F) */

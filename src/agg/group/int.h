@@ -629,4 +629,21 @@ extern void sift_agg_group_update_dist_cells_prov(SiftAggGroup *g, int agg, cons
 extern void sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, const SiftBatchSel *bs,
 											 SiftVec *const *keyvec, SiftVec *const *argvec, bool filters);
 
+static inline bool
+sift_fsum_fast_bin_ok(uint64 bits, int *bin)
+{
+	const int	exp = (bits >> 52) & 0x7FF;
+	int			top,
+				shift;
+
+	if (exp == 0 || exp == 0x7FF)
+		return false;
+	top = (exp - 1 + 52) / SIFT_AGG_FSUM_BITS;
+	shift = top * SIFT_AGG_FSUM_BITS - (exp - 1);
+	if ((*bin >= 0 && top != *bin) || (bits & ((UINT64CONST(1) << shift) - 1)) != 0)
+		return false;
+	*bin = top;
+	return true;
+}
+
 #endif							/* SIFT_AGG_GROUP_INT_H */

@@ -21,7 +21,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
 #include "col/f2/part/format.h"
-#include "col/f2/agg/col_synopsis.h"
+#include "col/f2/agg/synopsis.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/storage.h"
 #include "col/f2/store/store.h"

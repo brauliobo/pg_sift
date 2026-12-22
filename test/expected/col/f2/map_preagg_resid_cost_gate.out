@@ -59,7 +59,7 @@ SELECT g,
            'k6', round((5.5 + (g % 4))::numeric, 1),
            'k7', round((3.5 + (g % 6))::numeric, 1)
        )
-FROM generate_series(1, 64000) AS g;
+FROM generate_series(1, 64000) AS g; -- 64,000 rows across 180 days so daily map preagg has low compression vs raw sift_col
 VACUUM (FREEZE, ANALYZE) maps, scope_a, facts_day;
 CREATE INDEX col_day_idx ON facts_day USING sift_col (id, ent_id, src_id, dt, deleted_at, doc)
 WITH (key_order = 'ent_id, dt', paths = 'doc.* float8', preagg = basic);

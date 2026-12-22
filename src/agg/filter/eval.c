@@ -302,6 +302,56 @@ apply_valid_mask(uint64 *any, const uint64 *out, const SiftVec *v, uint32 words)
 }
 
 static bool
+eval_dict32_lut(const SiftPred *p, const SiftVec *v, uint32 n_raw, uint32 words,
+				uint64 *any, bool neg, bool is_set, const uint64 *out)
+{
+	const SiftGranuleDict *d = v->dict;
+	uint8		lut[4096 + SIFT_AK_LUT_PAD];
+	uint64		tmp[SIFT_VEC_WORDS];
+	uint32		matches = 0,
+				first = 0;
+
+	if (d == NULL)
+		return false;
+	if (d->n == 0)
+	{
+		if (neg)
+			apply_valid_mask(any, out, v, words);
+		return true;
+	}
+	if (d->n > 4096)
+		return false;
+	memset(lut, 0, d->n + SIFT_AK_LUT_PAD);
+	for (uint32 c = 0; c < d->n; c++)
+	{
+		const uint32 len = d->off[c + 1] - d->off[c];
+		const uint8 *bytes = (const uint8 *) (d->bytes + d->off[c]);
+		bool		hit = is_set
+			? sift_in_set_has(&p->set, (SiftPredValue) {.s = {bytes, len}})
+			: (len == p->s.len && (len == 0 || memcmp(bytes, p->s.bytes, len) == 0));
+
+		if (hit)
+		{
+			lut[c] = 1;
+			if (matches++ == 0)
+				first = c;
+		}
+	}
+	if (matches == 0 || matches == d->n)
+	{
+		if ((matches == d->n) != neg)
+			apply_valid_mask(any, out, v, words);
+		return true;
+	}
+	if (matches == 1)
+		sift_aggk->cmp_i32(tmp, (const int32 *) v->data, (uint16) n_raw, SCMP_EQ, (int32) first);
+	else
+		sift_aggk->lut_u32(tmp, (const uint32 *) v->data, (uint16) n_raw, 0, d->n, lut);
+	apply_pred_mask(any, out, v, tmp, words, neg);
+	return true;
+}
+
+static bool
 eval_pred_vec(const SiftPred *p, const SiftVec *v, uint32 n_raw, uint32 words, const uint64 *out, uint64 *any)
 {
 	uint64		tmp[SIFT_VEC_WORDS];
@@ -371,48 +421,8 @@ eval_pred_vec(const SiftPred *p, const SiftVec *v, uint32 n_raw, uint32 words, c
 			}
 			return false;
 		}
-		if (p->kind == SPK_STR && v->type == SVEC_DICT32 && v->dict != NULL)
-		{
-			const SiftGranuleDict *d = v->dict;
-
-			if (d->n == 0)
-			{
-				if (neg)
-					apply_valid_mask(any, out, v, words);
-				return true;
-			}
-			if (d->n <= 4096)
-			{
-				uint8		lut[4096 + SIFT_AK_LUT_PAD];
-				uint32		matches = 0,
-							first = 0;
-
-				memset(lut, 0, d->n + SIFT_AK_LUT_PAD);
-				for (uint32 c = 0; c < d->n; c++)
-				{
-					const SiftPredValue dv = {.s = {(const uint8 *) (d->bytes + d->off[c]), d->off[c + 1] - d->off[c]}};
-
-					if (sift_in_set_has(&p->set, dv))
-					{
-						lut[c] = 1;
-						if (matches++ == 0)
-							first = c;
-					}
-				}
-				if (matches == 0 || matches == d->n)
-				{
-					if ((matches == d->n) != neg)
-						apply_valid_mask(any, out, v, words);
-					return true;
-				}
-				if (matches == 1)
-					sift_aggk->cmp_i32(tmp, (const int32 *) v->data, (uint16) n_raw, SCMP_EQ, (int32) first);
-				else
-					sift_aggk->lut_u32(tmp, (const uint32 *) v->data, (uint16) n_raw, 0, d->n, lut);
-				apply_pred_mask(any, out, v, tmp, words, neg);
-				return true;
-			}
-		}
+		if (p->kind == SPK_STR && v->type == SVEC_DICT32)
+			return eval_dict32_lut(p, v, n_raw, words, any, neg, true, out);
 		return false;
 	}
 	if (v->nan != NULL)
@@ -470,48 +480,8 @@ eval_pred_vec(const SiftPred *p, const SiftVec *v, uint32 n_raw, uint32 words, c
 			apply_pred_mask(any, out, v, tmp, words, neg);
 			return true;
 		}
-		if (v->type == SVEC_DICT32 && v->dict != NULL)
-		{
-			const SiftGranuleDict *d = v->dict;
-
-			if (d->n == 0)
-			{
-				if (neg)
-					apply_valid_mask(any, out, v, words);
-				return true;
-			}
-			if (d->n <= 4096)
-			{
-				uint8		lut[4096 + SIFT_AK_LUT_PAD];
-				uint32		matches = 0,
-							first = 0;
-
-				memset(lut, 0, d->n + SIFT_AK_LUT_PAD);
-				for (uint32 c = 0; c < d->n; c++)
-				{
-					const uint32 len = d->off[c + 1] - d->off[c];
-
-					if (len == p->s.len && (len == 0 || memcmp(d->bytes + d->off[c], p->s.bytes, len) == 0))
-					{
-						lut[c] = 1;
-						if (matches++ == 0)
-							first = c;
-					}
-				}
-				if (matches == 0 || matches == d->n)
-				{
-					if ((matches == d->n) != neg)
-						apply_valid_mask(any, out, v, words);
-					return true;
-				}
-				if (matches == 1)
-					sift_aggk->cmp_i32(tmp, (const int32 *) v->data, (uint16) n_raw, SCMP_EQ, (int32) first);
-				else
-					sift_aggk->lut_u32(tmp, (const uint32 *) v->data, (uint16) n_raw, 0, d->n, lut);
-				apply_pred_mask(any, out, v, tmp, words, neg);
-				return true;
-			}
-		}
+		if (v->type == SVEC_DICT32)
+			return eval_dict32_lut(p, v, n_raw, words, any, neg, false, out);
 	}
 	return false;
 }

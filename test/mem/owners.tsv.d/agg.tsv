@@ -176,10 +176,10 @@ agg/expr/str.c	loop	sift_vx_derive utf8_len_scalar
 agg/expr/str.c	loop*2	is_ascii utf8_len_avx2 utf8_len_neon
 agg/ext.h	loop	sift_agg_elem_ord_slot sift_agg_stream_joined
 agg/filter/eval.c	allocate loop*3	sift_in_set_build
-agg/filter/eval.c	loop	active_at_least apply_pred_mask apply_valid_mask sift_clause_reads
+agg/filter/eval.c	loop	active_at_least apply_pred_mask apply_valid_mask eval_dict32_lut sift_clause_reads
 agg/filter/eval.c	loop*2	sift_clause_union_rows sift_in_set_has
 agg/filter/eval.c	loop*3	sift_clause_pred_reach
-agg/filter/eval.c	loop*6	eval_pred_vec
+agg/filter/eval.c	loop*4	eval_pred_vec
 agg/filter/eval.c	loop*7	sift_clause_eval
 agg/filter/pg.c	allocate	pred_like str_of
 agg/filter/pg.c	allocate loop	pred_in
@@ -320,9 +320,9 @@ agg/group/filter.c	allocate loop	group_filter_init
 agg/group/filter.c	loop	group_filter_take
 agg/group/filter.c	loop*2	group_filter_use
 agg/group/gid_fold.c	loop	gid_best_f64 gid_best_i64 gid_compact_sel gid_sum_i128
+agg/group/gid_fold.c	loop*11	group_gid_fold_slice
 agg/group/gid_fold.c	loop*2	gid_map_ptrs gid_sum_f64_try
 agg/group/gid_fold.c	loop*9	group_compact_gid_fold
-agg/group/gid_fold.c	loop*11	group_gid_fold_slice
 agg/group/group.c	allocate loop	set_init
 agg/group/group.c	allocate*3 loop*3	sift_agg_group_new_within
 agg/group/group.c	allocate*4	code_epoch_next
@@ -1014,13 +1014,17 @@ agg/scope/key_rels.c	allocate loop	side_of
 agg/scope/key_rels.c	allocate loop*4	side_is_tree
 agg/scope/key_rels.c	loop*2	sift_agg_scope_try_key_rels
 agg/scope/keys.c	loop*2	sift_agg_scope_key_count_ok
+agg/scope/list_cube.c	allocate loop*2	sift_agg_scope_try_list_cube
+agg/scope/list_cube.c	loop	sift_agg_scope_list_cube_group
+agg/scope/list_cube.c	loop*2	sift_agg_scope_list_cube_out_col
+agg/scope/list_cube.c	loop*4	sift_agg_scope_list_cube_prepare
 agg/scope/lookup.c	allocate loop	try_lookup_for_pair
 agg/scope/lookup.c	allocate loop*2	register_lookup_out_expr
 agg/scope/lookup.c	allocate loop*3	sift_agg_scope_try_deferred_lookup
 agg/scope/lookup.c	loop	add_lookup_key add_lookup_out_walk find_lookup_for_expr lookup_map_isolated lookup_map_key_idx sift_agg_scope_compile_lookup_group sift_agg_scope_lookup_cost sift_agg_scope_lookup_group_rows sift_agg_scope_lookup_out_col
 agg/scope/lookup.c	loop*2	lookup_unique_covered sift_agg_scope_compile_lookups sift_agg_scope_finalize_lookups sift_agg_scope_lookup_paths
 agg/scope/map_each.c	allocate*2 loop*5	sift_agg_scope_try_map_each
-agg/scope/map_each.c	loop	map_expected_path map_rel_isolated
+agg/scope/map_each.c	loop	sift_agg_scope_expected_path sift_agg_scope_fn_rel_isolated
 agg/scope/map_each.c	loop*3	sift_agg_scope_map_each_prepare
 agg/scope/map_each.c	loop*6	sift_agg_scope_map_each_finalize
 agg/scope/marker.c	allocate	marker_keys marker_of sift_agg_marker_unpack
@@ -1077,10 +1081,6 @@ agg/scope/scope.h	loop*2	sift_agg_scope_has_member_lookup
 agg/scope/shape.c	allocate loop*3	scope_legs
 agg/scope/shape.c	loop	reads_volatile scope_rels
 agg/scope/show.c	loop*2	sift_agg_scope_const_keys
-agg/scope/list_cube.c	allocate loop*2	sift_agg_scope_try_list_cube
-agg/scope/list_cube.c	loop	lc_expected_path lc_rel_isolated sift_agg_scope_list_cube_group
-agg/scope/list_cube.c	loop*2	sift_agg_scope_list_cube_out_col
-agg/scope/list_cube.c	loop*4	sift_agg_scope_list_cube_prepare
 agg/scope/spec.c	allocate*4 loop*3	sift_agg_scope_spec_unpack
 agg/scope/spec.c	allocate*5 loop*10	extra_unpack
 agg/scope/spec.c	loop*10	extra_pack

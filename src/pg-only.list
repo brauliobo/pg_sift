@@ -176,6 +176,7 @@ agg/scope/dim_set.c
 agg/scope/ext.h
 agg/scope/key_rels.c
 agg/scope/keys.c
+agg/scope/list_cube.c
 agg/scope/lookup.c
 agg/scope/lookup.h
 agg/scope/map_each.c
@@ -488,8 +489,6 @@ col/f2/agg/card_int.h
 col/f2/agg/card_mstats.c
 col/f2/agg/card_mstats.h
 col/f2/agg/card_shm.c
-col/f2/agg/col_synopsis.c
-col/f2/agg/col_synopsis.h
 col/f2/agg/colstat.c
 col/f2/agg/colstat.h
 col/f2/agg/datum.c
@@ -612,10 +611,13 @@ col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
 col/f2/agg/scope/run.h
 col/f2/agg/scope/run_ext.c
+col/f2/agg/scope/run_list_cube.c
 col/f2/agg/scope/run_map_each.c
 col/f2/agg/scope/run_member.c
 col/f2/agg/scope/run_read.c
 col/f2/agg/scope/run_time.c
+col/f2/agg/synopsis.c
+col/f2/agg/synopsis.h
 col/f2/agg/scope/topn.c
 col/f2/agg/scope/topn_ext.h
 col/f2/agg/scope/topn_fetch.c
@@ -758,6 +760,7 @@ col/f2/compact/corr_row.h
 col/f2/compact/dead.c
 col/f2/compact/dead.h
 col/f2/compact/dict.c
+col/f2/compact/digest.c
 col/f2/compact/epoch.c
 col/f2/compact/epoch.h
 col/f2/compact/hosts.bounds.def
@@ -853,6 +856,8 @@ col/f2/cube/kept.c
 col/f2/cube/kept.h
 col/f2/cube/l1_meas.h
 col/f2/cube/leaf_f8.h
+col/f2/cube/list_cube.c
+col/f2/cube/list_cube.h
 col/f2/cube/list_meas.c
 col/f2/cube/list_meas.h
 col/f2/cube/map_meas.c
@@ -880,6 +885,7 @@ col/f2/cube/object_fit.c
 col/f2/cube/object_stored.h
 col/f2/cube/opt_stream.c
 col/f2/cube/opt_stream.h
+col/f2/cube/opt_stream_v2.c
 col/f2/cube/overlay.c
 col/f2/cube/overlay.h
 col/f2/cube/pair_ckpt.bounds.def
@@ -926,6 +932,8 @@ col/f2/cube/tstride.c
 col/f2/cube/windows.bounds.def
 col/f2/cube/wire.bounds.def
 col/f2/cube/wire.h
+col/f2/daymask.c
+col/f2/daymask.h
 col/f2/decoders_test.c
 col/f2/defaults.c
 col/f2/defaults.h
@@ -1276,6 +1284,8 @@ col/f2/scope/chunk_tree_verify.c
 col/f2/scope/cow.c
 col/f2/scope/cur.c
 col/f2/scope/delta.c
+col/f2/scope/delta_journal.c
+col/f2/scope/delta_journal.h
 col/f2/scope/dims.c
 col/f2/scope/dims.h
 col/f2/scope/dims_int.h
@@ -1298,6 +1308,8 @@ col/f2/scope/lineage.h
 col/f2/scope/lineage_handoff.c
 col/f2/scope/lineage_handoff_rewrite.c
 col/f2/scope/lineage_remap.c
+col/f2/scope/list_cube.c
+col/f2/scope/list_cube.h
 col/f2/scope/list_meas.c
 col/f2/scope/list_meas.h
 col/f2/scope/lz4file.c

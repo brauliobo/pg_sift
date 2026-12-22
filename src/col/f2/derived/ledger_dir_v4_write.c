@@ -114,32 +114,26 @@ v4_part_to_compact(const SiftDerivedRecord *r, DerivedCompactPart *cp)
 static Size
 v4_leaf_pack_serialize_raw(const V4LeafPack *p, char *dst)
 {
+	typedef struct PackSlice
+	{
+		const void *src;
+		Size		sz;
+	} PackSlice;
+	const PackSlice parts[] = {
+		{p->slices, (Size) p->n * sizeof(SiftDerivedSliceRecord)},
+		{p->compact, (Size) p->ncompact * sizeof(DerivedCompactPart)},
+		{p->full, (Size) p->nfull * sizeof(SiftPartDesc)},
+		{p->stamps, (Size) p->nstamps * LOOKUP_CERT_BYTES},
+	};
 	char	   *cur = dst;
-	Size		sz;
 
-	if (p->n > 0)
+	for (size_t i = 0; i < lengthof(parts); i++)
 	{
-		sz = (Size) p->n * sizeof(SiftDerivedSliceRecord);
-		memcpy(cur, p->slices, sz);
-		cur += sz;
-	}
-	if (p->ncompact > 0)
-	{
-		sz = (Size) p->ncompact * sizeof(DerivedCompactPart);
-		memcpy(cur, p->compact, sz);
-		cur += sz;
-	}
-	if (p->nfull > 0)
-	{
-		sz = (Size) p->nfull * sizeof(SiftPartDesc);
-		memcpy(cur, p->full, sz);
-		cur += sz;
-	}
-	if (p->nstamps > 0)
-	{
-		sz = (Size) p->nstamps * LOOKUP_CERT_BYTES;
-		memcpy(cur, p->stamps, sz);
-		cur += sz;
+		if (parts[i].sz > 0)
+		{
+			memcpy(cur, parts[i].src, parts[i].sz);
+			cur += parts[i].sz;
+		}
 	}
 	return (Size) (cur - dst);
 }
@@ -258,11 +252,17 @@ v4_leaf_pack_try_add(V4LeafPack *p, const SiftDerivedRecord *r, Size max_payload
 	}
 
 	if (add_compact)
+	{
+		if (p->ncompact >= V4_LEAF_LZ4_CAP)
+			return false;
 		p->compact[p->ncompact++] = cp;
-	if (add_full)
+	}
+	if (add_full && p->nfull < V4_FULL_PARTS_CAP)
 		p->full[p->nfull++] = r->part;
 	if (add_stamps)
 		memcpy(p->stamps[p->nstamps++], r->lookup_stamp, LOOKUP_CERT_BYTES);
+	if (p->n >= V4_LEAF_LZ4_CAP)
+		return false;
 	p->slices[p->n++] = (SiftDerivedSliceRecord) {
 		.src_gen = r->link.src_gen,
 		.derived_gen = r->link.derived_gen,
@@ -328,16 +328,9 @@ v4_shape_of(int n, int leaves, int *end, int *prior)
 		.count = {leaves}
 	};
 
-	for (int k = 0;; k++)
-	{
-		shape.offset[k] = shape.npages;
-		shape.npages += shape.count[k];
-		if (shape.count[k] == 1)
-			return shape;
-		SIFT_INVARIANT(k + 1 < GRANULE_DIR_LEVELS, "granule directory levels fit the record limit");
-		shape.count[k + 1] = (shape.count[k] + shape.fan - 1) / shape.fan;
-		shape.levels++;
-	}
+	sift_derived_tree_shape_levels(shape.fan, GRANULE_DIR_LEVELS, leaves,
+								   shape.count, shape.offset, &shape.levels, &shape.npages);
+	return shape;
 }
 
 static int
@@ -367,6 +360,26 @@ v4_range_fits(const SiftDerivedLedger *ledger, int from, int to, Size max_payloa
 			return false;
 	}
 	return true;
+}
+
+static void
+v4_layout_commit_leaf(const SiftDerivedLedger *ledger, int bound, Size lim, int match,
+					  V4LeafPack *pack, int *end, int *prior, int *leaves)
+{
+	if (*leaves > 0)
+	{
+		const int	prev_start = *leaves == 1 ? 0 : end[*leaves - 2];
+
+		if (bound - prev_start <= V4_LEAF_LZ4_CAP &&
+			v4_range_fits(ledger, prev_start, bound, lim, pack))
+		{
+			end[*leaves - 1] = bound;
+			prior[*leaves - 1] = -1;
+			return;
+		}
+	}
+	prior[*leaves] = match;
+	end[(*leaves)++] = bound;
 }
 
 static DirShape
@@ -424,31 +437,13 @@ v4_layout(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, co
 		{
 			if (leaves == cap)
 			{
-				cap *= 2;
-				end = repalloc_array(end, int, cap);
-				prior = repalloc_array(prior, int, cap);
-			}
-			if (leaves > 0)
-			{
-				const int	prev_start = leaves == 1 ? 0 : end[leaves - 2];
+				int			ncap = Min(cap * 2, n);
 
-				if (i - prev_start <= V4_LEAF_LZ4_CAP &&
-					v4_range_fits(ledger, prev_start, i, V4_LEAF_PAYLOAD, pack))
-				{
-					end[leaves - 1] = i;
-					prior[leaves - 1] = -1;
-				}
-				else
-				{
-					prior[leaves] = match;
-					end[leaves++] = i;
-				}
+				end = repalloc_array(end, int, ncap);
+				prior = repalloc_array(prior, int, ncap);
+				cap = ncap;
 			}
-			else
-			{
-				prior[leaves] = match;
-				end[leaves++] = i;
-			}
+			v4_layout_commit_leaf(ledger, i, V4_LEAF_PAYLOAD, match, pack, end, prior, &leaves);
 			start = i;
 			v4_leaf_pack_reset(pack);
 			SIFT_INVARIANT(v4_leaf_pack_try_add(pack, &item, V4_LEAF_PAYLOAD),
@@ -469,28 +464,8 @@ v4_layout(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, co
 		end = repalloc_array(end, int, cap);
 		prior = repalloc_array(prior, int, cap);
 	}
-	if (leaves > 0)
-	{
-		const int	prev_start = leaves == 1 ? 0 : end[leaves - 2];
-		const Size	lim = leaves == 1 ? V4_ROOT_LEAF_PAYLOAD : V4_LEAF_PAYLOAD;
-
-		if (n - prev_start <= V4_LEAF_LZ4_CAP &&
-			v4_range_fits(ledger, prev_start, n, lim, pack))
-		{
-			end[leaves - 1] = n;
-			prior[leaves - 1] = -1;
-		}
-		else
-		{
-			prior[leaves] = match;
-			end[leaves++] = n;
-		}
-	}
-	else
-	{
-		prior[leaves] = match;
-		end[leaves++] = n;
-	}
+	v4_layout_commit_leaf(ledger, n, leaves == 1 ? V4_ROOT_LEAF_PAYLOAD : V4_LEAF_PAYLOAD,
+						  match, pack, end, prior, &leaves);
 	if (leaves == 1 && !v4_range_fits(ledger, 0, n, V4_ROOT_LEAF_PAYLOAD, pack))
 	{
 		const int	mid = n / 2;
@@ -532,10 +507,12 @@ fill_v4_branch(char *image, int p, const BlockNumber *blocks, int nblocks, void 
 	(void) nblocks;
 	sift_page_init_part(image, SIFT_PT_DERIVED_LINK, w->gen, 0);
 	page = (GranuleDirPage *) SiftPageGetData(image);
-	page->magic = DERIVED_DIR_V4_MAGIC;
-	page->level = (uint16) w->level;
-	page->n = (uint16) n;
-	page->ordinal = root ? (uint32) w->shape->count[0] : (uint32) at;
+	*page = (GranuleDirPage) {
+		.magic = DERIVED_DIR_V4_MAGIC,
+		.level = (uint16) w->level,
+		.n = (uint16) n,
+		.ordinal = root ? (uint32) w->shape->count[0] : (uint32) at
+	};
 	if (root)
 	{
 		DerivedRootV4 v4root;
@@ -597,6 +574,75 @@ fill_v4_leaf(char *image, int p, const BlockNumber *blocks, int nblocks, void *a
 		memcpy(page->entries + extra + leaf_bytes, b->ledger->epochs, stamps);
 	SiftPageSetUsed(image, DIR_HEADER + extra + leaf_bytes + stamps);
 	sift_page_seal(image);
+}
+
+static void
+v4_flush_leaf_batch(Relation index, const SiftDerivedLedger *ledger, V4LeafPack *batch,
+					uint32 *first_gen, BlockNumber *pending, int *nwrites, uint64 gen)
+{
+	V4LeafBatch lb = {.ledger = ledger, .packs = batch, .first_gen = first_gen, .root = false, .gen = gen};
+
+	if (*nwrites == 0)
+		return;
+	sift_f2_pages_write(index, pending, *nwrites, fill_v4_leaf, &lb);
+	*nwrites = 0;
+}
+
+static void
+v4_write_branches(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous,
+				  const DirShape *shape, const DirShape *old, BlockNumber *pages, DerivedBranchEntry *seps,
+				  int start_level, SiftDerivedWatermark validated, uint64 epoch_digest,
+				  uint16 ep_levels, uint32 ep_pages, uint64 gen, SiftUncommittedGuard *guard,
+				  BlockNumber below)
+{
+	for (int level = start_level; level < shape->levels; level++)
+	{
+		BlockNumber bpend[64];
+		int			ordinals[lengthof(bpend)];
+		int			bw = 0;
+		V4BranchWrite w = {
+			.ledger = ledger, .shape = shape, .seps = seps, .level = level,
+			.ordinals = ordinals, .validated = validated, .epoch_digest = epoch_digest,
+			.epoch_levels = ep_levels, .epoch_pages = ep_pages, .gen = gen
+		};
+
+		for (int at = 0; at < shape->count[level]; at++)
+		{
+			const int	n = v4_entry_count(shape, level, at);
+			BlockNumber *out = &pages[shape->offset[level] + at];
+
+			if (previous != NULL && old != NULL && old->v4 &&
+				sift_derived_v3_branch_reusable(shape, old, pages, previous->blocks, level, at, n) &&
+				(below == InvalidBlockNumber || previous->blocks[old->offset[level] + at] < below))
+			{
+#ifdef SIFT_TESTING
+				sift_link_reused++;
+#endif
+				*out = previous->blocks[old->offset[level] + at];
+				seps[shape->offset[level] + at] = sift_derived_v3_branch_summary(
+					seps + shape->offset[level - 1] + at * shape->fan, n, *out);
+				continue;
+			}
+			*out = bpend[bw] = sift_uncommitted_guard_alloc_meta(guard, index);
+			seps[shape->offset[level] + at] = sift_derived_v3_branch_summary(
+				seps + shape->offset[level - 1] + at * shape->fan, n, *out);
+			ordinals[bw++] = at;
+			if (bw == (int) lengthof(bpend))
+				sift_derived_flush_pages(index, bpend, &bw, fill_v4_branch, &w);
+		}
+		sift_derived_flush_pages(index, bpend, &bw, fill_v4_branch, &w);
+	}
+}
+
+static void
+v4_shape_free(const DirShape *shape, bool validate)
+{
+	if (validate)
+		return;
+	if (shape->end != NULL)
+		pfree(shape->end);
+	if (shape->prior != NULL)
+		pfree(shape->prior);
 }
 
 static BlockNumber
@@ -687,9 +733,11 @@ v4_write_stream_bsort(Relation index, const SiftDerivedLedger *ledger, uint64 ge
 
 		if (nleaves == leaf_cap)
 		{
-			leaf_cap *= 2;
-			leaf_blks = repalloc_array(leaf_blks, BlockNumber, leaf_cap);
-			leaf_seps = repalloc_array(leaf_seps, DerivedBranchEntry, leaf_cap);
+			int			ncap = Min(leaf_cap * 2, Max(ledger->n, 16));
+
+			leaf_blks = repalloc_array(leaf_blks, BlockNumber, ncap);
+			leaf_seps = repalloc_array(leaf_seps, DerivedBranchEntry, ncap);
+			leaf_cap = ncap;
 		}
 		BlockNumber blk = sift_uncommitted_guard_alloc_meta(guard, index);
 
@@ -704,19 +752,9 @@ v4_write_stream_bsort(Relation index, const SiftDerivedLedger *ledger, uint64 ge
 		nleaves++;
 		nwrites++;
 		if (nwrites == MAX_GENERIC_XLOG_PAGES)
-		{
-			V4LeafBatch lb = {.ledger = ledger, .packs = batch, .first_gen = first_gen, .root = false, .gen = gen};
-
-			sift_f2_pages_write(index, pending, nwrites, fill_v4_leaf, &lb);
-			nwrites = 0;
-		}
+			v4_flush_leaf_batch(index, ledger, batch, first_gen, pending, &nwrites, gen);
 	}
-	if (nwrites > 0)
-	{
-		V4LeafBatch lb = {.ledger = ledger, .packs = batch, .first_gen = first_gen, .root = false, .gen = gen};
-
-		sift_f2_pages_write(index, pending, nwrites, fill_v4_leaf, &lb);
-	}
+	v4_flush_leaf_batch(index, ledger, batch, first_gen, pending, &nwrites, gen);
 	pfree(batch);
 
 	DirShape	shape = v4_shape_of(ledger->n, nleaves, NULL, NULL);
@@ -736,35 +774,8 @@ v4_write_stream_bsort(Relation index, const SiftDerivedLedger *ledger, uint64 ge
 													   pages + shape.npages, InvalidBlockNumber,
 													   &ep_levels, &ep_pages);
 
-	for (int level = 1; level < shape.levels; level++)
-	{
-		BlockNumber bpend[64];
-		int			ordinals[lengthof(bpend)];
-		int			bw = 0;
-		V4BranchWrite w = {
-			.ledger = ledger, .shape = &shape, .seps = seps, .level = level,
-			.ordinals = ordinals, .validated = validated, .epoch_digest = epoch_digest,
-			.epoch_levels = ep_levels, .epoch_pages = ep_pages, .gen = gen
-		};
-
-		for (int at = 0; at < shape.count[level]; at++)
-		{
-			const int	n = v4_entry_count(&shape, level, at);
-			BlockNumber *out = &pages[shape.offset[level] + at];
-
-			*out = bpend[bw] = sift_uncommitted_guard_alloc_meta(guard, index);
-			seps[shape.offset[level] + at] = sift_derived_v3_branch_summary(
-				seps + shape.offset[level - 1] + at * shape.fan, n, *out);
-			ordinals[bw++] = at;
-			if (bw == (int) lengthof(bpend))
-			{
-				sift_f2_pages_write(index, bpend, bw, fill_v4_branch, &w);
-				bw = 0;
-			}
-		}
-		if (bw > 0)
-			sift_f2_pages_write(index, bpend, bw, fill_v4_branch, &w);
-	}
+	v4_write_branches(index, ledger, NULL, &shape, NULL, pages, seps, 1,
+					  validated, epoch_digest, ep_levels, ep_pages, gen, guard, InvalidBlockNumber);
 	pfree(seps);
 	*blocks = pages;
 	*nblocks = shape.npages + (int) ep_pages;
@@ -827,13 +838,7 @@ sift_derived_v4_dir_write(Relation index, const SiftDerivedLedger *ledger,
 		sift_f2_pages_write(index, pages, 1, fill_v4_leaf, &lb);
 		pfree(pack);
 		pfree(seps);
-		if (!validate)
-		{
-			if (shape.end != NULL)
-				pfree(shape.end);
-			if (shape.prior != NULL)
-				pfree(shape.prior);
-		}
+		v4_shape_free(&shape, validate);
 		*blocks = pages;
 		*nblocks = 1 + (int) ep_pages;
 		return pages[0];
@@ -873,7 +878,8 @@ sift_derived_v4_dir_write(Relation index, const SiftDerivedLedger *ledger,
 			if (previous != NULL && old.v4 && old.levels > 1 &&
 				was >= 0 && was < old.count[0] && n == v4_entry_count(&old, 0, was))
 			{
-				const BlockNumber ob = previous->blocks[old.offset[0] + was];
+				const int	old_slot = old.offset[0] + was;
+				const BlockNumber ob = previous->blocks[old_slot];
 
 				if (below == InvalidBlockNumber || ob < below)
 				{
@@ -914,76 +920,21 @@ sift_derived_v4_dir_write(Relation index, const SiftDerivedLedger *ledger,
 			};
 			nwrites++;
 			if (nwrites == MAX_GENERIC_XLOG_PAGES)
-			{
-				V4LeafBatch lb = {.ledger = ledger, .packs = batch, .first_gen = first_gen, .root = false, .gen = gen};
-
-				sift_f2_pages_write(index, pending, nwrites, fill_v4_leaf, &lb);
-				nwrites = 0;
-			}
+				v4_flush_leaf_batch(index, ledger, batch, first_gen, pending, &nwrites, gen);
 		}
-		if (nwrites > 0)
-		{
-			V4LeafBatch lb = {.ledger = ledger, .packs = batch, .first_gen = first_gen, .root = false, .gen = gen};
-
-			sift_f2_pages_write(index, pending, nwrites, fill_v4_leaf, &lb);
-		}
+		v4_flush_leaf_batch(index, ledger, batch, first_gen, pending, &nwrites, gen);
 		pfree(batch);
 		pfree(cur_buf);
 		if (old_buf != NULL)
 			pfree(old_buf);
 	}
 
-	for (int level = validate ? shape.levels - 1 : 1; level < shape.levels; level++)
-	{
-		BlockNumber bpend[64];
-		int			ordinals[lengthof(bpend)];
-		int			bw = 0;
-		V4BranchWrite w = {
-			.ledger = ledger, .shape = &shape, .seps = seps, .level = level,
-			.ordinals = ordinals, .validated = validated, .epoch_digest = epoch_digest,
-			.epoch_levels = ep_levels, .epoch_pages = ep_pages, .gen = gen
-		};
-
-		for (int at = 0; at < shape.count[level]; at++)
-		{
-			const int	n = v4_entry_count(&shape, level, at);
-			BlockNumber *out = &pages[shape.offset[level] + at];
-
-			if (previous != NULL && old.v4 &&
-				sift_derived_v3_branch_reusable(&shape, &old, pages, previous->blocks, level, at, n) &&
-				(below == InvalidBlockNumber || previous->blocks[old.offset[level] + at] < below))
-			{
-#ifdef SIFT_TESTING
-				sift_link_reused++;
-#endif
-				*out = previous->blocks[old.offset[level] + at];
-				seps[shape.offset[level] + at] = sift_derived_v3_branch_summary(
-					seps + shape.offset[level - 1] + at * shape.fan, n, *out);
-				continue;
-			}
-			*out = bpend[bw] = sift_uncommitted_guard_alloc_meta(guard, index);
-			seps[shape.offset[level] + at] = sift_derived_v3_branch_summary(
-				seps + shape.offset[level - 1] + at * shape.fan, n, *out);
-			ordinals[bw++] = at;
-			if (bw == (int) lengthof(bpend))
-			{
-				sift_f2_pages_write(index, bpend, bw, fill_v4_branch, &w);
-				bw = 0;
-			}
-		}
-		if (bw > 0)
-			sift_f2_pages_write(index, bpend, bw, fill_v4_branch, &w);
-	}
+	v4_write_branches(index, ledger, previous, &shape, &old, pages, seps, validate ? shape.levels - 1 : 1,
+					  validated, epoch_digest, ep_levels, ep_pages, gen, guard, below);
 
 	pfree(pack);
 	pfree(seps);
-	if (!validate)
-	{
-		if (shape.end != NULL)
-			pfree(shape.end);
-		if (shape.prior != NULL)
-			pfree(shape.prior);
-	}
+	v4_shape_free(&shape, validate);
 	*blocks = pages;
 	*nblocks = shape.npages + (int) ep_pages;
 	return pages[shape.npages - 1];

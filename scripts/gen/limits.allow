@@ -432,4 +432,4 @@ SIFT_SCOPE_OPT_LRU_SLOTS	per-reader opt-stream sub-chunk LRU slots in col/f2/sco
 SIFT_SCOPE_OPT_MAX_CACHED_ENTS	per-reader opt-stream sub-chunk index entry cache ceiling in col/f2/scope/chunk_tree.h (65536): bounded in-memory binary-search cache for 64 KiB sub-chunked opt streams without changing results
 SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	maximum heavy-hitter scope keys stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (64 in col/f2/scope/plan_synopsis.h): remaining keys use median/bloom estimate without refusing queries
 SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	maximum binned base measures stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (8 in col/f2/scope/plan_synopsis.h): wider scopes fall back to SEC_SCOPE_HDR without refusing queries
-SIFT_COL_SYNOPSIS_MAX_COLS	maximum columns stored inline in Format 2.5 Block 0 SiftColPlanSynopsis (64 in col/f2/agg/col_synopsis.h): wider indexes fall back to part sampling without refusing queries
+SIFT_COL_SYNOPSIS_MAX_COLS	maximum columns stored inline in Format 2.5 Block 0 SiftColPlanSynopsis (64 in col/f2/agg/synopsis.h): wider indexes fall back to part sampling without refusing queries

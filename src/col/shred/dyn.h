@@ -115,6 +115,7 @@ extern void sift_dyn_builder_free(SiftDynBuilder *b);
 
 /* Ingest a PostgreSQL Jsonb document as the next row */
 extern void sift_dyn_builder_add_jsonb(SiftDynBuilder *b, Jsonb *jb);
+extern void sift_dyn_builder_put_jbv(SiftDynBuilder *b, const char *ks, uint32 kl, const JsonbValue *v);
 
 /* Portable row/KV ingestion (also usable in standalone C unit tests) */
 extern void sift_dyn_builder_begin_row(SiftDynBuilder *b);

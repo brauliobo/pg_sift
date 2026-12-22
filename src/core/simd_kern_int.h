@@ -137,4 +137,7 @@ sift_colk_anc_one(int64 key, uint64 c, uint64 flip, uint64 bmin, uint64 bmax)
 	return b >= bmin && b <= bmax && x == ((c & (0 - b)) << 1) + b;
 }
 
+extern void sift_colk_int_stats_tail(const int64 *a, uint32 i, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq);
+extern void sift_colk_gather_stats_tail(const int64 *a, const uint32 *idx, uint32 k, uint32 n, int64 *sum, int64 *mn, int64 *mx);
+
 #endif							/* SIFT_COL_KERN_INT_H */

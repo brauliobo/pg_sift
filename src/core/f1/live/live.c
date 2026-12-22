@@ -709,10 +709,14 @@ sift_live2_bounds_read(const SiftLive *l, const SiftLive2HeaderData *h, SiftLive
 					bh2;
 		SiftLive2BoundEntry *entries;
 
-		if (!sift_live2_bounds_header(l, h, &bh1) || bh1.nentries == 0)
+		if (!sift_live2_bounds_header(l, h, &bh1) || bh1.nentries == 0 || bh1.nentries > SIFT_LIVE2_BOUNDS_MAX)
 			return 0;
-		entries = MemoryContextAlloc(mcxt, (Size) bh1.nentries * sizeof(SiftLive2BoundEntry));
-		sift_live_copy(l, off + sizeof(bh1), (uint64) bh1.nentries * sizeof(SiftLive2BoundEntry), (uint8 *) entries);
+		{
+			const uint32 n = bh1.nentries;
+
+			entries = MemoryContextAlloc(mcxt, (Size) n * sizeof(SiftLive2BoundEntry));
+			sift_live_copy(l, off + sizeof(bh1), (uint64) n * sizeof(SiftLive2BoundEntry), (uint8 *) entries);
+		}
 		if (sift_live2_bounds_header(l, h, &bh2) && memcmp(&bh1, &bh2, sizeof(bh1)) == 0 &&
 			sift_live2_bounds_checksum(entries, bh1.nentries) == bh1.checksum)
 		{

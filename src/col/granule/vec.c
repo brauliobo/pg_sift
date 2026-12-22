@@ -339,35 +339,31 @@ cursor_fill_ints(SiftGranVecCursor *cur, int k0, int k1, int nrows, SiftVec *dst
 		}
 		vals = cursor_num(cur);
 		cursor_ints(cur, k0, k1, vals);
+#if defined(__x86_64__)
+		if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+		{
+			if (dst->type == SVEC_I32)
+				narrow_i64_i32_avx2(vals, nrows, (int32 *) dst->data);
+			else
+				i64_to_bool_avx2(vals, nrows, (uint8 *) dst->data);
+			return;
+		}
+#endif
 		if (dst->type == SVEC_I32)
 		{
 			int32	   *o = (int32 *) dst->data;
 
-#if defined(__x86_64__)
-			if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
-			{
-				narrow_i64_i32_avx2(vals, nrows, o);
-				return;
-			}
-#endif
 			for (int r = 0; r < nrows; r++)
 				o[r] = (int32) vals[r];
-			return;
 		}
+		else
 		{
 			uint8	   *o = (uint8 *) dst->data;
 
-#if defined(__x86_64__)
-			if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
-			{
-				i64_to_bool_avx2(vals, nrows, o);
-				return;
-			}
-#endif
 			for (int r = 0; r < nrows; r++)
 				o[r] = vals[r] != 0;
-			return;
 		}
+		return;
 	}
 	vals = cursor_num(cur);
 	cursor_ints(cur, k0, k1, vals);

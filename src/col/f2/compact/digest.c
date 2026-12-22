@@ -1,6 +1,6 @@
 /* check-memory: allow-allocs per-granule column digest arrays are bounded by column count and compaction granule count */
 /*
- * col/f2/compact/col_digest.c - Format 2.5 Bit 58 (SIFT_F25_COL_LINEAGE_DIGEST)
+ * col/f2/compact/digest.c - Format 2.5 Bit 58 (SIFT_F25_COL_LINEAGE_DIGEST)
  * per-column 128-bit content digests and rewritten-granule lineage matching.
  */
 #include "core/host.h"

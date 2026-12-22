@@ -66,6 +66,7 @@ bm25/parallel.h
 bm25/phrase.c
 bm25/pos.c
 bm25/posblk.c
+bm25/posting/bmw128.c
 bm25/posting/int.h
 bm25/posting/keys.c
 bm25/posting/posting.c

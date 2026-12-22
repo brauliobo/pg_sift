@@ -1,5 +1,5 @@
 /*
- * col/f2/agg/col_synopsis.c - Format 2.5 optional Block 0 planner cardinality
+ * col/f2/agg/synopsis.c - Format 2.5 optional Block 0 planner cardinality
  * synopsis for sift_col / sift_table (SIFT_F25_COL_SYNOPSIS, bit 60).
  */
 #include "postgres.h"
@@ -8,7 +8,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/agg/card_int.h"
-#include "col/f2/agg/col_synopsis.h"
+#include "col/f2/agg/synopsis.h"
 #include "col/f2/derived/derived.h"
 #include "core/catalog.h"
 #include "core/f2/manifest/manifest.h"
@@ -150,11 +150,11 @@ materialize_synopsis_view(Relation rel, const SiftColPlanSynopsis *syn,
 	return v;
 }
 
-SiftCardStatsView *
-sift_col_plan_synopsis_load_meta_view(Relation rel, uint32 schema_hash, uint32 ncols,
-									  bool timed, bool is_table, MemoryContext card_cx)
+static bool
+load_inline_col_synopsis(Relation rel, uint32 schema_hash, uint32 ncols, bool require_zero_dead,
+						 bool require_zero_scopes, SiftColPlanSynopsis *syn, SiftPartitionEntry **ents_out,
+						 int *nents_out, uint32 *total_parts_out, uint64 *live_out)
 {
-	SiftColPlanSynopsis syn;
 	char		raw[SIFT_PAGE_PAYLOAD];
 	Size		tlen = 0;
 	SiftPartitionEntry *ents = NULL;
@@ -162,27 +162,62 @@ sift_col_plan_synopsis_load_meta_view(Relation rel, uint32 schema_hash, uint32 n
 	const SiftColMetaPageData meta = sift_col_meta_read_tail_inline(rel, &ents, &nents, raw, sizeof(raw), &tlen);
 	const uint64 live = meta.total_rows > meta.total_dead ? meta.total_rows - meta.total_dead : 0;
 	uint32		total_parts = 0;
-	bool		has_l0 = false;
-	SiftCardStatsView *v = NULL;
 
-	if (live == 0 || meta.nscopes != 0 || nents <= 0 || ents == NULL || tlen == 0 ||
-		!sift_col_plan_synopsis_decode(&meta, raw, tlen, schema_hash, ncols, &syn))
+	if (nents <= 0 || ents == NULL || tlen == 0 ||
+		(require_zero_dead && meta.total_dead != 0) ||
+		(require_zero_scopes && meta.nscopes != 0) ||
+		!sift_col_plan_synopsis_decode(&meta, raw, tlen, schema_hash, ncols, syn))
 	{
 		if (ents != NULL)
 			pfree(ents);
-		return NULL;
+		return false;
 	}
 	for (int i = 0; i < nents; i++)
-	{
 		total_parts += ents[i].nparts;
-		if (ents[i].l0_count > 0 ||
-			(sift_partentry_is_tail_backed(&ents[i])
-			 ? BlockNumberIsValid(sift_partentry_disk_tail_blk(&ents[i]))
-			 : BlockNumberIsValid(ents[i].l0_slab_blk)))
-			has_l0 = true;
+	if (syn->hdr.nfiles != total_parts || syn->hdr.total_live_rows != live)
+	{
+		pfree(ents);
+		return false;
 	}
-	if (total_parts >= 2 && syn.hdr.nfiles == total_parts && syn.hdr.total_live_rows == live)
+	if (ents_out != NULL)
+		*ents_out = ents;
+	else
+		pfree(ents);
+	if (nents_out != NULL)
+		*nents_out = nents;
+	if (total_parts_out != NULL)
+		*total_parts_out = total_parts;
+	if (live_out != NULL)
+		*live_out = live;
+	return true;
+}
+
+SiftCardStatsView *
+sift_col_plan_synopsis_load_meta_view(Relation rel, uint32 schema_hash, uint32 ncols,
+									  bool timed, bool is_table, MemoryContext card_cx)
+{
+	SiftColPlanSynopsis syn;
+	SiftPartitionEntry *ents = NULL;
+	int			nents = 0;
+	uint32		total_parts = 0;
+	uint64		live = 0;
+	bool		has_l0 = false;
+	SiftCardStatsView *v = NULL;
+
+	if (!load_inline_col_synopsis(rel, schema_hash, ncols, false, true, &syn, &ents, &nents, &total_parts, &live))
+		return NULL;
+	if (live > 0 && total_parts >= 2)
+	{
+		for (int i = 0; i < nents; i++)
+		{
+			if (ents[i].l0_count > 0 ||
+				(sift_partentry_is_tail_backed(&ents[i])
+				 ? BlockNumberIsValid(sift_partentry_disk_tail_blk(&ents[i]))
+				 : BlockNumberIsValid(ents[i].l0_slab_blk)))
+				has_l0 = true;
+		}
 		v = materialize_synopsis_view(rel, &syn, ents, nents, live, ncols, timed, has_l0, is_table, card_cx);
+	}
 	pfree(ents);
 	return v;
 }
@@ -216,59 +251,24 @@ bool
 sift_col_plan_synopsis_stats(Relation rel, uint64 *live_rows_out)
 {
 	SiftColPlanSynopsis syn;
-	char		raw[SIFT_PAGE_PAYLOAD];
-	Size		tlen = 0;
-	SiftPartitionEntry *ents = NULL;
-	int			nents = 0;
-	const SiftColMetaPageData meta = sift_col_meta_read_tail_inline(rel, &ents, &nents, raw, sizeof(raw), &tlen);
-	const uint64 live = meta.total_rows > meta.total_dead ? meta.total_rows - meta.total_dead : 0;
-	uint32		total_parts = 0;
-	bool		ok = false;
+	uint64		live = 0;
 
-	if (nents > 0 && ents != NULL && tlen > 0 && meta.total_dead == 0 && meta.nscopes == 0 &&
-		sift_col_plan_synopsis_decode(&meta, raw, tlen, 0, 0, &syn))
-	{
-		for (int i = 0; i < nents; i++)
-			total_parts += ents[i].nparts;
-		if (syn.hdr.nfiles == total_parts && syn.hdr.total_live_rows == live)
-		{
-			*live_rows_out = live;
-			ok = true;
-		}
-	}
-	if (ents != NULL)
-		pfree(ents);
-	return ok;
+	if (!load_inline_col_synopsis(rel, 0, 0, true, true, &syn, NULL, NULL, NULL, &live))
+		return false;
+	*live_rows_out = live;
+	return true;
 }
 
 bool
 sift_col_plan_synopsis_has_preagg_meta(Relation rel, bool *known_out)
 {
 	SiftColPlanSynopsis syn;
-	char		raw[SIFT_PAGE_PAYLOAD];
-	Size		tlen = 0;
-	SiftPartitionEntry *ents = NULL;
-	int			nents = 0;
-	const SiftColMetaPageData meta = sift_col_meta_read_tail_inline(rel, &ents, &nents, raw, sizeof(raw), &tlen);
-	const uint64 live = meta.total_rows > meta.total_dead ? meta.total_rows - meta.total_dead : 0;
-	uint32		total_parts = 0;
-	bool		has_preagg = false;
 
 	*known_out = false;
-	if (nents > 0 && ents != NULL && tlen > 0 &&
-		sift_col_plan_synopsis_decode(&meta, raw, tlen, 0, 0, &syn))
-	{
-		for (int i = 0; i < nents; i++)
-			total_parts += ents[i].nparts;
-		if (syn.hdr.nfiles == total_parts && syn.hdr.total_live_rows == live)
-		{
-			*known_out = true;
-			has_preagg = (syn.hdr.flags & SIFT_CSYN_HAS_PREAGG) != 0;
-		}
-	}
-	if (ents != NULL)
-		pfree(ents);
-	return has_preagg;
+	if (!load_inline_col_synopsis(rel, 0, 0, false, false, &syn, NULL, NULL, NULL, NULL))
+		return false;
+	*known_out = true;
+	return (syn.hdr.flags & SIFT_CSYN_HAS_PREAGG) != 0;
 }
 
 bool
@@ -407,8 +407,9 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only)
 	uint64		target_version = 0;
 	Size		syn_bytes;
 	SiftManifestPublish publish = {0};
-	Buffer		buf = InvalidBuffer;
-	SiftXlog	x = {0};
+	volatile Buffer buf = InvalidBuffer;
+	SiftXlog	xbuf = {0};
+	SiftXlog   *x = &xbuf;
 	uint32		holdoff;
 	char		wire[SIFT_PAGE_PAYLOAD];
 	bool		single_part = false;
@@ -458,15 +459,11 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only)
 				base_end + syn_bytes <= SIFT_PAGE_PAYLOAD)
 			{
 				Page		page;
-				SiftColMetaPageData *m;
-				Size		prev_size;
 				char	   *wp = wire;
 
-				x = sift_xlog_start(rel);
-				page = sift_xlog_register(&x, buf, 0);
+				*x = sift_xlog_start(rel);
+				page = sift_xlog_register(x, buf, 0);
 				buf = InvalidBuffer;
-				m = SIFT_COL_META(page);
-				prev_size = m->common.struct_size;
 
 				memcpy(wp, &syn.hdr, sizeof(syn.hdr));
 				wp += sizeof(syn.hdr);
@@ -474,19 +471,10 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only)
 				wp += (Size) syn.hdr.ncols * sizeof(syn.cols[0]);
 				if (syn.hdr.njoints > 0)
 					memcpy(wp, syn.joints, (Size) syn.hdr.njoints * sizeof(syn.joints[0]));
-				{
-					uint32		crc = sift_crc32c(wire + COL_SYN_CRC_FROM, syn_bytes - COL_SYN_CRC_FROM);
-
-					memcpy(wire + offsetof(SiftColPlanSynopsisHdr, crc32c), &crc, sizeof(crc));
-				}
-
-				memcpy(SiftPageGetData(page) + base_end, wire, syn_bytes);
-				if (prev_size > base_end + syn_bytes)
-					memset(SiftPageGetData(page) + base_end + syn_bytes, 0, prev_size - (base_end + syn_bytes));
-				m->common.compat_flags &= ~SIFT_META_TAIL_SYNOPSIS_MASK;
-				m->common.compat_flags |= SIFT_F25_COL_SYNOPSIS;
-				sift_meta_seal(page, base_end + syn_bytes);
-				sift_xlog_done(&x);
+				sift_col_meta_tail_apply(page, SIFT_F25_COL_SYNOPSIS, SIFT_META_TAIL_SYNOPSIS_MASK,
+										 wire, syn_bytes,
+										 offsetof(SiftColPlanSynopsisHdr, crc32c), COL_SYN_CRC_FROM);
+				sift_xlog_done(x);
 				sift_meta_memo_inval(rel);
 			}
 			else
@@ -498,7 +486,7 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only)
 	}
 	PG_CATCH();
 	{
-		sift_xlog_catch_release(&x, holdoff, buf);
+		sift_xlog_catch_release(x, holdoff, buf);
 		if (publish.lock != NULL)
 			sift_manifest_publish_unlock(publish);
 		PG_RE_THROW();

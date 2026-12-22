@@ -137,10 +137,6 @@ gid_sum_f64_try(const double *v, const uint32 *gid_by_row, const uint16 *sel, ui
 	for (uint16 k = 0; k < nv; k++)
 	{
 		uint64		bits;
-		int			exp,
-					top,
-					shift;
-
 		memcpy(&bits, &v[sel[k]], sizeof(bits));
 		if ((bits << 1) == 0)
 		{
@@ -148,14 +144,8 @@ gid_sum_f64_try(const double *v, const uint32 *gid_by_row, const uint16 *sel, ui
 				pzero[gid_by_row[sel[k]]] = 1;
 			continue;
 		}
-		exp = (bits >> 52) & 0x7FF;
-		if (exp == 0 || exp == 0x7FF)
+		if (!sift_fsum_fast_bin_ok(bits, &bin))
 			return false;
-		top = (exp - 1 + 52) / SIFT_AGG_FSUM_BITS;
-		shift = top * SIFT_AGG_FSUM_BITS - (exp - 1);
-		if ((bin >= 0 && top != bin) || (bits & ((UINT64CONST(1) << shift) - 1)) != 0)
-			return false;
-		bin = top;
 	}
 	if (bin >= 0)
 	{

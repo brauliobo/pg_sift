@@ -12,7 +12,7 @@
 #include "core/errctx.h"
 #include "core/shm/dsmreg.h"
 #include "col/f2/vacuum/run.h"
-#include "col/f2/agg/col_synopsis.h"
+#include "col/f2/agg/synopsis.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/l0/batch_codec.h"

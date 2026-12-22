@@ -22,28 +22,7 @@
 static SiftKeyVal
 km_cell_val(const SiftColIn *c, int row)
 {
-	SiftKeyVal	v = {0};
-
-	if (c->isnull != NULL && c->isnull[row])
-	{
-		v.isnull = true;
-		return v;
-	}
-	if (c->kind == SIFT_CELL_INT)
-		v.i = c->i[row];
-	else if (c->kind == SIFT_CELL_F8)
-		v.f = c->f[row];
-	else if (c->s != NULL)
-	{
-		v.p = (const uint8 *) c->s[row];
-		v.len = c->slen[row];
-	}
-	else
-	{
-		v.p = (const uint8 *) c->pdict->p[c->dcode[row]];
-		v.len = c->pdict->len[c->dcode[row]];
-	}
-	return v;
+	return sift_f2_marks_cell_val(c, row);
 }
 
 static void
@@ -117,47 +96,7 @@ sift_stream_km_add(SiftPartStreamWriter *w, const SiftColIn *gcols, int cnt)
 	}
 	km_save_prev(w, last);
 	if (w->rel != NULL && sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4)
-	{
-		const int	tcol = w->f->spec.time_cols[0] - 1;
-
-		for (int f0 = 0; f0 < cnt; f0 += SIFT_KEY_SUBGRAN_ROWS)
-		{
-			const int	f1 = Min(f0 + SIFT_KEY_SUBGRAN_ROWS, cnt);
-			SiftKeyVal	sfirst[SIFT_KEY_COLS_MAX],
-						slast[SIFT_KEY_COLS_MAX];
-			int64		tmin = PG_INT64_MAX,
-						tmax = PG_INT64_MIN;
-
-			for (int k = 0; k < w->km_spec.ncols; k++)
-			{
-				const SiftColIn *c = &gcols[w->f->key_cols[k]];
-
-				sfirst[k] = km_cell_val(c, f0);
-				slast[k] = km_cell_val(c, f1 - 1);
-			}
-			if (tcol >= 0 && gcols[tcol].i != NULL)
-			{
-				const SiftColIn *tc = &gcols[tcol];
-
-				for (int r = f0; r < f1; r++)
-				{
-					if (tc->isnull != NULL && tc->isnull[r])
-						continue;
-					if (tc->tag != NULL && tc->tag[r] != 0)
-					{
-						tmin = PG_INT64_MIN;
-						tmax = PG_INT64_MAX;
-						break;
-					}
-					if (tc->i[r] < tmin)
-						tmin = tc->i[r];
-					if (tc->i[r] > tmax)
-						tmax = tc->i[r];
-				}
-			}
-			sift_key_marks_add_sub(w->km_builder, sfirst, slast, tmin, tmax);
-		}
-	}
+		sift_f2_marks_add_granule_sub(w->km_builder, &w->km_spec, w->f->key_cols, w->f->spec.time_cols[0] - 1, gcols, cnt);
 	sift_key_marks_add(w->km_builder, first, last);
 }
 

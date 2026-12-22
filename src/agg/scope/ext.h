@@ -116,6 +116,11 @@ extern bool sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, 
 									  bool allow_join, int *col_out, bool *is_text_out);
 extern const Var *sift_agg_scope_map_arg_chain(const Node *e, List **path_out);
 extern bool sift_agg_scope_mentions_rel(Node *n, Index relid);
+extern bool sift_agg_scope_fn_rel_path(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
+									   bool allow_join, bool want_recordset, int *col_out, bool *is_text_out,
+									   List **path_out, const RangeTblFunction **rtf_out);
+extern bool sift_agg_scope_fn_rel_isolated(PlannerInfo *root, const RelOptInfo *fn_rel, Relids all_rels);
+extern char *sift_agg_scope_expected_path(const SiftColSchema *cs, int att, const List *path, const char *suffix);
 
 /* The value of a constant of float4, float8, int2, int4 or int8 as a double: false for a NULL, another type, or an int8 out of the exact range of a double */
 extern bool sift_agg_scope_const_double(const Const *c, double *out);

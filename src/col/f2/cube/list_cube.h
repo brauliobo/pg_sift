@@ -88,5 +88,10 @@ extern bool sift_slc_read_dict(const struct SiftScopeSection *sec, const SiftSco
 							   uint32 **offs_out, char **data_out);
 extern bool sift_slc_read_key(const struct SiftScopeSection *sec, const SiftScopeListCubeHdr *hdr,
 							  int64 scope_key, SiftScopeListCubeCell **cells_out, uint32 *ncells_out);
+extern void sift_slc_rehash_slots(uint32 **slots, uint32 *nslots, uint32 n,
+								  uint32 (*hash_fn) (const void *ctx, uint32 idx), const void *ctx);
+extern int32 sift_slc_probe_slot(const uint32 *slots, uint32 nslots, uint32 hash,
+								 bool (*eq_fn) (const void *ctx, uint32 idx, const void *key),
+								 const void *ctx, const void *key, uint32 *pos_out);
 
 #endif

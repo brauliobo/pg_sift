@@ -4,7 +4,7 @@
  *
  * Stores a small LZ4-compressed flat SiftScopeMeta containing only the updated
  * scope keys (plus current part_map, absorbed tombstones, and journal stamps)
- * in a single inline SiftPart page referencing the immutable base SCT2 v6 part.
+ * in a single inline SiftPart page referencing the immutable base SCT2 opt-split part.
  */
 #include "postgres.h"
 

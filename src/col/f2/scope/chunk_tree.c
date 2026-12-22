@@ -520,6 +520,125 @@ opt_blob_has(const ScopePackedRange *b, uint64 off)
 	return b->raw_len > 0 && off >= b->raw_off && off < b->raw_off + b->raw_len;
 }
 
+static ScopeOptSubSlot *
+opt_lru_slot(ScopeOptCache *oc, bool verify, uint32 idx, uint32 raw_len, ScopeOptSubSlot **victim_out)
+{
+	ScopeOptSubSlot *victim = &oc->lru[0];
+
+	*victim_out = victim;
+	if (verify)
+		return NULL;
+	for (uint32 s = 0; s < SIFT_SCOPE_OPT_LRU_SLOTS; s++)
+	{
+		ScopeOptSubSlot *sl = &oc->lru[s];
+
+		if (sl->valid && sl->sub_idx == idx && sl->sub_len == raw_len && sl->sub_bytes != NULL)
+			return sl;
+		if (sl->used < victim->used)
+			victim = sl;
+	}
+	*victim_out = victim;
+	return NULL;
+}
+
+static void
+opt_lru_finish(ScopeChunkReader *r, ScopeOptCache *oc, ScopeOptSubSlot *victim,
+			   const ScopeHotSubKey *key, uint32 idx, uint32 raw_len, bool can_hot,
+			   const char *raw, uint32 in_off, uint32 n, char *out)
+{
+	memcpy(out, raw + in_off, n);
+	if (can_hot && !r->verify && !r->no_put)
+		(void) sift_scope_hot_sub_put(key, r->relhash, raw, raw_len);
+	if (!r->verify)
+	{
+		victim->valid = true;
+		victim->sub_idx = idx;
+		victim->sub_len = raw_len;
+		victim->used = ++oc->lru_clock;
+	}
+}
+
+static char *
+opt_lru_alloc_victim(ScopeChunkReader *r, ScopeOptSubSlot *victim, uint32 raw_len)
+{
+	if (victim->sub_cap < raw_len)
+	{
+		char	   *nb = MemoryContextAlloc(r->cx, raw_len);
+
+		if (victim->sub_bytes != NULL)
+			pfree(victim->sub_bytes);
+		victim->sub_bytes = nb;
+		victim->sub_cap = raw_len;
+	}
+	victim->valid = false;
+	return victim->sub_bytes;
+}
+
+static void
+read_opt_sub_payload(ScopeChunkReader *r, uint64 blob_off, const ScopeOptSubEntry *e,
+					 uint8 alg, const char *what, bool count_stats, char *raw)
+{
+	const uint32 clen = e->comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
+
+	if ((e->comp_len & SIFT_SCOPE_OPT_RAW_BIT) != 0)
+	{
+		if (clen != e->raw_len)
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid raw %s length.", what);
+		sift_scope_ctree_packed_read(r, blob_off + e->blob_off, clen, raw);
+	}
+	else
+	{
+		char	   *cbuf = palloc(Max(clen, 1U));
+
+		sift_scope_ctree_packed_read(r, blob_off + e->blob_off, clen, cbuf);
+		sift_colz_require(alg, what);
+		if (!sift_colz_decompress(alg, cbuf, clen, raw, e->raw_len))
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Damaged %s.", what);
+#ifdef SIFT_TESTING
+		if (count_stats)
+			sift_f2_scope_chunk_stats.decompressed_bytes += (int64) e->raw_len;
+#else
+		(void) count_stats;
+#endif
+		pfree(cbuf);
+	}
+}
+
+static void
+opt_lru_read_sub(ScopeChunkReader *r, ScopeOptCache *oc, const ScopePackedRange *b,
+				 uint32 sid, uint32 idx, const ScopeOptSubEntry *e, uint8 alg, const char *what,
+				 bool can_hot, bool check_crc, bool count_stats, uint32 in_off, uint32 n, char *out)
+{
+	ScopeOptSubSlot *victim;
+	ScopeOptSubSlot *hit = opt_lru_slot(oc, r->verify, idx, e->raw_len, &victim);
+
+	if (hit != NULL)
+	{
+		hit->used = ++oc->lru_clock;
+		memcpy(out, hit->sub_bytes + in_off, n);
+		return;
+	}
+	{
+		const ScopeHotSubKey key = sift_scope_sub_key(r, b->blob_off, b->blob_len, sid, idx);
+		const bool	reused = scope_sub_is_reused(r, &key);
+
+		if (can_hot && reader_cached(r, &key, in_off, n, e->raw_len, out, reused))
+			return;
+		{
+			const uint32 clen = e->comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
+			char	   *raw;
+
+			if (e->blob_off + clen > b->blob_len)
+				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated %s payload.", what);
+			raw = opt_lru_alloc_victim(r, victim, e->raw_len);
+			read_opt_sub_payload(r, b->blob_off, e, alg, what, count_stats, raw);
+			if (check_crc && sift_crc32c(raw, e->raw_len) != e->crc)
+				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "%s checksum mismatch.", what);
+			opt_lru_finish(r, oc, victim, &key, idx, e->raw_len, can_hot, raw, in_off, n, out);
+		}
+	}
+}
+
 static void
 opt_index_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, ScopeOptCache *oc)
 {
@@ -603,8 +722,7 @@ opt_blob_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, uint64
 						hi = oc->cnt,
 						found = PG_UINT32_MAX;
 			ScopeOptSubEntry e = {0};
-			uint32		clen,
-						in_off,
+			uint32		in_off,
 						n;
 
 			while (lo < hi)
@@ -631,86 +749,8 @@ opt_blob_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, uint64
 				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope opt sub-chunk lookup out of range.");
 			in_off = (uint32) (pos - e.raw_off);
 			n = (uint32) Min(rem, (uint64) (e.raw_len - in_off));
-			{
-				ScopeOptSubSlot *hit = NULL,
-							   *victim = &oc->lru[0];
-
-				if (!r->verify)
-				{
-					for (uint32 s = 0; s < SIFT_SCOPE_OPT_LRU_SLOTS; s++)
-					{
-						ScopeOptSubSlot *sl = &oc->lru[s];
-
-						if (sl->valid && sl->sub_idx == found && sl->sub_len == e.raw_len && sl->sub_bytes != NULL)
-						{
-							hit = sl;
-							break;
-						}
-						if (sl->used < victim->used)
-							victim = sl;
-					}
-				}
-				if (hit != NULL)
-				{
-					hit->used = ++oc->lru_clock;
-					memcpy(out, hit->sub_bytes + in_off, n);
-				}
-				else
-				{
-					const ScopeHotSubKey key = sift_scope_sub_key(r, b->blob_off, b->blob_len, sid, found);
-					const bool	can_hot = e.raw_len <= SIFT_SCOPE_CHUNK_BYTES;
-					const bool	reused = scope_sub_is_reused(r, &key);
-
-					if (!can_hot || !reader_cached(r, &key, in_off, n, e.raw_len, out, reused))
-					{
-						char	   *raw;
-
-						clen = e.comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
-						if (e.blob_off + clen > b->blob_len)
-							SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt sub-chunk payload.");
-						if (victim->sub_cap < e.raw_len)
-						{
-							char	   *nb = MemoryContextAlloc(r->cx, e.raw_len);
-
-							if (victim->sub_bytes != NULL)
-								pfree(victim->sub_bytes);
-							victim->sub_bytes = nb;
-							victim->sub_cap = e.raw_len;
-						}
-						victim->valid = false;
-						raw = victim->sub_bytes;
-						if ((e.comp_len & SIFT_SCOPE_OPT_RAW_BIT) != 0)
-						{
-							if (clen != e.raw_len)
-								SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid raw scope opt sub-chunk length.");
-							sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, raw);
-						}
-						else
-						{
-							char	   *cbuf = palloc(Max(clen, 1U));
-
-							sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, cbuf);
-							sift_colz_require(SIFT_CC_ALG_ZSTD, "scope opt sub-chunk");
-							if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, cbuf, clen, raw, e.raw_len))
-								SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Damaged scope opt sub-chunk.");
-#ifdef SIFT_TESTING
-							sift_f2_scope_chunk_stats.decompressed_bytes += (int64) e.raw_len;
-#endif
-							pfree(cbuf);
-						}
-						memcpy(out, raw + in_off, n);
-						if (can_hot && !r->verify && !r->no_put)
-							(void) sift_scope_hot_sub_put(&key, r->relhash, raw, e.raw_len);
-						if (!r->verify)
-						{
-							victim->valid = true;
-							victim->sub_idx = found;
-							victim->sub_len = e.raw_len;
-							victim->used = ++oc->lru_clock;
-						}
-					}
-				}
-			}
+			opt_lru_read_sub(r, oc, b, sid, found, &e, SIFT_CC_ALG_ZSTD, "scope opt sub-chunk",
+							 e.raw_len <= SIFT_SCOPE_CHUNK_BYTES, false, true, in_off, n, out);
 			pos += n;
 			out += n;
 			rem -= n;
@@ -762,8 +802,6 @@ opt_dir_read(ScopeChunkReader *r, const ScopePackedRange *b, uint64 off, uint64 
 		const uint32 idx = (uint32) (pos / SIFT_SCOPE_OPT_DIR_BLK);
 		const uint32 in_off = (uint32) (pos % SIFT_SCOPE_OPT_DIR_BLK);
 		ScopeOptSubEntry e;
-		ScopeOptSubSlot *hit = NULL,
-					   *victim = &oc->lru[0];
 		uint32		n;
 
 		if (idx >= oc->cnt)
@@ -775,79 +813,8 @@ opt_dir_read(ScopeChunkReader *r, const ScopePackedRange *b, uint64 off, uint64 
 		if (e.raw_len == 0 || in_off >= e.raw_len || e.raw_len > SIFT_SCOPE_OPT_DIR_BLK)
 			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope opt_dir block entry.");
 		n = (uint32) Min(rem, (uint64) (e.raw_len - in_off));
-		if (!r->verify)
-		{
-			for (uint32 s = 0; s < SIFT_SCOPE_OPT_LRU_SLOTS; s++)
-			{
-				ScopeOptSubSlot *sl = &oc->lru[s];
-
-				if (sl->valid && sl->sub_idx == idx && sl->sub_len == e.raw_len && sl->sub_bytes != NULL)
-				{
-					hit = sl;
-					break;
-				}
-				if (sl->used < victim->used)
-					victim = sl;
-			}
-		}
-		if (hit != NULL)
-		{
-			hit->used = ++oc->lru_clock;
-			memcpy(out, hit->sub_bytes + in_off, n);
-		}
-		else
-		{
-			const ScopeHotSubKey key = sift_scope_sub_key(r, b->blob_off, b->blob_len, SIFT_SCOPE_STREAM_OPT_DIR, idx);
-			const bool	reused = scope_sub_is_reused(r, &key);
-
-			if (!reader_cached(r, &key, in_off, n, e.raw_len, out, reused))
-			{
-				const uint32 clen = e.comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
-				char	   *raw;
-
-				if (e.blob_off + clen > b->blob_len)
-					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt_dir block payload.");
-				if (victim->sub_cap < e.raw_len)
-				{
-					char	   *nb = MemoryContextAlloc(r->cx, e.raw_len);
-
-					if (victim->sub_bytes != NULL)
-						pfree(victim->sub_bytes);
-					victim->sub_bytes = nb;
-					victim->sub_cap = e.raw_len;
-				}
-				victim->valid = false;
-				raw = victim->sub_bytes;
-				if ((e.comp_len & SIFT_SCOPE_OPT_RAW_BIT) != 0)
-				{
-					if (clen != e.raw_len)
-						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid raw scope opt_dir block length.");
-					sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, raw);
-				}
-				else
-				{
-					char	   *cbuf = palloc(Max(clen, 1U));
-
-					sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, cbuf);
-					sift_colz_require(SIFT_CC_ALG_LZ4, "scope opt_dir block");
-					if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, cbuf, clen, raw, e.raw_len))
-						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Damaged scope opt_dir block.");
-					pfree(cbuf);
-				}
-				if (sift_crc32c(raw, e.raw_len) != e.crc)
-					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope opt_dir block checksum mismatch.");
-				memcpy(out, raw + in_off, n);
-				if (!r->verify && !r->no_put)
-					(void) sift_scope_hot_sub_put(&key, r->relhash, raw, e.raw_len);
-				if (!r->verify)
-				{
-					victim->valid = true;
-					victim->sub_idx = idx;
-					victim->sub_len = e.raw_len;
-					victim->used = ++oc->lru_clock;
-				}
-			}
-		}
+		opt_lru_read_sub(r, oc, b, SIFT_SCOPE_STREAM_OPT_DIR, idx, &e, SIFT_CC_ALG_LZ4,
+						 "scope opt_dir block", true, true, false, in_off, n, out);
 		pos += n;
 		out += n;
 		rem -= n;

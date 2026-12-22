@@ -273,6 +273,18 @@ extern BlockNumber sift_derived_write_epoch_tree(Relation index, const SiftDeriv
 												 SiftUncommittedGuard *guard, BlockNumber *pages,
 												 BlockNumber below, uint16 *levels_out, uint32 *npages_out);
 
+extern void sift_derived_tree_shape_levels(int fan, int max_levels, int leaves,
+										   int *count, int *offset, int *levels_out, int *npages_out);
+extern void sift_derived_flush_pages(Relation index, BlockNumber *pending, int *nwrites,
+									 void (*fill) (char *image, int p, const BlockNumber *blocks, int nblocks, void *arg),
+									 void *arg);
+extern void sift_derived_v3_apply_root_fields(Relation index, BlockNumber blk, const GranuleDirPage *page,
+											  const DerivedRootV3 *root, int nrecords, SiftDerivedLedger *ledger);
+extern void sift_derived_read_root_branches_raw(Relation index, BlockNumber root_blk, uint64 gen,
+												uint32 magic, Size root_ext_sz, DerivedBranchEntry *out, int n);
+#ifdef SIFT_TESTING
+extern void sift_test_derived_read_state(Oid relid, SiftDerivedLedger *ledger, int *levels_out, int *nleaves_out);
+#endif
 extern void sift_derived_v3_decode_root(Relation index, BlockNumber blk, const GranuleDirPage *page,
 										int nrecords, SiftDerivedLedger *ledger, uint32 *leaves_out);
 extern void sift_derived_v3_encode_root(const SiftDerivedLedger *ledger, const SiftDerivedWatermark *validated,

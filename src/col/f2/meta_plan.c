@@ -337,3 +337,45 @@ sift_col_meta_read_tail_inline(Relation rel, SiftPartitionEntry **inline_entries
 		*tail_len_out = tlen;
 	return copy;
 }
+
+void
+sift_col_meta_tail_apply(Page page, uint64 set_flag, uint64 clear_mask,
+						 void *wire, Size syn_bytes, Size crc_off, Size crc_from)
+{
+	SiftColMetaPageData *m = SIFT_COL_META(page);
+	const Size	base_end = sift_col_meta_base_size(m);
+	const Size	prev_size = m->common.struct_size;
+
+	if (wire != NULL && syn_bytes > 0 && base_end + syn_bytes <= SIFT_PAGE_PAYLOAD)
+	{
+		if (crc_from > 0 && syn_bytes >= crc_from)
+		{
+			uint32		crc = sift_crc32c((const char *) wire + crc_from, syn_bytes - crc_from);
+
+			memcpy((char *) wire + crc_off, &crc, sizeof(crc));
+		}
+		memcpy(SiftPageGetData(page) + base_end, wire, syn_bytes);
+		if (prev_size > base_end + syn_bytes)
+			memset(SiftPageGetData(page) + base_end + syn_bytes, 0, prev_size - (base_end + syn_bytes));
+		m->common.compat_flags &= ~clear_mask;
+		m->common.compat_flags |= set_flag;
+		if (set_flag == SIFT_F24_PLANNER_COST_SYNOPSIS && m->common.format_minor < SIFT_F2_FMT_2_4)
+			m->common.format_minor = SIFT_F2_FMT_2_4;
+		sift_meta_seal(page, base_end + syn_bytes);
+		return;
+	}
+	m->common.compat_flags &= ~set_flag;
+	if (prev_size > base_end)
+		memset(SiftPageGetData(page) + base_end, 0, prev_size - base_end);
+	sift_meta_seal(page, base_end);
+}
+
+bool
+sift_col_meta_tail_check_hdr(const SiftColMetaPageData *meta, uint64 flag,
+							 const void *tail, Size tail_len, Size hdr_len, void *hdr_out)
+{
+	if (meta == NULL || (meta->common.compat_flags & flag) == 0 || tail == NULL || tail_len < hdr_len)
+		return false;
+	memcpy(hdr_out, tail, hdr_len);
+	return true;
+}

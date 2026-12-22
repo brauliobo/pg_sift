@@ -305,22 +305,12 @@ sift_colk_int_stats_neon(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *
 	hi = Max(vgetq_lane_s64(vhi, 0), vgetq_lane_s64(vhi, 1));
 	q0 = vaddvq_u64(vq0);
 	q1 = vaddvq_u64(vq1);
-	for (; i < n; i++)
-	{
-		int64		v = a[i];
-		uint64		sqr = (uint64) v * (uint64) v;
-
-		s = (int64) ((uint64) s + (uint64) v);
-		lo = Min(lo, v);
-		hi = Max(hi, v);
-		q0 += sqr & 0xFFFFFFFF;
-		q1 += sqr >> 32;
-	}
 	*mn = lo;
 	*mx = hi;
 	*sum = s;
 	sq[0] = q0;
 	sq[1] = q1;
+	sift_colk_int_stats_tail(a, i, n, mn, mx, sum, sq);
 }
 
 void
@@ -345,17 +335,10 @@ sift_colk_gather_stats_neon(const int64 *a, const uint32 *idx, uint32 n, int64 *
 	s = (int64) vaddvq_u64(vsum);
 	lo = Min(vgetq_lane_s64(vlo, 0), vgetq_lane_s64(vlo, 1));
 	hi = Max(vgetq_lane_s64(vhi, 0), vgetq_lane_s64(vhi, 1));
-	for (; k < n; k++)
-	{
-		int64		v = a[idx[k]];
-
-		s = (int64) ((uint64) s + (uint64) v);
-		lo = Min(lo, v);
-		hi = Max(hi, v);
-	}
 	*sum = s;
 	*mn = lo;
 	*mx = hi;
+	sift_colk_gather_stats_tail(a, idx, k, n, sum, mn, mx);
 }
 
 #endif

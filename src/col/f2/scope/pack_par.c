@@ -784,8 +784,8 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	return out->len - base_off;
 }
 
-static uint32
-opt_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap, uint64 off, uint64 end, uint32 max_sub)
+uint32
+sift_scope_opt_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap, uint64 off, uint64 end, uint32 max_sub)
 {
 	while (off < end)
 	{
@@ -801,6 +801,33 @@ opt_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap, uint64 off, uin
 		off += step;
 	}
 	return *cnt;
+}
+
+bool
+sift_scope_opt_copy_old_sub(ScopeChunkReader *old_ctree, SiftScopeWrite *out,
+							ScopeOptSubEntry *ent, const ScopeOptSubEntry *old_ent,
+							uint64 old_blob_off, uint64 old_blob_len,
+							char **comp_buf, Size *comp_cap)
+{
+	const uint32 clen = old_ent->comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
+
+	if (clen == 0 || old_ent->blob_off + clen > old_blob_len)
+		return false;
+	if (clen > *comp_cap)
+	{
+		*comp_cap = clen;
+		*comp_buf = *comp_buf == NULL ? palloc(*comp_cap) : repalloc(*comp_buf, *comp_cap);
+	}
+	sift_scope_ctree_packed_read(old_ctree, old_blob_off + old_ent->blob_off, clen, *comp_buf);
+	sift_scope_write(out, *comp_buf, clen);
+	ent->comp_len = old_ent->comp_len;
+	return true;
+}
+
+static uint32
+opt_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap, uint64 off, uint64 end, uint32 max_sub)
+{
+	return sift_scope_opt_blocks_add(arr, cnt, cap, off, end, max_sub);
 }
 
 static bool
@@ -922,22 +949,10 @@ sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 r
 		crc = sift_scope_opt_prepare_sub(out, base_off, &ents[i], raw_obj, start + ents[i].raw_off, &raw_buf, &raw_cap);
 		if (i < old_cnt && old_ents[i].raw_len == rlen && old_ents[i].crc == crc)
 		{
-			const uint32 clen = old_ents[i].comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
-
 			if (opt_try_cow_reuse(out, base_off, &ents[i], &old_ents[i], old_blob_off, old_blob_len))
 				continue;
-			if (old_ents[i].blob_off + clen <= old_blob_len)
-			{
-				if (clen > comp_cap)
-				{
-					comp_cap = clen;
-					comp_buf = comp_buf == NULL ? palloc(comp_cap) : repalloc(comp_buf, comp_cap);
-				}
-				sift_scope_ctree_packed_read(old_ctree, old_blob_off + old_ents[i].blob_off, clen, comp_buf);
-				sift_scope_write(out, comp_buf, clen);
-				ents[i].comp_len = old_ents[i].comp_len;
-				reused = true;
-			}
+			reused = sift_scope_opt_copy_old_sub(old_ctree, out, &ents[i], &old_ents[i],
+												 old_blob_off, old_blob_len, &comp_buf, &comp_cap);
 		}
 		if (!reused)
 			sift_scope_opt_compress_sub(out, &ents[i], raw_buf, rlen, level, &comp_buf, &comp_cap);

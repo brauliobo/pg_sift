@@ -113,7 +113,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	sift_scope_ctree_packed_read(r, 0, head_n, first);
 	memcpy(&hdr, first, sizeof(hdr));
 	if (hdr.magic != SIFT_SCOPE_CTREE_MAGIC ||
-		(hdr.version != SIFT_SCOPE_CTREE_VER_V6 && hdr.version != SIFT_SCOPE_CTREE_VER && hdr.version != SIFT_SCOPE_CTREE_VER_V4) ||
+		(hdr.version != SIFT_SCOPE_CTREE_VER_OPT_SPLIT && hdr.version != SIFT_SCOPE_CTREE_VER && hdr.version != SIFT_SCOPE_CTREE_VER_V4) ||
 		hdr.nchunks == 0 || hdr.nchunks > SIFT_SCOPE_CTREE_MAX_CHUNKS)
 		return false;
 	if (hdr.chunks_off < sizeof(hdr) || hdr.chunks_off > hdr.hot_hdr_off || (hdr.chunks_off - sizeof(hdr)) % sizeof(ScopePlaneSpan) != 0)
@@ -121,7 +121,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	need = hdr.chunks_off + (uint64) hdr.nchunks * sizeof(ScopeKeyRangeChunk) + 4 * sizeof(uint64) + sizeof(int) + 6 * sizeof(uint64);
 	if (cow != NULL)
 		need += sizeof(ScopePackedRange);
-	if (hdr.version >= SIFT_SCOPE_CTREE_VER_V6)
+	if (hdr.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT)
 		need += 3 * sizeof(ScopePackedRange);
 	else if (hdr.version >= SIFT_SCOPE_CTREE_VER)
 		need += 2 * sizeof(ScopePackedRange);
@@ -139,7 +139,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	}
 	r->locator = rel->rd_locator;
 	r->relhash = sift_f2_rel_hash(rel);
-	if (nextents != 0 && nextents != (hdr.version >= SIFT_SCOPE_CTREE_VER_V6 ? SIFT_SCOPE_EXTENT_SLOTS_V6(hdr.nchunks) :
+	if (nextents != 0 && nextents != (hdr.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT ? SIFT_SCOPE_EXTENT_SLOTS_OPT_SPLIT(hdr.nchunks) :
 									  hdr.version >= SIFT_SCOPE_CTREE_VER ? SIFT_SCOPE_EXTENT_SLOTS(hdr.nchunks) : SIFT_SCOPE_EXTENT_SLOTS_V4(hdr.nchunks)))
 		return false;
 	r->hdr = hdr;
@@ -171,7 +171,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		at += sizeof(r->dset_stream);
 		memcpy(&r->lazy_groups, hbuf + at, sizeof(r->lazy_groups));
 		at += sizeof(r->lazy_groups);
-		if (hdr.version >= SIFT_SCOPE_CTREE_VER_V6)
+		if (hdr.version >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT)
 			memcpy(&r->opt_dir, hbuf + at, sizeof(r->opt_dir));
 	}
 	if (halloc != NULL)

@@ -15,6 +15,8 @@
 
 #include "col/f2/agg/scope/run.h"
 #include "col/f2/cube/list_cube.h"
+#include "core/float4.h"
+#include "core/memtrack.h"
 
 typedef struct LcAggAcc
 {
@@ -85,49 +87,50 @@ lc_table_init(LcGroupTable *t, int naggs)
 	t->naggs = naggs;
 }
 
+static void
+lc_table_grow(LcGroupTable *t)
+{
+	uint32		ncap = Min(t->cap * 2, (uint32) (MaxAllocSize / sizeof(LcGroupEntry)));
+
+	t->entries = repalloc(t->entries, (Size) ncap * sizeof(LcGroupEntry));
+	t->cap = ncap;
+}
+
+static uint32
+lc_entry_hash_at(const void *ctx, uint32 idx)
+{
+	const LcGroupTable *t = (const LcGroupTable *) ctx;
+
+	return lc_group_hash(&t->entries[idx].key);
+}
+
+static bool
+lc_entry_eq_at(const void *ctx, uint32 idx, const void *key)
+{
+	const LcGroupTable *t = (const LcGroupTable *) ctx;
+
+	return lc_group_eq(&t->entries[idx].key, (const LcGroupKey *) key);
+}
+
 static LcGroupEntry *
 lc_table_find_or_add(LcGroupTable *t, const LcGroupKey *k)
 {
-	uint32		mask = t->nslots - 1;
-	uint32		pos = lc_group_hash(k) & mask;
+	uint32		pos = 0;
+	int32		found = sift_slc_probe_slot(t->slots, t->nslots, lc_group_hash(k),
+											lc_entry_eq_at, t, k, &pos);
 
-	while (t->slots[pos] != 0)
-	{
-		uint32		id = t->slots[pos] - 1;
-
-		if (lc_group_eq(&t->entries[id].key, k))
-			return &t->entries[id];
-		pos = (pos + 1) & mask;
-	}
+	if (found >= 0)
+		return &t->entries[found];
 	{
 		uint32		id = t->n++;
 
 		if (t->n > t->cap)
-		{
-			t->cap *= 2;
-			t->entries = repalloc(t->entries, t->cap * sizeof(LcGroupEntry));
-		}
+			lc_table_grow(t);
 		t->entries[id].key = *k;
 		t->entries[id].aggs = palloc0(Max(t->naggs, 1) * sizeof(LcAggAcc));
 		t->slots[pos] = id + 1;
 		if (t->n * 2 >= t->nslots)
-		{
-			uint32		ns = t->nslots * 2;
-			uint32	   *slots = palloc0(ns * sizeof(uint32));
-			uint32		nmask = ns - 1;
-
-			for (uint32 i = 0; i < t->n; i++)
-			{
-				uint32		p = lc_group_hash(&t->entries[i].key) & nmask;
-
-				while (slots[p] != 0)
-					p = (p + 1) & nmask;
-				slots[p] = i + 1;
-			}
-			pfree(t->slots);
-			t->slots = slots;
-			t->nslots = ns;
-		}
+			sift_slc_rehash_slots(&t->slots, &t->nslots, t->n, lc_entry_hash_at, t);
 		return &t->entries[id];
 	}
 }
@@ -194,7 +197,7 @@ lc_float_to_datum(double val, Oid restype)
 		case FLOAT8OID:
 			return Float8GetDatum(val);
 		case FLOAT4OID:
-			return Float4GetDatum((float4) val);
+			return sift_f4_datum(val);
 		case INT8OID:
 			return Int64GetDatum((int64) llrint(val));
 		case INT4OID:
@@ -302,7 +305,7 @@ sift_f2_scope_list_cube_run(ScopeState *st, SiftF2Scope *sc, const SiftScopeMont
 		return false;
 	}
 
-	work_cx = AllocSetContextCreate(CurrentMemoryContext, "sift scope list cube run", ALLOCSET_DEFAULT_SIZES);
+	work_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope list cube run");
 	old_cx = MemoryContextSwitchTo(work_cx);
 
 	sift_slc_read_dict(&sc->meta.list_cube, &hdr, &dict_offs, &dict_data);

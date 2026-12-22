@@ -66,5 +66,8 @@ extern void sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPa
 extern uint64 sift_f2_prefetch_spans(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans);
 /* Column-projected read ahead: prefetches only the pages of wanted chunks (want[c] for column c, plus _tid when want_tids; want == NULL delegates to sift_f2_prefetch_spans). */
 extern uint64 sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans, const bool *want, bool want_tids);
+extern SiftKeyVal sift_f2_marks_cell_val(const SiftColIn *c, int row);
+extern void sift_f2_marks_add_granule_sub(SiftKeyMarksBuilder *b, const SiftKeySpec *spec, const uint16 *key_cols,
+										  int time_col, const SiftColIn *gcols, int nrows);
 
 #endif							/* SIFT_F2_MARKS_H */

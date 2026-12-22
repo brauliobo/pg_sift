@@ -135,33 +135,56 @@ sift_opt_dir_read_footer(const SiftScopeSection *opt_dir, uint32 expect_magic, S
 	return true;
 }
 
+static bool
+opt_stream_verify_block(const SiftScopeSection *dir_sec, const SiftScopeOptStreamFooter *ft,
+						uint32 b, uint64 pay_end, uint64 *off_io)
+{
+	uint64		off = *off_io;
+	uint64		roff = 0;
+	uint32		lens[SIFT_OPT_STREAM_RESTART];
+	const uint32 cnt = Min(SIFT_OPT_STREAM_RESTART, ft->nframes - b * SIFT_OPT_STREAM_RESTART);
+
+	sift_scope_bytes_read(dir_sec, ft->restarts_off + (uint64) b * sizeof(uint64), sizeof(roff), &roff);
+	if (roff != off)
+		return false;
+	sift_scope_bytes_read(dir_sec, ft->lengths_off + (uint64) b * SIFT_OPT_STREAM_RESTART * sizeof(uint32),
+						  (uint64) cnt * sizeof(uint32), lens);
+	for (uint32 i = 0; i < cnt; i++)
+	{
+		if (off > pay_end || lens[i] > pay_end - off)
+			return false;
+		off += lens[i];
+	}
+	*off_io = off;
+	return true;
+}
+
+bool
+sift_opt_stream_verify_ranges(const SiftScopeSection *dir_sec, const SiftScopeOptStreamFooter *ft,
+							  uint64 pay_end, uint64 *off_out)
+{
+	uint64		off = 0;
+
+	for (uint32 b = 0; b < ft->nrestarts; b++)
+	{
+		if (!opt_stream_verify_block(dir_sec, ft, b, pay_end, &off))
+			return false;
+	}
+	*off_out = off;
+	return true;
+}
+
 bool
 sift_opt_stream_verify_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir, uint32 expect_magic)
 {
 	SiftScopeOptStreamFooter ft;
 	uint64		off = 0;
-	uint32		lens[SIFT_OPT_STREAM_RESTART];
 
 	if (pay_sec->len == 0)
 		return true;
 	if (!sift_opt_dir_read_footer(opt_dir, expect_magic, &ft))
 		return false;
-	for (uint32 b = 0; b < ft.nrestarts; b++)
-	{
-		uint64		roff = 0;
-		const uint32 cnt = Min(SIFT_OPT_STREAM_RESTART, ft.nframes - b * SIFT_OPT_STREAM_RESTART);
-
-		sift_scope_bytes_read(opt_dir, ft.restarts_off + (uint64) b * sizeof(uint64), sizeof(roff), &roff);
-		if (roff != off)
-			return false;
-		sift_scope_bytes_read(opt_dir, ft.lengths_off + (uint64) b * SIFT_OPT_STREAM_RESTART * sizeof(uint32),
-							  (uint64) cnt * sizeof(uint32), lens);
-		for (uint32 i = 0; i < cnt; i++)
-		{
-			if (off > pay_sec->len || lens[i] > pay_sec->len - off)
-				return false;
-			off += lens[i];
-		}
-	}
+	if (!sift_opt_stream_verify_ranges(opt_dir, &ft, pay_sec->len, &off))
+		return false;
 	return off == pay_sec->len;
 }

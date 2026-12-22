@@ -37,7 +37,7 @@ SELECT
             'k4', (((g + 11) % 10) + 1)
         )
     )
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 60000) g; -- 60,000 rows across 500 entities to populate multiple PAG2 v9 micro-blocks per granule
 VACUUM (FREEZE, ANALYZE) t_fact;
 CREATE INDEX idx_col ON t_fact USING sift_col (id, ent_id, dt, c1, doc)
     WITH (key_order = 'dt, ent_id', paths = 'doc.m.* float8', preagg = 'off');

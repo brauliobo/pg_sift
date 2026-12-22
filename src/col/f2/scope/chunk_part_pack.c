@@ -372,19 +372,7 @@ sift_scope_fill_chunk_keys(const SiftScopeSection *raw_obj, const ScopeKeyLayout
 static void
 route_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap, uint64 off, uint64 end)
 {
-	while (off < end)
-	{
-		const uint32 step = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES, end - off);
-
-		if (*cnt == *cap)
-		{
-			*cap = *cap == 0 ? 16 : *cap * 2;
-			/* check-memory: allow bounded by route section sub-chunks */
-			*arr = *arr == NULL ? palloc(*cap * sizeof(**arr)) : repalloc(*arr, *cap * sizeof(**arr));
-		}
-		(*arr)[(*cnt)++] = (ScopeOptSubEntry) {.raw_off = off, .raw_len = step};
-		off += step;
-	}
+	(void) sift_scope_opt_blocks_add(arr, cnt, cap, off, end, SIFT_SCOPE_CHUNK_BYTES);
 }
 
 uint64
@@ -552,18 +540,8 @@ sift_scope_pack_opt_dir(const SiftScopeSection *raw_obj, uint64 start, uint64 ra
 				out->len += clen;
 				continue;
 			}
-			if (clen > 0 && old_ents[i].blob_off + clen <= old_blob_len)
-			{
-				if (clen > comp_cap)
-				{
-					comp_cap = clen;
-					comp_buf = repalloc(comp_buf, comp_cap);
-				}
-				sift_scope_ctree_packed_read(old_ctree, old_blob_off + old_ents[i].blob_off, clen, comp_buf);
-				sift_scope_write(out, comp_buf, clen);
-				ents[i].comp_len = old_ents[i].comp_len;
-				reused = true;
-			}
+			reused = sift_scope_opt_copy_old_sub(old_ctree, out, &ents[i], &old_ents[i],
+												 old_blob_off, old_blob_len, &comp_buf, &comp_cap);
 		}
 		if (!reused)
 		{

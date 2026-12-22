@@ -67,7 +67,7 @@ SELECT g,
            'k6', round((5.5 + (g % 4))::numeric, 1),
            'k7', round((3.5 + (g % 6))::numeric, 1)
        )
-FROM generate_series(1, 64000) AS g;
+FROM generate_series(1, 64000) AS g; -- 64,000 rows across 180 days so daily map preagg has low compression vs raw sift_col
 
 VACUUM (FREEZE, ANALYZE) maps, scope_a, facts_day;
 

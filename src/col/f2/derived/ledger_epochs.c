@@ -175,18 +175,11 @@ typedef struct EpochShape
 static EpochShape
 epoch_shape_of(int nitems, int leaves, int *end, int *prior)
 {
-	EpochShape	shape = {.nitems = nitems, .levels = 1, .count = {leaves}, .end = end, .prior = prior};
+	EpochShape	shape = {.nitems = nitems, .end = end, .prior = prior};
 
-	for (int k = 0;; k++)
-	{
-		shape.offset[k] = shape.npages;
-		shape.npages += shape.count[k];
-		if (shape.count[k] == 1)
-			return shape;
-		SIFT_INVARIANT(k + 1 < EPOCH_TREE_LEVELS, "EpochTree levels fit the limit");
-		shape.count[k + 1] = (shape.count[k] + (int) EPOCH_TREE_BRANCH_CAP - 1) / (int) EPOCH_TREE_BRANCH_CAP;
-		shape.levels++;
-	}
+	sift_derived_tree_shape_levels((int) EPOCH_TREE_BRANCH_CAP, EPOCH_TREE_LEVELS, leaves,
+								   shape.count, shape.offset, &shape.levels, &shape.npages);
+	return shape;
 }
 
 static int
@@ -476,6 +469,23 @@ epoch_leaf_fits(const SiftDerivedEpoch *epochs, int start, int count)
 	return false;
 }
 
+static void
+epoch_layout_commit(const SiftDerivedEpoch *epochs, int bound, int match, int *end, int *prior, int *leaves)
+{
+	const int	prev_start = *leaves <= 1 ? 0 : end[*leaves - 2];
+
+	if (*leaves > 0 && epoch_leaf_fits(epochs, prev_start, bound - prev_start))
+	{
+		end[*leaves - 1] = bound;
+		prior[*leaves - 1] = -1;
+	}
+	else
+	{
+		prior[*leaves] = match;
+		end[(*leaves)++] = bound;
+	}
+}
+
 static EpochShape
 epoch_tree_layout(const SiftDerivedEpoch *epochs, int nitems,
 				  const SiftDerivedEpoch *old_epochs, const EpochShape *old_shape)
@@ -518,33 +528,13 @@ epoch_tree_layout(const SiftDerivedEpoch *epochs, int nitems,
 		}
 		if (i > start && (equal >= 0 || !epoch_leaf_fits(epochs, start, i - start + 1)))
 		{
-			if (leaves > 0 && epoch_leaf_fits(epochs, leaves == 1 ? 0 : end[leaves - 2],
-											  i - (leaves == 1 ? 0 : end[leaves - 2])))
-			{
-				end[leaves - 1] = i;
-				prior[leaves - 1] = -1;
-			}
-			else
-			{
-				prior[leaves] = match;
-				end[leaves++] = i;
-			}
+			epoch_layout_commit(epochs, i, match, end, prior, &leaves);
 			start = i;
 		}
 		if (start == i)
 			match = equal;
 	}
-	if (leaves > 0 && epoch_leaf_fits(epochs, leaves == 1 ? 0 : end[leaves - 2],
-									  nitems - (leaves == 1 ? 0 : end[leaves - 2])))
-	{
-		end[leaves - 1] = nitems;
-		prior[leaves - 1] = -1;
-	}
-	else
-	{
-		prior[leaves] = match;
-		end[leaves++] = nitems;
-	}
+	epoch_layout_commit(epochs, nitems, match, end, prior, &leaves);
 	return epoch_shape_of(nitems, leaves, end, prior);
 }
 
@@ -662,7 +652,8 @@ sift_derived_write_epoch_tree(Relation index, const SiftDerivedLedger *ledger,
 				if (has_old && was >= 0 && was < old_shape.count[0] &&
 					n == epoch_entry_count(&old_shape, 0, was))
 				{
-					const BlockNumber ob = old_blks[old_shape.offset[0] + was];
+					const int	old_slot = old_shape.offset[0] + was;
+					const BlockNumber ob = old_blks[old_slot];
 					const int	old_start = epoch_leaf_start(&old_shape, was);
 
 					if ((below == InvalidBlockNumber || ob < below) &&
@@ -695,7 +686,8 @@ sift_derived_write_epoch_tree(Relation index, const SiftDerivedLedger *ledger,
 				if (has_old && level < old_shape.levels && at < old_shape.count[level] &&
 					n == epoch_entry_count(&old_shape, level, at))
 				{
-					const BlockNumber ob = old_blks[old_shape.offset[level] + at];
+					const int	old_slot = old_shape.offset[level] + at;
+					const BlockNumber ob = old_blks[old_slot];
 					const BlockNumber *cur_ch = pages + shape.offset[level - 1] + at * (int) EPOCH_TREE_BRANCH_CAP;
 					const BlockNumber *old_ch = old_blks + old_shape.offset[level - 1] + at * (int) EPOCH_TREE_BRANCH_CAP;
 
@@ -720,13 +712,9 @@ sift_derived_write_epoch_tree(Relation index, const SiftDerivedLedger *ledger,
 			}
 			ordinals[nwrites++] = at;
 			if (nwrites == (int) lengthof(pending))
-			{
-				sift_f2_pages_write(index, pending, nwrites, fill_epoch_tree_node, &w);
-				nwrites = 0;
-			}
+				sift_derived_flush_pages(index, pending, &nwrites, fill_epoch_tree_node, &w);
 		}
-		if (nwrites > 0)
-			sift_f2_pages_write(index, pending, nwrites, fill_epoch_tree_node, &w);
+		sift_derived_flush_pages(index, pending, &nwrites, fill_epoch_tree_node, &w);
 	}
 	pfree(seps);
 	if (shape.end != NULL)

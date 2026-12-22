@@ -230,26 +230,18 @@ compile_walk(Node *n, ScopePlan *p)
 		add_col(p, (Expr *) n, sift_agg_scope_period_col(p, n));
 		return false;
 	}
-	if (p->spec.map_each)
 	{
-		const int	ms = sift_agg_scope_map_each_out_col(p, n);
+		int			s = -1;
+		ScopeColKind kind = SCOPE_COL_MAP_KEY;
 
-		if (ms >= 0)
-			return add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_MAP_KEY, ms)), false;
-	}
-	if (p->spec.list_cube)
-	{
-		const int	ls = sift_agg_scope_list_cube_out_col(p, n);
-
-		if (ls >= 0)
-			return add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_LC_STR, ls)), false;
-	}
-	if (p->spec.nlookup_groups > 0)
-	{
-		const int	ls = sift_agg_scope_lookup_out_col(p, n);
-
-		if (ls >= 0)
-			return add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_LOOKUP, ls)), false;
+		if (p->spec.map_each && (s = sift_agg_scope_map_each_out_col(p, n)) >= 0)
+			kind = SCOPE_COL_MAP_KEY;
+		else if (p->spec.list_cube && (s = sift_agg_scope_list_cube_out_col(p, n)) >= 0)
+			kind = SCOPE_COL_LC_STR;
+		else if (p->spec.nlookup_groups > 0 && (s = sift_agg_scope_lookup_out_col(p, n)) >= 0)
+			kind = SCOPE_COL_LOOKUP;
+		if (s >= 0)
+			return add_col(p, (Expr *) n, scope_col_slot(kind, s)), false;
 	}
 	if (p->bin_band_expr != NULL && equal(n, p->bin_band_expr))
 		return add_col(p, (Expr *) n, scope_col_slot(SCOPE_COL_BIN_BAND, 0)), false;

@@ -100,7 +100,6 @@ unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	3840842e0c13e7da	
 unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	ecd3746966d09d53	One pass over the query scan quals to substitute dummy parameter constants.
 nested-rescan	src/col/f2/preagg/delta.c	flush_dist_work	5cb5fffbefbcd4b8	Visits each distinct slot of each cell once: dw[c * nd + dslot] is a disjoint range per cell.
 nested-rescan	src/col/f2/preagg/delta.c	sift_preagg_v2_subtract	baad1ccd2dbb798e	Each row initializes exactly SIFT_PREAGG_MAX_DIMS offsets.
-nested-rescan	src/agg/filter/eval.c	sift_clause_eval	cec9aef1489aa1c5	One pass over at most SIFT_VEC_LEN / 64 bitmask words per predicate in the filter clause.
 nested-rescan	src/agg/group/gid_fold.c	group_compact_gid_fold	eb5937abeda12422	One pass over at most ng <= SIFT_VEC_LEN distinct groups in the current vector.
 nested-rescan	src/agg/group/gid_fold.c	group_gid_fold_slice	4f555237d4ea4edd	One pass over at most ng <= SIFT_VEC_LEN distinct groups in the current vector.
 unclassified-walk	src/agg/plan/cte_read_body.c	eval_col_walk	27d25cfdaae45873	One recursive pass over the planner expression AST to check unconditional column evaluation.
@@ -128,7 +127,6 @@ unclassified-walk	src/agg/plan/cte_projection.c	mat_cte_readers_walk	b29f6090db1
 unclassified-walk	src/agg/plan/cte_projection.c	mat_cte_body_prunable	73291d8c4bc58f8c	Planner-time pass over CTE body rtable entries checking security barriers.
 nested-rescan	src/col/f2/preagg/contrib_tree.c	sift_preagg_contrib_tree_build	ad0866f5b8813946	Outer loop is bounded by SIFT_CONTRIB_MAX_LEVELS (5) and buckets partition cur into disjoint fanout-16 slices.
 unclassified-walk	src/agg/scope/path.c	sift_agg_scope_summary_groups	8b7201cda6981b5b	Planner-time pass over query GROUP BY clauses estimating scope summary output groups.
-unclassified-walk	src/agg/scope/plan.c	compile_groups	264d24f7d019e6da	Planner-time pass over query GROUP BY clauses compiling scope grouping columns.
 unbounded-retry	src/col/f2/cube/merge_par.c	sift_scope_par_merge_worker	9af197f825192d6d	Monotonic atomic work-queue pop bounded by plan->nitems + plan->em_ranges.
 nested-rescan	src/col/f2/cube/merge_par.c	stitch_l1_nodes	b5d4231bfc417005	Consumes disjoint fixed-size chunks (take <= SHARD_L1_BATCH) advancing done += take.
 nested-rescan	src/col/f2/cube/merge_par.c	stitch_roots_and_topk	94009e8d18dd98a4	Consumes disjoint fixed-size chunks (take <= SHARD_ROOT_BATCH) advancing done += take.

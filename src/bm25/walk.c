@@ -188,9 +188,10 @@ verify_live2(Walk *w)
 		if (sift_live2_bounds_header(&l, &h, &bh) && bh.nentries > 0)
 		{
 			uint64		off = TYPEALIGN(8, (uint64) h.tbl_off + (uint64) h.nslots * sizeof(uint32)) + sizeof(bh);
-			SiftLive2BoundEntry *entries = palloc((Size) bh.nentries * sizeof(SiftLive2BoundEntry));
+			const uint32 n = Min(bh.nentries, (uint32) SIFT_LIVE2_BOUNDS_MAX);
+			SiftLive2BoundEntry *entries = palloc((Size) n * sizeof(SiftLive2BoundEntry));
 
-			sift_live_copy(&l, off, (uint64) bh.nentries * sizeof(SiftLive2BoundEntry), (uint8 *) entries);
+			sift_live_copy(&l, off, (uint64) n * sizeof(SiftLive2BoundEntry), (uint8 *) entries);
 			if (sift_live2_bounds_checksum(entries, bh.nentries) != bh.checksum)
 				corrupt(seg, "Bound override checksum mismatch (%u entries).", bh.nentries);
 			for (uint32 i = 0; i < bh.nentries; i++)

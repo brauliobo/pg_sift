@@ -21,7 +21,7 @@
 #include "core/memtrack.h"
 #include "col/f2/stats.h"
 #include "col/f2/agg/card_int.h"
-#include "col/f2/agg/col_synopsis.h"
+#include "col/f2/agg/synopsis.h"
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
 #include "col/f2/scope/scope.h"

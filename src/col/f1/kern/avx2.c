@@ -125,17 +125,10 @@ sift_colk_gather_stats_avx2(const int64 *a, const uint32 *idx, uint32 n, int64 *
 		vs = _mm256_add_epi64(vs, _mm256_permute4x64_epi64(vs, 0x4E));
 		s = (int64) ((uint64) _mm256_extract_epi64(vs, 0) + (uint64) _mm256_extract_epi64(vs, 1));
 	}
-	for (; i < n; i++)
-	{
-		int64		v = a[idx[i]];
-
-		s = (int64) ((uint64) s + (uint64) v);
-		lo = Min(lo, v);
-		hi = Max(hi, v);
-	}
 	*sum = s;
 	*mn = lo;
 	*mx = hi;
+	sift_colk_gather_stats_tail(a, idx, i, n, sum, mn, mx);
 }
 
 K2 __m256i

@@ -11,6 +11,7 @@
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/list_cube.h"
 #include "col/f2/store/jsonb_path.h"
+#include "core/memtrack.h"
 
 static bool
 group_has_map_key(const SiftF2Store *store, int parent)
@@ -72,7 +73,7 @@ sift_f2s_list_cube_detect(const SiftF2Store *store, const SiftF2ScopeCfg *cfg,
 				g.val_leaf[g.nval++] = (uint16) c;
 			}
 		}
-		if (g.nstr > 0)
+		if (g.nstr > 0 && ng < SIFT_SLC_MAX_GROUPS)
 			groups[ng++] = g;
 	}
 	return ng;
@@ -265,7 +266,7 @@ sift_f2s_list_cube_build(SiftScopeCursor *scan, int excl_leaf,
 		return false;
 
 	lcb = sift_slc_builder_new(groups, ng);
-	gcx = AllocSetContextCreate(CurrentMemoryContext, "sift scope list cube granule", ALLOCSET_DEFAULT_SIZES);
+	gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope list cube granule");
 	sift_f2s_cursor_begin_pass(scan);
 	i = first == 0 ? 0 : sift_f2s_cursor_find(scan, first);
 

@@ -118,7 +118,7 @@ bm25/cscan/keyed.c	loop*3	keyed_next
 bm25/deadkeys.c	allocate	sift_deadkeys_note_bound
 bm25/deadkeys.c	allocate*2	deadkeys_segment
 bm25/deadkeys.c	loop	row_any sift_deadkeys_apply_bounds sift_deadkeys_drop_file sift_deadkeys_live_block sift_deadkeys_tighten_bound
-bm25/deadkeys.c	loop*2	sift_deadkeys_clear tighten_page_bound
+bm25/deadkeys.c	loop*2	sift_bm25_row_max_bound sift_deadkeys_clear
 bm25/dict/dict.c	allocate	regex_prefix sift_dict_iter successor
 bm25/dict/dict.c	allocate*2	sift_dict_open_fmt
 bm25/dict/dict.c	allocate*4	sift_matcher_create
@@ -233,10 +233,9 @@ bm25/kernels/kernels.c	loop*2	sift_down
 bm25/kernels/neon.c	callback	bm25_accum_neon max_merge_neon prune_gt_neon
 bm25/kernels/neon.c	callback loop*3	knorm_neon
 bm25/kernels/neon.c	loop	accum8
-bm25/livebounds.c	allocate loop*2	sift_seg_refresh_bounds
+bm25/livebounds.c	allocate loop*2	cand_push sift_seg_refresh_bounds
 bm25/livebounds.c	loop	grp_block_bases row_any_words sift_seg_apply_live_bounds
-bm25/livebounds.c	loop*2	bound_term_cb grp_block_mask sb_dirty_blocks
-bm25/livebounds.c	loop*4	tighten_block
+bm25/livebounds.c	loop*2	bound_term_cb grp_block_mask sb_dirty_blocks tighten_block
 bm25/liveness.c	allocate	live2
 bm25/liveness.c	allocate loop	sift_seg_bulkdelete
 bm25/liveness.c	allocate loop*2	live_sb_offsets
@@ -299,10 +298,10 @@ bm25/posblk.c	loop*2	read_block sift_posblk_get stream_gaps
 bm25/posblk.c	loop*3	unary_seek
 bm25/posblk.c	loop*4	sift_posblk_open
 bm25/posblk.c	loop*4 read	stream_block
+bm25/posting/bmw128.c	loop	bmw128_ub_avx2 bmw128_ub_neon bmw128_ub_scalar
 bm25/posting/int.h	loop	get_v32
 bm25/posting/keys.c	loop	sift_keyspool_group
 bm25/posting/keys.c	loop*2	sift_keyspool_add sift_keyspool_list_restarts
-bm25/posting/bmw128.c	loop	bmw128_ub_avx2 bmw128_ub_neon bmw128_ub_scalar
 bm25/posting/posting.c		sift_post_open_stream
 bm25/posting/posting.c	allocate	cursor_buf post_open
 bm25/posting/posting.c	allocate*2	post_stream_alloc sift_post_clone
@@ -371,7 +370,7 @@ bm25/query/query.c	loop*3	lex_boost sift_query_canon_pattern
 bm25/rank/int.h	loop	unit_block_mask unit_mask_pages
 bm25/rank/int.h	loop*2	gidheap_at
 bm25/rank/rank.c	allocate	term_block_tf
-bm25/rank/rank.c	loop	offmask_any ord_is_canonical prune_leaves rank_seek_unit_pages score_canonical score_pruned seek_eq_cand seg_rewind sift_rank_end term_bases
+bm25/rank/rank.c	loop	offmask_any or_offmask_words ord_is_canonical prune_leaves rank_seek_unit_pages score_canonical score_pruned seek_eq_cand seg_rewind sift_rank_end term_bases
 bm25/rank/rank.c	loop*2	attr_codes attr_filter bridge_result filter_result res_pages term_mask tighten_dirty_block zero_rows
 bm25/rank/rank.c	loop*3	add_rows kids_mask leaf_accum leaf_order
 bm25/rank/rank.c	loop*4	score_block
@@ -476,8 +475,8 @@ bm25/unique.c	callback	prober_cleanup
 bm25/unique.c	loop	key_detail probe_locked same_key sift_bm25_unique_twins
 bm25/unique.c	loop*2	wbuf_candidates
 bm25/unique.c	loop*5	segment_candidates
-bm25/walk.c	allocate*2 loop*6	verify_live2
 bm25/walk.c	allocate*2 loop	verify_dead2
+bm25/walk.c	allocate*2 loop*6	verify_live2
 bm25/walk.c	allocate*3	sift_seg_walk
 bm25/walk.c	loop	df_class
 bm25/walk.c	loop*3	verify_live walk_docs

@@ -112,24 +112,14 @@ group_sum_f64_batch(AggAcc *acc, const double *v, const uint64 *mask, uint16 n)
 	AGG_FOR_EACH_ROW(mask, n, r)
 	{
 		uint64		bits;
-		int			exp;
-		int			top;
-		int			shift;
-
 		memcpy(&bits, &v[r], sizeof(bits));
 		if ((bits << 1) == 0)
 		{
 			fsum_put(acc, v[r]);
 			continue;
 		}
-		exp = (bits >> 52) & 0x7FF;
-		if (exp == 0 || exp == 0x7FF)
+		if (!sift_fsum_fast_bin_ok(bits, &bin))
 			return false;
-		top = (exp - 1 + 52) / SIFT_AGG_FSUM_BITS;
-		shift = top * SIFT_AGG_FSUM_BITS - (exp - 1);
-		if ((bin >= 0 && top != bin) || (bits & ((UINT64CONST(1) << shift) - 1)) != 0)
-			return false;
-		bin = top;
 	}
 	if (bin >= 0)
 	{

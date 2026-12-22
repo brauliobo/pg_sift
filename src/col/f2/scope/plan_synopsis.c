@@ -263,17 +263,11 @@ sift_scope_plan_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 					.member_count = r->member_count
 				};
 
-				if (ntop < SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS)
+				if (ntop < SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS || cand.row_count > top[ntop - 1].row_count)
 				{
-					top[ntop++] = cand;
-					if (ntop == SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS)
-						qsort(top, ntop, sizeof(top[0]), cmp_top_by_rows_desc);
-				}
-				else if (cand.row_count > top[ntop - 1].row_count)
-				{
-					uint32		pos = ntop - 1;
+					uint32		pos = ntop < SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS ? ntop++ : ntop - 1;
 
-					while (pos > 0 && cand.row_count > top[pos - 1].row_count)
+					while (pos > 0 && cmp_top_by_rows_desc(&cand, &top[pos - 1]) < 0)
 					{
 						top[pos] = top[pos - 1];
 						pos--;
@@ -313,42 +307,28 @@ sift_scope_plan_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 void
 sift_scope_plan_synopsis_apply(Page page, const SiftScopePlanSynopsis *syn, bool has_syn)
 {
-	SiftColMetaPageData *m = SIFT_COL_META(page);
-	const Size	base_end = sift_col_meta_base_size(m);
-	const Size	prev_size = m->common.struct_size;
+	const SiftColMetaPageData *m = SIFT_COL_META(page);
 
-	if (has_syn && syn != NULL && sift_f24_ext_write_allowed() &&
-		m->common.format_minor >= SIFT_F2_FMT_2_4 &&
-		syn->hdr.ntop_keys <= SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS)
+	if (!has_syn || syn == NULL || !sift_f24_ext_write_allowed() ||
+		m->common.format_minor < SIFT_F2_FMT_2_4 ||
+		syn->hdr.ntop_keys > SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS)
+	{
+		sift_col_meta_tail_apply(page, SIFT_F25_SCOPE_SYNOPSIS, SIFT_META_TAIL_SYNOPSIS_MASK, NULL, 0, 0, 0);
+		return;
+	}
 	{
 		const Size	syn_bytes = sift_scope_plan_synopsis_bytes(syn->hdr.ntop_keys);
+		SiftScopePlanSynopsis out;
 
-		if (base_end + syn_bytes <= SIFT_PAGE_PAYLOAD)
-		{
-			SiftScopePlanSynopsis out;
-
-			out.hdr = syn->hdr;
-			if (syn->hdr.ntop_keys > 0)
-				memcpy(out.top_keys, syn->top_keys, (Size) syn->hdr.ntop_keys * sizeof(out.top_keys[0]));
-			out.hdr.derived_link_gen = m->derived_link_gen;
-			out.hdr.derived_link_blk = m->derived_link_blk;
-			out.hdr.nderived_links = m->nderived_links;
-			out.hdr.covered_base_rows = m->total_rows;
-			out.hdr.crc32c = sift_crc32c((const char *) &out + SCOPE_SYN_CRC_FROM,
-										 syn_bytes - SCOPE_SYN_CRC_FROM);
-			memcpy(SiftPageGetData(page) + base_end, &out, syn_bytes);
-			if (prev_size > base_end + syn_bytes)
-				memset(SiftPageGetData(page) + base_end + syn_bytes, 0, prev_size - (base_end + syn_bytes));
-			m->common.compat_flags &= ~SIFT_META_TAIL_SYNOPSIS_MASK;
-			m->common.compat_flags |= SIFT_F25_SCOPE_SYNOPSIS;
-			sift_meta_seal(page, base_end + syn_bytes);
-			return;
-		}
+		memcpy(&out, syn, syn_bytes);
+		out.hdr.derived_link_gen = m->derived_link_gen;
+		out.hdr.derived_link_blk = m->derived_link_blk;
+		out.hdr.nderived_links = m->nderived_links;
+		out.hdr.covered_base_rows = m->total_rows;
+		sift_col_meta_tail_apply(page, SIFT_F25_SCOPE_SYNOPSIS, SIFT_META_TAIL_SYNOPSIS_MASK,
+								 &out, syn_bytes,
+								 offsetof(SiftScopePlanSynopsisHdr, crc32c), SCOPE_SYN_CRC_FROM);
 	}
-	m->common.compat_flags &= ~SIFT_F25_SCOPE_SYNOPSIS;
-	if (prev_size > base_end)
-		memset(SiftPageGetData(page) + base_end, 0, prev_size - base_end);
-	sift_meta_seal(page, base_end);
 }
 
 bool
@@ -356,29 +336,15 @@ sift_scope_plan_synopsis_decode(const SiftColMetaPageData *meta, const void *tai
 								SiftScopePlanSynopsis *out)
 {
 	SiftScopePlanSynopsisHdr hdr;
-	Size		expected;
-	uint32		crc;
 
 	memset(out, 0, sizeof(*out));
-	if (meta == NULL || (meta->common.compat_flags & SIFT_F25_SCOPE_SYNOPSIS) == 0 ||
-		tail == NULL || tail_len < sizeof(hdr))
-		return false;
-	memcpy(&hdr, tail, sizeof(hdr));
-	if (hdr.magic != SIFT_SCOPE_SYNOPSIS_MAGIC ||
-		hdr.version != SIFT_SCOPE_SYNOPSIS_VERSION ||
-		hdr.ntop_keys > SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS ||
-		hdr.ndims > SIFT_SCOPE_LAYOUT_DIMS ||
-		hdr.nrollups > SIFT_SCOPE_LAYOUT_ROLLUPS ||
-		hdr.nrings > SIFT_SCOPE_TOPK_RINGS_CAP ||
-		hdr.derived_link_gen != meta->derived_link_gen ||
-		hdr.derived_link_blk != meta->derived_link_blk ||
-		hdr.nderived_links != meta->nderived_links)
-		return false;
-	expected = sift_scope_plan_synopsis_bytes(hdr.ntop_keys);
-	if (tail_len != expected)
-		return false;
-	crc = sift_crc32c((const char *) tail + SCOPE_SYN_CRC_FROM, tail_len - SCOPE_SYN_CRC_FROM);
-	if (crc != hdr.crc32c)
+	if (!sift_col_meta_tail_check_hdr(meta, SIFT_F25_SCOPE_SYNOPSIS, tail, tail_len, sizeof(hdr), &hdr) ||
+		hdr.magic != SIFT_SCOPE_SYNOPSIS_MAGIC || hdr.version != SIFT_SCOPE_SYNOPSIS_VERSION ||
+		hdr.ntop_keys > SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS || hdr.ndims > SIFT_SCOPE_LAYOUT_DIMS ||
+		hdr.nrollups > SIFT_SCOPE_LAYOUT_ROLLUPS || hdr.nrings > SIFT_SCOPE_TOPK_RINGS_CAP ||
+		!sift_col_meta_derived_links_match(meta, hdr.derived_link_gen, hdr.derived_link_blk, hdr.nderived_links) ||
+		tail_len != sift_scope_plan_synopsis_bytes(hdr.ntop_keys) ||
+		!sift_col_meta_tail_crc_ok(tail, tail_len, SCOPE_SYN_CRC_FROM, hdr.crc32c))
 		return false;
 	out->hdr = hdr;
 	if (hdr.ntop_keys > 0)

@@ -24,7 +24,7 @@
 #include "col/f2/heap_probe.h"
 #include "col/f2/lookup/decl.h"
 #include "col/pg.h"
-#include "col/f2/agg/col_synopsis.h"
+#include "col/f2/agg/synopsis.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/build/int.h"
 #include "col/api/validate.h"

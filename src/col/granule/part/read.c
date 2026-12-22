@@ -565,12 +565,48 @@ sift_lazy_granule_open(Relation rel, const SiftPart *part, uint32 g, SiftLazyGra
 	sift_lazy_granule_open_desc(rel, part, g, &d, lg);
 }
 
+static const SiftChunkRef *
+lazy_chunk_ref(Relation rel, const SiftLazyGranule *lg, const SiftGranuleHeader *h,
+			   uint32 hdrlen, int chunk, uint64 *end_out)
+{
+	const SiftChunkRef *ref;
+	uint64		end;
+
+	if (chunk < 0 || (uint32) chunk >= lg->nchunks)
+		SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Chunk %d is not in a granule of %u chunks.", chunk, lg->nchunks);
+	if (lg->loaded[chunk])
+		return NULL;
+	ref = &h->chunks[chunk];
+	end = (uint64) ref->off + ref->len;
+	if (end > lg->gd.data_len || ref->off < hdrlen)
+		SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Chunk %d of a granule lies outside it.", chunk);
+	*end_out = end;
+	return ref;
+}
+
+static uint64
+push_byte_range(SiftByteRange **ranges, int *nr, int *rcap, uint64 base, uint32 from, uint64 end)
+{
+	if (from >= end)
+		return 0;
+	if (*nr == *rcap)
+	{
+		int			ncap = Min(*rcap * 2, (int) (MaxAllocSize / sizeof(SiftByteRange)));
+
+		*ranges = repalloc(*ranges, (Size) ncap * sizeof(SiftByteRange));
+		*rcap = ncap;
+	}
+	(*ranges)[(*nr)++] = (SiftByteRange) {.off = base + from,.len = (uint32) (end - from),.dst_off = from};
+	return end - from;
+}
+
 uint64
 sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int n)
 {
 	const SiftGranuleHeader *h = (const SiftGranuleHeader *) lg->rec;
 	uint32		hdrlen = offsetof(SiftGranuleHeader, chunks) + lg->nchunks * sizeof(SiftChunkRef);
-	SiftByteRange *ranges = palloc(Max(n, 1) * sizeof(SiftByteRange));
+	int			rcap = Max(n, 1);
+	SiftByteRange *ranges = palloc((Size) rcap * sizeof(SiftByteRange));
 	int			nr = 0;
 	uint64		bytes = 0;
 
@@ -578,23 +614,12 @@ sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int
 	{
 		const SiftChunkRef *ref;
 		uint64		end;
-		uint32		from;
 
-		if (chunks[i] < 0 || (uint32) chunks[i] >= lg->nchunks)
-			SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Chunk %d is not in a granule of %u chunks.", chunks[i], lg->nchunks);
-		if (lg->loaded[chunks[i]])
+		ref = lazy_chunk_ref(rel, lg, h, hdrlen, chunks[i], &end);
+		if (ref == NULL)
 			continue;
-		ref = &h->chunks[chunks[i]];
-		end = (uint64) ref->off + ref->len;
-		if (end > lg->gd.data_len || ref->off < hdrlen)
-			SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Chunk %d of a granule lies outside it.", chunks[i]);
 		lg->loaded[chunks[i]] = true;
-		from = Max(ref->off, lg->prefix_len);
-		if (from < end)
-		{
-			ranges[nr++] = (SiftByteRange) {.off = lg->base + from,.len = end - from,.dst_off = from};
-			bytes += end - from;
-		}
+		bytes += push_byte_range(&ranges, &nr, &rcap, lg->base, Max(ref->off, lg->prefix_len), end);
 	}
 	read_granule_ranges(rel, lg->part, ranges, nr, lg->rec);
 	pfree(ranges);
@@ -619,17 +644,11 @@ sift_lazy_granule_load_framed(Relation rel, SiftLazyGranule *lg, const int *chun
 	{
 		const SiftChunkRef *ref;
 		uint64		end;
-		uint32		from;
 		bool		partial = false;
 
-		if (chunks[i] < 0 || (uint32) chunks[i] >= lg->nchunks)
-			SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Chunk %d is not in a granule of %u chunks.", chunks[i], lg->nchunks);
-		if (lg->loaded[chunks[i]])
+		ref = lazy_chunk_ref(rel, lg, h, hdrlen, chunks[i], &end);
+		if (ref == NULL)
 			continue;
-		ref = &h->chunks[chunks[i]];
-		end = (uint64) ref->off + ref->len;
-		if (end > lg->gd.data_len || ref->off < hdrlen)
-			SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Chunk %d of a granule lies outside it.", chunks[i]);
 		if ((ref->enc & SIFT_ENC_FRAMED) != 0 &&
 			(ref->flags & SIFT_CHUNK_ALL_VALID) != 0 &&
 			(ref->flags & (SIFT_CHUNK_COMPRESSED | SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ELEMS | SIFT_CHUNK_ALL_NULL)) == 0 &&
@@ -669,41 +688,33 @@ sift_lazy_granule_load_framed(Relation rel, SiftLazyGranule *lg, const int *chun
 					memcpy(&fhdr, lg->rec + ref->off, sizeof(fhdr));
 					if (fhdr.frame_rows == SIFT_FRAME_ROWS && fhdr.nframes == nframes)
 					{
+						uint32		run_start = nframes;
+
 						foff = (const uint32 *) (lg->rec + ref->off + 8);
-						for (uint32 f = 0; f < nframes;)
+						for (uint32 f = 0; f <= nframes; f++)
 						{
-							uint32		f_end,
-										lo,
-										hi;
+							bool		want = f < nframes && (((need[f >> 6] >> (f & 63)) & 1) != 0);
 
-							if (!((need[f >> 6] >> (f & 63)) & 1))
+							if (want)
 							{
-								f++;
-								continue;
+								if (run_start == nframes)
+									run_start = f;
 							}
-							f_end = f + 1;
-							while (f_end < nframes && ((need[f_end >> 6] >> (f_end & 63)) & 1))
-								f_end++;
-							lo = foff[f];
-							hi = foff[f_end];
-							if (lo <= hi && hi <= ref->len - table)
+							else if (run_start < nframes)
 							{
-								uint32		abs_lo = ref->off + table + lo;
-								uint32		abs_hi = ref->off + table + hi;
-								uint32		rfrom = Max(abs_lo, lg->prefix_len);
+								uint32		lo = foff[run_start];
+								uint32		hi = foff[f];
 
-								if (rfrom < abs_hi)
+								if (lo <= hi && hi <= ref->len - table)
 								{
-									if (nr == rcap)
-									{
-										rcap *= 2;
-										ranges = repalloc(ranges, (Size) rcap * sizeof(SiftByteRange));
-									}
-									ranges[nr++] = (SiftByteRange) {.off = lg->base + rfrom,.len = abs_hi - rfrom,.dst_off = rfrom};
-									bytes += abs_hi - rfrom;
+									uint32		abs_lo = ref->off + table + lo;
+									uint32		abs_hi = ref->off + table + hi;
+									uint32		rfrom = Max(abs_lo, lg->prefix_len);
+
+									bytes += push_byte_range(&ranges, &nr, &rcap, lg->base, rfrom, abs_hi);
 								}
+								run_start = nframes;
 							}
-							f = f_end;
 						}
 						partial = true;
 						if (sparse_decodes != NULL)
@@ -715,17 +726,7 @@ sift_lazy_granule_load_framed(Relation rel, SiftLazyGranule *lg, const int *chun
 		if (!partial)
 		{
 			lg->loaded[chunks[i]] = true;
-			from = Max(ref->off, lg->prefix_len);
-			if (from < end)
-			{
-				if (nr == rcap)
-				{
-					rcap *= 2;
-					ranges = repalloc(ranges, (Size) rcap * sizeof(SiftByteRange));
-				}
-				ranges[nr++] = (SiftByteRange) {.off = lg->base + from,.len = end - from,.dst_off = from};
-				bytes += end - from;
-			}
+			bytes += push_byte_range(&ranges, &nr, &rcap, lg->base, Max(ref->off, lg->prefix_len), end);
 		}
 	}
 	read_granule_ranges(rel, lg->part, ranges, nr, lg->rec);

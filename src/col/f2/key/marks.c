@@ -25,7 +25,7 @@ struct SiftKeyMarksBuilder
 };
 
 static uint64
-sift_key_marks_v1_size(uint32 n, uint8 key_bytes, bool has_hi)
+sift_key_marks_base_size(uint32 n, uint8 key_bytes, bool has_hi)
 {
 	return sizeof(SiftKeyMarksHdr) + (uint64) n * key_bytes * (has_hi ? 2 : 1);
 }
@@ -89,10 +89,12 @@ sift_key_marks_add_sub(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const Si
 	kb = b->spec.key_bytes;
 	if (b->nsub == b->sub_cap)
 	{
-		b->sub_cap = b->sub_cap ? b->sub_cap * 2 : 256;
+		uint32		ncap = b->sub_cap ? b->sub_cap * 2 : 256;
+
 		b->sub_bytes = b->sub_bytes ?
-			repalloc(b->sub_bytes, (Size) b->sub_cap * b->sub_stride) :
-			palloc((Size) b->sub_cap * b->sub_stride);
+			repalloc(b->sub_bytes, (Size) ncap * b->sub_stride) :
+			palloc((Size) ncap * b->sub_stride);
+		b->sub_cap = ncap;
 	}
 	dst = b->sub_bytes + (Size) b->nsub * b->sub_stride;
 	sift_key_enc_tuple(&b->spec, first, b->spec.ncols, dst, &cut);
@@ -115,14 +117,18 @@ sift_key_marks_add(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKe
 
 	if (b->n == b->cap)
 	{
-		b->cap = b->cap ? b->cap * 2 : 64;
-		b->bytes = b->bytes ? repalloc(b->bytes, (Size) b->cap * stride) : palloc((Size) b->cap * stride);
+		uint32		ncap = b->cap ? b->cap * 2 : 64;
+
+		if ((uint64) ncap * stride > MaxAllocSize)
+			ncap = (uint32) (MaxAllocSize / stride);
+		b->bytes = b->bytes ? repalloc(b->bytes, (Size) ncap * stride) : palloc((Size) ncap * stride);
 		if (b->has_sub)
 		{
 			b->sub_off = b->sub_off ?
-				repalloc(b->sub_off, ((Size) b->cap + 1) * sizeof(uint32)) :
-				palloc0(((Size) b->cap + 1) * sizeof(uint32));
+				repalloc(b->sub_off, ((Size) ncap + 1) * sizeof(uint32)) :
+				palloc0(((Size) ncap + 1) * sizeof(uint32));
 		}
+		b->cap = ncap;
 	}
 	sift_key_enc_tuple(&b->spec, first, b->spec.ncols, b->bytes + (Size) b->n * stride, &cut);
 	if (b->has_hi)
@@ -143,13 +149,13 @@ sift_key_marks_aux_bytes(const void *buf, uint64 len)
 	memcpy(&hdr, buf, sizeof(hdr));
 	if (hdr.magic != SIFT_KEY_MARKS_MAGIC || !(hdr.flags & SIFT_KEY_MARKS_SUBGRAN))
 		return len;
-	return Min(len, sift_key_marks_v1_size(hdr.ngranules, hdr.key_bytes, (hdr.flags & SIFT_KEY_MARKS_HAS_HI) != 0));
+	return Min(len, sift_key_marks_base_size(hdr.ngranules, hdr.key_bytes, (hdr.flags & SIFT_KEY_MARKS_HAS_HI) != 0));
 }
 
 void *
 sift_key_marks_finish(SiftKeyMarksBuilder *b, uint64 *len)
 {
-	uint64		body = sift_key_marks_v1_size(b->n, b->spec.key_bytes, b->has_hi) - sizeof(SiftKeyMarksHdr);
+	uint64		body = sift_key_marks_base_size(b->n, b->spec.key_bytes, b->has_hi) - sizeof(SiftKeyMarksHdr);
 	bool		emit_sub = b->has_sub && b->has_hi && b->nsub > 0 && b->sub_off != NULL;
 	uint64		sub_off_len = emit_sub ? sift_key_marks_sub_off_bytes(b->n) : 0;
 	uint64		sub_body_len = emit_sub ? (uint64) b->nsub * b->sub_stride : 0;
@@ -201,7 +207,7 @@ sift_key_marks_open(const void *blob, uint64 len, const SiftKeySpec *spec, uint3
 	SiftKeyMarksHdr hdr;
 	bool		has_hi;
 	bool		has_sub;
-	uint64		v1_len;
+	uint64		base_len;
 
 	if (len < sizeof(hdr))
 		return "the key marks are shorter than their header";
@@ -221,7 +227,7 @@ sift_key_marks_open(const void *blob, uint64 len, const SiftKeySpec *spec, uint3
 		return "the key marks are for another number of granules than the part has";
 	has_hi = (hdr.flags & SIFT_KEY_MARKS_HAS_HI) != 0;
 	has_sub = hdr.version == SIFT_KEY_MARKS_VERSION_V2 && (hdr.flags & SIFT_KEY_MARKS_SUBGRAN) != 0;
-	v1_len = sift_key_marks_v1_size(hdr.ngranules, hdr.key_bytes, has_hi);
+	base_len = sift_key_marks_base_size(hdr.ngranules, hdr.key_bytes, has_hi);
 	*km = (SiftKeyMarks) {
 		.base = (const uint8 *) blob + sizeof(hdr),
 		.ngranules = hdr.ngranules,
@@ -232,7 +238,7 @@ sift_key_marks_open(const void *blob, uint64 len, const SiftKeySpec *spec, uint3
 	};
 	if (!has_sub)
 	{
-		if (len != v1_len)
+		if (len != base_len)
 			return "the key marks are not the size their header says";
 		return NULL;
 	}
@@ -245,16 +251,18 @@ sift_key_marks_open(const void *blob, uint64 len, const SiftKeySpec *spec, uint3
 		const uint32 *offs;
 		uint32		prev = 0;
 
-		if (len < v1_len + sizeof(sh) + off_bytes)
+		if (len < base_len + sizeof(sh) + off_bytes)
 			return "the sub-granule key marks are shorter than their header";
-		memcpy(&sh, (const uint8 *) blob + v1_len, sizeof(sh));
+		memcpy(&sh, (const uint8 *) blob + base_len, sizeof(sh));
 		if (sh.frame_rows != SIFT_KEY_SUBGRAN_ROWS)
 			return "the sub-granule key marks have an unsupported frame size";
 		stride = sift_key_marks_sub_stride(hdr.key_bytes, sh.time_col);
-		if (len != v1_len + sizeof(sh) + off_bytes + (uint64) sh.total_sub * stride)
+		if (len != base_len + sizeof(sh) + off_bytes + (uint64) sh.total_sub * stride)
 			return "the sub-granule key marks are not the size their header says";
-		offs = (const uint32 *) ((const uint8 *) blob + v1_len + sizeof(sh));
-		for (uint64 g = 0; g <= hdr.ngranules; g++)
+		offs = (const uint32 *) ((const uint8 *) blob + base_len + sizeof(sh));
+		const uint64 n = (uint64) hdr.ngranules + 1;
+
+		for (uint64 g = 0; g < n; g++)
 		{
 			uint32		o = offs[g];
 
@@ -268,7 +276,7 @@ sift_key_marks_open(const void *blob, uint64 len, const SiftKeySpec *spec, uint3
 		km->total_sub = sh.total_sub;
 		km->sub_stride = stride;
 		km->sub_off = offs;
-		km->sub_base = (const uint8 *) blob + v1_len + sizeof(sh) + off_bytes;
+		km->sub_base = (const uint8 *) blob + base_len + sizeof(sh) + off_bytes;
 	}
 	return NULL;
 }
@@ -331,7 +339,7 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 {
 	SiftKeyMarksHdr first,
 				out_hdr;
-	uint64		total_v1 = sizeof(SiftKeyMarksHdr);
+	uint64		total_base = sizeof(SiftKeyMarksHdr);
 	uint64		at;
 	uint32		ng = 0;
 	uint8	   *out;
@@ -348,7 +356,7 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 	for (int i = 0; i < n; i++)
 	{
 		SiftKeyMarksHdr h;
-		uint64		v1_len;
+		uint64		base_len;
 		bool		i_sub;
 
 		if (lens[i] < sizeof(h))
@@ -359,11 +367,11 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 			h.nkey_cols != first.nkey_cols || h.key_bytes != first.key_bytes ||
 			((h.flags & SIFT_KEY_MARKS_HAS_HI) != 0) != has_hi)
 			return NULL;
-		v1_len = sift_key_marks_v1_size(h.ngranules, h.key_bytes, has_hi);
+		base_len = sift_key_marks_base_size(h.ngranules, h.key_bytes, has_hi);
 		i_sub = h.version == SIFT_KEY_MARKS_VERSION_V2 && (h.flags & SIFT_KEY_MARKS_SUBGRAN) != 0;
 		if (!i_sub)
 		{
-			if (lens[i] != v1_len)
+			if (lens[i] != base_len)
 				return NULL;
 			all_sub = false;
 		}
@@ -373,12 +381,12 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 			uint64		off_bytes = sift_key_marks_sub_off_bytes(h.ngranules);
 			uint32		stride;
 
-			if (!has_hi || lens[i] < v1_len + sizeof(sh) + off_bytes)
+			if (!has_hi || lens[i] < base_len + sizeof(sh) + off_bytes)
 				return NULL;
-			memcpy(&sh, (const uint8 *) blobs[i] + v1_len, sizeof(sh));
+			memcpy(&sh, (const uint8 *) blobs[i] + base_len, sizeof(sh));
 			stride = sift_key_marks_sub_stride(h.key_bytes, sh.time_col);
 			if (sh.frame_rows != SIFT_KEY_SUBGRAN_ROWS ||
-				lens[i] != v1_len + sizeof(sh) + off_bytes + (uint64) sh.total_sub * stride)
+				lens[i] != base_len + sizeof(sh) + off_bytes + (uint64) sh.total_sub * stride)
 				return NULL;
 			if (i == 0)
 				sub_time_col = sh.time_col;
@@ -388,14 +396,14 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 		}
 		exact &= (h.flags & SIFT_KEY_MARKS_EXACT) != 0;
 		ng += h.ngranules;
-		total_v1 += v1_len - sizeof(h);
+		total_base += base_len - sizeof(h);
 	}
 	if (total_sub > PG_UINT32_MAX)
 		all_sub = false;
 	{
 		uint32		sub_stride = all_sub ? sift_key_marks_sub_stride(first.key_bytes, sub_time_col) : 0;
 		uint64		sub_off_len = all_sub ? sift_key_marks_sub_off_bytes(ng) : 0;
-		uint64		total = total_v1 + (all_sub ? sizeof(SiftKeySubMarksHdr) + sub_off_len + total_sub * sub_stride : 0);
+		uint64		total = total_base + (all_sub ? sizeof(SiftKeySubMarksHdr) + sub_off_len + total_sub * sub_stride : 0);
 
 		out = palloc0((Size) total);
 		out_hdr = first;
@@ -412,7 +420,7 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 			uint64		gbytes;
 
 			memcpy(&h, blobs[i], sizeof(h));
-			gbytes = sift_key_marks_v1_size(h.ngranules, h.key_bytes, has_hi) - sizeof(h);
+			gbytes = sift_key_marks_base_size(h.ngranules, h.key_bytes, has_hi) - sizeof(h);
 			if (gbytes > 0)
 			{
 				memcpy(out + at, (const uint8 *) blobs[i] + sizeof(h), (Size) gbytes);
@@ -442,7 +450,7 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 				const uint8 *src_sub;
 
 				memcpy(&h, blobs[i], sizeof(h));
-				iv1 = sift_key_marks_v1_size(h.ngranules, h.key_bytes, has_hi);
+				iv1 = sift_key_marks_base_size(h.ngranules, h.key_bytes, has_hi);
 				ioff_bytes = sift_key_marks_sub_off_bytes(h.ngranules);
 				memcpy(&ish, (const uint8 *) blobs[i] + iv1, sizeof(ish));
 				src_off = (const uint32 *) ((const uint8 *) blobs[i] + iv1 + sizeof(ish));
@@ -469,8 +477,8 @@ sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint6
 				.sub_time_col = all_sub ? sub_time_col : 0,
 				.total_sub = all_sub ? (uint32) total_sub : 0,
 				.sub_stride = sub_stride,
-				.sub_off = all_sub ? (const uint32 *) (out + total_v1 + sizeof(SiftKeySubMarksHdr)) : NULL,
-				.sub_base = all_sub ? out + total_v1 + sizeof(SiftKeySubMarksHdr) + sub_off_len : NULL,
+				.sub_off = all_sub ? (const uint32 *) (out + total_base + sizeof(SiftKeySubMarksHdr)) : NULL,
+				.sub_base = all_sub ? out + total_base + sizeof(SiftKeySubMarksHdr) + sub_off_len : NULL,
 			};
 
 			if (sift_key_marks_check(&km) != NULL)

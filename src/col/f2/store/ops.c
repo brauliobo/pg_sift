@@ -22,7 +22,7 @@
 #include "col/f2/store/ops_int.h"
 #include "col/f2/store/schema.h"
 #include "col/f2/agg/bridge.h"
-#include "col/f2/agg/col_synopsis.h"
+#include "col/f2/agg/synopsis.h"
 #include "col/f2/agg/format.h"
 #include "core/catname.h"
 #include "core/sift.h"
@@ -234,30 +234,26 @@ f2_stats(Oid relid, bool is_table, SiftStoreStats *out)
 	rel = relation_open(relid, AccessShareLock);
 	{
 		uint64		syn_live = 0;
+		double		live_rows;
 
 		if (sift_col_plan_synopsis_stats(rel, &syn_live))
 		{
-			*out = (SiftStoreStats) {
-				.live_rows = (double) syn_live,
-				.stored_bytes = (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ,
-				.allvis_frac = allvis_frac(rel, is_table),
-				.addr_frac = 0.0
-			};
-			relation_close(rel, AccessShareLock);
-			if (stats_ht != NULL)
-			{
-				StatsMemo  *entry = hash_search(stats_ht, &mkey, HASH_ENTER, NULL);
-
-				*entry = (StatsMemo) {.key = mkey,.inval = inval,.cid = cid,.stats = *out};
-			}
-			return true;
+			live_rows = (double) syn_live;
+			addr_frac = 0.0;
 		}
+		else
+		{
+			plan = sift_plan_cache_get_plan(rel);
+			addr_frac = is_table ? 0.0 : sift_plan_tail_stats(rel, &plan, cx != NULL ? cx : CurrentMemoryContext).addr_frac;
+			live_rows = (double) (plan->total_rows - Min(plan->total_dead, plan->total_rows));
+		}
+		*out = (SiftStoreStats) {
+			.live_rows = live_rows,
+			.stored_bytes = (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ,
+			.allvis_frac = allvis_frac(rel, is_table),
+			.addr_frac = addr_frac
+		};
 	}
-	plan = sift_plan_cache_get_plan(rel);
-	addr_frac = is_table ? 0.0 : sift_plan_tail_stats(rel, &plan, cx != NULL ? cx : CurrentMemoryContext).addr_frac;
-
-	*out = (SiftStoreStats) {.live_rows = (double) (plan->total_rows - Min(plan->total_dead, plan->total_rows)),.stored_bytes = (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ,
-		.allvis_frac = allvis_frac(rel, is_table),.addr_frac = addr_frac};
 	relation_close(rel, AccessShareLock);
 	if (stats_ht != NULL)
 	{

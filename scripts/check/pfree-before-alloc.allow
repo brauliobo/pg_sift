@@ -119,7 +119,6 @@ src/col/f2/del/delvec_delta.c	bucket_add	b->cap
 src/col/f2/del/delvec_delta.c	bucket_of	bs->cap
 src/col/f2/del/delvec_delta.c	buckets_rehash	bs->slots
 src/col/f2/journal.c	collect_keys	l->cap
-src/col/f2/key/marks.c	sift_key_marks_add	b->cap
 src/col/f2/l0/stage.c	tid_htab_alloc	st->tid_htab
 src/col/f2/l0/stage_part.c	part_htab_rebuild	st->part_htab
 src/col/f2/pin_win.c	slab_for	sl->slab

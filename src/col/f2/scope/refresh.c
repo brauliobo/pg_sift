@@ -151,6 +151,17 @@ note_fallback_reason(const char **out, const char *reason)
 		*out = reason;
 }
 
+static void
+note_scope_build_ledger(const SiftScopeStorage *storage, const SiftScopeBuildSpec *spec, bool ranged, bool partial)
+{
+	if (storage->build == NULL || ranged || partial)
+		return;
+	storage->build->ledger.header.total_linked_rows = spec->nrows;
+	storage->build->ledger.links_base_rows = true;
+	storage->build->ledger.scope_absorbed = spec->absorbed != NULL &&
+		(spec->absorbed->nentries > 0 || FullTransactionIdIsValid(spec->absorbed->seen));
+}
+
 static bool
 refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, const SiftF2ScopeCfg *of_old, const SiftManifestRead *mr, Snapshot snap,
 					   SiftScopeMeta *old, const SiftF2PartDiff *diff, SiftConnKeys *changed, SiftScopePairMap *pairs, SiftManifestScopeRef *ref, SiftPartDesc *summary,
@@ -341,13 +352,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 			sift_f2s_obj_close(&out);
 			if (ref->flags & SIFT_SCOPEREF_ACTIVE)
 			{
-				if (storage->build != NULL && !ranged && !diff->partial)
-				{
-					storage->build->ledger.header.total_linked_rows = spec.nrows;
-					storage->build->ledger.links_base_rows = true;
-					storage->build->ledger.scope_absorbed = spec.absorbed != NULL &&
-						(spec.absorbed->nentries > 0 || FullTransactionIdIsValid(spec.absorbed->seen));
-				}
+				note_scope_build_ledger(storage, &spec, ranged, diff->partial);
 				sift_f2s_range_resume_clear(owner, cfg.ord);
 			}
 		}
@@ -366,13 +371,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 										 (ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
 			if (ref->flags & SIFT_SCOPEREF_ACTIVE)
 			{
-				if (storage->build != NULL && !ranged && !diff->partial)
-				{
-					storage->build->ledger.header.total_linked_rows = spec.nrows;
-					storage->build->ledger.links_base_rows = true;
-					storage->build->ledger.scope_absorbed = spec.absorbed != NULL &&
-						(spec.absorbed->nentries > 0 || FullTransactionIdIsValid(spec.absorbed->seen));
-				}
+				note_scope_build_ledger(storage, &spec, ranged, diff->partial);
 				if (ranged && changed->n > 0 && (old->hdr.flags & SIFT_SMETA_CODED_MEM) == 0)
 					sift_f2s_range_resume_record(owner, cfg.ord, summary != NULL ? summary->part_gen : ref->meta_gen,
 												 changed->keys[changed->n - 1], snap);

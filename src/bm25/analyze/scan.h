@@ -178,6 +178,47 @@ SIFT_FMV_DEFINE(static, int, skip_separators, (const uint8 * SIFT_RESTRICT s, in
 	}
 	return p;
 })
+
+static inline void
+scan_ascii_utf8_masks(bool utf8, uint32 *word, uint32 *high)
+{
+	if (!utf8)
+	{
+		*word |= *high;
+		*high = 0;
+	}
+}
+
+static inline int
+scan_ascii_find_start(const uint8 *s, int len, int stride, bool can_skip, uint32 word, uint32 high, int *p, int *st)
+{
+	if (!(word | high))
+	{
+		if (can_skip)
+			*p += skip_separators(s + *p + stride, len - *p - stride);
+		return 0;
+	}
+	*st = *p + pg_rightmost_one_pos32(word | high);
+	if (high & (1U << (*st - *p)))
+		return -1;
+	*p = *st - stride;
+	return 0;
+}
+
+static inline int
+scan_ascii_finish(int p, int st, uint32 stop, uint32 high, int *i, int *start)
+{
+	int			e = p + pg_rightmost_one_pos32(stop);
+
+	if (high & stop & -stop)
+	{
+		*i = st;
+		return -1;
+	}
+	*start = st;
+	*i = e;
+	return Min(e - st, TERM_CAP);
+}
 #endif
 
 #if defined(__x86_64__)
@@ -203,40 +244,20 @@ scan_ascii_avx2(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *sta
 					word = (uint32) _mm256_movemask_epi8(_mm256_or_si256(l, digit)),
 					stop;
 
-		word |= a->utf8 ? 0 : high;
-		if (!a->utf8)
-			high = 0;
+		scan_ascii_utf8_masks(a->utf8, &word, &high);
 		if (st < 0)
 		{
-			if (!(word | high))
-			{
-				p += skip_separators(s + p + 32, len - p - 32);
-				continue;
-			}
-			st = p + pg_rightmost_one_pos32(word | high);
-			if (high & (1U << (st - p)))
+			if (scan_ascii_find_start(s, len, 32, true, word, high, &p, &st) < 0)
 			{
 				*i = st;
 				return -1;
 			}
-			p = st - 32;
 			continue;
 		}
 		if (p - st < TERM_CAP)
 			_mm256_storeu_si256((__m256i *) (dst + p - st), _mm256_or_si256(v, _mm256_and_si256(l, vlow)));
 		if ((stop = ~word))
-		{
-			int			e = p + pg_rightmost_one_pos32(stop);
-
-			if (high & stop & -stop)
-			{
-				*i = st;
-				return -1;
-			}
-			*start = st;
-			*i = e;
-			return Min(e - st, TERM_CAP);
-		}
+			return scan_ascii_finish(p, st, stop, high, i, start);
 	}
 	for (; p + 16 <= len; p += 16)
 	{
@@ -248,31 +269,17 @@ scan_ascii_avx2(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *sta
 					word = (uint32) _mm_movemask_epi8(_mm_or_si128(l, digit)),
 					stop;
 
-		word |= a->utf8 ? 0 : high;
-		if (!a->utf8)
-			high = 0;
+		scan_ascii_utf8_masks(a->utf8, &word, &high);
 		if (st < 0)
 		{
-			if (!(word | high))
-				continue;
-			st = p + pg_rightmost_one_pos32(word | high);
-			if (high & (1U << (st - p)))
+			if (scan_ascii_find_start(s, len, 16, false, word, high, &p, &st) < 0)
 				break;
-			p = st - 16;
 			continue;
 		}
 		if (p - st < TERM_CAP)
 			_mm_storeu_si128((__m128i *) (dst + p - st), _mm_or_si128(v, _mm_and_si128(l, _mm_set1_epi8((char) lower))));
 		if ((stop = ~word & 0xFFFF))
-		{
-			int			e = p + pg_rightmost_one_pos32(stop);
-
-			if (high & stop & -stop)
-				break;
-			*start = st;
-			*i = e;
-			return Min(e - st, TERM_CAP);
-		}
+			return scan_ascii_finish(p, st, stop, high, i, start);
 	}
 	*i = st >= 0 ? st : p;
 	return -1;
@@ -302,34 +309,17 @@ scan_ascii_neon(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *sta
 					word = ascii_movemask(vorrq_u8(l, digit)),
 					stop;
 
-		word |= a->utf8 ? 0 : high;
-		if (!a->utf8)
-			high = 0;
+		scan_ascii_utf8_masks(a->utf8, &word, &high);
 		if (st < 0)
 		{
-			if (!(word | high))
-			{
-				p += skip_separators(s + p + 16, len - p - 16);
-				continue;
-			}
-			st = p + pg_rightmost_one_pos32(word | high);
-			if (high & (1U << (st - p)))
+			if (scan_ascii_find_start(s, len, 16, true, word, high, &p, &st) < 0)
 				break;
-			p = st - 16;
 			continue;
 		}
 		if (p - st < TERM_CAP)
 			vst1q_u8((uint8 *) (dst + p - st), vorrq_u8(v, vandq_u8(l, vdupq_n_u8(lower))));
 		if ((stop = ~word & 0xFFFF))
-		{
-			int			e = p + pg_rightmost_one_pos32(stop);
-
-			if (high & stop & -stop)
-				break;
-			*start = st;
-			*i = e;
-			return Min(e - st, TERM_CAP);
-		}
+			return scan_ascii_finish(p, st, stop, high, i, start);
 	}
 	*i = st >= 0 ? st : p;
 	return -1;

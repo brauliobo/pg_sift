@@ -73,6 +73,29 @@ bp_encode(const uint64 *vals, uint32 n, uint8 bw, SiftPartBuf *out)
 	out->len = base + nbytes;
 }
 
+static inline uint64
+unpack_bits_tail(const uint8 *src, uint64 bitpos, uint32 bw)
+{
+	uint64		v = 0;
+	uint64		byte_i = bitpos >> 3;
+	uint32		bit_off = (uint32) (bitpos & 7u);
+	uint32		rem = bw;
+	uint32		shift = 0;
+
+	while (rem > 0)
+	{
+		const uint32 take = Min(rem, 8u - bit_off);
+		const uint64 chunk = (src[byte_i] >> bit_off) & ((1u << take) - 1u);
+
+		v |= chunk << shift;
+		shift += take;
+		rem -= take;
+		byte_i++;
+		bit_off = 0;
+	}
+	return v;
+}
+
 static bool
 bp_decode_for(SiftSpan *sp, uint32 n, uint8 bw, uint64 base, uint64 *out)
 {
@@ -154,26 +177,7 @@ bp_decode_for(SiftSpan *sp, uint32 n, uint8 bw, uint64 base, uint64 *out)
 			}
 		}
 		for (; i < n; i++, bitpos += bw)
-		{
-			uint64		v = 0;
-			uint64		byte_i = bitpos >> 3;
-			uint32		bit_off = (uint32) (bitpos & 7u);
-			uint32		rem = bw;
-			uint32		shift = 0;
-
-			while (rem > 0)
-			{
-				const uint32 take = Min(rem, 8u - bit_off);
-				const uint64 chunk = (src[byte_i] >> bit_off) & ((1u << take) - 1u);
-
-				v |= chunk << shift;
-				shift += take;
-				rem -= take;
-				byte_i++;
-				bit_off = 0;
-			}
-			out[i] = v;
-		}
+			out[i] = unpack_bits_tail(src, bitpos, bw);
 		if (base != 0 && tail_start < n)
 			sift_cck->for_i64[SIFT_COLW_64](out + tail_start, n - tail_start, (int64) base, (int64 *) (out + tail_start));
 	}
@@ -241,26 +245,7 @@ bp_decode_delta_for(SiftSpan *sp, uint32 n, uint8 bw, uint64 first, uint64 dmin_
 						tmp[k + 1] = (uint32) ((w >> (bitpos & 7u)) & mask);
 					}
 				for (; k < chunk; k++, bitpos += bw)
-				{
-					uint64		v = 0;
-					uint64		byte_i = bitpos >> 3;
-					uint32		bit_off = (uint32) (bitpos & 7u);
-					uint32		rem = bw;
-					uint32		shift = 0;
-
-					while (rem > 0)
-					{
-						const uint32 take = Min(rem, 8u - bit_off);
-						const uint64 piece = (src[byte_i] >> bit_off) & ((1u << take) - 1u);
-
-						v |= piece << shift;
-						shift += take;
-						rem -= take;
-						byte_i++;
-						bit_off = 0;
-					}
-					tmp[k + 1] = (uint32) v;
-				}
+					tmp[k + 1] = (uint32) unpack_bits_tail(src, bitpos, bw);
 			}
 			sift_cck->prefix64(tmp, chunk + 1u, (int64 *) (out + pos), (int64) out[pos], (int64) dmin_u);
 			pos += chunk;

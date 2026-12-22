@@ -298,15 +298,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	}
 	if (marks != NULL)
 		sift_part_add_section(secs, &nsec, SEC_KEY_MARKS, 0, marks, marks_len, false);
-	if (w->daymask != NULL)
-	{
-		uint64		dm_len = 0;
-		void	   *dm_sec = sift_daymask_finish(w->daymask, &dm_len);
-
-		w->daymask = NULL;
-		if (dm_sec != NULL && dm_len > 0)
-			sift_part_add_section(secs, &nsec, SEC_TIME_DAYMASK, 0, dm_sec, dm_len, false);
-	}
+	sift_daymask_add_section(&w->daymask, secs, &nsec);
 	if (stats_in)
 		sift_part_add_section(secs, &nsec, SEC_COL_STATS, 0, statsec, stats_len, false);
 	if (w->mstats != NULL)

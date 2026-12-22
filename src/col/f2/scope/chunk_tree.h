@@ -18,7 +18,7 @@
 #define SIFT_SCOPE_CTREE_MAGIC		0x53435432U /* "SCT2" */
 #define SIFT_SCOPE_CTREE_VER_V4		4
 #define SIFT_SCOPE_CTREE_VER		5
-#define SIFT_SCOPE_CTREE_VER_V6		6
+#define SIFT_SCOPE_CTREE_VER_OPT_SPLIT		6
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	1024
 #define SIFT_SCOPE_COW_TARGET_PACKED	(UINT64CONST(6) << 20)
 #define SIFT_SCOPE_COW_SAMPLE_MIN	(16 * SIFT_SCOPE_COW_TARGET_PACKED)
@@ -54,7 +54,7 @@
 #define SIFT_SCOPE_EXTENT_BIT		(UINT64CONST(1) << 63)
 #define SIFT_SCOPE_EXTENT_SLOTS_V4(n)	(2 * (n) + 3)
 #define SIFT_SCOPE_EXTENT_SLOTS(n)	(2 * (n) + 5)
-#define SIFT_SCOPE_EXTENT_SLOTS_V6(n)	(2 * (n) + 6)
+#define SIFT_SCOPE_EXTENT_SLOTS_OPT_SPLIT(n)	(2 * (n) + 6)
 
 typedef struct ScopeChunkExtent
 {
@@ -538,5 +538,11 @@ extern uint64 sift_scope_pack_opt_dir(const SiftScopeSection *raw_obj, uint64 st
 									  SiftScopeWrite *out, ScopeChunkReader *old_ctree, uint64 *new_blob_off);
 extern bool sift_scope_ctree_read_em_directory(ScopeChunkReader *r, uint64 packed_len);
 extern bool sift_scope_ctree_opt_blob_valid(const ScopeChunkReader *r, const ScopePackedRange *b, uint64 raw_lim, uint64 packed_len);
+extern uint32 sift_scope_opt_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap,
+										uint64 off, uint64 end, uint32 max_sub);
+extern bool sift_scope_opt_copy_old_sub(ScopeChunkReader *old_ctree, SiftScopeWrite *out,
+										ScopeOptSubEntry *ent, const ScopeOptSubEntry *old_ent,
+										uint64 old_blob_off, uint64 old_blob_len,
+										char **comp_buf, Size *comp_cap);
 
 #endif							/* SIFT_F2_SCOPE_CHUNK_TREE_H */

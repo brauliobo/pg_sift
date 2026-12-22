@@ -75,6 +75,8 @@ extern bool sift_opt_stream_read_frame(const SiftScopeMeta *m, uint32 expect_mag
 extern bool sift_opt_stream_verify(const SiftScopeSection *sec, uint32 expect_magic);
 extern bool sift_opt_stream_verify_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir,
 									  uint32 expect_magic);
+extern bool sift_opt_stream_verify_ranges(const SiftScopeSection *dir_sec, const SiftScopeOptStreamFooter *ft,
+										  uint64 pay_end, uint64 *off_out);
 
 extern uint8 sift_opt_dset_present_mask(const SiftScopeCubeAcc *a);
 extern uint16 sift_opt_group_present_mask(const SiftScopeCubeAcc *a);

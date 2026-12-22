@@ -317,10 +317,9 @@ sift_deadkeys_live_block(SiftSegment *seg, const SiftDocChunk *dc, int b,
 	return memcmp(tm, tmc, sizeof(uint64) * SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS) != 0;
 }
 
-static uint8
-tighten_page_bound(const SiftBm25 *ref, const uint64 all_row[SIFT_OFFMASK_WORDS],
-				   const uint64 live_row[SIFT_OFFMASK_WORDS], const uint16 *drow,
-				   const uint8 *tf, uint32 *rankp, uint8 max_q, uint8 cur_bound)
+uint8
+sift_bm25_row_max_bound(const SiftBm25 *bm, const uint64 *all_row, const uint64 *live_row,
+						const uint8 *tf, const uint16 *drow, uint8 max_q, uint8 cur_bound, uint32 *rankp)
 {
 	uint32		rank = *rankp;
 
@@ -343,7 +342,7 @@ tighten_page_bound(const SiftBm25 *ref, const uint64 all_row[SIFT_OFFMASK_WORDS]
 
 			if (live & m)
 			{
-				uint8		q = sift_kern_bound_u8(ref, tf ? tf[rank] : 1, drow[w * 64 + bit]);
+				uint8		q = sift_kern_bound_u8(bm, tf ? tf[rank] : 1, drow[w * 64 + bit]);
 
 				if (q > max_q)
 				{
@@ -361,6 +360,14 @@ tighten_page_bound(const SiftBm25 *ref, const uint64 all_row[SIFT_OFFMASK_WORDS]
 	}
 	*rankp = rank;
 	return max_q;
+}
+
+static uint8
+tighten_page_bound(const SiftBm25 *ref, const uint64 all_row[SIFT_OFFMASK_WORDS],
+				   const uint64 live_row[SIFT_OFFMASK_WORDS], const uint16 *drow,
+				   const uint8 *tf, uint32 *rankp, uint8 max_q, uint8 cur_bound)
+{
+	return sift_bm25_row_max_bound(ref, all_row, live_row, tf, drow, max_q, cur_bound, rankp);
 }
 
 uint8

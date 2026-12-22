@@ -7,6 +7,7 @@
 #include "col/f2/cube/list_cube.h"
 #include "col/f2/cube/meta.h"
 #include "col/compress.h"
+#include "core/memtrack.h"
 #include <math.h>
 
 typedef struct SlcCellKey
@@ -95,7 +96,7 @@ slc_kahan_add(double *sum, double *comp, double v)
 SiftScopeListCubeBuilder *
 sift_slc_builder_new(const SiftScopeListCubeGroup *groups, uint16 ngroups)
 {
-	MemoryContext mcxt = AllocSetContextCreate(CurrentMemoryContext, "sift scope list cube", ALLOCSET_DEFAULT_SIZES);
+	MemoryContext mcxt = sift_mem_allocset_create(CurrentMemoryContext, "sift scope list cube");
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
 	SiftScopeListCubeBuilder *b = palloc0(sizeof(*b));
 
@@ -130,6 +131,62 @@ sift_slc_builder_invalidate(SiftScopeListCubeBuilder *b, uint8 group_idx)
 		b->groups[group_idx].complete = 0;
 }
 
+static void
+slc_grow_strings(SiftScopeListCubeBuilder *b)
+{
+	uint32		ncap = Min(b->str_cap * 2, (uint32) SIFT_SLC_MAX_STRINGS);
+
+	b->strs = repalloc(b->strs, (Size) ncap * sizeof(char *));
+	b->str_lens = repalloc(b->str_lens, (Size) ncap * sizeof(uint32));
+	b->str_cap = ncap;
+}
+
+static void
+slc_grow_cells(SiftScopeListCubeBuilder *b)
+{
+	uint32		ncap = Min(b->cell_cap * 2, (uint32) SIFT_SLC_MAX_CELLS);
+
+	b->cells = repalloc(b->cells, (Size) ncap * sizeof(SlcCellEntry));
+	b->cell_cap = ncap;
+}
+
+void
+sift_slc_rehash_slots(uint32 **slots_ptr, uint32 *nslots_ptr, uint32 n,
+					  uint32 (*hash_fn) (const void *ctx, uint32 idx), const void *ctx)
+{
+	uint32		ns = *nslots_ptr * 2;
+	uint32	   *slots = palloc0((Size) ns * sizeof(uint32));
+	uint32		nmask = ns - 1;
+
+	for (uint32 i = 0; i < n; i++)
+	{
+		uint32		p = hash_fn(ctx, i) & nmask;
+
+		while (slots[p] != 0)
+			p = (p + 1) & nmask;
+		slots[p] = i + 1;
+	}
+	pfree(*slots_ptr);
+	*slots_ptr = slots;
+	*nslots_ptr = ns;
+}
+
+static uint32
+slc_cell_hash_at(const void *ctx, uint32 idx)
+{
+	const SiftScopeListCubeBuilder *b = (const SiftScopeListCubeBuilder *) ctx;
+
+	return hash_cell_key(&b->cells[idx].key);
+}
+
+static uint32
+slc_str_hash_at(const void *ctx, uint32 idx)
+{
+	const SiftScopeListCubeBuilder *b = (const SiftScopeListCubeBuilder *) ctx;
+
+	return slc_hash_bytes(b->strs[idx], b->str_lens[idx]);
+}
+
 static int32
 slc_intern_str(SiftScopeListCubeBuilder *b, const char *s, uint32 len)
 {
@@ -155,51 +212,54 @@ slc_intern_str(SiftScopeListCubeBuilder *b, const char *s, uint32 len)
 			memcpy(copy, s, len);
 		copy[len] = '\0';
 		if (b->nstrings > b->str_cap)
-		{
-			b->str_cap *= 2;
-			b->strs = repalloc(b->strs, b->str_cap * sizeof(char *));
-			b->str_lens = repalloc(b->str_lens, b->str_cap * sizeof(uint32));
-		}
+			slc_grow_strings(b);
 		b->strs[id] = copy;
 		b->str_lens[id] = len;
 		b->str_slots[pos] = id + 1;
 		if (b->nstrings * 2 >= b->str_nslots)
-		{
-			uint32		ns = b->str_nslots * 2;
-			uint32	   *slots = palloc0(ns * sizeof(uint32));
-			uint32		nmask = ns - 1;
-
-			for (uint32 i = 0; i < b->nstrings; i++)
-			{
-				uint32		p = slc_hash_bytes(b->strs[i], b->str_lens[i]) & nmask;
-
-				while (slots[p] != 0)
-					p = (p + 1) & nmask;
-				slots[p] = i + 1;
-			}
-			pfree(b->str_slots);
-			b->str_slots = slots;
-			b->str_nslots = ns;
-		}
+			sift_slc_rehash_slots(&b->str_slots, &b->str_nslots, b->nstrings, slc_str_hash_at, b);
 		MemoryContextSwitchTo(old);
 		return (int32) id;
 	}
 }
 
+int32
+sift_slc_probe_slot(const uint32 *slots, uint32 nslots, uint32 hash,
+					bool (*eq_fn) (const void *ctx, uint32 idx, const void *key),
+					const void *ctx, const void *key, uint32 *pos_out)
+{
+	uint32		mask = nslots - 1;
+	uint32		pos = hash & mask;
+
+	while (slots[pos] != 0)
+	{
+		uint32		id = slots[pos] - 1;
+
+		if (eq_fn(ctx, id, key))
+			return (int32) id;
+		pos = (pos + 1) & mask;
+	}
+	*pos_out = pos;
+	return -1;
+}
+
+static bool
+slc_cell_eq_at(const void *ctx, uint32 idx, const void *key)
+{
+	const SiftScopeListCubeBuilder *b = (const SiftScopeListCubeBuilder *) ctx;
+
+	return cell_key_eq(&b->cells[idx].key, (const SlcCellKey *) key);
+}
+
 static SlcCellEntry *
 slc_find_or_add_cell(SiftScopeListCubeBuilder *b, const SlcCellKey *k)
 {
-	uint32		mask = b->cell_nslots - 1;
-	uint32		pos = hash_cell_key(k) & mask;
+	uint32		pos = 0;
+	int32		found = sift_slc_probe_slot(b->cell_slots, b->cell_nslots, hash_cell_key(k),
+											slc_cell_eq_at, b, k, &pos);
 
-	while (b->cell_slots[pos] != 0)
-	{
-		uint32		id = b->cell_slots[pos] - 1;
-
-		if (cell_key_eq(&b->cells[id].key, k))
-			return &b->cells[id];
-		pos = (pos + 1) & mask;
-	}
+	if (found >= 0)
+		return &b->cells[found];
 	if (b->ncells >= SIFT_SLC_MAX_CELLS)
 		return NULL;
 	{
@@ -207,31 +267,12 @@ slc_find_or_add_cell(SiftScopeListCubeBuilder *b, const SlcCellKey *k)
 		uint32		id = b->ncells++;
 
 		if (b->ncells > b->cell_cap)
-		{
-			b->cell_cap *= 2;
-			b->cells = repalloc(b->cells, b->cell_cap * sizeof(SlcCellEntry));
-		}
+			slc_grow_cells(b);
 		memset(&b->cells[id], 0, sizeof(SlcCellEntry));
 		b->cells[id].key = *k;
 		b->cell_slots[pos] = id + 1;
 		if (b->ncells * 2 >= b->cell_nslots)
-		{
-			uint32		ns = b->cell_nslots * 2;
-			uint32	   *slots = palloc0(ns * sizeof(uint32));
-			uint32		nmask = ns - 1;
-
-			for (uint32 i = 0; i < b->ncells; i++)
-			{
-				uint32		p = hash_cell_key(&b->cells[i].key) & nmask;
-
-				while (slots[p] != 0)
-					p = (p + 1) & nmask;
-				slots[p] = i + 1;
-			}
-			pfree(b->cell_slots);
-			b->cell_slots = slots;
-			b->cell_nslots = ns;
-		}
+			sift_slc_rehash_slots(&b->cell_slots, &b->cell_nslots, b->ncells, slc_cell_hash_at, b);
 		MemoryContextSwitchTo(old);
 		return &b->cells[id];
 	}

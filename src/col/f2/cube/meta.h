@@ -992,12 +992,8 @@ extern void sift_tstride_write(StringInfo out, uint32 ngranules, const uint32 *n
 /* The strides of granule gidx into out[SIFT_GRANULE_STRIDES]; false when the section is not what sift_tstride_write wrote */
 extern bool sift_tstride_read(const char *p, uint64 len, uint32 gidx, SiftTimeStride *out, uint32 *n);
 
-/* ---------------------------------------------------------------------------
- * 7. Deletes, pair edits and refresh
- * ------------------------------------------------------------------------- */
-
+/* 7. Deletes, pair edits and refresh */
 #include "col/f2/cube/meta_refresh.h"
-
 #include "col/f2/cube/dirty.h"
 #include "col/f2/cube/merge.h"
 #endif							/* SIFT_COL_SCOPE_META_H */

@@ -74,8 +74,6 @@ array-append	src/agg/sweep.c	act[na++] = (Piece) {u[i].llo, u[i].lhi, u[i].lrows
 array-append	src/agg/sweep.c	act[k++] = *e;	k counts the pieces of act kept, at most the na already in it
 array-append	src/core/f2/manifest/combine.c	leaves[distinct++] = leaves[i];	the combiner passes at most SIFT_MC_MAX_BATCH entries, and distinct is at most i at each step
 array-append	src/agg/group/gid_fold.c	uniq[ng++] = p;	uniq holds SIFT_VEC_LEN pointers and the loop visits at most n <= SIFT_VEC_LEN rows
-array-append	src/agg/group/gid_fold.c	sel_v[cached_nv++] = g->sel[k];	sel_v holds SIFT_VEC_LEN indices and k runs over at most n <= SIFT_VEC_LEN rows
-array-append	src/agg/group/gid_fold.c	sel_v[cached_nv++] = r;	sel_v holds SIFT_VEC_LEN indices and k runs over at most n <= SIFT_VEC_LEN rows
 array-append	src/col/f2/agg/unnest/dict_emit.c	miss_uid[nmiss++] = (uint16) uid;	miss_uid holds SIFT_VEC_LEN entries and the outer loop runs over n <= SIFT_VEC_LEN batch rows, breaking once per row
 array-append	src/col/f2/agg/unnest/dict_emit.c	miss_uid[nmiss++] = (uint16) (ovf_ht[os] - 1);	miss_uid holds SIFT_VEC_LEN entries and the outer loop runs over n <= SIFT_VEC_LEN batch rows, breaking once per row
 array-append	src/col/f2/agg/unnest/two_stream_par.c	rows[n++] = (uint16) row;	rows holds SIFT_VEC_LEN indices and sift_batch_iter_next yields at most bs->n_raw <= SIFT_VEC_LEN rows

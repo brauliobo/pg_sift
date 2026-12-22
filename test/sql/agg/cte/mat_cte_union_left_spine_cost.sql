@@ -48,7 +48,7 @@ SELECT g,
        DATE '2024-01-01' + ((g % 730)::int),
        NULL,
        jsonb_build_object('k0', round((4.0 + (g % 7))::numeric, 1))
-FROM generate_series(1, 120000) AS g;
+FROM generate_series(1, 120000) AS g; -- 120,000 rows so the materialized CTE union-spine cost dominates over the smaller branch
 CREATE INDEX facts_ent_idx ON facts (ent_id);
 
 VACUUM (FREEZE, ANALYZE) ents, scope_a, facts;

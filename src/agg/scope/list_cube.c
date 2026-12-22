@@ -32,80 +32,7 @@ static bool
 lc_rel_fn_path(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
 			   int *col_out, List **path_out, const RangeTblFunction **rtf_out)
 {
-	const RangeTblEntry *rte;
-	const RangeTblFunction *rtf;
-	const FuncExpr *fe;
-	const Var  *var;
-	List	   *path = NIL;
-	int			col = 0;
-
-	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL ||
-		rel->joininfo != NIL || rel->has_eclass_joins ||
-		bms_is_empty(rel->lateral_relids) || bms_num_members(rel->lateral_relids) != 1)
-		return false;
-	rte = planner_rt_fetch(rel->relid, root);
-	if (rte->rtekind != RTE_FUNCTION || rte->funcordinality ||
-		rte->securityQuals != NIL || list_length(rte->functions) != 1)
-		return false;
-	rtf = linitial_node(RangeTblFunction, rte->functions);
-	if (rtf->funcexpr == NULL || !IsA(rtf->funcexpr, FuncExpr) ||
-		rtf->funccolnames == NIL || rtf->funccoltypes == NIL)
-		return false;
-	fe = (const FuncExpr *) rtf->funcexpr;
-	if (fe->funcid != F_JSONB_TO_RECORDSET || list_length(fe->args) != 1)
-		return false;
-	var = sift_agg_scope_map_arg_chain(linitial(fe->args), path_out != NULL ? &path : NULL);
-	if (var == NULL || !bms_is_member(var->varno, rel->lateral_relids))
-		return false;
-	if (p != NULL && (col = sift_agg_scope_index_col(p, var)) < 1)
-		return false;
-	if (col_out != NULL)
-		*col_out = col;
-	if (path_out != NULL)
-		*path_out = path;
-	if (rtf_out != NULL)
-		*rtf_out = rtf;
-	return true;
-}
-
-static bool
-lc_rel_isolated(PlannerInfo *root, const RelOptInfo *lc_rel, Relids all_rels)
-{
-	const Index lid = lc_rel->relid;
-	int			r = -1;
-
-	foreach_node(PlaceHolderInfo, ph, root->placeholder_list)
-		if (bms_is_member(lid, ph->ph_eval_at) || bms_is_member(lid, ph->ph_var->phrels))
-			return false;
-	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
-	{
-		if (bms_is_member(lid, sj->min_righthand) || bms_is_member(lid, sj->syn_righthand))
-			return false;
-		if ((sj->jointype != JOIN_SEMI && sj->jointype != JOIN_LEFT) &&
-			(bms_is_member(lid, sj->min_lefthand) || bms_is_member(lid, sj->syn_lefthand)))
-			return false;
-	}
-	foreach_node(EquivalenceClass, ec, root->eq_classes)
-	{
-		if (!bms_is_member(lid, ec->ec_relids))
-			continue;
-		if (ec->ec_broken || ec->ec_has_volatile || bms_num_members(ec->ec_relids) != 1)
-			return false;
-	}
-	while ((r = bms_next_member(all_rels, r)) >= 0)
-	{
-		const RelOptInfo *other = root->simple_rel_array[r];
-
-		if (other == NULL || other == lc_rel)
-			continue;
-		foreach_node(RestrictInfo, ri, other->baserestrictinfo)
-			if (sift_agg_scope_mentions_rel((Node *) ri->clause, lid))
-				return false;
-		foreach_node(RestrictInfo, ri, other->joininfo)
-			if (sift_agg_scope_mentions_rel((Node *) ri->clause, lid))
-				return false;
-	}
-	return true;
+	return sift_agg_scope_fn_rel_path(root, rel, p, false, true, col_out, NULL, path_out, rtf_out);
 }
 
 bool
@@ -135,7 +62,7 @@ sift_agg_scope_try_list_cube(const SiftScopeOps *scope, PlannerInfo *root, RelOp
 			}
 		}
 	}
-	if (lc_rel == NULL || !lc_rel_isolated(root, lc_rel, rels))
+	if (lc_rel == NULL || !sift_agg_scope_fn_rel_isolated(root, lc_rel, rels))
 		return false;
 	if (list_length(root->join_info_list) > 1 + (semi->folded != 0))
 		return false;
@@ -178,59 +105,37 @@ lc_col_schema(const ScopePlan *p, SiftStoreSchema *sch)
 static char *
 lc_expected_path(const SiftColSchema *cs, int att, const List *path)
 {
-	const char *col_name = NULL;
-	StringInfoData b;
+	return sift_agg_scope_expected_path(cs, att, path, "[]");
+}
 
-	for (int c = 0; c < cs->ncols; c++)
-		if (cs->cols[c].attno == att && cs->cols[c].name != NULL)
-		{
-			col_name = cs->cols[c].name;
-			break;
-		}
-	if (col_name == NULL)
-		return NULL;
-	initStringInfo(&b);
-	appendStringInfoString(&b, col_name);
-	foreach_node(String, k, path)
-		appendStringInfo(&b, ".%s", strVal(k));
-	appendStringInfoString(&b, "[]");
-	return b.data;
+static bool
+lc_var_col_idx(const ScopePlan *p, const Node *n, const int8 *map, int *idx_out)
+{
+	const Node *inner = sift_strip_relabel(unconstify(Node *, n));
+	const Var  *v;
+
+	if (inner == NULL || !IsA(inner, Var))
+		return false;
+	v = (const Var *) inner;
+	if (v->varno != p->lc_rel->relid || v->varlevelsup != 0 ||
+		v->varattno < 1 || v->varattno > p->lc_ncols)
+		return false;
+	if (map[v->varattno - 1] < 0)
+		return false;
+	*idx_out = map[v->varattno - 1];
+	return true;
 }
 
 static bool
 lc_var_str_idx(const ScopePlan *p, const Node *n, int *str_idx_out)
 {
-	const Node *inner = sift_strip_relabel(unconstify(Node *, n));
-	const Var  *v;
-
-	if (inner == NULL || !IsA(inner, Var))
-		return false;
-	v = (const Var *) inner;
-	if (v->varno != p->lc_rel->relid || v->varlevelsup != 0 ||
-		v->varattno < 1 || v->varattno > p->lc_ncols)
-		return false;
-	if (p->lc_col_str[v->varattno - 1] < 0)
-		return false;
-	*str_idx_out = p->lc_col_str[v->varattno - 1];
-	return true;
+	return lc_var_col_idx(p, n, p->lc_col_str, str_idx_out);
 }
 
 static bool
 lc_var_val_idx(const ScopePlan *p, const Node *n, int *val_idx_out)
 {
-	const Node *inner = sift_strip_relabel(unconstify(Node *, n));
-	const Var  *v;
-
-	if (inner == NULL || !IsA(inner, Var))
-		return false;
-	v = (const Var *) inner;
-	if (v->varno != p->lc_rel->relid || v->varlevelsup != 0 ||
-		v->varattno < 1 || v->varattno > p->lc_ncols)
-		return false;
-	if (p->lc_col_val[v->varattno - 1] < 0)
-		return false;
-	*val_idx_out = p->lc_col_val[v->varattno - 1];
-	return true;
+	return lc_var_col_idx(p, n, p->lc_col_val, val_idx_out);
 }
 
 static bool

@@ -204,14 +204,15 @@ sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 	bool		has_fm = false;
 
 	memset(out, 0, sizeof(*out));
-	if (index == NULL || ledger == NULL ||
-		index->rd_rel->relam != sift_catalog()->preagg_am ||
-		!sift_f24_cost_synopsis_write_allowed())
+	if (index == NULL || ledger == NULL)
 		return false;
-
-	out->hdr.magic = SIFT_PREAGG_SYNOPSIS_MAGIC;
-	out->hdr.version = SIFT_PREAGG_SYNOPSIS_VERSION;
-	out->hdr.link_hdr = ledger->header;
+	if (!sift_f24_cost_synopsis_write_allowed() || index->rd_rel->relam != sift_catalog()->preagg_am)
+		return false;
+	out->hdr = (SiftPreaggCostSynopsisHdr) {
+		.magic = SIFT_PREAGG_SYNOPSIS_MAGIC,
+		.version = SIFT_PREAGG_SYNOPSIS_VERSION,
+		.link_hdr = ledger->header
+	};
 
 	if (ledger->header.derived_state != SIFT_DERIVED_READY ||
 		ledger->header.total_linked_rows == 0 || ledger->n <= 0)
@@ -335,41 +336,22 @@ sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 void
 sift_preagg_cost_synopsis_apply(Page page, const SiftPreaggCostSynopsis *syn, bool has_syn)
 {
-	SiftColMetaPageData *m = SIFT_COL_META(page);
-	const Size	base_end = sift_col_meta_base_size(m);
-	const Size	prev_size = m->common.struct_size;
+	const SiftColMetaPageData *m = SIFT_COL_META(page);
+	SiftPreaggCostSynopsis out;
+	Size		syn_bytes = 0;
 
 	if (has_syn && syn != NULL && sift_f24_cost_synopsis_write_allowed() &&
 		syn->hdr.ncubes <= SIFT_PREAGG_MAX_CUBES)
 	{
-		const Size	syn_bytes = sift_preagg_cost_synopsis_bytes(syn->hdr.ncubes);
-
-		if (base_end + syn_bytes <= SIFT_PAGE_PAYLOAD)
-		{
-			SiftPreaggCostSynopsis out;
-
-			out.hdr = syn->hdr;
-			if (syn->hdr.ncubes > 0)
-				memcpy(out.cube, syn->cube, (Size) syn->hdr.ncubes * sizeof(out.cube[0]));
-			out.hdr.derived_link_gen = m->derived_link_gen;
-			out.hdr.derived_link_blk = m->derived_link_blk;
-			out.hdr.nderived_links = m->nderived_links;
-			out.hdr.crc32c = sift_crc32c((const char *) &out + SYNOPSIS_CRC_FROM,
-										 syn_bytes - SYNOPSIS_CRC_FROM);
-			memcpy(SiftPageGetData(page) + base_end, &out, syn_bytes);
-			if (prev_size > base_end + syn_bytes)
-				memset(SiftPageGetData(page) + base_end + syn_bytes, 0, prev_size - (base_end + syn_bytes));
-			m->common.compat_flags |= SIFT_F24_PLANNER_COST_SYNOPSIS;
-			if (m->common.format_minor < SIFT_F2_FMT_2_4)
-				m->common.format_minor = SIFT_F2_FMT_2_4;
-			sift_meta_seal(page, base_end + syn_bytes);
-			return;
-		}
+		syn_bytes = sift_preagg_cost_synopsis_bytes(syn->hdr.ncubes);
+		memcpy(&out, syn, syn_bytes);
+		out.hdr.derived_link_gen = m->derived_link_gen;
+		out.hdr.derived_link_blk = m->derived_link_blk;
+		out.hdr.nderived_links = m->nderived_links;
 	}
-	m->common.compat_flags &= ~SIFT_F24_PLANNER_COST_SYNOPSIS;
-	if (prev_size > base_end)
-		memset(SiftPageGetData(page) + base_end, 0, prev_size - base_end);
-	sift_meta_seal(page, base_end);
+	sift_col_meta_tail_apply(page, SIFT_F24_PLANNER_COST_SYNOPSIS, 0,
+							 syn_bytes > 0 ? &out : NULL, syn_bytes,
+							 offsetof(SiftPreaggCostSynopsisHdr, crc32c), SYNOPSIS_CRC_FROM);
 }
 
 static Size
@@ -409,24 +391,15 @@ sift_preagg_cost_synopsis_decode(const SiftColMetaPageData *meta, const void *ta
 {
 	SiftPreaggCostSynopsisHdr hdr;
 	Size		cube_size;
-	uint32		crc;
 
 	memset(out, 0, sizeof(*out));
-	if (meta == NULL || (meta->common.compat_flags & SIFT_F24_PLANNER_COST_SYNOPSIS) == 0 ||
-		tail == NULL || tail_len < sizeof(hdr))
-		return false;
-	memcpy(&hdr, tail, sizeof(hdr));
-	if (hdr.magic != SIFT_PREAGG_SYNOPSIS_MAGIC ||
-		hdr.ncubes > SIFT_PREAGG_MAX_CUBES)
+	if (!sift_col_meta_tail_check_hdr(meta, SIFT_F24_PLANNER_COST_SYNOPSIS, tail, tail_len, sizeof(hdr), &hdr) ||
+		hdr.magic != SIFT_PREAGG_SYNOPSIS_MAGIC || hdr.ncubes > SIFT_PREAGG_MAX_CUBES)
 		return false;
 	cube_size = synopsis_cube_wire_size(hdr.version, hdr.ncubes, tail_len);
 	if (cube_size == 0 ||
-		hdr.derived_link_gen != meta->derived_link_gen ||
-		hdr.derived_link_blk != meta->derived_link_blk ||
-		hdr.nderived_links != meta->nderived_links)
-		return false;
-	crc = sift_crc32c((const char *) tail + SYNOPSIS_CRC_FROM, tail_len - SYNOPSIS_CRC_FROM);
-	if (crc != hdr.crc32c)
+		!sift_col_meta_derived_links_match(meta, hdr.derived_link_gen, hdr.derived_link_blk, hdr.nderived_links) ||
+		!sift_col_meta_tail_crc_ok(tail, tail_len, SYNOPSIS_CRC_FROM, hdr.crc32c))
 		return false;
 	out->hdr = hdr;
 	if (hdr.ncubes > 0)

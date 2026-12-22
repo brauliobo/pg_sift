@@ -392,7 +392,7 @@ core/limits.c	loop	limits_assign
 core/limits.c	loop*5	limits_check
 core/log_pages.c	loop*3 write*2	sift_log_pages
 core/maint/crash.c	loop	crash_seed_slot_backoff crash_walk_rel_counts sift_maint_crash_reap_leftovers
-core/maint/db.c	loop	clear_db_rescan db_dir_slot dbs_hash_find dbs_hash_insert entry_of sift_maint_db_dir_acquire sift_maint_db_dir_release sift_maint_db_worker_count sift_maint_rel_claimed sift_maint_rel_held sift_maint_rel_hold sift_maint_rel_hold_wakes sift_maint_rel_release
+core/maint/db.c	loop	clear_db_rescan db_dir_slot dbs_hash_find dbs_hash_insert entry_of sift_maint_db_dir_acquire sift_maint_db_dir_release sift_maint_db_promote_tail_deferred sift_maint_db_worker_count sift_maint_rel_claimed sift_maint_rel_held sift_maint_rel_hold sift_maint_rel_hold_wakes sift_maint_rel_release
 core/maint/db.c	loop*2	dbs_hash_remove note_backoff sift_maint_db_rescan_next sift_maint_rel_has_other
 core/maint/drain.c	callback	drain_utility
 core/maint/drain.c	loop	drain release_all

@@ -13,7 +13,7 @@
 #include "storage/lmgr.h"
 #include "storage/predicate.h"
 
-#include "col/f2/agg/col_synopsis.h"
+#include "col/f2/agg/synopsis.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/f2.h"

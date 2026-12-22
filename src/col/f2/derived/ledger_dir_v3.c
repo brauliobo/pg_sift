@@ -2,6 +2,7 @@
 #include "core/bounds.h"
 
 #include "col/f2/derived/ledger_dir_int.h"
+#include "core/f2/chain_io.h"
 #include "core/page_io.h"
 
 #ifdef SIFT_TESTING
@@ -11,6 +12,95 @@
 #include "core/horizon.h"
 #include "core/sql/sql.h"
 #endif
+
+void
+sift_derived_tree_shape_levels(int fan, int max_levels, int leaves,
+							   int *count, int *offset, int *levels_out, int *npages_out)
+{
+	int			levels = 1;
+	int			npages = 0;
+
+	count[0] = leaves;
+	for (int k = 0; k < max_levels; k++)
+	{
+		offset[k] = npages;
+		npages += count[k];
+		if (count[k] == 1)
+			break;
+		SIFT_INVARIANT(k + 1 < max_levels, "derived directory levels fit the limit");
+		count[k + 1] = (count[k] + fan - 1) / fan;
+		levels++;
+	}
+	*levels_out = levels;
+	*npages_out = npages;
+}
+
+void
+sift_derived_flush_pages(Relation index, BlockNumber *pending, int *nwrites,
+						 void (*fill) (char *image, int p, const BlockNumber *blocks, int nblocks, void *arg),
+						 void *arg)
+{
+	if (*nwrites == 0)
+		return;
+	sift_f2_pages_write(index, pending, *nwrites, fill, arg);
+	*nwrites = 0;
+}
+
+void
+sift_derived_v3_apply_root_fields(Relation index, BlockNumber blk, const GranuleDirPage *page,
+								  const DerivedRootV3 *root, int nrecords, SiftDerivedLedger *ledger)
+{
+	if (root->flags & DERIVED_ROOT_V3_HAS_DIAG)
+	{
+		if ((root->diag_version & UINT32_C(0xFFFF)) != DERIVED_ROOT_V3_DIAG_VERSION)
+			SIFT_CORRUPT(index, "Block %u has an invalid derived diagnostic summary.", blk);
+		ledger->has_diag = true;
+		ledger->total_slack_bytes = root->total_slack_bytes;
+		ledger->diag_flags = (uint16) (root->diag_version >> 16);
+		ledger->diag_dirty_granules = root->diag_dirty_granules;
+	}
+	else
+	{
+		ledger->has_diag = false;
+		ledger->total_slack_bytes = 0;
+		ledger->diag_flags = 0;
+		ledger->diag_dirty_granules = 0;
+	}
+	ledger->header = page->root;
+	ledger->keyed = true;
+	ledger->v3 = true;
+	ledger->root_blk = blk;
+	ledger->has_dv = (root->flags & DERIVED_ROOT_V3_HAS_DV) != 0;
+	ledger->next_slice_id = root->next_slice_id;
+	ledger->corr_ack_seq = (root->flags & DERIVED_ROOT_V3_HAS_CORR_ACK) != 0 ? root->corr_ack_seq : 0;
+	ledger->lookup_certified = (root->flags & DERIVED_ROOT_V3_HAS_LOOKUP_CERT) != 0;
+	if (ledger->lookup_certified)
+		memcpy(ledger->certified_lookup, root->certified_lookup, LOOKUP_CERT_BYTES);
+	if (root->flags & DERIVED_ROOT_V3_HAS_RESUME)
+	{
+		ledger->resume = root->resume;
+		if (!ledger->resume.src_gen)
+			SIFT_CORRUPT(index, "Block %u has an invalid derived resume cursor.", blk);
+	}
+	else
+		ledger->resume = (SiftDerivedResumeCursor) {0};
+	if (root->flags & DERIVED_ROOT_V3_HAS_VALIDATED)
+	{
+		const bool	legacy_mismatch = !ledger->resume.src_gen &&
+			root->validated.count > (uint32) nrecords &&
+			ledger->header.derived_state == SIFT_DERIVED_READY &&
+			root->validated.version != 0 &&
+			root->validated.version >= ledger->header.synced_base_manifest_version;
+
+		ledger->validated = root->validated;
+		if (ledger->validated.count > MaxAllocSize / sizeof(SiftDerivedEpoch) ||
+			(!ledger->resume.src_gen && ledger->validated.count > (uint32) nrecords && !legacy_mismatch) ||
+			(!ledger->validated.count && BlockNumberIsValid(ledger->validated.head)))
+			SIFT_CORRUPT(index, "Block %u has an invalid derived validation watermark.", blk);
+	}
+	else
+		ledger->validated = (SiftDerivedWatermark) {0};
+}
 
 void
 sift_derived_v3_decode_root(Relation index, BlockNumber blk, const GranuleDirPage *page,
@@ -28,56 +118,7 @@ sift_derived_v3_decode_root(Relation index, BlockNumber blk, const GranuleDirPag
 	memcpy(&root, page->entries, sizeof(root));
 	if ((root.flags & ~DERIVED_ROOT_V3_KNOWN_FLAGS) != 0)
 		SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived root extension.", blk);
-	if (root.flags & DERIVED_ROOT_V3_HAS_DIAG)
-	{
-		if ((root.diag_version & UINT32_C(0xFFFF)) != DERIVED_ROOT_V3_DIAG_VERSION)
-			SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived diagnostic summary.", blk);
-		ledger->has_diag = true;
-		ledger->total_slack_bytes = root.total_slack_bytes;
-		ledger->diag_flags = (uint16) (root.diag_version >> 16);
-		ledger->diag_dirty_granules = root.diag_dirty_granules;
-	}
-	else
-	{
-		ledger->has_diag = false;
-		ledger->total_slack_bytes = 0;
-		ledger->diag_flags = 0;
-		ledger->diag_dirty_granules = 0;
-	}
-	ledger->header = page->root;
-	ledger->keyed = true;
-	ledger->v3 = true;
-	ledger->root_blk = blk;
-	ledger->has_dv = (root.flags & DERIVED_ROOT_V3_HAS_DV) != 0;
-	ledger->next_slice_id = root.next_slice_id;
-	ledger->corr_ack_seq = (root.flags & DERIVED_ROOT_V3_HAS_CORR_ACK) != 0 ? root.corr_ack_seq : 0;
-	ledger->lookup_certified = (root.flags & DERIVED_ROOT_V3_HAS_LOOKUP_CERT) != 0;
-	if (ledger->lookup_certified)
-		memcpy(ledger->certified_lookup, root.certified_lookup, LOOKUP_CERT_BYTES);
-	if (root.flags & DERIVED_ROOT_V3_HAS_RESUME)
-	{
-		ledger->resume = root.resume;
-		if (!ledger->resume.src_gen)
-			SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived resume cursor.", blk);
-	}
-	else
-		ledger->resume = (SiftDerivedResumeCursor) {0};
-	if (root.flags & DERIVED_ROOT_V3_HAS_VALIDATED)
-	{
-		const bool legacy_mismatch = !ledger->resume.src_gen &&
-			root.validated.count > (uint32) nrecords &&
-			ledger->header.derived_state == SIFT_DERIVED_READY &&
-			root.validated.version != 0 &&
-			root.validated.version >= ledger->header.synced_base_manifest_version;
-
-		ledger->validated = root.validated;
-		if (ledger->validated.count > MaxAllocSize / sizeof(SiftDerivedEpoch) ||
-			(!ledger->resume.src_gen && ledger->validated.count > (uint32) nrecords && !legacy_mismatch) ||
-			(!ledger->validated.count && BlockNumberIsValid(ledger->validated.head)))
-			SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived validation watermark.", blk);
-	}
-	else
-		ledger->validated = (SiftDerivedWatermark) {0};
+	sift_derived_v3_apply_root_fields(index, blk, page, &root, nrecords, ledger);
 	*leaves_out = leaves;
 }
 
@@ -147,10 +188,9 @@ sift_derived_v3_check_branch(Relation index, BlockNumber blk, const DerivedBranc
 }
 
 void
-sift_derived_v3_read_root_branches(Relation index, BlockNumber root_blk, uint64 gen,
-								   DerivedBranchEntry *out, int n)
+sift_derived_read_root_branches_raw(Relation index, BlockNumber root_blk, uint64 gen,
+									uint32 magic, Size root_ext_sz, DerivedBranchEntry *out, int n)
 {
-	sift_phase_visit(sift_resource_id(col_derived_v3, v3_read_root_branches_visits, count));
 	PGAlignedBlock image;
 	Buffer		buf = sift_blk_read(index, root_blk, BUFFER_LOCK_SHARE);
 	const GranuleDirPage *page = (const GranuleDirPage *) SiftPageGetData(image.data);
@@ -159,10 +199,18 @@ sift_derived_v3_read_root_branches(Relation index, BlockNumber root_blk, uint64 
 	memcpy(image.data, BufferGetPage(buf), BLCKSZ);
 	UnlockReleaseBuffer(buf);
 	sift_page_expect(index, image.data, root_blk, SIFT_PT_DERIVED_LINK, gen, 0);
-	if (!sift_page_sum_ok(image.data) || page->magic != DERIVED_DIR_V3_MAGIC ||
-		page->n != n || SiftPageGetUsed(image.data) < DIR_HEADER + sizeof(DerivedRootV3) + bytes)
-		SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 root branch.", root_blk);
-	memcpy(out, page->entries + sizeof(DerivedRootV3), bytes);
+	if (!sift_page_sum_ok(image.data) || page->magic != magic ||
+		page->n != n || SiftPageGetUsed(image.data) < DIR_HEADER + root_ext_sz + bytes)
+		SIFT_CORRUPT(index, "Block %u has an invalid derived root branch.", root_blk);
+	memcpy(out, page->entries + root_ext_sz, bytes);
+}
+
+void
+sift_derived_v3_read_root_branches(Relation index, BlockNumber root_blk, uint64 gen,
+								   DerivedBranchEntry *out, int n)
+{
+	sift_phase_visit(sift_resource_id(col_derived_v3, v3_read_root_branches_visits, count));
+	sift_derived_read_root_branches_raw(index, root_blk, gen, DERIVED_DIR_V3_MAGIC, sizeof(DerivedRootV3), out, n);
 }
 
 DerivedBranchEntry
@@ -236,30 +284,39 @@ sift_derived_v3_cursor_find(SiftDerivedCursor *cursor, const SiftDerivedLedger *
 }
 
 #ifdef SIFT_TESTING
+void
+sift_test_derived_read_state(Oid relid, SiftDerivedLedger *ledger, int *levels_out, int *nleaves_out)
+{
+	Relation	index = index_open(sift_rel_must_exist(relid), AccessShareLock);
+	bool		guarded = sift_horizon_read_guard(index);
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+
+	*levels_out = 0;
+	*nleaves_out = 0;
+	if (sift_derived_meta_has_dir(&meta))
+	{
+		SiftDerivedCursor *cursor = sift_derived_cursor_open(index, &meta, ledger);
+
+		*levels_out = cursor->shape.levels;
+		*nleaves_out = cursor->shape.count[0];
+		pfree(cursor);
+	}
+	else
+		sift_derived_ledger_read(index, &meta, ledger, true);
+	sift_horizon_read_unguard(index, guarded);
+	index_close(index, AccessShareLock);
+}
+
 PG_FUNCTION_INFO_V1(sift_test_derived_v3_state);
 
 Datum
 sift_test_derived_v3_state(PG_FUNCTION_ARGS)
 {
-	Relation	index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
-	bool		guarded = sift_horizon_read_guard(index);
-	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLedger ledger = {0};
 	int			levels = 0;
 	int			nleaves = 0;
 
-	if (sift_derived_meta_has_dir(&meta))
-	{
-		SiftDerivedCursor *cursor = sift_derived_cursor_open(index, &meta, &ledger);
-
-		levels = cursor->shape.levels;
-		nleaves = cursor->shape.count[0];
-		pfree(cursor);
-	}
-	else
-		sift_derived_ledger_read(index, &meta, &ledger, true);
-	sift_horizon_read_unguard(index, guarded);
-	index_close(index, AccessShareLock);
+	sift_test_derived_read_state(PG_GETARG_OID(0), &ledger, &levels, &nleaves);
 
 	Datum		values[] = {
 		BoolGetDatum(ledger.v3),

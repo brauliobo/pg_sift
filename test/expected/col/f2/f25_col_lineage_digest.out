@@ -24,7 +24,7 @@ SELECT
     (g % 4),
     ((g * 7) % 100),
     'v0_' || (g % 100)
-FROM generate_series(1, 65536) g;
+FROM generate_series(1, 65536) g; -- 8 granules so mixed DML dirties granule 0 while carrying granules 1..7 zero-copy
 VACUUM (FREEZE, ANALYZE) f25_facts;
 CREATE INDEX f25_col_idx ON f25_facts USING sift_col (id, ent_id, dt, c1, val, extra)
     WITH (key_order = 'dt, ent_id', preagg = 'off', track_changes = 'ctid');
@@ -74,7 +74,7 @@ SELECT
     (SELECT part_gen FROM sift.parts('f25_preagg_part') LIMIT 1),
     (SELECT part_gen FROM sift.parts('f25_preagg_gran') LIMIT 1);
 -- 1. Update ONLY unrelated column `extra` on 2,000 rows in granule 0, then compact.
-UPDATE f25_facts SET extra = 'v1_' || id WHERE id BETWEEN 1 AND 2000;
+UPDATE f25_facts SET extra = 'u1_' || id WHERE id BETWEEN 1 AND 2000;
 VACUUM (INDEX_CLEANUP ON) f25_facts;
 SELECT busy, status FROM sift.maintain('f25_col_idx');
  busy | status 
@@ -226,41 +226,41 @@ SELECT count(*) AS gran_check_after_mixed FROM sift.check('f25_preagg_gran', tru
 -- 3. Backward compatibility: v1 SEC_TRANSFORM_EVENT written under sift.format_version = '2.3'
 --    remains 100% readable and refreshable alongside v2 support.
 SET sift.format_version = '2.3';
-CREATE TABLE f25_v1_facts (
+CREATE TABLE f25_legacy_facts (
     id      bigint NOT NULL,
     ent_id  int    NOT NULL,
     dt      date   NOT NULL,
     val     int    NOT NULL,
     extra   text   NOT NULL
 );
-INSERT INTO f25_v1_facts
+INSERT INTO f25_legacy_facts
 SELECT g::bigint, 1 + ((g - 1) % 64), DATE '2025-01-01' + ((g - 1) / 64), (g % 50), 'u0_' || (g % 10)
 FROM generate_series(1, 16384) g;
-VACUUM (FREEZE, ANALYZE) f25_v1_facts;
-CREATE INDEX f25_v1_col ON f25_v1_facts USING sift_col (id, ent_id, dt, val, extra)
+VACUUM (FREEZE, ANALYZE) f25_legacy_facts;
+CREATE INDEX f25_legacy_col ON f25_legacy_facts USING sift_col (id, ent_id, dt, val, extra)
     WITH (key_order = 'dt, ent_id', preagg = 'off', track_changes = 'ctid');
-CREATE INDEX f25_v1_preagg ON f25_v1_facts USING sift_preagg (ent_id, dt)
+CREATE INDEX f25_legacy_preagg ON f25_legacy_facts USING sift_preagg (ent_id, dt)
     WITH (granularity = 'granule', refresh = 'manual', measures = 'sum(val)');
-UPDATE f25_v1_facts SET extra = 'u1_' || id WHERE id BETWEEN 1 AND 500;
-VACUUM (INDEX_CLEANUP ON) f25_v1_facts;
-SELECT busy, status FROM sift.maintain('f25_v1_col');
+UPDATE f25_legacy_facts SET extra = 'u1_' || id WHERE id BETWEEN 1 AND 500;
+VACUUM (INDEX_CLEANUP ON) f25_legacy_facts;
+SELECT busy, status FROM sift.maintain('f25_legacy_col');
  busy | status 
 ------+--------
  f    | done
 (1 row)
 
 RESET sift.format_version;
-SELECT busy, status FROM sift.maintain('f25_v1_preagg');
+SELECT busy, status FROM sift.maintain('f25_legacy_preagg');
  busy | status 
 ------+--------
  f    | done
 (1 row)
 
-SELECT count(*) AS v1_check_problems FROM sift.check('f25_v1_preagg', true);
- v1_check_problems 
--------------------
-                 0
+SELECT count(*) AS legacy_check_problems FROM sift.check('f25_legacy_preagg', true);
+ legacy_check_problems 
+-----------------------
+                     0
 (1 row)
 
-DROP TABLE f25_v1_facts, f25_facts CASCADE;
+DROP TABLE f25_legacy_facts, f25_facts CASCADE;
 DROP EXTENSION pg_sift;

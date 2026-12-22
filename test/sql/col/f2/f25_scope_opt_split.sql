@@ -1,10 +1,10 @@
 -- Format 2.5 Bit 56 (SIFT_F25_SCOPE_OPT_SPLIT):
---   1. SCT2 v6 + OptStream v2 separated opt-stream directory (SEC_SCOPE_OPT_DIR, 0x0424)
+--   1. SCT2 opt-split + OptStream v2 separated opt-stream directory (SEC_SCOPE_OPT_DIR, 0x0424)
 --      with <= 64 KiB opt payload sub-chunks (100% scope_hot eligible) and bit 56 set.
 --   2. Persistent O(delta) SEC_SCOPE_DELTA_JOURNAL (0x0426) on small multi-partition refreshes
 --      (wal_bytes <= 16384, size_grow <= 16384, idx_blks_delta <= 4x scope_blocks).
 --   3. Second small refresh merges into delta journal; touching an already-journaled key
---      compacts cleanly back into SCT2 v6 base.
+--      compacts cleanly back into SCT2 opt-split base.
 --   4. Backward compatibility: Format 2.3 (OptStream v1 / SCT2 v5) reads and lazily upgrades.
 CREATE EXTENSION pg_sift_test CASCADE;
 SET client_min_messages = warning;
@@ -62,7 +62,7 @@ CREATE INDEX f25_scope ON f25_facts USING sift_scope (ent_id, dt)
           measures = 'c1, c2, doc.m.*: [6.0, 8.0]',
           refresh = 'manual');
 
--- 1. Capability bit 56 (SIFT_F25_SCOPE_OPT_SPLIT) is set on SCT2 v6 scope summary
+-- 1. Capability bit 56 (SIFT_F25_SCOPE_OPT_SPLIT) is set on SCT2 opt-split scope summary
 SELECT (compat_flags & (1::bigint << 56)) <> 0 AS has_bit56
 FROM sift._test_f2_meta_caps('f25_scope');
 
@@ -157,7 +157,7 @@ SELECT status FROM sift.maintain('f25_col');
 SELECT status FROM sift.maintain('f25_scope');
 SELECT count(*) AS dj2_check_errs FROM sift.check('f25_scope', true);
 
--- Third refresh touching an already-journaled key (k1=1) compacts cleanly back into SCT2 v6 base
+-- Third refresh touching an already-journaled key (k1=1) compacts cleanly back into SCT2 opt-split base
 UPDATE f25_facts SET c2 = c2 + 3.0 WHERE id = 111;
 VACUUM (INDEX_CLEANUP ON) f25_facts;
 SELECT status FROM sift.maintain('f25_col');

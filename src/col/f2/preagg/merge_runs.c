@@ -426,10 +426,12 @@ sift_merge_try_col_lineage_carry(const SiftPreaggIndexSpec *spec, const SiftPart
 		}
 		if (ncarried == cap)
 		{
-			cap = cap > 0 ? cap * 2 : 8;
+			int			ncap = cap > 0 ? Min(cap * 2, (int) (MaxAllocSize / sizeof(SiftDerivedRecord))) : 8;
+
 			carried = carried != NULL
-				? repalloc_array(carried, SiftDerivedRecord, cap)
-				: palloc_array(SiftDerivedRecord, cap);
+				? repalloc_array(carried, SiftDerivedRecord, ncap)
+				: palloc_array(SiftDerivedRecord, ncap);
+			cap = ncap;
 		}
 		r.link.src_gen = desc->part_gen;
 		r.link.src_dv_gen = 0;

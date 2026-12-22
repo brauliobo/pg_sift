@@ -135,3 +135,4 @@ src/col/f2/lookup/depend.c	clear_lookup_columns	unreachable	the OID is the const
 src/col/f2/preagg/spec.c	apply_grouping_sets	guarded	the relation is open (a valid OID); get_attnum returns InvalidAttrNumber for an unknown column and the function tests it right after
 src/col/f2/preagg/spec.c	preagg_spec	guarded	the relation is open (a valid OID); get_attnum returns InvalidAttrNumber for an unknown column and the function tests it right after
 src/col/f2/scope/cur.c	sift_f2s_changed_pairs	guarded	the caller holds the scope index open under lock, so DROP TABLE waits before removing its fact relation
+src/col/f2/agg/card.c	sift_f2_card_ensure_col	guarded	the planner holds the index locked for the duration of planning, and relation_open raises rather than returning NULL if missing
