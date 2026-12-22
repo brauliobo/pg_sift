@@ -1,6 +1,7 @@
 # one name or % pattern per line, in byte order (LC_ALL=C sort) inside each block (scripts/build/testing-regress.mk)
 TESTING_REGRESS += col/f2/2d_prune_aio
 TESTING_REGRESS += col/f2/agg_bridge_topn_mem
+TESTING_REGRESS += col/f2/agg_deferred_sparse_decode
 TESTING_REGRESS += col/f2/agg_live
 TESTING_REGRESS += col/f2/agg_scan_col_slots
 TESTING_REGRESS += col/f2/am

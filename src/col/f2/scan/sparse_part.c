@@ -141,11 +141,10 @@ f2_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 
 	F2DeferredLoadCtx *d = ctx;
 	MemoryContext old = MemoryContextSwitchTo(d->gcx);
 	int		   *chunks;
-	int			nc = 0;
-	uint16		arows[SIFT_POINT_ROWS_MAX];
-	int			nrows = 0;
+	int			nc = 0, nrows = 0;
+	uint16		arows[SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK];
 	const uint16 *rows = NULL;
-	bool		any_decoded = false;
+	bool		full_decode = false, any_decoded = false;
 
 	if (nleaves <= 0)
 	{
@@ -170,7 +169,7 @@ f2_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 
 				memcpy(merged + nleaves, extra, nextra * sizeof(int));
 				leaves = merged;
 				nleaves += nextra;
-				mask = NULL;
+				full_decode = true;
 			}
 			pfree(extra);
 		}
@@ -186,14 +185,19 @@ f2_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 
 	if (nc > 0)
 		sift_lazy_granule_load(d->rel, d->lg, chunks, nc);
 	pfree(chunks);
-	if (mask != NULL && n == d->n)
+	if (!full_decode)
 	{
+		uint64		keep[SIFT_GRANULE_ROWS / 64];
+		const uint64 *eff = (mask != NULL && n == d->n) ? mask : (d->live == NULL ? NULL : (d->maybe == NULL ? d->live : keep));
 		uint32		nlive = 0;
 
-		for (int w = 0; w < (n + 63) / 64; w++)
-			nlive += sift_pc64(mask[w]);
-		nrows = sift_f2_scan_active_rows(mask, nlive, n, arows);
-		rows = nrows > 0 ? arows : NULL;
+		if (eff != NULL)
+		{
+			for (int w = 0; w < (d->n + 63) / 64; w++)
+				nlive += sift_pc64(eff == keep ? (keep[w] = d->live[w] | d->maybe[w]) : eff[w]);
+			nrows = sift_f2_scan_active_rows(eff, nlive, d->n, arows);
+			rows = nrows > 0 ? arows : NULL;
+		}
 	}
 	for (int i = 0; i < nleaves; i++)
 	{
@@ -316,7 +320,7 @@ emit_deferred_batch(Relation rel, F2Scan *s, const SiftPart *part, const PartPre
 					uint64 *sink_live, uint64 *sink_maybe, int n, bool has_cdi,
 					MemoryContext gcx, MemoryContext outer_cx)
 {
-	F2DeferredLoadCtx dctx = {rel, s, part, pp, schema, lg, v, g, views, n, has_cdi, gcx, outer_cx};
+	F2DeferredLoadCtx dctx = {rel, s, part, pp, schema, lg, v, g, views, sink_live, sink_maybe, n, has_cdi, gcx, outer_cx};
 	SiftF2Batch batch = {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n,
 		.load_leaves = s->sink_deferred ? f2_deferred_load_leaves : NULL,
 		.load_elems = s->sink_deferred ? sift_f2_deferred_load_elems : NULL,

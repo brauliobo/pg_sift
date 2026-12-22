@@ -277,6 +277,8 @@ typedef struct F2DeferredLoadCtx
 	const SiftGranuleView *v;
 	uint32		g;
 	ColView	   *views;
+	const uint64 *live;
+	const uint64 *maybe;
 	int			n;
 	bool		has_cdi;
 	MemoryContext gcx;

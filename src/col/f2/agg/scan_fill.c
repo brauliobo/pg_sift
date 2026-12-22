@@ -611,7 +611,7 @@ sift_f2_agg_ensure_col_leaves(AggScan *s, int i, const uint64 *mask, bool count_
 	}
 	if (nl == 0)
 		return;
-	b->load_leaves(b->load_ctx, leaves, nl, b->n <= SIFT_VEC_LEN ? mask : NULL, b->n);
+	b->load_leaves(b->load_ctx, leaves, nl, b->n <= SIFT_VEC_LEN ? mask : b->live, b->n);
 	if (count_payload)
 		SIFT_EL_ADD(SIFT_EL_PAYLOAD_GRANULE_DECODES, nl);
 }

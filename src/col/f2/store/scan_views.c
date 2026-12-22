@@ -285,7 +285,7 @@ sift_store_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const
 	const int	ncols = s->store->ncols;
 	bool	   *want;
 	bool		any = false;
-	uint16		sparse_rows[SIFT_POINT_ROWS_MAX];
+	uint16		sparse_rows[SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK];
 	int			nsparse = 0;
 
 	uint64		keep[SIFT_GRANULE_ROWS / 64];
