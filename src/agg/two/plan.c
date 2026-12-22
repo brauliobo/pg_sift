@@ -626,10 +626,14 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 	CustomPath *cp;
 	double		cells = 0,
 				fold_cells = 0,
+				raw_fold_cells = 0,
 				pg_cells = 0,
-				startup = 0;
-	Cost		richest = 0;
-	double		richest_rows = 0;
+				startup = 0,
+				raw_startup = 0;
+	Cost		richest = 0,
+				raw_richest = 0;
+	double		richest_rows = 0,
+				raw_richest_rows = 0;
 	const SiftAggSpec *stream_specs[32];
 	int			nstream = 0;
 	List	   *arms = NIL;
@@ -648,13 +652,19 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 
 	for (int i = 0; i < t->narms; i++)
 	{
-		double		arm_fold;
+		double		arm_fold,
+					raw_arm_fold;
 		Oid			sum_oid = InvalidOid;
 		Cost		sum_read = 0.0;
 		const CustomPath *group;
 		SiftAggSpec *ispec;
 		const TwoArmRead read = sift_two_arm_read(t->arm[i].path, t->arm[i].id != NIL, &group, &ispec);
 		const Cost	arm_cost = sift_two_arm_cost(t->arm[i].path, read, group, ispec, &arm_fold, &memo, &sum_oid, &sum_read);
+		Cost		raw_arm_cost = arm_cost;
+
+		raw_arm_fold = arm_fold;
+		if (read == TWO_ARM_STORED)
+			raw_arm_cost = sift_two_arm_cost(t->arm[i].path, TWO_ARM_RAW, group, ispec, &raw_arm_fold, NULL, NULL, NULL);
 
 		cells += t->arm[i].path->rows;
 		pg_cells += t->arm[i].rel->rows;
@@ -679,18 +689,29 @@ build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 			richest = arm_cost;
 			richest_rows = arm_fold;
 		}
+		raw_startup += raw_arm_cost;
+		if (raw_arm_cost > raw_richest)
+		{
+			raw_richest = raw_arm_cost;
+			raw_richest_rows = raw_arm_fold;
+		}
 		if (read == TWO_ARM_STORED)
 			stored_arms = lappend_int(stored_arms, i);
 		if ((read == TWO_ARM_RAW || read == TWO_ARM_STORED) && ispec != NULL && !group->path.parallel_aware && nstream < lengthof(stream_specs))
 			stream_specs[nstream++] = ispec;
 		fold_cells += arm_fold;
+		raw_fold_cells += raw_arm_fold;
 		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
 	}
-	if (stored_arms != NIL && !sift_two_cohort_worth_stored(t, stored_arms))
+	if (t->narms > 1 && stored_arms != NIL && !sift_two_cohort_worth_stored(t, stored_arms))
 	{
 		list_free(stored_arms);
 		stored_arms = NIL;
+		startup = raw_startup;
+		richest = raw_richest;
+		richest_rows = raw_richest_rows;
+		fold_cells = raw_fold_cells;
 	}
 	if (stored_arms == NIL)
 		dup_summary_read = 0.0;

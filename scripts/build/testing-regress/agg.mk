@@ -565,6 +565,7 @@ TESTING_REGRESS += agg/trunc_zone
 TESTING_REGRESS += agg/two/arm3_null_label_stream
 TESTING_REGRESS += agg/two/arm3_shared_scan_cost
 TESTING_REGRESS += agg/two/cohort_partial_bail_dual_cube
+TESTING_REGRESS += agg/two/cohort_worth_stored_reprice
 TESTING_REGRESS += agg/two/disjoint_in_list_notnull
 TESTING_REGRESS += agg/two/dual_scope_overlapping_spine
 TESTING_REGRESS += agg/two/dual_scope_range_stored_cost
