@@ -976,25 +976,5 @@ sift_f2_scope_current_nowait(Relation rel, int ord, bool *current)
 SiftScopeReadiness
 sift_f2s_readiness(Relation rel, Snapshot snap)
 {
-	Relation	heap;
-	SiftScopeReadiness status;
-	int			nstaged;
-
-	if (IsolationIsSerializable())
-		return SIFT_SCOPE_SERIALIZABLE;
-	if (snap == NULL || snap->snapshot_type != SNAPSHOT_MVCC)
-		return SIFT_SCOPE_SNAPSHOT;
-	if (rel->rd_index == NULL)
-		return sift_stage_has_pending(rel) ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
-	if (sift_col_rel(rel)->stale)
-		return SIFT_SCOPE_STALE;
-	heap = table_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock);
-	status = sift_f2_track_readiness(rel, heap, snap);
-	table_close(heap, AccessShareLock);
-	if (status != SIFT_SCOPE_READY)
-		return status;
-	if (sift_stage_rows(rel) > 0)
-		return SIFT_SCOPE_STAGED;
-	(void) sift_stage_dead(rel, snap, &nstaged);
-	return nstaged != 0 ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
+	return sift_f2s_readiness_memo(rel, snap);
 }

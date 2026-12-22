@@ -424,14 +424,10 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 
 	if (index != NULL)
 	{
-		SiftPreaggCostSynopsis syn;
-		bool		has_syn = false;
-		bool		guarded = sift_horizon_read_guard(index);
-		const SiftColMetaPageData bmeta = sift_preagg_cost_synopsis_read_meta(index, &syn, &has_syn);
+		const SiftColMetaPageData bmeta = sift_col_meta_read(index);
 		const double btotal = (double) RelationGetNumberOfBlocks(index);
 		const double bfixed = Min((double) bmeta.meta_slab_end, btotal);
 
-		sift_horizon_read_unguard(index, guarded);
 		stream_blocks = Max(bfixed + (btotal - bfixed) * range_share, 1.0);
 	}
 	stream_cost = stream_blocks *

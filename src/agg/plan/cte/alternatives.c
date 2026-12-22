@@ -337,7 +337,7 @@ cte_plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, Memor
 }
 
 PlannedStmt *
-cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk *w, MemoryContext cx,
+cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, CteWalk *w, bool mark_dimensions, MemoryContext cx,
 							   PlannedStmt *plain, PlannedStmt **plain_out, MemoryContext *plain_cx)
 {
 	CteTrial	trial = {.cx = cx}, plain_trial = {0};
@@ -395,7 +395,7 @@ cte_plan_dimension_alternative(SIFT_PLANNER_PARAMS, const Query *orig_parse, Cte
 		sift_agg_plan_no_costlier_plain(trial.stmt, plain, w->union_collapsed ? 1.0 : CTE_COST_FUZZ, &plain_cost))
 		result = trial.stmt;
 	else if (safe && adaptive_route_ok(w, fences) &&
-			 (result = plan_adaptive_alternative(SIFT_PLANNER_ARGS(unconstify(Query *, orig_parse)), w, sift_agg_scope,
+			 (result = plan_adaptive_alternative(SIFT_PLANNER_ARGS(unconstify(Query *, orig_parse)), w, mark_dimensions,
 												 trial.cx, caller, plain, trial.stmt)) != NULL)
 		;
 	else

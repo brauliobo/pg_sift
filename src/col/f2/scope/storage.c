@@ -1,12 +1,18 @@
 #include "postgres.h"
 
+#include "access/table.h"
+#include "access/xact.h"
 #include "storage/buffile.h"
 #include "storage/bufmgr.h"
 #include "port/pg_crc32c.h"
+#include "utils/hsearch.h"
+#include "utils/inval.h"
 
+#include "col/f2/l0/stage.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
 #include "core/catalog.h"
+#include "core/catname.h"
 #include "core/compat.h"
 #include "core/errctx.h"
 #include "core/f2/bulk_run.h"
@@ -323,4 +329,90 @@ sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftM
 		pfree(release);
 	sift_f2s_unnamed_named(rel);
 	return applied;
+}
+
+typedef struct ScopeReadinessKey
+{
+	Oid			relid;
+	Snapshot	snap;
+} ScopeReadinessKey;
+
+typedef struct ScopeReadinessMemo
+{
+	ScopeReadinessKey key;
+	uint64		inval;
+	CommandId	cid;
+	CommandId	snap_cid;
+	SiftScopeReadiness status;
+} ScopeReadinessMemo;
+
+static HTAB *
+readiness_memo_table(MemoryContext cx, uint64 plan)
+{
+	static HTAB *entries;
+	static uint64 epoch;
+
+	return sift_col_plan_memo_htab(&entries, &epoch, cx, plan, "sift planning scope readiness",
+								   sizeof(ScopeReadinessKey), sizeof(ScopeReadinessMemo));
+}
+
+static SiftScopeReadiness
+readiness_uncached(Relation rel, Snapshot snap)
+{
+	Relation	heap;
+	SiftScopeReadiness status;
+	int			nstaged;
+
+	if (rel->rd_index == NULL)
+		return sift_stage_has_pending(rel) ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
+	if (sift_col_rel(rel)->stale)
+		return SIFT_SCOPE_STALE;
+	heap = table_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock);
+	status = sift_f2_track_readiness(rel, heap, snap);
+	table_close(heap, AccessShareLock);
+	if (status != SIFT_SCOPE_READY)
+		return status;
+	if (sift_stage_rows(rel) > 0)
+		return SIFT_SCOPE_STAGED;
+	(void) sift_stage_dead(rel, snap, &nstaged);
+	return nstaged != 0 ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
+}
+
+SiftScopeReadiness
+sift_f2s_readiness_memo(Relation rel, Snapshot snap)
+{
+	uint64		plan;
+	MemoryContext cx;
+	HTAB	   *ht;
+	ScopeReadinessKey key = {0};
+	ScopeReadinessMemo *entry;
+	uint64		inval;
+	CommandId	cid;
+	SiftScopeReadiness status;
+
+	if (IsolationIsSerializable())
+		return SIFT_SCOPE_SERIALIZABLE;
+	if (snap == NULL || snap->snapshot_type != SNAPSHOT_MVCC)
+		return SIFT_SCOPE_SNAPSHOT;
+	cx = sift_col_plan_memo(&plan);
+	if (cx == NULL)
+		return readiness_uncached(rel, snap);
+	ht = readiness_memo_table(cx, plan);
+	key.relid = RelationGetRelid(rel);
+	key.snap = snap;
+	inval = SharedInvalidMessageCounter;
+	cid = GetCurrentCommandId(false);
+	entry = hash_search(ht, &key, HASH_FIND, NULL);
+	if (entry != NULL && entry->inval == inval && entry->cid == cid && entry->snap_cid == snap->curcid)
+		return entry->status;
+	status = readiness_uncached(rel, snap);
+	entry = hash_search(ht, &key, HASH_ENTER, NULL);
+	*entry = (ScopeReadinessMemo) {
+		.key = key,
+		.inval = inval,
+		.cid = cid,
+		.snap_cid = snap->curcid,
+		.status = status
+	};
+	return status;
 }

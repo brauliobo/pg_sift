@@ -14,7 +14,7 @@ planner_hook_type cte_prev_planner_hook;
  */
 static PlannedStmt *
 plan_kept_dimensions(SIFT_PLANNER_PARAMS, Query *dimensions, CteWalk *dw, MemoryContext dcx, MemoryContext caller,
-					 PlannedStmt **plain_out, MemoryContext *plain_cx)
+					 PlannedStmt **plain_out, MemoryContext *plain_cx, bool *kept_done)
 {
 	CteWalk		w = {.memo = dw->memo, .join_origins = dw->join_origins};
 	MemoryContext cx;
@@ -23,9 +23,11 @@ plan_kept_dimensions(SIFT_PLANNER_PARAMS, Query *dimensions, CteWalk *dw, Memory
 			   *best = NULL;
 
 	MemoryContextSwitchTo(caller);
-	if ((kept = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(kept_q), parse, &w, cx, NULL, plain_out, plain_cx)) != NULL &&
-		(best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, dw, dcx, kept, NULL, NULL)) != kept)
+	if ((kept = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(kept_q), parse, &w, false, cx, NULL, plain_out, plain_cx)) != NULL &&
+		(best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, dw, sift_agg_scope, dcx, kept, NULL, NULL)) != kept)
 		MemoryContextDelete(cx);
+	if (kept == NULL)
+		*kept_done = !w.full_join_order_needed;
 	return best;
 }
 
@@ -40,6 +42,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	Query	   *alt = NULL, *dimensions = NULL, *postgres = NULL, *lat = NULL;
 	PlannedStmt *best = NULL, *plain = NULL;
 	bool		collapsed,
+				kept_done = false,
 				try_lateral,
 				probe_once = false;
 
@@ -90,14 +93,16 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		!dw.full_join_order_needed && !sift_agg_force;
 
 	if (collapsed && dw.plain_dimension &&
-		(best = plan_kept_dimensions(SIFT_PLANNER_ARGS(parse), dimensions, &dw, dcx, caller, &plain, &plain_cx)) != NULL)
+		(best = plan_kept_dimensions(SIFT_PLANNER_ARGS(parse), dimensions, &dw, dcx, caller, &plain, &plain_cx, &kept_done)) != NULL)
 		goto done;
 	if (collapsed)
 	{
 		MemoryContextSwitchTo(caller);
-		best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, NULL, &plain, &plain_cx);
+		best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, sift_agg_scope, dcx, NULL, &plain, &plain_cx);
 		if (best != NULL)
 			goto done;
+		if (!dw.scope_dimensions)
+			kept_done = true;
 		dimensions = NULL;
 		dcx = NULL;
 	}
@@ -127,7 +132,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		if (!dw.full_join_order_needed)
 			postgres = NULL;
 		plain = cte_plan_plain_in(SIFT_PLANNER_ARGS(parse), caller, &plain_cx, &dw, postgres, postgres == NULL, true);
-		best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, dcx, plain, NULL, NULL);
+		best = cte_plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), parse, &dw, sift_agg_scope, dcx, plain, NULL, NULL);
 		if (best != plain)
 			best_cx = dcx;
 		else
@@ -140,7 +145,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	{
 		if (alt == NULL)
 		{
-			if (plain != NULL && !sift_agg_union_scans_safe(plain, dw.union_raising_rels, true))
+			if (plain != NULL && (kept_done || !sift_agg_union_scans_safe(plain, dw.union_raising_rels, true)))
 				best = plain;
 			else
 			{

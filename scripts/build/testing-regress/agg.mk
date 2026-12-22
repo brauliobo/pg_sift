@@ -48,6 +48,7 @@ TESTING_REGRESS += agg/cte/plan_single_pass_dims
 TESTING_REGRESS += agg/cte/plan_skip_dominated_competing_index
 TESTING_REGRESS += agg/cte/probe_shadow_rel_rows
 TESTING_REGRESS += agg/cte/qual_order
+TESTING_REGRESS += agg/cte/readiness_memo_no_dup_pass
 TESTING_REGRESS += agg/cte/scope_lineage
 TESTING_REGRESS += agg/cte/siftbatch_subqueries
 TESTING_REGRESS += agg/cte/trial_selection_and_diagnostics

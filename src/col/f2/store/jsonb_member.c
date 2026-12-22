@@ -592,6 +592,8 @@ sealed_paths(Relation rel, bool is_table, const Bitmapset *paths, const double *
 			return covered;
 		}
 	}
+	if (limit != NULL && sift_plan_tail_stats(rel, &plan, CurrentMemoryContext).has_l0)
+		return false;
 	sift_plan_ensure_hydrated(rel, &plan, CurrentMemoryContext);
 	if (limit != NULL)
 	{
