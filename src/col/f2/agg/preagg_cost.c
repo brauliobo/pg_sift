@@ -19,6 +19,7 @@
 
 #include "agg/cost/derived_preagg.h"
 #include "agg/cost/model.h"
+#include "agg/cube.h"
 #include "agg/qual/qual.h"
 #include "agg/refuse.h"
 #include "col/am/preds.h"
@@ -731,7 +732,7 @@ prepare_and_match_candidate(Relation heap, Relation index, Relation base, const 
 	{
 		const bool	ok = is_map
 			? sift_agg_map_preagg_plan_match(spec, base, definition, NULL, matched_cube, map_cov)
-			: ((spec->ext == NULL || definition->granularity == SIFT_PREAGG_GRANULE) &&
+			: ((spec->ext == NULL || (definition->granularity != SIFT_PREAGG_GLOBAL && sift_agg_preagg_star_ok(spec))) &&
 			   bindable_quals(heap, index, base, store, spec, definition, NULL, NULL,
 							  hybrid_used, matched_cube, residual_frac));
 
@@ -748,7 +749,7 @@ prepare_and_match_candidate(Relation heap, Relation index, Relation base, const 
 	if (facts == NULL)
 		return NULL;
 	definition = facts->definition;
-	if (!is_map && spec->ext != NULL && definition->granularity != SIFT_PREAGG_GRANULE)
+	if (!is_map && spec->ext != NULL && (definition->granularity == SIFT_PREAGG_GLOBAL || !sift_agg_preagg_star_ok(spec)))
 	{
 		sift_agg_arm_candidate_refused("sift_preagg", &w->cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
 		return NULL;

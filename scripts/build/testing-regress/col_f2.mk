@@ -226,6 +226,7 @@ TESTING_REGRESS += col/f2/preagg_merge_uncovered_rollup
 TESTING_REGRESS += col/f2/preagg_packed_distinct_delete
 TESTING_REGRESS += col/f2/preagg_part_extreme_delete
 TESTING_REGRESS += col/f2/preagg_part_memory
+TESTING_REGRESS += col/f2/preagg_part_scoped_star
 TESTING_REGRESS += col/f2/preagg_plan_bounded_io
 TESTING_REGRESS += col/f2/preagg_proj_scale
 TESTING_REGRESS += col/f2/preagg_repeated_distinct_delete

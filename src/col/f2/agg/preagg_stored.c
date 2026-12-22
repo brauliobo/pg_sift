@@ -16,6 +16,7 @@
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
 #include "col/f2/pred/pred.h"
+#include "col/f2/scope/route.h"
 #include "col/f2/slab_view.h"
 #include "core/maint/sched.h"
 
@@ -833,6 +834,7 @@ fold_global(SiftAggPreagg *pa, LivePart *parts, int n, int total, const SiftF2Gr
 
 const SiftPlanSnapshot *
 sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap,
+					   const SiftScopeRouter *router,
 					   const SiftColPred *preds, int npreds, const uint64 **skip, int *nskip)
 {
 	const SiftPlanSnapshot *plan;
@@ -857,13 +859,15 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 	units = sift_preagg_live_parts(&pa->stored, heap, base, store, &plan, &filter, &total, &n, &pa->stats->coverage);
 	qsort(units, n, sizeof(*units), by_generation);
 	skipped = palloc_array(uint64, Max(n, 1));
-	if (pa->stored.granularity != SIFT_PREAGG_GLOBAL || !fold_global(pa, units, n, total, &filter, skipped, nskip))
+	if (router != NULL || pa->stored.granularity != SIFT_PREAGG_GLOBAL || !fold_global(pa, units, n, total, &filter, skipped, nskip))
 	{
 		*nskip = 0;
 		for (int i = 0; i < n; i++)
 		{
 			LivePart unit = units[i];
 
+			if (router != NULL && !sift_scope_router_wants_part(router, unit.desc->part_gen))
+				continue;
 			if (pa->stored.cursor)
 			{
 				unit.record = sift_preagg_live_record(&pa->stored, unit.desc, 0, &pa->stats->coverage);
@@ -886,6 +890,7 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 
 const SiftPlanSnapshot *
 sift_agg_preagg_index_cover(SiftAggPreagg *pa, Relation heap, Relation index, Snapshot snap,
+						   const SiftScopeRouter *router,
 						   const ScanKeyData *keys, int nkeys, const uint64 **skip, int *nskip)
 {
 	SiftStoreQuals quals = {.possible = true};
@@ -896,5 +901,5 @@ sift_agg_preagg_index_cover(SiftAggPreagg *pa, Relation heap, Relation index, Sn
 		quals = sift_agg_preagg_scan_preds(index, keys, nkeys);
 	if (!quals.possible || quals.recheck)
 		return NULL;
-	return sift_agg_preagg_cover(pa, heap, index, snap, quals.preds, quals.npreds, skip, nskip);
+	return sift_agg_preagg_cover(pa, heap, index, snap, router, quals.preds, quals.npreds, skip, nskip);
 }

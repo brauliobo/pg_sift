@@ -7,6 +7,7 @@
 #include "catalog/pg_type_d.h"
 #include "port/pg_bitutils.h"
 
+#include "agg/cube.h"
 #include "agg/engine.h"
 #include "agg/par/run.h"
 #include "agg/ext.h"
@@ -212,9 +213,11 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	o.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range;
 	o.deferred_leaves = true;
 	s->preagg = s->scope_member == NULL && use_quals->possible && !s->spec->tid_range && s->rows == NULL && s->group != NULL ? sift_agg_preagg_begin(s->spec, s->group, store->att_first, NULL, NULL, s->stats) : NULL;
+	if (s->preagg != NULL && star != NULL)
+		sift_agg_preagg_set_star(s->preagg, star);
 	sift_agg_preagg_attach(s->preagg, rel, rel);
-	if (reads && next_chunk == NULL && star == NULL && o.ndyn_preds == 0 && o.row_mask == NULL)
-		o.plan = sift_agg_preagg_cover(s->preagg, rel, rel, snap, o.preds, o.npreds, &o.skip_gens, &o.nskip_gens);
+	if (reads && next_chunk == NULL && (star == NULL || sift_agg_preagg_star_ok(s->spec)) && o.ndyn_preds == 0 && o.row_mask == NULL)
+		o.plan = sift_agg_preagg_cover(s->preagg, rel, rel, snap, s->router, o.preds, o.npreds, &o.skip_gens, &o.nskip_gens);
 	table_set_bound(s, &o);
 	o.gran_sink = s->preagg != NULL ? sift_agg_preagg_try_granule : NULL;
 	o.gran_arg = s->preagg;

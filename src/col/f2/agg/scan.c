@@ -758,8 +758,10 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	index_rescan(scan, keys, nkeys, NULL, 0);
 	if (plan != NULL)
 		sift_f2_scan_set_plan(scan, plan);
-	else if (OidIsValid(s->spec->derived_preagg) && bridge == NULL && s->star == NULL && part_whole(s))
-		sift_f2_scan_set_plan(scan, sift_agg_preagg_index_cover(s->preagg, heap, index, snap, keys, nkeys, &skip, &nskip));
+	else if (OidIsValid(s->spec->derived_preagg) && bridge == NULL &&
+			 (s->star == NULL || sift_agg_preagg_star_ok(s->spec)) &&
+			 s->scope_member == NULL && s->spec->cpu_rows == NULL && !s->spec->tid_range)
+		sift_f2_scan_set_plan(scan, sift_agg_preagg_index_cover(s->preagg, heap, index, snap, s->router, keys, nkeys, &skip, &nskip));
 	sift_f2_scan_skip_parts(scan, skip, nskip);
 	sift_f2_scan_set_row_mask(scan, s->spec->cpu_rows);
 	sift_f2_scan_set_bridge(scan, bridge, NULL, NULL);
