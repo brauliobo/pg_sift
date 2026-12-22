@@ -298,6 +298,7 @@ typedef struct RkTerm
 	SiftPostingCursor *pc;			/* the tree's cursor: bounds, clone source */
 	SiftPostingCursor *sc;			/* own cursor for scoring: the tree's seeks skip groups */
 	SiftPostingCursor *gc;			/* the cursor g belongs to: pc when the tree already decoded it, else sc */
+	uint64		post_off;			/* unique term blob offset in segment (UINT64_MAX for inline terms) */
 	float4		w;
 	const SiftGroupBounds *gb;		/* bounds per SB, ascending gid */
 	int			ngb;
@@ -307,6 +308,7 @@ typedef struct RkTerm
 	float4		tub;				/* the largest ub of the term in the segment */
 	float4		blk_ub;				/* refined block upper bound (128-doc BMW or u8 blk_bound) */
 	const SiftGroupBounds *bb;		/* bounds in the unit's SB, NULL when the term has no posting there (valid once located) */
+	uint8		eff_bb[SIFT_BLKS_PER_SB];	/* effective block bounds in the unit's SB (bb->blk_bound tightened by live bounds cache) */
 	bool		located;			/* bb is known for the unit's SB */
 	bool		sought;				/* the term's group of the unit's SB was looked up: g is it, or NULL for none */
 	bool		live;				/* may lift a document over theta somewhere in the unit */
@@ -343,6 +345,7 @@ typedef struct RankSeg
 	bool	   *kidskip;			/* [kid of an OR root] left out of the candidates of the block being scored */
 	bool	   *leaf_kid;			/* [leaf] some kid of the root is its cursor */
 	bool		inverted;			/* the bridge has far fewer superblocks of the segment than the leaves: its superblocks are the units, no leaf list is merged */
+	bool		has_live_bounds;	/* backend cache holds tightened live block bounds for this segment */
 	int		   *ordpos;				/* [leaf] scratch of kids_skip: its place in the leaves by bound, -1 for none */
 	struct UnitStream *stream;		/* the walk over the segment's units a streamed search makes (rank_stream.c) */
 } RankSeg;

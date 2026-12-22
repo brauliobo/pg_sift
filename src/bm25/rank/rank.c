@@ -232,7 +232,7 @@ term_in_block(const RkTerm *t, int b)
 static inline float4
 term_block_ub(const SiftPlan *p, const RankSeg *rs, int leaf, RkTerm *t, int b)
 {
-	float4		v = t->ubw * (float4) t->bb->blk_bound[b];
+	float4		v = t->ubw * (float4) t->eff_bb[b];
 
 	if (sift_post_has_bmw128(t->gc))
 	{
@@ -738,6 +738,33 @@ score_pruned(SiftPlan *p, RankSeg *rs, int b, float4 theta, RankWork *wk, const 
 	return sift_kern->select_gt(wk->slot, wk->vals, wk->scores, cand, SIFT_BLK_PAGES, theta);
 }
 
+/* Tighten cached live block upper bounds for active terms of a dirty block (only over all-dead masks) */
+static void
+tighten_dirty_block(SiftPlan *p, RankSeg *rs, const SiftDocChunk *dc, int b, RankWork *wk)
+{
+	SiftSegment *seg = p->seg[rs->s];
+
+	for (int i = 0; i < p->nleaves; i++)
+	{
+		RkTerm	   *t = rs->term + rs->first[i];
+
+		for (int j = 0; p->leaves[i].scoring && j < p->leaves[i].nterms[rs->s]; j++)
+		{
+			uint32		live_pages;
+
+			if (!term_in_block(&t[j], b) || t[j].post_off == UINT64_MAX || t[j].bb == NULL || t[j].eff_bb[b] == 0)
+				continue;
+			if (!term_mask(t[j].g, b, wk->tm) || !sift_deadkeys_live_block(seg, dc, b, wk->tm, wk->tmc, &live_pages))
+				continue;
+			t[j].eff_bb[b] = sift_deadkeys_tighten_bound(seg, dc, b, t[j].post_off, p->bm.k1, p->bm.b,
+														 p->leaves[i].field, t[j].eff_bb[b],
+														 wk->tm, wk->tmc, live_pages,
+														 live_pages ? term_block_tf(p->mcxt, &t[j], b, wk) : NULL, wk->zero);
+			rs->has_live_bounds = true;
+		}
+	}
+}
+
 /*
  * Scores block b of the unit's SB for the group's result documents on the
  * pages of live (block_live); returns the candidates above theta in
@@ -750,9 +777,11 @@ score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const SiftFilterSB *f
 	SiftPlan   *p = r->plan;
 	RankWork   *wk = r->wk;
 	SiftSegment *seg = p->seg[rs->s];
-	bool		any = false;
+	bool		any = false,
+				dead_hit;
 	uint32		want = 0;
-	int			n;
+	int			n,
+				nsel;
 
 	CHECK_FOR_INTERRUPTS();
 	n = leaf_order(p, ub, r->ord, r->rest);
@@ -766,7 +795,7 @@ score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const SiftFilterSB *f
 	for (int pg = 0; pg < SIFT_BLK_PAGES; pg++)
 		if (!(live >> pg & 1))
 			memset(wk->res[pg], 0, sizeof(wk->res[pg]));
-	sift_deadkeys_clear(seg, dc->sb, b, wk->res);
+	dead_hit = sift_deadkeys_clear(seg, dc->sb, b, wk->res);
 	if (fs && !filter_result(p, fs, b, wk))
 		return 0;
 	if (bsb && !bridge_result(p->bridge, bsb, b, wk))
@@ -782,7 +811,11 @@ score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const SiftFilterSB *f
 		want |= (uint32) (cand != 0) << pg;
 	}
 	if (!want)
+	{
+		if (dc->dirty || dead_hit)
+			tighten_dirty_block(p, rs, dc, b, wk);
 		return 0;
+	}
 	sift_seg_block_dl(seg, dc, b, want, wk->dl);
 	for (int pg = 0; pg < SIFT_BLK_PAGES; pg++)
 	{
@@ -795,13 +828,23 @@ score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const SiftFilterSB *f
 		any |= cand != 0;
 	}
 	if (!any)
+	{
+		if (dc->dirty || dead_hit)
+			tighten_dirty_block(p, rs, dc, b, wk);
 		return 0;
+	}
 	sift_kern->knorm(wk->knorm, wk->dl, wk->res[0], SIFT_BLK_PAGES, &p->bm);
 	rank_field_knorm(p, seg, dc, b, want, wk);
 	if (n > 1 && theta > -INFINITY)
-		return score_pruned(p, rs, b, theta, wk, r->ord, r->rest, n);
-	score_canonical(p, rs, b, wk->res[0], wk);
-	return sift_kern->select_gt(wk->slot, wk->vals, wk->scores, wk->res[0], SIFT_BLK_PAGES, theta);
+		nsel = score_pruned(p, rs, b, theta, wk, r->ord, r->rest, n);
+	else
+	{
+		score_canonical(p, rs, b, wk->res[0], wk);
+		nsel = sift_kern->select_gt(wk->slot, wk->vals, wk->scores, wk->res[0], SIFT_BLK_PAGES, theta);
+	}
+	if (dc->dirty || dead_hit)
+		tighten_dirty_block(p, rs, dc, b, wk);
+	return nsel;
 }
 
 static inline bool
@@ -868,18 +911,15 @@ rank_or_kids_seek(SiftRanker *r, RankSeg *rs, uint32 gid, uint32 blk_mask, float
 			if (!t->live)
 				continue;
 			if (!t->located)
-			{
-				t->bb = term_bound_find(t, gid);
-				t->located = true;
-			}
+				term_locate_bound(p->seg[rs->s], rs, t, gid);
 			if (t->bb == NULL)
 				continue;
 			for (uint32 m = blk_mask; m; m &= m - 1)
 			{
 				int			b = pg_rightmost_one_pos32(m);
 
-				if (t->bb->blk_bound[b] > 0)
-					ub[i] = Max(ub[i], t->ubw * (float4) t->bb->blk_bound[b]);
+				if (t->eff_bb[b] > 0)
+					ub[i] = Max(ub[i], t->ubw * (float4) t->eff_bb[b]);
 			}
 		}
 	}

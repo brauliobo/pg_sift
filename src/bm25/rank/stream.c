@@ -120,7 +120,7 @@ lbcur_advance_to(SiftLeafBoundCur *c, uint32 target)
 
 /* The leaf's bounds in superblock gid, which the cursor stands on: the max over its terms there, as leaf_bounds merges them */
 static void
-lbcur_ub(SiftLeafBoundCur *c, uint32 gid, float4 *ub)
+lbcur_ub(const SiftSegment *seg, bool has_live_bounds, SiftLeafBoundCur *c, uint32 gid, float4 *ub)
 {
 	int			nhit;
 
@@ -129,20 +129,35 @@ lbcur_ub(SiftLeafBoundCur *c, uint32 gid, float4 *ub)
 	{
 		const RkTerm *t = &c->terms[0];
 		const SiftGroupBounds *b = rank_group_bound(t, c->tpos[0]);
+		uint8		eff[SIFT_BLKS_PER_SB];
+		const uint8 *bb = term_blk_bounds(seg, has_live_bounds, t->post_off, gid, b->blk_bound, eff);
 
-		sift_kern->ub_accum(ub, b->blk_bound, t->ubw, SIFT_BLKS_PER_SB);
+		sift_kern->ub_accum(ub, bb, t->ubw, SIFT_BLKS_PER_SB);
 		return;
 	}
 	nhit = gidheap_at(c->theap, c->nth, gid, c->stk, c->hit);
 	for (int h = 0; h < nhit; h++)
 	{
 		const RkTerm *t = &c->terms[c->hit[h]];
+		const SiftGroupBounds *b = rank_group_bound(t, c->tpos[c->hit[h]]);
 		float4		v[SIFT_BLKS_PER_SB] = {0};
+		uint8		eff[SIFT_BLKS_PER_SB];
+		const uint8 *bb = term_blk_bounds(seg, has_live_bounds, t->post_off, gid, b->blk_bound, eff);
 
-		sift_kern->ub_accum(v, rank_group_bound(t, c->tpos[c->hit[h]])->blk_bound, t->ubw, SIFT_BLKS_PER_SB);
+		sift_kern->ub_accum(v, bb, t->ubw, SIFT_BLKS_PER_SB);
 		for (int k = 0; k < SIFT_BLKS_PER_SB; k++)
 			ub[k] = Max(ub[k], v[k]);
 	}
+}
+
+static inline uint8
+max_blk_bound(const uint8 blk[SIFT_BLKS_PER_SB])
+{
+	uint8		mb = 0;
+
+	for (int b = 0; b < SIFT_BLKS_PER_SB; b++)
+		mb = Max(mb, blk[b]);
+	return mb;
 }
 
 static float4
@@ -370,7 +385,7 @@ seed_conjunctive_seg(UnitStream *st, SeedEnt *ent, int *n, int *worst)
 			lbcur_advance_to(c, gid);
 			if (c->cur_gid == gid)
 			{
-				lbcur_ub(c, gid, st->ubuf[c->leaf]);
+				lbcur_ub(st->r->plan->seg[st->rs->s], st->rs->has_live_bounds, c, gid, st->ubuf[c->leaf]);
 				st->ubp[c->leaf] = st->ubuf[c->leaf];
 			}
 		}
@@ -509,7 +524,13 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 				}
 				for (int g = 0; g < t->ngb; g++)
 				{
-					SeedEnt		e = {t->ubw * (float4) t->gb[g].bound, s, t->gb[g].gid};
+					uint8		mb = t->gb[g].bound;
+					uint8		eff[SIFT_BLKS_PER_SB];
+
+					if (r->seg[s].has_live_bounds && t->post_off != UINT64_MAX &&
+						sift_deadkeys_apply_bounds(p->seg[s], t->post_off, t->gb[g].gid, t->gb[g].blk_bound, eff))
+						mb = max_blk_bound(eff);
+					SeedEnt		e = {t->ubw * (float4) mb, s, t->gb[g].gid};
 
 					seed_push(ent, &n, &worst, e);
 				}
@@ -774,7 +795,7 @@ stream_unit(UnitStream *st, uint32 gid, float4 theta, Unit *u)
 
 		if (c->cur_gid != gid)
 			continue;
-		lbcur_ub(c, gid, st->ubuf[c->leaf]);
+		lbcur_ub(st->r->plan->seg[st->rs->s], st->rs->has_live_bounds, c, gid, st->ubuf[c->leaf]);
 		st->ubp[c->leaf] = st->ubuf[c->leaf];
 		ub += ub_max(st->ubuf[c->leaf]);
 	}
@@ -787,7 +808,7 @@ stream_unit(UnitStream *st, uint32 gid, float4 theta, Unit *u)
 		lbcur_advance_to(c, gid);
 		if (c->cur_gid != gid)
 			continue;
-		lbcur_ub(c, gid, st->ubuf[c->leaf]);
+		lbcur_ub(st->r->plan->seg[st->rs->s], st->rs->has_live_bounds, c, gid, st->ubuf[c->leaf]);
 		st->ubp[c->leaf] = st->ubuf[c->leaf];
 	}
 	return unit_make(st->r, st->rs->s, gid, st->ubp, u);

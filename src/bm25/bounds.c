@@ -65,16 +65,22 @@ leaf_bounds(SiftPlan *p, RankSeg *rs, int leaf, MemoryContext cx)
 		int			n;
 		const SiftGroupBounds *g = sift_post_bounds(rs->cs.leafpc[leaf][0], &n);
 		float4		wt = sift_leaf_ub_weight(p, l, rs->s, l->terms[rs->s][0].w);
+		uint64		post_off = (l->terms[rs->s][0].info.flags & SIFT_TERM_INLINE) ? UINT64_MAX : l->terms[rs->s][0].info.post_off;
+		const SiftSegment *seg = p->seg[rs->s];
 
 		/* check-memory: allow at most one GidUB per superblock of the leaf in one segment */
 		list = MemoryContextAllocHuge(cx, Max((Size) n, 1) * sizeof(GidUB));
 		for (int j = 0; j < n; j++)
 		{
+			uint8		eff[SIFT_BLKS_PER_SB];
+			const uint8 *bb;
+
 			if ((j & 1023) == 0)
 				CHECK_FOR_INTERRUPTS();
+			bb = term_blk_bounds(seg, rs->has_live_bounds, post_off, g[j].gid, g[j].blk_bound, eff);
 			list[j].gid = g[j].gid;
 			memset(list[j].ub, 0, sizeof(list[j].ub));
-			sift_kern->ub_accum(list[j].ub, g[j].blk_bound, wt, SIFT_BLKS_PER_SB);
+			sift_kern->ub_accum(list[j].ub, bb, wt, SIFT_BLKS_PER_SB);
 		}
 		out->n = n;
 		out->list = list;
@@ -112,8 +118,11 @@ leaf_bounds(SiftPlan *p, RankSeg *rs, int leaf, MemoryContext cx)
 		{
 			int			i = hit[nhit] = heap[0].idx;
 			float4		v[SIFT_BLKS_PER_SB] = {0};
+			uint8		eff[SIFT_BLKS_PER_SB];
+			uint64		post_off = (l->terms[rs->s][i].info.flags & SIFT_TERM_INLINE) ? UINT64_MAX : l->terms[rs->s][i].info.post_off;
+			const uint8 *bb = term_blk_bounds(p->seg[rs->s], rs->has_live_bounds, post_off, gid, gb[i][pos[i]].blk_bound, eff);
 
-			sift_kern->ub_accum(v, gb[i][pos[i]].blk_bound, w[i], SIFT_BLKS_PER_SB);
+			sift_kern->ub_accum(v, bb, w[i], SIFT_BLKS_PER_SB);
 			for (int k = 0; k < SIFT_BLKS_PER_SB; k++)
 				u.ub[k] = Max(u.ub[k], v[k]);
 			gidheap_top_to(heap, &nh, UINT32_MAX);
@@ -260,11 +269,14 @@ leaf_bound_at(const SiftPlan *p, const RankSeg *rs, int leaf, uint32 gid, float4
 	{
 		const SiftGroupBounds *gb = term_bound_find(&t[j], gid);
 		float4		v[SIFT_BLKS_PER_SB] = {0};
+		uint8		eff[SIFT_BLKS_PER_SB];
+		const uint8 *bb;
 
 		if (gb == NULL)
 			continue;
 		any = true;
-		sift_kern->ub_accum(v, gb->blk_bound, t[j].ubw, SIFT_BLKS_PER_SB);
+		bb = term_blk_bounds(p->seg[rs->s], rs->has_live_bounds, t[j].post_off, gid, gb->blk_bound, eff);
+		sift_kern->ub_accum(v, bb, t[j].ubw, SIFT_BLKS_PER_SB);
 		for (int k = 0; k < SIFT_BLKS_PER_SB; k++)
 			ub[k] = Max(ub[k], v[k]);
 	}
@@ -689,6 +701,7 @@ rank_open_seg(SiftRanker *r, int s)
 
 	rs->s = s;
 	rs->last = -1;
+	rs->has_live_bounds = sift_deadkeys_has_bounds(p->seg[s]);
 	rs->cs.leafpc = MemoryContextAllocZero(p->mcxt, Max(p->nleaves, 1) * sizeof(SiftPostingCursor **));
 	rs->cs.leafor = MemoryContextAllocZero(p->mcxt, Max(p->nleaves, 1) * sizeof(sift_cur *));
 	if (p->nphr > 0 && !p->segheap[s])
@@ -719,8 +732,12 @@ rank_open_seg(SiftRanker *r, int s)
 		{
 			for (int j = 0; j < p->leaves[i].nterms[s]; j++)
 			{
-				rs->term[rs->first[i] + j].pc = rs->cs.leafpc[i][j];
-				rs->term[rs->first[i] + j].w = p->leaves[i].terms[s][j].w;
+				const LeafTerm *lt = &p->leaves[i].terms[s][j];
+				RkTerm	   *t = &rs->term[rs->first[i] + j];
+
+				t->pc = rs->cs.leafpc[i][j];
+				t->w = lt->w;
+				t->post_off = (lt->info.flags & SIFT_TERM_INLINE) ? UINT64_MAX : lt->info.post_off;
 			}
 			term_bounds(r, rs, i);
 		}

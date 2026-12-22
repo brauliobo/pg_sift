@@ -396,10 +396,7 @@ term_seek(SiftPlan *p, RankSeg *rs, RkTerm *t, uint32 gid)
 	const sift_grp *g;
 
 	if (!t->located)
-	{
-		t->bb = term_bound_find(t, gid);
-		t->located = true;
-	}
+		term_locate_bound(p->seg[rs->s], rs, t, gid);
 	t->sought = true;
 	if (t->bb == NULL)
 		return;
@@ -429,11 +426,8 @@ block_seek(SiftPlan *p, RankSeg *rs, uint32 gid, int b)
 			if (!t->live || t->sought)
 				continue;
 			if (!t->located)
-			{
-				t->bb = term_bound_find(t, gid);
-				t->located = true;
-			}
-			if (t->bb && t->bb->blk_bound[b] > 0)
+				term_locate_bound(p->seg[rs->s], rs, t, gid);
+			if (t->bb && t->eff_bb[b] > 0)
 				term_seek(p, rs, t, gid);
 		}
 }
@@ -605,6 +599,8 @@ rank_units_batched(SiftRanker *r, SiftTopK *tk)
 	int64		u = 0, size = RANK_FIRST_BATCH;
 
 	rank_sort_units(r);
+	if (u < r->nunit && r->unit[u].maxub > sift_kern_topk_theta(tk))
+		rank_ready_unit(r, tk, &r->unit[u++]);
 	while (u < r->nunit && r->unit[u].maxub > sift_kern_topk_theta(tk))
 	{
 		const Unit *batch[RANK_BATCH];

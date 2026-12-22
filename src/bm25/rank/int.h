@@ -7,6 +7,7 @@
 
 #include <math.h>
 
+#include "bm25/deadkeys.h"
 #include "bm25/eval/eval.h"
 #include "bm25/eval/int.h"
 #include "bm25/segment/segment.h"
@@ -69,6 +70,29 @@ static inline const SiftGroupBounds *
 rank_group_bound(const RkTerm *t, int i)
 {
 	return t->gb ? &t->gb[i] : sift_post_window_bound(t->pc, i);
+}
+
+static inline const uint8 *
+term_blk_bounds(const SiftSegment *seg, bool has_live_bounds, uint64 post_off, uint32 gid,
+				const uint8 disk[SIFT_BLKS_PER_SB], uint8 buf[SIFT_BLKS_PER_SB])
+{
+	if (has_live_bounds && post_off != UINT64_MAX &&
+		sift_deadkeys_apply_bounds(seg, post_off, gid, disk, buf))
+		return buf;
+	return disk;
+}
+
+static inline void
+term_locate_bound(const SiftSegment *seg, const RankSeg *rs, RkTerm *t, uint32 gid)
+{
+	t->bb = term_bound_find(t, gid);
+	t->located = true;
+	if (t->bb)
+	{
+		if (!rs->has_live_bounds || t->post_off == UINT64_MAX ||
+			!sift_deadkeys_apply_bounds(seg, t->post_off, gid, t->bb->blk_bound, t->eff_bb))
+			memcpy(t->eff_bb, t->bb->blk_bound, sizeof(t->eff_bb));
+	}
 }
 
 extern int unit_cmp(const void *a, const void *b);

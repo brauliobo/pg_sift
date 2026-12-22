@@ -4,7 +4,9 @@
 #include "core/host.h"
 
 #include "bm25/deadkeys.h"
+#include "bm25/kernels/kernels.h"
 #include "core/cachebudget.h"
+#include "core/popcount.h"
 
 typedef struct DeadKey
 {
@@ -20,6 +22,7 @@ typedef struct DeadSeg
 	struct DeadSeg *newer;
 	MemoryContext cx;
 	HTAB	   *blocks;
+	HTAB	   *bounds;
 	uint64		used;
 } DeadSeg;
 
@@ -28,6 +31,19 @@ typedef struct DeadBlock
 	uint32		block;
 	uint64		off[SIFT_BLK_PAGES][SIFT_OFFMASK_WORDS];
 } DeadBlock;
+
+typedef struct BoundKey
+{
+	uint64		term_off;
+	uint32		sb;
+	uint32		pad;
+} BoundKey;
+
+typedef struct BoundEntry
+{
+	BoundKey	key;
+	uint8		blk[SIFT_BLKS_PER_SB];
+} BoundEntry;
 
 static HTAB *segments;
 static MemoryContext segments_cx;
@@ -127,6 +143,7 @@ deadkeys_segment(const DeadKey *key)
 	PG_END_TRY();
 	s->cx = bctl.hcxt;
 	s->blocks = blocks;
+	s->bounds = NULL;
 	deadkeys_touch(s);
 	return s;
 }
@@ -165,13 +182,14 @@ sift_deadkeys_note(const SiftSegment *seg, SiftKey key)
 	sift_host_cache_unlock();
 }
 
-void
+bool
 sift_deadkeys_clear(const SiftSegment *seg, uint32 sb, int b, uint64 (*res)[SIFT_OFFMASK_WORDS])
 {
 	DeadKey		k = deadkey(seg);
 	uint32		block = sb * SIFT_BLKS_PER_SB + b;
 	DeadSeg    *s;
 	DeadBlock  *e;
+	bool		hit = false;
 
 	sift_host_cache_lock();
 	s = segments ? hash_search(segments, &k, HASH_FIND, NULL) : NULL;
@@ -183,8 +201,203 @@ sift_deadkeys_clear(const SiftSegment *seg, uint32 sb, int b, uint64 (*res)[SIFT
 				res[pg][w] &= ~e->off[pg][w];
 		deadkeys_unlink(s);
 		deadkeys_touch(s);
+		hit = true;
 	}
 	sift_host_cache_unlock();
+	return hit;
+}
+
+bool
+sift_deadkeys_has_bounds(const SiftSegment *seg)
+{
+	DeadKey		k = deadkey(seg);
+	DeadSeg    *s;
+	bool		has;
+
+	sift_host_cache_lock();
+	s = segments ? hash_search(segments, &k, HASH_FIND, NULL) : NULL;
+	has = s != NULL && s->bounds != NULL;
+	sift_host_cache_unlock();
+	return has;
+}
+
+bool
+sift_deadkeys_apply_bounds(const SiftSegment *seg, uint64 term_off, uint32 sb,
+						   const uint8 disk[SIFT_BLKS_PER_SB], uint8 out[SIFT_BLKS_PER_SB])
+{
+	DeadKey		k = deadkey(seg);
+	BoundKey	bk = {.term_off = term_off,.sb = sb,.pad = 0};
+	DeadSeg    *s;
+	BoundEntry *e;
+	bool		applied = false;
+
+	sift_host_cache_lock();
+	s = segments ? hash_search(segments, &k, HASH_FIND, NULL) : NULL;
+	e = (s && s->bounds) ? hash_search(s->bounds, &bk, HASH_FIND, NULL) : NULL;
+	if (e)
+	{
+		for (int b = 0; b < SIFT_BLKS_PER_SB; b++)
+			out[b] = Min(disk[b], e->blk[b]);
+		deadkeys_unlink(s);
+		deadkeys_touch(s);
+		applied = true;
+	}
+	sift_host_cache_unlock();
+	return applied;
+}
+
+void
+sift_deadkeys_note_bound(const SiftSegment *seg, uint64 term_off, uint32 sb, int b, uint8 bound)
+{
+	DeadKey		k = deadkey(seg);
+	BoundKey	bk = {.term_off = term_off,.sb = sb,.pad = 0};
+	DeadSeg    *s;
+	BoundEntry *e;
+	bool		found;
+
+	if (sift_cache_limit_bytes() == 0 || b < 0 || b >= SIFT_BLKS_PER_SB || bound >= 255)
+		return;
+	sift_host_cache_lock();
+	s = segments ? hash_search(segments, &k, HASH_FIND, NULL) : NULL;
+	e = (s && s->bounds) ? hash_search(s->bounds, &bk, HASH_FIND, NULL) : NULL;
+	if (e == NULL && sift_cache_room(sizeof(BoundEntry)))
+	{
+		s = deadkeys_segment(&k);
+		if (s->bounds == NULL)
+		{
+			HASHCTL		bctl = {.keysize = sizeof(BoundKey),.entrysize = sizeof(BoundEntry),.hcxt = s->cx};
+
+			s->bounds = hash_create("sift live bounds", 4, &bctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		}
+		e = hash_search(s->bounds, &bk, HASH_ENTER, &found);
+		if (!found)
+			memset(e->blk, 255, sizeof(e->blk));
+	}
+	if (e)
+	{
+		if (bound < e->blk[b])
+			e->blk[b] = bound;
+		deadkeys_unlink(s);
+		deadkeys_touch(s);
+		if (!sift_cache_commit())
+			deadkeys_drop(s);
+	}
+	sift_host_cache_unlock();
+}
+
+static inline uint64
+row_any(const uint64 row[SIFT_OFFMASK_WORDS])
+{
+	uint64		has = 0;
+
+	for (int k = 0; k < SIFT_OFFMASK_WORDS; k++)
+		has |= row[k];
+	return has;
+}
+
+bool
+sift_deadkeys_live_block(SiftSegment *seg, const SiftDocChunk *dc, int b,
+						 const uint64 (*tm)[SIFT_OFFMASK_WORDS], uint64 (*tmc)[SIFT_OFFMASK_WORDS],
+						 uint32 *live_pages)
+{
+	uint32		pages = 0;
+
+	memcpy(tmc, tm, sizeof(uint64) * SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS);
+	sift_deadkeys_clear(seg, dc->sb, b, tmc);
+	for (int pg = 0; pg < SIFT_BLK_PAGES; pg++)
+	{
+		uint64		has = row_any(tmc[pg]);
+
+		if (has && dc->dirty)
+			has = sift_seg_page_mask_live(seg, dc, b * SIFT_BLK_PAGES + pg, tmc[pg]);
+		if (has)
+			pages |= 1u << pg;
+	}
+	*live_pages = pages;
+	return memcmp(tm, tmc, sizeof(uint64) * SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS) != 0;
+}
+
+static uint8
+tighten_page_bound(const SiftBm25 *ref, const uint64 all_row[SIFT_OFFMASK_WORDS],
+				   const uint64 live_row[SIFT_OFFMASK_WORDS], const uint16 *drow,
+				   const uint8 *tf, uint32 *rankp, uint8 max_q, uint8 cur_bound)
+{
+	uint32		rank = *rankp;
+
+	for (int w = 0; w < SIFT_OFFMASK_WORDS; w++)
+	{
+		uint64		all = all_row[w];
+		uint64		live = live_row[w];
+
+		if (all == 0)
+			continue;
+		if (live == 0)
+		{
+			rank += sift_pc64(all);
+			continue;
+		}
+		while (all)
+		{
+			int			bit = pg_rightmost_one_pos64(all);
+			uint64		m = UINT64CONST(1) << bit;
+
+			if (live & m)
+			{
+				uint8		q = sift_kern_bound_u8(ref, tf ? tf[rank] : 1, drow[w * 64 + bit]);
+
+				if (q > max_q)
+				{
+					max_q = q;
+					if (max_q >= cur_bound)
+					{
+						*rankp = rank;
+						return cur_bound;
+					}
+				}
+			}
+			rank++;
+			all &= all - 1;
+		}
+	}
+	*rankp = rank;
+	return max_q;
+}
+
+uint8
+sift_deadkeys_tighten_bound(SiftSegment *seg, const SiftDocChunk *dc, int b, uint64 term_off,
+							float4 k1, float4 bm_b, uint8 field, uint8 cur_bound,
+							const uint64 (*tm)[SIFT_OFFMASK_WORDS],
+							const uint64 (*tmc)[SIFT_OFFMASK_WORDS], uint32 live_pages,
+							const uint8 *tf, const uint16 *zero)
+{
+	SiftBm25	ref = {.k1 = k1,.b = bm_b,.avgdl = seg->hdr->avgdl_ref};
+	const uint16 *dl[SIFT_BLK_PAGES];
+	uint8		max_q = 0;
+	uint32		rank = 0;
+
+	if (live_pages == 0)
+	{
+		sift_deadkeys_note_bound(seg, term_off, dc->sb, b, 0);
+		return 0;
+	}
+	if (field && sift_seg_nfields(seg) >= field)
+	{
+		ref.avgdl = sift_seg_field_avgdl_ref(seg, field - 1);
+		sift_seg_block_field_dl(seg, dc, b, live_pages, field - 1, dl);
+	}
+	else
+		sift_seg_block_dl(seg, dc, b, live_pages, dl);
+	if (ref.avgdl <= 0.0f)
+		ref.avgdl = 1.0f;
+	for (int pg = 0; pg < SIFT_BLK_PAGES; pg++)
+	{
+		max_q = tighten_page_bound(&ref, tm[pg], tmc[pg], dl[pg] ? dl[pg] : zero, tf, &rank, max_q, cur_bound);
+		if (max_q >= cur_bound)
+			return cur_bound;
+	}
+	if (max_q < cur_bound)
+		sift_deadkeys_note_bound(seg, term_off, dc->sb, b, max_q);
+	return max_q;
 }
 
 void
