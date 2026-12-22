@@ -199,7 +199,8 @@ sift_derived_alter_options(Relation heap, Relation index, bool rebind, bool tuni
 		sift_derived_depend(index, old, base.rel);
 		sift_derived_base_close(&base, heap);
 	}
-	sift_derived_request(index);
+	if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
+		sift_derived_request(index);
 }
 
 List *

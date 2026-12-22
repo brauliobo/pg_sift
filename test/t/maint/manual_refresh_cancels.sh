@@ -8,7 +8,7 @@
 # failures or quarantine, and re-enabling resumes cleanly.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 17
+plan 20
 node_init mrc 13 "autovacuum = off
 sift.test_create_format1 = off
 sift.test_phase_gate = 9300
@@ -108,5 +108,21 @@ sql mrc "ALTER DATABASE $(node_db mrc) SET sift.maintenance_cost_delay = 0" \
 	"SELECT pg_reload_conf()" >/dev/null || bail "restore workers failed"
 check "maintenance resumes and catches up after restoring max_maint_workers" wait_for '[[ $(all_caught_up) == 0 ]]' 60
 check "zero failures and clean sift.check after final catch-up" test "$(sql mrc "SELECT count(*) FROM sift.workers WHERE failures_total > 0 OR quarantined")|$(sql mrc "SELECT (SELECT count(*) FROM sift.check('events_pa')) + (SELECT count(*) FROM sift.check('events_proj')) + (SELECT count(*) FROM sift.check('events_scope'))")" = "0|0"
+
+# Part 3: Switching a populate = 'async' derived index to refresh = 'manual' while building
+# must cancel the in-flight initial build and evict any queued initial build.
+sql mrc "ALTER SYSTEM SET sift.max_maint_workers = 1" "SELECT pg_reload_conf()" >/dev/null || bail "set 1 worker failed"
+tap_tx_hold mrc worker2 "SELECT pg_advisory_lock($gate)"
+sql mrc "CREATE INDEX events_pa_build_a ON events USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', populate = 'async', refresh = 'async')" \
+	"CREATE INDEX events_pa_build_b ON events USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', populate = 'async', refresh = 'async')" >/dev/null || bail "async build setup failed"
+tap_tx_wait_blocked mrc || bail "worker did not reach building refresh boundary"
+sql mrc "ALTER INDEX events_pa_build_b SET (refresh = 'manual')" >/dev/null || bail "manual build_b failed"
+check "queued populate=async build evicted by refresh = 'manual'" test "$(sql mrc "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'events_pa_build_b'::regclass")" = 0
+sql mrc "ALTER INDEX events_pa_build_a SET (refresh = 'manual')" >"$(dir mrc)/manual_build.out" 2>&1 &
+ddl2=$!
+tap_tx_wait_blocked mrc 1 relation || bail "ALTER INDEX refresh=manual did not meet active building worker"
+tap_tx_release worker2
+check "in-flight populate=async build cancelled by refresh = 'manual'" wait "$ddl2"
+check "events_pa_build_a has no pending/running job after cancel" test "$(quiet_and_clean events_pa_build_a)" = t
 
 finish
