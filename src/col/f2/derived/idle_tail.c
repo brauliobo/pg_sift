@@ -207,14 +207,24 @@ sift_derived_part_hi_block(const SiftPart *p)
 	return (BlockNumber) Min(hi, (uint64) MaxBlockNumber);
 }
 
+static BlockNumber
+derived_tail_rehome_start(Relation index, BlockNumber hw, uint64 reusable)
+{
+	BlockNumber top = sift_fsm_slab_rehome_start(index, hw);
+
+	if (top == InvalidBlockNumber && reusable > 0 && reusable < hw)
+		top = sift_fsm_slab_rehome_start(index, hw - (BlockNumber) reusable);
+	return top;
+}
+
 bool
 sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	const SiftF2Free space = sift_f2_inspect_free(index);
-	const BlockNumber top = sift_fsm_slab_rehome_start(index, hw);
 	uint64		available;
 	uint64		reusable = space.reusable_blocks;
+	const BlockNumber top = derived_tail_rehome_start(index, hw, reusable);
 	uint64		span;
 
 	meta.high_water = hw;
@@ -252,6 +262,8 @@ sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNu
 	if (span < SIFT_TAIL_SHRINK_MIN_BLOCKS)
 		return false;
 	*cut_out = hw - (BlockNumber) span;
+	if (top != InvalidBlockNumber && top < *cut_out)
+		*cut_out = Min(*cut_out, sift_fsm_rehome_cut(index, top, hw));
 	return true;
 }
 
@@ -405,7 +417,7 @@ bool
 sift_derived_reclaim_due(Relation index)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(index);
-	const BlockNumber top = sift_fsm_slab_rehome_start(index, meta.high_water);
+	const BlockNumber top = derived_tail_rehome_start(index, meta.high_water, sift_fsm_reusable_blocks(index));
 	const uint64 blocks = sift_f2_reclaimable_blocks(index, &meta, top);
 
 	return blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
@@ -500,6 +512,7 @@ sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 s
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	SiftTailShrinkResult shrink;
+	uint64		truncated = 0;
 	bool		moved;
 
 	if (claim != NULL && sift_worker_paced() && sift_pacer_defer(claim->tier, RelationGetRelid(index)))
@@ -516,9 +529,11 @@ sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 s
 		sift_maint_step_spent(sift_f2_step_budget()))
 		return SIFT_MSTEP_DONE;
 	moved = move_ready_tail(index, ops, skip_gen_from);
+	if (moved)
+		truncated += sift_fsm_tail_shrink(index, true).blocks_truncated;
 	if (skip_gen_from == 0 && rehome_tail_meta_slabs(index))
-		moved = true;
-	if (!moved || sift_fsm_tail_shrink(index, true).blocks_truncated == 0)
+		truncated += sift_fsm_tail_shrink(index, true).blocks_truncated;
+	if (truncated == 0)
 		return SIFT_MSTEP_DONE;
 	return !sift_maint_step_spent(sift_f2_step_budget()) && sift_derived_reclaim_due(index) ?
 		SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
