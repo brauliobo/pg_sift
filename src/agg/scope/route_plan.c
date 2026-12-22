@@ -607,7 +607,9 @@ sift_agg_scope_route_pack(const SiftAggScopeRoute *r)
 
 	if (r == NULL)
 		return NIL;
-	l = lappend(list_make5(makeInteger(r->ord), r->keys, makeBoolean(r->once), makeInteger(r->dim), makeBoolean(r->joined)), makeInteger(r->summary_oid));
+	l = lappend(lappend(list_make5(makeInteger(r->ord), r->keys, makeBoolean(r->once), makeInteger(r->dim), makeBoolean(r->joined)),
+						makeInteger(r->summary_oid)),
+				makeConst(FLOAT8OID, -1, InvalidOid, sizeof(float8), Float8GetDatum(r->share), false, FLOAT8PASSBYVAL));
 	if (r->next != NULL)
 		l = lappend(l, sift_agg_scope_route_pack(r->next));
 	return l;
@@ -621,8 +623,8 @@ sift_agg_scope_route_unpack(const List *l)
 	if (l == NIL)
 		return NULL;
 	r = palloc0(sizeof(SiftAggScopeRoute));
-	*r = (SiftAggScopeRoute) {.summary_oid = (Oid) intVal(list_nth(l, 5)),.ord = intVal(linitial(l)),.keys = lsecond(l),.once = boolVal(lthird(l)),.dim = intVal(lfourth(l)),.joined = boolVal(list_nth(l, 4)),.share = -1.0};
-	if (list_length(l) > 6)
-		r->next = sift_agg_scope_route_unpack(list_nth(l, 6));
+	*r = (SiftAggScopeRoute) {.summary_oid = (Oid) intVal(list_nth(l, 5)),.ord = intVal(linitial(l)),.keys = lsecond(l),.once = boolVal(lthird(l)),.dim = intVal(lfourth(l)),.joined = boolVal(list_nth(l, 4)),.share = DatumGetFloat8(((const Const *) list_nth(l, 6))->constvalue)};
+	if (list_length(l) > 7)
+		r->next = sift_agg_scope_route_unpack(list_nth(l, 7));
 	return r;
 }

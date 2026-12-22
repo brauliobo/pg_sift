@@ -42,6 +42,7 @@ installcheck-agg/scope/map_lookup_dual_scope_summary
 installcheck-agg/star/lazy_lookup_equivalence
 installcheck-agg/two/spine_preagg_after_replan
 installcheck-agg/two/single_stored_arm_cost
+installcheck-agg/two/stored_read_route_share
 agg/preagg/selective_single_scope_list_two_level
 agg/preagg/selective_three_arm_list_two_level
 installcheck-agg/cost/limit_lock_k_mem

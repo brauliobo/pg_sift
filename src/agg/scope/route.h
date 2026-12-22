@@ -28,7 +28,7 @@ typedef struct SiftAggScopeRoute
 	bool		joined;
 	bool		once;			/* a semi join: a fact counts once, whatever the pairs of its member */
 	int			member_col;		/* the planner's: 1-based index column of the member (not packed) */
-	double		share;			/* the planner's: kept granule share; < 0 before computed (not packed) */
+	double		share;			/* the planner's: kept granule share; < 0 before computed */
 	const char *why;			/* the planner's: why the route keeps every granule (not packed) */
 	const struct SiftScopeRouter *router;	/* the run's: NULL when the summary cannot route */
 	Oid			active_summary_oid;	/* the run's: sibling summary that built router (InvalidOid: summary_oid) */

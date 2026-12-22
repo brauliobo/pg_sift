@@ -573,6 +573,15 @@ f2_scope_stored_share(const SiftAggSpec *spec)
 	return share;
 }
 
+static bool
+f2_preagg_uses_scope_summary(const SiftAggSpec *spec)
+{
+	return spec->route != NULL && spec->route->keys != NULL &&
+		OidIsValid(spec->route->summary_oid) &&
+		spec->ext != NULL && spec->ext->unnest &&
+		sift_agg_two_scope_eligible(spec);
+}
+
 static double
 f2_preagg_stored_share(const SiftAggSpec *spec)
 {
@@ -582,7 +591,7 @@ f2_preagg_stored_share(const SiftAggSpec *spec)
 				index;
 	double		share;
 
-	if (spec->route != NULL && spec->route->keys != NULL && OidIsValid(spec->route->summary_oid))
+	if (f2_preagg_uses_scope_summary(spec))
 		return f2_scope_stored_share(spec);
 	if (!OidIsValid(derived))
 		return f2_preagg_answered(spec->relid, spec->is_table, spec, NIL);
@@ -607,7 +616,7 @@ f2_preagg_stored_read_cost(const SiftAggSpec *spec, double rows, double stored, 
 
 	if (summary_oid_out != NULL)
 		*summary_oid_out = InvalidOid;
-	if (spec->route != NULL && spec->route->keys != NULL && OidIsValid(spec->route->summary_oid))
+	if (f2_preagg_uses_scope_summary(spec))
 		summary_oid = spec->route->summary_oid;
 	else if (OidIsValid(spec->derived_list_preagg))
 		summary_oid = spec->derived_list_preagg;
@@ -617,8 +626,8 @@ f2_preagg_stored_read_cost(const SiftAggSpec *spec, double rows, double stored, 
 		return 0.0;
 	rel = relation_open(summary_oid, AccessShareLock);
 	pages = (double) RelationGetNumberOfBlocks(rel) * stored;
-	if (spec->route != NULL && spec->route->share > 0.0 && spec->route->share < 1.0)
-		pages *= spec->route->share;
+	if (pages > 0.0 && spec->route != NULL && spec->route->share >= 0.0 && spec->route->share < 1.0)
+		pages = Max(pages * spec->route->share, 1.0);
 	relation_close(rel, AccessShareLock);
 	if (pages > 0.0)
 		decode_work = Max(rows * stored, 0.0);

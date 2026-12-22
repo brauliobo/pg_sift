@@ -1,0 +1,1 @@
+agg/two/stored_read_route_share	src/agg/scope/route_plan.c:sift_agg_scope_route_pack src/agg/scope/route_plan.c:sift_agg_scope_route_unpack src/agg/two/disjoint.c:sift_two_arm_cost src/agg/two/disjoint.c:sift_two_arm_read src/col/f2/store/ops_ext.c:f2_preagg_stored_read_cost src/col/f2/store/ops_ext.c:f2_preagg_stored_share src/col/f2/store/ops_ext.c:f2_preagg_uses_scope_summary
