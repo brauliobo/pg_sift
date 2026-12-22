@@ -239,49 +239,18 @@ sift_like_find_scalar(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen)
 	return -1;
 }
 
-int64
-sift_like_find(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen)
+static bool
+has_high_scalar(const uint8 *p, size_t len)
 {
-	if (nd->len == 0)
-		return 0;
-	if (hlen < nd->len)
-		return -1;
-#if defined(__x86_64__)
-	if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
-		return sift_like_find_avx2(nd, hay, hlen);
-#elif defined(__aarch64__)
-	if (sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
-		return sift_like_find_neon(nd, hay, hlen);
-#endif
-	return sift_like_find_scalar(nd, hay, hlen);
-}
-
-bool
-sift_like_has_high(const uint8 *p, size_t len)
-{
-#if defined(__x86_64__)
-	if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
-		return sift_like_has_high_avx2(p, len);
-#elif defined(__aarch64__)
-	if (sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
-		return sift_like_has_high_neon(p, len);
-#endif
 	for (size_t i = 0; i < len; i++)
 		if (p[i] & 0x80)
 			return true;
 	return false;
 }
 
-bool
-sift_like_fold_ascii(const uint8 *src, uint8 *dst, size_t len)
+static bool
+fold_ascii_scalar(const uint8 *src, uint8 *dst, size_t len)
 {
-#if defined(__x86_64__)
-	if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
-		return sift_like_fold_ascii_avx2(src, dst, len);
-#elif defined(__aarch64__)
-	if (sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
-		return sift_like_fold_ascii_neon(src, dst, len);
-#endif
 	bool		hi = false;
 
 	for (size_t i = 0; i < len; i++)
@@ -292,6 +261,81 @@ sift_like_fold_ascii(const uint8 *src, uint8 *dst, size_t len)
 		dst[i] = (b >= 'A' && b <= 'Z') ? (uint8) (b | 0x20) : b;
 	}
 	return hi;
+}
+
+static const SiftLikeSimdOps like_simd_scalar = {
+	.find = sift_like_find_scalar,
+	.has_high = has_high_scalar,
+	.fold_ascii = fold_ascii_scalar,
+};
+
+#if defined(__x86_64__)
+static const SiftLikeSimdOps like_simd_avx2 = {
+	.find = sift_like_find_avx2,
+	.has_high = sift_like_has_high_avx2,
+	.fold_ascii = sift_like_fold_ascii_avx2,
+};
+#elif defined(SIFT_HAVE_NEON)
+static const SiftLikeSimdOps like_simd_neon = {
+	.find = sift_like_find_neon,
+	.has_high = sift_like_has_high_neon,
+	.fold_ascii = sift_like_fold_ascii_neon,
+};
+#endif
+
+const SiftLikeSimdOps *sift_like_simd = &like_simd_scalar;
+
+const SiftLikeSimdOps *
+sift_like_simd_for(SiftSimdLevel level)
+{
+	level = Min(level, sift_cpu.detected);
+#if defined(__x86_64__)
+	if (level >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+		return &like_simd_avx2;
+#elif defined(SIFT_HAVE_NEON)
+	if (level >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+		return &like_simd_neon;
+#endif
+	return &like_simd_scalar;
+}
+
+static void
+like_rebind(const SiftCpu *cpu)
+{
+	sift_like_simd = sift_like_simd_for(cpu->active);
+}
+
+void
+sift_like_simd_init(void)
+{
+	static bool done;
+
+	if (done)
+		return;
+	done = true;
+	sift_cpu_register(like_rebind);
+}
+
+int64
+sift_like_find(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen)
+{
+	if (nd->len == 0)
+		return 0;
+	if (hlen < nd->len)
+		return -1;
+	return sift_like_simd->find(nd, hay, hlen);
+}
+
+bool
+sift_like_has_high(const uint8 *p, size_t len)
+{
+	return sift_like_simd->has_high(p, len);
+}
+
+bool
+sift_like_fold_ascii(const uint8 *src, uint8 *dst, size_t len)
+{
+	return sift_like_simd->fold_ascii(src, dst, len);
 }
 
 SiftLikeVerdict

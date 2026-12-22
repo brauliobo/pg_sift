@@ -172,8 +172,8 @@ agg/expr/pg.c	loop	eval_one_row renumber_mutator sift_agg_case_count_pred sift_a
 agg/expr/pg.c	loop*2	eval_val_cached sift_agg_pgexpr_derive_put sift_agg_pgexpr_eval sift_agg_pgexpr_eval_rows sift_agg_spec_serial_why sift_agg_strip_zero_interval
 agg/expr/safety.c	loop	sift_agg_ext_exprs sift_agg_has_float_sum_avg
 agg/expr/str.c	allocate	sift_vx_out_init_sized
-agg/expr/str.c	loop	sift_vx_derive sift_vx_utf8_len
-agg/expr/str.c	loop*2	is_ascii utf8_len_avx2
+agg/expr/str.c	loop	sift_vx_derive utf8_len_scalar
+agg/expr/str.c	loop*2	is_ascii utf8_len_avx2 utf8_len_neon
 agg/ext.h	loop	sift_agg_elem_ord_slot sift_agg_stream_joined
 agg/filter/eval.c	allocate loop*3	sift_in_set_build
 agg/filter/eval.c	loop	active_at_least apply_pred_mask apply_valid_mask sift_clause_reads

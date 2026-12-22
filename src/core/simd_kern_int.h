@@ -28,6 +28,8 @@ extern void sift_colk_expand_parents_neon(const uint32 *end, uint32 np, uint32 *
 extern void sift_colk_anc_match32_neon(const uint32 *a, uint32 n, uint32 base, uint32 c, uint32 bmin, uint32 bmax, uint64 *bits);
 extern void sift_colk_anc_match_neon(const int64 *a, uint32 n, uint64 c, uint64 flip, uint64 bmin, uint64 bmax, uint64 *bits);
 extern void sift_colk_str_contains_neon(uint64 *out, const char *bytes, const uint32 *off, uint32 n, const char *needle, uint32 m, bool fold);
+extern void sift_colk_int_stats_neon(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq);
+extern void sift_colk_gather_stats_neon(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int64 *mn, int64 *mx);
 #endif
 
 /* Fully unrolled loop of a constant trip count (a vector step per iteration), whichever compiler builds the file */

@@ -153,6 +153,7 @@ extern const SiftAggKernels *sift_aggkern_for(SiftSimdLevel level);
 
 /* Registers the dispatch rebind (sift_cpu_register); idempotent */
 extern void sift_aggkern_init(void);
+extern void sift_aggk_hash_init(void);
 
 /* The hash of one value, the specification of hash_i64 */
 static inline uint64

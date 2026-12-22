@@ -79,9 +79,30 @@ sift_cc_gather_u32_neon(const uint32 *a, const uint32 *idx, uint32 n, uint32 *ds
 		dst[i] = a[idx[i]];
 }
 
+#define CC_FOR_SEL_NEON(W, T) \
+void \
+sift_cc_for_sel_##W##_neon(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst) \
+{ \
+	const T    *p = a; \
+	const uint64x2_t vbase = vdupq_n_u64((uint64) base); \
+	uint32		i = 0; \
+	for (; i + 2 <= n; i += 2) \
+	{ \
+		uint64x2_t	v = vdupq_n_u64((uint64) p[idx[i]]); \
+		v = vsetq_lane_u64((uint64) p[idx[i + 1]], v, 1); \
+		vst1q_u64((uint64 *) (dst + i), vaddq_u64(v, vbase)); \
+	} \
+	for (; i < n; i++) \
+		dst[i] = (int64) ((uint64) base + (uint64) p[idx[i]]); \
+}
+
+CC_FOR_SEL_NEON(u8, uint8)
+CC_FOR_SEL_NEON(u16, uint16)
+CC_FOR_SEL_NEON(u32, uint32)
+CC_FOR_SEL_NEON(u64, uint64)
+
 #include "col/codec/vec.h"
 
-/* ... exported for the NEON table of col/codec/kern.c, which keeps the scalar kernels for the other slots */
 void
 sift_cc_unpack32_neon(const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *dst)
 {
@@ -95,6 +116,30 @@ sift_cc_unpack_range32_neon(const uint32 *src, uint32 W, uint32 rows, uint32 lo,
 }
 
 void
+sift_cc_prefix32_neon(const uint32 *a, uint32 n, uint32 *dst, uint32 first, uint32 add)
+{
+	cc_prefix32_neon(a, n, dst, first, add);
+}
+
+void
+sift_cc_prefix64_neon(const uint32 *a, uint32 n, int64 *dst, int64 first, int64 add)
+{
+	cc_prefix64_neon(a, n, dst, first, add);
+}
+
+uint32
+sift_cc_max32_neon(const uint32 *a, uint32 n)
+{
+	return cc_max32_neon(a, n);
+}
+
+void
+sift_cc_alp_keys_f8_neon(int64 *dst, const uint32 *u, uint32 n, int64 dbase, double div)
+{
+	cc_alp_keys_f8_neon(dst, u, n, dbase, div);
+}
+
+void
 sift_cc_alp_keys_f4_neon(int64 *dst, const uint32 *u, uint32 n, int64 dbase, float div)
 {
 	cc_alp_keys_f4_neon(dst, u, n, dbase, div);
@@ -104,6 +149,30 @@ void
 sift_cc_rle_expand32_neon(const uint32 *vals, const uint32 *lens, uint32 nruns, uint32 *dst)
 {
 	cc_rle_expand32_neon(vals, lens, nruns, dst);
+}
+
+void
+sift_cc_scale32_neon(uint32 *a, uint32 n, uint32 base, uint32 mul)
+{
+	cc_scale32_neon(a, n, base, mul);
+}
+
+void
+sift_cc_scale64_neon(int64 *a, uint32 n, int64 base, int64 mul)
+{
+	cc_scale64_neon(a, n, base, mul);
+}
+
+void
+sift_cc_alp_f8_neon(double *dst, const uint32 *u, uint32 n, int64 dbase, double div)
+{
+	cc_alp_f8_neon(dst, u, n, dbase, div);
+}
+
+void
+sift_cc_alp_f4_neon(double *dst, const uint32 *u, uint32 n, int64 dbase, float div)
+{
+	cc_alp_f4_neon(dst, u, n, dbase, div);
 }
 
 #endif

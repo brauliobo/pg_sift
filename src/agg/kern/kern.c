@@ -375,4 +375,5 @@ sift_aggkern_init(void)
 		return;
 	done = true;
 	sift_cpu_register(aggkern_rebind);
+	sift_aggk_hash_init();
 }

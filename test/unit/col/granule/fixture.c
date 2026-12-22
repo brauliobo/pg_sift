@@ -711,6 +711,8 @@ write_granule(GranuleFixture *fx, Fx *x, const PartCodecs *pc, const SiftColIn *
 }
 
 extern void kt_cpu_init(void);
+extern void sift_cf_simd_init(void);
+extern void sift_like_simd_init(void);
 
 void
 granule_fixture_init(void)
@@ -718,6 +720,8 @@ granule_fixture_init(void)
 	kt_cpu_init();
 	sift_col_kernels_init();
 	sift_cc_kernels_init();
+	sift_cf_simd_init();
+	sift_like_simd_init();
 }
 
 void

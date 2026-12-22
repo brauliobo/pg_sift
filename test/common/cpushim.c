@@ -55,6 +55,7 @@ detect(void)
 
 	__builtin_cpu_init();
 	f |= __builtin_cpu_supports("popcnt") ? SIFT_CPU_POPCNT : 0;
+	f |= __builtin_cpu_supports("sse4.2") ? SIFT_CPU_SSE42 : 0;
 	f |= __builtin_cpu_supports("bmi2") ? SIFT_CPU_BMI2 | SIFT_CPU_BMI2_FAST : 0;
 	f |= __builtin_cpu_supports("avx2") ? SIFT_CPU_AVX2 : 0;
 	f |= __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") &&

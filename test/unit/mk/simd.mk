@@ -38,3 +38,10 @@ FX_agg/vexpr/compile  = $(SIMD_FX)
 TESTS += agg/kern_edges
 LIB_agg/kern_edges = $(LIB_agg/kernels)
 FX_agg/kern_edges  = $(SIMD_FX)
+
+TESTS += core/simd_dispatch
+LIB_core/simd_dispatch = $(SIMD_CPU) $(BITMAP_KERNELS) core/f2/bitscatter.c core/par/arena.c \
+                         col/codec/kern.c col/codec/avx2.c col/codec/avx512.c col/codec/neon.c \
+                         col/granule/cfilt/kern.c col/granule/cfilt/simd.c col/granule/cfilt/simd_x86.c col/granule/cfilt/simd_neon.c \
+                         col/like/simd.c col/like/x86.c col/like/neon.c agg/kern/hash.c
+FX_core/simd_dispatch  = $(SIMD_FX)

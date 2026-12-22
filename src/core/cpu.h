@@ -38,6 +38,7 @@ typedef enum SiftSimdLevel
 #define SIFT_CPU_ARM_DOTPROD	0x1000
 #define SIFT_CPU_ARM_SVE		0x2000
 #define SIFT_CPU_ARM_SVE2		0x4000
+#define SIFT_CPU_SSE42			0x8000
 
 typedef struct SiftCpu
 {

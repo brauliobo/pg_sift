@@ -15,6 +15,7 @@
 
 /* The characters of len bytes of UTF-8: those that are not continuation bytes (10xxxxxx) */
 extern uint32 sift_vx_utf8_len(const uint8 *p, uint32 len);
+extern void sift_vx_str_init(void);
 
 /* The result of the regexp of SVD_URL_HOST on len bytes at p, in *host and *hlen (the host when the string matches, else the string itself); whether it matched */
 extern bool sift_vx_url_host(const uint8 *p, uint32 len, const uint8 **host, uint32 *hlen);

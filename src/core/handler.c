@@ -53,9 +53,13 @@
 #include "core/maint/maint.h"
 #include "core/maint/sched.h"
 #include "agg/agg.h"
+#include "agg/expr/str.h"
 #include "agg/gpu/cfg.h"
+#include "agg/kern/kern.h"
 #include "agg/refuse.h"
 #include "col/f2/agg/proj/sort_plan.h"
+#include "col/granule/cfilt/simd.h"
+#include "col/like/simd.h"
 #include "bm25/am.h"
 #include "bm25/analyze/analyze.h"
 #include "bm25/posting/posting.h"
@@ -355,16 +359,6 @@ define_reloptions(void)
 					   true, ShareUpdateExclusiveLock);
 }
 
-/* Binds the codec's own ISA dispatch to the sift.simd level */
-static void
-codec_rebind(const SiftCpu *cpu)
-{
-	static const int isa[] = {SIFT_ISA_SCALAR, SIFT_ISA_AVX2, SIFT_ISA_AVX512};
-
-	for (int level = cpu->active; !sift_set_isa(isa[level]); level--)
-		;
-}
-
 static void
 catalog_invalidate(Datum arg, int cacheid, uint32 hashvalue)
 {
@@ -422,7 +416,10 @@ _PG_init(void)
 	sift_cpu_init();
 	sift_nan_init();
 	sift_init();
-	sift_cpu_register(codec_rebind);
+	sift_cf_simd_init();
+	sift_like_simd_init();
+	sift_vx_str_init();
+	sift_aggk_hash_init();
 	sift_vis_init();
 	sift_quarantine_plan_init();
 	sift_kernels_init();

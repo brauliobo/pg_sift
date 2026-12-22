@@ -77,7 +77,6 @@
 #ifndef SIFT_HAVE_IFUNC_FMV_ARM64
 #define SIFT_HAVE_IFUNC_FMV_ARM64 0
 #endif
-#define SIFT_HAVE_IFUNC_FMV (SIFT_HAVE_IFUNC_FMV_X86 || SIFT_HAVE_IFUNC_FMV_ARM64)
 
 /* The explicit target() clones, where there is no IFUNC */
 #if !defined(SIFT_FMV_DISABLE) && defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
@@ -106,6 +105,7 @@
 
 #if SIFT_HAVE_IFUNC_FMV_X86
 #define SIFT_FMV_CLONES SIFT_FMV_CLONES_NOINLINE __attribute__((target_clones("default", "arch=x86-64-v3", "arch=x86-64-v4"))) SIFT_FMV_OPT
+#define SIFT_FMV_CLONES_V3 SIFT_FMV_CLONES_NOINLINE __attribute__((target_clones("default", "arch=x86-64-v3"))) SIFT_FMV_OPT
 #elif SIFT_HAVE_IFUNC_FMV_ARM64
 #define SIFT_FMV_CLONES SIFT_FMV_CLONES_NOINLINE __attribute__((target_clones("default", "sve", "sve2"))) SIFT_FMV_OPT
 #endif
@@ -114,7 +114,40 @@
  * SIFT_FMV_DEFINE(LINKAGE, RET, NAME, PARAMS, ARGS, BODY) defines NAME(PARAMS) from one BODY (a compound statement; its commas are
  * part of the variadic argument). PARAMS and ARGS are parenthesized lists. NAME_scalar is the baseline body, always there, of the LINKAGE of NAME and declared with it.
  */
-#if SIFT_HAVE_IFUNC_FMV
+#if SIFT_HAVE_IFUNC_FMV_X86
+
+#define SIFT_FMV_DEFINE(LINKAGE, RET, NAME, PARAMS, ARGS, ...)							\
+	LINKAGE RET NAME##_scalar PARAMS;												\
+	LINKAGE SIFT_FMV_NOINLINE RET NAME##_scalar PARAMS __VA_ARGS__						\
+	static SIFT_FMV_CLONES_V3 RET NAME##_fmv_v3 PARAMS __VA_ARGS__						\
+	static SIFT_FMV_CLONES RET NAME##_fmv PARAMS __VA_ARGS__							\
+	LINKAGE RET NAME PARAMS																\
+	{																					\
+		if (__builtin_expect(sift_cpu.active < SIFT_SIMD_AVX2, 0))						\
+			return NAME##_scalar ARGS;													\
+		if (__builtin_expect(sift_cpu.active < SIFT_SIMD_AVX512 &&						\
+							 (sift_cpu.flags & SIFT_CPU_X86_V4), 0))					\
+			return NAME##_fmv_v3 ARGS;													\
+		return NAME##_fmv ARGS;															\
+	}
+
+#define SIFT_FMV_DEFINE_VOID(LINKAGE, NAME, PARAMS, ARGS, ...)							\
+	LINKAGE void NAME##_scalar PARAMS;												\
+	LINKAGE SIFT_FMV_NOINLINE void NAME##_scalar PARAMS __VA_ARGS__						\
+	static SIFT_FMV_CLONES_V3 void NAME##_fmv_v3 PARAMS __VA_ARGS__						\
+	static SIFT_FMV_CLONES void NAME##_fmv PARAMS __VA_ARGS__							\
+	LINKAGE void NAME PARAMS															\
+	{																					\
+		if (__builtin_expect(sift_cpu.active < SIFT_SIMD_AVX2, 0))						\
+			NAME##_scalar ARGS;															\
+		else if (__builtin_expect(sift_cpu.active < SIFT_SIMD_AVX512 &&					\
+								  (sift_cpu.flags & SIFT_CPU_X86_V4), 0))				\
+			NAME##_fmv_v3 ARGS;															\
+		else																			\
+			NAME##_fmv ARGS;															\
+	}
+
+#elif SIFT_HAVE_IFUNC_FMV_ARM64
 
 #define SIFT_FMV_DEFINE(LINKAGE, RET, NAME, PARAMS, ARGS, ...)							\
 	LINKAGE RET NAME##_scalar PARAMS;												\

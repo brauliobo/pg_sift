@@ -74,7 +74,7 @@ col/codec/int.h	loop	cc_put_widths sift_cc_bits_of sift_cc_zero_pad unwrap
 col/codec/kern.c	callback loop	alp_f4_scalar alp_f8_scalar alp_keys_f4_scalar alp_keys_f8_scalar max32_scalar prefix32_scalar prefix64_scalar scale32_scalar scale64_scalar sift_cc_f8_from_keys_scalar sift_cc_gather_u32_scalar
 col/codec/kern.c	callback loop*2	rle_expand32_scalar
 col/codec/kern.c	callback loop*4	unpack32_scalar unpack_range32_scalar
-col/codec/neon.c	callback	sift_cc_alp_keys_f4_neon sift_cc_rle_expand32_neon sift_cc_unpack32_neon sift_cc_unpack_range32_neon
+col/codec/neon.c	callback	sift_cc_alp_f4_neon sift_cc_alp_f8_neon sift_cc_alp_keys_f4_neon sift_cc_alp_keys_f8_neon sift_cc_max32_neon sift_cc_prefix32_neon sift_cc_prefix64_neon sift_cc_rle_expand32_neon sift_cc_scale32_neon sift_cc_scale64_neon sift_cc_unpack32_neon sift_cc_unpack_range32_neon
 col/codec/neon.c	callback loop*2	sift_cc_gather_u32_neon
 col/codec/parse.c	allocate	cc_alloc cc_alloc0
 col/codec/parse.c	callback	need
@@ -351,7 +351,7 @@ col/f1/kern/kern.c	callback loop	bits_and_count_scalar sift_colk_anc_match32_sca
 col/f1/kern/kern.c	callback loop*2	bits_to_idx_scalar expand_parents_scalar sift_colk_bits_to_flags_scalar
 col/f1/kern/kern.c	loop	sift_colk_contains1
 col/f1/kern/neon.c	callback loop	sift_colk_zone_notnull_neon sift_colk_zone_range_neon
-col/f1/kern/neon.c	callback loop*2	sift_colk_bits_and_count_neon sift_colk_bits_to_flags_neon sift_colk_zone_set_neon
+col/f1/kern/neon.c	callback loop*2	sift_colk_bits_and_count_neon sift_colk_bits_to_flags_neon sift_colk_gather_stats_neon sift_colk_int_stats_neon sift_colk_zone_set_neon
 col/f1/kern/neon.c	callback loop*3	sift_colk_bits_to_idx_neon sift_colk_expand_parents_neon sift_colk_unpack_neon
 col/f1/keycols/cube.c	allocate loop	cube_sample
 col/f1/keycols/cube.c	allocate*2 loop*4	keycols_auto_array_specs
@@ -4033,17 +4033,25 @@ col/fsst.c	loop*5	next_table
 col/granule/cfilt/cc.c	loop	cf_rle cf_scale_set
 col/granule/cfilt/cc.c	loop*8	sift_cf_set_i64_keys
 col/granule/cfilt/kern.c	loop	collect_set_offsets dict_bound finish_live invert match_summary set_bitmap set_bits sift_cf_bool sift_cfilt_stat_read_local vblock_is_live
-col/granule/cfilt/kern.c	loop*2	offsets_in_range sift_cf_for_vert sift_cf_rle unpack_block vblock_bitmap_scalar
-col/granule/cfilt/kern.c	loop*3	hpack_tail_test sift_cf_for vblock_set_scalar
+col/granule/cfilt/kern.c	loop*2	offsets_in_range sift_cf_for_vert sift_cf_rle unpack_block
+col/granule/cfilt/kern.c	loop*3	hpack_tail_test sift_cf_for
 col/granule/cfilt/kern.c	loop*4	sift_cf_delta_vert sift_cf_dict_match_sorted
-col/granule/cfilt/simd_neon.c	loop*2	neon_prep25 sift_cf_range_hpack_neon sift_cf_range_w8_neon
-col/granule/cfilt/simd_neon.c	loop*3	sift_cf_bitmap_hpack_neon
-col/granule/cfilt/simd_neon.c	loop*4	neon_prep64 sift_cf_vblock_bitmap_neon sift_cf_vblock_set_neon
-col/granule/cfilt/simd_neon.c	loop*5	sift_cf_set_hpack_neon
-col/granule/cfilt/simd_x86.c	loop	hpack_prep25 sift_cf_vblock_bitmap_avx512 sift_cf_vblock_set_avx2
-col/granule/cfilt/simd_x86.c	loop*2	hpack_prep64 sift_cf_vblock_set_avx512
-col/granule/cfilt/simd_x86.c	loop*3	sift_cf_range_w8_avx2
-col/granule/cfilt/simd_x86.c	loop*4	sift_cf_set_hpack_avx2
+col/granule/cfilt/simd.c	callback	cf_hpack_bitmap_scalar cf_hpack_range_scalar cf_hpack_set_scalar
+col/granule/cfilt/simd.c	callback loop*2	cf_range_w8_scalar vblock_bitmap_scalar
+col/granule/cfilt/simd.c	callback loop*3	vblock_set_scalar
+col/granule/cfilt/simd_neon.c	callback loop*2	sift_cf_range_hpack_neon sift_cf_range_w8_neon
+col/granule/cfilt/simd_neon.c	callback loop*3	sift_cf_bitmap_hpack_neon
+col/granule/cfilt/simd_neon.c	callback loop*4	sift_cf_vblock_bitmap_neon sift_cf_vblock_set_neon
+col/granule/cfilt/simd_neon.c	callback loop*5	sift_cf_set_hpack_neon
+col/granule/cfilt/simd_neon.c	loop*2	neon_prep25
+col/granule/cfilt/simd_neon.c	loop*4	neon_prep64
+col/granule/cfilt/simd_x86.c	callback	sift_cf_bitmap_hpack_avx2 sift_cf_range_hpack_avx2 sift_cf_vblock_bitmap_avx2
+col/granule/cfilt/simd_x86.c	callback loop	sift_cf_vblock_bitmap_avx512 sift_cf_vblock_set_avx2
+col/granule/cfilt/simd_x86.c	callback loop*2	sift_cf_vblock_set_avx512
+col/granule/cfilt/simd_x86.c	callback loop*3	sift_cf_range_w8_avx2
+col/granule/cfilt/simd_x86.c	callback loop*4	sift_cf_set_hpack_avx2
+col/granule/cfilt/simd_x86.c	loop	hpack_prep25
+col/granule/cfilt/simd_x86.c	loop*2	hpack_prep64
 col/granule/cfilt/str_simd.c	allocate	sift_cfstr_memo_open
 col/granule/cfilt/str_simd.c	callback	memo_gone
 col/granule/cfilt/str_simd.c	loop	memo_fill sift_cfs_invert sift_cfstr_memo_strs_in
@@ -4207,13 +4215,14 @@ col/kll.c	loop	among compress fill_caps get_le level_to_compact merge_runs param
 col/kll.c	loop*2	crc_update levels_sorted_within sift_kll_quantiles sift_kll_sec_check wire_parse
 col/kll.c	loop*3	compact_level quantile_left
 col/kll.c	loop*7	sift_kll_spec_parse
-col/like/neon.c	loop*2	sift_like_find_neon sift_like_fold_ascii_neon sift_like_has_high_neon
-col/like/simd.c	loop	max_suffix sift_like_find_scalar sift_like_fold_ascii sift_like_has_high sift_like_needle_borrow sift_like_verify twoway_prefix_match
+col/like/neon.c	callback loop*2	sift_like_find_neon sift_like_fold_ascii_neon sift_like_has_high_neon
+col/like/simd.c	callback loop	fold_ascii_scalar has_high_scalar sift_like_find_scalar
+col/like/simd.c	loop	max_suffix sift_like_needle_borrow sift_like_verify twoway_prefix_match
 col/like/simd.c	loop*2	sift_like_find_twoway
 col/like/simd.c	loop*3	twoway_mismatch
 col/like/simd.c	loop*4	sift_like_dict sift_like_parse
+col/like/x86.c	callback loop*2	sift_like_find_avx2 sift_like_fold_ascii_avx2 sift_like_has_high_avx2
 col/like/x86.c	loop	find_sse2
-col/like/x86.c	loop*2	sift_like_find_avx2 sift_like_fold_ascii_avx2 sift_like_has_high_avx2
 col/names.c	allocate loop	follow_column follow_table_options
 col/names.c	loop	command_objects referring_indexes rewrite_expr
 col/names.c	loop sql	sift_names_exprs

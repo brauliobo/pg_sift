@@ -12,9 +12,10 @@
 #define SIFT_CRC_X86	1
 #define SIFT_CRC_TARGET	__attribute__((target("sse4.2")))
 #define CRC_HW(c, w)	((uint32) _mm_crc32_u64((c), (w)))
-#elif defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
+#elif defined(__aarch64__)
 #include <arm_acle.h>
-#define SIFT_CRC_TARGET
+#define SIFT_CRC_ARM64	1
+#define SIFT_CRC_TARGET	__attribute__((target("+crc")))
 #define CRC_HW(c, w)	__crc32cd((c), (w))
 #endif
 
@@ -23,17 +24,10 @@
 #define HASH_S2		UINT32_C(0xC2B2AE35)
 
 static uint32 crc_tab[8][256];
-#ifdef SIFT_CRC_X86
-static bool crc_x86;
-#endif
 
 __attribute__((constructor)) static void
 crc_tab_init(void)
 {
-#ifdef SIFT_CRC_X86
-	__builtin_cpu_init();
-	crc_x86 = __builtin_cpu_supports("sse4.2") != 0;
-#endif
 	for (uint32 i = 0; i < 256; i++)
 	{
 		uint32		c = i;
@@ -97,18 +91,6 @@ HASH_CORE(core_sw, , crc_sw)
 HASH_CORE(core_hw, SIFT_CRC_TARGET, CRC_HW)
 #endif
 
-static inline bool
-have_crc(void)
-{
-#if defined(SIFT_CRC_X86)
-	return crc_x86;
-#elif defined(SIFT_CRC_TARGET)
-	return true;
-#else
-	return false;
-#endif
-}
-
 /* the bytes of p of len after the first skip, none (p itself, which may be NULL for no bytes) when there are no more */
 static inline const uint8 *
 rest_at(const void *p, uint32 len, uint32 skip)
@@ -159,42 +141,75 @@ HASH_FUNCS(sw, , core_sw)
 HASH_FUNCS(hw, SIFT_CRC_TARGET, core_hw)
 #endif
 
+typedef struct SiftHashOps
+{
+	uint64		(*bytes) (const void *p, uint32 len);
+	uint64		(*lenpfx) (const void *p, uint32 len);
+	void		(*wide_batch) (uint64 *h, const uint8 *buf, const uint32 *off, const uint32 *len, const uint64 *nulls, uint16 n);
+	void		(*str_batch) (uint64 *h, const SiftStrView *v, const uint64 *valid, const uint16 *sel, uint16 n);
+} SiftHashOps;
+
+static const SiftHashOps hash_ops_sw = {
+	.bytes = bytes_sw,
+	.lenpfx = lenpfx_sw,
+	.wide_batch = hash_wide_sw,
+	.str_batch = hash_str_sw,
+};
+
+#ifdef SIFT_CRC_TARGET
+static const SiftHashOps hash_ops_hw = {
+	.bytes = bytes_hw,
+	.lenpfx = lenpfx_hw,
+	.wide_batch = hash_wide_hw,
+	.str_batch = hash_str_hw,
+};
+#endif
+
+static const SiftHashOps *hash_ops = &hash_ops_sw;
+
+static void
+hash_rebind(const SiftCpu *cpu)
+{
+#if defined(SIFT_CRC_X86)
+	hash_ops = (cpu->active > SIFT_SIMD_SCALAR && (cpu->flags & SIFT_CPU_SSE42)) ? &hash_ops_hw : &hash_ops_sw;
+#elif defined(SIFT_CRC_ARM64)
+	hash_ops = (cpu->active > SIFT_SIMD_SCALAR && (cpu->flags & SIFT_CPU_ARM_CRC32)) ? &hash_ops_hw : &hash_ops_sw;
+#else
+	hash_ops = &hash_ops_sw;
+#endif
+}
+
+void
+sift_aggk_hash_init(void)
+{
+	static bool done;
+
+	if (done)
+		return;
+	done = true;
+	sift_cpu_register(hash_rebind);
+}
+
 uint64
 sift_aggk_hash_bytes(const void *p, uint32 len)
 {
-#ifdef SIFT_CRC_TARGET
-	if (have_crc())
-		return bytes_hw(p, len);
-#endif
-	return bytes_sw(p, len);
+	return hash_ops->bytes(p, len);
 }
 
 uint64
 sift_aggk_hash_lenpfx(const void *p, uint32 len)
 {
-#ifdef SIFT_CRC_TARGET
-	if (have_crc())
-		return lenpfx_hw(p, len);
-#endif
-	return lenpfx_sw(p, len);
+	return hash_ops->lenpfx(p, len);
 }
 
 void
 sift_aggk_hash_wide_batch(uint64 *h, const uint8 *buf, const uint32 *off, const uint32 *len, const uint64 *nulls, uint16 n)
 {
-#ifdef SIFT_CRC_TARGET
-	if (have_crc())
-		return hash_wide_hw(h, buf, off, len, nulls, n);
-#endif
-	hash_wide_sw(h, buf, off, len, nulls, n);
+	hash_ops->wide_batch(h, buf, off, len, nulls, n);
 }
 
 void
 sift_aggk_hash_str_batch(uint64 *h, const SiftStrView *v, const uint64 *valid, const uint16 *sel, uint16 n)
 {
-#ifdef SIFT_CRC_TARGET
-	if (have_crc())
-		return hash_str_hw(h, v, valid, sel, n);
-#endif
-	hash_str_sw(h, v, valid, sel, n);
+	hash_ops->str_batch(h, v, valid, sel, n);
 }

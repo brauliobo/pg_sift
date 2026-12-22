@@ -270,4 +270,92 @@ sift_colk_expand_parents_neon(const uint32 *end, uint32 np, uint32 *parent)
 	}
 }
 
+void
+sift_colk_int_stats_neon(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq)
+{
+	uint64x2_t	vsum = vdupq_n_u64(0),
+				vq0 = vdupq_n_u64(0),
+				vq1 = vdupq_n_u64(0);
+	const uint64x2_t vmask32 = vdupq_n_u64(UINT64CONST(0xFFFFFFFF));
+	int64x2_t	vlo = vdupq_n_s64(INT64_MAX),
+				vhi = vdupq_n_s64(INT64_MIN);
+	int64		s,
+				lo,
+				hi;
+	uint64		q0,
+				q1;
+	uint32		i = 0;
+
+	for (; i + 2 <= n; i += 2)
+	{
+		int64x2_t	v = vld1q_s64(a + i);
+		uint64x2_t	u = vreinterpretq_u64_s64(v);
+		uint32x2_t	lo32 = vmovn_u64(u),
+					hi32 = vshrn_n_u64(u, 32);
+		uint64x2_t	sqr = vaddq_u64(vmull_u32(lo32, lo32), vshlq_n_u64(vmull_u32(lo32, hi32), 33));
+
+		vsum = vaddq_u64(vsum, u);
+		vlo = vbslq_s64(vcltq_s64(v, vlo), v, vlo);
+		vhi = vbslq_s64(vcgtq_s64(v, vhi), v, vhi);
+		vq0 = vaddq_u64(vq0, vandq_u64(sqr, vmask32));
+		vq1 = vaddq_u64(vq1, vshrq_n_u64(sqr, 32));
+	}
+	s = (int64) vaddvq_u64(vsum);
+	lo = Min(vgetq_lane_s64(vlo, 0), vgetq_lane_s64(vlo, 1));
+	hi = Max(vgetq_lane_s64(vhi, 0), vgetq_lane_s64(vhi, 1));
+	q0 = vaddvq_u64(vq0);
+	q1 = vaddvq_u64(vq1);
+	for (; i < n; i++)
+	{
+		int64		v = a[i];
+		uint64		sqr = (uint64) v * (uint64) v;
+
+		s = (int64) ((uint64) s + (uint64) v);
+		lo = Min(lo, v);
+		hi = Max(hi, v);
+		q0 += sqr & 0xFFFFFFFF;
+		q1 += sqr >> 32;
+	}
+	*mn = lo;
+	*mx = hi;
+	*sum = s;
+	sq[0] = q0;
+	sq[1] = q1;
+}
+
+void
+sift_colk_gather_stats_neon(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int64 *mn, int64 *mx)
+{
+	uint64x2_t	vsum = vdupq_n_u64(0);
+	int64x2_t	vlo = vdupq_n_s64(INT64_MAX),
+				vhi = vdupq_n_s64(INT64_MIN);
+	int64		s,
+				lo,
+				hi;
+	uint32		k = 0;
+
+	for (; k + 2 <= n; k += 2)
+	{
+		int64x2_t	v = vsetq_lane_s64(a[idx[k + 1]], vdupq_n_s64(a[idx[k]]), 1);
+
+		vsum = vaddq_u64(vsum, vreinterpretq_u64_s64(v));
+		vlo = vbslq_s64(vcltq_s64(v, vlo), v, vlo);
+		vhi = vbslq_s64(vcgtq_s64(v, vhi), v, vhi);
+	}
+	s = (int64) vaddvq_u64(vsum);
+	lo = Min(vgetq_lane_s64(vlo, 0), vgetq_lane_s64(vlo, 1));
+	hi = Max(vgetq_lane_s64(vhi, 0), vgetq_lane_s64(vhi, 1));
+	for (; k < n; k++)
+	{
+		int64		v = a[idx[k]];
+
+		s = (int64) ((uint64) s + (uint64) v);
+		lo = Min(lo, v);
+		hi = Max(hi, v);
+	}
+	*sum = s;
+	*mn = lo;
+	*mx = hi;
+}
+
 #endif

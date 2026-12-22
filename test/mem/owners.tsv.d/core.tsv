@@ -378,7 +378,7 @@ core/filter.c	loop*2	sift_filter_build
 core/follow.c	sql	sift_in_follow_refresh sift_scope_refresh_as_owner
 core/format_ux.c	loop	sift_fmt_count
 core/handler.c	callback	sift_amoptions sift_amtranslatecmptype sift_amvalidate
-core/handler.c	loop	codec_rebind relopt_first_mention sift_func
+core/handler.c	loop	relopt_first_mention sift_func
 core/handler.c	sql	sift_handler
 core/horizon.c	loop	hold_find vacuum_read_release
 core/horizon.c	loop*2	sift_standby_feedback_horizon

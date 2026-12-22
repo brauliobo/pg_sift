@@ -134,9 +134,9 @@ check_for_case(const SiftCfFor *c, const SiftCfTest *t, const SiftSimdLevel simd
 	SiftCfResult r_sc,
 				r_vec;
 
-	sift_cpu.active = SIFT_SIMD_SCALAR;
+	sift_cpu_set_level(SIFT_SIMD_SCALAR);
 	r_sc = sift_cf_for(c, t, (uint64 *) g_sc.ptr);
-	sift_cpu.active = simd_lvl;
+	sift_cpu_set_level(simd_lvl);
 	r_vec = sift_cf_for(c, t, (uint64 *) g_vec.ptr);
 	assert_same_result(r_sc, (const uint64 *) g_sc.ptr, r_vec, (const uint64 *) g_vec.ptr, c->n);
 	guarded_free(&g_sc);
@@ -240,9 +240,9 @@ test_dict_all_widths(SiftSimdLevel simd_lvl)
 				SiftCfResult r_sc,
 							r_vec;
 
-				sift_cpu.active = SIFT_SIMD_SCALAR;
+				sift_cpu_set_level(SIFT_SIMD_SCALAR);
 				r_sc = sift_cf_dict(&c, (uint64 *) g_sc.ptr);
-				sift_cpu.active = simd_lvl;
+				sift_cpu_set_level(simd_lvl);
 				r_vec = sift_cf_dict(&c, (uint64 *) g_vec.ptr);
 				assert_same_result(r_sc, (const uint64 *) g_sc.ptr, r_vec, (const uint64 *) g_vec.ptr, n);
 			}
@@ -273,12 +273,13 @@ main(void)
 
 	sift_cpu_init();
 	sift_cc_kernels_init();
+	sift_cf_simd_init();
 	simd_lvl = sift_cpu.detected;
 	SIFT_CHECK(simd_lvl >= SIFT_SIMD_AVX2 || simd_lvl == SIFT_SIMD_SCALAR);
 
 	test_for_all_widths(simd_lvl);
 	test_dict_all_widths(simd_lvl);
 	test_delta_vert_wide_refused();
-	sift_cpu.active = simd_lvl;
+	sift_cpu_set_level(simd_lvl);
 	return sift_check_summary();
 }

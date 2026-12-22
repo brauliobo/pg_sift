@@ -17,6 +17,8 @@
 
 #include "col/col.h"
 #include "col/granule/granule.h"
+#include "col/granule/cfilt/simd.h"
+#include "col/like/simd.h"
 
 #define FX_ROWS			2048
 #define FX_SEL_MAX		256		/* rows of the ascending selection of a granule: below SIFT_POINT_ROWS_MAX */

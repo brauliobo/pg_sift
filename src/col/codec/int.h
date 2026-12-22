@@ -17,8 +17,16 @@ extern const SiftCcKernels sift_cc_kernels_avx512;
 extern const SiftCcKernels sift_cc_kernels_neon;
 extern void sift_cc_unpack32_neon(const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *dst);
 extern void sift_cc_unpack_range32_neon(const uint32 *src, uint32 W, uint32 rows, uint32 lo, uint32 span, uint64 *bits);
+extern void sift_cc_prefix32_neon(const uint32 *a, uint32 n, uint32 *dst, uint32 first, uint32 add);
+extern void sift_cc_prefix64_neon(const uint32 *a, uint32 n, int64 *dst, int64 first, int64 add);
+extern uint32 sift_cc_max32_neon(const uint32 *a, uint32 n);
+extern void sift_cc_alp_keys_f8_neon(int64 *dst, const uint32 *u, uint32 n, int64 dbase, double div);
 extern void sift_cc_alp_keys_f4_neon(int64 *dst, const uint32 *u, uint32 n, int64 dbase, float div);
 extern void sift_cc_rle_expand32_neon(const uint32 *vals, const uint32 *lens, uint32 nruns, uint32 *dst);
+extern void sift_cc_scale32_neon(uint32 *a, uint32 n, uint32 base, uint32 mul);
+extern void sift_cc_scale64_neon(int64 *a, uint32 n, int64 base, int64 mul);
+extern void sift_cc_alp_f8_neon(double *dst, const uint32 *u, uint32 n, int64 dbase, double div);
+extern void sift_cc_alp_f4_neon(double *dst, const uint32 *u, uint32 n, int64 dbase, float div);
 extern void sift_cc_range_u8_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
 extern void sift_cc_range_u16_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
 extern void sift_cc_range_u32_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
@@ -27,6 +35,10 @@ extern void sift_cc_for_i64_u8_neon(const void *a, uint32 n, int64 base, int64 *
 extern void sift_cc_for_i64_u16_neon(const void *a, uint32 n, int64 base, int64 *dst);
 extern void sift_cc_for_i64_u32_neon(const void *a, uint32 n, int64 base, int64 *dst);
 extern void sift_cc_for_i64_u64_neon(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_sel_u8_neon(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_sel_u16_neon(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_sel_u32_neon(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_sel_u64_neon(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
 extern void sift_cc_gather_u32_neon(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 extern void sift_cc_f8_from_keys_neon(int64 *a, uint32 n);
 #endif

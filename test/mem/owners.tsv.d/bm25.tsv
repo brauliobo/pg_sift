@@ -33,7 +33,7 @@ bm25/attr.c	loop*3	table_fetch_attrs
 bm25/attr.c	loop*3 read	heap_fetch_attrs
 bm25/bitmap/avx2.c	loop	and_wide_avx2 cnt_wide_avx2 popcount_avx2_lut
 bm25/bitmap/avx512.c	loop	cnt_wide_avx512 lane_pages popcount_v
-bm25/bitmap/bitmap.c	loop	and_count2 andnot_seek_lim gallop_tid get_varint ls_at next_set or_merge_at or_seek_heap_lim sift_chunk_grp sift_chunk_pagemask sift_cur_blob sift_cur_count sift_cur_gid_span sift_cur_or sift_cur_tids sift_init sift_keylist_decode sift_tids
+bm25/bitmap/bitmap.c	loop	and_count2 andnot_seek_lim gallop_tid get_varint ls_at next_set or_merge_at or_seek_heap_lim sift_chunk_grp sift_chunk_pagemask sift_cur_blob sift_cur_count sift_cur_gid_span sift_cur_or sift_cur_tids sift_keylist_decode sift_tids
 bm25/bitmap/bitmap.c	loop*2	and_seek_lim ef_slice gallop32 gr_seek or_seek_lim sift_chunk_check sift_cur_gids
 bm25/bitmap/bitmap.c	loop*3	sift_chunk_offsets sift_cur_and
 bm25/bitmap/bitmap.c	loop*4	and_align_lim ls_seek packed_seek sift_chunk_encode

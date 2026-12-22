@@ -221,9 +221,7 @@ offsets_in_range(const uint8 *packed, uint32 bits, uint32 n, uint64 a, uint64 sp
 	switch (bits)
 	{
 		case 8:
-			if (sift_cf_simd_w8(packed, n, (uint8) a, (uint8) span, out))
-				return;
-			range_width(packed, SIFT_COLW_8, 1, n, (uint8) a, (uint8) span, out);
+			sift_cf_simd->range_w8(packed, n, (uint8) a, (uint8) span, out);
 			return;
 		case 16:
 			range_width(packed, SIFT_COLW_16, 2, n, (uint16) a, (uint16) span, out);
@@ -237,7 +235,8 @@ offsets_in_range(const uint8 *packed, uint32 bits, uint32 n, uint64 a, uint64 sp
 		default:
 			break;
 	}
-	done = sift_cf_simd_range_hpack(packed, bits, n, (uint32) a, (uint32) span, out);
+	if (bits >= 1 && bits <= 32)
+		done = sift_cf_simd->range_hpack(packed, bits, n, (uint32) a, (uint32) span, out);
 	{
 		size_t		total = ((size_t) n * bits + 7) / 8;
 
@@ -396,7 +395,7 @@ sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out)
 		uint32		done = 0;
 
 		if (bm != NULL)
-			done = sift_cf_simd_bitmap_hpack(c->packed, c->bits, c->n, bm, lim, out);
+			done = (c->bits >= 1 && c->bits <= 32) ? sift_cf_simd->bitmap_hpack(c->packed, c->bits, c->n, bm, lim, out) : 0;
 		else if ((t->kind == SIFT_CFT_SET || t->kind == SIFT_CFT_NSET) && c->bits <= 32 && t->nset <= 16)
 		{
 			uint32		vals[16],
@@ -404,7 +403,7 @@ sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out)
 
 			if (nvals == 0)
 				return t->kind == SIFT_CFT_SET ? SIFT_CF_FALSE : SIFT_CF_TRUE;
-			done = sift_cf_simd_set_hpack(c->packed, c->bits, c->n, vals, nvals, out);
+			done = sift_cf_simd->set_hpack(c->packed, c->bits, c->n, vals, nvals, out);
 			for (uint32 w = done / 64; w < words_of(c->n); w++)
 			{
 				uint64		u[BLOCK],
@@ -633,7 +632,7 @@ sift_cf_dict(const SiftCfDict *c, uint64 *out)
 		return finish_live(out, c->live, c->n);
 	}
 	{
-		uint32		done = sift_cf_simd_bitmap_hpack(c->packed, c->bits, c->n, c->match, c->dict_n - 1, out);
+		uint32		done = (c->bits >= 1 && c->bits <= 32) ? sift_cf_simd->bitmap_hpack(c->packed, c->bits, c->n, c->match, c->dict_n - 1, out) : 0;
 
 		hpack_tail_test(c->packed, c->bits, c->n, done, c->live, c->match, c->dict_n - 1, NULL, 0, out);
 	}
@@ -696,57 +695,6 @@ vblock_is_live(const uint64 *live, uint32 blk, uint32 n)
 	for (uint32 w = blk * (VBLOCK / 64), w1 = Min(w + VBLOCK / 64, words_of(n)); w < w1; w++)
 		acc |= live[w];
 	return acc != 0;
-}
-
-static inline uint32
-vblock_lane(const uint8 *a, uint32 l, uint32 sh, bool cross, uint32 mask)
-{
-	uint32		x,
-				y;
-
-	memcpy(&x, a + 4 * l, 4);
-	if (!cross)
-		return (x >> sh) & mask;
-	memcpy(&y, a + 128 + 4 * l, 4);
-	return ((x >> sh) | (y << (32 - sh))) & mask;
-}
-
-static void
-vblock_set_scalar(const uint8 *src, uint32 W, uint32 rows, const uint32 *vals, uint32 nset, uint64 *out)
-{
-	uint32		mask = W >= 32 ? ~0u : (1u << W) - 1;
-
-	for (uint32 r = 0; r < rows; r++)
-	{
-		uint32		bp = r * W, sh = bp & 31, rmask = 0;
-		const uint8 *a = src + (size_t) (bp >> 5) * 128;
-
-		for (uint32 l = 0; l < 32; l++)
-		{
-			uint32		v = vblock_lane(a, l, sh, sh + W > 32, mask);
-
-			for (uint32 k = 0; k < nset; k++)
-				if (v == vals[k]) { rmask |= 1u << l; break; }
-		}
-		out[r >> 1] = (r & 1) == 0 ? (uint64) rmask : (out[r >> 1] | (uint64) rmask << 32);
-	}
-}
-
-static void
-vblock_bitmap_scalar(const uint8 *src, uint32 W, uint32 rows, const uint64 *bm, uint64 lim, uint64 *out)
-{
-	uint32		mask = W >= 32 ? ~0u : (1u << W) - 1;
-
-	for (uint32 r = 0; r < rows; r++)
-	{
-		uint32		bp = r * W, sh = bp & 31, rmask = 0;
-		const uint8 *a = src + (size_t) (bp >> 5) * 128;
-
-		for (uint32 l = 0; l < 32; l++)
-			if (bitmap_has(bm, lim, vblock_lane(a, l, sh, sh + W > 32, mask)))
-				rmask |= 1u << l;
-		out[r >> 1] = (r & 1) == 0 ? (uint64) rmask : (out[r >> 1] | (uint64) rmask << 32);
-	}
 }
 
 static inline bool
@@ -820,14 +768,12 @@ sift_cf_for_vert(const SiftCfForVert *c, const SiftCfTest *t, uint64 *out)
 			uint64		mlim = bm != NULL ? lim : t->nmember - 1;
 
 			SIFT_CFSTAT_ADD(SIFT_CFSTAT_SIMD_VERT_BM, 1);
-			if (!sift_cf_simd_vblock_bitmap(bsrc, c->bits, rows, mb, mlim, bout))
-				vblock_bitmap_scalar(bsrc, c->bits, rows, mb, mlim, bout);
+			sift_cf_simd->vblock_bitmap(bsrc, c->bits, rows, mb, mlim, bout);
 		}
 		else if (nvals > 0)
 		{
 			SIFT_CFSTAT_ADD(SIFT_CFSTAT_SIMD_VERT_SET, 1);
-			if (!sift_cf_simd_vblock_set(bsrc, c->bits, rows, vals, nvals, bout))
-				vblock_set_scalar(bsrc, c->bits, rows, vals, nvals, bout);
+			sift_cf_simd->vblock_set(bsrc, c->bits, rows, vals, nvals, bout);
 		}
 		else
 		{

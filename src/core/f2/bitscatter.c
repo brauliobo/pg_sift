@@ -72,7 +72,7 @@ void
 sift_bits_scatter_valid(uint64 *row_bits, const uint64 *dense_bits, const uint64 *valid_bits, uint32 nrows)
 {
 #if defined(__x86_64__)
-	if (sift_cpu.flags & SIFT_CPU_BMI2_FAST)
+	if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_BMI2_FAST))
 	{
 		scatter_pdep_avx2(row_bits, dense_bits, valid_bits, nrows);
 		return;

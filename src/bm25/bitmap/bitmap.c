@@ -1,6 +1,8 @@
 /* sift_bitmap: posting formats, cursors and operator trees.  See bm25/bitmap/bitmap.h. */
+#include "core/host.h"
 #include <stdlib.h>
 #include "core/bounds.h"
+#include "core/cpu.h"
 #include "bm25/bitmap/kern.h"
 #include "bm25/bitmap/int.h"
 #include "core/fmv.h"
@@ -9,37 +11,27 @@
 const sift_kernels *sift_k = &sift_kern_scalar;
 static int cur_isa;
 
-#if defined(__aarch64__) && defined(__ARM_NEON)
+#if defined(SIFT_HAVE_NEON)
 static const sift_kernels *const kern_by_isa[SIFT_NISA] = { &sift_kern_scalar, &sift_kern_neon, &sift_kern_scalar };
 #else
 static const sift_kernels *const kern_by_isa[SIFT_NISA] = { &sift_kern_scalar, &sift_kern_avx2, &sift_kern_avx512 };
 #endif
 
-static int isa_ok(int isa)
+static void
+bitmap_rebind(const SiftCpu *cpu)
 {
-#if defined(__x86_64__)
-	__builtin_cpu_init();
-	int v3 = __builtin_cpu_supports("avx2") && __builtin_cpu_supports("bmi") && __builtin_cpu_supports("bmi2") &&
-		 __builtin_cpu_supports("popcnt");
-	switch (isa) {
-	case SIFT_ISA_SCALAR: return 1;
-	case SIFT_ISA_AVX2: return v3;
-	case SIFT_ISA_AVX512:
-		return v3 && __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") &&
-		       __builtin_cpu_supports("avx512vl") && __builtin_cpu_supports("avx512vbmi2") &&
-		       __builtin_cpu_supports("avx512vpopcntdq");
-	}
-	return 0;
-#elif defined(__aarch64__) && defined(__ARM_NEON)
-	return isa == SIFT_ISA_SCALAR || isa == SIFT_ISA_NEON;
-#else
-	return isa == SIFT_ISA_SCALAR;
-#endif
+	int			isa = (int) Min(cpu->active, cpu->detected);
+
+	if (isa < 0 || isa >= SIFT_NISA)
+		isa = SIFT_ISA_SCALAR;
+	sift_k = kern_by_isa[isa];
+	cur_isa = isa;
 }
 
 int sift_set_isa(int isa)
 {
-	if (isa < 0 || isa >= SIFT_NISA || !isa_ok(isa)) return 0;
+	if (isa < 0 || isa >= SIFT_NISA || isa > (int) sift_cpu.detected)
+		return 0;
 	sift_k = kern_by_isa[isa];
 	cur_isa = isa;
 	return 1;
@@ -47,22 +39,23 @@ int sift_set_isa(int isa)
 
 int sift_init(void)
 {
-	for (int isa = SIFT_NISA - 1; isa > 0; isa--)
-		if (sift_set_isa(isa)) return isa;
-	sift_set_isa(SIFT_ISA_SCALAR);
-	return SIFT_ISA_SCALAR;
+	static bool registered;
+
+	if (!registered)
+	{
+		registered = true;
+		sift_cpu_register(bitmap_rebind);
+	}
+	else
+		bitmap_rebind(&sift_cpu);
+	return cur_isa;
 }
 
 int sift_isa(void) { return cur_isa; }
 
 const char *sift_isa_name(int isa)
 {
-#if defined(__aarch64__) && defined(__ARM_NEON)
-	static const char *n[SIFT_NISA] = { "scalar", "neon", "?" };
-#else
-	static const char *n[SIFT_NISA] = { "scalar", "avx2", "avx512" };
-#endif
-	return isa >= 0 && isa < SIFT_NISA ? n[isa] : "?";
+	return isa >= 0 && isa <= (int) SIFT_SIMD_TOP ? sift_simd_level_name((SiftSimdLevel) isa) : "?";
 }
 
 uint64_t sift_popcount(const uint8_t *p, size_t n) { return sift_k->popcount(p, n); }

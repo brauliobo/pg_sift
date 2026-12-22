@@ -626,6 +626,7 @@ level_use(SiftSimdLevel l)
 	sift_cpu.active = l;
 	sift_cck = sift_cc_kernels_for(l);
 	sift_colk = sift_col_kernels_for(l);
+	sift_cf_simd = sift_cf_simd_for(l); sift_like_simd = sift_like_simd_for(l);
 }
 
 /* ---- the kernels on the chunks of the codec: sets and ranges of keys, on every node the writer makes of five shapes of keys and six policies ---- */

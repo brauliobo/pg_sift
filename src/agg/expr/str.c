@@ -24,6 +24,26 @@ utf8_len_avx2(const uint8 *p, uint32 len)
 		cont += (p[i] & 0xC0) == 0x80;
 	return len - cont;
 }
+#elif defined(SIFT_HAVE_NEON)
+#include <arm_neon.h>
+
+static uint32
+utf8_len_neon(const uint8 *p, uint32 len)
+{
+	const int8x16_t bound = vdupq_n_s8(-0x40);
+	uint32		cont = 0,
+				i = 0;
+
+	for (; i + 16 <= len; i += 16)
+	{
+		uint8x16_t	m = vcltq_s8(vld1q_s8((const int8 *) (p + i)), bound);
+
+		cont += (uint32) vaddvq_u8(vshrq_n_u8(m, 7));
+	}
+	for (; i < len; i++)
+		cont += (p[i] & 0xC0) == 0x80;
+	return len - cont;
+}
 #endif
 
 static inline bool
@@ -44,20 +64,50 @@ is_ascii(const uint8 *p, uint32 len)
 	return (any & UINT64CONST(0x8080808080808080)) == 0;
 }
 
-uint32
-sift_vx_utf8_len(const uint8 *p, uint32 len)
+static uint32
+utf8_len_scalar(const uint8 *p, uint32 len)
 {
 	uint32		cont = 0;
 
-#if defined(__x86_64__)
-	if (len >= 32 && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
-		return utf8_len_avx2(p, len);
-#endif
 	if (is_ascii(p, len))
 		return len;
 	for (uint32 i = 0; i < len; i++)
 		cont += (p[i] & 0xC0) == 0x80;
 	return len - cont;
+}
+
+typedef uint32 (*SiftUtf8LenFn) (const uint8 *p, uint32 len);
+static SiftUtf8LenFn utf8_len_fn = utf8_len_scalar;
+
+static void
+vx_str_rebind(const SiftCpu *cpu)
+{
+#if defined(__x86_64__)
+	utf8_len_fn = (cpu->active >= SIFT_SIMD_AVX2 && (cpu->flags & SIFT_CPU_AVX2)) ? utf8_len_avx2 : utf8_len_scalar;
+#elif defined(SIFT_HAVE_NEON)
+	utf8_len_fn = (cpu->active >= SIFT_SIMD_NEON && (cpu->flags & SIFT_CPU_NEON)) ? utf8_len_neon : utf8_len_scalar;
+#else
+	utf8_len_fn = utf8_len_scalar;
+#endif
+}
+
+void
+sift_vx_str_init(void)
+{
+	static bool done;
+
+	if (done)
+		return;
+	done = true;
+	sift_cpu_register(vx_str_rebind);
+}
+
+uint32
+sift_vx_utf8_len(const uint8 *p, uint32 len)
+{
+	if (len < 16)
+		return utf8_len_scalar(p, len);
+	return utf8_len_fn(p, len);
 }
 
 bool

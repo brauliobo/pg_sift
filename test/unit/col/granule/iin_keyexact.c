@@ -34,6 +34,7 @@ test_fold_ascii(void)
 		if (levels[li] == SIFT_SIMD_AVX2 && !(sift_cpu.flags & SIFT_CPU_AVX2))
 			continue;
 		sift_cpu.active = levels[li];
+		sift_like_simd = sift_like_simd_for(levels[li]);
 		for (size_t i = 0; i < lengthof(inputs); i++)
 		{
 			size_t		len = strlen(inputs[i]);
@@ -55,6 +56,7 @@ test_fold_ascii(void)
 		}
 	}
 	sift_cpu.active = orig;
+	sift_like_simd = sift_like_simd_for(orig);
 }
 
 static void

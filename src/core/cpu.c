@@ -79,6 +79,8 @@ detect_flags(void)
 	__builtin_cpu_init();
 	if (__builtin_cpu_supports("popcnt"))
 		f |= SIFT_CPU_POPCNT;
+	if (__builtin_cpu_supports("sse4.2"))
+		f |= SIFT_CPU_SSE42;
 	if (__builtin_cpu_supports("bmi2"))
 		f |= SIFT_CPU_BMI2 | (pdep_is_slow() ? 0 : SIFT_CPU_BMI2_FAST);
 	if (__builtin_cpu_supports("avx2"))
