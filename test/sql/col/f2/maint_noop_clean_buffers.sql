@@ -21,7 +21,7 @@ SELECT g,
        (g % 5)::smallint,
        g % 1000,
        'v_' || g || '_' || md5(g::text)
-FROM generate_series(1, 120000) g;
+FROM generate_series(1, 120000) g; -- 400 daily parts (300 rows/day) to verify >= 400 parts and O(1) clean maintain buffers
 
 CREATE INDEX maint_noop_col_idx ON maint_noop_facts USING sift_col (d, id, ent_id, kind, val, t1)
 WITH (time_slice = '1 day');

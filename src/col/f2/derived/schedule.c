@@ -13,6 +13,7 @@
 
 #include "agg/order/bsort.h"
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/derived/dirty_plan.h"
 #include "col/f2/derived/span.h"
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/journal.h"
@@ -664,4 +665,67 @@ sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base
 	PG_END_TRY();
 	MemoryContextDelete(scratch);
 	return scheduled;
+}
+
+void
+sift_derived_plan_from_sorted(Relation heap, Relation index, const SiftDerivedBase *base,
+							  const SiftDerivedOps *ops, const void *spec,
+							  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
+							  struct SiftDerivedListBuildView *lookup_view, struct SiftJournalVerdict *verdict,
+							  SiftBlockSort *sorted, SiftDerivedResumeCursor cursor,
+							  uint64 scan_cap, SiftDerivedDirtyPlan *out)
+{
+	SiftDerivedSourcePart *raw = NULL;
+	const uint8 *data;
+	uint32		len;
+	int			n = 0,
+				cap = 0;
+
+	while (sift_bsort_next_raw(sorted, &data, &len))
+	{
+		if (n == cap)
+		{
+			const int	max_cap = (int) (MaxAllocSize / sizeof(SiftDerivedSourcePart));
+
+			cap = Min(Max(cap * 2, 16), max_cap);
+			raw = raw ? repalloc_array(raw, SiftDerivedSourcePart, cap) :
+				palloc_array(SiftDerivedSourcePart, cap);
+		}
+		memcpy(&raw[n], data, sizeof(SiftDerivedSourcePart));
+		n++;
+	}
+	sift_bsort_end(sorted);
+	sift_derived_dirty_plan_build(heap, index, base, ops, spec, previous, plan,
+								  lookup_view, verdict, raw, n,
+								  previous != NULL, false, true, cursor, scan_cap, out);
+	if (raw != NULL)
+		pfree(raw);
+}
+
+void
+sift_derived_report_telemetry(const SiftDerivedDirtyPlan *dplan, const SiftDerivedBuild *build,
+							  uint16 defer_reasons)
+{
+	const SiftRefreshTelemetry telemetry = {
+		.candidate_granules = dplan != NULL ? (uint32) Min(dplan->candidate_granules, PG_UINT32_MAX) : 0,
+		.decoded_granules = build != NULL ? (uint32) Min(build->granules_read, PG_UINT32_MAX) : 0,
+		.candidate_rows = dplan != NULL ? dplan->candidate_rows : 0,
+		.candidate_bytes = dplan != NULL ? dplan->candidate_bytes : 0,
+		.decoded_bytes = build != NULL ? build->scanned_bytes : 0,
+		.unique_written_bytes = build != NULL ? build->written_bytes : 0,
+		.rebuild_reasons = dplan != NULL ? dplan->rebuild_reasons : 0,
+		.defer_reasons = (uint16) ((dplan != NULL ? dplan->defer_reasons : 0) | defer_reasons)
+	};
+
+	sift_progress_build_refresh(&telemetry);
+}
+
+void
+sift_derived_dirty_plan_free(SiftDerivedDirtyPlan *plan)
+{
+	if (plan != NULL && plan->cx != NULL)
+	{
+		MemoryContextDelete(plan->cx);
+		memset(plan, 0, sizeof(*plan));
+	}
 }

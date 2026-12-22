@@ -1,6 +1,8 @@
 #ifndef SIFT_MAINT_SCHED_STEP_H
 #define SIFT_MAINT_SCHED_STEP_H
 
+#include "datatype/timestamp.h"
+
 /* PostgreSQL-side worker, diagnostic and step declarations of the maintenance scheduler (included by core/maint/sched.h). */
 
 typedef struct SiftMaintDiag
@@ -55,7 +57,6 @@ extern SiftTailCursor sift_maint_tail_cursor(Oid rel);
 extern void sift_maint_tail_cursor_set(Oid rel, const SiftTailCursor *cursor);
 extern bool sift_maint_clean_get(Oid db, Oid spc, Oid relnum, SiftMaintCleanStamp *out);
 extern void sift_maint_clean_set(const SiftMaintCleanStamp *stamp);
-extern void sift_maint_clean_invalidate(Oid db, Oid spc, Oid relnum);
 extern void sift_maint_rescan_db(void);
 extern pg_atomic_uint64 *sift_pacer_wal_bucket(SiftMaintShmem *m);
 extern pg_atomic_uint64 *sift_pacer_rel_wal_bucket(SiftMaintShmem *m, Oid rel);
@@ -65,5 +66,26 @@ extern int	sift_pacer_wal_rate_kbps(void);
 extern Size sift_maint_worker_budget_bytes(int nparticipants, int noperators);
 struct SiftRssReleaseReport;
 extern bool sift_maint_worker_rss_check(SiftMaintShmem *m, struct SiftRssReleaseReport *report_out);
+
+extern void sift_maint_step_watch_rel(Oid relid);
+extern bool sift_maint_step_lock_waiter(void);
+extern void sift_maint_step_lock_reset(void);
+extern bool sift_maint_step_lock_yielded(void);
+extern bool sift_maint_step_cap_yield(void);
+extern bool sift_maint_step_cap_yielded(void);
+/* Did this step take the cold pass of the pacer (or outwait it)? Its cold work then asks no more */
+extern bool sift_maint_step_cold_admitted(void);
+extern bool sift_maint_step_progressed(void);
+extern bool sift_maint_step_spent(uint64 budget);
+extern bool sift_maint_step_active(void);
+extern uint64 sift_maint_step_bytes(void);
+extern bool sift_maint_step_can_write_est(uint64 budget, uint64 bytes, bool indivisible);
+/* The indivisible write includes its preparation (such as a slab seal or a generation lease). */
+extern bool sift_maint_step_can_write_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started);
+extern bool sift_maint_step_can_reserve_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started);
+extern uint64 sift_maint_page_write_cost(Relation rel, uint64 pages);
+extern void sift_maint_waiting_pace(bool waiting);
+extern TimestampTz sift_maint_last_run(Oid rel, SiftMaintKind kind);
+extern void sift_maint_record_build(Oid rel);
 
 #endif							/* SIFT_MAINT_SCHED_STEP_H */

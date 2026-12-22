@@ -301,7 +301,7 @@ core/f2/manifest/manifest.c	allocate loop*3	write_leaves
 core/f2/manifest/manifest.c	allocate loop*4	sift_mf_run_change write_interior
 core/f2/manifest/manifest.c	allocate loop*5	write_sparse
 core/f2/manifest/manifest.c	allocate*2	sift_mf_blk_add
-core/f2/manifest/manifest.c	allocate*6 loop*5 write	sift_mf_publish
+core/f2/manifest/manifest.c	allocate*7 loop*5 write	sift_mf_publish
 core/f2/manifest/manifest.c	loop	collect_inline node_ref publish_init sift_manifest_lock_pair sift_mf_entry_no_parts
 core/f2/manifest/manifest.c	read	sift_mf_read_image
 core/f2/manifest/many.c	allocate loop*3	sift_manifest_commit_many
@@ -427,7 +427,7 @@ core/maint/sched_purge.c	loop*4	purge
 core/maint/sched_reap.c	allocate	pids_new
 core/maint/sched_reap.c	loop	has_earlier_db_worker_locked pids_has release_pid_locked sift_maint_heat_decay_due sift_maint_reap sift_maint_release_pid sift_maint_worker_exit sift_maint_worker_starts_blocked
 core/maint/sched_reap.c	loop*4	owner_pids reap_dead
-core/maint/sched_tail.c	loop	tail_slot
+core/maint/sched_tail.c	loop	clean_slot tail_slot
 core/maint/sched_vacuum.c	loop	held_relation rel_hold_subxact_cb sift_maint_rel_vacuum_begin sift_maint_rel_vacuum_end
 core/maint/sched_vacuum.c	loop*2	rel_hold_release_matching
 core/maint/snapshot.c	loop	clear_job_err_locked pacer_blockers sift_maint_clear_job_err sift_maint_note_job_err sift_maint_snapshot
@@ -467,7 +467,7 @@ core/par/arena.c	loop	sift_free
 core/par/morsel.c	allocate loop	sift_par_run
 core/par/morsel.c	allocate*2 loop	sift_par_arenas_create
 core/par/morsel.c	loop	job_prepare lane_claim part_of phase1_loop phase2_loop ring_close ring_inline ring_leader ring_reclaim ring_try_claim sift_morsel_claim sift_morsel_lane_plan_add sift_morsel_set_lanes
-core/par/morsel.c	loop*2	leftover ring_helper sift_morsel_lane_plan_finish
+core/par/morsel.c	loop*2	leftover ring_helper sift_morsel_drain sift_morsel_lane_plan_finish
 core/par/morsel.c	loop*3	sift_morsel_init_weighted
 core/par/pool.c	loop	lease_init lease_total_busy live_thread_reserve pool_wait sift_par_pool_start
 core/par/pool.c	loop*2	pool_main pool_stop_all

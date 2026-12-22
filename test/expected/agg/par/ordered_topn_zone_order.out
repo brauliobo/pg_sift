@@ -15,7 +15,7 @@ SELECT CASE WHEN g % 15000 = 0 THEN NULL ELSE g END,
        date '2023-01-01' + ((g - 1) / 300),
        (g % 7)::smallint,
        g % 1000
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 60000) g; -- 200 daily parts (300 rows/day) to exercise multi-worker zone-ordered Top-N pruning
 CREATE INDEX par_topn_zone_col ON par_topn_zone USING sift_col (d, id, kind, val)
 WITH (time_slice = '1 day');
 VACUUM (FREEZE, ANALYZE) par_topn_zone;

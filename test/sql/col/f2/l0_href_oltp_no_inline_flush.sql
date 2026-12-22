@@ -89,7 +89,7 @@ SELECT cmd FROM (
   FROM generate_series(1, 20) g
   UNION ALL
   SELECT g, 2 AS ord, format(
-    'UPDATE wide_oltp SET c1=c1+1, c2=c2+1, c3=c3+1, c4=c4+1, c5=c5+1, c6=c6+1, c7=c7+1, c8=c8+1, c9=c9+1, c10=c10+1, c11=''u%s'', c12=''v%s'', c13=''w%s'' WHERE id = %s;',
+    'UPDATE wide_oltp SET c1=c1+1, c2=c2+1, c3=c3+1, c4=c4+1, c5=c5+1, c6=c6+1, c7=c7+1, c8=c8+1, c9=c9+1, c10=c10+1, c11=''u%s'', c12=''y%s'', c13=''w%s'' WHERE id = %s;',
     g, g, g, 100 + g * 10
   ) AS cmd
   FROM generate_series(1, 20) g

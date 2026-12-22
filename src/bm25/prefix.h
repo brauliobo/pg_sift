@@ -21,6 +21,10 @@ extern const uint8 *sift_prefix_union(SiftSegment *seg, SiftTermMatcher *m, cons
 									  const SiftScoreRef *ref, bool scoring, int min_bound,
 									  uint32 sb_lo, uint32 sb_hi, MemoryContext mcxt, SiftTermInfo *info,
 									  uint8 *left_out, bool *pinned);
+extern const uint8 *sift_prefix_union_build(SiftSegment *seg, SiftTermMatcher *m, const SiftScoreRef *ref,
+											bool scoring, int min_bound, uint32 sb_lo, uint32 sb_hi,
+											MemoryContext mcxt, SiftTermInfo *info, uint8 *left_out,
+											uint64 *nterms_out);
 /* True when the backend prefix cache already holds a union for this segment/key covering [sb_lo, sb_hi] with more than lim matching terms */
 extern bool sift_prefix_cache_has(const SiftSegment *seg, const char *key, int keylen, bool scoring,
 								  int min_bound, uint32 sb_lo, uint32 sb_hi, int lim);

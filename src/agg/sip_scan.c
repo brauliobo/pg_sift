@@ -585,11 +585,11 @@ sift_agg_sip_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEn
 	(void) sip_joins(root, rel);
 }
 
-Plan *
-sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
+CustomScan *
+sift_agg_sip_plan_init(RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses,
+					   const CustomScanMethods *methods, int priv_a, int priv_b)
 {
 	CustomScan *cs = makeNode(CustomScan);
-	const List *ints = linitial(best->custom_private);
 
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.plan.qual = extract_actual_clauses(clauses, false);
@@ -598,9 +598,23 @@ sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, Lis
 	cs->scan.scanrelid = rel->relid;
 	cs->flags = best->flags;
 	cs->custom_private = best->custom_private;
-	sift_agg_collect_params((Node *) list_nth(best->custom_private, SIFT_SIP_PRIV_FACT_QUALS), &cs->custom_exprs);
-	sift_agg_collect_params((Node *) list_nth(best->custom_private, SIFT_SIP_PRIV_DIM_QUALS), &cs->custom_exprs);
-	cs->methods = &sift_agg_sip_plan_methods;
-	root->glob->relationOids = lappend_oid(lappend_oid(root->glob->relationOids, (Oid) list_nth_int(ints, 0)), (Oid) list_nth_int(ints, 2));
+	if (list_length(best->custom_private) > Max(priv_a, priv_b))
+	{
+		sift_agg_collect_params((Node *) list_nth(best->custom_private, priv_a), &cs->custom_exprs);
+		sift_agg_collect_params((Node *) list_nth(best->custom_private, priv_b), &cs->custom_exprs);
+	}
+	cs->methods = methods;
+	return cs;
+}
+
+Plan *
+sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
+{
+	CustomScan *cs = sift_agg_sip_plan_init(rel, best, tlist, clauses, &sift_agg_sip_plan_methods,
+											SIFT_SIP_PRIV_FACT_QUALS, SIFT_SIP_PRIV_DIM_QUALS);
+	const List *ints = best->custom_private != NIL ? linitial(best->custom_private) : NIL;
+
+	if (list_length(ints) > 2)
+		root->glob->relationOids = lappend_oid(lappend_oid(root->glob->relationOids, (Oid) list_nth_int(ints, 0)), (Oid) list_nth_int(ints, 2));
 	return &cs->scan.plan;
 }

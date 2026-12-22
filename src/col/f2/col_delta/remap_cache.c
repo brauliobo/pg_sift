@@ -328,14 +328,14 @@ cd_remap_store(Relation rel, const SiftPartitionEntry *entry, uint64 cd_appends,
 	if (limit == 0 || (writers != NULL && writers->untracked))
 	{
 		if (cx != NULL)
-			MemoryContextDelete(cx);
+			sift_cache_delete_context(cx);
 		return;
 	}
 	if (cd_remaps.by_key == NULL)
 		cd_remap_init();
 	if (bytes > 0 && (bytes > limit / 4 || !sift_cache_room(bytes)))
 	{
-		MemoryContextDelete(cx);
+		sift_cache_delete_context(cx);
 		return;
 	}
 	key = cd_remap_key(rel, entry->part_id);
@@ -406,22 +406,43 @@ remap_tid_bounds(const SiftCdRemapMap *map, uint64 *tid_min, uint64 *tid_max, ui
 	*tid_bloom = bloom;
 }
 
+typedef struct RemapBuild
+{
+	MemoryContext cx;
+	RemapWriters writers;
+	SiftCdRemapMap *map;
+	uint64		tid_min;
+	uint64		tid_max;
+	uint64		tid_bloom;
+} RemapBuild;
+
+static void
+cd_remap_build(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 ver,
+			   bool *rebuilt, RemapBuild *b)
+{
+	MemoryContext old;
+	SiftColDeltaOps ops;
+
+	*b = (RemapBuild) {0};
+	if (rebuilt != NULL)
+		*rebuilt = true;
+	b->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift partition TID remaps");
+	old = MemoryContextSwitchTo(b->cx);
+	sift_col_delta_ops_make(&ops, &b->writers, committed_or_current_noted);
+	b->map = sift_cdi_remap_load_ops(rel, entry, tv, ver, &ops);
+	MemoryContextSwitchTo(old);
+	remap_tid_bounds(b->map, &b->tid_min, &b->tid_max, &b->tid_bloom);
+}
+
 SiftCdRemap
 sift_cdi_remap_lookup(Relation rel, const SiftPartitionEntry *entry, uint64 ver, uint64 tid, SiftPartTailView *tail_out, bool *rebuilt)
 {
 	uint64		cd_appends = sift_part_cd_appends(&rel->rd_locator, (uint32) entry->part_id);
 	CdRemapSlot *slot = cd_remap_find_current(rel, entry, cd_appends);
 	SiftPartTailView tv;
-	MemoryContext cx,
-				old;
-	RemapWriters writers = {0};
-	SiftColDeltaOps ops;
-	SiftCdRemapMap *map;
+	RemapBuild	b;
 	const SiftCdRemap *hit;
 	SiftCdRemap result;
-	uint64		tid_min,
-				tid_max,
-				tid_bloom;
 
 	if (rebuilt != NULL)
 		*rebuilt = false;
@@ -456,19 +477,12 @@ sift_cdi_remap_lookup(Relation rel, const SiftPartitionEntry *entry, uint64 ver,
 			*tail_out = tv;
 		return result;
 	}
-	if (rebuilt != NULL)
-		*rebuilt = true;
-	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift partition TID remaps");
-	old = MemoryContextSwitchTo(cx);
-	sift_col_delta_ops_make(&ops, &writers, committed_or_current_noted);
-	map = sift_cdi_remap_load_ops(rel, entry, &tv, ver, &ops);
-	MemoryContextSwitchTo(old);
-	remap_tid_bounds(map, &tid_min, &tid_max, &tid_bloom);
-	hit = sift_cd_remap_by_new(map, tid);
+	cd_remap_build(rel, entry, &tv, ver, rebuilt, &b);
+	hit = sift_cd_remap_by_new(b.map, tid);
 	result = hit == NULL ? (SiftCdRemap) {0} : *hit;
 	if (result.part_gen != 0 && tail_out != NULL)
 		*tail_out = tv;
-	cd_remap_store(rel, entry, cd_appends, true, cx, map, &writers, tid_min, tid_max, tid_bloom);
+	cd_remap_store(rel, entry, cd_appends, true, b.cx, b.map, &b.writers, b.tid_min, b.tid_max, b.tid_bloom);
 	return result;
 }
 
@@ -480,14 +494,7 @@ sift_cdi_remap_is_current(Relation rel, const SiftPartitionEntry *entry,
 	uint64		cd_appends = sift_part_cd_appends(&rel->rd_locator, (uint32) entry->part_id);
 	CdRemapSlot *slot = cd_remap_find_current(rel, entry, cd_appends);
 	SiftPartTailView tv;
-	MemoryContext cx,
-				old;
-	RemapWriters writers = {0};
-	SiftColDeltaOps ops;
-	SiftCdRemapMap *map;
-	uint64		tid_min,
-				tid_max,
-				tid_bloom;
+	RemapBuild	b;
 	bool		current;
 
 	if (rebuilt != NULL)
@@ -510,6 +517,7 @@ sift_cdi_remap_is_current(Relation rel, const SiftPartitionEntry *entry,
 	}
 	if ((tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0)
 	{
+		SiftColDeltaOps ops;
 		SiftColDeltaTarget target = {part_gen, granule_id, row, 0};
 
 		sift_col_delta_ops_make(&ops, NULL, committed_or_current);
@@ -519,17 +527,10 @@ sift_cdi_remap_is_current(Relation rel, const SiftPartitionEntry *entry,
 			*tail_out = tv;
 		return current;
 	}
-	if (rebuilt != NULL)
-		*rebuilt = true;
-	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift partition TID remaps");
-	old = MemoryContextSwitchTo(cx);
-	sift_col_delta_ops_make(&ops, &writers, committed_or_current_noted);
-	map = sift_cdi_remap_load_ops(rel, entry, &tv, 0, &ops);
-	MemoryContextSwitchTo(old);
-	remap_tid_bounds(map, &tid_min, &tid_max, &tid_bloom);
-	current = !sift_cd_remap_supersedes(map, part_gen, granule_id, row, raw_tid);
+	cd_remap_build(rel, entry, &tv, 0, rebuilt, &b);
+	current = !sift_cd_remap_supersedes(b.map, part_gen, granule_id, row, raw_tid);
 	if (current && tail_out != NULL)
 		*tail_out = tv;
-	cd_remap_store(rel, entry, cd_appends, true, cx, map, &writers, tid_min, tid_max, tid_bloom);
+	cd_remap_store(rel, entry, cd_appends, true, b.cx, b.map, &b.writers, b.tid_min, b.tid_max, b.tid_bloom);
 	return current;
 }

@@ -5,6 +5,7 @@
 #include "core/host.h"
 
 #include "bm25/eval/int.h"
+#include "core/memtrack.h"
 
 /* The sums over the live docs of the segments that keep field lengths; a parallel participant takes the exporter's */
 void
@@ -95,4 +96,115 @@ sift_leaf_ub_weight(const SiftPlan *p, const EvalLeaf *l, int s, float4 weight)
 		ref = sift_seg_field_avgdl_ref(seg, l->field - 1);
 	}
 	return sift_kern_ub_weight(weight, avg, ref > 0 ? ref : 1.0, p->nleaves);
+}
+
+typedef struct Estimate
+{
+	double		postings;
+	double		terms;
+	double		range_terms;
+} Estimate;
+
+static double
+leaf_prob(const SiftPlan *p, const EvalLeaf *l, Estimate *est)
+{
+	double		none = 1.0,
+				ndocs = Max(p->stats.ndocs, 1);
+
+	for (int s = 0; s < p->nsegs; s++)
+	{
+		for (int i = 0; i < l->nterms[s]; i++)
+		{
+			none *= 1.0 - Min(1.0, l->terms[s][i].info.ldf / ndocs);
+			est->postings += l->terms[s][i].info.ldf;
+			est->terms++;
+		}
+		est->range_terms += Max(l->nterms[s] - 1, 0);
+	}
+	est->postings += l->tail_postings;
+	est->terms += l->tail_terms;
+	est->range_terms += l->tail_terms;
+	return 1.0 - none * l->tail_none;
+}
+
+static double
+node_prob(const SiftPlan *p, const EvalNode *n, Estimate *est)
+{
+	double		prob = n->kind == EN_AND ? 1.0 : 0.0;
+
+	check_stack_depth();
+	switch (n->kind)
+	{
+		case EN_NOTHING:
+			return 0.0;
+		case EN_ALL:
+			return 1.0;
+		case EN_LEAF:
+			return leaf_prob(p, &p->leaves[n->leaf], est);
+		case EN_NOT:
+			return 1.0 - node_prob(p, n->child[0], est);
+		case EN_AND:
+			for (int i = 0; i < n->nchild; i++)
+				prob *= node_prob(p, n->child[i], est);
+			return prob;
+		case EN_OR:
+			for (int i = 0; i < n->nchild; i++)
+				prob = 1.0 - (1.0 - prob) * (1.0 - node_prob(p, n->child[i], est));
+			return prob;
+	}
+	return 0.0;
+}
+
+uint32
+sift_plan_dir_version(const SiftPlan *p)
+{
+	return p->st->dir->version;
+}
+
+double
+sift_plan_docs(const SiftPlan *p)
+{
+	Estimate	e = {0};
+
+	return node_prob(p, p->root, &e) * p->stats.ndocs;
+}
+
+double
+sift_plan_est_postings(const SiftPlan *plan)
+{
+	Estimate	e = {0};
+
+	node_prob(plan, plan->root, &e);
+	return e.postings;
+}
+
+static SiftQuery *
+sift_state_query_src(SiftIndexState *st, const SiftQuerySrc *src)
+{
+	if (src->any)
+		return sift_state_query_any(st, src->texts, src->ntexts);
+	return sift_state_query(st, VARDATA_ANY(src->texts[0]), VARSIZE_ANY_EXHDR(src->texts[0]));
+}
+
+void
+sift_eval_estimate_src(Relation index, const SiftQuerySrc *srcs, int nqueries, SiftEstimate *est)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift estimate");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftIndexState *st = sift_state_open(index, cx);
+	SiftQuery **q = palloc(nqueries * sizeof(SiftQuery *));
+	SiftPlan   *p;
+	Estimate	e = {0};
+
+	for (int i = 0; i < nqueries; i++)
+		q[i] = sift_state_query_src(st, &srcs[i]);
+	p = sift_plan_bind(st, q, nqueries, SIFT_BIND_CAPPED);
+	est->docs = node_prob(p, p->root, &e) * p->stats.ndocs;
+	est->postings = e.postings;
+	est->terms = e.terms;
+	est->range_terms = e.range_terms;
+	est->ndocs = p->stats.ndocs;
+	sift_state_close(st);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
 }

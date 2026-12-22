@@ -72,6 +72,16 @@ typedef struct SipState
 	bool		ran;
 } SipState;
 
+void
+sift_agg_sip_begin_attrs(Relation rel, const CustomScan *cs, AttrNumber **attnos, int *nattrs, Datum **fvals, bool **fnull)
+{
+	*attnos = palloc(Max(RelationGetNumberOfAttributes(rel), 1) * sizeof(AttrNumber));
+	*nattrs = sift_agg_sip_read_attrs(rel, list_make2(cs->scan.plan.targetlist, cs->scan.plan.qual),
+									  cs->scan.scanrelid, *attnos);
+	*fvals = palloc(Max(*nattrs, 1) * sizeof(Datum));
+	*fnull = palloc(Max(*nattrs, 1) * sizeof(bool));
+}
+
 static void
 sip_begin(CustomScanState *node, EState *estate, int eflags)
 {
@@ -81,10 +91,7 @@ sip_begin(CustomScanState *node, EState *estate, int eflags)
 
 	st->priv = cs->custom_private;
 	st->dimqual = ExecInitQual(list_nth(st->priv, SIFT_SIP_PRIV_DIM_QUALS), NULL);
-	st->attnos = palloc(Max(RelationGetNumberOfAttributes(rel), 1) * sizeof(AttrNumber));
-	st->nattrs = sift_agg_sip_read_attrs(rel, list_make2(cs->scan.plan.targetlist, cs->scan.plan.qual), cs->scan.scanrelid, st->attnos);
-	st->fvals = palloc(Max(st->nattrs, 1) * sizeof(Datum));
-	st->fnull = palloc(Max(st->nattrs, 1) * sizeof(bool));
+	sift_agg_sip_begin_attrs(rel, cs, &st->attnos, &st->nattrs, &st->fvals, &st->fnull);
 }
 
 static void
@@ -233,15 +240,50 @@ sip_run(SipState *st, EState *estate)
 	st->src = sift_agg_sip_wrap(st->cx, sift_agg_rel_open(estate, &in, pushed == NIL ? NULL : &quals, false), st->sip, slot, &st->stats);
 }
 
-/* the values of row r of the batch, from its columns: made in the memory of the tuple, which the scan resets before the next */
-static void
-covered_values(SipState *st, int r)
+/* Advance *pos through batch b and emit the next active row into slot, or NULL when the batch is exhausted. */
+TupleTableSlot *
+sift_agg_sip_emit_row(TupleTableSlot *slot, SiftAggSource *src, const SiftAggBatch *b, uint16 *pos,
+					  const AttrNumber *attnos, int nattrs, Datum *fvals, bool *fnull,
+					  const int *slots, const SiftAggInCol *cols, MemoryContext per_tuple_mcx,
+					  uint64 *fetches)
 {
-	const MemoryContext old = MemoryContextSwitchTo(st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
+	int			r = -1;
 
-	for (int i = 0; i < st->nattrs; i++)
-		st->fvals[i] = sift_agg_vec_datum(&st->b.col[st->slots[i]], (uint16) r, st->cols[i].typid, st->cols[i].scale, &st->fnull[i]);
-	MemoryContextSwitchTo(old);
+	while (*pos < b->n)
+	{
+		const int	cand = (*pos)++;
+
+		if (b->mask == NULL || ((b->mask[cand / 64] >> (cand % 64)) & 1))
+		{
+			r = cand;
+			break;
+		}
+	}
+	if (r < 0)
+		return NULL;
+	ExecClearTuple(slot);
+	memset(slot->tts_isnull, true, slot->tts_tupleDescriptor->natts * sizeof(bool));
+	if (slots != NULL)
+	{
+		const MemoryContext old = MemoryContextSwitchTo(per_tuple_mcx);
+
+		for (int i = 0; i < nattrs; i++)
+			fvals[i] = sift_agg_vec_datum(&b->col[slots[i]], (uint16) r, cols[i].typid, cols[i].scale, &fnull[i]);
+		MemoryContextSwitchTo(old);
+	}
+	else
+	{
+		const bool	fetched = b->tag != NULL && src->fetch(src, b->tag[r], attnos, nattrs, fvals, fnull);
+
+		SIFT_INVARIANT(fetched, "a row of the filtered scan has no columns to fetch");
+		(*fetches)++;
+	}
+	for (int i = 0; i < nattrs; i++)
+	{
+		slot->tts_values[attnos[i] - 1] = fvals[i];
+		slot->tts_isnull[attnos[i] - 1] = fnull[i];
+	}
+	return ExecStoreVirtualTuple(slot);
 }
 
 static TupleTableSlot *
@@ -249,12 +291,13 @@ sip_next(ScanState *ss)
 {
 	SipState   *st = (SipState *) ss;
 	TupleTableSlot *slot = ss->ss_ScanTupleSlot;
-	bool		fetched;
 
 	if (!st->ran)
 		sip_run(st, ss->ps.state);
 	while (st->src != NULL)
 	{
+		TupleTableSlot *res;
+
 		if (!st->in_batch)
 		{
 			if (!st->src->next(st->src, &st->b))
@@ -265,29 +308,11 @@ sip_next(ScanState *ss)
 			st->in_batch = true;
 			st->pos = 0;
 		}
-		while (st->pos < st->b.n)
-		{
-			const int	r = st->pos++;
-
-			if (st->b.mask != NULL && !((st->b.mask[r / 64] >> (r % 64)) & 1))
-				continue;
-			ExecClearTuple(slot);
-			memset(slot->tts_isnull, true, slot->tts_tupleDescriptor->natts * sizeof(bool));
-			if (st->slots != NULL)
-				covered_values(st, r);
-			else
-			{
-				fetched = st->b.tag != NULL && st->src->fetch(st->src, st->b.tag[r], st->attnos, st->nattrs, st->fvals, st->fnull);
-				SIFT_INVARIANT(fetched, "a row of the filtered scan has no columns to fetch");
-				st->fetches++;
-			}
-			for (int i = 0; i < st->nattrs; i++)
-			{
-				slot->tts_values[st->attnos[i] - 1] = st->fvals[i];
-				slot->tts_isnull[st->attnos[i] - 1] = st->fnull[i];
-			}
-			return ExecStoreVirtualTuple(slot);
-		}
+		res = sift_agg_sip_emit_row(slot, st->src, &st->b, &st->pos, st->attnos, st->nattrs,
+									st->fvals, st->fnull, st->slots, st->cols,
+									st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory, &st->fetches);
+		if (res != NULL)
+			return res;
 		st->in_batch = false;
 	}
 	sip_flush_par_stats(st);

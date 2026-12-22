@@ -948,8 +948,7 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 				SiftCdCoverage *ccov = NULL;
 				uint32		cncov = 0;
 				int			take = old_is_v2 ? sift_cddir_cov_chunk_take(rel, blks + at, parts + at, n - at, total, &ccov, &cncov) : Min(n - at, SIFT_CDDIR_MAX_ENTRIES);
-				FullTransactionId lo,
-							hi;
+				FullTransactionId lo, hi;
 				BlockNumber ovf_blk;
 
 				parts_xid_range(parts + at, take, &lo, &hi);

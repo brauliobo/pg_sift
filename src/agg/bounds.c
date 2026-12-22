@@ -65,6 +65,12 @@ bind_param(Node *n, void *context)
 	return (Node *) makeConst(p->paramtype, p->paramtypmod, p->paramcollid, typlen, isnull ? (Datum) 0 : datumCopy(value, byval, typlen), isnull, byval);
 }
 
+Node *
+sift_agg_bind_param_node(Node *n, ParamListInfo params)
+{
+	return bind_param(n, params);
+}
+
 void
 sift_agg_bind_params(SiftAggSpec *spec, ParamListInfo params)
 {
@@ -150,25 +156,20 @@ bound_add(BoundCtx *c, const Var *var, bool has_lo, int64 lo, bool has_hi, int64
 static bool
 coalesce_bound_var(const BoundCtx *c, const Node *e, int cmp, int64 v, const Var **out_var)
 {
-	const CoalesceExpr *ce;
-	const Node *a0,
-			   *a1;
+	const CoalesceExpr *ce = IsA(e, CoalesceExpr) ? (const CoalesceExpr *) e : NULL;
+	const Var  *a0;
 	int64		d;
 
-	if (!IsA(e, CoalesceExpr))
+	if (ce == NULL || list_length(ce->args) != 2 || !IsA(linitial(ce->args), Var))
 		return false;
-	ce = (const CoalesceExpr *) e;
-	if (list_length(ce->args) != 2)
-		return false;
-	a0 = linitial(ce->args);
-	a1 = lsecond(ce->args);
-	if (!IsA(a0, Var) || !bound_type(((const Var *) a0)->vartype) || !bound_operand(c, a1, ((const Var *) a0)->vartype, &d))
+	a0 = (const Var *) linitial(ce->args);
+	if (!bound_type(a0->vartype) || !bound_operand(c, lsecond(ce->args), a0->vartype, &d))
 		return false;
 	/* When the fallback constant d fails the comparison against v, a NULL column cannot match. */
 	if ((cmp == SCMP_EQ && d != v) || (cmp == SCMP_GT && d <= v) || (cmp == SCMP_GE && d < v) ||
 		(cmp == SCMP_LT && d >= v) || (cmp == SCMP_LE && d > v))
 	{
-		*out_var = (const Var *) a0;
+		*out_var = a0;
 		return true;
 	}
 	return false;

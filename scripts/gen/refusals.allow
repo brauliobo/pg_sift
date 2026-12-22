@@ -3,7 +3,8 @@
 # gives the arm up names the refusal. A reason recorded in a try would be the first of the arm and would hide the one that follows it (the arm keeps
 # the first reason it gets), so a try never names one.
 
-bounds.c: bound_operand ranges_of range_add range_set_of ranges_of_any sift_agg_param_value agg_range_empty # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
+bounds.c: bound_operand coalesce_bound_var ranges_of range_add range_set_of ranges_of_any sift_agg_param_value agg_range_empty # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
+col_scan.c: has_exec_param_walker is_index_opfamily_clause col_scan_add_bq_cols col_scan_covered # shape predicates and walkers for columnar scan planning: false is not this shape and the caller falls back to PostgreSQL's scan
 cost/card.c: card_rel_apply compare_pred in_pred mstats_pg_fresh op_pred real_pred sift_agg_card_rel card_expr_pred or_clause_kept # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 cost/key_share.c: sift_agg_card_leaf_value sift_agg_card_ndistinct_stats # helpers moved from cost/card.c: false is not this shape or unavailable stats, and the path entry points name the refusal
 cost/card_est.c: mcv_find vals_ordered zone_decides # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal

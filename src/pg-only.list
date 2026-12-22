@@ -21,6 +21,8 @@ agg/bytes.h
 agg/call_raises.c
 agg/call_raises.h
 agg/call_raises_cache.c
+agg/col_scan.c
+agg/col_scan.h
 agg/core_test.c
 agg/cost/
 agg/cost/derived_preagg.h

@@ -68,6 +68,7 @@ extern Node *sift_create_scan_state(CustomScan *cscan);
 /* An INCLUDE value of an integer-like type as the int64 a segment holds, and back to a Datum (bm25/attr.c) */
 extern int64 sift_attr_datum(Oid type, Datum d);
 extern Datum sift_attr_to_datum(Oid type, int64 value);
+extern int sift_attr_array_set(Datum d, int max_n, int64 **out_set, bool *any_null);
 
 /* true if expr (a Var or an expression, RelabelTypes ignored) is the key of the sift index */
 extern bool sift_index_matches_key(IndexOptInfo *index, Node *expr);

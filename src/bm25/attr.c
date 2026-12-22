@@ -13,11 +13,14 @@
 #include "catalog/pg_type_d.h"
 #include "executor/tuptable.h"
 #include "storage/bufmgr.h"
+#include "utils/array.h"
+#include "utils/lsyscache.h"
 #include "utils/rel.h"
 
 #include "bm25/build/int.h"
 #include "bm25/planner/planner.h"
 #include "bm25/segment/segment.h"
+#include "core/cmp.h"
 #include "core/f1/store/store.h"
 
 typedef struct HeapAttrs
@@ -69,6 +72,59 @@ sift_attr_to_datum(Oid t, int64 v)
 		default:
 			return Int64GetDatum(v);
 	}
+}
+
+/*
+ * Unpack an integer-like ArrayType datum into a sorted, deduplicated int64 set.
+ * Returns -1 when the array exceeds max_n elements, 0 when empty or all-NULL,
+ * or the unique non-NULL count with *out_set palloc'd.
+ */
+int
+sift_attr_array_set(Datum d, int max_n, int64 **out_set, bool *any_null)
+{
+	ArrayType  *arr = DatumGetArrayTypeP(d);
+	Oid			elemtype = ARR_ELEMTYPE(arr);
+	int16		len;
+	bool		byval;
+	char		align;
+	Datum	   *elems;
+	bool	   *nulls;
+	int			n,
+				m = 0,
+				u = 0;
+	int64	   *set;
+
+	*out_set = NULL;
+	*any_null = false;
+	get_typlenbyvalalign(elemtype, &len, &byval, &align);
+	deconstruct_array(arr, elemtype, len, byval, align, &elems, &nulls, &n);
+	if (n == 0 || n > max_n)
+	{
+		pfree(elems);
+		pfree(nulls);
+		return n == 0 ? 0 : -1;
+	}
+	set = palloc((Size) n * sizeof(int64));
+	for (int i = 0; i < n; i++)
+	{
+		if (nulls[i])
+			*any_null = true;
+		else
+			set[m++] = sift_attr_datum(elemtype, elems[i]);
+	}
+	pfree(elems);
+	pfree(nulls);
+	if (m == 0)
+	{
+		pfree(set);
+		return 0;
+	}
+	qsort(set, m, sizeof(int64), sift_cmp_i64);
+	for (int i = 0; i < m; i++)
+		if (u == 0 || set[u - 1] != set[i])
+			set[u++] = set[i];
+	*out_set = set;
+	return u;
 }
 
 uint16

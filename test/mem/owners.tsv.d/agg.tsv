@@ -23,6 +23,11 @@ agg/call_raises.c	allocate loop	constant_pattern_match
 agg/call_raises.c	loop	agg_call_is_raising_name agg_volatile_call_quiet name_raises series_ts_safe user_compared
 agg/call_raises.c	loop*3	cal_unit_raises family_of_user
 agg/call_raises_cache.c	loop	classify_builtin_name lookup_builtin_proc
+agg/col_scan.c	allocate*2	col_scan_try_source
+agg/col_scan.c	allocate*3 loop	col_scan_run
+agg/col_scan.c	callback	col_scan_begin col_scan_end col_scan_exec col_scan_explain col_scan_rescan
+agg/col_scan.c	loop	col_scan_add_bq_cols col_scan_covered col_scan_held_col index_key_pos sift_agg_col_scan_rel_paths
+agg/col_scan.c	loop*2	col_scan_add_attr col_scan_next col_scan_take_rows
 agg/cost/card.c	allocate	sift_agg_card_query
 agg/cost/card.c	allocate loop*3	sift_agg_card_undecided
 agg/cost/card.c	allocate*2 loop	or_clause_kept
@@ -765,7 +770,9 @@ agg/par/tseries_run.c	loop*2	keys_of
 agg/par/twostage.c	loop	merge_all_parts
 agg/par/units.c	allocate	sift_agg_par_begin_unit
 agg/par/units.c	allocate*2	sift_agg_par_reader
-agg/par/units.c	allocate*2 loop	sift_agg_par_stream_units
+agg/par/units.c	allocate*2 loop	ref_zone_bound
+agg/par/units.c	allocate*2 loop*2	sort_units_by_zone
+agg/par/units.c	allocate*3 loop	sift_agg_par_stream_units
 agg/par/units.c	callback	delete_units
 agg/par/units.c	loop	contains_dead locate sift_agg_par_stream_rebalance write_page
 agg/par/unnest.c	allocate loop	sift_par_unnest_new
@@ -1086,10 +1093,10 @@ agg/sip_cases.h	allocate*2	batch_init
 agg/sip_cases.h	allocate*2 loop*10	sip_case
 agg/sip_cases.h	loop	count_bits has_key_in
 agg/sip_exec.c	allocate*2 loop	sip_run
-agg/sip_exec.c	allocate*3 callback	sip_begin
-agg/sip_exec.c	callback	sip_end sip_exec sip_explain sip_par_estimate sip_par_initialize sip_par_reinitialize sip_par_shutdown sip_par_worker sip_rescan
-agg/sip_exec.c	loop	covered_values sip_build
-agg/sip_exec.c	loop*3	sip_next
+agg/sip_exec.c	allocate*3	sift_agg_sip_begin_attrs
+agg/sip_exec.c	callback	sip_begin sip_end sip_exec sip_explain sip_par_estimate sip_par_initialize sip_par_reinitialize sip_par_shutdown sip_par_worker sip_rescan
+agg/sip_exec.c	loop	sip_build sip_next
+agg/sip_exec.c	loop*3	sift_agg_sip_emit_row
 agg/sip_scan.c	allocate	sift_agg_sip_wrap
 agg/sip_scan.c	allocate*2	rel_covered
 agg/sip_scan.c	callback	wrap_fetch wrap_skip

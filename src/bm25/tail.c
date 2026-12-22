@@ -30,12 +30,8 @@
 #define TAIL_STAT(f)	((void) 0)
 #endif
 
-/*
- * The cache key of a wide leaf (0 when it exceeds SIFT_PREFIX_KEY_MAX): [field byte] [SEP] text for a prefix,
- * or 0xFF kind fuzzy field text for any other wide matcher.
- */
-int
-tail_wide_key(const SiftQNode *n, char *key)
+static int
+wide_key_prefix(const SiftQNode *n, char *key)
 {
 	int			len = 0;
 
@@ -52,6 +48,18 @@ tail_wide_key(const SiftQNode *n, char *key)
 		key[len++] = n->fuzzy;
 		key[len++] = n->field;
 	}
+	return len;
+}
+
+/*
+ * The cache key of a wide leaf (0 when it exceeds SIFT_PREFIX_KEY_MAX): [field byte] [SEP] text for a prefix,
+ * or 0xFF kind fuzzy field text for any other wide matcher.
+ */
+int
+tail_wide_key(const SiftQNode *n, char *key)
+{
+	int			len = wide_key_prefix(n, key);
+
 	if (len + n->textlen > SIFT_PREFIX_KEY_MAX)
 		return 0;
 	memcpy(key + len, n->text, n->textlen);
@@ -67,26 +75,23 @@ tail_wide_names(SiftPlan *p, EvalLeaf *l)
 {
 	const SiftQNode *n = l->node;
 	char	   *key = MemoryContextAlloc(p->mcxt, n->textlen + 4);
-	int			len = 0;
+	int			len = wide_key_prefix(n, key);
 
-	if (n->kind == SQ_PREFIX)
-	{
-		if (n->field)
-			key[len++] = SIFT_FIELD_BYTE(n->field);
-		key[len++] = SIFT_PREFIX_SEP;
-	}
-	else
-	{
-		key[len++] = 0xFF;
-		key[len++] = n->kind;
-		key[len++] = n->fuzzy;
-		key[len++] = n->field;
-	}
 	memcpy(key + len, n->text, n->textlen);
 	l->wide_keylen = len + n->textlen;
 	l->wide = n->kind == SQ_PREFIX ? key : memcpy(MemoryContextAlloc(p->mcxt, 2), "\xFF", 2);
 	l->widelen = n->kind == SQ_PREFIX ? l->wide_keylen : 1;
 	l->wide_key = l->wide_keylen <= SIFT_PREFIX_KEY_MAX ? key : NULL;
+}
+
+static bool
+clamp_sb_span(uint32 *lo, uint32 *hi, int count, uint32 first_sb, uint32 last_sb)
+{
+	if (count == 0)
+		return false;
+	*lo = Max(*lo, first_sb);
+	*hi = Min(*hi, last_sb);
+	return *lo <= *hi;
 }
 
 /*
@@ -101,27 +106,21 @@ tail_conj_sb_span(SiftPlan *p, const EvalLeaf *l, int s, uint32 *lo_out, uint32 
 	uint32		lo = h->sb_lo,
 				hi = h->sb_hi;
 
-	if (p->filter)
+	if (p->filter && !clamp_sb_span(&lo, &hi, p->filter->nsb,
+									p->filter->nsb > 0 ? p->filter->sb[0].sb : 0,
+									p->filter->nsb > 0 ? p->filter->sb[p->filter->nsb - 1].sb : 0))
 	{
-		if (p->filter->nsb == 0)
-		{
-			*lo_out = 1;
-			*hi_out = 0;
-			return;
-		}
-		lo = Max(lo, p->filter->sb[0].sb);
-		hi = Min(hi, p->filter->sb[p->filter->nsb - 1].sb);
+		*lo_out = 1;
+		*hi_out = 0;
+		return;
 	}
-	if (p->bridge && lo <= hi)
+	if (p->bridge && !clamp_sb_span(&lo, &hi, p->bridge->nsbs,
+									p->bridge->nsbs > 0 ? p->bridge->sbs[0].sb : 0,
+									p->bridge->nsbs > 0 ? p->bridge->sbs[p->bridge->nsbs - 1].sb : 0))
 	{
-		if (p->bridge->nsbs == 0)
-		{
-			*lo_out = 1;
-			*hi_out = 0;
-			return;
-		}
-		lo = Max(lo, p->bridge->sbs[0].sb);
-		hi = Min(hi, p->bridge->sbs[p->bridge->nsbs - 1].sb);
+		*lo_out = 1;
+		*hi_out = 0;
+		return;
 	}
 	if (lo <= hi && p->root != NULL && p->root->kind == EN_AND)
 	{

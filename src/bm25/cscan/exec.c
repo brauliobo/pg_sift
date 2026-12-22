@@ -163,69 +163,27 @@ eval_attrs(SiftScanState *ss, SiftAttrTest **out, int *nout)
 
 			if (t.op == SIFT_AT_IN || t.op == SIFT_AT_NOT_IN)
 			{
-				ArrayType  *arr;
-				Oid			elemtype;
-				int16		len;
-				bool		byval;
-				char		align;
-				Datum	   *elems;
-				bool	   *nulls;
-				int			n,
-							k = 0;
+				int			k;
 				int64	   *set;
-				bool		any_null = false;
+				bool		any_null;
 
 				if (isnull)
 				{
 					ss->empty = true;
 					return;
 				}
-				arr = DatumGetArrayTypeP(d);
-				elemtype = ARR_ELEMTYPE(arr);
-				get_typlenbyvalalign(elemtype, &len, &byval, &align);
-				deconstruct_array(arr, elemtype, len, byval, align, &elems, &nulls, &n);
-				if (n == 0)
-				{
-					pfree(elems);
-					pfree(nulls);
-					if (t.op == SIFT_AT_IN)
-					{
-						ss->empty = true;
-						return;
-					}
+				k = sift_attr_array_set(d, (int) sift_limit(semi_set, SIFT_SEMI_MAX_SET), &set, &any_null);
+				if (k < 0)
 					continue;
-				}
-				if (n > (int) sift_limit(semi_set, SIFT_SEMI_MAX_SET))
-				{
-					pfree(elems);
-					pfree(nulls);
-					continue;
-				}
-				set = palloc((Size) n * sizeof(int64));
-				for (int j = 0; j < n; j++)
-				{
-					if (nulls[j])
-						any_null = true;
-					else
-						set[k++] = sift_attr_datum(elemtype, elems[j]);
-				}
-				pfree(elems);
-				pfree(nulls);
 				if ((t.op == SIFT_AT_NOT_IN && any_null) || (t.op == SIFT_AT_IN && k == 0))
 				{
-					pfree(set);
+					if (set != NULL)
+						pfree(set);
 					ss->empty = true;
 					return;
 				}
-				qsort(set, k, sizeof(int64), sift_cmp_i64);
-				{
-					int			u = 0;
-
-					for (int j = 0; j < k; j++)
-						if (u == 0 || set[u - 1] != set[j])
-							set[u++] = set[j];
-					k = u;
-				}
+				if (k == 0)
+					continue;
 				t.set = set;
 				t.nset = k;
 			}

@@ -107,9 +107,11 @@ ref_zone_bound(Writer *w, const SiftParPartHdr *ref, Size ref_bytes, uint32 *kno
 		return;
 	if (ref->ngranules > w->zcap)
 	{
-		w->zcap = Max(ref->ngranules, w->zcap * 2);
-		w->zbuf = w->zbuf ? repalloc(w->zbuf, (Size) w->zcap * sizeof(SiftUnitZone))
-						  : palloc((Size) w->zcap * sizeof(SiftUnitZone));
+		uint32		new_cap = Max(ref->ngranules, w->zcap * 2);
+
+		w->zbuf = w->zbuf ? repalloc(w->zbuf, (Size) new_cap * sizeof(SiftUnitZone))
+						  : palloc((Size) new_cap * sizeof(SiftUnitZone));
+		w->zcap = new_cap;
 	}
 	if (!w->ops->zones(w->scan, &one, w->attno, w->zbuf))
 		return;
@@ -353,8 +355,6 @@ sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
 		pn->staged_start[k + 1] = sift_spool_len(w.dead) / sizeof(uint64);
 		ops->end(scan);
 	}
-	if (w.zbuf != NULL)
-		pfree(w.zbuf);
 	u->refs = sift_spool_export(w.refs);
 	u->dead = sift_spool_export(w.dead);
 	u->cdview = sift_spool_export(w.cdview);
@@ -372,6 +372,8 @@ sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
 			pn->plan.ref_bytes = actual_bytes;
 		}
 	}
+	if (w.zbuf != NULL)
+		pfree(w.zbuf);
 	return u->all.ngranules;
 }
 

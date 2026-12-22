@@ -300,6 +300,27 @@ sift_derived_list_stamps_current(SiftJournalVerdict *verdict, const SiftDerivedL
 	return entry->current;
 }
 
+static char *
+preagg_read_list_hdr(Relation index, const SiftPartDesc *desc, SiftDerivedListHdr *hdr, SiftPart **part_out)
+{
+	SiftPart   *part = sift_part_open_desc(index, desc, sift_derived_part_id(index));
+	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DERIVED_LIST);
+	char	   *where = NULL;
+
+	if (sec == NULL)
+		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
+	sift_part_read_section_prefix(index, part, sec, sizeof(*hdr), hdr);
+	if (hdr->where_str_len > 0)
+	{
+		where = palloc(hdr->where_str_len + 1);
+		sift_part_read_section_bytes(index, part, sec, hdr->where_str_off, hdr->where_str_len, where);
+		where[hdr->where_str_len] = '\0';
+	}
+	if (part_out != NULL)
+		*part_out = part;
+	return where;
+}
+
 bool
 sift_preagg_certified_lookup_current(Relation index, const SiftColMetaPageData *meta, const SiftDerivedLedger *ledger)
 {
@@ -310,8 +331,6 @@ sift_preagg_certified_lookup_current(Relation index, const SiftColMetaPageData *
 	char	   *where = NULL;
 	Snapshot snap;
 	MemoryContext cx, saved;
-	SiftPart *part;
-	const SiftSecDirEntry *sec;
 	bool current;
 
 	if (opt == NULL || opt->list_lookup == 0)
@@ -338,17 +357,7 @@ sift_preagg_certified_lookup_current(Relation index, const SiftColMetaPageData *
 		return false;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg certified lookup");
 	saved = MemoryContextSwitchTo(cx);
-	part = sift_part_open_desc(index, &first.part, sift_derived_part_id(index));
-	sec = sift_part_section(part, SEC_DERIVED_LIST);
-	if (sec == NULL)
-		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
-	sift_part_read_section_prefix(index, part, sec, sizeof(hdr), &hdr);
-	if (hdr.where_str_len > 0)
-	{
-		where = palloc(hdr.where_str_len + 1);
-		sift_part_read_section_bytes(index, part, sec, hdr.where_str_off, hdr.where_str_len, where);
-		where[hdr.where_str_len] = '\0';
-	}
+	where = preagg_read_list_hdr(index, &first.part, &hdr, NULL);
 	/*
 	 * Ledger-wide certification must validate both entity and lookup journals
 	 * even if the sampled first payload happens to be bypass-only.
@@ -383,9 +392,8 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 	const SiftConnStamp *entity_stamp = NULL;
 	const SiftConnStamp *lookup_stamp = NULL;
 	MemoryContext cx, saved;
-	SiftPart *part;
-	const SiftSecDirEntry *sec;
-	bool current;
+	SiftPart   *part;
+	bool		current;
 
 	if (opt == NULL || opt->list_lookup == 0)
 		return true;
@@ -403,17 +411,7 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 		return true;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg lookup stamp");
 	saved = MemoryContextSwitchTo(cx);
-	part = sift_part_open_desc(index, &old->part, sift_derived_part_id(index));
-	sec = sift_part_section(part, SEC_DERIVED_LIST);
-	if (sec == NULL)
-		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
-	sift_part_read_section_prefix(index, part, sec, sizeof(hdr), &hdr);
-	if (hdr.where_str_len > 0)
-	{
-		where = palloc(hdr.where_str_len + 1);
-		sift_part_read_section_bytes(index, part, sec, hdr.where_str_off, hdr.where_str_len, where);
-		where[hdr.where_str_len] = '\0';
-	}
+	where = preagg_read_list_hdr(index, &old->part, &hdr, &part);
 	if (verdict != NULL && verdict->lookup_certified)
 	{
 		SiftDerivedListHdr cert_hdr = hdr;

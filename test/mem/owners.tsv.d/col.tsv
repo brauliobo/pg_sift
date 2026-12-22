@@ -1349,13 +1349,13 @@ col/f2/agg/range_qual.c	allocate*3 loop	sift_f2_agg_time_bound_zones
 col/f2/agg/range_qual.c	callback loop*2	sift_f2_agg_range_prune
 col/f2/agg/range_qual.c	loop	range_column time_bound_leaf
 col/f2/agg/range_qual.c	loop*2	sample_admits
-col/f2/agg/read.c	allocate	f2agg_begin f2agg_granule_tids_rows granule_tids
+col/f2/agg/read.c	allocate	f2agg_begin f2agg_granule_tids_rows f2agg_part_open granule_tids
 col/f2/agg/read.c	allocate loop	f2agg_zones
 col/f2/agg/read.c	allocate*2	f2agg_granule_begin
-col/f2/agg/read.c	allocate*2 loop	f2agg_part_open
 col/f2/agg/read.c	allocate*3 loop*2	granule_views
 col/f2/agg/read.c	allocate*4 loop*4	f2agg_slab
 col/f2/agg/read.c	allocate*7 loop	view_of
+col/f2/agg/read.c	callback	part_pin_release
 col/f2/agg/read.c	loop	f2agg_fetch
 col/f2/agg/read.c	loop*3	live_rows
 col/f2/agg/scan.c	allocate loop	pin_begin
@@ -1499,10 +1499,11 @@ col/f2/agg/source.c	loop*4	par_batch_fill
 col/f2/agg/topn.c	agg.topn.f2.expand.classified.granules agg.topn.f2.expand.payload.loads callback loop*2	top_expand
 col/f2/agg/topn.c	allocate loop	sift_f2_agg_topn_open
 col/f2/agg/topn.c	allocate loop*2	device_parts offer_device
+col/f2/agg/topn.c	allocate loop*5	expand_partition
 col/f2/agg/topn.c	allocate*2	top_scan
 col/f2/agg/topn.c	callback	top_close top_device top_fetch top_frontier_next
 col/f2/agg/topn.c	callback loop*3	top_seed
-col/f2/agg/topn.c	loop*2	expand_partition part_of
+col/f2/agg/topn.c	loop*2	part_of
 col/f2/agg/topn.c	loop*3	live_rows_collect offer vet_granule
 col/f2/agg/topn.c	loop*4	drop_worse_than_theta
 col/f2/agg/two_preagg.c	allocate*2 loop*2	two_preagg_try_cube
@@ -1875,12 +1876,14 @@ col/f2/col_delta/idx.c	loop	dict_code latest_by_new patch_leaf put_group_cell si
 col/f2/col_delta/idx.c	loop*2	sift_cdi_encode_group sift_cdi_walk_group
 col/f2/col_delta/idx_exc.c	allocate*2 loop*5	sift_cdi_exceptions
 col/f2/col_delta/idx_exc.c	allocate*3 loop*3	pruned_leaf_excs
+col/f2/col_delta/remap_cache.c	allocate	cd_remap_init
+col/f2/col_delta/remap_cache.c	allocate*4 loop	writer_note
+col/f2/col_delta/remap_cache.c	loop	cd_remap_store remap_tid_bounds writers_hold
 col/f2/col_delta/srv.c	allocate loop	cache_entry staged_move_of
 col/f2/col_delta/srv.c	allocate loop*2	cache_grow
 col/f2/col_delta/srv.c	allocate*2 loop	point_row scan_state
 col/f2/col_delta/srv.c	allocate*3	cache_of
-col/f2/col_delta/srv.c	allocate*4 loop	writer_note
-col/f2/col_delta/srv.c	loop	key_absent_of remaps_drop sift_cdi_cache_staged_changed sift_cdi_point_pred unique_key_changed writers_hold
+col/f2/col_delta/srv.c	loop	key_absent_of sift_cdi_cache_staged_changed sift_cdi_point_pred unique_key_changed
 col/f2/col_delta/srv.c	loop*2	locate_remapped
 col/f2/col_delta/validate.c	allocate	sift_cdi_validation_begin
 col/f2/col_delta/validate.c	allocate*2 read	remap_pages_at
@@ -2436,10 +2439,11 @@ col/f2/derived/check.c	loop	collect_base_parts
 col/f2/derived/check.c	loop*5	check_storage
 col/f2/derived/derived.h	loop*3	sift_derived_part_needs_repack
 col/f2/derived/dirty_apply.c	loop	sift_derived_carry_unsettled_part
-col/f2/derived/dirty_plan.c	allocate*2 loop	plan_one_part sift_derived_plan_from_sorted
+col/f2/derived/dirty_plan.c	allocate	dv_payload_cache_get
+col/f2/derived/dirty_plan.c	allocate*2 loop	plan_one_part
 col/f2/derived/dirty_plan.c	allocate*2 loop*6	sift_derived_dirty_plan_build
-col/f2/derived/dirty_plan.c	allocate*3 loop*3	diff_preagg_dv_bits
-col/f2/derived/dirty_plan.c	loop	ledger_part_bytes mark_range part_has_batch_cd sift_derived_range_count_dirty sift_derived_range_has_dirty sift_derived_records_unsettled_carry_ok
+col/f2/derived/dirty_plan.c	allocate*3 loop*4	diff_preagg_dv_bits
+col/f2/derived/dirty_plan.c	loop	dicts_need_dpart ledger_part_bytes mark_range part_has_batch_cd sift_derived_range_count_dirty sift_derived_range_has_dirty sift_derived_records_unsettled_carry_ok
 col/f2/derived/dirty_plan.c	loop*2	check_part_lineage
 col/f2/derived/dirty_plan_split.c	allocate loop*4	split_lineage_part
 col/f2/derived/dirty_plan_split.c	loop*3	sift_derived_split_bisect
@@ -2477,6 +2481,7 @@ col/f2/derived/refresh.c	loop	checked_epochs derived_step sift_derived_maintain
 col/f2/derived/refresh.c	loop*2	l1_parts_current
 col/f2/derived/schedule.c	allocate	run_schedule sift_derived_schedule
 col/f2/derived/schedule.c	allocate loop	sift_preagg_span_worker
+col/f2/derived/schedule.c	allocate*2 loop	sift_derived_plan_from_sorted
 col/f2/derived/schedule.c	loop	assign_split execute_claims least_loaded
 col/f2/derived/schedule.c	loop*2	visit_parts
 col/f2/derived/schedule.c	loop*3	flush_claims
@@ -2851,6 +2856,7 @@ col/f2/point_dir.c	loop	bucket_unique cheapest_key column_buckets combo_hash fir
 col/f2/point_dir.c	loop*2	key_nnz sample_distinct
 col/f2/point_dir.c	loop*3	sift_point_dir_build
 col/f2/point_dir.h	loop	sift_point_hash_bytes
+col/f2/preagg/am.c	allocate	preagg_read_list_hdr
 col/f2/preagg/am.c	allocate loop*2	sift_preagg_dv_slice
 col/f2/preagg/am.c	callback	preagg_col_delta_bloom preagg_reloptions preagg_reuse
 col/f2/preagg/am.c	callback loop	preagg_hash
@@ -3890,14 +3896,14 @@ col/f2/vac_sparse.c	loop	read_sec_ranges sift_vac_sparse_granule_hits sift_vac_s
 col/f2/vac_sparse.c	loop*2	sift_vac_sparse_range
 col/f2/vacuum/maint.c	allocate	maint_read_claim
 col/f2/vacuum/maint.c	loop	backpressure_fold_due flush_slabs l0_bytes sift_f2_maint_note_flushes sift_f2_maint_note_parts sift_f2_maint_step sift_f2_rescan_rel single_dead_l0
+col/f2/vacuum/maint.c	loop*2	has_sub_l2_parts
 col/f2/vacuum/plan.c	allocate loop*2	sift_f2_vac_plan_partition
 col/f2/vacuum/plan.c	allocate*2 loop*3	select_settled_l0
 col/f2/vacuum/plan.c	loop	sift_f2_vac_planned_groups
 col/f2/vacuum/request.c	allocate*2	maint_request_opts
 col/f2/vacuum/request.c	loop	sift_f2_vac_clear_asked_rel
 col/f2/vacuum/run.c	allocate loop	sift_f2_vac_fold_high_cd
-col/f2/vacuum/run.c	loop	hand_off owed_lookup_compact settle_due sift_f2_vac_compact_partition
-col/f2/vacuum/run.c	loop*2	has_sub_l2_parts
+col/f2/vacuum/run.c	loop	clean_maint_record fsm_reusable_from_stats hand_off owed_lookup_compact settle_due sift_f2_vac_compact_partition
 col/f2/vacuum/seal.c	allocate loop	has_unsealed
 col/f2/vacuum/seal.c	allocate*2 loop*2	sift_f2_vac_settle_or_seal_parts
 col/f2/vacuum/seal.c	loop	noted_sealable sift_f2_vac_seal_parts

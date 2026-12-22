@@ -248,59 +248,25 @@ qual_test(IndexOptInfo *ii, Node *clause, List **tests, List **params)
 		if (IsA(rhs, Const))
 		{
 			Const	   *c = (Const *) rhs;
-			ArrayType  *arr;
-			int16		len;
-			bool		byval;
-			char		align;
-			Datum	   *elems;
-			bool	   *nulls;
-			int			n,
-						m = 0;
+			int			m;
 			int64	   *set;
-			bool		any_null = false;
+			bool		any_null;
 
 			if (c->constisnull || !int_type(get_element_type(c->consttype)) || (date_type(type) && get_element_type(c->consttype) != type) ||
 				(type == BOOLOID) != (get_element_type(c->consttype) == BOOLOID))
 				return false;
-			arr = DatumGetArrayTypeP(c->constvalue);
-			get_typlenbyvalalign(ARR_ELEMTYPE(arr), &len, &byval, &align);
-			deconstruct_array(arr, ARR_ELEMTYPE(arr), len, byval, align, &elems, &nulls, &n);
-			if (n == 0 || n > MAX_IN_LIST)
-			{
-				pfree(elems);
-				pfree(nulls);
+			m = sift_attr_array_set(c->constvalue, MAX_IN_LIST, &set, &any_null);
+			if (m < 0)
 				return false;
-			}
-			set = palloc((Size) n * sizeof(int64));
-			for (int i = 0; i < n; i++)
-			{
-				if (nulls[i])
-					any_null = true;
-				else
-					set[m++] = sift_attr_datum(ARR_ELEMTYPE(arr), elems[i]);
-			}
-			pfree(elems);
-			pfree(nulls);
 			if (op == SIFT_AT_NOT_IN && any_null)
 			{
-				pfree(set);
+				if (set != NULL)
+					pfree(set);
 				*tests = add_test(*tests, col, SIFT_AT_NOT_IN, 0, NULL, 0, -1);
 				return true;
 			}
 			if (m == 0)
-			{
-				pfree(set);
 				return false;
-			}
-			qsort(set, m, sizeof(int64), sift_cmp_i64);
-			{
-				int			u = 0;
-
-				for (int i = 0; i < m; i++)
-					if (u == 0 || set[u - 1] != set[i])
-						set[u++] = set[i];
-				m = u;
-			}
 			*tests = add_test(*tests, col, op, 0, set, m, -1);
 			pfree(set);
 			return true;

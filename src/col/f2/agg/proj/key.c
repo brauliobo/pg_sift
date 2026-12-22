@@ -21,6 +21,7 @@
 #include "utils/pg_locale.h"
 #include "utils/uuid.h"
 
+#include "core/float4.h"
 #include "core/store/table_qual.h"
 #include "col/f2/agg/proj/key.h"
 #include "col/am.h"
@@ -126,7 +127,7 @@ int_value(Oid type, Datum d)
 static double
 float_value(Oid type, Datum d)
 {
-	return type == FLOAT4OID ? (double) DatumGetFloat4(d) : DatumGetFloat8(d);
+	return type == FLOAT4OID ? sift_f4_datum_wide(d) : DatumGetFloat8(d);
 }
 
 static SiftCellKind

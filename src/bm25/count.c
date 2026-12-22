@@ -401,6 +401,34 @@ attr_read_group(const SiftAttrBlock *attr_blk, const int *gcols, int ngcols, int
 	return true;
 }
 
+static int64
+attr_group_count_bits(const SiftAttrBlock *attr_blk, const int *gcols, int ngcols, int pg,
+					  const uint64 *src, const uint64 *src2, uint64 *out_mask, bool clear_matched,
+					  SiftGroupCounts *gc)
+{
+	int64		added = 0;
+
+	for (int k = 0; k < SIFT_OFFMASK_WORDS; k++)
+		for (uint64 bits = src2 ? (src[k] & src2[k]) : src[k]; bits; bits &= bits - 1)
+		{
+			int			bit = pg_rightmost_one_pos64(bits);
+			int			slot = k * 64 + bit;
+			int64		keys[SIFT_ATTR_MAXCOLS];
+			uint8		nullmask = 0;
+
+			if (attr_read_group(attr_blk, gcols, ngcols, pg, slot, keys, &nullmask))
+			{
+				group_counts_add(gc, keys, nullmask);
+				added++;
+				if (clear_matched)
+					out_mask[k] &= ~(UINT64CONST(1) << bit);
+			}
+			else if (!clear_matched)
+				out_mask[k] |= UINT64CONST(1) << bit;
+		}
+	return added;
+}
+
 /* Grouped count over one segment's group of a superblock, reading INCLUDE attrs directly and checking VM */
 static int64
 count_group_grouped(CountCtx *cc, SiftSegment *seg, const sift_grp *g, const SiftFilterSB *fs,
@@ -483,24 +511,7 @@ count_group_grouped(CountCtx *cc, SiftSegment *seg, const sift_grp *g, const Sif
 				any_known |= known[k];
 			}
 			if (any_known && visible_offsets(cc, blk, known) > 0)
-			{
-				for (int k = 0; k < SIFT_OFFMASK_WORDS; k++)
-					for (uint64 bits = known[k]; bits; bits &= bits - 1)
-					{
-						int			bit = pg_rightmost_one_pos64(bits);
-						int			slot = k * 64 + bit;
-						int64		keys[SIFT_ATTR_MAXCOLS];
-						uint8		nullmask = 0;
-
-						if (attr_read_group(attr_blk, gcols, ngcols, pg, slot, keys, &nullmask))
-						{
-							group_counts_add(gc, keys, nullmask);
-							total++;
-						}
-						else
-							unknown[k] |= UINT64CONST(1) << bit;
-					}
-			}
+				total += attr_group_count_bits(attr_blk, gcols, ngcols, pg, known, NULL, unknown, false, gc);
 			for (int k = 0; k < SIFT_OFFMASK_WORDS; k++)
 				for (uint64 bits = mask[k] & unknown[k]; bits; bits &= bits - 1)
 				{
@@ -638,21 +649,7 @@ count_grouped_pages(SiftPlan *plan, SiftVis *vis, const int *gcols, int ngcols,
 				{
 					for (int i = 0; i < ngcols; i++)
 						sift_seg_block_attr(seg, &dc, b, 1U << pg, gcols[i], &attr_blk[gcols[i]]);
-					for (int k = 0; k < SIFT_OFFMASK_WORDS; k++)
-						for (uint64 bits = sure[k] & live[k]; bits; bits &= bits - 1)
-						{
-							int			bit = pg_rightmost_one_pos64(bits);
-							int			slot = k * 64 + bit;
-							int64		keys[SIFT_ATTR_MAXCOLS];
-							uint8		nullmask = 0;
-
-							if (attr_read_group(attr_blk, gcols, ngcols, pg, slot, keys, &nullmask))
-							{
-								group_counts_add(gc, keys, nullmask);
-								total++;
-								sure[k] &= ~(UINT64CONST(1) << bit);
-							}
-						}
+					total += attr_group_count_bits(attr_blk, gcols, ngcols, pg, sure, live, sure, true, gc);
 				}
 				sift_sr_release(&seg->sr);
 			}

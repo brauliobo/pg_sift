@@ -29,7 +29,7 @@ SELECT
 	CASE WHEN g % 23 = 0 THEN NULL ELSE 'val_' || (g % 97) END,
 	NULL::int,
 	g % 100
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 60000) g; -- multi-granule table so parallel ROLLUP/CUBE/GROUPING SETS launches workers
 CREATE INDEX rd_facts_col ON rd_facts USING sift_col (a, b, c, d, t, all_null, v);
 VACUUM (FREEZE, ANALYZE) rd_facts;
 CREATE TABLE rd_empty (

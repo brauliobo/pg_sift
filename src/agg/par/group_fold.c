@@ -909,27 +909,21 @@ sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryC
 {
 	ParEnv	   *e = MemoryContextAllocZero(cx, sizeof(ParEnv));
 
-	e->spec = spec;
-	e->part_spec = *spec;
+	*e = (ParEnv) {
+		.spec = spec, .part_spec = *spec, .scan_spec = *spec,
+		.cx = cx, .scan_cx = sift_mem_allocset_exact_create(cx, "sift agg parallel scan"),
+		.desc = desc, .tuple_cx = tuple_cx, .hdr = hdr,
+		.sources = sources, .star = star, .nsources = hdr->n_children, .snap = snap,
+		.reader = sift_agg_par_reader(hdr),
+		.scan = hdr->n_children > 0 ? MemoryContextAllocZero(cx, hdr->n_children * sizeof(SiftAggScan *)) : NULL,
+		.lean = sift_agg_par_dist_lean(spec),
+		.op = MemoryContextAlloc(cx, Max(spec->naggs, 1) * sizeof(AggAccOp))
+	};
 	e->part_spec.groups_est = spec->groups_est / Max(hdr->radix_nparts, 1U);
-	e->scan_spec = *spec;
 	e->scan_spec.groups_est = Min(spec->groups_est, sift_agg_par_share(hdr) / SCAN_GROUP_BYTES(spec));
-	e->cx = cx;
-	e->scan_cx = sift_mem_allocset_exact_create(cx, "sift agg parallel scan");
-	e->desc = desc;
-	e->tuple_cx = tuple_cx;
-	e->hdr = hdr;
 	sift_mem_init_slice(&e->owner, "agg_participant", cx, false, SIFT_BUDGET_HASH_MEM, hdr->mem_budget.slot_bytes);
 	sift_mem_init_slice(&e->scan_mt, "agg_scan", e->scan_cx, false, SIFT_BUDGET_HASH_MEM, hdr->mem_budget.slot_bytes);
 	e->scan_mt.parent = &e->owner;
-	e->sources = sources;
-	e->star = star;
-	e->nsources = hdr->n_children;
-	e->snap = snap;
-	e->reader = sift_agg_par_reader(hdr);
-	e->scan = e->nsources > 0 ? MemoryContextAllocZero(cx, e->nsources * sizeof(SiftAggScan *)) : NULL;
-	e->lean = sift_agg_par_dist_lean(spec);
-	e->op = MemoryContextAlloc(cx, Max(spec->naggs, 1) * sizeof(AggAccOp));
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		e->op[j] = group_acc_op(&spec->agg[j]);
@@ -997,8 +991,8 @@ sift_agg_par_engine_end(SiftAggParEngine *eng)
 			if (sift_test_phase_gate)
 				elog(LOG, "ADMIT %d %d source_end child=%u", sift_test_phase_gate, MyProcPid, k);
 #endif
+			e->scan[k] = NULL;
 		}
-		e->scan[k] = NULL;
 	}
 	sift_agg_par_reader_close(e->reader);
 	e->reader = NULL;

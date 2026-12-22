@@ -971,7 +971,7 @@ rank_seek_unit_pages(SiftRanker *r, RankSeg *rs, uint32 gid, uint32 blk_mask, fl
 					 const sift_grp **gp, uint64 pages[4])
 {
 	uint64		cand[4];
-	const uint64 *cmask = NULL;
+	const uint64 *cmask = fs ? fs->pages : (bsb ? bsb->page_mask : NULL);
 	bool		have;
 
 	if (fs && bsb)
@@ -986,10 +986,6 @@ rank_seek_unit_pages(SiftRanker *r, RankSeg *rs, uint32 gid, uint32 blk_mask, fl
 		}
 		cmask = cand;
 	}
-	else if (fs)
-		cmask = fs->pages;
-	else if (bsb)
-		cmask = bsb->page_mask;
 	if (rs->nug > 0)
 	{
 		*gp = NULL;

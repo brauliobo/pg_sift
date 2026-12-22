@@ -247,20 +247,12 @@ col_scan_fetch_cost(const RelOptInfo *rel, double rows)
 static Plan *
 col_scan_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
-	CustomScan *cs = makeNode(CustomScan);
-	const List *ints = linitial(best->custom_private);
+	CustomScan *cs = sift_agg_sip_plan_init(rel, best, tlist, clauses, &sift_agg_col_scan_plan_methods,
+											COL_SCAN_PRIV_VEXPR, COL_SCAN_PRIV_BQ);
+	const List *ints = best->custom_private != NIL ? linitial(best->custom_private) : NIL;
 
-	cs->scan.plan.targetlist = tlist;
-	cs->scan.plan.qual = extract_actual_clauses(clauses, false);
-	cs->scan.plan.parallel_aware = best->path.parallel_aware;
-	cs->scan.plan.parallel_safe = best->path.parallel_safe;
-	cs->scan.scanrelid = rel->relid;
-	cs->flags = best->flags;
-	cs->custom_private = best->custom_private;
-	sift_agg_collect_params((Node *) list_nth(best->custom_private, COL_SCAN_PRIV_VEXPR), &cs->custom_exprs);
-	sift_agg_collect_params((Node *) list_nth(best->custom_private, COL_SCAN_PRIV_BQ), &cs->custom_exprs);
-	cs->methods = &sift_agg_col_scan_plan_methods;
-	root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) linitial_int(ints));
+	if (ints != NIL)
+		root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) linitial_int(ints));
 	return &cs->scan.plan;
 }
 
@@ -426,36 +418,9 @@ col_scan_begin(CustomScanState *node, EState *estate, int eflags)
 {
 	ColScanState *st = (ColScanState *) node;
 	const CustomScan *cs = (CustomScan *) node->ss.ps.plan;
-	Relation	rel = node->ss.ss_currentRelation;
 
 	st->priv = cs->custom_private;
-	st->attnos = palloc(Max(RelationGetNumberOfAttributes(rel), 1) * sizeof(AttrNumber));
-	st->nattrs = sift_agg_sip_read_attrs(rel, list_make2(cs->scan.plan.targetlist, cs->scan.plan.qual),
-										 cs->scan.scanrelid, st->attnos);
-	st->fvals = palloc(Max(st->nattrs, 1) * sizeof(Datum));
-	st->fnull = palloc(Max(st->nattrs, 1) * sizeof(bool));
-}
-
-static Node *
-bind_extern_params(Node *n, void *context)
-{
-	const Param *p = (const Param *) n;
-	Datum		value;
-	bool		isnull;
-	int16		typlen;
-	bool		byval;
-
-	if (n == NULL)
-		return NULL;
-	if (IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList))
-		return copyObject(n);
-	if (!IsA(n, Param) || p->paramkind != PARAM_EXTERN)
-		return expression_tree_mutator(n, bind_extern_params, context);
-	if (!sift_agg_param_value(context, p, &value, &isnull))
-		return copyObject(n);
-	get_typlenbyval(p->paramtype, &typlen, &byval);
-	return (Node *) makeConst(p->paramtype, p->paramtypmod, p->paramcollid, typlen,
-							  isnull ? (Datum) 0 : datumCopy(value, byval, typlen), isnull, byval);
+	sift_agg_sip_begin_attrs(node->ss.ss_currentRelation, cs, &st->attnos, &st->nattrs, &st->fvals, &st->fnull);
 }
 
 static void
@@ -484,7 +449,7 @@ col_scan_run(ColScanState *st, EState *estate)
 	{
 		const MemoryContext old = MemoryContextSwitchTo(st->cx);
 
-		bq_clauses = (List *) bind_extern_params((Node *) raw_bq, estate->es_param_list_info);
+		bq_clauses = (List *) sift_agg_bind_param_node((Node *) raw_bq, estate->es_param_list_info);
 		MemoryContextSwitchTo(old);
 	}
 	if (vexpr_clauses != NIL)
@@ -516,17 +481,6 @@ col_scan_run(ColScanState *st, EState *estate)
 	st->ran = true;
 }
 
-static void
-col_scan_covered_values(ColScanState *st, int r)
-{
-	const MemoryContext old = MemoryContextSwitchTo(st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
-
-	for (int i = 0; i < st->nattrs; i++)
-		st->fvals[i] = sift_agg_vec_datum(&st->b.col[st->slots[i]], (uint16) r,
-										  st->cols[i].typid, st->cols[i].scale, &st->fnull[i]);
-	MemoryContextSwitchTo(old);
-}
-
 static TupleTableSlot *
 col_scan_next(ScanState *ss)
 {
@@ -554,30 +508,13 @@ col_scan_next(ScanState *ss)
 			st->in_batch = true;
 			st->pos = 0;
 		}
-		while (st->pos < st->b.n)
 		{
-			const int	r = st->pos++;
+			TupleTableSlot *res = sift_agg_sip_emit_row(slot, st->src, &st->b, &st->pos, st->attnos, st->nattrs,
+														st->fvals, st->fnull, st->slots, st->cols,
+														st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory, &st->fetches);
 
-			if (st->b.mask != NULL && !((st->b.mask[r / 64] >> (r % 64)) & 1))
-				continue;
-			ExecClearTuple(slot);
-			memset(slot->tts_isnull, true, slot->tts_tupleDescriptor->natts * sizeof(bool));
-			if (st->slots != NULL)
-				col_scan_covered_values(st, r);
-			else
-			{
-				const bool	fetched = st->b.tag != NULL &&
-					st->src->fetch(st->src, st->b.tag[r], st->attnos, st->nattrs, st->fvals, st->fnull);
-
-				SIFT_INVARIANT(fetched, "columnar scan row has no heap tuple to fetch");
-				st->fetches++;
-			}
-			for (int i = 0; i < st->nattrs; i++)
-			{
-				slot->tts_values[st->attnos[i] - 1] = st->fvals[i];
-				slot->tts_isnull[st->attnos[i] - 1] = st->fnull[i];
-			}
-			return ExecStoreVirtualTuple(slot);
+			if (res != NULL)
+				return res;
 		}
 		st->in_batch = false;
 	}
@@ -600,17 +537,20 @@ static void
 col_scan_release(ColScanState *st)
 {
 	if (st->src != NULL)
+	{
 		st->src->close(st->src);
+		st->src = NULL;
+	}
 	if (st->cx != NULL)
+	{
 		MemoryContextDelete(st->cx);
-	st->src = NULL;
-	st->cx = NULL;
+		st->cx = NULL;
+	}
 	st->bq = NULL;
 	st->sel = NULL;
 	st->slots = NULL;
 	st->cols = NULL;
-	st->in_batch = false;
-	st->ran = false;
+	st->in_batch = st->ran = false;
 }
 
 static void

@@ -291,6 +291,7 @@ TESTING_REGRESS += agg/par/ordered_topn_zone_order
 TESTING_REGRESS += agg/par/partitions
 TESTING_REGRESS += agg/par/pct_cont
 TESTING_REGRESS += agg/par/pruned_gates
+TESTING_REGRESS += agg/par/rollup_distinct
 TESTING_REGRESS += agg/par/rows_dsm_radix_regress
 TESTING_REGRESS += agg/par/sip_sbbf_variant_exc
 TESTING_REGRESS += agg/par/sketches_distinct_scale
