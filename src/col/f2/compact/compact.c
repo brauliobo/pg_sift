@@ -71,7 +71,7 @@ typedef struct Sink
 	int			nout, cap, *nout_track, nsources, src_ngens;
 	SiftCompactResult *res;
 	SiftGranuleSource *sources;
-	uint64      source_rows;
+	uint64		source_rows, input_bytes;
 	SiftLineageFoldBuf *fold_buf;
 	SiftCorrRowBuf *corr_buf;
 	bool		granules_preserved;
@@ -120,12 +120,18 @@ join_open(Sink *s, int b)
 	*s->nout_track = s->nout;
 }
 
+static bool
+sink_keep_single(const Sink *s)
+{
+	return s->out_level >= SIFT_MAX_PART_LEVEL && (s->folding || (!s->split && s->input_bytes <= s->mem->budget));
+}
+
 static void
 sink_output(Sink *s, int b, SiftPartDesc d)
 {
 	SiftEpochSinkSlot *sl = &s->es.items[b];
 
-	const bool	keep_single = s->folding && s->out_level >= SIFT_MAX_PART_LEVEL;
+	const bool	keep_single = sink_keep_single(s);
 
 	if (!keep_single && (sl->join_count == SIFT_EPOCH_JOIN_MAX || sl->join_bytes + d.nbytes >= SIFT_COMPACT_FLOOR_BYTES))
 		join_open(s, b);
@@ -408,7 +414,8 @@ add_part_rows(Relation rel, SiftCompactIn *in, Sink *sink, const SiftCodeMap *co
 
 		sift_vacuum_delay_point();
 		sift_f2_pace_pay();
-		const bool	slice_g = granule_sliced(sink, gd->nrows) || (incoming > 0 && sift_mem_used(sink->mem) + 2 * incoming >= sink->mem->budget && sift_epoch_sink_held(&sink->es) < sink->flush_bytes);
+		const Size	need = (!sink->split && sift_epoch_sink_held(&sink->es) == 0 && gd->nrows <= sift_compact_output_row_cap(sink->mem)) ? incoming : 2 * incoming;
+		const bool	slice_g = granule_sliced(sink, gd->nrows) || (incoming > 0 && sift_mem_used(sink->mem) + need >= sink->mem->budget && sift_epoch_sink_held(&sink->es) < sink->flush_bytes);
 		if ((!slice_g && incoming > 0) || sink_any_at_cap(sink, gd->nrows))
 			sink_flush_due(sink, 1, merge, slice_g ? 0 : incoming, gd->nrows);
 		char	   *rec = palloc_extended(gd->data_len, MCXT_ALLOC_HUGE);
@@ -611,7 +618,7 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.orig_spec = spec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,.mapped = mapped,.any_unsettled = any_unsettled,.fold = fold,.src_descs = at,.src_ngranules = palloc_array(uint32, Max(ngens, 1)),.src_ngens = ngens,
 		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext,.draft = draft,.derived = derived,.defer_preagg = level == 0 && input_bytes < 128 * 1024,
 		.sources = palloc_array(SiftGranuleSource, ngens),.fold_buf = fold_buf,.corr_buf = &corr_buf,
-		.source_rows = !slice && !mapped && !folding ? total_rows : 0};
+		.source_rows = !slice && !mapped && !folding ? total_rows : 0,.input_bytes = input_bytes};
 	for (int i = 0; i < ngens; i++)
 		sink.src_ngranules[i] = in[i].ngranules;
 	sift_epoch_sink_init(&sink.es, sink.cx, slack);
@@ -675,7 +682,7 @@ write_outputs(Relation rel, uint64 part_id, SiftCompactIn *in, int ngens, const 
 		join_open(&sink, b);
 	for (int i = 0; i < sink.nout; i++)
 		if (sink.out[i].nrows > 0) sink.out[live++] = sink.out[i];
-	if (sink.folding && sink.out_level >= SIFT_MAX_PART_LEVEL && live > 1)
+	if (sink_keep_single(&sink) && live > 1)
 	{
 		int		   *slots = palloc(sizeof(int) * live);
 		int			kept = 0;

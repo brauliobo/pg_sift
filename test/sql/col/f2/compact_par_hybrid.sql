@@ -50,11 +50,15 @@ CREATE TEMP TABLE _par_metrics (
 SELECT max(gen) AS gen_before0 FROM sift.col_segments('idx_par0') \gset
 SELECT max(gen) AS gen_before2 FROM sift.col_segments('idx_par2') \gset
 
+-- Checkpoint before each VACUUM so both sides start from identical FPI state
+-- and a background checkpoint cannot fire between PARALLEL 0 and PARALLEL 2.
+CHECKPOINT;
 SET max_parallel_maintenance_workers = 0;
 SELECT pg_current_wal_lsn() AS lsn0_a \gset
 VACUUM (PARALLEL 0) facts_par0;
 SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), :'lsn0_a') AS wal_par0 \gset
 
+CHECKPOINT;
 SET max_parallel_maintenance_workers = 2;
 SELECT pg_current_wal_lsn() AS lsn2_a \gset
 VACUUM (PARALLEL 2) facts_par2;
