@@ -700,7 +700,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 		if (here && within)
 		{
 			SiftColMetaPageData cur_meta = sift_col_meta_read(rel);
-			const bool	append_work = mode != SIFT_F2_VACUUM_MERGE_ALL && stats->tuples_removed == 0 &&
+			const bool	append_work = mode == SIFT_F2_VACUUM_MAINTAIN && stats->tuples_removed == 0 &&
 				meta_before.total_dead == 0 &&
 				(written > 0 || ((cur_meta.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 && cur_meta.total_l0 > 0));
 

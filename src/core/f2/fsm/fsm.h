@@ -329,6 +329,7 @@ extern SiftShrinkBlock sift_fsm_shrink_block(Relation rel, uint16 shrink_blocked
 /* O(1) counts from Block 1 (SIFT_FSM_BLKNO) without walking or sorting the free lists */
 extern SiftFsmStats sift_fsm_stats_fast(Relation rel);
 extern uint64 sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks);
+extern BlockNumber sift_fsm_effective_high_water(Relation rel, BlockNumber hw, BlockNumber nblocks);
 extern uint64 sift_fsm_reusable_blocks(Relation rel);
 
 typedef struct SiftFsmRecycleCounters

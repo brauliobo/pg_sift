@@ -157,19 +157,20 @@ f2_space(FunctionCallInfo fcinfo)
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftF2Free st = sift_f2_inspect_free(index);
 	BlockNumber nblocks = RelationGetNumberOfBlocks(index);
+	BlockNumber hw = sift_fsm_effective_high_water(index, meta.high_water, nblocks);
 	uint64		free_blocks = st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks;
 	Datum		v[12] = {0};
 	bool		nulls[12] = {false};
 
 	v[0] = Int64GetDatum(nblocks);
-	v[1] = Int64GetDatum(meta.high_water);
-	v[2] = Int64GetDatum(sift_f2_used_blocks(meta.high_water, nblocks, free_blocks));
+	v[1] = Int64GetDatum(hw);
+	v[2] = Int64GetDatum(sift_f2_used_blocks(hw, nblocks, free_blocks));
 	v[3] = Int64GetDatum(st.reusable_blocks);
 	v[4] = Int64GetDatum(st.quarantine_blocks + st.struct_pending_blocks);
 	v[5] = Int32GetDatum((int32) st.reusable_extents);
 	v[6] = Int64GetDatum(0);
 	nulls[6] = nulls[7] = nulls[8] = nulls[10] = nulls[11] = true;
-	v[9] = Int64GetDatum(meta.high_water);
+	v[9] = Int64GetDatum(hw);
 	index_close(index, AccessShareLock);
 	return sift_result_row(fcinfo, v, nulls);
 }

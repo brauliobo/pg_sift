@@ -394,6 +394,47 @@ sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks)
 	return tail;
 }
 
+/* Exclude unextended free metadata slab blocks past physical EOF from reported high_water. */
+BlockNumber
+sift_fsm_effective_high_water(Relation rel, BlockNumber hw, BlockNumber nblocks)
+{
+	uint32		holdoff;
+	Buffer		buf;
+	uint64		unwritten_free = 0;
+
+	if (hw <= nblocks)
+		return hw;
+	holdoff = InterruptHoldoffCount;
+	buf = sift_fsm_share_root(rel);
+	PG_TRY();
+	{
+		SiftFsmSlabDir d = sift_fsm_dir_read(rel, BufferGetPage(buf), NULL);
+
+		for (uint32 k = 0; k < d.n; k++)
+		{
+			const SiftFsmSlab *s = d.slab[k];
+			uint32		from;
+
+			if ((uint64) s->start + s->nblocks <= nblocks)
+				continue;
+			from = nblocks > s->start ? nblocks - s->start : 0;
+			for (uint32 b = from; b < s->nblocks; b++)
+				if ((s->free[b / 64] & (UINT64CONST(1) << (b % 64))) != 0)
+					unwritten_free++;
+		}
+		sift_fsm_dir_free(&d);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	UnlockReleaseBuffer(buf);
+	unwritten_free = Min(unwritten_free, (uint64) (hw - nblocks));
+	return (BlockNumber) ((uint64) hw - unwritten_free);
+}
+
 uint64
 sift_fsm_root_reusable(const SiftFsmMetaPageData *m)
 {

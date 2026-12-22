@@ -688,7 +688,8 @@ relocate_cycles(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 		CHECK_FOR_INTERRUPTS();
 		if (c->key[0] == 0)
 			c->cycle_hw = sift_col_meta_read(rel).high_water;
-		moved = relocate_window(rel, store, horizon, hot_cut, skip_scope, keep_dead, gen_floor, skip_l0, &moved_gens, c->key, &deferred, lock_skipped);
+		moved = relocate_window(rel, store, horizon, hot_cut, skip_scope, keep_dead, gen_floor, skip_l0,
+								skip_gen_from != 0 ? &moved_gens : NULL, c->key, &deferred, lock_skipped);
 		if (deferred)
 		{
 			*c = (SiftTailCursor) {0};

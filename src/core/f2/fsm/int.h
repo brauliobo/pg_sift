@@ -327,8 +327,6 @@ extern void sift_fsm_slab_mark(Relation rel, const BlockNumber *blk, int n, bool
 static inline uint32
 sift_fsm_meta_reserve(uint32 nslabs)
 {
-	if (nslabs <= 1)
-		return SIFT_FSM_SLAB_FIRST / 2;
 	return nslabs <= SIFT_FSM_SMALL_SLAB_LIMIT ? SIFT_FSM_SMALL_META_RESERVE : SIFT_FSM_META_RESERVE;
 }
 
