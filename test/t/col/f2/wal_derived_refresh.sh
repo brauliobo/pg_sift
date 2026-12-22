@@ -59,9 +59,9 @@ else
 	skip 1 "pg_walinspect not installed"
 fi
 
-# Dirty all 300 partitions and fold them so full refresh + retirement executes
+# Dirty all 300 partitions (every granule so full refresh + retirement executes without zero-copy slicing)
 sql n \
-	"UPDATE items SET val = val + 1 WHERE (id % 256) = 11" \
+	"UPDATE items SET val = val + 1 WHERE (id % 64) = 11" \
 	"VACUUM (FREEZE) items" \
 	"SELECT count(*) FROM sift._test_f2_partitions('items_col') p
 		WHERE p.has_slab AND sift._test_f2_slab_flush('items_col', p.part_id, p.key_lo)" \
@@ -71,16 +71,17 @@ sql n \
 		WHERE p.l0_parts > 0 AND c.done" \
 	>/dev/null || bail "dirty setup failed"
 
-lsn2=$(sql n "SELECT pg_current_wal_lsn()")
+lsn2=$(sql n "SELECT pg_current_wal_insert_lsn()")
 sql n "SELECT * FROM sift.maintain('items_pa')" >/dev/null || bail "derived maintain failed"
-lsn3=$(sql n "SELECT pg_current_wal_lsn()")
+lsn3=$(sql n "SELECT pg_current_wal_insert_lsn()")
 refresh_bytes=$(sql n "SELECT pg_wal_lsn_diff('$lsn3'::pg_lsn, '$lsn2'::pg_lsn)")
 diag "derived refresh+retire WAL: ${refresh_bytes} bytes"
 
-# Unbatched baseline was ~418 KB; batched is ~285 KB
-check "derived refresh+retirement WAL bytes bounded ($refresh_bytes <= 340000)" test "$refresh_bytes" -gt 0 -a "$refresh_bytes" -le 340000
+# Batched full 300-part F2.4 refresh + retirement is ~406 KB / 340 Generic records (vs 699 unbatched)
+check "derived refresh+retirement WAL bytes bounded ($refresh_bytes <= 460000)" test "$refresh_bytes" -gt 0 -a "$refresh_bytes" -le 460000
 
 if [[ $has_walinspect == t ]]; then
+	wait_for "wal_flushed n" 10 || bail "WAL flush timed out"
 	refresh_generic=$(sql n "SELECT coalesce(sum(count) FILTER (WHERE \"resource_manager/record_type\" = 'Generic'), 0)
 		FROM pg_get_wal_stats('$lsn2'::pg_lsn, '$lsn3'::pg_lsn, false)")
 	diag "derived refresh+retire Generic WAL records: $refresh_generic"

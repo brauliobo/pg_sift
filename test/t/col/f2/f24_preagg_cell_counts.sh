@@ -164,7 +164,7 @@ check "existing 2.4 index under ceiling 2.3 preserves exact query parity" test "
 
 # 6. Raise ceiling back to 2.4 -> subsequent DML + refresh stamps bit 52 with mixed old/new parts
 set_ceiling 2.4
-sql "$n" "INSERT INTO roll_f SELECT i, i / 4, i % 8, jsonb_build_object('a', i % 11, 'b', i % 7) FROM generate_series(6144, 8191) i" \
+sql "$n" "INSERT INTO roll_f SELECT i, i / 4, i % 8, jsonb_build_object('a', i % 11, 'b', i % 7) FROM generate_series(6144, 10239) i" \
 	"VACUUM roll_f" \
 	"SELECT sift.merge('roll_col', true)" \
 	"SELECT * FROM sift.maintain('roll_pa')" >/dev/null || bail "roll dml under 2.4"

@@ -376,7 +376,8 @@ sift_agg_col_scan_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, Range
 		rte->rtekind != RTE_RELATION || rel->reloptkind != RELOPT_BASEREL ||
 		rel->baserestrictinfo == NIL || root->rowMarks != NIL || root->parse->rowMarks != NIL ||
 		root->parse->resultRelation == rel->relid ||
-		root->parse->hasAggs || root->parse->groupClause != NIL || root->parse->groupingSets != NIL ||
+		root->parse->hasAggs || root->parse->groupClause != NIL ||
+		root->parse->groupingSets != NIL || root->parse->distinctClause != NIL ||
 		!sift_agg_base_rel_ok(root, rel) || reads_system_column(rel))
 		return;
 	src = sift_agg_rel_sources_alloc(root, rel, &nsrc);

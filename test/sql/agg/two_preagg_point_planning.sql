@@ -86,6 +86,7 @@ BEGIN
     SELECT count(*) INTO diff
     FROM ((TABLE r_on EXCEPT ALL TABLE r_off) UNION ALL (TABLE r_off EXCEPT ALL TABLE r_on)) d;
     DROP TABLE r_on, r_off;
+    SET LOCAL sift.enable_agg = on;
     RETURN diff = 0;
 END $$;
 

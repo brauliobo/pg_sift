@@ -607,6 +607,9 @@ sift_preagg_part_baseline(const SiftPreaggStored *stored, const SiftDerivedRecor
 	uint16 *rows;
 
 	sift_phase_visit(sift_resource_id(col_preagg_overlay, part_baseline_visits, count));
+	if (record->link.flags & SIFT_DERIVED_BATCH_DV)
+		return part->hdr.ngranules == ng ?
+			sift_preagg_packed_dv(stored->index, record, part, ng, part->hdr.nrows, dir) : NULL;
 	if (hdr == NULL || len < sizeof(*hdr) || len > PG_UINT32_MAX || hdr->ngranules != ng ||
 		hdr->part_gen != record->link.src_gen || hdr->dv_gen == 0 ||
 		hdr->dv_gen > record->link.src_dv_gen || hdr->ndead_total != record->link.src_ndead)

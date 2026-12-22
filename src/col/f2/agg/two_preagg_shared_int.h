@@ -7,6 +7,7 @@ typedef struct TwoSharedPayload
 {
 	Oid			relid;
 	uint64		part_gen;
+	uint16		sec_tag;
 	int			cube;
 	uint32		slot;
 	uint64		spec_key;
@@ -17,6 +18,7 @@ typedef struct TwoSharedSelEntry
 {
 	Oid			relid;
 	uint64		part_gen;
+	uint16		sec_tag;
 	int			cube;
 	uint32		slot;
 	uint64		spec_key;
@@ -45,6 +47,7 @@ typedef struct TwoSharedDimEntry
 {
 	Oid			relid;
 	uint64		part_gen;
+	uint16		sec_tag;
 	int			cube;
 	uint32		slot;
 	uint64		spec_key;
@@ -78,6 +81,7 @@ typedef struct TwoSharedPartEntry
 {
 	Oid			relid;
 	uint64		derived_gen;
+	uint16		sec_tag;
 	const SiftPart *part;
 	SiftDerivedListPart *derived;
 	const SiftPreaggPart *pp;

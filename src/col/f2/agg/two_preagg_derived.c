@@ -676,6 +676,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 {
 	const uint64 gen = record ? record->link.derived_gen : 0;
 	const uint64 dict_gen = record && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? gen : 0;
+	const uint16 want_tag = sift_preagg_record_section(stored, record, o);
 	TwoPartBind *pb = &ctx->pb;
 	SiftF2GranOffer dict = *o;
 	Relation rel = stored != NULL ? stored->index : o->rel;
@@ -686,7 +687,8 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 
 	if (schema_incompat != NULL)
 		*schema_incompat = false;
-	if (ctx->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored)
+	if (ctx->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored &&
+		(ctx->derived_cubes != NULL || (pb->pp != NULL && pb->pp->sec_tag == want_tag)))
 	{
 		if (record != NULL)
 			ctx->bound_record = *record;

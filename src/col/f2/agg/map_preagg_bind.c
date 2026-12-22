@@ -844,6 +844,7 @@ sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPre
 {
 	const uint64 gen = record ? record->link.derived_gen : 0;
 	const uint64 dict_gen = record && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? gen : 0;
+	const uint16 want_tag = sift_preagg_record_section(stored, record, o);
 	MapBind *pb = &m->pb;
 	SiftF2GranOffer dict = *o;
 	Relation rel = stored != NULL ? stored->index : o->rel;
@@ -858,7 +859,8 @@ sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPre
 
 	if (schema_incompat != NULL)
 		*schema_incompat = false;
-	if (ce != NULL && ce->derived_gen == gen)
+	if (ce != NULL && ce->derived_gen == gen &&
+		(m->list_ext != NULL || (ce->pb.pp != NULL && ce->pb.pp->sec_tag == want_tag)))
 	{
 		*pb = ce->pb;
 		m->bound_record = ce->rec;
@@ -867,7 +869,8 @@ sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPre
 		m->cur_cache = ce;
 		return ce->usable;
 	}
-	if (ce == NULL && m->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored)
+	if (ce == NULL && m->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored &&
+		(m->list_ext != NULL || (pb->pp != NULL && pb->pp->sec_tag == want_tag)))
 	{
 		m->cur_cache = NULL;
 		return pb->usable;

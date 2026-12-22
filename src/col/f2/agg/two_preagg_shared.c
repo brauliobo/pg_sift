@@ -207,8 +207,11 @@ two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, const SiftF2Gra
 
 	if (shared == NULL || record == NULL)
 		return false;
+	const uint16 want_tag = sift_preagg_record_section(stored, record, o);
+
 	for (int i = 0; i < shared->npart_cache; i++)
-		if (shared->part_cache[i].relid == relid && shared->part_cache[i].derived_gen == gen)
+		if (shared->part_cache[i].relid == relid && shared->part_cache[i].derived_gen == gen &&
+			shared->part_cache[i].sec_tag == want_tag)
 		{
 			*part_out = shared->part_cache[i].part;
 			*derived_out = shared->part_cache[i].derived;
@@ -243,7 +246,7 @@ two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, const SiftF2Gra
 	MemoryContextSwitchTo(old);
 	if (shared->npart_cache < lengthof(shared->part_cache))
 		shared->part_cache[shared->npart_cache++] = (TwoSharedPartEntry) {
-			.relid = relid,.derived_gen = gen,.part = part,.derived = dlp,.pp = pp
+			.relid = relid,.derived_gen = gen,.sec_tag = want_tag,.part = part,.derived = dlp,.pp = pp
 		};
 	*part_out = part;
 	*derived_out = dlp;
@@ -260,6 +263,7 @@ two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen
 
 	for (int i = 0; i < shared->ncache; i++)
 		if (shared->cache[i].relid == relid && shared->cache[i].part_gen == part_gen &&
+			shared->cache[i].sec_tag == pp->sec_tag &&
 			shared->cache[i].cube == cube && shared->cache[i].slot == slot && shared->cache[i].spec_key == spec_key)
 		{
 			*out = shared->cache[i].gran;
@@ -290,7 +294,7 @@ two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen
 			if (!wrapped)
 				sift_preagg_span_ref(out->span);
 			shared->cache[shared->ncache++] = (TwoSharedPayload) {
-				.relid = relid,.part_gen = part_gen,.cube = cube,.slot = slot,.spec_key = spec_key,.gran = *out
+				.relid = relid,.part_gen = part_gen,.sec_tag = pp->sec_tag,.cube = cube,.slot = slot,.spec_key = spec_key,.gran = *out
 			};
 		}
 	}
@@ -351,7 +355,8 @@ two_preagg_shared_sel_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sif
 	{
 		const TwoSharedSelEntry *e = &sh->sel_cache[i];
 
-		if (e->relid == relid && e->part_gen == read_gen && e->cube == pb->cube && e->slot == read_slot &&
+		if (e->relid == relid && e->part_gen == read_gen && e->sec_tag == pb->pp->sec_tag &&
+			e->cube == pb->cube && e->slot == read_slot &&
 			e->spec_key == gran->read_key &&
 			e->nn_meas == pb->nn_meas && e->is_list == pb->is_list &&
 			e->use_vq_cells == ctx->use_vq_cells && e->partial == ctx->mplan.partial &&
@@ -380,7 +385,7 @@ two_preagg_shared_sel_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sif
 	s->nsel = nsel;
 	if (sh->nsel_cache < lengthof(sh->sel_cache))
 		sh->sel_cache[sh->nsel_cache++] = (TwoSharedSelEntry) {
-			.relid = relid,.part_gen = read_gen,.cube = pb->cube,.slot = read_slot,.spec_key = gran->read_key,
+			.relid = relid,.part_gen = read_gen,.sec_tag = pb->pp->sec_tag,.cube = pb->cube,.slot = read_slot,.spec_key = gran->read_key,
 			.nn_meas = pb->nn_meas,.is_list = pb->is_list,
 			.use_vq_cells = ctx->use_vq_cells,.partial = ctx->mplan.partial,
 			.nmonths = ctx->mplan.nmonths,.mapped_notnull = mapped_nn,.sel = s
@@ -458,7 +463,8 @@ two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const
 	{
 		const TwoSharedDimEntry *e = &sh->dim_cache[i];
 
-		if (e->relid == relid && e->part_gen == read_gen && e->cube == pb->cube && e->slot == read_slot &&
+		if (e->relid == relid && e->part_gen == read_gen && e->sec_tag == pb->pp->sec_tag &&
+			e->cube == pb->cube && e->slot == read_slot &&
 			e->spec_key == gran->read_key &&
 			e->dim == dim && e->vec_type == vec_type && e->is_month == is_month &&
 			(!is_month || (e->month_unit == month_unit && e->month_shifted == month_shifted &&
@@ -527,7 +533,7 @@ two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const
 	}
 	if (sh->ndim_cache < lengthof(sh->dim_cache))
 		sh->dim_cache[sh->ndim_cache++] = (TwoSharedDimEntry) {
-			.relid = relid,.part_gen = read_gen,.cube = pb->cube,.slot = read_slot,.spec_key = gran->read_key,.dim = dim,
+			.relid = relid,.part_gen = read_gen,.sec_tag = pb->pp->sec_tag,.cube = pb->cube,.slot = read_slot,.spec_key = gran->read_key,.dim = dim,
 			.vec_type = vec_type,.is_month = is_month,.month_unit = month_unit,.month_shifted = month_shifted,
 			.cal_stride = pb->eb.cal_stride,.cal_typid = pb->eb.cal_typid,.cal_date_source = pb->eb.cal_date_source,
 			.month_shift = month_shift,.d = sd

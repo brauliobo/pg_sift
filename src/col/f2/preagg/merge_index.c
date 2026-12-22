@@ -432,6 +432,9 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 					SiftUncommittedGuard *guard, SiftDerivedRecord *out_rec)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, rewrite_granule_run_visits, count));
+	/* Rewriting drops SEC_PREAGG_COND_STREAMS; let relink_granules rebuild dirty conditional runs. */
+	if (spec->ncond_streams > 0)
+		return false;
 	const int	ncols = spec->plan.ncols;
 	const bool	base_ref = (run->rec.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
 	SiftPart   *sp = sift_part_open_desc(index, &run->rec.part, SIFT_DERIVED_PART_ID);
@@ -784,7 +787,7 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 		sift_transform_preagg_corrs_free(&corrs);
 		return ok;
 	}
-	if (!(lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) || lin.hdr.out_nrows != desc->nrows)
+	if (spec->ncond_streams > 0 || !(lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) || lin.hdr.out_nrows != desc->nrows)
 	{
 		sift_transform_preagg_corrs_free(&corrs);
 		return false;
