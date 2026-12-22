@@ -147,28 +147,96 @@ bound_add(BoundCtx *c, const Var *var, bool has_lo, int64 lo, bool has_hi, int64
 	c->bound[(*c->n)++] = (SiftAggBound) {.slot = slot,.has_lo = has_lo,.lo = lo,.has_hi = has_hi,.hi = hi,.isnull = isnull};
 }
 
+static bool
+coalesce_bound_var(const BoundCtx *c, const Node *e, int cmp, int64 v, const Var **out_var)
+{
+	const CoalesceExpr *ce;
+	const Node *a0,
+			   *a1;
+	int64		d;
+
+	if (!IsA(e, CoalesceExpr))
+		return false;
+	ce = (const CoalesceExpr *) e;
+	if (list_length(ce->args) != 2)
+		return false;
+	a0 = linitial(ce->args);
+	a1 = lsecond(ce->args);
+	if (!IsA(a0, Var) || !bound_type(((const Var *) a0)->vartype) || !bound_operand(c, a1, ((const Var *) a0)->vartype, &d))
+		return false;
+	/* When the fallback constant d fails the comparison against v, a NULL column cannot match. */
+	if ((cmp == SCMP_EQ && d != v) || (cmp == SCMP_GT && d <= v) || (cmp == SCMP_GE && d < v) ||
+		(cmp == SCMP_LT && d >= v) || (cmp == SCMP_LE && d > v))
+	{
+		*out_var = (const Var *) a0;
+		return true;
+	}
+	return false;
+}
+
 static void
 bound_of_op(BoundCtx *c, const OpExpr *op)
 {
 	const char *name = get_opname(op->opno);
 	const Node *l = linitial(op->args),
 			   *r = lsecond(op->args);
-	bool		swapped = !IsA(l, Var);
-	const Var  *var = (const Var *) (swapped ? r : l);
+	bool		swapped = !IsA(l, Var) && !IsA(l, CoalesceExpr);
+	const Node *lhs = swapped ? r : l;
+	const Node *rhs = swapped ? l : r;
+	const Var  *var = IsA(lhs, Var) ? (const Var *) lhs : NULL;
 	int64		v;
 	int			cmp;
 
-	if (list_length(op->args) != 2 || name == NULL || !sift_agg_cmp_op_of(name, &cmp) || !IsA(var, Var) || !bound_type(var->vartype) ||
-		get_func_namespace(get_opcode(op->opno)) != PG_CATALOG_NAMESPACE || !bound_operand(c, swapped ? l : r, var->vartype, &v))
+	if (list_length(op->args) != 2 || name == NULL || !sift_agg_cmp_op_of(name, &cmp) ||
+		get_func_namespace(get_opcode(op->opno)) != PG_CATALOG_NAMESPACE)
 		return;
 	if (swapped)
 		cmp = cmp == SCMP_LT ? SCMP_GT : cmp == SCMP_LE ? SCMP_GE : cmp == SCMP_GT ? SCMP_LT : cmp == SCMP_GE ? SCMP_LE : cmp;
+	if (var != NULL)
+	{
+		if (!bound_type(var->vartype) || !bound_operand(c, rhs, var->vartype, &v))
+			return;
+	}
+	else if (!IsA(lhs, CoalesceExpr) || list_length(((const CoalesceExpr *) lhs)->args) != 2 ||
+			 !IsA(linitial(((const CoalesceExpr *) lhs)->args), Var) ||
+			 !bound_type(((const Var *) linitial(((const CoalesceExpr *) lhs)->args))->vartype) ||
+			 !bound_operand(c, rhs, ((const Var *) linitial(((const CoalesceExpr *) lhs)->args))->vartype, &v) ||
+			 !coalesce_bound_var(c, lhs, cmp, v, &var))
+		return;
 	if (cmp == SCMP_EQ)
 		bound_add(c, var, true, v, true, v);
 	else if (cmp == SCMP_GE || (cmp == SCMP_GT && v < INT64_MAX))
 		bound_add(c, var, true, cmp == SCMP_GT ? v + 1 : v, false, 0);
 	else if (cmp == SCMP_LE || (cmp == SCMP_LT && v > INT64_MIN))
 		bound_add(c, var, false, 0, true, cmp == SCMP_LT ? v - 1 : v);
+}
+
+static void
+bound_of_not_distinct(BoundCtx *c, const BoolExpr *be)
+{
+	const DistinctExpr *de;
+	const char *name;
+	const Node *l,
+			   *r;
+	bool		swapped;
+	const Var  *var;
+	int64		v;
+
+	if (be->boolop != NOT_EXPR || list_length(be->args) != 1 || !IsA(linitial(be->args), DistinctExpr))
+		return;
+	de = (const DistinctExpr *) linitial(be->args);
+	if (list_length(de->args) != 2)
+		return;
+	name = get_opname(de->opno);
+	if (name == NULL || strcmp(name, "=") != 0 || get_func_namespace(get_opcode(de->opno)) != PG_CATALOG_NAMESPACE)
+		return;
+	l = linitial(de->args);
+	r = lsecond(de->args);
+	swapped = !IsA(l, Var);
+	var = (const Var *) (swapped ? r : l);
+	if (!IsA(var, Var) || !bound_type(var->vartype) || !bound_operand(c, swapped ? l : r, var->vartype, &v))
+		return;
+	bound_add(c, var, true, v, true, v);
 }
 
 static void
@@ -195,6 +263,8 @@ bounds_of(BoundCtx *c, const Node *clause)
 		bound_of_op(c, (const OpExpr *) clause);
 	else if (IsA(clause, ScalarArrayOpExpr))
 		bound_of_any(c, (const ScalarArrayOpExpr *) clause);
+	else if (IsA(clause, BoolExpr))
+		bound_of_not_distinct(c, (const BoolExpr *) clause);
 }
 
 void

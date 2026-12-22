@@ -14,6 +14,7 @@
 #include "agg/live.h"
 #include "agg/order/order.h"
 #include "agg/scope/scope.h"
+#include "agg/col_scan.h"
 #include "agg/sip_scan.h"
 #include "agg/stream.h"
 #include "agg/topn/topn.h"
@@ -52,6 +53,7 @@ sift_agg_live_register(void)
 	RegisterCustomScanMethods(&sift_agg_first_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_stream_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_sip_plan_methods);
+	RegisterCustomScanMethods(&sift_agg_col_scan_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_rank_plan_methods);
 	RegisterCustomScanMethods(&sift_agg_scope_scan_methods);
 }

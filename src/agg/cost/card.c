@@ -26,6 +26,7 @@
 #include "agg/cost/card.h"
 #include "agg/join/join.h"
 #include "agg/qual/step.h"
+#include "agg/col_scan.h"
 #include "agg/sip_scan.h"
 #include "agg/unique_key.h"
 #include "agg/vexpr.h"
@@ -995,4 +996,5 @@ void sift_agg_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblE
 	sift_agg_card_apply_rel(root, rel);
 	sift_agg_range_join_rows(root, rel);
 	sift_agg_sip_rel_paths(root, rel, rti, rte);
+	sift_agg_col_scan_rel_paths(root, rel, rti, rte);
 }

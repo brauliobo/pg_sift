@@ -12,6 +12,7 @@
 #include "agg/plan_id.h"
 #include "agg/scope/scope.h"
 #include "agg/scope/route.h"
+#include "agg/col_scan.h"
 #include "agg/sip_scan.h"
 #include "agg/stream.h"
 #include "agg/topn/topn.h"
@@ -29,7 +30,8 @@ sift_is_agg_path(const CustomPath *cp)
 
 	return m == &sift_agg_group_path_methods || m == &sift_agg_asof_path_methods || m == &sift_agg_first_path_methods ||
 		m == &sift_agg_batch_agg_path_methods ||
-		m == &sift_agg_join_path_methods || m == &sift_agg_push_path_methods || m == &sift_agg_scope_path_methods || m == &sift_agg_sip_path_methods ||
+		m == &sift_agg_join_path_methods || m == &sift_agg_push_path_methods || m == &sift_agg_scope_path_methods ||
+		m == &sift_agg_sip_path_methods || m == &sift_agg_col_scan_path_methods ||
 		m == &sift_agg_stream_path_methods || m == &sift_agg_topn_path_methods || m == &sift_agg_two_path_methods || m == &sift_agg_window_path_methods;
 }
 
@@ -68,7 +70,8 @@ sift_is_agg_scan_excl_join_filter(const CustomScan *cs)
 bool
 sift_is_agg_family_scan(const CustomScan *cs)
 {
-	return cs->methods == &sift_agg_sip_plan_methods || sift_is_agg_scan_excl_join_filter(cs);
+	return cs->methods == &sift_agg_sip_plan_methods || cs->methods == &sift_agg_col_scan_plan_methods ||
+		sift_is_agg_scan_excl_join_filter(cs);
 }
 
 bool
