@@ -173,6 +173,7 @@ TESTING_REGRESS += col/f2/maint_regress
 TESTING_REGRESS += col/f2/maint_starve_clear
 TESTING_REGRESS += col/f2/maintain_coldelta_tail_relocate
 TESTING_REGRESS += col/f2/maintain_compaction_tail_shrink
+TESTING_REGRESS += col/f2/maintain_l0_tail_shrink
 TESTING_REGRESS += col/f2/maintain_post_snapshot_shrink
 TESTING_REGRESS += col/f2/maintenance_cost
 TESTING_REGRESS += col/f2/map_preagg_cost_prune
