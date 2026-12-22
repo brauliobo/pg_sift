@@ -1006,7 +1006,7 @@ agg/scope/dim_compose.c	loop	find_layout_dim sift_agg_scope_compile_dim_group si
 agg/scope/dim_compose.c	loop*2	match_arr_flag_call
 agg/scope/dim_compose.c	loop*3	sift_agg_scope_dim_pack
 agg/scope/dim_compose.c	loop*4	sift_agg_scope_finalize_dims
-agg/scope/dim_expr.c	loop	derived_dim_walk
+agg/scope/dim_expr.c	loop	derived_dim_walk extract_path_array sift_agg_scope_map_arg_chain
 agg/scope/key_rels.c	allocate loop	side_of
 agg/scope/key_rels.c	allocate loop*4	side_is_tree
 agg/scope/key_rels.c	loop*2	sift_agg_scope_try_key_rels
@@ -1017,9 +1017,9 @@ agg/scope/lookup.c	allocate loop*3	sift_agg_scope_try_deferred_lookup
 agg/scope/lookup.c	loop	add_lookup_key add_lookup_out_walk find_lookup_for_expr lookup_map_isolated lookup_map_key_idx sift_agg_scope_compile_lookup_group sift_agg_scope_lookup_cost sift_agg_scope_lookup_group_rows sift_agg_scope_lookup_out_col
 agg/scope/lookup.c	loop*2	lookup_unique_covered sift_agg_scope_compile_lookups sift_agg_scope_finalize_lookups sift_agg_scope_lookup_paths
 agg/scope/map_each.c	allocate*2 loop*5	sift_agg_scope_try_map_each
-agg/scope/map_each.c	loop	map_rel_isolated
+agg/scope/map_each.c	loop	map_expected_path map_rel_isolated
 agg/scope/map_each.c	loop*3	sift_agg_scope_map_each_prepare
-agg/scope/map_each.c	loop*4	sift_agg_scope_map_each_finalize
+agg/scope/map_each.c	loop*6	sift_agg_scope_map_each_finalize
 agg/scope/marker.c	allocate	marker_keys marker_of sift_agg_marker_unpack
 agg/scope/marker.c	loop	fk_col scope_ord
 agg/scope/match.c	loop	joined_by_member roles_of sift_agg_scope_cte_query sift_agg_scope_folded_semi

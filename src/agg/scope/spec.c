@@ -38,7 +38,8 @@ extra_pack(const ScopeSpec *s)
 	{
 		const int	nslots = s->map_each ? Max(s->nmap_active, 1) : 0;
 
-		ints = list_concat(ints, list_make4_int(s->map_each ? 1 : 0, s->nmap_groups, s->nmap_active, (int) s->map_agg_mask));
+		ints = list_concat(ints, list_make4_int((s->map_each ? 1 : 0) | (s->map_distinct_id ? 2 : 0),
+												s->nmap_groups, s->nmap_active, (int) s->map_agg_mask));
 		for (int i = 0; i < nslots; i++)
 			ints = lappend_int(ints, s->map_slots[i]);
 	}
@@ -141,9 +142,11 @@ extra_unpack(const List *extra, ScopeSpec *s)
 	}
 	if (at + 4 <= list_length(ints))
 	{
+		const int	mf = list_nth_int(ints, at);
 		int			nslots;
 
-		s->map_each = list_nth_int(ints, at) != 0;
+		s->map_each = (mf & 1) != 0;
+		s->map_distinct_id = (mf & 2) != 0;
 		s->nmap_groups = list_nth_int(ints, at + 1);
 		s->nmap_active = list_nth_int(ints, at + 2);
 		s->map_agg_mask = (uint32) list_nth_int(ints, at + 3);

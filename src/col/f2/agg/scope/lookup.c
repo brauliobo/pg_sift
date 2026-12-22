@@ -36,6 +36,7 @@ typedef struct LookupBucket
 	Datum	   *lvals;
 	bool	   *lnulls;
 	bool		has_rows;
+	uint32		map_gen;
 	ScopeAggAcc *aggs;
 } LookupBucket;
 
@@ -255,6 +256,7 @@ find_or_add_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, const SiftSc
 		for (int i = 0; i < sp->nlookup_groups; i++)
 			b->lvals[i] = lvals[i], b->lnulls[i] = lnulls[i];
 		b->has_rows = false;
+		b->map_gen = 0;
 		b->aggs = palloc0(Max(sp->naggs, 1) * sizeof(ScopeAggAcc));
 		acc->ht[h] = ++acc->nb;
 		return b;
@@ -483,11 +485,23 @@ sift_f2_scope_lookup_accum_init(SiftScopeLookupAccum *acc, const ScopeSpec *sp,
 	return true;
 }
 
+static uint32
+next_map_gen(SiftScopeLookupAccum *acc)
+{
+	if (++acc->map_gen == 0)
+	{
+		for (uint32 i = 0; i < acc->nb; i++)
+			acc->buckets[i].map_gen = 0;
+		acc->map_gen = 1;
+	}
+	return acc->map_gen;
+}
+
 static void
 accum_dim_slot(SiftScopeLookupAccum *acc, const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
 			   const SiftScopeDimExt *ext, const SiftScopeLookupState *ls, SiftScopeShape shape,
 			   const SiftScopeRecView *rv, const int *dim_slot, int64 member_id, int32 bucket,
-			   int32 member_seq, int map_slot, int attno, bool *inexact)
+			   int32 member_seq, int map_slot, int attno, uint32 map_gen, bool *inexact)
 {
 	LookupBucket *b;
 
@@ -497,6 +511,12 @@ accum_dim_slot(SiftScopeLookupAccum *acc, const ScopeSpec *sp, SiftF2Scope *sc, 
 						   acc->dvals, acc->dnulls, acc->lvals, acc->lnulls, true, inexact);
 	if (b == NULL)
 		return;
+	if (sp->map_distinct_id && map_slot >= 0)
+	{
+		if (b->map_gen == map_gen)
+			return (void) (*inexact = true);
+		b->map_gen = map_gen;
+	}
 	sift_f2_scope_map_dim_acc(sp, sc, dx, ext, shape, rv->keys, dim_slot, rv->cnt, rv->gm, rv->ge, rv->gb,
 							  attno, b->aggs, &b->has_rows, inexact);
 	if (!*inexact && member_seq > 0 && acc->has_dist)
@@ -550,19 +570,23 @@ sift_f2_scope_lookup_accum_add(SiftScopeLookupAccum *acc, const ScopeSpec *sp,
 			}
 			if (sp->map_each)
 			{
+				const uint32 gen = sp->map_distinct_id ? next_map_gen(acc) : 0;
+
 				for (int s = 0; s < sp->nmap_active && !*inexact; s++)
 					if (rv.gm[sp->map_slots[s]].nn > 0)
 						accum_dim_slot(acc, sp, sc, dx, ext, ls, cube->shape, &rv, dim_slot,
-									   member_id, bucket, member_seq, s, sp->map_slots[s], inexact);
+									   member_id, bucket, member_seq, s, sp->map_slots[s], gen, inexact);
 			}
 			else
 				accum_dim_slot(acc, sp, sc, dx, ext, ls, cube->shape, &rv, dim_slot,
-							   member_id, bucket, member_seq, -1, 0, inexact);
+							   member_id, bucket, member_seq, -1, 0, 0, inexact);
 			if (*inexact) return;
 		}
 	}
 	else if (sp->map_each)
 	{
+		const uint32 gen = sp->map_distinct_id ? next_map_gen(acc) : 0;
+
 		for (int s = 0; s < sp->nmap_active; s++)
 		{
 			const int	attno = sp->map_slots[s];
@@ -580,6 +604,12 @@ sift_f2_scope_lookup_accum_add(SiftScopeLookupAccum *acc, const ScopeSpec *sp,
 			b = find_or_add_bucket(sp, ext, ls, acc, acc->slot_grp[s], bucket, member_id,
 								   acc->dvals, acc->dnulls, acc->lvals, acc->lnulls, true, inexact);
 			if (b == NULL) return;
+			if (sp->map_distinct_id)
+			{
+				if (b->map_gen == gen)
+					return (void) (*inexact = true);
+				b->map_gen = gen;
+			}
 			accumulate_cube_slot(sp, cube, attno, member_seq, b, inexact);
 			if (*inexact) return;
 		}

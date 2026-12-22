@@ -60,6 +60,7 @@ typedef struct SiftScopeLookupAccum
 	bool		has_float_meas;
 	bool		has_dist;
 	int32		member_seq;
+	uint32		map_gen;
 } SiftScopeLookupAccum;
 
 extern uint32 sift_f2_scope_lookup_tuple_hash(const SiftScopeLookupTable *tbl, const int64 *ik, const Datum *tk);

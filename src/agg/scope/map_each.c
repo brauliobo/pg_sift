@@ -36,14 +36,15 @@ is_int_oid(Oid t)
 	return t == INT2OID || t == INT4OID || t == INT8OID;
 }
 
-bool
-sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
-						  bool allow_join, int *col_out, bool *is_text_out)
+static bool
+map_rel_fn_path(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
+				bool allow_join, int *col_out, bool *is_text_out, List **path_out)
 {
 	const RangeTblEntry *rte;
 	const RangeTblFunction *rtf;
 	const FuncExpr *fe;
-	const Node *arg;
+	const Var  *var;
+	List	   *path = NIL;
 	int			col = 0;
 
 	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL || (!allow_join && (rel->joininfo != NIL || rel->has_eclass_joins)) ||
@@ -59,22 +60,25 @@ sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopeP
 	fe = (const FuncExpr *) rtf->funcexpr;
 	if ((fe->funcid != F_JSONB_EACH && fe->funcid != F_JSONB_EACH_TEXT) || list_length(fe->args) != 1)
 		return false;
-	arg = sift_strip_relabel(linitial(fe->args));
-	if (!IsA(arg, Var) || ((const Var *) arg)->varlevelsup != 0)
+	var = sift_agg_scope_map_arg_chain(linitial(fe->args), path_out != NULL ? &path : NULL);
+	if (var == NULL || !bms_is_member(var->varno, rel->lateral_relids))
 		return false;
-	if (!bms_is_member(((const Var *) arg)->varno, rel->lateral_relids))
+	if (p != NULL && (col = sift_agg_scope_index_col(p, var)) < 1)
 		return false;
-	if (p != NULL)
-	{
-		col = sift_agg_scope_index_col(p, (const Var *) arg);
-		if (col < 1)
-			return false;
-	}
 	if (col_out != NULL)
 		*col_out = col;
 	if (is_text_out != NULL)
 		*is_text_out = (fe->funcid == F_JSONB_EACH_TEXT);
+	if (path_out != NULL)
+		*path_out = path;
 	return true;
+}
+
+bool
+sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
+						  bool allow_join, int *col_out, bool *is_text_out)
+{
+	return map_rel_fn_path(root, rel, p, allow_join, col_out, is_text_out, NULL);
 }
 
 static bool
@@ -389,6 +393,36 @@ eval_map_key_expr(Index map_relid, const char *key_str, Node *expr)
 	return sift_agg_scope_eval_const(map_key_subst_mutator(copyObject(expr), &sub), expr);
 }
 
+static const SiftColSchema *
+map_col_schema(const ScopePlan *p, SiftStoreSchema *sch)
+{
+	if (p->index != NULL)
+		return sift_col_rel(p->irel)->schema;
+	return p->ops->schema(p->spec.relid, true, sch) ? sch->leaves : NULL;
+}
+
+static char *
+map_expected_path(const SiftColSchema *cs, int att, const List *path)
+{
+	const char *col_name = NULL;
+	StringInfoData b;
+
+	for (int c = 0; c < cs->ncols; c++)
+		if (cs->cols[c].attno == att && cs->cols[c].name != NULL)
+		{
+			col_name = cs->cols[c].name;
+			break;
+		}
+	if (col_name == NULL)
+		return NULL;
+	initStringInfo(&b);
+	appendStringInfoString(&b, col_name);
+	foreach_node(String, k, path)
+		appendStringInfo(&b, ".%s", strVal(k));
+	appendStringInfoString(&b, ".*");
+	return b.data;
+}
+
 bool
 sift_agg_scope_map_each_prepare(ScopePlan *p)
 {
@@ -398,14 +432,26 @@ sift_agg_scope_map_each_prepare(ScopePlan *p)
 	uint8		scale0 = 0;
 	bool		flt0 = false;
 	bool		all_bins = true;
+	List	   *map_path = NIL;
+	SiftStoreSchema sch;
+	const SiftColSchema *cs;
+	char	   *want_path;
 
-	if (p->map_rel == NULL || !sift_agg_scope_map_rel_fn(p->root, p->map_rel, p, p->nlookup_rels > 0, &p->map_col, &p->map_is_text))
+	if (p->map_rel == NULL || !map_rel_fn_path(p->root, p->map_rel, p, p->nlookup_rels > 0, &p->map_col, &p->map_is_text, &map_path))
+		return false;
+	cs = map_col_schema(p, &sch);
+	if (cs == NULL || (want_path = map_expected_path(cs, p->map_col, map_path)) == NULL)
 		return false;
 	for (int m = 0; m < p->layout.nmeas; m++)
 	{
+		const int	vl = p->layout.meas_path[m] - 1;
+		const int	grp = (vl >= 0 && vl < cs->ncols) ? cs->cols[vl].parent : -1;
+
 		if (((p->layout.complete_map_meas >> m) & 1) == 0 ||
 			p->layout.meas_col[m] != p->map_col || p->layout.meas_path[m] <= 0 ||
-			p->layout.meas_key[m][0] == '\0')
+			p->layout.meas_key[m][0] == '\0' ||
+			grp < 0 || grp >= cs->ncols || cs->cols[grp].kind != SIFT_COLK_GROUP ||
+			strcmp(cs->cols[grp].path, want_path) != 0)
 			continue;
 		if (ncands == 0)
 		{
@@ -543,10 +589,7 @@ map_leaf_cast_ok(const ScopePlan *p, Oid typid)
 
 	if (path < 1)
 		return false;
-	if (p->index != NULL)
-		cs = sift_col_rel(p->irel)->schema;
-	else if (p->ops->schema(p->spec.relid, true, &sch))
-		cs = sch.leaves;
+	cs = map_col_schema(p, &sch);
 	if (cs == NULL || path > cs->ncols)
 		return false;
 	int_casts = p->ops->jsonb != NULL && p->ops->jsonb->exact_values && p->ops->jsonb->int_casts;
@@ -870,12 +913,36 @@ sift_agg_scope_map_each_finalize(ScopePlan *p)
 	}
 	if (p->has_map_distinct_id && p->spec.nmap_active > 1)
 	{
-		if (p->spec.nmap_groups == 0)
-			return false;
-		for (int i = 0; i < p->spec.nmap_active; i++)
+		bool		static_inj = p->spec.nmap_groups > 0;
+
+		for (int i = 0; static_inj && i < p->spec.nmap_active; i++)
 			for (int j = 0; j < i; j++)
 				if (sift_agg_scope_const_lists_equal(list_nth(p->spec.map_slot_vals, i), list_nth(p->spec.map_slot_vals, j)))
-					return false;
+				{
+					static_inj = false;
+					break;
+				}
+		if (!static_inj)
+		{
+			bool		has_map_lookup = false;
+
+			for (int i = 0; i < p->spec.nlookup_groups && !has_map_lookup; i++)
+			{
+				const ScopeLookupGroup *lg = &p->spec.lookup_groups[i];
+
+				if (!lg->is_key)
+					continue;
+				for (int j = 0; j < p->spec.lookups[lg->lookup].nkeys; j++)
+					if (p->spec.lookups[lg->lookup].keys[j].kind == SCOPE_LKEY_MAP_KEY)
+					{
+						has_map_lookup = true;
+						break;
+					}
+			}
+			if (!has_map_lookup)
+				return false;
+			p->spec.map_distinct_id = true;
+		}
 	}
 	return true;
 }

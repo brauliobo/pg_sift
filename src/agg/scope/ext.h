@@ -106,6 +106,7 @@ extern bool sift_agg_scope_finalize_bin_bands(ScopePlan *p);
 extern bool sift_agg_scope_compile_member_rollup(ScopePlan *p, List *tlist);
 extern bool sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
 									  bool allow_join, int *col_out, bool *is_text_out);
+extern const Var *sift_agg_scope_map_arg_chain(const Node *e, List **path_out);
 extern bool sift_agg_scope_mentions_rel(Node *n, Index relid);
 
 /* The value of a constant of float4, float8, int2, int4 or int8 as a double: false for a NULL, another type, or an int8 out of the exact range of a double */

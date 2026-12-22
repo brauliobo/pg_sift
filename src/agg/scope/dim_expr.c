@@ -13,6 +13,10 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "utils/array.h"
+#include "utils/builtins.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
 
 #include "agg/safety.h"
 #include "agg/scope/dim_expr.h"
@@ -240,4 +244,115 @@ sift_agg_scope_derived_dim_rewrite(const ScopePlan *p, const Expr *g)
 		return NULL;
 	fix_opfuncids(out);
 	return (Expr *) out;
+}
+
+static bool
+map_path_key_ok(const char *ks, bool object_only)
+{
+	return strpbrk(ks, ".[]*#") == NULL &&
+		(!object_only || strchr(" +-0123456789", ks[strspn(ks, " \t\n\r\v\f")]) == NULL);
+}
+
+static const char *
+map_text_const(const Node *n, bool object_only)
+{
+	const char *ks;
+
+	n = sift_strip_relabel((Node *) n);
+	if (!IsA(n, Const) || ((const Const *) n)->constisnull || ((const Const *) n)->consttype != TEXTOID)
+		return NULL;
+	ks = TextDatumGetCString(((const Const *) n)->constvalue);
+	return map_path_key_ok(ks, object_only) ? ks : NULL;
+}
+
+static bool
+extract_path_array(const Node *a, List **seg_out)
+{
+	List	   *seg = NIL;
+
+	a = sift_strip_relabel((Node *) a);
+	if (IsA(a, ArrayExpr))
+	{
+		foreach_ptr(Node, elem, ((const ArrayExpr *) a)->elements)
+		{
+			const char *ks = map_text_const(elem, true);
+
+			if (ks == NULL)
+				return false;
+			seg = lappend(seg, makeString(pstrdup(ks)));
+		}
+		return (*seg_out = seg), true;
+	}
+	if (!IsA(a, Const) || ((const Const *) a)->constisnull || ((const Const *) a)->consttype != TEXTARRAYOID)
+		return false;
+	{
+		ArrayType  *arr = DatumGetArrayTypeP(((const Const *) a)->constvalue);
+		Datum	   *el;
+		bool	   *nl;
+		int			n;
+
+		if (ARR_NDIM(arr) > 1)
+			return false;
+		if (ARR_NDIM(arr) == 1)
+		{
+			deconstruct_array_builtin(arr, TEXTOID, &el, &nl, &n);
+			for (int i = 0; i < n; i++)
+			{
+				const char *ks;
+
+				if (nl[i] || !map_path_key_ok((ks = TextDatumGetCString(el[i])), true))
+					return false;
+				seg = lappend(seg, makeString(pstrdup(ks)));
+			}
+		}
+	}
+	return (*seg_out = seg), true;
+}
+
+const Var *
+sift_agg_scope_map_arg_chain(const Node *e, List **path_out)
+{
+	List	   *path = NIL;
+
+	for (e = sift_strip_relabel((Node *) e); e != NULL; e = sift_strip_relabel((Node *) e))
+	{
+		if (IsA(e, OpExpr) || IsA(e, FuncExpr))
+		{
+			const Oid	fn = IsA(e, OpExpr) ? get_opcode(((const OpExpr *) e)->opno) : ((const FuncExpr *) e)->funcid;
+			const List *args = IsA(e, OpExpr) ? ((const OpExpr *) e)->args : ((const FuncExpr *) e)->args;
+			List	   *seg = NIL;
+			const char *ks;
+
+			if (list_length(args) != 2)
+				return NULL;
+			if (fn == F_JSONB_OBJECT_FIELD && (ks = map_text_const(lsecond(args), false)) != NULL)
+				path = lcons(makeString(pstrdup(ks)), path);
+			else if (fn == F_JSONB_EXTRACT_PATH && extract_path_array(lsecond(args), &seg))
+				path = list_concat(seg, path);
+			else
+				return NULL;
+			e = linitial(args);
+			continue;
+		}
+		if (IsA(e, SubscriptingRef))
+		{
+			List	   *sub = NIL;
+			const Var  *v = sift_agg_doc_chain((const Expr *) e, &sub);
+
+			if (v == NULL || v->varlevelsup != 0)
+				return NULL;
+			foreach_node(String, s, sub)
+				if (!map_path_key_ok(strVal(s), true))
+					return NULL;
+			if (path_out != NULL)
+				*path_out = list_concat(sub, path);
+			return v;
+		}
+		break;
+	}
+	if (e == NULL || !IsA(e, Var) || ((const Var *) e)->varlevelsup != 0)
+		return NULL;
+	if (path_out != NULL)
+		*path_out = path;
+	return (const Var *) e;
 }

@@ -193,6 +193,7 @@ typedef struct ScopeSpec
 	Oid			fetch_index;	/* topk: the unique index of the facts its rows are fetched by for the columns no leaf holds */
 	int			fetch_col;		/* topk: the index column of its key */
 	bool		map_each;		/* CROSS JOIN LATERAL jsonb_each(map): expand stored complete map slots */
+	bool		map_distinct_id;	/* runtime proof: active map slots map injectively per dim cell for count(DISTINCT id) */
 	int			nmap_groups;	/* number of SCOPE_COL_MAP_KEY columns */
 	int			nmap_active;	/* number of surviving stored map slots */
 	uint8		map_slots[SIFT_SCOPE_LAYOUT_MEAS];

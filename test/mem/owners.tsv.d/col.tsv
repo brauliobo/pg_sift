@@ -1433,7 +1433,7 @@ col/f2/agg/scope/lookup.c	allocate*2 loop	emit_lookup_bucket emit_zero_lookup_ro
 col/f2/agg/scope/lookup.c	allocate*4 loop*5	count_lookup_distinct
 col/f2/agg/scope/lookup.c	allocate*6 loop	sift_f2_scope_lookup_accum_init
 col/f2/agg/scope/lookup.c	allocate*7 loop*8	find_or_add_bucket
-col/f2/agg/scope/lookup.c	loop	accumulate_dim_member_dist sift_f2_scope_lookup_accum_emit
+col/f2/agg/scope/lookup.c	loop	accumulate_dim_member_dist next_map_gen sift_f2_scope_lookup_accum_emit
 col/f2/agg/scope/lookup.c	loop*2	accumulate_cube_slot lookup_bucket_hash lookup_dim_slots_ok probe_lookup_table resolve_all_lookups
 col/f2/agg/scope/lookup.c	loop*3	sift_f2_scope_lookup_accum_add
 col/f2/agg/scope/lookup_prep.c	allocate*5 loop*3	lookup_table_insert
