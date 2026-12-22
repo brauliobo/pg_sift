@@ -355,6 +355,143 @@ exec_empty_victim_fn(FsmCtx *c, SiftXlog *x, Page root, SiftFsmSlabTable *t, Buf
 	return v->nblocks;
 }
 
+typedef struct HostMovePlan
+{
+	BlockNumber owner_blk;
+	BlockNumber prev_blk;
+	BlockNumber target_start;
+} HostMovePlan;
+
+static void
+plan_host_move_cb(Relation rel, Page root, void *arg)
+{
+	HostMovePlan *p = arg;
+	const SiftFsmSlabTable *rt = SLABS(root);
+
+	if (rt->chain == 0)
+		return;
+	SiftFsmSlabDir d = sift_fsm_dir_read(rel, root, NULL);
+
+	for (uint32 page = 1; page < d.npages; page++)
+	{
+		const SiftFsmSlabTable *t = dir_table(&d, (int) page);
+
+		if (t->nslabs <= 1 || sift_fsm_slab_used(&t->slab[0]) != 1)
+			continue;
+		for (uint32 j = 1; j < t->nslabs; j++)
+		{
+			if (t->slab[j].start < t->slab[0].start &&
+				sift_fsm_slab_used(&t->slab[j]) < t->slab[j].nblocks)
+			{
+				p->owner_blk = d.blk[page];
+				p->prev_blk = d.blk[page - 1];
+				p->target_start = t->slab[j].start;
+				break;
+			}
+		}
+		if (p->owner_blk != InvalidBlockNumber)
+			break;
+	}
+	sift_fsm_dir_free(&d);
+}
+
+static BlockNumber
+slab_first_free(const SiftFsmSlab *s)
+{
+	for (uint32 w = 0; w * 64 < s->nblocks; w++)
+	{
+		uint64		bits = s->free[w];
+
+		if (bits != 0)
+		{
+			uint32		bit = w * 64 + (uint32) pg_rightmost_one_pos64(bits);
+
+			if (bit < s->nblocks)
+				return s->start + bit;
+		}
+	}
+	return InvalidBlockNumber;
+}
+
+static uint32
+exec_host_move_fn(FsmCtx *c, SiftXlog *x, Page root, SiftFsmSlabTable *t, Buffer volatile *extra_buf, const void *arg)
+{
+	const HostMovePlan *p = arg;
+	int			at = sift_fsm_table_find(t, p->target_start);
+	BlockNumber new_blk;
+	Page		prev_page = root;
+	SiftFsmSlabTable *pt;
+	Page		new_page;
+	SiftFsmSlabTable *nt;
+	SiftFsmSlab old_host,
+				new_host;
+	uint32		old_off,
+				new_off;
+
+	if (t->nslabs <= 1 || sift_fsm_slab_used(&t->slab[0]) != 1 || at <= 0 ||
+		t->slab[at].start >= t->slab[0].start ||
+		(new_blk = slab_first_free(&t->slab[at])) == InvalidBlockNumber)
+	{
+		sift_fsm_xlog_abort_own(c, x);
+		return 0;
+	}
+	if (p->prev_blk == SIFT_FSM_BLKNO)
+		pt = SLABS(root);
+	else
+	{
+		Buffer		prev_buf = sift_fsm_chain_read_buf(c->rel, p->prev_blk, BUFFER_LOCK_EXCLUSIVE);
+
+		prev_page = sift_xlog_register(x, prev_buf, 0);
+		pt = &SIFT_FSM_CHAINP(prev_page)->slabs;
+	}
+	if (pt->chain != p->owner_blk)
+	{
+		sift_fsm_xlog_abort_own(c, x);
+		return 0;
+	}
+	old_host = t->slab[0];
+	new_host = t->slab[at];
+	old_off = p->owner_blk - old_host.start;
+	new_off = new_blk - new_host.start;
+	old_host.free[old_off / 64] |= UINT64CONST(1) << (old_off % 64);
+	new_host.free[new_off / 64] &= ~(UINT64CONST(1) << (new_off % 64));
+
+	new_page = sift_xlog_register(x, sift_blk_new(c->rel, new_blk), GENERIC_XLOG_FULL_IMAGE);
+	sift_page_init_part(new_page, SIFT_PT_FSM_SLABS, 0, 0);
+	SIFT_FSM_CHAINP(new_page)->magic = SIFT_FSM_CHAIN_MAGIC;
+	nt = &SIFT_FSM_CHAINP(new_page)->slabs;
+	nt->chain = t->chain;
+	nt->nslabs = 1;
+	nt->slab[0] = new_host;
+	for (uint32 k = 1; k < t->nslabs; k++)
+	{
+		SiftFsmSlab s = (int) k == at ? old_host : t->slab[k];
+
+		*sift_fsm_slab_insert(nt, s.start, s.nblocks) = s;
+	}
+	sift_fsm_slab_page_seal(new_page);
+	pt->chain = new_blk;
+	if (prev_page != root)
+		sift_fsm_slab_page_seal(prev_page);
+	++*sift_fsm_chain_stamp(root);
+	sift_fsm_root_seal(root);
+	sift_fsm_xlog_done(c, x);
+	return 1;
+}
+
+/* Move a chain page whose host slab holds only itself into a lower slab on the same page so its empty host slab can be recycled. */
+static bool
+relocate_empty_chain_host(FsmCtx *c)
+{
+	HostMovePlan plan = {.owner_blk = InvalidBlockNumber};
+	SiftXlog	x = {0};
+
+	with_root_share(c->rel, plan_host_move_cb, &plan, InterruptHoldoffCount);
+	if (plan.owner_blk == InvalidBlockNumber)
+		return false;
+	return exec_owner_xlog_try(c, &x, plan.owner_blk, exec_host_move_fn, &plan, InterruptHoldoffCount) > 0;
+}
+
 uint32
 sift_fsm_recycle_slabs_batch(FsmCtx *c, uint32 limit, bool truncating)
 {
@@ -369,7 +506,11 @@ sift_fsm_recycle_slabs_batch(FsmCtx *c, uint32 limit, bool truncating)
 		uint32		batch_got = 0;
 
 		if (nplan == 0)
+		{
+			if (truncating && relocate_empty_chain_host(c))
+				continue;
 			break;
+		}
 		for (uint32 i = 0; i < nplan; i++)
 		{
 			SiftXlog	x = {0};
@@ -390,7 +531,11 @@ sift_fsm_recycle_slabs_batch(FsmCtx *c, uint32 limit, bool truncating)
 		}
 		returned += batch_got;
 		if (nplan < cap)
+		{
+			if (truncating && relocate_empty_chain_host(c))
+				continue;
 			break;
+		}
 		left -= nplan;
 	}
 	return returned;

@@ -121,9 +121,6 @@ CREATE INDEX items_scope ON items_tbl USING sift_scope (member_id, day)
 	WITH (pairs = 'member_groups(member_id, group_id)', measures = 'val', refresh = 'manual');
 SQL
 
-node_clone "$p" "$s" 2 "hot_standby_feedback = on"
-node_start "$s" || bail "standby start failed"
-
 # 1. Pre-compute scope admission: tight headroom defers before compute with 0 dirty blocks and 0 WAL.
 sql "$p" "UPDATE member_groups SET group_id = 5 WHERE member_id = 1" "VACUUM FREEZE member_groups" "CHECKPOINT" >/dev/null || bail "scope edit failed"
 before_mv=$(sql "$p" "SELECT manifest_version FROM sift._test_f2_meta('records_scope')")
@@ -161,6 +158,9 @@ sql "$p" "DELETE FROM records WHERE ((id - 1) / 64) % 32 < 18 AND id % 64 = 10" 
 	"VACUUM (FREEZE) records" >/dev/null || bail "dirty 72 granules failed"
 
 # Hold a standby snapshot during maintenance to exercise standby pacing.
+node_clone "$p" "$s" 2 "hot_standby_feedback = on
+wal_receiver_status_interval = 1"
+node_start "$s" || bail "standby start failed"
 sess_open "$s" stby_snap
 sess_say stby_snap "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM records;"
 
@@ -265,7 +265,12 @@ done
 check "manual sift.maintain drains to done on follow-up calls" test "$m_done" = t
 check "zero duplicate decoding across manual bounded claims ($m_tot == $dirty_rows)" test "$m_tot" -eq "$dirty_rows"
 
-# 4. Concurrent compaction + manual maintain + standby parity.
+# 4. Release standby snapshot so quarantine backpressure clears, then concurrent compaction + manual maintain + standby parity.
+sess_say stby_snap "COMMIT;"
+sess_close stby_snap
+post_xid=$(sql "$p" "SELECT pg_current_xact_id()::text::bigint")
+wait_for "[[ \$(sql \"\$p\" \"SELECT xmin IS NULL OR xmin::text::bigint >= $post_xid FROM pg_replication_slots WHERE slot_name = 'rc9_maint_stby'\") == t ]]" 10 || bail "standby feedback xmin did not advance"
+
 sql "$p" <<'SQL' >/dev/null || bail "concurrent compaction setup failed"
 INSERT INTO records SELECT 9000 + g, 1 + (g % 32), g % 16, DATE '2025-02-01' + (g % 28), (g % 50) + 1, md5((9000 + g)::text)
 FROM generate_series(1, 256) g;
@@ -283,9 +288,6 @@ out=$(sql "$p" "SELECT busy, status FROM sift.maintain('records_pa')") || bail "
 check "post-compaction records_pa maintain reports done" test "$out" = 'f|done'
 out=$(sql "$p" "SELECT busy, status FROM sift.maintain('records_scope')") || bail "post-compaction scope maintain failed"
 check "post-compaction records_scope maintain reports done" test "$out" = 'f|done'
-
-sess_say stby_snap "COMMIT;"
-sess_close stby_snap
 
 # Wait for standby to catch up to primary WAL LSN.
 pri_lsn=$(sql "$p" "SELECT pg_current_wal_lsn()")

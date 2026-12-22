@@ -360,7 +360,10 @@ sift_fsm_quarantine_refresh(Relation rel, Page root, const SiftFsmPageData *queu
 FullTransactionId
 sift_fsm_quarantine_lag(Relation rel, uint64 held, FullTransactionId standby_lag)
 {
-	if (held > Max(RelationGetNumberOfBlocks(rel) / SIFT_FSM_LAG_PRESSURE_DIV, SIFT_FSM_LAG_MIN_BLOCKS))
+	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+
+	if (held > Max(nblocks / SIFT_FSM_LAG_PRESSURE_DIV, SIFT_FSM_LAG_MIN_BLOCKS) ||
+		(nblocks > 0 && held * 100 >= (uint64) nblocks * SIFT_FSM_PIN_BACKPRESSURE_PCT))
 		return InvalidFullTransactionId;
 	return standby_lag;
 }

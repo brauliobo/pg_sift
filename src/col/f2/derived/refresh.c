@@ -612,6 +612,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 
 			if (step != NULL && !building && base->rel != NULL &&
 				previous.header.derived_state == SIFT_DERIVED_READY && previous.n > 0 &&
+				previous.resume.src_gen == 0 && previous.header.synced_base_manifest_version != 0 &&
 				sift_fsm_quarantine_backpressure_min(index, 1))
 			{
 				sift_maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
