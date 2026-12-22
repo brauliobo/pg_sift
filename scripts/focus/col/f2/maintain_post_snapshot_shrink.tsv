@@ -1,0 +1,1 @@
+col/f2/maintain_post_snapshot_shrink	src/col/f2/tail.c:relocate_window src/col/f2/vacuum/run.c:settle_due src/col/f2/vacuum/run.c:sift_f2_vacuum_run_step

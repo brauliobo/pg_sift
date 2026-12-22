@@ -37,6 +37,7 @@
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
+#include "col/f2/tail_plan.h"
 #include "col/f2/tier/host.h"
 #include "col/f2/vacuum/int.h"
 #include "col/f2/vacuum/parallel.h"
@@ -70,7 +71,7 @@
 
 /* The slabs that are due (f2_del_slab.h) become parts, the deletion vectors are consolidated; a young slab of references stays for the next row that rewrites one of its rows */
 static void
-settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
+settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon, bool backpressure)
 {
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	const uint64 budget = sift_f2_step_budget();
@@ -82,7 +83,7 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 		SiftSlabDue slab = sift_l0_slab_due(rel, e, horizon);
 
 		sift_vacuum_delay_point();
-		if (slab.state == SIFT_SLAB_DUE)
+		if (!backpressure && slab.state == SIFT_SLAB_DUE)
 			(void) sift_l0_slab_flush_at(rel, e->part_id, e->key_lo, spec, slab.head);
 		if (!sift_maint_step_spent(budget) && sift_part_pd_head(rel, e) != InvalidBlockNumber && (!AmAutoVacuumWorkerProcess() || sift_pend_del_foldable(rel, e->part_id, e->key_lo, 0, false, NULL)))
 			(void) sift_del_bulk(rel, e->part_id, e->key_lo, NULL, 0, true, spec);
@@ -554,18 +555,27 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 			vac_hold = sift_maint_rel_vacuum_begin(RelationGetRelid(rel), capture_cutoff);
 		sift_f2_trace_begin(&tr, rel, SIFT_JOB_VACUUM, info->message_level == INFO);
 		sift_errctx_push(&ctx, RelationGetRelid(rel));
-		sift_horizon_vacuum_read_begin(rel);
-		vac_read = true;
-		sift_stage_flush(rel);
-		if (sift_f2_journal_trim(rel))
+		const uint64 reclaimed_before = sift_fsm_reclaim(rel);
+		const bool	quarantine_released = !full && reclaimed_before >= SIFT_FSM_PIN_MIN_BLOCKS;
+
+		if (reclaimed_before > 0)
 			changed = true;
-		sift_f2_trace_phase(&tr, "settle");
-		if (full)
-			(void) sift_f2_settled_manifest(rel, &f->spec);
-		else
-			settle_due(rel, &f->spec, horizon);
-		sift_horizon_vacuum_read_end(rel);
-		vac_read = false;
+		{
+			const bool	settle_bp = !full && sift_fsm_quarantine_backpressure(rel);
+
+			sift_horizon_vacuum_read_begin(rel);
+			vac_read = true;
+			sift_stage_flush(rel);
+			if (sift_f2_journal_trim(rel))
+				changed = true;
+			sift_f2_trace_phase(&tr, "settle");
+			if (full)
+				(void) sift_f2_settled_manifest(rel, &f->spec);
+			else
+				settle_due(rel, &f->spec, horizon, settle_bp);
+			sift_horizon_vacuum_read_end(rel);
+			vac_read = false;
+		}
 		if (sift_fsm_reclaim(rel) > 0)
 			changed = true;
 		{
@@ -699,14 +709,20 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 		within &= !sift_maint_step_spent(sift_f2_step_budget());
 		if (here && within)
 		{
+			if (written > 0 && sift_fsm_reclaim(rel) > 0)
+				changed = true;
 			SiftColMetaPageData cur_meta = sift_col_meta_read(rel);
+			const uint64 reusable = sift_fsm_reusable_blocks(rel);
+			const bool	bloated = quarantine_released ||
+				(reusable >= SIFT_FSM_PIN_MIN_BLOCKS &&
+				 reusable * 100 >= (uint64) cur_meta.high_water * SIFT_TAIL_RELOCATE_PCT);
 			const bool	append_work = mode == SIFT_F2_VACUUM_MAINTAIN && stats->tuples_removed == 0 &&
-				meta_before.total_dead == 0 &&
+				meta_before.total_dead == 0 && !bloated &&
 				(written > 0 || ((cur_meta.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 && cur_meta.total_l0 > 0));
 
 			if (!append_work)
 				(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, mode != SIFT_F2_VACUUM_MERGE_ALL && scopes_refreshed > 0, false,
-												mode == SIFT_F2_VACUUM_MAINTAIN ? pass_gen_floor : 0, NULL);
+												mode == SIFT_F2_VACUUM_MAINTAIN && !quarantine_released ? pass_gen_floor : 0, NULL);
 		}
 		if (here)
 		{

@@ -168,6 +168,7 @@ TESTING_REGRESS += col/f2/maint_due_rank
 TESTING_REGRESS += col/f2/maint_parallel
 TESTING_REGRESS += col/f2/maint_regress
 TESTING_REGRESS += col/f2/maint_starve_clear
+TESTING_REGRESS += col/f2/maintain_post_snapshot_shrink
 TESTING_REGRESS += col/f2/maintenance_cost
 TESTING_REGRESS += col/f2/map_preagg_cost_prune
 TESTING_REGRESS += col/f2/map_preagg_edge_day_stitch

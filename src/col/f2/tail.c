@@ -619,6 +619,7 @@ static bool
 relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint64 skip_gen_from, bool skip_l0, SiftU64Set *moved_gens, uint8 *key, bool *deferred, bool *lock_skipped)
 {
 	SiftColMetaPageData meta;
+	BlockNumber	hw_before;
 	MemoryContext pass;
 	MemoryContext old;
 	uint64		reusable;
@@ -632,6 +633,7 @@ relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 		memset(key, 0, SIFT_BOUND_BYTES);
 		return false;
 	}
+	hw_before = sift_col_meta_read(rel).high_water;
 	(void) sift_fsm_tail_shrink(rel, false);
 	meta = sift_col_meta_read(rel);
 	reusable = sift_fsm_reusable_blocks(rel);
@@ -662,7 +664,7 @@ relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(pass);
 	sift_mem_release_os(freed);
-	return sift_col_meta_read(rel).high_water < meta.high_water ||
+	return sift_col_meta_read(rel).high_water < hw_before ||
 		sift_fsm_reusable_blocks(rel) > reusable || (pinned > 0 && sift_fsm_meta_used_from(rel, top) < pinned);
 }
 
