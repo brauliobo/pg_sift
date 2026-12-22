@@ -247,6 +247,29 @@ sift_morsel_claim(SiftMorselQueue *q, uint32 participant, SiftMorsel *m)
 	}
 }
 
+uint32
+sift_morsel_drain(SiftMorselQueue *q)
+{
+	uint32		drained = 0;
+
+	for (uint32 l = 0; l < q->n_lanes; l++)
+	{
+		SiftMorselLane *lane = &q->lanes[l];
+		uint32		cur = pg_atomic_read_u32(&lane->cursor);
+
+		while (cur < lane->end)
+		{
+			if (pg_atomic_compare_exchange_u32(&lane->cursor, &cur, lane->end))
+			{
+				drained += lane->end - cur;
+				break;
+			}
+		}
+		lane_mark_empty(q, l);
+	}
+	return drained;
+}
+
 uint64
 sift_morsel_theta_load(SiftMorselQueue *q)
 {

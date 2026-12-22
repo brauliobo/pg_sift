@@ -33,6 +33,10 @@ extern void sift_agg_rows_put(SiftAggRows *r, const Datum *values, const bool *i
 extern void sift_agg_rows_put_raw(SiftAggRows *r, const int64 *ival, const char *const *str, const uint32 *slen, const bool *isnull, uint64 tid);
 /* What a row must beat to stay, as the scan takes it (col/f2/sink/sink.h): kept up to date by sift_agg_rows_update; NULL when the first sort column is not an integer the zones of a granule bound */
 extern const SiftF2Bound *sift_agg_rows_bound(const SiftAggRows *r);
+struct SiftAtomicBound;
+/* Share the leading integer sort-key threshold across parallel workers via a SiftAtomicBound */
+extern void sift_agg_rows_set_shared_bound(SiftAggRows *r, struct SiftAtomicBound *shared);
+extern void sift_agg_rows_sync_bound(SiftAggRows *r);
 /* Key k of a row Top-N reads its first sort column, a text in byte order: the scan gives it as the codes of a dictionary, which bound the rows */
 extern bool sift_agg_rows_code_key(const SiftAggSpec *spec, int k);
 /* The rows the first sort column, a text in byte order, left out by their dictionary codes alone (EXPLAIN ANALYZE) */

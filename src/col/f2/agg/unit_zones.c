@@ -91,11 +91,17 @@ bool
 sift_agg_scan_zones(SiftAggScan *s, const SiftParPlan *plan, AttrNumber attno, SiftUnitZone *out)
 {
 	const AggScan *v = s;
+	const SiftColRel *rel;
 	int			leaf;
 
 	if (v->scan == NULL)
 		return false;
-	leaf = sift_col_rel(v->host)->first[attno];
+	rel = sift_col_rel(v->host);
+	if (attno <= 0 || attno > rel->natts)
+		return false;
+	leaf = rel->first[attno];
+	if (leaf < 0 || rel->schema->cols[leaf].store != SIFT_COLS_INT)
+		return false;
 	for (uint32 i = 0; i < plan->nrefs; i++)
 	{
 		const SiftParPartRef *ref = &((const SiftParPartRef *) plan->refs)[i];

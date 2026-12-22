@@ -97,6 +97,8 @@ extern void sift_morsel_lane_plan_add(SiftMorselLanePlan *p, uint32 ngranules, u
 extern void sift_morsel_lane_plan_finish(SiftMorselLanePlan *p, SiftMorselQueue *q);
 /* The next run of granules for the participant (0 .. n_participants - 1), false when the list is consumed */
 extern bool sift_morsel_claim(SiftMorselQueue *q, uint32 participant, SiftMorsel *m);
+/* Atomically consume all unclaimed granules across every lane and return how many were drained */
+extern uint32 sift_morsel_drain(SiftMorselQueue *q);
 /* The bound shared by a Top-N tournament: 0 until a participant has K rows; sift_morsel_theta_raise keeps the larger of the stored and the given bits */
 extern uint64 sift_morsel_theta_load(SiftMorselQueue *q);
 extern void sift_morsel_theta_raise(SiftMorselQueue *q, uint64 bits);

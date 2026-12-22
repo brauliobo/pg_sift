@@ -28,6 +28,7 @@ extern SiftAggParReader *sift_agg_par_reader(SiftAggParDsmHdr *h);
 extern void sift_agg_par_reader_close(SiftAggParReader *r);
 extern void sift_agg_par_begin_unit(SiftAggParDsmHdr *h, SiftAggParReader *r, const SiftStoreParOps *ops, SiftAggScan *scan, uint32 child);
 extern const SiftParPartHdr *sift_agg_par_read_unit(SiftAggParDsmHdr *h, SiftAggParReader *r, SiftMorsel *range, SiftMorsel *unit);
+extern bool sift_agg_par_unit_excluded(const SiftAggParDsmHdr *h, const SiftAggParReader *r, const SiftF2Bound *b, bool *stop);
 
 typedef struct SiftAggParOwner
 {

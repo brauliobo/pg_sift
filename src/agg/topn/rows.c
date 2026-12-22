@@ -23,6 +23,7 @@
 #include "agg/topn/topk_run.h"
 #include "core/compat.h"
 #include "core/float4.h"
+#include "core/par/topk.h"
 #include "core/popcount.h"
 #include "core/simd_kern.h"
 
@@ -41,6 +42,7 @@ struct SiftAggRows
 	Oid			base_typid[SIFT_AGG_MAX_KEYS];	/* of each key: the type of a domain's values */
 	char		sbuf[SIFT_AGG_MAX_KEYS][SHORT_TEXT_MAX + 1];
 	SiftF2Bound bound;
+	SiftAtomicBound *shared_bound;	/* optional cross-worker Top-N threshold (SAGG_P_ROWS) */
 	bool		bounded;		/* the first sort column is an integer: the heap's worst row bounds what a granule must hold */
 	bool		by_code;		/* the first sort column is a text in byte order: a dictionary lists its strings in that order, so the codes bound the rows as the strings do */
 	bool		simd_key0;		/* the first sort column has a standard numeric order: SIMD-filter batches against the heap's worst */
@@ -275,6 +277,40 @@ const SiftF2Bound *
 sift_agg_rows_bound(const SiftAggRows *r)
 {
 	return r->bounded ? &r->bound : NULL;
+}
+
+void
+sift_agg_rows_set_shared_bound(SiftAggRows *r, SiftAtomicBound *shared)
+{
+	r->shared_bound = shared;
+}
+
+void
+sift_agg_rows_sync_bound(SiftAggRows *r)
+{
+	uint64		sb;
+
+	if (!r->bounded || r->shared_bound == NULL)
+		return;
+	if (r->bound.active && !r->bound.worst_null)
+	{
+		const uint64 key = sift_bound_key_i64(r->bound.value, r->bound.desc);
+
+		if (key != 0)
+			sift_bound_raise(r->shared_bound, key);
+	}
+	sb = sift_bound_load(r->shared_bound);
+	if (sb != 0)
+	{
+		const int64 sv = sift_bound_i64(sb, r->bound.desc);
+
+		if (!r->bound.active || (!r->bound.worst_null && (r->bound.desc ? sv > r->bound.value : sv < r->bound.value)))
+		{
+			r->bound.active = true;
+			r->bound.worst_null = false;
+			r->bound.value = sv;
+		}
+	}
 }
 
 uint32
@@ -558,6 +594,7 @@ sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *key
 		r->bound.worst_null = worst_null;
 		if (r->bound.active && !worst_null)
 			r->bound.value = bound_value(spec->key[spec->topk_item[0].pos].typid, worst);
+		sift_agg_rows_sync_bound(r);
 	}
 }
 

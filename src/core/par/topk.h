@@ -62,6 +62,7 @@ extern void sift_bound_raise(SiftAtomicBound *b, uint64 key);
 
 /* v as a key: desc, a larger value is the better, and the bound rises with the K-th best; else a smaller one is, and the bound falls */
 extern uint64 sift_bound_key_i64(int64 v, bool desc);
+extern int64 sift_bound_i64(uint64 key, bool desc);
 /* A score as a key (the larger the better), and back */
 extern uint64 sift_bound_key_f32(float v);
 extern float sift_bound_f32(uint64 key);

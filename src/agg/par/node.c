@@ -679,18 +679,22 @@ scan_reserved_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *stat
 {
 	sift_phase_visit(sift_resource_id(agg_parallel_rows, scan_reserved_rows_visits, count));
 	SiftAggParDsmHdr *h = pn->hdr;
+	SiftMorselQueue *q = sift_agg_par_morsels(h);
 	uint32		pid;
 	SiftAggScan **scan;
 	SiftAggParWorkerStats *work;
 	SiftMorsel	m;
 	SiftAggParReader *reader;
 
+	sift_agg_rows_set_shared_bound(rows, &q->topn_theta);
 	pid = pg_atomic_fetch_add_u32(&h->next_pid, 1);
 	reader = sift_agg_par_reader(h);
 	scan = palloc0(pn->nsources * sizeof(*scan));
 	work = sift_agg_par_stats(h, (int) pid);
-	while (sift_morsel_claim(sift_agg_par_morsels(h), pid, &m))
+	while (sift_morsel_claim(q, pid, &m))
 	{
+		bool		stop = false;
+
 		while (m.n)
 		{
 			SiftMorsel	unit;
@@ -700,6 +704,18 @@ scan_reserved_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *stat
 			const SiftStoreParOps *ops = sift_agg_src_par(src);
 
 			CHECK_FOR_INTERRUPTS();
+			sift_agg_rows_sync_bound(rows);
+			if (sift_agg_par_unit_excluded(h, reader, sift_agg_rows_bound(rows), &stop))
+			{
+				stats->grans_pruned_zone += unit.n;
+				if (stop)
+				{
+					stats->grans_pruned_zone += m.n + sift_morsel_drain(q);
+					m.n = 0;
+					break;
+				}
+				continue;
+			}
 			if (scan[k] == NULL)
 			{
 				scan[k] = ops->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, pn->snap, stats, pn->star, rows, NULL, NULL);
@@ -710,7 +726,10 @@ scan_reserved_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *stat
 		}
 		if (m.stolen)
 			work->morsels_stolen++;
+		if (stop)
+			break;
 	}
+	sift_agg_rows_set_shared_bound(rows, NULL);
 	for (int k = 0; k < pn->nsources; k++)
 		if (scan[k] != NULL)
 			sift_agg_src_par(&pn->sources[k])->end(scan[k]);

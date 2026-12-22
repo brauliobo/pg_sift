@@ -168,6 +168,14 @@ sift_bound_key_i64(int64 v, bool desc)
 	return desc ? up : ~up;
 }
 
+int64
+sift_bound_i64(uint64 key, bool desc)
+{
+	const uint64 up = desc ? key : ~key;
+
+	return (int64) (up ^ (UINT64CONST(1) << 63));
+}
+
 uint64
 sift_bound_key_f32(float v)
 {
