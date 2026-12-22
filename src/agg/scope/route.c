@@ -226,13 +226,18 @@ sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags)
 void
 sift_agg_scope_route_clear_star(SiftAggSpec *spec, SiftAggScanSrc *sources, int nsources)
 {
-	SiftAggScopeRoute *r = spec != NULL ? spec->route : NULL;
+	SiftAggScopeRoute *head = spec != NULL ? spec->route : NULL;
 
-	if (r == NULL || r->keys != NULL)
+	if (head == NULL || head->keys != NULL)
 		return;
-	r->router = NULL;
-	r->kept = 0;
-	r->total = 0;
+	for (SiftAggScopeRoute *r = head; r != NULL; r = r->next)
+	{
+		r->router = NULL;
+		r->active_summary_oid = InvalidOid;
+		r->active_ord = 0;
+		r->kept = 0;
+		r->total = 0;
+	}
 	for (int k = 0; k < nsources; k++)
 		sources[k].router = sift_agg_scope_router(spec);
 }
@@ -241,11 +246,11 @@ void
 sift_agg_scope_route_bind_star(SiftAggSpec *spec, SiftAggScanSrc *sources, int nsources,
 							   SiftAggStarRun *star, Snapshot snap, MemoryContext cx)
 {
-	SiftAggScopeRoute *r = spec != NULL ? spec->route : NULL;
-	const SiftStarDim *dim;
-	Relation	summary;
+	SiftAggScopeRoute *head = spec != NULL ? spec->route : NULL;
+	const struct SiftScopeRouter *combined = NULL;
+	const SiftAggScopeRoute *winner = NULL;
 
-	if (r == NULL || r->keys != NULL)
+	if (head == NULL || head->keys != NULL)
 		return;
 	sift_agg_scope_route_clear_star(spec, sources, nsources);
 	if (star == NULL || nsources != 1 || sources[0].index == NULL ||
@@ -253,23 +258,48 @@ sift_agg_scope_route_bind_star(SiftAggSpec *spec, SiftAggScanSrc *sources, int n
 		sources[0].ops->scope->build_member_router == NULL ||
 		sources[0].ops->scope->router_counts == NULL)
 		return;
-	dim = sift_agg_star_dim_try(star, r->dim);
-	if (dim == NULL || dim->shape.kcls[0] != SSC_INT || dim->shape.null_safe ||
-		dim->shape.date_to_ts_mask || dim->shape.dim_date_to_ts_mask || dim->exact == NULL)
-		return;
-	summary = OidIsValid(r->summary_oid) ? try_index_open(r->summary_oid, AccessShareLock) : sources[0].index;
-	if (summary == NULL)
-		return;
-	r->router = sources[0].ops->scope->build_member_router(sources[0].index, summary, r->ord, snap, dim->exact, (int) dim->nexact, cx);
-	if (summary != sources[0].index)
+	for (SiftAggScopeRoute *r = head; r != NULL; r = r->next)
 	{
-		if (r->router != NULL)
-			pgstat_count_index_scan(summary);
-		index_close(summary, NoLock);
+		const SiftStarDim *dim;
+		Relation	summary;
+		const struct SiftScopeRouter *router;
+
+		if (r->keys != NULL)
+			continue;
+		dim = sift_agg_star_dim_try(star, r->dim);
+		if (dim == NULL || dim->shape.kcls[0] != SSC_INT || dim->shape.null_safe ||
+			dim->shape.date_to_ts_mask || dim->shape.dim_date_to_ts_mask || dim->exact == NULL)
+			continue;
+		summary = OidIsValid(r->summary_oid) ? try_index_open(r->summary_oid, AccessShareLock) : sources[0].index;
+		if (summary == NULL)
+			continue;
+		router = sources[0].ops->scope->build_member_router(sources[0].index, summary, r->ord, snap, dim->exact, (int) dim->nexact, cx);
+		if (summary != sources[0].index)
+		{
+			if (router != NULL)
+				pgstat_count_index_scan(summary);
+			index_close(summary, NoLock);
+		}
+		if (router == NULL)
+			continue;
+		r->router = router;
+		if (combined == NULL)
+		{
+			combined = router;
+			winner = r;
+		}
+		else if (sources[0].ops->scope->router_intersect != NULL)
+			combined = sources[0].ops->scope->router_intersect(combined, router, cx);
 	}
-	if (r->router != NULL)
+	if (combined != NULL)
 	{
-		sources[0].ops->scope->router_counts(r->router, &r->kept, &r->total);
+		head->router = combined;
+		if (winner != NULL && winner != head)
+		{
+			head->active_summary_oid = winner->summary_oid;
+			head->active_ord = winner->ord;
+		}
+		sources[0].ops->scope->router_counts(combined, &head->kept, &head->total);
 		sources[0].router = sift_agg_scope_router(spec);
 	}
 }
@@ -297,11 +327,15 @@ void
 sift_agg_scope_route_explain(const SiftAggScopeRoute *r, Oid indexoid, ExplainState *es)
 {
 	Relation	index;
+	Oid			soid;
+	int			ord;
 
 	if (r == NULL || (r->keys == NULL && (!es->analyze || r->router == NULL)))
 		return;
-	index = index_open(OidIsValid(r->summary_oid) ? r->summary_oid : indexoid, AccessShareLock);
-	ExplainPropertyText("Scope Route", psprintf("%s (%s)", RelationGetRelationName(index), sift_scope_specs(index)->s[r->ord]->key_name), es);
+	soid = OidIsValid(r->active_summary_oid) ? r->active_summary_oid : r->summary_oid;
+	ord = OidIsValid(r->active_summary_oid) ? r->active_ord : r->ord;
+	index = index_open(OidIsValid(soid) ? soid : indexoid, AccessShareLock);
+	ExplainPropertyText("Scope Route", psprintf("%s (%s)", RelationGetRelationName(index), sift_scope_specs(index)->s[ord]->key_name), es);
 	index_close(index, AccessShareLock);
 	ExplainPropertyText("Scope Row Matching", r->once ? "Once per member" : "Once per matching key and member", es);
 	if (es->analyze && r->router != NULL)

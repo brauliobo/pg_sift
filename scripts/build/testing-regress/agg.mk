@@ -450,6 +450,7 @@ TESTING_REGRESS += agg/scope/periods_values_semi
 TESTING_REGRESS += agg/scope/preserved
 TESTING_REGRESS += agg/scope/recognition
 TESTING_REGRESS += agg/scope/refusals
+TESTING_REGRESS += agg/scope/route_exists_cte_multi_scope
 TESTING_REGRESS += agg/scope/route_intersect
 TESTING_REGRESS += agg/scope/route_member_equality
 TESTING_REGRESS += agg/scope/route_most_selective

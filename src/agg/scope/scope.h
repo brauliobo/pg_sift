@@ -509,6 +509,7 @@ extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *ro
 extern bool sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
 									 Expr **keys, Oid *summary);
 extern bool sift_agg_scope_route_member(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary);
+extern int	sift_agg_scope_route_members(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ords, Oid *summaries, int cap);
 
 /* rewrite.c: the statement with ARRAY(SELECT ..) over a scope relation as IN and a table of keys as an array of them, rewritten in place; false when it has neither */
 extern bool sift_agg_scope_rewrite(Query *q);

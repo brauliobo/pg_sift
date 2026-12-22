@@ -107,15 +107,70 @@ route_pred_covers(const List *pred, const List *quals, int rti)
 }
 
 static bool
+resolve_outer_var(const Query *outer, const Node *n, RouteVarRef *out)
+{
+	const Var  *v;
+	Var			tmp;
+
+	n = sift_strip_relabel((Node *) n);
+	if (n == NULL || !IsA(n, Var))
+		return false;
+	v = (const Var *) n;
+	if (v->varlevelsup != 1)
+		return false;
+	tmp = *v;
+	tmp.varlevelsup = 0;
+	v = resolve_join_var(outer, (const Node *) &tmp);
+	if (v == NULL)
+		return false;
+	*out = (RouteVarRef) {v->varno, v->varattno};
+	return true;
+}
+
+static bool route_query_key_vars(const Query *d, List *rtis, List *quals,
+								 const RouteVarRef *seeds, int nseeds,
+								 const SiftScopeLeg *legs, int nlegs, int depth, Expr **keys_out);
+
+static bool
+route_exists_key(const Query *outer, const RouteVarRef *outer_eq, int outer_neq,
+				 const Query *sub, const SiftScopeLeg *legs, int nlegs, int depth, Expr **keys_out)
+{
+	List	   *rtis = NIL,
+			   *quals = NIL;
+	RouteVarRef seeds[8];
+	int			nseeds = 0;
+
+	if (depth >= 4 || !sift_agg_scope_flatten((Node *) sub->jointree, &rtis, &quals, route_join, NULL))
+		return false;
+	foreach_ptr(Node, q, quals)
+	{
+		const OpExpr *op;
+		RouteVarRef ov;
+		const Var  *iv = NULL;
+
+		if (!IsA(q, OpExpr) || !scope_is_int_eq_op((op = (const OpExpr *) q)))
+			continue;
+		if (resolve_outer_var(outer, linitial(op->args), &ov))
+			iv = resolve_join_var(sub, lsecond(op->args));
+		else if (resolve_outer_var(outer, lsecond(op->args), &ov))
+			iv = resolve_join_var(sub, linitial(op->args));
+		if (iv != NULL && list_member_int(rtis, iv->varno) &&
+			route_var_in(outer_eq, outer_neq, ov.rti, ov.att) &&
+			!route_var_in(seeds, nseeds, iv->varno, iv->varattno) &&
+			nseeds < (int) lengthof(seeds))
+			seeds[nseeds++] = (RouteVarRef) {iv->varno, iv->varattno};
+	}
+	return nseeds > 0 && route_query_key_vars(sub, rtis, quals, seeds, nseeds, legs, nlegs, depth, keys_out);
+}
+
+static bool
 route_query_key(const Query *d, AttrNumber out_att, const SiftScopeLeg *legs, int nlegs, int depth, Expr **keys_out)
 {
 	const TargetEntry *te = NULL;
 	const Var  *tv;
 	List	   *rtis = NIL,
 			   *quals = NIL;
-	RouteVarRef eq[32];
-	int			neq = 0;
-	bool		changed = true;
+	RouteVarRef seed;
 
 	if (depth >= 4 || d == NULL || d->commandType != CMD_SELECT || d->hasRowSecurity ||
 		agg_query_reads_rls(d) || d->setOperations != NULL || d->jointree == NULL)
@@ -130,7 +185,21 @@ route_query_key(const Query *d, AttrNumber out_att, const SiftScopeLeg *legs, in
 		return false;
 	if (!sift_agg_scope_flatten((Node *) d->jointree, &rtis, &quals, route_join, NULL) || !list_member_int(rtis, tv->varno))
 		return false;
-	eq[neq++] = (RouteVarRef) {tv->varno, tv->varattno};
+	seed = (RouteVarRef) {tv->varno, tv->varattno};
+	return route_query_key_vars(d, rtis, quals, &seed, 1, legs, nlegs, depth, keys_out);
+}
+
+static bool
+route_query_key_vars(const Query *d, List *rtis, List *quals,
+					 const RouteVarRef *seeds, int nseeds,
+					 const SiftScopeLeg *legs, int nlegs, int depth, Expr **keys_out)
+{
+	RouteVarRef eq[32];
+	int			neq = 0;
+	bool		changed = true;
+
+	for (int i = 0; i < nseeds && neq < (int) lengthof(eq); i++)
+		eq[neq++] = seeds[i];
 	while (changed)
 	{
 		changed = false;
@@ -191,6 +260,19 @@ route_query_key(const Query *d, AttrNumber out_att, const SiftScopeLeg *legs, in
 		if (!IsA(q, SubLink))
 			continue;
 		sl = (const SubLink *) q;
+		if (sl->subLinkType == EXISTS_SUBLINK)
+		{
+			if (sl->subselect == NULL || !IsA(sl->subselect, Query))
+				continue;
+			sub = (const Query *) sl->subselect;
+			if (sub->commandType != CMD_SELECT || sub->hasRowSecurity || agg_query_reads_rls(sub) ||
+				sub->setOperations != NULL || sub->jointree == NULL ||
+				sub->hasAggs || sub->groupClause != NIL || sub->groupingSets != NIL || sub->havingQual != NULL)
+				continue;
+			if (route_exists_key(d, eq, neq, sub, legs, nlegs, depth + 1, keys_out))
+				return true;
+			continue;
+		}
 		if (sl->subLinkType != ANY_SUBLINK || sl->subselect == NULL || !IsA(sl->subselect, Query) ||
 			sl->testexpr == NULL || !IsA(sl->testexpr, OpExpr))
 			continue;
@@ -315,30 +397,41 @@ sift_agg_scope_route_find(ScopePlan *p, IndexOptInfo *ix, AttrNumber fact_att, O
 	return false;
 }
 
-typedef struct MemberRoute
-{
-	const RelOptInfo *dim;
-	AttrNumber	fact_att;
-	int		   *ord;
-} MemberRoute;
-
-static bool
-member_route_match(ScopePlan *p, void *arg)
-{
-	const MemberRoute *m = arg;
-
-	return route_member_matches(p, m->dim, m->fact_att, m->ord);
-}
-
 bool
 sift_agg_scope_route_member(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary)
 {
-	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.index = ix,.route = true};
-	MemberRoute m = {dim, fact_att, ord};
+	return sift_agg_scope_route_members(scope, root, fact, dim, ix, fact_att, ord, summary, 1) > 0;
+}
 
-	if (!sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)) ||
+int
+sift_agg_scope_route_members(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ords, Oid *summaries, int cap)
+{
+	ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.index = ix,.route = true};
+	int			n = 0;
+
+	if (cap <= 0 || !sift_agg_scope || fact->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(fact->relid, root)) ||
 		(dim != NULL && dim->reloptkind == RELOPT_BASEREL && dim->baserestrictinfo == NIL &&
 		 planner_rt_fetch(dim->relid, root)->rtekind == RTE_RELATION))
-		return false;
-	return sift_agg_scope_route_find(&p, ix, fact_att, summary, member_route_match, &m);
+		return 0;
+	if (ix != NULL && sift_agg_scope_index_usable(&p, ix) && route_member_matches(&p, dim, fact_att, &ords[n]))
+	{
+		summaries[n++] = InvalidOid;
+		if (n >= cap)
+			return n;
+	}
+	foreach_node(IndexOptInfo, candidate, fact->indexlist)
+	{
+		ScopePlan	cp = {.scope = scope,.root = root,.fact = fact,.index = ix,.route = true};
+
+		if (candidate->relam == sift_catalog()->scope_am &&
+			(candidate->nkeycolumns < 1 || candidate->indexkeys[0] == 0 || candidate->indexkeys[0] == fact_att) &&
+			sift_agg_scope_candidate(&cp, fact, candidate) &&
+			cp.index == ix && route_member_matches(&cp, dim, fact_att, &ords[n]))
+		{
+			summaries[n++] = candidate->indexoid;
+			if (n >= cap)
+				break;
+		}
+	}
+	return n;
 }

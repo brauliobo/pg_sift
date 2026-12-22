@@ -31,6 +31,8 @@ typedef struct SiftAggScopeRoute
 	double		share;			/* the planner's: kept granule share; < 0 before computed (not packed) */
 	const char *why;			/* the planner's: why the route keeps every granule (not packed) */
 	const struct SiftScopeRouter *router;	/* the run's: NULL when the summary cannot route */
+	Oid			active_summary_oid;	/* the run's: sibling summary that built router (InvalidOid: summary_oid) */
+	int			active_ord;
 	int64		kept;
 	int64		total;
 	struct SiftAggScopeRoute *next; /* additional scope routes to intersect with this route */

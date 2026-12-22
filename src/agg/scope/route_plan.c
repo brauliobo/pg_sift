@@ -536,11 +536,13 @@ sift_agg_scope_route_attach(AggPlan *p)
 		for (int d = 0; d < x->ndims; d++)
 		{
 			const SiftAggXDim *xd = &x->dim[d];
-			int			ord;
-			Oid			summary = InvalidOid;
+			int			ords[SIFT_AGG_SCOPE_ROUTES_MAX];
+			Oid			summaries[SIFT_AGG_SCOPE_ROUTES_MAX];
+			int			nm;
 			AttrNumber	fatt;
 			Oid			ftyp;
 			RelOptInfo *dim;
+			SiftAggScopeRoute **tail;
 
 			if (xd->nkeys <= 0 || !routing_key(xd, 0) || (p->index != NULL && xd->fatt[0] > p->index->ncolumns))
 				continue;
@@ -549,10 +551,18 @@ sift_agg_scope_route_attach(AggPlan *p)
 			if (ftyp != INT2OID && ftyp != INT4OID && ftyp != INT8OID)
 				continue;
 			dim = list_nth(p->dim_rels, d);
-			if (!p->ops->scope->route_member(p->root, p->rel, dim, p->index, fatt, &ord, &summary))
+			nm = sift_agg_scope_route_members(p->ops->scope, p->root, p->rel, dim, p->index, fatt, ords, summaries, SIFT_AGG_SCOPE_ROUTES_MAX);
+			if (nm <= 0)
 				continue;
-			p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
-			*p->spec.route = (SiftAggScopeRoute) {.summary_oid = summary,.ord = ord,.keys = NULL,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[0],.share = -1.0};
+			tail = &p->spec.route;
+			for (int i = 0; i < nm; i++)
+			{
+				SiftAggScopeRoute *node = palloc0(sizeof(SiftAggScopeRoute));
+
+				*node = (SiftAggScopeRoute) {.summary_oid = summaries[i], .ord = ords[i], .keys = NULL, .dim = d, .joined = dim->reloptkind != RELOPT_BASEREL, .once = xd->mode == SAGG_J_SEMI_EQUI, .member_col = xd->fatt[0], .share = -1.0};
+				*tail = node;
+				tail = &node->next;
+			}
 			return;
 		}
 	if (candidate != NULL)

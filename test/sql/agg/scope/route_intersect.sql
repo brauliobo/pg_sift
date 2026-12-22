@@ -8,6 +8,7 @@ CREATE EXTENSION IF NOT EXISTS pg_sift;
 LOAD 'pg_sift';
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
+SET synchronize_seqscans = off;
 SET work_mem = '256MB';
 
 DROP TABLE IF EXISTS mem2, mem1, facts CASCADE;
