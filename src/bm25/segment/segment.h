@@ -161,6 +161,7 @@ typedef struct SiftSegment
 
 /* Reads the header and the dictionary root; ERRCODE_INDEX_CORRUPTED on format errors */
 extern SiftSegment *sift_seg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt);
+extern void sift_seg_init(void);
 /* As sift_seg_open, for a segment that a merge or a VACUUM reads once and then deletes: its blobs, directories and sums stay in mcxt */
 extern SiftSegment *sift_seg_open_once(Relation index, const SiftSegEntry *entry, MemoryContext mcxt);
 extern void sift_seg_close(SiftSegment *seg);	/* releases buffers only */

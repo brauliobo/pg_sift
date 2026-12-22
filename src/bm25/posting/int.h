@@ -8,6 +8,8 @@
 #include "bm25/posting/posting.h"
 #include "core/spool.h"
 
+extern float4 sift_post_bmw128_ub_scan(const SiftBmw128 *arr, uint32 n, float4 k1_1mb, float4 k1_b_inv, float4 w_scale);
+
 /* LEB128 at *pp; false when it runs past end */
 static inline bool
 get_v32(const uint8 **pp, const uint8 *end, uint32 *x)

@@ -274,12 +274,26 @@ sift_sbbf_ops_for(SiftSimdLevel level)
 	return &sift_sbbf_ops_scalar;
 }
 
+static const SiftSbbfOps *sift_sbbf_ops = &sift_sbbf_ops_scalar;
+
+static void
+sbbf_rebind(const SiftCpu *cpu)
+{
+	sift_sbbf_ops = sift_sbbf_ops_for(cpu->active);
+}
+
+void
+sift_sbbf_init(void)
+{
+	sift_cpu_register(sbbf_rebind);
+}
+
 /* ---- the operations made of them ---- */
 
 void
 sift_sbbf_insert(void *blocks, uint32 nblocks, uint64 hash)
 {
-	sift_sbbf_ops_for(sift_cpu.active)->insert(blocks, nblocks, hash);
+	sift_sbbf_ops->insert(blocks, nblocks, hash);
 }
 
 void
@@ -343,19 +357,19 @@ sift_sbbf_probe_all_at(const SiftSbbfOps *ops, const void *blocks, uint32 nblock
 bool
 sift_sbbf_probe(const void *blocks, uint32 nblocks, uint64 hash)
 {
-	return sift_sbbf_ops_for(sift_cpu.active)->probe_word(blocks, nblocks, &hash, 1) != 0;
+	return sift_sbbf_ops->probe_word(blocks, nblocks, &hash, 1) != 0;
 }
 
 bool
 sift_sbbf_probe_any(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n)
 {
-	return probe_groups(sift_sbbf_ops_for(sift_cpu.active), blocks, nblocks, hashes, n, false);
+	return probe_groups(sift_sbbf_ops, blocks, nblocks, hashes, n, false);
 }
 
 bool
 sift_sbbf_probe_all(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n)
 {
-	return probe_groups(sift_sbbf_ops_for(sift_cpu.active), blocks, nblocks, hashes, n, true);
+	return probe_groups(sift_sbbf_ops, blocks, nblocks, hashes, n, true);
 }
 
 uint32

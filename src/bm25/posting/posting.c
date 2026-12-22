@@ -746,18 +746,7 @@ sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,
 	if (bhi >= c->nbmw)
 		bhi = c->nbmw - 1;
 	if (c->bmw)
-	{
-		for (uint32 i = blo; i <= bhi; i++)
-		{
-			SiftBmw128	hdr = c->bmw[i];
-			float4		tf = (float4) hdr.max_tf,
-						denom = tf + k1_1mb + k1_b_inv * (float4) hdr.min_dl,
-						s = denom > 0.0f ? (w_scale * tf / denom) : w_scale;
-
-			if (s > best)
-				best = s;
-		}
-	}
+		best = sift_post_bmw128_ub_scan(c->bmw + blo, bhi - blo + 1, k1_1mb, k1_b_inv, w_scale);
 	else
 	{
 		SiftBmw128	buf[64];
@@ -765,18 +754,12 @@ sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,
 		for (uint32 i = blo; i <= bhi;)
 		{
 			uint32		n = Min(bhi - i + 1, (uint32) lengthof(buf));
+			float4		s;
 
-			post_read(c->sr, c->stream->bmw + (uint64) i * sizeof(SiftBmw128),
-					  (Size) n * sizeof(SiftBmw128), buf);
-			for (uint32 j = 0; j < n; j++)
-			{
-				float4		tf = (float4) buf[j].max_tf,
-							denom = tf + k1_1mb + k1_b_inv * (float4) buf[j].min_dl,
-							s = denom > 0.0f ? (w_scale * tf / denom) : w_scale;
-
-				if (s > best)
-					best = s;
-			}
+			post_read(c->sr, c->stream->bmw + (uint64) i * sizeof(SiftBmw128), (Size) n * sizeof(SiftBmw128), buf);
+			s = sift_post_bmw128_ub_scan(buf, n, k1_1mb, k1_b_inv, w_scale);
+			if (s > best)
+				best = s;
 			i += n;
 		}
 	}

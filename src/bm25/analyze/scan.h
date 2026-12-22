@@ -152,71 +152,11 @@ append_fold(const SiftAnalyzer *a, uint16 info, const uint8 *src, int clen,
 	}
 }
 
-#if defined(__SSE2__)
-typedef __m128i AsciiVec;
+typedef int (*ScanAsciiFn) (const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *start, char *dst);
 
-static inline AsciiVec
-ascii_load(const uint8 *p)
-{
-	return _mm_loadu_si128((const __m128i *) p);
-}
+static ScanAsciiFn scan_ascii_fn = NULL;
 
-/* letter: 0xFF in the bytes that are ASCII letters; bit k of word: byte k is a letter or a digit, of high: its high bit is set */
-static inline void
-ascii_classify(AsciiVec v, AsciiVec *letter, uint32 *word, uint32 *high)
-{
-	__m128i		l = _mm_cmplt_epi8(_mm_add_epi8(_mm_or_si128(v, _mm_set1_epi8(0x20)), _mm_set1_epi8((char) (128 - 'a'))),
-								   _mm_set1_epi8(-128 + 26));
-	__m128i		digit = _mm_cmplt_epi8(_mm_add_epi8(v, _mm_set1_epi8((char) (128 - '0'))), _mm_set1_epi8(-128 + 10));
-
-	*letter = l;
-	*high = _mm_movemask_epi8(v);
-	*word = _mm_movemask_epi8(_mm_or_si128(l, digit));
-}
-
-static inline void
-ascii_store_fold(char *dst, AsciiVec v, AsciiVec letter, uint8 lower)
-{
-	_mm_storeu_si128((__m128i *) dst, _mm_or_si128(v, _mm_and_si128(letter, _mm_set1_epi8((char) lower))));
-}
-#elif defined(SIFT_HAVE_NEON)
-typedef uint8x16_t AsciiVec;
-
-static inline AsciiVec
-ascii_load(const uint8 *p)
-{
-	return vld1q_u8(p);
-}
-
-static inline uint32
-ascii_movemask(uint8x16_t m)
-{
-	uint8x16_t	t = vandq_u8(m, vld1q_u8(sift_neon_bit_weight));
-
-	return vaddv_u8(vget_low_u8(t)) | (uint32) vaddv_u8(vget_high_u8(t)) << 8;
-}
-
-static inline void
-ascii_classify(AsciiVec v, AsciiVec *letter, uint32 *word, uint32 *high)
-{
-	uint8x16_t	l = vcltq_u8(vsubq_u8(vorrq_u8(v, vdupq_n_u8(0x20)), vdupq_n_u8('a')), vdupq_n_u8(26));
-	uint8x16_t	digit = vcltq_u8(vsubq_u8(v, vdupq_n_u8('0')), vdupq_n_u8(10));
-
-	*letter = l;
-	*high = ascii_movemask(vcgeq_u8(v, vdupq_n_u8(0x80)));
-	*word = ascii_movemask(vorrq_u8(l, digit));
-}
-
-static inline void
-ascii_store_fold(char *dst, AsciiVec v, AsciiVec letter, uint8 lower)
-{
-	vst1q_u8((uint8 *) dst, vorrq_u8(v, vandq_u8(letter, vdupq_n_u8(lower))));
-}
-#endif
-
-#if defined(__SSE2__) || defined(SIFT_HAVE_NEON)
-#define SIFT_ASCII_FAST 1
-
+#if defined(__x86_64__) || defined(SIFT_HAVE_NEON)
 /*
  * The offset of the first block of 64 bytes of s[0..len) that holds a byte that may be part of a word (an ASCII letter or digit, or a byte
  * from 0x80), or of the end of the whole blocks: the clones that have wide vectors skip a long run of separators (indentation, rulers, padding)
@@ -238,15 +178,116 @@ SIFT_FMV_DEFINE(static, int, skip_separators, (const uint8 * SIFT_RESTRICT s, in
 	}
 	return p;
 })
+#endif
 
-/*
- * Fast path: skips ASCII separators 16 bytes at a time (64 where a run of them is long) and scans a token made
- * only of ASCII letters and digits (any byte >= 0x80 in SQL_ASCII) into dst,
- * returning its length. Returns -1 with *i at the first byte the scalar
- * scanner must handle.
- */
-static inline int
-scan_ascii(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *start, char *dst)
+#if defined(__x86_64__)
+SIFT_TARGET_AVX2 static int
+scan_ascii_avx2(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *start, char *dst)
+{
+	const uint8 lower = a->cfg.case_fold ? 0x20 : 0;
+	const __m256i v20 = _mm256_set1_epi8(0x20),
+				vlo_a = _mm256_set1_epi8((char) (128 - 'a')),
+				vhi_a = _mm256_set1_epi8(-128 + 26),
+				vlo_0 = _mm256_set1_epi8((char) (128 - '0')),
+				vhi_0 = _mm256_set1_epi8(-128 + 10),
+				vlow = _mm256_set1_epi8((char) lower);
+	int			p = *i,
+				st = -1;
+
+	for (; p + 32 <= len; p += 32)
+	{
+		const __m256i v = _mm256_loadu_si256((const __m256i *) (s + p));
+		const __m256i l = _mm256_cmpgt_epi8(vhi_a, _mm256_add_epi8(_mm256_or_si256(v, v20), vlo_a));
+		const __m256i digit = _mm256_cmpgt_epi8(vhi_0, _mm256_add_epi8(v, vlo_0));
+		uint32		high = (uint32) _mm256_movemask_epi8(v),
+					word = (uint32) _mm256_movemask_epi8(_mm256_or_si256(l, digit)),
+					stop;
+
+		word |= a->utf8 ? 0 : high;
+		if (!a->utf8)
+			high = 0;
+		if (st < 0)
+		{
+			if (!(word | high))
+			{
+				p += skip_separators(s + p + 32, len - p - 32);
+				continue;
+			}
+			st = p + pg_rightmost_one_pos32(word | high);
+			if (high & (1U << (st - p)))
+			{
+				*i = st;
+				return -1;
+			}
+			p = st - 32;
+			continue;
+		}
+		if (p - st < TERM_CAP)
+			_mm256_storeu_si256((__m256i *) (dst + p - st), _mm256_or_si256(v, _mm256_and_si256(l, vlow)));
+		if ((stop = ~word))
+		{
+			int			e = p + pg_rightmost_one_pos32(stop);
+
+			if (high & stop & -stop)
+			{
+				*i = st;
+				return -1;
+			}
+			*start = st;
+			*i = e;
+			return Min(e - st, TERM_CAP);
+		}
+	}
+	for (; p + 16 <= len; p += 16)
+	{
+		const __m128i v = _mm_loadu_si128((const __m128i *) (s + p));
+		const __m128i l = _mm_cmplt_epi8(_mm_add_epi8(_mm_or_si128(v, _mm_set1_epi8(0x20)), _mm_set1_epi8((char) (128 - 'a'))),
+										 _mm_set1_epi8(-128 + 26));
+		const __m128i digit = _mm_cmplt_epi8(_mm_add_epi8(v, _mm_set1_epi8((char) (128 - '0'))), _mm_set1_epi8(-128 + 10));
+		uint32		high = (uint32) _mm_movemask_epi8(v),
+					word = (uint32) _mm_movemask_epi8(_mm_or_si128(l, digit)),
+					stop;
+
+		word |= a->utf8 ? 0 : high;
+		if (!a->utf8)
+			high = 0;
+		if (st < 0)
+		{
+			if (!(word | high))
+				continue;
+			st = p + pg_rightmost_one_pos32(word | high);
+			if (high & (1U << (st - p)))
+				break;
+			p = st - 16;
+			continue;
+		}
+		if (p - st < TERM_CAP)
+			_mm_storeu_si128((__m128i *) (dst + p - st), _mm_or_si128(v, _mm_and_si128(l, _mm_set1_epi8((char) lower))));
+		if ((stop = ~word & 0xFFFF))
+		{
+			int			e = p + pg_rightmost_one_pos32(stop);
+
+			if (high & stop & -stop)
+				break;
+			*start = st;
+			*i = e;
+			return Min(e - st, TERM_CAP);
+		}
+	}
+	*i = st >= 0 ? st : p;
+	return -1;
+}
+#elif defined(SIFT_HAVE_NEON)
+static inline uint32
+ascii_movemask(uint8x16_t m)
+{
+	uint8x16_t	t = vandq_u8(m, vld1q_u8(sift_neon_bit_weight));
+
+	return vaddv_u8(vget_low_u8(t)) | (uint32) vaddv_u8(vget_high_u8(t)) << 8;
+}
+
+static int
+scan_ascii_neon(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *start, char *dst)
 {
 	const uint8 lower = a->cfg.case_fold ? 0x20 : 0;
 	int			p = *i,
@@ -254,13 +295,13 @@ scan_ascii(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *start, c
 
 	for (; p + 16 <= len; p += 16)
 	{
-		AsciiVec	v = ascii_load(s + p),
-					letter;
-		uint32		high,
-					word,
+		const uint8x16_t v = vld1q_u8(s + p);
+		const uint8x16_t l = vcltq_u8(vsubq_u8(vorrq_u8(v, vdupq_n_u8(0x20)), vdupq_n_u8('a')), vdupq_n_u8(26));
+		const uint8x16_t digit = vcltq_u8(vsubq_u8(v, vdupq_n_u8('0')), vdupq_n_u8(10));
+		uint32		high = ascii_movemask(vcgeq_u8(v, vdupq_n_u8(0x80))),
+					word = ascii_movemask(vorrq_u8(l, digit)),
 					stop;
 
-		ascii_classify(v, &letter, &word, &high);
 		word |= a->utf8 ? 0 : high;
 		if (!a->utf8)
 			high = 0;
@@ -272,14 +313,13 @@ scan_ascii(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *start, c
 				continue;
 			}
 			st = p + pg_rightmost_one_pos32(word | high);
-			if (high & (1 << (st - p)))
+			if (high & (1U << (st - p)))
 				break;
-			/* restart at the token so dst gets whole vectors from its start */
 			p = st - 16;
 			continue;
 		}
 		if (p - st < TERM_CAP)
-			ascii_store_fold(dst + p - st, v, letter, lower);
+			vst1q_u8((uint8 *) (dst + p - st), vorrq_u8(v, vandq_u8(l, vdupq_n_u8(lower))));
 		if ((stop = ~word & 0xFFFF))
 		{
 			int			e = p + pg_rightmost_one_pos32(stop);
@@ -295,6 +335,25 @@ scan_ascii(const SiftAnalyzer *a, const uint8 *s, int len, int *i, int *start, c
 	return -1;
 }
 #endif
+
+static void
+analyze_rebind(const SiftCpu *cpu)
+{
+#if defined(__x86_64__)
+	scan_ascii_fn = cpu->active >= SIFT_SIMD_AVX2 ? scan_ascii_avx2 : NULL;
+#elif defined(SIFT_HAVE_NEON)
+	scan_ascii_fn = cpu->active >= SIFT_SIMD_NEON ? scan_ascii_neon : NULL;
+#else
+	(void) cpu;
+	scan_ascii_fn = NULL;
+#endif
+}
+
+void
+sift_analyze_init(void)
+{
+	sift_cpu_register(analyze_rebind);
+}
 
 typedef struct ScanSource
 {
@@ -496,8 +555,7 @@ scan_token(SiftAnalyzer *a, const uint8 *s, ScanSource *source, int len, int *of
 		uint32		cp = 0;
 		uint16		info = 0;
 
-#ifdef SIFT_ASCII_FAST
-		if (!source && (n = scan_ascii(a, s, len, &i, start, dst)) >= 0)
+		if (!source && scan_ascii_fn && (n = scan_ascii_fn(a, s, len, &i, start, dst)) >= 0)
 		{
 			if (n >= TERM_CAP && (hashed = long_word(a, s, source, *start, i, dst)) > 0)
 			{
@@ -514,7 +572,6 @@ scan_token(SiftAnalyzer *a, const uint8 *s, ScanSource *source, int len, int *of
 			continue;
 		}
 		n = 0;
-#endif
 		while (i < len && scan_byte(s, source, len, i) < 0x80 && !a->ascii[scan_byte(s, source, len, i)])
 			i++;
 		if (i >= len)

@@ -13,8 +13,15 @@
 #include "storage/s_lock.h"
 #include "utils/rel.h"
 
+#if defined(__x86_64__)
+#include <immintrin.h>
+#elif defined(SIFT_HAVE_NEON)
+#include <arm_neon.h>
+#endif
+
 #include "bm25/am.h"
 #include "core/alloc_simd.h"
+#include "core/cpu.h"
 #include "core/f1/lane.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
@@ -23,6 +30,83 @@
 #include "bm25/wbuf_int.h"
 
 #define corrupt SIFT_CORRUPT
+
+static uint32
+sum_u8_scalar(const uint8 *p, uint32 n)
+{
+	uint32		sum = 0;
+
+	for (uint32 i = 0; i < n; i++)
+		sum += p[i];
+	return sum;
+}
+
+#if defined(__x86_64__)
+SIFT_TARGET_AVX2 static uint32
+sum_u8_avx2(const uint8 *p, uint32 n)
+{
+	const __m256i zero = _mm256_setzero_si256();
+	__m256i		acc = zero;
+	uint32		i = 0,
+				sum;
+	__m128i		s;
+
+	for (; i + 32 <= n; i += 32)
+		acc = _mm256_add_epi64(acc, _mm256_sad_epu8(_mm256_loadu_si256((const __m256i *) (p + i)), zero));
+	s = _mm_add_epi64(_mm256_castsi256_si128(acc), _mm256_extracti128_si256(acc, 1));
+	if (i + 16 <= n)
+	{
+		s = _mm_add_epi64(s, _mm_sad_epu8(_mm_loadu_si128((const __m128i *) (p + i)), _mm_setzero_si128()));
+		i += 16;
+	}
+	sum = (uint32) (_mm_cvtsi128_si64(s) + _mm_cvtsi128_si64(_mm_srli_si128(s, 8)));
+	for (; i < n; i++)
+		sum += p[i];
+	return sum;
+}
+#elif defined(SIFT_HAVE_NEON)
+static uint32
+sum_u8_neon(const uint8 *p, uint32 n)
+{
+	uint32x4_t	acc = vdupq_n_u32(0);
+	uint32		i = 0,
+				sum;
+
+	for (; i + 16 <= n; i += 16)
+		acc = vpadalq_u16(acc, vpaddlq_u8(vld1q_u8(p + i)));
+	sum = vaddvq_u32(acc);
+	for (; i < n; i++)
+		sum += p[i];
+	return sum;
+}
+#endif
+
+static uint32 (*sum_u8_fn) (const uint8 *p, uint32 n) = sum_u8_scalar;
+
+static void
+wbuf_rebind(const SiftCpu *cpu)
+{
+#if defined(__x86_64__)
+	sum_u8_fn = cpu->active >= SIFT_SIMD_AVX2 ? sum_u8_avx2 : sum_u8_scalar;
+#elif defined(SIFT_HAVE_NEON)
+	sum_u8_fn = cpu->active >= SIFT_SIMD_NEON ? sum_u8_neon : sum_u8_scalar;
+#else
+	(void) cpu;
+	sum_u8_fn = sum_u8_scalar;
+#endif
+}
+
+void
+sift_wbuf_init(void)
+{
+	sift_cpu_register(wbuf_rebind);
+}
+
+uint32
+sift_sum_u8(const uint8 *p, uint32 n)
+{
+	return sum_u8_fn(p, n);
+}
 
 struct SiftWbufReader
 {

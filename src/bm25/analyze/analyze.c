@@ -6,13 +6,14 @@
  */
 #include "core/hash.h"
 
-#ifdef __SSE2__
-#include <emmintrin.h>
+#if defined(__x86_64__)
+#include <immintrin.h>
 #endif
 
 #include "bm25/analyze/analyze.h"
 #include "bm25/analyze/memo.h"
 #include "bm25/analyze/tables.h"
+#include "core/cpu.h"
 #include "core/fmv.h"
 #include "core/limits.h"
 #include "core/neon.h"
@@ -27,7 +28,7 @@ enum
 
 #define REC_MASK		0x1FFF
 #define TERM_CAP		SIFT_MAX_TERM_BYTES
-#define DST_CAP			(TERM_CAP + 16)	/* token buffer: cap plus one vector store */
+#define DST_CAP			(TERM_CAP + 32)	/* token buffer: cap plus one 32-byte vector store */
 #define KEEP_BYTES		(1024 * 1024)	/* buffers above this are freed on reset */
 #define STEM_MEMO_AFTER	1024		/* stems before the memo pays for its setup */
 #define STEM_MEMO_MAXW	64			/* longer words are stemmed without it */

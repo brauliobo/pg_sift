@@ -6,6 +6,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/scope/route.h"
+#include "core/simd_kern.h"
 
 static const SiftScopeRoutePart *
 route_part_runs(const SiftScopeRouter *r, uint64 part_gen, uint32 *nruns)
@@ -155,6 +156,31 @@ sift_scope_router_filter_spans(const SiftScopeRouter *r, uint64 part_gen, uint32
 	return n;
 }
 
+static bool
+extract_words(const uint64 *words, uint32 nw, uint32 base, uint32 *out, uint32 *n, uint32 max)
+{
+	const uint64 add = sift_colk->bits_count(words, nw);
+
+	if (add == 0)
+		return true;
+	if (add > max - *n)
+		return false;
+	if (add + SIFT_COL_IDXPAD <= max - *n)
+	{
+		*n += sift_colk->bits_to_idx(words, nw, base, out + *n);
+		return true;
+	}
+	for (uint32 w = 0; w < nw; w++)
+	{
+		uint32		tmp[64 + SIFT_COL_IDXPAD];
+		const uint32 k = sift_colk->bits_to_idx(&words[w], 1, base + w * 64, tmp);
+
+		memcpy(out + *n, tmp, k * sizeof(uint32));
+		*n += k;
+	}
+	return true;
+}
+
 uint32
 sift_scope_router_part_granules(const SiftScopeRouter *r, uint64 part_gen, uint32 ngranules, uint32 *out, uint32 max)
 {
@@ -168,24 +194,34 @@ sift_scope_router_part_granules(const SiftScopeRouter *r, uint64 part_gen, uint3
 	for (uint32 i = 0; i < nruns && cur < ngranules; i++)
 	{
 		const uint32 take = Min(ngranules - cur, p[i].ngranules);
+		uint32		g = 0;
 
-		for (uint32 g = 0; g < take;)
+		if (g < take && ((p[i].base + g) & 63) != 0)
 		{
 			const uint32 pos = p[i].base + g;
 			const uint32 offset = pos & 63;
 			const uint32 bits = Min(take - g, 64 - offset);
-			uint64		word = (r->mask.want[pos >> 6] >> offset) & (bits == 64 ? ~UINT64CONST(0) : (UINT64CONST(1) << bits) - 1);
+			const uint64 word = (r->mask.want[pos >> 6] >> offset) & (bits == 64 ? ~UINT64CONST(0) : (UINT64CONST(1) << bits) - 1);
 
-			while (word != 0)
-			{
-				const uint32 bit = (uint32) pg_rightmost_one_pos64(word);
-
-				if (n == max)
-					return max + 1;
-				out[n++] = cur + g + bit;
-				word &= word - 1;
-			}
+			if (!extract_words(&word, 1, cur + g, out, &n, max))
+				return max + 1;
 			g += bits;
+		}
+		if (take - g >= 64)
+		{
+			const uint32 nw = (take - g) >> 6;
+
+			if (!extract_words(r->mask.want + ((p[i].base + g) >> 6), nw, cur + g, out, &n, max))
+				return max + 1;
+			g += nw << 6;
+		}
+		if (g < take)
+		{
+			const uint32 bits = take - g;
+			const uint64 word = r->mask.want[(p[i].base + g) >> 6] & ((UINT64CONST(1) << bits) - 1);
+
+			if (!extract_words(&word, 1, cur + g, out, &n, max))
+				return max + 1;
 		}
 		cur += take;
 	}

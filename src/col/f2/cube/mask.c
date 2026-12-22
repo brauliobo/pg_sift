@@ -7,7 +7,7 @@
 
 #include "col/f2/cube/mask.h"
 #include "col/f2/cube/span.h"
-#include "core/popcount.h"
+#include "core/simd_kern.h"
 
 static void
 set_bit(uint64 *bits, uint32 g)
@@ -150,8 +150,7 @@ mark_keys(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const SiftSco
 static void
 rmask_count(SiftScopeReadMask *out)
 {
-	for (uint32 w = 0; w < (out->n + 63) / 64; w++)
-		out->kept += (uint64) sift_pc64(out->want[w]);
+	out->kept += sift_colk->bits_count(out->want, (out->n + 63) / 64);
 }
 
 void

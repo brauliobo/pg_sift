@@ -300,6 +300,7 @@ extern uint64 sift_post_fmt11_bytes(const SiftPostingCursor *c);
 extern bool sift_post_has_bmw128(const SiftPostingCursor *c);
 extern float4 sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,
 								  float4 k1, float4 b, float4 avgdl, float4 w_scale);
+extern void sift_post_init(void);
 
 #define SIFT_POST_WINDOW 8
 

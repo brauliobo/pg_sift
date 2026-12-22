@@ -14,6 +14,7 @@
 #include "core/horizon.h"
 #include "core/page_io.h"
 #include "core/popcount.h"
+#include "core/simd_kern.h"
 #include "col/compress.h"
 #include "col/f2/cache.h"
 #include "col/f2/f2.h"
@@ -852,21 +853,15 @@ member_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanS
 				SiftScopeReadMask km;
 
 				sift_scope_rmask_members(m, &mk[q], 1, NULL, 0, NULL, &km);
-				for (uint32 w = 0; w < words; w++)
-					inter.want[w] &= km.want[w];
+				sift_colk->bits_and(inter.want, km.want, words);
 				pfree(km.want);
 			}
-			for (uint32 w = 0; w < words; w++)
-				mask->want[w] |= inter.want[w];
+			sift_colk->bits_or(mask->want, inter.want, words);
 			pfree(inter.want);
 			added = true;
 		}
 		if (added)
-		{
-			mask->kept = 0;
-			for (uint32 w = 0; w < words; w++)
-				mask->kept += (uint64) sift_pc64(mask->want[w]);
-		}
+			mask->kept = sift_colk->bits_count(mask->want, words);
 	}
 	return mask_worth(mask);
 }

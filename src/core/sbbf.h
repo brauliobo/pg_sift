@@ -51,6 +51,7 @@ extern const SiftSbbfOps sift_sbbf_ops_avx2;
 extern const SiftSbbfOps sift_sbbf_ops_avx512;
 extern const SiftSbbfOps sift_sbbf_ops_neon;
 extern const SiftSbbfOps *sift_sbbf_ops_for(SiftSimdLevel level);
+extern void sift_sbbf_init(void);
 
 /* The block of a hash */
 static inline uint32

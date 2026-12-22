@@ -3,6 +3,7 @@
  */
 #include "bm25/rank/int.h"
 #include "bm25/deadkeys.h"
+#include "core/simd_kern.h"
 
 #ifdef SIFT_TESTING
 bool		sift_test_block_tf_check = true;
@@ -130,14 +131,15 @@ kids_mask(const RankSeg *rs, int b, uint32 live, RankWork *wk)
 				memcpy(&v, row, g->w);
 				wk->res[pg][0] |= v;
 			}
+			else if (((uintptr_t) row & 7) == 0)
+				sift_colk->bits_or(wk->res[pg], (const uint64 *) row, g->w / 8);
 			else
-				for (uint32 o = 0; o < g->w; o += 8)
-				{
-					uint64		v;
+			{
+				uint64		tmp[SIFT_OFFMASK_WORDS];
 
-					memcpy(&v, row + o, 8);
-					wk->res[pg][o / 8] |= v;
-				}
+				memcpy(tmp, row, g->w);
+				sift_colk->bits_or(wk->res[pg], tmp, g->w / 8);
+			}
 		}
 	}
 }

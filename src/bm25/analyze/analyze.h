@@ -158,6 +158,8 @@ extern int	sift_term_encode_field(char *dst, int field, const char *word, int n)
 
 /* Reloption validator: lowercase identifiers separated by commas, at most SIFT_MAX_FIELDS */
 extern void sift_analyze_validate_fields(const char *names);
+/* Registers the tokenizer SIMD dispatch rebind */
+extern void sift_analyze_init(void);
 
 /* The next name of a list of field names, its length in *len; *s starts at the list (NULL for an empty one) and moves past the name and its comma */
 static inline bool

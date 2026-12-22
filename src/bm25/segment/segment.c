@@ -3,8 +3,10 @@
  * bm25/segment/segment.h and core/page.h).
  */
 
-#ifdef __SSE2__
-#include <emmintrin.h>
+#if defined(__x86_64__)
+#include <immintrin.h>
+#elif defined(SIFT_HAVE_NEON)
+#include <arm_neon.h>
 #endif
 #include "bm25/kernels/kernels.h"
 #include "core/f1/live/live.h"
@@ -520,36 +522,108 @@ indexed(SiftSegment *seg, const SiftDocChunk *dc)
 	return dm;
 }
 
-/*
- * A row of n slots of 8 or 4 bits (low nibble first) as 16 bits per slot, 16 slots at a time: it reads up to 15 bytes and writes
- * up to 15 slots past the row (the record is allocated with that slack, and the rows of dm->xdl are 16 slots apart).
- */
 static void
-expand_dl(uint16 *dst, const uint8 *src, int n, int bits)
+expand_dl_scalar(uint16 *dst, const uint8 *src, int n, int bits)
 {
-#ifdef __SSE2__
-	const __m128i zero = _mm_setzero_si128(),
-				nib = _mm_set1_epi8(15);
-
-	for (int i = 0; i < n; i += 16)
-	{
-		__m128i		v;
-
-		if (bits == 8)
-			v = _mm_loadu_si128((const __m128i *) (src + i));
-		else
-		{
-			__m128i		b = _mm_loadl_epi64((const __m128i *) (src + i / 2));
-
-			v = _mm_unpacklo_epi8(_mm_and_si128(b, nib), _mm_and_si128(_mm_srli_epi16(b, 4), nib));
-		}
-		_mm_storeu_si128((__m128i *) (dst + i), _mm_unpacklo_epi8(v, zero));
-		_mm_storeu_si128((__m128i *) (dst + i + 8), _mm_unpackhi_epi8(v, zero));
-	}
-#else
 	for (int i = 0; i < n; i++)
-		dst[i] = bits == 8 ? src[i] : src[i / 2] >> (i % 2 * 4) & 15;
+		dst[i] = bits == 8 ? src[i] : (src[i / 2] >> ((i % 2) * 4)) & 15;
+}
+
+#if defined(__x86_64__)
+SIFT_TARGET_AVX2 static void
+expand_dl_avx2(uint16 *dst, const uint8 *src, int n, int bits)
+{
+	int			i = 0;
+
+	if (bits == 8)
+	{
+		for (; i + 32 <= n; i += 32)
+		{
+			_mm256_storeu_si256((__m256i *) (dst + i), _mm256_cvtepu8_epi16(_mm_loadu_si128((const __m128i *) (src + i))));
+			_mm256_storeu_si256((__m256i *) (dst + i + 16), _mm256_cvtepu8_epi16(_mm_loadu_si128((const __m128i *) (src + i + 16))));
+		}
+		if (i + 16 <= n)
+		{
+			_mm256_storeu_si256((__m256i *) (dst + i), _mm256_cvtepu8_epi16(_mm_loadu_si128((const __m128i *) (src + i))));
+			i += 16;
+		}
+	}
+	else
+	{
+		const __m128i nib = _mm_set1_epi8(15);
+
+		for (; i + 32 <= n; i += 32)
+		{
+			const __m128i b = _mm_loadu_si128((const __m128i *) (src + i / 2));
+			const __m128i lo = _mm_and_si128(b, nib),
+						hi = _mm_and_si128(_mm_srli_epi16(b, 4), nib);
+
+			_mm256_storeu_si256((__m256i *) (dst + i), _mm256_cvtepu8_epi16(_mm_unpacklo_epi8(lo, hi)));
+			_mm256_storeu_si256((__m256i *) (dst + i + 16), _mm256_cvtepu8_epi16(_mm_unpackhi_epi8(lo, hi)));
+		}
+		if (i + 16 <= n)
+		{
+			const __m128i b = _mm_loadl_epi64((const __m128i *) (src + i / 2));
+			const __m128i p = _mm_unpacklo_epi8(_mm_and_si128(b, nib), _mm_and_si128(_mm_srli_epi16(b, 4), nib));
+
+			_mm256_storeu_si256((__m256i *) (dst + i), _mm256_cvtepu8_epi16(p));
+			i += 16;
+		}
+	}
+	for (; i < n; i++)
+		dst[i] = bits == 8 ? src[i] : (src[i / 2] >> ((i % 2) * 4)) & 15;
+}
+#elif defined(SIFT_HAVE_NEON)
+static void
+expand_dl_neon(uint16 *dst, const uint8 *src, int n, int bits)
+{
+	int			i = 0;
+
+	if (bits == 8)
+		for (; i + 16 <= n; i += 16)
+		{
+			const uint8x16_t v = vld1q_u8(src + i);
+
+			vst1q_u16(dst + i, vmovl_u8(vget_low_u8(v)));
+			vst1q_u16(dst + i + 8, vmovl_high_u8(v));
+		}
+	else
+	{
+		const uint8x8_t nib = vdup_n_u8(15);
+
+		for (; i + 16 <= n; i += 16)
+		{
+			const uint8x8_t b = vld1_u8(src + i / 2);
+			const uint8x8x2_t z = vzip_u8(vand_u8(b, nib), vshr_n_u8(b, 4));
+
+			vst1q_u16(dst + i, vmovl_u8(z.val[0]));
+			vst1q_u16(dst + i + 8, vmovl_u8(z.val[1]));
+		}
+	}
+	for (; i < n; i++)
+		dst[i] = bits == 8 ? src[i] : (src[i / 2] >> ((i % 2) * 4)) & 15;
+}
 #endif
+
+static void (*expand_dl_fn) (uint16 *dst, const uint8 *src, int n, int bits) = expand_dl_scalar;
+
+static void
+seg_rebind(const SiftCpu *cpu)
+{
+#if defined(__x86_64__)
+	expand_dl_fn = cpu->active >= SIFT_SIMD_AVX2 ? expand_dl_avx2 : expand_dl_scalar;
+#elif defined(SIFT_HAVE_NEON)
+	expand_dl_fn = cpu->active >= SIFT_SIMD_NEON ? expand_dl_neon : expand_dl_scalar;
+#else
+	(void) cpu;
+	expand_dl_fn = expand_dl_scalar;
+#endif
+}
+
+void
+sift_seg_init(void)
+{
+	sift_cpu_register(seg_rebind);
 }
 
 /* Expands the dl row of a present page of the indexed SB (narrow records only); its first row grows the window to the SB */
@@ -558,7 +632,7 @@ expand_row(DocMap *dm, int page)
 {
 	if (dm->xslots > dm->xcap)
 		sift_window_grow_safe(dm->mcxt, dm->xdl, dm->xcap, Max(dm->xslots, 4096), sizeof(uint16), 0, SIFT_SIMD_ALIGN);
-	expand_dl(dm->xdl + dm->ix->xoff[page], dm->ix->rows[page], dm->ix->rowlen[page], SIFT_DL_CODE_BITS(dm->dlcode));
+	expand_dl_fn(dm->xdl + dm->ix->xoff[page], dm->ix->rows[page], dm->ix->rowlen[page], SIFT_DL_CODE_BITS(dm->dlcode));
 	dm->xdone[page / 64] |= 1ULL << (page % 64);
 }
 
@@ -656,7 +730,7 @@ field_rows(SiftSegment *seg, DocMap *dm, int f)
 			if (ref.dlcode == 0)
 				memcpy(dm->fxdl[f] + dm->ix->xoff[p], row, dm->ix->rowlen[p] * sizeof(uint16));
 			else
-				expand_dl(dm->fxdl[f] + dm->ix->xoff[p], row, dm->ix->rowlen[p], SIFT_DL_CODE_BITS(ref.dlcode));
+				expand_dl_fn(dm->fxdl[f] + dm->ix->xoff[p], row, dm->ix->rowlen[p], SIFT_DL_CODE_BITS(ref.dlcode));
 			row += SIFT_DL_ROW_BYTES(ref.dlcode, dm->ix->rowlen[p]);
 		}
 	}

@@ -58,6 +58,10 @@
 #include "col/f2/agg/proj/sort_plan.h"
 #include "bm25/am.h"
 #include "bm25/analyze/analyze.h"
+#include "bm25/posting/posting.h"
+#include "bm25/segment/segment.h"
+#include "bm25/wbuf.h"
+#include "core/sbbf.h"
 #include "bm25/bitmap/bitmap.h"
 #include "col/f1/am.h"
 #include "col/f2/scan/ord_stream.h"
@@ -423,6 +427,11 @@ _PG_init(void)
 	sift_quarantine_plan_init();
 	sift_kernels_init();
 	sift_col_kernels_init();
+	sift_sbbf_init();
+	sift_analyze_init();
+	sift_seg_init();
+	sift_wbuf_init();
+	sift_post_init();
 	sift_col_init();
 	sift_bm25_maint_init();
 	sift_col_maint_init();

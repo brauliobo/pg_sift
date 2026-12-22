@@ -16,8 +16,8 @@ bm25/analyze/index.c	loop*3	key_fields
 bm25/analyze/memo.h	allocate loop*2	memo_grow_tab
 bm25/analyze/memo.h	loop*2	memo_stem
 bm25/analyze/scan.h	allocate*2	grow
-bm25/analyze/scan.h	loop	fold_term scan_ascii stem_fixpoint term_hash_update utf8_decode
-bm25/analyze/scan.h	loop*2	sift_analyze_tokens term_hash_tail
+bm25/analyze/scan.h	loop	fold_term scan_ascii_neon stem_fixpoint term_hash_update utf8_decode
+bm25/analyze/scan.h	loop*2	scan_ascii_avx2 sift_analyze_tokens term_hash_tail
 bm25/analyze/scan.h	loop*4	scan_token
 bm25/analyze/sql.c	loop sql	sift_tokenize
 bm25/analyze/stem.c	loop	eq exception1 has_vowel longest mark_regions prelude step_1b step_1b_general
@@ -302,14 +302,14 @@ bm25/posblk.c	loop*4 read	stream_block
 bm25/posting/int.h	loop	get_v32
 bm25/posting/keys.c	loop	sift_keyspool_group
 bm25/posting/keys.c	loop*2	sift_keyspool_add sift_keyspool_list_restarts
+bm25/posting/bmw128.c	loop	bmw128_ub_avx2 bmw128_ub_neon bmw128_ub_scalar
 bm25/posting/posting.c		sift_post_open_stream
 bm25/posting/posting.c	allocate	cursor_buf post_open
 bm25/posting/posting.c	allocate*2	post_stream_alloc sift_post_clone
 bm25/posting/posting.c	allocate*2 loop*2	post_attach
 bm25/posting/posting.c	allocate*7 loop*4	sift_post_bounds
 bm25/posting/posting.c	callback	post_group_peek
-bm25/posting/posting.c	loop	sift_post_group_stats
-bm25/posting/posting.c	loop*3	sift_post_bmw128_ub
+bm25/posting/posting.c	loop	sift_post_bmw128_ub sift_post_group_stats
 bm25/posting/posting.c	loop*4	sift_post_window_seek
 bm25/posting/tf.h	allocate loop	post_stream_tf_range
 bm25/posting/tf.h	loop	list_restart_seek sift_post_block_tf tf_ckpt_find_mem tf_ckpt_find_stream
@@ -373,8 +373,8 @@ bm25/rank/int.h	loop*2	gidheap_at
 bm25/rank/rank.c	allocate	term_block_tf
 bm25/rank/rank.c	loop	offmask_any ord_is_canonical prune_leaves rank_seek_unit_pages score_canonical score_pruned seek_eq_cand seg_rewind sift_rank_end term_bases
 bm25/rank/rank.c	loop*2	attr_codes attr_filter bridge_result filter_result res_pages term_mask tighten_dirty_block zero_rows
-bm25/rank/rank.c	loop*3	add_rows leaf_accum leaf_order
-bm25/rank/rank.c	loop*4	kids_mask score_block
+bm25/rank/rank.c	loop*3	add_rows kids_mask leaf_accum leaf_order
+bm25/rank/rank.c	loop*4	score_block
 bm25/rank/rank.c	loop*5	block_terms kids_skip rank_or_kids_seek
 bm25/rank/rank.c	loop*6	block_live
 bm25/rank/search.c	allocate	hot_remember rank_append_ties rank_candidate rank_search_once
@@ -431,9 +431,9 @@ bm25/segment/segment.c	allocate loop	attr_load load_sb
 bm25/segment/segment.c	allocate loop*3	index_sb
 bm25/segment/segment.c	allocate*4 loop*2	docmap
 bm25/segment/segment.c	callback	loaded
-bm25/segment/segment.c	loop	docdir_rank docmap_read sift_seg_attr_excludes sift_seg_block_attr sift_seg_block_dl sift_seg_block_field_dl
-bm25/segment/segment.c	loop*2	expand_dl field_rows sift_seg_release_sb
-bm25/segment/segment.c	loop*3	sift_seg_attr_page_mask
+bm25/segment/segment.c	loop	docdir_rank docmap_read expand_dl_scalar sift_seg_attr_excludes sift_seg_block_attr sift_seg_block_dl sift_seg_block_field_dl
+bm25/segment/segment.c	loop*2	field_rows sift_seg_release_sb
+bm25/segment/segment.c	loop*3	expand_dl_avx2 expand_dl_neon sift_seg_attr_page_mask
 bm25/segment/segment.h	allocate	sift_seg_cache_get
 bm25/segment/sql.c	allocate	bm25_verify
 bm25/segment/sql.c	allocate loop	seen_entry
@@ -502,15 +502,14 @@ bm25/wbuf.c	loop	add_fields fit flush_all lock_open_tail stage_append stage_for 
 bm25/wbuf.c	loop*2	append_recs put_piece write_doc
 bm25/wbuf.c	loop*3	wide_bloom
 bm25/wbuf.c	read	stageable
-bm25/wbuf.h	loop*2	sift_sum_u8
 bm25/wmemo.c	allocate loop	memo_name_key
 bm25/wmemo.c	allocate*2	sift_wide_memo_store
 bm25/wmemo.c	allocate*3	sift_wide_memo_warm
 bm25/wmemo.c	loop	memo_hash sift_wide_memo_drop_file
 bm25/wread.c	allocate*2	sift_wbuf_open
 bm25/wread.c	callback	page_ruled_out
-bm25/wread.c	loop	collect_docs read_varint_bounded sift_wbuf_open_clear sift_wbuf_open_totals sift_wbuf_skipped_fields wbuf_open_init wbuf_walk_totals
-bm25/wread.c	loop*2	advance_page decode_pos_lens sift_wbuf_next
+bm25/wread.c	loop	collect_docs read_varint_bounded sift_wbuf_open_clear sift_wbuf_open_totals sift_wbuf_skipped_fields sum_u8_scalar wbuf_open_init wbuf_walk_totals
+bm25/wread.c	loop*2	advance_page decode_pos_lens sift_wbuf_next sum_u8_avx2 sum_u8_neon
 bm25/wread.c	loop*3	sift_wbuf_open_add
 bm25/wread.c	loop*5	verify_page
 bm25/wread.c	write	sift_wbuf_stamp_summary
