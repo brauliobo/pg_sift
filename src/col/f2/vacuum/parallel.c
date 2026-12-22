@@ -4,6 +4,7 @@
 #include "access/parallel.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
+#include "storage/lwlock.h"
 #include "utils/memutils.h"
 
 #include "col/f2/gbuf/gbuf.h"
@@ -12,13 +13,48 @@
 #include "core/memtrack.h"
 #include "core/parbuild.h"
 #include "core/horizon.h"
+#include "core/shm/dsmreg.h"
 #include "table/f2/vac_runs.h"
+
+#define SIFT_MAINT_COMMIT_TRANCHE	"sift_f2_maint_commit"
+
+static int
+maint_commit_tranche(void)
+{
+	static int	tranche = 0;
+
+	if (tranche <= 0)
+		tranche = sift_tranche_shared(SIFT_MAINT_COMMIT_TRANCHE);
+	return tranche;
+}
+
+static LWLock *maint_par_commit_lock;
+
+bool
+sift_maint_par_commit_lock(void)
+{
+	if (maint_par_commit_lock == NULL)
+		return false;
+	LWLockAcquire(maint_par_commit_lock, LW_EXCLUSIVE);
+	return true;
+}
+
+void
+sift_maint_par_commit_unlock(uint32 holdoff)
+{
+	if (maint_par_commit_lock == NULL)
+		return;
+	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + 1);
+	LWLockRelease(maint_par_commit_lock);
+}
 
 typedef struct MaintQueue
 {
 	SiftParCommon common;
 	pg_atomic_uint32 next;
 	int			slice_kb;
+	int			commit_tranche;
+	LWLock		commit_lock;
 } MaintQueue;
 
 static void
@@ -29,10 +65,12 @@ drain(Relation rel, MaintQueue *queue, SiftMaintWindow *window)
 	bool		table = rel->rd_index == NULL;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift partition compaction");
 	LOCKMODE	mode = sift_maint_step_lock(SIFT_MK_COMPACT_PART, window->entries[0].part_id);
+	LWLock	   *prev_commit_lock = maint_par_commit_lock;
 	int			saved;
 
 	LockRelation(rel, mode);
 	saved = sift_maint_set_slice_kb(queue->slice_kb);
+	maint_par_commit_lock = &queue->commit_lock;
 	PG_TRY();
 	{
 		for (;;)
@@ -60,6 +98,7 @@ drain(Relation rel, MaintQueue *queue, SiftMaintWindow *window)
 	}
 	PG_FINALLY();
 	{
+		maint_par_commit_lock = prev_commit_lock;
 		(void) sift_maint_set_slice_kb(saved);
 		UnlockRelation(rel, mode);
 	}
@@ -75,6 +114,7 @@ sift_maint_partition_worker(dsm_segment *seg, shm_toc *toc)
 	SiftParWorker w;
 
 	sift_par_worker_begin(&w, toc);
+	sift_tranche_register(((MaintQueue *) w.shared)->commit_tranche, SIFT_MAINT_COMMIT_TRANCHE);
 	if (w.heap)
 	{
 		sift_f2_pin_cache_off(true);
@@ -111,6 +151,8 @@ sift_maint_window(Relation rel, SiftMaintWindow *window)
 	queue->common = rel->rd_index ? (SiftParCommon) {.indexrelid = RelationGetRelid(rel)} :
 		(SiftParCommon) {.heaprelid = RelationGetRelid(rel)};
 	queue->slice_kb = (budget - reserved) / n / 1024;
+	queue->commit_tranche = maint_commit_tranche();
+	LWLockInitialize(&queue->commit_lock, queue->commit_tranche);
 	pg_atomic_init_u32(&queue->next, 0);
 	memcpy(leader->parts, window, sizeof(*window));
 	bool launched = sift_par_launch(leader, "maintenance", rel, n - 1, NULL);

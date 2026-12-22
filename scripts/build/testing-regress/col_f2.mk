@@ -46,6 +46,7 @@ TESTING_REGRESS += col/f2/compact_error_orphans
 TESTING_REGRESS += col/f2/compact_light_cycles
 TESTING_REGRESS += col/f2/compact_pag2_cells
 TESTING_REGRESS += col/f2/compact_par_hybrid
+TESTING_REGRESS += col/f2/compact_parallel_lineage_lock
 TESTING_REGRESS += col/f2/compact_partition_progress
 TESTING_REGRESS += col/f2/compact_tail_skip_gen
 TESTING_REGRESS += col/f2/compact_time_slice_l1

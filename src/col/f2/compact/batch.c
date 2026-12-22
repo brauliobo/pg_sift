@@ -7,6 +7,7 @@
 #include "col/f2/key_sig.h"
 #include "col/f2/meta.h"
 #include "col/f2/scope/bridge.h"
+#include "col/f2/vacuum/parallel.h"
 #include "core/derived.h"
 #include "core/f2/gate.h"
 #include "core/maint/sched.h"
@@ -155,7 +156,9 @@ sift_compact_batch_publish(SiftCompactBatch *b)
 {
 	const bool	bg = sift_maint_step_active();
 	bool		lineage_locked = false;
-	bool		part_locked = false;
+	bool volatile commit_locked = false;
+	uint32 volatile commit_holdoff = 0;
+	bool volatile part_locked = false;
 	bool		ok = false;
 
 	if (!b->changed)
@@ -182,6 +185,11 @@ sift_compact_batch_publish(SiftCompactBatch *b)
 			ok = false;
 		else
 		{
+			if (lineage_locked)
+			{
+				commit_holdoff = InterruptHoldoffCount;
+				commit_locked = sift_maint_par_commit_lock();
+			}
 			if (b->nxforms > 0)
 			{
 				b->xform_prep = sift_transform_prepare_batch(b->rel, b->xforms, b->nxforms);
@@ -197,6 +205,8 @@ sift_compact_batch_publish(SiftCompactBatch *b)
 	}
 	PG_FINALLY();
 	{
+		if (commit_locked)
+			sift_maint_par_commit_unlock(commit_holdoff);
 		if (part_locked)
 			sift_part_lock_release(b->rel, b->entry->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		if (lineage_locked)
