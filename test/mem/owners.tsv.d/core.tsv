@@ -353,7 +353,7 @@ core/f2/manifest/tree_io.c	loop	sift_mf_dir_pack_count sift_mf_find_key_at sift_
 core/f2/manifest/tree_io.c	loop*2	match_range
 core/f2/meta.c	loop	blk_last failed_before xlog_holdoff
 core/f2/meta.c	read	meta_version_now sift_blk_new sift_blk_pin sift_blk_read
-core/f2/meta.c	write	sift_newlog_page
+core/f2/meta.c	write	sift_blk_extend_logged sift_newlog_page
 core/f2/progress.c	callback	sift_f2_ambuildphasename
 core/f2/progress.c	loop	tally_codecs
 core/f2/progress.c	loop*2	sift_f2_census

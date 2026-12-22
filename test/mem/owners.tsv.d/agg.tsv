@@ -843,7 +843,7 @@ agg/plan/cte_join_pin.c	allocate	sift_cte_mark_join_origins
 agg/plan/cte_join_pin.c	allocate loop	scan_description
 agg/plan/cte_join_pin.c	loop*3	cte_origin
 agg/plan/cte_policy.c	allocate	dim_cte_query_use sift_cte_probe_once_begin
-agg/plan/cte_policy.c	allocate callback	probe_once_stats_hook
+agg/plan/cte_policy.c	allocate*2 callback	probe_once_stats_hook
 agg/plan/cte_policy.c	loop	rel_for_rte
 agg/plan/cte_projection.c	loop	ancestor keep_bounded_join_inputs projection_stack
 agg/plan/cte_read.c	allocate	try_readers

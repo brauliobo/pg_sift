@@ -490,6 +490,27 @@ fold_mmap(RawRd *r, KeyAcc *k, uint32 base)
  * Folds the record of a run into k, its nodes appended to *nodes: the spilled months and those of a key that dropped them are read back from that run's nodes,
  * whose arrivals then follow those of the runs before
  */
+static SiftScopeSection
+fold_key_body(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const RawKey *rk)
+{
+	SiftScopeSection run_nodes = {.p = r->p, .len = (uint64) rk->nnodes * sizeof(NodeRec)};
+
+	SIFT_INVARIANT(run_nodes.len <= (uint64) (r->end - r->p), "scope build: damaged nodes in run");
+	r->p += run_nodes.len;
+	fold_tables(b->spec.shape, r, &k->l2_all, &k->l2_months, &k->l2_days);
+	if (rk->has_excl)
+	{
+		sift_sbld_ensure_excl(b, k);
+		fold_tables(b->spec.shape, r, &k->excl->all, &k->excl->months, &k->excl->days);
+	}
+	fold_rings(b, r, k);
+	fold_mmap(r, k, k->narrivals);
+	SIFT_INVARIANT(r->p == r->end, "scope build: a run record longer than its key");
+	k->member_total += rk->member_total;
+	k->has_null_time |= rk->has_null_time;
+	return run_nodes;
+}
+
 static void
 fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec, SiftScopePool *nodes)
 {
@@ -498,20 +519,7 @@ fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec,
 
 	sift_phase_visit(sift_resource_id(scope_build_windows, fold_key_visits, count));
 	rd(r, &rk, sizeof(rk));
-	run_nodes = (SiftScopeSection) {.p = r->p, .len = (uint64) rk.nnodes * sizeof(NodeRec)};
-	SIFT_INVARIANT(run_nodes.len <= (uint64) (r->end - r->p), "scope build: damaged nodes in run");
-	r->p += run_nodes.len;
-	fold_tables(b->spec.shape, r, &k->l2_all, &k->l2_months, &k->l2_days);
-	if (rk.has_excl)
-	{
-		sift_sbld_ensure_excl(b, k);
-		fold_tables(b->spec.shape, r, &k->excl->all, &k->excl->months, &k->excl->days);
-	}
-	fold_rings(b, r, k);
-	fold_mmap(r, k, k->narrivals);
-	SIFT_INVARIANT(r->p == r->end, "scope build: a run record longer than its key");
-	k->member_total += rk.member_total;
-	k->has_null_time |= rk.has_null_time;
+	run_nodes = fold_key_body(b, k, r, &rk);
 	if (rk.spill.file >= 0)
 	{
 		k->spill = rk.spill;
@@ -684,20 +692,7 @@ fold_raw_for_merge(SiftScopeBuild *b, KeyAcc *k, RawRd *r, NodeRec **nodes, uint
 	rd(r, &rk, sizeof(rk));
 	if (rk.spill.file >= 0)
 		return false;
-	run_nodes = (SiftScopeSection) {.p = r->p, .len = (uint64) rk.nnodes * sizeof(NodeRec)};
-	SIFT_INVARIANT(run_nodes.len <= (uint64) (r->end - r->p), "scope build: damaged nodes in run");
-	r->p += run_nodes.len;
-	fold_tables(b->spec.shape, r, &k->l2_all, &k->l2_months, &k->l2_days);
-	if (rk.has_excl)
-	{
-		sift_sbld_ensure_excl(b, k);
-		fold_tables(b->spec.shape, r, &k->excl->all, &k->excl->months, &k->excl->days);
-	}
-	fold_rings(b, r, k);
-	fold_mmap(r, k, k->narrivals);
-	SIFT_INVARIANT(r->p == r->end, "scope build: a run record longer than its key");
-	k->member_total += rk.member_total;
-	k->has_null_time |= rk.has_null_time;
+	run_nodes = fold_key_body(b, k, r, &rk);
 	k->l2_from_l1 |= rk.l2_from_l1;
 	if (rk.nnodes > 0)
 	{
