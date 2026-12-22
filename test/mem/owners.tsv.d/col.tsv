@@ -1208,6 +1208,9 @@ col/f2/agg/map_preagg_kmap.c	loop*4	kmap_col_depends
 col/f2/agg/map_preagg_kmap.c	loop*5	sift_agg_map_ldim_distinct_ok
 col/f2/agg/map_preagg_month_day.c	allocate*2 loop	sift_agg_map_narrow_range_preds
 col/f2/agg/map_preagg_month_day.c	loop	sift_agg_map_month_day_split_ok
+col/f2/agg/map_preagg_month_day.c	loop*2	sift_agg_map_split_range_dim
+col/f2/agg/map_preagg_month_day.c	loop*3	sift_agg_map_classify_range_zone
+col/f2/agg/map_preagg_month_day.c	loop*4	sift_agg_map_build_sub_rdim
 col/f2/agg/member.c	allocate	sift_f2_agg_member_raise_expr
 col/f2/agg/map_preagg_month_day.c	loop*2	sift_agg_map_split_range_dim
 col/f2/agg/map_preagg_month_day.c	loop*3	sift_agg_map_classify_range_zone
