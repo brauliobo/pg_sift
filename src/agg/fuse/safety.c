@@ -510,11 +510,16 @@ check_source_path_bounds(const SiftAggSpec *spec, const SiftStoreOps *ops, Relat
 					*other_raise = true;
 			}
 		}
-		if (*ok && exact_paths != NULL &&
-			(ops->jsonb == NULL || ops->jsonb->paths_exact == NULL || !ops->jsonb->paths_exact(host, is_table, exact_paths)))
+		if (*ok && exact_paths != NULL)
 		{
-			*exact_ok = false;
-			*unnest_raise = true;
+			if (!*f8_bounded && *unnest_raise)
+				*exact_ok = false;
+			else if (ops->jsonb == NULL || ops->jsonb->paths_exact == NULL ||
+					 !ops->jsonb->paths_exact(host, is_table, exact_paths))
+			{
+				*exact_ok = false;
+				*unnest_raise = true;
+			}
 		}
 	}
 	PG_FINALLY();
