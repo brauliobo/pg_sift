@@ -67,7 +67,8 @@ term_mask(const sift_grp *g, int b, BlockMask out)
  * where that sum cannot reach theta: the kids that are those leaves add no candidates (leaf_accum gives the leaves that stay their rows)
  */
 static void
-kids_skip(RankSeg *rs, float4 theta, int n, const int *ord, const double *rest)
+kids_skip(RankSeg *rs, float4 theta, int n, const int *ord, const double *rest,
+		  const float4 *ub, bool have_ug)
 {
 	float4		margin = sum_margin(n, theta);
 	int			m = n;
@@ -76,15 +77,31 @@ kids_skip(RankSeg *rs, float4 theta, int n, const int *ord, const double *rest)
 	for (int k = 0; k < n; k++)
 		if (!rs->leaf_kid[ord[k]])
 			theta = -INFINITY;
+	for (int k = 0; k < n; k++)
+		rs->ordpos[ord[k]] = have_ug ? -(k + 2) : k;
+	if (have_ug)
+		for (int i = 0; i < rs->nug; i++)
+		{
+			int			leaf = rs->kidleaf[i];
+
+			if (leaf >= 0 && rs->ug[i] != NULL && rs->ordpos[leaf] <= -2)
+				rs->ordpos[leaf] = -(rs->ordpos[leaf] + 2);
+		}
 	if (theta > -INFINITY && n > 1)
+	{
+		double		missing = 0;
+
 		for (int k = 1; k < n; k++)
-			if (rest[k - 1] + margin <= theta)
+		{
+			if (have_ug && rs->ordpos[ord[k - 1]] < 0)
+				missing += ub[ord[k - 1]];
+			if (rest[k - 1] + missing + margin <= theta)
 			{
 				m = k;
 				break;
 			}
-	for (int k = 0; k < n; k++)
-		rs->ordpos[ord[k]] = k;
+		}
+	}
 	for (int i = 0; i < rs->nug; i++)
 		rs->kidskip[i] = m < n && rs->kidleaf[i] >= 0 && !(rs->ordpos[rs->kidleaf[i]] >= 0 && rs->ordpos[rs->kidleaf[i]] < m);
 	for (int k = 0; k < n; k++)
@@ -787,7 +804,7 @@ score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const SiftFilterSB *f
 	n = leaf_order(p, ub, r->ord, r->rest);
 	if (g == NULL)
 	{
-		kids_skip(rs, theta, n, r->ord, r->rest);
+		kids_skip(rs, theta, n, r->ord, r->rest, ub, true);
 		kids_mask(rs, b, live, wk);
 	}
 	else if (!term_mask(g, b, wk->res))
@@ -924,7 +941,7 @@ rank_or_kids_seek(SiftRanker *r, RankSeg *rs, uint32 gid, uint32 blk_mask, float
 		}
 	}
 	n = leaf_order(p, ub, r->ord, r->rest);
-	kids_skip(rs, all_kid ? theta : -INFINITY, n, r->ord, r->rest);
+	kids_skip(rs, all_kid ? theta : -INFINITY, n, r->ord, r->rest, ub, false);
 	for (int i = 0; i < nk; i++)
 	{
 		int			leaf = rs->kidleaf[i];

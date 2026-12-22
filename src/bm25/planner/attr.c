@@ -22,6 +22,7 @@
 #include "bm25/planner/int.h"
 #include "bm25/segment/segment.h"
 #include "core/cmp.h"
+#include "core/compat.h"
 #include "core/limits.h"
 
 #define MAX_IN_LIST		SIFT_SEMI_MAX_SET
@@ -444,7 +445,7 @@ semi_pair_safe(PlannerInfo *root, Index relid, Index dim_relid)
 					bms_singleton_member(sj->min_righthand) == dim_relid &&
 					bms_is_member(relid, sj->min_lefthand))
 					break;
-				/* fall through */
+				sift_fallthrough;
 			case JOIN_LEFT:
 			case JOIN_ANTI:
 				if (bms_is_member(relid, sj->min_righthand) || bms_is_member(relid, sj->syn_righthand) ||
