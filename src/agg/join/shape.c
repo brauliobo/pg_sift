@@ -776,7 +776,9 @@ chain_one(PlannerInfo *root, SiftAggJoinShape *sh, bool *joined, bool rows, bool
 			Path	   *path;
 
 			if (d == e || joined[d] || ((has_raising || sh->split_semi) && sh->dim[e].mode == SAGG_J_SEMI_EQUI) ||
-				unplaced_fact_join(root, sh, &sh->dim[e]) || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) || !chainable_dim(&sh->dim[d]) || sh->dim[d].nkeys == 0 || !keys_within(&sh->dim[e], &sh->dim[d]) ||
+				unplaced_fact_join(root, sh, &sh->dim[e]) || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) ||
+				!(chainable_dim(&sh->dim[d]) || (scoping_dim(&sh->dim[e]) && scoping_dim(&sh->dim[d]))) ||
+				sh->dim[d].nkeys == 0 || !keys_within(&sh->dim[e], &sh->dim[d]) ||
 				(path = cheaper_join(root, sh, &sh->dim[e], &sh->dim[d], rows)) == NULL)
 				continue;
 			if (!scoping_dim(&sh->dim[e]))

@@ -484,6 +484,7 @@ TESTING_REGRESS += agg/scope/twohop_clean_io
 TESTING_REGRESS += agg/scope/twohop_recognition
 TESTING_REGRESS += agg/scope/union_group
 TESTING_REGRESS += agg/scope/union_semi_probe
+TESTING_REGRESS += agg/scope/union_semi_probe_dual_in
 TESTING_REGRESS += agg/scope/union_semi_probe_dual_map
 TESTING_REGRESS += agg/scope/union_semi_probe_large_narrow
 TESTING_REGRESS += agg/scope/union_semi_probe_plan_hits

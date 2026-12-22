@@ -58,6 +58,7 @@ typedef struct UnionSemiProbePath
 	int32		scope_ord;
 	int64		target_key;
 	Oid			key_type;
+	Var		   *inner_var;
 	Expr	   *outer_expr;
 } UnionSemiProbePath;
 
@@ -78,6 +79,8 @@ typedef struct UnionSemiProbeState
 	Relation	via_rel;
 	Relation	via_idx;
 	ExprState  *via_pred_state;
+	int			outer_natts;
+	bool		has_inner_col;
 	bool		leg0_ok;
 	bool		leg1_ok;
 } UnionSemiProbeState;
@@ -612,10 +615,54 @@ find_join_eq_outer(RelOptInfo *outerrel, RelOptInfo *innerrel,
 			continue;
 		if (exprType((Node *) oe) != iv->vartype)
 			continue;
+		if (get_opcode(op->opno) != i64_eq_func(iv->vartype))
+			continue;
 		*outer_expr_out = oe;
 		return true;
 	}
 	return false;
+}
+
+static bool
+is_union_subquery_rel(const RelOptInfo *rel)
+{
+	return rel->reloptkind == RELOPT_BASEREL && rel->rtekind == RTE_SUBQUERY &&
+		rel->subroot != NULL && rel->subroot->parse != NULL &&
+		rel->subroot->parse->setOperations != NULL;
+}
+
+typedef struct InnerVarCheckCtx
+{
+	Index		inner_relid;
+	Var		   *inner_var;
+} InnerVarCheckCtx;
+
+static bool
+inner_var_bad_walker(Node *node, InnerVarCheckCtx *ctx)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Var))
+	{
+		Var		   *v = (Var *) node;
+
+		if (v->varno == ctx->inner_relid)
+		{
+			if (v->varattno != 1 || v->varlevelsup != 0 || v->varnullingrels != NULL)
+				return true;
+			if (ctx->inner_var == NULL)
+				ctx->inner_var = v;
+		}
+		return false;
+	}
+	if (IsA(node, PlaceHolderVar))
+	{
+		const PlaceHolderVar *phv = (const PlaceHolderVar *) node;
+
+		if (bms_is_member(ctx->inner_relid, phv->phrels))
+			return true;
+	}
+	return expression_tree_walker(node, inner_var_bad_walker, ctx);
 }
 
 void
@@ -625,9 +672,11 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 {
 	RelOptInfo *probe_outer = outerrel;
 	RelOptInfo *probe_inner = innerrel;
+	bool		need_unique_outer = false;
 	Query	   *subq;
 	SetOperationStmt *so;
 	Expr	   *outer_expr = NULL;
+	InnerVarCheckCtx ivctx = {0};
 	Oid			scope_ix = InvalidOid;
 	int32		scope_ord = 0;
 	int64		target_key = 0;
@@ -639,19 +688,20 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT ||
 		root->rowMarks != NIL)
 		return;
-	if (jointype == JOIN_INNER)
+	if (jointype == JOIN_INNER || jointype == JOIN_UNIQUE_INNER ||
+		jointype == JOIN_UNIQUE_OUTER)
 	{
-		if (innerrel->reloptkind == RELOPT_BASEREL && innerrel->rtekind == RTE_SUBQUERY &&
-			innerrel->subroot != NULL && innerrel->subroot->parse->setOperations != NULL)
+		if (is_union_subquery_rel(innerrel))
 		{
 			probe_outer = outerrel;
 			probe_inner = innerrel;
+			need_unique_outer = (jointype == JOIN_UNIQUE_OUTER);
 		}
-		else if (outerrel->reloptkind == RELOPT_BASEREL && outerrel->rtekind == RTE_SUBQUERY &&
-				 outerrel->subroot != NULL && outerrel->subroot->parse->setOperations != NULL)
+		else if (is_union_subquery_rel(outerrel))
 		{
 			probe_outer = innerrel;
 			probe_inner = outerrel;
+			need_unique_outer = (jointype == JOIN_UNIQUE_INNER);
 		}
 		else
 			return;
@@ -659,6 +709,8 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	else if (jointype != JOIN_SEMI)
 		return;
 
+	if (need_unique_outer && extra->sjinfo == NULL)
+		return;
 	if (probe_inner->reloptkind != RELOPT_BASEREL || probe_inner->rtekind != RTE_SUBQUERY ||
 		probe_inner->subroot == NULL)
 		return;
@@ -677,12 +729,13 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 		return;
 	if (!find_join_eq_outer(probe_outer, probe_inner, extra->restrictlist, &outer_expr))
 		return;
-	if (jointype == JOIN_INNER &&
-		bms_is_member(probe_inner->relid,
-					  pull_varnos(root, (Node *) joinrel->reltarget->exprs)))
+	ivctx.inner_relid = probe_inner->relid;
+	if (inner_var_bad_walker((Node *) joinrel->reltarget->exprs, &ivctx))
 		return;
 
 	opath = probe_outer->cheapest_total_path;
+	if (need_unique_outer)
+		opath = (Path *) create_unique_path(root, probe_outer, opath, extra->sjinfo);
 	/* One direct btree lookup plus at most one two-hop lookup per outer row. */
 	probe_cost = opath->rows * 2.0 * (cpu_index_tuple_cost + cpu_operator_cost);
 	if (probe_cost >= probe_inner->cheapest_total_path->total_cost)
@@ -710,6 +763,7 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	path->scope_ord = scope_ord;
 	path->target_key = target_key;
 	path->key_type = key_type;
+	path->inner_var = ivctx.inner_var != NULL ? copyObject(ivctx.inner_var) : NULL;
 	path->outer_expr = copyObject(outer_expr);
 	add_path(joinrel, &path->cpath.path);
 }
@@ -722,15 +776,21 @@ plan_union_semi_probe(PlannerInfo *root, RelOptInfo *rel,
 	UnionSemiProbePath *p = (UnionSemiProbePath *) best_path;
 	CustomScan *cscan = makeNode(CustomScan);
 	Plan	   *outer_plan = (Plan *) linitial(custom_plans);
+	List	   *scan_tlist = copyObject(outer_plan->targetlist);
 	List	   *priv = NIL;
 
+	if (p->inner_var != NULL)
+		scan_tlist = lappend(scan_tlist,
+							 makeTargetEntry((Expr *) copyObject(p->inner_var),
+											 list_length(scan_tlist) + 1,
+											 NULL, false));
 	cscan->scan.plan.targetlist = tlist;
 	cscan->scan.plan.qual = NIL;
 	cscan->scan.plan.lefttree = outer_plan;
 	cscan->scan.scanrelid = 0;
 	cscan->flags = best_path->flags;
 	cscan->custom_plans = NIL;
-	cscan->custom_scan_tlist = copyObject(outer_plan->targetlist);
+	cscan->custom_scan_tlist = scan_tlist;
 	cscan->custom_exprs = list_make1(copyObject(p->outer_expr));
 	cscan->methods = &sift_agg_scope_union_semi_probe_methods;
 	priv = lappend(priv, makeConst(OIDOID, -1, InvalidOid, sizeof(Oid),
@@ -771,6 +831,9 @@ begin_union_semi_probe(CustomScanState *node, EState *estate, int eflags)
 	st->key_type = DatumGetObjectId(((Const *) list_nth(priv, 3))->constvalue);
 	st->outer_ps = ExecInitNode(outerPlan(cscan), estate, eflags);
 	outerPlanState(node) = st->outer_ps;
+	st->outer_natts = ExecGetResultType(st->outer_ps)->natts;
+	st->has_inner_col = (node->ss.ss_ScanTupleSlot->tts_tupleDescriptor->natts ==
+						 st->outer_natts + 1);
 	st->outer_expr_state = ExecInitExpr((Expr *) linitial(cscan->custom_exprs), &node->ss.ps);
 
 	ix = index_open(st->scope_ix, AccessShareLock);
@@ -817,7 +880,23 @@ exec_union_semi_probe(CustomScanState *node)
 		 * slot into ss_ScanTupleSlot so all attributes are deformed and callers see
 		 * the virtual slot they were compiled against.
 		 */
-		ExecCopySlot(scan_slot, slot);
+		if (st->has_inner_col)
+		{
+			slot_getallattrs(slot);
+			ExecClearTuple(scan_slot);
+			if (st->outer_natts > 0)
+			{
+				memcpy(scan_slot->tts_values, slot->tts_values,
+					   (Size) st->outer_natts * sizeof(Datum));
+				memcpy(scan_slot->tts_isnull, slot->tts_isnull,
+					   (Size) st->outer_natts * sizeof(bool));
+			}
+			scan_slot->tts_values[st->outer_natts] = (Datum) 0;
+			scan_slot->tts_isnull[st->outer_natts] = true;
+			ExecStoreVirtualTuple(scan_slot);
+		}
+		else
+			ExecCopySlot(scan_slot, slot);
 		econtext->ecxt_scantuple = scan_slot;
 		econtext->ecxt_outertuple = slot;
 		d = ExecEvalExprSwitchContext(st->outer_expr_state, econtext, &isnull);
@@ -835,6 +914,11 @@ exec_union_semi_probe(CustomScanState *node)
 			hit = probe_twohop(st, member, snap);
 		if (!hit)
 			continue;
+		if (st->has_inner_col)
+		{
+			scan_slot->tts_values[st->outer_natts] = d;
+			scan_slot->tts_isnull[st->outer_natts] = false;
+		}
 		if (node->ss.ps.ps_ProjInfo != NULL)
 			return ExecProject(node->ss.ps.ps_ProjInfo);
 		return scan_slot;
