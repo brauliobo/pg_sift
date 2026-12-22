@@ -17,21 +17,22 @@ typedef struct FoldGroupCtx
 } FoldGroupCtx;
 
 static void
-fold_resize_elem_col(SiftRowBuf *rb, uint16 leaf_idx, SiftCellKind kind, uint32 off, uint32 old_cnt, uint32 new_cnt, uint32 total)
+fold_resize_elem_col(SiftRowBuf *rb, uint16 leaf_idx, uint32 off, uint32 old_cnt, uint32 new_cnt, uint32 total)
 {
 	uint32		new_total = total - old_cnt + new_cnt;
+	bool		is_str = rb->kinds[leaf_idx] != SIFT_CELL_INT && rb->kinds[leaf_idx] != SIFT_CELL_F8;
 
-	if (rb->isnull[leaf_idx] != NULL)
+	if (rb->isnull[leaf_idx] != NULL || new_total > 0)
 		rb->isnull[leaf_idx] = sift_cdi_resize_elem_arr(rb->isnull[leaf_idx], sizeof(bool), off, old_cnt, new_cnt, total, rb->cx);
-	if (rb->tag != NULL && rb->tag[leaf_idx] != NULL)
+	if (rb->tag != NULL && (rb->tag[leaf_idx] != NULL || new_total > 0))
 		rb->tag[leaf_idx] = sift_cdi_resize_elem_arr(rb->tag[leaf_idx], sizeof(uint8), off, old_cnt, new_cnt, total, rb->cx);
-	if (rb->kinds[leaf_idx] == SIFT_CELL_INT && rb->i[leaf_idx] != NULL)
+	if (rb->kinds[leaf_idx] == SIFT_CELL_INT && (rb->i[leaf_idx] != NULL || new_total > 0))
 		rb->i[leaf_idx] = sift_cdi_resize_elem_arr(rb->i[leaf_idx], sizeof(int64), off, old_cnt, new_cnt, total, rb->cx);
-	else if (rb->kinds[leaf_idx] == SIFT_CELL_F8 && rb->f[leaf_idx] != NULL)
+	else if (rb->kinds[leaf_idx] == SIFT_CELL_F8 && (rb->f[leaf_idx] != NULL || new_total > 0))
 		rb->f[leaf_idx] = sift_cdi_resize_elem_arr(rb->f[leaf_idx], sizeof(double), off, old_cnt, new_cnt, total, rb->cx);
-	if (rb->s[leaf_idx] != NULL)
+	if (rb->s[leaf_idx] != NULL || (is_str && new_total > 0))
 		rb->s[leaf_idx] = sift_cdi_resize_elem_arr(rb->s[leaf_idx], sizeof(char *), off, old_cnt, new_cnt, total, rb->cx);
-	if (rb->slen[leaf_idx] != NULL)
+	if (rb->slen[leaf_idx] != NULL || (is_str && new_total > 0))
 		rb->slen[leaf_idx] = sift_cdi_resize_elem_arr(rb->slen[leaf_idx], sizeof(uint32), off, old_cnt, new_cnt, total, rb->cx);
 	if (rb->xpay != NULL && rb->xpay[leaf_idx] != NULL)
 	{
@@ -86,9 +87,13 @@ fold_finish_resized_pcol(FoldGroupCtx *g)
 	if (rb->parent != NULL)
 		for (int c = 0; c < rb->ncols; c++)
 			if (rb->parent[c] == g->resized_pcol && rb->nelem[c] != new_total)
-				fold_resize_elem_col(rb, (uint16) c, rb->kinds[c],
+			{
+				fold_resize_elem_col(rb, (uint16) c,
 									 g->elem_off, g->elem_old_cnt, g->elem_new_cnt,
 									 g->elem_old_total);
+				if (g->elem_new_cnt > 0 && rb->isnull[c] != NULL)
+					memset(rb->isnull[c] + g->elem_off, 1, g->elem_new_cnt * sizeof(bool));
+			}
 	for (int k = (int) g->p->row_ordinal + 1; k <= rb->n; k++)
 		es[k] = (uint32) ((int64) es[k] + g->resized_delta);
 	rb->nelem[g->resized_pcol] = es[rb->n];
@@ -128,7 +133,7 @@ fold_group_cell_cb(uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem
 			g->elem_total = total - old_cnt + elem_count;
 			if (elem_count != old_cnt)
 			{
-				fold_resize_elem_col(rb, leaf_idx, kind, off, old_cnt, elem_count, total);
+				fold_resize_elem_col(rb, leaf_idx, off, old_cnt, elem_count, total);
 				g->elem_old_cnt = old_cnt;
 				g->elem_new_cnt = elem_count;
 				g->elem_old_total = total;

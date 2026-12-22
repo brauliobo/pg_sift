@@ -62,6 +62,7 @@ TESTING_REGRESS += col/f2/default_nan_scan
 TESTING_REGRESS += col/f2/delta_admission
 TESTING_REGRESS += col/f2/delta_bulk
 TESTING_REGRESS += col/f2/delta_chain
+TESTING_REGRESS += col/f2/delta_fold_empty_group_elem
 TESTING_REGRESS += col/f2/delta_key_presence
 TESTING_REGRESS += col/f2/delta_pinned_meta_cap
 TESTING_REGRESS += col/f2/delta_pred_prune

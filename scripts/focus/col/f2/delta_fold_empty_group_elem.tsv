@@ -1,0 +1,1 @@
+col/f2/delta_fold_empty_group_elem	src/table/f2/col_delta/fold_group.c:fold_finish_resized_pcol src/table/f2/col_delta/fold_group.c:fold_group_cell_cb src/table/f2/col_delta/fold_group.c:fold_put_xpay src/table/f2/col_delta/fold_group.c:fold_resize_elem_col src/table/f2/col_delta/fold_group.c:sift_col_delta_fold_apply_group
