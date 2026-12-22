@@ -971,7 +971,10 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 
 			for (int j = 0; j < spec->naggs; j++)
 				has_dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
-			est = sift_preagg_elem_work_est(cube, (uint64) matched_rows, match_frac, row_elems, kept_cells, has_dist);
+			est = (!can_prune_key2 && spec->key_share > 0.0 && spec->key_share < 1.0)
+				? sift_preagg_elem_filtered_work_est(cube, (uint64) matched_rows, match_frac, row_elems, kept_cells,
+													 kept_cells * spec->key_share, has_dist)
+				: sift_preagg_elem_work_est(cube, (uint64) matched_rows, match_frac, row_elems, kept_cells, has_dist);
 			total_work = sift_preagg_stored_read_work(summary_pages, est.cell_work);
 			if (est.exceeds_raw || (est.raw_budget > 0.0 && total_work >= est.raw_budget))
 			{

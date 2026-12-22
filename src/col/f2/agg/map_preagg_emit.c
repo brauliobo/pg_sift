@@ -398,9 +398,16 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m_in, const SiftF2GranOffer
 				int64		lo, hi;
 
 				sift_agg_preagg_apply_pred_bound(cd, pb->dict, d, p, spec);
-				if (d == 0 && p->op == SIFT_COLOP_IN && cd->dim_kind[d] == SIFT_PDIM_INT64 &&
-					offer_int_zone(m, o, cd->dim_leaf[d], &z) && sift_agg_map_in_zone_bounds(p, &z, &lo, &hi))
-					tighten_i64_bound(spec, d, lo, hi);
+				if (p->op == SIFT_COLOP_IN && cd->dim_kind[d] == SIFT_PDIM_INT64)
+				{
+					const bool	has_z = offer_int_zone(m, o, cd->dim_leaf[d], &z);
+
+					if (k == m->dim_ctx.mem_in_pred && m->dim_ctx.mem_in_vals != NULL && m->dim_ctx.mem_in_nvals > 0)
+						sift_agg_map_apply_exact_spans(spec, d, m->dim_ctx.mem_in_vals, m->dim_ctx.mem_in_nvals,
+													   has_z ? &z : NULL);
+					else if (d == 0 && has_z && sift_agg_map_in_zone_bounds(p, &z, &lo, &hi))
+						tighten_i64_bound(spec, d, lo, hi);
+				}
 			}
 		}
 	}
@@ -441,7 +448,13 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m_in, const SiftF2GranOffer
 
 		if (ld >= 0 && cd->dim_kind[ld] == SIFT_PDIM_INT64)
 		{
-			if (m->dim_ctx.ldim_has_bounds)
+			const SiftStarDim *ldim = m->u->pipe->dim[m->dim_ctx.ldim];
+			SiftZone	z;
+
+			if (ldim != NULL && ldim->exact != NULL && ldim->nexact > 0)
+				sift_agg_map_apply_exact_spans(spec, ld, ldim->exact, ldim->nexact,
+											   offer_int_zone(m, o, cd->dim_leaf[ld], &z) ? &z : NULL);
+			else if (m->dim_ctx.ldim_has_bounds)
 				tighten_i64_bound(spec, ld, m->dim_ctx.ldim_min, m->dim_ctx.ldim_max);
 			else
 				tighten_i64_bound(spec, ld, 1, 0);
@@ -472,6 +485,12 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m_in, const SiftF2GranOffer
 		spec->need_fact = true;
 	if (m->has_count_rows && m->dim_ctx.kdim >= 0)
 		spec->dim_mask = (uint16) ((1u << cd->ndims) - 1u);
+	if ((spec->bound_mask & 1u) != 0 && spec->dim_bound[0].nspans > 1 &&
+		!pb->is_per_fact && pb->key_dim >= 0)
+	{
+		spec->bound_mask |= (uint16) (1u << pb->key_dim);
+		spec->dim_bound[pb->key_dim].require_nonnull = true;
+	}
 	if (!sift_agg_force && (m->dim_ctx.has_mem_filter || spec->bound_mask != 0))
 	{
 		const uint64 base_rows = o->gd != NULL ? o->gd->nrows : o->desc->nrows;
@@ -656,6 +675,7 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 					hull_frac = 0.0,
 					key_frac = 0.0,
 					cube_tf = 0.0;
+		uint32		in_zone_keys = 0;
 		bool		over,
 					all_blocks;
 		SiftMapPreaggWorkEst est;
@@ -701,18 +721,36 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 				{
 					int64		ov_lo = Max(z.min, m->dim_ctx.mem_min), ov_hi = Min(z.max, m->dim_ctx.mem_max);
 					const double gspan = (double) (z.max - z.min) + 1.0;
+					uint32		exact_n = 0,
+								first = 0,
+								cnt = 0;
+					const int64 *exact_vals = sift_agg_map_mem_exact_keys(m, &exact_n);
+					bool		all_keys_match;
 
-					if (ld == 0 && m->dim_ctx.mem_in_pred >= 0)
-						(void) sift_agg_map_in_zone_bounds(&m->u->ps.pred[m->dim_ctx.mem_in_pred], &z, &ov_lo, &ov_hi);
-					const bool	all_keys_match = m->dim_ctx.mem_nkeys >= (uint64) ((z.max - z.min) + 1);
+					if (exact_vals != NULL)
+					{
+						if (!sift_agg_map_i64_zone_slice(exact_vals, exact_n, z.min, z.max, &first, &cnt))
+							return false;
+						ov_lo = exact_vals[first];
+						ov_hi = exact_vals[first + cnt - 1];
+						in_zone_keys = cnt;
+						all_keys_match = cnt >= (uint64) ((z.max - z.min) + 1);
+					}
+					else
+					{
+						if (ld == 0 && m->dim_ctx.mem_in_pred >= 0)
+							(void) sift_agg_map_in_zone_bounds(&m->u->ps.pred[m->dim_ctx.mem_in_pred], &z, &ov_lo, &ov_hi);
+						all_keys_match = m->dim_ctx.mem_nkeys >= (uint64) ((z.max - z.min) + 1);
+					}
 
-					if (z.nnull == 0 && ((ld == 0 && ov_lo <= z.min && ov_hi >= z.max && all_keys_match) ||
-										 (ld > 0 && z.min >= m->dim_ctx.mem_min && z.max <= m->dim_ctx.mem_max)))
+					if (z.nnull == 0 && ov_lo <= z.min && ov_hi >= z.max && all_keys_match)
 						zall |= (uint16) (1u << ld);
 					else if (ov_hi >= ov_lo && gspan > 0.0)
 					{
 						hull_frac = Min(((double) (ov_hi - ov_lo) + 1.0) / gspan, 1.0);
-						if (m->dim_ctx.mem_nkeys > 0)
+						if (in_zone_keys > 0)
+							key_frac = Min((double) in_zone_keys / gspan, 1.0);
+						else if (m->dim_ctx.mem_nkeys > 0)
 							key_frac = Min((double) m->dim_ctx.mem_nkeys / gspan, 1.0);
 					}
 				}
@@ -753,13 +791,26 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 		else if (eff_prunable == 1u &&
 				 ((rd == 0 && time_frac > 0.0 && time_frac < 1.0) || (ld == 0 && hull_frac > 0.0)))
 		{
-			const double semi_frac = (key_frac > 0.0 && key_frac < hull_frac)
-				? hull_frac : match_frac;
-			const double frac = rd == 0 ? time_frac :
-				((semi_frac > 0.0 && semi_frac < 1.0) ? Min(hull_frac, semi_frac) : hull_frac);
+			if (ld == 0 && in_zone_keys > 0 && in_zone_keys <= SIFT_VEC_LEN)
+			{
+				const double block_frac = gc.min_block_cells > 0
+					? Min((double) in_zone_keys * (double) gc.min_block_cells / (double) gc.ncells, 1.0)
+					: hull_frac;
 
-			est_cells = sift_preagg_pruned_cells((double) gc.ncells, frac, (double) gc.min_block_cells);
-			all_blocks = ld == 0 && hull_frac >= 0.9;
+				est_cells = sift_preagg_pruned_cells((double) gc.ncells, Min(hull_frac, block_frac),
+													 (double) gc.min_block_cells);
+				all_blocks = false;
+			}
+			else
+			{
+				const double semi_frac = (key_frac > 0.0 && key_frac < hull_frac)
+					? hull_frac : match_frac;
+				const double frac = rd == 0 ? time_frac :
+					((semi_frac > 0.0 && semi_frac < 1.0) ? Min(hull_frac, semi_frac) : hull_frac);
+
+				est_cells = sift_preagg_pruned_cells((double) gc.ncells, frac, (double) gc.min_block_cells);
+				all_blocks = ld == 0 && hull_frac >= 0.9;
+			}
 			cube_tf = rd == 0 ? time_frac : 0.0;
 		}
 		else if ((eff_prunable & 1u) == 0 && rd > 0 && time_frac > 0.0 && time_frac < 1.0)
@@ -776,7 +827,10 @@ sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *
 			est_cells = (double) gc.min_block_cells;
 			all_blocks = false;
 		}
-		est = sift_preagg_elem_work_est(cd, base_rows, match_frac, sift_agg_map_row_elems(m), est_cells, has_dist);
+		est = (bmask != 0 && ld >= 0 && ((zall >> ld) & 1u) == 0)
+			? sift_preagg_elem_filtered_work_est(cd, base_rows, match_frac, sift_agg_map_row_elems(m),
+												 est_cells, (double) gc.ncells * match_frac, has_dist)
+			: sift_preagg_elem_work_est(cd, base_rows, match_frac, sift_agg_map_row_elems(m), est_cells, has_dist);
 		work = est.cell_work;
 		over = est.exceeds_raw;
 		if (!over && need_live && gc.ncells >= 64)

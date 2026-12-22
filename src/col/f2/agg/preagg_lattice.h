@@ -265,6 +265,21 @@ sift_preagg_elem_work_est(const SiftPreaggCubeDesc *cd, uint64 base_rows,
 	return est;
 }
 
+/* Filtered SoA read: matched cells decode fully; non-matching cells in kept blocks pay SIFT_PREAGG_FILTERED_CELL_SHARE. */
+static inline SiftMapPreaggWorkEst
+sift_preagg_elem_filtered_work_est(const SiftPreaggCubeDesc *cd, uint64 base_rows,
+								   double match_frac, double row_elems, double kept_cells,
+								   double matched_cells, bool has_dist)
+{
+	SiftMapPreaggWorkEst est = sift_preagg_elem_work_est(cd, base_rows, match_frac, row_elems, kept_cells, has_dist);
+	const double per_cell = sift_preagg_elem_cube_per_cell(cd, has_dist);
+	const double matched = kept_cells < matched_cells ? kept_cells : matched_cells;
+
+	est.cell_work = matched * per_cell + (kept_cells - matched) * per_cell * SIFT_PREAGG_FILTERED_CELL_SHARE;
+	est.exceeds_raw = kept_cells >= 64.0 && est.raw_budget > 0.0 && est.cell_work >= est.raw_budget;
+	return est;
+}
+
 /*
  * Return true when decoding ncells of element cube cd (aggregating total_elems
  * raw elements, or base_rows if unavailable) is cheaper than scanning raw.

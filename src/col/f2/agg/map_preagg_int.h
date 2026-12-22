@@ -80,6 +80,8 @@ typedef struct MapDimCtx
 	int64		mem_min;
 	int64		mem_max;
 	uint32		mem_nkeys;		/* count of distinct/non-null keys in membership filter */
+	int64	   *mem_in_vals;	/* sorted unique values of mem_in_pred, NULL if none */
+	uint32		mem_in_nvals;
 	uint32		ldim_row;		/* current 1-based matched dim row */
 	uint32		ldim_pay_used;	/* bitmask of ldim payload cols gathered */
 	SiftVec		lvec[SIFT_STAR_MAX_PAY];
@@ -362,6 +364,11 @@ extern uint64 sift_agg_map_enum_count(const MapBind *pb, const SiftPreaggCubeDes
 extern bool sift_agg_map_bind_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb);
 extern bool sift_agg_map_cell_notnull(const MapBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
 extern bool sift_agg_map_in_zone_bounds(const SiftColPred *p, const SiftZone *z, int64 *lo_out, int64 *hi_out);
+extern const int64 *sift_agg_map_mem_exact_keys(const SiftAggMapPreagg *m, uint32 *n_out);
+extern bool sift_agg_map_i64_zone_slice(const int64 *vals, uint32 nvals, int64 zlo, int64 zhi,
+										uint32 *first_out, uint32 *count_out);
+extern void sift_agg_map_apply_exact_spans(SiftPreaggReadSpec *spec, int d, const int64 *vals, uint32 nvals,
+										   const SiftZone *z);
 extern bool sift_agg_map_dim_init(SiftAggMapPreagg *m);
 extern void sift_agg_map_dim_part_init(const SiftAggMapPreagg *m, MapDimBind *db);
 extern bool sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,

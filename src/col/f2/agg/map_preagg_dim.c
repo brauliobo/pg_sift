@@ -25,6 +25,7 @@
 #include "col/f2/agg/map_preagg_int.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/part/pin_scan.h"
+#include "core/cmp.h"
 #include "core/hash.h"
 
 int
@@ -436,6 +437,72 @@ sift_agg_map_in_zone_bounds(const SiftColPred *p, const SiftZone *z, int64 *lo_o
 	return true;
 }
 
+static void
+map_dim_sort_in_vals(MapDimCtx *dc, const SiftColPred *p)
+{
+	int64	   *vals = palloc_array(int64, p->nvals);
+
+	for (int i = 0; i < p->nvals; i++)
+		vals[i] = p->vals[i].v.i;
+	dc->mem_in_nvals = sift_i64_sort_unique(vals, (uint32) p->nvals);
+	dc->mem_in_vals = vals;
+	dc->mem_nkeys = dc->mem_in_nvals;
+	if (dc->mem_in_nvals > 0)
+	{
+		dc->mem_min = vals[0];
+		dc->mem_max = vals[dc->mem_in_nvals - 1];
+	}
+}
+
+const int64 *
+sift_agg_map_mem_exact_keys(const SiftAggMapPreagg *m, uint32 *n_out)
+{
+	if (m->dim_ctx.ldim >= 0)
+	{
+		const SiftStarDim *ldim = m->u->pipe->dim[m->dim_ctx.ldim];
+
+		if (ldim != NULL && ldim->exact != NULL && ldim->nexact > 0)
+			return (*n_out = ldim->nexact, ldim->exact);
+	}
+	if (m->dim_ctx.mem_in_vals != NULL && m->dim_ctx.mem_in_nvals > 0)
+		return (*n_out = m->dim_ctx.mem_in_nvals, m->dim_ctx.mem_in_vals);
+	*n_out = 0;
+	return NULL;
+}
+
+bool
+sift_agg_map_i64_zone_slice(const int64 *vals, uint32 nvals, int64 zlo, int64 zhi,
+							uint32 *first_out, uint32 *count_out)
+{
+	uint32		lo = 0, hi = nvals, end;
+
+	SIFT_BISECT(uint32, m, lo, hi, vals[m] < zlo);
+	end = lo;
+	hi = nvals;
+	SIFT_BISECT(uint32, m, end, hi, vals[m] <= zhi);
+	*first_out = lo;
+	*count_out = end - lo;
+	return end > lo;
+}
+
+void
+sift_agg_map_apply_exact_spans(SiftPreaggReadSpec *spec, int d, const int64 *vals, uint32 nvals, const SiftZone *z)
+{
+	uint32		first = 0, cnt = nvals;
+
+	if (z != NULL && !sift_agg_map_i64_zone_slice(vals, nvals, z->min, z->max, &first, &cnt))
+	{
+		sift_agg_preagg_tighten_bound(spec, d, false, true, true, 1, true, 0);
+		return;
+	}
+	sift_agg_preagg_tighten_bound(spec, d, false, true, true, vals[first], true, vals[first + cnt - 1]);
+	if (cnt > 1 && cnt <= SIFT_VEC_LEN && spec->dim_bound[d].nspans == 0)
+	{
+		spec->dim_bound[d].nspans = (uint16) cnt;
+		spec->dim_bound[d].span_lo = spec->dim_bound[d].span_hi = &vals[first];
+	}
+}
+
 bool
 sift_agg_map_dim_init(SiftAggMapPreagg *m)
 {
@@ -628,6 +695,8 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 				}
 			}
 		}
+		if (dc->mem_in_pred >= 0)
+			map_dim_sort_in_vals(dc, &u->ps.pred[dc->mem_in_pred]);
 	}
 	if (dc->kdim >= 0)
 	{
