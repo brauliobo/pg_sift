@@ -85,7 +85,8 @@ static inline bool em_too_sparse(const SiftEntityMonthAcc *a) { return a->max_en
 static int em_slot_cmp(const void *a, const void *b) { return em_key_cmp(&((const EmSlotHdr *) a)->k, &((const EmSlotHdr *) b)->k); }
 static inline char *em_slot_at(const SiftEntityMonthAcc *a, uint32 idx) { return a->slots + (Size) idx * a->slot_size; }
 static inline EmLeaf *em_slot_leaves(char *slot) { return (EmLeaf *) (slot + sizeof(EmSlotHdr)); }
-static inline uint64 *em_slot_bins(const SiftEntityMonthAcc *a, char *slot, int8 bslot) { return (uint64 *) (slot + sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf)) + (Size) bslot * 5; }
+static inline uint32 *em_slot_dmasks(const SiftEntityMonthAcc *a, char *slot) { return (uint32 *) (slot + sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf)); }
+static inline uint64 *em_slot_bins(const SiftEntityMonthAcc *a, char *slot, int8 bslot) { return (uint64 *) (slot + sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf) + ((Size) ((a->shape.nmeas + 1U) & ~1U)) * sizeof(uint32)) + (Size) bslot * 5; }
 static inline double em_bits_double(int64 v) { double d; memcpy(&d, &v, sizeof(d)); return d; }
 
 static void
@@ -193,12 +194,14 @@ sift_em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, 
 		MemoryContextSwitchTo(old);
 	}
 	if (r->time != NULL && (r->time_null == NULL || !r->time_null[row]))
-		sift_em_time_add(h, r->time[row], r->time[row], 1, 1, 1);
+		sift_em_time_add(h, r->time[row], r->time[row], 1, 1, 1), sift_em_dm_add_row(h, em_slot_dmasks(a, slot), sh, valid, r->time[row]);
+	else
+		h->day_unknown = 1;
 	h->row_count++;
 }
 
 static void
-em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map)
+em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map, bool track_day)
 {
 	EmSlotHdr  *h = (EmSlotHdr *) slot;
 	EmLeaf	   *el = em_slot_leaves(slot);
@@ -248,6 +251,8 @@ em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src,
 	}
 	if (src->has_time)
 		sift_em_time_add(h, src->time_min, src->time_max, src->time_nn, src->time_min_cnt, src->time_max_cnt);
+	if (track_day)
+		sift_em_dm_add_cube(h, em_slot_dmasks(a, slot), sh, src);
 	h->row_count += src->row_count;
 }
 
@@ -256,9 +261,9 @@ sift_em_merge_slot(SiftEntityMonthAcc *a, char *dst_slot, char *src_slot)
 {
 	SiftScopeCubeAcc cube;
 	SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];
-
 	em_slot_to_cube(a, src_slot, &cube, leaf);
-	em_slot_add_cube(a, dst_slot, &cube, NULL);
+	em_slot_add_cube(a, dst_slot, &cube, NULL, false);
+	sift_em_dm_merge_slot((EmSlotHdr *) dst_slot, em_slot_dmasks(a, dst_slot), (const EmSlotHdr *) src_slot, em_slot_dmasks(a, src_slot), a->shape.nmeas);
 	if (a->slot_dims != NULL)
 	{
 		SiftScopeDim *ds = em_slot_dims(a, ((EmSlotHdr *) src_slot)->dim_slot);
@@ -308,7 +313,7 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[
 	a->max_entries = nrows == 0 ? UINT32_MAX : (uint32) Min(nrows / SIFT_ENT_MONTH_MIN_ROWS, UINT32_MAX);
 	for (uint32 m = 0; m < SIFT_SCOPE_MEAS_CAP; m++)
 		a->bin_slot[m] = (m < a->shape.nmeas && ((a->shape.bin_meas >> m) & 1)) ? (int8) a->nbins++ : -1;
-	a->slot_size = sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf) + (Size) a->nbins * 5 * sizeof(uint64);
+	a->slot_size = sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf) + ((Size) ((a->shape.nmeas + 1U) & ~1U)) * sizeof(uint32) + (Size) a->nbins * 5 * sizeof(uint64);
 	a->budget = Max((Size) sift_limit_or(scope_em_budget, Max(budget, SIFT_EM_MIN_BUDGET)), 256 * sizeof(uint32) + sift_em_slot_width(a));
 	a->fan_in = (uint32) Min((Size) EM_FAN_IN, Max((Size) 16, a->budget / (2 * BLCKSZ)));
 	a->frame_blk = (uint32) Min(EM_FRAME_BLK, Max(BLCKSZ, a->budget / (2 * a->fan_in)));
@@ -319,22 +324,8 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[
 	return a;
 }
 
-void
-sift_em_share(SiftEntityMonthAcc *a, volatile uint32 *flag, uint8 *hll)
-{
-	a->abort_flag = flag;
-	a->shared_hll = hll;
-}
-
-void
-sift_em_set_shard(SiftEntityMonthAcc *a, uint32 shard_id, uint32 shard_n)
-{
-	if (a != NULL)
-	{
-		a->shard_id = shard_id;
-		a->shard_n = shard_n;
-	}
-}
+void sift_em_share(SiftEntityMonthAcc *a, volatile uint32 *flag, uint8 *hll) { a->abort_flag = flag; a->shared_hll = hll; }
+void sift_em_set_shard(SiftEntityMonthAcc *a, uint32 shard_id, uint32 shard_n) { if (a != NULL) { a->shard_id = shard_id; a->shard_n = shard_n; } }
 
 static void
 em_close_runs(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
@@ -379,11 +370,7 @@ em_drop(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 void sift_em_drop(SiftEntityMonthAcc *a) { em_drop(a, sift_buffile_close); }
 void sift_em_drop_unwind(SiftEntityMonthAcc *a) { em_drop(a, sift_buffile_close_unwind); }
 
-static int
-em_spill_codec(void)
-{
-	return sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4;
-}
+static inline int em_spill_codec(void) { return sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4; }
 
 void
 sift_em_flush_frame(BufFile *f, StringInfo fbuf)
@@ -467,17 +454,20 @@ em_run_begin(EmRunWriter *w, uint32 frame_blk)
 }
 
 static bool
-em_run_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
+em_run_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube, const SiftEmDayMasks *dm)
 {
 	EmRunWriter *w = arg;
-	uint32		rec_len;
+	uint32		clen, rec_len;
+	uint8		dmlen;
 
 	resetStringInfo(&w->cb);
 	sift_scube_write(&w->cb, cube);
-	rec_len = 16U + (uint32) w->cb.len;
+	clen = (uint32) w->cb.len;
+	dmlen = dm != NULL ? sift_em_dm_encode(dm, cube->shape.nmeas, &w->cb) : 0;
+	rec_len = 20U + (uint32) w->cb.len;
 	if (w->fbuf.len > 0 && (uint32) w->fbuf.len + rec_len > w->frame_blk)
 		sift_em_flush_frame(w->run.f, &w->fbuf);
-	sift_em_rec_put(&w->fbuf, (uint64) k->entity_id - w->prev, k->month_id, k->part_id, k->is_excl, (uint32) w->cb.len);
+	sift_em_rec_put(&w->fbuf, (uint64) k->entity_id - w->prev, k->month_id, k->part_id, k->is_excl, clen, dmlen);
 	w->prev = (uint64) k->entity_id;
 	appendBinaryStringInfo(&w->fbuf, w->cb.data, w->cb.len);
 	w->run.n++;
@@ -495,7 +485,7 @@ em_run_end(SiftEntityMonthAcc *a, EmRunWriter *w, uint32 first)
 	pfree(w->cb.data);
 }
 
-typedef bool (*EmEmitFn) (void *arg, const EmKey *k, const SiftScopeCubeAcc *cube);
+typedef bool (*EmEmitFn) (void *arg, const EmKey *k, const SiftScopeCubeAcc *cube, const SiftEmDayMasks *dm);
 static bool em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg);
 static void em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w);
 
@@ -548,11 +538,13 @@ em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
 	{
 		const char *slot = em_slot_at(a, i);
 		SiftScopeCubeAcc cube;
+		SiftEmDayMasks dm;
 
 		if ((i & (EM_CHECK_STRIDE - 1)) == 0)
 			CHECK_FOR_INTERRUPTS();
 		em_slot_to_cube(a, slot, &cube, leaf);
-		(void) em_run_put(w, &((const EmSlotHdr *) slot)->k, &cube);
+		sift_em_dm_from_slot((const EmSlotHdr *) slot, em_slot_dmasks(a, (char *) slot), a->shape.nmeas, &dm);
+		(void) em_run_put(w, &((const EmSlotHdr *) slot)->k, &cube, &dm);
 	}
 }
 
@@ -724,7 +716,7 @@ sift_em_add_cube_map(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uin
 		sift_em_spill(a);
 	slot = sift_em_get(a, (EmKey) {entity_id, a->cur_part_id, month_id, is_excl}, false);
 	if (slot != NULL)
-		em_slot_add_cube(a, slot, src, map);
+		em_slot_add_cube(a, slot, src, map, true);
 }
 
 void sift_em_set_part(SiftEntityMonthAcc *a, uint64 part_id) { if (a != NULL && !a->drop_part_id && a->cur_part_id != part_id) { a->cur_part_id = part_id; if (part_id != 0) a->nparts_seen++; } }
@@ -799,6 +791,7 @@ typedef struct EmCursor
 	uint64		rem;
 	EmKey		k;
 	SiftScopeCubeAcc cube;
+	SiftEmDayMasks dm;
 	SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];	/* the leaves of a cube of a slot in memory */
 	EmFrameIn	in;
 	bool		valid;
@@ -819,7 +812,7 @@ em_cursor_close_run(EmCursor *c)
 static void
 em_cursor_next(EmCursor *c)
 {
-	uint32		clen;
+	uint32		clen; uint8 dmlen = 0;
 
 	if (c->valid && c->run_f != NULL)
 		sift_scube_free(&c->cube);
@@ -836,17 +829,20 @@ em_cursor_next(EmCursor *c)
 
 		c->k = ((const EmSlotHdr *) slot)->k;
 		em_slot_to_cube(c->acc, slot, &c->cube, c->leaf);
+		sift_em_dm_from_slot((const EmSlotHdr *) slot, em_slot_dmasks(c->acc, (char *) slot), c->acc->shape.nmeas, &c->dm);
 		c->valid = true;
 		return;
 	}
 	if (c->in.pos >= c->in.len)
 		sift_em_frame_next(*c->run_f, &c->in);
-	clen = sift_em_rec_get(&c->in, &c->k);
+	clen = sift_em_rec_get(&c->in, &c->k, &dmlen);
 	if (c->acc != NULL && c->acc->drop_part_id)
 		c->k.part_id = 0;
-	SIFT_INVARIANT(c->in.pos + clen <= c->in.len, "entity_month: truncated spill cube");
+	SIFT_INVARIANT(c->in.pos + clen + dmlen <= c->in.len, "entity_month: truncated spill cube");
 	SIFT_INVARIANT(sift_scube_read(c->in.buf + c->in.pos, clen, &c->cube), "entity_month: damaged spill cube");
 	c->in.pos += clen;
+	if (dmlen > 0) { SIFT_INVARIANT(sift_em_dm_decode(c->in.buf + c->in.pos, dmlen, &c->dm), "entity_month: damaged spill day mask"); c->in.pos += dmlen; }
+	else c->dm = (SiftEmDayMasks) {0};
 	c->valid = true;
 	if (c->rem == 0)
 		em_cursor_close_run(c);
@@ -901,6 +897,7 @@ em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg)
 	{
 		EmKey		best = cur[heap[0]].k;
 		SiftScopeCubeAcc acc;
+		SiftEmDayMasks dm_acc = {.valid = true};
 
 		if ((++nout & (EM_CHECK_STRIDE - 1)) == 0)
 			CHECK_FOR_INTERRUPTS();
@@ -910,6 +907,7 @@ em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg)
 			uint32		r = heap[0];
 
 			sift_scube_merge(&acc, &cur[r].cube, NULL);
+			sift_em_dm_merge(&dm_acc, &cur[r].dm);
 			em_cursor_next(&cur[r]);
 			if (cur[r].valid)
 				em_heap_sift_down(heap, 0, (size_t) hsize, cur);
@@ -919,7 +917,7 @@ em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg)
 				em_heap_sift_down(heap, 0, (size_t) hsize, cur);
 			}
 		}
-		ok = emit(arg, &best, &acc);
+		ok = emit(arg, &best, &acc, &dm_acc);
 		sift_scube_free(&acc);
 	}
 	for (uint32 r = 0; r < nc; r++)
@@ -936,7 +934,7 @@ em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg)
 typedef struct EmFinish { SiftEntityMonthAcc *a; EmOut eo; } EmFinish;
 
 static bool
-em_out_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
+em_out_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube, const SiftEmDayMasks *dm)
 {
 	EmFinish   *f = arg;
 
@@ -946,7 +944,7 @@ em_out_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
 			__atomic_store_n(f->a->abort_flag, 1, __ATOMIC_RELAXED);
 		return false;
 	}
-	sift_em_out_emit_cube(&f->eo, k, cube);
+	sift_em_out_emit_cube(&f->eo, k, cube, dm);
 	return true;
 }
 

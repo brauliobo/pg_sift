@@ -1465,8 +1465,7 @@ col/f2/agg/scope/run_map_each.c	allocate*2 loop*5	sift_f2_scope_map_each_emit
 col/f2/agg/scope/run_map_each.c	allocate*3 loop*3	find_map_dim_bucket_h
 col/f2/agg/scope/run_map_each.c	loop	map_dim_vals_hash merge_slot_leaf sift_f2_scope_map_dim_acc
 col/f2/agg/scope/run_map_each.c	loop*2	sift_f2_scope_build_slot_groups
-col/f2/agg/scope/run_map_each.c	loop*4	compute_map_each_dist
-col/f2/agg/scope/run_map_each.c	loop*6	sift_f2_scope_dim_setup
+col/f2/agg/scope/run_map_each.c	loop*6	compute_map_each_dist sift_f2_scope_dim_setup
 col/f2/agg/scope/run_member.c	allocate loop	sift_f2_scope_dist_check
 col/f2/agg/scope/run_member.c	allocate*2 loop*3	dist_check_edges merge_member_months
 col/f2/agg/scope/run_member.c	allocate*3 loop*4	collect_added collect_gone
@@ -2173,6 +2172,9 @@ col/f2/cube/ent_month.c	allocate*4 loop	sift_em_get
 col/f2/cube/ent_month.c	loop	em_close_runs em_fill_slots em_release_dims fold_rows sift_em_fold_granule sift_em_merge_slot
 col/f2/cube/ent_month.c	loop*2	em_slot_add_cube sift_em_slot_add_row
 col/f2/cube/ent_month.c	loop*4	em_slot_to_cube
+col/f2/cube/ent_month_day.c	loop	sift_em_dm_add_cube sift_em_dm_add_row sift_em_dm_merge sift_em_dm_merge_slot
+col/f2/cube/ent_month_day.c	loop*2	sift_em_dm_decode sift_em_dm_encode
+col/f2/cube/ent_month_day.c	loop*4	sift_scope_entity_month_day_presence
 col/f2/cube/ent_month_part.c	allocate loop*6	sift_em_collapse_parts
 col/f2/cube/ent_month_part.c	allocate*2 loop*4	sift_em_drain_parts
 col/f2/cube/ent_month_part.c	loop	sift_em_fold_rows sift_em_hll_estimate sift_em_part_local_sparse sift_em_part_open
@@ -2182,7 +2184,7 @@ col/f2/cube/ent_month_read.c	allocate	em_seccur_load_parts
 col/f2/cube/ent_month_read.c	allocate loop	sift_em_merge_filtered_parts
 col/f2/cube/ent_month_read.c	allocate*2 loop*5	em_merge_sections_impl
 col/f2/cube/ent_month_read.c	loop	em_out_part_slot sift_em_has_unowned sift_scope_entity_month_cube sift_scope_entity_months
-col/f2/cube/ent_month_read.c	loop*2	em_find_entity
+col/f2/cube/ent_month_read.c	loop*2	sift_em_find_entity
 col/f2/cube/ent_month_read.c	loop*3	em_seccur_next sift_scope_entity_month_presence
 col/f2/cube/evict.c	allocate	sift_sbld_ensure_excl
 col/f2/cube/evict.c	allocate loop*2	spill_l2_months
@@ -3394,6 +3396,7 @@ col/f2/scope/cur.c	loop	attrs_bloom delta_chain_overlaps journal_stamps object_f
 col/f2/scope/cur.c	loop*2	sift_f2s_named_rows
 col/f2/scope/cur.c	loop*3	parts_match
 col/f2/scope/delta.c	loop	month_less_rest range_cube_dims sift_f2_scope_range_cube
+col/f2/scope/delta.c	loop*2	range_fill_dsets
 col/f2/scope/dims.c	allocate loop	dim_str_add
 col/f2/scope/dims.c	allocate*3 loop	decode_key_exists_dim
 col/f2/scope/dims.c	allocate*3 loop*2	decode_int_dim

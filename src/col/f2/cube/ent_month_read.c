@@ -76,7 +76,7 @@ em_out_part_slot(EmOut *eo, uint64 part_id)
 }
 
 void
-sift_em_out_push(EmOut *eo, const EmKey *k, uint64 cube_off, uint32 cube_len)
+sift_em_out_push(EmOut *eo, const EmKey *k, uint64 cube_off, uint32 cube_len, uint8 day_mask_len)
 {
 	SiftScopeEntityMonthEntry e = {
 		.entity_id = k->entity_id,
@@ -84,6 +84,7 @@ sift_em_out_push(EmOut *eo, const EmKey *k, uint64 cube_off, uint32 cube_len)
 		.cube_len = cube_len,
 		.cube_off = cube_off,
 		.is_excl = k->is_excl,
+		.day_mask_len = day_mask_len,
 		.part_slot = em_out_part_slot(eo, k->part_id)
 	};
 
@@ -97,14 +98,18 @@ sift_em_out_push(EmOut *eo, const EmKey *k, uint64 cube_off, uint32 cube_len)
 }
 
 void
-sift_em_out_emit_cube(EmOut *eo, const EmKey *k, const SiftScopeCubeAcc *cube)
+sift_em_out_emit_cube(EmOut *eo, const EmKey *k, const SiftScopeCubeAcc *cube, const SiftEmDayMasks *dm)
 {
 	uint64		off = eo->out->len - eo->base;
+	uint32		clen;
+	uint8		dmlen;
 
 	resetStringInfo(&eo->scratch);
 	sift_scube_write(&eo->scratch, cube);
+	clen = (uint32) eo->scratch.len;
+	dmlen = dm != NULL ? sift_em_dm_encode(dm, cube->shape.nmeas, &eo->scratch) : 0;
 	sift_scope_write(eo->out, eo->scratch.data, (uint64) eo->scratch.len);
-	sift_em_out_push(eo, k, off, (uint32) eo->scratch.len);
+	sift_em_out_push(eo, k, off, clen, dmlen);
 }
 
 void
@@ -127,8 +132,8 @@ sift_em_out_finish(EmOut *eo)
 	sift_scope_write(eo->out, &hdr, sizeof(hdr));
 }
 
-static bool
-em_open_sec_hdr(const SiftScopeSection *sec, SiftScopeEntityMonthHeader *hdr)
+bool
+sift_em_open_sec_hdr(const SiftScopeSection *sec, SiftScopeEntityMonthHeader *hdr)
 {
 	uint64		body_end;
 
@@ -152,7 +157,7 @@ sift_em_has_parts(const SiftScopeSection *sec)
 {
 	SiftScopeEntityMonthHeader hdr;
 
-	return em_open_sec_hdr(sec, &hdr) && hdr.npart_ids > 0;
+	return sift_em_open_sec_hdr(sec, &hdr) && hdr.npart_ids > 0;
 }
 
 bool
@@ -161,7 +166,7 @@ sift_em_has_unowned(const SiftScopeSection *sec)
 	SiftScopeEntityMonthHeader hdr;
 	SiftScopeEntityMonthEntry buf[64];
 
-	if (!em_open_sec_hdr(sec, &hdr) || hdr.npart_ids == 0)
+	if (!sift_em_open_sec_hdr(sec, &hdr) || hdr.npart_ids == 0)
 		return false;
 	for (uint32 pos = 0; pos < hdr.nentries; pos++)
 	{
@@ -185,11 +190,11 @@ sift_em_nentries(const SiftScopeSection *sec)
 {
 	SiftScopeEntityMonthHeader hdr;
 
-	return em_open_sec_hdr(sec, &hdr) ? hdr.nentries : 0;
+	return sift_em_open_sec_hdr(sec, &hdr) ? hdr.nentries : 0;
 }
 
-static uint32
-em_find_entity(const SiftScopeSection *sec, const SiftScopeEntityMonthHeader *hdr, int64 entity_id)
+uint32
+sift_em_find_entity(const SiftScopeSection *sec, const SiftScopeEntityMonthHeader *hdr, int64 entity_id)
 {
 	uint32		lo = 0,
 				hi = hdr->nfences,
@@ -244,9 +249,9 @@ sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 mont
 	bool		any = false;
 
 	(void) shape;
-	if (!em_open_sec_hdr(&m->entity_month, &hdr))
+	if (!sift_em_open_sec_hdr(&m->entity_month, &hdr))
 		return false;
-	at = em_find_entity(&m->entity_month, &hdr, entity_id);
+	at = sift_em_find_entity(&m->entity_month, &hdr, entity_id);
 	for (; at < hdr.nentries; at++)
 	{
 		SiftScopeEntityMonthEntry e;
@@ -294,9 +299,9 @@ sift_scope_entity_month_presence(const SiftScopeMeta *m, int64 entity_id, int32 
 
 	*present_mask_out = 0;
 	*skip_mask_out = 0;
-	if (!em_open_sec_hdr(&m->entity_month, &hdr))
+	if (!sift_em_open_sec_hdr(&m->entity_month, &hdr))
 		return false;
-	at = em_find_entity(&m->entity_month, &hdr, entity_id);
+	at = sift_em_find_entity(&m->entity_month, &hdr, entity_id);
 	for (; at < hdr.nentries; at++)
 	{
 		SiftScopeEntityMonthEntry e;
@@ -379,9 +384,9 @@ sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, bool include_l
 				n = 0;
 	int32		last_month = SIFT_SCOPE_NO_MONTH;
 
-	if (!em_open_sec_hdr(&m->entity_month, &hdr))
+	if (!sift_em_open_sec_hdr(&m->entity_month, &hdr))
 		return 0;
-	at = em_find_entity(&m->entity_month, &hdr, entity_id);
+	at = sift_em_find_entity(&m->entity_month, &hdr, entity_id);
 	for (; at < hdr.nentries; at++)
 	{
 		SiftScopeEntityMonthEntry e;
@@ -512,7 +517,7 @@ sift_em_split(const SiftScopeMergeJob *job, int64 *cuts, uint32 np)
 
 		if (!(m->hdr.flags & SIFT_SMETA_ENTITY_MONTH))
 			return 0;
-		if (!em_open_sec_hdr(&m->entity_month, &h) || h.nentries == 0)
+		if (!sift_em_open_sec_hdr(&m->entity_month, &h) || h.nentries == 0)
 			continue;
 		total += h.nentries;
 		sources++;
@@ -541,19 +546,24 @@ sift_em_stitch(EmOut *eo, const SiftScopeSection *sec)
 {
 	EmSecCur	c = {.sec = sec};
 	uint64		base = eo->out->len - eo->base;
+	uint64		end_off = 0;
 
 	sift_phase_visit(sift_resource_id(scope_build_members, em_stitch_visits, count));
-	SIFT_INVARIANT(em_open_sec_hdr(sec, &c.hdr), "scope merge: invalid entity-month shard");
+	SIFT_INVARIANT(sift_em_open_sec_hdr(sec, &c.hdr), "scope merge: invalid entity-month shard");
 	em_seccur_load_parts(&c);
 	em_seccur_next(&c);
 	while (c.valid)
 	{
-		sift_em_out_push(eo, &c.k, base + c.cur.cube_off, c.cur.cube_len);
+		const uint64 eend = c.cur.cube_off + c.cur.cube_len + c.cur.day_mask_len;
+
+		if (eend > end_off)
+			end_off = eend;
+		sift_em_out_push(eo, &c.k, base + c.cur.cube_off, c.cur.cube_len, c.cur.day_mask_len);
 		em_seccur_next(&c);
 	}
 	if (c.part_ids != NULL)
 		pfree(c.part_ids);
-	sift_scope_stream_range(eo->out, sec, c.hdr.cubes_off, c.cur.cube_off + c.cur.cube_len);
+	sift_scope_stream_range(eo->out, sec, c.hdr.cubes_off, end_off);
 }
 
 /* Shared k-way min-heap streaming merge; when drop_ents/drop_parts are set, matching entries of secs[0] are skipped */
@@ -575,14 +585,14 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 	heap = palloc(nsecs * sizeof(uint32));
 	for (uint32 s = 0; s < nsecs; s++)
 	{
-		if (secs[s].len == 0 || !em_open_sec_hdr(&secs[s], &cur[s].hdr) || cur[s].hdr.nentries == 0)
+		if (secs[s].len == 0 || !sift_em_open_sec_hdr(&secs[s], &cur[s].hdr) || cur[s].hdr.nentries == 0)
 			continue;
 		cur[s].sec = &secs[s];
 		em_seccur_load_parts(&cur[s]);
 		if (lo != NULL)
-			cur[s].pos = em_find_entity(&secs[s], &cur[s].hdr, *lo);
+			cur[s].pos = sift_em_find_entity(&secs[s], &cur[s].hdr, *lo);
 		if (hi != NULL)
-			cur[s].hdr.nentries = em_find_entity(&secs[s], &cur[s].hdr, *hi);
+			cur[s].hdr.nentries = sift_em_find_entity(&secs[s], &cur[s].hdr, *hi);
 		if (s == 0 && drop_ents != NULL && ndrop > 0)
 		{
 			cur[s].drop_ents = drop_ents;
@@ -627,16 +637,21 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 		{
 			uint64		off = eo.out->len - eo.base;
 
-			sift_scope_stream_range(eo.out, cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off, e0.cube_len);
-			sift_em_out_push(&eo, &best, off, e0.cube_len);
+			sift_scope_stream_range(eo.out, cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off,
+									(uint64) e0.cube_len + e0.day_mask_len);
+			sift_em_out_push(&eo, &best, off, e0.cube_len, e0.day_mask_len);
 		}
 		else
 		{
 			SiftScopeCubeAcc acc;
+			SiftEmDayMasks dm_acc = {0};
 			char	   *owned;
-			const char *bytes = sift_scope_bytes_view(cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off, e0.cube_len, &owned);
+			const char *bytes = sift_scope_bytes_view(cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off,
+													  e0.cube_len + e0.day_mask_len, &owned);
 			bool		have = sift_scube_read(bytes, e0.cube_len, &acc);
 
+			if (have && e0.day_mask_len > 0)
+				(void) sift_em_dm_decode(bytes + e0.cube_len, e0.day_mask_len, &dm_acc);
 			if (owned != NULL)
 				pfree(owned);
 			while (hsize > 0 && em_key_cmp(&cur[heap[0]].k, &best) == 0)
@@ -644,18 +659,26 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 				uint32		sr = heap[0];
 				SiftScopeEntityMonthEntry er = cur[sr].cur;
 				SiftScopeCubeAcc cb;
+				SiftEmDayMasks dm_r = {0};
 				char	   *ob;
-				const char *bb = sift_scope_bytes_view(cur[sr].sec, cur[sr].hdr.cubes_off + er.cube_off, er.cube_len, &ob);
+				const char *bb = sift_scope_bytes_view(cur[sr].sec, cur[sr].hdr.cubes_off + er.cube_off,
+													   er.cube_len + er.day_mask_len, &ob);
 
 				if (sift_scube_read(bb, er.cube_len, &cb))
 				{
+					if (er.day_mask_len > 0)
+						(void) sift_em_dm_decode(bb + er.cube_len, er.day_mask_len, &dm_r);
 					if (!have)
 					{
 						acc = cb;
+						dm_acc = dm_r;
 						have = true;
 					}
 					else
+					{
 						em_merge_cube(&acc, &cb);
+						sift_em_dm_merge(&dm_acc, &dm_r);
+					}
 				}
 				if (ob != NULL)
 					pfree(ob);
@@ -670,7 +693,7 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 			}
 			if (have)
 			{
-				sift_em_out_emit_cube(&eo, &best, &acc);
+				sift_em_out_emit_cube(&eo, &best, &acc, &dm_acc);
 				sift_scube_free(&acc);
 			}
 		}

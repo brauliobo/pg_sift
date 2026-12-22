@@ -473,6 +473,7 @@ TESTING_REGRESS += agg/scope/sublink_f1
 TESTING_REGRESS += agg/scope/summary_and_proj_mem
 TESTING_REGRESS += agg/scope/summary_io_hygiene
 TESTING_REGRESS += agg/scope/summary_map_lookup_distinct
+TESTING_REGRESS += agg/scope/summary_map_rolling_distinct_ent
 TESTING_REGRESS += agg/scope/summary_mat_cte_nested
 TESTING_REGRESS += agg/scope/summary_skips_sibling_preaggs
 TESTING_REGRESS += agg/scope/table_scope_and_arrays

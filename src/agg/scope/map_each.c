@@ -895,7 +895,8 @@ sift_agg_scope_map_each_finalize(ScopePlan *p)
 			break;
 		}
 	if (p->has_map_distinct_ent && !p->spec.by_member &&
-		(p->spec.has_dim_usage || p->spec.nmap_active > 1 || d1m < 0 || p->spec.map_slots[0] != d1m) &&
+		(p->spec.has_dim_usage ||
+		 (!p->layout.has_em_day_masks && (p->spec.nmap_active > 1 || d1m < 0 || p->spec.map_slots[0] != d1m))) &&
 		!sift_agg_scope_windows_whole_units(p))
 		return false;
 	p->spec.map_slot_vals = NIL;

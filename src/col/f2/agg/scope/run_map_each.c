@@ -210,6 +210,53 @@ sift_f2_scope_can_ent_month_dist(const ScopeSpec *sp, SiftF2Scope *sc, const Sif
 }
 
 static bool
+map_dim_dist_days(const ScopeSpec *sp, const SiftScopeMonthWindow *w, ScopeTimeGrain grain, int32 bucket,
+				  int32 *day_lo, int32 *day_hi)
+{
+	int64		c_lo = PG_INT64_MIN,
+				c_hi = PG_INT64_MAX;
+	bool		has_lo = false,
+				has_hi = false;
+	int32		d_lo,
+				d_hi;
+
+	if (sp->by_month)
+	{
+		int32		m_lo,
+					m_hi;
+
+		if (grain == SCOPE_GRAIN_MONTH)
+			m_lo = m_hi = bucket;
+		else if (grain == SCOPE_GRAIN_QUARTER)
+			m_lo = bucket * 3, m_hi = m_lo + 2;
+		else if (grain == SCOPE_GRAIN_YEAR)
+			m_lo = (bucket - 2000) * 12, m_hi = m_lo + 11;
+		else
+			return false;
+		c_lo = sift_scope_month_start(m_lo);
+		c_hi = sift_scope_month_end(m_hi);
+		has_lo = has_hi = true;
+	}
+	if (w != NULL && w->ranged)
+	{
+		if (w->has_lo && (!has_lo || w->lo > c_lo))
+			c_lo = w->lo, has_lo = true;
+		if (!w->hi_max && (!has_hi || w->hi < c_hi))
+			c_hi = w->hi, has_hi = true;
+	}
+	if (!has_lo || !has_hi || c_lo >= c_hi ||
+		c_lo < INT64CONST(-200000000000000000) || c_hi > INT64CONST(9000000000000000000))
+		return false;
+	d_lo = sift_scope_day_of(c_lo);
+	d_hi = sift_scope_day_of(c_hi - 1);
+	if (c_lo != sift_scope_day_start(d_lo) || c_hi != sift_scope_day_end(d_hi) || d_lo > d_hi)
+		return false;
+	*day_lo = d_lo;
+	*day_hi = d_hi;
+	return true;
+}
+
+static bool
 compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
 					  ScopeTimeGrain grain, int32 month, const SiftScopeCubeAcc *c, int d1m,
 					  const int *slot_grp, int ngroups, uint64 *grp_dist, bool *inexact)
@@ -271,7 +318,42 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 	if (ngrps == 0)
 		return true;
 	if (!sift_f2_scope_can_ent_month_dist(sp, sc, w, grain, month, c, &mo_lo, &mo_hi, &ids, &nent))
-		return !(*inexact = true);
+	{
+		const SiftF2ScopeParts *p = sc != NULL ? (const SiftF2ScopeParts *) sc->entity.arg : NULL;
+		int32		d_lo = 0,
+					d_hi = 0;
+
+		if (p == NULL || !(sc->meta.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) ||
+			!(sc->meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) || sc->meta.entity_month.len == 0 ||
+			p->need_summary_excl || sc->nchanged > 0 || p->any_dirty || p->added != NULL ||
+			c->shape.ndsets == 0 || c->dset[0] == NULL || c->dset[0]->overflow ||
+			c->dset[0]->n > SIFT_MAP_DIST_MEMBERS ||
+			!map_dim_dist_days(sp, w, grain, month, &d_lo, &d_hi))
+			return !(*inexact = true);
+		ids = sift_scube_dset_ids(c, 0, &nent);
+		for (uint32 ei = 0; ei < nent; ei++)
+		{
+			bool		any_row = false,
+						unknown = false;
+			uint32		present_mask = 0,
+						skip_mask = 0;
+
+			CHECK_FOR_INTERRUPTS();
+			if (!sift_scope_entity_month_day_presence(&sc->meta, (int64) ids[ei], d_lo, d_hi, true, sp->excl_col == 0,
+													  need_mask, grp_masks, ngrps, &any_row, &present_mask, &skip_mask, &unknown))
+			{
+				if (unknown)
+					return !(*inexact = true);
+				continue;
+			}
+			if (unknown || (skip_mask & need_mask))
+				return !(*inexact = true);
+			for (int i = 0; i < ngrps; i++)
+				if (present_mask & grp_masks[i])
+					grp_dist[grp_idx[i]]++;
+		}
+		return true;
+	}
 	for (uint32 ei = 0; ei < nent; ei++)
 	{
 		uint32		present_mask = 0,

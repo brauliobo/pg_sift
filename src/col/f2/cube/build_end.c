@@ -685,13 +685,15 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		{
 			sift_scpool_seal(em_pool);
 			em.entity_month = sift_scpool_section(em_pool);
+			if (em.entity_month.len > 0)
+				em.hdr.flags |= SIFT_SMETA_EM_DAY_MASKS;
 		}
 		else
-			em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+			em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
 		b->em = NULL;
 	}
 	else
-		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+		em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
 	sift_sbld_pcontrib_prepare(b, &out_pcw,
 							   Min(b->l1pool.limit, sift_sbld_temp_pool_limit(pool_limit)));
 	qsort(b->keys, b->nactive, sizeof(KeyAcc *), sift_sbld_key_ord_cmp);

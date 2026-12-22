@@ -616,13 +616,21 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		if (old->hdr.flags & SIFT_SMETA_ENTITY_MONTH)
 		{
 			const uint64 added_grans = (uint64) (job->all_hi - job->all_lo);
+			const bool	old_dm = (old->hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
+			const bool	fresh_dm = (fresh.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
 
 			if (sift_em_has_unowned(&old->entity_month))
 			{
 				have_em_pool = (added_grans == 0 || (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH)) &&
 					sift_refresh_part_local_em(job, &fresh, src, added_grans, pool_inline, &em_pool, true);
-				if (have_em_pool) em.entity_month = sift_scpool_section(&em_pool);
-				else em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+				if (have_em_pool)
+				{
+					em.entity_month = sift_scpool_section(&em_pool);
+					if (!(old_dm && (added_grans == 0 || fresh_dm)))
+						em.hdr.flags &= ~SIFT_SMETA_EM_DAY_MASKS;
+				}
+				else
+					em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
 			}
 			else if (job->nretired_gens == 0 && added_grans == 0)
 				em.entity_month = old->entity_month;
@@ -639,25 +647,43 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 					em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &em_pool, .read = sift_scpool_read, .borrow = sift_scpool_borrow};
 					sift_em_merge_sections(em_secs, 2, &em_wr);
 					em.entity_month = sift_scpool_section(&em_pool);
+					if (!(old_dm && fresh_dm))
+						em.hdr.flags &= ~SIFT_SMETA_EM_DAY_MASKS;
 				}
 				else if (fresh.entity_month.len > 0)
+				{
 					em.entity_month = fresh.entity_month;
+					if (fresh_dm)
+						em.hdr.flags |= SIFT_SMETA_EM_DAY_MASKS;
+					else
+						em.hdr.flags &= ~SIFT_SMETA_EM_DAY_MASKS;
+				}
 				else
 					em.entity_month = old->entity_month;
 			}
 			else if (live_granules == added_grans && (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH))
+			{
 				em.entity_month = fresh.entity_month;
+				if (fresh_dm)
+					em.hdr.flags |= SIFT_SMETA_EM_DAY_MASKS;
+				else
+					em.hdr.flags &= ~SIFT_SMETA_EM_DAY_MASKS;
+			}
 			else if (live_granules > added_grans &&
 					 (added_grans == 0 || (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH)))
 			{
 				have_em_pool = sift_refresh_partial_em(job, &fresh, src, live_granules - added_grans, added_grans, pool_inline, &em_pool);
 				if (have_em_pool)
+				{
 					em.entity_month = sift_scpool_section(&em_pool);
+					if (!(old_dm && (added_grans == 0 || fresh_dm)))
+						em.hdr.flags &= ~SIFT_SMETA_EM_DAY_MASKS;
+				}
 				else
-					em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+					em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
 			}
 			else
-				em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+				em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
 		}
 		SiftScopePool mp_pool = {0};
 

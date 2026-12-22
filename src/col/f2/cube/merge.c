@@ -24,7 +24,7 @@
 #include "core/tempfile.h"
 
 /* What the writer of an object decides from its size, not from the spec */
-#define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_DICT64 | SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3)
+#define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_DICT64 | SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS | SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3)
 
 static inline void
 merge_sample_peak(const SiftScopeMergeJob *job, MemoryContext root_cx)
@@ -544,6 +544,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	SiftPartContribWriter pcw = {0};
 	uint32		nroutes = 0;
 	bool		all_em = true;
+	bool		em_day_masks = true;
 
 	MemoryContext root_cx = CurrentMemoryContext;
 	SiftScopePoolBudget local_budget = {.limit = part_budget, .live_cx = root_cx};
@@ -559,6 +560,8 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 		SIFT_INVARIANT(sift_scope_sections_equal(&job->src[s].meta->dict, &m0->dict), "scope merge: source %u has another dictionary", s);
 		if (!(job->src[s].meta->hdr.flags & SIFT_SMETA_ENTITY_MONTH))
 			all_em = false;
+		if (!(job->src[s].meta->hdr.flags & SIFT_SMETA_EM_DAY_MASKS))
+			em_day_masks = false;
 		if (job->src[s].meta->ent_route.len > 0)
 			routes[nroutes++] = job->src[s].meta->ent_route;
 	}
@@ -621,8 +624,12 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	if (!all_em || !entity_months_kept(&em.entity_month, job->spec->nrows))
 	{
 		em.entity_month = (SiftScopeSection) {0};
-		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+		em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
 	}
+	else if (em_day_masks && em.entity_month.len > 0)
+		em.hdr.flags |= SIFT_SMETA_EM_DAY_MASKS;
+	else
+		em.hdr.flags &= ~SIFT_SMETA_EM_DAY_MASKS;
 	SiftScopePool mp_pool = {0};
 
 	if (em.part_owners != NULL || (job->spec->source != NULL && job->spec->source->write_owners != NULL))

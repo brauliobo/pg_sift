@@ -11,6 +11,7 @@ typedef struct SiftPlanScopeMap
 	uint16		scope_ord;
 	bool		loaded;
 	bool		has_entity_month;
+	bool		has_em_day_masks;
 	bool		has_dsets;
 	uint64		meta_gen;
 	uint32		schema_hash;

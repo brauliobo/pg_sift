@@ -859,7 +859,7 @@ sift_f2_scope_layout_storage(const SiftScopeStorage *storage, int ord, SiftF2Sco
 				}
 				else
 				{
-					dims_layout.has_entity_month = dims_layout.has_dsets = false;
+					dims_layout.has_entity_month = dims_layout.has_em_day_masks = dims_layout.has_dsets = false;
 					dims_layout.ndims = 0;
 					dims_layout.nrollups = 0;
 					has_base_bins = false;
@@ -884,7 +884,7 @@ sift_f2_scope_layout_storage(const SiftScopeStorage *storage, int ord, SiftF2Sco
 								(void) sift_f2s_maps_of(&sc, store, &meta);
 							sift_f2s_dims_layout(store, &meta, &dims_layout);
 							dims_layout.has_entity_month = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
-							dims_layout.has_dsets = (meta.hdr.flags & SIFT_SMETA_DSETS) != 0;
+							dims_layout.has_em_day_masks = dims_layout.has_entity_month && (meta.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0; dims_layout.has_dsets = (meta.hdr.flags & SIFT_SMETA_DSETS) != 0;
 							has_base_bins = meta.has_base_bins;
 							base_bins = meta.base_bins;
 							if (owner != rel)
@@ -930,7 +930,7 @@ sift_f2_scope_layout_storage(const SiftScopeStorage *storage, int ord, SiftF2Sco
 					memcpy(sc.bin_cut[m], base_bins.bin_cut[m], sizeof(sc.bin_cut[m]));
 		}
 	}
-	*out = (SiftF2ScopeLayout) {.summary_gen = summary_gen,.ring_cols = rings,.topk = topk,.member_col = store->schema->cols[sc.member_leaf].attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.has_entity_month = dims_layout.has_entity_month,.has_dsets = dims_layout.has_dsets,.nmeas = sc.shape.nmeas,
+	*out = (SiftF2ScopeLayout) {.summary_gen = summary_gen,.ring_cols = rings,.topk = topk,.member_col = store->schema->cols[sc.member_leaf].attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.has_entity_month = dims_layout.has_entity_month,.has_em_day_masks = dims_layout.has_em_day_masks,.has_dsets = dims_layout.has_dsets,.nmeas = sc.shape.nmeas,
 	.float_meas = sc.shape.float_meas,.ndims = dims_layout.ndims,.nrollups = dims_layout.nrollups};
 	memcpy(out->dims, dims_layout.dims, sizeof(out->dims));
 	memcpy(out->rollups, dims_layout.rollups, sizeof(out->rollups));

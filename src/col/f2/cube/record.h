@@ -287,9 +287,18 @@ typedef struct SiftScopeEntityMonthEntry
 	uint32		cube_len;
 	uint64		cube_off;
 	uint8		is_excl;
-	uint8		pad[3];
+	uint8		day_mask_len;	/* 0 = none (legacy/unknown); >0 = SiftEmDayMaskHdr + part_masks at cube_off + cube_len */
+	uint8		pad[2];
 	uint32		part_slot;		/* 0 = unpartitioned; 1..npart_ids = part_ids[part_slot - 1] */
 } SiftScopeEntityMonthEntry;
+
+typedef struct SiftEmDayMaskHdr
+{
+	uint32		day_mask;		/* bit d (0..30): entity has >= 1 row on day d of month_id */
+	uint32		full_meas_mask;	/* bit m: measure m is non-NULL on every day in day_mask */
+	uint32		part_meas_mask;	/* bit m: measure m has a distinct non-zero day mask following this header */
+	uint32		skip_mask;		/* bit m: measure m saw SIFT_MEAS_ASIDE/skip */
+} SiftEmDayMaskHdr;
 
 #define SIFT_ENT_MONTH_MAGIC	0x454D4E32U
 #define SIFT_ENT_MONTH_FENCE	256
@@ -588,6 +597,7 @@ StaticAssertDecl(sizeof(SiftScopeExclKey) == 64, "SiftScopeExclKey size");
 StaticAssertDecl(sizeof(SiftScopeExclFooter) == 48, "SiftScopeExclFooter size");
 StaticAssertDecl(sizeof(SiftScopeEntityMonthHeader) == 40, "SiftScopeEntityMonthHeader size");
 StaticAssertDecl(sizeof(SiftScopeEntityMonthEntry) == 32, "SiftScopeEntityMonthEntry size");
+StaticAssertDecl(sizeof(SiftEmDayMaskHdr) == 16, "SiftEmDayMaskHdr size");
 StaticAssertDecl(sizeof(SiftScopeDimsMetaHdr) == 8, "SiftScopeDimsMetaHdr size");
 StaticAssertDecl(sizeof(SiftScopeDimDesc) == 24, "SiftScopeDimDesc size");
 StaticAssertDecl(sizeof(SiftScopePartContribHdr) == 16, "SiftScopePartContribHdr size");

@@ -51,6 +51,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_L2_ONLY			(1U << 22)
 #define SIFT_SMETA_PART_ALIGNED		(1U << 23)	/* L1 nodes do not cross base partition boundaries; SEC_SCOPE_PART_OWNER present */
 #define SIFT_SMETA_NATIVE_V3		(1U << 24)	/* Format 2.3 native partition-local ScopeRootV3 (0x041C/0x041D/0x0422) */
+#define SIFT_SMETA_EM_DAY_MASKS		(1U << 25)	/* SEC_SCOPE_ENTITY_MONTH entries may carry per-day presence bitmasks */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
 #define SIFT_SCOPE_PP_AUTO_PCT		75
@@ -828,6 +829,7 @@ extern bool sift_scope_excl_days_cubes(const SiftScopeMeta *m, uint32 key_ord, i
 extern uint32 sift_scope_excl_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months);
 extern bool sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi, bool include_live, bool include_excl, SiftScopeShape shape, SiftScopeCubeAcc *out);
 extern bool sift_scope_entity_month_presence(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi, bool include_live, bool include_excl, uint32 meas_mask, const uint32 *grp_masks, int ngrps, uint32 *present_mask_out, uint32 *skip_mask_out);
+extern bool sift_scope_entity_month_day_presence(const SiftScopeMeta *m, int64 entity_id, int32 day_lo, int32 day_hi, bool include_live, bool include_excl, uint32 meas_mask, const uint32 *grp_masks, int ngrps, bool *any_row_out, uint32 *present_mask_out, uint32 *skip_mask_out, bool *unknown_out);
 extern uint32 sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, bool include_live, bool include_excl, int32 *months, uint32 max);
 extern uint32 sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r);
 extern bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out);

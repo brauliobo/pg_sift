@@ -298,6 +298,7 @@ typedef struct SiftF2ScopeLayout
 	int			member_col;
 	int			time_col;
 	bool		has_entity_month;
+	bool		has_em_day_masks;
 	bool		has_dsets;
 	int			nmeas;
 	int			meas_col[SIFT_SCOPE_MEAS_CAP];

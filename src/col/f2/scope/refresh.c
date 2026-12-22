@@ -198,7 +198,7 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		spec.meta_epoch = old->hdr.meta_epoch != 0 ? old->hdr.meta_epoch : summary->part_gen;
 	spec.flags |= old->hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
 									SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL |
-									SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_L1_MEAS_ONLY |
+									SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS | SIFT_SMETA_L1_MEAS_ONLY |
 									SIFT_SMETA_L2_ONLY | SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3);
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		spec.null_filter_leaf = sift_scope_null_filter_leaf(old);

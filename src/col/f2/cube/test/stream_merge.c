@@ -403,7 +403,7 @@ check_emout_pool_scale(TCheck *t, uint64 *out_em_1x, uint64 *out_em_4x)
 		{
 			EmKey		k = {(int64) (i / 4) + 1, (int32) (i % 4), 0};
 
-			sift_em_out_push(&eo, &k, (uint64) i * 16, 16);
+			sift_em_out_push(&eo, &k, (uint64) i * 16, 16, 0);
 			if ((i & 4095) == 0 || i + 1 == counts[si])
 			{
 				uint64		cur = (uint64) MemoryContextMemAllocated(em_cx, true);
