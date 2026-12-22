@@ -1,10 +1,18 @@
--- An output the scan computes in another form than the statement writes it (sum(CASE WHEN c THEN x ELSE 0 END) as a FILTER) keeps the node serial: a Gather above it finds
--- each of its outputs by equal(), and a parallel plan of it was an error. A sorted output stays as written and the outputs as written still plan workers. Every statement
--- gives the rows of the normal plan. The scan is forced: with workers free to start (parallel_setup_cost = 0) PostgreSQL prices its parallel plan below the serial scan the rewritten outputs keep
+-- Rewrites that change targetlist/HAVING shapes (CASE-to-FILTER, null-measure rewrites, offset sums) keep outputs as written on the parallel Gather path so Gather and
+-- enclosing nodes find every expression by equal(), while running Parallel Sift Aggregate with workers and matching the normal plan across NULL, unmatched-group, and empty-input cases.
 SET client_min_messages = warning;
 SET sift.async_maintenance = off;
 CREATE TABLE pc (id int, g int, x int) WITH (autovacuum_enabled = false);
-INSERT INTO pc SELECT i, i % 5, i % 7 FROM generate_series(1, 40000) i;
+INSERT INTO pc
+SELECT i,
+       i % 5,
+       CASE
+           WHEN i % 5 = 2 THEN NULL
+           WHEN i % 5 = 3 THEN 0
+           WHEN i % 11 = 0 THEN NULL
+           ELSE (i % 7) + 1
+       END
+FROM generate_series(1, 40000) i;
 CREATE INDEX pc_col ON pc USING sift_col (id, g, x);
 VACUUM ANALYZE pc;
 SET parallel_setup_cost = 0;
@@ -37,7 +45,10 @@ FROM (VALUES
 	('03 case no else',        'SELECT g, sum(CASE WHEN id % 3 = 0 THEN x END), count(CASE WHEN x > 2 THEN 1 END) FROM pc GROUP BY g'),
 	('04 case in an order',    'SELECT g, sum(CASE WHEN g = 1 THEN x ELSE 0 END) s FROM pc GROUP BY g ORDER BY s, g'),
 	('05 offset sum',          'SELECT g, sum(x + 1) FROM pc GROUP BY g'),
-	('06 as written',          'SELECT g, sum(x), count(*) FILTER (WHERE x > 3) FROM pc GROUP BY g')
+	('06 as written',          'SELECT g, sum(x), count(*) FILTER (WHERE x > 3) FROM pc GROUP BY g'),
+	('07 case all-null group', 'SELECT g, sum(CASE WHEN g = 2 THEN x ELSE 0 END), sum(CASE WHEN g = 2 THEN x END), count(CASE WHEN g = 2 THEN 1 END) FROM pc GROUP BY g'),
+	('08 case empty input',    'SELECT sum(CASE WHEN x > 2 THEN x ELSE 0 END), sum(CASE WHEN x > 2 THEN x END), count(CASE WHEN x > 2 THEN 1 END) FROM pc WHERE id % 5 = 9'),
+	('09 case expr + having',  'SELECT g, sum(CASE WHEN x > 2 THEN x ELSE 0 END) + 1 FROM pc GROUP BY g HAVING sum(CASE WHEN x > 2 THEN x ELSE 0 END) > 0')
 ) v(n, q)
 ORDER BY n;
 DROP FUNCTION co_rows(text, bool), co_plan(text);

@@ -100,7 +100,7 @@ typedef struct AggPlan
 	List	   *cuts;			/* the aggregates the statement reads only as slices, carrying their cut (agg/order/cut.h) */
 	double		lift_rows;		/* the rows a join of lookups PostgreSQL only guesses passes (sift_agg_lookups_guess), whose groups the path reports to the plan above; 0: its own count */
 	const char *route_why;		/* EXPLAIN (SIFT): why the scope route the join names was not taken (NULL: none refused) */
-	bool		no_null_rewrite;	/* skip null_agg_mutator so outputs stay as written for Gather/hybrid */
+	bool		no_rewrite;		/* skip target/HAVING rewrites so outputs stay as written for Gather/hybrid */
 	bool		par_only;		/* only add the parallel Gather path (serial path already added) */
 	int			dead_dim_idx;	/* index of deferred list_lookup dim (-1: none) */
 	Cost		dead_dim_startup;

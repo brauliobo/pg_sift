@@ -10,8 +10,8 @@
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 
-#include "agg/expr/num.h"
 #include "agg/plan/int.h"
+#include "agg/plan/qual.h"
 #include "agg/source_rel.h"
 #include "agg/unnest/jsonb.h"
 #include "bm25/planner/planner.h"
@@ -103,10 +103,10 @@ sift_agg_members_again(const AggPlan *p, bool ok)
 static void
 add_par_as_written(const AggPlan *p, const SiftAggRelSource *s, Relation rel, GroupPathExtraData *extra, List *group_exprs, List *having)
 {
-	AggPlan		pp = {.root = p->root,.rel = p->rel,.out = p->out,.batch_ok = true,.members = p->members,.numeric_paths = true,.no_null_rewrite = true,.par_only = true};
+	AggPlan		pp = {.root = p->root,.rel = p->rel,.out = p->out,.batch_ok = true,.members = p->members,.numeric_paths = true,.no_rewrite = true,.par_only = true};
 
 	if (max_parallel_workers_per_gather <= 0 || sift_agg_outputs_as_written(p, (const Node *) having) ||
-		!equal(sift_vn_rewrite_target_opts(p->out->reltarget, false), p->out->reltarget->exprs))
+		!sift_agg_const_keys_as_written(p))
 		return;
 	if (!sift_agg_plan_bind(&pp, s, rel))
 		return;
@@ -149,14 +149,14 @@ bool
 sift_agg_compile_aggregate(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *table, void *extra, SiftAggSpec *spec, List **scan_tlist,
 						  List **group_exprs)
 {
-	AggPlan		p = {.root = root,.rel = rel,.out = out,.score_ok = true,.members = true,.no_null_rewrite = true};
+	AggPlan		p = {.root = root,.rel = rel,.out = out,.score_ok = true,.members = true,.no_rewrite = true};
 
 	*group_exprs = sift_agg_group_exprs_of(root);
 	if (!compile_once(&p, ix, irel, table, extra, *group_exprs))
 		return false;
 	if (sift_agg_members_again(&p, true))
 	{
-		p = (AggPlan) {.root = root,.rel = rel,.out = out,.score_ok = true,.no_null_rewrite = true};
+		p = (AggPlan) {.root = root,.rel = rel,.out = out,.score_ok = true,.no_rewrite = true};
 		if (!compile_once(&p, ix, irel, table, extra, *group_exprs))
 			return false;
 	}

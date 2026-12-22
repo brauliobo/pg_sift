@@ -953,22 +953,22 @@ null_agg_mutator(Node *n, void *context)
 }
 
 Node *
-sift_vn_rewrite_aggs_opts(Node *expr, bool null_aggs)
+sift_vn_rewrite_aggs_opts(Node *expr, bool rewrite)
 {
-	Node	   *n = sift_vn_case_to_filter(expr);
-
-	return sift_agg_collapse_offset_sums(null_aggs ? null_agg_mutator(n, NULL) : n);
+	if (!rewrite)
+		return expr;
+	return sift_agg_collapse_offset_sums(null_agg_mutator(sift_vn_case_to_filter(expr), NULL));
 }
 
 /* an output as the scan computes it; a sorted one stays the expression of its pathkey, which the Sort above finds by equal() */
 static Node *
-rewrite_output(Node *e, Index sortgroupref, bool null_aggs)
+rewrite_output(Node *e, Index sortgroupref, bool rewrite)
 {
-	return sortgroupref != 0 ? e : sift_vn_rewrite_aggs_opts(e, null_aggs);
+	return sortgroupref != 0 ? e : sift_vn_rewrite_aggs_opts(e, rewrite);
 }
 
 List *
-sift_vn_rewrite_tlist_opts(List *tlist, bool null_aggs)
+sift_vn_rewrite_tlist_opts(List *tlist, bool rewrite)
 {
 	List	   *out = NIL;
 	SIFT_LINEAR_WALK(walk, (uint64) list_length(tlist));
@@ -978,14 +978,14 @@ sift_vn_rewrite_tlist_opts(List *tlist, bool null_aggs)
 		TargetEntry *copy = flatCopyTargetEntry(te);
 
 		SIFT_WALK_STEP(walk);
-		copy->expr = (Expr *) rewrite_output((Node *) te->expr, te->ressortgroupref, null_aggs);
+		copy->expr = (Expr *) rewrite_output((Node *) te->expr, te->ressortgroupref, rewrite);
 		out = lappend(out, copy);
 	}
 	return out;
 }
 
 List *
-sift_vn_rewrite_target_opts(const PathTarget *target, bool null_aggs)
+sift_vn_rewrite_target_opts(const PathTarget *target, bool rewrite)
 {
 	List	   *out = NIL;
 	int			i = 0;
@@ -994,7 +994,7 @@ sift_vn_rewrite_target_opts(const PathTarget *target, bool null_aggs)
 	foreach_ptr(Node, e, target->exprs)
 	{
 		SIFT_WALK_STEP(walk);
-		out = lappend(out, rewrite_output(e, get_pathtarget_sortgroupref(target, i++), null_aggs));
+		out = lappend(out, rewrite_output(e, get_pathtarget_sortgroupref(target, i++), rewrite));
 	}
 	return out;
 }

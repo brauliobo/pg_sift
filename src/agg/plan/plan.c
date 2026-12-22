@@ -665,16 +665,16 @@ bool
 sift_agg_outputs_as_written(const AggPlan *p, const Node *having)
 {
 	const PathTarget *target = p->out->reltarget;
-	return sift_agg_const_keys_as_written(p) && equal(sift_vn_rewrite_target_opts(target, !p->no_null_rewrite), target->exprs) &&
-		(p->no_null_rewrite || having == NULL || equal(sift_vn_rewrite_aggs_opts((Node *) having, true), sift_vn_rewrite_aggs_opts((Node *) having, false)));
+	return sift_agg_const_keys_as_written(p) && equal(sift_vn_rewrite_target_opts(target, !p->no_rewrite), target->exprs) &&
+		(p->no_rewrite || having == NULL || equal(sift_vn_rewrite_aggs_opts((Node *) having, true), (Node *) having));
 }
 
 bool
 sift_agg_compile_head(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
 	const int	tlen = list_length(p->root->parse->targetList);
-	List	   *exprs = sift_vn_rewrite_target_opts(p->out->reltarget, !p->no_null_rewrite), *consts = NIL;
-	Node	   *having = sift_vn_rewrite_aggs_opts(extra != NULL ? extra->havingQual : NULL, !p->no_null_rewrite);
+	List	   *exprs = sift_vn_rewrite_target_opts(p->out->reltarget, !p->no_rewrite), *consts = NIL;
+	Node	   *having = sift_vn_rewrite_aggs_opts(extra != NULL ? extra->havingQual : NULL, !p->no_rewrite);
 
 	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.ext = sift_agg_spec_ext(p),.jmembers = p->spec.jmembers};
 	p->freg = sift_freg_create(CurrentMemoryContext);
