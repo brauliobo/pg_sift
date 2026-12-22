@@ -104,6 +104,7 @@ typedef struct SiftAggAggPrice
 	double		budget_rows;	/* rows_in_units before F2 preagg scaling: the granules workers actually claim */
 	double		granule_rows;	/* the rows of a granule of the index: what a participant of a parallel scan claims at a time */
 	double		answered;		/* the share of the rows of the index its pre-aggregates answer (sift_agg_preagg_answered) */
+	double		range_prune;	/* the granule prune share from base/range/join-range quals before route/key_runs */
 } SiftAggAggPrice;
 
 /* the price of the scan of an index for a spec whose pruning and route are fixed: one for any groups, which the cost of the scan sets */

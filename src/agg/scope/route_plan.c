@@ -483,7 +483,7 @@ sift_agg_scope_route_attach(AggPlan *p)
 	SiftAggScopeRoute cands[SIFT_AGG_SCOPE_ROUTES_MAX];
 	int			ncands = 0;
 
-	if (!sift_agg_scope || x == NULL || x->quals_first || (!p->is_table && p->index == NULL) || p->spec.nparts != 0 || p->ops == NULL || p->ops->scope == NULL || p->ops->scope->route_key == NULL)
+	if (!sift_agg_scope || p->spec.route != NULL || x == NULL || x->quals_first || (!p->is_table && p->index == NULL) || p->spec.nparts != 0 || p->ops == NULL || p->ops->scope == NULL || p->ops->scope->route_key == NULL)
 		return;
 	for (int d = 0; d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
@@ -587,12 +587,12 @@ void
 sift_agg_scope_route_price(AggPlan *p, double input_rows)
 {
 	sift_agg_scope_route_attach(p);
-	if (p->spec.route != NULL && p->spec.key_runs == 0 && !out_has_scope_path(p->out))
+	if (p->spec.route != NULL)
 	{
 		const double denom = Max(p->rel->rows * (p->elem_rel != NULL ? Max(p->elem_rel->tuples, 1.0) : 1.0), 1.0);
 		const double rshare = sift_agg_scope_plan_route_share(p, Min(input_rows / denom, 1.0));
 
-		if (rshare < p->spec.key_share)
+		if (p->spec.key_runs == 0 && !out_has_scope_path(p->out) && rshare < p->spec.key_share)
 		{
 			p->spec.key_share = rshare;
 			p->spec.key_runs = 1.0;

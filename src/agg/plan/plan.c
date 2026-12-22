@@ -788,6 +788,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	sift_agg_scope_route_attach(p);
 	agg_rows = input_rows;
 	sift_agg_plan_scan_cost(p, groups, &cp->path.startup_cost, &cp->path.total_cost);
+	p->spec.prune_share_ppm = p->scan != NULL && p->scan->range_prune > 0.0 && p->scan->range_prune < 1.0 ?
+		Max((int) (p->scan->range_prune * 1000000.0 + 0.5), 1) : 0;
 	double		preagg_scale = 1.0;
 
 	if (!sift_agg_scope_out_has_summary_path(p->out) || sift_agg_arms_noted())
@@ -832,6 +834,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.derived_preagg_cube1 = 0;
 	p->spec.derived_list_preagg = InvalidOid; p->spec.derived_list_uncovered_share = 0.0; p->spec.derived_list_veto = NIL;
 	p->spec.derived_quals_implied = false;
+	p->spec.prune_share_ppm = 0;
 	sift_agg_arm_priced_spill(SIFT_AGG_ARM_SINGLE, p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ? psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
 	sift_agg_arm_plan_note(SIFT_AGG_ARM_SINGLE, p, cp->path.total_cost, input_rows);
 	sift_agg_force_price(&cp->path);

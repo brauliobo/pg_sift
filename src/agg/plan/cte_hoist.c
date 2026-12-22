@@ -775,8 +775,6 @@ sift_cte_wrap_rte_offset_zero(RangeTblEntry *rte)
 	rte->colcollations = NIL;
 }
 
-#define SIFT_DEFERRED_LOC_BASE	(-100000)
-
 static void
 collect_rte_jsonb_srf_exprs(RangeTblEntry *rte, SiftDeferredFence *df)
 {

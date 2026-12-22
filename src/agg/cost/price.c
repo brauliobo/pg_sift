@@ -896,6 +896,7 @@ sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, c
 	join_range_share = sift_agg_range_join_prune(root, rel, ix, spec, b.view, b.granules);
 
 	b.f_prune = Min(b.f_prune, Min(range_share, join_range_share));
+	price.range_prune = b.f_prune;
 	open_prune = b.f_prune;
 	keep = sift_agg_card_undecided(root, rel, ix, b.view);
 	if (spec->nparts > 0)

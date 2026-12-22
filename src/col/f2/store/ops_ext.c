@@ -626,11 +626,23 @@ f2_preagg_stored_read_cost(const SiftAggSpec *spec, double rows, double stored, 
 		return 0.0;
 	rel = relation_open(summary_oid, AccessShareLock);
 	pages = (double) RelationGetNumberOfBlocks(rel) * stored;
-	if (pages > 0.0 && spec->route != NULL && spec->route->share >= 0.0 && spec->route->share < 1.0)
-		pages = Max(pages * spec->route->share, 1.0);
 	relation_close(rel, AccessShareLock);
 	if (pages > 0.0)
+	{
+		double		scale = 1.0;
+
+		if (spec->route != NULL && spec->route->share >= 0.0 && spec->route->share < 1.0)
+			scale *= spec->route->share;
+		if (spec->prune_share_ppm > 0 && spec->prune_share_ppm < 1000000)
+			scale *= (double) spec->prune_share_ppm / 1000000.0;
+		else if (!spec->is_table && spec->nparts == 0 && OidIsValid(spec->relid) && spec->vqual != NIL)
+			scale *= sift_f2_agg_range_prune(spec->relid, spec->vqual);
+		if (spec->key_runs > 0 && spec->key_share >= 0.0 && spec->key_share < 1.0)
+			scale = Min(scale, spec->key_share);
+		if (scale < 1.0)
+			pages = Max(pages * scale, 1.0);
 		decode_work = Max(rows * stored, 0.0);
+	}
 	if (summary_oid_out != NULL)
 		*summary_oid_out = summary_oid;
 	return sift_preagg_stored_read_work(pages, decode_work) * SIFT_PREAGG_STORED_WORK_COST;

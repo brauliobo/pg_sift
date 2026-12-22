@@ -2,10 +2,16 @@
 
 #include "agg/cost/card.h"
 #include "agg/lateral_keys.h"
+#include "agg/plan/cte_hoist.h"
+#include "agg/plan/ast.h"
+#include "catalog/pg_type_d.h"
 #include "core/compat.h"
 #include "core/damage.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/nodes.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/planner.h"
@@ -305,6 +311,226 @@ memo_find_keyed(LateralPlanMemo *memo, const Query *kq, const Bitmapset *attrs,
 	return false;
 }
 
+typedef struct FenceKeyMap
+{
+	const Index *base_map;
+	const Index *lat_map;
+	int			nrtes;
+	Query	   *sub;
+} FenceKeyMap;
+
+static bool
+keys_has_deferred_srf(const Query *keys)
+{
+	if (keys == NULL)
+		return false;
+	foreach_node(RangeTblEntry, rte, keys->rtable)
+		if (rte->lateral && rte->rtekind == RTE_FUNCTION)
+			foreach_node(RangeTblFunction, rtf, rte->functions)
+				if (IsA(rtf->funcexpr, FuncExpr) &&
+					((const FuncExpr *) rtf->funcexpr)->location <= SIFT_DEFERRED_LOC_BASE)
+					return true;
+	return false;
+}
+
+static bool
+path_has_func_scan(const Path *p)
+{
+	if (p == NULL)
+		return false;
+	if (p->pathtype == T_FunctionScan)
+		return true;
+	switch (nodeTag(p))
+	{
+		case T_SubqueryScanPath:
+			return path_has_func_scan(((const SubqueryScanPath *) p)->subpath);
+		case T_ProjectionPath:
+			return path_has_func_scan(((const ProjectionPath *) p)->subpath);
+		case T_SortPath:
+			return path_has_func_scan(((const SortPath *) p)->subpath);
+		case T_IncrementalSortPath:
+			return path_has_func_scan(((const IncrementalSortPath *) p)->spath.subpath);
+		case T_GroupPath:
+			return path_has_func_scan(((const GroupPath *) p)->subpath);
+		case T_AggPath:
+			return path_has_func_scan(((const AggPath *) p)->subpath);
+		case T_UniquePath:
+			return path_has_func_scan(((const UniquePath *) p)->subpath);
+		case T_LimitPath:
+			return path_has_func_scan(((const LimitPath *) p)->subpath);
+		case T_MaterialPath:
+			return path_has_func_scan(((const MaterialPath *) p)->subpath);
+		case T_MemoizePath:
+			return path_has_func_scan(((const MemoizePath *) p)->subpath);
+		case T_NestPath:
+		case T_HashPath:
+		case T_MergePath:
+			return path_has_func_scan(((const JoinPath *) p)->outerjoinpath) ||
+				path_has_func_scan(((const JoinPath *) p)->innerjoinpath);
+		case T_CustomPath:
+			foreach_ptr(Path, c, ((const CustomPath *) p)->custom_paths)
+				if (path_has_func_scan(c))
+					return true;
+			return false;
+		default:
+			return false;
+	}
+}
+
+static Node *
+fence_base_mutator(Node *n, const Index *base_map)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		Var		   *v = copyObject((Var *) n);
+
+		if (v->varlevelsup == 0)
+			v->varno = base_map[v->varno];
+		return (Node *) v;
+	}
+	return expression_tree_mutator(n, fence_base_mutator, (void *) base_map);
+}
+
+static Node *
+fence_outer_mutator(Node *n, FenceKeyMap *m)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (v->varlevelsup == 0 && v->varno >= 1 && v->varno <= m->nrtes)
+		{
+			if (m->lat_map[v->varno] > 0)
+			{
+				Var		   *nv = copyObject((Var *) v);
+
+				nv->varno = m->lat_map[v->varno];
+				return (Node *) nv;
+			}
+			if (m->base_map[v->varno] > 0)
+			{
+				const Index sub_varno = m->base_map[v->varno];
+				TargetEntry *te = NULL;
+
+				foreach_node(TargetEntry, cand, m->sub->targetList)
+					if (IsA(cand->expr, Var) &&
+						((const Var *) cand->expr)->varno == sub_varno &&
+						((const Var *) cand->expr)->varattno == v->varattno)
+					{
+						te = cand;
+						break;
+					}
+				if (te == NULL)
+				{
+					Var		   *sv = makeVar(sub_varno, v->varattno, v->vartype, v->vartypmod, v->varcollid, 0);
+
+					te = sift_agg_tlist_add(&m->sub->targetList, (Expr *) sv,
+											psprintf("c%d", list_length(m->sub->targetList) + 1), false);
+				}
+				return (Node *) makeVar(1, te->resno, v->vartype, v->vartypmod, v->varcollid, 0);
+			}
+		}
+	}
+	return expression_tree_mutator(n, fence_outer_mutator, m);
+}
+
+/* Fence non-lateral FROM items of sift_keys in an OFFSET 0 subquery when PG picks FunctionScan for a deferred-fenced JSONB SRF. */
+static bool
+fence_deferred_keys(Query *keys)
+{
+	const int	n = list_length(keys->rtable);
+	Index		base_map[3 + SIFT_STAR_MAX_DIMS] = {0},
+				lat_map[3 + SIFT_STAR_MAX_DIMS] = {0};
+	Bitmapset  *lat_set = NULL;
+	List	   *sub_rtes = NIL,
+			   *sub_from = NIL,
+			   *lat_rtes = NIL,
+			   *out_from = list_make1(sift_agg_rtr(1)),
+			   *sub_quals = NIL,
+			   *out_quals = NIL;
+	Query	   *sub;
+	FenceKeyMap fm;
+
+	if (n > 2 + SIFT_STAR_MAX_DIMS)
+		return false;
+
+	foreach_node(RangeTblEntry, rte, keys->rtable)
+	{
+		const int	i = foreach_current_index(rte) + 1;
+
+		if (rte->lateral && rte->rtekind == RTE_FUNCTION)
+		{
+			lat_set = bms_add_member(lat_set, i);
+			lat_rtes = lappend(lat_rtes, rte);
+			lat_map[i] = 1 + list_length(lat_rtes);
+			out_from = lappend(out_from, sift_agg_rtr(lat_map[i]));
+		}
+		else
+		{
+			if (rte->rtekind == RTE_CTE)
+				rte->ctelevelsup++;
+			sub_rtes = lappend(sub_rtes, rte);
+			base_map[i] = list_length(sub_rtes);
+			sub_from = lappend(sub_from, sift_agg_rtr(base_map[i]));
+		}
+	}
+	if (sub_rtes == NIL || lat_rtes == NIL)
+		return false;
+	sub = sift_agg_make_query(sub_rtes, keys->rteperminfos, sub_from, NULL, NIL);
+	foreach_ptr(Node, qual, make_ands_implicit((Expr *) keys->jointree->quals))
+	{
+		Relids		vnos = pull_varnos(NULL, qual);
+
+		if (!bms_overlap(vnos, lat_set))
+			sub_quals = lappend(sub_quals, fence_base_mutator(qual, base_map));
+		else
+			out_quals = lappend(out_quals, qual);
+		bms_free(vnos);
+	}
+	sub->jointree->quals = sub_quals != NIL ? (Node *) make_ands_explicit(sub_quals) : NULL;
+	sub->limitOffset = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, true);
+	fm = (FenceKeyMap) {.base_map = base_map, .lat_map = lat_map, .nrtes = n, .sub = sub};
+	foreach_node(RangeTblEntry, rte, lat_rtes)
+	{
+		rte->functions = (List *) fence_outer_mutator((Node *) rte->functions, &fm);
+		foreach_node(RangeTblFunction, rtf, rte->functions)
+			if (IsA(rtf->funcexpr, FuncExpr) &&
+				((FuncExpr *) rtf->funcexpr)->location <= SIFT_DEFERRED_LOC_BASE)
+				((FuncExpr *) rtf->funcexpr)->location = -1;
+	}
+	out_quals = (List *) fence_outer_mutator((Node *) out_quals, &fm);
+	foreach_node(TargetEntry, te, keys->targetList)
+		te->expr = (Expr *) fence_outer_mutator((Node *) te->expr, &fm);
+	keys->rtable = lcons(sift_agg_subquery_rte(sub, "sift_keys_base", false), lat_rtes);
+	keys->rteperminfos = NIL;
+	keys->jointree = makeFromExpr(out_from, out_quals != NIL ? (Node *) make_ands_explicit(out_quals) : NULL);
+	return true;
+}
+
+static bool
+plan_keyed_once(PlannerInfo *root, Query *kq, const char *aliasname, SiftAggLatKeyedPlan *out)
+{
+	const JoinPath *loop;
+	Cost		run;
+
+	out->planned = sift_subquery_planner(root->glob, kq, root, aliasname);
+	set_cheapest(fetch_upper_rel(out->planned, UPPERREL_FINAL, NULL));
+	out->final_path = fetch_upper_rel(out->planned, UPPERREL_FINAL, NULL)->cheapest_total_path;
+	loop = (const JoinPath *) (IsA(out->final_path, ProjectionPath) ?
+							   ((const ProjectionPath *) out->final_path)->subpath : out->final_path);
+	if (IsA(loop, NestPath) && (run = sift_agg_probe_run_cost(loop->innerjoinpath)) >= 0)
+	{
+		out->outerjoinpath = loop->outerjoinpath;
+		out->run_cost = run;
+		return true;
+	}
+	return false;
+}
+
 bool
 sift_agg_lateral_memo_plan_keyed(PlannerInfo *root, Query *kq, const Query *keys,
 								 const Bitmapset *attrs, const char *aliasname,
@@ -318,24 +544,20 @@ sift_agg_lateral_memo_plan_keyed(PlannerInfo *root, Query *kq, const Query *keys
 	if (!memo_find_keyed(memo, kq, attrs, cte_roots, build_sup, sup_arg, out, &ok))
 	{
 		Query	   *kq_key = copyObject(kq);
-		const JoinPath *loop;
-		Cost		run;
 		MemoryContext oldcxt;
 		KeyedDimMemoEntry *e;
 
 #ifdef SIFT_TESTING
 		keyed_dim_subq_plans++;
 #endif
-		out->planned = sift_subquery_planner(root->glob, kq, root, aliasname);
-		set_cheapest(fetch_upper_rel(out->planned, UPPERREL_FINAL, NULL));
-		out->final_path = fetch_upper_rel(out->planned, UPPERREL_FINAL, NULL)->cheapest_total_path;
-		loop = (const JoinPath *) (IsA(out->final_path, ProjectionPath) ?
-								   ((const ProjectionPath *) out->final_path)->subpath : out->final_path);
-		if (IsA(loop, NestPath) && (run = sift_agg_probe_run_cost(loop->innerjoinpath)) >= 0)
+		ok = plan_keyed_once(root, kq, aliasname, out);
+		if (ok && keys_has_deferred_srf(keys) && path_has_func_scan(out->outerjoinpath))
 		{
-			out->outerjoinpath = loop->outerjoinpath;
-			out->run_cost = run;
-			ok = true;
+			Query	   *kq_fenced = copyObject(kq_key);
+			RangeTblEntry *krte = linitial_node(RangeTblEntry, kq_fenced->rtable);
+
+			if (krte->rtekind == RTE_SUBQUERY && fence_deferred_keys(krte->subquery))
+				ok = plan_keyed_once(root, kq_fenced, aliasname, out);
 		}
 		oldcxt = MemoryContextSwitchTo(memo->cxt);
 		e = palloc0(sizeof(KeyedDimMemoEntry));

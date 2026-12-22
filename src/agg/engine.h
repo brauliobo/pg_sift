@@ -384,6 +384,7 @@ typedef struct SiftAggSpec
 	List	   *gen_written;	/* the planner's: the Aggrefs of genref as the statement writes them, which a reason names (not packed) */
 	double		key_share;		/* the planner's: the share of the rows a join keeps by the key the parts are sorted by first (sift_agg_join_key_share), with key_runs keys; key_runs 0: none (not packed) */
 	double		key_runs;
+	int			prune_share_ppm;	/* packed base/range granule prune share in ppm (1..999999; 0: unpruned / unset) */
 	int			nout;			/* a row Top-N: the columns the node gives, in the order of its scan tlist */
 	SiftAggRowOut *out;
 	bool		rows;			/* ORDER BY .. LIMIT of the rows of one table, not of groups: the keys are the sort columns (then the columns of the dimensions the rows carry), topk the K, and the node gives the rows it fetches from the heap (agg/topn/rows.h); the aggregates are those of the whole set the rows carry */
