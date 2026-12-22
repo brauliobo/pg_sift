@@ -1531,7 +1531,7 @@ col/f2/agg/two_preagg_derived.c	allocate	quals_match two_preagg_open_stored
 col/f2/agg/two_preagg_derived.c	allocate loop	two_preagg_add_derived_cube
 col/f2/agg/two_preagg_derived.c	allocate loop*2	bind_cubes bind_payload
 col/f2/agg/two_preagg_derived.c	loop	bind_aggs bind_payload_cb cal_grain_unusable output_for_col output_for_pay
-col/f2/agg/two_preagg_derived.c	loop*2	bind_dims outputs_match
+col/f2/agg/two_preagg_derived.c	loop*2	bind_dims bind_nn_check_cube outputs_match
 col/f2/agg/two_preagg_derived.c	loop*3	sift_derived_list_gran_ok two_try_combine_month_day
 col/f2/agg/two_preagg_derived_keys.c	loop	append_pair_matches const_entity_matches entity_key_matches entity_scan_pk_eq quals_have_pk_eq two_preagg_derived_keys_match
 col/f2/agg/two_preagg_int.h	loop	two_bin_count_sum two_preagg_shared_can_bail

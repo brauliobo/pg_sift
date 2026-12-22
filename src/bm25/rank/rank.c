@@ -11,14 +11,6 @@ bool		sift_test_block_tf_check = true;
 /* A term that scores this many blocks of a group on their own decodes the rest of the group together */
 #define BLK_TF_LAZY_MAX		3
 
-/*
- * Best-first search over (segment, SB) units ordered by their score upper
- * bound, then over the 16-page scoring blocks of a unit. A unit or block is
- * dropped once its bound is not above theta (the worst kept score, so equal
- * scores still compete on ctid). Candidates are scored exactly, verified by
- * the caller and only then enter the top-k; the sums follow the leaf order of
- * the bound query, as the reference does.
- */
 void
 seg_rewind(RankSeg *rs)
 {
@@ -28,7 +20,6 @@ seg_rewind(RankSeg *rs)
 		sift_post_rewind(lfirst(lc));
 	rs->epoch++;
 }
-
 
 void
 sift_rank_end(SiftRanker *r)
@@ -75,14 +66,15 @@ kids_skip(RankSeg *rs, float4 theta, int n, const int *ord, const double *rest,
 
 	/* a leaf that is not a kid of the root (inside an AND NOT, say) may score rows its candidates do not have: its bound would have to join the sum */
 	for (int k = 0; k < n; k++)
+	{
 		if (!rs->leaf_kid[ord[k]])
 			theta = -INFINITY;
-	for (int k = 0; k < n; k++)
 		rs->ordpos[ord[k]] = have_ug ? -(k + 2) : k;
+	}
 	if (have_ug)
 		for (int i = 0; i < rs->nug; i++)
 		{
-			int			leaf = rs->kidleaf[i];
+			const int	leaf = rs->kidleaf[i];
 
 			if (leaf >= 0 && rs->ug[i] != NULL && rs->ordpos[leaf] <= -2)
 				rs->ordpos[leaf] = -(rs->ordpos[leaf] + 2);
@@ -794,11 +786,9 @@ score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const SiftFilterSB *f
 	SiftPlan   *p = r->plan;
 	RankWork   *wk = r->wk;
 	SiftSegment *seg = p->seg[rs->s];
-	bool		any = false,
-				dead_hit;
+	bool		any = false, dead_hit;
 	uint32		want = 0;
-	int			n,
-				nsel;
+	int			n, nsel;
 
 	CHECK_FOR_INTERRUPTS();
 	n = leaf_order(p, ub, r->ord, r->rest);
@@ -865,22 +855,16 @@ score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const SiftFilterSB *f
 }
 
 static inline bool
-pages_overlap(const uint64 a[4], const uint64 b[4])
-{
-	return ((a[0] & b[0]) | (a[1] & b[1]) | (a[2] & b[2]) | (a[3] & b[3])) != 0;
-}
+pages_overlap(const uint64 a[4], const uint64 b[4]) { return ((a[0] & b[0]) | (a[1] & b[1]) | (a[2] & b[2]) | (a[3] & b[3])) != 0; }
 
 static bool
 cur_pages_match(sift_cur *c, uint32 gid, const uint64 mask[4])
 {
 	uint64		pbuf[4];
 
-	if (c->cur_kind != 1)
-		return true;
-	if (sift_cur_peek_gid(c, gid) != gid)
-		return false;
-	if (c->state == 1 && c->g.gid == gid)
-		return pages_overlap(c->g.pages, mask);
+	if (c->cur_kind != 1) return true;
+	if (sift_cur_peek_gid(c, gid) != gid) return false;
+	if (c->state == 1 && c->g.gid == gid) return pages_overlap(c->g.pages, mask);
 	return !sift_cur_peek_pages(c, pbuf) || pages_overlap(pbuf, mask);
 }
 
@@ -907,8 +891,7 @@ static bool
 rank_or_kids_seek(SiftRanker *r, RankSeg *rs, uint32 gid, uint32 blk_mask, float4 theta, const uint64 *cmask, uint64 pages[4])
 {
 	SiftPlan   *p = r->plan;
-	int			nk,
-				n;
+	int			nk, n;
 	sift_cur  **kid = sift_cur_or_kids(rs->root, &nk);
 	float4	   *ub = r->leafub;
 	bool		all_kid = true;
@@ -997,15 +980,13 @@ rank_seek_unit_pages(SiftRanker *r, RankSeg *rs, uint32 gid, uint32 blk_mask, fl
 
 		*gp = g;
 		have = g != NULL;
-		if (have)
-			memcpy(pages, g->pages, 4 * sizeof(uint64));
+		if (have) memcpy(pages, g->pages, 4 * sizeof(uint64));
 	}
 	if (have && cmask != NULL)
 	{
 		uint64		any = 0;
 
-		for (int w = 0; w < 4; w++)
-			any |= pages[w] &= cmask[w];
+		for (int w = 0; w < 4; w++) any |= pages[w] &= cmask[w];
 		have = any != 0;
 	}
 #ifdef SIFT_TESTING

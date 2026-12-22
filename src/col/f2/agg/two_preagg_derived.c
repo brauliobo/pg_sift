@@ -321,8 +321,7 @@ bind_nn_check_cube(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 			continue;
 		for (uint64 m = gran_nn_mask; m != 0; m &= m - 1)
 		{
-			const int	c = pg_rightmost_one_pos64(m);
-			const int	d = col_dim(ctx, o, cand, pb, c);
+			const int	d = col_dim(ctx, o, cand, pb, pg_rightmost_one_pos64(m));
 
 			if (d < 0 || d >= 16)
 			{
@@ -331,12 +330,11 @@ bind_nn_check_cube(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 			}
 			mask |= (uint16) (1u << d);
 		}
-		if (ok)
-		{
-			*cube_out = k;
-			*dim_mask_out = mask;
-			return true;
-		}
+		if (!ok)
+			continue;
+		*cube_out = k;
+		*dim_mask_out = mask;
+		return true;
 	}
 	return false;
 }

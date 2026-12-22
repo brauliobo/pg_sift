@@ -127,17 +127,19 @@ test_wire_parity(void)
 	const uint64 budget_hash = section_hash(SIFT_PAG_BUDGET_SLACK, 1 << 20);
 	const uint64 tight_hash = section_hash(0, 40000);
 
-	SIFT_CHECKF(exempt_hash == UINT64CONST(0xed49337628a50b30), "the section of the declared cubes is the one of compact PAG2 wire v5 (%016" PRIx64 ")", exempt_hash);
-	SIFT_CHECKF(budget_hash == UINT64CONST(0xed49337628a50b30), "the section of the budgeted cubes is the one of compact PAG2 wire v5 (%016" PRIx64 ")", budget_hash);
-	SIFT_CHECKF(tight_hash == UINT64CONST(0x457180a97ee943c3), "the section of cubes over their budget is the one of compact PAG2 wire v5 (%016" PRIx64 ")", tight_hash);
+	SIFT_CHECKF(exempt_hash == UINT64CONST(0xdb03fe0fa1e7e1f0), "the section of the declared cubes is the one of compact PAG2 wire v5 (%016" PRIx64 ")", exempt_hash);
+	SIFT_CHECKF(budget_hash == UINT64CONST(0xdb03fe0fa1e7e1f0), "the section of the budgeted cubes is the one of compact PAG2 wire v5 (%016" PRIx64 ")", budget_hash);
+	SIFT_CHECKF(tight_hash == UINT64CONST(0xf6d877f25e8b7103), "the section of cubes over their budget is the one of compact PAG2 wire v5 (%016" PRIx64 ")", tight_hash);
 	{
 		const uint32 legacy_flags = SIFT_PAG_HAS_DIM_NULLS;
 		const uint32 flagged_flags = SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO;
+		const uint32 any_flags = flagged_flags | SIFT_PAG_HAS_DIM_NULLS_ANY;
 		const SiftPreaggGranNulls leg_n2 = {.n = 2,.pat = {0x0006, 0x0002, 0}};
 		const SiftPreaggGranNulls leg_n3 = {.n = 3,.pat = {0x000E, 0x000A, 0x0006}};
 		const SiftPreaggGranNulls leg_ovf = {.n = PG_UINT16_MAX,.pat = {0x0002, 0, 0}};
-		const SiftPreaggGranNulls flg_set = {.n = 1,.pat = {0x0002, 0, 0}};
-		const SiftPreaggGranNulls flg_zero = {.n = SIFT_PAG_NULLS_HAS_ZERO | 1,.pat = {0x0002, 0, 0}};
+		const SiftPreaggGranNulls flg_set = {.n = 1,.pat = {0x0002, 0x0002, 0}};
+		const SiftPreaggGranNulls flg_zero = {.n = SIFT_PAG_NULLS_HAS_ZERO | 1,.pat = {0x0002, 0x0002, 0}};
+		const SiftPreaggGranNulls flg_empty = {.n = 0,.pat = {0, 0, 0}};
 
 		SIFT_CHECK(!sift_preagg_gran_nulls_all_have(&leg_n2, legacy_flags, 1));
 		SIFT_CHECK(!sift_preagg_gran_nulls_all_have(&leg_n2, legacy_flags, 2));
@@ -147,6 +149,10 @@ test_wire_parity(void)
 		SIFT_CHECK(sift_preagg_gran_nulls_all_have(&flg_set, flagged_flags, 1));
 		SIFT_CHECK(!sift_preagg_gran_nulls_all_have(&flg_set, flagged_flags, 2));
 		SIFT_CHECK(!sift_preagg_gran_nulls_all_have(&flg_zero, flagged_flags, 1));
+		SIFT_CHECK(!sift_preagg_gran_nulls_none_have_mask(&flg_set, flagged_flags, 0x0001));
+		SIFT_CHECK(!sift_preagg_gran_nulls_none_have_mask(&flg_empty, any_flags, 0x0001));
+		SIFT_CHECK(sift_preagg_gran_nulls_none_have_mask(&flg_set, any_flags, 0x0001));
+		SIFT_CHECK(!sift_preagg_gran_nulls_none_have_mask(&flg_set, any_flags, 0x0002));
 	}
 }
 

@@ -904,7 +904,6 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			ndirty_parts++;
 	}
 	bool		ran = false;
-
 	if (ok && can_range_split && split.ndirty > 0 && (!by_granule || dplan->candidate_granules >= 2))
 	{
 		if (by_granule)
@@ -928,7 +927,6 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 		SiftDerivedResumeCursor lineage_cursor = {0};
 		SiftSpool  *pending = NULL;
 		bool		lineage_yielded = false, lineage_more = false, lineage_deferred = false;
-
 		const bool	gran_links = l->header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
 
 		build->rebuilt_batches += can_range_split ? (uint64) l->n : (uint64) ndirty_parts;
