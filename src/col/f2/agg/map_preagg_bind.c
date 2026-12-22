@@ -145,6 +145,8 @@ bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 				return false;
 			bound_mask |= UINT32_C(1) << pb->cdim[c];
 		}
+	if (m->dim_ctx.resid_uses_elem0 && pb->cdim[0] < 0)
+		return false;
 	if (is_map)
 	{
 		pb->key_dim = col_dim(m, o, cd, pb, 0);

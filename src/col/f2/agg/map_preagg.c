@@ -115,6 +115,14 @@ prep_batch(SiftAggMapPreagg *m, uint32 n, bool eval_derives)
 	for (uint32 w = 0; w < (n + 63) / 64; w++)
 		bs->n_active += (uint16) sift_pc64(bs->mask[w] = m->keep[w]);
 	bs->all_active = bs->n_active == n;
+	if (bs->n_active == 0)
+		return;
+	if (m->dim_ctx.nresid > 0)
+	{
+		sift_agg_map_dim_eval_resid(m, bs);
+		if (bs->n_active == 0)
+			return;
+	}
 	if (!eval_derives)
 		return;
 	if (m->dim_ctx.has_ldim_derive)

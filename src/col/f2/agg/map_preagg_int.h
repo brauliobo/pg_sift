@@ -65,6 +65,15 @@ typedef struct MapJExpr
 	SiftVxOut	out;
 } MapJExpr;
 
+typedef struct MapResidExpr
+{
+	bool		owned;			/* true when mr->pg was opened per-scan and must be closed */
+	SiftAggPgExpr *pg;
+	int			nin;
+	uint8		src_kind[SIFT_AGG_MAX_COLS];
+	int			pay[SIFT_AGG_MAX_COLS];
+} MapResidExpr;
+
 typedef struct MapDimCtx
 {
 	int			ldim;			/* entity-keyed inner lookup dim index, -1: none */
@@ -112,6 +121,9 @@ typedef struct MapDimCtx
 	int			njexpr;
 	MapJExpr	jexpr[SIFT_AGG_MAX_KEYS];
 	int			key_jexpr[SIFT_AGG_MAX_KEYS];
+	int			nresid;
+	MapResidExpr resid[SIFT_AGG_MAX_KEYS];
+	bool		resid_uses_elem0;
 	bool		has_ldim_derive;
 	bool		derive_on[SIFT_AGG_MAX_DERIVE];
 } MapDimCtx;
@@ -370,6 +382,13 @@ extern bool sift_agg_map_i64_zone_slice(const int64 *vals, uint32 nvals, int64 z
 extern void sift_agg_map_apply_exact_spans(SiftPreaggReadSpec *spec, int d, const int64 *vals, uint32 nvals,
 										   const SiftZone *z);
 extern bool sift_agg_map_dim_init(SiftAggMapPreagg *m);
+extern bool sift_agg_map_dim_bind_rcol_in(SiftAggMapPreagg *m, uint8 *src_kind, int *pay,
+										  const SiftAggCol *rc, int attr_slot, SiftAggPgIn *pin);
+extern SiftAggPgExpr *sift_agg_map_dim_open_pgexpr(const SiftAggSpec *spec, Expr *e, List *vars,
+												   int nin, const SiftAggPgIn *pin,
+												   SiftAggPgExpr ***cache_slot, int ncache,
+												   int idx, bool *owned_out);
+extern bool sift_agg_map_dim_init_resid(SiftAggMapPreagg *m);
 extern void sift_agg_map_dim_part_init(const SiftAggMapPreagg *m, MapDimBind *db);
 extern bool sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 									   MapDimBind *db, uint32 *bound_mask, int *score_io);
@@ -381,6 +400,7 @@ extern uint32 sift_agg_map_dim_ldim_first(const SiftAggMapPreagg *m, const SiftP
 extern uint32 sift_agg_map_dim_ldim_next(const SiftAggMapPreagg *m, uint32 dr);
 extern void sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n);
 extern void sift_agg_map_dim_emit_prep(SiftAggMapPreagg *m, uint32 n);
+extern void sift_agg_map_dim_eval_resid(SiftAggMapPreagg *m, SiftBatchSel *bs);
 extern void sift_agg_map_dim_eval_jexpr(SiftAggMapPreagg *m, const SiftBatchSel *bs, uint32 n);
 extern void sift_agg_map_dim_build_keys(SiftAggMapPreagg *m, uint32 n);
 extern void sift_agg_map_dim_batch_reset(SiftAggMapPreagg *m);

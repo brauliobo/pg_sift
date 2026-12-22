@@ -90,6 +90,19 @@ sift_agg_map_dim_kdim_ok(const UnRun *u, int d, int *kdim_out)
 	return true;
 }
 
+static void
+close_owned_pgexpr(SiftAggPgExpr *pg)
+{
+	if (pg->econtext != NULL)
+		FreeExprContext(pg->econtext, true);
+	if (pg->slot != NULL)
+		ExecDropSingleTupleTableSlot(pg->slot);
+	if (pg->result_cx != NULL)
+		MemoryContextDelete(pg->result_cx);
+	if (pg->val_cache != NULL && pg->val_cache->cache_cx != NULL)
+		MemoryContextDelete(pg->val_cache->cache_cx);
+}
+
 void
 sift_agg_map_dim_close(SiftAggMapPreagg *m)
 {
@@ -97,19 +110,17 @@ sift_agg_map_dim_close(SiftAggMapPreagg *m)
 
 	for (int j = 0; j < dc->njexpr; j++)
 	{
-		SiftAggPgExpr *pg = dc->jexpr[j].pg;
-
-		if (!dc->jexpr[j].owned || pg == NULL)
+		if (!dc->jexpr[j].owned || dc->jexpr[j].pg == NULL)
 			continue;
-		if (pg->econtext != NULL)
-			FreeExprContext(pg->econtext, true);
-		if (pg->slot != NULL)
-			ExecDropSingleTupleTableSlot(pg->slot);
-		if (pg->result_cx != NULL)
-			MemoryContextDelete(pg->result_cx);
-		if (pg->val_cache != NULL && pg->val_cache->cache_cx != NULL)
-			MemoryContextDelete(pg->val_cache->cache_cx);
+		close_owned_pgexpr(dc->jexpr[j].pg);
 		dc->jexpr[j].pg = NULL;
+	}
+	for (int j = 0; j < dc->nresid; j++)
+	{
+		if (!dc->resid[j].owned || dc->resid[j].pg == NULL)
+			continue;
+		close_owned_pgexpr(dc->resid[j].pg);
+		dc->resid[j].pg = NULL;
 	}
 }
 
@@ -234,7 +245,7 @@ sift_agg_map_ldim_distinct_ok(const SiftAggMapPreagg *m)
 
 	if (!m->has_count_rows || sift_agg_ldim_keys_unique(dim))
 		return true;
-	if (dc->njexpr > 0)
+	if (dc->njexpr > 0 || dc->nresid > 0)
 		return false;
 	for (int s = 0; s < spec->nsets; s++)
 		common_mask &= spec->set_mask[s];

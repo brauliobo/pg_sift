@@ -1181,14 +1181,16 @@ col/f2/agg/map_preagg_cover.c	loop*3	sift_agg_map_bind_granule
 col/f2/agg/map_preagg_dim.c	allocate loop	map_dim_sort_in_vals
 col/f2/agg/map_preagg_cover.c	loop	bind_payload_cb sift_agg_map_preagg_end
 col/f2/agg/map_preagg_cover.c	loop*3	sift_agg_map_bind_granule
-col/f2/agg/map_preagg_dim.c	allocate loop*10	init_jexpr
 col/f2/agg/map_preagg_dim.c	allocate*2	sift_agg_map_dim_part_init
 col/f2/agg/map_preagg_dim.c	allocate*2 loop	init_dim_vecs
 col/f2/agg/map_preagg_dim.c	allocate*2 loop*8	sift_agg_map_dim_init
 col/f2/agg/map_preagg_dim.c	loop	add_attr_slot_ex add_req_leaf_ex rdim_intervals_finite sift_agg_map_dim_bind_cube sift_agg_map_dim_gran_ok sift_agg_map_in_zone_bounds sift_agg_map_notnull_col
+col/f2/agg/map_preagg_dim.c	loop*10	init_jexpr
 col/f2/agg/map_preagg_dim.c	loop*2	sift_agg_map_dim_verify_shift
 col/f2/agg/map_preagg_dim.c	loop*3	ldim_lookup
-col/f2/agg/map_preagg_dim_cell.c	loop	gather_pay sift_agg_map_dim_cell
+col/f2/agg/map_preagg_dim_cell.c	allocate	sift_agg_map_dim_open_pgexpr
+col/f2/agg/map_preagg_dim_cell.c	loop	gather_pay sift_agg_map_dim_cell sift_agg_map_dim_init_resid
+col/f2/agg/map_preagg_dim_cell.c	loop*4	sift_agg_map_dim_eval_resid
 col/f2/agg/map_preagg_emit.c	allocate loop	sift_agg_map_bind_part
 col/f2/agg/map_preagg_emit.c	callback	map_plan_cal_cb
 col/f2/agg/map_preagg_emit.c	loop	apply_time_spans cube_dims_superset offer_int_zone_at sift_agg_map_dim_build_keys sift_agg_map_sort_stored
@@ -1199,8 +1201,8 @@ col/f2/agg/map_preagg_emit.c	loop*9	sift_agg_map_build_read_spec
 col/f2/agg/map_preagg_kmap.c	allocate loop*4	inj_check_cell
 col/f2/agg/map_preagg_kmap.c	allocate*2 loop*4	chain_distinct_ok
 col/f2/agg/map_preagg_kmap.c	allocate*5 loop*4	sift_agg_map_dim_kmap_gran_injective
-col/f2/agg/map_preagg_kmap.c	loop	pay_row_eq pay_row_hash row_ctx_eq sift_agg_map_dim_close sift_agg_map_kmap_fold_cell
-col/f2/agg/map_preagg_kmap.c	loop*2	collect_kmap_keys
+col/f2/agg/map_preagg_kmap.c	loop	pay_row_eq pay_row_hash row_ctx_eq sift_agg_map_kmap_fold_cell
+col/f2/agg/map_preagg_kmap.c	loop*2	collect_kmap_keys sift_agg_map_dim_close
 col/f2/agg/map_preagg_kmap.c	loop*3	sift_agg_kmap_dim_keys_unique sift_agg_map_dim_kdim_first
 col/f2/agg/map_preagg_kmap.c	loop*4	kmap_col_depends
 col/f2/agg/map_preagg_kmap.c	loop*5	sift_agg_map_ldim_distinct_ok

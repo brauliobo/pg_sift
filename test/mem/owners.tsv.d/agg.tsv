@@ -808,7 +808,7 @@ agg/periodic.c	loop	bisect step_of
 agg/periodic.c	loop*2	to_char_window windows_ranges
 agg/pg_exec.c	allocate	sift_agg_exec_rebind_vqual
 agg/pg_exec.c	allocate*3 loop*2	sift_agg_exec_begin
-agg/pg_exec.c	loop*3	sift_agg_exec_reset
+agg/pg_exec.c	loop*4	sift_agg_exec_reset
 agg/pipe.c	allocate	sift_agg_pipe_semi
 agg/pipe.c	allocate loop	pipe_filter_clauses sift_agg_key_expr_new
 agg/pipe.c	allocate*14 loop*7	sift_agg_pipe_new

@@ -189,8 +189,8 @@ add_attr_slot(SiftAggMapPreagg *m, int slot, Oid typid)
 	return add_attr_slot_ex(m, slot, typid, false);
 }
 
-static bool
-bind_jexpr_in(SiftAggMapPreagg *m, MapJExpr *mj, int c, const SiftAggCol *rc, int attr_slot, SiftAggPgIn *pin)
+bool
+sift_agg_map_dim_bind_rcol_in(SiftAggMapPreagg *m, uint8 *src_kind, int *pay, const SiftAggCol *rc, int attr_slot, SiftAggPgIn *pin)
 {
 	MapDimCtx  *dc = &m->dim_ctx;
 
@@ -198,29 +198,29 @@ bind_jexpr_in(SiftAggMapPreagg *m, MapJExpr *mj, int c, const SiftAggCol *rc, in
 	{
 		if (rc->slot < 0 || rc->slot >= SIFT_STAR_MAX_PAY || rc->slot >= m->u->x->dim[dc->ldim].npay)
 			return false;
-		mj->src_kind[c] = MJ_SRC_LDIM;
-		mj->pay[c] = rc->slot;
+		*src_kind = MJ_SRC_LDIM;
+		*pay = rc->slot;
 		dc->ldim_pay_used |= UINT32_C(1) << rc->slot;
 	}
 	else if (dc->kdim >= 0 && rc->derive == 0 && rc->src == SAGG_SRC_DIM && rc->dim == dc->kdim)
 	{
 		if (rc->slot < 0 || rc->slot >= SIFT_STAR_MAX_PAY || rc->slot >= m->u->x->dim[dc->kdim].npay)
 			return false;
-		mj->src_kind[c] = MJ_SRC_KDIM;
-		mj->pay[c] = rc->slot;
+		*src_kind = MJ_SRC_KDIM;
+		*pay = rc->slot;
 		dc->kdim_pay_used |= UINT32_C(1) << rc->slot;
 	}
 	else if (rc->derive == 0 && rc->src == SAGG_SRC_ELEM && rc->slot == 0 && getBaseType(rc->typid) == TEXTOID)
 	{
-		mj->src_kind[c] = MJ_SRC_ELEM0;
-		mj->pay[c] = 0;
+		*src_kind = MJ_SRC_ELEM0;
+		*pay = 0;
 	}
 	else if (sift_agg_cells_attr_input_ok(rc))
 	{
 		if (!add_attr_slot(m, attr_slot, rc->typid))
 			return false;
-		mj->src_kind[c] = MJ_SRC_ATTR;
-		mj->pay[c] = attr_slot;
+		*src_kind = MJ_SRC_ATTR;
+		*pay = attr_slot;
 	}
 	else
 		return false;
@@ -244,7 +244,6 @@ init_jexpr(SiftAggMapPreagg *m)
 	foreach_ptr(Expr, je, x->jexpr)
 	{
 		const int	ji = foreach_current_index(je);
-		const bool	need_exec = sift_agg_pgexpr_exec((const Node *) je);
 		MapJExpr   *mj;
 		List	   *vars = NIL;
 		SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
@@ -253,9 +252,7 @@ init_jexpr(SiftAggMapPreagg *m)
 			continue;
 		if (m->list_ext != NULL && ji < m->list_ext->njexpr && m->list_ext->jexpr_elem_slot[ji] >= 0)
 			continue;
-		if (dc->njexpr >= SIFT_AGG_MAX_KEYS || (need_exec && (ps == NULL || spec->exec == NULL)))
-			return false;
-		if (!sift_agg_pgexpr_vars(je, SIFT_AGG_PGX_RELID, 0, &vars) || vars == NIL)
+		if (dc->njexpr >= SIFT_AGG_MAX_KEYS || !sift_agg_pgexpr_vars(je, SIFT_AGG_PGX_RELID, 0, &vars) || vars == NIL)
 			return false;
 		mj = &dc->jexpr[dc->njexpr];
 		mj->is_jexpr = true;
@@ -265,43 +262,19 @@ init_jexpr(SiftAggMapPreagg *m)
 		{
 			const int	ridx = ((const Var *) list_nth(vars, c))->varattno - 1;
 
-			if (!bind_jexpr_in(m, mj, c, &x->rcol[ridx], u->pipe->rslot[ridx], &pin[c]))
+			if (!sift_agg_map_dim_bind_rcol_in(m, &mj->src_kind[c], &mj->pay[c], &x->rcol[ridx], u->pipe->rslot[ridx], &pin[c]))
 			{
 				list_free(vars);
 				return false;
 			}
 		}
-		if (!need_exec)
-		{
-			mj->pg = sift_agg_pgexpr_open(CurrentMemoryContext, NULL,
-										  sift_agg_pgexpr_renumber(je, SIFT_AGG_PGX_RELID, 0, vars),
-										  mj->nin, pin);
-			mj->pg->restype = getBaseType(exprType((const Node *) je));
-			mj->owned = true;
-		}
-		else
-		{
-			if (spec->exec->map_joined != NULL && spec->exec->map_joined[ji] != NULL)
-				mj->pg = spec->exec->map_joined[ji];
-			else
-			{
-				SiftAggExec *ex = spec->exec;
-				MemoryContext ex_cx = ps->state->es_query_cxt;
-				MemoryContext old = MemoryContextSwitchTo(ex_cx);
-
-				if (ex->map_joined == NULL)
-					ex->map_joined = MemoryContextAllocZero(ex_cx, list_length(x->jexpr) * sizeof(SiftAggPgExpr *));
-				mj->pg = sift_agg_pgexpr_open(ex_cx, ps,
-											  sift_agg_pgexpr_renumber(je, SIFT_AGG_PGX_RELID, 0, vars),
-											  mj->nin, pin);
-				mj->pg->restype = getBaseType(exprType((const Node *) je));
-				ex->map_joined[ji] = mj->pg;
-				MemoryContextSwitchTo(old);
-			}
-			mj->owned = false;
-		}
-		sift_vx_out_init(&mj->out, CurrentMemoryContext);
+		mj->pg = sift_agg_map_dim_open_pgexpr(spec, je, vars, mj->nin, pin,
+											  spec->exec != NULL ? &spec->exec->map_joined : NULL,
+											  list_length(x->jexpr), ji, &mj->owned);
 		list_free(vars);
+		if (mj->pg == NULL)
+			return false;
+		sift_vx_out_init(&mj->out, CurrentMemoryContext);
 		dc->njexpr++;
 	}
 	for (int k = 0; k < spec->nderive; k++)
@@ -337,7 +310,7 @@ init_jexpr(SiftAggMapPreagg *m)
 		mj->idx = k;
 		mj->nin = it.nin;
 		for (int c = 0; c < it.nin; c++)
-			if (!bind_jexpr_in(m, mj, c, &it.col[c], u->em.pgslot[k][c], &pin[c]))
+			if (!sift_agg_map_dim_bind_rcol_in(m, &mj->src_kind[c], &mj->pay[c], &it.col[c], u->em.pgslot[k][c], &pin[c]))
 				return false;
 		mj->pg = sift_agg_pgexpr_of(CurrentMemoryContext, spec, &spec->derive[k], &it, pin);
 		mj->owned = !(spec->exec != NULL && spec->exec->item[spec->derive[k].aux] != NULL);
@@ -614,7 +587,7 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 				return false;
 		}
 	}
-	if (!init_jexpr(m))
+	if (!init_jexpr(m) || !sift_agg_map_dim_init_resid(m))
 		return false;
 	if (dc->ldim >= 0)
 	{

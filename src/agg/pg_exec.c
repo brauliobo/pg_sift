@@ -70,6 +70,9 @@ sift_agg_exec_reset(const SiftAggSpec *spec)
 	if (x->map_joined != NULL && spec->ext != NULL)
 		for (int j = 0; j < list_length(spec->ext->jexpr); j++)
 			sift_agg_pgexpr_reset_cache(x->map_joined[j]);
+	if (x->map_resid != NULL && spec->ext != NULL)
+		for (int j = 0; j < list_length(spec->ext->resid); j++)
+			sift_agg_pgexpr_reset_cache(x->map_resid[j]);
 }
 
 ExprContext *

@@ -129,6 +129,38 @@ attno_leaf(const SiftColSchema *schema, const int *first, AttrNumber attno)
 	return -1;
 }
 
+static bool
+rcol_expr_req_dims_ok(const SiftAggSpec *spec, Relation base, const SiftColSchema *schema,
+					  const int *first, const SiftPreaggCubeDesc *cd, const Expr *e, bool *direct)
+{
+	List	   *vars = NIL;
+
+	if (!sift_agg_pgexpr_vars(e, SIFT_AGG_PGX_RELID, 0, &vars))
+		return true;
+	SIFT_LINEAR_WALK(v_w, list_length(vars));
+	foreach_ptr(Var, v, vars)
+	{
+		const int	ridx = v->varattno - 1;
+
+		SIFT_WALK_STEP(v_w);
+		if (ridx >= 0 && ridx < spec->ext->nrcol &&
+			sift_agg_cells_attr_input_ok(&spec->ext->rcol[ridx]))
+		{
+			const SiftAggCol *rc = &spec->ext->rcol[ridx];
+			const int	leaf = spec_col_leaf(spec, base, schema, first, rc);
+			const bool	is_str = sift_agg_class(rc->typid) == SAGG_C_TEXT;
+
+			if (!cube_req_leaf_ok(cd, schema, leaf, is_str, false, direct))
+			{
+				list_free(vars);
+				return false;
+			}
+		}
+	}
+	list_free(vars);
+	return true;
+}
+
 bool
 sift_agg_map_cube_req_dims_ok(const SiftAggSpec *spec, Relation base,
 							  const SiftColSchema *schema, const int *first,
@@ -211,36 +243,18 @@ sift_agg_map_cube_req_dims_ok(const SiftAggSpec *spec, Relation base,
 		SIFT_LINEAR_WALK(je_w, list_length(spec->ext->jexpr));
 		foreach_ptr(Expr, je, spec->ext->jexpr)
 		{
-			const int	ji = foreach_current_index(je);
-			List	   *vars = NIL;
-
 			SIFT_WALK_STEP(je_w);
-			if (ji == shift_jexpr)
+			if (foreach_current_index(je) == shift_jexpr)
 				continue;
-			if (!sift_agg_pgexpr_vars(je, SIFT_AGG_PGX_RELID, 0, &vars))
-				continue;
-			SIFT_LINEAR_WALK(v_w, list_length(vars));
-			foreach_ptr(Var, v, vars)
-			{
-				const int	ridx = v->varattno - 1;
-
-				SIFT_WALK_STEP(v_w);
-
-				if (ridx >= 0 && ridx < spec->ext->nrcol &&
-					sift_agg_cells_attr_input_ok(&spec->ext->rcol[ridx]))
-				{
-					const SiftAggCol *rc = &spec->ext->rcol[ridx];
-					const int	leaf = spec_col_leaf(spec, base, schema, first, rc);
-					const bool	is_str = sift_agg_class(rc->typid) == SAGG_C_TEXT;
-
-					if (!cube_req_leaf_ok(cd, schema, leaf, is_str, false, &direct))
-					{
-						list_free(vars);
-						return false;
-					}
-				}
-			}
-			list_free(vars);
+			if (!rcol_expr_req_dims_ok(spec, base, schema, first, cd, je, &direct))
+				return false;
+		}
+		SIFT_LINEAR_WALK(re_w, list_length(spec->ext->resid));
+		foreach_ptr(Expr, re, spec->ext->resid)
+		{
+			SIFT_WALK_STEP(re_w);
+			if (!rcol_expr_req_dims_ok(spec, base, schema, first, cd, re, &direct))
+				return false;
 		}
 	}
 	for (int k = 0; k < spec->nderive; k++)

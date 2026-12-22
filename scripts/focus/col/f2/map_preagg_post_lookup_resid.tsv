@@ -1,0 +1,1 @@
+col/f2/map_preagg_post_lookup_resid	src/agg/unnest/cells.c:resid_f2_ok src/agg/unnest/cells.c:sift_agg_elem_cells_ok_f2 src/col/f2/agg/map_preagg_contract.c:rcol_expr_req_dims_ok src/col/f2/agg/map_preagg_dim_cell.c:sift_agg_map_dim_eval_resid src/col/f2/agg/map_preagg_dim_cell.c:sift_agg_map_dim_init_resid

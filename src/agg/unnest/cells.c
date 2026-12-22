@@ -496,21 +496,19 @@ f2_input_ok(const SiftAggCol *rc, int ldim, int kdim, uint64 *dims)
 }
 
 static bool
-jexpr_f2_ok(const SiftAggSpec *spec, int jexpr_idx, int ldim, int kdim, uint64 *dims)
+rcol_expr_f2_ok(const SiftAggSpec *spec, const Expr *e, int ldim, int kdim, uint64 *dims, bool allow_empty_vars)
 {
 	const SiftAggExt *x = spec->ext;
-	const Expr *je;
-	List	   *vars;
+	List	   *vars = NIL;
 	bool		ok = true;
 
-	if (x == NULL || jexpr_idx < 0 || jexpr_idx >= list_length(x->jexpr))
+	if (x == NULL || e == NULL || !sift_agg_cells_pgexpr_ok((const Node *) e))
 		return false;
-	je = (const Expr *) list_nth(x->jexpr, jexpr_idx);
-	if (!sift_agg_cells_pgexpr_ok((const Node *) je))
+	if (!sift_agg_pgexpr_vars(e, SIFT_AGG_PGX_RELID, 0, &vars) || (!allow_empty_vars && vars == NIL))
+	{
+		list_free(vars);
 		return false;
-	vars = pull_var_clause((Node *) je, PVC_RECURSE_PLACEHOLDERS);
-	if (vars == NIL)
-		return false;
+	}
 	foreach_ptr(Var, v, vars)
 	{
 		if (v->varno != SIFT_AGG_PGX_RELID || v->varlevelsup != 0 ||
@@ -523,6 +521,23 @@ jexpr_f2_ok(const SiftAggSpec *spec, int jexpr_idx, int ldim, int kdim, uint64 *
 	}
 	list_free(vars);
 	return ok;
+}
+
+static bool
+jexpr_f2_ok(const SiftAggSpec *spec, int jexpr_idx, int ldim, int kdim, uint64 *dims)
+{
+	const SiftAggExt *x = spec->ext;
+
+	if (x == NULL || jexpr_idx < 0 || jexpr_idx >= list_length(x->jexpr))
+		return false;
+	return rcol_expr_f2_ok(spec, (const Expr *) list_nth(x->jexpr, jexpr_idx), ldim, kdim, dims, false);
+}
+
+static bool
+resid_f2_ok(const SiftAggSpec *spec, const Expr *re, int ldim, int kdim, uint64 *dims)
+{
+	return re != NULL && getBaseType(exprType((const Node *) re)) == BOOLOID &&
+		rcol_expr_f2_ok(spec, re, ldim, kdim, dims, true);
 }
 
 static bool
@@ -769,14 +784,16 @@ spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month, int *ldim_o
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->tid_range || spec->indexqual != NIL ||
 		(spec->naggs == 0 && (!allow_month || spec->nkeys == 0)))
 		return false;
-	if (x == NULL || !x->unnest || x->elem.group_leaf < 0 || x->ntests != 0 || x->resid != NIL || x->elem.left || x->elem.semi ||
+	if (x == NULL || !x->unnest || x->elem.group_leaf < 0 || x->ntests != 0 ||
+		(!allow_month && x->resid != NIL) || x->elem.left || x->elem.semi ||
 		sift_agg_elem_null_cast_raises(&x->elem, 1))
 		return false;
 	if (allow_month)
 	{
 		if (!filter_dims_f2(x, ldim_out, kdim_out) ||
 			(*kdim_out >= 0 && x->elem.fn != SAGG_E_EACH && x->elem.fn != SAGG_E_EACH_TEXT) ||
-			(x->jexpr == NIL && x->nrcol != 0) || list_length(x->jexpr) > SIFT_AGG_MAX_KEYS)
+			(x->jexpr == NIL && x->resid == NIL && x->nrcol != 0) ||
+			list_length(x->jexpr) > SIFT_AGG_MAX_KEYS || list_length(x->resid) > SIFT_AGG_MAX_KEYS)
 			return false;
 	}
 	else if (!sift_agg_cells_filter_dims(x) || x->nrcol != 0 || x->jexpr != NIL)
@@ -823,6 +840,9 @@ sift_agg_cells_may_raise(const SiftAggSpec *spec)
 			if (!sift_agg_cells_pgexpr_ok((const Node *) je))
 				return true;
 		}
+		foreach_ptr(Expr, re, spec->ext->resid)
+			if (!sift_agg_cells_pgexpr_ok((const Node *) re))
+				return true;
 	}
 	return false;
 }
@@ -938,6 +958,15 @@ sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, ui
 	for (int j = 0; ok && spec->ext != NULL && j < list_length(spec->ext->jexpr); j++)
 		if (!jexpr_ok[j])
 			ok = false;
+	if (ok && allow_month && spec->ext != NULL)
+	{
+		foreach_ptr(Expr, re, spec->ext->resid)
+			if (!resid_f2_ok(spec, re, ldim, kdim, dims))
+			{
+				ok = false;
+				break;
+			}
+	}
 	for (uint64 f = ok ? filter_cols(spec, allow_month) : 0; ok && f != 0; f &= f - 1)
 		if (!col_dims(spec, &spec->fcol[pg_rightmost_one_pos64(f)], dims))
 			ok = false;
