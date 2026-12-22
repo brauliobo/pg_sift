@@ -259,7 +259,7 @@ stock4t	jsonb_presence_leaf	scan	0.087	0.35
 stock4t	jsonb_shred_filter_agg	scan	0.068	0.27
 stock4t	jsonb_unnest_agg	scan	0.0026	0.011
 stock4t	jsonpath_element	scan	0.21	0.86
-stock4t	lag_of_months	scan	0.13	0.51
+stock4t	lag_of_months	scan	0.045	0.51
 stock4t	lateral_dim_limit_one	scan	0.099	0.40
 stock4t	lateral_first_fact_per_parent	scan	0.15	0.60
 stock4t	lateral_latest_fact	either	11	43
@@ -297,7 +297,7 @@ stock4t	partitions_top	either	0.30	1.2
 stock4t	point_day_count	normal	1.1	4.5
 stock4t	point_days_ten	scan	0.55	2.2
 stock4t	point_days_three	either	0.34	1.4
-stock4t	range_only_by_month	either	0.19	0.76
+stock4t	range_only_by_month	either	0.086	0.76
 stock4t	rank_within_month	scan	0.17	0.70
 stock4t	running_total	scan	0.13	0.52
 stock4t	scope_expression_filter	either	2.5	10
