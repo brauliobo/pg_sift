@@ -337,6 +337,8 @@ semi_var_pair(Node *a, Node *b, Index relid, Index dim_relid, Node **mine, Node 
 	b = strip_implicit_coercions(b);
 	if (!IsA(a, Var) || !IsA(b, Var))
 		return false;
+	if (((Var *) a)->varnullingrels != NULL || ((Var *) b)->varnullingrels != NULL)
+		return false;
 	if (((Var *) a)->varno == relid && (dim_relid == 0 || ((Var *) b)->varno == dim_relid) && ((Var *) b)->varno != relid)
 	{
 		*mine = a;
@@ -356,6 +358,39 @@ semi_var_pair(Node *a, Node *b, Index relid, Index dim_relid, Node **mine, Node 
 	return false;
 }
 
+static bool
+semi_pair_safe(PlannerInfo *root, Index relid, Index dim_relid)
+{
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+	{
+		switch (sj->jointype)
+		{
+			case JOIN_SEMI:
+				if (bms_membership(sj->min_righthand) == BMS_SINGLETON &&
+					bms_singleton_member(sj->min_righthand) == dim_relid &&
+					bms_is_member(relid, sj->min_lefthand))
+					break;
+				/* fall through */
+			case JOIN_LEFT:
+			case JOIN_ANTI:
+				if (bms_is_member(relid, sj->min_righthand) || bms_is_member(relid, sj->syn_righthand) ||
+					bms_is_member(dim_relid, sj->min_righthand) || bms_is_member(dim_relid, sj->syn_righthand))
+					return false;
+				break;
+			case JOIN_FULL:
+				if (bms_is_member(relid, sj->min_lefthand) || bms_is_member(relid, sj->syn_lefthand) ||
+					bms_is_member(relid, sj->min_righthand) || bms_is_member(relid, sj->syn_righthand) ||
+					bms_is_member(dim_relid, sj->min_lefthand) || bms_is_member(dim_relid, sj->syn_lefthand) ||
+					bms_is_member(dim_relid, sj->min_righthand) || bms_is_member(dim_relid, sj->syn_righthand))
+					return false;
+				break;
+			default:
+				return false;
+		}
+	}
+	return true;
+}
+
 List *
 scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *rels, double *sel)
 {
@@ -366,12 +401,6 @@ scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *re
 	*sel = 1.0;
 	if (bms_membership(root->all_baserels) == BMS_SINGLETON)
 		return NIL;
-	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
-	{
-		if (sj->jointype != JOIN_SEMI || bms_membership(sj->min_righthand) != BMS_SINGLETON ||
-			!bms_is_member(rel->relid, sj->min_lefthand))
-			return NIL;
-	}
 	while ((i = bms_next_member(rel->eclass_indexes, i)) >= 0)
 	{
 		EquivalenceClass *ec = list_nth_node(EquivalenceClass, root->eq_classes, i);
@@ -389,14 +418,22 @@ scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *re
 			continue;
 		if (!semi_var_pair((Node *) em1->em_expr, (Node *) em2->em_expr, rel->relid, 0, &mine, &other, NULL))
 			continue;
+		if (!semi_pair_safe(root, rel->relid, ((Var *) other)->varno))
+			continue;
 		opno = get_opfamily_member(linitial_oid(ec->ec_opfamilies), ((Var *) mine)->vartype, ((Var *) other)->vartype, BTEqualStrategyNumber);
 		if (OidIsValid(opno))
 			add_semi(root, rel, ii, mine, other, opno, &semi, rels, sel);
 	}
 	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
 	{
-		Index		dim_relid = bms_singleton_member(sj->min_righthand);
+		Index		dim_relid;
 
+		if (sj->jointype != JOIN_SEMI || bms_membership(sj->min_righthand) != BMS_SINGLETON ||
+			!bms_is_member(rel->relid, sj->min_lefthand))
+			continue;
+		dim_relid = bms_singleton_member(sj->min_righthand);
+		if (!semi_pair_safe(root, rel->relid, dim_relid))
+			continue;
 		foreach_node(RestrictInfo, ri, rel->joininfo)
 		{
 			OpExpr	   *op;
