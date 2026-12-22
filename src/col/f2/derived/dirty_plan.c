@@ -580,7 +580,9 @@ plan_one_part(Relation heap, Relation index, const SiftDerivedBase *base, const 
 									previous, source, old, base, plan, preagg);
 	if (defer_by_cursor)
 	{
-		if (base_current && (lookup_view == NULL || (lctx != NULL && lctx->cert_all_clean)))
+		if (base_current && (lookup_view == NULL ||
+							 sift_lookup_plan_part(index, base, preagg, source, previous, lookup_view,
+												   verdict, lctx, true, false, NULL, NULL)))
 		{
 			pp->reuse = true;
 			pp->source.reuse = true;
@@ -792,7 +794,9 @@ plan_defer_budget_part(Relation index, const SiftDerivedBase *base, const SiftDe
 	if (old != NULL)
 		(*matched_gens)++;
 	out->total_rows += source->part.nrows;
-	if (base_current && (lookup_view == NULL || (lctx != NULL && lctx->cert_all_clean)))
+	if (base_current && (lookup_view == NULL ||
+						 sift_lookup_plan_part(index, base, preagg, source, previous, lookup_view,
+											   NULL, lctx, true, false, NULL, NULL)))
 	{
 		pp->reuse = true;
 		pp->source.reuse = true;

@@ -1,0 +1,5 @@
+\set ECHO none
+t
+case1_parity|t
+case2_mid_parity|t
+case2_final_parity|t

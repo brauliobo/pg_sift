@@ -237,6 +237,7 @@ TESTING_REGRESS += col/f2/preagg_grouping_sets_storage
 TESTING_REGRESS += col/f2/preagg_list_delete
 TESTING_REGRESS += col/f2/preagg_list_part_leaves
 TESTING_REGRESS += col/f2/preagg_lookup_mapping_edits
+TESTING_REGRESS += col/f2/preagg_lookup_multistep_cert
 TESTING_REGRESS += col/f2/preagg_lookup_noop_certified_io
 TESTING_REGRESS += col/f2/preagg_lookup_noop_cost
 TESTING_REGRESS += col/f2/preagg_lookup_one_mapping

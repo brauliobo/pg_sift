@@ -3,6 +3,7 @@
 
 #include "access/amapi.h"
 #include "access/reloptions.h"
+#include "access/transam.h"
 #include "nodes/execnodes.h"
 
 #include "col/col.h"
@@ -694,18 +695,29 @@ sift_derived_certify_lookup(SiftDerivedRecord *record, const SiftConnStamp stamp
 }
 
 static inline void
+sift_conn_stamp_apply_cert(const SiftConnStamp *cert, SiftConnStamp *cur, bool replace)
+{
+	if (replace || (cur->lineage == cert->lineage && TransactionIdPrecedes(cur->xmin, cert->xmin)))
+		*cur = *cert;
+}
+
+static inline void
 sift_derived_apply_lookup_cert(const SiftDerivedLedger *ledger, const SiftDerivedRecord *record,
 							   SiftConnStamp *entity_stamp, SiftConnStamp *lookup_stamp)
 {
 	if (ledger != NULL && ledger->lookup_certified)
 	{
-		*entity_stamp = ledger->certified_lookup[0];
-		*lookup_stamp = ledger->certified_lookup[1];
+		const bool	full = ledger->header.synced_base_manifest_version != 0;
+
+		sift_conn_stamp_apply_cert(&ledger->certified_lookup[0], entity_stamp, full);
+		sift_conn_stamp_apply_cert(&ledger->certified_lookup[1], lookup_stamp, full);
 	}
-	else if (record != NULL && (record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)))
+	if (record != NULL && (record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)))
 	{
-		*entity_stamp = record->lookup_stamp[0];
-		*lookup_stamp = record->lookup_stamp[1];
+		const bool	full = ledger == NULL || !ledger->lookup_certified;
+
+		sift_conn_stamp_apply_cert(&record->lookup_stamp[0], entity_stamp, full);
+		sift_conn_stamp_apply_cert(&record->lookup_stamp[1], lookup_stamp, full);
 	}
 }
 

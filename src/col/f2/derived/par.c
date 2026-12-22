@@ -47,7 +47,7 @@ typedef struct DerivedParallel
 	pg_atomic_uint32 nrecords;
 	bool        has_lookup_view;
 	bool        has_patched;
-	bool        lookup_certified;
+	bool        lookup_certified, lookup_cert_full;
 	bool		creating;
 	bool		report_progress;
 	uint8		link_mode;
@@ -299,7 +299,7 @@ build_dirty_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *parts,
 			prior_ledger.header.link_mode = build->ledger.header.link_mode;
 			prior_ledger.records = unconstify(SiftDerivedRecord *, &priors[r->prior_idx]);
 			prior_ledger.n = 1;
-			prior_ledger.lookup_certified = sh->lookup_certified;
+			prior_ledger.lookup_certified = sh->lookup_certified; prior_ledger.header.synced_base_manifest_version = sh->lookup_cert_full;
 			memcpy(prior_ledger.certified_lookup, sh->certified_lookup, sizeof(sh->certified_lookup));
 			prior_ledger.verdict = verdict;
 			build->previous = &prior_ledger;
@@ -571,7 +571,7 @@ derived_par_init_shared(DerivedParallel *sh, Oid heapoid, Oid indexoid, bool con
 	sh->record_cap = record_cap;
 	sh->has_lookup_view = lookup_view != NULL;
 	sh->has_patched = has_patched;
-	sh->lookup_certified = previous != NULL && previous->lookup_certified;
+	sh->lookup_certified = previous != NULL && previous->lookup_certified; sh->lookup_cert_full = sh->lookup_certified && previous->header.synced_base_manifest_version != 0;
 	if (sh->lookup_certified)
 		memcpy(sh->certified_lookup, previous->certified_lookup, sizeof(sh->certified_lookup));
 	sh->creating = !refresh;

@@ -162,16 +162,20 @@ sift_lookup_plan_ctx_init(SiftLookupPlanCtx *lctx, Relation index,
 			return;
 		}
 		lctx->route = sift_lookup_route_open(index, ledger, view, cx, budget);
-		if (lctx->route != NULL && spec != NULL)
+		if (spec != NULL)
 		{
+			int			fk = -1;
 			const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view_for_view(
-				&spec->lookup, spec->plan.ncols, view, &synth.hdr, NULL, cx);
+				&spec->lookup, spec->plan.ncols, view, &synth.hdr, &fk, cx);
 
 			if (dirty != NULL)
 			{
+				lctx->cert_dirty = dirty;
+				lctx->cert_fk = fk;
 				lctx->cert_any_moved = !dirty->entity_unchanged || !dirty->lookup_unchanged;
-				lctx->cert_affected_bm = sift_lookup_route_affected(lctx->route, dirty, budget,
-																	&lctx->cert_route_exact);
+				if (lctx->route != NULL)
+					lctx->cert_affected_bm = sift_lookup_route_affected(lctx->route, dirty, budget,
+																		&lctx->cert_route_exact);
 				lctx->cert_dirty_ready = true;
 			}
 		}
@@ -190,7 +194,8 @@ sift_lookup_plan_ctx_end(SiftLookupPlanCtx *lctx)
 static bool
 base_part_pruned(const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 				 const SiftDerivedSourcePart *source, const SiftDerivedLedger *ledger,
-				 SiftDerivedListBuildView *view, SiftPlanBudget *budget, bool *any_journal_moved)
+				 SiftDerivedListBuildView *view, const SiftLookupPlanCtx *lctx,
+				 SiftPlanBudget *budget, bool *any_journal_moved)
 {
 	MemoryContext pcx;
 	MemoryContext saved;
@@ -207,10 +212,18 @@ base_part_pruned(const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 		return false;
 	pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup impact base prune");
 	saved = MemoryContextSwitchTo(pcx);
-	hdr = view->header;
-	hdr.entity_stamp = ledger->certified_lookup[0];
-	hdr.lookup_stamp = ledger->certified_lookup[1];
-	dirty = sift_derived_list_dirty_view_for_view(&spec->lookup, spec->plan.ncols, view, &hdr, &fk, pcx);
+	if (lctx != NULL && lctx->cert_dirty != NULL && lctx->cert_fk >= 0)
+	{
+		dirty = lctx->cert_dirty;
+		fk = lctx->cert_fk;
+	}
+	else
+	{
+		hdr = view->header;
+		hdr.entity_stamp = ledger->certified_lookup[0];
+		hdr.lookup_stamp = ledger->certified_lookup[1];
+		dirty = sift_derived_list_dirty_view_for_view(&spec->lookup, spec->plan.ncols, view, &hdr, &fk, pcx);
+	}
 	if (dirty != NULL)
 	{
 		*any_journal_moved = !dirty->entity_unchanged || !dirty->lookup_unchanged;
@@ -456,22 +469,32 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 	bool		bail = false;
 	SiftPlanBudget *budget = lctx != NULL ? lctx->budget : NULL;
 
+	const bool	route_only = impact == NULL;
+
 	sift_phase_visit(sift_resource_id(col_lookup_deps, lookup_plan_part_visits, count));
-	memset(impact, 0, sizeof(*impact));
-	impact->ngranules = ng_total;
+	if (!route_only)
+	{
+		memset(impact, 0, sizeof(*impact));
+		impact->ngranules = ng_total;
+	}
 	if (ledger == NULL || view == NULL || view->snapshot == NULL)
 	{
+		if (route_only)
+			return false;
 		impact->dirty_granules = ng_total;
 		impact->kinds = SIFT_LOOKUP_IMPACT_FULL;
 		mark_range(dirty_bits, 0, ng_total);
 		return false;
 	}
-	if (!cert_clean)
+	if (route_only && !cert_clean &&
+		(lctx == NULL || !ledger->lookup_certified || !lctx->cert_dirty_ready || !lctx->cert_route_exact))
+		return false;
+	if (!cert_clean && !route_only)
 	{
 		if (lctx != NULL && lctx->cert_dirty_ready)
 			any_moved = lctx->cert_any_moved;
 		if (lctx == NULL || !lctx->cert_dirty_ready || !lctx->cert_route_exact)
-			pruned = base_part_pruned(base, spec, source, ledger, view, budget, &any_moved);
+			pruned = base_part_pruned(base, spec, source, ledger, view, lctx, budget, &any_moved);
 	}
 	sift_derived_range_iter_init(&it, ledger, gen);
 	{
@@ -489,6 +512,8 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 			SIFT_WALK_STEP(range_w);
 			if (range.logical_start != covered || !range.payload_id)
 			{
+				if (route_only)
+					return false;
 				impact->dirty_granules += ng_total - covered;
 				impact->kinds |= SIFT_LOOKUP_IMPACT_FULL;
 				mark_range(dirty_bits, covered, ng_total - covered);
@@ -518,9 +543,11 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 				covered += span;
 				continue;
 			}
+			if (route_only)
+				return false;
 			if (lctx != NULL && lctx->cert_dirty_ready && lctx->cert_route_exact && !pruned)
 			{
-				pruned = base_part_pruned(base, spec, source, ledger, view, budget, &any_moved);
+				pruned = base_part_pruned(base, spec, source, ledger, view, lctx, budget, &any_moved);
 				if (pruned)
 				{
 					if (note_stats)
@@ -619,6 +646,8 @@ sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 		MemoryContextDelete(plan_cx);
 	if (bail)
 		return false;
+	if (route_only)
+		return covered == source->part.ngranules;
 	if (covered != source->part.ngranules)
 	{
 		if (covered < ng_total)

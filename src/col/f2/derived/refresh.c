@@ -306,8 +306,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	if (ops->finish != NULL &&
 		(!more || !building || ops->kind != SIFT_AM_PREAGG || ((const SiftPreaggIndexSpec *) spec)->granularity != SIFT_PREAGG_GLOBAL))
 		ops->finish(index, spec, previous, build);
-	if (!more && build->lookup_view != NULL)
-		build->ledger.lookup_certified = (memcpy(build->ledger.certified_lookup, build->lookup_view->stamps.stamp, sizeof(build->ledger.certified_lookup)), true);
+	if (build->lookup_view != NULL && (!more || (previous != NULL && previous->lookup_certified)))
+		build->ledger.lookup_certified = (memcpy(build->ledger.certified_lookup, more ? previous->certified_lookup : build->lookup_view->stamps.stamp, sizeof(build->ledger.certified_lookup)), true);
 	sift_derived_list_view_end(build->lookup_view);
 	build->lookup_view = NULL;
 #ifdef SIFT_TESTING
