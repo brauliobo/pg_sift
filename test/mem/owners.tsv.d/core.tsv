@@ -402,7 +402,7 @@ core/maint/inspect.c	sql	sift_maint_blocker sift_maint_pacer sift_maint_rss sift
 core/maint/jobs.c	loop	sift_maint_kind_of_name
 core/maint/maint.c	allocate*3 loop	sift_maint_inputs
 core/maint/maint.c	callback loop*3	sift_maint_switch_segments
-core/maint/maint.c	loop	make_room_locked open_index_table_first promote_sealed replace_n sift_maint_f1_has_sealed sift_mops_after_seal sift_mops_f1_step sift_mops_of sift_mops_rewrite_ex
+core/maint/maint.c	loop	make_room_locked maybe_self_promote open_index_table_first promote_sealed replace_n sift_maint_f1_has_sealed sift_mops_f1_step sift_mops_of sift_mops_rewrite_ex
 core/maint/maint.c	loop*3	sift_maint_worker_stay
 core/maint/pace.c	loop	sift_horizon_ring_lagged wal_reserve
 core/maint/pace.c	loop*2	ring_copy sift_f2_pace_pay

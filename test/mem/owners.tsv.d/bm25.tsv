@@ -491,7 +491,7 @@ bm25/wbind.c	loop*2	doc_matches node_may_match score_wbuf
 bm25/wbind.c	loop*3	wbuf_phrase_holds
 bm25/wbind.c	loop*5	doc_hits
 bm25/wbuf.c	allocate	get_hint
-bm25/wbuf.c	allocate callback	sift_aminsert
+bm25/wbuf.c	allocate callback loop	sift_aminsert
 bm25/wbuf.c	allocate loop*2	free_slot
 bm25/wbuf.c	callback	sift_wbuf_seal sift_wbuf_seal_vacuum stage_run stage_utility
 bm25/wbuf.c	loop	add_fields fit flush_all lock_open_tail stage_append stage_for stage_subxact stage_take staged_any terms_have_pos terms_pos_inlineable
