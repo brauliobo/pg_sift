@@ -308,6 +308,29 @@ sift_compact_granule_state_build_hybrid(const SiftHybridCtx *hx, uint64 *len_out
 	return sec;
 }
 
+static bool
+lineage_gmap_is_concat(const SiftCompactLineageView *v)
+{
+	uint32		at = 0;
+
+	if (!(v->hdr.flags & SIFT_CLNG_WHOLE_PARTS) ||
+		!(v->hdr.flags & SIFT_CLNG_GRANULE_MAP) ||
+		v->grans == NULL || v->hdr.ngranules == 0)
+		return false;
+	for (uint32 i = 0; i < v->hdr.nsources; i++)
+	{
+		const uint32 sg = v->sources[i].ngranules;
+
+		if (sg == 0 || sg > v->hdr.ngranules - at)
+			return false;
+		for (uint32 k = 0; k < sg; k++, at++)
+			if (!(v->grans[at].flags & SIFT_CLNG_GRAN_EXACT) ||
+				v->grans[at].src_idx != i || v->grans[at].src_granule != k)
+				return false;
+	}
+	return at == v->hdr.ngranules;
+}
+
 bool
 sift_compact_lineage_read_for_ledger(Relation rel, const SiftPart *part,
 									 const SiftDerivedLedger *previous, SiftCompactLineageView *out)
@@ -318,7 +341,11 @@ sift_compact_lineage_read_for_ledger(Relation rel, const SiftPart *part,
 
 	memset(out, 0, sizeof(*out));
 	if (sift_transform_resolve_preagg(rel, part, previous, out))
+	{
+		if (lineage_gmap_is_concat(out))
+			out->hdr.flags |= SIFT_CLNG_GRANULE_CONCAT;
 		return true;
+	}
 	blob = sift_part_read_section(rel, part, SEC_COMPACT_LINEAGE, &len);
 	if (blob != NULL)
 	{
@@ -409,6 +436,8 @@ sift_compact_lineage_read_for_ledger(Relation rel, const SiftPart *part,
 				pfree(used);
 			}
 		}
+		if (!(out->hdr.flags & SIFT_CLNG_GRANULE_CONCAT) && lineage_gmap_is_concat(out))
+			out->hdr.flags |= SIFT_CLNG_GRANULE_CONCAT;
 		return true;
 	}
 	/* Legacy fallback: SEC_JOIN_SOURCE_GENS / SEC_GRANULE_SOURCE_GENS / SEC_COMPACT_SOURCE_GENS */
