@@ -1176,8 +1176,8 @@ col/f2/agg/map_preagg_cover.c	allocate loop	map_fold_raw_span
 col/f2/agg/map_preagg_cover.c	allocate loop*5	map_try_combine_month_day
 col/f2/agg/map_preagg_cover.c	allocate*12 loop*6	sift_agg_map_preagg_begin
 col/f2/agg/map_preagg_cover.c	callback	skip_other_granule
-col/f2/agg/map_preagg_cover.c	loop	bind_payload_cb sift_agg_map_bind_granule sift_agg_map_preagg_end
-col/f2/agg/map_preagg_cover.c	loop*5	map_try_combine_month_day
+col/f2/agg/map_preagg_cover.c	loop	bind_payload_cb sift_agg_map_preagg_end
+col/f2/agg/map_preagg_cover.c	loop*3	sift_agg_map_bind_granule
 col/f2/agg/map_preagg_dim.c	allocate loop	map_dim_sort_in_vals
 col/f2/agg/map_preagg_cover.c	loop	bind_payload_cb sift_agg_map_preagg_end
 col/f2/agg/map_preagg_cover.c	loop*3	sift_agg_map_bind_granule
