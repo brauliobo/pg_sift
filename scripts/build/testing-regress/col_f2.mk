@@ -277,6 +277,7 @@ TESTING_REGRESS += col/f2/scope_em_compact
 TESTING_REGRESS += col/f2/scope_em_runs
 TESTING_REGRESS += col/f2/scope_f2_refresh_fuse
 TESTING_REGRESS += col/f2/scope_flip_error
+TESTING_REGRESS += col/f2/scope_footer_split_refresh
 TESTING_REGRESS += col/f2/scope_fuse_holds_tombstone
 TESTING_REGRESS += col/f2/scope_fused_maps_dims
 TESTING_REGRESS += col/f2/scope_fused_per_scope

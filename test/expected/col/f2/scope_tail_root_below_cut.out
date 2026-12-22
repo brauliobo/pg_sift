@@ -40,6 +40,9 @@ SELECT sift.maintain('strbc_facts_col') \g /dev/null
 SELECT * FROM sift.maintain('strbc_scope') \g /dev/null
 DELETE FROM strbc_facts WHERE id = 900001;
 SELECT sift.maintain('strbc_facts_col') \g /dev/null
+SELECT * FROM sift.maintain('strbc_scope') \g /dev/null
+INSERT INTO strbc_facts VALUES (900004, 31, DATE '2024-06-01', 1, 1, 50);
+SELECT sift.maintain('strbc_facts_col') \g /dev/null
 SELECT blocks_after <= blocks_before AS shrunk_or_held FROM sift.maintain('strbc_scope');
  shrunk_or_held 
 ----------------

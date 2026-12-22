@@ -12,6 +12,7 @@
 #include "col/f2/scope/chunk_cow.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "core/cmp.h"
+#include "core/page_io.h"
 
 typedef struct SecPlan
 {
@@ -288,7 +289,7 @@ footer_rec_size(uint16 tag)
 	}
 }
 
-/* Emit a key-split section's footer split on record boundaries into n chunks (each <= eff_max) */
+/* Emit a key-split section's footer split on stable power-of-2 record strides (each <= eff_max) */
 static uint16
 emit_footer_split(ScopeStreamSeg *segs, uint16 nsegs, const SecPlan *sp,
 				  uint32 n, uint64 eff_max)
@@ -298,6 +299,8 @@ emit_footer_split(ScopeStreamSeg *segs, uint16 nsegs, const SecPlan *sp,
 	uint32		rec_size = footer_rec_size(sp->sec.tag);
 	uint64		recs_rel,
 				recs_end,
+				stride,
+				nchunks,
 				pos = 0;
 
 	if (flen == 0)
@@ -312,10 +315,14 @@ emit_footer_split(ScopeStreamSeg *segs, uint16 nsegs, const SecPlan *sp,
 
 	if (n > sp->nrec)
 		n = sp->nrec;
-	for (uint32 j = 0; j < n; j++)
+	stride = Max((uint64) 1, (uint64) (2 * SIFT_PAGE_PAYLOAD) / rec_size);
+	while (ceil_div_u64(sp->nrec, stride) > n && stride <= UINT64_MAX / 2)
+		stride *= 2;
+	nchunks = ceil_div_u64(sp->nrec, stride);
+	for (uint64 j = 0; j < nchunks; j++)
 	{
-		uint32		r1 = (uint32) (((uint64) sp->nrec * (j + 1)) / n);
-		uint64		b_end = (j + 1 == n) ? flen : recs_rel + (uint64) r1 * rec_size;
+		uint64		r1 = Min((uint64) sp->nrec, (j + 1) * stride);
+		uint64		b_end = (j + 1 == nchunks) ? flen : recs_rel + r1 * rec_size;
 
 		if (b_end > flen)
 			b_end = flen;
@@ -324,10 +331,10 @@ emit_footer_split(ScopeStreamSeg *segs, uint16 nsegs, const SecPlan *sp,
 		pos = b_end;
 	}
 	pos = 0;
-	for (uint32 j = 0; j < n; j++)
+	for (uint64 j = 0; j < nchunks; j++)
 	{
-		uint32		r1 = (uint32) (((uint64) sp->nrec * (j + 1)) / n);
-		uint64		b_end = (j + 1 == n) ? flen : recs_rel + (uint64) r1 * rec_size;
+		uint64		r1 = Min((uint64) sp->nrec, (j + 1) * stride);
+		uint64		b_end = (j + 1 == nchunks) ? flen : recs_rel + r1 * rec_size;
 
 		if (b_end > flen)
 			b_end = flen;
@@ -556,15 +563,30 @@ plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_
 			if (sp[i].has_footer)
 			{
 				uint32		fmin = (uint32) Max((uint64) 1, ceil_div_u64(sp[i].footer_len, eff_max));
+				uint32		frec = footer_rec_size(sp[i].sec.tag);
+				uint32		fmax = fmin;
 
+				if (frec > 0 && sp[i].nrec > 1 && sp[i].footer_len > SIFT_SCOPE_COMPACT_BYTES)
+				{
+					uint64		by_chunk = ceil_div_u64(sp[i].footer_len, 2 * SIFT_PAGE_PAYLOAD);
+
+					fmax = (uint32) Max((uint64) fmin,
+										Min((uint64) sp[i].nrec, Min(by_chunk, (uint64) SIFT_SCOPE_CTREE_MAX_CHUNKS)));
+				}
 				if (nfixed + fmin > SIFT_SCOPE_CTREE_MAX_CHUNKS || nitems >= SIFT_SCOPE_CTREE_MAX_CHUNKS)
 					return false;
 				sp[i].footer_chunks = fmin;
-				items[nitems++] = (PlanItem) {
-					.bytes = sp[i].footer_len,
-					.slots_ptr = &sp[i].footer_chunks,
-					.max_slots = fmin
-				};
+				{
+					uint64		fw = stable ? Max((uint64) 1, (uint64) sp[i].nrec) : sp[i].footer_len;
+
+					if (sp[i].sec.tag == SEC_SCOPE_L2 && fw <= UINT64_MAX / 4)
+						fw *= 4;
+					items[nitems++] = (PlanItem) {
+						.bytes = fw,
+						.slots_ptr = &sp[i].footer_chunks,
+						.max_slots = fmax
+					};
+				}
 				nfixed += fmin;
 			}
 		}
@@ -577,7 +599,7 @@ plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_
 				return false;
 			sp[i].chunks = smin;
 			items[nitems++] = (PlanItem) {
-				.bytes = slen,
+				.bytes = stable ? Max((uint64) 1, (uint64) kl->nkeys) : slen,
 				.slots_ptr = &sp[i].chunks,
 				.max_slots = (sp[i].sec.tag == SEC_SCOPE_L0_SLICE || sp[i].sec.tag == SEC_SCOPE_TOPK) ?
 					Min(ceil_div_u64(slen, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CTREE_MAX_CHUNKS) : smin
@@ -869,8 +891,12 @@ sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *
 				continue;
 			while (cursor < dst)
 			{
-				const uint64 end = Min(dst, cursor + SIFT_SCOPE_CHUNK_MAX_RAW);
 				const ScopeStreamSeg *first = &segs[next];
+				const uint64 seg_end = first->off + first->len;
+				const uint64 cap_end = Min(dst, cursor + SIFT_SCOPE_CHUNK_MAX_RAW);
+				const bool	stop_at_seg = !first->has_keys ||
+					(next + 1 < nsegs && !segs[next + 1].has_keys);
+				const uint64 end = (stop_at_seg && seg_end > cursor) ? Min(cap_end, seg_end) : cap_end;
 
 				if (n == lengthof(result))
 					return nsegs;

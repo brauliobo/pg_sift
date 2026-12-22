@@ -916,6 +916,13 @@ sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 r
 
 			if (old_ents[i].blob_off + clen <= old_blob_len)
 			{
+				if (out->mark_reused != NULL && clen > 0 &&
+					out->mark_reused(out->arg, old_blob_off + old_ents[i].blob_off, clen, SEC_SCOPE_COW_CHUNK))
+				{
+					ents[i].comp_len = old_ents[i].comp_len;
+					out->len += clen;
+					continue;
+				}
 				if (clen > comp_cap)
 				{
 					comp_cap = clen;

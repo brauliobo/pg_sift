@@ -152,11 +152,11 @@ hot_chunks(const SiftScopeSection *raw_obj, uint64 start, uint64 len, const Scop
 }
 
 static uint32
-choose_nchunks(uint64 hot, uint64 cold_bytes)
+choose_nchunks(uint64 hot, uint64 cold_bytes, uint32 max_chunks)
 {
 	uint64		by_cold = cold_bytes <= SIFT_SCOPE_COMPACT_BYTES ? 1 : (cold_bytes + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
 
-	return (uint32) Max(1, Min(Max(hot, by_cold), 128));
+	return (uint32) Max(1, Min(Max(hot, by_cold), max_chunks));
 }
 
 /* Packs a single blob (<= 128 KiB) with optional L1 exact-member delta and byte-plane transposition */
@@ -683,12 +683,15 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	route_raw_len = opt_start - route_start;
 	kl.nkeys = mh.nkeys;
 
+	const uint32 max_chunks = out->mark != NULL ?
+		Min((uint32) SIFT_SCOPE_CTREE_MAX_CHUNKS, Max((uint32) 128, kl.nkeys / 8)) : 128;
+
 	if (old_ctree != NULL && old_ctree->hdr.nchunks > 1 && old_ctree->hdr.nchunks <= SIFT_SCOPE_CTREE_MAX_CHUNKS &&
 		(old_ctree->nextents > 0 || old_ctree->cow != NULL || (raw_obj->len >= old_ctree->rawlen / 2 && raw_obj->len <= old_ctree->rawlen * 2)))
 		target = old_ctree->hdr.nchunks;
 	else
 	{
-		target = (uint16) choose_nchunks(hot_chunks(raw_obj, cold_end, hot_data_len, spans, (uint32) nspans), cold_data_len);
+		target = (uint16) choose_nchunks(hot_chunks(raw_obj, cold_end, hot_data_len, spans, (uint32) nspans), cold_data_len, max_chunks);
 		if (target > 1 && kl.nkeys > 1 && hot_data_len + cold_data_len >= 16 * SIFT_SCOPE_CHUNK_BYTES)
 			target = (uint16) Min((uint32) SIFT_SCOPE_CTREE_MAX_CHUNKS, Max((uint32) target, (uint32) 128));
 	}
