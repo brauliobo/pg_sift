@@ -53,6 +53,14 @@ sift_agg_exec_begin(SiftAggSpec *spec, PlanState *ps)
 	spec->exec = x;
 }
 
+static void
+reset_pgexpr_array(SiftAggPgExpr **arr, const List *list)
+{
+	if (arr != NULL)
+		for (int i = 0; i < list_length(list); i++)
+			sift_agg_pgexpr_reset_cache(arr[i]);
+}
+
 void
 sift_agg_exec_reset(const SiftAggSpec *spec)
 {
@@ -62,17 +70,15 @@ sift_agg_exec_reset(const SiftAggSpec *spec)
 		return;
 	sift_agg_pgexpr_reset_cache(x->qual);
 	sift_agg_pgexpr_reset_cache(x->qual_uncast);
-	for (int i = 0; i < list_length(spec->pgexpr); i++)
-		sift_agg_pgexpr_reset_cache(x->item[i]);
-	if (x->joined != NULL && spec->ext != NULL)
-		for (int j = 0; j < list_length(spec->ext->jexpr); j++)
-			sift_agg_key_expr_reset(x->joined[j]);
-	if (x->map_joined != NULL && spec->ext != NULL)
-		for (int j = 0; j < list_length(spec->ext->jexpr); j++)
-			sift_agg_pgexpr_reset_cache(x->map_joined[j]);
-	if (x->map_resid != NULL && spec->ext != NULL)
-		for (int j = 0; j < list_length(spec->ext->resid); j++)
-			sift_agg_pgexpr_reset_cache(x->map_resid[j]);
+	reset_pgexpr_array(x->item, spec->pgexpr);
+	if (spec->ext != NULL)
+	{
+		if (x->joined != NULL)
+			for (int j = 0; j < list_length(spec->ext->jexpr); j++)
+				sift_agg_key_expr_reset(x->joined[j]);
+		reset_pgexpr_array(x->map_joined, spec->ext->jexpr);
+		reset_pgexpr_array(x->map_resid, spec->ext->resid);
+	}
 }
 
 ExprContext *

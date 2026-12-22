@@ -216,29 +216,15 @@ sift_agg_map_dim_init_resid(SiftAggMapPreagg *m)
 		const int	ri = foreach_current_index(re);
 		MapResidExpr *mr;
 		List	   *vars = NIL;
-		SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
 
 		if (dc->nresid >= SIFT_AGG_MAX_KEYS || getBaseType(exprType((const Node *) re)) != BOOLOID ||
 			!sift_agg_pgexpr_vars(re, SIFT_AGG_PGX_RELID, 0, &vars))
 			return false;
 		mr = &dc->resid[dc->nresid];
-		mr->nin = list_length(vars);
-		for (int c = 0; c < mr->nin; c++)
-		{
-			const int	ridx = ((const Var *) list_nth(vars, c))->varattno - 1;
-
-			if (!sift_agg_map_dim_bind_rcol_in(m, &mr->src_kind[c], &mr->pay[c],
-											   &x->rcol[ridx], u->pipe->rslot[ridx], &pin[c]))
-			{
-				list_free(vars);
-				return false;
-			}
-			dc->resid_uses_elem0 |= mr->src_kind[c] == MJ_SRC_ELEM0;
-		}
-		mr->pg = sift_agg_map_dim_open_pgexpr(spec, re, vars, mr->nin, pin,
-											  spec->exec != NULL ? &spec->exec->map_resid : NULL,
-											  list_length(x->resid), ri, &mr->owned);
-		list_free(vars);
+		mr->pg = sift_agg_map_dim_open_rcol_expr(m, re, vars, mr->src_kind, mr->pay, &mr->nin,
+												 &dc->resid_uses_elem0,
+												 spec->exec != NULL ? &spec->exec->map_resid : NULL,
+												 list_length(x->resid), ri, &mr->owned);
 		if (mr->pg == NULL)
 			return false;
 		dc->nresid++;

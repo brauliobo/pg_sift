@@ -130,6 +130,9 @@ extern void sift_key_marks_add_sub(SiftKeyMarksBuilder *b, const SiftKeyVal *fir
 extern void sift_key_marks_add(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last);
 extern void *sift_key_marks_finish(SiftKeyMarksBuilder *b, uint64 *len);
 
+/* Bytes of the v1 granule-mark portion charged against SiftAuxBudget (v2 sub-granule marks carry their own 10% cap). */
+extern uint64 sift_key_marks_aux_bytes(const void *buf, uint64 len);
+
 /* The section of parts joined as they are (their granules follow one another): the marks of n sections of one spec laid after each other; NULL when they differ in key or flags */
 extern void *sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint64 *len);
 

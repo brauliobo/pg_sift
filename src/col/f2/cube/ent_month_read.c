@@ -240,6 +240,25 @@ em_merge_cube(SiftScopeCubeAcc *acc, SiftScopeCubeAcc *c)
 	sift_scube_free(c);
 }
 
+static bool
+em_next_entry(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr, uint32 *at, int64 entity_id,
+			  bool include_live, bool include_excl, int32 month_lo, int32 month_hi, SiftScopeEntityMonthEntry *e)
+{
+	while (*at < hdr->nentries)
+	{
+		sift_scope_bytes_read(&m->entity_month, hdr->entries_off + (uint64) (*at) * sizeof(*e), sizeof(*e), e);
+		(*at)++;
+		if (e->entity_id != entity_id)
+			return false;
+		if ((e->is_excl == 0 && !include_live) || (e->is_excl != 0 && !include_excl))
+			continue;
+		if (month_lo != SIFT_SCOPE_NO_MONTH && (e->month_id < month_lo || e->month_id > month_hi))
+			continue;
+		return true;
+	}
+	return false;
+}
+
 bool
 sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi,
 							 bool include_live, bool include_excl, SiftScopeShape shape, SiftScopeCubeAcc *out)
@@ -252,20 +271,13 @@ sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 mont
 	if (!sift_em_open_sec_hdr(&m->entity_month, &hdr))
 		return false;
 	at = sift_em_find_entity(&m->entity_month, &hdr, entity_id);
-	for (; at < hdr.nentries; at++)
+	for (SiftScopeEntityMonthEntry e;
+		 em_next_entry(m, &hdr, &at, entity_id, include_live, include_excl, month_lo, month_hi, &e);)
 	{
-		SiftScopeEntityMonthEntry e;
 		char	   *owned;
 		const char *bytes;
 		SiftScopeCubeAcc c;
 
-		sift_scope_bytes_read(&m->entity_month, hdr.entries_off + (uint64) at * sizeof(e), sizeof(e), &e);
-		if (e.entity_id != entity_id)
-			break;
-		if ((e.is_excl == 0 && !include_live) || (e.is_excl != 0 && !include_excl))
-			continue;
-		if (month_lo != SIFT_SCOPE_NO_MONTH && (e.month_id < month_lo || e.month_id > month_hi))
-			continue;
 		if (!sift_scope_bytes_fit(&m->entity_month, hdr.cubes_off + e.cube_off, e.cube_len))
 			continue;
 		bytes = sift_scope_bytes_view(&m->entity_month, hdr.cubes_off + e.cube_off, e.cube_len, &owned);
@@ -285,6 +297,68 @@ sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 mont
 	return sift_scope_meta_fitted(m, any, out);
 }
 
+void
+sift_em_read_cube_presence(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr,
+						   const SiftScopeEntityMonthEntry *e, uint32 meas_mask,
+						   bool require_rows, bool *any_io, uint32 *present_io, uint32 *skip_io)
+{
+	char		cbuf[4096];
+	char	   *owned = NULL;
+	const char *bytes;
+	uint64		row_count = 0;
+	uint64		nnull[SIFT_SCOPE_MEAS_CAP];
+	uint16		zflags[SIFT_SCOPE_MEAS_CAP];
+	uint16		nmeas = 0;
+
+	if (!sift_scope_bytes_fit(&m->entity_month, hdr->cubes_off + e->cube_off, e->cube_len))
+		return;
+	if (m->entity_month.p != NULL)
+		bytes = m->entity_month.p + hdr->cubes_off + e->cube_off;
+	else if (e->cube_len <= sizeof(cbuf))
+	{
+		sift_scope_bytes_read(&m->entity_month, hdr->cubes_off + e->cube_off, e->cube_len, cbuf);
+		bytes = cbuf;
+	}
+	else
+		bytes = sift_scope_bytes_view(&m->entity_month, hdr->cubes_off + e->cube_off, e->cube_len, &owned);
+	if (sift_scube_read_leaf_nn(bytes, e->cube_len, meas_mask, &row_count, nnull, zflags, &nmeas) &&
+		(!require_rows || row_count > 0))
+	{
+		uint32		mm = meas_mask;
+
+		*any_io = true;
+		for (uint32 att = 0; att < nmeas && mm != 0; att++)
+		{
+			const uint32 bit = UINT32_C(1) << att;
+
+			if (!(mm & bit))
+				continue;
+			mm &= ~bit;
+			if (zflags[att] & SIFT_SLA_SKIP)
+				*skip_io |= bit;
+			else if (row_count > nnull[att])
+				*present_io |= bit;
+		}
+		if (mm != 0)
+			*skip_io |= mm;
+	}
+	if (owned != NULL)
+		pfree(owned);
+}
+
+bool
+sift_em_presence_done(uint32 present, uint32 meas_mask, const uint32 *grp_masks, int ngrps)
+{
+	if (ngrps > 0 && grp_masks != NULL)
+	{
+		for (int g = 0; g < ngrps; g++)
+			if ((present & grp_masks[g]) == 0)
+				return false;
+		return true;
+	}
+	return meas_mask != 0 && (present & meas_mask) == meas_mask;
+}
+
 bool
 sift_scope_entity_month_presence(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi,
 								 bool include_live, bool include_excl, uint32 meas_mask,
@@ -302,73 +376,13 @@ sift_scope_entity_month_presence(const SiftScopeMeta *m, int64 entity_id, int32 
 	if (!sift_em_open_sec_hdr(&m->entity_month, &hdr))
 		return false;
 	at = sift_em_find_entity(&m->entity_month, &hdr, entity_id);
-	for (; at < hdr.nentries; at++)
+	for (SiftScopeEntityMonthEntry e;
+		 em_next_entry(m, &hdr, &at, entity_id, include_live, include_excl, month_lo, month_hi, &e);)
 	{
-		SiftScopeEntityMonthEntry e;
-		char		cbuf[4096];
-		char	   *owned = NULL;
-		const char *bytes;
-		uint64		row_count = 0;
-		uint64		nnull[SIFT_SCOPE_MEAS_CAP];
-		uint16		zflags[SIFT_SCOPE_MEAS_CAP];
-		uint16		nmeas = 0;
-		uint32		mm;
-
-		sift_scope_bytes_read(&m->entity_month, hdr.entries_off + (uint64) at * sizeof(e), sizeof(e), &e);
-		if (e.entity_id != entity_id)
-			break;
-		if ((e.is_excl == 0 && !include_live) || (e.is_excl != 0 && !include_excl))
-			continue;
-		if (month_lo != SIFT_SCOPE_NO_MONTH && (e.month_id < month_lo || e.month_id > month_hi))
-			continue;
-		if (!sift_scope_bytes_fit(&m->entity_month, hdr.cubes_off + e.cube_off, e.cube_len))
-			continue;
-		if (m->entity_month.p != NULL)
-			bytes = m->entity_month.p + hdr.cubes_off + e.cube_off;
-		else if (e.cube_len <= sizeof(cbuf))
-		{
-			sift_scope_bytes_read(&m->entity_month, hdr.cubes_off + e.cube_off, e.cube_len, cbuf);
-			bytes = cbuf;
-		}
-		else
-			bytes = sift_scope_bytes_view(&m->entity_month, hdr.cubes_off + e.cube_off, e.cube_len, &owned);
-		if (sift_scube_read_leaf_nn(bytes, e.cube_len, meas_mask, &row_count, nnull, zflags, &nmeas))
-		{
-			any = true;
-			mm = meas_mask;
-			for (uint32 att = 0; att < nmeas && mm != 0; att++)
-			{
-				const uint32 bit = UINT32_C(1) << att;
-
-				if (!(mm & bit))
-					continue;
-				mm &= ~bit;
-				if (zflags[att] & SIFT_SLA_SKIP)
-					skip |= bit;
-				else if (row_count > nnull[att])
-					present |= bit;
-			}
-			if (mm != 0)
-				skip |= mm;
-		}
-		if (owned != NULL)
-			pfree(owned);
+		sift_em_read_cube_presence(m, &hdr, &e, meas_mask, false, &any, &present, &skip);
 		if (skip & meas_mask)
 			break;
-		if (ngrps > 0 && grp_masks != NULL)
-		{
-			bool		all_hit = true;
-
-			for (int g = 0; g < ngrps; g++)
-				if ((present & grp_masks[g]) == 0)
-				{
-					all_hit = false;
-					break;
-				}
-			if (all_hit)
-				break;
-		}
-		else if (meas_mask != 0 && (present & meas_mask) == meas_mask)
+		if (sift_em_presence_done(present, meas_mask, grp_masks, ngrps))
 			break;
 	}
 	*present_mask_out = present;
@@ -387,15 +401,9 @@ sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, bool include_l
 	if (!sift_em_open_sec_hdr(&m->entity_month, &hdr))
 		return 0;
 	at = sift_em_find_entity(&m->entity_month, &hdr, entity_id);
-	for (; at < hdr.nentries; at++)
+	for (SiftScopeEntityMonthEntry e;
+		 em_next_entry(m, &hdr, &at, entity_id, include_live, include_excl, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_NO_MONTH, &e);)
 	{
-		SiftScopeEntityMonthEntry e;
-
-		sift_scope_bytes_read(&m->entity_month, hdr.entries_off + (uint64) at * sizeof(e), sizeof(e), &e);
-		if (e.entity_id != entity_id)
-			break;
-		if ((e.is_excl == 0 && !include_live) || (e.is_excl != 0 && !include_excl))
-			continue;
 		if (e.month_id == SIFT_SCOPE_NO_MONTH)
 			continue;
 		if (n == 0 || last_month != e.month_id)

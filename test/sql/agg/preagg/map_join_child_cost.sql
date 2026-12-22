@@ -103,7 +103,9 @@ DECLARE
     agg_total numeric;
     sum_child_total numeric;
 BEGIN
-    EXECUTE 'EXPLAIN (COSTS, SIFT, FORMAT JSON) ' || q INTO j;
+    EXECUTE 'EXPLAIN (COSTS' ||
+            CASE WHEN current_setting('server_version_num')::int >= 180000 THEN ', SIFT' ELSE '' END ||
+            ', FORMAT JSON) ' || q INTO j;
 
     WITH RECURSIVE walk(n) AS (
         SELECT j -> 0 -> 'Plan'

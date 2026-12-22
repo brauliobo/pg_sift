@@ -149,7 +149,7 @@ scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_t
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
 	km = sift_keymap_type(key_type) ? sift_f2_scope_keymap(rel, ord) : NULL;
 	codes = key_codes_of(key_type, km, keys, nkeys, &n);
-	sift_f2s_key_members(heap, rel, ord, snap, km, codes, n, member_type, by_key, out);
+	sift_f2s_key_members(heap, rel, NULL, ord, snap, km, codes, n, member_type, by_key, out);
 	for (uint32 i = 0; i < (by_key ? n : 1); i++)
 	{
 		router[i] = NULL;

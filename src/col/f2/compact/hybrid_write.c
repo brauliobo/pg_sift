@@ -588,7 +588,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 
 		sift_aux_begin(&aux, gtotal + dictsec.len, gtotal + dictsec.len, sift_part_inline_sec_bytes(secs, nsec), (uint32) Min(nrows, PG_UINT32_MAX), ng, SIFT_MAX_PART_LEVEL);
 		marks = sift_hybrid_splice_marks(hx, grans, ng, &marks_len);
-		if (marks != NULL && sift_aux_marks(&aux, marks_len))
+		if (marks != NULL && sift_aux_marks(&aux, sift_key_marks_aux_bytes(marks, marks_len)))
 		{
 			sift_part_add_section(secs, &nsec, SEC_KEY_MARKS, 0, marks, marks_len, false);
 			ext_flags |= SIFT_PART_EXT_KEY_MARKS;

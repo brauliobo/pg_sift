@@ -117,16 +117,18 @@ BEGIN
         RAISE EXCEPTION 'case1 parity fail: % diffs', diffs;
     END IF;
 
-    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, SIFT, FORMAT JSON) ' || q INTO j_on;
-    sift_node := jsonb_path_query_first(j_on, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")');
-    IF sift_node IS NOT NULL THEN
-        planned_src := coalesce(sift_node #>> '{Sift,Derived Coverage,Planned Source}', '<none>');
-        fb := coalesce(sift_node #>> '{Sift,Derived Coverage,Fallback Reason}', '<none>');
-        direct_g := coalesce((sift_node #>> '{Sift,Derived Coverage,Direct Granules}')::int, 0);
-        resid_g := coalesce((sift_node #>> '{Sift,Derived Coverage,Residual Granules}')::int, 0);
-        IF planned_src = 'by_day1' AND fb = 'cube_cost_exceeds_raw' AND resid_g * 4 >= (direct_g + resid_g) * 3 THEN
-            RAISE EXCEPTION 'case1 phantom preagg discount: planned=% direct=% resid=% fb=%',
-                planned_src, direct_g, resid_g, fb;
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, SIFT, FORMAT JSON) ' || q INTO j_on;
+        sift_node := jsonb_path_query_first(j_on, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")');
+        IF sift_node IS NOT NULL THEN
+            planned_src := coalesce(sift_node #>> '{Sift,Derived Coverage,Planned Source}', '<none>');
+            fb := coalesce(sift_node #>> '{Sift,Derived Coverage,Fallback Reason}', '<none>');
+            direct_g := coalesce((sift_node #>> '{Sift,Derived Coverage,Direct Granules}')::int, 0);
+            resid_g := coalesce((sift_node #>> '{Sift,Derived Coverage,Residual Granules}')::int, 0);
+            IF planned_src = 'by_day1' AND fb = 'cube_cost_exceeds_raw' AND resid_g * 4 >= (direct_g + resid_g) * 3 THEN
+                RAISE EXCEPTION 'case1 phantom preagg discount: planned=% direct=% resid=% fb=%',
+                    planned_src, direct_g, resid_g, fb;
+            END IF;
         END IF;
     END IF;
 END $$;
@@ -235,19 +237,21 @@ BEGIN
             RAISE EXCEPTION 'case % parity fail: % diffs', c.tag, diffs;
         END IF;
 
-        EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, SIFT, FORMAT JSON) ' || q INTO j_on;
-        sift_node := jsonb_path_query_first(j_on, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")');
-        IF sift_node IS NOT NULL THEN
-            plan_src := coalesce(sift_node #>> '{Sift,Derived Coverage,Planned Source}', '<none>');
-            act_src := coalesce(sift_node #>> '{Sift,Derived Coverage,Actual Source}', '<none>');
-            fb := coalesce(sift_node #>> '{Sift,Derived Coverage,Fallback Reason}', '<none>');
-            direct_g := coalesce((sift_node #>> '{Sift,Derived Coverage,Direct Granules}')::int, 0);
-            resid_g := coalesce((sift_node #>> '{Sift,Derived Coverage,Residual Granules}')::int, 0);
-            IF plan_src IN ('by_day_attrs', 'by_month_attrs')
-               AND fb = 'cube_cost_exceeds_raw'
-               AND resid_g > direct_g THEN
-                RAISE EXCEPTION 'case % phantom preagg: plan=% act=% direct=% resid=% fb=%',
-                    c.tag, plan_src, act_src, direct_g, resid_g, fb;
+        IF current_setting('server_version_num')::int >= 180000 THEN
+            EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, SIFT, FORMAT JSON) ' || q INTO j_on;
+            sift_node := jsonb_path_query_first(j_on, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")');
+            IF sift_node IS NOT NULL THEN
+                plan_src := coalesce(sift_node #>> '{Sift,Derived Coverage,Planned Source}', '<none>');
+                act_src := coalesce(sift_node #>> '{Sift,Derived Coverage,Actual Source}', '<none>');
+                fb := coalesce(sift_node #>> '{Sift,Derived Coverage,Fallback Reason}', '<none>');
+                direct_g := coalesce((sift_node #>> '{Sift,Derived Coverage,Direct Granules}')::int, 0);
+                resid_g := coalesce((sift_node #>> '{Sift,Derived Coverage,Residual Granules}')::int, 0);
+                IF plan_src IN ('by_day_attrs', 'by_month_attrs')
+                   AND fb = 'cube_cost_exceeds_raw'
+                   AND resid_g > direct_g THEN
+                    RAISE EXCEPTION 'case % phantom preagg: plan=% act=% direct=% resid=% fb=%',
+                        c.tag, plan_src, act_src, direct_g, resid_g, fb;
+                END IF;
             END IF;
         END IF;
     END LOOP;

@@ -734,8 +734,13 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 		return;
 
 	opath = probe_outer->cheapest_total_path;
+#if PG_VERSION_NUM >= 190000
+	if (need_unique_outer)
+		return;
+#else
 	if (need_unique_outer)
 		opath = (Path *) create_unique_path(root, probe_outer, opath, extra->sjinfo);
+#endif
 	/*
 	 * Per-row btree probing only wins for genuinely selective outer inputs:
 	 * each outer row descends leg0's btree plus (on a miss) via_idx and leg1's

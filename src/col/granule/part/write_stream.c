@@ -388,7 +388,7 @@ sift_part_rows_writer_finish(SiftPartRowsWriter *w)
 	sift_f2_key_marks_cap_subgran(w->marks, w->sum.comp_bytes / 10);
 	marks = sift_f2_key_marks_finish(w->marks, w->ng, &marks_len);
 	w->marks = NULL;
-	if (marks != NULL && !sift_aux_marks(&aux, marks_len))
+	if (marks != NULL && !sift_aux_marks(&aux, sift_key_marks_aux_bytes(marks, marks_len)))
 		marks = NULL;
 	statsec = sift_f2_col_stats_finish(w->sum.col_stats, w->nc, (SiftDictEnc *const *) w->dicts, w->ng, &stats_len);
 	stats_in = sift_aux_col_stats(&aux, stats_len);

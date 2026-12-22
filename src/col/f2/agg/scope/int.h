@@ -37,6 +37,7 @@ typedef struct SiftScopeMonthWindow
 extern int32 sift_scope_quarter_of(int32 month_id);
 extern int64 sift_scope_quarter_end(int32 quarter_id);
 /* The value of the time bucket a row of the summary is in: its start as a date or a timestamp, an infinity for the bucket of the infinite rows */
+extern bool sift_f2_scope_bucket_months(ScopeTimeGrain grain, int32 bucket, int32 *lo, int32 *hi);
 extern Datum sift_f2_scope_bucket_datum(const ScopeSpec *sp, ScopeTimeGrain grain, int32 bucket);
 /* A bucket of a date leaf that starts at 294277-01-01 or later holds dates that are no timestamp: date_trunc raises on them, and so the bucket has no label */
 extern bool sift_f2_scope_bucket_ok(const ScopeSpec *sp, ScopeTimeGrain grain, int32 bucket);

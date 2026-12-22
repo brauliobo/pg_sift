@@ -228,6 +228,37 @@ sift_agg_map_dim_bind_rcol_in(SiftAggMapPreagg *m, uint8 *src_kind, int *pay, co
 	return true;
 }
 
+SiftAggPgExpr *
+sift_agg_map_dim_open_rcol_expr(SiftAggMapPreagg *m, Expr *e, List *vars,
+								uint8 *src_kind, int *pay, int *nin_out,
+								bool *uses_elem0, SiftAggPgExpr ***cache_slot,
+								int ncache, int idx, bool *owned_out)
+{
+	UnRun	   *u = m->u;
+	const SiftAggExt *x = u->x;
+	const int	nin = list_length(vars);
+	SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
+	SiftAggPgExpr *pg;
+
+	*nin_out = nin;
+	for (int c = 0; c < nin; c++)
+	{
+		const int	ridx = ((const Var *) list_nth(vars, c))->varattno - 1;
+
+		if (!sift_agg_map_dim_bind_rcol_in(m, &src_kind[c], &pay[c],
+										   &x->rcol[ridx], u->pipe->rslot[ridx], &pin[c]))
+		{
+			list_free(vars);
+			return NULL;
+		}
+		if (uses_elem0 != NULL)
+			*uses_elem0 |= src_kind[c] == MJ_SRC_ELEM0;
+	}
+	pg = sift_agg_map_dim_open_pgexpr(m->spec, e, vars, nin, pin, cache_slot, ncache, idx, owned_out);
+	list_free(vars);
+	return pg;
+}
+
 static bool
 init_jexpr(SiftAggMapPreagg *m)
 {
@@ -246,7 +277,6 @@ init_jexpr(SiftAggMapPreagg *m)
 		const int	ji = foreach_current_index(je);
 		MapJExpr   *mj;
 		List	   *vars = NIL;
-		SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
 
 		if (dc->month_shifted && dc->month_in_jexpr && ji == dc->month_jexpr_idx)
 			continue;
@@ -257,21 +287,9 @@ init_jexpr(SiftAggMapPreagg *m)
 		mj = &dc->jexpr[dc->njexpr];
 		mj->is_jexpr = true;
 		mj->idx = ji;
-		mj->nin = list_length(vars);
-		for (int c = 0; c < mj->nin; c++)
-		{
-			const int	ridx = ((const Var *) list_nth(vars, c))->varattno - 1;
-
-			if (!sift_agg_map_dim_bind_rcol_in(m, &mj->src_kind[c], &mj->pay[c], &x->rcol[ridx], u->pipe->rslot[ridx], &pin[c]))
-			{
-				list_free(vars);
-				return false;
-			}
-		}
-		mj->pg = sift_agg_map_dim_open_pgexpr(spec, je, vars, mj->nin, pin,
-											  spec->exec != NULL ? &spec->exec->map_joined : NULL,
-											  list_length(x->jexpr), ji, &mj->owned);
-		list_free(vars);
+		mj->pg = sift_agg_map_dim_open_rcol_expr(m, je, vars, mj->src_kind, mj->pay, &mj->nin, NULL,
+												 spec->exec != NULL ? &spec->exec->map_joined : NULL,
+												 list_length(x->jexpr), ji, &mj->owned);
 		if (mj->pg == NULL)
 			return false;
 		sift_vx_out_init(&mj->out, CurrentMemoryContext);

@@ -263,7 +263,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			sift_key_marks_cap_subgran(w->km_builder, w->gdata_comp_bytes / 10);
 			marks = sift_key_marks_finish(w->km_builder, &marks_len);
 			marks = sift_key_marks_sound(marks, marks_len, &w->km_spec, w->ngranules);
-			if (marks != NULL && !sift_aux_marks(&aux, marks_len))
+			if (marks != NULL && !sift_aux_marks(&aux, sift_key_marks_aux_bytes(marks, marks_len)))
 			{
 				pfree(marks);
 				marks = NULL;

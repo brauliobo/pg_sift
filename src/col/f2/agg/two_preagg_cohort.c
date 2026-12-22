@@ -463,21 +463,14 @@ find_pair_rollup_cube(const TwoPartBind *pb, const SiftPreaggCubeDesc *cd, int s
 			continue;
 		for (int d = 0; d < cd->ndims && ok; d++)
 		{
-			int			hit = -1;
+			int			hit;
 
 			if (d == sub_dim)
 			{
 				dim_map[d] = -1;
 				continue;
 			}
-			for (int rd = 0; rd < rcd->ndims; rd++)
-				if (!((used >> rd) & 1) &&
-					rcd->dim_leaf[rd] == cd->dim_leaf[d] &&
-					rcd->dim_kind[rd] == cd->dim_kind[d])
-				{
-					hit = rd;
-					break;
-				}
+			hit = two_preagg_find_unused_dim(rcd, used, cd->dim_leaf[d], cd->dim_kind[d]);
 			if (hit < 0)
 				ok = false;
 			else

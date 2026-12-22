@@ -98,6 +98,20 @@ dist_edge_add(DistWindowParts *out, int64 lo, int64 hi)
 		out->edges[out->nedges++] = (SiftScopeSpan) {.lo = lo,.hi = hi};
 }
 
+bool
+sift_f2_scope_bucket_months(ScopeTimeGrain grain, int32 bucket, int32 *lo, int32 *hi)
+{
+	if (grain == SCOPE_GRAIN_MONTH)
+		*lo = *hi = bucket;
+	else if (grain == SCOPE_GRAIN_QUARTER)
+		*lo = bucket * 3, *hi = *lo + 2;
+	else if (grain == SCOPE_GRAIN_YEAR)
+		*lo = (bucket - 2000) * 12, *hi = *lo + 11;
+	else
+		return false;
+	return true;
+}
+
 static bool
 dist_window_split(const ScopeSpec *sp, const SiftScopeMonthWindow *w, ScopeTimeGrain grain, int32 month,
 				  DistWindowParts *out)
@@ -116,13 +130,7 @@ dist_window_split(const ScopeSpec *sp, const SiftScopeMonthWindow *w, ScopeTimeG
 					m1;
 		int64		m0_end;
 
-		if (grain == SCOPE_GRAIN_MONTH)
-			b_lo_mo = b_hi_mo = month;
-		else if (grain == SCOPE_GRAIN_QUARTER)
-			b_lo_mo = month * 3, b_hi_mo = b_lo_mo + 2;
-		else if (grain == SCOPE_GRAIN_YEAR)
-			b_lo_mo = (month - 2000) * 12, b_hi_mo = b_lo_mo + 11;
-		else
+		if (!sift_f2_scope_bucket_months(grain, month, &b_lo_mo, &b_hi_mo))
 			return false;
 		if (w == NULL || !w->ranged)
 		{

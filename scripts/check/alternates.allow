@@ -67,7 +67,7 @@ test/expected/agg/hybrid/or_direct_1.out	0cccf54bcfdd698814f9a365bdf4b28870dc5c3
 test/expected/agg/hybrid/score_1.out	2d29fc6c094e3e1322dfb18ac6966efea0238d49	18	name    |                    node                     | rows | diff
 test/expected/agg/hybrid/score_1.out	af2740c93a8012c9fd08b8c057461fd0a5a2557d	18	Sift Hybrid Aggregate Columnar filter first | Sift Hybrid Aggregate BM25 search
 test/expected/agg/jsonb/cast_order_1.out	20357c606bbb91d84b854fb5bb55515443b39a6d	17	n |                           outcome
-test/expected/agg/jsonb/cast_order_1.out	435e8b17885a467f6b57b01eede229213261d6c1	17	5 | error: cannot cast jsonb string to type double precision why
+test/expected/agg/jsonb/cast_order_1.out	b18362d4cc7f218a8079c51a030ff1669ff7f505	17	5 | error: cannot cast jsonb string to type double precision why
 test/expected/agg/jsonb/cast_order_1.out	d03bd7387ca302f6c14d95786d1dc7a7e8b0a459	17	2 | scan same why
 test/expected/agg/jsonb/contains_members_1.out	b3b532dc9ec315dcec75b94975fabbdab460b75d	17	cv_nn | 18 | is null               | plain same
 test/expected/agg/jsonb_each_key_map_1.out	001be1fb5cfa2a44600fc4dfd9fc3a141466d133	17	5 | same | t    | t

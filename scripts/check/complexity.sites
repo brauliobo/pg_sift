@@ -139,3 +139,9 @@ unclassified-walk	src/col/f2/vacuum/request.c	ask_queue	5cbf77afef2dacb3	One pas
 unclassified-walk	src/col/f2/vacuum/request.c	sift_f2_vac_clear_asked_rel	027e2ee1209d4b62	One pass over the coalesced requests of the transaction when the requests of one relation are dropped.
 unclassified-walk	src/col/f2/vacuum/request.c	maint_request_opts	e3c09da825201147	Only on a hash hit: one pass over the coalesced requests of the transaction to merge the repeated request into its twin.
 unclassified-walk	src/col/f2/vacuum/request.c	sift_f2_vac_asked	dbfed6ebde1812d2	Test-only count over the coalesced requests of the transaction.
+unclassified-walk	src/agg/scope/cover.c	sift_agg_scope_match_mat_cte	df1c761decd0dbbf	Walks one query's top-level WHERE quals once during planning.
+unclassified-walk	src/agg/scope/route_match.c	route_query_key_vars	3030725b175bc8bb	Walks one query's top-level WHERE quals once during planning.
+unclassified-walk	src/col/f2/agg/map_preagg_dim.c	init_jexpr	215ff19fc01c4a1b	Bounded by SIFT_AGG_MAX_KEYS joined expressions per statement.
+unclassified-walk	src/col/f2/agg/map_preagg_dim_cell.c	sift_agg_map_dim_init_resid	9304e6809f57a9de	Bounded by SIFT_AGG_MAX_KEYS residual expressions per statement.
+lookup-walk	src/col/f2/agg/two_preagg_cohort.c	find_pair_rollup_cube	1136088f82a60d20	Bounded by SIFT_PREAGG_MAX_DIMS cube dimensions.
+lookup-walk	src/col/f2/agg/two_preagg_comp.c	two_preagg_find_unused_dim	d665e7f074a07d7d	Bounded by SIFT_PREAGG_MAX_DIMS cube dimensions.

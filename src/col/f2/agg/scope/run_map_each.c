@@ -165,13 +165,7 @@ map_dim_dist_months(const ScopeSpec *sp, const SiftScopeMonthWindow *w, ScopeTim
 {
 	if (sp->by_month)
 	{
-		if (grain == SCOPE_GRAIN_MONTH)
-			*mo_lo = *mo_hi = bucket;
-		else if (grain == SCOPE_GRAIN_QUARTER)
-			*mo_lo = bucket * 3, *mo_hi = *mo_lo + 2;
-		else if (grain == SCOPE_GRAIN_YEAR)
-			*mo_lo = (bucket - 2000) * 12, *mo_hi = *mo_lo + 11;
-		else
+		if (!sift_f2_scope_bucket_months(grain, bucket, mo_lo, mo_hi))
 			return false;
 		if (w == NULL || !w->ranged)
 			return true;
@@ -225,13 +219,7 @@ map_dim_dist_days(const ScopeSpec *sp, const SiftScopeMonthWindow *w, ScopeTimeG
 		int32		m_lo,
 					m_hi;
 
-		if (grain == SCOPE_GRAIN_MONTH)
-			m_lo = m_hi = bucket;
-		else if (grain == SCOPE_GRAIN_QUARTER)
-			m_lo = bucket * 3, m_hi = m_lo + 2;
-		else if (grain == SCOPE_GRAIN_YEAR)
-			m_lo = (bucket - 2000) * 12, m_hi = m_lo + 11;
-		else
+		if (!sift_f2_scope_bucket_months(grain, bucket, &m_lo, &m_hi))
 			return false;
 		c_lo = sift_scope_month_start(m_lo);
 		c_hi = sift_scope_month_end(m_hi);

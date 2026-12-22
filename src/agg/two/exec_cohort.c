@@ -132,6 +132,10 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 		for (int oi = 0; oi < nord; oi++)
 			if (cohort_of[order[oi]] == c)
 				cohort[ncohort++] = order[oi];
+		/* Let the per-arm path try stored scope summary before lone-arm preagg fallback. */
+		if (ncohort == 1 && ists[cohort[0]]->spec->route != NULL &&
+			ists[cohort[0]]->sources[0].ops->jsonb->two_scope_level != NULL)
+			continue;
 		{
 			SiftAggScanSrc *src0 = &ists[cohort[0]]->sources[0];
 			SiftTwoSharedArm *sarms = palloc0_array(SiftTwoSharedArm, ncohort);

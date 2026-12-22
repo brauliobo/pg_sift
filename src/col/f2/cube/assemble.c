@@ -197,6 +197,19 @@ sec_cursor_wrap(SecCursor *c, SiftScopeSection *sec)
 	sec->arg = c;
 }
 
+static void
+em_finish_pool(SiftEmit *em, const SiftScopePool *pool, bool have_pool, bool keep_dm)
+{
+	if (have_pool)
+	{
+		em->entity_month = sift_scpool_section(pool);
+		if (!keep_dm)
+			em->hdr.flags &= ~SIFT_SMETA_EM_DAY_MASKS;
+	}
+	else
+		em->hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
+}
+
 bool
 sift_refresh_join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPlan *plan,
 				uint32 o_ord, const SiftScopeL2Root *froot, bool wide, SiftJoinRefFn ref_fn, void *ref_arg)
@@ -634,14 +647,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 			{
 				have_em_pool = (added_grans == 0 || (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH)) &&
 					sift_refresh_part_local_em(job, &fresh, src, added_grans, pool_inline, &em_pool, true);
-				if (have_em_pool)
-				{
-					em.entity_month = sift_scpool_section(&em_pool);
-					if (!(old_dm && (added_grans == 0 || fresh_dm)))
-						em.hdr.flags &= ~SIFT_SMETA_EM_DAY_MASKS;
-				}
-				else
-					em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
+				em_finish_pool(&em, &em_pool, have_em_pool, old_dm && (added_grans == 0 || fresh_dm));
 			}
 			else if (job->nretired_gens == 0 && added_grans == 0)
 				em.entity_month = old->entity_month;
@@ -684,14 +690,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 					 (added_grans == 0 || (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH)))
 			{
 				have_em_pool = sift_refresh_partial_em(job, &fresh, src, live_granules - added_grans, added_grans, pool_inline, &em_pool);
-				if (have_em_pool)
-				{
-					em.entity_month = sift_scpool_section(&em_pool);
-					if (!(old_dm && (added_grans == 0 || fresh_dm)))
-						em.hdr.flags &= ~SIFT_SMETA_EM_DAY_MASKS;
-				}
-				else
-					em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
+				em_finish_pool(&em, &em_pool, have_em_pool, old_dm && (added_grans == 0 || fresh_dm));
 			}
 			else
 				em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);

@@ -21,7 +21,7 @@ SELECT g,
        DATE '2025-01-01' + ((g - 1) % 365),
        g % 10,
        repeat('w', 180) || '_' || (g % 50000)::text
-FROM generate_series(1, 110000) g;
+FROM generate_series(1, 110000) g; -- spans multiple granules so zone-pruning skips most granules
 
 CREATE INDEX f_cohort_zp_col ON f_cohort_zp USING sift_col (ent_id, dt, c1, v1)
     WITH (key_order = 'ent_id, dt');
@@ -197,7 +197,7 @@ FROM (
            DATE '2025-01-01' + ((g - 1) % 365) AS dt,
            g % 10 AS c1,
            repeat('t', 120) || '_' || (g % 10000)::text AS v1
-    FROM generate_series(1, 70000) g
+    FROM generate_series(1, 70000) g -- spans multiple granules for multi-arm zone-pruning coverage
 ) s
 ORDER BY ent_id, dt;
 VACUUM ANALYZE f_cohort_tbl;

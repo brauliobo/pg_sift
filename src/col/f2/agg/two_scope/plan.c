@@ -565,7 +565,7 @@ scope_members_match(const SiftStarDim *dim, const SiftF2Scope *sc, int64 key)
 		for (uint32 i = 0; i < dim->nrows; i++)
 			if (!sift_star_row_null_key(dim, i) && dim->col[k][i] != dim->col[0][i])
 				return false;
-	sift_f2s_key_members(sc->heap, sc->rel, sc->ord, sc->snap, NULL, &key, 1, INT8OID, false, &members);
+	sift_f2s_key_members(sc->heap, sc->rel, sc->summary, sc->ord, sc->snap, NULL, &key, 1, INT8OID, false, &members);
 	if (members.member == NULL || members.n != dim->nexact)
 		return false;
 	for (uint32 i = 0; i < members.n; i++)

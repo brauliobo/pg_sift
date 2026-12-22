@@ -262,7 +262,7 @@ rest_sink(void *arg, const SiftF2Batch *b)
 {
 	RestScan   *s = arg;
 
-	if (b->part == NULL || s->guard.part_gen != b->part->part_gen)
+	if (s->h->heap != NULL && (b->part == NULL || s->guard.part_gen != b->part->part_gen))
 	{
 		sift_vis_f2_desc(&s->guard, b->part);
 		s->vm_blk = InvalidBlockNumber;

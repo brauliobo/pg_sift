@@ -875,9 +875,8 @@ sift_agg_map_budget_rec_rejects(const SiftAggMapPreagg *m, const MapStoredPartCa
 	uint64		base_rows;
 	double		budget;
 
-	if (ce == NULL || !ce->has_budget_rej || ce->rej_part_nbytes == 0 ||
-		rec == NULL || rec->part.nbytes == 0 || !m->dim_ctx.has_mem_filter || sift_agg_force ||
-		rec->link.derived_gen == ce->derived_gen)
+	if (ce == NULL || !ce->has_budget_rej || ce->rej_part_nbytes == 0 || rec == NULL || rec->part.nbytes == 0 ||
+		!m->dim_ctx.has_mem_filter || sift_agg_force || rec->link.derived_gen == ce->derived_gen)
 		return false;
 	if (!ce->rej_all_blocks &&
 		(ce->rej_time_frac <= 0.0 || map_time_frac(m, NULL, o, true, NULL) < ce->rej_time_frac * 0.75))
@@ -907,8 +906,8 @@ void
 sift_agg_map_sort_stored(SiftAggMapPreagg *m, Relation heap, Relation base)
 {
 	int			req_leaves[SIFT_AGG_MAX_KEYS * 2 + 2];
-	bool		req_is_str[SIFT_AGG_MAX_KEYS * 2 + 2];
-	bool		req_month_inv[SIFT_AGG_MAX_KEYS * 2 + 2];
+	bool		req_is_str[SIFT_AGG_MAX_KEYS * 2 + 2],
+				req_month_inv[SIFT_AGG_MAX_KEYS * 2 + 2];
 	int			nreq = 0;
 	const SiftStarDim *rdim = m->range_dim >= 0 ? m->u->pipe->dim[m->range_dim] : NULL;
 	SiftPreaggCovReq req;
@@ -978,9 +977,9 @@ sift_agg_map_note_miss(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 {
 	const char *why = miss_reason != NULL ? miss_reason : (o->patch != NULL ? "col_delta_patch" : "no_matching_cube");
 	bool		fixable = miss_reason != NULL ? miss_fixable : (o->patch == NULL);
+	const bool	has_stored = m->stored != NIL || m->lazy_stored != NIL || OidIsValid(m->spec->derived_preagg);
 
-	if (miss_reason == NULL && m->stored == NIL && m->lazy_stored == NIL &&
-		m->spec->derived_list_veto != NIL)
+	if (miss_reason == NULL && m->stored == NIL && m->lazy_stored == NIL && m->spec->derived_list_veto != NIL)
 	{
 		foreach_node(List, entry, m->spec->derived_list_veto)
 		{
@@ -994,10 +993,8 @@ sift_agg_map_note_miss(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char
 		}
 	}
 	sift_preagg_note_miss(&m->misses, o->rel, why, fixable);
-	if (m->stored != NIL || m->lazy_stored != NIL || OidIsValid(m->spec->derived_preagg))
+	if (has_stored)
 		m->u->stats->coverage.residual++;
-	if ((m->stored != NIL || m->lazy_stored != NIL || OidIsValid(m->spec->derived_preagg) ||
-		 strcmp(why, "cube_cost_exceeds_raw") == 0) &&
-		m->u->stats->coverage.reason[0] == '\0')
+	if ((has_stored || strcmp(why, "cube_cost_exceeds_raw") == 0) && m->u->stats->coverage.reason[0] == '\0')
 		strlcpy(m->u->stats->coverage.reason, why, sizeof(m->u->stats->coverage.reason));
 }

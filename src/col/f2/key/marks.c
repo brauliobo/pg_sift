@@ -133,6 +133,19 @@ sift_key_marks_add(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKe
 		b->sub_off[b->n] = b->nsub;
 }
 
+uint64
+sift_key_marks_aux_bytes(const void *buf, uint64 len)
+{
+	SiftKeyMarksHdr hdr;
+
+	if (buf == NULL || len < sizeof(hdr))
+		return len;
+	memcpy(&hdr, buf, sizeof(hdr));
+	if (hdr.magic != SIFT_KEY_MARKS_MAGIC || !(hdr.flags & SIFT_KEY_MARKS_SUBGRAN))
+		return len;
+	return Min(len, sift_key_marks_v1_size(hdr.ngranules, hdr.key_bytes, (hdr.flags & SIFT_KEY_MARKS_HAS_HI) != 0));
+}
+
 void *
 sift_key_marks_finish(SiftKeyMarksBuilder *b, uint64 *len)
 {

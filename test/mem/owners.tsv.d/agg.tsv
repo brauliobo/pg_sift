@@ -808,7 +808,7 @@ agg/periodic.c	loop	bisect step_of
 agg/periodic.c	loop*2	to_char_window windows_ranges
 agg/pg_exec.c	allocate	sift_agg_exec_rebind_vqual
 agg/pg_exec.c	allocate*3 loop*2	sift_agg_exec_begin
-agg/pg_exec.c	loop*4	sift_agg_exec_reset
+agg/pg_exec.c	loop	reset_pgexpr_array sift_agg_exec_reset
 agg/pipe.c	allocate	sift_agg_pipe_semi
 agg/pipe.c	allocate loop	pipe_filter_clauses sift_agg_key_expr_new
 agg/pipe.c	allocate*14 loop*7	sift_agg_pipe_new
@@ -1057,7 +1057,7 @@ agg/scope/route.c	loop*2	sift_agg_scope_route_clear_star
 agg/scope/route_match.c	loop	dim_has_rel resolve_join_var route_member_matches route_var_in
 agg/scope/route_match.c	loop*3	route_query_key_vars
 agg/scope/route_plan.c	allocate	sift_agg_scope_route_unpack
-agg/scope/route_plan.c	allocate*2 loop	route_memo_enter
+agg/scope/route_plan.c	allocate*2	route_memo_enter
 agg/scope/route_plan.c	allocate*2 loop*7	sift_agg_scope_route_attach
 agg/scope/route_plan.c	callback	route_memo_hash
 agg/scope/route_plan.c	loop	const_int_keys route_by sift_agg_scope_plan_route_share
@@ -1295,7 +1295,7 @@ agg/two/fold.c	allocate*6 loop*2	sift_two_fold_new
 agg/two/fold.c	loop	direct_keeps sift_two_fold_cell sift_two_fold_empty sift_two_fold_values sift_two_run_raw
 agg/two/fold.c	loop*2	flush sift_two_fold_arm
 agg/two/hash.c	allocate loop*2	build_buckets
-agg/two/hash.c	allocate*13 loop*6	sift_two_hash_unique_for_exprs
+agg/two/hash.c	allocate*12 loop*7	sift_two_hash_unique_for_exprs
 agg/two/hash.c	allocate*15 loop	init_keys
 agg/two/hash.c	allocate*2 loop	sift_two_hash_collect
 agg/two/hash.c	allocate*2 loop*2	spill_row

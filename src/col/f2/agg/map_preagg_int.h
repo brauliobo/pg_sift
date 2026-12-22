@@ -387,6 +387,10 @@ extern void sift_agg_map_apply_exact_spans(SiftPreaggReadSpec *spec, int d, cons
 extern bool sift_agg_map_dim_init(SiftAggMapPreagg *m);
 extern bool sift_agg_map_dim_bind_rcol_in(SiftAggMapPreagg *m, uint8 *src_kind, int *pay,
 										  const SiftAggCol *rc, int attr_slot, SiftAggPgIn *pin);
+extern SiftAggPgExpr *sift_agg_map_dim_open_rcol_expr(SiftAggMapPreagg *m, Expr *e, List *vars,
+													  uint8 *src_kind, int *pay, int *nin_out,
+													  bool *uses_elem0, SiftAggPgExpr ***cache_slot,
+													  int ncache, int idx, bool *owned_out);
 extern SiftAggPgExpr *sift_agg_map_dim_open_pgexpr(const SiftAggSpec *spec, Expr *e, List *vars,
 												   int nin, const SiftAggPgIn *pin,
 												   SiftAggPgExpr ***cache_slot, int ncache,

@@ -25,7 +25,7 @@ struct SiftScopeMembers;
 extern int	sift_f2_nscopes(Relation rel);
 /* The members of the pairs of scope ord of the index for the scope keys, as the snapshot sees them: values of the member column's type (member_type), with how many of the keys each has. keys
  * (ascending, distinct) are codes of km, the map the reader coded them with (NULL for an integer key): the codes of a key no store holds are the map's own */
-extern void sift_f2s_key_members(Relation heap, Relation index, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, struct SiftScopeMembers *out);
+extern void sift_f2s_key_members(Relation heap, Relation index, Relation summary, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, struct SiftScopeMembers *out);
 extern bool sift_f2_scoped(Relation rel);
 
 /*

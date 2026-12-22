@@ -701,23 +701,37 @@ sift_agg_preagg_range_rows_distinct_ok(const SiftStarDim *dim, const int *rpay, 
 	return true;
 }
 
-static bool
-span_cell_matches(const SiftStarDim *dim, int64 m_lo, int64 m_hi, bool distinct_pay,
-				  const int *rpay, int nkeys, uint32 *match_rows, uint32 *nmatch)
+static void
+match_range_span(const SiftStarDim *dim, int64 span_lo, int64 span_hi, bool no_nulls,
+				 uint32 *match_rows, uint32 *nmatch, bool *straddle_out)
 {
+	bool		straddle = false;
+
 	*nmatch = 0;
 	for (uint32 r = 0; r < dim->nrng; r++)
 	{
 		int64		lo,
 					hi;
 
-		if (!sift_star_dim_range(dim, r, &lo, &hi) || m_hi < lo || m_lo > hi)
+		if (!sift_star_dim_range(dim, r, &lo, &hi) || span_hi < lo || span_lo > hi)
 			continue;
-		if (lo <= m_lo && m_hi <= hi)
+		if (lo <= span_lo && span_hi <= hi && no_nulls)
 			match_rows[(*nmatch)++] = dim->rng_ord[r];
 		else
-			return false;
+			straddle = true;
 	}
+	*straddle_out = straddle;
+}
+
+static bool
+span_cell_matches(const SiftStarDim *dim, int64 m_lo, int64 m_hi, bool distinct_pay,
+				  const int *rpay, int nkeys, uint32 *match_rows, uint32 *nmatch)
+{
+	bool		straddle;
+
+	match_range_span(dim, m_lo, m_hi, true, match_rows, nmatch, &straddle);
+	if (straddle)
+		return false;
 	if (*nmatch > 1 && distinct_pay && !sift_agg_preagg_range_rows_distinct_ok(dim, rpay, nkeys, match_rows, *nmatch))
 		return false;
 	return true;
@@ -887,18 +901,7 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 		*match_cap = dim->nrng;
 		MemoryContextSwitchTo(old);
 	}
-	for (uint32 r = 0; r < dim->nrng; r++)
-	{
-		int64		lo,
-					hi;
-
-		if (!sift_star_dim_range(dim, r, &lo, &hi) || z->max < lo || z->min > hi)
-			continue;
-		if (lo <= z->min && z->max <= hi && z->nnull == 0)
-			(*match_rows)[(*nmatch)++] = dim->rng_ord[r];
-		else
-			straddle = true;
-	}
+	match_range_span(dim, z->min, z->max, z->nnull == 0, *match_rows, nmatch, &straddle);
 	if (!straddle)
 	{
 		if (*nmatch > 1 && distinct_pay && !sift_agg_preagg_range_rows_distinct_ok(dim, rpay, nkeys, *match_rows, *nmatch))

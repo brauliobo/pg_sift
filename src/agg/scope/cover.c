@@ -321,9 +321,7 @@ sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, 
 	{
 		const SubLink *sl;
 		const Query *sub;
-		const OpExpr *op;
-		const Node *l,
-				   *r;
+		const Node *lhs;
 		const Var  *cand_var;
 		AttrNumber	cand_att,
 					cand_d_att = InvalidAttrNumber;
@@ -332,20 +330,10 @@ sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, 
 		if (!IsA(q, SubLink))
 			continue;
 		sl = (const SubLink *) q;
-		if (sl->subLinkType != ANY_SUBLINK || sl->subselect == NULL || !IsA(sl->subselect, Query) ||
-			sl->testexpr == NULL || !IsA(sl->testexpr, OpExpr))
+		lhs = scope_any_sublink_lhs(sl);
+		if (lhs == NULL || !IsA(lhs, Var))
 			continue;
-		op = (const OpExpr *) sl->testexpr;
-		if (!scope_is_int_eq_op(op))
-			continue;
-		l = sift_strip_relabel(linitial(op->args));
-		r = sift_strip_relabel(lsecond(op->args));
-		if (l != NULL && IsA(l, Var) && r != NULL && IsA(r, Param) && ((const Param *) r)->paramkind == PARAM_SUBLINK)
-			cand_var = (const Var *) l;
-		else if (r != NULL && IsA(r, Var) && l != NULL && IsA(l, Param) && ((const Param *) l)->paramkind == PARAM_SUBLINK)
-			cand_var = (const Var *) r;
-		else
-			continue;
+		cand_var = (const Var *) lhs;
 		if (cand_var->varno != dim_rti || cand_var->varlevelsup != 0 || cand_var->varattno <= 0)
 			continue;
 		cand_att = cand_var->varattno;

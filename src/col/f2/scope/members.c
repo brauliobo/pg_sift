@@ -4,6 +4,7 @@
 #include "fmgr.h"
 #include "miscadmin.h"
 
+#include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/members.h"
 #include "core/cmp.h"
@@ -117,10 +118,12 @@ member_finish(SiftF2MemberRead *r, Oid type, uint32 groups)
 }
 
 void
-sift_f2s_key_members(Relation heap, Relation index, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, SiftScopeMembers *out)
+sift_f2s_key_members(Relation heap, Relation index, Relation summary, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, SiftScopeMembers *out)
 {
 	SiftF2ScopeCfg sc;
 	SiftF2Store *store = sift_f2_store_open(index);
+	const Relation owner = summary != NULL ? summary : index;
+	const SiftScopeStorage storage = {.base = index,.summaries = owner};
 	SiftF2MemberRead r = {.out = out,.keys = keys,.nkeys = nkeys,.by_key = by_key};
 	MemoryContext cx = sift_mem_allocset_exact_create(CurrentMemoryContext, "sift scope members");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -132,14 +135,14 @@ sift_f2s_key_members(Relation heap, Relation index, int ord, Snapshot snap, Sift
 	sift_mem_init_sub(&r.mem, "agg_scope_dedup", cx, false, share);
 	r.limit = Min(share / (sizeof(Datum) + sizeof(uint32)), UINT32_MAX - 1);
 	r.rows = sift_spool_budget(share / 16);
-	sift_f2s_cfg(index, store, ord, &sc);
-	r.map = sift_f2s_mem_map(sift_f2s_mem_open(heap, index, store, &sc, false));
+	sift_f2s_storage_cfg(&storage, store, ord, &sc);
+	r.map = sift_f2s_mem_map(sift_f2s_mem_open(heap, owner, store, &sc, false));
 	if (nkeys > 0)
 	{
 		MemoryContext scratch = sift_mem_allocset_exact_create(cx, "sift member cursor");
 
 		MemoryContextSwitchTo(scratch);
-		sift_f2s_read_members(&r, heap, index, sc.spec, snap, km);
+		sift_f2s_read_members(&r, heap, owner, sc.spec, snap, km);
 		MemoryContextSwitchTo(cx);
 		MemoryContextDelete(scratch);
 	}

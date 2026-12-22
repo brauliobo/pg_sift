@@ -400,7 +400,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 		sift_f2_marks_join(rel, src, n, secs, &nsec, &ext_flags);
 		for (int i = before; i < nsec; i++)
 			if (secs[i].tag == SEC_KEY_MARKS)
-				(void) sift_aux_marks(&aux, secs[i].len);
+				(void) sift_aux_marks(&aux, sift_key_marks_aux_bytes(secs[i].data, secs[i].len));
 			else if (secs[i].tag == SEC_COL_STATS)
 				(void) sift_aux_charge(&aux, secs[i].len);
 		if (sift_skip_join(rel, src, n, &aux, &skipsec))

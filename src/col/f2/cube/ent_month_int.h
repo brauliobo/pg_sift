@@ -307,4 +307,9 @@ sift_em_rec_get(EmFrameIn *in, EmKey *k, uint8 *dmlen_out)
 	return (uint32) (meta >> 3);
 }
 
+extern void sift_em_read_cube_presence(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr,
+									   const SiftScopeEntityMonthEntry *e, uint32 meas_mask,
+									   bool require_rows, bool *any_io, uint32 *present_io, uint32 *skip_io);
+extern bool sift_em_presence_done(uint32 present, uint32 meas_mask, const uint32 *grp_masks, int ngrps);
+
 #endif							/* SIFT_COL_SCOPE_ENT_MONTH_INT_H */

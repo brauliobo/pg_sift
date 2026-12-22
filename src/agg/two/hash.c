@@ -388,8 +388,6 @@ sift_two_hash_unique_for_exprs(TwoHash *h, List *exprs, const Oid *colls)
 	Oid		   *coll;
 	int16	   *len;
 	bool	   *byval;
-	int64	   *brows = NULL;
-	int64		bcap = 0;
 	bool		unique = true;
 
 	if (h->spill != NULL)
@@ -427,19 +425,13 @@ sift_two_hash_unique_for_exprs(TwoHash *h, List *exprs, const Oid *colls)
 	for (uint64 b = 0; unique && b <= h->mask; b++)
 	{
 		int64		m = 0;
+		int64	   *brows;
 
 		if (h->bucket[b] < 0 || h->row[h->bucket[b]].next < 0)
 			continue;
 		for (int64 i = h->bucket[b]; i >= 0; i = h->row[i].next)
-		{
-			if (m == bcap)
-			{
-				bcap = Max(bcap * 2, (int64) 16);
-				brows = brows != NULL ? repalloc_array(brows, int64, bcap) : palloc_array(int64, bcap);
-			}
-			brows[m++] = i;
-		}
-		if (m == 2 && !spine_rows_eq(h, &h->row[brows[0]], &h->row[brows[1]]))
+			m++;
+		if (m == 2 && !spine_rows_eq(h, &h->row[h->bucket[b]], &h->row[h->row[h->bucket[b]].next]))
 			continue;
 		MemoryContextSwitchTo(tmp_cx);
 		{
@@ -450,6 +442,11 @@ sift_two_hash_unique_for_exprs(TwoHash *h, List *exprs, const Oid *colls)
 			uint64	   *chash = palloc_array(uint64, m);
 			Datum	   *vals = palloc_array(Datum, (Size) m * nv);
 			bool	   *nulls = palloc_array(bool, (Size) m * nv);
+			int64		bi = 0;
+
+			brows = palloc_array(int64, m);
+			for (int64 i = h->bucket[b]; i >= 0; i = h->row[i].next)
+				brows[bi++] = i;
 
 			memset(ht, -1, (Size) hnb * sizeof(*ht));
 			for (int64 p = 0; unique && p < m; p++)

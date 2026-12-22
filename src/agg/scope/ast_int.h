@@ -49,6 +49,7 @@ scope_is_int_eq_op(const OpExpr *op)
 		get_op_opfamily_strategy(op->opno, INTEGER_BTREE_FAM_OID) == BTEqualStrategyNumber;
 }
 
+extern const Node *scope_any_sublink_lhs(const SubLink *sl);
 extern bool scope_plain_rel_rte(const Query *q, int rtindex, Oid expected_rel);
 extern bool scope_plain_select(const Query *q, bool allow_sublinks, bool allow_distinct);
 extern bool scope_only_varno(const Node *c, int varno);

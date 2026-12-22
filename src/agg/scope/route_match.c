@@ -131,6 +131,28 @@ static bool route_query_key_vars(const Query *d, List *rtis, List *quals,
 								 const RouteVarRef *seeds, int nseeds,
 								 const SiftScopeLeg *legs, int nlegs, int depth, Expr **keys_out);
 
+const Node *
+scope_any_sublink_lhs(const SubLink *sl)
+{
+	const OpExpr *op;
+	const Node *l,
+			   *r;
+
+	if (sl->subLinkType != ANY_SUBLINK || sl->subselect == NULL || !IsA(sl->subselect, Query) ||
+		sl->testexpr == NULL || !IsA(sl->testexpr, OpExpr))
+		return NULL;
+	op = (const OpExpr *) sl->testexpr;
+	if (!scope_is_int_eq_op(op))
+		return NULL;
+	l = sift_strip_relabel(linitial(op->args));
+	r = sift_strip_relabel(lsecond(op->args));
+	if (r != NULL && IsA(r, Param) && ((const Param *) r)->paramkind == PARAM_SUBLINK)
+		return l;
+	if (l != NULL && IsA(l, Param) && ((const Param *) l)->paramkind == PARAM_SUBLINK)
+		return r;
+	return NULL;
+}
+
 static bool
 route_exists_key(const Query *outer, const RouteVarRef *outer_eq, int outer_neq,
 				 const Query *sub, const SiftScopeLeg *legs, int nlegs, int depth, Expr **keys_out)
@@ -251,9 +273,7 @@ route_query_key_vars(const Query *d, List *rtis, List *quals,
 	foreach_ptr(Node, q, quals)
 	{
 		const SubLink *sl;
-		const OpExpr *op;
-		const Node *l,
-				   *r;
+		const Node *lhs;
 		const Var  *v = NULL;
 		const Query *sub;
 
@@ -273,18 +293,10 @@ route_query_key_vars(const Query *d, List *rtis, List *quals,
 				return true;
 			continue;
 		}
-		if (sl->subLinkType != ANY_SUBLINK || sl->subselect == NULL || !IsA(sl->subselect, Query) ||
-			sl->testexpr == NULL || !IsA(sl->testexpr, OpExpr))
+		lhs = scope_any_sublink_lhs(sl);
+		if (lhs == NULL)
 			continue;
-		op = (const OpExpr *) sl->testexpr;
-		if (!scope_is_int_eq_op(op))
-			continue;
-		l = sift_strip_relabel(linitial(op->args));
-		r = sift_strip_relabel(lsecond(op->args));
-		if (r != NULL && IsA(r, Param) && ((const Param *) r)->paramkind == PARAM_SUBLINK)
-			v = resolve_join_var(d, l);
-		else if (l != NULL && IsA(l, Param) && ((const Param *) l)->paramkind == PARAM_SUBLINK)
-			v = resolve_join_var(d, r);
+		v = resolve_join_var(d, lhs);
 		if (v == NULL || !route_var_in(eq, neq, v->varno, v->varattno))
 			continue;
 		sub = (const Query *) sl->subselect;

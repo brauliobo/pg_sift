@@ -677,6 +677,7 @@ typedef struct TwoSlabArmMap
 	SiftVexprMaskIn *masks;
 } TwoSlabArmMap;
 
+extern int	two_preagg_find_unused_dim(const SiftPreaggCubeDesc *cand, uint32 used, int leaf, uint8 kind);
 extern void two_preagg_prepare_slab_fanout(const TwoPreaggCtx *ctxs, const bool *active, int narms, int lead_idx,
 										   MemoryContext cx, SiftF2PullSpec *lead_ps, TwoSlabArmMap *smap, bool *slab_shared);
 extern void two_preagg_fanout_slab_batch(TwoPreaggCtx *ctxs, int narms, int lead_idx, SiftTwoSharedArm *arms,

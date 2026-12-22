@@ -141,6 +141,22 @@ shared_bail_paired(TwoSharedScan *sh, SiftTwoSharedArm *arms)
 	}
 }
 
+static void
+shared_record_cov(TwoSharedScan *sh, uint64 part_gen, uint32 granule, uint32 ok_mask, int first_ok)
+{
+	const bool	whole = !sh->ctxs[first_ok].gran_partial;
+
+	cov_add(sh->cov, part_gen, granule, ok_mask, whole, whole ? NULL : &sh->ctxs[first_ok].mplan);
+	sh->cov->any_covered = true;
+	if (!whole)
+	{
+		sh->cov->any_uncovered = true;
+		for (int i = 0; i < sh->narms; i++)
+			if (sh->active[i])
+				sh->arm_uncovered[i] = true;
+	}
+}
+
 static bool
 shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 {
@@ -205,20 +221,7 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 	if (sh->deferred_stream && first_ok >= 0)
 	{
 		if (all_ok && same_cov)
-		{
-			const bool	whole = !sh->ctxs[first_ok].gran_partial;
-
-			cov_add(sh->cov, o->desc->part_gen, UINT32_MAX, (uint32) ok_mask, whole,
-					whole ? NULL : &sh->ctxs[first_ok].mplan);
-			sh->cov->any_covered = true;
-			if (!whole)
-			{
-				sh->cov->any_uncovered = true;
-				for (int i = 0; i < sh->narms; i++)
-					if (sh->active[i])
-						sh->arm_uncovered[i] = true;
-			}
-		}
+			shared_record_cov(sh, o->desc->part_gen, UINT32_MAX, (uint32) ok_mask, first_ok);
 		else if (!shared_disable_deferred(sh, any_partial))
 			return false;
 	}
@@ -320,18 +323,7 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 		}
 		if (n_ok == n_active && same_cov)
 		{
-			const bool	whole = !sh->ctxs[first_ok].gran_partial;
-
-			cov_add(sh->cov, o->desc->part_gen, o->g, (uint32) ok_mask, whole,
-					whole ? NULL : &sh->ctxs[first_ok].mplan);
-			sh->cov->any_covered = true;
-			if (!whole)
-			{
-				sh->cov->any_uncovered = true;
-				for (int i = 0; i < sh->narms; i++)
-					if (sh->active[i])
-						sh->arm_uncovered[i] = true;
-			}
+			shared_record_cov(sh, o->desc->part_gen, o->g, (uint32) ok_mask, first_ok);
 			return true;
 		}
 		if (!any_partial && sh->narms <= 32)

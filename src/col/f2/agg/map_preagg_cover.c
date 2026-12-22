@@ -166,15 +166,40 @@ skip_other_granule(void *arg, const SiftF2GranOffer *offer)
 }
 
 static void
+map_pull_only_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftColPred *sub_preds)
+{
+	SiftF2PullSpec sub_ps = m->u->ps;
+	MapOnlyGranule only = {.part_gen = o->desc->part_gen,.g = o->g};
+	SiftF2Pull *sub_pull;
+	const SiftF2ExtBatch *b;
+
+	if (sub_preds != NULL)
+		sub_ps.pred = sub_preds;
+	sub_ps.zones = NULL;
+	sub_ps.nzones = 0;
+	sub_ps.gran_sink = skip_other_granule;
+	sub_ps.gran_arg = &only;
+	sub_ps.gran_flush = NULL;
+	sub_ps.gran_bail = NULL;
+	sub_ps.skip_gens = NULL;
+	sub_ps.nskip_gens = 0;
+	sub_ps.skip_slabs = true;
+
+	sub_pull = sift_f2_pull_begin(m->u->host, o->snap, &sub_ps);
+	while ((b = sift_f2_pull_next(sub_pull)) != NULL)
+	{
+		CHECK_FOR_INTERRUPTS();
+		sift_f2_unnest_batch(m->u, b);
+	}
+	sift_f2_pull_end(sub_pull);
+}
+
+static void
 map_fold_raw_span(SiftAggMapPreagg *m, const SiftF2GranOffer *o, int lo_idx, int hi_idx, int32 lo, int32 hi)
 {
 	SiftColValue tmp_lo = {0};
 	SiftColValue tmp_hi = {0};
 	SiftColPred *sub_preds = palloc(sizeof(SiftColPred) * m->u->ps.npred);
-	SiftF2PullSpec sub_ps = m->u->ps;
-	MapOnlyGranule only = {.part_gen = o->desc->part_gen,.g = o->g};
-	SiftF2Pull *sub_pull;
-	const SiftF2ExtBatch *b;
 
 	memcpy(sub_preds, m->u->ps.pred, sizeof(SiftColPred) * m->u->ps.npred);
 	tmp_lo.v.i = lo;
@@ -183,52 +208,14 @@ map_fold_raw_span(SiftAggMapPreagg *m, const SiftF2GranOffer *o, int lo_idx, int
 	sub_preds[lo_idx].vals = &tmp_lo;
 	sub_preds[hi_idx].op = SIFT_COLOP_LE;
 	sub_preds[hi_idx].vals = &tmp_hi;
-	sub_ps.pred = sub_preds;
-	sub_ps.zones = NULL;
-	sub_ps.nzones = 0;
-	sub_ps.gran_sink = skip_other_granule;
-	sub_ps.gran_arg = &only;
-	sub_ps.gran_flush = NULL;
-	sub_ps.gran_bail = NULL;
-	sub_ps.skip_gens = NULL;
-	sub_ps.nskip_gens = 0;
-	sub_ps.skip_slabs = true;
-
-	sub_pull = sift_f2_pull_begin(m->u->host, o->snap, &sub_ps);
-	while ((b = sift_f2_pull_next(sub_pull)) != NULL)
-	{
-		CHECK_FOR_INTERRUPTS();
-		sift_f2_unnest_batch(m->u, b);
-	}
-	sift_f2_pull_end(sub_pull);
+	map_pull_only_granule(m, o, sub_preds);
 	pfree(sub_preds);
 }
 
 static void
 map_fold_raw_range(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 {
-	SiftF2PullSpec sub_ps = m->u->ps;
-	MapOnlyGranule only = {.part_gen = o->desc->part_gen, .g = o->g};
-	SiftF2Pull *sub_pull;
-	const SiftF2ExtBatch *b;
-
-	sub_ps.zones = NULL;
-	sub_ps.nzones = 0;
-	sub_ps.gran_sink = skip_other_granule;
-	sub_ps.gran_arg = &only;
-	sub_ps.gran_flush = NULL;
-	sub_ps.gran_bail = NULL;
-	sub_ps.skip_gens = NULL;
-	sub_ps.nskip_gens = 0;
-	sub_ps.skip_slabs = true;
-
-	sub_pull = sift_f2_pull_begin(m->u->host, o->snap, &sub_ps);
-	while ((b = sift_f2_pull_next(sub_pull)) != NULL)
-	{
-		CHECK_FOR_INTERRUPTS();
-		sift_f2_unnest_batch(m->u, b);
-	}
-	sift_f2_pull_end(sub_pull);
+	map_pull_only_granule(m, o, NULL);
 }
 
 static bool
@@ -324,6 +311,31 @@ map_find_month_day_stored(SiftAggMapPreagg *m, int date_leaf,
 }
 
 static bool
+map_open_month_day_recs(SiftAggMapPreagg *m, const SiftF2GranOffer *o, int date_leaf,
+						SiftPreaggStored **month_stored, int *month_idx, const SiftDerivedRecord **month_rec,
+						SiftPreaggStored **day_stored, int *day_idx, const SiftDerivedRecord **day_rec,
+						const char **miss_reason, bool *miss_fixable)
+{
+	MapStoredPartCache *month_ce;
+
+	if (!map_find_month_day_stored(m, date_leaf, month_stored, month_idx, day_stored, day_idx))
+		return false;
+	*month_rec = sift_preagg_stored_elem_record(*month_stored, o);
+	*day_rec = sift_preagg_stored_elem_record(*day_stored, o);
+	if (*month_rec == NULL || *day_rec == NULL)
+		return false;
+	month_ce = sift_agg_map_part_cache_at(m, *month_stored, *month_idx);
+	if (sift_agg_map_budget_rec_rejects(m, month_ce, o, *month_rec) ||
+		sift_agg_map_preopen_budget_rejects(m, o, *month_stored, month_ce, *month_rec))
+	{
+		*miss_reason = "cube_cost_exceeds_raw";
+		*miss_fixable = false;
+		return false;
+	}
+	return true;
+}
+
+static bool
 map_try_combine_range_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 								const MapRangeMonthDaySplit *rsplit, const SiftZone *rz,
 								const char **miss_reason, bool *miss_fixable)
@@ -357,27 +369,13 @@ map_try_combine_range_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	bool		raw_day = false;
 	bool		ok;
 
-	if (!map_find_month_day_stored(m, m->range_leaf, &month_stored, &month_idx, &day_stored, &day_idx))
+	if (!map_open_month_day_recs(m, o, m->range_leaf, &month_stored, &month_idx, &month_rec,
+								 &day_stored, &day_idx, &day_rec, miss_reason, miss_fixable))
 		return false;
-	month_rec = sift_preagg_stored_elem_record(month_stored, o);
-	day_rec = sift_preagg_stored_elem_record(day_stored, o);
-	if (month_rec == NULL || day_rec == NULL)
-		return false;
-	{
-		MapStoredPartCache *month_ce = sift_agg_map_part_cache_at(m, month_stored, month_idx);
-
-		if (sift_agg_map_budget_rec_rejects(m, month_ce, o, month_rec) ||
-			sift_agg_map_preopen_budget_rejects(m, o, month_stored, month_ce, month_rec))
-		{
-			*miss_reason = "cube_cost_exceeds_raw";
-			*miss_fixable = false;
-			return false;
-		}
-	}
-	for (int i = 0; i < rsplit->ninterior; i++)
+	for (int i = 0; i < rsplit->ninterior && nint < (int) lengthof(int_spans); i++)
 		if (rz == NULL || (rz->max >= rsplit->interior[i].lo && rz->min <= rsplit->interior[i].hi))
 			int_spans[nint++] = rsplit->interior[i];
-	for (int i = 0; i < rsplit->nboundary; i++)
+	for (int i = 0; i < rsplit->nboundary && nbnd < (int) lengthof(bnd_spans); i++)
 		if (rz == NULL || (rz->max >= rsplit->boundary[i].lo && rz->min <= rsplit->boundary[i].hi))
 			bnd_spans[nbnd++] = rsplit->boundary[i];
 	if (nint == 0 || nbnd == 0)
@@ -465,23 +463,9 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 		return false;
 	if (!sift_agg_map_month_day_split_ok(&split))
 		return false;
-	if (!map_find_month_day_stored(m, date_leaf, &month_stored, &month_idx, &day_stored, &day_idx))
+	if (!map_open_month_day_recs(m, o, date_leaf, &month_stored, &month_idx, &month_rec,
+								 &day_stored, &day_idx, &day_rec, miss_reason, miss_fixable))
 		return false;
-	month_rec = sift_preagg_stored_elem_record(month_stored, o);
-	day_rec = sift_preagg_stored_elem_record(day_stored, o);
-	if (month_rec == NULL || day_rec == NULL)
-		return false;
-	{
-		MapStoredPartCache *month_ce = sift_agg_map_part_cache_at(m, month_stored, month_idx);
-
-		if (sift_agg_map_budget_rec_rejects(m, month_ce, o, month_rec) ||
-			sift_agg_map_preopen_budget_rejects(m, o, month_stored, month_ce, month_rec))
-		{
-			*miss_reason = "cube_cost_exceeds_raw";
-			*miss_fixable = false;
-			return false;
-		}
-	}
 	const bool	same_preds = o->npreds == m->u->ps.npred && lo_idx >= 0 && lo_idx < o->npreds &&
 		hi_idx >= 0 && hi_idx < o->npreds;
 	const bool	has_date_zone = same_preds && o->zones != NULL &&
@@ -490,7 +474,7 @@ map_try_combine_month_day(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 	const int64 gmin = has_date_zone ? o->zones[lo_idx]->min : 0;
 	const int64 gmax = has_date_zone ? o->zones[lo_idx]->max : 0;
 
-	if (!has_date_zone || (gmax >= split.interior_lo && gmin <= split.interior_hi))
+	if ((!has_date_zone || (gmax >= split.interior_lo && gmin <= split.interior_hi)) && nspans < (int) lengthof(spans))
 		spans[nspans++] = (MapDateSpan) {split.interior_lo, split.interior_hi, true};
 	for (int i = 0; i < split.nboundary && nspans < (int) lengthof(spans); i++)
 		if (!has_date_zone || (gmax >= split.boundary[i].lo && gmin <= split.boundary[i].hi))

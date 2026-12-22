@@ -69,7 +69,7 @@ SELECT
             'm4', (3 + ((g * 7) % 8))::float8
         )
     )
-FROM generate_series(1, 80000) g;
+FROM generate_series(1, 80000) g; -- fills multiple granules to exercise preopen filtered-share budget
 CREATE INDEX col_idx ON facts USING sift_col (id, ent_id, src_id, fact_date, a1, deleted_at, doc)
     WITH (key_order = 'ent_id, fact_date', paths = 'doc.m.* float8', preagg = basic);
 CREATE INDEX preagg_day_attrs ON facts USING sift_preagg (ent_id, fact_date, src_id, a1)
@@ -177,7 +177,7 @@ SELECT
             'k4', (((g + 11) % 10) + 1)
         )
     )
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 60000) g; -- fills multiple granules to exercise IN-filter preopen budget
 CREATE INDEX col_in ON facts_in USING sift_col (id, ent_id, dt, c1, doc)
     WITH (key_order = 'dt, ent_id', paths = 'doc.m.* float8', preagg = 'off');
 CREATE INDEX by_month ON facts_in USING sift_preagg (ent_id, date_trunc('month', dt::timestamp), c1)

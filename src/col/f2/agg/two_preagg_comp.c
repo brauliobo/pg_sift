@@ -64,6 +64,15 @@ find_dict_code(const SiftPartDict *pd, const char *s, uint32 len)
 	return -2;
 }
 
+int
+two_preagg_find_unused_dim(const SiftPreaggCubeDesc *cand, uint32 used, int leaf, uint8 kind)
+{
+	for (int m = 0; m < cand->ndims; m++)
+		if (!((used >> m) & 1) && cand->dim_leaf[m] == leaf && cand->dim_kind[m] == kind)
+			return m;
+	return -1;
+}
+
 static bool
 match_companion_cube(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 					 const SiftPreaggCubeDesc *cand, int filter_phys, uint8 filter_kind, TwoPartBind *pb)
@@ -74,14 +83,8 @@ match_companion_cube(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 		return false;
 	for (int d = 0; d < cd->ndims; d++)
 	{
-		int			hit = -1;
+		const int	hit = two_preagg_find_unused_dim(cand, used, cd->dim_leaf[d], cd->dim_kind[d]);
 
-		for (int m = 0; m < cand->ndims; m++)
-			if (!((used >> m) & 1) && cand->dim_leaf[m] == cd->dim_leaf[d] && cand->dim_kind[m] == cd->dim_kind[d])
-			{
-				hit = m;
-				break;
-			}
 		if (hit < 0)
 			return false;
 		pb->comp_dim_map[d] = hit;

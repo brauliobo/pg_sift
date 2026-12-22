@@ -171,33 +171,26 @@ route_memo_cmp(const void *a, const void *b, Size size)
 }
 
 static void *
-route_memo_enter(HTAB **entries, uint64 *epoch, MemoryContext cx, uint64 cache_epoch,
+route_memo_enter(HTAB **entries, MemoryContext *memo_cx, uint64 *epoch, MemoryContext cx, uint64 cache_epoch,
 				 const char *name, Size entrysize, const RouteMemoKey *key, bool *found)
 {
 	const long	max_entries = sift_limit(route_memo_entries, SIFT_ROUTE_MEMO_MAX);
 	RouteMemoKey *hdr;
 
-	if (*epoch != cache_epoch || *entries == NULL || hash_get_num_entries(*entries) >= max_entries)
+	if (*epoch != cache_epoch || *entries == NULL || *memo_cx == NULL || hash_get_num_entries(*entries) >= max_entries)
 	{
 		HASHCTL		ctl = {
 			.keysize = sizeof(RouteMemoKey),
 			.entrysize = entrysize,
-			.hcxt = cx,
 			.hash = route_memo_hash,
 			.match = route_memo_cmp
 		};
 
-		if (*epoch == cache_epoch && *entries != NULL)
-		{
-			HASH_SEQ_STATUS status;
-			RouteMemoKey *item;
-
-			hash_seq_init(&status, *entries);
-			while ((item = hash_seq_search(&status)) != NULL)
-				if (item->keys != NULL)
-					pfree(unconstify(int64 *, item->keys));
-			hash_destroy(*entries);
-		}
+		if (*epoch == cache_epoch && *memo_cx != NULL)
+			MemoryContextReset(*memo_cx);
+		else
+			*memo_cx = AllocSetContextCreate(cx, "sift route memo", ALLOCSET_SMALL_SIZES);
+		ctl.hcxt = *memo_cx;
 		*entries = hash_create(name, 16, &ctl, HASH_ELEM | HASH_FUNCTION | HASH_COMPARE | HASH_CONTEXT);
 		*epoch = cache_epoch;
 	}
@@ -206,7 +199,7 @@ route_memo_enter(HTAB **entries, uint64 *epoch, MemoryContext cx, uint64 cache_e
 	{
 		if (key->nkeys > 0)
 		{
-			int64	   *copy = MemoryContextAlloc(cx, (size_t) key->nkeys * sizeof(int64));
+			int64	   *copy = MemoryContextAlloc(*memo_cx, (size_t) key->nkeys * sizeof(int64));
 
 			memcpy(copy, key->keys, (size_t) key->nkeys * sizeof(int64));
 			hdr->keys = copy;
@@ -221,6 +214,7 @@ static RouteShareMemo *
 route_share_memo_entry(const RouteMemoKey *key, int jsbp, bool *hit)
 {
 	static HTAB *entries;
+	static MemoryContext memo_cx;
 	static uint64 epoch;
 	uint64		plan;
 	uint64		cache_epoch;
@@ -234,7 +228,7 @@ route_share_memo_entry(const RouteMemoKey *key, int jsbp, bool *hit)
 	if (sift_col_plan_memo(&plan) == NULL)
 		return NULL;
 	cx = sift_col_plan_cache_memo(&cache_epoch);
-	e = route_memo_enter(&entries, &epoch, cx, cache_epoch,
+	e = route_memo_enter(&entries, &memo_cx, &epoch, cx, cache_epoch,
 						 "sift route share", sizeof(RouteShareMemo), key, &found);
 	if (found && e->inval == inval && e->cid == cid &&
 		(!e->used_join_share || e->join_share_bp == jsbp))
@@ -261,6 +255,7 @@ static double
 route_exact_share_memo(const SiftStoreOps *ops, Oid relid, bool is_table, Oid summary_oid, int ord, const int64 *k, int n)
 {
 	static HTAB *entries;
+	static MemoryContext memo_cx;
 	static uint64 epoch;
 	uint64		plan;
 	const uint64 inval = SharedInvalidMessageCounter;
@@ -284,7 +279,7 @@ route_exact_share_memo(const SiftStoreOps *ops, Oid relid, bool is_table, Oid su
 		};
 		bool		found = false;
 
-		e = route_memo_enter(&entries, &epoch, cx, cache_epoch,
+		e = route_memo_enter(&entries, &memo_cx, &epoch, cx, cache_epoch,
 							 "sift route exact share", sizeof(RouteExactMemo), &key, &found);
 		if (found && e->inval == inval && e->cid == cid)
 			return e->exact;

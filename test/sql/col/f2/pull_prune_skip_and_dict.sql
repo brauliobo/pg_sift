@@ -36,7 +36,7 @@ SELECT g,
        CASE WHEN g = 50 THEN 'rare_hit' ELSE 't_' || (g % 20)::text END,
        md5(g::text) || md5((g * 3)::text),
        jsonb_build_object('m', jsonb_build_object('k1', (g % 5) + 1, 'k2', (g % 7) + 1))
-FROM generate_series(1, 100000) g;
+FROM generate_series(1, 100000) g; -- spans multiple granules so pull-prune skip ratios are measurable
 
 CREATE INDEX pp_skip_idx ON pp_skip_f USING sift_col (dt, code, c1, tag, pad, doc)
   WITH (key_order = 'dt', paths = 'doc.m.* float8', skip_index = 'c1:bloom, tag:bloom');
