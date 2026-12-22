@@ -47,4 +47,8 @@ extern const struct SiftPointDir *sift_f2_pin_point(Relation rel, SiftF2PartPin 
 struct SiftDynPart;
 extern const struct SiftDynPart *sift_f2_pin_dyn(Relation rel, SiftF2PartPin *pin);
 
+/* Format 2.5 per-granule primary time day-presence bitset (SEC_TIME_DAYMASK), NULL when absent */
+struct SiftDaymask;
+extern const struct SiftDaymask *sift_f2_pin_daymask(Relation rel, SiftF2PartPin *pin);
+
 #endif							/* SIFT_F2_PART_PIN_SCAN_H */

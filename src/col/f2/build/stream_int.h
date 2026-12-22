@@ -8,6 +8,7 @@
 #include "col/f2/agg/colstat.h"
 #include "col/f2/aux_budget.h"
 #include "col/f2/build/stream_write.h"
+#include "col/f2/daymask.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/uniq/bloom.h"
 #include "col/f2/marks.h"
@@ -119,6 +120,7 @@ struct SiftPartStreamWriter
 	uint32		pa_cap;
 	SiftColStatsBuilder *col_stats;
 	SiftMStatsBuilder *mstats;
+	SiftDaymaskBuilder *daymask;
 	struct SiftAggTotalsBuilder *agg_totals;
 	SiftKeySpec km_spec;
 	bool		has_km_spec;

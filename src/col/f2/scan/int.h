@@ -181,6 +181,15 @@ typedef struct PartPreds
 	int64		stride_lo;
 	int64		stride_hi;
 	const SiftZone *stride_zones;
+	const struct SiftDaymask *daymask;
+	bool		dm_use;
+	int64		dm_lo;
+	int64		dm_hi;
+	const SiftKeyMarks *sub_km;
+	const SiftKeyPlan *sub_plan;
+	bool		sub_time_use;
+	int64		sub_time_lo;
+	int64		sub_time_hi;
 } PartPreds;
 
 extern void sift_f2_scan_stride_begin(Relation rel, const F2Scan *s, SiftF2PartPin *pin, PartPreds *pp);

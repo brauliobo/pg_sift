@@ -174,17 +174,6 @@ f2_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 
 			pfree(extra);
 		}
 	}
-	chunks = palloc(nleaves * sizeof(int));
-	for (int i = 0; i < nleaves; i++)
-	{
-		const int	leaf = leaves[i];
-
-		if (leaf >= 0 && d->views[leaf].isnull == NULL && !d->lg->loaded[leaf + 1])
-			chunks[nc++] = leaf + 1;
-	}
-	if (nc > 0)
-		sift_lazy_granule_load(d->rel, d->lg, chunks, nc);
-	pfree(chunks);
 	if (!full_decode)
 	{
 		uint64		keep[SIFT_GRANULE_ROWS / 64];
@@ -199,6 +188,17 @@ f2_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 
 			rows = nrows > 0 ? arows : NULL;
 		}
 	}
+	chunks = palloc(nleaves * sizeof(int));
+	for (int i = 0; i < nleaves; i++)
+	{
+		const int	leaf = leaves[i];
+
+		if (leaf >= 0 && d->views[leaf].isnull == NULL && !d->lg->loaded[leaf + 1])
+			chunks[nc++] = leaf + 1;
+	}
+	if (nc > 0)
+		sift_lazy_granule_load_framed(d->rel, d->lg, chunks, nc, rows, nrows, d->s->grans ? &d->s->grans->sparse_decodes : NULL);
+	pfree(chunks);
 	for (int i = 0; i < nleaves; i++)
 	{
 		const int	leaf = leaves[i];

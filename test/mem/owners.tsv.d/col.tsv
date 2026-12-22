@@ -1824,8 +1824,9 @@ col/f2/build/stream_aux.c	allocate*2 loop*3	sift_stream_skip_finish
 col/f2/build/stream_aux.c	allocate*4	skip_stream_ensure_gcap
 col/f2/build/stream_aux.c	allocate*4 loop*3	sift_stream_point_add
 col/f2/build/stream_aux.c	loop	point_stream_init sift_stream_point_free skip_put_unsaturated
-col/f2/build/stream_aux.c	loop*2	sift_stream_km_add skip_distinct_hashes
+col/f2/build/stream_aux.c	loop*2	skip_distinct_hashes
 col/f2/build/stream_aux.c	loop*3	km_save_prev sift_stream_point_finish
+col/f2/build/stream_aux.c	loop*5	sift_stream_km_add
 col/f2/build/stream_finish.c	allocate loop	sift_part_stream_abort
 col/f2/build/stream_finish.c	allocate loop*2	zones_by_column
 col/f2/build/stream_finish.c	allocate*2	grow_huge sift_stream_emit_page
@@ -2397,6 +2398,11 @@ col/f2/cube/tstride.c	allocate loop*6	tstride_block
 col/f2/cube/tstride.c	loop	bits_get bits_put gcd64
 col/f2/cube/tstride.c	loop*2	sift_tstride_build tstride_unblock
 col/f2/cube/wire.h	loop	wire_get_var wire_get_var128 wire_put_var128
+col/f2/daymask.c	allocate	sift_daymask_begin sift_daymask_finish
+col/f2/daymask.c	allocate loop*3	sift_daymask_concat
+col/f2/daymask.c	allocate*2 loop	dm_reserve_payload
+col/f2/daymask.c	allocate*2 loop*6	sift_daymask_add_granule
+col/f2/daymask.c	loop*2	sift_daymask_overlaps sift_daymask_verify
 col/f2/defaults.c	allocate	sift_defaults_new
 col/f2/defaults.c	allocate loop*2	sift_defaults_encode
 col/f2/defaults.c	allocate*2	sift_defaults_add_dropped
@@ -2611,9 +2617,11 @@ col/f2/key/enc.c	loop	enc_text put_be sift_key_enc_tuple sift_key_enc_val sift_k
 col/f2/key/enc.c	loop*2	numeric_spans
 col/f2/key/enc.c	loop*6	enc_numeric
 col/f2/key/marks.c	allocate	sift_key_marks_begin sift_key_marks_finish
-col/f2/key/marks.c	allocate loop*2	sift_key_marks_concat
-col/f2/key/marks.c	allocate*2	sift_key_marks_add
-col/f2/key/marks.c	loop	sift_key_marks_check
+col/f2/key/marks.c	allocate loop*4	sift_key_marks_concat
+col/f2/key/marks.c	allocate*2	sift_key_marks_add_sub
+col/f2/key/marks.c	allocate*4	sift_key_marks_add
+col/f2/key/marks.c	loop	sift_key_marks_open
+col/f2/key/marks.c	loop*2	sift_key_marks_check
 col/f2/key/plan.c	allocate	sift_key_plan_build_in
 col/f2/key/plan.c	allocate loop	emit_range
 col/f2/key/plan.c	allocate loop*4	add_set
@@ -2788,8 +2796,8 @@ col/f2/marks.c	allocate*2 loop*4	sift_f2_key_plan
 col/f2/marks.c	allocate*4 loop*5	sift_f2_marks_join
 col/f2/marks.c	loop	has_unorderable sift_f2_col_stats_codes sift_f2_col_stats_granule sift_f2_key_spec sift_f2_part_key_spec
 col/f2/marks.c	loop*2	sift_f2_col_stats_finish
-col/f2/marks.c	loop*3	granule_sorted sift_f2_key_marks_add_granule
-col/f2/marks.c	loop*6	sift_f2_mstats_granule
+col/f2/marks.c	loop*3	granule_sorted
+col/f2/marks.c	loop*6	sift_f2_key_marks_add_granule sift_f2_mstats_granule
 col/f2/meta.c	allocate	sift_col_meta_copy_inline sift_f2_track_defer_seal
 col/f2/meta.c	loop*2	sift_col_meta_init_smgr
 col/f2/meta.c	read	lock_meta sift_col_meta_copies_trigger sift_col_meta_read_now sift_col_meta_try_heard
@@ -2852,7 +2860,7 @@ col/f2/part/packed.c	allocate	sift_pack_item
 col/f2/part/packed.c	allocate*2	sift_pack_read
 col/f2/part/packed.c	loop	sift_pack_fit
 col/f2/part/packed.c	loop write	sift_pack_write
-col/f2/part/pin_scan.c	allocate	pin_keep sift_f2_exc_blocks_pred sift_f2_pin_zones
+col/f2/part/pin_scan.c	allocate	pin_keep sift_f2_exc_blocks_pred sift_f2_pin_daymask sift_f2_pin_zones
 col/f2/part/pin_scan.c	allocate*2 loop	classify_granule_exc
 col/f2/part/pin_scan.c	loop	exc_find_idx pred_short_noncontainer_str sift_f2_exc_blocks_part_pred sift_f2_exc_has_wide_blob
 col/f2/part/preferred.c	allocate	sift_part_prefer_extents
@@ -3276,7 +3284,7 @@ col/f2/scan/sparse_part.c	loop*2	emit_rows_mask
 col/f2/scan/sparse_part.c	loop*2 read	slab_batch_chain_wanted
 col/f2/scan/stream.c	allocate*3	sift_f2_stream_put
 col/f2/scan/stream.c	loop	sift_f2_stream_drain
-col/f2/scan/stride.c	loop	sift_f2_scan_stride_mask
+col/f2/scan/stride.c	loop*3	sift_f2_scan_stride_mask
 col/f2/scan/verdict.c	loop	sift_f2_heap_verdict sift_f2_row_verdict sift_f2_scan_few_rows sift_f2_scan_rows_to
 col/f2/scan/verdict.c	loop*2	nth_row sift_f2_scan_window
 col/f2/scan/zones.c	allocate*3 loop	sift_f2_prune_preload_zones
@@ -4024,14 +4032,14 @@ col/granule/dec_fsst.c	loop*4	sift_fsst_chunk_offsets_for
 col/granule/dec_fsst.c	loop*5	selected_offsets
 col/granule/enc.c	loop	f8_take_sample has_tags put_alp put_bits put_f8 put_packed_kinds put_rd_bits put_row_list rd_top_add
 col/granule/enc.c	loop*2	f8_est_bss f8_select_plan put_f8_bss put_validity rd_top_of
-col/granule/enc.c	loop*3	put_key_present sift_chunk_put_int
-col/granule/enc.c	loop*4	put_exceptions
+col/granule/enc.c	loop*3	put_key_present
+col/granule/enc.c	loop*4	put_exceptions sift_chunk_put_int
 col/granule/enc.c	loop*6	f8_est_alprd put_alp_rd
 col/granule/enc_alp.c	loop	sift_alp_npatch
 col/granule/enc_alp.c	loop*2	sift_alp_put
 col/granule/enc_alp.c	loop*5	sift_f8_est_alp
-col/granule/enc_frame.c	loop	sift_frames_block_strs sift_frames_put
-col/granule/enc_frame.c	loop*2	sift_frame_f8_put sift_frames_strs_sel
+col/granule/enc_frame.c	loop	sift_frames_block_strs sift_frames_ints sift_frames_put
+col/granule/enc_frame.c	loop*2	sift_frame_f8_put sift_frames_f8_sel sift_frames_ints_sel sift_frames_strs_sel
 col/granule/enc_frame.c	loop*3	sift_frames_f8 sift_frames_strs
 col/granule/enc_str.c	loop	put_block_frame put_fsst_payload put_view sift_chunk_payload sift_chunk_put_spliced sift_dict_find str_total
 col/granule/enc_str.c	loop*2	dict_codes put_block put_fsst put_halves put_inline put_part_fsst uuid_clustered
@@ -4072,6 +4080,7 @@ col/granule/part/read.c	allocate*2 loop	tstride_aux
 col/granule/part/read.c	allocate*2 loop*4	sift_lazy_granule_open_batch
 col/granule/part/read.c	allocate*3	sift_part_read_nonnull_rows
 col/granule/part/read.c	allocate*3 loop	sift_part_dicts
+col/granule/part/read.c	allocate*3 loop*4	sift_lazy_granule_load_framed
 col/granule/part/read.c	allocate*4 loop	sift_part_read_vers
 col/granule/part/read.c	loop	read_granule_ranges sift_part_codec_dicts str_dict_ascends
 col/granule/part/read_tids.c	allocate*2	sift_part_read_tids

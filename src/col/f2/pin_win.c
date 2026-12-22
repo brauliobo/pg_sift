@@ -304,6 +304,7 @@ sift_pin_win_take(SiftPinWin *w, Relation rel, F2Scan *s, const SiftColSchema *s
 	}
 	w->refused++;
 	if (px != NULL || s->cands != NULL || s->bridge != NULL || s->sink == NULL || s->sink_maybe || s->heap_decide || s->survey || sift_cdi_map_granule(pp->cd_map, g) != NULL ||
+		(pp->sub_km != NULL && pp->sub_km->has_sub && (pp->sub_plan != NULL || pp->sub_time_use)) ||
 		!w->part_ok(w->part_arg, &pin->desc))
 		return false;
 	for (int k = 0; k < s->npreds; k++)

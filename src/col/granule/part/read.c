@@ -601,6 +601,138 @@ sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int
 	return bytes;
 }
 
+uint64
+sift_lazy_granule_load_framed(Relation rel, SiftLazyGranule *lg, const int *chunks, int n,
+							  const uint16 *rows, int nrows, uint64 *sparse_decodes)
+{
+	const SiftGranuleHeader *h = (const SiftGranuleHeader *) lg->rec;
+	uint32		hdrlen = offsetof(SiftGranuleHeader, chunks) + lg->nchunks * sizeof(SiftChunkRef);
+	SiftByteRange *ranges;
+	int			rcap = Max(n * 4, 32);
+	int			nr = 0;
+	uint64		bytes = 0;
+
+	if (rows == NULL || nrows <= 0 || n <= 0)
+		return sift_lazy_granule_load(rel, lg, chunks, n);
+	ranges = palloc((Size) rcap * sizeof(SiftByteRange));
+	for (int i = 0; i < n; i++)
+	{
+		const SiftChunkRef *ref;
+		uint64		end;
+		uint32		from;
+		bool		partial = false;
+
+		if (chunks[i] < 0 || (uint32) chunks[i] >= lg->nchunks)
+			SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Chunk %d is not in a granule of %u chunks.", chunks[i], lg->nchunks);
+		if (lg->loaded[chunks[i]])
+			continue;
+		ref = &h->chunks[chunks[i]];
+		end = (uint64) ref->off + ref->len;
+		if (end > lg->gd.data_len || ref->off < hdrlen)
+			SIFT_SEG_CORRUPT(rel, lg->part->hdr.part_gen, "Chunk %d of a granule lies outside it.", chunks[i]);
+		if ((ref->enc & SIFT_ENC_FRAMED) != 0 &&
+			(ref->flags & SIFT_CHUNK_ALL_VALID) != 0 &&
+			(ref->flags & (SIFT_CHUNK_COMPRESSED | SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_ELEMS | SIFT_CHUNK_ALL_NULL)) == 0 &&
+			(ref->enc & SIFT_ENC_KEY_ANY) == 0 &&
+			ref->len > 8192 && ref->nnonnull >= SIFT_FRAME_ROWS * 2)
+		{
+			uint32		nframes = (ref->nnonnull + SIFT_FRAME_ROWS - 1) / SIFT_FRAME_ROWS;
+			uint32		table = 8 + MAXALIGN((nframes + 1) * sizeof(uint32));
+			uint64		need[4] = {0, 0, 0, 0};
+			uint32		nf_need = 0;
+
+			if (nframes <= 256 && ref->len > table)
+			{
+				for (int j = 0; j < nrows; j++)
+				{
+					uint32		f = rows[j] / SIFT_FRAME_ROWS;
+
+					if (f < nframes && !((need[f >> 6] >> (f & 63)) & 1))
+					{
+						need[f >> 6] |= UINT64CONST(1) << (f & 63);
+						nf_need++;
+					}
+				}
+				if (nf_need > 0 && nf_need * 2 < nframes)
+				{
+					SiftChunkFrameHdr fhdr;
+					const uint32 *foff;
+
+					if (ref->off + table > lg->prefix_len)
+					{
+						uint32		tfrom = Max(ref->off, lg->prefix_len);
+						SiftByteRange tr = {.off = lg->base + tfrom,.len = (ref->off + table) - tfrom,.dst_off = tfrom};
+
+						read_granule_ranges(rel, lg->part, &tr, 1, lg->rec);
+						bytes += tr.len;
+					}
+					memcpy(&fhdr, lg->rec + ref->off, sizeof(fhdr));
+					if (fhdr.frame_rows == SIFT_FRAME_ROWS && fhdr.nframes == nframes)
+					{
+						foff = (const uint32 *) (lg->rec + ref->off + 8);
+						for (uint32 f = 0; f < nframes;)
+						{
+							uint32		f_end,
+										lo,
+										hi;
+
+							if (!((need[f >> 6] >> (f & 63)) & 1))
+							{
+								f++;
+								continue;
+							}
+							f_end = f + 1;
+							while (f_end < nframes && ((need[f_end >> 6] >> (f_end & 63)) & 1))
+								f_end++;
+							lo = foff[f];
+							hi = foff[f_end];
+							if (lo <= hi && hi <= ref->len - table)
+							{
+								uint32		abs_lo = ref->off + table + lo;
+								uint32		abs_hi = ref->off + table + hi;
+								uint32		rfrom = Max(abs_lo, lg->prefix_len);
+
+								if (rfrom < abs_hi)
+								{
+									if (nr == rcap)
+									{
+										rcap *= 2;
+										ranges = repalloc(ranges, (Size) rcap * sizeof(SiftByteRange));
+									}
+									ranges[nr++] = (SiftByteRange) {.off = lg->base + rfrom,.len = abs_hi - rfrom,.dst_off = rfrom};
+									bytes += abs_hi - rfrom;
+								}
+							}
+							f = f_end;
+						}
+						partial = true;
+						if (sparse_decodes != NULL)
+							(*sparse_decodes)++;
+					}
+				}
+			}
+		}
+		if (!partial)
+		{
+			lg->loaded[chunks[i]] = true;
+			from = Max(ref->off, lg->prefix_len);
+			if (from < end)
+			{
+				if (nr == rcap)
+				{
+					rcap *= 2;
+					ranges = repalloc(ranges, (Size) rcap * sizeof(SiftByteRange));
+				}
+				ranges[nr++] = (SiftByteRange) {.off = lg->base + from,.len = end - from,.dst_off = from};
+				bytes += end - from;
+			}
+		}
+	}
+	read_granule_ranges(rel, lg->part, ranges, nr, lg->rec);
+	pfree(ranges);
+	return bytes;
+}
+
 char *
 sift_part_read_granule(Relation rel, const SiftPart *part, uint32 g, SiftGranuleDesc *desc)
 {

@@ -47,8 +47,8 @@ sift_granule_point_strs(const SiftGranuleView *v, int col, const uint16 *rows, u
 	}
 	if (m > 0)
 	{
-		bool		sparse = (c.enc == SIFT_CENC_STR_FSST || c.enc == SIFT_CENC_FIXED16 ||
-				(c.enc == SIFT_CENC_STR_BLOCK && sift_chunk_framed(&c))) && (uint32) m * 4 < k[m - 1] - k[0] + 1;
+		bool		framed_str = c.enc == SIFT_CENC_STR_BLOCK && sift_chunk_framed(&c);
+		bool		sparse = framed_str || ((c.enc == SIFT_CENC_STR_FSST || c.enc == SIFT_CENC_FIXED16) && (uint32) m * 4 < k[m - 1] - k[0] + 1);
 		int			base = sparse ? 0 : k[0];
 		int			span = sparse ? m : k[m - 1] - k[0] + 1;
 		const char **p = sift_alloc(span * sizeof(char *));

@@ -260,6 +260,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	{
 		if (!w->km_broken && w->ngranules >= 2)
 		{
+			sift_key_marks_cap_subgran(w->km_builder, w->gdata_comp_bytes / 10);
 			marks = sift_key_marks_finish(w->km_builder, &marks_len);
 			marks = sift_key_marks_sound(marks, marks_len, &w->km_spec, w->ngranules);
 			if (marks != NULL && !sift_aux_marks(&aux, marks_len))
@@ -297,6 +298,15 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	}
 	if (marks != NULL)
 		sift_part_add_section(secs, &nsec, SEC_KEY_MARKS, 0, marks, marks_len, false);
+	if (w->daymask != NULL)
+	{
+		uint64		dm_len = 0;
+		void	   *dm_sec = sift_daymask_finish(w->daymask, &dm_len);
+
+		w->daymask = NULL;
+		if (dm_sec != NULL && dm_len > 0)
+			sift_part_add_section(secs, &nsec, SEC_TIME_DAYMASK, 0, dm_sec, dm_len, false);
+	}
 	if (stats_in)
 		sift_part_add_section(secs, &nsec, SEC_COL_STATS, 0, statsec, stats_len, false);
 	if (w->mstats != NULL)

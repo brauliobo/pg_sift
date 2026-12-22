@@ -56,7 +56,7 @@ granule_rows_check(const SiftGranuleIn *in)
 static SiftChunkOpts
 chunk_opts(const SiftGranuleIn *in, int c)
 {
-	SiftChunkOpts opt = {.tier = in->tier,.alg = in->compress_alg,.framed = in->framed};
+	SiftChunkOpts opt = {.tier = in->tier,.alg = in->compress_alg,.framed = in->framed,.framed_large = in->framed_large};
 
 	if (c == SIFT_COL_TID_IDX)
 		return opt;

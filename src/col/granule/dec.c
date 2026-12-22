@@ -578,7 +578,10 @@ sift_chunk_ints(const SiftChunk *c, int k0, int k1, int64 *out)
 		case SIFT_CENC_INT_FOR:
 		case SIFT_CENC_INT_DELTA:
 		case SIFT_CENC_RLE:
-			sift_cc_blob_ints(body, c->body_len, c->nnonnull, k0, k1, out);
+			if (sift_chunk_framed(c))
+				sift_frames_ints(c, k0, k1, out);
+			else
+				sift_cc_blob_ints(body, c->body_len, c->nnonnull, k0, k1, out);
 			break;
 		case SIFT_CENC_NUM64:
 			body_holds(c, 8);
@@ -608,6 +611,9 @@ sift_chunk_cc_open(const SiftChunk *c)
 {
 	uint32		skip;
 
+	if (sift_chunk_framed(c))
+		return NULL;
+
 	switch (c->enc)
 	{
 		case SIFT_CENC_INT_FOR:
@@ -631,7 +637,14 @@ sift_chunk_cc_open(const SiftChunk *c)
 void
 sift_chunk_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out)
 {
-	SiftCc	   *cc = sift_chunk_cc_open(c);
+	SiftCc	   *cc;
+
+	if ((c->enc == SIFT_CENC_INT_FOR || c->enc == SIFT_CENC_INT_DELTA || c->enc == SIFT_CENC_RLE) && sift_chunk_framed(c))
+	{
+		sift_frames_ints_sel(c, idx, m, out);
+		return;
+	}
+	cc = sift_chunk_cc_open(c);
 
 	if (cc == NULL)
 	{
@@ -705,10 +718,10 @@ sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out)
 		sift_alp_rd_f8_sel(&rd, idx, m, out);
 		return;
 	}
-	if (c->enc == SIFT_CENC_FLOAT_BSS && sift_chunk_framed(c) && m > (c->nnonnull + SIFT_FRAME_ROWS - 1) / SIFT_FRAME_ROWS)
+	if (c->enc == SIFT_CENC_FLOAT_BSS && sift_chunk_framed(c))
 	{
-		all = sift_alloc((c->nnonnull + SIFT_COL_PAD / 8 + 8) * sizeof(double));
-		sift_chunk_f8(c, 0, c->nnonnull, all);
+		sift_frames_f8_sel(c, idx, m, out);
+		return;
 	}
 	for (int i = 0; i < m; i++)
 	{

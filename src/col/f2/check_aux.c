@@ -7,6 +7,7 @@
 #include "col/compress.h"
 #include "col/granule/part/vers_codec.h"
 #include "col/f2/check_aux.h"
+#include "col/f2/daymask.h"
 #include "col/f2/part/agg_totals.h"
 #include "col/f2/defaults.h"
 #include "col/f2/lookup/deps.h"
@@ -148,6 +149,12 @@ check_key_marks(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	if (p->km_spec == NULL)
 		return "the part has key marks and its sort order has no key they can be of";
 	return sift_key_marks_verify(sec, len, p->km_spec, p->ngranules);
+}
+
+static const char *
+check_time_daymask(const SiftAuxPart *p, const uint8 *sec, uint64 len)
+{
+	return sift_daymask_verify(sec, len, p->ngranules);
 }
 
 static const char *
@@ -681,6 +688,7 @@ static const struct
 	{SEC_RANGE_ZONES, check_range_zones},
 	{SEC_VARIANT_EXC, check_variant_exc},
 	{SEC_KEY_MARKS, check_key_marks},
+	{SEC_TIME_DAYMASK, check_time_daymask},
 	{SEC_COL_STATS, check_col_stats},
 	{SEC_MERGEABLE_STATS, check_mstats},
 	{SEC_POINT, check_point},

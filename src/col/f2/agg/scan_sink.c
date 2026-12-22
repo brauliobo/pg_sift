@@ -51,6 +51,7 @@ sift_f2_agg_flush_grans(AggScan *s)
 	s->stats->bytes_decoded += s->grans.bytes_decoded; s->stats->bridge_rows += s->grans.bridge_rows;
 	s->stats->point_rows += s->grans.point_rows; s->stats->aio_batches += s->grans.aio_batches;
 	s->stats->aio_blocks += s->grans.aio_blocks; s->stats->dirty_rows += s->grans.dirty_rows;
+	s->stats->sparse_decodes += s->grans.sparse_decodes;
 	for (int i = 0; i < SIFT_CACHE_CLS_COUNT; i++) { s->stats->cache.hits[i] += s->grans.cache.hits[i]; s->stats->cache.misses[i] += s->grans.cache.misses[i]; }
 	s->grans = (SiftF2GranCounts) {0};
 }

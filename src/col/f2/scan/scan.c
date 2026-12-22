@@ -18,6 +18,7 @@
 #include "col/f2/scan/ord_int.h"
 #include "col/f2/cache.h"
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/daymask.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/pin_win.h"
@@ -334,6 +335,11 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 		decided[k] = zv == Z_ALL;
 	}
 	zone_skip = zone_skip || (s->nzones > 0 && sift_f2_zones_exclude(rel, s, schema, pin, g, dir != NULL ? dir[g].nrows : 0, exc, nexc));
+	if (!zone_skip && pp->dm_use && pp->daymask != NULL &&
+		!sift_f2_exc_has(pp->patch, pp->npatch, g, pp->daymask->col) &&
+		!sift_f2_exc_has(pp->exc, pp->nexc, g, pp->daymask->col) &&
+		!sift_daymask_overlaps(pp->daymask, g, pp->dm_lo, pp->dm_hi))
+		zone_skip = true;
 	if (s->bridge_seen)
 		(*s->bridge_seen)++;
 	if (zone_skip)

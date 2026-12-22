@@ -181,7 +181,7 @@ put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isn
 		if (isnull == NULL || !isnull[i])
 			memcpy(bytes + off[k++], p[i], len[i]);
 	sift_cc_policy_tier(&pol, opt->tier, opt->alg);
-	if (opt->framed)
+	if (opt->framed || (opt->framed_large && nn >= SIFT_FRAME_ROWS * 2 && total >= 16384))
 	{
 		sift_frames_put(s, nn, put_block_frame, &(BlockFrames) {off, bytes, &pol});
 		sift_free(off);
@@ -522,7 +522,7 @@ sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 		sift_free(code);
 		sift_free(first);
 	}
-	if (opt->fsst != NULL && !fixed && nn > 0 && opt->tier == SIFT_TIER_COLD_L2)
+	if (opt->fsst != NULL && !fixed && nn > 0 && (opt->tier == SIFT_TIER_COLD_L2 || opt->framed || opt->framed_large))
 	{
 		StringInfoData part,
 					block;

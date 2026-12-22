@@ -193,6 +193,8 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 		.part_fsst = w->shared != NULL ? (const SiftFsst *const *) w->shared->codecs->fsst : NULL,
 		.part_cdict = w->shared != NULL ? w->shared->codecs->cdict : NULL,
 		.framed = w->f->spec.ncol_ids > 0 && SIFT_TIER_IS_COLD(w->tier),
+		.framed_large = w->f->spec.ncol_ids == 0 && SIFT_TIER_IS_COLD(w->tier) &&
+			w->rel != NULL && sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4 && cnt >= SIFT_FRAME_ROWS * 2,
 	};
 	sift_granule_xid_bounds(rb->xmin, cnt, &gi);
 
@@ -235,6 +237,8 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 	w->unfrozen = sum.unfrozen;
 	w->gdata_comp_bytes = sum.comp_bytes;
 	sift_stream_km_add(w, w->gcols, cnt);
+	if (w->daymask != NULL)
+		sift_daymask_add_granule(w->daymask, &w->gcols[w->f->spec.time_cols[0] - 1], cnt);
 	sift_stream_skip_add(w, g, w->gcols, cnt);
 	sift_stream_point_add(w, g, w->gcols, cnt);
 	if (w->has_kll)
@@ -453,10 +457,18 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 	}
 	w->col_stats = sift_col_stats_begin((uint16) f->ncols);
 	if (w->rel != NULL && sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4)
+	{
 		w->mstats = sift_mstats_begin((uint16) f->ncols);
+		if (f->spec.time_cols[0] > 0)
+			w->daymask = sift_daymask_begin((uint16) (f->spec.time_cols[0] - 1), f->time_unit[0] == 1);
+	}
 	w->has_km_spec = sift_f2_rel_key_spec(f, &w->km_spec);
 	if (w->has_km_spec)
+	{
 		w->km_builder = sift_key_marks_begin(&w->km_spec, true);
+		if (w->rel != NULL && sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4)
+			sift_key_marks_enable_subgran(w->km_builder, (uint16) f->spec.time_cols[0]);
+	}
 	w->derived = sift_derived_list_begin(w->rel, f->ncols, f->spec.preagg_decl, &bs->derived,
 										shared != NULL ? shared->int_card : NULL, NULL);
 	w->want_preagg = f->spec.preagg;

@@ -52,6 +52,10 @@ typedef struct SiftF2PullPrune
 	int			nexc;
 	const SiftVariantExcSummary *patch;	/* of them, the leaves of granules a column delta patches */
 	int			npatch;
+	const struct SiftDaymask *daymask;
+	bool		dm_use;
+	int64		dm_lo;
+	int64		dm_hi;
 } SiftF2PullPrune;
 
 extern void sift_f2_pull_prune_begin(SiftF2PullPrune *pr, Relation index, const SiftF2PullSpec *spec);

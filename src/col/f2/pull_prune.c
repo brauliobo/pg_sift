@@ -9,6 +9,7 @@
 #include "core/cmp.h"
 
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/daymask.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
 #include "col/f2/pull_prune.h"
@@ -165,6 +166,15 @@ sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, SiftF2PartPin *pin,
 	pr->part_cf = NULL;
 	pr->skip = NULL;
 	pr->sq = NULL;
+	pr->daymask = NULL;
+	pr->dm_use = false;
+	if (pr->npred > 0)
+	{
+		pr->daymask = sift_f2_pin_daymask(index, pin);
+		if (pr->daymask != NULL &&
+			!sift_f2_time_window_leaf(pr->daymask->col, pr->pred, pr->npred, &pr->dm_use, &pr->dm_lo, &pr->dm_hi))
+			pr->dm_use = false;
+	}
 	pr->zones = palloc0(Max(nleaf, 1) * sizeof(SiftZone *));
 	pr->zone_by_leaf = pr->nzone_tests > 0 ? palloc0((Size) part->hdr.ncols * sizeof(SiftZone *)) : NULL;
 	pr->nexc = 0;
@@ -305,6 +315,10 @@ sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st)
 			continue;
 		}
 		if (zones_rule_out(pr, 0, pr->npred, at, pr->dir[at].nrows) ||
+			(pr->dm_use && pr->daymask != NULL &&
+			 !names(pr->patch, pr->npatch, at, pr->daymask->col) &&
+			 !has_exception(pr, at, pr->daymask->col) &&
+			 !sift_daymask_overlaps(pr->daymask, at, pr->dm_lo, pr->dm_hi)) ||
 			(pr->nzone_tests > 0 &&
 			 sift_f2_prune_exclude_part(pr->index, pr->zone_tests, pr->nzone_tests, sift_col_rel(pr->index)->schema,
 										pr->part, pr->zs, (const SiftZone *const *) pr->zone_by_leaf, at, pr->dir[at].nrows, pr->exc, pr->nexc)))

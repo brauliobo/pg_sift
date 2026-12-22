@@ -77,6 +77,8 @@ typedef struct SiftF2PartPin
 	struct SiftRescanPart *rescan;	/* the granules an ordered scan decoded (scan/rescan_cache.c) */
 	struct SiftDynPart *dyn;	/* SEC_DYN_JSONB: automatic Format 2.1 dynamic JSONB subcolumns; lives in cx */
 	bool		dyn_read;
+	struct SiftDaymask *daymask;	/* SEC_TIME_DAYMASK: per-granule day-presence bitset; lives in cx */
+	bool		daymask_read;
 } SiftF2PartPin;
 
 typedef struct SiftF2PinSlot

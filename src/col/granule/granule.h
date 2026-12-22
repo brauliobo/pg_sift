@@ -292,6 +292,7 @@ typedef struct SiftGranuleIn
 	const struct SiftFsst *const *part_fsst;	/* per column, the table of symbols the whole part is coded by, or NULL (the array too: none) */
 	void *const *part_cdict;	/* per column, the zstd dictionary (sift_colz_zstd_create_cdict) the string bytes of the part are compressed with, or NULL (the array too: none) */
 	bool		framed;			/* a part of a sift_table: the cold blocks of strings and split-bit doubles are framed (SIFT_ENC_FRAMED) */
+	bool		framed_large;	/* Format 2.5 sift_col: frame large (>= 16 KB) string, float, and integer chunks for partial frame I/O */
 } SiftGranuleIn;
 
 /* The transaction id as a full one: the epoch is that of the next transaction when it is normal; the frozen id is epoch 0 */
@@ -717,6 +718,8 @@ extern void sift_lazy_granule_open_batch(Relation rel, const SiftPart *part, con
 
 /* The chunks listed (n of them), those not yet loaded in one batched read */
 extern uint64 sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int n);
+extern uint64 sift_lazy_granule_load_framed(Relation rel, SiftLazyGranule *lg, const int *chunks, int n,
+											const uint16 *rows, int nrows, uint64 *sparse_decodes);
 
 /* SEC_TID_OFFSETS of an opened part: the end of the _tid chunk in the record of each granule */
 extern const uint32 *sift_part_tid_ends(Relation rel, const SiftPart *part);

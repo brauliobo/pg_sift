@@ -133,7 +133,7 @@ static bool
 sift_part_section_inlinable(uint16 tag)
 {
 	return tag == SEC_SCHEMA || tag == SEC_GRANULE_DIR || tag == SEC_DICTS || tag == SEC_TID_INDEX || tag == SEC_TID_OFFSETS || tag == SEC_GRANULE_TSTRIDE || tag == SEC_VARIANT_EXC || tag == SEC_WIDE_STREAMS || tag == SEC_DYN_JSONB || tag == SEC_PREAGG || tag == SEC_POINT ||
-		tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS || tag == SEC_MERGEABLE_STATS || tag == SEC_SCHEMA_DEFAULTS || tag == SEC_ZONES || tag == SEC_RANGE_ZONES || tag == SEC_DERIVED_LIST || tag == SEC_AGG_TOTALS || tag == SEC_LOOKUP_DEPS || tag == SEC_LOOKUP_RAW_CUBE || tag == SEC_LOOKUP_ROUTE || tag == SEC_PREAGG_CONTRIB || tag == SEC_PREAGG_CELL_COUNTS;
+		tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS || tag == SEC_MERGEABLE_STATS || tag == SEC_SCHEMA_DEFAULTS || tag == SEC_ZONES || tag == SEC_RANGE_ZONES || tag == SEC_DERIVED_LIST || tag == SEC_AGG_TOTALS || tag == SEC_LOOKUP_DEPS || tag == SEC_LOOKUP_RAW_CUBE || tag == SEC_LOOKUP_ROUTE || tag == SEC_PREAGG_CONTRIB || tag == SEC_PREAGG_CELL_COUNTS || tag == SEC_TIME_DAYMASK;
 }
 
 static int

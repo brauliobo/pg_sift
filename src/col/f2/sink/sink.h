@@ -190,6 +190,7 @@ typedef struct SiftF2GranCounts
 	uint64		aio_batches;	/* async prefetch read batches and blocks */
 	uint64		aio_blocks;
 	uint64		dirty_rows;
+	uint64		sparse_decodes;	/* framed chunks read via partial frame-only I/O */
 } SiftF2GranCounts;
 /* The scan adds its granules to counts (which must outlive it); call it before the scan runs */
 extern void sift_f2_scan_count_granules(IndexScanDesc scan, SiftF2GranCounts *counts);

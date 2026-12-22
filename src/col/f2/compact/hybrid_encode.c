@@ -13,6 +13,7 @@
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
 #include "col/skip/skip.h"
+#include "core/meta_peek.h"
 
 void
 sift_hybrid_row_key_bytes(const SiftHybridCtx *hx, const SiftRowBuf *rb, int r, uint8 *out, bool *cut_out)
@@ -71,7 +72,9 @@ sift_hybrid_encode_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, in
 	SiftGranuleIn gi = {.nrows = cnt,.ncols = nc,.tid = rows.tid + from,.cols = gcols,.row_base = 0,.compress_alg = hx->spec->compress_alg,
 		.tier = SIFT_TIER_COLD_L2,.dicts = (const SiftDictEnc *const *) hx->dp.dicts,
 		.part_fsst = hx->dp.codecs ? (const SiftFsst *const *) hx->dp.codecs->fsst : NULL,
-		.part_cdict = hx->dp.codecs ? hx->dp.codecs->cdict : NULL,.framed = rows.ncol_ids > 0};
+		.part_cdict = hx->dp.codecs ? hx->dp.codecs->cdict : NULL,
+		.framed = rows.ncol_ids > 0,
+		.framed_large = rows.ncol_ids == 0 && hx->rel != NULL && sift_meta_resolve_minor(hx->rel) >= SIFT_F2_FMT_2_4 && cnt >= SIFT_FRAME_ROWS * 2};
 	TransactionId lo = InvalidTransactionId,
 				hi = InvalidTransactionId;
 	bool		frozen = true;

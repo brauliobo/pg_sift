@@ -7,6 +7,7 @@
 #include "lib/stringinfo.h"
 #include "utils/memutils.h"
 
+#include "col/f2/daymask.h"
 #include "col/f2/marks.h"
 #include "col/f2/store/store.h"
 #include "col/f2/pred/pred.h"
@@ -178,6 +179,8 @@ struct SiftF2KeyMarksStream
 	StringInfoData prev_str[SIFT_KEY_COLS_MAX];
 	bool		have_prev;
 	bool		ok;
+	bool		subgran;
+	uint16		sub_time_col;
 };
 
 SiftF2KeyMarksStream *
@@ -204,6 +207,24 @@ sift_f2_key_marks_begin(const SiftColIn *cols, const uint16 *sort_cols, const ui
 		if (spec.cols[k].kind == SIFT_KK_TEXT || spec.cols[k].kind == SIFT_KK_UUID)
 			initStringInfo(&s->prev_str[k]);
 	return s;
+}
+
+void
+sift_f2_key_marks_enable_subgran(SiftF2KeyMarksStream *s, uint16 time_col)
+{
+	if (s == NULL)
+		return;
+	s->subgran = true;
+	s->sub_time_col = time_col;
+	sift_key_marks_enable_subgran(s->b, time_col);
+}
+
+void
+sift_f2_key_marks_cap_subgran(SiftF2KeyMarksStream *s, uint64 max_sub_bytes)
+{
+	if (s == NULL)
+		return;
+	sift_key_marks_cap_subgran(s->b, max_sub_bytes);
 }
 
 void
@@ -234,6 +255,46 @@ sift_f2_key_marks_add_granule(SiftF2KeyMarksStream *s, const SiftColIn *gcols, i
 	{
 		s->ok = false;
 		return;
+	}
+	if (s->subgran)
+	{
+		const int	tcol = (int) s->sub_time_col - 1;
+
+		for (int f0 = 0; f0 < nrows; f0 += SIFT_KEY_SUBGRAN_ROWS)
+		{
+			const int	f1 = Min(f0 + SIFT_KEY_SUBGRAN_ROWS, nrows);
+			SiftKeyVal	sfirst[SIFT_KEY_COLS_MAX],
+						slast[SIFT_KEY_COLS_MAX];
+			int64		tmin = PG_INT64_MAX,
+						tmax = PG_INT64_MIN;
+
+			for (int k = 0; k < s->spec.ncols; k++)
+			{
+				sfirst[k] = cell_val(&gcols[s->sort_cols[k]], f0);
+				slast[k] = cell_val(&gcols[s->sort_cols[k]], f1 - 1);
+			}
+			if (tcol >= 0 && gcols[tcol].i != NULL)
+			{
+				const SiftColIn *tc = &gcols[tcol];
+
+				for (int r = f0; r < f1; r++)
+				{
+					if (tc->isnull != NULL && tc->isnull[r])
+						continue;
+					if (tc->tag != NULL && tc->tag[r] != 0)
+					{
+						tmin = PG_INT64_MIN;
+						tmax = PG_INT64_MAX;
+						break;
+					}
+					if (tc->i[r] < tmin)
+						tmin = tc->i[r];
+					if (tc->i[r] > tmax)
+						tmax = tc->i[r];
+				}
+			}
+			sift_key_marks_add_sub(s->b, sfirst, slast, tmin, tmax);
+		}
 	}
 	sift_key_marks_add(s->b, first, last);
 	for (int k = 0; k < s->spec.ncols; k++)
@@ -583,10 +644,10 @@ sift_f2_marks_join(Relation rel, SiftPart *const *src, int n, SiftSecInput *secs
 	}
 
 	{
-		static const uint16 tags[2] = {SEC_KEY_MARKS, SEC_COL_STATS};
-		static const uint8 flags[2] = {SIFT_PART_EXT_KEY_MARKS, SIFT_PART_EXT_COL_STATS};
+		static const uint16 tags[3] = {SEC_KEY_MARKS, SEC_COL_STATS, SEC_TIME_DAYMASK};
+		static const uint8 flags[3] = {SIFT_PART_EXT_KEY_MARKS, SIFT_PART_EXT_COL_STATS, 0};
 
-		for (int t = 0; t < 2; t++)
+		for (int t = 0; t < 3; t++)
 		{
 			const void **blobs = palloc(n * sizeof(void *));
 			uint64	   *lens = palloc(n * sizeof(uint64));
@@ -601,7 +662,8 @@ sift_f2_marks_join(Relation rel, SiftPart *const *src, int n, SiftSecInput *secs
 			}
 			if (have == n)
 				joined = t == 0 ? sift_key_marks_concat(blobs, lens, n, &len) :
-					sift_col_stats_merge_with_mstats(blobs, lens, mhave == n ? mblobs : NULL, mhave == n ? mlens : NULL, n, &len);
+					t == 1 ? sift_col_stats_merge_with_mstats(blobs, lens, mhave == n ? mblobs : NULL, mhave == n ? mlens : NULL, n, &len) :
+					sift_daymask_concat(blobs, lens, n, &len);
 			if (joined != NULL)
 			{
 				sift_part_add_section(secs, nsec, tags[t], 0, joined, len, false);

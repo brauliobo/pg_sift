@@ -7,6 +7,7 @@
 
 #include "utils/memutils.h"
 
+#include "col/f2/daymask.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/gbuf/int.h"
 #include "col/f2/point_dir.h"
@@ -442,4 +443,36 @@ sift_f2_pin_dyn(Relation rel, SiftF2PartPin *pin)
 		pin->dyn_read = true;
 	}
 	return pin->dyn;
+}
+
+const struct SiftDaymask *
+sift_f2_pin_daymask(Relation rel, SiftF2PartPin *pin)
+{
+	if (!pin->daymask_read)
+	{
+		if (sift_part_section(pin->part, SEC_TIME_DAYMASK) != NULL)
+		{
+			uint64		len = 0;
+			void	   *blob = sift_part_read_section(rel, pin->part, SEC_TIME_DAYMASK, &len);
+
+			if (blob != NULL && len > 0)
+			{
+				void	   *kept = pin_keep(pin, blob, len);
+				SiftDaymask dm;
+
+				if (sift_daymask_open(kept, len, pin->part->hdr.ngranules, &dm) == NULL)
+				{
+					SiftDaymask *copy = MemoryContextAlloc(pin->cx, sizeof(SiftDaymask));
+
+					*copy = dm;
+					pin->daymask = copy;
+				}
+				pin_sync_growth(pin);
+			}
+			else if (blob != NULL)
+				pfree(blob);
+		}
+		pin->daymask_read = true;
+	}
+	return pin->daymask;
 }

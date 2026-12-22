@@ -127,8 +127,21 @@ stream_init(SiftPartRowsWriter *w, const SiftRows *rows)
 	w->sum.col_stats = sift_col_stats_begin((uint16) w->nc);
 	w->marks = sift_f2_key_marks_begin(rows->cols, w->sort_cols, w->sort_flags, w->nsort);
 #if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+	if (w->marks != NULL && w->rel != NULL && w->single_memory == NULL && sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4)
+		sift_f2_key_marks_enable_subgran(w->marks, (uint16) w->time_cols[0]);
 	if (w->single_rows != NULL && w->rel != NULL && w->single_memory == NULL && sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4 && rows->nrows >= 64)
 		w->sum.mstats = sift_mstats_begin((uint16) w->nc);
+	if (w->rel != NULL && w->single_memory == NULL && sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4 && w->time_cols[0] > 0)
+	{
+		const int	tcol = w->time_cols[0] - 1;
+		bool		is_usec = false;
+
+		if (w->rel->rd_rel->relkind == RELKIND_INDEX)
+			is_usec = sift_f2_rel(w->rel)->time_unit[0] == 1;
+		else
+			is_usec = sift_f2_store_open(w->rel)->schema->cols[tcol].type != SIFT_COLT_DATE;
+		w->daymask = sift_daymask_begin((uint16) tcol, is_usec);
+	}
 	if (w->rel == NULL || sift_part_write_version(w->rel, 0) >= SIFT_PARTHDR_VERSION_2_3)
 #endif
 		w->sum.agg_totals = sift_part_agg_totals_begin(w->nc, rows->cols, 0);
@@ -181,6 +194,12 @@ sift_part_rows_writer_append(SiftPartRowsWriter *w, const SiftRows *rows)
 			.part_fsst = w->codecs != NULL ? (const SiftFsst *const *) w->codecs->fsst : NULL,
 			.part_cdict = w->codecs != NULL ? w->codecs->cdict : NULL,
 			.framed = rows->ncol_ids > 0 && SIFT_TIER_IS_COLD(w->tier),
+			.framed_large = rows->ncol_ids == 0 && SIFT_TIER_IS_COLD(w->tier) &&
+#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+				w->rel != NULL && w->single_memory == NULL && sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4 && cnt >= SIFT_FRAME_ROWS * 2,
+#else
+				false,
+#endif
 		};
 		uint64		gran_len;
 		MemoryContext gold;
@@ -222,6 +241,8 @@ sift_part_rows_writer_append(SiftPartRowsWriter *w, const SiftRows *rows)
 			sift_derived_list_add(w->dl, g, gcols, cnt, (const SiftDictEnc *const *) w->dicts, gran_len, NULL);
 		}
 		sift_f2_key_marks_add_granule(w->marks, gcols, cnt);
+		if (w->daymask != NULL)
+			sift_daymask_add_granule(w->daymask, &gcols[w->time_cols[0] - 1], cnt);
 		sift_granule_summarize((uint32) g, cnt, w->nc, &gi, gcols, w->gdata.data + w->dir[g].data_off,
 							   &w->dir[g], &w->tix[g], &w->tid_end[g],
 							   w->zones_rm + (Size) g * w->nc, 1,
@@ -364,6 +385,7 @@ sift_part_rows_writer_finish(SiftPartRowsWriter *w)
 				   rows != NULL ? sift_part_compressible_bytes(rows, w->gdata.len + w->dictsec.len) : w->gdata.len,
 				   sift_part_inline_sec_bytes(secs, nsec),
 				   (uint32) w->nrows, (uint32) w->ng, (uint32) w->level);
+	sift_f2_key_marks_cap_subgran(w->marks, w->sum.comp_bytes / 10);
 	marks = sift_f2_key_marks_finish(w->marks, w->ng, &marks_len);
 	w->marks = NULL;
 	if (marks != NULL && !sift_aux_marks(&aux, marks_len))
@@ -413,6 +435,15 @@ sift_part_rows_writer_finish(SiftPartRowsWriter *w)
 	}
 	if (marks != NULL)
 		sift_part_add_section(secs, &nsec, SEC_KEY_MARKS, 0, marks, marks_len, false);
+	if (w->daymask != NULL)
+	{
+		uint64		dm_len = 0;
+		void	   *dm_sec = sift_daymask_finish(w->daymask, &dm_len);
+
+		w->daymask = NULL;
+		if (dm_sec != NULL && dm_len > 0)
+			sift_part_add_section(secs, &nsec, SEC_TIME_DAYMASK, 0, dm_sec, dm_len, false);
+	}
 	if (stats_in)
 		sift_part_add_section(secs, &nsec, SEC_COL_STATS, 0, statsec, stats_len, false);
 	if (w->sum.mstats != NULL)

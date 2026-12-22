@@ -6,6 +6,7 @@
 
 #include "col/granule/part/int.h"
 #include "col/f2/aux_budget.h"
+#include "col/f2/daymask.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/lookup/build.h"
 #include "col/f2/marks.h"
@@ -65,6 +66,7 @@ struct SiftPartRowsWriter
 	uint8		kmax[SIFT_BOUND_BYTES];
 	SiftGranuleSummaryState sum;
 	SiftF2KeyMarksStream *marks;
+	SiftDaymaskBuilder *daymask;
 
 	/* Optional single-batch state for sift_part_write_rows / sift_part_rows_in_memory */
 	const SiftRows *single_rows;

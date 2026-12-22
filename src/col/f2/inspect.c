@@ -141,6 +141,7 @@ section_cat(uint16 tag)
 		case SEC_COL_STATS:
 		case SEC_MERGEABLE_STATS:
 		case SEC_AGG_TOTALS:
+		case SEC_TIME_DAYMASK:
 			return CAT_ZONES_TSTRIDE;
 		case SEC_GRANULE_TSTRIDE:
 			return CAT_GRANULE_TSTRIDE;

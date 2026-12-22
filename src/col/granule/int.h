@@ -211,6 +211,7 @@ typedef struct SiftChunkOpts
 	const struct SiftFsst *fsst;	/* the table of symbols of the column over the whole part, or NULL */
 	const void *cdict;			/* the zstd dictionary of the column over the whole part, or NULL */
 	bool		framed;			/* the strings of a block and the doubles of a split-bits chunk go in frames of SIFT_FRAME_ROWS values (SIFT_ENC_FRAMED): a part of a sift_table */
+	bool		framed_large;	/* Format 2.5 sift_col: frame large chunks (>= 16 KB) for partial frame I/O */
 } SiftChunkOpts;
 
 /* Framed chunks (enc_frame.c) */
@@ -231,6 +232,9 @@ extern void sift_frames_block_strs(const SiftChunk *c, uint32 **offs, char **byt
 
 /* The doubles [k0, k1) of a framed split-bits chunk, from the frames they lie in only */
 extern void sift_frames_f8(const SiftChunk *c, int k0, int k1, double *out);
+extern void sift_frames_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
+extern void sift_frames_ints(const SiftChunk *c, int k0, int k1, int64 *out);
+extern void sift_frames_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out);
 
 extern int	sift_put_cc_ints(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt);
 /* The NaNs of vals whose bits their keys do not give back, and the blob of the keys of an ALP chunk followed by them (col/granule/enc_alp.c) */

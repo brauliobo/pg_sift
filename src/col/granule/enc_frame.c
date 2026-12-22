@@ -252,3 +252,71 @@ sift_frames_f8(const SiftChunk *c, int k0, int k1, double *out)
 		sift_free(planes);
 	}
 }
+
+void
+sift_frames_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out)
+{
+	double		fbuf[SIFT_FRAME_ROWS];
+
+	for (int i = 0; i < m;)
+	{
+		uint32		frame = idx[i] / SIFT_FRAME_ROWS;
+		int			base = (int) (frame * SIFT_FRAME_ROWS);
+		int			cnt = Min(SIFT_FRAME_ROWS, c->nnonnull - base);
+
+		sift_frames_f8(c, base, base + cnt, fbuf);
+		do
+		{
+			uint32		k = idx[i] - (uint32) base;
+
+			if (k >= (uint32) cnt)
+				SIFT_FAIL_CORRUPT("sift: a double rank is past its frame");
+			out[i] = fbuf[k];
+			i++;
+		} while (i < m && idx[i] / SIFT_FRAME_ROWS == frame);
+	}
+}
+
+void
+sift_frames_ints(const SiftChunk *c, int k0, int k1, int64 *out)
+{
+	if (k1 <= k0)
+		return;
+	for (uint32 f = (uint32) (k0 / SIFT_FRAME_ROWS); f <= (uint32) ((k1 - 1) / SIFT_FRAME_ROWS); f++)
+	{
+		uint32		len;
+		int			cnt;
+		const char *p = frame_at(c, f, &len, &cnt);
+		const int	base = (int) (f * SIFT_FRAME_ROWS);
+		const int	lo = Max(k0 - base, 0);
+		const int	hi = Min(k1 - base, cnt);
+
+		sift_cc_blob_ints(p, len, cnt, lo, hi, out + (base + lo - k0));
+	}
+}
+
+void
+sift_frames_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out)
+{
+	int64		fbuf[SIFT_FRAME_ROWS];
+
+	for (int i = 0; i < m;)
+	{
+		uint32		frame = idx[i] / SIFT_FRAME_ROWS;
+		uint32		base = frame * SIFT_FRAME_ROWS;
+		uint32		len;
+		int			cnt;
+		const char *p = frame_at(c, frame, &len, &cnt);
+
+		sift_cc_blob_ints(p, len, cnt, 0, cnt, fbuf);
+		do
+		{
+			uint32		k = idx[i] - base;
+
+			if (k >= (uint32) cnt)
+				SIFT_FAIL_CORRUPT("sift: an integer rank is past its frame");
+			out[i] = fbuf[k];
+			i++;
+		} while (i < m && idx[i] / SIFT_FRAME_ROWS == frame);
+	}
+}
