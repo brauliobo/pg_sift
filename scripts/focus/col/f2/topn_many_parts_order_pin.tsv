@@ -1,0 +1,1 @@
+col/f2/topn_many_parts_order_pin	src/col/f2/agg/read.c:f2agg_granule_begin src/col/f2/agg/read.c:f2agg_part_open src/col/f2/agg/read.c:f2agg_zones src/col/f2/agg/read.c:part_pin_release src/col/f2/agg/topn.c:expand_partition src/col/f2/agg/topn.c:part_k0 src/col/f2/agg/topn.c:part_ord_cmp

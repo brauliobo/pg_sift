@@ -270,6 +270,7 @@ offer_device(TopSrc *s, SiftTournament *t)
 		sift_tourn_offer(t, &row);
 	}
 	MemoryContextReset(s->pcx);
+	s->current.part = NULL;
 	pfree(order);
 	pfree(parts);
 }
@@ -333,6 +334,37 @@ top_seed(void *src, SiftTournament *t)
 	}
 }
 
+typedef struct PartOrd
+{
+	int64		best_val;
+	uint32		idx;
+	uint8		null_prio;
+} PartOrd;
+
+static int
+part_ord_cmp(const void *a, const void *b, void *arg)
+{
+	const PartOrd *x = a,
+			   *y = b;
+	const bool	desc = *(const bool *) arg;
+
+	if (x->null_prio != y->null_prio)
+		return x->null_prio > y->null_prio ? -1 : 1;
+	if (x->null_prio == 1 && x->best_val != y->best_val)
+		return desc ? (x->best_val > y->best_val ? -1 : 1) : (x->best_val < y->best_val ? -1 : 1);
+	return x->idx < y->idx ? -1 : (x->idx > y->idx ? 1 : 0);
+}
+
+static SiftTournBound
+part_k0(const TopSrc *s, const SiftPartDesc *d, uint32 clean, bool has_patches)
+{
+	SiftTournBound k0 = has_patches ? unknown_bound : lead_bound(s, 0, d->key_lo, d->key_hi);
+
+	if (!k0.known)
+		k0 = time_bound(s, 0, clean & d->flags, d->time_min, d->time_max);
+	return k0;
+}
+
 static void
 expand_partition(TopSrc *s, SiftTournament *t, uint32 pi)
 {
@@ -342,32 +374,90 @@ expand_partition(TopSrc *s, SiftTournament *t, uint32 pi)
 	const SiftPartitionEntry *e = &plan->partitions[pi];
 	const uint32 clean = time_flags(s, e);
 	const bool	has_patches = patched(s, pi);
+	const bool	order_parts = (uint32) list->nparts > s->part_page && ((!has_patches && s->lead_key) || s->time_slot[0] >= 0);
 	MemoryContext old = MemoryContextSwitchTo(s->pcx);
 
 	s->px = pending(s, pi);
 	MemoryContextSwitchTo(old);
-	for (uint32 j = 0; j < list->nparts;)
+	if (order_parts)
 	{
-		const uint32 end = j + Min(s->part_page, list->nparts - j);
+		PartOrd    *ord = palloc((Size) list->nparts * sizeof(PartOrd));
+		uint32		nord = 0;
+		const SiftTournKey *o0 = &s->spec.order[0];
+		bool		desc = o0->desc;
 
-		for (; j < end; j++)
+		for (uint32 j = 0; j < (uint32) list->nparts; j++)
 		{
 			const SiftPartDesc *d = &list->parts[j];
-			const uint32 flags = clean & d->flags;
-			SiftTournBound k0 = has_patches ? unknown_bound : lead_bound(s, 0, d->key_lo, d->key_hi),
-						k1 = s->spec.nkeys > 1 ? time_bound(s, 1, flags, d->time_min, d->time_max) : unknown_bound;
+			SiftTournBound k0;
+			int64		best_val = desc ? INT64_MAX : INT64_MIN;
+			uint8		null_prio;
 
-			if (sift_store_gen_skipped(s->dev.skip, s->dev.nskip, d->part_gen) || !f2agg_part_meets_time(s->c, e, d, sift_f2_agg_eval_window(s->ev)) ||
+			if (sift_store_gen_skipped(s->dev.skip, s->dev.nskip, d->part_gen) ||
+				!f2agg_part_meets_time(s->c, e, d, sift_f2_agg_eval_window(s->ev)) ||
 				!sift_f2_agg_eval_part_meets_keys(s->ev, d))
 			{
 				sift_f2_agg_eval_skips(s->ev)->parts++;
 				continue;
 			}
+			k0 = part_k0(s, d, clean, has_patches);
 			if (!k0.known)
-				k0 = time_bound(s, 0, flags, d->time_min, d->time_max);
-			sift_tourn_push(t, STOK_PART, pi, 0, j, &k0, s->spec.nkeys > 1 ? &k1 : NULL);
+				null_prio = o0->nulls_first ? 2 : 1;
+			else if (k0.all_null)
+				null_prio = o0->nulls_first ? 2 : 0;
+			else
+			{
+				best_val = desc ? k0.max : k0.min;
+				null_prio = k0.has_null && o0->nulls_first ? 2 : 1;
+			}
+			ord[nord++] = (PartOrd) {.best_val = best_val, .idx = j, .null_prio = null_prio};
 		}
-		sift_tourn_run(t, &top_ops, s);
+		if (nord > 1)
+			qsort_arg(ord, nord, sizeof(PartOrd), part_ord_cmp, &desc);
+		for (uint32 p = 0; p < nord;)
+		{
+			const uint32 end = p + Min(s->part_page, nord - p);
+			bool		pushed = false;
+
+			for (; p < end; p++)
+			{
+				const uint32 j = ord[p].idx;
+				const SiftPartDesc *d = &list->parts[j];
+				const SiftTournBound k0 = part_k0(s, d, clean, has_patches),
+							k1 = s->spec.nkeys > 1 ? time_bound(s, 1, clean & d->flags, d->time_min, d->time_max) : unknown_bound;
+
+				pushed |= sift_tourn_push(t, STOK_PART, pi, 0, j, &k0, s->spec.nkeys > 1 ? &k1 : NULL);
+			}
+			if (pushed)
+				sift_tourn_run(t, &top_ops, s);
+		}
+		pfree(ord);
+	}
+	else
+	{
+		for (uint32 j = 0; j < (uint32) list->nparts;)
+		{
+			const uint32 end = j + Min(s->part_page, (uint32) list->nparts - j);
+			bool		pushed = false;
+
+			for (; j < end; j++)
+			{
+				const SiftPartDesc *d = &list->parts[j];
+				const SiftTournBound k0 = part_k0(s, d, clean, has_patches),
+							k1 = s->spec.nkeys > 1 ? time_bound(s, 1, clean & d->flags, d->time_min, d->time_max) : unknown_bound;
+
+				if (sift_store_gen_skipped(s->dev.skip, s->dev.nskip, d->part_gen) ||
+					!f2agg_part_meets_time(s->c, e, d, sift_f2_agg_eval_window(s->ev)) ||
+					!sift_f2_agg_eval_part_meets_keys(s->ev, d))
+				{
+					sift_f2_agg_eval_skips(s->ev)->parts++;
+					continue;
+				}
+				pushed |= sift_tourn_push(t, STOK_PART, pi, 0, j, &k0, s->spec.nkeys > 1 ? &k1 : NULL);
+			}
+			if (pushed)
+				sift_tourn_run(t, &top_ops, s);
+		}
 	}
 	MemoryContextReset(s->pcx);
 }

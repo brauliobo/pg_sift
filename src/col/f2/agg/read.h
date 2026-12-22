@@ -20,6 +20,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/part/pin_scan.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/pend.h"
@@ -49,10 +50,11 @@ typedef struct F2AggPart
 	MemoryContext cx;
 	const SiftPartitionEntry *e;
 	const SiftPartDesc *d;
+	SiftF2PartPin *pin;
+	SiftF2PinSlot pin_slot;
+	MemoryContextCallback pin_cb;
 	SiftPart   *part;
 	SiftGranuleDesc *dir;
-	SiftDv	   *dv;
-	SiftTidIndexEntry *tix;
 	const SiftPendDelIndex *px;
 	SiftColDeltaPartMap *cd;	/* the patches of the column deltas the snapshot sees of the part; NULL: none */
 	uint32		ngranules;

@@ -114,38 +114,40 @@ f2agg_part_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDe
 	return sift_f2_part_meets_time(d, &clean);
 }
 
+static void
+part_pin_release(void *arg)
+{
+	F2AggPart  *p = arg;
+	SiftF2PartPin *pin = p->pin;
+
+	if (pin != NULL)
+	{
+		sift_f2_pin_slot_detach(&p->pin_slot);
+		pin->ext_holds--;
+		sift_f2_pin_release(pin);
+	}
+}
+
 F2AggPart *
 f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 agg part");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	F2AggPart  *p = palloc0(sizeof(F2AggPart));
-	uint64		tlen;
 
 	p->cx = cx;
 	p->e = e;
 	p->d = d;
 	p->px = px;
-	p->part = sift_part_open_desc(c->index, d, (uint32) e->part_id);
+	sift_f2_pin_slot_attach(sift_f2_pin_open(c->index, sift_f2_store_open(c->index), d, (uint32) e->part_id), &p->pin_slot, &p->pin);
+	p->pin->ext_holds++;
+	p->pin_cb = (MemoryContextCallback) {.func = part_pin_release, .arg = p};
+	MemoryContextRegisterResetCallback(cx, &p->pin_cb);
+	p->part = p->pin->part;
 	p->ngranules = p->part->hdr.ngranules;
-	p->dir = sift_part_granule_dir(c->index, p->part);
+	p->dir = p->pin->gdir;
 	p->cd = sift_cdi_snapshot_map((SiftDeltaPart) {c->index, e, sift_col_delta_view_tail(c->plan, e), c->plan->manifest_version, p->part, &c->xc, NULL});
 	c->vm_untrusted |= sift_dvd_part_takes(d);
-	if (d->dv_blk != InvalidBlockNumber)
-	{
-		uint16	   *rows = palloc(Max(p->ngranules, 1) * sizeof(uint16));
-
-		for (uint32 g = 0; g < p->ngranules; g++)
-			rows[g] = p->dir[g].nrows;
-		p->dv = sift_dv_read(c->index, d, (uint32) e->part_id, rows);
-		pfree(rows);
-	}
-	if (px != NULL)
-	{
-		p->tix = sift_part_read_section(c->index, p->part, SEC_TID_INDEX, &tlen);
-		if (p->tix == NULL || tlen != (uint64) p->ngranules * sizeof(*p->tix))
-			SIFT_SEG_CORRUPT(c->index, p->part->hdr.part_gen, "The part has no usable TID index.");
-	}
 	MemoryContextSwitchTo(old);
 	return p;
 }
@@ -246,9 +248,10 @@ granule_tids(F2AggCtx *c, F2AggGranState *st)
 void
 f2agg_granule_begin(F2AggCtx *c, const F2AggPart *p, uint32 g, F2AggGranState *st)
 {
-	const SiftDvGran *dg = p->dv != NULL ? sift_dv_granule(p->dv, g) : NULL;
+	const SiftDvGran *dg = p->d->dv_blk != InvalidBlockNumber ? sift_f2_pin_dv_granule(c->index, p->pin, g) : NULL;
 	const SiftColDeltaGranMap *gm = sift_f2_delta_ops.changes(p->cd, g);
-	const bool	pend_hit = p->px != NULL && (sift_cdi_gran_remaps(gm) || sift_pdel_idx_may_hit_granule(p->px, &p->tix[g]));
+	const bool	pend_hit = p->px != NULL && (sift_cdi_gran_remaps(gm) ||
+											 sift_pdel_idx_may_hit_granule(p->px, &sift_f2_pin_tidx(c->index, p->pin)[g]));
 	uint64		dead[SIFT_DV_MASK_WORDS];
 	bool		any_dead = false;
 
@@ -423,17 +426,19 @@ f2agg_slab(F2AggCtx *c, const SiftPartitionEntry *e, BlockNumber l0_head, const 
 SiftZone *
 f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf)
 {
-	const SiftSecDirEntry *zs = sift_part_section(p->part, SEC_ZONES);
+	const SiftZone *pz = sift_f2_pin_zones(c->index, p->pin, leaf);
 	const uint32 ng = p->ngranules;
 	MemoryContext old;
 	SiftZone   *z;
 
-	if (zs == NULL || zs->len != (uint64) p->part->hdr.ncols * ng * sizeof(SiftZone))
+	if (pz == NULL)
 		return NULL;
+	if (p->cd == NULL)
+		return (SiftZone *) pz;
 	old = MemoryContextSwitchTo(p->cx);
 	z = palloc(ng * sizeof(SiftZone));
-	sift_part_read_section_bytes(c->index, p->part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), z);
-	for (uint32 g = 0; p->cd != NULL && g < ng; g++)
+	memcpy(z, pz, ng * sizeof(SiftZone));
+	for (uint32 g = 0; g < ng; g++)
 	{
 		const SiftColDeltaGranMap *gm = sift_f2_delta_ops.changes(p->cd, g);
 
