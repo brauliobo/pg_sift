@@ -658,7 +658,7 @@ price_matched_cube(Relation index, const PreaggCostMemo *facts, const SiftPreagg
 		const double fm_bytes = (double) cm->stream_bytes * prune_share * stored_scale;
 		const double fm_cells = Max((double) cm->cell_count * prune_share * stored_scale, est_cells);
 
-		const double meta_row_elems = sift_preagg_cube_meta_row_elems(cm);
+		const double meta_row_elems = (cube->flags & SIFT_PCUBE_ELEMENTS) ? sift_preagg_cube_meta_row_elems(cm) : 0.0;
 
 		cost->rows = stored_equiv_rows(spec, cube, fm_cells > 0.0 ? fm_cells : groups, fm_bytes,
 									   uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary,

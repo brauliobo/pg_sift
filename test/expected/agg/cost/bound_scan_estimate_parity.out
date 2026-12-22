@@ -69,13 +69,13 @@ ORDER BY name, force, noted, attempt;
 SELECT name, force, provider, cost FROM bse_plans WHERE NOT noted AND attempt = 3 ORDER BY name, force;
     name     | force |     provider      |      cost       
 -------------+-------+-------------------+-----------------
- day range   | f     | Sift Aggregate    | 95.72..95.79
+ day range   | f     | Sift Aggregate    | 96.69..96.76
  day range   | t     | Sift Aggregate    | 0.00..0.00
- grouped     | f     | Sift Aggregate    | 96.88..96.95
+ grouped     | f     | Sift Aggregate    | 98.12..98.19
  grouped     | t     | Sift Aggregate    | 0.00..0.00
- kind range  | f     | Sift Aggregate    | 66.98..67.32
+ kind range  | f     | Sift Aggregate    | 67.34..67.68
  kind range  | t     | Sift Aggregate    | 0.00..0.00
- lookup join | f     | Sift Aggregate    | 56.49..230.68
+ lookup join | f     | Sift Aggregate    | 57.20..231.38
  lookup join | t     | Sift Aggregate    | 0.00..0.00
  partitions  | f     | Sift Aggregate    | 168.12..168.19
  partitions  | t     | Sift Aggregate    | 0.00..0.00
@@ -111,18 +111,18 @@ SELECT name, arm, used, round(scan_cost::numeric, 2) AS scan_cost, round(normal_
 FROM bse_queries, sift.explain_why(q) ORDER BY name, arm, scan_cost;
     name     |     arm     | used | scan_cost | normal_cost 
 -------------+-------------+------+-----------+-------------
- day range   | sift_preagg | t    |     96.81 |      481.63
+ day range   | sift_preagg | t    |     97.81 |      481.63
  day range   | sift_preagg | f    |           |            
- day range   | single      | t    |     95.79 |     1898.03
- grouped     | sift_preagg | t    |     97.55 |      550.05
+ day range   | single      | t    |     96.76 |     1898.03
+ grouped     | sift_preagg | t    |     98.83 |      550.05
  grouped     | sift_preagg | f    |           |            
- grouped     | single      | t    |     96.95 |     1795.63
- kind range  | sift_preagg | t    |     67.01 |      531.98
+ grouped     | single      | t    |     98.19 |     1795.63
+ kind range  | sift_preagg | t    |     67.39 |      531.98
  kind range  | sift_preagg | f    |           |            
- kind range  | single      | t    |     67.32 |     1547.22
- lookup join | sift_preagg | t    |     71.72 |      404.29
+ kind range  | single      | t    |     67.68 |     1547.22
+ lookup join | sift_preagg | t    |     72.66 |      404.29
  lookup join | sift_preagg | f    |           |            
- lookup join | single      | t    |    230.68 |     2090.23
+ lookup join | single      | t    |    231.38 |     2090.23
  partitions  | single      | t    |    168.19 |      458.71
  row top-n   | topn        | t    |    702.99 |            
  unnest      | sift_preagg | f    |           |            
