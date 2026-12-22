@@ -247,7 +247,7 @@ define_gucs(void)
 	DefineCustomBoolVariable("sift.async_maintenance",
 							 "Promotes and merges segments in a dynamic background worker.",
 							 NULL, &sift_async_maintenance, true,
-							 PGC_SUSET, 0, NULL, sift_maint_assign_async, NULL);
+							 PGC_SUSET, 0, sift_maint_check_async, sift_maint_assign_async, NULL);
 	DefineCustomIntVariable("sift.derived_refresh_delay", "Coalesce automatic derived refreshes for this long.",
 							NULL, &sift_derived_refresh_delay, 30000, 0, INT_MAX, PGC_SIGHUP, GUC_UNIT_MS, NULL, NULL, NULL);
 	DefineCustomIntVariable("sift.derived_refresh_threshold", "Dirty rows before early refresh, plus the scaled live rows.",

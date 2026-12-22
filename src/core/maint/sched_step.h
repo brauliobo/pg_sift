@@ -2,6 +2,7 @@
 #define SIFT_MAINT_SCHED_STEP_H
 
 #include "datatype/timestamp.h"
+#include "utils/guc.h"
 
 /* PostgreSQL-side worker, diagnostic and step declarations of the maintenance scheduler (included by core/maint/sched.h). */
 
@@ -29,7 +30,8 @@ extern bool sift_maint_launcher_preloaded(void);
 /* The one function that runs a step of a kind inside a transaction of the worker, set by the area that owns the steps */
 extern void sift_maint_set_stepper(SiftMaintStepFn step);
 
-/* The assign hooks of sift.async_maintenance, sift.max_maint_workers and sift.maintenance_naptime */
+/* The check/assign hooks of sift.async_maintenance, sift.max_maint_workers and sift.maintenance_naptime */
+extern bool sift_maint_check_async(bool *newval, void **extra, GucSource source);
 extern void sift_maint_assign_async(bool newval, void *extra);
 extern void sift_maint_assign_max_workers(int newval, void *extra);
 extern void sift_maint_assign_naptime(int newval, void *extra);

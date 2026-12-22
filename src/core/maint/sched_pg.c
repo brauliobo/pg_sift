@@ -70,7 +70,7 @@ StaticAssertDecl(offsetof(SiftMaintShmem, incompatible) == 0, "maintenance start
 
 static GucSource async_guc_source(void) { struct config_generic *g = find_option("sift.async_maintenance", false, true, LOG); return g != NULL ? g->source : PGC_S_DEFAULT; }
 static bool table_made_here;
-static void note_dynamic_async(SiftMaintShmem *m, bool async) { if (!launcher_registered && async_guc_source() < PGC_S_USER) pg_atomic_write_u32(&m->launcher_async, async ? 1 : 0); }
+static void note_dynamic_async(SiftMaintShmem *m, bool async, GucSource src) { if (!launcher_registered && src < PGC_S_USER) pg_atomic_write_u32(&m->launcher_async, async ? 1 : 0); }
 
 static void
 table_init(SIFT_DSM_INIT_ARGS)
@@ -94,13 +94,13 @@ sift_maint_table(void)
 
 			sift_tranche_register(table->tranche, "SiftMaintShmem");
 			sift_maint_set_limits(table, cfg.max_workers, cfg.naptime_ms);
-			note_dynamic_async(table, cfg.async);
+			note_dynamic_async(table, cfg.async, async_guc_source());
 			sift_standby_horizon_attach(&table->horizon);
 			if (table_made_here)
 				sift_maint_crash_reap_leftovers(table, &sift_maint_server_host);
 			if (table_made_here && cfg.async && !launcher_registered && OidIsValid(MyDatabaseId))
 				sift_maint_rescan_database(table, MyDatabaseId);
-			if ((prev == 0 || (prev_async == 0 && cfg.async)) && cfg.max_workers > 0 && cfg.async && !launcher_registered &&
+			if ((prev == 0 || (prev_async == 0 && cfg.async && async_guc_source() < PGC_S_USER)) && cfg.max_workers > 0 && cfg.async && !launcher_registered &&
 				IsUnderPostmaster && MyProc != NULL && MyBackendType == B_BACKEND && !sift_maint_idle(table))
 				sift_maint_dispatch(table, &sift_maint_server_host, SIFT_MAINT_MODE_DYNAMIC, InvalidOid);
 		}
@@ -109,7 +109,7 @@ sift_maint_table(void)
 }
 
 static void
-sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms)
+sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms, GucSource async_src)
 {
 	bool		prev_async = cfg.async;
 	uint32		prev = table != NULL ? pg_atomic_read_u32(&table->max_workers) : (uint32) cfg.max_workers;
@@ -118,8 +118,8 @@ sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms)
 	cfg.max_workers = max_workers;
 	cfg.naptime_ms = naptime_ms;
 	table_tried = false;
-	if (table != NULL) { sift_maint_set_limits(table, max_workers, naptime_ms); note_dynamic_async(table, async_maintenance); }
-	if ((prev == 0 || !prev_async) && max_workers > 0 && async_maintenance && !launcher_registered &&
+	if (table != NULL) { sift_maint_set_limits(table, max_workers, naptime_ms); note_dynamic_async(table, async_maintenance, async_src); }
+	if ((prev == 0 || (!prev_async && async_src < PGC_S_USER)) && max_workers > 0 && async_maintenance && !launcher_registered &&
 		IsUnderPostmaster && MyProc != NULL && MyBackendType == B_BACKEND)
 	{
 		SiftMaintShmem *m = sift_maint_table();
@@ -129,9 +129,10 @@ sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms)
 	}
 }
 
-void sift_maint_assign_async(bool newval, void *extra pg_attribute_unused()) { sift_maint_configure(newval, cfg.max_workers, cfg.naptime_ms); }
-void sift_maint_assign_max_workers(int newval, void *extra pg_attribute_unused()) { sift_maint_configure(cfg.async, newval, cfg.naptime_ms); }
-void sift_maint_assign_naptime(int newval, void *extra pg_attribute_unused()) { sift_maint_configure(cfg.async, cfg.max_workers, newval); }
+bool sift_maint_check_async(bool *newval pg_attribute_unused(), void **extra, GucSource src) { GucSource *p = guc_malloc(LOG, sizeof(*p)); if (p == NULL) return false; *p = src; *extra = p; return true; }
+void sift_maint_assign_async(bool newval, void *extra) { sift_maint_configure(newval, cfg.max_workers, cfg.naptime_ms, extra != NULL ? *(GucSource *) extra : async_guc_source()); }
+void sift_maint_assign_max_workers(int newval, void *extra pg_attribute_unused()) { sift_maint_configure(cfg.async, newval, cfg.naptime_ms, async_guc_source()); }
+void sift_maint_assign_naptime(int newval, void *extra pg_attribute_unused()) { sift_maint_configure(cfg.async, cfg.max_workers, newval, async_guc_source()); }
 void sift_maint_set_stepper(SiftMaintStepFn step) { stepper = step; }
 
 static TimestampTz host_now(void) { return GetCurrentTimestamp(); }
