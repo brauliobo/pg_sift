@@ -539,15 +539,24 @@ attr_codes(const SiftAttrTest *at, const SiftAttrBlock *ab, RankWork *wk, SiftAt
 			c->lo1 = c->hi1 = 0;
 			break;
 		case SIFT_AT_IN:
+		case SIFT_AT_NOT_IN:
+			if (at->op == SIFT_AT_NOT_IN && at->nset == 0)
+			{
+				c->lo1 = c->hi1 = none;
+				break;
+			}
 			if (ab->unk > SIFT_ATTR_TABLE)
 				return false;
 			if (wk->attab_test != at || wk->attab_base != ab->base || wk->attab_unk != ab->unk)
 			{
-				memset(wk->attab, 0, ab->unk + 1 + SIFT_KERN_PAD);
+				bool		in = at->op == SIFT_AT_IN;
+
+				memset(wk->attab, in ? 0 : 1, ab->unk + 1 + SIFT_KERN_PAD);
+				wk->attab[0] = 0;
 				wk->attab[ab->unk] = 1;
 				for (int i = 0; i < at->nset; i++)
 					if (at->set[i] >= ab->base && attr_code(ab, at->set[i]) <= top)
-						wk->attab[attr_code(ab, at->set[i])] = 1;
+						wk->attab[attr_code(ab, at->set[i])] = in ? 1 : 0;
 				wk->attab_test = at;
 				wk->attab_base = ab->base;
 				wk->attab_unk = ab->unk;

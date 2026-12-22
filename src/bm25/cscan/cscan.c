@@ -389,8 +389,15 @@ start_scan(SiftScanState *ss)
 	if (!ss->empty)
 		bind_scan(ss);
 	load_semi(ss);
-	if (ss->plan && ss->nattr)
-		sift_plan_set_attrs(ss->plan, ss->attr, ss->nattr);
+	if (!ss->empty && ss->plan && ss->nattr)
+	{
+		SiftAttrTest *attrs;
+		int			nattrs;
+
+		eval_attrs(ss, &attrs, &nattrs);
+		if (!ss->empty && nattrs > 0)
+			sift_plan_set_attrs(ss->plan, attrs, nattrs);
+	}
 	if (ss->bitmap && gated(ss) && !ss->empty && in_gate(ss, sift_plan_docs(ss->plan)))
 		build_filter(ss);
 	if (!ss->empty)

@@ -105,6 +105,7 @@ sift_plan_scan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist
 	cs->custom_private = list_copy_head(best->custom_private, SIFT_NPRIV);
 	cs->custom_exprs = list_make5(copyObject(list_nth(best->custom_private, SIFT_NPRIV)), residual,
 								  limit_params(root, best, cuts_from_above(cuts, rel->relid)), copyObject(keys), cut_exprs);
+	cs->custom_exprs = lappend(cs->custom_exprs, copyObject(list_nth(best->custom_private, SIFT_NPRIV + 2)));
 	if (rel_secured(root, rel))
 		cs->custom_exprs = lappend(cs->custom_exprs, NIL);
 	cs->methods = &sift_scan_plan_methods;
@@ -129,9 +130,10 @@ sift_plan_count(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	cs->flags = best->flags;
 	cs->custom_scan_tlist = tlist;
 	cs->custom_private = list_copy_head(best->custom_private, SIFT_NPRIV);
-	cs->custom_private = lappend(cs->custom_private, copyObject(list_nth(best->custom_private, SIFT_NPRIV + 2)));
 	cs->custom_private = lappend(cs->custom_private, copyObject(list_nth(best->custom_private, SIFT_NPRIV + 3)));
+	cs->custom_private = lappend(cs->custom_private, copyObject(list_nth(best->custom_private, SIFT_NPRIV + 4)));
 	cs->custom_exprs = list_make5(copyObject(list_nth(best->custom_private, SIFT_NPRIV)), NIL, NIL, NIL, NIL);
+	cs->custom_exprs = lappend(cs->custom_exprs, copyObject(list_nth(best->custom_private, SIFT_NPRIV + 2)));
 	cs->methods = &sift_count_plan_methods;
 	root->glob->relationOids = lappend_oid(root->glob->relationOids,
 										   DatumGetObjectId(((Const *) linitial(best->custom_private))->constvalue));

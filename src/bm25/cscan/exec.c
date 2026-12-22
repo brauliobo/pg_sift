@@ -14,6 +14,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "storage/predicate.h"
+#include "utils/array.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/ruleutils.h"
@@ -73,21 +74,33 @@ init_group_floor(SiftScanState *ss, int group, int eflags)
 }
 
 static void
-init_attrs(SiftScanState *ss, List *flat)
+init_attrs(SiftScanState *ss, List *flat, List *params, PlanState *ps)
 {
 	int			n = 0;
 	ListCell   *lc;
+	bool		has_param = false;
 
 	ss->attr = NULL;
 	ss->nattr = 0;
+	ss->nattr_base = 0;
+	ss->attr_param = NULL;
+	ss->attr_ptype = NULL;
 	if (flat == NIL)
 		return;
-	ss->attr = palloc0(list_length(flat) / 4 * sizeof(SiftAttrTest));
+	ss->attr = palloc0((list_length(flat) / 5) * sizeof(SiftAttrTest));
+	if (params != NIL)
+	{
+		int			ntests = list_length(flat) / 5;
+
+		ss->attr_param = palloc0(ntests * sizeof(ExprState *));
+		ss->attr_ptype = palloc0(ntests * sizeof(Oid));
+	}
 	lc = list_head(flat);
 	while (lc != NULL)
 	{
-		SiftAttrTest *t = &ss->attr[n++];
+		SiftAttrTest *t = &ss->attr[n];
 		Const	   *blob;
+		int			pidx;
 
 		t->col = (int) DatumGetInt64(((Const *) lfirst(lc))->constvalue);
 		lc = lnext(flat, lc);
@@ -97,7 +110,18 @@ init_attrs(SiftScanState *ss, List *flat)
 		lc = lnext(flat, lc);
 		blob = (Const *) lfirst(lc);
 		lc = lnext(flat, lc);
-		if (!blob->constisnull)
+		pidx = (int) DatumGetInt64(((Const *) lfirst(lc))->constvalue);
+		lc = lnext(flat, lc);
+		if (pidx >= 0)
+		{
+			Node	   *pe = (Node *) list_nth(params, pidx);
+			Oid			pt = exprType(pe);
+
+			ss->attr_param[n] = ExecInitExpr((Expr *) pe, ps);
+			ss->attr_ptype[n] = (t->op == SIFT_AT_IN || t->op == SIFT_AT_NOT_IN) ? get_element_type(pt) : pt;
+			has_param = true;
+		}
+		else if (!blob->constisnull)
 		{
 			bytea	   *b = DatumGetByteaPP(blob->constvalue);
 			Size		len = VARSIZE_ANY_EXHDR(b);
@@ -105,8 +129,120 @@ init_attrs(SiftScanState *ss, List *flat)
 			t->nset = (int) (len / sizeof(int64));
 			t->set = memcpy(palloc(len), VARDATA_ANY(b), len);
 		}
+		n++;
+	}
+	if (!has_param)
+	{
+		ss->attr_param = NULL;
+		ss->attr_ptype = NULL;
 	}
 	ss->nattr = n;
+	ss->nattr_base = n;
+}
+
+void
+eval_attrs(SiftScanState *ss, SiftAttrTest **out, int *nout)
+{
+	ExprContext *econtext = ss->css.ss.ps.ps_ExprContext;
+	SiftAttrTest *active;
+	int			m = 0;
+
+	*out = ss->attr;
+	*nout = ss->nattr;
+	if (ss->nattr == 0 || ss->attr_param == NULL)
+		return;
+	active = palloc(ss->nattr * sizeof(SiftAttrTest));
+	for (int i = 0; i < ss->nattr; i++)
+	{
+		SiftAttrTest t = ss->attr[i];
+
+		if (i < ss->nattr_base && ss->attr_param[i] != NULL)
+		{
+			bool		isnull;
+			Datum		d = ExecEvalExprSwitchContext(ss->attr_param[i], econtext, &isnull);
+
+			if (t.op == SIFT_AT_IN || t.op == SIFT_AT_NOT_IN)
+			{
+				ArrayType  *arr;
+				Oid			elemtype;
+				int16		len;
+				bool		byval;
+				char		align;
+				Datum	   *elems;
+				bool	   *nulls;
+				int			n,
+							k = 0;
+				int64	   *set;
+				bool		any_null = false;
+
+				if (isnull)
+				{
+					ss->empty = true;
+					return;
+				}
+				arr = DatumGetArrayTypeP(d);
+				elemtype = ARR_ELEMTYPE(arr);
+				get_typlenbyvalalign(elemtype, &len, &byval, &align);
+				deconstruct_array(arr, elemtype, len, byval, align, &elems, &nulls, &n);
+				if (n == 0)
+				{
+					pfree(elems);
+					pfree(nulls);
+					if (t.op == SIFT_AT_IN)
+					{
+						ss->empty = true;
+						return;
+					}
+					continue;
+				}
+				if (n > (int) sift_limit(semi_set, SIFT_SEMI_MAX_SET))
+				{
+					pfree(elems);
+					pfree(nulls);
+					continue;
+				}
+				set = palloc((Size) n * sizeof(int64));
+				for (int j = 0; j < n; j++)
+				{
+					if (nulls[j])
+						any_null = true;
+					else
+						set[k++] = sift_attr_datum(elemtype, elems[j]);
+				}
+				pfree(elems);
+				pfree(nulls);
+				if ((t.op == SIFT_AT_NOT_IN && any_null) || (t.op == SIFT_AT_IN && k == 0))
+				{
+					pfree(set);
+					ss->empty = true;
+					return;
+				}
+				qsort(set, k, sizeof(int64), sift_cmp_i64);
+				{
+					int			u = 0;
+
+					for (int j = 0; j < k; j++)
+						if (u == 0 || set[u - 1] != set[j])
+							set[u++] = set[j];
+					k = u;
+				}
+				t.set = set;
+				t.nset = k;
+			}
+			else
+			{
+				if (isnull)
+				{
+					ss->empty = true;
+					return;
+				}
+				t.v = sift_attr_datum(ss->attr_ptype[i], d);
+			}
+		}
+		active[m++] = t;
+	}
+	*out = active;
+	*nout = m;
 }
 
 static bool
@@ -300,7 +436,10 @@ sift_begin(CustomScanState *node, EState *estate, int eflags)
 		ExecInitQual(lsecond_node(List, cs->custom_exprs), &node->ss.ps);
 	ss->cuts = ExecInitQual(list_nth_node(List, cs->custom_exprs, 4), &node->ss.ps);
 	ss->secure = list_length(cs->custom_exprs) > SIFT_EXPR_SECURE;
-	init_attrs(ss, list_nth_node(List, cs->custom_private, SIFT_PRIV_ATTR));
+	init_attrs(ss, list_nth_node(List, cs->custom_private, SIFT_PRIV_ATTR),
+			   list_length(cs->custom_exprs) > SIFT_EXPR_ATTR_PARAMS ?
+			   list_nth_node(List, cs->custom_exprs, SIFT_EXPR_ATTR_PARAMS) : NIL,
+			   &node->ss.ps);
 	ss->semi = list_nth_node(List, cs->custom_private, SIFT_PRIV_SEMI);
 	ss->ties = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_TIES))->constvalue) != 0;
 	init_group_floor(ss, DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GROUP))->constvalue), eflags);

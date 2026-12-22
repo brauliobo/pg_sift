@@ -27,6 +27,7 @@ enum SiftAttrOp
 	SIFT_AT_GT,
 	SIFT_AT_GE,
 	SIFT_AT_IN,					/* v is in set (nset ascending values) */
+	SIFT_AT_NOT_IN,				/* v is not in set (nset == 0: set had NULL, always false) */
 	SIFT_AT_ISNULL,
 	SIFT_AT_NOTNULL
 };
@@ -66,6 +67,8 @@ sift_attr_test_pass(const SiftAttrTest *t, int state, int64 v)
 			return v >= t->v;
 		case SIFT_AT_IN:
 			return sift_set_meets_i64(t->set, t->nset, v, v);
+		case SIFT_AT_NOT_IN:
+			return t->nset > 0 && !sift_set_meets_i64(t->set, t->nset, v, v);
 		default:
 			return true;		/* SIFT_AT_NOTNULL */
 	}

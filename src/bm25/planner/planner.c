@@ -52,6 +52,7 @@ split_quals(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, bool ranked, S
 	c->queries = c->residual = NIL;
 	c->late_k = c->late_rows = 0;
 	c->attr = NIL;
+	c->attr_params = NIL;
 	c->attr_sel = 1.0;
 	c->attr_all = false;
 	c->semi = NIL;
@@ -73,7 +74,7 @@ split_quals(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, bool ranked, S
 	{
 		double		sel = 1.0;
 
-		c->attr = scan_attr_tests(root, rel, ii, c->residual, &c->attr_sel, &c->attr_all);
+		c->attr = scan_attr_tests(root, rel, ii, c->residual, &c->attr_params, &c->attr_sel, &c->attr_all);
 		if (ranked)
 			c->semi = scan_semi_tests(root, rel, ii, &c->semi_rels, &sel);
 		c->attr_sel *= sel;

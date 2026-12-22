@@ -54,7 +54,8 @@ typedef enum SiftPrivateField
 	SIFT_NPRIV
 } SiftPrivateField;
 
-#define SIFT_EXPR_SECURE	5
+#define SIFT_EXPR_ATTR_PARAMS	5
+#define SIFT_EXPR_SECURE		6
 
 extern PGDLLIMPORT const CustomPathMethods sift_scan_path_methods;
 extern PGDLLIMPORT const CustomPathMethods sift_count_path_methods;

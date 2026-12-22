@@ -26,6 +26,7 @@ typedef struct ScanCand
 	int64		late_k;				/* > 0: the scan checks them on the rows it hands out, asked for this many hits (SIFT_PRIV_LATE) */
 	int64		late_rows;			/* ... to take this many rows */
 	List	   *attr;				/* SIFT_PRIV_ATTR: tests of INCLUDE columns among the residual quals, which stay there to be rechecked */
+	List	   *attr_params;		/* SIFT_EXPR_ATTR_PARAMS: Param operands referenced by SIFT_PRIV_ATTR */
 	double		attr_sel;			/* the fraction of the rows they keep */
 	List	   *semi;				/* SIFT_PRIV_SEMI: tables of the join the scan reads the keys of, to test the INCLUDE column they are joined on */
 	Relids		semi_rels;			/* ... and their rels: the rows the join keeps of the scan's are then the scan's own */
@@ -76,7 +77,7 @@ typedef struct ScanEst
 /* bm25/planner/attr.c: the residual quals that the ranker can test on the INCLUDE columns of the index */
 extern int scan_include_col(IndexOptInfo *ii, Node *expr, Oid *type);
 extern List *scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *rels, double *sel);
-extern List *scan_attr_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, List *residual, double *sel, bool *all);
+extern List *scan_attr_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, List *residual, List **params, double *sel, bool *all);
 
 /* bm25/planner/match.c */
 extern bool scan_match_clause(PlannerInfo *root, Node *clause, IndexOptInfo *index, bool ranked, Expr **query);

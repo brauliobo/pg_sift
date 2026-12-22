@@ -132,25 +132,45 @@ int8_blob(const int64 *set, int nset)
 }
 
 static List *
-add_test(List *tests, int col, int op, int64 v, const int64 *set, int nset)
+add_test(List *tests, int col, int op, int64 v, const int64 *set, int nset, int param_idx)
 {
 	tests = lappend(tests, int8_const(col));
 	tests = lappend(tests, int8_const(op));
 	tests = lappend(tests, int8_const(v));
 	tests = lappend(tests, int8_blob(set, nset));
+	tests = lappend(tests, int8_const(param_idx));
 	return tests;
+}
+
+static Param *
+attr_param_node(Node *n, Oid coltype, bool array)
+{
+	Param	   *p;
+	Oid			t;
+
+	while (n != NULL && IsA(n, RelabelType))
+		n = (Node *) ((RelabelType *) n)->arg;
+	if (n == NULL || !IsA(n, Param))
+		return NULL;
+	p = (Param *) n;
+	if (p->paramkind != PARAM_EXTERN && p->paramkind != PARAM_EXEC)
+		return NULL;
+	t = array ? get_element_type(p->paramtype) : p->paramtype;
+	if (!int_type(t) || (date_type(coltype) && t != coltype) || (coltype == BOOLOID) != (t == BOOLOID))
+		return NULL;
+	return p;
 }
 
 /* The test of one qual, appended to tests; false when the qual is not one the ranker can test */
 static bool
-qual_test(IndexOptInfo *ii, Node *clause, List **tests)
+qual_test(IndexOptInfo *ii, Node *clause, List **tests, List **params)
 {
 	Oid			type;
 	int			col;
 
 	if (IsA(clause, Var) && (col = scan_include_col(ii, clause, &type)) >= 0 && type == BOOLOID)
 	{
-		*tests = add_test(*tests, col, SIFT_AT_EQ, 1, NULL, 0);
+		*tests = add_test(*tests, col, SIFT_AT_EQ, 1, NULL, 0, -1);
 		return true;
 	}
 	if (IsA(clause, BoolExpr) && ((BoolExpr *) clause)->boolop == NOT_EXPR)
@@ -159,7 +179,7 @@ qual_test(IndexOptInfo *ii, Node *clause, List **tests)
 
 		if (IsA(arg, Var) && (col = scan_include_col(ii, arg, &type)) >= 0 && type == BOOLOID)
 		{
-			*tests = add_test(*tests, col, SIFT_AT_EQ, 0, NULL, 0);
+			*tests = add_test(*tests, col, SIFT_AT_EQ, 0, NULL, 0, -1);
 			return true;
 		}
 		return false;
@@ -170,99 +190,153 @@ qual_test(IndexOptInfo *ii, Node *clause, List **tests)
 
 		if (nt->argisrow || (col = scan_include_col(ii, (Node *) nt->arg, &type)) < 0)
 			return false;
-		*tests = add_test(*tests, col, nt->nulltesttype == IS_NULL ? SIFT_AT_ISNULL : SIFT_AT_NOTNULL, 0, NULL, 0);
+		*tests = add_test(*tests, col, nt->nulltesttype == IS_NULL ? SIFT_AT_ISNULL : SIFT_AT_NOTNULL, 0, NULL, 0, -1);
 		return true;
 	}
 	if (IsA(clause, OpExpr) && list_length(((OpExpr *) clause)->args) == 2)
 	{
 		OpExpr	   *op = (OpExpr *) clause;
 		Node	   *l = linitial(op->args),
-				   *r = lsecond(op->args);
+				   *r = lsecond(op->args),
+				   *val;
 		int			code;
-		Const	   *c;
 
-		if ((col = scan_include_col(ii, l, &type)) >= 0 && IsA(r, Const))
-			c = (Const *) r, code = cmp_op(op->opno, type);
-		else if ((col = scan_include_col(ii, r, &type)) >= 0 && IsA(l, Const))
-			c = (Const *) l, code = commute(cmp_op(op->opno, type));
+		if ((col = scan_include_col(ii, l, &type)) >= 0)
+			val = r, code = cmp_op(op->opno, type);
+		else if ((col = scan_include_col(ii, r, &type)) >= 0)
+			val = l, code = commute(cmp_op(op->opno, type));
 		else
 			return false;
-		if (code < 0 || c->constisnull || !int_type(c->consttype) || (date_type(type) && c->consttype != type) || (type == BOOLOID) != (c->consttype == BOOLOID))
+		if (code < 0)
 			return false;
-		*tests = add_test(*tests, col, code, sift_attr_datum(c->consttype, c->constvalue), NULL, 0);
-		return true;
+		if (IsA(val, Const))
+		{
+			Const	   *c = (Const *) val;
+
+			if (c->constisnull || !int_type(c->consttype) || (date_type(type) && c->consttype != type) || (type == BOOLOID) != (c->consttype == BOOLOID))
+				return false;
+			*tests = add_test(*tests, col, code, sift_attr_datum(c->consttype, c->constvalue), NULL, 0, -1);
+			return true;
+		}
+		else
+		{
+			Param	   *p = attr_param_node(val, type, false);
+
+			if (p == NULL)
+				return false;
+			*tests = add_test(*tests, col, code, 0, NULL, 0, list_length(*params));
+			*params = lappend(*params, copyObject(p));
+			return true;
+		}
 	}
 	if (IsA(clause, ScalarArrayOpExpr))
 	{
 		ScalarArrayOpExpr *sa = (ScalarArrayOpExpr *) clause;
-		Const	   *c;
-		ArrayType  *arr;
-		int16		len;
-		bool		byval;
-		char		align;
-		Datum	   *elems;
-		bool	   *nulls;
-		int			n,
-					m = 0;
-		int64	   *set;
+		Node	   *rhs;
+		int			op;
 
-		if (!sa->useOr || list_length(sa->args) != 2 || (col = scan_include_col(ii, linitial(sa->args), &type)) < 0 || !IsA(lsecond(sa->args), Const) ||
-			cmp_op(sa->opno, type) != SIFT_AT_EQ)
+		if (list_length(sa->args) != 2 || (col = scan_include_col(ii, linitial(sa->args), &type)) < 0)
 			return false;
-		c = (Const *) lsecond(sa->args);
-		if (c->constisnull || !int_type(get_element_type(c->consttype)) || (date_type(type) && get_element_type(c->consttype) != type) ||
-			(type == BOOLOID) != (get_element_type(c->consttype) == BOOLOID))
+		if (sa->useOr && cmp_op(sa->opno, type) == SIFT_AT_EQ)
+			op = SIFT_AT_IN;
+		else if (!sa->useOr && cmp_op(sa->opno, type) == SIFT_AT_NE)
+			op = SIFT_AT_NOT_IN;
+		else
 			return false;
-		arr = DatumGetArrayTypeP(c->constvalue);
-		get_typlenbyvalalign(ARR_ELEMTYPE(arr), &len, &byval, &align);
-		deconstruct_array(arr, ARR_ELEMTYPE(arr), len, byval, align, &elems, &nulls, &n);
-		if (n == 0 || n > MAX_IN_LIST)
+		rhs = lsecond(sa->args);
+		if (IsA(rhs, Const))
 		{
+			Const	   *c = (Const *) rhs;
+			ArrayType  *arr;
+			int16		len;
+			bool		byval;
+			char		align;
+			Datum	   *elems;
+			bool	   *nulls;
+			int			n,
+						m = 0;
+			int64	   *set;
+			bool		any_null = false;
+
+			if (c->constisnull || !int_type(get_element_type(c->consttype)) || (date_type(type) && get_element_type(c->consttype) != type) ||
+				(type == BOOLOID) != (get_element_type(c->consttype) == BOOLOID))
+				return false;
+			arr = DatumGetArrayTypeP(c->constvalue);
+			get_typlenbyvalalign(ARR_ELEMTYPE(arr), &len, &byval, &align);
+			deconstruct_array(arr, ARR_ELEMTYPE(arr), len, byval, align, &elems, &nulls, &n);
+			if (n == 0 || n > MAX_IN_LIST)
+			{
+				pfree(elems);
+				pfree(nulls);
+				return false;
+			}
+			set = palloc((Size) n * sizeof(int64));
+			for (int i = 0; i < n; i++)
+			{
+				if (nulls[i])
+					any_null = true;
+				else
+					set[m++] = sift_attr_datum(ARR_ELEMTYPE(arr), elems[i]);
+			}
 			pfree(elems);
 			pfree(nulls);
-			return false;
-		}
-		set = palloc((Size) n * sizeof(int64));
-		for (int i = 0; i < n; i++)
-			if (!nulls[i])
-				set[m++] = sift_attr_datum(ARR_ELEMTYPE(arr), elems[i]);
-		pfree(elems);
-		pfree(nulls);
-		if (m == 0)
-		{
-			pfree(set);
-			return false;
-		}
-		qsort(set, m, sizeof(int64), sift_cmp_i64);
-		{
-			int			u = 0;
+			if (op == SIFT_AT_NOT_IN && any_null)
+			{
+				pfree(set);
+				*tests = add_test(*tests, col, SIFT_AT_NOT_IN, 0, NULL, 0, -1);
+				return true;
+			}
+			if (m == 0)
+			{
+				pfree(set);
+				return false;
+			}
+			qsort(set, m, sizeof(int64), sift_cmp_i64);
+			{
+				int			u = 0;
 
-			for (int i = 0; i < m; i++)
-				if (u == 0 || set[u - 1] != set[i])
-					set[u++] = set[i];
-			m = u;
+				for (int i = 0; i < m; i++)
+					if (u == 0 || set[u - 1] != set[i])
+						set[u++] = set[i];
+				m = u;
+			}
+			*tests = add_test(*tests, col, op, 0, set, m, -1);
+			pfree(set);
+			return true;
 		}
-		*tests = add_test(*tests, col, SIFT_AT_IN, 0, set, m);
-		pfree(set);
-		return true;
+		else
+		{
+			Param	   *p = attr_param_node(rhs, type, true);
+
+			if (p == NULL)
+				return false;
+			*tests = add_test(*tests, col, op, 0, NULL, 0, list_length(*params));
+			*params = lappend(*params, copyObject(p));
+			return true;
+		}
 	}
 	return false;
 }
 
 List *
-scan_attr_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, List *residual, double *sel, bool *all)
+scan_attr_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, List *residual, List **params, double *sel, bool *all)
 {
 	List	   *tests = NIL,
 			   *tested = NIL;
 
+	*params = NIL;
 	if (ii->ncolumns <= ii->nkeycolumns)
 		return NIL;
 	foreach_node(RestrictInfo, rinfo, residual)
 	{
 		List	   *before = tests;
+		int			pbefore = list_length(*params);
 
-		if (contain_volatile_functions((Node *) rinfo->clause) || !qual_test(ii, (Node *) rinfo->clause, &tests))
+		if (contain_volatile_functions((Node *) rinfo->clause) || !qual_test(ii, (Node *) rinfo->clause, &tests, params))
+		{
 			tests = before;
+			*params = list_truncate(*params, pbefore);
+		}
 		else
 			tested = lappend(tested, rinfo);
 	}

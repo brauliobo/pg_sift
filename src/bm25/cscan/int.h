@@ -101,6 +101,9 @@ typedef struct SiftScanState
 	SiftFilter *filter;
 	SiftAttrTest *attr;			/* tests of INCLUDE columns the ranker applies (SIFT_PRIV_ATTR) */
 	int			nattr;
+	ExprState **attr_param;		/* per-test Param ExprState (NULL for Const tests), length nattr_base */
+	Oid		   *attr_ptype;		/* per-test Param scalar or array-element type */
+	int			nattr_base;		/* tests from SIFT_PRIV_ATTR before semi tests are appended */
 	List	   *semi;			/* SIFT_PRIV_SEMI */
 	bool		semi_done;
 	SiftMatchIter *it;
@@ -143,6 +146,7 @@ typedef struct SiftScanState
 	bool		(*epq_score) (struct SiftScanState *ss, float4 *score);	/* the score of the row version of an EvalPlanQual recheck; NULL: from the index's plan */
 } SiftScanState;
 
+extern void eval_attrs(SiftScanState *ss, SiftAttrTest **out, int *nout);
 extern void load_semi(SiftScanState *ss);
 extern TupleTableSlot *fill_scan_slot(SiftScanState *ss, float4 score);
 extern bool scan_verify_kept(void *arg, ItemPointer tid, bool want_doc, text **doc);

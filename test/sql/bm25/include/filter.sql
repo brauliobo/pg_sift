@@ -47,7 +47,7 @@ INSERT INTO preds (flt, pushed) VALUES
 	('category_id = 7 AND label = ''label_a2''', true),
 	('tier = 1', true), ('tier <> 1', true), ('1 < tier', true), ('tier <= 1', true), ('tier >= 2', true), ('2 > tier', true), ('tier IN (0, 3)', true), ('tier IS NULL', true),
 	('active <> true', true), ('category_id = -1', true), ('category_id < 0', true), ('category_id <= -1', true), ('category_id > 99', true),
-	('created_at = ''2025-01-01''', true), ('counter_a = -5', true), ('tier < 1 AND active', true), ('category_id NOT IN (1, 2, 3)', false), ('category_id = 7 OR category_id = 8', false),
+	('created_at = ''2025-01-01''', true), ('counter_a = -5', true), ('tier < 1 AND active', true), ('category_id NOT IN (1, 2, 3)', true), ('category_id = 7 OR category_id = 8', false),
 	('category_id + 1 = 8', false), ('label = ''label_a2''', false);
 CREATE TABLE joins (n serial, flt text);
 INSERT INTO joins (flt) VALUES ('c.region = 3'), ('c.region IN (1, 2)'), ('c.region = 3 AND d.created_at >= ''2026-06-01''');
