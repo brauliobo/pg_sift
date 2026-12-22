@@ -67,16 +67,17 @@ uint64
 sift_f2_reclaimable_blocks(Relation rel, const SiftColMetaPageData *meta, BlockNumber top)
 {
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+	BlockNumber hw = Min(meta->high_water, nblocks);
 	SiftFsmStats fs = sift_fsm_stats_fast(rel);
 	uint64		reusable = sift_fsm_reusable_blocks(rel),
 				reclaimable = reusable + fs.quarantine_blocks + fs.struct_pending_blocks +
 					(nblocks > meta->high_water ? nblocks - meta->high_water : 0);
 	uint32		used;
 
-	if (top != InvalidBlockNumber && meta->high_water > top &&
+	if (top != InvalidBlockNumber && hw > top &&
 		(reusable > 0 || sift_fsm_meta_short_below(rel, top, false) == 0) &&
-		meta->high_water - top > (used = sift_fsm_meta_used_from(rel, top)))
-		reclaimable += Min((uint64) (meta->high_water - top - used), fs.meta_free);
+		hw - top > (used = sift_fsm_meta_used_from(rel, top)))
+		reclaimable += Min((uint64) (hw - top - used), fs.meta_free);
 	return reclaimable;
 }
 
