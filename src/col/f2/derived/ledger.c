@@ -422,6 +422,15 @@ retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *pre
 		memcpy(&desc, data, sizeof(desc));
 		if (desc.part_gen == seen) continue;
 		seen = desc.part_gen;
+		if ((desc.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 &&
+			(desc.flags & SIFT_PART_FLAG_PACKED_SLOT) == 0 &&
+			(desc.ext_flags & SIFT_PART_EXT_REMOTE) == 0)
+		{
+			const SiftExtent one = {desc.header_blk, 1};
+
+			sift_derived_retire_push(index, batch, &nbatch, &one, 1, horizon);
+			continue;
+		}
 		outer = MemoryContextSwitchTo(part);
 #ifdef SIFT_TESTING
 		MemoryContextCallback *cb = palloc_object(MemoryContextCallback);
@@ -535,18 +544,23 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 		w.gen = sift_manifest_new_gen(index, 1);
 		BlockNumber *blocks = NULL;
 		int nblocks = 0;
+		const bool	has_lookup_refs = ledger_has_flag(ledger, SIFT_DERIVED_LOOKUP_REFS);
+		const bool	has_slices = ledger_has_flag(ledger, SIFT_DERIVED_PAYLOAD_SLICE);
 		bool directory = index->rd_rel->relam != sift_catalog()->scope_am;
 		bool v3 = directory;
+		bool v4 = directory && sift_derived_dir_wants_v4(ledger, previous);
 
 #ifdef SIFT_TESTING
 		if (ledger->legacy == 20)
-			directory = v3 = false;
+			directory = v3 = v4 = false;
+		else if (ledger->legacy == 23)
+			v4 = false;
+		else if (ledger->legacy == 25)
+			v4 = directory;
 		else if (ledger->legacy != 0)
-			v3 = false;
+			v3 = v4 = false;
 #endif
 
-		const bool	has_lookup_refs = ledger_has_flag(ledger, SIFT_DERIVED_LOOKUP_REFS);
-		const bool	has_slices = ledger_has_flag(ledger, SIFT_DERIVED_PAYLOAD_SLICE);
 		const bool	has_diag = v3 && ledger->has_diag && sift_f24_ext_write_allowed();
 
 		diff = retirement_diff(ledger, previous);
@@ -559,7 +573,7 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 
 		if (!reuse_syn)
 			has_synopsis = sift_preagg_cost_synopsis_build(index, ledger, blk, w.gen,
-				(v3 ? SIFT_F23_DERIVED_DIR_V3 : directory ? SIFT_F21_PREAGG_GRANULE_DIR : 0) | (has_slices ? SIFT_F24_DERIVED_PAYLOAD_SLICES : 0), &synopsis);
+				(v4 ? (SIFT_F23_DERIVED_DIR_V3 | SIFT_F25_DERIVED_EPOCH_TREE) : v3 ? SIFT_F23_DERIVED_DIR_V3 : directory ? SIFT_F21_PREAGG_GRANULE_DIR : 0) | (has_slices ? SIFT_F24_DERIVED_PAYLOAD_SLICES : 0), &synopsis);
 		SIFT_CRASH_POINT_IF(below != InvalidBlockNumber, f2_derived_tail_move_post_p1_pre_p2);
 		publish = sift_manifest_publish_lock(index, LW_EXCLUSIVE);
 		Buffer      buf = sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE);
@@ -578,6 +592,7 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 		}
 
 		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 |
+									   SIFT_F25_DERIVED_EPOCH_TREE |
 									   SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS |
 									   SIFT_F24_DERIVED_PAYLOAD_SLICES | SIFT_F24_CONTRIB_TREE |
 									   SIFT_F24_DERIVED_DIAGNOSTICS | SIFT_F24_SCOPE_ABSORBED);
@@ -585,6 +600,8 @@ sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger,
 		{
 			meta->common.compat_flags |= SIFT_F23_DERIVED_DIR_V3;
 			meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_3);
+			if (v4)
+				meta->common.compat_flags |= SIFT_F25_DERIVED_EPOCH_TREE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 			if (ledger->corr_ack_seq != 0 || ledger->next_slice_id != 0)
 				meta->common.compat_flags |= SIFT_F24_LOGICAL_LINEAGE, meta->common.format_minor = Max(meta->common.format_minor, SIFT_F2_FMT_2_4);
 			if (has_diag)

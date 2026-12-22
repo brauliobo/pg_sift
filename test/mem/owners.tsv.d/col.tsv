@@ -2527,6 +2527,20 @@ col/f2/derived/ledger_dir.c	allocate loop*5	sift_derived_dir_touched_pages
 col/f2/derived/ledger_dir.c	allocate*2 loop	sift_derived_dir_read
 col/f2/derived/ledger_dir.c	loop	shape_of sift_derived_output_end
 col/f2/derived/ledger_dir_v3.c	loop	sift_derived_retire_push
+col/f2/derived/ledger_dir_v4.c	allocate	sift_derived_v4_leaf_decode_one
+col/f2/derived/ledger_dir_v4.c	allocate loop	sift_derived_v4_leaf_decode
+col/f2/derived/ledger_dir_v4.c	read	sift_derived_v4_read_root_branches
+col/f2/derived/ledger_dir_v4_write.c	allocate	v4_leaf_pack_try_lz4
+col/f2/derived/ledger_dir_v4_write.c	allocate*6 loop*7	sift_derived_v4_dir_write
+col/f2/derived/ledger_dir_v4_write.c	allocate*8 loop*2	v4_layout
+col/f2/derived/ledger_dir_v4_write.c	allocate*8 loop*4	v4_write_stream_bsort
+col/f2/derived/ledger_dir_v4_write.c	loop	v4_range_fits v4_shape_of
+col/f2/derived/ledger_dir_v4_write.c	loop*3	v4_leaf_pack_try_add
+col/f2/derived/ledger_epochs.c	allocate loop*3	sift_derived_write_epoch_tree
+col/f2/derived/ledger_epochs.c	allocate*2	epoch_tree_record_blk
+col/f2/derived/ledger_epochs.c	allocate*3 loop*2 read	read_epoch_tree_node
+col/f2/derived/ledger_epochs.c	allocate*4 loop*2	epoch_tree_layout
+col/f2/derived/ledger_epochs.c	loop	epoch_shape_of sift_derived_epoch_digest sift_derived_epoch_tree_max_pages sift_derived_read_epoch_tree
 col/f2/derived/par.c	allocate read	read_range
 col/f2/derived/par.c	allocate write*3	sift_derived_build_worker
 col/f2/derived/par.c	allocate*3 loop*4	sift_derived_parallel_refresh

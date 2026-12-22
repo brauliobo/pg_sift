@@ -120,7 +120,7 @@ collect_sample_records(Relation index, const SiftDerivedLedger *ledger,
 	if (!have_records)
 	{
 		if (root_blk != InvalidBlockNumber &&
-			(dir_flags & (SIFT_F23_DERIVED_DIR_V3 | SIFT_F21_PREAGG_GRANULE_DIR)) != 0)
+			(dir_flags & (SIFT_F25_DERIVED_EPOCH_TREE | SIFT_F23_DERIVED_DIR_V3 | SIFT_F21_PREAGG_GRANULE_DIR)) != 0)
 		{
 			SiftColMetaPageData tmp_meta = {0};
 			SiftDerivedLedger tmp_ledger = {0};
@@ -216,6 +216,31 @@ sift_preagg_cost_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 	if (ledger->header.derived_state != SIFT_DERIVED_READY ||
 		ledger->header.total_linked_rows == 0 || ledger->n <= 0)
 		return true;
+
+	/* Carry forward a recent large-ledger synopsis when total bytes changed by < 10%. */
+	if (ledger->n > 64)
+	{
+		SiftPreaggCostSynopsis cur;
+		bool		has_cur = false;
+
+		(void) sift_preagg_cost_synopsis_read_meta(index, &cur, &has_cur);
+		if (has_cur &&
+			cur.hdr.link_hdr.base_relnumber == ledger->header.base_relnumber &&
+			cur.hdr.link_hdr.spec_hash == ledger->header.spec_hash &&
+			cur.hdr.link_hdr.total_derived_bytes > 0)
+		{
+			const uint64 prev_b = cur.hdr.link_hdr.total_derived_bytes;
+			const uint64 cur_b = ledger->header.total_derived_bytes;
+			const uint64 diff_b = cur_b >= prev_b ? cur_b - prev_b : prev_b - cur_b;
+
+			if (diff_b * 10 <= prev_b)
+			{
+				*out = cur;
+				out->hdr.link_hdr = ledger->header;
+				return true;
+			}
+		}
+	}
 
 	scratch = AllocSetContextCreate(CurrentMemoryContext, "sift preagg cost synopsis", ALLOCSET_SMALL_SIZES);
 	old = MemoryContextSwitchTo(scratch);

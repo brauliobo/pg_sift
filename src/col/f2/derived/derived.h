@@ -254,6 +254,7 @@ typedef struct SiftDerivedLedger
 	bool directory;
 	bool keyed;
 	bool v3;
+	bool v4;
 	bool has_dv;
 	bool has_batch_cd;
 	bool lookup_certified;
@@ -263,7 +264,10 @@ typedef struct SiftDerivedLedger
 	bool scope_absorbed;		/* the summary of the scope leaves out deleted rows and may count column delta cells (SIFT_F24_SCOPE_ABSORBED) */
 	bool epochs_rev;			/* epoch chain uses EPOCH_REV_MAGIC (tail-to-head order) */
 	uint16 diag_flags;
+	uint16 epoch_levels;		/* V4 CoW B-tree EpochTree height (0 if inline or empty) */
 	uint32 diag_dirty_granules;
+	uint32 epoch_pages;			/* V4 EpochTree total pages (leaves + internal branches) */
+	uint64 epoch_digest;		/* V4 rolling 64-bit hash over validated epochs for O(1) unchanged check */
 	uint64 total_slack_bytes;
 	BlockNumber root_blk;
 	SiftConnStamp certified_lookup[2];
@@ -272,6 +276,8 @@ typedef struct SiftDerivedLedger
 	uint64      corr_ack_seq;
 	uint32      next_slice_id;
 	SiftDerivedEpoch *epochs;
+	int			epoch_nleaves;
+	int		   *epoch_leaf_end;
 	struct SiftJournalVerdict *verdict;
 	int			nleaves;
 	int		   *leaf_end;
@@ -663,7 +669,7 @@ extern SiftDerivedEpoch sift_derived_epoch_of(uint32 part_id, const SiftPartDesc
 static inline bool
 sift_derived_meta_has_dir(const SiftColMetaPageData *meta)
 {
-	return (meta->common.compat_flags & (SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3)) != 0;
+	return (meta->common.compat_flags & (SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 | SIFT_F25_DERIVED_EPOCH_TREE)) != 0;
 }
 extern bool sift_derived_epochs_sufficient(Relation index, const SiftDerivedOps *ops,
 										   const SiftColMetaPageData *meta, const SiftDerivedLedger *ledger);

@@ -911,9 +911,10 @@ derived_step(Oid indexoid, MaintainResult *res)
 		sift_progress_end_more(began, step == SIFT_MSTEP_MORE);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
 		const bool carry_tail = res != NULL && is_preagg && changed && last_refresh_payload_unchanged && step == SIFT_MSTEP_DONE && pre.clean && !pre.bloated && !pre.quarantined_bloat && RelationGetNumberOfBlocks(index) <= blocks_before;
-		const bool fresh_tail = carry_tail || (res != NULL && !is_preagg && changed && step == SIFT_MSTEP_DONE && pre.clean && !pre.bloated && sift_derived_fresh_tail(index, blocks_before, &meta_after));
+		const bool fresh_tail = carry_tail || (res != NULL && changed && step == SIFT_MSTEP_DONE && pre.clean && !pre.bloated && sift_derived_fresh_tail(index, blocks_before, &meta_after));
 
 		have_meta_after = fresh_tail && !carry_tail;
+		if (have_meta_after) sift_fsm_meta_pool_drain(index);
 		if (changed && !spent && !fresh_tail && sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
 		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
 			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);

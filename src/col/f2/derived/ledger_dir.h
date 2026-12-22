@@ -29,6 +29,7 @@ extern void sift_derived_dir_read(Relation index, const SiftColMetaPageData *met
 								  SiftDerivedRecord *first);
 struct SiftU64Set;
 
+extern bool sift_derived_dir_wants_v4(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous);
 extern BlockNumber sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger,
 										  const SiftDerivedLedger *previous, uint64 gen,
 										  SiftUncommittedGuard *guard, BlockNumber **blocks, int *nblocks,
