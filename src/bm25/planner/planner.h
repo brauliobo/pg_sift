@@ -64,8 +64,9 @@ extern PGDLLIMPORT const CustomScanMethods sift_count_plan_methods;
 /* bm25/cscan/cscan.c: CreateCustomScanState callback */
 extern Node *sift_create_scan_state(CustomScan *cscan);
 
-/* An INCLUDE value of an integer-like type as the int64 a segment holds (bm25/attr.c) */
+/* An INCLUDE value of an integer-like type as the int64 a segment holds, and back to a Datum (bm25/attr.c) */
 extern int64 sift_attr_datum(Oid type, Datum d);
+extern Datum sift_attr_to_datum(Oid type, int64 value);
 
 /* true if expr (a Var or an expression, RelabelTypes ignored) is the key of the sift index */
 extern bool sift_index_matches_key(IndexOptInfo *index, Node *expr);

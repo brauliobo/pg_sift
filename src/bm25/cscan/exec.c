@@ -320,6 +320,24 @@ sift_begin(CustomScanState *node, EState *estate, int eflags)
 	ss->tmpcx = sift_mem_allocset_create(estate->es_query_cxt, "sift recheck");
 	ss->wd = SIFT_OFFMASK_WORDS;
 	ss->vm_sb = UINT32_MAX;
+	if (ss->mode == SIFT_MODE_COUNT)
+	{
+		List	   *glist = list_nth_node(List, cs->custom_private, SIFT_NPRIV + 1);
+		ListCell   *lc = list_head(glist);
+
+		while (lc != NULL)
+		{
+			int			idx = ss->ngcols++;
+
+			SIFT_INVARIANT(idx < SIFT_ATTR_MAXCOLS, "sift: too many grouped count columns");
+			ss->gcol[idx] = DatumGetInt32(((Const *) lfirst(lc))->constvalue);
+			lc = lnext(glist, lc);
+			ss->gattno[idx] = (AttrNumber) DatumGetInt32(((Const *) lfirst(lc))->constvalue);
+			lc = lnext(glist, lc);
+			ss->gtype[idx] = DatumGetObjectId(((Const *) lfirst(lc))->constvalue);
+			lc = lnext(glist, lc);
+		}
+	}
 	init_cols(ss, cs);
 	init_keys(ss, cs);
 	foreach_ptr(Plan, child, cs->custom_plans)

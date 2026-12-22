@@ -54,6 +54,23 @@ sift_attr_datum(Oid t, Datum d)
 	}
 }
 
+Datum
+sift_attr_to_datum(Oid t, int64 v)
+{
+	switch (t)
+	{
+		case BOOLOID:
+			return BoolGetDatum(v != 0);
+		case INT2OID:
+			return Int16GetDatum(v);
+		case INT4OID:
+		case DATEOID:
+			return Int32GetDatum(v);
+		default:
+			return Int64GetDatum(v);
+	}
+}
+
 uint16
 sift_build_attr_layout(Relation index, Oid *types)
 {

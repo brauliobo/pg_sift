@@ -8,6 +8,8 @@
 
 #include "core/cmp.h"
 
+#define SIFT_ATTR_MAXCOLS	8
+
 enum SiftAttrState
 {
 	SIFT_AV_VALUE = 0,

@@ -40,7 +40,6 @@ StaticAssertDecl(offsetof(SiftDocSBRef, off) == 8, "SiftDocSBRef.off at offset 8
  * for the value v, the unknown code for a doc whose heap tuple was gone when the segment was written. A column that is not an integer-like type has
  * no rows (flags SIFT_ATTR_NOROWS): every doc passes its tests.
  */
-#define SIFT_ATTR_MAXCOLS	8
 #define SIFT_ATTR_NOROWS	1
 #define SIFT_ATTR_NOUNK		2		/* no doc of the SB is unknown in this column: base and unk are its exact range, and a test no value of it passes drops the SB (an older segment never sets it) */
 #define SIFT_ATTR_MAXWIDTH	56

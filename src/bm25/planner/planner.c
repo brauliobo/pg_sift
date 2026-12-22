@@ -9,6 +9,7 @@
 #include "catalog/pg_type.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/planner.h"
@@ -55,6 +56,8 @@ split_quals(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, bool ranked, S
 	c->attr_all = false;
 	c->semi = NIL;
 	c->semi_rels = NULL;
+	c->ngroup_cols = 0;
+	c->group_exprs = NIL;
 	if (ii->relam != sift_catalog()->am || ii->hypothetical || (ii->indpred != NIL && !ii->predOK))
 		return false;
 	foreach_node(RestrictInfo, rinfo, rel->baserestrictinfo)
@@ -512,12 +515,77 @@ plain_count(Node *expr)
 	return IsA(expr, Const) && !((Const *) expr)->constisnull;
 }
 
-/* The index every restriction of the rel is a sift qual of */
+/* Checks whether every GROUP BY key and output expression can be served by ii's int-like INCLUDE columns and plain_count() */
 static bool
-count_cand(PlannerInfo *root, RelOptInfo *rel, ScanCand *c)
+count_match_groups(IndexOptInfo *ii, List *group_exprs, List *target_exprs, ScanCand *c)
+{
+	c->ngroup_cols = 0;
+	c->group_exprs = NIL;
+	if (group_exprs == NIL)
+	{
+		foreach_ptr(Node, e, target_exprs)
+			if (!plain_count(e))
+				return false;
+		return true;
+	}
+	foreach_ptr(Node, ge, group_exprs)
+	{
+		Oid			type;
+		int			col = scan_include_col(ii, ge, &type);
+		Node	   *base = ge;
+		bool		seen = false;
+
+		if (col < 0)
+			return false;
+		while (IsA(base, RelabelType))
+			base = (Node *) ((RelabelType *) base)->arg;
+		for (int i = 0; i < c->ngroup_cols; i++)
+			if (c->group_col[i] == col)
+			{
+				seen = true;
+				break;
+			}
+		if (!seen)
+		{
+			c->group_col[c->ngroup_cols] = col;
+			c->group_attno[c->ngroup_cols] = ((Var *) base)->varattno;
+			c->group_type[c->ngroup_cols] = type;
+			c->ngroup_cols++;
+		}
+	}
+	if (c->ngroup_cols == 0)
+		return false;
+	foreach_ptr(Node, e, target_exprs)
+	{
+		Oid			type;
+		int			col;
+		bool		in_group = false;
+
+		if (plain_count(e))
+			continue;
+		col = scan_include_col(ii, e, &type);
+		if (col < 0)
+			return false;
+		for (int i = 0; i < c->ngroup_cols; i++)
+			if (c->group_col[i] == col)
+			{
+				in_group = true;
+				break;
+			}
+		if (!in_group)
+			return false;
+	}
+	c->group_exprs = group_exprs;
+	return true;
+}
+
+/* The index every restriction of the rel is a sift qual of (and whose INCLUDE columns cover any GROUP BY) */
+static bool
+count_cand(PlannerInfo *root, RelOptInfo *rel, List *group_exprs, List *target_exprs, ScanCand *c)
 {
 	foreach_node(IndexOptInfo, ii, rel->indexlist)
-		if (split_quals(root, rel, ii, false, c) && (c->residual == NIL || c->attr_all))
+		if (split_quals(root, rel, ii, false, c) && (c->residual == NIL || c->attr_all) &&
+			count_match_groups(ii, group_exprs, target_exprs, c))
 			return true;
 	return false;
 }
@@ -537,7 +605,7 @@ sorted_gather_of_ranked(Path *path)
 		DatumGetInt32(lsecond_node(Const, ((CustomPath *) sub)->custom_private)->constvalue) == SIFT_MODE_RANKED;
 }
 
-/* a bare count of a search is a path of its own, offered before the aggregate scan so that the scan's report (sift.explain_why) weighs it as a rival */
+/* a bare count (or grouped count over int-like INCLUDE columns) of a search is a path of its own, offered before the aggregate scan so that the scan's report (sift.explain_why) weighs it as a rival */
 static void
 count_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel)
 {
@@ -545,24 +613,35 @@ count_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_
 	ScanCand	c;
 	CustomPath *cp;
 	RangeTblEntry *rte;
+	List	   *group_exprs = NIL;
 
 	if (stage != UPPERREL_GROUP_AGG || !sift_enable_scan || sift_catalog()->am == InvalidOid ||
-		!parse->hasAggs || parse->groupClause != NIL || parse->groupingSets != NIL || parse->hasWindowFuncs ||
+		!parse->hasAggs || parse->groupingSets != NIL || parse->hasWindowFuncs ||
 		parse->hasTargetSRFs || parse->havingQual != NULL || parse->commandType != CMD_SELECT ||
 		root->rowMarks != NIL || input_rel->reloptkind != RELOPT_BASEREL ||
 		bms_membership(input_rel->relids) != BMS_SINGLETON)
 		return;
+	if (parse->groupClause != NIL && parse->distinctClause != NIL)
+		return;
 	rte = planner_rt_fetch(input_rel->relid, root);
 	if (rte->rtekind != RTE_RELATION || (rte->relkind != RELKIND_RELATION && rte->relkind != RELKIND_MATVIEW) || rte->tablesample || rte->inh)
 		return;
-	foreach_ptr(Node, e, output_rel->reltarget->exprs)
-		if (!plain_count(e))
+	foreach_node(SortGroupClause, sgc, parse->groupClause)
+	{
+		Node	   *ge = get_sortgroupclause_expr(sgc, parse->targetList);
+
+		if (ge == NULL)
 			return;
-	if (!count_cand(root, input_rel, &c))
+		group_exprs = lappend(group_exprs, ge);
+	}
+	if (!count_cand(root, input_rel, group_exprs, output_rel->reltarget->exprs, &c))
 		return;
 	cp = count_path(root, input_rel, output_rel, &c, rte->relid, 0);
+	if (cp == NULL)
+		return;
 	add_path(output_rel, &cp->path);
-	add_parallel_count(root, input_rel, output_rel, &c, rte->relid);
+	if (c.ngroup_cols == 0)
+		add_parallel_count(root, input_rel, output_rel, &c, rte->relid);
 }
 
 static void

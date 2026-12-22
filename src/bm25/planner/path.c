@@ -786,31 +786,49 @@ unknown_query_path(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, const ScanEs
 		*best = cp;
 }
 
-/* The count of the participants of nworkers workers (0: one process) */
+/* The count of the participants of nworkers workers (0: one process); NULL when grouped count exceeds work_mem */
 CustomPath *
 count_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, ScanCand *c, Oid heapoid, int nworkers)
 {
-	CustomPath *cp = make_path(heapoid, output_rel, c, SIFT_MODE_COUNT, 0, 0, &sift_count_path_methods, NULL);
+	CustomPath *cp;
 	ScanCost	sc;
-	double		divisor = sift_par_divisor(nworkers);
+	double		divisor = sift_par_divisor(nworkers),
+				groups = 1.0;
 	Cost		dict,
 				vet,
 				shared;
+	List	   *glist = NIL;
 
-	cp->custom_private = lappend(cp->custom_private, extract_actual_clauses(c->residual, false));
 	scan_cost(root, input_rel, c, false, &sc);
+	if (c->ngroup_cols > 0)
+	{
+		groups = clamp_row_est(estimate_num_groups(root, c->group_exprs, sc.docs, NULL, NULL));
+		if (groups * ((double) c->ngroup_cols * sizeof(int64) + 24.0) > (double) work_mem * 512.0)
+			return NULL;
+		for (int i = 0; i < c->ngroup_cols; i++)
+		{
+			glist = lappend(glist, makeConst(INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(c->group_col[i]), false, true));
+			glist = lappend(glist, makeConst(INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(c->group_attno[i]), false, true));
+			glist = lappend(glist, makeConst(OIDOID, -1, InvalidOid, sizeof(Oid), ObjectIdGetDatum(c->group_type[i]), false, true));
+		}
+	}
+	cp = make_path(heapoid, output_rel, c, SIFT_MODE_COUNT, 0, 0, &sift_count_path_methods, NULL);
+	cp->custom_private = lappend(cp->custom_private, extract_actual_clauses(c->residual, false));
+	cp->custom_private = lappend(cp->custom_private, glist);
 	dict = parallel_dict_cost(&sc.idx, nworkers);
 	vet = sift_relid_is_sift_table(heapoid) ? sc.docs * SIFT_TABLE_VET_OPS * cpu_operator_cost :
 		Min(sc.docs, Max(input_rel->pages, 1)) * sc.page + sc.docs * cpu_tuple_cost;
 	shared = (sc.idx.known ? sc.idx.cost - dict : 0) +
 		(c->attr != NIL ? c->attr_sel : 1.0 - input_rel->allvisfrac) * vet +
 		sc.docs * cpu_operator_cost * POSTING_CPU_FRACTION;
-	cp->path.rows = 1;
+	if (c->ngroup_cols > 0)
+		shared += sc.docs * (c->ngroup_cols + 1) * cpu_operator_cost * 0.25;
+	cp->path.rows = groups;
 	cp->path.parallel_safe = parallel_ok(output_rel);
 	cp->path.parallel_aware = nworkers > 0;
 	cp->path.parallel_workers = nworkers;
 	cp->path.startup_cost = dict + shared / divisor;
-	cp->path.total_cost = cp->path.startup_cost + cpu_tuple_cost;
+	cp->path.total_cost = cp->path.startup_cost + groups * cpu_tuple_cost;
 	return cp;
 }
 

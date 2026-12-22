@@ -30,6 +30,11 @@ typedef struct ScanCand
 	List	   *semi;				/* SIFT_PRIV_SEMI: tables of the join the scan reads the keys of, to test the INCLUDE column they are joined on */
 	Relids		semi_rels;			/* ... and their rels: the rows the join keeps of the scan's are then the scan's own */
 	bool		attr_all;			/* they are every residual qual: nothing is checked late */
+	int			ngroup_cols;		/* grouped count: distinct int-like INCLUDE group keys (0: scalar count) */
+	int			group_col[SIFT_ATTR_MAXCOLS];
+	AttrNumber	group_attno[SIFT_ATTR_MAXCOLS];
+	Oid			group_type[SIFT_ATTR_MAXCOLS];
+	List	   *group_exprs;		/* raw GROUP BY expressions for estimate_num_groups */
 } ScanCand;
 
 typedef struct ScoreRefs
@@ -69,6 +74,7 @@ typedef struct ScanEst
 } ScanEst;
 
 /* bm25/planner/attr.c: the residual quals that the ranker can test on the INCLUDE columns of the index */
+extern int scan_include_col(IndexOptInfo *ii, Node *expr, Oid *type);
 extern List *scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *rels, double *sel);
 extern List *scan_attr_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, List *residual, double *sel, bool *all);
 

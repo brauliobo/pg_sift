@@ -22,6 +22,7 @@ typedef struct SiftCol
 {
 	SiftColKind kind;
 	int			attno;
+	int			gidx;			/* SIFT_MODE_COUNT: index into gcol[] for COL_VAR */
 } SiftCol;
 
 typedef struct SiftTotals
@@ -84,6 +85,13 @@ typedef struct SiftScanState
 	bool		started;
 	bool		empty;				/* a query is NULL: no rows */
 	bool		done;				/* count: row returned */
+	int			ngcols;				/* grouped count: number of INCLUDE group keys (0: scalar count) */
+	int			gcol[SIFT_ATTR_MAXCOLS];
+	AttrNumber	gattno[SIFT_ATTR_MAXCOLS];
+	Oid			gtype[SIFT_ATTR_MAXCOLS];
+	SiftGroupCounts gcounts;
+	int			gpos;
+	bool		gdone;
 	bool		need_heap;
 	SiftIndexState *st;
 	SiftPlan   *plan;

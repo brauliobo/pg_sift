@@ -224,23 +224,6 @@ keyed_page_load(SiftScanState *ss, KeyedPage *cache, SiftKey key)
 	return -1;
 }
 
-static Datum
-attr_key_datum(Oid type, int64 value)
-{
-	switch (type)
-	{
-		case BOOLOID:
-			return BoolGetDatum(value != 0);
-		case INT2OID:
-			return Int16GetDatum(value);
-		case INT4OID:
-		case DATEOID:
-			return Int32GetDatum(value);
-		default:
-			return Int64GetDatum(value);
-	}
-}
-
 static bool
 keyed_include(const SiftAttrBlock *ab, int pg, SiftKey key, Oid type, Datum *value, bool *isnull)
 {
@@ -250,7 +233,7 @@ keyed_include(const SiftAttrBlock *ab, int pg, SiftKey key, Oid type, Datum *val
 	if (state == SIFT_AV_UNKNOWN)
 		return false;
 	*isnull = state == SIFT_AV_NULL;
-	*value = *isnull ? 0 : attr_key_datum(type, v);
+	*value = *isnull ? 0 : sift_attr_to_datum(type, v);
 	return true;
 }
 

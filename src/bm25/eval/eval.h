@@ -288,6 +288,33 @@ extern int64 sift_eval_count_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn v
 									SiftNextRangeFn next, void *next_arg);
 
 /*
+ * Grouped count(*) over int-like INCLUDE columns (bm25/count.c):
+ * keys[g * nkeys + k] holds the int64 value of group g's k-th key (0 when NULL),
+ * nulls[g] has bit k set when key k is NULL, counts[g] is the visible row count.
+ */
+typedef struct SiftGroupCounts
+{
+	int			nkeys;
+	int			ngroups;
+	int			cap;
+	uint32		htcap;
+	int64	   *keys;
+	uint8	   *nulls;
+	int64	   *counts;
+	uint32	   *slots;			/* 1-based index into keys/nulls/counts, 0 = empty */
+} SiftGroupCounts;
+
+/*
+ * Heap fallback for grouped count: verifies visibility, residual quals and (when want_doc)
+ * returns the indexed text in *doc; on success fills keys[0..nkeys-1] (0 when NULL) and *nullmask.
+ */
+typedef bool (*SiftGroupVerifyFn) (void *arg, ItemPointer tid, bool want_doc, text **doc,
+								   int64 *keys, uint8 *nullmask);
+
+extern int64 sift_eval_count_grouped(SiftPlan *plan, SiftVis *vis, const int *gcols, int ngcols,
+									 SiftGroupVerifyFn verify, void *arg, SiftGroupCounts *gc);
+
+/*
  * The visible matches page by page in heap order, what sift_eval_count counts: fn gets the offsets
  * (bit off-1) that survive visibility and the phrase recheck of every page with any. Returns the
  * total.

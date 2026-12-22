@@ -50,8 +50,22 @@ init_cols(SiftScanState *ss, CustomScan *cs)
 		Node	   *e = (Node *) te->expr;
 		bool		is_max;
 
+		while (IsA(e, RelabelType))
+			e = (Node *) ((RelabelType *) e)->arg;
 		if (IsA(e, Var))
-			ss->col[i] = (SiftCol) {COL_VAR, ((Var *) e)->varattno};
+		{
+			ss->col[i] = (SiftCol) {COL_VAR, ((Var *) e)->varattno, -1};
+			if (ss->mode == SIFT_MODE_COUNT)
+			{
+				for (int g = 0; g < ss->ngcols; g++)
+					if (ss->gattno[g] == ss->col[i].attno)
+					{
+						ss->col[i].gidx = g;
+						break;
+					}
+				SIFT_INVARIANT(ss->col[i].gidx >= 0, "sift: grouped count column not in group keys");
+			}
+		}
 		else if (IsA(e, Aggref))
 			ss->col[i].kind = COL_COUNT;
 		else if (sift_is_score_expr(e, cs->scan.scanrelid, &is_max))
@@ -242,6 +256,9 @@ close_scan(SiftScanState *ss)
 	/* what a rescan must keep is not a child of what it resets (a recheck after it works in a context that is gone) */
 	SIFT_INVARIANT(MemoryContextGetParent(ss->tmpcx) == ss->css.ss.ps.state->es_query_cxt, "the recheck context of a scan does not outlive its rescan");
 	ss->started = ss->done = ss->empty = false;
+	ss->gcounts = (SiftGroupCounts) {0};
+	ss->gpos = 0;
+	ss->gdone = false;
 	ss->kcx = NULL;
 	ss->krows = NULL;
 	ss->nkrows = ss->kpos = 0;
@@ -557,22 +574,105 @@ ranked_next(SiftScanState *ss)
 	}
 }
 
+static bool
+scan_group_verify(void *arg, ItemPointer tid, bool want_doc, text **doc, int64 *keys, uint8 *nullmask)
+{
+	SiftScanState *ss = arg;
+	ExprContext *econtext = ss->css.ss.ps.ps_ExprContext;
+	uint8		nm = 0;
+
+	if (!ranked_tuple_visible(ss, tid))
+		return false;
+	if (ss->quals)
+	{
+		ResetExprContext(econtext);
+		econtext->ecxt_scantuple = ss->heapslot;
+		if (!ExecQual(ss->quals, econtext))
+			return false;
+	}
+	if (want_doc && (*doc = index_text(ss)) == NULL)
+		return false;
+	for (int i = 0; i < ss->ngcols; i++)
+	{
+		bool		isnull;
+		Datum		d = sift_tbl_slot_getattr(ss->heap, ss->heapslot, ss->gattno[i], &isnull);
+
+		if (isnull)
+		{
+			keys[i] = 0;
+			nm |= (uint8) (1U << i);
+		}
+		else
+			keys[i] = sift_attr_datum(ss->gtype[i], d);
+	}
+	*nullmask = nm;
+	return true;
+}
+
 static TupleTableSlot *
 count_next(SiftScanState *ss)
 {
 	TupleTableSlot *slot = ss->css.ss.ss_ScanTupleSlot;
-	int64		n = ss->empty ? 0 :
-		sift_eval_count_ranges(ss->plan, &ss->vis, scan_verify, ss, ss->par.sh ? sift_par_next_range : NULL, &ss->par);
 
-	ss->done = true;
-	pgstat_count_index_tuples(ss->index, n);
-	ExecClearTuple(slot);
-	for (int i = 0; i < ss->ncols; i++)
+	if (ss->ngcols > 0)
 	{
-		slot->tts_values[i] = Int64GetDatum(n);
-		slot->tts_isnull[i] = false;
+		int			idx;
+
+		if (!ss->gdone)
+		{
+			int64		n = 0;
+
+			if (!ss->empty)
+			{
+				MemoryContext old = MemoryContextSwitchTo(ss->cxt);
+
+				n = sift_eval_count_grouped(ss->plan, &ss->vis, ss->gcol, ss->ngcols,
+											scan_group_verify, ss, &ss->gcounts);
+				MemoryContextSwitchTo(old);
+			}
+			ss->gdone = true;
+			pgstat_count_index_tuples(ss->index, n);
+		}
+		if (ss->gpos >= ss->gcounts.ngroups)
+		{
+			ss->done = true;
+			return NULL;
+		}
+		idx = ss->gpos++;
+		ExecClearTuple(slot);
+		for (int i = 0; i < ss->ncols; i++)
+		{
+			if (ss->col[i].kind == COL_COUNT)
+			{
+				slot->tts_values[i] = Int64GetDatum(ss->gcounts.counts[idx]);
+				slot->tts_isnull[i] = false;
+			}
+			else
+			{
+				int			g = ss->col[i].gidx;
+				bool		isnull = ((ss->gcounts.nulls[idx] >> g) & 1) != 0;
+
+				slot->tts_isnull[i] = isnull;
+				slot->tts_values[i] = isnull ? (Datum) 0 :
+					sift_attr_to_datum(ss->gtype[g], ss->gcounts.keys[(Size) idx * ss->ngcols + g]);
+			}
+		}
+		return ExecStoreVirtualTuple(slot);
 	}
-	return ExecStoreVirtualTuple(slot);
+	{
+		int64		n = ss->empty ? 0 :
+			sift_eval_count_ranges(ss->plan, &ss->vis, scan_verify, ss, ss->par.sh ? sift_par_next_range : NULL, &ss->par);
+
+		ss->done = true;
+		pgstat_count_index_tuples(ss->index, n);
+		ExecClearTuple(slot);
+		for (int i = 0; i < ss->ncols; i++)
+		{
+			slot->tts_values[i] = Int64GetDatum(n);
+			slot->tts_isnull[i] = false;
+		}
+		return ExecStoreVirtualTuple(slot);
+	}
 }
 
 static TupleTableSlot *

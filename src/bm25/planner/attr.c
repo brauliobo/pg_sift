@@ -39,8 +39,8 @@ date_type(Oid t)
 }
 
 /* The position of the INCLUDE column that expr is, -1 when it is none */
-static int
-include_col(IndexOptInfo *ii, Node *expr, Oid *type)
+int
+scan_include_col(IndexOptInfo *ii, Node *expr, Oid *type)
 {
 	Var		   *var;
 
@@ -148,7 +148,7 @@ qual_test(IndexOptInfo *ii, Node *clause, List **tests)
 	Oid			type;
 	int			col;
 
-	if (IsA(clause, Var) && (col = include_col(ii, clause, &type)) >= 0 && type == BOOLOID)
+	if (IsA(clause, Var) && (col = scan_include_col(ii, clause, &type)) >= 0 && type == BOOLOID)
 	{
 		*tests = add_test(*tests, col, SIFT_AT_EQ, 1, NULL, 0);
 		return true;
@@ -157,7 +157,7 @@ qual_test(IndexOptInfo *ii, Node *clause, List **tests)
 	{
 		Node	   *arg = linitial(((BoolExpr *) clause)->args);
 
-		if (IsA(arg, Var) && (col = include_col(ii, arg, &type)) >= 0 && type == BOOLOID)
+		if (IsA(arg, Var) && (col = scan_include_col(ii, arg, &type)) >= 0 && type == BOOLOID)
 		{
 			*tests = add_test(*tests, col, SIFT_AT_EQ, 0, NULL, 0);
 			return true;
@@ -168,7 +168,7 @@ qual_test(IndexOptInfo *ii, Node *clause, List **tests)
 	{
 		NullTest   *nt = (NullTest *) clause;
 
-		if (nt->argisrow || (col = include_col(ii, (Node *) nt->arg, &type)) < 0)
+		if (nt->argisrow || (col = scan_include_col(ii, (Node *) nt->arg, &type)) < 0)
 			return false;
 		*tests = add_test(*tests, col, nt->nulltesttype == IS_NULL ? SIFT_AT_ISNULL : SIFT_AT_NOTNULL, 0, NULL, 0);
 		return true;
@@ -181,9 +181,9 @@ qual_test(IndexOptInfo *ii, Node *clause, List **tests)
 		int			code;
 		Const	   *c;
 
-		if ((col = include_col(ii, l, &type)) >= 0 && IsA(r, Const))
+		if ((col = scan_include_col(ii, l, &type)) >= 0 && IsA(r, Const))
 			c = (Const *) r, code = cmp_op(op->opno, type);
-		else if ((col = include_col(ii, r, &type)) >= 0 && IsA(l, Const))
+		else if ((col = scan_include_col(ii, r, &type)) >= 0 && IsA(l, Const))
 			c = (Const *) l, code = commute(cmp_op(op->opno, type));
 		else
 			return false;
@@ -206,7 +206,7 @@ qual_test(IndexOptInfo *ii, Node *clause, List **tests)
 					m = 0;
 		int64	   *set;
 
-		if (!sa->useOr || list_length(sa->args) != 2 || (col = include_col(ii, linitial(sa->args), &type)) < 0 || !IsA(lsecond(sa->args), Const) ||
+		if (!sa->useOr || list_length(sa->args) != 2 || (col = scan_include_col(ii, linitial(sa->args), &type)) < 0 || !IsA(lsecond(sa->args), Const) ||
 			cmp_op(sa->opno, type) != SIFT_AT_EQ)
 			return false;
 		c = (Const *) lsecond(sa->args);
@@ -298,7 +298,7 @@ static bool
 add_semi(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Node *docs_side, Node *key_side, Oid opno, List **semi, Relids *rels, double *sel)
 {
 	Oid			type;
-	int			col = include_col(ii, docs_side, &type);
+	int			col = scan_include_col(ii, docs_side, &type);
 	Var		   *kv;
 	RelOptInfo *dim;
 	RangeTblEntry *rte;
