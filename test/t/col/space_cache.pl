@@ -29,11 +29,11 @@ sub fixture
 	my $view = $kind eq 'tbl' ? "sift.table_segments('s')" : $kind eq 'col' ? "sift.col_segments('idx')" : "sift.segments('idx')";
 	return ($rel, $view);
 }
-# VACUUM of a BM25 index seals its open buffer (a fresh buffer already holds the 8 pages that threshold asks), so none is left to relocate: the space step runs alone
+# VACUUM of a BM25 or Format 1 col index seals/rotates its tail open buffer before the space step runs, so none is left to relocate: run the space step alone
 sub space_step
 {
 	my ($kind, $rel) = @_;
-	return $kind eq 'bm25' ? "SELECT sift._test_space('$rel')" : 'VACUUM s';
+	return $kind eq 'tbl' ? 'VACUUM s' : "SELECT sift._test_space('$rel')";
 }
 for my $kind (qw(bm25 col tbl))
 {
