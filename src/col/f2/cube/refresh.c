@@ -239,6 +239,8 @@ plan_dirty_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const S
 			p->dirty_refs = palloc0(sizeof(uint64) * Max(p->old->l1_count, 1));
 		if (meas_only && sift_scope_take_rows(old, spec, pm, d, src, held, nheld, hits->g, hits->n, p, job))
 			return;
+		if (meas_only && nheld == 0 && sift_scope_patch_membership(old, spec, pm, d, src, hits->g, hits->n, p, job))
+			return;
 		for (uint32 i = 0; i < p->old->l1_count; i++)
 		{
 			const SiftScopeL1Node *nd = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});

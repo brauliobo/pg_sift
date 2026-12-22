@@ -283,8 +283,11 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	for (uint32 p = 0; p < job->nplans; p++)
 		for (uint32 i = 0; i < job->plans[p].ndead; i++)
 			dead[job->plans[p].dead_slices[i]] = true;
-	for (base = nl0; base > 0 && dead[base - 1]; base--)
-		;
+	if (job->new_l0_slices == 0)
+		for (base = nl0; base > 0 && dead[base - 1]; base--)
+			;
+	else
+		base = nl0;
 	for (uint32 i = 0, live = 0; i < base; i++)
 	{
 		tomb += dead[i];
@@ -292,7 +295,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		live += !dead[i];
 	}
 	live_old = base - tomb;
-	renumber = tomb > live_old;
+	renumber = job->new_l0_slices == 0 && tomb > live_old;
 	if (!renumber)
 	{
 		pfree(rank);
@@ -324,7 +327,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 			memcpy(mgidx + off[o], by_ord[o]->mask, sizeof(uint32) * by_ord[o]->nmask);
 	mask = (SiftScopeGranMask) {off, mgidx, job->all_lo, job->all_hi};
 
-	bs.slice_base = base;
+	bs.slice_base = base + job->new_l0_slices;
 	bs.flags |= old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY;
 	bs.l1_full_shape = job->all_hi > job->all_lo &&
 		(old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 &&
@@ -396,6 +399,29 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	}
 	pfree(dead);
 	pfree(swap);
+	if (job->new_l0_slices > 0)
+	{
+		const SiftSliceSwap **added = palloc0(sizeof(*added) * job->new_l0_slices);
+
+		for (uint32 p = 0; p < job->nplans; p++)
+			for (uint32 i = 0; i < job->plans[p].nslices; i++)
+			{
+				const SiftSliceSwap *sw = &job->plans[p].slices[i];
+
+				if (sw->slice_id >= base)
+					added[sw->slice_id - base] = sw;
+			}
+		for (uint32 i = 0; i < job->new_l0_slices; i++)
+		{
+			SiftScopeL0SliceEntry e = added[i]->entry;
+
+			sift_scpool_append(&pool, added[i]->bytes, e.cube_len);
+			e.cube_off = (uint32) (pool.len - e.cube_len);
+			sift_scpool_append(&entries_pool, &e, sizeof(e));
+			nentries++;
+		}
+		pfree(added);
+	}
 	for (uint32 i = 0; i < fresh.hdr.nl0_slices; i++)
 	{
 		SiftScopeL0SliceEntry e = *sift_scope_slice_at(&fresh, i, &(SiftScopeL0SliceEntry) {0});

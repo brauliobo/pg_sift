@@ -604,8 +604,10 @@ sift_scube_group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, 
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
 		if (de != NULL && sm[m].nn > 0)
-			sift_ext_merge(&a->shape, m, dm[m].nn > 0, true, &de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
-						   se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt);
+			sift_ext_merge2(&a->shape, m, dm[m].nn > 0, true, &de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
+							&de[m].min2_pack, &de[m].max2_pack,
+							se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt,
+							se[m].min2_pack, se[m].max2_pack);
 		dm[m].nn += sm[m].nn;
 		if (is_float(a, m))
 			dm[m].sum_f += sm[m].sum_f;
@@ -693,9 +695,11 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
 		dm[m].nn -= sm[m].nn;
-		if (de != NULL && sift_ext_sub(&a->shape, m, sm[m].nn > 0, dm[m].nn,
-									   &de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
-									   se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt))
+		if (de != NULL && sift_ext_sub2(&a->shape, m, sm[m].nn > 0, dm[m].nn,
+										&de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
+										&de[m].min2_pack, &de[m].max2_pack,
+										se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt,
+										se[m].min2_pack, se[m].max2_pack))
 			mask |= UINT64CONST(1) << m;
 		if (is_float(a, m))
 		{
@@ -758,9 +762,11 @@ sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftS
 		l->sum_f -= o->sum_f;
 		l->sumsq -= o->sumsq;
 		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
-		if (sift_ext_sub(&s, m, has, (dst->row_count - src->row_count) - l->nnull,
-						 &l->min, &l->max, &l->min_cnt, &l->max_cnt,
-						 o->min, o->max, o->min_cnt, o->max_cnt))
+		if (sift_ext_sub2(&s, m, has, (dst->row_count - src->row_count) - l->nnull,
+						  &l->min, &l->max, &l->min_cnt, &l->max_cnt,
+						  &l->min2_pack, &l->max2_pack,
+						  o->min, o->max, o->min_cnt, o->max_cnt,
+						  o->min2_pack, o->max2_pack))
 		{
 			loss->leaves |= UINT32_C(1) << m;
 			mask |= SIFT_SUB_BOUNDS;

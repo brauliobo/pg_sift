@@ -77,9 +77,11 @@ sub_day_table(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeSub
 			dl->sum_f -= sl->sum_f;
 			dl->sumsq -= sl->sumsq;
 			dl->zflags |= sl->zflags & SIFT_SLA_SUMSQ_OVF;
-			if (sift_ext_sub(&dst->shape, m, src_has, (de->row_count - se->row_count) - dl->nnull,
-							 &dl->min, &dl->max, &dl->min_cnt, &dl->max_cnt,
-							 sl->min, sl->max, sl->min_cnt, sl->max_cnt))
+			if (sift_ext_sub2(&dst->shape, m, src_has, (de->row_count - se->row_count) - dl->nnull,
+							  &dl->min, &dl->max, &dl->min_cnt, &dl->max_cnt,
+							  &dl->min2_pack, &dl->max2_pack,
+							  sl->min, sl->max, sl->min_cnt, sl->max_cnt,
+							  sl->min2_pack, sl->max2_pack))
 				loss->leaves |= UINT32_C(1) << m;
 			if (de->row_count - se->row_count == dl->nnull)
 				dl->sum_f = 0.0;
@@ -429,9 +431,11 @@ merge_leaf_bounds(SiftScopeCubeAcc *dst, const SiftScopeLeafAgg *src, uint64 src
 			sift_scube_leaf_add_f(&dst->leaf[m], src[m].sum_f);
 		if (((loss->leaves >> m) & 1) && src_rows > src[m].nnull)
 		{
-			sift_ext_merge(&dst->shape, m, (*seen >> m) & 1, true,
-						   &dst->leaf[m].min, &dst->leaf[m].max, &dst->leaf[m].min_cnt, &dst->leaf[m].max_cnt,
-						   src[m].min, src[m].max, src[m].min_cnt, src[m].max_cnt);
+			sift_ext_merge2(&dst->shape, m, (*seen >> m) & 1, true,
+							&dst->leaf[m].min, &dst->leaf[m].max, &dst->leaf[m].min_cnt, &dst->leaf[m].max_cnt,
+							&dst->leaf[m].min2_pack, &dst->leaf[m].max2_pack,
+							src[m].min, src[m].max, src[m].min_cnt, src[m].max_cnt,
+							src[m].min2_pack, src[m].max2_pack);
 			*seen |= UINT32_C(1) << m;
 		}
 	}
@@ -547,7 +551,8 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 
 bool
 sift_scope_patch_node(const SiftScopeMeta *old, const SiftScopeL1Node *nd, uint64 dirty_mask,
-				   const SiftKeySubState *grans, uint32 ngrans, const SiftKeySubState *adds, SiftScopeShape l1_sh,
+				   const SiftKeySubState *grans, uint32 ngrans, const SiftKeySubState *adds,
+				   const SiftScopeGranRef *ref_overrides, SiftScopeShape l1_sh,
 				   bool has_time, bool dual_excl, SiftKeyNodeRec *out, bool *time_widened)
 {
 	SiftScopeGranRef old_refs[SIFT_SCOPE_L1_CAP], clean_refs[SIFT_SCOPE_L1_CAP];
@@ -586,7 +591,10 @@ sift_scope_patch_node(const SiftScopeMeta *old, const SiftScopeL1Node *nd, uint6
 		sift_scope_sub_state_free(&nd_ex);
 		return false;
 	}
-	sift_scope_node_refs(old, nd, old_refs);
+	if (ref_overrides != NULL)
+		memcpy(old_refs, ref_overrides, sizeof(SiftScopeGranRef) * nd->nrefs);
+	else
+		sift_scope_node_refs(old, nd, old_refs);
 	for (uint32 q = 0; q < nd->nrefs; q++)
 		if (!(dirty_mask & (UINT64_C(1) << q)))
 		{
@@ -824,7 +832,7 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 		}
 		if (exact && !all_dirty)
 		{
-			if (sift_scope_patch_node(old, node, mask, grans, ng, NULL, l2.l1_sh, l2.has_time, l2.dual_excl,
+			if (sift_scope_patch_node(old, node, mask, grans, ng, NULL, NULL, l2.l1_sh, l2.has_time, l2.dual_excl,
 								   &patched[i], &widened[i]))
 				any_patched = true;
 			else if (p->old->l1_count == 1)

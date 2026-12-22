@@ -299,9 +299,11 @@ sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScop
 
 		if ((loss->leaves >> m & 1) && src->row_count > src->leaf[m].nnull && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
 		{
-			sift_ext_merge(&all->shape, m, (*seen >> m) & 1, true,
-						   &leaf->min, &leaf->max, &leaf->min_cnt, &leaf->max_cnt,
-						   src->leaf[m].min, src->leaf[m].max, src->leaf[m].min_cnt, src->leaf[m].max_cnt);
+			sift_ext_merge2(&all->shape, m, (*seen >> m) & 1, true,
+							&leaf->min, &leaf->max, &leaf->min_cnt, &leaf->max_cnt,
+							&leaf->min2_pack, &leaf->max2_pack,
+							src->leaf[m].min, src->leaf[m].max, src->leaf[m].min_cnt, src->leaf[m].max_cnt,
+							src->leaf[m].min2_pack, src->leaf[m].max2_pack);
 			*seen |= UINT32_C(1) << m;
 		}
 		if ((loss->float_leaves >> m & 1) && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
@@ -327,9 +329,11 @@ sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScop
 			{
 				if ((loss->groups >> m & 1) && sm[m].nn > 0)
 				{
-					sift_ext_merge(&all->shape, m, dm[m].nn > 0, true,
-								   &de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
-								   se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt);
+					sift_ext_merge2(&all->shape, m, dm[m].nn > 0, true,
+									&de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
+									&de[m].min2_pack, &de[m].max2_pack,
+									se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt,
+									se[m].min2_pack, se[m].max2_pack);
 					dm[m].nn = 1;
 				}
 				if (loss->float_groups >> m & 1)

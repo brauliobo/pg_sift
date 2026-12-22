@@ -273,7 +273,8 @@ extern bool sift_scope_load_l2_state(const SiftScopeMeta *old, const SiftScopeL2
 /* nd plus the measures of adds ([ngrans], NULL: none) less the cubes of grans and the refs of dirty_mask, into out; false when a bound of
  * what stays is lost (time_widened: a day bound) */
 extern bool sift_scope_patch_node(const SiftScopeMeta *old, const SiftScopeL1Node *nd, uint64 dirty_mask,
-								  const SiftKeySubState *grans, uint32 ngrans, const SiftKeySubState *adds, SiftScopeShape l1_sh,
+								  const SiftKeySubState *grans, uint32 ngrans, const SiftKeySubState *adds,
+								  const SiftScopeGranRef *ref_overrides, SiftScopeShape l1_sh,
 								  bool has_time, bool dual_excl, SiftKeyNodeRec *out, bool *time_widened);
 
 /* A level-0 slice a kept node still names, written again with the rows it keeps (entry.cube_len bytes) */
@@ -294,6 +295,9 @@ typedef struct SiftSliceSwap
 extern bool sift_scope_take_rows(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
 								 const SiftScopeDirty *d, const SiftScopeGranSource *src, const uint32 *taken, uint32 ntaken,
 								 const uint32 *live, uint32 nlive, SiftKeyPlan *p, SiftRefreshJob *job);
+extern bool sift_scope_patch_membership(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
+										const SiftScopeDirty *d, const SiftScopeGranSource *src,
+										const uint32 *hits, uint32 nhits, SiftKeyPlan *p, SiftRefreshJob *job);
 extern void sift_scope_free_taken(SiftKeyPlan *p);
 /* For each of the nl0 slices of the old object, the swap a plan holds for it (NULL: none) */
 extern const SiftSliceSwap **sift_scope_slice_swaps(const SiftKeyPlan *plans, uint32 nplans, uint32 nl0);

@@ -176,8 +176,8 @@ fill_cell_cube(SiftScopeCubeAcc *a, const SiftScopePreaggCell *cell, bool has_ti
 				const uint64 nn = cell->row_count - la->nnull;
 
 				if (ge != NULL && nn > 0)
-					sift_ext_merge(sh, m, gm[m].nn > 0, true, &ge[m].min, &ge[m].max, &ge[m].min_cnt, &ge[m].max_cnt,
-								   la->min, la->max, 0, 0);
+					sift_ext_merge2(sh, m, gm[m].nn > 0, true, &ge[m].min, &ge[m].max, &ge[m].min_cnt, &ge[m].max_cnt,
+									&ge[m].min2_pack, &ge[m].max2_pack, la->min, la->max, 0, 0, 0, 0);
 				gm[m].nn += nn;
 				if ((sh->float_meas >> m) & 1U)
 					gm[m].sum_f += la->sum_f;

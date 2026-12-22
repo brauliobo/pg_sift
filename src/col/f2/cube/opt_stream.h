@@ -75,17 +75,17 @@ extern void sift_opt_put_one_dset(StringInfo out, const SiftScopeCubeAcc *a, uin
 extern bool sift_opt_get_one_dset(WireCur *c, SiftScopeCubeAcc *a, uint32 d, bool signed64);
 extern void sift_opt_get_extrema(WireCur *c, int64 *mn, int64 *mx, bool float_bits);
 extern SiftScopeDim *sift_opt_get_dim_head(WireCur *c, SiftScopeCubeAcc *a, uint32 i);
-extern void sift_opt_get_dim_meas_tail(WireCur *c, SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 m, bool wire_dim_bins, bool float_bits, bool ext_counts);
+extern void sift_opt_get_dim_meas_tail(WireCur *c, SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 m, bool wire_dim_bins, bool float_bits, uint8 ext_mode);
 
 extern void sift_opt_put_dset_frame(StringInfo out, const SiftScopeCubeAcc *a, uint8 present_mask);
 extern bool sift_opt_get_dset_frame(const char *p, uint32 len, SiftScopeCubeAcc *a, uint8 expect_mask, uint8 want_mask);
 
-extern void sift_opt_put_dim_sparse(StringInfo out, const SiftScopeCubeAcc *a, uint32 i, uint32 wire_bin_meas, bool float_bits, bool ext_counts);
-extern void sift_opt_get_dim_sparse(WireCur *c, SiftScopeCubeAcc *a, uint32 i, bool wire_dim_bins, bool float_bits, bool ext_counts);
+extern void sift_opt_put_dim_sparse(StringInfo out, const SiftScopeCubeAcc *a, uint32 i, uint32 wire_bin_meas, bool float_bits, uint8 ext_mode);
+extern void sift_opt_get_dim_sparse(WireCur *c, SiftScopeCubeAcc *a, uint32 i, bool wire_dim_bins, bool float_bits, uint8 ext_mode);
 
-extern void sift_opt_put_group_frame(StringInfo out, const SiftScopeCubeAcc *a, uint16 present_mask, uint32 wire_bin_meas, bool ext_counts);
+extern void sift_opt_put_group_frame(StringInfo out, const SiftScopeCubeAcc *a, uint16 present_mask, uint32 wire_bin_meas, uint8 ext_mode);
 extern bool sift_opt_get_group_frame(const char *p, uint32 len, SiftScopeCubeAcc *a,
-									 uint16 expect_mask, uint16 want_mask, bool want_dim_bins, bool ext_counts);
+									 uint16 expect_mask, uint16 want_mask, bool want_dim_bins, uint8 ext_mode);
 
 extern void sift_scube_write_opt(StringInfo out, const SiftScopeCubeAcc *a, SiftOptWriters *opt);
 extern bool sift_scube_read_ext(const SiftScopeMeta *m, const SiftScopeSection *s, uint64 off, uint32 len,

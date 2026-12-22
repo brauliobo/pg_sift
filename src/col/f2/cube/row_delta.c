@@ -268,7 +268,7 @@ take_node(Delta *dl, const SiftScopeMeta *old, const SiftScopeL1Node *nd, const 
 			ok = swap_slice(dl, refs[q], &slice);
 	}
 	if (ok && ng > 0)
-		ok = sift_scope_patch_node(old, nd, 0, grans, ng, gives, l2->l1_sh, l2->has_time, false, patched, &widened) && !widened;
+		ok = sift_scope_patch_node(old, nd, 0, grans, ng, gives, NULL, l2->l1_sh, l2->has_time, false, patched, &widened) && !widened;
 	if (ok && psub != NULL && ng > 0)
 		ok = sift_psub_add_many(psub, pid, gives, ng) && sift_psub_sub_many(psub, pid, grans, ng);
 	for (uint32 g = 0; g < ng; g++)
@@ -363,6 +363,190 @@ sift_scope_take_rows(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, c
 	return true;
 }
 
+static bool
+put_slice_swap(Delta *dl, uint32 slice_id, uint32 gidx, SiftScopeCubeAcc *cube)
+{
+	StringInfoData sb;
+
+	initStringInfo(&sb);
+	sift_scube_write(&sb, cube);
+	if (dl->nslices == dl->nslices_cap)
+		dl->slices = sift_scope_grow_array(dl->slices, &dl->nslices_cap, sizeof(*dl->slices), "scope membership slices");
+	dl->slices[dl->nslices++] = (SiftSliceSwap) {
+		.slice_id = slice_id,
+		.entry = {gidx, (uint32) cube->row_count, 0, (uint32) sb.len,
+				  cube->has_time ? cube->time_min : 0, cube->has_time ? cube->time_max : 0},
+		.bytes = sb.data
+	};
+	return true;
+}
+
+static bool
+patch_mem_node(Delta *dl, const SiftScopeMeta *old, const SiftScopeL1Node *nd, const SiftScopeDirty *d,
+			   const SiftScopeGranSource *src, const uint32 *hits, uint32 nhits,
+			   SiftKeySubState *l2, struct SiftPartSubCtx *psub, SiftKeyNodeRec *patched,
+			   uint32 *found, SiftScopeSubLoss loss[4], bool time_lost[4], uint32 *next_new_sid)
+{
+	SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
+	SiftKeySubState grans[SIFT_SCOPE_L1_CAP];
+	uint32		ng = 0;
+	bool		widened = false,
+				ok = true;
+	const uint64 pid = psub != NULL ? sift_scope_node_part_id(old, nd) : 0;
+
+	/* Nodes with exact member lists (<= 32 members) stay on the standard path so the list stays exact. */
+	if (!(nd->flags & SIFT_L1_HAS_BLOOM) && nd->bloom_len > 0)
+		return false;
+	sift_scope_node_refs(old, nd, refs);
+	for (uint32 q = 0; q < nd->nrefs && ok; q++)
+	{
+		const uint32 gidx = refs[q].global_granule_idx;
+		const bool	was_pure = refs[q].slice_id == SIFT_SCOPE_PURE_GRANULE;
+		const bool	was_sliced = SIFT_SCOPE_REF_SLICED(refs[q].slice_id);
+		MemoryContext caller_cx;
+		MemoryContext gran_cx;
+		SiftScopeRows rows = {0};
+		const SiftScopeDictMap *map = NULL;
+		SiftScopeCubeAcc slice;
+		uint32		live_rows = 0,
+					rem_rows = 0;
+
+		if (!u32_has(hits, nhits, gidx))
+			continue;
+		sift_scope_sub_state_init(&grans[ng], l2->shape, l2->has_time, false, false);
+		sift_scube_init(&slice, dl->spec->shape);
+		caller_cx = CurrentMemoryContext;
+		gran_cx = sift_mem_allocset_exact_create(caller_cx, "scope mem patch granule");
+		MemoryContextSwitchTo(gran_cx);
+		src->rows(src->arg, gidx, &rows, &map);
+		MemoryContextSwitchTo(caller_cx);
+		(*dl->sub_granules)++;
+		for (uint32 r = 0; r < rows.n; r++)
+		{
+			int64		mem;
+			bool		now_owned;
+
+			if ((rows.excluded != NULL && rows.excluded[r]) || (rows.member_null != NULL && rows.member_null[r]))
+				continue;
+			mem = rows.member[r];
+			now_owned = sift_spm_owns_key(dl->pm, mem, dl->key);
+			if (now_owned)
+			{
+				sift_scube_add_row(&slice, &rows, r, map, dl->spec->bin_cut);
+				live_rows++;
+			}
+			else if (was_pure || sift_i64_has(d->members, d->nmembers, mem))
+			{
+				sift_scope_fold_row(&grans[ng], &rows, r, map, dl->spec->bin_cut, false);
+				note_row(&dl->rows, &dl->nrows, &dl->nrows_cap, (uint64) gidx << 16 | r);
+				rem_rows++;
+			}
+		}
+		MemoryContextDelete(gran_cx);
+		if (live_rows == 0)
+			ok = false;
+		else if (rem_rows > 0 && live_rows < rows.n)
+		{
+			const uint32 min_slice = sift_scope_min_slice_rows(rows.n);
+
+			if (live_rows >= min_slice)
+			{
+				uint32		sid = was_sliced ? refs[q].slice_id : (*next_new_sid)++;
+
+				put_slice_swap(dl, sid, gidx, &slice);
+				refs[q].slice_id = sid;
+			}
+			else if (!was_sliced)
+				refs[q].slice_id = SIFT_SCOPE_INLINE_SCAN;
+			else
+				ok = false;
+		}
+		sift_scube_free(&slice);
+		if (rem_rows > 0)
+			ng++;
+		else
+			sift_scope_sub_state_free(&grans[ng]);
+		(*found)++;
+	}
+	if (ok && ng > 0)
+		ok = sift_scope_patch_node(old, nd, 0, grans, ng, NULL, refs, l2->l1_sh, l2->has_time, false, patched, &widened) && !widened;
+	if (ok && psub != NULL && ng > 0)
+		ok = sift_psub_sub_many(psub, pid, grans, ng);
+	for (uint32 g = 0; g < ng; g++)
+	{
+		ok = ok && sift_scope_sub_gran_into(l2, &grans[g], &loss[0], &time_lost[0], &loss[1], &time_lost[1],
+											&loss[2], &time_lost[2], &loss[3], &time_lost[3], true);
+		sift_scope_sub_state_free(&grans[g]);
+	}
+	return ok;
+}
+
+bool
+sift_scope_patch_membership(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
+							const SiftScopeDirty *d, const SiftScopeGranSource *src,
+							const uint32 *hits, uint32 nhits, SiftKeyPlan *p, SiftRefreshJob *job)
+{
+	SiftKeySubState l2;
+	SiftScopeSubLoss loss[4] = {{0}};
+	bool		time_lost[4] = {false};
+	SiftKeyNodeRec *patched;
+	struct SiftPartSubCtx *psub;
+	Delta		dl = {.spec = spec, .pm = pm, .key = p->key, .sub_granules = &job->sub_granules};
+	const SiftDsetGone gone = sift_dset_gone_dirty(d);
+	uint32		found = 0;
+	uint32		next_new_sid = old->hdr.nl0_slices + job->new_l0_slices;
+	bool		ok = true;
+
+	if (d == NULL || d->rows_only || d->nmembers == 0 || nhits == 0 || p->old == NULL ||
+		src == NULL || src->rows == NULL ||
+		(old->hdr.flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_MULTISET)) != 0)
+		return false;
+	/* Only handle pure membership removals here; additions or mixed edits use the standard path. */
+	for (uint32 m = 0; m < d->nmembers; m++)
+		if (sift_spm_owns_key(pm, d->members[m], p->key))
+			return false;
+	if (!sift_scope_load_l2_state(old, p->old, p->old_ord, &l2))
+		return false;
+	psub = sift_psub_begin(old, p, p->old_ord, &l2);
+	dl.shape = l2.shape;
+	dl.has_time = l2.has_time;
+	patched = palloc0(sizeof(SiftKeyNodeRec) * p->old->l1_count);
+	for (uint32 i = 0; i < p->old->l1_count && ok; i++)
+		ok = patch_mem_node(&dl, old, sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0}),
+							d, src, hits, nhits, &l2, psub, &patched[i], &found, loss, time_lost, &next_new_sid);
+	ok = ok && found == nhits;
+	if (ok)
+		sift_scope_sub_dsets_exact(&l2, &gone, 0, &loss[0], &loss[1], &loss[3]);
+	ok = ok && loss_is_exact(&loss[0]) && loss_is_exact(&loss[1]) &&
+		sift_scope_repair_l2_from_l1(old, p, patched, &l2, &loss[0], time_lost[0], &loss[1], time_lost[1],
+									 &loss[2], time_lost[2], &loss[3], time_lost[3]) &&
+		sift_psub_finish(psub, &gone, &l2, p);
+	sift_psub_free(psub);
+	delta_free(&dl, ok);
+	if (!ok)
+	{
+		sift_scope_sub_state_free(&l2);
+		for (uint32 i = 0; i < p->old->l1_count; i++)
+			if (patched[i].block != NULL)
+				pfree((void *) patched[i].block);
+		pfree(patched);
+		return false;
+	}
+	job->new_l0_slices = next_new_sid - old->hdr.nl0_slices;
+	sift_scope_keep_l2(p, &l2);
+	p->patched_nodes = patched;
+	sift_sort_u64(dl.rows, dl.nrows);
+	p->taken = dl.rows;
+	p->ntaken = dl.nrows;
+	p->slices = dl.slices;
+	p->nslices = dl.nslices;
+	p->mask = palloc(sizeof(uint32));
+#ifdef SIFT_TESTING
+	job->exact_posting_hit_granules += nhits;
+#endif
+	return true;
+}
+
 void
 sift_scope_free_taken(SiftKeyPlan *p)
 {
@@ -383,6 +567,7 @@ sift_scope_slice_swaps(const SiftKeyPlan *plans, uint32 nplans, uint32 nl0)
 	sift_phase_visit(sift_resource_id(scope_refresh_absorb, scope_slice_swaps_visits, count));
 	for (uint32 p = 0; p < nplans; p++)
 		for (uint32 i = 0; i < plans[p].nslices; i++)
-			swap[plans[p].slices[i].slice_id] = &plans[p].slices[i];
+			if (plans[p].slices[i].slice_id < nl0)
+				swap[plans[p].slices[i].slice_id] = &plans[p].slices[i];
 	return swap;
 }

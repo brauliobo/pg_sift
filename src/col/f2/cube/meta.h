@@ -101,7 +101,8 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCUBE_EXTREMA_COUNTS	(1U << 11)
 #define SIFT_SCUBE_FLOAT_BITS		(1U << 12)
 #define SIFT_SCUBE_COMPACT			(1U << 13)	/* varint cube header + compact day-aligned timestamps */
-#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_NULL_LEAVES | SIFT_SCUBE_COLUMNS | SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS | SIFT_SCUBE_FLOAT_BITS | SIFT_SCUBE_EXTREMA_COUNTS | SIFT_SCUBE_COMPACT)
+#define SIFT_SCUBE_EXTREMA_TOP2		(1U << 14)	/* sparse runner-up extrema (min2/max2) for low-multiplicity bounds */
+#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_NULL_LEAVES | SIFT_SCUBE_COLUMNS | SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS | SIFT_SCUBE_FLOAT_BITS | SIFT_SCUBE_EXTREMA_COUNTS | SIFT_SCUBE_COMPACT | SIFT_SCUBE_EXTREMA_TOP2)
 #define SIFT_SCUBE_LZ4_MIN			256
 /* what sift_scube_sub could not keep exact */
 #define SIFT_SUB_BOUNDS				1		/* a minimum, maximum or time bound may have been one of the subtracted rows' */
@@ -199,9 +200,10 @@ typedef struct SiftScopeLeafAgg
 	SiftCI128_a8 sumsq;
 	uint64		nnull;
 	int64		min, max;		/* float8 bits for a float measure; meaningful when non-NULL */
-	uint64		min_cnt, max_cnt;	/* exact multiplicities; 0 = unknown */
 	double		sum_f;
 	uint64		bin_n[5];
+	uint32		min_cnt, max_cnt;	/* exact multiplicities; 0 = unknown */
+	uint32		min2_pack, max2_pack;	/* [31:24] cnt (0=none/unknown, 255=sat), [23:0] int delta from min/max */
 	uint16		zflags;
 } SiftScopeLeafAgg;
 
@@ -219,7 +221,8 @@ typedef struct SiftScopeGroupM
 typedef struct SiftScopeGroupExt
 {
 	int64		min, max;		/* meaningful when shape.minmax and nn > 0; float8 bits for float */
-	uint64		min_cnt, max_cnt;	/* exact multiplicities; 0 = unknown */
+	uint32		min_cnt, max_cnt;	/* exact multiplicities; 0 = unknown */
+	uint32		min2_pack, max2_pack;	/* [31:24] cnt (0=none/unknown, 255=sat), [23:0] int delta from min/max */
 } SiftScopeGroupExt;
 
 /* Per-binned-measure histogram bin counts stored right after SiftScopeGroupExt[nmeas] (or GroupM[nmeas]) when shape.dim_bins is true */

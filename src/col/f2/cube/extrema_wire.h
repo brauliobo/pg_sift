@@ -8,6 +8,60 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/wire.h"
 
+#define SIFT_EXT_WIRE_COUNTS	1U
+#define SIFT_EXT_WIRE_TOP2		2U
+#define SIFT_EXT_TOP2_MAX_CNT	1U
+
+static inline uint8
+sift_ext_wire_mode(uint16 flags)
+{
+	return (uint8) (((flags & SIFT_SCUBE_EXTREMA_COUNTS) != 0 ? SIFT_EXT_WIRE_COUNTS : 0U) |
+					((flags & SIFT_SCUBE_EXTREMA_TOP2) != 0 ? SIFT_EXT_WIRE_TOP2 : 0U));
+}
+
+static inline bool
+ext_want_top2_bound(uint64 cnt, uint64 cnt2)
+{
+	return cnt > 0 && cnt <= SIFT_EXT_TOP2_MAX_CNT && cnt2 > 0;
+}
+
+static inline bool
+cube_has_ext_top2(const SiftScopeCubeAcc *a)
+{
+	if (a->row_count <= 1)
+		return false;
+	for (uint32 m = 0; m < a->shape.nmeas; m++)
+	{
+		SiftScopeLeafAgg empty;
+		const SiftScopeLeafAgg *l = sift_scube_leaf_at(a, m, &empty);
+
+		if (a->row_count <= l->nnull || (l->zflags & SIFT_SLA_SKIP))
+			continue;
+		if (ext_want_top2_bound(l->min_cnt, sift_ext_pack_cnt(l->min2_pack)) ||
+			ext_want_top2_bound(l->max_cnt, sift_ext_pack_cnt(l->max2_pack)))
+			return true;
+	}
+	if (a->shape.minmax)
+		for (uint32 i = 0; i < a->shape.ndims + a->shape.nrollups; i++)
+		{
+			const SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
+
+			for (uint32 g = 0; g < d->ngroups; g++)
+			{
+				char	   *rec = sift_dim_rec(&a->shape, d, g);
+				const SiftScopeGroupM *gm = sift_rec_m(rec, d->nk);
+				const SiftScopeGroupExt *ge = sift_rec_ext(&a->shape, rec, d->nk);
+
+				for (uint32 m = 0; m < a->shape.nmeas; m++)
+					if (gm[m].nn > 1 &&
+						(ext_want_top2_bound(ge[m].min_cnt, sift_ext_pack_cnt(ge[m].min2_pack)) ||
+						 ext_want_top2_bound(ge[m].max_cnt, sift_ext_pack_cnt(ge[m].max2_pack))))
+						return true;
+			}
+		}
+	return false;
+}
+
 static inline bool
 cube_has_exact_counts(const SiftScopeCubeAcc *a)
 {
@@ -155,7 +209,7 @@ get_leaf_ext_counts(WireCur *c, SiftScopeCubeAcc *a)
 		if (nn == 0 || (l->zflags & SIFT_SLA_SKIP))
 			continue;
 		if (sift_scope_meas_cmp_shape(&a->shape, m, l->min, l->max) == 0)
-			l->min_cnt = l->max_cnt = nn;
+			l->min_cnt = l->max_cnt = nn <= UINT32_MAX ? (uint32) nn : 0;
 		else
 		{
 			nonconst |= UINT64CONST(1) << m;
@@ -176,10 +230,15 @@ get_leaf_ext_counts(WireCur *c, SiftScopeCubeAcc *a)
 			{
 				uint64		v = wire_get_cnt_p2(c);
 
+				if (v > UINT32_MAX)
+				{
+					c->bad = true;
+					break;
+				}
 				if (side == 0)
-					a->leaf[m].min_cnt = v;
+					a->leaf[m].min_cnt = (uint32) v;
 				else
-					a->leaf[m].max_cnt = v;
+					a->leaf[m].max_cnt = (uint32) v;
 			}
 	}
 	for (uint32 m = 0; m < a->shape.nmeas && !c->bad; m++)
@@ -208,7 +267,7 @@ dim_ext_nonconst(const SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 m, bool fill
 		if (sift_scope_meas_cmp_shape(&a->shape, m, ext->min, ext->max) == 0)
 		{
 			if (fill_const)
-				ext->min_cnt = ext->max_cnt = nn;
+				ext->min_cnt = ext->max_cnt = nn <= UINT32_MAX ? (uint32) nn : 0;
 			continue;
 		}
 		nnc++;
@@ -278,14 +337,175 @@ get_dim_ext_counts(WireCur *c, SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 m)
 
 		if (nn == 0 || sift_scope_meas_cmp_shape(&a->shape, m, ext->min, ext->max) == 0)
 			continue;
-		ext->min_cnt = ((bits[(k * 2) >> 3] >> ((k * 2) & 7)) & 1) ? wire_get_cnt_p2(c) : 1;
-		ext->max_cnt = ((bits[(k * 2 + 1) >> 3] >> ((k * 2 + 1) & 7)) & 1) ? wire_get_cnt_p2(c) : 1;
-		if (!c->bad && (ext->min_cnt > nn || ext->max_cnt > nn - ext->min_cnt))
-			c->bad = true;
+		{
+			uint64		lo = ((bits[(k * 2) >> 3] >> ((k * 2) & 7)) & 1) ? wire_get_cnt_p2(c) : 1;
+			uint64		hi = ((bits[(k * 2 + 1) >> 3] >> ((k * 2 + 1) & 7)) & 1) ? wire_get_cnt_p2(c) : 1;
+
+			if (!c->bad && (lo > UINT32_MAX || hi > UINT32_MAX || lo > nn || hi > nn - lo))
+				c->bad = true;
+			ext->min_cnt = (uint32) lo;
+			ext->max_cnt = (uint32) hi;
+		}
 		k++;
 	}
 	if (bits != sbuf)
 		pfree(bits);
+}
+
+static inline void
+put_top2_pack(StringInfo out, uint32 pack)
+{
+	wire_put_var(out, sift_ext_pack_delta(pack));
+	wire_put_var(out, (uint64) sift_ext_pack_cnt(pack) - 1);
+}
+
+static inline void
+get_top2_pack(WireCur *c, uint64 max_cnt2, uint32 *pack)
+{
+	uint64		d = wire_get_var(c);
+	uint64		v = wire_get_var(c);
+
+	if (c->bad || d == 0 || d > SIFT_EXT_TOP2_DELTA_MAX || v >= SIFT_EXT_TOP2_CNT_SAT ||
+		(v + 1 < SIFT_EXT_TOP2_CNT_SAT && v + 1 > max_cnt2))
+	{
+		c->bad = true;
+		return;
+	}
+	*pack = sift_ext_pack_make((uint32) d, (uint8) (v + 1));
+}
+
+static inline void
+put_leaf_ext_top2(StringInfo out, const SiftScopeCubeAcc *a)
+{
+	uint64		min2_mask = 0, max2_mask = 0;
+
+	for (uint32 m = 0; m < a->shape.nmeas; m++)
+	{
+		SiftScopeLeafAgg empty;
+		const SiftScopeLeafAgg *l = sift_scube_leaf_at(a, m, &empty);
+
+		if (a->row_count <= l->nnull || (l->zflags & SIFT_SLA_SKIP) ||
+			((a->shape.float_meas >> m) & 1) != 0 ||
+			sift_scope_meas_cmp_shape(&a->shape, m, l->min, l->max) == 0)
+			continue;
+		if (ext_want_top2_bound(l->min_cnt, sift_ext_pack_cnt(l->min2_pack)))
+			min2_mask |= UINT64CONST(1) << m;
+		if (ext_want_top2_bound(l->max_cnt, sift_ext_pack_cnt(l->max2_pack)))
+			max2_mask |= UINT64CONST(1) << m;
+	}
+	wire_put_var(out, min2_mask);
+	wire_put_var(out, max2_mask);
+	for (uint32 m = 0; m < a->shape.nmeas; m++)
+	{
+		SiftScopeLeafAgg empty;
+		const SiftScopeLeafAgg *l = sift_scube_leaf_at(a, m, &empty);
+
+		if ((min2_mask >> m) & 1)
+			put_top2_pack(out, l->min2_pack);
+		if ((max2_mask >> m) & 1)
+			put_top2_pack(out, l->max2_pack);
+	}
+}
+
+static inline void
+get_leaf_ext_top2(WireCur *c, SiftScopeCubeAcc *a)
+{
+	const uint64 min2_mask = wire_get_var(c);
+	const uint64 max2_mask = wire_get_var(c);
+
+	if (c->bad)
+		return;
+	for (uint32 m = 0; m < a->shape.nmeas && !c->bad; m++)
+	{
+		SiftScopeLeafAgg *l = &a->leaf[m];
+		const uint64 nn = a->row_count >= l->nnull ? a->row_count - l->nnull : 0;
+
+		if ((min2_mask >> m) & 1)
+			get_top2_pack(c, nn >= l->min_cnt ? nn - l->min_cnt : 0, &l->min2_pack);
+		if ((max2_mask >> m) & 1)
+			get_top2_pack(c, nn >= l->max_cnt ? nn - l->max_cnt : 0, &l->max2_pack);
+	}
+}
+
+static inline void
+put_dim_ext_top2(StringInfo out, const SiftScopeCubeAcc *a, const SiftScopeDim *d, uint32 m)
+{
+	uint32		n = 0, prev_g = 0;
+
+	if (((a->shape.float_meas >> m) & 1) != 0)
+	{
+		wire_put_var(out, 0);
+		return;
+	}
+	for (uint32 g = 0; g < d->ngroups; g++)
+	{
+		char	   *rec = sift_dim_rec(&a->shape, d, g);
+		const SiftScopeGroupExt *ext = sift_rec_ext(&a->shape, rec, d->nk) + m;
+
+		if (sift_rec_m(rec, d->nk)[m].nn <= 1 || sift_scope_meas_cmp_shape(&a->shape, m, ext->min, ext->max) == 0)
+			continue;
+		if (ext_want_top2_bound(ext->min_cnt, sift_ext_pack_cnt(ext->min2_pack)) ||
+			ext_want_top2_bound(ext->max_cnt, sift_ext_pack_cnt(ext->max2_pack)))
+			n++;
+	}
+	wire_put_var(out, n);
+	if (n == 0)
+		return;
+	for (uint32 g = 0; g < d->ngroups; g++)
+	{
+		char	   *rec = sift_dim_rec(&a->shape, d, g);
+		const SiftScopeGroupExt *ext = sift_rec_ext(&a->shape, rec, d->nk) + m;
+		uint8		sb;
+
+		if (sift_rec_m(rec, d->nk)[m].nn <= 1 || sift_scope_meas_cmp_shape(&a->shape, m, ext->min, ext->max) == 0)
+			continue;
+		sb = (ext_want_top2_bound(ext->min_cnt, sift_ext_pack_cnt(ext->min2_pack)) ? 1U : 0U) |
+			(ext_want_top2_bound(ext->max_cnt, sift_ext_pack_cnt(ext->max2_pack)) ? 2U : 0U);
+		if (sb == 0)
+			continue;
+		wire_put_var(out, g - prev_g);
+		prev_g = g;
+		wire_put_u8(out, sb);
+		if (sb & 1U)
+			put_top2_pack(out, ext->min2_pack);
+		if (sb & 2U)
+			put_top2_pack(out, ext->max2_pack);
+	}
+}
+
+static inline void
+get_dim_ext_top2(WireCur *c, SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 m)
+{
+	const uint64 n = wire_get_var(c);
+	uint64		g = 0;
+
+	if (c->bad || n > d->ngroups)
+	{
+		c->bad = true;
+		return;
+	}
+	for (uint64 k = 0; k < n && !c->bad; k++)
+	{
+		uint64		dg = wire_get_var(c);
+		uint8		sb = wire_get_u8(c);
+		char	   *rec;
+		uint64		nn;
+		SiftScopeGroupExt *ext;
+
+		g += dg;
+		if (c->bad || g >= d->ngroups || (sb & ~3U) != 0 || sb == 0)
+		{
+			c->bad = true;
+			return;
+		}
+		rec = sift_dim_rec(&a->shape, d, (uint32) g);
+		nn = sift_rec_m(rec, d->nk)[m].nn;
+		ext = sift_rec_ext(&a->shape, rec, d->nk) + m;
+		if (sb & 1U)
+			get_top2_pack(c, nn >= ext->min_cnt ? nn - ext->min_cnt : 0, &ext->min2_pack);
+		if (sb & 2U)
+			get_top2_pack(c, nn >= ext->max_cnt ? nn - ext->max_cnt : 0, &ext->max2_pack);
+	}
 }
 
 #endif							/* SIFT_COL_SCOPE_EXTREMA_WIRE_H */

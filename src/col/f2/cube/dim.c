@@ -374,7 +374,8 @@ sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const S
 		else
 			gm[m].sum += v;
 		if (ge != NULL)
-			sift_ext_add_one(s, m, first, v, &ge[m].min, &ge[m].max, &ge[m].min_cnt, &ge[m].max_cnt);
+			sift_ext_add_one2(s, m, first, v, &ge[m].min, &ge[m].max, &ge[m].min_cnt, &ge[m].max_cnt,
+							  &ge[m].min2_pack, &ge[m].max2_pack);
 		if (gb != NULL && ((s->bin_meas >> m) & 1))
 			gb[sift_shape_bin_ord(s, (int) m)].bin_n[sift_scube_bin_idx(s, bin_cut, m, v)]++;
 	}

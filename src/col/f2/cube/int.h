@@ -104,7 +104,8 @@ sift_scube_leaf_add_val(const SiftScopeShape *sh, const double (*bin_cut)[2], Si
 		if (__builtin_add_overflow(l->sumsq, sq, &l->sumsq))
 			l->zflags |= SIFT_SLA_SUMSQ_OVF;
 	}
-	sift_ext_add_one(sh, m, first, v, &l->min, &l->max, &l->min_cnt, &l->max_cnt);
+	sift_ext_add_one2(sh, m, first, v, &l->min, &l->max, &l->min_cnt, &l->max_cnt,
+					  &l->min2_pack, &l->max2_pack);
 	sift_scube_shape_bin_add(sh, bin_cut, l, m, v);
 }
 
@@ -120,8 +121,10 @@ sift_scube_leaf_merge(const SiftScopeShape *s, uint32 m, SiftScopeLeafAgg *l, ui
 			l->sum_f += o->sum_f;
 		return;
 	}
-	sift_ext_merge(s, m, dst_has, src_has, &l->min, &l->max, &l->min_cnt, &l->max_cnt,
-				   o->min, o->max, o->min_cnt, o->max_cnt);
+	sift_ext_merge2(s, m, dst_has, src_has, &l->min, &l->max, &l->min_cnt, &l->max_cnt,
+					&l->min2_pack, &l->max2_pack,
+					o->min, o->max, o->min_cnt, o->max_cnt,
+					o->min2_pack, o->max2_pack);
 	l->nnull += o->nnull;
 	l->sum += o->sum;
 	sift_scube_leaf_add_f(l, o->sum_f);
@@ -630,6 +633,7 @@ typedef struct SiftRefreshJob
 	uint64	   *dirty_part_ids;	/* sorted unique base partition ids being rebuilt (NULL on legacy) */
 	uint32		ndirty_part_ids;
 	uint64		sub_granules;
+	uint32		new_l0_slices;	/* new L0 slices allocated by in-place membership patches, starting at old->hdr.nl0_slices */
 	SiftScopePool kept;			/* the kept tables of plans, charged to the pool budget of spec and spilled past it */
 #ifdef SIFT_TESTING
 	uint64		exact_posting_hit_granules, granules_after_part_expand, granules_after_key_expand, em_repair_rows;
