@@ -409,7 +409,8 @@ check_stream_wide_conjunctive(void)
 	RkTerm	   *terms = palloc0(nleaves * sizeof(RkTerm));
 	float4	   *lmax = palloc0(nleaves * sizeof(float4));
 	int		   *first = palloc0(nleaves * sizeof(int));
-	SiftPlan	plan = {.mcxt = CurrentMemoryContext, .nsegs = 1, .nleaves = nleaves, .leaves = leaves, .root = &root};
+	SiftSegment *segs[1] = {NULL};
+	SiftPlan	plan = {.mcxt = CurrentMemoryContext, .nsegs = 1, .seg = segs, .nleaves = nleaves, .leaves = leaves, .root = &root};
 	RankSeg		rs = {.s = 0, .root = (sift_cur *) 1, .lmax = lmax, .term = terms, .nterm = nleaves, .first = first};
 	SiftRanker	r = {.plan = &plan, .seg = &rs, .k = 10, .mode = SIFT_RM_CONJUNCTIVE};
 	Unit		seed[RANK_SEED];

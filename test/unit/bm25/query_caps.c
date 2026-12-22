@@ -252,6 +252,49 @@ tail_defer_leaf(SiftPlan *p, EvalLeaf *l)
 	l->deferred = true;
 }
 
+int
+tail_wide_key(const SiftQNode *n, char *buf)
+{
+	(void) n;
+	(void) buf;
+	return 0;
+}
+
+void
+tail_conj_sb_span(SiftPlan *p, const EvalLeaf *l, int s, uint32 *lo_out, uint32 *hi_out)
+{
+	(void) p;
+	(void) l;
+	(void) s;
+	*lo_out = 0;
+	*hi_out = UINT32_MAX;
+}
+
+bool
+sift_wide_memo_check(const SiftPlan *p, const char *key, int keylen, int lim)
+{
+	(void) p;
+	(void) key;
+	(void) keylen;
+	(void) lim;
+	return false;
+}
+
+bool
+sift_prefix_cache_has(const SiftSegment *seg, const char *key, int keylen, bool scoring,
+					  int min_bound, uint32 sb_lo, uint32 sb_hi, int lim)
+{
+	(void) seg;
+	(void) key;
+	(void) keylen;
+	(void) scoring;
+	(void) min_bound;
+	(void) sb_lo;
+	(void) sb_hi;
+	(void) lim;
+	return false;
+}
+
 static int
 count_kept_terms(int n_wild_leaves, int budget)
 {

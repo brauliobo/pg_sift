@@ -58,7 +58,8 @@ check_leaf_bounds_overlap(void *arg)
 	int			nterms[1] = {nt};
 	LeafTerm   *terms_ptr[1] = {lterms};
 	EvalLeaf	leaf = {.scoring = true, .nterms = nterms, .terms = terms_ptr};
-	SiftPlan	plan = {.mcxt = CurrentMemoryContext, .nsegs = 1, .nleaves = 1, .leaves = &leaf};
+	SiftSegment *segs[1] = {NULL};
+	SiftPlan	plan = {.mcxt = CurrentMemoryContext, .nsegs = 1, .seg = segs, .nleaves = 1, .leaves = &leaf};
 	LeafUB		lub = {0};
 	SiftPostingCursor ***leafpc = palloc(sizeof(SiftPostingCursor **));
 	RankSeg		rs = {.s = 0, .lub = &lub, .cs = {.leafpc = leafpc}};
@@ -97,7 +98,8 @@ check_leaf_bounds_huge(void *arg)
 	int			nterms[1] = {2};
 	LeafTerm   *terms_ptr[1] = {lterms};
 	EvalLeaf	leaf = {.scoring = true, .nterms = nterms, .terms = terms_ptr};
-	SiftPlan	plan = {.mcxt = CurrentMemoryContext, .nsegs = 1, .nleaves = 1, .leaves = &leaf};
+	SiftSegment *segs[1] = {NULL};
+	SiftPlan	plan = {.mcxt = CurrentMemoryContext, .nsegs = 1, .seg = segs, .nleaves = 1, .leaves = &leaf};
 	LeafUB		lub = {0};
 	SiftPostingCursor **leafpc[1] = {pcs};
 	RankSeg		rs = {.s = 0, .lub = &lub, .cs = {.leafpc = leafpc}};
