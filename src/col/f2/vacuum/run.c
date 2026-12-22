@@ -345,12 +345,18 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 }
 
 static bool
-delta_work_remains(Relation rel, const SiftPartitionEntry *partition)
+delta_work_remains(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *partition)
 {
 	SiftPartitionEntry entry;
+	SiftColDeltaAnchor anchor;
 
-	return sift_manifest_find_entry(rel, partition->part_id, partition->key_lo, &entry) &&
-		sift_manifest_read_col_delta(rel, &entry).delta_head_blkno != InvalidBlockNumber;
+	if (!sift_manifest_find_entry(rel, partition->part_id, partition->key_lo, &entry))
+		return false;
+	anchor = sift_manifest_read_col_delta(rel, &entry);
+	if (anchor.delta_head_blkno == InvalidBlockNumber)
+		return false;
+	return rel->rd_rel->relkind != RELKIND_INDEX || spec->preagg_decl != NULL || spec->kll != NULL ||
+		sift_f2_fold_due(rel, anchor, entry.total_bytes);
 }
 
 SiftMaintStep
@@ -658,7 +664,7 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 						run_step = SIFT_MSTEP_BUSY;
 					else if (step == SIFT_MSTEP_DEFERRED && run_step == SIFT_MSTEP_DONE)
 						run_step = SIFT_MSTEP_DEFERRED;
-					if (step == SIFT_MSTEP_DONE && !backpressure && delta_work_remains(rel, entry))
+					if (step == SIFT_MSTEP_DONE && !backpressure && delta_work_remains(rel, &f->spec, entry))
 						step = SIFT_MSTEP_DEFERRED;
 					compact &= step != SIFT_MSTEP_MORE;
 					compacted &= step == SIFT_MSTEP_DONE;
