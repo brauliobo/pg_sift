@@ -73,7 +73,9 @@ END $$;
 
 CREATE TABLE pt_rows (id int PRIMARY KEY, v int NOT NULL, payload text NOT NULL)
 WITH (fillfactor = 50, autovacuum_enabled = false);
-INSERT INTO pt_rows SELECT i, i % 100, repeat('a', 32) FROM generate_series(1, 20000) i;
+INSERT INTO pt_rows
+SELECT i, i % 100, 'a' || (SELECT string_agg(encode(sha512((i * 20 + j)::text::bytea), 'base64'), '') FROM generate_series(1, 18) j)
+FROM generate_series(1, 20000) i;
 CREATE INDEX pt_idx ON pt_rows USING sift_col (id, v, payload)
 WITH (key_order = 'id', track_changes = 'id');
 VACUUM (FREEZE, ANALYZE) pt_rows;
@@ -218,8 +220,10 @@ SQL
 	# then prove subsequent UPDATEs, sift.check(), and reads remain 100% intact.
 	sql "$p" <<'SQL' >/dev/null || bail "ovf setup $lane"
 CREATE TABLE pt_ovf (id int PRIMARY KEY, v int NOT NULL, payload text NOT NULL)
-WITH (fillfactor = 50, autovacuum_enabled = false);
-INSERT INTO pt_ovf SELECT i, i % 100, repeat('a', 32) FROM generate_series(1, 10000) i;
+WITH (fillfactor = 50, autovacuum_enabled = false, parallel_workers = 0);
+INSERT INTO pt_ovf
+SELECT i, i % 100, 'a' || (SELECT string_agg(encode(sha512((i * 20 + j)::text::bytea), 'base64'), '') FROM generate_series(1, 18) j)
+FROM generate_series(1, 10000) i;
 CREATE INDEX pt_ovf_idx ON pt_ovf USING sift_col (id, v, payload)
 WITH (key_order = 'id', track_changes = 'id');
 VACUUM (FREEZE, ANALYZE) pt_ovf;
