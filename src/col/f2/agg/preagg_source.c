@@ -524,14 +524,27 @@ stored_record(SiftPreaggStored *stored, uint64 gen, uint32 granule, bool baselin
 	return sift_derived_granule_record(&stored->ledger, gen, granule);
 }
 
+static inline bool
+whole_part_record_ok(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftPartDesc *desc)
+{
+	return stored->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
+		(!sift_derived_is_slice(record) && record->granule == 0 &&
+		 sift_derived_granule_span(record) == desc->ngranules &&
+		 (desc->ngranules == 1 || (record->link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 ||
+		  !(record->link.flags & SIFT_DERIVED_BATCH_DV)));
+}
+
 const SiftDerivedRecord *
 sift_preagg_stored_part(SiftPreaggStored *stored, const SiftPartDesc *desc)
 {
 	const SiftDerivedRecord *record = stored_record(stored, desc->part_gen, 0, false);
 
-	return record != NULL && record->link.derived_gen != 0 &&
-		!(record->link.flags & SIFT_DERIVED_BATCH_CD) &&
-		sift_preagg_dv_current(record, desc) ? record : NULL;
+	if (record == NULL || record->link.derived_gen == 0 ||
+		(record->link.flags & SIFT_DERIVED_BATCH_CD) ||
+		!sift_preagg_dv_current(record, desc) ||
+		!whole_part_record_ok(stored, record, desc))
+		return NULL;
+	return record;
 }
 
 const SiftGranuleStateSec *
@@ -883,7 +896,8 @@ sift_preagg_live_record(SiftPreaggStored *stored, const SiftPartDesc *desc, uint
 	const SiftDerivedRecord *r = stored->live ? stored_record(stored, desc->part_gen, granule, false) :
 		sift_preagg_stored_part(stored, desc);
 
-	if (r != NULL && r->link.derived_gen != 0)
+	if (r != NULL && r->link.derived_gen != 0 &&
+		(stored->granularity == SIFT_PREAGG_GRANULE || whole_part_record_ok(stored, r, desc)))
 		return r;
 	if (desc->level > 0)
 		strlcpy(coverage->reason, "missing_generation", sizeof(coverage->reason));

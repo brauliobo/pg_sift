@@ -31,6 +31,21 @@ sift_merge_gran_clean(Relation index, const SiftDerivedRecord *r, const SiftComp
 		sift_preagg_cd_folded_matches(index, r, src, src_base, src_gran, 1, folded_gs, att_bloom, relevant_fold, true);
 }
 
+bool
+sift_merge_sources_sliced(const SiftCompactLineageView *lin, const SiftDerivedLedger *previous)
+{
+	for (uint32 i = 0; i < lin->hdr.nsources; i++)
+	{
+		const SiftCompactLineageSrc *s = &lin->sources[i];
+		const SiftDerivedRecord *m = sift_derived_record(previous, s->src_gen);
+
+		if (m == NULL || sift_derived_is_slice(m) || sift_derived_granule_span(m) != s->ngranules ||
+			(s->ngranules > 1 && !(m->link.flags & SIFT_DERIVED_PART_PARTIALS)))
+			return true;
+	}
+	return false;
+}
+
 int
 sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 						   const SiftCompactLineageView *lin,

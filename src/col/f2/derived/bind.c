@@ -612,7 +612,8 @@ sift_derived_identity(const SiftDerivedBase *base, Relation index)
 
 	if (sift_derived_kind(index->rd_rel->relam) == SIFT_AM_PREAGG &&
 		(sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE ||
-		 sift_list_lookup_option(index) != NULL))
+		 sift_list_lookup_option(index) != NULL ||
+		 sift_preagg_index_uses_part_partials(base, index)))
 		h.link_mode = SIFT_DERIVED_GRANULE_LINKS;
 	if (base->rel != NULL)
 	{

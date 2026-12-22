@@ -389,6 +389,27 @@ read_decl(const SiftPreaggIndexOptions *opt, PreaggDeclaration *d)
 	return NULL;
 }
 
+bool
+sift_preagg_index_uses_part_partials(const SiftDerivedBase *base, Relation index)
+{
+	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
+	PreaggDeclaration d = {0};
+
+	if (sift_preagg_index_granularity(index) != SIFT_PREAGG_PART)
+		return false;
+	if (base != NULL && base->rel != NULL && base->rel->rd_rel->relkind == RELKIND_RELATION)
+		return true;
+	if (opt == NULL || read_decl(opt, &d) != NULL)
+		return false;
+	if (d.paths.list_lookup != NULL ||
+		(d.paths.unnest != NULL && (d.paths.element_enum != NULL || d.paths.per_fact)))
+		return true;
+	for (int m = 0; m < d.paths.nmeasures; m++)
+		if (d.measures[m].fn == SPM_MIN || d.measures[m].fn == SPM_MAX)
+			return true;
+	return false;
+}
+
 static void
 note_dict_leaf(SiftPreaggIndexSpec *s, int leaf, SiftPreaggDimKind kind)
 {

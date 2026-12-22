@@ -347,3 +347,17 @@ sift_preagg_read_run(Relation index, SiftSpool *runs, int ncols, uint64 *rows)
 	}
 	return sift_part_in_memory(index, &in, &desc);
 }
+
+bool
+sift_merge_lookup_headers_match(const SiftDerivedListPart *a, const SiftDerivedListPart *b)
+{
+	const SiftDerivedListHdr *ha = &a->hdr, *hb = &b->hdr;
+
+	if (ha->entity_relid != hb->entity_relid || ha->lookup_relid != hb->lookup_relid ||
+		ha->fk_leaf != hb->fk_leaf || ha->list_group1 != hb->list_group1 ||
+		ha->bypass_leaf != hb->bypass_leaf || ha->n_out != hb->n_out || ha->n_out > 2)
+		return false;
+	if ((a->where == NULL) != (b->where == NULL) || (a->where != NULL && strcmp(a->where, b->where) != 0))
+		return false;
+	return true;
+}

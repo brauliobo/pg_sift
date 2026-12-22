@@ -40,8 +40,11 @@ sift_preagg_check_cubes(Relation rel, const SiftPart *part, uint16 tag, const Si
 	const uint8 max_dist = narrow ? SIFT_PREAGG_V2_MAX_DIST : SIFT_PREAGG_MAX_DIST;
 	const uint8 max_sketches = narrow ? SIFT_PREAGG_V2_MAX_SKETCHES : SIFT_PREAGG_MAX_SKETCHES;
 
+	const bool	has_rollup = tag == SEC_PREAGG && sift_part_section(part, SEC_PREAGG_ROLLUP) != NULL;
+
 	if (hdr->magic != SIFT_PREAGG_MAGIC || !sift_preagg_version_ok(hdr->version) || hdr->ncubes < 1 || hdr->ncubes > SIFT_PREAGG_MAX_CUBES ||
-		(tag == SEC_PREAGG_ROLLUP ? hdr->ngranules < 1 : hdr->ngranules != part->hdr.ngranules))
+		(tag == SEC_PREAGG_ROLLUP ? (hdr->ngranules < 1 || (part->hdr.ngranules > 1 && hdr->ngranules != part->hdr.ngranules)) :
+		 (has_rollup ? hdr->ngranules != 1 : (hdr->ngranules != part->hdr.ngranules && hdr->ngranules != 1))))
 		CORRUPT(rel, part, "its header");
 	for (int k = 0; k < hdr->ncubes; k++)
 	{

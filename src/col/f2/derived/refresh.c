@@ -216,9 +216,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	else if (!busy)
 	{
-		const bool	by_granule = ops->kind == SIFT_AM_PREAGG &&
-			(((const SiftPreaggIndexSpec *) spec)->granularity == SIFT_PREAGG_GRANULE ||
-			 ((const SiftPreaggIndexSpec *) spec)->lookup.decl != NULL);
+		const bool	by_granule = build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
 
 		if (info == NULL && dplan.dirty_parts > 0)
 			sift_maint_stage(phase, 0, dplan.dirty_parts);

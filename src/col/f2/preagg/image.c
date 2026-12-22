@@ -170,3 +170,26 @@ sift_preagg_images_finish(SiftPreaggImage *images, const Bitmapset *leaves, cons
 	}
 	return true;
 }
+
+bool
+sift_preagg_remap_prior_image_key(void *arg, int leaf, int64 *key)
+{
+	const SiftPreaggPriorImageRemap *ctx = arg;
+	uint32		old_code;
+	uint32		new_code = 0;
+
+	if (leaf < 0 || leaf >= ctx->ncols || !bms_is_member(leaf, ctx->local))
+		return true;
+	if (ctx->prior_dicts == NULL || ctx->prior_dicts[leaf] == NULL)
+		return false;
+	old_code = (uint32) *key;
+	if (old_code >= ctx->prior_dicts[leaf]->n)
+		return false;
+	if (!sift_preagg_image_intern(ctx->images, leaf,
+								  ctx->prior_dicts[leaf]->p[old_code],
+								  ctx->prior_dicts[leaf]->len[old_code],
+								  &new_code))
+		return false;
+	*key = (int64) new_code;
+	return true;
+}

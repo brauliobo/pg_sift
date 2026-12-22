@@ -255,7 +255,11 @@ merge_opened_parts_ex(Relation index, const SiftDerivedBase *base, const SiftPar
 		Assert(in.nsections < lengthof(sec));
 		sec[in.nsections++] = (SiftSecInput) {.tag = SEC_PREAGG_ROLLUP, .data = rdata, .len = rlen};
 		out->link.flags |= SIFT_DERIVED_PART_PARTIALS;
+		if (build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+			in.ngranules = ((const SiftPreaggSecHdr *) rdata)->ngranules;
 	}
+	if (build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+		out->link.flags |= SIFT_DERIVED_BATCH_DV;
 	if (base_dict_ref)
 		out->link.flags |= SIFT_DERIVED_BASE_DICT_REF;
 	else
@@ -297,20 +301,6 @@ mergeable(const SiftDerivedRecord *r)
 }
 
 static bool
-lookup_headers_match(const SiftDerivedListPart *a, const SiftDerivedListPart *b)
-{
-	const SiftDerivedListHdr *ha = &a->hdr, *hb = &b->hdr;
-
-	if (ha->entity_relid != hb->entity_relid || ha->lookup_relid != hb->lookup_relid ||
-		ha->fk_leaf != hb->fk_leaf || ha->list_group1 != hb->list_group1 ||
-		ha->bypass_leaf != hb->bypass_leaf || ha->n_out != hb->n_out || ha->n_out > 2)
-		return false;
-	if ((a->where == NULL) != (b->where == NULL) || (a->where != NULL && strcmp(a->where, b->where) != 0))
-		return false;
-	return true;
-}
-
-static bool
 open_list_merge_payload(Relation index, const SiftCompactLineageView *lin, uint32 si,
 						const SiftDerivedRecord *r, SiftDerivedBuild *build,
 						SiftMergeLookupSources *srcs, bool *all_base_ref, bool *any_base_ref)
@@ -330,7 +320,7 @@ open_list_merge_payload(Relation index, const SiftCompactLineageView *lin, uint3
 	return srcs->dlps[p] != NULL && srcs->dlps[p]->preagg != NULL &&
 		range.physical_start + range.len <= srcs->dlps[p]->preagg->hdr.ngranules &&
 		sift_derived_list_matches_view(srcs->dlps[p], build->lookup_view) &&
-		(p == 0 || lookup_headers_match(srcs->dlps[0], srcs->dlps[p]));
+		(p == 0 || sift_merge_lookup_headers_match(srcs->dlps[0], srcs->dlps[p]));
 }
 
 static bool
@@ -446,7 +436,8 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 	const bool	base_ref = (run->rec.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
 	SiftPart   *sp = sift_part_open_desc(index, &run->rec.part, SIFT_DERIVED_PART_ID);
 	SiftDerivedListPart *dlp = spec->lookup.decl != NULL ? sift_derived_list_open(index, sp) : NULL;
-	const SiftPreaggPart *pp = dlp != NULL ? dlp->preagg : sift_preagg_part_open(index, sp);
+	const SiftPreaggPart *pp = dlp != NULL ? dlp->preagg :
+		sift_preagg_part_open_section(index, sp, (run->rec.link.flags & SIFT_DERIVED_PART_PARTIALS) ? SEC_PREAGG_ROLLUP : SEC_PREAGG);
 	SiftDictEnc **base_dicts = palloc0_array(SiftDictEnc *, ncols);
 	SiftDictEnc *derived_dicts[2] = {NULL, NULL};
 	PreaggMergeInput input = {.part = sp, .codes = palloc0_array(const uint32 *, ncols)};
@@ -588,7 +579,8 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 	out.link.src_dv_gen = 0;
 	out.link.src_ndead = 0;
 	out.link.flags &= ~(SIFT_DERIVED_RETAINED | SIFT_DERIVED_LOOKUP_REFS | SIFT_DERIVED_LOOKUP_STAMPS |
-						SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_PAYLOAD_SLICE | SIFT_DERIVED_GRANULE_PAYLOAD);
+						SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_PAYLOAD_SLICE | SIFT_DERIVED_GRANULE_PAYLOAD |
+						SIFT_DERIVED_PART_PARTIALS);
 	out.link.flags |= SIFT_DERIVED_BATCH_DV | (deps_refs ? SIFT_DERIVED_LOOKUP_REFS : 0);
 	out.granule = run->out_gran;
 	out.payload_slice = 0;
@@ -772,7 +764,11 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 	bool		have_corrs = f24 && sift_transform_read_preagg_corrs(base->rel, part, previous, &corrs);
 	bool		ok = false;
 
-	if (by_granule || spec->lookup.decl != NULL)
+	if (by_granule || spec->lookup.decl != NULL ||
+		(spec->granularity == SIFT_PREAGG_PART &&
+		 previous->header.link_mode == SIFT_DERIVED_GRANULE_LINKS &&
+		 build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS &&
+		 sift_merge_sources_sliced(&lin, previous)))
 	{
 		if (by_granule || build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
 			ok = relink_granules(heap, index, base, spec, src, part, &lin, folded_gs, relevant_fold,

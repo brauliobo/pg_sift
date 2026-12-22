@@ -42,6 +42,7 @@ typedef struct SiftMergeLookupSources
 extern void sift_merge_lookup_plan_begin(SiftMergeLookupPlan *p, Relation index, const SiftPreaggIndexSpec *spec,
 										 const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 extern void sift_merge_lookup_plan_end(SiftMergeLookupPlan *p);
+extern bool sift_merge_lookup_headers_match(const SiftDerivedListPart *a, const SiftDerivedListPart *b);
 extern SiftMergeLookupState sift_merge_lookup_check_slot(SiftMergeLookupPlan *p, const SiftDerivedRecord *r, uint32 pslot);
 extern SiftCompactLineageGran *sift_merge_lineage_gmap(const SiftCompactLineageView *lin, const SiftDerivedLedger *previous,
 													   uint32 ng);

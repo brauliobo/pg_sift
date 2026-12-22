@@ -295,7 +295,7 @@ build_dirty_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *parts,
 
 		if (r->prior_idx >= 0)
 		{
-			prior_ledger.header.link_mode = by_granule ? SIFT_DERIVED_GRANULE_LINKS : SIFT_DERIVED_PART_1TO1;
+			prior_ledger.header.link_mode = build->ledger.header.link_mode;
 			prior_ledger.records = unconstify(SiftDerivedRecord *, &priors[r->prior_idx]);
 			prior_ledger.n = 1;
 			prior_ledger.lookup_certified = sh->lookup_certified;
@@ -884,7 +884,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			}
 			sift_derived_split_dirty_part(base->rel, pp, i, previous, &split);
 		}
-		else if (part_preagg)
+		else if (part_preagg && !(build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS && pp->has_old))
 			sift_derived_split_add_part(pp, i, previous, &split);
 		else
 		{
@@ -926,6 +926,8 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 		SiftSpool  *pending = NULL;
 		bool		lineage_yielded = false, lineage_more = false, lineage_deferred = false;
 
+		const bool	gran_links = l->header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+
 		build->rebuilt_batches += can_range_split ? (uint64) l->n : (uint64) ndirty_parts;
 		build->written_bytes += build->source_written_bytes;
 		build->source_written_bytes = 0;
@@ -938,7 +940,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 				const SiftDerivedRecord *old = (disp == SIFT_DPART_UNSETTLED_CARRY && dplan->parts[i].has_old) ?
 					sift_derived_record(previous, parts[i].part.part_gen) : NULL;
 
-				sift_derived_apply_carried_disp(disp, ops, previous, &parts[i], old, by_granule, NULL, build, &pending);
+				sift_derived_apply_carried_disp(disp, ops, previous, &parts[i], old, gran_links, NULL, build, &pending);
 			}
 			else if (disp == SIFT_DPART_LINEAGE)
 			{
@@ -946,8 +948,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 				{
 					lineage_deferred = true;
 					*defer_reasons |= SIFT_DDEFER_BUDGET;
-					sift_derived_apply_carried_disp(SIFT_DPART_DEFERRED_PENDING, ops, previous, &parts[i],
-													NULL, by_granule, NULL, build, &pending);
+					sift_derived_apply_carried_disp(SIFT_DPART_DEFERRED_PENDING, ops, previous, &parts[i], NULL, gran_links, NULL, build, &pending);
 					continue;
 				}
 				const uint64 before_bytes = build->ledger.header.total_derived_bytes, before_scanned = build->scanned_bytes;

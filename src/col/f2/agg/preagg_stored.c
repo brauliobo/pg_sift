@@ -767,6 +767,7 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 	else
 		record = sift_preagg_stored_granule_why(&pa->stored, o, &why);
 	if (record != NULL && pa->stored.granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1 &&
+		sift_preagg_record_unit(&pa->stored, record, o->desc) != SIFT_PREAGG_UNIT_PER_GRANULE &&
 		!sift_preagg_offer_reads_partials(&pa->stored, record, o))
 	{
 		record = NULL;

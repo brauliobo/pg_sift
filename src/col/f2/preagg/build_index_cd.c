@@ -203,9 +203,11 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 		}
 	}
 	{
+		const bool	gran_links = build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
 		SiftDerivedRecord record = {.link = {.src_gen = part->part_gen, .src_ndead = cur_ndead,
 			.src_dv_gen = cur_dv_gen,
-			.flags = rollup_out != NULL ? SIFT_DERIVED_PART_PARTIALS : 0}};
+			.flags = (rollup_out != NULL ? SIFT_DERIVED_PART_PARTIALS : 0) |
+				(gran_links ? SIFT_DERIVED_BATCH_DV : 0)}};
 		uint64		cd_len = 0;
 		bool		has_cd = false;
 		void	   *cd_data = sift_preagg_cd_serialize(cd_digests, dv, cur_dv_gen,
@@ -222,7 +224,8 @@ sift_preagg_try_fold_cd_delta(Relation heap, Relation index, const SiftDerivedBa
 				record.link.flags |= SIFT_DERIVED_BATCH_CD;
 		}
 		in = (SiftPartIn) {.part_id = SIFT_DERIVED_PART_ID, .level = part->level, .ncols = spec->plan.ncols,
-			.nrows = part->nrows, .ngranules = 1, .sections = sections, .nsections = nsections, .inline_extent_cap = -1};
+			.nrows = part->nrows, .ngranules = gran_links ? bpart->hdr.ngranules : 1,
+			.sections = sections, .nsections = nsections, .inline_extent_cap = -1};
 
 		sift_preagg_write_payload(index, &in, &record, build);
 		sift_derived_append(build, &record);

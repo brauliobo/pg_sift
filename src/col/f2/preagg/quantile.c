@@ -30,12 +30,16 @@ static bool
 fold_part(Relation index, const SiftDerivedRecord *record, int leaf, SiftKll *sketch)
 {
 	const SiftPart *part = sift_part_open_desc(index, &record->part, SIFT_DERIVED_PART_ID);
-	SiftPreaggPart *pp = sift_preagg_part_open(index, part);
+	const bool	sliced = sift_derived_is_slice(record);
+	const uint16 tag = sliced && (record->link.flags & SIFT_DERIVED_PART_PARTIALS) ? SEC_PREAGG_ROLLUP : SEC_PREAGG;
+	SiftPreaggPart *pp = sift_preagg_part_open_section(index, part, tag);
 	const int   at = pp != NULL ? sketch_column(pp, leaf) : -1;
+	const uint32 g0 = sliced ? sift_derived_slice_offset(record) : 0;
+	const uint32 g1 = sliced ? g0 + sift_derived_granule_span(record) : (pp != NULL ? pp->hdr.ngranules : 0);
 
-	if (at < 0)
+	if (at < 0 || g1 > pp->hdr.ngranules)
 		return false;
-	for (uint32 g = 0; g < pp->hdr.ngranules; g++)
+	for (uint32 g = g0; g < g1; g++)
 	{
 		SiftPreaggGran gran;
 

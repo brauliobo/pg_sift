@@ -10,8 +10,10 @@ write_range(Relation index, const SiftPartDesc *part, const SiftPreaggIndexSpec 
 			SiftPreaggRange range, const void *data, SiftSecInput partials, SiftDerivedBuild *build)
 {
 	const bool	by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
+	const bool	gran_links = build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+	const bool	batch_dv = by_granule || (gran_links && (partials.data != NULL || part->ngranules == 1));
 	SiftDerivedRecord record = {.link = {.src_gen = part->part_gen,
-		.flags = range.flags | (by_granule && data != NULL ? SIFT_DERIVED_BATCH_DV : 0)},.granule = range.first};
+		.flags = range.flags | (batch_dv && data != NULL ? SIFT_DERIVED_BATCH_DV : 0)},.granule = range.first};
 
 	if (data != NULL)
 	{
@@ -36,7 +38,8 @@ sift_preagg_write_ranges(Relation index, const SiftDerivedSourcePart *source, co
 {
 	const SiftPartDesc *part = &source->part;
 	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
-	SiftPreaggRange whole = {.ngranules = by_granule ? part->ngranules : 1,
+	const bool gran_links = build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+	SiftPreaggRange whole = {.ngranules = (by_granule || gran_links) ? part->ngranules : 1,
 		.granule_rows = ranges[0].granule_rows,.rows = part->nrows};
 	SiftSecInput partials = {0};
 	bool complete = true;

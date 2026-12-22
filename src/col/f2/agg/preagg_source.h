@@ -186,11 +186,18 @@ sift_preagg_record_unit(const SiftPreaggStored *stored, const SiftDerivedRecord 
 {
 	if (stored == NULL || record == NULL || desc == NULL)
 		return SIFT_PREAGG_UNIT_NONE;
-	if (stored->granularity == SIFT_PREAGG_GRANULE ||
-		stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+	if (stored->granularity == SIFT_PREAGG_GRANULE)
 		return SIFT_PREAGG_UNIT_PER_GRANULE;
 	if (stored->granularity != SIFT_PREAGG_PART)
 		return SIFT_PREAGG_UNIT_NONE;
+	if (sift_derived_is_slice(record))
+		return SIFT_PREAGG_UNIT_PER_GRANULE;
+	if (((record->link.flags & SIFT_DERIVED_PART_PARTIALS) || !(record->link.flags & SIFT_DERIVED_BATCH_DV)) &&
+		record->granule == 0 && sift_derived_granule_span(record) == desc->ngranules)
+		return desc->ngranules == 1 ? SIFT_PREAGG_UNIT_SINGLE_GRAN : SIFT_PREAGG_UNIT_WHOLE_PART;
+	if (stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+		return (record->part.ngranules == 1 && desc->ngranules == 1) ?
+			SIFT_PREAGG_UNIT_SINGLE_GRAN : SIFT_PREAGG_UNIT_PER_GRANULE;
 	if (record->part.ngranules == 1 && desc->ngranules == 1)
 		return SIFT_PREAGG_UNIT_SINGLE_GRAN;
 	if (record->part.ngranules == 1)
@@ -208,9 +215,13 @@ sift_preagg_record_unit(const SiftPreaggStored *stored, const SiftDerivedRecord 
 static inline bool
 sift_preagg_offer_reads_partials(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
 {
-	return o->gd != NULL && (record->link.flags & SIFT_DERIVED_PART_PARTIALS) &&
-		sift_preagg_record_unit(stored, record, o->desc) == SIFT_PREAGG_UNIT_WHOLE_PART &&
-		(!sift_preagg_dv_current(record, o->desc) || (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0);
+	if (o->gd == NULL || !(record->link.flags & SIFT_DERIVED_PART_PARTIALS))
+		return false;
+	if (sift_derived_is_slice(record))
+		return true;
+	return sift_preagg_record_unit(stored, record, o->desc) == SIFT_PREAGG_UNIT_WHOLE_PART &&
+		(stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS ||
+		 !sift_preagg_dv_current(record, o->desc) || (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0);
 }
 
 static inline bool
