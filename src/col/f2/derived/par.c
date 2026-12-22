@@ -48,8 +48,9 @@ typedef struct DerivedParallel
 	bool        has_lookup_view;
 	bool        has_patched;
 	bool        lookup_certified;
-	bool        creating;
-	bool        report_progress;
+	bool		creating;
+	bool		report_progress;
+	uint8		link_mode;
 	SiftConnStamp certified_lookup[2];
 	Size		lookup_view_bytes;
 	pg_atomic_uint32 next;
@@ -348,6 +349,7 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 
 	sift_par_worker_begin(&w, toc);
 	sh = w.shared;
+	build->ledger.header.link_mode = sh->link_mode;
 	if (OidIsValid(sh->refresh_heap))
 	{
 		w.heaplock = AccessShareLock;
@@ -574,6 +576,7 @@ derived_par_init_shared(DerivedParallel *sh, Oid heapoid, Oid indexoid, bool con
 		memcpy(sh->certified_lookup, previous->certified_lookup, sizeof(sh->certified_lookup));
 	sh->creating = !refresh;
 	sh->report_progress = build->report_progress;
+	sh->link_mode = build->ledger.header.link_mode;
 	sh->lookup_view_bytes = view_bytes;
 	if (view_bytes > 0)
 		sift_derived_list_view_pack(lookup_view, sh + 1);

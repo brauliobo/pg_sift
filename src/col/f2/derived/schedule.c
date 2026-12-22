@@ -47,6 +47,7 @@ typedef struct ClaimWindow
 	SiftParBarrier barrier;
 	SharedFileSet files;
 	Size		budget;
+	uint8		link_mode;
 	int			n;
 	Claim		claims[16];
 	int			head[FLEXIBLE_ARRAY_MEMBER];
@@ -131,7 +132,8 @@ execute_claims(Participant *p)
 		const SiftDerivedSourcePart *src = &claim->source;
 		MemoryContext old = MemoryContextSwitchTo(p->cx);
 		SiftDerivedOutput out = {0};
-		SiftDerivedBuild b = {.budget = w->budget,.mem = &p->mem,.ledger.output = &out};
+		SiftDerivedBuild b = {.budget = w->budget,.mem = &p->mem,
+			.ledger.header.link_mode = w->link_mode,.ledger.output = &out};
 
 		out.records = sift_spool_shared(p->arena, &w->files.fs, psprintf("claim-%d", i));
 		if (claim->first == 0 && claim->end == src->part.ngranules)
@@ -557,6 +559,7 @@ run_schedule(Schedule *s, const SiftManifestWalk *walk, const IndexInfo *info, i
 			sift_par_barrier_await(&p->phase, s->participants, PG_WAIT_EXTENSION);
 		p->window = ldr != NULL ? ldr->shared : MemoryContextAllocZero(s->scratch, bytes);
 		p->window->n = 0;
+		p->window->link_mode = s->build->ledger.header.link_mode;
 		p->window->budget = sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, s->participants, 1);
 		if (ldr != NULL)
 		{
