@@ -51,6 +51,8 @@ extern void sift_f2s_dims_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 d
 extern void sift_f2s_dims_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, uint32 nsel, uint32 dim_mask, SiftScopeRows *r);
 /* Decode dim d for row of L0 slab rb */
 extern int64 sift_f2s_dim_slab(SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int d);
+/* Resolve string (s, len) to its canonical scope dictionary code, or -1 if unseen */
+extern int64 sift_f2s_dim_canon_str(SiftF2ScopeParts *p, const char *s, uint32 len);
 /* The dims of want whose L0 slab rb values carry no unexpected variant tags */
 extern uint32 sift_f2s_dims_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, uint32 want);
 /* Populate dim/rollup descriptors of SiftF2ScopeLayout from stored SiftScopeMeta */

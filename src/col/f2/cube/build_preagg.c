@@ -123,6 +123,36 @@ touched_get_or_add(PreaggPartCtx *ctx, uint32 ord, bool *added)
 }
 
 static void
+fill_cell_group(const SiftScopeShape *sh, SiftScopeDim *dim, const int64 *key,
+				const SiftScopePreaggCell *cell)
+{
+	char	   *rec = sift_sdim_group_for(sh, dim, key);
+
+	if (rec == NULL)
+		return;
+	{
+		SiftScopeGroupM *gm = sift_rec_m(rec, dim->nk);
+		SiftScopeGroupExt *ge = sh->minmax ? sift_rec_ext(sh, rec, dim->nk) : NULL;
+
+		*sift_rec_cnt(rec, dim->nk) += cell->row_count;
+		for (uint32 m = 0; m < sh->nmeas; m++)
+		{
+			const SiftScopeLeafAgg *la = &cell->leaf[m];
+			const uint64 nn = cell->row_count - la->nnull;
+
+			if (ge != NULL && nn > 0)
+				sift_ext_merge2(sh, m, gm[m].nn > 0, true, &ge[m].min, &ge[m].max, &ge[m].min_cnt, &ge[m].max_cnt,
+								&ge[m].min2_pack, &ge[m].max2_pack, la->min, la->max, 0, 0, 0, 0);
+			gm[m].nn += nn;
+			if ((sh->float_meas >> m) & 1U)
+				gm[m].sum_f += la->sum_f;
+			else
+				gm[m].sum += la->sum;
+		}
+	}
+}
+
+static void
 fill_cell_cube(SiftScopeCubeAcc *a, const SiftScopePreaggCell *cell, bool has_time)
 {
 	const SiftScopeShape *sh = &a->shape;
@@ -136,31 +166,14 @@ fill_cell_cube(SiftScopeCubeAcc *a, const SiftScopePreaggCell *cell, bool has_ti
 	if (sh->ndsets >= 1)
 		sift_scube_dset_append(a, 0, &cell->member, 1);
 	for (uint32 d = 0; d < sh->ndims; d++)
+		fill_cell_group(sh, &a->dim[d], &cell->dim[d], cell);
+	for (uint32 r = 0; r < sh->nrollups; r++)
 	{
-		int64		key = cell->dim[d];
-		char	   *rec = sift_sdim_group_for(sh, &a->dim[d], &key);
+		int64		rkey[SIFT_SCOPE_RDIMS_CAP];
 
-		if (rec != NULL)
-		{
-			SiftScopeGroupM *gm = sift_rec_m(rec, 1);
-			SiftScopeGroupExt *ge = sh->minmax ? sift_rec_ext(sh, rec, 1) : NULL;
-
-			*sift_rec_cnt(rec, 1) += cell->row_count;
-			for (uint32 m = 0; m < sh->nmeas; m++)
-			{
-				const SiftScopeLeafAgg *la = &cell->leaf[m];
-				const uint64 nn = cell->row_count - la->nnull;
-
-				if (ge != NULL && nn > 0)
-					sift_ext_merge2(sh, m, gm[m].nn > 0, true, &ge[m].min, &ge[m].max, &ge[m].min_cnt, &ge[m].max_cnt,
-									&ge[m].min2_pack, &ge[m].max2_pack, la->min, la->max, 0, 0, 0, 0);
-				gm[m].nn += nn;
-				if ((sh->float_meas >> m) & 1U)
-					gm[m].sum_f += la->sum_f;
-				else
-					gm[m].sum += la->sum;
-			}
-		}
+		for (uint8 j = 0; j < sh->rollup[r].nd; j++)
+			rkey[j] = cell->dim[sh->rollup[r].dim[j]];
+		fill_cell_group(sh, &a->rollup[r], rkey, cell);
 	}
 }
 
@@ -264,10 +277,10 @@ sift_scope_build_try_preagg_part(SiftScopeBuild *b, const SiftScopeGranSource *s
 
 	if (src->part_preagg == NULL || ngranules == 0 || ngranules > SIFT_SCOPE_L1_CAP)
 		return false;
-	if (b->spec.row_filter ||
-		(b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_CLUSTERED | SIFT_SMETA_MULTISET)) != 0 ||
-		b->spec.shape.nrollups != 0 || b->spec.shape.bin_meas != 0 || b->spec.shape.ndsets > 1 ||
-		b->spec.map_meas != NULL || b->spec.list_meas != NULL)
+	if ((b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_CLUSTERED | SIFT_SMETA_MULTISET)) != 0 ||
+		b->spec.shape.bin_meas != 0 || b->spec.shape.ndsets > 1 ||
+		(b->spec.map_meas != NULL && b->spec.map_meas->n > 0) ||
+		(b->spec.list_meas != NULL && b->spec.list_meas->n > 0))
 		return false;
 	if (!mask_aligns_part(b, base_gidx, ngranules))
 		return false;
@@ -351,7 +364,8 @@ sift_scope_build_try_preagg_part(SiftScopeBuild *b, const SiftScopeGranSource *s
 					if (!has_tz || (tk->months[mi] >= mo_lo && tk->months[mi] <= mo_hi))
 						sift_mmap_add(&k->mmap, tk->months[mi], k->narrivals);
 			}
-			slice = (!b->spec.store_l0 && heads[g].member.has_min_max && heads[g].member.nnull == 0 &&
+			slice = (!b->spec.store_l0 && !b->spec.row_filter &&
+					 heads[g].member.has_min_max && heads[g].member.nnull == 0 &&
 					 heads[g].member.min == heads[g].member.max) ?
 				SIFT_SCOPE_PURE_GRANULE : SIFT_SCOPE_INLINE_SCAN;
 			sift_sbld_ref_append(k, base_gidx + g, slice);

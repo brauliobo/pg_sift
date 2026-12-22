@@ -330,11 +330,11 @@ sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf, const Sif
 #endif
 			p->dim_plan = dims;
 			p->excl_leaf = excl_leaf;
-			if (sp != NULL && g == s->base && limit == s->base + s->ng &&
+			if (sp != NULL && limit > g &&
 				!sift_maint_step_lock_waiter() &&
-				sift_scope_build_try_preagg_part(b, &src, s->base, s->ng))
+				sift_scope_build_try_preagg_part(b, &src, g, limit - g))
 			{
-				for (uint32 gi = 0; gi < s->ng; gi++)
+				for (uint32 gi = g - s->base; gi < limit - s->base; gi++)
 				{
 #ifdef SIFT_TESTING
 					scan->granule_visits++;

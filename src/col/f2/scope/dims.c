@@ -666,6 +666,12 @@ lookup_canon_str(SiftF2ScopeParts *p, const char *s, uint32 len)
 	return plan != NULL ? sift_f2s_plan_dict_find(plan, s, len) : -1;
 }
 
+int64
+sift_f2s_dim_canon_str(SiftF2ScopeParts *p, const char *s, uint32 len)
+{
+	return lookup_canon_str(p, s, len);
+}
+
 static const char *
 get_flag_str(SiftF2ScopeParts *p, uint32 code, uint32 *len)
 {
