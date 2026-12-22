@@ -75,7 +75,7 @@ sift_f2_reclaimable_blocks(Relation rel, const SiftColMetaPageData *meta, BlockN
 	uint32		used;
 
 	if (top != InvalidBlockNumber && hw > top &&
-		(reusable > 0 || sift_fsm_meta_short_below(rel, top, true) == 0) &&
+		reusable >= sift_fsm_meta_short_below(rel, top, true) &&
 		hw - top > (used = sift_fsm_meta_used_from(rel, top)))
 		reclaimable += Min((uint64) (hw - top - used), fs.meta_free);
 	return reclaimable;

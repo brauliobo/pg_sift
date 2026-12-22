@@ -84,7 +84,8 @@ trimmed(TransactionId trim, TransactionId xmin)
 /* The records of a page of this lineage that a reader from xmin needs, as a copy; NULL for a page of another lineage, an empty one or one
  * whose records all precede xmin. With was_trimmed, a page trimmed past xmin is not copied and sets *was_trimmed. */
 static SiftKeyJrnlPage *
-read_slot_since(Relation index, const SiftKeyJrnlHeader *h, int slot, TransactionId xmin, bool *was_trimmed)
+read_slot_since(Relation index, const SiftKeyJrnlHeader *h, int slot, TransactionId xmin,
+				bool *was_trimmed, SiftJrnlSummaryCache *acc, bool *acc_exact)
 {
 	Buffer		buf = sift_f2_journal_lock_page(index, h->slot_blk[slot], BUFFER_LOCK_SHARE);
 	Page		page = BufferGetPage(buf);
@@ -96,12 +97,22 @@ read_slot_since(Relation index, const SiftKeyJrnlHeader *h, int slot, Transactio
 		SIFT_CORRUPT(index, "Block %u: the key journal page holds %u records.", h->slot_blk[slot], jp->nrec);
 	if (jp->lineage == h->lineage)
 	{
+		if (acc != NULL)
+			acc->max_trim = later(acc->max_trim, jp->trim);
 		if (was_trimmed != NULL && TransactionIdIsNormal(xmin) && trimmed(jp->trim, xmin))
 			*was_trimmed = true;
 		else if (jp->nrec > 0)
 		{
 			const SiftKeyJrnlSummary stats = slot_stats(page);
 
+			if (acc != NULL)
+			{
+				acc->attrs |= stats.attrs;
+				if (!TransactionIdIsNormal(stats.max_xid))
+					*acc_exact = false;
+				else
+					acc->max_xid = later(acc->max_xid, stats.max_xid);
+			}
 			if (!TransactionIdIsNormal(xmin) || !TransactionIdIsNormal(stats.max_xid) || !TransactionIdPrecedes(stats.max_xid, xmin))
 			{
 				Size		len = offsetof(SiftKeyJrnlPage, rec) + jp->nrec * slot_rec_size(jp);
@@ -118,7 +129,7 @@ read_slot_since(Relation index, const SiftKeyJrnlHeader *h, int slot, Transactio
 SiftKeyJrnlPage *
 sift_f2_journal_read_slot(Relation index, const SiftKeyJrnlHeader *h, int slot)
 {
-	return read_slot_since(index, h, slot, InvalidTransactionId, NULL);
+	return read_slot_since(index, h, slot, InvalidTransactionId, NULL, NULL, NULL);
 }
 
 /* The first transaction id the records are complete from: the header's, or a later one a full page was emptied at */
@@ -313,6 +324,7 @@ write_into_slot(Relation index, Buffer buf, const SiftKeyJrnlHeader *h, const He
 	if (slot_full != NULL)
 		*slot_full = jp->nrec >= cap;
 	slot_finish(pg, stats, false);
+	sift_f2_journal_shm_invalidate(&index->rd_locator);
 	sift_xlog_done(&x);
 	return take;
 }
@@ -711,21 +723,45 @@ sift_f2_journal_unaffected(Relation heap, Relation index, const SiftConnStamp *s
 	sift_phase_visit(sift_resource_id(col_journal_update, f2_journal_unaffected_visits, count));
 	SiftKeyJrnlHeader h = {0};
 	TransactionId from = TransactionIdPrecedes(snap->xmin, stamp->xmin) ? snap->xmin : stamp->xmin;
+	SiftJrnlSummaryCache cached = {0}, acc = {0};
+	uint64		seq0 = 0;
+	bool		can_publish = false, acc_exact = true;
 
 	if (journal_for(heap, index, snap, false, &h) != SIFT_CONN_OK || h.lineage != stamp->lineage || aged(from) || trimmed(h.trim, from))
 		return false;
-	for (int s = 0; (h.flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
+	if ((h.flags & SIFT_KJ_HDR_EMPTY) != 0)
+		return true;
+	if (sift_f2_journal_shm_lookup(index, h.lineage, &cached, &seq0, &can_publish) &&
+		!trimmed(cached.max_trim, from) &&
+		((cached.attrs & attrs) == 0 || !TransactionIdIsNormal(cached.max_xid) || TransactionIdPrecedes(cached.max_xid, from)))
+		return true;
+	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 	{
 		Buffer		buf = sift_f2_journal_lock_page(index, h.slot_blk[s], BUFFER_LOCK_SHARE);
 		Page		page = BufferGetPage(buf);
 		SiftKeyJrnlSummary stats = slot_stats(page);
-		bool		changed = JP(page)->lineage == h.lineage && (trimmed(JP(page)->trim, from) ||
-			((stats.attrs & attrs) && (!TransactionIdIsNormal(stats.max_xid) || !TransactionIdPrecedes(stats.max_xid, from))));
+		bool		changed = false;
 
+		if (JP(page)->lineage == h.lineage)
+		{
+			acc.max_trim = later(acc.max_trim, JP(page)->trim);
+			if (JP(page)->nrec > 0)
+			{
+				acc.attrs |= stats.attrs;
+				if (!TransactionIdIsNormal(stats.max_xid))
+					acc_exact = false;
+				else
+					acc.max_xid = later(acc.max_xid, stats.max_xid);
+			}
+			changed = trimmed(JP(page)->trim, from) ||
+				((stats.attrs & attrs) && (!TransactionIdIsNormal(stats.max_xid) || !TransactionIdPrecedes(stats.max_xid, from)));
+		}
 		UnlockReleaseBuffer(buf);
 		if (changed)
 			return false;
 	}
+	if (can_publish && acc_exact)
+		sift_f2_journal_shm_publish(index, h.lineage, seq0, &acc);
 	return true;
 }
 
@@ -748,7 +784,7 @@ walk(Relation index, const SiftKeyJrnlHeader *h, TransactionId xmin, bool counte
 	for (int s = 0; (h->flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
 	{
 		bool		was_trimmed = false;
-		SiftKeyJrnlPage *jp = read_slot_since(index, h, s, xmin, counted ? &was_trimmed : NULL);
+		SiftKeyJrnlPage *jp = read_slot_since(index, h, s, xmin, counted ? &was_trimmed : NULL, NULL, NULL);
 
 		if (was_trimmed)
 			return false;
@@ -906,13 +942,22 @@ f2_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot
 	SiftKeyJrnlHeader h = {0};
 	TransactionId from = InvalidTransactionId;
 	XidMemo		memo = {{0}};
+	SiftJrnlSummaryCache cached = {0}, acc = {0};
+	uint64		seq0 = 0;
+	bool		can_publish = false, acc_exact = true;
 
 	if (vouch(heap, index, stamp, snap, &h, &from) != SIFT_CONN_OK)
 		return false;
-	for (int s = 0; (h.flags & SIFT_KJ_HDR_EMPTY) == 0 && s < SIFT_KJ_SLOTS; s++)
+	if ((h.flags & SIFT_KJ_HDR_EMPTY) != 0)
+		return true;
+	if (sift_f2_journal_shm_lookup(index, h.lineage, &cached, &seq0, &can_publish) &&
+		!trimmed(cached.max_trim, from) &&
+		(!TransactionIdIsNormal(cached.max_xid) || TransactionIdPrecedes(cached.max_xid, from)))
+		return true;
+	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 	{
 		bool		was_trimmed = false;
-		SiftKeyJrnlPage *jp = read_slot_since(index, &h, s, from, &was_trimmed);
+		SiftKeyJrnlPage *jp = read_slot_since(index, &h, s, from, &was_trimmed, &acc, &acc_exact);
 
 		if (was_trimmed)
 			return false;
@@ -935,6 +980,8 @@ f2_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot
 		}
 		pfree(jp);
 	}
+	if (can_publish && acc_exact)
+		sift_f2_journal_shm_publish(index, h.lineage, seq0, &acc);
 	return true;
 }
 
