@@ -915,6 +915,9 @@ derived_step(Oid indexoid, MaintainResult *res)
 		const bool began = sift_progress_begin(index, SIFT_JOB_ROLLUP);
 		const bool pre_bloated = res != NULL && sift_derived_ops(index)->kind == SIFT_AM_PREAGG &&
 			sift_derived_reclaim_due(index);
+		const uint64 pre_quarantine = res != NULL ? sift_fsm_stats_fast(index).quarantine_blocks : 0;
+		const bool pre_quarantined_bloat = pre_quarantine >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+			pre_quarantine * 100 >= (uint64) blocks_before * SIFT_TAIL_SHRINK_FREE_PCT;
 		const uint64 pass_gen_floor = res != NULL ? sift_manifest_new_gen(index, 1) : 0;
 
 		sift_progress_build_phase("prepare", 0);
@@ -926,8 +929,20 @@ derived_step(Oid indexoid, MaintainResult *res)
 		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
 			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);
 		if (res != NULL && step == SIFT_MSTEP_DONE && !spent)
-			while ((step = sift_derived_reclaim_after(index, NULL, (changed && !pre_bloated) ? pass_gen_floor : 0)) == SIFT_MSTEP_MORE && !sift_maint_step_active())
+		{
+			const uint64 skip = (changed && !pre_bloated) ? pass_gen_floor : 0;
+
+			while ((step = sift_derived_reclaim_after(index, NULL, skip)) == SIFT_MSTEP_MORE && !sift_maint_step_active())
 				CHECK_FOR_INTERRUPTS();
+			if (step == SIFT_MSTEP_DONE && skip != 0 && pre_quarantined_bloat &&
+				!sift_maint_step_spent(sift_f2_step_budget()) &&
+				RelationGetNumberOfBlocks(index) >= blocks_before &&
+				sift_derived_reclaim_due(index))
+			{
+				while ((step = sift_derived_reclaim_after(index, NULL, 0)) == SIFT_MSTEP_MORE && !sift_maint_step_active())
+					CHECK_FOR_INTERRUPTS();
+			}
+		}
 		if (changed || (step != SIFT_MSTEP_BUSY && step != SIFT_MSTEP_DEFERRED && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}
