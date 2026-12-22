@@ -1,5 +1,5 @@
 -- Building a sift_scope index under tight maintenance_work_mem (1MB) keeps
--- temp-file write amplification bounded (<= 8x output size) and preserves
+-- temp-file write amplification bounded (<= 6x output size) and preserves
 -- exact query parity with sift disabled.
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
@@ -68,7 +68,7 @@ RESET maintenance_work_mem;
 
 SELECT pg_stat_force_next_flush();
 SELECT pg_stat_clear_snapshot();
-SELECT (d.temp_bytes - :tb0) <= s.size_bytes * 8 AS temp_bounded
+SELECT (d.temp_bytes - :tb0) <= s.size_bytes * 6 AS temp_bounded
 FROM pg_stat_database d
 CROSS JOIN sift.status('scope_a_1m') s
 WHERE d.datname = current_database();

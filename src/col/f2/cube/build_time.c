@@ -75,7 +75,7 @@ sift_sbld_time_cut(SiftScopeBuild *b, KeyAcc *k, bool finish)
 	if (t->order.n == 0)
 	{
 		sift_scsort_init(&t->order, CurrentMemoryContext, b->pool_budget, sizeof(TimeCell), time_cell_cmp, false);
-		sift_scpool_init(&t->cubes, CurrentMemoryContext, sift_sbld_temp_pool_limit(b->budget / 4));
+		sift_scpool_init_blk(&t->cubes, CurrentMemoryContext, sift_sbld_temp_pool_limit(b->budget / 4), SIFT_SCOPE_SPILL_BLK, 1);
 		sift_scpool_attach_budget(&t->cubes, b->pool_budget);
 	}
 	save_time(t, &k->l2_months, &k->l2_days, false);

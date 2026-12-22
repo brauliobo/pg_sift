@@ -350,7 +350,7 @@ sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutpu
 	const bool cow = build == NULL && rel->rd_rel->relam != sift_catalog()->scope_am && sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1;
 
 	pw.reference_reused = cow;
-	packed->limit = obj->limit;
+	packed->limit = Max(obj->limit, sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 2, 1)));
 	packed->mcxt = cx;
 	packed->prior = old_ctree != NULL ? old_ctree->cow : NULL;
 	initStringInfo(&packed->bytes);

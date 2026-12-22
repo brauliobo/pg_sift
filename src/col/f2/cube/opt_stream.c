@@ -38,7 +38,7 @@ writer_activate(SiftOptStreamWriter *w)
 {
 	if (w->active)
 		return;
-	sift_scpool_init(&w->payload, w->mcxt, w->limit);
+	sift_scpool_init_blk(&w->payload, w->mcxt, w->limit, SIFT_SCOPE_SPILL_BLK, 1);
 	sift_scpool_init(&w->restarts, w->mcxt, w->limit / 8 > 4096 ? w->limit / 8 : 4096);
 	sift_scpool_init(&w->lengths, w->mcxt, w->limit / 4 > 8192 ? w->limit / 4 : 8192);
 	if (w->budget != NULL)

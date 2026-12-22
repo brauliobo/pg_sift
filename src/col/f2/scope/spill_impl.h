@@ -172,7 +172,7 @@ sift_scope_spill_flush(SiftScopeSpill *s)
 		const Size cap = sift_colz_bound(codec, s->wlen);
 
 		packed = palloc(cap);
-		const Size clen = sift_colz_compress(codec, codec == SIFT_CC_ALG_ZSTD ? 5 : 1, src, s->wlen, packed, cap);
+		const Size clen = sift_colz_compress(codec, codec == SIFT_CC_ALG_ZSTD ? 9 : 1, src, s->wlen, packed, cap);
 
 		if (clen > 0 && clen < bytes)
 		{

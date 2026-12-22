@@ -389,7 +389,7 @@ emit_key_nodes_coalesced_pool(SiftScopeBuild *b, SiftEmitStream *st, const SiftS
 								 j, &cur, &next, &dst->node, &blk);
 			if (!have_coal)
 			{
-				sift_scpool_init(coal_pool, CurrentMemoryContext, coal_limit);
+				sift_scpool_init_blk(coal_pool, CurrentMemoryContext, coal_limit, SIFT_SCOPE_SPILL_BLK, 1);
 				have_coal = true;
 			}
 			dst->block_off = coal_pool->len;
