@@ -44,7 +44,7 @@ SELECT i,
        1 + (i % 4096),
        DATE '2024-01-01' + (i % 365),
        (i % 19) + 1
-FROM generate_series(1, 80000) i;
+FROM generate_series(1, 80000) i; -- 80k rows span enough heap pages and granules for Sift to beat the B-tree probe once shadow->rows is refreshed
 
 CREATE INDEX facts_k1_d ON facts (k1, d);
 VACUUM (FREEZE, ANALYZE) ents, members, facts;
