@@ -294,6 +294,9 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 	if (!sift_derived_tail_cut(index, previous, hw, &cut))
 		return false;
 	reusable = sift_fsm_reusable_blocks(index);
+	const BlockNumber span_cut = reusable >= SIFT_TAIL_SHRINK_MIN_BLOCKS
+		? hw - (BlockNumber) Min(Min(reusable, (uint64) SIFT_TAIL_MOVE_BLOCKS), (uint64) hw)
+		: hw;
 	next.records = previous->n > 0 ? palloc_array(SiftDerivedRecord, previous->n) : NULL;
 	next.input = NULL;
 	for (int i = 0; i < next.n; i++)
@@ -398,9 +401,14 @@ sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, S
 					}
 				}
 			}
-			if (hw - cut <= SIFT_TAIL_SHRINK_MIN_BLOCKS)
-				break;
-			cut = hw - Max((hw - cut) / 2, SIFT_TAIL_SHRINK_MIN_BLOCKS);
+			if (cut < span_cut && hw - span_cut >= SIFT_TAIL_SHRINK_MIN_BLOCKS)
+				cut = span_cut;
+			else
+			{
+				if (hw - cut <= SIFT_TAIL_SHRINK_MIN_BLOCKS)
+					break;
+				cut = hw - Max((hw - cut) / 2, SIFT_TAIL_SHRINK_MIN_BLOCKS);
+			}
 		}
 	}
 	PG_CATCH();
