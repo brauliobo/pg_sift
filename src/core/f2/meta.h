@@ -74,7 +74,9 @@ typedef struct SiftDerivedLinkHeader
 #define SIFT_DERIVED_GLOBAL_MEMBER (UINT32_C(1) << 2)
 #define SIFT_DERIVED_BASE_DICT_REF (UINT32_C(1) << 3)
 #define SIFT_DERIVED_GRANULE_PAYLOAD (UINT32_C(1) << 4)
+#define SIFT_DERIVED_UNSETTLED_DV (UINT32_C(1) << 6)
 #define SIFT_DERIVED_LOOKUP_REFS (UINT32_C(1) << 7)	/* the payload is a derived list that keeps its granule lookup requests */
+#define SIFT_DERIVED_RETAINED (UINT32_C(1) << 10)
 #define SIFT_DERIVED_PAYLOAD_SLICE (UINT32_C(1) << 13)	/* logical granule sub-range of a shared immutable physical payload */
 #define SIFT_DERIVED_CONTRIB_NODE (UINT32_C(1) << 14)	/* persistent CoW contribution tree internal node */
 

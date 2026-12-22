@@ -8,9 +8,7 @@
 #include "col/f2/lookup/decl.h"
 
 #define SIFT_DERIVED_SRC_PATCHED (UINT32_C(1) << 5)
-#define SIFT_DERIVED_UNSETTLED_DV (UINT32_C(1) << 6)
 #define SIFT_DERIVED_BATCH_DV (UINT32_C(1) << 8)
-#define SIFT_DERIVED_RETAINED (UINT32_C(1) << 10)
 #define SIFT_DERIVED_BATCH_CD (UINT32_C(1) << 12)
 #define SIFT_DERIVED_PART_PARTIALS (UINT32_C(1) << 11)
 

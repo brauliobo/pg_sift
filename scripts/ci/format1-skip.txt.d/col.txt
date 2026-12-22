@@ -109,3 +109,5 @@ installcheck-col/f2/scope_twohop_redundant_via
 installcheck-col/f2/scope_build_tight_mem_temp
 # Uses sift_table and sift_proj (Format 2 only).
 installcheck-col/proj/delta_limit
+# Format 2 derived sift_proj zero-copy carry across whole-part base compaction.
+installcheck-col/f2/proj_compact_carry

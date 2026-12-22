@@ -836,7 +836,7 @@ sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDerivedSourcePar
 	else
 		build->scanned_bytes += ops->kind != SIFT_AM_PREAGG ? s->part.nbytes :
 			(build->scanned_bytes == before_scanned && delta_written > 0 ? delta_written : 0);
-	if (merged && build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+	if (merged && (build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS || delta_written == 0))
 		build->reused_batches++;
 	else
 	{

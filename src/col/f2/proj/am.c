@@ -15,6 +15,7 @@
 #include "col/api/rel.h"
 #include "col/api/schema.h"
 #include "col/f2/agg/proj/key.h"
+#include "col/f2/compact/lineage.h"
 #include "col/f2/derived/proj.h"
 #include "col/f2/part/format.h"
 #include "col/f2/proj/overlay.h"
@@ -619,6 +620,96 @@ proj_build_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	proj_write_part(heap, index, base, &p->spec, &p->layout, &source->part, source->part_id, build);
 }
 
+static int
+proj_carried_cmp(const void *a, const void *b)
+{
+	const SiftDerivedRecord *x = a;
+	const SiftDerivedRecord *y = b;
+
+	return (x->link.derived_gen > y->link.derived_gen) - (x->link.derived_gen < y->link.derived_gen);
+}
+
+static bool
+proj_merge_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *opaque,
+				const SiftDerivedSourcePart *src, const SiftDerivedLedger *previous, SiftDerivedBuild *build)
+{
+	const SiftPartDesc *desc = &src->part;
+	SiftPart   *part;
+	SiftCompactLineageView lin;
+	SiftDerivedRecord *carried = NULL;
+	int			ncarried = 0;
+	int			cap = 0;
+
+	if (previous == NULL || previous->n == 0 || src->patched ||
+		desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
+		return false;
+	part = sift_part_open_desc(base->rel, desc, src->part_id);
+	if (!sift_compact_lineage_read_for_ledger(base->rel, part, previous, &lin))
+		return false;
+	if (!(lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) ||
+		(lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0 ||
+		lin.hdr.nsources == 0 || lin.hdr.out_nrows != desc->nrows)
+		return false;
+	for (uint32 i = 0; i < lin.hdr.nsources; i++)
+	{
+		const SiftCompactLineageSrc *s = &lin.sources[i];
+		int			pos = sift_derived_lower(previous, s->src_gen);
+		SiftDerivedRecord r;
+		int			found = 0;
+
+		while (sift_derived_next_record(previous, s->src_gen, &pos, &r))
+		{
+			if ((r.link.flags & (SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_HAS_WHERE_EXC)) != 0 ||
+				r.link.src_dv_gen != s->dv_gen || r.link.src_ndead != s->ndead)
+			{
+				if (carried != NULL)
+					pfree(carried);
+				return false;
+			}
+			found++;
+			if (r.link.derived_gen == 0)
+				continue;
+			if (ncarried == cap)
+			{
+				cap = cap == 0 ? Max((int) lin.hdr.nsources, 8) : cap * 2;
+				carried = carried == NULL
+					? palloc_array(SiftDerivedRecord, cap)
+					: repalloc_array(carried, SiftDerivedRecord, cap);
+			}
+			r.link.src_gen = desc->part_gen;
+			r.link.src_dv_gen = 0;
+			r.link.src_ndead = 0;
+			r.link.flags &= ~SIFT_DERIVED_RETAINED;
+			carried[ncarried++] = r;
+		}
+		if (found == 0)
+		{
+			if (carried != NULL)
+				pfree(carried);
+			return false;
+		}
+	}
+	if (ncarried > 1)
+	{
+		qsort(carried, ncarried, sizeof(*carried), proj_carried_cmp);
+		for (int i = 1; i < ncarried; i++)
+			if (carried[i].link.derived_gen == carried[i - 1].link.derived_gen)
+			{
+				pfree(carried);
+				return false;
+			}
+	}
+	if (ncarried == 0)
+		sift_derived_append_carried(build, &(SiftDerivedRecord) {.link = {.src_gen = desc->part_gen}});
+	else
+		for (int i = 0; i < ncarried; i++)
+			sift_derived_append_carried(build, &carried[i]);
+	if (carried != NULL)
+		pfree(carried);
+	sift_derived_progress_carried(build, desc->nrows);
+	return true;
+}
+
 static bool
 proj_reuse_part(Relation index, const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
@@ -644,6 +735,7 @@ const SiftDerivedOps sift_proj_derived_ops = {
 	.validate = proj_validate,
 	.prepare = proj_prepare,
 	.build_part = proj_build_part,
+	.merge_part = proj_merge_part,
 	.reuse_part = proj_reuse_part,
 	.hash_options = proj_hash_options,
 	.col_delta_bloom = proj_col_delta_bloom,
