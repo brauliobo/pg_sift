@@ -215,10 +215,12 @@ sift_derived_base_oid(Relation heap, Oid indexoid)
 	ScanKeyData key[2];
 	SysScanDesc scan;
 	HeapTuple   tup;
+	List       *heap_indexes;
 	Oid         base = InvalidOid;
 
 	if (heap->rd_rel->relam == sift_catalog()->tbl_am)
 		return RelationGetRelid(heap);
+	heap_indexes = RelationGetIndexList(heap);
 	deps = table_open(DependRelationId, AccessShareLock);
 	ScanKeyInit(&key[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
 	ScanKeyInit(&key[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(indexoid));
@@ -228,8 +230,9 @@ sift_derived_base_oid(Relation heap, Oid indexoid)
 		const Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
 
 		if (d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 && d->refclassid == RelationRelationId &&
-			d->refobjsubid == 0 && sift_relid_relam(d->refobjid) == sift_catalog()->col_am &&
-			IndexGetRelation(d->refobjid, true) == RelationGetRelid(heap))
+			d->refobjsubid == 0 && d->refobjid != indexoid &&
+			list_member_oid(heap_indexes, d->refobjid) &&
+			sift_relid_relam(d->refobjid) == sift_catalog()->col_am)
 		{
 			base = d->refobjid;
 			break;
@@ -237,6 +240,7 @@ sift_derived_base_oid(Relation heap, Oid indexoid)
 	}
 	systable_endscan(scan);
 	table_close(deps, AccessShareLock);
+	list_free(heap_indexes);
 	return base;
 }
 

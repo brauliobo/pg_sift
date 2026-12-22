@@ -92,6 +92,7 @@ typedef struct PreaggPlanCand
 	uint64		inval;
 	CommandId	cid;
 	Oid			resolved_base_oid;
+	bool		base_resolved;
 	bool		is_list_lookup;
 	bool		has_unnest;
 	bool		lookup_checked;
@@ -659,18 +660,14 @@ preagg_plan_cand_load_lookup(PreaggPlanCand *entry, Relation heap, Relation base
 }
 
 static PreaggPlanCand *
-preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const IndexOptInfo *ix)
+preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const IndexOptInfo *ix, bool elem_unnest)
 {
 	static HTAB *plan_cands;
 	static uint64 plan_cands_epoch;
 	uint64		plan;
 	MemoryContext cx = sift_col_plan_memo(&plan);
 	HTAB	   *htab;
-	const PreaggPlanCandKey key = {
-		.heap_oid = RelationGetRelid(heap),
-		.base_oid = RelationGetRelid(base),
-		.index_oid = ix->indexoid
-	};
+	const PreaggPlanCandKey key = {.heap_oid = RelationGetRelid(heap), .base_oid = RelationGetRelid(base), .index_oid = ix->indexoid};
 	const uint64 inval = SharedInvalidMessageCounter;
 	const CommandId cid = GetCurrentCommandId(false);
 	PreaggPlanCand *entry;
@@ -701,35 +698,39 @@ preagg_plan_cand_get(PlannerInfo *root, Relation heap, Relation base, const Inde
 		if (entry->is_list_lookup)
 			sift_preagg_lookup_plan_stats.cand_hits++;
 #endif
-		return entry;
+		if (entry->base_resolved || (!elem_unnest && !sift_agg_arms_noted()))
+			return entry;
 	}
-	*entry = (PreaggPlanCand) {
-		.key = key,
-		.inval = inval,
-		.cid = cid,
-		.resolved_base_oid = sift_derived_plan_base_oid(heap, ix->indexoid),
-		.group_leaf = -1,
-		.lookup_raw_leaf = {-1, -1}
-	};
-	if (entry->resolved_base_oid == key.base_oid)
+	else
+		*entry = (PreaggPlanCand) {.key = key, .inval = inval, .cid = cid,
+			.group_leaf = -1, .lookup_raw_leaf = {-1, -1}};
 	{
 		Relation	index = index_open(ix->indexoid, AccessShareLock);
 		const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
 		const char *unnest = options != NULL ? GET_STRING_RELOPTION(options, unnest) : NULL;
-		MemoryContext old_cx = MemoryContextSwitchTo(cx);
 
-		entry->relname = pstrdup(RelationGetRelationName(index));
-		if (ix->indpred != NIL)
-			entry->indpred = copyObject(RelationGetIndexPredicate(index));
 		entry->is_list_lookup = preagg_index_has_list_lookup(index);
 		entry->has_unnest = unnest != NULL && pg_strcasecmp(unnest, "none") != 0;
-		if (entry->has_unnest)
+		if (elem_unnest || (!entry->is_list_lookup && !entry->has_unnest) || sift_agg_arms_noted())
 		{
-			const SiftColSchema *schema = base == heap ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
+			entry->resolved_base_oid = sift_derived_plan_base_oid(heap, ix->indexoid);
+			entry->base_resolved = true;
+			if (entry->resolved_base_oid == key.base_oid)
+			{
+				MemoryContext old_cx = MemoryContextSwitchTo(cx);
 
-			entry->group_leaf = sift_preagg_find_group(schema, unnest);
+				entry->relname = pstrdup(RelationGetRelationName(index));
+				if (ix->indpred != NIL)
+					entry->indpred = copyObject(RelationGetIndexPredicate(index));
+				if (entry->has_unnest)
+				{
+					const SiftColSchema *schema = base == heap ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
+
+					entry->group_leaf = sift_preagg_find_group(schema, unnest);
+				}
+				MemoryContextSwitchTo(old_cx);
+			}
 		}
-		MemoryContextSwitchTo(old_cx);
 		index_close(index, AccessShareLock);
 	}
 	return entry;
@@ -805,7 +806,9 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 			SiftRefusalCandidate cand = {.indexoid = ix->indexoid,.amoid = am,.cube_ordinal = -1,.coverage = -1.0,.linked_ratio = -1.0};
 
 			SIFT_WALK_STEP(ix_w);
-			pc = preagg_plan_cand_get(root, heap, base, ix);
+			pc = preagg_plan_cand_get(root, heap, base, ix, elem_unnest);
+			if (!pc->base_resolved)
+				continue;
 			if (!OidIsValid(pc->resolved_base_oid))
 			{
 				if (sift_agg_arms_noted())
