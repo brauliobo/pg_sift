@@ -47,12 +47,9 @@ endif
 SIFT_PREFIX_MAP = -ffile-prefix-map=$(abspath $(SIFT_SRCDIR))=.
 PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -MP -Wno-declaration-after-statement -Werror -pthread $(SIFT_BASE_ISA) $(if $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),,-Wjump-misses-init)
 SHLIB_LINK += -pthread
-# PGXS inherits -flto=auto from some distributions' pg_config: a link step that starts one job per core.
-# Off by default; SIFT_LTO=1 enables it with at most 4 jobs. Switching it needs `make clean`.
-ifdef SIFT_LTO
-PG_CFLAGS += -flto=4
-SHLIB_LINK += -flto=4
-else
+# PGXS inherits -flto=auto from some distributions' pg_config. Off by default; SIFT_LTO=1 enables it with SIFT_LTO_JOBS (default auto on GCC, thin on Clang; set SIFT_LTO_JOBS=4 on memory-constrained runners). Switching it needs `make clean`.
+SIFT_LTO_JOBS ?= auto
+ifndef SIFT_LTO
 PG_CFLAGS += -fno-lto
 SHLIB_LINK += -fno-lto
 endif
@@ -122,7 +119,8 @@ ifeq ($(filter $(SIFT_DEV_GOALS),$(MAKECMDGOALS)),)
 include $(PGXS)
 # Treat PostgreSQL's own headers as system headers so strict warnings on our code (-Wundef in SIFT_HARDEN, Clang's -Wignored-attributes on gnu_printf) do not fail on PG's c.h/port.h.
 override CPPFLAGS := $(patsubst -I$(includedir_server),-isystem $(includedir_server),$(patsubst -I$(includedir_internal),-isystem $(includedir_internal),$(CPPFLAGS)))
-ifneq ($(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),)
+SIFT_CC_IS_CLANG := $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__)
+ifneq ($(SIFT_CC_IS_CLANG),)
 ifneq ($(filter -Wimplicit-fallthrough=% -Wshadow=compatible-local,$(CFLAGS)),)
 override CFLAGS := $(filter-out -Wcast-function-type -Wshadow=compatible-local -Wno-stringop-truncation,$(CFLAGS))
 override CFLAGS := $(patsubst -Wimplicit-fallthrough=%,-Wimplicit-fallthrough,$(CFLAGS))
@@ -141,15 +139,31 @@ endef
 $(call colz_probe,LZ4,lz4)
 $(call colz_probe,ZSTD,zstd)
 
-# SIFT_LLD=auto (default): link with ld.lld on Linux when the compiler can use it and SIFT_LTO is off; SIFT_LLD=0 keeps the system linker.
+# SIFT_LLD=auto (default): link with mold or ld.lld on Linux when the compiler can use it (including Clang ThinLTO, excluding GCC LTO); SIFT_LLD=0 keeps the system linker.
 SIFT_LLD ?= auto
-SIFT_USE_LLD := $(and $(filter Linux,$(shell uname -s)),$(filter-out 0,$(SIFT_LLD)),$(if $(SIFT_LTO),,x),$(shell command -v ld.lld 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok))
-SHLIB_LINK += $(if $(SIFT_USE_LLD),-fuse-ld=lld)
-# GCC LTO needs GNU ld's LTO plugin; an inherited -fuse-ld=lld (e.g. from PG_LDFLAGS/LDFLAGS) silently links a broken library.
+SIFT_FAST_LD_OK := $(and $(filter Linux,$(shell uname -s)),$(filter-out 0,$(SIFT_LLD)),$(or $(if $(SIFT_LTO),,x),$(SIFT_CC_IS_CLANG)))
+SIFT_LD_PROBE := $(if $(and $(SIFT_LTO),$(SIFT_CC_IS_CLANG)),-flto=thin)
+SIFT_FAST_LD := $(if $(SIFT_FAST_LD_OK),$(if $(and $(shell command -v mold 2>/dev/null || command -v ld.mold 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) $(SIFT_LD_PROBE) -fuse-ld=mold -x c - -o /dev/null 2>/dev/null && echo ok)),mold,$(if $(and $(shell command -v ld.lld 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) $(SIFT_LD_PROBE) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok)),lld)))
+SHLIB_LINK += $(if $(SIFT_FAST_LD),-fuse-ld=$(SIFT_FAST_LD))
+# LTO flags (CC is known here): GCC uses -flto=$(SIFT_LTO_JOBS) with GNU ld's plugin; Clang defaults to ThinLTO (-flto=thin).
 ifdef SIFT_LTO
-ifeq ($(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),)
-override LDFLAGS := $(filter-out -fuse-ld=lld -fuse-ld=lld.%,$(LDFLAGS))
-override SHLIB_LINK := $(filter-out -fuse-ld=lld -fuse-ld=lld.%,$(SHLIB_LINK))
+ifeq ($(SIFT_CC_IS_CLANG),)
+override CFLAGS += -flto=$(SIFT_LTO_JOBS)
+SHLIB_LINK += -flto=$(SIFT_LTO_JOBS)
+# GCC LTO needs GNU ld's LTO plugin; an inherited -fuse-ld=lld/mold (e.g. from PG_LDFLAGS/LDFLAGS) silently links a broken library.
+override LDFLAGS := $(filter-out -fuse-ld=lld -fuse-ld=lld.% -fuse-ld=mold,$(LDFLAGS))
+override SHLIB_LINK := $(filter-out -fuse-ld=lld -fuse-ld=lld.% -fuse-ld=mold,$(SHLIB_LINK))
+else
+SIFT_CLANG_LTO := $(if $(filter full,$(SIFT_LTO_JOBS)),-flto=full,-flto=thin)
+override CFLAGS += $(SIFT_CLANG_LTO)
+SHLIB_LINK += $(SIFT_CLANG_LTO)
+ifeq ($(SIFT_CLANG_LTO),-flto=thin)
+ifeq ($(SIFT_FAST_LD),lld)
+ifeq ($(filter auto thin,$(SIFT_LTO_JOBS)),)
+SHLIB_LINK += -Wl,--thinlto-jobs=$(SIFT_LTO_JOBS)
+endif
+endif
+endif
 endif
 endif
 ifneq ($(and $(SIFT_USE_CCACHE),$(if $(findstring ccache,$(CC)),,x)),)

@@ -26,7 +26,25 @@ CFLAGS   = -std=gnu17 -g -fno-omit-frame-pointer $(OPT_$(MODE)) $(GC_CFLAGS) $(S
            $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) $(SIFT_PGCPP) -I. -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD
 WRAPPED  = ${shell sed -n 's/^TRAPV\?([^,]*, *\([A-Za-z0-9_]*\),.*/\1/p' $(COMMON)/trapped.def}
 DEPFLAGS = -MMD -MP -MQ $@
-LDFLAGS  = $(GC_LDFLAGS) $(foreach f,$(WRAPPED) pthread_create,-Wl,--wrap=$(f))
+# SIFT_LLD=auto (default): link with mold or ld.lld on Linux when the active compiler+mode accepts it; SIFT_LLD=0 keeps the system linker.
+SIFT_LLD ?= auto
+ifeq ($(filter-out compile clean,$(or $(MAKECMDGOALS),all)),)
+SIFT_FAST_LD :=
+else
+SIFT_FAST_LD := $(if $(and $(filter Linux,$(shell uname -s)),$(filter-out 0,$(SIFT_LLD))),\
+  $(if $(and $(shell command -v mold 2>/dev/null || command -v ld.mold 2>/dev/null),\
+             $(shell echo 'int main(void) { return 0; }' | $(CC) $(OPT_$(MODE)) $(GC_LDFLAGS) -fuse-ld=mold -x c - -o /dev/null 2>/dev/null && echo ok)),mold,\
+  $(if $(and $(shell command -v ld.lld 2>/dev/null),\
+             $(shell echo 'int main(void) { return 0; }' | $(CC) $(OPT_$(MODE)) $(GC_LDFLAGS) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok)),lld)))
+endif
+ifeq ($(SIFT_FAST_LD),mold)
+FAST_LDFLAGS := -fuse-ld=mold
+else ifeq ($(SIFT_FAST_LD),lld)
+FAST_LDFLAGS := -fuse-ld=lld -Wl,--error-limit=0
+else
+FAST_LDFLAGS :=
+endif
+LDFLAGS  = $(GC_LDFLAGS) $(FAST_LDFLAGS) $(foreach f,$(WRAPPED) pthread_create,-Wl,--wrap=$(f))
 LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm
 SHIM       = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o
 FX_CRC     = $(B)/fx/crc.o
@@ -61,12 +79,23 @@ $(B)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) $(XFLAGS_$*) $(DEPFLAGS) -c -o $@ $<
 
+AUTOSTUB_INDEX = $(B)/.autostub-index.json
+AUTOSTUB_DEPS  = $(COMMON)/autostub.sh $(wildcard $(COMMON)/*.c) \
+                 $(wildcard $(shell $(PG_CONFIG) --bindir 2>/dev/null)/postgres) \
+                 $(wildcard $(SRC)/*/*.c $(SRC)/*/*/*.c $(SRC)/*/*/*/*.c $(SRC)/*/*/*/*/*.c \
+                            $(SRC)/*/*.h $(SRC)/*/*/*.h $(SRC)/*/*/*/*.h $(SRC)/*/*/*/*/*.h \
+                            lib/*.c lib/*/*.c *.c */*.c */*/*.c */*/*/*.c)
+
+$(AUTOSTUB_INDEX): $(AUTOSTUB_DEPS)
+	@mkdir -p $(@D)
+	$(COMMON)/autostub.sh --build-index $@
+
 link = $(CC) $(CFLAGS) $(XFLAGS_$*) -o $@ $< $(call objs,$*) $(SHIM) $(FX_$*) $(LDFLAGS) $(LDLIBS)
-stubs = $(COMMON)/autostub.sh $@.log $@.stubs.c
+stubs = $(COMMON)/autostub.sh --index $(AUTOSTUB_INDEX) $@.log $@.stubs.c
 autolink = LC_ALL=C $(link) 2>$@.log || { $(stubs) && $(link) $@.stubs.c $@.stubs.vars.c; }
 
 .SECONDEXPANSION:
-$(B)/%: $(B)/%.o $$(call objs,$$*) $(SHIM) $$(FX_$$*) $(COMMON)/trapped.def
+$(B)/%: $(B)/%.o $$(call objs,$$*) $(SHIM) $$(FX_$$*) $(COMMON)/trapped.def $$(if $$(filter $$*,$$(AUTOSTUB)),$$(AUTOSTUB_INDEX))
 	$(if $(filter $*,$(AUTOSTUB)),$(autolink),$(link))
 
 # 2 GB and more each under TSan (up to 9 GB, core/f2/fsm), measured one at a time on the 16 GB runner of ci-san.yml: four of them at once were killed for
