@@ -44,7 +44,7 @@ typedef struct SiftUnDeriveIns
  */
 /* on[k] &= derivation k reads no column of the row whose read raised (with the derivations it reads) */
 extern void sift_un_derive_clear(const SiftUnDeriveIns *di, ErrorData *const *read, bool *on);
-extern SiftAggPipeGate sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, bool *on);
+extern SiftAggPipeGate sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, const bool *lazy, bool *on, bool *lazy_out);
 /* Where PostgreSQL runs a function of the row whose error its pair holds */
 typedef enum SiftUnFnAt
 {

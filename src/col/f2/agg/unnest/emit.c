@@ -5,6 +5,8 @@
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the table */
 #include "postgres.h"
 
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "utils/lsyscache.h"
 
 #include "col/f2/agg/unnest/int.h"
@@ -294,6 +296,78 @@ heap_row_run(void *arg)
 	}
 }
 
+typedef struct UnLateJexpr
+{
+	UnRun	   *u;
+	ErrorData  *const *read;
+} UnLateJexpr;
+
+static bool
+col_lazy_jexpr(const UnRun *u, int col)
+{
+	return col >= 0 && col < u->ncols && u->cols[col].member && u->cols[col].length;
+}
+
+static void
+raise_late_read(const void *arg, int col)
+{
+	sift_error_throw(((const UnLateJexpr *) arg)->read[col]);
+}
+
+static Node *
+late_jexpr_mutator(Node *n, const UnLateJexpr *lj)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+		const int	slot = lj->u->pipe->rslot[v->varattno - 1];
+
+		if (col_lazy_jexpr(lj->u, slot) && lj->read[slot] != NULL)
+		{
+			Expr	   *re = sift_f2_unnest_member_raise_expr(lj->u, slot);
+
+			if (re != NULL)
+				return (Node *) re;
+		}
+		return copyObject(n);
+	}
+	return expression_tree_mutator(n, late_jexpr_mutator, (void *) lj);
+}
+
+static bool
+expr_has_lazy_raise(const UnLateJexpr *lj, Expr *je)
+{
+	foreach_node(Var, v, pull_var_clause((Node *) je, PVC_RECURSE_PLACEHOLDERS))
+	{
+		const int	slot = lj->u->pipe->rslot[v->varattno - 1];
+
+		if (col_lazy_jexpr(lj->u, slot) && lj->read[slot] != NULL)
+			return true;
+	}
+	return false;
+}
+
+static void
+raise_late_jexpr(const void *arg, SiftAggPipe *p, SiftAggPipeBatch *b)
+{
+	const UnLateJexpr *lj = arg;
+
+	foreach_ptr(Expr, je, p->spec->ext->jexpr)
+	{
+		Expr	   *rewritten;
+		MemoryContext old;
+
+		if (!expr_has_lazy_raise(lj, je))
+			continue;
+		old = MemoryContextSwitchTo(lj->u->rmt.root_cx);
+		rewritten = (Expr *) late_jexpr_mutator((Node *) je, lj);
+		MemoryContextSwitchTo(old);
+		sift_agg_pipe_eval_expr(p, b, rewritten);
+	}
+}
+
 /*
  * the reads of the heap row that raised (read[c]: column c), together raising where PostgreSQL meets the first: the pairs of the row, its elements as they are, go through the join gated to raise
  * it (sift_un_late_row_gate). True when no group reads a column that raised, so the pairs of the row go on, with on[k] the derivations that read none of those columns (PostgreSQL computes them
@@ -304,8 +378,24 @@ late_reads(const HeapRow *hr, ErrorData *const *read, bool *on)
 {
 	const SiftUnDeriveIns di = sift_un_emit_derive_ins(&hr->u->em);
 	bool		gon[SIFT_AGG_MAX_DERIVE];
-	const SiftAggPipeGate g = sift_un_late_row_gate(hr->u->pipe, &di, read, gon);
+	bool	   *lazy = NULL;
+	bool		lazy_jexpr = false;
+	UnLateJexpr lj = {hr->u, read};
+	SiftAggPipeGate g;
 
+	if (hr->u->x->row_tests && hr->u->pipe->spec->ext->jexpr != NIL)
+	{
+		lazy = palloc(Max(hr->u->ncols, 1) * sizeof(bool));
+		for (int i = 0; i < hr->u->ncols; i++)
+			lazy[i] = col_lazy_jexpr(hr->u, i);
+	}
+	g = sift_un_late_row_gate(hr->u->pipe, &di, read, lazy, gon, &lazy_jexpr);
+	if (lazy_jexpr)
+	{
+		g.raise = raise_late_read;
+		g.raise_jexpr = raise_late_jexpr;
+		g.raise_arg = &lj;
+	}
 	if (sift_agg_gate_reads(&g))
 		sift_agg_pipe_gated(hr->u->pipe, &g, heap_row_run, unconstify(HeapRow *, hr));
 	for (int k = 0; k < di.nderive; k++)

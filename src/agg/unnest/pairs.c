@@ -210,16 +210,35 @@ join_exprs(const SiftAggExt *x)
 	return conds;
 }
 
+/* the first non-lazy column of the row whose read raised that jexpr reads (-1: none); lazy_out set when a lazy-raisable column raised in jexpr */
+static int
+jexpr_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, const bool *lazy, bool *lazy_out)
+{
+	foreach_node(Var, v, vars_of(pipe->spec->ext->jexpr))
+	{
+		const int	slot = pipe->rslot[v->varattno - 1];
+		const int	col = slot_raising(di, slot, read);
+
+		if (col < 0)
+			continue;
+		if (lazy == NULL || slot != col || !lazy[col])
+			return col;
+		if (lazy_out != NULL)
+			*lazy_out = true;
+	}
+	return -1;
+}
+
 /*
  * the first column of the row whose read raised that a key or an aggregate of the groups, an expression of the joined rows or the row of a row Top-N reads (-1: none): PostgreSQL computes them for
  * each pair that reaches them
  */
 static int
-groups_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read)
+groups_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, const bool *lazy, bool *lazy_out)
 {
 	const SiftAggSpec *spec = pipe->spec;
 	const int	fvec = sift_agg_spec_fvec(spec);
-	int			col = vars_raising(pipe, di, spec->ext->jexpr, read);
+	int			col = jexpr_raising(pipe, di, read, lazy, lazy_out);
 
 	for (int k = 0; col < 0 && k < spec->nkeys; k++)
 		col = slot_raising(di, pipe->key_slot[k], read);
@@ -304,14 +323,14 @@ join_reads(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const 
 }
 
 SiftAggPipeGate
-sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, bool *on)
+sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, const bool *lazy, bool *on, bool *lazy_out)
 {
 	SiftAggPipeGate g = {.raise = raise_read,.raise_arg = read,.derive_on = on};
 
 	join_on(pipe, di, on);
 	join_reads(pipe, di, read, &g);
 	sift_un_derive_clear(di, read, on);
-	g.groups_col = groups_raising(pipe, di, read);
+	g.groups_col = groups_raising(pipe, di, read, lazy, lazy_out);
 	g.raise_groups = g.groups_col >= 0;
 	if (!g.raise_groups)
 		g.filter_col = filter_raising(pipe, di, read);
@@ -365,7 +384,7 @@ sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorDa
 	if (read != NULL)
 		memcpy(all, read, di->ncols * sizeof(ErrorData *));
 	all[di->ncols] = at == SIFT_UN_FN_JOIN ? err : NULL;
-	g = sift_un_late_row_gate(pipe, di, all, on);
+	g = sift_un_late_row_gate(pipe, di, all, NULL, on, NULL);
 	all[di->ncols] = err;
 	if (at == SIFT_UN_FN_EXISTS &&
 		(pipe->spec->ext->elem.semi ? pipe->spec->ext->nmain < pipe->spec->ext->ndims : eff_stage < pipe->spec->ext->nmain))

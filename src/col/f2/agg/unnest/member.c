@@ -8,6 +8,8 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
+#include "catalog/pg_type_d.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/jsonb.h"
 
@@ -310,4 +312,27 @@ sift_f2_unnest_member_heap_col(UnRun *u, int i, uint32 r)
 {
 	if (u->cols[i].member)
 		(void) slot_member(u, i, r, true);
+}
+
+Expr *
+sift_f2_unnest_member_raise_expr(UnRun *u, int i)
+{
+	const UnCol *c = &u->cols[i];
+	bool		isnull;
+	Datum		doc;
+	const Jsonb *jb;
+	const char *pay;
+	uint32		len;
+
+	if (!c->member || !c->length)
+		return NULL;
+	doc = slot_getattr(u->vet.slot, c->heap_att, &isnull);
+	jb = isnull ? NULL : DatumGetJsonbP(doc);
+	if (jb != NULL && sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), c->path, CurrentMemoryContext, &pay, &len))
+	{
+		Const	   *arg = makeConst(JSONBOID, -1, InvalidOid, -1, PointerGetDatum(pay), false, false);
+
+		return (Expr *) makeFuncExpr(F_JSONB_ARRAY_LENGTH, INT4OID, list_make1(arg), InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
+	}
+	return NULL;
 }

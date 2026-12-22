@@ -285,6 +285,7 @@ extern int	sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggC
 extern void sift_f2_unnest_member_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs);
 /* the member of column i (none: not a member) of row r from the heap row the vet holds, once the quals of the table keep it */
 extern void sift_f2_unnest_member_heap_col(UnRun *u, int i, uint32 r);
+extern Expr *sift_f2_unnest_member_raise_expr(UnRun *u, int i);
 /* json.c: the leaf of a key of a document as column i of the batch, with the value of the rows it could not hold read from the payload of their exception, for the rows the statement keeps */
 extern void sift_f2_unnest_json_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs);
 /* PostgreSQL's error for the value of the key of a document of column i at row r of the batch that its leaf could not hold, when its cast raises (a row the quals of the statement keep) */

@@ -1624,9 +1624,10 @@ col/f2/agg/unnest/dict_map.c	loop*3	udm_eval_expr_on_todo
 col/f2/agg/unnest/dict_map.c	loop*4	udm_probe_1key_todo
 col/f2/agg/unnest/dict_map.c	loop*9	elem0_needed_outside_dict
 col/f2/agg/unnest/emit.c	allocate loop	held_row_reads
-col/f2/agg/unnest/emit.c	allocate loop*2	heap_stream_flags
+col/f2/agg/unnest/emit.c	allocate loop*2	heap_stream_flags late_reads
 col/f2/agg/unnest/emit.c	allocate*2 loop	array_elems
-col/f2/agg/unnest/emit.c	loop	chunk_kept heap_row_reads late_reads stream_err_stage
+col/f2/agg/unnest/emit.c	callback	raise_late_jexpr raise_late_read
+col/f2/agg/unnest/emit.c	loop	chunk_kept heap_row_reads stream_err_stage
 col/f2/agg/unnest/emit.c	loop*2	heap_chunks sift_f2_unnest_emit_pairs
 col/f2/agg/unnest/emit.c	loop*3	sift_f2_unnest_emit_test_heap_row
 col/f2/agg/unnest/emit.c	loop*4	heap_flags

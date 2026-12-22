@@ -501,13 +501,13 @@ is_array_length_col(const AggPlan *p, const SiftAggCol *c)
 		sch->cols[c->jleaf - 1].kind == SIFT_COLK_GROUP;
 }
 
-/* Format 2 star join evaluates rewritten jexpr on raising rows in exact PG short-circuit order when every skipped raising rcol is a jsonb_array_length member and jexpr has no other raising ops */
+/* Format 2 star join and row-test unnest evaluate rewritten jexpr on raising rows in exact PG short-circuit order when every skipped raising rcol is a jsonb_array_length member and jexpr has no other raising ops */
 static bool
 jexpr_lazy_ok(const AggPlan *p, const SiftAggSpec *s, const Bitmapset *skipped)
 {
 	Bitmapset  *lazy = NULL;
 
-	if (!p->ops->jsonb->raise_in_groups || s->ext->unnest || s->rows ||
+	if (!(s->ext->unnest ? (s->ext->row_tests && p->ops->jsonb->tests_raise_in_groups) : p->ops->jsonb->raise_in_groups) || s->rows ||
 		contain_leaked_vars((Node *) s->ext->jexpr) || contain_subplans((Node *) s->ext->jexpr))
 		return false;
 	for (int i = 0; i < s->ext->nrcol; i++)
