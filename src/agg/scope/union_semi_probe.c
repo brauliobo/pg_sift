@@ -17,9 +17,13 @@
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "access/xact.h"
 #include "catalog/pg_am.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_depend.h"
 #include "catalog/pg_index.h"
+#include "catalog/pg_opclass.h"
+#include "catalog/pg_opfamily.h"
 #include "executor/executor.h"
 #include "executor/nodeCustom.h"
 #include "nodes/extensible.h"
@@ -33,15 +37,19 @@
 #include "parser/parsetree.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
+#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
 #include "agg/settings.h"
 #include "agg/scope/scope.h"
+#include "col/api/rel.h"
 #include "col/scope/scope.h"
+#include "core/cachebudget.h"
 #include "core/catalog.h"
 #include "core/compat.h"
+#include "core/dispatch.h"
 
 typedef struct UnionSemiProbePath
 {
@@ -51,7 +59,6 @@ typedef struct UnionSemiProbePath
 	int64		target_key;
 	Oid			key_type;
 	Expr	   *outer_expr;
-	SiftScopeLeg legs[2];
 } UnionSemiProbePath;
 
 typedef struct UnionSemiProbeState
@@ -319,32 +326,198 @@ extract_union_key_const(const Query *matched, const SiftScopeLeg *leg,
 	return datum_to_i64(((Const *) kexpr)->constvalue, *type_out, key_out);
 }
 
-static bool
-find_matching_scope(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out,
-					SiftScopeLeg legs_out[2], int64 *key_out, Oid *key_type_out)
+typedef struct ScopeIndexCache
 {
-	Oid			scope_am = sift_catalog()->scope_am;
-	Relation	pg_class_rel;
+	MemoryContext cx;
+	Oid		   *oids;
+	int			n;
+	Oid			scope_am;
+	bool		valid;
+	bool		registered;
+} ScopeIndexCache;
+
+typedef struct UnionScopeMatchMemo
+{
+	const Query *subq;
+	uint64		inval;
+	CommandId	cid;
+	bool		matched;
+	Oid			scope_ix;
+	int32		scope_ord;
+	int64		target_key;
+	Oid			key_type;
+} UnionScopeMatchMemo;
+
+static ScopeIndexCache scope_ix_cache;
+
+static void
+scope_ix_cache_inval(Datum arg pg_attribute_unused(),
+					 int cacheid pg_attribute_unused(),
+					 uint32 hashvalue pg_attribute_unused())
+{
+	scope_ix_cache.valid = false;
+}
+
+static void
+collect_dependents(Relation drel, Oid refclassid, Oid refobjid, Oid want_classid,
+				   List **out)
+{
+	ScanKeyData key[2];
 	SysScanDesc scan;
 	HeapTuple	tup;
+
+	ScanKeyInit(&key[0], Anum_pg_depend_refclassid, BTEqualStrategyNumber, F_OIDEQ,
+				ObjectIdGetDatum(refclassid));
+	ScanKeyInit(&key[1], Anum_pg_depend_refobjid, BTEqualStrategyNumber, F_OIDEQ,
+				ObjectIdGetDatum(refobjid));
+	scan = systable_beginscan(drel, DependReferenceIndexId, true, NULL, 2, key);
+	while (HeapTupleIsValid(tup = systable_getnext(scan)))
+	{
+		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
+
+		if (d->classid == want_classid)
+			*out = list_append_unique_oid(*out, d->objid);
+	}
+	systable_endscan(scan);
+}
+
+/*
+ * Return the backend-cached OIDs of all sift_scope indexes in this database,
+ * populated via indexed pg_depend lookups (pg_am -> pg_opfamily -> pg_opclass
+ * -> pg_class) so planning never sequentially scans pg_class.
+ */
+static int
+scope_index_oids(Oid scope_am, const Oid **oids_out)
+{
+	Relation	drel;
+	List	   *opfamilies = NIL;
+	List	   *opclasses = NIL;
+	List	   *candidates = NIL;
+	List	   *verified = NIL;
+	int			n;
+
+	if (!scope_ix_cache.registered)
+	{
+		sift_syscache_register(RELOID, scope_ix_cache_inval, (Datum) 0);
+		sift_syscache_register(AMOID, scope_ix_cache_inval, (Datum) 0);
+		sift_syscache_register(CLAOID, scope_ix_cache_inval, (Datum) 0);
+		scope_ix_cache.registered = true;
+	}
+	if (scope_ix_cache.valid && scope_ix_cache.scope_am == scope_am)
+	{
+		*oids_out = scope_ix_cache.oids;
+		return scope_ix_cache.n;
+	}
+	if (scope_ix_cache.cx == NULL)
+		scope_ix_cache.cx = sift_cache_create_context("sift cache scope union indexes");
+	else
+		MemoryContextReset(scope_ix_cache.cx);
+	scope_ix_cache.oids = NULL;
+	scope_ix_cache.n = 0;
+
+	drel = table_open(DependRelationId, AccessShareLock);
+	collect_dependents(drel, AccessMethodRelationId, scope_am,
+					   OperatorFamilyRelationId, &opfamilies);
+	foreach_oid(opfam, opfamilies)
+		collect_dependents(drel, OperatorFamilyRelationId, opfam,
+						   OperatorClassRelationId, &opclasses);
+	foreach_oid(opcls, opclasses)
+		collect_dependents(drel, OperatorClassRelationId, opcls,
+						   RelationRelationId, &candidates);
+	table_close(drel, AccessShareLock);
+
+	foreach_oid(oid, candidates)
+	{
+		HeapTuple	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(oid));
+
+		if (HeapTupleIsValid(tup))
+		{
+			Form_pg_class cls = (Form_pg_class) GETSTRUCT(tup);
+
+			if (cls->relkind == RELKIND_INDEX && cls->relam == scope_am)
+				verified = lappend_oid(verified, oid);
+			ReleaseSysCache(tup);
+		}
+	}
+	list_free(opfamilies);
+	list_free(opclasses);
+	list_free(candidates);
+
+	n = list_length(verified);
+	if (n > 0)
+	{
+		int			i = 0;
+
+		scope_ix_cache.oids = (Oid *) MemoryContextAlloc(scope_ix_cache.cx,
+														 (Size) n * sizeof(Oid));
+		foreach_oid(oid, verified)
+			scope_ix_cache.oids[i++] = oid;
+	}
+	list_free(verified);
+	scope_ix_cache.n = n;
+	scope_ix_cache.scope_am = scope_am;
+	scope_ix_cache.valid = true;
+	*oids_out = scope_ix_cache.oids;
+	return n;
+}
+
+static bool
+find_matching_scope(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out,
+					int64 *key_out, Oid *key_type_out)
+{
+	static HTAB *memo_ht;
+	static uint64 memo_epoch;
+	uint64		plan = 0;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	HTAB	   *ht = NULL;
+	Oid			scope_am = sift_catalog()->scope_am;
+	const Oid  *oids = NULL;
+	int			noids;
+	Oid			matched_ix = InvalidOid;
+	int32		matched_ord = 0;
+	int64		matched_key = 0;
+	Oid			matched_key_type = InvalidOid;
 	bool		matched_ok = false;
 
 	if (!OidIsValid(scope_am))
 		return false;
-	pg_class_rel = table_open(RelationRelationId, AccessShareLock);
-	scan = systable_beginscan(pg_class_rel, InvalidOid, false, NULL, 0, NULL);
-	while (HeapTupleIsValid(tup = systable_getnext(scan)))
+	if (cx != NULL)
 	{
-		Form_pg_class cls = (Form_pg_class) GETSTRUCT(tup);
-		Relation	ix;
+		const uint64 inval = SharedInvalidMessageCounter;
+		const CommandId cid = GetCurrentCommandId(false);
+		UnionScopeMatchMemo *entry;
+
+		ht = sift_col_plan_memo_htab(&memo_ht, &memo_epoch, cx, plan,
+									 "sift planning union scope match",
+									 sizeof(const Query *),
+									 sizeof(UnionScopeMatchMemo));
+		entry = (UnionScopeMatchMemo *) hash_search(ht, &subq, HASH_FIND, NULL);
+		if (entry != NULL && entry->inval == inval && entry->cid == cid)
+		{
+			if (!entry->matched)
+				return false;
+			*scope_ix_out = entry->scope_ix;
+			*scope_ord_out = entry->scope_ord;
+			*key_out = entry->target_key;
+			*key_type_out = entry->key_type;
+			return true;
+		}
+	}
+
+	noids = scope_index_oids(scope_am, &oids);
+	for (int i = 0; i < noids; i++)
+	{
+		Relation	ix = try_relation_open(oids[i], AccessShareLock);
 		const SiftScopeSpecs *specs;
 
-		if (cls->relkind != RELKIND_INDEX || cls->relam != scope_am)
+		if (ix == NULL)
 			continue;
-		ix = index_open(cls->oid, AccessShareLock);
-		if (!ix->rd_index->indisvalid || !ix->rd_index->indislive)
+		if (ix->rd_rel->relkind != RELKIND_INDEX ||
+			ix->rd_rel->relam != scope_am ||
+			ix->rd_index == NULL ||
+			!ix->rd_index->indisvalid || !ix->rd_index->indislive)
 		{
-			index_close(ix, AccessShareLock);
+			relation_close(ix, AccessShareLock);
 			continue;
 		}
 		specs = sift_scope_specs(ix);
@@ -360,7 +533,7 @@ find_matching_scope(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out,
 			matched = sift_agg_scope_match_two_paths(subq, legs, true, &why);
 			if (matched == NULL)
 				continue;
-			if (!extract_union_key_const(matched, &legs[0], key_out, key_type_out))
+			if (!extract_union_key_const(matched, &legs[0], &matched_key, &matched_key_type))
 				continue;
 			if (!OidIsValid(legs[0].btree) || !OidIsValid(legs[1].btree) ||
 				!OidIsValid(legs[1].via_rel))
@@ -368,20 +541,36 @@ find_matching_scope(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out,
 			if (!OidIsValid(find_reverse_index(legs[1].via_rel, legs[1].via_member,
 											   legs[1].via_pred)))
 				continue;
-			*scope_ix_out = cls->oid;
-			*scope_ord_out = ord;
-			legs_out[0] = legs[0];
-			legs_out[1] = legs[1];
+			matched_ix = oids[i];
+			matched_ord = ord;
 			matched_ok = true;
 			break;
 		}
-		index_close(ix, AccessShareLock);
+		relation_close(ix, AccessShareLock);
 		if (matched_ok)
 			break;
 	}
-	systable_endscan(scan);
-	table_close(pg_class_rel, AccessShareLock);
-	return matched_ok;
+
+	if (ht != NULL)
+	{
+		bool		found;
+		UnionScopeMatchMemo *entry = (UnionScopeMatchMemo *) hash_search(ht, &subq, HASH_ENTER, &found);
+
+		entry->inval = SharedInvalidMessageCounter;
+		entry->cid = GetCurrentCommandId(false);
+		entry->matched = matched_ok;
+		entry->scope_ix = matched_ix;
+		entry->scope_ord = matched_ord;
+		entry->target_key = matched_key;
+		entry->key_type = matched_key_type;
+	}
+	if (!matched_ok)
+		return false;
+	*scope_ix_out = matched_ix;
+	*scope_ord_out = matched_ord;
+	*key_out = matched_key;
+	*key_type_out = matched_key_type;
+	return true;
 }
 
 static bool
@@ -443,7 +632,6 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	int32		scope_ord = 0;
 	int64		target_key = 0;
 	Oid			key_type = InvalidOid;
-	SiftScopeLeg legs[2];
 	UnionSemiProbePath *path;
 	Path	   *opath;
 	double		probe_cost;
@@ -499,7 +687,7 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	probe_cost = opath->rows * 2.0 * (cpu_index_tuple_cost + cpu_operator_cost);
 	if (probe_cost >= probe_inner->cheapest_total_path->total_cost)
 		return;
-	if (!find_matching_scope(subq, &scope_ix, &scope_ord, legs, &target_key, &key_type))
+	if (!find_matching_scope(subq, &scope_ix, &scope_ord, &target_key, &key_type))
 		return;
 
 	path = (UnionSemiProbePath *) palloc0(sizeof(*path));
@@ -523,8 +711,6 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	path->target_key = target_key;
 	path->key_type = key_type;
 	path->outer_expr = copyObject(outer_expr);
-	path->legs[0] = legs[0];
-	path->legs[1] = legs[1];
 	add_path(joinrel, &path->cpath.path);
 }
 

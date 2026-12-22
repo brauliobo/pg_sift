@@ -173,6 +173,7 @@ installcheck-agg/fused_map_member_parity
 installcheck-agg/scope/union_semi_probe_direct_semi
 installcheck-agg/scope/union_semi_probe_dual_map
 installcheck-agg/scope/union_semi_probe_large_narrow
+installcheck-agg/scope/union_semi_probe_plan_hits
 installcheck-agg/scope/union_semi_probe_quals
 installcheck-agg/scope/union_semi_probe_reverse_idx
 installcheck-agg/star/dense_bitmap_low_mem

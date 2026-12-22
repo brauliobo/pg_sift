@@ -1076,11 +1076,11 @@ agg/scope/spec.c	allocate*4 loop*3	sift_agg_scope_spec_unpack
 agg/scope/spec.c	allocate*5 loop*8	extra_unpack
 agg/scope/spec.c	loop*3	sift_agg_scope_spec_pack
 agg/scope/spec.c	loop*8	extra_pack
-agg/scope/union_semi_probe.c	allocate	sift_agg_union_semi_probe_paths
+agg/scope/union_semi_probe.c	allocate	scope_index_oids sift_agg_union_semi_probe_paths
 agg/scope/union_semi_probe.c	allocate callback	create_union_semi_probe_state
 agg/scope/union_semi_probe.c	callback	begin_union_semi_probe end_union_semi_probe plan_union_semi_probe rescan_union_semi_probe
 agg/scope/union_semi_probe.c	callback loop	exec_union_semi_probe
-agg/scope/union_semi_probe.c	loop	index_col_attno probe_twohop
+agg/scope/union_semi_probe.c	loop	collect_dependents index_col_attno probe_twohop
 agg/scope/union_semi_probe.c	loop*2	find_matching_scope
 agg/scope/unread.c	loop	scans_scope
 agg/scope/unread.c	loop*2	holds_scope_relation scope_rels_of

@@ -1,0 +1,1 @@
+agg/scope/union_semi_probe_plan_hits	src/agg/scope/union_semi_probe.c:collect_dependents src/agg/scope/union_semi_probe.c:find_matching_scope src/agg/scope/union_semi_probe.c:scope_index_oids src/agg/scope/union_semi_probe.c:scope_ix_cache_inval src/agg/scope/union_semi_probe.c:sift_agg_union_semi_probe_paths
