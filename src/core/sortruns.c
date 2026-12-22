@@ -108,25 +108,6 @@ close_buffile_quiet(BufFile *f)
 }
 
 static void
-writer_abort(RunWriter *w)
-{
-	BufFile    *f = w->file;
-
-	w->file = NULL;
-	close_buffile_quiet(f);
-	if (w->blk != NULL)
-	{
-		pfree(w->blk);
-		w->blk = NULL;
-	}
-	if (w->run.fence != NULL)
-	{
-		pfree(w->run.fence);
-		w->run.fence = NULL;
-	}
-}
-
-static void
 run_close(SiftSortRun *r)
 {
 	BufFile    *f = r->file;
@@ -137,6 +118,19 @@ run_close(SiftSortRun *r)
 	close_buffile_quiet(f);
 	if (fence != NULL)
 		pfree(fence);
+}
+
+static void
+writer_abort(RunWriter *w)
+{
+	w->run.file = w->file;
+	w->file = NULL;
+	run_close(&w->run);
+	if (w->blk != NULL)
+	{
+		pfree(w->blk);
+		w->blk = NULL;
+	}
 }
 
 void
