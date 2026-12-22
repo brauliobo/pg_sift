@@ -348,7 +348,7 @@ map_time_frac(const SiftAggMapPreagg *m_in, const MapBind *pb, const SiftF2GranO
 static double
 map_match_frac(const SiftAggMapPreagg *m, const MapBind *pb, const SiftF2GranOffer *o)
 {
-	double		frac = map_time_frac(m, pb, o, false, NULL);
+	double		frac = map_time_frac(m, pb, o, true, NULL);
 
 	if (m->dim_ctx.has_mem_filter && m->dim_ctx.mem_has_bounds)
 	{
