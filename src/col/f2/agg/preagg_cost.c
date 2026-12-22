@@ -306,8 +306,7 @@ typedef struct PreaggCostMemo
 	CommandId cid;
 	bool facts_loaded;
 	bool soa_pag2;
-	uint64 linked_rows;
-	uint64 base_rows;
+	uint64 linked_rows, base_rows, base_bytes;
 	uint32 base_granules;
 	uint64 manifest_lag;
 	uint64 bytes;
@@ -365,7 +364,7 @@ read_cost_facts_cb(void *arg)
 		header.total_linked_rows != 0 && sift_derived_same_base(&header, &identity);
 	facts->soa_pag2 = (meta.common.compat_flags & SIFT_F24_SOA_PAG2) != 0;
 	facts->definition = NULL;
-	facts->base_rows = 0;
+	facts->base_rows = facts->base_bytes = 0;
 	facts->base_granules = 0;
 	facts->manifest_lag = 0;
 	facts->cube_stats = stats;
@@ -385,6 +384,7 @@ read_cost_facts_cb(void *arg)
 
 		facts->linked_rows = header.total_linked_rows;
 		facts->base_rows = base_meta.total_rows;
+		facts->base_bytes = base_meta.total_bytes;
 		facts->base_granules = base_granules;
 		facts->manifest_lag = base_meta.manifest_version > header.synced_base_manifest_version
 			? base_meta.manifest_version - header.synced_base_manifest_version : 0;
@@ -405,22 +405,16 @@ read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation b
 {
 	ReadCostFactsCtx ctx = {.facts = facts, .cached_def = facts->definition, .heap = heap, .index = index, .base = base};
 
-	facts->ready = false;
-	facts->soa_pag2 = false;
+	facts->ready = facts->soa_pag2 = facts->has_family_meta = false;
 	facts->definition = NULL;
-	facts->base_rows = 0;
-	facts->manifest_lag = 0;
-	facts->has_family_meta = false;
+	facts->base_rows = facts->base_bytes = facts->manifest_lag = 0;
 	memset(&facts->cube_stats, 0, sizeof(facts->cube_stats));
 	if (!sift_derived_quarantine_guard(index, read_cost_facts_cb, &ctx, CurrentMemoryContext,
 									   "could not be inspected during planning"))
 	{
-		facts->ready = false;
-		facts->soa_pag2 = false;
+		facts->ready = facts->soa_pag2 = facts->has_family_meta = false;
 		facts->definition = NULL;
-		facts->base_rows = 0;
-		facts->manifest_lag = 0;
-		facts->has_family_meta = false;
+		facts->base_rows = facts->base_bytes = facts->manifest_lag = 0;
 		memset(&facts->cube_stats, 0, sizeof(facts->cube_stats));
 	}
 }
@@ -932,6 +926,7 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 			? Min(scan_share, spec->key_share) : scan_share;
 		const double prune_share = (can_prune && eff_share > 0.0 && eff_share < 1.0) ? eff_share : 1.0;
 		const bool	has_lookup = map_has_lookup_dim(spec);
+		const bool	has_resid = (cube->flags & SIFT_PCUBE_LIST) == 0 && spec->ext != NULL && spec->ext->resid != NIL;
 		const bool	can_prune_key2 = can_prune && has_lookup && base_lead_constrained && base_key2 >= 0 &&
 			selectivity > 0.0 && selectivity < 1.0 &&
 			map_qual_constrains_leaf(spec, first, natt, base_key2) &&
@@ -953,18 +948,24 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 			? Min(Max(cell_prune_share, min_blk_cells / (double) cm->cell_count), 1.0) : cell_prune_share;
 
 		scale_cube_stats(facts, definition, eff_cell_share, can_prune, w.scaled);
-		if (has_lookup)
+		if (has_lookup || has_resid)
 		{
 			const double kept_cells = Max(cm != NULL ? (double) cm->cell_count * cell_prune_share : (double) w.scaled[matched_cube].est_cells, min_blk_cells);
 			const double cube_bytes = cm != NULL ? (facts->bytes > 0 ? Min((double) cm->stream_bytes, (double) facts->bytes) : (double) cm->stream_bytes) : 0.0;
 			const double one_gran_bytes = (cm != NULL && definition->granularity == SIFT_PREAGG_GRANULE && facts->base_granules > 0) ? cube_bytes / (double) facts->base_granules : 0.0;
 			const double summary_bytes = cm != NULL ? Max(cube_bytes * prune_share, one_gran_bytes) : (double) w.scaled[matched_cube].bytes;
 			const double summary_pages = summary_bytes > 0.0 ? Max(ceil(summary_bytes / (double) BLCKSZ), 1.0) : 0.0;
+			const double base_bytes = (double) facts->base_bytes;
+			const double raw_scan_bytes = base_bytes > 0.0 ? Max(base_bytes * prune_share, facts->base_granules > 0 ? base_bytes / (double) facts->base_granules : 0.0) : 0.0;
+			const double raw_scan_pages = raw_scan_bytes > 0.0 ? Max(ceil(raw_scan_bytes / (double) BLCKSZ), 1.0) : 0.0;
 			const uint64 est_rows = facts->base_rows > 0 ? facts->base_rows : (uint64) Max(rows, 1.0);
 			const double match_frac = facts->base_rows > 0 ? selectivity : 1.0;
 			const double matched_rows = Max((double) est_rows * prune_share, 1.0);
 			const double meta_row_elems = cm != NULL ? sift_preagg_cube_meta_row_elems(cm) : 0.0;
 			const double row_elems = meta_row_elems > 0.0 ? meta_row_elems : SIFT_PREAGG_RAW_ROW_ELEMS;
+			/* Post-lookup x->resid filters keys before raw folding, while preagg must read & decode all stored keys. */
+			const double raw_row_elems = has_resid ? Min(row_elems, 1.0) : row_elems;
+			const bool	resid_io_blowup = has_resid && raw_scan_pages > 0.0 && summary_pages > raw_scan_pages + 1.0;
 			bool		has_dist = false;
 			SiftMapPreaggWorkEst est;
 			double		total_work;
@@ -972,16 +973,15 @@ sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, c
 			for (int j = 0; j < spec->naggs; j++)
 				has_dist |= spec->agg[j].kind == SAGG_COUNT_DISTINCT;
 			est = (!can_prune_key2 && spec->key_share > 0.0 && spec->key_share < 1.0)
-				? sift_preagg_elem_filtered_work_est(cube, (uint64) matched_rows, match_frac, row_elems, kept_cells,
+				? sift_preagg_elem_filtered_work_est(cube, (uint64) matched_rows, match_frac, raw_row_elems, kept_cells,
 													 kept_cells * spec->key_share, has_dist)
-				: sift_preagg_elem_work_est(cube, (uint64) matched_rows, match_frac, row_elems, kept_cells, has_dist);
+				: sift_preagg_elem_work_est(cube, (uint64) matched_rows, match_frac, raw_row_elems, kept_cells, has_dist);
 			total_work = sift_preagg_stored_read_work(summary_pages, est.cell_work);
-			if (est.exceeds_raw || (est.raw_budget > 0.0 && total_work >= est.raw_budget))
+			if (resid_io_blowup || est.exceeds_raw || (est.raw_budget > 0.0 && total_work >= est.raw_budget))
 			{
-				w.cost.cube_ordinal = w.cand.cube_ordinal = matched_cube;
+				w.cost.cube_ordinal = w.cand.cube_ordinal = w.cost.cube = matched_cube;
 				w.cost.linked_ratio = w.cand.linked_ratio = linked_ratio;
 				w.cost.coverage = w.cand.coverage = cov_frac;
-				w.cost.cube = matched_cube;
 				w.cost.cost_veto = true;
 				sift_agg_arm_candidate_refused("sift_preagg", &w.cand, AGG_REFUSE_COST, RelationGetRelationName(index), false);
 				return w.cost;

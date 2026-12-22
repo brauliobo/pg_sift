@@ -200,6 +200,7 @@ TESTING_REGRESS += col/f2/map_preagg_month_day_two_period
 TESTING_REGRESS += col/f2/map_preagg_plan_where_dims
 TESTING_REGRESS += col/f2/map_preagg_post_lookup_resid
 TESTING_REGRESS += col/f2/map_preagg_preopen_filtered_share
+TESTING_REGRESS += col/f2/map_preagg_resid_cost_gate
 TESTING_REGRESS += col/f2/map_preagg_rolling_window_cost
 TESTING_REGRESS += col/f2/map_preagg_short_window_cost
 TESTING_REGRESS += col/f2/map_preagg_ts_calendar
