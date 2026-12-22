@@ -289,7 +289,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 							sift_two_arm_star_close(ists[cohort[i]]);
 					}
 					PG_END_TRY();
-					if (!ok_multi && st->fallback_reason == NULL)
+					if (!ok_multi && ncohort > 1 && st->fallback_reason == NULL)
 						st->fallback_reason = "cohort multi-arm execution returned false";
 				}
 			}
@@ -305,24 +305,58 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 				int			added_stored_arms = 0;
 				List	   *stream_arms = NIL;
 				List	   *stream_ids = NIL;
+				int			stream_pos[32];
+				int			nstream = 0;
 				TwoFold    *sf;
 
 				for (int i = 0; i < ncohort; i++)
 				{
 					const int	a = cohort[i];
 
-					if (sarms[i].handled && sarms[i].needs_stream)
+					if (i < 32)
+						stream_pos[i] = -1;
+					if (sarms[i].handled)
 					{
 						if (sarms[i].used_fallback && st->fallback_reason == NULL)
 							st->fallback_reason = "cohort arm used fallback";
 						added_grans += ists[a]->stats.grans_preagg - grans0[i];
 						added_stored_arms += ists[a]->stats.derived_preagg_used;
-						stream_arms = lappend(stream_arms, list_nth(cohort_arms, i));
-						stream_ids = lappend_int(stream_ids, list_nth_int(cohort_ids, i));
+						if (sarms[i].needs_stream)
+						{
+							if (i < 32)
+								stream_pos[i] = nstream++;
+							stream_arms = lappend(stream_arms, list_nth(cohort_arms, i));
+							stream_ids = lappend_int(stream_ids, list_nth_int(cohort_ids, i));
+						}
+						else
+						{
+							if (sarms[i].has_l0_overlay)
+								sift_two_drain_inner_group(st, subs[a], csss[a], sarms[i].inner_group, hash, afolds[i]);
+							sift_agg_fuse_detach(&ists[a]->arm);
+						}
 					}
 					sift_two_note_inner_group(st, sarms[i].inner_group);
 					sift_agg_group_free(sarms[i].inner_group);
 					MemoryContextDelete(icxs[i]);
+				}
+				if (cov != NULL && nstream > 0 && nstream <= 32)
+				{
+					const uint32 all_mask = nstream == 32 ? UINT32_MAX : (UINT32_C(1) << nstream) - 1;
+
+					cov->all_arms_mask = all_mask;
+					cov->partial_arms = false;
+					for (int k = 0; k < cov->nentries; k++)
+					{
+						const uint32 old_mask = cov->entries[k].arm_mask;
+						uint32		new_mask = 0;
+
+						for (int i = 0; i < ncohort && i < 32; i++)
+							if (stream_pos[i] >= 0 && ((old_mask >> i) & 1) != 0)
+								new_mask |= UINT32_C(1) << stream_pos[i];
+						cov->entries[k].arm_mask = new_mask;
+						if (new_mask != 0 && new_mask != all_mask)
+							cov->partial_arms = true;
+					}
 				}
 				sf = sift_two_stream_cov(st->spec, st->inputs, stream_arms, stream_ids,
 										 hash ? linitial(st->dims) : NIL, NULL,
@@ -336,7 +370,7 @@ sift_two_run_preagg_cohorts(TwoState *st, EState *estate, const int *order, int 
 					st->stored_preagg_arms += added_stored_arms;
 					for (int i = 0; i < ncohort; i++)
 					{
-						if (sarms[i].handled && sarms[i].needs_stream)
+						if (sarms[i].handled)
 							shared_done = bms_add_member(shared_done, cohort[i]);
 						else if (sarms[i].bailed)
 							shared_bailed = bms_add_member(shared_bailed, cohort[i]);

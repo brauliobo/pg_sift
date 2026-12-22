@@ -353,10 +353,10 @@ SELECT pg_temp.run_case('single_fact_overall1_single',   'overall1_single',   '2
  single_fact_overall1_single: stored_arms=1 preagg_grans_ok=t parity=0
 (1 row)
 
-SELECT pg_temp.run_case('single_fact_rollup3',           'rollup3',           '2025-03-01', '2025-03-25', 2, 2);
+SELECT pg_temp.run_case('single_fact_rollup3',           'rollup3',           '2025-03-01', '2025-03-25', 3, 2);
                            run_case                            
 ---------------------------------------------------------------
- single_fact_rollup3: stored_arms=2 preagg_grans_ok=t parity=0
+ single_fact_rollup3: stored_arms=3 preagg_grans_ok=t parity=0
 (1 row)
 
 DROP SCHEMA two_mapped_nn_overall CASCADE;

@@ -54,6 +54,7 @@ typedef struct StreamFold
 	uint32 coded;
 	MemoryContext cell_cx;
 	StreamArmCells *arm;
+	uint32 active_arms;
 	Datum id;
 	uint64 budget;
 	uint64 cell_bytes;
@@ -191,7 +192,8 @@ finish_fact(void *arg)
 		uint32		total_cells = 0;
 
 		for (int a = 0; a < p->narms; a++)
-			total_cells += f->arm[a].count;
+			if (((f->active_arms >> a) & 1) != 0)
+				total_cells += f->arm[a].count;
 		if (total_cells > 0)
 		{
 			if (f->outer_fact == UINT16_MAX || !sift_two_stream_outer_can_fit(f->outer, total_cells))
@@ -205,6 +207,9 @@ finish_fact(void *arg)
 			for (int a = 0; a < p->narms && !sift_two_stream_outer_full(f->outer); a++)
 			{
 				const StreamArmCells *ac = &f->arm[a];
+
+				if (((f->active_arms >> a) & 1) == 0)
+					continue;
 
 				for (uint32 c = 0; c < ac->count && !sift_two_stream_outer_full(f->outer); c++)
 				{
@@ -256,32 +261,33 @@ finish_fact(void *arg)
 	{
 		StreamArmCells *ac = &f->arm[a];
 
-		for (uint32 c = 0; c < ac->count; c++)
-		{
-			const StreamCell *cell = &ac->cells[c];
-			Datum agg[STREAM_MAX_AGGS];
-			uint32 valid = 0;
-
-			for (int j = 0; j < spec->naggs; j++)
+		if (((f->active_arms >> a) & 1) != 0)
+			for (uint32 c = 0; c < ac->count; c++)
 			{
-				const AggAcc *acc = &cell->acc[j];
-				const bool avg = spec->agg[j].kind == SAGG_AVG;
-				const int64 n = avg ? fsum_count(acc) : acc->n;
+				const StreamCell *cell = &ac->cells[c];
+				Datum agg[STREAM_MAX_AGGS];
+				uint32 valid = 0;
 
-				agg[j] = avg && n > 0 ? Float8GetDatum((fsum_value(acc) + 0.0) / (double) n) : Int64GetDatum(n);
-				valid |= (uint32) (!avg || n > 0) << j;
+				for (int j = 0; j < spec->naggs; j++)
+				{
+					const AggAcc *acc = &cell->acc[j];
+					const bool avg = spec->agg[j].kind == SAGG_AVG;
+					const int64 n = avg ? fsum_count(acc) : acc->n;
+
+					agg[j] = avg && n > 0 ? Float8GetDatum((fsum_value(acc) + 0.0) / (double) n) : Int64GetDatum(n);
+					valid |= (uint32) (!avg || n > 0) << j;
+				}
+				Datum keys[SIFT_AGG_MAX_KEYS];
+
+				for (uint32 m = cell->valid; m != 0; m &= m - 1)
+				{
+					const int k = __builtin_ctz(m);
+
+					keys[k] = ((f->coded >> k) & 1) ?
+						sift_agg_genkeys_datum(f->codes, k, DatumGetInt64(cell->key[k])) : cell->key[k];
+				}
+				fold_output(f, &p->arm[a], keys, cell->valid, agg, valid);
 			}
-			Datum keys[SIFT_AGG_MAX_KEYS];
-
-			for (uint32 m = cell->valid; m != 0; m &= m - 1)
-			{
-				const int k = __builtin_ctz(m);
-
-				keys[k] = ((f->coded >> k) & 1) ?
-					sift_agg_genkeys_datum(f->codes, k, DatumGetInt64(cell->key[k])) : cell->key[k];
-			}
-			fold_output(f, &p->arm[a], keys, cell->valid, agg, valid);
-		}
 		sift_two_stream_ht_reset(ac->ht, ac->ht_mask, &ac->count, &ac->ht_dirty);
 	}
 	f->have_fact = false;
@@ -631,9 +637,11 @@ stable_spine_keys(const StreamPlan *plan, const List *spine_keys, uint32 coded)
 static bool
 stream_cov_gran_skip(void *arg, const SiftF2GranOffer *o)
 {
-	const SiftTwoGranCov *e = sift_two_cov_find((const SiftTwoCoverage *) arg, o->desc->part_gen, o->g);
+	const SiftTwoCoverage *cov = (const SiftTwoCoverage *) arg;
+	const SiftTwoGranCov *e = sift_two_cov_find(cov, o->desc->part_gen, o->g);
 
-	return e != NULL && e->whole_granule;
+	return e != NULL && e->whole_granule &&
+		(e->arm_mask & cov->all_arms_mask) == cov->all_arms_mask;
 }
 
 static bool
@@ -654,7 +662,8 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 	UnRun *u = sift_palloc0_aligned(UnRun, 1);
 	const SiftF2ExtBatch *b;
 	StreamFold f = {.plan = plan,.fold = fold,.inputs = inputs,.spine = spine,.probe = probe,.spine_keys = spine_keys,
-		.cell_cx = scan_cx,.budget = budget,.cell_bytes = bytes};
+		.cell_cx = scan_cx,.active_arms = plan->narms == 32 ? UINT32_MAX : (UINT32_C(1) << plan->narms) - 1,
+		.budget = budget,.cell_bytes = bytes};
 	int nkeys = src->nkeys;
 	ScanKey keys = src->keys;
 
@@ -717,8 +726,9 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 			sift_two_stream_outer_plan(&f.outer_plan, plan, inputs, fold, spine, spine_keys,
 									   f.codes, f.coded, complete && src->router == NULL);
 
-		f.par = sift_two_stream_par_new(plan, f.codes, f.coded, stream_serial, finish_fact, stream_par_emit,
-										stream_par_emit_words, &f, &f.rejected, fold, has_outer ? &f.outer_plan : NULL);
+		if (cov == NULL || !cov->partial_arms)
+			f.par = sift_two_stream_par_new(plan, f.codes, f.coded, stream_serial, finish_fact, stream_par_emit,
+											stream_par_emit_words, &f, &f.rejected, fold, has_outer ? &f.outer_plan : NULL);
 		if (f.par == NULL && has_outer)
 		{
 			const Size	outer_bytes = sift_two_stream_outer_size(&f.outer_plan);
@@ -735,6 +745,26 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 			while (!f.rejected && (b = sift_f2_pull_next(u->pull)) != NULL)
 			{
 				CHECK_FOR_INTERRUPTS();
+				if (cov != NULL && cov->partial_arms)
+				{
+					uint32		mask = cov->all_arms_mask;
+
+					if (b->part != NULL)
+					{
+						const SiftTwoGranCov *e = sift_two_cov_find(cov, b->part->part_gen, b->granule);
+
+						if (e != NULL && e->whole_granule)
+							mask &= ~e->arm_mask;
+					}
+					if (mask == 0)
+						continue;
+					if (mask != f.active_arms)
+					{
+						if (f.have_fact)
+							finish_fact(&f);
+						f.active_arms = mask;
+					}
+				}
 				sift_f2_unnest_batch(u, b);
 			}
 			sift_two_stream_par_flush(f.par, true);

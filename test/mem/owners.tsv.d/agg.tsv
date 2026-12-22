@@ -1278,7 +1278,7 @@ agg/two/exec.c	allocate*5 loop*6	two_run_preagg
 agg/two/exec.c	callback	two_end two_exec two_explain two_rescan two_shutdown
 agg/two/exec.c	loop	run_preagg_arm two_next two_reset
 agg/two/exec.c	loop*2	sift_two_drain_inner_group two_spine_unique_for_outer
-agg/two/exec_cohort.c	allocate*8 loop*17	sift_two_run_preagg_cohorts
+agg/two/exec_cohort.c	allocate*8 loop*19	sift_two_run_preagg_cohorts
 agg/two/exec_cohort.c	loop	cohort_star_shareable sift_two_arm_star_open sift_two_xdim_keys_match
 agg/two/exec_join.c	allocate loop*3	sift_two_partition_cohorts
 agg/two/exec_join.c	allocate loop*4	sift_two_fold_arms

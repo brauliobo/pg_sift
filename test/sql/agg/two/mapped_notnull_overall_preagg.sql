@@ -305,7 +305,7 @@ SELECT pg_temp.run_case('mixed_rollup3',           'rollup3',           '2025-01
 -- cube[2] kept (folds elements), cube[1] dropped (unfolded), 0 parity diffs
 SELECT pg_temp.run_case('single_fact_overall1_avg_only', 'overall1_avg_only', '2025-03-01', '2025-03-25', 1, 1);
 SELECT pg_temp.run_case('single_fact_overall1_single',   'overall1_single',   '2025-03-01', '2025-03-25', 1, 1);
-SELECT pg_temp.run_case('single_fact_rollup3',           'rollup3',           '2025-03-01', '2025-03-25', 2, 2);
+SELECT pg_temp.run_case('single_fact_rollup3',           'rollup3',           '2025-03-01', '2025-03-25', 3, 2);
 
 DROP SCHEMA two_mapped_nn_overall CASCADE;
 DROP EXTENSION pg_sift;

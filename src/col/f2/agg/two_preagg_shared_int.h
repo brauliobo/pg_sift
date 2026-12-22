@@ -95,6 +95,7 @@ struct TwoSharedScan
 	bool	   *active;
 	bool	   *missed;
 	bool	   *arm_bailed;
+	bool	   *arm_uncovered;
 	struct TwoGranSet **served;
 	SiftTwoCoverage *cov;
 	bool		deferred_stream;

@@ -26,7 +26,8 @@ typedef struct SiftTwoGranCov
 {
 	uint64		part_gen;
 	uint32		granule;		/* UINT32_MAX for whole-part coverage */
-	bool		whole_granule;	/* true: skip entire granule in boundary stream */
+	uint32		arm_mask;		/* bitmask of covered arms in cohort (remapped to stream_arms before streaming) */
+	bool		whole_granule;	/* true: covered arms skip entire granule in boundary stream */
 	uint32		nmonths;		/* covered complete months when !whole_granule */
 	int32	   *day_lo;			/* [nmonths] inclusive first DateADT of each covered month */
 	int32	   *day_hi;			/* [nmonths] inclusive last DateADT of each covered month */
@@ -38,6 +39,8 @@ typedef struct SiftTwoCoverage
 	int			date_leaf;		/* logical leaf of the date column in base schema, -1 if none */
 	bool		any_covered;	/* at least one granule/month was folded from stored preagg */
 	bool		any_uncovered;	/* at least one granule/month still needs raw streaming */
+	uint32		all_arms_mask;	/* bitmask of all arms in stream_arms */
+	bool		partial_arms;	/* true if any entry covers only a strict subset of stream_arms */
 	SiftTwoGranCov *entries;
 	int			nentries;
 	int			cap;

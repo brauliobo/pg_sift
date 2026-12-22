@@ -26,7 +26,8 @@
 #include "core/memtrack.h"
 
 static void
-cov_add(SiftTwoCoverage *cov, uint64 part_gen, uint32 granule, bool whole_granule, const SiftPreaggMonthPlan *mp)
+cov_add(SiftTwoCoverage *cov, uint64 part_gen, uint32 granule, uint32 arm_mask,
+		bool whole_granule, const SiftPreaggMonthPlan *mp)
 {
 	MemoryContext old;
 	SiftTwoGranCov *e;
@@ -64,7 +65,7 @@ cov_add(SiftTwoCoverage *cov, uint64 part_gen, uint32 granule, bool whole_granul
 		cov->hmask = mask;
 	}
 	e = &cov->entries[cov->nentries];
-	*e = (SiftTwoGranCov) {.part_gen = part_gen,.granule = granule,.whole_granule = whole_granule};
+	*e = (SiftTwoGranCov) {.part_gen = part_gen,.granule = granule,.arm_mask = arm_mask,.whole_granule = whole_granule};
 	if (!whole_granule && mp != NULL && mp->nmonths > 0)
 	{
 		e->nmonths = (uint32) mp->nmonths;
@@ -149,6 +150,7 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 	bool		same_cov = true;
 	bool		any_partial = false;
 	bool		any_data_rej = false;
+	uint64		ok_mask = 0;
 
 	if (sh->bailed_all)
 		return false;
@@ -157,8 +159,11 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 	{
 		if (!sh->active[i])
 			continue;
+		sh->ctxs[i].gran_data_rejected = false;
 		if (two_preagg_try_granule(&sh->ctxs[i], o))
 		{
+			if (i < 64)
+				ok_mask |= UINT64CONST(1) << i;
 			if (first_ok < 0)
 				first_ok = i;
 			else if (!month_plans_equal(&sh->ctxs[first_ok], &sh->ctxs[i]))
@@ -203,11 +208,16 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 		{
 			const bool	whole = !sh->ctxs[first_ok].gran_partial;
 
-			cov_add(sh->cov, o->desc->part_gen, UINT32_MAX, whole,
+			cov_add(sh->cov, o->desc->part_gen, UINT32_MAX, (uint32) ok_mask, whole,
 					whole ? NULL : &sh->ctxs[first_ok].mplan);
 			sh->cov->any_covered = true;
 			if (!whole)
+			{
 				sh->cov->any_uncovered = true;
+				for (int i = 0; i < sh->narms; i++)
+					if (sh->active[i])
+						sh->arm_uncovered[i] = true;
+			}
 		}
 		else if (!shared_disable_deferred(sh, any_partial))
 			return false;
@@ -242,7 +252,10 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 			ok = true;
 		}
 		else
+		{
+			sh->ctxs[i].gran_data_rejected = false;
 			ok = two_preagg_try_granule(&sh->ctxs[i], o);
+		}
 		if (ok)
 		{
 			n_ok++;
@@ -263,7 +276,10 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 		else
 			sh->missed[i] = true;
 	}
-	if ((any_data_rej || (n_ok > 0 && n_ok < n_active)) &&
+	const bool	can_partial_cov = sh->deferred_stream && sh->cov != NULL &&
+		!any_partial && sh->narms <= 32 && any_data_rej;
+
+	if (!can_partial_cov && (any_data_rej || (n_ok > 0 && n_ok < n_active)) &&
 		sh->cov != NULL && sh->allow_bail_all && !sh->cov->any_covered)
 	{
 		if (n_ok == 0)
@@ -297,17 +313,35 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 		if (n_ok == 0)
 		{
 			sh->cov->any_uncovered = true;
+			for (int i = 0; i < sh->narms; i++)
+				if (sh->active[i])
+					sh->arm_uncovered[i] = true;
 			return true;
 		}
 		if (n_ok == n_active && same_cov)
 		{
 			const bool	whole = !sh->ctxs[first_ok].gran_partial;
 
-			cov_add(sh->cov, o->desc->part_gen, o->g, whole,
+			cov_add(sh->cov, o->desc->part_gen, o->g, (uint32) ok_mask, whole,
 					whole ? NULL : &sh->ctxs[first_ok].mplan);
 			sh->cov->any_covered = true;
 			if (!whole)
+			{
 				sh->cov->any_uncovered = true;
+				for (int i = 0; i < sh->narms; i++)
+					if (sh->active[i])
+						sh->arm_uncovered[i] = true;
+			}
+			return true;
+		}
+		if (!any_partial && sh->narms <= 32)
+		{
+			cov_add(sh->cov, o->desc->part_gen, o->g, (uint32) ok_mask, true, NULL);
+			sh->cov->any_covered = true;
+			sh->cov->any_uncovered = true;
+			for (int i = 0; i < sh->narms; i++)
+				if (sh->active[i] && (((ok_mask >> i) & 1) == 0))
+					sh->arm_uncovered[i] = true;
 			return true;
 		}
 		if (!shared_disable_deferred(sh, any_partial))
@@ -401,6 +435,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 	sh.narms = narms;
 	sh.active = palloc0_array(bool, narms);
 	sh.arm_bailed = palloc0_array(bool, narms);
+	sh.arm_uncovered = palloc0_array(bool, narms);
 	sh.missed = palloc0_array(bool, narms);
 	sh.served = palloc0_array(struct TwoGranSet *, narms);
 	sh.whole_gens = palloc0_array(uint64 *, narms);
@@ -480,168 +515,181 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			for (int i = 0; i < narms; i++)
 				ctxs[i].allow_partial_month = needs_hybrid && arms[i].allow_partial;
 		}
-		/* a lone arm only joins a cohort for the hybrid; its own runner serves the rest */
+		/* a lone arm without hybrid runs directly here, reusing open star & preaggs */
 		if (ok && narms == 1 && !sh.deferred_stream)
-			ok = false;
-		if (ok)
-			shared_probe_cohort(&sh, arms, snap);
-		if (ok && sh.lead_idx < 0)
-			ok = false;
-		if (ok)
 		{
-			UnRun	   *lead = ctxs[sh.lead_idx].u;
-			const SiftF2ExtBatch *b;
-			SiftF2PullSpec lead_ps;
-			TwoSlabArmMap *smap = MemoryContextAllocZero(sh_cx, (Size) narms * sizeof(TwoSlabArmMap));
-			bool	   *slab_shared = MemoryContextAllocZero(sh_cx, (Size) narms * sizeof(bool));
-
-			List	   *active_stored = NIL;
-
-			for (int i = 0; i < narms; i++)
-				if (sh.active[i])
-				{
-					ctxs[i].progress = (TwoPullProgress) {.grans0 = ctxs[i].u->stats->grans_preagg};
-					foreach_ptr(SiftPreaggStored, s, ctxs[i].stored)
-						active_stored = list_append_unique_ptr(active_stored, s);
-				}
-			if (active_stored != NIL &&
-				(lead->star == NULL || (ctxs[sh.lead_idx].ext != NULL && ctxs[sh.lead_idx].ext->dead_left_dim < 0)))
-				lead->ps.plan = sift_preagg_cover_parts(lead->vet.heap, lead->host, snap, lead->ps.router, active_stored,
-														&lead->ps.skip_gens, &lead->ps.nskip_gens,
-														shared_try_whole_part, &sh);
-			if (sh.bailed_all)
-			{
-				for (int i = 0; i < narms; i++)
-					arms[i].bailed = true;
-				ok = false;
-			}
+			ctxs[0].shared = NULL;
+			ok = two_preagg_pull(&ctxs[0], snap, &arms[0].used_fallback);
+			if (ok)
+				arms[0].handled = true;
 			else
+				arms[0].bailed = true;
+		}
+		else
+		{
+			if (ok)
+				shared_probe_cohort(&sh, arms, snap);
+			if (ok && sh.lead_idx < 0)
+				ok = false;
+			if (ok)
 			{
-				int			pull_idx = sh.lead_idx;
+				UnRun	   *lead = ctxs[sh.lead_idx].u;
+				const SiftF2ExtBatch *b;
+				SiftF2PullSpec lead_ps;
+				TwoSlabArmMap *smap = MemoryContextAllocZero(sh_cx, (Size) narms * sizeof(TwoSlabArmMap));
+				bool	   *slab_shared = MemoryContextAllocZero(sh_cx, (Size) narms * sizeof(bool));
 
-				lead = ctxs[pull_idx].u;
-				lead->ps.gran_sink = shared_try_granule;
-				lead->ps.gran_flush = two_preagg_shared_flush_all;
-				lead->ps.gran_arg = &sh;
-				lead->ps.gran_bail = sh.cov != NULL && sh.allow_bail_all ? &sh.bailed_all : NULL;
-				lead_ps = lead->ps;
-				two_preagg_prepare_slab_fanout(sh.ctxs, sh.active, sh.narms, pull_idx, sh_cx, &lead_ps, smap, slab_shared);
-				SIFT_PREAGG_RSTAT(source_traversals);
-				lead->pull = sift_f2_pull_begin(lead->host, snap, &lead_ps);
-				while ((b = sift_f2_pull_next(lead->pull)) != NULL)
+				List	   *active_stored = NIL;
+
+				for (int i = 0; i < narms; i++)
+					if (sh.active[i])
+					{
+						ctxs[i].progress = (TwoPullProgress) {.grans0 = ctxs[i].u->stats->grans_preagg};
+						foreach_ptr(SiftPreaggStored, s, ctxs[i].stored)
+							active_stored = list_append_unique_ptr(active_stored, s);
+					}
+				if (active_stored != NIL &&
+					(lead->star == NULL || (ctxs[sh.lead_idx].ext != NULL && ctxs[sh.lead_idx].ext->dead_left_dim < 0)))
+					lead->ps.plan = sift_preagg_cover_parts(lead->vet.heap, lead->host, snap, lead->ps.router, active_stored,
+															&lead->ps.skip_gens, &lead->ps.nskip_gens,
+															shared_try_whole_part, &sh);
+				if (sh.bailed_all)
 				{
-					if (sh.lead_idx != pull_idx && sh.cov != NULL)
-					{
-						sh.deferred_stream = true;
-						sh.cov->any_uncovered = true;
-						continue;
-					}
-					two_preagg_batch_flush(&ctxs[sh.lead_idx]);
-					if (two_preagg_shared_can_bail(ctxs, sh.active, arms, narms, sh.lead_idx,
-												   b->part != NULL && sh.cov != NULL && sh.allow_bail_all))
-					{
-						sift_f2_unnest_pull_end(lead);
-						for (int i = 0; i < narms; i++)
-							if (sh.active[i] && arms[i].allow_bail)
-								arms[i].bailed = true;
-						ok = false;
-						break;
-					}
-					if (!arms[pull_idx].used_fallback && !arms[pull_idx].has_l0_overlay && lead->star != NULL)
-					{
-						sift_agg_star_open_raw(lead->star);
-						sift_agg_star_attach(lead->star, lead->pipe);
-					}
-					if (b->part == NULL)
-						arms[pull_idx].has_l0_overlay = true;
-					else
-					{
-						ctxs[pull_idx].progress.used_fallback = true;
-						arms[pull_idx].used_fallback = true;
-					}
-					sift_f2_unnest_batch(lead, b);
-					if (b->part == NULL)
-						two_preagg_fanout_slab_batch(sh.ctxs, sh.narms, pull_idx, arms, smap, slab_shared, b);
-				}
-				if (ok && sh.bailed_all)
-				{
-					sift_f2_unnest_pull_end(lead);
 					for (int i = 0; i < narms; i++)
 						arms[i].bailed = true;
 					ok = false;
 				}
-			}
-			if (ok)
-			{
-				two_preagg_shared_flush_all(&sh);
-				sift_f2_unnest_pull_end(lead);
-				if (sh.deferred_stream)
+				else
 				{
-					if (!sh.cov->any_covered && sh.cov->any_uncovered)
+					int			pull_idx = sh.lead_idx;
+
+					lead = ctxs[pull_idx].u;
+					lead->ps.gran_sink = shared_try_granule;
+					lead->ps.gran_flush = two_preagg_shared_flush_all;
+					lead->ps.gran_arg = &sh;
+					lead->ps.gran_bail = sh.cov != NULL && sh.allow_bail_all ? &sh.bailed_all : NULL;
+					lead_ps = lead->ps;
+					two_preagg_prepare_slab_fanout(sh.ctxs, sh.active, sh.narms, pull_idx, sh_cx, &lead_ps, smap, slab_shared);
+					SIFT_PREAGG_RSTAT(source_traversals);
+					lead->pull = sift_f2_pull_begin(lead->host, snap, &lead_ps);
+					while ((b = sift_f2_pull_next(lead->pull)) != NULL)
 					{
+						if (sh.lead_idx != pull_idx && sh.cov != NULL)
+						{
+							sh.deferred_stream = true;
+							sh.cov->any_uncovered = true;
+							for (int i = 0; i < narms; i++)
+								if (sh.active[i])
+									sh.arm_uncovered[i] = true;
+							continue;
+						}
+						two_preagg_batch_flush(&ctxs[sh.lead_idx]);
+						if (two_preagg_shared_can_bail(ctxs, sh.active, arms, narms, sh.lead_idx,
+													   b->part != NULL && sh.cov != NULL && sh.allow_bail_all))
+						{
+							sift_f2_unnest_pull_end(lead);
+							for (int i = 0; i < narms; i++)
+								if (sh.active[i] && arms[i].allow_bail)
+									arms[i].bailed = true;
+							ok = false;
+							break;
+						}
+						if (!arms[pull_idx].used_fallback && !arms[pull_idx].has_l0_overlay && lead->star != NULL)
+						{
+							sift_agg_star_open_raw(lead->star);
+							sift_agg_star_attach(lead->star, lead->pipe);
+						}
+						if (b->part == NULL)
+							arms[pull_idx].has_l0_overlay = true;
+						else
+						{
+							ctxs[pull_idx].progress.used_fallback = true;
+							arms[pull_idx].used_fallback = true;
+						}
+						sift_f2_unnest_batch(lead, b);
+						if (b->part == NULL)
+							two_preagg_fanout_slab_batch(sh.ctxs, sh.narms, pull_idx, arms, smap, slab_shared, b);
+					}
+					if (ok && sh.bailed_all)
+					{
+						sift_f2_unnest_pull_end(lead);
 						for (int i = 0; i < narms; i++)
-							if (sh.active[i] && arms[i].allow_bail)
-								arms[i].bailed = true;
+							arms[i].bailed = true;
 						ok = false;
 					}
-					else
-					{
-						for (int i = 0; i < narms; i++)
-						{
-							if (sh.arm_bailed[i])
-							{
-								arms[i].bailed = true;
-								arms[i].handled = false;
-								arms[i].needs_stream = false;
-							}
-							else if (sh.active[i])
-							{
-								arms[i].handled = true;
-								arms[i].needs_stream = sh.cov->any_uncovered;
-							}
-						}
-					}
 				}
-				else
-					arms[sh.lead_idx].handled = true;
-				for (int i = 0; i < narms; i++)
-					if (sh.arm_bailed[i])
-					{
-						arms[i].bailed = true;
-						arms[i].handled = false;
-						arms[i].needs_stream = false;
-					}
-			}
-
-			for (int i = 0; ok && !sh.deferred_stream && i < narms; i++)
-			{
-				if (!sh.active[i] || i == sh.lead_idx)
-					continue;
-				if (sh.missed[i])
+				if (ok)
 				{
-					UnRun	   *u = ctxs[i].u;
-
-					u->ps.skip_gens = sh.whole_gens[i];
-					u->ps.nskip_gens = sh.whole_n[i];
-					u->ps.plan = sh.whole_n[i] > 0 ? lead->ps.plan : NULL;
-					u->ps.gran_sink = two_preagg_gran_set_skip;
-					u->ps.gran_flush = NULL;
-					u->ps.gran_arg = sh.served[i];
-					u->ps.skip_slabs = slab_shared[i];
-					u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
-					while ((b = sift_f2_pull_next(u->pull)) != NULL)
+					two_preagg_shared_flush_all(&sh);
+					sift_f2_unnest_pull_end(lead);
+					if (sh.deferred_stream)
 					{
-						if (!arms[i].used_fallback && u->star != NULL)
+						if (!sh.cov->any_covered && sh.cov->any_uncovered)
 						{
-							sift_agg_star_open_raw(u->star);
-							sift_agg_star_attach(u->star, u->pipe);
+							for (int i = 0; i < narms; i++)
+								if (sh.active[i] && arms[i].allow_bail)
+									arms[i].bailed = true;
+							ok = false;
 						}
-						arms[i].used_fallback = true;
-						sift_f2_unnest_batch(u, b);
+						else
+						{
+							for (int i = 0; i < narms; i++)
+							{
+								if (sh.arm_bailed[i])
+								{
+									arms[i].bailed = true;
+									arms[i].handled = false;
+									arms[i].needs_stream = false;
+								}
+								else if (sh.active[i])
+								{
+									arms[i].handled = true;
+									arms[i].needs_stream = sh.cov->any_uncovered && sh.arm_uncovered[i];
+								}
+							}
+						}
 					}
-					sift_f2_unnest_pull_end(u);
+					else
+						arms[sh.lead_idx].handled = true;
+					for (int i = 0; i < narms; i++)
+						if (sh.arm_bailed[i])
+						{
+							arms[i].bailed = true;
+							arms[i].handled = false;
+							arms[i].needs_stream = false;
+						}
 				}
-				arms[i].handled = true;
+
+				for (int i = 0; ok && !sh.deferred_stream && i < narms; i++)
+				{
+					if (!sh.active[i] || i == sh.lead_idx)
+						continue;
+					if (sh.missed[i])
+					{
+						UnRun	   *u = ctxs[i].u;
+
+						u->ps.skip_gens = sh.whole_gens[i];
+						u->ps.nskip_gens = sh.whole_n[i];
+						u->ps.plan = sh.whole_n[i] > 0 ? lead->ps.plan : NULL;
+						u->ps.gran_sink = two_preagg_gran_set_skip;
+						u->ps.gran_flush = NULL;
+						u->ps.gran_arg = sh.served[i];
+						u->ps.skip_slabs = slab_shared[i];
+						u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
+						while ((b = sift_f2_pull_next(u->pull)) != NULL)
+						{
+							if (!arms[i].used_fallback && u->star != NULL)
+							{
+								sift_agg_star_open_raw(u->star);
+								sift_agg_star_attach(u->star, u->pipe);
+							}
+							arms[i].used_fallback = true;
+							sift_f2_unnest_batch(u, b);
+						}
+						sift_f2_unnest_pull_end(u);
+					}
+					arms[i].handled = true;
+				}
 			}
 		}
 	}

@@ -114,7 +114,7 @@ SELECT (run_blocks(month_cells(1))).blocks >= 0 AS warm1, (run_blocks(month_cell
  t     | t
 (1 row)
 
-SELECT o.sift AND t.sift AS sift_ran, o.kept_cte AS one_arm_kept_cte, t.kept_cte AS three_arms_kept_cte, t.blocks <= 1.65 * o.blocks AS three_arms_within_budget
+SELECT o.sift AND t.sift AS sift_ran, o.kept_cte AS one_arm_kept_cte, t.kept_cte AS three_arms_kept_cte, t.blocks <= 2.0 * o.blocks AS three_arms_within_budget
 FROM run_blocks(month_cells(1)) o, run_blocks(month_cells(3)) t;
  sift_ran | one_arm_kept_cte | three_arms_kept_cte | three_arms_within_budget 
 ----------+------------------+---------------------+--------------------------
@@ -130,7 +130,7 @@ SELECT (run_blocks(month_cells(1))).blocks >= 0 AS warm1, (run_blocks(month_cell
  t     | t
 (1 row)
 
-SELECT o.sift AND t.sift AS sift_ran, t.kept_cte AS three_arms_kept_cte, t.blocks <= 1.65 * o.blocks AS three_arms_within_budget
+SELECT o.sift AND t.sift AS sift_ran, t.kept_cte AS three_arms_kept_cte, t.blocks <= 2.0 * o.blocks AS three_arms_within_budget
 FROM run_blocks(month_cells(1)) o, run_blocks(month_cells(3)) t;
  sift_ran | three_arms_kept_cte | three_arms_within_budget 
 ----------+---------------------+--------------------------

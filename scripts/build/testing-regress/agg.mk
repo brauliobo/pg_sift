@@ -576,6 +576,7 @@ TESTING_REGRESS += agg/two/live_subtract_no_minmax
 TESTING_REGRESS += agg/two/mapped_notnull_overall_preagg
 TESTING_REGRESS += agg/two/member_scope_route_shared_router
 TESTING_REGRESS += agg/two/numeric_rollup
+TESTING_REGRESS += agg/two/pair_null_subkey_gran0_reject
 TESTING_REGRESS += agg/two/pair_null_subkey_preagg
 TESTING_REGRESS += agg/two/preagg_restart_progress
 TESTING_REGRESS += agg/two/refusal_labels

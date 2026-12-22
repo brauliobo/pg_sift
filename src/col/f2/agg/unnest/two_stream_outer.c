@@ -757,7 +757,8 @@ sift_f2_unnest_apply_two_cov_mask(UnRun *u, const SiftF2ExtBatch *b, int words)
 	}
 	e = u->cov_cache_entry;
 	if (e == NULL || e->whole_granule || e->nmonths == 0)
-		return e == NULL || !e->whole_granule;
+		return e == NULL || !e->whole_granule ||
+			(e->arm_mask & u->two_cov->all_arms_mask) != u->two_cov->all_arms_mask;
 	dv = &b->col[u->pcol[u->cov_date_col]];
 	for (int w = 0; w < words; w++)
 	{

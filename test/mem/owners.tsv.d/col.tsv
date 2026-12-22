@@ -1570,11 +1570,12 @@ col/f2/agg/two_preagg_shared.c	callback loop	two_preagg_shared_flush_all
 col/f2/agg/two_preagg_shared.c	loop	two_preagg_shared_arm_whole_done two_preagg_shared_attach_dims two_preagg_stored_has_monthly_dim
 col/f2/agg/two_preagg_shared.c	loop*2	stored_plan_layout_calendar_viable two_preagg_init_dist two_preagg_pull two_preagg_read_dist
 col/f2/agg/two_preagg_shared.c	loop*5	two_preagg_shared_reset_cache
-col/f2/agg/two_preagg_shared_run.c	allocate*14 callback loop*19	sift_agg_unnest_two_level_multi
+col/f2/agg/two_preagg_shared_run.c	allocate*15 callback loop*20	sift_agg_unnest_two_level_multi
 col/f2/agg/two_preagg_shared_run.c	allocate*5 loop*4	cov_add
-col/f2/agg/two_preagg_shared_run.c	callback loop*2	shared_try_granule
+col/f2/agg/two_preagg_shared_run.c	callback loop*5	shared_try_granule
 col/f2/agg/two_preagg_shared_run.c	loop	shared_disable_deferred shared_probe_cohort
-col/f2/agg/two_preagg_shared_run.c	loop*2	shared_bail_paired shared_probe_granule_cb shared_try_whole_part
+col/f2/agg/two_preagg_shared_run.c	loop*2	shared_bail_paired shared_probe_granule_cb
+col/f2/agg/two_preagg_shared_run.c	loop*3	shared_try_whole_part
 col/f2/agg/two_preagg_spine.c	allocate loop*8	two_preagg_spine_init
 col/f2/agg/two_preagg_spine.c	allocate*2	two_preagg_scratch_vec
 col/f2/agg/two_preagg_spine.c	allocate*2 loop*3	two_preagg_probe_spine_cached
