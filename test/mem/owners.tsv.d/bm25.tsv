@@ -233,6 +233,10 @@ bm25/kernels/kernels.c	loop*2	sift_down
 bm25/kernels/neon.c	callback	bm25_accum_neon max_merge_neon prune_gt_neon
 bm25/kernels/neon.c	callback loop*3	knorm_neon
 bm25/kernels/neon.c	loop	accum8
+bm25/livebounds.c	allocate loop*2	sift_seg_refresh_bounds
+bm25/livebounds.c	loop	grp_block_bases row_any_words sift_seg_apply_live_bounds
+bm25/livebounds.c	loop*2	bound_term_cb grp_block_mask sb_dirty_blocks
+bm25/livebounds.c	loop*4	tighten_block
 bm25/liveness.c	allocate	live2
 bm25/liveness.c	allocate loop	sift_seg_bulkdelete
 bm25/liveness.c	allocate loop*2	live_sb_offsets
@@ -472,7 +476,7 @@ bm25/unique.c	callback	prober_cleanup
 bm25/unique.c	loop	key_detail probe_locked same_key sift_bm25_unique_twins
 bm25/unique.c	loop*2	wbuf_candidates
 bm25/unique.c	loop*5	segment_candidates
-bm25/walk.c	allocate loop*5	verify_live2
+bm25/walk.c	allocate*2 loop*6	verify_live2
 bm25/walk.c	allocate*2 loop	verify_dead2
 bm25/walk.c	allocate*3	sift_seg_walk
 bm25/walk.c	loop	df_class

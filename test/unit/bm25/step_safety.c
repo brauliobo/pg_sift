@@ -452,6 +452,9 @@ void sift_horizon(void) { pgshim_unreached("sift_horizon"); }
 void sift_live2_dirty(void) { pgshim_unreached("sift_live2_dirty"); }
 void sift_live2_header(void) { pgshim_unreached("sift_live2_header"); }
 void sift_live2_region(void) { pgshim_unreached("sift_live2_region"); }
+void sift_live2_bounds_header(void) { pgshim_unreached("sift_live2_bounds_header"); }
+void sift_live2_bounds_read(void) { pgshim_unreached("sift_live2_bounds_read"); }
+void sift_live2_set_bounds(void) { pgshim_unreached("sift_live2_set_bounds"); }
 void sift_live_copy(void) { pgshim_unreached("sift_live_copy"); }
 void sift_live_dirty(void) { pgshim_unreached("sift_live_dirty"); }
 void sift_live_ndead(void) { pgshim_unreached("sift_live_ndead"); }

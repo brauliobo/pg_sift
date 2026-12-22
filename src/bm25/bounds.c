@@ -66,7 +66,7 @@ leaf_bounds(SiftPlan *p, RankSeg *rs, int leaf, MemoryContext cx)
 		const SiftGroupBounds *g = sift_post_bounds(rs->cs.leafpc[leaf][0], &n);
 		float4		wt = sift_leaf_ub_weight(p, l, rs->s, l->terms[rs->s][0].w);
 		uint64		post_off = (l->terms[rs->s][0].info.flags & SIFT_TERM_INLINE) ? UINT64_MAX : l->terms[rs->s][0].info.post_off;
-		const SiftSegment *seg = p->seg[rs->s];
+		SiftSegment *seg = p->seg[rs->s];
 
 		/* check-memory: allow at most one GidUB per superblock of the leaf in one segment */
 		list = MemoryContextAllocHuge(cx, Max((Size) n, 1) * sizeof(GidUB));
@@ -701,7 +701,7 @@ rank_open_seg(SiftRanker *r, int s)
 
 	rs->s = s;
 	rs->last = -1;
-	rs->has_live_bounds = sift_deadkeys_has_bounds(p->seg[s]);
+	rs->has_live_bounds = sift_seg_has_live_bounds(p->seg[s]) || sift_deadkeys_has_bounds(p->seg[s]);
 	rs->cs.leafpc = MemoryContextAllocZero(p->mcxt, Max(p->nleaves, 1) * sizeof(SiftPostingCursor **));
 	rs->cs.leafor = MemoryContextAllocZero(p->mcxt, Max(p->nleaves, 1) * sizeof(sift_cur *));
 	if (p->nphr > 0 && !p->segheap[s])

@@ -905,7 +905,7 @@ write_dead_count(void *arg, uint32 slot, uint32 count)
 
 /* When the docs cleared since the table was counted are 5% of the segment's docs or more: counts the table again and stores it */
 void
-sift_seg_refresh_dead(SiftSegment *seg)
+sift_seg_refresh_dead(SiftSegment *seg, const SiftScoreRef *ref)
 {
 	SiftLive	l = seg_live(seg);
 	SiftLive2HeaderData h;
@@ -913,6 +913,7 @@ sift_seg_refresh_dead(SiftSegment *seg)
 
 	if (seg->fmt < SIFT_SEGFMT_LIVEROWS)
 		return;
+	sift_seg_refresh_bounds(seg, ref);
 	sift_live2_header(&l, &h);
 	if (h.tbl_ndead == h.ndead)
 		return;

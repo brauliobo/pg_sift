@@ -73,14 +73,15 @@ core/f1/lane.c	loop*3	edit_delta
 core/f1/lane.c	loop*6 write*2	sift_page_edit_end
 core/f1/lane.c	read	sift_lane_read_locked
 core/f1/lane.c	read write*3	sift_lane_link
-core/f1/live/live.c	allocate loop	sift_live_bits
+core/f1/live/live.c	allocate loop	sift_live2_bounds_read sift_live_bits
+core/f1/live/live.c	allocate loop*2	sift_live2_set_bounds
 core/f1/live/live.c	allocate loop*3	sift_live2_set_dead sift_live2_write
 core/f1/live/live.c	allocate read	sift_seg_read_header_used
 core/f1/live/live.c	callback loop	set_dirty
-core/f1/live/live.c	loop	dead_dl_add emit emit_zeros live2_changed_pages live2_write_run live_clear live_edit_at live_edit_end sift_live_copy
+core/f1/live/live.c	loop	dead_dl_add emit emit_zeros live2_changed_pages live2_copy_into_edit live2_write_run live_clear live_edit_at live_edit_end sift_live2_bounds_checksum sift_live_copy
 core/f1/live/live.c	loop*2	sift_dir_clear_order sift_live_write
 core/f1/live/live.c	loop*2 read write	live_edit_begin
-core/f1/live/live.c	read	sift_live_byte sift_live_byte_kept
+core/f1/live/live.c	read	live_written_bytes sift_live_byte sift_live_byte_kept
 core/f1/live/repair.c	allocate loop*3 read	live_walk
 core/f1/live/repair.c	loop	any_cleared sift_live_repair walk_bits
 core/f1/live/repair.c	read write	write_page

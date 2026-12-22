@@ -403,9 +403,16 @@ extern int64 sift_seg_live_rank(SiftSegment *seg, SiftKey key);
 extern bool sift_seg_delete_key(SiftSegment *seg, SiftKey key);
 /*
  * Counts the vacuumed postings of each term again, when docs were cleared since they were counted. VACUUM does it after the merges,
- * so a segment it rewrites does not pay for a table that is dropped; until then the old table stands (see sift_seg_live_stable)
+ * so a segment it rewrites does not pay for a table that is dropped; until then the old table stands (see sift_seg_live_stable).
+ * Also refreshes the persisted dirty-block bound override sidecar in live2 whenever h.ndead advanced.
  */
-extern void sift_seg_refresh_dead(SiftSegment *seg);
+extern void sift_seg_refresh_dead(SiftSegment *seg, const SiftScoreRef *ref);
+
+/* Persisted dirty-block bound overrides from live2 (bm25/livebounds.c) */
+extern void sift_seg_refresh_bounds(SiftSegment *seg, const SiftScoreRef *ref);
+extern bool sift_seg_has_live_bounds(SiftSegment *seg);
+extern bool sift_seg_apply_live_bounds(SiftSegment *seg, uint64 post_off, uint32 sb,
+									   const uint8 disk[SIFT_BLKS_PER_SB], uint8 out[SIFT_BLKS_PER_SB]);
 
 extern int64 sift_seg_bulkdelete(SiftSegment *seg, IndexBulkDeleteCallback cb, void *cbstate,
 								 IndexBulkDeleteResult *stats);

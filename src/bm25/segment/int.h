@@ -208,6 +208,9 @@ typedef struct Live2
 	Size		rcap;
 	uint8	   *rbuf;			/* the region from byte 24, so that its rows start at 64 */
 	sift_grp	grp;
+	bool		bounds_loaded;
+	uint32		nbounds;
+	SiftLive2BoundEntry *bounds;	/* sorted by (post_off, sb), in seg->mcxt */
 } Live2;
 
 /* The liveness pages of a segment, as the shared module addresses them */

@@ -182,6 +182,29 @@ verify_live2(Walk *w)
 				ULL(dead), ULL(dead_dl), ULL(rowbytes), h.ndead, ULL(h.dead_dl), ULL(h.tbl_off - h.rows_off),
 				(seg->entry.flags & SIFT_SEG_DIRTY) != 0);
 	pfree(dirty);
+	{
+		SiftLive2BoundsHdr bh;
+
+		if (sift_live2_bounds_header(&l, &h, &bh) && bh.nentries > 0)
+		{
+			uint64		off = TYPEALIGN(8, (uint64) h.tbl_off + (uint64) h.nslots * sizeof(uint32)) + sizeof(bh);
+			SiftLive2BoundEntry *entries = palloc((Size) bh.nentries * sizeof(SiftLive2BoundEntry));
+
+			sift_live_copy(&l, off, (uint64) bh.nentries * sizeof(SiftLive2BoundEntry), (uint8 *) entries);
+			if (sift_live2_bounds_checksum(entries, bh.nentries) != bh.checksum)
+				corrupt(seg, "Bound override checksum mismatch (%u entries).", bh.nentries);
+			for (uint32 i = 0; i < bh.nentries; i++)
+			{
+				if (entries[i].sb < seg->hdr->sb_lo || entries[i].sb > seg->hdr->sb_hi)
+					corrupt(seg, "Bound override SB %u outside segment range %u-%u.",
+							entries[i].sb, seg->hdr->sb_lo, seg->hdr->sb_hi);
+				if (i > 0 && (entries[i].post_off < entries[i - 1].post_off ||
+							  (entries[i].post_off == entries[i - 1].post_off && entries[i].sb <= entries[i - 1].sb)))
+					corrupt(seg, "Bound override entries out of order at %u.", i);
+			}
+			pfree(entries);
+		}
+	}
 }
 
 /* The table of dead postings against the postings themselves; after the walk of the terms has checked them */

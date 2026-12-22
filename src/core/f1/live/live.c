@@ -338,6 +338,20 @@ sift_live_clear(const SiftLive *l, uint32 sbidx, const uint64 *dead, int nd)
 }
 
 #define LIVE2_BYTES(h)	((uint64) (h)->tbl_off + (uint64) (h)->nslots * sizeof(uint32))
+#define LIVE2_BOUNDS_OFF(h)	TYPEALIGN(8, LIVE2_BYTES(h))
+
+static uint32
+live2_bounds_cap(uint32 nsb, uint32 nslots)
+{
+	uint64		max_pairs;
+	uint64		want;
+
+	if (nsb == 0 || nslots == 0)
+		return 0;
+	max_pairs = (uint64) nsb * nslots;
+	want = Max((uint64) nsb * 16, (uint64) 256);
+	return (uint32) Min(Min(max_pairs, want), (uint64) SIFT_LIVE2_BOUNDS_MAX);
+}
 
 /* Pages of the run in the making: bytes go in, full pages go out */
 typedef struct LiveEmit
@@ -403,10 +417,18 @@ sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, Sif
 	uint32		i = 0;
 	char	   *buf = palloc(SIFT_PAGE_PAYLOAD);
 
+	uint32		bcap = live2_bounds_cap(nsb, nslots);
+	uint64		base_bytes,
+				bnd_off,
+				total_bytes;
+
 	h.reg_off = sizeof(h) + dirty_len + (fields ? sizeof(((SiftLive2Dead *) NULL)->fdl) : 0);
 	h.rows_off = h.reg_off + (uint64) (nsb + 1) * sizeof(uint64);
 	h.tbl_off = h.rows_off + rowbytes;
-	*npages = SIFT_PAYLOAD_PAGES(LIVE2_BYTES(&h));
+	base_bytes = LIVE2_BYTES(&h);
+	bnd_off = LIVE2_BOUNDS_OFF(&h);
+	total_bytes = bcap > 0 ? bnd_off + sizeof(SiftLive2BoundsHdr) + (uint64) bcap * sizeof(SiftLive2BoundEntry) : base_bytes;
+	*npages = SIFT_PAYLOAD_PAGES(total_bytes);
 	e.first = *first = sift_wt_reserve(wt, *npages);
 	emit(&e, &h, sizeof(h));
 	emit_zeros(&e, h.reg_off - sizeof(h));
@@ -446,6 +468,14 @@ sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, Sif
 	}
 	sift_spool_close(rows);
 	emit_zeros(&e, (uint64) nslots * sizeof(uint32));
+	if (bcap > 0)
+	{
+		SiftLive2BoundsHdr bh = {.magic = SIFT_LIVE2_BOUNDS_MAGIC,.cap = bcap};
+
+		emit_zeros(&e, bnd_off - base_bytes);
+		emit(&e, &bh, sizeof(bh));
+		emit_zeros(&e, (uint64) bcap * sizeof(SiftLive2BoundEntry));
+	}
 	if (e.used > 0)
 		emit_flush(&e);
 	SIFT_INVARIANT(e.next == *npages, "sift: LIVE run of %u pages written as %u", *npages, e.next);
@@ -613,4 +643,167 @@ sift_live2_set_dead(const SiftLive *l, const SiftLive2HeaderData *h, uint32 slot
 		live_edit_end(&e, true);
 	}
 	pfree(changed);
+}
+
+uint32
+sift_live2_bounds_checksum(const SiftLive2BoundEntry *entries, uint32 nentries)
+{
+	const uint8 *p = (const uint8 *) entries;
+	Size		len = (Size) nentries * sizeof(SiftLive2BoundEntry);
+	uint32		h = UINT32_C(2166136261);
+
+	for (Size i = 0; i < len; i++)
+	{
+		h ^= p[i];
+		h *= UINT32_C(16777619);
+	}
+	return h;
+}
+
+static uint64
+live_written_bytes(const SiftLive *l)
+{
+	Buffer		buf;
+	uint32		used;
+
+	if (l->npages == 0)
+		return 0;
+	buf = ReadBuffer(l->index, l->first + l->npages - 1);
+	LockBuffer(buf, BUFFER_LOCK_SHARE);
+	sift_store_check_page(l->index, buf, SIFT_PT_LIVE, l->gen);
+	used = SiftPageGetUsed(BufferGetPage(buf));
+	UnlockReleaseBuffer(buf);
+	return SIFT_PAYLOAD_BYTES(l->npages - 1) + used;
+}
+
+bool
+sift_live2_bounds_header(const SiftLive *l, const SiftLive2HeaderData *h, SiftLive2BoundsHdr *bh)
+{
+	uint64		off = LIVE2_BOUNDS_OFF(h),
+				written;
+
+	if (h->nsb == 0 || h->nslots == 0)
+		return false;
+	written = live_written_bytes(l);
+	if (off + sizeof(*bh) > written)
+		return false;
+	sift_live_copy(l, off, sizeof(*bh), (uint8 *) bh);
+	if (bh->magic != SIFT_LIVE2_BOUNDS_MAGIC)
+		return false;
+	if (bh->cap == 0 || bh->cap > SIFT_LIVE2_BOUNDS_MAX || bh->nentries > bh->cap ||
+		off + sizeof(*bh) + (uint64) bh->cap * sizeof(SiftLive2BoundEntry) > written)
+		corrupt(l, "Bound override header (%u/%u entries) does not fit %u LIVE pages.",
+				bh->nentries, bh->cap, l->npages);
+	return true;
+}
+
+uint32
+sift_live2_bounds_read(const SiftLive *l, const SiftLive2HeaderData *h, SiftLive2BoundEntry **out, MemoryContext mcxt)
+{
+	uint64		off = LIVE2_BOUNDS_OFF(h);
+
+	*out = NULL;
+	for (int attempt = 0; attempt < 2; attempt++)
+	{
+		SiftLive2BoundsHdr bh1,
+					bh2;
+		SiftLive2BoundEntry *entries;
+
+		if (!sift_live2_bounds_header(l, h, &bh1) || bh1.nentries == 0)
+			return 0;
+		entries = MemoryContextAlloc(mcxt, (Size) bh1.nentries * sizeof(SiftLive2BoundEntry));
+		sift_live_copy(l, off + sizeof(bh1), (uint64) bh1.nentries * sizeof(SiftLive2BoundEntry), (uint8 *) entries);
+		if (sift_live2_bounds_header(l, h, &bh2) && memcmp(&bh1, &bh2, sizeof(bh1)) == 0 &&
+			sift_live2_bounds_checksum(entries, bh1.nentries) == bh1.checksum)
+		{
+			*out = entries;
+			return bh1.nentries;
+		}
+		pfree(entries);
+	}
+	return 0;
+}
+
+static void
+live2_copy_into_edit(LiveEdit *e, uint64 lo, const uint8 *src, uint64 len)
+{
+	for (uint64 at = lo, end = lo + len, n; at < end; at += n)
+	{
+		n = Min(end - at, SIFT_PAGE_PAYLOAD - SIFT_PAYLOAD_OFF(at));
+		memcpy(live_edit_at(e, at), src + (at - lo), n);
+	}
+}
+
+void
+sift_live2_set_bounds(const SiftLive *l, const SiftLive2HeaderData *h, const SiftLive2BoundEntry *entries,
+					  uint32 nentries, uint32 ndead)
+{
+	SiftLive2BoundsHdr cur,
+				next;
+	uint64		off = LIVE2_BOUNDS_OFF(h),
+				ent_lo = off + sizeof(cur),
+				ent_bytes = (uint64) nentries * sizeof(SiftLive2BoundEntry),
+				ent_hi = ent_lo + ent_bytes,
+				span_end = Max(ent_lo, ent_hi);
+	uint32		p_hdr0 = SIFT_PAYLOAD_PAGE(off),
+				p_end = SIFT_PAYLOAD_PAGE(span_end - 1);
+	LiveEdit	e;
+
+	if (!sift_live2_bounds_header(l, h, &cur))
+		return;
+	SIFT_INVARIANT(nentries <= cur.cap, "sift: %u bound overrides exceed capacity %u", nentries, cur.cap);
+	next = (SiftLive2BoundsHdr) {
+		.magic = SIFT_LIVE2_BOUNDS_MAGIC,
+		.cap = cur.cap,
+		.nentries = nentries,
+		.ndead = ndead,
+		.checksum = sift_live2_bounds_checksum(entries, nentries),
+		.pad = 0
+	};
+	if (p_end - p_hdr0 + 1 <= MAX_GENERIC_XLOG_PAGES)
+	{
+		live_edit_begin(&e, l, off, span_end - 1, false);
+		live2_copy_into_edit(&e, off, (const uint8 *) &next, sizeof(next));
+		if (ent_bytes > 0)
+			live2_copy_into_edit(&e, ent_lo, (const uint8 *) entries, ent_bytes);
+		live_edit_end(&e, true);
+		return;
+	}
+	if (cur.nentries > 0)
+	{
+		SiftLive2BoundsHdr empty = cur;
+
+		empty.nentries = 0;
+		empty.checksum = 0;
+		live_edit_begin(&e, l, off, off + sizeof(empty) - 1, false);
+		live2_copy_into_edit(&e, off, (const uint8 *) &empty, sizeof(empty));
+		live_edit_end(&e, true);
+	}
+	if (ent_bytes > 0)
+	{
+		uint32		p0 = SIFT_PAYLOAD_PAGE(ent_lo),
+					p1 = SIFT_PAYLOAD_PAGE(ent_hi - 1),
+					p = p0;
+		bool	   *changed = palloc0((p1 - p0 + 1) * sizeof(bool));
+
+		live2_changed_pages(l, ent_lo, ent_hi, (const uint8 *) entries, changed);
+		while (p <= p1)
+		{
+			uint32		q = p;
+
+			if (!changed[p - p0])
+			{
+				p++;
+				continue;
+			}
+			while (q < p1 && changed[q + 1 - p0] && q + 1 - p < MAX_GENERIC_XLOG_PAGES)
+				q++;
+			live2_write_run(l, ent_lo, ent_hi, (const uint8 *) entries, p, q, false);
+			p = q + 1;
+		}
+		pfree(changed);
+	}
+	live_edit_begin(&e, l, off, off + sizeof(next) - 1, false);
+	live2_copy_into_edit(&e, off, (const uint8 *) &next, sizeof(next));
+	live_edit_end(&e, true);
 }

@@ -83,8 +83,10 @@ static void
 refresh_dead_tables(Relation index)
 {
 	SiftDirSnapshot *snap;
+	SiftScoreRef ref;
 
 	snap = sift_dir_read(index);
+	ref = (SiftScoreRef) {snap->meta.k1, snap->meta.b, 0};
 	for (int i = 0; i < snap->nsegs; i++)
 		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && (snap->segs[i].flags & SIFT_SEG_DIRTY))
 		{
@@ -97,7 +99,7 @@ refresh_dead_tables(Relation index)
 				SiftSegment *seg = sift_seg_open_once(index, &snap->segs[i], segcx);
 
 				sift_vacuum_delay_point();
-				sift_seg_refresh_dead(seg);
+				sift_seg_refresh_dead(seg, &ref);
 				sift_seg_close(seg);
 				MemoryContextDelete(segcx);
 			}

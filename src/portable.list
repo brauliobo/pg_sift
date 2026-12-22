@@ -56,6 +56,7 @@ bm25/kernels/int.h
 bm25/kernels/kernels.c
 bm25/kernels/kernels.h
 bm25/kernels/neon.c
+bm25/livebounds.c
 bm25/liveness.c
 bm25/livestream.c
 bm25/merge/merge.c

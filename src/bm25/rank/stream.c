@@ -120,7 +120,7 @@ lbcur_advance_to(SiftLeafBoundCur *c, uint32 target)
 
 /* The leaf's bounds in superblock gid, which the cursor stands on: the max over its terms there, as leaf_bounds merges them */
 static void
-lbcur_ub(const SiftSegment *seg, bool has_live_bounds, SiftLeafBoundCur *c, uint32 gid, float4 *ub)
+lbcur_ub(SiftSegment *seg, bool has_live_bounds, SiftLeafBoundCur *c, uint32 gid, float4 *ub)
 {
 	int			nhit;
 
@@ -528,7 +528,7 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 					uint8		eff[SIFT_BLKS_PER_SB];
 
 					if (r->seg[s].has_live_bounds && t->post_off != UINT64_MAX &&
-						sift_deadkeys_apply_bounds(p->seg[s], t->post_off, t->gb[g].gid, t->gb[g].blk_bound, eff))
+						apply_live_bounds(p->seg[s], t->post_off, t->gb[g].gid, t->gb[g].blk_bound, eff))
 						mb = max_blk_bound(eff);
 					SeedEnt		e = {t->ubw * (float4) mb, s, t->gb[g].gid};
 
@@ -547,7 +547,13 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 		for (uint32 g = lo; g < hi; g++)
 		{
 			const SiftGroupBounds *b = rank_group_bound(t, g);
-			SeedEnt		e = {t->ubw * (float4) b->bound, (uint32) wseed[q].seg, b->gid};
+			uint8		mb = b->bound;
+			uint8		eff[SIFT_BLKS_PER_SB];
+
+			if (r->seg[wseed[q].seg].has_live_bounds && t->post_off != UINT64_MAX &&
+				apply_live_bounds(p->seg[wseed[q].seg], t->post_off, b->gid, b->blk_bound, eff))
+				mb = max_blk_bound(eff);
+			SeedEnt		e = {t->ubw * (float4) mb, (uint32) wseed[q].seg, b->gid};
 
 			seed_push(ent, &n, &worst, e);
 		}
