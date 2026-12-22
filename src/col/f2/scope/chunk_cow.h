@@ -30,12 +30,12 @@ typedef struct ScopeCowDir
 
 /*
  * COW backing-part dead-span bounds:
- * - Per backing part: repack any part with less than half its bytes live.
- * - Index-wide: when total dead bytes reach SIFT_SCOPE_COW_DEAD_PCT (25%,
- *   matching SIFT_MERGE_DEAD_PCT) of backing bytes, coalesce every part with
+ * - Per backing part: repack any part with less than a quarter of its bytes live.
+ * - Index-wide (idle repack): when total dead bytes reach SIFT_SCOPE_COW_DEAD_PCT
+ *   (25%, matching SIFT_MERGE_DEAD_PCT) of backing bytes, coalesce every part with
  *   dead bytes so steady churn converges to a bounded space amplification.
  */
-#define SIFT_SCOPE_COW_PART_LIVE_DENOM	2
+#define SIFT_SCOPE_COW_PART_LIVE_DENOM	4
 #define SIFT_SCOPE_COW_DEAD_PCT			25
 
 extern const ScopeCowDir *sift_scope_cow_open(Relation rel, const SiftPart *root, const SiftSecDirEntry *sec);
