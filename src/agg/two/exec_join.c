@@ -619,10 +619,22 @@ arms_scan_compatible(const SiftAggState *a, const SiftAggState *b)
 		return false;
 	if (a->star != NULL && !star_filter_dims_compatible(a, b))
 		return false;
-	const bool	star_route = a->spec->route != NULL && a->spec->route->keys == NULL;
+	const bool	star_route = a->spec->route != NULL &&
+		(a->spec->route->keys == NULL || b->spec->route->keys == NULL);
 
-	if (!sift_agg_scope_route_same(a->spec->route, b->spec->route) || (star_route && a->star == NULL))
-		return false;
+	if (a->spec->route != NULL)
+	{
+		if (star_route && (a->star == NULL || b->star == NULL))
+			return false;
+		if (!sift_agg_scope_route_same(a->spec->route, b->spec->route))
+		{
+			if (!star_route || a->spec->route->next != NULL || b->spec->route->next != NULL ||
+				a->spec->route->summary_oid != b->spec->route->summary_oid ||
+				a->spec->route->ord != b->spec->route->ord ||
+				a->spec->route->once != b->spec->route->once)
+				return false;
+		}
+	}
 	sa = &a->sources[0];
 	sb = &b->sources[0];
 	return sa->ops != NULL && sa->ops->jsonb != NULL && sa->ops->jsonb->unnest_two_level_multi != NULL &&

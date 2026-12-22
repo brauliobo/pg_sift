@@ -50,10 +50,14 @@ cohort_star_shareable(const SiftAggState *lead, const SiftAggState *cand)
 
 	if (lead->star == NULL || cand->star == NULL || x == NULL || y == NULL || x->ndims != y->ndims)
 		return false;
-	if (lead->spec->route != NULL && lead->spec->route->keys == NULL &&
-		(cand->spec->route == NULL || cand->spec->route->keys != NULL ||
-		 lead->spec->route->dim != cand->spec->route->dim))
-		return false;
+	if ((lead->spec->route != NULL && lead->spec->route->keys == NULL) ||
+		(cand->spec->route != NULL && cand->spec->route->keys == NULL))
+	{
+		if (lead->spec->route == NULL || cand->spec->route == NULL ||
+			lead->spec->route->keys != NULL || cand->spec->route->keys != NULL ||
+			lead->spec->route->dim != cand->spec->route->dim)
+			return false;
+	}
 	for (int d = 0; d < x->ndims; d++)
 		if (!sift_two_xdim_keys_match(&x->dim[d], &y->dim[d], false))
 			return false;

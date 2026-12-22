@@ -108,10 +108,11 @@ sift_agg_scope_route_build(const SiftStoreOps *ops, Relation index, Oid summary_
 typedef struct SharedRoute
 {
 	struct SharedRoute *next;
-	const EState *estate;
+	MemoryContext cx;
 	Oid			index;
 	Oid			summary_oid;
 	int			ord;
+	bool		by_member;
 	Snapshot	snap;
 	int			nkeys;
 	int64	   *keys;
@@ -133,26 +134,53 @@ shared_route_gone(void *arg)
 }
 
 static const struct SiftScopeRouter *
-shared_route(const SiftStoreOps *ops, Relation index, const SiftAggScopeRoute *r, const int64 *k, int n, EState *estate)
+route_build_members(const SiftStoreOps *ops, Relation index, Oid summary_oid, int ord, const int64 *m, int n, Snapshot snap, MemoryContext cx)
+{
+	Relation	summary = OidIsValid(summary_oid) ? try_index_open(summary_oid, AccessShareLock) : index;
+	const struct SiftScopeRouter *router = summary != NULL ? ops->scope->build_member_router(index, summary, ord, snap, m, n, cx) : NULL;
+
+	if (summary != NULL && summary != index)
+	{
+		if (router != NULL)
+			pgstat_count_index_scan(summary);
+		index_close(summary, NoLock);
+	}
+	return router;
+}
+
+static const struct SiftScopeRouter *
+shared_route_lookup(const SiftStoreOps *ops, Relation index, const SiftAggScopeRoute *r, bool by_member,
+					const int64 *k, int n, Snapshot snap, MemoryContext cx)
 {
 	SharedRoute *e;
 
 	for (e = shared_routes; e != NULL; e = e->next)
-		if (e->estate == estate && e->index == RelationGetRelid(index) && e->summary_oid == r->summary_oid && e->ord == r->ord &&
-			e->snap == estate->es_snapshot && e->nkeys == n && memcmp(e->keys, k, n * sizeof(int64)) == 0)
+		if (e->cx == cx && e->index == RelationGetRelid(index) && e->summary_oid == r->summary_oid &&
+			e->ord == r->ord && e->by_member == by_member && e->snap == snap && e->nkeys == n &&
+			(n == 0 || memcmp(e->keys, k, (Size) n * sizeof(int64)) == 0))
 			return e->router;
-	e = MemoryContextAllocZero(estate->es_query_cxt, sizeof(SharedRoute));
+	e = MemoryContextAllocZero(cx, sizeof(SharedRoute));
 	*e = (SharedRoute) {
-		.estate = estate, .index = RelationGetRelid(index), .summary_oid = r->summary_oid, .ord = r->ord,
-		.snap = estate->es_snapshot, .nkeys = n, .keys = MemoryContextAlloc(estate->es_query_cxt, Max(n, 1) * sizeof(int64)),
-		.router = route_build_keys(ops, index, r->summary_oid, r->ord, k, n, estate->es_snapshot, estate->es_query_cxt),
+		.cx = cx, .index = RelationGetRelid(index), .summary_oid = r->summary_oid, .ord = r->ord,
+		.by_member = by_member, .snap = snap, .nkeys = n,
+		.keys = MemoryContextAlloc(cx, Max(n, 1) * sizeof(int64)),
+		.router = by_member
+			? route_build_members(ops, index, r->summary_oid, r->ord, k, n, snap, cx)
+			: route_build_keys(ops, index, r->summary_oid, r->ord, k, n, snap, cx),
 		.gone = {.func = shared_route_gone, .arg = e},
 		.next = shared_routes
 	};
-	memcpy(e->keys, k, n * sizeof(int64));
-	MemoryContextRegisterResetCallback(estate->es_query_cxt, &e->gone);
+	if (n > 0)
+		memcpy(e->keys, k, (Size) n * sizeof(int64));
+	MemoryContextRegisterResetCallback(cx, &e->gone);
 	shared_routes = e;
 	return e->router;
+}
+
+static const struct SiftScopeRouter *
+shared_route(const SiftStoreOps *ops, Relation index, const SiftAggScopeRoute *r, const int64 *k, int n, EState *estate)
+{
+	return shared_route_lookup(ops, index, r, false, k, n, estate->es_snapshot, estate->es_query_cxt);
 }
 
 void
@@ -261,7 +289,6 @@ sift_agg_scope_route_bind_star(SiftAggSpec *spec, SiftAggScanSrc *sources, int n
 	for (SiftAggScopeRoute *r = head; r != NULL; r = r->next)
 	{
 		const SiftStarDim *dim;
-		Relation	summary;
 		const struct SiftScopeRouter *router;
 
 		if (r->keys != NULL)
@@ -270,16 +297,8 @@ sift_agg_scope_route_bind_star(SiftAggSpec *spec, SiftAggScanSrc *sources, int n
 		if (dim == NULL || dim->shape.kcls[0] != SSC_INT || dim->shape.null_safe ||
 			dim->shape.date_to_ts_mask || dim->shape.dim_date_to_ts_mask || dim->exact == NULL)
 			continue;
-		summary = OidIsValid(r->summary_oid) ? try_index_open(r->summary_oid, AccessShareLock) : sources[0].index;
-		if (summary == NULL)
-			continue;
-		router = sources[0].ops->scope->build_member_router(sources[0].index, summary, r->ord, snap, dim->exact, (int) dim->nexact, cx);
-		if (summary != sources[0].index)
-		{
-			if (router != NULL)
-				pgstat_count_index_scan(summary);
-			index_close(summary, NoLock);
-		}
+		router = shared_route_lookup(sources[0].ops, sources[0].index, r, true,
+									 dim->exact, (int) dim->nexact, snap, cx);
 		if (router == NULL)
 			continue;
 		r->router = router;

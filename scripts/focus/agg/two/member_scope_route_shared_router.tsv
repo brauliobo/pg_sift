@@ -1,0 +1,1 @@
+agg/two/member_scope_route_shared_router	src/agg/scope/route.c:route_build_members src/agg/scope/route.c:shared_route_lookup src/agg/scope/route.c:sift_agg_scope_route_bind_star src/agg/two/exec_cohort.c:cohort_star_shareable src/agg/two/exec_join.c:arms_scan_compatible

@@ -175,6 +175,7 @@ installcheck-agg/scope/union_semi_probe_quals
 installcheck-agg/scope/union_semi_probe_reverse_idx
 installcheck-agg/star/dense_bitmap_low_mem
 installcheck-agg/star/intersect_and_dim_order
+installcheck-agg/two/member_scope_route_shared_router
 installcheck-agg/two/preagg_plan_spine_equiv
 installcheck-agg/two_preagg_arm_veto_order
 installcheck-agg/two_preagg_lookup_veto
