@@ -48,7 +48,7 @@ run_plan_partition_reuse(uint32 n)
 		s.partitions[i].part_id = s.partlists[i].part_id = mr.entries[n - i - 1].part_id = i + 1;
 	OP_BEGIN();
 	s.part_id_ht = part_id_table(s.partitions, n, &s.part_id_mask);
-	reuse_lists(&s, &mr, out, reused);
+	reuse_lists(&s, &mr, out, reused, false);
 	OP_END();
 	for (uint32 i = 0; i < n; i++)
 		REQUIRE(reused[i] && out[i].part_id == n - i);
