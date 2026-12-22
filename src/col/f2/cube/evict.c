@@ -420,7 +420,7 @@ evict_admit(Size room)
 static inline Size
 acc_limit_floor(const SiftScopeBuild *b)
 {
-	return Min(b->budget / 2, (Size) (512 * 1024));
+	return Min(b->env_cap / 2, (Size) (512 * 1024));
 }
 
 /*
@@ -459,6 +459,7 @@ sift_sbld_measure(SiftScopeBuild *b)
 	const Size	share = Min(b->budget > held ? b->budget - held : 0, evict_admit(room > held ? room - held : 0));
 	const Size	eff = sift_mem_shared_pressure(&b->mem) == SIFT_MEM_OK ? share : share / 2;
 
+	b->env_cap = Min(b->budget, room);
 	b->acc_limit = Max(eff, acc_limit_floor(b));
 	b->acc_room = b->live > 0 && acc > b->live && acc >= acc_limit_floor(b)
 		? Max((Size) ((double) b->acc_limit * b->live / acc), acc_limit_floor(b))
@@ -472,7 +473,7 @@ sift_sbld_over_budget(const SiftScopeBuild *b)
 	const Size	acc = MemoryContextMemAllocated(b->acc_cx, true);
 	const Size	total = MemoryContextMemAllocated(b->mcxt, true);
 
-	return acc >= b->acc_limit || (total >= b->budget && acc >= acc_limit_floor(b));
+	return acc >= b->acc_limit || (total >= sift_sbld_hard_cap(b) && acc >= acc_limit_floor(b));
 }
 
 void
@@ -508,7 +509,7 @@ acc_cx_allocated(const SiftScopeBuild *b)
 static bool
 sbld_cut_needed(const SiftScopeBuild *b, bool can_cut, Size cut_cap)
 {
-	return can_cut && acc_cx_allocated(b) > cut_cap && MemoryContextMemAllocated(b->mcxt, true) > b->budget;
+	return can_cut && acc_cx_allocated(b) > cut_cap && MemoryContextMemAllocated(b->mcxt, true) > sift_sbld_hard_cap(b);
 }
 
 bool

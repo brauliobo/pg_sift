@@ -97,6 +97,8 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 	uint64		pool_limit;
 
 	b->room = sift_sbld_room(b, sift_mem_used(&b->mem));
+	b->env_cap = b->room;
+	b->acc_limit = b->acc_room = b->room / 2;
 	pool_limit = sbld_pool_limit(b);
 	b->local_pool_budget = (SiftScopePoolBudget) {.limit = b->room};
 	b->pool_budget = b->spec.pool_budget != NULL ? b->spec.pool_budget : &b->local_pool_budget;
@@ -266,8 +268,8 @@ sift_sbld_cut_if_full(SiftScopeBuild *b)
 	if (b->live < b->acc_room && !sift_sbld_over_budget(b))
 		return;
 	if (sift_sbld_evict_if_over(b) ||
-		(MemoryContextMemAllocated(b->mcxt, true) > b->budget + b->budget / 4 &&
-		 MemoryContextMemAllocated(b->acc_cx, true) >= Min(b->budget / 2, (Size) (512 * 1024))))
+		(MemoryContextMemAllocated(b->mcxt, true) > sift_sbld_hard_cap(b) &&
+		 MemoryContextMemAllocated(b->acc_cx, true) >= Min(sift_sbld_hard_cap(b) / 2, (Size) (512 * 1024))))
 		sift_sbld_run_cut(b);
 }
 
@@ -832,7 +834,11 @@ sift_sbld_runs_end(SiftScopeBuild *b, StringInfo out)
 	if (!skip_merge)
 		while (b->nruns > fan)
 			runs_merge_level(b, fan);
-	b->raw[b->raw_at].spill.nslots = Max(1U, Min(b->nruns, fan));
+	{
+		const uint32 cap_slots = Max(2U, sift_scpool_read_slots(b->env_cap / 4, b->raw[b->raw_at].spill.blk));
+
+		b->raw[b->raw_at].spill.nslots = Min(cap_slots, Max(1U, Min(b->nruns, fan)));
+	}
 	sift_sbld_emit(b, out, b->spec.output);
 }
 

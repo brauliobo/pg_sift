@@ -207,6 +207,7 @@ struct SiftScopeBuild
 	Size		l2m_live;		/* of live, what the month cubes of level 2 hold */
 	Size		budget;
 	Size		room;			/* of budget, what the envelope left the build when it began: what its pools, runs and merges are sized to */
+	Size		env_cap;		/* current envelope room capped by budget, updated on each measure */
 	Size		acc_limit;		/* the bytes acc_cx may hold: the remaining budget adjusted for memory pressure */
 	Size		gran_peak;		/* the most a granule held in gran_cx */
 	Size		acc_room;		/* acc_limit in the bytes the accounting counts, scaled by what acc_cx had allocated at the last granule */
@@ -377,6 +378,14 @@ extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSecti
  */
 extern void sift_sbld_measure(SiftScopeBuild *b);
 /* The bytes the builder may hold beside its used ones: its budget, within the soft limit of its envelope less what the owner holds there (samples the envelope) */
+static inline Size
+sift_sbld_hard_cap(const SiftScopeBuild *b)
+{
+	if (b->spec.envelope == NULL)
+		return b->budget;
+	return Min(b->budget, b->env_cap + (b->spec.envelope->budget - b->spec.envelope->soft_limit));
+}
+
 extern Size sift_sbld_room(SiftScopeBuild *b, Size used);
 extern bool sift_sbld_over_budget(const SiftScopeBuild *b);
 extern void sift_sbld_enforce_budget(SiftScopeBuild *b);

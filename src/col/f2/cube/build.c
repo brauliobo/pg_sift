@@ -64,6 +64,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->gran_cx = sift_mem_allocset_exact_create(cx, "scope summary build granule");
 	b->run_cx = sift_mem_allocset_exact_create(cx, "scope summary build run");
 	b->acc_cx = sift_mem_allocset_exact_create(cx, "scope summary build keys");
+	b->env_cap = b->budget;
 	b->acc_limit = b->acc_room = b->budget / 2;
 	sift_sbld_state_begin(b);
 	return b;
