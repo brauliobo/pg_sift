@@ -42,7 +42,7 @@ extra_pack(const ScopeSpec *s)
 		for (int i = 0; i < nslots; i++)
 			ints = lappend_int(ints, s->map_slots[i]);
 	}
-	if (s->has_period_shift || s->has_member_cover || s->has_member_rel || s->nlookups > 0 || s->nbin_bands > 0)
+	if (s->has_period_shift || s->has_member_cover || s->has_member_rel || s->fallback_final || s->nlookups > 0 || s->nbin_bands > 0)
 	{
 		const int	np = s->has_period_shift ? s->nperiods : 0;
 
@@ -51,9 +51,9 @@ extra_pack(const ScopeSpec *s)
 			ints = list_concat(ints, list_make4_int(s->period_shift[i].month, s->period_shift[i].day,
 													(int) (int32) ((uint64) s->period_shift[i].time >> 32),
 													(int) (int32) (uint32) s->period_shift[i].time));
-		if (s->has_member_cover || s->has_member_rel || s->has_member_subset || s->nlookups > 0 || s->nbin_bands > 0)
+		if (s->has_member_cover || s->has_member_rel || s->has_member_subset || s->fallback_final || s->nlookups > 0 || s->nbin_bands > 0)
 			ints = list_concat(ints, list_make2_int(s->has_member_cover ? 1 : 0,
-													(s->has_member_rel ? 1 : 0) | (s->has_member_subset ? 2 : 0)));
+													(s->has_member_rel ? 1 : 0) | (s->has_member_subset ? 2 : 0) | (s->fallback_final ? 4 : 0)));
 		if (s->nlookups > 0 || s->nbin_bands > 0)
 		{
 			ints = list_concat(ints, list_make3_int(s->nlookups, s->nlookup_groups, s->nlookup_key_groups));
@@ -183,6 +183,7 @@ extra_unpack(const List *extra, ScopeSpec *s)
 			s->has_member_cover = list_nth_int(ints, at) != 0;
 			s->has_member_rel = (mr & 1) != 0;
 			s->has_member_subset = (mr & 2) != 0;
+			s->fallback_final = (mr & 4) != 0;
 			at += 2;
 		}
 		if (at + 3 <= list_length(ints))

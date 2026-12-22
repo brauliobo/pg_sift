@@ -1,0 +1,1 @@
+agg/scope/dual_scope_fallback_preagg	src/agg/plan/plan.c:group_agg_paths src/agg/scope/path.c:scope_sift_fallback src/agg/scope/path.c:sift_agg_scope_detach_subset_paths src/agg/scope/path.c:sift_agg_scope_reattach_subset_paths src/agg/scope/spec.c:sift_agg_scope_spec_pack src/agg/scope/spec.c:sift_agg_scope_spec_unpack src/col/f2/agg/scope/run.c:scope_exec

@@ -660,7 +660,15 @@ scope_exec(CustomScanState *node)
 
 	if (!st->started)
 		sift_scope_xs_count(st->css.ss.ps.instrument != NULL ? &st->xs : NULL, scope_read, st);	/* EXPLAIN (ANALYZE) counts the read */
-	slot = ExecScan(&node->ss, st->from_summary ? scope_next : join_next, scope_recheck);
+	if (!st->from_summary && st->spec->fallback_final)
+	{
+		TupleTableSlot *out_slot = node->ss.ps.ps_ProjInfo != NULL ? node->ss.ps.ps_ProjInfo->pi_state.resultslot : node->ss.ss_ScanTupleSlot;
+		TupleTableSlot *row = ExecProcNode((PlanState *) linitial(node->custom_ps));
+
+		slot = TupIsNull(row) ? NULL : ExecCopySlot(out_slot, row);
+	}
+	else
+		slot = ExecScan(&node->ss, st->from_summary ? scope_next : join_next, scope_recheck);
 	MemoryContextSwitchTo(old);
 	return slot;
 }

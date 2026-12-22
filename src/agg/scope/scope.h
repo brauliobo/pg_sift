@@ -201,6 +201,7 @@ typedef struct ScopeSpec
 	bool		has_member_cover;	/* runtime proof: fact.member = ANY(array) covers all live members */
 	bool		has_member_rel;		/* runtime proof: materialized CTE child equals all live members */
 	bool		has_member_subset;	/* with has_member_rel: prove M(K) subset D (covering semi-join) */
+	bool		fallback_final;		/* fallback child already outputs out->reltarget (HAVING + projection applied) */
 	int			nlookups;			/* deferred unique lookup joins over retained scope keys */
 	ScopeLookupJoin *lookups;
 	int			nlookup_groups;

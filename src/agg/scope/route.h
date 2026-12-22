@@ -57,4 +57,8 @@ extern bool sift_agg_scope_routers_equal(const struct SiftAggScanSrc *a, const s
 extern const struct SiftScopeRouter *sift_agg_scope_router(const SiftAggSpec *spec);
 extern void sift_agg_scope_route_explain(const SiftAggScopeRoute *r, Oid indexoid, ExplainState *es);
 
+/* path.c: detach/reattach has_member_subset scope summary paths around Sift Aggregate path generation so they can embed a cheaper Sift Aggregate fallback child */
+extern List *sift_agg_scope_detach_subset_paths(RelOptInfo *out);
+extern void sift_agg_scope_reattach_subset_paths(PlannerInfo *root, RelOptInfo *out, List *detached);
+
 #endif							/* SIFT_AGG_SCOPE_ROUTE_H */

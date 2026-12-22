@@ -420,6 +420,7 @@ TESTING_REGRESS += agg/scope/dim_func_filter
 TESTING_REGRESS += agg/scope/dim_summary_compose
 TESTING_REGRESS += agg/scope/distinct_frames
 TESTING_REGRESS += agg/scope/dset_distinct_member
+TESTING_REGRESS += agg/scope/dual_scope_fallback_preagg
 TESTING_REGRESS += agg/scope/exact_share
 TESTING_REGRESS += agg/scope/filtered_distinct_summary
 TESTING_REGRESS += agg/scope/group_key

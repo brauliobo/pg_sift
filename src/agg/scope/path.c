@@ -18,6 +18,7 @@
 #include "agg/cost/model.h"
 #include "agg/expr/num.h"
 #include "agg/expr/pg.h"
+#include "agg/join/pairs.h"
 #include "agg/part_prune.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/int.h"
@@ -636,6 +637,96 @@ pathkey_is_month_asc(const ScopePlan *p, const PathKey *pk)
 		if (equal(sift_strip_relabel((Node *) em->em_expr), sift_strip_relabel((Node *) p->month_expr)))
 			return true;
 	return false;
+}
+
+/* add_path can free a dominated path's top node, while its subpaths stay in the planner context. */
+static Path *
+scope_sift_fallback(const RelOptInfo *out, const CustomPath *scope_cp, Cost max_cost)
+{
+	Path	   *best = NULL;
+
+	foreach_ptr(Path, cand, out->pathlist)
+	{
+		if (cand->param_info != NULL || cand->pathtarget != out->reltarget || cand->total_cost >= max_cost ||
+			(IsA(cand, CustomPath) && ((const CustomPath *) cand)->methods == &sift_agg_scope_path_methods) ||
+			(!IsA(cand, CustomPath) && !IsA(cand, GatherPath)) || !sift_agg_join_has_custom_path(cand))
+			continue;
+		if (scope_cp->path.pathkeys != NIL && !pathkeys_contained_in(scope_cp->path.pathkeys, cand->pathkeys))
+		{
+			bool		has_key = false;
+
+			foreach_node(EquivalenceMember, em, linitial_node(PathKey, scope_cp->path.pathkeys)->pk_eclass->ec_members)
+				if (list_member(out->reltarget->exprs, em->em_expr))
+				{
+					has_key = true;
+					break;
+				}
+			if (!has_key)
+				continue;
+		}
+		if (best == NULL || cand->total_cost < best->total_cost)
+			best = cand;
+	}
+	if (best == NULL)
+		return NULL;
+	const Size	sz = IsA(best, CustomPath) ? sizeof(CustomPath) : sizeof(GatherPath);
+	Path	   *copy = palloc(sz);
+
+	return memcpy(copy, best, sz);
+}
+
+List *
+sift_agg_scope_detach_subset_paths(RelOptInfo *out)
+{
+	List	   *detached = NIL;
+
+	foreach_ptr(Path, path, out->pathlist)
+	{
+		CustomPath *cp;
+		const ScopeSpec *sp;
+
+		if (!IsA(path, CustomPath) || ((const CustomPath *) path)->methods != &sift_agg_scope_path_methods)
+			continue;
+		cp = (CustomPath *) path;
+		if (cp->custom_private == NIL || linitial(cp->custom_private) == NIL)
+			continue;
+		sp = sift_agg_scope_spec_unpack(linitial(linitial(cp->custom_private)));
+		if (!sp->scan && sp->has_member_subset)
+		{
+			out->pathlist = foreach_delete_current(out->pathlist, path);
+			detached = lappend(detached, cp);
+		}
+	}
+	return detached;
+}
+
+void
+sift_agg_scope_reattach_subset_paths(PlannerInfo *root, RelOptInfo *out, List *detached)
+{
+	foreach_ptr(CustomPath, cp, detached)
+	{
+		Path	   *old_fb = cp->custom_paths != NIL ? linitial(cp->custom_paths) : NULL;
+		Path	   *alt = old_fb != NULL ? scope_sift_fallback(out, cp, old_fb->total_cost) : NULL;
+
+		if (alt != NULL)
+		{
+			List	   *new_scopes = NIL;
+
+			if (cp->path.pathkeys != NIL && !pathkeys_contained_in(cp->path.pathkeys, alt->pathkeys))
+				alt = (Path *) create_sort_path(root, out, alt, cp->path.pathkeys, -1.0);
+			linitial(cp->custom_paths) = alt;
+			cp->path.parallel_safe &= alt->parallel_safe && alt->param_info == NULL;
+			foreach_ptr(List, packed, (List *) linitial(cp->custom_private))
+			{
+				ScopeSpec  *sp = sift_agg_scope_spec_unpack(packed);
+
+				sp->fallback_final = true;
+				new_scopes = lappend(new_scopes, sift_agg_scope_spec_pack(sp));
+			}
+			linitial(cp->custom_private) = new_scopes;
+		}
+		add_path(out, &cp->path);
+	}
 }
 
 void

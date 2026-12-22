@@ -225,12 +225,6 @@ BEGIN
         buf_delta, s_on.scope_hot_hits, ref_buf_delta, ref_hot_delta;
 END;
 $$;
-NOTICE:  Sift aggregate candidate declined [derived_shape] — the query does not match the stored order, grouping, measures or lookup keys (facts_scope_a)
-DETAIL:  arm: sift_scope
-HINT:  Inspect the index definition and use its ordering, grouping, measures or lookup keys, or build a derived index for the query.
-NOTICE:  Sift aggregate candidate declined [cost] — another plan was chosen
-DETAIL:  arm: single
-HINT:  None needed, the normal plan is estimated cheaper (compare scan_cost vs normal_cost); run ANALYZE <table> if row estimates are stale.
 NOTICE:  ok: buf_delta=7 scope_hot=4 ref_buf_delta=0 ref_hot_delta=0
 DROP TABLE mem1, mem2, ents, facts CASCADE;
 DROP EXTENSION pg_sift;
