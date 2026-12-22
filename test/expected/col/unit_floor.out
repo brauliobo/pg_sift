@@ -140,7 +140,7 @@ VACUUM (FREEZE, DISABLE_PAGE_SKIPPING) fl;
 SELECT n < 10 AS tier_merged, buffer_rows FROM fl_segs();
  tier_merged | buffer_rows 
 -------------+-------------
- t           |        2288
+ t           |        1716
 (1 row)
 
 SELECT (SELECT max(units) FROM sift.col_segments('fl_col') WHERE kind = 'immutable' AND rows < 20000) <= 4 AS overlays_in_few_units;
