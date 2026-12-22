@@ -15,6 +15,7 @@
 #include "lib/qunique.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "parser/parsetree.h"
 #include "utils/array.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
@@ -499,9 +500,10 @@ consider_route(AggPlan *p, SiftAggXDim *xd, int d, int k, RelOptInfo *dim,
 		!rescan_keys(p, keys))
 	{
 		const bool	once = xd->mode == SAGG_J_SEMI_EQUI;
+		const bool	joined = dim->reloptkind != RELOPT_BASEREL || planner_rt_fetch(dim->relid, p->root)->rtekind != RTE_RELATION;
 		const double share = sift_agg_scope_route_share_summary(p->ops, p->relid, p->is_table, summary, ord, keys, xd->fatt[k], -1.0);
 		RouteCand	cand = {
-			.route = {.summary_oid = summary, .ord = ord, .keys = keys, .dim = d, .joined = dim->reloptkind != RELOPT_BASEREL, .once = once, .member_col = xd->fatt[k], .share = share, .why = route_why},
+			.route = {.summary_oid = summary, .ord = ord, .keys = keys, .dim = d, .joined = joined, .once = once, .member_col = xd->fatt[k], .share = share, .why = route_why},
 			.needs_join_share = route_used_join_share
 		};
 
@@ -660,7 +662,7 @@ sift_agg_scope_route_attach(AggPlan *p)
 			{
 				SiftAggScopeRoute *node = palloc0(sizeof(SiftAggScopeRoute));
 
-				*node = (SiftAggScopeRoute) {.summary_oid = summaries[i], .ord = ords[i], .keys = NULL, .dim = d, .joined = dim->reloptkind != RELOPT_BASEREL, .once = xd->mode == SAGG_J_SEMI_EQUI, .member_col = xd->fatt[0], .share = -1.0};
+				*node = (SiftAggScopeRoute) {.summary_oid = summaries[i], .ord = ords[i], .keys = NULL, .dim = d, .joined = dim->reloptkind != RELOPT_BASEREL || planner_rt_fetch(dim->relid, p->root)->rtekind != RTE_RELATION, .once = xd->mode == SAGG_J_SEMI_EQUI, .member_col = xd->fatt[0], .share = -1.0};
 				*tail = node;
 				tail = &node->next;
 			}

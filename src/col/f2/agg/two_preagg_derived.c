@@ -101,7 +101,6 @@ quals_match(SiftDerivedListBindCtx *lctx, Relation index, const SiftDerivedListP
 	SIFT_PREAGG_RSTAT(lookup_qual_parses);
 	lookup = table_open(lookup_oid, NoLock);
 	matched = sift_list_lookup_predicate(index, lookup, dlp->where, &expected);
-	table_close(lookup, NoLock);
 	if (matched)
 	{
 		fix_opfuncids((Node *) expected);
@@ -114,12 +113,13 @@ quals_match(SiftDerivedListBindCtx *lctx, Relation index, const SiftDerivedListP
 			MemoryContextSwitchTo(old);
 		}
 		foreach_ptr(Node, clause, expected)
-			if (!list_member(lctx->static_quals_canon, clause))
+			if (!sift_list_lookup_notnull_tautology(lookup, clause) && !list_member(lctx->static_quals_canon, clause))
 				matched = false;
 		foreach_ptr(Node, clause, lctx->static_quals_canon)
-			if (matched && !list_member(expected, clause))
+			if (matched && !sift_list_lookup_notnull_tautology(lookup, clause) && !list_member(expected, clause))
 				matched = false;
 	}
+	table_close(lookup, NoLock);
 	old = MemoryContextSwitchTo(lctx->cache_cx);
 	ent = palloc(sizeof(*ent));
 	*ent = (TwoQualCacheEntry) {.index_oid = index_oid,.lookup_relid = lookup_oid,.where_str = pstrdup(where_str),.matched = matched};

@@ -411,6 +411,24 @@ sift_list_lookup_prepare_error(int code)
 }
 
 bool
+sift_list_lookup_notnull_tautology(Relation lookup, const Node *clause)
+{
+	const NullTest *nt;
+	const Var  *v;
+	TupleDesc	tupdesc;
+
+	if (clause == NULL || !IsA(clause, NullTest))
+		return false;
+	nt = (const NullTest *) clause;
+	if (nt->nulltesttype != IS_NOT_NULL || nt->argisrow || nt->arg == NULL || !IsA(nt->arg, Var))
+		return false;
+	v = (const Var *) nt->arg;
+	tupdesc = RelationGetDescr(lookup);
+	return v->varno == 1 && v->varattno >= 1 && v->varattno <= tupdesc->natts &&
+		TupleDescAttr(tupdesc, v->varattno - 1)->attnotnull;
+}
+
+bool
 sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, List **qual)
 {
 	LookupPredicate p = {.index = index,.lookup = lookup,.text = text};

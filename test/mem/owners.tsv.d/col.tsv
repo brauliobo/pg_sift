@@ -1578,9 +1578,9 @@ col/f2/agg/two_scope/collect.c	loop*2	out_dim_keys_eq
 col/f2/agg/two_scope/collect.c	loop*3	hash_out_dim_keys
 col/f2/agg/two_scope/emit.c	loop	build_probe_slot
 col/f2/agg/two_scope/emit.c	loop*2	build_group_acc replicate_key_row0
-col/f2/agg/two_scope/plan.c	callback	sift_agg_two_scope_eligible
-col/f2/agg/two_scope/plan.c	loop	bind_aggs_plan check_inner_joins check_key_plan eval_route_keys find_list_enum find_list_measure find_scope_dim_for_leaf list_fact_quals parse_time_pred two_scope_merge_day_spans
-col/f2/agg/two_scope/plan.c	loop*2	bind_quals_and_dims two_scope_intersect_day_spans
+col/f2/agg/two_scope/plan.c	callback loop	sift_agg_two_scope_eligible
+col/f2/agg/two_scope/plan.c	loop	bind_aggs_plan check_inner_joins check_key_plan eval_route_keys find_list_enum find_list_measure find_scope_dim_for_leaf list_fact_quals parse_time_pred two_scope_elem_where_ok two_scope_joins_ok two_scope_merge_day_spans
+col/f2/agg/two_scope/plan.c	loop*2	bind_quals_and_dims route_keys_single_ok two_scope_intersect_day_spans
 col/f2/agg/two_scope/plan.c	loop*4	rdim_rows_distinct_ok scope_members_match
 col/f2/agg/unit_zones.c	callback loop	sift_agg_scan_zones
 col/f2/agg/unit_zones.c	loop	part_zones patch_zone patch_zones

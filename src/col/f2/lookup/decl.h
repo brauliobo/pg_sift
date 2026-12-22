@@ -47,6 +47,7 @@ extern bool sift_list_lookup_prepare_error(int code);
 extern void sift_list_lookup_journal_alter(Relation index, Datum before);
 extern void sift_list_lookup_ddl(const SiftListLookupSource *source);
 extern Node *sift_list_lookup_raw_index_expr(Relation index, AttrNumber att);
+extern bool sift_list_lookup_notnull_tautology(Relation lookup, const Node *clause);
 extern bool sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, List **qual);
 extern bool sift_list_lookup_journal(Relation idx, Oid heap);
 

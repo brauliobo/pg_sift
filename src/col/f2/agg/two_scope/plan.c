@@ -654,6 +654,90 @@ two_scope_spec_ok(const SiftAggSpec *inner_spec)
 		sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) && !sift_agg_preagg_fn_map(inner_spec->ext->elem.fn);
 }
 
+static bool
+route_keys_single_ok(const Expr *keys_expr)
+{
+	const Const *c;
+	Oid			elem;
+	Oid			base;
+
+	while (keys_expr != NULL && IsA(keys_expr, RelabelType))
+		keys_expr = ((const RelabelType *) keys_expr)->arg;
+	if (keys_expr == NULL || !IsA(keys_expr, Const))
+		return true;
+	c = (const Const *) keys_expr;
+	if (c->constisnull)
+		return false;
+	elem = get_element_type(c->consttype);
+	base = OidIsValid(elem) ? elem : c->consttype;
+	if (base != INT2OID && base != INT4OID && base != INT8OID)
+		return false;
+	if (OidIsValid(elem))
+	{
+		ArrayIterator it = array_create_iterator(DatumGetArrayTypeP(c->constvalue), 0, NULL);
+		Datum		d;
+		bool		isnull;
+		int64		first = 0;
+		int			n = 0;
+
+		while (array_iterate(it, &d, &isnull))
+		{
+			if (isnull)
+				continue;
+			if (n > 0 && first != sift_int_key(elem, d))
+			{
+				n = 2;
+				break;
+			}
+			first = sift_int_key(elem, d);
+			n = 1;
+		}
+		array_free_iterator(it);
+		return n == 1;
+	}
+	return true;
+}
+
+static bool
+two_scope_joins_ok(const SiftAggSpec *inner_spec, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
+{
+	const SiftAggExt *x = inner_spec->ext;
+	const SiftAggScopeRoute *route = inner_spec->route;
+	bool		saw_route = false;
+	bool		saw_rdim = false;
+
+	for (int d = 0; d < x->ndims; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+		const bool	routed = d == route->dim;
+		const int	leaf = xd->fatt[0] >= 1 && xd->fatt[0] <= store->natts ? store->att_first[xd->fatt[0]] : -1;
+
+		if (xd->first_row || xd->probed || !sift_agg_two_fact_probe(xd, routed && route->joined) || leaf < 0)
+			return false;
+		if (routed && (xd->mode == SAGG_J_INNER_EQUI || (xd->mode == SAGG_J_SEMI_EQUI && route->once)) &&
+			xd->kres[0] == 0 && leaf == cfg->member_leaf)
+			saw_route = true;
+		else if (xd->mode == SAGG_J_RANGE_SMALL && !saw_rdim && cfg->time_leaf >= 0 &&
+				 store->schema->cols[cfg->time_leaf].type == SIFT_COLT_DATE && leaf == cfg->time_leaf)
+			saw_rdim = true;
+		else
+			return false;
+	}
+	return saw_route;
+}
+
+static bool
+two_scope_elem_where_ok(const SiftAggSpec *inner_spec, const SiftF2Store *store)
+{
+	const SiftAggXElem *x = &inner_spec->ext->elem;
+	const Node *w = (const Node *) linitial(inner_spec->ext->elem_where);
+
+	for (int c = 0; c < x->ncols; c++)
+		if (sift_f2_unnest_nn_elem(w, c))
+			return x->col_leaf[c] >= 0 && sift_f2s_list_value_leaf(store, x->col_leaf[c]);
+	return false;
+}
+
 bool
 sift_agg_two_scope_eligible(const SiftAggSpec *inner_spec)
 {
@@ -665,8 +749,17 @@ sift_agg_two_scope_eligible(const SiftAggSpec *inner_spec)
 	bool		ok = false;
 
 	if (!two_scope_spec_ok(inner_spec) || inner_spec->is_table || !OidIsValid(inner_spec->relid) ||
-		!OidIsValid(inner_spec->route->summary_oid) || list_length(inner_spec->ext->elem_where) != 1)
+		!OidIsValid(inner_spec->route->summary_oid) || inner_spec->route->joined ||
+		list_length(inner_spec->ext->elem_where) != 1 || !route_keys_single_ok(inner_spec->route->keys))
 		return false;
+	for (int k = 0; k < inner_spec->nkeys; k++)
+	{
+		const SiftAggCol *ck = &inner_spec->key[k];
+
+		if (ck->src == SAGG_SRC_ELEM ||
+			(ck->src == SAGG_SRC_DIM && ck->dim == SIFT_AGG_JOINED_DIM))
+			return false;
+	}
 	index = try_index_open(inner_spec->relid, AccessShareLock);
 	if (index == NULL)
 		return false;
@@ -678,7 +771,9 @@ sift_agg_two_scope_eligible(const SiftAggSpec *inner_spec)
 		{
 			storage = (SiftScopeStorage) {index, summary};
 			sift_f2s_storage_cfg(&storage, store, inner_spec->route->ord, &cfg);
-			ok = sift_f2s_lists_possible(store, &cfg);
+			ok = sift_f2s_lists_possible(store, &cfg) &&
+				two_scope_joins_ok(inner_spec, store, &cfg) &&
+				two_scope_elem_where_ok(inner_spec, store);
 		}
 		index_close(summary, AccessShareLock);
 	}
