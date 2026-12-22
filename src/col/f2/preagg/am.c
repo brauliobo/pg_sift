@@ -216,10 +216,37 @@ typedef struct SiftJournalVerdict
 {
 	HTAB *entries;
 	bool lookup_certified;
+	SiftConnStamp certified_lookup[2];
 	bool certified_checked;
 	bool certified_current;
-	SiftConnStamp certified_lookup[2];
+	Snapshot certified_snap;
+	uint64 certified_completions;
+	CommandId certified_cid;
 } SiftJournalVerdict;
+
+static bool
+verdict_certified_cached(const SiftJournalVerdict *verdict, Snapshot snap, bool *current_out)
+{
+	if (verdict == NULL || !verdict->certified_checked ||
+		verdict->certified_snap != snap ||
+		verdict->certified_completions != snap->snapXactCompletionCount ||
+		verdict->certified_cid != snap->curcid)
+		return false;
+	*current_out = verdict->certified_current;
+	return true;
+}
+
+static void
+verdict_certified_store(SiftJournalVerdict *verdict, Snapshot snap, bool current)
+{
+	if (verdict == NULL)
+		return;
+	verdict->certified_checked = true;
+	verdict->certified_current = current;
+	verdict->certified_snap = snap;
+	verdict->certified_completions = snap->snapXactCompletionCount;
+	verdict->certified_cid = snap->curcid;
+}
 
 SiftJournalVerdict *
 sift_preagg_verdict(Relation index)
@@ -274,6 +301,78 @@ sift_derived_list_stamps_current(SiftJournalVerdict *verdict, const SiftDerivedL
 }
 
 bool
+sift_preagg_certified_lookup_current(Relation index, const SiftColMetaPageData *meta, const SiftDerivedLedger *ledger)
+{
+	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
+	SiftDerivedRecord first = {0};
+	SiftDerivedListHdr hdr;
+	SiftDerivedListPart lookup;
+	char	   *where = NULL;
+	Snapshot snap;
+	MemoryContext cx, saved;
+	SiftPart *part;
+	const SiftSecDirEntry *sec;
+	bool current;
+
+	if (opt == NULL || opt->list_lookup == 0)
+		return true;
+	if (ledger == NULL || !ledger->lookup_certified)
+		return false;
+	snap = sift_vacuum_maint_snap(false);
+	if (snap == NULL)
+		return false;
+	if (verdict_certified_cached(ledger->verdict, snap, &current))
+		return current;
+	if (ledger->n > 0)
+		sift_derived_get(ledger, 0, &first);
+	else if (meta != NULL && meta->nderived_links > 0)
+	{
+		SiftDerivedLinkHeader hdr_tmp;
+
+		if (!sift_derived_ledger_first(index, meta, &hdr_tmp, &first))
+			return false;
+	}
+	else
+		return false;
+	if (sift_derived_is_synthetic_gen(first.link.src_gen) || first.link.derived_gen == 0)
+		return false;
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg certified lookup");
+	saved = MemoryContextSwitchTo(cx);
+	part = sift_part_open_desc(index, &first.part, sift_derived_part_id(index));
+	sec = sift_part_section(part, SEC_DERIVED_LIST);
+	if (sec == NULL)
+		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
+	sift_part_read_section_prefix(index, part, sec, sizeof(hdr), &hdr);
+	if (hdr.where_str_len > 0)
+	{
+		where = palloc(hdr.where_str_len + 1);
+		sift_part_read_section_bytes(index, part, sec, hdr.where_str_off, hdr.where_str_len, where);
+		where[hdr.where_str_len] = '\0';
+	}
+	/*
+	 * Ledger-wide certification must validate both entity and lookup journals
+	 * even if the sampled first payload happens to be bypass-only.
+	 */
+	hdr.flags &= (uint16) ~SIFT_DERIVED_LIST_BYPASS_ONLY;
+	lookup = sift_derived_list_stamp_part(&hdr, index, where,
+										  &ledger->certified_lookup[0], &ledger->certified_lookup[1]);
+	if (ledger->verdict != NULL)
+		current = sift_derived_list_stamps_current(ledger->verdict, &lookup, snap);
+	else
+	{
+		if (!IsParallelWorker())
+			sift_f2_journal_flush();
+		current = sift_derived_list_mvcc_ok(&lookup, snap);
+		if (current)
+			sift_derived_list_unlock(&lookup);
+	}
+	MemoryContextSwitchTo(saved);
+	MemoryContextDelete(cx);
+	verdict_certified_store(ledger->verdict, snap, current);
+	return current;
+}
+
+bool
 sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old, SiftJournalVerdict *verdict)
 {
 	sift_phase_visit(sift_resource_id(col_derived_inputs, source_current_visits, count));
@@ -299,7 +398,8 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 			base != NULL && base->store != NULL &&
 			base->store->host->host_kind == SIFT_F2_HOST_TABLE &&
 			sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL;
-	if (verdict != NULL && verdict->lookup_certified && verdict->certified_checked && verdict->certified_current)
+	if (verdict != NULL && verdict->lookup_certified &&
+		verdict_certified_cached(verdict, snap, &current) && current)
 		return true;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg lookup stamp");
 	saved = MemoryContextSwitchTo(cx);
@@ -316,20 +416,28 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 	}
 	if (verdict != NULL && verdict->lookup_certified)
 	{
+		SiftDerivedListHdr cert_hdr = hdr;
+		SiftDerivedListPart cert;
+
 		entity_stamp = &verdict->certified_lookup[0];
 		lookup_stamp = &verdict->certified_lookup[1];
+		cert_hdr.flags &= (uint16) ~SIFT_DERIVED_LIST_BYPASS_ONLY;
+		cert = sift_derived_list_stamp_part(&cert_hdr, index, where, entity_stamp, lookup_stamp);
+		current = sift_derived_list_stamps_current(verdict, &cert, snap);
+		verdict_certified_store(verdict, snap, current);
+		lookup = sift_derived_list_stamp_part(&hdr, index, where, entity_stamp, lookup_stamp);
+		if (!current && (hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY))
+			current = sift_derived_list_stamps_current(verdict, &lookup, snap);
 	}
-	else if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
+	else
 	{
-		entity_stamp = &old->lookup_stamp[0];
-		lookup_stamp = &old->lookup_stamp[1];
-	}
-	lookup = sift_derived_list_stamp_part(&hdr, index, where, entity_stamp, lookup_stamp);
-	current = sift_derived_list_stamps_current(verdict, &lookup, snap);
-	if (verdict != NULL && verdict->lookup_certified && (hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) == 0)
-	{
-		verdict->certified_checked = true;
-		verdict->certified_current = current;
+		if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
+		{
+			entity_stamp = &old->lookup_stamp[0];
+			lookup_stamp = &old->lookup_stamp[1];
+		}
+		lookup = sift_derived_list_stamp_part(&hdr, index, where, entity_stamp, lookup_stamp);
+		current = sift_derived_list_stamps_current(verdict, &lookup, snap);
 	}
 	if (!current && ((lookup.hdr.flags & SIFT_DERIVED_LIST_REFS) || sift_part_section(part, SEC_LOOKUP_DEPS) != NULL) && base != NULL)
 	{

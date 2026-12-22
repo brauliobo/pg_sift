@@ -122,6 +122,7 @@ extern bool sift_preagg_validate_lookup(Relation index, const SiftDerivedBase *b
 extern void sift_preagg_request_lookup(Relation journal);
 extern struct SiftJournalVerdict *sift_preagg_verdict(Relation index);
 extern void sift_preagg_verdict_certify(struct SiftJournalVerdict *verdict, bool certified, const SiftConnStamp stamps[2]);
+extern bool sift_preagg_certified_lookup_current(Relation index, const SiftColMetaPageData *meta, const SiftDerivedLedger *ledger);
 extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old, struct SiftJournalVerdict *verdict);
 extern void sift_preagg_index_finish(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 

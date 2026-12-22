@@ -392,7 +392,7 @@ unchanged_sources(Relation index, const SiftDerivedOps *ops, const SiftPlanSnaps
 	if (!previous->v3 || previous->header.derived_state != SIFT_DERIVED_READY || previous->resume.src_gen != 0 ||
 		!previous->header.synced_base_manifest_version || !previous->validated.version ||
 		previous->validated.count > (uint32) previous->n || previous->epochs == NULL || fresh->epochs == NULL ||
-		!sift_derived_epochs_sufficient(index, ops, &previous->header) || (sift_derived_track_col_delta(ops) && plan->tails == NULL))
+		!sift_derived_epochs_sufficient(index, ops, NULL, previous) || (sift_derived_track_col_delta(ops) && plan->tails == NULL))
 		return NULL;
 	sift_u64set_init(&cd_parts, 0);
 	if (sift_derived_track_col_delta(ops))
@@ -495,7 +495,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	if (populate && base->rel && !ops->build && info == NULL)
 	{
 		sift_derived_ledger_read(index, &meta, &previous, true);
-		if (sift_derived_same_base(header, &previous.header) && sift_derived_epochs_sufficient(index, ops, &previous.header))
+		if (sift_derived_same_base(header, &previous.header) && sift_derived_epochs_sufficient(index, ops, &meta, &previous))
 		{
 			plan = sift_plan_cache_get(base->rel, CurrentMemoryContext);
 			sift_plan_ensure_hydrated(base->rel, &plan, CurrentMemoryContext);
@@ -796,7 +796,7 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 			meta = sift_col_meta_read(index);
 			sift_derived_ledger_read(index, &meta, &ledger, true);
 			same = false;
-			if (sift_derived_epochs_sufficient(index, ops, &ledger.header))
+			if (sift_derived_epochs_sufficient(index, ops, &meta, &ledger))
 			{
 				SiftDerivedLedger check = {0};
 				if (sift_derived_track_col_delta(ops))

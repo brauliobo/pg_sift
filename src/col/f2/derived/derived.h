@@ -603,7 +603,8 @@ sift_derived_meta_has_dir(const SiftColMetaPageData *meta)
 {
 	return (meta->common.compat_flags & (SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3)) != 0;
 }
-extern bool sift_derived_epochs_sufficient(Relation index, const SiftDerivedOps *ops, const SiftDerivedLinkHeader *header);
+extern bool sift_derived_epochs_sufficient(Relation index, const SiftDerivedOps *ops,
+										   const SiftColMetaPageData *meta, const SiftDerivedLedger *ledger);
 extern bool sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
 										const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec);
