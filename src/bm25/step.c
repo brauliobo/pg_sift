@@ -487,8 +487,11 @@ pick_policy(Relation index, const SiftDirSnapshot *snap, bool force, bool dead_o
 static inline int
 seg_rel_tier(const SiftSegEntry *s, uint64 floor_bytes, uint64 floor_docs, int fanin)
 {
-	return Max(sift_merge_tier(s->bytes, floor_bytes, fanin),
-			   sift_merge_tier(s->ndocs, floor_docs, fanin));
+	int			tb = sift_merge_tier(s->bytes, floor_bytes, fanin);
+
+	if (s->flags & SIFT_SEG_DIRTY)
+		return tb;
+	return Max(tb, sift_merge_tier(s->ndocs, floor_docs, fanin));
 }
 
 /*
@@ -522,6 +525,7 @@ pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, int vacuum_segme
 		uint64		sum = 0;
 		int			k = 0;
 		int			j;
+		bool		any_dirty = false;
 		bool		has_higher_tier;
 		int			min_k;
 
@@ -529,11 +533,13 @@ pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, int vacuum_segme
 			 seg_rel_tier(&imm[j], floor_bytes, floor_docs, fanin) == tier &&
 			 imm[j].bytes <= hard - sum; j++)
 		{
+			if (imm[j].flags & SIFT_SEG_DIRTY)
+				any_dirty = true;
 			sel->seg[k++] = imm[j];
 			sum += imm[j].bytes;
 		}
 		has_higher_tier = j < n && seg_rel_tier(&imm[j], floor_bytes, floor_docs, fanin) != tier;
-		min_k = (has_higher_tier && vacuum_segments > 1) ? Min(want, fanin) : 2;
+		min_k = (has_higher_tier && vacuum_segments > 1 && !any_dirty) ? Min(want, fanin) : 2;
 		if (k >= min_k)
 		{
 			pfree(imm);
