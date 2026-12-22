@@ -420,3 +420,4 @@ SIFT_DAYBLOCK_KEY_PACK_MAX_RAW	maximum raw payload bytes packed into a single mu
 SCOPE_MAX_BIN_BANDS	maximum CASE score-band buckets served from stored 5-bin scope histograms (6 in agg/scope/scope.h: 5 value bins plus NULL); queries with more bands fall back without changing results
 SIFT_LOOKUP_ROUTE_MAX_LEAVES	leaves of the lookup route directory: route publication folds leaves to stay under it, a layout bound and not a limit a user can reach
 SIFT_EXT_TOP2_MAX_CNT	wire-format threshold in col/f2/cube/extrema_wire.h: emit a second-extremum delta only when the primary extremum count is 1, not a user-facing limit
+SIFT_SCOPE_OPT_LRU_SLOTS	per-reader opt-stream sub-chunk LRU slots in col/f2/scope/chunk_tree.h (4): bounded internal cache avoiding EOF/payload eviction without changing results

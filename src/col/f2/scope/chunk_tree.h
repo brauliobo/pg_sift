@@ -240,6 +240,17 @@ typedef struct ScopeExtentReader
 } ScopeExtentReader;
 
 #define SIFT_SCOPE_OPT_INLINE_ENTS 128
+#define SIFT_SCOPE_OPT_LRU_SLOTS 4
+
+typedef struct ScopeOptSubSlot
+{
+	bool		valid;
+	uint32		sub_idx;
+	uint32		sub_len;
+	uint32		sub_cap;
+	uint64		used;
+	char	   *sub_bytes;
+} ScopeOptSubSlot;
 
 typedef struct ScopeOptCache
 {
@@ -248,11 +259,9 @@ typedef struct ScopeOptCache
 	bool		has_entries;
 	uint32		cnt;
 	uint64		idx_off;
+	uint64		lru_clock;
 	ScopeOptSubEntry entries[SIFT_SCOPE_OPT_INLINE_ENTS];
-	uint32		sub_idx;
-	uint32		sub_len;
-	uint32		sub_cap;
-	char	   *sub_bytes;
+	ScopeOptSubSlot lru[SIFT_SCOPE_OPT_LRU_SLOTS];
 } ScopeOptCache;
 
 struct ScopeChunkReader

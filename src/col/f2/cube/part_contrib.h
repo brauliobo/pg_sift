@@ -218,9 +218,23 @@ extern void sift_pcw_add_bytes(SiftPartContribWriter *w, uint32 key_ord, uint64 
 							   const char *bytes, uint32 len);
 extern void sift_pcw_copy_section(SiftPartContribWriter *w, uint32 key_ord, uint64 part_id,
 								  const SiftScopeSection *sec, uint64 off, uint32 len);
+typedef struct SiftPcontribCursor
+{
+	const SiftScopeSection *dir_sec;
+	const SiftScopeSection *blob_sec;
+	uint64		dir_off;
+	uint32		nentries;
+	uint32		pos;
+	uint32		next_key_ord;
+	bool		is_v3;
+	bool		has_next;
+} SiftPcontribCursor;
+
+extern void sift_pcontrib_cursor_init(SiftPcontribCursor *cur, const SiftScopeMeta *m);
 extern void sift_pcw_copy_key_filtered(SiftPartContribWriter *w, uint32 dst_ord,
 									   const SiftScopeMeta *src, const SiftScopeL2Root *src_root, uint32 src_ord,
-									   const uint64 *skip_parts, uint32 nskip);
+									   const uint64 *skip_parts, uint32 nskip,
+									   SiftPcontribCursor *cur, bool skip_single_part);
 extern void sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool has_time, bool dual_excl,
 							bool drop_single_part, SiftScopeSection *out_sec);
 extern void sift_pcontrib_merge_sources(const SiftScopeMergeJob *job, SiftPartContribWriter *pcw,

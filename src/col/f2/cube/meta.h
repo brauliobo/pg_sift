@@ -749,6 +749,16 @@ typedef struct SiftScopeSection
 	void	   *arg;
 } SiftScopeSection;
 
+typedef struct SiftOptStreamCache
+{
+	bool		ft_valid;
+	bool		block_valid;
+	uint32		block;
+	uint64		block_off;
+	SiftScopeOptStreamFooter ft;
+	uint32		lens[SIFT_OPT_STREAM_RESTART];
+} SiftOptStreamCache;
+
 struct SiftScopeMeta
 {
 	SiftScopeMetaHeader hdr;
@@ -768,6 +778,7 @@ struct SiftScopeMeta
 	SiftScopeSection part_dir, part_cubes, key_part_route;	/* Format 2.3 native sections */
 	ScopeRootV3 root_v3;
 	SiftScopeSection dset_streams, lazy_groups;	/* len is zero on legacy objects (0x041E, 0x0421) */
+	SiftOptStreamCache opt_cache[2];	/* 0: dset_streams, 1: lazy_groups */
 	SiftScopeSection absorbed;	/* the deleted rows the cubes no longer count (0x0423, col/f2/cube/absorbed.h); len is zero when none */
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeRollupDef rollup_def[SIFT_SCOPE_ROLLUPS_CAP];

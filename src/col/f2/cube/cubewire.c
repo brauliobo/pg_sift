@@ -659,7 +659,7 @@ sift_scube_read_header(const SiftScopeSection *s, uint64 off, uint32 len, SiftSc
 }
 
 static bool
-read_ext_kind(const SiftScopeSection *sec, uint32 magic, uint32 ord, bool is_dset,
+read_ext_kind(const SiftScopeMeta *m, uint32 magic, uint32 ord, bool is_dset,
 			  SiftScopeCubeAcc *a, uint16 pmask, uint16 wmask, bool dim_bins, uint8 ext_mode)
 {
 	if ((pmask & wmask) == 0)
@@ -672,8 +672,8 @@ read_ext_kind(const SiftScopeSection *sec, uint32 magic, uint32 ord, bool is_dse
 		uint32		flen = 0;
 		bool		ok;
 
-		if (sec == NULL || sec->len == 0 ||
-			!sift_opt_stream_read_frame(sec, magic, ord, is_dset, true, &fbuf, &flen))
+		if (m == NULL ||
+			!sift_opt_stream_read_frame(m, magic, ord, is_dset, true, &fbuf, &flen))
 			return false;
 		ok = is_dset
 			? sift_opt_get_dset_frame(fbuf, flen, a, (uint8) pmask, (uint8) wmask)
@@ -709,11 +709,11 @@ load_ext_streams(const SiftScopeMeta *m, const SiftScopeCubeHeader *h, const cha
 	if (c.bad || c.p != c.end)
 		return false;
 	if ((h->flags & SIFT_SCUBE_EXTERNAL_DSETS) && dmask != 0 &&
-		!read_ext_kind(m != NULL ? &m->dset_streams : NULL, SIFT_OPT_STREAM_MAGIC_DSET,
+		!read_ext_kind(m, SIFT_OPT_STREAM_MAGIC_DSET,
 					   (uint32) dord, true, a, dmask, want_d, false, 0))
 		return false;
 	if ((h->flags & SIFT_SCUBE_EXTERNAL_GROUPS) && gmask != 0 &&
-		!read_ext_kind(m != NULL ? &m->lazy_groups : NULL, SIFT_OPT_STREAM_MAGIC_GROUP,
+		!read_ext_kind(m, SIFT_OPT_STREAM_MAGIC_GROUP,
 					   (uint32) gord, false, a, gmask, want_g, need.dim_bins, sift_ext_wire_mode(h->flags)))
 		return false;
 	return true;

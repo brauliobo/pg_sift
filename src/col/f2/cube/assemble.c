@@ -503,10 +503,16 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	em.l0_entries_sec = (SiftScopeSection) {0};
 
 	SiftPartContribWriter pcw = {0};
-	uint32		out_ord = 0;
+	SiftPcontribCursor old_pcur = {0},
+				fresh_pcur = {0};
+	uint32		out_ord = 0,
+				trim_step = 0;
 
 	if (track_pcontrib)
+	{
 		sift_pcw_init(&pcw, CurrentMemoryContext, pool_inline);
+		sift_pcontrib_cursor_init(&old_pcur, old);
+	}
 	{
 		SecCursor	fresh_curs[10];
 		SiftScopeSection *fresh_secs[10] = {
@@ -518,6 +524,8 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		memset(fresh_curs, 0, sizeof(fresh_curs));
 		for (uint32 ci = 0; ci < 10; ci++)
 			sec_cursor_wrap(&fresh_curs[ci], fresh_secs[ci]);
+		if (track_pcontrib)
+			sift_pcontrib_cursor_init(&fresh_pcur, &fresh);
 	key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh key");
 	while (ik < old->hdr.nkeys || ip < job->nplans)
 	{
@@ -532,7 +540,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 		{
 			sift_join_rec_copy_stream(st, old, ik, o, ref_fn, &sr);
 			if (track_pcontrib)
-				sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, ik, NULL, 0);
+				sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, ik, NULL, 0, &old_pcur, true);
 			out_ord++;
 			ik++;
 		}
@@ -565,7 +573,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 			{
 				sift_join_rec_copy_stream(st, old, o_ord, o, ref_fn, &sr);
 				if (track_pcontrib)
-					sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, NULL, 0);
+					sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, NULL, 0, &old_pcur, true);
 				out_ord++;
 			}
 			else if (sift_refresh_join_key_stream(st, job, &fresh, &kp, same ? o_ord : UINT32_MAX, f, wide, ref_fn, &sr))
@@ -574,20 +582,23 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 				{
 					if (same)
 					{
-						sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, pl->rebuilt_parts, pl->nrebuilt_parts);
+						sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, pl->rebuilt_parts, pl->nrebuilt_parts,
+												   &old_pcur, f == NULL && pl->npatched_pcontrib == 0);
 						for (uint32 pi = 0; pi < pl->npatched_pcontrib; pi++)
 							sift_pcw_add_bytes(&pcw, out_ord, pl->patched_pcontrib[pi].part_id,
 											   pl->patched_pcontrib[pi].bytes, pl->patched_pcontrib[pi].len);
 					}
 					if (f != NULL)
-						sift_pcw_copy_key_filtered(&pcw, out_ord, &fresh, f, sift_scope_root_ordinal(&fresh, f), NULL, 0);
+						sift_pcw_copy_key_filtered(&pcw, out_ord, &fresh, f, sift_scope_root_ordinal(&fresh, f),
+												   NULL, 0, &fresh_pcur, !same);
 				}
 				out_ord++;
 			}
 		}
 		MemoryContextSwitchTo(prev_cx);
 		MemoryContextReset(key_cx);
-		sift_scope_meta_trim(old);
+		if ((++trim_step & 255U) == 0)
+			sift_scope_meta_trim(old);
 	}
 		for (uint32 ci = 0; ci < 10; ci++)
 		{

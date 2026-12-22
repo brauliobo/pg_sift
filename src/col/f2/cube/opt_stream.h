@@ -64,7 +64,7 @@ extern uint32 sift_opt_stream_append(SiftOptStreamWriter *w, const void *data, u
 extern void sift_opt_stream_emit(SiftOptStreamWriter *w, SiftScopeWrite *out,
 								 SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag);
 
-extern bool sift_opt_stream_read_frame(const SiftScopeSection *sec, uint32 expect_magic, uint32 ordinal,
+extern bool sift_opt_stream_read_frame(const SiftScopeMeta *m, uint32 expect_magic, uint32 ordinal,
 									   bool is_dset, bool count_stats, char **buf_out, uint32 *len_out);
 extern bool sift_opt_stream_verify(const SiftScopeSection *sec, uint32 expect_magic);
 

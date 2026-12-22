@@ -23,6 +23,8 @@ sift_ctree_trim(void *arg)
 {
 	ScopeChunkReader *r = arg;
 
+	if (r->lru_clock - r->trim_clock < SIFT_SCOPE_SUB_LRU_SLOTS)
+		return;
 	for (uint32 s = 0; s < SIFT_SCOPE_SUB_LRU_SLOTS; s++)
 		if (r->lru[s].bytes != NULL && r->lru[s].used <= r->trim_clock)
 		{

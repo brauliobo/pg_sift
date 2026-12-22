@@ -211,10 +211,102 @@ void sift_pcw_copy_section(SiftPartContribWriter *w, uint32 key_ord, uint64 part
 	sift_scpool_append_section(&w->p->blob_pool, sec, off, len); pcw_push_entry(w, key_ord, part_id, dst_off, len);
 }
 
+static uint32
+pcontrib_cursor_key_at(const SiftPcontribCursor *cur, uint32 idx)
+{
+	if (cur->is_v3)
+	{
+		ScopeKeyPartEntry e;
+
+		sift_scope_bytes_read(cur->dir_sec, cur->dir_off + (uint64) idx * sizeof(e), sizeof(e), &e);
+		return e.key_ord;
+	}
+	else
+	{
+		SiftScopePartContribEntry e;
+
+		sift_scope_bytes_read(cur->dir_sec, cur->dir_off + (uint64) idx * sizeof(e), sizeof(e), &e);
+		return e.key_ord;
+	}
+}
+
+void
+sift_pcontrib_cursor_init(SiftPcontribCursor *cur, const SiftScopeMeta *m)
+{
+	memset(cur, 0, sizeof(*cur));
+	if (m == NULL)
+		return;
+	cur->is_v3 = sift_scope_is_native_v3(m);
+	if (cur->is_v3)
+	{
+		ScopeKeyPartRouteHdr rhdr;
+
+		cur->dir_sec = &m->key_part_route;
+		cur->blob_sec = &m->part_cubes;
+		if (sift_v3_route_read_hdr(m, &rhdr))
+		{
+			cur->dir_off = rhdr.entries_off;
+			cur->nentries = rhdr.nentries;
+		}
+	}
+	else
+	{
+		SiftScopePartContribHdr hdr;
+
+		cur->dir_sec = &m->part_contrib;
+		cur->blob_sec = &m->part_contrib;
+		if (sift_pcontrib_read_hdr(&m->part_contrib, &hdr))
+		{
+			cur->dir_off = hdr.dir_off;
+			cur->nentries = hdr.nentries;
+		}
+	}
+}
+
+static void
+pcontrib_cursor_span(SiftPcontribCursor *cur, uint32 ord, const SiftScopeSection **blob_sec,
+					 uint64 *dir_off, bool *is_v3, uint32 *lo, uint32 *hi)
+{
+	*blob_sec = cur->blob_sec;
+	*dir_off = cur->dir_off;
+	*is_v3 = cur->is_v3;
+	while (cur->pos < cur->nentries)
+	{
+		if (!cur->has_next)
+		{
+			cur->next_key_ord = pcontrib_cursor_key_at(cur, cur->pos);
+			cur->has_next = true;
+		}
+		if (cur->next_key_ord >= ord)
+			break;
+		cur->pos++;
+		cur->has_next = false;
+	}
+	*lo = cur->pos;
+	if (cur->pos >= cur->nentries || cur->next_key_ord > ord)
+	{
+		*hi = cur->pos;
+		return;
+	}
+	cur->pos++;
+	cur->has_next = false;
+	while (cur->pos < cur->nentries)
+	{
+		cur->next_key_ord = pcontrib_cursor_key_at(cur, cur->pos);
+		cur->has_next = true;
+		if (cur->next_key_ord != ord)
+			break;
+		cur->pos++;
+		cur->has_next = false;
+	}
+	*hi = cur->pos;
+}
+
 void
 sift_pcw_copy_key_filtered(SiftPartContribWriter *w, uint32 dst_ord,
 						   const SiftScopeMeta *src, const SiftScopeL2Root *src_root, uint32 src_ord,
-						   const uint64 *skip_parts, uint32 nskip)
+						   const uint64 *skip_parts, uint32 nskip,
+						   SiftPcontribCursor *cur, bool skip_single_part)
 {
 	const SiftScopeSection *blob_sec = NULL;
 	uint64		dir_off = 0;
@@ -225,10 +317,13 @@ sift_pcw_copy_key_filtered(SiftPartContribWriter *w, uint32 dst_ord,
 	if (!sift_scope_is_part_aligned(src) || src_root == NULL)
 		return;
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, pcw_copy_key_filtered_visits, count));
-	sift_v3_contrib_span(src, src_ord, &blob_sec, &dir_off, &is_v3, &lo, &hi);
+	if (cur != NULL)
+		pcontrib_cursor_span(cur, src_ord, &blob_sec, &dir_off, &is_v3, &lo, &hi);
+	else
+		sift_v3_contrib_span(src, src_ord, &blob_sec, &dir_off, &is_v3, &lo, &hi);
 	if (lo == hi)
 	{
-		const uint64 pid = sift_pcontrib_single_part_id(src, src_root);
+		const uint64 pid = skip_single_part ? 0 : sift_pcontrib_single_part_id(src, src_root);
 		StringInfoData buf;
 
 		if (pid == 0 || sift_u64_in_sorted(skip_parts, nskip, pid))
@@ -545,7 +640,12 @@ sift_pcontrib_merge_sources(const SiftScopeMergeJob *job, SiftPartContribWriter 
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, pcontrib_merge_sources_visits, count));
 	for (uint32 s = 0; s < job->nsrc; s++)
 		total_keys += job->src[s].meta->hdr.nkeys;
+	SiftPcontribCursor *curs;
+
 	pos = palloc0(sizeof(uint32) * job->nsrc);
+	curs = palloc0(sizeof(*curs) * job->nsrc);
+	for (uint32 s = 0; s < job->nsrc; s++)
+		sift_pcontrib_cursor_init(&curs[s], job->src[s].meta);
 	sift_pcw_init_budget(pcw, CurrentMemoryContext, pool_limit, job->spec->pool_budget);
 	for (uint64 step = 0; step < total_keys; step++)
 	{
@@ -575,10 +675,11 @@ sift_pcontrib_merge_sources(const SiftScopeMergeJob *job, SiftPartContribWriter 
 				continue;
 			r = sift_scope_root_at(m, pos[s], &rbuf);
 			if (r->scope_key == min_key)
-				sift_pcw_copy_key_filtered(pcw, dst_ord, m, r, pos[s]++, NULL, 0);
+				sift_pcw_copy_key_filtered(pcw, dst_ord, m, r, pos[s]++, NULL, 0, &curs[s], false);
 		}
 		dst_ord++;
 	}
+	pfree(curs);
 	pfree(pos);
 	sift_pcw_finish(pcw, job->spec->shape, has_time, dual, true, out_sec);
 }

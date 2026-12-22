@@ -2304,6 +2304,7 @@ col/f2/cube/pairmap.c	loop*2	diff_pairs sift_spm_has_repeat sift_spm_owns_key
 col/f2/cube/pairmap.c	loop*3	diff_member
 col/f2/cube/part_contrib.c	allocate loop	sift_scope_parts_base_order
 col/f2/cube/part_contrib.c	loop	pcw_key_span
+col/f2/cube/part_contrib.c	loop*2	pcontrib_cursor_span
 col/f2/cube/part_contrib.h	loop	sift_gran_in_ranges sift_part_ids_has_multi sift_parts_allow_part_align
 col/f2/cube/part_contrib.h	loop*2	sift_pcontrib_fill_bounds
 col/f2/cube/part_contrib_codec.c	allocate	pcontrib_ensure_excl
@@ -3376,7 +3377,8 @@ col/f2/scope/chunk_plane_spans.c	loop*2	sift_scope_plane_spans
 col/f2/scope/chunk_planes.c	loop	sift_scope_spans_valid
 col/f2/scope/chunk_tree.c	allocate	lru_keep
 col/f2/scope/chunk_tree.c	allocate loop	sift_scope_ctree_read_em_directory
-col/f2/scope/chunk_tree.c	allocate*2 loop*2	opt_blob_read read_em_ranges
+col/f2/scope/chunk_tree.c	allocate*2 loop*2	read_em_ranges
+col/f2/scope/chunk_tree.c	allocate*2 loop*3	opt_blob_read
 col/f2/scope/chunk_tree.c	allocate*3 loop*2	reader_sub_read
 col/f2/scope/chunk_tree.c	allocate*3 loop*4	reader_compact_read
 col/f2/scope/chunk_tree.c	allocate*4	reader_hot_hdr_read
