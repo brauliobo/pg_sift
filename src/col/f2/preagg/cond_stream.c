@@ -21,10 +21,18 @@
 #include "col/f2/preagg/cond_stream.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/store/schema.h"
+#include "core/cpu.h"
 #include "core/float4.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
+#include "core/simd_kern.h"
 #include "core/steps.h"
+
+#if defined(__x86_64__)
+#include <immintrin.h>
+#elif defined(SIFT_HAVE_NEON)
+#include <arm_neon.h>
+#endif
 
 static int
 cmp_cond_term(const void *a, const void *b)
@@ -517,73 +525,376 @@ cmp_str(const char *a, uint32 alen, SiftPreaggCondOp op, const char *b, uint32 b
 	return cmp_i64(c, op, 0);
 }
 
-bool
-sift_preagg_cond_eval_row(const SiftPreaggCondPred *pred,
-						  const SiftColIn *cols, const SiftDictEnc *const *dicts,
-						  int row)
+#if defined(__x86_64__)
+static SIFT_TARGET_AVX2 uint32
+bools_to_bits_avx2(const bool *flags, uint32 n, uint64 *dst)
 {
+	const __m256i zero = _mm256_setzero_si256();
+	uint8	   *bytes = (uint8 *) dst;
+	uint32		i = 0;
+
+	for (; i + 32u <= n; i += 32u)
+	{
+		const uint32 m = ~(uint32) _mm256_movemask_epi8(
+			_mm256_cmpeq_epi8(_mm256_loadu_si256((const __m256i *) (flags + i)), zero));
+
+		memcpy(bytes + (i >> 3), &m, sizeof(m));
+	}
+	return i;
+}
+
+static SIFT_TARGET_AVX2 void
+cmp_f64_batch_avx2(const double *a, uint32 n, SiftPreaggCondOp op, double rhs, uint64 *dst)
+{
+	const __m256d vr = _mm256_set1_pd(rhs);
+	uint32		i = 0;
+
+	for (; i + 4u <= n; i += 4u)
+	{
+		const __m256d vl = _mm256_loadu_pd(a + i);
+		__m256d		res;
+		uint64		m;
+
+		switch (op)
+		{
+			case SIFT_PCOND_EQ: res = _mm256_cmp_pd(vl, vr, _CMP_EQ_OQ); break;
+			case SIFT_PCOND_NE: res = _mm256_cmp_pd(vl, vr, _CMP_NEQ_UQ); break;
+			case SIFT_PCOND_LT: res = _mm256_cmp_pd(vl, vr, _CMP_LT_OQ); break;
+			case SIFT_PCOND_LE: res = _mm256_cmp_pd(vl, vr, _CMP_LE_OQ); break;
+			case SIFT_PCOND_GT: res = _mm256_cmp_pd(vl, vr, _CMP_GT_OQ); break;
+			case SIFT_PCOND_GE: res = _mm256_cmp_pd(vl, vr, _CMP_GE_OQ); break;
+			default: res = _mm256_setzero_pd(); break;
+		}
+		m = (uint64) (uint32) _mm256_movemask_pd(res);
+		if (m != 0)
+			dst[i >> 6] |= m << (i & 63u);
+	}
+	for (; i < n; i++)
+		if (cmp_f64(a[i], op, rhs))
+			sift_col_bit_set(dst, i);
+}
+#elif defined(SIFT_HAVE_NEON)
+static uint32
+bools_to_bits_neon(const bool *flags, uint32 n, uint64 *dst)
+{
+	static const uint8 w_arr[8] = {1, 2, 4, 8, 16, 32, 64, 128};
+	const uint8x8_t w = vld1_u8(w_arr);
+	uint8	   *bytes = (uint8 *) dst;
+	uint32		i = 0;
+
+	for (; i + 16u <= n; i += 16u)
+	{
+		const uint8x16_t v = vld1q_u8((const uint8 *) (flags + i));
+		const uint8x16_t nz = vtstq_u8(v, v);
+
+		bytes[i >> 3] = vaddv_u8(vand_u8(vget_low_u8(nz), w));
+		bytes[(i >> 3) + 1u] = vaddv_u8(vand_u8(vget_high_u8(nz), w));
+	}
+	return i;
+}
+
+static void
+cmp_f64_batch_neon(const double *a, uint32 n, SiftPreaggCondOp op, double rhs, uint64 *dst)
+{
+	const float64x2_t vr = vdupq_n_f64(rhs);
+	uint32		i = 0;
+
+	for (; i + 2u <= n; i += 2u)
+	{
+		const float64x2_t vl = vld1q_f64(a + i);
+		uint64x2_t	res;
+		uint64		m;
+
+		switch (op)
+		{
+			case SIFT_PCOND_EQ: res = vceqq_f64(vl, vr); break;
+			case SIFT_PCOND_NE: res = vreinterpretq_u64_u32(vmvnq_u32(vreinterpretq_u32_u64(vceqq_f64(vl, vr)))); break;
+			case SIFT_PCOND_LT: res = vcltq_f64(vl, vr); break;
+			case SIFT_PCOND_LE: res = vcleq_f64(vl, vr); break;
+			case SIFT_PCOND_GT: res = vcgtq_f64(vl, vr); break;
+			case SIFT_PCOND_GE: res = vcgeq_f64(vl, vr); break;
+			default: res = vdupq_n_u64(0); break;
+		}
+		m = (vgetq_lane_u64(res, 0) & 1u) | ((vgetq_lane_u64(res, 1) & 1u) << 1);
+		if (m != 0)
+			dst[i >> 6] |= m << (i & 63u);
+	}
+	for (; i < n; i++)
+		if (cmp_f64(a[i], op, rhs))
+			sift_col_bit_set(dst, i);
+}
+#endif
+
+static void
+bools_to_bits(const bool *flags, uint32 n, uint64 *dst, uint32 nwords)
+{
+	uint32		i = 0;
+
+	memset(dst, 0, (Size) nwords * sizeof(uint64));
+#if defined(__x86_64__)
+	if (n >= 32u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+		i = bools_to_bits_avx2(flags, n, dst);
+#elif defined(SIFT_HAVE_NEON)
+	if (n >= 16u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+		i = bools_to_bits_neon(flags, n, dst);
+#endif
+	for (; i < n; i++)
+		if (flags[i])
+			sift_col_bit_set(dst, i);
+}
+
+static void
+eval_term_i64(const int64 *vals, uint32 n, SiftPreaggCondOp op, int64 rhs,
+			  uint64 *bits, uint64 *tmp, uint32 nwords)
+{
+	const uint64 u_min = (uint64) INT64_MIN;
+	const uint64 u_max = (uint64) INT64_MAX;
+	uint64		lo = 0,
+				span = 0;
+	bool		invert = false;
+	const uint32 n_safe = n > 8u ? n - 8u : 0;
+
+	switch (op)
+	{
+		case SIFT_PCOND_EQ:
+			lo = (uint64) rhs;
+			span = 0;
+			break;
+		case SIFT_PCOND_NE:
+			lo = (uint64) rhs;
+			span = 0;
+			invert = true;
+			break;
+		case SIFT_PCOND_LT:
+			if (rhs == INT64_MIN)
+			{
+				memset(bits, 0, (Size) nwords * sizeof(uint64));
+				return;
+			}
+			lo = u_min;
+			span = (uint64) (rhs - 1) - u_min;
+			break;
+		case SIFT_PCOND_LE:
+			lo = u_min;
+			span = (uint64) rhs - u_min;
+			break;
+		case SIFT_PCOND_GT:
+			if (rhs == INT64_MAX)
+			{
+				memset(bits, 0, (Size) nwords * sizeof(uint64));
+				return;
+			}
+			lo = (uint64) (rhs + 1);
+			span = u_max - lo;
+			break;
+		case SIFT_PCOND_GE:
+			lo = (uint64) rhs;
+			span = u_max - lo;
+			break;
+		default:
+			memset(bits, 0, (Size) nwords * sizeof(uint64));
+			return;
+	}
+	if (n_safe > 0)
+		sift_colk->range[SIFT_COLW_64](vals, n_safe, lo, span, tmp);
+	else
+		memset(tmp, 0, (Size) nwords * sizeof(uint64));
+	for (uint32 r = n_safe; r < n; r++)
+		if (((uint64) vals[r] - lo) <= span)
+			sift_col_bit_set(tmp, r);
+	if (invert)
+		sift_colk->bits_andnot(bits, tmp, nwords);
+	else
+		sift_colk->bits_and(bits, tmp, nwords);
+}
+
+static void
+eval_term_f64(const double *vals, uint32 n, SiftPreaggCondOp op, double rhs,
+			  uint64 *bits, uint64 *tmp, uint32 nwords)
+{
+	memset(tmp, 0, (Size) nwords * sizeof(uint64));
+#if defined(__x86_64__)
+	if (n >= 4u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+		cmp_f64_batch_avx2(vals, n, op, rhs, tmp);
+	else
+#elif defined(SIFT_HAVE_NEON)
+	if (n >= 2u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+		cmp_f64_batch_neon(vals, n, op, rhs, tmp);
+	else
+#endif
+	{
+		for (uint32 i = 0; i < n; i++)
+			if (cmp_f64(vals[i], op, rhs))
+				sift_col_bit_set(tmp, i);
+	}
+	sift_colk->bits_and(bits, tmp, nwords);
+}
+
+static void
+eval_term_str(const SiftColIn *c, const SiftDictEnc *d, uint32 n,
+			  const SiftPreaggCondTerm *t, uint64 *bits, uint64 *tmp, uint32 nwords)
+{
+	const SiftPreaggCondOp op = (SiftPreaggCondOp) t->op;
+
+	if (c->kind == SIFT_CELL_STR && d != NULL && c->dcode != NULL)
+	{
+		const uint32 lw = (uint32) SIFT_COL_NWORDS(d->n);
+		uint64		lut_stack[64];
+		uint64	   *lutbits = lw <= lengthof(lut_stack) ? lut_stack : palloc_array(uint64, lw);
+		uint32		nmatch = 0;
+
+		memset(lutbits, 0, (Size) lw * sizeof(uint64));
+		for (uint32 code = 0; code < d->n; code++)
+			if (cmp_str(d->p[code], d->len[code], op, t->str_val, t->str_len))
+			{
+				sift_col_bit_set(lutbits, code);
+				nmatch++;
+			}
+		if (nmatch == 0)
+			memset(bits, 0, (Size) nwords * sizeof(uint64));
+		else if (c->isnull == NULL)
+		{
+			const uint32 n_safe = n > 16u ? n - 16u : 0;
+
+			if (n_safe > 0)
+				sift_colk->lut[SIFT_COLW_32](c->dcode, n_safe, lutbits, tmp);
+			else
+				memset(tmp, 0, (Size) nwords * sizeof(uint64));
+			for (uint32 r = n_safe; r < n; r++)
+				if (c->dcode[r] < d->n && sift_col_bit_test(lutbits, c->dcode[r]))
+					sift_col_bit_set(tmp, r);
+			sift_colk->bits_and(bits, tmp, nwords);
+		}
+		else
+		{
+			const uint32 active_w = (n + 63u) >> 6;
+
+			for (uint32 wi = 0; wi < active_w; wi++)
+			{
+				uint64		w = bits[wi];
+				uint64		keep = 0;
+
+				while (w != 0)
+				{
+					const uint32 b = (uint32) __builtin_ctzll(w);
+					const uint32 r = (wi << 6) + b;
+
+					w &= w - 1u;
+					if (c->dcode[r] < d->n && sift_col_bit_test(lutbits, c->dcode[r]))
+						keep |= UINT64CONST(1) << b;
+				}
+				bits[wi] = keep;
+			}
+		}
+		if (lutbits != lut_stack)
+			pfree(lutbits);
+		return;
+	}
+	if (c->s != NULL && c->slen != NULL)
+	{
+		const uint32 active_w = (n + 63u) >> 6;
+
+		for (uint32 wi = 0; wi < active_w; wi++)
+		{
+			uint64		w = bits[wi];
+			uint64		keep = 0;
+
+			while (w != 0)
+			{
+				const uint32 b = (uint32) __builtin_ctzll(w);
+				const uint32 r = (wi << 6) + b;
+
+				w &= w - 1u;
+				if (cmp_str(c->s[r], c->slen[r], op, t->str_val, t->str_len))
+					keep |= UINT64CONST(1) << b;
+			}
+			bits[wi] = keep;
+		}
+		return;
+	}
+	memset(bits, 0, (Size) nwords * sizeof(uint64));
+}
+
+void
+sift_preagg_cond_eval_batch(const SiftPreaggCondPred *pred,
+							const SiftColIn *cols, const SiftDictEnc *const *dicts,
+							int nrows, const bool *selected, uint64 *bits)
+{
+	const uint32 n = nrows > 0 ? (uint32) nrows : 0;
+	const uint32 nwords = (uint32) SIFT_COL_NWORDS(n);
+	uint64		tmp_stack[256];
+	uint64	   *tmp;
+
+	if (n == 0)
+		return;
+	memset(bits, 0, (Size) nwords * sizeof(uint64));
+	{
+		const uint32 full = n >> 6;
+		const uint32 rem = n & 63u;
+
+		if (full > 0)
+			memset(bits, 0xFF, (Size) full * sizeof(uint64));
+		if (rem > 0)
+			bits[full] = (UINT64CONST(1) << rem) - 1u;
+	}
+	tmp = nwords <= lengthof(tmp_stack) ? tmp_stack : palloc_array(uint64, nwords);
+	if (selected != NULL)
+	{
+		bools_to_bits(selected, n, tmp, nwords);
+		sift_colk->bits_and(bits, tmp, nwords);
+	}
 	for (uint8 i = 0; i < pred->nterms; i++)
 	{
 		const SiftPreaggCondTerm *t = &pred->terms[i];
 		const SiftColIn *c = &cols[t->leaf];
-		const bool	isnull = c->isnull != NULL && c->isnull[row];
 
+		if (!sift_col_bits_any(bits, n))
+			break;
 		if (t->op == SIFT_PCOND_ISNULL)
 		{
-			if (!isnull)
-				return false;
+			if (c->isnull == NULL)
+			{
+				memset(bits, 0, (Size) nwords * sizeof(uint64));
+				break;
+			}
+			bools_to_bits(c->isnull, n, tmp, nwords);
+			sift_colk->bits_and(bits, tmp, nwords);
 			continue;
 		}
 		if (t->op == SIFT_PCOND_NOTNULL)
 		{
-			if (isnull)
-				return false;
+			if (c->isnull != NULL)
+			{
+				bools_to_bits(c->isnull, n, tmp, nwords);
+				sift_colk->bits_andnot(bits, tmp, nwords);
+			}
 			continue;
 		}
-		if (isnull)
-			return false;
-		if (t->val_kind == SIFT_PCOND_VAL_I64)
+		if (c->isnull != NULL)
 		{
-			if (!cmp_i64(c->i[row], (SiftPreaggCondOp) t->op, t->val_i64))
-				return false;
+			bools_to_bits(c->isnull, n, tmp, nwords);
+			sift_colk->bits_andnot(bits, tmp, nwords);
+			if (!sift_col_bits_any(bits, n))
+				break;
 		}
+		if (t->val_kind == SIFT_PCOND_VAL_I64)
+			eval_term_i64(c->i, n, (SiftPreaggCondOp) t->op, t->val_i64, bits, tmp, nwords);
 		else if (t->val_kind == SIFT_PCOND_VAL_F64)
 		{
 			double		rhs;
-			double		lhs = c->f[row];
 
 			memcpy(&rhs, &t->val_i64, sizeof(rhs));
-			if (!cmp_f64(lhs, (SiftPreaggCondOp) t->op, rhs))
-				return false;
+			eval_term_f64(c->f, n, (SiftPreaggCondOp) t->op, rhs, bits, tmp, nwords);
 		}
 		else if (t->val_kind == SIFT_PCOND_VAL_STR)
-		{
-			const char *s = NULL;
-			uint32		slen = 0;
-
-			if (c->kind == SIFT_CELL_STR && dicts != NULL && dicts[t->leaf] != NULL)
-			{
-				const SiftDictEnc *d = dicts[t->leaf];
-				const uint32 code = c->dcode[row];
-
-				if (code >= d->n)
-					return false;
-				s = d->p[code];
-				slen = d->len[code];
-			}
-			else if (c->s != NULL && c->slen != NULL)
-			{
-				s = c->s[row];
-				slen = c->slen[row];
-			}
-			else
-				return false;
-			if (!cmp_str(s, slen, (SiftPreaggCondOp) t->op, t->str_val, t->str_len))
-				return false;
-		}
+			eval_term_str(c, dicts != NULL ? dicts[t->leaf] : NULL, n, t, bits, tmp, nwords);
 		else
-			return false;
+		{
+			memset(bits, 0, (Size) nwords * sizeof(uint64));
+			break;
+		}
 	}
-	return true;
+	if (tmp != tmp_stack)
+		pfree(tmp);
 }
 

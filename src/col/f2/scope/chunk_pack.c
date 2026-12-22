@@ -21,19 +21,6 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
-static void
-planes_move_bytes(char *to, const char *from, const ScopePlaneSpan *s, bool put)
-{
-	for (uint64 r = 0; r < s->nrec; r++)
-		for (uint32 b = 0; b < s->width; b++)
-		{
-			const uint64 rec = r * s->width + b,
-						plane = b * s->nrec + r;
-
-			to[put ? plane : rec] = from[put ? rec : plane];
-		}
-}
-
 static bool
 clip_span(const ScopePlaneSpan *s, uint64 off, uint32 len, uint32 *first, uint32 *end)
 {
@@ -65,7 +52,7 @@ sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 		{
 			uint32		at = (uint32) (s->off + (uint64) first * s->width - off);
 
-			planes_move_bytes(to + at, from + at, &(ScopePlaneSpan) {.nrec = end - first, .width = s->width}, put);
+			sift_scope_planes_move(to + at, from + at, end - first, s->width, put);
 		}
 	}
 	return moved;

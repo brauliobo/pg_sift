@@ -16,6 +16,7 @@
 #include "col/f2/store/schema.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
+#include "core/simd_kern.h"
 
 /* ---- Sparse conditional stream builder ---- */
 
@@ -118,8 +119,34 @@ sift_preagg_cond_build_add_granule(SiftPreaggCondBuild *cb, uint32 g,
 								   const void *const *gran_cells,
 								   const uint32 *gran_ncells)
 {
-	if (cb == NULL || cb->nstreams == 0 || nrows == 0)
+	uint32		nwords;
+	uint64	   *stream_bits;
+	uint64	   *any_bits;
+	uint32		nmatch;
+	uint32	   *match_rows;
+
+	if (cb == NULL || cb->nstreams == 0 || nrows <= 0)
 		return;
+	nwords = (uint32) SIFT_COL_NWORDS(nrows);
+	stream_bits = palloc_array(uint64, (Size) cb->nstreams * nwords);
+	any_bits = palloc0_array(uint64, nwords);
+	for (uint16 s = 0; s < cb->nstreams; s++)
+	{
+		uint64	   *sb = stream_bits + (Size) s * nwords;
+
+		sift_preagg_cond_eval_batch(&cb->streams[s].pred, cols, dicts, nrows, selected, sb);
+		sift_colk->bits_or(any_bits, sb, nwords);
+	}
+	nmatch = (uint32) sift_colk->bits_count(any_bits, nwords);
+	if (nmatch == 0)
+	{
+		pfree(any_bits);
+		pfree(stream_bits);
+		return;
+	}
+	match_rows = palloc_array(uint32, (Size) nmatch + SIFT_COL_IDXPAD);
+	nmatch = sift_colk->bits_to_idx(any_bits, nwords, 0, match_rows);
+	pfree(any_bits);
 	for (int k = 0; k < ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &cubes[k];
@@ -144,15 +171,14 @@ sift_preagg_cond_build_add_granule(SiftPreaggCondBuild *cb, uint32 g,
 			ht[slot] = c;
 		}
 		acc = palloc0_array(SiftPreaggCondEntry, (Size) nc * cb->nstreams);
-		for (int r = 0; r < nrows; r++)
+		for (uint32 m = 0; m < nmatch; m++)
 		{
+			const int	r = (int) match_rows[m];
 			uint16		nullmask = 0;
 			int64		keys[SIFT_PREAGG_MAX_DIMS];
 			uint32		cell_idx = UINT32_MAX;
 			uint32		slot;
 
-			if (selected != NULL && !selected[r])
-				continue;
 			memset(keys, 0, sizeof(keys));
 			for (int d = 0; d < cd->ndims; d++)
 				if (!row_dim_key(&cols[cd->dim_leaf[d]], cd->dim_kind[d], r, &keys[d]))
@@ -174,7 +200,7 @@ sift_preagg_cond_build_add_granule(SiftPreaggCondBuild *cb, uint32 g,
 			if (cell_idx == UINT32_MAX)
 				continue;
 			for (uint16 s = 0; s < cb->nstreams; s++)
-				if (sift_preagg_cond_eval_row(&cb->streams[s].pred, cols, dicts, r))
+				if (sift_col_bit_test(stream_bits + (Size) s * nwords, (uint32) r))
 					cond_entry_add_row(&acc[(Size) cell_idx * cb->nstreams + s], &cb->streams[s], cols, r);
 		}
 		for (uint32 c = 0; c < nc; c++)
@@ -194,6 +220,8 @@ sift_preagg_cond_build_add_granule(SiftPreaggCondBuild *cb, uint32 g,
 		pfree(acc);
 		pfree(ht);
 	}
+	pfree(match_rows);
+	pfree(stream_bits);
 }
 
 static int

@@ -9,9 +9,16 @@
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/v2_soa_int.h"
 #include "core/bounds.h"
+#include "core/cpu.h"
 #include "core/simd_kern.h"
 #include "core/span.h"
 #include "core/varint.h"
+
+#if defined(__x86_64__)
+#include <immintrin.h>
+#elif defined(SIFT_HAVE_NEON)
+#include <arm_neon.h>
+#endif
 
 static inline uint8
 bits_needed_u64(uint64 v)
@@ -29,14 +36,153 @@ varint_len_u64(uint64 v)
 	return (uint32) (sift_put_varint(buf, v) - buf);
 }
 
+#if defined(__x86_64__)
+static inline SIFT_TARGET_AVX2 __m128i
+load4_u64_to_u32_avx2(const uint64 *p)
+{
+	return _mm256_castsi256_si128(_mm256_permute4x64_epi64(
+		_mm256_shuffle_epi32(_mm256_loadu_si256((const __m256i *) p), 0x08), 0xD8));
+}
+
+static SIFT_TARGET_AVX2 void
+bp_pack_fixed_avx2(const uint64 *vals, uint32 n, uint8 bw, uint8 *dst)
+{
+	uint32		i = 0;
+
+	if (bw == 8)
+	{
+		const __m128i m16 = _mm_set1_epi32(0x0000FFFF);
+		const __m128i m8 = _mm_set1_epi16(0x00FF);
+
+		for (; i + 16u <= n; i += 16u)
+		{
+			const __m128i w0 = _mm_and_si128(_mm_packus_epi32(_mm_and_si128(load4_u64_to_u32_avx2(vals + i), m16),
+															  _mm_and_si128(load4_u64_to_u32_avx2(vals + i + 4), m16)), m8);
+			const __m128i w1 = _mm_and_si128(_mm_packus_epi32(_mm_and_si128(load4_u64_to_u32_avx2(vals + i + 8), m16),
+															  _mm_and_si128(load4_u64_to_u32_avx2(vals + i + 12), m16)), m8);
+
+			_mm_storeu_si128((__m128i *) (dst + i), _mm_packus_epi16(w0, w1));
+		}
+		for (; i < n; i++)
+			dst[i] = (uint8) vals[i];
+	}
+	else if (bw == 16)
+	{
+		const __m128i m16 = _mm_set1_epi32(0x0000FFFF);
+
+		for (; i + 8u <= n; i += 8u)
+			_mm_storeu_si128((__m128i *) (dst + (size_t) i * 2u),
+							 _mm_packus_epi32(_mm_and_si128(load4_u64_to_u32_avx2(vals + i), m16),
+											  _mm_and_si128(load4_u64_to_u32_avx2(vals + i + 4), m16)));
+		for (; i < n; i++)
+		{
+			uint16		v16 = (uint16) vals[i];
+
+			memcpy(dst + (size_t) i * 2u, &v16, sizeof(v16));
+		}
+	}
+	else
+	{
+		for (; i + 4u <= n; i += 4u)
+			_mm_storeu_si128((__m128i *) (dst + (size_t) i * 4u), load4_u64_to_u32_avx2(vals + i));
+		for (; i < n; i++)
+		{
+			uint32		v32 = (uint32) vals[i];
+
+			memcpy(dst + (size_t) i * 4u, &v32, sizeof(v32));
+		}
+	}
+}
+
+static SIFT_TARGET_AVX2 uint32
+flags_to_bits_avx2(const uint8 *flags, uint32 n, uint8 *dst)
+{
+	const __m256i zero = _mm256_setzero_si256();
+	uint32		i = 0;
+
+	for (; i + 32u <= n; i += 32u)
+	{
+		const uint32 bits = ~(uint32) _mm256_movemask_epi8(
+			_mm256_cmpeq_epi8(_mm256_loadu_si256((const __m256i *) (flags + i)), zero));
+
+		memcpy(dst + (i >> 3), &bits, sizeof(bits));
+	}
+	return i;
+}
+#elif defined(SIFT_HAVE_NEON)
+static inline uint32x4_t
+load4_u64_to_u32_neon(const uint64 *p)
+{
+	return vuzp1q_u32(vreinterpretq_u32_u64(vld1q_u64(p)), vreinterpretq_u32_u64(vld1q_u64(p + 2)));
+}
+
+static void
+bp_pack_fixed_neon(const uint64 *vals, uint32 n, uint8 bw, uint8 *dst)
+{
+	uint32		i = 0;
+
+	if (bw == 8)
+	{
+		for (; i + 16u <= n; i += 16u)
+		{
+			const uint16x8_t w0 = vmovn_high_u32(vmovn_u32(load4_u64_to_u32_neon(vals + i)), load4_u64_to_u32_neon(vals + i + 4));
+			const uint16x8_t w1 = vmovn_high_u32(vmovn_u32(load4_u64_to_u32_neon(vals + i + 8)), load4_u64_to_u32_neon(vals + i + 12));
+
+			vst1q_u8(dst + i, vmovn_high_u16(vmovn_u16(w0), w1));
+		}
+		for (; i < n; i++)
+			dst[i] = (uint8) vals[i];
+	}
+	else if (bw == 16)
+	{
+		for (; i + 8u <= n; i += 8u)
+			vst1q_u8(dst + (size_t) i * 2u,
+					 vreinterpretq_u8_u16(vmovn_high_u32(vmovn_u32(load4_u64_to_u32_neon(vals + i)),
+														 load4_u64_to_u32_neon(vals + i + 4))));
+		for (; i < n; i++)
+		{
+			uint16		v16 = (uint16) vals[i];
+
+			memcpy(dst + (size_t) i * 2u, &v16, sizeof(v16));
+		}
+	}
+	else
+	{
+		for (; i + 4u <= n; i += 4u)
+			vst1q_u8(dst + (size_t) i * 4u, vreinterpretq_u8_u32(load4_u64_to_u32_neon(vals + i)));
+		for (; i < n; i++)
+		{
+			uint32		v32 = (uint32) vals[i];
+
+			memcpy(dst + (size_t) i * 4u, &v32, sizeof(v32));
+		}
+	}
+}
+
+static uint32
+flags_to_bits_neon(const uint8 *flags, uint32 n, uint8 *dst)
+{
+	static const uint8 w_arr[8] = {1, 2, 4, 8, 16, 32, 64, 128};
+	const uint8x8_t w = vld1_u8(w_arr);
+	uint32		i = 0;
+
+	for (; i + 16u <= n; i += 16u)
+	{
+		const uint8x16_t nz = vtstq_u8(vld1q_u8(flags + i), vld1q_u8(flags + i));
+
+		dst[i >> 3] = vaddv_u8(vand_u8(vget_low_u8(nz), w));
+		dst[(i >> 3) + 1u] = vaddv_u8(vand_u8(vget_high_u8(nz), w));
+	}
+	return i;
+}
+#endif
+
 static void
 bp_encode(const uint64 *vals, uint32 n, uint8 bw, SiftPartBuf *out)
 {
 	uint64		nbytes;
 	uint64		base;
 	uint8	   *dst;
-	uint64		bitpos = 0;
-	uint64		mask;
 
 	if (bw == 0 || n == 0)
 		return;
@@ -49,26 +195,65 @@ bp_encode(const uint64 *vals, uint32 n, uint8 bw, SiftPartBuf *out)
 	base = out->len;
 	sift_part_buf_reserve(out, base + nbytes);
 	dst = (uint8 *) out->data + base;
-	memset(dst, 0, (size_t) nbytes);
-	mask = (UINT64_C(1) << bw) - 1u;
-	for (uint32 i = 0; i < n; i++)
+	if (bw == 8 || bw == 16 || bw == 32)
 	{
-		uint64		v = vals[i] & mask;
-		uint64		byte_i = bitpos >> 3;
-		uint32		bit_off = (uint32) (bitpos & 7u);
-		uint32		rem = bw;
-
-		while (rem > 0)
+#if defined(__x86_64__)
+		if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
 		{
-			const uint32 take = Min(rem, 8u - bit_off);
-
-			dst[byte_i] |= (uint8) ((v & ((1u << take) - 1u)) << bit_off);
-			v >>= take;
-			rem -= take;
-			byte_i++;
-			bit_off = 0;
+			bp_pack_fixed_avx2(vals, n, bw, dst);
+			out->len = base + nbytes;
+			return;
 		}
-		bitpos += bw;
+#elif defined(SIFT_HAVE_NEON)
+		if (sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+		{
+			bp_pack_fixed_neon(vals, n, bw, dst);
+			out->len = base + nbytes;
+			return;
+		}
+#endif
+		if (bw == 8)
+			for (uint32 i = 0; i < n; i++)
+				dst[i] = (uint8) vals[i];
+		else if (bw == 16)
+			for (uint32 i = 0; i < n; i++)
+			{
+				uint16		v16 = (uint16) vals[i];
+
+				memcpy(dst + (size_t) i * 2u, &v16, sizeof(v16));
+			}
+		else
+			for (uint32 i = 0; i < n; i++)
+			{
+				uint32		v32 = (uint32) vals[i];
+
+				memcpy(dst + (size_t) i * 4u, &v32, sizeof(v32));
+			}
+		out->len = base + nbytes;
+		return;
+	}
+	{
+		const uint64 mask = (UINT64_C(1) << bw) - 1u;
+		uint64		acc = 0;
+		uint32		bits = 0;
+		uint64		out_pos = 0;
+
+		for (uint32 i = 0; i < n; i++)
+		{
+			const uint64 v = vals[i] & mask;
+
+			acc |= v << bits;
+			bits += bw;
+			if (bits >= 64u)
+			{
+				memcpy(dst + out_pos, &acc, sizeof(acc));
+				out_pos += 8u;
+				bits -= 64u;
+				acc = bits > 0 ? (v >> (bw - bits)) : 0;
+			}
+		}
+		if (bits > 0)
+			memcpy(dst + out_pos, &acc, (size_t) ((bits + 7u) >> 3));
 	}
 	out->len = base + nbytes;
 }
@@ -273,13 +458,22 @@ sift_soa_put_bitmap(const uint8 *flags, uint32 n, SiftPartBuf *out)
 	const uint64 nbytes = ((uint64) n + 7u) >> 3;
 	const uint64 base = out->len;
 	uint8	   *dst;
+	uint32		i = 0;
 
 	if (nbytes == 0)
 		return;
 	sift_part_buf_reserve(out, base + nbytes);
 	dst = (uint8 *) out->data + base;
-	memset(dst, 0, (size_t) nbytes);
-	for (uint32 i = 0; i < n; i++)
+#if defined(__x86_64__)
+	if (n >= 32u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+		i = flags_to_bits_avx2(flags, n, dst);
+#elif defined(SIFT_HAVE_NEON)
+	if (n >= 16u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+		i = flags_to_bits_neon(flags, n, dst);
+#endif
+	if (i < n)
+		memset(dst + (i >> 3), 0, (size_t) (nbytes - (i >> 3)));
+	for (; i < n; i++)
 		if (flags[i] != 0)
 			dst[i >> 3] |= (uint8) (1u << (i & 7u));
 	out->len = base + nbytes;
@@ -333,12 +527,8 @@ uint8
 sift_soa_encode_u64(const uint64 *vals, uint32 n, bool is_signed,
 					bool allow_exc, SiftPartBuf *out)
 {
-	bool		all_zero = true;
-	bool		all_const = true;
-	uint64		min_u = vals[0],
-				max_u = vals[0];
-	int64		min_s = (int64) vals[0],
-				max_s = (int64) vals[0];
+	uint64		min_v = 0,
+				max_v = 0;
 	uint32		nruns = 1;
 	uint64		rle_bytes = 0;
 	uint64		for_bytes = PG_UINT64_MAX;
@@ -355,29 +545,10 @@ sift_soa_encode_u64(const uint64 *vals, uint32 n, bool is_signed,
 
 	if (n == 0)
 		return SIFT_SOA_CODEC_OMIT;
-	for (uint32 i = 0; i < n; i++)
-	{
-		const uint64 u = vals[i];
-		const int64 s = (int64) u;
-
-		if (u != 0)
-			all_zero = false;
-		if (u != vals[0])
-			all_const = false;
-		if (u < min_u)
-			min_u = u;
-		if (u > max_u)
-			max_u = u;
-		if (s < min_s)
-			min_s = s;
-		if (s > max_s)
-			max_s = s;
-		if (i > 0 && u != vals[i - 1])
-			nruns++;
-	}
-	if (all_zero)
+	sift_soa_scan_minmax_nruns(vals, n, is_signed, &min_v, &max_v, &nruns);
+	if (min_v == 0 && max_v == 0)
 		return SIFT_SOA_CODEC_OMIT;
-	if (all_const)
+	if (min_v == max_v)
 	{
 		sift_pag_put_varint(out, is_signed ? sift_zigzag((int64) vals[0]) : vals[0]);
 		return SIFT_SOA_CODEC_CONST;
@@ -385,9 +556,9 @@ sift_soa_encode_u64(const uint64 *vals, uint32 n, bool is_signed,
 
 	/* 1. Cost of FOR + bitpack */
 	{
-		const uint64 range = is_signed ? ((uint64) max_s - (uint64) min_s) : (max_u - min_u);
+		const uint64 range = max_v - min_v;
 
-		for_base = is_signed ? (uint64) min_s : min_u;
+		for_base = min_v;
 		for_bw = bits_needed_u64(range);
 		for_bytes = varint_len_u64(is_signed ? sift_zigzag((int64) for_base) : for_base) + 1u +
 			(((uint64) n * for_bw + 7u) >> 3);
@@ -423,18 +594,10 @@ sift_soa_encode_u64(const uint64 *vals, uint32 n, bool is_signed,
 	/* 3. Cost of Delta + FOR + bitpack */
 	if (n > 1)
 	{
-		int64		dmin = (int64) (vals[1] - vals[0]);
-		int64		dmax = dmin;
+		int64		dmin,
+					dmax;
 
-		for (uint32 i = 2; i < n; i++)
-		{
-			const int64 d = (int64) (vals[i] - vals[i - 1]);
-
-			if (d < dmin)
-				dmin = d;
-			if (d > dmax)
-				dmax = d;
-		}
+		sift_soa_delta_minmax(vals, n, &dmin, &dmax);
 		delta_min = dmin;
 		delta_bw = bits_needed_u64((uint64) dmax - (uint64) dmin);
 		delta_bytes = varint_len_u64(is_signed ? sift_zigzag((int64) vals[0]) : vals[0]) +
@@ -457,27 +620,16 @@ sift_soa_encode_u64(const uint64 *vals, uint32 n, bool is_signed,
 			const uint8 bw = cand_bw[ci];
 			const uint64 lim = (UINT64_C(1) << bw) - 1u;
 			uint32		nexc = 0;
-			uint32		prev_idx = 0;
+			uint64		extra_eb = 0;
 			uint64		eb;
 
 			if (bw >= for_bw)
 				break;
+			if (!sift_soa_exc_scan(vals, n, for_base, lim, is_signed, n / 4u, &nexc, &extra_eb))
+				continue;
 			eb = varint_len_u64(is_signed ? sift_zigzag((int64) for_base) : for_base) + 1u +
-				(((uint64) n * bw + 7u) >> 3);
-			for (uint32 i = 0; i < n; i++)
-			{
-				const uint64 d = vals[i] - for_base;
-
-				if (d > lim)
-				{
-					nexc++;
-					eb += varint_len_u64(i - prev_idx) +
-						varint_len_u64(is_signed ? sift_zigzag((int64) vals[i]) : vals[i]);
-					prev_idx = i;
-				}
-			}
-			eb += varint_len_u64(nexc);
-			if (nexc > 0 && nexc <= n / 4u && eb < exc_bytes)
+				(((uint64) n * bw + 7u) >> 3) + extra_eb + varint_len_u64(nexc);
+			if (nexc > 0 && eb < exc_bytes)
 			{
 				exc_bytes = eb;
 				exc_bw = bw;
@@ -516,8 +668,7 @@ sift_soa_encode_u64(const uint64 *vals, uint32 n, bool is_signed,
 	{
 		uint64	   *tmp = palloc_array(uint64, n - 1u);
 
-		for (uint32 i = 1; i < n; i++)
-			tmp[i - 1u] = (vals[i] - vals[i - 1u]) - (uint64) delta_min;
+		sift_soa_sub_delta_u64(vals, n, (uint64) delta_min, tmp);
 		sift_pag_put_varint(out, is_signed ? sift_zigzag((int64) vals[0]) : vals[0]);
 		sift_pag_put_varint(out, sift_zigzag(delta_min));
 		sift_pag_put_u8(out, delta_bw);
@@ -557,8 +708,7 @@ sift_soa_encode_u64(const uint64 *vals, uint32 n, bool is_signed,
 	{
 		uint64	   *tmp = palloc_array(uint64, n);
 
-		for (uint32 i = 0; i < n; i++)
-			tmp[i] = vals[i] - for_base;
+		sift_soa_sub_base_u64(vals, n, for_base, tmp);
 		sift_pag_put_varint(out, is_signed ? sift_zigzag((int64) for_base) : for_base);
 		sift_pag_put_u8(out, for_bw);
 		bp_encode(tmp, n, for_bw, out);

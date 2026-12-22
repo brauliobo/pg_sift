@@ -283,23 +283,95 @@ part_gen_end(const SiftScopeRouter *r, uint32 start)
 	return end;
 }
 
+static inline uint64
+rmask_load_word(const SiftScopeReadMask *m, uint32 bit_pos, uint32 nbits)
+{
+	uint32		avail;
+	uint32		wi;
+	uint32		sh;
+	uint64		w;
+
+	if (m == NULL || bit_pos >= m->n)
+		return ~UINT64CONST(0);
+	avail = Min(nbits, m->n - bit_pos);
+	wi = bit_pos >> 6;
+	sh = bit_pos & 63u;
+	w = m->want[wi] >> sh;
+	if (sh != 0 && avail > 64u - sh)
+		w |= m->want[wi + 1] << (64u - sh);
+	if (avail < nbits)
+		w |= ~((UINT64CONST(1) << avail) - 1u);
+	return w;
+}
+
 static uint64
 intersect_seg_bits(uint64 *dst, uint32 dst_base,
 				   const SiftScopeReadMask *ma, uint32 a_base,
 				   const SiftScopeReadMask *mb, uint32 b_base, uint32 len)
 {
 	uint64		kept = 0;
+	uint32		g = 0;
 
-	for (uint32 g = 0; g < len; g++)
+	if (g < len && ((dst_base + g) & 63u) != 0)
 	{
-		if ((ma == NULL || sift_rmask_want(ma, a_base + g)) &&
-			(mb == NULL || sift_rmask_want(mb, b_base + g)))
-		{
-			const uint32 pos = dst_base + g;
+		const uint32 pos = dst_base + g;
+		const uint32 dst_off = pos & 63u;
+		const uint32 take = Min(len - g, 64u - dst_off);
+		const uint64 mask = take == 64u ? ~UINT64CONST(0) : (UINT64CONST(1) << take) - 1u;
+		const uint64 w = rmask_load_word(ma, a_base + g, take) &
+			rmask_load_word(mb, b_base + g, take) & mask;
 
-			dst[pos >> 6] |= UINT64CONST(1) << (pos & 63);
-			kept++;
+		if (w != 0)
+		{
+			dst[pos >> 6] |= w << dst_off;
+			kept += sift_pc64(w);
 		}
+		g += take;
+	}
+	if (len - g >= 64u &&
+		(ma == NULL || (((a_base + g) & 63u) == 0 && a_base + len <= ma->n)) &&
+		(mb == NULL || (((b_base + g) & 63u) == 0 && b_base + len <= mb->n)))
+	{
+		const uint32 nw = (len - g) >> 6;
+		uint64	   *dw = dst + ((dst_base + g) >> 6);
+
+		if (ma != NULL && mb != NULL)
+		{
+			memcpy(dw, ma->want + ((a_base + g) >> 6), (Size) nw * sizeof(uint64));
+			sift_colk->bits_and(dw, mb->want + ((b_base + g) >> 6), nw);
+			kept += sift_colk->bits_count(dw, nw);
+		}
+		else if (ma != NULL)
+		{
+			memcpy(dw, ma->want + ((a_base + g) >> 6), (Size) nw * sizeof(uint64));
+			kept += sift_colk->bits_count(dw, nw);
+		}
+		else if (mb != NULL)
+		{
+			memcpy(dw, mb->want + ((b_base + g) >> 6), (Size) nw * sizeof(uint64));
+			kept += sift_colk->bits_count(dw, nw);
+		}
+		else
+		{
+			memset(dw, 0xFF, (Size) nw * sizeof(uint64));
+			kept += (uint64) nw * 64u;
+		}
+		g += nw << 6;
+	}
+	while (g < len)
+	{
+		const uint32 pos = dst_base + g;
+		const uint32 take = Min(len - g, 64u);
+		const uint64 mask = take == 64u ? ~UINT64CONST(0) : (UINT64CONST(1) << take) - 1u;
+		const uint64 w = rmask_load_word(ma, a_base + g, take) &
+			rmask_load_word(mb, b_base + g, take) & mask;
+
+		if (w != 0)
+		{
+			dst[pos >> 6] |= w;
+			kept += sift_pc64(w);
+		}
+		g += take;
 	}
 	return kept;
 }

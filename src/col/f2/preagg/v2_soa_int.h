@@ -28,7 +28,14 @@ extern void sift_soa_put_meas_head(SiftPartBuf *out, uint8 mflags, const uint64 
 								   const uint64 *rows);
 extern bool sift_soa_get_meas_head(SiftSpan *sp, uint32 n, const uint64 *rows, uint8 *mflags, SiftPreaggMeasure *dst);
 
-/* Columnar float measures (v2_soa_float.c) */
+/* Columnar float measures and SIMD encode helpers (v2_soa_float.c) */
+extern void sift_soa_scan_minmax_nruns(const uint64 *vals, uint32 n, bool is_signed,
+									   uint64 *min_out, uint64 *max_out, uint32 *nruns_out);
+extern void sift_soa_delta_minmax(const uint64 *vals, uint32 n, int64 *dmin_out, int64 *dmax_out);
+extern bool sift_soa_exc_scan(const uint64 *vals, uint32 n, uint64 for_base, uint64 lim,
+							  bool is_signed, uint32 max_exc, uint32 *nexc_out, uint64 *extra_bytes_out);
+extern void sift_soa_sub_base_u64(const uint64 *vals, uint32 n, uint64 base, uint64 *out);
+extern void sift_soa_sub_delta_u64(const uint64 *vals, uint32 n, uint64 delta_min, uint64 *out);
 extern void sift_soa_pack_float_meas(const SiftPreaggMeasure *pms, uint32 n, const uint64 *rows, SiftPartBuf *out);
 extern bool sift_soa_unpack_float_meas(SiftSpan *sp, uint32 n, const uint64 *rows, SiftPreaggMeasure *dst);
 extern bool sift_soa_unpack_float_payload(SiftSpan *sp, uint32 n, SiftPreaggMeasure *dst);

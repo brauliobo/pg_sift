@@ -2971,14 +2971,16 @@ col/f2/preagg/cd_stamp.h	loop	sift_preagg_input_has_att sift_preagg_inputs_att_b
 col/f2/preagg/cell_counts.c	allocate loop*2	inspect_soa_gran
 col/f2/preagg/cell_counts.c	allocate*2 loop*2	sift_preagg_cell_counts_serialize
 col/f2/preagg/cell_counts.c	loop	sift_preagg_cell_counts_build_sec
-col/f2/preagg/cond_stream.c	loop	sift_preagg_cond_eval_row sift_preagg_cond_pred_equal
-col/f2/preagg/cond_stream.c	loop*2	sift_preagg_cond_canonicalize
+col/f2/preagg/cond_stream.c	allocate loop	sift_preagg_cond_eval_batch
+col/f2/preagg/cond_stream.c	allocate loop*6	eval_term_str
+col/f2/preagg/cond_stream.c	loop	bools_to_bits bools_to_bits_avx2 bools_to_bits_neon eval_term_f64 eval_term_i64 sift_preagg_cond_pred_equal
+col/f2/preagg/cond_stream.c	loop*2	cmp_f64_batch_avx2 cmp_f64_batch_neon sift_preagg_cond_canonicalize
 col/f2/preagg/cond_stream_io.c	allocate	sift_preagg_cond_build_begin
 col/f2/preagg/cond_stream_io.c	allocate loop	sift_preagg_cond_build_finish
 col/f2/preagg/cond_stream_io.c	allocate*2	cond_build_push
-col/f2/preagg/cond_stream_io.c	allocate*2 loop*10	sift_preagg_cond_build_add_granule
 col/f2/preagg/cond_stream_io.c	allocate*2 loop*4	sift_preagg_cond_build_from_sec
 col/f2/preagg/cond_stream_io.c	allocate*3	sift_preagg_cond_open
+col/f2/preagg/cond_stream_io.c	allocate*5 loop*11	sift_preagg_cond_build_add_granule
 col/f2/preagg/cond_stream_io.c	loop	cell_key_hash cmp_cond_entry sift_preagg_cond_find_stream sift_preagg_cond_lookup
 col/f2/preagg/contrib_patch.c	loop	dict_find_code finalize_patched_cube_cells find_sorted_cell_key load_cube_dicts remap_cell_key
 col/f2/preagg/contrib_patch.c	loop*3	apply_patch_parts sift_preagg_contrib_patch_parts
@@ -3127,12 +3129,12 @@ col/f2/preagg/v2_soa.c	allocate*6 loop*12	soa_decode_block
 col/f2/preagg/v2_soa.c	allocate*7 loop*4	sift_preagg_soa_gran_unpack_projected
 col/f2/preagg/v2_soa.c	loop	lead_key_runs row_slice_lead_keys sift_soa_resolve_stream soa_find_stream unpack_int_meas_vec unpack_present_cells
 col/f2/preagg/v2_soa_codec.c	allocate	sift_soa_get_present
-col/f2/preagg/v2_soa_codec.c	allocate*3 loop*10	sift_soa_encode_u64
-col/f2/preagg/v2_soa_codec.c	loop	sift_soa_put_bitmap unpack_bits_tail
-col/f2/preagg/v2_soa_codec.c	loop*2	bp_encode soa_get_bitmap_counted
-col/f2/preagg/v2_soa_codec.c	loop*4	sift_soa_decode_u64
+col/f2/preagg/v2_soa_codec.c	allocate*3 loop*5	sift_soa_encode_u64
+col/f2/preagg/v2_soa_codec.c	loop	flags_to_bits_avx2 flags_to_bits_neon sift_soa_put_bitmap unpack_bits_tail
+col/f2/preagg/v2_soa_codec.c	loop*2	soa_get_bitmap_counted
+col/f2/preagg/v2_soa_codec.c	loop*4	bp_encode sift_soa_decode_u64
 col/f2/preagg/v2_soa_codec.c	loop*5	bp_decode_for
-col/f2/preagg/v2_soa_codec.c	loop*6	bp_decode_delta_for
+col/f2/preagg/v2_soa_codec.c	loop*6	bp_decode_delta_for bp_pack_fixed_avx2 bp_pack_fixed_neon
 col/f2/preagg/v2_soa_fact.c	allocate loop	put_elem_alias_mask soa_ensure_aos_meas
 col/f2/preagg/v2_soa_fact.c	allocate*2 loop*3	enum_dict_intern
 col/f2/preagg/v2_soa_float.c	allocate loop	sift_soa_unpack_float_meas
@@ -3140,6 +3142,9 @@ col/f2/preagg/v2_soa_float.c	allocate loop*2	pack_f8_vec unpack_f8_vec
 col/f2/preagg/v2_soa_float.c	allocate*3 loop*2	sift_soa_pack_float_meas
 col/f2/preagg/v2_soa_float.c	allocate*4 loop	sift_soa_unpack_float_payload
 col/f2/preagg/v2_soa_float.c	allocate*7 loop*4	pack_float_payload
+col/f2/preagg/v2_soa_float.c	loop	sift_soa_delta_minmax sift_soa_exc_scan sift_soa_sub_base_u64 sift_soa_sub_delta_u64
+col/f2/preagg/v2_soa_float.c	loop*2	delta_minmax_neon scan_minmax_nruns_neon sift_soa_scan_minmax_nruns sub_base_u64_avx2 sub_base_u64_neon sub_delta_u64_avx2 sub_delta_u64_neon
+col/f2/preagg/v2_soa_float.c	loop*3	delta_minmax_avx2 exc_scan_avx2 scan_minmax_nruns_avx2
 col/f2/preagg/v2_soa_pack.c	allocate loop*5	pack_sketch_stream
 col/f2/preagg/v2_soa_pack.c	allocate*2 loop*3	sift_preagg_soa_gran_pack
 col/f2/preagg/v2_soa_pack.c	allocate*3 loop	sift_preagg_v2_assemble
@@ -3421,7 +3426,6 @@ col/f2/scope/chunk_pack.c	allocate*2 loop*5	ctree_pack_impl
 col/f2/scope/chunk_pack.c	allocate*4	pack_single_blob
 col/f2/scope/chunk_pack.c	callback	read_cold
 col/f2/scope/chunk_pack.c	loop	collect_clipped_spans estimate_packed sift_scope_chunk_planes
-col/f2/scope/chunk_pack.c	loop*2	planes_move_bytes
 col/f2/scope/chunk_pack.c	loop*6	pack_stream_chunks
 col/f2/scope/chunk_part.c	loop	append_bin_items emit_byte_split emit_key_bin plan_stream_items sift_scope_chunk_key_bound
 col/f2/scope/chunk_part.c	loop*2	plan_key_bins
@@ -3437,7 +3441,10 @@ col/f2/scope/chunk_part_pack.c	loop*2	sift_scope_chunk_next_reusable sift_scope_
 col/f2/scope/chunk_part_pack.c	loop*3	sift_scope_preserve_stream_direct
 col/f2/scope/chunk_part_pack.c	loop*7	sift_scope_pack_route_subs
 col/f2/scope/chunk_plane_spans.c	loop*2	sift_scope_plane_spans
-col/f2/scope/chunk_planes.c	loop	sift_scope_spans_valid
+col/f2/scope/chunk_planes.c	loop	sift_scope_spans_valid transpose_16x8_avx2 transpose_8x8_avx2
+col/f2/scope/chunk_planes.c	loop*2	transpose_u8_scalar
+col/f2/scope/chunk_planes.c	loop*6	transpose_u8_neon
+col/f2/scope/chunk_planes.c	loop*8	transpose_u8_avx2
 col/f2/scope/chunk_tree.c	allocate	lru_keep opt_index_read opt_lru_alloc_victim read_opt_sub_payload
 col/f2/scope/chunk_tree.c	allocate loop	sift_scope_ctree_read_em_directory
 col/f2/scope/chunk_tree.c	allocate*2 loop*2	read_em_ranges

@@ -472,6 +472,7 @@ extern uint64 sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 s
 									   uint64 *new_blob_off, ScopeSubIndexPatch *patch);
 /* Whether spans read from a summary transpose within its rawlen raw bytes: each record at least a byte wide, all of its records inside */
 extern bool sift_scope_spans_valid(const ScopePlaneSpan *spans, uint32 nspans, uint64 rawlen);
+extern void sift_scope_planes_move(char *to, const char *from, uint64 nrec, uint32 width, bool put);
 extern bool sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 									const ScopePlaneSpan *spans, uint32 nspans, bool put);
 extern bool sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, uint64 cold_end,

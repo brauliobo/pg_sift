@@ -6,8 +6,16 @@
 #include "core/host.h"
 
 #include "col/f2/preagg/v2_soa_int.h"
+#include "core/cpu.h"
+#include "core/varint.h"
 
 #include <math.h>
+
+#if defined(__x86_64__)
+#include <immintrin.h>
+#elif defined(SIFT_HAVE_NEON)
+#include <arm_neon.h>
+#endif
 
 static inline bool
 f8_is_exact_scaled_i64(double d, int shift, int64 *out)
@@ -461,4 +469,450 @@ sift_soa_unpack_float_meas(SiftSpan *sp, uint32 n, const uint64 *rows, SiftPreag
 		pfree(spv);
 	}
 	return sift_soa_unpack_float_payload(sp, n, dst);
+}
+
+/* ---- SIMD encode helpers for PAG2 SoA integer streams ---- */
+
+static inline uint32
+soa_varint_len(uint64 v)
+{
+	uint8		buf[10];
+
+	return (uint32) (sift_put_varint(buf, v) - buf);
+}
+
+#if defined(__x86_64__)
+static SIFT_TARGET_AVX2 void
+scan_minmax_nruns_avx2(const uint64 *vals, uint32 n, bool is_signed,
+					   uint64 *min_out, uint64 *max_out, uint32 *nruns_out)
+{
+	const uint64 bias_u = is_signed ? UINT64_C(0) : UINT64_C(0x8000000000000000);
+	const __m256i bias = _mm256_set1_epi64x((int64) bias_u);
+	__m256i		vmin = _mm256_set1_epi64x((int64) (vals[0] ^ bias_u));
+	__m256i		vmax = vmin;
+	uint32		nruns = 1;
+	uint32		i = 1;
+	int64		mn_arr[4],
+				mx_arr[4];
+	int64		mn,
+				mx;
+
+	for (; i + 4u <= n; i += 4u)
+	{
+		const __m256i v = _mm256_loadu_si256((const __m256i *) (vals + i));
+		const __m256i prev = _mm256_loadu_si256((const __m256i *) (vals + i - 1));
+		const __m256i eq = _mm256_cmpeq_epi64(v, prev);
+		const __m256i vb = _mm256_xor_si256(v, bias);
+
+		nruns += 4u - (uint32) __builtin_popcount((uint32) _mm256_movemask_pd((__m256d) eq));
+		vmin = _mm256_blendv_epi8(vmin, vb, _mm256_cmpgt_epi64(vmin, vb));
+		vmax = _mm256_blendv_epi8(vmax, vb, _mm256_cmpgt_epi64(vb, vmax));
+	}
+	_mm256_storeu_si256((__m256i *) mn_arr, vmin);
+	_mm256_storeu_si256((__m256i *) mx_arr, vmax);
+	mn = mn_arr[0];
+	mx = mx_arr[0];
+	for (int k = 1; k < 4; k++)
+	{
+		if (mn_arr[k] < mn)
+			mn = mn_arr[k];
+		if (mx_arr[k] > mx)
+			mx = mx_arr[k];
+	}
+	for (; i < n; i++)
+	{
+		const int64 vb = (int64) (vals[i] ^ bias_u);
+
+		if (vb < mn)
+			mn = vb;
+		if (vb > mx)
+			mx = vb;
+		if (vals[i] != vals[i - 1])
+			nruns++;
+	}
+	*min_out = (uint64) mn ^ bias_u;
+	*max_out = (uint64) mx ^ bias_u;
+	*nruns_out = nruns;
+}
+
+static SIFT_TARGET_AVX2 void
+delta_minmax_avx2(const uint64 *vals, uint32 n, int64 *dmin_out, int64 *dmax_out)
+{
+	int64		dmin = (int64) (vals[1] - vals[0]);
+	int64		dmax = dmin;
+	__m256i		vmin = _mm256_set1_epi64x(dmin);
+	__m256i		vmax = vmin;
+	uint32		i = 2;
+	int64		mn_arr[4],
+				mx_arr[4];
+
+	for (; i + 4u <= n; i += 4u)
+	{
+		const __m256i cur = _mm256_loadu_si256((const __m256i *) (vals + i));
+		const __m256i prev = _mm256_loadu_si256((const __m256i *) (vals + i - 1));
+		const __m256i d = _mm256_sub_epi64(cur, prev);
+
+		vmin = _mm256_blendv_epi8(vmin, d, _mm256_cmpgt_epi64(vmin, d));
+		vmax = _mm256_blendv_epi8(vmax, d, _mm256_cmpgt_epi64(d, vmax));
+	}
+	_mm256_storeu_si256((__m256i *) mn_arr, vmin);
+	_mm256_storeu_si256((__m256i *) mx_arr, vmax);
+	for (int k = 0; k < 4; k++)
+	{
+		if (mn_arr[k] < dmin)
+			dmin = mn_arr[k];
+		if (mx_arr[k] > dmax)
+			dmax = mx_arr[k];
+	}
+	for (; i < n; i++)
+	{
+		const int64 d = (int64) (vals[i] - vals[i - 1]);
+
+		if (d < dmin)
+			dmin = d;
+		if (d > dmax)
+			dmax = d;
+	}
+	*dmin_out = dmin;
+	*dmax_out = dmax;
+}
+
+static SIFT_TARGET_AVX2 bool
+exc_scan_avx2(const uint64 *vals, uint32 n, uint64 for_base, uint64 lim,
+			  bool is_signed, uint32 max_exc, uint32 *nexc_out, uint64 *extra_bytes_out)
+{
+	const __m256i vbase = _mm256_set1_epi64x((int64) for_base);
+	const __m256i vsign = _mm256_set1_epi64x((int64) UINT64_C(0x8000000000000000));
+	const __m256i vlim = _mm256_set1_epi64x((int64) (lim ^ UINT64_C(0x8000000000000000)));
+	uint32		nexc = 0;
+	uint32		prev_idx = 0;
+	uint64		eb = 0;
+	uint32		i = 0;
+
+	for (; i + 4u <= n; i += 4u)
+	{
+		const __m256i d = _mm256_sub_epi64(_mm256_loadu_si256((const __m256i *) (vals + i)), vbase);
+		const __m256i gt = _mm256_cmpgt_epi64(_mm256_xor_si256(d, vsign), vlim);
+		uint32		m = (uint32) _mm256_movemask_pd((__m256d) gt);
+
+		while (m != 0)
+		{
+			const uint32 idx = i + (uint32) __builtin_ctz(m);
+
+			m &= m - 1u;
+			if (++nexc > max_exc)
+				return false;
+			eb += soa_varint_len(idx - prev_idx) +
+				soa_varint_len(is_signed ? sift_zigzag((int64) vals[idx]) : vals[idx]);
+			prev_idx = idx;
+		}
+	}
+	for (; i < n; i++)
+	{
+		if (vals[i] - for_base > lim)
+		{
+			if (++nexc > max_exc)
+				return false;
+			eb += soa_varint_len(i - prev_idx) +
+				soa_varint_len(is_signed ? sift_zigzag((int64) vals[i]) : vals[i]);
+			prev_idx = i;
+		}
+	}
+	*nexc_out = nexc;
+	*extra_bytes_out = eb;
+	return true;
+}
+
+static SIFT_TARGET_AVX2 void
+sub_base_u64_avx2(const uint64 *vals, uint32 n, uint64 base, uint64 *out)
+{
+	const __m256i vb = _mm256_set1_epi64x((int64) base);
+	uint32		i = 0;
+
+	for (; i + 4u <= n; i += 4u)
+		_mm256_storeu_si256((__m256i *) (out + i),
+							_mm256_sub_epi64(_mm256_loadu_si256((const __m256i *) (vals + i)), vb));
+	for (; i < n; i++)
+		out[i] = vals[i] - base;
+}
+
+static SIFT_TARGET_AVX2 void
+sub_delta_u64_avx2(const uint64 *vals, uint32 n, uint64 delta_min, uint64 *out)
+{
+	const __m256i vd = _mm256_set1_epi64x((int64) delta_min);
+	uint32		i = 1;
+
+	for (; i + 4u <= n; i += 4u)
+	{
+		const __m256i cur = _mm256_loadu_si256((const __m256i *) (vals + i));
+		const __m256i prev = _mm256_loadu_si256((const __m256i *) (vals + i - 1));
+
+		_mm256_storeu_si256((__m256i *) (out + i - 1), _mm256_sub_epi64(_mm256_sub_epi64(cur, prev), vd));
+	}
+	for (; i < n; i++)
+		out[i - 1u] = (vals[i] - vals[i - 1u]) - delta_min;
+}
+#elif defined(SIFT_HAVE_NEON)
+static void
+scan_minmax_nruns_neon(const uint64 *vals, uint32 n, bool is_signed,
+					   uint64 *min_out, uint64 *max_out, uint32 *nruns_out)
+{
+	const uint64 bias_u = is_signed ? UINT64_C(0) : UINT64_C(0x8000000000000000);
+	const uint64x2_t bias = vdupq_n_u64(bias_u);
+	int64x2_t	vmin = vdupq_n_s64((int64) (vals[0] ^ bias_u));
+	int64x2_t	vmax = vmin;
+	uint32		nruns = 1;
+	uint32		i = 1;
+	int64		mn,
+				mx;
+
+	for (; i + 2u <= n; i += 2u)
+	{
+		const uint64x2_t v = vld1q_u64(vals + i);
+		const uint64x2_t prev = vld1q_u64(vals + i - 1);
+		const uint64x2_t eq = vceqq_u64(v, prev);
+		const int64x2_t vb = vreinterpretq_s64_u64(veorq_u64(v, bias));
+
+		nruns += (uint32) ((vgetq_lane_u64(eq, 0) == 0) + (vgetq_lane_u64(eq, 1) == 0));
+		vmin = vbslq_s64(vcltq_s64(vb, vmin), vb, vmin);
+		vmax = vbslq_s64(vcgtq_s64(vb, vmax), vb, vmax);
+	}
+	mn = Min(vgetq_lane_s64(vmin, 0), vgetq_lane_s64(vmin, 1));
+	mx = Max(vgetq_lane_s64(vmax, 0), vgetq_lane_s64(vmax, 1));
+	for (; i < n; i++)
+	{
+		const int64 vb = (int64) (vals[i] ^ bias_u);
+
+		if (vb < mn)
+			mn = vb;
+		if (vb > mx)
+			mx = vb;
+		if (vals[i] != vals[i - 1])
+			nruns++;
+	}
+	*min_out = (uint64) mn ^ bias_u;
+	*max_out = (uint64) mx ^ bias_u;
+	*nruns_out = nruns;
+}
+
+static void
+delta_minmax_neon(const uint64 *vals, uint32 n, int64 *dmin_out, int64 *dmax_out)
+{
+	int64		dmin = (int64) (vals[1] - vals[0]);
+	int64		dmax = dmin;
+	int64x2_t	vmin = vdupq_n_s64(dmin);
+	int64x2_t	vmax = vmin;
+	uint32		i = 2;
+
+	for (; i + 2u <= n; i += 2u)
+	{
+		const int64x2_t d = vreinterpretq_s64_u64(vsubq_u64(vld1q_u64(vals + i), vld1q_u64(vals + i - 1)));
+
+		vmin = vbslq_s64(vcltq_s64(d, vmin), d, vmin);
+		vmax = vbslq_s64(vcgtq_s64(d, vmax), d, vmax);
+	}
+	dmin = Min(dmin, Min(vgetq_lane_s64(vmin, 0), vgetq_lane_s64(vmin, 1)));
+	dmax = Max(dmax, Max(vgetq_lane_s64(vmax, 0), vgetq_lane_s64(vmax, 1)));
+	for (; i < n; i++)
+	{
+		const int64 d = (int64) (vals[i] - vals[i - 1]);
+
+		if (d < dmin)
+			dmin = d;
+		if (d > dmax)
+			dmax = d;
+	}
+	*dmin_out = dmin;
+	*dmax_out = dmax;
+}
+
+static void
+sub_base_u64_neon(const uint64 *vals, uint32 n, uint64 base, uint64 *out)
+{
+	const uint64x2_t vb = vdupq_n_u64(base);
+	uint32		i = 0;
+
+	for (; i + 2u <= n; i += 2u)
+		vst1q_u64(out + i, vsubq_u64(vld1q_u64(vals + i), vb));
+	for (; i < n; i++)
+		out[i] = vals[i] - base;
+}
+
+static void
+sub_delta_u64_neon(const uint64 *vals, uint32 n, uint64 delta_min, uint64 *out)
+{
+	const uint64x2_t vd = vdupq_n_u64(delta_min);
+	uint32		i = 1;
+
+	for (; i + 2u <= n; i += 2u)
+		vst1q_u64(out + i - 1, vsubq_u64(vsubq_u64(vld1q_u64(vals + i), vld1q_u64(vals + i - 1)), vd));
+	for (; i < n; i++)
+		out[i - 1u] = (vals[i] - vals[i - 1u]) - delta_min;
+}
+#endif
+
+void
+sift_soa_scan_minmax_nruns(const uint64 *vals, uint32 n, bool is_signed,
+						   uint64 *min_out, uint64 *max_out, uint32 *nruns_out)
+{
+#if defined(__x86_64__)
+	if (n >= 8u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+	{
+		scan_minmax_nruns_avx2(vals, n, is_signed, min_out, max_out, nruns_out);
+		return;
+	}
+#elif defined(SIFT_HAVE_NEON)
+	if (n >= 4u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+	{
+		scan_minmax_nruns_neon(vals, n, is_signed, min_out, max_out, nruns_out);
+		return;
+	}
+#endif
+	{
+		uint32		nruns = 1;
+
+		if (is_signed)
+		{
+			int64		mn = (int64) vals[0],
+						mx = (int64) vals[0];
+
+			for (uint32 i = 1; i < n; i++)
+			{
+				const int64 s = (int64) vals[i];
+
+				if (s < mn)
+					mn = s;
+				if (s > mx)
+					mx = s;
+				if (vals[i] != vals[i - 1])
+					nruns++;
+			}
+			*min_out = (uint64) mn;
+			*max_out = (uint64) mx;
+		}
+		else
+		{
+			uint64		mn = vals[0],
+						mx = vals[0];
+
+			for (uint32 i = 1; i < n; i++)
+			{
+				const uint64 u = vals[i];
+
+				if (u < mn)
+					mn = u;
+				if (u > mx)
+					mx = u;
+				if (u != vals[i - 1])
+					nruns++;
+			}
+			*min_out = mn;
+			*max_out = mx;
+		}
+		*nruns_out = nruns;
+	}
+}
+
+void
+sift_soa_delta_minmax(const uint64 *vals, uint32 n, int64 *dmin_out, int64 *dmax_out)
+{
+#if defined(__x86_64__)
+	if (n >= 8u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+	{
+		delta_minmax_avx2(vals, n, dmin_out, dmax_out);
+		return;
+	}
+#elif defined(SIFT_HAVE_NEON)
+	if (n >= 4u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+	{
+		delta_minmax_neon(vals, n, dmin_out, dmax_out);
+		return;
+	}
+#endif
+	{
+		int64		dmin = (int64) (vals[1] - vals[0]);
+		int64		dmax = dmin;
+
+		for (uint32 i = 2; i < n; i++)
+		{
+			const int64 d = (int64) (vals[i] - vals[i - 1]);
+
+			if (d < dmin)
+				dmin = d;
+			if (d > dmax)
+				dmax = d;
+		}
+		*dmin_out = dmin;
+		*dmax_out = dmax;
+	}
+}
+
+bool
+sift_soa_exc_scan(const uint64 *vals, uint32 n, uint64 for_base, uint64 lim,
+				  bool is_signed, uint32 max_exc, uint32 *nexc_out, uint64 *extra_bytes_out)
+{
+#if defined(__x86_64__)
+	if (n >= 16u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+		return exc_scan_avx2(vals, n, for_base, lim, is_signed, max_exc, nexc_out, extra_bytes_out);
+#endif
+	{
+		uint32		nexc = 0;
+		uint32		prev_idx = 0;
+		uint64		eb = 0;
+
+		for (uint32 i = 0; i < n; i++)
+		{
+			if (vals[i] - for_base > lim)
+			{
+				if (++nexc > max_exc)
+					return false;
+				eb += soa_varint_len(i - prev_idx) +
+					soa_varint_len(is_signed ? sift_zigzag((int64) vals[i]) : vals[i]);
+				prev_idx = i;
+			}
+		}
+		*nexc_out = nexc;
+		*extra_bytes_out = eb;
+		return true;
+	}
+}
+
+void
+sift_soa_sub_base_u64(const uint64 *vals, uint32 n, uint64 base, uint64 *out)
+{
+#if defined(__x86_64__)
+	if (n >= 8u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+	{
+		sub_base_u64_avx2(vals, n, base, out);
+		return;
+	}
+#elif defined(SIFT_HAVE_NEON)
+	if (n >= 4u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+	{
+		sub_base_u64_neon(vals, n, base, out);
+		return;
+	}
+#endif
+	for (uint32 i = 0; i < n; i++)
+		out[i] = vals[i] - base;
+}
+
+void
+sift_soa_sub_delta_u64(const uint64 *vals, uint32 n, uint64 delta_min, uint64 *out)
+{
+#if defined(__x86_64__)
+	if (n >= 8u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+	{
+		sub_delta_u64_avx2(vals, n, delta_min, out);
+		return;
+	}
+#elif defined(SIFT_HAVE_NEON)
+	if (n >= 4u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+	{
+		sub_delta_u64_neon(vals, n, delta_min, out);
+		return;
+	}
+#endif
+	for (uint32 i = 1; i < n; i++)
+		out[i - 1u] = (vals[i] - vals[i - 1u]) - delta_min;
 }
