@@ -75,7 +75,7 @@ ORDER BY relation::text;
  facts_col                           | sift_col    |        1 | 2000 |   100.00 |     40.96 | L0:0 L1:0 L2:1 (1 partns)
  mem1_entity_id_scope_a_sift_journal | sift_col    |        1 |   50 |   100.00 |   1146.88 | 1 segs, 1 units (F1)
  preagg_day                          | sift_preagg |          | 2000 |    91.69 |     40.96 | 
- scope_a_idx                         | sift_scope  |          | 2000 |    83.15 |     40.96 | 
+ scope_a_idx                         | sift_scope  |          | 2000 |    83.23 |     40.96 | 
 (4 rows)
 
 DO $$

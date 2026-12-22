@@ -98,7 +98,8 @@ sift_scope_plan_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 	memset(out, 0, sizeof(*out));
 	if (index == NULL || ledger == NULL ||
 		index->rd_rel->relam != sift_catalog()->scope_am ||
-		!sift_f24_ext_write_allowed())
+		!sift_f24_ext_write_allowed() ||
+		sift_meta_resolve_minor(index) < SIFT_F2_FMT_2_4)
 		return false;
 
 	out->hdr.magic = SIFT_SCOPE_SYNOPSIS_MAGIC;
@@ -317,6 +318,7 @@ sift_scope_plan_synopsis_apply(Page page, const SiftScopePlanSynopsis *syn, bool
 	const Size	prev_size = m->common.struct_size;
 
 	if (has_syn && syn != NULL && sift_f24_ext_write_allowed() &&
+		m->common.format_minor >= SIFT_F2_FMT_2_4 &&
 		syn->hdr.ntop_keys <= SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS)
 	{
 		const Size	syn_bytes = sift_scope_plan_synopsis_bytes(syn->hdr.ntop_keys);
@@ -339,8 +341,6 @@ sift_scope_plan_synopsis_apply(Page page, const SiftScopePlanSynopsis *syn, bool
 				memset(SiftPageGetData(page) + base_end + syn_bytes, 0, prev_size - (base_end + syn_bytes));
 			m->common.compat_flags &= ~SIFT_META_TAIL_SYNOPSIS_MASK;
 			m->common.compat_flags |= SIFT_F25_SCOPE_SYNOPSIS;
-			if (m->common.format_minor < SIFT_F2_FMT_2_4)
-				m->common.format_minor = SIFT_F2_FMT_2_4;
 			sift_meta_seal(page, base_end + syn_bytes);
 			return;
 		}

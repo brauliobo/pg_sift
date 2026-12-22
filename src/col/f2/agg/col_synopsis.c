@@ -422,7 +422,8 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only)
 		const SiftColMetaPageData m = sift_col_meta_read_inline(rel, &ents, &nents);
 		uint32		total_parts = 0;
 
-		if (m.nscopes != 0 || m.total_rows <= m.total_dead || (local_only && m.npartitions > 1))
+		if (m.common.format_minor < SIFT_F2_FMT_2_4 || m.nscopes != 0 ||
+			m.total_rows <= m.total_dead || (local_only && m.npartitions > 1))
 		{
 			if (ents != NULL)
 				pfree(ents);
@@ -453,6 +454,7 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only)
 			const Size	base_end = sift_col_meta_base_size(cur);
 
 			if (cur->manifest_version == target_version &&
+				cur->common.format_minor >= SIFT_F2_FMT_2_4 &&
 				base_end + syn_bytes <= SIFT_PAGE_PAYLOAD)
 			{
 				Page		page;
@@ -483,8 +485,6 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only)
 					memset(SiftPageGetData(page) + base_end + syn_bytes, 0, prev_size - (base_end + syn_bytes));
 				m->common.compat_flags &= ~SIFT_META_TAIL_SYNOPSIS_MASK;
 				m->common.compat_flags |= SIFT_F25_COL_SYNOPSIS;
-				if (m->common.format_minor < SIFT_F2_FMT_2_4)
-					m->common.format_minor = SIFT_F2_FMT_2_4;
 				sift_meta_seal(page, base_end + syn_bytes);
 				sift_xlog_done(&x);
 				sift_meta_memo_inval(rel);

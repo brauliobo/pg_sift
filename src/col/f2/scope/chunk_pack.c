@@ -819,7 +819,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 
 		if (nchunks == 1 && cold_data_len > 0 && hot_data_len > 0 &&
 			cold_data_len + hot_data_len <= SIFT_SCOPE_COMPACT_BYTES &&
-			em_raw_len == 0 && route_raw_len <= SIFT_SCOPE_CHUNK_BYTES && dset_rng.raw_len <= SIFT_SCOPE_CHUNK_BYTES && lazy_rng.raw_len <= SIFT_SCOPE_CHUNK_BYTES && opt_dir_rng.raw_len == 0 && dict_raw_len <= SIFT_SCOPE_CHUNK_BYTES)
+			em_raw_len == 0 && route_raw_len <= SIFT_SCOPE_CHUNK_BYTES && dset_rng.raw_len <= SIFT_SCOPE_CHUNK_BYTES && lazy_rng.raw_len <= SIFT_SCOPE_CHUNK_BYTES && opt_dir_rng.raw_len <= SIFT_SCOPE_CHUNK_BYTES && dict_raw_len <= SIFT_SCOPE_CHUNK_BYTES)
 		{
 			StringInfoData compact;
 			uint32		whole_crc = 0;

@@ -124,17 +124,17 @@ FROM unnest(ARRAY['f24_mix_20', 'f24_mix_21', 'f24_mix_22', 'f24_mix_23']::regcl
 	LATERAL sift.index_format(r) f
 ORDER BY 1;
 
--- 3. Capability bit boundary: bits 25..36 accepted (28 & 36 reserved); unknown bit 60 and future minor 6 rejected cleanly
+-- 3. Capability bit boundary: bits 25..36 accepted (28 & 36 reserved); unknown bit 62 and future minor 6 rejected cleanly
 SELECT sift._test_f2_upgrade_format('f24_col', 4, ((1::int8 << 37) - (1::int8 << 25))) AS caps_25_36_ok;
 SELECT sift._test_f2_upgrade_format('f24_col', 6, 0);
-SELECT sift._test_f2_upgrade_format('f24_col', 4, (1::int8 << 60));
+SELECT sift._test_f2_upgrade_format('f24_col', 4, (1::int8 << 62));
 
 -- 4. Strict unknown-feature vs corruption classification (zero quarantine rows)
--- 4a. Unknown read-required compat_flags bit 60 refuses open with feature_not_supported (0A000) without quarantining
+-- 4a. Unknown read-required compat_flags bit 62 refuses open with feature_not_supported (0A000) without quarantining
 CREATE TABLE f24_compat_rd (id int PRIMARY KEY, v int NOT NULL);
 INSERT INTO f24_compat_rd SELECT i, i * 3 FROM generate_series(1, 200) i;
 CREATE INDEX f24_compat_rd_idx ON f24_compat_rd USING sift_col (id, v);
-SELECT pg_temp.set_meta_flags('f24_compat_rd_idx', (1::int8 << 60), 0);
+SELECT pg_temp.set_meta_flags('f24_compat_rd_idx', (1::int8 << 62), 0);
 SELECT count(*) FROM sift.check('f24_compat_rd_idx', true);
 
 -- 4b. Unknown write-required ro_compat_flags bit 60 allows reads and refuses writes cleanly without quarantining
