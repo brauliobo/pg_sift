@@ -136,7 +136,7 @@ pool_fit_spill(SiftScopePool *p)
 	uint64		room = spill_room(p->limit);
 
 	if (s->blk >= SIFT_SCOPE_SPILL_BLK && p->shared != NULL && p->shared->limit / 24 > room)
-		room = p->shared->limit / 24;
+		room = Min(p->shared->limit / 24, (uint64) 48 * 1024);
 	s->blk = (uint32) Min((uint64) s->blk, Max(room, (uint64) BLCKSZ));
 	s->nslots = Max(1, Min(s->nslots, sift_scpool_read_slots(p->limit, s->blk)));
 }

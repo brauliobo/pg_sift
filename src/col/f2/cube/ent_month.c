@@ -310,7 +310,8 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[
 		a->bin_slot[m] = (m < a->shape.nmeas && ((a->shape.bin_meas >> m) & 1)) ? (int8) a->nbins++ : -1;
 	a->slot_size = sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf) + (Size) a->nbins * 5 * sizeof(uint64);
 	a->budget = Max((Size) sift_limit_or(scope_em_budget, Max(budget, SIFT_EM_MIN_BUDGET)), 256 * sizeof(uint32) + sift_em_slot_width(a));
-	a->frame_blk = (uint32) Min(EM_FRAME_BLK, Max(BLCKSZ, a->budget / (2 * EM_FAN_IN)));
+	a->fan_in = (uint32) Min((Size) EM_FAN_IN, Max((Size) 16, a->budget / (2 * BLCKSZ)));
+	a->frame_blk = (uint32) Min(EM_FRAME_BLK, Max(BLCKSZ, a->budget / (2 * a->fan_in)));
 	for (a->nparts = EM_PARTS_MAX; a->nparts >= 2 && (Size) a->nparts * EM_PART_MEM * 4 > a->budget; a->nparts /= 2)
 		;
 	a->nparts = temp_file_limit != 0 && a->nparts >= 2 ? a->nparts : 0;
@@ -404,7 +405,7 @@ sift_em_flush_frame(BufFile *f, StringInfo fbuf)
 		Size		clen;
 
 		packed = palloc(cap);
-		clen = sift_colz_compress(codec, codec == SIFT_CC_ALG_ZSTD ? 3 : 0, fbuf->data, fbuf->len, packed, cap);
+		clen = sift_colz_compress(codec, codec == SIFT_CC_ALG_ZSTD ? 5 : 0, fbuf->data, fbuf->len, packed, cap);
 		if (clen > 0 && clen < (Size) fbuf->len)
 		{
 			fh.comp_len = (uint32) clen;
@@ -581,14 +582,14 @@ sift_em_spill(SiftEntityMonthAcc *a)
 	/* The slots are the last input of the lowest tier. Higher tiers consume only files. */
 	uint64		count = ++a->spills;
 
-	em_write_run(a, a->nruns - (count % EM_FAN_IN == 0 ? EM_FAN_IN - 1 : 0), old);
+	em_write_run(a, a->nruns - (count % a->fan_in == 0 ? a->fan_in - 1 : 0), old);
 	em_release_dims(a, false);
 	a->n = 0;
 	sift_em_cache_clear(a);
-	while (count % (EM_FAN_IN * EM_FAN_IN) == 0)
+	while (count % ((uint64) a->fan_in * a->fan_in) == 0)
 	{
-		em_write_run(a, a->nruns - EM_FAN_IN, old);
-		count /= EM_FAN_IN;
+		em_write_run(a, a->nruns - a->fan_in, old);
+		count /= a->fan_in;
 	}
 	if (a->ht != NULL)
 		memset(a->ht, 0, sizeof(uint32) * a->ht_cap);
@@ -970,9 +971,9 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 		return false;
 	if (a->n == 0 && a->nruns == 0)
 		return true;
-	while (a->nruns + (a->n != 0) > EM_FAN_IN)
+	while (a->nruns + (a->n != 0) > a->fan_in)
 	{
-		uint32		take = 2 + (a->nruns + (a->n != 0) - 2) % (EM_FAN_IN - 1);
+		uint32		take = 2 + (a->nruns + (a->n != 0) - 2) % (a->fan_in - 1);
 
 		em_write_run(a, a->nruns - take + (a->n != 0), CurrentMemoryContext);
 		em_release_dims(a, false);

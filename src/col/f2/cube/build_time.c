@@ -247,7 +247,7 @@ sift_sbld_time_emit(SiftScopeBuild *b, SiftEmitStream *st, KeyAcc *k, SiftKeyRec
 	if (temp_file_limit == 0)
 		t->directory.limit = b->budget;
 	sift_scpool_attach_budget(&t->directory, b->pool_budget);
-	sift_scpool_init(&t->block, CurrentMemoryContext, sift_sbld_temp_pool_limit(b->budget));
+	sift_scpool_init_blk(&t->block, CurrentMemoryContext, sift_sbld_temp_pool_limit(b->budget), SIFT_SCOPE_SPILL_BLK, 1);
 	sift_scpool_attach_budget(&t->block, b->pool_budget);
 	sift_scpool_seal(&t->cubes);
 	rec->root.all_cube_len = write_cube(&out.block, &k->l2_all);

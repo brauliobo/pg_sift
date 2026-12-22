@@ -104,7 +104,7 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 	b->pool_budget = b->spec.pool_budget != NULL ? b->spec.pool_budget : &b->local_pool_budget;
 	if (b->pool_budget->live_cx == NULL)
 		b->pool_budget->live_cx = b->mcxt;
-	sift_scpool_init(&b->l0pool, b->run_cx, pool_limit);
+	sift_scpool_init_blk(&b->l0pool, b->run_cx, pool_limit, SIFT_SCOPE_SPILL_BLK, 1);
 	sift_scpool_init_entries(&b->entries_pool, b->run_cx);
 	if (temp_file_limit == 0)
 		b->entries_pool.limit = Max(b->budget, b->entries_pool.limit);

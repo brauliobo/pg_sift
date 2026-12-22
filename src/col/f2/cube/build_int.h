@@ -383,7 +383,7 @@ sift_sbld_hard_cap(const SiftScopeBuild *b)
 {
 	if (b->spec.envelope == NULL)
 		return b->budget;
-	return Min(b->budget, b->env_cap + (b->spec.envelope->budget - b->spec.envelope->soft_limit));
+	return Min(b->budget, b->env_cap + (b->spec.envelope->budget - b->spec.envelope->soft_limit) / 2);
 }
 
 extern Size sift_sbld_room(SiftScopeBuild *b, Size used);

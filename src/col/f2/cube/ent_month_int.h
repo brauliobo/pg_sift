@@ -92,7 +92,8 @@ struct SiftEntityMonthAcc
 	bool		has_cut;		/* bin_cut holds the cuts of shape.bin_meas: else no bin is known */
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	Size		budget;
-	uint32		frame_blk;		/* the raw bytes of a spill frame: EM_FAN_IN of them fit in half the budget */
+	uint32		fan_in;			/* max spill runs merged at once, bounded so fan_in frames fit in half the budget */
+	uint32		frame_blk;		/* the raw bytes of a spill frame: fan_in of them fit in half the budget */
 	Size		slot_size;
 	int8		bin_slot[SIFT_SCOPE_MEAS_CAP];
 	uint8		nbins;
