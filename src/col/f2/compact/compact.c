@@ -223,6 +223,8 @@ sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size inc
 		b = sift_epoch_sink_largest(&s->es);
 		if (b < 0)
 			return;
+		if (s->spec->nsort == 0 && s->es.items[b].rb->n < sift_f2_granule_rows() && used + incoming < s->mem->budget)
+			return;
 		s->cut_deferred = merge != NULL && used < s->mem->budget && sift_compact_merge_under(merge, s->es.items[b].rb);
 		if (s->cut_deferred)
 			return;
