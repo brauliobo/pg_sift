@@ -168,6 +168,13 @@ sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *
 		for (int out = 0; spec->list_lookup != NULL && out < lengthof(spec->list_lookup->out); out++)
 			if (spec->list_lookup->out[out] != NULL && strcmp(name, spec->list_lookup->out[out]) == 0)
 				leaf = base->ncols + out;
+		if (leaf < 0 && paths.group >= 0)
+		{
+			const int fact = find_leaf(base, -1, name);
+
+			if (fact >= 0 && sift_col_def_has_path(&base->cols[fact]))
+				leaf = fact;
+		}
 		if (leaf < 0)
 			return psprintf("dimension \"%s\" is not in the selected base paths", name);
 		if (leaf < base->ncols && sift_preagg_dimension_kind(&base->cols[leaf]) == 0)

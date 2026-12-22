@@ -420,9 +420,11 @@ lookup_attr_excluded(const SiftAggSpec *spec, const SiftAggCol *c)
 static int
 lookup_attr_leaf_of(const SiftColSchema *schema, const SiftAggCol *c)
 {
-	if (schema == NULL || c->src != SAGG_SRC_ATTR || c->attno <= 0 || c->jleaf != 0)
+	if (schema == NULL || c->src != SAGG_SRC_ATTR)
 		return -1;
-	for (int i = 0; i < schema->ncols; i++)
+	if (sift_agg_vatt_is_json(c->attno) || c->jleaf > 0)
+		return sift_agg_vatt_is_json(c->attno) ? sift_agg_vatt_leaf(c->attno) : c->jleaf - 1;
+	for (int i = 0; c->attno > 0 && i < schema->ncols; i++)
 		if (schema->cols[i].attno == c->attno && !sift_col_def_has_path(&schema->cols[i]))
 			return i;
 	return -1;

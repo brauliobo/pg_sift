@@ -888,6 +888,7 @@ agg/plan/date_shift.c	loop	strip_same_relabel
 agg/plan/date_shift.c	loop*2	sift_agg_union_day_shifts
 agg/plan/date_shift.c	loop*3	values_shift_fd_ok
 agg/plan/date_trunc.c	loop	sift_agg_date_trunc_unit
+agg/plan/distinct_key.c	loop*2	col_only_elem_slot0
 agg/plan/distinct_key.c	loop*3	sift_agg_mapped_distinct_cells
 agg/plan/filter.c	allocate	sift_agg_compile_filter
 agg/plan/filter.c	loop	derived_qual

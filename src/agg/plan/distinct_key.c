@@ -26,6 +26,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/agg.h"
+#include "agg/expr/pg.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/int.h"
 #include "agg/plan/preagg_am.h"
@@ -196,6 +197,35 @@ sift_agg_distinct_key_presence(Query *q)
 	return found;
 }
 
+static bool
+col_only_elem_slot0(const SiftAggSpec *spec, const SiftAggCol *c)
+{
+	if (c->derive == 0)
+		return c->src == SAGG_SRC_ELEM && c->slot == 0;
+	{
+		const SiftAggDerive *d = &spec->derive[c->derive - 1];
+
+		if (d->kind != SVD_PG_EXPR)
+		{
+			for (int i = 0; i < d->ncond; i++)
+				if (!col_only_elem_slot0(spec, &d->cond[i]))
+					return false;
+			return col_only_elem_slot0(spec, &d->src);
+		}
+		{
+			SiftAggPgItem it;
+
+			sift_agg_pgexpr_item(spec, d, &it);
+			if (it.nin == 0)
+				return false;
+			for (int i = 0; i < it.nin; i++)
+				if (!col_only_elem_slot0(spec, &it.col[i]))
+					return false;
+			return true;
+		}
+	}
+}
+
 /*
  * Keep COUNT(DISTINCT row_key) exact when lowering it to SAGG_COUNT_ROWS would
  * lose a stored distinct id set: either an expansion feeds a lookup on element
@@ -219,8 +249,7 @@ sift_agg_mapped_distinct_cells(const AggPlan *p)
 					return true;
 				}
 	for (int i = 0; i < p->spec.nkeys; i++)
-		if ((p->spec.key[i].src == SAGG_SRC_ELEM && p->spec.key[i].slot == 0) ||
-			p->spec.key[i].derive > 0)
+		if (col_only_elem_slot0(&p->spec, &p->spec.key[i]))
 		{
 			has_elem_key = true;
 			break;

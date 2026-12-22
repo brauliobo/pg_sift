@@ -816,7 +816,7 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 	SiftPreaggPaths paths;
 	const char *why = read_decl(opt, &d);
 	const SiftListLookupDecl *lookup = d.paths.list_lookup;
-	int			nbase_dims;
+	int			nbase_dims, nelem_dims = 0, elem_dims[SIFT_PREAGG_MAX_DIMS];
 	if (why != NULL)
 		return why;
 	physical_schema.ncols = base->store->ncols;
@@ -826,14 +826,17 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 		return why;
 	if ((why = add_key_dims(s, index, base)) != NULL)
 		return why;
-	for (int i = 0; i < d.paths.ndims; i++)
-	{
-		const int leaf = paths.dim[i];
-		const SiftPreaggDimKind kind = leaf < schema->ncols ? sift_preagg_dimension_kind(&schema->cols[leaf]) : SIFT_PDIM_DICT32;
+	for (int pass = 0; pass < 2; pass++)
+		for (int i = 0; i < d.paths.ndims; i++)
+		{
+			const int leaf = paths.dim[i];
+			const bool is_fact = leaf < schema->ncols && schema->cols[leaf].parent < 0;
 
-		if (!add_dim(s, leaf, kind))
-			return "Too many dimensions.";
-	}
+			if (is_fact != (pass == 0)) continue;
+			if (!add_dim(s, leaf, leaf < schema->ncols ? sift_preagg_dimension_kind(&schema->cols[leaf]) : SIFT_PDIM_DICT32))
+				return "Too many dimensions.";
+			if (!is_fact) elem_dims[nelem_dims++] = leaf;
+		}
 	nbase_dims = c->ndims;
 	for (int m = 0; m < d.paths.nmeasures; m++)
 	{
@@ -905,11 +908,12 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 	s->group_leaf = paths.group;
 	if (paths.group >= 0)
 	{
+		const int	npre_map = c->ndims;
 		for (int leaf = 0; base->store->spec.map_key != NULL && leaf < schema->ncols; leaf++)
 			if (schema->cols[leaf].parent == paths.group && base->store->spec.map_key[leaf] &&
 				!add_dim(s, leaf, SIFT_PDIM_DICT32))
 				return "Too many dimensions to add the map key.";
-		if (d.paths.ndims == 0 && c->nmeasures == 0 && c->ndims == IndexRelationGetNumberOfKeyAttributes(index))
+		if (nelem_dims == 0 && c->nmeasures == 0 && c->ndims == npre_map)
 			return "UNNEST requires an element dimension or measure.";
 		c->flags = SIFT_PCUBE_ELEMENTS;
 		if (lookup != NULL || !base->store->spec.map_key || c->ndims == 0 || !base->store->spec.map_key[c->dim_leaf[c->ndims - 1]])
@@ -939,16 +943,16 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 			s->input_leaves = bms_add_member(s->input_leaves, paths.bypass);
 		s->dict_leaves = bms_del_member(s->dict_leaves, schema->ncols);
 		s->dict_leaves = bms_del_member(s->dict_leaves, schema->ncols + 1);
-		if (d.paths.per_fact && d.paths.ndims == 2 &&
-			paths.dim[0] == schema->ncols && paths.dim[1] == schema->ncols + 1)
+		if (d.paths.per_fact && nelem_dims == 2 &&
+			elem_dims[0] == schema->ncols && elem_dims[1] == schema->ncols + 1)
 		{
 			if (c->nmeasures == 0 || schema->cols[c->meas_leaf[0]].parent != paths.group)
 				return "Mapped per_fact rollups require an element measure.";
 		}
 	}
-	if ((c->flags & SIFT_PCUBE_PER_FACT) && d.paths.per_fact && d.paths.ndims >= 1 &&
+	if ((c->flags & SIFT_PCUBE_PER_FACT) && d.paths.per_fact && nelem_dims >= 1 &&
 		c->nmeasures > 0 && schema->cols[c->meas_leaf[0]].parent == paths.group)
-		per_fact_rollups(&s->plan, paths.dim, d.paths.ndims);
+		per_fact_rollups(&s->plan, elem_dims, nelem_dims);
 	if (grouping_sets != NULL &&
 		(why = apply_grouping_sets(s, heap, base, schema, &d, &paths, nbase_dims, grouping_sets)) != NULL)
 		return why;
