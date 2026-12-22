@@ -567,7 +567,7 @@ static uint64
 opt_blob_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, uint64 off, uint64 len, char *dst)
 {
 	const uint64 take = Min(len, b->raw_off + b->raw_len - off);
-	const int	slot = sid == SIFT_SCOPE_STREAM_DSET ? 0 : (sid == SIFT_SCOPE_STREAM_LAZY_GROUPS ? 1 : 2);
+	const int	slot = sid == SIFT_SCOPE_STREAM_DSET ? 0 : (sid == SIFT_SCOPE_STREAM_LAZY_GROUPS ? 1 : (sid == SIFT_SCOPE_STREAM_ROUTE ? 3 : 2));
 	ScopeOptCache *oc = &r->opt_cache[slot];
 
 	if (!oc->checked)
@@ -577,7 +577,10 @@ opt_blob_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, uint64
 	}
 	if (!oc->is_var)
 	{
-		reader_sub_read(r, sid, b->blob_off, b->blob_len, b->raw_len, 0, false, off - b->raw_off, take, dst);
+		const bool	use_planes = sid == SIFT_SCOPE_STREAM_ROUTE;
+
+		reader_sub_read(r, sid, b->blob_off, b->blob_len, b->raw_len,
+						use_planes ? r->route_start : 0, use_planes, off - b->raw_off, take, dst);
 		return take;
 	}
 	{
@@ -741,9 +744,10 @@ sift_ctree_read(void *arg, uint64 off, uint64 len, void *out)
 			}
 			else
 			{
-				take = Min(len, route_end - off);
-				reader_sub_read(r, SIFT_SCOPE_STREAM_ROUTE, r->hdr.reserved[0], r->hdr.reserved[1],
-								route_end - r->route_start, r->route_start, true, off - r->route_start, take, dst);
+				const ScopePackedRange rr = {.raw_off = r->route_start, .raw_len = route_end - r->route_start,
+											 .blob_off = r->hdr.reserved[0], .blob_len = r->hdr.reserved[1]};
+
+				take = opt_blob_read(r, SIFT_SCOPE_STREAM_ROUTE, &rr, off, len, dst);
 			}
 		}
 		else if (off >= r->em_start)

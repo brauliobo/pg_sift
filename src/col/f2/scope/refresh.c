@@ -19,6 +19,7 @@
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 
+#include "col/f2/cube/absorbed.h"
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/pair_ckpt.h"
@@ -326,6 +327,13 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 										 (ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
 			if (ref->flags & SIFT_SCOPEREF_ACTIVE)
 			{
+				if (storage->build != NULL && !ranged && !diff->partial)
+				{
+					storage->build->ledger.header.total_linked_rows = spec.nrows;
+					storage->build->ledger.links_base_rows = true;
+					storage->build->ledger.scope_absorbed = spec.absorbed != NULL &&
+						(spec.absorbed->nentries > 0 || FullTransactionIdIsValid(spec.absorbed->seen));
+				}
 				if (ranged && changed->n > 0 && (old->hdr.flags & SIFT_SMETA_CODED_MEM) == 0)
 					sift_f2s_range_resume_record(owner, cfg.ord, summary != NULL ? summary->part_gen : ref->meta_gen,
 												 changed->keys[changed->n - 1], snap);

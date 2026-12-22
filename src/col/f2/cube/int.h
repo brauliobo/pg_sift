@@ -515,6 +515,7 @@ typedef struct SiftEmit
 	const uint64 *retired_gens;
 	uint32		nretired_gens;
 	const SiftScopePairMap *pairs;
+	SiftScopeSection pair_ckpt_v2;
 	SiftScopeSection member_postings;
 	SiftScopeSection entity_month;
 	const uint64 *part_owners;
@@ -729,6 +730,12 @@ extern void sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpe
 							   const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
 							   SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job);
 extern void sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
+struct SiftEmitStream;
+extern bool sift_refresh_join_key_stream(struct SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMeta *fresh,
+										 const SiftKeyPlan *plan, uint32 o_ord, const SiftScopeL2Root *froot,
+										 bool wide, SiftJoinRefFn ref_fn, void *ref_arg);
+extern bool sift_refresh_try_patch(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftScopeMeta *fresh,
+								   SiftEmit *em, bool renumber, bool track_pcontrib, bool wide, uint64 pool_inline);
 extern bool sift_refresh_part_local_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src, uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool, bool repair_all);
 extern bool sift_refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src, uint64 live_old_grans, uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool);
 
@@ -759,6 +766,9 @@ extern void sift_bloom_add(char *bits, uint32 nblocks, int64 member);
 extern uint32 sift_scope_topk_write(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs, uint32 nrings, bool wide);
 extern bool sift_scope_topk_open_blocks(SiftScopeMeta *m, bool wide);
 extern void sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void *dst);
+extern bool sift_scope_topk_can_append(const SiftScopeMeta *old, uint64 add_len);
+extern void sift_scope_topk_append_blocks(const SiftScopeMeta *old, const SiftScopeSection *pat_topk,
+										  SiftScopeWrite *out, uint16 *flags_out, uint64 *delta_out);
 extern bool sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows);
 struct SiftOptWriters;
 extern uint32 sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len, struct SiftOptWriters *opt);

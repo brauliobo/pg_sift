@@ -567,7 +567,7 @@ plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_
 				uint32		frec = footer_rec_size(sp[i].sec.tag);
 				uint32		fmax = fmin;
 
-				if (split_footers && frec > 0 && sp[i].nrec > 1 && sp[i].footer_len > SIFT_SCOPE_COMPACT_BYTES)
+				if (split_footers && frec > 0 && sp[i].nrec > 1 && sp[i].footer_len > SIFT_PAYLOAD_BYTES(2))
 				{
 					uint64		by_chunk = ceil_div_u64(sp[i].footer_len, SIFT_PAYLOAD_BYTES(2));
 

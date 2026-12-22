@@ -760,7 +760,13 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 		sift_emit_end_section(out, dir, nsec, s);
 	}
 
-	if (em->pairs != NULL)
+	if (em->pair_ckpt_v2.len > 0)
+	{
+		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2);
+		sift_scope_stream_range(out, &em->pair_ckpt_v2, 0, em->pair_ckpt_v2.len);
+		sift_emit_end_section(out, dir, nsec, s);
+	}
+	else if (em->pairs != NULL)
 	{
 		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2);
 		sift_pck2_write_pairs(out, em->pairs);

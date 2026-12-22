@@ -307,7 +307,7 @@ struct ScopeChunkReader
 	uint32		nlru;			/* the slots of lru in use */
 	ScopeSubLruSlot lru[SIFT_SCOPE_SUB_LRU_SLOTS];
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
-	ScopeOptCache opt_cache[3];
+	ScopeOptCache opt_cache[4];
 };
 
 extern void sift_scope_cow_key(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key);
@@ -486,6 +486,16 @@ extern void sift_ctree_read(void *arg, uint64 off, uint64 len, void *out);
 extern uint32 sift_scope_chunk_key_bound(const ScopeKeyLayout *kl, int64 key, bool upper);
 extern uint16 sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
 										 ScopeStreamSeg *segs, uint16 nsegs);
+extern uint16 sift_scope_preserve_stream_direct(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
+												uint64 stream_start, uint64 stream_end, ScopeStreamSeg *segs);
+extern uint64 sift_scope_pack_route_subs(const SiftScopeSection *raw_obj, const SiftScopeSecEntry *dir, uint32 nsec,
+										 uint64 route_start, uint64 route_raw_len, int level, SiftScopeWrite *out,
+										 ScopeChunkReader *old_ctree, uint64 *out_off);
+extern void sift_scope_fill_chunk_keys(const SiftScopeSection *raw_obj, const ScopeKeyLayout *kl,
+									   const ScopeChunkReader *old_ctree, bool stable_cow, bool direct,
+									   const ScopeStreamSeg *hot_segs, uint16 nhot_segs,
+									   const ScopeStreamSeg *cold_segs, uint16 ncold_segs,
+									   ScopeKeyRangeChunk *chunks, uint16 nchunks);
 extern bool sift_scope_read_footer_meta(const SiftScopeSection *obj, const SiftScopeSecEntry *e, uint32 rec_size,
 										uint32 *nrec, uint64 *recs_off, uint64 *pool_len, bool *off64);
 extern uint16 sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,

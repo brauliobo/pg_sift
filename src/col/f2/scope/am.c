@@ -530,6 +530,8 @@ link_covered_rows(Relation index, Relation base, const SiftDerivedRecord *root, 
 	const SiftManifestScopeRef ref = summary_ref(root);
 	SiftScopeMeta meta;
 
+	if (build->ledger.links_base_rows)
+		return;
 	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
 	build->ledger.header.total_linked_rows = sift_f2s_named_rows(sift_plan_cache_get(base, CurrentMemoryContext), &meta);
 	build->ledger.links_base_rows = true;

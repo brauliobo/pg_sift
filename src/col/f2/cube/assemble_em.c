@@ -8,6 +8,10 @@
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/kept.h"
+#include "col/f2/cube/mpost.h"
+#include "col/f2/cube/opt_stream.h"
+#include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/part_contrib.h"
 
@@ -546,5 +550,413 @@ sift_refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, c
 		sift_scpool_close(&rebuilt_pool);
 	if (affected != NULL)
 		pfree(affected);
+	return true;
+}
+
+static bool
+read_sec_footer(const SiftScopeSection *sec, uint32 rec_size, uint32 *nrec_out, uint64 *recs_off_out, uint64 *pool_out, bool *off64_out)
+{
+	uint32		f[2];
+	uint64		pool,
+				extra,
+				rbytes;
+
+	if (sec->len < 16)
+		return false;
+	sift_scope_bytes_read(sec, sec->len - 16, sizeof(f), f);
+	sift_scope_bytes_read(sec, sec->len - 8, sizeof(pool), &pool);
+	extra = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0 ? (uint64) f[0] * sizeof(uint32) : 0;
+	rbytes = (uint64) f[0] * rec_size;
+	if (rbytes > sec->len - 16 || extra > sec->len - 16 - rbytes || pool > sec->len - 16 - extra - rbytes)
+		return false;
+	*nrec_out = f[0];
+	*recs_off_out = sec->len - 16 - extra - rbytes;
+	*pool_out = pool;
+	if (off64_out != NULL)
+		*off64_out = (f[1] & SIFT_SEC_FOOTER_OFF64) != 0;
+	return true;
+}
+
+static uint32
+sec_key_bound(const SiftScopeSection *sec, uint64 recs_off, uint32 lo, uint32 nrec, uint32 rec_size, uint32 key_ord, bool upper)
+{
+	uint32		hi = nrec;
+
+	if (lo < nrec)
+	{
+		uint32		ko;
+
+		sift_scope_bytes_read(sec, recs_off + (uint64) lo * rec_size, sizeof(ko), &ko);
+		if (!upper && ko >= key_ord)
+			return lo;
+		if (upper && ko > key_ord)
+			return lo;
+		if (upper && ko == key_ord)
+		{
+			uint32		p = lo + 1;
+
+			while (p < nrec && p - lo < 8)
+			{
+				sift_scope_bytes_read(sec, recs_off + (uint64) p * rec_size, sizeof(ko), &ko);
+				if (ko > key_ord)
+					return p;
+				p++;
+			}
+			lo = p;
+		}
+	}
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+		uint32		ko;
+
+		sift_scope_bytes_read(sec, recs_off + (uint64) mid * rec_size, sizeof(ko), &ko);
+		if (ko < key_ord || (upper && ko == key_ord))
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+static void
+patch_desc_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag,
+				   const SiftScopeSection *old_sec, const SiftScopeSection *pat_sec,
+				   const SiftRefreshJob *job, uint32 rec_size, bool is_year)
+{
+	uint32		old_nrec = 0, pat_nrec = 0, new_nrec = 0, cur = 0, pi = 0;
+	uint64		old_roff = 0, old_pool = 0, pat_roff = 0, pat_pool = 0;
+	uint64		s, delta, pool;
+	uint32		f[2];
+
+	if (!read_sec_footer(old_sec, rec_size, &old_nrec, &old_roff, &old_pool, NULL) ||
+		!read_sec_footer(pat_sec, rec_size, &pat_nrec, &pat_roff, &pat_pool, NULL))
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: malformed descriptor section footer"));
+	s = sift_emit_begin_section(out, dir, nsec, tag);
+	if (old_pool > 0)
+		sift_scope_stream_range(out, old_sec, 0, old_pool);
+	sift_scope_write_pad(out);
+	delta = out->len - s;
+	if (pat_pool > 0)
+		sift_scope_stream_range(out, pat_sec, 0, pat_pool);
+	sift_scope_write_pad(out);
+	pool = out->len - s;
+	for (uint32 ip = 0; ip < job->nplans; ip++)
+	{
+		const uint32 ord = job->plans[ip].old_ord;
+		const uint32 lo = sec_key_bound(old_sec, old_roff, cur, old_nrec, rec_size, ord, false);
+		const uint32 hi = sec_key_bound(old_sec, old_roff, lo, old_nrec, rec_size, ord, true);
+
+		if (lo > cur)
+		{
+			sift_scope_stream_range(out, old_sec, old_roff + (uint64) cur * rec_size, (uint64) (lo - cur) * rec_size);
+			new_nrec += lo - cur;
+		}
+		while (pi < pat_nrec)
+		{
+			uint32		ko;
+
+			sift_scope_bytes_read(pat_sec, pat_roff + (uint64) pi * rec_size, sizeof(ko), &ko);
+			if (ko < ip)
+			{
+				pi++;
+				continue;
+			}
+			if (ko > ip)
+				break;
+			if (is_year)
+			{
+				SiftScopeYearCell c;
+
+				sift_scope_bytes_read(pat_sec, pat_roff + (uint64) pi * sizeof(c), sizeof(c), &c);
+				c.key_ord = ord;
+				c.cube_off += delta;
+				sift_scope_write(out, &c, sizeof(c));
+			}
+			else
+			{
+				SiftScopeDayBlockEntry e;
+
+				sift_scope_bytes_read(pat_sec, pat_roff + (uint64) pi * sizeof(e), sizeof(e), &e);
+				e.key_ord = ord;
+				e.off += delta;
+				sift_scope_write(out, &e, sizeof(e));
+			}
+			new_nrec++;
+			pi++;
+		}
+		cur = hi;
+	}
+	if (cur < old_nrec)
+	{
+		sift_scope_stream_range(out, old_sec, old_roff + (uint64) cur * rec_size, (uint64) (old_nrec - cur) * rec_size);
+		new_nrec += old_nrec - cur;
+	}
+	f[0] = new_nrec;
+	f[1] = 0;
+	sift_scope_write(out, f, sizeof(f));
+	sift_scope_write(out, &pool, sizeof(pool));
+	sift_emit_end_section(out, dir, nsec, s);
+}
+
+bool
+sift_refresh_try_patch(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftScopeMeta *fresh,
+					   SiftEmit *em, bool renumber, bool track_pcontrib, bool wide, uint64 pool_inline)
+{
+	SiftScopePool pat_pool;
+	SiftScopeWrite pat_wr;
+	SiftEmit	pat_em;
+	SiftEmitStream *pst;
+	SiftScopeMeta patched;
+	SiftScopeSection pat_sec;
+	SiftOptWriters opt_wr = {0};
+	bool		use_opt;
+	uint32		fresh_ik = 0;
+	MemoryContext key_cx;
+	uint32		old_nnodes = 0, pat_nnodes = 0, old_nl2 = 0, pat_nl2 = 0;
+	uint64		old_l1_roff = 0, old_l1_pool = 0, pat_l1_roff = 0, pat_l1_pool = 0;
+	uint64		old_l2_roff = 0, old_l2_pool = 0, pat_l2_roff = 0, pat_l2_pool = 0;
+	bool		old_l1_off64 = false, pat_l1_off64 = false;
+	SiftScopeWrite *out = job->spec.output;
+	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
+	uint32		nsec = 0;
+	bool		l0_off64 = false;
+	uint64		s, l1_delta, topk_delta = 0, mm_delta, l2_delta, pool;
+	uint16		topk_flags = 0;
+	int64	   *keydir;
+	uint32		nkeydir;
+	SiftScopeMetaHeader hdr;
+	SiftScopePool mp_pool = {0};
+
+	if (out == NULL || out->borrow == NULL || out->borrow_source == NULL ||
+		job->spec.legacy_f2 || renumber || job->nretired_gens != 0 || job->nchanged != 0 || track_pcontrib ||
+		old->hdr.nkeys == 0 || job->nplans == 0 || job->nplans * 16 >= old->hdr.nkeys ||
+		old->part_contrib.len != 0 || old->excl.len != 0 || fresh->excl.len != 0 ||
+		old->entity_month.len != 0 || fresh->entity_month.len != 0 ||
+		(old->hdr.flags & (SIFT_SMETA_L1_OFF64 | SIFT_SMETA_OFF64)) != 0)
+		return false;
+	for (uint32 ip = 0; ip < job->nplans; ip++)
+		if (job->plans[ip].old == NULL || job->plans[ip].old_ord >= old->hdr.nkeys ||
+			(ip > 0 && job->plans[ip].old_ord <= job->plans[ip - 1].old_ord))
+			return false;
+
+	use_opt = !em->legacy_f2 && !em->no_opt_streams &&
+		(em->ndims_meta > 0 || em->nrollups_meta > 0 || (em->hdr.flags & SIFT_SMETA_DSETS) != 0);
+	if (use_opt)
+	{
+		sift_opt_writers_init(&opt_wr, CurrentMemoryContext, pool_inline, NULL);
+		if (old->dset_streams.len > 0 || old->lazy_groups.len > 0)
+			sift_opt_writers_seed(&opt_wr, old);
+	}
+	sift_scpool_init(&pat_pool, CurrentMemoryContext, pool_inline);
+	pat_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &pat_pool, .read = sift_scpool_read};
+	pat_em = *em;
+	pat_em.l0 = (SiftScopeSection) {0};
+	pat_em.l0_entries = NULL;
+	pat_em.l0_entries_sec = (SiftScopeSection) {0};
+	pat_em.l0_nentries = 0;
+	pat_em.pairs = NULL;
+	pat_em.pair_ckpt_v2 = (SiftScopeSection) {0};
+	pat_em.route_merge = false;
+	pat_em.member_postings = (SiftScopeSection) {0};
+	pat_em.entity_month = (SiftScopeSection) {0};
+	pat_em.no_opt_streams = true;
+	pst = sift_emit_stream_begin(NULL, &pat_wr, &pat_em, pool_inline, CurrentMemoryContext);
+	if (use_opt)
+		sift_emit_stream_set_opt(pst, &opt_wr);
+	key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope patch key");
+	for (uint32 ip = 0; ip < job->nplans; ip++)
+	{
+		const SiftKeyPlan *pl = &job->plans[ip];
+		const SiftScopeL2Root *f = NULL;
+		SiftScopeL2Root fbuf = {0};
+		SiftKeyPlan kp = *pl;
+		MemoryContext prev_cx = MemoryContextSwitchTo(key_cx);
+
+		while (fresh_ik < fresh->hdr.nkeys)
+		{
+			const SiftScopeL2Root *cand = sift_scope_root_at(fresh, fresh_ik, &fbuf);
+
+			if (cand->scope_key >= pl->key)
+			{
+				if (cand->scope_key == pl->key)
+					f = cand;
+				break;
+			}
+			fresh_ik++;
+		}
+		sift_refresh_kept_load(job, &kp);
+		if (f == NULL && pl->ndrop == 0 && pl->kept_cube == NULL)
+			sift_join_rec_copy_stream(pst, old, pl->old_ord, pl->old, NULL, NULL);
+		else
+			(void) sift_refresh_join_key_stream(pst, job, fresh, &kp, pl->old_ord, f, wide, NULL, NULL);
+		MemoryContextSwitchTo(prev_cx);
+		MemoryContextReset(key_cx);
+	}
+	MemoryContextDelete(key_cx);
+	if (use_opt)
+		sift_emit_stream_set_opt(pst, NULL);
+	sift_emit_stream_finish(pst, &pat_em);
+	pat_sec = sift_scpool_section(&pat_pool);
+	if (!sift_scope_meta_open_range(&patched, &pat_sec, 0) ||
+		patched.hdr.nkeys != job->nplans ||
+		!sift_scope_topk_can_append(old, patched.topk.len) ||
+		!read_sec_footer(&old->l1, sizeof(SiftScopeL1Node), &old_nnodes, &old_l1_roff, &old_l1_pool, &old_l1_off64) ||
+		!read_sec_footer(&patched.l1, sizeof(SiftScopeL1Node), &pat_nnodes, &pat_l1_roff, &pat_l1_pool, &pat_l1_off64) ||
+		!read_sec_footer(&old->l2, sizeof(SiftScopeL2Root), &old_nl2, &old_l2_roff, &old_l2_pool, NULL) ||
+		!read_sec_footer(&patched.l2, sizeof(SiftScopeL2Root), &pat_nl2, &pat_l2_roff, &pat_l2_pool, NULL) ||
+		old_l1_off64 || pat_l1_off64 ||
+		old_l1_pool + pat_l1_pool + 64 > UINT32_MAX ||
+		old_l2_pool + pat_l2_pool + 64 > UINT32_MAX)
+	{
+		if (use_opt)
+			sift_opt_writers_close(&opt_wr, false);
+		sift_scope_meta_close(&patched);
+		sift_scpool_close(&pat_pool);
+		return false;
+	}
+
+	sift_emit_l0_section(out, dir, &nsec, em, &l0_off64);
+
+	/* 2. SEC_SCOPE_L1 */
+	s = sift_emit_begin_section(out, dir, &nsec, SEC_SCOPE_L1);
+	if (old_l1_pool > 0)
+		sift_scope_stream_range(out, &old->l1, 0, old_l1_pool);
+	sift_scope_write_pad(out);
+	l1_delta = out->len - s;
+	if (pat_l1_pool > 0)
+		sift_scope_stream_range(out, &patched.l1, 0, pat_l1_pool);
+	pool = out->len - s;
+	sift_scope_write_pad(out);
+	if (old_nnodes > 0)
+		sift_scope_stream_range(out, &old->l1, old_l1_roff, (uint64) old_nnodes * sizeof(SiftScopeL1Node));
+	for (uint32 j = 0; j < pat_nnodes; j++)
+	{
+		SiftScopeL1Node d;
+		uint64		at;
+		uint32		old_base;
+
+		sift_scope_bytes_read(&patched.l1, pat_l1_roff + (uint64) j * sizeof(d), sizeof(d), &d);
+		at = l1_delta + sift_scope_l1_base(&patched, &d);
+		old_base = (d.flags & SIFT_L1_REL_OFF) != 0 ? 0 : d.ref_off;
+		d.node_id = old_nnodes + j;
+		d.key_ordinal = job->plans[d.key_ordinal].old_ord;
+		d.flags = (d.flags & ~SIFT_L1_REL_OFF) | SIFT_L1_CELL_REL;
+		d.ref_off = (uint32) at;
+		if (d.bloom_len > 0)
+			d.bloom_off = (uint32) (at + (d.bloom_off - old_base));
+		d.all_cube_off = (uint32) (at + (d.all_cube_off - old_base));
+		if (d.nmonths > 0)
+			d.month_dir_off = (uint32) (at + (d.month_dir_off - old_base));
+		if (d.day_len > 0)
+			d.day_off = (uint32) (at + (d.day_off - old_base));
+		if (d.excl_len > 0)
+			d.excl_off = (uint32) (at + (d.excl_off - old_base));
+		sift_scope_write(out, &d, sizeof(d));
+	}
+	sift_scope_write(out, (uint32[2]) {old_nnodes + pat_nnodes, 0}, 2 * sizeof(uint32));
+	sift_scope_write(out, &pool, sizeof(pool));
+	sift_emit_end_section(out, dir, &nsec, s);
+
+	/* 3. SEC_SCOPE_TOPK */
+	s = sift_emit_begin_section(out, dir, &nsec, SEC_SCOPE_TOPK);
+	sift_scope_topk_append_blocks(old, &patched.topk, out, &topk_flags, &topk_delta);
+	dir[nsec].flags = topk_flags;
+	sift_emit_end_section(out, dir, &nsec, s);
+
+	/* 4. SEC_SCOPE_MONTHMAP */
+	s = sift_emit_begin_section(out, dir, &nsec, SEC_SCOPE_MONTHMAP);
+	if (old->monthmap.len > 0)
+		sift_scope_stream_range(out, &old->monthmap, 0, old->monthmap.len);
+	sift_scope_write_pad(out);
+	mm_delta = out->len - s;
+	if (patched.monthmap.len > 0)
+		sift_scope_stream_range(out, &patched.monthmap, 0, patched.monthmap.len);
+	sift_emit_end_section(out, dir, &nsec, s);
+
+	/* 5. SEC_SCOPE_L2 */
+	s = sift_emit_begin_section(out, dir, &nsec, SEC_SCOPE_L2);
+	if (old_l2_pool > 0)
+		sift_scope_stream_range(out, &old->l2, 0, old_l2_pool);
+	sift_scope_write_pad(out);
+	l2_delta = out->len - s;
+	if (pat_l2_pool > 0)
+		sift_scope_stream_range(out, &patched.l2, 0, pat_l2_pool);
+	pool = out->len - s;
+	sift_scope_write_pad(out);
+	{
+		uint32		cur = 0;
+
+		for (uint32 ip = 0; ip < job->nplans; ip++)
+		{
+			const uint32 ord = job->plans[ip].old_ord;
+			SiftScopeL2Root r;
+			uint64		at;
+			uint32		old_base, mdir_rel;
+
+			if (ord > cur)
+				sift_scope_stream_range(out, &old->l2, old_l2_roff + (uint64) cur * sizeof(r),
+										(uint64) (ord - cur) * sizeof(r));
+			sift_scope_bytes_read(&patched.l2, pat_l2_roff + (uint64) ip * sizeof(r), sizeof(r), &r);
+			at = l2_delta + sift_scope_l2_base(&r);
+			old_base = (r.flags & SIFT_L2_REL_OFF) != 0 ? 0 : r.all_cube_off;
+			mdir_rel = r.month_dir_off - old_base;
+			r.l1_first += old_nnodes;
+			r.flags = (r.flags & ~SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
+			r.all_cube_off = (uint32) at;
+			if (r.nmonths > 0)
+				r.month_dir_off = (uint32) (at + mdir_rel);
+			r.reserved1[1] &= UINT64CONST(0xFFFFFFFF);
+			if (r.flags & SIFT_L2_HAS_MONTHMAP)
+			{
+				const uint64 moff = sift_scope_monthmap_offset(&patched, &r) + mm_delta;
+
+				r.monthmap_off = (uint32) moff;
+				r.reserved1[1] = (r.reserved1[1] & ~UINT64CONST(0xFFFFFFFF)) | (moff >> 32);
+			}
+			if (r.flags & SIFT_L2_HAS_TOPK)
+			{
+				const uint64 toff = sift_scope_ring_offset(&r) + topk_delta;
+
+				r.topk_off = (uint32) toff;
+				r.reserved0 = (uint32) (toff >> 32);
+			}
+			sift_scope_write(out, &r, sizeof(r));
+			cur = ord + 1;
+		}
+		if (cur < old_nl2)
+			sift_scope_stream_range(out, &old->l2, old_l2_roff + (uint64) cur * sizeof(SiftScopeL2Root),
+									(uint64) (old_nl2 - cur) * sizeof(SiftScopeL2Root));
+	}
+	sift_scope_write(out, (uint32[2]) {old_nl2, 0}, 2 * sizeof(uint32));
+	sift_scope_write(out, &pool, sizeof(pool));
+	sift_emit_end_section(out, dir, &nsec, s);
+
+	/* 6 & 7. SEC_SCOPE_L2_YEAR & SEC_SCOPE_DAYBLOCKS */
+	if (old->l2_year.len > 0 && patched.l2_year.len > 0)
+		patch_desc_section(out, dir, &nsec, SEC_SCOPE_L2_YEAR, &old->l2_year, &patched.l2_year,
+						   job, sizeof(SiftScopeYearCell), true);
+	if (old->dayblocks.len > 0 && patched.dayblocks.len > 0)
+		patch_desc_section(out, dir, &nsec, SEC_SCOPE_DAYBLOCKS, &old->dayblocks, &patched.dayblocks,
+						   job, sizeof(SiftScopeDayBlockEntry), false);
+
+	/* 8..16 + Trailer */
+	hdr = em->hdr;
+	hdr.flags = (wide ? hdr.flags | SIFT_SMETA_TOPK_WIDE : hdr.flags & ~SIFT_SMETA_TOPK_WIDE) |
+		SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA;
+	hdr.flags = (hdr.flags & ~(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64)) |
+		(l0_off64 ? SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 : 0);
+	nkeydir = (uint32) (old->keydir.len / sizeof(int64));
+	keydir = palloc(Max((Size) nkeydir * sizeof(int64), 1));
+	if (nkeydir > 0)
+		sift_scope_bytes_read(&old->keydir, 0, (uint64) nkeydir * sizeof(int64), keydir);
+	sift_scpool_init(&mp_pool, CurrentMemoryContext, pool_inline);
+	if (!sift_mpost_refresh_merge(old, fresh, job, &mp_pool, &em->member_postings))
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: malformed member postings section"));
+	sift_emit_tail_sections(out, dir, &nsec, em, &hdr, old_nl2, old_nnodes + pat_nnodes, keydir, nkeydir, use_opt ? &opt_wr : NULL);
+	sift_scpool_close(&mp_pool);
+	pfree(keydir);
+	sift_scope_meta_close(&patched);
+	sift_scpool_close(&pat_pool);
 	return true;
 }

@@ -417,11 +417,19 @@ l2_find_ordinal(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out)
 }
 
 const SiftScopeL2Root *
-sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out)
+sift_scope_l2_find_ord(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out, uint32 *ord_out)
 {
 	const uint32 ord = l2_find_ordinal(m, scope_key, out);
 
+	if (ord_out != NULL)
+		*ord_out = ord;
 	return ord != UINT32_MAX ? sift_scope_root_at(m, ord, out) : NULL;
+}
+
+const SiftScopeL2Root *
+sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out)
+{
+	return sift_scope_l2_find_ord(m, scope_key, out, NULL);
 }
 
 bool

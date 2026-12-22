@@ -815,20 +815,37 @@ sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	if (!prepare_part_swap(old, spec, pm, swap, src, out, stats, &job, &retired, &nretired))
 		return;
 	touched = keys_touched(pm, src, job.all_lo, job.all_hi, &ntouched);
-	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(old->hdr.nkeys + ntouched, 1));
-	keys = palloc(sizeof(int64) * Max(old->hdr.nkeys + ntouched, 1));
-	for (uint32 ik = 0, it = 0; ik < old->hdr.nkeys || it < ntouched;)
+	if (nretired == 0)
 	{
-		const SiftScopeL2Root *peek = ik < old->hdr.nkeys ? sift_scope_root_at(old, ik, &(SiftScopeL2Root) {0}) : NULL;
-		const uint32 r_ord = ik;
-		const SiftScopeL2Root *r = peek != NULL && (it == ntouched || peek->scope_key <= touched[it]) ? peek : NULL;
-		int64		key = r != NULL ? r->scope_key : touched[it];
-		bool		takes_new = it < ntouched && touched[it] == key;
+		job.plans = palloc0(sizeof(SiftKeyPlan) * Max(ntouched, 1));
+		keys = palloc(sizeof(int64) * Max(ntouched, 1));
+		for (uint32 it = 0; it < ntouched; it++)
+		{
+			SiftScopeL2Root rbuf = {0};
+			uint32		r_ord = UINT32_MAX;
+			const SiftScopeL2Root *r = sift_scope_l2_find_ord(old, touched[it], &rbuf, &r_ord);
 
-		it += takes_new;
-		ik += r != NULL;
-		if (plan_combined_key(old, spec, pm, r, r_ord, key, takes_new, NULL, NULL, NULL, 0, src, retired, nretired, &job.plans[nkeys], &job.sub_granules, &job))
-			keys[nkeys++] = key;
+			if (plan_combined_key(old, spec, pm, r, r_ord, touched[it], true, NULL, NULL, NULL, 0, src, retired, 0, &job.plans[nkeys], &job.sub_granules, &job))
+				keys[nkeys++] = touched[it];
+		}
+	}
+	else
+	{
+		job.plans = palloc0(sizeof(SiftKeyPlan) * Max(old->hdr.nkeys + ntouched, 1));
+		keys = palloc(sizeof(int64) * Max(old->hdr.nkeys + ntouched, 1));
+		for (uint32 ik = 0, it = 0; ik < old->hdr.nkeys || it < ntouched;)
+		{
+			const SiftScopeL2Root *peek = ik < old->hdr.nkeys ? sift_scope_root_at(old, ik, &(SiftScopeL2Root) {0}) : NULL;
+			const uint32 r_ord = ik;
+			const SiftScopeL2Root *r = peek != NULL && (it == ntouched || peek->scope_key <= touched[it]) ? peek : NULL;
+			int64		key = r != NULL ? r->scope_key : touched[it];
+			bool		takes_new = it < ntouched && touched[it] == key;
+
+			it += takes_new;
+			ik += r != NULL;
+			if (plan_combined_key(old, spec, pm, r, r_ord, key, takes_new, NULL, NULL, NULL, 0, src, retired, nretired, &job.plans[nkeys], &job.sub_granules, &job))
+				keys[nkeys++] = key;
+		}
 	}
 	pfree(touched);
 	pfree(retired);

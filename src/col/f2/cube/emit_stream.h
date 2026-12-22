@@ -37,6 +37,7 @@ extern void sift_emit_stream_key_begin(SiftEmitStream *st);
 extern void sift_emit_stream_l1_node(SiftEmitStream *st, const SiftKeyNodeRec *nr);
 extern void sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec);
 extern struct SiftOptWriters *sift_emit_stream_opt(SiftEmitStream *st);
+extern void sift_emit_stream_set_opt(SiftEmitStream *st, struct SiftOptWriters *opt);
 
 /* Streams one key's L1 directly to out and TopK, MonthMap, L2, Year, DayBlock, Excl into section pools */
 extern void sift_emit_stream_key(SiftEmitStream *st, SiftKeyRec *rec);

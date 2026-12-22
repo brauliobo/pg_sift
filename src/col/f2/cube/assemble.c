@@ -197,8 +197,8 @@ sec_cursor_wrap(SecCursor *c, SiftScopeSection *sec)
 	sec->arg = c;
 }
 
-static bool
-join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPlan *plan,
+bool
+sift_refresh_join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPlan *plan,
 				uint32 o_ord, const SiftScopeL2Root *froot, bool wide, SiftJoinRefFn ref_fn, void *ref_arg)
 {
 	const SiftJoinSrc src[2] = {
@@ -407,6 +407,8 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	em.hdr = old->hdr;
 	em.hdr.flags = (em.hdr.flags & ~SIFT_SMETA_DICT64) | (fresh.hdr.flags & SIFT_SMETA_DICT64);
 	em.pairs = job->pairs;
+	if (job->nchanged == 0 && old->pair_ckpt_v2.len > 0)
+		em.pair_ckpt_v2 = old->pair_ckpt_v2;
 	em.map_meas = &old->map_meas;
 	em.base_bins = old->has_base_bins ? &old->base_bins : NULL;
 	em.list_meas = &old->list_meas;
@@ -424,7 +426,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	em.l0_entries = NULL;
 	em.l0_entries_sec = sift_scpool_section(&entries_pool);
 	em.l0_nentries = nentries;
-	em.dict = fresh.dict;
+	em.dict = (fresh.dict.len == old->dict.len && old->dict.len > 0) ? old->dict : fresh.dict;
 	em.dim_desc = old->dim_desc;
 	em.ndims_meta = old->ndims_meta;
 	em.rollup_def = old->rollup_def;
@@ -440,6 +442,26 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	}
 
 	em.legacy_f2 = job->spec.legacy_f2;
+	const bool	track_pcontrib = job->part_ids != NULL &&
+		(old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 &&
+		sift_shape_needs_pcontrib(job->spec.shape) &&
+		sift_part_ids_has_multi(job->part_ids, job->nparts);
+
+	if (old->topk_packed && !sift_scope_meta_ensure_topk((SiftScopeMeta *) old))
+		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: malformed topk section"));
+	if (sift_refresh_try_patch(job, old, &fresh, &em, renumber, track_pcontrib, wide, pool_inline))
+	{
+		sift_scpool_close(&pool);
+		sift_scpool_close(&entries_pool);
+		if (rank != NULL)
+			pfree(rank);
+		sift_scope_meta_close(&fresh);
+		if (own_scratch)
+			sift_scpool_close(&scratch_pool);
+		pfree(job->base_order);
+		job->base_order = NULL;
+		return;
+	}
 	st = sift_emit_stream_begin(out, job->spec.output, &em, pool_inline, CurrentMemoryContext);
 	if (!em.legacy_f2 && (old->dset_streams.len > 0 || old->lazy_groups.len > 0) &&
 		old->hdr.nkeys > 0 && job->nplans * 4 < old->hdr.nkeys)
@@ -452,10 +474,6 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	em.l0_entries_sec = (SiftScopeSection) {0};
 
 	SiftPartContribWriter pcw = {0};
-	const bool	track_pcontrib = job->part_ids != NULL &&
-		(old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 &&
-		sift_shape_needs_pcontrib(job->spec.shape) &&
-		sift_part_ids_has_multi(job->part_ids, job->nparts);
 	uint32		out_ord = 0;
 
 	if (track_pcontrib)
@@ -521,7 +539,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 					sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, NULL, 0);
 				out_ord++;
 			}
-			else if (join_key_stream(st, job, &fresh, &kp, same ? o_ord : UINT32_MAX, f, wide, ref_fn, &sr))
+			else if (sift_refresh_join_key_stream(st, job, &fresh, &kp, same ? o_ord : UINT32_MAX, f, wide, ref_fn, &sr))
 			{
 				if (track_pcontrib)
 				{

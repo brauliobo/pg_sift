@@ -312,3 +312,111 @@ sift_scope_topk_open_blocks(SiftScopeMeta *m, bool wide)
 		return true;
 	}
 }
+
+bool
+sift_scope_topk_can_append(const SiftScopeMeta *old, uint64 add_len)
+{
+	if (old->topk_raw != NULL)
+		return false;
+	if (old->topk.read != sift_scope_topk_read_blocks)
+		return !old->topk_packed;
+	{
+		TopKBlocks *b = old->topk.arg;
+
+		if (!b->loaded && !topk_ensure_loaded(b))
+			return false;
+		if (b->count == 0)
+			return false;
+		return (b->fences[b->count].raw_off - b->fences[b->count - 1].raw_off) + add_len <= b->cap;
+	}
+}
+
+void
+sift_scope_topk_append_blocks(const SiftScopeMeta *old, const SiftScopeSection *pat_topk,
+							  SiftScopeWrite *out, uint16 *flags_out, uint64 *delta_out)
+{
+	if (old->topk.read != sift_scope_topk_read_blocks)
+	{
+		*delta_out = old->topk.len;
+		*flags_out = 0;
+		if (old->topk.len > 0)
+			sift_scope_stream_range(out, &old->topk, 0, old->topk.len);
+		if (pat_topk->len > 0)
+			sift_scope_stream_range(out, pat_topk, 0, pat_topk->len);
+		return;
+	}
+	{
+		TopKBlocks *b = old->topk.arg;
+		const uint32 n = b->count;
+		const SiftScopeTopKBlock64 la = b->fences[n - 1],
+									lz = b->fences[n];
+		const uint64 last_raw = lz.raw_off - la.raw_off;
+		const uint64 last_stored = lz.stored_off - la.stored_off;
+		const uint64 new_raw = last_raw + pat_topk->len;
+		SiftScopeTopKBlock64 *fences;
+		uint64		new_stored;
+
+		*delta_out = lz.raw_off;
+		if (pat_topk->len == 0)
+		{
+			sift_scope_stream_range(out, &b->disk, 0, b->disk.len);
+			*flags_out = b->wide ? SIFT_SEC_TOPK_BLOCKS64 : SIFT_SEC_TOPK_BLOCKS;
+			return;
+		}
+		if (la.stored_off > 0)
+			sift_scope_stream_range(out, &b->disk, 0, la.stored_off);
+		{
+			char	   *raw = palloc(Max(new_raw, 1));
+			char	   *comp = NULL;
+			Size		clen = 0;
+
+			if (last_raw > 0)
+			{
+				if (last_stored == last_raw)
+					sift_scope_bytes_read(&b->disk, la.stored_off, last_raw, raw);
+				else
+					memcpy(raw, unpack_block(b, n - 1, (uint32) last_stored, (uint32) last_raw), last_raw);
+			}
+			sift_scope_bytes_read(pat_topk, 0, pat_topk->len, raw + last_raw);
+			if (last_stored < last_raw && new_raw > 0 && sift_colz_available(SIFT_CC_ALG_LZ4))
+			{
+				const Size	cap = sift_colz_bound(SIFT_CC_ALG_LZ4, new_raw);
+
+				comp = palloc(cap);
+				clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw, new_raw, comp, cap);
+			}
+			if (clen > 0 && (uint64) clen < new_raw && new_raw <= (uint64) clen * 255)
+			{
+				sift_scope_write(out, comp, (uint64) clen);
+				new_stored = clen;
+			}
+			else
+			{
+				sift_scope_write(out, raw, new_raw);
+				new_stored = new_raw;
+			}
+			if (comp != NULL)
+				pfree(comp);
+			pfree(raw);
+		}
+		fences = palloc(((Size) n + 1) * sizeof(*fences));
+		memcpy(fences, b->fences, (Size) n * sizeof(*fences));
+		fences[n] = (SiftScopeTopKBlock64) {lz.raw_off + pat_topk->len, la.stored_off + new_stored};
+		if (fences[n].raw_off <= UINT32_MAX && fences[n].stored_off <= UINT32_MAX)
+		{
+			SiftScopeTopKBlock *small = palloc(((Size) n + 1) * sizeof(*small));
+
+			for (uint32 i = 0; i <= n; i++)
+				small[i] = (SiftScopeTopKBlock) {(uint32) fences[i].raw_off, (uint32) fences[i].stored_off};
+			sift_scope_write(out, small, ((uint64) n + 1) * sizeof(*small));
+			pfree(small);
+			*flags_out = SIFT_SEC_TOPK_BLOCKS;
+		}
+		else
+		{
+			sift_scope_write(out, fences, ((uint64) n + 1) * sizeof(*fences));
+			*flags_out = SIFT_SEC_TOPK_BLOCKS64;
+		}
+		pfree(fences);
+	}
+}

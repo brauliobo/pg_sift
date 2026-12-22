@@ -797,6 +797,7 @@ extern void sift_scope_meta_close(SiftScopeMeta *m);
 /* Releases what the reader of m holds of the sub-chunks read before the last call and not since: a reader in key order keeps those of the key in hand */
 extern void sift_scope_meta_trim(const SiftScopeMeta *m);
 extern const SiftScopeL2Root *sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out);
+extern const SiftScopeL2Root *sift_scope_l2_find_ord(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out, uint32 *ord_out);
 extern bool sift_scope_gidx_part(const SiftScopeMeta *m, uint32 gidx, uint64 *part_gen, uint32 *granule_id);
 extern uint32 sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScopeGranRef *out);
 extern uint32 sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeGranRef *out);
