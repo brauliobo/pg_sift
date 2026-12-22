@@ -326,7 +326,7 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 	}
 	lookup = sift_derived_list_stamp_part(&hdr, index, where, entity_stamp, lookup_stamp);
 	current = sift_derived_list_stamps_current(verdict, &lookup, snap);
-	if (verdict != NULL && verdict->lookup_certified)
+	if (verdict != NULL && verdict->lookup_certified && (hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) == 0)
 	{
 		verdict->certified_checked = true;
 		verdict->certified_current = current;
