@@ -20,6 +20,7 @@
 
 static FullTransactionId mock_next_xid;
 static FullTransactionId mock_oldest_xid;
+static FullTransactionId mock_top_xid;
 static FullTransactionId mock_bridge_fence;
 static FullTransactionId mock_standby_horizon;
 static bool mock_standby_streams = false;
@@ -90,11 +91,8 @@ sift_subxact_callback(SubXactCallback fn, void *arg)
 	mock_subxact_arg = arg;
 }
 
-SubTransactionId
-GetCurrentSubTransactionId(void)
-{
-	return mock_subxid;
-}
+SubTransactionId GetCurrentSubTransactionId(void) { return mock_subxid; }
+FullTransactionId GetTopFullTransactionIdIfAny(void) { return mock_top_xid; }
 static FormData_pg_class mock_heap_rel = {.relkind = RELKIND_RELATION};
 static FormData_pg_class mock_idx_rel = {.relkind = RELKIND_INDEX};
 static FormData_pg_index mock_index_info = {.indrelid = 100};
@@ -532,11 +530,19 @@ static void test_quarantine_backpressure(void)
 	setup_mock_fsm(142, 32, FullTransactionIdFromEpochAndXid(0, 150));
 	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
 
-	/* Idle primary waiting only on NextXID (oldest == next_xid, safexid == next_xid) is NOT pinned -> false */
+	/* Idle primary or single-xact caller holding only its own XID is NOT pinned -> false; older external snapshot IS pinned -> true */
+	mock_top_xid = InvalidFullTransactionId;
 	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
 	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 200);
 	setup_mock_fsm(138, 32, FullTransactionIdFromEpochAndXid(0, 200));
 	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
+	mock_top_xid = FullTransactionIdFromEpochAndXid(0, 199);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 199);
+	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 100);
+	setup_mock_fsm(138, 32, FullTransactionIdFromEpochAndXid(0, 150));
+	SIFT_CHECK(sift_fsm_quarantine_backpressure(&mock_rel));
+	mock_top_xid = InvalidFullTransactionId;
 
 	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 100);
 	setup_mock_fsm(232, 32, FullTransactionIdFromEpochAndXid(0, 150));

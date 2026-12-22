@@ -2,6 +2,7 @@
  * core/f2/fsm/reclaim_release.c - quarantine backpressure check and release entry point.
  */
 #include "core/host.h"
+#include "access/xact.h"
 #include "miscadmin.h"
 
 #include "col/f2/meta.h"
@@ -59,9 +60,14 @@ quarantine_backpressure(Relation rel, uint64 min_blocks, uint64 extra_blocks)
 	if (mvcc_blocks * 100 < live * SIFT_FSM_PIN_BACKPRESSURE_PCT)
 		return false;
 	/* Only treat quarantine as pinned when an older horizon, standby, or reader pin actually holds back reclamation */
-	return FullTransactionIdPrecedes(sift_horizon(rel), ReadNextFullTransactionId()) ||
-		sift_horizon_vacuum_reading_other(rel, &dummy) ||
-		sift_maint_standby_streams();
+	{
+		FullTransactionId my_xid = GetTopFullTransactionIdIfAny();
+		FullTransactionId target = FullTransactionIdIsValid(my_xid) ? my_xid : ReadNextFullTransactionId();
+
+		return FullTransactionIdPrecedes(sift_horizon(rel), target) ||
+			sift_horizon_vacuum_reading_other(rel, &dummy) ||
+			sift_maint_standby_streams();
+	}
 }
 
 bool
