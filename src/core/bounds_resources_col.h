@@ -243,6 +243,8 @@
 	X(col_journal_update_changed_attrs_visits, col_journal_update, count, observed, sum, visit, "changed_attrs.visits", NULL, "report", "col/f2/journal.c@changed_attrs", "") \
 	X(col_journal_update_f2_journal_unaffected_visits, col_journal_update, count, observed, sum, visit, "f2_journal_unaffected.visits", NULL, "report", "col/f2/journal.c@sift_f2_journal_unaffected", "") \
 	X(col_journal_update_trim_slot_visits, col_journal_update, count, observed, sum, visit, "trim_slot.visits", NULL, "report", "col/f2/journal_trim.c@trim_slot", "") \
+	X(col_journal_update_jrnl_shm_init_visits, col_journal_update, count, observed, sum, visit, "jrnl_shm_init.visits", NULL, "report", "col/f2/journal_trim.c@jrnl_shm_init", "") \
+	X(col_journal_update_jrnl_shm_invalidate_visits, col_journal_update, count, observed, sum, visit, "jrnl_shm_invalidate.visits", NULL, "report", "col/f2/journal_trim.c@sift_f2_journal_shm_invalidate", "") \
 	X(col_journal_update_write_into_slot_visits, col_journal_update, count, observed, sum, visit, "write_into_slot.visits", NULL, "report", "col/f2/journal.c@write_into_slot", "") \
 	X(col_journal_update_already_changed_visits, col_journal_update, count, observed, sum, visit, "already_changed.visits", NULL, "report", "col/f2/journal_hold.h@already_changed", "") \
 	X(col_journal_update_hold_visits, col_journal_update, count, observed, sum, visit, "hold.visits", NULL, "report", "col/f2/journal_hold.h@hold", "") \

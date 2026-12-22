@@ -17,6 +17,7 @@ ROUTE_INDEX_SLOTS	cached chunk directory entries per scope summary reader (fixed
 ROUTE_META_CACHE_SLOTS	slots in the per-backend scope summary reader cache (bounded by sift_backend_cache_kb; LRU eviction)
 SIFT_MAINT_CLEAN_LOCAL_SLOTS	slots in the backend-local ring buffer of clean-index maintenance stamps when shared memory is unavailable; evictions only bypass the no-op maintenance fast path with identical results
 SIFT_MAINT_CLEAN_SLOTS	slots in the shared-memory ring buffer of clean-index maintenance stamps across relations; evictions only bypass the no-op maintenance fast path with identical results
+SIFT_KJ_SHM_SLOTS	fixed slots in the shared-memory key journal summary cache (col/f2/journal_trim.c): misses fall back to scanning the 16 journal slot pages with identical results
 UNITS_ARENA_MAX_BYTES	maximum inline DSM spool arena size for streamed parallel scan units; larger plans spill to shared BufFiles with identical results
 WBUF_OPEN_SLOTS	fixed slots in the shared-memory table tracking live BM25 write-buffer summary counts; misses fall back to scanning write-buffer pages with identical results
 META_PLAN_CACHE_SLOTS	slots in the per-planner Block 0 metadata cache (fixed 16-entry ring cleared at the end of each planner call)

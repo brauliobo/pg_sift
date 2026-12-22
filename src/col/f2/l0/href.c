@@ -845,11 +845,12 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	uint32		holdoff;
 	volatile Buffer pd_buf = InvalidBuffer;
 	volatile Buffer l0_buf = InvalidBuffer;
-	bool		head_ready = false;
+	volatile bool head_ready = false;
 
 	if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &e))
 		return SIFT_L0_MOVED;
 	sift_part_tail_read(rel, &e, &tv);
+	holdoff = InterruptHoldoffCount;
 	if (tv.l0_head != InvalidBlockNumber && tv.pd_head != InvalidBlockNumber && !l0_bounds_would_widen(&e, &tv, bounds))
 	{
 		bool		legacy_forward = false;
@@ -885,7 +886,6 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	}
 	guard = palloc(sizeof(*guard));
 	x = palloc0(sizeof(*x));
-	holdoff = InterruptHoldoffCount;
 	sift_uncommitted_guard_init(guard, rel);
 	PG_TRY();
 	{
@@ -946,11 +946,8 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	}
 	PG_CATCH();
 	{
-		if (l0_buf != InvalidBuffer)
-			UnlockReleaseBuffer(l0_buf);
-		if (pd_buf != InvalidBuffer)
-			UnlockReleaseBuffer(pd_buf);
-		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, l0_buf);
+		sift_xlog_catch_release(x, holdoff, pd_buf);
 		sift_uncommitted_guard_rethrow(guard, published);
 	}
 	PG_END_TRY();

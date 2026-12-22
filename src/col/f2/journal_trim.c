@@ -57,6 +57,7 @@ jrnl_shm_base(void *raw)
 static void
 jrnl_shm_init(SIFT_DSM_INIT_ARGS)
 {
+	sift_phase_visit(sift_resource_id(col_journal_update, jrnl_shm_init_visits, count));
 	SiftJrnlShmTable *t = jrnl_shm_base(ptr);
 
 	memset(t, 0, sizeof(*t));
@@ -146,6 +147,7 @@ sift_f2_journal_shm_publish(Relation index, uint64 lineage, uint64 seq0,
 void
 sift_f2_journal_shm_invalidate(const RelFileLocator *loc)
 {
+	sift_phase_visit(sift_resource_id(col_journal_update, jrnl_shm_invalidate_visits, count));
 	SiftJrnlShmSlot *slot = jrnl_shm_slot(loc);
 	uint64		seq;
 	uint32		spins = 0;

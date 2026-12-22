@@ -239,8 +239,8 @@ src/col/f2/journal_create.c	8
 src/col/f2/key/plan.c	24
 src/col/f2/l0/hot/flush.c	22
 src/col/f2/l0/hot/write.c	22
-src/col/f2/l0/href.c	9
-src/col/f2/l0/slab.c	56
+src/col/f2/l0/href.c	8
+src/col/f2/l0/slab.c	55
 src/col/f2/l0/stage_test.c	9
 src/col/f2/lookup/cache.c	10
 src/col/f2/marks.c	8

@@ -235,7 +235,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `3476c652d143118fa728fc26648148b22927709aab6b987afa359d19376d35fe`.
+Schema 1, `134ee238fa0483d19172e64ebc2e1a124b2e995b10d424180a3dfcc7504ba026`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -760,6 +760,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.journal.update` | `changed_attrs.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@changed_attrs` | `col_journal/update` |
 | `col.journal.update` | `f2_journal_unaffected.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@sift_f2_journal_unaffected` | `col_journal/update` |
 | `col.journal.update` | `trim_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_trim.c@trim_slot` | `col_journal/update` |
+| `col.journal.update` | `jrnl_shm_init.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_trim.c@jrnl_shm_init` | `col_journal/update` |
+| `col.journal.update` | `jrnl_shm_invalidate.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_trim.c@sift_f2_journal_shm_invalidate` | `col_journal/update` |
 | `col.journal.update` | `write_into_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@write_into_slot` | `col_journal/update` |
 | `col.journal.update` | `already_changed.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_hold.h@already_changed` | `col_journal/update` |
 | `col.journal.update` | `hold.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_hold.h@hold` | `col_journal/update` |
