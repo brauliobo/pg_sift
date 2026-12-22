@@ -8,6 +8,7 @@
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/probe.h"
+#include "col/f2/scope/sibling_preagg.h"
 #include "core/f2/manifest/source.h"
 #include "core/f2/gate.h"
 #include "core/maint/sched.h"
@@ -301,49 +302,80 @@ sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf, const Sif
 			  uint32 first, uint32 end, SiftMemTracker *mem)
 {
 	uint32		i;
+	SiftF2ScopeSiblingPreagg *volatile sp;
 
 	sift_phase_visit(sift_resource_id(scope_build_scan, f2s_scan_visits, count));
 	sift_f2s_cursor_begin_pass(scan);
 	i = first == 0 ? 0 : sift_f2s_cursor_find(scan, first);
+	sp = sift_f2s_sibling_preagg_open(scan->heap, scan->rel, scan->store, scan->cfg, excl_leaf);
 #ifdef SIFT_TESTING
 	scan->granule_visits = 0;
 	sift_f2s_pair_fold(scan->pm, true);
 #endif
-	for (uint32 g = first; g < end; i++)
+	PG_TRY();
 	{
-		SiftF2ScopeParts *p = sift_f2s_cursor_part(scan, i);
-		SiftF2ScopeSlot *s = p->s;
-		const SiftScopeGranSource src = sift_f2s_source(p);
-		const uint32 limit = Min(end, s->base + s->ng);
-
-		s->end = limit - s->base;
-		p->batch_mem = mem;
-		p->build = b;
-#ifdef SIFT_TESTING
-		elog(DEBUG2, "scope span claim %d " UINT64_FORMAT " %u %u", MyProcPid, s->part_gen, g - s->base, s->end);
-#endif
-		p->dim_plan = dims;
-		p->excl_leaf = excl_leaf;
-		for (; g < limit; g++)
+		for (uint32 g = first; g < end; i++)
 		{
-			CHECK_FOR_INTERRUPTS();
+			SiftF2ScopeParts *p = sift_f2s_cursor_part(scan, i);
+			SiftF2ScopeSlot *s = p->s;
+			const SiftScopeGranSource src = sift_f2s_source(p);
+			const uint32 limit = Min(end, s->base + s->ng);
+
+			s->end = limit - s->base;
+			p->batch_mem = mem;
+			p->build = b;
+			p->sibling_preagg = sp;
+#ifdef SIFT_TESTING
+			elog(DEBUG2, "scope span claim %d " UINT64_FORMAT " %u %u", MyProcPid, s->part_gen, g - s->base, s->end);
+#endif
+			p->dim_plan = dims;
+			p->excl_leaf = excl_leaf;
+			if (sp != NULL && g == s->base && limit == s->base + s->ng &&
+				!sift_maint_step_lock_waiter() &&
+				sift_scope_build_try_preagg_part(b, &src, s->base, s->ng))
+			{
+				for (uint32 gi = 0; gi < s->ng; gi++)
+				{
+#ifdef SIFT_TESTING
+					scan->granule_visits++;
+#endif
+					if (sift_scope_build_reports_granule(b, s->base + gi))
+						sift_f2s_granule_done(p, s, gi);
+				}
+				(void) sift_mem_used(mem);
+#ifdef SIFT_TESTING
+				if (g == first && p->sc->report_progress)
+					SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_LOOKUP);
+#endif
+				g = limit;
+				continue;
+			}
+			for (; g < limit; g++)
+			{
+				CHECK_FOR_INTERRUPTS();
+				if (sift_maint_step_lock_waiter())
+					break;
+				sift_scope_build_on_granule(b, &src, g);
+#ifdef SIFT_TESTING
+				scan->granule_visits++;
+#endif
+				if (sift_scope_build_reports_granule(b, g))
+					sift_f2s_granule_done(p, s, g - s->base);
+				(void) sift_mem_used(mem);
+#ifdef SIFT_TESTING
+				if (g == first && p->sc->report_progress)
+					SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_LOOKUP);
+#endif
+			}
 			if (sift_maint_step_lock_waiter())
 				break;
-			sift_scope_build_on_granule(b, &src, g);
-#ifdef SIFT_TESTING
-			scan->granule_visits++;
-#endif
-			if (sift_scope_build_reports_granule(b, g))
-				sift_f2s_granule_done(p, s, g - s->base);
-			(void) sift_mem_used(mem);
-#ifdef SIFT_TESTING
-			if (g == first && p->sc->report_progress)
-				SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_LOOKUP);
-#endif
 		}
-		if (sift_maint_step_lock_waiter())
-			break;
 	}
+	PG_FINALLY();
+	{
+		sift_f2s_sibling_preagg_close(sp);
+	}
+	PG_END_TRY();
 #ifdef SIFT_TESTING
 	sift_f2s_pair_fold(scan->pm, false);
 #endif

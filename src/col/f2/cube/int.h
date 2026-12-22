@@ -246,6 +246,7 @@ typedef struct SiftTopKHeap
 	uint32		cap;
 	uint32		depth;
 	bool		dropped;		/* a row went by that the heap did not keep */
+	bool		invalid;		/* ring was bypassed (e.g. sibling preagg part rollup): empty and partial */
 	uint64		excl_bits;
 	SiftScopeNewest *e;
 	const SiftTopKOrder *order; /* NULL: ties of time by granule */
@@ -275,6 +276,7 @@ extern int sift_newest_cmp(const SiftScopeNewest *a, const SiftScopeNewest *b);
 
 /* Whether a row of time is kept; a row that is not marks the heap as having dropped one */
 extern bool sift_topk_wants(SiftTopKHeap *h, int64 time);
+extern void sift_topk_invalidate(SiftTopKHeap *h);
 extern void sift_topk_offer(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord);
 extern void sift_topk_offer_excl(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord, bool excl);
 extern uint64 sift_topk_excl_mask(const SiftTopKHeap *h);

@@ -188,12 +188,23 @@ depth_of(const SiftTopKHeap *h)
 bool
 sift_topk_truncated(const SiftTopKHeap *h)
 {
-	return h->dropped && depth_of(h) < SIFT_SCOPE_TOPK_CAP;
+	return h->invalid || (h->dropped && depth_of(h) < SIFT_SCOPE_TOPK_CAP);
+}
+
+void
+sift_topk_invalidate(SiftTopKHeap *h)
+{
+	h->n = 0;
+	h->dropped = true;
+	h->invalid = true;
+	h->excl_bits = 0;
 }
 
 bool
 sift_topk_wants(SiftTopKHeap *h, int64 time)
 {
+	if (h->invalid)
+		return false;
 	const bool	wants = h->n < depth_of(h) || time >= h->e[0].time;
 
 	h->dropped |= !wants;
@@ -245,6 +256,8 @@ heap_sift_down(SiftTopKHeap *h, uint32 i)
 void
 sift_topk_offer_excl(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord, bool excl)
 {
+	if (h->invalid)
+		return;
 	const SiftScopeNewest c = {time, gidx, row_ord};
 
 	if (h->n < depth_of(h))

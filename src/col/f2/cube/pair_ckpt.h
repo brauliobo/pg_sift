@@ -87,6 +87,21 @@ extern void sift_pck2_stage_flush(SiftPck2Stage *st, struct SiftScopePool *pool,
 								  SiftPairBlockV2 **blocks, uint64 *nblocks, uint64 *bcap, bool *any_mult);
 extern void sift_pck2_write_assembled(SiftScopeWrite *out, uint64 nmembers, uint64 npairs, bool any_mult,
 									  const SiftPairBlockV2 *blocks, uint64 nblocks, struct SiftScopePool *pool);
+typedef struct SiftPck2WalkPreaggCtx
+{
+	const SiftScopePairMap *pm;
+	void		(*on_member) (const SiftScopePairMap *pm, int64 m, void *arg);
+	void	   *arg;
+} SiftPck2WalkPreaggCtx;
+
+static inline void
+sift_pck2_walk_preagg_cb(void *vctx, const SiftScopePreaggCell *cell)
+{
+	SiftPck2WalkPreaggCtx *c = (SiftPck2WalkPreaggCtx *) vctx;
+
+	c->on_member(c->pm, cell->member, c->arg);
+}
+
 static inline void
 sift_pck2_walk_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src,
 					   uint32 lo, uint32 hi,
@@ -96,6 +111,14 @@ sift_pck2_walk_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *sr
 {
 	SiftEntHome *runs = NULL;
 	MemoryContext gcx = NULL;
+
+	if (lo < hi && src->part_preagg != NULL)
+	{
+		SiftPck2WalkPreaggCtx pctx = {pm, on_member, arg};
+
+		if (src->part_preagg(src->arg, lo, hi - lo, sift_pck2_walk_preagg_cb, &pctx))
+			return;
+	}
 
 	for (uint32 g = lo; g < hi; g++)
 	{

@@ -579,7 +579,19 @@ typedef struct SiftScopeTail
 	uint32		row_ord;
 } SiftScopeTail;
 
-/* What the build reads of a granule. head: the zones. cube: its pre-aggregate cube. tail_ring: the newest rows of a ring's order leaf, at most max. rows: the member, time, cube and ordered leaves, for an impure granule. runs: the (entity, key) runs of a clustered granule */
+typedef struct SiftScopePreaggCell
+{
+	int64		member;
+	int64		time;			/* scaled time, valid when has_time */
+	bool		has_time;
+	uint64		row_count;
+	int64		dim[SIFT_SCOPE_DIMS_CAP];
+	SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];
+} SiftScopePreaggCell;
+
+typedef void (*SiftScopePreaggCellFn) (void *ctx, const SiftScopePreaggCell *cell);
+
+/* What the build reads of a granule. head: the zones. cube: its pre-aggregate cube. tail_ring: the newest rows of a ring's order leaf, at most max. rows: the member, time, cube and ordered leaves, for an impure granule. runs: the (entity, key) runs of a clustered granule. part_preagg: optional whole-part rollup from a covering sibling preagg */
 typedef struct SiftScopeGranSource
 {
 	void	   *arg;
@@ -589,6 +601,7 @@ typedef struct SiftScopeGranSource
 	void		(*rows) (void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map);
 	uint32		(*runs) (void *arg, uint32 gidx, SiftEntHome *out);
 	void		(*member_mask) (void *arg, const int64 *members, uint32 n, uint32 first, uint32 ng, bool *keep);
+	bool		(*part_preagg) (void *arg, uint32 base_gidx, uint32 ngranules, SiftScopePreaggCellFn emit, void *ctx);
 } SiftScopeGranSource;
 
 typedef struct SiftScopeBuildStats
@@ -698,6 +711,7 @@ extern void sift_scope_build_seed_dict(SiftScopeBuild *b, const SiftScopeMeta *o
 extern void sift_scope_build_seed_strs(SiftScopeBuild *b, const char *const *strs, const uint32 *lens, uint32 n);
 /* The hook of a granule just finished (plain CREATE INDEX: the source holds hot arrays) and the pass over cold parts (CREATE INDEX CONCURRENTLY) */
 extern void sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx);
+extern bool sift_scope_build_try_preagg_part(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 base_gidx, uint32 ngranules);
 extern bool sift_scope_build_reports_granule(const SiftScopeBuild *b, uint32 gidx);
 extern void sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src);
 

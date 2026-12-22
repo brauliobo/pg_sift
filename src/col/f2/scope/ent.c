@@ -639,7 +639,7 @@ sift_f2s_parts_exact(SiftF2ScopeParts *p)
 SiftScopeGranSource
 sift_f2s_source(SiftF2ScopeParts *p)
 {
-	return (SiftScopeGranSource) {p, src_head, src_cube, src_tail_ring, src_rows, src_runs, sift_f2s_member_mask};
+	return (SiftScopeGranSource) {p, src_head, src_cube, src_tail_ring, src_rows, src_runs, sift_f2s_member_mask, sift_f2s_part_preagg};
 }
 
 /* The entity side of the queries over a summary: the deletions a snapshot sees, the strides, the cubes of whole granules, the members of a key */

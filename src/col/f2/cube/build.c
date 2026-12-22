@@ -195,8 +195,8 @@ key_takes(const SiftScopeBuild *b, uint32 ord, uint32 gidx)
  * 1. Level-1 nodes
  * ------------------------------------------------------------------------- */
 
-static void
-member_note(KeyAcc *k, int64 member, bool coded)
+void
+sift_sbld_member_note(KeyAcc *k, int64 member, bool coded)
 {
 	if (k->nrefs == 0 && k->mcount == 0)
 		k->mlo = k->mhi = member;
@@ -243,7 +243,7 @@ static bool has_time(const SiftScopeBuild *b)
  * 2. A granule
  * ------------------------------------------------------------------------- */
 
-static void ref_append(KeyAcc *k, uint32 gidx, uint32 slice_id)
+void sift_sbld_ref_append(KeyAcc *k, uint32 gidx, uint32 slice_id)
 {
 	if (k->nrefs == 0)
 		k->first_arrival = k->narrivals;
@@ -402,7 +402,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 		sift_sbld_part_switch(b, k);
 		sift_sbld_fold_gran_cube(b, k, &gc, all_excl);
 		if (single)
-			member_note(k, h->member.min, !k->members_unknown);
+			sift_sbld_member_note(k, h->member.min, !k->members_unknown);
 		else
 		{
 			k->mlo = k->nrefs == 0 ? h->member.min : Min(k->mlo, h->member.min);
@@ -427,7 +427,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 			}
 		if (stored != NULL)
 			slice = store_slice(b, gidx, stored);
-		ref_append(k, gidx, slice);
+		sift_sbld_ref_append(k, gidx, slice);
 		close_ref(b, k);
 	} while (sift_spm_next(&owners, &ord));
 	if (single && !cube_read && em_want(b, gidx) && sift_sbld_em_in_shard(b, h->member.min))
@@ -494,7 +494,7 @@ cut_apply_excl_run(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, cons
 			seen[rn->uid] = gen;
 			fold_member_cube(b, k, mf, true, NULL);
 			if (dual && !(b->spec.flags & SIFT_SMETA_NULL_FILTERED))
-				member_note(k, mf->member, !k->members_unknown);
+				sift_sbld_member_note(k, mf->member, !k->members_unknown);
 		}
 		if (dual && !(b->spec.flags & SIFT_SMETA_NULL_FILTERED))
 			offer_run_topk(b, k, rows, gidx, rn, true);
@@ -503,7 +503,7 @@ cut_apply_excl_run(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, cons
 	sift_sbld_cut_excl_rows(b, k, rows, map, rn->start, rn->len);
 	if (dual && !(b->spec.flags & SIFT_SMETA_NULL_FILTERED))
 	{
-		member_note(k, rows->member[rn->start], !k->members_unknown);
+		sift_sbld_member_note(k, rows->member[rn->start], !k->members_unknown);
 		offer_run_topk(b, k, rows, gidx, rn, true);
 	}
 }
@@ -645,7 +645,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		}
 		if (mset.head >> 32 != ord)
 		{
-			ref_append(k, gidx, SIFT_SCOPE_INLINE_SCAN);
+			sift_sbld_ref_append(k, gidx, SIFT_SCOPE_INLINE_SCAN);
 			close_ref(b, k);
 			continue;
 		}
@@ -675,7 +675,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 
 						seen[rn->uid] = gen;
 						fold_member_cube(b, k, mf, false, stored ? &thin : NULL);
-						member_note(k, mf->member, !k->members_unknown);
+						sift_sbld_member_note(k, mf->member, !k->members_unknown);
 					}
 					offer_run_topk(b, k, &rows, gidx, rn, false);
 				}
@@ -688,7 +688,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 					if (stored)
 						sift_scube_add_rows(&thin, &rows, rids, rn->len, map, b->spec.bin_cut);
 					sift_sbld_l1_push_rows(b, k, &rows, rids, rn->len, map);
-					member_note(k, rows.member[rn->start], !k->members_unknown);
+					sift_sbld_member_note(k, rows.member[rn->start], !k->members_unknown);
 					offer_run_topk(b, k, &rows, gidx, rn, false);
 				}
 			}
@@ -702,7 +702,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			slice = store_slice(b, gidx, &thin);
 		else if (nkey_inc != h->nrows)
 			slice = SIFT_SCOPE_INLINE_SCAN;
-		ref_append(k, gidx, slice);
+		sift_sbld_ref_append(k, gidx, slice);
 		if (independent)
 			sift_sbld_flush_l1(b, k, false);
 		close_ref(b, k);
@@ -881,6 +881,29 @@ void sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSource *sr
 	}
 	sift_progress_build_phase("scan", total);
 	for (uint32 i = 0; i < n; i++) {
+		if (src->part_preagg != NULL) {
+			uint32 lo = 0, hi = b->nparts;
+			while (lo < hi) {
+				uint32 mid = lo + (hi - lo) / 2;
+				if (b->parts[mid].base_granule_idx + b->parts[mid].ngranules <= gidx[i])
+					lo = mid + 1;
+				else
+					hi = mid;
+			}
+			if (lo < b->nparts && b->parts[lo].base_granule_idx == gidx[i] && b->parts[lo].ngranules > 0 &&
+				i + b->parts[lo].ngranules <= n &&
+				gidx[i + b->parts[lo].ngranules - 1] == gidx[i] + b->parts[lo].ngranules - 1 &&
+				sift_scope_build_try_preagg_part(b, src, gidx[i], b->parts[lo].ngranules))
+			{
+				for (uint32 g = 0; g < b->parts[lo].ngranules; g++) {
+					SiftScopeGranHead h = {0};
+					src->head(src->arg, gidx[i + g], &h);
+					sift_progress_build_rows(h.nrows);
+				}
+				i += b->parts[lo].ngranules - 1;
+				continue;
+			}
+		}
 		SiftScopeGranHead h = {0}; src->head(src->arg, gidx[i], &h);
 		sift_scope_build_on_granule(b, src, gidx[i]); sift_progress_build_rows(h.nrows);
 	}

@@ -48,6 +48,7 @@
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
+#include "col/f2/scope/sibling_preagg.h"
 
 SiftF2ScopeRefreshes sift_f2_scope_refreshes;
 
@@ -287,7 +288,19 @@ refresh_write_budgeted(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 			spec.defer_rebuild = &defer_rebuild;
 			spec.defer_rebuild_reason = &defer_reason;
 		}
-		chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
+		SiftF2ScopeSiblingPreagg *volatile sp = sift_f2s_sibling_preagg_open(heap, rel, store, &cfg, p->excl_leaf);
+
+		p->sibling_preagg = sp;
+		PG_TRY();
+		{
+			chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
+		}
+		PG_FINALLY();
+		{
+			p->sibling_preagg = NULL;
+			sift_f2s_sibling_preagg_close(sp);
+		}
+		PG_END_TRY();
 		sift_f2s_obj_close(&rebuilt);
 		sift_spm_free(pm);
 		sift_f2s_refresh_parts_free(p);

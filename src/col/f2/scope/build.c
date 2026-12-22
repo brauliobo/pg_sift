@@ -294,22 +294,27 @@ sift_f2s_clustering(SiftScopeCursor *scan, const SiftScopePairMap *pm)
 	const uint32 want = sift_spm_cluster_auto(pm);
 	const uint32 total = scan->input->granules;
 	SiftEntHome *runs;
-	uint32		sampled = 0;
 	uint64		homes = 0;
 
 	sift_phase_visit(sift_resource_id(scope_build_capture, f2s_clustering_visits, count));
 	if (want == 0 || total == 0)
 		return 0;
+	const uint32 step = Max(total / CLUSTER_SAMPLE_GRANULES, 1);
+	const uint32 nsample = (total + step - 1) / step;
+	const uint64 limit = (uint64) nsample * Max(2, pm->nkeys / 8);
+
 	runs = palloc(sizeof(*runs) << SIFT_GRANULE_ROW_BITS);
-	for (uint32 g = 0; g < total; g += Max(total / CLUSTER_SAMPLE_GRANULES, 1), sampled++)
+	for (uint32 g = 0; g < total; g += step)
 	{
 		SiftF2ScopeParts *p = sift_f2s_cursor_part(scan, sift_f2s_cursor_find(scan, g));
 		const SiftScopeGranSource src = sift_f2s_source(p);
 
 		homes += distinct_homes(runs, src.runs(src.arg, g, runs));
+		if (homes > limit)
+			break;
 	}
 	pfree(runs);
-	return homes <= (uint64) sampled * Max(2, pm->nkeys / 8) ? want : 0;
+	return homes <= limit ? want : 0;
 }
 
 void

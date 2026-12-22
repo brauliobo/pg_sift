@@ -258,6 +258,7 @@ typedef struct SiftF2ScopeParts
 	uint32		path_meas;
 	uint32		map_meas;
 	struct MapDispatch *map_strings;
+	struct SiftF2ScopeSiblingPreagg *sibling_preagg;
 	uint32		list_meas;
 	bool		need_complete_maps;
 	SiftScopeNeedMask need;
@@ -471,6 +472,7 @@ extern bool sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *
 extern bool sift_f2s_parts_exact(SiftF2ScopeParts *p);
 extern uint16 sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta);
 extern SiftScopeGranSource sift_f2s_source(SiftF2ScopeParts *p);
+extern bool sift_f2s_part_preagg(void *arg, uint32 base_gidx, uint32 ngranules, SiftScopePreaggCellFn emit, void *ctx);
 extern SiftScopeEntity sift_f2s_entity(SiftF2ScopeParts *p);
 extern const SiftGranuleDesc *sift_f2s_slot_gdesc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g);
 extern const SiftGranuleDesc *sift_f2s_slot_gdir(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);

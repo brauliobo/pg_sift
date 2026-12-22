@@ -822,7 +822,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			bool		any = false;
 
 			for (uint32 q = 0; q < b->nrings; q++)
-				any |= k->ring[q].n > 0;
+				any |= k->ring[q].n > 0 || k->ring[q].invalid;
 			if (any)
 			{
 				initStringInfo(&slot);

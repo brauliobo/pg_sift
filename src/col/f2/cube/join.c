@@ -510,7 +510,7 @@ join_rings(const SiftJoinSrc *src, uint32 nsrc, uint32 nrings, const uint32 *dep
 		bool		part = join_ring(src, nsrc, r, depth != NULL ? depth[r] : 0, &h[r]);
 
 		partial |= (uint32) part << r;
-		any |= h[r].n > 0 || (nrings > 1 && part);
+		any |= h[r].n > 0 || part;
 	}
 	if (any)
 	{
