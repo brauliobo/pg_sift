@@ -198,7 +198,7 @@ core/f2/fsm/chain.c	loop*4	first_free
 core/f2/fsm/chain.c	read	sift_fsm_chain_read_buf
 core/f2/fsm/chain.c	write	chain_page_new chain_pick slab_set
 core/f2/fsm/check.c	loop	sift_fsm_root_reusable
-core/f2/fsm/check.c	loop*2	sift_fsm_stats_fast split_slabs
+core/f2/fsm/check.c	loop*2	sift_fsm_effective_high_water sift_fsm_stats_fast split_slabs
 core/f2/fsm/check.c	loop*4	sift_fsm_slab_rehome_start
 core/f2/fsm/check.c	loop*9	sift_fsm_check
 core/f2/fsm/coalesce.c	allocate*3 loop	sift_fsm_coalesce_window
