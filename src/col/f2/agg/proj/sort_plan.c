@@ -513,7 +513,7 @@ shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 	Query	   *q = root->parse;
 	const bool	lookup = root->query_pathkeys == NIL && q->limitCount == NULL && q->limitOffset == NULL;
 	const bool	ordered = root->query_pathkeys != NIL && root->query_pathkeys == root->sort_pathkeys &&
-		(limit_ok(root) || (q->limitCount == NULL && q->limitOffset == NULL));
+		(limit_ok(root) || q->limitCount == NULL);
 	const bool	ulim = root->query_pathkeys == NIL && limit_ok(root);
 
 	return q->commandType == CMD_SELECT && (lookup || ordered || ulim) && !q->hasAggs && !q->hasWindowFuncs && !q->hasTargetSRFs &&
@@ -535,7 +535,7 @@ compile_on(SortPlan *p)
 	p->store = sift_f2_store_open(p->owner);
 	p->cols = sift_proj_columns_of_store(p->owner, p->store);
 	p->spec = (SortSpec) {.table = p->ix == NULL,.indexoid = p->ix != NULL ? p->ix->indexoid : InvalidOid,.limit = unbounded ? -1 : sift_agg_sort_plan_limit(p->root, p->root->parse, SORT_LIMIT_GUESS),
-		.limit_expr = p->root->parse->limitCount,.offset_expr = p->root->parse->limitOffset != NULL ? p->root->parse->limitOffset : (Node *) makeConst(INT8OID, -1, InvalidOid, 8, Int64GetDatum(0), false, true)};
+		.limit_expr = p->root->parse->limitCount,.offset_expr = !unbounded && p->root->parse->limitOffset != NULL ? p->root->parse->limitOffset : (Node *) makeConst(INT8OID, -1, InvalidOid, 8, Int64GetDatum(0), false, true)};
 	p->keys = NIL;
 	p->kept = NULL;
 	if (!sift_agg_proj_am_pick(p->derived, &p->binding, &p->cols, &p->derived_spec, p->rel->tuples, &p->base_rows))
