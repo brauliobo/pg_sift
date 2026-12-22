@@ -282,6 +282,8 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 	if (gen == 0)
 		gen = sift_manifest_new_gen(rel, 1);
 	sift_scope_cow_write(rel, storage->build, packed, dir);
+	if (storage->build != NULL)
+		storage->build->cow_clean = true;
 	sections[1].data = sift_scope_cow_encode(dir, &sections[1].len);
 	{
 		SiftPartDesc root_desc = {0};

@@ -73,24 +73,47 @@ check_range(Relation rel, const SiftPart *part, uint64 off, uint64 len)
 						 (unsigned long long) limit);
 }
 
+static inline SiftPartReadPage *
+read_page_slot(const SiftPart *part, BlockNumber block)
+{
+	if (part->read_page == NULL)
+		return NULL;
+	return &part->read_page[block & part->read_page_mask];
+}
+
+static inline SiftPartReadPage *
+read_page_find(const SiftPart *part, BlockNumber block)
+{
+	SiftPartReadPage *slot = read_page_slot(part, block);
+
+	return slot != NULL && slot->part == part && slot->block == block ? slot : NULL;
+}
+
+static inline void
+read_page_store(const SiftPart *part, BlockNumber block, const char *data)
+{
+	SiftPartReadPage *slot = read_page_slot(part, block);
+
+	if (slot == NULL)
+		return;
+	slot->part = part;
+	slot->block = block;
+	memcpy(slot->data, data, SIFT_PAGE_PAYLOAD);
+}
+
 static const char *
 read_page(Relation rel, const SiftPart *part, BlockNumber block, Buffer *buf)
 {
-	SiftPartReadPage *saved = part->read_page;
+	SiftPartReadPage *hit = read_page_find(part, block);
 	const char *data;
 
 	*buf = InvalidBuffer;
-	if (saved != NULL && saved->part == part && saved->block == block)
-		return saved->data;
+	if (hit != NULL)
+		return hit->data;
 	*buf = sift_blk_read(rel, block, BUFFER_LOCK_SHARE);
 	sift_page_expect(rel, BufferGetPage(*buf), block, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id);
 	data = SiftPageGetData(BufferGetPage(*buf));
-	if (saved != NULL)
-	{
-		saved->part = part;
-		saved->block = block;
-		memcpy(saved->data, data, SIFT_PAGE_PAYLOAD);
-	}
+	read_page_store(part, block, data);
 	return data;
 }
 
@@ -98,13 +121,13 @@ static void
 read_in_page(Relation rel, const SiftPart *part, uint64 page, uint64 in_page, uint64 n, char *out)
 {
 	BlockNumber blk = sift_part_page_block(part, page);
-	SiftPartReadPage *saved = part->read_page;
+	SiftPartReadPage *hit = read_page_find(part, blk);
 	Buffer		buf;
 	const char *data;
 
-	if (saved != NULL && saved->part == part && saved->block == blk)
+	if (hit != NULL)
 	{
-		memcpy(out, saved->data + in_page, n);
+		memcpy(out, hit->data + in_page, n);
 		return;
 	}
 	data = read_page(rel, part, blk, &buf);
@@ -117,17 +140,16 @@ read_in_page(Relation rel, const SiftPart *part, uint64 page, uint64 in_page, ui
 static void
 read_streamed(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *out)
 {
-	SiftPartReadPage *saved = part->read_page;
+	SiftPartReadPage *hit = read_page_find(part, sift_part_page_block(part, SIFT_PAYLOAD_PAGE(off)));
 	SiftExtentReadStream ios;
 	Buffer		buf;
 
-	if (saved != NULL && saved->part == part &&
-		saved->block == sift_part_page_block(part, SIFT_PAYLOAD_PAGE(off)))
+	if (hit != NULL)
 	{
 		uint64		in_page = SIFT_PAYLOAD_OFF(off),
 					n = Min(len, SIFT_PAGE_PAYLOAD - in_page);
 
-		memcpy(out, saved->data + in_page, n);
+		memcpy(out, hit->data + in_page, n);
 		out += n;
 		off += n;
 		len -= n;
@@ -148,12 +170,8 @@ read_streamed(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *
 		const char *data = SiftPageGetData(BufferGetPage(buf));
 
 		memcpy(out, data + in_page, n);
-		if (saved != NULL && n == len)
-		{
-			saved->part = part;
-			saved->block = BufferGetBlockNumber(buf);
-			memcpy(saved->data, data, SIFT_PAGE_PAYLOAD);
-		}
+		if (n == len)
+			read_page_store(part, BufferGetBlockNumber(buf), data);
 		UnlockReleaseBuffer(buf);
 		out += n;
 		off += n;

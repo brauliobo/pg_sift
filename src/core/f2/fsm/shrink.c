@@ -150,6 +150,7 @@ sift_fsm_tail_coarse(Relation rel, BlockNumber hw, BlockNumber nblocks)
 	Buffer		root = sift_fsm_share_root(rel);
 	Page		page = BufferGetPage(root);
 	const SiftFsmMetaPageData *m = FSMM(page);
+	const uint64 reserve = sift_fsm_meta_reserve(SLABS(page)->nslabs);
 	SiftTailCoarse c = {
 		.reusable = sift_fsm_root_reusable(m),
 		.quarantine = m->quarantine_blocks,
@@ -157,9 +158,12 @@ sift_fsm_tail_coarse(Relation rel, BlockNumber hw, BlockNumber nblocks)
 		.struct_pending = sift_fsm_struct_pending(page),
 		.beyond_hw = nblocks > hw ? (uint64) (nblocks - hw) : 0,
 	};
+	const uint64 meta_pot = c.meta_free + c.struct_pending;
+	const uint64 meta_reclaimable = meta_pot >= reserve + SIFT_TAIL_SHRINK_MIN_BLOCKS ?
+		meta_pot - reserve : 0;
 
 	UnlockReleaseBuffer(root);
-	c.total = c.reusable + c.quarantine + c.meta_free + c.struct_pending + c.beyond_hw;
+	c.total = c.reusable + c.quarantine + meta_reclaimable + c.beyond_hw;
 	return c;
 }
 
@@ -300,6 +304,8 @@ tail_shrink_pass(Relation rel, bool relocated)
 	sift_fsm_meta_pool_drain(rel);
 	standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	(void) tail_cut(rel, relocated, false, standby, sift_fsm_reclaim_cb);
+	if (!may_shrink(rel, relocated))
+		return res;
 	nblocks = RelationGetNumberOfBlocks(rel);
 	if (!worth_lock(rel, nblocks, tail_cut(rel, relocated, true, preview_horizon(standby), sift_fsm_preview_cut), relocated))
 		return res;

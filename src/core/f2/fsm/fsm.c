@@ -336,6 +336,8 @@ typedef struct FsmBestClass
 	int			id;
 	bool		queued;
 	bool		struct_pending;
+	bool		may_recycle;
+	bool		below_reserve;
 	uint64		reusable;
 } FsmBestClass;
 static FsmBestClass
@@ -350,11 +352,16 @@ lowest_class(FsmCtx *c, int cls)
 	{
 		Page		root = BufferGetPage(rootbuf);
 		const SiftFsmMetaPageData *m = FSMM(root);
+		const SiftFsmSlabTable *t = SLABS(root);
+		const uint32 reserve = sift_fsm_meta_reserve(t->nslabs);
 		BlockNumber lowest = InvalidBlockNumber;
 
 		found.queued = m->quarantine_extents > 0;
 		found.struct_pending = sift_fsm_struct_pending(root) > 0;
 		found.reusable = sift_fsm_root_reusable(m);
+		found.may_recycle = ((t->chain != 0 || t->nslabs > SIFT_FSM_KEEP_SLABS) && m->meta_free_count > reserve) ||
+			((t->chain != 0 || t->nslabs > 1) && m->meta_free_count >= reserve + SIFT_TAIL_SHRINK_MIN_BLOCKS);
+		found.below_reserve = m->meta_free_count < reserve;
 		for (int k = cls; k < SIFT_FSM_NCLASSES; k++)
 		{
 			BlockNumber start;
@@ -374,7 +381,7 @@ lowest_class(FsmCtx *c, int cls)
 	return found;
 }
 static int
-find_class(FsmCtx *c, int cls)
+find_class_ex(FsmCtx *c, int cls, uint64 *reusable_out, bool *below_reserve_out)
 {
 	FsmBestClass found = lowest_class(c, cls);
 
@@ -384,7 +391,7 @@ find_class(FsmCtx *c, int cls)
 		found = lowest_class(c, cls);
 	}
 	if (found.id == SIFT_FSM_NCLASSES && !c->in_reclaim && !c->keep_empty && !c->recycled_empty &&
-		sift_fsm_may_recycle_empty(c))
+		found.may_recycle)
 	{
 		sift_fsm_ctx_exclusive(c);
 		c->recycled_empty = true;
@@ -393,7 +400,17 @@ find_class(FsmCtx *c, int cls)
 	}
 	if (found.id == SIFT_FSM_NCLASSES && found.reusable >= SIFT_FSM_CLASS_BLOCKS(cls) && sift_fsm_coalesce_lists(c, cls))
 		found = lowest_class(c, cls);
+	if (reusable_out != NULL)
+		*reusable_out = found.reusable;
+	if (below_reserve_out != NULL)
+		*below_reserve_out = found.below_reserve;
 	return found.id;
+}
+
+static int
+find_class(FsmCtx *c, int cls)
+{
+	return find_class_ex(c, cls, NULL, NULL);
 }
 
 void
@@ -430,16 +447,22 @@ carve_free(FsmCtx *c, int cls, uint32 n)
 }
 
 static bool
-take_extent(FsmCtx *c, int k, uint32 n, SiftExtent *out)
+take_extent_ex(FsmCtx *c, int k, uint32 n, SiftExtent *out, bool check_reserve)
 {
 	out->nblocks = n;
 	out->start = k == SIFT_FSM_NCLASSES ? extend_high_water(c, n) : carve_free(c, k, n);
 	if (out->start == InvalidBlockNumber)
 		return false;
 	/* Filling the metadata reserve claims a slab and takes block 0 exclusive. An allocation the free lists served holds block 0 shared and leaves that to the next exclusive step. */
-	if (sift_fsm_below_reserve(c) && (k == SIFT_FSM_NCLASSES || !c->shared))
+	if (check_reserve && (k == SIFT_FSM_NCLASSES || !c->shared) && sift_fsm_below_reserve(c))
 		sift_fsm_grow_meta(c);
 	return true;
+}
+
+static bool
+take_extent(FsmCtx *c, int k, uint32 n, SiftExtent *out)
+{
+	return take_extent_ex(c, k, n, out, true);
 }
 
 static SiftExtent
@@ -642,18 +665,20 @@ alloc_stream_cb(FsmCtx *c, void *arg)
 		uint64		later = (uint64) (a->max - *a->n - 1) * a->chunk;
 		uint32		minimum = a->nblocks > later ? a->nblocks - later : 1;
 		int			cls = class_ceil(want);
-		int			k = find_class(c, cls);
+		uint64		reusable = 0;
+		bool		below_reserve = true;
+		int			k = find_class_ex(c, cls, &reusable, &below_reserve);
 		int			small;
 
 		CHECK_FOR_INTERRUPTS();
-		if (k == SIFT_FSM_NCLASSES && (small = reuse_class(c, a->nblocks, minimum, cls, &k)) >= 0)
+		if (k == SIFT_FSM_NCLASSES && reusable > 0 && (small = reuse_class(c, a->nblocks, minimum, cls, &k)) >= 0)
 			want = SIFT_FSM_CLASS_BLOCKS(small);
 		if (k == SIFT_FSM_NCLASSES && c->shared)
 		{
 			sift_fsm_ctx_exclusive(c);
 			continue;
 		}
-		if (!take_extent(c, k, want, &a->out[*a->n]))
+		if (!take_extent_ex(c, k, want, &a->out[*a->n], below_reserve || k != SIFT_FSM_NCLASSES))
 		{
 			if (!c->shared)
 				SIFT_CORRUPT(c->rel, "A free run disappeared while the allocator held it exclusively.");

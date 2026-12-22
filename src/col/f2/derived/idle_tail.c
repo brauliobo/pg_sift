@@ -430,11 +430,16 @@ static bool
 derived_reclaim_at_pct(Relation index, uint64 pct)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(index);
-	const BlockNumber top = derived_tail_rehome_start(index, meta.high_water, sift_fsm_reusable_blocks(index));
+	const BlockNumber nblocks = RelationGetNumberOfBlocks(index);
+	const SiftTailCoarse coarse = sift_fsm_tail_coarse(index, meta.high_water, nblocks);
+
+	if (!sift_fsm_tail_enough(coarse.total, nblocks, false))
+		return false;
+	const BlockNumber top = derived_tail_rehome_start(index, meta.high_water, coarse.reusable);
 	const uint64 blocks = sift_f2_reclaimable_blocks(index, &meta, top);
 
 	return blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
-		blocks * 100 >= (uint64) RelationGetNumberOfBlocks(index) * pct;
+		blocks * 100 >= (uint64) nblocks * pct;
 }
 
 bool
@@ -606,6 +611,14 @@ sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 s
 	if (shrink.lock_skipped || shrink.standby_skipped || ops->relocate_tail == NULL ||
 		sift_maint_step_spent(sift_f2_step_budget()))
 		return SIFT_MSTEP_DONE;
+	{
+		const SiftColMetaPageData meta = sift_col_meta_read(index);
+		const BlockNumber nblocks = RelationGetNumberOfBlocks(index);
+		const SiftTailCoarse coarse = sift_fsm_tail_coarse(index, meta.high_water, nblocks);
+
+		if (!sift_fsm_tail_enough(coarse.total, nblocks, false))
+			return SIFT_MSTEP_DONE;
+	}
 	moved = move_ready_tail(index, ops, skip_gen_from);
 	if (moved)
 		truncated += sift_fsm_tail_shrink(index, true).blocks_truncated;

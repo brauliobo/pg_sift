@@ -364,6 +364,7 @@ typedef struct SiftPart
 	bool		read_uncached;
 	struct PartAux *aux;
 	SiftPartReadPage *read_page;
+	uint8		read_page_mask;
 	struct SiftSecDecoded *decoded;
 	void	  **zone_cache;			/* cached SEC_ZONES slices per physical column, in part's MemoryContext */
 	SiftIoMode	io_mode;		/* how the reads that span pages are streamed: SIFT_IOS_FULL_SEQ unless the opener (a compaction) says otherwise */

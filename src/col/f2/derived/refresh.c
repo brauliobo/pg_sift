@@ -678,7 +678,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					sift_progress_build_count(1, 1);
 					sift_progress_build_phase(step != NULL && *step == SIFT_MSTEP_MORE ? "checkpoint" : "publish", 0);
 					if (step != NULL && *step == SIFT_MSTEP_DONE &&
-						ops->kind == SIFT_AM_SCOPE && build->ledger.n > 0 &&
+						ops->kind == SIFT_AM_SCOPE && build->ledger.n > 0 && !build->cow_clean &&
 						sift_scope_cow_needs_repack(index, &build->ledger.records[0].part))
 						*step = SIFT_MSTEP_MORE;
 				}
@@ -908,27 +908,27 @@ derived_step(Oid indexoid, MaintainResult *res)
 		sift_progress_end_more(began, step == SIFT_MSTEP_MORE);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
 
-		if (changed && !spent && sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
+		if (changed && !spent && (res == NULL || step != SIFT_MSTEP_DONE) &&
+			sift_fsm_tail_shrink(index, false).standby_skipped) sift_fsm_reclaim_maintenance(index);
 		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
 			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);
 		if (res != NULL && step == SIFT_MSTEP_DONE && !spent &&
-			(!changed || pre_bloated || pre_quarantined_bloat || !is_preagg))
+			(!changed || pre_bloated || pre_quarantined_bloat || !is_preagg) &&
+			!(changed && !pre_bloated && !pre_quarantined_bloat &&
+			  RelationGetNumberOfBlocks(index) > blocks_before &&
+			  sift_col_meta_read(index).high_water >= RelationGetNumberOfBlocks(index)))
 		{
 			uint64 skip = (changed && !pre_bloated) ? pass_gen_floor : 0;
-			bool more = true;
 
-			while (more)
+			for (bool more = true; more;)
 			{
 				step = sift_derived_reclaim_after(index, NULL, skip);
-				if (step == SIFT_MSTEP_MORE && !sift_maint_step_active())
-					CHECK_FOR_INTERRUPTS();
+				if (step == SIFT_MSTEP_MORE && !sift_maint_step_active()) CHECK_FOR_INTERRUPTS();
 				else if (step == SIFT_MSTEP_DONE && skip != 0 && pre_quarantined_bloat &&
 						 !sift_maint_step_spent(sift_f2_step_budget()) &&
-						 RelationGetNumberOfBlocks(index) >= blocks_before &&
-						 sift_derived_reclaim_due(index))
+						 RelationGetNumberOfBlocks(index) >= blocks_before && sift_derived_reclaim_due(index))
 					skip = 0;
-				else
-					more = false;
+				else more = false;
 			}
 		}
 		if (changed || (step != SIFT_MSTEP_BUSY && step != SIFT_MSTEP_DEFERRED && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))

@@ -808,6 +808,17 @@ void
 sift_fsm_reclaim_maintenance(Relation rel)
 {
 	uint32		holdoff = InterruptHoldoffCount;
+	Buffer		root = sift_fsm_share_root(rel);
+	Page		page = BufferGetPage(root);
+	const SiftFsmMetaPageData *m = FSMM(page);
+	const bool	idle = m->quarantine_blocks == 0 &&
+		!BlockNumberIsValid(m->quarantine_head) &&
+		sift_fsm_struct_pending(page) == 0 &&
+		m->meta_free_count < sift_fsm_meta_reserve(SLABS(page)->nslabs) + SIFT_TAIL_SHRINK_MIN_BLOCKS;
+
+	UnlockReleaseBuffer(root);
+	if (idle)
+		return;
 	FsmCtx		c = sift_fsm_ctx_open(rel);
 
 	sift_fsm_ctx_try(&c, maintenance_batch, NULL, holdoff);

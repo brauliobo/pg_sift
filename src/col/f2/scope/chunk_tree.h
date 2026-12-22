@@ -265,6 +265,7 @@ struct ScopeChunkReader
 	const struct ScopeCowDir *cow;
 	SiftPart  **cow_parts;
 	uint64	   *cow_ends;
+	SiftPartReadPage *cow_read_page;
 	uint32		root_prefix;
 	uint32		nextents;
 	ScopeChunkExtent *extents;

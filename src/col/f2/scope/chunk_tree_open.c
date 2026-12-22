@@ -79,7 +79,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	packed_len = cow != NULL ? cow->len : sec != NULL ? sec->len - root_prefix : 0;
 	if (packed_len < sizeof(hdr))
 		return false;
-	r = palloc0(sizeof(*r));
+	r = palloc0(MAXALIGN(sizeof(*r)) + 16 * sizeof(SiftPartReadPage));
 	r->rel = rel;
 	r->part = part;
 	r->sec = sec;
@@ -90,6 +90,12 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	r->cx = CurrentMemoryContext;
 	r->no_put = (flags & SIFT_SMETA_OPEN_NO_CACHE_PUT) != 0;
 	r->nlru = SIFT_SCOPE_SUB_LRU_SLOTS;
+	r->cow_read_page = (SiftPartReadPage *) ((char *) r + MAXALIGN(sizeof(*r)));
+	if (part->read_page == NULL)
+	{
+		((SiftPart *) part)->read_page = r->cow_read_page;
+		((SiftPart *) part)->read_page_mask = 15;
+	}
 	if (cow != NULL)
 	{
 		uint64		end = 0;

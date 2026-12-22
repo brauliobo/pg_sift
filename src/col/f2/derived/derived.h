@@ -295,6 +295,7 @@ typedef struct SiftDerivedBuild
 	struct SiftMemTracker *mem;	/* the share of a participant of a parallel build: measured as each record is appended */
 	uint64      publication_cost;
 	bool        publication_admitted;
+	bool        cow_clean;
 	uint64      base_rows_rescanned;
 	uint64      copied_rows;
 	uint64      carried_rows;
