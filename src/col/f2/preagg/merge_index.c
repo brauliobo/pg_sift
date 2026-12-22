@@ -772,20 +772,17 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 	bool		have_corrs = f24 && sift_transform_read_preagg_corrs(base->rel, part, previous, &corrs);
 	bool		ok = false;
 
-	if (by_granule)
+	if (by_granule || spec->lookup.decl != NULL)
 	{
-		ok = relink_granules(heap, index, base, spec, src, part, &lin, folded_gs, relevant_fold,
-							 have_corrs ? &corrs : NULL, previous, build);
-		if (ok && have_corrs && corrs.max_seq > build->ledger.corr_ack_seq)
-			build->ledger.corr_ack_seq = corrs.max_seq;
-		sift_transform_preagg_corrs_free(&corrs);
-		return ok;
-	}
-	if (spec->lookup.decl != NULL)
-	{
-		ok = merge_lookup_parts(heap, index, base, spec, src, part, &lin, folded_gs, relevant_fold, previous, build);
-		if (ok)
-			sift_derived_progress_copied(build, desc->nrows);
+		if (by_granule || build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+			ok = relink_granules(heap, index, base, spec, src, part, &lin, folded_gs, relevant_fold,
+								 have_corrs ? &corrs : NULL, previous, build);
+		if (!ok && !by_granule && spec->lookup.decl != NULL)
+		{
+			ok = merge_lookup_parts(heap, index, base, spec, src, part, &lin, folded_gs, relevant_fold, previous, build);
+			if (ok)
+				sift_derived_progress_copied(build, desc->nrows);
+		}
 		if (ok && have_corrs && corrs.max_seq > build->ledger.corr_ack_seq)
 			build->ledger.corr_ack_seq = corrs.max_seq;
 		sift_transform_preagg_corrs_free(&corrs);

@@ -109,6 +109,7 @@ TESTING_REGRESS += col/f2/derived_preagg_granule_delta
 TESTING_REGRESS += col/f2/derived_preagg_granule_reuse
 TESTING_REGRESS += col/f2/derived_preagg_inc_refresh
 TESTING_REGRESS += col/f2/derived_preagg_lineage
+TESTING_REGRESS += col/f2/derived_preagg_list_lookup_part_carry
 TESTING_REGRESS += col/f2/derived_preagg_list_lookup_part_merge
 TESTING_REGRESS += col/f2/derived_preagg_live_delta
 TESTING_REGRESS += col/f2/derived_preagg_lookup

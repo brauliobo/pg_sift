@@ -612,7 +612,11 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	if (schema_incompat != NULL)
 		*schema_incompat = false;
 	if (ctx->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored)
+	{
+		if (record != NULL)
+			ctx->bound_record = *record;
 		return pb->usable;
+	}
 	if (ctx->shared != NULL)
 		two_preagg_shared_flush(ctx->shared);
 	else

@@ -321,6 +321,8 @@ sift_merge_emit_carried_run(Relation base_rel, const SiftPart *base_part,
 	r.link.src_ndead = 0;
 	r.link.flags &= ~SIFT_DERIVED_RETAINED;
 	r.granule = run->out_gran;
+	if (build->lookup_view != NULL)
+		sift_derived_certify_lookup(&r, build->lookup_view->stamps.stamp);
 	sift_derived_append_carried(build, &r);
 	sift_derived_progress_carried(build, r.part.nrows);
 }
