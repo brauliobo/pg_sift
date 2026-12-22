@@ -590,6 +590,8 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 				struct TwoGranSet *pgs = ists[pair_a0]->sources[0].ops->jsonb->two_gran_set_new(st->gcx);
 
 				plans[pair_a0].pair_disjoint_ecol = pair_sub_ecol;
+				plans[pair_a0].pair_rollup_ok = sift_two_pair_rollup_ok(st->spec, ists[pair_a0], ists[pair_a1],
+																		&plans[pair_a0], &plans[pair_a1], pair_sub_ecol);
 				plans[pair_a0].pair_ok_grans = plans[pair_a1].pair_check_grans = pgs;
 			}
 			if (!multi || bms_num_members(eligible) >= 2)

@@ -117,17 +117,26 @@ shared_bail_paired(TwoSharedScan *sh, SiftTwoSharedArm *arms)
 	for (int i = 0; i < sh->narms; i++)
 	{
 		const bool	bailed = (arms != NULL ? arms[i].bailed : sh->arm_bailed[i]);
+		const SiftTwoExtPlan *ei = sh->ctxs[i].ext;
 
-		if (bailed && sh->ctxs[i].ext != NULL && sh->ctxs[i].ext->pair_ok_grans != NULL)
-			for (int j = 0; j < sh->narms; j++)
-				if (sh->ctxs[j].ext != NULL && sh->ctxs[j].ext->pair_check_grans == sh->ctxs[i].ext->pair_ok_grans)
-				{
-					if (arms != NULL)
-						arms[j].bailed = true;
-					else
-						sh->arm_bailed[j] = true;
-					sh->active[j] = false;
-				}
+		if (!bailed || ei == NULL || (ei->pair_ok_grans == NULL && ei->pair_check_grans == NULL))
+			continue;
+		for (int j = 0; j < sh->narms; j++)
+		{
+			const SiftTwoExtPlan *ej = sh->ctxs[j].ext;
+
+			if (j == i || ej == NULL)
+				continue;
+			if ((ei->pair_ok_grans != NULL && ej->pair_check_grans == ei->pair_ok_grans) ||
+				(ei->pair_check_grans != NULL && ej->pair_ok_grans == ei->pair_check_grans))
+			{
+				if (arms != NULL)
+					arms[j].bailed = true;
+				else
+					sh->arm_bailed[j] = true;
+				sh->active[j] = false;
+			}
+		}
 	}
 }
 

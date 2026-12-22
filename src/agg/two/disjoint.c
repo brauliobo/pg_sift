@@ -538,6 +538,8 @@ exec_spine_keys_in_common(const SiftAggSpec *spec, List *inputs, List *dims, int
 		return true;
 	if (ndims != 1 || dim_kind[0] == TWO_DIM_LEFT || dims == NIL)
 		return false;
+	if (dim_kind[0] == TWO_DIM_INNER)
+		return true;
 	dm = linitial(dims);
 	spine_keys = (const List *) lthird(dm);
 	ops_list = (const List *) lfourth(dm);

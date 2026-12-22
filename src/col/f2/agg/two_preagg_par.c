@@ -18,7 +18,7 @@
 
 static bool
 cell_acc(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const TwoCompIndex *comp, const SiftPreaggCubeDesc *cd,
-		 const SiftPreaggGroupHdr *grp, uint64 fcnt, int j, AggAcc *out)
+		 const SiftPreaggGroupHdr *grp, uint64 fcnt, int j, bool zero_dist_id, AggAcc *out)
 {
 	const SiftTwoAggMap *am = &ctx->plan->agg[j];
 	const SiftAggCall *oa = &ctx->outer_spec->agg[j];
@@ -83,18 +83,26 @@ cell_acc(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const TwoCompIndex *com
 			break;
 	}
 	if (oa->kind == SAGG_COUNT_DISTINCT && ((ctx->plan->rewrite_dist_id >> j) & 1))
-		out->v0 = (uint64) out->n;
+	{
+		if (zero_dist_id)
+		{
+			out->n = 0;
+			out->v0 = 0;
+		}
+		else
+			out->v0 = (uint64) out->n;
+	}
 	return true;
 }
 
 bool
 two_preagg_cell_accs(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const TwoCompIndex *comp,
-					const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, AggAcc *out)
+					 const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, uint64 zero_mask, AggAcc *out)
 {
 	const uint64 fcnt = two_preagg_cell_fcnt(cd, pb, grp);
 
 	for (int j = 0; j < ctx->outer_spec->naggs; j++)
-		if (!cell_acc(ctx, pb, comp, cd, grp, fcnt, j, &out[j]))
+		if (!cell_acc(ctx, pb, comp, cd, grp, fcnt, j, ((zero_mask >> j) & 1) != 0, &out[j]))
 			return false;
 	return true;
 }
@@ -545,7 +553,9 @@ prep_gran(const TwoPreaggCtx *ctx, TwoFoldGran *f)
 		}
 		if (f->keys != NULL)
 			f->key_ok[c] = project_native(ctx, f, grp, c);
-		f->acc_ok[c] = two_preagg_cell_accs(ctx, &f->bind, &f->comp, cd, grp, f->acc + (Size) c * naggs);
+		f->acc_ok[c] = two_preagg_cell_accs(ctx, &f->bind, &f->comp, cd, grp,
+											f->null_sub_zero_mask != NULL ? f->null_sub_zero_mask[c] : 0,
+											f->acc + (Size) c * naggs);
 		for (int k = 0; f->sets != NULL && k < f->nsets; k++)
 		{
 			const TwoDistInput *in = &f->input[k];
@@ -854,7 +864,7 @@ two_preagg_batch_add(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 		.gran = *gran,.gd = o->gd != NULL ? *o->gd : (SiftGranuleDesc) {0},.g = o->g,.nmatch = nmatch,
 		.use_month_cells = ctx->use_month_cells,
 		.has_const_month = ctx->has_const_month,.const_month = ctx->const_month,
-		.pass = pass,.sel = sel,.nsel = nsel};
+		.pass = pass,.sel = sel,.nsel = nsel,.null_sub_zero_mask = ctx->null_sub_zero_mask};
 	const SiftPreaggCubeDesc *cd = &f.bind.pp->cube[f.bind.cube];
 	Relation	read_rel = gran->rel != NULL ? gran->rel : o->rel;
 	const uint64 read_gen = f.bind.record != NULL ? f.bind.record->link.derived_gen : o->desc->part_gen;

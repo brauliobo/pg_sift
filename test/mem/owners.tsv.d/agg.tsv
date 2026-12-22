@@ -1281,8 +1281,9 @@ agg/two/exec_cohort.c	allocate*8 loop*17	sift_two_run_preagg_cohorts
 agg/two/exec_cohort.c	loop	cohort_star_shareable sift_two_arm_star_open sift_two_xdim_keys_match
 agg/two/exec_join.c	allocate loop*3	sift_two_partition_cohorts
 agg/two/exec_join.c	allocate loop*4	sift_two_fold_arms
-agg/two/exec_join.c	loop	ext_preserves_any_dim fold_dim_arms probe_dims same_star_dim_plan scan_keys_equal sift_two_explain_arms sift_two_fold_unmatched store_dim two_arm_agg_state
+agg/two/exec_join.c	loop	ext_preserves_any_dim fold_dim_arms pair_elem_mask_equal probe_dims same_star_dim_plan scan_keys_equal sift_two_explain_arms sift_two_fold_unmatched store_dim two_arm_agg_state
 agg/two/exec_join.c	loop*3	sift_two_explain_routes sift_two_fold_hashed star_filter_dims_compatible
+agg/two/exec_join.c	loop*5	sift_two_pair_rollup_ok
 agg/two/fold.c	allocate	input_init sift_two_fold_direct_inputs
 agg/two/fold.c	allocate*2 loop	sift_two_fold_outer_spec
 agg/two/fold.c	allocate*6 loop*2	sift_two_fold_new

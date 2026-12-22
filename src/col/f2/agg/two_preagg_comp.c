@@ -363,15 +363,18 @@ has_nn_enum(const TwoPartBind *pb, const SiftPreaggCubeDesc *cd)
 
 bool
 two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-						   const SiftPreaggGran *gran, uint32 nmatch, const uint32 *sel, uint32 nsel)
+						   const SiftPreaggGran *gran, uint32 nmatch, const uint32 *sel, uint32 nsel,
+						   bool subtract, const struct SiftPreaggReadSpec *star)
 {
 	TwoPartBind *pb = &ctx->pb;
 	const SiftTwoExtPlan *ext = ctx->ext;
 	int			sub_dim = -1;
+	bool		has_null_sub = false;
 	bool		need_nn_elems = false;
 	const bool	check_shift = ext != NULL && ext->has_month && ext->month_shifted;
 
 	ctx->shared_comp = NULL;
+	ctx->null_sub_zero_mask = NULL;
 	if (ext == NULL)
 		return true;
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
@@ -440,7 +443,11 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, sel[si]);
 
 			if (sub_dim >= 0 && ((grp->dim_null_mask >> sub_dim) & 1))
-				return (ctx->gran_data_rejected = true, false);
+			{
+				if (!ext->pair_rollup_ok)
+					return (ctx->gran_data_rejected = true, false);
+				has_null_sub = true;
+			}
 			if (need_nn_elems && sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull != grp->row_count)
 				return false;
 			if (check_shift)
@@ -463,6 +470,8 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 			}
 		}
 	}
+	if (has_null_sub && !two_preagg_pair_verify_null_sub(ctx, o, cd, gran, sel, nsel, sub_dim, subtract, star))
+		return false;
 	if (pb->comp_cube >= 0)
 	{
 		Relation	read_rel = two_preagg_read_rel(pb, o);

@@ -280,7 +280,8 @@ copy_cell_acc(TwoPreaggCtx *ctx, const TwoFoldGran *f, const SiftPreaggCubeDesc 
 
 	if (f->acc == NULL)
 	{
-		if (!two_preagg_cell_accs(ctx, &ctx->pb, &ctx->comp_ix, cd, grp, out))
+		if (!two_preagg_cell_accs(ctx, &ctx->pb, &ctx->comp_ix, cd, grp,
+								  f->null_sub_zero_mask != NULL ? f->null_sub_zero_mask[c] : 0, out))
 			float_overflow_error();
 	}
 	else
@@ -777,7 +778,8 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 			SiftPreaggGranNulls gn;
 
 			if (sub_dim < 0 ||
-				(sift_preagg_gran_nulls_read(read_rel, pb->pp, pb->cube, read_slot, &gn) &&
+				(!ctx->ext->pair_rollup_ok &&
+				 sift_preagg_gran_nulls_read(read_rel, pb->pp, pb->cube, read_slot, &gn) &&
 				 sift_preagg_gran_nulls_all_have(&gn, pb->pp->hdr.flags, sub_dim)))
 				return (ctx->gran_data_rejected = true, false);
 		}
@@ -859,7 +861,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 					}
 				}
 				if ((!pb->has_dist || dist_gran_ok(ctx, o, cd, &gran, sel, nsel)) &&
-					two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch, sel, nsel) &&
+					two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch, sel, nsel, subtract, star) &&
 					two_preagg_verify_jexpr_gran(ctx, o) &&
 					two_preagg_verify_month_unit(ctx, cd, &gran, nmatch, sel, nsel))
 				{

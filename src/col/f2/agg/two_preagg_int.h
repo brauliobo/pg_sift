@@ -276,6 +276,7 @@ typedef struct TwoFoldGran
 	bool	   *pass;
 	uint32	   *sel;
 	uint32		nsel;
+	uint64	   *null_sub_zero_mask;
 	bool		reduced;
 	uint64		dist_off;
 	const uint8 *dist_bytes;
@@ -448,6 +449,7 @@ typedef struct TwoPreaggCtx
 	struct SiftDerivedListBindCtx *list_bind;
 	TwoCompIndex comp_ix;
 	TwoSharedComp *shared_comp;
+	uint64	   *null_sub_zero_mask;
 	TwoSpineState sp;
 } TwoPreaggCtx;
 
@@ -470,7 +472,11 @@ extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
 extern int	two_preagg_find_month_leaf(const UnRun *u, const SiftTwoExtPlan *ext);
 extern bool two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb, int *score_io);
 extern bool two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-									   const SiftPreaggGran *gran, uint32 nmatch, const uint32 *sel, uint32 nsel);
+									   const SiftPreaggGran *gran, uint32 nmatch, const uint32 *sel, uint32 nsel,
+									   bool subtract, const struct SiftPreaggReadSpec *star);
+extern bool two_preagg_pair_verify_null_sub(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+											const SiftPreaggGran *gran, const uint32 *sel, uint32 nsel,
+											int sub_dim, bool subtract, const struct SiftPreaggReadSpec *star);
 extern bool two_preagg_entity_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern bool two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
 extern bool two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftF2GranOffer *o,
@@ -483,7 +489,7 @@ extern uint64 two_preagg_comp_count(const TwoPartBind *pb, const TwoCompIndex *i
 extern void two_preagg_build_comp_index(const TwoPartBind *pb, const SiftPreaggCubeDesc *cd,
 										const SiftPreaggGran *comp_gran, TwoCompIndex *out);
 extern bool two_preagg_cell_accs(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const TwoCompIndex *comp,
-								 const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, AggAcc *out);
+								 const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, uint64 zero_mask, AggAcc *out);
 extern bool two_preagg_month_matches(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp,
 									  uint32 *rows, uint32 *nmatch);
 extern void two_preagg_fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,

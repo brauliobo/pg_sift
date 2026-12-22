@@ -179,12 +179,11 @@ SELECT sum(value) FILTER (WHERE key = 'preagg_stored_opens') AS opens,
        sum(value) FILTER (WHERE key = 'preagg_gran_reads') AS decoded
 FROM sift._test_read_stats();
 CALL pg_temp.run_check('wide', 31, true);
--- Summaries whose second label is NULL in some selected cells cannot cover the 2-dim/1-dim arms,
--- while the 0-dim overall rollup (kept by element folding) answers 1 arm from stored summaries.
--- One open reads the ledger, the part directory and the cube descriptors: at most 32 pages over the stream.
+-- Summaries whose second label is NULL in some selected cells still cover all 3 arms when Arm 1 is an
+-- exact rollup of Arm 0 over the nullable subkey (zeroing Arm 0's duplicate distinct-id counts on NULL k2).
 SELECT c.stage,
-       c.streamed = 2 AS streamed_ok,
-       c.stored_arms = 1 AS stored_arms_ok,
+       c.streamed = 0 AS streamed_ok,
+       c.stored_arms = 3 AS stored_arms_ok,
        r.opens = 1 AS one_open_ok,
        r.decoded > 0 AS decoded_ok,
        c.touches <= b.touches + 32 * r.opens AS touches_ok
@@ -199,8 +198,8 @@ WHERE c.stage = 'indexed';
 
 SELECT c.stage,
        c.arms = 3 AS arms_ok,
-       c.streamed = 2 AS streamed_ok,
-       c.stored_arms = 1 AS stored_arms_ok,
+       c.streamed = 0 AS streamed_ok,
+       c.stored_arms = 3 AS stored_arms_ok,
        c.raw <= b.raw AS raw_ok,
        c.probes <= b.probes AS probes_ok,
        c.rule_rows = 0 AS rule_rows_ok,
@@ -248,8 +247,8 @@ WHERE c.stage = 'nonnull_covered';
  nonnull_covered | t       | t           | t              | t      | t         | t
 (1 row)
 
--- When every group in the granule has cat_b NULL, the exact null-pattern summary proves it without decoding
--- the 2-dim cube; only the 3 granules of the 0-dim overall rollup arm are decoded (r.decoded = c.stored).
+-- Even when every group in the granule has cat_b NULL, the paired rollup arm still answers all 3 arms
+-- from stored summaries with zero raw streaming.
 UPDATE readings SET payload = payload - 'direct' WHERE jsonb_exists(payload, 'direct');
 UPDATE catalog_rules SET cat_b = NULL;
 DO $$ BEGIN PERFORM sift.maintain('readings_monthly'); PERFORM sift.maintain('readings_daily'); END $$;
@@ -265,15 +264,15 @@ SELECT sum(value) FILTER (WHERE key = 'preagg_stored_opens') AS opens,
        sum(value) FILTER (WHERE key = 'preagg_gran_reads') AS decoded
 FROM sift._test_read_stats();
 SELECT c.stage,
-       c.streamed = 2 AS streamed_ok,
-       c.stored_arms = 1 AS stored_arms_ok,
+       c.streamed = 0 AS streamed_ok,
+       c.stored_arms = 3 AS stored_arms_ok,
        r.opens >= 1 AS open_ok,
-       r.decoded = c.stored AS no_decode_ok
+       r.decoded >= c.stored AS decoded_ok
 FROM metrics c
 CROSS JOIN all_null_reads r
 WHERE c.stage = 'all_null_1d';
-    stage    | streamed_ok | stored_arms_ok | open_ok | no_decode_ok 
--------------+-------------+----------------+---------+--------------
+    stage    | streamed_ok | stored_arms_ok | open_ok | decoded_ok 
+-------------+-------------+----------------+---------+------------
  all_null_1d | t           | t              | t       | t
 (1 row)
 

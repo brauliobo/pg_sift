@@ -4,6 +4,7 @@
 #include "executor/executor.h"
 #include "executor/nodeIndexscan.h"
 #include "miscadmin.h"
+#include "nodes/nodeFuncs.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/datum.h"
@@ -13,7 +14,10 @@
 #include "agg/explain.h"
 #include "agg/scope/route.h"
 #include "agg/two/exec_int.h"
+#include "agg/unnest/cells_two.h"
+#include "agg/unnest/jsonb.h"
 #include "core/cpu.h"
+#include "port/pg_bitutils.h"
 
 /* a pair of a cell and a spine row (NULL: no spine) the WHERE above the join holds for, into the groups */
 void
@@ -694,4 +698,183 @@ sift_two_partition_cohorts(const int *order, int nord, int narms, const Bitmapse
 	}
 	pfree(cohort_rep);
 	return ncohorts;
+}
+
+typedef struct PairElemMap
+{
+	int			ncols;
+	int			map[SIFT_AGG_XELEM_COLS];
+	bool		ok;
+} PairElemMap;
+
+static Node *
+remap_elem_vars_mutator(Node *node, PairElemMap *m)
+{
+	if (node == NULL)
+		return NULL;
+	if (IsA(node, Var))
+	{
+		Var		   *v = (Var *) copyObject(node);
+
+		if (v->varno == INDEX_VAR && v->varattno >= SIFT_AGG_ELEM_VATT &&
+			v->varattno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS)
+		{
+			const int	c = v->varattno - SIFT_AGG_ELEM_VATT;
+
+			if (c < 0 || c >= m->ncols || m->map[c] < 0)
+				return (m->ok = false, (Node *) v);
+			v->varattno = (AttrNumber) (SIFT_AGG_ELEM_VATT + m->map[c]);
+		}
+		return (Node *) v;
+	}
+	return expression_tree_mutator(node, remap_elem_vars_mutator, m);
+}
+
+static bool
+pair_elem_mask_equal(uint64 m0, uint64 m1, const PairElemMap *map)
+{
+	uint64		mapped = 0;
+
+	for (uint64 m = m0; m != 0; m &= m - 1)
+	{
+		const int	c = pg_rightmost_one_pos64(m);
+
+		if (c >= map->ncols || map->map[c] < 0)
+			return false;
+		mapped |= UINT64CONST(1) << map->map[c];
+	}
+	return mapped == m1;
+}
+
+static bool
+pair_elem_list_equal(const List *l0, const List *l1, bool identity, PairElemMap *map)
+{
+	Node	   *remapped;
+
+	if (l0 == NIL && l1 == NIL)
+		return true;
+	if (identity)
+		return equal(l0, l1);
+	map->ok = true;
+	remapped = remap_elem_vars_mutator((Node *) l0, map);
+	return map->ok && equal(remapped, l1);
+}
+
+static bool
+pair_key_equal(const SiftAggSpec *s0, const SiftAggSpec *s1,
+			   const SiftTwoExtPlan *p0, const SiftTwoExtPlan *p1,
+			   const SiftTwoKeyPlan *k0, const SiftTwoKeyPlan *k1,
+			   const PairElemMap *map)
+{
+	const SiftAggExt *x0 = s0->ext;
+	const SiftAggExt *x1 = s1->ext;
+
+	if (k0->kind != k1->kind)
+		return false;
+	if (k0->kind == STWO_KEY_CONST)
+		return equal(p0->consts[k0->idx], p1->consts[k1->idx]);
+	if (k0->kind == STWO_KEY_ELEM)
+		return k0->idx >= 0 && k0->idx < map->ncols && map->map[k0->idx] == k1->idx;
+	if (k0->kind == STWO_KEY_ATTR)
+		return k0->idx >= 0 && k0->idx < s0->nkeys && k1->idx >= 0 && k1->idx < s1->nkeys &&
+			s0->key[k0->idx].src == s1->key[k1->idx].src &&
+			s0->key[k0->idx].attno == s1->key[k1->idx].attno;
+	if (k0->kind == STWO_KEY_JEXPR)
+		return k0->idx < list_length(x0->jexpr) && k1->idx < list_length(x1->jexpr) &&
+			equal(list_nth(x0->jexpr, k0->idx), list_nth(x1->jexpr, k1->idx));
+	return k0->idx == k1->idx && k0->dim == k1->dim && k0->pay == k1->pay;
+}
+
+bool
+sift_two_pair_rollup_ok(const SiftAggSpec *outer_spec, const SiftAggState *ist0,
+						const SiftAggState *ist1, const SiftTwoExtPlan *p0,
+						const SiftTwoExtPlan *p1, int sub_ecol)
+{
+	const SiftAggSpec *s0;
+	const SiftAggSpec *s1;
+	const SiftAggExt *x0;
+	const SiftAggExt *x1;
+	PairElemMap map = {0};
+	bool		identity = true;
+	int			n_sub = 0;
+
+	if (sub_ecol < 0 || p0->base.rewrite_dist_id == 0 ||
+		p0->base.rewrite_dist_id != p1->base.rewrite_dist_id ||
+		!arms_scan_compatible(ist0, ist1))
+		return false;
+	s0 = ist0->sources[0].spec;
+	s1 = ist1->sources[0].spec;
+	x0 = s0->ext;
+	x1 = s1->ext;
+	map.ncols = x0->elem.ncols;
+	if (x0->elem.ncols != x1->elem.ncols)
+		identity = false;
+	for (int c0 = 0; c0 < x0->elem.ncols; c0++)
+	{
+		int			hit = -1;
+
+		for (int c1 = 0; c1 < x1->elem.ncols; c1++)
+			if (x0->elem.col_leaf[c0] >= 0 && x0->elem.col_leaf[c0] == x1->elem.col_leaf[c1])
+			{
+				hit = c1;
+				break;
+			}
+		map.map[c0] = hit;
+		if (hit != c0)
+			identity = false;
+	}
+	if (!pair_elem_list_equal(x0->elem_where, x1->elem_where, identity, &map) ||
+		!pair_elem_list_equal(p0->mapped_elem_quals, p1->mapped_elem_quals, identity, &map) ||
+		!pair_elem_mask_equal(p0->mapped_elem_where_cols, p1->mapped_elem_where_cols, &map) ||
+		!pair_elem_mask_equal(p0->elem_where_cols, p1->elem_where_cols, &map) ||
+		!pair_elem_mask_equal(p0->elem_notnull_cols, p1->elem_notnull_cols, &map) ||
+		!pair_elem_mask_equal(p0->mapped_notnull_elem_mask, p1->mapped_notnull_elem_mask, &map) ||
+		!pair_elem_mask_equal(p0->mapped_null_elem_mask, p1->mapped_null_elem_mask, &map) ||
+		p0->mapped_raw_leaf != p1->mapped_raw_leaf ||
+		p0->dead_left_dim != p1->dead_left_dim ||
+		p0->mapping_entity_dim != p1->mapping_entity_dim ||
+		p0->lookup_dims != p1->lookup_dims ||
+		memcmp(p0->lookup_group_pay, p1->lookup_group_pay, sizeof(p0->lookup_group_pay)) != 0)
+		return false;
+	if ((((p0->elem_where_cols | p0->mapped_elem_where_cols |
+		   p0->mapped_null_elem_mask | p0->mapped_notnull_elem_mask) >> sub_ecol) & 1) != 0)
+		return false;
+	for (int k = 0; k < outer_spec->nkeys; k++)
+	{
+		if (p0->keys[k].kind == STWO_KEY_ELEM && p0->keys[k].idx == sub_ecol &&
+			p1->keys[k].kind == STWO_KEY_CONST && p1->consts[p1->keys[k].idx]->constisnull)
+		{
+			n_sub++;
+			continue;
+		}
+		if (!pair_key_equal(s0, s1, p0, p1, &p0->keys[k], &p1->keys[k], &map))
+			return false;
+	}
+	if (n_sub != 1 || p0->n_spine_keys != p1->n_spine_keys ||
+		p0->has_month != p1->has_month || p0->month_shifted != p1->month_shifted ||
+		p0->month_unit != p1->month_unit || p0->month_date_rcol != p1->month_date_rcol ||
+		p0->month_iv_pay != p1->month_iv_pay)
+		return false;
+	for (int s = 0; s < p0->n_spine_keys; s++)
+		if (!pair_key_equal(s0, s1, p0, p1, &p0->spine_keys[s], &p1->spine_keys[s], &map))
+			return false;
+	for (uint64 m = p0->base.rewrite_dist_id; m != 0; m &= m - 1)
+	{
+		const int	j = pg_rightmost_one_pos64(m);
+		const SiftTwoAggMap *a0 = &p0->base.agg[j];
+		const SiftTwoAggMap *a1 = &p1->base.agg[j];
+
+		if (a0->src != a1->src)
+			return false;
+		if (a0->src == STWO_AGG_BIN_COUNT)
+		{
+			if (a0->has_bin != a1->has_bin || a0->ecol < 0 || a0->ecol >= map.ncols ||
+				map.map[a0->ecol] != a1->ecol ||
+				memcmp(&a0->bin, &a1->bin, sizeof(a0->bin)) != 0)
+				return false;
+		}
+		else if (a0->src != STWO_AGG_FACT_COUNT)
+			return false;
+	}
+	return true;
 }

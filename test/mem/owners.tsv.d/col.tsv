@@ -1516,8 +1516,11 @@ col/f2/agg/two_preagg.c	loop*3	batch_reset prep_batch_sel
 col/f2/agg/two_preagg.c	loop*4	cell_dims
 col/f2/agg/two_preagg.c	loop*5	push_dist push_matches
 col/f2/agg/two_preagg.c	loop*6	two_preagg_fold_dist
-col/f2/agg/two_preagg_cohort.c	loop	arm_best_stored_candidate derived_is_month_only qual_range_days_via_bounds sift_f2_preagg_cohort_worth_stored
-col/f2/agg/two_preagg_cohort.c	loop*2	bounds_date_range sift_preagg_plan_is_month_only
+col/f2/agg/two_preagg_cohort.c	allocate loop*2	two_preagg_pair_verify_null_sub
+col/f2/agg/two_preagg_cohort.c	allocate*3 loop*6	verify_null_sub_with_bins
+col/f2/agg/two_preagg_cohort.c	loop	arm_best_stored_candidate derived_is_month_only project_to_rollup_key qual_range_days_via_bounds rollup_key_hash sift_f2_preagg_cohort_worth_stored
+col/f2/agg/two_preagg_cohort.c	loop*2	bounds_date_range rollup_lookup_cell sift_preagg_plan_is_month_only
+col/f2/agg/two_preagg_cohort.c	loop*3	find_pair_rollup_cube
 col/f2/agg/two_preagg_comp.c	allocate loop	two_preagg_gran_set_add
 col/f2/agg/two_preagg_comp.c	allocate loop*3	two_preagg_build_comp_index
 col/f2/agg/two_preagg_comp.c	allocate loop*5	two_preagg_verify_ext_gran

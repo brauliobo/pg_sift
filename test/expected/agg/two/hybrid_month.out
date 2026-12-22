@@ -210,8 +210,8 @@ SELECT s.stage,
        CASE s.stage WHEN 'mixed' THEN s.monthly_scans = 1 AND s.coarse_scans = 1
                     WHEN 'mixed_one' THEN s.monthly_scans = 1 AND s.coarse_scans = 0
                     ELSE s.monthly_scans = 0 AND s.coarse_scans = 0 END AS summaries_unread,
-       CASE s.stage WHEN 'mixed' THEN s.touches = 91
-                    WHEN 'mixed_one' THEN s.touches = 102
+       CASE s.stage WHEN 'mixed' THEN s.touches = 81
+                    WHEN 'mixed_one' THEN s.touches = 98
                     ELSE s.touches <= b.touches + a.touches END AS buffers_ok
 FROM metrics s
 JOIN metrics b ON b.stage = CASE s.stage WHEN 'ordered' THEN 'ordered_raw' ELSE 'mixed_raw' END

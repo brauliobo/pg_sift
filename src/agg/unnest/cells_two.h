@@ -177,6 +177,7 @@ typedef struct SiftTwoExtPlan
 	int			njexpr;
 	int8	   *jexpr_elem_slot;	/* >=0: x->jexpr[s] simplifies to SAGG_SRC_ELEM slot */
 	int			pair_disjoint_ecol;	/* >=0: elem col required non-null in every cell of granule */
+	bool		pair_rollup_ok;		/* Arm 1 is exact rollup of Arm 0 over pair_disjoint_ecol */
 	struct TwoGranSet *pair_ok_grans;	/* granules accepted by Arm 0 */
 	struct TwoGranSet *pair_check_grans;	/* granules Arm 1 must also restrict to */
 	struct SiftAggPgExpr **jexpr_cache;	/* persistent per-arm cache across rescans */

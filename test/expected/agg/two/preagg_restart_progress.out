@@ -504,10 +504,10 @@ ORDER BY stage;
  3a_l0_jan_stale_async  | t         | t         | t            |        2 |           1 | t       | t
  3b_l0_both_stale       | t         | t         | t            |        2 |           1 | t       | t
  3b_l0_both_stale_async | t         | t         | t            |        2 |           1 | t       | t
- 4a_mix_rej0            | t         | t         | t            |        2 |           0 | t       | f
- 4a_mix_rej0_async      | t         | t         | t            |        2 |           0 | t       | f
- 4b_mix_rej3            | t         | t         | t            |        2 |           2 | t       | t
- 4b_mix_rej3_async      | t         | t         | t            |        2 |           2 | t       | t
+ 4a_mix_rej0            | t         | t         | t            |        0 |           2 | f       | t
+ 4a_mix_rej0_async      | t         | t         | t            |        0 |           2 | f       | t
+ 4b_mix_rej3            | t         | t         | t            |        0 |           2 | f       | t
+ 4b_mix_rej3_async      | t         | t         | t            |        0 |           2 | f       | t
  5a_shared_nocube_first | t         | t         | t            |        0 |           1 | t       | t
  5b_shared_cube_first   | t         | t         | t            |        0 |           1 | t       | t
  5c_shared_rescan       | t         | t         | t            |        0 |           1 | t       | t

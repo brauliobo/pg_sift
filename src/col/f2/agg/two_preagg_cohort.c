@@ -21,6 +21,7 @@
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/two_preagg_shared_int.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "core/hash.h"
 #include "core/horizon.h"
 
@@ -445,5 +446,290 @@ sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, 
 		relation_close(heap, AccessShareLock);
 	relation_close(base, AccessShareLock);
 	return stored_cost <= stream_cost;
+}
+
+static int
+find_pair_rollup_cube(const TwoPartBind *pb, const SiftPreaggCubeDesc *cd, int sub_dim,
+					  int *dim_map, int *parent_dim, int *rnn_meas_out)
+{
+	const uint8 kind_mask = SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT;
+
+	for (int k = 0; k < pb->pp->hdr.ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *rcd = &pb->pp->cube[k];
+		uint32		used = 0;
+		bool		ok = true;
+
+		if (rcd->ndims != cd->ndims - 1 ||
+			(rcd->flags & kind_mask) != (cd->flags & kind_mask) ||
+			rcd->bin_meas != cd->bin_meas ||
+			memcmp(rcd->bin_cut, cd->bin_cut, sizeof(cd->bin_cut)) != 0)
+			continue;
+		for (int d = 0; d < cd->ndims && ok; d++)
+		{
+			int			hit = -1;
+
+			if (d == sub_dim)
+			{
+				dim_map[d] = -1;
+				continue;
+			}
+			for (int rd = 0; rd < rcd->ndims; rd++)
+				if (!((used >> rd) & 1) &&
+					rcd->dim_leaf[rd] == cd->dim_leaf[d] &&
+					rcd->dim_kind[rd] == cd->dim_kind[d])
+				{
+					hit = rd;
+					break;
+				}
+			if (hit < 0)
+				ok = false;
+			else
+			{
+				dim_map[d] = hit;
+				parent_dim[hit] = d;
+				used |= UINT32_C(1) << hit;
+			}
+		}
+		if (!ok)
+			continue;
+		if (pb->nn_meas >= 0)
+		{
+			const int	rm = sift_agg_preagg_find_meas(rcd, cd->meas_leaf[pb->nn_meas]);
+
+			if (rm < 0)
+				continue;
+			*rnn_meas_out = rm;
+		}
+		else
+			*rnn_meas_out = -1;
+		return k;
+	}
+	return -1;
+}
+
+static uint64
+rollup_key_hash(int ndims, uint16 nullmask, const int64 *keys)
+{
+	uint64		h = sift_fmix64((uint64) nullmask ^ UINT64CONST(0x9e3779b97f4a7c15));
+
+	for (int d = 0; d < ndims; d++)
+		if (!((nullmask >> d) & 1))
+			h = sift_fmix64(h ^ (uint64) keys[d]) + (uint64) d;
+	return h;
+}
+
+static int32
+rollup_lookup_cell(const SiftPreaggCubeDesc *rcd, const SiftPreaggGran *rgran,
+				   const int32 *slots, uint32 mask, uint16 nm, const int64 *keys)
+{
+	uint32		at = (uint32) rollup_key_hash(rcd->ndims, nm, keys) & mask;
+
+	for (; slots[at] >= 0; at = (at + 1) & mask)
+	{
+		const SiftPreaggGroupHdr *rgrp = sift_pag_group(rcd, rgran->cells, (uint32) slots[at]);
+		bool		same = rgrp->dim_null_mask == nm;
+
+		for (int d = 0; same && d < rcd->ndims; d++)
+			if (!((nm >> d) & 1) && rgrp->keys[d] != keys[d])
+				same = false;
+		if (same)
+			return slots[at];
+	}
+	return -1;
+}
+
+static void
+project_to_rollup_key(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
+					  int sub_dim, const int *dim_map, uint16 *nm_out, int64 *keys_out)
+{
+	uint16		nm = 0;
+
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		const int	rd = dim_map[d];
+
+		if (d == sub_dim)
+			continue;
+		if ((grp->dim_null_mask >> d) & 1)
+			nm |= (uint16) (1u << rd);
+		else
+			keys_out[rd] = grp->keys[d];
+	}
+	*nm_out = nm;
+}
+
+static bool
+verify_null_sub_with_bins(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+						  const SiftPreaggGran *gran, const uint32 *sel, uint32 nsel,
+						  int sub_dim, bool subtract, const struct SiftPreaggReadSpec *star)
+{
+	const TwoPartBind *pb = &ctx->pb;
+	int			dim_map[SIFT_PREAGG_MAX_DIMS];
+	int			parent_dim[SIFT_PREAGG_MAX_DIMS];
+	int			rnn_meas = -1;
+	int			rcube;
+	const SiftPreaggCubeDesc *rcd;
+	Relation	read_rel;
+	uint64		read_gen;
+	uint32		read_slot;
+	SiftPreaggGran rgran = {0};
+	uint32		size,
+				mask;
+	int32	   *slots;
+	uint64	   *sum_fcnt;
+	uint64	   *zmask;
+
+	if (star != NULL && ((star->bound_mask >> sub_dim) & 1))
+		return (ctx->gran_data_rejected = true, false);
+	rcube = find_pair_rollup_cube(pb, cd, sub_dim, dim_map, parent_dim, &rnn_meas);
+	if (rcube < 0)
+		return (ctx->gran_data_rejected = true, false);
+	rcd = &pb->pp->cube[rcube];
+	read_rel = two_preagg_read_rel(pb, o);
+	read_gen = pb->record != NULL ? pb->record->link.derived_gen : o->desc->part_gen;
+	read_slot = sift_preagg_stored_slot(pb->record, o->g);
+	if (ctx->shared != NULL && !subtract)
+		two_preagg_shared_read_gran(ctx->shared, read_rel, read_gen, pb->pp, rcube, read_slot, NULL, 0, &rgran);
+	else
+		sift_preagg_gran_read_view(read_rel, pb->pp, rcube, read_slot, &rgran);
+	if (rgran.ncells > 0 && subtract)
+	{
+		SiftKeyDict rdict[SIFT_PREAGG_MAX_DIMS] = {0};
+		SiftPreaggReads reads = {.per_fact = true};
+
+		for (int rd = 0; rd < rcd->ndims; rd++)
+			rdict[rd] = pb->dict[parent_dim[rd]];
+		if (rnn_meas >= 0 && rnn_meas < SIFT_PREAGG_MAX_MEAS)
+			reads.meas |= UINT32_C(1) << rnn_meas;
+		if (rcd->bin_meas > 0)
+			reads.meas |= UINT32_C(1) << (rcd->bin_meas - 1);
+		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, rcd, rdict, &reads, &rgran))
+			return (ctx->gran_data_rejected = true, false);
+	}
+	if (rgran.ncells == 0)
+		return (ctx->gran_data_rejected = true, false);
+	size = pg_nextpower2_32(Max(rgran.ncells, 4) * 2);
+	mask = size - 1;
+	slots = palloc(size * sizeof(int32));
+	memset(slots, -1, size * sizeof(int32));
+	for (uint32 rc = 0; rc < rgran.ncells; rc++)
+	{
+		const SiftPreaggGroupHdr *rgrp = sift_pag_group(rcd, rgran.cells, rc);
+		uint32		at;
+
+		if (rgrp->row_count == 0)
+			continue;
+		at = (uint32) rollup_key_hash(rcd->ndims, rgrp->dim_null_mask, rgrp->keys) & mask;
+		while (slots[at] >= 0)
+			at = (at + 1) & mask;
+		slots[at] = (int32) rc;
+	}
+	sum_fcnt = palloc0_array(uint64, rgran.ncells);
+	for (uint32 c = 0; c < gran->ncells; c++)
+	{
+		const SiftPreaggGroupHdr *cgrp = sift_pag_group(cd, gran->cells, c);
+		uint16		nm;
+		int64		k[SIFT_PREAGG_MAX_DIMS] = {0};
+		int32		rc;
+
+		if (cgrp->row_count == 0)
+			continue;
+		project_to_rollup_key(cd, cgrp, sub_dim, dim_map, &nm, k);
+		rc = rollup_lookup_cell(rcd, &rgran, slots, mask, nm, k);
+		if (rc >= 0)
+			sum_fcnt[rc] += two_preagg_cell_fcnt(cd, pb, cgrp);
+	}
+	zmask = palloc0_array(uint64, gran->ncells);
+	for (uint32 si = 0; si < nsel; si++)
+	{
+		const uint32 c = sel[si];
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+		uint16		nm;
+		int64		k[SIFT_PREAGG_MAX_DIMS] = {0};
+		int32		rc;
+		const SiftPreaggGroupHdr *rgrp;
+		uint64		fcnt0,
+					n1;
+		bool		no_multi_k2;
+		const SiftPreaggBins *bins0,
+				   *bins1;
+		uint64		cell_zm = 0;
+
+		if (!((grp->dim_null_mask >> sub_dim) & 1))
+			continue;
+		project_to_rollup_key(cd, grp, sub_dim, dim_map, &nm, k);
+		rc = rollup_lookup_cell(rcd, &rgran, slots, mask, nm, k);
+		if (rc < 0)
+			return (ctx->gran_data_rejected = true, false);
+		rgrp = sift_pag_group(rcd, rgran.cells, (uint32) rc);
+		n1 = rnn_meas >= 0
+			? sift_pag_fact_meas(rcd, rgrp, rnn_meas)->count_nonnull
+			: *sift_pag_fact_count(rcd, rgrp);
+		no_multi_k2 = (sum_fcnt[rc] == n1);
+		fcnt0 = two_preagg_cell_fcnt(cd, pb, grp);
+		bins0 = sift_pag_fact_bins(cd, grp);
+		bins1 = sift_pag_fact_bins(rcd, rgrp);
+		for (uint64 m = ctx->plan->rewrite_dist_id; m != 0; m &= m - 1)
+		{
+			const int	j = pg_rightmost_one_pos64(m);
+			const uint8 src = ctx->plan->agg[j].src;
+
+			if (src == STWO_AGG_FACT_COUNT)
+				cell_zm |= UINT64CONST(1) << j;
+			else if (src == STWO_AGG_BIN_COUNT)
+			{
+				const uint64 a = two_bin_count_sum(bins0, pb->bin_mask[j], fcnt0);
+				const uint64 b = two_bin_count_sum(bins1, pb->bin_mask[j], n1);
+
+				if (a == 0 || no_multi_k2 || b == n1)
+					cell_zm |= UINT64CONST(1) << j;
+				else if (b != 0)
+					return (ctx->gran_data_rejected = true, false);
+			}
+			else
+				return (ctx->gran_data_rejected = true, false);
+		}
+		zmask[c] = cell_zm;
+	}
+	ctx->null_sub_zero_mask = zmask;
+	return true;
+}
+
+bool
+two_preagg_pair_verify_null_sub(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+								const SiftPreaggGran *gran, const uint32 *sel, uint32 nsel,
+								int sub_dim, bool subtract, const struct SiftPreaggReadSpec *star)
+{
+	const TwoPartBind *pb = &ctx->pb;
+	bool		has_bin = false;
+
+	if (ctx->ext == NULL || !ctx->ext->pair_rollup_ok || !pb->is_list || !(cd->flags & SIFT_PCUBE_PER_FACT))
+		return (ctx->gran_data_rejected = true, false);
+	for (uint64 m = ctx->plan->rewrite_dist_id; m != 0; m &= m - 1)
+	{
+		const uint8 src = ctx->plan->agg[pg_rightmost_one_pos64(m)].src;
+
+		if (src == STWO_AGG_BIN_COUNT)
+			has_bin = true;
+		else if (src != STWO_AGG_FACT_COUNT)
+			return (ctx->gran_data_rejected = true, false);
+	}
+	if (has_bin)
+		return verify_null_sub_with_bins(ctx, o, cd, gran, sel, nsel, sub_dim, subtract, star);
+	{
+		uint64	   *zmask = palloc0_array(uint64, gran->ncells);
+
+		for (uint32 si = 0; si < nsel; si++)
+		{
+			const uint32 c = sel[si];
+			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+
+			if ((grp->dim_null_mask >> sub_dim) & 1)
+				zmask[c] = ctx->plan->rewrite_dist_id;
+		}
+		ctx->null_sub_zero_mask = zmask;
+	}
+	return true;
 }
 
