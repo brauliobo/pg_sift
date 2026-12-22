@@ -342,10 +342,21 @@ sift_agg_push_small_side(PlannerInfo *root, RelOptInfo *rel)
 }
 
 
-/* The scan of the fact a path probes once for each key of a join (a nested loop, under aggregation, sorts, projections, materialization, memoization and gathers): NULL for any other */
+static bool
+is_values_path(const Path *p)
+{
+	if (p != NULL && IsA(p, MaterialPath))
+		p = ((const MaterialPath *) p)->subpath;
+	return p != NULL && p->pathtype == T_ValuesScan;
+}
+
+/* The scan of the fact a path probes once for each key of a join (a nested loop, under aggregation, sorts, projections, materialization, memoization, gathers and a values-bucket join): NULL for any other */
 static const Path *
 fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 {
+	bool		descended = false;
+
+	*loops = 1.0;
 	for (;;)
 		switch (nodeTag(p))
 		{
@@ -386,8 +397,33 @@ fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 
 					if (IsA(inner, MemoizePath))
 						inner = ((const MemoizePath *) inner)->subpath;
-					*loops = join->outerjoinpath->rows;
-					return (IsA(inner, IndexPath) || IsA(inner, BitmapHeapPath)) && inner->param_info != NULL && inner->parent == fact ? inner : NULL;
+					if ((IsA(inner, IndexPath) || IsA(inner, BitmapHeapPath)) &&
+						inner->param_info != NULL && inner->parent == fact &&
+						(!descended ||
+						 (join->outerjoinpath != NULL && join->outerjoinpath->parent != NULL &&
+						  join->outerjoinpath->parent->reloptkind == RELOPT_BASEREL)))
+					{
+						*loops *= join->outerjoinpath->rows;
+						return inner;
+					}
+					if (is_values_path(join->innerjoinpath) &&
+						join->outerjoinpath != NULL && join->outerjoinpath->parent != NULL &&
+						bms_is_member(fact->relid, join->outerjoinpath->parent->relids))
+					{
+						descended = true;
+						p = join->outerjoinpath;
+						break;
+					}
+					if (is_values_path(join->outerjoinpath) &&
+						join->innerjoinpath != NULL && join->innerjoinpath->parent != NULL &&
+						bms_is_member(fact->relid, join->innerjoinpath->parent->relids))
+					{
+						descended = true;
+						*loops *= join->outerjoinpath->rows;
+						p = join->innerjoinpath;
+						break;
+					}
+					return NULL;
 				}
 			default:
 				return NULL;

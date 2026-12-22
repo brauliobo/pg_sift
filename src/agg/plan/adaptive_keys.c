@@ -540,6 +540,7 @@ find_probe_cte_candidate(const Query *plain_q, const Query *alt_q,
 {
 	int			idx = 0;
 	bool		found = false;
+	bool		has_agg;
 
 	*out = (ProbeCteCand) {0};
 	if (plain_q == NULL || alt_q == NULL || plain == NULL ||
@@ -548,9 +549,9 @@ find_probe_cte_candidate(const Query *plain_q, const Query *alt_q,
 		plain_q->setOperations != NULL || alt_q->setOperations != NULL ||
 		plain_q->rowMarks != NIL || plain_q->hasModifyingCTE || plain_q->hasRowSecurity ||
 		plain_q->hasWindowFuncs || plain_q->hasTargetSRFs ||
-		(!plain_q->hasAggs && plain_q->groupClause == NIL && plain_q->groupingSets == NIL) ||
 		plain_q->targetList == NIL)
 		return false;
+	has_agg = plain_q->hasAggs || plain_q->groupClause != NIL || plain_q->groupingSets != NIL;
 	if (!clauses_non_junk(plain_q, plain_q->sortClause) ||
 		!clauses_non_junk(plain_q, plain_q->distinctClause) ||
 		contain_volatile_functions(plain_q->limitCount) ||
@@ -562,7 +563,12 @@ find_probe_cte_candidate(const Query *plain_q, const Query *alt_q,
 		SIFT_WALK_STEP(rtable_w);
 		if (rte->rtekind == RTE_FUNCTION && rte->lateral)
 			return false;
+		if (!has_agg && rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL &&
+			(rte->subquery->hasAggs || rte->subquery->groupClause != NIL || rte->subquery->groupingSets != NIL))
+			has_agg = true;
 	}
+	if (!has_agg)
+		return false;
 
 	foreach_node(CommonTableExpr, cte, plain_q->cteList)
 	{
