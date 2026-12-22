@@ -1276,7 +1276,7 @@ agg/two/exec.c	allocate*5 loop*3	sort_groups
 agg/two/exec.c	allocate*5 loop*6	two_run_preagg
 agg/two/exec.c	callback	two_end two_exec two_explain two_rescan two_shutdown
 agg/two/exec.c	loop	run_preagg_arm two_next two_reset
-agg/two/exec.c	loop*2	sift_two_drain_inner_group
+agg/two/exec.c	loop*2	sift_two_drain_inner_group two_spine_unique_for_outer
 agg/two/exec_cohort.c	allocate*8 loop*17	sift_two_run_preagg_cohorts
 agg/two/exec_cohort.c	loop	cohort_star_shareable sift_two_arm_star_open sift_two_xdim_keys_match
 agg/two/exec_join.c	allocate loop*3	sift_two_partition_cohorts
@@ -1289,13 +1289,14 @@ agg/two/fold.c	allocate*6 loop*2	sift_two_fold_new
 agg/two/fold.c	loop	direct_keeps sift_two_fold_cell sift_two_fold_empty sift_two_fold_values sift_two_run_raw
 agg/two/fold.c	loop*2	flush sift_two_fold_arm
 agg/two/hash.c	allocate loop*2	build_buckets
+agg/two/hash.c	allocate*13 loop*6	sift_two_hash_unique_for_exprs
 agg/two/hash.c	allocate*15 loop	init_keys
 agg/two/hash.c	allocate*2 loop	sift_two_hash_collect
 agg/two/hash.c	allocate*2 loop*2	spill_row
 agg/two/hash.c	allocate*4 loop	sift_two_hash_new
 agg/two/hash.c	allocate*4 loop*2	add_row
 agg/two/hash.c	allocate*5 loop*2	load_spilled_chunk
-agg/two/hash.c	loop	emit_unmatched_spilled join_spilled_set keys_can_match keys_hash row_equals sift_two_hash_next sift_two_hash_probe sift_two_hash_unmatched spill_begin spine_rows_eq
+agg/two/hash.c	loop	emit_unmatched_spilled extra_rows_eq join_spilled_set keys_can_match keys_hash row_equals sift_two_hash_next sift_two_hash_probe sift_two_hash_unmatched spill_begin spine_rows_eq
 agg/two/hash.c	loop*3	repartition_spilled_part
 agg/two/hash.c	loop*4	join_spilled_part_chunks
 agg/two/label.c	loop	aggs_label cell_read cells_label dim_var_in_plan keys_label outer_key stripped

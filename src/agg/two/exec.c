@@ -10,6 +10,8 @@
 #include "executor/nodeIndexscan.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -391,6 +393,66 @@ two_try_scope(TwoState *st, EState *estate, SiftAggState *ist, CustomScanState *
 }
 
 static bool
+spine_outer_expr_ok(const Node *n)
+{
+	List	   *vars;
+	bool		ok = true;
+
+	if (n == NULL)
+		return false;
+	vars = pull_var_clause((Node *) n, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
+	if (vars == NIL)
+		return false;
+	foreach_node(Var, v, vars)
+		if (v->varno != OUTER_VAR || v->varlevelsup != 0 || v->varattno < 1)
+		{
+			ok = false;
+			break;
+		}
+	list_free(vars);
+	return ok && !contain_agg_clause((Node *) n) && !contain_window_function((Node *) n) &&
+		agg_node_quiet((Node *) n);
+}
+
+static bool
+two_spine_unique_for_outer(const TwoState *st, TwoHash *hash)
+{
+	List	   *exprs = NIL;
+	Oid			colls[SIFT_AGG_MAX_KEYS];
+	int			n = 0;
+	bool		ok;
+
+	if (sift_two_hash_unique_keys(hash))
+		return true;
+	for (int k = 0; k < st->spec->nkeys; k++)
+	{
+		const SiftAggCol *key = &st->spec->key[k];
+		bool		in_all_sets = true;
+		Expr	   *e;
+
+		if (key->derive != 0 || sift_agg_key_bin(st->spec, k) != NULL ||
+			key->attno < 1 || key->attno > list_length(st->inputs))
+			continue;
+		for (int s = 0; s < st->spec->nsets; s++)
+			if (((st->spec->set_mask[s] >> k) & 1) == 0)
+			{
+				in_all_sets = false;
+				break;
+			}
+		if (!in_all_sets)
+			continue;
+		e = (Expr *) list_nth(st->inputs, key->attno - 1);
+		if (exprType((Node *) e) != key->typid || !spine_outer_expr_ok((const Node *) e))
+			continue;
+		exprs = lappend(exprs, e);
+		colls[n++] = OidIsValid(key->collid) ? key->collid : exprCollation((Node *) e);
+	}
+	ok = sift_two_hash_unique_for_exprs(hash, exprs, colls);
+	list_free(exprs);
+	return ok;
+}
+
+static bool
 two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 {
 	const int	narms = list_length(st->arms);
@@ -496,7 +558,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			}
 			else
 			{
-				const bool	unique_spine = sift_two_hash_unique_keys(hash);
+				const bool	unique_spine = two_spine_unique_for_outer(st, hash);
 
 				if (!unique_spine)
 					for (int a = 0; a < narms; a++)

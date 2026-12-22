@@ -12,6 +12,7 @@
 #include "optimizer/optimizer.h"
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
+#include "utils/typcache.h"
 
 #include "agg/budget.h"
 #include "agg/spill.h"
@@ -354,6 +355,140 @@ bool
 sift_two_hash_unique_keys(const TwoHash *h)
 {
 	return h->spill == NULL && h->unique_keys;
+}
+
+static bool
+extra_rows_eq(int nv, FmgrInfo *eq, const Oid *coll,
+			  const Datum *v0, const bool *n0, const Datum *v1, const bool *n1)
+{
+	for (int k = 0; k < nv; k++)
+	{
+		if (n0[k] || n1[k])
+		{
+			if (n0[k] != n1[k])
+				return false;
+			continue;
+		}
+		if (!DatumGetBool(FunctionCall2Coll(&eq[k], coll[k], v0[k], v1[k])))
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_two_hash_unique_for_exprs(TwoHash *h, List *exprs, const Oid *colls)
+{
+	const int	n = list_length(exprs);
+	int			nv = 0;
+	MemoryContext tmp_cx,
+				old;
+	ExprState **es;
+	FmgrInfo   *eq,
+			   *hfn;
+	Oid		   *coll;
+	int16	   *len;
+	bool	   *byval;
+	int64	   *brows = NULL;
+	int64		bcap = 0;
+	bool		unique = true;
+
+	if (h->spill != NULL)
+		return false;
+	if (h->unique_keys)
+		return true;
+	if (n <= 0)
+		return false;
+
+	tmp_cx = AllocSetContextCreate(h->cx, "sift spine unique", ALLOCSET_SMALL_SIZES);
+	old = MemoryContextSwitchTo(h->eval_cx);
+	es = palloc_array(ExprState *, n);
+	eq = palloc_array(FmgrInfo, n);
+	hfn = palloc_array(FmgrInfo, n);
+	coll = palloc_array(Oid, n);
+	len = palloc_array(int16, n);
+	byval = palloc_array(bool, n);
+	for (int k = 0; k < n; k++)
+	{
+		Expr	   *e = (Expr *) list_nth(exprs, k);
+		const Oid	typid = exprType((Node *) e);
+		TypeCacheEntry *tc = lookup_type_cache(typid, TYPECACHE_EQ_OPR_FINFO | TYPECACHE_HASH_PROC_FINFO);
+
+		if (!OidIsValid(tc->eq_opr_finfo.fn_oid) || !OidIsValid(tc->hash_proc_finfo.fn_oid))
+			continue;
+		es[nv] = ExecInitExpr(e, NULL);
+		eq[nv] = tc->eq_opr_finfo;
+		hfn[nv] = tc->hash_proc_finfo;
+		coll[nv] = colls[k];
+		get_typlenbyval(typid, &len[nv], &byval[nv]);
+		nv++;
+	}
+	if (nv == 0)
+		unique = false;
+	for (uint64 b = 0; unique && b <= h->mask; b++)
+	{
+		int64		m = 0;
+
+		if (h->bucket[b] < 0 || h->row[h->bucket[b]].next < 0)
+			continue;
+		for (int64 i = h->bucket[b]; i >= 0; i = h->row[i].next)
+		{
+			if (m == bcap)
+			{
+				bcap = Max(bcap * 2, (int64) 16);
+				brows = brows != NULL ? repalloc_array(brows, int64, bcap) : palloc_array(int64, bcap);
+			}
+			brows[m++] = i;
+		}
+		if (m == 2 && !spine_rows_eq(h, &h->row[brows[0]], &h->row[brows[1]]))
+			continue;
+		MemoryContextSwitchTo(tmp_cx);
+		{
+			const uint64 hnb = pg_nextpower2_64((uint64) m * 2);
+			const uint64 hmask = hnb - 1;
+			int64	   *ht = palloc_array(int64, hnb);
+			int64	   *next = palloc_array(int64, m);
+			uint64	   *chash = palloc_array(uint64, m);
+			Datum	   *vals = palloc_array(Datum, (Size) m * nv);
+			bool	   *nulls = palloc_array(bool, (Size) m * nv);
+
+			memset(ht, -1, (Size) hnb * sizeof(*ht));
+			for (int64 p = 0; unique && p < m; p++)
+			{
+				const HashRow *r = &h->row[brows[p]];
+				Datum	   *vp = &vals[(Size) p * nv];
+				bool	   *np = &nulls[(Size) p * nv];
+				uint64		eh = 0;
+
+				h->econtext->ecxt_outertuple = ExecStoreMinimalTuple(r->tuple, h->slot, false);
+				for (int k = 0; k < nv; k++)
+				{
+					Datum		d = ExecEvalExpr(es[k], h->econtext, &np[k]);
+
+					vp[k] = np[k] ? (Datum) 0 : (byval[k] ? d : datumCopy(d, false, len[k]));
+					eh = sift_fold64(eh, (uint64) key_hash(&hfn[k], coll[k], vp[k], np[k]));
+				}
+				ResetExprContext(h->econtext);
+				chash[p] = sift_fmix64(sift_fold64(r->hash, eh));
+				for (int64 q = ht[chash[p] & hmask]; q >= 0; q = next[q])
+					if (chash[q] == chash[p] &&
+						spine_rows_eq(h, r, &h->row[brows[q]]) &&
+						extra_rows_eq(nv, eq, coll, vp, np, &vals[(Size) q * nv], &nulls[(Size) q * nv]))
+					{
+						unique = false;
+						break;
+					}
+				next[p] = ht[chash[p] & hmask];
+				ht[chash[p] & hmask] = p;
+			}
+		}
+		MemoryContextReset(tmp_cx);
+		MemoryContextSwitchTo(h->eval_cx);
+	}
+	ExecClearTuple(h->slot);
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(h->eval_cx);
+	MemoryContextDelete(tmp_cx);
+	return unique;
 }
 
 void
