@@ -552,7 +552,12 @@ sift_f2_agg_ensure_col_leaves(AggScan *s, int i, const uint64 *mask, bool count_
 	}
 	if (nl == 0)
 		return;
-	b->load_leaves(b->load_ctx, leaves, nl, b->n <= SIFT_VEC_LEN ? mask : b->live, b->n);
+	/*
+	 * Restrict deferred leaf decoding to s->bs.mask only when a single slice covers the whole granule and cur_batch->views is not shared across cohort arms; using s->bs.mask rather than a narrower per-FILTER mask ensures every AggCol in this scan sees decoded values.
+	 */
+	b->load_leaves(b->load_ctx, leaves, nl,
+				   !s->shared_batch && b->n <= SIFT_VEC_LEN && mask != NULL ? s->bs.mask : NULL,
+				   b->n);
 	if (count_payload)
 		SIFT_EL_ADD(SIFT_EL_PAYLOAD_GRANULE_DECODES, nl);
 }

@@ -8,7 +8,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "core/sift.h"
 #include "op_counters.h"
+
+int sift_format_version = SIFT_F2_FMT_2_4;
+int sift_format_write_ceiling = SIFT_F2_FMT_2_4;
+int sift_format_24_compat = SIFT_F24_COMPAT_LATEST;
 
 MemoryContext CurrentMemoryContext = (MemoryContext) 1;
 

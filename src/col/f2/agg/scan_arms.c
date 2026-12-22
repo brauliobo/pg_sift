@@ -343,7 +343,7 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 	a.s = sift_palloc0_aligned(AggScan, cohort->narms);
 	for (int i = 0; i < cohort->narms; i++)
 	{
-		a.s[i] = (AggScan) {.spec = arms[i].spec,.group = arms[i].group,.stats = arms[i].stats,.gate = arms[i].gate,.is_table = is_table,.host = is_table ? heap : index,.rows_rel = heap,.rows_snap = snap};
+		a.s[i] = (AggScan) {.spec = arms[i].spec,.group = arms[i].group,.stats = arms[i].stats,.gate = arms[i].gate,.shared_batch = cohort->narms > 1,.is_table = is_table,.host = is_table ? heap : index,.rows_rel = heap,.rows_snap = snap};
 		sift_f2_agg_scan_setup(&a.s[i], schema->cols, first, arms[i].star);
 		nleaves += a.s[i].ncols;
 	}

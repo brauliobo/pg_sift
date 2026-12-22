@@ -179,6 +179,7 @@ struct SiftAggScan
 	SiftVec   **fact;			/* the vectors of the columns, for the pipe, and for a row Top-N the heap addresses of the rows (tidvec) after them */
 	SiftVec		tidvec;
 	const SiftClause *gate;		/* an arm of a pass over the union of the keys of its arms: the rows it takes */
+	bool		shared_batch;	/* true when cur_batch->views is shared across multiple arms in a cohort */
 	const SiftScopeRouter *router;	/* a scan for the facts of one scope key: the granules the summary of the scope does not name for it are not read (f2_scope_route.h) */
 	bool		all_visible;	/* the run of granules being read is of a frozen part with no deletion: its rows need no look at the heap */
 	bool		plan_fenced;	/* the visibility fence starts from the manifest the leader planned the units at (SiftParPartRef.manifest_ver) */

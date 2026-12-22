@@ -244,6 +244,53 @@ BEGIN
     RAISE NOTICE 'sift_table union zone pruning ok';
 END $$;
 
+-- 5. Small granule (<= SIFT_VEC_LEN) deferred sparse-decode soundness:
+--    arm 0 with a selective gate must not sparsely decode a shared leaf and zero out later arms,
+--    and dual-FILTER queries sharing a leaf with different casts must decode all surviving rows.
+CREATE TABLE f_cohort_small_tbl (
+    id  int NOT NULL,
+    grp int,
+    qty int NOT NULL
+) USING sift_table;
+INSERT INTO f_cohort_small_tbl
+SELECT g, CASE WHEN g % 16 = 0 THEN NULL ELSE g % 7 END, g
+FROM generate_series(1, 400) g;
+VACUUM ANALYZE f_cohort_small_tbl;
+
+CREATE TABLE f_cohort_small_col (
+    id  int PRIMARY KEY,
+    grp int,
+    qty int NOT NULL
+);
+INSERT INTO f_cohort_small_col SELECT * FROM f_cohort_small_tbl;
+CREATE INDEX f_cohort_small_col_idx ON f_cohort_small_col USING sift_col (id, grp, qty);
+VACUUM ANALYZE f_cohort_small_col;
+
+BEGIN;
+SET LOCAL seq_page_cost = 1000;
+SET LOCAL random_page_cost = 1000;
+SELECT 'null' AS op, count(*) AS n, sum(qty) AS q FROM f_cohort_small_tbl WHERE grp IS NULL
+UNION ALL
+SELECT 'notnull', count(*), sum(qty) FROM f_cohort_small_tbl WHERE grp IS NOT NULL
+UNION ALL
+SELECT 'all', count(*), sum(qty) FROM f_cohort_small_tbl
+ORDER BY 1;
+
+SELECT 'null' AS op, count(*) AS n, sum(qty) AS q FROM f_cohort_small_col WHERE grp IS NULL
+UNION ALL
+SELECT 'notnull', count(*), sum(qty) FROM f_cohort_small_col WHERE grp IS NOT NULL
+UNION ALL
+SELECT 'all', count(*), sum(qty) FROM f_cohort_small_col
+ORDER BY 1;
+
+SELECT
+    sum(qty::bigint) FILTER (WHERE grp IS NULL) AS s_null,
+    sum(qty::double precision) FILTER (WHERE grp IS NOT NULL) AS s_notnull
+FROM f_cohort_small_tbl;
+COMMIT;
+
+DROP TABLE f_cohort_small_col;
+DROP TABLE f_cohort_small_tbl;
 DROP TABLE f_cohort_tbl;
 DROP TABLE f_cohort_def;
 DROP TABLE f_cohort_zp;
