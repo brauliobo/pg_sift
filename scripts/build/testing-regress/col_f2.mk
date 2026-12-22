@@ -230,6 +230,7 @@ TESTING_REGRESS += col/f2/preagg_part_scoped_star
 TESTING_REGRESS += col/f2/preagg_plan_bounded_io
 TESTING_REGRESS += col/f2/preagg_proj_scale
 TESTING_REGRESS += col/f2/preagg_repeated_distinct_delete
+TESTING_REGRESS += col/f2/preagg_scope_route_cost
 TESTING_REGRESS += col/f2/preagg_selective_map_read
 TESTING_REGRESS += col/f2/preagg_skip_proj_limits
 TESTING_REGRESS += col/f2/preagg_slab_filter

@@ -26,6 +26,7 @@
 #include "agg/plan/rewrite.h"
 #include "agg/unnest/cells_two.h"
 #include "agg/refuse.h"
+#include "agg/scope/route.h"
 #include "agg/settings.h"
 #include "agg/cost/derived_preagg.h"
 #include "agg/expr/pg.h"
@@ -919,9 +920,16 @@ sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggS
 			}
 			probe.derived_preagg = ix->indexoid;
 			probe.derived_quals_implied = ix->indpred != NIL && predicate_implied_by(clauses, pc->indpred, false);
-			cost = elem_unnest
-				? sift_agg_derived_map_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0))
-				: sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
+			{
+				const double base_sel = Min(rel->rows / Max(rel->tuples, 1.0), 1.0);
+				const double route_sel = (spec->route != NULL && spec->route->share > 0.0 && spec->route->share < 1.0)
+					? spec->route->share
+					: (spec->key_share > 0.0 && spec->key_share < 1.0 ? spec->key_share : 1.0);
+
+				cost = elem_unnest
+					? sift_agg_derived_map_preagg_cost(heap, index, base, &probe, groups, rows, base_sel)
+					: sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(base_sel * route_sel, 1.0));
+			}
 			MemoryContextSwitchTo(old_cx);
 			if (elem_unnest && !sift_agg_force)
 			{

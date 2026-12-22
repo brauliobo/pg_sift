@@ -706,14 +706,15 @@ init_cost_work(PreaggCostWork *w, Relation index, double rows)
 }
 
 static const PreaggCostMemo *
-load_ready_scaled(Relation heap, Relation index, Relation base, PreaggCostWork *w, double selectivity)
+load_ready_scaled(Relation heap, Relation index, Relation base, PreaggCostWork *w, double selectivity, bool route_part)
 {
 	const PreaggCostMemo *facts = cost_facts(heap, index, base, &w->local);
 	const SiftPreaggIndexSpec *definition = facts->definition;
 
 	if (!facts->ready || definition == NULL)
 		return NULL;
-	w->can_prune = definition->granularity == SIFT_PREAGG_GRANULE || facts->soa_pag2;
+	w->can_prune = definition->granularity == SIFT_PREAGG_GRANULE || facts->soa_pag2 ||
+		(route_part && definition->granularity == SIFT_PREAGG_PART);
 	scale_cube_stats(facts, definition, selectivity, w->can_prune, w->scaled);
 	return facts;
 }
@@ -745,7 +746,7 @@ prepare_and_match_candidate(Relation heap, Relation index, Relation base, const 
 		}
 		w->pre_matched = true;
 	}
-	facts = load_ready_scaled(heap, index, base, w, selectivity);
+	facts = load_ready_scaled(heap, index, base, w, selectivity, !is_map && spec->route != NULL);
 	if (facts == NULL)
 		return NULL;
 	definition = facts->definition;
@@ -777,7 +778,7 @@ sift_agg_derived_preagg_list_cost(PlannerInfo *root, RelOptInfo *rel, Relation h
 	double		cal_uncov = 0.0;
 
 	init_cost_work(&w, index, rows);
-	facts = load_ready_scaled(heap, index, base, &w, selectivity);
+	facts = load_ready_scaled(heap, index, base, &w, selectivity, false);
 	if (facts == NULL || facts->definition->plan.ncubes <= 0)
 		return w.cost;
 	if (sift_preagg_plan_is_month_only(facts->definition))
