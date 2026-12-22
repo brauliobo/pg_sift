@@ -663,17 +663,44 @@ remap_current(const CdCacheEntry *ent, const SiftPartitionEntry *entry, const Si
 		memcmp(&ent->anchor, &tv->col_delta, sizeof(ent->anchor)) == 0 && writers_hold(&ent->writers);
 }
 
-static SiftCdRemap
-published_remap(Relation rel, struct SiftCdRemapCache *c, const SiftPartitionEntry *entry, const SiftPartTailView *tv,
-				uint64 ver, uint64 appends, uint64 tid)
+static SiftCdRemapMap *
+published_remap_map(Relation rel, struct SiftCdRemapCache *c, const SiftPartitionEntry *entry, const SiftPartTailView *tv,
+					uint64 ver, uint64 appends)
 {
 	CdCacheEntry *ent = cache_entry(c, entry->part_id);
 	MemoryContext cx, old;
 	SiftCdRemapMap *map;
 	RemapWriters writers = {0};
-	const SiftCdRemap *hit;
-	SiftCdRemap result;
 	Size		budget = (Size) work_mem * 1024;
+
+	if (remap_current(ent, entry, tv, appends))
+		return ent->remap;
+	remap_drop(ent);
+#ifdef SIFT_TESTING
+	remap_builds++;
+#endif
+	cx = AllocSetContextCreate(CurrentMemoryContext, "sift partition TID remaps", ALLOCSET_SMALL_SIZES);
+	old = MemoryContextSwitchTo(cx);
+	map = remap_load(rel, entry, tv, ver, &writers);
+	MemoryContextSwitchTo(old);
+	if (MemoryContextMemAllocated(c->remaps, true) + MemoryContextMemAllocated(cx, true) > budget)
+		remaps_drop(c);
+	MemoryContextSetParent(cx, c->remaps);
+	ent->remap_cx = cx;
+	ent->remap = map;
+	ent->writers = writers;
+	ent->manifest_gen = entry->manifest_gen;
+	ent->appends = appends;
+	ent->anchor = tv->col_delta;
+	return map;
+}
+
+static SiftCdRemap
+published_remap(Relation rel, struct SiftCdRemapCache *c, const SiftPartitionEntry *entry, const SiftPartTailView *tv,
+				uint64 ver, uint64 appends, uint64 tid)
+{
+	SiftCdRemapMap *map;
+	const SiftCdRemap *hit;
 
 	if (tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR)
 	{
@@ -690,41 +717,23 @@ published_remap(Relation rel, struct SiftCdRemapCache *c, const SiftPartitionEnt
 			return (SiftCdRemap) {0};
 		return (SiftCdRemap) {target.part_gen, target.granule_id, target.row_ordinal, tid, 0};
 	}
-	if (remap_current(ent, entry, tv, appends))
-	{
-		hit = sift_cd_remap_by_new(ent->remap, tid);
-		return hit == NULL ? (SiftCdRemap) {0} : *hit;
-	}
-	remap_drop(ent);
-#ifdef SIFT_TESTING
-	remap_builds++;
-#endif
-	cx = AllocSetContextCreate(CurrentMemoryContext, "sift partition TID remaps", ALLOCSET_SMALL_SIZES);
-	old = MemoryContextSwitchTo(cx);
-	map = remap_load(rel, entry, tv, ver, &writers);
-	MemoryContextSwitchTo(old);
+	map = published_remap_map(rel, c, entry, tv, ver, appends);
 	hit = sift_cd_remap_by_new(map, tid);
-	result = hit == NULL ? (SiftCdRemap) {0} : *hit;
-	if (MemoryContextMemAllocated(c->remaps, true) + MemoryContextMemAllocated(cx, true) > budget)
-		remaps_drop(c);
-	MemoryContextSetParent(cx, c->remaps);
-	ent->remap_cx = cx;
-	ent->remap = map;
-	ent->writers = writers;
-	ent->manifest_gen = entry->manifest_gen;
-	ent->appends = appends;
-	ent->anchor = tv->col_delta;
-	return result;
+	return hit == NULL ? (SiftCdRemap) {0} : *hit;
 }
 
 static bool
-address_is_current(Relation index, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftF2GranuleBuf *gb, uint16 row)
+address_is_current(Relation index, struct SiftCdRemapCache *c, const SiftPartitionEntry *entry, const SiftPartTailView *tv,
+				   uint64 appends, const SiftF2GranuleBuf *gb, uint16 row)
 {
 	SiftColDeltaTarget target = {gb->pin->part_gen, gb->granule_id, row, 0};
 	SiftColDeltaOps ops;
 
 	if (!tv->has_col_delta)
 		return true;
+	if ((tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR) == 0)
+		return !sift_cd_remap_supersedes(published_remap_map(index, c, entry, tv, 0, appends),
+										 gb->pin->part_gen, gb->granule_id, row, gb->tids[row]);
 	sift_col_delta_ops_make(&ops, NULL, committed_or_current);
 	sift_col_delta_point(index, entry->part_id, tv, 0, &target, &ops, NULL);
 	return target.tid == 0 || target.tid == gb->tids[row];
@@ -744,10 +753,12 @@ not_moved_on(const SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, int ro
 {
 	LocateCurrent *current = arg;
 	SiftPartTailView tv;
+	uint64		appends;
 
 	SIFT_F2_GATE(SIFT_F2_GATE_CD_LOCATE);
+	appends = sift_part_appends(&current->index->rd_locator, (uint32) entry->part_id);
 	sift_part_tail_read_captured(current->index, entry, 0, &tv);
-	if (!address_is_current(current->index, entry, &tv, gb, (uint16) row))
+	if (!address_is_current(current->index, current->cache, entry, &tv, appends, gb, (uint16) row))
 		return false;
 	if (current->tail != NULL)
 		*current->tail = tv;
