@@ -736,8 +736,17 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	opath = probe_outer->cheapest_total_path;
 	if (need_unique_outer)
 		opath = (Path *) create_unique_path(root, probe_outer, opath, extra->sjinfo);
-	/* One direct btree lookup plus at most one two-hop lookup per outer row. */
-	probe_cost = opath->rows * 2.0 * (cpu_index_tuple_cost + cpu_operator_cost);
+	/*
+	 * Per-row btree probing only wins for genuinely selective outer inputs:
+	 * each outer row descends leg0's btree plus (on a miss) via_idx and leg1's
+	 * btree. Cap outer_rows, require meaningful selectivity against the UNION
+	 * for non-tiny outers, and include page-access cost per outer row so broad
+	 * (e.g. 20k-row) outer inputs use Hash Join instead of per-row probes.
+	 */
+	if (opath->rows > 2000.0 ||
+		(opath->rows > 256.0 && opath->rows >= probe_inner->cheapest_total_path->rows * 0.5))
+		return;
+	probe_cost = opath->rows * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost));
 	if (probe_cost >= probe_inner->cheapest_total_path->total_cost)
 		return;
 	if (!find_matching_scope(subq, &scope_ix, &scope_ord, &target_key, &key_type))

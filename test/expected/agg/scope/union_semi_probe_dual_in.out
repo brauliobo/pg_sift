@@ -87,7 +87,13 @@ WITH (
     pairs = 'mem1(ent_id, s_id) using mem1_active_ent_s | mem1(g_id, s_id) using mem1_active_grp_s via mem2(g_id, ent_id) using mem2_active_pairs'
 )
 WHERE deleted_at IS NULL;
-VACUUM ANALYZE ents, mem1, mem2, facts;
+CREATE TABLE broad_keys (
+    ent_id int NOT NULL,
+    grp int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO broad_keys (ent_id, grp)
+SELECT g, 1 FROM generate_series(1, 20000) g;
+VACUUM ANALYZE ents, mem1, mem2, facts, broad_keys;
 DO $$
 DECLARE
     union_subq text := $u$
@@ -102,12 +108,13 @@ DECLARE
     q_agg text;
     q_rows text;
     q_inner text;
+    q_broad_outer text;
     plan_txt text;
     diff_fwd bigint;
     diff_rev bigint;
     n_rows bigint;
     cases text[];
-    names text[] := ARRAY['ctrl_ents', 'fact_agg', 'fact_rows', 'inner_join_text'];
+    names text[] := ARRAY['ctrl_ents', 'fact_agg', 'fact_rows', 'inner_join_text', 'broad_outer_20k'];
     i int;
 BEGIN
     q_ctrl := format($q$
@@ -144,6 +151,15 @@ BEGIN
         ORDER BY m.ent_id, m.tag
     $q$, union_subq);
 
+    q_broad_outer := format($q$
+        SELECT count(f.id) AS cnt, sum(f.val) AS sum_val
+        FROM facts f
+        WHERE f.deleted_at IS NULL
+          AND f.d >= DATE '2026-01-01' AND f.d <= DATE '2026-06-30'
+          AND f.ent_id IN (%s)
+          AND f.ent_id IN (SELECT ent_id FROM broad_keys WHERE grp = 1)
+    $q$, union_subq);
+
     -- Verify plan shapes
     EXECUTE 'EXPLAIN (FORMAT JSON) ' || q_ctrl INTO plan_txt;
     IF plan_txt NOT LIKE '%Sift Scope Union Semi-Probe%' THEN
@@ -171,8 +187,14 @@ BEGIN
         RAISE EXCEPTION 'inner_join_text missed Sift Scope Union Semi-Probe: %', plan_txt;
     END IF;
 
-    -- Bidirectional EXCEPT ALL parity for all 4 cases (Sift ON vs OFF)
-    cases := ARRAY[q_ctrl, q_agg, q_rows, q_inner];
+    -- A broad (~20k-row) outer input must NOT pick Sift Scope Union Semi-Probe
+    EXECUTE 'EXPLAIN (FORMAT JSON) ' || q_broad_outer INTO plan_txt;
+    IF plan_txt LIKE '%Sift Scope Union Semi-Probe%' THEN
+        RAISE EXCEPTION 'broad_outer_20k must not use Sift Scope Union Semi-Probe: %', plan_txt;
+    END IF;
+
+    -- Bidirectional EXCEPT ALL parity for all 5 cases (Sift ON vs OFF)
+    cases := ARRAY[q_ctrl, q_agg, q_rows, q_inner, q_broad_outer];
     FOR i IN 1..array_length(cases, 1) LOOP
         DROP TABLE IF EXISTS _on;
         DROP TABLE IF EXISTS _off;
@@ -191,13 +213,11 @@ BEGIN
         IF diff_fwd <> 0 OR diff_rev <> 0 THEN
             RAISE EXCEPTION 'parity mismatch on %: fwd=% rev=%', names[i], diff_fwd, diff_rev;
         END IF;
+        -- Verify duplicate preservation on INNER JOIN (10 dir + 3 dup + 5 hop + 1 dup_2001 = 19)
+        IF names[i] = 'inner_join_text' AND n_rows <> 19 THEN
+            RAISE EXCEPTION 'expected 19 rows on inner_join_text, got %', n_rows;
+        END IF;
     END LOOP;
-
-    -- Verify duplicate preservation on INNER JOIN (10 dir + 3 dup + 5 hop + 1 dup_2001 = 19)
-    SELECT count(*) INTO n_rows FROM _on;
-    IF n_rows <> 19 THEN
-        RAISE EXCEPTION 'expected 19 rows on inner_join_text, got %', n_rows;
-    END IF;
 
     RAISE NOTICE '[union_semi_probe_dual_in] PASS: all % cases verified', array_length(cases, 1);
 END $$;
