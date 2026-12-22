@@ -60,6 +60,7 @@ typedef struct TwoSharedDimEntry
 	Oid			cal_typid;
 	bool		cal_date_source;
 	Interval	month_shift;
+	const TwoSharedSel *ssel;
 	TwoSharedDim *d;
 } TwoSharedDimEntry;
 

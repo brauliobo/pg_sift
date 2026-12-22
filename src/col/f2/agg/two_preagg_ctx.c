@@ -38,13 +38,6 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 	ctx->ext = ext;
 	ctx->inner_spec = inner_spec;
 	ctx->shared = shared;
-	if (!two_preagg_spine_init(ctx))
-	{
-		two_preagg_spine_close(ctx);
-		u->star = NULL;
-		sift_f2_unnest_close(u);
-		return false;
-	}
 	ctx->range_dim = -1;
 	ctx->range_leaf = -1;
 	ctx->month_leaf = two_preagg_find_month_leaf(u, ext);
@@ -74,6 +67,13 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 			ctx->range_leaf = u->cols[u->pipe->fslot[d][0]].leaf;
 			break;
 		}
+	if (!two_preagg_spine_init(ctx))
+	{
+		two_preagg_spine_close(ctx);
+		u->star = NULL;
+		sift_f2_unnest_close(u);
+		return false;
+	}
 	if (u->ps.npred > 0)
 		ctx->psets = sift_f2_pred_sets_new(CurrentMemoryContext, u->ps.npred);
 	for (int c = 0; c < u->nel; c++)

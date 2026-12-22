@@ -531,7 +531,7 @@ extern TwoSharedComp *two_preagg_shared_comp_get(TwoPreaggCtx *ctx, const SiftF2
 												 Relation read_rel, uint64 read_gen, uint32 read_slot);
 extern TwoSharedDim *two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 											   const TwoPartBind *pb, Relation read_rel, uint64 read_gen, uint32 read_slot,
-											   int dim, uint8 vec_type, bool is_month, const uint32 *sel, uint32 nsel);
+											   int dim, uint8 vec_type, bool is_month, const TwoSharedSel *ssel);
 extern TwoSharedDist *two_preagg_shared_dist_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 												 Relation read_rel, uint64 read_gen, uint32 read_slot,
 												 uint8 dim, uint8 bin, uint32 cap, const TwoSharedSel *ssel, uint64 budget);

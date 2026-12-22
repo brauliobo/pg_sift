@@ -342,13 +342,14 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 				(kp->kind == STWO_KEY_SHIFTED_MONTH && ext->month_iv_pay >= 0) ||
 				(kp->kind == STWO_KEY_DIM && ((ctx->sp.lookup_expand >> kp->dim) & 1)))
 				ctx->sp.spine_depends_expand = true;
-			if (att < 1 || kp->kind == STWO_KEY_JEXPR || kp->kind == STWO_KEY_DERIVE || kp->kind == STWO_KEY_CONST)
+			if (att < 1 || kp->kind == STWO_KEY_JEXPR || kp->kind == STWO_KEY_DERIVE || kp->kind == STWO_KEY_CONST ||
+				(kp->kind == STWO_KEY_RDIM_PAY && (ctx->range_dim < 0 || u->pipe->dim[ctx->range_dim] == NULL)))
 				cache_ok = false;
 			else
 			{
 				const Oid	typid = TupleDescAttr(ext->arm_desc, att - 1)->atttypid;
-				const uint8 vt = kp->kind == STWO_KEY_MONTH || kp->kind == STWO_KEY_SHIFTED_MONTH ? SVEC_I32
-					: kp->kind == STWO_KEY_ELEM ? ctx->ev[kp->idx].type
+				const uint8 vt = kp->kind == STWO_KEY_MONTH || kp->kind == STWO_KEY_SHIFTED_MONTH ? sift_agg_vec_type_of(typid)
+					: kp->kind == STWO_KEY_ELEM ? u->st[0].etype[kp->idx]
 					: kp->kind == STWO_KEY_RDIM_PAY ? sift_agg_preagg_star_vec_type(u->pipe->dim[ctx->range_dim], kp->idx)
 					: sift_agg_vec_type_of(typid);
 
@@ -868,7 +869,7 @@ two_preagg_probe_spine(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const 
 													   &slot->tts_isnull[att - 1]);
 			continue;
 		}
-		tmp.type = kp->kind == STWO_KEY_MONTH || kp->kind == STWO_KEY_SHIFTED_MONTH ? SVEC_I32
+		tmp.type = kp->kind == STWO_KEY_MONTH || kp->kind == STWO_KEY_SHIFTED_MONTH ? sift_agg_vec_type_of(typid)
 			: kp->kind == STWO_KEY_ELEM ? ctx->ev[kp->idx].type
 			: kp->kind == STWO_KEY_RDIM_PAY ? sift_agg_preagg_star_vec_type(ctx->u->pipe->dim[ctx->range_dim], kp->idx)
 			: sift_agg_vec_type_of(typid);
