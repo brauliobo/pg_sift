@@ -16,6 +16,10 @@ extern const SiftCcKernels sift_cc_kernels_avx512;
 #if defined(SIFT_HAVE_NEON)
 extern const SiftCcKernels sift_cc_kernels_neon;
 extern void sift_cc_unpack32_neon(const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *dst);
+extern void sift_cc_pack32_neon(const uint32 *src, uint32 W, uint32 rows, uint32 *dst);
+extern void sift_cc_i64_stats_delta_neon(const int64 *v, uint32 n, int64 *mn, int64 *mx, int64 *dmin, int64 *dmax, uint32 *nruns);
+extern void sift_cc_sub_base_u32_neon(const int64 *v, uint32 n, int64 base, uint32 *dst);
+extern void sift_cc_delta_u32_neon(const int64 *v, uint32 n, int64 dmin, uint32 *dst);
 extern void sift_cc_unpack_range32_neon(const uint32 *src, uint32 W, uint32 rows, uint32 lo, uint32 span, uint64 *bits);
 extern void sift_cc_prefix32_neon(const uint32 *a, uint32 n, uint32 *dst, uint32 first, uint32 add);
 extern void sift_cc_prefix64_neon(const uint32 *a, uint32 n, int64 *dst, int64 first, int64 add);
@@ -42,6 +46,12 @@ extern void sift_cc_for_sel_u64_neon(const void *a, const uint32 *idx, uint32 n,
 extern void sift_cc_gather_u32_neon(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 extern void sift_cc_f8_from_keys_neon(int64 *a, uint32 n);
 extern void sift_cc_bss_decode_f8_neon(const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out);
+extern void sift_cc_bss_encode_f8_neon(const double *vals, uint32 n, uint8 *planes);
+extern void sift_cc_bytes_to_bits_neon(const uint8 *flags, uint32 n, bool invert, uint8 *out);
+extern uint32 sift_cc_count_nonzero_u8_neon(const uint8 *a, uint32 n);
+extern bool sift_cc_alprd_decode_f8_neon(const uint8 *codes, uint64 clen, const uint8 *rights, uint64 rlen,
+										 const uint16 *dict, uint8 nd, uint8 rb, uint8 tz,
+										 uint32 k0, uint32 n, double *out);
 #endif
 
 #if defined(__clang__)
@@ -105,6 +115,9 @@ extern void sift_cc_for_sel_u64_scalar(const void *a, const uint32 *idx, uint32 
 extern void sift_cc_gather_u32_scalar(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 extern void sift_cc_f8_from_keys_scalar(int64 *a, uint32 n);
 extern void sift_cc_bss_decode_f8_scalar(const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out);
+extern void sift_cc_bss_encode_f8_scalar(const double *vals, uint32 n, uint8 *planes);
+extern void sift_cc_bytes_to_bits_scalar(const uint8 *flags, uint32 n, bool invert, uint8 *out);
+extern uint32 sift_cc_count_nonzero_u8_scalar(const uint8 *a, uint32 n);
 extern bool sift_cc_alprd_decode_f8_scalar(const uint8 *codes, uint64 clen, const uint8 *rights, uint64 rlen,
 										   const uint16 *dict, uint8 nd, uint8 rb, uint8 tz,
 										   uint32 k0, uint32 n, double *out);
@@ -121,6 +134,9 @@ extern void sift_cc_for_sel_u64_avx2(const void *a, const uint32 *idx, uint32 n,
 extern void sift_cc_gather_u32_avx2(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 extern void sift_cc_f8_from_keys_avx2(int64 *a, uint32 n);
 extern void sift_cc_bss_decode_f8_avx2(const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out);
+extern void sift_cc_bss_encode_f8_avx2(const double *vals, uint32 n, uint8 *planes);
+extern void sift_cc_bytes_to_bits_avx2(const uint8 *flags, uint32 n, bool invert, uint8 *out);
+extern uint32 sift_cc_count_nonzero_u8_avx2(const uint8 *a, uint32 n);
 extern bool sift_cc_alprd_decode_f8_avx2(const uint8 *codes, uint64 clen, const uint8 *rights, uint64 rlen,
 										 const uint16 *dict, uint8 nd, uint8 rb, uint8 tz,
 										 uint32 k0, uint32 n, double *out);
@@ -134,6 +150,8 @@ extern void sift_cc_for_i64_u32_avx512(const void *a, uint32 n, int64 base, int6
 extern void sift_cc_for_i64_u64_avx512(const void *a, uint32 n, int64 base, int64 *dst);
 extern void sift_cc_gather_u32_avx512(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 extern void sift_cc_f8_from_keys_avx512(int64 *a, uint32 n);
+extern void sift_cc_bytes_to_bits_avx512(const uint8 *flags, uint32 n, bool invert, uint8 *out);
+extern uint32 sift_cc_count_nonzero_u8_avx512(const uint8 *a, uint32 n);
 #endif
 
 /* Rows of 32 values for n values */

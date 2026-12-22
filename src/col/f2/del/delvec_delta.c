@@ -8,6 +8,7 @@
 #include "core/f2/meta.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
+#include "core/simd_kern.h"
 #include "core/xlog.h"
 
 #ifndef SIFT_HREF_STANDALONE
@@ -283,20 +284,25 @@ decode_granule(SiftDvGran *g, const SiftDvGranuleEntry *e, const SiftDvGranuleEn
 		memcpy(g->rows, bytes + e->payload_off, g->ndead * sizeof(uint16));
 	else if (kind == SIFT_DV_BITMAP && (uint64) e->payload_off + SIFT_DV_BITMAP_BYTES <= end)
 	{
-		const uint8 *bm = (const uint8 *) bytes + e->payload_off;
-		int			k = 0;
+		uint64		words[SIFT_DV_BITMAP_BYTES / sizeof(uint64)];
+		uint32	   *idx;
+		uint32		k;
 
-		for (uint32 i = 0; i < SIFT_DV_BITMAP_BYTES; i++)
-			for (uint32 bits = bm[i]; bits != 0; bits &= bits - 1)
-			{
-				const uint32 row = i * 8 + pg_rightmost_one_pos32(bits);
+		memcpy(words, bytes + e->payload_off, SIFT_DV_BITMAP_BYTES);
+		idx = palloc((SIFT_GRANULE_ROWS + SIFT_COL_IDXPAD) * sizeof(uint32));
+		k = sift_colk->bits_to_idx(words, SIFT_DV_BITMAP_BYTES / sizeof(uint64), 0, idx);
+		if (k != (uint32) g->ndead || (k > 0 && idx[k - 1] >= nr))
+		{
+			const char *err = k > (uint32) g->ndead || (k > 0 && idx[k - 1] >= nr)
+				? "the bitmap of a granule has extra or out of range dead rows"
+				: "the bitmap of a granule holds another count of dead rows than its entry";
 
-				if (row >= nr || k == g->ndead)
-					return "the bitmap of a granule has extra or out of range dead rows";
-				g->rows[k++] = row;
-			}
-		if (k != g->ndead)
-			return "the bitmap of a granule holds another count of dead rows than its entry";
+			pfree(idx);
+			return err;
+		}
+		for (uint32 i = 0; i < k; i++)
+			g->rows[i] = (uint16) idx[i];
+		pfree(idx);
 	}
 	else
 		return "a granule of the deletion vector has a kind or a payload that is not in the vector";

@@ -2,6 +2,7 @@
 # A test of this kind adds the sources it needs in LIB_PATH (src paths) and links GRANULE_LIB and GRANULE_FX (FX_PATH). col/granule/stubs.c holds the
 # storage-layer symbols the writer and the reader reach and a test does not.
 GRANULE_LIB   = core/par/arena.c $(CODEC_SRC) $(AGG_KERNELS) $(GRANULE_WRITE) $(GRANULE_READ) \
+                col/granule/cfilt/kern.c col/granule/cfilt/simd.c col/granule/cfilt/simd_x86.c col/granule/cfilt/simd_neon.c \
                 col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c \
                 bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c
 GRANULE_FX    = $(B)/col/granule/fixture.o $(B)/col/granule/stubs.o $(CPU)

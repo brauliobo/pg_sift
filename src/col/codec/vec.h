@@ -78,6 +78,145 @@ CC_FN(unpack32)(const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *d
 	}
 }
 
+static inline void
+CC_FN(pack32)(const uint32 *src, uint32 W, uint32 rows, uint32 *dst)
+{
+	if (W == 0)
+		return;
+	while (rows)
+	{
+		uint32		R = rows > 32 ? 32 : rows;
+
+		for (uint32 r = 0; r < R; r++)
+		{
+			uint32		bp = r * W,
+						s = bp & 31;
+			uint32	   *o = dst + (size_t) (bp >> 5) * 32;
+			const uint32 *v = src + r * 32;
+
+			if (s + W > 32)
+			{
+				uint32		rsh = 32 - s;
+
+				CC_UNROLL
+				for (int q = 0; q < CC_NV; q++)
+				{
+					cc_vu32		x = *(const cc_vu32 *) (v + q * CC_LANES);
+
+					*(cc_vu32 *) (o + q * CC_LANES) |= x << s;
+					*(cc_vu32 *) (o + 32 + q * CC_LANES) |= x >> rsh;
+				}
+			}
+			else
+			{
+				CC_UNROLL
+				for (int q = 0; q < CC_NV; q++)
+				{
+					cc_vu32		x = *(const cc_vu32 *) (v + q * CC_LANES);
+
+					*(cc_vu32 *) (o + q * CC_LANES) |= x << s;
+				}
+			}
+		}
+		src += R * 32;
+		dst += R == 32 ? (size_t) 32 * W : (size_t) 32 * ((R * W + 31) / 32);
+		rows -= R;
+	}
+}
+
+static inline void
+CC_FN(i64_stats_delta)(const int64 *v, uint32 n, int64 *mn, int64 *mx, int64 *dmin, int64 *dmax, uint32 *nruns)
+{
+	cc_vi64		vlo __attribute__((aligned(CC_VB)));
+	cc_vi64		vhi __attribute__((aligned(CC_VB)));
+	cc_vi64		vdlo __attribute__((aligned(CC_VB))) = (cc_vi64) {} + INT64_MAX;
+	cc_vi64		vdhi __attribute__((aligned(CC_VB))) = (cc_vi64) {} + INT64_MIN;
+	cc_vi64		vruns __attribute__((aligned(CC_VB))) = {};
+	int64		lo,
+				hi,
+				dlo = INT64_MAX,
+				dhi = INT64_MIN;
+	uint32		runs = 1;
+	uint32		i = 1;
+
+	if (n <= 1)
+	{
+		*mn = *mx = n ? v[0] : 0;
+		*dmin = *dmax = 0;
+		*nruns = n;
+		return;
+	}
+	lo = hi = v[0];
+	vlo = (cc_vi64) {} + lo;
+	vhi = (cc_vi64) {} + hi;
+	for (; i + CC_LANES64 <= n; i += CC_LANES64)
+	{
+		cc_vi64		cur = *(const cc_vi64 *) (v + i),
+					prv = *(const cc_vi64 *) (v + i - 1),
+					d = (cc_vi64) ((cc_vu64) cur - (cc_vu64) prv),
+					mlo = (cc_vi64) (cur < vlo),
+					mhi = (cc_vi64) (cur > vhi),
+					mdlo = (cc_vi64) (d < vdlo),
+					mdhi = (cc_vi64) (d > vdhi);
+
+		vlo = (cur & mlo) | (vlo & ~mlo);
+		vhi = (cur & mhi) | (vhi & ~mhi);
+		vdlo = (d & mdlo) | (vdlo & ~mdlo);
+		vdhi = (d & mdhi) | (vdhi & ~mdhi);
+		vruns -= (cc_vi64) (d != (cc_vi64) {});
+	}
+	for (int k = 0; k < CC_LANES64; k++)
+	{
+		lo = vlo[k] < lo ? vlo[k] : lo;
+		hi = vhi[k] > hi ? vhi[k] : hi;
+		dlo = vdlo[k] < dlo ? vdlo[k] : dlo;
+		dhi = vdhi[k] > dhi ? vdhi[k] : dhi;
+		runs += (uint32) vruns[k];
+	}
+	for (; i < n; i++)
+	{
+		int64		d = (int64) ((uint64) v[i] - (uint64) v[i - 1]);
+
+		lo = v[i] < lo ? v[i] : lo;
+		hi = v[i] > hi ? v[i] : hi;
+		dlo = d < dlo ? d : dlo;
+		dhi = d > dhi ? d : dhi;
+		runs += d != 0;
+	}
+	*mn = lo;
+	*mx = hi;
+	*dmin = dlo;
+	*dmax = dhi;
+	*nruns = runs;
+}
+
+static inline void
+CC_FN(sub_base_u32)(const int64 *v, uint32 n, int64 base, uint32 *dst)
+{
+	const cc_vu64 vb = (cc_vu64) {} + (uint64) base;
+	uint32		i = 0;
+
+	for (; i + CC_LANES64 <= n; i += CC_LANES64)
+		*(cc_hu32 *) (dst + i) = __builtin_convertvector(*(const cc_vu64 *) (v + i) - vb, cc_hu32);
+	for (; i < n; i++)
+		dst[i] = (uint32) ((uint64) v[i] - (uint64) base);
+}
+
+static inline void
+CC_FN(delta_u32)(const int64 *v, uint32 n, int64 dmin, uint32 *dst)
+{
+	const cc_vu64 vd = (cc_vu64) {} + (uint64) dmin;
+	uint32		i = 1;
+
+	if (n == 0)
+		return;
+	dst[0] = 0;
+	for (; i + CC_LANES64 <= n; i += CC_LANES64)
+		*(cc_hu32 *) (dst + i) = __builtin_convertvector(*(const cc_vu64 *) (v + i) - *(const cc_vu64 *) (v + i - 1) - vd, cc_hu32);
+	for (; i < n; i++)
+		dst[i] = (uint32) ((uint64) v[i] - (uint64) v[i - 1] - (uint64) dmin);
+}
+
 #ifndef CC_ROWMASK
 /* The bit of each value of a row that is <= span, unsigned: a level whose compare gives bits or folds a row better than one movemask per vector defines CC_ROWMASK */
 CC_INLINE uint32
@@ -416,6 +555,10 @@ CC_SHARED(f8_from_keys)(int64 *a, uint32 n)
 #define CC_TABLE(isa, sel64_fn) \
 	const SiftCcKernels sift_cc_kernels_##isa = { \
 		.unpack32 = CC_FN(unpack32), \
+		.pack32 = CC_FN(pack32), \
+		.i64_stats_delta = CC_FN(i64_stats_delta), \
+		.sub_base_u32 = CC_FN(sub_base_u32), \
+		.delta_u32 = CC_FN(delta_u32), \
 		.unpack_range32 = CC_FN(unpack_range32), \
 		.prefix32 = CC_FN(prefix32), \
 		.prefix64 = CC_FN(prefix64), \
@@ -433,5 +576,8 @@ CC_SHARED(f8_from_keys)(int64 *a, uint32 n)
 		.gather_u32 = CC_SHARED(gather_u32), \
 		.f8_from_keys = CC_SHARED(f8_from_keys), \
 		.bss_decode_f8 = sift_cc_bss_decode_f8_avx2, \
+		.bss_encode_f8 = sift_cc_bss_encode_f8_avx2, \
+		.bytes_to_bits = CC_SHARED(bytes_to_bits), \
+		.count_nonzero_u8 = CC_SHARED(count_nonzero_u8), \
 		.alprd_decode_f8 = sift_cc_alprd_decode_f8_avx2, \
 	}

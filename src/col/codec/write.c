@@ -48,24 +48,7 @@ bytes_for(uint64 range)
 static void
 stats_of(const int64 *v, uint32 n, CcStats *st)
 {
-	st->min = st->max = v[0];
-	st->dmin = st->dmax = 0;
-	st->nruns = 1;
-	for (uint32 i = 1; i < n; i++)
-	{
-		int64		d = (int64) ((uint64) v[i] - (uint64) v[i - 1]);
-
-		st->min = v[i] < st->min ? v[i] : st->min;
-		st->max = v[i] > st->max ? v[i] : st->max;
-		if (i == 1)
-			st->dmin = st->dmax = d;
-		else
-		{
-			st->dmin = d < st->dmin ? d : st->dmin;
-			st->dmax = d > st->dmax ? d : st->dmax;
-		}
-		st->nruns += d != 0;
-	}
+	sift_cck->i64_stats_delta(v, n, &st->min, &st->max, &st->dmin, &st->dmax, &st->nruns);
 	st->range = (uint64) st->max - (uint64) st->min;
 	st->drange = (uint64) st->dmax - (uint64) st->dmin;
 	st->same = st->nruns == 1;
@@ -95,42 +78,13 @@ emit_const(StringInfo out, int64 v)
 	cc_put64(out, v);
 }
 
-/* The vertical layout of the first n values of tmp (padded with zeros to whole rows) at width W into packed (sift_cc_words(n, W) words, zeroed) */
-static void
-pack_vertical(const uint32 *tmp, uint32 n, uint32 W, uint32 *packed)
-{
-	uint32		rows = rows_for(n);
-
-	for (uint32 b = 0; b * 32 < rows; b++)
-	{
-		uint32		R = rows - b * 32 > 32 ? 32 : rows - b * 32;
-		const uint32 *vb = tmp + (size_t) b * 1024;
-		uint32	   *o = packed + (size_t) b * 32 * W;
-
-		for (uint32 r = 0; r < R; r++)
-		{
-			uint32		bp = r * W,
-						s = bp & 31;
-
-			for (uint32 l = 0; l < 32; l++)
-			{
-				uint32		x = vb[r * 32 + l];
-
-				o[(size_t) (bp >> 5) * 32 + l] |= x << s;
-				if (s + W > 32)
-					o[(size_t) ((bp >> 5) + 1) * 32 + l] |= x >> (32 - s);
-			}
-		}
-	}
-}
-
 static void
 emit_words(StringInfo out, uint32 *tmp, uint32 n, uint32 W)
 {
 	uint64		words = sift_cc_words(n, W);
 	uint32	   *packed = sift_alloc0(sizeof(uint32) * (words + 32));
 
-	pack_vertical(tmp, n, W, packed);
+	sift_cck->pack32(tmp, W, rows_for(n), packed);
 	sift_sb_append(out, (const char *) packed, (int) (words * 4));
 	sift_sb_pad8(out);
 	sift_free(packed);
@@ -141,8 +95,7 @@ emit_forbit(StringInfo out, const int64 *v, uint32 n, int64 base, uint32 W)
 {
 	uint32	   *tmp = sift_alloc0(sizeof(uint32) * (CC_CAP32(n) + 32));
 
-	for (uint32 i = 0; i < n; i++)
-		tmp[i] = (uint32) ((uint64) v[i] - (uint64) base);
+	sift_cck->sub_base_u32(v, n, base, tmp);
 	cc_put_head(out, SIFT_CCN_FORBIT, (uint8) W, 0);
 	cc_put64(out, base);
 	emit_words(out, tmp, n, W);
@@ -163,8 +116,7 @@ emit_delta(StringInfo out, const int64 *v, uint32 n, const CcStats *st, uint32 W
 {
 	uint32	   *tmp = sift_alloc0(sizeof(uint32) * (CC_CAP32(n) + 32));
 
-	for (uint32 i = 1; i < n; i++)
-		tmp[i] = (uint32) ((uint64) v[i] - (uint64) v[i - 1] - (uint64) st->dmin);
+	sift_cck->delta_u32(v, n, st->dmin, tmp);
 	cc_put_head(out, SIFT_CCN_DELTA, (uint8) W, 0);
 	cc_put64(out, v[0]);
 	cc_put64(out, st->dmin);

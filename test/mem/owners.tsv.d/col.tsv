@@ -50,10 +50,11 @@ col/cache_stats.c	sql	sift_cache_stats
 col/cluster.c	allocate*5 loop*3	sift_col_leaf_clustering
 col/cluster.c	loop*4	order_correlation
 col/codec/avx2.c	callback loop*2	sift_cc_bss_decode_f8_avx2 sift_cc_gather_u32_avx2
-col/codec/avx2.c	callback loop*3	sift_cc_alprd_decode_f8_avx2
-col/codec/avx2.c	loop	range64w
+col/codec/avx2.c	callback loop*3	sift_cc_alprd_decode_f8_avx2 sift_cc_bss_encode_f8_avx2
+col/codec/avx2.c	loop	range64w sift_cc_bytes_to_bits_avx2 sift_cc_count_nonzero_u8_avx2
 col/codec/avx2.c	loop*2	sift_cc_for_sel_u64_avx2
 col/codec/avx512.c	callback loop	sift_cc_f8_from_keys_avx512 sift_cc_gather_u32_avx512
+col/codec/avx512.c	loop	sift_cc_bytes_to_bits_avx512 sift_cc_count_nonzero_u8_avx512
 col/codec/blob.c	loop	decode_strs put_strs sift_cc_decode_bits
 col/codec/blob.c	loop*3	sift_cc_encode_bits
 col/codec/codec.c	loop	forbyte_u32 nd_f8 sift_cc_set_ones
@@ -72,11 +73,14 @@ col/codec/get.c	loop*14	cc_node_range
 col/codec/get.c	loop*2	nd_get
 col/codec/get.c	loop*6	sift_cc_decode_sel
 col/codec/int.h	loop	cc_put_widths sift_cc_bits_of sift_cc_zero_pad unwrap
-col/codec/kern.c	callback loop	alp_f4_scalar alp_f8_scalar alp_keys_f4_scalar alp_keys_f8_scalar max32_scalar prefix32_scalar prefix64_scalar scale32_scalar scale64_scalar sift_cc_alprd_decode_f8_scalar sift_cc_f8_from_keys_scalar sift_cc_gather_u32_scalar
-col/codec/kern.c	callback loop*2	rle_expand32_scalar sift_cc_bss_decode_f8_scalar
+col/codec/kern.c	callback loop	alp_f4_scalar alp_f8_scalar alp_keys_f4_scalar alp_keys_f8_scalar delta_u32_scalar i64_stats_delta_scalar max32_scalar prefix32_scalar prefix64_scalar scale32_scalar scale64_scalar sift_cc_alprd_decode_f8_scalar sift_cc_bytes_to_bits_scalar sift_cc_count_nonzero_u8_scalar sift_cc_f8_from_keys_scalar sift_cc_gather_u32_scalar sub_base_u32_scalar
+col/codec/kern.c	callback loop*2	rle_expand32_scalar sift_cc_bss_decode_f8_scalar sift_cc_bss_encode_f8_scalar
+col/codec/kern.c	callback loop*3	pack32_scalar
 col/codec/kern.c	callback loop*4	unpack32_scalar unpack_range32_scalar
-col/codec/neon.c	callback	sift_cc_alp_f4_neon sift_cc_alp_f8_neon sift_cc_alp_keys_f4_neon sift_cc_alp_keys_f8_neon sift_cc_max32_neon sift_cc_prefix32_neon sift_cc_prefix64_neon sift_cc_rle_expand32_neon sift_cc_scale32_neon sift_cc_scale64_neon sift_cc_unpack32_neon sift_cc_unpack_range32_neon
+col/codec/neon.c	callback	sift_cc_alp_f4_neon sift_cc_alp_f8_neon sift_cc_alp_keys_f4_neon sift_cc_alp_keys_f8_neon sift_cc_delta_u32_neon sift_cc_i64_stats_delta_neon sift_cc_max32_neon sift_cc_pack32_neon sift_cc_prefix32_neon sift_cc_prefix64_neon sift_cc_rle_expand32_neon sift_cc_scale32_neon sift_cc_scale64_neon sift_cc_sub_base_u32_neon sift_cc_unpack32_neon sift_cc_unpack_range32_neon
+col/codec/neon.c	callback loop	sift_cc_bytes_to_bits_neon sift_cc_count_nonzero_u8_neon
 col/codec/neon.c	callback loop*2	sift_cc_gather_u32_neon
+col/codec/neon.c	callback loop*3	sift_cc_alprd_decode_f8_neon sift_cc_bss_encode_f8_neon
 col/codec/neon.c	callback loop*4	sift_cc_bss_decode_f8_neon
 col/codec/parse.c	allocate	cc_alloc cc_alloc0
 col/codec/parse.c	callback	need
@@ -85,10 +89,10 @@ col/codec/policy.c	allocate*2 loop*9	sift_cc_policy_for_columns
 col/codec/policy.c	loop	fnv1a_str next_entry sift_cc_policy_name unquote_inplace unquoted
 col/codec/policy.c	loop*4	sift_cc_policy_parse
 col/codec/vec.h	loop	CC_SHARED
-col/codec/vec.h	loop*22	CC_FN
-col/codec/write.c	loop	emit_forbit rle_build scale_build stats_of
-col/codec/write.c	loop*2	emit_delta offsets_gcd rank_distinct sift_cc_encode wrap_choose_keep
-col/codec/write.c	loop*3	distinct_sorted pack_vertical
+col/codec/vec.h	loop*33	CC_FN
+col/codec/write.c	loop	emit_delta rle_build scale_build
+col/codec/write.c	loop*2	offsets_gcd rank_distinct sift_cc_encode wrap_choose_keep
+col/codec/write.c	loop*3	distinct_sorted
 col/codec/write.c	loop*5	alp_build
 col/compress.c	allocate	sift_colz_zstd_create_ddict zstd_cctx_for
 col/dictcache.c	allocate	ask_ent dict_pin sift_cseg_bisect
@@ -2444,8 +2448,8 @@ col/f2/del/delvec_delta.c	allocate loop*3	buckets_apply sift_dv_dirty_granules
 col/f2/del/delvec_delta.c	allocate*2	buckets_init
 col/f2/del/delvec_delta.c	allocate*2 loop	bucket_of gran_new sift_dvd_gran_union
 col/f2/del/delvec_delta.c	allocate*2 loop*2	sift_dvd_deserialize
-col/f2/del/delvec_delta.c	allocate*2 loop*6	decode_granule
 col/f2/del/delvec_delta.c	allocate*3 loop	folds_flush_locked
+col/f2/del/delvec_delta.c	allocate*3 loop*5	decode_granule
 col/f2/del/delvec_delta.c	callback	horizon_committed
 col/f2/del/delvec_delta.c	loop	bucket_settle buckets_free count_bits folds_flush
 col/f2/del/delvec_delta.c	loop write	write_queued_try
@@ -4085,15 +4089,15 @@ col/granule/dec_fsst.c	loop*3	sift_fsst_chunk_range
 col/granule/dec_fsst.c	loop*4	sift_fsst_chunk_offsets_for
 col/granule/dec_fsst.c	loop*5	selected_offsets
 col/granule/enc.c	loop	f8_take_sample has_tags put_alp put_bits put_f8 put_packed_kinds put_rd_bits put_row_list rd_top_add
-col/granule/enc.c	loop*2	f8_est_bss f8_select_plan put_f8_bss put_validity rd_top_of
-col/granule/enc.c	loop*3	put_key_present sift_chunk_put_int
+col/granule/enc.c	loop*2	f8_select_plan put_key_present rd_top_of
+col/granule/enc.c	loop*3	sift_chunk_put_int
 col/granule/enc.c	loop*4	put_exceptions
 col/granule/enc.c	loop*6	f8_est_alprd put_alp_rd
 col/granule/enc_alp.c	loop	sift_alp_npatch
 col/granule/enc_alp.c	loop*2	sift_alp_put
 col/granule/enc_alp.c	loop*5	sift_f8_est_alp
 col/granule/enc_frame.c	loop	sift_frames_block_strs sift_frames_f8 sift_frames_ints sift_frames_put
-col/granule/enc_frame.c	loop*2	sift_frame_f8_put sift_frames_f8_sel sift_frames_ints_sel sift_frames_strs_sel
+col/granule/enc_frame.c	loop*2	sift_frames_f8_sel sift_frames_ints_sel sift_frames_strs_sel
 col/granule/enc_frame.c	loop*3	sift_frames_int_filter sift_frames_strs
 col/granule/enc_str.c	loop	put_block_frame put_fsst_payload put_view sift_chunk_payload sift_chunk_put_spliced sift_dict_find str_total
 col/granule/enc_str.c	loop*2	dict_codes put_block put_fsst put_halves put_inline put_part_fsst uuid_clustered

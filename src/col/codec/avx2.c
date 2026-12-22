@@ -164,6 +164,89 @@ sift_cc_bss_decode_f8_avx2(const uint8 *planes, uint32 nvals, uint32 k0, uint32 
 		sift_cc_bss_decode_f8_scalar(planes, nvals, k0 + i, n - i, out + i);
 }
 
+static inline __m256i
+bss_load2(const double *src)
+{
+	return _mm256_inserti128_si256(_mm256_castsi128_si256(_mm_loadu_si128((const __m128i *) src)),
+								   _mm_loadu_si128((const __m128i *) (src + 16)), 1);
+}
+
+void
+sift_cc_bss_encode_f8_avx2(const double *vals, uint32 n, uint8 *planes)
+{
+	uint8	   *p0 = planes,
+			   *p1 = p0 + n,
+			   *p2 = p1 + n,
+			   *p3 = p2 + n,
+			   *p4 = p3 + n,
+			   *p5 = p4 + n,
+			   *p6 = p5 + n,
+			   *p7 = p6 + n;
+	uint32		i = 0;
+
+	for (; i + 32 <= n; i += 32)
+	{
+		const __m256i w0 = bss_load2(vals + i + 0), w1 = bss_load2(vals + i + 2);
+		const __m256i w2 = bss_load2(vals + i + 4), w3 = bss_load2(vals + i + 6);
+		const __m256i w4 = bss_load2(vals + i + 8), w5 = bss_load2(vals + i + 10);
+		const __m256i w6 = bss_load2(vals + i + 12), w7 = bss_load2(vals + i + 14);
+		const __m256i a0 = _mm256_unpacklo_epi8(w0, w1), a1 = _mm256_unpackhi_epi8(w0, w1);
+		const __m256i a2 = _mm256_unpacklo_epi8(w2, w3), a3 = _mm256_unpackhi_epi8(w2, w3);
+		const __m256i a4 = _mm256_unpacklo_epi8(w4, w5), a5 = _mm256_unpackhi_epi8(w4, w5);
+		const __m256i a6 = _mm256_unpacklo_epi8(w6, w7), a7 = _mm256_unpackhi_epi8(w6, w7);
+		const __m256i t0 = _mm256_unpacklo_epi8(a0, a1), t1 = _mm256_unpackhi_epi8(a0, a1);
+		const __m256i t2 = _mm256_unpacklo_epi8(a2, a3), t3 = _mm256_unpackhi_epi8(a2, a3);
+		const __m256i t4 = _mm256_unpacklo_epi8(a4, a5), t5 = _mm256_unpackhi_epi8(a4, a5);
+		const __m256i t6 = _mm256_unpacklo_epi8(a6, a7), t7 = _mm256_unpackhi_epi8(a6, a7);
+		const __m256i u0 = _mm256_unpacklo_epi32(t0, t2), u1 = _mm256_unpackhi_epi32(t0, t2);
+		const __m256i u2 = _mm256_unpacklo_epi32(t4, t6), u3 = _mm256_unpackhi_epi32(t4, t6);
+		const __m256i u4 = _mm256_unpacklo_epi32(t1, t3), u5 = _mm256_unpackhi_epi32(t1, t3);
+		const __m256i u6 = _mm256_unpacklo_epi32(t5, t7), u7 = _mm256_unpackhi_epi32(t5, t7);
+
+		st2(p0 + i, _mm256_unpacklo_epi64(u0, u2));
+		st2(p1 + i, _mm256_unpackhi_epi64(u0, u2));
+		st2(p2 + i, _mm256_unpacklo_epi64(u1, u3));
+		st2(p3 + i, _mm256_unpackhi_epi64(u1, u3));
+		st2(p4 + i, _mm256_unpacklo_epi64(u4, u6));
+		st2(p5 + i, _mm256_unpackhi_epi64(u4, u6));
+		st2(p6 + i, _mm256_unpacklo_epi64(u5, u7));
+		st2(p7 + i, _mm256_unpackhi_epi64(u5, u7));
+	}
+	for (; i < n; i++)
+		for (uint32 b = 0; b < 8; b++)
+			planes[(uint64) b * n + i] = ((const uint8 *) &vals[i])[b];
+}
+
+void
+sift_cc_bytes_to_bits_avx2(const uint8 *flags, uint32 n, bool invert, uint8 *out)
+{
+	const __m256i z = _mm256_setzero_si256();
+	uint32		i = 0;
+
+	for (; i + 32 <= n; i += 32)
+	{
+		uint32		m = (uint32) _mm256_movemask_epi8(_mm256_cmpeq_epi8(ld2(flags + i), z));
+
+		if (!invert)
+			m = ~m;
+		memcpy(out + (i >> 3), &m, 4);
+	}
+	if (i < n)
+		sift_cc_bytes_to_bits_scalar(flags + i, n - i, invert, out + (i >> 3));
+}
+
+uint32
+sift_cc_count_nonzero_u8_avx2(const uint8 *a, uint32 n)
+{
+	const __m256i z = _mm256_setzero_si256();
+	uint32		c = 0;
+	uint32		i = 0;
+
+	for (; i + 32 <= n; i += 32)
+		c += (uint32) __builtin_popcount(~(uint32) _mm256_movemask_epi8(_mm256_cmpeq_epi8(ld2(a + i), z)));
+	return c + sift_cc_count_nonzero_u8_scalar(a + i, n - i);
+}
+
 static inline uint64
 alprd_ld64(const uint8 *p)
 {

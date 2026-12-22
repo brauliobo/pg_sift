@@ -142,6 +142,47 @@ sift_cc_f8_from_keys_avx512(int64 *a, uint32 n)
 	}
 }
 
+void
+sift_cc_bytes_to_bits_avx512(const uint8 *flags, uint32 n, bool invert, uint8 *out)
+{
+	const __m512i z = _mm512_setzero_si512();
+	uint32		i = 0;
+
+	for (; i + 64 <= n; i += 64)
+	{
+		const __m512i v = _mm512_loadu_si512(flags + i);
+		const uint64 m = invert ? _mm512_cmpeq_epi8_mask(v, z) : _mm512_cmpneq_epi8_mask(v, z);
+
+		memcpy(out + (i >> 3), &m, 8);
+	}
+	if (i < n)
+	{
+		const __mmask64 k = CC_LANES5(n, i, 64);
+		const __m512i v = _mm512_maskz_loadu_epi8(k, flags + i);
+		const uint64 m = invert ? _mm512_mask_cmpeq_epi8_mask(k, v, z) : _mm512_mask_cmpneq_epi8_mask(k, v, z);
+
+		memcpy(out + (i >> 3), &m, (n - i + 7) / 8);
+	}
+}
+
+uint32
+sift_cc_count_nonzero_u8_avx512(const uint8 *a, uint32 n)
+{
+	const __m512i z = _mm512_setzero_si512();
+	uint32		c = 0;
+	uint32		i = 0;
+
+	for (; i + 64 <= n; i += 64)
+		c += (uint32) __builtin_popcountll(_mm512_cmpneq_epi8_mask(_mm512_loadu_si512(a + i), z));
+	if (i < n)
+	{
+		const __mmask64 k = CC_LANES5(n, i, 64);
+
+		c += (uint32) __builtin_popcountll(_mm512_mask_cmpneq_epi8_mask(k, _mm512_maskz_loadu_epi8(k, a + i), z));
+	}
+	return c;
+}
+
 #include "col/codec/vec.h"
 
 CC_TABLE(avx512, sift_cc_for_sel_u64_avx2);

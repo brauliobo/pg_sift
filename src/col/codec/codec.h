@@ -273,6 +273,14 @@ typedef struct SiftCcKernels
 {
 	/* dst[i] = base + value i, i < 32 * rows (wrapping u32); W 0..32; dst needs 32 * rows slots */
 	void		(*unpack32) (const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *dst);
+	/* Inverse of unpack32: packs 32 * rows values of src (each < 2^W) into zeroed dst at width W (0..32) */
+	void		(*pack32) (const uint32 *src, uint32 W, uint32 rows, uint32 *dst);
+	/* Signed min/max of v[0..n), signed min/max of wrapping deltas v[i] - v[i - 1] (0 when n <= 1), and run count */
+	void		(*i64_stats_delta) (const int64 *v, uint32 n, int64 *mn, int64 *mx, int64 *dmin, int64 *dmax, uint32 *nruns);
+	/* dst[i] = (uint32) ((uint64) v[i] - (uint64) base), i < n */
+	void		(*sub_base_u32) (const int64 *v, uint32 n, int64 base, uint32 *dst);
+	/* dst[0] = 0; dst[i] = (uint32) ((uint64) v[i] - (uint64) v[i - 1] - (uint64) dmin), 1 <= i < n */
+	void		(*delta_u32) (const int64 *v, uint32 n, int64 dmin, uint32 *dst);
 	/* bit i of bits = ((value i - lo) <= span) unsigned wrapping, i < 32 * rows; writes ceil(32 * rows / 64) whole words */
 	void		(*unpack_range32) (const uint32 *src, uint32 W, uint32 rows, uint32 lo, uint32 span, uint64 *bits);
 	/* dst[0] = first; dst[i] = dst[i - 1] + a[i] + add (wrapping), 1 <= i < n; a[0] is ignored */
@@ -299,6 +307,12 @@ typedef struct SiftCcKernels
 	void		(*f8_from_keys) (int64 *a, uint32 n);
 	/* 8-byte-plane BSS float8 transpose: out[i] bytes b = planes[b * nvals + k0 + i], i < n */
 	void		(*bss_decode_f8) (const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out);
+	/* Inverse of bss_decode_f8: planes[b * n + i] = ((const uint8 *) &vals[i])[b], i < n */
+	void		(*bss_encode_f8) (const double *vals, uint32 n, uint8 *planes);
+	/* Pack byte flags into ceil(n / 8) bytes (tail bits zero): bit i = invert ? (flags[i] == 0) : (flags[i] != 0) */
+	void		(*bytes_to_bits) (const uint8 *flags, uint32 n, bool invert, uint8 *out);
+	/* Count of entries i < n with a[i] != 0 */
+	uint32		(*count_nonzero_u8) (const uint8 *a, uint32 n);
 	/* Batched ALP-RD decode without exceptions; false if any 3-bit code >= nd */
 	bool		(*alprd_decode_f8) (const uint8 *codes, uint64 clen, const uint8 *rights, uint64 rlen,
 									const uint16 *dict, uint8 nd, uint8 rb, uint8 tz,

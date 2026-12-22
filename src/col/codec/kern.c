@@ -47,6 +47,88 @@ unpack32_scalar(const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *d
 }
 
 static void
+pack32_scalar(const uint32 *src, uint32 W, uint32 rows, uint32 *dst)
+{
+	if (W == 0)
+		return;
+	while (rows)
+	{
+		uint32		R = rows > 32 ? 32 : rows;
+
+		for (uint32 r = 0; r < R; r++)
+		{
+			uint32		bp = r * W,
+						s = bp & 31;
+			uint32	   *o = dst + (size_t) (bp >> 5) * 32;
+			const uint32 *v = src + r * 32;
+
+			for (uint32 l = 0; l < 32; l++)
+			{
+				uint32		x = v[l];
+
+				o[l] |= x << s;
+				if (s + W > 32)
+					o[32 + l] |= x >> (32 - s);
+			}
+		}
+		src += R * 32;
+		dst += R == 32 ? (size_t) 32 * W : (size_t) 32 * ((R * W + 31) / 32);
+		rows -= R;
+	}
+}
+
+static void
+i64_stats_delta_scalar(const int64 *v, uint32 n, int64 *mn, int64 *mx, int64 *dmin, int64 *dmax, uint32 *nruns)
+{
+	int64		lo,
+				hi,
+				dlo = INT64_MAX,
+				dhi = INT64_MIN;
+	uint32		runs = 1;
+
+	if (n <= 1)
+	{
+		*mn = *mx = n ? v[0] : 0;
+		*dmin = *dmax = 0;
+		*nruns = n;
+		return;
+	}
+	lo = hi = v[0];
+	for (uint32 i = 1; i < n; i++)
+	{
+		int64		d = (int64) ((uint64) v[i] - (uint64) v[i - 1]);
+
+		lo = v[i] < lo ? v[i] : lo;
+		hi = v[i] > hi ? v[i] : hi;
+		dlo = d < dlo ? d : dlo;
+		dhi = d > dhi ? d : dhi;
+		runs += d != 0;
+	}
+	*mn = lo;
+	*mx = hi;
+	*dmin = dlo;
+	*dmax = dhi;
+	*nruns = runs;
+}
+
+static void
+sub_base_u32_scalar(const int64 *v, uint32 n, int64 base, uint32 *dst)
+{
+	for (uint32 i = 0; i < n; i++)
+		dst[i] = (uint32) ((uint64) v[i] - (uint64) base);
+}
+
+static void
+delta_u32_scalar(const int64 *v, uint32 n, int64 dmin, uint32 *dst)
+{
+	if (n == 0)
+		return;
+	dst[0] = 0;
+	for (uint32 i = 1; i < n; i++)
+		dst[i] = (uint32) ((uint64) v[i] - (uint64) v[i - 1] - (uint64) dmin);
+}
+
+static void
 unpack_range32_scalar(const uint32 *src, uint32 W, uint32 rows, uint32 lo, uint32 span, uint64 *bits)
 {
 	uint32		mask = W >= 32 ? ~0u : (1u << W) - 1;
@@ -245,6 +327,35 @@ sift_cc_bss_decode_f8_scalar(const uint8 *planes, uint32 nvals, uint32 k0, uint3
 			((uint8 *) &out[i])[b] = planes[(uint64) b * nvals + k0 + i];
 }
 
+void
+sift_cc_bss_encode_f8_scalar(const double *vals, uint32 n, uint8 *planes)
+{
+	for (uint32 i = 0; i < n; i++)
+		for (uint32 b = 0; b < 8; b++)
+			planes[(uint64) b * n + i] = ((const uint8 *) &vals[i])[b];
+}
+
+void
+sift_cc_bytes_to_bits_scalar(const uint8 *flags, uint32 n, bool invert, uint8 *out)
+{
+	const uint32 nbytes = (n + 7) / 8;
+
+	memset(out, 0, nbytes);
+	for (uint32 i = 0; i < n; i++)
+		if ((flags[i] != 0) != invert)
+			out[i >> 3] |= (uint8) (1U << (i & 7));
+}
+
+uint32
+sift_cc_count_nonzero_u8_scalar(const uint8 *a, uint32 n)
+{
+	uint32		c = 0;
+
+	for (uint32 i = 0; i < n; i++)
+		c += a[i] != 0;
+	return c;
+}
+
 static inline uint64
 alprd_bits_scalar(const uint8 *p, uint64 len, uint64 at, uint8 w)
 {
@@ -279,6 +390,10 @@ sift_cc_alprd_decode_f8_scalar(const uint8 *codes, uint64 clen, const uint8 *rig
 
 const SiftCcKernels sift_cc_kernels_scalar = {
 	.unpack32 = unpack32_scalar,
+	.pack32 = pack32_scalar,
+	.i64_stats_delta = i64_stats_delta_scalar,
+	.sub_base_u32 = sub_base_u32_scalar,
+	.delta_u32 = delta_u32_scalar,
 	.unpack_range32 = unpack_range32_scalar,
 	.prefix32 = prefix32_scalar,
 	.prefix64 = prefix64_scalar,
@@ -296,12 +411,19 @@ const SiftCcKernels sift_cc_kernels_scalar = {
 	.gather_u32 = sift_cc_gather_u32_scalar,
 	.f8_from_keys = sift_cc_f8_from_keys_scalar,
 	.bss_decode_f8 = sift_cc_bss_decode_f8_scalar,
+	.bss_encode_f8 = sift_cc_bss_encode_f8_scalar,
+	.bytes_to_bits = sift_cc_bytes_to_bits_scalar,
+	.count_nonzero_u8 = sift_cc_count_nonzero_u8_scalar,
 	.alprd_decode_f8 = sift_cc_alprd_decode_f8_scalar,
 };
 
 #if defined(SIFT_HAVE_NEON)
 const SiftCcKernels sift_cc_kernels_neon = {
 	.unpack32 = sift_cc_unpack32_neon,
+	.pack32 = sift_cc_pack32_neon,
+	.i64_stats_delta = sift_cc_i64_stats_delta_neon,
+	.sub_base_u32 = sift_cc_sub_base_u32_neon,
+	.delta_u32 = sift_cc_delta_u32_neon,
 	.unpack_range32 = sift_cc_unpack_range32_neon,
 	.prefix32 = sift_cc_prefix32_neon,
 	.prefix64 = sift_cc_prefix64_neon,
@@ -319,7 +441,10 @@ const SiftCcKernels sift_cc_kernels_neon = {
 	.gather_u32 = sift_cc_gather_u32_neon,
 	.f8_from_keys = sift_cc_f8_from_keys_neon,
 	.bss_decode_f8 = sift_cc_bss_decode_f8_neon,
-	.alprd_decode_f8 = sift_cc_alprd_decode_f8_scalar,
+	.bss_encode_f8 = sift_cc_bss_encode_f8_neon,
+	.bytes_to_bits = sift_cc_bytes_to_bits_neon,
+	.count_nonzero_u8 = sift_cc_count_nonzero_u8_neon,
+	.alprd_decode_f8 = sift_cc_alprd_decode_f8_neon,
 };
 #endif
 

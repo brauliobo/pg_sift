@@ -85,15 +85,26 @@ put_row_list(StringInfo s, const bool *isnull, int n, bool want_null, uint16 cnt
 	sift_sb_pad8(s);
 }
 
+static void
+put_flags_bitmap(StringInfo s, const uint8 *flags, int n, bool invert, bool pad8)
+{
+	uint32		nbytes = (uint32) (n + 7) / 8;
+	uint8	   *bm = sift_alloc(nbytes ? nbytes : 1);
+
+	sift_cck->bytes_to_bits(flags, (uint32) n, invert, bm);
+	sift_sb_append(s, (char *) bm, (int) nbytes);
+	if (pad8)
+		sift_sb_pad8(s);
+	sift_free(bm);
+}
+
 /* The validity of a column, apart from its body: nothing when every row has a value or none, else a list of the rows without one or of the rows with one, whichever are few, else a bit per row; the count of rows with a value */
 /* STOR[STOR-CODEC-09]: null bitmap 0 B empty/full, sparse <=1/16, dense raw (1024 B/granule) */
 static int
 put_validity(StringInfo s, const bool *isnull, int n, SiftChunkRef *ref)
 {
-	int			nn = 0;
+	int			nn = isnull == NULL ? n : n - (int) sift_cck->count_nonzero_u8((const uint8 *) isnull, (uint32) n);
 
-	for (int i = 0; i < n; i++)
-		nn += isnull == NULL || !isnull[i];
 	ref->nnonnull = nn;
 	if (nn == n)
 		ref->flags |= SIFT_CHUNK_ALL_VALID;
@@ -110,16 +121,7 @@ put_validity(StringInfo s, const bool *isnull, int n, SiftChunkRef *ref)
 		ref->enc |= SIFT_ENC_NONNULL_SPARSE;
 	}
 	else
-	{
-		uint8	   *bm = sift_alloc0((n + 7) / 8);
-
-		for (int i = 0; i < n; i++)
-			if (!isnull[i])
-				bm[i >> 3] |= 1 << (i & 7);
-		sift_sb_append(s, (char *) bm, (n + 7) / 8);
-		sift_sb_pad8(s);
-		sift_free(bm);
-	}
+		put_flags_bitmap(s, (const uint8 *) isnull, n, true, true);
 	return nn;
 }
 
@@ -215,14 +217,12 @@ has_tags(const SiftColIn *col, int n)
 static void
 put_bits(StringInfo s, const int64 *vals, int nn)
 {
-	uint8	   *bits = sift_alloc0((nn + 7) / 8 + 1);
+	uint8	   *flags = sift_alloc(nn > 0 ? (Size) nn : 1);
 
 	for (int i = 0; i < nn; i++)
-		if (vals[i] != 0)
-			bits[i >> 3] |= 1 << (i & 7);
-	sift_sb_append(s, (char *) bits, (nn + 7) / 8);
-	sift_sb_pad8(s);
-	sift_free(bits);
+		flags[i] = vals[i] != 0;
+	put_flags_bitmap(s, flags, nn, false, true);
+	sift_free(flags);
 }
 
 typedef struct IntFrameArg
@@ -435,14 +435,7 @@ f8_est_bss(const double *vals, uint32 nn, int alg)
 	if (alg <= 0 || !sift_colz_available(alg))
 		return UINT64_MAX;
 	sn = f8_take_sample(vals, nn, samp, SIFT_F8_BSS_WIN);
-	for (uint32 i = 0; i < sn; i++)
-	{
-		uint64		u;
-
-		memcpy(&u, &samp[i], 8);
-		for (int b = 0; b < 8; b++)
-			bss[b * sn + i] = (uint8) (u >> (8 * b));
-	}
+	sift_cck->bss_encode_f8(samp, sn, bss);
 	zlen = sift_colz_compress(alg, 0, bss, (Size) sn * 8, zout, sizeof(zout));
 	/* STOR[STOR-CODEC-03]: the BSS estimate wraps a 256-value contiguous sample (2 KB) and leaves the fixed zstd frame header out of the extrapolation (bytes) */
 	return zlen > 0 ? (uint64) (zlen - Min(zlen, (Size) SIFT_F8_BSS_FRAME)) * nn / sn + SIFT_F8_BSS_FRAME : UINT64_MAX;
@@ -695,9 +688,7 @@ put_f8_bss(StringInfo s, const double *vals, int nn)
 {
 	uint8	   *planes = sift_alloc((Size) nn * 8);
 
-	for (int i = 0; i < nn; i++)
-		for (int b = 0; b < 8; b++)
-			planes[b * nn + i] = ((const uint8 *) &vals[i])[b];
+	sift_cck->bss_encode_f8(vals, (uint32) nn, planes);
 	sift_sb_append(s, (char *) planes, nn * 8);
 	sift_free(planes);
 }
@@ -828,14 +819,16 @@ put_key_present(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref)
 	uint32		list_bytes,
 				neg_bytes,
 				bitmap_bytes = (n + 7) / 8;
+	uint8	   *present = sift_alloc(n > 0 ? (Size) n : 1);
 	SiftKeyPresentHdr h;
 
 	for (int i = 0; i < n; i++)
 	{
-		bool		present = key_row_present(col, i);
+		bool		p = key_row_present(col, i);
 
-		npresent += present;
-		eq_valid &= present == (col->isnull == NULL || !col->isnull[i]);
+		present[i] = p;
+		npresent += p;
+		eq_valid &= p == (col->isnull == NULL || !col->isnull[i]);
 	}
 	if (npresent == 0)
 		ref->enc |= SIFT_ENC_KEY_ALL_ABSENT;
@@ -856,18 +849,10 @@ put_key_present(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref)
 			h = (SiftKeyPresentHdr) {.mode = SIFT_KP_BITMAP,.count = n,.npresent = npresent};
 		sift_sb_append(s, (char *) &h, sizeof(h));
 		if (h.mode == SIFT_KP_BITMAP)
-		{
-			uint8	   *bm = sift_alloc0(bitmap_bytes);
-
-			for (int i = 0; i < n; i++)
-				if (key_row_present(col, i))
-					bm[i >> 3] |= 1 << (i & 7);
-			sift_sb_append(s, (char *) bm, bitmap_bytes);
-			sift_free(bm);
-		}
+			put_flags_bitmap(s, present, n, false, false);
 		else
 			for (int i = 0; i < n; i++)
-				if (key_row_present(col, i) == (h.mode == SIFT_KP_ARRAY16))
+				if ((present[i] != 0) == (h.mode == SIFT_KP_ARRAY16))
 				{
 					uint16		idx = i;
 
@@ -875,6 +860,7 @@ put_key_present(StringInfo s, const SiftColIn *col, int n, SiftChunkRef *ref)
 				}
 		sift_sb_pad8(s);
 	}
+	sift_free(present);
 }
 
 /* The encodings whose bodies are not a cascade of the codec, which has its own wrapper: the chunk as a whole may be wrapped */

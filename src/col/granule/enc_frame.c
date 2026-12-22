@@ -193,9 +193,7 @@ sift_frame_f8_put(StringInfo s, const double *vals, int cnt, int alg)
 				clen = 0;
 	char	   *buf = cap > 0 ? sift_alloc(cap) : NULL;
 
-	for (int i = 0; i < cnt; i++)
-		for (int b = 0; b < 8; b++)
-			planes[b * cnt + i] = ((const uint8 *) &vals[i])[b];
+	sift_cck->bss_encode_f8(vals, (uint32) cnt, planes);
 	if (buf != NULL)
 		clen = sift_colz_compress(alg, 0, planes, (Size) cnt * 8, buf, cap);
 	if (clen != 0 && clen < (Size) cnt * 8)
