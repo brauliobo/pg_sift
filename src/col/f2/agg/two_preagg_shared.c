@@ -222,7 +222,7 @@ two_preagg_shared_open_part(TwoSharedScan *shared, Relation rel, const SiftF2Gra
 		return false;
 	old = MemoryContextSwitchTo(shared->part_cx);
 	part = sift_part_open_desc(rel, &record->part, SIFT_DERIVED_PART_ID);
-	part->read_page = palloc0(sizeof(SiftPartReadPage));
+	sift_part_set_read_page(part, palloc0(sizeof(SiftPartReadPage)), 0);
 	dlp = sift_derived_list_open_query(rel, part);
 	if (dlp != NULL)
 	{

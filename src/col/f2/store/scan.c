@@ -287,7 +287,7 @@ part_open_pin(SiftStorePart *p)
 	sift_f2_pin_slot_attach(sift_f2_pin_open(s->o->rel, s->store, p->d, (uint32) p->e->part_id), &p->pin_slot, &p->pin);
 	p->pin->ext_holds++;
 	if (s->o->gran_sink != NULL && p->pin->part->read_page == NULL)
-		p->pin->part->read_page = MemoryContextAllocZero(p->pin->cx, sizeof(SiftPartReadPage));
+		sift_part_set_read_page(p->pin->part, MemoryContextAllocZero(p->pin->cx, sizeof(SiftPartReadPage)), 0);
 	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, &p->r->spans, p->cx);
 	p->r->g = p->r->nspans > 0 ? p->r->spans.items[0][0] : 0;
 	sift_store_scan_init_phys(p);
@@ -920,7 +920,7 @@ morsel_part(SiftStoreScan *s, const SiftParPartRef *ref)
 	sift_f2_pin_slot_attach(sift_f2_pin_open(s->o->rel, s->store, &m->d, (uint32) m->e.part_id), &m->part->pin_slot, &m->part->pin);
 	m->part->pin->ext_holds++;
 	if (s->o->gran_sink != NULL && m->part->pin->part->read_page == NULL)
-		m->part->pin->part->read_page = MemoryContextAllocZero(m->part->pin->cx, sizeof(SiftPartReadPage));
+		sift_part_set_read_page(m->part->pin->part, MemoryContextAllocZero(m->part->pin->cx, sizeof(SiftPartReadPage)), 0);
 	sift_store_scan_init_phys(m->part);
 	if (!sift_store_filter_part_init(m->part))
 	{

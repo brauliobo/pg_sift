@@ -45,7 +45,6 @@ quarantine_backpressure(Relation rel, uint64 min_blocks, uint64 extra_blocks)
 	uint64		mvcc_blocks = 0;
 	uint64		not_live = 0;
 	uint64		live;
-	FullTransactionId dummy = InvalidFullTransactionId;
 
 	sift_fsm_reclaim_maintenance(rel);
 	holdoff = InterruptHoldoffCount;
@@ -73,7 +72,7 @@ quarantine_backpressure(Relation rel, uint64 min_blocks, uint64 extra_blocks)
 		FullTransactionId target = FullTransactionIdIsValid(my_xid) ? my_xid : ReadNextFullTransactionId();
 
 		return FullTransactionIdPrecedes(sift_horizon(rel), target) ||
-			sift_horizon_vacuum_reading_other(rel, &dummy) ||
+			sift_horizon_vacuum_reading_other(rel, NULL) ||
 			sift_maint_standby_streams();
 	}
 }

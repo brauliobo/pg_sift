@@ -710,7 +710,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 		s->tids_unneeded = false;
 		pp.cd_map = sift_cdi_scan_begin_part(s, NULL, rel, schema, e, tv, snap_manifest_ver, part, snap);
 		F2_STAT(parts_read);
-		part->read_page = palloc0(sizeof(SiftPartReadPage));
+		sift_part_set_read_page(part, palloc0(sizeof(SiftPartReadPage)), 0);
 
 		for (uint32 i = 0; i < ng; i++)
 			gds[i] = sift_part_read_gdesc(rel, part, gids[i]);

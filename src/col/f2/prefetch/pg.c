@@ -135,7 +135,7 @@ sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc 
 	}
 	hdrs = palloc((Size) ng * hdrlen);
 	pcopy = *part;
-	pcopy.read_page = NULL;
+	sift_part_set_read_page(&pcopy, NULL, 0);
 	sift_part_read_ranges(rel, &pcopy, hdr_ranges, (int) ng, hdrs, SIFT_IOS_SELECTIVE);
 	pspans = palloc((Size) ng * (nwant + (want_tids ? 1 : 0)) * sizeof(PageSpan));
 	for (uint32 i = 0; i < ng; i++)

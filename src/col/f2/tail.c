@@ -183,7 +183,7 @@ copy_dv_page(char *img, int p, const BlockNumber *blks, int n, void *arg)
 	memcpy(img, BufferGetPage(buf), BLCKSZ);
 	UnlockReleaseBuffer(buf);
 	sift_page_expect(a->rel, img, blk, SIFT_PT_DELVEC, a->gen, SIFT_PART_ID_ANY);
-	if (a->directory)
+	if (a->directory && p == 0)
 		memcpy(SiftPageGetData(img) + sizeof(SiftDvHeaderData), a->move->to + 1, (a->move->n - 1) * sizeof(SiftExtent));
 }
 

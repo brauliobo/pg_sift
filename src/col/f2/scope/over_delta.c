@@ -709,15 +709,16 @@ build_part_dv_entry(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftScopeNeedMask n
 
 	SiftPart   *part = sift_f2s_slot_part(p, s);
 	SiftPartReadPage *saved_page = part->read_page;
+	uint8		saved_mask = part->read_page_mask;
 
-	part->read_page = palloc0(sizeof(*part->read_page));
+	sift_part_set_read_page(part, palloc0(sizeof(*part->read_page)), 0);
 	PG_TRY();
 	{
 		sift_f2s_decode_dv_granules(p, s, dv, need, prefix, total, out);
 	}
 	PG_FINALLY();
 	{
-		part->read_page = saved_page;
+		sift_part_set_read_page(part, saved_page, saved_mask);
 	}
 	PG_END_TRY();
 	return true;

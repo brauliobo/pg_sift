@@ -523,6 +523,37 @@ draft_from_legacy_event(const SiftLineageEvent *ev, SiftTransformDraft *d)
 	}
 }
 
+static Oid	dep_hint_rel = InvalidOid;
+static bool dep_hint_val = false;
+
+static bool
+has_derived_dependents(Relation rel)
+{
+	if (sift_transform_has_preagg(rel))
+		return true;
+	{
+		List	   *scopes = sift_f2s_scope_dependents(rel);
+		bool		has_scope_dep = scopes != NIL;
+
+		list_free(scopes);
+		return has_scope_dep;
+	}
+}
+
+void
+sift_transform_dep_hint_begin(Relation rel)
+{
+	dep_hint_val = has_derived_dependents(rel);
+	dep_hint_rel = RelationGetRelid(rel);
+}
+
+void
+sift_transform_dep_hint_end(void)
+{
+	dep_hint_rel = InvalidOid;
+	dep_hint_val = false;
+}
+
 SiftTransformPrepared
 sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int ndrafts)
 {
@@ -546,13 +577,11 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 		return prep;
 
 	/* Skip persisting no-op compaction events when no preagg, standalone scope dependent, or external lineage consumer is pinned. */
-	if (!sift_transform_has_preagg(rel) && !sift_f2s_lineage_has_consumers(rel))
+	if (!sift_f2s_lineage_has_consumers(rel))
 	{
-		List	   *scopes = sift_f2s_scope_dependents(rel);
-		bool		has_scope_dep = scopes != NIL;
+		const bool	has_dep = dep_hint_rel == RelationGetRelid(rel) ? dep_hint_val : has_derived_dependents(rel);
 
-		list_free(scopes);
-		if (!has_scope_dep)
+		if (!has_dep)
 		{
 			const uint16 useful_flags = SIFT_XFORM_F_EXACT_RUNS | SIFT_XFORM_F_PARTIAL_RUNS |
 				SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_DELTA_FOLDED | SIFT_XFORM_F_COMPLETE_CORR |

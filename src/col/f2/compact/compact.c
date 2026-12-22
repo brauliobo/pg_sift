@@ -753,7 +753,7 @@ typedef struct CompactRun
 	int			nout;
 	int			bridge_slot;
 	volatile bool committed;
-	bool		split_locked, lineage_locked, part_locked, commit_locked;
+	bool		split_locked, lineage_locked, part_locked, commit_locked, dep_hint;
 	uint32		commit_holdoff;
 	SiftLineageFoldBuf fold_buf;
 	SiftTransformDraft draft;
@@ -873,6 +873,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join || any_unsettled) &&
 		!(run->lineage_locked = bg ? ConditionalLockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock) : (LockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock), true))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
 	if (!(run->part_locked = sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, bg))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
+	if (run->lineage_locked) { sift_transform_dep_hint_begin(rel); run->dep_hint = true; }
 	if (run->split_locked || run->lineage_locked) { run->commit_holdoff = InterruptHoldoffCount; run->commit_locked = sift_maint_par_commit_lock(); }
 	parts = sift_manifest_find_entry(rel, part_id, key_lo, &entry) ? sift_manifest_read_parts(rel, &entry, &nparts) : NULL;
 	if (parts != NULL) sift_part_gen_idx_init(&by_gen, parts, nparts);
@@ -957,6 +958,7 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 			PG_FINALLY(_locks);
 			{
 				if (run->commit_locked) sift_maint_par_commit_unlock(run->commit_holdoff);
+				if (run->dep_hint) sift_transform_dep_hint_end();
 				sift_f2s_bridge_finish(run->bridge_slot, run->committed);
 				if (run->part_locked) sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 				if (run->lineage_locked) UnlockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock);

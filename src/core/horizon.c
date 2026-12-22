@@ -270,12 +270,13 @@ sift_horizon_vacuum_reading_other(Relation index, FullTransactionId *self_fence)
 {
 	LOCKTAG		tag;
 
-	*self_fence = InvalidFullTransactionId;
+	if (self_fence != NULL)
+		*self_fence = InvalidFullTransactionId;
 	if (!ConditionalLockPage(index, SIFT_F2_VACUUM_READ_LOCK_BLKNO, ExclusiveLock))
 		return true;
 	UnlockPage(index, SIFT_F2_VACUUM_READ_LOCK_BLKNO, ExclusiveLock);
 	if (IsInParallelMode())
-		return true;
+		return self_fence != NULL;
 	SET_LOCKTAG_PAGE(tag, index->rd_lockInfo.lockRelId.dbId, index->rd_lockInfo.lockRelId.relId, SIFT_F2_VACUUM_READ_LOCK_BLKNO);
 	if (LockHeldByMe(&tag, ShareLock, false))
 	{
@@ -283,7 +284,8 @@ sift_horizon_vacuum_reading_other(Relation index, FullTransactionId *self_fence)
 
 		if (h == NULL || h->depth == 0 || h->pin_depth > 0 || !FullTransactionIdIsValid(h->fence))
 			return true;
-		*self_fence = h->fence;
+		if (self_fence != NULL)
+			*self_fence = h->fence;
 		return false;
 	}
 	return false;

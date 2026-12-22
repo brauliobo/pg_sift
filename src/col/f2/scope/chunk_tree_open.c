@@ -96,10 +96,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	{
 		r->cow_read_page = (SiftPartReadPage *) ((char *) r + MAXALIGN(sizeof(*r)));
 		if (part->read_page == NULL)
-		{
-			((SiftPart *) part)->read_page = r->cow_read_page;
-			((SiftPart *) part)->read_page_mask = 15;
-		}
+			sift_part_set_read_page((SiftPart *) part, r->cow_read_page, 15);
 	}
 	if (cow != NULL)
 	{

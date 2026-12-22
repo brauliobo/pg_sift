@@ -720,7 +720,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 		SiftPart   *opened = record != NULL ? sift_part_open_desc(rel, &record->part, SIFT_DERIVED_PART_ID) : NULL;
 
 		if (opened != NULL)
-			opened->read_page = palloc0(sizeof(SiftPartReadPage));
+			sift_part_set_read_page(opened, palloc0(sizeof(SiftPartReadPage)), 0);
 		part = opened != NULL ? opened : o->part;
 		derived = sift_derived_list_bind_part(ctx->list_bind, o, rel, part, stored, record);
 		if (derived != NULL)

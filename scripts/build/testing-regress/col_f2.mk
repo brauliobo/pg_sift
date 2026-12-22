@@ -44,6 +44,7 @@ TESTING_REGRESS += col/f2/compact_aborted_race
 TESTING_REGRESS += col/f2/compact_cost
 TESTING_REGRESS += col/f2/compact_error_orphans
 TESTING_REGRESS += col/f2/compact_light_cycles
+TESTING_REGRESS += col/f2/compact_maint_safety
 TESTING_REGRESS += col/f2/compact_pag2_cells
 TESTING_REGRESS += col/f2/compact_par_hybrid
 TESTING_REGRESS += col/f2/compact_parallel_lineage_lock

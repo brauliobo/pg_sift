@@ -370,6 +370,13 @@ typedef struct SiftPart
 	SiftIoMode	io_mode;		/* how the reads that span pages are streamed: SIFT_IOS_FULL_SEQ unless the opener (a compaction) says otherwise */
 } SiftPart;
 
+static inline void
+sift_part_set_read_page(SiftPart *part, SiftPartReadPage *rp, uint8 mask)
+{
+	part->read_page = rp;
+	part->read_page_mask = rp != NULL ? mask : 0;
+}
+
 /* Reads and checks the header page of a part and its extent list; ERROR for a section the build does not know that is marked required */
 extern SiftPart *sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id);
 

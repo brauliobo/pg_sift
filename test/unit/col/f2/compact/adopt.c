@@ -207,3 +207,5 @@ uint64 sift_manifest_new_gen(Relation rel, uint32 n) { pgshim_unreached("sift_ma
 SiftHorizonStatus sift_xid_horizon_status(SiftXidHorizonCache *c, TransactionId xid) { pgshim_unreached("sift_xid_horizon_status"); }
 bool sift_maint_par_commit_lock(void) { pgshim_unreached("sift_maint_par_commit_lock"); }
 void sift_maint_par_commit_unlock(uint32 holdoff) { pgshim_unreached("sift_maint_par_commit_unlock"); }
+void sift_transform_dep_hint_begin(Relation rel) { pgshim_unreached("sift_transform_dep_hint_begin"); }
+void sift_transform_dep_hint_end(void) { pgshim_unreached("sift_transform_dep_hint_end"); }

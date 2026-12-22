@@ -118,10 +118,7 @@ span_part(ScopeChunkReader *r, const ScopeCowSpan *s)
 
 		*cached = sift_part_open(r->rel, s->header_blk, s->part_gen, 0);
 		if (!r->verify && (*cached)->read_page == NULL && r->cow_read_page != NULL)
-		{
-			(*cached)->read_page = r->cow_read_page;
-			(*cached)->read_page_mask = 15;
-		}
+			sift_part_set_read_page(*cached, r->cow_read_page, 15);
 		MemoryContextSwitchTo(prev);
 	}
 	return *cached;

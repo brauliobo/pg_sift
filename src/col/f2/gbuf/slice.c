@@ -178,7 +178,7 @@ sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks
 	if (nreq > 1)
 		qsort(reqs, nreq, sizeof(SliceReq), slice_req_cmp);
 	part = *gb->pin->part;
-	part.read_page = NULL;
+	sift_part_set_read_page(&part, NULL, 0);
 	for (int from = 0; from < nreq;)
 	{
 		uint64		batch = reqs[from].len;
@@ -219,7 +219,7 @@ sift_f2_gbuf_init_sliced(Relation rel, SiftF2GranuleBuf *gb, const bool *want, b
 	char	   *hdr_buf;
 
 	/* Keep the metadata page available across granule reads. */
-	part.read_page = NULL;
+	sift_part_set_read_page(&part, NULL, 0);
 	if (gs == NULL || (uint64) gb->gdesc.data_off + gb->gdesc.data_len > gs->len || hdrlen > gb->gdesc.data_len)
 		SIFT_SEG_CORRUPT(rel, gb->pin->part->hdr.part_gen, "Granule %u of the part is outside its section.", gb->granule_id);
 	base = gs->off + gb->gdesc.data_off;

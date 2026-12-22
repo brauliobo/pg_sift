@@ -92,7 +92,7 @@ card_open_part(Relation rel, const SiftPartDesc *d, uint32 part_id)
 	entry = hash_search(parts, &key, HASH_ENTER, NULL);
 	entry->part = part;
 	entry->page.part = NULL;
-	part->read_page = &entry->page;
+	sift_part_set_read_page(part, &entry->page, 0);
 	return part;
 }
 

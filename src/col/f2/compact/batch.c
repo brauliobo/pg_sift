@@ -157,6 +157,7 @@ sift_compact_batch_publish(SiftCompactBatch *b)
 	const bool	bg = sift_maint_step_active();
 	bool		lineage_locked = false;
 	bool volatile commit_locked = false;
+	bool volatile dep_hint = false;
 	uint32 volatile commit_holdoff = 0;
 	bool volatile part_locked = false;
 	bool		ok = false;
@@ -187,6 +188,8 @@ sift_compact_batch_publish(SiftCompactBatch *b)
 		{
 			if (lineage_locked)
 			{
+				sift_transform_dep_hint_begin(b->rel);
+				dep_hint = true;
 				commit_holdoff = InterruptHoldoffCount;
 				commit_locked = sift_maint_par_commit_lock();
 			}
@@ -207,6 +210,8 @@ sift_compact_batch_publish(SiftCompactBatch *b)
 	{
 		if (commit_locked)
 			sift_maint_par_commit_unlock(commit_holdoff);
+		if (dep_hint)
+			sift_transform_dep_hint_end();
 		if (part_locked)
 			sift_part_lock_release(b->rel, b->entry->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		if (lineage_locked)
