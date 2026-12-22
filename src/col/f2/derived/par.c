@@ -954,7 +954,6 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 				const bool	merged = ops->merge_part != NULL && ops->merge_part(heap, index, base, spec, &parts[i], previous, build);
 
 				if (!merged) ops->build_part(heap, index, base, spec, &parts[i], build);
-				else sift_derived_progress_copied(build, parts[i].part.nrows);
 				sift_derived_finish_source(ops, &parts[i], previous, NULL, build, before_bytes, before_scanned,
 										   merged, &lineage_cursor, &lineage_yielded, &lineage_more);
 				if (lineage_yielded) *defer_reasons |= SIFT_DDEFER_BUDGET;

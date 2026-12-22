@@ -628,33 +628,16 @@ fallback_corr_run(Relation heap, Relation index, const SiftDerivedBase *base, co
 		src_base += lin->sources[s].ngranules;
 	for (uint32 k = 0; k < run->span; )
 	{
-		const uint32 sg_idx = src_base + sg + k;
-		const bool	clean =
-			(!run->apply_dv ||
-			 (run->rec.link.src_dv_gen == 0 && run->rec.link.src_ndead == 0 &&
-			  (gmap[run->out_gran + k].flags & SIFT_CLNG_GRAN_DV_EXCISED) == 0 &&
-			  (folded_gs == NULL || sg_idx >= folded_gs->hdr.count ||
-			   (folded_gs->entries[sg_idx].flags & SIFT_GSTATE_HAS_DV) == 0))) &&
-			sift_preagg_cd_folded_matches(index, &run->rec, src, src_base, sg + k, 1, folded_gs, spec->att_bloom, relevant_fold, true);
+		const bool	clean = sift_merge_gran_clean(index, &run->rec, src, gmap, run->out_gran + k, src_base,
+												  sg + k, folded_gs, spec->att_bloom, relevant_fold, run->apply_dv);
 		uint32		len = 1;
 		SiftMergeGranRun sub = *run;
 		SiftDerivedRecord sub_rec;
 
-		while (k + len < run->span)
-		{
-			const uint32 n_idx = src_base + sg + k + len;
-			const bool	next_clean =
-				(!run->apply_dv ||
-				 (run->rec.link.src_dv_gen == 0 && run->rec.link.src_ndead == 0 &&
-				  (gmap[run->out_gran + k + len].flags & SIFT_CLNG_GRAN_DV_EXCISED) == 0 &&
-				  (folded_gs == NULL || n_idx >= folded_gs->hdr.count ||
-				   (folded_gs->entries[n_idx].flags & SIFT_GSTATE_HAS_DV) == 0))) &&
-				sift_preagg_cd_folded_matches(index, &run->rec, src, src_base, sg + k + len, 1, folded_gs, spec->att_bloom, relevant_fold, true);
-
-			if (next_clean != clean)
-				break;
+		while (k + len < run->span &&
+			   sift_merge_gran_clean(index, &run->rec, src, gmap, run->out_gran + k + len, src_base,
+									 sg + k + len, folded_gs, spec->att_bloom, relevant_fold, run->apply_dv) == clean)
 			len++;
-		}
 		sub.out_gran = run->out_gran + k;
 		sub.slot_off = run->slot_off + k;
 		sub.span = len;
@@ -664,7 +647,10 @@ fallback_corr_run(Relation heap, Relation index, const SiftDerivedBase *base, co
 		if (clean &&
 			rewrite_granule_run(index, base, spec, &src_part->part, base_part, dir, lin, previous, NULL,
 								&sub, build, &build->guard, &sub_rec))
+		{
 			sift_derived_append(build, &sub_rec);
+			sift_derived_progress_copied(build, sub_rec.part.nrows);
+		}
 		else
 			sift_preagg_build_range(heap, index, base, src_part, spec,
 									sub.out_gran, sub.out_gran + len, build, NULL);
@@ -742,14 +728,12 @@ relink_granules(Relation heap, Relation index, const SiftDerivedBase *base, cons
 			build->scan_cap = saved_cap;
 		}
 		else if (runs[i].needs_rewrite)
-			sift_derived_append(build, &runs[i].out_rec);
-		else
 		{
-			SiftDerivedRecord r = runs[i].rec;
-			r.link.src_gen = desc->part_gen; r.link.src_dv_gen = 0; r.link.src_ndead = 0;
-			r.link.flags &= ~SIFT_DERIVED_RETAINED; r.granule = runs[i].out_gran;
-			sift_derived_append_carried(build, &r);
+			sift_derived_append(build, &runs[i].out_rec);
+			sift_derived_progress_copied(build, runs[i].out_rec.part.nrows);
 		}
+		else
+			sift_merge_emit_carried_run(base->rel, base_part, desc, &dir, &runs[i], build);
 	}
 	ok = true;
 cleanup:
@@ -800,6 +784,8 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 	if (spec->lookup.decl != NULL)
 	{
 		ok = merge_lookup_parts(heap, index, base, spec, src, part, &lin, folded_gs, relevant_fold, previous, build);
+		if (ok)
+			sift_derived_progress_copied(build, desc->nrows);
 		if (ok && have_corrs && corrs.max_seq > build->ledger.corr_ack_seq)
 			build->ledger.corr_ack_seq = corrs.max_seq;
 		sift_transform_preagg_corrs_free(&corrs);
@@ -889,6 +875,7 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 		build->ledger.corr_ack_seq = corrs.max_seq;
 	sift_transform_preagg_corrs_free(&corrs);
 	sift_derived_append(build, &record);
+	sift_derived_progress_copied(build, desc->nrows);
 	return true;
 }
 

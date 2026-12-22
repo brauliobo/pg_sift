@@ -274,7 +274,6 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				merged = !build->resume_granule && ops->merge_part && previous && ops->merge_part(heap, index, base, spec, s, previous, build);
 				build->plan_dirty_bits = pp->dirty_bits;
 				if (!merged) ops->build_part(heap, index, base, spec, s, build);
-				else sift_derived_progress_copied(build, s->part.nrows);
 				build->plan_dirty_bits = NULL;
 				MemoryContextSwitchTo(cx);
 				MemoryContextReset(part_cx);

@@ -38,5 +38,8 @@ extern int sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec 
 									  SiftMergeLookupPlan *lplan,
 									  SiftMergeGranRun *runs,
 									  bool *any_rewrite_out);
+extern void sift_merge_emit_carried_run(Relation base_rel, const SiftPart *base_part,
+										const SiftPartDesc *desc, const SiftGranuleDesc **dir,
+										const SiftMergeGranRun *run, SiftDerivedBuild *build);
 
 #endif

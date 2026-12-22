@@ -6,6 +6,7 @@
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/merge_lookup.h"
 #include "col/f2/preagg/merge_runs.h"
+#include "core/sift.h"
 
 bool
 sift_merge_gran_dv_clean(const SiftDerivedRecord *r, const SiftCompactLineageGran *gmap,
@@ -160,7 +161,7 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 			const bool	dv_miss = (r->link.src_dv_gen != src->dv_gen || r->link.src_ndead != src->ndead) && dv_ok[si] <= 0;
 			const bool	cd_miss = relevant_fold && !sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, spec->att_bloom, relevant_fold, true);
 
-			if ((cd_miss || dv_miss) && (corrs == NULL || !corrs->complete) &&
+			if ((cd_miss || dv_miss) &&
 				!(r->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)))
 			{
 				const bool	first_ok = sift_merge_gran_clean(index, r, src, gmap, g, src_gran_base[si], sg,
@@ -174,10 +175,13 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 				span = sub;
 				if (!first_ok)
 				{
-					if (corrs != NULL && corrs->complete && (r->link.flags & SIFT_DERIVED_BATCH_CD) == 0)
+					if (corrs != NULL && corrs->complete &&
+						(!dv_miss || (r->link.src_dv_gen == 0 && r->link.src_ndead == 0)) &&
+						(!cd_miss || (r->link.flags & SIFT_DERIVED_BATCH_CD) == 0))
 					{
 						needs_corr = true;
-						apply_cd = true;
+						apply_dv = dv_miss;
+						apply_cd = cd_miss;
 					}
 					else
 					{
@@ -220,9 +224,18 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 		}
 		is_subrange = rel_off != 0 || span != range.len;
 		needs_dv_strip = r->link.src_dv_gen != 0 || r->link.src_ndead != 0 || (r->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
-		needs_rewrite = needs_remap || needs_dv_strip || is_subrange || needs_corr || route_changed ||
-			(sift_derived_is_slice(r) &&
-			 (g < range.physical_start || (uint64) (g - range.physical_start) + r->part.ngranules > ng));
+		const bool	can_slice = !(r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
+			range.payload_id != 0 &&
+			sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
+			r->part.ngranules <= UINT16_MAX &&
+			phys_off <= UINT16_MAX && span <= UINT16_MAX &&
+			(uint64) phys_off + span <= r->part.ngranules &&
+			g >= phys_off && (uint64) (g - phys_off) + r->part.ngranules <= ng;
+		const bool	slice_oob = sift_derived_is_slice(r) &&
+			(g < phys_off || (uint64) (g - phys_off) + r->part.ngranules > ng);
+
+		needs_rewrite = needs_remap || needs_dv_strip || (is_subrange && !can_slice) ||
+			needs_corr || route_changed || slice_oob;
 		if (needs_rewrite && (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
 			return -1;
 		any_rewrite |= needs_rewrite;
@@ -244,4 +257,34 @@ sift_merge_build_gran_runs(Relation index, const SiftPreaggIndexSpec *spec,
 	}
 	*any_rewrite_out = any_rewrite;
 	return nruns;
+}
+
+void
+sift_merge_emit_carried_run(Relation base_rel, const SiftPart *base_part,
+							const SiftPartDesc *desc, const SiftGranuleDesc **dir,
+							const SiftMergeGranRun *run, SiftDerivedBuild *build)
+{
+	SiftDerivedRecord r = run->rec;
+	const SiftDerivedPayloadRange range = sift_derived_payload_range(&r);
+
+	if (run->src_gran != range.logical_start || run->span != range.len)
+	{
+		uint64		rows = 0;
+
+		if (*dir == NULL)
+			*dir = sift_part_granule_dir(base_rel, base_part);
+		for (uint32 k = 0; k < run->span; k++)
+			rows += (*dir)[run->out_gran + k].nrows;
+		r.part.nrows = rows;
+		SIFT_INVARIANT(sift_derived_range_slice(&r, run->src_gran, run->span, false),
+					   "relink carry slice within logical payload range");
+		r.link.flags |= SIFT_DERIVED_BATCH_DV;
+	}
+	r.link.src_gen = desc->part_gen;
+	r.link.src_dv_gen = 0;
+	r.link.src_ndead = 0;
+	r.link.flags &= ~SIFT_DERIVED_RETAINED;
+	r.granule = run->out_gran;
+	sift_derived_append_carried(build, &r);
+	sift_derived_progress_carried(build, r.part.nrows);
 }
