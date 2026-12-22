@@ -593,6 +593,7 @@ extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanS
 extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
 extern void sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part);
 extern int sift_derived_epoch_cmp(const void *a, const void *b);
+extern int	sift_derived_epoch_pages(uint32 n);
 extern void sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger *previous, bool same,
 											 SiftDerivedEpoch *settled, uint32 nsettled);
 extern SiftDerivedEpoch sift_derived_epoch_of(uint32 part_id, const SiftPartDesc *part);

@@ -157,6 +157,7 @@ typedef struct SiftDerivedDirty
 	bool		lookup_dirty;
 	bool		lookup_unknown;
 	bool		metadata_only_handoff;
+	bool		full_rebuild;
 	bool		pairs_dirty;
 	bool		pairs_lock_busy;
 	uint32		lookup_kinds;
@@ -185,12 +186,16 @@ derived_dirty_exact(Relation heap, Relation index, const SiftDerivedBase *bindin
 			dirty->dirty_rows = (int64) splan.dirty_rows;
 			dirty->est_rewrite_bytes = (int64) splan.est_rewrite_bytes;
 			dirty->metadata_only_handoff = splan.metadata_only_handoff;
+			dirty->full_rebuild = !splan.can_handoff && splan.total_chunks > 0 &&
+				splan.dirty_chunks >= splan.total_chunks;
 			dirty->pairs_dirty = splan.pairs_dirty;
 			dirty->pairs_lock_busy = splan.pairs_lock_busy;
 		}
 		else
 		{
 			uint64		bver = sift_col_meta_read(binding->rel).manifest_version;
+
+			dirty->full_rebuild = true;
 
 			if (state != SIFT_DERIVED_READY || bver > full->header.synced_base_manifest_version)
 			{
@@ -234,7 +239,38 @@ derived_dirty_exact(Relation heap, Relation index, const SiftDerivedBase *bindin
 		dirty->lookup_kinds = dplan.lookup_kinds;
 		dirty->lookup_dirty_parts = (int64) dplan.lookup_dirty_parts;
 		dirty->lookup_dirty_granules = (int64) dplan.lookup_dirty_granules;
+		{
+			bool		incremental = state == SIFT_DERIVED_READY && dplan.nparts > 0 &&
+									  dplan.dirty_parts < (uint64) dplan.nparts;
+
+			for (int i = 0; !incremental && state == SIFT_DERIVED_READY && i < dplan.nparts; i++)
+			{
+				const SiftDerivedPartPlan *pp = &dplan.parts[i];
+
+				if (pp->reuse || pp->has_lineage || (pp->ngranules > 0 && pp->dirty_granules < pp->ngranules))
+					incremental = true;
+			}
+			dirty->full_rebuild = !incremental;
+		}
 		sift_derived_dirty_plan_free(&dplan);
+		if (dirty->base_behind && dirty->dirty_parts == 0 && dirty->dirty_granules == 0)
+		{
+			sift_plan_ensure_inputs(binding->rel, &plan, CurrentMemoryContext, 0);
+			for (int i = 0; i < plan->npartitions; i++)
+				for (int j = 0; j < plan->partlists[i].nparts; j++)
+				{
+					const SiftPartDesc *part = &plan->partlists[i].parts[j];
+
+					if (part->level != 0)
+						continue;
+					dirty->dirty_parts++;
+					dirty->dirty_granules += Max(part->ngranules, 1);
+					dirty->dirty_rows += (int64) part->nrows;
+					dirty->est_rewrite_bytes += (int64) part->nbytes;
+				}
+			if (dirty->dirty_parts > 0)
+				dirty->full_rebuild = false;
+		}
 	}
 	dirty->exact = true;
 	dirty->dirty_known = true;
@@ -284,7 +320,8 @@ derived_dirty_summary(Relation heap, Relation index, const SiftColMetaPageData *
 			meta->nderived_links <= exact_diag_links &&
 			bmeta.npartitions <= exact_diag_parts &&
 			est_granules <= exact_diag_links &&
-			!(ledger->v3 && ledger->validated.count > 0 && BlockNumberIsValid(ledger->validated.head));
+			(!ledger->v3 || !BlockNumberIsValid(ledger->validated.head) ||
+			 sift_derived_epoch_pages(ledger->validated.count) <= 1);
 
 		if (state == SIFT_DERIVED_READY && synced > 0 && ledger->resume.src_gen == 0)
 		{
@@ -400,14 +437,16 @@ derived_lag(Relation index, Relation heap, const SiftDerivedRecord *scope_root,
 	{
 		const bool	has_dirty =
 			dirty->dirty_parts > 0 || dirty->dirty_granules > 0 || dirty->metadata_only_handoff;
+		const char *mode = dirty->full_rebuild ? "full rebuild" : "incremental refresh";
 
 		if (dirty->base_behind && (has_dirty || (!scope && sift_derived_needs_refresh(heap, index))))
 		{
 			if (has_dirty)
-				return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base ("
+				return psprintf("Derived index needs %s, " UINT64_FORMAT " manifest version(s) behind its base ("
 								INT64_FORMAT " dirty part(s), " INT64_FORMAT " dirty granule(s), ~" INT64_FORMAT " bytes to rewrite)",
-								dirty->version_lag, dirty->dirty_parts, dirty->dirty_granules, dirty->est_rewrite_bytes);
-			return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base", dirty->version_lag);
+								mode, dirty->version_lag, dirty->dirty_parts, dirty->dirty_granules, dirty->est_rewrite_bytes);
+			return psprintf("Derived index needs %s, " UINT64_FORMAT " manifest version(s) behind its base",
+							mode, dirty->version_lag);
 		}
 		if (!scope && dirty->lookup_dirty_parts > 0 &&
 			dirty->dirty_parts == dirty->lookup_dirty_parts &&
@@ -427,15 +466,15 @@ derived_lag(Relation index, Relation heap, const SiftDerivedRecord *scope_root,
 			return "Derived index is behind changes to its pairs relation";
 		}
 		if (has_dirty)
-			return psprintf("Derived index is behind its base ("
+			return psprintf("Derived index needs %s behind its base ("
 							INT64_FORMAT " dirty part(s), " INT64_FORMAT " dirty granule(s), ~" INT64_FORMAT " bytes to rewrite)",
-							dirty->dirty_parts, dirty->dirty_granules, dirty->est_rewrite_bytes);
+							mode, dirty->dirty_parts, dirty->dirty_granules, dirty->est_rewrite_bytes);
 		return NULL;
 	}
 	if (dirty->resume_pending)
-		return "Derived index has a partial refresh in progress";
+		return "Derived index has an incremental partial refresh in progress";
 	if (dirty->base_behind)
-		return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base",
+		return psprintf("Derived index needs incremental refresh, " UINT64_FORMAT " manifest version(s) behind its base",
 						dirty->version_lag);
 	if (!scope && dirty->lookup_dirty)
 		return "Derived index is behind lookup changes";
@@ -443,7 +482,7 @@ derived_lag(Relation index, Relation heap, const SiftDerivedRecord *scope_root,
 		return "Derived index is behind changes to its pairs relation";
 	if (!scope && dirty->col_delta_present && !dirty->lookup_unknown &&
 		sift_derived_needs_refresh(heap, index))
-		return "Derived index is behind its base";
+		return "Derived index needs incremental refresh behind its base";
 	return NULL;
 }
 
