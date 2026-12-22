@@ -678,7 +678,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					if (has_superseded) sift_scope_am_release_superseded(index, &superseded, &build->ledger.records[0].part);
 					sift_progress_build_count(1, 1);
 					sift_progress_build_phase(step != NULL && *step == SIFT_MSTEP_MORE ? "checkpoint" : "publish", 0);
-					if (step != NULL && *step == SIFT_MSTEP_DONE && sift_maint_step_active() &&
+					if (step != NULL && *step == SIFT_MSTEP_DONE &&
 						ops->kind == SIFT_AM_SCOPE && build->ledger.n > 0 &&
 						sift_scope_cow_needs_repack(index, &build->ledger.records[0].part))
 						*step = SIFT_MSTEP_MORE;
