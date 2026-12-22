@@ -685,8 +685,11 @@ probe_members_with_meta(const SiftScopeStorage *storage, SiftF2Store *store, con
 		sift_mem_init(&mem, "sift scope probe keys", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
 		skeys = sift_mem_alloc(&mem, CurrentMemoryContext, (Size) nkeys * sizeof(int64));
 	}
+	SiftScopePck2Cursor pcur;
+
 	memcpy(skeys, keys, nkeys * sizeof(int64));
 	qsort(skeys, nkeys, sizeof(int64), sift_cmp_i64);
+	sift_scope_pck2_cursor_open(&pcur, &m->pair_ckpt_v2);
 	for (uint32 i = 0; i < nmembers; i++)
 	{
 		const int64 mem = members[i];
@@ -708,7 +711,7 @@ probe_members_with_meta(const SiftScopeStorage *storage, SiftF2Store *store, con
 		}
 		else
 		{
-			uint32		got = sift_pck2_lookup(&m->pair_ckpt_v2, mem, ckeys, ckcap);
+			uint32		got = sift_scope_pck2_cursor_lookup(&pcur, mem, ckeys, ckcap);
 
 			if (got > ckcap)
 			{
@@ -716,7 +719,7 @@ probe_members_with_meta(const SiftScopeStorage *storage, SiftF2Store *store, con
 					pfree(ckeys);
 				ckcap = got;
 				ckeys = palloc_array(int64, ckcap);
-				got = sift_pck2_lookup(&m->pair_ckpt_v2, mem, ckeys, ckcap);
+				got = sift_scope_pck2_cursor_lookup(&pcur, mem, ckeys, ckcap);
 			}
 			for (uint32 j = 0; j < got; j++)
 			{
@@ -729,6 +732,7 @@ probe_members_with_meta(const SiftScopeStorage *storage, SiftF2Store *store, con
 		}
 		keep[i] = hit;
 	}
+	sift_scope_pck2_cursor_close(&pcur);
 	if (edits != NULL)
 		sift_spm_free(edits);
 	if (ckeys != ckbuf)
@@ -827,42 +831,10 @@ member_mask(const SiftScopeStorage *storage, SiftF2Store *store, const SiftPlanS
 		sift_scope_rmask_members(m, keys, nkeys, keyless, nkeyless, &(SiftScopeGranSource) {.arg = p,.head = member_head}, mask);
 		named_parts_close(rel, heap);
 	}
+	if (!mask_worth(mask))
+		return false;
 	if (multi.nmulti > 0)
-	{
-		const uint32 words = (uint32) ((mask->n + 63) / 64);
-		bool		added = false;
-
-		for (uint32 j = 0; j < multi.nmulti; j++)
-		{
-			const int64 *mk = multi.keys + multi.offs[j];
-			const uint32 cnt = multi.cnts[j];
-			bool		covered = false;
-			SiftScopeReadMask inter;
-
-			for (uint32 q = 0; q < cnt; q++)
-				if (sift_scope_i64_contains(keys, nkeys, mk[q]))
-				{
-					covered = true;
-					break;
-				}
-			if (covered)
-				continue;
-			sift_scope_rmask_members(m, &mk[0], 1, NULL, 0, NULL, &inter);
-			for (uint32 q = 1; q < cnt; q++)
-			{
-				SiftScopeReadMask km;
-
-				sift_scope_rmask_members(m, &mk[q], 1, NULL, 0, NULL, &km);
-				sift_colk->bits_and(inter.want, km.want, words);
-				pfree(km.want);
-			}
-			sift_colk->bits_or(mask->want, inter.want, words);
-			pfree(inter.want);
-			added = true;
-		}
-		if (added)
-			mask->kept = sift_colk->bits_count(mask->want, words);
-	}
+		sift_scope_member_mask_multi(m, keys, nkeys, &multi, mask);
 	return mask_worth(mask);
 }
 

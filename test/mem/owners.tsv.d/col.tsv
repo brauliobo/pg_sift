@@ -3665,8 +3665,10 @@ col/f2/scope/route.c	allocate*2 loop*3	router_of
 col/f2/scope/route.c	callback loop	route_scope_read
 col/f2/scope/route.c	loop	i64_in_sorted route_chunk_index route_meta_acquire
 col/f2/scope/route.c	loop*2	route_time_safe sift_f2_scope_member_router
-col/f2/scope/route.c	loop*3	member_mask
 col/f2/scope/route_members.c	allocate*11 loop*5	sift_scope_route_members_keys
+col/f2/scope/route_members.c	allocate*4 loop*7	sift_scope_member_mask_multi
+col/f2/scope/route_members.c	loop	pck2_cursor_bsearch
+col/f2/scope/route_members.c	loop*2	pck2_decode_keys sift_scope_pck2_cursor_lookup
 col/f2/scope/route_part.c	allocate*3 callback	sift_scope_router_intersect
 col/f2/scope/route_part.c	callback loop	sift_scope_router_equal
 col/f2/scope/route_part.c	loop	extract_words intersect_pass intersect_seg_bits part_gen_end route_runs_cover sift_scope_router_filter_spans sift_scope_router_part_granules sift_scope_router_part_ngranules sift_scope_router_wants sift_scope_router_wants_any sift_scope_router_wants_part

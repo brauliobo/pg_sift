@@ -785,9 +785,41 @@ typedef struct SiftScopeMultiKeyList
 	uint32		cap_keys;
 } SiftScopeMultiKeyList;
 
+typedef struct SiftScopePck2Cursor
+{
+	const SiftScopeSection *s;
+	SiftPairCkptV2Hdr h;
+	bool		valid;
+	uint64		bidx;
+	SiftPairBlockV2 blk;
+	bool		has_next_first;
+	int64		next_first;
+	const char *raw;
+	char	   *owned;
+	const char *cur_p;
+	const char *cur_end;
+	bool		cur_bad;
+	uint16		mem_idx;
+	int64		cur_mem;
+	uint64		cur_nd;
+	bool		peek_valid;
+	bool		have_last;
+	int64		last_mem;
+	const char *last_val_p;
+	uint64		last_nd;
+	bool		have_prev_query;
+	int64		prev_query_mem;
+} SiftScopePck2Cursor;
+
+extern void sift_scope_pck2_cursor_open(SiftScopePck2Cursor *c, const SiftScopeSection *s);
+extern uint32 sift_scope_pck2_cursor_lookup(SiftScopePck2Cursor *c, int64 member, int64 *keys, uint32 max);
+extern void sift_scope_pck2_cursor_close(SiftScopePck2Cursor *c);
+
 extern bool sift_scope_i64_contains(const int64 *v, uint32 n, int64 x);
 extern void sift_scope_route_members_keys(const SiftScopeMeta *m, const int64 *members, uint32 nmembers,
 										  int64 **keys, uint32 *nkeys, SiftScopeMultiKeyList *multi,
 										  int64 **keyless, uint32 *nkeyless);
+extern void sift_scope_member_mask_multi(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys,
+										 const SiftScopeMultiKeyList *multi, SiftScopeReadMask *mask);
 
 #endif							/* SIFT_F2_SCOPE_INT_H */
