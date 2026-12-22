@@ -172,7 +172,9 @@ sift_scope_spill_flush(SiftScopeSpill *s)
 		const Size cap = sift_colz_bound(codec, s->wlen);
 
 		packed = palloc(cap);
-		const Size clen = sift_colz_compress(codec, codec == SIFT_CC_ALG_ZSTD ? 9 : 1, src, s->wlen, packed, cap);
+		/* Small (<= BLCKSZ) spill blocks skip ZSTD btlazy2 (level 9), whose binary-tree setup dominates tight-budget multi-pass merges. */
+		const int	level = codec != SIFT_CC_ALG_ZSTD ? 1 : (s->wlen <= BLCKSZ ? 1 : 9);
+		const Size	clen = sift_colz_compress(codec, level, src, s->wlen, packed, cap);
 
 		if (clen > 0 && clen < bytes)
 		{
