@@ -2080,7 +2080,7 @@ col/f2/cube/cube.c	loop*3	sift_scube_add_row sift_scube_clear sift_scube_init_gr
 col/f2/cube/cube.c	loop*4	sift_scube_merge
 col/f2/cube/cubewire.c		put_dim
 col/f2/cube/cubewire.c	allocate	sift_scube_read_ext sift_scube_read_leaf_nn
-col/f2/cube/cubewire.c	allocate loop	sift_scube_write_opt
+col/f2/cube/cubewire.c	allocate loop	sift_scube_write_ex
 col/f2/cube/cubewire.c	allocate loop*2	sift_scube_undump
 col/f2/cube/cubewire.c	allocate loop*4	get_payload
 col/f2/cube/cubewire.c	loop	get_dsets get_leaf get_leaf_nn put_dsets put_null_leaves undump_dset_aligned
@@ -2136,7 +2136,7 @@ col/f2/cube/dset.h	loop*3	sift_dset_full_has
 col/f2/cube/dset_filter.c	loop	sift_dset_filter_cube_row
 col/f2/cube/dset_filter.c	loop*2	sift_dset_filter_pick
 col/f2/cube/emit.c	allocate	sift_emit_block
-col/f2/cube/emit.c	allocate loop	sift_emit_l2_root sift_scope_stream_range sift_scope_write_months
+col/f2/cube/emit.c	allocate loop	sift_emit_l2_root sift_scope_stream_range sift_scope_write_months_ex
 col/f2/cube/emit.c	allocate*3 loop*7	sift_emit_object
 col/f2/cube/emit.c	callback	sift_scope_write_flat
 col/f2/cube/emit.c	loop	rebase_cells sift_emit_parts sift_emit_tail_sections sift_put_refs sift_scope_months_cover
@@ -2199,7 +2199,7 @@ col/f2/cube/join.c	allocate*2 loop*3	join_ring
 col/f2/cube/join.c	allocate*5 loop*7	join_monthmap
 col/f2/cube/join.c	loop	coalesce_run decode_node_block decode_refs_buf ensure_refs finish_node_refs sift_join_rec_copy_stream
 col/f2/cube/join.c	loop*2	join_rings
-col/f2/cube/join_coal.c	allocate loop*3	sift_l1_encode_full
+col/f2/cube/join_coal.c	allocate loop*3	sift_l1_encode_full_ex
 col/f2/cube/join_coal.c	allocate*4 loop*4	sift_join_coal_fold_members
 col/f2/cube/join_coal.c	loop	sift_join_key_has_coalescible
 col/f2/cube/join_coal.c	loop*2	dayblocks_unpack_sec

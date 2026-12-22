@@ -235,7 +235,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `ae5e63ec50fbe75d80c49d2eeb84520e9d31960b964cd286b6797ff76dfc23ae`.
+Schema 1, `3476c652d143118fa728fc26648148b22927709aab6b987afa359d19376d35fe`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -667,8 +667,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.cube.pack` | `ctree_pack_impl.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/chunk_pack.c@ctree_pack_impl` | `scope_cube/pack` |
 | `scope.cube.pack` | `get_columns.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/cubewire.c@get_columns` | `scope_cube/pack` |
 | `scope.cube.pack` | `put_dim.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/cubewire.c@put_dim` | `scope_cube/pack` |
-| `scope.cube.pack` | `scope_write_months.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/emit.c@sift_scope_write_months` | `scope_cube/pack` |
-| `scope.cube.pack` | `l1_encode_full.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/join_coal.c@sift_l1_encode_full` | `scope_cube/pack` |
+| `scope.cube.pack` | `scope_write_months.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/emit.c@sift_scope_write_months_ex` | `scope_cube/pack` |
+| `scope.cube.pack` | `l1_encode_full.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/join_coal.c@sift_l1_encode_full_ex` | `scope_cube/pack` |
 | `col.stage.delete` | `pdel_lookup.visits` | `count` | `observed` | `—` | `report` | `col/f2/del/pend.h@sift_pdel_lookup` | `col_stage/delete` |
 | `col.stage.delete` | `index_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@index_deletes` | `col_stage/delete` |
 | `col.stage.delete` | `stage_del_index_reset.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@sift_stage_del_index_reset` | `col_stage/delete` |

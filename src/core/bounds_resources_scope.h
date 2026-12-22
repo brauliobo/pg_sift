@@ -150,8 +150,8 @@
 	X(scope_cube_pack_ctree_pack_impl_visits, scope_cube_pack, count, observed, sum, visit, "ctree_pack_impl.visits", NULL, "report", "col/f2/scope/chunk_pack.c@ctree_pack_impl", "") \
 	X(scope_cube_pack_get_columns_visits, scope_cube_pack, count, observed, sum, visit, "get_columns.visits", NULL, "report", "col/f2/cube/cubewire.c@get_columns", "") \
 	X(scope_cube_pack_put_dim_visits, scope_cube_pack, count, observed, sum, visit, "put_dim.visits", NULL, "report", "col/f2/cube/cubewire.c@put_dim", "") \
-	X(scope_cube_pack_scope_write_months_visits, scope_cube_pack, count, observed, sum, visit, "scope_write_months.visits", NULL, "report", "col/f2/cube/emit.c@sift_scope_write_months", "") \
-	X(scope_cube_pack_l1_encode_full_visits, scope_cube_pack, count, observed, sum, visit, "l1_encode_full.visits", NULL, "report", "col/f2/cube/join_coal.c@sift_l1_encode_full", "") \
+	X(scope_cube_pack_scope_write_months_visits, scope_cube_pack, count, observed, sum, visit, "scope_write_months.visits", NULL, "report", "col/f2/cube/emit.c@sift_scope_write_months_ex", "") \
+	X(scope_cube_pack_l1_encode_full_visits, scope_cube_pack, count, observed, sum, visit, "l1_encode_full.visits", NULL, "report", "col/f2/cube/join_coal.c@sift_l1_encode_full_ex", "") \
 	X(scope_refresh_absorb_counted_bloom_visits, scope_refresh_absorb, count, observed, sum, visit, "counted_bloom.visits", NULL, "report", "col/f2/scope/absorb_delta.c@counted_bloom", "") \
 	X(scope_refresh_absorb_f2s_diff_deltas_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_diff_deltas.visits", NULL, "report", "col/f2/scope/absorb_delta.c@sift_f2s_diff_deltas", "") \
 	X(scope_refresh_absorb_f2s_deltas_unread_visits, scope_refresh_absorb, count, observed, sum, visit, "f2s_deltas_unread.visits", NULL, "report", "col/f2/scope/absorb_delta.c@deltas_unread", "") \

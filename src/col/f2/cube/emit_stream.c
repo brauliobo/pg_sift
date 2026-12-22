@@ -979,12 +979,9 @@ sift_key_rec_free(SiftKeyRec *rec, bool free_node_blocks)
 	}
 	if (rec->from == NULL)
 	{
-		if (rec->topk != NULL)
-			pfree((void *) rec->topk);
-		if (rec->monthmap != NULL)
-			pfree((void *) rec->monthmap);
-		if (rec->l2block != NULL)
-			pfree((void *) rec->l2block);
+		if (rec->topk != NULL) pfree((void *) rec->topk);
+		if (rec->monthmap != NULL) pfree((void *) rec->monthmap);
+		if (rec->l2block != NULL) pfree((void *) rec->l2block);
 	}
 	if (rec->l2_years != NULL)
 	{
