@@ -342,7 +342,8 @@ typedef struct SiftFsmRecycleCounters
 } SiftFsmRecycleCounters;
 
 extern SiftFsmRecycleCounters sift_fsm_recycle_counters;
-/* True when MVCC quarantine holds >= SIFT_FSM_PIN_MIN_BLOCKS and >= 30% of live blocks after attempting reclaim */
+/* True when MVCC quarantine holds >= min_blocks (or SIFT_FSM_PIN_MIN_BLOCKS) and >= 30% of live blocks after attempting reclaim */
+extern bool sift_fsm_quarantine_backpressure_min(Relation rel, uint64 min_blocks);
 extern bool sift_fsm_quarantine_backpressure(Relation rel);
 
 /*

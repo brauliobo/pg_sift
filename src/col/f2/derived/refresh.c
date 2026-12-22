@@ -607,11 +607,23 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 
 			if (ops->kind == SIFT_AM_SCOPE && sift_maint_step_active())
 				build->publication_cost = sift_derived_ledger_write_cost(index, &previous);
-			if (previous.n > 0)
-				sift_fsm_reclaim_maintenance(index);
-			SiftMaintStep parts = plan != NULL && ops->build == NULL ?
-				build_parts(heap, index, base, old, plan, build, info, cap, building) : SIFT_MSTEP_DONE;
+			SiftMaintStep parts = SIFT_MSTEP_DONE;
 			SiftMaintStep scope = SIFT_MSTEP_DONE;
+
+			if (step != NULL && !building && base->rel != NULL &&
+				previous.header.derived_state == SIFT_DERIVED_READY && previous.n > 0 &&
+				sift_fsm_quarantine_backpressure_min(index, 1))
+			{
+				sift_maint_skip(SIFT_SKIP_STORAGE_BACKPRESSURE);
+				parts = SIFT_MSTEP_DEFERRED;
+			}
+			else
+			{
+				if (previous.n > 0)
+					sift_fsm_reclaim_maintenance(index);
+				if (plan != NULL && ops->build == NULL)
+					parts = build_parts(heap, index, base, old, plan, build, info, cap, building);
+			}
 
 			if (parts == SIFT_MSTEP_DONE && (plan != NULL || scope_snapshot) && ops->build != NULL)
 			{

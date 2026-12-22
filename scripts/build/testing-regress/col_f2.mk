@@ -80,6 +80,7 @@ TESTING_REGRESS += col/f2/derived_par_refresh_single_dirty_granule
 TESTING_REGRESS += col/f2/derived_par_refresh_unused_columns
 TESTING_REGRESS += col/f2/derived_partitioned
 TESTING_REGRESS += col/f2/derived_preagg_table_xact
+TESTING_REGRESS += col/f2/derived_quarantine_backpressure
 TESTING_REGRESS += col/f2/derived_refresh_changed_parts
 TESTING_REGRESS += col/f2/derived_refresh_delay_alter
 TESTING_REGRESS += col/f2/derived_refresh_manual_alter
