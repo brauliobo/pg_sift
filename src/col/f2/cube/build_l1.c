@@ -34,6 +34,8 @@ sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo bl
 	memset(n, 0, sizeof(*n));
 	initStringInfo(blk);
 	d->flags = k->impure ? SIFT_L1_HAS_IMPURE : SIFT_L1_ALL_PURE;
+	if (b->spec.l1_full_shape)
+		d->flags |= SIFT_L1_FULL_SHAPE;
 	d->member_lo = k->mlo;
 	d->member_hi = k->mhi;
 	d->member_count = k->mcount;

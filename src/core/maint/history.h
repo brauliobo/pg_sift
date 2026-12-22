@@ -1,6 +1,8 @@
 #ifndef SIFT_MAINT_HISTORY_H
 #define SIFT_MAINT_HISTORY_H
 
+#include "datatype/timestamp.h"
+
 #define SIFT_MAINT_HISTORY_SLOTS 256
 
 #define SIFT_MHIST_MANUAL		(1U << 0)

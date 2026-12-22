@@ -125,8 +125,6 @@ sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *
 	d->all_cube_off = blk->len;
 	sift_scube_write(blk, all);
 	d->all_cube_len = blk->len - d->all_cube_off;
-	if (all->shape.ndims > 0 || all->shape.nrollups > 0 || all->shape.ndsets > 0)
-		d->flags |= SIFT_L1_FULL_SHAPE;
 	if (months->n > UINT16_MAX)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("scope level-1 month count %u exceeds %u limit", months->n, UINT16_MAX),

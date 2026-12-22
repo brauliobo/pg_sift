@@ -40,8 +40,7 @@ sift_part_section(const SiftPart *part, uint16 tag)
 {
 	const FixturePart *src = (const FixturePart *) part;
 
-	SIFT_CHECK(tag == SEC_PREAGG);
-	return &src->section;
+	return tag == SEC_PREAGG ? &src->section : NULL;
 }
 
 uint64
