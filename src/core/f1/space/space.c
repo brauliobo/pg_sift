@@ -388,6 +388,7 @@ sift_maint_truncate(Relation index, int elevel)
 
 /* A coarse candidate screen only; sift_store_relocate plans exact extent reservations with the allocator before accepting a move. */
 #define SPACE_MIN_RUN		16
+#define SPACE_SMALL_RUN_FRACTION 5	/* include < SPACE_MIN_RUN holes when total free space reaches 1/5 of the file */
 #define SPACE_ROUNDS		64		/* rounds of one call of sift_maint_space_rounds */
 #define SPACE_QUANTUM		((uint64) 16 << 20)	/* what a round copies at least under the lock, which is let go between rounds */
 
@@ -448,19 +449,17 @@ space_segments(Relation rel, const SiftDirSnapshot *snap, SpaceSeg *seg)
  * sift_store_relocate proves each exact reservation fits below that boundary before accepting the candidate.
  */
 static int
-space_plan(Relation rel, const SiftDirSnapshot *snap, uint64 budget, SpaceSeg *seg, int64 *gain, BlockNumber *limit)
+space_plan_pass(Relation rel, BlockNumber hwm, uint64 budget, const SpaceSeg *seg, int n,
+				uint32 min_run, int64 *gain, BlockNumber *limit)
 {
-	int			n = space_segments(rel, snap, seg);
-	SiftFreeProfile *fp = sift_store_free_profile(rel, SPACE_MIN_RUN);
+	SiftFreeProfile *fp = sift_store_free_profile(rel, min_run);
 	int			best = 0,
 				step = 0;
 	uint64		moved = 0;
 	int64		all = 0;
 	BlockNumber step_limit = 0;
-	BlockNumber hwm = snap->meta.high_water;
-	BlockNumber top;
+	BlockNumber top = n > 0 ? seg[0].end : 0;	/* the free blocks above it go with the cut anyway */
 
-	top = n > 0 ? seg[0].end : 0;	/* the free blocks above it go with the cut anyway */
 	*gain = 0;
 	for (int j = 1; j <= n; j++)
 	{
@@ -503,6 +502,19 @@ space_plan(Relation rel, const SiftDirSnapshot *snap, uint64 budget, SpaceSeg *s
 	return 0;
 }
 
+static int
+space_plan(Relation rel, const SiftDirSnapshot *snap, uint64 budget, SpaceSeg *seg, int64 *gain, BlockNumber *limit)
+{
+	int			n = space_segments(rel, snap, seg);
+	BlockNumber hwm = snap->meta.high_water;
+	int			best = space_plan_pass(rel, hwm, budget, seg, n, SPACE_MIN_RUN, gain, limit);
+
+	if (best == 0 && n > 0 &&
+		sift_store_free_below(rel, seg[0].end, 1) * SPACE_SMALL_RUN_FRACTION >= (int64) seg[0].end)
+		best = space_plan_pass(rel, hwm, budget, seg, n, 1, gain, limit);
+	return best;
+}
+
 /* The directory entry of a generation, or NULL when a step replaced it */
 static const SiftSegEntry *
 space_entry(const SiftDirSnapshot *snap, uint64 gen)
@@ -524,11 +536,20 @@ space_shift_round(Relation rel, const SiftDirSnapshot *snap, const SpaceSeg *seg
 {
 	const SiftSegEntry *e;
 	SpaceShift shift;
+	BlockNumber hwm = snap->meta.high_water;
 
 	if (snap->nsegs == 0 || (e = space_entry(snap, seg[0].gen)) == NULL ||
-		e->kind != SIFT_SEG_IMMUTABLE ||
-		(!space_resume && space_copied == 0 && !space_worth(sift_store_free_below(rel, seg[0].end, SPACE_MIN_RUN), snap->meta.high_water)))
+		e->kind != SIFT_SEG_IMMUTABLE)
 		return false;
+	if (!space_resume && space_copied == 0 &&
+		!space_worth(sift_store_free_below(rel, seg[0].end, SPACE_MIN_RUN), hwm))
+	{
+		uint32		min_run = (uint32) Max(Min(seg[0].blocks, (uint64) SPACE_MIN_RUN), (uint64) 1);
+
+		if (min_run >= SPACE_MIN_RUN ||
+			sift_store_free_below(rel, seg[0].end, min_run) * SPACE_SMALL_RUN_FRACTION < (int64) seg[0].end)
+			return false;
+	}
 	shift = (SpaceShift) {.entry = e,.budget = *budget};
 	if (run_step(rel, false, sift_space_shift, &shift) != SIFT_STEP_DONE || shift.written == 0)
 		return false;

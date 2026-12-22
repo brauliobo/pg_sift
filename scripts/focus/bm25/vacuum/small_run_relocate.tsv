@@ -1,0 +1,1 @@
+bm25/vacuum/small_run_relocate	src/core/f1/inspect.c:maintain_directory src/core/f1/space/space.c:space_plan src/core/f1/space/space.c:space_plan_pass src/core/f1/space/space.c:space_relocate src/core/f1/space/space.c:space_shift_round src/core/maint/cut.c:sift_mops_reclaim_space
