@@ -307,14 +307,19 @@ collect_agg_fact_oids(const Plan *p, const void *arg)
 	return false;
 }
 
+typedef struct ShadowRel
+{
+	const PlannerInfo *root;
+	const RelOptInfo *rel;
+	RelOptInfo *shadow;
+	struct ShadowRel *next;
+} ShadowRel;
+
 typedef struct ProbedRel
 {
 	Oid			relid;
 	const RelOptInfo *first_rel;
-	const PlannerInfo *shadow_root[4];
-	const RelOptInfo *shadow_rel[4];
-	RelOptInfo *shadow[4];
-	int			nshadows;
+	ShadowRel  *shadows;
 } ProbedRel;
 
 static struct
@@ -322,6 +327,7 @@ static struct
 	bool		active;
 	get_relation_stats_hook_type prev_hook;
 	HTAB	   *probed;
+	MemoryContext mcxt;
 } probes;
 
 static const RelOptInfo *
@@ -356,10 +362,23 @@ rel_has_ordered_index(const RelOptInfo *rel)
 static RelOptInfo *
 shadow_rel_for(ProbedRel *pr, const PlannerInfo *root, const RelOptInfo *rel)
 {
-	for (int i = 0; i < pr->nshadows; i++)
-		if (pr->shadow_root[i] == root && pr->shadow_rel[i] == rel)
-			return pr->shadow[i];
+	for (ShadowRel *s = pr->shadows; s != NULL; s = s->next)
+		if (s->root == root && s->rel == rel)
+		{
+			/*
+			 * Refresh mutable planner fields (notably rel->rows, populated
+			 * after the first examine_variable() call inside
+			 * set_baserel_size_estimates()) while keeping the same shadow
+			 * pointer and stripped indexlist.
+			 */
+			List	   *indexlist = s->shadow->indexlist;
 
+			*s->shadow = *rel;
+			s->shadow->indexlist = indexlist;
+			return s->shadow;
+		}
+
+	MemoryContext old = MemoryContextSwitchTo(probes.mcxt);
 	RelOptInfo *shadow = palloc_object(RelOptInfo);
 
 	*shadow = *rel;
@@ -368,16 +387,22 @@ shadow_rel_for(ProbedRel *pr, const PlannerInfo *root, const RelOptInfo *rel)
 		if (idx->unique && idx->nkeycolumns == 1 && idx->indpred == NIL)
 		{
 			IndexOptInfo *u = palloc_object(IndexOptInfo);
+			int		   *key = palloc_object(int);
 
 			*u = *idx;
+			*key = idx->indexkeys[0];
+			u->indexkeys = key;
 			u->sortopfamily = NULL;
 			shadow->indexlist = lappend(shadow->indexlist, u);
 		}
-	int			slot = pr->nshadows < lengthof(pr->shadow) ? pr->nshadows++ : lengthof(pr->shadow) - 1;
+	ShadowRel  *entry = palloc_object(ShadowRel);
 
-	pr->shadow_root[slot] = root;
-	pr->shadow_rel[slot] = rel;
-	pr->shadow[slot] = shadow;
+	entry->root = root;
+	entry->rel = rel;
+	entry->shadow = shadow;
+	entry->next = pr->shadows;
+	pr->shadows = entry;
+	MemoryContextSwitchTo(old);
 	return shadow;
 }
 
@@ -408,7 +433,7 @@ probe_once_stats_hook(PlannerInfo *root, RangeTblEntry *rte, AttrNumber attnum, 
 	if (!found)
 	{
 		pr->first_rel = rel;
-		pr->nshadows = 0;
+		pr->shadows = NULL;
 	}
 	if (pr->first_rel == rel)
 		return false;
@@ -434,6 +459,7 @@ sift_cte_probe_once_begin(void)
 		return false;
 	probes.active = true;
 	probes.prev_hook = get_relation_stats_hook;
+	probes.mcxt = CurrentMemoryContext;
 	probes.probed = hash_create("sift cte probed columns", 16,
 								&(HASHCTL) {.keysize = sizeof(Oid), .entrysize = sizeof(ProbedRel), .hcxt = CurrentMemoryContext},
 								HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
@@ -455,6 +481,7 @@ sift_cte_probe_once_end(bool opened_before)
 	get_relation_stats_hook = probes.prev_hook;
 	probes.active = false;
 	probes.probed = NULL;
+	probes.mcxt = NULL;
 }
 
 bool
