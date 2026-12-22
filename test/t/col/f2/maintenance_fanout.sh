@@ -20,7 +20,7 @@ SQL
 ) || bail "fanout"
 check "one request for four ranges queues each dependent once" test "$claims" = $'t\n1\n2|2'
 drained() {
-	[[ $(sql life "SELECT count(*) FROM sift_internal.maint_queue() WHERE job='derived_refresh'") == 0 ]]
+	[[ $(sql life "SELECT count(*) FROM sift_internal.maint_queue()") == 0 ]]
 }
 check "all refreshes drain" wait_for drained 15
 check "both summaries are consistent" test "$(sql life "SELECT count(*) FROM sift.check('by_entity')
