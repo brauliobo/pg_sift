@@ -72,9 +72,6 @@ extern bool sift_opt_dir_read_footer(const SiftScopeSection *opt_dir, uint32 exp
 
 extern bool sift_opt_stream_read_frame(const SiftScopeMeta *m, uint32 expect_magic, uint32 ordinal,
 									   bool is_dset, bool count_stats, char **buf_out, uint32 *len_out);
-extern bool sift_opt_stream_read_frame_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir,
-										  uint32 expect_magic, uint32 ordinal, bool is_dset, bool count_stats,
-										  char **buf_out, uint32 *len_out);
 extern bool sift_opt_stream_verify(const SiftScopeSection *sec, uint32 expect_magic);
 extern bool sift_opt_stream_verify_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir,
 									  uint32 expect_magic);

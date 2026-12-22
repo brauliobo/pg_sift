@@ -2306,7 +2306,6 @@ col/f2/cube/opt_stream.c	allocate loop*10	sift_opt_put_dim_sparse
 col/f2/cube/opt_stream.c	loop	get_dim_sparse_meas read_sub_lens sift_opt_dset_present_mask sift_opt_get_dset_frame sift_opt_get_group_frame sift_opt_group_present_mask sift_opt_put_dset_frame sift_opt_put_group_frame sift_opt_put_one_dset writer_seed_one
 col/f2/cube/opt_stream.c	loop*2	flush_sub_frames sift_opt_stream_verify
 col/f2/cube/opt_stream.c	loop*4	sift_opt_get_dim_head sift_opt_get_dim_meas_tail
-col/f2/cube/opt_stream_v2.c	allocate loop	sift_opt_stream_read_frame_v2
 col/f2/cube/opt_stream_v2.c	loop*2	sift_opt_stream_verify_v2
 col/f2/cube/overlay.c	allocate loop	sift_scope_overlay_slice
 col/f2/cube/overlay.c	allocate loop*2	key_granules_slice
@@ -3444,9 +3443,9 @@ col/f2/scope/chunk_part_pack.c	loop*3	sift_scope_preserve_stream_direct
 col/f2/scope/chunk_part_pack.c	loop*7	sift_scope_pack_route_subs
 col/f2/scope/chunk_plane_spans.c	loop*2	sift_scope_plane_spans
 col/f2/scope/chunk_planes.c	loop	sift_scope_spans_valid
-col/f2/scope/chunk_tree.c	allocate	lru_keep
-col/f2/scope/chunk_tree.c	allocate loop	opt_dir_read sift_scope_ctree_read_em_directory
-col/f2/scope/chunk_tree.c	allocate*2 loop*2	read_em_ranges
+col/f2/scope/chunk_tree.c	allocate	lru_keep opt_index_read
+col/f2/scope/chunk_tree.c	allocate loop	sift_scope_ctree_read_em_directory
+col/f2/scope/chunk_tree.c	allocate*2 loop*2	opt_dir_read read_em_ranges
 col/f2/scope/chunk_tree.c	allocate*2 loop*3	opt_blob_read
 col/f2/scope/chunk_tree.c	allocate*3 loop*2	reader_sub_read
 col/f2/scope/chunk_tree.c	allocate*3 loop*4	reader_compact_read

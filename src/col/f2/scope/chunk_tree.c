@@ -552,7 +552,17 @@ opt_index_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, Scope
 			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt sub-chunk index.");
 		oc->idx_off = b->blob_off + b->blob_len - sizeof(uint32) - (uint64) oc->cnt * sizeof(ScopeOptSubEntry);
 		if (oc->cnt > lengthof(oc->entries))
+		{
+			if (oc->cnt <= SIFT_SCOPE_OPT_MAX_CACHED_ENTS)
+			{
+				const uint64 ebytes = (uint64) oc->cnt * sizeof(ScopeOptSubEntry);
+
+				oc->ext_entries = MemoryContextAlloc(r->cx, (Size) ebytes);
+				sift_scope_ctree_packed_read(r, oc->idx_off, ebytes, oc->ext_entries);
+				oc->has_entries = true;
+			}
 			return;
+		}
 		bytes = oc->cnt * sizeof(ScopeOptSubEntry);
 		sift_scope_ctree_packed_read(r, oc->idx_off, bytes, oc->entries);
 		oc->has_entries = true;
@@ -603,7 +613,7 @@ opt_blob_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, uint64
 				ScopeOptSubEntry m;
 
 				if (oc->has_entries)
-					m = oc->entries[mid];
+					m = (oc->ext_entries != NULL ? oc->ext_entries : oc->entries)[mid];
 				else
 					sift_scope_ctree_packed_read(r, oc->idx_off + (uint64) mid * sizeof(m), sizeof(m), &m);
 				if (pos < m.raw_off)
@@ -731,63 +741,112 @@ static uint64
 opt_dir_read(ScopeChunkReader *r, const ScopePackedRange *b, uint64 off, uint64 len, char *dst)
 {
 	const uint64 take = Min(len, b->raw_off + b->raw_len - off);
-	uint32		nblk = 0;
-	uint64		idx_off;
+	ScopeOptCache *oc = &r->opt_cache[4];
+	const ScopeOptSubEntry *ents;
 	uint64		pos = off - b->raw_off;
 	uint64		rem = take;
 	char	   *out = dst;
 
-	if (b->blob_len < 2 * sizeof(uint32))
-		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt_dir blob.");
-	sift_scope_ctree_packed_read(r, b->blob_off + b->blob_len - sizeof(uint32), sizeof(uint32), &nblk);
-	if (nblk == 0 || (uint64) nblk * sizeof(ScopeOptSubEntry) + 2 * sizeof(uint32) > b->blob_len)
-		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope opt_dir block count.");
-	idx_off = b->blob_off + b->blob_len - sizeof(uint32) - (uint64) nblk * sizeof(ScopeOptSubEntry);
+	if (!oc->checked)
+	{
+		if (b->blob_len < 2 * sizeof(uint32))
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt_dir blob.");
+		opt_index_read(r, SIFT_SCOPE_STREAM_OPT_DIR, b, oc);
+		if (!oc->is_var || oc->cnt == 0)
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope opt_dir block count.");
+		oc->checked = true;
+	}
+	ents = oc->ext_entries != NULL ? oc->ext_entries : oc->entries;
 	while (rem > 0)
 	{
 		const uint32 idx = (uint32) (pos / SIFT_SCOPE_OPT_DIR_BLK);
 		const uint32 in_off = (uint32) (pos % SIFT_SCOPE_OPT_DIR_BLK);
 		ScopeOptSubEntry e;
+		ScopeOptSubSlot *hit = NULL,
+					   *victim = &oc->lru[0];
 		uint32		n;
-		ScopeHotSubKey key;
-		bool		reused;
 
-		if (idx >= nblk)
+		if (idx >= oc->cnt)
 			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope opt_dir block index out of range.");
-		sift_scope_ctree_packed_read(r, idx_off + (uint64) idx * sizeof(e), sizeof(e), &e);
+		if (oc->has_entries)
+			e = ents[idx];
+		else
+			sift_scope_ctree_packed_read(r, oc->idx_off + (uint64) idx * sizeof(e), sizeof(e), &e);
 		if (e.raw_len == 0 || in_off >= e.raw_len || e.raw_len > SIFT_SCOPE_OPT_DIR_BLK)
 			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid scope opt_dir block entry.");
 		n = (uint32) Min(rem, (uint64) (e.raw_len - in_off));
-		key = sift_scope_sub_key(r, b->blob_off, b->blob_len, SIFT_SCOPE_STREAM_OPT_DIR, idx);
-		reused = scope_sub_is_reused(r, &key);
-		if (!reader_cached(r, &key, in_off, n, e.raw_len, out, reused))
+		if (!r->verify)
 		{
-			const uint32 clen = e.comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
-			char		raw[SIFT_SCOPE_OPT_DIR_BLK];
-
-			if (e.blob_off + clen > b->blob_len)
-				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt_dir block payload.");
-			if ((e.comp_len & SIFT_SCOPE_OPT_RAW_BIT) != 0)
+			for (uint32 s = 0; s < SIFT_SCOPE_OPT_LRU_SLOTS; s++)
 			{
-				if (clen != e.raw_len)
-					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid raw scope opt_dir block length.");
-				sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, raw);
-			}
-			else
-			{
-				char	   *cbuf = palloc(Max(clen, 1U));
+				ScopeOptSubSlot *sl = &oc->lru[s];
 
-				sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, cbuf);
-				sift_colz_require(SIFT_CC_ALG_LZ4, "scope opt_dir block");
-				if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, cbuf, clen, raw, e.raw_len))
-					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Damaged scope opt_dir block.");
-				pfree(cbuf);
+				if (sl->valid && sl->sub_idx == idx && sl->sub_len == e.raw_len && sl->sub_bytes != NULL)
+				{
+					hit = sl;
+					break;
+				}
+				if (sl->used < victim->used)
+					victim = sl;
 			}
-			if (sift_crc32c(raw, e.raw_len) != e.crc)
-				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope opt_dir block checksum mismatch.");
-			memcpy(out, raw + in_off, n);
-			if (!r->verify && !r->no_put)
-				(void) sift_scope_hot_sub_put(&key, r->relhash, raw, e.raw_len);
+		}
+		if (hit != NULL)
+		{
+			hit->used = ++oc->lru_clock;
+			memcpy(out, hit->sub_bytes + in_off, n);
+		}
+		else
+		{
+			const ScopeHotSubKey key = sift_scope_sub_key(r, b->blob_off, b->blob_len, SIFT_SCOPE_STREAM_OPT_DIR, idx);
+			const bool	reused = scope_sub_is_reused(r, &key);
+
+			if (!reader_cached(r, &key, in_off, n, e.raw_len, out, reused))
+			{
+				const uint32 clen = e.comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
+				char	   *raw;
+
+				if (e.blob_off + clen > b->blob_len)
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt_dir block payload.");
+				if (victim->sub_cap < e.raw_len)
+				{
+					char	   *nb = MemoryContextAlloc(r->cx, e.raw_len);
+
+					if (victim->sub_bytes != NULL)
+						pfree(victim->sub_bytes);
+					victim->sub_bytes = nb;
+					victim->sub_cap = e.raw_len;
+				}
+				victim->valid = false;
+				raw = victim->sub_bytes;
+				if ((e.comp_len & SIFT_SCOPE_OPT_RAW_BIT) != 0)
+				{
+					if (clen != e.raw_len)
+						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid raw scope opt_dir block length.");
+					sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, raw);
+				}
+				else
+				{
+					char	   *cbuf = palloc(Max(clen, 1U));
+
+					sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, cbuf);
+					sift_colz_require(SIFT_CC_ALG_LZ4, "scope opt_dir block");
+					if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, cbuf, clen, raw, e.raw_len))
+						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Damaged scope opt_dir block.");
+					pfree(cbuf);
+				}
+				if (sift_crc32c(raw, e.raw_len) != e.crc)
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope opt_dir block checksum mismatch.");
+				memcpy(out, raw + in_off, n);
+				if (!r->verify && !r->no_put)
+					(void) sift_scope_hot_sub_put(&key, r->relhash, raw, e.raw_len);
+				if (!r->verify)
+				{
+					victim->valid = true;
+					victim->sub_idx = idx;
+					victim->sub_len = e.raw_len;
+					victim->used = ++oc->lru_clock;
+				}
+			}
 		}
 		pos += n;
 		out += n;

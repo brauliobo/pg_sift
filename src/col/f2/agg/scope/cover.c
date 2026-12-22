@@ -253,74 +253,75 @@ sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Rel
 	}
 	else if (sp->has_member_rel)
 	{
-		SiftScopeInputLayout layout;
-		PlanState  *ps;
-		uint8	   *seen = nlive > 0 ? palloc0(((Size) nlive + 7) / 8) : NULL;
-		int			nseen = 0;
-		bool		bad = false;
-		MemoryContext old_cx;
-
-		sift_agg_scope_input_layout(sp, list_length(css->custom_ps), -1, &layout);
-		SIFT_INVARIANT(layout.ps_member_rel >= 0, "scope member_rel child missing from layout");
-		ps = list_nth(css->custom_ps, layout.ps_member_rel);
-		old_cx = MemoryContextSwitchTo(ps->state->es_query_cxt);
-
-		for (;;)
+		if (sp->has_member_subset && nlive == 0)
+			ok = true;
+		else
 		{
-			TupleTableSlot *slot = ExecProcNode(ps);
-			bool		isnull = false;
-			Datum		d;
-			Oid			typid;
-			int64		v;
+			SiftScopeInputLayout layout;
+			PlanState  *ps;
+			uint8	   *seen = nlive > 0 ? palloc0(((Size) nlive + 7) / 8) : NULL;
+			int			nseen = 0;
+			bool		bad = false;
+			MemoryContext old_cx;
 
-			if (TupIsNull(slot))
-				break;
-			CHECK_FOR_INTERRUPTS();
-			d = slot_getattr(slot, 1, &isnull);
-			if (isnull)
+			sift_agg_scope_input_layout(sp, list_length(css->custom_ps), -1, &layout);
+			SIFT_INVARIANT(layout.ps_member_rel >= 0, "scope member_rel child missing from layout");
+			ps = list_nth(css->custom_ps, layout.ps_member_rel);
+			old_cx = MemoryContextSwitchTo(ps->state->es_query_cxt);
+
+			for (;;)
 			{
+				TupleTableSlot *slot = ExecProcNode(ps);
+				bool		isnull = false;
+				Datum		d;
+				Oid			typid;
+				int64		v;
+
+				if (TupIsNull(slot))
+					break;
+				CHECK_FOR_INTERRUPTS();
+				d = slot_getattr(slot, 1, &isnull);
+				if (isnull)
+				{
+					if (sp->has_member_subset)
+						continue;
+					bad = true;
+					break;
+				}
+				typid = TupleDescAttr(slot->tts_tupleDescriptor, 0)->atttypid;
+				v = sift_int_key(typid, d);
 				if (sp->has_member_subset)
-					continue;
-				bad = true;
-				break;
-			}
-			if (bad)
-				continue;
-			typid = TupleDescAttr(slot->tts_tupleDescriptor, 0)->atttypid;
-			v = sift_int_key(typid, d);
-			if (sp->has_member_subset)
-			{
-				if (nlive > 0 && nseen < nlive)
 				{
 					const uint32 pos = sift_i64_lower_bound(live, (uint32) nlive, v);
 
 					if (pos < (uint32) nlive && live[pos] == v && !(seen[pos >> 3] & (1U << (pos & 7))))
 					{
 						seen[pos >> 3] |= (uint8) (1U << (pos & 7));
-						nseen++;
+						if (++nseen == nlive)
+							break;
 					}
 				}
-			}
-			else
-			{
-				const uint32 pos = nlive > 0 ? sift_i64_lower_bound(live, (uint32) nlive, v) : 0;
-
-				if (pos >= (uint32) nlive || live[pos] != v || (seen[pos >> 3] & (1U << (pos & 7))))
-					bad = true;
 				else
 				{
+					const uint32 pos = nlive > 0 ? sift_i64_lower_bound(live, (uint32) nlive, v) : 0;
+
+					if (pos >= (uint32) nlive || live[pos] != v || (seen[pos >> 3] & (1U << (pos & 7))))
+					{
+						bad = true;
+						break;
+					}
 					seen[pos >> 3] |= (uint8) (1U << (pos & 7));
 					nseen++;
 				}
 			}
+			MemoryContextSwitchTo(old_cx);
+			ok = sp->has_member_subset ? (nseen == nlive) : (!bad && nseen == nlive);
+			if (seen != NULL)
+				pfree(seen);
 		}
-		MemoryContextSwitchTo(old_cx);
-		ok = sp->has_member_subset ? (nseen == nlive) : (!bad && nseen == nlive);
 		if (!ok)
 			*fallback = sp->has_member_subset ? "covering scope does not contain all live members of the scope key" :
 				"materialized scope does not match all live members of the scope key";
-		if (seen != NULL)
-			pfree(seen);
 	}
 	if (live != NULL)
 		pfree(live);

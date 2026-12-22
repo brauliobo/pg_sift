@@ -244,6 +244,7 @@ typedef struct ScopeExtentReader
 } ScopeExtentReader;
 
 #define SIFT_SCOPE_OPT_INLINE_ENTS 128
+#define SIFT_SCOPE_OPT_MAX_CACHED_ENTS 65536
 #define SIFT_SCOPE_OPT_LRU_SLOTS 4
 
 typedef struct ScopeOptSubSlot
@@ -264,6 +265,7 @@ typedef struct ScopeOptCache
 	uint32		cnt;
 	uint64		idx_off;
 	uint64		lru_clock;
+	ScopeOptSubEntry *ext_entries;
 	ScopeOptSubEntry entries[SIFT_SCOPE_OPT_INLINE_ENTS];
 	ScopeOptSubSlot lru[SIFT_SCOPE_OPT_LRU_SLOTS];
 } ScopeOptCache;
@@ -322,7 +324,7 @@ struct ScopeChunkReader
 	uint32		nlru;			/* the slots of lru in use */
 	ScopeSubLruSlot lru[SIFT_SCOPE_SUB_LRU_SLOTS];
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
-	ScopeOptCache opt_cache[4];
+	ScopeOptCache opt_cache[5];
 };
 
 extern void sift_scope_cow_key(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key);

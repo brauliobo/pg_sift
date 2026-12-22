@@ -219,6 +219,50 @@ SELECT sift._test_f2_upgrade_format('f25_scope', 5, 0) AS upgraded_25;
 SELECT major || '.' || minor AS fmt_after_upgrade FROM sift.index_format('f25_scope');
 SELECT count(*) AS f25_check_errs FROM sift.check('f25_scope', true);
 
-DROP TABLE f25_facts, f25_maps CASCADE;
+-- 6. Single-key Stored summary over OptStream v2 stays low-I/O and cover_semi stops early
+CREATE TABLE f25_cover (ent_id bigint NOT NULL);
+INSERT INTO f25_cover
+SELECT 1::bigint
+UNION ALL
+SELECT 10000 + g FROM generate_series(1, 2000) g;
+VACUUM (FREEZE, ANALYZE) f25_cover;
+
+CREATE FUNCTION pg_temp.f25_scope_check(q text)
+RETURNS TABLE(src text, blks bigint, child_rows bigint) LANGUAGE plpgsql AS $$
+DECLARE
+    p jsonb;
+    node jsonb;
+BEGIN
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' || q INTO p;
+    node := p->0->'Plan';
+    src := node->>'Scope Source';
+    blks := COALESCE((node->>'Shared Hit Blocks')::bigint, 0)
+          + COALESCE((node->>'Shared Read Blocks')::bigint, 0);
+    child_rows := COALESCE((
+        SELECT max((c->>'Actual Rows')::numeric::bigint)
+        FROM jsonb_array_elements(COALESCE(node->'Plans', '[]'::jsonb)) c
+        WHERE (c->>'Actual Loops')::numeric > 0
+    ), 0);
+    RETURN NEXT;
+END $$;
+
+SELECT src, blks <= 48 AS blks_ok
+FROM pg_temp.f25_scope_check($q$
+    SELECT count(*), sum(c2)
+    FROM f25_facts f
+    WHERE f.ent_id IN (SELECT ent_id FROM f25_maps WHERE k1 = 10)
+      AND f.dt >= DATE '2025-01-01' AND f.dt < DATE '2025-07-01'
+      AND f.c1 = 1
+$q$);
+
+SELECT src, child_rows > 0 AND child_rows < 100 AS cover_early_stop
+FROM pg_temp.f25_scope_check($q$
+    SELECT count(*), sum(c2)
+    FROM f25_facts f
+    WHERE f.ent_id IN (SELECT ent_id FROM f25_maps WHERE k1 = 1)
+      AND f.ent_id IN (SELECT ent_id FROM (SELECT ent_id FROM f25_cover OFFSET 0) c)
+$q$);
+
+DROP TABLE f25_cover, f25_facts, f25_maps CASCADE;
 DROP EXTENSION pg_sift_test CASCADE;
 DROP EXTENSION pg_sift CASCADE;

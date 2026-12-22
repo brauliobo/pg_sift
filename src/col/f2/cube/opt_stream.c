@@ -231,6 +231,8 @@ sift_opt_stream_read_frame(const SiftScopeMeta *m, uint32 expect_magic, uint32 o
 						   bool is_dset, bool count_stats, char **buf_out, uint32 *len_out)
 {
 	const SiftScopeSection *sec;
+	const SiftScopeSection *dir_sec;
+	uint64		pay_lim;
 	SiftOptStreamCache *cache;
 	uint32		block,
 				in_block;
@@ -241,25 +243,29 @@ sift_opt_stream_read_frame(const SiftScopeMeta *m, uint32 expect_magic, uint32 o
 	if (m == NULL)
 		return false;
 	sec = is_dset ? &m->dset_streams : &m->lazy_groups;
+	dir_sec = m->opt_dir.len > 0 ? &m->opt_dir : sec;
 	cache = &((SiftScopeMeta *) m)->opt_cache[is_dset ? 0 : 1];
 	if (!cache->ft_valid)
 	{
-		if (!opt_read_footer(sec, expect_magic, &cache->ft))
+		if (!(dir_sec == &m->opt_dir
+			  ? sift_opt_dir_read_footer(dir_sec, expect_magic, &cache->ft)
+			  : opt_read_footer(sec, expect_magic, &cache->ft)))
 			return false;
 		cache->ft_valid = true;
 		cache->block_valid = false;
 	}
 	if (cache->ft.magic != expect_magic || ordinal >= cache->ft.nframes)
 		return false;
+	pay_lim = dir_sec == &m->opt_dir ? sec->len : cache->ft.restarts_off;
 	block = ordinal / SIFT_OPT_STREAM_RESTART;
 	in_block = ordinal % SIFT_OPT_STREAM_RESTART;
 	if (!cache->block_valid || cache->block != block)
 	{
 		const uint32 cnt = Min(SIFT_OPT_STREAM_RESTART, cache->ft.nframes - block * SIFT_OPT_STREAM_RESTART);
 
-		sift_scope_bytes_read(sec, cache->ft.restarts_off + (uint64) block * sizeof(uint64),
+		sift_scope_bytes_read(dir_sec, cache->ft.restarts_off + (uint64) block * sizeof(uint64),
 							  sizeof(cache->block_off), &cache->block_off);
-		sift_scope_bytes_read(sec, cache->ft.lengths_off + (uint64) block * SIFT_OPT_STREAM_RESTART * sizeof(uint32),
+		sift_scope_bytes_read(dir_sec, cache->ft.lengths_off + (uint64) block * SIFT_OPT_STREAM_RESTART * sizeof(uint32),
 							  (uint64) cnt * sizeof(uint32), cache->lens);
 		cache->block = block;
 		cache->block_valid = true;
@@ -267,12 +273,12 @@ sift_opt_stream_read_frame(const SiftScopeMeta *m, uint32 expect_magic, uint32 o
 	off = cache->block_off;
 	for (uint32 i = 0; i < in_block; i++)
 	{
-		if (off > cache->ft.restarts_off || cache->lens[i] > cache->ft.restarts_off - off)
+		if (off > pay_lim || cache->lens[i] > pay_lim - off)
 			return false;
 		off += cache->lens[i];
 	}
 	flen = cache->lens[in_block];
-	if (off > cache->ft.restarts_off || flen > cache->ft.restarts_off - off)
+	if (off > pay_lim || flen > pay_lim - off)
 		return false;
 	buf = palloc(Max(flen, 1U));
 	if (flen > 0)
@@ -923,9 +929,7 @@ sift_opt_rebind_cube(StringInfo out, const SiftScopeMeta *src, const SiftScopeSe
 		{
 			char	   *fbuf = NULL;
 			uint32		flen = 0;
-			bool		ok = src->opt_dir.len > 0
-				? sift_opt_stream_read_frame_v2(&src->dset_streams, &src->opt_dir, SIFT_OPT_STREAM_MAGIC_DSET, (uint32) dord, true, false, &fbuf, &flen)
-				: sift_opt_stream_read_frame(src, SIFT_OPT_STREAM_MAGIC_DSET, (uint32) dord, true, false, &fbuf, &flen);
+			bool		ok = sift_opt_stream_read_frame(src, SIFT_OPT_STREAM_MAGIC_DSET, (uint32) dord, true, false, &fbuf, &flen);
 
 			SIFT_INVARIANT(ok, "scope opt rebind: missing dset frame %llu", (unsigned long long) dord);
 			wire_put_var(out, sift_opt_stream_append(&dst_opt->dset, fbuf, flen));
@@ -935,9 +939,7 @@ sift_opt_rebind_cube(StringInfo out, const SiftScopeMeta *src, const SiftScopeSe
 		{
 			char	   *fbuf = NULL;
 			uint32		flen = 0;
-			bool		ok = src->opt_dir.len > 0
-				? sift_opt_stream_read_frame_v2(&src->lazy_groups, &src->opt_dir, SIFT_OPT_STREAM_MAGIC_GROUP, (uint32) gord, false, false, &fbuf, &flen)
-				: sift_opt_stream_read_frame(src, SIFT_OPT_STREAM_MAGIC_GROUP, (uint32) gord, false, false, &fbuf, &flen);
+			bool		ok = sift_opt_stream_read_frame(src, SIFT_OPT_STREAM_MAGIC_GROUP, (uint32) gord, false, false, &fbuf, &flen);
 
 			SIFT_INVARIANT(ok, "scope opt rebind: missing group frame %llu", (unsigned long long) gord);
 			wire_put_var(out, sift_opt_stream_append(&dst_opt->group, fbuf, flen));

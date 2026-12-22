@@ -136,63 +136,6 @@ sift_opt_dir_read_footer(const SiftScopeSection *opt_dir, uint32 expect_magic, S
 }
 
 bool
-sift_opt_stream_read_frame_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir,
-							  uint32 expect_magic, uint32 ordinal, bool is_dset, bool count_stats,
-							  char **buf_out, uint32 *len_out)
-{
-	SiftScopeOptStreamFooter ft;
-	uint32		block,
-				in_block;
-	uint64		base_off = 0,
-				off;
-	uint32		lens[SIFT_OPT_STREAM_RESTART];
-	uint32		flen;
-	char	   *buf;
-
-	if (pay_sec == NULL || !sift_opt_dir_read_footer(opt_dir, expect_magic, &ft) || ordinal >= ft.nframes)
-		return false;
-	block = ordinal / SIFT_OPT_STREAM_RESTART;
-	in_block = ordinal % SIFT_OPT_STREAM_RESTART;
-	sift_scope_bytes_read(opt_dir, ft.restarts_off + (uint64) block * sizeof(uint64), sizeof(base_off), &base_off);
-	sift_scope_bytes_read(opt_dir, ft.lengths_off + (uint64) block * SIFT_OPT_STREAM_RESTART * sizeof(uint32),
-						  (uint64) (in_block + 1U) * sizeof(uint32), lens);
-	off = base_off;
-	for (uint32 i = 0; i < in_block; i++)
-	{
-		if (off > pay_sec->len || lens[i] > pay_sec->len - off)
-			return false;
-		off += lens[i];
-	}
-	flen = lens[in_block];
-	if (off > pay_sec->len || flen > pay_sec->len - off)
-		return false;
-	buf = palloc(Max(flen, 1U));
-	if (flen > 0)
-		sift_scope_bytes_read(pay_sec, off, flen, buf);
-#ifdef SIFT_TESTING
-	if (count_stats)
-	{
-		if (is_dset)
-		{
-			sift_f2_scope_opt_stats.dset_stream_reads++;
-			sift_f2_scope_opt_stats.dset_stream_bytes += (int64) flen;
-		}
-		else
-		{
-			sift_f2_scope_opt_stats.lazy_group_reads++;
-			sift_f2_scope_opt_stats.lazy_group_bytes += (int64) flen;
-		}
-	}
-#else
-	(void) is_dset;
-	(void) count_stats;
-#endif
-	*buf_out = buf;
-	*len_out = flen;
-	return true;
-}
-
-bool
 sift_opt_stream_verify_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir, uint32 expect_magic)
 {
 	SiftScopeOptStreamFooter ft;
