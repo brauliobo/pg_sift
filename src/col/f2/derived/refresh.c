@@ -911,6 +911,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 	else if (!sift_index_quarantined(index))
 	{
 		const bool began = sift_progress_begin(index, SIFT_JOB_ROLLUP);
+		const bool pre_bloated = res != NULL && sift_derived_ops(index)->kind == SIFT_AM_PREAGG &&
+			sift_derived_reclaim_due(index);
 		const uint64 pass_gen_floor = res != NULL ? sift_manifest_new_gen(index, 1) : 0;
 
 		sift_progress_build_phase("prepare", 0);
@@ -922,7 +924,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
 			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);
 		if (res != NULL && step == SIFT_MSTEP_DONE && !spent)
-			while ((step = sift_derived_reclaim_after(index, NULL, changed ? pass_gen_floor : 0)) == SIFT_MSTEP_MORE && !sift_maint_step_active())
+			while ((step = sift_derived_reclaim_after(index, NULL, (changed && !pre_bloated) ? pass_gen_floor : 0)) == SIFT_MSTEP_MORE && !sift_maint_step_active())
 				CHECK_FOR_INTERRUPTS();
 		if (changed || (step != SIFT_MSTEP_BUSY && step != SIFT_MSTEP_DEFERRED && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
