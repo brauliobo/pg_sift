@@ -322,6 +322,7 @@ typedef struct SiftFsmQuarantinePeek
 extern FullTransactionId sift_fsm_quarantine_lag(Relation rel, uint64 held, FullTransactionId standby_lag);
 extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
 extern const char *sift_fsm_reclaim_blocker(Relation rel, const SiftFsmQuarantinePeek *p);
+extern SiftShrinkBlock sift_fsm_tail_blocker(Relation rel);
 extern SiftShrinkBlock sift_fsm_shrink_block(Relation rel, uint16 shrink_blocked);
 
 #define SIFT_FSM_PIN_BACKPRESSURE_PCT	30

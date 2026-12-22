@@ -38,11 +38,12 @@ enum SpaceCol
 	SPC_LAST_SHRINK,
 	SPC_SHRINK_BLOCKED_BY,
 	SPC_VBLOCKS_LEFT,
+	SPC_TAIL_BLOCKS,
 	SPC_NCOLS
 };
 
 static const Oid space_types[SPC_NCOLS] = {
-	TEXTOID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT4OID, INT8OID, INT8OID, INT8OID, BOOLOID, TIMESTAMPTZOID, TEXTOID, INT8OID
+	TEXTOID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT4OID, INT8OID, INT8OID, INT8OID, BOOLOID, TIMESTAMPTZOID, TEXTOID, INT8OID, INT8OID
 };
 
 /* Whether a lock of the mode would have to wait for another session, read from the lock manager: a read-only scrape acquires nothing */
@@ -90,7 +91,7 @@ sift_space(PG_FUNCTION_ARGS)
 	bool		nulls[SPC_NCOLS] = {false};
 
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, space_types, SPC_NCOLS, SPC_NCOLS);
+	sift_api_check_desc(rsi->setDesc, space_types, SPC_NCOLS - 1, SPC_NCOLS);
 	r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);
 	s = sift_api_space(&r);
 	v[SPC_AM] = CStringGetTextDatum(sift_api_am_name(r.am));
@@ -116,6 +117,7 @@ sift_space(PG_FUNCTION_ARGS)
 		v[SPC_SHRINK_BLOCKED_BY] = CStringGetTextDatum(s.shrink_blocked_by);
 	nulls[SPC_VBLOCKS_LEFT] = !s.has_vblocks;
 	v[SPC_VBLOCKS_LEFT] = Int64GetDatum(s.vblocks_left);
+	v[SPC_TAIL_BLOCKS] = Int64GetDatum(s.tail_blocks);
 	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 	sift_api_close(&r, AccessShareLock);
 	return (Datum) 0;

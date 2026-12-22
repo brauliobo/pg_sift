@@ -366,7 +366,7 @@ sift_fsm_stats_fast(Relation rel)
 }
 
 uint64
-sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks)
+sift_fsm_tail_blocks_and_slab(Relation rel, BlockNumber hw, BlockNumber nblocks, bool *has_end_slab)
 {
 	uint64		tail = nblocks > hw ? (uint64) (nblocks - hw) : 0;
 	Buffer		rootbuf = sift_fsm_share_root(rel);
@@ -374,6 +374,8 @@ sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks)
 	const SiftFsmSlabTable *t = SLABS(root);
 	const SiftFsmSlab *end_slab = sift_fsm_slab_ending_at(t, hw);
 
+	if (has_end_slab != NULL)
+		*has_end_slab = end_slab != NULL;
 	if (end_slab != NULL)
 	{
 		uint32		used = sift_fsm_slab_used(end_slab);
@@ -392,6 +394,12 @@ sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks)
 	}
 	UnlockReleaseBuffer(rootbuf);
 	return tail;
+}
+
+uint64
+sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks)
+{
+	return sift_fsm_tail_blocks_and_slab(rel, hw, nblocks, NULL);
 }
 
 /* Exclude unextended free metadata slab blocks past physical EOF from reported high_water. */

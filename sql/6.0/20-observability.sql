@@ -70,13 +70,13 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   coalesce((SELECT setting::float8 FROM pg_settings WHERE name = 'sift.derived_refresh_scale_factor'), 0.01) AS refresh_scale
 	), st AS MATERIALIZED (
 		SELECT s.relation::regclass AS relation, s.table_name::regclass AS table_name, s.am, s.state, s.format_major, s.format_note, s.size_bytes, s.quarantined, s.quarantine_reason, s.vblocks_left,
-			   s.maint_failures, s.free_bytes, s.shrink_blocked_by, s.dead_pct, s.dead_rows, s.dirty_rows, s.live_rows, s.last_maint_at, s.l0_parts, s.l0_slabs, s.scopes, s.stale_scopes, s.maint_due,
+			   s.maint_failures, s.free_bytes, s.reusable_bytes, s.shrink_blocked_by, s.dead_pct, s.dead_rows, s.dirty_rows, s.live_rows, s.last_maint_at, s.l0_parts, s.l0_slabs, s.scopes, s.stale_scopes, s.maint_due,
 			   s.dirty_granules, s.derived_lag, (j.elem ? 'derived_lag') AS has_derived_lag,
 			   i.indisvalid AND i.indisready AS is_valid, h.relpages, h.relallvisible, w.error_code, w.last_error, w.next_retry,
 			   s.live_rows + s.dead_rows AS total_rows
 		FROM jsonb_array_elements(statuses) AS j(elem)
 		CROSS JOIN LATERAL jsonb_to_record(j.elem) AS s(relation oid, table_name oid, am text, state text, format_major int2, format_note text, size_bytes int8, quarantined bool, quarantine_reason text, vblocks_left int8,
-										 maint_failures int4, free_bytes int8, shrink_blocked_by text, dead_pct numeric, dead_rows int8, dirty_rows int8, live_rows int8, last_maint_at timestamptz,
+										 maint_failures int4, free_bytes int8, reusable_bytes int8, shrink_blocked_by text, dead_pct numeric, dead_rows int8, dirty_rows int8, live_rows int8, last_maint_at timestamptz,
 										 l0_parts int4, l0_slabs int4, scopes int2, stale_scopes int2, maint_due text, dirty_granules int8, derived_lag text)
 		LEFT JOIN pg_index i ON i.indexrelid = s.relation
 		LEFT JOIN pg_class h ON h.oid = s.table_name
@@ -157,7 +157,11 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 			   format('%s (%s%%) free space blocked by %s', pg_size_pretty(s.free_bytes), round(100.0 * s.free_bytes / s.size_bytes, 1), coalesce(b.what, s.shrink_blocked_by)),
 			   coalesce(b.action, format('SELECT * FROM sift.maintain(%L);', s.relation::text))
 		FROM st s LEFT JOIN LATERAL sift_internal.shrink_blocker(CASE WHEN s.format_major >= 2 AND NOT s.quarantined AND s.am IN ('sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope') THEN s.relation END) b ON true
-		WHERE s.free_bytes >= 4194304 AND s.free_bytes * 100 >= s.size_bytes * 15 AND s.shrink_blocked_by IS NOT NULL
+		WHERE s.shrink_blocked_by IS NOT NULL
+		  AND ((s.free_bytes >= 4194304 AND s.free_bytes * 100 >= s.size_bytes * 15)
+		       OR (s.shrink_blocked_by IN ('tail_pinned', 'meta_slab_pinned')
+		           AND coalesce(s.reusable_bytes, 0) >= 262144
+		           AND coalesce(s.reusable_bytes, 0) * 100 >= s.size_bytes * 50))
 		UNION ALL
 		SELECT s.relation, 'warn', 'high_dead_rows', format('%s%% dead rows (%s rows)', s.dead_pct, s.dead_rows),
 			   CASE WHEN c.async_off THEN 'ALTER SYSTEM SET sift.async_maintenance = on; SELECT pg_reload_conf();'
@@ -257,8 +261,13 @@ CREATE OR REPLACE FUNCTION sift_internal.shrink_blocker(rel regclass) RETURNS TA
 				WHEN d.reclaim_blocker = 'structural_reader' THEN 'a reader holding a structural or VACUUM pin (released when it ends)'
 				WHEN d.reclaim_blocker = 'replay_floor' THEN 'a standby replay floor behind structural retirements'
 				WHEN d.tail_policy = 'standby_deferred' THEN 'standby tail-shrink deferral (sift.standby_conflicts = on)'
+				WHEN d.block_cause = 'tail_pinned' THEN 'a live extent pinning the tail of the file (interior free space)'
+				WHEN d.block_cause = 'meta_slab_pinned' THEN 'a metadata slab pinning the tail of the file (interior free space)'
+				WHEN d.block_cause = 'below_threshold' THEN 'a free tail below the truncation threshold'
 				ELSE 'the lock that cuts the file (sessions use the relation)' END,
-		   h.action
+		   CASE
+				WHEN d.block_cause IN ('tail_pinned', 'meta_slab_pinned') THEN format('SELECT sift.merge(%L, true);', rel::text)
+				ELSE h.action END
 	FROM sift_internal.shrink_detail(rel) d
 	LEFT JOIN LATERAL (
 		SELECT x.what, x.action FROM (

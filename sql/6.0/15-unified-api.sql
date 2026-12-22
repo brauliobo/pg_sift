@@ -2,13 +2,18 @@
 -- These are the only functions of the release that name a C symbol that 5.1 did not have (C-CONTRACT.md lists the symbols with their rows): the unified functions below, the ledger of the shared
 -- memory pools and the two quantile functions. Everything else in sql/6.0 is SQL over these and over what 5.1 already had.
 
--- Space of the file: used, reusable and pending blocks, free extents and the shrink state of a sift, sift_col or sift_table (vblocks_left: the virtual TID blocks not handed out, NULL for an index).
+-- Space of the file: used, reusable and pending blocks, free extents, the shrink state, and contiguous truncatable tail blocks of a sift, sift_col or sift_table (vblocks_left: the virtual TID blocks not handed out, NULL for an index).
+DO $$ BEGIN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.space(regclass)') AND NOT ARRAY['tail_blocks'] <@ proargnames) THEN
+		DROP FUNCTION sift.space(regclass);
+	END IF;
+END $$;
 CREATE OR REPLACE FUNCTION sift.space(rel regclass)
 RETURNS TABLE (am text, relation_blocks int8, high_water int8, used_blocks int8, free_blocks int8, reusable_blocks int8, pending_blocks int8,
 			   free_extents int8, largest_free_extent int8, parts int4, rows int8, dead_rows int8, bytes int8, maintenance_busy bool,
-			   last_shrink timestamptz, shrink_blocked_by text, vblocks_left int8)
+			   last_shrink timestamptz, shrink_blocked_by text, vblocks_left int8, tail_blocks int8)
 	AS 'MODULE_PATHNAME', 'sift_space' LANGUAGE C STRICT STABLE;
-COMMENT ON FUNCTION sift.space(regclass) IS 'The space of a sift index or sift_table in one row: blocks in use, reusable and pending, free extents, parts, rows, dead rows, whether a maintenance step runs, why the end of the file is not cut (standby, snapshot or lock) and, for a sift_table, the virtual TID blocks left. Works on Format 1 and Format 2, including sift_proj, sift_preagg and sift_scope.';
+COMMENT ON FUNCTION sift.space(regclass) IS 'The space of a sift index or sift_table in one row: used, reusable, pending and truncatable tail blocks, free extents, parts, rows, dead rows, maintenance state, shrink blocker (standby, snapshot, lock, tail_pinned, meta_slab_pinned or below_threshold) and vblocks_left. Works on Format 1 and Format 2, including derived indexes.';
 
 -- The parts (Format 2.0) or segments (Format 1) of a sift_col index or sift_table, one row each. A sift (BM25) index has sift.segments.
 CREATE OR REPLACE FUNCTION sift.parts(rel regclass)

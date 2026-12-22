@@ -287,6 +287,7 @@ extern bool sift_fsm_slabs_ok(const SiftFsmSlabTable *t, uint32 cap);
 extern SiftFsmSlab *sift_fsm_slab_insert(SiftFsmSlabTable *t, BlockNumber start, uint32 nblocks);
 extern void sift_fsm_slab_add(Page root, BlockNumber start, uint32 nblocks);
 extern const SiftFsmSlab *sift_fsm_slab_ending_at(const SiftFsmSlabTable *t, BlockNumber end);
+extern uint64 sift_fsm_tail_blocks_and_slab(Relation rel, BlockNumber hw, BlockNumber nblocks, bool *has_end_slab);
 extern uint32 sift_fsm_slab_used(const SiftFsmSlab *s);
 extern uint32 sift_fsm_slab_used_prefix(const SiftFsmSlab *s);
 extern void sift_fsm_claim_slab(FsmCtx *c);

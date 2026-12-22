@@ -598,9 +598,9 @@ sift_f2_sections(PG_FUNCTION_ARGS)
 	return (Datum) 0;
 }
 
-/* What keeps the quarantine of the allocator from being reused or cut: a VACUUM that reads, a standby, a snapshot older than its oldest extent, else the last shrink attempt outcome */
+/* What keeps the quarantine or reusable tail of the allocator from being reused or cut */
 static const char *
-block_cause(uint16 shrink_blocked, const SiftFsmQuarantinePeek *p, const char *blocker)
+block_cause(Relation rel, uint16 shrink_blocked, const SiftFsmQuarantinePeek *p, const char *blocker)
 {
 	if ((p->blocks > 0 && p->vacuum_reading) || strcmp(blocker, "structural_reader") == 0)
 		return "vacuum_read";
@@ -611,7 +611,9 @@ block_cause(uint16 shrink_blocked, const SiftFsmQuarantinePeek *p, const char *b
 		return "snapshot";
 	if (sift_maint_standby_blocks_tail() || shrink_blocked == SIFT_SHRINK_STANDBY)
 		return "standby";
-	return shrink_blocked > 0 ? "lock" : "none";
+	if (shrink_blocked == SIFT_SHRINK_LOCK)
+		return "lock";
+	return sift_shrink_block_name(sift_fsm_tail_blocker(rel));
 }
 
 static const Oid shrink_detail_types[8] = {
@@ -637,7 +639,7 @@ sift_shrink_detail(PG_FUNCTION_ARGS)
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	SiftFsmQuarantinePeek p = sift_fsm_quarantine_peek(rel);
 	const char *blocker = sift_fsm_reclaim_blocker(rel, &p);
-	const char *cause = block_cause(meta.shrink_blocked, &p, blocker);
+	const char *cause = block_cause(rel, meta.shrink_blocked, &p, blocker);
 	Datum		v[8] = {
 		Int64GetDatum((int64) p.blocks), FullTransactionIdGetDatum(p.min_safexid),
 		FullTransactionIdGetDatum(p.horizon), FullTransactionIdGetDatum(p.standby_horizon),

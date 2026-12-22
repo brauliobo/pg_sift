@@ -47,7 +47,10 @@ typedef enum SiftShrinkBlock
 	SIFT_SHRINK_OPEN,
 	SIFT_SHRINK_STANDBY,
 	SIFT_SHRINK_LOCK,
-	SIFT_SHRINK_SNAPSHOT
+	SIFT_SHRINK_SNAPSHOT,
+	SIFT_SHRINK_TAIL_PINNED,
+	SIFT_SHRINK_META_SLAB_PINNED,
+	SIFT_SHRINK_BELOW_THRESHOLD
 } SiftShrinkBlock;
 extern const char *sift_shrink_block_name(SiftShrinkBlock why);
 

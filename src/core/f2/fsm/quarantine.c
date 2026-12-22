@@ -481,7 +481,42 @@ sift_fsm_reclaim_blocker(Relation rel, const SiftFsmQuarantinePeek *p)
 	return "none";
 }
 
-/* Live shrink blocker from quarantine state, falling back to the last shrink attempt outcome in meta.shrink_blocked. */
+/*
+ * Live non-quarantine tail-shrink blocker: when reusable free space meets the
+ * shrink threshold but the contiguous free tail at EOF does not, report what
+ * pins the tail (a metadata slab at high_water or a live data extent).
+ */
+SiftShrinkBlock
+sift_fsm_tail_blocker(Relation rel)
+{
+	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+	BlockNumber hw;
+	BlockNumber eff_hw;
+	SiftFsmStats st;
+	uint64		reusable = 0;
+	uint64		tail;
+	bool		end_slab = false;
+
+	if (nblocks <= 2)
+		return SIFT_SHRINK_OPEN;
+	hw = sift_col_meta_read(rel).high_water;
+	eff_hw = sift_fsm_effective_high_water(rel, hw, nblocks);
+	st = sift_fsm_stats_fast(rel);
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		reusable += st.class_blocks[k];
+	if (reusable == 0 || !sift_fsm_tail_enough(reusable, eff_hw, false))
+		return SIFT_SHRINK_OPEN;
+	tail = sift_fsm_tail_blocks_and_slab(rel, hw, nblocks, &end_slab);
+	if (sift_fsm_tail_enough(tail, nblocks, false))
+		return SIFT_SHRINK_OPEN;
+	if (end_slab)
+		return SIFT_SHRINK_META_SLAB_PINNED;
+	if (tail == 0 || reusable > tail)
+		return SIFT_SHRINK_TAIL_PINNED;
+	return SIFT_SHRINK_BELOW_THRESHOLD;
+}
+
+/* Live shrink blocker from quarantine and tail-pin state, falling back to the last shrink attempt outcome in meta.shrink_blocked. */
 SiftShrinkBlock
 sift_fsm_shrink_block(Relation rel, uint16 shrink_blocked)
 {
@@ -497,5 +532,7 @@ sift_fsm_shrink_block(Relation rel, uint16 shrink_blocked)
 		return SIFT_SHRINK_SNAPSHOT;
 	if (sift_maint_standby_blocks_tail() || shrink_blocked == SIFT_SHRINK_STANDBY)
 		return SIFT_SHRINK_STANDBY;
-	return shrink_blocked > 0 ? SIFT_SHRINK_LOCK : SIFT_SHRINK_OPEN;
+	if (shrink_blocked == SIFT_SHRINK_LOCK)
+		return SIFT_SHRINK_LOCK;
+	return sift_fsm_tail_blocker(rel);
 }
