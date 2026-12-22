@@ -269,6 +269,7 @@ SiftDerivedPreaggCost sift_agg_derived_preagg_cost(Relation heap, Relation index
 bool sift_agg_derived_preagg_lookup_cost(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double rows, double *cost_out, double *uncovered_share_out) { pgshim_unreached("sift_agg_derived_preagg_lookup_cost"); }
 bool sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation base, const struct SiftPreaggIndexSpec **def_out) { pgshim_unreached("sift_agg_derived_preagg_lookup_ready"); }
 uint32 sift_agg_limit_of(Query *q) { pgshim_unreached("sift_agg_limit_of"); }
+Oid sift_agg_map_month_day_pair(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation base, const SiftAggSpec *spec, List *indexes, double rows, List **veto_io, double *cover_share_out) { pgshim_unreached("sift_agg_map_month_day_pair"); }
 void sift_agg_pgexpr_item(const SiftAggSpec *s, const SiftAggDerive *d, SiftAggPgItem *out) { pgshim_unreached("sift_agg_pgexpr_item"); }
 bool sift_agg_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, List **vars) { pgshim_unreached("sift_agg_pgexpr_vars"); }
 MemoryContext sift_col_plan_memo(uint64 *plan) { pgshim_unreached("sift_col_plan_memo"); }
