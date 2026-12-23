@@ -1,6 +1,1 @@
-[
-  {
-    "old_case": "sql:col/f2/derived_preagg_review",
-    "new_case": "sql:col/f2/derived_preagg_fact"
-  }
-]
+[]

@@ -13,12 +13,6 @@
 #include "storage/s_lock.h"
 #include "utils/rel.h"
 
-#if defined(__x86_64__)
-#include <immintrin.h>
-#elif defined(SIFT_HAVE_NEON)
-#include <arm_neon.h>
-#endif
-
 #include "bm25/am.h"
 #include "core/alloc_simd.h"
 #include "core/cpu.h"
@@ -28,6 +22,12 @@
 #include "core/shm/dsmreg.h"
 #include "bm25/wbuf.h"
 #include "bm25/wbuf_int.h"
+
+#if defined(__x86_64__)
+#include <immintrin.h>
+#elif defined(SIFT_HAVE_NEON)
+#include <arm_neon.h>
+#endif
 
 #define corrupt SIFT_CORRUPT
 

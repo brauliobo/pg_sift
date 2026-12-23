@@ -3,11 +3,6 @@
  * bm25/segment/segment.h and core/page.h).
  */
 
-#if defined(__x86_64__)
-#include <immintrin.h>
-#elif defined(SIFT_HAVE_NEON)
-#include <arm_neon.h>
-#endif
 #include "bm25/kernels/kernels.h"
 #include "core/f1/live/live.h"
 #include "core/popcount.h"
@@ -16,6 +11,12 @@
 #include "bm25/segment/int.h"
 #include "core/cmp.h"
 #include "core/span.h"
+
+#if defined(__x86_64__)
+#include <immintrin.h>
+#elif defined(SIFT_HAVE_NEON)
+#include <arm_neon.h>
+#endif
 
 static SiftSegment *
 seg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt, bool once)
