@@ -21,7 +21,7 @@ SELECT g,
 FROM generate_series(1, 110000) g; -- spans multiple granules so zone-pruning skips most granules
 CREATE INDEX f_cohort_zp_col ON f_cohort_zp USING sift_col (ent_id, dt, c1, v1)
     WITH (key_order = 'ent_id, dt');
-NOTICE:  sift_col "f_cohort_zp_col": built 110,000 rows (472.0 KB, 4.4 B/row, 56.5x vs heap, 1 parts, 14 granules, codecs: 1 const, 1 delta, 1 packed, 2 coded)
+NOTICE:  sift_col "f_cohort_zp_col": built 110,000 rows (272.0 KB, 2.5 B/row, 98.0x vs heap, 1 parts, 14 granules, codecs: 1 const, 1 delta, 1 packed, 2 coded)
 HINT:  Inspect layout with SELECT * FROM sift.status('public.f_cohort_zp_col');
 VACUUM ANALYZE f_cohort_zp;
 -- 1. Parity + zone pruning on sift_col fused 2-period UNION ALL vs OR control.
@@ -154,7 +154,7 @@ SELECT g,
 FROM generate_series(1, 30000) g;
 CREATE INDEX f_cohort_def_col ON f_cohort_def USING sift_col (ent_id, dt, c1, v1)
     WITH (key_order = 'ent_id');
-NOTICE:  sift_col "f_cohort_def_col": built 30,000 rows (144.0 KB, 4.9 B/row, 53.7x vs heap, 1 parts, 4 granules, codecs: 1 const, 2 delta, 2 coded)
+NOTICE:  sift_col "f_cohort_def_col": built 30,000 rows (128.0 KB, 4.4 B/row, 60.4x vs heap, 1 parts, 4 granules, codecs: 1 const, 2 delta, 2 coded)
 HINT:  Inspect layout with SELECT * FROM sift.status('public.f_cohort_def_col');
 VACUUM ANALYZE f_cohort_def;
 DO $$

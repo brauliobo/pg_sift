@@ -213,7 +213,9 @@ sift_scube_view(SiftScopeCubeAcc *a, SiftScopeShape shape, SiftScopeLeafAgg *lea
 {
 	sift_scube_init_group(a, shape);
 	a->null_leaves = SIFT_MM_ZERO;
-	a->leaf = memset(leaf, 0, sizeof(*leaf) * shape.nmeas);
+	if (shape.nmeas > 0)
+		memset(leaf, 0, sizeof(*leaf) * shape.nmeas);
+	a->leaf = leaf;
 	for (uint32 m = 0; m < shape.nmeas; m++)
 		a->leaf[m].zflags = sift_scube_leaf_flags(&shape, m);
 }

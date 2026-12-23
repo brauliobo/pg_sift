@@ -165,6 +165,7 @@ core/spill_gate.h
 core/spool.c
 core/spool.h
 core/steps.h
+core/store/meas_mask.h
 core/store/relocate.h
 core/stream.c
 core/test_phase.h

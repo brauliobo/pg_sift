@@ -70,7 +70,7 @@ SELECT
     DATE '2025-01-01' + (g % 180),
     g % 8,
     (1 + (g % 50))::float8
-FROM generate_series(1, 120000) g;
+FROM generate_series(1, 120000) g; -- 120k rows so scope_a summary is cheaper than scanning facts and the planner chooses cover_semi
 
 VACUUM (FREEZE, ANALYZE) mem1, mem2, mem3, facts;
 

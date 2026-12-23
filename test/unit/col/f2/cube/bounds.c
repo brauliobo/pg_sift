@@ -131,7 +131,7 @@ check_null_masks(void)
 		h.raw_len = h.comp_len = buf.len - sizeof(h);
 		memcpy(buf.data, &h, sizeof(h));
 		SIFT_CHECKF(!sift_scube_read(buf.data, buf.len, &a), "bad NULL mask %u accepted", i);
-		SIFT_CHECKF(!sift_scube_read_leaf_nn(buf.data, buf.len, 1, &rows, &nn, &flags, &n), "bad count mask %u accepted", i);
+		SIFT_CHECKF(!sift_scube_read_leaf_nn(buf.data, buf.len, sift_mm_from_u32(1), &rows, &nn, &flags, &n), "bad count mask %u accepted", i);
 	}
 	pfree(buf.data);
 }

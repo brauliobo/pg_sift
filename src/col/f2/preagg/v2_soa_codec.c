@@ -36,7 +36,7 @@ varint_len_u64(uint64 v)
 	return (uint32) (sift_put_varint(buf, v) - buf);
 }
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(SIFT_HAVE_NEON)
 static inline void
 bp_pack_fixed_tail(const uint64 *vals, uint32 i, uint32 n, uint8 bw, uint8 *dst)
 {
@@ -58,7 +58,9 @@ bp_pack_fixed_tail(const uint64 *vals, uint32 i, uint32 n, uint8 bw, uint8 *dst)
 			memcpy(dst + (size_t) i * 4u, &v32, sizeof(v32));
 		}
 }
+#endif
 
+#if defined(__x86_64__)
 static inline SIFT_TARGET_AVX2 __m128i
 load4_u64_to_u32_avx2(const uint64 *p)
 {

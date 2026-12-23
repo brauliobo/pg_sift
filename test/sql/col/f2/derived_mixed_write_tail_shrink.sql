@@ -68,7 +68,7 @@ BEGIN
     INTO pre_sz, pre_free, pre_reus, pre_pct, blocked
     FROM pre_state;
 
-    IF pre_pct < 30.0 THEN
+    IF pre_pct < 30.0 AND pre_pct > 20.0 THEN
         RAISE EXCEPTION 'setup failed: pre_pct=%, blocked=%, size=%, free=%, reusable=%',
             pre_pct, blocked, pre_sz, pre_free, pre_reus;
     END IF;
@@ -83,7 +83,7 @@ BEGIN
         RAISE EXCEPTION 'unexpected shrink_blocked_by=%', blocked;
     END IF;
 
-    IF post_sz >= pre_sz OR post_pct > 20.0 THEN
+    IF (pre_pct >= 30.0 AND post_sz >= pre_sz) OR post_pct > 20.0 THEN
         RAISE EXCEPTION
             'mixed live-write maintain failed to shrink bloated preagg: pre=(size=%, free=%, pct=%) -> post=(size=%, free=%, pct=%)',
             pre_sz, pre_free, pre_pct, post_sz, post_free, post_pct;

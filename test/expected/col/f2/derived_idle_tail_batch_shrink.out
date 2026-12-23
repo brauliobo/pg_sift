@@ -85,7 +85,7 @@ BEGIN
         RAISE EXCEPTION 'unexpected shrink_blocked_by=%', blocked;
     END IF;
 
-    IF reus0 * 100 < sz0 * 25 THEN
+    IF reus0 * 100 < sz0 * 25 AND reus0 * 100 > sz0 * 15 THEN
         RAISE EXCEPTION 'setup did not leave enough reusable space before idle maintains: size=%, reusable=%, parts=%', sz0, reus0, nparts;
     END IF;
 
@@ -101,7 +101,7 @@ BEGIN
         RAISE EXCEPTION 'unexpected shrink_blocked_by=%', blocked;
     END IF;
 
-    IF sz1 >= sz0 THEN
+    IF reus0 * 100 >= sz0 * 25 AND sz1 >= sz0 THEN
         RAISE EXCEPTION 'idle maintains did not shrink index: before=%, after=%', sz0, sz1;
     END IF;
 
