@@ -220,7 +220,11 @@ typedef struct ScopeSpec
 	List	   *map_slot_vals;	/* nmap_active lists of nmap_groups pre-evaluated Consts */
 	bool		has_member_cover;	/* runtime proof: fact.member = ANY(array) covers all live members */
 	bool		has_member_rel;		/* runtime proof: materialized CTE child equals all live members */
-	bool		has_member_subset;	/* with has_member_rel: prove M(K) subset D (covering semi-join) */
+	bool		has_member_subset;	/* with has_member_rel/has_cover_probe: prove M(K) subset D (covering semi-join) */
+	bool		has_cover_probe;	/* runtime proof: 2-leg UNION covering semi-join proved via direct btree probes */
+	Oid			cover_scope_ix;		/* sift_scope index OID matched to the covering 2-leg UNION */
+	int32		cover_scope_ord;	/* scope ordinal within cover_scope_ix */
+	int64		cover_key;			/* bound constant key of the covering 2-leg UNION */
 	bool		fallback_final;		/* fallback child already outputs out->reltarget (HAVING + projection applied) */
 	int			nlookups;			/* deferred unique lookup joins over retained scope keys */
 	ScopeLookupJoin *lookups;
@@ -580,8 +584,36 @@ extern const char *const sift_agg_scope_why_subselect;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_scan_methods;
 
 /* union_semi_probe.c: narrow-driven semi-probe for IN (2-leg UNION) matching a sift_scope */
+typedef struct SiftScopeUnionProbe
+{
+	Oid			scope_ix;
+	int32		scope_ord;
+	int64		target_key;
+	SiftScopeLeg legs[2];
+	Relation	leg0_rel;
+	Relation	leg0_idx;
+	Relation	leg1_rel;
+	Relation	leg1_idx;
+	Relation	via_rel;
+	Relation	via_idx;
+	ExprState  *via_pred_state;
+	Oid			l0_mtype;
+	Oid			l0_ktype;
+	Oid			l1_vtype;
+	Oid			l1_ktype;
+	Oid			via_mtype;
+	Oid			via_vtype;
+	bool		leg0_ok;
+	bool		leg1_ok;
+} SiftScopeUnionProbe;
+
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_union_semi_probe_methods;
 extern void sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
+extern bool sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out, int64 *key_out, Oid *key_type_out);
+extern bool sift_agg_scope_union_probe_open(SiftScopeUnionProbe *pr, Oid scope_ix, int32 scope_ord, int64 target_key);
+extern bool sift_agg_scope_union_probe_has_member(const SiftScopeUnionProbe *pr, int64 member, ExprContext *econtext, Snapshot snap);
+extern bool sift_agg_scope_union_probe_has_via_key(const SiftScopeUnionProbe *pr, int64 via_key, Snapshot snap);
+extern void sift_agg_scope_union_probe_close(SiftScopeUnionProbe *pr);
 
 /* match.c / cover.c: two-path union matching, nested-IN indirect arm, equivalent member coverage, and Top-N window reach */
 extern bool sift_agg_scope_key_clause(const Node *c, int varno, AttrNumber attno, Expr **k);

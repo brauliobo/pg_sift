@@ -1429,7 +1429,7 @@ col/f2/agg/scope/bin_band.c	allocate*2 loop*4	sift_f2_scope_bin_band_emit_leaf
 col/f2/agg/scope/cover.c	allocate loop	live_key_members sift_f2_scope_verify_member_cover
 col/f2/agg/scope/cover.c	allocate loop*3	sift_f2_scope_meta_topk_in_reach
 col/f2/agg/scope/cover.c	callback	sift_f2_scope_members_covered
-col/f2/agg/scope/cover.c	loop	subset_sorted
+col/f2/agg/scope/cover.c	loop	subset_sorted verify_cover_probe
 col/f2/agg/scope/dim_ext.c	allocate loop*3	collect_active_dim_fks
 col/f2/agg/scope/dim_ext.c	allocate*15 loop*13	prepare_one_dim_join
 col/f2/agg/scope/dim_ext.c	allocate*3 loop*6	derived_dims_prepare

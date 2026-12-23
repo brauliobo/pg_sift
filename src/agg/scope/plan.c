@@ -461,7 +461,7 @@ compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 		  sift_agg_scope_finalize_bin_bands(p) &&
 		  (!p->spec.by_member || (p->layout.has_entity_month && p->layout.has_dsets && p->spec.key_given && !p->spec.key_array && !p->spec.has_dim_usage && p->spec.nkey_rel_groups == 0 && !p->spec.by_key)) &&
 		  (!p->spec.member_rollup || (!p->has_distinct_agg && !p->spec.by_month && !p->spec.map_each && p->spec.nlookups == 0 && p->leaf == NULL)) &&
-		  (!p->spec.has_member_rel || (p->spec.key_given && !p->spec.key_array && !p->spec.by_key && !p->spec.by_member)) &&
+		  (!(p->spec.has_member_rel || p->spec.has_cover_probe) || (p->spec.key_given && !p->spec.key_array && !p->spec.by_key && !p->spec.by_member)) &&
 		  sift_agg_scope_key_count_ok(p, 1) && grain_distinct_ok(p)))
 		return false;
 	order_like_target(p, out->reltarget);
@@ -553,7 +553,7 @@ compile_on(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra, RelOp
 		if (mode != SCOPE_SCAN && p->scope->exec != NULL && compile_target(p, extra, out) && sift_agg_scope_semi_ok(p) &&
 			(like == NULL || sift_agg_scope_alike(like, p)))
 			ok = true;
-		else if (mode != SCOPE_SUMMARY && p->summary == NULL && !p->spec.has_member_rel)
+		else if (mode != SCOPE_SUMMARY && p->summary == NULL && !p->spec.has_member_rel && !p->spec.has_cover_probe)
 		{
 			reset_spec(p, ord);
 			ok = compile_scan(p, extra, out) && sift_agg_scope_semi_ok(p) && (like == NULL || sift_agg_scope_alike(like, p));

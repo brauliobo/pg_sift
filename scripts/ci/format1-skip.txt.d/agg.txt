@@ -188,6 +188,7 @@ installcheck-agg/two_preagg_arm_veto_order
 installcheck-agg/two_preagg_lookup_veto
 installcheck-agg/unnest_shifted_date_join
 installcheck-agg/scope/cover_semi_prefers_indexed
+installcheck-agg/scope/cover_semi_union_probe
 installcheck-agg/scope/summary_mat_cte_nested
 installcheck-agg/topn/nulls_order_on_not_null_key
 installcheck-agg/preagg/map_budget_scattered_keys

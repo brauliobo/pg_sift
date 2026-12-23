@@ -67,22 +67,9 @@ typedef struct UnionSemiProbeState
 	CustomScanState css;
 	PlanState  *outer_ps;
 	ExprState  *outer_expr_state;
-	int64		target_key;
-	Oid			key_type;
-	Oid			scope_ix;
-	int32		scope_ord;
-	SiftScopeLeg legs[2];
-	Relation	leg0_rel;
-	Relation	leg0_idx;
-	Relation	leg1_rel;
-	Relation	leg1_idx;
-	Relation	via_rel;
-	Relation	via_idx;
-	ExprState  *via_pred_state;
+	SiftScopeUnionProbe probe;
 	int			outer_natts;
 	bool		has_inner_col;
-	bool		leg0_ok;
-	bool		leg1_ok;
 } UnionSemiProbeState;
 
 static Plan *plan_union_semi_probe(PlannerInfo *root, RelOptInfo *rel,
@@ -115,52 +102,35 @@ static const CustomExecMethods union_semi_probe_exec_methods = {
 static bool
 datum_to_i64(Datum val, Oid typid, int64 *out)
 {
-	switch (typid)
-	{
-		case INT2OID:
-			*out = (int64) DatumGetInt16(val);
-			return true;
-		case INT4OID:
-			*out = (int64) DatumGetInt32(val);
-			return true;
-		case INT8OID:
-			*out = DatumGetInt64(val);
-			return true;
-		default:
-			return false;
-	}
+	if (typid == INT2OID)
+		*out = (int64) DatumGetInt16(val);
+	else if (typid == INT4OID)
+		*out = (int64) DatumGetInt32(val);
+	else if (typid == INT8OID)
+		*out = DatumGetInt64(val);
+	else
+		return false;
+	return true;
 }
 
 static Oid
 i64_eq_func(Oid typid)
 {
-	switch (typid)
-	{
-		case INT2OID:
-			return F_INT2EQ;
-		case INT4OID:
-			return F_INT4EQ;
-		case INT8OID:
-			return F_INT8EQ;
-		default:
-			return InvalidOid;
-	}
+	return typid == INT2OID ? F_INT2EQ : typid == INT4OID ? F_INT4EQ : typid == INT8OID ? F_INT8EQ : InvalidOid;
 }
 
 static Datum
 i64_to_datum(int64 v, Oid typid)
 {
-	switch (typid)
-	{
-		case INT2OID:
-			return Int16GetDatum((int16) v);
-		case INT4OID:
-			return Int32GetDatum((int32) v);
-		case INT8OID:
-			return Int64GetDatum(v);
-		default:
-			return (Datum) 0;
-	}
+	return typid == INT2OID ? Int16GetDatum((int16) v) : typid == INT4OID ? Int32GetDatum((int32) v) :
+		typid == INT8OID ? Int64GetDatum(v) : (Datum) 0;
+}
+
+static bool
+i64_fits_type(int64 v, Oid typid)
+{
+	return typid == INT8OID || (typid == INT4OID && v >= PG_INT32_MIN && v <= PG_INT32_MAX) ||
+		(typid == INT2OID && v >= PG_INT16_MIN && v <= PG_INT16_MAX);
 }
 
 static AttrNumber
@@ -196,7 +166,8 @@ probe_pair_index(Relation heap, Relation idx, AttrNumber a1, int64 v1, Oid t1,
 
 	if (ia1 == InvalidAttrNumber || ia2 == InvalidAttrNumber)
 		return false;
-	if (!OidIsValid(i64_eq_func(t1)) || !OidIsValid(i64_eq_func(t2)))
+	if (!OidIsValid(i64_eq_func(t1)) || !OidIsValid(i64_eq_func(t2)) ||
+		!i64_fits_type(v1, t1) || !i64_fits_type(v2, t2))
 		return false;
 	ScanKeyInit(&skey[0], ia1, BTEqualStrategyNumber, i64_eq_func(t1),
 				i64_to_datum(v1, t1));
@@ -214,49 +185,44 @@ probe_pair_index(Relation heap, Relation idx, AttrNumber a1, int64 v1, Oid t1,
 }
 
 static bool
-probe_twohop(UnionSemiProbeState *st, int64 member, Snapshot snap)
+probe_twohop(const SiftScopeUnionProbe *pr, int64 member, ExprContext *econtext, Snapshot snap)
 {
-	const SiftScopeLeg *leg = &st->legs[1];
-	AttrNumber	imem = index_col_attno(st->via_idx, leg->via_member);
-	Oid			mtype = get_atttype(leg->via_rel, leg->via_member);
-	Oid			vtype = get_atttype(leg->via_rel, leg->via_join);
-	Oid			l1_ktype = get_atttype(leg->rel, leg->key);
-	Oid			l1_vtype = get_atttype(leg->rel, leg->member);
+	const SiftScopeLeg *leg = &pr->legs[1];
+	AttrNumber	imem = index_col_attno(pr->via_idx, leg->via_member);
 	ScanKeyData skey[1];
 	IndexScanDesc scandesc;
 	TupleTableSlot *slot;
 	bool		found = false;
 
-	if (imem != 1 || !OidIsValid(i64_eq_func(mtype)))
+	if (imem != 1 || !OidIsValid(i64_eq_func(pr->via_mtype)) || !i64_fits_type(member, pr->via_mtype))
 		return false;
-	ScanKeyInit(&skey[0], imem, BTEqualStrategyNumber, i64_eq_func(mtype),
-				i64_to_datum(member, mtype));
-	scandesc = sift_index_beginscan(st->via_rel, st->via_idx, snap, 1);
+	ScanKeyInit(&skey[0], imem, BTEqualStrategyNumber, i64_eq_func(pr->via_mtype),
+				i64_to_datum(member, pr->via_mtype));
+	scandesc = sift_index_beginscan(pr->via_rel, pr->via_idx, snap, 1);
 	index_rescan(scandesc, skey, 1, NULL, 0);
-	slot = table_slot_create(st->via_rel, NULL);
+	slot = table_slot_create(pr->via_rel, NULL);
 	while (index_getnext_slot(scandesc, ForwardScanDirection, slot))
 	{
 		bool		isnull;
 		Datum		d;
 		int64		via_val;
 
-		if (st->via_pred_state != NULL)
+		if (pr->via_pred_state != NULL && econtext != NULL)
 		{
-			ExprContext *econtext = st->css.ss.ps.ps_ExprContext;
 			TupleTableSlot *saved = econtext->ecxt_scantuple;
 			bool		ok;
 
 			econtext->ecxt_scantuple = slot;
-			ok = ExecQual(st->via_pred_state, econtext);
+			ok = ExecQual(pr->via_pred_state, econtext);
 			econtext->ecxt_scantuple = saved;
 			if (!ok)
 				continue;
 		}
 		d = slot_getattr(slot, leg->via_join, &isnull);
-		if (isnull || !datum_to_i64(d, vtype, &via_val))
+		if (isnull || !datum_to_i64(d, pr->via_vtype, &via_val))
 			continue;
-		if (probe_pair_index(st->leg1_rel, st->leg1_idx, leg->member, via_val,
-							 l1_vtype, leg->key, st->target_key, l1_ktype, snap))
+		if (probe_pair_index(pr->leg1_rel, pr->leg1_idx, leg->member, via_val,
+							 pr->l1_vtype, leg->key, pr->target_key, pr->l1_ktype, snap))
 		{
 			found = true;
 			break;
@@ -464,14 +430,14 @@ scope_index_oids(Oid scope_am, const Oid **oids_out)
 	return n;
 }
 
-static bool
-find_matching_scope(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out,
-					int64 *key_out, Oid *key_type_out)
+bool
+sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out,
+								 int64 *key_out, Oid *key_type_out)
 {
 	static HTAB *memo_ht;
 	static uint64 memo_epoch;
 	uint64		plan = 0;
-	MemoryContext cx = sift_col_plan_memo(&plan);
+	MemoryContext cx;
 	HTAB	   *ht = NULL;
 	Oid			scope_am = sift_catalog()->scope_am;
 	const Oid  *oids = NULL;
@@ -482,8 +448,11 @@ find_matching_scope(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out,
 	Oid			matched_key_type = InvalidOid;
 	bool		matched_ok = false;
 
-	if (!OidIsValid(scope_am))
+	if (subq == NULL || subq->setOperations == NULL || !IsA(subq->setOperations, SetOperationStmt) ||
+		((const SetOperationStmt *) subq->setOperations)->op != SETOP_UNION ||
+		list_length(subq->targetList) != 1 || !OidIsValid(scope_am))
 		return false;
+	cx = sift_col_plan_memo(&plan);
 	if (cx != NULL)
 	{
 		const uint64 inval = SharedInvalidMessageCounter;
@@ -754,7 +723,7 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	probe_cost = opath->rows * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost));
 	if (probe_cost >= probe_inner->cheapest_total_path->total_cost)
 		return;
-	if (!find_matching_scope(subq, &scope_ix, &scope_ord, &target_key, &key_type))
+	if (!sift_agg_scope_match_union_probe(subq, &scope_ix, &scope_ord, &target_key, &key_type))
 		return;
 
 	path = (UnionSemiProbePath *) palloc0(sizeof(*path));
@@ -830,43 +799,112 @@ create_union_semi_probe_state(CustomScan *cscan)
 	return (Node *) st;
 }
 
+bool
+sift_agg_scope_union_probe_open(SiftScopeUnionProbe *pr, Oid scope_ix, int32 scope_ord, int64 target_key)
+{
+	Relation	ix;
+	Oid			via_idx_oid;
+
+	memset(pr, 0, sizeof(*pr));
+	pr->scope_ix = scope_ix;
+	pr->scope_ord = scope_ord;
+	pr->target_key = target_key;
+	ix = try_index_open(scope_ix, AccessShareLock);
+	if (ix == NULL)
+		return false;
+	if (!ix->rd_index->indisvalid || !ix->rd_index->indislive ||
+		sift_scope_legs(ix, scope_ord, pr->legs) != 2 ||
+		!OidIsValid(pr->legs[0].btree) || !OidIsValid(pr->legs[1].btree) ||
+		!OidIsValid(pr->legs[1].via_rel))
+	{
+		index_close(ix, AccessShareLock);
+		return false;
+	}
+	index_close(ix, AccessShareLock);
+
+	pr->leg0_rel = table_open(pr->legs[0].rel, AccessShareLock);
+	pr->leg0_idx = index_open(pr->legs[0].btree, AccessShareLock);
+	pr->leg1_rel = table_open(pr->legs[1].rel, AccessShareLock);
+	pr->leg1_idx = index_open(pr->legs[1].btree, AccessShareLock);
+	pr->via_rel = table_open(pr->legs[1].via_rel, AccessShareLock);
+	via_idx_oid = find_reverse_index(pr->legs[1].via_rel, pr->legs[1].via_member, pr->legs[1].via_pred);
+	pr->via_idx = OidIsValid(via_idx_oid) ? index_open(via_idx_oid, AccessShareLock) : NULL;
+	pr->via_pred_state = pr->legs[1].via_pred != NIL ? ExecInitQual(pr->legs[1].via_pred, NULL) : NULL;
+	pr->l0_mtype = get_atttype(pr->legs[0].rel, pr->legs[0].member);
+	pr->l0_ktype = get_atttype(pr->legs[0].rel, pr->legs[0].key);
+	pr->l1_vtype = get_atttype(pr->legs[1].rel, pr->legs[1].member);
+	pr->l1_ktype = get_atttype(pr->legs[1].rel, pr->legs[1].key);
+	pr->via_mtype = get_atttype(pr->legs[1].via_rel, pr->legs[1].via_member);
+	pr->via_vtype = get_atttype(pr->legs[1].via_rel, pr->legs[1].via_join);
+	pr->leg0_ok = (pr->leg0_idx != NULL);
+	pr->leg1_ok = (pr->leg1_idx != NULL && pr->via_idx != NULL);
+	if (!pr->leg0_ok || !pr->leg1_ok)
+	{
+		sift_agg_scope_union_probe_close(pr);
+		return false;
+	}
+	return true;
+}
+
+bool
+sift_agg_scope_union_probe_has_via_key(const SiftScopeUnionProbe *pr, int64 via_key, Snapshot snap)
+{
+	if (!pr->leg1_ok)
+		return false;
+	return probe_pair_index(pr->leg1_rel, pr->leg1_idx,
+							pr->legs[1].member, via_key, pr->l1_vtype,
+							pr->legs[1].key, pr->target_key, pr->l1_ktype, snap);
+}
+
+bool
+sift_agg_scope_union_probe_has_member(const SiftScopeUnionProbe *pr, int64 member,
+									  ExprContext *econtext, Snapshot snap)
+{
+	if (pr->leg0_ok &&
+		probe_pair_index(pr->leg0_rel, pr->leg0_idx,
+						 pr->legs[0].member, member, pr->l0_mtype,
+						 pr->legs[0].key, pr->target_key, pr->l0_ktype, snap))
+		return true;
+	if (pr->leg1_ok)
+		return probe_twohop(pr, member, econtext, snap);
+	return false;
+}
+
+void
+sift_agg_scope_union_probe_close(SiftScopeUnionProbe *pr)
+{
+	if (pr->via_idx != NULL)
+		index_close(pr->via_idx, AccessShareLock);
+	if (pr->via_rel != NULL)
+		table_close(pr->via_rel, AccessShareLock);
+	if (pr->leg1_idx != NULL)
+		index_close(pr->leg1_idx, AccessShareLock);
+	if (pr->leg1_rel != NULL)
+		table_close(pr->leg1_rel, AccessShareLock);
+	if (pr->leg0_idx != NULL)
+		index_close(pr->leg0_idx, AccessShareLock);
+	if (pr->leg0_rel != NULL)
+		table_close(pr->leg0_rel, AccessShareLock);
+	pr->via_idx = pr->via_rel = pr->leg1_idx = pr->leg1_rel = pr->leg0_idx = pr->leg0_rel = NULL;
+	pr->leg0_ok = pr->leg1_ok = false;
+}
+
 static void
 begin_union_semi_probe(CustomScanState *node, EState *estate, int eflags)
 {
 	UnionSemiProbeState *st = (UnionSemiProbeState *) node;
 	CustomScan *cscan = (CustomScan *) node->ss.ps.plan;
 	List	   *priv = cscan->custom_private;
-	Relation	ix;
-	Oid			via_idx_oid;
+	Oid			scope_ix = DatumGetObjectId(((Const *) list_nth(priv, 0))->constvalue);
+	int32		scope_ord = DatumGetInt32(((Const *) list_nth(priv, 1))->constvalue);
+	int64		target_key = DatumGetInt64(((Const *) list_nth(priv, 2))->constvalue);
 
-	st->scope_ix = DatumGetObjectId(((Const *) list_nth(priv, 0))->constvalue);
-	st->scope_ord = DatumGetInt32(((Const *) list_nth(priv, 1))->constvalue);
-	st->target_key = DatumGetInt64(((Const *) list_nth(priv, 2))->constvalue);
-	st->key_type = DatumGetObjectId(((Const *) list_nth(priv, 3))->constvalue);
 	st->outer_ps = ExecInitNode(outerPlan(cscan), estate, eflags);
 	outerPlanState(node) = st->outer_ps;
 	st->outer_natts = ExecGetResultType(st->outer_ps)->natts;
-	st->has_inner_col = (node->ss.ss_ScanTupleSlot->tts_tupleDescriptor->natts ==
-						 st->outer_natts + 1);
+	st->has_inner_col = (node->ss.ss_ScanTupleSlot->tts_tupleDescriptor->natts == st->outer_natts + 1);
 	st->outer_expr_state = ExecInitExpr((Expr *) linitial(cscan->custom_exprs), &node->ss.ps);
-
-	ix = index_open(st->scope_ix, AccessShareLock);
-	sift_scope_legs(ix, st->scope_ord, st->legs);
-	index_close(ix, AccessShareLock);
-
-	st->leg0_rel = table_open(st->legs[0].rel, AccessShareLock);
-	st->leg0_idx = index_open(st->legs[0].btree, AccessShareLock);
-	st->leg1_rel = table_open(st->legs[1].rel, AccessShareLock);
-	st->leg1_idx = index_open(st->legs[1].btree, AccessShareLock);
-	st->via_rel = table_open(st->legs[1].via_rel, AccessShareLock);
-	via_idx_oid = find_reverse_index(st->legs[1].via_rel, st->legs[1].via_member,
-									 st->legs[1].via_pred);
-	st->via_idx = OidIsValid(via_idx_oid) ? index_open(via_idx_oid, AccessShareLock) : NULL;
-	st->via_pred_state = (st->legs[1].via_pred != NIL)
-		? ExecInitQual(st->legs[1].via_pred, NULL)
-		: NULL;
-	st->leg0_ok = (st->leg0_idx != NULL);
-	st->leg1_ok = (st->leg1_idx != NULL && st->via_idx != NULL);
+	sift_agg_scope_union_probe_open(&st->probe, scope_ix, scope_ord, target_key);
 }
 
 static TupleTableSlot *
@@ -884,7 +922,6 @@ exec_union_semi_probe(CustomScanState *node)
 		bool		isnull;
 		int64		member;
 		Oid			mtype;
-		bool		hit = false;
 
 		if (TupIsNull(slot))
 			return NULL;
@@ -919,14 +956,7 @@ exec_union_semi_probe(CustomScanState *node)
 		mtype = exprType((Node *) st->outer_expr_state->expr);
 		if (!datum_to_i64(d, mtype, &member))
 			continue;
-		if (st->leg0_ok)
-			hit = probe_pair_index(st->leg0_rel, st->leg0_idx,
-								   st->legs[0].member, member, mtype,
-								   st->legs[0].key, st->target_key, st->key_type,
-								   snap);
-		if (!hit && st->leg1_ok)
-			hit = probe_twohop(st, member, snap);
-		if (!hit)
+		if (!sift_agg_scope_union_probe_has_member(&st->probe, member, econtext, snap))
 			continue;
 		if (st->has_inner_col)
 		{
@@ -946,18 +976,7 @@ end_union_semi_probe(CustomScanState *node)
 
 	if (st->outer_ps != NULL)
 		ExecEndNode(st->outer_ps);
-	if (st->via_idx != NULL)
-		index_close(st->via_idx, AccessShareLock);
-	if (st->via_rel != NULL)
-		table_close(st->via_rel, AccessShareLock);
-	if (st->leg1_idx != NULL)
-		index_close(st->leg1_idx, AccessShareLock);
-	if (st->leg1_rel != NULL)
-		table_close(st->leg1_rel, AccessShareLock);
-	if (st->leg0_idx != NULL)
-		index_close(st->leg0_idx, AccessShareLock);
-	if (st->leg0_rel != NULL)
-		table_close(st->leg0_rel, AccessShareLock);
+	sift_agg_scope_union_probe_close(&st->probe);
 }
 
 static void

@@ -199,9 +199,64 @@ sift_f2_scope_members_covered(Oid base_oid, Oid summary_oid, int ord, int64 key,
 }
 
 /*
+ * Prove M(scope_b, key) subset M(cover_scope, cover_key) under snap without materializing the
+ * covering 2-leg UNION. When scope_b's pairs relation matches leg1.via_rel on the same columns,
+ * a single btree probe on leg1(key, cover_key) proves containment in O(1); otherwise fall back
+ * to probing each live member of scope_b directly in O(|scope_b|), failing fast on first miss.
+ */
+static bool
+verify_cover_probe(CustomScanState *css, const ScopeSpec *sp, Relation base, Relation owner,
+				   SiftKeyMap *km, Snapshot snap, int64 key, const char **fallback)
+{
+	SiftScopeUnionProbe pr;
+	SiftScopeLeg blegs[2];
+	int64	   *live = NULL;
+	int			nlive = 0;
+	bool		ok = true;
+
+	if (!sift_agg_scope_union_probe_open(&pr, sp->cover_scope_ix, sp->cover_scope_ord, sp->cover_key))
+	{
+		*fallback = "covering scope probe indexes are unavailable";
+		return false;
+	}
+	if (sift_scope_legs(owner, sp->ord, blegs) == 1 &&
+		blegs[0].rel == pr.legs[1].via_rel &&
+		blegs[0].member == pr.legs[1].via_member &&
+		blegs[0].key == pr.legs[1].via_join &&
+		(pr.legs[1].via_pred == NIL || equal(pr.legs[1].via_pred, blegs[0].pred)) &&
+		sift_agg_scope_union_probe_has_via_key(&pr, key, snap))
+	{
+		sift_agg_scope_union_probe_close(&pr);
+		return true;
+	}
+	if (!live_key_members(base, owner, sp->is_table, sp->ord, snap, km, key, &live, &nlive))
+	{
+		sift_agg_scope_union_probe_close(&pr);
+		*fallback = "live scope member set exceeds memory budget for coverage proof";
+		return false;
+	}
+	for (int i = 0; i < nlive; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
+		if (!sift_agg_scope_union_probe_has_member(&pr, live[i], css->ss.ps.ps_ExprContext, snap))
+		{
+			ok = false;
+			break;
+		}
+	}
+	if (live != NULL)
+		pfree(live);
+	sift_agg_scope_union_probe_close(&pr);
+	if (!ok)
+		*fallback = "covering scope does not contain all live members of the scope key";
+	return ok;
+}
+
+/*
  * Runtime proof before reading a stored scope summary when the query carries an extra member
- * array filter (has_member_cover: prove M(K) subset A) or a materialized dimension CTE
- * (has_member_rel: prove D == M(K) with unique non-NULL members).
+ * array filter (has_member_cover: prove M(K) subset A), a materialized dimension CTE
+ * (has_member_rel: prove D == M(K) or M(K) subset D), or a 2-leg UNION covering semi-join
+ * (has_cover_probe: prove M(K) subset M(cover_scope, cover_key) via direct btree probes).
  */
 bool
 sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Relation base, const SiftF2Scope *sc,
@@ -213,13 +268,15 @@ sift_f2_scope_verify_member_cover(CustomScanState *css, const ScopeSpec *sp, Rel
 	int			nlive = 0;
 	bool		ok = false;
 
-	if (!sp->has_member_cover && !sp->has_member_rel)
+	if (!sp->has_member_cover && !sp->has_member_rel && !sp->has_cover_probe)
 		return true;
 	if (nkeys != 1)
 	{
 		*fallback = "member coverage proof requires a single bound scope key";
 		return false;
 	}
+	if (sp->has_cover_probe)
+		return verify_cover_probe(css, sp, base, owner, km, snap, keys[0], fallback);
 	if (!live_key_members(base, owner, sp->is_table, sp->ord, snap, km, keys[0], &live, &nlive))
 	{
 		*fallback = "live scope member set exceeds memory budget for coverage proof";

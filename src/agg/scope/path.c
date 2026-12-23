@@ -526,6 +526,14 @@ sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path)
 		path->startup_cost += p->member_cover_path->total_cost;
 		path->total_cost += p->member_cover_path->total_cost;
 	}
+	else if (p->spec.has_cover_probe)
+	{
+		const double nmembers = p->pairs != NULL ? clamp_row_est(p->pairs->rows) : 10.0;
+		const Cost	probe_cost = nmembers * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost));
+
+		path->startup_cost += probe_cost;
+		path->total_cost += probe_cost;
+	}
 }
 
 /* The keys of an array the statement names: the elements of a constant, PostgreSQL's ten of a parameter */
@@ -930,6 +938,8 @@ scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 		if (OidIsValid(spec->topk_dims[k].pk_index))
 			root->glob->relationOids = lappend_oid(lappend_oid(root->glob->relationOids, spec->topk_dims[k].pk_index),
 												   IndexGetRelation(spec->topk_dims[k].pk_index, false));
+	if (spec->has_cover_probe && OidIsValid(spec->cover_scope_ix))
+		root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->cover_scope_ix);
 	return &cs->scan.plan;
 }
 

@@ -964,6 +964,7 @@ sift_agg_scope_matches(ScopePlan *p, int ord)
 	p->pairs_member_att = InvalidAttrNumber;
 	p->member_cover_path = NULL;
 	p->spec.has_member_rel = false;
+	p->spec.has_cover_probe = false;
 	if (p->pairs_raw != NULL && (p->pairs_query = nlegs == 2 ? match_planned(p, legs) : NULL) == NULL)
 		sift_agg_scope_match_mat_cte(p, legs, nlegs, &p->pairs_query);
 	p->once = p->once || (p->pairs_query != NULL && p->pairs_raw != NULL && list_length(p->pairs_raw->targetList) == 1);

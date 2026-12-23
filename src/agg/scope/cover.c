@@ -427,7 +427,7 @@ sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause)
 
 	if (sa == NULL || !sa->useOr || list_length(sa->args) != 2 ||
 		p->spec.topk || p->spec.scan || p->spec.by_key || p->spec.by_member ||
-		!p->spec.key_given || p->spec.key_array || p->member_cover_expr != NULL || p->spec.has_member_rel)
+		!p->spec.key_given || p->spec.key_array || p->member_cover_expr != NULL || p->spec.has_member_rel || p->spec.has_cover_probe)
 		return false;
 	lhs = sift_strip_relabel(linitial(sa->args));
 	rhs = lsecond(sa->args);
@@ -771,16 +771,30 @@ sift_agg_scope_attach_cover_semi(ScopePlan *p)
 		Var		   *mv;
 		PathTarget *pt;
 
-		if (p->spec.has_member_rel || crel == NULL || crel->cheapest_total_path == NULL)
+		if (p->spec.has_member_rel || p->spec.has_cover_probe || crel == NULL || crel->cheapest_total_path == NULL)
 			return false;
 		crte = planner_rt_fetch(p->folded, p->root);
 		if (crte->rtekind == RTE_SUBQUERY)
 		{
 			const Query *sub = crel->subroot != NULL ? crel->subroot->parse : crte->subquery;
 			const TargetEntry *te = sub != NULL ? get_tle_by_resno(sub->targetList, p->folded_member_att) : NULL;
+			Oid			cover_ix = InvalidOid;
+			int32		cover_ord = 0;
+			int64		cover_key = 0;
+			Oid			cover_key_type = InvalidOid;
 
 			if (te == NULL)
 				return false;
+			if (crel->baserestrictinfo == NIL && p->folded_member_att == 1 &&
+				sift_agg_scope_match_union_probe(sub, &cover_ix, &cover_ord, &cover_key, &cover_key_type))
+			{
+				p->spec.has_cover_probe = true;
+				p->spec.has_member_subset = true;
+				p->spec.cover_scope_ix = cover_ix;
+				p->spec.cover_scope_ord = cover_ord;
+				p->spec.cover_key = cover_key;
+				return true;
+			}
 			mtype = exprType((Node *) te->expr);
 			mtypmod = exprTypmod((Node *) te->expr);
 			mcollid = exprCollation((Node *) te->expr);

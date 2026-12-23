@@ -387,7 +387,7 @@ open_source(ScopeState *st, EState *estate, SiftScopeSpan span, OpenSource *os)
 		return false;
 	os->kr_vals = st->kr_vals;
 	os->kr_nulls = st->kr_nulls;
-	if ((st->spec->has_member_cover || st->spec->has_member_rel) &&
+	if ((st->spec->has_member_cover || st->spec->has_member_rel || st->spec->has_cover_probe) &&
 		!sift_f2_scope_verify_member_cover(&st->css, st->spec, st->rel, os->sc, st->km, estate->es_snapshot,
 										   st->member_cover, st->member_cover_type, os->keys, os->nkeys, &st->fallback))
 	{
