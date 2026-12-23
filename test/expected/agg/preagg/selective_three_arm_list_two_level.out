@@ -246,7 +246,7 @@ END;
 $$;
 SET client_min_messages = notice;
 SELECT pg_temp.check_three_arm('selective_three_arm_list_two_level');
-NOTICE:  [selective_three_arm_list_two_level] ok: has_two=t, stored_arms=2
+NOTICE:  [selective_three_arm_list_two_level] ok: has_two=t, stored_arms=1
  check_three_arm 
 -----------------
  

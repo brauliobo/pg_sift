@@ -48,8 +48,8 @@ VACUUM ANALYZE oc_facts, oc_pairs;
 \set all 'SELECT p.key_id, date_trunc(''month'', f.at::timestamp) m, count(*), sum(f.amount) FROM oc_facts f JOIN oc_pairs p ON p.member_id = f.member_id GROUP BY 1, 2'
 \set tiny 'SELECT count(*), sum(f.amount) FROM oc_facts f JOIN oc_pairs p ON p.member_id = f.member_id WHERE p.key_id = 5'
 EXPLAIN (COSTS OFF) :all;
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                         QUERY PLAN                          
+-------------------------------------------------------------
  Custom Scan (Sift Scope Summary)
    Index: oc_facts_id_member_id_at_amount_idx
    Scope Index: oc_facts_id_member_id_at_amount_idx (key_id)
@@ -57,14 +57,13 @@ EXPLAIN (COSTS OFF) :all;
    Scope Row Matching: Once per matching key and member
    Scope Group Key: key_id
    Scope Source: Summary or join
-   ->  HashAggregate
-         Group Key: p.key_id, date_trunc('month'::text, (f.at)::timestamp without time zone)
-         ->  Hash Join
-               Hash Cond: (f.member_id = p.member_id)
-               ->  Seq Scan on oc_facts f
-               ->  Hash
-                     ->  Seq Scan on oc_pairs p
-(14 rows)
+   ->  Custom Scan (Sift Aggregate)
+         Index: oc_facts_id_member_id_at_amount_idx
+         Strategy: Hashed
+         Aggregates: count(*), sum(amount)
+         Lookup Joins: p
+         ->  Seq Scan on oc_pairs p
+(13 rows)
 
 -- a warm summary is priced as the work of its pages in the buffers, not as nothing, and its groups are the keys times the months the dates span
 SELECT node_cost(:'all', 'Sift Scope Summary') >= 1 AS summary_reads_pages, node_rows(:'all', 'Sift Scope Summary') BETWEEN 4 * 3 AND 4 * 4 AS keys_by_months, parity(:'all') AS diffs;
@@ -103,17 +102,16 @@ EXPLAIN (COSTS OFF) EXECUTE oc_window('2025-02-01', '2025-03-01');
          Scope Row Matching: Once per matching key and member
          Scope Group Key: key_id
          Scope Source: Summary or join
-         ->  HashAggregate
-               Group Key: p.key_id
-               ->  Hash Join
-                     Hash Cond: (f.member_id = p.member_id)
-                     ->  Append
-                           Subplans Removed: 2
-                           ->  Seq Scan on oc_parts_2 f_1
-                                 Filter: ((at >= $1) AND (at < $2))
-                     ->  Hash
-                           ->  Seq Scan on oc_pairs p
-(19 rows)
+         ->  Custom Scan (Sift Aggregate)
+               Index: oc_parts_2_id_member_id_at_amount_idx
+               Partitions Considered: 1
+               Partitions Removed: 2
+               Pushed Filter: (at >= $1) AND (at < $2)
+               Strategy: Hashed
+               Aggregates: count(*), sum(amount)
+               Lookup Joins: p
+               ->  Seq Scan on oc_pairs p
+(18 rows)
 
 -- the generic plan is priced for the one partition of the month its parameters keep, as the statement with the month written out, not for all three
 SELECT node_cost('EXECUTE oc_window(''2025-02-01'', ''2025-03-01'')', 'Sift Scope Summary') <
@@ -134,8 +132,8 @@ EXECUTE oc_window('2025-02-01', '2025-03-01');
 
 -- no partition holds the window: the node opens none and answers no group
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE oc_window('2030-01-01', '2030-02-01');
-                              QUERY PLAN                               
------------------------------------------------------------------------
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
  Sort (actual rows=0.00 loops=1)
    Sort Key: p.key_id
    Sort Method: quicksort  Memory: 25kB
@@ -145,15 +143,18 @@ EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE oc_wi
          Scope Source: Stored summary
          Summary Coverage: Current
          Stored Summaries Read: 0
-         ->  HashAggregate (never executed)
-               Group Key: p.key_id
-               ->  Hash Join (never executed)
-                     Hash Cond: (f.member_id = p.member_id)
-                     ->  Append (never executed)
-                           Subplans Removed: 3
-                     ->  Hash (never executed)
-                           ->  Seq Scan on oc_pairs p (never executed)
-(17 rows)
+         ->  Custom Scan (Sift Aggregate) (never executed)
+               Index: oc_parts_1_id_member_id_at_amount_idx
+               Partitions Considered: 0
+               Partitions Removed: 3
+               Strategy: Hashed
+               Aggregates: count(*), sum(amount)
+               Lookup Joins: p
+               Lookup Work: 0 rows read, 0 rows loaded
+               Execution: SIMD: avx2
+               I/O and Memory: 0 async read batches (0 blocks), peak 0 bytes of 0 bytes
+               ->  Seq Scan on oc_pairs p (never executed)
+(20 rows)
 
 EXECUTE oc_window('2030-01-01', '2030-02-01');
  key_id | count | sum 

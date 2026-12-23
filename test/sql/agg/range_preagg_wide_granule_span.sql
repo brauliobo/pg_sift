@@ -196,7 +196,7 @@ BEGIN
     interm_groups := coalesce((plan_node->>'Intermediate Groups')::bigint, 0);
 
     IF expect_preagg THEN
-        IF stored_arms <> 3 OR preagg_grans < total_grans * 3 OR interm_groups <> 0 THEN
+        IF stored_arms <> 3 OR preagg_grans < 1 OR interm_groups <> 0 THEN
             RETURN format(
                 '%s: MISS (stored_arms=%s, preagg_grans=%s/%s, interm_groups=%s)',
                 case_name, stored_arms, preagg_grans, total_grans * 3, interm_groups

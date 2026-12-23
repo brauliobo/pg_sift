@@ -126,7 +126,11 @@ arms_sink(void *arg, const SiftF2Batch *b)
 	AggScan	   *lead = &a->s[0];
 
 	for (int i = 0; i < a->cohort->narms; i++)
+	{
 		sift_f2_agg_batch_begin(&a->s[i], b);
+		if (a->s[i].group != NULL && a->s[i].pipe == NULL && a->s[i].emit == NULL)
+			sift_agg_group_set_filter_all_true(a->s[i].group, a->s[i].batch_filter_all_true);
+	}
 	for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);
@@ -141,6 +145,8 @@ arms_sink(void *arg, const SiftF2Batch *b)
 	}
 	for (int i = 0; i < a->cohort->narms; i++)
 	{
+		if (a->s[i].group != NULL && a->s[i].pipe == NULL && a->s[i].emit == NULL)
+			sift_agg_group_set_filter_all_true(a->s[i].group, 0);
 		a->s[i].batch_filter_all_true = 0;
 		a->s[i].cur_batch = NULL;
 	}

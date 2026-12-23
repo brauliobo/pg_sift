@@ -800,7 +800,7 @@ equi_lead_prune_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix
 			}
 			if (col == NULL)
 				continue;
-			if (view == NULL || view->n_sample == 0 || leaf < 0 || (uint32) leaf >= view->ncols)
+			if (view == NULL || (view->n_sample == 0 && view->total_granules == 0) || leaf < 0 || (uint32) leaf >= view->ncols)
 				continue;
 			foreach_node(EquivalenceMember, em, ec->ec_members)
 			{
@@ -814,15 +814,34 @@ equi_lead_prune_share(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix
 					continue;
 				if (!inner_int_bounds(root, other, &lo, &hi))
 					continue;
-				for (uint32 g = 0; g < view->n_sample; g++)
+				if (view->n_sample > 0)
 				{
-					const SiftCardZone z = sift_card_zone(view, (uint32) leaf, g);
-					const uint32 nonnull = view->sample[g].nrows > z.nnull ? view->sample[g].nrows - z.nnull : 0;
+					for (uint32 g = 0; g < view->n_sample; g++)
+					{
+						const SiftCardZone z = sift_card_zone(view, (uint32) leaf, g);
+						const uint32 nonnull = view->sample[g].nrows > z.nnull ? view->sample[g].nrows - z.nnull : 0;
 
-					if (nonnull > 0 && z.max >= lo && z.min <= hi)
-						keep++;
+						if (nonnull > 0 && z.max >= lo && z.min <= hi)
+							keep++;
+					}
+					share = Min(share, Min(Max((double) Max(keep, 1) / view->n_sample, 1.0 / Max(granules, 1.0)), 1.0));
 				}
-				share = Min(share, Min(Max((double) Max(keep, 1) / view->n_sample, 1.0 / Max(granules, 1.0)), 1.0));
+				else
+				{
+					const SiftColCardStats *cs = sift_card_col(view, (uint32) leaf);
+
+					if (cs != NULL && (cs->flags & SIFT_CSTAT_HAS_RANGE) != 0 && cs->max_i64 >= cs->min_i64)
+					{
+						const double span = (double) cs->max_i64 - (double) cs->min_i64;
+						const double clo = Max((double) lo, (double) cs->min_i64);
+						const double chi = Min((double) hi, (double) cs->max_i64);
+						const double range_sel = chi >= clo ? Min((chi - clo + 1.0) / (span + 1.0), 1.0) : 0.0;
+						const double ov = Min(Max(cs->zone_overlap_ratio, 0.0), 1.0);
+						const double est = ov + (1.0 - ov) * range_sel;
+
+						share = Min(share, Min(Max(est, 1.0 / Max(granules, 1.0)), 1.0));
+					}
+				}
 			}
 		}
 	}

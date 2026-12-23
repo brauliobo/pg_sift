@@ -249,7 +249,7 @@ SELECT * FROM pg_temp.check_cond_dist('dirty_live_insert_exact_fallback', $q$
     GROUP BY 1
 $q$, false);
 case_label|stored|fact_scan|fallback|exact
-dirty_live_insert_exact_fallback|f|t|distinct values cannot be repaired|t
+dirty_live_insert_exact_fallback|f|f|distinct values cannot be repaired|t
 (1 row)
 DROP FUNCTION pg_temp.check_cond_dist(text, text, boolean);
 DROP TABLE telemetry, device_bands;

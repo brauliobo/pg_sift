@@ -155,7 +155,7 @@ ORDER BY 1;
   kind   |    chosen     | stored | scanned | misses | parity 
 ---------+---------------+--------+---------+--------+--------
  aligned | rc9_map_month |      4 |       0 |      0 | t
- partial | none          |      0 |       4 |      4 | t
+ partial | rc9_map_month |      4 |       0 |      0 | t
 (2 rows)
 
 -- 3. Narrow vs wide daily cubes: integer & text grouping keys, proven zone-const, impossible key

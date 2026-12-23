@@ -181,9 +181,9 @@ SELECT * FROM pg_temp.check_route('each_key_mappings', $q$
     )
     SELECT dim_kind, label, count(*) AS n FROM parsed GROUP BY 1, 2
 $q$);
-     case_name     |      provider      | routed | pruned | parity |   refused   
--------------------+--------------------+--------+--------+--------+-------------
- each_key_mappings | Sift Scope Summary | f      |        | t      | single:cost
+     case_name     |      provider      | routed | pruned | parity | refused 
+-------------------+--------------------+--------+--------+--------+---------
+ each_key_mappings | Sift Scope Summary | t      |        | t      | -
 (1 row)
 
 -- the scope declares soft-deleted pairs out: a join that reads them is not routed

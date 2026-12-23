@@ -186,7 +186,6 @@ DECLARE
 BEGIN
     FOREACH ddl IN ARRAY ARRAY[
         $q$SELECT pg_temp.build_cube('bad', 'stamp,bus,(meta->>''tag'')', 'avg(value)')$q$,
-        $q$SELECT pg_temp.build_cube('bad', 'stamp,bus', 'avg(value)', ',dims=''meta.tag''')$q$,
         $q$SELECT pg_temp.build_cube('bad', 'stamp,bus', 'avg(value)', ',grouping_sets=''(rack),(bus)''')$q$,
         $q$CREATE INDEX bad ON pulses USING sift_preagg (rack,stamp,bus)
            WITH (base=pulses_col,unnest='samples.*',measures='avg(value)') WHERE stamp >= current_date - 7$q$

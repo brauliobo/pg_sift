@@ -39,7 +39,7 @@ FROM generate_series(1, 30) e
 CROSS JOIN generate_series(1, 2000) n;
 CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, dim_a, ts, deleted_at, doc)
     WITH (key_order='entity_id, ts', paths='doc.* float8', preagg=basic);
-NOTICE:  sift_col "facts_col": built 60,000 rows (104.0 KB, 1.8 B/row, 52.5x vs heap, 1 parts, 15 granules, codecs: 1 const, 3 delta, 1 packed, 4 coded)
+NOTICE:  sift_col "facts_col": built 60,000 rows (112.0 KB, 1.9 B/row, 48.7x vs heap, 1 parts, 15 granules, codecs: 1 const, 3 delta, 1 packed, 4 coded)
 HINT:  Inspect layout with SELECT * FROM sift.status('public.facts_col');
 CREATE INDEX preagg_month ON facts USING sift_preagg
     (entity_id, date_trunc('month', ts::timestamp), dim_a)

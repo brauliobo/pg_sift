@@ -885,7 +885,7 @@ WITH (
 	track_changes = 'ctid',
 	scope = 'group_id: entity_id -> t_gm_pol_10f(entity_id, group_id) using t_gm_pol_10f_active max_multiplicity(3)'
 );
--- Item 1: non-whole-month CASE + multi-slot map_each + COUNT(DISTINCT entity_id) must refuse Sift Scope Summary at plan time
+-- Item 1: non-whole-month CASE + multi-slot map_each + COUNT(DISTINCT entity_id) uses Stored summary with day masks and keeps exact parity
 DO $$
 DECLARE p text; plan text := ''; a text; b text; q text;
 BEGIN
@@ -906,8 +906,8 @@ BEGIN
 	FOR p IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
 		plan := plan || p || E'\n';
 	END LOOP;
-	IF plan LIKE '%Sift Scope Summary%' THEN
-		RAISE EXCEPTION 'Item 1 expected plan-time refusal of Sift Scope Summary, got: %', plan;
+	IF plan NOT LIKE '%Scope Source: Stored summary%' THEN
+		RAISE EXCEPTION 'Item 1 expected Stored summary, got: %', plan;
 	END IF;
 	EXECUTE 'SELECT string_agg(x::text, ''|'' ORDER BY x::text) FROM (' || q || ') x' INTO a;
 	SET LOCAL sift.enable_agg = off;
@@ -915,7 +915,7 @@ BEGIN
 	IF a IS DISTINCT FROM b THEN
 		RAISE EXCEPTION 'Item 1 parity mismatch: % vs %', a, b;
 	END IF;
-	RAISE NOTICE 'Item1_non_whole_month_case_map_dist_ent_refusal: ok';
+	RAISE NOTICE 'Item1_non_whole_month_case_map_dist_ent_stored: ok';
 END $$;
 -- Item 1 positive control: single d1m slot with non-whole-month CASE still uses Stored summary
 SELECT * FROM pg_temp.check_10f('Item1_single_d1m_non_whole_month_stored', 't_pol_10f_sift', $q$

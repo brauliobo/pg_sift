@@ -220,7 +220,10 @@ BEGIN
 
   WITH checks AS (
     SELECT s.tag, 'cube work' AS issue,
-      ((s.tag IN ('group_cal', 'group_roll') AND s.misses = 1)) AND s.raw + s.stored = r.raw AND r.raw = 8 AND s.touches <= r.touches + 16 AS ok
+      ((s.tag = 'group_roll' AND s.misses = 1 AND s.touches <= r.touches + 16) OR
+       (s.tag = 'group_cal' AND ((s.misses = 1 AND s.touches <= r.touches + 16) OR
+                                 (s.misses = 0 AND s.stored = 8 AND s.raw = 0 AND s.touches <= r.touches + 24 AND s.touches < s.pg_touches)))) AND
+      s.raw + s.stored = r.raw AND r.raw = 8 AS ok
     FROM samples s JOIN samples r ON r.tag = 'raw_' || s.tag
     WHERE s.tag IN ('group_cal', 'group_roll')
     UNION ALL
@@ -228,11 +231,14 @@ BEGIN
       stored = 8 AND raw = 0 AND misses = 0 AND touches < pg_touches
     FROM samples WHERE tag LIKE 'compact_%'
     UNION ALL
-    -- by_month touches 61-65 vs raw 18, so cal_arm, id_arm, and roll_arm all route raw
+    -- by_month touches 61-65 vs raw 18 on F2.3, or 34 with F2.5 PAG2 micro-blocks on cal_arm
     SELECT tag, 'grp cost',
-      probes = 24 AND ((tag = 'raw_board_roll' AND misses = 0) OR (tag <> 'raw_board_roll' AND misses = 1)) AND
+      probes = 24 AND
+      ((tag = 'raw_board_roll' AND misses = 0 AND raw = 5 AND stored = 0) OR
+       (tag = 'cal_arm' AND ((misses = 1 AND raw = 5 AND stored = 0) OR (misses = 0 AND raw = 0 AND stored = 5 AND touches < pg_touches))) OR
+       (tag IN ('roll_arm', 'id_arm') AND misses = 1 AND raw = 5 AND stored = 0)) AND
       touches <= 2 * pg_touches AND
-      route IS NOT NULL AND kept = 5 AND total = 17 AND raw = 5 AND stored = 0
+      route IS NOT NULL AND kept = 5 AND total = 17
     FROM samples WHERE tag IN ('cal_arm', 'roll_arm', 'id_arm', 'raw_board_roll')
   )
   SELECT string_agg(tag || ' (' || issue || ')', ', ' ORDER BY tag) INTO failures

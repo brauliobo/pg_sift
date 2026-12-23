@@ -206,7 +206,7 @@ sift_col_plan_synopsis_load_meta_view(Relation rel, uint32 schema_hash, uint32 n
 
 	if (!load_inline_col_synopsis(rel, schema_hash, ncols, false, true, &syn, &ents, &nents, &total_parts, &live))
 		return NULL;
-	if (live > 0 && total_parts >= 2)
+	if (live > 0 && total_parts >= 4)
 	{
 		for (int i = 0; i < nents; i++)
 		{
@@ -238,7 +238,7 @@ sift_col_plan_synopsis_load_view(Relation rel, const SiftPlanSnapshot *plan,
 		return NULL;
 	for (int i = 0; i < plan->npartitions; i++)
 		total_parts += plan->partlists[i].nparts;
-	if (total_parts < 2 ||
+	if (total_parts < 4 ||
 		syn.hdr.manifest_version > plan->manifest_version ||
 		syn.hdr.nfiles != total_parts ||
 		syn.hdr.total_live_rows != live)
@@ -322,12 +322,12 @@ build_col_synopsis(Relation rel, bool is_table, bool single_part, SiftColPlanSyn
 		{
 			m = sift_col_meta_read_inline(rel, &ents, &nents);
 			if (m.nscopes == 0 && m.npartitions == 1 && nents == 1 && ents != NULL &&
-				m.total_rows > m.total_dead && ents[0].nparts >= 2)
+				m.total_rows > m.total_dead && ents[0].nparts >= 4)
 			{
 				local_pl.part_id = ents[0].part_id;
 				local_pl.manifest_gen = ents[0].manifest_gen;
 				local_pl.parts = sift_manifest_read_parts(rel, &ents[0], &local_pl.nparts);
-				have_local = local_pl.nparts >= 2;
+				have_local = local_pl.nparts >= 4;
 			}
 		}
 		PG_FINALLY();
@@ -434,7 +434,7 @@ sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only)
 			total_parts += ents[i].nparts;
 		if (ents != NULL)
 			pfree(ents);
-		if (nents > 0 && total_parts < 2)
+		if (nents > 0 && total_parts < 4)
 			return;
 		single_part = m.npartitions == 1 && nents == 1;
 	}

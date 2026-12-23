@@ -52,12 +52,12 @@ CREATE FUNCTION window_q(lo text, hi text, aggs text DEFAULT 'sum(v)') RETURNS t
 $$;
 -- the summary as built: a year, two months and the days of the window's last month from the stored cubes; plain EXPLAIN (ANALYZE) says nothing of it
 SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, ');
-                           sift_lines                           
-----------------------------------------------------------------
+                    sift_lines                     
+---------------------------------------------------
  Custom Scan (Sift Scope Summary)
  Scope Source: Stored summary
  Summary Coverage: Current
- ->  Custom Scan (Sift Join Filter) on facts f (never executed)
+ ->  Custom Scan (Sift Aggregate) (never executed)
 (4 rows)
 
 SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, SIFT, ');
@@ -68,9 +68,8 @@ SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, SIFT, '
  Summary Coverage: Current
  Scope Summary Work: years=1, months=2, dayblocks=1, slice_fallbacks=0, l1_mask_scans=0 (granules=0), pend_del_tids: memo=0 hash=0 granule=0, overlay: added=0 rows (0 parts, 0 slabs), gone=0 rows (0 grans)
  Scope Caches: dv_delta=0/0, slab=0/0, gone=0/0, hot_sub=N/N, live_cube=0/0
- ->  Custom Scan (Sift Join Filter) on facts f (never executed)
- Sift Refusal: Aggregate [cost] — another plan was chosen (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.156, kept_share=1.000)
-(7 rows)
+ ->  Custom Scan (Sift Aggregate) (never executed)
+(6 rows)
 
 -- facts inserted (write buffer rows the overlay adds) and deleted (rows of the summary's parts the overlay takes out): the slab and the dead rows are read once, then from the caches
 INSERT INTO facts SELECT 20000 + i, 1 + (i * 37) % 320, timestamptz '2026-02-01', 1 FROM generate_series(1, 400) i;
@@ -83,9 +82,8 @@ SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, SIFT, '
  Summary Coverage: Corrected with changes
  Scope Summary Work: years=1, months=2, dayblocks=1, slice_fallbacks=0, l1_mask_scans=1 (granules=3), pend_del_tids: memo=0 hash=0 granule=0, overlay: added=63 rows (0 parts, 1 slabs), gone=0 rows (0 grans)
  Scope Caches: dv_delta=0/1, slab=0/1, gone=0/1, hot_sub=N/N, live_cube=0/0
- ->  Custom Scan (Sift Join Filter) on facts f (never executed)
- Sift Refusal: Aggregate [cost] — another plan was chosen (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.156, kept_share=1.000)
-(7 rows)
+ ->  Custom Scan (Sift Aggregate) (never executed)
+(6 rows)
 
 SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, SIFT, ');
                                                                                                   sift_lines                                                                                                   
@@ -95,9 +93,8 @@ SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, SIFT, '
  Summary Coverage: Corrected with changes
  Scope Summary Work: years=1, months=2, dayblocks=1, slice_fallbacks=0, l1_mask_scans=0 (granules=0), pend_del_tids: memo=0 hash=0 granule=0, overlay: added=63 rows (0 parts, 1 slabs), gone=0 rows (0 grans)
  Scope Caches: dv_delta=0/0, slab=1/0, gone=1/0, hot_sub=N/N, live_cube=0/0
- ->  Custom Scan (Sift Join Filter) on facts f (never executed)
- Sift Refusal: Aggregate [cost] — another plan was chosen (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.156, kept_share=1.000)
-(7 rows)
+ ->  Custom Scan (Sift Aggregate) (never executed)
+(6 rows)
 
 -- a window that starts in the middle of a day of a month: a minimum cannot be the month's less the rest, so the window is sliced from the rows
 SELECT * FROM sift_lines(window_q('2025-03-05 12:00', '2025-03-20', 'min(v)'), 'ANALYZE, SIFT, ');
@@ -108,9 +105,8 @@ SELECT * FROM sift_lines(window_q('2025-03-05 12:00', '2025-03-20', 'min(v)'), '
  Summary Coverage: Corrected with changes
  Scope Summary Work: years=0, months=0, dayblocks=1, slice_fallbacks=0, l1_mask_scans=1 (granules=3), pend_del_tids: memo=0 hash=0 granule=0, overlay: added=0 rows (0 parts, 0 slabs), gone=0 rows (0 grans)
  Scope Caches: dv_delta=1/0, slab=0/0, gone=0/1, hot_sub=N/N, live_cube=0/0
- ->  Custom Scan (Sift Join Filter) on facts f (never executed)
- Sift Refusal: Aggregate [cost] — another plan was chosen (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.156, kept_share=1.000)
-(7 rows)
+ ->  Custom Scan (Sift Aggregate) (never executed)
+(6 rows)
 
 -- a transaction that wrote (to another table: a write to the facts would leave the summary for the join): nothing it reads is kept for later statements, the dead rows are read
 -- as rows of the parts the summary holds, and the first cache it does not ask says why
@@ -125,9 +121,8 @@ SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, SIFT, '
  Summary Coverage: Corrected with changes
  Scope Summary Work: years=1, months=2, dayblocks=1, slice_fallbacks=0, l1_mask_scans=1 (granules=3), pend_del_tids: memo=0 hash=0 granule=0, overlay: added=63 rows (0 parts, 1 slabs), gone=1818 rows (3 grans)
  Scope Caches: dv_delta=0/0, slab=0/0, gone=0/0, hot_sub=N/N, live_cube=0/0, bypass: in_xact_xid
- ->  Custom Scan (Sift Join Filter) on facts f (never executed)
- Sift Refusal: Aggregate [cost] — another plan was chosen (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.156, kept_share=1.000)
-(7 rows)
+ ->  Custom Scan (Sift Aggregate) (never executed)
+(6 rows)
 
 ROLLBACK;
 -- a Sift Aggregate over the facts: the rows of the write buffer slab are checked against the heap, by block, and why
@@ -171,27 +166,26 @@ RESET sift.agg_force;
 -- the aggregate the scope summary was chosen over: its cost and the normal plan's, the index, the granules and rows it reads, the share of the facts the lead key keeps and of the
 -- granules it reads; a scope route of the join whose keys hold more of the granules than a route is worth keeps every granule, and says why
 SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'));
-                                                                                 sift_lines                                                                                 
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+            sift_lines            
+----------------------------------
  Custom Scan (Sift Scope Summary)
  Scope Source: Summary or join
- ->  Custom Scan (Sift Join Filter) on facts f
- Sift Refusal: Aggregate [cost] — another plan was chosen (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.156, kept_share=1.000)
-(4 rows)
+ ->  Custom Scan (Sift Aggregate)
+(3 rows)
 
 SELECT * FROM sift_lines('SELECT m.group_id, count(*), sum(v) FROM facts f JOIN membership m ON m.dim_a_id = f.dim_a_id WHERE m.group_id IN (1, 2) GROUP BY m.group_id');
-                                                                                 sift_lines                                                                                 
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+            sift_lines            
+----------------------------------
  Custom Scan (Sift Scope Summary)
  Scope Source: Summary or join
- Sift Refusal: Aggregate [cost] — another plan was chosen (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.547, kept_share=1.000)
+ ->  Custom Scan (Sift Aggregate)
 (3 rows)
 
 -- sift.explain_why keeps its reason; the costs are its columns
 SELECT arm, used, slug, scan_cost > 0 AS scan_cost, normal_cost > 0 AS normal_cost FROM sift.explain_why(window_q('2025-01-01', '2026-03-15')) WHERE arm = 'single';
   arm   | used | slug | scan_cost | normal_cost 
 --------+------+------+-----------+-------------
- single | f    | cost | t         | t
+ single | t    |      | t         | t
 (1 row)
 
 -- a read of a summary whose window bound is an InitPlan that reads another summary: each node counts its own read, the outer one's not cleared by the inner one
@@ -209,9 +203,8 @@ SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15') || format('::times
  Summary Coverage: Corrected with changes
  Scope Summary Work: years=0, months=4, dayblocks=1, slice_fallbacks=0, l1_mask_scans=1 (granules=3), pend_del_tids: memo=0 hash=0 granule=0, overlay: added=0 rows (0 parts, 0 slabs), gone=0 rows (0 grans)
  Scope Caches: dv_delta=1/0, slab=0/0, gone=0/1, hot_sub=N/N, live_cube=0/0
- ->  Custom Scan (Sift Join Filter) on facts f_1 (never executed)
- Sift Refusal: Aggregate [cost] — another plan was chosen (sift_cost=N vs pg_cost=N, idx=facts_col, granules_est=3, rows_in_units=20000, key_share=0.156, kept_share=1.000)
-(12 rows)
+ ->  Custom Scan (Sift Aggregate) (never executed)
+(11 rows)
 
 DROP FUNCTION sift_lines(text, text), sift_json(text), window_q(text, text, text);
 DROP TABLE facts, membership, other;

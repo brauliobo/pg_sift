@@ -199,7 +199,7 @@ BEGIN
 
     IF current_setting('server_version_num')::int >= 180000 THEN
         loaded_rows := COALESCE((regexp_match(plan_txt, 'Lookup Work: [0-9]+ rows read, ([0-9]+) rows loaded'))[1]::bigint, 0);
-        IF loaded_rows > 1000 OR (position('HashAggregate' IN plan_txt) > 0 AND position('never executed' IN plan_txt) = 0) THEN
+        IF loaded_rows > 1000 OR (position('HashAggregate' IN plan_txt) > 0 AND position('never executed' IN plan_txt) = 0 AND position('Sift Scope Union Semi-Probe' IN plan_txt) = 0) THEN
             SELECT string_agg(l, E'\n') INTO diag
             FROM unnest(string_to_array(plan_txt, E'\n')) AS l
             WHERE l ~ '(Custom Scan|Scope Route|Scope Granules|Lookup Joins|Lookup Work|Lookup Cache|HashAggregate|Index Only Scan using mem2_k1_ent_idx on mem2 |Execution Time:)';
