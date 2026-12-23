@@ -448,6 +448,7 @@ void sift_derived_kind(void) { pgshim_unreached("sift_derived_kind"); }
 void sift_derived_ledger_first(void) { pgshim_unreached("sift_derived_ledger_first"); }
 void sift_f2_maint_wake(void) { pgshim_unreached("sift_f2_maint_wake"); }
 void sift_f2_queue_refresh(void) { pgshim_unreached("sift_f2_queue_refresh"); }
+void sift_f2_queue_refresh_wake(void) { pgshim_unreached("sift_f2_queue_refresh_wake"); }
 void sift_horizon_read_guard(void) { pgshim_unreached("sift_horizon_read_guard"); }
 void sift_horizon_read_unguard(void) { pgshim_unreached("sift_horizon_read_unguard"); }
 bool sift_is_agg_scan(const CustomScan *cs) { pgshim_unreached("sift_is_agg_scan"); }

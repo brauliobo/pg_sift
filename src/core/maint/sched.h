@@ -593,6 +593,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	SiftMaintRecent recent[SIFT_MAINT_RECENT];
 	uint32		queued_tier[SIFT_TIERS];
 	uint32		npart_queued;
+	uint32		nqueued_building_fast;
 	bool		rescan_needed;
 	bool		tail_deferred;
 	SiftMaintDbState dbstate[SIFT_MAINT_DBSTATE];
@@ -934,6 +935,7 @@ extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim,
 extern void sift_maint_note_unsettled(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, uint64 horizon);
 extern void sift_maint_note_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint32 sqlstate, const char *detail);
 extern void sift_maint_clear_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind);
+extern void sift_maint_note_derived_building(SiftMaintShmem *m, Oid db, Oid rel, bool is_scope);
 /* A dispatched step of tier is never re-arbitrated: it yields only to starving P0 work, and only after progress */
 extern bool sift_maint_step_interrupted(const SiftMaintShmem *m, SiftPacerTier tier, bool progressed, TimestampTz now);
 

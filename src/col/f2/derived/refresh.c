@@ -162,10 +162,12 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	if ((info != NULL || (building && (previous == NULL || previous->n == 0))) &&
 		n > 0 && ops->parallel && n <= build->budget / 8 / sizeof(*parts))
 	{
+		const int	par_w = info == NULL ? sift_derived_refresh_max_workers(heap, index) : 0;
+
 		parts = palloc_array(SiftDerivedSourcePart, n);
 		for (int i = 0; i < n; i++)
 			parts[i] = dplan.parts[i].source;
-		for (uint64 bytes = 0; parallel_n < n && (info != NULL || bytes < cap); parallel_n++)
+		for (uint64 bytes = 0; parallel_n < n && (info != NULL || bytes < cap || (par_w > 0 && parallel_n <= par_w)); parallel_n++)
 			bytes += parts[parallel_n].part.nbytes;
 	}
 	const SiftMaintPhase phase = ops->kind == SIFT_AM_PROJ ? SIFT_PHASE_PROJ_REFRESH : SIFT_PHASE_PREAGG;
@@ -194,7 +196,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	else if (par_ok && info == NULL && previous != NULL && previous->n > 0 && dplan.dirty_parts > 0 &&
 			 cursor.granule == 0 && n <= build->budget / 8 / sizeof(*parts) &&
-			 sift_derived_parallel_refresh(heap, index, base, previous, spec, &dplan, cap, phase,
+			 sift_derived_parallel_refresh(heap, index, base, previous, spec, &dplan, cap, building, phase,
 										   build, &more, &next_cursor, &did_work, &defer_reasons))
 	{
 		busy = sift_maint_step_lock_waiter();
@@ -588,7 +590,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		{
 			const SiftDerivedLedger *old = same ? &previous : NULL;
 			if (old != NULL) { build->ledger.corr_ack_seq = old->corr_ack_seq; build->ledger.next_slice_id = old->next_slice_id; }
-			const bool building = previous.header.derived_state == SIFT_DERIVED_BUILDING;
+			const bool building = !same || previous.header.derived_state == SIFT_DERIVED_BUILDING;
 			const bool is_global = ops->kind == SIFT_AM_PREAGG &&
 				sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL;
 			const uint64 cap = sift_derived_step_cap(build->budget, building, ops->build != NULL, step != NULL, is_global);
@@ -642,7 +644,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					*step = SIFT_MSTEP_MORE;
 					header->synced_base_manifest_version = 0;
 					if (!same || previous.header.derived_state == SIFT_DERIVED_BUILDING)
-						header->derived_state = SIFT_DERIVED_BUILDING;
+					{ header->derived_state = SIFT_DERIVED_BUILDING; sift_maint_note_derived_building(sift_maint_table(), MyDatabaseId, RelationGetRelid(index), ops->kind == SIFT_AM_SCOPE); }
 				}
 				if (ops->kind == SIFT_AM_PREAGG && parts == SIFT_MSTEP_DONE &&
 					header->derived_state == SIFT_DERIVED_READY && header->synced_base_manifest_version > 0)

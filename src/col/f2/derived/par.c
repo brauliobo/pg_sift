@@ -5,8 +5,11 @@
 #include "access/parallel.h"
 #include "access/table.h"
 #include "access/xact.h"
+#include "access/xlog.h"
 #include "common/int.h"
+#include "miscadmin.h"
 #include "optimizer/optimizer.h"
+#include "postmaster/autovacuum.h"
 #include "storage/buffile.h"
 #include "storage/sharedfileset.h"
 #include "utils/rel.h"
@@ -31,6 +34,7 @@
 #include "core/parbuild.h"
 #include "core/spool.h"
 #include "core/test_phase.h"
+#include "core/worker.h"
 
 typedef struct DerivedParallel
 {
@@ -608,15 +612,16 @@ derived_par_abort(Relation index, SiftParLeader *ldr, bool entered)
 		sift_par_end(ldr);
 }
 
-static int
-derived_refresh_max_workers(Relation heap, Relation index)
+int
+sift_derived_refresh_max_workers(Relation heap, Relation index)
 {
-	int			rel_pw;
-
-	if (RELATION_IS_LOCAL(heap) || RELATION_IS_LOCAL(index))
+	if (AmAutoVacuumWorkerProcess() || !IsUnderPostmaster || RecoveryInProgress() || IsInParallelMode() || IsParallelWorker() || IsSubTransaction() ||
+		RELATION_IS_LOCAL(heap) || RELATION_IS_LOCAL(index) || max_parallel_workers <= 0 || max_parallel_maintenance_workers <= 0 ||
+		(sift_worker_paced() && !sift_maint_async_enabled()))
 		return 0;
-	rel_pw = RelationGetParallelWorkers(heap, -1);
-	return rel_pw >= 0 ? Min(rel_pw, max_parallel_maintenance_workers) : max_parallel_maintenance_workers;
+	const int	rel_pw = RelationGetParallelWorkers(heap, -1);
+	const int	cap = Min(max_parallel_maintenance_workers, max_parallel_workers);
+	return rel_pw >= 0 ? Min(rel_pw, cap) : cap;
 }
 
 bool
@@ -624,18 +629,15 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 							const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build)
 {
 	sift_phase_visit(sift_resource_id(col_derived_schedule, derived_parallel_build_visits, count));
-	const Oid heapoid = RelationGetRelid(heap);
-	const Oid indexoid = RelationGetRelid(index);
-	const bool refresh = info == NULL;
-	const bool concurrent = !refresh && info->ii_Concurrent;
+	const Oid heapoid = RelationGetRelid(heap), indexoid = RelationGetRelid(index);
+	const bool refresh = info == NULL, concurrent = !refresh && info->ii_Concurrent;
 	const SiftDerivedOps *ops = sift_derived_ops(index);
-	int         nworkers = refresh ? derived_refresh_max_workers(heap, index) : info->ii_ParallelWorkers;
+	int         nworkers = refresh ? sift_derived_refresh_max_workers(heap, index) : info->ii_ParallelWorkers;
 	const SiftPreaggIndexSpec *range_spec = NULL;
 	SiftParLeader *ldr;
 	SiftDerivedListBuildView *lookup_view = build->lookup_view;
 	Snapshot snapshot = lookup_view != NULL ? lookup_view->snapshot : NULL;
-	volatile bool live = false;
-	volatile bool entered = true;
+	volatile bool live = false, entered = true;
 
 	if (nworkers < 1 || n == 0 || IsInParallelMode() || (lookup_view != NULL && snapshot == NULL))
 		return false;
@@ -646,10 +648,8 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	if (independent && n == 1 && parts->part.ngranules >= 2 && can_split(parts))
 		range_spec = preagg;
 	nworkers = Min(nworkers, range_spec != NULL ? (int) (parts->part.ngranules / 2) : n - 1);
-	if (nworkers < 1)
-		return false;
-	if (refresh && snapshot == NULL)
-		snapshot = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
+	if (nworkers < 1) return false;
+	if (refresh && snapshot == NULL) snapshot = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
 	const int nranges = range_spec != NULL ? nworkers + 1 : 0;
 	uint64 record_cap = preagg != NULL && n > 1 ? n : 0;
 
@@ -659,8 +659,7 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 		for (int i = 0; i < n; i++)
 			record_cap += Max(parts[i].part.ngranules, 1);
 	}
-	if (record_cap > MaxAllocSize / sizeof(SiftDerivedRecord))
-		return false;
+	if (record_cap > MaxAllocSize / sizeof(SiftDerivedRecord)) return false;
 	const Size record_bytes = record_cap * sizeof(SiftDerivedRecord);
 	const uint64 share = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
 	const Size range_bytes = nranges == 0 ? 0 : batched ? sift_preagg_batch_target(share) : Min(build->budget, SIFT_PAG_AGG_CAP);
@@ -826,7 +825,7 @@ launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
 bool
 sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 							  const SiftDerivedLedger *previous, const void *spec,
-							  const SiftDerivedDirtyPlan *dplan, uint64 cap, SiftMaintPhase phase,
+							  const SiftDerivedDirtyPlan *dplan, uint64 cap, bool building, SiftMaintPhase phase,
 							  SiftDerivedBuild *build, bool *more,
 							  SiftDerivedResumeCursor *next_cursor, bool *did_work,
 							  uint16 *defer_reasons)
@@ -836,8 +835,8 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 	const bool	by_granule = preagg != NULL && (preagg->granularity == SIFT_PREAGG_GRANULE || preagg->lookup.decl != NULL);
 	const bool	part_preagg = preagg != NULL && preagg->granularity == SIFT_PREAGG_PART;
 	const bool	can_range_split = by_granule || part_preagg;
-	const int	n = dplan->nparts;
-	const int	max_workers = derived_refresh_max_workers(heap, index);
+	const int	n = dplan->nparts, max_workers = sift_derived_refresh_max_workers(heap, index);
+	const int	par_min = building ? max_workers + 1 : 1;
 
 	if (max_workers < 1 || n == 0 || IsInParallelMode() || previous == NULL || previous->n == 0 ||
 		dplan->cursor.granule > 0 || (build->lookup_view != NULL && build->lookup_view->snapshot == NULL))
@@ -857,7 +856,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 		const SiftDerivedPartPlan *pp = &dplan->parts[i];
 		const SiftDerivedSourcePart *s = &pp->source;
 		const SiftDerivedPartDisp disp =
-			sift_derived_part_disp(pp, cap > 0 && admitted_bytes >= cap && ndirty_parts > 0, defer_reasons);
+			sift_derived_part_disp(pp, cap > 0 && admitted_bytes >= cap && ndirty_parts >= par_min, defer_reasons);
 
 		parts[i] = *s;
 		state[i] = (uint8) disp;

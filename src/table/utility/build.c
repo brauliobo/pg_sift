@@ -53,7 +53,7 @@ sift_tbl_wake_built_index(Oid oid)
 	if (index != NULL)
 	{
 		if (am == sift_catalog()->col_am)
-			sift_derived_request_for_base(index);
+			sift_derived_request_for_base_part(index, SIFT_BASE_COMPRESSED | SIFT_BASE_REBUILT, 0);
 		else if (index->rd_index->indisvalid && sift_derived_wants_restart(index))
 			sift_derived_request(index);
 		index_close(index, AccessShareLock);

@@ -145,13 +145,24 @@ remove_active(SiftMaintShmem *m, SiftMaintSlot *s, uint16 *index, uint32 *count)
 	m->slot[index[s->active_pos]].active_pos = s->active_pos;
 }
 
+static inline bool
+slot_is_building_fast(const SiftMaintShmem *m, int idx)
+{
+	return m->slot[idx].kind == SIFT_MK_DERIVED_REFRESH &&
+		(m->part_key[idx].refresh.flags & SIFT_REFRESH_BUILDING_FAST) != 0;
+}
+
 void
 sift_maint_dequeue(SiftMaintShmem *m, SiftMaintSlot *s)
 {
-	sift_maint_idx_remove(m, (int) (s - m->slot));
+	int			idx = (int) (s - m->slot);
+
+	sift_maint_idx_remove(m, idx);
 	m->queued_tier[s->tier]--;
 	if (sift_maint_part_parallel(s->kind, s->part_id))
 		m->npart_queued--;
+	if (slot_is_building_fast(m, idx))
+		m->nqueued_building_fast--;
 	remove_active(m, s, m->queued, &m->nqueued);
 }
 
@@ -193,6 +204,8 @@ sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before)
 	m->queued_tier[s->tier]++;
 	if (sift_maint_part_parallel(s->kind, s->part_id))
 		m->npart_queued++;
+	if (slot_is_building_fast(m, idx))
+		m->nqueued_building_fast++;
 	sift_maint_idx_insert(m, idx);
 }
 
@@ -426,10 +439,13 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 		if (eff.kind == SIFT_MK_DERIVED_REFRESH)
 		{
 			const uint32 prev_delay_ms = m->part_key[i].refresh.delay_ms;
+			const bool	was_fast = s->state == SIFT_SLOT_QUEUED && slot_is_building_fast(m, i);
 
 			eff.part_key.refresh = sift_maint_refresh_merge(m->part_key[i].refresh, eff.part_key.refresh);
 			delay_tightened = eff.part_key.refresh.delay_ms < prev_delay_ms;
 			m->part_key[i] = eff.part_key;
+			if (s->state == SIFT_SLOT_QUEUED && !was_fast && slot_is_building_fast(m, i))
+				m->nqueued_building_fast++;
 			eff.wake_backoff |= sift_maint_refresh_ready(eff.part_key.refresh);
 			score = s->quanta == 0 ? sift_maint_request_score(m, &eff, tier) : sift_maint_score(tier, 0);
 		}
@@ -711,6 +727,8 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 				m->tally[claim->slot].reruns++;
 				s->done = s->total = s->bytes_written = 0;
 				m->first_due[claim->slot] = now;
+				if (s->kind == SIFT_MK_DERIVED_REFRESH)
+					m->part_key[claim->slot].refresh.flags = 0;
 			}
 			not_before = result == SIFT_MSTEP_DONE ? sift_maint_debounce(m, s, now) : 0;
 			break;
@@ -786,6 +804,28 @@ sift_maint_run(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, int max_ste
 	if (n == 0)
 		*yielded = other_db_waits(m, host, InvalidOid, PICK_UNSERVED);
 	return n;
+}
+
+void
+sift_maint_note_derived_building(SiftMaintShmem *m, Oid db, Oid rel, bool is_scope)
+{
+	SiftMaintReq r = {.db = db, .rel = rel, .kind = SIFT_MK_DERIVED_REFRESH};
+	uint8		flag = is_scope ? SIFT_REFRESH_BUILDING_SCOPE : SIFT_REFRESH_BUILDING_FAST;
+	int			i;
+
+	if (m == NULL)
+		return;
+	sift_maint_begin(m);
+	i = find(m, key_hash(&r), &r);
+	if (i >= 0)
+	{
+		const bool	was_fast = m->slot[i].state == SIFT_SLOT_QUEUED && slot_is_building_fast(m, i);
+
+		m->part_key[i].refresh.flags |= flag;
+		if (m->slot[i].state == SIFT_SLOT_QUEUED && !was_fast && slot_is_building_fast(m, i))
+			m->nqueued_building_fast++;
+	}
+	sift_maint_end(m);
 }
 
 /* A reservation given back: its slot may have been reaped and reserved again meanwhile, when the caller held no lock */

@@ -695,7 +695,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			note_scope_full_build("fallback", (uint64) parts.n, true);
 		}
 	}
-	else if (old != NULL)
+	else if (old != NULL && !(building && run.workers > 0))
 	{
 		const uint64 started = sift_maint_step_bytes();
 
@@ -721,7 +721,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		SiftDerivedRecord *target;
 		uint64		frontier = 0;
 
-		if (step_cap > 0 && (old == NULL || keep_ready))
+		if (step_cap > 0 && ((old == NULL && run.workers <= 0) || keep_ready))
 		{
 			const uint64 avail = step_cap > storage.publication_cost ? step_cap - storage.publication_cost : 1;
 			MemoryContext prev_cx;

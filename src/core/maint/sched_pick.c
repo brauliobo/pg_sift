@@ -213,7 +213,21 @@ older(const SiftMaintShmem *m, int i, int best)
 		(m->slot[i].enqueued_at == m->slot[best].enqueued_at && i < best);
 }
 
-/* Urgent P0 work by score, all other work first come first served */
+static inline int
+derived_rebuild_rank(const SiftMaintShmem *m, int i)
+{
+	const SiftMaintSlot *s = &m->slot[i];
+
+	if (s->kind != SIFT_MK_DERIVED_REFRESH)
+		return 0;
+	if (m->part_key[i].refresh.flags & SIFT_REFRESH_BUILDING_FAST)
+		return 1;
+	if (m->part_key[i].refresh.flags & SIFT_REFRESH_BUILDING_SCOPE)
+		return -1;
+	return 0;
+}
+
+/* Urgent P0 work by score; building preagg/proj ahead of building scope; otherwise FIFO */
 static bool
 serves_before(const SiftMaintShmem *m, int i, int best)
 {
@@ -223,6 +237,14 @@ serves_before(const SiftMaintShmem *m, int i, int best)
 		return best < 0 || a->tier == SIFT_TIER_P0;
 	if (a->tier == SIFT_TIER_P0 && a->score != m->slot[best].score)
 		return a->score > m->slot[best].score;
+	if (a->kind == SIFT_MK_DERIVED_REFRESH && m->slot[best].kind == SIFT_MK_DERIVED_REFRESH)
+	{
+		const int	ra = derived_rebuild_rank(m, i);
+		const int	rb = derived_rebuild_rank(m, best);
+
+		if (ra != rb)
+			return ra > rb;
+	}
 	return older(m, i, best);
 }
 
@@ -362,9 +384,9 @@ pick_scan_delay(const PickCtx *ctx, int *best, int *aged)
 	return !f.overflowed;
 }
 
-/* Oldest eligible slot of bucket b waiting at least min_age and older than *oldest. Returns false if frontier overflowed. */
+/* Oldest eligible slot of bucket b waiting at least min_age; when by_rank is set, prefer higher derived_rebuild_rank. */
 static bool
-pick_bucket_oldest(const PickCtx *ctx, int b, TimestampTz min_age, int *oldest)
+pick_bucket_oldest(const PickCtx *ctx, int b, TimestampTz min_age, bool by_rank, int *oldest)
 {
 	HeapFrontier f;
 	int			i;
@@ -372,16 +394,29 @@ pick_bucket_oldest(const PickCtx *ctx, int b, TimestampTz min_age, int *oldest)
 	if (ctx->m->nready_age[b] == 0)
 		return true;
 	frontier_init(&f, ctx->m, ctx->m->ready_age[b], ctx->m->nready_age[b], HK_READY_AGE);
-	while ((i = frontier_pop(&f)) >= 0 && ctx->now - ctx->m->slot[i].enqueued_at >= min_age && older(ctx->m, i, *oldest))
-		if (pick_eligible(ctx, i))
+	while ((i = frontier_pop(&f)) >= 0)
+	{
+		if (!by_rank && !(ctx->now - ctx->m->slot[i].enqueued_at >= min_age && older(ctx->m, i, *oldest)))
+			break;
+		if (!pick_eligible(ctx, i))
+			continue;
+		if (!by_rank)
 		{
 			*oldest = i;
 			return true;
 		}
+		if (serves_before(ctx->m, i, *oldest))
+			*oldest = i;
+		if (derived_rebuild_rank(ctx->m, *oldest) > 0)
+			return true;
+		if (derived_rebuild_rank(ctx->m, *oldest) == 0 &&
+			(b == 0 || !ctx->allow_derived || ctx->m->nqueued_building_fast == 0))
+			return true;
+	}
 	return !f.overflowed;
 }
 
-/* The slot of bucket b served next: its best eligible P0 by ready_max, else its oldest eligible slot. Returns false if frontier overflowed. */
+/* The slot of bucket b served next: its best eligible P0 by ready_max, else its best non-P0 slot. Returns false if frontier overflowed. */
 static bool
 pick_bucket_best(const PickCtx *ctx, int b, int *best)
 {
@@ -402,7 +437,7 @@ pick_bucket_best(const PickCtx *ctx, int b, int *best)
 		if (f.overflowed)
 			return false;
 	}
-	return (*best >= 0 && m->slot[*best].tier == SIFT_TIER_P0) || pick_bucket_oldest(ctx, b, 0, best);
+	return (*best >= 0 && m->slot[*best].tier == SIFT_TIER_P0) || pick_bucket_oldest(ctx, b, 0, true, best);
 }
 
 static int
@@ -499,9 +534,9 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, bool borrow_in
 	/* For FAIR / UNSERVED / STARVED, find oldest eligible aged slot via ready_age heaps. */
 	if (ok && (mode == PICK_FAIR || ctx.spawn))
 	{
-		ok = pick_bucket_oldest(&ctx, 0, ctx.min_age, &aged);
+		ok = pick_bucket_oldest(&ctx, 0, ctx.min_age, false, &aged);
 		if (ok && cold_scan)
-			ok = pick_bucket_oldest(&ctx, 1, ctx.min_age, &aged);
+			ok = pick_bucket_oldest(&ctx, 1, ctx.min_age, false, &aged);
 		if (ok && (aged >= 0 || mode == PICK_STARVED))
 			return aged;
 	}

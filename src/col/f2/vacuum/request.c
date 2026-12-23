@@ -164,6 +164,15 @@ sift_f2_queue_refresh(Relation index, Oid base, SiftRefreshPolicy policy)
 }
 
 void
+sift_f2_queue_refresh_wake(Relation index, Oid base, SiftRefreshPolicy policy)
+{
+	policy.base = base;
+	(void) maint_request_opts(index, (SiftMaintReq) {.db = MyDatabaseId, .rel = RelationGetRelid(index),
+						.kind = SIFT_MK_DERIVED_REFRESH, .tier = SIFT_MAINT_TIER_DEFAULT, .urgency = 1000,
+						.wake_backoff = true, .part_key.refresh = policy});
+}
+
+void
 sift_f2_maint_request_settle(Relation rel, uint64 part_id, const uint8 *key_lo)
 {
 	SiftMaintReq req = {.db = MyDatabaseId,.rel = RelationGetRelid(rel),.kind = SIFT_MK_L0_SETTLE,.tier = SIFT_MAINT_TIER_DEFAULT,.part_id = part_id,

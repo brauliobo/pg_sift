@@ -553,12 +553,15 @@ sift_derived_routine(const SiftDerivedOps *ops)
 	return am;
 }
 
+static bool derived_is_building(Relation index);
+static inline uint8 derived_building_flag(Relation index) { return sift_derived_kind(index->rd_rel->relam) == SIFT_AM_SCOPE ? SIFT_REFRESH_BUILDING_SCOPE : SIFT_REFRESH_BUILDING_FAST; }
+
 void
 sift_derived_request(Relation index)
 {
 	if (!sift_derived_allows_async_refresh(index))
 		return;
-	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0, NULL);
+	sift_f2_queue_refresh_wake(index, InvalidOid, (SiftRefreshPolicy) {.flags = derived_is_building(index) ? derived_building_flag(index) : 0});
 }
 
 /* The rows a subtransaction changed: an abort takes them back, a commit reparents them to its parent */
@@ -731,8 +734,8 @@ request_derived_index(Relation base, Oid oid, int changes, uint64 dirty, uint64 
 			}
 			SiftRefreshPolicy policy = sift_derived_policy(index, *live, dirty);
 
-			if (!compressed)
-				policy.trigger = DBL_MAX;
+			if (!compressed) policy.trigger = DBL_MAX;
+			if ((changes & SIFT_BASE_REBUILT) != 0) policy.flags = derived_building_flag(index);
 			sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
 			sift_f2_queue_refresh(index, RelationGetRelid(base), policy);
 		}

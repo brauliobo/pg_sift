@@ -15,6 +15,7 @@ typedef enum SiftBaseChange
 	SIFT_BASE_L0_ROWS = 1,
 	SIFT_BASE_L0_PUBLISHED = 2,
 	SIFT_BASE_COMPRESSED = 4,
+	SIFT_BASE_REBUILT = 8,
 } SiftBaseChange;
 
 typedef void (*SiftDerivedPartFn)(Relation rel, uint64 part_id, const struct SiftPartDesc *part, void *arg);

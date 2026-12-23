@@ -344,12 +344,13 @@ typedef struct SiftDerivedSourcePart
 
 extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base,
 								  const IndexInfo *info, SiftDerivedBuild *build);
+extern int	sift_derived_refresh_max_workers(Relation heap, Relation index);
 extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 										const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build);
 struct SiftDerivedDirtyPlan;
 extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 										  const SiftDerivedLedger *previous, const void *spec,
-										  const struct SiftDerivedDirtyPlan *dplan, uint64 cap, SiftMaintPhase phase,
+										  const struct SiftDerivedDirtyPlan *dplan, uint64 cap, bool building, SiftMaintPhase phase,
 										  SiftDerivedBuild *build, bool *more,
 										  SiftDerivedResumeCursor *next_cursor, bool *did_work,
 										  uint16 *defer_reasons);

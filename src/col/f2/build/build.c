@@ -964,7 +964,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	}
 	sift_f2_connect_build(heap, index);
 	if (!info->ii_Concurrent)
-		sift_derived_request_for_base(index);
+		sift_derived_request_for_base_part(index, SIFT_BASE_COMPRESSED | SIFT_BASE_REBUILT, 0);
 	sift_maint_record_build(RelationGetRelid(index));
 	sift_progress_build_end();
 	return res;
