@@ -147,6 +147,7 @@ END \$\$;
 SQL
 	tap_tx_release gate
 	wait "$reader" || bail "reader failed ($idx)"
+	catchup "$p" "$s" || bail "pre-drain catchup ($idx)"
 
 	# Trigger a partial drain (batch of 64 entries)
 	sql "$p" \

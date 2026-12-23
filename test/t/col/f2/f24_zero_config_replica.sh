@@ -310,6 +310,7 @@ END $$;
 SQL
 	tap_tx_release gate
 	wait "$reader" || bail "quantile reader failed"
+	catchup "$p" "$s" || bail "pre-drain catchup"
 	sql "$p" "SELECT sift._test_f2_compact('readings_col', 1, NULL, ARRAY(SELECT part_gen FROM sift.parts('readings_col') WHERE part_gen > 0))" \
 		"SELECT * FROM sift.maintain('readings_pa_scalar'::regclass)" \
 		"SELECT * FROM sift.maintain('readings_pa_cond'::regclass)" \

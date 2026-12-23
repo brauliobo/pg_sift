@@ -92,8 +92,8 @@ carry_deletes(Relation rel, uint64 part_id, SiftPart *const *src, const SiftPart
  */
 #define SIFT_JOIN_MICRO_GRAN_DIV	8
 
-bool
-sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDesc *const *at, int n, bool freeze)
+static bool
+parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDesc *const *at, int n, bool freeze, bool allow_micro)
 {
 	uint64	total_rows = 0;
 	uint64	total_granules = 0;
@@ -106,7 +106,7 @@ sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDe
 		total_granules += src[i]->hdr.ngranules;
 	}
 	/* Zero-copy join concatenates granules as-is; route low-memory micro-granule runs to merge. */
-	if (n > 1 && total_granules > 0)
+	if (!allow_micro && n > 1 && total_granules > 0)
 	{
 		const uint64 gran = (uint64) sift_f2_granule_rows();
 		const uint64 packed_granules = (total_rows + gran - 1) / gran;
@@ -117,8 +117,14 @@ sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDe
 	return sift_parts_joinable(rel, src, n, freeze);
 }
 
+bool
+sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDesc *const *at, int n, bool freeze)
+{
+	return parts_joinable(rel, src, at, n, freeze, false);
+}
+
 static bool
-join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, bool keep_level,
+join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, bool keep_level, bool allow_micro,
 		   SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
 {
 	bool		split = sift_epoch_cut_splits(cut, spec);
@@ -160,7 +166,7 @@ join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const S
 		ndead[i] = at[i]->ndead;
 		sorted[i].dv_blk = InvalidBlockNumber;
 	}
-	if (!sift_compact_parts_joinable(rel, src, at, n, freeze) || sift_f2_part_key_sig(rel, src[0]) != sift_f2_spec_key_sig(spec) || (spec->preagg && sift_part_section(src[0], SEC_PREAGG) == NULL) || !sift_dv_join_sparse(nrows, ndead, n, sift_dead_rewrite_pct))
+	if (!parts_joinable(rel, src, at, n, freeze, allow_micro) || sift_f2_part_key_sig(rel, src[0]) != sift_f2_spec_key_sig(spec) || (spec->preagg && sift_part_section(src[0], SEC_PREAGG) == NULL) || !sift_dv_join_sparse(nrows, ndead, n, sift_dead_rewrite_pct))
 		return false;
 	res->new_gen = sift_manifest_new_gen(rel, 1);
 	if (spec->kll != NULL && sift_part_section(src[0], SEC_KLL) != NULL && sift_dv_join_keeps_sketch(nrows, ndead, n))
@@ -195,13 +201,13 @@ join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const S
 }
 
 
-bool
-sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
-								 bool keep_level, SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
+static bool
+join_parts_in_scratch(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
+					  bool keep_level, bool allow_micro, SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
 {
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift compact join inputs");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
-	bool		joined = join_parts(rel, part_id, memcpy(palloc(n * sizeof(*at)), at, n * sizeof(*at)), n, spec, cut, bounds_hold, horizon, keep_level, rel_ext, nrel, res, out);
+	bool		joined = join_parts(rel, part_id, memcpy(palloc(n * sizeof(*at)), at, n * sizeof(*at)), n, spec, cut, bounds_hold, horizon, keep_level, allow_micro, rel_ext, nrel, res, out);
 
 	MemoryContextSwitchTo(old);
 	sift_mem_delete_release(scratch);
@@ -209,8 +215,18 @@ sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const SiftPartDes
 }
 
 bool
+sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
+								 bool keep_level, SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
+{
+	return join_parts_in_scratch(rel, part_id, at, n, spec, cut, bounds_hold, horizon, keep_level, false, rel_ext, nrel, res, out);
+}
+
+bool
 sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
 						SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
 {
-	return sift_compact_join_parts_at_level(rel, part_id, at, n, spec, cut, bounds_hold, horizon, false, rel_ext, nrel, res, out);
+	/* Pack unkeyed low-memory output flushes so per-part page slack does not blow up disk amplification. */
+	const bool	allow_micro = n > 0 && (at[0]->flags & SIFT_PART_FLAG_UNKEYED) != 0;
+
+	return join_parts_in_scratch(rel, part_id, at, n, spec, cut, bounds_hold, horizon, false, allow_micro, rel_ext, nrel, res, out);
 }

@@ -277,7 +277,7 @@ SET jit = off;
 CREATE TABLE facts_dense (LIKE facts INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
 INSERT INTO facts_dense
 SELECT i,
-       1 + (i % 60),
+       1 + (i % 12),
        DATE '2024-01-01' + ((i / 180) % 180),
        i % 2,
        jsonb_build_object(

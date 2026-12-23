@@ -547,11 +547,13 @@ plain_index_for_rows_only(PlannerInfo *root, IndexOptInfo *ii)
 		ii->amhasgetbitmap = ii->amhasgettuple = false;
 	}
 	else if (engine == SIFT_FORMAT2_MAJOR && sift_enable_agg && agg_query && !q->hasSubLinks &&
+			 !q->hasRowSecurity && agg_rel_security_ok(root, ii->rel) &&
+			 !contain_volatile_functions((Node *) q->jointree->quals) &&
 			 !agg_unplanned_node_may_raise((Node *) q->jointree) &&
 			 !agg_unplanned_node_may_raise((Node *) q->targetList) &&
 			 index_holds_columns_read(root, ii))
 	{
-		/* Keep Index/IndexOnly paths intact and preserve raising/SubLink error-order parity with enable_agg=off. */
+		/* Keep Index/IndexOnly paths intact and preserve raising/SubLink/RLS/volatile parity with enable_agg=off. */
 		ii->amhasgetbitmap = false;
 	}
 }

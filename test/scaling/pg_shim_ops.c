@@ -8,8 +8,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "core/cpu.h"
 #include "core/sift.h"
 #include "op_counters.h"
+
+SiftCpu sift_cpu = {0};
+
+void
+sift_cpu_register(SiftDispatchRebind fn)
+{
+	if (fn)
+		fn(&sift_cpu);
+}
 
 int sift_format_version = SIFT_F2_FMT_2_4;
 int sift_format_write_ceiling = SIFT_F2_FMT_2_4;

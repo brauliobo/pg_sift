@@ -507,7 +507,7 @@ reclaim_head(FsmCtx *c, SiftXlog *x, uint32 limit, uint64 oldest, XLogRecPtr rep
 		if (through == 0)
 			sift_struct_epoch_stats.replay_blocked++;
 	}
-	if (!allow_head && f24_head_ok && !fenced && p->nentries > 1 && through > 0 &&
+	if (!allow_head && f24_head_ok && p->nentries > 1 && through > 0 &&
 		p->ext[sift_fsm_struct_head(p)].retire_epoch <= through &&
 		(limit < p->nentries || p->nentries > SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES ||
 		 p->ext[sift_fsm_struct_head(p) + p->nentries - 1].retire_epoch > through))

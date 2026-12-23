@@ -69,7 +69,7 @@ latency() {
 case $major in
 	17|18|19)
 		latency point_lookup "$Q_POINT_LOOKUP" 0,1,0,0,0,1
-		latency cyclic_eight_table_join "$Q_CYCLIC_8JOIN" 1220,13,2,0,0,1
+		latency cyclic_eight_table_join "$Q_CYCLIC_8JOIN" 1220,11,2,0,0,1
 		latency wide_table_64col "$Q_WIDE_64COL" 0,0,0,0,0,1
 		latency grouping_sets_month "$Q_GSETS_MONTH" 0,1,0,0,0,1
 		latency twelve_cte_64_parts "$Q_TWELVE_CTE_64P" 48,66,4,0,0,1

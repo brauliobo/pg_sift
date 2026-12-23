@@ -2015,10 +2015,10 @@ col/f2/compact/hybrid_write.c	loop*2	part_key_bounds
 col/f2/compact/hybrid_write.c	loop*5	choose_subrange_splits
 col/f2/compact/inputs.c	allocate*2 loop*2	sift_compact_read_inputs
 col/f2/compact/inputs.c	loop	sift_compact_any_packed_slot
-col/f2/compact/join.c	allocate	sift_compact_join_parts_at_level
+col/f2/compact/join.c	allocate	join_parts_in_scratch
 col/f2/compact/join.c	allocate*2 loop*2	carry_deletes
 col/f2/compact/join.c	allocate*4 loop*3	join_parts
-col/f2/compact/join.c	loop	has_mixed_time_nulls sift_compact_parts_joinable
+col/f2/compact/join.c	loop	has_mixed_time_nulls parts_joinable
 col/f2/compact/lineage.c	allocate*2 loop*3	build_lineage_core
 col/f2/compact/lineage.c	loop*2	lineage_gmap_is_concat
 col/f2/compact/merge.c	allocate loop	sift_compact_key_order
