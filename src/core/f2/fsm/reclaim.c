@@ -168,7 +168,8 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 				meta_only = false,
 				slab_moved = false;
 	uint64		freed_before = 0;
-	const bool replayed = sift_fsm_payload_replayed(rel, BufferGetPage(c->buf0), InvalidXLogRecPtr);
+	const bool replayed = (c->exclusive && !FullTransactionIdIsValid(c->standby_horizon)) ||
+		sift_fsm_payload_replayed(rel, BufferGetPage(c->buf0), InvalidXLogRecPtr);
 	const BlockNumber file_end = mode == REPACK_PREVIEW ? RelationGetNumberOfBlocks(rel) : InvalidBlockNumber;
 
 	for (;;)

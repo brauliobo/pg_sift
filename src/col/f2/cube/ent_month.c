@@ -800,7 +800,7 @@ typedef struct EmCursor
 	EmKey		k;
 	SiftScopeCubeAcc cube;
 	SiftEmDayMasks dm;
-	SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];	/* the leaves of a cube of a slot in memory */
+	SiftScopeLeafAgg *leaf;		/* the leaves of a cube of a slot in memory */
 	EmFrameIn	in;
 	bool		valid;
 } EmCursor;
@@ -872,7 +872,8 @@ em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg)
 {
 	uint32		nruns = a->nruns - first;
 	uint32		nc = nruns + (a->n > 0 ? 1 : 0);
-	EmCursor   *cur = palloc0(Max(nc, 1) * sizeof(EmCursor));
+	Size		cur_bytes = MAXALIGN(Max(nc, 1) * sizeof(EmCursor));
+	EmCursor   *cur = palloc0(cur_bytes + (Size) a->shape.nmeas * sizeof(SiftScopeLeafAgg));
 	uint32	   *heap = palloc(Max(nc, 1) * sizeof(uint32));
 	uint32		hsize = 0;
 	uint32		nout = 0;
@@ -899,6 +900,7 @@ em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg)
 
 		cur[mr].acc = a;
 		cur[mr].rem = a->n;
+		cur[mr].leaf = a->shape.nmeas > 0 ? (SiftScopeLeafAgg *) ((char *) cur + cur_bytes) : NULL;
 		em_cursor_next(&cur[mr]);
 		if (cur[mr].valid)
 			em_heap_push(heap, (size_t) hsize++, mr, cur);

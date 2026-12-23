@@ -26,7 +26,7 @@ sql primary "CREATE EXTENSION pg_sift" \
 	"INSERT INTO facts SELECT g, ((g - 1) % 2048) + 1, DATE '2025-01-01' + ((g - 1) / 2048), 'v' || ((g * 7) % 64) || '_' || md5(g::text), g % 1000 FROM generate_series(1, 32768) g" \
 	"CREATE INDEX col_idx ON facts USING sift_col (id, k1, d1, c1, c2) WITH (key_order = 'k1, d1', preagg = 'off')" \
 	"CREATE INDEX preagg_a ON facts USING sift_preagg (k1, d1, c1) WITH (base = 'col_idx', granularity = 'part', measures = 'count(*), sum(c2)', refresh = 'manual')" \
-	"CREATE INDEX scope_a ON facts USING sift_scope (k1, d1) WITH (base = 'col_idx', pairs = 'dims(k1, k2) using dims_pkey', dims = 'c1', measures = 'c2', ring_cols = 'id, c2', topk = 16, refresh = 'manual')" \
+	"CREATE INDEX scope_a ON facts USING sift_scope (k1, d1) WITH (base = 'col_idx', pairs = 'dims(k1, k2) using dims_pkey', dims = 'auto', measures = 'c2', ring_cols = 'id, c2', topk = 16, refresh = 'manual')" \
 	>/dev/null || bail "setup failed"
 
 node_clone primary standby 3 "shared_preload_libraries = 'pg_sift'

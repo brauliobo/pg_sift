@@ -646,9 +646,11 @@ relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 	pinned = top != InvalidBlockNumber ? sift_fsm_meta_used_from(rel, top) : 0;
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
-	*deferred = !sift_f2_tail_rehome_run(rel, lock_skipped);
-	if (*deferred)
+	bool		rehome_deferred = !sift_f2_tail_rehome_run(rel, lock_skipped);
+
+	if (rehome_deferred && sift_fsm_reusable_blocks(rel) == 0)
 	{
+		*deferred = true;
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(pass);
 		memset(key, 0, SIFT_BOUND_BYTES);
@@ -664,8 +666,13 @@ relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(pass);
 	sift_mem_release_os(freed);
-	return sift_col_meta_read(rel).high_water < hw_before ||
-		sift_fsm_reusable_blocks(rel) > reusable || (pinned > 0 && sift_fsm_meta_used_from(rel, top) < pinned);
+	{
+		bool		progress = sift_col_meta_read(rel).high_water < hw_before ||
+			sift_fsm_reusable_blocks(rel) > reusable || (pinned > 0 && sift_fsm_meta_used_from(rel, top) < pinned);
+
+		*deferred = rehome_deferred && !progress;
+		return progress;
+	}
 }
 
 /*
