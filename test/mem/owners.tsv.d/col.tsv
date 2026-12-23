@@ -2375,7 +2375,7 @@ col/f2/cube/ring_io.c	allocate*2 loop	unpack_block
 col/f2/cube/ring_io.c	allocate*2 loop*2	sift_scope_topk_write topk_load_fences
 col/f2/cube/ring_io.c	allocate*4 loop	sift_scope_topk_append_blocks
 col/f2/cube/ring_io.c	callback loop	sift_scope_topk_read_blocks
-col/f2/cube/ring_io.c	loop	put_ring_as write_block
+col/f2/cube/ring_io.c	loop	put_ring_as topk_copy_all write_block
 col/f2/cube/route.c	allocate	sift_homes_init
 col/f2/cube/route.c	allocate loop*14	write_route_body
 col/f2/cube/route.c	allocate*2 loop	sift_scope_member_pairmap

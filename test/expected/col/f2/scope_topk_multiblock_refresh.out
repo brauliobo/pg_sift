@@ -1,0 +1,28 @@
+-- Regression for P0 Format 2.5 sift_scope incremental refresh:
+--   XX001: scope ring crosses its key block (sift_scope_topk_read_blocks)
+-- Covers:
+--   1. Streaming merge refresh when fresh.hdr.nkeys > SIFT_SCOPE_KEY_BLOCK (256)
+--      so fresh.topk uses SIFT_SEC_TOPK_BLOCKS (sec_cursor_wrap must not wrap it).
+--   2. Fallback rebuild followed by incremental refresh touching > 256 keys.
+--   3. Patch refresh (sift_refresh_try_patch) when patched.hdr.nkeys > 256 so
+--      sift_scope_topk_append_blocks reads a multi-block pat_topk safely.
+\set ECHO none
+init|t
+inc1|done
+inc1_check|t
+inc1|k=1|agg=t|top_day=t|top_metric=t
+inc1|k=256|agg=t|top_day=t|top_metric=t
+inc1|k=257|agg=t|top_day=t|top_metric=t
+inc1|k=320|agg=t|top_day=t|top_metric=t
+reindex_check|t
+inc2|done
+inc2_check|t
+inc2|k=1|agg=t|top_day=t|top_metric=t
+inc2|k=256|agg=t|top_day=t|top_metric=t
+inc2|k=257|agg=t|top_day=t|top_metric=t
+inc2|k=320|agg=t|top_day=t|top_metric=t
+pat_inc|done
+pat_check|t
+pat_parity_k1|t
+pat_parity_k260|t
+pat_parity_k4300|t

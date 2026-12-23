@@ -186,7 +186,8 @@ sec_cursor_read(void *arg, uint64 off, uint64 len, void *dst)
 static void
 sec_cursor_wrap(SecCursor *c, SiftScopeSection *sec)
 {
-	if (sec->p != NULL || sec->read == NULL || sec->len == 0)
+	/* TopKBlocks enforces per-key-block reads and has its own block cache. */
+	if (sec->p != NULL || sec->read == NULL || sec->read == sift_scope_topk_read_blocks || sec->len == 0)
 		return;
 	c->base = *sec;
 	c->buf_cap = (uint32) Min((uint64) BLCKSZ, sec->len);

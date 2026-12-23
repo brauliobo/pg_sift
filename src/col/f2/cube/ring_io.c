@@ -331,6 +331,39 @@ sift_scope_topk_can_append(const SiftScopeMeta *old, uint64 add_len)
 	}
 }
 
+static void
+topk_copy_all(const SiftScopeSection *sec, SiftScopeWrite *out, char *dst)
+{
+	if (sec->len == 0)
+		return;
+	if (sec->read != sift_scope_topk_read_blocks)
+	{
+		if (out != NULL)
+			sift_scope_stream_range(out, sec, 0, sec->len);
+		else
+			sift_scope_bytes_read(sec, 0, sec->len, dst);
+		return;
+	}
+	{
+		TopKBlocks *b = sec->arg;
+
+		if (!b->loaded && !topk_ensure_loaded(b))
+			SIFT_DAMAGE_OTHER_DATA(errmsg("invalid scope ring block fences"));
+		for (uint32 i = 0; i < b->count; i++)
+		{
+			const uint64 off = b->fences[i].raw_off;
+			const uint64 len = b->fences[i + 1].raw_off - off;
+
+			if (len == 0)
+				continue;
+			if (out != NULL)
+				sift_scope_stream_range(out, sec, off, len);
+			else
+				sift_scope_topk_read_blocks(b, off, len, dst + off);
+		}
+	}
+}
+
 void
 sift_scope_topk_append_blocks(const SiftScopeMeta *old, const SiftScopeSection *pat_topk,
 							  SiftScopeWrite *out, uint16 *flags_out, uint64 *delta_out)
@@ -341,8 +374,7 @@ sift_scope_topk_append_blocks(const SiftScopeMeta *old, const SiftScopeSection *
 		*flags_out = 0;
 		if (old->topk.len > 0)
 			sift_scope_stream_range(out, &old->topk, 0, old->topk.len);
-		if (pat_topk->len > 0)
-			sift_scope_stream_range(out, pat_topk, 0, pat_topk->len);
+		topk_copy_all(pat_topk, out, NULL);
 		return;
 	}
 	{
@@ -377,7 +409,7 @@ sift_scope_topk_append_blocks(const SiftScopeMeta *old, const SiftScopeSection *
 				else
 					memcpy(raw, unpack_block(b, n - 1, (uint32) last_stored, (uint32) last_raw), last_raw);
 			}
-			sift_scope_bytes_read(pat_topk, 0, pat_topk->len, raw + last_raw);
+			topk_copy_all(pat_topk, NULL, raw + last_raw);
 			if (last_stored < last_raw && new_raw > 0 && sift_colz_available(SIFT_CC_ALG_LZ4))
 			{
 				const Size	cap = sift_colz_bound(SIFT_CC_ALG_LZ4, new_raw);

@@ -370,6 +370,7 @@ TESTING_REGRESS += col/f2/scope_steady_write_reclaim
 TESTING_REGRESS += col/f2/scope_subchunk_cache
 TESTING_REGRESS += col/f2/scope_tail_root_below_cut
 TESTING_REGRESS += col/f2/scope_text_codes_lagged
+TESTING_REGRESS += col/f2/scope_topk_multiblock_refresh
 TESTING_REGRESS += col/f2/scope_two_level_costing
 TESTING_REGRESS += col/f2/scope_twohop_redundant_via
 TESTING_REGRESS += col/f2/scope_unreferenced_col_handoff
