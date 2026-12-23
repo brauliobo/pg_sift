@@ -121,6 +121,8 @@ SELECT busy, status FROM sift.maintain('by_team');
 SELECT 'state', state FROM sift.status('by_team');
 SELECT 'stats', count(*) FROM sift.scope_stats('by_team');
 SELECT 'chk', count(*) FROM sift.check('by_team', true);
+SELECT 'bstats', "full", last_mode FROM sift._test_f2_scope_build_stats(false);
+SELECT 'rstats', full_builds, rebuild_reason FROM sift._test_f2_scope_refresh_stats(false);
 SQL
 ) || bail "manual step1 failed: $step1_out"
 
@@ -186,8 +188,8 @@ check "serial fallback finishes with done" grep -Eq '^done\|done\|[1-9][0-9]*$' 
 check "serial fallback stays ready through swap" grep -qx 'state|ready' <<<"$finish_out"
 check "serial fallback passes sift.check after swap" grep -qx 'chk|0' <<<"$finish_out"
 check "serial fallback advanced summary generation ($manual_gen_before -> $manual_gen_after)" test "$manual_gen_after" -gt "$manual_gen_before"
-check "serial fallback recorded unified full=1" grep -Eq '^bstats\|1\|' <<<"$finish_out"
-check "serial fallback recorded unified full_builds=1" grep -Eq '^rstats\|1\|' <<<"$finish_out"
+check "serial fallback recorded unified full=1" grep -Eq '^bstats\|1\|' <<<"$step1_out"
+check "serial fallback recorded unified full_builds=1" grep -Eq '^rstats\|1\|' <<<"$step1_out"
 check "serial fallback emits publish finished notice" grep -Eq 'sift: by_team rollup: publish done \([0-9]+/[0-9]+ inputs, 0 remaining, .*\); finished' <<<"$finish_out"
 
 followup_out=$(psql -X -At -v ON_ERROR_STOP=1 -h "$(node_sock srr)" -p "$(port srr)" -U postgres -d "$(node_db srr)" 2>&1 <<'SQL'

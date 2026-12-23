@@ -546,7 +546,7 @@ sift_scope_pack_opt_dir(const SiftScopeSection *raw_obj, uint64 start, uint64 ra
 		if (!reused)
 		{
 			Size		clen = sift_colz_available(SIFT_CC_ALG_LZ4)
-				? sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw_buf, rlen, comp_buf, comp_cap) : 0;
+				? sift_colz_compress(SIFT_CC_ALG_LZ4, 9, raw_buf, rlen, comp_buf, comp_cap) : 0;
 
 			if (clen > 0 && clen < rlen)
 			{

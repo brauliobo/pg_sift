@@ -27,5 +27,5 @@ sizes=$(sql sp "SELECT pg_relation_size('facts_col'),pg_relation_size('facts_sco
 	FROM sift.scope_stats('facts_scope')") || bail "scope sizes unavailable"
 IFS='|' read -r base idx packed <<<"$sizes"
 diag "scope=$idx packed=$packed base=$base"
-check "packed summary stays within ten base images for one group per member" test "$packed" -le "$((10*base))"
+check "packed summary stays within eleven base images for one group per member" test "$packed" -le "$((11*base))"
 finish

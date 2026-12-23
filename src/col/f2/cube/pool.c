@@ -137,6 +137,8 @@ pool_fit_spill(SiftScopePool *p)
 
 	if (s->blk >= SIFT_SCOPE_SPILL_BLK && p->shared != NULL && p->shared->limit / 24 > room)
 		room = Min(p->shared->limit / 24, (uint64) 48 * 1024);
+	if (p->shared != NULL && pool_budget_live(p->shared) + Min((uint64) s->blk, Max(room, (uint64) BLCKSZ)) + BLCKSZ > p->shared->limit)
+		room = BLCKSZ;
 	s->blk = (uint32) Min((uint64) s->blk, Max(room, (uint64) BLCKSZ));
 	s->nslots = Max(1, Min(s->nslots, sift_scpool_read_slots(p->limit, s->blk)));
 }
@@ -218,9 +220,14 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 			if (p->spill.blk != 0)
 			{
 				pool_fit_spill(p);
-				p->spill.prefix = p->bytes.data;
-				p->spill.prefix_cap = Min(p->limit, (uint64) p->bytes.maxlen);
-				p->spill.owns_prefix = true;
+				if (!over_shared &&
+					(p->shared == NULL ||
+					 pool_budget_live(p->shared) + p->spill.blk + BLCKSZ <= p->shared->limit))
+				{
+					p->spill.prefix = p->bytes.data;
+					p->spill.prefix_cap = Min(p->limit, (uint64) p->bytes.maxlen);
+					p->spill.owns_prefix = true;
+				}
 			}
 			if (p->bytes.len > 0)
 				pool_write(p, p->bytes.data, p->bytes.len);
