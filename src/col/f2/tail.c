@@ -646,9 +646,12 @@ relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 	pinned = top != InvalidBlockNumber ? sift_fsm_meta_used_from(rel, top) : 0;
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
-	bool		rehome_deferred = !sift_f2_tail_rehome_run(rel, lock_skipped);
+	bool		local_lock_skipped = false;
+	bool		rehome_deferred = !sift_f2_tail_rehome_run(rel, &local_lock_skipped);
 
-	if (rehome_deferred && sift_fsm_reusable_blocks(rel) == 0)
+	if (local_lock_skipped && lock_skipped != NULL)
+		*lock_skipped = true;
+	if (rehome_deferred && !(local_lock_skipped && sift_maint_standby_streams() && sift_fsm_reusable_blocks(rel) > 0))
 	{
 		*deferred = true;
 		MemoryContextSwitchTo(old);

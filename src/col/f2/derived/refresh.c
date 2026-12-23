@@ -918,18 +918,16 @@ derived_step(Oid indexoid, MaintainResult *res)
 		if (res == NULL && step == SIFT_MSTEP_DONE && sift_derived_reclaim_due(index))
 			(void) sift_f2_maint_request(index, SIFT_MK_TAIL_SHRINK, 0, NULL);
 		if (res != NULL && step == SIFT_MSTEP_DONE && !spent && !fresh_tail &&
-			(!changed || pre.bloated || pre.quarantined_bloat || !is_preagg || sift_derived_reclaim_due(index)))
+			(!changed || pre.bloated || pre.quarantined_bloat || !is_preagg))
 		{
 			uint64 skip = (changed && !pre.bloated) ? pass_gen_floor : 0;
 			for (bool more = true; more;)
 			{
 				step = sift_derived_reclaim_after(index, NULL, skip);
 				if (step == SIFT_MSTEP_MORE && !sift_maint_step_active()) CHECK_FOR_INTERRUPTS();
-				else if (step == SIFT_MSTEP_DONE && skip != 0 &&
-						 (pre.quarantined_bloat || (changed && is_preagg)) &&
+				else if (step == SIFT_MSTEP_DONE && skip != 0 && pre.quarantined_bloat &&
 						 !sift_maint_step_spent(sift_f2_step_budget()) &&
-						 (RelationGetNumberOfBlocks(index) >= blocks_before || (changed && is_preagg)) &&
-						 sift_derived_reclaim_due(index))
+						 RelationGetNumberOfBlocks(index) >= blocks_before && sift_derived_reclaim_due(index))
 					skip = 0;
 				else more = false;
 			}

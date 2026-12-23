@@ -84,7 +84,7 @@ merge_fan_in(const SiftScopeBuild *b)
 static void
 raw_pool_init(SiftScopeBuild *b, SiftScopePool *p)
 {
-	const uint64 pool_limit = sbld_merge_pool_limit(b);
+	const uint64 pool_limit = sbld_pool_limit(b);
 
 	sift_scpool_init_blk(p, b->run_cx, pool_limit, RUN_POOL_BLK, merge_fan_in(b));
 	sift_scpool_attach_budget(p, b->pool_budget);
