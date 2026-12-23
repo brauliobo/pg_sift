@@ -12,9 +12,11 @@
 #include "utils/timestamp.h"
 
 #include "agg/stats.h"
+#include "col/f2/meta.h"
 #include "col/f2/vacuum/int.h"
 #include "col/f2/vacuum/run.h"
 #include "core/cachebudget.h"
+#include "core/derived.h"
 #include "core/dispatch.h"
 #include "core/maint/maint.h"
 #include "core/maint/options.h"
@@ -109,6 +111,10 @@ maint_request_opts(Relation rel, SiftMaintReq req)
 		return true;
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress() || IsParallelWorker() || !sift_maint_here_available())
 		return false;
+	if (kind == SIFT_MK_TAIL_SHRINK &&
+		!(rel->rd_rel->relkind == RELKIND_INDEX && sift_am_oid_is_derived(rel->rd_rel->relam)) &&
+		!(sift_col_meta_read(rel).common.compat_flags & SIFT_COMPAT_PACK_OWNERS))
+		return true;
 	if (kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
 	{
 		sift_maint_note_tail_deferred(req.db);

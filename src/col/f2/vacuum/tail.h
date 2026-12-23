@@ -52,9 +52,16 @@ tail_reclaimable_blocks(Relation rel, BlockNumber hw, BlockNumber nblocks, const
 static int
 tail_tier(Relation rel)
 {
-	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
-	BlockNumber hw = sift_col_meta_read(rel).high_water;
-	SiftTailCoarse coarse = sift_fsm_tail_coarse(rel, hw, nblocks);
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	BlockNumber nblocks;
+	BlockNumber hw;
+	SiftTailCoarse coarse;
+
+	if (!(meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS))
+		return -1;
+	nblocks = RelationGetNumberOfBlocks(rel);
+	hw = meta.high_water;
+	coarse = sift_fsm_tail_coarse(rel, hw, nblocks);
 
 	if (!sift_fsm_tail_coarse_eligible(&coarse, hw, false))
 		return -1;

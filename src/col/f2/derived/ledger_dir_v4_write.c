@@ -143,18 +143,21 @@ v4_leaf_pack_try_lz4(V4LeafPack *p, Size max_payload)
 {
 #ifdef SIFT_HAVE_LZ4
 	const Size	raw_len = v4_leaf_raw_bytes(p->n, p->ncompact, p->nfull, p->nstamps);
-	char	   *raw = palloc(raw_len);
+	char	   *raw = palloc(raw_len + max_payload);
+	char	   *tmp = raw + raw_len;
 	int			clen;
 
 	(void) v4_leaf_pack_serialize_raw(p, raw);
-	clen = LZ4_compress_default(raw, p->lz4_buf, (int) raw_len, (int) max_payload);
-	pfree(raw);
+	clen = LZ4_compress_default(raw, tmp, (int) raw_len, (int) max_payload);
 	if (clen > 0 && (Size) clen <= max_payload)
 	{
+		memcpy(p->lz4_buf, tmp, (Size) clen);
+		pfree(raw);
 		p->lz4 = true;
 		p->lz4_len = (Size) clen;
 		return true;
 	}
+	pfree(raw);
 #endif
 	return false;
 }

@@ -776,6 +776,8 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					r = SIFT_MSTEP_MORE;
 				break;
 			case SIFT_MK_TAIL_SHRINK:
+				if (!(sift_col_meta_read(rel).common.compat_flags & SIFT_COMPAT_PACK_OWNERS))
+					break;
 				if (sift_maint_standby_blocks_tail())
 				{
 					shrink.standby_skipped = true;

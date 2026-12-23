@@ -213,6 +213,8 @@ typedef struct EpochTreeRead
 	BlockNumber *level_blks[EPOCH_TREE_LEVELS];
 	int			level_n[EPOCH_TREE_LEVELS];
 	int			level_cap[EPOCH_TREE_LEVELS];
+	SiftDerivedEpoch prev_epoch;
+	bool		has_prev_epoch;
 	bool		same;
 } EpochTreeRead;
 
@@ -287,6 +289,13 @@ read_epoch_tree_node(EpochTreeRead *r, BlockNumber blk, int level, uint32 expect
 			SIFT_CORRUPT(r->index, "Block %u requires LZ4 support for Format 2.5 EpochTree.", blk);
 #endif
 		}
+		for (int i = 0; i < n; i++)
+		{
+			if (r->has_prev_epoch && sift_derived_epoch_cmp(&r->prev_epoch, &decoded[i]) >= 0)
+				SIFT_CORRUPT(r->index, "Block %u has unordered Format 2.5 EpochTree entries.", blk);
+			r->prev_epoch = decoded[i];
+			r->has_prev_epoch = true;
+		}
 		if (r->ledger != NULL)
 		{
 			memcpy(r->ledger->epochs + r->read_count, decoded, raw_bytes);
@@ -315,8 +324,11 @@ read_epoch_tree_node(EpochTreeRead *r, BlockNumber blk, int level, uint32 expect
 	{
 		if (!BlockNumberIsValid(entries[i].child_blk) || entries[i].subtree_count == 0)
 			SIFT_CORRUPT(r->index, "Block %u has an invalid Format 2.5 EpochTree branch entry.", blk);
-		if (i > 0 && entries[i - 1].max_src_gen >= entries[i].max_src_gen)
-			SIFT_CORRUPT(r->index, "Block %u has unordered Format 2.5 EpochTree separators.", blk);
+		/*
+		 * Epochs are ordered by (part_id, src_gen) and EpochBranchEntry stores
+		 * only max_src_gen, so separators legitimately decrease across partitions;
+		 * strict (part_id, src_gen) order is checked across decoded leaf entries.
+		 */
 		sum += entries[i].subtree_count;
 	}
 	if (expected_sub != 0 && sum != (uint64) expected_sub)
@@ -509,21 +521,24 @@ epoch_tree_layout(const SiftDerivedEpoch *epochs, int nitems,
 	int			start = 0;
 	int			next = 0;
 	int			match = -1;
-	uint64		fence = have_old ? old_epochs[0].src_gen : 0;
+	SiftDerivedEpoch fence = have_old ? old_epochs[0] : (SiftDerivedEpoch) {0};
 
 	for (int i = 0; i < nitems; i++)
 	{
-		const uint64 cur_gen = epochs[i].src_gen;
 		int			equal = -1;
 
 		if (have_old)
 		{
-			while (next < old_shape->count[0] && cur_gen >= fence)
+			while (next < old_shape->count[0])
 			{
-				if (cur_gen == fence)
+				const int	cmp = sift_derived_epoch_cmp(&epochs[i], &fence);
+
+				if (cmp < 0)
+					break;
+				if (cmp == 0)
 					equal = next;
 				if (++next < old_shape->count[0])
-					fence = old_epochs[epoch_leaf_start(old_shape, next)].src_gen;
+					fence = old_epochs[epoch_leaf_start(old_shape, next)];
 			}
 		}
 		if (i > start && (equal >= 0 || !epoch_leaf_fits(epochs, start, i - start + 1)))

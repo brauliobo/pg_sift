@@ -70,6 +70,16 @@ SELECT 'v3_before', NOT s.is_v4, (m.compat_flags & (1::bigint << 59)) = 0
 FROM pg_temp.v4_state('f25v4_pa') s,
 	sift._test_f2_meta_caps('f25v4_pa') m;
 
+ALTER SYSTEM SET sift.format_write_ceiling = '2.5';
+SELECT pg_reload_conf() \g /dev/null
+DO $$
+BEGIN
+	FOR i IN 1..50 LOOP
+		EXIT WHEN current_setting('sift.format_write_ceiling') = '2.5';
+		PERFORM pg_sleep(0.02);
+	END LOOP;
+END;
+$$;
 SET sift.format_version = '2.5';
 UPDATE f25v4_facts SET deleted_at = timestamptz '2025-01-01 00:00:00+00' WHERE id = 100;
 VACUUM f25v4_facts;
@@ -116,4 +126,14 @@ FROM (
 ) q;
 
 DROP TABLE f25v4_facts, f25v4_maps, f25v4_ents;
+ALTER SYSTEM RESET sift.format_write_ceiling;
+SELECT pg_reload_conf() \g /dev/null
+DO $$
+BEGIN
+	FOR i IN 1..50 LOOP
+		EXIT WHEN current_setting('sift.format_write_ceiling') = '2.4';
+		PERFORM pg_sleep(0.02);
+	END LOOP;
+END;
+$$;
 DROP EXTENSION pg_sift_test, pg_sift;

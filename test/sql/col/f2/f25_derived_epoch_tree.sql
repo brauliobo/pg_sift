@@ -5,6 +5,17 @@
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
 SET sift.test_create_format1 = off;
+ALTER SYSTEM SET sift.format_write_ceiling = '2.5';
+SELECT pg_reload_conf() \g /dev/null
+DO $$
+BEGIN
+	FOR i IN 1..50 LOOP
+		EXIT WHEN current_setting('sift.format_write_ceiling') = '2.5';
+		PERFORM pg_sleep(0.02);
+	END LOOP;
+END;
+$$;
+SET sift.format_version = '2.5';
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
 SET max_parallel_workers_per_gather = 0;
@@ -216,4 +227,14 @@ SELECT 'slice_coalesce',
 FROM _f25_seg s, sift.worker_state('f25_sfacts_pa') ws;
 
 DROP TABLE _f25_seg, f25_sfacts, f25_maps, f25_ents, f25_facts;
+ALTER SYSTEM RESET sift.format_write_ceiling;
+SELECT pg_reload_conf() \g /dev/null
+DO $$
+BEGIN
+	FOR i IN 1..50 LOOP
+		EXIT WHEN current_setting('sift.format_write_ceiling') = '2.4';
+		PERFORM pg_sleep(0.02);
+	END LOOP;
+END;
+$$;
 DROP EXTENSION pg_sift_test, pg_sift;

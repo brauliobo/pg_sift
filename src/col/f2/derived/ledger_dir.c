@@ -822,7 +822,7 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 #endif
 	if (v4)
 		return sift_derived_v4_dir_write(index, ledger, previous, gen, guard, blocks, nblocks, below);
-	const DirShape old = previous != NULL && previous->keyed ?
+	const DirShape old = previous != NULL && previous->keyed && !previous->v4 ?
 		shape_of(previous->n, previous->nleaves, previous->leaf_end, true, previous->lookup_certified, previous->v3, previous->v4) : (DirShape) {0};
 	const bool validate = below == InvalidBlockNumber && old.levels && old.v3 == v3 && ledger->input && ledger->input == previous->input &&
 		(v3 || ((ledger->lookup_certified == previous->lookup_certified || previous->nleaves <= (int) CERT_BRANCH_CAP) &&

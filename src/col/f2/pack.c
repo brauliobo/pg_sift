@@ -482,6 +482,8 @@ sift_compact_pack_tails(Relation rel)
 void
 sift_compact_rehome_packed(Relation rel, BlockNumber from, const Tail *t)
 {
+	if (!(sift_col_meta_read(rel).common.compat_flags & SIFT_COMPAT_PACK_OWNERS))
+		return;
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext batch_cx = sift_mem_allocset_create(caller, "sift packed rehome");
 

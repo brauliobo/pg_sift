@@ -3,6 +3,7 @@ TESTING_REGRESS += compat/f1/%
 TESTING_REGRESS += compat/f24_wire_contract
 TESTING_REGRESS += compat/format_20_21
 TESTING_REGRESS += compat/format_20_21_wide
+TESTING_REGRESS += compat/format_20_tail_shrink
 TESTING_REGRESS += compat/format_f1_f2
 TESTING_REGRESS += compat/hybrid_20_21_par
 TESTING_REGRESS += compat/preagg_v2_v5_upgrade

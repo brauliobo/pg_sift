@@ -18,7 +18,7 @@
 bool
 sift_derived_dir_wants_v4(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous)
 {
-	if (!sift_f24_ext_write_allowed())
+	if (!sift_f25_write_allowed())
 		return false;
 	if (previous != NULL && previous->v4)
 		return true;

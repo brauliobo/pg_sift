@@ -57,12 +57,18 @@ sift_manifest_pack_due(Relation rel)
 	PG_TRY();
 	{
 		SiftColMetaPageData meta = sift_mf_read_meta(&read, NULL, NULL);
-		Page		page = sift_mf_read_dir(rel, meta.partdir_root_blk, meta.partdir_level, NULL);
-		uint32		count = PDIR(page)->pack_count;
 
-		count = count == 0 ? sift_mf_dir_pack_count(page) : count - 1;
-		pfree(page);
-		due = count >= SIFT_PACKED_MIN_BATCH;
+		if (!(meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS))
+			due = false;
+		else
+		{
+			Page		page = sift_mf_read_dir(rel, meta.partdir_root_blk, meta.partdir_level, NULL);
+			uint32		count = PDIR(page)->pack_count;
+
+			count = count == 0 ? sift_mf_dir_pack_count(page) : count - 1;
+			pfree(page);
+			due = count >= SIFT_PACKED_MIN_BATCH;
+		}
 	}
 	PG_FINALLY();
 	{
