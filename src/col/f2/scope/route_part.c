@@ -335,20 +335,14 @@ intersect_seg_bits(uint64 *dst, uint32 dst_base,
 		const uint32 nw = (len - g) >> 6;
 		uint64	   *dw = dst + ((dst_base + g) >> 6);
 
-		if (ma != NULL && mb != NULL)
+		const SiftScopeReadMask *src_a = ma != NULL ? ma : mb;
+		const uint32 src_base = ma != NULL ? a_base : b_base;
+
+		if (src_a != NULL)
 		{
-			memcpy(dw, ma->want + ((a_base + g) >> 6), (Size) nw * sizeof(uint64));
-			sift_colk->bits_and(dw, mb->want + ((b_base + g) >> 6), nw);
-			kept += sift_colk->bits_count(dw, nw);
-		}
-		else if (ma != NULL)
-		{
-			memcpy(dw, ma->want + ((a_base + g) >> 6), (Size) nw * sizeof(uint64));
-			kept += sift_colk->bits_count(dw, nw);
-		}
-		else if (mb != NULL)
-		{
-			memcpy(dw, mb->want + ((b_base + g) >> 6), (Size) nw * sizeof(uint64));
+			memcpy(dw, src_a->want + ((src_base + g) >> 6), (Size) nw * sizeof(uint64));
+			if (ma != NULL && mb != NULL)
+				sift_colk->bits_and(dw, mb->want + ((b_base + g) >> 6), nw);
 			kept += sift_colk->bits_count(dw, nw);
 		}
 		else

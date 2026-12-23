@@ -17,13 +17,12 @@ unpack32_scalar(const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *d
 
 	if (W == 0)
 	{
-		for (uint64 i = 0; i < (uint64) rows * 32; i++)
-			dst[i] = base;
+		sift_cc_fill_u32(dst, rows, base);
 		return;
 	}
-	while (rows)
+	while (rows > 0)
 	{
-		uint32		R = rows > 32 ? 32 : rows;
+		uint32		R = Min(rows, 32u);
 
 		for (uint32 r = 0; r < R; r++)
 		{
@@ -40,7 +39,7 @@ unpack32_scalar(const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *d
 				dst[r * 32 + l] = base + (x & mask);
 			}
 		}
-		src += R == 32 ? (size_t) 32 * W : (size_t) 32 * ((R * W + 31) / 32);
+		src += sift_cc_pack_stride(R, W);
 		dst += R * 32;
 		rows -= R;
 	}
@@ -51,9 +50,9 @@ pack32_scalar(const uint32 *src, uint32 W, uint32 rows, uint32 *dst)
 {
 	if (W == 0)
 		return;
-	while (rows)
+	while (rows > 0)
 	{
-		uint32		R = rows > 32 ? 32 : rows;
+		uint32		R = Min(rows, 32u);
 
 		for (uint32 r = 0; r < R; r++)
 		{
@@ -72,7 +71,7 @@ pack32_scalar(const uint32 *src, uint32 W, uint32 rows, uint32 *dst)
 			}
 		}
 		src += R * 32;
-		dst += R == 32 ? (size_t) 32 * W : (size_t) 32 * ((R * W + 31) / 32);
+		dst += sift_cc_pack_stride(R, W);
 		rows -= R;
 	}
 }
@@ -80,12 +79,6 @@ pack32_scalar(const uint32 *src, uint32 W, uint32 rows, uint32 *dst)
 static void
 i64_stats_delta_scalar(const int64 *v, uint32 n, int64 *mn, int64 *mx, int64 *dmin, int64 *dmax, uint32 *nruns)
 {
-	int64		lo,
-				hi,
-				dlo = INT64_MAX,
-				dhi = INT64_MIN;
-	uint32		runs = 1;
-
 	if (n <= 1)
 	{
 		*mn = *mx = n ? v[0] : 0;
@@ -93,22 +86,7 @@ i64_stats_delta_scalar(const int64 *v, uint32 n, int64 *mn, int64 *mx, int64 *dm
 		*nruns = n;
 		return;
 	}
-	lo = hi = v[0];
-	for (uint32 i = 1; i < n; i++)
-	{
-		int64		d = (int64) ((uint64) v[i] - (uint64) v[i - 1]);
-
-		lo = v[i] < lo ? v[i] : lo;
-		hi = v[i] > hi ? v[i] : hi;
-		dlo = d < dlo ? d : dlo;
-		dhi = d > dhi ? d : dhi;
-		runs += d != 0;
-	}
-	*mn = lo;
-	*mx = hi;
-	*dmin = dlo;
-	*dmax = dhi;
-	*nruns = runs;
+	sift_cc_i64_stats_delta_tail(v, 1, n, v[0], v[0], INT64_MAX, INT64_MIN, 1, mn, mx, dmin, dmax, nruns);
 }
 
 static void

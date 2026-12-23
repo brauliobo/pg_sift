@@ -197,8 +197,8 @@ sift_agg_distinct_key_presence(Query *q)
 	return found;
 }
 
-static bool
-col_only_elem_slot0(const SiftAggSpec *spec, const SiftAggCol *c)
+bool
+sift_agg_col_only_elem_slot0(const SiftAggSpec *spec, const SiftAggCol *c, bool reject_empty)
 {
 	if (c->derive == 0)
 		return c->src == SAGG_SRC_ELEM && c->slot == 0;
@@ -208,18 +208,18 @@ col_only_elem_slot0(const SiftAggSpec *spec, const SiftAggCol *c)
 		if (d->kind != SVD_PG_EXPR)
 		{
 			for (int i = 0; i < d->ncond; i++)
-				if (!col_only_elem_slot0(spec, &d->cond[i]))
+				if (!sift_agg_col_only_elem_slot0(spec, &d->cond[i], reject_empty))
 					return false;
-			return col_only_elem_slot0(spec, &d->src);
+			return sift_agg_col_only_elem_slot0(spec, &d->src, reject_empty);
 		}
 		{
 			SiftAggPgItem it;
 
 			sift_agg_pgexpr_item(spec, d, &it);
-			if (it.nin == 0)
+			if (reject_empty && it.nin == 0)
 				return false;
 			for (int i = 0; i < it.nin; i++)
-				if (!col_only_elem_slot0(spec, &it.col[i]))
+				if (!sift_agg_col_only_elem_slot0(spec, &it.col[i], reject_empty))
 					return false;
 			return true;
 		}
@@ -249,7 +249,7 @@ sift_agg_mapped_distinct_cells(const AggPlan *p)
 					return true;
 				}
 	for (int i = 0; i < p->spec.nkeys; i++)
-		if (col_only_elem_slot0(&p->spec, &p->spec.key[i]))
+		if (sift_agg_col_only_elem_slot0(&p->spec, &p->spec.key[i], true))
 		{
 			has_elem_key = true;
 			break;

@@ -47,5 +47,6 @@ extern bool sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg
 extern bool sift_f2s_dim_leaf_exact_all(SiftF2ScopeParts *p, int leaf);
 extern bool sift_f2s_dim_key_exists_selective(SiftF2ScopeParts *p, int leaf);
 extern int64 sift_f2s_plan_dict_find(const SiftScopeDimPlan *plan, const char *s, uint32 len);
+extern void sift_f2s_dims_reset(SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
 
 #endif							/* SIFT_F2_SCOPE_DIMS_INT_H */

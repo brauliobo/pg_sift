@@ -241,43 +241,38 @@ sift_cc_bss_decode_f8_neon(const uint8 *planes, uint32 nvals, uint32 k0, uint32 
 void
 sift_cc_bss_encode_f8_neon(const double *vals, uint32 n, uint8 *planes)
 {
-	uint8	   *p0 = planes,
-			   *p1 = p0 + n,
-			   *p2 = p1 + n,
-			   *p3 = p2 + n,
-			   *p4 = p3 + n,
-			   *p5 = p4 + n,
-			   *p6 = p5 + n,
-			   *p7 = p6 + n;
 	uint32		i = 0;
 
 	for (; i + 16 <= n; i += 16)
 	{
-		const uint8x16_t w0 = vld1q_u8((const uint8 *) (vals + i + 0)), w1 = vld1q_u8((const uint8 *) (vals + i + 2));
-		const uint8x16_t w2 = vld1q_u8((const uint8 *) (vals + i + 4)), w3 = vld1q_u8((const uint8 *) (vals + i + 6));
-		const uint8x16_t w4 = vld1q_u8((const uint8 *) (vals + i + 8)), w5 = vld1q_u8((const uint8 *) (vals + i + 10));
-		const uint8x16_t w6 = vld1q_u8((const uint8 *) (vals + i + 12)), w7 = vld1q_u8((const uint8 *) (vals + i + 14));
-		const uint8x16_t a0 = vzip1q_u8(w0, w1), a1 = vzip2q_u8(w0, w1);
-		const uint8x16_t a2 = vzip1q_u8(w2, w3), a3 = vzip2q_u8(w2, w3);
-		const uint8x16_t a4 = vzip1q_u8(w4, w5), a5 = vzip2q_u8(w4, w5);
-		const uint8x16_t a6 = vzip1q_u8(w6, w7), a7 = vzip2q_u8(w6, w7);
-		const uint32x4_t t0 = vreinterpretq_u32_u8(vzip1q_u8(a0, a1)), t1 = vreinterpretq_u32_u8(vzip2q_u8(a0, a1));
-		const uint32x4_t t2 = vreinterpretq_u32_u8(vzip1q_u8(a2, a3)), t3 = vreinterpretq_u32_u8(vzip2q_u8(a2, a3));
-		const uint32x4_t t4 = vreinterpretq_u32_u8(vzip1q_u8(a4, a5)), t5 = vreinterpretq_u32_u8(vzip2q_u8(a4, a5));
-		const uint32x4_t t6 = vreinterpretq_u32_u8(vzip1q_u8(a6, a7)), t7 = vreinterpretq_u32_u8(vzip2q_u8(a6, a7));
-		const uint64x2_t u0 = vreinterpretq_u64_u32(vzip1q_u32(t0, t2)), u1 = vreinterpretq_u64_u32(vzip2q_u32(t0, t2));
-		const uint64x2_t u2 = vreinterpretq_u64_u32(vzip1q_u32(t4, t6)), u3 = vreinterpretq_u64_u32(vzip2q_u32(t4, t6));
-		const uint64x2_t u4 = vreinterpretq_u64_u32(vzip1q_u32(t1, t3)), u5 = vreinterpretq_u64_u32(vzip2q_u32(t1, t3));
-		const uint64x2_t u6 = vreinterpretq_u64_u32(vzip1q_u32(t5, t7)), u7 = vreinterpretq_u64_u32(vzip2q_u32(t5, t7));
+		uint8x16_t	a[8];
+		uint32x4_t	t[8];
+		uint64x2_t	lo[4],
+					hi[4];
 
-		vst1q_u8(p0 + i, vreinterpretq_u8_u64(vzip1q_u64(u0, u2)));
-		vst1q_u8(p1 + i, vreinterpretq_u8_u64(vzip2q_u64(u0, u2)));
-		vst1q_u8(p2 + i, vreinterpretq_u8_u64(vzip1q_u64(u1, u3)));
-		vst1q_u8(p3 + i, vreinterpretq_u8_u64(vzip2q_u64(u1, u3)));
-		vst1q_u8(p4 + i, vreinterpretq_u8_u64(vzip1q_u64(u4, u6)));
-		vst1q_u8(p5 + i, vreinterpretq_u8_u64(vzip2q_u64(u4, u6)));
-		vst1q_u8(p6 + i, vreinterpretq_u8_u64(vzip1q_u64(u5, u7)));
-		vst1q_u8(p7 + i, vreinterpretq_u8_u64(vzip2q_u64(u5, u7)));
+		for (uint32 k = 0; k < 4; k++)
+		{
+			const uint8x16_t x0 = vld1q_u8((const uint8 *) (vals + i + 4 * k));
+			const uint8x16_t x1 = vld1q_u8((const uint8 *) (vals + i + 4 * k + 2));
+
+			a[2 * k] = vzip1q_u8(x0, x1);
+			a[2 * k + 1] = vzip2q_u8(x0, x1);
+			t[2 * k] = vreinterpretq_u32_u8(vzip1q_u8(a[2 * k], a[2 * k + 1]));
+			t[2 * k + 1] = vreinterpretq_u32_u8(vzip2q_u8(a[2 * k], a[2 * k + 1]));
+		}
+		lo[0] = vreinterpretq_u64_u32(vzip1q_u32(t[0], t[2]));
+		lo[1] = vreinterpretq_u64_u32(vzip2q_u32(t[0], t[2]));
+		hi[0] = vreinterpretq_u64_u32(vzip1q_u32(t[4], t[6]));
+		hi[1] = vreinterpretq_u64_u32(vzip2q_u32(t[4], t[6]));
+		lo[2] = vreinterpretq_u64_u32(vzip1q_u32(t[1], t[3]));
+		lo[3] = vreinterpretq_u64_u32(vzip2q_u32(t[1], t[3]));
+		hi[2] = vreinterpretq_u64_u32(vzip1q_u32(t[5], t[7]));
+		hi[3] = vreinterpretq_u64_u32(vzip2q_u32(t[5], t[7]));
+		for (uint32 k = 0; k < 4; k++)
+		{
+			vst1q_u8(planes + (size_t) (2 * k) * n + i, vreinterpretq_u8_u64(vzip1q_u64(lo[k], hi[k])));
+			vst1q_u8(planes + (size_t) (2 * k + 1) * n + i, vreinterpretq_u8_u64(vzip2q_u64(lo[k], hi[k])));
+		}
 	}
 	for (; i < n; i++)
 		for (uint32 b = 0; b < 8; b++)

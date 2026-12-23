@@ -174,14 +174,6 @@ bss_load2(const double *src)
 void
 sift_cc_bss_encode_f8_avx2(const double *vals, uint32 n, uint8 *planes)
 {
-	uint8	   *p0 = planes,
-			   *p1 = p0 + n,
-			   *p2 = p1 + n,
-			   *p3 = p2 + n,
-			   *p4 = p3 + n,
-			   *p5 = p4 + n,
-			   *p6 = p5 + n,
-			   *p7 = p6 + n;
 	uint32		i = 0;
 
 	for (; i + 32 <= n; i += 32)
@@ -202,15 +194,14 @@ sift_cc_bss_encode_f8_avx2(const double *vals, uint32 n, uint8 *planes)
 		const __m256i u2 = _mm256_unpacklo_epi32(t4, t6), u3 = _mm256_unpackhi_epi32(t4, t6);
 		const __m256i u4 = _mm256_unpacklo_epi32(t1, t3), u5 = _mm256_unpackhi_epi32(t1, t3);
 		const __m256i u6 = _mm256_unpacklo_epi32(t5, t7), u7 = _mm256_unpackhi_epi32(t5, t7);
-
-		st2(p0 + i, _mm256_unpacklo_epi64(u0, u2));
-		st2(p1 + i, _mm256_unpackhi_epi64(u0, u2));
-		st2(p2 + i, _mm256_unpacklo_epi64(u1, u3));
-		st2(p3 + i, _mm256_unpackhi_epi64(u1, u3));
-		st2(p4 + i, _mm256_unpacklo_epi64(u4, u6));
-		st2(p5 + i, _mm256_unpackhi_epi64(u4, u6));
-		st2(p6 + i, _mm256_unpacklo_epi64(u5, u7));
-		st2(p7 + i, _mm256_unpackhi_epi64(u5, u7));
+		st2(planes + (size_t) 0 * n + i, _mm256_unpacklo_epi64(u0, u2));
+		st2(planes + (size_t) 1 * n + i, _mm256_unpackhi_epi64(u0, u2));
+		st2(planes + (size_t) 2 * n + i, _mm256_unpacklo_epi64(u1, u3));
+		st2(planes + (size_t) 3 * n + i, _mm256_unpackhi_epi64(u1, u3));
+		st2(planes + (size_t) 4 * n + i, _mm256_unpacklo_epi64(u4, u6));
+		st2(planes + (size_t) 5 * n + i, _mm256_unpackhi_epi64(u4, u6));
+		st2(planes + (size_t) 6 * n + i, _mm256_unpacklo_epi64(u5, u7));
+		st2(planes + (size_t) 7 * n + i, _mm256_unpackhi_epi64(u5, u7));
 	}
 	for (; i < n; i++)
 		for (uint32 b = 0; b < 8; b++)
@@ -281,15 +272,12 @@ sift_cc_alprd_decode_f8_avx2(const uint8 *codes, uint64 clen, const uint8 *right
 		{
 			const uint32 row = k0 + i;
 			const uint64 cbit = (uint64) row * 3;
-			const uint64 rbit_last = (uint64) (row + 7) * rb;
-			uint64		cw;
-			__m256i		vcodes,
-						vleft32;
+			__m256i		vcodes;
+			__m256i		vleft32;
 
-			if ((cbit >> 3) + 8 > clen || (rbit_last >> 3) + 8 > rlen)
+			if ((cbit >> 3) + 8 > clen || (((uint64) (row + 7) * rb) >> 3) + 8 > rlen)
 				break;
-			cw = alprd_ld64(codes + (cbit >> 3)) >> (cbit & 7);
-			vcodes = _mm256_and_si256(_mm256_srlv_epi32(_mm256_set1_epi32((int) (uint32) cw), vsh3), vmask3);
+			vcodes = _mm256_and_si256(_mm256_srlv_epi32(_mm256_set1_epi32((int) (uint32) (alprd_ld64(codes + (cbit >> 3)) >> (cbit & 7))), vsh3), vmask3);
 			if (nd < 8 && _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_cmpgt_epi32(vcodes, vnd_m1))) != 0)
 				return false;
 			vleft32 = _mm256_permutevar8x32_epi32(vdict, vcodes);

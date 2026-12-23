@@ -52,12 +52,12 @@ CREATE FUNCTION window_q(lo text, hi text, aggs text DEFAULT 'sum(v)') RETURNS t
 $$;
 -- the summary as built: a year, two months and the days of the window's last month from the stored cubes; plain EXPLAIN (ANALYZE) says nothing of it
 SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, ');
-                           sift_lines                           
-----------------------------------------------------------------
+                    sift_lines                     
+---------------------------------------------------
  Custom Scan (Sift Scope Summary)
  Scope Source: Stored summary
  Summary Coverage: Current
- ->  Custom Scan (Sift Join Filter) on facts f (never executed)
+ ->  Custom Scan (Sift Aggregate) (never executed)
 (4 rows)
 
 SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, SIFT, ');
@@ -154,7 +154,7 @@ SELECT * FROM sift_lines('SELECT m.group_id, count(*), sum(v) FROM facts f JOIN 
 SELECT arm, used, slug, scan_cost > 0 AS scan_cost, normal_cost > 0 AS normal_cost FROM sift.explain_why(window_q('2025-01-01', '2026-03-15')) WHERE arm = 'single';
   arm   | used | slug | scan_cost | normal_cost 
 --------+------+------+-----------+-------------
- single | f    | cost | t         | t
+ single | t    |      | t         | t
 (1 row)
 
 -- a read of a summary whose window bound is an InitPlan that reads another summary: each node counts its own read, the outer one's not cleared by the inner one

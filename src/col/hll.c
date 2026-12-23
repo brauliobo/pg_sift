@@ -9,6 +9,7 @@
 #include "col/api/ident.h"
 #include "col/api/predicate.h"
 #include "core/cmp.h"
+#include "core/popcount.h"
 
 #if defined(__x86_64__)
 #include <immintrin.h>
@@ -219,7 +220,7 @@ hll_count_zero_avx2(const uint8 *r)
 	{
 		const __m256i v = _mm256_loadu_si256((const __m256i *) (r + i));
 
-		z += (uint32) __builtin_popcount((uint32) _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, zero)));
+		z += sift_pc64((uint32) _mm256_movemask_epi8(_mm256_cmpeq_epi8(v, zero)));
 	}
 	return z;
 }

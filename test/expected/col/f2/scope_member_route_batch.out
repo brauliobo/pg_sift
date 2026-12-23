@@ -61,6 +61,7 @@ SELECT g,
        DATE '2026-01-01' + (g % 60),
        NULL,
        (1 + (g % 10))::double precision
+-- 160,000 facts (~4 rows per entity across 40,000 entities) to populate multi-part scope chunks under 64KB cache
 FROM generate_series(1, 160000) g;
 CREATE INDEX col_idx ON facts USING sift_col (id, ent_id, d, deleted_at, val)
 WITH (key_order = 'ent_id, d');

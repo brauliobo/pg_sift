@@ -87,50 +87,17 @@ static void grp_scan_v(const sift_tid *t, uint32_t n, uint32_t gid, uint32_t *cn
 	}
 	uint32_t mo = vmaxvq_u32(vmax);
 	uint32_t last = j > 0 ? (uint32_t)vgetq_lane_u64(prev_pg, 1) : UINT32_MAX;
-	for (; j < n && SIFT_GID(t[j]) == gid; j++) {
-		uint32_t pg = SIFT_BLK(t[j]) & (SIFT_GROUP_PAGES - 1);
-		uint32_t o = SIFT_OFF(t[j]);
-		if (pg != last) np++, last = pg;
-		if (o > mo) mo = o;
-	}
-	*cnt = j;
-	*npages = np;
-	*maxoff = mo;
+	sift_grp_scan_tail(t, j, n, gid, np, mo, last, cnt, npages, maxoff);
 }
 
 static void ef_pack_v(const sift_tid *t, uint32_t cnt, uint32_t ob, uint64_t x0, uint32_t l, uint8_t *lows, uint8_t *highs)
 {
-	uint64_t lo_buf[SIFT_LIST_BLOCK], hi_buf[SIFT_LIST_BLOCK];
-	const uint64x2_t m_off = vdupq_n_u64(0xffff);
-	const uint64x2_t one = vdupq_n_u64(1);
-	const uint64x2_t vx0 = vdupq_n_u64(x0);
-	const uint64x2_t vmask = vdupq_n_u64((1ull << l) - 1);
-	const int64x2_t vob = vdupq_n_s64((int64_t)ob);
-	const int64x2_t vneg_l = vdupq_n_s64(-(int64_t)l);
+	const int64x2_t vob = vdupq_n_s64((int64_t)ob), vneg_l = vdupq_n_s64(-(int64_t)l);
 	const uint64_t k01[2] = { 0, 1 };
-	uint64x2_t vk = vld1q_u64(k01);
-	const uint64x2_t v2 = vdupq_n_u64(2);
-	uint32_t k = 0;
-	for (; k + 2 <= cnt; k += 2) {
-		uint64x2_t tv = vld1q_u64(t + k);
-		uint64x2_t blk = vshlq_u64(vshrq_n_u64(tv, 16), vob);
-		uint64x2_t off = vsubq_u64(vandq_u64(tv, m_off), one);
-		uint64x2_t v = vsubq_u64(vorrq_u64(blk, off), vx0);
-		if (l) vst1q_u64(lo_buf + k, vandq_u64(v, vmask));
-		vst1q_u64(hi_buf + k, vaddq_u64(vshlq_u64(v, vneg_l), vk));
-		vk = vaddq_u64(vk, v2);
-	}
-	uint64_t mask = (1ull << l) - 1;
-	for (; k < cnt; k++) {
-		uint64_t v = ((uint64_t)SIFT_BLK(t[k]) << ob | (SIFT_OFF(t[k]) - 1)) - x0;
-		lo_buf[k] = v & mask;
-		hi_buf[k] = (v >> l) + k;
-	}
-	if (l) sift_ef_flush_lows(lo_buf, cnt, l, lows);
-	for (k = 0; k < cnt; k++) {
-		uint64_t h = hi_buf[k];
-		highs[h >> 3] |= (uint8_t)(1u << (h & 7));
-	}
+#define EFN_SR16(v) vshrq_n_u64((v), 16)
+	SIFT_EF_PACK_BODY(uint64x2_t, 2, vld1q_u64, vst1q_u64, vdupq_n_u64, vld1q_u64(k01),
+			  vshlq_u64, vshlq_u64, EFN_SR16, vandq_u64, vorrq_u64, vsubq_u64, vaddq_u64, vob, vneg_l);
+#undef EFN_SR16
 }
 
 static void postw_stats_v(const uint8_t *bound, const uint8_t *tf, uint32_t n, uint8_t *max_bound, uint32_t *nnib, uint32_t *nesc)

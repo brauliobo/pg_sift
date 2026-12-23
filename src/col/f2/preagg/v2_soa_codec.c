@@ -37,6 +37,28 @@ varint_len_u64(uint64 v)
 }
 
 #if defined(__x86_64__)
+static inline void
+bp_pack_fixed_tail(const uint64 *vals, uint32 i, uint32 n, uint8 bw, uint8 *dst)
+{
+	if (bw == 8)
+		for (; i < n; i++)
+			dst[i] = (uint8) vals[i];
+	else if (bw == 16)
+		for (; i < n; i++)
+		{
+			uint16		v16 = (uint16) vals[i];
+
+			memcpy(dst + (size_t) i * 2u, &v16, sizeof(v16));
+		}
+	else
+		for (; i < n; i++)
+		{
+			uint32		v32 = (uint32) vals[i];
+
+			memcpy(dst + (size_t) i * 4u, &v32, sizeof(v32));
+		}
+}
+
 static inline SIFT_TARGET_AVX2 __m128i
 load4_u64_to_u32_avx2(const uint64 *p)
 {
@@ -63,8 +85,6 @@ bp_pack_fixed_avx2(const uint64 *vals, uint32 n, uint8 bw, uint8 *dst)
 
 			_mm_storeu_si128((__m128i *) (dst + i), _mm_packus_epi16(w0, w1));
 		}
-		for (; i < n; i++)
-			dst[i] = (uint8) vals[i];
 	}
 	else if (bw == 16)
 	{
@@ -74,24 +94,13 @@ bp_pack_fixed_avx2(const uint64 *vals, uint32 n, uint8 bw, uint8 *dst)
 			_mm_storeu_si128((__m128i *) (dst + (size_t) i * 2u),
 							 _mm_packus_epi32(_mm_and_si128(load4_u64_to_u32_avx2(vals + i), m16),
 											  _mm_and_si128(load4_u64_to_u32_avx2(vals + i + 4), m16)));
-		for (; i < n; i++)
-		{
-			uint16		v16 = (uint16) vals[i];
-
-			memcpy(dst + (size_t) i * 2u, &v16, sizeof(v16));
-		}
 	}
 	else
 	{
 		for (; i + 4u <= n; i += 4u)
 			_mm_storeu_si128((__m128i *) (dst + (size_t) i * 4u), load4_u64_to_u32_avx2(vals + i));
-		for (; i < n; i++)
-		{
-			uint32		v32 = (uint32) vals[i];
-
-			memcpy(dst + (size_t) i * 4u, &v32, sizeof(v32));
-		}
 	}
+	bp_pack_fixed_tail(vals, i, n, bw, dst);
 }
 
 static SIFT_TARGET_AVX2 uint32
@@ -130,8 +139,6 @@ bp_pack_fixed_neon(const uint64 *vals, uint32 n, uint8 bw, uint8 *dst)
 
 			vst1q_u8(dst + i, vmovn_high_u16(vmovn_u16(w0), w1));
 		}
-		for (; i < n; i++)
-			dst[i] = (uint8) vals[i];
 	}
 	else if (bw == 16)
 	{
@@ -139,24 +146,13 @@ bp_pack_fixed_neon(const uint64 *vals, uint32 n, uint8 bw, uint8 *dst)
 			vst1q_u8(dst + (size_t) i * 2u,
 					 vreinterpretq_u8_u16(vmovn_high_u32(vmovn_u32(load4_u64_to_u32_neon(vals + i)),
 														 load4_u64_to_u32_neon(vals + i + 4))));
-		for (; i < n; i++)
-		{
-			uint16		v16 = (uint16) vals[i];
-
-			memcpy(dst + (size_t) i * 2u, &v16, sizeof(v16));
-		}
 	}
 	else
 	{
 		for (; i + 4u <= n; i += 4u)
 			vst1q_u8(dst + (size_t) i * 4u, vreinterpretq_u8_u32(load4_u64_to_u32_neon(vals + i)));
-		for (; i < n; i++)
-		{
-			uint32		v32 = (uint32) vals[i];
-
-			memcpy(dst + (size_t) i * 4u, &v32, sizeof(v32));
-		}
 	}
+	bp_pack_fixed_tail(vals, i, n, bw, dst);
 }
 
 static uint32

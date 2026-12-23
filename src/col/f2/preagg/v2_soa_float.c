@@ -7,6 +7,7 @@
 
 #include "col/f2/preagg/v2_soa_int.h"
 #include "core/cpu.h"
+#include "core/popcount.h"
 #include "core/varint.h"
 
 #include <math.h>
@@ -481,6 +482,94 @@ soa_varint_len(uint64 v)
 	return (uint32) (sift_put_varint(buf, v) - buf);
 }
 
+static inline void
+soa_minmax_nruns_tail(const uint64 *vals, uint32 i, uint32 n, uint64 bias_u,
+					  int64 mn, int64 mx, uint32 nruns,
+					  uint64 *min_out, uint64 *max_out, uint32 *nruns_out)
+{
+	for (; i < n; i++)
+	{
+		const int64 vb = (int64) (vals[i] ^ bias_u);
+
+		if (vb < mn)
+			mn = vb;
+		if (vb > mx)
+			mx = vb;
+		if (vals[i] != vals[i - 1])
+			nruns++;
+	}
+	*min_out = (uint64) mn ^ bias_u;
+	*max_out = (uint64) mx ^ bias_u;
+	*nruns_out = nruns;
+}
+
+static inline void
+soa_delta_minmax_tail(const uint64 *vals, uint32 i, uint32 n, int64 dmin, int64 dmax,
+					  int64 *dmin_out, int64 *dmax_out)
+{
+	for (; i < n; i++)
+	{
+		const int64 d = (int64) (vals[i] - vals[i - 1]);
+
+		if (d < dmin)
+			dmin = d;
+		if (d > dmax)
+			dmax = d;
+	}
+	*dmin_out = dmin;
+	*dmax_out = dmax;
+}
+
+static inline bool
+soa_exc_scan_tail(const uint64 *vals, uint32 i, uint32 n, uint64 for_base, uint64 lim,
+				  bool is_signed, uint32 max_exc, uint32 nexc, uint32 prev_idx, uint64 eb,
+				  uint32 *nexc_out, uint64 *extra_bytes_out)
+{
+	for (; i < n; i++)
+	{
+		if (vals[i] - for_base > lim)
+		{
+			if (++nexc > max_exc)
+				return false;
+			eb += soa_varint_len(i - prev_idx) +
+				soa_varint_len(is_signed ? sift_zigzag((int64) vals[i]) : vals[i]);
+			prev_idx = i;
+		}
+	}
+	*nexc_out = nexc;
+	*extra_bytes_out = eb;
+	return true;
+}
+
+static inline bool
+soa_simd_ready(uint32 n, uint32 min_avx2, uint32 min_neon)
+{
+#if defined(__x86_64__)
+	(void) min_neon;
+	return n >= min_avx2 && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2);
+#elif defined(SIFT_HAVE_NEON)
+	(void) min_avx2;
+	return n >= min_neon && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON);
+#else
+	(void) n;
+	(void) min_avx2;
+	(void) min_neon;
+	return false;
+#endif
+}
+
+static inline void
+soa_reduce4_i64(const int64 *mn_arr, const int64 *mx_arr, int64 *mn, int64 *mx)
+{
+	for (int k = 0; k < 4; k++)
+	{
+		if (mn_arr[k] < *mn)
+			*mn = mn_arr[k];
+		if (mx_arr[k] > *mx)
+			*mx = mx_arr[k];
+	}
+}
+
 #if defined(__x86_64__)
 static SIFT_TARGET_AVX2 void
 scan_minmax_nruns_avx2(const uint64 *vals, uint32 n, bool is_signed,
@@ -504,7 +593,7 @@ scan_minmax_nruns_avx2(const uint64 *vals, uint32 n, bool is_signed,
 		const __m256i eq = _mm256_cmpeq_epi64(v, prev);
 		const __m256i vb = _mm256_xor_si256(v, bias);
 
-		nruns += 4u - (uint32) __builtin_popcount((uint32) _mm256_movemask_pd((__m256d) eq));
+		nruns += 4u - sift_pc64((uint32) _mm256_movemask_pd((__m256d) eq));
 		vmin = _mm256_blendv_epi8(vmin, vb, _mm256_cmpgt_epi64(vmin, vb));
 		vmax = _mm256_blendv_epi8(vmax, vb, _mm256_cmpgt_epi64(vb, vmax));
 	}
@@ -512,27 +601,8 @@ scan_minmax_nruns_avx2(const uint64 *vals, uint32 n, bool is_signed,
 	_mm256_storeu_si256((__m256i *) mx_arr, vmax);
 	mn = mn_arr[0];
 	mx = mx_arr[0];
-	for (int k = 1; k < 4; k++)
-	{
-		if (mn_arr[k] < mn)
-			mn = mn_arr[k];
-		if (mx_arr[k] > mx)
-			mx = mx_arr[k];
-	}
-	for (; i < n; i++)
-	{
-		const int64 vb = (int64) (vals[i] ^ bias_u);
-
-		if (vb < mn)
-			mn = vb;
-		if (vb > mx)
-			mx = vb;
-		if (vals[i] != vals[i - 1])
-			nruns++;
-	}
-	*min_out = (uint64) mn ^ bias_u;
-	*max_out = (uint64) mx ^ bias_u;
-	*nruns_out = nruns;
+	soa_reduce4_i64(mn_arr, mx_arr, &mn, &mx);
+	soa_minmax_nruns_tail(vals, i, n, bias_u, mn, mx, nruns, min_out, max_out, nruns_out);
 }
 
 static SIFT_TARGET_AVX2 void
@@ -557,24 +627,8 @@ delta_minmax_avx2(const uint64 *vals, uint32 n, int64 *dmin_out, int64 *dmax_out
 	}
 	_mm256_storeu_si256((__m256i *) mn_arr, vmin);
 	_mm256_storeu_si256((__m256i *) mx_arr, vmax);
-	for (int k = 0; k < 4; k++)
-	{
-		if (mn_arr[k] < dmin)
-			dmin = mn_arr[k];
-		if (mx_arr[k] > dmax)
-			dmax = mx_arr[k];
-	}
-	for (; i < n; i++)
-	{
-		const int64 d = (int64) (vals[i] - vals[i - 1]);
-
-		if (d < dmin)
-			dmin = d;
-		if (d > dmax)
-			dmax = d;
-	}
-	*dmin_out = dmin;
-	*dmax_out = dmax;
+	soa_reduce4_i64(mn_arr, mx_arr, &dmin, &dmax);
+	soa_delta_minmax_tail(vals, i, n, dmin, dmax, dmin_out, dmax_out);
 }
 
 static SIFT_TARGET_AVX2 bool
@@ -607,20 +661,7 @@ exc_scan_avx2(const uint64 *vals, uint32 n, uint64 for_base, uint64 lim,
 			prev_idx = idx;
 		}
 	}
-	for (; i < n; i++)
-	{
-		if (vals[i] - for_base > lim)
-		{
-			if (++nexc > max_exc)
-				return false;
-			eb += soa_varint_len(i - prev_idx) +
-				soa_varint_len(is_signed ? sift_zigzag((int64) vals[i]) : vals[i]);
-			prev_idx = i;
-		}
-	}
-	*nexc_out = nexc;
-	*extra_bytes_out = eb;
-	return true;
+	return soa_exc_scan_tail(vals, i, n, for_base, lim, is_signed, max_exc, nexc, prev_idx, eb, nexc_out, extra_bytes_out);
 }
 
 static SIFT_TARGET_AVX2 void
@@ -679,20 +720,7 @@ scan_minmax_nruns_neon(const uint64 *vals, uint32 n, bool is_signed,
 	}
 	mn = Min(vgetq_lane_s64(vmin, 0), vgetq_lane_s64(vmin, 1));
 	mx = Max(vgetq_lane_s64(vmax, 0), vgetq_lane_s64(vmax, 1));
-	for (; i < n; i++)
-	{
-		const int64 vb = (int64) (vals[i] ^ bias_u);
-
-		if (vb < mn)
-			mn = vb;
-		if (vb > mx)
-			mx = vb;
-		if (vals[i] != vals[i - 1])
-			nruns++;
-	}
-	*min_out = (uint64) mn ^ bias_u;
-	*max_out = (uint64) mx ^ bias_u;
-	*nruns_out = nruns;
+	soa_minmax_nruns_tail(vals, i, n, bias_u, mn, mx, nruns, min_out, max_out, nruns_out);
 }
 
 static void
@@ -713,17 +741,7 @@ delta_minmax_neon(const uint64 *vals, uint32 n, int64 *dmin_out, int64 *dmax_out
 	}
 	dmin = Min(dmin, Min(vgetq_lane_s64(vmin, 0), vgetq_lane_s64(vmin, 1)));
 	dmax = Max(dmax, Max(vgetq_lane_s64(vmax, 0), vgetq_lane_s64(vmax, 1)));
-	for (; i < n; i++)
-	{
-		const int64 d = (int64) (vals[i] - vals[i - 1]);
-
-		if (d < dmin)
-			dmin = d;
-		if (d > dmax)
-			dmax = d;
-	}
-	*dmin_out = dmin;
-	*dmax_out = dmax;
+	soa_delta_minmax_tail(vals, i, n, dmin, dmax, dmin_out, dmax_out);
 }
 
 static void
@@ -755,95 +773,41 @@ void
 sift_soa_scan_minmax_nruns(const uint64 *vals, uint32 n, bool is_signed,
 						   uint64 *min_out, uint64 *max_out, uint32 *nruns_out)
 {
-#if defined(__x86_64__)
-	if (n >= 8u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+	if (soa_simd_ready(n, 8u, 4u))
 	{
+#if defined(__x86_64__)
 		scan_minmax_nruns_avx2(vals, n, is_signed, min_out, max_out, nruns_out);
 		return;
-	}
 #elif defined(SIFT_HAVE_NEON)
-	if (n >= 4u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
-	{
 		scan_minmax_nruns_neon(vals, n, is_signed, min_out, max_out, nruns_out);
 		return;
-	}
 #endif
+	}
 	{
-		uint32		nruns = 1;
+		const uint64 bias_u = is_signed ? UINT64_C(0) : UINT64_C(0x8000000000000000);
+		const int64 first = (int64) (vals[0] ^ bias_u);
 
-		if (is_signed)
-		{
-			int64		mn = (int64) vals[0],
-						mx = (int64) vals[0];
-
-			for (uint32 i = 1; i < n; i++)
-			{
-				const int64 s = (int64) vals[i];
-
-				if (s < mn)
-					mn = s;
-				if (s > mx)
-					mx = s;
-				if (vals[i] != vals[i - 1])
-					nruns++;
-			}
-			*min_out = (uint64) mn;
-			*max_out = (uint64) mx;
-		}
-		else
-		{
-			uint64		mn = vals[0],
-						mx = vals[0];
-
-			for (uint32 i = 1; i < n; i++)
-			{
-				const uint64 u = vals[i];
-
-				if (u < mn)
-					mn = u;
-				if (u > mx)
-					mx = u;
-				if (u != vals[i - 1])
-					nruns++;
-			}
-			*min_out = mn;
-			*max_out = mx;
-		}
-		*nruns_out = nruns;
+		soa_minmax_nruns_tail(vals, 1, n, bias_u, first, first, 1, min_out, max_out, nruns_out);
 	}
 }
 
 void
 sift_soa_delta_minmax(const uint64 *vals, uint32 n, int64 *dmin_out, int64 *dmax_out)
 {
-#if defined(__x86_64__)
-	if (n >= 8u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+	if (soa_simd_ready(n, 8u, 4u))
 	{
+#if defined(__x86_64__)
 		delta_minmax_avx2(vals, n, dmin_out, dmax_out);
 		return;
-	}
 #elif defined(SIFT_HAVE_NEON)
-	if (n >= 4u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
-	{
 		delta_minmax_neon(vals, n, dmin_out, dmax_out);
 		return;
-	}
 #endif
+	}
 	{
-		int64		dmin = (int64) (vals[1] - vals[0]);
-		int64		dmax = dmin;
+		const int64 d0 = (int64) (vals[1] - vals[0]);
 
-		for (uint32 i = 2; i < n; i++)
-		{
-			const int64 d = (int64) (vals[i] - vals[i - 1]);
-
-			if (d < dmin)
-				dmin = d;
-			if (d > dmax)
-				dmax = d;
-		}
-		*dmin_out = dmin;
-		*dmax_out = dmax;
+		soa_delta_minmax_tail(vals, 2, n, d0, d0, dmin_out, dmax_out);
 	}
 }
 
@@ -852,47 +816,26 @@ sift_soa_exc_scan(const uint64 *vals, uint32 n, uint64 for_base, uint64 lim,
 				  bool is_signed, uint32 max_exc, uint32 *nexc_out, uint64 *extra_bytes_out)
 {
 #if defined(__x86_64__)
-	if (n >= 16u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+	if (soa_simd_ready(n, 16u, 16u))
 		return exc_scan_avx2(vals, n, for_base, lim, is_signed, max_exc, nexc_out, extra_bytes_out);
 #endif
-	{
-		uint32		nexc = 0;
-		uint32		prev_idx = 0;
-		uint64		eb = 0;
-
-		for (uint32 i = 0; i < n; i++)
-		{
-			if (vals[i] - for_base > lim)
-			{
-				if (++nexc > max_exc)
-					return false;
-				eb += soa_varint_len(i - prev_idx) +
-					soa_varint_len(is_signed ? sift_zigzag((int64) vals[i]) : vals[i]);
-				prev_idx = i;
-			}
-		}
-		*nexc_out = nexc;
-		*extra_bytes_out = eb;
-		return true;
-	}
+	return soa_exc_scan_tail(vals, 0, n, for_base, lim, is_signed, max_exc, 0, 0, 0, nexc_out, extra_bytes_out);
 }
+
+#if defined(__x86_64__)
+#define SOA_SIMD_DISPATCH(n, avx2_fn, neon_fn, ...) \
+	do { if (soa_simd_ready((n), 8u, 4u)) { avx2_fn(__VA_ARGS__); return; } } while (0)
+#elif defined(SIFT_HAVE_NEON)
+#define SOA_SIMD_DISPATCH(n, avx2_fn, neon_fn, ...) \
+	do { if (soa_simd_ready((n), 8u, 4u)) { neon_fn(__VA_ARGS__); return; } } while (0)
+#else
+#define SOA_SIMD_DISPATCH(n, avx2_fn, neon_fn, ...) ((void) 0)
+#endif
 
 void
 sift_soa_sub_base_u64(const uint64 *vals, uint32 n, uint64 base, uint64 *out)
 {
-#if defined(__x86_64__)
-	if (n >= 8u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
-	{
-		sub_base_u64_avx2(vals, n, base, out);
-		return;
-	}
-#elif defined(SIFT_HAVE_NEON)
-	if (n >= 4u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
-	{
-		sub_base_u64_neon(vals, n, base, out);
-		return;
-	}
-#endif
+	SOA_SIMD_DISPATCH(n, sub_base_u64_avx2, sub_base_u64_neon, vals, n, base, out);
 	for (uint32 i = 0; i < n; i++)
 		out[i] = vals[i] - base;
 }
@@ -900,19 +843,8 @@ sift_soa_sub_base_u64(const uint64 *vals, uint32 n, uint64 base, uint64 *out)
 void
 sift_soa_sub_delta_u64(const uint64 *vals, uint32 n, uint64 delta_min, uint64 *out)
 {
-#if defined(__x86_64__)
-	if (n >= 8u && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
-	{
-		sub_delta_u64_avx2(vals, n, delta_min, out);
-		return;
-	}
-#elif defined(SIFT_HAVE_NEON)
-	if (n >= 4u && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
-	{
-		sub_delta_u64_neon(vals, n, delta_min, out);
-		return;
-	}
-#endif
+	SOA_SIMD_DISPATCH(n, sub_delta_u64_avx2, sub_delta_u64_neon, vals, n, delta_min, out);
 	for (uint32 i = 1; i < n; i++)
 		out[i - 1u] = (vals[i] - vals[i - 1u]) - delta_min;
 }
+#undef SOA_SIMD_DISPATCH

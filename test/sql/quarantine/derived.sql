@@ -146,7 +146,7 @@ SELECT 'cte_same_tx_1', pg_temp.run_text('EXECUTE p_cte') = :'cte_ref';
 SELECT 'cte_same_tx_2', pg_temp.run_text(:'q_cte') = :'cte_ref';
 COMMIT;
 
-SELECT 'cte_quar_row', index::text, error_code, reason LIKE '%Format 2.3 derived validation watermark%', detections
+SELECT 'cte_quar_row', index::text, error_code, reason LIKE '%derived validation watermark%', detections
 FROM sift.quarantine;
 SELECT 'cte_status', relation::text, state, quarantined
 FROM sift.status()

@@ -122,8 +122,7 @@ src/bm25/wbind.c	18
 src/col/am/options.c	18
 src/col/codec/filter.c	20
 src/col/codec/get.c	34
-src/col/codec/kern.c	11
-src/col/codec/vec.h	31
+src/col/codec/vec.h	16
 src/col/f1/amscan/amscan.c	8
 src/col/f1/amscan/ordered.c	16
 src/col/f1/amscan/ordpath.c	20

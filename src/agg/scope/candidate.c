@@ -18,6 +18,7 @@
 
 #include "agg/plan/part.h"
 #include "agg/refuse.h"
+#include "core/float4.h"
 #include "agg/scope/scope.h"
 #include "core/catalog.h"
 #include "core/derived.h"
@@ -190,7 +191,7 @@ stat_slot_has_nan(HeapTuple stats, int kind, Oid typid)
 		return false;
 	for (int i = 0; i < slot.nvalues; i++)
 	{
-		const double v = typid == FLOAT4OID ? (double) DatumGetFloat4(slot.values[i]) : DatumGetFloat8(slot.values[i]);
+		const double v = typid == FLOAT4OID ? sift_f4_datum_wide(slot.values[i]) : DatumGetFloat8(slot.values[i]);
 
 		if (isnan(v))
 		{

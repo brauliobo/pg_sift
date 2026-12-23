@@ -21,15 +21,29 @@ sift_scope_spans_valid(const ScopePlaneSpan *spans, uint32 nspans, uint64 rawlen
 }
 
 static void
-transpose_u8_scalar(uint8 *dst, const uint8 *src, uint64 rows, uint64 cols)
+transpose_u8_tail(uint8 *dst, const uint8 *src, uint64 rows, uint64 cols, uint64 r, uint64 cols8)
 {
-	for (uint64 r = 0; r < rows; r++)
+	if (cols8 < cols)
+		for (uint64 rr = 0; rr < r; rr++)
+		{
+			const uint8 *srow = src + rr * cols;
+
+			for (uint64 c = cols8; c < cols; c++)
+				dst[c * rows + rr] = srow[c];
+		}
+	for (; r < rows; r++)
 	{
 		const uint8 *srow = src + r * cols;
 
 		for (uint64 c = 0; c < cols; c++)
 			dst[c * rows + r] = srow[c];
 	}
+}
+
+static void
+transpose_u8_scalar(uint8 *dst, const uint8 *src, uint64 rows, uint64 cols)
+{
+	transpose_u8_tail(dst, src, rows, cols, 0, cols);
 }
 
 #if defined(__x86_64__)
@@ -54,19 +68,18 @@ transpose_16x8_avx2(uint8 *dst, const uint8 *src, uint64 rows, uint64 cols, uint
 		const __m256i u1 = _mm256_unpackhi_epi16(t0, t1);
 		const __m256i u2 = _mm256_unpacklo_epi16(t2, t3);
 		const __m256i u3 = _mm256_unpackhi_epi16(t2, t3);
-		const __m256i v0 = _mm256_permute4x64_epi64(_mm256_unpacklo_epi32(u0, u2), 0xD8);
-		const __m256i v1 = _mm256_permute4x64_epi64(_mm256_unpackhi_epi32(u0, u2), 0xD8);
-		const __m256i v2 = _mm256_permute4x64_epi64(_mm256_unpacklo_epi32(u1, u3), 0xD8);
-		const __m256i v3 = _mm256_permute4x64_epi64(_mm256_unpackhi_epi32(u1, u3), 0xD8);
+		const __m256i v[4] = {
+			_mm256_permute4x64_epi64(_mm256_unpacklo_epi32(u0, u2), 0xD8),
+			_mm256_permute4x64_epi64(_mm256_unpackhi_epi32(u0, u2), 0xD8),
+			_mm256_permute4x64_epi64(_mm256_unpacklo_epi32(u1, u3), 0xD8),
+			_mm256_permute4x64_epi64(_mm256_unpackhi_epi32(u1, u3), 0xD8)
+		};
 
-		_mm_storeu_si128((__m128i *) (dst + (c0 + 0) * rows + r0), _mm256_castsi256_si128(v0));
-		_mm_storeu_si128((__m128i *) (dst + (c0 + 1) * rows + r0), _mm256_extracti128_si256(v0, 1));
-		_mm_storeu_si128((__m128i *) (dst + (c0 + 2) * rows + r0), _mm256_castsi256_si128(v1));
-		_mm_storeu_si128((__m128i *) (dst + (c0 + 3) * rows + r0), _mm256_extracti128_si256(v1, 1));
-		_mm_storeu_si128((__m128i *) (dst + (c0 + 4) * rows + r0), _mm256_castsi256_si128(v2));
-		_mm_storeu_si128((__m128i *) (dst + (c0 + 5) * rows + r0), _mm256_extracti128_si256(v2, 1));
-		_mm_storeu_si128((__m128i *) (dst + (c0 + 6) * rows + r0), _mm256_castsi256_si128(v3));
-		_mm_storeu_si128((__m128i *) (dst + (c0 + 7) * rows + r0), _mm256_extracti128_si256(v3, 1));
+		for (uint32 k = 0; k < 4; k++)
+		{
+			_mm_storeu_si128((__m128i *) (dst + (c0 + 2 * k) * rows + r0), _mm256_castsi256_si128(v[k]));
+			_mm_storeu_si128((__m128i *) (dst + (c0 + 2 * k + 1) * rows + r0), _mm256_extracti128_si256(v[k], 1));
+		}
 	}
 }
 
@@ -86,19 +99,18 @@ transpose_8x8_avx2(uint8 *dst, const uint8 *src, uint64 rows, uint64 cols, uint6
 		const __m128i u1 = _mm_unpackhi_epi16(t0, t1);
 		const __m128i u2 = _mm_unpacklo_epi16(t2, t3);
 		const __m128i u3 = _mm_unpackhi_epi16(t2, t3);
-		const __m128i v0 = _mm_unpacklo_epi32(u0, u2);
-		const __m128i v1 = _mm_unpackhi_epi32(u0, u2);
-		const __m128i v2 = _mm_unpacklo_epi32(u1, u3);
-		const __m128i v3 = _mm_unpackhi_epi32(u1, u3);
+		const __m128i v[4] = {
+			_mm_unpacklo_epi32(u0, u2),
+			_mm_unpackhi_epi32(u0, u2),
+			_mm_unpacklo_epi32(u1, u3),
+			_mm_unpackhi_epi32(u1, u3)
+		};
 
-		_mm_storel_epi64((__m128i *) (dst + (c0 + 0) * rows + r0), v0);
-		_mm_storel_epi64((__m128i *) (dst + (c0 + 1) * rows + r0), _mm_srli_si128(v0, 8));
-		_mm_storel_epi64((__m128i *) (dst + (c0 + 2) * rows + r0), v1);
-		_mm_storel_epi64((__m128i *) (dst + (c0 + 3) * rows + r0), _mm_srli_si128(v1, 8));
-		_mm_storel_epi64((__m128i *) (dst + (c0 + 4) * rows + r0), v2);
-		_mm_storel_epi64((__m128i *) (dst + (c0 + 5) * rows + r0), _mm_srli_si128(v2, 8));
-		_mm_storel_epi64((__m128i *) (dst + (c0 + 6) * rows + r0), v3);
-		_mm_storel_epi64((__m128i *) (dst + (c0 + 7) * rows + r0), _mm_srli_si128(v3, 8));
+		for (uint32 k = 0; k < 4; k++)
+		{
+			_mm_storel_epi64((__m128i *) (dst + (c0 + 2 * k) * rows + r0), v[k]);
+			_mm_storel_epi64((__m128i *) (dst + (c0 + 2 * k + 1) * rows + r0), _mm_srli_si128(v[k], 8));
+		}
 	}
 }
 
@@ -114,21 +126,7 @@ transpose_u8_avx2(uint8 *dst, const uint8 *src, uint64 rows, uint64 cols)
 	for (; r + 8 <= rows; r += 8)
 		for (uint64 c = 0; c < cols8; c += 8)
 			transpose_8x8_avx2(dst, src, rows, cols, r, c);
-	if (cols8 < cols)
-		for (uint64 rr = 0; rr < r; rr++)
-		{
-			const uint8 *srow = src + rr * cols;
-
-			for (uint64 c = cols8; c < cols; c++)
-				dst[c * rows + rr] = srow[c];
-		}
-	for (; r < rows; r++)
-	{
-		const uint8 *srow = src + r * cols;
-
-		for (uint64 c = 0; c < cols; c++)
-			dst[c * rows + r] = srow[c];
-	}
+	transpose_u8_tail(dst, src, rows, cols, r, cols8);
 }
 #elif defined(SIFT_HAVE_NEON)
 static void
@@ -178,21 +176,7 @@ transpose_u8_neon(uint8 *dst, const uint8 *src, uint64 rows, uint64 cols)
 	for (; r + 8 <= rows; r += 8)
 		for (uint64 c = 0; c < cols8; c += 8)
 			transpose_8x8_neon(dst, src, rows, cols, r, c);
-	if (cols8 < cols)
-		for (uint64 rr = 0; rr < r; rr++)
-		{
-			const uint8 *srow = src + rr * cols;
-
-			for (uint64 c = cols8; c < cols; c++)
-				dst[c * rows + rr] = srow[c];
-		}
-	for (; r < rows; r++)
-	{
-		const uint8 *srow = src + r * cols;
-
-		for (uint64 c = 0; c < cols; c++)
-			dst[c * rows + r] = srow[c];
-	}
+	transpose_u8_tail(dst, src, rows, cols, r, cols8);
 }
 #endif
 
@@ -206,21 +190,24 @@ sift_scope_planes_move(char *to, const char *from, uint64 nrec, uint32 width, bo
 		return;
 	if (rows == 1 || cols == 1)
 	{
-		memcpy(to, from, (Size) (rows * cols));
+		memcpy(to, from, (Size) rows * cols);
 		return;
 	}
+	if (rows >= 8 && cols >= 8)
+	{
 #if defined(__x86_64__)
-	if (rows >= 8 && cols >= 8 && sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
-	{
-		transpose_u8_avx2((uint8 *) to, (const uint8 *) from, rows, cols);
-		return;
-	}
+		if (sift_cpu.active >= SIFT_SIMD_AVX2 && (sift_cpu.flags & SIFT_CPU_AVX2))
+		{
+			transpose_u8_avx2((uint8 *) to, (const uint8 *) from, rows, cols);
+			return;
+		}
 #elif defined(SIFT_HAVE_NEON)
-	if (rows >= 8 && cols >= 8 && sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
-	{
-		transpose_u8_neon((uint8 *) to, (const uint8 *) from, rows, cols);
-		return;
-	}
+		if (sift_cpu.active >= SIFT_SIMD_NEON && (sift_cpu.flags & SIFT_CPU_NEON))
+		{
+			transpose_u8_neon((uint8 *) to, (const uint8 *) from, rows, cols);
+			return;
+		}
 #endif
+	}
 	transpose_u8_scalar((uint8 *) to, (const uint8 *) from, rows, cols);
 }

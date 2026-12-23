@@ -7,7 +7,7 @@ cte_prep_before|t
 cte_error_strict|t|t
 check_strict_no_quar|t|t|t
 WARNING:  sift_preagg index "mapped_broken" could not be opened during execution; skipping candidate
-DETAIL:  XX002: sift index "mapped_broken" is corrupted: Block 5 has an invalid Format 2.3 derived validation watermark.
+DETAIL:  XX002: sift index "mapped_broken" is corrupted: Block 5 has an invalid derived validation watermark.
 cte_same_tx_1|t
 cte_same_tx_2|t
 cte_quar_row|mapped_broken|XX002|t|1
@@ -20,7 +20,7 @@ maint_while_quar|t|t|t|t
 cte_recovered|t|t|t
 pa_cold_error_strict|t|t
 WARNING:  sift_preagg index "metrics_pa" could not be opened during execution; skipping candidate
-DETAIL:  XX002: sift index "metrics_pa" is corrupted: Block 4 has an invalid Format 2.3 derived validation watermark.
+DETAIL:  XX002: sift index "metrics_pa" is corrupted: Block 4 has an invalid derived validation watermark.
 pa_cold_quar_1|t
 pa_cold_quar_2|t
 pa_cold_quar_row|metrics_pa|XX002|1
@@ -28,7 +28,7 @@ pa_reindexed|t|t
 proj_prep_before|t
 proj_error_strict|t|t
 WARNING:  sift_proj index "metrics_proj" could not be opened during execution; skipping candidate
-DETAIL:  XX002: sift index "metrics_proj" is corrupted: Block 4 has an invalid Format 2.3 derived validation watermark.
+DETAIL:  XX002: sift index "metrics_proj" is corrupted: Block 4 has an invalid derived validation watermark.
 proj_quar_1|t
 proj_quar_2|t
 proj_quar_row|metrics_proj|XX002|1

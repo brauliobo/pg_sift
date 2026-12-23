@@ -198,7 +198,7 @@ pack_dim_plans(SiftF2ScopeFuse *fz, const SiftScopeDimPlan *plans)
 			return false;
 	if (total == fz->size)
 		return true;
-	fz->h = repalloc_huge(fz->h, total);
+	fz->h = repalloc_huge(fz->h, total); /* check-memory: allow fused build header holds pair maps and dim plans */
 	for (int s = 0; s < fz->h->nscopes; s++)
 	{
 		FuseScope  *fs = &fz->h->scope[s];

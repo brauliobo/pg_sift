@@ -54,8 +54,7 @@ CC_FN(unpack32)(const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *d
 
 	if (W == 0)
 	{
-		for (uint64 i = 0; i < (uint64) rows * 32; i++)
-			dst[i] = base;
+		sift_cc_fill_u32(dst, rows, base);
 		return;
 	}
 	while (rows)
@@ -72,7 +71,7 @@ CC_FN(unpack32)(const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *d
 			for (int q = 0; q < CC_NV; q++)
 				*(cc_vu32 *) (dst + r * 32 + q * CC_LANES) = v[q];
 		}
-		src += R == 32 ? (size_t) 32 * W : (size_t) 32 * ((R * W + 31) / 32);
+		src += sift_cc_pack_stride(R, W);
 		dst += R * 32;
 		rows -= R;
 	}
@@ -119,7 +118,7 @@ CC_FN(pack32)(const uint32 *src, uint32 W, uint32 rows, uint32 *dst)
 			}
 		}
 		src += R * 32;
-		dst += R == 32 ? (size_t) 32 * W : (size_t) 32 * ((R * W + 31) / 32);
+		dst += sift_cc_pack_stride(R, W);
 		rows -= R;
 	}
 }
@@ -173,21 +172,7 @@ CC_FN(i64_stats_delta)(const int64 *v, uint32 n, int64 *mn, int64 *mx, int64 *dm
 		dhi = vdhi[k] > dhi ? vdhi[k] : dhi;
 		runs += (uint32) vruns[k];
 	}
-	for (; i < n; i++)
-	{
-		int64		d = (int64) ((uint64) v[i] - (uint64) v[i - 1]);
-
-		lo = v[i] < lo ? v[i] : lo;
-		hi = v[i] > hi ? v[i] : hi;
-		dlo = d < dlo ? d : dlo;
-		dhi = d > dhi ? d : dhi;
-		runs += d != 0;
-	}
-	*mn = lo;
-	*mx = hi;
-	*dmin = dlo;
-	*dmax = dhi;
-	*nruns = runs;
+	sift_cc_i64_stats_delta_tail(v, i, n, lo, hi, dlo, dhi, runs, mn, mx, dmin, dmax, nruns);
 }
 
 static inline void
@@ -309,6 +294,21 @@ CC_FN(unpack_range32)(const uint32 *src, uint32 W, uint32 rows, uint32 lo, uint3
 #endif
 
 /* dst[0] = first, dst[i] = dst[i - 1] + a[i] + add: the block prefix of the first vector has a[0] zeroed, later ones carry the last lane forward */
+#define CC_PREFIX_TAIL(UT, DT, a, i, n, dst, first, add) \
+	do { \
+		if ((i) < (n)) \
+		{ \
+			UT run = (i) ? (UT) (dst)[(i) - 1] : (UT) (first); \
+			if ((i) == 0) \
+				(dst)[0] = (DT) run; \
+			for (uint32 k = (i) ? (i) : 1; k < (n); k++) \
+			{ \
+				run += (UT) (a)[k] + (UT) (add); \
+				(dst)[k] = (DT) run; \
+			} \
+		} \
+	} while (0)
+
 static inline void
 CC_FN(prefix32)(const uint32 *a, uint32 n, uint32 *dst, uint32 first, uint32 add)
 {
@@ -329,18 +329,7 @@ CC_FN(prefix32)(const uint32 *a, uint32 n, uint32 *dst, uint32 first, uint32 add
 		*(cc_vu32 *) (dst + i) = x;
 		carry = CC_SHUF(x, x, CC_TOP, 0, CC_L32);
 	}
-	if (i < n)
-	{
-		uint32		run = i ? dst[i - 1] : first;
-
-		if (i == 0)
-			dst[0] = run;
-		for (uint32 k = i ? i : 1; k < n; k++)
-		{
-			run += a[k] + add;
-			dst[k] = run;
-		}
-	}
+	CC_PREFIX_TAIL(uint32, uint32, a, i, n, dst, first, add);
 }
 
 static inline void
@@ -363,19 +352,9 @@ CC_FN(prefix64)(const uint32 *a, uint32 n, int64 *dst, int64 first, int64 add)
 		*(cc_vu64 *) (dst + i) = x;
 		carry = CC_SHUF(x, x, CC_TOP, 0, CC_L64);
 	}
-	if (i < n)
-	{
-		uint64		run = i ? (uint64) dst[i - 1] : (uint64) first;
-
-		if (i == 0)
-			dst[0] = (int64) run;
-		for (uint32 k = i ? i : 1; k < n; k++)
-		{
-			run += (uint64) a[k] + (uint64) add;
-			dst[k] = (int64) run;
-		}
-	}
+	CC_PREFIX_TAIL(uint64, int64, a, i, n, dst, first, add);
 }
+#undef CC_PREFIX_TAIL
 
 static inline uint32
 CC_FN(max32)(const uint32 *a, uint32 n)

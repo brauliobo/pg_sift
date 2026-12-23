@@ -17,8 +17,10 @@ DATA ?= data
 HARNESS ?= harness
 MODULE   = $(SRC)/bm25/analyze
 OBJDIR   = $(HARNESS).$(if $(SANITIZE),asan,plain).obj
-OBJS     = $(addprefix $(OBJDIR)/,harness.o pgshim.o mcxtshim.o analyze.o config.o stem.o)
+OBJS     = $(addprefix $(OBJDIR)/,harness.o cpushim.o pgshim.o mcxtshim.o analyze.o config.o stem.o)
 vpath %.c $(MODULE) $(COMMON)
+
+$(OBJDIR)/cpushim.o: CFLAGS += -DSIFT_CPUSHIM_DETECT_ONLY -DSIFT_CPUSHIM_NO_SIFT_K
 
 $(HARNESS): $(OBJS)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LIBS)

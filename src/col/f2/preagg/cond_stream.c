@@ -525,6 +525,40 @@ cmp_str(const char *a, uint32 alen, SiftPreaggCondOp op, const char *b, uint32 b
 	return cmp_i64(c, op, 0);
 }
 
+static inline void
+cmp_f64_tail(const double *a, uint32 i, uint32 n, SiftPreaggCondOp op, double rhs, uint64 *dst)
+{
+	for (; i < n; i++)
+		if (cmp_f64(a[i], op, rhs))
+			sift_col_bit_set(dst, i);
+}
+
+#define CMP_F64_SIMD_BODY(STEP, VTYPE, RTYPE, SET1, LOAD, EQ, NE, LT, LE, GT, GE, ZERO, TOMASK) \
+	do { \
+		const VTYPE vr = SET1(rhs); \
+		uint32 i = 0; \
+		for (; i + (STEP) <= n; i += (STEP)) \
+		{ \
+			const VTYPE vl = LOAD(a + i); \
+			RTYPE res; \
+			uint64 m; \
+			switch (op) \
+			{ \
+				case SIFT_PCOND_EQ: res = EQ(vl, vr); break; \
+				case SIFT_PCOND_NE: res = NE(vl, vr); break; \
+				case SIFT_PCOND_LT: res = LT(vl, vr); break; \
+				case SIFT_PCOND_LE: res = LE(vl, vr); break; \
+				case SIFT_PCOND_GT: res = GT(vl, vr); break; \
+				case SIFT_PCOND_GE: res = GE(vl, vr); break; \
+				default: res = ZERO; break; \
+			} \
+			m = TOMASK(res); \
+			if (m != 0) \
+				dst[i >> 6] |= m << (i & 63u); \
+		} \
+		cmp_f64_tail(a, i, n, op, rhs, dst); \
+	} while (0)
+
 #if defined(__x86_64__)
 static SIFT_TARGET_AVX2 uint32
 bools_to_bits_avx2(const bool *flags, uint32 n, uint64 *dst)
@@ -546,32 +580,23 @@ bools_to_bits_avx2(const bool *flags, uint32 n, uint64 *dst)
 static SIFT_TARGET_AVX2 void
 cmp_f64_batch_avx2(const double *a, uint32 n, SiftPreaggCondOp op, double rhs, uint64 *dst)
 {
-	const __m256d vr = _mm256_set1_pd(rhs);
-	uint32		i = 0;
-
-	for (; i + 4u <= n; i += 4u)
-	{
-		const __m256d vl = _mm256_loadu_pd(a + i);
-		__m256d		res;
-		uint64		m;
-
-		switch (op)
-		{
-			case SIFT_PCOND_EQ: res = _mm256_cmp_pd(vl, vr, _CMP_EQ_OQ); break;
-			case SIFT_PCOND_NE: res = _mm256_cmp_pd(vl, vr, _CMP_NEQ_UQ); break;
-			case SIFT_PCOND_LT: res = _mm256_cmp_pd(vl, vr, _CMP_LT_OQ); break;
-			case SIFT_PCOND_LE: res = _mm256_cmp_pd(vl, vr, _CMP_LE_OQ); break;
-			case SIFT_PCOND_GT: res = _mm256_cmp_pd(vl, vr, _CMP_GT_OQ); break;
-			case SIFT_PCOND_GE: res = _mm256_cmp_pd(vl, vr, _CMP_GE_OQ); break;
-			default: res = _mm256_setzero_pd(); break;
-		}
-		m = (uint64) (uint32) _mm256_movemask_pd(res);
-		if (m != 0)
-			dst[i >> 6] |= m << (i & 63u);
-	}
-	for (; i < n; i++)
-		if (cmp_f64(a[i], op, rhs))
-			sift_col_bit_set(dst, i);
+#define AVX2_CMP_EQ(x, y) _mm256_cmp_pd((x), (y), _CMP_EQ_OQ)
+#define AVX2_CMP_NE(x, y) _mm256_cmp_pd((x), (y), _CMP_NEQ_UQ)
+#define AVX2_CMP_LT(x, y) _mm256_cmp_pd((x), (y), _CMP_LT_OQ)
+#define AVX2_CMP_LE(x, y) _mm256_cmp_pd((x), (y), _CMP_LE_OQ)
+#define AVX2_CMP_GT(x, y) _mm256_cmp_pd((x), (y), _CMP_GT_OQ)
+#define AVX2_CMP_GE(x, y) _mm256_cmp_pd((x), (y), _CMP_GE_OQ)
+#define AVX2_TOMASK(r) ((uint64) (uint32) _mm256_movemask_pd(r))
+	CMP_F64_SIMD_BODY(4u, __m256d, __m256d, _mm256_set1_pd, _mm256_loadu_pd,
+					  AVX2_CMP_EQ, AVX2_CMP_NE, AVX2_CMP_LT, AVX2_CMP_LE, AVX2_CMP_GT, AVX2_CMP_GE,
+					  _mm256_setzero_pd(), AVX2_TOMASK);
+#undef AVX2_CMP_EQ
+#undef AVX2_CMP_NE
+#undef AVX2_CMP_LT
+#undef AVX2_CMP_LE
+#undef AVX2_CMP_GT
+#undef AVX2_CMP_GE
+#undef AVX2_TOMASK
 }
 #elif defined(SIFT_HAVE_NEON)
 static uint32
@@ -596,32 +621,13 @@ bools_to_bits_neon(const bool *flags, uint32 n, uint64 *dst)
 static void
 cmp_f64_batch_neon(const double *a, uint32 n, SiftPreaggCondOp op, double rhs, uint64 *dst)
 {
-	const float64x2_t vr = vdupq_n_f64(rhs);
-	uint32		i = 0;
-
-	for (; i + 2u <= n; i += 2u)
-	{
-		const float64x2_t vl = vld1q_f64(a + i);
-		uint64x2_t	res;
-		uint64		m;
-
-		switch (op)
-		{
-			case SIFT_PCOND_EQ: res = vceqq_f64(vl, vr); break;
-			case SIFT_PCOND_NE: res = vreinterpretq_u64_u32(vmvnq_u32(vreinterpretq_u32_u64(vceqq_f64(vl, vr)))); break;
-			case SIFT_PCOND_LT: res = vcltq_f64(vl, vr); break;
-			case SIFT_PCOND_LE: res = vcleq_f64(vl, vr); break;
-			case SIFT_PCOND_GT: res = vcgtq_f64(vl, vr); break;
-			case SIFT_PCOND_GE: res = vcgeq_f64(vl, vr); break;
-			default: res = vdupq_n_u64(0); break;
-		}
-		m = (vgetq_lane_u64(res, 0) & 1u) | ((vgetq_lane_u64(res, 1) & 1u) << 1);
-		if (m != 0)
-			dst[i >> 6] |= m << (i & 63u);
-	}
-	for (; i < n; i++)
-		if (cmp_f64(a[i], op, rhs))
-			sift_col_bit_set(dst, i);
+#define NEON_CMP_NE(x, y) vreinterpretq_u64_u32(vmvnq_u32(vreinterpretq_u32_u64(vceqq_f64((x), (y)))))
+#define NEON_TOMASK(r) ((vgetq_lane_u64((r), 0) & 1u) | ((vgetq_lane_u64((r), 1) & 1u) << 1))
+	CMP_F64_SIMD_BODY(2u, float64x2_t, uint64x2_t, vdupq_n_f64, vld1q_f64,
+					  vceqq_f64, NEON_CMP_NE, vcltq_f64, vcleq_f64, vcgtq_f64, vcgeq_f64,
+					  vdupq_n_u64(0), NEON_TOMASK);
+#undef NEON_CMP_NE
+#undef NEON_TOMASK
 }
 #endif
 
@@ -765,53 +771,37 @@ eval_term_str(const SiftColIn *c, const SiftDictEnc *d, uint32 n,
 					sift_col_bit_set(tmp, r);
 			sift_colk->bits_and(bits, tmp, nwords);
 		}
+#define FILTER_ACTIVE_BITS(bits, n, pred_expr) \
+	do { \
+		const uint32 active_w = ((n) + 63u) >> 6; \
+		for (uint32 wi = 0; wi < active_w; wi++) \
+		{ \
+			uint64 w = (bits)[wi]; \
+			uint64 keep = 0; \
+			while (w != 0) \
+			{ \
+				const uint32 b = (uint32) __builtin_ctzll(w); \
+				const uint32 r = (wi << 6) + b; \
+				w &= w - 1u; \
+				if (pred_expr) \
+					keep |= UINT64CONST(1) << b; \
+			} \
+			(bits)[wi] = keep; \
+		} \
+	} while (0)
+
 		else
-		{
-			const uint32 active_w = (n + 63u) >> 6;
-
-			for (uint32 wi = 0; wi < active_w; wi++)
-			{
-				uint64		w = bits[wi];
-				uint64		keep = 0;
-
-				while (w != 0)
-				{
-					const uint32 b = (uint32) __builtin_ctzll(w);
-					const uint32 r = (wi << 6) + b;
-
-					w &= w - 1u;
-					if (c->dcode[r] < d->n && sift_col_bit_test(lutbits, c->dcode[r]))
-						keep |= UINT64CONST(1) << b;
-				}
-				bits[wi] = keep;
-			}
-		}
+			FILTER_ACTIVE_BITS(bits, n, c->dcode[r] < d->n && sift_col_bit_test(lutbits, c->dcode[r]));
 		if (lutbits != lut_stack)
 			pfree(lutbits);
 		return;
 	}
 	if (c->s != NULL && c->slen != NULL)
 	{
-		const uint32 active_w = (n + 63u) >> 6;
-
-		for (uint32 wi = 0; wi < active_w; wi++)
-		{
-			uint64		w = bits[wi];
-			uint64		keep = 0;
-
-			while (w != 0)
-			{
-				const uint32 b = (uint32) __builtin_ctzll(w);
-				const uint32 r = (wi << 6) + b;
-
-				w &= w - 1u;
-				if (cmp_str(c->s[r], c->slen[r], op, t->str_val, t->str_len))
-					keep |= UINT64CONST(1) << b;
-			}
-			bits[wi] = keep;
-		}
+		FILTER_ACTIVE_BITS(bits, n, cmp_str(c->s[r], c->slen[r], op, t->str_val, t->str_len));
 		return;
 	}
+#undef FILTER_ACTIVE_BITS
 	memset(bits, 0, (Size) nwords * sizeof(uint64));
 }
 

@@ -10,33 +10,6 @@
 #include "core/hash.h"
 #include "core/memtrack.h"
 
-static bool
-col_only_slot0(const SiftAggSpec *spec, const SiftAggCol *c)
-{
-	if (c->derive == 0)
-		return c->src == SAGG_SRC_ELEM && c->slot == 0;
-	{
-		const SiftAggDerive *d = &spec->derive[c->derive - 1];
-
-		if (d->kind != SVD_PG_EXPR)
-		{
-			for (int i = 0; i < d->ncond; i++)
-				if (!col_only_slot0(spec, &d->cond[i]))
-					return false;
-			return col_only_slot0(spec, &d->src);
-		}
-		{
-			SiftAggPgItem it;
-
-			sift_agg_pgexpr_item(spec, d, &it);
-			for (int i = 0; i < it.nin; i++)
-				if (!col_only_slot0(spec, &it.col[i]))
-					return false;
-			return true;
-		}
-	}
-}
-
 static void
 mark_slot0_derives(const SiftAggSpec *spec, const SiftAggCol *c, bool *need)
 {
@@ -112,7 +85,7 @@ sift_agg_preagg_map_injective(const SiftAggSpec *spec, SiftUnEmit *em, SiftAggEl
 			continue;
 		else if (spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_ELEM && spec->key[i].slot == 0)
 			return true;
-		else if (col_only_slot0(spec, &spec->key[i]))
+		else if (sift_agg_col_only_elem_slot0(spec, &spec->key[i], false))
 		{
 			kidx[nk++] = i;
 			mark_slot0_derives(spec, &spec->key[i], need_drv);

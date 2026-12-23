@@ -371,4 +371,39 @@ extern void nd_i64(const CcNode *nd, int64 *dst);
 extern void forbyte_u32(const CcNode *nd, uint32 off, uint32 *dst);
 extern void sift_cc_set_ones(uint64 *bits, uint32 n);
 
+static inline size_t
+sift_cc_pack_stride(uint32 R, uint32 W)
+{
+	return R == 32 ? (size_t) 32 * W : (size_t) 32 * ((R * W + 31) / 32);
+}
+
+static inline void
+sift_cc_fill_u32(uint32 *dst, uint32 rows, uint32 base)
+{
+	for (uint64 i = 0; i < (uint64) rows * 32; i++)
+		dst[i] = base;
+}
+
+static inline void
+sift_cc_i64_stats_delta_tail(const int64 *v, uint32 i, uint32 n,
+							 int64 lo, int64 hi, int64 dlo, int64 dhi, uint32 runs,
+							 int64 *mn, int64 *mx, int64 *dmin, int64 *dmax, uint32 *nruns)
+{
+	for (; i < n; i++)
+	{
+		int64		d = (int64) ((uint64) v[i] - (uint64) v[i - 1]);
+
+		lo = v[i] < lo ? v[i] : lo;
+		hi = v[i] > hi ? v[i] : hi;
+		dlo = d < dlo ? d : dlo;
+		dhi = d > dhi ? d : dhi;
+		runs += d != 0;
+	}
+	*mn = lo;
+	*mx = hi;
+	*dmin = dlo;
+	*dmax = dhi;
+	*nruns = runs;
+}
+
 #endif							/* SIFT_COLCODEC_INT_H */

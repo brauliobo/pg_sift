@@ -154,6 +154,7 @@ TESTING_REGRESS += col/f2/float_zones
 TESTING_REGRESS += col/f2/flush_slab_turnover
 TESTING_REGRESS += col/f2/format23_wire_contract
 TESTING_REGRESS += col/f2/framed_chunks
+TESTING_REGRESS += col/f2/framed_int_filter
 TESTING_REGRESS += col/f2/fsm
 TESTING_REGRESS += col/f2/fsm_budget
 TESTING_REGRESS += col/f2/fsm_coalesce

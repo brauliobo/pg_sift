@@ -374,6 +374,17 @@ unsupported_dims(void)
 }
 
 void
+sift_f2s_dims_reset(SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan)
+{
+	memset(plan, 0, sizeof(*plan));
+	cfg->shape.ndims = 0;
+	cfg->shape.nrollups = 0;
+	memset(cfg->shape.rollup, 0, sizeof(cfg->shape.rollup));
+	memset(cfg->dim_desc, 0, sizeof(cfg->dim_desc));
+	memset(spec->dim_desc, 0, sizeof(spec->dim_desc));
+}
+
+void
 sift_f2s_dims_infer(SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan)
 {
 	const SiftF2Store *store = scan->store;
@@ -383,12 +394,7 @@ sift_f2s_dims_infer(SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeBuildSp
 	int			deferred_kex[SIFT_DIM_RAW_CAP];
 	int			ndef_kex = 0;
 
-	memset(plan, 0, sizeof(*plan));
-	cfg->shape.ndims = 0;
-	cfg->shape.nrollups = 0;
-	memset(cfg->shape.rollup, 0, sizeof(cfg->shape.rollup));
-	memset(cfg->dim_desc, 0, sizeof(cfg->dim_desc));
-	memset(spec->dim_desc, 0, sizeof(spec->dim_desc));
+	sift_f2s_dims_reset(cfg, spec, plan);
 	foreach_int(leaf, cfg->dims)
 	{
 		const SiftColDef *d = &store->schema->cols[leaf];
