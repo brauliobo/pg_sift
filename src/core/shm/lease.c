@@ -166,17 +166,25 @@ slot_find(SiftMetaLeaseTable *t, const RelFileLocator *loc, uint64 *seq)
 
 /* The filling flag and the slot lock exclude refills while the claimant takes the unused pages. */
 static bool
-retire_pool(SiftMetaLeaseTable *t, SiftMetaLeaseSlot *s, RelFileLocator *discarded)
+retire_pool(SiftMetaLeaseTable *t, SiftMetaLeaseSlot *s, RelFileLocator *discarded, int *npages)
 {
 	uint64		word = pg_atomic_read_u64(&s->pool.word);
 	BlockNumber pages[SIFT_LEASE_PAGES];
 	int			n = 0;
 
+	if (npages != NULL)
+		*npages = 0;
 	if (POOL_FILLS(word) == 0)
 		return false;
 	word = pg_atomic_exchange_u64(&s->pool.word, POOL_WORD(POOL_CLAIM(word), POOL_FILLS(word), 0));
 	for (uint32 mask = POOL_MASK(word); mask != 0 && n < SIFT_LEASE_PAGES; mask &= mask - 1)
 		pages[n++] = pg_atomic_read_u32(&s->pool.page[pg_rightmost_one_pos32(mask)]);
+	if (npages != NULL)
+		*npages = n;
+#if defined(SIFT_TESTING) && !defined(SIFT_S49_STANDALONE)
+	if (n > 0 && sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "lease_retire_pause") != NULL)
+		pg_usleep(500000L);
+#endif
 	return sift_retired_pool_put(&t->retired, &s->locator, pages, n, discarded);
 }
 
@@ -227,7 +235,7 @@ slot_take(SiftMetaLeaseTable *t, const RelFileLocator *loc, TimestampTz now, uin
 	{
 		uint64		q = pg_atomic_read_u64(&best->seq);
 
-		*has_discarded = retire_pool(t, best, discarded);
+		*has_discarded = retire_pool(t, best, discarded, NULL);
 		pg_atomic_write_membarrier_u64(&best->seq, q + 1);
 		slot_reset(best, loc, q + 1, now);
 		pg_write_barrier();
@@ -489,6 +497,45 @@ sift_lease_vblock_forget(const RelFileLocator *loc)
 	if (t != NULL && (s = slot_find(t, loc, &seq)) != NULL)
 		pg_atomic_write_u64(&s->vb_cur, pg_atomic_read_u64(&s->vb_end));
 }
+
+int
+sift_lease_test_evict(const RelFileLocator *loc)
+{
+	SiftMetaLeaseTable *t = lease_registry();
+	LWLock	   *claim_lock;
+	SiftMetaLeaseSlot *s;
+	uint64		seq;
+	RelFileLocator discarded;
+	bool		has_discarded = false;
+	int			evicted = -1;
+
+	if (t == NULL)
+		return -1;
+	claim_lock = &t->claim[lease_claim_shard(loc)].lock;
+	LWLockAcquire(claim_lock, LW_EXCLUSIVE);
+	s = slot_find(t, loc, &seq);
+	if (s != NULL)
+	{
+		uint32		expected = 0;
+
+		LWLockAcquire(&s->lock, LW_EXCLUSIVE);
+		if (pg_atomic_read_u64(&s->seq) == seq &&
+			pg_atomic_compare_exchange_u32(&s->pool.filling, &expected, LEASE_EVICTING))
+		{
+			has_discarded = retire_pool(t, s, &discarded, &evicted);
+			pg_atomic_write_membarrier_u64(&s->seq, seq + 1);
+			slot_reset(s, &s->locator, seq + 1, 0);
+			__atomic_store_n(&s->live, 0, __ATOMIC_RELAXED);
+			pg_write_barrier();
+			pg_atomic_write_u64(&s->seq, seq + 2);
+		}
+		LWLockRelease(&s->lock);
+	}
+	LWLockRelease(claim_lock);
+	if (has_discarded)
+		sift_fsm_note_orphans(&discarded);
+	return evicted;
+}
 #endif
 
 /* ---------- the pages ---------- */
@@ -625,10 +672,22 @@ sift_lease_page_fill(const BlockNumber *blks, int n)
 int
 sift_lease_page_drain(const RelFileLocator *loc, BlockNumber *blks)
 {
+	SiftMetaLeaseTable *t = lease_registry();
+	LWLock	   *claim_lock;
 	int			n = 0;
 
+	if (t == NULL)
+		return 0;
+	/*
+	 * Serialize with slot_take()/retire_pool() on this shard so an in-flight
+	 * eviction cannot clear s->pool.word before publishing those pages into
+	 * t->retired while a caller drains both before an orphan sweep.
+	 */
+	claim_lock = &t->claim[lease_claim_shard(loc)].lock;
+	LWLockAcquire(claim_lock, LW_EXCLUSIVE);
 	while (n < SIFT_LEASE_PAGES && sift_lease_page_pop(loc, &blks[n]))
 		n++;
+	LWLockRelease(claim_lock);
 	return n;
 }
 

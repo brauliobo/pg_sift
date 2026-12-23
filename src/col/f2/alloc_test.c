@@ -23,6 +23,7 @@
 #include "core/progress.h"
 #include "core/test_phase.h"
 #include "core/maint/sched.h"
+#include "core/shm/lease.h"
 #include "core/shm/struct_epoch.h"
 #include "core/visibility/visibility.h"
 
@@ -49,6 +50,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_meta_inline);
 PG_FUNCTION_INFO_V1(sift_test_f2_fsm);
 PG_FUNCTION_INFO_V1(sift_test_f2_fsm_recycle_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta_alloc);
+PG_FUNCTION_INFO_V1(sift_test_f2_lease_evict);
 PG_FUNCTION_INFO_V1(sift_test_f2_dump);
 PG_FUNCTION_INFO_V1(sift_test_f2_encs);
 PG_FUNCTION_INFO_V1(sift_test_f2_leaf_zones);
@@ -879,6 +881,16 @@ sift_test_f2_pin_codec(PG_FUNCTION_ARGS)
 		}
 	relation_close(rel, AccessShareLock);
 	PG_RETURN_BOOL(tested);
+}
+
+Datum
+sift_test_f2_lease_evict(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	int			evicted = sift_lease_test_evict(&rel->rd_locator);
+
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_INT32(evicted);
 }
 
 #endif							/* SIFT_TESTING */
