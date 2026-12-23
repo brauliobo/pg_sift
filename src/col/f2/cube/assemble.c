@@ -615,7 +615,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	}
 	st = sift_emit_stream_begin(out, job->spec.output, &em, pool_inline, CurrentMemoryContext);
 	if (!em.legacy_f2 && (old->dset_streams.len > 0 || old->lazy_groups.len > 0) &&
-		old->hdr.nkeys > 0 && job->nplans * 4 < old->hdr.nkeys)
+		old->hdr.nkeys > 0 && job->nplans * 2 < old->hdr.nkeys)
 		sift_opt_writers_seed(sift_emit_stream_opt(st), old);
 	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pools before per-key work */
 	sift_scpool_close(&pool);
