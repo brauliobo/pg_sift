@@ -314,6 +314,8 @@ sift_pcontrib_load_cold(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint
 	sift_v3_contrib_span(old, old_ord, &blob_sec, &dir_off, &is_v3, &lo, &hi);
 	if (lo == hi)
 	{
+		if ((r->flags & SIFT_L2_PART_LOCAL) != 0 && sift_shape_needs_pcontrib(shape))
+			return false;
 		if (!sift_shape_needs_pcontrib(shape))
 		{
 			if (!sift_pcontrib_fold_cold_l1(old, r, dirty_parts, ndirty_parts, shape, true, has_time, dual,

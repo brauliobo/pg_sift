@@ -2072,7 +2072,7 @@ col/f2/cube/assemble.c	allocate*4 loop*2	sift_plan_drops_ex
 col/f2/cube/assemble.c	allocate*6 loop*21	sift_refresh_run
 col/f2/cube/assemble.c	callback loop*2	sec_cursor_read
 col/f2/cube/assemble.c	loop	sift_refresh_join_key_stream
-col/f2/cube/assemble.c	loop*3	sift_refresh_try_delta_journal
+col/f2/cube/assemble.c	loop*4	sift_refresh_try_delta_journal
 col/f2/cube/assemble_em.c	allocate	sift_refresh_partial_em
 col/f2/cube/assemble_em.c	allocate loop*2	em_collect_affected_ents sift_refresh_part_local_em
 col/f2/cube/assemble_em.c	allocate loop*5	sift_refresh_try_patch

@@ -1,0 +1,30 @@
+-- Regression for Format 2.5 native v3 partition cubes across SEC_SCOPE_DELTA_JOURNAL
+-- writes, merges, compaction under tight maintenance_work_mem (run cuts), and
+-- subsequent L2 merge:
+--   1. A single-part key promoted to multi-part (SIFT_L2_PART_LOCAL) inside
+--      SEC_SCOPE_DELTA_JOURNAL must emit SEC_SCOPE_KEY_PART_ROUTE + SEC_SCOPE_PART_CUBES.
+--   2. Compacting delta_overlay back into the base SCT2 v6 tree must preserve
+--      native v3 partition cubes for untouched overlay keys so a subsequent refresh
+--      touching that key never fails with "scope join L2 merge: damaged native v3
+--      partition cubes".
+--   3. Touching a key already present in delta_overlay during compaction must plan
+--      and join against delta_overlay rather than the stale base root (no lost rows).
+\set ECHO none
+split|t
+init_check|t
+b2_dj1|done
+b2_check|t
+b2_parity_k50|t
+b3_dj2|done
+b3_check|t
+b3_parity_k50_k60|t
+b4_compact|done
+b4_check|t
+b4_v3_routes_exact|t
+b5_l2_merge|done
+b5_check|t
+b6_recompact|done
+b6_check|t
+b6_parity_all|t
+b6_parity_month|t
+b6_parity_day|t

@@ -215,9 +215,11 @@ bool
 sift_refresh_join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPlan *plan,
 				uint32 o_ord, const SiftScopeL2Root *froot, bool wide, SiftJoinRefFn ref_fn, void *ref_arg)
 {
+	const SiftScopeMeta *old_meta = plan->from_overlay ? job->old->delta_overlay : job->old;
+	const uint32 old_ord = plan->from_overlay ? plan->old_ord : o_ord;
 	const SiftJoinSrc src[2] = {
 		{
-			.meta = job->old, .root = plan->old, .root_ord = o_ord,
+			.meta = old_meta, .root = plan->old, .root_ord = old_ord,
 			.dirty_node = plan->dirty_node, .dirty_refs = plan->dirty_refs, .patched_nodes = plan->patched_nodes,
 			.kept_cube = plan->kept_cube, .kept_months = plan->kept_months, .kept_days = plan->kept_days, .kept_excl = plan->kept_excl,
 			.drop = plan->drop, .ndrop = plan->ndrop, .taken = plan->taken, .ntaken = plan->ntaken
@@ -258,6 +260,10 @@ sift_refresh_try_delta_journal(SiftRefreshJob *job, const SiftScopeMeta *old, co
 	const uint32 max_keys = (uint32) (((uint64) old->hdr.nkeys * 15U) / 100U);
 	SiftEmit	delta_em;
 	SiftEmitStream *dst;
+	SiftPartContribWriter delta_pcw = {0};
+	SiftPcontribCursor ov_pcur = {0},
+				old_pcur = {0},
+				fresh_pcur = {0};
 	MemoryContext key_cx;
 	uint32		ovi = 0,
 				ip = 0,
@@ -266,6 +272,7 @@ sift_refresh_try_delta_journal(SiftRefreshJob *job, const SiftScopeMeta *old, co
 
 	if (!track_pcontrib || !job->spec.delta_journal_ok || job->spec.delta_out == NULL ||
 		job->spec.legacy_f2 || renumber || job->nretired_gens != 0 ||
+		job->new_l0_slices != 0 || fresh->hdr.nl0_slices != 0 ||
 		old->hdr.nkeys < 32 || job->nplans == 0 || ov_nkeys + job->nplans > max_keys ||
 		old->excl.len != 0 || fresh->excl.len != 0 ||
 		(old->hdr.flags & (SIFT_SMETA_L1_OFF64 | SIFT_SMETA_OFF64)) != 0)
@@ -275,7 +282,8 @@ sift_refresh_try_delta_journal(SiftRefreshJob *job, const SiftScopeMeta *old, co
 		return false;
 	for (uint32 i = 0; i < job->nplans; i++)
 	{
-		if (job->plans[i].old == NULL || job->plans[i].old_ord >= old->hdr.nkeys ||
+		if (job->plans[i].old == NULL || job->plans[i].from_overlay ||
+			job->plans[i].old_ord >= old->hdr.nkeys ||
 			(i > 0 && job->plans[i].old_ord <= job->plans[i - 1].old_ord))
 			return false;
 		if (ov != NULL && sift_scope_l2_find(ov, job->plans[i].key, NULL) != NULL)
@@ -299,10 +307,15 @@ sift_refresh_try_delta_journal(SiftRefreshJob *job, const SiftScopeMeta *old, co
 	delta_em.part_contrib = (SiftScopeSection) {0};
 	delta_em.no_opt_streams = true;
 	delta_em.opt_stream_v2 = false;
-	delta_em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS | SIFT_SMETA_NATIVE_V3);
+	delta_em.hdr.flags &= ~(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
 	if (delta_em.part_owners == NULL)
-		delta_em.hdr.flags &= ~SIFT_SMETA_PART_ALIGNED;
+		delta_em.hdr.flags &= ~(SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3);
 
+	sift_pcw_init(&delta_pcw, CurrentMemoryContext, pool_inline);
+	if (ov != NULL)
+		sift_pcontrib_cursor_init(&ov_pcur, ov);
+	sift_pcontrib_cursor_init(&old_pcur, old);
+	sift_pcontrib_cursor_init(&fresh_pcur, fresh);
 	dst = sift_emit_stream_begin(job->spec.delta_out, NULL, &delta_em, pool_inline, CurrentMemoryContext);
 	key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope delta journal key");
 	while (ovi < ov_nkeys || ip < job->nplans)
@@ -316,6 +329,7 @@ sift_refresh_try_delta_journal(SiftRefreshJob *job, const SiftScopeMeta *old, co
 		if (pl == NULL || (ovr != NULL && ovr->scope_key < pl->key))
 		{
 			sift_join_rec_copy_stream(dst, ov, ovi, ovr, NULL, NULL);
+			sift_pcw_copy_key_filtered(&delta_pcw, out_keys, ov, ovr, ovi, NULL, 0, &ov_pcur, true);
 			out_keys++;
 			ovi++;
 		}
@@ -340,13 +354,27 @@ sift_refresh_try_delta_journal(SiftRefreshJob *job, const SiftScopeMeta *old, co
 			ip++;
 			sift_refresh_kept_load(job, &kp);
 			if (sift_refresh_join_key_stream(dst, job, fresh, &kp, pl->old_ord, f, wide, NULL, NULL))
+			{
+				sift_pcw_copy_key_filtered(&delta_pcw, out_keys, old, pl->old, pl->old_ord,
+										   pl->rebuilt_parts, pl->nrebuilt_parts,
+										   &old_pcur, f == NULL && pl->npatched_pcontrib == 0);
+				for (uint32 pi = 0; pi < pl->npatched_pcontrib; pi++)
+					sift_pcw_add_bytes(&delta_pcw, out_keys, pl->patched_pcontrib[pi].part_id,
+									   pl->patched_pcontrib[pi].bytes, pl->patched_pcontrib[pi].len);
+				if (f != NULL)
+					sift_pcw_copy_key_filtered(&delta_pcw, out_keys, fresh, f, sift_scope_root_ordinal(fresh, f),
+											   NULL, 0, &fresh_pcur, false);
 				out_keys++;
+			}
 		}
 		MemoryContextSwitchTo(prev_cx);
 		MemoryContextReset(key_cx);
 	}
 	MemoryContextDelete(key_cx);
+	sift_pcw_finish(&delta_pcw, job->spec.shape, job->spec.time_leaf >= 0,
+					(old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, true, &delta_em.part_contrib);
 	sift_emit_stream_finish(dst, &delta_em);
+	sift_pcw_close(&delta_pcw);
 	if (out_keys == 0 || job->spec.delta_out->len == 0)
 	{
 		resetStringInfo(job->spec.delta_out);
@@ -626,6 +654,7 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 
 	SiftPartContribWriter pcw = {0};
 	SiftPcontribCursor old_pcur = {0},
+				ov_pcur = {0},
 				fresh_pcur = {0};
 	uint32		out_ord = 0,
 				trim_step = 0;
@@ -634,6 +663,8 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 	{
 		sift_pcw_init(&pcw, CurrentMemoryContext, pool_inline);
 		sift_pcontrib_cursor_init(&old_pcur, old);
+		if (old->delta_overlay != NULL)
+			sift_pcontrib_cursor_init(&ov_pcur, old->delta_overlay);
 	}
 	{
 		SecCursor	fresh_curs[10];
@@ -670,7 +701,12 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 			else
 				sift_join_rec_copy_stream(st, old, ik, o, ref_fn, &sr);
 			if (track_pcontrib)
-				sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, ik, NULL, 0, &old_pcur, true);
+			{
+				if (ovr != NULL)
+					sift_pcw_copy_key_filtered(&pcw, out_ord, old->delta_overlay, ovr, ov_ord, NULL, 0, &ov_pcur, true);
+				else
+					sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, ik, NULL, 0, &old_pcur, true);
+			}
 			out_ord++;
 			ik++;
 		}
@@ -693,6 +729,10 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 			}
 			const bool	same = o != NULL && o->scope_key == pl->key;
 			const uint32 o_ord = ik;
+			const SiftScopeMeta *src_old = pl->from_overlay ? old->delta_overlay : old;
+			const SiftScopeL2Root *src_root = pl->from_overlay ? pl->old : o;
+			const uint32 src_ord = pl->from_overlay ? pl->old_ord : o_ord;
+			SiftPcontribCursor *src_pcur = pl->from_overlay ? &ov_pcur : &old_pcur;
 			SiftKeyPlan kp = *pl;
 
 			if (same)
@@ -701,9 +741,9 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 			sift_refresh_kept_load(job, &kp);
 			if (same && f == NULL && pl->ndrop == 0 && pl->kept_cube == NULL)
 			{
-				sift_join_rec_copy_stream(st, old, o_ord, o, ref_fn, &sr);
+				sift_join_rec_copy_stream(st, src_old, src_ord, src_root, ref_fn, &sr);
 				if (track_pcontrib)
-					sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, NULL, 0, &old_pcur, true);
+					sift_pcw_copy_key_filtered(&pcw, out_ord, src_old, src_root, src_ord, NULL, 0, src_pcur, true);
 				out_ord++;
 			}
 			else if (sift_refresh_join_key_stream(st, job, &fresh, &kp, same ? o_ord : UINT32_MAX, f, wide, ref_fn, &sr))
@@ -712,8 +752,8 @@ sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo
 				{
 					if (same)
 					{
-						sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, pl->rebuilt_parts, pl->nrebuilt_parts,
-												   &old_pcur, f == NULL && pl->npatched_pcontrib == 0);
+						sift_pcw_copy_key_filtered(&pcw, out_ord, src_old, src_root, src_ord, pl->rebuilt_parts, pl->nrebuilt_parts,
+												   src_pcur, f == NULL && pl->npatched_pcontrib == 0);
 						for (uint32 pi = 0; pi < pl->npatched_pcontrib; pi++)
 							sift_pcw_add_bytes(&pcw, out_ord, pl->patched_pcontrib[pi].part_id,
 											   pl->patched_pcontrib[pi].bytes, pl->patched_pcontrib[pi].len);

@@ -114,6 +114,13 @@ sift_scope_dj_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 
 		pfree(raw);
 		return false;
 	}
+	if (dm->l0.len == 0 && m->l0.len > 0)
+	{
+		dm->l0 = m->l0;
+		dm->slices_off = m->slices_off;
+		dm->l0_off64 = m->l0_off64;
+		dm->hdr.nl0_slices = m->hdr.nl0_slices;
+	}
 	m->delta_overlay = dm;
 	m->delta_buf = raw;
 	m->delta_base_gen = hdr.base_part_gen;

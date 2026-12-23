@@ -607,6 +607,7 @@ typedef struct SiftKeyPlan
 	const SiftScopeL2Root *old;
 	SiftScopeL2Root old_root;	/* NULL: the key is new */
 	uint32		old_ord;
+	bool		from_overlay;	/* true: old / old_ord live in old->delta_overlay */
 	bool	   *dirty_node;		/* for each node of old: it goes */
 	uint64	   *dirty_refs;		/* for each node of old: bit q set if ref q goes */
 	SiftKeyNodeRec *patched_nodes;
@@ -626,6 +627,19 @@ typedef struct SiftKeyPlan
 	uint32		nrebuilt_parts, npatched_pcontrib;
 	SiftPatchedPartContrib *patched_pcontrib;
 } SiftKeyPlan;
+
+static inline const SiftScopeMeta *
+sift_plan_resolve_old(const SiftScopeMeta *old, int64 key, SiftScopeL2Root *buf, uint32 *ord, bool *from_ov)
+{
+	const SiftScopeL2Root *r;
+
+	if (old->delta_overlay != NULL && (r = sift_scope_l2_find_ord(old->delta_overlay, key, buf, ord)) != NULL)
+		return (*buf = *r, *from_ov = true, old->delta_overlay);
+	*from_ov = false;
+	if ((r = sift_scope_l2_find_ord(old, key, buf, ord)) != NULL)
+		return (*buf = *r, old);
+	return NULL;
+}
 
 typedef struct SiftRefreshJob
 {

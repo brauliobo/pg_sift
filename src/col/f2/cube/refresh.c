@@ -228,24 +228,24 @@ plan_dirty_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const S
 			   const uint32 *held, uint32 nheld, SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job)
 {
 	const bool	meas_only = (old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+	const SiftScopeMeta *key_old = sift_plan_resolve_old(old, d->key, &p->old_root, &p->old_ord, &p->from_overlay);
 
 	p->key = d->key;
-	p->old = sift_scope_l2_find(old, d->key, &p->old_root);
-	p->old_ord = p->old != NULL ? sift_scope_root_ordinal(old, p->old) : UINT32_MAX;
+	p->old = key_old != NULL ? &p->old_root : NULL;
 	if (p->old != NULL)
 	{
 		p->dirty_node = palloc0(sizeof(bool) * Max(p->old->l1_count, 1));
 		if (meas_only)
 			p->dirty_refs = palloc0(sizeof(uint64) * Max(p->old->l1_count, 1));
-		if (meas_only && sift_scope_take_rows(old, spec, pm, d, src, held, nheld, hits->g, hits->n, p, job))
+		if (meas_only && sift_scope_take_rows(key_old, spec, pm, d, src, held, nheld, hits->g, hits->n, p, job))
 			return;
-		if (meas_only && nheld == 0 && sift_scope_patch_membership(old, spec, pm, d, src, hits->g, hits->n, p, job))
+		if (meas_only && nheld == 0 && sift_scope_patch_membership(key_old, spec, pm, d, src, hits->g, hits->n, p, job))
 			return;
 		for (uint32 i = 0; i < p->old->l1_count; i++)
 		{
-			const SiftScopeL1Node *nd = sift_scope_node_at(old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
+			const SiftScopeL1Node *nd = sift_scope_node_at(key_old, p->old->l1_first + i, &(SiftScopeL1Node) {0});
 			SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
-			const bool	hits_node = sift_scope_node_hits_any(old, nd, d->members, d->nmembers);
+			const bool	hits_node = sift_scope_node_hits_any(key_old, nd, d->members, d->nmembers);
 
 			SIFT_INVARIANT(nd->nrefs <= SIFT_SCOPE_L1_CAP, "scope refresh: a node of %u refs", nd->nrefs);
 			if (meas_only)
@@ -254,7 +254,7 @@ plan_dirty_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const S
 
 				if (hits_node || hits->n > 0)
 				{
-					sift_scope_node_refs(old, nd, refs);
+					sift_scope_node_refs(key_old, nd, refs);
 					for (uint32 q = 0; q < nd->nrefs; q++)
 						if (in_sorted(hits->g, hits->n, refs[q].global_granule_idx))
 						{
@@ -271,13 +271,13 @@ plan_dirty_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const S
 			else
 			{
 				p->dirty_node[i] = hits_node;
-				sift_scope_node_refs(old, nd, refs);
+				sift_scope_node_refs(key_old, nd, refs);
 				for (uint32 q = 0; q < nd->nrefs && !p->dirty_node[i]; q++)
 					p->dirty_node[i] = in_sorted(hits->g, hits->n, refs[q].global_granule_idx);
 			}
 		}
 	}
-	sift_plan_drops_ex(old, spec, pm, d, src, NULL, 0, p, sub_granules, job);
+	sift_plan_drops_ex(key_old != NULL ? key_old : old, spec, pm, d, src, NULL, 0, p, sub_granules, job);
 	p->mask = palloc(sizeof(uint32) * Max(p->ndrop + hits->n, 1));
 	p->nmask = union_sorted(p->drop, p->ndrop, hits->g, hits->n, p->mask);
 }
@@ -869,30 +869,39 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, cons
 				  SiftRefreshJob *job)
 {
 	const bool	meas_only = (old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+	const SiftScopeMeta *key_old = old;
 	bool		any = false;
 	uint32	   *kept, nkept = 0;
 
 	p->key = key;
 	if (r != NULL)
-		p->old_root = *r;
+	{
+		if (old->delta_overlay != NULL)
+		{
+			key_old = sift_plan_resolve_old(old, key, &p->old_root, &r_ord, &p->from_overlay);
+			r = &p->old_root;
+		}
+		else
+			p->old_root = *r;
+	}
 	p->old = r != NULL ? &p->old_root : NULL;
 	p->old_ord = r != NULL ? r_ord : UINT32_MAX;
 	p->dirty_node = palloc0(sizeof(bool) * Max(r == NULL ? 0 : r->l1_count, 1));
 	if (meas_only && r != NULL) p->dirty_refs = palloc0(sizeof(uint64) * Max(r->l1_count, 1));
 	if (meas_only && r != NULL && d != NULL && nretired == 0 && nheld > 0 &&
-		sift_scope_take_rows(old, spec, pm, d, src, held, nheld, h != NULL ? h->g : NULL, h != NULL ? h->n : 0, p, job))
+		sift_scope_take_rows(key_old, spec, pm, d, src, held, nheld, h != NULL ? h->g : NULL, h != NULL ? h->n : 0, p, job))
 		return true;
 	for (uint32 i = 0; r != NULL && (nretired > 0 || d != NULL) && i < r->l1_count; i++)
 	{
-		const SiftScopeL1Node *nd = sift_scope_node_at(old, r->l1_first + i, &(SiftScopeL1Node) {0});
+		const SiftScopeL1Node *nd = sift_scope_node_at(key_old, r->l1_first + i, &(SiftScopeL1Node) {0});
 		SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
-		const bool	hits_node = d != NULL && sift_scope_node_hits_any(old, nd, d->members, d->nmembers);
+		const bool	hits_node = d != NULL && sift_scope_node_hits_any(key_old, nd, d->members, d->nmembers);
 		uint32		nt = 0;
 
 		SIFT_INVARIANT(nd->nrefs <= SIFT_SCOPE_L1_CAP, "scope refresh: a node of %u refs", nd->nrefs);
 		if (nretired > 0 || (h != NULL && h->n > 0))
 		{
-			sift_scope_node_refs(old, nd, refs);
+			sift_scope_node_refs(key_old, nd, refs);
 			for (uint32 q = 0; q < nd->nrefs; q++)
 				if (in_ranges(retired, nretired, refs[q].global_granule_idx) ||
 					(h != NULL && in_sorted(h->g, h->n, refs[q].global_granule_idx)))
@@ -912,7 +921,7 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, cons
 		*p = (SiftKeyPlan) {0};
 		return false;
 	}
-	sift_plan_drops_ex(old, spec, pm, d, src, retired, nretired, p, sub_granules, job);
+	sift_plan_drops_ex(key_old, spec, pm, d, src, retired, nretired, p, sub_granules, job);
 	kept = palloc(sizeof(uint32) * Max(p->ndrop, 1));
 	for (uint32 i = 0; i < p->ndrop; i++)
 		if (!in_ranges(retired, nretired, p->drop[i]))
