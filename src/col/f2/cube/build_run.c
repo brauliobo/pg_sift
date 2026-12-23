@@ -209,7 +209,7 @@ sift_sbld_key_acc(SiftScopeBuild *b, uint32 ord)
 	e->idx = b->nactive++;
 	b->keys[e->idx] = sift_sbld_key_new(b, ord);
 	b->keys[e->idx]->idx = e->idx;
-	if (b->nruns > 0 && !sift_sbld_l1_meas_only(b))
+	if (b->nruns > 0 && !sift_sbld_l1_meas_only(b) && !sift_sbld_track_pcontrib(b))
 		b->keys[e->idx]->l2_from_l1 = true;
 	return b->keys[e->idx];
 }
@@ -276,7 +276,8 @@ sift_sbld_cut_if_full(SiftScopeBuild *b)
 bool
 sift_sbld_runs_allowed(const SiftScopeBuild *b)
 {
-	return b->mask == NULL && b->spec.slice_base == 0 && temp_file_limit != 0;
+	(void) b;
+	return temp_file_limit != 0;
 }
 
 /* ---------------------------------------------------------------------------

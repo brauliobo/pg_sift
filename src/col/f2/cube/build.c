@@ -62,7 +62,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->reset_cb.arg = b;
 	MemoryContextRegisterResetCallback(cx, &b->reset_cb);
 	sift_sdict_init(&b->dict, cx);
-	b->gran_cx = sift_mem_allocset_exact_create(cx, "scope summary build granule");
+	b->gran_cx = sift_mem_allocset_create(cx, "scope summary build granule");
 	b->run_cx = sift_mem_allocset_exact_create(cx, "scope summary build run");
 	b->acc_cx = sift_mem_allocset_exact_create(cx, "scope summary build keys");
 	b->env_cap = b->budget;
@@ -721,7 +721,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		sift_scube_free(&thin);
 	}
 	if (folds != NULL)
-		sift_sbld_free_member_folds(folds, mset.nuniq);
+		sift_sbld_free_member_folds(b);
 	pfree(sel);
 	if (mset.runs != NULL) pfree(mset.runs);
 	if (mset.file != NULL) BufFileClose(mset.file);

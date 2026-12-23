@@ -294,6 +294,7 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 		}
 		if (j + 1 < raw_n &&
 			raw_node_at(ev_nodes, ev_n, final_node, j).part_id == raw_node_at(ev_nodes, ev_n, final_node, j + 1).part_id &&
+			raw_node_at(ev_nodes, ev_n, final_node, j).part_gen == raw_node_at(ev_nodes, ev_n, final_node, j + 1).part_gen &&
 			end_coalescible_meta(nrefs, raw_node_at(ev_nodes, ev_n, final_node, j + 1).d.nrefs))
 		{
 			load_end_node_at(next, l1_sec, ev_nodes, ev_n, final_node, final_blk, j + 1);
@@ -309,6 +310,8 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 		break;
 	}
 	sift_smonth_sort(&c_months);
+	if (b->spec.l1_full_shape)
+		d->flags |= SIFT_L1_FULL_SHAPE;
 	d->member_count = (uint32) Min(mcount_sum, (uint64) UINT32_MAX);
 	initStringInfo(blk);
 	if (mode == SIFT_COAL_MEM_EXACT)
@@ -362,9 +365,10 @@ emit_key_nodes_coalesced_pool(SiftScopeBuild *b, SiftEmitStream *st, const SiftS
 		CoalescedRec item = {0};
 		CoalescedRec *dst = &item;
 		const NodeRec nj = raw_node_at(ev_nodes, ev_n, final_node, j);
-		bool		can_coal = j + 1 < raw_n && !b->spec.l1_full_shape &&
+		bool		can_coal = j + 1 < raw_n &&
 			!sift_scope_independent_slices(b->spec.flags, b->spec.time_leaf) &&
 			nj.part_id == raw_node_at(ev_nodes, ev_n, final_node, j + 1).part_id &&
+			nj.part_gen == raw_node_at(ev_nodes, ev_n, final_node, j + 1).part_gen &&
 			end_coalescible_meta(nj.d.nrefs, raw_node_at(ev_nodes, ev_n, final_node, j + 1).d.nrefs);
 
 		if (can_coal)

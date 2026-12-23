@@ -309,11 +309,13 @@ spill_l2_months(SiftScopeBuild *b, KeyAcc *k)
 static void
 drop_l2(SiftScopeBuild *b, KeyAcc *k)
 {
+	const bool	spill = sift_sbld_l1_meas_only(b) || sift_sbld_track_pcontrib(b);
+
 	if (sift_sbld_track_pcontrib(b) && k->open_part_id != 0)
 		sift_sbld_pcontrib_flush_key(b, k);
 	b->stats.l2_spills++;
-	b->stats.l2_spill_bytes += sift_sbld_l1_meas_only(b) ? spill_l2_months(b, k) : k->est_l2m;
-	k->l2_from_l1 = !sift_sbld_l1_meas_only(b) && !sift_sbld_track_pcontrib(b);
+	b->stats.l2_spill_bytes += spill ? spill_l2_months(b, k) : k->est_l2m;
+	k->l2_from_l1 = !spill;
 	sift_smonth_free(&k->l2_months);
 	sift_sday_free(&k->l2_days);
 	if (k->excl != NULL)
@@ -328,8 +330,9 @@ drop_l2(SiftScopeBuild *b, KeyAcc *k)
 void
 sift_sbld_drop_l2_run(SiftScopeBuild *b, KeyAcc *k)
 {
-	const bool	spill = sift_sbld_l1_meas_only(b) &&
-		(sift_shape_needs_pcontrib(b->spec.shape) || k->spill.file >= 0);
+	const bool	spill = sift_sbld_track_pcontrib(b) ||
+		(sift_sbld_l1_meas_only(b) &&
+		 (sift_shape_needs_pcontrib(b->spec.shape) || k->spill.file >= 0));
 
 	if (spill)
 		(void) spill_l2_months(b, k);
@@ -386,7 +389,7 @@ evict_room(const SiftScopeBuild *b)
 static inline bool
 l2_can_drop(const SiftScopeBuild *b)
 {
-	return !(temp_file_limit == 0 && sift_sbld_l1_meas_only(b));
+	return !(temp_file_limit == 0 && (sift_sbld_l1_meas_only(b) || sift_sbld_track_pcontrib(b)));
 }
 
 /* The level-2 month/day tables keep what the open nodes leave of the room, down to 3/4 of it when they outgrow it; true when it dropped any */
@@ -699,16 +702,22 @@ sift_sbld_fold_gran_cube(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeGran
 }
 
 SiftMemberFold *
-sift_sbld_fold_members(const SiftScopeBuild *b, const SiftScopeRows *rows, const SiftScopeDictMap *map,
+sift_sbld_fold_members(SiftScopeBuild *b, const SiftScopeRows *rows, const SiftScopeDictMap *map,
 					   const SiftMemberRun *runs, uint32 nruns, uint32 nuniq)
 {
 	const SiftScopeShape sh = b->spec.shape;
 	const bool	ht = b->spec.time_leaf >= 0;
 	const bool	l1_meas = sift_sbld_l1_meas_only(b);
 	const bool	rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-	MemoryContext fcx = sift_mem_allocset_exact_create(b->mcxt, "scope member folds");
-	MemoryContext old = MemoryContextSwitchTo(fcx);
-	SiftMemberFold *folds = MemoryContextAllocZero(fcx, sizeof(*folds) * nuniq);
+	MemoryContext old;
+	SiftMemberFold *folds;
+
+	if (b->fold_cx == NULL)
+		b->fold_cx = sift_mem_allocset_create(b->mcxt, "scope member folds");
+	else
+		MemoryContextReset(b->fold_cx);
+	old = MemoryContextSwitchTo(b->fold_cx);
+	folds = MemoryContextAllocZero(b->fold_cx, sizeof(*folds) * nuniq);
 
 	for (uint32 ri = 0; ri < nruns; ri++)
 	{
@@ -761,12 +770,10 @@ sift_sbld_fold_members(const SiftScopeBuild *b, const SiftScopeRows *rows, const
 }
 
 void
-sift_sbld_free_member_folds(SiftMemberFold *folds, uint32 nuniq)
+sift_sbld_free_member_folds(SiftScopeBuild *b)
 {
-	(void) nuniq;
-	if (folds == NULL)
-		return;
-	MemoryContextDelete(GetMemoryChunkContext(folds));
+	if (b->fold_cx != NULL)
+		MemoryContextReset(b->fold_cx);
 }
 
 void

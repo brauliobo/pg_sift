@@ -58,6 +58,7 @@ sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo bl
 	n->pm_ord = k->ord;
 	n->first_arrival = k->first_arrival;
 	n->part_id = k->open_part_id;
+	n->part_gen = k->open_part_gen;
 	b->stats.l1_flushes++;
 	k->member_total += d->member_count;
 }

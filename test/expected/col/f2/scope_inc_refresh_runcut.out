@@ -1,0 +1,20 @@
+-- Regression for incremental sift_scope refresh under tight maintenance_work_mem:
+--   1. Run cuts stay enabled during incremental refresh (b->mask != NULL and
+--      b->spec.slice_base > 0), preventing unbounded acc_cx growth and per-granule
+--      L1 eviction / L2 spill thrash.
+--   2. Build-end L1 coalescing preserves part_gen alignment for SIFT_L1_FULL_SHAPE
+--      nodes so same-part-gen fragments from run cuts coalesce without merging
+--      across part generations.
+\set ECHO none
+init_check|t
+init_l1|150|150
+inc1|done
+inc1_check|t
+inc1_l1_bounded|t
+inc1_parity_all|t
+inc1_parity_month|t
+inc2|done
+inc2_check|t
+inc2_l1_bounded|t
+inc2_parity_all|t
+inc2_parity_day|t
