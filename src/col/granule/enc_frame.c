@@ -332,7 +332,7 @@ sift_frames_int_filter(const SiftChunk *c, const uint64 *live, uint64 *dense, Si
 {
 	uint32		nn = c->nnonnull;
 	uint32		nframes = (nn + SIFT_FRAME_ROWS - 1) / SIFT_FRAME_ROWS;
-	uint64		fdense[SIFT_GRANULE_ROWS / 64];
+	uint64		fdense[SIFT_CFILT_DENSE_WORDS];
 	bool		ok = true;
 
 	StaticAssertStmt(SIFT_FRAME_ROWS % 64 == 0, "a frame of ints must fill whole words of the dense mask");

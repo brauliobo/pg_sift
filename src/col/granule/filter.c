@@ -20,7 +20,7 @@
 #include "core/popcount.h"
 #include "port/pg_bitutils.h"
 
-#define DENSE_WORDS		(SIFT_COL_NWORDS(SIFT_GRANULE_ROWS) + 8)
+#define DENSE_WORDS		SIFT_CFILT_DENSE_WORDS
 
 /* ---- the dictionary predicate ---- */
 
