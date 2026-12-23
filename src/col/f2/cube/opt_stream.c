@@ -506,11 +506,11 @@ sift_opt_get_dset_frame(const char *p, uint32 len, SiftScopeCubeAcc *a, uint8 ex
 static inline bool
 opt_is_float(const SiftScopeCubeAcc *a, uint32 m)
 {
-	return ((a->shape.float_meas >> m) & 1U) != 0;
+	return sift_mm_test(a->shape.float_meas, m);
 }
 
 void
-sift_opt_put_dim_sparse(StringInfo out, const SiftScopeCubeAcc *a, uint32 i, uint32 wire_bin_meas, bool float_bits, uint8 ext_mode)
+sift_opt_put_dim_sparse(StringInfo out, const SiftScopeCubeAcc *a, uint32 i, SiftMeasMask wire_bin_meas, bool float_bits, uint8 ext_mode)
 {
 	const SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
 	const uint32 nk = d->nk;
@@ -603,7 +603,7 @@ sift_opt_put_dim_sparse(StringInfo out, const SiftScopeCubeAcc *a, uint32 i, uin
 			put_dim_ext_counts(out, a, d, m);
 		if ((ext_mode & SIFT_EXT_WIRE_TOP2) && a->shape.minmax)
 			put_dim_ext_top2(out, a, d, m, sift_ext_top2_min_rows(ext_mode));
-		if ((wire_bin_meas >> m) & 1U)
+		if (sift_mm_test(wire_bin_meas, m))
 		{
 			const uint32 ord = sift_shape_bin_ord(&a->shape, m);
 
@@ -718,7 +718,7 @@ sift_opt_get_dim_meas_tail(WireCur *c, SiftScopeCubeAcc *a, SiftScopeDim *d, uin
 		get_dim_ext_counts(c, a, d, m);
 	if ((ext_mode & SIFT_EXT_WIRE_TOP2) && a->shape.minmax && !c->bad)
 		get_dim_ext_top2(c, a, d, m);
-	if (wire_dim_bins && ((a->shape.bin_meas >> m) & 1U))
+	if (wire_dim_bins && sift_mm_test(a->shape.bin_meas, m))
 	{
 		const uint32 ord = sift_shape_bin_ord(&a->shape, m);
 
@@ -794,14 +794,14 @@ sift_opt_get_dim_sparse(WireCur *c, SiftScopeCubeAcc *a, uint32 i, bool wire_dim
 }
 
 void
-sift_opt_put_group_frame(StringInfo out, const SiftScopeCubeAcc *a, uint16 present_mask, uint32 wire_bin_meas, uint8 ext_mode)
+sift_opt_put_group_frame(StringInfo out, const SiftScopeCubeAcc *a, uint16 present_mask, SiftMeasMask wire_bin_meas, uint8 ext_mode)
 {
 	const uint32 n = a->shape.ndims + a->shape.nrollups;
 	StringInfoData subs[SIFT_SCOPE_DIMS_CAP + SIFT_SCOPE_ROLLUPS_CAP];
 	uint32		nsub = 0;
 
 	appendBinaryStringInfo(out, (char *) &present_mask, sizeof(present_mask));
-	wire_put_var(out, wire_bin_meas);
+	wire_put_mm(out, wire_bin_meas, a->shape.nmeas);
 	for (uint32 i = 0; i < n; i++)
 	{
 		if (!((present_mask >> i) & 1U))
@@ -820,18 +820,18 @@ sift_opt_get_group_frame(const char *p, uint32 len, SiftScopeCubeAcc *a,
 	const uint32 n = a->shape.ndims + a->shape.nrollups;
 	WireCur		c;
 	uint16		mask = 0;
-	uint64		wire_bin_meas;
+	SiftMeasMask wire_bin_meas;
 	uint64		sub_len[SIFT_SCOPE_DIMS_CAP + SIFT_SCOPE_ROLLUPS_CAP];
 	uint32		si = 0;
 
 	wire_cur(&c, p, len);
 	wire_get_bytes(&c, &mask, sizeof(mask));
-	wire_bin_meas = wire_get_var(&c);
+	wire_bin_meas = wire_get_mm(&c, a->shape.nmeas);
 	if (c.bad || mask != expect_mask || (n < 16 && (mask >> n) != 0))
 		return false;
-	if (wire_bin_meas != 0 && ((wire_bin_meas & ~a->shape.bin_meas) != 0))
+	if (sift_mm_any(sift_mm_andnot(wire_bin_meas, a->shape.bin_meas)))
 		return false;
-	a->shape.dim_bins = wire_bin_meas != 0 && want_dim_bins && a->shape.bin_meas != 0;
+	a->shape.dim_bins = sift_mm_any(wire_bin_meas) && want_dim_bins && sift_mm_any(a->shape.bin_meas);
 	if (!read_sub_lens(&c, mask, n, sub_len, lengthof(sub_len)))
 		return false;
 	for (uint32 i = 0; i < n; i++)
@@ -844,7 +844,7 @@ sift_opt_get_group_frame(const char *p, uint32 len, SiftScopeCubeAcc *a,
 			return false;
 		if ((want_mask >> i) & 1U)
 		{
-			sift_opt_get_dim_sparse(&sub, a, i, wire_bin_meas != 0, true, ext_mode);
+			sift_opt_get_dim_sparse(&sub, a, i, sift_mm_any(wire_bin_meas), true, ext_mode);
 			if (sub.bad || sub.p != sub.end)
 				return false;
 		}

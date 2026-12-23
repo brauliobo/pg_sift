@@ -232,7 +232,7 @@ bind_aggs_plan(TwoScopePlan *tp)
 	const SiftAggXElem *el = &tp->inner_spec->ext->elem;
 	const SiftScopeListMeasure *lm = tp->lm;
 
-	tp->measures |= UINT32_C(1) << lm->avg_slot;
+	sift_mm_set(&tp->measures, lm->avg_slot);
 	tp->list_need_mask |= UINT32_C(1) << lm->avg_slot;
 	for (int j = 0; j < outer->naggs; j++)
 	{
@@ -272,12 +272,12 @@ bind_aggs_plan(TwoScopePlan *tp)
 						return false;
 					ap->enum_idx = (int8) eidx;
 					tp->used_enum_mask |= UINT32_C(1) << eidx;
-					tp->measures |= UINT32_C(1) << lm->enums[eidx].slot;
+					sift_mm_set(&tp->measures, lm->enums[eidx].slot);
 					tp->list_need_mask |= UINT32_C(1) << lm->enums[eidx].slot;
 				}
 				else
 				{
-					tp->measures |= UINT32_C(1) << lm->cnt_slot;
+					sift_mm_set(&tp->measures, lm->cnt_slot);
 					tp->list_need_mask |= UINT32_C(1) << lm->cnt_slot;
 				}
 				break;

@@ -80,10 +80,10 @@ sift_f2s_maps_bind_from(SiftF2ScopeCfg *cfg, const SiftF2Store *store, int from)
 
 		cfg->meas_leaf[m->slot] = m->val_leaf;
 		if (type == SIFT_COLS_F4 || type == SIFT_COLS_F8)
-			cfg->shape.float_meas |= 1U << m->slot;
+			sift_mm_set(&cfg->shape.float_meas, m->slot);
 		if (m->has_bins)
 		{
-			cfg->shape.bin_meas |= 1U << m->slot;
+			sift_mm_set(&cfg->shape.bin_meas, m->slot);
 			cfg->bin_cut[m->slot][0] = m->bin_cut[0];
 			cfg->bin_cut[m->slot][1] = m->bin_cut[1];
 		}
@@ -657,7 +657,7 @@ sift_f2s_maps_infer(SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeMapMeas
 }
 
 void
-sift_f2s_maps_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 map_mask, bool *want)
+sift_f2s_maps_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMeasMask map_mask, bool *want)
 {
 	const SiftScopeMapMeasures *maps = p->sc->map_meas;
 
@@ -665,7 +665,7 @@ sift_f2s_maps_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 map_mask, boo
 	{
 		int			parent, key, val;
 
-		if (!(map_mask >> maps->entry[i].slot & 1))
+		if (!sift_mm_test(map_mask, maps->entry[i].slot))
 			continue;
 		if (map_phys(p, s, &maps->entry[i], &parent, &key, &val))
 			want[parent] = want[key] = want[val] = true;
@@ -785,10 +785,10 @@ sift_f2s_maps_slot_complete(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 		const SiftScopeMapMeasure *m = &maps->entry[i];
 		bool		first = true;
 
-		if (!((p->map_meas >> m->slot) & 1))
+		if (!sift_mm_test(p->map_meas, m->slot))
 			continue;
 		for (int j = 0; j < i && first; j++)
-			if (((p->map_meas >> maps->entry[j].slot) & 1) && maps->entry[j].val_leaf == m->val_leaf)
+			if (sift_mm_test(p->map_meas, maps->entry[j].slot) && maps->entry[j].val_leaf == m->val_leaf)
 				first = false;
 		if (first && (!m->complete || !map_part_leaf_complete(p, s, maps, m, NULL)))
 			return false;

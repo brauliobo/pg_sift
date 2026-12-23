@@ -161,15 +161,19 @@ static void
 cfg_measure(const SiftF2Store *store, SiftF2ScopeCfg *sc, int leaf, const double *cut)
 {
 	const SiftColDef *d = &store->schema->cols[leaf];
-	const int m = sc->shape.nmeas++;
-	const uint32 bit = UINT32_C(1) << m;
+	const int m = sc->shape.nmeas;
 
-	sc->path_meas |= path_leaf(d) ? bit : 0;
-	sc->shape.float_meas |= is_float(d) ? bit : 0;
+	if (m >= SIFT_SCOPE_MEAS_CAP)
+		return;
+	sc->shape.nmeas++;
+	if (path_leaf(d))
+		sift_mm_set(&sc->path_meas, (uint32) m);
+	if (is_float(d))
+		sift_mm_set(&sc->shape.float_meas, (uint32) m);
 	sc->meas_leaf[m] = leaf;
 	if (cut != NULL)
 	{
-		sc->shape.bin_meas |= bit;
+		sift_mm_set(&sc->shape.bin_meas, (uint32) m);
 		memcpy(sc->bin_cut[m], cut, sizeof(sc->bin_cut[m]));
 	}
 }

@@ -203,8 +203,8 @@ sday_slot(SiftScopeDayTable *t, int32 day_id, SiftScopeShape shape)
 
 		memset(leaf, 0, (Size) t->shape.nmeas * sizeof(SiftScopeLeafAgg));
 		for (uint32 m = 0; m < t->shape.nmeas; m++)
-			leaf[m].zflags = ((t->shape.float_meas >> m) & 1 ? SIFT_SLA_FLOAT : 0) |
-				((t->shape.bin_meas >> m) & 1 ? SIFT_SLA_BINS : 0);
+			leaf[m].zflags = (sift_mm_test(t->shape.float_meas, m) ? SIFT_SLA_FLOAT : 0) |
+				(sift_mm_test(t->shape.bin_meas, m) ? SIFT_SLA_BINS : 0);
 	}
 	if (t->unsorted && t->n * 2 > t->ht_cap)
 		sift_idix_rebuild(&t->ht, &t->ht_cap, t->e, sizeof(*t->e), t->n);
@@ -961,10 +961,12 @@ sift_scube_flatten_leaves(SiftScopeCubeAcc *a)
 void
 sift_scube_merge_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 {
-	const SiftScopeShape s = dst->shape;
+	SiftScopeLeafAgg wide[SIFT_SCOPE_MEAS_CAP];
+	SiftScopeCubeAcc tmp;
+	const SiftScopeShape s = (src = sift_scube_align_leaves(dst, src, &tmp, wide), dst->shape);
 
-	SIFT_INVARIANT(s.nmeas == src->shape.nmeas && s.float_meas == src->shape.float_meas &&
-				   s.bin_meas == src->shape.bin_meas,
+	SIFT_INVARIANT(s.nmeas == src->shape.nmeas && sift_mm_eq(s.float_meas, src->shape.float_meas) &&
+				   sift_mm_eq(s.bin_meas, src->shape.bin_meas),
 				   "scope cube leaf merge: measure shapes differ");
 	sift_scube_fold_leaves(dst, src);
 	if (src->has_time)

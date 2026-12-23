@@ -12,7 +12,7 @@
 static inline int
 sift_scope_meas_cmp_shape(const SiftScopeShape *s, uint32 m, int64 x, int64 y)
 {
-	if (!((s->float_meas >> m) & 1))
+	if (!sift_mm_test(s->float_meas, m))
 		return SIFT_CMP3(x, y);
 	else
 	{
@@ -159,7 +159,7 @@ sift_ext_merge_side2(const SiftScopeShape *s, uint32 m, int dir, bool dst_single
 					 int64 *d1, uint32 *dc1, uint32 *dp2,
 					 int64 s1, uint32 sc1, uint32 sp2)
 {
-	const bool	is_flt = ((s->float_meas >> m) & 1) != 0;
+	const bool	is_flt = sift_mm_test(s->float_meas, m);
 	const int	c = dir * sift_scope_meas_cmp_shape(s, m, s1, *d1);
 
 	if (is_flt)
@@ -285,7 +285,7 @@ sift_ext_sub_side2(const SiftScopeShape *s, uint32 m, int dir,
 				   int64 *d1, uint32 *dc1, uint32 *dp2,
 				   int64 s1, uint32 sc1, uint32 sp2, int64 s_other)
 {
-	const bool	is_flt = ((s->float_meas >> m) & 1) != 0;
+	const bool	is_flt = sift_mm_test(s->float_meas, m);
 	const int	c = dir * sift_scope_meas_cmp_shape(s, m, s1, *d1);
 
 	if (is_flt)

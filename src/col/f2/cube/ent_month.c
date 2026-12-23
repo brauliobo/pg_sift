@@ -59,7 +59,7 @@ typedef struct EmFrameHdr
 static inline SiftScopeShape
 em_shape(SiftScopeShape s)
 {
-	SiftScopeShape out = {.nmeas = s.nmeas,.ndims = s.ndims,.float_meas = s.float_meas,.bin_meas = s.bin_meas,.nrollups = s.nrollups,.minmax = s.minmax,.dim_bins = s.dim_bins && s.bin_meas != 0 && (s.ndims > 0 || s.nrollups > 0)};
+	SiftScopeShape out = {.nmeas = s.nmeas,.ndims = s.ndims,.float_meas = s.float_meas,.bin_meas = s.bin_meas,.nrollups = s.nrollups,.minmax = s.minmax,.dim_bins = s.dim_bins && sift_mm_any(s.bin_meas) && (s.ndims > 0 || s.nrollups > 0)};
 
 	memcpy(out.rollup, s.rollup, sizeof(out.rollup));
 	return out;
@@ -106,11 +106,11 @@ em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst, 
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
 		SiftScopeLeafAgg *l = &dst->leaf[m];
-		const bool	fl = ((a->shape.float_meas >> m) & 1) != 0;
+		const bool	fl = sift_mm_test(a->shape.float_meas, m);
 
 		l->zflags = (fl ? SIFT_SLA_FLOAT : 0) |
-			(((h->skip_mask >> m) & 1) ? SIFT_SLA_SKIP : 0) |
-			(((h->bin_mask >> m) & 1) ? SIFT_SLA_BINS : 0);
+			(sift_mm_test(h->skip_mask, m) ? SIFT_SLA_SKIP : 0) |
+			(sift_mm_test(h->bin_mask, m) ? SIFT_SLA_BINS : 0);
 		l->nnull = el[m].nnull;
 		l->min = el[m].min;
 		l->max = el[m].max;
@@ -120,7 +120,7 @@ em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst, 
 			l->sum_f = el[m].sum_f;
 		else
 			l->sum = el[m].sum;
-		if ((h->bin_mask >> m) & 1)
+		if (sift_mm_test(h->bin_mask, m))
 			memcpy(l->bin_n, em_slot_bins(a, (char *) slot, a->bin_slot[m]), sizeof(l->bin_n));
 	}
 	if (a->slot_dims != NULL)
@@ -150,14 +150,14 @@ sift_em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, 
 		valid[m] = false;
 		if (r->meas[m] == NULL || (r->meas_null[m] != NULL && r->meas_null[m][row] == SIFT_MEAS_ASIDE))
 		{
-			h->skip_mask |= UINT32_C(1) << m;
+			sift_mm_set(&h->skip_mask, m);
 			continue;
 		}
 		if (r->meas_null[m] != NULL && r->meas_null[m][row])
 		{
 			el[m].nnull++;
 			if (a->bin_slot[m] >= 0 && a->has_cut)
-				h->bin_mask |= UINT32_C(1) << m;
+				sift_mm_set(&h->bin_mask, m);
 			continue;
 		}
 		valid[m] = true;
@@ -165,8 +165,11 @@ sift_em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, 
 			const int64 v = r->meas[m][row];
 			const bool	first = h->row_count == el[m].nnull;
 
-			if ((sh->float_meas >> m) & 1)
-				h->skip_mask |= (uint32) !sift_scube_f8_add(&el[m].sum_f, em_bits_double(v)) << m;
+			if (sift_mm_test(sh->float_meas, m))
+			{
+				if (!sift_scube_f8_add(&el[m].sum_f, em_bits_double(v)))
+					sift_mm_set(&h->skip_mask, m);
+			}
 			else
 				el[m].sum += v;
 			sift_em_leaf_add_one(sh, m, first, v, &el[m]);
@@ -181,7 +184,7 @@ sift_em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, 
 
 					for (int b = 0; b < 5; b++)
 						bn[b] += tmp.bin_n[b];
-					h->bin_mask |= UINT32_C(1) << m;
+					sift_mm_set(&h->bin_mask, m);
 				}
 			}
 		}
@@ -215,8 +218,8 @@ em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src,
 
 		if (o->zflags & SIFT_SLA_SKIP)
 		{
-			h->skip_mask |= UINT32_C(1) << m;
-			if ((sh->float_meas >> m) & 1)
+			sift_mm_set(&h->skip_mask, m);
+			if (sift_mm_test(sh->float_meas, m))
 				el[m].sum_f += o->sum_f;
 			continue;
 		}
@@ -224,22 +227,25 @@ em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src,
 		src_has = src->row_count > o->nnull;
 		sift_em_leaf_merge(sh, m, dst_has, src_has, &el[m], o);
 		el[m].nnull += o->nnull;
-		if ((sh->float_meas >> m) & 1)
-			h->skip_mask |= (uint32) !sift_scube_f8_add(&el[m].sum_f, o->sum_f) << m;
+		if (sift_mm_test(sh->float_meas, m))
+		{
+			if (!sift_scube_f8_add(&el[m].sum_f, o->sum_f))
+				sift_mm_set(&h->skip_mask, m);
+		}
 		else
 			el[m].sum += o->sum;
 		if (a->bin_slot[m] >= 0)
 		{
-			if ((o->zflags & SIFT_SLA_BINS) && (h->row_count == 0 || ((h->bin_mask >> m) & 1)))
+			if ((o->zflags & SIFT_SLA_BINS) && (h->row_count == 0 || sift_mm_test(h->bin_mask, m)))
 			{
 				uint64	   *bn = em_slot_bins(a, slot, a->bin_slot[m]);
 
 				for (int b = 0; b < 5; b++)
 					bn[b] += o->bin_n[b];
-				h->bin_mask |= UINT32_C(1) << m;
+				sift_mm_set(&h->bin_mask, m);
 			}
 			else
-				h->bin_mask &= ~(UINT32_C(1) << m);
+				sift_mm_clear(&h->bin_mask, m);
 		}
 	}
 	if (a->slot_dims != NULL)
@@ -312,7 +318,7 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[
 		memcpy(a->bin_cut, bin_cut, sizeof(a->bin_cut));
 	a->max_entries = nrows == 0 ? UINT32_MAX : (uint32) Min(nrows / SIFT_ENT_MONTH_MIN_ROWS, UINT32_MAX);
 	for (uint32 m = 0; m < SIFT_SCOPE_MEAS_CAP; m++)
-		a->bin_slot[m] = (m < a->shape.nmeas && ((a->shape.bin_meas >> m) & 1)) ? (int8) a->nbins++ : -1;
+		a->bin_slot[m] = (m < a->shape.nmeas && sift_mm_test(a->shape.bin_meas, m)) ? (int8) a->nbins++ : -1;
 	a->slot_size = sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf) + ((Size) ((a->shape.nmeas + 1U) & ~1U)) * sizeof(uint32) + (Size) a->nbins * 5 * sizeof(uint64);
 	a->budget = Max((Size) sift_limit_or(scope_em_budget, Max(budget, SIFT_EM_MIN_BUDGET)), 256 * sizeof(uint32) + sift_em_slot_width(a));
 	a->fan_in = (uint32) Min((Size) EM_FAN_IN, Max((Size) 16, a->budget / (2 * BLCKSZ)));
@@ -458,16 +464,18 @@ em_run_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube, const SiftEm
 {
 	EmRunWriter *w = arg;
 	uint32		clen, rec_len;
-	uint8		dmlen;
+	uint8		dm_tag;
+	uint16		dm_bytes;
 
 	resetStringInfo(&w->cb);
 	sift_scube_write(&w->cb, cube);
 	clen = (uint32) w->cb.len;
-	dmlen = dm != NULL ? sift_em_dm_encode(dm, cube->shape.nmeas, &w->cb) : 0;
-	rec_len = 20U + (uint32) w->cb.len;
+	dm_tag = dm != NULL ? sift_em_dm_encode(dm, cube->shape.nmeas, &w->cb) : 0;
+	dm_bytes = (uint16) ((uint32) w->cb.len - clen);
+	rec_len = 24U + (uint32) w->cb.len;
 	if (w->fbuf.len > 0 && (uint32) w->fbuf.len + rec_len > w->frame_blk)
 		sift_em_flush_frame(w->run.f, &w->fbuf);
-	sift_em_rec_put(&w->fbuf, (uint64) k->entity_id - w->prev, k->month_id, k->part_id, k->is_excl, clen, dmlen);
+	sift_em_rec_put(&w->fbuf, (uint64) k->entity_id - w->prev, k->month_id, k->part_id, k->is_excl, clen, dm_bytes, dm_tag == SIFT_EM_DM_WIDE_LEN);
 	w->prev = (uint64) k->entity_id;
 	appendBinaryStringInfo(&w->fbuf, w->cb.data, w->cb.len);
 	w->run.n++;
@@ -812,7 +820,9 @@ em_cursor_close_run(EmCursor *c)
 static void
 em_cursor_next(EmCursor *c)
 {
-	uint32		clen; uint8 dmlen = 0;
+	uint32		clen;
+	uint16		dmlen = 0;
+	bool		dm_wide = false;
 
 	if (c->valid && c->run_f != NULL)
 		sift_scube_free(&c->cube);
@@ -835,13 +845,13 @@ em_cursor_next(EmCursor *c)
 	}
 	if (c->in.pos >= c->in.len)
 		sift_em_frame_next(*c->run_f, &c->in);
-	clen = sift_em_rec_get(&c->in, &c->k, &dmlen);
+	clen = sift_em_rec_get(&c->in, &c->k, &dmlen, &dm_wide);
 	if (c->acc != NULL && c->acc->drop_part_id)
 		c->k.part_id = 0;
 	SIFT_INVARIANT(c->in.pos + clen + dmlen <= c->in.len, "entity_month: truncated spill cube");
 	SIFT_INVARIANT(sift_scube_read(c->in.buf + c->in.pos, clen, &c->cube), "entity_month: damaged spill cube");
 	c->in.pos += clen;
-	if (dmlen > 0) { SIFT_INVARIANT(sift_em_dm_decode(c->in.buf + c->in.pos, dmlen, &c->dm), "entity_month: damaged spill day mask"); c->in.pos += dmlen; }
+	if (dmlen > 0) { SIFT_INVARIANT(sift_em_dm_decode(c->in.buf + c->in.pos, dmlen, dm_wide, &c->dm), "entity_month: damaged spill day mask"); c->in.pos += dmlen; }
 	else c->dm = (SiftEmDayMasks) {0};
 	c->valid = true;
 	if (c->rem == 0)

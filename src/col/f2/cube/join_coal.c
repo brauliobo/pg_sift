@@ -134,7 +134,7 @@ sift_l1_encode_full_ex(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRe
 
 		if (!sift_test_scope_force_dense && days != NULL && days->n > 0 && months->n > 0 &&
 			all->shape.ndims == 0 && all->shape.nrollups == 0 && all->shape.ndsets == 0 &&
-			days->shape.float_meas == 0 && all->row_count <= UINT32_MAX &&
+			!sift_mm_any(days->shape.float_meas) && all->row_count <= UINT32_MAX &&
 			sift_scope_shape_equal(&days->shape, &months->e[0].cube.shape))
 		{
 			uint64		drows = 0,

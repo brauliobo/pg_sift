@@ -275,7 +275,7 @@ ext_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimEx
 		else
 		{
 			const SiftAggCall *a = &sp->agg[c];
-			const bool	sf = a->kind != SAGG_COUNT_STAR && (((shape.float_meas >> a->arg.attno) & 1) != 0);
+			const bool	sf = a->kind != SAGG_COUNT_STAR && sift_mm_test(shape.float_meas, (uint32) a->arg.attno);
 
 			v[i] = sift_scope_acc_datum(a, &b->aggs[c], sf, b->has_rows, &n[i]);
 		}
@@ -405,7 +405,7 @@ bool
 sift_f2_scope_ext_bin_ok(const SiftScopeCubeAcc *cube, int attno)
 {
 	return cube->shape.dim_bins && attno >= 0 && (uint32) attno < cube->shape.nmeas &&
-		((cube->shape.bin_meas >> attno) & 1) != 0 && (cube->leaf[attno].zflags & SIFT_SLA_BINS) != 0;
+		sift_mm_test(cube->shape.bin_meas, (uint32) attno) && (cube->leaf[attno].zflags & SIFT_SLA_BINS) != 0;
 }
 
 uint64
@@ -460,7 +460,7 @@ ext_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExe
 				{
 					const SiftScopeGroupExt *e = &ge[a->arg.attno];
 					const bool	first = b->aggs[j].cnt == 0;
-					const bool	flt = (shape.float_meas >> a->arg.attno) & 1;
+					const bool	flt = sift_mm_test(shape.float_meas, (uint32) a->arg.attno);
 
 					if (first)
 					{
@@ -486,7 +486,7 @@ ext_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExe
 				continue;
 			}
 			b->aggs[j].cnt += m->nn;
-			if ((shape.float_meas >> a->arg.attno) & 1)
+			if (sift_mm_test(shape.float_meas, (uint32) a->arg.attno))
 			{
 				if (!sift_scube_f8_add(&b->aggs[j].sum_f, m->sum_f))
 					return (void) (*inexact = true);
@@ -936,19 +936,19 @@ SiftF2Scope *
 sift_f2_scope_open_summary(Relation rel, const ScopeSpec *sp, SiftKeyMap *km, Snapshot snap,
 						   SiftScopeSpan span, const int64 *keys, uint32 nkeys)
 {
-	uint32		measures = 0;
+	SiftMeasMask measures = SIFT_MM_ZERO;
 	bool		want_dim_bins = false;
 
 	if (sp->map_each)
 		for (int i = 0; i < Max(sp->nmap_active, 1); i++)
-			measures |= UINT32_C(1) << sp->map_slots[i];
+			sift_mm_set(&measures, sp->map_slots[i]);
 	else if (sp->nbin_bands > 0 && sp->bin_band_meas >= 0)
-		measures |= UINT32_C(1) << sp->bin_band_meas;
+		sift_mm_set(&measures, (uint32) sp->bin_band_meas);
 	for (int j = 0; j < sp->naggs; j++)
 	{
 		if (!(j < 32 && ((sp->map_agg_mask >> j) & 1U)) &&
 			((sp->agg[j].kind != SAGG_COUNT_STAR && sp->agg[j].kind != SAGG_COUNT_DISTINCT) || sp->agg[j].fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
-			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
+			sift_mm_set(&measures, (uint32) sp->agg[j].arg.attno);
 		if (sp->has_dim_usage && sp->agg[j].fclause >= 1 && sp->agg[j].fclause <= 63)
 			want_dim_bins = true;
 	}

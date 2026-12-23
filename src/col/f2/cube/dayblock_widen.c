@@ -20,13 +20,13 @@ void
 sift_sday_widen(SiftScopeDayTable *t, const SiftScopeShape *to)
 {
 	const uint32 from = t->shape.nmeas;
-	const uint32 kept = (uint32) ((UINT64_C(1) << from) - 1);
-	const uint32 grown = (uint32) ((UINT64_C(1) << to->nmeas) - (UINT64_C(1) << from));
+	const SiftMeasMask kept = sift_mm_low_bits(from);
+	const SiftMeasMask grown = sift_mm_andnot(sift_mm_low_bits(to->nmeas), kept);
 	SiftScopeLeafAgg *meas = palloc((Size) t->cap * to->nmeas * sizeof(SiftScopeLeafAgg));
 
 	t->shape.nmeas = to->nmeas;
-	t->shape.float_meas = (t->shape.float_meas & kept) | (to->float_meas & grown);
-	t->shape.bin_meas = (t->shape.bin_meas & kept) | (to->bin_meas & grown);
+	t->shape.float_meas = sift_mm_or(sift_mm_and(t->shape.float_meas, kept), sift_mm_and(to->float_meas, grown));
+	t->shape.bin_meas = sift_mm_or(sift_mm_and(t->shape.bin_meas, kept), sift_mm_and(to->bin_meas, grown));
 	for (uint32 i = 0; i < t->n; i++)
 	{
 		SiftScopeLeafAgg *leaf = meas + (Size) t->e[i].slot * to->nmeas;
@@ -39,4 +39,43 @@ sift_sday_widen(SiftScopeDayTable *t, const SiftScopeShape *to)
 		pfree(t->meas);
 	t->meas = meas;
 	t->bytes += (Size) t->cap * (to->nmeas - from) * sizeof(SiftScopeLeafAgg);
+}
+
+/* Widen whichever of dst or src has fewer measures so sift_scube_merge_leaves can fold them */
+const SiftScopeCubeAcc *
+sift_scube_align_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src,
+						SiftScopeCubeAcc *tmp, SiftScopeLeafAgg *wide)
+{
+	if (dst->shape.nmeas < src->shape.nmeas)
+	{
+		SiftScopeShape to = dst->shape;
+		const SiftMeasMask grown = sift_mm_andnot(sift_mm_low_bits(src->shape.nmeas), sift_mm_low_bits(dst->shape.nmeas));
+
+		to.nmeas = src->shape.nmeas;
+		to.float_meas = sift_mm_or(to.float_meas, sift_mm_and(src->shape.float_meas, grown));
+		to.bin_meas = sift_mm_or(to.bin_meas, sift_mm_and(src->shape.bin_meas, grown));
+		sift_scube_widen(dst, &to);
+	}
+	else if (src->shape.nmeas < dst->shape.nmeas)
+	{
+		SiftScopeShape wsh = {.nmeas = dst->shape.nmeas, .float_meas = dst->shape.float_meas, .bin_meas = dst->shape.bin_meas, .minmax = src->shape.minmax};
+
+		sift_scube_view(tmp, wsh, wide);
+		tmp->row_count = src->row_count;
+		tmp->has_time = src->has_time;
+		tmp->time_min = src->time_min;
+		tmp->time_max = src->time_max;
+		tmp->time_nn = src->time_nn;
+		tmp->time_min_cnt = src->time_min_cnt;
+		tmp->time_max_cnt = src->time_max_cnt;
+		for (uint32 m = 0; m < src->shape.nmeas; m++)
+		{
+			SiftScopeLeafAgg empty;
+
+			wide[m] = *sift_scube_leaf_at(src, m, &empty);
+		}
+		sift_sday_null_leaves(&wsh, wide, src->shape.nmeas, src->row_count);
+		return tmp;
+	}
+	return src;
 }

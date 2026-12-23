@@ -183,7 +183,7 @@ check_late_measures(void)
 static void
 check_cuts_not_kept(void)
 {
-	const SiftScopeShape shape = {.nmeas = 1,.bin_meas = 1};
+	const SiftScopeShape shape = {.nmeas = 1,.bin_meas = sift_mm_from_u32(1)};
 	double		(*cut)[2] = palloc0(sizeof(double[SIFT_SCOPE_MEAS_CAP][2]));
 	const int64 v[4] = {5, 10, 15, 30};
 	SiftScopeRows r = {.n = lengthof(v),.meas = {v}};

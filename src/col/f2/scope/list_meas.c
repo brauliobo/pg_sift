@@ -86,24 +86,24 @@ static void
 bind_lists(SiftF2ScopeCfg *cfg, const SiftScopeListMeasures *lists)
 {
 	cfg->list_meas = lists;
-	cfg->list_slot_mask = 0;
+	cfg->list_slot_mask = SIFT_MM_ZERO;
 	for (int i = 0; i < lists->n; i++)
 	{
 		const SiftScopeListMeasure *m = &lists->entry[i];
 
 		cfg->meas_leaf[m->avg_slot] = m->val_leaf;
-		cfg->shape.float_meas |= UINT32_C(1) << m->avg_slot;
-		cfg->list_slot_mask |= UINT32_C(1) << m->avg_slot;
+		sift_mm_set(&cfg->shape.float_meas, m->avg_slot);
+		sift_mm_set(&cfg->list_slot_mask, m->avg_slot);
 		if (m->has_bins)
 		{
-			cfg->shape.bin_meas |= UINT32_C(1) << m->avg_slot;
+			sift_mm_set(&cfg->shape.bin_meas, m->avg_slot);
 			cfg->bin_cut[m->avg_slot][0] = m->bin_cut[0];
 			cfg->bin_cut[m->avg_slot][1] = m->bin_cut[1];
 		}
 		cfg->shape.nmeas++;
 
 		cfg->meas_leaf[m->cnt_slot] = m->val_leaf;
-		cfg->list_slot_mask |= UINT32_C(1) << m->cnt_slot;
+		sift_mm_set(&cfg->list_slot_mask, m->cnt_slot);
 		cfg->shape.nmeas++;
 
 		for (int e = 0; e < m->nenums; e++)
@@ -111,7 +111,7 @@ bind_lists(SiftF2ScopeCfg *cfg, const SiftScopeListMeasures *lists)
 			const uint16 slot = m->enums[e].slot;
 
 			cfg->meas_leaf[slot] = m->enums[e].leaf;
-			cfg->list_slot_mask |= UINT32_C(1) << slot;
+			sift_mm_set(&cfg->list_slot_mask, slot);
 			cfg->shape.nmeas++;
 		}
 	}
@@ -451,18 +451,20 @@ sift_f2s_lists_infer(SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeListMe
 	bind_lists(cfg, lists);
 }
 
-static uint32
+static SiftMeasMask
 list_entry_mask(const SiftScopeListMeasure *m)
 {
-	uint32		em = (UINT32_C(1) << m->avg_slot) | (UINT32_C(1) << m->cnt_slot);
+	SiftMeasMask em = SIFT_MM_ZERO;
 
+	sift_mm_set(&em, m->avg_slot);
+	sift_mm_set(&em, m->cnt_slot);
 	for (int e = 0; e < m->nenums; e++)
-		em |= UINT32_C(1) << m->enums[e].slot;
+		sift_mm_set(&em, m->enums[e].slot);
 	return em;
 }
 
 void
-sift_f2s_lists_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 list_mask, bool *want)
+sift_f2s_lists_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMeasMask list_mask, bool *want)
 {
 	const SiftScopeListMeasures *lists = p->sc->list_meas;
 
@@ -471,7 +473,7 @@ sift_f2s_lists_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 list_mask, b
 		const SiftScopeListMeasure *m = &lists->entry[i];
 		int			pphys, vphys;
 
-		if ((list_mask & list_entry_mask(m)) == 0)
+		if (!sift_mm_any(sift_mm_and(list_mask, list_entry_mask(m))))
 			continue;
 		pphys = phys_direct(p, s, m->parent_leaf);
 		vphys = phys_direct(p, s, m->val_leaf);
@@ -482,7 +484,7 @@ sift_f2s_lists_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 list_mask, b
 		{
 			const int	ephys = phys_direct(p, s, m->enums[e].leaf);
 
-			if (((list_mask >> m->enums[e].slot) & 1) && ephys >= 0)
+			if (sift_mm_test(list_mask, m->enums[e].slot) && ephys >= 0)
 				want[ephys] = true;
 		}
 	}
@@ -539,7 +541,7 @@ init_list_slot(SiftScopeRows *r, uint16 slot)
 }
 
 static void
-mark_list_aside(const SiftScopeListMeasure *m, uint32 list_mask, bool want_avg, bool want_cnt,
+mark_list_aside(const SiftScopeListMeasure *m, SiftMeasMask list_mask, bool want_avg, bool want_cnt,
 				uint8 *avg_nl, uint8 *cnt_nl, uint8 *enum_nl[SIFT_SCOPE_LIST_ENUM_MAX], uint32 off, uint32 n)
 {
 	if (want_avg)
@@ -547,20 +549,20 @@ mark_list_aside(const SiftScopeListMeasure *m, uint32 list_mask, bool want_avg, 
 	if (want_cnt)
 		memset(cnt_nl + off, SIFT_MEAS_ASIDE, n);
 	for (int j = 0; j < m->nenums; j++)
-		if ((list_mask >> m->enums[j].slot) & 1)
+		if (sift_mm_test(list_mask, m->enums[j].slot))
 			memset(enum_nl[j] + off, SIFT_MEAS_ASIDE, n);
 }
 
 static void
 decode_one_list(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v,
-				const uint16 *at, uint32 list_mask, const SiftScopeListMeasure *m, SiftScopeRows *r)
+				const uint16 *at, SiftMeasMask list_mask, const SiftScopeListMeasure *m, SiftScopeRows *r)
 {
 	const int	pphys = phys_direct(p, s, m->parent_leaf);
 	const int	vphys = phys_direct(p, s, m->val_leaf);
 	const SiftColStore vstore = p->store->schema->cols[m->val_leaf].store;
 	const bool	is_float = (vstore == SIFT_COLS_F4 || vstore == SIFT_COLS_F8);
-	const bool	want_avg = ((list_mask >> m->avg_slot) & 1) != 0;
-	const bool	want_cnt = ((list_mask >> m->cnt_slot) & 1) != 0;
+	const bool	want_avg = sift_mm_test(list_mask, m->avg_slot);
+	const bool	want_cnt = sift_mm_test(list_mask, m->cnt_slot);
 	const uint32 nr = v->hdr->nrows;
 	int64	   *len;
 	bool	   *len_null;
@@ -581,7 +583,7 @@ decode_one_list(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *
 	for (int e = 0; e < m->nenums; e++)
 	{
 		el_of_enum[e] = -1;
-		if ((list_mask >> m->enums[e].slot) & 1)
+		if (sift_mm_test(list_mask, m->enums[e].slot))
 			enum_nl[e] = init_list_slot(r, m->enums[e].slot);
 	}
 	if (pphys < 0 || vphys < 0)
@@ -621,7 +623,7 @@ decode_one_list(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *
 			int		found = -1;
 			int		ephys;
 
-			if (!((list_mask >> m->enums[e].slot) & 1))
+			if (!sift_mm_test(list_mask, m->enums[e].slot))
 				continue;
 			for (int k = 0; k < nel; k++)
 				if (el[k].leaf == m->enums[e].leaf)
@@ -746,7 +748,7 @@ decode_one_list(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *
 					cnt_nl[i] = 0;
 				}
 				for (int j = 0; j < m->nenums; j++)
-					if ((list_mask >> m->enums[j].slot) & 1)
+					if (sift_mm_test(list_mask, m->enums[j].slot))
 					{
 						((int64 *) r->meas[m->enums[j].slot])[i] = (int64) ecnt[j];
 						enum_nl[j][i] = 0;
@@ -757,12 +759,12 @@ decode_one_list(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *
 }
 
 void
-sift_f2s_lists_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, uint32 list_mask, SiftScopeRows *r)
+sift_f2s_lists_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, SiftMeasMask list_mask, SiftScopeRows *r)
 {
 	const SiftScopeListMeasures *lists = p->sc->list_meas;
 
 	for (int i = 0; lists != NULL && i < lists->n; i++)
-		if (list_mask & list_entry_mask(&lists->entry[i]))
+		if (sift_mm_any(sift_mm_and(list_mask, list_entry_mask(&lists->entry[i]))))
 			decode_one_list(p, s, v, at, list_mask, &lists->entry[i], r);
 }
 
@@ -786,7 +788,7 @@ sift_f2s_leaf_path_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf)
 }
 
 bool
-sift_f2s_list_part_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 list_mask)
+sift_f2s_list_part_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMeasMask list_mask)
 {
 	const SiftScopeListMeasures *lists = p->sc->list_meas;
 
@@ -795,13 +797,13 @@ sift_f2s_list_part_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 list_ma
 		const SiftScopeListMeasure *m = &lists->entry[i];
 		int			pphys;
 
-		if ((list_mask & list_entry_mask(m)) == 0)
+		if (!sift_mm_any(sift_mm_and(list_mask, list_entry_mask(m))))
 			continue;
 		pphys = phys_direct(p, s, m->parent_leaf);
 		if (pphys < 0 || !sift_f2s_slot_leaf_exact(p, s, pphys) || !sift_f2s_leaf_path_exact(p, s, m->val_leaf))
 			return false;
 		for (int j = 0; j < m->nenums; j++)
-			if (((list_mask >> m->enums[j].slot) & 1) && !sift_f2s_leaf_path_exact(p, s, m->enums[j].leaf))
+			if (sift_mm_test(list_mask, m->enums[j].slot) && !sift_f2s_leaf_path_exact(p, s, m->enums[j].leaf))
 				return false;
 	}
 	return true;
@@ -815,7 +817,7 @@ slab_tag_exact(uint8 tag)
 
 static bool
 list_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, const SiftScopeListMeasure *m,
-				uint32 want, const SiftScopeSpan *span)
+				SiftMeasMask want, const SiftScopeSpan *span)
 {
 	const int	parent = m->parent_leaf;
 	const int	val = m->val_leaf;
@@ -839,7 +841,7 @@ list_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, const SiftScope
 			if (!rb->isnull[val][e] && is_float && !isfinite(rb->f[val][e]))
 				return false;
 			for (int j = 0; j < m->nenums; j++)
-				if (((want >> m->enums[j].slot) & 1) && rb->tag != NULL &&
+				if (sift_mm_test(want, m->enums[j].slot) && rb->tag != NULL &&
 					rb->tag[m->enums[j].leaf] != NULL && !slab_tag_exact(rb->tag[m->enums[j].leaf][e]))
 					return false;
 		}
@@ -847,18 +849,18 @@ list_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, const SiftScope
 	return true;
 }
 
-uint32
-sift_f2s_lists_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, uint32 want, const SiftScopeSpan *span)
+SiftMeasMask
+sift_f2s_lists_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, SiftMeasMask want, const SiftScopeSpan *span)
 {
 	const SiftScopeListMeasures *lists = p->sc->list_meas;
-	uint32		exact = want;
+	SiftMeasMask exact = want;
 
-	for (int i = 0; want != 0 && lists != NULL && i < lists->n; i++)
+	for (int i = 0; sift_mm_any(want) && lists != NULL && i < lists->n; i++)
 	{
-		const uint32 em = list_entry_mask(&lists->entry[i]);
+		const SiftMeasMask em = list_entry_mask(&lists->entry[i]);
 
-		if ((want & em) != 0 && !list_slab_exact(p, rb, &lists->entry[i], want, span))
-			exact &= ~em;
+		if (sift_mm_any(sift_mm_and(want, em)) && !list_slab_exact(p, rb, &lists->entry[i], want, span))
+			exact = sift_mm_andnot(exact, em);
 	}
 	return exact;
 }

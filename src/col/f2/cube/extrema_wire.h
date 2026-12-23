@@ -73,7 +73,7 @@ cube_has_ext_top2(const SiftScopeCubeAcc *a, uint32 top2_min)
 		const SiftScopeLeafAgg *l = sift_scube_leaf_at(a, m, &empty);
 
 		if (a->row_count < l->nnull + top2_min || (l->zflags & SIFT_SLA_SKIP) ||
-			((a->shape.float_meas >> m) & 1) != 0)
+			sift_mm_test(a->shape.float_meas, m))
 			continue;
 		if (ext_want_top2_bound(l->min_cnt, sift_ext_pack_cnt(l->min2_pack)) ||
 			ext_want_top2_bound(l->max_cnt, sift_ext_pack_cnt(l->max2_pack)))
@@ -164,7 +164,7 @@ get_time_counts(WireCur *c, SiftScopeCubeAcc *a)
 static inline void
 put_leaf_ext_counts(StringInfo out, const SiftScopeCubeAcc *a)
 {
-	uint64		min_mask = 0, max_mask = 0;
+	SiftMeasMask min_mask = SIFT_MM_ZERO, max_mask = SIFT_MM_ZERO;
 
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
@@ -175,18 +175,18 @@ put_leaf_ext_counts(StringInfo out, const SiftScopeCubeAcc *a)
 			sift_scope_meas_cmp_shape(&a->shape, m, l->min, l->max) == 0)
 			continue;
 		if (l->min_cnt >= 2)
-			min_mask |= UINT64CONST(1) << m;
+			sift_mm_set(&min_mask, m);
 		if (l->max_cnt >= 2)
-			max_mask |= UINT64CONST(1) << m;
+			sift_mm_set(&max_mask, m);
 	}
-	wire_put_var(out, min_mask);
-	wire_put_var(out, max_mask);
+	wire_put_mm(out, min_mask, a->shape.nmeas);
+	wire_put_mm(out, max_mask, a->shape.nmeas);
 	for (int side = 0; side < 2; side++)
 	{
-		const uint64 mask = side == 0 ? min_mask : max_mask;
+		const SiftMeasMask mask = side == 0 ? min_mask : max_mask;
 
 		for (uint32 m = 0; m < a->shape.nmeas; m++)
-			if ((mask >> m) & 1)
+			if (sift_mm_test(mask, m))
 			{
 				SiftScopeLeafAgg empty;
 				const SiftScopeLeafAgg *l = sift_scube_leaf_at(a, m, &empty);
@@ -199,9 +199,9 @@ put_leaf_ext_counts(StringInfo out, const SiftScopeCubeAcc *a)
 static inline void
 get_leaf_ext_counts(WireCur *c, SiftScopeCubeAcc *a)
 {
-	const uint64 min_mask = wire_get_var(c);
-	const uint64 max_mask = wire_get_var(c);
-	uint64		nonconst = 0;
+	const SiftMeasMask min_mask = wire_get_mm(c, a->shape.nmeas);
+	const SiftMeasMask max_mask = wire_get_mm(c, a->shape.nmeas);
+	SiftMeasMask nonconst = SIFT_MM_ZERO;
 
 	if (c->bad)
 		return;
@@ -216,21 +216,21 @@ get_leaf_ext_counts(WireCur *c, SiftScopeCubeAcc *a)
 			l->min_cnt = l->max_cnt = nn <= UINT32_MAX ? (uint32) nn : 0;
 		else
 		{
-			nonconst |= UINT64CONST(1) << m;
+			sift_mm_set(&nonconst, m);
 			l->min_cnt = l->max_cnt = 1;
 		}
 	}
-	if ((min_mask | max_mask) & ~nonconst)
+	if (sift_mm_any(sift_mm_andnot(sift_mm_or(min_mask, max_mask), nonconst)))
 	{
 		c->bad = true;
 		return;
 	}
 	for (int side = 0; side < 2 && !c->bad; side++)
 	{
-		const uint64 mask = side == 0 ? min_mask : max_mask;
+		const SiftMeasMask mask = side == 0 ? min_mask : max_mask;
 
 		for (uint32 m = 0; m < a->shape.nmeas && !c->bad; m++)
-			if ((mask >> m) & 1)
+			if (sift_mm_test(mask, m))
 			{
 				uint64		v = wire_get_cnt_p2(c);
 
@@ -246,7 +246,7 @@ get_leaf_ext_counts(WireCur *c, SiftScopeCubeAcc *a)
 			}
 	}
 	for (uint32 m = 0; m < a->shape.nmeas && !c->bad; m++)
-		if ((nonconst >> m) & 1)
+		if (sift_mm_test(nonconst, m))
 		{
 			const uint64 nn = a->row_count - a->leaf[m].nnull;
 
@@ -381,7 +381,7 @@ get_top2_pack(WireCur *c, uint64 max_cnt2, uint32 *pack)
 static inline void
 put_leaf_ext_top2(StringInfo out, const SiftScopeCubeAcc *a, uint32 top2_min)
 {
-	uint64		min2_mask = 0, max2_mask = 0;
+	SiftMeasMask min2_mask = SIFT_MM_ZERO, max2_mask = SIFT_MM_ZERO;
 
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
@@ -389,24 +389,24 @@ put_leaf_ext_top2(StringInfo out, const SiftScopeCubeAcc *a, uint32 top2_min)
 		const SiftScopeLeafAgg *l = sift_scube_leaf_at(a, m, &empty);
 
 		if (a->row_count < l->nnull + top2_min || (l->zflags & SIFT_SLA_SKIP) ||
-			((a->shape.float_meas >> m) & 1) != 0 ||
+			sift_mm_test(a->shape.float_meas, m) ||
 			sift_scope_meas_cmp_shape(&a->shape, m, l->min, l->max) == 0)
 			continue;
 		if (ext_want_top2_bound(l->min_cnt, sift_ext_pack_cnt(l->min2_pack)))
-			min2_mask |= UINT64CONST(1) << m;
+			sift_mm_set(&min2_mask, m);
 		if (ext_want_top2_bound(l->max_cnt, sift_ext_pack_cnt(l->max2_pack)))
-			max2_mask |= UINT64CONST(1) << m;
+			sift_mm_set(&max2_mask, m);
 	}
-	wire_put_var(out, min2_mask);
-	wire_put_var(out, max2_mask);
+	wire_put_mm(out, min2_mask, a->shape.nmeas);
+	wire_put_mm(out, max2_mask, a->shape.nmeas);
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
 		SiftScopeLeafAgg empty;
 		const SiftScopeLeafAgg *l = sift_scube_leaf_at(a, m, &empty);
 
-		if ((min2_mask >> m) & 1)
+		if (sift_mm_test(min2_mask, m))
 			put_top2_pack(out, l->min2_pack);
-		if ((max2_mask >> m) & 1)
+		if (sift_mm_test(max2_mask, m))
 			put_top2_pack(out, l->max2_pack);
 	}
 }
@@ -414,8 +414,8 @@ put_leaf_ext_top2(StringInfo out, const SiftScopeCubeAcc *a, uint32 top2_min)
 static inline void
 get_leaf_ext_top2(WireCur *c, SiftScopeCubeAcc *a)
 {
-	const uint64 min2_mask = wire_get_var(c);
-	const uint64 max2_mask = wire_get_var(c);
+	const SiftMeasMask min2_mask = wire_get_mm(c, a->shape.nmeas);
+	const SiftMeasMask max2_mask = wire_get_mm(c, a->shape.nmeas);
 
 	if (c->bad)
 		return;
@@ -424,9 +424,9 @@ get_leaf_ext_top2(WireCur *c, SiftScopeCubeAcc *a)
 		SiftScopeLeafAgg *l = &a->leaf[m];
 		const uint64 nn = a->row_count >= l->nnull ? a->row_count - l->nnull : 0;
 
-		if ((min2_mask >> m) & 1)
+		if (sift_mm_test(min2_mask, m))
 			get_top2_pack(c, nn >= l->min_cnt ? nn - l->min_cnt : 0, &l->min2_pack);
-		if ((max2_mask >> m) & 1)
+		if (sift_mm_test(max2_mask, m))
 			get_top2_pack(c, nn >= l->max_cnt ? nn - l->max_cnt : 0, &l->max2_pack);
 	}
 }
@@ -436,7 +436,7 @@ put_dim_ext_top2(StringInfo out, const SiftScopeCubeAcc *a, const SiftScopeDim *
 {
 	uint32		n = 0, prev_g = 0;
 
-	if (((a->shape.float_meas >> m) & 1) != 0)
+	if (sift_mm_test(a->shape.float_meas, m))
 	{
 		wire_put_var(out, 0);
 		return;

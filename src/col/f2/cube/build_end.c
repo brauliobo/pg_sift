@@ -617,13 +617,13 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	em.hdr.scope_ord = b->spec.scope_ord;
 	em.map_meas = b->spec.map_meas;
 	{
-		uint32		bin_meas = b->spec.shape.bin_meas;
+		SiftMeasMask bin_meas = b->spec.shape.bin_meas;
 
 		if (b->spec.list_meas != NULL && b->spec.list_meas->n > 0)
-			bin_meas &= (UINT32_C(1) << b->spec.list_meas->entry[0].avg_slot) - 1;
+			bin_meas = sift_mm_and(bin_meas, sift_mm_low_bits(b->spec.list_meas->entry[0].avg_slot));
 		sift_scope_base_bins_of(bin_meas, b->spec.bin_cut, b->spec.map_meas, &base_bins);
 	}
-	em.base_bins = base_bins.bin_meas != 0 ? &base_bins : NULL;
+	em.base_bins = sift_mm_any(base_bins.bin_meas) ? &base_bins : NULL;
 	em.list_meas = b->spec.list_meas;
 	em.absorbed = b->spec.absorbed;
 	em.list_cube = b->list_cube;

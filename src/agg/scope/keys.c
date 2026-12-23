@@ -345,7 +345,7 @@ sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask)
 		const NullTest *nt = (const NullTest *) n;
 		const int	m = nt->argisrow ? -1 : sift_agg_scope_measure_of(p, nt->arg);
 
-		if (m < 0 || !((p->layout.bin_meas >> m) & 1))
+		if (m < 0 || !sift_mm_test(p->layout.bin_meas, (uint32) m))
 			return false;
 		*meas = m;
 		*mask = nt->nulltesttype == IS_NULL ? 32 : 31;
@@ -373,7 +373,7 @@ sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask)
 		if (!IsA(r, Const) || !sift_agg_scope_const_double((const Const *) r, &v))
 			return false;
 		m = sift_agg_scope_measure_of(p, (const Expr *) l);
-		if (m < 0 || !((p->layout.bin_meas >> m) & 1))
+		if (m < 0 || !sift_mm_test(p->layout.bin_meas, (uint32) m))
 			return false;
 		ci = v == p->layout.bin_cut[m][0] ? 0 : v == p->layout.bin_cut[m][1] ? 1 : -1;
 		st = agg_op_strategy(op->opno, exprType(l));

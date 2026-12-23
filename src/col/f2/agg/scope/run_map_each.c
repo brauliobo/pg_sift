@@ -249,10 +249,10 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 					  ScopeTimeGrain grain, int32 month, const SiftScopeCubeAcc *c, int d1m,
 					  const int *slot_grp, int ngroups, uint64 *grp_dist, bool *inexact)
 {
-	uint32		grp_masks[SIFT_SCOPE_LAYOUT_MEAS];
+	SiftMeasMask grp_masks[SIFT_SCOPE_LAYOUT_MEAS];
 	int			grp_idx[SIFT_SCOPE_LAYOUT_MEAS];
 	int			ngrps = 0;
-	uint32		need_mask = 0;
+	SiftMeasMask need_mask = SIFT_MM_ZERO;
 	int32		mo_lo = 0,
 				mo_hi = 0;
 	const int64 *ids = NULL;
@@ -261,7 +261,7 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 	memset(grp_dist, 0, (Size) ngroups * sizeof(uint64));
 	for (int g = 0; g < ngroups; g++)
 	{
-		uint32		gm = 0;
+		SiftMeasMask gm = SIFT_MM_ZERO;
 		bool		any_zero_nnull = false;
 		int			nslots_in_g = 0;
 		int			only_attno = -1;
@@ -272,13 +272,13 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 
 			if (slot_grp[s] != g || c->row_count <= c->leaf[attno].nnull)
 				continue;
-			gm |= UINT32_C(1) << attno;
+			sift_mm_set(&gm, (uint32) attno);
 			nslots_in_g++;
 			only_attno = attno;
 			if (c->leaf[attno].nnull == 0)
 				any_zero_nnull = true;
 		}
-		if (gm == 0)
+		if (!sift_mm_any(gm))
 			continue;
 		if (sp->by_member)
 			grp_dist[g] = 1;
@@ -300,7 +300,7 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 				return !(*inexact = true);
 			grp_masks[ngrps] = gm;
 			grp_idx[ngrps++] = g;
-			need_mask |= gm;
+			need_mask = sift_mm_or(need_mask, gm);
 		}
 	}
 	if (ngrps == 0)
@@ -323,8 +323,8 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 		{
 			bool		any_row = false,
 						unknown = false;
-			uint32		present_mask = 0,
-						skip_mask = 0;
+			SiftMeasMask present_mask = SIFT_MM_ZERO,
+						skip_mask = SIFT_MM_ZERO;
 
 			CHECK_FOR_INTERRUPTS();
 			if (!sift_scope_entity_month_day_presence(&sc->meta, (int64) ids[ei], d_lo, d_hi, true, sp->excl_col == 0,
@@ -334,27 +334,27 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 					return !(*inexact = true);
 				continue;
 			}
-			if (unknown || (skip_mask & need_mask))
+			if (unknown || sift_mm_any(sift_mm_and(skip_mask, need_mask)))
 				return !(*inexact = true);
 			for (int i = 0; i < ngrps; i++)
-				if (present_mask & grp_masks[i])
+				if (sift_mm_any(sift_mm_and(present_mask, grp_masks[i])))
 					grp_dist[grp_idx[i]]++;
 		}
 		return true;
 	}
 	for (uint32 ei = 0; ei < nent; ei++)
 	{
-		uint32		present_mask = 0,
-					skip_mask = 0;
+		SiftMeasMask present_mask = SIFT_MM_ZERO,
+					skip_mask = SIFT_MM_ZERO;
 
 		CHECK_FOR_INTERRUPTS();
 		if (!sift_scope_entity_month_presence(&sc->meta, (int64) ids[ei], mo_lo, mo_hi, true, sp->excl_col == 0,
 											  need_mask, grp_masks, ngrps, &present_mask, &skip_mask))
 			continue;
-		if (skip_mask & need_mask)
+		if (sift_mm_any(sift_mm_and(skip_mask, need_mask)))
 			return !(*inexact = true);
 		for (int i = 0; i < ngrps; i++)
-			if (present_mask & grp_masks[i])
+			if (sift_mm_any(sift_mm_and(present_mask, grp_masks[i])))
 				grp_dist[grp_idx[i]]++;
 	}
 	return true;
@@ -436,8 +436,8 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 		{
 			syn.shape = c->shape;
 			syn.shape.nmeas = 1;
-			syn.shape.float_meas = (syn.leaf[0].zflags & SIFT_SLA_FLOAT) ? 1U : 0U;
-			syn.shape.bin_meas = (syn.leaf[0].zflags & SIFT_SLA_BINS) ? 1U : 0U;
+			syn.shape.float_meas = sift_mm_from_u32((syn.leaf[0].zflags & SIFT_SLA_FLOAT) ? 1U : 0U);
+			syn.shape.bin_meas = sift_mm_from_u32((syn.leaf[0].zflags & SIFT_SLA_BINS) ? 1U : 0U);
 			use_c = &syn;
 		}
 		if (sp->nbin_bands > 0)
@@ -634,13 +634,13 @@ sift_f2_scope_map_dim_acc(const ScopeSpec *sp, const SiftF2Scope *sc, const Sift
 				const SiftScopeGroupExt *e = &ge[use_att];
 
 				sift_f2_scope_merge_minmax(&aggs[j].min_bits, &aggs[j].max_bits, e->min, e->max,
-										   ((shape.float_meas >> use_att) & 1) != 0, aggs[j].cnt == 0);
+										   sift_mm_test(shape.float_meas, (uint32) use_att), aggs[j].cnt == 0);
 				aggs[j].cnt += m->nn;
 			}
 			continue;
 		}
 		aggs[j].cnt += m->nn;
-		if ((shape.float_meas >> use_att) & 1)
+		if (sift_mm_test(shape.float_meas, (uint32) use_att))
 		{
 			if (!sift_scube_f8_add(&aggs[j].sum_f, m->sum_f))
 				return (void) (*inexact = true);
@@ -976,7 +976,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 				const bool	is_map = c >= 0 && c < 32 && ((sp->map_agg_mask >> c) & 1U) != 0;
 				const int	use_att = is_map ? sp->map_slots[grp_rep[b->grp_idx]] : a->arg.attno;
 				const bool	sf = a->kind != SAGG_COUNT_STAR && a->kind != SAGG_COUNT_DISTINCT &&
-					(((cube->shape.float_meas >> use_att) & 1) != 0);
+					sift_mm_test(cube->shape.float_meas, (uint32) use_att);
 
 				v[i] = sift_scope_acc_datum(a, &b->aggs[c], sf, true, &n[i]);
 			}

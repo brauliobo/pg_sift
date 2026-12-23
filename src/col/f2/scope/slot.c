@@ -611,8 +611,8 @@ sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
 	int32		day_id = 0,
 				month_id = 0;
 
-	if (p->excl_leaf >= 0 || p->predicate != NULL || sc->shape.ndims != 0 || sc->shape.nrollups != 0 || sc->shape.bin_meas != 0 ||
-		sc->shape.ndsets != 0 || sc->map_meas != NULL || sc->list_meas != NULL || sc->path_meas != 0 ||
+	if (p->excl_leaf >= 0 || p->predicate != NULL || sc->shape.ndims != 0 || sc->shape.nrollups != 0 || sift_mm_any(sc->shape.bin_meas) ||
+		sc->shape.ndsets != 0 || sc->map_meas != NULL || sc->list_meas != NULL || sift_mm_any(sc->path_meas) ||
 		!(s->d.ext_flags & SIFT_PART_EXT_PREAGG))
 		return false;
 	gdir = sift_f2s_slot_gdesc(p, s, g);

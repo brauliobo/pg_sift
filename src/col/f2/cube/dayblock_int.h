@@ -24,6 +24,8 @@ extern bool sift_dayblock_raw(const char *bytes, const SiftScopeDayBlockEntry *e
 extern bool sift_dayblock_put(SiftScopeCubeAcc *out, bool *any, SiftScopeCubeAcc *c);
 extern void sift_sday_null_leaves(const SiftScopeShape *s, SiftScopeLeafAgg *leaf, uint32 from, uint64 rows);
 extern void sift_sday_widen(SiftScopeDayTable *t, const SiftScopeShape *to);
+extern const SiftScopeCubeAcc *sift_scube_align_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src,
+													   SiftScopeCubeAcc *tmp, SiftScopeLeafAgg *wide);
 
 extern uint8 sift_dayblock_sparse_analyze(const SiftScopeDayTable *dt, uint32 start, uint32 nentries);
 extern void sift_dayblock_sparse_write_header(StringInfo out, const SiftScopeShape *sh, uint8 vf);

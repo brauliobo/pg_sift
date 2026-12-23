@@ -256,7 +256,7 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 	sift_phase_visit(sift_resource_id(agg_summary_stage, collect_dim_groups_visits, count));
 	if (!select_dim_level(tp->dim_mask, c, &sd, &nk, rdims, dim_slot))
 		return false;
-	if (tp->need_bins && (!c->shape.dim_bins || !((c->shape.bin_meas >> lm->avg_slot) & 1) ||
+	if (tp->need_bins && (!c->shape.dim_bins || !sift_mm_test(c->shape.bin_meas, lm->avg_slot) ||
 						  !(c->leaf[lm->avg_slot].zflags & SIFT_SLA_BINS)))
 		return false;
 	for (int d = 0; d < SIFT_SCOPE_DIMS_CAP; d++)
@@ -454,7 +454,7 @@ collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 	sift_phase_visit(sift_resource_id(agg_summary_stage, collect_flat_group_visits, count));
 	if (nn == 0)
 		return true;
-	if (tp->need_bins && (!((c->shape.bin_meas >> lm->avg_slot) & 1) || !(c->leaf[lm->avg_slot].zflags & SIFT_SLA_BINS)))
+	if (tp->need_bins && (!sift_mm_test(c->shape.bin_meas, lm->avg_slot) || !(c->leaf[lm->avg_slot].zflags & SIFT_SLA_BINS)))
 		return false;
 	g->cnt = nn;
 	g->avg_leaf = c->leaf[lm->avg_slot];

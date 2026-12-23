@@ -681,7 +681,7 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 		sift_scope_map_meas_write(&buf, em->map_meas);
 		emit_buf_section(out, dir, nsec, SEC_SCOPE_MAP_MEAS, &buf);
 	}
-	if (em->base_bins != NULL && em->base_bins->bin_meas != 0)
+	if (em->base_bins != NULL && sift_mm_any(em->base_bins->bin_meas))
 	{
 		sift_scope_base_bins_write(&buf, em->base_bins);
 		emit_buf_section(out, dir, nsec, SEC_SCOPE_BASE_BINS, &buf);

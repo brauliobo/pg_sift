@@ -167,8 +167,8 @@ typedef struct SiftScopeShape
 {
 	uint16		nmeas;
 	uint16		ndims;
-	uint32		float_meas;		/* bit per measure: its value is the bit pattern of a float8 */
-	uint32		bin_meas;		/* bit per measure: leaf[m].bin_n[5] holds counts for the 5 disjoint bins around the cuts its rows were added with */
+	SiftMeasMask float_meas;	/* bit per measure: its value is the bit pattern of a float8 */
+	SiftMeasMask bin_meas;		/* bit per measure: leaf[m].bin_n[5] holds counts for the 5 disjoint bins around the cuts its rows were added with */
 	uint8		nrollups;		/* declared rollups: rollup[0..nrollups) */
 	uint8		ndsets;			/* declared distinct-id sets: COUNT(DISTINCT) of the rows of the cube without a scan */
 	bool		minmax;			/* the groups of the dims and rollups also keep the minimum and maximum of each measure */
@@ -183,16 +183,16 @@ typedef struct SiftScopeShape
 
 typedef struct SiftScopeNeedMask
 {
-	uint32		meas_mask;
+	SiftMeasMask meas_mask;
 	uint32		dim_mask;
-	uint32		map_mask;
+	SiftMeasMask map_mask;
 	uint16		rollup_mask;
 	uint8		dset_mask;
 	bool		distinct;
 	bool		dim_bins;
 } SiftScopeNeedMask;
 
-#define SIFT_SCOPE_NEED_ALL ((SiftScopeNeedMask) {.meas_mask = UINT32_MAX,.dim_mask = UINT32_MAX,.map_mask = UINT32_MAX,.rollup_mask = UINT16_MAX,.dset_mask = UINT8_MAX,.distinct = true,.dim_bins = true})
+#define SIFT_SCOPE_NEED_ALL ((SiftScopeNeedMask) {.meas_mask = SIFT_MM_ALL,.dim_mask = UINT32_MAX,.map_mask = SIFT_MM_ALL,.rollup_mask = UINT16_MAX,.dset_mask = UINT8_MAX,.distinct = true,.dim_bins = true})
 
 typedef __int128 SiftCI128_a8 __attribute__((aligned(8)));
 
@@ -271,7 +271,7 @@ typedef struct SiftScopeCubeAcc
 	uint64		time_nn, time_min_cnt, time_max_cnt;
 	bool		has_time;
 	bool		partial;		/* true if optional dsets or groups were skipped on read; must not be serialized */
-	uint32		null_leaves;	/* build groups omit these all-NULL measures from leaf, in measure order */
+	SiftMeasMask null_leaves;	/* build groups omit these all-NULL measures from leaf, in measure order */
 	SiftScopeLeafAgg *leaf;
 	SiftScopeDim dim[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeDim rollup[SIFT_SCOPE_ROLLUPS_CAP];
@@ -439,7 +439,7 @@ extern bool sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a);
 extern void sift_scube_dump(StringInfo out, const SiftScopeCubeAcc *a);
 extern bool sift_scube_undump(const char *p, uint32 len, SiftScopeCubeAcc *a);
 extern bool sift_scube_read_bytes(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct, bool dim_bins);
-extern bool sift_scube_read_leaf_nn(const char *p, uint32 len, uint32 meas_mask, uint64 *row_count_out, uint64 *nnull_out, uint16 *zflags_out, uint16 *nmeas_out);
+extern bool sift_scube_read_leaf_nn(const char *p, uint32 len, SiftMeasMask meas_mask, uint64 *row_count_out, uint64 *nnull_out, uint16 *zflags_out, uint16 *nmeas_out);
 extern const SiftScopeGroup *sift_scube_group(const SiftScopeCubeAcc *a, uint32 dim, int64 key);
 
 extern void sift_smonth_init(SiftScopeMonthTable *t);
@@ -852,8 +852,8 @@ extern bool sift_scope_key_days_cubes(const SiftScopeMeta *m, uint32 key_ord, in
 extern bool sift_scope_excl_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has);
 extern uint32 sift_scope_excl_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months);
 extern bool sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi, bool include_live, bool include_excl, SiftScopeShape shape, SiftScopeCubeAcc *out);
-extern bool sift_scope_entity_month_presence(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi, bool include_live, bool include_excl, uint32 meas_mask, const uint32 *grp_masks, int ngrps, uint32 *present_mask_out, uint32 *skip_mask_out);
-extern bool sift_scope_entity_month_day_presence(const SiftScopeMeta *m, int64 entity_id, int32 day_lo, int32 day_hi, bool include_live, bool include_excl, uint32 meas_mask, const uint32 *grp_masks, int ngrps, bool *any_row_out, uint32 *present_mask_out, uint32 *skip_mask_out, bool *unknown_out);
+extern bool sift_scope_entity_month_presence(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi, bool include_live, bool include_excl, SiftMeasMask meas_mask, const SiftMeasMask *grp_masks, int ngrps, SiftMeasMask *present_mask_out, SiftMeasMask *skip_mask_out);
+extern bool sift_scope_entity_month_day_presence(const SiftScopeMeta *m, int64 entity_id, int32 day_lo, int32 day_hi, bool include_live, bool include_excl, SiftMeasMask meas_mask, const SiftMeasMask *grp_masks, int ngrps, bool *any_row_out, SiftMeasMask *present_mask_out, SiftMeasMask *skip_mask_out, bool *unknown_out);
 extern uint32 sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, bool include_live, bool include_excl, int32 *months, uint32 max);
 extern uint32 sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r);
 extern bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out);

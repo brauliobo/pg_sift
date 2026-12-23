@@ -259,7 +259,7 @@ tw_gen(TWorld *w, TCheck *t, const TWorldSpec *spec)
 
 	memset(w, 0, sizeof(*w));
 	w->spec = *spec;
-	w->shape = (SiftScopeShape) {.nmeas = 2, .ndims = 2, .float_meas = 2, .bin_meas = spec->bins ? 2 : 0};
+	w->shape = (SiftScopeShape) {.nmeas = 2, .ndims = 2, .float_meas = sift_mm_from_u32(2), .bin_meas = sift_mm_from_u32(spec->bins ? 2 : 0)};
 	w->bin_cut = spec->bins ? tw_bin_cut : NULL;
 	if (spec->rich)
 	{

@@ -17,7 +17,7 @@ typedef struct GoneCache
 	SiftSnapVisKey vis;
 	int			ord;
 	int			leaf;
-	uint32		path_meas;
+	SiftMeasMask path_meas;
 	SiftScopeNeedMask need;
 	HTAB	   *cubes;
 } GoneCache;
@@ -62,17 +62,17 @@ gone_key(int64 key, SiftScopeSpan span)
 static bool
 need_covers(SiftScopeNeedMask have, SiftScopeNeedMask want)
 {
-	return (have.meas_mask & want.meas_mask) == want.meas_mask &&
+	return sift_mm_eq(sift_mm_and(have.meas_mask, want.meas_mask), want.meas_mask) &&
 		(have.dim_mask & want.dim_mask) == want.dim_mask &&
-		(have.map_mask & want.map_mask) == want.map_mask &&
+		sift_mm_eq(sift_mm_and(have.map_mask, want.map_mask), want.map_mask) &&
 		(have.rollup_mask & want.rollup_mask) == want.rollup_mask;
 }
 
 static bool
 need_equal(SiftScopeNeedMask a, SiftScopeNeedMask b)
 {
-	return a.meas_mask == b.meas_mask && a.dim_mask == b.dim_mask && a.map_mask == b.map_mask &&
-		a.rollup_mask == b.rollup_mask;
+	return sift_mm_eq(a.meas_mask, b.meas_mask) && a.dim_mask == b.dim_mask &&
+		sift_mm_eq(a.map_mask, b.map_mask) && a.rollup_mask == b.rollup_mask;
 }
 
 static bool
@@ -80,7 +80,7 @@ gone_cache_matches(const GoneCache *c, const SiftF2ScopeParts *p, bool exact_nee
 {
 	if (!sift_cache_slot_live(&c->slot) || !RelFileLocatorEquals(c->locator, p->rel->rd_locator) ||
 		!RelFileLocatorEquals(c->summary, p->sc->summary) || c->version != p->mr.version || c->gen != p->pair_gen ||
-		c->ord != p->sc->ord || c->leaf != p->excl_leaf || c->path_meas != p->path_meas)
+		c->ord != p->sc->ord || c->leaf != p->excl_leaf || !sift_mm_eq(c->path_meas, p->path_meas))
 		return false;
 	if (exact_need ? !need_equal(c->need, p->need) : !need_covers(c->need, p->need))
 		return false;

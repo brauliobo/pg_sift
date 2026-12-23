@@ -43,7 +43,7 @@ part_chain(Relation rel, const SiftPartitionEntry *e, uint64 version, uint64 par
 
 /* The measures of the rows at (all of the granule when NULL, n of them) with the cells the view counts patched in */
 void
-sift_f2s_patch_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, uint32 meas_mask, SiftScopeRows *r)
+sift_f2s_patch_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, SiftMeasMask meas_mask, SiftScopeRows *r)
 {
 	uint32		nc;
 	const SiftScopeAbsorbedCell *c = sift_scope_absorbed_cells(sift_f2s_view_absorbed(p), s->part_gen, g, &nc);
@@ -54,7 +54,7 @@ sift_f2s_patch_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const 
 		const int16 att = sift_f2_delta_attnum(p->store, p->sc->meas_leaf[m]);
 		uint32		i = 0;
 
-		if (!(meas_mask >> m & 1) || r->meas[m] == NULL)
+		if (!sift_mm_test(meas_mask, (uint32) m) || r->meas[m] == NULL)
 			continue;
 		for (uint32 k = 0; k < nc; k++)
 		{
@@ -144,7 +144,7 @@ countable_col(const SiftF2ScopeParts *p, const SiftColDeltaPatch *pt)
 	for (int m = 0; m < sift_f2s_base_measures(sc); m++)
 		if (m != sc->dset_filter_meas && sc->meas_leaf[m] >= 0 && pt->attnum == sift_f2_delta_attnum(p->store, sc->meas_leaf[m]))
 			return plain_measure(sc, p->excl_leaf, sc->meas_leaf[m]) &&
-				((pt->flags & SIFT_CDCOL_IS_NULL) || SIFT_CDCOL_KIND(pt->flags) == ((sc->shape.float_meas >> m & 1) ? SIFT_CELL_F8 : SIFT_CELL_INT));
+				((pt->flags & SIFT_CDCOL_IS_NULL) || SIFT_CDCOL_KIND(pt->flags) == (sift_mm_test(sc->shape.float_meas, (uint32) m) ? SIFT_CELL_F8 : SIFT_CELL_INT));
 	return false;
 }
 

@@ -89,7 +89,7 @@ rand_rows(TCheck *t, SiftScopeRows *r, uint32 n, bool wild)
 static void
 scenario_cube(TCheck *t)
 {
-	SiftScopeShape shape = {.nmeas = 2, .ndims = 2, .float_meas = 2};
+	SiftScopeShape shape = {.nmeas = 2, .ndims = 2, .float_meas = sift_mm_from_u32(2)};
 	int64		stale_free = 0,
 				rescans = 0,
 				overflow = 0;

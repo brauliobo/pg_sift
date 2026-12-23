@@ -466,10 +466,8 @@ static bool
 psub_has_loss(const PartSubEntry *e)
 {
 	return e->time_all || e->time_mo || e->time_day || e->time_ex ||
-		(e->loss_all.leaves | e->loss_all.groups | e->loss_all.dsets | e->loss_all.float_leaves | e->loss_all.float_groups) != 0 ||
-		(e->loss_mo.leaves | e->loss_mo.groups | e->loss_mo.dsets | e->loss_mo.float_leaves | e->loss_mo.float_groups) != 0 ||
-		(e->loss_day.leaves | e->loss_day.groups | e->loss_day.dsets | e->loss_day.float_leaves | e->loss_day.float_groups) != 0 ||
-		(e->loss_ex.leaves | e->loss_ex.groups | e->loss_ex.dsets | e->loss_ex.float_leaves | e->loss_ex.float_groups) != 0;
+		sift_sub_loss_any(&e->loss_all) || sift_sub_loss_any(&e->loss_mo) ||
+		sift_sub_loss_any(&e->loss_day) || sift_sub_loss_any(&e->loss_ex);
 }
 
 bool

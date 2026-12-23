@@ -198,7 +198,7 @@ make_spec(SiftScopeBuildSpec *spec)
 	memset(spec, 0, sizeof(*spec));
 	spec->shape.nmeas = MP_NMEAS;
 	spec->shape.ndims = MP_NDIMS;
-	spec->shape.float_meas = (1U << MP_NMEAS) - 1U;
+	spec->shape.float_meas = sift_mm_low_bits(MP_NMEAS);
 	spec->shape.nrollups = 2;
 	spec->shape.rollup[0] = (SiftScopeRollupDef) {.nd = 2, .dim = {0, 1}};
 	spec->shape.rollup[1] = (SiftScopeRollupDef) {.nd = 2, .dim = {2, 3}};

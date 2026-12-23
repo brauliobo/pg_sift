@@ -2,8 +2,8 @@
 #define SIFT_SCOPE_CUBE_MAP_MEAS_H
 
 #include "core/host.h"
+#include "core/store/meas_mask.h"
 
-#define SIFT_SCOPE_MEAS_CAP		32
 #define SIFT_SCOPE_MAP_KEY_BYTES	64
 #define SIFT_MAP_MEAS_BINS		1U
 #define SIFT_MAP_MEAS_COMPLETE	2U
@@ -29,7 +29,7 @@ typedef struct SiftScopeMapMeasures
 
 typedef struct SiftScopeBaseBins
 {
-	uint32		bin_meas;
+	SiftMeasMask bin_meas;
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 } SiftScopeBaseBins;
 
@@ -39,7 +39,7 @@ struct SiftScopeCubeAcc;
 
 extern void sift_scope_map_meas_write(StringInfo out, const SiftScopeMapMeasures *maps);
 extern bool sift_scope_map_meas_read(SiftScopeMapMeasures *maps, const struct SiftScopeSection *sec);
-extern void sift_scope_base_bins_of(uint32 bin_meas, const double (*bin_cut)[2], const SiftScopeMapMeasures *maps, SiftScopeBaseBins *out);
+extern void sift_scope_base_bins_of(SiftMeasMask bin_meas, const double (*bin_cut)[2], const SiftScopeMapMeasures *maps, SiftScopeBaseBins *out);
 extern void sift_scope_base_bins_write(StringInfo out, const SiftScopeBaseBins *bins);
 extern bool sift_scope_base_bins_read(SiftScopeBaseBins *bins, SiftScopeMapMeasures *maps, const struct SiftScopeSection *sec);
 extern void sift_scope_meta_fit(const struct SiftScopeMeta *m, struct SiftScopeCubeAcc *a);

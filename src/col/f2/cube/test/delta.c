@@ -222,7 +222,7 @@ live_round(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *tpm, 
 		TCHK(t, gh == th, "%s: key %lld presence", label, (long long) key);
 		if (gh && th)
 			TCHK(t, sift_scube_same(&got, &truth, SIFT_SAME_TIME | (minmax ? 0 : SIFT_SAME_EXTREMES) | (distinct ? 0 : SIFT_SAME_DSETS)), "%s: key %lld minmax %d distinct %d: cube differs", label, (long long) key, minmax, distinct);
-		if (gh && th && w->shape.bin_meas != 0)
+		if (gh && th && sift_mm_any(w->shape.bin_meas))
 			TCHK(t, (got.leaf[1].zflags & SIFT_SLA_BINS) && memcmp(got.leaf[1].bin_n, truth.leaf[1].bin_n, sizeof(truth.leaf[1].bin_n)) == 0,
 				 "%s: key %lld: the bins of the live cube are those of its live rows", label, (long long) key);
 		if (gh)
@@ -285,7 +285,7 @@ bits(double d)
 static void
 float_cube(SiftScopeCubeAcc *c, const int64 *dim, const double *val, uint32 n)
 {
-	SiftScopeShape s = {.nmeas = 1, .ndims = 1, .float_meas = 1};
+	SiftScopeShape s = {.nmeas = 1, .ndims = 1, .float_meas = sift_mm_from_u32(1)};
 	SiftScopeRows r;
 	int64	   *v = palloc(sizeof(int64) * n);
 

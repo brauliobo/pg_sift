@@ -124,7 +124,7 @@ sift_f2s_rowset_room(struct SiftF2ScopeRowSet *a, uint32 extra)
 {
 	const SiftF2ScopeCfg *sc = a->sc;
 	const uint32 cap = Max(a->n + extra, a->cap * 2);
-	const uint32 mm = a->need.meas_mask | a->need.map_mask;
+	const SiftMeasMask mm = sift_mm_or(a->need.meas_mask, a->need.map_mask);
 	if (a->n + extra <= a->cap)
 		return;
 #define REGROW(col, T) ((col) = (col) ? repalloc((col), (Size) cap * sizeof(T)) : palloc((Size) cap * sizeof(T)))
@@ -149,7 +149,7 @@ sift_f2s_rowset_room(struct SiftF2ScopeRowSet *a, uint32 extra)
 		if (a->need.dim_mask >> d & 1)
 			REGROW(a->dim[d], int64);
 	for (int m = 0; m < sc->shape.nmeas; m++)
-		if (mm >> m & 1)
+		if (sift_mm_test(mm, (uint32) m))
 		{
 			REGROW(a->meas[m], int64);
 			REGROW(a->meas_null[m], uint8);
@@ -278,13 +278,13 @@ sift_f2s_added_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const Sift
 				continue;
 			if (m >= sift_f2s_base_measures(sc))
 			{
-				if ((sc->list_slot_mask >> m) & 1)
+				if (sift_mm_test(sc->list_slot_mask, (uint32) m))
 					sift_f2s_list_slab(p, rb, r, m, &a->meas[m][k], &a->meas_null[m][k]);
 				else
 					sift_f2s_map_slab(p, rb, r, m, &a->meas[m][k], &a->meas_null[m][k]);
 				continue;
 			}
-			if (sc->shape.float_meas >> m & 1)
+			if (sift_mm_test(sc->shape.float_meas, (uint32) m))
 				memcpy(&a->meas[m][k], &rb->f[leaf][r], sizeof(double));
 			else
 				a->meas[m][k] = rb->i[leaf][r];
@@ -389,7 +389,7 @@ sift_f2s_rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 	a->run_first[a->nruns] = n;
 	pfree(perm);
 	a->rows = (SiftScopeRows) {.n = n,.member = a->member,.time = a->time,.time_null = a->time_null,
-		.dset_filter_meas_p1 = a->sc->shape.ndsets >= 2 && a->sc->dset_filter_meas >= 0 && (((a->need.meas_mask | a->need.map_mask) >> a->sc->dset_filter_meas) & 1) ? (uint8) (a->sc->dset_filter_meas + 1) : 0};
+		.dset_filter_meas_p1 = a->sc->shape.ndsets >= 2 && a->sc->dset_filter_meas >= 0 && sift_mm_test(sift_mm_or(a->need.meas_mask, a->need.map_mask), (uint32) a->sc->dset_filter_meas) ? (uint8) (a->sc->dset_filter_meas + 1) : 0};
 	for (int d = 0; d < a->sc->shape.ndims; d++)
 		a->rows.dim[d] = a->dim[d];
 	for (int m = 0; m < a->sc->shape.nmeas; m++)
@@ -879,15 +879,15 @@ slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 		if (phys < 0 || (s->map != NULL && s->map->mode[p->excl_leaf] != SIFT_CMAP_DIRECT) || !sift_f2s_slot_leaf_exact(p, s, phys))
 			return false;
 	}
-	for (int j = 0; p->map_meas != 0 && j < maps->n; j++)
-		if (p->map_meas >> maps->entry[j].slot & 1 && !sift_f2s_map_part_exact(p, s, &maps->entry[j]))
+	for (int j = 0; sift_mm_any(p->map_meas) && j < maps->n; j++)
+		if (sift_mm_test(p->map_meas, maps->entry[j].slot) && !sift_f2s_map_part_exact(p, s, &maps->entry[j]))
 			return false;
-	if (p->list_meas != 0 && !sift_f2s_list_part_exact(p, s, p->list_meas))
+	if (sift_mm_any(p->list_meas) && !sift_f2s_list_part_exact(p, s, p->list_meas))
 		return false;
 	if (p->need_complete_maps && !sift_f2s_maps_slot_complete(p, s))
 		return false;
 	for (int j = 0; j < p->sc->shape.nmeas; j++)
-		if ((p->path_meas >> j) & 1 && !sift_f2s_leaf_path_exact(p, s, p->sc->meas_leaf[j]))
+		if (sift_mm_test(p->path_meas, (uint32) j) && !sift_f2s_leaf_path_exact(p, s, p->sc->meas_leaf[j]))
 			return false;
 	return true;
 }
@@ -899,7 +899,7 @@ part_paths_exact(SiftF2ScopeParts *p)
 	const SiftScopeReadMask none = {0}, *mask;
 	bool		exact = true;
 
-	if (p->path_meas == 0 && p->map_meas == 0 && p->list_meas == 0 && (p->excl_leaf < 0 || !sift_f2s_is_table(p->store)))
+	if (!sift_mm_any(p->path_meas) && !sift_mm_any(p->map_meas) && !sift_mm_any(p->list_meas) && (p->excl_leaf < 0 || !sift_f2s_is_table(p->store)))
 		return true;
 	mask = p->nfkeys != 0 ? sift_f2s_keys_mask(p, &all) : &none;
 	for (int i = 0; exact && i < p->n; i++)

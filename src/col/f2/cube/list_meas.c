@@ -162,7 +162,7 @@ sift_scope_list_meas_read(SiftScopeMeta *meta, const SiftScopeSection *sec)
 			}
 		}
 	}
-	if (str_off != sec->len || (meta->base_bins.bin_meas >> lists->entry[0].avg_slot) != 0 ||
+	if (str_off != sec->len || sift_mm_any(sift_mm_andnot(meta->base_bins.bin_meas, sift_mm_low_bits(lists->entry[0].avg_slot))) ||
 		(maps->n > 0 && lists->entry[0].avg_slot < maps->entry[0].slot + maps->n))
 		return false;
 	lists->n = hdr[0];

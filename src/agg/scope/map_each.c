@@ -467,7 +467,7 @@ sift_agg_scope_map_each_prepare(ScopePlan *p)
 		const int	vl = p->layout.meas_path[m] - 1;
 		const int	grp = (vl >= 0 && vl < cs->ncols) ? cs->cols[vl].parent : -1;
 
-		if (((p->layout.complete_map_meas >> m) & 1) == 0 ||
+		if (!sift_mm_test(p->layout.complete_map_meas, (uint32) m) ||
 			p->layout.meas_col[m] != p->map_col || p->layout.meas_path[m] <= 0 ||
 			p->layout.meas_key[m][0] == '\0' ||
 			grp < 0 || grp >= cs->ncols || cs->cols[grp].kind != SIFT_COLK_GROUP ||
@@ -477,10 +477,10 @@ sift_agg_scope_map_each_prepare(ScopePlan *p)
 		{
 			path0 = p->layout.meas_path[m];
 			scale0 = p->layout.meas_scale[m];
-			flt0 = ((p->layout.float_meas >> m) & 1) != 0;
+			flt0 = sift_mm_test(p->layout.float_meas, (uint32) m);
 		}
 		else if (p->layout.meas_path[m] != path0 || p->layout.meas_scale[m] != scale0 ||
-				 (((p->layout.float_meas >> m) & 1) != 0) != flt0)
+				 sift_mm_test(p->layout.float_meas, (uint32) m) != flt0)
 			return false;
 		cands[ncands++] = m;
 	}
@@ -490,7 +490,7 @@ sift_agg_scope_map_each_prepare(ScopePlan *p)
 	{
 		const int	m = cands[i];
 
-		if (((p->layout.bin_meas >> m) & 1) == 0)
+		if (!sift_mm_test(p->layout.bin_meas, (uint32) m))
 		{
 			all_bins = false;
 			break;
@@ -774,7 +774,7 @@ static bool
 map_val_type_ok(const ScopePlan *p, Oid typid, SiftAggKind kind)
 {
 	const int	rep = p->spec.map_slots[0];
-	const bool	is_f8 = ((p->layout.float_meas >> rep) & 1) != 0;
+	const bool	is_f8 = sift_mm_test(p->layout.float_meas, (uint32) rep);
 
 	if (kind == SAGG_COUNT)
 		return true;
@@ -909,7 +909,7 @@ sift_agg_scope_map_each_finalize(ScopePlan *p)
 	if (p->spec.naggs > 32 || (p->has_map_distinct_ent && !p->layout.has_entity_month))
 		return false;
 	for (int m = 0; m < p->layout.nmeas; m++)
-		if (p->layout.meas_key[m][0] != '\0' && ((p->layout.bin_meas >> m) & 1) != 0)
+		if (p->layout.meas_key[m][0] != '\0' && sift_mm_test(p->layout.bin_meas, (uint32) m))
 		{
 			d1m = m;
 			break;

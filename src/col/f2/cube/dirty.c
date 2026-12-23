@@ -291,25 +291,25 @@ repair_dim(SiftScopeCubeAcc *cube, uint32 d)
 
 void
 sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *all,
-					   const SiftScopeSubLoss *loss, uint32 *seen)
+					   const SiftScopeSubLoss *loss, SiftMeasMask *seen)
 {
 	for (uint32 m = 0; m < all->shape.nmeas; m++)
 	{
 		SiftScopeLeafAgg *leaf = &repair->leaf[m];
 
-		if ((loss->leaves >> m & 1) && src->row_count > src->leaf[m].nnull && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
+		if (sift_mm_test(loss->leaves, m) && src->row_count > src->leaf[m].nnull && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
 		{
-			sift_ext_merge2(&all->shape, m, (*seen >> m) & 1, true,
+			sift_ext_merge2(&all->shape, m, sift_mm_test(*seen, m), true,
 							&leaf->min, &leaf->max, &leaf->min_cnt, &leaf->max_cnt,
 							&leaf->min2_pack, &leaf->max2_pack,
 							src->leaf[m].min, src->leaf[m].max, src->leaf[m].min_cnt, src->leaf[m].max_cnt,
 							src->leaf[m].min2_pack, src->leaf[m].max2_pack);
-			*seen |= UINT32_C(1) << m;
+			sift_mm_set(seen, m);
 		}
-		if ((loss->float_leaves >> m & 1) && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
+		if (sift_mm_test(loss->float_leaves, m) && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
 			sift_scube_leaf_add_f(leaf, src->leaf[m].sum_f);
 	}
-	for (uint32 d = 0; (loss->groups | loss->float_groups) != 0 && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
+	for (uint32 d = 0; sift_mm_any(sift_mm_or(loss->groups, loss->float_groups)) && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
 	{
 		const SiftScopeDim *sd = repair_dim(src, d);
 		SiftScopeDim *dd = repair_dim(repair, d);
@@ -327,7 +327,7 @@ sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScop
 
 			for (uint32 m = 0; m < all->shape.nmeas; m++)
 			{
-				if ((loss->groups >> m & 1) && sm[m].nn > 0)
+				if (sift_mm_test(loss->groups, m) && sm[m].nn > 0)
 				{
 					sift_ext_merge2(&all->shape, m, dm[m].nn > 0, true,
 									&de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
@@ -336,7 +336,7 @@ sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScop
 									se[m].min2_pack, se[m].max2_pack);
 					dm[m].nn = 1;
 				}
-				if (loss->float_groups >> m & 1)
+				if (sift_mm_test(loss->float_groups, m))
 					dm[m].sum_f += sm[m].sum_f;
 			}
 		}
@@ -355,16 +355,16 @@ sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScop
 }
 
 void
-sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, uint32 seen)
+sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, SiftMeasMask seen)
 {
 	for (uint32 m = 0; m < all->shape.nmeas; m++)
 	{
-		if (loss->float_leaves >> m & 1)
+		if (sift_mm_test(loss->float_leaves, m))
 		{
 			all->leaf[m].sum_f = repair->leaf[m].sum_f;
 			all->leaf[m].zflags |= repair->leaf[m].zflags & SIFT_SLA_SKIP;
 		}
-		if (seen >> m & 1)
+		if (sift_mm_test(seen, m))
 		{
 			all->leaf[m].min = repair->leaf[m].min;
 			all->leaf[m].max = repair->leaf[m].max;
@@ -372,7 +372,7 @@ sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const S
 			all->leaf[m].max_cnt = repair->leaf[m].max_cnt;
 		}
 	}
-	for (uint32 d = 0; (loss->groups | loss->float_groups) != 0 && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
+	for (uint32 d = 0; sift_mm_any(sift_mm_or(loss->groups, loss->float_groups)) && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
 	{
 		SiftScopeDim *sd = repair_dim(repair, d);
 		SiftScopeDim *dd = repair_dim(all, d);
@@ -396,9 +396,9 @@ sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const S
 
 				for (uint32 m = 0; m < all->shape.nmeas; m++)
 				{
-					if (loss->groups >> m & 1)
+					if (sift_mm_test(loss->groups, m))
 						de[m] = se[m];
-					if (loss->float_groups >> m & 1)
+					if (sift_mm_test(loss->float_groups, m))
 						dm[m].sum_f = sm[m].sum_f;
 				}
 			}
@@ -619,9 +619,9 @@ apply_cube_meas_repair(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint3
 {
 	for (uint32 m = 0; m < nmeas; m++)
 	{
-		if ((loss->float_leaves >> m) & 1)
+		if (sift_mm_test(loss->float_leaves, m))
 			dst->leaf[m].sum_f = src->leaf[m].sum_f;
-		if (((loss->leaves >> m) & 1) && src->row_count > src->leaf[m].nnull)
+		if (sift_mm_test(loss->leaves, m) && src->row_count > src->leaf[m].nnull)
 		{
 			dst->leaf[m].min = src->leaf[m].min;
 			dst->leaf[m].max = src->leaf[m].max;
@@ -659,9 +659,9 @@ apply_day_table_repair(SiftScopeDayTable *dst, const SiftScopeDayTable *src, Sif
 
 				for (uint32 m = 0; m < dst->shape.nmeas; m++)
 				{
-					if ((loss->float_leaves >> m) & 1)
+					if (sift_mm_test(loss->float_leaves, m))
 						dl[m].sum_f = rl[m].sum_f;
-					if (((loss->leaves >> m) & 1) && src->e[j].row_count > rl[m].nnull)
+					if (sift_mm_test(loss->leaves, m) && src->e[j].row_count > rl[m].nnull)
 					{
 						dl[m].min = rl[m].min;
 						dl[m].max = rl[m].max;
@@ -690,15 +690,15 @@ sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, con
 							 const SiftScopeSubLoss *loss_ex, bool time_ex)
 {
 	const SiftScopeSubLoss leaf_loss = {.leaves = loss_all->leaves, .float_leaves = loss_all->float_leaves};
-	const bool	need_all = (leaf_loss.leaves | leaf_loss.float_leaves) != 0 || time_all;
-	const bool	need_mo = (loss_mo->leaves | loss_mo->float_leaves) != 0 || time_mo;
-	const bool	need_day = (loss_day->leaves | loss_day->float_leaves) != 0 || time_day;
-	const bool	need_ex = l2->excl != NULL && ((loss_ex->leaves | loss_ex->float_leaves) != 0 || time_ex);
+	const bool	need_all = sift_sub_loss_any_leaf(&leaf_loss) || time_all;
+	const bool	need_mo = sift_sub_loss_any_leaf(loss_mo) || time_mo;
+	const bool	need_day = sift_sub_loss_any_leaf(loss_day) || time_day;
+	const bool	need_ex = l2->excl != NULL && (sift_sub_loss_any_leaf(loss_ex) || time_ex);
 	SiftScopeCubeAcc r_all;
 	SiftScopeMonthTable r_mo;
 	SiftScopeDayTable r_day;
 	SiftKeySubState r_ex;
-	uint32		seen_all = 0;
+	SiftMeasMask seen_all = SIFT_MM_ZERO;
 	bool		ok = true;
 
 	if (!need_all && !need_mo && !need_day && !need_ex)

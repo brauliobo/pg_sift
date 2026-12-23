@@ -134,7 +134,7 @@ fill_cell_group(const SiftScopeShape *sh, SiftScopeDim *dim, const int64 *key,
 	{
 		SiftScopeGroupM *gm = sift_rec_m(rec, dim->nk);
 		SiftScopeGroupExt *ge = sh->minmax ? sift_rec_ext(sh, rec, dim->nk) : NULL;
-		SiftScopeGroupBins *gb = (sh->dim_bins && sh->bin_meas != 0) ? sift_rec_bins(sh, rec, dim->nk) : NULL;
+		SiftScopeGroupBins *gb = (sh->dim_bins && sift_mm_any(sh->bin_meas)) ? sift_rec_bins(sh, rec, dim->nk) : NULL;
 
 		*sift_rec_cnt(rec, dim->nk) += cell->row_count;
 		for (uint32 m = 0; m < sh->nmeas; m++)
@@ -146,11 +146,11 @@ fill_cell_group(const SiftScopeShape *sh, SiftScopeDim *dim, const int64 *key,
 				sift_ext_merge2(sh, m, gm[m].nn > 0, true, &ge[m].min, &ge[m].max, &ge[m].min_cnt, &ge[m].max_cnt,
 								&ge[m].min2_pack, &ge[m].max2_pack, la->min, la->max, 0, 0, 0, 0);
 			gm[m].nn += nn;
-			if ((sh->float_meas >> m) & 1U)
+			if (sift_mm_test(sh->float_meas, m))
 				gm[m].sum_f += la->sum_f;
 			else
 				gm[m].sum += la->sum;
-			if (gb != NULL && ((sh->bin_meas >> m) & 1U) && (la->zflags & SIFT_SLA_BINS))
+			if (gb != NULL && sift_mm_test(sh->bin_meas, m) && (la->zflags & SIFT_SLA_BINS))
 			{
 				const int	ord = sift_shape_bin_ord(sh, (int) m);
 

@@ -431,7 +431,7 @@ test_h2_lazy_excl_and_tfl0(void)
 static void
 test_leaf_bin_u64(void)
 {
-	SiftScopeShape sh = {.nmeas = 1, .bin_meas = 1};
+	SiftScopeShape sh = {.nmeas = 1, .bin_meas = sift_mm_from_u32(1)};
 	SiftScopeCubeAcc a,
 				got;
 	StringInfoData buf;

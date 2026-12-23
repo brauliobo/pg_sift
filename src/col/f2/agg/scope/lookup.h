@@ -56,7 +56,7 @@ typedef struct SiftScopeLookupAccum
 	bool	   *dnulls;
 	Datum	   *lvals;
 	bool	   *lnulls;
-	uint64		float_meas;
+	SiftMeasMask float_meas;
 	bool		has_float_meas;
 	bool		has_dist;
 	int32		member_seq;

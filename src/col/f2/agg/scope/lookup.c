@@ -416,7 +416,7 @@ emit_lookup_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, const SiftSc
 			{
 				const bool	is_map = sp->map_each && c < 32 && ((sp->map_agg_mask >> c) & 1U) != 0;
 				const int	use_att = is_map ? sp->map_slots[acc->grp_rep[b->map_grp]] : a->arg.attno;
-				const bool	sf = a->kind != SAGG_COUNT_STAR && (((acc->float_meas >> use_att) & 1) != 0);
+				const bool	sf = a->kind != SAGG_COUNT_STAR && sift_mm_test(acc->float_meas, (uint32) use_att);
 
 				v[i] = sift_scope_acc_datum(a, &b->aggs[c], sf, true, &n[i]);
 			}

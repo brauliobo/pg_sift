@@ -346,19 +346,19 @@ check_map_meas(TCheck *t, TWorld *w, SiftScopeBuildSpec spec)
 		SiftScopeMapMeasures empty_maps = {0};
 		StringInfoData bsec;
 
-		sift_scope_base_bins_of(5U, bcuts, &maps, &bbins);
-		TCHK(t, bbins.bin_meas == 4U && bbins.bin_cut[2][0] == 10.0 && bbins.bin_cut[2][1] == 20.0,
+		sift_scope_base_bins_of(sift_mm_from_u32(5U), bcuts, &maps, &bbins);
+		TCHK(t, sift_mm_eq(bbins.bin_meas, sift_mm_from_u32(4U)) && bbins.bin_cut[2][0] == 10.0 && bbins.bin_cut[2][1] == 20.0,
 			 "sift_scope_base_bins_of keeps only base measure bin cuts");
-		sift_scope_base_bins_of(1U, bcuts, NULL, &bbins);
+		sift_scope_base_bins_of(sift_mm_from_u32(1U), bcuts, NULL, &bbins);
 		spec.map_meas = NULL;
-		spec.shape.bin_meas = 1U;
+		spec.shape.bin_meas = sift_mm_from_u32(1U);
 		memcpy(spec.bin_cut, bcuts, sizeof(bcuts));
 		initStringInfo(&obj);
 		tw_build(w, &spec, tw_pm(w), false, &obj, NULL);
 		tw_open(t, &obj, &m);
 		TCHK(t, (section_tags(t, &obj) & (1U << (SEC_SCOPE_BASE_BINS - SEC_SCOPE_HDR))) != 0,
 			 "the base bins section is present");
-		TCHK(t, m.has_base_bins && m.base_bins.bin_meas == 1U &&
+		TCHK(t, m.has_base_bins && sift_mm_eq(m.base_bins.bin_meas, sift_mm_from_u32(1U)) &&
 			 m.base_bins.bin_cut[0][0] == 6.0 && m.base_bins.bin_cut[0][1] == 8.0 &&
 			 m.map_meas.slot_cut[0][0] == 6.0 && m.map_meas.slot_cut[0][1] == 8.0,
 			 "base bins section round-trips into base_bins and slot_cut");
@@ -597,7 +597,7 @@ check_rich(TCheck *t, const TWorld *w, const SiftScopeCubeAcc *c, const char *la
 static void
 check_sparse_leaves(TCheck *t)
 {
-	const uint32 high = UINT32_C(1) << 31;
+	const SiftMeasMask high = sift_mm_bit(31);
 	SiftScopeShape sh = {.nmeas = 32, .float_meas = high, .bin_meas = high, .ndims = 1, .dim_bins = true};
 	SiftScopeCubeAcc a, back;
 	SiftScopeRows rows = {0};
@@ -676,7 +676,7 @@ scope_scenario_cubewire(TCheck *t)
 	{
 		SiftScopeRows r;
 		SiftScopeDictMap m1 = {{w.dmap[w.g[0].part]}, {TW_NSTR}};
-		SiftScopeShape plain = {.nmeas = 2, .ndims = 2, .float_meas = 2};
+		SiftScopeShape plain = {.nmeas = 2, .ndims = 2, .float_meas = sift_mm_from_u32(2)};
 		StringInfo	to = rich ? &small : &tiny;
 
 		memset(&r, 0, sizeof(r));
@@ -748,8 +748,8 @@ scope_scenario_cubewire(TCheck *t)
 	TCHK(t, sift_scube_same(&all, &rest, SIFT_SAME_TIME | SIFT_SAME_EXTREMES | SIFT_SAME_DSETS), "the cube without a granule is the cube of the others");
 	TCHK(t, sift_scube_distinct(&all, 0) >= sift_scube_distinct(&rest, 0), "a subtracted set never holds fewer ids than the exact one");
 	{
-		SiftScopeShape bsh = {.nmeas = 2,.ndims = 1,.float_meas = 2,.bin_meas = 2,.minmax = true,.dim_bins = true};
-		SiftScopeShape nsh = {.nmeas = 2,.ndims = 1,.float_meas = 2,.bin_meas = 2,.minmax = true,.dim_bins = false};
+		SiftScopeShape bsh = {.nmeas = 2,.ndims = 1,.float_meas = sift_mm_from_u32(2),.bin_meas = sift_mm_from_u32(2),.minmax = true,.dim_bins = true};
+		SiftScopeShape nsh = {.nmeas = 2,.ndims = 1,.float_meas = sift_mm_from_u32(2),.bin_meas = sift_mm_from_u32(2),.minmax = true,.dim_bins = false};
 		SiftScopeCubeAcc ba, bb, bn;
 		StringInfoData bbuf;
 		double		cuts[SIFT_SCOPE_MEAS_CAP][2] = {[1] = {100.0, 250.0}};

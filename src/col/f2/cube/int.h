@@ -24,7 +24,7 @@ static inline int
 sift_scube_bin_idx(const SiftScopeShape *sh, const double (*bin_cut)[2], uint32 m, int64 v)
 {
 	const double *cut = bin_cut[m];
-	if ((sh->float_meas >> m) & 1)
+	if (sift_mm_test(sh->float_meas, m))
 	{
 		double		d;
 		memcpy(&d, &v, sizeof(d));
@@ -40,7 +40,7 @@ sift_scube_bin_idx(const SiftScopeShape *sh, const double (*bin_cut)[2], uint32 
 static inline void
 sift_scube_shape_bin_add(const SiftScopeShape *sh, const double (*bin_cut)[2], SiftScopeLeafAgg *l, uint32 m, int64 v)
 {
-	if (!((sh->bin_meas >> m) & 1))
+	if (!sift_mm_test(sh->bin_meas, m))
 		return;
 	if (bin_cut == NULL)
 	{
@@ -66,21 +66,21 @@ extern void sift_scube_fold_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc
 static inline uint16
 sift_scube_leaf_flags(const SiftScopeShape *s, uint32 m)
 {
-	return ((s->float_meas >> m & 1) ? SIFT_SLA_FLOAT : 0) | ((s->bin_meas >> m & 1) ? SIFT_SLA_BINS : 0);
+	return (sift_mm_test(s->float_meas, m) ? SIFT_SLA_FLOAT : 0) | (sift_mm_test(s->bin_meas, m) ? SIFT_SLA_BINS : 0);
 }
 
 static inline uint32
 sift_scube_leaf_slot(const SiftScopeCubeAcc *a, uint32 m)
 {
-	return m - sift_pc64(a->null_leaves & ((UINT32_C(1) << m) - 1));
+	return m - sift_mm_popcount_below(a->null_leaves, m);
 }
 
 static inline const SiftScopeLeafAgg *
 sift_scube_leaf_at(const SiftScopeCubeAcc *a, uint32 m, SiftScopeLeafAgg *empty)
 {
-	if (!a->null_leaves)
+	if (!sift_mm_any(a->null_leaves))
 		return &a->leaf[m];
-	if (!(a->null_leaves >> m & 1))
+	if (!sift_mm_test(a->null_leaves, m))
 		return &a->leaf[sift_scube_leaf_slot(a, m)];
 	*empty = (SiftScopeLeafAgg) {.zflags = sift_scube_leaf_flags(&a->shape, m), .nnull = a->row_count};
 	return empty;
@@ -89,7 +89,7 @@ sift_scube_leaf_at(const SiftScopeCubeAcc *a, uint32 m, SiftScopeLeafAgg *empty)
 static inline void
 sift_scube_leaf_add_val(const SiftScopeShape *sh, const double (*bin_cut)[2], SiftScopeLeafAgg *l, uint32 m, bool first, int64 v)
 {
-	if ((sh->float_meas >> m) & 1)
+	if (sift_mm_test(sh->float_meas, m))
 	{
 		double		d;
 
@@ -117,7 +117,7 @@ sift_scube_leaf_merge(const SiftScopeShape *s, uint32 m, SiftScopeLeafAgg *l, ui
 	if (o->zflags & SIFT_SLA_SKIP)
 	{
 		l->zflags |= SIFT_SLA_SKIP;
-		if ((s->float_meas >> m) & 1)
+		if (sift_mm_test(s->float_meas, m))
 			l->sum_f += o->sum_f;
 		return;
 	}
@@ -196,17 +196,35 @@ extern void sift_dim_size(SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 ngroups);
 typedef void (*SiftGroupFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
 typedef struct SiftScopeSubLoss
 {
-	uint32		leaves;
-	uint32		groups;
+	SiftMeasMask leaves;
+	SiftMeasMask groups;
 	uint32		dsets;
-	uint32		float_leaves;
-	uint32		float_groups;
+	SiftMeasMask float_leaves;
+	SiftMeasMask float_groups;
 	bool		time_lost;
 } SiftScopeSubLoss;
 
+static inline bool
+sift_sub_loss_any_leaf(const SiftScopeSubLoss *l)
+{
+	return sift_mm_any(sift_mm_or(l->leaves, l->float_leaves));
+}
+
+static inline bool
+sift_sub_loss_any_group(const SiftScopeSubLoss *l)
+{
+	return sift_mm_any(sift_mm_or(l->groups, l->float_groups)) || l->dsets != 0;
+}
+
+static inline bool
+sift_sub_loss_any(const SiftScopeSubLoss *l)
+{
+	return sift_sub_loss_any_leaf(l) || sift_sub_loss_any_group(l);
+}
+
 extern uint32 sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeNeedMask need, SiftScopeSubLoss *loss);
 extern int sift_scube_measure_cmp(const SiftScopeCubeAcc *a, uint32 m, int64 x, int64 y);
-typedef uint64 (*SiftGroupSubFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
+typedef void (*SiftGroupSubFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk, SiftMeasMask *ext_loss, SiftMeasMask *flt_loss);
 extern void sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid, const double (*bin_cut)[2]);
 extern void sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, const SiftScopeRows *r, uint32 row,
 									const bool *valid, const SiftScopeDictMap *map, const double (*bin_cut)[2], Size *bytes_io);
@@ -222,7 +240,7 @@ extern void sift_sdim_release(SiftScopeDim *d);
 extern void sift_sdim_overflow(SiftScopeDim *d);
 extern void sift_scube_group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
 extern void sift_sdim_merge(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupFn fn);
-extern uint64 sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupSubFn fn);
+extern void sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupSubFn fn, SiftMeasMask *ext_loss, SiftMeasMask *flt_loss);
 /* An index of the entries of an array that start with an int32 id: slot + 1 in an open-addressed table of power-of-two cap */
 extern void sift_idix_rebuild(uint32 **ht, uint32 *cap, const void *base, Size stride, uint32 n);
 extern void sift_idix_note(uint32 *ht, uint32 cap, const void *base, Size stride, uint32 slot);
@@ -718,8 +736,8 @@ extern void sift_scope_sub_state_init(SiftKeySubState *st, SiftScopeShape shape,
 extern void sift_scope_sub_state_free(SiftKeySubState *st);
 extern void sift_scope_sub_state_ensure_excl(SiftKeySubState *st);
 extern void sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *all,
-								   const SiftScopeSubLoss *loss, uint32 *seen);
-extern void sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, uint32 seen);
+								   const SiftScopeSubLoss *loss, SiftMeasMask *seen);
+extern void sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, SiftMeasMask seen);
 extern bool sift_scope_load_l1_node_state(const SiftScopeMeta *old, const SiftScopeL1Node *nd, SiftScopeShape l1_sh, bool dual_excl,
 										  SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days, SiftKeySubState *excl);
 extern bool sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, const SiftKeyNodeRec *patched,

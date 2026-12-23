@@ -2147,7 +2147,7 @@ col/f2/cube/dayblock_sparse.c	loop*2	sift_dayblock_sparse_key_walk sift_dayblock
 col/f2/cube/dayblock_sparse.c	loop*3	sift_dayblock_sparse_write_day
 col/f2/cube/dayblock_sparse.c	loop*5	sift_dayblock_pack_key
 col/f2/cube/dayblock_widen.c	allocate loop	sift_sday_widen
-col/f2/cube/dayblock_widen.c	loop	sift_sday_null_leaves
+col/f2/cube/dayblock_widen.c	loop	sift_scube_align_leaves sift_sday_null_leaves
 col/f2/cube/delta.c	allocate*2 loop*4	sift_scope_months_live
 col/f2/cube/delta.c	allocate*3 loop	two_lists_cubes
 col/f2/cube/delta.c	allocate*4 loop*4	sift_scope_cube_dedupe
@@ -2202,7 +2202,9 @@ col/f2/cube/ent_month.c	loop	em_close_runs em_fill_slots em_release_dims fold_ro
 col/f2/cube/ent_month.c	loop*2	em_slot_add_cube sift_em_slot_add_row
 col/f2/cube/ent_month.c	loop*4	em_slot_to_cube
 col/f2/cube/ent_month_day.c	loop	sift_em_dm_add_cube sift_em_dm_add_row sift_em_dm_merge sift_em_dm_merge_slot
-col/f2/cube/ent_month_day.c	loop*2	sift_em_dm_decode sift_em_dm_encode sift_scope_entity_month_day_presence
+col/f2/cube/ent_month_day.c	loop*2	sift_scope_entity_month_day_presence
+col/f2/cube/ent_month_day.c	loop*3	sift_em_dm_encode
+col/f2/cube/ent_month_day.c	loop*4	sift_em_dm_decode
 col/f2/cube/ent_month_part.c	allocate loop*6	sift_em_collapse_parts
 col/f2/cube/ent_month_part.c	allocate*2 loop*4	sift_em_drain_parts
 col/f2/cube/ent_month_part.c	loop	sift_em_fold_rows sift_em_hll_estimate sift_em_part_local_sparse sift_em_part_open

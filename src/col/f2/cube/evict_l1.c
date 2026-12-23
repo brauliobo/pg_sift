@@ -10,7 +10,7 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 {
 	const SiftScopeShape sh = b->spec.shape;
 	const bool	ht = b->spec.time_leaf >= 0;
-	uint32		skip_mask = 0;
+	SiftMeasMask skip_mask = SIFT_MM_ZERO;
 	uint16		dim_mask = 0;
 
 	if (k->l1_rows.data == NULL)
@@ -18,12 +18,12 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 	for (uint32 m = 0; m < sh.nmeas; m++)
 	{
 		if (rows->meas[m] == NULL)
-			skip_mask |= UINT32_C(1) << m;
+			sift_mm_set(&skip_mask, m);
 		else if (rows->meas_null[m] != NULL)
 			for (uint32 ri = 0; ri < nsel; ri++)
 				if (rows->meas_null[m][sel[ri]] == SIFT_MEAS_ASIDE)
 				{
-					skip_mask |= UINT32_C(1) << m;
+					sift_mm_set(&skip_mask, m);
 					break;
 				}
 	}
@@ -34,14 +34,14 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 	{
 		const uint32 r = sel[ri];
 		const bool	has_t = rows->time != NULL && (rows->time_null == NULL || !rows->time_null[r]);
-		uint32		valid_mask = 0;
+		SiftMeasMask valid_mask = SIFT_MM_ZERO;
 		uint16		dset_flags = 0;
 		int64		dset_val[SIFT_SCOPE_DSETS_CAP];
-		uint32		hdr[3];
+		uint32		hdr_flags;
 
 		for (uint32 m = 0; m < sh.nmeas; m++)
-			if (!(skip_mask & (UINT32_C(1) << m)) && rows->meas[m] != NULL && (rows->meas_null[m] == NULL || !rows->meas_null[m][r]))
-				valid_mask |= UINT32_C(1) << m;
+			if (!sift_mm_test(skip_mask, m) && rows->meas[m] != NULL && (rows->meas_null[m] == NULL || !rows->meas_null[m][r]))
+				sift_mm_set(&valid_mask, m);
 		for (uint32 d = 0; d < sh.ndsets; d++)
 		{
 			if (rows->dset[d] != NULL && (rows->dset_null[d] == NULL || !rows->dset_null[d][r]))
@@ -59,17 +59,17 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 			{
 				const uint32 fm = (uint32) (rows->dset_filter_meas_p1 - 1);
 
-				if (fm < sh.nmeas && !(skip_mask & (UINT32_C(1) << fm)) && (valid_mask & (UINT32_C(1) << fm)))
+				if (fm < sh.nmeas && !sift_mm_test(skip_mask, fm) && sift_mm_test(valid_mask, fm))
 				{
 					dset_flags |= (uint16) (1U << 2);
 					dset_val[1] = rows->member[r];
 				}
 			}
 		}
-		hdr[0] = valid_mask;
-		hdr[1] = skip_mask;
-		hdr[2] = (uint32) dim_mask | (((uint32) ((has_t ? 1U : 0U) | dset_flags)) << 16);
-		appendBinaryStringInfo(&k->l1_rows, (const char *) hdr, sizeof(hdr));
+		hdr_flags = (uint32) dim_mask | (((uint32) ((has_t ? 1U : 0U) | dset_flags)) << 16);
+		appendBinaryStringInfo(&k->l1_rows, (const char *) &valid_mask, sizeof(valid_mask));
+		appendBinaryStringInfo(&k->l1_rows, (const char *) &skip_mask, sizeof(skip_mask));
+		appendBinaryStringInfo(&k->l1_rows, (const char *) &hdr_flags, sizeof(hdr_flags));
 		if (has_t)
 		{
 			int64		t = rows->time[r];
@@ -92,7 +92,7 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 				wire_put_var(&k->l1_rows, wire_zig(v));
 			}
 		for (uint32 m = 0; m < sh.nmeas; m++)
-			if (valid_mask & (UINT32_C(1) << m))
+			if (sift_mm_test(valid_mask, m))
 				appendBinaryStringInfo(&k->l1_rows, (const char *) &rows->meas[m][r], sizeof(int64));
 		for (uint32 d = 0; d < sh.ndsets; d++)
 			if (dset_flags & (1U << (1 + d)))

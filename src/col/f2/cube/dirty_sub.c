@@ -18,11 +18,11 @@
 static void
 loss_or(SiftScopeSubLoss *dst, const SiftScopeSubLoss *src)
 {
-	dst->leaves |= src->leaves;
-	dst->groups |= src->groups;
+	dst->leaves = sift_mm_or(dst->leaves, src->leaves);
+	dst->groups = sift_mm_or(dst->groups, src->groups);
 	dst->dsets |= src->dsets;
-	dst->float_leaves |= src->float_leaves;
-	dst->float_groups |= src->float_groups;
+	dst->float_leaves = sift_mm_or(dst->float_leaves, src->float_leaves);
+	dst->float_groups = sift_mm_or(dst->float_groups, src->float_groups);
 	dst->time_lost |= src->time_lost;
 }
 
@@ -63,7 +63,7 @@ sub_day_table(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeSub
 		{
 			SiftScopeLeafAgg *dl = &dst->meas[(Size) de->slot * dst->shape.nmeas + m];
 			const SiftScopeLeafAgg *sl = &src->meas[(Size) se->slot * src->shape.nmeas + m];
-			const bool	fl = ((dst->shape.float_meas >> m) & 1) != 0;
+			const bool	fl = sift_mm_test(dst->shape.float_meas, m);
 			const double gross = dl->sum_f;
 			const bool	src_has = se->row_count > sl->nnull;
 
@@ -82,11 +82,11 @@ sub_day_table(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeSub
 							  &dl->min2_pack, &dl->max2_pack,
 							  sl->min, sl->max, sl->min_cnt, sl->max_cnt,
 							  sl->min2_pack, sl->max2_pack))
-				loss->leaves |= UINT32_C(1) << m;
+				sift_mm_set(&loss->leaves, m);
 			if (de->row_count - se->row_count == dl->nnull)
 				dl->sum_f = 0.0;
 			else if (src_has && fl && sub_float_cancelled(gross, dl->sum_f))
-				loss->float_leaves |= UINT32_C(1) << m;
+				sift_mm_set(&loss->float_leaves, m);
 			sift_scube_leaf_bin_sub(dl, sl);
 		}
 		de->row_count -= se->row_count;
@@ -423,20 +423,20 @@ subtract_gran_into_l2(SiftKeySubState *l2, const SiftKeySubState *g,
 
 static void
 merge_leaf_bounds(SiftScopeCubeAcc *dst, const SiftScopeLeafAgg *src, uint64 src_rows,
-				  const SiftScopeSubLoss *loss, uint32 *seen)
+				  const SiftScopeSubLoss *loss, SiftMeasMask *seen)
 {
 	for (uint32 m = 0; m < dst->shape.nmeas; m++)
 	{
-		if ((loss->float_leaves >> m) & 1)
+		if (sift_mm_test(loss->float_leaves, m))
 			sift_scube_leaf_add_f(&dst->leaf[m], src[m].sum_f);
-		if (((loss->leaves >> m) & 1) && src_rows > src[m].nnull)
+		if (sift_mm_test(loss->leaves, m) && src_rows > src[m].nnull)
 		{
-			sift_ext_merge2(&dst->shape, m, (*seen >> m) & 1, true,
+			sift_ext_merge2(&dst->shape, m, sift_mm_test(*seen, m), true,
 							&dst->leaf[m].min, &dst->leaf[m].max, &dst->leaf[m].min_cnt, &dst->leaf[m].max_cnt,
 							&dst->leaf[m].min2_pack, &dst->leaf[m].max2_pack,
 							src[m].min, src[m].max, src[m].min_cnt, src[m].max_cnt,
 							src[m].min2_pack, src[m].max2_pack);
-			*seen |= UINT32_C(1) << m;
+			sift_mm_set(seen, m);
 		}
 	}
 }
@@ -469,14 +469,14 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 {
 	bool		unrepaired_mo = false;
 
-	if ((loss_mo->leaves | loss_mo->float_leaves) != 0)
+	if (sift_sub_loss_any_leaf(loss_mo))
 	{
 		for (uint32 i = 0; i < months->n; i++)
 		{
 			SiftScopeCubeAcc *mc = &months->e[i].cube;
 			uint64		matched_rows = 0;
 			SiftScopeCubeAcc rep;
-			uint32		seen = 0;
+			SiftMeasMask seen = SIFT_MM_ZERO;
 
 			sift_scube_init(&rep, mc->shape);
 
@@ -496,12 +496,12 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 			{
 				for (uint32 m = 0; m < mc->shape.nmeas; m++)
 				{
-					if ((loss_mo->float_leaves >> m) & 1)
+					if (sift_mm_test(loss_mo->float_leaves, m))
 					{
 						mc->leaf[m].sum_f = rep.leaf[m].sum_f;
 						mc->leaf[m].zflags |= rep.leaf[m].zflags & SIFT_SLA_SKIP;
 					}
-					if ((seen >> m) & 1)
+					if (sift_mm_test(seen, m))
 					{
 						mc->leaf[m].min = rep.leaf[m].min;
 						mc->leaf[m].max = rep.leaf[m].max;
@@ -522,16 +522,16 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 		}
 		if (!unrepaired_mo)
 		{
-			loss_mo->leaves = 0;
-			loss_mo->float_leaves = 0;
+			loss_mo->leaves = SIFT_MM_ZERO;
+			loss_mo->float_leaves = SIFT_MM_ZERO;
 		}
 	}
-	if ((loss_all->leaves | loss_all->float_leaves) != 0)
+	if (sift_sub_loss_any_leaf(loss_all))
 	{
-		uint32		seen = 0;
+		SiftMeasMask seen = SIFT_MM_ZERO;
 
 		for (uint32 m = 0; m < all->shape.nmeas; m++)
-			if ((loss_all->float_leaves >> m) & 1)
+			if (sift_mm_test(loss_all->float_leaves, m))
 				all->leaf[m].sum_f = 0.0;
 		if (months->n > 0)
 		{
@@ -544,8 +544,8 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 				merge_leaf_bounds(all, days->meas + (Size) days->e[j].slot * days->shape.nmeas,
 								  days->e[j].row_count, loss_all, &seen);
 		}
-		loss_all->leaves &= ~seen;
-		loss_all->float_leaves = 0;
+		loss_all->leaves = sift_mm_andnot(loss_all->leaves, seen);
+		loss_all->float_leaves = SIFT_MM_ZERO;
 	}
 }
 
@@ -641,13 +641,13 @@ sift_scope_patch_node(const SiftScopeMeta *old, const SiftScopeL1Node *nd, uint6
 			}
 		}
 	}
-	if (nclean > 0 && has_time && (loss_day.leaves | loss_day.float_leaves) == 0)
+	if (nclean > 0 && has_time && !sift_sub_loss_any_leaf(&loss_day))
 		repair_node_from_days(&nd_all, &nd_mo, &nd_day, &loss_all, &loss_mo);
-	if (nclean > 0 && has_time && nd_ex.excl != NULL && (loss_ex_day.leaves | loss_ex_day.float_leaves) == 0)
+	if (nclean > 0 && has_time && nd_ex.excl != NULL && !sift_sub_loss_any_leaf(&loss_ex_day))
 		repair_node_from_days(&nd_ex.excl->all, &nd_ex.excl->months, &nd_ex.excl->days, &loss_ex, &loss_ex_mo);
-	if (nclean == 0 || (loss_all.leaves | loss_all.float_leaves | loss_mo.leaves | loss_mo.float_leaves |
-						loss_day.leaves | loss_day.float_leaves | loss_ex.leaves | loss_ex.float_leaves |
-						loss_ex_mo.leaves | loss_ex_mo.float_leaves | loss_ex_day.leaves | loss_ex_day.float_leaves) != 0)
+	if (nclean == 0 || sift_sub_loss_any_leaf(&loss_all) || sift_sub_loss_any_leaf(&loss_mo) ||
+		sift_sub_loss_any_leaf(&loss_day) || sift_sub_loss_any_leaf(&loss_ex) ||
+		sift_sub_loss_any_leaf(&loss_ex_mo) || sift_sub_loss_any_leaf(&loss_ex_day))
 	{
 		if (owned != NULL)
 			pfree(owned);
@@ -704,11 +704,11 @@ static bool
 repair_l2_from_slices(const SiftScopeMeta *old, const SiftKeyPlan *p, SiftKeySubState *l2,
 					  const SiftScopeSubLoss *loss_all, const SiftScopeSubLoss *loss_mo)
 {
-	const bool	need_all = (loss_all->groups | loss_all->float_groups | loss_all->dsets) != 0;
-	const bool	need_mo = (loss_mo->groups | loss_mo->float_groups | loss_mo->dsets) != 0;
+	const bool	need_all = sift_sub_loss_any_group(loss_all);
+	const bool	need_mo = sift_sub_loss_any_group(loss_mo);
 	SiftScopeCubeAcc repair;
 	SiftScopeMonthTable r_mo;
-	uint32		seen = 0;
+	SiftMeasMask seen = SIFT_MM_ZERO;
 	bool		exact = true;
 
 	if (!need_all && !need_mo)
@@ -919,11 +919,11 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 	{
 		/* Every row of retired parts is preserved unchanged in the added parts being merged in. */
 		loss_all.dsets = 0;
-		loss_all.groups = 0;
+		loss_all.groups = SIFT_MM_ZERO;
 		loss_mo.dsets = 0;
-		loss_mo.groups = 0;
+		loss_mo.groups = SIFT_MM_ZERO;
 		loss_ex.dsets = 0;
-		loss_ex.groups = 0;
+		loss_ex.groups = SIFT_MM_ZERO;
 	}
 	if (exact)
 		exact = repair_l2_from_slices(old, p, &l2, &loss_all, &loss_mo);

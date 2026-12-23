@@ -40,8 +40,8 @@ day_is_singleton(const SiftScopeDayTable *dt, uint32 idx, uint64 *time_off_out, 
 	for (uint32 m = 0; m < sh->nmeas; m++)
 	{
 		const SiftScopeLeafAgg *l = &leaf[m];
-		const bool	is_flt = ((sh->float_meas >> m) & 1) != 0;
-		const bool	is_bin = ((sh->bin_meas >> m) & 1) != 0;
+		const bool	is_flt = sift_mm_test(sh->float_meas, m);
+		const bool	is_bin = sift_mm_test(sh->bin_meas, m);
 		const uint16 base_flags = (is_flt ? SIFT_SLA_FLOAT : 0) | (is_bin ? SIFT_SLA_BINS : 0);
 
 		if (l->zflags & SIFT_SLA_SKIP)
@@ -91,9 +91,9 @@ sift_dayblock_sparse_analyze(const SiftScopeDayTable *dt, uint32 start, uint32 n
 {
 	uint8		vf = SP_ALL_SINGLETON | SP_ALL_MIDNIGHT | SP_ALL_NORMAL;
 
-	if (dt->shape.bin_meas != 0)
+	if (sift_mm_any(dt->shape.bin_meas))
 		vf |= SP_HAS_BINS;
-	if (dt->shape.float_meas != 0)
+	if (sift_mm_any(dt->shape.float_meas))
 		vf |= SP_HAS_FLOATS;
 	if (dt->shape.minmax)
 		vf |= SP_MINMAX;
@@ -121,9 +121,9 @@ sift_dayblock_sparse_write_header(StringInfo out, const SiftScopeShape *sh, uint
 	wire_put_u8(out, vf);
 	wire_put_var(out, sh->nmeas);
 	if (vf & SP_HAS_FLOATS)
-		wire_put_var(out, sh->float_meas);
+		wire_put_mm(out, sh->float_meas, sh->nmeas);
 	if (vf & SP_HAS_BINS)
-		wire_put_var(out, sh->bin_meas);
+		wire_put_mm(out, sh->bin_meas, sh->nmeas);
 }
 
 void
@@ -173,11 +173,11 @@ sift_dayblock_sparse_write_day(StringInfo out, const SiftScopeDayTable *dt, uint
 
 			if ((l->zflags & SIFT_SLA_SKIP) || l->nnull > 0)
 				continue;
-			if ((sh->float_meas >> m) & 1)
+			if (sift_mm_test(sh->float_meas, m))
 				appendBinaryStringInfo(out, (const char *) &l->min, sizeof(int64));
 			else
 				wire_put_var(out, wire_zig(l->min));
-			if ((sh->bin_meas >> m) & 1)
+			if (sift_mm_test(sh->bin_meas, m))
 			{
 				uint8		bi = 5;
 
@@ -197,9 +197,9 @@ bool
 sift_dayblock_sparse_read_header(WireCur *c, SiftScopeShape *sh, uint8 *vf_out)
 {
 	uint8		vf = wire_get_u8(c);
-	uint64		nmeas,
-				fmask = 0,
-				bmask = 0;
+	uint64		nmeas;
+	SiftMeasMask fmask = SIFT_MM_ZERO,
+				bmask = SIFT_MM_ZERO;
 
 	memset(sh, 0, sizeof(*sh));
 	if (c->bad || (vf & ~SP_KNOWN) != 0)
@@ -208,20 +208,24 @@ sift_dayblock_sparse_read_header(WireCur *c, SiftScopeShape *sh, uint8 *vf_out)
 		return false;
 	}
 	nmeas = wire_get_var(c);
+	if (c->bad || nmeas > SIFT_SCOPE_MEAS_CAP)
+	{
+		c->bad = true;
+		return false;
+	}
 	if (vf & SP_HAS_FLOATS)
-		fmask = wire_get_var(c);
+		fmask = wire_get_mm(c, (uint32) nmeas);
 	if (vf & SP_HAS_BINS)
-		bmask = wire_get_var(c);
-	if (c->bad || nmeas > SIFT_SCOPE_MEAS_CAP ||
-		(nmeas < 32 && ((fmask | bmask) >> nmeas) != 0) ||
-		((fmask | bmask) > UINT32_MAX))
+		bmask = wire_get_mm(c, (uint32) nmeas);
+	if (c->bad ||
+		sift_mm_any(sift_mm_andnot(sift_mm_or(fmask, bmask), sift_mm_low_bits((uint32) nmeas))))
 	{
 		c->bad = true;
 		return false;
 	}
 	sh->nmeas = (uint16) nmeas;
-	sh->float_meas = (uint32) fmask;
-	sh->bin_meas = (uint32) bmask;
+	sh->float_meas = fmask;
+	sh->bin_meas = bmask;
 	sh->minmax = (vf & SP_MINMAX) != 0;
 	*vf_out = vf;
 	return true;
@@ -328,7 +332,7 @@ sift_dayblock_sparse_read_day(WireCur *c, const SiftScopeShape *sh, uint8 vf, in
 				l->zflags |= SIFT_SLA_SKIP;
 			continue;
 		}
-		if ((sh->float_meas >> m) & 1)
+		if (sift_mm_test(sh->float_meas, m))
 		{
 			int64		bits = 0;
 
@@ -359,7 +363,7 @@ sift_dayblock_sparse_read_day(WireCur *c, const SiftScopeShape *sh, uint8 vf, in
 				l->min_cnt = l->max_cnt = 1;
 			}
 		}
-		if ((sh->bin_meas >> m) & 1)
+		if (sift_mm_test(sh->bin_meas, m))
 		{
 			uint8		bi = wire_get_u8(c);
 

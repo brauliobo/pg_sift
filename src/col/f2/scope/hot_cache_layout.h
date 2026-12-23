@@ -7,9 +7,9 @@
 static inline bool
 sift_scope_need_columns_cover(SiftScopeNeedMask have, SiftScopeNeedMask want)
 {
-	return (have.meas_mask & want.meas_mask) == want.meas_mask &&
+	return sift_mm_eq(sift_mm_and(have.meas_mask, want.meas_mask), want.meas_mask) &&
 		(have.dim_mask & want.dim_mask) == want.dim_mask &&
-		(have.map_mask & want.map_mask) == want.map_mask;
+		sift_mm_eq(sift_mm_and(have.map_mask, want.map_mask), want.map_mask);
 }
 
 static inline bool
@@ -66,7 +66,7 @@ typedef struct SiftDeltaLayout
 	bool		granule_array;
 	uint8		ring_mask;
 	uint32		dim_mask;
-	uint32		meas_mask;
+	SiftMeasMask meas_mask;
 } SiftDeltaLayout;
 
 static inline SiftDeltaLayout
@@ -80,7 +80,7 @@ sift_delta_layout(const SiftDvDeltaEntry *v, const SiftSlabCacheEntry *slab)
 			l.dim_mask |= UINT32_C(1) << d;
 	for (uint16 m = 0; m < v->nmeas; m++)
 		if (v->meas[m] != NULL)
-			l.meas_mask |= UINT32_C(1) << m;
+			sift_mm_set(&l.meas_mask, m);
 	if (slab != NULL)
 	{
 		l.granule_array = slab->granule != NULL;
@@ -95,7 +95,7 @@ static inline Size
 sift_delta_bytes(const SiftDeltaLayout *l, bool slab)
 {
 	Size per_row = sizeof(int64) * (1 + pg_popcount32(l->dim_mask)) +
-		(sizeof(int64) + 1) * (l->time_array + pg_popcount32(l->ring_mask) + pg_popcount32(l->meas_mask));
+		(sizeof(int64) + 1) * (l->time_array + pg_popcount32(l->ring_mask) + sift_mm_popcount(l->meas_mask));
 
 	if (slab)
 		per_row += sizeof(uint64) + sizeof(uint32) * (1 + l->granule_array);
@@ -148,7 +148,7 @@ sift_delta_payload(const SiftDeltaLayout *l, SiftDvDeltaEntry *e, SiftSlabCacheE
 		if (l->dim_mask & (UINT32_C(1) << d))
 			LANE(e, src, dim[d], n8);
 	for (uint16 m = 0; m < l->nmeas; m++)
-		if (l->meas_mask & (UINT32_C(1) << m))
+		if (sift_mm_test(l->meas_mask, m))
 			LANE(e, src, meas[m], n8);
 	if (slab != NULL)
 	{
@@ -163,7 +163,7 @@ sift_delta_payload(const SiftDeltaLayout *l, SiftDvDeltaEntry *e, SiftSlabCacheE
 			if (l->ring_mask & (1U << q))
 				LANE(slab, slab_src, ring_null[q], n);
 	for (uint16 m = 0; m < l->nmeas; m++)
-		if (l->meas_mask & (UINT32_C(1) << m))
+		if (sift_mm_test(l->meas_mask, m))
 			LANE(e, src, meas_null[m], n);
 #undef LANE
 }

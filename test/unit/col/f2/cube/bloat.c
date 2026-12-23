@@ -108,7 +108,7 @@ write_legacy_cube(StringInfo out, const SiftScopeCubeAcc *a)
 
 			for (uint32 m = 0; m < s.nmeas; m++)
 			{
-				const bool	fl = ((s.float_meas >> m) & 1) != 0;
+				const bool	fl = sift_mm_test(s.float_meas, m);
 
 				wire_put_var(&raw, gm[m].nn);
 				wire_put_var128(&raw, wire_zig128(fl ? 0 : gm[m].sum));
@@ -143,11 +143,11 @@ static void
 test_sparse_measure_wire_growth(void)
 {
 	const uint32 nrows = 1024;
-	SiftScopeShape sh2 = {.nmeas = 2, .ndims = 4, .float_meas = 0x3U, .nrollups = 2,
+	SiftScopeShape sh2 = {.nmeas = 2, .ndims = 4, .float_meas = sift_mm_from_u32(0x3U), .nrollups = 2,
 		.rollup = {{2, {0, 1}}, {2, {2, 3}}}};
-	SiftScopeShape sh16 = {.nmeas = 16, .ndims = 4, .float_meas = 0xFFFFU, .nrollups = 2,
+	SiftScopeShape sh16 = {.nmeas = 16, .ndims = 4, .float_meas = sift_mm_from_u32(0xFFFFU), .nrollups = 2,
 		.rollup = {{2, {0, 1}}, {2, {2, 3}}}};
-	SiftScopeShape sh_mix = {.nmeas = 16, .ndims = 4, .float_meas = 0xAA55U, .nrollups = 2, .minmax = true,
+	SiftScopeShape sh_mix = {.nmeas = 16, .ndims = 4, .float_meas = sift_mm_from_u32(0xAA55U), .nrollups = 2, .minmax = true,
 		.rollup = {{2, {0, 1}}, {2, {2, 3}}}};
 	int64	   *dim_v[4];
 	int64	   *meas_v[16];
@@ -223,7 +223,7 @@ test_sparse_measure_wire_growth(void)
 	for (uint32 i = 0; i < nrows; i++)
 		for (uint32 m = 0; m < 16; m++)
 		{
-			const bool	fl = ((sh_mix.float_meas >> m) & 1) != 0;
+			const bool	fl = sift_mm_test(sh_mix.float_meas, m);
 			const bool	active = ((dim_v[0][i] + m) % 7 == 0) && dim_v[0][i] != 0;
 
 			meas_null[m][i] = active ? 0 : 1;
@@ -388,7 +388,7 @@ bloat_spec(bool with_dims)
 	SiftScopeBuildSpec spec = {0};
 
 	spec.shape.nmeas = B_NMEAS;
-	spec.shape.float_meas = (1U << B_NMEAS) - 1U;
+	spec.shape.float_meas = sift_mm_low_bits(B_NMEAS);
 	if (with_dims)
 	{
 		spec.shape.ndims = B_NDIMS;
@@ -629,7 +629,7 @@ test_em_sparse_early_drop(void)
 	const uint32 nmonths = 2;	/* 200K (100K under sanitizer) distinct pairs */
 	const Size	budget = (2U << 20) / EM_SCALE;
 	const int32 base_mo = sift_scope_month_of(INT64CONST(631152000000000));
-	SiftScopeShape shape = {.nmeas = nmeas, .float_meas = (1U << nmeas) - 1U};
+	SiftScopeShape shape = {.nmeas = nmeas, .float_meas = sift_mm_low_bits(nmeas)};
 	SiftEntityMonthAcc *em;
 	StringInfoData out,
 				sample;
@@ -712,7 +712,7 @@ test_em_repeated_keys_no_false_drop(void)
 	const uint32 npasses = (EM_SCALE > 1) ? 3 : 5;
 	const Size	budget = 2U << 20;
 	const int32 base_mo = sift_scope_month_of(INT64CONST(631152000000000));
-	SiftScopeShape shape = {.nmeas = nmeas, .float_meas = 0xAA55U};
+	SiftScopeShape shape = {.nmeas = nmeas, .float_meas = sift_mm_from_u32(0xAA55U)};
 	SiftEntityMonthAcc *em;
 	SiftScopeCubeAcc *truth;
 	StringInfoData out;
@@ -752,7 +752,7 @@ test_em_repeated_keys_no_false_drop(void)
 				r.time = &ts[mo];
 				for (uint32 m = 0; m < nmeas; m++)
 				{
-					const bool	fl = ((shape.float_meas >> m) & 1) != 0;
+					const bool	fl = sift_mm_test(shape.float_meas, m);
 					const bool	set = (m == a0 || m == a1);
 
 					mnul[m] = set ? 0 : 1;
@@ -819,7 +819,7 @@ test_em_dense_lz4_spill_compression(void)
 	const uint32 npasses = 2;
 	const Size	budget = 2U << 20;
 	const int32 base_mo = sift_scope_month_of(INT64CONST(631152000000000));
-	SiftScopeShape shape = {.nmeas = nmeas, .float_meas = 0xFFFFU};
+	SiftScopeShape shape = {.nmeas = nmeas, .float_meas = sift_mm_from_u32(0xFFFFU)};
 	SiftEntityMonthAcc *em;
 	SiftScopeCubeAcc *truth;
 	StringInfoData out,

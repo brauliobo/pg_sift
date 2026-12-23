@@ -173,7 +173,7 @@ swap_slice(Delta *dl, SiftScopeGranRef ref, SiftScopeCubeAcc *cube)
 static bool
 loss_is_exact(const SiftScopeSubLoss *l)
 {
-	return (l->groups | l->float_groups | l->dsets) == 0;
+	return !sift_sub_loss_any_group(l);
 }
 
 static void
@@ -346,7 +346,7 @@ sift_scope_take_rows(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, c
 					 const uint32 *live, uint32 nlive, SiftKeyPlan *p, SiftRefreshJob *job)
 {
 	SiftKeySubState l2;
-	SiftScopeSubLoss loss[4] = {{0}};
+	SiftScopeSubLoss loss[4] = {0};
 	bool		time_lost[4] = {false};
 	SiftKeyNodeRec *patched;
 	struct SiftPartSubCtx *psub;
@@ -496,7 +496,7 @@ sift_scope_patch_membership(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 							const uint32 *hits, uint32 nhits, SiftKeyPlan *p, SiftRefreshJob *job)
 {
 	SiftKeySubState l2;
-	SiftScopeSubLoss loss[4] = {{0}};
+	SiftScopeSubLoss loss[4] = {0};
 	bool		time_lost[4] = {false};
 	SiftKeyNodeRec *patched;
 	struct SiftPartSubCtx *psub;

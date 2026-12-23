@@ -23,12 +23,12 @@ extern void sift_f2s_maps_sort_put(void *sort, const SiftScopeMapMeasure *m, uin
 extern void sift_f2s_maps_pick(Tuplesortstate *sort, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
 struct SiftBuildSharedCodecs;
 extern bool sift_f2s_maps_from_p1(const SiftF2Store *store, const struct SiftBuildSharedCodecs *codecs, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
-extern void sift_f2s_maps_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 map_mask, bool *want);
-extern void sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, uint32 map_mask, SiftScopeRows *r);
+extern void sift_f2s_maps_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMeasMask map_mask, bool *want);
+extern void sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, const uint16 *at, SiftMeasMask map_mask, SiftScopeRows *r);
 extern bool sift_f2s_map_part_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasure *m);
 extern bool sift_f2s_maps_slot_complete(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern bool sift_f2s_maps_append(SiftF2ScopeParts *p, SiftScopeMapMeasures *maps);
-extern uint32 sift_f2s_maps_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, uint32 want, const SiftScopeSpan *span);
+extern SiftMeasMask sift_f2s_maps_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, SiftMeasMask want, const SiftScopeSpan *span);
 extern bool sift_f2s_maps_slab_complete(const SiftF2ScopeParts *p, const SiftRowBuf *rb, const SiftScopeSpan *span);
 extern void sift_f2s_map_slab(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int m, int64 *value, uint8 *isnull);
 

@@ -158,7 +158,7 @@ sift_f2s_project_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2Scope
 	if (need & SIFT_F2S_NEED_MEAS)
 	{
 		for (int m = 0; m < sift_f2s_base_measures(sc); m++)
-			if ((mask.meas_mask >> m & 1) && sc->meas_leaf[m] >= 0)
+			if (sift_mm_test(mask.meas_mask, (uint32) m) && sc->meas_leaf[m] >= 0)
 				want[sc->meas_leaf[m]] = true;
 		sift_f2s_maps_want(p, s, mask.map_mask, want);
 		sift_f2s_lists_want(p, s, mask.map_mask, want);
@@ -229,7 +229,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	const bool	member_first = batch && (dflags & DEC_MEMBER_FIRST) != 0 && at == NULL && (need & SIFT_F2S_NEED_MEMBER) != 0 &&
 		p->pm != NULL && !em_needed && (sc->mem == NULL || reuse);
 	const uint8 dset_p1 = (need & SIFT_F2S_NEED_MEAS) && sc->shape.ndsets >= 2 && sc->dset_filter_meas >= 0 &&
-		(((mask.meas_mask | mask.map_mask) >> sc->dset_filter_meas) & 1) ? (uint8) (sc->dset_filter_meas + 1) : 0;
+		sift_mm_test(sift_mm_or(mask.meas_mask, mask.map_mask), (uint32) sc->dset_filter_meas) ? (uint8) (sc->dset_filter_meas + 1) : 0;
 	SiftF2sGranView gv;
 	RowSel		sel;
 
@@ -296,9 +296,9 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	{
 		const int	phys = sc->meas_leaf[m];
 
-		if (!(mask.meas_mask >> m & 1) || phys < 0)
+		if (!sift_mm_test(mask.meas_mask, (uint32) m) || phys < 0)
 			continue;
-		r->meas[m] = (sc->shape.float_meas >> m & 1) ? col_f8(&gv.v, phys, sel, &r->meas_null[m]) : col_ints(&gv.v, phys, sel, &r->meas_null[m]);
+		r->meas[m] = sift_mm_test(sc->shape.float_meas, (uint32) m) ? col_f8(&gv.v, phys, sel, &r->meas_null[m]) : col_ints(&gv.v, phys, sel, &r->meas_null[m]);
 		if (gv.v.hdr->chunks[phys + 1].flags & SIFT_CHUNK_HAS_OVERFLOW)
 		{
 			uint8	   *un = palloc(Max(sel.n, 1));
@@ -317,7 +317,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	}
 	if (need & SIFT_F2S_NEED_MEAS)
 		sift_f2s_patch_counted(p, s, g, at, sel.n, mask.meas_mask, r);
-	if ((need & SIFT_F2S_NEED_MEAS) && mask.map_mask != 0)
+	if ((need & SIFT_F2S_NEED_MEAS) && sift_mm_any(mask.map_mask))
 	{
 		sift_f2s_maps_decode(p, s, &gv.v, at, mask.map_mask, r);
 		sift_f2s_lists_decode(p, s, &gv.v, at, mask.map_mask, r);

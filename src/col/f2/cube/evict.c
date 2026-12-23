@@ -840,15 +840,19 @@ sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 	wire_cur(&c, k->l1_rows.data, (uint64) k->l1_rows.len);
 	while (c.p < c.end && !c.bad)
 	{
-		uint32		hdr[3];
+		SiftMeasMask valid_mask,
+					skip_mask;
+		uint32		hdr_word;
 		uint16		dim_mask,
 					hdr_flags;
 		SiftScopeRows sr = {0};
 		bool		has_t;
 
-		wire_get_bytes(&c, hdr, sizeof(hdr));
-		dim_mask = (uint16) (hdr[2] & 0xFFFFU);
-		hdr_flags = (uint16) (hdr[2] >> 16);
+		wire_get_bytes(&c, &valid_mask, sizeof(valid_mask));
+		wire_get_bytes(&c, &skip_mask, sizeof(skip_mask));
+		wire_get_bytes(&c, &hdr_word, sizeof(hdr_word));
+		dim_mask = (uint16) (hdr_word & 0xFFFFU);
+		hdr_flags = (uint16) (hdr_word >> 16);
 		has_t = (hdr_flags & 1) != 0;
 		if (has_t)
 		{
@@ -863,9 +867,9 @@ sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 			}
 		for (uint32 m = 0; m < sh.nmeas; m++)
 		{
-			if (hdr[1] & (UINT32_C(1) << m))
+			if (sift_mm_test(skip_mask, m))
 				continue;
-			if (hdr[0] & (UINT32_C(1) << m))
+			if (sift_mm_test(valid_mask, m))
 			{
 				wire_get_bytes(&c, &meas_v[m], sizeof(int64));
 				sr.meas[m] = &meas_v[m];

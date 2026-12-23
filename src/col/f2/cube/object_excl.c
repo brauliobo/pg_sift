@@ -12,9 +12,9 @@ static inline SiftScopeNeedMask
 legacy_need(bool distinct, bool dim_bins)
 {
 	return (SiftScopeNeedMask){
-		.meas_mask = UINT32_MAX,
+		.meas_mask = SIFT_MM_ALL,
 		.dim_mask = UINT32_MAX,
-		.map_mask = UINT32_MAX,
+		.map_mask = SIFT_MM_ALL,
 		.rollup_mask = UINT16_MAX,
 		.dset_mask = distinct ? UINT8_MAX : 0,
 		.distinct = distinct,

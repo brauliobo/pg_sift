@@ -255,12 +255,12 @@ sift_sdim_merge(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, S
 }
 
 /* dd -= sd, both ascending, every key of sd in dd: one pass; a group that is left with no rows goes. Returns the or of what fn says */
-uint64
-sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupSubFn fn)
+void
+sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupSubFn fn,
+			  SiftMeasMask *ext_loss, SiftMeasMask *flt_loss)
 {
 	const SiftScopeShape *s = &a->shape;
 	Size		gs = sift_rec_size(s, dd->nk);
-	uint64		mask = 0;
 	uint32		w = 0,
 				j = 0;
 
@@ -272,7 +272,7 @@ sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, Sif
 
 		if (j < sd->ngroups && key_cmp(sift_rec_key(drec), sift_rec_key(sift_dim_rec(s, sd, j)), dd->nk) == 0)
 		{
-			mask |= fn(a, drec, sift_dim_rec(s, sd, j), dd->nk);
+			fn(a, drec, sift_dim_rec(s, sd, j), dd->nk, ext_loss, flt_loss);
 			j++;
 			if (*sift_rec_cnt(drec, dd->nk) == 0)
 				continue;
@@ -283,7 +283,6 @@ sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, Sif
 	}
 	SIFT_INVARIANT(j == sd->ngroups, "scope cube subtract: a group that is not in the cube");
 	dd->ngroups = w;
-	return mask;
 }
 
 /* An open-addressed index of the entries of an array that start with an int32 id (the month tables): ht holds slot + 1 */
@@ -356,7 +355,7 @@ sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const S
 {
 	SiftScopeGroupM *gm = sift_rec_m(rec, nk);
 	SiftScopeGroupExt *ge = s->minmax ? sift_rec_ext(s, rec, nk) : NULL;
-	SiftScopeGroupBins *gb = (s->dim_bins && s->bin_meas != 0 && bin_cut != NULL) ? sift_rec_bins(s, rec, nk) : NULL;
+	SiftScopeGroupBins *gb = (s->dim_bins && sift_mm_any(s->bin_meas) && bin_cut != NULL) ? sift_rec_bins(s, rec, nk) : NULL;
 
 	(*sift_rec_cnt(rec, nk))++;
 	for (uint32 m = 0; m < s->nmeas; m++)
@@ -369,14 +368,14 @@ sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const S
 		v = r->meas[m][row];
 		first = gm[m].nn == 0;
 		gm[m].nn++;
-		if ((s->float_meas >> m) & 1)
+		if (sift_mm_test(s->float_meas, m))
 			gm[m].sum_f += dim_bits_double(v);
 		else
 			gm[m].sum += v;
 		if (ge != NULL)
 			sift_ext_add_one2(s, m, first, v, &ge[m].min, &ge[m].max, &ge[m].min_cnt, &ge[m].max_cnt,
 							  &ge[m].min2_pack, &ge[m].max2_pack);
-		if (gb != NULL && ((s->bin_meas >> m) & 1))
+		if (gb != NULL && sift_mm_test(s->bin_meas, m))
 			gb[sift_shape_bin_ord(s, (int) m)].bin_n[sift_scube_bin_idx(s, bin_cut, m, v)]++;
 	}
 }
@@ -477,13 +476,13 @@ void
 sift_scube_widen(SiftScopeCubeAcc *a, const SiftScopeShape *to)
 {
 	const SiftScopeShape from = a->shape;
-	const uint32 grown = (uint32) ((UINT64_C(1) << to->nmeas) - (UINT64_C(1) << from.nmeas));
+	const SiftMeasMask grown = sift_mm_andnot(sift_mm_low_bits(to->nmeas), sift_mm_low_bits(from.nmeas));
 	SiftScopeShape wide = from;
 
 	SIFT_INVARIANT(from.nmeas < to->nmeas && to->nmeas <= SIFT_SCOPE_MEAS_CAP, "scope cube widen: %u to %u measures", from.nmeas, to->nmeas);
 	wide.nmeas = to->nmeas;
-	wide.float_meas |= to->float_meas & grown;
-	wide.bin_meas |= to->bin_meas & grown;
+	wide.float_meas = sift_mm_or(wide.float_meas, sift_mm_and(to->float_meas, grown));
+	wide.bin_meas = sift_mm_or(wide.bin_meas, sift_mm_and(to->bin_meas, grown));
 	for (uint32 i = 0; i < from.ndims + from.nrollups; i++)
 	{
 		SiftScopeDim *d = i < from.ndims ? &a->dim[i] : &a->rollup[i - from.ndims];
@@ -499,14 +498,14 @@ sift_scube_widen(SiftScopeCubeAcc *a, const SiftScopeShape *to)
 		pfree(d->groups);
 		d->groups = groups;
 	}
-	if (a->leaf != NULL && a->null_leaves == 0)
+	if (a->leaf != NULL && !sift_mm_any(a->null_leaves))
 	{
 		a->leaf = repalloc(a->leaf, sizeof(*a->leaf) * wide.nmeas);
 		for (uint32 m = from.nmeas; m < wide.nmeas; m++)
 			a->leaf[m] = (SiftScopeLeafAgg) {.zflags = sift_scube_leaf_flags(&wide, m), .nnull = a->row_count};
 	}
 	else
-		a->null_leaves |= grown;
+		a->null_leaves = sift_mm_or(a->null_leaves, grown);
 	a->shape = wide;
 }
 

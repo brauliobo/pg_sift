@@ -22,7 +22,7 @@ scope_check_widen(TCheck *t, SiftScopeShape shape, const SiftScopeCubeAcc *a, co
 	uint8	   *none = palloc(Max(n1, 1));
 
 	wide.nmeas = shape.nmeas + 1;
-	wide.float_meas |= 1U << shape.nmeas;
+	sift_mm_set(&wide.float_meas, shape.nmeas);
 	memset(none, 1, Max(n1, 1));
 	w1.meas[shape.nmeas] = w1.meas[1];
 	w1.meas_null[shape.nmeas] = none;

@@ -139,10 +139,10 @@ struct SiftF2Scope
 extern SiftF2Scope *sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int excl_col);
 extern SiftKeyMap *sift_f2_scope_plan_keymap(Relation rel, Oid summary_oid, int ord);
 extern SiftF2Scope *sift_f2_scope_open_plan(Relation rel, Oid summary_oid, uint64 summary_gen, int ord, Snapshot snap, int excl_col, const int64 *keys,
-											uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
+											uint32 nkeys, SiftKeyMap *km, SiftMeasMask measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
 											bool distinct, bool complete_maps, bool dim_bins);
 extern SiftF2Scope *sift_f2_scope_open_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, int excl_col, const int64 *keys,
-											uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
+											uint32 nkeys, SiftKeyMap *km, SiftMeasMask measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
 											bool distinct, bool complete_maps, bool dim_bins);
 extern SiftScopeNeedMask sift_f2_scope_need(const SiftF2Scope *sc);
 /* How the opened summary is served */
@@ -304,9 +304,9 @@ typedef struct SiftF2ScopeLayout
 	int			meas_col[SIFT_SCOPE_MEAS_CAP];
 	int			meas_path[SIFT_SCOPE_MEAS_CAP];
 	char		meas_key[SIFT_SCOPE_MEAS_CAP][64];
-	uint32		float_meas;
-	uint32		bin_meas;
-	uint32		complete_map_meas;
+	SiftMeasMask float_meas;
+	SiftMeasMask bin_meas;
+	SiftMeasMask complete_map_meas;
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	uint8		meas_scale[SIFT_SCOPE_MEAS_CAP];	/* a numeric measure: the digits after the point of its scaled integer */
 	int			ndims;

@@ -286,7 +286,7 @@ world_spec(const MemWorld *w, SiftScopeWrite *out_wr)
 
 	spec.shape.nmeas = M_NMEAS;
 	spec.shape.ndims = M_NDIMS;
-	spec.shape.float_meas = 0xAA55U;
+	spec.shape.float_meas = sift_mm_from_u32(0xAA55U);
 	spec.shape.nrollups = M_NROLLUPS;
 	spec.shape.rollup[0] = (SiftScopeRollupDef) {2, {0, 1}};
 	spec.shape.rollup[1] = (SiftScopeRollupDef) {2, {2, 3}};

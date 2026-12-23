@@ -54,10 +54,10 @@ typedef struct SiftF2ScopeCfg
 	int			ring_leaf[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	int64		ring_unit[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	int			meas_leaf[SIFT_SCOPE_MEAS_CAP];
-	uint32		path_meas;
+	SiftMeasMask path_meas;
 	const SiftScopeMapMeasures *map_meas;
 	const SiftScopeListMeasures *list_meas;
-	uint32		list_slot_mask;
+	SiftMeasMask list_slot_mask;
 	int			dset_filter_meas;	/* -1: none, else measure slot filtering dset[1] */
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	int			dim_leaf[SIFT_SCOPE_DIMS_CAP];
@@ -80,7 +80,7 @@ static inline void
 sift_f2s_spec_shape(SiftScopeBuildSpec *spec, const SiftF2ScopeCfg *cfg)
 {
 	spec->shape = cfg->shape;
-	spec->shape.dim_bins = cfg->shape.bin_meas != 0 && (cfg->shape.ndims > 0 || cfg->shape.nrollups > 0);
+	spec->shape.dim_bins = sift_mm_any(cfg->shape.bin_meas) && (cfg->shape.ndims > 0 || cfg->shape.nrollups > 0);
 	memcpy(spec->bin_cut, cfg->bin_cut, sizeof(spec->bin_cut));
 }
 
@@ -126,7 +126,7 @@ typedef struct SiftF2ScopeSlot
 	bool		pruned;
 	uint64	   *replaced;
 	uint32		nreplaced;
-	uint32		map_code_known;
+	SiftMeasMask map_code_known;
 	int32		map_code[SIFT_SCOPE_MEAS_CAP];
 	struct MapDispatch *map_codes;
 	bool		exc_read;
@@ -255,11 +255,11 @@ typedef struct SiftF2ScopeParts
 	bool		meta_dual_excl;
 	bool		meta_excl_covered;
 	bool		need_summary_excl;
-	uint32		path_meas;
-	uint32		map_meas;
+	SiftMeasMask path_meas;
+	SiftMeasMask map_meas;
 	struct MapDispatch *map_strings;
 	struct SiftF2ScopeSiblingPreagg *sibling_preagg;
-	uint32		list_meas;
+	SiftMeasMask list_meas;
 	bool		need_complete_maps;
 	SiftScopeNeedMask need;
 	SiftScopeSpan added_span;
@@ -578,7 +578,7 @@ extern bool sift_f2s_view_counts_cells(const SiftF2ScopeParts *p, const SiftF2Sc
 extern const uint16 *sift_f2s_absorbed_rows(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint32 *n);
 extern SiftScopeGranSource sift_f2s_view_source(SiftF2ScopeParts *p, SiftF2sView view);
 extern uint32 sift_f2s_absorbed_count(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g);
-extern void sift_f2s_patch_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, uint32 meas_mask, SiftScopeRows *r);
+extern void sift_f2s_patch_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, SiftMeasMask meas_mask, SiftScopeRows *r);
 /* rows (ascending, n of them) less the deleted rows the summary no longer counts: those are not in its cubes to be taken out */
 extern uint32 sift_f2s_without_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);
 /* The deleted rows of the selection (at[0..n), all rows when NULL) that the summary leaves out belong to no cube */

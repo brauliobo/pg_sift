@@ -159,7 +159,7 @@ sift_scope_plan_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 
 	{
 		const bool	base_bins_ok = !meta.has_base_bins ||
-			(meta.base_bins.bin_meas & ~((UINT32_C(1) << SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS) - 1)) == 0;
+			!sift_mm_any(sift_mm_andnot(meta.base_bins.bin_meas, sift_mm_low_bits(SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS)));
 		bool		layout_ok = (out->hdr.flags & (SIFT_SSYN_HAS_MAP_MEAS | SIFT_SSYN_HAS_LIST_CUBE)) == 0 &&
 			base_bins_ok &&
 			meta.ndims_meta <= SIFT_SCOPE_LAYOUT_DIMS &&
@@ -167,9 +167,9 @@ sift_scope_plan_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
 
 		if (meta.has_base_bins && base_bins_ok)
 		{
-			out->hdr.base_bin_meas = meta.base_bins.bin_meas;
+			out->hdr.base_bin_meas = sift_mm_low32(meta.base_bins.bin_meas);
 			for (int m = 0; m < SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS; m++)
-				if ((meta.base_bins.bin_meas >> m) & 1)
+				if (sift_mm_test(meta.base_bins.bin_meas, (uint32) m))
 					memcpy(out->hdr.base_bin_cut[m], meta.base_bins.bin_cut[m],
 						   sizeof(out->hdr.base_bin_cut[m]));
 		}
@@ -454,9 +454,9 @@ sift_scope_plan_synopsis_fill_layout(Relation rel, Relation owner, const SiftF2S
 	if ((syn.hdr.flags & SIFT_SSYN_HAS_BASE_BINS) != 0)
 	{
 		*has_base_bins = true;
-		base_bins->bin_meas = syn.hdr.base_bin_meas;
+		base_bins->bin_meas = sift_mm_from_u32(syn.hdr.base_bin_meas);
 		for (int m = 0; m < SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS; m++)
-			if ((base_bins->bin_meas >> m) & 1)
+			if (sift_mm_test(base_bins->bin_meas, (uint32) m))
 				memcpy(base_bins->bin_cut[m], syn.hdr.base_bin_cut[m], sizeof(base_bins->bin_cut[m]));
 	}
 	return true;

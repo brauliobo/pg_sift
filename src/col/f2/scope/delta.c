@@ -168,9 +168,9 @@ static bool
 rest_subtracts(const SiftF2Scope *sc, const SiftScopeQueryNeeds *q)
 {
 	const SiftScopeShape *shape = &((const SiftF2ScopeParts *) sc->entity.arg)->sc->shape;
-	const uint32 meas = q->has_need ? (q->need.meas_mask | q->need.map_mask) : UINT32_MAX;
+	const SiftMeasMask meas = q->has_need ? sift_mm_or(q->need.meas_mask, q->need.map_mask) : SIFT_MM_ALL;
 
-	return !q->minmax && !q->distinct && (shape->float_meas & meas) == 0;
+	return !q->minmax && !q->distinct && !sift_mm_any(sift_mm_and(shape->float_meas, meas));
 }
 
 bool
@@ -351,7 +351,7 @@ range_fill_dsets(const SiftF2Scope *sc, const SiftScopeL2Root *r, bool unfiltere
 	const int64 *ids;
 	uint32		nent = 0;
 	int			d1m;
-	uint32		meas_mask;
+	SiftMeasMask meas_mask;
 
 	if (r == NULL)
 		return false;
@@ -418,19 +418,19 @@ range_fill_dsets(const SiftF2Scope *sc, const SiftScopeL2Root *r, bool unfiltere
 	ids = sift_scube_dset_ids(&cand, 0, &nent);
 	out->shape.ndsets = p->sc->shape.ndsets;
 	d1m = (out->shape.ndsets >= 2 && sc->dset_filter_meas >= 0) ? sc->dset_filter_meas : -1;
-	meas_mask = d1m >= 0 ? (UINT32_C(1) << d1m) : 0;
+	meas_mask = d1m >= 0 ? sift_mm_bit((uint32) d1m) : SIFT_MM_ZERO;
 	for (uint32 ei = 0; ei < nent; ei++)
 	{
 		bool		any_row = false,
 					unknown = false;
-		uint32		present = 0,
-					skip = 0;
+		SiftMeasMask present = SIFT_MM_ZERO,
+					skip = SIFT_MM_ZERO;
 
 		CHECK_FOR_INTERRUPTS();
 		(void) sift_scope_entity_month_day_presence(m, ids[ei], w_dlo, w_dhi,
 													true, unfiltered_excl, meas_mask, NULL, 0,
 													&any_row, &present, &skip, &unknown);
-		if (unknown || (skip & meas_mask))
+		if (unknown || sift_mm_any(sift_mm_and(skip, meas_mask)))
 		{
 			sift_scube_free(&cand);
 			return false;
@@ -438,7 +438,7 @@ range_fill_dsets(const SiftF2Scope *sc, const SiftScopeL2Root *r, bool unfiltere
 		if (any_row)
 		{
 			sift_scube_dset_append(out, 0, &ids[ei], 1);
-			if (d1m >= 0 && ((present >> d1m) & 1U))
+			if (d1m >= 0 && sift_mm_test(present, (uint32) d1m))
 				sift_scube_dset_append(out, 1, &ids[ei], 1);
 		}
 	}

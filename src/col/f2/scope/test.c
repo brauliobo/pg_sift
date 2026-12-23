@@ -67,7 +67,7 @@ sift_test_scope_totals(PG_FUNCTION_ARGS)
 		const SiftScopeL2Root *root = sift_scope_root_at(&meta, i, &buf);
 		SiftScopeCubeAcc cube;
 
-		if (!sift_scope_key_cube(&meta, root, SIFT_SCOPE_NO_MONTH, &cube) || cube.shape.nmeas != 1 || cube.shape.float_meas)
+		if (!sift_scope_key_cube(&meta, root, SIFT_SCOPE_NO_MONTH, &cube) || cube.shape.nmeas != 1 || sift_mm_any(cube.shape.float_meas))
 			ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("expected a stored cube with one integer measure")));
 		f2t_srf_put(rsi, (Datum[]) {Int64GetDatum(root->scope_key), Int64GetDatum(cube.row_count),
 					 Int64GetDatum(cube.leaf[0].sum)}, (bool[3]) {false});
@@ -130,7 +130,7 @@ test_storage_live(const SiftScopeStorage *storage, Relation fact, const SiftScop
 	sift_f2s_parts_meta(p, meta);
 	p->fkeys = &root->scope_key;
 	p->nfkeys = 1;
-	p->need = (SiftScopeNeedMask) {.meas_mask = (1U << cfg.shape.nmeas) - 1,.dim_mask = (1U << cfg.shape.ndims) - 1};
+	p->need = (SiftScopeNeedMask) {.meas_mask = sift_mm_low_bits(cfg.shape.nmeas),.dim_mask = (1U << cfg.shape.ndims) - 1};
 	if (sift_f2s_named_parts(p, plan, meta) != 0 || !sift_f2s_overlay_open(p, plan, meta))
 		elog(ERROR, "scope storage test could not open the overlay");
 	for (int i = 0; i < p->n; i++)
@@ -245,7 +245,7 @@ sift_test_scope_storage(PG_FUNCTION_ARGS)
 static double
 measure_sum(const SiftScopeCubeAcc *c, uint32 m)
 {
-	return (c->shape.float_meas >> m & 1) ? c->leaf[m].sum_f : (double) c->leaf[m].sum;
+	return sift_mm_test(c->shape.float_meas, m) ? c->leaf[m].sum_f : (double) c->leaf[m].sum;
 }
 
 static Oid

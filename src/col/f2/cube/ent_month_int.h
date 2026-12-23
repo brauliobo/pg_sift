@@ -40,8 +40,8 @@ typedef struct EmSlotHdr
 	uint64		row_count;
 	int64		time_min, time_max;
 	uint32		time_nn, time_min_cnt, time_max_cnt;
-	uint32		skip_mask;
-	uint32		bin_mask;
+	SiftMeasMask skip_mask;
+	SiftMeasMask bin_mask;
 	uint32		day_mask;
 	uint32		dim_slot : 30;
 	uint32		has_time : 1;
@@ -53,9 +53,12 @@ typedef struct SiftEmDayMasks
 {
 	bool		valid;
 	uint32		day_mask;
-	uint32		skip_mask;
+	SiftMeasMask skip_mask;
 	uint32		meas_day_mask[SIFT_SCOPE_MEAS_CAP];
 } SiftEmDayMasks;
+
+#define SIFT_EM_DM_WIDE_LEN		255U
+#define SIFT_EM_DM_WIRE_BYTES	(2U + 4U + 2U + 3U * SIFT_SCOPE_MEAS_WORDS * sizeof(uint64) + SIFT_SCOPE_MEAS_CAP * sizeof(uint32))
 
 StaticAssertDecl(sizeof(EmSlotHdr) % 8 == 0, "EmSlotHdr 8-byte aligned");
 
@@ -236,7 +239,8 @@ extern void sift_em_out_finish(EmOut *eo);
 extern bool sift_em_open_sec_hdr(const SiftScopeSection *sec, SiftScopeEntityMonthHeader *hdr);
 extern uint32 sift_em_find_entity(const SiftScopeSection *sec, const SiftScopeEntityMonthHeader *hdr, int64 entity_id);
 extern uint8 sift_em_dm_encode(const SiftEmDayMasks *dm, uint32 nmeas, StringInfo out);
-extern bool sift_em_dm_decode(const char *bytes, uint8 len, SiftEmDayMasks *out);
+extern bool sift_em_dm_decode(const char *bytes, uint32 len, bool wide, SiftEmDayMasks *out);
+extern bool sift_em_dm_wire_len(const SiftScopeSection *sec, uint64 off, uint8 entry_dmlen, uint32 *len_out);
 extern void sift_em_dm_merge(SiftEmDayMasks *dst, const SiftEmDayMasks *src);
 extern void sift_em_dm_add_row(EmSlotHdr *h, uint32 *dm, const SiftScopeShape *sh, const bool *valid, int64 ts);
 extern void sift_em_dm_add_cube(EmSlotHdr *h, uint32 *dm, const SiftScopeShape *sh, const SiftScopeCubeAcc *src);
@@ -276,19 +280,19 @@ sift_em_leaf_merge(const SiftScopeShape *sh, uint32 m, bool dst_has, bool src_ha
 }
 
 static inline void
-sift_em_rec_put(StringInfo out, uint64 member_delta, int32 month, uint64 part_id, uint8 is_excl, uint32 clen, uint8 dmlen)
+sift_em_rec_put(StringInfo out, uint64 member_delta, int32 month, uint64 part_id, uint8 is_excl, uint32 clen, uint16 dm_bytes, bool dm_wide)
 {
 	wire_put_var(out, member_delta);
 	wire_put_var(out, wire_zig((int64) month));
-	wire_put_var(out, ((uint64) clen << 3) | (dmlen != 0 ? 4U : 0U) | (part_id != 0 ? 2U : 0U) | (is_excl & 1U));
+	wire_put_var(out, ((uint64) clen << 4) | (dm_wide ? 8U : 0U) | (dm_bytes != 0 ? 4U : 0U) | (part_id != 0 ? 2U : 0U) | (is_excl & 1U));
 	if (part_id != 0)
 		wire_put_var(out, part_id);
-	if (dmlen != 0)
-		wire_put_u8(out, dmlen);
+	if (dm_bytes != 0)
+		wire_put_var(out, dm_bytes);
 }
 
 static inline uint32
-sift_em_rec_get(EmFrameIn *in, EmKey *k, uint8 *dmlen_out)
+sift_em_rec_get(EmFrameIn *in, EmKey *k, uint16 *dm_bytes_out, bool *dm_wide_out)
 {
 	WireCur		c;
 	uint64		delta,
@@ -301,15 +305,16 @@ sift_em_rec_get(EmFrameIn *in, EmKey *k, uint8 *dmlen_out)
 	meta = wire_get_var(&c);
 	k->is_excl = (uint8) (meta & 1U);
 	k->part_id = (meta & 2U) != 0 ? wire_get_var(&c) : 0;
-	*dmlen_out = (meta & 4U) != 0 ? wire_get_u8(&c) : 0;
+	*dm_bytes_out = (meta & 4U) != 0 ? (uint16) wire_get_var(&c) : 0;
+	*dm_wide_out = (meta & 8U) != 0;
 	SIFT_INVARIANT(!c.bad, "entity_month: truncated spill record");
 	in->pos = (uint32) (c.p - in->buf);
-	return (uint32) (meta >> 3);
+	return (uint32) (meta >> 4);
 }
 
 extern void sift_em_read_cube_presence(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr,
-									   const SiftScopeEntityMonthEntry *e, uint32 meas_mask,
-									   bool require_rows, bool *any_io, uint32 *present_io, uint32 *skip_io);
-extern bool sift_em_presence_done(uint32 present, uint32 meas_mask, const uint32 *grp_masks, int ngrps);
+									   const SiftScopeEntityMonthEntry *e, SiftMeasMask meas_mask,
+									   bool require_rows, bool *any_io, SiftMeasMask *present_io, SiftMeasMask *skip_io);
+extern bool sift_em_presence_done(SiftMeasMask present, SiftMeasMask meas_mask, const SiftMeasMask *grp_masks, int ngrps);
 
 #endif							/* SIFT_COL_SCOPE_ENT_MONTH_INT_H */

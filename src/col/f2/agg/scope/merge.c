@@ -240,7 +240,7 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 
 			leaf[att] = *l;
 			if (l->zflags & SIFT_SLA_FLOAT)
-				merge->shape.float_meas |= UINT32_C(1) << att;
+				sift_mm_set(&merge->shape.float_meas, (uint32) att);
 		}
 	if (spec->map_each)
 	{
@@ -251,7 +251,7 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 
 			leaf[att] = *l;
 			if (l->zflags & SIFT_SLA_FLOAT)
-				merge->shape.float_meas |= UINT32_C(1) << att;
+				sift_mm_set(&merge->shape.float_meas, (uint32) att);
 		}
 	}
 	if (merge->sort != NULL)

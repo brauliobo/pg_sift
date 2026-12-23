@@ -97,7 +97,7 @@ added_part_cacheable(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s)
 {
 	return s->d.level < 2 && s->d.nrows <= SIFT_SLAB_CACHE_MAX_ROWS &&
 		s->px == NULL && !s->px_lazy && s->d.col_delta_blk == InvalidBlockNumber &&
-		p->nchanged == 0 && p->nfkeys <= 1 && p->added_span.all && p->list_meas == 0 && p->map_meas == 0 &&
+		p->nchanged == 0 && p->nfkeys <= 1 && p->added_span.all && !sift_mm_any(p->list_meas) && !sift_mm_any(p->map_meas) &&
 		sift_f2s_snap_cacheable(p);
 }
 
@@ -216,23 +216,23 @@ slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, SiftSlabExact want, 
 	SiftSlabExact x = {.path = want.path};
 
 	for (int m = 0; m < p->sc->shape.nmeas; m++)
-		if ((want.path >> m) & 1 && !slab_path_exact(p, rb, m, span))
-			x.path &= ~(UINT32_C(1) << m);
+		if (sift_mm_test(want.path, (uint32) m) && !slab_path_exact(p, rb, m, span))
+			sift_mm_clear(&x.path, (uint32) m);
 	x.dim = sift_f2s_dims_slab_exact(p, rb, want.dim);
-	x.map = sift_f2s_maps_slab_exact(p, rb, want.map, span) & sift_f2s_lists_slab_exact(p, rb, want.map, span);
+	x.map = sift_mm_and(sift_f2s_maps_slab_exact(p, rb, want.map, span), sift_f2s_lists_slab_exact(p, rb, want.map, span));
 	return x;
 }
 
 static inline SiftSlabExact
 query_exact_need(const SiftF2ScopeParts *p)
 {
-	return (SiftSlabExact) {.path = p->path_meas,.dim = p->need.dim_mask,.map = p->map_meas | p->list_meas};
+	return (SiftSlabExact) {.path = p->path_meas,.dim = p->need.dim_mask,.map = sift_mm_or(p->map_meas, p->list_meas)};
 }
 
 static inline bool
 slab_exact_covers(SiftSlabExact have, SiftSlabExact need)
 {
-	return (need.path & ~have.path) == 0 && (need.dim & ~have.dim) == 0 && (need.map & ~have.map) == 0;
+	return !sift_mm_any(sift_mm_andnot(need.path, have.path)) && (need.dim & ~have.dim) == 0 && !sift_mm_any(sift_mm_andnot(need.map, have.map));
 }
 
 bool
@@ -251,7 +251,7 @@ slab_exact_all(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
 	SiftSlabExact want = {.path = sc->path_meas,.dim = (UINT32_C(1) << sc->shape.ndims) - 1,.map = sc->list_slot_mask};
 
 	for (int i = 0; sc->map_meas != NULL && i < sc->map_meas->n; i++)
-		want.map |= UINT32_C(1) << sc->map_meas->entry[i].slot;
+		sift_mm_set(&want.map, sc->map_meas->entry[i].slot);
 	return slab_exact(p, rb, want, &SIFT_SPAN_ALL);
 }
 
@@ -350,7 +350,7 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPendDelIndex *px,
 			{
 				const int	leaf = sc->meas_leaf[m];
 
-				if ((sc->shape.float_meas >> m) & 1)
+				if (sift_mm_test(sc->shape.float_meas, (uint32) m))
 					memcpy(&val.meas[m][n], &rb->f[leaf][r], sizeof(double));
 				else
 					val.meas[m][n] = rb->i[leaf][r];
@@ -479,7 +479,7 @@ bool
 sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e,
 						   const SiftPartTailView *tv, const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows)
 {
-	const bool	can_cache = sift_f2s_snap_cacheable(p) && p->map_meas == 0 && p->list_meas == 0;
+	const bool	can_cache = sift_f2s_snap_cacheable(p) && !sift_mm_any(p->map_meas) && !sift_mm_any(p->list_meas);
 	const FullTransactionId snap_xmin = can_cache ? sift_vis_snap_xmin(p->snap) : InvalidFullTransactionId;
 	SiftSlabCacheKey key = {0};
 	bool		settled = false;
@@ -657,7 +657,7 @@ fold_dv_entry(SiftF2ScopeParts *p, const SiftDvDeltaEntry *e, int64 scope_key, S
 	SiftScopeRows rows = sift_f2s_dv_entry_rows(e);
 
 	rows.dset_filter_meas_p1 = p->sc->shape.ndsets >= 2 && p->sc->dset_filter_meas >= 0 &&
-		(((p->need.meas_mask | p->need.map_mask) >> p->sc->dset_filter_meas) & 1) ? (uint8) (p->sc->dset_filter_meas + 1) : 0;
+		sift_mm_test(sift_mm_or(p->need.meas_mask, p->need.map_mask), (uint32) p->sc->dset_filter_meas) ? (uint8) (p->sc->dset_filter_meas + 1) : 0;
 	for (uint32 i = 0; i < e->nrows; i++)
 	{
 		if (!sift_f2s_owns(p, e->member[i], scope_key))
@@ -701,7 +701,7 @@ build_part_dv_entry(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftScopeNeedMask n
 		if ((need.dim_mask >> d) & 1)
 			out->dim[d] = palloc_array(int64, total);
 	for (int m = 0; m < out->nmeas; m++)
-		if (((need.meas_mask | need.map_mask) >> m) & 1)
+		if (sift_mm_test(sift_mm_or(need.meas_mask, need.map_mask), (uint32) m))
 		{
 			out->meas[m] = palloc_array(int64, total);
 			out->meas_null[m] = palloc(total);
@@ -732,11 +732,11 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 	SiftScopeReadMask mask = {0};
 	const int	excl_key = p->meta_excl_covered ? p->excl_leaf : -1;
 	const int	nbase = sift_f2s_base_measures(p->sc);
-	const uint32 base_mask = nbase >= 32 ? UINT32_MAX : (UINT32_C(1) << nbase) - 1;
-	const uint32 plain_mask = base_mask & ~p->sc->path_meas;
+	const SiftMeasMask base_mask = sift_mm_low_bits((uint32) nbase);
+	const SiftMeasMask plain_mask = sift_mm_andnot(base_mask, p->sc->path_meas);
 	const uint32 all_dims = p->sc->shape.ndims >= 32 ? UINT32_MAX : (UINT32_C(1) << p->sc->shape.ndims) - 1;
 	const SiftScopeNeedMask decode_need = {
-		.meas_mask = plain_mask | p->need.meas_mask,
+		.meas_mask = sift_mm_or(plain_mask, p->need.meas_mask),
 		.dim_mask = all_dims | p->need.dim_mask,
 		.map_mask = p->need.map_mask,
 		.distinct = true

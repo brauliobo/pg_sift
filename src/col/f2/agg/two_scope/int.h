@@ -85,7 +85,7 @@ typedef struct TwoScopePlan
 	const SiftScopeListMeasure *lm;
 	SiftScopeListMeasures list_copy;
 	SiftF2ScopeCfg cfg;
-	uint32		measures;
+	SiftMeasMask measures;
 	uint32		list_need_mask;
 	uint32		dim_mask;
 	uint32		used_enum_mask;

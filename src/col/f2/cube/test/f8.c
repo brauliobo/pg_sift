@@ -191,7 +191,7 @@ f8_check(TCheck *t, SiftScopeCubeAcc *c, const F8Rows *f, uint32 from, uint32 to
 static void
 f8_round(TCheck *t, int round, uint32 mode, int64 *exact)
 {
-	SiftScopeShape shape = {.nmeas = 1, .ndims = 1, .float_meas = 1, .minmax = true};
+	SiftScopeShape shape = {.nmeas = 1, .ndims = 1, .float_meas = sift_mm_from_u32(1), .minmax = true};
 	uint32		n1 = TRAND(t, 30),
 				n2 = TRAND(t, 30),
 				n = n1 + n2;
@@ -265,7 +265,7 @@ f8_known(TCheck *t)
 		{{-0.0, -1.0, 1.0}, 3, -1.0, 1.0, 0.0},
 		{{1.0, 3.0}, 2, 1.0, 3.0, 4.0},
 	};
-	SiftScopeShape shape = {.nmeas = 1, .ndims = 1, .float_meas = 1, .minmax = true};
+	SiftScopeShape shape = {.nmeas = 1, .ndims = 1, .float_meas = sift_mm_from_u32(1), .minmax = true};
 
 	for (Size i = 0; i < lengthof(cases); i++)
 	{

@@ -566,7 +566,7 @@ test_keys_touched_exact_members(void)
 static void
 test_measure_only_slice_repair(bool float_measure)
 {
-	SimWorld	w = {.shape = {.nmeas = 1,.ndims = 1,.ndsets = 1,.float_meas = float_measure,.minmax = true}};
+	SimWorld	w = {.shape = {.nmeas = 1,.ndims = 1,.ndsets = 1,.float_meas = sift_mm_from_u32(float_measure),.minmax = true}};
 	SiftScopeMemberKey pairs[] = {{1, 1}, {4, 1}};
 	SiftScopePairMap *pm = sift_spm_build(pairs, lengthof(pairs), false);
 	SiftScopePairMap *edited = sift_spm_build(pairs + 1, 1, false);

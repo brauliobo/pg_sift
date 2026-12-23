@@ -299,8 +299,8 @@ sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 mont
 
 void
 sift_em_read_cube_presence(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr,
-						   const SiftScopeEntityMonthEntry *e, uint32 meas_mask,
-						   bool require_rows, bool *any_io, uint32 *present_io, uint32 *skip_io)
+						   const SiftScopeEntityMonthEntry *e, SiftMeasMask meas_mask,
+						   bool require_rows, bool *any_io, SiftMeasMask *present_io, SiftMeasMask *skip_io)
 {
 	char		cbuf[4096];
 	char	   *owned = NULL;
@@ -324,55 +324,53 @@ sift_em_read_cube_presence(const SiftScopeMeta *m, const SiftScopeEntityMonthHea
 	if (sift_scube_read_leaf_nn(bytes, e->cube_len, meas_mask, &row_count, nnull, zflags, &nmeas) &&
 		(!require_rows || row_count > 0))
 	{
-		uint32		mm = meas_mask;
+		SiftMeasMask mm = meas_mask;
 
 		*any_io = true;
-		for (uint32 att = 0; att < nmeas && mm != 0; att++)
+		for (uint32 att = 0; att < nmeas && sift_mm_any(mm); att++)
 		{
-			const uint32 bit = UINT32_C(1) << att;
-
-			if (!(mm & bit))
+			if (!sift_mm_test(mm, att))
 				continue;
-			mm &= ~bit;
+			sift_mm_clear(&mm, att);
 			if (zflags[att] & SIFT_SLA_SKIP)
-				*skip_io |= bit;
+				sift_mm_set(skip_io, att);
 			else if (row_count > nnull[att])
-				*present_io |= bit;
+				sift_mm_set(present_io, att);
 		}
-		if (mm != 0)
-			*skip_io |= mm;
+		if (sift_mm_any(mm))
+			*skip_io = sift_mm_or(*skip_io, mm);
 	}
 	if (owned != NULL)
 		pfree(owned);
 }
 
 bool
-sift_em_presence_done(uint32 present, uint32 meas_mask, const uint32 *grp_masks, int ngrps)
+sift_em_presence_done(SiftMeasMask present, SiftMeasMask meas_mask, const SiftMeasMask *grp_masks, int ngrps)
 {
 	if (ngrps > 0 && grp_masks != NULL)
 	{
 		for (int g = 0; g < ngrps; g++)
-			if ((present & grp_masks[g]) == 0)
+			if (!sift_mm_any(sift_mm_and(present, grp_masks[g])))
 				return false;
 		return true;
 	}
-	return meas_mask != 0 && (present & meas_mask) == meas_mask;
+	return sift_mm_any(meas_mask) && sift_mm_eq(sift_mm_and(present, meas_mask), meas_mask);
 }
 
 bool
 sift_scope_entity_month_presence(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi,
-								 bool include_live, bool include_excl, uint32 meas_mask,
-								 const uint32 *grp_masks, int ngrps,
-								 uint32 *present_mask_out, uint32 *skip_mask_out)
+								 bool include_live, bool include_excl, SiftMeasMask meas_mask,
+								 const SiftMeasMask *grp_masks, int ngrps,
+								 SiftMeasMask *present_mask_out, SiftMeasMask *skip_mask_out)
 {
 	SiftScopeEntityMonthHeader hdr;
 	uint32		at;
-	uint32		present = 0,
-				skip = 0;
+	SiftMeasMask present = SIFT_MM_ZERO,
+				skip = SIFT_MM_ZERO;
 	bool		any = false;
 
-	*present_mask_out = 0;
-	*skip_mask_out = 0;
+	*present_mask_out = SIFT_MM_ZERO;
+	*skip_mask_out = SIFT_MM_ZERO;
 	if (!sift_em_open_sec_hdr(&m->entity_month, &hdr))
 		return false;
 	at = sift_em_find_entity(&m->entity_month, &hdr, entity_id);
@@ -380,7 +378,7 @@ sift_scope_entity_month_presence(const SiftScopeMeta *m, int64 entity_id, int32 
 		 em_next_entry(m, &hdr, &at, entity_id, include_live, include_excl, month_lo, month_hi, &e);)
 	{
 		sift_em_read_cube_presence(m, &hdr, &e, meas_mask, false, &any, &present, &skip);
-		if (skip & meas_mask)
+		if (sift_mm_any(sift_mm_and(skip, meas_mask)))
 			break;
 		if (sift_em_presence_done(present, meas_mask, grp_masks, ngrps))
 			break;
@@ -562,8 +560,13 @@ sift_em_stitch(EmOut *eo, const SiftScopeSection *sec)
 	em_seccur_next(&c);
 	while (c.valid)
 	{
-		const uint64 eend = c.cur.cube_off + c.cur.cube_len + c.cur.day_mask_len;
+		uint32		dm_bytes = 0;
+		uint64		eend;
 
+		SIFT_INVARIANT(sift_em_dm_wire_len(sec, c.hdr.cubes_off + c.cur.cube_off + c.cur.cube_len,
+										   c.cur.day_mask_len, &dm_bytes),
+					   "scope merge: invalid entity-month day mask length");
+		eend = c.cur.cube_off + c.cur.cube_len + dm_bytes;
 		if (eend > end_off)
 			end_off = eend;
 		sift_em_out_push(eo, &c.k, base + c.cur.cube_off, c.cur.cube_len, c.cur.day_mask_len);
@@ -644,9 +647,13 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 		if (hsize == 0 || em_key_cmp(&cur[heap[0]].k, &best) != 0)
 		{
 			uint64		off = eo.out->len - eo.base;
+			uint32		dm_bytes = 0;
 
+			SIFT_INVARIANT(sift_em_dm_wire_len(cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off + e0.cube_len,
+											   e0.day_mask_len, &dm_bytes),
+						   "scope merge: invalid entity-month day mask length");
 			sift_scope_stream_range(eo.out, cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off,
-									(uint64) e0.cube_len + e0.day_mask_len);
+									(uint64) e0.cube_len + dm_bytes);
 			sift_em_out_push(&eo, &best, off, e0.cube_len, e0.day_mask_len);
 		}
 		else
@@ -654,12 +661,19 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 			SiftScopeCubeAcc acc;
 			SiftEmDayMasks dm_acc = {0};
 			char	   *owned;
-			const char *bytes = sift_scope_bytes_view(cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off,
-													  e0.cube_len + e0.day_mask_len, &owned);
-			bool		have = sift_scube_read(bytes, e0.cube_len, &acc);
+			uint32		dm0_bytes = 0;
+			const char *bytes;
+			bool		have;
 
-			if (have && e0.day_mask_len > 0)
-				(void) sift_em_dm_decode(bytes + e0.cube_len, e0.day_mask_len, &dm_acc);
+			SIFT_INVARIANT(sift_em_dm_wire_len(cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off + e0.cube_len,
+											   e0.day_mask_len, &dm0_bytes),
+						   "scope merge: invalid entity-month day mask length");
+			bytes = sift_scope_bytes_view(cur[s0].sec, cur[s0].hdr.cubes_off + e0.cube_off,
+										  e0.cube_len + dm0_bytes, &owned);
+			have = sift_scube_read(bytes, e0.cube_len, &acc);
+
+			if (have && dm0_bytes > 0)
+				(void) sift_em_dm_decode(bytes + e0.cube_len, dm0_bytes, e0.day_mask_len == SIFT_EM_DM_WIDE_LEN, &dm_acc);
 			if (owned != NULL)
 				pfree(owned);
 			while (hsize > 0 && em_key_cmp(&cur[heap[0]].k, &best) == 0)
@@ -669,13 +683,19 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 				SiftScopeCubeAcc cb;
 				SiftEmDayMasks dm_r = {0};
 				char	   *ob;
-				const char *bb = sift_scope_bytes_view(cur[sr].sec, cur[sr].hdr.cubes_off + er.cube_off,
-													   er.cube_len + er.day_mask_len, &ob);
+				uint32		dmr_bytes = 0;
+				const char *bb;
+
+				SIFT_INVARIANT(sift_em_dm_wire_len(cur[sr].sec, cur[sr].hdr.cubes_off + er.cube_off + er.cube_len,
+												   er.day_mask_len, &dmr_bytes),
+							   "scope merge: invalid entity-month day mask length");
+				bb = sift_scope_bytes_view(cur[sr].sec, cur[sr].hdr.cubes_off + er.cube_off,
+										   er.cube_len + dmr_bytes, &ob);
 
 				if (sift_scube_read(bb, er.cube_len, &cb))
 				{
-					if (er.day_mask_len > 0)
-						(void) sift_em_dm_decode(bb + er.cube_len, er.day_mask_len, &dm_r);
+					if (dmr_bytes > 0)
+						(void) sift_em_dm_decode(bb + er.cube_len, dmr_bytes, er.day_mask_len == SIFT_EM_DM_WIDE_LEN, &dm_r);
 					if (!have)
 					{
 						acc = cb;

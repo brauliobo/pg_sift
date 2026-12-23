@@ -7,6 +7,7 @@
 #include "core/host.h"
 
 #include "core/par/sbuf.h"
+#include "core/store/meas_mask.h"
 #include "core/varint.h"
 
 typedef unsigned __int128 SiftU128;
@@ -138,6 +139,35 @@ wire_get_bytes(WireCur *c, void *dst, Size n)
 	}
 	memcpy(dst, c->p, n);
 	c->p += n;
+}
+
+static inline uint32
+wire_mm_len(SiftMeasMask m, uint32 nmeas)
+{
+	uint32		len = sift_varint_len(m.w[0]);
+
+	if (nmeas > 64U)
+		len += sift_varint_len(m.w[1]);
+	return len;
+}
+
+static inline void
+wire_put_mm(StringInfo out, SiftMeasMask m, uint32 nmeas)
+{
+	wire_put_var(out, m.w[0]);
+	if (nmeas > 64U)
+		wire_put_var(out, m.w[1]);
+}
+
+static inline SiftMeasMask
+wire_get_mm(WireCur *c, uint32 nmeas)
+{
+	SiftMeasMask m = SIFT_MM_ZERO;
+
+	m.w[0] = wire_get_var(c);
+	if (nmeas > 64U)
+		m.w[1] = wire_get_var(c);
+	return m;
 }
 
 #endif							/* SIFT_COL_SCOPE_WIRE_H */

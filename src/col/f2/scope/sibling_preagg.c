@@ -35,7 +35,7 @@ struct SiftF2ScopeSiblingPreagg
 	int			map_group_leaf;
 	int			map_key_leaf;
 	int			map_val_leaf;
-	uint32		map_slot_mask;
+	SiftMeasMask map_slot_mask;
 	int			ncands;
 	SiblingPreaggCand *cands;
 };
@@ -80,7 +80,7 @@ cube_measure_slot(const SiftPreaggCubeDesc *cd, int leaf, bool want_flt)
 
 static bool
 match_cube(const SiftPreaggCubeDesc *cd, const SiftF2Store *store, const SiftF2ScopeCfg *sc,
-		   bool has_maps, int map_key_leaf, int map_val_leaf, uint32 map_slot_mask,
+		   bool has_maps, int map_key_leaf, int map_val_leaf, SiftMeasMask map_slot_mask,
 		   SiblingPreaggCand *cand)
 {
 	int			m_dim = -1;
@@ -149,7 +149,7 @@ match_cube(const SiftPreaggCubeDesc *cd, const SiftF2Store *store, const SiftF2S
 	if (has_maps)
 	{
 		const int	first_slot = sc->map_meas->entry[0].slot;
-		const bool	want_flt = ((sc->shape.float_meas >> first_slot) & 1U) != 0;
+		const bool	want_flt = sift_mm_test(sc->shape.float_meas, (uint32) first_slot);
 		const int	found = cube_measure_slot(cd, map_val_leaf, want_flt);
 
 		if (found < 0)
@@ -169,13 +169,13 @@ match_cube(const SiftPreaggCubeDesc *cd, const SiftF2Store *store, const SiftF2S
 	for (int sm = 0; sm < sc->shape.nmeas; sm++)
 	{
 		const int	leaf = sc->meas_leaf[sm];
-		const bool	want_flt = ((sc->shape.float_meas >> sm) & 1U) != 0;
+		const bool	want_flt = sift_mm_test(sc->shape.float_meas, (uint32) sm);
 		int			found_pm;
 		int			found_dim = -1;
 
 		cand->meas_map[sm] = -1;
 		cand->meas_from_dim[sm] = -1;
-		if ((map_slot_mask >> sm) & 1U)
+		if (sift_mm_test(map_slot_mask, (uint32) sm))
 			continue;
 		found_pm = cube_measure_slot(cd, leaf, want_flt);
 		if (found_pm < 0 && !want_flt)
@@ -226,15 +226,15 @@ sift_f2s_sibling_preagg_open(Relation heap, Relation base, const SiftF2Store *st
 	int			map_group_leaf = -1;
 	int			map_key_leaf = -1;
 	int			map_val_leaf = -1;
-	uint32		map_slot_mask = 0;
+	SiftMeasMask map_slot_mask = SIFT_MM_ZERO;
 
 	if (heap == NULL || base == NULL || store == NULL || sc == NULL ||
 		excl_leaf >= 0 || sc->mem != NULL ||
 		sc->shape.ndsets > 2 ||
-		(sc->list_meas != NULL && sc->list_meas->n > 0) || sc->path_meas != 0)
+		(sc->list_meas != NULL && sc->list_meas->n > 0) || sift_mm_any(sc->path_meas))
 		return NULL;
 	has_maps = sc->map_meas != NULL && sc->map_meas->n > 0;
-	if (!has_maps && (sc->shape.bin_meas != 0 || sc->shape.ndsets > 1))
+	if (!has_maps && (sift_mm_any(sc->shape.bin_meas) || sc->shape.ndsets > 1))
 		return NULL;
 	if (has_maps)
 	{
@@ -253,9 +253,9 @@ sift_f2s_sibling_preagg_open(Relation heap, Relation base, const SiftF2Store *st
 			if (mm->val_leaf != map_val_leaf || mm->key_leaf != map_key_leaf ||
 				mm->slot >= sc->shape.nmeas)
 				return NULL;
-			map_slot_mask |= UINT32_C(1) << mm->slot;
+			sift_mm_set(&map_slot_mask, mm->slot);
 		}
-		if ((sc->shape.bin_meas & ~map_slot_mask) != 0)
+		if (sift_mm_any(sift_mm_andnot(sc->shape.bin_meas, map_slot_mask)))
 			return NULL;
 	}
 	for (int d = 0; d < sc->shape.ndims; d++)
@@ -542,7 +542,7 @@ sift_f2s_preagg_measures_to_leaves(const SiftPreaggCubeDesc *cd, const SiftPreag
 	for (int m = 0; m < shape->nmeas; m++)
 	{
 		const SiftPreaggMeasure *pm = sift_pag_measure(cd, grp, meas_map[m]);
-		const bool	flt = ((shape->float_meas >> m) & 1U) != 0;
+		const bool	flt = sift_mm_test(shape->float_meas, (uint32) m);
 
 		fill_measure_leaf(pm, grp->row_count, flt, extra_zflags, &leaves[m]);
 	}
@@ -551,7 +551,7 @@ sift_f2s_preagg_measures_to_leaves(const SiftPreaggCubeDesc *cd, const SiftPreag
 static void
 fill_row_cell_base(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 				   const SiftF2ScopeCfg *sc, const SiblingPreaggCand *cand,
-				   const PreaggDimMaps *dmaps, uint32 map_slot_mask, SiftScopePreaggCell *cell)
+				   const PreaggDimMaps *dmaps, SiftMeasMask map_slot_mask, SiftScopePreaggCell *cell)
 {
 	memset(cell, 0, sizeof(*cell));
 	cell->member = grp->keys[cand->member_dim];
@@ -574,11 +574,11 @@ fill_row_cell_base(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 	for (int m = 0; m < sc->shape.nmeas; m++)
 	{
 		SiftScopeLeafAgg *la = &cell->leaf[m];
-		const bool	flt = ((sc->shape.float_meas >> m) & 1U) != 0;
+		const bool	flt = sift_mm_test(sc->shape.float_meas, (uint32) m);
 
-		if ((map_slot_mask >> m) & 1U)
+		if (sift_mm_test(map_slot_mask, (uint32) m))
 		{
-			const bool	has_bins = ((sc->shape.bin_meas >> m) & 1U) != 0;
+			const bool	has_bins = sift_mm_test(sc->shape.bin_meas, (uint32) m);
 
 			la->nnull = grp->row_count;
 			la->zflags = SIFT_SLA_SUMSQ_OVF | (flt ? SIFT_SLA_FLOAT : 0) | (has_bins ? SIFT_SLA_BINS : 0);
@@ -622,7 +622,7 @@ emit_gran_cells(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 
 		if (grp->row_count == 0 || ((grp->dim_null_mask >> cand->member_dim) & 1U) != 0)
 			continue;
-		fill_row_cell_base(cd, grp, sc, cand, dmaps, 0, &cell);
+		fill_row_cell_base(cd, grp, sc, cand, dmaps, SIFT_MM_ZERO, &cell);
 		emit(ctx, &cell);
 	}
 }
@@ -657,7 +657,7 @@ typedef struct MapGranAssembled
 static bool
 assemble_map_gran(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 				  const SiftF2ScopeCfg *sc, const SiblingPreaggCand *cand,
-				  const PreaggDimMaps *dmaps, uint32 map_slot_mask, MapGranAssembled *out)
+				  const PreaggDimMaps *dmaps, SiftMeasMask map_slot_mask, MapGranAssembled *out)
 {
 	const int	key_dim = cand->key_dim;
 	const uint16 row_mask = (uint16) ((1U << key_dim) - 1U);
@@ -665,7 +665,7 @@ assemble_map_gran(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 	uint32		ht_cap = 16;
 	uint32	   *ht;
 	const SiftPreaggGroupHdr **sent_grps;
-	uint32	   *filled_mask;
+	SiftMeasMask *filled_mask;
 	SiftScopePreaggCell *cells;
 	uint32		n = 0;
 
@@ -688,7 +688,7 @@ assemble_map_gran(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 	ht = palloc_array(uint32, ht_cap);
 	memset(ht, 0xFF, ht_cap * sizeof(uint32));
 	sent_grps = palloc_array(const SiftPreaggGroupHdr *, nsentinel);
-	filled_mask = palloc0_array(uint32, nsentinel);
+	filled_mask = palloc0_array(SiftMeasMask, nsentinel);
 	cells = palloc_array(SiftScopePreaggCell, nsentinel);
 
 	/* Pass 1: sentinel cells (key_dim IS NULL) establish exact per-fact row_count and scalar measures. */
@@ -749,14 +749,14 @@ assemble_map_gran(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 			}
 			hslot = (hslot + 1) & (ht_cap - 1);
 		}
-		if (idx == UINT32_MAX || (filled_mask[idx] & (UINT32_C(1) << mslot)) != 0)
+		if (idx == UINT32_MAX || sift_mm_test(filled_mask[idx], (uint32) mslot))
 			return false;
 		pm = sift_pag_measure(cd, grp, cand->map_meas_idx);
 		if ((pm->flags & (SIFT_PM_SUM_OVERFLOW | SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF)) != 0 ||
 			pm->count_nonnull > cells[idx].row_count)
 			return false;
-		flt = ((sc->shape.float_meas >> mslot) & 1U) != 0;
-		has_bins = ((sc->shape.bin_meas >> mslot) & 1U) != 0;
+		flt = sift_mm_test(sc->shape.float_meas, (uint32) mslot);
+		has_bins = sift_mm_test(sc->shape.bin_meas, (uint32) mslot);
 		la = &cells[idx].leaf[mslot];
 		fill_measure_leaf(pm, cells[idx].row_count, flt, SIFT_SLA_SUMSQ_OVF | (has_bins ? SIFT_SLA_BINS : 0), la);
 		if (has_bins)
@@ -766,7 +766,7 @@ assemble_map_gran(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 			for (int b = 0; b < SIFT_PAG_NBINS; b++)
 				la->bin_n[b] = pb->n[b];
 		}
-		filled_mask[idx] |= UINT32_C(1) << mslot;
+		sift_mm_set(&filled_mask[idx], (uint32) mslot);
 	}
 	out->cells = cells;
 	out->ncells = n;

@@ -13,19 +13,19 @@ group_same(const SiftScopeCubeAcc *a, const char *x, const char *y, uint32 nk, u
 	const SiftScopeGroupM *mx = sift_rec_m((char *) x, nk), *my = sift_rec_m((char *) y, nk);
 	const SiftScopeGroupExt *ex = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) x, nk) : NULL,
 				   *ey = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) y, nk) : NULL;
-	const SiftScopeGroupBins *bx = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) x, nk) : NULL,
-				   *by = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) y, nk) : NULL;
+	const SiftScopeGroupBins *bx = (a->shape.dim_bins && sift_mm_any(a->shape.bin_meas)) ? sift_rec_bins(&a->shape, (char *) x, nk) : NULL,
+				   *by = (a->shape.dim_bins && sift_mm_any(a->shape.bin_meas)) ? sift_rec_bins(&a->shape, (char *) y, nk) : NULL;
 
 	if (memcmp(x, y, sizeof(int64) * nk) != 0 || *sift_rec_cnt((char *) x, nk) != *sift_rec_cnt((char *) y, nk))
 		return false;
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
-		if (mx[m].nn != my[m].nn || (((a->shape.float_meas >> m) & 1) ? sift_f8_cmp(mx[m].sum_f, my[m].sum_f) != 0 : mx[m].sum != my[m].sum))
+		if (mx[m].nn != my[m].nn || (sift_mm_test(a->shape.float_meas, m) ? sift_f8_cmp(mx[m].sum_f, my[m].sum_f) != 0 : mx[m].sum != my[m].sum))
 			return false;
 		if (ex != NULL && !(ignore & SIFT_SAME_EXTREMES) && mx[m].nn > 0 &&
 			(sift_scube_measure_cmp(a, m, ex[m].min, ey[m].min) != 0 || sift_scube_measure_cmp(a, m, ex[m].max, ey[m].max) != 0))
 			return false;
-		if (bx != NULL && ((a->shape.bin_meas >> m) & 1))
+		if (bx != NULL && sift_mm_test(a->shape.bin_meas, m))
 		{
 			const uint32 bi = sift_shape_bin_ord(&a->shape, (int) m);
 

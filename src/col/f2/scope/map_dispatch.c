@@ -20,7 +20,7 @@ sift_f2s_map_strings(SiftF2ScopeParts *p)
 		{
 			const SiftScopeMapMeasure *m = &maps->entry[i];
 
-			p->map_strings->bucket[string_bucket(m->key, strlen(m->key))] |= 1U << m->slot;
+			sift_mm_set(&p->map_strings->bucket[string_bucket(m->key, strlen(m->key))], m->slot);
 		}
 	}
 	return p->map_strings;
@@ -29,9 +29,7 @@ sift_f2s_map_strings(SiftF2ScopeParts *p)
 int32
 sift_f2s_map_part_code(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasure *m, int key_leaf)
 {
-	const uint32 bit = 1U << m->slot;
-
-	if (!(s->map_code_known & bit))
+	if (!sift_mm_test(s->map_code_known, m->slot))
 	{
 		const SiftPartDict *d = sift_part_dict_load(p->rel, sift_f2s_slot_part(p, s), key_leaf, SIFT_DICT_KIND_STR);
 
@@ -39,22 +37,22 @@ sift_f2s_map_part_code(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeM
 		if (s->map_codes == NULL)
 			s->map_codes = MemoryContextAllocZero(GetMemoryChunkContext(p), sizeof(MapDispatch));
 		if (s->map_code[m->slot] >= 0)
-			s->map_codes->bucket[map_bucket(s->map_code[m->slot])] |= bit;
-		s->map_code_known |= bit;
+			sift_mm_set(&s->map_codes->bucket[map_bucket(s->map_code[m->slot])], m->slot);
+		sift_mm_set(&s->map_code_known, m->slot);
 	}
 	return s->map_code[m->slot];
 }
 
 void
-sift_f2s_map_local_codes(MapDispatch *local, const SiftGranuleDict *d, SiftMapProjection *proj, uint32 slots)
+sift_f2s_map_local_codes(MapDispatch *local, const SiftGranuleDict *d, SiftMapProjection *proj, SiftMeasMask slots)
 {
-	for (; slots != 0; slots &= slots - 1)
-	{
-		const int	j = pg_rightmost_one_pos32(slots);
+	int			j;
 
+	while ((j = sift_mm_next(&slots)) >= 0)
+	{
 		proj[j].code = sift_scope_dict_code(d->n, d->off, d->bytes, proj[j].m->key);
 		if (proj[j].code >= 0)
-			local->bucket[map_bucket(proj[j].code)] |= 1U << j;
+			sift_mm_set(&local->bucket[map_bucket(proj[j].code)], (uint32) j);
 	}
 }
 
