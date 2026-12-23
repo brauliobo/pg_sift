@@ -31,18 +31,28 @@ bm25/attr.c	callback	heap_attrs_close
 bm25/attr.c	loop	sift_build_attr_capture sift_build_attr_layout
 bm25/attr.c	loop*3	table_fetch_attrs
 bm25/attr.c	loop*3 read	heap_fetch_attrs
-bm25/bitmap/avx2.c	loop	and_wide_avx2 cnt_wide_avx2 popcount_avx2_lut
-bm25/bitmap/avx512.c	loop	cnt_wide_avx512 lane_pages popcount_v
-bm25/bitmap/bitmap.c	loop	and_count2 andnot_seek_lim gallop_tid get_varint ls_at next_set or_merge_at or_seek_heap_lim sift_chunk_grp sift_chunk_pagemask sift_cur_blob sift_cur_count sift_cur_gid_span sift_cur_or sift_cur_tids sift_keylist_decode sift_tids
-bm25/bitmap/bitmap.c	loop*2	and_seek_lim ef_slice gallop32 gr_seek or_seek_lim sift_chunk_check sift_cur_gids
+bm25/bitmap/avx2.c	loop	and_wide_avx2 cnt_wide_avx2 popcount_avx2_lut postw_stats_v
+bm25/bitmap/avx2.c	loop*2	grp_scan_v max_off_v tids_below_v
+bm25/bitmap/avx2.c	loop*3	ef_pack_v om_scan_v
+bm25/bitmap/avx2.c	loop*4	bmw_minmax_v
+bm25/bitmap/avx512.c	loop	cnt_wide_avx512 lane_pages popcount_v postw_stats_v
+bm25/bitmap/avx512.c	loop*2	grp_scan_v max_off_v om_scan_v tids_below_v
+bm25/bitmap/avx512.c	loop*3	ef_pack_v
+bm25/bitmap/avx512.c	loop*4	bmw_minmax_v
+bm25/bitmap/bitmap.c	loop	and_count2 andnot_seek_lim get_varint ls_at next_set or_merge_at or_seek_heap_lim sift_chunk_grp sift_chunk_pagemask sift_cur_blob sift_cur_count sift_cur_gid_span sift_cur_or sift_cur_tids sift_keylist_decode sift_tids
+bm25/bitmap/bitmap.c	loop*2	and_seek_lim ef_slice gallop32 gallop_tid gr_seek or_seek_lim sift_chunk_check sift_cur_gids
 bm25/bitmap/bitmap.c	loop*3	sift_chunk_offsets sift_cur_and
 bm25/bitmap/bitmap.c	loop*4	and_align_lim ls_seek packed_seek sift_chunk_encode
 bm25/bitmap/int.h	loop	or_heap_build
-bm25/bitmap/kern.h	loop	sift_and_wide_gen sift_andnot_wide_gen sift_cnt_wide_gen sift_or_wide_gen
-bm25/bitmap/kern.h	loop*27	KFN
-bm25/bitmap/neon.c	loop*2	popcount_neon_cnt
-bm25/blob.c	loop	check_list grouped_size grp_scan list_maxoff list_size packed_type popcount_n write_tf
-bm25/blob.c	loop*2	sift_list_block write_group write_packed
+bm25/bitmap/kern.h	loop	sift_and_wide_gen sift_andnot_wide_gen sift_cnt_wide_gen sift_or_wide_gen sift_postw_stats_tail
+bm25/bitmap/kern.h	loop*2	sift_ef_flush_lows
+bm25/bitmap/kern.h	loop*34	KFN
+bm25/bitmap/neon.c	loop	postw_stats_v
+bm25/bitmap/neon.c	loop*2	grp_scan_v max_off_v popcount_neon_cnt tids_below_v
+bm25/bitmap/neon.c	loop*3	ef_pack_v
+bm25/bitmap/neon.c	loop*4	bmw_minmax_v
+bm25/blob.c	loop	check_list grouped_size list_size packed_type popcount_n write_tf
+bm25/blob.c	loop*2	write_group write_packed
 bm25/blob.c	loop*3	check_grouped check_packed ef_block_ok
 bm25/blob.c	loop*6	sift_encode
 bm25/bounds.c	allocate loop*2	rank_materialize_units
@@ -322,8 +332,8 @@ bm25/posting/window.h	loop*2	expand_bounds
 bm25/postw/int.h	loop*4	group_score
 bm25/postw/postw.c	allocate	sift_postw_begin sift_postw_end_term_mem
 bm25/postw/postw.c	allocate*2	bound1_grow
-bm25/postw/postw.c	loop	fill_groups pos_source postw_add sift_postw_add
-bm25/postw/postw.c	loop*2	count_groups postw_encode
+bm25/postw/postw.c	loop	fill_groups pos_source postw_add postw_encode sift_postw_add
+bm25/postw/postw.c	loop*2	bmw_put_batch count_groups
 bm25/postw/postw.c	loop*3	encode_list_restarts pos_put
 bm25/postw/postw.c	write	pos_raw_add pos_raw_stream
 bm25/postw/spool.c	allocate loop*2	postw_spool_begin

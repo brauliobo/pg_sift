@@ -22,6 +22,13 @@ typedef struct {
 	void (*vop)(uint64_t *o, const uint64_t *a, const uint64_t *b, size_t nwords, int op);
 	/* the bit of the high bits (the bytes up to end) where the h-th zero is, and the ones before it (h >= 1; no h-th zero: the bit after the last byte and all the ones) */
 	uint64_t (*ef_rank)(const uint8_t *highs, const uint8_t *end, uint64_t h, uint64_t *pos);
+	uint32_t (*tids_below)(const sift_tid *t, uint32_t n, uint64_t lim);
+	uint32_t (*max_off)(const sift_tid *t, uint32_t n);
+	void (*grp_scan)(const sift_tid *t, uint32_t n, uint32_t gid, uint32_t *cnt, uint32_t *npages, uint32_t *maxoff);
+	void (*ef_pack)(const sift_tid *t, uint32_t cnt, uint32_t ob, uint64_t x0, uint32_t l, uint8_t *lows, uint8_t *highs);
+	void (*om_scan)(const uint64_t *om, uint32_t nwords, uint32_t *count, uint32_t *maxbit);
+	void (*postw_stats)(const uint8_t *bound, const uint8_t *tf, uint32_t n, uint8_t *max_bound, uint32_t *nnib, uint32_t *nesc);
+	void (*bmw_minmax)(const uint8_t *tf, const uint16_t *dl, uint32_t n, int dl_unknown, uint8_t *max_tf, uint16_t *min_dl);
 } sift_kernels;
 
 enum { SIFT_VOP_AND, SIFT_VOP_OR, SIFT_VOP_ANDNOT };
@@ -117,6 +124,49 @@ SIFT_INLINE void sift_grp_set(sift_grp *o, uint32_t gid, uint32_t w, const uint6
 {
 	o->gid = gid, o->w = w, o->base = 0, o->n = 0, o->off = off;
 	memcpy(o->pages, pages, 32);
+}
+
+SIFT_INLINE uint32_t sift_nbits64(uint64_t x) { return x ? 64 - (uint32_t)__builtin_clzll(x) : 0; }
+
+/* pack cnt low bits (each l bits, l <= 40) from lo_buf into lows using a 64-bit accumulator */
+SIFT_INLINE void sift_ef_flush_lows(const uint64_t *lo_buf, uint32_t cnt, uint32_t l, uint8_t *lows)
+{
+	uint64_t acc = 0;
+	uint32_t nb = 0;
+	uint8_t *p = lows;
+	for (uint32_t k = 0; k < cnt; k++) {
+		uint64_t v = lo_buf[k];
+		if (nb + l >= 64) {
+			acc |= v << nb;
+			sift_st8(p, acc);
+			p += 8;
+			acc = v >> (64 - nb);
+			nb = nb + l - 64;
+		} else {
+			acc |= v << nb;
+			nb += l;
+		}
+	}
+	while (nb >= 8) {
+		*p++ = (uint8_t)acc;
+		acc >>= 8;
+		nb -= 8;
+	}
+	if (nb) *p = (uint8_t)acc;
+}
+
+SIFT_INLINE void sift_postw_stats_tail(const uint8_t *bound, const uint8_t *tf, uint32_t n, uint8_t *max_bound, uint32_t *nnib, uint32_t *nesc)
+{
+	uint8_t mb = *max_bound;
+	uint32_t nb = 0, ne = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		if (bound[i] > mb) mb = bound[i];
+		nb += tf[i] > 1;
+		ne += tf[i] >= 17;
+	}
+	*max_bound = mb;
+	*nnib += nb;
+	*nesc += ne;
 }
 
 #endif
@@ -339,8 +389,106 @@ static void KFN(vop)(uint64_t *o, const uint64_t *a, const uint64_t *b, size_t n
 	}
 }
 
+#ifndef SIFT_KERN_CUSTOM_ENCODE
+static uint32_t KFN(tids_below)(const sift_tid *t, uint32_t n, uint64_t lim)
+{
+	uint32_t c = 0;
+	for (uint32_t j = 0; j < n; j++) c += t[j] < lim;
+	return c;
+}
+
+static uint32_t KFN(max_off)(const sift_tid *t, uint32_t n)
+{
+	uint32_t m = 1;
+	for (uint32_t i = 0; i < n; i++) {
+		uint32_t o = SIFT_OFF(t[i]);
+		if (o > m) m = o;
+	}
+	return m;
+}
+
+static void KFN(grp_scan)(const sift_tid *t, uint32_t n, uint32_t gid, uint32_t *cnt, uint32_t *npages, uint32_t *maxoff)
+{
+	uint32_t j = 0, np = 0, mo = 0, last = UINT32_MAX;
+	for (; j < n && SIFT_GID(t[j]) == gid; j++) {
+		uint32_t pg = SIFT_BLK(t[j]) & (SIFT_GROUP_PAGES - 1);
+		uint32_t o = SIFT_OFF(t[j]);
+		if (pg != last) np++, last = pg;
+		if (o > mo) mo = o;
+	}
+	*cnt = j;
+	*npages = np;
+	*maxoff = mo;
+}
+
+static void KFN(ef_pack)(const sift_tid *t, uint32_t cnt, uint32_t ob, uint64_t x0, uint32_t l, uint8_t *lows, uint8_t *highs)
+{
+	uint64_t acc = 0, mask = (1ull << l) - 1;
+	uint32_t nb = 0;
+	uint8_t *p = lows;
+	for (uint32_t k = 0; k < cnt; k++) {
+		uint64_t v = ((uint64_t)SIFT_BLK(t[k]) << ob | (SIFT_OFF(t[k]) - 1)) - x0;
+		uint64_t h = (v >> l) + k;
+		if (l) {
+			uint64_t lo = v & mask;
+			if (nb + l >= 64) {
+				acc |= lo << nb;
+				sift_st8(p, acc);
+				p += 8;
+				acc = lo >> (64 - nb);
+				nb = nb + l - 64;
+			} else {
+				acc |= lo << nb;
+				nb += l;
+			}
+		}
+		highs[h >> 3] |= (uint8_t)(1u << (h & 7));
+	}
+	while (nb >= 8) {
+		*p++ = (uint8_t)acc;
+		acc >>= 8;
+		nb -= 8;
+	}
+	if (nb) *p = (uint8_t)acc;
+}
+
+static void KFN(postw_stats)(const uint8_t *bound, const uint8_t *tf, uint32_t n, uint8_t *max_bound, uint32_t *nnib, uint32_t *nesc)
+{
+	sift_postw_stats_tail(bound, tf, n, max_bound, nnib, nesc);
+}
+
+static void KFN(bmw_minmax)(const uint8_t *tf, const uint16_t *dl, uint32_t n, int dl_unknown, uint8_t *max_tf, uint16_t *min_dl)
+{
+	uint8_t mtf = 0;
+	uint16_t mdl = dl_unknown ? 0 : UINT16_MAX;
+	for (uint32_t i = 0; i < n; i++) {
+		if (tf[i] > mtf) mtf = tf[i];
+		if (!dl_unknown && dl[i] < mdl) mdl = dl[i];
+	}
+	*max_tf = mtf;
+	*min_dl = mdl;
+}
+#endif
+
+#ifndef SIFT_KERN_CUSTOM_OM_SCAN
+static void KFN(om_scan)(const uint64_t *om, uint32_t nwords, uint32_t *count, uint32_t *maxbit)
+{
+	uint32_t c = 0, hi = 1;
+	for (uint32_t k = 0; k < nwords; k++) {
+		uint64_t w = om[k];
+		if (!w) continue;
+		uint32_t top = (k & 7u) * 64 + sift_nbits64(w);
+		c += KFN(pc)(w);
+		if (top > hi) hi = top;
+	}
+	*count = c;
+	*maxbit = hi;
+}
+#endif
+
 #define SIFT_KERN_TABLE                                                                                       \
 	{ KFN(popcount), KFN(and2), KFN(or2), KFN(andnot), KFN(and_count), KFN(count_mask), KFN(tids), KFN(ranks), \
-	  KFN(vop), KFN(ef_rank) }
+	  KFN(vop), KFN(ef_rank), KFN(tids_below), KFN(max_off), KFN(grp_scan), KFN(ef_pack), KFN(om_scan),       \
+	  KFN(postw_stats), KFN(bmw_minmax) }
 
 #endif

@@ -138,9 +138,15 @@ gallop_tid(const sift_tid *t, uint32_t n, uint32_t i, uint32_t gid)
 {
 	sift_phase_visit(sift_resource_id(bm25_rank_stream, gallop_tid_visits, count));
 	uint32_t step = 1, lo = i, hi = i;
-	while (hi < n && SIFT_GID(t[hi]) < gid) lo = hi + 1, hi += step, step <<= 1;
+	uint64_t lim = (uint64_t)gid << (16 + SIFT_GROUP_SHIFT);
+	while (hi < n && t[hi] < lim) lo = hi + 1, hi += step, step <<= 1;
 	if (hi > n) hi = n;
-	SIFT_BISECT(uint32_t, mid, lo, hi, SIFT_GID(t[mid]) < gid);
+	while (hi - lo > GALLOP_SCAN_MAX) {
+		uint32_t mid = lo + (hi - lo) / 2;
+		if (t[mid] < lim) lo = mid + 1; else hi = mid;
+	}
+	if (hi - lo > GALLOP_SCAN_MIN) return lo + sift_k->tids_below(t + lo, hi - lo, lim);
+	SIFT_BISECT(uint32_t, mid, lo, hi, t[mid] < lim);
 	return lo;
 }
 
@@ -871,25 +877,11 @@ const char *sift_chunk_check(const uint8_t *chunk, uint32_t len)
 	return NULL;
 }
 
-/* The bits set in the offset words of a chunk and the highest bit of a page row (at least 1): a pass over the words of every page of a superblock */
-SIFT_FMV_DEFINE_VOID(static, om_scan, (const uint64_t *SIFT_RESTRICT om, uint32_t nwords, uint32_t *SIFT_RESTRICT count, uint32_t *SIFT_RESTRICT maxbit),
-		(om, nwords, count, maxbit),
-{
-	uint32_t c = 0, hi = 1;
-	for (uint32_t k = 0; k < nwords; k++) {
-		uint32_t top = nbits(om[k]) ? (k % 8) * 64 + nbits(om[k]) : 0;
-		c += sift_pc64(om[k]);
-		hi = hi > top ? hi : top;
-	}
-	*count = c;
-	*maxbit = hi;
-})
-
 size_t sift_chunk_encode(const uint64_t pm[4], const uint64_t *om, int ctype, uint8_t *out)
 {
 	uint32_t np = pages_pc(pm), count, maxbit;
-	om_scan(om, np * SIFT_OFFMASK_WORDS, &count, &maxbit);
-	uint32_t w = sift_w_for(maxbit), es = w <= 32 ? 2 : 4;
+	sift_k->om_scan(om, np * SIFT_OFFMASK_WORDS, &count, &maxbit);
+	uint32_t w = sift_w_for(maxbit), es = w <= 32 ? 2 : 4, nw = (w + 7) / 8;
 	int array = ctype == SIFT_CT_ARRAY || (ctype == SIFT_CT_AUTO && (size_t)count * es < 32 + (size_t)np * w);
 	size_t size = 4 + (array ? (size_t)count * es : 32 + (size_t)np * w);
 	if (!out) return size;
@@ -903,7 +895,7 @@ size_t sift_chunk_encode(const uint64_t pm[4], const uint64_t *om, int ctype, ui
 				memcpy(p, om + k * SIFT_OFFMASK_WORDS, w), p += w;
 				continue;
 			}
-			for (uint32_t q = 0; q < SIFT_OFFMASK_WORDS; q++)
+			for (uint32_t q = 0; q < nw; q++)
 				for (uint64_t v = om[k * SIFT_OFFMASK_WORDS + q]; v; v &= v - 1) {
 					uint32_t o = q * 64 + (uint32_t)__builtin_ctzll(v);
 					if (es == 2) p[0] = (uint8_t)o, p[1] = (uint8_t)pg, p += 2;

@@ -23,11 +23,9 @@ static inline uint32_t packed_type(uint32_t w)
 static grp_info grp_scan(const sift_tid *t, uint32_t i, uint32_t n, int ctype)
 {
 	grp_info g = { i, i, 0, 0, 0, 0, 0 };
-	uint32_t gid = SIFT_GID(t[i]), maxoff = 0, last = UINT32_MAX;
-	for (; g.j < n && SIFT_GID(t[g.j]) == gid; g.j++) {
-		if ((SIFT_BLK(t[g.j]) & (SIFT_GROUP_PAGES - 1)) != last) g.npages++, last = SIFT_BLK(t[g.j]) & (SIFT_GROUP_PAGES - 1);
-		if (SIFT_OFF(t[g.j]) > maxoff) maxoff = SIFT_OFF(t[g.j]);
-	}
+	uint32_t gid = SIFT_GID(t[i]), cnt = 0, maxoff = 0;
+	sift_k->grp_scan(t + i, n - i, gid, &cnt, &g.npages, &maxoff);
+	g.j = i + cnt;
 	g.w = sift_w_for(maxoff);
 	g.ob = nbits(maxoff - 1) ? nbits(maxoff - 1) : 1;
 	size_t bm = 32 + (size_t)g.npages * g.w, ar = (size_t)(g.j - g.i) * (g.w <= 32 ? 2 : 4);
@@ -46,9 +44,7 @@ static inline uint64_t key_of(sift_tid t, uint32_t ob) { return (uint64_t)SIFT_B
 
 static uint32_t list_maxoff(const sift_tid *t, uint32_t n)
 {
-	uint32_t m = 1;
-	for (uint32_t i = 0; i < n; i++) m = SIFT_OFF(t[i]) > m ? SIFT_OFF(t[i]) : m;
-	return m;
+	return sift_k->max_off(t, n);
 }
 
 static uint64_t popcount_n(const uint8_t *p, size_t n)
@@ -192,19 +188,13 @@ size_t sift_list_head(sift_list_enc *e, uint32_t n, uint32_t maxoff, uint8_t *ou
 
 size_t sift_list_block(sift_list_enc *e, const sift_tid *t, uint32_t cnt, uint8_t *out)
 {
-	uint64_t x0 = key_of(t[0], e->ob), u = key_of(t[cnt - 1], e->ob) - x0 + 1, acc = 0, prev = e->prev;
-	uint32_t l = ef_l(u, cnt), nb = 0;
+	uint64_t x0 = key_of(t[0], e->ob), u = key_of(t[cnt - 1], e->ob) - x0 + 1, prev = e->prev;
+	uint32_t l = ef_l(u, cnt);
 	e->prev = x0 + u - 1;
 	if (!out) return sift_varint_len(x0 - prev) + sift_varint_len(u - 1) + ef_lows(cnt, l) + ef_highs(u, cnt, l);
 	uint8_t *p = sift_put_varint(sift_put_varint(out, x0 - prev), u - 1), *highs = p + ef_lows(cnt, l);
 	memset(highs, 0, ef_highs(u, cnt, l));
-	for (uint32_t k = 0; k < cnt; k++) {
-		uint64_t v = key_of(t[k], e->ob) - x0, h = (v >> l) + k;
-		acc |= (v & ((1ull << l) - 1)) << nb;
-		for (nb += l; nb >= 8; nb -= 8, acc >>= 8) *p++ = (uint8_t)acc;
-		highs[h >> 3] |= (uint8_t)(1u << (h & 7));
-	}
-	if (nb) *p++ = (uint8_t)acc;
+	sift_k->ef_pack(t, cnt, e->ob, x0, l, p, highs);
 	return (size_t)(highs + ef_highs(u, cnt, l) - out);
 }
 

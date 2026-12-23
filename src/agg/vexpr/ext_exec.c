@@ -15,6 +15,7 @@
 #include "utils/numeric.h"
 #include "utils/varlena.h"
 
+#include "agg/expr/str.h"
 #include "agg/ht/ht.h"
 #include "agg/kern/int.h"
 #include "agg/vexpr.h"
@@ -486,12 +487,7 @@ vx_ext_str_unary(MemoryContext bcx, SiftVec *d, const SiftVec *a, bool upper, Oi
 				if (!upper)
 					sift_like_fold_ascii((const uint8 *) s, (uint8 *) dst, len);
 				else
-					for (uint32 i = 0; i < len; i++)
-					{
-						unsigned char ch = (unsigned char) s[i];
-
-						dst[i] = (ch >= 'a' && ch <= 'z') ? (char) (ch - 32) : (char) ch;
-					}
+					sift_vx_fold_ascii_upper((const uint8 *) s, (uint8 *) dst, len);
 				out[row] = sift_vstr_make(dst, len);
 			}
 			else

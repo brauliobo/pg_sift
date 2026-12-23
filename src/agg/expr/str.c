@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "core/cpu.h"
+#include "core/popcount.h"
 
 #include "agg/ht/ht.h"
 #include "agg/expr/str.h"
@@ -20,9 +21,78 @@ utf8_len_avx2(const uint8 *p, uint32 len)
 
 	for (; i + 32 <= len; i += 32)
 		cont += (uint32) __builtin_popcount((uint32) _mm256_movemask_epi8(_mm256_cmpgt_epi8(bound, _mm256_loadu_si256((const __m256i *) (p + i)))));
+	if (i + 16 <= len)
+	{
+		cont += (uint32) __builtin_popcount((uint32) _mm_movemask_epi8(_mm_cmpgt_epi8(_mm256_castsi256_si128(bound), _mm_loadu_si128((const __m128i *) (p + i)))));
+		i += 16;
+	}
 	for (; i < len; i++)
 		cont += (p[i] & 0xC0) == 0x80;
 	return len - cont;
+}
+
+SIFT_TARGET_AVX512 static uint32
+utf8_len_avx512(const uint8 *p, uint32 len)
+{
+	const __m512i bound = _mm512_set1_epi8(-0x40);
+	uint32		cont = 0,
+				i = 0;
+
+	for (; i + 64 <= len; i += 64)
+		cont += (uint32) _mm_popcnt_u64((uint64) _mm512_cmpgt_epi8_mask(bound, _mm512_loadu_si512((const void *) (p + i))));
+	for (; i < len; i++)
+		cont += (p[i] & 0xC0) == 0x80;
+	return len - cont;
+}
+
+SIFT_TARGET_AVX2 static void
+fold_ascii_upper_avx2(const uint8 *src, uint8 *dst, size_t len)
+{
+	const __m256i sub_a = _mm256_set1_epi8((char) ('a' - 128));
+	const __m256i bound = _mm256_set1_epi8((char) (-128 + 26));
+	const __m256i bit20 = _mm256_set1_epi8(0x20);
+	size_t		i = 0;
+
+	for (; i + 32 <= len; i += 32)
+	{
+		__m256i		v = _mm256_loadu_si256((const __m256i *) (src + i));
+		__m256i		is_lo = _mm256_cmpgt_epi8(bound, _mm256_sub_epi8(v, sub_a));
+
+		_mm256_storeu_si256((__m256i *) (dst + i), _mm256_andnot_si256(_mm256_and_si256(is_lo, bit20), v));
+	}
+	if (i + 16 <= len)
+	{
+		__m128i		v = _mm_loadu_si128((const __m128i *) (src + i));
+		__m128i		is_lo = _mm_cmpgt_epi8(_mm256_castsi256_si128(bound), _mm_sub_epi8(v, _mm256_castsi256_si128(sub_a)));
+
+		_mm_storeu_si128((__m128i *) (dst + i), _mm_andnot_si128(_mm_and_si128(is_lo, _mm256_castsi256_si128(bit20)), v));
+		i += 16;
+	}
+	for (; i < len; i++)
+	{
+		uint8		b = src[i];
+
+		dst[i] = (b >= 'a' && b <= 'z') ? (uint8) (b - 32) : b;
+	}
+}
+
+SIFT_TARGET_AVX512 static void
+fold_ascii_upper_avx512(const uint8 *src, uint8 *dst, size_t len)
+{
+	const __m512i va = _mm512_set1_epi8('a');
+	const __m512i vz = _mm512_set1_epi8('z');
+	const __m512i bit20 = _mm512_set1_epi8(0x20);
+	size_t		i = 0;
+
+	for (; i + 64 <= len; i += 64)
+	{
+		__m512i		v = _mm512_loadu_si512((const void *) (src + i));
+		__mmask64	is_lo = _mm512_cmpge_epu8_mask(v, va) & _mm512_cmple_epu8_mask(v, vz);
+
+		_mm512_storeu_si512((void *) (dst + i), _mm512_mask_sub_epi8(v, is_lo, v, bit20));
+	}
+	if (i < len)
+		fold_ascii_upper_avx2(src + i, dst + i, len - i);
 }
 #elif defined(SIFT_HAVE_NEON)
 #include <arm_neon.h>
@@ -44,50 +114,100 @@ utf8_len_neon(const uint8 *p, uint32 len)
 		cont += (p[i] & 0xC0) == 0x80;
 	return len - cont;
 }
+
+static void
+fold_ascii_upper_neon(const uint8 *src, uint8 *dst, size_t len)
+{
+	const uint8x16_t va = vdupq_n_u8('a'),
+				vz = vdupq_n_u8('z'),
+				b20 = vdupq_n_u8(0x20);
+	size_t		i = 0;
+
+	for (; i + 16 <= len; i += 16)
+	{
+		uint8x16_t	v = vld1q_u8(src + i);
+		uint8x16_t	is_lo = vandq_u8(vcgeq_u8(v, va), vcleq_u8(v, vz));
+
+		vst1q_u8(dst + i, vbicq_u8(v, vandq_u8(is_lo, b20)));
+	}
+	for (; i < len; i++)
+	{
+		uint8		b = src[i];
+
+		dst[i] = (b >= 'a' && b <= 'z') ? (uint8) (b - 32) : b;
+	}
+}
 #endif
 
-static inline bool
-is_ascii(const uint8 *p, uint32 len)
+static uint32
+utf8_len_scalar(const uint8 *p, uint32 len)
 {
-	uint64		any = 0;
-	uint32		i = 0;
+	uint32		cont = 0,
+				i = 0;
 
 	for (; i + 8 <= len; i += 8)
 	{
 		uint64		w;
 
 		memcpy(&w, p + i, 8);
-		any |= w;
+		if (w & UINT64CONST(0x8080808080808080))
+			cont += sift_pc64(w & ~(w << 1) & UINT64CONST(0x8080808080808080));
 	}
 	for (; i < len; i++)
-		any |= p[i];
-	return (any & UINT64CONST(0x8080808080808080)) == 0;
-}
-
-static uint32
-utf8_len_scalar(const uint8 *p, uint32 len)
-{
-	uint32		cont = 0;
-
-	if (is_ascii(p, len))
-		return len;
-	for (uint32 i = 0; i < len; i++)
 		cont += (p[i] & 0xC0) == 0x80;
 	return len - cont;
 }
 
+static void
+fold_ascii_upper_scalar(const uint8 *src, uint8 *dst, size_t len)
+{
+	for (size_t i = 0; i < len; i++)
+	{
+		uint8		b = src[i];
+
+		dst[i] = (b >= 'a' && b <= 'z') ? (uint8) (b - 32) : b;
+	}
+}
+
 typedef uint32 (*SiftUtf8LenFn) (const uint8 *p, uint32 len);
+typedef void (*SiftFoldUpperFn) (const uint8 *src, uint8 *dst, size_t len);
 static SiftUtf8LenFn utf8_len_fn = utf8_len_scalar;
+static SiftFoldUpperFn fold_upper_fn = fold_ascii_upper_scalar;
 
 static void
 vx_str_rebind(const SiftCpu *cpu)
 {
 #if defined(__x86_64__)
-	utf8_len_fn = (cpu->active >= SIFT_SIMD_AVX2 && (cpu->flags & SIFT_CPU_AVX2)) ? utf8_len_avx2 : utf8_len_scalar;
+	if (cpu->active >= SIFT_SIMD_AVX512 && (cpu->flags & SIFT_CPU_AVX512))
+	{
+		utf8_len_fn = utf8_len_avx512;
+		fold_upper_fn = fold_ascii_upper_avx512;
+	}
+	else if (cpu->active >= SIFT_SIMD_AVX2 && (cpu->flags & SIFT_CPU_AVX2))
+	{
+		utf8_len_fn = utf8_len_avx2;
+		fold_upper_fn = fold_ascii_upper_avx2;
+	}
+	else
+	{
+		utf8_len_fn = utf8_len_scalar;
+		fold_upper_fn = fold_ascii_upper_scalar;
+	}
 #elif defined(SIFT_HAVE_NEON)
-	utf8_len_fn = (cpu->active >= SIFT_SIMD_NEON && (cpu->flags & SIFT_CPU_NEON)) ? utf8_len_neon : utf8_len_scalar;
+	if (cpu->active >= SIFT_SIMD_NEON && (cpu->flags & SIFT_CPU_NEON))
+	{
+		utf8_len_fn = utf8_len_neon;
+		fold_upper_fn = fold_ascii_upper_neon;
+	}
+	else
+	{
+		utf8_len_fn = utf8_len_scalar;
+		fold_upper_fn = fold_ascii_upper_scalar;
+	}
 #else
+	(void) cpu;
 	utf8_len_fn = utf8_len_scalar;
+	fold_upper_fn = fold_ascii_upper_scalar;
 #endif
 }
 
@@ -108,6 +228,12 @@ sift_vx_utf8_len(const uint8 *p, uint32 len)
 	if (len < 16)
 		return utf8_len_scalar(p, len);
 	return utf8_len_fn(p, len);
+}
+
+void
+sift_vx_fold_ascii_upper(const uint8 *src, uint8 *dst, size_t len)
+{
+	fold_upper_fn(src, dst, len);
 }
 
 bool
@@ -234,12 +360,40 @@ sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond,
 	switch (d->kind)
 	{
 		case SVD_STRLEN:
-			FOR_ACTIVE(bs, r)
 			{
-				const bool	ok = valid_at(src, r);
+				const uint16 nw = (bs->n_raw + 63) / 64;
 
-				oi[r] = ok ? sift_vx_strlen(d, sift_strview_bytes(&sv[r]), sv[r].len) : 0;
-				set_valid(o, r, ok);
+				for (uint16 w = 0; w < nw; w++)
+				{
+					uint64		m = bs->mask[w];
+					uint64		v = src->all_valid ? m : (m & src->valid[w]);
+
+					o->valid[w] = v;
+					for (uint64 inv = m & ~v; inv != 0; inv &= inv - 1)
+						oi[w * 64 + __builtin_ctzll(inv)] = 0;
+				}
+				if (!d->utf8)
+				{
+					if (all_valid)
+						for (uint16 r = 0; r < bs->n_raw; r++)
+							oi[r] = sv[r].len;
+					else
+						for (uint16 w = 0; w < nw; w++)
+							for (uint64 v = o->valid[w]; v != 0; v &= v - 1)
+							{
+								const uint16 r = (uint16) (w * 64 + __builtin_ctzll(v));
+
+								oi[r] = sv[r].len;
+							}
+				}
+				else
+					for (uint16 w = 0; w < nw; w++)
+						for (uint64 v = o->valid[w]; v != 0; v &= v - 1)
+						{
+							const uint16 r = (uint16) (w * 64 + __builtin_ctzll(v));
+
+							oi[r] = sift_vx_utf8_len(sift_strview_bytes(&sv[r]), sv[r].len);
+						}
 			}
 			o->vec = (SiftVec) {.data = o->data,.valid = o->valid,.len = bs->n_raw,.all_valid = all_valid,.dense = true,.type = SVEC_I64};
 			break;

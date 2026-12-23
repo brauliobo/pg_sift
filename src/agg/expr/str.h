@@ -15,6 +15,8 @@
 
 /* The characters of len bytes of UTF-8: those that are not continuation bytes (10xxxxxx) */
 extern uint32 sift_vx_utf8_len(const uint8 *p, uint32 len);
+/* Folds ASCII 'a'..'z' to 'A'..'Z' from src[0..len) to dst[0..len) */
+extern void sift_vx_fold_ascii_upper(const uint8 *src, uint8 *dst, size_t len);
 extern void sift_vx_str_init(void);
 
 /* The result of the regexp of SVD_URL_HOST on len bytes at p, in *host and *hlen (the host when the string matches, else the string itself); whether it matched */

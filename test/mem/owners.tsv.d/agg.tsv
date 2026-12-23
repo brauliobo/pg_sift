@@ -172,8 +172,9 @@ agg/expr/pg.c	loop	eval_one_row renumber_mutator sift_agg_case_count_pred sift_a
 agg/expr/pg.c	loop*2	eval_val_cached sift_agg_pgexpr_derive_put sift_agg_pgexpr_eval sift_agg_pgexpr_eval_rows sift_agg_spec_serial_why sift_agg_strip_zero_interval
 agg/expr/safety.c	loop	sift_agg_ext_exprs sift_agg_has_float_sum_avg
 agg/expr/str.c	allocate	sift_vx_out_init_sized
-agg/expr/str.c	loop	sift_vx_derive utf8_len_scalar
-agg/expr/str.c	loop*2	is_ascii utf8_len_avx2 utf8_len_neon
+agg/expr/str.c	loop	fold_ascii_upper_avx512 fold_ascii_upper_scalar
+agg/expr/str.c	loop*2	fold_ascii_upper_avx2 fold_ascii_upper_neon utf8_len_avx2 utf8_len_avx512 utf8_len_neon utf8_len_scalar
+agg/expr/str.c	loop*8	sift_vx_derive
 agg/ext.h	loop	sift_agg_elem_ord_slot sift_agg_stream_joined
 agg/filter/eval.c	allocate loop*3	sift_in_set_build
 agg/filter/eval.c	loop	active_at_least apply_pred_mask apply_valid_mask eval_dict32_lut sift_clause_reads
@@ -1402,8 +1403,8 @@ agg/vexpr/cal.c	loop*14	vcal_extract
 agg/vexpr/cal.c	loop*2	special_rows vcal_date_to_ts
 agg/vexpr/cal.c	loop*6	vcal_date_trunc
 agg/vexpr/compile.c	loop	arity_ok comp_bool_case comp_bool_coalesce comp_case comp_coalesce pow10_d ti_of
-agg/vexpr/ext_exec.c	allocate loop*2	vx_ext_str_match
-agg/vexpr/ext_exec.c	allocate loop*3	vx_ext_str_concat vx_ext_str_unary
+agg/vexpr/ext_exec.c	allocate loop*2	vx_ext_str_match vx_ext_str_unary
+agg/vexpr/ext_exec.c	allocate loop*3	vx_ext_str_concat
 agg/vexpr/ext_exec.c	loop	before_fail like_ascii_prefix_or_eq_ic like_ascii_suffix_ic vx_ext_drop_dead vx_ext_load_str_const
 agg/vexpr/ext_exec.c	loop*2	ext_op num_arith_rows vx_ext_cast_to_datum vx_ext_cmp_numeric vx_ext_cmp_str vx_ext_jsonb_text
 agg/vexpr/ext_exec.c	loop*3	vx_ext_load_str_col

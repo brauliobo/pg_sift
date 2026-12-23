@@ -2,6 +2,7 @@
  * (layout in bm25/posting/posting.h).
  */
 #include "bm25/postw/int.h"
+#include "bm25/bitmap/kern.h"
 
 int			sift_grouped_min_df = SIFT_GROUPED_MIN_DF;
 #ifdef SIFT_TESTING
@@ -69,6 +70,26 @@ postw_blob_too_big(bool fmt64)
 			 errhint("Partition the table so that each index holds fewer documents with the term.")));
 }
 
+static void
+bmw_emit(SiftPostingWriter *w, bool staged)
+{
+	if (staged && w->sp)
+	{
+		sift_spool_write(w->sp->bmw, &w->bmw_cur, sizeof(w->bmw_cur));
+		w->sp->nbmw++;
+	}
+	else
+	{
+		if (w->nbmw == w->bmwcap)
+		{
+			const uint32 cap = Max(64, w->bmwcap * 2);
+			sift_regrow_safe(w->mcxt, w->bmw, w->bmwcap, cap, sizeof(SiftBmw128));
+		}
+		w->bmw[w->nbmw++] = w->bmw_cur;
+	}
+	w->bmw_in = 0;
+}
+
 static pg_attribute_always_inline void
 bmw_put(SiftPostingWriter *w, uint8 tf, uint16 dl, bool staged)
 {
@@ -82,22 +103,43 @@ bmw_put(SiftPostingWriter *w, uint8 tf, uint16 dl, bool staged)
 			w->bmw_cur.min_dl = dl;
 	}
 	if (++w->bmw_in == SIFT_BMW128_SIZE)
+		bmw_emit(w, staged);
+}
+
+static void
+bmw_put_batch(SiftPostingWriter *w, const uint8 *tf, const uint16 *dl, int n, bool staged)
+{
+	int			i = 0;
+
+	while (i < n)
 	{
-		if (staged && w->sp)
+		uint32		chunk = Min((uint32) (n - i), SIFT_BMW128_SIZE - w->bmw_in);
+
+		if (chunk >= 16)
 		{
-			sift_spool_write(w->sp->bmw, &w->bmw_cur, sizeof(w->bmw_cur));
-			w->sp->nbmw++;
+			uint8		mtf;
+			uint16		mdl;
+
+			sift_k->bmw_minmax(tf + i, dl + i, chunk, w->field_length_unknown, &mtf, &mdl);
+			if (w->bmw_in == 0)
+				w->bmw_cur = (SiftBmw128) {.max_tf = mtf, .flags = 0, .min_dl = mdl};
+			else
+			{
+				if (mtf > w->bmw_cur.max_tf)
+					w->bmw_cur.max_tf = mtf;
+				if (mdl < w->bmw_cur.min_dl)
+					w->bmw_cur.min_dl = mdl;
+			}
+			w->bmw_in += chunk;
+			if (w->bmw_in == SIFT_BMW128_SIZE)
+				bmw_emit(w, staged);
+			i += (int) chunk;
 		}
 		else
 		{
-			if (w->nbmw == w->bmwcap)
-			{
-				const uint32 cap = Max(64, w->bmwcap * 2);
-				sift_regrow_safe(w->mcxt, w->bmw, w->bmwcap, cap, sizeof(SiftBmw128));
-			}
-			w->bmw[w->nbmw++] = w->bmw_cur;
+			for (uint32 j = 0; j < chunk; j++, i++)
+				bmw_put(w, tf[i], w->field_length_unknown ? 0 : dl[i], staged);
 		}
-		w->bmw_in = 0;
 	}
 }
 
@@ -313,11 +355,13 @@ postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint
 					   "sift: postings of a term must arrive in ascending key order");
 		SIFT_INVARIANT(tf[i] != 0, "sift: posting with tf 0");
 		w->bound[w->n + i] = bound_of(w, tf[i], edl);
-		if (w->fmt64)
+		if (w->fmt64 && n < 16)
 			bmw_put(w, tf[i], edl, staged);
 		if (staged && w->n + i > 0 && SIFT_GID(keys[i]) != SIFT_GID(i > 0 ? keys[i - 1] : w->keys[w->n - 1]))
 			w->open_start = w->n + i;
 	}
+	if (w->fmt64 && n >= 16)
+		bmw_put_batch(w, tf, dl, n, staged);
 	memcpy(w->keys + w->n, keys, (Size) n * sizeof(SiftKey));
 	memcpy(w->tf + w->n, tf, (Size) n);
 	if (pos && poslen)
@@ -535,12 +579,7 @@ postw_encode(SiftPostingWriter *w, SiftTermInfo *info)
 	SIFT_INVARIANT(n != 0, "sift: term without postings");
 	memset(info, 0, sizeof(SiftTermInfo));
 	info->df = n;
-	for (uint32 i = 0; i < n; i++)
-	{
-		info->max_bound = Max(info->max_bound, w->bound[i]);
-		info->nnib += w->tf[i] > 1;
-		nesc += w->tf[i] >= 17;
-	}
+	sift_k->postw_stats(w->bound, w->tf, n, &info->max_bound, &info->nnib, &nesc);
 	if (info->nnib == 0)
 		info->flags |= SIFT_TERM_ALL_TF1;
 	if (n <= SIFT_INLINE_MAX && (!w->haspos || inline_len <= SIFT_INLINE_POS_MAX))
