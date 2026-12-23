@@ -495,6 +495,7 @@ TESTING_REGRESS += agg/scope/union_semi_probe_large_narrow
 TESTING_REGRESS += agg/scope/union_semi_probe_plan_hits
 TESTING_REGRESS += agg/scope/union_semi_probe_quals
 TESTING_REGRESS += agg/scope/union_semi_probe_reverse_idx
+TESTING_REGRESS += agg/scope/union_semi_probe_rows_dim
 TESTING_REGRESS += agg/scope/union_semi_probe_ttsops
 TESTING_REGRESS += agg/scope/unread
 TESTING_REGRESS += agg/scope/virtual_leaf

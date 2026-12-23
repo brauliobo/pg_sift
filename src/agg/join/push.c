@@ -350,11 +350,12 @@ is_values_path(const Path *p)
 	return p != NULL && p->pathtype == T_ValuesScan;
 }
 
-/* The scan of the fact a path probes once for each key of a join (a nested loop, under aggregation, sorts, projections, materialization, memoization, gathers and a values-bucket join): NULL for any other */
+/* The scan of the fact a path probes once for each key of a join (a nested loop, under aggregation, sorts, projections, materialization, memoization, gathers, values-bucket and outer-dim joins): NULL for any other */
 static const Path *
 fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 {
-	bool		descended = false;
+	bool		descended_values = false;
+	bool		descended_join = false;
 
 	*loops = 1.0;
 	for (;;)
@@ -390,6 +391,21 @@ fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 			case T_GatherMergePath:
 				p = ((const GatherMergePath *) p)->subpath;
 				break;
+			case T_HashPath:
+			case T_MergePath:
+				{
+					const JoinPath *join = (const JoinPath *) p;
+
+					if (join->outerjoinpath != NULL && join->outerjoinpath->parent != NULL &&
+						bms_is_member(fact->relid, join->outerjoinpath->parent->relids))
+						descended_join = true, p = join->outerjoinpath;
+					else if (join->innerjoinpath != NULL && join->innerjoinpath->parent != NULL &&
+							 bms_is_member(fact->relid, join->innerjoinpath->parent->relids))
+						descended_join = true, p = join->innerjoinpath;
+					else
+						return NULL;
+					break;
+				}
 			case T_NestPath:
 				{
 					const JoinPath *join = (const JoinPath *) p;
@@ -399,26 +415,31 @@ fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 						inner = ((const MemoizePath *) inner)->subpath;
 					if ((IsA(inner, IndexPath) || IsA(inner, BitmapHeapPath)) &&
 						inner->param_info != NULL && inner->parent == fact &&
-						(!descended ||
+						((!descended_values && !descended_join) ||
 						 (join->outerjoinpath != NULL && join->outerjoinpath->parent != NULL &&
-						  join->outerjoinpath->parent->reloptkind == RELOPT_BASEREL)))
+						  ((descended_join && join->outerjoinpath->parent->reloptkind == RELOPT_JOINREL) ||
+						   (!descended_join && descended_values && join->outerjoinpath->parent->reloptkind == RELOPT_BASEREL)))))
 					{
 						*loops *= join->outerjoinpath->rows;
 						return inner;
 					}
-					if (is_values_path(join->innerjoinpath) &&
-						join->outerjoinpath != NULL && join->outerjoinpath->parent != NULL &&
+					if (join->outerjoinpath != NULL && join->outerjoinpath->parent != NULL &&
 						bms_is_member(fact->relid, join->outerjoinpath->parent->relids))
 					{
-						descended = true;
+						if (is_values_path(join->innerjoinpath))
+							descended_values = true;
+						else
+							descended_join = true;
 						p = join->outerjoinpath;
 						break;
 					}
-					if (is_values_path(join->outerjoinpath) &&
-						join->innerjoinpath != NULL && join->innerjoinpath->parent != NULL &&
+					if (join->innerjoinpath != NULL && join->innerjoinpath->parent != NULL &&
 						bms_is_member(fact->relid, join->innerjoinpath->parent->relids))
 					{
-						descended = true;
+						if (is_values_path(join->outerjoinpath))
+							descended_values = true;
+						else
+							descended_join = true;
 						*loops *= join->outerjoinpath->rows;
 						p = join->innerjoinpath;
 						break;

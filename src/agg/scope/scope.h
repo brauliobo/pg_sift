@@ -609,7 +609,7 @@ typedef struct SiftScopeUnionProbe
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_union_semi_probe_methods;
 extern void sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
-extern bool sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out, int64 *key_out, Oid *key_type_out);
+extern bool sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out, int64 *key_out, Oid *key_type_out, Oid *via_rel_out);
 extern bool sift_agg_scope_union_probe_open(SiftScopeUnionProbe *pr, Oid scope_ix, int32 scope_ord, int64 target_key);
 extern bool sift_agg_scope_union_probe_has_member(const SiftScopeUnionProbe *pr, int64 member, ExprContext *econtext, Snapshot snap);
 extern bool sift_agg_scope_union_probe_has_via_key(const SiftScopeUnionProbe *pr, int64 via_key, Snapshot snap);

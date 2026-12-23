@@ -786,7 +786,7 @@ sift_agg_scope_attach_cover_semi(ScopePlan *p)
 			if (te == NULL)
 				return false;
 			if (crel->baserestrictinfo == NIL && p->folded_member_att == 1 &&
-				sift_agg_scope_match_union_probe(sub, &cover_ix, &cover_ord, &cover_key, &cover_key_type))
+				sift_agg_scope_match_union_probe(sub, &cover_ix, &cover_ord, &cover_key, &cover_key_type, NULL))
 			{
 				p->spec.has_cover_probe = true;
 				p->spec.has_member_subset = true;

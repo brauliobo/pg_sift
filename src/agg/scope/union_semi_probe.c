@@ -315,6 +315,7 @@ typedef struct UnionScopeMatchMemo
 	int32		scope_ord;
 	int64		target_key;
 	Oid			key_type;
+	Oid			via_rel;
 } UnionScopeMatchMemo;
 
 static ScopeIndexCache scope_ix_cache;
@@ -432,7 +433,7 @@ scope_index_oids(Oid scope_am, const Oid **oids_out)
 
 bool
 sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out,
-								 int64 *key_out, Oid *key_type_out)
+								 int64 *key_out, Oid *key_type_out, Oid *via_rel_out)
 {
 	static HTAB *memo_ht;
 	static uint64 memo_epoch;
@@ -446,6 +447,7 @@ sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *sc
 	int32		matched_ord = 0;
 	int64		matched_key = 0;
 	Oid			matched_key_type = InvalidOid;
+	Oid			matched_via = InvalidOid;
 	bool		matched_ok = false;
 
 	if (subq == NULL || subq->setOperations == NULL || !IsA(subq->setOperations, SetOperationStmt) ||
@@ -472,6 +474,8 @@ sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *sc
 			*scope_ord_out = entry->scope_ord;
 			*key_out = entry->target_key;
 			*key_type_out = entry->key_type;
+			if (via_rel_out != NULL)
+				*via_rel_out = entry->via_rel;
 			return true;
 		}
 	}
@@ -515,6 +519,7 @@ sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *sc
 				continue;
 			matched_ix = oids[i];
 			matched_ord = ord;
+			matched_via = legs[1].via_rel;
 			matched_ok = true;
 			break;
 		}
@@ -535,6 +540,7 @@ sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *sc
 		entry->scope_ord = matched_ord;
 		entry->target_key = matched_key;
 		entry->key_type = matched_key_type;
+		entry->via_rel = matched_via;
 	}
 	if (!matched_ok)
 		return false;
@@ -542,6 +548,8 @@ sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *sc
 	*scope_ord_out = matched_ord;
 	*key_out = matched_key;
 	*key_type_out = matched_key_type;
+	if (via_rel_out != NULL)
+		*via_rel_out = matched_via;
 	return true;
 }
 
@@ -646,13 +654,17 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	SetOperationStmt *so;
 	Expr	   *outer_expr = NULL;
 	InnerVarCheckCtx ivctx = {0};
-	Oid			scope_ix = InvalidOid;
+	Oid			scope_ix = InvalidOid,
+				key_type = InvalidOid,
+				via_rel = InvalidOid;
 	int32		scope_ord = 0;
 	int64		target_key = 0;
-	Oid			key_type = InvalidOid;
 	UnionSemiProbePath *path;
 	Path	   *opath;
-	double		probe_cost;
+	double		probe_cost,
+				est_rows,
+				cap;
+	bool		outer_is_via;
 
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT ||
 		root->rowMarks != NIL)
@@ -723,23 +735,29 @@ sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel,
 	probe_cost = opath->rows * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost));
 	if (probe_cost >= probe_inner->cheapest_total_path->total_cost)
 		return;
-	if (!sift_agg_scope_match_union_probe(subq, &scope_ix, &scope_ord, &target_key, &key_type))
+	if (!sift_agg_scope_match_union_probe(subq, &scope_ix, &scope_ord, &target_key, &key_type, &via_rel))
 		return;
+
+	/*
+	 * PG has no stats on SETOP_UNION output and assumes independence, which
+	 * collapses joinrel->rows when a selective outer is a subset of the UNION.
+	 */
+	cap = Min(Max(opath->rows, 1.0), Max(probe_inner->cheapest_total_path->rows, 1.0));
+	outer_is_via = probe_outer->reloptkind == RELOPT_BASEREL &&
+		probe_outer->rtekind == RTE_RELATION && OidIsValid(via_rel) &&
+		planner_rt_fetch(probe_outer->relid, root)->relid == via_rel;
+	est_rows = clamp_row_est(Max(joinrel->rows, outer_is_via ? cap : cap * 0.5));
+	if (est_rows > joinrel->rows)
+		joinrel->rows = est_rows;
 
 	path = (UnionSemiProbePath *) palloc0(sizeof(*path));
 	path->cpath.path.type = T_CustomPath;
 	path->cpath.path.pathtype = T_CustomScan;
 	path->cpath.path.parent = joinrel;
 	path->cpath.path.pathtarget = joinrel->reltarget;
-	path->cpath.path.param_info = NULL;
-	path->cpath.path.parallel_aware = false;
-	path->cpath.path.parallel_safe = false;
-	path->cpath.path.parallel_workers = 0;
-	path->cpath.path.rows = clamp_row_est(joinrel->rows);
+	path->cpath.path.rows = est_rows;
 	path->cpath.path.startup_cost = opath->startup_cost;
 	path->cpath.path.total_cost = opath->total_cost + probe_cost;
-	path->cpath.path.pathkeys = NIL;
-	path->cpath.flags = 0;
 	path->cpath.custom_paths = list_make1(opath);
 	path->cpath.methods = &union_semi_probe_path_methods;
 	path->scope_ix = scope_ix;
@@ -760,31 +778,22 @@ plan_union_semi_probe(PlannerInfo *root, RelOptInfo *rel,
 	CustomScan *cscan = makeNode(CustomScan);
 	Plan	   *outer_plan = (Plan *) linitial(custom_plans);
 	List	   *scan_tlist = copyObject(outer_plan->targetlist);
-	List	   *priv = NIL;
 
 	if (p->inner_var != NULL)
 		scan_tlist = lappend(scan_tlist,
 							 makeTargetEntry((Expr *) copyObject(p->inner_var),
-											 list_length(scan_tlist) + 1,
-											 NULL, false));
+											 list_length(scan_tlist) + 1, NULL, false));
 	cscan->scan.plan.targetlist = tlist;
-	cscan->scan.plan.qual = NIL;
 	cscan->scan.plan.lefttree = outer_plan;
-	cscan->scan.scanrelid = 0;
 	cscan->flags = best_path->flags;
-	cscan->custom_plans = NIL;
 	cscan->custom_scan_tlist = scan_tlist;
 	cscan->custom_exprs = list_make1(copyObject(p->outer_expr));
 	cscan->methods = &sift_agg_scope_union_semi_probe_methods;
-	priv = lappend(priv, makeConst(OIDOID, -1, InvalidOid, sizeof(Oid),
-								   ObjectIdGetDatum(p->scope_ix), false, true));
-	priv = lappend(priv, makeConst(INT4OID, -1, InvalidOid, sizeof(int32),
-								   Int32GetDatum(p->scope_ord), false, true));
-	priv = lappend(priv, makeConst(INT8OID, -1, InvalidOid, sizeof(int64),
-								   Int64GetDatum(p->target_key), false, true));
-	priv = lappend(priv, makeConst(OIDOID, -1, InvalidOid, sizeof(Oid),
-								   ObjectIdGetDatum(p->key_type), false, true));
-	cscan->custom_private = priv;
+	cscan->custom_private = list_make4(
+		makeConst(OIDOID, -1, InvalidOid, sizeof(Oid), ObjectIdGetDatum(p->scope_ix), false, true),
+		makeConst(INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(p->scope_ord), false, true),
+		makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(p->target_key), false, true),
+		makeConst(OIDOID, -1, InvalidOid, sizeof(Oid), ObjectIdGetDatum(p->key_type), false, true));
 	return &cscan->scan.plan;
 }
 
@@ -873,18 +882,12 @@ sift_agg_scope_union_probe_has_member(const SiftScopeUnionProbe *pr, int64 membe
 void
 sift_agg_scope_union_probe_close(SiftScopeUnionProbe *pr)
 {
-	if (pr->via_idx != NULL)
-		index_close(pr->via_idx, AccessShareLock);
-	if (pr->via_rel != NULL)
-		table_close(pr->via_rel, AccessShareLock);
-	if (pr->leg1_idx != NULL)
-		index_close(pr->leg1_idx, AccessShareLock);
-	if (pr->leg1_rel != NULL)
-		table_close(pr->leg1_rel, AccessShareLock);
-	if (pr->leg0_idx != NULL)
-		index_close(pr->leg0_idx, AccessShareLock);
-	if (pr->leg0_rel != NULL)
-		table_close(pr->leg0_rel, AccessShareLock);
+	if (pr->via_idx != NULL) index_close(pr->via_idx, AccessShareLock);
+	if (pr->via_rel != NULL) table_close(pr->via_rel, AccessShareLock);
+	if (pr->leg1_idx != NULL) index_close(pr->leg1_idx, AccessShareLock);
+	if (pr->leg1_rel != NULL) table_close(pr->leg1_rel, AccessShareLock);
+	if (pr->leg0_idx != NULL) index_close(pr->leg0_idx, AccessShareLock);
+	if (pr->leg0_rel != NULL) table_close(pr->leg0_rel, AccessShareLock);
 	pr->via_idx = pr->via_rel = pr->leg1_idx = pr->leg1_rel = pr->leg0_idx = pr->leg0_rel = NULL;
 	pr->leg0_ok = pr->leg1_ok = false;
 }
