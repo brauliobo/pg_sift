@@ -772,11 +772,14 @@ sift_agg_scope_detach_summary_paths(RelOptInfo *out, const RelOptInfo **prev_ski
 void
 sift_agg_scope_reattach_summary_paths(PlannerInfo *root, RelOptInfo *out, List *detached, const RelOptInfo *prev_skip_out)
 {
+	const bool	nan_float_sum = detached != NIL && sift_agg_scope_out_float_sum_has_nan(root, out);
+
 	detached_skip_preagg_out = prev_skip_out;
 	foreach_ptr(CustomPath, cp, detached)
 	{
 		Path	   *old_fb = cp->custom_paths != NIL ? linitial(cp->custom_paths) : NULL;
-		Path	   *alt = old_fb != NULL ? scope_sift_fallback(out, cp, old_fb->total_cost) : NULL;
+		/* Distinct-NaN float SUM/AVG bailouts must keep the heap-order join fallback rather than a key-ordered Sift Aggregate. */
+		Path	   *alt = (old_fb != NULL && !nan_float_sum) ? scope_sift_fallback(out, cp, old_fb->total_cost) : NULL;
 
 		if (alt != NULL)
 		{

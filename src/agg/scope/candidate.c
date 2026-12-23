@@ -1,13 +1,20 @@
 #include "postgres.h"
 
+#include <math.h>
+
 #include "access/genam.h"
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/xact.h"
+#include "catalog/pg_statistic.h"
+#include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/selfuncs.h"
 #include "utils/snapmgr.h"
+#include "utils/syscache.h"
 
 #include "agg/plan/part.h"
 #include "agg/refuse.h"
@@ -171,4 +178,89 @@ sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix)
 	p->leaf_index = base;
 	p->index = base != NULL && p->leaf != NULL ? sift_agg_index_as_parent(p->root, p->leaf, p->fact->relid, base) : base;
 	return base == NULL || p->index != NULL;
+}
+
+static bool
+stat_slot_has_nan(HeapTuple stats, int kind, Oid typid)
+{
+	AttStatsSlot slot;
+	bool		found = false;
+
+	if (!get_attstatsslot(&slot, stats, kind, InvalidOid, ATTSTATSSLOT_VALUES))
+		return false;
+	for (int i = 0; i < slot.nvalues; i++)
+	{
+		const double v = typid == FLOAT4OID ? (double) DatumGetFloat4(slot.values[i]) : DatumGetFloat8(slot.values[i]);
+
+		if (isnan(v))
+		{
+			found = true;
+			break;
+		}
+	}
+	free_attstatsslot(&slot);
+	return found;
+}
+
+static bool
+att_stats_have_nan(Oid tableoid, AttrNumber attno, Oid typid)
+{
+	HeapTuple	stats = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(tableoid), Int16GetDatum(attno), BoolGetDatum(false));
+	bool		found;
+
+	if (!HeapTupleIsValid(stats))
+		return false;
+	found = stat_slot_has_nan(stats, STATISTIC_KIND_MCV, typid) || stat_slot_has_nan(stats, STATISTIC_KIND_HISTOGRAM, typid);
+	ReleaseSysCache(stats);
+	return found;
+}
+
+typedef struct ScopeFloatNanCx
+{
+	const PlannerInfo *root;
+	bool		found;
+} ScopeFloatNanCx;
+
+static bool
+scope_float_nan_walker(Node *node, ScopeFloatNanCx *cx)
+{
+	if (node == NULL || cx->found)
+		return cx->found;
+	if (IsA(node, Aggref))
+	{
+		const Aggref *a = (const Aggref *) node;
+
+		if ((a->aggfnoid == F_SUM_FLOAT4 || a->aggfnoid == F_SUM_FLOAT8 ||
+			 a->aggfnoid == F_AVG_FLOAT4 || a->aggfnoid == F_AVG_FLOAT8) &&
+			list_length(a->args) == 1)
+		{
+			const Node *arg = sift_strip_relabel((Node *) linitial_node(TargetEntry, a->args)->expr);
+
+			if (arg != NULL && IsA(arg, Var))
+			{
+				const Var  *v = (const Var *) arg;
+
+				if (v->varlevelsup == 0 && v->varno > 0 && v->varno < (Index) cx->root->simple_rel_array_size &&
+					v->varattno > 0 && cx->root->simple_rte_array[v->varno] != NULL &&
+					cx->root->simple_rte_array[v->varno]->rtekind == RTE_RELATION &&
+					att_stats_have_nan(cx->root->simple_rte_array[v->varno]->relid, v->varattno, v->vartype))
+				{
+					cx->found = true;
+					return true;
+				}
+			}
+		}
+	}
+	return expression_tree_walker(node, scope_float_nan_walker, cx);
+}
+
+bool
+sift_agg_scope_out_float_sum_has_nan(const PlannerInfo *root, const RelOptInfo *out)
+{
+	ScopeFloatNanCx cx = {.root = root,.found = false};
+
+	if (root == NULL || out == NULL || out->reltarget == NULL)
+		return false;
+	(void) scope_float_nan_walker((Node *) out->reltarget->exprs, &cx);
+	return cx.found;
 }

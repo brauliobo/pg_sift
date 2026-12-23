@@ -599,5 +599,6 @@ extern bool sift_agg_scope_route_match_query(ScopePlan *p, int ord, AttrNumber f
 extern bool sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause);
 extern bool sift_agg_scope_topk_in_reach(const ScopePlan *p);
 extern bool sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members, double *dirty_lookup_pages);
+extern bool sift_agg_scope_out_float_sum_has_nan(const PlannerInfo *root, const RelOptInfo *out);
 
 #endif							/* SIFT_AGG_SCOPE_SCOPE_H */

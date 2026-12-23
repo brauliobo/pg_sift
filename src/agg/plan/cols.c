@@ -566,6 +566,12 @@ member_of(AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 		return false;
 	const bool	numeric_match = path != NIL && IsA(llast(path), Const);
 
+	/* Unnest map_member() decodes map value leaves as SVEC_F64; integer/text maps cannot be read there. */
+	if (p->xseed != NULL && p->xseed->unnest && !length &&
+		sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].parent >= 0 &&
+		sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].store != SIFT_COLS_F8 &&
+		sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].store != SIFT_COLS_F4)
+		return false;
 	if (p->xseed != NULL && p->xseed->unnest && !numeric_match && out->typid != FLOAT8OID && !out->jsonb_cast &&
 		sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].parent >= 0 &&
 		(!sift_agg_plan_unnest_keys(p) || sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].store != SIFT_COLS_F8 || !unnest_member_type_ok(out->typid)))

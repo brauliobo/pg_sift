@@ -17,6 +17,7 @@
 #include "utils/array.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
+#include "agg/safety.h"
 #include "agg/settings.h"
 #include "col/pg.h"
 #include "col/am.h"
@@ -530,23 +531,29 @@ plain_index_for_rows_only(PlannerInfo *root, IndexOptInfo *ii)
 	uint16		engine;
 	bool		agg_query;
 
-	if (ii->relam != sift_col_am_oid() || !sift_enable_agg)
+	if (ii->relam != sift_col_am_oid())
 		return;
 	engine = sift_col_index_oid_engine(ii->indexoid);
-	if (engine != SIFT_FORMAT_MAJOR && engine != SIFT_FORMAT2_MAJOR)
-		return;
 	agg_query = q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL || q->distinctClause != NIL || q->hasWindowFuncs;
-	if (!agg_query && (engine != SIFT_FORMAT_MAJOR || q->sortClause == NIL || (q->limitCount == NULL && q->limitOffset == NULL)))
-		return;
 	if (engine == SIFT_FORMAT_MAJOR)
 	{
+		if (!agg_query && (q->sortClause == NIL || (q->limitCount == NULL && q->limitOffset == NULL)))
+			return;
 		for (int i = 0; i < ii->nkeycolumns; i++)
 			if (ii->opcintype[i] != ANYELEMENTOID)
 				return;
+		if (!index_holds_columns_read(root, ii) || point_lookup_only(root, ii))
+			return;
+		ii->amhasgetbitmap = ii->amhasgettuple = false;
 	}
-	if (!index_holds_columns_read(root, ii) || (engine == SIFT_FORMAT_MAJOR && point_lookup_only(root, ii)))
-		return;
-	ii->amhasgetbitmap = ii->amhasgettuple = false;
+	else if (engine == SIFT_FORMAT2_MAJOR && sift_enable_agg && agg_query && !q->hasSubLinks &&
+			 !agg_unplanned_node_may_raise((Node *) q->jointree) &&
+			 !agg_unplanned_node_may_raise((Node *) q->targetList) &&
+			 index_holds_columns_read(root, ii))
+	{
+		/* Keep Index/IndexOnly paths intact and preserve raising/SubLink error-order parity with enable_agg=off. */
+		ii->amhasgetbitmap = false;
+	}
 }
 
 /* the sift_col indexes of the relation as its paths may use them */

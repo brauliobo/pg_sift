@@ -1002,6 +1002,7 @@ agg/safety_rls.c	allocate loop	agg_query_has_rls
 agg/safety_rls.c	callback loop	rls_memo_gone
 agg/scope/bin_band.c	loop	add_bin_band
 agg/scope/bin_band.c	loop*3	sift_agg_scope_finalize_bin_bands
+agg/scope/candidate.c	loop	stat_slot_has_nan
 agg/scope/cover.c	loop	sift_agg_scope_topk_in_reach
 agg/scope/cover.c	loop*3	rel_has_scope_pairs_index
 agg/scope/dim_compose.c	allocate	sift_agg_scope_add_dim_filter sift_agg_scope_add_dim_group
