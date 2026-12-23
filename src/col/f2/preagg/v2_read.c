@@ -446,6 +446,7 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out) { preagg_gran_read_impl(rel, pp, cube, g, false, NULL, out); }
 void sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out) { preagg_gran_read_impl(rel, pp, cube, g, true, NULL, out); }
 void sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, const SiftPreaggReadSpec *spec, SiftPreaggGran *out) { preagg_gran_read_impl(rel, pp, cube, g, true, spec, out); }
+void sift_preagg_gran_read_projected_owned(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, const SiftPreaggReadSpec *spec, SiftPreaggGran *out) { preagg_gran_read_impl(rel, pp, cube, g, false, spec, out); }
 
 uint8 *
 sift_preagg_dist_span_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len)

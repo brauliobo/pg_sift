@@ -256,6 +256,7 @@ two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen
 							const SiftPreaggReadSpec *spec, uint64 spec_key, SiftPreaggGran *out)
 {
 	const Oid	relid = RelationGetRelid(rel);
+	const bool	shared_part = GetMemoryChunkContext(pp->read) == shared->part_cx;
 
 	for (int i = 0; i < shared->ncache; i++)
 		if (shared->cache[i].relid == relid && shared->cache[i].part_gen == part_gen &&
@@ -263,6 +264,7 @@ two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen
 			shared->cache[i].cube == cube && shared->cache[i].slot == slot && shared->cache[i].spec_key == spec_key)
 		{
 			*out = shared->cache[i].gran;
+			out->pp = pp;
 			SIFT_PREAGG_RSTAT(payload_cache_hits);
 			return;
 		}
@@ -271,7 +273,15 @@ two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen
 		MemoryContext old = MemoryContextSwitchTo(shared->span_cx);
 		bool		wrapped = false;
 
-		sift_preagg_gran_read_projected(rel, pp, cube, slot, spec, out);
+		/*
+		 * Borrow pp->read's cell_span only when pp->read lives in shared->part_cx;
+		 * per-arm payload_cx parts reset in bind_payload() before
+		 * two_preagg_shared_reset_cache() unrefs cached spans.
+		 */
+		if (shared_part)
+			sift_preagg_gran_read_projected(rel, pp, cube, slot, spec, out);
+		else
+			sift_preagg_gran_read_projected_owned(rel, pp, cube, slot, spec, out);
 		out->read_key = spec_key;
 		if (out->span == NULL && out->cells != NULL)
 		{
@@ -285,19 +295,24 @@ two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen
 			wrapped = true;
 		}
 		MemoryContextSwitchTo(old);
-		if (shared->ncache < lengthof(shared->cache))
-		{
-			if (!wrapped)
-				sift_preagg_span_ref(out->span);
-			shared->cache[shared->ncache++] = (TwoSharedPayload) {
-				.relid = relid,.part_gen = part_gen,.sec_tag = pp->sec_tag,.cube = cube,.slot = slot,.spec_key = spec_key,.gran = *out
-			};
-		}
+		if (!wrapped)
+			sift_preagg_span_ref(out->span);
+		shared->cache[shared->ncache++] = (TwoSharedPayload) {
+			.relid = relid,.part_gen = part_gen,.sec_tag = pp->sec_tag,.cube = cube,.slot = slot,.spec_key = spec_key,.gran = *out
+		};
 	}
-	else
+	else if (shared_part)
 	{
 		sift_preagg_gran_read_projected(rel, pp, cube, slot, spec, out);
 		out->read_key = spec_key;
+	}
+	else
+	{
+		MemoryContext old = MemoryContextSwitchTo(shared->span_cx);
+
+		sift_preagg_gran_read_projected_owned(rel, pp, cube, slot, spec, out);
+		out->read_key = spec_key;
+		MemoryContextSwitchTo(old);
 	}
 }
 

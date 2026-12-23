@@ -111,6 +111,8 @@ extern void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cu
 extern void sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
 extern void sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
 											const struct SiftPreaggReadSpec *spec, SiftPreaggGran *out);
+extern void sift_preagg_gran_read_projected_owned(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
+												  const struct SiftPreaggReadSpec *spec, SiftPreaggGran *out);
 
 #include "core/reads.h"
 

@@ -1,0 +1,1 @@
+agg/two/shared_span_payload_cx_uaf	src/col/f2/agg/two_preagg_shared.c:two_preagg_shared_read_gran src/col/f2/preagg/v2_read.c:sift_preagg_gran_read_projected_owned
