@@ -371,6 +371,7 @@ TESTING_REGRESS += col/f2/scope_text_codes_lagged
 TESTING_REGRESS += col/f2/scope_two_level_costing
 TESTING_REGRESS += col/f2/scope_twohop_redundant_via
 TESTING_REGRESS += col/f2/scope_unreferenced_col_handoff
+TESTING_REGRESS += col/f2/scope_wide_dims_shredded
 TESTING_REGRESS += col/f2/scope_wildcard_growth
 TESTING_REGRESS += col/f2/shrink_preflight
 TESTING_REGRESS += col/f2/silent_fallback_shapes

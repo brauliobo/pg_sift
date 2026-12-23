@@ -10,8 +10,9 @@
 #include "core/store/ops.h"
 
 #define SIFT_F2S_DIM_MAX_CARD		SIFT_SCOPE_DIM_VALUES
-/* The strings the dictionary dimensions of a scope share; the build and append admit a wide dimension only within it */
-#define SIFT_F2S_DIM_DICT_BUDGET	384
+/* Memory budget bounds for the shared scope dimension dictionary (default: min(build_mem / 16, 4 MiB)) */
+#define SIFT_F2S_DIM_DICT_MEM_MAX	(UINT64CONST(4) << 20)
+#define SIFT_F2S_DIM_DICT_MEM_MIN	((Size) (384 * SIFT_F2S_DIM_STR_MAX))
 #define SIFT_F2S_ROLLUP_MAX_PROD	128
 #define SIFT_F2S_DIM_CELL_BUDGET	128
 #define SIFT_F2S_CUBE_CELL_BUDGET	320
@@ -26,6 +27,23 @@ typedef struct SiftScopeDimPlan
 	uint32	   *dict_len;
 	struct SiftCDict *lookup;	/* code of a string when dict_str is in code order rather than sorted */
 } SiftScopeDimPlan;
+
+static inline Size
+sift_f2s_dim_plan_bytes(const SiftScopeDimPlan *plan)
+{
+	Size		total = 0;
+
+	if (plan != NULL)
+		for (uint32 k = 0; k < plan->ndict; k++)
+			total += plan->dict_len[k];
+	return total;
+}
+
+struct FileSet;
+extern void sift_f2s_dim_plan_pack(const SiftScopeDimPlan *plan, uint32 *lens_out, char *data_out);
+extern void sift_f2s_dim_plan_unpack(uint32 n, const uint32 *lens, char *data, SiftScopeDimPlan *plan);
+extern void sift_f2s_dim_plan_write_fs(struct FileSet *fs, const char *name, const SiftScopeDimPlan *plan);
+extern void sift_f2s_dim_plan_read_fs(struct FileSet *fs, const char *name, uint32 n, Size dbytes, SiftScopeDimPlan *plan);
 
 extern bool sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
 

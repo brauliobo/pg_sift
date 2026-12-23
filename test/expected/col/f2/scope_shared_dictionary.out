@@ -4,6 +4,6 @@ grow to 257 values|t|f|0|1|1|0|t
 grow to 268 values|t|f|0|1|1|0|t
 reuse 268 values|t|f|0|1|1|0|t
 grow to 269 values|t|f|0|1|1|0|t
-overflow 384 values|t|f|1|0|38|1|t
+overflow 384 values|t|f|0|1|1|0|t
 answers|t
-overflow rebuilt|t|summary=f route=t|summary=f route=t
+overflow rebuilt|t|summary=t route=t|summary=t route=t

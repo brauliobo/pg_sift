@@ -188,38 +188,33 @@ sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_par
 }
 
 static bool
-pack_dim_plan(FuseScope *fs, const SiftScopeDimPlan *plan)
+pack_dim_plans(SiftF2ScopeFuse *fz, const SiftScopeDimPlan *plans)
 {
-	uint32		off = 0;
+	Size		total = fz->size, at = fz->size;
 
-	fs->dict_n = 0;
-	fs->dict_off[0] = 0;
-	if (plan->ndict > FUSE_DICT_CAP)
-		return false;
-	for (uint32 k = 0; k < plan->ndict; k++)
-	{
-		if (off + plan->dict_len[k] > FUSE_DICT_BYTES)
+	for (int s = 0; s < fz->h->nscopes; s++)
+		if (plans[s].ndict > 0 && (!fuse_add_bytes(&total, plans[s].ndict, sizeof(uint32)) ||
+								   !fuse_add_bytes(&total, sift_f2s_dim_plan_bytes(&plans[s]), 1)))
 			return false;
-		if (plan->dict_len[k] > 0)
-			memcpy(fs->dict_data + off, plan->dict_str[k], plan->dict_len[k]);
-		off += plan->dict_len[k];
-		fs->dict_off[k + 1] = (uint16) off;
-	}
-	fs->dict_n = plan->ndict;
-	return true;
-}
-
-static void
-unpack_dim_plan(const FuseScope *fs, SiftScopeDimPlan *plan, char **str_buf, uint32 *len_buf)
-{
-	plan->ndict = fs->dict_n;
-	plan->dict_str = fs->dict_n > 0 ? str_buf : NULL;
-	plan->dict_len = fs->dict_n > 0 ? len_buf : NULL;
-	for (uint32 k = 0; k < fs->dict_n; k++)
+	if (total == fz->size)
+		return true;
+	fz->h = repalloc_huge(fz->h, total);
+	for (int s = 0; s < fz->h->nscopes; s++)
 	{
-		str_buf[k] = (char *) (fs->dict_data + fs->dict_off[k]);
-		len_buf[k] = (uint32) (fs->dict_off[k + 1] - fs->dict_off[k]);
+		FuseScope  *fs = &fz->h->scope[s];
+		const SiftScopeDimPlan *p = &plans[s];
+
+		fs->dict_n = p->ndict;
+		if (p->ndict == 0)
+			continue;
+		fs->dict_lens_off = at;
+		at += MAXALIGN(sizeof(uint32) * p->ndict);
+		fs->dict_data_off = at;
+		sift_f2s_dim_plan_pack(p, FUSE_AT(fz->h, fs->dict_lens_off), FUSE_AT(fz->h, fs->dict_data_off));
+		at += MAXALIGN(sift_f2s_dim_plan_bytes(p));
 	}
+	fz->size = at;
+	return true;
 }
 
 /* Mirrors STOR[STOR-SCOPE-03] (sift_f2s_clustering) on member-ordered granules before parts are written */
@@ -278,11 +273,10 @@ fuse_clustering(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftS
 
 /* The decisions of one scope from the first phase: false when they need the written parts (it is built after them) */
 static bool
-decide_one(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftF2sShapes *shapes, const SiftBuildSharedCodecs *codecs, FuseScope *fs)
+decide_one(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftF2sShapes *shapes, const SiftBuildSharedCodecs *codecs, FuseScope *fs, SiftScopeDimPlan *dim_plan)
 {
 	SiftScopePairMap pm;
 	SiftF2ScopeCfg cfg;
-	SiftScopeDimPlan dim_plan = {0};
 
 	sift_f2s_cfg(fz->index, store, fs->ord, &cfg);
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
@@ -295,7 +289,7 @@ decide_one(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftF2sShapes *shapes,
 	pm = sift_f2s_fuse_pm_view(fz->h, fs);
 	fs->excl_leaf = sift_f2s_decide(shapes, &cfg, store, fuse_clustering(store, &cfg, &pm, codecs->total_rows), &fs->spec);
 	pm.probe->close(pm.probe->arg);
-	if (!sift_f2s_dims_from_p1(store, codecs, &cfg, fs->excl_leaf, &fs->spec, &dim_plan) || !pack_dim_plan(fs, &dim_plan))
+	if (!sift_f2s_dims_from_p1(store, codecs, &cfg, fs->excl_leaf, &fs->spec, dim_plan))
 		return false;
 	if (sift_f2s_use_l1_meas_only(fz->index, &fs->spec.shape))
 		fs->spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
@@ -345,18 +339,23 @@ sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const SiftBuildSharedCodecs *code
 	}
 	dcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope fused decide");
 	old = MemoryContextSwitchTo(dcx);
-	for (int s = 0; s < fz->h->nscopes;)
 	{
-		if (decide_one(fz, store, &shapes, codecs, &fz->h->scope[s]))
-			s++;
-		else
-			scope_drop(fz->h, s);
-		MemoryContextReset(dcx);
+		SiftScopeDimPlan *plans = palloc0(sizeof(SiftScopeDimPlan) * Max(fz->h->nscopes, 1));
+		bool		packed;
+
+		for (int s = 0; s < fz->h->nscopes;)
+		{
+			if (decide_one(fz, store, &shapes, codecs, &fz->h->scope[s], &plans[s]))
+				s++;
+			else
+				scope_drop(fz->h, s);
+		}
+		packed = fz->h->nscopes > 0 && pack_dim_plans(fz, plans);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(dcx);
+		if (!packed)
+			return false;
 	}
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(dcx);
-	if (fz->h->nscopes == 0)
-		return false;
 	SIFT_INVARIANT(nparticipants >= 1 && nparticipants <= fz->h->max_participants,
 				   "scope fused build: %d participants exceed %d slots", nparticipants, fz->h->max_participants);
 	fz->h->nparticipants = nparticipants;
@@ -492,7 +491,8 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 		wb->maps = fs->maps;
 		wb->lists = fs->lists;
 		sift_f2s_fuse_cfg(fz->index, store, fs, &wb->maps, &wb->cfg);
-		unpack_dim_plan(fs, &wb->dim_plan, wb->dstr, wb->dlen);
+		if (fs->dict_n > 0)
+			sift_f2s_dim_plan_unpack(fs->dict_n, FUSE_AT(fz->h, fs->dict_lens_off), FUSE_AT(fz->h, fs->dict_data_off), &wb->dim_plan);
 		spec.map_meas = &wb->maps;
 		spec.list_meas = &wb->lists;
 		spec.output = &wb->out;

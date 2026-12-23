@@ -68,6 +68,7 @@ typedef struct ParShared
 	SiftScopeInput input;
 	SiftPairRef pairs;
 	uint32		dict_n;
+	Size		dict_bytes;
 	Size		pairs_off;
 	Size		dict_lens_off;
 	Size		dict_data_off;
@@ -399,18 +400,10 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 		}
 		if (sh->dict_n > 0)
 		{
-			const uint32 *lens = AT(sh, sh->dict_lens_off);
-			char	   *data = AT(sh, sh->dict_data_off);
-			Size		off = 0;
-			dim_plan.ndict = sh->dict_n;
-			dim_plan.dict_str = palloc(sh->dict_n * sizeof(char *));
-			dim_plan.dict_len = palloc(sh->dict_n * sizeof(uint32));
-			for (uint32 k = 0; k < sh->dict_n; k++)
-			{
-				dim_plan.dict_len[k] = lens[k];
-				dim_plan.dict_str[k] = data + off;
-				off += lens[k];
-			}
+			if (sh->dict_lens_off != 0)
+				sift_f2s_dim_plan_unpack(sh->dict_n, AT(sh, sh->dict_lens_off), AT(sh, sh->dict_data_off), &dim_plan);
+			else
+				sift_f2s_dim_plan_read_fs(&sh->fileset.fs, "pdict", sh->dict_n, sh->dict_bytes, &dim_plan);
 		}
 	}
 	SiftScopeCursor scan = {.cx = sift_mem_allocset_create(cx, "sift scope scan part"),.rel = storage->base,.heap = heap,
@@ -630,10 +623,14 @@ layout(const SiftF2ScopePar *par, ParShared *sh)
 
 	sh->pairs_off = at;
 	at = add_size(at, MAXALIGN(sift_f2s_pair_bytes(par->pm)));
-	sh->dict_lens_off = at;
-	at = add_size(at, MAXALIGN(sizeof(uint32) * SIFT_F2S_DIM_DICT_BUDGET));
+	sh->dict_lens_off = sh->dict_n > 0 ? at : 0;
 	sh->dict_data_off = at;
-	at = add_size(at, MAXALIGN(SIFT_F2S_DIM_DICT_BUDGET * SIFT_F2S_DIM_STR_MAX));
+	if (sh->dict_n > 0)
+	{
+		at = add_size(at, MAXALIGN(sizeof(uint32) * sh->dict_n));
+		sh->dict_data_off = at;
+		at = add_size(at, MAXALIGN(sh->dict_bytes));
+	}
 	sh->handoff_off = at;
 	sh->handoff_slot = TYPEALIGN_DOWN(MAXIMUM_ALIGNOF, par->handoff_bytes / (par->nworkers + 1));
 	at = add_size(at, mul_size(sh->handoff_slot, par->nworkers + 1));
@@ -694,7 +691,7 @@ launch(SiftF2ScopePar *par, const ParShared *hdr)
 	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
 
 #ifdef SIFT_TESTING
-	elog(DEBUG1, "scope pair shared: descriptor=%zu payload=%zu layout=%zu", sizeof(sh->pairs), sh->dict_lens_off - sh->pairs_off,
+	elog(DEBUG1, "scope pair shared: descriptor=%zu payload=%zu layout=%zu", sizeof(sh->pairs), sh->handoff_off - sh->pairs_off,
 		 size + sizeof(SiftHandoffLen) * (par->nworkers + 1));
 #endif
 	pool = MemoryContextAllocZero(TopTransactionContext, sizeof(ParPool));
@@ -941,19 +938,19 @@ fill_build(ParShared *sh, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftSc
 	sh->spec.pool_budget = NULL;
 	sh->spec.mem_budget = share;
 	sh->spec.pool_limit = Min(sift_f2s_obj_limit(), share / 8);
-	if (dim_plan != NULL)
+	if (dim_plan != NULL && dim_plan->ndict > 0)
 	{
-		uint32	   *lens = AT(sh, sh->dict_lens_off);
-		char	   *data = AT(sh, sh->dict_data_off);
+		const Size	dbytes = sift_f2s_dim_plan_bytes(dim_plan);
 
-		sh->dict_n = dim_plan->ndict;
-		Assert(sh->dict_n <= SIFT_F2S_DIM_DICT_BUDGET);
-		for (uint32 k = 0; k < sh->dict_n; k++)
+		if (sh->dict_lens_off != 0 && dim_plan->ndict <= sh->dict_n && dbytes <= sh->dict_bytes)
+			sift_f2s_dim_plan_pack(dim_plan, AT(sh, sh->dict_lens_off), AT(sh, sh->dict_data_off));
+		else
 		{
-			lens[k] = dim_plan->dict_len[k];
-			memcpy(data, dim_plan->dict_str[k], lens[k]);
-			data += lens[k];
+			sift_f2s_dim_plan_write_fs(&sh->fileset.fs, "pdict", dim_plan);
+			sh->dict_lens_off = 0;
 		}
+		sh->dict_n = dim_plan->ndict;
+		sh->dict_bytes = dbytes;
 	}
 	sh->mode = MODE_BUILD;
 	pg_atomic_init_u64(&sh->granule_visits, 0);
@@ -966,6 +963,7 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 	BuildOut	bo = {par, spec, out};
 	volatile bool aborted = false;
 
+	if (dim_plan != NULL && dim_plan->ndict > 0) { hdr.dict_n = dim_plan->ndict; hdr.dict_bytes = sift_f2s_dim_plan_bytes(dim_plan); }
 	if (par->nworkers == 0 || (par->pool == NULL && !launch(par, &hdr)))
 		return false;
 	PG_TRY();

@@ -3372,10 +3372,10 @@ col/f2/scope/build.c	callback	copy_summary
 col/f2/scope/build.c	loop	detect_dual_excl_leaf is_key_order_leaf load_live_ref sift_f2_scope_pending
 col/f2/scope/build.c	loop*2	build_stamps sift_f2s_input_buildable sift_f2s_spec_init
 col/f2/scope/build_fused.c	allocate	sift_f2_scope_fuse_attach
-col/f2/scope/build_fused.c	allocate loop	sift_f2_scope_fuse_finish worker_builders_init
-col/f2/scope/build_fused.c	allocate loop*2	fuse_clustering parts_covered
+col/f2/scope/build_fused.c	allocate loop	sift_f2_scope_fuse_decide sift_f2_scope_fuse_finish worker_builders_init
+col/f2/scope/build_fused.c	allocate loop*2	fuse_clustering pack_dim_plans parts_covered
 col/f2/scope/build_fused.c	allocate*6 loop*3	fuse_begin
-col/f2/scope/build_fused.c	loop	builders_close fuse_feed fuse_header_size objs_drop pack_dim_plan scopes_holding sift_f2_scope_fuse_decide sift_f2_scope_fuse_flush sift_f2_scope_fuse_part sift_f2_scope_fuse_share sift_f2s_fuse_cfg unpack_dim_plan
+col/f2/scope/build_fused.c	loop	builders_close fuse_feed fuse_header_size objs_drop scopes_holding sift_f2_scope_fuse_flush sift_f2_scope_fuse_part sift_f2_scope_fuse_share sift_f2s_fuse_cfg
 col/f2/scope/build_fused.c	loop*2	fuse_close
 col/f2/scope/build_fused_par.c	allocate loop	sift_f2s_fuse_build_part_map
 col/f2/scope/build_fused_par.c	allocate loop*3	par_plan_scopes
@@ -3384,10 +3384,10 @@ col/f2/scope/build_fused_par.c	loop	atomic_max_u64 count_scope_sources par_run_s
 col/f2/scope/build_fused_par.c	loop*3	parts_from_ranges
 col/f2/scope/build_par.c	allocate	launch
 col/f2/scope/build_par.c	allocate loop	sift_f2s_par_begin
+col/f2/scope/build_par.c	allocate*2 loop	participate
 col/f2/scope/build_par.c	allocate*3 loop	open_merge_readers
-col/f2/scope/build_par.c	allocate*4 loop*2	participate
 col/f2/scope/build_par.c	callback	finish_ranges range_done write_object
-col/f2/scope/build_par.c	loop	close_merge_readers count_maps fill_build
+col/f2/scope/build_par.c	loop	close_merge_readers count_maps
 col/f2/scope/build_par.c	loop*2	collect_maps
 col/f2/scope/build_par.c	scope.cic.fold.pool.bytes	build_claimed
 col/f2/scope/build_scan.c	allocate	sift_f2s_snapshot
@@ -3478,19 +3478,23 @@ col/f2/scope/delta.c	loop	month_less_rest range_cube_dims sift_f2_scope_range_cu
 col/f2/scope/delta.c	loop*2	range_fill_dsets
 col/f2/scope/delta_journal.c	allocate	sift_scope_dj_open
 col/f2/scope/delta_journal.c	allocate*2	dj_decode_payload sift_scope_dj_write
-col/f2/scope/dims.c	allocate loop	dim_str_add
+col/f2/scope/dims.c	allocate*2 loop*4	int_seen_add
 col/f2/scope/dims.c	allocate*3 loop	decode_key_exists_dim
-col/f2/scope/dims.c	allocate*3 loop*2	decode_int_dim
-col/f2/scope/dims.c	allocate*3 loop*3	int_dim_card
+col/f2/scope/dims.c	allocate*3 loop*2	decode_int_dim int_dim_card
 col/f2/scope/dims.c	allocate*5 loop*3	decode_dict_dim
 col/f2/scope/dims.c	allocate*8 loop*7	decode_arr_flags_dim
 col/f2/scope/dims.c	loop	doc_present_leaf key_order_leaf match_flag_bits sift_f2s_dim_leaf_exact_all sift_f2s_dims_decode sift_f2s_dims_slab_exact sift_f2s_dims_want sift_f2s_plan_dict_find
 col/f2/scope/dims.c	loop*2	sift_f2s_dim_key_exists_selective sift_f2s_dim_slab sift_f2s_dims_infer sift_f2s_dims_of
 col/f2/scope/dims.c	loop*3	dim_slab_exact
+col/f2/scope/dims.h	loop	sift_f2s_dim_plan_bytes
 col/f2/scope/dims_p1.c	allocate	sift_f2s_dim_build_dict_cand
 col/f2/scope/dims_p1.c	allocate loop*4	arr_flags_top3_p1
-col/f2/scope/dims_p1.c	allocate*2 loop*8	sift_f2s_dims_finalize
-col/f2/scope/dims_p1.c	loop	key_order_leaf sift_f2s_dim_build_arr_flags sift_f2s_dims_hold str_dim_collect_p1
+col/f2/scope/dims_p1.c	allocate*2 loop	sift_f2s_dim_plan_unpack
+col/f2/scope/dims_p1.c	allocate*2 loop*7	sift_f2s_dims_finalize
+col/f2/scope/dims_p1.c	allocate*2 read*2	sift_f2s_dim_plan_read_fs
+col/f2/scope/dims_p1.c	allocate*3 loop	sift_f2s_dim_vec_add
+col/f2/scope/dims_p1.c	loop	key_order_leaf sift_f2s_dim_build_arr_flags sift_f2s_dim_plan_pack sift_f2s_dims_hold str_dim_collect_p1
+col/f2/scope/dims_p1.c	loop write*2	sift_f2s_dim_plan_write_fs
 col/f2/scope/dims_p1.c	loop*2	sift_f2s_dims_from_p1
 col/f2/scope/dims_p1.c	loop*3	shared_dict sift_f2s_dims_layout
 col/f2/scope/ent.c	allocate	ent_dead_rows

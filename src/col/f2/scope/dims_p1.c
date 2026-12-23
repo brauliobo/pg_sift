@@ -2,13 +2,18 @@
  * col/f2/scope/dims_p1.c - Phase 1 scope dimension and rollup inference for fused builds
  * (build_fused.c), sharing ranking, canonical dictionary, and cell-budget finalization with dims.c.
  */
-/* check-memory: allow-allocs bounded to <= SIFT_F2S_DIM_MAX_CARD strings per dim */
+/* check-memory: allow-allocs bounded by build dictionary memory budget */
 #include "postgres.h"
 
 #include "mb/pg_wchar.h"
+#include "storage/buffile.h"
+#include "storage/fileset.h"
+#include "utils/memutils.h"
 
+#include "col/api/predicate.h"
 #include "col/f2/build/p1_summary.h"
 #include "col/f2/f2.h"
+#include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims_int.h"
 
 StaticAssertDecl(SIFT_P1_INT_CARD_CAP == SIFT_F2S_DIM_MAX_CARD,
@@ -102,21 +107,134 @@ sift_f2s_dim_build_dict_cand(int leaf, const SiftDimStrItem *items, uint32 nitem
 	return dc;
 }
 
-static bool
-shared_dict(SiftDimCand *cands, uint32 ncands, SiftDimStrItem *all_dict, uint32 *nall_dict)
+Size
+sift_f2s_dim_dict_budget(const SiftF2ScopeCfg *cfg)
 {
+	if (cfg == NULL)
+		return SIFT_F2S_DIM_DICT_MEM_MAX;
+	return (Size) Max(Min(sift_f2s_build_mem(cfg) / 16, SIFT_F2S_DIM_DICT_MEM_MAX),
+					  (uint64) SIFT_F2S_DIM_DICT_MEM_MIN);
+}
+
+void
+sift_f2s_dim_vec_init(SiftDimStrVec *v, uint32 max_items, Size max_bytes)
+{
+	memset(v, 0, sizeof(*v));
+	v->max_items = max_items;
+	v->max_bytes = max_bytes;
+}
+
+bool
+sift_f2s_dim_vec_add(SiftCDict *seen, SiftDimStrVec *v, const char *s, uint32 len, uint64 freq, bool allow_overflow)
+{
+	int64		c = -1;
+
+	if (len > SIFT_F2S_DIM_STR_MAX)
+		return allow_overflow;
+	if (seen != NULL)
+		c = sift_cdict_find(seen, s, len);
+	for (uint32 i = 0; seen == NULL && c < 0 && i < v->n; i++)
+		if (v->items[i].len == len && (len == 0 || memcmp(v->items[i].s, s, len) == 0))
+			c = i;
+	if (c >= 0)
+	{
+		v->items[c].freq += freq;
+		return true;
+	}
+	if (v->n >= v->max_items || (v->max_bytes > 0 && v->bytes + len + 1 > v->max_bytes) ||
+		(len > 0 && pg_encoding_verifymbstr(PG_UTF8, s, (int) len) != (int) len))
+		return allow_overflow;
+	if (v->n == v->cap)
+	{
+		const uint32 next = v->cap == 0 ? Min(32, v->max_items) : Min(v->cap * 2, v->max_items);
+
+		v->items = v->items == NULL ? palloc(next * sizeof(*v->items)) : repalloc(v->items, next * sizeof(*v->items));
+		v->cap = next;
+	}
+	if (seen != NULL)
+		(void) sift_cdict_intern(seen, s, len);
+	v->items[v->n].s = palloc(len + 1);
+	if (len > 0)
+		memcpy(v->items[v->n].s, s, len);
+	v->items[v->n].s[len] = '\0';
+	v->items[v->n].len = len;
+	v->items[v->n].freq = freq;
+	v->bytes += len + 1;
+	v->n++;
+	return true;
+}
+
+void
+sift_f2s_dim_plan_pack(const SiftScopeDimPlan *plan, uint32 *lens_out, char *data_out)
+{
+	Size		off = 0;
+
+	for (uint32 k = 0; k < plan->ndict; k++)
+	{
+		lens_out[k] = plan->dict_len[k];
+		if (plan->dict_len[k] > 0)
+			memcpy(data_out + off, plan->dict_str[k], plan->dict_len[k]);
+		off += plan->dict_len[k];
+	}
+}
+
+void
+sift_f2s_dim_plan_unpack(uint32 n, const uint32 *lens, char *data, SiftScopeDimPlan *plan)
+{
+	plan->ndict = n;
+	plan->dict_str = n > 0 ? palloc(n * sizeof(char *)) : NULL;
+	plan->dict_len = n > 0 ? palloc(n * sizeof(uint32)) : NULL;
+	for (uint32 k = 0, off = 0; k < n; off += lens[k++])
+	{
+		plan->dict_len[k] = lens[k];
+		plan->dict_str[k] = data + off;
+	}
+}
+
+void
+sift_f2s_dim_plan_write_fs(FileSet *fs, const char *name, const SiftScopeDimPlan *plan)
+{
+	BufFile    *f = BufFileCreateFileSet(fs, name);
+
+	BufFileWrite(f, plan->dict_len, sizeof(uint32) * plan->ndict);
+	for (uint32 k = 0; k < plan->ndict; k++)
+		if (plan->dict_len[k] > 0)
+			BufFileWrite(f, plan->dict_str[k], plan->dict_len[k]);
+	BufFileClose(f);
+}
+
+void
+sift_f2s_dim_plan_read_fs(FileSet *fs, const char *name, uint32 n, Size dbytes, SiftScopeDimPlan *plan)
+{
+	BufFile    *f = BufFileOpenFileSet(fs, name, O_RDONLY, false);
+	uint32	   *lens = palloc(sizeof(uint32) * n);
+	char	   *data = palloc(Max(dbytes, 1));
+
+	BufFileReadExact(f, lens, sizeof(uint32) * n);
+	if (dbytes > 0)
+		BufFileReadExact(f, data, dbytes);
+	BufFileClose(f);
+	sift_f2s_dim_plan_unpack(n, lens, data, plan);
+	pfree(lens);
+}
+
+static bool
+shared_dict(SiftDimCand *cands, uint32 ncands, SiftDimStrVec *all_dict)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift scope shared dict", ALLOCSET_SMALL_SIZES);
+	SiftCDict  *seen = sift_cdict_create(cx);
 	bool		ok = true;
 
-	*nall_dict = 0;
 	for (uint32 d = 0; d < ncands && ok; d++)
 	{
 		if (cands[d].desc.kind == SIFT_SDIM_DICT)
 			for (uint32 k = 0; k < cands[d].ndict && ok; k++)
-				ok = sift_f2s_dims_dict_add(NULL, all_dict, nall_dict, cands[d].dict[k].s, cands[d].dict[k].len);
+				ok = sift_f2s_dim_vec_add(seen, all_dict, cands[d].dict[k].s, cands[d].dict[k].len, 1, false);
 		else if (cands[d].desc.kind == SIFT_SDIM_ARR_FLAGS)
 			for (uint8 b = 0; b < cands[d].nflags && ok; b++)
-				ok = sift_f2s_dims_dict_add(NULL, all_dict, nall_dict, cands[d].flag_str[b], cands[d].flag_len[b]);
+				ok = sift_f2s_dim_vec_add(seen, all_dict, cands[d].flag_str[b], cands[d].flag_len[b], 1, false);
 	}
+	MemoryContextDelete(cx);
 	return ok;
 }
 
@@ -126,11 +244,9 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 	SiftDimCand cands[SIFT_SCOPE_DIMS_CAP];
 	uint32		ncands = 0,
 				total_cells = 0;
-	SiftDimStrItem all_dict[SIFT_F2S_DIM_DICT_BUDGET];
-	uint32		nall_dict = 0;
+	SiftDimStrVec all_dict;
 	RollupCand	rcands[SIFT_SCOPE_DIMS_CAP * SIFT_SCOPE_DIMS_CAP];
 	uint32		nrcands = 0;
-	bool		wide_omitted = false;
 
 	/* Prefer lowest-cardinality dims first within the per-cube dim cell budget */
 	if (!cfg->explicit_dims && nraw > 1)
@@ -143,36 +259,34 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 				total_cells += raw[i].card;
 		}
 
-	/* Collect strings only for selected dims so SEC_SCOPE_DICT stays tightly bounded */
-	if (!shared_dict(cands, ncands, all_dict, &nall_dict))
+	/* Collect strings for selected dims bounded by the build dictionary memory budget */
+	sift_f2s_dim_vec_init(&all_dict, SIFT_SCOPE_DIMS_CAP * SIFT_SCOPE_DIM_GROUPS, sift_f2s_dim_dict_budget(cfg));
+	if (!shared_dict(cands, ncands, &all_dict))
 	{
-		uint32		kept = 0;
-
-		for (uint32 d = 0; d < ncands; d++)
-			if (!cands[d].desc.wide_dict && kept < SIFT_SCOPE_DIMS_CAP)
-				cands[kept++] = cands[d];
-		wide_omitted = kept < ncands;
-		ncands = kept;
-		SIFT_INVARIANT(shared_dict(cands, ncands, all_dict, &nall_dict), "scope dims: dictionary over budget without a wide dimension");
+		if (all_dict.items != NULL)
+			pfree(all_dict.items);
+		return false;
 	}
 
 	/* Build deterministic sorted canonical dictionary */
-	if (nall_dict > 0)
+	if (all_dict.n > 0)
 	{
-		qsort(all_dict, nall_dict, sizeof(*all_dict), str_item_lex);
-		plan->dict_str = palloc(nall_dict * sizeof(char *));
-		plan->dict_len = palloc(nall_dict * sizeof(uint32));
+		qsort(all_dict.items, all_dict.n, sizeof(*all_dict.items), str_item_lex);
+		plan->dict_str = palloc(all_dict.n * sizeof(char *));
+		plan->dict_len = palloc(all_dict.n * sizeof(uint32));
 		plan->ndict = 0;
-		for (uint32 k = 0; k < nall_dict; k++)
+		for (uint32 k = 0; k < all_dict.n; k++)
 		{
-			if (plan->ndict > 0 && plan->dict_len[plan->ndict - 1] == all_dict[k].len &&
-				memcmp(plan->dict_str[plan->ndict - 1], all_dict[k].s, all_dict[k].len) == 0)
+			if (plan->ndict > 0 && plan->dict_len[plan->ndict - 1] == all_dict.items[k].len &&
+				memcmp(plan->dict_str[plan->ndict - 1], all_dict.items[k].s, all_dict.items[k].len) == 0)
 				continue;
-			plan->dict_str[plan->ndict] = all_dict[k].s;
-			plan->dict_len[plan->ndict] = all_dict[k].len;
+			plan->dict_str[plan->ndict] = all_dict.items[k].s;
+			plan->dict_len[plan->ndict] = all_dict.items[k].len;
 			plan->ndict++;
 		}
 	}
+	if (all_dict.items != NULL)
+		pfree(all_dict.items);
 
 	/* Finalize dim descriptors & resolve ARR_FLAGS canonical codes */
 	cfg->shape.ndims = (uint16) ncands;
@@ -215,7 +329,7 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 	}
 	cfg->shape.dim_bins = cfg->shape.bin_meas != 0 && (cfg->shape.ndims > 0 || cfg->shape.nrollups > 0);
 	sift_f2s_spec_shape(spec, cfg);
-	return wide_omitted;
+	return true;
 }
 
 static bool
@@ -252,15 +366,14 @@ int_dim_card_p1(const SiftBuildSharedCodecs *codecs, int leaf, uint32 *card_out)
 }
 
 static bool
-str_dim_collect_p1(const SiftP1ScopeCol *sc, SiftDimStrItem *items, uint32 *nitems, uint32 cap)
+str_dim_collect_p1(const SiftP1ScopeCol *sc, SiftDimStrVec *vec)
 {
-	*nitems = 0;
-	if (sc->dict_overflow || sc->dict_n == 0 || sc->dict_n > cap)
+	if (sc->dict_overflow || sc->dict_n == 0 || sc->dict_n > vec->max_items)
 		return false;
 	for (uint32 k = 0; k < sc->dict_n; k++)
-		if (!sift_f2s_dim_str_add(items, nitems, cap, sc->dict_str[k], sc->dict_len[k], sc->dict_freq[k], false))
+		if (!sift_f2s_dim_vec_add(NULL, vec, sc->dict_str[k], sc->dict_len[k], sc->dict_freq[k], false))
 			return false;
-	return *nitems > 0;
+	return vec->n > 0;
 }
 
 static bool
@@ -381,20 +494,21 @@ sift_f2s_dims_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 		/* 3. Plain TEXT or top-level shredded JSONB scalar TEXT */
 		if (d->parent < 0 && d->kind == SIFT_COLK_SCALAR && d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT)
 		{
-			SiftDimStrItem items[SIFT_F2S_DIM_MAX_CARD];
-			uint32		nitems = 0;
+			SiftDimStrVec vec;
 			const bool	exact = d->path[0] == '\0' ? true : !sc->has_exc;
 			const bool	sel_kex = is_jkey && sc->any_key_present && sc->any_key_absent;
 
-			if (exact && str_dim_collect_p1(sc, items, &nitems, SIFT_F2S_DIM_MAX_CARD) &&
-				(!is_jkey || nitems >= 2 || !sel_kex))
+			sift_f2s_dim_vec_init(&vec, SIFT_F2S_DIM_MAX_CARD, 0);
+			if (exact && str_dim_collect_p1(sc, &vec) && (!is_jkey || vec.n >= 2 || !sel_kex))
 			{
-				add_p1_cand(raw, &nraw, sift_f2s_dim_build_dict_cand(i, items, nitems));
+				add_p1_cand(raw, &nraw, sift_f2s_dim_build_dict_cand(i, vec.items, vec.n));
 				if (sel_kex && ndef_kex < SIFT_DIM_RAW_CAP)
 					deferred_kex[ndef_kex++] = i;
 			}
 			else if (sel_kex)
 				add_p1_cand(raw, &nraw, (SiftDimCand) {.desc = {.leaf = (int16) i,.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
+			if (vec.items != NULL)
+				pfree(vec.items);
 			continue;
 		}
 		/* 4. Non-text top-level JSONB key leaf: selective key existence */
@@ -417,8 +531,7 @@ sift_f2s_dims_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 	}
 	for (int k = 0; k < ndef_kex && nraw < SIFT_DIM_RAW_CAP; k++)
 		add_p1_cand(raw, &nraw, (SiftDimCand) {.desc = {.leaf = (int16) deferred_kex[k],.kind = SIFT_SDIM_KEY_EXISTS},.card = 2});
-	(void) sift_f2s_dims_finalize(raw, nraw, cfg, spec, plan);
-	return true;
+	return sift_f2s_dims_finalize(raw, nraw, cfg, spec, plan);
 }
 
 bool
