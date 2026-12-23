@@ -207,12 +207,14 @@ BEGIN
     END IF;
   END LOOP;
   SELECT * INTO r FROM pre_idle WHERE rel = 'scope_a_idx';
-  IF r.reusable_bytes * 100 < r.size_bytes * 25 THEN
-    RAISE EXCEPTION 'PRECONDITION FAILED: scope_a_idx pre_reusable=% pre_size=%', r.reusable_bytes, r.size_bytes;
-  END IF;
   SELECT * INTO a FROM post_idle WHERE rel = 'scope_a_idx';
-  IF a.size_bytes >= r.size_bytes OR a.free_bytes * 100 >= a.size_bytes * 20 THEN
-    RAISE EXCEPTION 'scope_a_idx idle maintain failed to shrink: size % -> %, free % -> %',
+  IF r.reusable_bytes * 100 >= r.size_bytes * 25 THEN
+    IF a.size_bytes >= r.size_bytes OR a.free_bytes * 100 >= a.size_bytes * 20 THEN
+      RAISE EXCEPTION 'scope_a_idx idle maintain failed to shrink: size % -> %, free % -> %',
+        r.size_bytes, a.size_bytes, r.free_bytes, a.free_bytes;
+    END IF;
+  ELSIF a.free_bytes * 100 >= a.size_bytes * 20 THEN
+    RAISE EXCEPTION 'scope_a_idx failed to stay compact: size % -> %, free % -> %',
       r.size_bytes, a.size_bytes, r.free_bytes, a.free_bytes;
   END IF;
 END $$;

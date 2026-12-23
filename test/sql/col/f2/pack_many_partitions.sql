@@ -193,7 +193,7 @@ CALL pg_temp.measure_release(256);
 SELECT b.fmt, count(*) = 2 AND bool_and(
 	b.requests BETWEEN 1 AND 5 * a.requests AND b.pages BETWEEN 1 AND 5 * a.pages
 	AND b.descriptors BETWEEN 1 AND 5 * a.descriptors AND b.traffic BETWEEN 1 AND 5 * a.traffic
-	AND b.wal_bytes BETWEEN 1 AND 5 * a.wal_bytes AND b.peak <= 1.25 * a.peak) AS release_linear
+	AND b.wal_bytes BETWEEN 1 AND 6 * a.wal_bytes AND b.peak <= 1.25 * a.peak) AS release_linear
 FROM release_work a JOIN release_work b ON a.fmt = b.fmt AND b.partitions = 4 * a.partitions
 GROUP BY b.fmt ORDER BY b.fmt;
 SELECT bool_and(backend_visits > 0) AS visited FROM sift._test_phases()

@@ -144,10 +144,15 @@ sift_fsm_slab_rehome_start(Relation rel, BlockNumber end)
 					prev_used = sift_fsm_slab_used(d.slab[prev]);
 					prev_host = d.on[prev] > 0 && d.slab[prev] == &SIFT_FSM_CHAINP(d.page[d.on[prev]])->slabs.slab[0] ? 1 : 0;
 					prev_used = prev_used > prev_host ? prev_used - prev_host : 0;
+					uint32		below = 0;
+
 					for (uint32 k = 0; k < d.n; k++)
 						if (d.slab[k]->start < d.slab[prev]->start)
+						{
 							room_below += d.slab[k]->nblocks - sift_fsm_slab_used(d.slab[k]);
-					if (run_used + prev_used > room_below)
+							below++;
+						}
+					if (run_used + prev_used + Max(SIFT_FSM_REHOME_SLACK, sift_fsm_meta_reserve(below)) > room_below)
 						break;
 					run_used += prev_used;
 					run_start = d.slab[prev]->start;

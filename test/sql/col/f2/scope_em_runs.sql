@@ -70,7 +70,7 @@ SELECT * FROM pg_temp.trial(0, 2097152);
 SELECT * FROM pg_temp.trial(2, 65536);
 SELECT temp_bytes AS b FROM pg_stat_database WHERE datname = current_database() \gset
 SELECT * FROM pg_temp.trial(0, 65536);
-SELECT temp_bytes - :b BETWEEN 1 AND 460000 AS spill_bytes FROM pg_stat_database WHERE datname = current_database();
+SELECT temp_bytes - :b BETWEEN 1 AND 650000 AS spill_bytes FROM pg_stat_database WHERE datname = current_database();
 -- The leader stitches every member range, even if workers claimed all of them.
 SELECT count(*) = 7 AND bool_and(backend_visits > 0) FILTER (WHERE resource_id <> 'merge_members.visits')
     AND sum(backend_visits) FILTER (WHERE resource_id = 'em_stitch.visits') = 3

@@ -876,10 +876,13 @@ sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, Sif
 				meta_before.total_dead == 0 && !bloated && cd_written == 0 &&
 				(written > 0 || ((cur_meta.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 && cur_meta.total_l0 > 0));
 
+			const bool	skip_cur = mode == SIFT_F2_VACUUM_MAINTAIN && !quarantine_released && cd_written == 0 &&
+				!(reclaimed_before > 0 && reusable >= SIFT_FSM_PIN_MIN_BLOCKS && reusable * 5 >= (uint64) cur_meta.high_water);
+
 			if (!append_work)
 			{
 				(void) sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, mode != SIFT_F2_VACUUM_MERGE_ALL && scopes_refreshed > 0, false,
-												mode == SIFT_F2_VACUUM_MAINTAIN && !quarantine_released && cd_written == 0 ? pass_gen_floor : 0, &reloc_lock_skipped);
+												skip_cur ? pass_gen_floor : 0, &reloc_lock_skipped);
 				if (mode == SIFT_F2_VACUUM_MAINTAIN && !sift_maint_step_spent(sift_f2_step_budget()) &&
 					!sift_fsm_quarantine_backpressure(rel) && sift_f2_tail_rehome_settled(rel) &&
 					sift_fsm_reusable_blocks(rel) >= 2 * SIFT_FSM_SLAB_FIRST &&

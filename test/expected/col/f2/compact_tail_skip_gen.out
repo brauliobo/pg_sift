@@ -26,7 +26,7 @@ FROM generate_series(1, 16384) i;
 CREATE INDEX ctsg_col_idx ON ctsg_col
     USING sift_col (entity_id, ts, val, t1)
     WITH (key_order = 'entity_id, ts');
-NOTICE:  sift_col "ctsg_col_idx": built 16,384 rows (464.0 KB, 29.0 B/row, 6.3x vs heap, 1 parts, 2 granules, codecs: 2 delta, 1 packed, 2 coded)
+NOTICE:  sift_col "ctsg_col_idx": built 16,384 rows (376.0 KB, 23.5 B/row, 7.8x vs heap, 1 parts, 2 granules, codecs: 2 delta, 1 packed, 2 coded)
 HINT:  Inspect layout with SELECT * FROM sift.status('public.ctsg_col_idx');
 VACUUM ctsg_col;
 CREATE TEMP TABLE ctsg_metrics (label text, part_bytes bigint, wal_bytes bigint);

@@ -181,7 +181,7 @@ put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isn
 		if (isnull == NULL || !isnull[i])
 			memcpy(bytes + off[k++], p[i], len[i]);
 	sift_cc_policy_tier(&pol, opt->tier, opt->alg);
-	if (opt->framed || (opt->framed_large && nn >= SIFT_FRAME_ROWS * 2 && total >= 16384))
+	if (opt->framed)
 	{
 		sift_frames_put(s, nn, put_block_frame, &(BlockFrames) {off, bytes, &pol});
 		sift_free(off);
@@ -203,6 +203,23 @@ put_block(StringInfo s, const char *const *p, const uint32 *len, const bool *isn
 		}
 		else
 			sift_free(zblob.data);
+	}
+	if (opt->framed_large && nn >= SIFT_FRAME_ROWS * 2 && total >= 16384)
+	{
+		StringInfoData framed;
+
+		sift_sb_init(&framed);
+		sift_frames_put(&framed, nn, put_block_frame, &(BlockFrames) {off, bytes, &pol});
+		if ((uint64) framed.len * 100 <= (uint64) (blob.len + 8) * 115)
+		{
+			sift_sb_append(s, framed.data, framed.len);
+			sift_free(framed.data);
+			sift_free(off);
+			sift_free(bytes);
+			sift_free(blob.data);
+			return SIFT_ENC_FRAMED;
+		}
+		sift_free(framed.data);
 	}
 	sift_cc_blob_put(s, &blob);
 	sift_free(off);

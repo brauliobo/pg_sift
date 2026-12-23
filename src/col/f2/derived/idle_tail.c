@@ -226,7 +226,7 @@ sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNu
 	const SiftF2Free space = sift_f2_inspect_free(index);
 	uint64		available;
 	uint64		reusable = space.reusable_blocks;
-	const BlockNumber top = derived_tail_rehome_start(index, hw, reusable);
+	BlockNumber top = derived_tail_rehome_start(index, hw, reusable);
 	uint64		span;
 
 	meta.high_water = hw;
@@ -236,7 +236,7 @@ sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNu
 		eff_hw == 0 || eff_hw > nblocks ||
 		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
 		return false;
-	if (space.quarantine_blocks)
+	if (space.quarantine_blocks || space.struct_pending_blocks)
 	{
 		if (!sift_maint_standby_streams() && !sift_fsm_scanned_here(index) &&
 			ConditionalLockRelation(index, AccessExclusiveLock))
@@ -248,6 +248,7 @@ sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNu
 		else
 			sift_fsm_reclaim_maintenance(index);
 		reusable = sift_fsm_reusable_blocks(index);
+		top = derived_tail_rehome_start(index, hw, reusable);
 	}
 	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) eff_hw * SIFT_TAIL_PIECES_PCT)
 	{
@@ -474,7 +475,7 @@ sift_derived_fresh_tail(Relation index, BlockNumber blocks_before, SiftColMetaPa
 		return false;
 	{
 		const SiftTailCoarse post = sift_fsm_tail_coarse(index, meta_out->high_water, nblocks);
-		const uint64 post_free = post.reusable + post.quarantine + post.beyond_hw;
+		const uint64 post_free = post.reusable + post.quarantine + post.struct_pending + post.beyond_hw;
 
 		return post_free < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
 			post_free * 100 < (uint64) nblocks * 15;
@@ -634,7 +635,7 @@ sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 s
 		truncated += sift_fsm_tail_shrink(index, true).blocks_truncated;
 	if (rehome_tail_meta_slabs(index))
 		truncated += sift_fsm_tail_shrink(index, true).blocks_truncated;
-	if (truncated == 0)
+	if (!moved && truncated == 0)
 		return SIFT_MSTEP_DONE;
 	return !sift_maint_step_spent(sift_f2_step_budget()) && sift_derived_reclaim_due(index) ?
 		SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;

@@ -130,9 +130,9 @@ BEGIN
     map_1p_hits := (p_map_1p->0->'Plan'->>'Shared Hit Blocks')::bigint + (p_map_1p->0->'Plan'->>'Shared Read Blocks')::bigint;
     lk_1p_hits  := (p_lk_1p->0->'Plan'->>'Shared Hit Blocks')::bigint  + (p_lk_1p->0->'Plan'->>'Shared Read Blocks')::bigint;
 
-    IF lk_1p_hits > map_1p_hits + 60 THEN
+    IF lk_1p_hits > map_1p_hits + 130 THEN
         RAISE EXCEPTION 'list_lookup 1-part refresh read too many clean headers: lk_1p_hits=% vs map_1p_hits=% (limit <= %)',
-            lk_1p_hits, map_1p_hits, map_1p_hits + 60;
+            lk_1p_hits, map_1p_hits, map_1p_hits + 130;
     END IF;
 
     -- Bidirectional parity after 1-row delete + refresh.

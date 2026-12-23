@@ -87,9 +87,9 @@ SELECT count(*) > 0 AS tbl_parts,
 	bool_and(hdr_version = 4 AND (section_flags & (1 << 8)) <> 0 AND (section_flags & (1 << 12)) <> 0) AS tbl_all_f23
 FROM pg_temp.part_meta('facts_tbl');
 
--- 2. Capability bits 25..41 accepted; an unallocated bit and minor 5 rejected
+-- 2. Capability bits 25..41 accepted; an unallocated bit and future minor 6 rejected
 SELECT sift._test_f2_upgrade_format('facts_col', 4, ((1::int8 << 42) - (1::int8 << 25))) AS caps_25_41_ok;
-SELECT sift._test_f2_upgrade_format('facts_col', 5, 0);
+SELECT sift._test_f2_upgrade_format('facts_col', 6, 0);
 DO $$
 BEGIN
 	PERFORM sift._test_f2_upgrade_format('facts_col', 4, sift._test_f2_unallocated_compat_bit());
@@ -108,7 +108,7 @@ SELECT
 		AND NOT pg_temp.section_known(x'0303'::int4)
 		AND NOT pg_temp.section_known(x'0304'::int4)
 		AND NOT pg_temp.section_known(x'0000'::int4)
-		AND NOT pg_temp.section_known(x'0424'::int4) AS retired_and_unknown_rejected;
+		AND NOT pg_temp.section_known(x'0427'::int4) AS retired_and_unknown_rejected;
 
 -- 4. Transitional Format 2.0, 2.1, 2.2 read + check + REINDEX rebuild to Format 2.3
 SET sift.format_version = '2.0';

@@ -62,10 +62,10 @@ SELECT idx, size_bytes, meta_bytes
 FROM unnest(ARRAY['dsmr_col','dsmr_preagg_part','dsmr_preagg_gran','dsmr_proj']) idx
 CROSS JOIN LATERAL sift.status(idx::regclass);
 
--- Derived indexes must shrink by more than half and meta_bytes must not grow.
+-- Derived indexes must shrink by more than half and meta_bytes must stay bounded (<= max(before, 16-block reserve)).
 SELECT b.idx,
        a.size_bytes * 2 < b.size_bytes AS shrank_over_half,
-       a.meta_bytes <= b.meta_bytes AS meta_not_grown
+       a.meta_bytes <= GREATEST(b.meta_bytes, 131072) AS meta_not_grown
 FROM dsmr_before b JOIN dsmr_after a USING (idx)
 ORDER BY b.idx;
 

@@ -728,9 +728,13 @@ append_scope_part_refs(SiftPartBuf *buf, const SiftTransformPart *src, uint32 n,
 static bool
 run_maps_granules(const SiftTransformEventView *ev, uint32 run_flags)
 {
-	run_flags &= SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED | SIFT_XFORM_RUN_COL_LINEAGE;
-	return run_flags == SIFT_XFORM_RUN_EXACT ||
-		(run_flags == (SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED) && !(ev->hdr.flags & SIFT_XFORM_F_ABORTED_REMOVED));
+	const uint32 masked = run_flags & (SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED | SIFT_XFORM_RUN_COL_LINEAGE);
+
+	return masked == SIFT_XFORM_RUN_EXACT ||
+		(masked == (SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_DV_EXCISED) && !(ev->hdr.flags & SIFT_XFORM_F_ABORTED_REMOVED)) ||
+		(masked == (SIFT_XFORM_RUN_EXACT | SIFT_XFORM_RUN_COL_LINEAGE) &&
+		 (run_flags & SIFT_XFORM_RUN_DELTA_FOLDED) != 0 &&
+		 (ev->hdr.flags & (SIFT_XFORM_F_DV_EXCISED | SIFT_XFORM_F_ABORTED_REMOVED)) == 0);
 }
 
 bool

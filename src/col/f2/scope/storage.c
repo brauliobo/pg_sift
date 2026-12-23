@@ -477,15 +477,22 @@ derived_summary_parts_bridged(Relation base, Relation summary, const SiftPlanSna
 			for (int k = 0; k < plan->npartitions; k++)
 				for (int j = 0; j < plan->partlists[k].nparts; j++)
 					sift_f2s_gen_map_put(&live, plan->partlists[k].parts[j].part_gen, 0);
+			uint32		nintact = 0;
+
 			for (uint32 i = 0; i < m.hdr.nparts; i++)
 			{
 				const SiftScopePartMapEntry *e = sift_scope_part_at(&m, i, &(SiftScopePartMapEntry) {0});
 				uint32		at;
 
-				if (e->part_gen != 0 && !sift_f2s_gen_map_find(&live, e->part_gen, &at))
-					retired[nretired++] = e->part_gen;
+				if (e->part_gen != 0)
+				{
+					if (!sift_f2s_gen_map_find(&live, e->part_gen, &at))
+						retired[nretired++] = e->part_gen;
+					else
+						nintact++;
+				}
 			}
-			if (nretired > 0)
+			if (nretired > 0 && !(nintact > 0 && plan->npartitions > 1))
 			{
 				SiftGenMap	named, covered;
 				uint64		unnamed_rows = 0;

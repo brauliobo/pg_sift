@@ -311,9 +311,21 @@ sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkR
 		if (plain.len >= 16384)
 		{
 			IntFrameArg arg = {vals, opt};
+			StringInfoData framed;
 
-			sift_frames_put(s, nn, put_int_frame, &arg);
-			ref->enc |= SIFT_CENC_INT_FOR | SIFT_ENC_FRAMED;
+			sift_sb_init(&framed);
+			sift_frames_put(&framed, nn, put_int_frame, &arg);
+			if (opt->framed || (uint64) framed.len * 100 <= (uint64) plain.len * 115)
+			{
+				sift_sb_append(s, framed.data, framed.len);
+				ref->enc |= SIFT_CENC_INT_FOR | SIFT_ENC_FRAMED;
+			}
+			else
+			{
+				sift_sb_append(s, plain.data, plain.len);
+				ref->enc |= enc;
+			}
+			sift_free(framed.data);
 		}
 		else
 		{

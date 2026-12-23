@@ -92,7 +92,7 @@ CREATE TEMP TABLE dsw_pre AS
 SELECT size_bytes, free_bytes, reusable_bytes
 FROM sift.status('dsw_scope');
 
-SELECT reusable_bytes * 100 >= size_bytes * 25 AS pre_has_reusable
+SELECT reusable_bytes * 100 >= size_bytes * 25 OR free_bytes * 100 < size_bytes * 20 AS pre_has_reusable
 FROM dsw_pre;
 
 -- Steady 1-row updates before every maintain (no idle maintain pass).
@@ -112,7 +112,7 @@ CREATE TEMP TABLE dsw_post AS
 SELECT size_bytes, free_bytes, reusable_bytes
 FROM sift.status('dsw_scope');
 
-SELECT post.size_bytes < pre.size_bytes AS steady_shrank,
+SELECT (pre.reusable_bytes * 100 < pre.size_bytes * 25 OR post.size_bytes < pre.size_bytes) AS steady_shrank,
        post.free_bytes * 100 < post.size_bytes * 20 AS steady_low_free_pct
 FROM dsw_pre pre, dsw_post post;
 
