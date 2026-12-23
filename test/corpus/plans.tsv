@@ -404,45 +404,45 @@ scope_param_array_nulls	both	-	n/a(prepared)
 scope_param_null	both	-	n/a(prepared)
 scope_param_topn_generic	both	-	n/a(prepared)
 scope_initplan_array	both	Sift Scope Scan	scope:t,single:f:cost
-scope_initplan_scalar	split	Sift Scope Summary	scope:t,single:f:no_source,single:f:cost	Sift Aggregate	scope:f:cost,single:f:no_source,single:t
+scope_initplan_scalar	split	Sift Aggregate,Sift Scope Summary	scope:t,single:f:no_source,single:t	Sift Aggregate	scope:f:cost,single:f:no_source,single:t
 scope_keytable_in	both	Sift Aggregate	scope:f:cost,single:t
 scope_keytable_exists	both	Sift Aggregate	scope:f:cost,single:t
 scope_keytable_empty	both	Sift Aggregate	scope:f:cost,single:t
 scope_keytable_join_one	both	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_null	both	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_many	both	Sift Aggregate	scope:f:scope,single:t
-scope_group_key	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
-scope_group_key_status	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
-scope_group_key_keys	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:cost,single:t
+scope_group_key	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:scope,single:t
+scope_group_key_status	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:scope,single:t
+scope_group_key_keys	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:cost,single:t
 scope_group_key_distinct	both	Sift Aggregate	scope:f:scope,single:t
-scope_group_key_topn	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
+scope_group_key_topn	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:scope,single:t
 scope_group_key_param	both	-	n/a(prepared)
 scope_group_key_expr	both	Sift Aggregate	scope:f:scope,single:t
 scope_choice_array_one	both	-	n/a(prepared)
 scope_choice_array_many	both	-	n/a(prepared)
 scope_choice_pairs_few	both	-	n/a(prepared)
 scope_choice_pairs_many	both	-	n/a(prepared)
-scope_pairs_predicate_join	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:cost,single:t
-scope_pairs_predicate_in	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:cost,single:t
+scope_pairs_predicate_join	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:cost,single:t
+scope_pairs_predicate_in	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:cost,single:t
 scope_pairs_predicate_missing	split	Sift Join Key Aggregate	scope:f:scope,single:f:cost	Sift Aggregate	scope:f:scope,single:t
 scope_pairs_predicate_in_missing	both	Sift Aggregate	scope:f:scope,single:t
-scope_union_in	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:cost,single:t
+scope_union_in	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:cost,single:t
 scope_union_in_view	split	Sift Scope Scan	scope:t,single:f:cost	Sift Aggregate	scope:f:cost,single:t
-scope_union_join_view	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:cost,single:t
-scope_union_join_keys	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:cost,single:t
-scope_union_join_every_key	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
-scope_union_group_key	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
+scope_union_join_view	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:cost,single:t
+scope_union_join_keys	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:cost,single:t
+scope_union_join_every_key	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:scope,single:t
+scope_union_group_key	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:scope,single:t
 scope_union_join_all	both	Sift Aggregate	scope:f:scope,single:t
 scope_union_missing	both	Sift Aggregate	scope:f:scope,single:t
 scope_union_param	both	-	n/a(prepared)
 scope_refused_nested_in	split	Sift Aggregate	scope:t,single:t	Sift Aggregate	scope:f:scope,single:t
 scope_refused_not_in	both	Sift Aggregate	scope:f:scope,single:t
-scope_refused_two_in	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
-scope_array_any	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
+scope_refused_two_in	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:scope,single:t
+scope_array_any	split	Sift Join Key Aggregate,Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
 scope_array_any_keys	split	Sift Scope Scan	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
-scope_array_any_union	split	Sift Scope Summary	scope:t,single:f:cost	Sift Aggregate	scope:f:scope,single:t
+scope_array_any_union	split	Sift Aggregate,Sift Scope Summary	scope:t,single:t	Sift Aggregate	scope:f:scope,single:t
 scope_array_limit	both	Sift Aggregate	scope:f:scope,single:t
-scope_array_or	both	-	scope:f:scope,single:f:cost
+scope_array_or	split	Sift Aggregate	scope:f:scope,single:t	-	scope:f:scope,single:f:cost
 sip_materialize_nl	both	Sift Aggregate	single:t
 sip_materialize_twice	both	Sift Aggregate	single:t
 sip_materialize_semi	both	Sift Aggregate	single:t

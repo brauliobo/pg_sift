@@ -13,6 +13,10 @@
 
 #define SEC_BYTES	512
 
+int			sift_format_version = SIFT_F2_FMT_2_4;
+int			sift_format_write_ceiling = SIFT_F2_FMT_2_4;
+int			sift_format_24_compat = SIFT_F24_COMPAT_LATEST;
+
 static FormData_pg_class fake_class;
 static RelationData fake_rel = {.rd_rel = &fake_class};
 static char *section;

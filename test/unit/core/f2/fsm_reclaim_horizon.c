@@ -93,6 +93,7 @@ sift_subxact_callback(SubXactCallback fn, void *arg)
 
 SubTransactionId GetCurrentSubTransactionId(void) { return mock_subxid; }
 FullTransactionId GetTopFullTransactionIdIfAny(void) { return mock_top_xid; }
+XLogRecPtr GetXLogInsertRecPtr(void) { return mock_write_lsn; }
 static FormData_pg_class mock_heap_rel = {.relkind = RELKIND_RELATION};
 static FormData_pg_class mock_idx_rel = {.relkind = RELKIND_INDEX};
 static FormData_pg_index mock_index_info = {.indrelid = 100};

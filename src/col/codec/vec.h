@@ -518,16 +518,16 @@ CC_SHARED(for_i64_##W)(const void *a, uint32 n, int64 base, int64 *dst) \
 { \
 	typedef T cc_n_##W __attribute__((vector_size(CC_FOR_LANES(T) * sizeof(T)), aligned(1), may_alias)); \
 	typedef uint64 cc_w_##W __attribute__((vector_size(CC_FOR_LANES(T) * 8), aligned(8), may_alias)); \
-	const T    *p = a; \
+	const uint8 *p = a; \
 	const cc_w_##W b = (cc_w_##W) {} + (uint64) base; \
 	uint32		i = 0; \
 	for (; i + CC_FOR_STEP(T) <= n; i += CC_FOR_STEP(T)) \
 	{ \
 		SIFT_CC_UNROLL(16) \
 		for (uint32 j = 0; j < CC_FOR_STEP(T); j += CC_FOR_LANES(T)) \
-			*(cc_w_##W *) (dst + i + j) = __builtin_convertvector(*(const cc_n_##W *) (p + i + j), cc_w_##W) + b; \
+			*(cc_w_##W *) (dst + i + j) = __builtin_convertvector(*(const cc_n_##W *) (p + (size_t) (i + j) * sizeof(T)), cc_w_##W) + b; \
 	} \
-	sift_cc_for_i64_##W##_scalar(p + i, n - i, base, dst + i); \
+	sift_cc_for_i64_##W##_scalar(p + (size_t) i * sizeof(T), n - i, base, dst + i); \
 }
 
 CC_FOR_I64(u8, uint8)

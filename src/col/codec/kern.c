@@ -277,9 +277,13 @@ RANGE_SCALAR(sift_cc_range_u64_scalar, uint64)
 void \
 name(const void *a, uint32 n, int64 base, int64 *dst) \
 { \
-	const T    *p = a; \
+	const uint8 *p = a; \
 	for (uint32 i = 0; i < n; i++) \
-		dst[i] = (int64) ((uint64) base + (uint64) p[i]); \
+	{ \
+		T			v; \
+		memcpy(&v, p + (size_t) i * sizeof(T), sizeof(T)); \
+		dst[i] = (int64) ((uint64) base + (uint64) v); \
+	} \
 }
 
 FOR_I64_SCALAR(sift_cc_for_i64_u8_scalar, uint8)
@@ -291,9 +295,13 @@ FOR_I64_SCALAR(sift_cc_for_i64_u64_scalar, uint64)
 void \
 name(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst) \
 { \
-	const T    *p = a; \
+	const uint8 *p = a; \
 	for (uint32 k = 0; k < n; k++) \
-		dst[k] = (int64) ((uint64) base + (uint64) p[idx[k]]); \
+	{ \
+		T			v; \
+		memcpy(&v, p + (size_t) idx[k] * sizeof(T), sizeof(T)); \
+		dst[k] = (int64) ((uint64) base + (uint64) v); \
+	} \
 }
 
 FOR_SEL_SCALAR(sift_cc_for_sel_u8_scalar, uint8)

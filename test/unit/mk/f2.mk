@@ -88,24 +88,24 @@ LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c $(PREA
 LIB_col/f2/build/stream_row_elems = core/par/arena.c col/f2/build/stream_write.c col/f2/build/stream_aux.c col/f2/build/stream_finish.c col/f2/build/stage_cursor.c col/granule/part/write.c col/granule/part/vers_codec.c
 
 LIB_col/f2/build/stage_claims = col/f2/build/stage.c col/f2/build/stage_merge.c col/f2/build/stage_slice.c col/f2/build/stage_cursor.c \
-                                col/f2/build/loser.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/sort.c col/f2/key/enc.c col/compress.c core/range.c col/f2/batch.c col/f2/build/stream_write.c col/f2/build/stream_aux.c col/f2/build/stream_finish.c
+                                col/f2/build/loser.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/sort.c col/f2/daymask.c col/f2/key/enc.c col/compress.c core/range.c col/f2/batch.c col/f2/build/stream_write.c col/f2/build/stream_aux.c col/f2/build/stream_finish.c
 
 LIB_col/f2/preagg/delta_fact = $(PREAGG_BUILD) col/f2/preagg/delta.c
 LIB_col/f2/preagg/v2_dist_lazy = col/f2/preagg/v2_add.c col/f2/preagg/engine.c $(PREAGG_SOA) $(PREAGG_SKETCH) col/f2/preagg/v2_stage.c col/compress.c
-LIB_col/f2/preagg/wire_compat = col/f2/preagg/v2.c col/f2/preagg/v2_stage.c col/f2/preagg/v2_add.c col/f2/preagg/v2_join.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/distinct_read.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/granule/part/vers_codec.c col/compress.c col/f2/defaults.c col/f2/key/enc.c col/f2/key/marks.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/lookup/raw_cube.c col/f2/lookup/read.c col/f2/lookup/route.c col/f2/mstats.c col/f2/part/agg_totals.c col/f2/preagg/cell_counts.c col/f2/rdep.c col/f2/stats.c core/par/arena.c
-LIB_col/f2/preagg/v2_soa_fact = col/f2/preagg/v2.c col/f2/preagg/v2_add.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/distinct_read.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/granule/part/vers_codec.c col/compress.c
+LIB_col/f2/preagg/wire_compat = col/f2/preagg/v2.c col/f2/preagg/v2_stage.c col/f2/preagg/v2_add.c col/f2/preagg/v2_join.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/distinct_read.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/f2/daymask.c col/granule/part/vers_codec.c col/compress.c col/f2/defaults.c col/f2/key/enc.c col/f2/key/marks.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/lookup/raw_cube.c col/f2/lookup/read.c col/f2/lookup/route.c col/f2/mstats.c col/f2/part/agg_totals.c col/f2/preagg/cell_counts.c col/f2/rdep.c col/f2/stats.c core/par/arena.c
+LIB_col/f2/preagg/v2_soa_fact = col/f2/preagg/v2.c col/f2/preagg/v2_add.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/distinct_read.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/f2/daymask.c col/granule/part/vers_codec.c col/compress.c
 LIB_col/f2/build_regress = $(PREAGG_BUILD) col/f2/build/stream_aux.c col/f2/build/stage_cursor.c col/f2/build/loser.c col/f2/rowbuf/sort.c core/f2/bulk_run.c core/f2/fsm/check.c core/f2/fsm/sweep.c
 
 TESTS += col/f2/stream_tranche
 AUTOSTUB += col/f2/stream_tranche
 XFLAGS_col/f2/stream_tranche = $(XFLAGS_BASE) -I$(B)/gen
-LIB_col/f2/stream_tranche = col/f2/build/stream_aux.c col/f2/build/stream_finish.c col/f2/build/stream_write.c col/f2/build/par.c col/f2/build/stage.c col/f2/build/stage_cursor.c col/f2/build/loser.c col/f2/key/marks.c col/f2/key/enc.c col/f2/batch.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/reorder.c col/f2/rowbuf/sort.c core/range.c
+LIB_col/f2/stream_tranche = col/f2/build/stream_aux.c col/f2/build/stream_finish.c col/f2/build/stream_write.c col/f2/build/par.c col/f2/build/stage.c col/f2/build/stage_cursor.c col/f2/build/loser.c col/f2/key/marks.c col/f2/key/enc.c col/f2/marks.c col/f2/meta_plan.c col/f2/batch.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/reorder.c col/f2/rowbuf/sort.c core/errctx.c core/f2/manifest/tree_io.c core/meta_peek.c core/range.c
 FX_col/f2/stream_tranche = $(B)/col/f2/stream_tranche_stubs.o
 $(B)/col/f2/stream_tranche.o: $(B)/gen/core/code_id.h
 
 LIB_col/f2/f24_blocked_wide_rowpack = col/compress.c core/par/arena.c
 
-LIB_col/f2/hybrid_join = core/par/arena.c $(CODEC_SRC) $(AGG_KERNELS) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c col/f2/compact/hybrid_dict.c col/f2/compact/hybrid_encode.c col/f2/compact/epoch.c col/f2/marks.c col/granule/part/join.c col/granule/part/vers_codec.c col/f2/part/agg_totals.c col/f2/rowbuf/cluster.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/reorder.c core/range.c col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c col/f2/tid/hash.c col/f2/aux_budget.c
+LIB_col/f2/hybrid_join = core/par/arena.c $(CODEC_SRC) $(AGG_KERNELS) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/granule/cfilt/simd.c col/granule/cfilt/simd_x86.c col/granule/cfilt/simd_neon.c col/like/simd.c col/like/x86.c col/like/neon.c col/f2/compact/digest.c col/f2/compact/hybrid_dict.c col/f2/compact/hybrid_encode.c col/f2/compact/epoch.c col/f2/daymask.c col/f2/marks.c col/granule/part/join.c col/granule/part/vers_codec.c col/f2/part/agg_totals.c col/f2/rowbuf/cluster.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/reorder.c core/range.c col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c col/f2/tid/hash.c col/f2/aux_budget.c
 FX_col/f2/hybrid_join = $(CPU)
 
 TESTS += col/f2/scope/pack
@@ -139,11 +139,11 @@ TESTS += agg/cost/card_int_range
 AUTOSTUB += agg/cost/card_int_range
 LIB_agg/cost/card_int_range = agg/cost/card_est.c col/f2/mstats.c col/kll.c core/cpu.c col/f2/agg/card_mstats.c col/f2/stats.c
 
-LIB_col/f2/compact/hybrid_dict = core/par/arena.c $(CODEC_SRC) $(AGG_KERNELS) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c core/errctx.c
+LIB_col/f2/compact/hybrid_dict = core/par/arena.c $(CODEC_SRC) $(AGG_KERNELS) col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/granule/cfilt/simd.c col/granule/cfilt/simd_x86.c col/granule/cfilt/simd_neon.c col/like/simd.c col/like/x86.c col/like/neon.c core/errctx.c
 FX_col/f2/compact/hybrid_dict = $(CPU)
 
 LIB_col/f2/compact/hybrid_splice = $(filter-out col/f2/preagg/v2_join.c,$(PREAGG_BUILD)) col/f2/key/enc.c col/f2/key/marks.c col/f2/aux_budget.c col/f2/stats.c col/granule/enc_str.c core/par/arena.c col/f2/mstats.c core/errctx.c
-LIB_col/f2/compact/hybrid_inputs = col/f2/compact/outputs.c col/f2/key/enc.c col/f2/key/marks.c col/f2/meta.c col/f2/part/format.c col/f2/preagg/decl.c core/f2/manifest/tree_io.c
+LIB_col/f2/compact/hybrid_inputs = col/f2/compact/outputs.c col/f2/key/enc.c col/f2/key/marks.c col/f2/meta.c col/f2/meta_plan.c col/f2/part/format.c col/f2/preagg/decl.c core/f2/manifest/tree_io.c
 LIB_col/f2/compact/plan = col/f2/compact/plan_due.c col/f2/compact/join.c col/f2/compact/ranges.c col/f2/compact/outputs.c col/f2/key/marks.c col/f2/key_sig.c col/f2/part/read.c col/granule/part/join.c
 $(B)/lib/col/f2/compact/plan_due.o: CFLAGS += -DSIFT_TESTING
 FX_col/f2/compact/plan = $(B)/col/f2/compact/plan_stubs.o
@@ -166,7 +166,7 @@ $(B)/lib/core/shm/dsmreg.o: $(B)/gen/core/code_id.h
 TESTS += col/f2/check_aux
 AUTOSTUB += col/f2/check_aux
 XFLAGS_col/f2/check_aux = -D_GNU_SOURCE -Wno-unused-function
-LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c $(PREAGG_SOA) $(PREAGG_SKETCH) col/f2/defaults.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/lookup/raw_cube.c col/f2/lookup/read.c col/f2/lookup/route.c col/f2/mstats.c col/f2/part/agg_totals.c col/f2/preagg/cell_counts.c col/f2/preagg/v2_read.c col/f2/rdep.c col/granule/part/vers_codec.c col/f2/preagg/distinct_read.c
+LIB_col/f2/check_aux = col/f2/key/enc.c col/f2/key/marks.c col/f2/stats.c $(PREAGG_SOA) $(PREAGG_SKETCH) col/f2/daymask.c col/f2/defaults.c col/f2/lookup/deps.c col/f2/lookup/deps_refs.c col/f2/lookup/raw_cube.c col/f2/lookup/read.c col/f2/lookup/route.c col/f2/mstats.c col/f2/part/agg_totals.c col/f2/preagg/cell_counts.c col/f2/preagg/v2_read.c col/f2/rdep.c col/granule/part/vers_codec.c col/f2/preagg/distinct_read.c
 
 LIB_col/f2/preagg_hybrid_safety = core/par/arena.c $(PREAGG_BUILD) col/f2/preagg/v2_read.c col/f2/preagg/delta.c
 

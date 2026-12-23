@@ -477,4 +477,5 @@ uint32 sift_post_window_count(const SiftPostingCursor *c) { pgshim_unreached("si
 int sift_post_window_max_bound(const SiftPostingCursor *c, uint32 win) { pgshim_unreached("sift_post_window_max_bound"); }
 uint32 sift_post_window_seek(SiftPostingCursor *c, uint32 start, uint32 gid) { pgshim_unreached("sift_post_window_seek"); }
 sift_cur * sift_seg_live_cursor(SiftSegment *seg, MemoryContext cx) { pgshim_unreached("sift_seg_live_cursor"); }
+bool sift_seg_apply_live_bounds(SiftSegment *seg, uint64 post_off, uint32 sb, const uint8 disk[SIFT_BLKS_PER_SB], uint8 out[SIFT_BLKS_PER_SB]) { pgshim_unreached("sift_seg_apply_live_bounds"); }
 uint64 sift_sr_prefetch_multi(const SiftMultiRange *ranges, int n) { pgshim_unreached("sift_sr_prefetch_multi"); }

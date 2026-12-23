@@ -55,7 +55,7 @@ LDLIBS   = -lm $(COLZ) $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS)
 CORE     = col/codec/codec col/codec/filter col/codec/get col/codec/policy col/codec/write col/codec/parse col/codec/blob col/codec/cold col/codec/kern col/codec/avx2 col/codec/avx512 col/codec/neon col/compress core/par/arena col/f1/kern/kern col/f1/kern/avx2 \
            col/f1/kern/avx512 col/f1/kern/neon col/f1/enc/enc col/schema col/f1/dict/dict col/f1/dict/order col/f1/dict/parse col/f1/dict/serialize col/f1/batch/batch col/f1/batch/unit col/f1/chunk col/f1/ctest col/f1/unit col/f1/unit_find col/shred/shred col/shred/dec col/shred/spec col/shred/kern col/shred/avx2 col/shred/avx512 col/shred/neon \
            bm25/kernels/kernels bm25/kernels/avx2 bm25/kernels/avx512 bm25/kernels/neon bm25/analyze/analyze bm25/analyze/config bm25/analyze/stem bm25/posting/posting bm25/posting/bmw128 bm25/posting/keys bm25/postw/postw bm25/postw/spool bm25/posblk bm25/pos bm25/bitmap/bitmap bm25/blob bm25/bitmap/scalar \
-           bm25/bitmap/avx2 bm25/bitmap/avx512 bm25/bitmap/neon core/cpu core/span core/par/arena core/spool
+           bm25/bitmap/avx2 bm25/bitmap/avx512 bm25/bitmap/neon core/span core/par/arena core/spool
 OBJ      = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/c/shim.o
 HDR      = $(wildcard $(SRC)/*/*.h $(SRC)/*/*/*.h $(SRC)/*/*/*/*.h $(SRC)/*/*/*/*/*.h) $(wildcard c/*.h) $(COMMON)/pgshim.h Makefile
 ifndef FZ_LIBFUZZER
@@ -103,7 +103,7 @@ $(OUT)/shred: $(OUT)/c/shred.o $(OBJ) $(DRIVER)
 F2SRC    = col/fsst col/codec/a $(basename $(GRANULE_WRITE) $(GRANULE_READ) $(F2_CUBE_READ) $(PREAGG_SOA)) col/f2/del/delvec col/f2/del/delvec_delta col/f2/del/delvec_v2 col/f2/del/delvec_write \
            col/f2/del/delvec_append core/f2/col_delta/col_delta core/f2/col_delta/batch_enc col/f2/cube/tstride \
            col/f2/part/format col/f2/part/read col/f2/part/sec_comp col/f2/preagg/v2_read col/f2/preagg/distinct_read col/skip/probe col/skip/build core/sbbf col/f2/aux_budget \
-           col/granule/filter col/granule/filter_a col/granule/cfilt/cc col/granule/cfilt/kern col/granule/cfilt/simd_x86 col/granule/cfilt/simd_neon \
+           col/granule/filter col/granule/filter_a col/granule/cfilt/cc col/granule/cfilt/kern \
            col/f2/pred/pred col/f2/pred/ext col/arr_img core/f2/bitscatter \
            col/f2/cube/build_run col/f2/cube/part_contrib core/collation
 F2OBJ    = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(F2SRC))) $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o $(OUT)/fx/crc.o $(OUT)/c/f2sec.o

@@ -684,6 +684,8 @@ struct SiftPreaggStream
 	SiftColIn  *shape;
 	const SiftDictEnc *const *dicts;
 	uint64		rows;
+	uint64		member_rows;
+	uint64		cube_elems[SIFT_PREAGG_MAX_CUBES];
 	const SiftPreaggSectionOpener *opener;
 	SiftSpool  *runs;
 	int			nruns;
@@ -774,7 +776,10 @@ stream_section(SiftPreaggStream *s, const SiftDictEnc *const *images, uint64 *le
 
 			if (!((cd->flags & SIFT_PCUBE_ELEMENTS) != 0 && cd->ndims > 1 &&
 				  (s->cubes[k].grp[i].nullmask & (1u << (cd->ndims - 1))) != 0))
+			{
 				b->cube_elems[k] += s->cubes[k].grp[i].rows;
+				s->cube_elems[k] += s->cubes[k].grp[i].rows;
+			}
 		}
 		MemoryContextSwitchTo(old);
 		max_groups = Max(max_groups, b->first[k][1]);
@@ -811,6 +816,7 @@ stream_spill_run(SiftPreaggStream *s)
 	sift_spool_write(s->runs, sec, hdr.len);
 	s->nruns++;
 	MemoryContextReset(s->run_cx);
+	s->build = NULL;
 #ifdef SIFT_TESTING
 	if (s->nruns == sift_test_preagg_cancel_runs)
 		QueryCancelPending = InterruptPending = true;
@@ -834,10 +840,17 @@ sift_preagg_stream_add(SiftPreaggStream *s, const SiftColIn *cols, int nrows,
 	MemoryContext old = MemoryContextSwitchTo(s->build->gcx);
 
 	if (selected == NULL)
+	{
 		s->build->member_rows += nrows;
+		s->member_rows += nrows;
+	}
 	else
 		for (int r = 0; r < nrows; r++)
-			s->build->member_rows += selected[r] ? 1 : 0;
+			if (selected[r])
+			{
+				s->build->member_rows++;
+				s->member_rows++;
+			}
 	bool		ok = true;
 
 	sift_preagg_budget_add_granule(s->budget, bytes, nrows, ncols);
@@ -913,12 +926,12 @@ sift_preagg_stream_finish(SiftPreaggStream *s, const SiftDictEnc *const *images,
 const uint64 *
 sift_preagg_stream_cube_elems(const SiftPreaggStream *s)
 {
-	return s != NULL && s->build != NULL ? s->build->cube_elems : NULL;
+	return s != NULL ? s->cube_elems : NULL;
 }
 
 uint64
 sift_preagg_stream_member_rows(const SiftPreaggStream *s)
 {
-	return s != NULL && s->build != NULL ? s->build->member_rows : 0;
+	return s != NULL ? s->member_rows : 0;
 }
 

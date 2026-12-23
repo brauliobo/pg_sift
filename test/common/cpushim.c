@@ -26,6 +26,12 @@ const char *const kt_level_name[] = {"scalar", "neon"};
 const char *const kt_level_name[] = {"scalar", "avx2", "avx512"};
 #endif
 
+const char *
+sift_simd_level_name(SiftSimdLevel level)
+{
+	return kt_level_name[Min(level, SIFT_SIMD_TOP)];
+}
+
 void
 sift_cpu_register(SiftDispatchRebind fn)
 {

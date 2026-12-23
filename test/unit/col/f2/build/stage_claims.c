@@ -570,6 +570,8 @@ void sift_f2_col_stats_finish(void) { pgshim_unreached("sift_f2_col_stats_finish
 void sift_f2_kll_add_col(SiftF2KllBuild *b, int slot, const SiftColIn *c, uint32 nrows) { pgshim_unreached("sift_f2_kll_add_col"); }
 void sift_f2_kll_add_section(SiftF2KllBuild *b, SiftSecInput *secs, int *nsec) { pgshim_unreached("sift_f2_kll_add_section"); }
 SiftF2KllBuild * sift_f2_kll_begin(MemoryContext cxt, const SiftF2KllCols *cols, uint64 part_gen) { pgshim_unreached("sift_f2_kll_begin"); }
+void sift_f2_marks_add_granule_sub(void) { pgshim_unreached("sift_f2_marks_add_granule_sub"); }
+void sift_f2_marks_cell_val(void) { pgshim_unreached("sift_f2_marks_cell_val"); }
 void sift_f2_rel_key_spec(void) { pgshim_unreached("sift_f2_rel_key_spec"); }
 void sift_f2_unique_order_visit(void) { pgshim_unreached("sift_f2_unique_order_visit"); }
 void sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, struct SiftBulkRun **run_out) { pgshim_unreached("sift_fsm_alloc_bulk_extent"); }
@@ -580,7 +582,11 @@ void sift_granule_chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const Sift
 void sift_granule_summarize(uint32 g, int cnt, int nc, const SiftGranuleIn *gi, const SiftColIn *gcols, const char *rec, SiftGranuleDesc *gd, SiftTidIndexEntry *tix, uint32 *tid_end, SiftZone *zones_out, Size zone_stride, const Oid *range_types, int time_col, uint32 *tstride_off, const TransactionId *xmin, const CommandId *cmin, const SiftDictEnc *const *dicts, SiftGranuleSummaryState *st) { pgshim_unreached("sift_granule_summarize"); }
 void sift_granule_xid_bounds(const TransactionId *xmin, int cnt, SiftGranuleIn *gi) { pgshim_unreached("sift_granule_xid_bounds"); }
 void sift_key_marks_add(void) { pgshim_unreached("sift_key_marks_add"); }
+void sift_key_marks_add_sub(void) { pgshim_unreached("sift_key_marks_add_sub"); }
+void sift_key_marks_aux_bytes(void) { pgshim_unreached("sift_key_marks_aux_bytes"); }
 void sift_key_marks_begin(void) { pgshim_unreached("sift_key_marks_begin"); }
+void sift_key_marks_cap_subgran(void) { pgshim_unreached("sift_key_marks_cap_subgran"); }
+void sift_key_marks_enable_subgran(void) { pgshim_unreached("sift_key_marks_enable_subgran"); }
 void sift_key_marks_finish(void) { pgshim_unreached("sift_key_marks_finish"); }
 void sift_key_marks_sound(void) { pgshim_unreached("sift_key_marks_sound"); }
 uint16 sift_meta_resolve_minor(Relation rel) { pgshim_unreached("sift_meta_resolve_minor"); }

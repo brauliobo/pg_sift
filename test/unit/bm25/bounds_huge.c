@@ -143,3 +143,5 @@ main(void)
 	pgshim_reset();
 	return sift_check_summary();
 }
+
+bool sift_seg_apply_live_bounds(SiftSegment *seg, uint64 post_off, uint32 sb, const uint8 disk[SIFT_BLKS_PER_SB], uint8 out[SIFT_BLKS_PER_SB]) { pgshim_unreached("sift_seg_apply_live_bounds"); }

@@ -42,7 +42,7 @@ sift_frames_put(StringInfo s, int nn, SiftFramePut put, void *arg)
 bool
 sift_chunk_framed(const SiftChunk *c)
 {
-	return (c->ref->enc & SIFT_ENC_FRAMED) != 0;
+	return c->ref != NULL && (c->ref->enc & SIFT_ENC_FRAMED) != 0;
 }
 
 /* Frame f of the chunk: its bytes and their length, and how many values it holds */

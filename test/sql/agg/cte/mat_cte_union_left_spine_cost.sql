@@ -157,7 +157,7 @@ CALL run_case(1, 'union_left_spine_underest_cte', $q$
         GROUP BY period
     ) agg ON p.period = agg.period
     ORDER BY p.period
-$q$, 100);
+$q$, 1000);
 
 -- 2. Direct VALUES bucket join (collapsed shape) inside LEFT JOIN period spine
 CALL run_case(2, 'direct_values_left_spine_underest_cte', $q$
@@ -195,7 +195,7 @@ CALL run_case(2, 'direct_values_left_spine_underest_cte', $q$
         GROUP BY u.period
     ) agg ON p.period = agg.period
     ORDER BY p.period
-$q$, 100);
+$q$, 1000);
 
 -- 3. Genuinely tiny 1-row PK lookup in MATERIALIZED CTE keeps using Nested Loop
 CALL run_case(3, 'union_left_spine_tiny_pk_cte', $q$

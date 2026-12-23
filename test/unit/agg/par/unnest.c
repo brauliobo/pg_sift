@@ -642,6 +642,7 @@ void sift_agg_resid_filter_head(SiftAggResid *r, int dim, int n, const SiftVec *
 void sift_agg_result_put(void) { pgshim_unreached("sift_agg_result_put"); }
 void sift_agg_result_vec_type(void) { pgshim_unreached("sift_agg_result_vec_type"); }
 void sift_clause_eval(void) { pgshim_unreached("sift_clause_eval"); }
+void sift_clause_pred_reach(void) { pgshim_unreached("sift_clause_pred_reach"); }
 int64 sift_col_numeric_key(int scale, Datum value, SiftColRound round) { pgshim_unreached("sift_col_numeric_key"); }
 bool sift_col_numeric_key_fits(int scale, Datum value) { pgshim_unreached("sift_col_numeric_key_fits"); }
 bool sift_conn_has(const SiftConnKeys *k, int64 key) { pgshim_unreached("sift_conn_has"); }

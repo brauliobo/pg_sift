@@ -42,6 +42,7 @@ static int	lock_attempts;
 
 bool sift_maint_standby_streams(void) { return streaming; }
 bool sift_maint_standby_blocks_tail(void) { return sift_standby_conflicts && sift_maint_standby_streams(); }
+SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel) { return (SiftFsmQuarantinePeek) {0}; }
 bool sift_worker_should_yield(Oid db) { return higher_tier_waiting; }
 void sift_maint_step_note_cut(void) {}
 void sift_maint_note_tail_deferred(Oid db) { (void) db; }
