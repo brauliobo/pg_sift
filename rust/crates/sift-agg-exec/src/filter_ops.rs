@@ -1,0 +1,268 @@
+//! Safe vectorized predicate & bitmap evaluation primitives (`#![forbid(unsafe_code)]`).
+//!
+//! Drained from `flip5_agg_exec/filter_eval.rs`.
+
+use sift_simd::agg::f8_cmp;
+use sift_vec::VEC_WORDS;
+
+/// Predicate operator constants matching `SiftPredOp` (`src/agg/filter/eval.h`).
+pub const SPO_EQ: u32 = 0;
+pub const SPO_NE: u32 = 1;
+pub const SPO_LT: u32 = 2;
+pub const SPO_LE: u32 = 3;
+pub const SPO_GT: u32 = 4;
+pub const SPO_GE: u32 = 5;
+
+/// Tests whether comparison result `c` satisfies predicate operator `op`.
+#[inline]
+#[must_use]
+pub const fn op_holds(op: u32, c: i32) -> bool {
+    match op {
+        SPO_EQ => c == 0,
+        SPO_NE => c != 0,
+        SPO_LT => c < 0,
+        SPO_LE => c <= 0,
+        SPO_GT => c > 0,
+        _ => c >= 0,
+    }
+}
+
+/// Three-way comparison for `i64`.
+#[inline]
+#[must_use]
+pub const fn cmp_i64(a: i64, b: i64) -> i32 {
+    if a < b {
+        -1
+    } else if a > b {
+        1
+    } else {
+        0
+    }
+}
+
+/// Initializes a batch active bitmask for `n_rows` from an optional input mask.
+pub fn init_active_mask(
+    n_rows: usize,
+    active: Option<&[u64]>,
+    dst: &mut [u64; VEC_WORDS],
+) -> usize {
+    let words = n_rows.div_ceil(64).min(VEC_WORDS);
+    dst.fill(0);
+    for (w, slot) in dst.iter_mut().enumerate().take(words) {
+        *slot = if let Some(act) = active {
+            act[w]
+        } else if w + 1 < words || (n_rows & 63) == 0 {
+            u64::MAX
+        } else {
+            (1u64 << (n_rows & 63)) - 1
+        };
+    }
+    words
+}
+
+/// Evaluates `IS NULL` / `IS NOT NULL` over `words` bitmap words.
+pub fn eval_null_pred_mask(
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    nan: Option<&[u64]>,
+    want_not_null: bool,
+    res: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+) {
+    for w in 0..words {
+        let rows = res[w] & !any[w];
+        if rows == 0 {
+            continue;
+        }
+        let vv = if all_valid {
+            u64::MAX
+        } else {
+            valid.map_or(0, |v| v[w])
+        };
+        let vn = nan.map_or(0, |n| n[w]);
+        let vm = vv | vn;
+        any[w] |= rows & if want_not_null { vm } else { !vm };
+    }
+}
+
+/// Evaluates a predicate closure over every active valid row not yet set in `any`.
+#[inline]
+pub fn eval_valid_rows_mask(
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+    mut pred: impl FnMut(usize) -> bool,
+) {
+    for w in 0..words {
+        let vm = if all_valid {
+            u64::MAX
+        } else {
+            valid.map_or(0, |v| v[w])
+        };
+        let mut rows = (src_mask[w] & !any[w]) & vm;
+        while rows != 0 {
+            let bit = rows.trailing_zeros() as usize;
+            rows &= rows - 1;
+            if pred(64 * w + bit) {
+                any[w] |= 1u64 << bit;
+            }
+        }
+    }
+}
+
+/// Marks all active valid rows (used when a dict32 LUT matches all/none with negation).
+pub fn mark_all_valid_rows(
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+) {
+    for w in 0..words {
+        let vm = if all_valid {
+            u64::MAX
+        } else {
+            valid.map_or(0, |v| v[w])
+        };
+        any[w] |= (src_mask[w] & !any[w]) & vm;
+    }
+}
+
+/// Evaluates `col <op> rhs` for `i32` lane slices.
+pub fn eval_i32_cmp_mask(
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    data: &[i32],
+    op: u32,
+    rhs: i64,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+) {
+    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
+        op_holds(op, cmp_i64(i64::from(data[r]), rhs))
+    });
+}
+
+/// Evaluates `col <op> rhs` for `i64` / `num64` lane slices.
+pub fn eval_i64_cmp_mask(
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    data: &[i64],
+    op: u32,
+    rhs: i64,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+) {
+    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
+        op_holds(op, cmp_i64(data[r], rhs))
+    });
+}
+
+/// Evaluates `col <op> rhs` for `bool` (`u8`) lane slices.
+pub fn eval_bool_cmp_mask(
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    data: &[u8],
+    op: u32,
+    rhs: i64,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+) {
+    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
+        op_holds(op, cmp_i64(i64::from(data[r]), rhs))
+    });
+}
+
+/// Evaluates `col <op> rhs` for `f64` lane slices using PostgreSQL `float8` total order.
+pub fn eval_f64_cmp_mask(
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    data: &[f64],
+    op: u32,
+    rhs: f64,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+) {
+    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
+        op_holds(op, f8_cmp(data[r], rhs))
+    });
+}
+
+/// Typed scalar lane slice for vectorized comparison predicates.
+#[derive(Clone, Copy, Debug)]
+pub enum ScalarCol<'a> {
+    I32(&'a [i32]),
+    I64(&'a [i64]),
+    Bool(&'a [u8]),
+    F64(&'a [f64]),
+}
+
+/// Evaluates `col <op> rhs` for any supported scalar column lane slice.
+#[allow(clippy::too_many_arguments)]
+pub fn eval_scalar_cmp_mask(
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    col: ScalarCol<'_>,
+    op: u32,
+    rhs_i: i64,
+    rhs_f: f64,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+) {
+    match col {
+        ScalarCol::I32(data) => {
+            eval_i32_cmp_mask(words, all_valid, valid, data, op, rhs_i, src_mask, any)
+        }
+        ScalarCol::I64(data) => {
+            eval_i64_cmp_mask(words, all_valid, valid, data, op, rhs_i, src_mask, any)
+        }
+        ScalarCol::Bool(data) => {
+            eval_bool_cmp_mask(words, all_valid, valid, data, op, rhs_i, src_mask, any)
+        }
+        ScalarCol::F64(data) => {
+            eval_f64_cmp_mask(words, all_valid, valid, data, op, rhs_f, src_mask, any)
+        }
+    }
+}
+
+/// Evaluates a `DICT32` predicate via a prebuilt code lookup table `lut[..dn]`.
+pub fn eval_dict32_lut_mask(
+    words: usize,
+    all_valid: bool,
+    valid: Option<&[u64]>,
+    codes: &[u32],
+    lut: &[u8],
+    neg: bool,
+    src_mask: &[u64; VEC_WORDS],
+    any: &mut [u64; VEC_WORDS],
+) {
+    let dn = lut.len();
+    eval_valid_rows_mask(words, all_valid, valid, src_mask, any, |r| {
+        let code = codes[r] as usize;
+        let hit = code < dn && lut[code] != 0;
+        hit != neg
+    });
+}
+
+/// Intersects `res[..words] &= any[..words]` and returns whether any bit remains live.
+#[inline]
+pub fn intersect_mask_live(
+    words: usize,
+    res: &mut [u64; VEC_WORDS],
+    any: &[u64; VEC_WORDS],
+) -> bool {
+    let mut live = 0u64;
+    for w in 0..words {
+        res[w] &= any[w];
+        live |= res[w];
+    }
+    live != 0
+}

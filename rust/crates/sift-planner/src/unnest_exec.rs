@@ -1,0 +1,331 @@
+//! Pure-Rust bitmap & array-layout kernels for `src/agg/unnest/unnest.h`.
+
+use crate::agg2_core::unnest_float_to_int;
+
+pub const SIFT_UNNEST_NONE: u32 = u32::MAX;
+
+/// C-ABI mirror of `SiftUnnestCursor` (`src/agg/unnest/unnest.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftUnnestCursor {
+    pub parent: u32,
+    pub elem: u32,
+    pub in_parent: bool,
+    pub emitted: bool,
+}
+
+#[inline]
+pub const fn range_mask(w: u32, from: u32, to: u32) -> u64 {
+    let mut m = !0u64;
+    if w == (from >> 6) {
+        m &= !0u64 << (from & 63);
+    }
+    if w == ((to - 1) >> 6) && (to & 63) != 0 {
+        m &= (1u64 << (to & 63)) - 1;
+    }
+    m
+}
+
+#[inline]
+pub fn opt_bit_at(mask: Option<&[u64]>, i: u32) -> bool {
+    match mask {
+        None => true,
+        Some(m) => ((m[(i >> 6) as usize] >> (i & 63)) & 1) != 0,
+    }
+}
+
+#[inline]
+pub fn next_elem(mask: Option<&[u64]>, mut from: u32, to: u32) -> u32 {
+    let Some(m) = mask else {
+        return from;
+    };
+    while from < to {
+        let w = m[(from >> 6) as usize] >> (from & 63);
+        if w != 0 {
+            return to.min(from + w.trailing_zeros());
+        }
+        from = (from | 63) + 1;
+    }
+    to
+}
+
+/// Counts set bits of `bits` in `[lo, hi)`.
+pub fn unnest_count_bits(bits: Option<&[u64]>, lo: u32, hi: u32) -> u32 {
+    if lo >= hi {
+        return 0;
+    }
+    let Some(b) = bits else {
+        return hi - lo;
+    };
+    let mut n = 0u32;
+    let w_lo = lo >> 6;
+    let w_hi = (hi - 1) >> 6;
+    for w in w_lo..=w_hi {
+        n += (b[w as usize] & range_mask(w, lo, hi)).count_ones();
+    }
+    n
+}
+
+/// Expands at most `parent_idx.len()` `(parent_idx, elem_idx)` pairs.
+#[allow(clippy::too_many_arguments)]
+pub fn unnest_expand(
+    n_parents: u32,
+    offsets: &[u32],
+    parent_mask: Option<&[u64]>,
+    elem_mask: Option<&[u64]>,
+    poison: Option<&[u64]>,
+    doc_valid: Option<&[u64]>,
+    left: bool,
+    cur: &mut CSiftUnnestCursor,
+    parent_idx: &mut [u32],
+    elem_idx: &mut [u32],
+    mut fallback: Option<&mut [u64]>,
+) -> u32 {
+    let cap = parent_idx.len().min(elem_idx.len()) as u32;
+    let mut out = 0u32;
+    while cur.parent < n_parents && out < cap {
+        let p = cur.parent;
+        if !opt_bit_at(parent_mask, p) {
+            cur.parent += 1;
+            continue;
+        }
+        if poison.is_some() && opt_bit_at(poison, p) {
+            if let Some(fb) = fallback.as_deref_mut() {
+                fb[(p >> 6) as usize] |= 1u64 << (p & 63);
+            }
+            cur.parent += 1;
+            continue;
+        }
+        if !cur.in_parent {
+            cur.elem = if opt_bit_at(doc_valid, p) {
+                offsets[p as usize]
+            } else {
+                offsets[(p + 1) as usize]
+            };
+            cur.in_parent = true;
+            cur.emitted = false;
+        }
+        let to = offsets[(p + 1) as usize];
+        cur.elem = next_elem(elem_mask, cur.elem, to);
+        if cur.elem < to {
+            parent_idx[out as usize] = p;
+            elem_idx[out as usize] = cur.elem;
+            out += 1;
+            cur.elem += 1;
+            cur.emitted = true;
+            continue;
+        }
+        if left && !cur.emitted {
+            parent_idx[out as usize] = p;
+            elem_idx[out as usize] = SIFT_UNNEST_NONE;
+            out += 1;
+        }
+        cur.parent += 1;
+        cur.in_parent = false;
+    }
+    out
+}
+
+/// Sets `true_out[p]` if parent `p` has any hit in `hits` and `known_out[p]` if valid.
+pub fn unnest_any(
+    n_parents: u32,
+    offsets: &[u32],
+    hits: Option<&[u64]>,
+    parent_mask: Option<&[u64]>,
+    doc_valid: Option<&[u64]>,
+    true_out: &mut [u64],
+    known_out: &mut [u64],
+) {
+    true_out.fill(0);
+    known_out.fill(0);
+    for p in 0..n_parents {
+        if !opt_bit_at(parent_mask, p) || !opt_bit_at(doc_valid, p) {
+            continue;
+        }
+        let from = offsets[p as usize];
+        let to = offsets[(p + 1) as usize];
+        let hit = next_elem(hits, from, to) < to;
+        let w = (p >> 6) as usize;
+        let b = p & 63;
+        known_out[w] |= 1u64 << b;
+        true_out[w] |= u64::from(hit) << b;
+    }
+}
+
+/// Computes per-parent pair counts into `weight` and returns their sum.
+#[allow(clippy::too_many_arguments)]
+pub fn unnest_weights(
+    n_parents: u32,
+    offsets: &[u32],
+    parent_mask: Option<&[u64]>,
+    elem_mask: Option<&[u64]>,
+    poison: Option<&[u64]>,
+    doc_valid: Option<&[u64]>,
+    left: bool,
+    weight: &mut [u32],
+    mut fallback: Option<&mut [u64]>,
+) -> u64 {
+    weight.fill(0);
+    let mut total = 0u64;
+    let mut p = next_elem(parent_mask, 0, n_parents);
+    while p < n_parents {
+        if poison.is_some() && opt_bit_at(poison, p) {
+            if let Some(fb) = fallback.as_deref_mut() {
+                fb[(p >> 6) as usize] |= 1u64 << (p & 63);
+            }
+        } else {
+            let mut w = if opt_bit_at(doc_valid, p) {
+                unnest_count_bits(elem_mask, offsets[p as usize], offsets[(p + 1) as usize])
+            } else {
+                0
+            };
+            if w == 0 && left {
+                w = 1;
+            }
+            weight[p as usize] = w;
+            total += u64::from(w);
+        }
+        p = next_elem(parent_mask, p + 1, n_parents);
+    }
+    total
+}
+
+/// Builds the surviving element bitmap across live non-poison parents, returning `(count, lo, hi)`.
+pub fn unnest_elem_mask(
+    n_parents: u32,
+    offsets: &[u32],
+    parent_mask: Option<&[u64]>,
+    elem_mask: Option<&[u64]>,
+    poison: Option<&[u64]>,
+    doc_valid: Option<&[u64]>,
+    out: &mut [u64],
+) -> (u32, u32, u32) {
+    let lo_v = offsets[0];
+    let hi_v = offsets[n_parents as usize];
+    if lo_v >= hi_v {
+        return (0, lo_v, hi_v);
+    }
+    let w_start = (lo_v >> 6) as usize;
+    let w_end = ((hi_v - 1) >> 6) as usize;
+    out[w_start..=w_end].fill(0);
+    let mut p = next_elem(parent_mask, 0, n_parents);
+    while p < n_parents {
+        let from = offsets[p as usize];
+        let to = offsets[(p + 1) as usize];
+        let keep_parent =
+            from < to && opt_bit_at(doc_valid, p) && !(poison.is_some() && opt_bit_at(poison, p));
+        if keep_parent {
+            for w in (from >> 6)..=((to - 1) >> 6) {
+                let em = elem_mask.map_or(!0u64, |m| m[w as usize]);
+                out[w as usize] |= range_mask(w, from, to) & em;
+            }
+        }
+        p = next_elem(parent_mask, p + 1, n_parents);
+    }
+    (unnest_count_bits(Some(out), lo_v, hi_v), lo_v, hi_v)
+}
+
+/// Counts selected elements in `[lo, hi)` directly into a 1D or 2D dictionary-code cell table.
+#[allow(clippy::too_many_arguments)]
+pub fn unnest_count_codes(
+    code0: &[u32],
+    valid0: Option<&[u64]>,
+    code1: Option<&[u32]>,
+    valid1: Option<&[u64]>,
+    ncodes1: u32,
+    sel: Option<&[u64]>,
+    lo: u32,
+    hi: u32,
+    cells: &mut [u64],
+) {
+    if lo >= hi {
+        return;
+    }
+    let stride = if code1.is_some() { ncodes1 + 1 } else { 1 };
+    for w in (lo >> 6)..=((hi - 1) >> 6) {
+        let sel_w = sel.map_or(!0u64, |s| s[w as usize]);
+        let mut bits = sel_w & range_mask(w, lo, hi);
+        while bits != 0 {
+            let e = w * 64 + bits.trailing_zeros();
+            bits &= bits - 1;
+            let s0 = if opt_bit_at(valid0, e) {
+                code0[e as usize] + 1
+            } else {
+                0
+            };
+            let s1 = match code1 {
+                Some(c1) if opt_bit_at(valid1, e) => c1[e as usize] + 1,
+                _ => 0,
+            };
+            let idx = (u64::from(s0) * u64::from(stride) + u64::from(s1)) as usize;
+            cells[idx] += 1;
+        }
+    }
+}
+
+/// Evaluates EXISTS / semi-hit over elements for each live parent.
+pub fn unnest_semi(
+    n_parents: u32,
+    offsets: &[u32],
+    parent_mask: Option<&[u64]>,
+    elem_mask: Option<&[u64]>,
+    poison: Option<&[u64]>,
+    doc_valid: Option<&[u64]>,
+    hit_out: &mut [u64],
+    mut fallback: Option<&mut [u64]>,
+) -> u32 {
+    hit_out.fill(0);
+    let mut n = 0u32;
+    let mut p = next_elem(parent_mask, 0, n_parents);
+    while p < n_parents {
+        if poison.is_some() && opt_bit_at(poison, p) {
+            if let Some(fb) = fallback.as_deref_mut() {
+                fb[(p >> 6) as usize] |= 1u64 << (p & 63);
+            }
+        } else if opt_bit_at(doc_valid, p) {
+            let from = offsets[p as usize];
+            let to = offsets[(p + 1) as usize];
+            if next_elem(elem_mask, from, to) < to {
+                hit_out[(p >> 6) as usize] |= 1u64 << (p & 63);
+                n += 1;
+            }
+        }
+        p = next_elem(parent_mask, p + 1, n_parents);
+    }
+    n
+}
+
+/// Converts raw `u64` cells (bit-cast `f64`s) in place to signed integers of width `bits`,
+/// marking failing parents in `poison`.
+pub fn unnest_int_cells(
+    offsets: &[u32],
+    bits: i32,
+    null_raises: bool,
+    cells: &mut [u64],
+    valid: Option<&[u64]>,
+    poison: &mut [u64],
+) {
+    let mut p = 0u32;
+    for (e_idx, cell) in cells.iter_mut().enumerate() {
+        let e = e_idx as u32;
+        let ok = if opt_bit_at(valid, e) {
+            if bits == 0 {
+                true
+            } else if let Some(iv) = unnest_float_to_int(bits, f64::from_bits(*cell)) {
+                *cell = iv as u64;
+                true
+            } else {
+                false
+            }
+        } else {
+            !null_raises
+        };
+        if ok {
+            continue;
+        }
+        while offsets[(p + 1) as usize] <= e {
+            p += 1;
+        }
+        poison[(p >> 6) as usize] |= 1u64 << (p & 63);
+    }
+}

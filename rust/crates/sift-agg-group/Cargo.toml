@@ -1,0 +1,17 @@
+[package]
+name = "sift-agg-group"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sift-abi = { workspace = true }
+sift-host = { workspace = true }
+sift-vec = { workspace = true }
+sift-ht = { workspace = true }
+sift-agg-vexpr = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,642 @@
+//! Safe Rust ranking, coverage, fallback classification, and planner selection
+//! for `preagg_source.c`, `preagg_stored.c`, `preagg_plan.c`, and `late_stats.c`.
+
+use core::cmp::Ordering;
+use core::sync::atomic::{AtomicU64, Ordering as AtomicOrd};
+
+/// Number of `SIFT_TESTING` late-materialization counters (`SIFT_EL_COUNT`).
+pub const SIFT_EL_COUNT: usize = 9;
+
+/// Thread-safe bank of `SIFT_EL_COUNT` `AtomicU64` counters (`late_stats.c`).
+#[derive(Debug)]
+pub struct LateStatsBank {
+    vals: [AtomicU64; SIFT_EL_COUNT],
+}
+
+impl Default for LateStatsBank {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LateStatsBank {
+    pub const fn new() -> Self {
+        Self {
+            vals: [const { AtomicU64::new(0) }; SIFT_EL_COUNT],
+        }
+    }
+
+    #[inline]
+    pub fn add(&self, id: i32, n: u64) {
+        if n == 0 || id < 0 || (id as usize) >= SIFT_EL_COUNT {
+            return;
+        }
+        self.vals[id as usize].fetch_add(n, AtomicOrd::Relaxed);
+    }
+
+    pub fn snapshot(&self, reset: bool) -> [u64; SIFT_EL_COUNT] {
+        let mut out = [0u64; SIFT_EL_COUNT];
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = if reset {
+                self.vals[i].swap(0, AtomicOrd::Relaxed)
+            } else {
+                self.vals[i].load(AtomicOrd::Relaxed)
+            };
+        }
+        out
+    }
+}
+
+// ---- Preagg calendar / dimension kind helpers ----
+
+pub const SIFT_DATEBIN_MINUTE: i64 = 60_000_000;
+pub const SIFT_DATEBIN_HOUR: i64 = 3_600_000_000;
+pub const SIFT_DATEBIN_DAY: i64 = 86_400_000_000;
+pub const SIFT_DATEBIN_MONTH: i64 = -1;
+pub const SIFT_DATEBIN_WEEK: i64 = -2;
+pub const SIFT_DATEBIN_QUARTER: i64 = -3;
+pub const SIFT_DATEBIN_YEAR: i64 = -4;
+
+pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
+pub const SIFT_PDIM_MONTH: u8 = 4;
+pub const SIFT_PDIM_TS_DAY: u8 = 5;
+pub const SIFT_PDIM_DATE_DAY: u8 = 12;
+pub const SIFT_PDIM_DATE_MONTH: u8 = 13;
+pub const SIFT_PDIM_DATE_YEAR: u8 = 18;
+pub use sift_abi::format::SIFT_PDIM_IMAGE32;
+
+pub use sift_abi::col::{SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
+
+pub use sift_abi::format::{SIFT_PART_FLAG_UNFROZEN, SIFT_PCUBE_PER_FACT};
+
+pub const SPV_CLEAN: u32 = 1;
+pub const SPV_SETTLED_DV: u32 = 2;
+pub const SPV_LIVE_DV: u32 = 3;
+
+pub const SIFT_DERIVED_GLOBAL_MEMBER: u32 = 1 << 2;
+pub const SIFT_DERIVED_BATCH_DV: u32 = 1 << 8;
+pub const SIFT_DERIVED_PART_PARTIALS: u32 = 1 << 11;
+pub const SIFT_DERIVED_BATCH_CD: u32 = 1 << 12;
+pub const SIFT_DERIVED_GRANULE_LINKS: u8 = 3;
+
+#[inline]
+pub const fn preagg_dict_dim(kind: u8) -> bool {
+    kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32
+}
+
+#[inline]
+pub const fn preagg_month_dim(kind: u8) -> bool {
+    kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH
+}
+
+#[inline]
+pub const fn preagg_trunc_is_date(kind: u8) -> bool {
+    kind >= SIFT_PDIM_DATE_DAY && kind <= SIFT_PDIM_DATE_YEAR
+}
+
+#[inline]
+pub const fn preagg_trunc_stride(kind: u8) -> i64 {
+    match sift_f2_preagg::DimKind::from_u8(kind) {
+        Some(dk) => sift_f2_preagg::spec::trunc_stride(dk),
+        None => 0,
+    }
+}
+
+#[inline]
+pub const fn preagg_trunc_refines(source: i64, target: i64) -> bool {
+    sift_f2_preagg::spec::trunc_refines(source, target)
+}
+
+/// Checks whether cube `(dim_leaves, dim_kinds)` covers `leaf` at calendar grain
+/// `target_stride` (`sift_preagg_cube_has_cal_leaf`).
+#[inline]
+pub fn cube_has_cal_leaf(
+    dim_leaves: &[u16],
+    dim_kinds: &[u8],
+    leaf: i32,
+    target_stride: i64,
+    date_source: bool,
+) -> bool {
+    for (&dl, &kind) in dim_leaves.iter().zip(dim_kinds.iter()) {
+        if i32::from(dl) != leaf {
+            continue;
+        }
+        let stride = preagg_trunc_stride(kind);
+        if kind == SIFT_PDIM_INT64
+            || (kind == SIFT_PDIM_MONTH
+                && date_source
+                && preagg_trunc_refines(SIFT_DATEBIN_MONTH, target_stride))
+            || (stride != 0
+                && preagg_trunc_is_date(kind) == date_source
+                && preagg_trunc_refines(stride, target_stride))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Checks whether cube covers a required attribute leaf (`preagg_source.c:cube_has_req_leaf`).
+#[inline]
+pub fn cube_has_req_leaf(
+    dim_leaves: &[u16],
+    dim_kinds: &[u8],
+    col_types: &[u8],
+    leaf: i32,
+    is_str: bool,
+    month_inv: bool,
+) -> bool {
+    if leaf < 0 || (leaf as usize) >= col_types.len() {
+        return true;
+    }
+    let ct = col_types[leaf as usize];
+    for (&dl, &kind) in dim_leaves.iter().zip(dim_kinds.iter()) {
+        if i32::from(dl) != leaf {
+            continue;
+        }
+        if is_str {
+            if kind == SIFT_PDIM_DICT32 {
+                return true;
+            }
+        } else if kind == SIFT_PDIM_INT64
+            || (ct == SIFT_COLT_DATE && kind == SIFT_PDIM_DATE_DAY)
+            || (month_inv && preagg_month_dim(kind))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Finest temporal grain present in a cube (`sift_preagg_cube_time_grain`).
+#[inline]
+pub fn cube_time_grain(dim_leaves: &[u16], dim_kinds: &[u8], col_types: &[u8]) -> u8 {
+    let mut finest = 0u8;
+    for (&dl, &kind) in dim_leaves.iter().zip(dim_kinds.iter()) {
+        let g = if kind == SIFT_PDIM_MONTH {
+            3
+        } else if kind == SIFT_PDIM_INT64 {
+            match col_types.get(usize::from(dl)).copied().unwrap_or(0) {
+                SIFT_COLT_DATE => 5,
+                SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ => 8,
+                _ => 0,
+            }
+        } else {
+            match preagg_trunc_stride(kind) {
+                SIFT_DATEBIN_YEAR => 1,
+                SIFT_DATEBIN_QUARTER => 2,
+                SIFT_DATEBIN_MONTH => 3,
+                SIFT_DATEBIN_WEEK => 4,
+                SIFT_DATEBIN_DAY => 5,
+                SIFT_DATEBIN_HOUR => 6,
+                SIFT_DATEBIN_MINUTE => 7,
+                _ => 0,
+            }
+        };
+        if g > finest {
+            finest = g;
+        }
+    }
+    finest
+}
+
+/// Fallback reason slug (`sift_preagg_fallback_slug`). Returns `None` for `FB_NONE` (0).
+#[inline]
+pub const fn preagg_fallback_slug(reason: u32) -> Option<&'static str> {
+    match reason {
+        0 => None,
+        1 => Some("pending_delete"),
+        2 => Some("col_delta_pending_delete"),
+        3 => Some("col_delta_unapplied"),
+        4 => Some("part_not_stored"),
+        5 => Some("record_uncovered"),
+        6 => Some("granule_not_stored"),
+        7 => Some("col_delta_mismatch"),
+        8 => Some("dv_mismatch"),
+        9 => Some("dv_unsettled"),
+        10 => Some("part_bind_failed"),
+        11 => Some("preds_unanswerable"),
+        12 => Some("empty_cells"),
+        13 => Some("live_prepare_failed"),
+        14 => Some("fold_failed"),
+        15 => Some("per_row_visibility"),
+        16 => Some("granule_not_visible"),
+        17 => Some("part_multi_granule"),
+        18 => Some("stored_open_failed"),
+        19 => Some("stored_quals_unusable"),
+        _ => Some("unknown"),
+    }
+}
+
+/// Ranking key for one stored preagg index (`preagg_source.c:cmp_stored_leanest`).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct StoredRankKey {
+    pub orig_idx: usize,
+    pub oid: u32,
+    pub cov_miss: i32,
+    pub time_grain: u8,
+    pub derived_bytes: u64,
+    pub nblocks: u32,
+    pub ndims: u8,
+    pub cell_size: u32,
+}
+
+/// Sorts `entries` in leanest-first stored preagg order (`sift_preagg_stored_sort`).
+pub fn rank_stored_preaggs(entries: &mut [StoredRankKey], preferred: u32, blcksz: u64) {
+    entries.sort_by(|x, y| {
+        let xb = if x.derived_bytes > 0 {
+            x.derived_bytes
+        } else {
+            u64::from(x.nblocks) * blcksz
+        };
+        let yb = if y.derived_bytes > 0 {
+            y.derived_bytes
+        } else {
+            u64::from(y.nblocks) * blcksz
+        };
+        let xp = preferred != 0 && x.oid == preferred;
+        let yp = preferred != 0 && y.oid == preferred;
+        x.cov_miss
+            .cmp(&y.cov_miss)
+            .then_with(|| x.time_grain.cmp(&y.time_grain))
+            .then_with(|| xb.cmp(&yb))
+            .then_with(|| x.ndims.cmp(&y.ndims))
+            .then_with(|| x.cell_size.cmp(&y.cell_size))
+            .then_with(|| x.nblocks.cmp(&y.nblocks))
+            .then_with(|| yp.cmp(&xp))
+            .then_with(|| x.oid.cmp(&y.oid))
+    });
+}
+
+/// Candidate input for `sift_agg_preagg_visible_parts`.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct VisiblePartCand {
+    pub part_gen: u64,
+    pub level: u8,
+    pub vis: u32,
+    pub cd_bloom: u64,
+    pub meets_pend: bool,
+    pub seg_has_pdel_and_cd: bool,
+}
+
+/// Filters eligible clean/settled parts and writes their indices sorted by ascending `part_gen`.
+pub fn select_and_sort_visible_parts(
+    cands: &[VisiblePartCand],
+    att_bloom: u64,
+    is_index_host: bool,
+    out_indices: &mut [u32],
+) -> usize {
+    let mut kept = 0usize;
+    for (i, c) in cands.iter().enumerate() {
+        if c.level > 0
+            && (c.vis == SPV_CLEAN || c.vis == SPV_SETTLED_DV)
+            && (att_bloom == 0 || (c.cd_bloom & att_bloom) == 0)
+            && !c.meets_pend
+            && !(is_index_host && c.seg_has_pdel_and_cd)
+            && kept < out_indices.len()
+        {
+            out_indices[kept] = i as u32;
+            kept += 1;
+        }
+    }
+    out_indices[..kept].sort_by_key(|&idx| cands[idx as usize].part_gen);
+    kept
+}
+
+/// Returns `true` if a base part is eligible for `sift_preagg_live_parts`.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub const fn live_part_eligible(
+    level: u8,
+    nrows: u32,
+    granule_rows: u32,
+    part_flags: u32,
+    vis: u32,
+    stored_live: bool,
+    deletes_heard: bool,
+    cd_bloom: u64,
+    att_bloom: u64,
+    meets_pend: bool,
+    has_pdel_and_cd: bool,
+) -> bool {
+    if level == 0
+        && !(stored_live && nrows >= granule_rows && (part_flags & SIFT_PART_FLAG_UNFROZEN) == 0)
+    {
+        return false;
+    }
+    if vis != SPV_CLEAN
+        && vis != SPV_SETTLED_DV
+        && !(stored_live && vis == SPV_LIVE_DV && deletes_heard)
+    {
+        return false;
+    }
+    if !stored_live && ((cd_bloom & att_bloom) != 0 || meets_pend || has_pdel_and_cd) {
+        return false;
+    }
+    true
+}
+
+/// Checks whether a stored record represents a valid whole-part payload (`whole_part_record_ok`).
+#[inline]
+pub const fn whole_part_record_ok(
+    has_lookup: bool,
+    link_mode: u8,
+    is_slice: bool,
+    rec_granule: u32,
+    rec_gran_span: u32,
+    desc_ngranules: u32,
+    rec_flags: u32,
+) -> bool {
+    if has_lookup {
+        return false;
+    }
+    link_mode != SIFT_DERIVED_GRANULE_LINKS
+        || (!is_slice
+            && rec_granule == 0
+            && rec_gran_span == desc_ngranules
+            && (desc_ngranules == 1
+                || (rec_flags & SIFT_DERIVED_PART_PARTIALS) != 0
+                || (rec_flags & SIFT_DERIVED_BATCH_DV) == 0))
+}
+
+/// Compares two DV bitmasks for exact equality over `nwords` (`dv_gran_matches` / `packed_granule_current`).
+#[inline]
+pub fn dv_masks_equal(bn: u32, bm: &[u64], dn: u32, dm: &[u64]) -> bool {
+    bn == dn && (bn == 0 || bm == dm)
+}
+
+/// Decision for the 2-slot `PartBind` (`pb` / `pb_alt`) cache in `preagg_stored.c:fold_derived`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PartBindSlotAction {
+    /// Current `pb` is already bound to `(offer_gen, derived_gen, want_tag)`.
+    HitCur = 0,
+    /// `pb_alt` matches: swap `pb <-> pb_alt` and use without rebinding.
+    SwapHitAlt = 1,
+    /// Swap `pb <-> pb_alt` to preserve the larger part in `pb_alt`, then bind `pb`.
+    SwapAndBind = 2,
+    /// Rebind `pb` directly in place.
+    BindCur = 3,
+}
+
+/// Computes the 2-slot `PartBind` cache action (`preagg_stored.c:fold_derived`).
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub const fn partbind_slot_action(
+    cur_bound_derived: bool,
+    cur_gen: u64,
+    cur_part_gen: u64,
+    cur_sec_tag: u16,
+    cur_has_pp: bool,
+    cur_ngranules: u32,
+    alt_bound_derived: bool,
+    alt_gen: u64,
+    alt_part_gen: u64,
+    alt_sec_tag: u16,
+    alt_has_pp: bool,
+    alt_ngranules: u32,
+    offer_gen: u64,
+    derived_gen: u64,
+    want_tag: u16,
+) -> PartBindSlotAction {
+    let hit_cur = cur_bound_derived
+        && cur_gen == offer_gen
+        && cur_part_gen == derived_gen
+        && cur_has_pp
+        && cur_sec_tag == want_tag;
+    if hit_cur {
+        return PartBindSlotAction::HitCur;
+    }
+    let hit_alt = alt_bound_derived
+        && alt_gen == offer_gen
+        && alt_part_gen == derived_gen
+        && alt_has_pp
+        && alt_sec_tag == want_tag;
+    if hit_alt {
+        return PartBindSlotAction::SwapHitAlt;
+    }
+    if cur_bound_derived && (!alt_bound_derived || cur_ngranules >= alt_ngranules) {
+        PartBindSlotAction::SwapAndBind
+    } else {
+        PartBindSlotAction::BindCur
+    }
+}
+
+/// Summary of one `LivePart` for `fold_derived` live-overlay check and `fold_global`.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct LivePartCheck {
+    pub part_gen: u64,
+    pub ngranules: u32,
+    pub rec_flags: u32,
+    pub has_tail: bool,
+    pub has_col_delta: bool,
+    pub has_pending: bool,
+    pub dv_current: bool,
+}
+
+/// Returns `true` if any member part in `parts` requires live overlay (`preagg_stored.c:fold_derived`).
+pub fn live_parts_need_overlay(parts: &[LivePartCheck], is_global_record: bool) -> bool {
+    parts.iter().any(|p| {
+        if is_global_record && (p.rec_flags & SIFT_DERIVED_GLOBAL_MEMBER) == 0 {
+            return false;
+        }
+        p.has_tail
+            && ((p.rec_flags & SIFT_DERIVED_BATCH_CD) != 0
+                || p.has_col_delta
+                || p.has_pending
+                || !p.dv_current)
+    })
+}
+
+/// Collects global-member part generations to skip and total granule count (`preagg_stored.c:fold_global`).
+/// Returns `Some((nskip, total_ng))` when `members > 0 && nskip == members`, else `None`.
+pub fn collect_global_member_skips(
+    parts: &[LivePartCheck],
+    members: usize,
+    skip_out: &mut [u64],
+) -> Option<(usize, u64)> {
+    if members == 0 || members > parts.len() {
+        return None;
+    }
+    let mut nskip = 0usize;
+    let mut ng = 0u64;
+    for p in parts {
+        if (p.rec_flags & SIFT_DERIVED_GLOBAL_MEMBER) == 0 {
+            continue;
+        }
+        if nskip >= skip_out.len() {
+            return None;
+        }
+        skip_out[nskip] = p.part_gen;
+        nskip += 1;
+        ng += u64::from(p.ngranules);
+    }
+    (nskip == members).then_some((nskip, ng))
+}
+
+/// Computes `sift_agg_preagg_base_scan_rows` (`preagg_plan.c`).
+#[inline]
+pub fn preagg_base_scan_rows(
+    is_table: bool,
+    rel_rows: f64,
+    rel_tuples: f64,
+    prune: f64,
+    granule_rows: f64,
+    has_scan: bool,
+    rows_in_units: f64,
+) -> f64 {
+    let rows = rel_rows.max(1.0);
+    if is_table {
+        let gran = rel_tuples.min(granule_rows);
+        (rel_tuples * prune).max(gran.max(rows))
+    } else {
+        let src = if has_scan { rows_in_units } else { rel_tuples };
+        src.max(rows)
+    }
+}
+
+/// Matches a lookup raw column name against schema paths (`preagg_plan.c:find_lookup_raw_leaf`).
+pub fn find_lookup_raw_leaf(
+    group_path: &str,
+    name: &str,
+    cols: &[(i32, bool, &str)], // (parent, eligible_scalar, path)
+) -> i32 {
+    if group_path.is_empty() || name.is_empty() {
+        return -1;
+    }
+    for (i, &(_parent, eligible, path)) in cols.iter().enumerate() {
+        if !eligible {
+            continue;
+        }
+        if path == name
+            || (path.len() == group_path.len() + 1 + name.len()
+                && path.starts_with(group_path)
+                && path.as_bytes()[group_path.len()] == b'.'
+                && &path[group_path.len() + 1..] == name)
+        {
+            return i as i32;
+        }
+    }
+    -1
+}
+
+/// Checks whether a candidate preagg matches the query's unnest/group-leaf shape
+/// (`preagg_plan.c:preagg_cand_matches_query`).
+#[inline]
+pub const fn preagg_cand_matches_query(
+    is_list_lookup: bool,
+    has_unnest: bool,
+    cand_group_leaf: i32,
+    elem_unnest: bool,
+    query_group_leaf: i32,
+) -> bool {
+    if !elem_unnest {
+        return !is_list_lookup && !has_unnest;
+    }
+    if is_list_lookup || has_unnest {
+        return cand_group_leaf == query_group_leaf;
+    }
+    true
+}
+
+/// Analyzes lookup cubes to compute `(lookup_out_mask, has_overall_rollup)`
+/// (`preagg_plan.c:preagg_plan_cand_load_lookup`).
+pub fn analyze_lookup_cubes(
+    lookup_ncols: i32,
+    raw_leaves: [i32; 2],
+    cube_flags: &[u8],
+    cube_dim_leaves: &[&[u16]],
+) -> (u8, bool) {
+    let mut out_mask = 0u8;
+    if let Some(first_dims) = cube_dim_leaves.first() {
+        for &dl in *first_dims {
+            let dl_i = i32::from(dl);
+            if dl_i >= lookup_ncols {
+                let out_idx = dl_i - lookup_ncols;
+                if (0..2).contains(&out_idx) {
+                    out_mask |= 1u8 << (out_idx as u32);
+                }
+            }
+        }
+    }
+    let mut has_overall_rollup = false;
+    for (&flags, dims) in cube_flags.iter().zip(cube_dim_leaves.iter()) {
+        let mut indep = (flags & SIFT_PCUBE_PER_FACT) != 0;
+        if indep {
+            for &dl in *dims {
+                let dl_i = i32::from(dl);
+                if dl_i >= lookup_ncols || dl_i == raw_leaves[0] || dl_i == raw_leaves[1] {
+                    indep = false;
+                    break;
+                }
+            }
+        }
+        if indep {
+            has_overall_rollup = true;
+            break;
+        }
+    }
+    (out_mask, has_overall_rollup)
+}
+
+/// Returns `true` if candidate `(cand_rows, cand_coverage, cand_rank, cand_oid)` beats the
+/// current best preagg candidate (`preagg_plan.c:sift_agg_preagg_choose`).
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub fn preagg_cand_beats_best(
+    base_rows: f64,
+    cand_rows: f64,
+    cand_coverage: f64,
+    cand_rank: f64,
+    cand_oid: u32,
+    best_rows: f64,
+    best_coverage: f64,
+    best_rank: f64,
+    best_oid: u32,
+) -> bool {
+    if cand_rows >= base_rows {
+        return false;
+    }
+    if best_rows == base_rows {
+        return true;
+    }
+    let cand_cov = cand_coverage > 0.0;
+    let best_cov = best_coverage > 0.0;
+    if cand_cov && !best_cov {
+        return true;
+    }
+    if cand_cov != best_cov {
+        return false;
+    }
+    match cand_rank.partial_cmp(&best_rank) {
+        Some(Ordering::Less) => true,
+        Some(Ordering::Equal) => match cand_rows.partial_cmp(&best_rows) {
+            Some(Ordering::Less) => true,
+            Some(Ordering::Equal) => cand_oid < best_oid,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Classifies pre-lookup visibility/granularity fallback reason for `sift_agg_preagg_try_stored`.
+/// Returns `0` (`SIFT_PREAGG_FB_NONE`) when eligible to proceed, else the `SiftPreaggFallbackReason`.
+#[inline]
+pub const fn stored_try_precheck_reason(
+    vis_per_row: bool,
+    is_granule_grain: bool,
+    has_dv_blk: bool,
+    dv_unsettled: bool,
+    granule_visible: bool,
+    live_inserts_visible: bool,
+) -> u32 {
+    if vis_per_row {
+        15 // SIFT_PREAGG_FB_PER_ROW_VIS
+    } else if !is_granule_grain && has_dv_blk && dv_unsettled {
+        9 // SIFT_PREAGG_FB_DV_UNSETTLED
+    } else if !granule_visible && !live_inserts_visible {
+        16 // SIFT_PREAGG_FB_GRANULE_NOT_VISIBLE
+    } else {
+        0 // SIFT_PREAGG_FB_NONE
+    }
+}
