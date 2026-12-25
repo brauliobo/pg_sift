@@ -1,0 +1,188 @@
+//! Unit and C-ABI tests for F2 `r3_ajsp_ffi` and pure-Rust runtime modules in
+//! `sift-maint`, `sift-quarantine`, `sift-planner`, and `sift-scope-plan`.
+
+use sift_maint::r3_core::{
+    BackendRelHold, BackendRelHoldTable, DrainHoldStack, RssTrimAction, StepLockWatch,
+    capacity_blocker_message, classify_pg_step_error, decide_rss_trim, derived_trigger_name,
+    format_rebuild_reasons, kind_backoff_ms, maint_pool_name, pacer_mode_name, pg_sqlstate,
+    step_uses_row_exclusive_lock, worker_blocker_message,
+};
+use sift_maint::types::{MaintMode, SkipReason, StepOutcome};
+use sift_planner::r3_runtime::{
+    found_shape_eligible, is_int_key_oid, lazy_grow_exceeds_budget, lazy_range_can_extend,
+    lazy_should_reset_budget, unnest_month_hash_slot,
+};
+use sift_quarantine::r3_sql::{rel_file_matches, summarize_active};
+use sift_scope_plan::r3_runtime::{
+    ScopeWeightMode, classify_scope_weight_mode, hop_journal_attrs, join_i64_hi_lo,
+    journal_rank_score, scope_parallel_body_cost, sort_dedup_i64, split_i64_hi_lo,
+};
+
+#[test]
+fn test_maint_rss_trim_policy() {
+    let budget = 256 * 1024 * 1024;
+    assert_eq!(
+        decide_rss_trim(budget, 75, 200 * 1024 * 1024, 0, 0),
+        RssTrimAction::FullTrim
+    );
+    assert_eq!(
+        decide_rss_trim(budget, 75, 10 * 1024 * 1024, 70 * 1024 * 1024, 0),
+        RssTrimAction::FullTrim
+    );
+    assert_eq!(
+        decide_rss_trim(budget, 75, 10 * 1024 * 1024, 1024, 40 * 1024 * 1024),
+        RssTrimAction::HeapTrim
+    );
+    assert_eq!(
+        decide_rss_trim(budget, 75, 10 * 1024 * 1024, 1024, 1024),
+        RssTrimAction::None
+    );
+}
+
+#[test]
+fn test_maint_step_error_classification_and_locks() {
+    assert_eq!(
+        classify_pg_step_error(pg_sqlstate(b"55P03"), false, false),
+        (SkipReason::LockBusy, StepOutcome::Busy, true)
+    );
+    assert_eq!(
+        classify_pg_step_error(pg_sqlstate(b"40P01"), false, false),
+        (SkipReason::LockBusy, StepOutcome::Busy, true)
+    );
+    assert_eq!(
+        classify_pg_step_error(pg_sqlstate(b"57014"), false, false),
+        (SkipReason::LockBusy, StepOutcome::Busy, true)
+    );
+    assert_eq!(
+        classify_pg_step_error(pg_sqlstate(b"72000"), false, false),
+        (SkipReason::SnapshotHeld, StepOutcome::Deferred, true)
+    );
+    assert_eq!(
+        classify_pg_step_error(pg_sqlstate(b"0A000"), false, false),
+        (SkipReason::UnsupportedCap, StepOutcome::Deferred, true)
+    );
+    assert_eq!(
+        classify_pg_step_error(pg_sqlstate(b"55000"), true, false),
+        (SkipReason::DepQuarantined, StepOutcome::Deferred, true)
+    );
+    assert_eq!(
+        classify_pg_step_error(pg_sqlstate(b"53000"), false, true),
+        (
+            SkipReason::InsufficientRelocSpace,
+            StepOutcome::Deferred,
+            true
+        )
+    );
+    assert_eq!(
+        classify_pg_step_error(pg_sqlstate(b"XX000"), false, false),
+        (SkipReason::Error, StepOutcome::Failed, false)
+    );
+    assert!(step_uses_row_exclusive_lock(0, 0));
+    assert!(step_uses_row_exclusive_lock(5, 0));
+    assert!(step_uses_row_exclusive_lock(3, 42));
+    assert!(!step_uses_row_exclusive_lock(3, 0));
+    assert_eq!(kind_backoff_ms(0, 1000, false, 60_000), 1000);
+    assert_eq!(kind_backoff_ms(10, 1000, true, 60_000), 30_000);
+}
+
+#[test]
+fn test_maint_hold_tables_and_formatting() {
+    let mut holds = BackendRelHoldTable::new();
+    let Some(idx) = holds.push(BackendRelHold {
+        db: 10,
+        rel: 20,
+        subxid: 2,
+        sweep_seq: 0,
+        settled: false,
+    }) else {
+        panic!("expected free hold slot");
+    };
+    holds.set_sweep_seq(idx, 99);
+    holds.promote_subxact(2, 1);
+    assert_eq!(holds.get(idx).map(|h| h.subxid), Some(1));
+    assert_eq!(holds.end_rel(10, 20, true, true), None);
+    assert_eq!(holds.get(idx).map(|h| h.settled), Some(true));
+    let mut drained = [BackendRelHold::default(); 16];
+    assert_eq!(holds.drain_matching(0, &mut drained), 1);
+    assert_eq!(drained[0].sweep_seq, 99);
+
+    let mut stack = DrainHoldStack::new();
+    assert!(stack.push(42));
+    assert_eq!(stack.pop(), Some(42));
+    assert!(stack.is_empty());
+
+    let mut watch = StepLockWatch::new();
+    watch.watch(100);
+    watch.watch(100);
+    watch.watch(200);
+    assert_eq!(watch.nrels, 2);
+
+    assert_eq!(
+        format_rebuild_reasons(0b10101).as_deref(),
+        Some("new_part,unsettled_dv,lookup")
+    );
+    assert_eq!(format_rebuild_reasons(0), None);
+    assert_eq!(derived_trigger_name(3), Some("lookup_journal"));
+    assert_eq!(pacer_mode_name(2), "throttled");
+    assert_eq!(maint_pool_name(0, 1, 0), "fast");
+    assert_eq!(maint_pool_name(123, 1, 0), "heavy");
+    assert!(
+        capacity_blocker_message(0, 0, MaintMode::Dynamic, true, false, 0, 0, 8)
+            .is_some_and(|m| m.contains("max_maint_workers is 0"))
+    );
+    assert_eq!(
+        worker_blocker_message(4, 4, MaintMode::Dynamic, false, false, 0, 0, 8).as_deref(),
+        Some("sift.async_maintenance is off")
+    );
+}
+
+#[test]
+fn test_quarantine_sql_helpers() {
+    let s = summarize_active(2, 5, 5);
+    assert_eq!(s.here, 2);
+    assert!(s.matches_atomic);
+    assert!(!summarize_active(1, 3, 2).matches_atomic);
+    assert!(rel_file_matches(100, 0, 1663, 100, 1663));
+    assert!(rel_file_matches(100, 5000, 1663, 100, 5000));
+    assert!(!rel_file_matches(101, 0, 1663, 100, 1663));
+}
+
+#[test]
+fn test_planner_and_scope_runtime_helpers() {
+    assert!(lazy_range_can_extend(100, 120, 150));
+    assert!(!lazy_range_can_extend(100, 120, 153));
+    assert!(!lazy_range_can_extend(100, 600, 620));
+    assert!(lazy_should_reset_budget(
+        100_000, 64, 144, 1024, 150_000, 64
+    ));
+    assert!(!lazy_grow_exceeds_budget(1000, 64, 144, 1024, 1_000_000));
+    assert!(is_int_key_oid(23));
+    assert!(!is_int_key_oid(25));
+    assert!(found_shape_eligible(1, 1, 0, 0, 0, 0, 0, false, 23, 20));
+    assert!(!found_shape_eligible(2, 1, 0, 0, 0, 0, 0, false, 23, 20));
+    assert!(unnest_month_hash_slot(19_000) < 4096);
+
+    let mut keys = [5, 1, 5, 3, 1, 2];
+    let n = sort_dedup_i64(&mut keys);
+    assert_eq!(&keys[..n], &[1, 2, 3, 5]);
+    assert_eq!(journal_rank_score(4, 4), 2);
+    assert_eq!(journal_rank_score(0, 4), 1);
+    assert_eq!(journal_rank_score(2, 4), 0);
+    assert_eq!(hop_journal_attrs(2, 1, 3), (3, 1));
+    assert_eq!(hop_journal_attrs(1, 1, 3), (1, 3));
+    assert_eq!(
+        classify_scope_weight_mode(4, false, false),
+        ScopeWeightMode::Idempotent
+    );
+    assert_eq!(
+        classify_scope_weight_mode(2, true, true),
+        ScopeWeightMode::Loop
+    );
+    assert_eq!(
+        classify_scope_weight_mode(2, true, false),
+        ScopeWeightMode::Scalable
+    );
+    let (hi, lo) = split_i64_hi_lo(-123_456_789_012_345);
+    assert_eq!(join_i64_hi_lo(hi, lo), -123_456_789_012_345);
+    assert!(scope_parallel_body_cost(4, false, true, true, 100.0, 10_000.0) < 10_000.0);
+}

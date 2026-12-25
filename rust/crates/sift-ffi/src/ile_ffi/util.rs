@@ -1,0 +1,612 @@
+//! Rust implementation of `agg_exec_inset_util.c` (gj_bits, force_price, live
+//! hooks, store_ops dispatch, node_hash/list_hash, jsonb/jsonpath literals,
+//! session-dependence and packed-volatility walkers).
+
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::Ordering;
+
+use sift_host::SiftError;
+
+use crate::guard::host_try;
+use crate::ile_pg_entry;
+use crate::r3_agv_ffi::gj_bits::{
+    sift_rs_gj_bits_close, sift_rs_gj_bits_drop_mem, sift_rs_gj_bits_get, sift_rs_gj_bits_open,
+    sift_rs_gj_bits_set,
+};
+use crate::r3_agv_ffi::misc::{
+    sift_agg_force, sift_agg_forced, sift_rs_hash_combine64, sift_rs_live_outer_flags,
+    sift_rs_store_attno,
+};
+use crate::r3_core_ffi::host_cb::pg_op;
+use crate::r3_f1_ws_ffi::abi_src::SiftAggInputC;
+
+use super::pg_leaf::{
+    TAG_BITMAPSET, TAG_BITSTRING, TAG_BOOLEAN, TAG_BOOLEXPR, TAG_COERCE_VIA_IO, TAG_CONST,
+    TAG_FLOAT, TAG_FUNCEXPR, TAG_INTEGER, TAG_INTLIST, TAG_LIST, TAG_NEXT_VALUE_EXPR, TAG_OIDLIST,
+    TAG_OPEXPR, TAG_PARAM, TAG_PART_PRUNE_INFO, TAG_PART_PRUNE_STEP_COMBINE,
+    TAG_PART_PRUNE_STEP_OP, TAG_PART_REL_PRUNE_INFO, TAG_SQL_VALUE_FUNC, TAG_STRING, TAG_VAR,
+    TAG_XIDLIST, children_of, expr_type, ile_op, ile_op_bool, ile_op_f64, ile_op_ptr, ile_op_raw,
+    list_len, list_nth, mcxt_switch, node_tag, pg_alloc_in, pg_free, ptr_u64, u64_ptr,
+};
+
+const UPPERREL_GROUP_AGG: c_int = 2;
+const CSTRINGOID: u32 = 2275;
+
+#[repr(C)]
+struct CSiftGjBits {
+    own: *mut c_void,
+    rs: *mut c_void,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut c_void) -> *mut c_void {
+    ile_pg_entry!(ptr::null_mut(), {
+        let old = mcxt_switch(cx)?;
+        let res = (|| -> Result<*mut c_void, SiftError> {
+            let b = pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftGjBits>(), true)?
+                .cast::<CSiftGjBits>();
+            let mut rs: *mut c_void = ptr::null_mut();
+            host_try(|eb| {
+                // SAFETY: `rs` and `eb` are valid writable pointers.
+                unsafe { sift_rs_gj_bits_open(&mut rs, eb) }
+            })?;
+            let own = ile_op_ptr(
+                404,
+                &[
+                    ptr_u64(cx),
+                    ptr_u64(rs),
+                    sift_rs_gj_bits_drop_mem as *const () as usize as u64,
+                    0,
+                ],
+            )?;
+            // SAFETY: `b` was freshly allocated for `CSiftGjBits`.
+            unsafe {
+                (*b).rs = rs;
+                (*b).own = own;
+            }
+            Ok(b.cast())
+        })();
+        let _ = mcxt_switch(old);
+        res
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_gj_bits_get(b: *mut c_void, ord: u64) -> bool {
+    ile_pg_entry!(false, {
+        // SAFETY: `b` was created by `sift_gj_bits_open`.
+        let rs = unsafe { (*b.cast::<CSiftGjBits>()).rs };
+        let mut v = false;
+        host_try(|eb| {
+            // SAFETY: `rs`, `v`, and `eb` are valid.
+            unsafe { sift_rs_gj_bits_get(rs, ord, &mut v, eb) }
+        })?;
+        Ok(v)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_gj_bits_set(b: *mut c_void, ord: u64) {
+    ile_pg_entry!((), {
+        // SAFETY: `b` was created by `sift_gj_bits_open`.
+        let rs = unsafe { (*b.cast::<CSiftGjBits>()).rs };
+        host_try(|eb| {
+            // SAFETY: `rs` and `eb` are valid.
+            unsafe { sift_rs_gj_bits_set(rs, ord, eb) }
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_gj_bits_close(b: *mut c_void) {
+    ile_pg_entry!((), {
+        // SAFETY: `b` was created by `sift_gj_bits_open`.
+        let (own, rs) = unsafe {
+            let gb = &*b.cast::<CSiftGjBits>();
+            (gb.own, gb.rs)
+        };
+        if !own.is_null() {
+            ile_op(404, &[ptr_u64(own), 0, 0, 1])?;
+        }
+        // SAFETY: `rs` was created by `sift_rs_gj_bits_open` and ownership was disarmed above.
+        unsafe { sift_rs_gj_bits_close(rs) };
+        pg_free(b)
+    })
+}
+
+/* ---- Settings, pricing (PG 17 disable_cost preserved), & live hooks ---- */
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_force_price(p: *mut c_void) {
+    ile_pg_entry!((), {
+        let w = ile_op_raw(200, &[ptr_u64(p)])?;
+        let sc = f64::from_bits(w[0]);
+        let tc = f64::from_bits(w[1]);
+        let rs = f64::from_bits(w[2]);
+        let rt = f64::from_bits(w[3]);
+        let pg17 = w[4] != 0;
+        let (ns, nt) = if pg17 && sift_agg_force.load(Ordering::Relaxed) {
+            (
+                (sc - rs) + sift_agg_forced(rs),
+                (tc - rt) + sift_agg_forced(rt),
+            )
+        } else {
+            (sift_agg_forced(sc), sift_agg_forced(tc))
+        };
+        ile_op(201, &[ptr_u64(p), ns.to_bits(), nt.to_bits()])?;
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_live_upper_paths(
+    root: *mut c_void,
+    stage: c_int,
+    input_rel: *mut c_void,
+    output_rel: *mut c_void,
+    extra: *mut c_void,
+) {
+    ile_pg_entry!((), {
+        if !ile_op_bool(108, &[0])? {
+            return Ok(());
+        }
+        ile_op(
+            406,
+            &[
+                0,
+                ptr_u64(root),
+                stage as i64 as u64,
+                ptr_u64(input_rel),
+                ptr_u64(output_rel),
+                ptr_u64(extra),
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_live_outer_paths(
+    root: *mut c_void,
+    stage: c_int,
+    input_rel: *mut c_void,
+    output_rel: *mut c_void,
+    extra: *mut c_void,
+) {
+    ile_pg_entry!((), {
+        let has_ops = ile_op_bool(108, &[0])?;
+        let has_ext = ile_op_bool(108, &[1])?;
+        let fl = sift_rs_live_outer_flags(has_ops, has_ext, stage == UPPERREL_GROUP_AGG);
+        if (fl & 1) != 0 {
+            ile_op(
+                406,
+                &[
+                    1,
+                    ptr_u64(root),
+                    stage as i64 as u64,
+                    ptr_u64(input_rel),
+                    ptr_u64(output_rel),
+                    ptr_u64(extra),
+                ],
+            )?;
+        }
+        if (fl & 2) != 0 {
+            ile_op(
+                406,
+                &[
+                    2,
+                    ptr_u64(root),
+                    ptr_u64(input_rel),
+                    ptr_u64(output_rel),
+                    ptr_u64(extra),
+                ],
+            )?;
+        }
+        Ok(())
+    })
+}
+
+/* ---- Store dispatch ---- */
+
+#[inline]
+pub(crate) fn store_ops_for_oid(relid: u32, is_table: bool) -> Result<*mut c_void, SiftError> {
+    ile_op_ptr(108, &[2, u64::from(relid), u64::from(is_table)])
+}
+
+#[inline]
+pub(crate) fn store_order_ops(relid: u32, is_table: bool) -> Result<*mut c_void, SiftError> {
+    ile_op_ptr(108, &[3, u64::from(relid), u64::from(is_table)])
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool {
+    ile_pg_entry!(false, {
+        Ok(!store_ops_for_oid(relid, is_table)?.is_null())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
+    ile_pg_entry!(false, { Ok(!store_order_ops(relid, is_table)?.is_null()) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_input_holds(
+    inp: *const SiftAggInputC,
+    att: c_int,
+    cls: u32,
+) -> bool {
+    ile_pg_entry!(false, {
+        // SAFETY: caller provides a valid `SiftAggInput` pointer.
+        let i = unsafe { &*inp };
+        let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
+        if ops.is_null() {
+            return Ok(false);
+        }
+        // SAFETY: `i.part_att` is valid for `i.nkeys` when non-null.
+        let satt = unsafe { sift_rs_store_attno(i.part_att, i.nkeys, att) };
+        ile_op_bool(
+            407,
+            &[
+                0,
+                ptr_u64(ops),
+                u64::from(i.indexoid),
+                u64::from(i.is_table),
+                satt as i64 as u64,
+                u64::from(cls),
+            ],
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_rel_sorted_by(
+    relid: u32,
+    is_table: bool,
+    atts: *const c_int,
+    n: c_int,
+) -> bool {
+    ile_pg_entry!(false, {
+        let ord = store_order_ops(relid, is_table)?;
+        if ord.is_null() {
+            return Ok(false);
+        }
+        ile_op_bool(
+            407,
+            &[
+                1,
+                ptr_u64(ord),
+                u64::from(relid),
+                u64::from(is_table),
+                ptr_u64(atts),
+                n as i64 as u64,
+            ],
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> *const c_void {
+    ile_pg_entry!(ptr::null(), {
+        let ops = store_ops_for_oid(reloid, is_table)?;
+        if ops.is_null() {
+            return Ok(ptr::null());
+        }
+        Ok(ile_op_ptr(
+            407,
+            &[2, ptr_u64(ops), u64::from(reloid), u64::from(is_table)],
+        )?
+        .cast_const())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_rel_card_leaf(indexoid: u32, col: c_int) -> c_int {
+    ile_pg_entry!(-1, {
+        let ops = store_ops_for_oid(indexoid, false)?;
+        if ops.is_null() {
+            return Ok(-1);
+        }
+        Ok(ile_op(
+            407,
+            &[3, ptr_u64(ops), u64::from(indexoid), col as i64 as u64],
+        )? as i64 as c_int)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {
+    ile_pg_entry!(0.0, {
+        let ops = store_ops_for_oid(relid, true)?;
+        if ops.is_null() {
+            return Ok(0.0);
+        }
+        ile_op_f64(407, &[4, ptr_u64(ops), u64::from(relid), 1, 0])
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_index_addr_frac(indexoid: u32) -> f64 {
+    ile_pg_entry!(0.0, {
+        let ops = store_ops_for_oid(indexoid, false)?;
+        if ops.is_null() {
+            return Ok(0.0);
+        }
+        ile_op_f64(407, &[4, ptr_u64(ops), u64::from(indexoid), 0, 1])
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_rel_open(
+    estate: *mut c_void,
+    inp: *const SiftAggInputC,
+    quals: *const c_void,
+    sorted: bool,
+) -> *mut c_void {
+    ile_pg_entry!(ptr::null_mut(), {
+        // SAFETY: caller provides a valid `SiftAggInput` pointer.
+        let i = unsafe { &*inp };
+        ile_op_ptr(
+            407,
+            &[
+                5,
+                u64::from(i.indexoid),
+                u64::from(i.is_table),
+                ptr_u64(estate),
+                ptr_u64(inp),
+                ptr_u64(quals),
+                u64::from(sorted),
+            ],
+        )
+    })
+}
+
+pub(crate) fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
+    let ops = store_ops_for_oid(relid, is_table)?;
+    if ops.is_null() {
+        return Ok(false);
+    }
+    ile_op_bool(407, &[6, ptr_u64(ops)])
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_rel_par_ok(relid: u32, is_table: bool) -> bool {
+    ile_pg_entry!(false, { rel_par_ok_impl(relid, is_table) })
+}
+
+pub(crate) fn rel_par_plan_impl(
+    estate: *mut c_void,
+    inp: *const SiftAggInputC,
+    out: *mut c_void,
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides a valid `SiftAggInput` pointer.
+    let i = unsafe { &*inp };
+    let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
+    if ops.is_null() || !ile_op_bool(407, &[6, ptr_u64(ops)])? {
+        return Err(SiftError::Invariant {
+            msg: format!("relation {} has no parallel source planner", i.indexoid),
+        });
+    }
+    ile_op(
+        407,
+        &[7, ptr_u64(ops), ptr_u64(estate), ptr_u64(inp), ptr_u64(out)],
+    )?;
+    Ok(())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_rel_par_plan(
+    estate: *mut c_void,
+    inp: *const SiftAggInputC,
+    out: *mut c_void,
+) {
+    ile_pg_entry!((), { rel_par_plan_impl(estate, inp, out) })
+}
+
+/* ---- node_hash & list_hash ---- */
+
+pub(crate) fn node_hash_impl(n: *const c_void) -> Result<u64, SiftError> {
+    if n.is_null() {
+        return Ok(0);
+    }
+    let tag = node_tag(n)?;
+    let mut h = tag as u64;
+    match tag {
+        TAG_CONST => {
+            let w = ile_op_raw(300, &[ptr_u64(n)])?;
+            h = sift_rs_hash_combine64(h, w[0]);
+            if w[1] == 0 {
+                h = sift_rs_hash_combine64(h, w[2]);
+            }
+            Ok(h)
+        }
+        TAG_PARAM => {
+            let pv = pg_op(19, ptr_u64(n), 0, 0)?;
+            let kind = pv & 0xff;
+            let id = ((pv >> 8) & 0xffff) as i16 as i64 as u64;
+            Ok(sift_rs_hash_combine64(sift_rs_hash_combine64(h, kind), id))
+        }
+        TAG_VAR => {
+            let vv = pg_op(10, ptr_u64(n), 0, 0)?;
+            let varno = vv & 0xffff;
+            let attno = ((vv >> 16) & 0xffff) as i16 as i64 as u64;
+            Ok(sift_rs_hash_combine64(
+                sift_rs_hash_combine64(h, varno),
+                attno,
+            ))
+        }
+        TAG_STRING => {
+            let sh = ile_op(301, &[ptr_u64(n)])?;
+            Ok(sift_rs_hash_combine64(h, sh))
+        }
+        TAG_OPEXPR | TAG_FUNCEXPR | TAG_BOOLEXPR => {
+            let op = match tag {
+                TAG_OPEXPR => 12,
+                TAG_FUNCEXPR => 13,
+                _ => 14,
+            };
+            let head = pg_op(op, ptr_u64(n), 0, 0)? & 0xffff_ffff;
+            let args = u64_ptr::<c_void>(pg_op(op, ptr_u64(n), 0, 1)?);
+            Ok(sift_rs_hash_combine64(
+                sift_rs_hash_combine64(h, head),
+                node_hash_impl(args)?,
+            ))
+        }
+        TAG_LIST => Ok(sift_rs_hash_combine64(h, list_hash_impl(n)?)),
+        _ => Ok(h),
+    }
+}
+
+pub(crate) fn list_hash_impl(l: *const c_void) -> Result<u64, SiftError> {
+    let n = list_len(l)?;
+    let mut h = n as u64;
+    for i in 0..n {
+        let item = list_nth(l, i)?;
+        h = sift_rs_hash_combine64(h, node_hash_impl(item)?);
+    }
+    Ok(h)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_node_hash(n: *const c_void) -> u64 {
+    ile_pg_entry!(0, { node_hash_impl(n) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_list_hash(l: *const c_void) -> u64 {
+    ile_pg_entry!(0, { list_hash_impl(l) })
+}
+
+/* ---- jsonb/jsonpath literal leaves ---- */
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jsonb_lit(v: *const c_void, lit: *mut c_void) -> bool {
+    ile_pg_entry!(false, { ile_op_bool(302, &[ptr_u64(v), ptr_u64(lit)]) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jsonpath_lit(
+    v: *mut c_void,
+    vars: *const c_void,
+    lit: *mut c_void,
+) -> bool {
+    ile_pg_entry!(false, {
+        ile_op_bool(303, &[ptr_u64(v), ptr_u64(vars), ptr_u64(lit)])
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jsonpath_key(v: *mut c_void) -> *mut c_char {
+    ile_pg_entry!(ptr::null_mut(), {
+        Ok(ile_op_ptr(304, &[ptr_u64(v)])?.cast::<c_char>())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn jsonpath_vars(vars: *mut c_void, ok: *mut bool) -> *const c_void {
+    ile_pg_entry!(ptr::null(), {
+        let w = ile_op_raw(305, &[ptr_u64(vars)])?;
+        // SAFETY: caller provides writable `ok`.
+        unsafe { *ok = w[0] != 0 };
+        Ok(u64_ptr::<c_void>(w[1]).cast_const())
+    })
+}
+
+/* ---- session_dependent & packed_has_volatile ---- */
+
+fn session_value_walk(n: *const c_void) -> Result<bool, SiftError> {
+    if n.is_null() {
+        return Ok(false);
+    }
+    match node_tag(n)? {
+        TAG_SQL_VALUE_FUNC | TAG_NEXT_VALUE_EXPR => return Ok(true),
+        TAG_COERCE_VIA_IO => {
+            let w = ile_op_raw(18, &[ptr_u64(n)])?;
+            let arg_t = expr_type(u64_ptr(w[0]))?;
+            if !ile_op_bool(109, &[0, u64::from(arg_t)])?
+                || !ile_op_bool(109, &[1, w[1]])?
+                || !ile_op_bool(109, &[2, w[2]])?
+            {
+                return Ok(true);
+            }
+        }
+        TAG_FUNCEXPR => {
+            let res_t = pg_op(13, ptr_u64(n), 0, 3)? as u32;
+            if res_t == CSTRINGOID {
+                let args = u64_ptr::<c_void>(pg_op(13, ptr_u64(n), 0, 1)?);
+                if list_len(args)? != 1 {
+                    return Ok(true);
+                }
+                let a0_t = expr_type(list_nth(args, 0)?)?;
+                if !ile_op_bool(109, &[0, u64::from(a0_t)])? {
+                    return Ok(true);
+                }
+            }
+        }
+        _ => {}
+    }
+    for child in children_of(n, 0, 0)? {
+        if session_value_walk(u64_ptr(child))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn packed_expr_matches(n: *mut c_void, volatile_only: bool) -> Result<bool, SiftError> {
+    if n.is_null() {
+        return Ok(false);
+    }
+    match node_tag(n)? {
+        TAG_LIST => {
+            let len = list_len(n)?;
+            for i in 0..len {
+                if packed_expr_matches(list_nth(n, i)?, volatile_only)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        TAG_PART_PRUNE_INFO => {
+            let infos = ile_op_ptr(17, &[ptr_u64(n), 0])?;
+            packed_expr_matches(infos, volatile_only)
+        }
+        TAG_PART_REL_PRUNE_INFO => {
+            let w = ile_op_raw(17, &[ptr_u64(n), 1])?;
+            Ok(packed_expr_matches(u64_ptr(w[0]), volatile_only)?
+                || packed_expr_matches(u64_ptr(w[1]), volatile_only)?)
+        }
+        TAG_PART_PRUNE_STEP_OP => {
+            let exprs = ile_op_ptr(17, &[ptr_u64(n), 2])?;
+            packed_expr_matches(exprs, volatile_only)
+        }
+        TAG_PART_PRUNE_STEP_COMBINE
+        | TAG_BITMAPSET
+        | TAG_INTLIST
+        | TAG_OIDLIST
+        | TAG_XIDLIST
+        | TAG_INTEGER
+        | TAG_FLOAT
+        | TAG_STRING
+        | TAG_BOOLEAN
+        | TAG_BITSTRING => Ok(false),
+        _ => {
+            if volatile_only {
+                Ok(pg_op(8, ptr_u64(n), 0, 0)? != 0)
+            } else {
+                Ok(session_value_walk(n)? || pg_op(8, ptr_u64(n), 0, 1)? != 0)
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_session_dependent(n: *mut c_void) -> bool {
+    ile_pg_entry!(false, { packed_expr_matches(n, false) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_packed_has_volatile(n: *mut c_void) -> bool {
+    ile_pg_entry!(false, { packed_expr_matches(n, true) })
+}

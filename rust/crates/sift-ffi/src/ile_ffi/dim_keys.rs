@@ -1,0 +1,833 @@
+//! Rust implementation of `dim_keys` (`sift_agg_dim_path`, `sift_agg_dim_join_paths`,
+//! `sift_agg_dim_keys_join`, `sift_agg_dim_keys_plan`, `sift_agg_dim_keys_filter`)
+//! migrated from `src/host_pg/agg_exec_inset_keys.c`, preserving PG 17 `disable_cost`
+//! handling (`b632eeadb3`).
+
+use core::ffi::{c_int, c_void};
+use core::ptr;
+
+use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
+use sift_host::SiftError;
+
+use crate::ile_pg_entry;
+use crate::r3_aex_ffi::agg_abi::CSiftAggExt;
+use crate::r3_agv_ffi::keys_src::{
+    sift_rs_dim_key_path_cost, sift_rs_dim_sample_cutoff, sift_rs_dim_sample_params,
+};
+use crate::r3_apc_ffi::join_abi::{CSiftAggJoinDim, CSiftAggJoinShape};
+use crate::r3_core_ffi::host_cb::pg_op;
+
+use super::pg_leaf::{
+    TAG_CONST, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_VAR, children_of, copy_object, expr_type,
+    ile_op, ile_op_bool, ile_op_f64, ile_op_ptr, ile_op_raw, list_append, list_concat, list_len,
+    list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals, ptr_u64, saop_or_binary, u64_ptr,
+};
+use super::safety::{index_complete_impl, rel_security_ok_impl};
+
+const BTREE_AM_OID: u64 = 403;
+const PARAM_EXTERN: u32 = 0;
+const RELOPT_BASEREL: u64 = 0;
+const RTE_RELATION: u32 = 0;
+const RELKIND_RELATION: u32 = b'r' as u32;
+const RELKIND_MATVIEW: u32 = b'm' as u32;
+const RELKIND_INDEX: u64 = b'i' as u64;
+const BMS_SINGLETON: u64 = 1;
+const SAGG_J_INNER_EQUI: u32 = 1;
+const SAGG_J_LEFT_EQUI: u32 = 2;
+const SAGG_J_SEMI_EQUI: u32 = 3;
+const SAGG_J_ANTI_EQUI: u32 = 4;
+const SAGG_SRC_ATTR: u32 = 0;
+const OUTER_VAR: u32 = 65001;
+const INNER_VAR: u32 = 65000;
+const JOIN_INNER: u64 = 0;
+const JOIN_SEMI: u64 = 4;
+
+const TAG_SUBPLAN: i32 = 21;
+const TAG_ALT_SUBPLAN: i32 = 22;
+const TAG_INDEX_PATH: i32 = 61;
+const TAG_BITMAP_HEAP_PATH: i32 = 62;
+const TAG_SEQ_SCAN: i32 = 77;
+const TAG_INDEX_SCAN: i32 = 78;
+const TAG_INDEX_ONLY_SCAN: i32 = 79;
+const TAG_BITMAP_HEAP_SCAN: i32 = 80;
+const TAG_SUBQUERY_SCAN: i32 = 81;
+const TAG_AGG: i32 = 82;
+const TAG_UNIQUE: i32 = 83;
+const TAG_SORT: i32 = 84;
+const TAG_MATERIAL: i32 = 85;
+const TAG_LIMIT: i32 = 86;
+const TAG_HASH: i32 = 87;
+const TAG_APPEND: i32 = 88;
+const TAG_HASH_JOIN: i32 = 89;
+const TAG_MERGE_JOIN: i32 = 90;
+const TAG_NEST_LOOP: i32 = 91;
+
+fn fact_key_list(fact: *const c_void, attno: i16) -> Result<*const c_void, SiftError> {
+    let fw = ile_op_raw(204, &[ptr_u64(fact)])?;
+    let fact_id = fw[0] as u32;
+    let br = u64_ptr::<c_void>(fw[6]);
+    for i in 0..list_len(br)? {
+        let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(list_nth(br, i)?)])?[0]);
+        let Some((v, arr, sa_opno, ic)) = saop_or_binary(cl)? else {
+            continue;
+        };
+        if node_tag(v)? != TAG_VAR {
+            continue;
+        }
+        let arr_ok = match node_tag(arr)? {
+            TAG_CONST => (pg_op(11, ptr_u64(arr), 0, 0)? >> 32) == 0,
+            TAG_PARAM => (pg_op(19, ptr_u64(arr), 0, 0)? & 0xff) as u32 == PARAM_EXTERN,
+            _ => false,
+        };
+        if !arr_ok {
+            continue;
+        }
+        let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+        let vt = pg_op(10, ptr_u64(v), 0, 1)? as u32;
+        let vc = pg_op(10, ptr_u64(v), 0, 2)? as u32;
+        let eq_opr = ile_op_raw(112, &[u64::from(vt)])?[5] as u32;
+        if (vv & 0xffff) as u32 == fact_id
+            && ((vv >> 16) & 0xffff) as i16 == attno
+            && ((vv >> 32) & 0xffff) == 0
+            && sa_opno == eq_opr
+            && ic == vc
+        {
+            return Ok(cl.cast_const());
+        }
+    }
+    Ok(ptr::null())
+}
+
+fn serial_plan(p: *const c_void) -> Result<bool, SiftError> {
+    let pw = ile_op_raw(225, &[2, ptr_u64(p)])?;
+    Ok((pw[0] & 3) == 0)
+}
+
+fn cheapest_index_path(
+    root: *mut c_void,
+    rel: *mut c_void,
+    best: *mut c_void,
+    extra: f64,
+) -> Result<*mut c_void, SiftError> {
+    let mut found = best;
+    let bw = ile_op_raw(225, &[2, ptr_u64(best)])?;
+    let mut cost = f64::from_bits(bw[4]);
+    let g = pg_globals()?;
+    let pg17_all_dis =
+        (bw[0] & 4) != 0 && !g.enable_indexscan && !g.enable_bitmapscan && !g.enable_indexonlyscan;
+    let used_pg17_dis = ile_op_bool(
+        225,
+        &[3, ptr_u64(root), ptr_u64(rel), u64::from(pg17_all_dis)],
+    )?;
+    if used_pg17_dis {
+        cost = f64::from_bits(bw[2]);
+    }
+    let plist = u64_ptr::<c_void>(ile_op_raw(225, &[0, ptr_u64(rel)])?[2]);
+    for i in 0..list_len(plist)? {
+        let p = list_nth(plist, i)?;
+        let pw = ile_op_raw(225, &[2, ptr_u64(p)])?;
+        let p_cost = f64::from_bits(pw[4]);
+        if (pw[0] & 3) == 0 && (!serial_plan(found)? || p_cost + extra < cost) {
+            found = p;
+            cost = p_cost + extra;
+        }
+    }
+    if found != best {
+        let fw = ile_op_raw(225, &[2, ptr_u64(found)])?;
+        let mut sc = f64::from_bits(fw[1]);
+        let mut tc = f64::from_bits(fw[4]);
+        if used_pg17_dis {
+            let dc = f64::from_bits(fw[3]);
+            sc += dc;
+            tc += dc;
+        }
+        sc += extra;
+        tc += extra;
+        ile_op(201, &[ptr_u64(found), sc.to_bits(), tc.to_bits()])?;
+    }
+    Ok(found)
+}
+
+fn indexed_tbl(root: *mut c_void, rel: *const c_void) -> Result<bool, SiftError> {
+    let rw = ile_op_raw(204, &[ptr_u64(rel)])?;
+    let ixs = ile_op_raw(205, &[ptr_u64(rel)])?[0];
+    if (rw[3] & 1) == 0 || ixs == 0 {
+        return Ok(false);
+    }
+    let rte = ile_op_ptr(207, &[ptr_u64(root), rw[0]])?;
+    let rfl = pg_op(22, ptr_u64(rte), 0, 1)?;
+    Ok((rfl & 0xff) as u32 == RTE_RELATION && ((rfl >> 16) & 1) == 0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_dim_path(
+    root: *mut c_void,
+    fact: *const c_void,
+    dim: *mut c_void,
+    mode: u32,
+    nkeys: c_int,
+    probe_attno: *const i16,
+    key: *const *const c_void,
+) -> *mut c_void {
+    ile_pg_entry!(ptr::null_mut(), {
+        let d2 = ile_op_raw(225, &[0, ptr_u64(dim)])?;
+        let mut best = u64_ptr::<c_void>(d2[4]);
+        let plist = u64_ptr::<c_void>(d2[2]);
+        for i in 0..list_len(plist)? {
+            let p = list_nth(plist, i)?;
+            let pw = ile_op_raw(225, &[2, ptr_u64(p)])?;
+            let b_cost = f64::from_bits(ile_op_raw(225, &[2, ptr_u64(best)])?[4]);
+            if (pw[0] & 3) == 0 && (!serial_plan(best)? || f64::from_bits(pw[4]) < b_cost) {
+                best = p;
+            }
+        }
+        let dw = ile_op_raw(204, &[ptr_u64(dim)])?;
+        let rte = ile_op_ptr(207, &[ptr_u64(root), dw[0]])?;
+        let rfl = pg_op(22, ptr_u64(rte), 0, 1)?;
+        if node_tag(best)? == TAG_INDEX_PATH
+            && (dw[3] & 1) != 0
+            && (rfl & 0xff) as u32 == RTE_RELATION
+            && ((rfl >> 16) & 1) == 0
+            && ((rfl >> 18) & 1) == 0
+            && d2[5] == 0
+            && matches!(
+                ((rfl >> 8) & 0xff) as u32,
+                RELKIND_RELATION | RELKIND_MATVIEW
+            )
+        {
+            let seq = ile_op_ptr(225, &[4, ptr_u64(root), ptr_u64(dim)])?;
+            if (ile_op(225, &[5, ptr_u64(seq), ptr_u64(best)])? as i64) < 0 {
+                best = seq;
+            }
+        }
+        if ile_op_bool(224, &[10, ptr_u64(best)])?
+            || !indexed_tbl(root, dim)?
+            || !matches!(
+                mode,
+                SAGG_J_INNER_EQUI | SAGG_J_LEFT_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI
+            )
+        {
+            return Ok(best);
+        }
+        let g = pg_globals()?;
+        let mut conds: *mut c_void = ptr::null_mut();
+        for k in 0..(nkeys.max(0) as usize) {
+            // SAFETY: `probe_attno` and `key` hold `nkeys` entries.
+            let (pa, kk) = unsafe { (*probe_attno.add(k), *key.add(k)) };
+            if pa == 0 {
+                continue;
+            }
+            let sa = fact_key_list(fact, pa)?;
+            if sa.is_null() {
+                continue;
+            }
+            let sa_args = u64_ptr::<c_void>(pg_op(27, ptr_u64(sa), 0, 1)?);
+            let col = list_nth(sa_args, 0)?;
+            let arr_node = list_nth(sa_args, 1)?;
+            if pg_op(10, ptr_u64(kk), 0, 1)? != pg_op(10, ptr_u64(col), 0, 1)?
+                || pg_op(10, ptr_u64(kk), 0, 2)? != pg_op(10, ptr_u64(col), 0, 2)?
+            {
+                continue;
+            }
+            let pair = ile_op_ptr(38, &[ptr_u64(copy_object(kk)?), 13, ptr_u64(arr_node)])?;
+            let c = ile_op_ptr(40, &[ptr_u64(sa), 9, 0, ptr_u64(pair)])?;
+            let cond = ile_op_ptr(40, &[ptr_u64(root), 8, ptr_u64(c)])?;
+            if node_tag(arr_node)? == TAG_PARAM {
+                conds = list_append(conds, cond)?;
+                continue;
+            }
+            let arr_d = ile_op(320, &[ptr_u64(arr_node)])?;
+            let aw = ile_op_raw(307, &[arr_d])?;
+            let count = ile_op(225, &[14, aw[0]])? as i32;
+            if aw[1] != 0 {
+                super::pg_leaf::pg_free(u64_ptr(aw[0]))?;
+            }
+            let nd = ile_op_f64(225, &[15, ptr_u64(root), ptr_u64(kk), 1])?;
+            if nd > 0.0 && f64::from(count) <= nd * 0.5 {
+                conds = list_append(conds, cond)?;
+            } else if nd == 0.0
+                && g.enable_indexscan
+                && d2[5] == 0
+                && rel_security_ok_impl(root, dim)?
+            {
+                let relid = pg_op(22, ptr_u64(rte), 0, 2)? as u32;
+                let cutoff = sift_rs_dim_sample_cutoff(f64::from_bits(dw[4]));
+                let ixs = u64_ptr::<c_void>(ile_op_raw(205, &[ptr_u64(dim)])?[0]);
+                let kk_att = ((pg_op(10, ptr_u64(kk), 0, 0)? >> 16) & 0xffff) as i16;
+                let kk_coll = pg_op(10, ptr_u64(kk), 0, 2)? as u32;
+                let sa_opno = pg_op(27, ptr_u64(sa), 0, 0)? as u32;
+                let sa_coll = pg_op(27, ptr_u64(sa), 0, 2)? as u32;
+                for i in 0..list_len(ixs)? {
+                    let ix = list_nth(ixs, i)?;
+                    let ix3 = ile_op_raw(203, &[ptr_u64(ix)])?;
+                    let ix5 = ile_op_raw(225, &[1, ptr_u64(ix)])?;
+                    if ix3[0] != BTREE_AM_OID || !index_complete_impl(ix)? {
+                        continue;
+                    }
+                    // SAFETY: `indexcollations` and `opfamily` have entry 0.
+                    let (ic0, opf0) = unsafe { (*u64_ptr::<u32>(ix5[5]), *u64_ptr::<u32>(ix5[4])) };
+                    if (ix3[3] as i64 as i16) != kk_att
+                        || ic0 != kk_coll
+                        || pg_op(25, u64::from(sa_opno), u64::from(opf0), 14)? as i32
+                            != BTEQUAL_STRATEGY_NUMBER
+                    {
+                        continue;
+                    }
+                    let is_uniq_1 = (ix5[0] & 1) != 0 && ix5[1] == 1;
+                    let entries = if count > 0 && !is_uniq_1 {
+                        let (mut samples, mut lim) = (0i32, 0.0f64);
+                        // SAFETY: stack out pointers are valid.
+                        unsafe { sift_rs_dim_sample_params(count, cutoff, &mut samples, &mut lim) };
+                        ile_op_f64(
+                            225,
+                            &[
+                                6,
+                                u64::from(relid),
+                                ix3[1],
+                                arr_d,
+                                u64::from(sa_opno),
+                                u64::from(sa_coll),
+                                cutoff.to_bits(),
+                                samples as u64,
+                                lim.to_bits(),
+                            ],
+                        )?
+                    } else {
+                        f64::from(count)
+                    };
+                    if entries < cutoff {
+                        let ipw = ile_op_raw(
+                            40,
+                            &[
+                                ptr_u64(ix),
+                                9,
+                                4,
+                                ptr_u64(cond),
+                                ptr_u64(root),
+                                entries.to_bits(),
+                            ],
+                        )?;
+                        let ip = u64_ptr::<c_void>(ipw[0]);
+                        let per_tup = f64::from_bits(ipw[1]);
+                        let pinfo = ile_op_raw(225, &[2, ptr_u64(ip)])?;
+                        let ix_rel_pages = ile_op_raw(204, &[ix5[6]])?[1] as u32;
+                        let cold =
+                            ile_op_f64(213, &[2, u64::from(ix_rel_pages + (ix3[2] as u32))])?;
+                        let new_tot = sift_rs_dim_key_path_cost(
+                            f64::from_bits(pinfo[1]),
+                            f64::from_bits(pinfo[4]),
+                            entries,
+                            g.cpu_tuple_cost,
+                            per_tup,
+                            cold,
+                        );
+                        ile_op(201, &[ptr_u64(ip), pinfo[1], new_tot.to_bits()])?;
+                        if new_tot < ile_op_f64(224, &[5, 5, ptr_u64(root), ptr_u64(best)])? {
+                            best = ip;
+                        }
+                    }
+                }
+            }
+        }
+        if conds.is_null() {
+            return Ok(best);
+        }
+        let rr = ile_op_ptr(40, &[ptr_u64(dim), 9, 3, ptr_u64(conds), ptr_u64(root)])?;
+        cheapest_index_path(root, rr, best, 0.0)
+    })
+}
+
+fn foreign_walk(n: *const c_void) -> Result<bool, SiftError> {
+    if n.is_null() {
+        return Ok(false);
+    }
+    match node_tag(n)? {
+        TAG_PARAM => return Ok((pg_op(19, ptr_u64(n), 0, 0)? & 0xff) as u32 != PARAM_EXTERN),
+        TAG_SUBPLAN | TAG_ALT_SUBPLAN | TAG_PLACEHOLDER_VAR => return Ok(true),
+        _ => {}
+    }
+    for ch in children_of(n, 0, 0)? {
+        if foreign_walk(u64_ptr(ch))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn keyed_dim(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<bool, SiftError> {
+    if jd.nkeys != 1 || jd.null_safe[0] || !jd.kexpr[0].is_null() || jd.lateral {
+        return Ok(false);
+    }
+    if ile_op(23, &[ptr_u64(jd.rels), 0])? != BMS_SINGLETON {
+        return Ok(false);
+    }
+    if (ile_op_raw(204, &[ptr_u64(jd.rel)])?[3] & 1) == 0 {
+        return Ok(false);
+    }
+    let v = ile_op_ptr(16, &[ptr_u64(jd.probe[0])])?;
+    if v.is_null() {
+        return Ok(false);
+    }
+    let fact_id = ile_op_raw(204, &[ptr_u64(sh.fact)])?[0] as u32;
+    Ok((pg_op(10, ptr_u64(v), 0, 0)? & 0xffff) as u32 == fact_id)
+}
+
+fn nloops(
+    root: *mut c_void,
+    jr: *mut c_void,
+    o: *mut c_void,
+    i: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let first = ile_op_ptr(
+        225,
+        &[7, ptr_u64(root), ptr_u64(jr), ptr_u64(o), ptr_u64(i)],
+    )?;
+    let mut j = list_append(ptr::null_mut(), first)?;
+    let o_par = ile_op_raw(225, &[2, ptr_u64(o)])?[7];
+    let o_relids = ile_op_raw(225, &[0, o_par])?[7];
+    let i_par = ile_op_raw(225, &[2, ptr_u64(i)])?[7];
+    let i_plist = u64_ptr::<c_void>(ile_op_raw(225, &[0, i_par])?[2]);
+    for k in 0..list_len(i_plist)? {
+        let p = list_nth(i_plist, k)?;
+        let pw = ile_op_raw(225, &[2, ptr_u64(p)])?;
+        if (pw[0] & 1) != 0
+            && matches!(node_tag(p)?, TAG_INDEX_PATH | TAG_BITMAP_HEAP_PATH)
+            && ile_op_bool(38, &[pw[6], 7, o_relids])?
+        {
+            let nl = ile_op_ptr(
+                225,
+                &[7, ptr_u64(root), ptr_u64(jr), ptr_u64(o), ptr_u64(p)],
+            )?;
+            j = list_append(j, nl)?;
+        }
+    }
+    Ok(j)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_dim_join_paths(
+    root: *mut c_void,
+    jrel: *mut c_void,
+    a: *mut c_void,
+    b: *mut c_void,
+    inner: bool,
+) -> *mut c_void {
+    ile_pg_entry!(ptr::null_mut(), {
+        let mut ps: *mut c_void = ptr::null_mut();
+        let plist = u64_ptr::<c_void>(ile_op_raw(225, &[0, ptr_u64(jrel)])?[2]);
+        for i in 0..list_len(plist)? {
+            let p = list_nth(plist, i)?;
+            if (ile_op_raw(225, &[2, ptr_u64(p)])?[0] & 1) == 0 {
+                ps = list_append(ps, p)?;
+            }
+        }
+        if !inner || !ile_op_bool(224, &[11, ptr_u64(jrel)])? {
+            return Ok(ps);
+        }
+        let ab = nloops(root, jrel, a, b)?;
+        let ba = nloops(root, jrel, b, a)?;
+        list_concat(ps, list_concat(ab, ba)?)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_dim_keys_join(root: *mut c_void, sh: *mut CSiftAggJoinShape) {
+    ile_pg_entry!((), {
+        // SAFETY: caller passes valid `sh`.
+        let s = unsafe { &mut *sh };
+        if !s.elem.is_null() {
+            return Ok(());
+        }
+        let nd = s.nd.clamp(0, 16) as usize;
+        for d in 0..nd {
+            if !matches!(
+                s.dim[d].mode,
+                SAGG_J_INNER_EQUI | SAGG_J_LEFT_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI
+            ) {
+                return Ok(());
+            }
+        }
+        for d in 0..nd {
+            let jd = s.dim[d];
+            if !keyed_dim(s, &jd)?
+                || ile_op_raw(225, &[2, ptr_u64(jd.path)])?[7] != ptr_u64(jd.rel)
+                || ile_op_bool(224, &[10, ptr_u64(jd.path)])?
+                || !indexed_tbl(root, jd.rel)?
+            {
+                continue;
+            }
+            let probe = ile_op_ptr(16, &[ptr_u64(jd.probe[0])])?;
+            let probe_att = ((pg_op(10, ptr_u64(probe), 0, 0)? >> 16) & 0xffff) as i16;
+            let mut best_e: Option<usize> = None;
+            let mut best_rows = 0.0f64;
+            for e in 0..nd {
+                if e == d {
+                    continue;
+                }
+                let je = &s.dim[e];
+                if (je.mode == SAGG_J_INNER_EQUI || je.mode == SAGG_J_SEMI_EQUI)
+                    && keyed_dim(s, je)?
+                {
+                    let ep = ile_op_ptr(16, &[ptr_u64(je.probe[0])])?;
+                    let e_att = ((pg_op(10, ptr_u64(ep), 0, 0)? >> 16) & 0xffff) as i16;
+                    let erows = f64::from_bits(ile_op_raw(204, &[ptr_u64(je.rel)])?[5]);
+                    if e_att == probe_att && (best_e.is_none() || erows < best_rows) {
+                        best_e = Some(e);
+                        best_rows = erows;
+                    }
+                }
+            }
+            let Some(be) = best_e else { continue };
+            let from = s.dim[be].rel;
+            let fk = s.dim[be].key[0];
+            let dk = jd.key[0];
+            let dk_t = pg_op(10, ptr_u64(dk), 0, 1)? as u32;
+            let dk_c = pg_op(10, ptr_u64(dk), 0, 2)? as u32;
+            let fk_t = pg_op(10, ptr_u64(fk), 0, 1)? as u32;
+            let fk_c = pg_op(10, ptr_u64(fk), 0, 2)? as u32;
+            let arr = pg_op(25, u64::from(dk_t), 0, 6)? as u32;
+            let ndist = ile_op_f64(225, &[15, ptr_u64(root), ptr_u64(dk), 0])?;
+            if arr == 0 || fk_t != dk_t || fk_c != dk_c || best_rows > ndist * 0.5 {
+                continue;
+            }
+            let fw = ile_op_raw(204, &[ptr_u64(from)])?;
+            let f2 = ile_op_raw(225, &[0, ptr_u64(from)])?;
+            let rte = copy_object(ile_op_ptr(207, &[ptr_u64(root), fw[0]])?)?;
+            let rfl = pg_op(22, ptr_u64(rte), 0, 1)?;
+            if (rfl & 0xff) as u32 != RTE_RELATION
+                || ((rfl >> 16) & 1) != 0
+                || ((rfl >> 17) & 1) != 0
+                || f2[5] != 0
+            {
+                continue;
+            }
+            let fbr = u64_ptr::<c_void>(fw[6]);
+            let mut quals: *mut c_void = ptr::null_mut();
+            let mut ok = true;
+            for i in 0..list_len(fbr)? {
+                let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(list_nth(fbr, i)?)])?[0]);
+                let c = copy_object(cl)?;
+                if foreign_walk(c)? || pg_op(8, ptr_u64(c), 0, 0)? != 0 {
+                    ok = false;
+                    break;
+                }
+                ile_op(40, &[ptr_u64(c), 0, fw[0], 1])?;
+                quals = list_append(quals, c)?;
+            }
+            if !ok {
+                continue;
+            }
+            let fk_att = ((pg_op(10, ptr_u64(fk), 0, 0)? >> 16) & 0xffff) as i16;
+            let fk_tm = pg_op(6, ptr_u64(fk), 0, 1)?;
+            let mv = ile_op_ptr(
+                11,
+                &[
+                    1,
+                    i64::from(fk_att) as u64,
+                    u64::from(fk_t),
+                    fk_tm,
+                    u64::from(fk_c),
+                    0,
+                ],
+            )?;
+            let te = ile_op_ptr(41, &[ptr_u64(mv), 8, 1, c"key".as_ptr() as usize as u64, 0])?;
+            let qn = if quals.is_null() {
+                0
+            } else {
+                pg_op(7, ptr_u64(quals), 0, 1)?
+            };
+            let tl = list_append(ptr::null_mut(), te)?;
+            let q = ile_op_ptr(225, &[8, ptr_u64(root), ptr_u64(rte), qn, ptr_u64(tl)])?;
+            let sub = ile_op_ptr(
+                225,
+                &[
+                    9,
+                    ptr_u64(root),
+                    ptr_u64(q),
+                    c"keys".as_ptr() as usize as u64,
+                ],
+            )?;
+            let kp = ile_op_ptr(222, &[2, ptr_u64(sub)])?;
+            let kpw = ile_op_raw(225, &[2, ptr_u64(kp)])?;
+            let kp_tot = f64::from_bits(kpw[4]);
+            let kp_rows = f64::from_bits(kpw[5]);
+            let eq_opr = ile_op_raw(112, &[u64::from(dk_t)])?[5];
+            let prm = ile_op_ptr(225, &[10, ptr_u64(root), u64::from(arr), u64::from(dk_c)])?;
+            let sa_args = ile_op_ptr(38, &[ptr_u64(copy_object(dk)?), 13, ptr_u64(prm)])?;
+            let sa = ile_op_ptr(40, &[eq_opr, 9, 2, u64::from(dk_c), ptr_u64(sa_args)])?;
+            let cond = list_append(
+                ptr::null_mut(),
+                ile_op_ptr(40, &[ptr_u64(root), 8, ptr_u64(sa)])?,
+            )?;
+            let rr = ile_op_ptr(40, &[ptr_u64(jd.rel), 9, 3, ptr_u64(cond), ptr_u64(root)])?;
+            let jd_rows = f64::from_bits(ile_op_raw(204, &[ptr_u64(jd.rel)])?[5]);
+            let est = ile_op_f64(213, &[0, jd_rows.min(kp_rows * jd_rows / ndist).to_bits()])?;
+            ile_op(225, &[12, ptr_u64(rr), est.to_bits()])?;
+            let p = cheapest_index_path(root, rr, jd.path, kp_tot)?;
+            if p != jd.path {
+                ile_op(225, &[13, ptr_u64(rr), ptr_u64(sub)])?;
+                s.dim[d].path = p;
+            }
+        }
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_dim_keys_plan(root: *mut c_void, dim_paths: *const c_void) {
+    ile_pg_entry!((), {
+        for i in 0..list_len(dim_paths)? {
+            let path = list_nth(dim_paths, i)?;
+            let rel = u64_ptr::<c_void>(ile_op_raw(225, &[2, ptr_u64(path)])?[7]);
+            let rw = ile_op_raw(37, &[ptr_u64(rel), 22])?;
+            if rw[3] != u64::from(RTE_RELATION) || rw[2] == 0 {
+                continue;
+            }
+            let br = u64_ptr::<c_void>(rw[4]);
+            let last_ri = list_nth(br, list_len(br)? - 1)?;
+            let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(last_ri)])?[0]);
+            let sa_args = u64_ptr::<c_void>(pg_op(27, ptr_u64(cl), 0, 1)?);
+            let prm = list_nth(sa_args, 1)?;
+            ile_op(225, &[11, ptr_u64(root), rw[2], ptr_u64(prm)])?;
+        }
+        Ok(())
+    })
+}
+
+fn find_tlist_expr(tl: *const c_void, e: *const c_void) -> Result<Option<i32>, SiftError> {
+    for i in 0..list_len(tl)? {
+        let te = list_nth(tl, i)?;
+        let te_ex = u64_ptr::<c_void>(pg_op(18, ptr_u64(te), 0, 0)?);
+        if nodes_equal(te_ex, e)? {
+            return Ok(Some(i + 1));
+        }
+    }
+    Ok(None)
+}
+
+fn push_key_to_leaves(
+    plan: *mut c_void,
+    col_idx: i32,
+    fact: *const c_void,
+    fatt: i16,
+) -> Result<bool, SiftError> {
+    if plan.is_null() {
+        return Ok(false);
+    }
+    let pw = ile_op_raw(41, &[ptr_u64(plan), 0])?;
+    let tl = u64_ptr::<c_void>(pw[0]);
+    if col_idx <= 0 || col_idx > list_len(tl)? {
+        return Ok(false);
+    }
+    let tle = list_nth(tl, col_idx - 1)?;
+    let tle_ex = u64_ptr::<c_void>(pg_op(18, ptr_u64(tle), 0, 0)?);
+    let lt = u64_ptr::<c_void>(pw[1]);
+    let rt = u64_ptr::<c_void>(pw[2]);
+    match node_tag(plan)? {
+        TAG_SUBQUERY_SCAN => {
+            let sub = ile_op_ptr(41, &[ptr_u64(plan), 1])?;
+            push_key_to_leaves(sub, col_idx, fact, fatt)
+        }
+        TAG_AGG | TAG_UNIQUE | TAG_SORT | TAG_MATERIAL | TAG_LIMIT | TAG_HASH => {
+            push_key_to_leaves(lt, col_idx, fact, fatt)
+        }
+        TAG_APPEND => {
+            let aps = ile_op_ptr(41, &[ptr_u64(plan), 1])?;
+            let mut any = false;
+            for i in 0..list_len(aps)? {
+                any |= push_key_to_leaves(list_nth(aps, i)?, col_idx, fact, fatt)?;
+            }
+            Ok(any)
+        }
+        TAG_HASH_JOIN | TAG_MERGE_JOIN | TAG_NEST_LOOP => {
+            let jt = ile_op(41, &[ptr_u64(plan), 1])?;
+            if jt != JOIN_INNER && jt != JOIN_SEMI {
+                return Ok(false);
+            }
+            if node_tag(tle_ex)? == TAG_VAR {
+                let vv = pg_op(10, ptr_u64(tle_ex), 0, 0)?;
+                let vno = (vv & 0xffff) as u32;
+                let vatt = ((vv >> 16) & 0xffff) as i16;
+                if vno == OUTER_VAR {
+                    return push_key_to_leaves(lt, i32::from(vatt), fact, fatt);
+                }
+                if vno == INNER_VAR {
+                    return push_key_to_leaves(rt, i32::from(vatt), fact, fatt);
+                }
+            }
+            if !lt.is_null() {
+                let ltl = u64_ptr::<c_void>(ile_op_raw(41, &[ptr_u64(lt), 0])?[0]);
+                if let Some(sp) = find_tlist_expr(ltl, tle_ex)? {
+                    return push_key_to_leaves(lt, sp, fact, fatt);
+                }
+            }
+            if !rt.is_null() {
+                let rtl = u64_ptr::<c_void>(ile_op_raw(41, &[ptr_u64(rt), 0])?[0]);
+                if let Some(sp) = find_tlist_expr(rtl, tle_ex)? {
+                    return push_key_to_leaves(rt, sp, fact, fatt);
+                }
+            }
+            Ok(false)
+        }
+        TAG_SEQ_SCAN | TAG_INDEX_SCAN | TAG_INDEX_ONLY_SCAN | TAG_BITMAP_HEAP_SCAN => {
+            let dt = expr_type(tle_ex)?;
+            let dc = pg_op(6, ptr_u64(tle_ex), 0, 2)? as u32;
+            let mut ex: *mut c_void = ptr::null_mut();
+            let sa = fact_key_list(fact, fatt)?;
+            if !sa.is_null() {
+                let sa_args = u64_ptr::<c_void>(pg_op(27, ptr_u64(sa), 0, 1)?);
+                let a0 = list_nth(sa_args, 0)?;
+                if dt == pg_op(10, ptr_u64(a0), 0, 1)? as u32
+                    && dc == pg_op(10, ptr_u64(a0), 0, 2)? as u32
+                {
+                    let pair = ile_op_ptr(
+                        38,
+                        &[
+                            ptr_u64(copy_object(tle_ex)?),
+                            13,
+                            ptr_u64(copy_object(list_nth(sa_args, 1)?)?),
+                        ],
+                    )?;
+                    ex = ile_op_ptr(40, &[ptr_u64(sa), 9, 0, ptr_u64(pair)])?;
+                }
+            }
+            if ex.is_null() {
+                let fw = ile_op_raw(204, &[ptr_u64(fact)])?;
+                let fid = fw[0] as u32;
+                let fbr = u64_ptr::<c_void>(fw[6]);
+                for i in 0..list_len(fbr)? {
+                    let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(list_nth(fbr, i)?)])?[0]);
+                    let Some((l, r, _, _)) = opexpr_binary(cl)? else {
+                        continue;
+                    };
+                    let (v, k) = if node_tag(l)? == TAG_VAR && node_tag(r)? == TAG_CONST {
+                        (l, r)
+                    } else if node_tag(r)? == TAG_VAR && node_tag(l)? == TAG_CONST {
+                        (r, l)
+                    } else {
+                        continue;
+                    };
+                    let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+                    let vt = pg_op(10, ptr_u64(v), 0, 1)? as u32;
+                    let vc = pg_op(10, ptr_u64(v), 0, 2)? as u32;
+                    let opno = pg_op(12, ptr_u64(cl), 0, 0)? as u32;
+                    let ic = pg_op(12, ptr_u64(cl), 0, 2)? as u32;
+                    let eq_opr = ile_op_raw(112, &[u64::from(vt)])?[5] as u32;
+                    if (pg_op(11, ptr_u64(k), 0, 0)? >> 32) != 0
+                        || (vv & 0xffff) as u32 != fid
+                        || ((vv >> 16) & 0xffff) as i16 != fatt
+                        || ((vv >> 32) & 0xffff) != 0
+                        || opno != eq_opr
+                        || ic != vc
+                        || dt != vt
+                        || dc != vc
+                    {
+                        continue;
+                    }
+                    let pair = ile_op_ptr(
+                        38,
+                        &[ptr_u64(copy_object(tle_ex)?), 13, ptr_u64(copy_object(k)?)],
+                    )?;
+                    ex = ile_op_ptr(40, &[ptr_u64(cl), 9, 1, ptr_u64(pair)])?;
+                    break;
+                }
+            }
+            if ex.is_null() {
+                return Ok(false);
+            }
+            ile_op(41, &[ptr_u64(plan), 5, ptr_u64(ex)])?;
+            Ok(true)
+        }
+        _ => {
+            if lt.is_null() {
+                return Ok(false);
+            }
+            let ltl = u64_ptr::<c_void>(ile_op_raw(41, &[ptr_u64(lt), 0])?[0]);
+            if let Some(sp) = find_tlist_expr(ltl, tle_ex)? {
+                return push_key_to_leaves(lt, sp, fact, fatt);
+            }
+            Ok(false)
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_dim_keys_filter(
+    root: *mut c_void,
+    fact_oid: u32,
+    x: *const CSiftAggExt,
+    custom_plans: *mut c_void,
+) {
+    ile_pg_entry!((), {
+        let mut toid = if fact_oid != 0 {
+            ile_op(125, &[7, u64::from(fact_oid)])? as u32
+        } else {
+            0
+        };
+        if toid == 0 {
+            toid = fact_oid;
+        }
+        let mut fact: *const c_void = ptr::null();
+        if toid != 0 {
+            let rw = ile_op_raw(206, &[ptr_u64(root)])?;
+            let arr = u64_ptr::<*mut c_void>(rw[4]);
+            let sz = rw[5] as usize;
+            for rti in 1..sz {
+                // SAFETY: `rti < simple_rel_array_size`.
+                let rel = unsafe { *arr.add(rti) };
+                if rel.is_null() {
+                    continue;
+                }
+                let rmeta = ile_op_raw(37, &[ptr_u64(rel), 22])?;
+                if rmeta[0] == RELOPT_BASEREL && rmeta[3] == u64::from(RTE_RELATION) {
+                    let rte = ile_op_ptr(207, &[ptr_u64(root), rti as u64])?;
+                    if pg_op(22, ptr_u64(rte), 0, 2)? as u32 == toid {
+                        fact = rel;
+                        break;
+                    }
+                }
+            }
+        }
+        if fact.is_null() {
+            return Ok(());
+        }
+        // SAFETY: caller provides valid `x`.
+        let ex = unsafe { &*x };
+        let nd = ex.ndims.clamp(0, 16) as usize;
+        let np = list_len(custom_plans)?;
+        for d in 0..(np.max(0) as usize).min(nd) {
+            let plan = list_nth(custom_plans, d as i32)?;
+            let xd = &ex.dim[d];
+            if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
+                continue;
+            }
+            for k in 0..(xd.nkeys.clamp(0, 8) as usize) {
+                if xd.fsrc[k] != SAGG_SRC_ATTR
+                    || xd.kx[k] != 0
+                    || (xd.null_safe & (1u32 << k)) != 0
+                    || xd.fatt[k] <= 0
+                    || fact_oid == 0
+                {
+                    continue;
+                }
+                let mut fatt = xd.fatt[k] as i16;
+                if ile_op(103, &[u64::from(fact_oid)])? == RELKIND_INDEX {
+                    let idx = ile_op_ptr(411, &[2, u64::from(fact_oid), 0])?;
+                    let im = ile_op_raw(125, &[15, ptr_u64(idx)])?;
+                    let natts = im[2] as i32;
+                    fatt = if xd.fatt[k] <= natts {
+                        // SAFETY: `xd.fatt[k] - 1 < indnatts`.
+                        unsafe { *u64_ptr::<i16>(im[4]).add((xd.fatt[k] - 1) as usize) }
+                    } else {
+                        0
+                    };
+                    ile_op(411, &[3, ptr_u64(idx), 0])?;
+                }
+                if fatt > 0 {
+                    let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), fact, fatt)?;
+                }
+            }
+        }
+        Ok(())
+    })
+}

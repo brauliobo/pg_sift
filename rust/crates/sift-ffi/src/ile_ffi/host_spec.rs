@@ -1,0 +1,823 @@
+//! Rust implementation of `SiftAggSpec` / `SiftAggExt` packing, unpacking,
+//! partition attribute remapping, and dimension column resolution.
+
+use core::ffi::{c_int, c_void};
+use core::ptr;
+
+use sift_abi::agg::SAGG_STRING_AGG;
+use sift_abi::pg::TEXTOID;
+use sift_col_am::spec_pack::{
+    SpecBin, SpecCall, SpecCol, SpecFunc, SpecXDim, SpecXElem, SpecXSeries, SpecXTest,
+    pack_ext_ints, pack_spec_core_ints, spec_unpack_counts, unpack_ext_ints, unpack_spec_core_ints,
+};
+use sift_host::SiftError;
+
+use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::ile_pg_entry;
+use crate::r3_aex_ffi::agg_abi::{
+    CSiftAggCall, CSiftAggExt, CSiftAggRowOut, CSiftAggSpec, CSiftAggXDim, SIFT_AGG_MAX_FCOLS,
+    SIFT_AGG_MAX_KEYS, SIFT_AGG_MAX_TOPK_ITEMS, SIFT_AGG_RESID_COLS, SIFT_AGG_XSTREAMS,
+    SIFT_AGG_XTESTS, SIFT_STAR_MAX_DIMS,
+};
+use crate::r3_aex_ffi::group_topk::CSiftAggTopKItem;
+use crate::r3_core_ffi::host_cb::pg_op;
+
+use super::pg_leaf::{
+    MutAction, TAG_VAR, copy_object, ile_op, ile_op_bool, ile_op_ptr, ile_op_raw, list_append,
+    list_copy, list_len, list_nth, list_nth_int, node_tag, pg_alloc_in, ptr_u64, tree_mutate,
+    u64_ptr,
+};
+
+const SIFT_AGG_BQ_RELID: u32 = 1;
+const SIFT_AGG_PGX_INTS: i32 = 5;
+const SIFT_AGG_SCALE_DATUM: i32 = -1;
+const SAGG_SRC_ATTR: u32 = 0;
+
+/* ---- 2. SiftAggSpec & SiftAggExt pack / unpack / source remap ---- */
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_ext_new() -> *mut CSiftAggExt {
+    ile_pg_entry!(ptr::null_mut(), {
+        Ok(pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftAggExt>(), true)?.cast())
+    })
+}
+
+fn ints_to_list(buf: &[i32]) -> Result<*mut c_void, SiftError> {
+    ile_op_ptr(9, &[ptr_u64(buf.as_ptr()), buf.len() as u64])
+}
+
+fn list_to_ints(l: *const c_void) -> Result<Vec<i32>, SiftError> {
+    let n = list_len(l)?.max(0) as usize;
+    let mut buf = vec![0i32; n];
+    if n > 0 {
+        ile_op(10, &[ptr_u64(l), ptr_u64(buf.as_mut_ptr()), n as u64])?;
+    }
+    Ok(buf)
+}
+
+fn list_make_ptrs(items: &[*mut c_void]) -> Result<*mut c_void, SiftError> {
+    let mut l: *mut c_void = ptr::null_mut();
+    for &p in items {
+        l = list_append(l, p)?;
+    }
+    Ok(l)
+}
+
+fn ext_pack(x: *const CSiftAggExt) -> Result<*mut c_void, SiftError> {
+    if x.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    // SAFETY: caller provides a valid `SiftAggExt` pointer.
+    let ex = unsafe { &*x };
+    let tail = [
+        i32::from(ex.unnest),
+        i32::from(ex.row_tests),
+        ex.nstreams,
+        ex.ntests,
+        i32::from(ex.late_joined),
+        i32::from(ex.quals_first),
+        ex.empty_reads as i32,
+        ex.nmain,
+        ex.probe_empty as i32,
+        i32::from(ex.jexpr_row),
+        i32::from(ex.key_raises),
+        i32::from(ex.cut_equi_only),
+        ex.td_after,
+        ex.td_empty_none as i32,
+        ex.td_empty_any_row as i32,
+        ex.dim_empty_none as i32,
+        ex.dim_null_skips_fact as i32,
+    ];
+    let mut on: *mut c_void = ptr::null_mut();
+    let mut skeys: *mut c_void = ptr::null_mut();
+    let nd = ex.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
+    for d in 0..nd {
+        on = list_append(on, ex.on[d])?;
+        skeys = list_append(skeys, ex.dim[d].scope_keys)?;
+    }
+    // SAFETY: `CSiftAggXDim`/`CSiftAggCol`/`CSiftAggXSeries`/`CSiftAggXElem`/`CSiftAggXTest`
+    // are layout-identical `#[repr(C)]` mirrors of `sift_col_am::spec_pack::Spec*`.
+    let buf = unsafe {
+        pack_ext_ints(
+            opt_slice(ex.dim.as_ptr().cast::<SpecXDim>(), nd),
+            opt_slice(ex.rcol.as_ptr().cast::<SpecCol>(), ex.nrcol.max(0) as usize),
+            &tail,
+            &*(&raw const ex.series).cast::<SpecXSeries>(),
+            &*(&raw const ex.elem).cast::<SpecXElem>(),
+            opt_slice(
+                ex.streams.as_ptr().cast::<SpecXElem>(),
+                ex.nstreams.max(0) as usize,
+            ),
+            opt_slice(
+                ex.test.as_ptr().cast::<SpecXTest>(),
+                ex.ntests.max(0) as usize,
+            ),
+        )
+    };
+    let ints = ints_to_list(&buf)?;
+    list_make_ptrs(&[
+        ints,
+        ex.r#where,
+        ex.elem_where,
+        ex.elem_names,
+        ex.heap_where,
+        ex.resid,
+        ex.elem_array,
+        ex.kexpr,
+        ex.test_quals,
+        on,
+        ex.late_probe,
+        ex.stream_names,
+        ex.stream_arrays,
+        ex.jexpr,
+        ex.late_where,
+        ex.first_quals,
+        ex.test_inits,
+        skeys,
+    ])
+}
+
+fn ext_unpack(l: *const c_void) -> Result<*mut CSiftAggExt, SiftError> {
+    if l.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    let xp = pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftAggExt>(), true)?
+        .cast::<CSiftAggExt>();
+    let buf = list_to_ints(list_nth(l, 0)?)?;
+    let mut tail = [0i32; 17];
+    // SAFETY: `xp` was freshly zero-allocated for `CSiftAggExt`.
+    let x = unsafe { &mut *xp };
+    // SAFETY: `CSiftAgg*` mirrors are layout-identical to `Spec*`.
+    unsafe {
+        unpack_ext_ints(
+            &buf,
+            opt_slice_mut(x.dim.as_mut_ptr().cast::<SpecXDim>(), SIFT_STAR_MAX_DIMS),
+            &mut x.ndims,
+            opt_slice_mut(x.rcol.as_mut_ptr().cast::<SpecCol>(), SIFT_AGG_RESID_COLS),
+            &mut x.nrcol,
+            &mut tail,
+            &mut *(&raw mut x.series).cast::<SpecXSeries>(),
+            &mut *(&raw mut x.elem).cast::<SpecXElem>(),
+            opt_slice_mut(
+                x.streams.as_mut_ptr().cast::<SpecXElem>(),
+                SIFT_AGG_XSTREAMS - 1,
+            ),
+            opt_slice_mut(x.test.as_mut_ptr().cast::<SpecXTest>(), SIFT_AGG_XTESTS),
+        );
+    }
+    x.unnest = tail[0] != 0;
+    x.row_tests = tail[1] != 0;
+    x.nstreams = tail[2];
+    x.ntests = tail[3];
+    x.late_joined = tail[4] != 0;
+    x.quals_first = tail[5] != 0;
+    x.empty_reads = tail[6] as u32;
+    x.nmain = tail[7];
+    x.probe_empty = tail[8] as u32;
+    x.jexpr_row = tail[9] != 0;
+    x.key_raises = tail[10] != 0;
+    x.cut_equi_only = tail[11] != 0;
+    x.td_after = tail[12];
+    x.td_empty_none = tail[13] as u32;
+    x.td_empty_any_row = tail[14] as u32;
+    x.dim_empty_none = tail[15] as u32;
+    x.dim_null_skips_fact = tail[16] as u32;
+    x.r#where = list_nth(l, 1)?;
+    x.elem_where = list_nth(l, 2)?;
+    x.elem_names = list_nth(l, 3)?;
+    x.heap_where = list_nth(l, 4)?;
+    x.resid = list_nth(l, 5)?;
+    x.elem_array = list_nth(l, 6)?;
+    x.kexpr = list_nth(l, 7)?;
+    x.test_quals = list_nth(l, 8)?;
+    let on_l = list_nth(l, 9)?;
+    x.late_probe = list_nth(l, 10)?;
+    x.stream_names = list_nth(l, 11)?;
+    x.stream_arrays = list_nth(l, 12)?;
+    x.jexpr = list_nth(l, 13)?;
+    x.late_where = list_nth(l, 14)?;
+    x.first_quals = list_nth(l, 15)?;
+    let nd = x.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
+    for d in 0..nd {
+        x.on[d] = list_nth(on_l, d as i32)?;
+    }
+    let ll = list_len(l)?;
+    x.test_inits = if ll > 16 {
+        list_nth(l, 16)?
+    } else {
+        ptr::null_mut()
+    };
+    if ll > 17 {
+        let sk = list_nth(l, 17)?;
+        for d in 0..nd {
+            x.dim[d].scope_keys = list_nth(sk, d as i32)?;
+        }
+    }
+    Ok(xp)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_spec_pack(s: *const CSiftAggSpec) -> *mut c_void {
+    ile_pg_entry!(ptr::null_mut(), {
+        // SAFETY: caller provides a valid `SiftAggSpec` pointer.
+        let sp = unsafe { &*s };
+        let tail = [
+            sp.part_ncols,
+            sp.par_strategy,
+            sp.par_workers,
+            sp.text_indexoid as i32,
+            i32::from(sp.constant_groups),
+            i32::from(sp.part_finish),
+            i32::from(sp.tid_range),
+            i32::from(sp.may_raise),
+            i32::from(sp.date_range_raises),
+            i32::from(sp.fuse_paths_flags),
+            i32::from(sp.vqual_ordered),
+        ];
+        let dtail = [
+            sp.derived_preagg as i32,
+            sp.derived_preagg_cube1,
+            i32::from(sp.derived_quals_implied),
+            sp.derived_list_preagg as i32,
+            i32::from(sp.derived_dead_left_dim1),
+            sp.vqual_prune_n,
+            sp.prune_share_ppm,
+        ];
+        let mut delims: *mut c_void = ptr::null_mut();
+        // SAFETY: `sp.agg` holds `sp.naggs` elements when `sp.naggs > 0`.
+        let aggs_s = unsafe { opt_slice(sp.agg, sp.naggs.max(0) as usize) };
+        for a in aggs_s {
+            if a.kind == SAGG_STRING_AGG {
+                let c = ile_op_ptr(
+                    12,
+                    &[
+                        u64::from(TEXTOID),
+                        (-1i32) as i64 as u64,
+                        0,
+                        (-1i32) as i64 as u64,
+                        ptr_u64(a.sep),
+                        u64::from(a.sep.is_null()),
+                        0,
+                    ],
+                )?;
+                delims = list_append(delims, c)?;
+            }
+        }
+        // SAFETY: slice pointers match counts and `Spec*` mirrors match `CSiftAgg*`.
+        let buf = unsafe {
+            pack_spec_core_ints(
+                sp.relid,
+                sp.is_table,
+                opt_slice(sp.key.cast::<SpecCol>(), sp.nkeys.max(0) as usize),
+                opt_slice(sp.agg.cast::<SpecCall>(), sp.naggs.max(0) as usize),
+                opt_slice(sp.set_mask, sp.nsets.max(0) as usize),
+                opt_slice(sp.func.cast::<SpecFunc>(), sp.nfuncs.max(0) as usize),
+                opt_slice(
+                    sp.fcol.as_ptr().cast::<SpecCol>(),
+                    sp.nfcols.max(0) as usize,
+                ),
+                opt_slice(sp.bin.as_ptr().cast::<SpecBin>(), sp.nbins.max(0) as usize),
+                opt_slice(sp.part_index, sp.nparts.max(0) as usize),
+                opt_slice(sp.part_is_table, sp.nparts.max(0) as usize),
+                &tail,
+                sp.tid_lo,
+                sp.tid_hi,
+                &dtail,
+            )
+        };
+        let ints_raw = ints_to_list(&buf)?;
+        let ints = ile_op_ptr(409, &[0, ptr_u64(ints_raw), ptr_u64(s)])?;
+        let ext_l = ext_pack(sp.ext)?;
+        let sb_l = if !sp.serial_because.is_null() {
+            let str_node = ile_op_ptr(13, &[ptr_u64(sp.serial_because)])?;
+            list_append(ptr::null_mut(), str_node)?
+        } else {
+            ptr::null_mut()
+        };
+        let prune_l = ile_op_ptr(409, &[2, ptr_u64(s)])?;
+        let marker_l = ile_op_ptr(409, &[4, ptr_u64(sp.marker)])?;
+        let route_l = ile_op_ptr(409, &[6, ptr_u64(sp.route)])?;
+        let ab = (sp.nparts.max(0) as usize)
+            * (sp.part_ncols.max(0) as usize)
+            * core::mem::size_of::<i16>();
+        let map_const = if ab > 0 {
+            ile_op_ptr(313, &[ptr_u64(sp.part_attno), ab as u64])?
+        } else {
+            ptr::null_mut()
+        };
+        list_make_ptrs(&[
+            ints,
+            sp.indexqual,
+            sp.filter,
+            sp.jsonqual,
+            ext_l,
+            sp.text_queries,
+            sp.vqual,
+            sp.pgexpr,
+            sp.genref,
+            sp.topn_desc,
+            sp.agg_desc,
+            sp.jmembers,
+            sb_l,
+            sp.topk_count,
+            prune_l,
+            sp.skip,
+            marker_l,
+            sp.ord_expr,
+            delims,
+            route_l,
+            map_const,
+            sp.exact_numeric_paths,
+            sp.fact_quals,
+            sp.derived_list_veto,
+        ])
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_spec_unpack(
+    l: *const c_void,
+    params: *mut c_void,
+) -> *mut CSiftAggSpec {
+    ile_pg_entry!(ptr::null_mut(), {
+        let ints = list_nth(l, 0)?;
+        let delims = list_nth(l, 18)?;
+        let sp = pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftAggSpec>(), true)?
+            .cast::<CSiftAggSpec>();
+        let buf = list_to_ints(ints)?;
+        let counts = spec_unpack_counts(&buf);
+        // SAFETY: `sp` was freshly zero-allocated.
+        let s = unsafe { &mut *sp };
+        s.relid = buf.first().copied().unwrap_or(0) as u32;
+        s.nkeys = counts.0;
+        s.naggs = counts.1;
+        s.is_table = buf.get(3).copied().unwrap_or(0) != 0;
+        s.nsets = counts.2;
+        s.nfuncs = counts.3;
+        s.nparts = counts.4;
+        s.key = pg_alloc_in(
+            ptr::null_mut(),
+            (s.nkeys.max(1) as usize) * core::mem::size_of::<CSiftAggCol>(),
+            false,
+        )?
+        .cast();
+        s.agg = pg_alloc_in(
+            ptr::null_mut(),
+            (s.naggs.max(1) as usize) * core::mem::size_of::<CSiftAggCall>(),
+            true,
+        )?
+        .cast();
+        s.set_mask = pg_alloc_in(
+            ptr::null_mut(),
+            (s.nsets.max(1) as usize) * core::mem::size_of::<u32>(),
+            false,
+        )?
+        .cast();
+        s.func = pg_alloc_in(
+            ptr::null_mut(),
+            (s.nfuncs.max(1) as usize) * core::mem::size_of::<SpecFunc>(),
+            true,
+        )?;
+        s.part_index = pg_alloc_in(
+            ptr::null_mut(),
+            (s.nparts.max(1) as usize) * core::mem::size_of::<u32>(),
+            false,
+        )?
+        .cast();
+        s.part_is_table = pg_alloc_in(
+            ptr::null_mut(),
+            (s.nparts.max(1) as usize) * core::mem::size_of::<bool>(),
+            false,
+        )?
+        .cast();
+        let mut tail = [0i32; 11];
+        let mut dtail = [0i32; 7];
+        // SAFETY: all slices were freshly allocated with matching capacities.
+        let at = unsafe {
+            unpack_spec_core_ints(
+                &buf,
+                opt_slice_mut(s.key.cast::<SpecCol>(), s.nkeys.max(0) as usize),
+                opt_slice_mut(s.agg.cast::<SpecCall>(), s.naggs.max(0) as usize),
+                opt_slice_mut(s.set_mask, s.nsets.max(0) as usize),
+                opt_slice_mut(s.func.cast::<SpecFunc>(), s.nfuncs.max(0) as usize),
+                opt_slice_mut(s.fcol.as_mut_ptr().cast::<SpecCol>(), SIFT_AGG_MAX_FCOLS),
+                &mut s.nfcols,
+                opt_slice_mut(s.bin.as_mut_ptr().cast::<SpecBin>(), SIFT_AGG_MAX_KEYS),
+                &mut s.nbins,
+                opt_slice_mut(s.part_index, s.nparts.max(0) as usize),
+                opt_slice_mut(s.part_is_table, s.nparts.max(0) as usize),
+                &mut tail,
+                &mut s.tid_lo,
+                &mut s.tid_hi,
+                &mut dtail,
+            )
+        };
+        let mut sep_at = 0i32;
+        // SAFETY: `s.agg` has `s.naggs` elements.
+        for a in unsafe { opt_slice_mut(s.agg, s.naggs.max(0) as usize) } {
+            if a.kind == SAGG_STRING_AGG {
+                let sep_c = list_nth(delims, sep_at)?;
+                sep_at += 1;
+                a.sep = ile_op_ptr(310, &[ptr_u64(sep_c)])?.cast_const();
+            }
+        }
+        s.part_ncols = tail[0];
+        let ab = (s.nparts.max(0) as usize)
+            * (s.part_ncols.max(0) as usize)
+            * core::mem::size_of::<i16>();
+        let map_c = list_nth(l, 20)?;
+        if !map_c.is_null() {
+            let mw = ile_op_raw(312, &[ptr_u64(map_c)])?;
+            if mw[1] as usize != ab {
+                return Err(SiftError::Invariant {
+                    msg: "invalid Sift partition attribute map length".to_owned(),
+                });
+            }
+            let pa = pg_alloc_in(ptr::null_mut(), ab, false)?;
+            if ab > 0 {
+                // SAFETY: `mw[0]` has `ab` readable bytes and `pa` has `ab` writable bytes.
+                unsafe { ptr::copy_nonoverlapping(u64_ptr::<u8>(mw[0]), pa.cast::<u8>(), ab) };
+            }
+            s.part_attno = pa.cast();
+        }
+        s.par_strategy = tail[1];
+        s.par_workers = tail[2];
+        s.text_indexoid = tail[3] as u32;
+        s.constant_groups = tail[4] != 0;
+        s.part_finish = tail[5] != 0;
+        s.tid_range = tail[6] != 0;
+        s.may_raise = tail[7] != 0;
+        s.date_range_raises = tail[8] != 0;
+        s.fuse_paths_flags = tail[9] as u8;
+        s.vqual_ordered = tail[10] != 0;
+        s.derived_preagg = dtail[0] as u32;
+        s.derived_preagg_cube1 = dtail[1];
+        s.derived_quals_implied = dtail[2] != 0;
+        s.derived_list_preagg = dtail[3] as u32;
+        s.derived_dead_left_dim1 = dtail[4] as i8;
+        s.vqual_prune_n = dtail[5];
+        s.prune_share_ppm = dtail[6];
+        let n = buf.len();
+        let nk = s.nkeys.max(0) as usize;
+        let na = s.naggs.max(0) as usize;
+        let nf = s.nfcols.max(0) as usize;
+        let fast_tail = at < n
+            && buf[at] == 0
+            && at + 17 + nk + na + nf <= n
+            && buf[at + 1 + nk + na + nf + 11] == 0
+            && buf[at + 1 + nk + na + nf + 12] == 0;
+        if fast_tail {
+            let mut p = at + 1;
+            s.nderive = 0;
+            // SAFETY: `s.key` has `nk` elements, `s.agg` has `na` elements.
+            for k in unsafe { opt_slice_mut(s.key, nk) } {
+                k.derive = buf[p];
+                p += 1;
+            }
+            for a in unsafe { opt_slice_mut(s.agg, na) } {
+                a.arg.derive = buf[p];
+                p += 1;
+            }
+            for f in &mut s.fcol[..nf] {
+                f.derive = buf[p];
+                p += 1;
+            }
+            s.affine = buf[p] != 0;
+            p += 1;
+            s.aff_type = buf[p] as u32;
+            p += 1;
+            s.aff_lo = (u64::from(buf[p] as u32) | (u64::from(buf[p + 1] as u32) << 32)) as i64;
+            p += 2;
+            s.aff_hi = (u64::from(buf[p] as u32) | (u64::from(buf[p + 1] as u32) << 32)) as i64;
+            p += 2;
+            s.rows = buf[p] != 0;
+            p += 1;
+            s.groups_est = buf[p] as u32;
+            p += 1;
+            s.topk = buf[p] as u32;
+            p += 1;
+            s.topk_ties = buf[p] != 0;
+            p += 1;
+            s.rows_unbounded = buf[p] != 0;
+            p += 1;
+            s.ntopk = buf[p];
+            p += 1;
+            s.nout = buf[p];
+            p += 1;
+            s.out = pg_alloc_in(
+                ptr::null_mut(),
+                core::mem::size_of::<CSiftAggRowOut>(),
+                false,
+            )?
+            .cast();
+            s.lock_k = buf[p] as u32;
+            p += 1;
+            s.having = buf[p] != 0;
+            p += 1;
+            let nord = buf[p];
+            p += 1;
+            s.nord = nord.min(SIFT_AGG_MAX_TOPK_ITEMS as i32);
+            for i in 0..(s.nord.max(0) as usize) {
+                if p + 4 > n {
+                    break;
+                }
+                s.ord[i] = CSiftAggTopKItem {
+                    pos: buf[p],
+                    sortop: buf[p + 1] as u32,
+                    collid: buf[p + 2] as u32,
+                    nulls_first: buf[p + 3] != 0,
+                };
+                p += 4;
+            }
+        } else {
+            ile_op(409, &[1, ptr_u64(sp), ptr_u64(ints), at as u64])?;
+        }
+        s.text_queries = list_nth(l, 5)?;
+        s.indexqual = list_nth(l, 1)?;
+        s.filter = list_nth(l, 2)?;
+        s.nfilters = list_len(s.filter)?;
+        s.jsonqual = list_nth(l, 3)?;
+        s.vqual = list_nth(l, 6)?;
+        s.pgexpr = list_nth(l, 7)?;
+        s.genref = list_nth(l, 8)?;
+        s.topn_desc = list_nth(l, 9)?;
+        s.agg_desc = list_nth(l, 10)?;
+        s.jmembers = list_nth(l, 11)?;
+        let sb_l = list_nth(l, 12)?;
+        s.serial_because = if !sb_l.is_null() {
+            ile_op_ptr(14, &[ptr_u64(list_nth(sb_l, 0)?)])?.cast()
+        } else {
+            ptr::null()
+        };
+        s.topk_count = list_nth(l, 13)?;
+        let pr_l = list_nth(l, 14)?;
+        if !pr_l.is_null() {
+            ile_op(409, &[3, ptr_u64(pr_l), ptr_u64(sp)])?;
+        }
+        let unpack_sub = |idx: i32, sub_op: u64| -> Result<*mut c_void, SiftError> {
+            let sub = list_nth(l, idx)?;
+            if sub.is_null() {
+                Ok(ptr::null_mut())
+            } else {
+                ile_op_ptr(409, &[sub_op, ptr_u64(sub)])
+            }
+        };
+        s.skip = list_nth(l, 15)?;
+        s.marker = unpack_sub(16, 5)?;
+        s.ord_expr = list_nth(l, 17)?;
+        s.route = unpack_sub(19, 7)?;
+        s.exact_numeric_paths = list_nth(l, 21)?;
+        s.fact_quals = list_nth(l, 22)?;
+        s.derived_list_veto = list_nth(l, 23)?;
+        let ex_l = list_nth(l, 4)?;
+        if !ex_l.is_null() {
+            s.ext = ext_unpack(ex_l)?;
+        }
+        if !params.is_null() && ile_op(409, &[9, ptr_u64(params)])? > 0 {
+            ile_op(409, &[8, ptr_u64(sp), ptr_u64(params)])?;
+        }
+        Ok(sp)
+    })
+}
+
+#[inline]
+fn spec_source_attno(spec: &CSiftAggSpec, source: i32, attno: i16) -> i16 {
+    if spec.nparts > 0 && attno > 0 && i32::from(attno) <= spec.part_ncols {
+        let idx = (source as usize) * (spec.part_ncols as usize) + (attno as usize) - 1;
+        // SAFETY: `spec.part_attno` has `nparts * part_ncols` entries.
+        unsafe { *spec.part_attno.add(idx) }
+    } else {
+        attno
+    }
+}
+
+fn mutate_src_vars(
+    node: *mut c_void,
+    spec: &CSiftAggSpec,
+    source: i32,
+    table: bool,
+    index_var: u32,
+) -> Result<*mut c_void, SiftError> {
+    if node.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    tree_mutate(node, false, 0, |n| {
+        if node_tag(n)? != TAG_VAR {
+            return Ok(MutAction::Recurse);
+        }
+        let vv = pg_op(10, ptr_u64(n), 0, 0)?;
+        let vno = (vv & 0xffff) as u32;
+        if vno != SIFT_AGG_BQ_RELID && (!table || vno != index_var) {
+            return Ok(MutAction::Recurse);
+        }
+        let old_att = ((vv >> 16) & 0xffff) as i16;
+        let new_att = spec_source_attno(spec, source, old_att);
+        let cp = copy_object(n)?;
+        ile_op(15, &[ptr_u64(cp), i64::from(new_att) as u64])?;
+        Ok(MutAction::Replace(cp))
+    })
+}
+
+fn visit_spec_cols_mut(s: &mut CSiftAggSpec, mut f: impl FnMut(&mut CSiftAggCol) -> bool) -> bool {
+    let mut all = true;
+    // SAFETY: `s.key` holds `s.nkeys` elements.
+    for c in unsafe { opt_slice_mut(s.key, s.nkeys.max(0) as usize) } {
+        all &= f(c);
+    }
+    // SAFETY: `s.agg` holds `s.naggs` elements.
+    for a in unsafe { opt_slice_mut(s.agg, s.naggs.max(0) as usize) } {
+        all &= f(&mut a.arg);
+        all &= f(&mut a.arg2);
+        for c in 0..(a.nxcols.clamp(0, 7) as usize) {
+            all &= f(&mut a.xcol[c]);
+        }
+    }
+    for i in 0..(s.nfcols.clamp(0, SIFT_AGG_MAX_FCOLS as i32) as usize) {
+        all &= f(&mut s.fcol[i]);
+    }
+    for i in 0..(s.nderive.clamp(0, s.derive.len() as i32) as usize) {
+        all &= f(&mut s.derive[i].src);
+        let nc = s.derive[i].ncond.clamp(0, s.derive[i].cond.len() as i32) as usize;
+        for c in 0..nc {
+            all &= f(&mut s.derive[i].cond[c]);
+        }
+    }
+    all
+}
+
+unsafe fn pg_dup_array<T: Copy>(src: *const T, count: i32) -> Result<*mut T, SiftError> {
+    let n = count.max(0) as usize;
+    let buf =
+        pg_alloc_in(ptr::null_mut(), n.max(1) * core::mem::size_of::<T>(), false)?.cast::<T>();
+    if n > 0 {
+        // SAFETY: `src` has `n` readable elements; `buf` has `n` writable elements.
+        unsafe { ptr::copy_nonoverlapping(src, buf, n) };
+    }
+    Ok(buf)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_spec_of_source(
+    spec: *const CSiftAggSpec,
+    source: c_int,
+) -> *const CSiftAggSpec {
+    ile_pg_entry!(spec, {
+        // SAFETY: caller provides valid `spec`.
+        let sp = unsafe { &*spec };
+        let table = sp.nparts > 0
+            && !sp.part_is_table.is_null()
+            // SAFETY: `0 <= source < sp.nparts`.
+            && unsafe { *sp.part_is_table.add(source as usize) };
+        if sp.nparts == 0 || (sp.vqual.is_null() && sp.fact_quals.is_null() && !table) {
+            return Ok(spec);
+        }
+        let index_var = ile_op_raw(28, &[])?[1] as u32;
+        let own_p = pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftAggSpec>(), false)?
+            .cast::<CSiftAggSpec>();
+        // SAFETY: `own_p` is writable and `sp` is `Copy`.
+        unsafe { *own_p = *sp };
+        let own = unsafe { &mut *own_p };
+        own.vqual = mutate_src_vars(sp.vqual, sp, source, table, index_var)?;
+        own.fact_quals = mutate_src_vars(sp.fact_quals, sp, source, table, index_var)?;
+        if table {
+            // SAFETY: `own.key` and `own.agg` cover `own.nkeys` and `own.naggs`.
+            own.key = unsafe { pg_dup_array(own.key, own.nkeys)? };
+            own.agg = unsafe { pg_dup_array(own.agg, own.naggs)? };
+            visit_spec_cols_mut(own, |c| {
+                if c.src == SAGG_SRC_ATTR {
+                    c.attno = i32::from(spec_source_attno(sp, source, c.attno as i16));
+                }
+                true
+            });
+            own.indexqual = mutate_src_vars(own.indexqual, sp, source, table, index_var)?;
+            own.filter = mutate_src_vars(own.filter, sp, source, table, index_var)?;
+            let mut pgx: *mut c_void = ptr::null_mut();
+            for i in 0..list_len(own.pgexpr)? {
+                let item = list_nth(own.pgexpr, i)?;
+                let ii = list_copy(list_nth(item, 1)?)?;
+                let mut at = 1i32;
+                let ilen = list_len(ii)?;
+                while at < ilen {
+                    if list_nth_int(ii, at + 3)? as u32 == SAGG_SRC_ATTR {
+                        let mapped = spec_source_attno(sp, source, list_nth_int(ii, at)? as i16);
+                        ile_op(7, &[ptr_u64(ii), at as u64, i64::from(mapped) as u64])?;
+                    }
+                    at += SIFT_AGG_PGX_INTS;
+                }
+                let pair = list_make_ptrs(&[list_nth(item, 0)?, ii])?;
+                pgx = list_append(pgx, pair)?;
+            }
+            own.pgexpr = pgx;
+        }
+        Ok(own_p.cast_const())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_spec_renames(spec: *const CSiftAggSpec) -> bool {
+    ile_pg_entry!(false, {
+        // SAFETY: caller provides valid `spec`.
+        let mut s = unsafe { *spec };
+        Ok(s.ext.is_null()
+            && s.jsonqual.is_null()
+            && s.jmembers.is_null()
+            && s.text_indexoid == 0
+            && visit_spec_cols_mut(&mut s, |c| c.jleaf == 0 && c.jmember == 0))
+    })
+}
+
+/// Pure Rust implementation of `sift_agg_xdim_key_col` (called directly by Rust
+/// `open_scan_ffi.rs` and exported to C).
+#[inline]
+pub(crate) fn xdim_key_col_impl(xd: &CSiftAggXDim, k: usize) -> Result<CSiftAggCol, SiftError> {
+    let typid = xd.ftype[k];
+    let native = ile_op_bool(109, &[3, u64::from(typid)])?;
+    Ok(CSiftAggCol {
+        attno: xd.fatt[k],
+        typid,
+        scale: if native { 0 } else { SIFT_AGG_SCALE_DATUM },
+        collid: 0,
+        jleaf: 0,
+        jtype: false,
+        jmember: 0,
+        derive: 0,
+        src: xd.fsrc[k],
+        dim: xd.fdim[k],
+        slot: xd.fslot[k],
+        jsonb_cast: false,
+        jint: false,
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_xdim_key_col(xd: *const CSiftAggXDim, k: c_int) -> CSiftAggCol {
+    let z = CSiftAggCol {
+        attno: 0,
+        typid: 0,
+        scale: 0,
+        collid: 0,
+        jleaf: 0,
+        jtype: false,
+        jmember: 0,
+        derive: 0,
+        src: 0,
+        dim: 0,
+        slot: 0,
+        jsonb_cast: false,
+        jint: false,
+    };
+    ile_pg_entry!(z, {
+        // SAFETY: caller passes valid `xd` and `0 <= k < SIFT_STAR_MAX_KEYS`.
+        xdim_key_col_impl(unsafe { &*xd }, k as usize)
+    })
+}
+
+fn col_pos(plan: *const c_void, varno: u32, attno: i16) -> Result<i16, SiftError> {
+    let tlist = ile_op_ptr(29, &[ptr_u64(plan)])?;
+    for i in 0..list_len(tlist)? {
+        let te = list_nth(tlist, i)?;
+        let expr = u64_ptr::<c_void>(pg_op(18, ptr_u64(te), 0, 0)?);
+        let v = ile_op_ptr(16, &[ptr_u64(expr)])?;
+        if !v.is_null() {
+            let vv = pg_op(10, ptr_u64(v), 0, 0)?;
+            let vno = (vv & 0xffff) as u32;
+            let vatt = ((vv >> 16) & 0xffff) as i16;
+            if vatt == attno && (varno == 0 || vno == varno) {
+                let meta = pg_op(18, ptr_u64(te), 0, 1)?;
+                return Ok(((meta >> 33) & 0xffff) as i16);
+            }
+        }
+    }
+    Err(SiftError::Invariant {
+        msg: "a column of a dimension of the star join is in the output of its plan".to_owned(),
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_ext_resolve(x: *mut CSiftAggExt, custom_plans: *const c_void) {
+    ile_pg_entry!((), {
+        // SAFETY: caller provides valid `x`.
+        let ex = unsafe { &mut *x };
+        let nd = ex.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
+        for d in 0..nd {
+            let xd = &mut ex.dim[d];
+            let p = list_nth(custom_plans, d as i32)?;
+            for k in 0..(xd.nkeys.clamp(0, xd.kcol.len() as i32) as usize) {
+                xd.kcol[k] = if xd.kres[k] > 0 {
+                    xd.kres[k] as i16
+                } else {
+                    col_pos(p, xd.kvarno[k], xd.kcol[k])?
+                };
+            }
+            for c in 0..(xd.npay.clamp(0, xd.pcol.len() as i32) as usize) {
+                xd.pcol[c] = if xd.pres[c] > 0 {
+                    xd.pres[c] as i16
+                } else {
+                    col_pos(p, xd.pvarno[c], xd.pcol[c])?
+                };
+            }
+        }
+        Ok(())
+    })
+}

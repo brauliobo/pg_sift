@@ -1,0 +1,164 @@
+//! `sift-ffi`: sole C-ABI `unsafe` boundary compiled to `libsift_rs.a`.
+
+#[cfg(feature = "host-pg")]
+pub mod agg1_exec_ffi;
+#[cfg(feature = "host-pg")]
+pub mod agg2_planner_ffi;
+#[cfg(feature = "host-pg")]
+pub mod agg_core_b_ffi;
+pub mod agg_exec_f2_ffi;
+pub mod agg_plan_ffi;
+#[cfg(feature = "host-pg")]
+pub mod agg_plan_pl_rest_ffi;
+#[cfg(feature = "host-pg")]
+pub mod agg_pwt_ffi;
+pub mod alloc;
+pub mod am_table_ffi;
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+mod bm25_avx2;
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+mod bm25_avx512;
+pub mod bm25_engine;
+#[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
+mod bm25_neon;
+mod bm25_scalar;
+pub mod bm25_simd;
+mod bm25_tails;
+pub mod c_host;
+pub mod codec;
+pub mod codec_policy;
+pub mod core_runtime;
+pub mod f1_tbl_dml_ffi;
+#[cfg(feature = "host-pg")]
+pub mod f2_derived_compact_ffi;
+#[cfg(feature = "host-pg")]
+pub mod f2_fsm_manifest_ffi;
+#[cfg(feature = "host-pg")]
+pub mod f2_part_l0_ffi;
+pub mod f2_storage;
+#[cfg(feature = "host-pg")]
+pub mod f2a_cube_ffi;
+#[cfg(feature = "host-pg")]
+pub mod f2b_scope_ffi;
+#[cfg(feature = "host-pg")]
+pub mod f2c_preagg_derived_ffi;
+#[cfg(feature = "host-pg")]
+pub mod f2d_storage_ffi;
+#[cfg(feature = "host-pg")]
+pub mod f2e_f2agg_ffi;
+#[cfg(feature = "host-pg")]
+pub mod f2f_scope_unnest_ffi;
+pub mod flip1_bm25;
+pub mod flip2_f1;
+pub mod flip3_f2_storage;
+#[cfg(feature = "host-pg")]
+pub mod flip4_table_f2;
+#[cfg(feature = "host-pg")]
+pub mod flip5_agg_exec;
+#[cfg(feature = "host-pg")]
+pub mod flip6_planner;
+pub mod flip7_core_root;
+pub mod guard;
+pub mod hll_ffi;
+#[cfg(feature = "host-pg")]
+pub mod ile_ffi;
+pub mod kll;
+pub mod kll_wire;
+#[cfg(feature = "host-pg")]
+pub mod maint_pg_ffi;
+pub mod plan_cache_ffi;
+#[cfg(feature = "host-pg")]
+pub mod plan_pg_ffi;
+pub mod planner_ir_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_aex_ffi;
+pub mod r3_agv_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_ajsp_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_apc_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_apv_ffi;
+pub mod r3_bm25_ffi;
+pub mod r3_col_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_core_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_csys_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_f1_bm_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_f1_ct_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_f1_ws_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_f2_fm_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_f2_gp_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_f2_pc_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_f2as_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_f2su_ffi;
+#[cfg(feature = "host-pg")]
+pub mod r3_tbl2_ffi;
+pub mod shred;
+pub mod shred_dec;
+pub mod shred_simd;
+pub mod simd_ffi;
+pub mod sketches;
+pub mod tbc_rest_ffi;
+#[cfg(feature = "host-pg")]
+pub mod tgv_host;
+#[cfg(feature = "host-pg")]
+pub mod unnest_pg;
+
+#[cfg(feature = "testing")]
+pub mod selftest;
+
+use sift_abi::{SIFT_RS_ABI_VERSION, SiftErrBuf, SiftRsCpu, SiftStatus};
+use sift_host::SiftError;
+
+/// Returns the compile-time ABI version so the host verifies header parity at load.
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_rs_abi_version() -> u32 {
+    SIFT_RS_ABI_VERSION
+}
+
+/// One-time single-threaded initialization called from `_PG_init()` / `engine_init()`.
+///
+/// Must stay strictly fork-safe: installs the panic hook and snapshots CPU
+/// capabilities, spawning zero threads and touching no host catalogs.
+///
+/// # Safety
+/// `cpu` must be null or point to a valid `SiftRsCpu`; `err` must be null or
+/// point to a valid writable `SiftErrBuf`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_init(cpu: *const SiftRsCpu, err: *mut SiftErrBuf) -> SiftStatus {
+    guard::install_panic_hook();
+    ffi_guard!(err, {
+        // SAFETY: caller passes a valid `SiftRsCpu` pointer (or null, checked below).
+        let cpu_ref = unsafe { cpu.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
+            msg: "sift_rs_init: cpu pointer must not be null".to_owned(),
+        })?;
+        sift_simd::rebind(cpu_ref);
+        shred::rebind_like_simd();
+        bm25_engine::rebind_bm25_simd();
+        Ok(())
+    })
+}
+
+/// Updates Rust's SIMD dispatch snapshot whenever `sift.simd` changes.
+///
+/// # Safety
+/// `cpu` must be null or point to a valid `SiftRsCpu`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_cpu_rebind(cpu: *const SiftRsCpu) {
+    // SAFETY: caller passes a valid `SiftRsCpu` pointer (or null, ignored).
+    if let Some(cpu_ref) = unsafe { cpu.as_ref() } {
+        sift_simd::rebind(cpu_ref);
+        shred::rebind_like_simd();
+        bm25_engine::rebind_bm25_simd();
+    }
+}

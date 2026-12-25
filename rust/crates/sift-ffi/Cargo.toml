@@ -1,0 +1,89 @@
+[package]
+name = "sift-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sift_rs"
+crate-type = ["staticlib", "rlib"]
+test = false
+
+[features]
+default = ["host-pg"]
+host-pg = ["sift-host/host-pg"]
+host-embed = ["sift-host/host-embed"]
+testing = []
+sb-shift-3 = []
+simd-none = ["sift-simd/simd-none"]
+have-lz4 = []
+have-zstd = []
+
+[dependencies]
+sift-abi.workspace = true
+sift-alloc.workspace = true
+sift-simd.workspace = true
+sift-host.workspace = true
+sift-sketches.workspace = true
+sift-codec.workspace = true
+sift-shred.workspace = true
+sift-bm25.workspace = true
+sift-vec.workspace = true
+sift-ht.workspace = true
+sift-agg-vexpr.workspace = true
+sift-agg-group.workspace = true
+sift-agg-exec.workspace = true
+sift-plan-ir.workspace = true
+sift-cost.workspace = true
+sift-scope-plan.workspace = true
+sift-planner.workspace = true
+sift-f1-store.workspace = true
+sift-keystore.workspace = true
+sift-f1-col.workspace = true
+sift-table-f1.workspace = true
+sift-table-f2.workspace = true
+sift-shm.workspace = true
+sift-quarantine.workspace = true
+sift-maint.workspace = true
+sift-agg-two.workspace = true
+sift-f2-agg.workspace = true
+sift-gpu.workspace = true
+sift-col-api.workspace = true
+sift-col-am.workspace = true
+sift-table-am.workspace = true
+sift-f2-wire.workspace = true
+sift-f2-tier.workspace = true
+sift-f2-cube.workspace = true
+sift-f2-fsm.workspace = true
+sift-f2-manifest.workspace = true
+sift-f2-preagg.workspace = true
+sift-f2-derived.workspace = true
+sift-f2-scope-store.workspace = true
+sift-f2-compact.workspace = true
+sift-granule.workspace = true
+sift-f2-part.workspace = true
+sift-f2-l0.workspace = true
+
+# sift-ffi is the sole C-ABI unsafe boundary (extern "C" exports and host calls).
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+trivial_numeric_casts = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+indexing_slicing = "allow"
+redundant_clone = "warn"
+needless_collect = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+inefficient_to_string = "warn"
+trivially_copy_pass_by_ref = "warn"

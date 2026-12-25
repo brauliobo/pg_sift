@@ -1,0 +1,899 @@
+//! Rust implementation of `agg_exec_inset_safety.c` (`sort_raises`, `safety_rls`,
+//! `safety_expr`, `safety`, `node_trivially_safe`, `indexed_expr`, `lut_subplan_ok`,
+//! `initplan_ok`, and the `RaiseHost`/`TreeHost` implementation replacing
+//! `sift_agg_safety_*` C callbacks).
+
+use core::ffi::{c_int, c_void};
+use core::ptr;
+
+use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, FIRST_NORMAL_OID};
+use sift_col_am::agg_heavy::may_raise::{Call, RaiseWalk, WalkFlags};
+use sift_col_am::agg_heavy::tree::{OuterRefs, Seek, contains};
+use sift_host::SiftError;
+
+use crate::ile_pg_entry;
+use crate::r3_core_ffi::host_cb::{pg_children, pg_op};
+
+use super::bounds::int_const_in_impl;
+use super::call_raises::{
+    hashed_test_may_raise_impl, inner_quals_impl, sublink_accumulates_arrays_impl,
+};
+use super::pg_leaf::{
+    MutAction, TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_OPEXPR, TAG_PARAM,
+    TAG_PLACEHOLDER_VAR, TAG_RESTRICTINFO, TAG_VAR, children_of, copy_object, ile_op, ile_op_bool,
+    ile_op_raw, list_len, list_nth, node_tag, ptr_u64, tree_mutate, u64_ptr,
+};
+use super::safety_host::IleSafetyHost;
+
+const AGGKIND_NORMAL: u64 = b'n' as u64;
+const BTEQUALIMAGE_PROC: u64 = 4;
+const AGG_OP_NE: c_int = 6;
+const PARAM_EXTERN: u32 = 0;
+const PARAM_EXEC: u32 = 1;
+const ANY_SUBLINK: u32 = 2;
+const EXPR_SUBLINK: u32 = 4;
+const ARRAY_SUBLINK: u32 = 6;
+const RTE_RELATION: u64 = 0;
+const INNER_VAR_SPECIAL_LO: u32 = 65000;
+
+const TAG_AGGREF: i32 = 12;
+const TAG_WINFUNC: i32 = 13;
+const TAG_SUBLINK: i32 = 14;
+const TAG_TARGETENTRY: i32 = 19;
+const TAG_SUBPLAN: i32 = 21;
+const TAG_GROUPINGFUNC: i32 = 23;
+
+const RAISE_OUTER_CTES: u32 = 1;
+const RAISE_UNRUN: u32 = 2;
+const RAISE_UNPLANNED: u32 = 4;
+const RAISE_VIRTUAL_TOP: u32 = 8;
+const RAISE_IGNORE_BC_TRUNC: u32 = 16;
+const RAISE_TOP_QUALS: u32 = 32;
+
+use super::safety::*;
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn initplan_of(root: *mut c_void, prm: *const c_void) -> *mut c_void {
+    ile_pg_entry!(ptr::null_mut(), { initplan_of_impl(root, prm) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_type_equal_image(typid: u32, coll: u32) -> bool {
+    ile_pg_entry!(false, {
+        let w = ile_op_raw(112, &[u64::from(typid)])?;
+        if w[0] == 0 {
+            return Ok(false);
+        }
+        let proc = ile_op(114, &[4, w[0], w[1], w[1], BTEQUALIMAGE_PROC])?;
+        Ok(proc != 0 && ile_op_bool(120, &[0, proc, u64::from(coll), w[1]])?)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_op_strategy(opno: u32, typid: u32) -> c_int {
+    ile_pg_entry!(0, {
+        let opf = ile_op_raw(112, &[u64::from(typid)])?[0];
+        let neg = pg_op(25, u64::from(opno), 0, 13)?;
+        if opf == 0 {
+            return Ok(0);
+        }
+        if ile_op_bool(102, &[u64::from(opno), opf])? {
+            return Ok(pg_op(25, u64::from(opno), opf, 14)? as c_int);
+        }
+        if neg != 0 && pg_op(25, neg, opf, 14)? as i32 == BTEQUAL_STRATEGY_NUMBER {
+            Ok(AGG_OP_NE)
+        } else {
+            Ok(0)
+        }
+    })
+}
+
+fn contains_seek(n: *const c_void, seek: Seek) -> Result<bool, SiftError> {
+    contains(&IleSafetyHost, ptr_u64(n), seek)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_node_has_extern_param(n: *const c_void) -> bool {
+    ile_pg_entry!(false, {
+        contains_seek(
+            n,
+            Seek::ParamOfKind {
+                kind: PARAM_EXTERN,
+                into_queries: false,
+            },
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_query_has_extern_param(n: *const c_void) -> bool {
+    ile_pg_entry!(false, {
+        contains_seek(
+            n,
+            Seek::ParamOfKind {
+                kind: PARAM_EXTERN,
+                into_queries: true,
+            },
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_node_has_exec_param(n: *const c_void) -> bool {
+    ile_pg_entry!(false, {
+        contains_seek(
+            n,
+            Seek::ParamOfKind {
+                kind: PARAM_EXEC,
+                into_queries: false,
+            },
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_node_alone(n: *mut c_void) -> bool {
+    ile_pg_entry!(false, {
+        Ok(pg_op(8, ptr_u64(n), 0, 0)? == 0
+            && pg_op(8, ptr_u64(n), 0, 2)? == 0
+            && !contains_seek(
+                n,
+                Seek::ParamOfKind {
+                    kind: PARAM_EXEC,
+                    into_queries: false,
+                },
+            )?)
+    })
+}
+
+pub(crate) fn has_any_param_impl(n: *const c_void) -> Result<bool, SiftError> {
+    contains_seek(n, Seek::AnyParam)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_node_has_param(n: *const c_void) -> bool {
+    ile_pg_entry!(false, { has_any_param_impl(n) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_node_nonstrict(n: *mut c_void) -> bool {
+    ile_pg_entry!(true, {
+        Ok(ile_op_bool(38, &[ptr_u64(n), 3])? || contains_seek(n, Seek::HiddenNonStrict)?)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_node_null_on_null(n: *mut c_void) -> bool {
+    ile_pg_entry!(false, {
+        Ok(contains_seek(n, Seek::LocalVar)?
+            && !(ile_op_bool(38, &[ptr_u64(n), 3])? || contains_seek(n, Seek::HiddenNonStrict)?))
+    })
+}
+
+pub(crate) fn index_complete_impl(ii: *const c_void) -> Result<bool, SiftError> {
+    let w = ile_op_raw(37, &[ptr_u64(ii), 21])?;
+    Ok(w[0] == 0 && (w[1] == 0 || w[2] != 0))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_index_complete(ii: *const c_void) -> bool {
+    ile_pg_entry!(false, { index_complete_impl(ii) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_index_col(ii: *const c_void, a: i16) -> c_int {
+    ile_pg_entry!(-1, {
+        if a <= 0 {
+            return Ok(-1);
+        }
+        let w = ile_op_raw(37, &[ptr_u64(ii), 21])?;
+        let ncols = w[3] as usize;
+        // SAFETY: `IndexOptInfo.indexkeys` holds `ncolumns` `int` entries.
+        let keys = unsafe { super::pg_leaf::index_opt_keys(w[4], ncols) };
+        for (i, &k) in keys.iter().enumerate() {
+            if k == i32::from(a) {
+                return Ok(i as c_int);
+            }
+        }
+        Ok(-1)
+    })
+}
+
+fn outer_refs_impl(
+    root: *mut c_void,
+    depth: c_int,
+    node: *const c_void,
+    is_query: bool,
+) -> Result<bool, SiftError> {
+    let mut refs = OuterRefs {
+        root: ptr_u64(root),
+        depth: depth.max(0) as u32,
+    };
+    if is_query {
+        refs.in_query(&IleSafetyHost, ptr_u64(node))
+    } else {
+        refs.in_node(&IleSafetyHost, ptr_u64(node))
+    }
+}
+
+pub(crate) fn outer_refs_node_impl(n: *const c_void, d: c_int) -> Result<bool, SiftError> {
+    outer_refs_impl(ptr::null_mut(), d, n, false)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_node_has_outer_ref(n: *const c_void, d: c_int) -> bool {
+    ile_pg_entry!(false, { outer_refs_node_impl(n, d) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_query_has_outer_refs(q: *const c_void) -> bool {
+    ile_pg_entry!(false, { outer_refs_impl(ptr::null_mut(), 0, q, true) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_planned_query_has_outer_refs(root: *mut c_void) -> bool {
+    ile_pg_entry!(false, {
+        let parse = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(root), 18])?[1]);
+        outer_refs_impl(root, 0, parse, true)
+    })
+}
+
+pub(crate) fn query_one_row_impl(q: *const c_void) -> Result<bool, SiftError> {
+    let fl = pg_op(21, ptr_u64(q), 0, 9)?;
+    let has_aggs = ((fl >> 3) & 1) != 0;
+    let has_win = ((fl >> 2) & 1) != 0;
+    let has_srfs = ((fl >> 7) & 1) != 0;
+    let has_setop = ((fl >> 9) & 1) != 0;
+    let has_gsets = ((fl >> 10) & 1) != 0;
+    let has_loff = ((fl >> 13) & 1) != 0;
+    let has_hav = ((fl >> 14) & 1) != 0;
+    Ok(has_aggs
+        && pg_op(21, ptr_u64(q), 0, 7)? == 0
+        && !has_gsets
+        && !has_hav
+        && !has_srfs
+        && !has_setop
+        && !has_win
+        && pg_op(21, ptr_u64(q), 0, 8)? == 0
+        && !has_loff)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_query_one_row(q: *const c_void) -> bool {
+    ile_pg_entry!(false, { query_one_row_impl(q) })
+}
+
+pub(crate) fn limit_raises_impl(l: *mut c_void) -> Result<bool, SiftError> {
+    Ok(!l.is_null() && !int_const_in_impl(l, 0, i64::MAX, true)?)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_limit_raises(l: *mut c_void) -> bool {
+    ile_pg_entry!(true, { limit_raises_impl(l) })
+}
+
+/* ---- 4. indexed_expr, node_trivially_safe, and may-raise entrypoints ---- */
+
+struct TRead {
+    varno: u32,
+    lup: u32,
+    other: bool,
+}
+
+fn tread_walk(n: *const c_void, t: &mut TRead) -> Result<bool, SiftError> {
+    if n.is_null() {
+        return Ok(false);
+    }
+    match node_tag(n)? {
+        TAG_VAR => {
+            let vv = pg_op(10, ptr_u64(n), 0, 0)?;
+            let vno = (vv & 0xffff) as u32;
+            let vatt = ((vv >> 16) & 0xffff) as i16;
+            let vlup = ((vv >> 32) & 0xffff) as u32;
+            t.other |= vatt <= 0
+                || vno >= INNER_VAR_SPECIAL_LO
+                || (t.varno != 0 && (vno != t.varno || vlup != t.lup));
+            t.varno = vno;
+            t.lup = vlup;
+            return Ok(t.other);
+        }
+        TAG_AGGREF | TAG_WINFUNC | TAG_GROUPINGFUNC | TAG_SUBLINK | TAG_SUBPLAN
+        | TAG_PLACEHOLDER_VAR | TAG_PARAM => {
+            t.other = true;
+            return Ok(true);
+        }
+        _ => {}
+    }
+    for ch in children_of(n, 0, 0)? {
+        if tread_walk(u64_ptr(ch), t)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn nulled_walk(n: *const c_void) -> Result<bool, SiftError> {
+    if n.is_null() {
+        return Ok(false);
+    }
+    if node_tag(n)? == TAG_VAR {
+        return Ok((pg_op(10, ptr_u64(n), 0, 0)? >> 48) == 0);
+    }
+    for ch in children_of(n, 0, 0)? {
+        if nulled_walk(u64_ptr(ch))? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) fn indexed_expr_impl(
+    n: *mut c_void,
+    queries: &[u64],
+    virtual_top: bool,
+) -> Result<bool, SiftError> {
+    let tag = node_tag(n)?;
+    if tag != TAG_FUNCEXPR && tag != TAG_OPEXPR {
+        return Ok(false);
+    }
+    let mut t = TRead {
+        varno: 0,
+        lup: 0,
+        other: false,
+    };
+    if tread_walk(n, &mut t)? || t.varno == 0 || (t.lup as usize) >= queries.len() {
+        return Ok(false);
+    }
+    if virtual_top && (t.lup as usize) == queries.len() - 1 {
+        return Ok(false);
+    }
+    if nulled_walk(n)?
+        && (ile_op_bool(38, &[ptr_u64(n), 3])? || contains_seek(n, Seek::HiddenNonStrict)?)
+    {
+        return Ok(false);
+    }
+    let q = queries[queries.len() - 1 - (t.lup as usize)];
+    let rt = u64_ptr::<c_void>(pg_op(21, q, 0, 0)?);
+    if t.varno as i32 > list_len(rt)? {
+        return Ok(false);
+    }
+    let rte = list_nth(rt, (t.varno as i32) - 1)?;
+    let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+    if rw[0] != RTE_RELATION {
+        return Ok(false);
+    }
+    let e = tree_mutate(n, false, 0, |cur| {
+        if node_tag(cur)? == TAG_VAR {
+            let cp = copy_object(cur)?;
+            ile_op(39, &[ptr_u64(cp), 4])?;
+            return Ok(MutAction::Replace(cp));
+        }
+        Ok(MutAction::Recurse)
+    })?;
+    ile_op_bool(116, &[1, rw[1], (rw[2] >> 2) & 1, ptr_u64(e)])
+}
+
+#[inline]
+const fn opfunc_trivially_safe(fid: u32) -> bool {
+    matches!(
+        fid,
+        60 | 63 | 64 | 65 | 66 | 84 | 144..=151 | 293..=298 | 467..=472
+            | 1086..=1091 | 2052..=2057
+    )
+}
+
+fn node_trivially_safe(n: *const c_void) -> Result<bool, SiftError> {
+    if n.is_null() {
+        return Ok(true);
+    }
+    match node_tag(n)? {
+        TAG_VAR | TAG_CONST => Ok(true),
+        TAG_PARAM => Ok((pg_op(19, ptr_u64(n), 0, 0)? & 0xff) as u32 == PARAM_EXTERN),
+        TAG_TARGETENTRY => node_trivially_safe(u64_ptr(pg_op(18, ptr_u64(n), 0, 0)?)),
+        TAG_RESTRICTINFO => {
+            let w = ile_op_raw(37, &[ptr_u64(n), 23])?;
+            Ok(w[1] == 0 && node_trivially_safe(u64_ptr(w[2]))?)
+        }
+        TAG_BOOLEXPR => node_trivially_safe(u64_ptr(pg_op(14, ptr_u64(n), 0, 1)?)),
+        TAG_OPEXPR => {
+            let o0 = pg_op(12, ptr_u64(n), 0, 0)?;
+            let opno = o0 as u32;
+            let opfid = (o0 >> 32) as u32;
+            Ok(opno < FIRST_NORMAL_OID
+                && opfunc_trivially_safe(opfid)
+                && node_trivially_safe(u64_ptr(pg_op(12, ptr_u64(n), 0, 1)?))?)
+        }
+        TAG_AGGREF => {
+            let a0 = pg_op(16, ptr_u64(n), 0, 0)?;
+            let fnoid = a0 as u32;
+            let fl = pg_op(16, ptr_u64(n), 0, 3)?;
+            if pg_op(16, ptr_u64(n), 0, 2)? != 0
+                || ((fl >> 10) & 1) != 0
+                || ((fl >> 11) & 1) != 0
+                || (fl & 0xff) != AGGKIND_NORMAL
+                || ((fl >> 9) & 1) != 0
+            {
+                return Ok(false);
+            }
+            let star = ((fl >> 8) & 1) != 0;
+            if star || matches!(fnoid, 2147 | 2803 | 1841 | 1840) {
+                return node_trivially_safe(u64_ptr(pg_op(16, ptr_u64(n), 0, 1)?));
+            }
+            Ok(false)
+        }
+        TAG_LIST => {
+            for i in 0..list_len(n)? {
+                if !node_trivially_safe(list_nth(n, i)?)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
+pub(crate) fn list_to_u64s(l: *const c_void) -> Result<Vec<u64>, SiftError> {
+    let n = list_len(l)?.max(0) as usize;
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        out.push(ptr_u64(list_nth(l, i as i32)?));
+    }
+    Ok(out)
+}
+
+fn run_raises(
+    inits: *mut c_void,
+    planned: *mut c_void,
+    glob: *mut c_void,
+    quals: *mut c_void,
+    queries: Vec<u64>,
+    quiet_ctes: Vec<u64>,
+    base_queries: usize,
+    flags: u32,
+    node: *const c_void,
+) -> Result<bool, SiftError> {
+    if node_trivially_safe(node)? {
+        return Ok(false);
+    }
+    let mut walk = RaiseWalk {
+        root: 0,
+        inits: ptr_u64(inits),
+        planned: ptr_u64(planned),
+        glob: ptr_u64(glob),
+        quals: ptr_u64(quals),
+        base_queries,
+        queries,
+        quiet_ctes,
+        flags: WalkFlags {
+            outer_ctes: (flags & RAISE_OUTER_CTES) != 0,
+            unrun: (flags & RAISE_UNRUN) != 0,
+            unplanned: (flags & RAISE_UNPLANNED) != 0,
+            virtual_top: (flags & RAISE_VIRTUAL_TOP) != 0,
+            ignore_bc_trunc: (flags & RAISE_IGNORE_BC_TRUNC) != 0,
+            top_quals: (flags & RAISE_TOP_QUALS) != 0,
+        },
+        ..RaiseWalk::default()
+    };
+    walk.raises(&IleSafetyHost, ptr_u64(node))
+}
+
+pub(crate) fn query_expr_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool, SiftError> {
+    let jt = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(q), 17])?[3]);
+    let iq = inner_quals_impl(jt)?;
+    run_raises(
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        iq,
+        vec![ptr_u64(q)],
+        Vec::new(),
+        1,
+        0,
+        n,
+    )
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_query_expr_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
+    ile_pg_entry!(true, { query_expr_may_raise_impl(q, n) })
+}
+
+pub(crate) fn query_qual_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool, SiftError> {
+    run_raises(
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        vec![ptr_u64(q)],
+        Vec::new(),
+        0,
+        0,
+        n,
+    )
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_query_qual_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
+    ile_pg_entry!(true, { query_qual_may_raise_impl(q, n) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_cte_body_expr_may_raise_stack(
+    ptf: *const c_void,
+    body: *mut c_void,
+    n: *mut c_void,
+    qc: *const c_void,
+    uq: bool,
+) -> bool {
+    ile_pg_entry!(true, {
+        let iq = !n.is_null() && node_tag(n)? == 17;
+        let mut qs = list_to_u64s(ptf)?;
+        if !iq && !body.is_null() {
+            qs.push(ptr_u64(body));
+        }
+        let quals = if uq && !iq && !body.is_null() {
+            let jt = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(body), 17])?[3]);
+            inner_quals_impl(jt)?
+        } else {
+            ptr::null_mut()
+        };
+        let bq = qs.len() + usize::from(iq);
+        run_raises(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            quals,
+            qs,
+            list_to_u64s(qc)?,
+            bq,
+            0,
+            n,
+        )
+    })
+}
+
+pub(crate) fn planned_expr_may_raise_after_impl(
+    root: *mut c_void,
+    n: *mut c_void,
+    q: *mut c_void,
+) -> Result<bool, SiftError> {
+    let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
+    run_raises(
+        root,
+        root,
+        u64_ptr(rw[2]),
+        q,
+        vec![rw[1]],
+        Vec::new(),
+        1,
+        0,
+        n,
+    )
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_planned_expr_may_raise_after(
+    root: *mut c_void,
+    n: *mut c_void,
+    q: *mut c_void,
+) -> bool {
+    ile_pg_entry!(true, { planned_expr_may_raise_after_impl(root, n, q) })
+}
+
+pub(crate) fn planned_expr_may_raise_impl(
+    root: *mut c_void,
+    n: *mut c_void,
+) -> Result<bool, SiftError> {
+    let parse = ile_op_raw(37, &[ptr_u64(root), 18])?[1];
+    let q = u64_ptr::<c_void>(pg_op(21, parse, 0, 3)?);
+    planned_expr_may_raise_after_impl(root, n, q)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_planned_expr_may_raise(root: *mut c_void, n: *mut c_void) -> bool {
+    ile_pg_entry!(true, { planned_expr_may_raise_impl(root, n) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_after(
+    root: *mut c_void,
+    n: *mut c_void,
+    q: *mut c_void,
+) -> bool {
+    ile_pg_entry!(true, {
+        let (qs, glob) = if root.is_null() {
+            (Vec::new(), ptr::null_mut())
+        } else {
+            let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
+            (vec![rw[1]], u64_ptr(rw[2]))
+        };
+        run_raises(root, root, glob, q, qs, Vec::new(), 1, RAISE_VIRTUAL_TOP, n)
+    })
+}
+
+fn planned_virtual_opt_impl(
+    root: *mut c_void,
+    n: *mut c_void,
+    ib: bool,
+) -> Result<bool, SiftError> {
+    let (qs, glob) = if root.is_null() {
+        (Vec::new(), ptr::null_mut())
+    } else {
+        let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
+        (vec![rw[1]], u64_ptr(rw[2]))
+    };
+    let fl = RAISE_VIRTUAL_TOP | if ib { RAISE_IGNORE_BC_TRUNC } else { 0 };
+    run_raises(root, root, glob, ptr::null_mut(), qs, Vec::new(), 0, fl, n)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_opt(
+    root: *mut c_void,
+    n: *mut c_void,
+    ib: bool,
+) -> bool {
+    ile_pg_entry!(true, { planned_virtual_opt_impl(root, n, ib) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise(
+    root: *mut c_void,
+    n: *mut c_void,
+) -> bool {
+    ile_pg_entry!(true, { planned_virtual_opt_impl(root, n, false) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_query_dropped_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
+    ile_pg_entry!(true, {
+        run_raises(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            vec![ptr_u64(q)],
+            Vec::new(),
+            0,
+            RAISE_UNRUN | RAISE_UNPLANNED,
+            n,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_planned_dim_may_raise(root: *mut c_void, n: *mut c_void) -> bool {
+    ile_pg_entry!(true, {
+        let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
+        run_raises(
+            root,
+            root,
+            u64_ptr(rw[2]),
+            ptr::null_mut(),
+            vec![rw[1]],
+            Vec::new(),
+            0,
+            RAISE_UNRUN,
+            n,
+        )
+    })
+}
+
+pub(crate) fn planned_query_may_raise_impl(root: *mut c_void) -> Result<bool, SiftError> {
+    let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
+    run_raises(
+        root,
+        root,
+        u64_ptr(rw[2]),
+        ptr::null_mut(),
+        Vec::new(),
+        Vec::new(),
+        1,
+        RAISE_UNRUN | RAISE_TOP_QUALS,
+        u64_ptr(rw[1]),
+    )
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_planned_query_may_raise(root: *mut c_void) -> bool {
+    ile_pg_entry!(true, { planned_query_may_raise_impl(root) })
+}
+
+fn aggs_rwalk(n: *mut c_void, q: *mut c_void) -> Result<bool, SiftError> {
+    if n.is_null() {
+        return Ok(false);
+    }
+    if node_tag(n)? == TAG_AGGREF {
+        return query_expr_may_raise_impl(q, n);
+    }
+    for ch in pg_children(ptr_u64(n), 0, 0, true)? {
+        if aggs_rwalk(u64_ptr(ch), q)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_query_aggs_may_raise(q: *mut c_void) -> bool {
+    ile_pg_entry!(true, {
+        let tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 1)?);
+        let hq = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(q), 17])?[5]);
+        Ok(aggs_rwalk(tl, q)? || aggs_rwalk(hq, q)?)
+    })
+}
+
+pub(crate) fn node_may_raise_impl(n: *mut c_void) -> Result<bool, SiftError> {
+    run_raises(
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        Vec::new(),
+        Vec::new(),
+        0,
+        0,
+        n,
+    )
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_node_may_raise(n: *mut c_void) -> bool {
+    ile_pg_entry!(true, { node_may_raise_impl(n) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_unplanned_node_may_raise(n: *mut c_void) -> bool {
+    ile_pg_entry!(true, {
+        run_raises(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            Vec::new(),
+            Vec::new(),
+            0,
+            RAISE_UNPLANNED,
+            n,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_node_quiet(n: *mut c_void) -> bool {
+    ile_pg_entry!(false, {
+        Ok(pg_op(8, ptr_u64(n), 0, 0)? == 0
+            && pg_op(8, ptr_u64(n), 0, 2)? == 0
+            && !node_may_raise_impl(n)?)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_cte_query_may_raise_except(n: *mut c_void, qc: *const c_void) -> bool {
+    ile_pg_entry!(true, {
+        run_raises(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            Vec::new(),
+            list_to_u64s(qc)?,
+            0,
+            RAISE_OUTER_CTES,
+            n,
+        )
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_cte_query_may_raise(n: *mut c_void) -> bool {
+    ile_pg_entry!(true, {
+        run_raises(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            Vec::new(),
+            Vec::new(),
+            0,
+            RAISE_OUTER_CTES,
+            n,
+        )
+    })
+}
+
+pub(crate) fn planned_support_call_may_raise_impl(
+    root: *mut c_void,
+    fid: u32,
+    args: *mut c_void,
+    ty: u32,
+    ic: u32,
+) -> Result<bool, SiftError> {
+    let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
+    let mut walk = RaiseWalk {
+        glob: rw[2],
+        planned: ptr_u64(root),
+        queries: vec![rw[1]],
+        ..RaiseWalk::default()
+    };
+    let call = Call {
+        fid,
+        args: ptr_u64(args),
+        result: ty,
+        input_collation: ic,
+        ..Call::default()
+    };
+    walk.support_raises(&IleSafetyHost, call)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_planned_support_call_may_raise(
+    root: *mut c_void,
+    fid: u32,
+    args: *mut c_void,
+    ty: u32,
+    ic: u32,
+) -> bool {
+    ile_pg_entry!(true, {
+        planned_support_call_may_raise_impl(root, fid, args, ty, ic)
+    })
+}
+
+fn sp_runs_at_start(root: *mut c_void, sp: *mut c_void) -> Result<bool, SiftError> {
+    let glob = ile_op_raw(37, &[ptr_u64(root), 18])?[2];
+    let subroots = u64_ptr::<c_void>(ile_op(37, &[glob, 19])?);
+    let plan_id = ile_op_raw(37, &[ptr_u64(sp), 13])?[0] as i32;
+    if plan_id < 1 || plan_id > list_len(subroots)? {
+        return Ok(false);
+    }
+    let sub = list_nth(subroots, plan_id - 1)?;
+    let sparse = ile_op_raw(37, &[ptr_u64(sub), 18])?[1];
+    let qfl = ile_op_raw(37, &[sparse, 17])?[7];
+    if (qfl & 8) != 0 || pg_op(8, sparse, 0, 0)? != 0 {
+        return Ok(false);
+    }
+    RaiseWalk::runs_quietly_at_start(&IleSafetyHost, ptr_u64(root), ptr_u64(sub), glob)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lut_subplan_ok(root: *mut c_void, sp: *mut c_void) -> bool {
+    ile_pg_entry!(false, {
+        let w = ile_op_raw(37, &[ptr_u64(sp), 13])?;
+        Ok(w[1] as u32 == ANY_SUBLINK
+            && w[3] != 0
+            && w[4] != 0
+            && w[5] == 0
+            && w[6] == 0
+            && w[7] == 0
+            && sp_runs_at_start(root, sp)?
+            && !hashed_test_may_raise_impl(root, sp)?)
+    })
+}
+
+pub(crate) fn initplan_ok_impl(root: *mut c_void, prm: *mut c_void) -> Result<bool, SiftError> {
+    let sp = initplan_of_impl(root, prm)?;
+    if sp.is_null() {
+        return Ok(false);
+    }
+    let w = ile_op_raw(37, &[ptr_u64(sp), 13])?;
+    if w[5] != 0 || w[6] != 0 || !sp_runs_at_start(root, sp)? {
+        return Ok(false);
+    }
+    let kind = w[1] as u32;
+    if kind == ARRAY_SUBLINK {
+        return Ok(!sublink_accumulates_arrays_impl(kind, w[2] as u32)?);
+    }
+    if kind == EXPR_SUBLINK {
+        let glob = ile_op_raw(37, &[ptr_u64(root), 18])?[2];
+        let subroots = u64_ptr::<c_void>(ile_op(37, &[glob, 19])?);
+        let sub = list_nth(subroots, (w[0] as i32) - 1)?;
+        let sparse = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(sub), 18])?[1]);
+        return super::keys_src::query_one_row_at_most_impl(sparse);
+    }
+    Ok(false)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn initplan_ok(root: *mut c_void, prm: *mut c_void) -> bool {
+    ile_pg_entry!(false, { initplan_ok_impl(root, prm) })
+}
