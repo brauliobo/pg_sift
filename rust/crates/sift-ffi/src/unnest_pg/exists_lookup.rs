@@ -1,0 +1,773 @@
+//! Rust port of `src/host_pg/agg_plan_unnest_exists_lookup.c`.
+//!
+//! Query-level rewrite of lookup-table filters inside EXISTS over
+//! `jsonb_to_recordset` (`JOIN`, strict `LEFT JOIN`, `IN (SELECT ...)`) into
+//! `e.col = ANY(ARRAY(SELECT ...))`, plus unique left-lookup LATERAL rewrite
+//! and InitPlan validation/adoption.
+
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT4OID, TEXTOID, VARCHAROID};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+
+use crate::r3_aex_ffi::agg_tail_ffi::sift_rs_un_exists_types_compat;
+use crate::unnest_pg::abi::{
+    AND_EXPR, F_JSONB_TO_RECORDSET, IS_FALSE, IS_NOT_NULL, IS_NOT_UNKNOWN, IS_TRUE, JOIN_INNER,
+    JOIN_LEFT, NOT_EXPR, OR_EXPR, PARAM_EXEC, QTW_EXAMINE_RTES_BEFORE, RELKIND_MATVIEW,
+    RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, RTE_FUNCTION, RTE_RELATION,
+};
+use crate::unnest_pg::host::{
+    SiftUnPgReq, TAG_BOOLEANTEST, TAG_BOOLEXPR, TAG_FUNCEXPR, TAG_JOINEXPR, TAG_NULLTEST,
+    TAG_OPEXPR, TAG_PARAM, TAG_PHV, TAG_QUERY, TAG_RELABELTYPE, TAG_RTE, TAG_RTR, TAG_SAOP,
+    TAG_SUBPLAN, TAG_VAR, ast_op, bms_is_empty, cat_op, cb_finish, check_stack_and_interrupts,
+    contain_volatile, expr_type, get_base_type, get_commutator, get_opcode, lappend, list_concat,
+    list_copy, list_len, list_make1, list_nth, make_ands_explicit, make_ands_implicit, make_const,
+    mutator_recurse, node_children, node_inspect, pg_copy, plan_op, pull_varnos_of_level,
+    safety_flag, text_bytes_equal,
+};
+
+pub(crate) use crate::unnest_pg::exists_inits::{
+    exists_collect_inits_inner, exists_has_subplan_param_inner, exists_inits_cost_inner,
+};
+pub(crate) fn subroot_of(glob: *const c_void, plan_id: i32) -> Result<*mut c_void, SiftError> {
+    if glob.is_null() || plan_id < 1 {
+        return Ok(ptr::null_mut());
+    }
+    // We receive `subroots` list directly via `PlannerInfo` when available, or passed alongside.
+    // `subroots` is stored in `TablesampleWalk` when walking from a `PlannerInfo`.
+    let _ = glob;
+    Ok(ptr::null_mut())
+}
+
+#[repr(C)]
+struct TablesampleWalk {
+    inits: *mut c_void,
+    subroots: *mut c_void,
+    found: bool,
+}
+
+pub(crate) fn initplan_of(root: *mut c_void, pr: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let mut r = SiftUnPgReq::default();
+    r.i32s[0] = 15;
+    r.p[0] = root;
+    r.p[1] = pr;
+    Ok(plan_op(56, r)?.p[0])
+}
+
+fn walk_subroot(w: &mut TablesampleWalk, plan_id: i32) -> Result<bool, SiftError> {
+    if w.subroots.is_null() || plan_id < 1 || plan_id > list_len(w.subroots)? {
+        w.found = true;
+        return Ok(true);
+    }
+    let sub = list_nth(w.subroots, plan_id - 1)?;
+    let prev = w.inits;
+    w.inits = sub;
+    let mut pr = SiftUnPgReq::default();
+    pr.p[0] = sub;
+    let parse = plan_op(3, pr)?.p[0];
+    let _ = run_tablesample_walk(parse, w)?;
+    w.inits = prev;
+    Ok(w.found)
+}
+
+unsafe extern "C" fn tablesample_walk_cb(
+    n: *mut c_void,
+    ctx: *mut c_void,
+    st: *mut SiftStatus,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let res = (|| -> Result<bool, SiftError> {
+        // SAFETY: `ctx` points to stack `TablesampleWalk`.
+        let w = unsafe { &mut *ctx.cast::<TablesampleWalk>() };
+        if n.is_null() || w.found {
+            return Ok(false);
+        }
+        let ni = node_inspect(n)?;
+        if ni.tag == TAG_RTE {
+            if !ni.ptrs[2].is_null() {
+                w.found = true;
+                return Ok(true);
+            }
+            return Ok(false);
+        }
+        if ni.tag == TAG_QUERY {
+            check_stack_and_interrupts()?;
+            let mut wr = SiftUnPgReq::default();
+            wr.i32s[0] = 1;
+            wr.i32s[1] = QTW_EXAMINE_RTES_BEFORE;
+            wr.p[0] = n;
+            wr.p[1] = tablesample_walk_cb as *mut c_void;
+            wr.p[2] = ctx;
+            return Ok(ast_op(34, wr)?.u64s[0] != 0);
+        }
+        if ni.tag == TAG_SUBPLAN {
+            if walk_subroot(w, ni.i32s[2])? {
+                return Ok(true);
+            }
+            let mut wr = SiftUnPgReq::default();
+            wr.p[0] = n;
+            wr.p[1] = tablesample_walk_cb as *mut c_void;
+            wr.p[2] = ctx;
+            return Ok(ast_op(34, wr)?.u64s[0] != 0);
+        }
+        if ni.tag == TAG_PARAM {
+            if !w.inits.is_null() && ni.i32s[0] == PARAM_EXEC {
+                let isp = initplan_of(w.inits, n)?;
+                if !isp.is_null() {
+                    return walk_subroot(w, node_inspect(isp)?.i32s[2]);
+                }
+            }
+            return Ok(false);
+        }
+        let mut wr = SiftUnPgReq::default();
+        wr.p[0] = n;
+        wr.p[1] = tablesample_walk_cb as *mut c_void;
+        wr.p[2] = ctx;
+        Ok(ast_op(34, wr)?.u64s[0] != 0)
+    })();
+    match res {
+        Ok(b) => b,
+        Err(e) => {
+            // SAFETY: `st` and `err` are valid.
+            unsafe {
+                if let Some(eb) = err.as_mut() {
+                    e.write_to_buf(eb);
+                }
+                *st = e.status();
+            }
+            true
+        }
+    }
+}
+
+fn run_tablesample_walk(n: *mut c_void, w: &mut TablesampleWalk) -> Result<bool, SiftError> {
+    let mut st = SiftStatus::Ok;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: `tablesample_walk_cb` uses `SIFT_HOST_TRY` leaves.
+    let res =
+        unsafe { tablesample_walk_cb(n, (w as *mut TablesampleWalk).cast(), &mut st, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(crate::guard::err_from_buf(st, &eb));
+    }
+    Ok(res)
+}
+
+pub(crate) fn query_has_tablesample(
+    q: *mut c_void,
+    inits: *mut c_void,
+    subroots: *mut c_void,
+) -> Result<bool, SiftError> {
+    let mut w = TablesampleWalk {
+        inits,
+        subroots,
+        found: false,
+    };
+    let _ = run_tablesample_walk(q, &mut w)?;
+    Ok(w.found)
+}
+
+pub(crate) fn lookup_var_of(
+    n: *const c_void,
+) -> Result<Option<crate::unnest_pg::host::SiftUnPgNode>, SiftError> {
+    let mut cur = n;
+    let ni = node_inspect(cur)?;
+    if ni.tag == TAG_RELABELTYPE && ni.u32s[0] == TEXTOID && expr_type(ni.ptrs[0])? == VARCHAROID {
+        cur = ni.ptrs[0];
+    }
+    let cn = node_inspect(cur)?;
+    Ok(if cn.tag == TAG_VAR { Some(cn) } else { None })
+}
+
+pub(crate) fn is_text_type(t: u32) -> bool {
+    t == TEXTOID || t == VARCHAROID
+}
+
+pub(crate) fn join_op_ok(
+    fn_type: u32,
+    lk_expr: *const c_void,
+    opno: u32,
+) -> Result<bool, SiftError> {
+    let lk_type = expr_type(lk_expr)?;
+    if !sift_rs_un_exists_types_compat(
+        fn_type,
+        get_base_type(fn_type)?,
+        lk_type,
+        get_base_type(lk_type)?,
+    ) {
+        return Ok(false);
+    }
+    if get_opcode(opno)? == 0 {
+        return Ok(false);
+    }
+    let mut ar = SiftUnPgReq::default();
+    ar.u32s[0] = lk_type;
+    if cat_op(3, ar)?.u64s[0] == 0 {
+        return Ok(false);
+    }
+    let mut mr = SiftUnPgReq::default();
+    mr.u32s[0] = opno;
+    mr.u32s[1] = fn_type;
+    if cat_op(10, mr)?.u64s[0] == 0 {
+        return Ok(false);
+    }
+    let mut sr = SiftUnPgReq::default();
+    sr.i32s[0] = 5;
+    sr.u32s[0] = opno;
+    sr.u32s[1] = fn_type;
+    Ok(plan_op(56, sr)?.u64s[0] as i32 == BTEQUAL_STRATEGY_NUMBER)
+}
+
+pub(crate) fn fn_rte_ok(rte_ptr: *const c_void) -> Result<bool, SiftError> {
+    let rte = node_inspect(rte_ptr)?;
+    if rte.i32s[0] != RTE_FUNCTION || rte.i32s[2] != 0 || list_len(rte.ptrs[0])? != 1 {
+        return Ok(false);
+    }
+    let rtf = node_inspect(list_nth(rte.ptrs[0], 0)?)?;
+    let fe = node_inspect(rtf.ptrs[0])?;
+    if fe.tag != TAG_FUNCEXPR || fe.u32s[0] != F_JSONB_TO_RECORDSET || list_len(fe.ptrs[0])? != 1 {
+        return Ok(false);
+    }
+    let arg = list_nth(fe.ptrs[0], 0)?;
+    let mut sr = SiftUnPgReq::default();
+    sr.p[0] = arg;
+    if ast_op(31, sr)?.u64s[0] != 0 || safety_flag(4, arg, ptr::null(), 1)? {
+        return Ok(false);
+    }
+    bms_is_empty(pull_varnos_of_level(ptr::null_mut(), arg, 0)?)
+}
+
+pub(crate) fn lk_rte_ok(sub: *const c_void, rte_ptr: *const c_void) -> Result<bool, SiftError> {
+    let rte = node_inspect(rte_ptr)?;
+    Ok(rte.i32s[0] == RTE_RELATION
+        && matches!(
+            rte.i32s[1],
+            RELKIND_RELATION | RELKIND_PARTITIONED_TABLE | RELKIND_MATVIEW
+        )
+        && rte.ptrs[2].is_null()
+        && rte.i32s[3] == 0
+        && rte.ptrs[3].is_null()
+        && !safety_flag(13, sub, rte_ptr, 0)?)
+}
+
+#[repr(C)]
+struct StripNullingCtx {
+    join_rti: u32,
+    depth: i32,
+}
+
+unsafe extern "C" fn strip_nulling_cb(
+    n: *mut c_void,
+    ctx: *mut c_void,
+    st: *mut SiftStatus,
+    err: *mut SiftErrBuf,
+) -> *mut c_void {
+    let res = (|| -> Result<*mut c_void, SiftError> {
+        if n.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        // SAFETY: `ctx` points to stack `StripNullingCtx`.
+        let c = unsafe { &mut *ctx.cast::<StripNullingCtx>() };
+        let ni = node_inspect(n)?;
+        if ni.tag == TAG_VAR {
+            let v = pg_copy(n)?;
+            if c.join_rti > 0 && ni.i32s[2] == c.depth {
+                let mut mr = SiftUnPgReq::default();
+                mr.i32s[0] = 1;
+                mr.i32s[4] = 2;
+                mr.u32s[0] = c.join_rti;
+                mr.p[0] = v;
+                ast_op(36, mr)?;
+            }
+            return Ok(v);
+        }
+        if ni.tag == TAG_PHV {
+            let phv = pg_copy(n)?;
+            let inner = run_strip_nulling(ni.ptrs[0], c)?;
+            let mut mr = SiftUnPgReq::default();
+            mr.i32s[0] = 2;
+            mr.u32s[0] = if c.join_rti > 0 && ni.i32s[0] == c.depth {
+                c.join_rti
+            } else {
+                0
+            };
+            mr.p[0] = phv;
+            mr.p[1] = inner;
+            ast_op(36, mr)?;
+            return Ok(phv);
+        }
+        if ni.tag == TAG_QUERY {
+            c.depth += 1;
+            let mut mr = SiftUnPgReq::default();
+            mr.i32s[0] = 1;
+            mr.p[0] = n;
+            mr.p[1] = strip_nulling_cb as *mut c_void;
+            mr.p[2] = ctx;
+            let q = ast_op(33, mr);
+            c.depth -= 1;
+            return Ok(q?.p[0]);
+        }
+        mutator_recurse(n, strip_nulling_cb as *mut c_void, ctx)
+    })();
+    // SAFETY: `st` and `err` are valid C callback error slots.
+    unsafe { cb_finish(res, n, st, err) }
+}
+
+fn run_strip_nulling(n: *mut c_void, c: &mut StripNullingCtx) -> Result<*mut c_void, SiftError> {
+    let mut st = SiftStatus::Ok;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: `strip_nulling_cb` uses `SIFT_HOST_TRY` leaves.
+    let out = unsafe { strip_nulling_cb(n, (c as *mut StripNullingCtx).cast(), &mut st, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(crate::guard::err_from_buf(st, &eb));
+    }
+    Ok(out)
+}
+
+pub(crate) fn op_strict(opno: u32) -> Result<bool, SiftError> {
+    let mut r = SiftUnPgReq::default();
+    r.u32s[0] = opno;
+    Ok(cat_op(11, r)?.u64s[0] != 0)
+}
+
+fn func_strict(fnid: u32) -> Result<bool, SiftError> {
+    let mut r = SiftUnPgReq::default();
+    r.u32s[0] = fnid;
+    Ok(cat_op(12, r)?.u64s[0] != 0)
+}
+
+fn clause_null_on_rel(expr: *const c_void, lk_rti: u32) -> Result<bool, SiftError> {
+    if expr.is_null() {
+        return Ok(false);
+    }
+    let ni = node_inspect(expr)?;
+    if ni.tag == TAG_RELABELTYPE {
+        return clause_null_on_rel(ni.ptrs[0], lk_rti);
+    }
+    if ni.tag == TAG_VAR {
+        return Ok(ni.i32s[0] as u32 == lk_rti && ni.i32s[2] == 0 && ni.i32s[1] > 0);
+    }
+    if ni.tag == TAG_BOOLEXPR {
+        let alen = list_len(ni.ptrs[0])?;
+        if ni.i32s[0] == NOT_EXPR {
+            return Ok(alen > 0 && clause_null_on_rel(list_nth(ni.ptrs[0], 0)?, lk_rti)?);
+        }
+        if ni.i32s[0] == AND_EXPR || ni.i32s[0] == OR_EXPR {
+            for i in 0..alen {
+                if !clause_null_on_rel(list_nth(ni.ptrs[0], i)?, lk_rti)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(alen > 0);
+        }
+        return Ok(false);
+    }
+    if ni.tag == TAG_OPEXPR || ni.tag == TAG_FUNCEXPR {
+        let strict = if ni.tag == TAG_OPEXPR {
+            op_strict(ni.u32s[0])?
+        } else {
+            func_strict(ni.u32s[0])?
+        };
+        if !strict {
+            return Ok(false);
+        }
+        for i in 0..list_len(ni.ptrs[0])? {
+            if clause_null_on_rel(list_nth(ni.ptrs[0], i)?, lk_rti)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn clause_rejects_null_rel(clause: *const c_void, lk_rti: u32) -> Result<bool, SiftError> {
+    if clause_null_on_rel(clause, lk_rti)? || clause.is_null() {
+        return Ok(!clause.is_null());
+    }
+    let ni = node_inspect(clause)?;
+    if ni.tag == TAG_RELABELTYPE {
+        return clause_rejects_null_rel(ni.ptrs[0], lk_rti);
+    }
+    if ni.tag == TAG_BOOLEXPR {
+        let alen = list_len(ni.ptrs[0])?;
+        if ni.i32s[0] == AND_EXPR {
+            for i in 0..alen {
+                if clause_rejects_null_rel(list_nth(ni.ptrs[0], i)?, lk_rti)? {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+        if ni.i32s[0] == OR_EXPR {
+            for i in 0..alen {
+                if !clause_rejects_null_rel(list_nth(ni.ptrs[0], i)?, lk_rti)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(alen > 0);
+        }
+        if ni.i32s[0] == NOT_EXPR {
+            return Ok(alen > 0 && clause_null_on_rel(list_nth(ni.ptrs[0], 0)?, lk_rti)?);
+        }
+        return Ok(false);
+    }
+    if ni.tag == TAG_NULLTEST {
+        return Ok(ni.i32s[1] == 0
+            && ni.i32s[0] == IS_NOT_NULL
+            && clause_null_on_rel(ni.ptrs[0], lk_rti)?);
+    }
+    if ni.tag == TAG_BOOLEANTEST {
+        if ni.i32s[0] == IS_TRUE {
+            return clause_rejects_null_rel(ni.ptrs[0], lk_rti);
+        }
+        if ni.i32s[0] == IS_FALSE || ni.i32s[0] == IS_NOT_UNKNOWN {
+            return clause_null_on_rel(ni.ptrs[0], lk_rti);
+        }
+        return Ok(false);
+    }
+    if ni.tag == TAG_SAOP {
+        if ni.i32s[0] == 0 || list_len(ni.ptrs[0])? != 2 {
+            return Ok(false);
+        }
+        return Ok((op_strict(ni.u32s[0])?
+            && clause_null_on_rel(list_nth(ni.ptrs[0], 0)?, lk_rti)?)
+            || clause_null_on_rel(list_nth(ni.ptrs[0], 1)?, lk_rti)?);
+    }
+    Ok(false)
+}
+
+pub(crate) fn make_array_saop(
+    e_var: *const c_void,
+    eq_opno: u32,
+    inputcollid: u32,
+    arr_q: *mut c_void,
+    location: i32,
+) -> Result<*mut c_void, SiftError> {
+    let mut r = SiftUnPgReq::default();
+    r.i32s[0] = 1;
+    r.i32s[1] = location;
+    r.u32s[0] = eq_opno;
+    r.u32s[1] = inputcollid;
+    r.p[0] = e_var.cast_mut();
+    r.p[1] = arr_q;
+    Ok(ast_op(35, r)?.p[0])
+}
+
+#[allow(clippy::too_many_arguments)]
+fn remap_lk_node(
+    node: *mut c_void,
+    lk_rti: u32,
+    sn: &mut StripNullingCtx,
+) -> Result<*mut c_void, SiftError> {
+    let mut c = SiftUnPgReq::default();
+    c.p[0] = node;
+    c.u32s[0] = lk_rti;
+    c.u32s[1] = 1;
+    ast_op(25, c)?;
+    run_strip_nulling(node, sn)
+}
+
+fn build_array_saop(
+    e_var: *const c_void,
+    eq_opno: u32,
+    inputcollid: u32,
+    lk_expr: *const c_void,
+    lk_rte: *mut c_void,
+    sub_rteperminfos: *mut c_void,
+    lk_rti: u32,
+    join_rti: u32,
+    lk_quals: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let lk_copy = pg_copy(lk_rte)?;
+    let mut sn = StripNullingCtx { join_rti, depth: 0 };
+    let mut quals = remap_lk_node(pg_copy(lk_quals)?, lk_rti, &mut sn)?;
+    let target = remap_lk_node(pg_copy(lk_expr)?, lk_rti, &mut sn)?;
+    let mut nr = SiftUnPgReq::default();
+    nr.i32s[0] = 2;
+    nr.i32s[1] = IS_NOT_NULL;
+    nr.p[0] = pg_copy(target)?;
+    let nonnull = ast_op(35, nr)?.p[0];
+    quals = lappend(quals, nonnull)?;
+    let lk_info = node_inspect(lk_rte)?;
+    let perm_idx = lk_info.i32s[7];
+    let mut sr = SiftUnPgReq::default();
+    sr.i32s[0] = 9;
+    sr.i32s[1] = 1 | 2;
+    sr.i32s[2] = 1;
+    sr.i32s[3] = i32::from(perm_idx != 0);
+    sr.p[0] = lk_copy;
+    ast_op(36, sr)?;
+    let perms = if perm_idx == 0 {
+        ptr::null_mut()
+    } else {
+        let mut pr = SiftUnPgReq::default();
+        pr.p[0] = sub_rteperminfos;
+        pr.p[1] = lk_rte;
+        list_make1(pg_copy(ast_op(39, pr)?.p[0])?)?
+    };
+    let mut ter = SiftUnPgReq::default();
+    ter.p[0] = target;
+    ter.i32s[0] = 1;
+    ter.p[1] = c"k".as_ptr().cast_mut().cast();
+    let te = ast_op(19, ter)?.p[0];
+    let mut qr = SiftUnPgReq::default();
+    qr.p[0] = lk_copy;
+    qr.p[1] = perms;
+    qr.p[2] = make_ands_explicit(quals)?;
+    qr.p[3] = list_make1(te)?;
+    let arr_q = plan_op(54, qr)?.p[0];
+    make_array_saop(e_var, eq_opno, inputcollid, arr_q, -1)
+}
+
+fn match_join_eq(
+    c: *mut c_void,
+    fn_rti: u32,
+    lk_rti: u32,
+) -> Result<Option<(*mut c_void, *mut c_void, u32, u32)>, SiftError> {
+    let op = node_inspect(c)?;
+    let mut sr = SiftUnPgReq::default();
+    sr.p[0] = c;
+    if op.tag != TAG_OPEXPR
+        || list_len(op.ptrs[0])? != 2
+        || ast_op(31, sr)?.u64s[0] != 0
+        || safety_flag(4, c, ptr::null(), 0)?
+        || !safety_flag(1, c, ptr::null(), 0)?
+    {
+        return Ok(None);
+    }
+    let l = list_nth(op.ptrs[0], 0)?;
+    let r = list_nth(op.ptrs[0], 1)?;
+    let ln = node_inspect(l)?;
+    let rn = node_inspect(r)?;
+    let (e_var, e_vtype, lk_expr, opno) = if ln.tag == TAG_VAR
+        && ln.i32s[0] as u32 == fn_rti
+        && ln.i32s[2] == 0
+        && ln.i32s[1] > 0
+    {
+        let Some(rv) = lookup_var_of(r)? else {
+            return Ok(None);
+        };
+        if rv.i32s[0] as u32 != lk_rti || rv.i32s[2] != 0 || rv.i32s[1] <= 0 {
+            return Ok(None);
+        }
+        (l, ln.u32s[0], r, op.u32s[0])
+    } else if rn.tag == TAG_VAR && rn.i32s[0] as u32 == fn_rti && rn.i32s[2] == 0 && rn.i32s[1] > 0
+    {
+        let Some(lv) = lookup_var_of(l)? else {
+            return Ok(None);
+        };
+        if lv.i32s[0] as u32 != lk_rti || lv.i32s[2] != 0 || lv.i32s[1] <= 0 {
+            return Ok(None);
+        }
+        let comm = get_commutator(op.u32s[0])?;
+        if comm == 0 {
+            return Ok(None);
+        }
+        (r, rn.u32s[0], l, comm)
+    } else {
+        return Ok(None);
+    };
+    if !join_op_ok(e_vtype, lk_expr, opno)? {
+        return Ok(None);
+    }
+    if is_text_type(e_vtype) && !text_bytes_equal(op.u32s[3])? {
+        return Ok(None);
+    }
+    Ok(Some((e_var, lk_expr, opno, op.u32s[3])))
+}
+
+fn rel_use_walk(
+    n: *const c_void,
+    fn_rti: u32,
+    lk_rti: u32,
+    join_rti: u32,
+    has_fn: &mut bool,
+    has_lk: &mut bool,
+    has_join: &mut bool,
+) -> Result<(), SiftError> {
+    if n.is_null() {
+        return Ok(());
+    }
+    let ni = node_inspect(n)?;
+    if ni.tag == TAG_VAR {
+        if ni.i32s[2] == 0 {
+            let vn = ni.i32s[0] as u32;
+            *has_fn |= vn == fn_rti;
+            *has_lk |= vn == lk_rti;
+            *has_join |= join_rti > 0 && vn == join_rti;
+        }
+        return Ok(());
+    }
+    let kids = node_children(n)?;
+    for i in 0..list_len(kids)? {
+        rel_use_walk(
+            list_nth(kids, i)?,
+            fn_rti,
+            lk_rti,
+            join_rti,
+            has_fn,
+            has_lk,
+            has_join,
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn try_rewrite_join(sub: *mut c_void) -> Result<bool, SiftError> {
+    let qn = node_inspect(sub)?;
+    let jt = node_inspect(qn.ptrs[0])?;
+    let flen = list_len(jt.ptrs[0])?;
+    let rtable = qn.ptrs[1];
+    let mut jtype = JOIN_INNER;
+    let mut join_rti = 0u32;
+    let mut fn_rti;
+    let mut lk_rti;
+    let mut on_quals = ptr::null_mut();
+    if flen == 1 && node_inspect(list_nth(jt.ptrs[0], 0)?)?.tag == TAG_JOINEXPR {
+        let j = node_inspect(list_nth(jt.ptrs[0], 0)?)?;
+        let la = node_inspect(j.ptrs[0])?;
+        let ra = node_inspect(j.ptrs[1])?;
+        if (j.i32s[0] != JOIN_INNER && j.i32s[0] != JOIN_LEFT)
+            || la.tag != TAG_RTR
+            || ra.tag != TAG_RTR
+        {
+            return Ok(false);
+        }
+        jtype = j.i32s[0];
+        join_rti = j.i32s[1] as u32;
+        fn_rti = la.i32s[0] as u32;
+        lk_rti = ra.i32s[0] as u32;
+        if !j.ptrs[2].is_null() {
+            on_quals = make_ands_implicit(j.ptrs[2])?;
+        }
+        if jtype == JOIN_INNER
+            && node_inspect(list_nth(rtable, (fn_rti - 1) as i32)?)?.i32s[0] != RTE_FUNCTION
+        {
+            core::mem::swap(&mut fn_rti, &mut lk_rti);
+        }
+    } else if flen == 2 {
+        let r0 = node_inspect(list_nth(jt.ptrs[0], 0)?)?;
+        let r1 = node_inspect(list_nth(jt.ptrs[0], 1)?)?;
+        if r0.tag != TAG_RTR || r1.tag != TAG_RTR {
+            return Ok(false);
+        }
+        fn_rti = r0.i32s[0] as u32;
+        lk_rti = r1.i32s[0] as u32;
+        if node_inspect(list_nth(rtable, (fn_rti - 1) as i32)?)?.i32s[0] != RTE_FUNCTION {
+            core::mem::swap(&mut fn_rti, &mut lk_rti);
+        }
+    } else {
+        return Ok(false);
+    }
+    let fn_rte = list_nth(rtable, (fn_rti - 1) as i32)?;
+    let lk_rte = list_nth(rtable, (lk_rti - 1) as i32)?;
+    if !fn_rte_ok(fn_rte)? || !lk_rte_ok(sub, lk_rte)? {
+        return Ok(false);
+    }
+    let where_quals = if !jt.ptrs[1].is_null() {
+        make_ands_implicit(jt.ptrs[1])?
+    } else {
+        ptr::null_mut()
+    };
+    let all_quals = list_concat(list_copy(on_quals)?, where_quals)?;
+    let mut lk_quals = ptr::null_mut();
+    let mut elem_quals = ptr::null_mut();
+    let mut eq_match: Option<(*mut c_void, *mut c_void, u32, u32)> = None;
+    for i in 0..list_len(all_quals)? {
+        let c = list_nth(all_quals, i)?;
+        let mut sr = SiftUnPgReq::default();
+        sr.p[0] = c;
+        if ast_op(31, sr)?.u64s[0] != 0 {
+            return Ok(false);
+        }
+        let (mut has_fn, mut has_lk, mut has_join) = (false, false, false);
+        rel_use_walk(
+            c,
+            fn_rti,
+            lk_rti,
+            join_rti,
+            &mut has_fn,
+            &mut has_lk,
+            &mut has_join,
+        )?;
+        if has_join || safety_flag(4, c, ptr::null(), 1)? {
+            return Ok(false);
+        }
+        if has_lk {
+            if has_fn {
+                if eq_match.is_some() {
+                    return Ok(false);
+                }
+                eq_match = match_join_eq(c, fn_rti, lk_rti)?;
+                if eq_match.is_none() {
+                    return Ok(false);
+                }
+            } else {
+                if safety_flag(4, c, ptr::null(), 0)?
+                    || contain_volatile(c)?
+                    || safety_flag(10, sub, c, 0)?
+                {
+                    return Ok(false);
+                }
+                lk_quals = lappend(lk_quals, c)?;
+            }
+        } else {
+            elem_quals = lappend(elem_quals, c)?;
+        }
+    }
+    let Some((e_var, lk_expr, eq_opno, collid)) = eq_match else {
+        return Ok(false);
+    };
+    if jtype == JOIN_LEFT {
+        let mut strict = false;
+        for i in 0..list_len(where_quals)? {
+            strict |= clause_rejects_null_rel(list_nth(where_quals, i)?, lk_rti)?;
+        }
+        if !strict {
+            return Ok(false);
+        }
+    }
+    let mut rtr_req = SiftUnPgReq::default();
+    rtr_req.i32s[0] = 4;
+    rtr_req.u32s[0] = fn_rti;
+    let fn_rtr = ast_op(35, rtr_req)?.p[0];
+    let mut sn = StripNullingCtx { join_rti, depth: 0 };
+    let saop = build_array_saop(
+        e_var, eq_opno, collid, lk_expr, lk_rte, qn.ptrs[5], lk_rti, join_rti, lk_quals,
+    )?;
+    elem_quals = run_strip_nulling(elem_quals, &mut sn)?;
+    let mut fe_req = SiftUnPgReq::default();
+    fe_req.p[0] = list_make1(fn_rtr)?;
+    fe_req.p[1] = make_ands_explicit(lappend(elem_quals, saop)?)?;
+    let new_jt = ast_op(18, fe_req)?.p[0];
+    let mut lkr = SiftUnPgReq::default();
+    lkr.i32s[0] = 9;
+    lkr.i32s[1] = 1;
+    lkr.i32s[2] = 0;
+    lkr.p[0] = lk_rte;
+    ast_op(36, lkr)?;
+    if join_rti > 0 {
+        let jrte = list_nth(rtable, (join_rti - 1) as i32)?;
+        let mut jrr = SiftUnPgReq::default();
+        jrr.i32s[0] = 9;
+        jrr.i32s[1] = 1 | 4;
+        jrr.i32s[2] = 0;
+        jrr.i32s[4] = JOIN_INNER;
+        jrr.p[0] = jrte;
+        ast_op(36, jrr)?;
+    }
+    let c1 = make_const(INT4OID, -1, 0, 4, 1, false, true)?;
+    let mut ter = SiftUnPgReq::default();
+    ter.p[0] = c1;
+    ter.i32s[0] = 1;
+    let te = ast_op(19, ter)?.p[0];
+    let mut qr = SiftUnPgReq::default();
+    qr.i32s[0] = 8;
+    qr.i32s[1] = 1 | 2 | 4;
+    qr.i32s[2] = 1;
+    qr.p[0] = sub;
+    qr.p[1] = new_jt;
+    qr.p[2] = list_make1(te)?;
+    ast_op(36, qr)?;
+    Ok(true)
+}

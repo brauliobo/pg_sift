@@ -1,0 +1,440 @@
+//! Paired null-substitution rollup verification and cell predicate matching.
+
+use core::ffi::c_int;
+use core::ptr;
+
+use sift_abi::SiftErrBuf;
+use sift_abi::format::{SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT};
+use sift_f2_agg::two_preagg::cohort::{RollupCellIndex, match_pair_rollup_dims};
+use sift_f2_agg::two_preagg::comp_exec::{
+    STWO_AGG_BIN_COUNT, STWO_AGG_FACT_COUNT, two_bin_count_sum,
+};
+use sift_f2_agg::two_preagg::par_reduce::month_in_plan;
+
+use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
+use crate::f2e_f2agg_ffi::preagg_core_ffi::CSiftPreaggReads;
+use crate::f2e_f2agg_ffi::preagg_dist::{
+    sift_agg_preagg_cell_month, sift_agg_preagg_elem_cell_passes,
+};
+use crate::f2e_f2agg_ffi::preagg_elem::{
+    sift_agg_preagg_find_meas, sift_agg_preagg_mapped_masks_pass,
+};
+use crate::f2e_f2agg_ffi::preagg_elem_month::{
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
+};
+use crate::f2e_f2agg_ffi::preagg_elem_where::sift_agg_preagg_elem_where_passes;
+use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
+use crate::guard::opt_slice;
+use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran;
+use crate::r3_f2as_ffi::agg_two_core_ffi::abi::{
+    CTwoPartBind, CTwoPreaggCtx, TWO_MAX_MEAS, pag_fact_bins, pag_fact_count, pag_fact_meas,
+    pag_group, pag_measure, stored_slot, two_preagg_cell_fcnt,
+};
+use crate::r3_f2as_ffi::agg_two_core_ffi::comp::two_preagg_entity_present;
+use crate::r3_f2as_ffi::agg_two_core_ffi::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_rstat_inc};
+use crate::r3_f2as_ffi::agg_two_fill_ffi::derived::two_preagg_read_rel;
+use crate::r3_f2as_ffi::agg_two_shared_ffi::cache::two_preagg_shared_read_gran;
+use crate::r3_f2as_ffi::err_failed;
+
+#[inline]
+unsafe fn alloc_zmask(ncells: u32, err: *mut SiftErrBuf) -> Option<*mut u64> {
+    // SAFETY: delegates to `F2AGG_TRY`-guarded PG allocation wrapper.
+    let zmask = unsafe {
+        crate::r3_f2as_ffi::agg_two_core_ffi::abi::alloc_typed_mcxt::<u64>(
+            ptr::null_mut(),
+            ncells as usize,
+            0,
+            true,
+            err,
+        )
+    };
+    if zmask.is_null() || err_failed(err) {
+        None
+    } else {
+        Some(zmask)
+    }
+}
+
+unsafe fn find_pair_rollup_cube(
+    pb: &CTwoPartBind,
+    cd: &CSiftPreaggCubeDesc,
+    sub_dim: usize,
+    dim_map: &mut [c_int; SIFT_PREAGG_MAX_DIMS],
+    parent_dim: &mut [c_int; SIFT_PREAGG_MAX_DIMS],
+    rnn_meas_out: &mut c_int,
+) -> c_int {
+    let kind_mask = SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT;
+    let cn = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+    // SAFETY: `pb.pp` is valid.
+    unsafe {
+        let pp = &*pb.pp;
+        for k in 0..(pp.hdr.ncubes as usize) {
+            let rcd = &*(&pp.cube[k] as *const _ as *const CSiftPreaggCubeDesc);
+            let rn = usize::from(rcd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+            if !match_pair_rollup_dims(
+                cd.flags,
+                cd.bin_meas,
+                [cd.bin_cut[0].to_bits(), cd.bin_cut[1].to_bits()],
+                &cd.dim_leaf[..cn],
+                &cd.dim_kind[..cn],
+                rcd.flags,
+                rcd.bin_meas,
+                [rcd.bin_cut[0].to_bits(), rcd.bin_cut[1].to_bits()],
+                &rcd.dim_leaf[..rn],
+                &rcd.dim_kind[..rn],
+                kind_mask,
+                sub_dim,
+                &mut dim_map[..cn],
+                &mut parent_dim[..rn],
+            ) {
+                continue;
+            }
+            if pb.nn_meas >= 0 {
+                let rm =
+                    sift_agg_preagg_find_meas(rcd, c_int::from(cd.meas_leaf[pb.nn_meas as usize]));
+                if rm < 0 {
+                    continue;
+                }
+                *rnn_meas_out = rm;
+            } else {
+                *rnn_meas_out = -1;
+            }
+            return k as c_int;
+        }
+        -1
+    }
+}
+
+/// Preserves `w26-opt-preagg-soa-and-rollup`'s open-addressing `RollupCellIndex` directly in Rust.
+#[allow(clippy::too_many_arguments)]
+unsafe fn verify_null_sub_with_bins(
+    ctx: &mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    gran: *const CPreaggGran,
+    sel: *const u32,
+    nsel: u32,
+    sub_dim: c_int,
+    subtract: bool,
+    star: *const CSiftPreaggReadSpec,
+    err: *mut SiftErrBuf,
+) -> bool {
+    // SAFETY: `ctx`, `o`, `cd`, `gran`, `sel` are valid.
+    unsafe {
+        if !star.is_null() && (((*star).bound_mask >> (sub_dim as u32)) & 1) != 0 {
+            ctx.gran_data_rejected = true;
+            return false;
+        }
+        let cdr = &*cd;
+        let mut dim_map: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
+        let mut parent_dim: [c_int; SIFT_PREAGG_MAX_DIMS] = [0; SIFT_PREAGG_MAX_DIMS];
+        let mut rnn_meas = -1;
+        let rcube = find_pair_rollup_cube(
+            &ctx.pb,
+            cdr,
+            sub_dim as usize,
+            &mut dim_map,
+            &mut parent_dim,
+            &mut rnn_meas,
+        );
+        if rcube < 0 {
+            ctx.gran_data_rejected = true;
+            return false;
+        }
+        let offer = &*o;
+        let rcd_ptr = &(*ctx.pb.pp).cube[rcube as usize] as *const _ as *const CSiftPreaggCubeDesc;
+        let rcd = &*rcd_ptr;
+        let read_rel = two_preagg_read_rel(&ctx.pb, offer);
+        let read_gen = if !ctx.pb.record.is_null() {
+            (*ctx.pb.record).link.derived_gen
+        } else {
+            (*offer.desc.cast::<CSiftPartDesc>()).part_gen
+        };
+        let read_slot = stored_slot(ctx.pb.record, offer.g);
+        let mut rgran: CPreaggGran = core::mem::zeroed();
+        if !ctx.shared.is_null() && !subtract {
+            two_preagg_shared_read_gran(
+                ctx.shared,
+                read_rel,
+                read_gen,
+                ctx.pb.pp,
+                rcube,
+                read_slot,
+                ptr::null(),
+                0,
+                &mut rgran,
+                err,
+            );
+        } else {
+            sift_f2pg_two_gran_read(
+                read_rel,
+                ctx.pb.pp,
+                rcube,
+                read_slot,
+                true,
+                ptr::null(),
+                &mut rgran,
+                err,
+            );
+        }
+        if err_failed(err) {
+            return false;
+        }
+        if rgran.ncells > 0 && subtract {
+            let mut rdict = [core::mem::zeroed::<CSiftKeyDict>(); SIFT_PREAGG_MAX_DIMS];
+            for rd in 0..usize::from(rcd.ndims).min(SIFT_PREAGG_MAX_DIMS) {
+                rdict[rd] = ctx.pb.dict[parent_dim[rd] as usize];
+            }
+            let mut reads = CSiftPreaggReads {
+                meas: 0,
+                minmax: 0,
+                float_sum: 0,
+                dist: 0,
+                per_fact: true,
+                _pad0: [0; 31],
+            };
+            if (0..TWO_MAX_MEAS as c_int).contains(&rnn_meas) {
+                reads.meas |= 1u32 << (rnn_meas as u32);
+            }
+            if rcd.bin_meas > 0 {
+                reads.meas |= 1u32 << (u32::from(rcd.bin_meas) - 1);
+            }
+            if !crate::r3_f2as_ffi::agg_two_core_ffi::abi::call_elem_live_subtract(
+                ctx,
+                o,
+                rcd_ptr,
+                rdict.as_ptr(),
+                &reads,
+                &mut rgran,
+                err,
+            ) {
+                ctx.gran_data_rejected = true;
+                return false;
+            }
+        }
+        if rgran.ncells == 0 {
+            ctx.gran_data_rejected = true;
+            return false;
+        }
+        let gr = &*gran;
+        let Some(zmask) = alloc_zmask(gr.ncells, err) else {
+            return false;
+        };
+        let rnd = usize::from(rcd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let cnd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let mut ridx = RollupCellIndex::new(rnd, rgran.ncells as usize);
+        for rc in 0..rgran.ncells {
+            let rgrp = &*pag_group(rcd, rgran.cells, rc);
+            if rgrp.row_count != 0 {
+                ridx.insert_rollup(rc, rgrp.dim_null_mask, &rgrp.keys[..rnd]);
+            }
+        }
+        for c in 0..gr.ncells {
+            let cgrp_p = pag_group(cdr, gr.cells, c);
+            let cgrp = &*cgrp_p;
+            if cgrp.row_count != 0 {
+                let fcnt = two_preagg_cell_fcnt(cdr, &ctx.pb, cgrp_p);
+                ridx.add_fcnt(
+                    cnd,
+                    cgrp.dim_null_mask,
+                    &cgrp.keys[..cnd],
+                    sub_dim as usize,
+                    &dim_map[..cnd],
+                    fcnt,
+                );
+            }
+        }
+        let sel_s = opt_slice(sel, nsel as usize);
+        let mut ok = true;
+        for &c in sel_s {
+            let grp_p = pag_group(cdr, gr.cells, c);
+            let grp = &*grp_p;
+            if ((grp.dim_null_mask >> (sub_dim as u32)) & 1) == 0 {
+                continue;
+            }
+            let Some(rc) = ridx.project_and_lookup(
+                cnd,
+                grp.dim_null_mask,
+                &grp.keys[..cnd],
+                sub_dim as usize,
+                &dim_map[..cnd],
+            ) else {
+                ok = false;
+                break;
+            };
+            let s_fcnt = ridx.sum_fcnt_of(rc);
+            let rgrp_p = pag_group(rcd, rgran.cells, rc);
+            let n1 = if rnn_meas >= 0 {
+                (*pag_fact_meas(rcd, rgrp_p, rnn_meas)).count_nonnull
+            } else {
+                pag_fact_count(rcd, rgrp_p)
+            };
+            let no_multi_k2 = s_fcnt == n1;
+            let fcnt0 = two_preagg_cell_fcnt(cdr, &ctx.pb, grp_p);
+            let bins0 = &*pag_fact_bins(cdr, grp_p);
+            let bins1 = &*pag_fact_bins(rcd, rgrp_p);
+            let mut cell_zm = 0u64;
+            let mut m = (*ctx.plan).rewrite_dist_id;
+            while m != 0 {
+                let j = m.trailing_zeros() as usize;
+                m &= m - 1;
+                let src = (*ctx.plan).agg[j].src as u8;
+                if src == STWO_AGG_FACT_COUNT {
+                    cell_zm |= 1u64 << (j as u32);
+                } else if src == STWO_AGG_BIN_COUNT {
+                    let a = two_bin_count_sum(bins0, ctx.pb.bin_mask[j], fcnt0);
+                    let b = two_bin_count_sum(bins1, ctx.pb.bin_mask[j], n1);
+                    if a == 0 || no_multi_k2 || b == n1 {
+                        cell_zm |= 1u64 << (j as u32);
+                    } else if b != 0 {
+                        ok = false;
+                        break;
+                    }
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if !ok {
+                break;
+            }
+            *zmask.add(c as usize) = cell_zm;
+        }
+        if !ok {
+            ctx.gran_data_rejected = true;
+            return false;
+        }
+        ctx.null_sub_zero_mask = zmask;
+        true
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
+    ctx: &mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    gran: *const CPreaggGran,
+    sel: *const u32,
+    nsel: u32,
+    sub_dim: c_int,
+    subtract: bool,
+    star: *const CSiftPreaggReadSpec,
+    err: *mut SiftErrBuf,
+) -> bool {
+    // SAFETY: `ctx`, `cd`, `gran`, `sel` are valid.
+    unsafe {
+        if ctx.ext.is_null()
+            || !(*ctx.ext).pair_rollup_ok
+            || !ctx.pb.is_list
+            || ((*cd).flags & SIFT_PCUBE_PER_FACT) == 0
+        {
+            ctx.gran_data_rejected = true;
+            return false;
+        }
+        let mut has_bin = false;
+        let mut m = (*ctx.plan).rewrite_dist_id;
+        while m != 0 {
+            let j = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let src = (*ctx.plan).agg[j].src as u8;
+            if src == STWO_AGG_BIN_COUNT {
+                has_bin = true;
+            } else if src != STWO_AGG_FACT_COUNT {
+                ctx.gran_data_rejected = true;
+                return false;
+            }
+        }
+        if has_bin {
+            return verify_null_sub_with_bins(
+                ctx, o, cd, gran, sel, nsel, sub_dim, subtract, star, err,
+            );
+        }
+        let gr = &*gran;
+        let Some(zmask) = alloc_zmask(gr.ncells, err) else {
+            return false;
+        };
+        let cdr = &*cd;
+        let rw = (*ctx.plan).rewrite_dist_id;
+        for &c in opt_slice(sel, nsel as usize) {
+            let grp = &*pag_group(cdr, gr.cells, c);
+            if ((grp.dim_null_mask >> (sub_dim as u32)) & 1) != 0 {
+                *zmask.add(c as usize) = rw;
+            }
+        }
+        ctx.null_sub_zero_mask = zmask;
+        true
+    }
+}
+
+pub(crate) unsafe fn two_preagg_cell_passes(
+    ctx: &mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    grp: *const CSiftPreaggGroupHdr,
+) -> bool {
+    // SAFETY: `ctx`, `o`, `cd`, `grp` are valid.
+    unsafe {
+        sift_f2pg_two_rstat_inc(5, 1);
+        let grpr = &*grp;
+        if ctx.mplan.partial {
+            let md = ctx.mplan.month_dim;
+            if md < 0 || ((grpr.dim_null_mask >> (md as u32)) & 1) != 0 {
+                return false;
+            }
+            let months = opt_slice(ctx.mplan.months, ctx.mplan.nmonths.max(0) as usize);
+            if !month_in_plan(months, sift_agg_preagg_cell_month(cd, grp, md)) {
+                return false;
+            }
+        }
+        if !sift_agg_preagg_elem_cell_passes(
+            o,
+            (*ctx.u).ps.pred,
+            (*ctx.u).ps.npred,
+            cd,
+            ctx.pb.dict.as_ptr(),
+            grp,
+            &ctx.pb.pbind,
+            &ctx.pb.eb,
+            ctx.psets.cast(),
+            ctx.pb.key_dim,
+            ctx.pb.is_list,
+            ctx.use_vq_cells,
+        ) {
+            return false;
+        }
+        if !ctx.ext.is_null()
+            && !sift_agg_preagg_mapped_masks_pass(
+                ctx.pb.cdim.as_ptr(),
+                (*ctx.ext).mapped_notnull_elem_mask & !ctx.pb.gran_nn_mask,
+                (*ctx.ext).mapped_null_elem_mask,
+                grp,
+            )
+        {
+            return false;
+        }
+        if ctx.pb.nn_meas >= 0 {
+            let m = if ctx.pb.is_list {
+                pag_fact_meas(&*cd, grp, ctx.pb.nn_meas)
+            } else {
+                pag_measure(grp, ctx.pb.nn_meas)
+            };
+            if (*m).count_nonnull == 0 {
+                return false;
+            }
+        }
+        if !two_preagg_entity_present(ctx, &*o, grpr) {
+            return false;
+        }
+        ctx.eev.is_null()
+            || sift_agg_preagg_elem_where_passes(
+                grp,
+                ctx.pb.cdim.as_ptr(),
+                ctx.pb.dict.as_ptr(),
+                ctx.ev.as_ptr(),
+                ctx.eev,
+                ctx.eev_cols,
+            )
+    }
+}

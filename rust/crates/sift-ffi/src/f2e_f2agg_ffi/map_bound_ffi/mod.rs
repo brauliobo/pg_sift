@@ -1,0 +1,781 @@
+//! Direct Rust orchestration for `map_preagg` bound-granule execution
+//! (replacing `src/col/f2/agg/map_preagg_bound.c`).
+
+pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+    sift_pg_map_dead_baked, sift_pg_map_derived_list_gran_ok,
+    sift_pg_map_derived_list_granule_current, sift_pg_map_gran_read_view,
+    sift_pg_map_live_subtract, sift_pg_map_note_elem_hit, sift_pg_map_rows_known,
+    sift_pg_map_span_ref, sift_pg_map_span_unref, sift_pg_map_vqual_absence,
+};
+pub(crate) mod cd;
+
+pub(crate) use cd::map_cd_filter_rs;
+
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+
+use crate::f2_part_l0_ffi::zone_verdict::ZoneVerdict;
+use crate::f2e_f2agg_ffi::host_alloc_in;
+use crate::f2e_f2agg_ffi::map_abi::{
+    CMapCellPlan, CMapCombineSpan, CMapPreagg, CMapPreaggPart, CMapPreaggStored, budget_release,
+};
+use crate::f2e_f2agg_ffi::map_contract_ffi::{
+    map_dense_rejects_rs, map_live_budget_rejects_rs, map_read_soa_gran_rs,
+};
+use crate::f2e_f2agg_ffi::map_dim_ffi::{map_dim_gran_ok_rs, map_dim_verify_shift_rs};
+use crate::f2e_f2agg_ffi::map_emit_ffi::part::{
+    sift_pg_map_gran_live_dirty, sift_pg_map_mcxt_reset, sift_r3_pg_mcxt_switch,
+};
+use crate::f2e_f2agg_ffi::map_fold_ffi::{
+    SIFT_AMEM_SPILL, map_build_cell_plan_rs, pag_cell_size, sift_agg_map_dist_gran_ok,
+};
+use crate::f2e_f2agg_ffi::map_helpers::map_stored_slot;
+use crate::f2e_f2agg_ffi::map_kmap_ffi::map_dim_kmap_gran_injective_rs;
+use crate::f2e_f2agg_ffi::preagg_dist::verify::{
+    sift_agg_preagg_elem_post_vis_ok, sift_agg_preagg_elem_verify_cells,
+};
+use crate::f2e_f2agg_ffi::preagg_elem::preds::sift_agg_preagg_preds_pass_dims;
+use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGran;
+use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
+use crate::r3_f2as_ffi::{err_failed, err_status, finish_out};
+
+const SIFT_GVIS_PER_ROW: u32 = 2;
+const SIFT_PREAGG_GRANULE: u32 = 1;
+const SIFT_PAG_WIRE_SOA: u32 = 4;
+const SIFT_PREAGG_DEAD_MAX: usize = 1228;
+
+const SLUG_COL_DELTA: &[u8] = b"col_delta_patch\0";
+const SLUG_VARIANT_EXC: &[u8] = b"variant_exception\0";
+const SLUG_LOOKUP_STALE: &[u8] = b"lookup_stale\0";
+const SLUG_PRED_NOT_IN_CUBE: &[u8] = b"pred_not_in_cube\0";
+const SLUG_UNSETTLED_VIS: &[u8] = b"unsettled_visibility\0";
+const SLUG_DEAD_ROWS: &[u8] = b"dead_rows_in_granule\0";
+const SLUG_COST_EXCEEDS: &[u8] = b"cube_cost_exceeds_raw\0";
+const SLUG_KMAP_COLL: &[u8] = b"kmap_collision\0";
+const SLUG_SCOPE_UNSCALABLE: &[u8] = b"scope_weight_unscalable\0";
+const SLUG_DIST_OVERFLOW: &[u8] = b"dist_overflow\0";
+const SLUG_GRAN_SKIPPED: &[u8] = b"granule_skipped\0";
+
+#[inline]
+unsafe fn set_miss(
+    reason_out: *mut *const c_char,
+    fixable_out: *mut bool,
+    slug: &'static [u8],
+    fixable: bool,
+) {
+    // SAFETY: caller provides writable out pointers.
+    unsafe {
+        if !reason_out.is_null() {
+            *reason_out = slug.as_ptr().cast::<c_char>();
+        }
+        if !fixable_out.is_null() {
+            *fixable_out = fixable;
+        }
+    }
+}
+
+#[inline]
+unsafe fn sum_gran_elements(cd: &CSiftPreaggCubeDesc, gran: &CLiveGran) -> u64 {
+    let csize = pag_cell_size(cd);
+    let mut n = 0u64;
+    for c in 0..gran.ncells {
+        // SAFETY: `gran.cells` holds `gran.ncells` cells of stride `csize`.
+        let grp = unsafe {
+            gran.cells
+                .add((c as usize) * csize)
+                .cast::<CSiftPreaggGroupHdr>()
+        };
+        // SAFETY: `grp` is aligned and valid within `gran.cells`.
+        n += unsafe { (*grp).row_count };
+    }
+    n
+}
+
+#[inline]
+unsafe fn save_span_flags(mr: &CMapPreagg, sp: &mut CMapCombineSpan) {
+    sp.pb = mr.pb;
+    if !mr.pb.record.is_null() {
+        // SAFETY: `mr.pb.record` is non-null and valid.
+        sp.record = unsafe { *mr.pb.record };
+        sp.has_record = true;
+    }
+    sp.done = true;
+    sp.use_vq_cells = mr.use_vq_cells;
+    sp.use_month_cells = mr.use_month_cells;
+    sp.has_const_month = mr.has_const_month;
+    sp.const_month = mr.const_month;
+}
+
+/// Releases pinned span and reserved budget on a `CMapCombineSpan`.
+///
+/// # Safety
+/// `m` and `sp` must be valid pointers (or null).
+pub(crate) unsafe fn sift_agg_map_release_bound(m: *mut CMapPreagg, sp: *mut CMapCombineSpan) {
+    let _ = crate::ffi_guard!(ptr::null_mut(), {
+        if m.is_null() || sp.is_null() {
+            return Ok(());
+        }
+        // SAFETY: `m` and `sp` checked non-null.
+        unsafe {
+            let spr = &mut *sp;
+            if !spr.gran.span.is_null() {
+                sift_pg_map_span_unref(spr.gran.span);
+                spr.gran.span = ptr::null_mut();
+            }
+            if spr.has_plan {
+                budget_release(
+                    (*(*m).u).budget,
+                    SIFT_AMEM_SPILL as usize,
+                    spr.plan.reserved,
+                );
+                spr.has_plan = false;
+            }
+        }
+        Ok(())
+    });
+}
+
+unsafe fn pre_checks_rs(
+    m: *mut CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    pruned_out: *mut bool,
+    nmatch_out: *mut u32,
+    err: *mut SiftErrBuf,
+) -> c_int {
+    // SAFETY: pointers validated by caller.
+    unsafe {
+        let mr = &mut *m;
+        let pb = &mut mr.pb;
+        if !pb.derived.is_null() {
+            let gok = sift_pg_map_derived_list_gran_ok(
+                pb.derived,
+                ptr::addr_of!(pb.pbind).cast(),
+                o,
+                err,
+            );
+            if err_failed(err) {
+                return 0;
+            }
+            if !gok {
+                return 1;
+            }
+            let cur = sift_pg_map_derived_list_granule_current(
+                ptr::addr_of_mut!(mr.list_bind).cast(),
+                pb.derived,
+                o,
+                pb.record.cast(),
+                err,
+            );
+            if err_failed(err) {
+                return 0;
+            }
+            if !cur {
+                return 2;
+            }
+        }
+        if !mr.preds_checked
+            && !sift_agg_preagg_preds_pass_dims(
+                o,
+                mr.bcx.cast(),
+                (*mr.u).ps.pred.cast(),
+                (*mr.u).ps.npred,
+                mr.psets.cast(),
+                pb.eb.pred_dim,
+                cd,
+                ptr::addr_of_mut!(pb.pbind).cast(),
+            )
+        {
+            return 3;
+        }
+        let rk = sift_pg_map_rows_known(
+            ptr::addr_of_mut!((*mr.u).vet_heap).cast(),
+            (*mr.u).vis.as_mut_ptr().cast(),
+            o,
+            err,
+        );
+        if err_failed(err) {
+            return 0;
+        }
+        if !rk {
+            return 4;
+        }
+        let check_dead = if pb.stored.is_null() {
+            true
+        } else {
+            let st = &*pb.stored.cast::<CMapPreaggStored>();
+            if st.granularity == SIFT_PREAGG_GRANULE {
+                false
+            } else {
+                let baked = sift_pg_map_dead_baked(pb.stored, pb.record.cast(), o, err);
+                if err_failed(err) {
+                    return 0;
+                }
+                !baked
+            }
+        };
+        if check_dead {
+            let mut dead = [0u16; SIFT_PREAGG_DEAD_MAX];
+            if crate::f2c_preagg_derived_ffi::delta_rows_api::sift_preagg_dead_rows(
+                o.cast(),
+                dead.as_mut_ptr(),
+            ) != 0
+            {
+                return 5;
+            }
+        }
+        let absence = sift_pg_map_vqual_absence(pb.eb.vq.cast(), o, err);
+        if err_failed(err) {
+            return 0;
+        }
+        let mut pruned = absence == ZoneVerdict::ZNone;
+        let mut rc = 0;
+        if absence == ZoneVerdict::ZMaybe {
+            rc = 3;
+        } else if !pruned {
+            let rdim = if mr.range_dim >= 0 {
+                (*(*mr.u).pipe).dim[mr.range_dim as usize]
+            } else {
+                ptr::null()
+            };
+            let rpay = if mr.has_count_rows {
+                mr.dist_rpay.as_ptr()
+            } else {
+                mr.rpay.as_ptr()
+            };
+            let post_ok = sift_agg_preagg_elem_post_vis_ok(
+                o,
+                mr.bcx.cast(),
+                cd,
+                rdim,
+                mr.range_leaf,
+                mr.month_leaf,
+                mr.has_count_rows,
+                rpay,
+                (*mr.spec).nkeys,
+                ptr::addr_of_mut!(mr.pb.pbind).cast(),
+                ptr::addr_of_mut!(mr.pb.eb).cast(),
+                &mut mr.use_vq_cells,
+                &mut mr.use_month_cells,
+                &mut mr.has_const_month,
+                &mut mr.const_month,
+                &mut pruned,
+                &mut mr.match_rows,
+                &mut mr.match_cap,
+                nmatch_out,
+            );
+            if !post_ok {
+                rc = 3;
+            } else if !pruned {
+                let mut dim_ok = false;
+                let _ = map_dim_gran_ok_rs(m, o, &mut pruned, &mut dim_ok, err);
+                if err_failed(err) {
+                    return 0;
+                }
+                if !dim_ok {
+                    rc = 3;
+                }
+            }
+        }
+        *pruned_out = pruned;
+        rc
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn read_gran_rs(
+    m: *mut CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    sp_mode: bool,
+    gran_out: *mut CLiveGran,
+    need_live_out: *mut bool,
+    whole_out: *mut bool,
+    old_cx_out: *mut *mut HostMemCtx,
+    err: *mut SiftErrBuf,
+) -> c_int {
+    // SAFETY: pointers validated by caller.
+    unsafe {
+        let mr = &mut *m;
+        let pb = &mr.pb;
+        let need_live = sift_pg_map_gran_live_dirty(
+            pb.stored,
+            pb.record,
+            o,
+            pb.cd_att_bloom,
+            pb.cd_inputs,
+            err,
+        );
+        if err_failed(err) {
+            return 0;
+        }
+        *need_live_out = need_live;
+        let mut whole = false;
+        let dense_rej = map_dense_rejects_rs(m, o, cd, &mut whole, err);
+        *whole_out = whole;
+        if err_failed(err) {
+            return 0;
+        }
+        if dense_rej {
+            return 1;
+        }
+        if !sp_mode {
+            sift_pg_map_mcxt_reset(mr.gcx, false);
+        }
+        let old = sift_r3_pg_mcxt_switch(mr.gcx.cast());
+        let pp = &*pb.pp.cast::<CMapPreaggPart>();
+        if !need_live && pp.wire_layout == SIFT_PAG_WIRE_SOA {
+            let soa_ok = map_read_soa_gran_rs(m, o, cd, gran_out.cast(), err);
+            if err_failed(err) || !soa_ok {
+                sift_r3_pg_mcxt_switch(old);
+                return if err_failed(err) { 0 } else { 1 };
+            }
+        } else {
+            if need_live {
+                let live_rej = map_live_budget_rejects_rs(m, o, cd, err);
+                if err_failed(err) || live_rej {
+                    sift_r3_pg_mcxt_switch(old);
+                    return if err_failed(err) { 0 } else { 1 };
+                }
+            }
+            let rel = if !pb.stored.is_null() {
+                (*pb.stored.cast::<CMapPreaggStored>()).index
+            } else {
+                (*o).rel
+            };
+            sift_pg_map_gran_read_view(
+                rel,
+                pb.pp.cast(),
+                pb.cube,
+                map_stored_slot(pb.record, (*o).g),
+                gran_out,
+                err,
+            );
+            if err_failed(err) {
+                sift_r3_pg_mcxt_switch(old);
+                return 0;
+            }
+        }
+        *old_cx_out = old;
+        0
+    }
+}
+
+unsafe fn verify_and_plan_rs(
+    m: *mut CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    gran: *const CLiveGran,
+    nmatch: u32,
+    plan_out: *mut CMapCellPlan,
+    err: *mut SiftErrBuf,
+) -> c_int {
+    // SAFETY: pointers validated by caller.
+    unsafe {
+        let mr = &mut *m;
+        if !sift_agg_preagg_elem_verify_cells(
+            o,
+            (*mr.u).ps.pred.cast(),
+            (*mr.u).ps.npred,
+            cd,
+            mr.pb.dict.as_ptr(),
+            gran.cast(),
+            ptr::addr_of!(mr.pb.pbind).cast(),
+            ptr::addr_of!(mr.pb.eb).cast(),
+            mr.psets.cast(),
+            mr.pb.key_dim,
+            mr.pb.is_per_fact,
+            mr.use_vq_cells,
+            mr.month_key_idx >= 0 && !mr.has_const_month,
+        ) || !map_dim_verify_shift_rs(m, o, cd, gran, nmatch)
+        {
+            return 1;
+        }
+        if mr.has_count_rows && mr.dim_ctx.kdim >= 0 {
+            let mut inj_ok = false;
+            let _ = map_dim_kmap_gran_injective_rs(m, o, cd, gran, nmatch, &mut inj_ok, err);
+            if err_failed(err) {
+                return 0;
+            }
+            if !inj_ok {
+                return 2;
+            }
+        }
+        mr.has_period_row = false;
+        let mut plan_ok = false;
+        let _ = map_build_cell_plan_rs(m, o, cd, gran, plan_out, &mut plan_ok, err);
+        if err_failed(err) {
+            return 0;
+        }
+        if !plan_ok { 3 } else { 0 }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn fold_with_ctx_rs(
+    m: *mut CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    gran: *const CLiveGran,
+    plan: *const CMapCellPlan,
+    match_rows: *const u32,
+    nmatch: u32,
+    switch_gcx: bool,
+    err: *mut SiftErrBuf,
+) {
+    // SAFETY: `m`, `o`, `cd`, `gran`, `plan` are valid.
+    unsafe {
+        let mr = &mut *m;
+        let old = if switch_gcx {
+            sift_r3_pg_mcxt_switch(mr.gcx.cast())
+        } else {
+            ptr::null_mut()
+        };
+        if mr.range_dim < 0 || mr.use_month_cells {
+            let _ = crate::f2e_f2agg_ffi::map_fold_ffi::map_fold_cells_rs(m, cd, gran, plan, err);
+            if !err_failed(err) && mr.pb.has_dist {
+                let _ = crate::f2e_f2agg_ffi::map_fold_ffi::sift_rs_map_fold_dist_cells(
+                    m, o, cd, gran, plan, err,
+                );
+            }
+        } else {
+            let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
+            let nkeys = (*mr.spec).nkeys;
+            for p in 0..nmatch {
+                let pr = *match_rows.add(p as usize);
+                mr.period_row = pr;
+                crate::f2e_f2agg_ffi::preagg_elem_month::plan::sift_agg_preagg_range_set_period(
+                    rdim,
+                    pr,
+                    mr.rpay.as_ptr(),
+                    nkeys,
+                    mr.rvec.as_mut_ptr(),
+                    mr.rvalid.as_mut_ptr(),
+                );
+                let _ =
+                    crate::f2e_f2agg_ffi::map_fold_ffi::map_fold_cells_rs(m, cd, gran, plan, err);
+                if err_failed(err) {
+                    break;
+                }
+                if mr.pb.has_dist {
+                    let _ = crate::f2e_f2agg_ffi::map_fold_ffi::sift_rs_map_fold_dist_cells(
+                        m, o, cd, gran, plan, err,
+                    );
+                    if err_failed(err) {
+                        break;
+                    }
+                }
+            }
+        }
+        if switch_gcx {
+            sift_r3_pg_mcxt_switch(old);
+        }
+    }
+}
+
+/// Rust implementation of `sift_agg_map_apply_bound`.
+///
+/// # Safety
+/// `m`, `o`, `sp`, and `err` must be valid.
+pub(crate) unsafe fn map_apply_bound_rs(
+    m: *mut CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    sp: *mut CMapCombineSpan,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let _ = crate::ffi_guard!(err, {
+        if m.is_null() || o.is_null() || sp.is_null() {
+            return Ok(());
+        }
+        // SAFETY: pointers checked non-null.
+        unsafe {
+            let mr = &mut *m;
+            let spr = &mut *sp;
+            mr.pb = spr.pb;
+            mr.pb.record = if spr.has_record {
+                ptr::addr_of!(spr.record)
+            } else {
+                ptr::null()
+            };
+            mr.use_vq_cells = spr.use_vq_cells;
+            mr.use_month_cells = spr.use_month_cells;
+            mr.has_const_month = spr.has_const_month;
+            mr.const_month = spr.const_month;
+            if spr.pruned {
+                return Ok(());
+            }
+            let cd = mr
+                .pb
+                .pp
+                .add(40)
+                .cast::<CSiftPreaggCubeDesc>()
+                .add(mr.pb.cube as usize);
+            if (spr.need_live || spr.whole) && !spr.gran.pruned_all {
+                mr.members_read += sum_gran_elements(&*cd, &spr.gran);
+                mr.member_rows_read += (*o).nrows();
+            }
+            if !spr.gran.pruned_all && spr.gran.ncells > 0 {
+                let rows = if !spr.match_rows.is_null() {
+                    spr.match_rows
+                } else {
+                    mr.match_rows
+                };
+                fold_with_ctx_rs(
+                    m,
+                    o,
+                    cd,
+                    ptr::addr_of!(spr.gran),
+                    ptr::addr_of!(spr.plan),
+                    rows,
+                    spr.nmatch,
+                    true,
+                    err,
+                );
+                if err_failed(err) {
+                    return Ok(());
+                }
+            }
+            sift_agg_map_release_bound(m, sp);
+        }
+        Ok(())
+    });
+    err_status(err)
+}
+
+/// Rust implementation of `try_bound` / `prepare_bound`.
+///
+/// # Safety
+/// All pointers must be valid.
+pub(crate) unsafe fn map_try_bound_rs(
+    m: *mut CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    sp: *mut CMapCombineSpan,
+    miss_reason: *mut *const c_char,
+    miss_fixable: *mut bool,
+    out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut done = false;
+    let _ = crate::ffi_guard!(err, {
+        if m.is_null() || o.is_null() {
+            return Ok(());
+        }
+        // SAFETY: `m` and `o` checked non-null.
+        unsafe {
+            let mr = &mut *m;
+            let or = &*o;
+            if !sp.is_null() {
+                ptr::write_bytes(sp, 0, 1);
+            }
+            if !or.patch.is_null() && mr.pb.stored.is_null() {
+                set_miss(miss_reason, miss_fixable, SLUG_COL_DELTA, false);
+                return Ok(());
+            }
+            if !mr.pb.usable || (!mr.pb.stored.is_null() && or.vis == SIFT_GVIS_PER_ROW) {
+                return Ok(());
+            }
+            let cd = mr
+                .pb
+                .pp
+                .add(40)
+                .cast::<CSiftPreaggCubeDesc>()
+                .add(mr.pb.cube as usize);
+            let mut pruned = false;
+            let mut nmatch = 1u32;
+            let pre_rc = pre_checks_rs(m, o, cd, &mut pruned, &mut nmatch, err);
+            if err_failed(err) {
+                return Ok(());
+            }
+            match pre_rc {
+                0 => {}
+                1 => {
+                    set_miss(miss_reason, miss_fixable, SLUG_VARIANT_EXC, true);
+                    return Ok(());
+                }
+                2 => {
+                    set_miss(miss_reason, miss_fixable, SLUG_LOOKUP_STALE, true);
+                    return Ok(());
+                }
+                3 => {
+                    set_miss(miss_reason, miss_fixable, SLUG_PRED_NOT_IN_CUBE, true);
+                    return Ok(());
+                }
+                4 => {
+                    set_miss(miss_reason, miss_fixable, SLUG_UNSETTLED_VIS, true);
+                    return Ok(());
+                }
+                _ => {
+                    set_miss(miss_reason, miss_fixable, SLUG_DEAD_ROWS, true);
+                    return Ok(());
+                }
+            }
+            if pruned {
+                if !sp.is_null() {
+                    let spr = &mut *sp;
+                    save_span_flags(mr, spr);
+                    spr.pruned = true;
+                } else {
+                    sift_pg_map_note_elem_hit(mr.pb.stored, o, mr.pb.cube, (*mr.u).stats.cast());
+                }
+                done = true;
+                return Ok(());
+            }
+            let mut gran: CLiveGran = core::mem::zeroed();
+            let mut need_live = false;
+            let mut whole = false;
+            let mut old_cx: *mut HostMemCtx = ptr::null_mut();
+            let read_rc = read_gran_rs(
+                m,
+                o,
+                cd,
+                !sp.is_null(),
+                &mut gran,
+                &mut need_live,
+                &mut whole,
+                &mut old_cx,
+                err,
+            );
+            if err_failed(err) {
+                return Ok(());
+            }
+            if read_rc == 1 {
+                set_miss(miss_reason, miss_fixable, SLUG_COST_EXCEEDS, false);
+                return Ok(());
+            }
+            if sp.is_null() && (need_live || whole) && !gran.pruned_all {
+                mr.members_read += sum_gran_elements(&*cd, &gran);
+                mr.member_rows_read += or.nrows();
+            }
+            if need_live && !gran.pruned_all && gran.ncells > 0 {
+                let subtracted = sift_pg_map_live_subtract(
+                    mr.pb.stored,
+                    mr.pb.record.cast(),
+                    o,
+                    cd,
+                    mr.pb.dict.as_ptr().cast(),
+                    (*mr.spec).agg.cast(),
+                    (*mr.spec).naggs,
+                    mr.pb.meas,
+                    mr.pb.nn_meas,
+                    mr.pb.bcol >= 0,
+                    mr.pb.has_dist,
+                    mr.pb.is_per_fact,
+                    mr.pb.cd_att_bloom,
+                    mr.pb.cd_inputs,
+                    &mut gran,
+                    err,
+                );
+                if err_failed(err) {
+                    if !old_cx.is_null() {
+                        sift_r3_pg_mcxt_switch(old_cx);
+                    }
+                    return Ok(());
+                }
+                if !subtracted {
+                    set_miss(miss_reason, miss_fixable, SLUG_COL_DELTA, true);
+                    gran.ncells = 0;
+                }
+            }
+            if gran.pruned_all {
+                done = true;
+                if !sp.is_null() {
+                    let spr = &mut *sp;
+                    spr.pb = mr.pb;
+                    spr.gran = gran;
+                    spr.nmatch = nmatch;
+                    spr.need_live = need_live;
+                    spr.whole = whole;
+                    spr.done = true;
+                    spr.use_vq_cells = mr.use_vq_cells;
+                    spr.use_month_cells = mr.use_month_cells;
+                    spr.has_const_month = mr.has_const_month;
+                    spr.const_month = mr.const_month;
+                }
+            } else if gran.ncells > 0 {
+                let mut plan: CMapCellPlan = core::mem::zeroed();
+                let vrc = verify_and_plan_rs(m, o, cd, &gran, nmatch, &mut plan, err);
+                if err_failed(err) {
+                    if !old_cx.is_null() {
+                        sift_r3_pg_mcxt_switch(old_cx);
+                    }
+                    return Ok(());
+                }
+                match vrc {
+                    1 => set_miss(miss_reason, miss_fixable, SLUG_PRED_NOT_IN_CUBE, true),
+                    2 => set_miss(miss_reason, miss_fixable, SLUG_KMAP_COLL, false),
+                    3 => set_miss(miss_reason, miss_fixable, SLUG_SCOPE_UNSCALABLE, false),
+                    0 => {
+                        if mr.pb.has_dist
+                            && !sift_agg_map_dist_gran_ok(m, o, cd, &gran, plan.cells, plan.ncells)
+                        {
+                            set_miss(miss_reason, miss_fixable, SLUG_DIST_OVERFLOW, false);
+                        } else if !sp.is_null() {
+                            let spr = &mut *sp;
+                            save_span_flags(mr, spr);
+                            spr.gran = gran;
+                            spr.plan = plan;
+                            spr.nmatch = nmatch;
+                            spr.need_live = need_live;
+                            spr.whole = whole;
+                            spr.has_plan = true;
+                            if !spr.gran.span.is_null() {
+                                sift_pg_map_span_ref(spr.gran.span);
+                            }
+                            if mr.range_dim >= 0 && !mr.use_month_cells && nmatch > 0 {
+                                let p =
+                                    host_alloc_in(mr.gcx.cast(), (nmatch as usize) * 4, 4, false)
+                                        .cast::<u32>();
+                                if p.is_null() {
+                                    if !old_cx.is_null() {
+                                        sift_r3_pg_mcxt_switch(old_cx);
+                                    }
+                                    return Ok(());
+                                }
+                                ptr::copy_nonoverlapping(mr.match_rows, p, nmatch as usize);
+                                spr.match_rows = p;
+                            }
+                            done = true;
+                        } else {
+                            fold_with_ctx_rs(
+                                m,
+                                o,
+                                cd,
+                                &gran,
+                                &plan,
+                                mr.match_rows,
+                                nmatch,
+                                false,
+                                err,
+                            );
+                            if err_failed(err) {
+                                if !old_cx.is_null() {
+                                    sift_r3_pg_mcxt_switch(old_cx);
+                                }
+                                return Ok(());
+                            }
+                            done = true;
+                        }
+                        if sp.is_null() || !done {
+                            budget_release((*mr.u).budget, SIFT_AMEM_SPILL as usize, plan.reserved);
+                        }
+                    }
+                    _ => {}
+                }
+            } else if !miss_reason.is_null() && (*miss_reason).is_null() {
+                set_miss(miss_reason, miss_fixable, SLUG_GRAN_SKIPPED, false);
+            }
+            if !old_cx.is_null() {
+                sift_r3_pg_mcxt_switch(old_cx);
+            }
+            if done && sp.is_null() {
+                sift_pg_map_note_elem_hit(mr.pb.stored, o, mr.pb.cube, (*mr.u).stats.cast());
+            }
+        }
+        Ok(())
+    });
+    // SAFETY: caller provides a valid writable `out` pointer (or null).
+    unsafe { finish_out(out, err, done) }
+}

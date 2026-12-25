@@ -1,0 +1,670 @@
+//! Direct C-ABI FFI cutover for `src/col/f2/agg/map_preagg_emit.c`
+//! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::{emit_cost, contract_emit}`.
+
+pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+    sift_pg_map_cell_count_get, sift_pg_map_eval_jexpr, sift_pg_map_gran_wire_len,
+};
+pub(crate) mod budget;
+pub(crate) mod part;
+
+pub use budget::*;
+pub(crate) use part::*;
+
+use core::ffi::{c_int, c_void};
+use core::ptr;
+
+use sift_f2_agg::map_preagg::contract_emit::{
+    SIFT_PDIM_INT64, elem_cube_per_cell, elem_raw_budget,
+};
+use sift_f2_agg::map_preagg::emit_cost::{
+    map_match_fraction, map_read_spec_agg_masks, map_time_fraction,
+};
+use sift_vec::VEC_WORDS;
+
+use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftVec};
+pub(super) use crate::agg2_planner_ffi::star_push::sift_star_dim_range;
+use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
+pub(super) use crate::f2e_f2agg_ffi::map_abi::cube_info;
+use crate::f2e_f2agg_ffi::map_abi::{CMapBind, CMapPreagg, SIFT_PREAGG_VQUAL_MAX_SPANS};
+pub(super) use crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_apply_exact_spans;
+use crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_mem_exact_keys;
+use crate::f2e_f2agg_ffi::preagg_elem_month::plan::sift_agg_preagg_date_span_to_dim;
+use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2e_f2agg_ffi::preagg_soa::sift_agg_preagg_apply_pred_bound;
+pub(super) use crate::f2e_f2agg_ffi::preagg_soa::sift_agg_preagg_tighten_bound;
+use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
+use crate::guard::opt_slice;
+use crate::r3_f2as_ffi::{err_failed, err_status};
+use sift_abi::col::SIFT_COLOP_IN;
+use sift_abi::{SiftErrBuf, SiftStatus};
+
+const SIFT_PREAGG_FILTERED_CELL_SHARE: f64 = 0.28;
+pub(super) const SIFT_GVIS_PER_ROW: u32 = 2;
+const SIFT_PSCOPE_NONE: u32 = 0;
+const SAGG_SRC_DIM: u32 = 1;
+const SIFT_AGG_JOINED_DIM: c_int = 16;
+const MJ_SRC_ATTR: u8 = 0;
+const MJ_SRC_LDIM: u8 = 1;
+const MJ_SRC_KDIM: u8 = 2;
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CPreaggGranCount {
+    pub ncells: u32,
+    pub min_block_cells: u16,
+    pub prunable_dim_mask: u16,
+}
+
+#[inline]
+const fn zone_has_int_range(z: &SiftZone) -> bool {
+    (z.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
+}
+
+/// Direct C-ABI export of `sift_agg_map_dim_emit_prep`.
+///
+/// # Safety
+/// `m` must be a valid `SiftAggMapPreagg *`.
+pub(crate) unsafe fn sift_agg_map_dim_emit_prep(m: *mut CMapPreagg, n: u32) {
+    if m.is_null() {
+        return;
+    }
+    // SAFETY: `m` and `m.u` are valid live scan state.
+    unsafe {
+        let mr = &mut *m;
+        let em = &(*mr.u).em;
+        let dc = &mut mr.dim_ctx;
+        for i in 0..(dc.nattr.max(0) as usize) {
+            (**em.out.add(dc.attr[i].slot as usize)).len = n as u16;
+        }
+        if dc.month_shifted {
+            if dc.month_in_jexpr {
+                dc.shift_vec.len = n as u16;
+            } else {
+                (**em.out.add(dc.month_date_slot as usize)).len = n as u16;
+            }
+        }
+        let mut mask = dc.ldim_pay_used;
+        while mask != 0 {
+            let p = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            dc.lvec[p].len = n as u16;
+        }
+        let mut mask = dc.kdim_pay_used;
+        while mask != 0 {
+            let p = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            dc.kvec[p].len = n as u16;
+        }
+    }
+}
+
+/// Direct C-ABI export of `sift_agg_map_dim_build_keys`.
+///
+/// # Safety
+/// `m` must be a valid `SiftAggMapPreagg *`.
+pub(crate) unsafe fn sift_agg_map_dim_build_keys(m: *mut CMapPreagg, n: u32) {
+    if m.is_null() {
+        return;
+    }
+    // SAFETY: `m`, `m.spec`, `m.u` are valid live scan state.
+    unsafe {
+        let mr = &mut *m;
+        let em = &(*mr.u).em;
+        let p = &*em.pipe;
+        let nkeys = (*mr.spec).nkeys.max(0) as usize;
+        for i in 0..nkeys {
+            let k = &*(*mr.spec).key.add(i);
+            let slot_vec = if mr.rpay[i] >= 0 {
+                mr.rvec[i].len = n as u16;
+                ptr::addr_of_mut!(mr.rvec[i])
+            } else if mr.dim_ctx.month_shifted
+                && mr.dim_ctx.month_in_jexpr
+                && i as c_int == mr.month_key_idx
+            {
+                ptr::addr_of_mut!(mr.dim_ctx.shift_vec)
+            } else if mr.dim_ctx.key_jexpr[i] >= 0 {
+                ptr::addr_of_mut!(mr.dim_ctx.jexpr[mr.dim_ctx.key_jexpr[i] as usize].out_vec)
+            } else if k.derive == 0
+                && k.src == SAGG_SRC_DIM
+                && k.dim == SIFT_AGG_JOINED_DIM
+                && !mr.list_ext.is_null()
+            {
+                let le = &*mr.list_ext;
+                let es = if k.slot >= 0 && k.slot < le.njexpr && !le.jexpr_elem_slot.is_null() {
+                    c_int::from(*le.jexpr_elem_slot.add(k.slot as usize))
+                } else {
+                    -1
+                };
+                if es >= 0 {
+                    ptr::addr_of_mut!(mr.ev[es as usize])
+                } else {
+                    *em.out.add(*p.key_slot.add(i) as usize)
+                }
+            } else if mr.dim_ctx.ldim >= 0
+                && k.derive == 0
+                && k.src == SAGG_SRC_DIM
+                && k.dim == mr.dim_ctx.ldim
+            {
+                ptr::addr_of_mut!(mr.dim_ctx.lvec[k.slot as usize])
+            } else if mr.dim_ctx.kdim >= 0
+                && k.derive == 0
+                && k.src == SAGG_SRC_DIM
+                && k.dim == mr.dim_ctx.kdim
+            {
+                ptr::addr_of_mut!(mr.dim_ctx.kvec[k.slot as usize])
+            } else {
+                *em.out.add(*p.key_slot.add(i) as usize)
+            };
+            *mr.keyvec.add(i) = slot_vec;
+        }
+    }
+}
+
+/// Direct C-ABI export of `sift_agg_map_dim_batch_reset`.
+///
+/// # Safety
+/// `m` must be a valid `SiftAggMapPreagg *`.
+pub unsafe fn sift_agg_map_dim_batch_reset(m: *mut CMapPreagg) {
+    if m.is_null() {
+        return;
+    }
+    // SAFETY: `m` and `m.u` are valid live scan state.
+    unsafe {
+        let mr = &mut *m;
+        let em = &(*mr.u).em;
+        let dc = &mr.dim_ctx;
+        for i in 0..(dc.nattr.max(0) as usize) {
+            ptr::write_bytes(*em.out_valid.add(dc.attr[i].slot as usize), 0, VEC_WORDS);
+        }
+        if dc.month_shifted {
+            let vp = if dc.month_in_jexpr {
+                dc.shift_valid
+            } else {
+                *em.out_valid.add(dc.month_date_slot as usize)
+            };
+            ptr::write_bytes(vp, 0, VEC_WORDS);
+        }
+        let mut mask = dc.ldim_pay_used;
+        while mask != 0 {
+            let p = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            ptr::write_bytes(dc.lvalid[p], 0, VEC_WORDS);
+        }
+        let mut mask = dc.kdim_pay_used;
+        while mask != 0 {
+            let p = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            ptr::write_bytes(dc.kvalid[p], 0, VEC_WORDS);
+        }
+    }
+}
+
+/// Rust implementation of `sift_agg_map_dim_eval_jexpr`.
+///
+/// # Safety
+/// `m`, `bs`, and `err` must be valid.
+pub(crate) unsafe fn map_dim_eval_jexpr_rs(
+    m: *mut CMapPreagg,
+    bs: *const CSiftBatchSel,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let _ = crate::ffi_guard!(err, {
+        if m.is_null() {
+            return Ok(());
+        }
+        // SAFETY: `m`, `m.u`, `bs` are valid.
+        unsafe {
+            let mr = &mut *m;
+            let em = &(*mr.u).em;
+            let dc = &mut mr.dim_ctx;
+            for j in 0..(dc.njexpr.max(0) as usize) {
+                let mj = &mut dc.jexpr[j];
+                let mut ins: [*const CSiftVec; 256] = [ptr::null(); 256];
+                for (c, islot) in ins
+                    .iter_mut()
+                    .enumerate()
+                    .take(mj.nin.clamp(0, 256) as usize)
+                {
+                    *islot = match mj.src_kind[c] {
+                        MJ_SRC_ATTR => *em.out.add(mj.pay[c] as usize),
+                        MJ_SRC_LDIM => ptr::addr_of!(dc.lvec[mj.pay[c] as usize]),
+                        MJ_SRC_KDIM => ptr::addr_of!(dc.kvec[mj.pay[c] as usize]),
+                        _ => ptr::addr_of!(mr.ev[0]),
+                    };
+                }
+                sift_pg_map_eval_jexpr(
+                    mj.pg,
+                    ins.as_ptr(),
+                    bs,
+                    ptr::addr_of_mut!(mj.out_vec).cast::<c_void>(),
+                    err,
+                );
+                if err_failed(err) {
+                    return Ok(());
+                }
+                if !mj.is_jexpr {
+                    let dst_idx = (em.ncols + em.nel + mj.idx) as usize;
+                    *em.out.add(dst_idx) = ptr::addr_of_mut!(mj.out_vec);
+                }
+            }
+        }
+        Ok(())
+    });
+    err_status(err)
+}
+
+unsafe fn apply_time_spans_impl(
+    m: *mut CMapPreagg,
+    cd: &CSiftPreaggCubeDesc,
+    d: c_int,
+    src_lo: &[i64],
+    src_hi: &[i64],
+    spec: &mut CSiftPreaggReadSpec,
+) {
+    let ns = src_lo.len().min(src_hi.len());
+    if d < 0 || ns == 0 || ns > SIFT_PREAGG_VQUAL_MAX_SPANS {
+        return;
+    }
+    let kind = u32::from(cd.dim_kind[d as usize]);
+    let mut all_lo = i64::MAX;
+    let mut all_hi = i64::MIN;
+    // SAFETY: `m` is valid and `span_lo/span_hi` hold `SIFT_PREAGG_VQUAL_MAX_SPANS` elements.
+    unsafe {
+        for s in 0..ns {
+            let mut lo = 0i64;
+            let mut hi = 0i64;
+            if !sift_agg_preagg_date_span_to_dim(kind, src_lo[s], src_hi[s], &mut lo, &mut hi) {
+                return;
+            }
+            (*m).span_lo[s] = lo;
+            (*m).span_hi[s] = hi;
+            all_lo = all_lo.min(lo);
+            all_hi = all_hi.max(hi);
+        }
+        sift_agg_preagg_tighten_bound(spec, d, false, true, true, all_lo, true, all_hi);
+        let db = &mut spec.dim_bound[d as usize];
+        if ns > 1 && db.nspans == 0 {
+            db.nspans = ns as u16;
+            db.span_lo = (*m).span_lo.as_ptr();
+            db.span_hi = (*m).span_hi.as_ptr();
+        }
+    }
+}
+
+pub(super) unsafe fn map_time_frac_impl(
+    m: *mut CMapPreagg,
+    pb: *const CMapBind,
+    o: &CSiftF2GranOffer,
+    use_gran_zone: bool,
+    err: *mut SiftErrBuf,
+) -> (f64, bool) {
+    // SAFETY: `m`, `pb` (if non-null), and `o` are live.
+    unsafe {
+        let vq = if !pb.is_null() {
+            (*pb).eb.vq
+        } else {
+            ptr::null()
+        };
+        let mut slo = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
+        let mut shi = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
+        let mut nspans = 0usize;
+        if !vq.is_null() && !(*vq).always_true && (*vq).nspans > 0 {
+            let vqr = &*vq;
+            nspans = (vqr.nspans as usize).min(SIFT_PREAGG_VQUAL_MAX_SPANS);
+            slo[..nspans].copy_from_slice(&vqr.lo[..nspans]);
+            shi[..nspans].copy_from_slice(&vqr.hi[..nspans]);
+        } else if (*m).range_dim >= 0 {
+            let rdim = (*(*(*m).u).pipe).dim[(*m).range_dim as usize];
+            if rdim.is_null() {
+                return (1.0, false);
+            }
+            let nrng = crate::f2e_f2agg_ffi::rdim_nrng(rdim);
+            if nrng == 0 {
+                return (1.0, false);
+            }
+            for r in 0..(nrng as usize).min(SIFT_PREAGG_VQUAL_MAX_SPANS) {
+                if !sift_star_dim_range(rdim.cast(), r as u32, &mut slo[nspans], &mut shi[nspans]) {
+                    return (1.0, false);
+                }
+                nspans += 1;
+            }
+        } else {
+            return (1.0, false);
+        }
+        let mut z = SiftZone::default();
+        let mut has_z = false;
+        if !o.gd.is_null() && !pb.is_null() && !(*pb).eb.vq_zones.is_null() {
+            let vz = &*(*pb).eb.vq_zones.add(o.g as usize);
+            if zone_has_int_range(vz) {
+                z = *vz;
+                has_z = true;
+            }
+        }
+        if !has_z && use_gran_zone && !o.gd.is_null() && (*m).range_leaf >= 0 {
+            has_z = crate::f2e_f2agg_ffi::map_offer_int_zone_at(
+                m,
+                o,
+                o.offer_leaf((*m).range_leaf),
+                o.g,
+                &mut z,
+            );
+            if err_failed(err) {
+                return (1.0, false);
+            }
+        }
+        map_time_fraction(
+            &slo[..nspans],
+            &shi[..nspans],
+            has_z,
+            z.min_bits as i64,
+            z.max_bits as i64,
+            z.nnull,
+        )
+    }
+}
+
+pub(super) unsafe fn map_match_frac_impl(
+    m: *mut CMapPreagg,
+    pb: *const CMapBind,
+    o: &CSiftF2GranOffer,
+    err: *mut SiftErrBuf,
+) -> f64 {
+    // SAFETY: `m` and `o` are live.
+    unsafe {
+        let (tf, _) = map_time_frac_impl(m, pb, o, true, err);
+        if err_failed(err) {
+            return 1.0;
+        }
+        let dc = &(*m).dim_ctx;
+        let mut z = SiftZone::default();
+        let has_mz = if dc.has_mem_filter && dc.mem_has_bounds && dc.mem_leaf >= 0 {
+            let lphys = o.offer_leaf(dc.mem_leaf);
+            lphys >= 0 && crate::f2e_f2agg_ffi::map_offer_int_zone_at(m, o, lphys, o.g, &mut z)
+        } else {
+            false
+        };
+        if err_failed(err) {
+            return 1.0;
+        }
+        map_match_fraction(
+            tf,
+            dc.has_mem_filter && dc.mem_has_bounds,
+            dc.mem_min,
+            dc.mem_max,
+            u64::from(dc.mem_nkeys),
+            has_mz,
+            z.min_bits as i64,
+            z.max_bits as i64,
+        )
+    }
+}
+
+/// Rust implementation of `sift_agg_map_build_read_spec`.
+///
+/// # Safety
+/// All pointers match `sift_agg_map_build_read_spec`.
+pub(crate) unsafe fn map_build_read_spec_rs(
+    m: *mut CMapPreagg,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    spec: *mut CSiftPreaggReadSpec,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let _ = crate::ffi_guard!(err, {
+        if m.is_null() || o.is_null() || cd.is_null() || spec.is_null() {
+            return Ok(());
+        }
+        // SAFETY: pointers checked non-null.
+        unsafe {
+            let mr = &mut *m;
+            let or = &*o;
+            let cdr = &*cd;
+            let sp = &mut *spec;
+            *sp = core::mem::zeroed();
+            let nel = (*mr.u).nel.max(0) as usize;
+            for c in 0..nel {
+                if ((mr.dims >> c) & 1) != 0 && mr.pb.cdim[c] >= 0 {
+                    sp.dim_mask |= 1u16 << (mr.pb.cdim[c] as u32);
+                }
+            }
+            let nf_dim = mr.pb.pbind.nf_dim;
+            let fixed = [
+                mr.pb.key_dim,
+                mr.pb.nn_dim,
+                mr.pb.eb.vq_month_dim,
+                mr.pb.eb.range_month_dim,
+                mr.pb.eb.month_key_dim,
+                nf_dim,
+                if mr.pb.scope.mode != SIFT_PSCOPE_NONE {
+                    mr.pb.scope.scope_dim
+                } else {
+                    -1
+                },
+            ];
+            for d in fixed {
+                if (0..16).contains(&d) {
+                    sp.dim_mask |= 1u16 << (d as u32);
+                }
+            }
+            for i in 0..(mr.dim_ctx.nreq.max(0) as usize) {
+                let d = mr.pb.db.req[i].dim;
+                if (0..16).contains(&d) {
+                    sp.dim_mask |= 1u16 << (d as u32);
+                }
+            }
+            let offer_zone = |leaf: u16| -> Option<SiftZone> {
+                let mut z = SiftZone::default();
+                let ok = crate::f2e_f2agg_ffi::map_offer_int_zone_at(
+                    m,
+                    o,
+                    c_int::from(leaf),
+                    if (o).is_null() { 0 } else { (*(o)).g },
+                    &mut z,
+                );
+                if ok && !err_failed(err) {
+                    Some(z)
+                } else {
+                    None
+                }
+            };
+            let npred = (*mr.u).ps.npred.max(0) as usize;
+            for k in 0..npred {
+                let d = *mr.pb.eb.pred_dim.add(k);
+                if !(0..16).contains(&d) {
+                    continue;
+                }
+                sp.dim_mask |= 1u16 << (d as u32);
+                if !or.rows_pass {
+                    let p = (*mr.u).ps.pred.add(k);
+                    sift_agg_preagg_apply_pred_bound(cd, mr.pb.dict.as_ptr(), d, p, spec);
+                    if (*p).op == SIFT_COLOP_IN && cdr.dim_kind[d as usize] == SIFT_PDIM_INT64 {
+                        let z_opt = offer_zone(cdr.dim_leaf[d as usize]);
+                        if err_failed(err) {
+                            return Ok(());
+                        }
+                        if k as c_int == mr.dim_ctx.mem_in_pred
+                            && !mr.dim_ctx.mem_in_vals.is_null()
+                            && mr.dim_ctx.mem_in_nvals > 0
+                        {
+                            sift_agg_map_apply_exact_spans(
+                                spec,
+                                d,
+                                mr.dim_ctx.mem_in_vals,
+                                mr.dim_ctx.mem_in_nvals,
+                                z_opt.as_ref().map_or(ptr::null(), |z| z),
+                            );
+                        } else if d == 0
+                            && let Some(z) = z_opt
+                        {
+                            let mut lo = 0i64;
+                            let mut hi = 0i64;
+                            if crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_in_zone_bounds(
+                                (*(*(m)).u).ps.pred.add((k as c_int) as usize),
+                                &z,
+                                &mut lo,
+                                &mut hi,
+                            ) && !err_failed(err)
+                            {
+                                sift_agg_preagg_tighten_bound(
+                                    spec, d, false, true, true, lo, true, hi,
+                                );
+                            }
+                            if err_failed(err) {
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+            }
+            if !mr.pb.eb.vq.is_null() {
+                let vq = &*mr.pb.eb.vq;
+                for k in 0..(vq.nexcl.clamp(0, 32) as usize) {
+                    let d = mr.pb.eb.excl_dim[k];
+                    if (0..16).contains(&d) {
+                        sp.dim_mask |= 1u16 << (d as u32);
+                    }
+                }
+                for k in 0..(vq.ndpred.clamp(0, 32) as usize) {
+                    let d = mr.pb.eb.dpred_dim[k];
+                    if (0..16).contains(&d) {
+                        sp.dim_mask |= 1u16 << (d as u32);
+                    }
+                }
+            }
+            if !mr.pb.eb.vq.is_null()
+                && !(*mr.pb.eb.vq).always_true
+                && (*mr.pb.eb.vq).nspans > 0
+                && mr.pb.eb.vq_month_dim >= 0
+            {
+                let vq = &*mr.pb.eb.vq;
+                let ns = (vq.nspans as usize).min(SIFT_PREAGG_VQUAL_MAX_SPANS);
+                apply_time_spans_impl(
+                    m,
+                    cdr,
+                    mr.pb.eb.vq_month_dim,
+                    &vq.lo[..ns],
+                    &vq.hi[..ns],
+                    sp,
+                );
+            } else if mr.range_dim >= 0 && mr.pb.eb.range_month_dim >= 0 {
+                let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
+                if !rdim.is_null() {
+                    let nrng = crate::f2e_f2agg_ffi::rdim_nrng(rdim) as usize;
+                    if nrng > 0 && nrng <= SIFT_PREAGG_VQUAL_MAX_SPANS {
+                        let mut rlo = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
+                        let mut rhi = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
+                        let mut all_ok = true;
+                        for r in 0..nrng {
+                            if !sift_star_dim_range(rdim.cast(), r as u32, &mut rlo[r], &mut rhi[r])
+                            {
+                                all_ok = false;
+                                break;
+                            }
+                        }
+                        if all_ok {
+                            apply_time_spans_impl(
+                                m,
+                                cdr,
+                                mr.pb.eb.range_month_dim,
+                                &rlo[..nrng],
+                                &rhi[..nrng],
+                                sp,
+                            );
+                        }
+                    }
+                }
+            }
+            if mr.dim_ctx.ldim >= 0 && mr.dim_ctx.ldim_req >= 0 {
+                let ld = mr.pb.db.req[mr.dim_ctx.ldim_req as usize].dim;
+                if (0..16).contains(&ld) && cdr.dim_kind[ld as usize] == SIFT_PDIM_INT64 {
+                    let mut nexact = 0u32;
+                    let exact = sift_agg_map_mem_exact_keys(m, &mut nexact);
+                    if !exact.is_null() && nexact > 0 {
+                        let z_opt = offer_zone(cdr.dim_leaf[ld as usize]);
+                        if err_failed(err) {
+                            return Ok(());
+                        }
+                        sift_agg_map_apply_exact_spans(
+                            spec,
+                            ld,
+                            exact,
+                            nexact,
+                            z_opt.as_ref().map_or(ptr::null(), |z| z),
+                        );
+                    } else if mr.dim_ctx.ldim_has_bounds {
+                        sift_agg_preagg_tighten_bound(
+                            spec,
+                            ld,
+                            false,
+                            true,
+                            true,
+                            mr.dim_ctx.ldim_min,
+                            true,
+                            mr.dim_ctx.ldim_max,
+                        );
+                    } else {
+                        sift_agg_preagg_tighten_bound(spec, ld, false, true, true, 1, true, 0);
+                    }
+                }
+            }
+            let na = (*mr.spec).naggs.max(0) as usize;
+            let (dm, mm, dsm, nb, nf) = map_read_spec_agg_masks(
+                opt_slice(mr.pb.meas, na),
+                opt_slice(mr.pb.dist_mode, na),
+                opt_slice(mr.pb.dist, na),
+                opt_slice(mr.pb.bin_mask, na),
+                mr.pb.bin_direct,
+                cdr.bin_meas,
+                cdr.flags,
+                cdr.ndims,
+                mr.pb.nn_meas,
+                mr.pb.bcol,
+                mr.pb.is_per_fact,
+                mr.has_count_rows && mr.dim_ctx.kdim >= 0,
+                sp.dim_mask,
+            );
+            sp.dim_mask = dm;
+            sp.meas_mask = mm;
+            sp.dist_mask = dsm;
+            sp.need_bins = nb;
+            sp.need_fact = nf;
+            if (sp.bound_mask & 1u16) != 0
+                && sp.dim_bound[0].nspans > 1
+                && !mr.pb.is_per_fact
+                && mr.pb.key_dim >= 0
+            {
+                sp.bound_mask |= 1u16 << (mr.pb.key_dim as u32);
+                sp.dim_bound[mr.pb.key_dim as usize].require_nonnull = true;
+            }
+            if !sift_pg_map_force_agg() && (mr.dim_ctx.has_mem_filter || sp.bound_mask != 0) {
+                let base_rows = or.nrows();
+                let mf = if mr.dim_ctx.has_mem_filter {
+                    map_match_frac_impl(m, &mr.pb, or, err)
+                } else {
+                    0.0
+                };
+                if err_failed(err) {
+                    return Ok(());
+                }
+                let row_elems = crate::f2e_f2agg_ffi::map_contract_ffi::map_row_elems_rs(m, err);
+                if err_failed(err) {
+                    return Ok(());
+                }
+                sp.max_stored_work = elem_raw_budget(base_rows, mf, row_elems);
+                sp.cell_work =
+                    elem_cube_per_cell(cdr.ndims as usize, &cdr.dim_kind, mr.pb.has_dist)
+                        * if sp.bound_mask != 0 {
+                            SIFT_PREAGG_FILTERED_CELL_SHARE
+                        } else {
+                            1.0
+                        };
+            }
+        }
+        Ok(())
+    });
+    err_status(err)
+}
+
+pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+    sift_pg_map_force_agg, sift_pg_map_list_len, sift_pg_map_veto_has_cost_exceeds,
+};
