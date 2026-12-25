@@ -34,6 +34,7 @@ jobs:
     outputs:
       proof: ${{ steps.scope.outputs.proof }}
       proof_base: ${{ steps.scope.outputs.proof_base }}
+      proof_f1: ${{ steps.scope.outputs.proof_f1 }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -50,9 +51,13 @@ jobs:
           python3 -I scripts/ci/proof.py scope --base "$base" --only "" --github-output "$GITHUB_OUTPUT"
 
   proof:
-    name: Coverage-equivalence proof (PG18)
+    name: Coverage-equivalence proof (PG18) (${{ matrix.format }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.proof == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        format: ${{ fromJSON(needs.changes.outputs.proof_f1 == 'true' && '["f2", "f1"]' || '["f2"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -70,11 +75,11 @@ jobs:
         env:
           PROOF_BASE: ${{ needs.changes.outputs.proof_base }}
           PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
-        run: CCACHE_DIR="$HOME/.cache/ccache" python3 -I scripts/ci/proof.py run --base "$PROOF_BASE" --out-dir "$RUNNER_TEMP/proof"
+        run: CCACHE_DIR="$HOME/.cache/ccache" python3 -I scripts/ci/proof.py run --base "$PROOF_BASE" --out-dir "$RUNNER_TEMP/proof" --format "${{ matrix.format }}"
       - name: Upload proof ledger and witnesses
         uses: actions/upload-artifact@v6
         with:
-          name: pg_sift-proof-evidence
+          name: pg_sift-proof-evidence-${{ matrix.format }}
           path: |
             ${{ runner.temp }}/proof/case-ledger.json
             ${{ runner.temp }}/proof/witnesses

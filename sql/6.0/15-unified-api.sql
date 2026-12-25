@@ -2,13 +2,18 @@
 -- These are the only functions of the release that name a C symbol that 5.1 did not have (C-CONTRACT.md lists the symbols with their rows): the unified functions below, the ledger of the shared
 -- memory pools and the two quantile functions. Everything else in sql/6.0 is SQL over these and over what 5.1 already had.
 
--- Space of the file: used, reusable and pending blocks, free extents and the shrink state of a sift, sift_col or sift_table (vblocks_left: the virtual TID blocks not handed out, NULL for an index).
+-- Space of the file: used, reusable and pending blocks, free extents, the shrink state, and contiguous truncatable tail blocks of a sift, sift_col or sift_table (vblocks_left: the virtual TID blocks not handed out, NULL for an index).
+DO $$ BEGIN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.space(regclass)') AND NOT ARRAY['tail_blocks'] <@ proargnames) THEN
+		DROP FUNCTION sift.space(regclass);
+	END IF;
+END $$;
 CREATE OR REPLACE FUNCTION sift.space(rel regclass)
 RETURNS TABLE (am text, relation_blocks int8, high_water int8, used_blocks int8, free_blocks int8, reusable_blocks int8, pending_blocks int8,
 			   free_extents int8, largest_free_extent int8, parts int4, rows int8, dead_rows int8, bytes int8, maintenance_busy bool,
-			   last_shrink timestamptz, shrink_blocked_by text, vblocks_left int8)
+			   last_shrink timestamptz, shrink_blocked_by text, vblocks_left int8, tail_blocks int8)
 	AS 'MODULE_PATHNAME', 'sift_space' LANGUAGE C STRICT STABLE;
-COMMENT ON FUNCTION sift.space(regclass) IS 'The space of a sift index or sift_table in one row: blocks in use, reusable and pending, free extents, parts, rows, dead rows, whether a maintenance step runs, why the end of the file is not cut (standby, snapshot or lock) and, for a sift_table, the virtual TID blocks left. Works on Format 1 and Format 2, including sift_proj, sift_preagg and sift_scope.';
+COMMENT ON FUNCTION sift.space(regclass) IS 'The space of a sift index or sift_table in one row: used, reusable, pending and truncatable tail blocks, free extents, parts, rows, dead rows, maintenance state, shrink blocker (standby, snapshot, lock, tail_pinned, meta_slab_pinned or below_threshold) and vblocks_left. Works on Format 1 and Format 2, including derived indexes.';
 
 -- The parts (Format 2.0) or segments (Format 1) of a sift_col index or sift_table, one row each. A sift (BM25) index has sift.segments.
 CREATE OR REPLACE FUNCTION sift.parts(rel regclass)
@@ -34,6 +39,7 @@ COMMENT ON FUNCTION sift.maintain(regclass) IS 'One maintenance step of a sift, 
 DO $$ BEGIN
 	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.status(regclass)') AND NOT ARRAY['stale_scopes', 'struct_pending_blocks'] <@ proargnames) THEN
 		DROP VIEW IF EXISTS sift.indexes;
+		DROP VIEW IF EXISTS sift.workers;
 		DROP FUNCTION sift.status(regclass);
 	END IF;
 END $$;
@@ -97,7 +103,7 @@ COMMENT ON FUNCTION sift_internal.maint_pacer() IS 'Internal: the workers and th
 -- The result of these two gains a column: action, the statement or setting to change, read from the table of the refusals. A view that reads them fails the DROP and the update says which one
 -- (pg_sift_upgrade_check.sql names it beforehand); nothing in pg_sift depends on them.
 DO $$ BEGIN DROP FUNCTION IF EXISTS sift.explain_why(text); END $$;
-CREATE OR REPLACE FUNCTION sift.explain_why(query text, OUT arm text, OUT used bool, OUT slug text, OUT reason text, OUT action text, OUT scan_cost float8, OUT normal_cost float8)
+CREATE OR REPLACE FUNCTION sift.explain_why(query text, OUT arm text, OUT used bool, OUT slug text, OUT reason text, OUT action text, OUT scan_cost float8, OUT normal_cost float8, OUT candidate_index text)
 	RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_agg_explain_why' LANGUAGE C STRICT VOLATILE;
 COMMENT ON FUNCTION sift.explain_why(text) IS 'Why each candidate path of the aggregate pushdown or a derived index was selected or declined for one SELECT, planned and not run: one row per arm with the first reason it gave up for and what to change (action); slug, reason and action are NULL for an arm that is used. Needs the privilege to select from the tables of the query.';

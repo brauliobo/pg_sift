@@ -26,14 +26,6 @@ static void *xalloc(size_t n);
 #include "agg/kern/cases.h"
 #include "core/testrng.h"
 
-SiftCpu		sift_cpu;
-
-void
-sift_cpu_register(SiftDispatchRebind fn)
-{
-	fn(&sift_cpu);
-}
-
 static void
 cpu_init(void)
 {

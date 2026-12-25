@@ -9,7 +9,7 @@ NAME=functional
 # the same through the base table, as an application joins it: rows that exist now
 rows() { sql "SELECT IFNULL(GROUP_CONCAT(d.id ORDER BY d.id), '') FROM (SELECT sift_topk('f', '$1', 100) AS r) x, JSON_TABLE(x.r, '\$[*]' COLUMNS (id BIGINT PATH '\$.id')) j JOIN f d ON d.id = j.id"; }
 
-fresh_db f g
+fresh_db f g h
 sql "CREATE TABLE f (id BIGINT PRIMARY KEY, title VARCHAR(100), body TEXT, likes INT NOT NULL DEFAULT 0) ENGINE=InnoDB"
 sql "INSERT INTO f (id, title, body) VALUES (1, 'Fruit', 'an apple a day'), (2, 'Tree', 'apple tree and pear tree'), (3, 'Pear', 'the pear is sweet'), (4, 'Bread', 'flour and water'), (5, 'Cider', 'apple cider vinegar')"
 sql "CALL sift_attach('f', 'f', 'id', 'CONCAT_WS('' '', t.title, t.body)', 8)" >/dev/null
@@ -152,5 +152,17 @@ check "two indexes: the first one still answers" "7,10" "$(idx apple)"
 check "two indexes: the second one answers" "601" "$(cnt 'stress OR event' g)"
 sql "CALL sift_sync('f'); CALL sift_detach('g')" >/dev/null
 check "dropping an index leaves the other one alone" "7,10" "$(idx apple)"
+
+# --- a full merge of a segment that spans many superblocks (dpp 1: 256 documents each) with deletes all over it
+sql "CREATE TABLE h (id BIGINT PRIMARY KEY, body TEXT)"
+sql "INSERT INTO h SELECT seq, CONCAT('common doc', seq, ' w', seq % 331) FROM seq_1_to_1000"
+sql "CALL sift_attach_opts('h', 'h', 'id', 't.body', '{\"dpp\":1}')" >/dev/null
+sync h
+sql "DELETE FROM h WHERE id % 10 = 0"
+sync h
+check "full merge across superblocks: no error" "" "$(sqlerr "DO sift_merge('h', 'full')")"
+check "full merge across superblocks: one segment without dead documents" "1 0" "$(stat segments h) $(stat dead h)"
+check "full merge across superblocks: the answers" "900 3 1" "$(cnt common h) $(cnt 'common AND w7' h) $(cnt '"doc338 w7"' h)"
+sql "CALL sift_detach('h')" >/dev/null
 
 finish

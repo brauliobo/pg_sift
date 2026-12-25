@@ -9,11 +9,8 @@
 #include "mb/pg_wchar.h"
 
 #include "bm25/analyze/analyze.h"
-#include "core/cpu.h"
 #include "test/common/pgshim.h"
 #include "core/testrng.h"
-
-SiftCpu		sift_cpu;
 
 static SiftAnalyzer *
 analyzer(int mode, SiftStemmer stem)

@@ -47,7 +47,7 @@ on:
           - diff
       versions:
         description: 'The PostgreSQL majors of the quick tier, e.g. 18 for a branch with a large diff'
-        default: '17 18 19'
+        default: '18 17 19'
       only:
         description: 'A regex on job names, e.g. ^(installcheck|tap-shell)-(col/scope/merge_end|agg/spill_context)$: run only those tests, one job for each major in `versions` and one on arm64 when 18 is in it, plus lint and the PostgreSQL include checks'
         default: ''
@@ -70,7 +70,7 @@ permissions:
 env:
   SIFT_PUBLIC_TREE: ${{ github.event.repository.private == false }}
   CCACHE_COMPRESS: 1
-  CCACHE_COMPRESSLEVEL: 6
+  CCACHE_COMPRESSLEVEL: 1
   CCACHE_COMPILERCHECK: content
   CCACHE_MAXSIZE: 500M
 
@@ -199,7 +199,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      CCACHE_MAXSIZE: 200M
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v6
 
@@ -230,12 +230,36 @@ jobs:
         env:
           PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
       - uses: ./.github/actions/cache-save
-        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
         with:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
           prefix: ccache-lint-${{ runner.arch }}-
       - name: actionlint
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 && ./actionlint
+
+  # Primary target first: build and test PostgreSQL 18 x86_64 (Format 2 shards first, then Format 1) before secondary builds and platforms claim runner slots.
+  pg18-build:
+    name: Build pg18-x86_64
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg18_builds != '[]' }}
+    uses: ./.github/workflows/ci-pg-build.yml
+    with:
+      pg: 18
+      arm: false
+      bin: pg18-x86_64
+      builds: ${{ needs.changes.outputs.pg18_builds }}
+
+  pg18:
+    name: pg18-x86_64
+    needs: [changes, pg18-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg18-build.result == 'success' && needs.changes.outputs.pg18_tests != '[]' }}
+    uses: ./.github/workflows/ci-pg-test.yml
+    with:
+      pg: 18
+      arm: false
+      bin: pg18-x86_64
+      builds: ${{ needs.changes.outputs.pg18_builds }}
+      tests: ${{ needs.changes.outputs.pg18_tests }}
 
   pg-includes:
     if: ${{ github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'ci-full' }}
@@ -266,10 +290,10 @@ jobs:
         env:
           PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
 
-  # each PostgreSQL major and architecture builds and tests independently via ci-pg-build.yml and ci-pg-test.yml; pg18-upgrade and pg19 reuse pg17/pg18 testing when present
+  # Secondary PostgreSQL majors and architectures wait for pg18-build (not its success, so they still run when pg18-build is skipped or fails) so pg18-build and pg18 Format 2 shards get runner slots first; pg18-upgrade and pg19 reuse pg17/pg18 testing when present.
   pg17-build:
     name: Build pg17-x86_64
-    needs: changes
+    needs: [changes, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg17_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -290,29 +314,6 @@ jobs:
       builds: ${{ needs.changes.outputs.pg17_builds }}
       tests: ${{ needs.changes.outputs.pg17_tests }}
 
-  pg18-build:
-    name: Build pg18-x86_64
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg18_builds != '[]' }}
-    uses: ./.github/workflows/ci-pg-build.yml
-    with:
-      pg: 18
-      arm: false
-      bin: pg18-x86_64
-      builds: ${{ needs.changes.outputs.pg18_builds }}
-
-  pg18:
-    name: pg18-x86_64
-    needs: [changes, pg18-build]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg18-build.result == 'success' && needs.changes.outputs.pg18_tests != '[]' }}
-    uses: ./.github/workflows/ci-pg-test.yml
-    with:
-      pg: 18
-      arm: false
-      bin: pg18-x86_64
-      builds: ${{ needs.changes.outputs.pg18_builds }}
-      tests: ${{ needs.changes.outputs.pg18_tests }}
-
   pg18-upgrade:
     name: pg18-x86_64 (upgrade)
     needs: [changes, pg18-build, pg17-build]
@@ -328,7 +329,7 @@ jobs:
 
   pg19-build:
     name: Build pg19-x86_64
-    needs: changes
+    needs: [changes, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg19_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -352,7 +353,7 @@ jobs:
 
   pg-arm-build:
     name: Build pg18-arm64
-    needs: changes
+    needs: [changes, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg_arm_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -375,7 +376,7 @@ jobs:
 
   cassert-build:
     name: Build PostgreSQL 18 assertions flavor
-    needs: changes
+    needs: [changes, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.cassert != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -520,10 +521,10 @@ jobs:
 
   # the hardened flavor (docs/ARCHITECTURE.md: stack protector, FORTIFY_SOURCE=3, zero-initialized locals, trap-mode UBSan) of PostgreSQL 18 on x86, staged by the job (scripts/ci/build.sh: a tree at a path of
   # its own, a compiler cache keyed by content, lld) and tested on the decoders and readers of stored bytes (scripts/run/hardened.sh --quick: six tests; the whole list runs by hand).
-  # It has a job of its own so that no test shard waits for its build, and starts with `changes`
+  # It has a job of its own so that no test shard waits for its build, and starts after `pg18-build`
   hardened:
     name: Hardened build (PostgreSQL 18)
-    needs: changes
+    needs: [changes, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.hardened == 'true' && github.event_name != 'pull_request' && inputs.only == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -575,13 +576,6 @@ jobs:
           ccache -c >/dev/null || true
           ccache -s
       - uses: ./.github/actions/cache-save
-        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
-          prefix: ccache-macos-${{ runner.arch }}-
-
-      - uses: ./.github/actions/cache-save
         if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
         with:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
@@ -596,7 +590,7 @@ jobs:
   # the sanitizer jobs (ci-san.yml): the unit tests under ASan+UBSan and ThreadSanitizer, and on a push or a dispatch the ASan+UBSan leak set, fuzz harnesses and differential fuzzers
   sanitizers:
     name: Sanitizers
-    needs: changes
+    needs: [changes, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.sanitizers == 'true' && inputs.only == '' }}
     uses: ./.github/workflows/ci-san.yml
     with:
@@ -607,14 +601,14 @@ jobs:
   # one container per node (primary, standby, subscriber): separate filesystems and installs of the extension
   replication:
     name: Replication in containers (PostgreSQL ${{ matrix.pg }})
-    needs: changes
-    if: ${{ needs.changes.outputs.replication == 'true' }}
+    needs: [changes, pg18-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.replication == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        pg: [17, 18, 19]
+        pg: [18, 17, 19]
     steps:
       - uses: actions/checkout@v6
       - name: Cache the container compiler
@@ -635,8 +629,8 @@ jobs:
   # the SQLite extension (sqlite/): independent of PostgreSQL, built against the system SQLite development package
   sqlite:
     name: SQLite extension
-    needs: changes
-    if: ${{ needs.changes.outputs.sqlite == 'true' }}
+    needs: [changes, pg18-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.sqlite == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -682,8 +676,8 @@ jobs:
   # on a quiet machine), needs a PostgreSQL and the corpus and is run by hand before a release.
   mariadb:
     name: MariaDB extension (${{ matrix.series }})
-    needs: changes
-    if: ${{ needs.changes.outputs.mariadb == 'true' }}
+    needs: [changes, pg18-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.mariadb == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -716,8 +710,8 @@ jobs:
   # It runs where scripts/ci/areas.tsv says (gh:musl: the build, src/core/ and packaging/docker/, so also a dispatch)
   musl:
     name: Alpine musl (no IFUNC)
-    needs: changes
-    if: ${{ needs.changes.outputs.musl == 'true' }}
+    needs: [changes, pg18-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.musl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -753,8 +747,8 @@ jobs:
   # (10x the Linux rate for a private one), hence the time limit.
   macos:
     name: macOS arm64 (Homebrew)
-    needs: changes
-    if: ${{ needs.changes.outputs.macos == 'true' }}
+    needs: [changes, pg18-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.macos == 'true' }}
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -918,7 +912,7 @@ jobs:
   # once the builds have saved their ccache generation, the older generations go (scripts/ci/prune-caches.sh): the 10 GB limit then keeps the released libraries
   # that the compat shards restore. A pull request's token cannot delete caches
   caches:
-    needs: [lint, pg-includes, pg17-build, pg18-build, pg19-build, pg-arm-build, cassert-build, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
+    needs: [lint, pg18-build, pg-includes, pg17-build, pg19-build, pg-arm-build, cassert-build, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -933,7 +927,7 @@ jobs:
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate, and so do the sanitizer jobs when the diff asks for them and they did not pass
   gate:
-    needs: [changes, lint, pg-includes, static-analysis, pg17-build, pg17, pg18-build, pg18, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, macos, musl]
+    needs: [changes, lint, pg18-build, pg18, pg-includes, static-analysis, pg17-build, pg17, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2

@@ -5,7 +5,7 @@ OUT     ?= /tmp/sift-aggkern-tools
 N       ?= 20
 
 LIB      = $(addprefix $(SRC)/agg/kern/,kern.c hash.c cmp.c avx2.c avx2_cmp.c avx2_fold.c \
-           avx512.c avx512_cmp.c avx512_fold.c neon.c neon_cmp.c neon_fold.c sbbf.c) $(SRC)/core/sbbf.c
+           avx512.c avx512_cmp.c avx512_fold.c neon.c neon_cmp.c neon_fold.c sbbf.c)
 HDR      = $(wildcard $(SRC)/agg/kern/*.h) $(SRC)/agg/vec.h $(wildcard bench.h cases_*.h test_*.h)
 
 include ../../test/common/rules.mk
@@ -16,6 +16,8 @@ ifdef SANITIZE
 CFLAGS  += $(SAN_ASAN)
 OUT     := $(OUT)-san
 endif
+$(eval $(call sift_rs_harness,$(OUT)))
+LDLIBS  += $(SIFT_RS_LINK_FLAGS)
 OBJ      = $(patsubst $(SRC)/%.c,$(OUT)/%.o,$(LIB))
 
 $(OUT)/%.o: $(SRC)/%.c $(HDR)
@@ -26,7 +28,7 @@ $(OUT)/test.o: test.c $(HDR)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
-$(OUT)/test: $(OUT)/test.o $(OBJ)
+$(OUT)/test: $(OUT)/test.o $(OBJ) $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
 
 test: $(OUT)/test

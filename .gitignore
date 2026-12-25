@@ -44,6 +44,7 @@ dist/
 !/src/agg/dist/
 src/*/build_id.h
 src/*/code_id.h
+rust/target/
 __pycache__/
 *.pyc
 /sql/pg_sift--4.3--5.0.sql

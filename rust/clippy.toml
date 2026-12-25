@@ -1,0 +1,14 @@
+# Disallow fused multiply-add so scalar and SIMD float scores stay bit-identical
+# with C's -ffp-contract=off.
+disallowed-methods = [
+    { path = "f32::mul_add", reason = "Use separate multiply and add to match -ffp-contract=off float determinism" },
+    { path = "f64::mul_add", reason = "Use separate multiply and add to match -ffp-contract=off float determinism" },
+]
+
+# Concise / DRY complexity thresholds (active for clippy::too_many_arguments and
+# for opt-in clippy::pedantic audits via -- -W clippy::pedantic).
+too-many-lines-threshold = 120
+cognitive-complexity-threshold = 25
+too-many-arguments-threshold = 9
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

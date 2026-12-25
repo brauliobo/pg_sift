@@ -9,6 +9,7 @@
 
 #include "bm25/bitmap/bitmap.h"
 #include "core/cpu.h"
+#include "core/sift_rs_ffi.h"
 #include "bm25/kernels/kernels.h"
 #include "bm25/prefix.h"
 
@@ -22,6 +23,7 @@ static SiftSimdLevel
 set_level(SiftSimdLevel level)
 {
 	static const int isa[] = {SIFT_ISA_SCALAR, SIFT_ISA_AVX2, SIFT_ISA_AVX512};
+	SiftRsCpu	rs_cpu;
 
 	if (level > sift_cpu.detected)
 		level = sift_cpu.detected;
@@ -29,6 +31,10 @@ set_level(SiftSimdLevel level)
 	sift_kern = sift_kernels_for(level);
 	for (int l = level; !sift_set_isa(isa[l]); l--)
 		;
+	rs_cpu.flags = sift_cpu.flags;
+	rs_cpu.detected = (uint32_t) sift_cpu.detected;
+	rs_cpu.active = (uint32_t) sift_cpu.active;
+	sift_rs_cpu_rebind(&rs_cpu);
 	return level;
 }
 
@@ -38,12 +44,21 @@ static void
 engine_init(void)
 {
 	int			level = sift_cpu_parse_level(getenv("SIFT_SIMD"));
+	SiftRsCpu	rs_cpu;
+	SiftErrBuf	eb;
 
 	sq_mem_init();
 	sift_cpu_init();
 #ifdef SQ_SIMD_NONE
 	sift_cpu.detected = SIFT_SIMD_SCALAR;
 #endif
+	rs_cpu.flags = sift_cpu.flags;
+	rs_cpu.detected = (uint32_t) sift_cpu.detected;
+	rs_cpu.active = (uint32_t) sift_cpu.active;
+	memset(&eb, 0, sizeof(eb));
+	if (sift_rs_abi_version() != SIFT_RS_ABI_VERSION ||
+		sift_rs_init(&rs_cpu, &eb) != SIFT_STATUS_OK)
+		abort();
 	sift_init();
 	sift_kernels_init();
 	set_level(level < 0 ? SIFT_SIMD_TOP : level);

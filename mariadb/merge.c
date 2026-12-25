@@ -292,7 +292,7 @@ merge_run(SiftIdx *ix, const Plan *plan)
 				old = MemoryContextSwitchTo(cx);
 	int64	   *dead;
 	size_t		ndead;
-	Merged		mg = {0};
+	Merged		mg = {.g = -1};
 	SiftRel    *msr;
 	Relation	mrel = sift_rel_create(ix->name, ix->dir, ix->man.dpp, &msr);
 	int			oldg[SIFT_DIR_POLICY_MAX];
@@ -323,7 +323,7 @@ merge_run(SiftIdx *ix, const Plan *plan)
 		char		msg[1024];
 
 		memcpy(msg, sift_err_msg, sizeof(msg));
-		if (mg.have)
+		if (mg.g >= 0)
 		{
 			char		path[600];
 

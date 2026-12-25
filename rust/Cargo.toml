@@ -1,0 +1,203 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/sift-abi",
+    "crates/sift-alloc",
+    "crates/sift-simd",
+    "crates/sift-host",
+    "crates/sift-sketches",
+    "crates/sift-codec",
+    "crates/sift-shred",
+    "crates/sift-f2-wire",
+    "crates/sift-bm25",
+    "crates/sift-granule",
+    "crates/sift-vec",
+    "crates/sift-ht",
+    "crates/sift-f2-fsm",
+    "crates/sift-f2-cube",
+    "crates/sift-f2-preagg",
+    "crates/sift-f1-store",
+    "crates/sift-f2-manifest",
+    "crates/sift-f2-part",
+    "crates/sift-f2-l0",
+    "crates/sift-f2-derived",
+    "crates/sift-f2-scope-store",
+    "crates/sift-f2-tier",
+    "crates/sift-agg-vexpr",
+    "crates/sift-agg-group",
+    "crates/sift-shm",
+    "crates/sift-quarantine",
+    "crates/sift-maint",
+    "crates/sift-col-api",
+    "crates/sift-keystore",
+    "crates/sift-f1-col",
+    "crates/sift-f2-compact",
+    "crates/sift-agg-exec",
+    "crates/sift-agg-two",
+    "crates/sift-f2-agg",
+    "crates/sift-gpu",
+    "crates/sift-table-f1",
+    "crates/sift-table-f2",
+    "crates/sift-col-am",
+    "crates/sift-table-am",
+    "crates/sift-plan-ir",
+    "crates/sift-cost",
+    "crates/sift-scope-plan",
+    "crates/sift-planner",
+    "crates/sift-ffi",
+]
+default-members = [
+    "crates/sift-abi",
+    "crates/sift-alloc",
+    "crates/sift-simd",
+    "crates/sift-host",
+    "crates/sift-sketches",
+    "crates/sift-codec",
+    "crates/sift-shred",
+    "crates/sift-f2-wire",
+    "crates/sift-bm25",
+    "crates/sift-granule",
+    "crates/sift-vec",
+    "crates/sift-ht",
+    "crates/sift-f2-fsm",
+    "crates/sift-f2-cube",
+    "crates/sift-f2-preagg",
+    "crates/sift-f1-store",
+    "crates/sift-f2-manifest",
+    "crates/sift-f2-part",
+    "crates/sift-f2-l0",
+    "crates/sift-f2-derived",
+    "crates/sift-f2-scope-store",
+    "crates/sift-f2-tier",
+    "crates/sift-agg-vexpr",
+    "crates/sift-agg-group",
+    "crates/sift-shm",
+    "crates/sift-quarantine",
+    "crates/sift-maint",
+    "crates/sift-col-api",
+    "crates/sift-keystore",
+    "crates/sift-f1-col",
+    "crates/sift-f2-compact",
+    "crates/sift-agg-exec",
+    "crates/sift-agg-two",
+    "crates/sift-f2-agg",
+    "crates/sift-gpu",
+    "crates/sift-table-f1",
+    "crates/sift-table-f2",
+    "crates/sift-col-am",
+    "crates/sift-table-am",
+    "crates/sift-plan-ir",
+    "crates/sift-cost",
+    "crates/sift-scope-plan",
+    "crates/sift-planner",
+    "crates/sift-ffi",
+]
+
+[workspace.package]
+version = "6.0.0"
+edition = "2024"
+rust-version = "1.90"
+license = "PostgreSQL"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unsafe_op_in_unsafe_fn = "forbid"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+trivial_numeric_casts = "warn"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+indexing_slicing = "allow"
+redundant_clone = "warn"
+needless_collect = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+inefficient_to_string = "warn"
+trivially_copy_pass_by_ref = "warn"
+
+[workspace.dependencies]
+sift-abi = { path = "crates/sift-abi" }
+sift-alloc = { path = "crates/sift-alloc" }
+sift-simd = { path = "crates/sift-simd" }
+sift-host = { path = "crates/sift-host" }
+sift-sketches = { path = "crates/sift-sketches" }
+sift-codec = { path = "crates/sift-codec" }
+sift-shred = { path = "crates/sift-shred" }
+sift-f2-wire = { path = "crates/sift-f2-wire" }
+sift-bm25 = { path = "crates/sift-bm25" }
+sift-granule = { path = "crates/sift-granule" }
+sift-vec = { path = "crates/sift-vec" }
+sift-ht = { path = "crates/sift-ht" }
+sift-f2-fsm = { path = "crates/sift-f2-fsm" }
+sift-f2-cube = { path = "crates/sift-f2-cube" }
+sift-f2-preagg = { path = "crates/sift-f2-preagg" }
+sift-f1-store = { path = "crates/sift-f1-store" }
+sift-f2-manifest = { path = "crates/sift-f2-manifest" }
+sift-f2-part = { path = "crates/sift-f2-part" }
+sift-f2-l0 = { path = "crates/sift-f2-l0" }
+sift-f2-derived = { path = "crates/sift-f2-derived" }
+sift-f2-scope-store = { path = "crates/sift-f2-scope-store" }
+sift-f2-tier = { path = "crates/sift-f2-tier" }
+sift-agg-vexpr = { path = "crates/sift-agg-vexpr" }
+sift-agg-group = { path = "crates/sift-agg-group" }
+sift-shm = { path = "crates/sift-shm" }
+sift-quarantine = { path = "crates/sift-quarantine" }
+sift-maint = { path = "crates/sift-maint" }
+sift-col-api = { path = "crates/sift-col-api" }
+sift-keystore = { path = "crates/sift-keystore" }
+sift-f1-col = { path = "crates/sift-f1-col" }
+sift-f2-compact = { path = "crates/sift-f2-compact" }
+sift-agg-exec = { path = "crates/sift-agg-exec" }
+sift-agg-two = { path = "crates/sift-agg-two" }
+sift-f2-agg = { path = "crates/sift-f2-agg" }
+sift-gpu = { path = "crates/sift-gpu" }
+sift-table-f1 = { path = "crates/sift-table-f1" }
+sift-table-f2 = { path = "crates/sift-table-f2" }
+sift-col-am = { path = "crates/sift-col-am" }
+sift-table-am = { path = "crates/sift-table-am" }
+sift-plan-ir = { path = "crates/sift-plan-ir" }
+sift-cost = { path = "crates/sift-cost" }
+sift-scope-plan = { path = "crates/sift-scope-plan" }
+sift-planner = { path = "crates/sift-planner" }
+
+# Fast incremental developer/testing builds (matches PG_CFLAGS -O2 -g1)
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+panic = "unwind"
+overflow-checks = true
+
+# Standard testing/CI profile (SIFT_TESTING=1, default Makefile build without SIFT_LTO)
+[profile.sift-opt]
+inherits = "release"
+opt-level = 2
+debug = "line-tables-only"
+lto = false
+codegen-units = 16
+incremental = true
+panic = "unwind"
+overflow-checks = false
+
+# Release LTO profile (SIFT_LTO=1, packaging/PKGBUILD, pg_sift.spec, debian/rules)
+[profile.release]
+opt-level = 3
+debug = "line-tables-only"
+lto = "thin"
+codegen-units = 16
+panic = "unwind"
+overflow-checks = false
+
+# Hardened profile (SIFT_HARDEN=1: overflow checks + line tables)
+[profile.sift-harden]
+inherits = "release"
+opt-level = 2
+lto = false
+panic = "unwind"
+overflow-checks = true
+debug-assertions = true

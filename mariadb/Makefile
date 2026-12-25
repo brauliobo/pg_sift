@@ -11,14 +11,21 @@ include $(SRC)/areas.mk
 SQHOST  := $(ROOT)/sqlite/host
 HERE    := $(abspath .)
 OUT     ?= /tmp/sift-mariadb-build
+SIFT_SRCDIR := $(ROOT)
+SIFT_OUT := $(abspath $(OUT))
+SIFT_RUST_HOST_FEATURE := host-embed
+include $(ROOT)/scripts/build/rust.mk
+.DEFAULT_GOAL := all
 MDB_INC ?= $(shell for c in mariadb_config mysql_config; do d=$$($$c --variable=pkgincludedir 2>/dev/null) && [ -f "$$d/server/mysql_version.h" ] && echo "$$d/server" && exit; done; echo /usr/include/mysql/server)
 MDB_CLI ?= $(patsubst %/server,%,$(MDB_INC))
 # The release version: the repository tag without the "v" (scripts/package/mariadb.sh checks that VERSION matches the tag)
 SIFT_VERSION ?= $(shell cat $(HERE)/VERSION)
 MDB_VER := $(shell sed -n 's/^\#define MYSQL_SERVER_VERSION[[:space:]]*"\(.*\)"/\1/p' $(MDB_INC)/mysql_version.h)
 CC      ?= gcc
+include $(ROOT)/scripts/build/ccache.mk
+override CC := $(SIFT_CCACHE_CC)$(CC)
 
-CFLAGS  = -O2 -g -std=gnu11 -fPIC -ffp-contract=off -fwrapv -fno-strict-aliasing -D_GNU_SOURCE -MMD -MP -MQ $@ -Wall -Werror \
+CFLAGS  = -O2 -g $(SIFT_PREFIX_MAP) -std=gnu11 -fPIC -ffp-contract=off -fwrapv -fno-strict-aliasing -D_GNU_SOURCE -MMD -MP -MQ $@ -Wall -Werror \
           -Wno-declaration-after-statement -Wno-unused-function -Wno-misleading-indentation $(SIFT_BASE_ISA) $(SIFT_FMV_CPPFLAGS) \
           -fvisibility=hidden -DSIFT_HOST_MARIADB -I$(HERE)/host -I$(HERE) $(SIFT_INC) -DSIFT_MDB_SERVER_VERSION='"$(MDB_VER)"' \
           -DSIFT_MDB_RELEASE='"$(SIFT_VERSION)"'
@@ -28,8 +35,8 @@ SERVER_SYMBOLS = my_printf_error mysql_real_data_home sql_service_handler
 
 # the portable core, one list for every host and for scripts/check/portable.sh
 PORTABLE := $(basename $(filter %.c,$(shell grep -v '^[\#]' $(SRC)/portable.list)))
-HOSTC    := $(addprefix sqhost/,host container mb spool regex regex_parse regex_exec stubs)
-OWN      := store stubs
+HOSTC    := $(addprefix sqhost/,host container mb spool regex regex_parse regex_exec stubs rs_host bm25_host core_util_host)
+OWN      := store stubs rs_store
 GLUE     := engine docs persist delta query feed merge cfg_check
 UDFOBJS  := $(addprefix $(OUT)/,udf.o udf_host.o udf_query.o udf_drain.o)
 OBJS     := $(addprefix $(OUT)/,$(addsuffix .o,$(PORTABLE) $(HOSTC) $(OWN) $(GLUE)))
@@ -45,6 +52,10 @@ $(OUT)/%.o: $(HERE)/host/%.c | $(OUT)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 # the memory, error and string vocabulary of the SQLite host, its regular expression engine and its stubs, as they are
+$(OUT)/sqhost/rs_host.o: $(SQHOST)/rs_host.c | $(OUT)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DSIFT_RS_EXTERNAL_STORE -c -o $@ $<
+
 $(OUT)/sqhost/%.o: $(SQHOST)/%.c | $(OUT)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c -o $@ $<
@@ -55,15 +66,15 @@ $(OUT)/%.o: $(HERE)/%.c $(HERE)/ix.h $(HERE)/engine.h | $(OUT)
 $(OUT):
 	mkdir -p $@
 
-$(OUT)/sift_cli: $(OUT)/cli.o $(OBJS)
-	$(CC) -o $@ $^ $(LIBS)
+$(OUT)/sift_cli: $(OUT)/cli.o $(OBJS) $(SIFT_RS_LIB)
+	$(CC) -o $@ $(OUT)/cli.o $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LIBS)
 
 # the UDFs include MariaDB headers and nothing of the engine; the engine is linked in with its symbols hidden
 $(UDFOBJS): $(OUT)/%.o: $(HERE)/%.c $(HERE)/engine.h | $(OUT)
-	$(CC) -O2 -g -fPIC -fvisibility=hidden -Wall -Werror -MMD -MP -MQ $@ -I$(MDB_INC) -I$(MDB_INC)/private -c -o $@ $<
+	$(CC) -O2 -g $(SIFT_PREFIX_MAP) -fPIC -fvisibility=hidden -Wall -Werror -MMD -MP -MQ $@ -I$(MDB_INC) -I$(MDB_INC)/private -c -o $@ $<
 
-$(OUT)/libsift_udf.so: $(UDFOBJS) $(OBJS)
-	$(CC) -shared -o $@ $^ $(LIBS) -Wl,--exclude-libs,ALL -Wl,-Bsymbolic
+$(OUT)/libsift_udf.so: $(UDFOBJS) $(OBJS) $(SIFT_RS_LIB)
+	$(CC) -shared -o $@ $(UDFOBJS) $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LIBS) -Wl,--exclude-libs,ALL -Wl,-Bsymbolic
 
 # the statement runner of the tests and the benchmark (libmariadb client)
 $(OUT)/mdbq: $(HERE)/bench/mdbq.c | $(OUT)
@@ -86,8 +97,9 @@ mdb-inc:
 # The fallback path must run on any x86-64: outside the AVX2 and AVX-512 objects there is no POPCNT or 256/512-bit instruction, and
 # nothing links libgcc's __popcountdi2 (a distribution may build it with POPCNT). Release builds run this (scripts/package/mariadb.sh).
 isa-check: $(OUT)/libsift_udf.so
-	@HOST_SYMBOLS="$(SERVER_SYMBOLS)" sh ../scripts/build/port-isa.sh $(OUT)/libsift_udf.so $$(find $(OUT) -name '*.o')
+	@HOST_SYMBOLS="$(SERVER_SYMBOLS)" sh ../scripts/build/port-isa.sh $(OUT)/libsift_udf.so $$(find $(OUT) -path $(OUT)/cargo -prune -o -name '*.o' -print)
 
-.PHONY: all mdb-inc isa-check cfg-check-test
+.PHONY: FORCE all mdb-inc isa-check cfg-check-test
+FORCE:
 
 -include $(wildcard $(OUT)/*.d $(OUT)/*/*.d $(OUT)/*/*/*.d $(OUT)/*/*/*/*.d)

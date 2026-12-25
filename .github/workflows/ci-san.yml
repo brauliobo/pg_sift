@@ -29,7 +29,7 @@ defaults:
 
 env:
   CCACHE_COMPRESS: 1
-  CCACHE_COMPRESSLEVEL: 6
+  CCACHE_COMPRESSLEVEL: 1
   CCACHE_COMPILERCHECK: content
   CCACHE_MAXSIZE: 500M
 
@@ -62,7 +62,7 @@ jobs:
       - name: Install PostgreSQL 18 and its headers
         timeout-minutes: 10
         run: |
-          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache lld
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
 
       - name: Cache the compiler
@@ -82,7 +82,7 @@ jobs:
           ccache -s
 
       - name: Keep the compiler cache
-        if: ${{ steps.ccache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
         uses: ./.github/actions/cache-save
         with:
           key: ${{ steps.ccache.outputs.cache-primary-key }}

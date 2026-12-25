@@ -693,7 +693,7 @@ sift_cache_tick(void)
 {
 	static uint64 clock_now;
 
-	return ++clock_now;
+	return __atomic_add_fetch(&clock_now, 1, __ATOMIC_RELAXED);
 }
 
 void

@@ -15,6 +15,16 @@ build() {
 	rm -f /etc/apt/apt.conf.d/docker-clean /var/lib/man-db/auto-update
 	mkdir -p /var/cache/apt/archives/partial
 	apt_install build-essential libmariadbd-dev libmariadb-dev >/dev/null
+	local rust_pkg
+	rust_pkg=$(apt-cache pkgnames rustc- | awk '/^rustc-(1\.9[0-9]|1\.[0-9]{3}|[2-9]\.[0-9]+)$/' | sort -V | tail -n 1)
+	if [[ -n $rust_pkg ]]; then
+		APT_DL_TIMEOUT=${APT_DL_TIMEOUT:-120} apt_install "$rust_pkg" "${rust_pkg/rustc-/cargo-}" >/dev/null
+		export PATH="/usr/lib/rust-${rust_pkg#rustc-}/bin:$PATH"
+	elif apt-cache show rustc-web cargo-web >/dev/null 2>&1; then
+		APT_DL_TIMEOUT=${APT_DL_TIMEOUT:-120} apt_install rustc-web cargo-web >/dev/null
+	else
+		APT_DL_TIMEOUT=${APT_DL_TIMEOUT:-120} apt_install rustc cargo >/dev/null
+	fi
 	cp -r /src /build && cd /build/mariadb
 	nice make -j4 OUT=/build/out SIFT_VERSION="$VER" /build/out/libsift_udf.so
 	make isa-check OUT=/build/out SIFT_VERSION="$VER"

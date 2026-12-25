@@ -9,13 +9,17 @@
 !pg_sift.control
 !pg_sift_test.control
 !src
+!rust
 !sql
 !scripts/build/ccache-env.sh
+!scripts/build/ccache.mk
 !scripts/build/code-id.sh
 !scripts/build/dev-targets.mk
 !scripts/build/harden.mk
 !scripts/build/id.sh
 !scripts/build/magic.sh
+!scripts/build/rust.sh
+!scripts/build/rust.mk
 !scripts/build/sha256.sh
 !scripts/build/sql-parts.sh
 !scripts/compat/upgrade-head.sql
@@ -24,3 +28,4 @@
 **/*.o
 **/*.d
 **/*.so
+rust/target

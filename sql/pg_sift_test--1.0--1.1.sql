@@ -68,6 +68,7 @@ CREATE FUNCTION sift._test_f2_release(index regclass, start int8, nblocks int4, 
 CREATE FUNCTION sift._test_f2_reclaim(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_reclaim' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_note_orphans(rel regclass) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_note_orphans' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_sweep(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_sweep' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_lease_evict(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_lease_evict' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_extend_file(index regclass, blocks int8) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_extend_file' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_bulk_extent(index regclass, blocks int4) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_bulk_extent' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_tail_shrink(index regclass, OUT blocks_truncated int8, OUT lock_skipped bool, OUT high_water int8, OUT file_blocks int8) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_tail_shrink' LANGUAGE C STRICT;
@@ -529,3 +530,12 @@ CREATE FUNCTION sift._test_maint_rss_probe(alloc_kb int4, OUT rss_before int8, O
 	AS 'MODULE_PATHNAME', 'sift_test_maint_rss_probe' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_scope_meta_linear(nparts int4, OUT elapsed_us int8, OUT ok bool) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_scope_meta_linear' LANGUAGE C STRICT;
+-- Phase 0 Rust FFI boundary smoke tests (src/host_pg/test_ffi.c)
+CREATE FUNCTION sift._test_rs_roundtrip(x bigint) RETURNS bigint
+	AS 'MODULE_PATHNAME', 'sift_test_rs_roundtrip' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_rs_panic() RETURNS void
+	AS 'MODULE_PATHNAME', 'sift_test_rs_panic' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_rs_host_err(rel regclass) RETURNS void
+	AS 'MODULE_PATHNAME', 'sift_test_rs_host_err' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_rs_handle_abort(fail bool DEFAULT false) RETURNS bigint
+	AS 'MODULE_PATHNAME', 'sift_test_rs_handle_abort' LANGUAGE C STRICT;

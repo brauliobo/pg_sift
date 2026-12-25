@@ -1,4 +1,4 @@
-# Tests of the portable value code of the wide leaf types; no backend linked.
+# Tests of the value code of the wide leaf types of libsift_rs; no backend linked.
 #   nice make -j2 -C tools/colwide test [N=1]      random and boundary tests (N scales the iterations)
 #   make SANITIZE=1 test                            ASan + UBSan build (into $(OUT)-san), what scripts/run/fuzz.sh colwide runs
 include ../../test/common/rules.mk
@@ -11,10 +11,14 @@ CFLAGS  += -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-re
 OUT     := $(OUT)-san
 endif
 N       ?= 1
+$(eval $(call sift_rs_harness,$(OUT)))
+RS_LINK  = $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
+CFLAGS  += $(GC_CFLAGS)
+SIFT_RS_LINK_FLAGS += $(GC_LDFLAGS)
 
-$(OUT)/test: test.c $(SRC)/col/f1/wide.c $(SRC)/core/wide_datum.h
+$(OUT)/test: test.c $(RS_LINK) $(SRC)/core/wide_datum.h
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ test.c $(SRC)/col/f1/wide.c $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ test.c $(RS_LINK) $(SIFT_RS_LINK_FLAGS) $(LDLIBS) -lpthread
 
 test: $(OUT)/test
 	$(OUT)/test $(N)

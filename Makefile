@@ -4,8 +4,8 @@ SIFT_MK := $(lastword $(MAKEFILE_LIST))
 SRC = src
 include $(SRC)/areas.mk
 # Build inputs outside src/ and sql/ (single source for subset build contexts: scripts/run/replication.sh, .dockerignore, test/t/lib/upgrade.bash).
-SIFT_BUILD_SCRIPTS := scripts/build/ccache-env.sh scripts/build/code-id.sh scripts/build/dev-targets.mk scripts/build/harden.mk scripts/build/id.sh scripts/build/magic.sh scripts/build/sha256.sh scripts/build/sql-parts.sh
-SIFT_BUILD_INPUTS := Makefile pg_sift.control BUILD_ID META.json src sql/pg_sift--*.sql sql/[0-9]*/*.sql scripts/compat/upgrade-head.sql scripts/compat/upgrade-tail.sql $(SIFT_BUILD_SCRIPTS)
+SIFT_BUILD_SCRIPTS := scripts/build/ccache-env.sh scripts/build/ccache.mk scripts/build/code-id.sh scripts/build/dev-targets.mk scripts/build/harden.mk scripts/build/id.sh scripts/build/magic.sh scripts/build/rust.sh scripts/build/rust.mk scripts/build/sha256.sh scripts/build/sql-parts.sh
+SIFT_BUILD_INPUTS := Makefile pg_sift.control BUILD_ID META.json src rust sql/pg_sift--*.sql sql/[0-9]*/*.sql scripts/compat/upgrade-head.sql scripts/compat/upgrade-tail.sql $(SIFT_BUILD_SCRIPTS)
 # SIFT_BUILD_DIR=DIR keeps the objects, their .d files and the generated headers (DIR/gen) of one build flavor under DIR, so that another flavor (SIFT_TESTING, SANITIZE,
 # SIFT_HARDEN, the PostgreSQL major...) built in the same checkout never rebuilds or overwrites them; unset, everything stays beside the sources. make clean removes DIR/src and DIR/gen alone.
 SIFT_OUT := $(if $(SIFT_BUILD_DIR),$(abspath $(SIFT_BUILD_DIR)))
@@ -29,30 +29,15 @@ regress-results-dirs: ; @mkdir -p $(sort $(addprefix test/results/,$(dir $(REGRE
 # -MMD -MP records header dependencies (a .d beside each object) so a header edit rebuilds its users and a removed header does not stop the build.
 # An object of SIFT_BUILD_DIR names itself in its .d with -MQ $@: ccache, on a miss, writes the path its CCACHE_BASEDIR makes relative, which is not the target make reads.
 # SIFT_FAST_DEBUG=1 (default) builds with -g1 (line tables, enough for backtraces) instead of -g: smaller objects, a faster link; SIFT_FAST_DEBUG=0 restores -g.
-# SIFT_CCACHE=auto (default): compile through ccache when it is installed; SIFT_CCACHE=0 runs the compiler itself. The checkout and the build directory are always mapped
-# to fixed prefixes, so that the debug info and __FILE__ do not tell the checkouts apart or hold the path of the machine that built the library.
 SIFT_SRCDIR = $(patsubst %/,%,$(or $(srcdir),.))
 PG_CPPFLAGS = $(addprefix -I$(SIFT_SRCDIR)/,$(SIFT_INCDIRS)) $(SIFT_FMV_CPPFLAGS)
-SIFT_CCACHE ?= auto
 SIFT_FAST_DEBUG ?= 1
-SIFT_USE_CCACHE := $(and $(filter-out 0,$(SIFT_CCACHE)),$(shell command -v ccache 2>/dev/null))
-ifneq ($(SIFT_USE_CCACHE),)
-ifeq ($(CCACHE_DIR),)
-$(foreach kv,$(shell SIFT_CCACHE_ENV_SH="$(dir $(SIFT_MK))scripts/build/ccache-env.sh"; [ -r "$$SIFT_CCACHE_ENV_SH" ] && bash "$$SIFT_CCACHE_ENV_SH" --make-env),$(eval export $(kv)))
-endif
-export CCACHE_BASEDIR ?= $(abspath $(SIFT_SRCDIR))
-export CCACHE_NOHASHDIR ?= 1
-export CCACHE_SLOPPINESS ?= time_macros,include_file_mtime,file_stat_matches
-endif
-SIFT_PREFIX_MAP = -ffile-prefix-map=$(abspath $(SIFT_SRCDIR))=.
+include $(dir $(SIFT_MK))scripts/build/ccache.mk
 PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -MP -Wno-declaration-after-statement -Werror -pthread $(SIFT_BASE_ISA) $(if $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),,-Wjump-misses-init)
 SHLIB_LINK += -pthread
-# PGXS inherits -flto=auto from some distributions' pg_config: a link step that starts one job per core.
-# Off by default; SIFT_LTO=1 enables it with at most 4 jobs. Switching it needs `make clean`.
-ifdef SIFT_LTO
-PG_CFLAGS += -flto=4
-SHLIB_LINK += -flto=4
-else
+# PGXS inherits -flto=auto from some distributions' pg_config. Off by default; SIFT_LTO=1 enables it with SIFT_LTO_JOBS (default auto on GCC, thin on Clang; set SIFT_LTO_JOBS=4 on memory-constrained runners). Switching it needs `make clean`.
+SIFT_LTO_JOBS ?= auto
+ifndef SIFT_LTO
 PG_CFLAGS += -fno-lto
 SHLIB_LINK += -fno-lto
 endif
@@ -63,7 +48,7 @@ ifneq ($(or $(VULKAN),$(SIFT_VULKAN)),)
 PG_CPPFLAGS += -DSIFT_VULKAN
 SHLIB_LINK += -ldl
 endif
-EXTRA_CLEAN = $(if $(SIFT_OUT),$(SIFT_OUT)/$(SRC) $(SIFT_OUT)/gen .build-dir,$(SIFT_UPDATE_SQL) .sql-parts.stamp src/*/*.d src/*/*/*.d src/*/*/*/*.d src/*/*/*/*/*.d .build-flavor test/results test/regression.diffs test/regression.out)
+EXTRA_CLEAN = $(if $(SIFT_OUT),$(SIFT_OUT)/$(SRC) $(SIFT_OUT)/gen $(SIFT_OUT)/cargo .build-dir,$(SIFT_UPDATE_SQL) .sql-parts.stamp src/*/*.d src/*/*/*.d src/*/*/*/*.d src/*/*/*/*/*.d .build-flavor test/results test/regression.diffs test/regression.out rust/target)
 ifdef SANITIZE
 # no fake stack frames (detect_stack_use_after_return) under gcc, which lays out an ASan frame for a base 32 bytes off the 64-byte boundary these frames
 # have: an aligned AVX-512 access to a local then faults (gcc PR110027, seen in 13 to 15; test/common/rules.mk does the same for the harnesses)
@@ -113,6 +98,8 @@ endif
 
 # SIFT_HARDEN=pkg|init|1: opt-in compiler hardening (scripts/build/harden.mk, docs/SAFETY.md)
 include $(dir $(SIFT_MK))scripts/build/harden.mk
+SIFT_RUST_HOST_FEATURE := host-pg
+include $(dir $(SIFT_MK))scripts/build/rust.mk
 
 # make check only runs scripts/ci.sh, which builds and installs on its own; PGXS would
 # claim "check" is unsupported, so it is not included for these goals (SIFT_DEV_GOALS). pg-assert and pg-valgrind build the PostgreSQL of the `assert`
@@ -120,9 +107,12 @@ include $(dir $(SIFT_MK))scripts/build/harden.mk
 SIFT_DEV_GOALS := build-inputs check lint dev-check check-scaling-ops f2-perf-gate pg-assert pg-valgrind analyze memsafe-gate
 ifeq ($(filter $(SIFT_DEV_GOALS),$(MAKECMDGOALS)),)
 include $(PGXS)
+$(shlib): $(SIFT_RS_LIB)
+SHLIB_LINK += $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS)
 # Treat PostgreSQL's own headers as system headers so strict warnings on our code (-Wundef in SIFT_HARDEN, Clang's -Wignored-attributes on gnu_printf) do not fail on PG's c.h/port.h.
 override CPPFLAGS := $(patsubst -I$(includedir_server),-isystem $(includedir_server),$(patsubst -I$(includedir_internal),-isystem $(includedir_internal),$(CPPFLAGS)))
-ifneq ($(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),)
+SIFT_CC_IS_CLANG := $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__)
+ifneq ($(SIFT_CC_IS_CLANG),)
 ifneq ($(filter -Wimplicit-fallthrough=% -Wshadow=compatible-local,$(CFLAGS)),)
 override CFLAGS := $(filter-out -Wcast-function-type -Wshadow=compatible-local -Wno-stringop-truncation,$(CFLAGS))
 override CFLAGS := $(patsubst -Wimplicit-fallthrough=%,-Wimplicit-fallthrough,$(CFLAGS))
@@ -141,20 +131,34 @@ endef
 $(call colz_probe,LZ4,lz4)
 $(call colz_probe,ZSTD,zstd)
 
-# SIFT_LLD=auto (default): link with ld.lld on Linux when the compiler can use it and SIFT_LTO is off; SIFT_LLD=0 keeps the system linker.
+# SIFT_LLD=auto (default): link with mold or ld.lld on Linux when the compiler can use it (including Clang ThinLTO, excluding GCC LTO); SIFT_LLD=0 keeps the system linker.
 SIFT_LLD ?= auto
-SIFT_USE_LLD := $(and $(filter Linux,$(shell uname -s)),$(filter-out 0,$(SIFT_LLD)),$(if $(SIFT_LTO),,x),$(shell command -v ld.lld 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok))
-SHLIB_LINK += $(if $(SIFT_USE_LLD),-fuse-ld=lld)
-# GCC LTO needs GNU ld's LTO plugin; an inherited -fuse-ld=lld (e.g. from PG_LDFLAGS/LDFLAGS) silently links a broken library.
+SIFT_FAST_LD_OK := $(and $(filter Linux,$(shell uname -s)),$(filter-out 0,$(SIFT_LLD)),$(or $(if $(SIFT_LTO),,x),$(SIFT_CC_IS_CLANG)))
+SIFT_LD_PROBE := $(if $(and $(SIFT_LTO),$(SIFT_CC_IS_CLANG)),-flto=thin)
+SIFT_FAST_LD := $(if $(SIFT_FAST_LD_OK),$(if $(and $(shell command -v mold 2>/dev/null || command -v ld.mold 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) $(SIFT_LD_PROBE) -fuse-ld=mold -x c - -o /dev/null 2>/dev/null && echo ok)),mold,$(if $(and $(shell command -v ld.lld 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) $(SIFT_LD_PROBE) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok)),lld)))
+SHLIB_LINK += $(if $(SIFT_FAST_LD),-fuse-ld=$(SIFT_FAST_LD))
+# LTO flags (CC is known here): GCC uses -flto=$(SIFT_LTO_JOBS) with GNU ld's plugin; Clang defaults to ThinLTO (-flto=thin).
 ifdef SIFT_LTO
-ifeq ($(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),)
-override LDFLAGS := $(filter-out -fuse-ld=lld -fuse-ld=lld.%,$(LDFLAGS))
-override SHLIB_LINK := $(filter-out -fuse-ld=lld -fuse-ld=lld.%,$(SHLIB_LINK))
+ifeq ($(SIFT_CC_IS_CLANG),)
+override CFLAGS += -flto=$(SIFT_LTO_JOBS)
+SHLIB_LINK += -flto=$(SIFT_LTO_JOBS)
+# GCC LTO needs GNU ld's LTO plugin; an inherited -fuse-ld=lld/mold (e.g. from PG_LDFLAGS/LDFLAGS) silently links a broken library.
+override LDFLAGS := $(filter-out -fuse-ld=lld -fuse-ld=lld.% -fuse-ld=mold,$(LDFLAGS))
+override SHLIB_LINK := $(filter-out -fuse-ld=lld -fuse-ld=lld.% -fuse-ld=mold,$(SHLIB_LINK))
+else
+SIFT_CLANG_LTO := $(if $(filter full,$(SIFT_LTO_JOBS)),-flto=full,-flto=thin)
+override CFLAGS += $(SIFT_CLANG_LTO)
+SHLIB_LINK += $(SIFT_CLANG_LTO)
+ifeq ($(SIFT_CLANG_LTO),-flto=thin)
+ifeq ($(SIFT_FAST_LD),lld)
+ifeq ($(filter auto thin,$(SIFT_LTO_JOBS)),)
+SHLIB_LINK += -Wl,--thinlto-jobs=$(SIFT_LTO_JOBS)
 endif
 endif
-ifneq ($(and $(SIFT_USE_CCACHE),$(if $(findstring ccache,$(CC)),,x)),)
-override CC := ccache $(CC)
 endif
+endif
+endif
+override CC := $(SIFT_CCACHE_CC)$(CC)
 
 ifneq ($(SIFT_OUT),)
 $(OBJS): $(SIFT_OUT)/%.o: %.c
@@ -189,16 +193,15 @@ SIFT_BUILD_ID ?= $(shell $(SIFT_SRCDIR)/scripts/build/id.sh $(SIFT_SRCDIR))
 SIFT_GEN := $(if $(SIFT_OUT),$(SIFT_OUT)/gen,$(SRC))
 $(SIFT_GEN)/core/build_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_BUILD_ID "$(SIFT_BUILD_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
-$(SIFT_OBJ)$(SRC)/core/handler.o: $(SIFT_GEN)/core/build_id.h
-# The identity of the sources and of the options that change them (scripts/build/code-id.sh): the shared tables of a server are told apart by it (core/shm/dsmreg.c); rewritten only when it changes, so that only dsmreg.o is rebuilt then.
+$(SIFT_OBJ)$(SRC)/host_pg/core_entry_pg.o: $(SIFT_GEN)/core/build_id.h $(SIFT_GEN)/core/code_id.h
+# The identity of the sources and of the options that change them (scripts/build/code-id.sh): the shared tables of a server are told apart by it (host_pg/core_entry_pg.c); rewritten only when it changes, so that only core_entry_pg.o is rebuilt then.
 SIFT_CODE_ID = $(shell $(SIFT_SRCDIR)/scripts/build/code-id.sh $(SIFT_SRCDIR) '$(filter -DSIFT_%,$(CPPFLAGS))')
 $(SIFT_GEN)/core/code_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_CODE_ID "$(SIFT_CODE_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
-$(SIFT_OBJ)$(SRC)/core/shm/dsmreg.o: $(SIFT_GEN)/core/code_id.h
-# the two files that include them look in the build directory first: a header another build left in src/core is never read
+# the file that includes them looks in the build directory first: a header another build left in src/core is never read
 ifneq ($(SIFT_OUT),)
-$(SIFT_OBJ)$(SRC)/core/handler.o $(SIFT_OBJ)$(SRC)/core/shm/dsmreg.o: override CPPFLAGS := -I$(SIFT_GEN) $(CPPFLAGS)
-$(SIFT_OBJ)$(SRC)/core/handler.o $(SIFT_OBJ)$(SRC)/core/shm/dsmreg.o: override CFLAGS += -ffile-prefix-map=$(SIFT_OUT)=build
+$(SIFT_OBJ)$(SRC)/host_pg/core_entry_pg.o: override CPPFLAGS := -I$(SIFT_GEN) $(CPPFLAGS)
+$(SIFT_OBJ)$(SRC)/host_pg/core_entry_pg.o: override CFLAGS += -ffile-prefix-map=$(SIFT_OUT)=build
 endif
 .PHONY: FORCE
 FORCE:

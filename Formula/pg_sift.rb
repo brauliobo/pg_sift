@@ -8,6 +8,7 @@ class PgSift < Formula
 
   depends_on "postgresql@17" => [:build, :test]
   depends_on "postgresql@18" => [:build, :test]
+  depends_on "rust" => :build
   # the library that S3 and R2 tiering load when they run
   depends_on "curl"
   # utils/pg_locale.h, which src/core/compat.h includes, includes unicode/ucol.h; icu4c is keg-only, and Homebrew puts

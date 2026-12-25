@@ -25,6 +25,7 @@
 #include "bm25/bitmap/bitmap.h"
 #include "core/cmp.h"
 #include "core/cpu.h"
+#include "core/sift_rs_ffi.h"
 #include "bm25/kernels/kernels.h"
 #include "bm25/prefix.h"
 
@@ -73,14 +74,32 @@ codec_rebind(const SiftCpu *cpu)
 }
 
 static void
+rs_cpu_rebind_cb(const SiftCpu *cpu)
+{
+	SiftRsCpu	rs_cpu = {cpu->flags, (uint32_t) cpu->detected, (uint32_t) cpu->active};
+
+	sift_rs_cpu_rebind(&rs_cpu);
+}
+
+static void
 engine_init(void)
 {
 	int			level;
+	SiftRsCpu	rs_cpu;
+	SiftErrBuf	eb;
 
 	sq_mem_init();
 	sq_tmpdir = tmp_dir;
 	sift_cpu_init();
+	rs_cpu.flags = sift_cpu.flags;
+	rs_cpu.detected = (uint32_t) sift_cpu.detected;
+	rs_cpu.active = (uint32_t) sift_cpu.active;
+	memset(&eb, 0, sizeof(eb));
+	if (sift_rs_abi_version() != SIFT_RS_ABI_VERSION ||
+		sift_rs_init(&rs_cpu, &eb) != SIFT_STATUS_OK)
+		abort();
 	sift_init();
+	sift_cpu_register(rs_cpu_rebind_cb);
 	sift_cpu_register(codec_rebind);
 	sift_kernels_init();
 	if ((level = sift_cpu_parse_level(getenv("SIFT_SIMD"))) >= 0)

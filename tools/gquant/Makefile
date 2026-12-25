@@ -1,4 +1,4 @@
-# The quantized keys of a compact chunk (src/col/f1/gquant.c): the standalone test, against the portable host header (no backend, no SQLite library).
+# The quantized keys of a compact chunk (src/col/f1/gquant.h, in libsift_rs): the standalone test, against the portable host header (no backend, no SQLite library).
 #   make test [N=1]       round trips, bucket bounds, every SIMD level against the scalar decoder on sound and damaged blobs
 #   make SANITIZE=1 test  ASan + UBSan build
 include ../../test/common/rules.mk
@@ -11,9 +11,14 @@ CFLAGS  += $(SAN_ASAN)
 OUT     := $(OUT)-san
 endif
 
-$(OUT)/test: test.c $(SRC)/col/f1/gquant.c $(SRC)/col/f1/gquant.h
+$(eval $(call sift_rs_harness,$(OUT)))
+RS_LINK  = $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
+CFLAGS  += $(GC_CFLAGS)
+SIFT_RS_LINK_FLAGS += $(GC_LDFLAGS)
+
+$(OUT)/test: test.c $(RS_LINK) $(SRC)/col/f1/gquant.h
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ test.c $(SRC)/col/f1/gquant.c
+	$(CC) $(CFLAGS) -o $@ test.c $(RS_LINK) $(SIFT_RS_LINK_FLAGS) -lm -lpthread
 
 test: $(OUT)/test
 	$(OUT)/test $(N)

@@ -7,13 +7,12 @@
  */
 #include "core/host.h"
 #include "col/f1/gquant.h"
+#include "core/sift_rs_ffi.h"
 #include "core/testrng.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-SiftCpu		sift_cpu;
 
 void *
 palloc(Size n)
@@ -49,6 +48,13 @@ appendBinaryStringInfo(StringInfo s, const void *d, int n)
 		s->data = realloc(s->data, s->maxlen *= 2);
 	memcpy(s->data + s->len, d, n);
 	s->len += n;
+}
+
+SiftStatus
+sift_host_stringinfo_append(void *si, const uint8_t *data, size_t len, SiftErrBuf *err)
+{
+	appendBinaryStringInfo(si, data, (int) len);
+	return SIFT_STATUS_OK;
 }
 
 static uint64 rs = 88172645463325252ULL;
