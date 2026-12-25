@@ -1,0 +1,38 @@
+//! PostgreSQL transaction id order (`TransactionIdPrecedes` and friends): special ids compare as
+//! plain integers, normal ids modulo 2^32.
+
+use crate::pg::FIRST_NORMAL_XID;
+
+#[inline]
+pub const fn xid_is_normal(xid: u32) -> bool {
+    xid >= FIRST_NORMAL_XID
+}
+
+#[inline]
+const fn xid_diff(a: u32, b: u32) -> i64 {
+    if xid_is_normal(a) && xid_is_normal(b) {
+        a.wrapping_sub(b) as i32 as i64
+    } else {
+        a as i64 - b as i64
+    }
+}
+
+#[inline]
+pub const fn xid_precedes(a: u32, b: u32) -> bool {
+    xid_diff(a, b) < 0
+}
+
+#[inline]
+pub const fn xid_precedes_or_equals(a: u32, b: u32) -> bool {
+    xid_diff(a, b) <= 0
+}
+
+#[inline]
+pub const fn xid_follows(a: u32, b: u32) -> bool {
+    xid_diff(a, b) > 0
+}
+
+#[inline]
+pub const fn xid_follows_or_equals(a: u32, b: u32) -> bool {
+    xid_diff(a, b) >= 0
+}

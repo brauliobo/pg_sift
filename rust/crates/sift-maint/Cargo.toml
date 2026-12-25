@@ -1,0 +1,15 @@
+[package]
+name = "sift-maint"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sift-abi = { workspace = true }
+sift-shm = { workspace = true }
+sift-quarantine = { workspace = true }
+
+[lints]
+workspace = true

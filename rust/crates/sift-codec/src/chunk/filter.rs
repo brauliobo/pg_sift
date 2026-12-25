@@ -1,0 +1,496 @@
+//! Compressed range and membership filter pushdown over `0xC5` chunk node
+//! trees (`src/col/codec/filter.c`).
+
+use sift_host::SiftError;
+
+use crate::kernels::{
+    bit_words, clear_tail, range_i64, range_u8, range_u16_bytes, range_u32, range_u32_bytes,
+    range_u64_bytes, rows_for, set_ones, set_range, set_zeros, unpack_delta_range_i64,
+    unpack_range32_bytes,
+};
+use crate::{corrupt, read_i64_le};
+
+use super::decode::{cc_alp_key, cc_node_range, nd_i64, nd_u32};
+use super::{CcNode, CcTag, le_i64};
+
+#[inline]
+fn cc_blk_live(live: Option<&[u64]>, blk: u32, n: u32) -> bool {
+    let Some(l) = live else {
+        return true;
+    };
+    let w0 = (blk as usize) * 16;
+    let w1 = (w0 + 16).min(bit_words(n));
+    let mut acc = 0u64;
+    for &word in &l[w0..w1] {
+        acc |= word;
+    }
+    acc != 0
+}
+
+#[inline]
+fn off_range(base: i64, maxoff: u64, lo: i64, hi: i64) -> Option<(u64, u64)> {
+    if hi < base {
+        return None;
+    }
+    let l = if lo <= base {
+        0
+    } else {
+        (lo as u64).wrapping_sub(base as u64)
+    };
+    let mut h = (hi as u64).wrapping_sub(base as u64);
+    if l > maxoff {
+        return None;
+    }
+    if h > maxoff {
+        h = maxoff;
+    }
+    Some((l, h - l))
+}
+
+fn alp_digit_range(nd: &CcNode<'_>, lo: i64, hi: i64) -> (i64, i64) {
+    let mut a = nd.dmin;
+    let mut b = nd.dmax + 1;
+    while a < b {
+        let m = a + (b - a) / 2;
+        if cc_alp_key(nd, m) < lo {
+            a = m + 1;
+        } else {
+            b = m;
+        }
+    }
+    let dlo = a;
+    let mut a = nd.dmin;
+    let mut b = nd.dmax + 1;
+    while a < b {
+        let m = a + (b - a) / 2;
+        if cc_alp_key(nd, m) <= hi {
+            a = m + 1;
+        } else {
+            b = m;
+        }
+    }
+    let dhi = a - 1;
+    (dlo, dhi)
+}
+
+fn emit_runs(nd: &CcNode<'_>, rb: &[u64], bits: &mut [u64]) {
+    set_zeros(bits, nd.n);
+    let mut start = 0u32;
+    let mut open = false;
+    for r in 0..(nd.nruns as usize) {
+        let hit = ((rb[r / 64] >> (r % 64)) & 1) != 0;
+        if hit && !open {
+            start = nd.rstart[r];
+            open = true;
+        } else if !hit && open {
+            set_range(bits, start, nd.rstart[r]);
+            open = false;
+        }
+    }
+    if open {
+        set_range(bits, start, nd.n);
+    }
+}
+
+fn filter_forbit(
+    nd: &CcNode<'_>,
+    lo: i64,
+    hi: i64,
+    live: Option<&[u64]>,
+    bits: &mut [u64],
+) -> Result<(), SiftError> {
+    let maxoff = if nd.w >= 32 {
+        u64::from(u32::MAX)
+    } else {
+        (1u64 << nd.w) - 1
+    };
+    let Some((l, span)) = off_range(nd.base, maxoff, lo, hi) else {
+        set_zeros(bits, nd.n);
+        return Ok(());
+    };
+    let words = nd.words_slice()?;
+    if live.is_none() {
+        unpack_range32_bytes(
+            words,
+            u32::from(nd.w),
+            rows_for(nd.n),
+            l as u32,
+            span as u32,
+            bits,
+        );
+        clear_tail(bits, nd.n);
+        return Ok(());
+    }
+    let mut blk = 0u32;
+    while blk * 1024 < nd.n {
+        let cnt = 1024u32.min(nd.n - blk * 1024);
+        let w0 = (blk as usize) * 16;
+        let nw = bit_words(cnt);
+        if !cc_blk_live(live, blk, nd.n) {
+            bits[w0..w0 + nw].fill(0);
+        } else {
+            let blk_off = (blk as usize) * 32 * usize::from(nd.w) * 4;
+            unpack_range32_bytes(
+                &words[blk_off..],
+                u32::from(nd.w),
+                rows_for(cnt),
+                l as u32,
+                span as u32,
+                &mut bits[w0..w0 + nw],
+            );
+        }
+        blk += 1;
+    }
+    clear_tail(bits, nd.n);
+    Ok(())
+}
+
+fn filter_forbyte(
+    nd: &CcNode<'_>,
+    lo: i64,
+    hi: i64,
+    live: Option<&[u64]>,
+    bits: &mut [u64],
+) -> Result<bool, SiftError> {
+    if !matches!(nd.b, 1 | 2 | 4 | 8) {
+        return Ok(false);
+    }
+    let maxoff = if nd.b == 8 {
+        u64::MAX
+    } else {
+        (1u64 << (8 * u32::from(nd.b))) - 1
+    };
+    let Some((l, span)) = off_range(nd.base, maxoff, lo, hi) else {
+        set_zeros(bits, nd.n);
+        return Ok(true);
+    };
+    let words = nd.words_slice()?;
+    let run_range = |slice: &[u8], cnt: u32, dst: &mut [u64]| match nd.b {
+        1 => range_u8(slice, cnt, l, span, dst),
+        2 => range_u16_bytes(slice, cnt, l, span, dst),
+        4 => range_u32_bytes(slice, cnt, l, span, dst),
+        8 => range_u64_bytes(slice, cnt, l, span, dst),
+        _ => {}
+    };
+    if live.is_none() {
+        run_range(words, nd.n, bits);
+        return Ok(true);
+    }
+    let bw = usize::from(nd.b);
+    let mut blk = 0u32;
+    while blk * 1024 < nd.n {
+        let cnt = 1024u32.min(nd.n - blk * 1024);
+        let w0 = (blk as usize) * 16;
+        let nw = bit_words(cnt);
+        if !cc_blk_live(live, blk, nd.n) {
+            bits[w0..w0 + nw].fill(0);
+        } else {
+            let byte_off = (blk as usize) * 1024 * bw;
+            run_range(&words[byte_off..], cnt, &mut bits[w0..w0 + nw]);
+        }
+        blk += 1;
+    }
+    Ok(true)
+}
+
+fn filter_delta(
+    nd: &CcNode<'_>,
+    lo: i64,
+    hi: i64,
+    live: Option<&[u64]>,
+    bits: &mut [u64],
+) -> Result<bool, SiftError> {
+    let nblks = nd.n.div_ceil(1024) as usize;
+    let min_step = i128::from(nd.mind);
+    let max_step = min_step + i128::from((1u64 << nd.w) - 1);
+    let asc = min_step >= 0;
+    let desc = max_step <= 0;
+    if !asc && !desc {
+        return Ok(false);
+    }
+    let chk = nd.chk_slice()?;
+    let need_chk = (nblks - 1) * 8;
+    if chk.len() < need_chk {
+        return Err(corrupt("truncated i64"));
+    }
+    let chk_slice = &chk[..need_chk];
+    let mut prev = nd.base;
+    for c in chk_slice.chunks_exact(8) {
+        let v = le_i64(c, 0);
+        if (asc && v < prev) || (!asc && v > prev) {
+            return Ok(false);
+        }
+        prev = v;
+    }
+    let words = nd.words_slice()?;
+    let w_u32 = u32::from(nd.w);
+    let blk_stride = 32 * usize::from(nd.w) * 4;
+    let step_bound = if asc { max_step } else { min_step };
+    let mut cur_first = nd.base;
+    for b in 0..nblks {
+        let last = b + 1 == nblks;
+        let next_first = if last { 0 } else { le_i64(chk_slice, b * 8) };
+        let from = (b as u32) * 1024;
+        let cnt = 1024u32.min(nd.n - from);
+        let w0 = (from / 64) as usize;
+        let nw = bit_words(cnt);
+        if !cc_blk_live(live, b as u32, nd.n) {
+            bits[w0..w0 + nw].fill(0);
+            cur_first = next_first;
+            continue;
+        }
+        let steps = i128::from(if last { cnt - 1 } else { cnt });
+        let end = i128::from(cur_first) + steps * step_bound;
+        let bounded = end >= i128::from(i64::MIN) && end <= i128::from(i64::MAX);
+        let (bmin, bmax) = if bounded {
+            let bound_hi = if last { end as i64 } else { next_first };
+            if asc {
+                (cur_first, bound_hi)
+            } else {
+                (bound_hi, cur_first)
+            }
+        } else {
+            (0, 0)
+        };
+        if bounded && (hi < bmin || lo > bmax) {
+            bits[w0..w0 + nw].fill(0);
+        } else if bounded && lo <= bmin && hi >= bmax {
+            set_ones(&mut bits[w0..w0 + nw], cnt);
+        } else {
+            unpack_delta_range_i64(
+                &words[b * blk_stride..],
+                w_u32,
+                cnt,
+                cur_first,
+                nd.mind,
+                lo,
+                hi,
+                &mut bits[w0..w0 + nw],
+            );
+        }
+        cur_first = next_first;
+    }
+    Ok(true)
+}
+
+fn filter_decoded(
+    nd: &CcNode<'_>,
+    lo: i64,
+    hi: i64,
+    sub: i64,
+    off32: bool,
+    bits: &mut [u64],
+) -> Result<(), SiftError> {
+    let n = nd.n as usize;
+    if off32 {
+        let Some((l, span)) = off_range(sub, u64::from(u32::MAX), lo, hi) else {
+            set_zeros(bits, nd.n);
+            return Ok(());
+        };
+        let mut tmp = vec![0u32; n];
+        nd_u32(nd, sub, &mut tmp)?;
+        range_u32(&tmp, l as u32, span as u32, bits);
+    } else {
+        let mut tmp = vec![0i64; n];
+        nd_i64(nd, &mut tmp)?;
+        range_i64(&tmp, lo, hi, bits);
+    }
+    Ok(())
+}
+
+pub(super) fn nd_filter(
+    nd: &CcNode<'_>,
+    lo: i64,
+    hi: i64,
+    sub: i64,
+    off32: bool,
+    live: Option<&[u64]>,
+    bits: &mut [u64],
+) -> Result<(), SiftError> {
+    if lo > hi {
+        set_zeros(bits, nd.n);
+        return Ok(());
+    }
+    match nd.tag {
+        CcTag::Const => {
+            if nd.base >= lo && nd.base <= hi {
+                set_ones(bits, nd.n);
+            } else {
+                set_zeros(bits, nd.n);
+            }
+            Ok(())
+        }
+        CcTag::ForBit => filter_forbit(nd, lo, hi, live, bits),
+        CcTag::ForByte => {
+            if !filter_forbyte(nd, lo, hi, live, bits)? {
+                filter_decoded(nd, lo, hi, sub, off32, bits)?;
+            }
+            Ok(())
+        }
+        CcTag::Rle => {
+            let mut rb = vec![0u64; bit_words(nd.nruns)];
+            nd_filter(nd.child_a()?, lo, hi, sub, off32, None, &mut rb)?;
+            emit_runs(nd, &rb, bits);
+            Ok(())
+        }
+        CcTag::Dict => {
+            let cl = nd.dict.partition_point(|&v| v < lo);
+            let ch = nd.dict.partition_point(|&v| v <= hi);
+            if cl >= ch {
+                set_zeros(bits, nd.n);
+                Ok(())
+            } else {
+                nd_filter(
+                    nd.child_b()?,
+                    cl as i64,
+                    (ch - 1) as i64,
+                    0,
+                    true,
+                    live,
+                    bits,
+                )
+            }
+        }
+        CcTag::Alp => {
+            let (dlo, dhi) = alp_digit_range(nd, lo, hi);
+            if dlo > dhi {
+                set_zeros(bits, nd.n);
+            } else {
+                nd_filter(nd.child_a()?, dlo, dhi, nd.dmin, true, live, bits)?;
+            }
+            let ekeys = nd.ekeys_slice()?;
+            for (k, &p) in nd.pos.iter().enumerate() {
+                let key = read_i64_le(ekeys, k * 8)?;
+                let w = (p / 64) as usize;
+                let mask = 1u64 << (p % 64);
+                bits[w] &= !mask;
+                if key >= lo && key <= hi {
+                    bits[w] |= mask;
+                }
+            }
+            Ok(())
+        }
+        CcTag::Delta => {
+            if !filter_delta(nd, lo, hi, live, bits)? {
+                filter_decoded(nd, lo, hi, sub, off32, bits)?;
+            }
+            Ok(())
+        }
+        CcTag::Scale => {
+            let g = nd.mind as u64;
+            let (wlo, whi) = if hi < nd.base {
+                (1u64, 0u64)
+            } else {
+                let d = if lo <= nd.base {
+                    0
+                } else {
+                    (lo as u64).wrapping_sub(nd.base as u64)
+                };
+                let wlo = d / g + u64::from(d % g != 0);
+                let whi = (hi as u64).wrapping_sub(nd.base as u64) / g;
+                (wlo, whi)
+            };
+            if wlo > whi || wlo > (i64::MAX as u64) {
+                set_zeros(bits, nd.n);
+                Ok(())
+            } else {
+                let whi_clamped = whi.min(i64::MAX as u64);
+                nd_filter(
+                    nd.child_a()?,
+                    wlo as i64,
+                    whi_clamped as i64,
+                    0,
+                    off32,
+                    live,
+                    bits,
+                )
+            }
+        }
+        CcTag::Wrap => nd_filter(nd.child_a()?, lo, hi, sub, off32, live, bits),
+        CcTag::DeltaByte | CcTag::Bss => filter_decoded(nd, lo, hi, sub, off32, bits),
+    }
+}
+
+#[inline]
+fn is_member(m: &[u64], nm: u32, key: i64) -> bool {
+    if key < 0 {
+        return false;
+    }
+    let k = key as u64;
+    if k >= u64::from(nm) {
+        return false;
+    }
+    let idx = k as usize;
+    ((m[idx / 64] >> (idx % 64)) & 1) != 0
+}
+
+pub(super) fn nd_member(
+    nd: &CcNode<'_>,
+    m: &[u64],
+    nm: u32,
+    live: Option<&[u64]>,
+    bits: &mut [u64],
+) -> Result<(), SiftError> {
+    match nd.tag {
+        CcTag::Const => {
+            if is_member(m, nm, nd.base) {
+                set_ones(bits, nd.n);
+            } else {
+                set_zeros(bits, nd.n);
+            }
+            Ok(())
+        }
+        CcTag::ForBit | CcTag::ForByte => {
+            let mut keys = [0i64; 64];
+            let mut base = 0u32;
+            while base < nd.n {
+                let w = (base / 64) as usize;
+                let cnt = 64u32.min(nd.n - base) as usize;
+                if let Some(l) = live
+                    && l[w] == 0
+                {
+                    bits[w] = 0;
+                    base += 64;
+                    continue;
+                }
+                cc_node_range(nd, base, &mut keys[..cnt])?;
+                let mut out = 0u64;
+                for (j, &key) in keys[..cnt].iter().enumerate() {
+                    if is_member(m, nm, key) {
+                        out |= 1u64 << j;
+                    }
+                }
+                bits[w] = out;
+                base += 64;
+            }
+            Ok(())
+        }
+        CcTag::Wrap => nd_member(nd.child_a()?, m, nm, live, bits),
+        CcTag::Rle => {
+            let mut rb = vec![0u64; bit_words(nd.nruns)];
+            nd_member(nd.child_a()?, m, nm, None, &mut rb)?;
+            emit_runs(nd, &rb, bits);
+            Ok(())
+        }
+        CcTag::Dict => {
+            let mut cb = vec![0u64; bit_words(nd.d)];
+            for (i, &dv) in nd.dict.iter().enumerate() {
+                if is_member(m, nm, dv) {
+                    cb[i / 64] |= 1u64 << (i % 64);
+                }
+            }
+            nd_member(nd.child_b()?, &cb, nd.d, live, bits)
+        }
+        _ => {
+            let mut tmp = vec![0i64; nd.n as usize];
+            nd_i64(nd, &mut tmp)?;
+            set_zeros(bits, nd.n);
+            for (i, &v) in tmp.iter().enumerate() {
+                if is_member(m, nm, v) {
+                    bits[i / 64] |= 1u64 << (i % 64);
+                }
+            }
+            Ok(())
+        }
+    }
+}
