@@ -73,9 +73,7 @@ const SIFT_FAST_SHARDS: usize = 16;
 
 use crate::r3_core_ffi::CLockRelId;
 use crate::r3_core_ffi::core_vis_dsm_ops::dsm_host_code_id as sift_dsm_host_code_id;
-use crate::r3_core_ffi::crt::runtime::{
-    sift_r3_host_horizon_removable, sift_r3_host_rel_lock_id,
-};
+use crate::r3_core_ffi::crt::runtime::{sift_r3_host_horizon_removable, sift_r3_host_rel_lock_id};
 use crate::r3_core_ffi::crt::shm_host::{sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete};
 
 #[repr(C)]

@@ -815,5 +815,5 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_f2_pg_pr_init_hook();
-    fn sift_r3_lru_hold(owner: *mut c_void);
 }
+use crate::r3_f2_fm_ffi::fm_leaf::sift_r3_lru_hold;

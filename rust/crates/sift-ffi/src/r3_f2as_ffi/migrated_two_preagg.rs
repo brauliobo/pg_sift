@@ -62,6 +62,8 @@ const STWO_KEY_SPINE: u8 = 10;
 const SIFT_VEC_PAD: usize = 64;
 const SIFT_VEC_ALIGN: usize = 64;
 
+use crate::f2e_f2agg_ffi::leaf_f2e::g3_two_a::sift_f2pg_two_sort_stored;
+
 unsafe extern "C" {
     fn pfree(ptr: *mut c_void);
     fn MemoryContextReset(cx: *mut HostMemCtx);
@@ -72,7 +74,6 @@ unsafe extern "C" {
     fn two_preagg_scratch_vec(etype: c_int) -> CSiftVec;
     fn two_preagg_alloc_key_vec(ctx: *mut c_void, i: c_int, typid: u32);
     fn two_preagg_const_keys(ctx: *mut c_void);
-    fn sift_f2pg_two_sort_stored(ctx: *mut c_void, err: *mut SiftErrBuf);
     fn two_preagg_open_stored(ctx: *mut c_void);
     fn two_preagg_close_stored(ctx: *mut c_void);
     fn two_preagg_try_granule(arg: *mut c_void, o: *const c_void) -> bool;
@@ -705,7 +706,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         unsafe {
             wr_off(ctx, 20_744, out_list);
             wr_off(ctx, 20_824, sgran);
-            sift_f2pg_two_sort_stored(ctx, err);
+            sift_f2pg_two_sort_stored(ctx.cast(), err);
             wr_off(ctx, 20_752, true);
         }
     } else {

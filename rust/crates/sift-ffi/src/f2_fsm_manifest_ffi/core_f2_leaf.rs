@@ -11,6 +11,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use super::mf_io::CSiftManifestPublish;
 use super::pg_io::CSiftXlog;
 use crate::r3_core_ffi::CRelFileLocator;
+pub(crate) use crate::r3_core_ffi::crt::runtime_ext::sift_r3_host_maint_ring;
 
 /// Flat argument block shared with `src/host_pg/core_f2_pg_leaf.c`.
 #[repr(C)]
@@ -136,7 +137,6 @@ unsafe extern "C" {
     pub fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx);
     pub fn sift_cache_room(bytes: usize) -> bool;
     pub fn sift_cache_commit() -> bool;
-    pub fn sift_r3_host_maint_ring() -> *mut c_void;
     pub fn sift_struct_epoch_floor(rel: *mut c_void) -> u64;
     pub fn sift_struct_epoch_advance(prev: u64) -> u64;
     pub fn sift_struct_epoch_attach() -> bool;

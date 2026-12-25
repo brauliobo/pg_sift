@@ -82,19 +82,11 @@ pub(super) unsafe fn sift_r3_pg_pred_nleaves(cols: *const c_void, pred: *const c
     unsafe { crate::r3_f2as_ffi::pg_leaf_ext::sift_f2_pred_nleaves(cols.cast(), pred.cast()) }
 }
 
+use crate::f2_fsm_manifest_ffi::core_f2_wrap_mf::sift_mf_pg_page_expect_snap_try;
+use crate::f2_storage::col_delta::pg_leaves::sift_cd_pg_delta_changes;
+
 unsafe extern "C" {
     static sift_tbl_v2_ops: c_void;
-    fn sift_cd_pg_delta_changes(map: *const c_void, g: u32) -> *const c_void;
-    fn sift_mf_pg_page_expect_snap_try(
-        rel: *mut c_void,
-        page: *const u8,
-        blk: u32,
-        ptype: u16,
-        gen_id: u64,
-        part_id: u32,
-        snap_ver: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_f2_slot_ops() -> *const c_void;
     fn sift_tbl_f2_pg_log(elevel: c_int, msg: *const c_char);
     fn sift_f2_pg_epq_arm_xact();

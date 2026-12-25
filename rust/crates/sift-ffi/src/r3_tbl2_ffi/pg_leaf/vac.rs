@@ -588,7 +588,14 @@ fn vc_cmp_planned(
     let mut e: CSiftPartitionEntry = unsafe { zeroed() };
     let mut found = false;
     host_try(|eb| unsafe {
-        sift_r3_del_manifest_find_entry_try(r, c.part_id, c.key_lo.as_ptr(), (&raw mut e).cast(), &mut found, eb)
+        sift_r3_del_manifest_find_entry_try(
+            r,
+            c.part_id,
+            c.key_lo.as_ptr(),
+            (&raw mut e).cast(),
+            &mut found,
+            eb,
+        )
     })?;
     if !found {
         return Ok(());

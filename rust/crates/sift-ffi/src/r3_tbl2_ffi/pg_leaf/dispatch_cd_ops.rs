@@ -21,7 +21,7 @@ pub(crate) fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), Sift
             Ok(())
         }
         3 if io.a == 8 => {
-            io.cp1 = unsafe { sift_cd_pg_delta_changes(io.p1, io.b) };
+            io.cp1 = unsafe { sift_cd_pg_delta_changes(io.p1, io.b) }.cast();
             Ok(())
         }
         3 => {

@@ -133,10 +133,11 @@ struct CItemPointer {
     ip_posid: u16,
 }
 
+pub(super) use crate::f2e_f2agg_ffi::leaf_f2e::map_a::sift_pg_map_granule_rows;
+
 unsafe extern "C" {
     pub(super) static sift_agg_exact_float: bool;
     pub(super) static sift_f2_scope_ops: u8;
-    pub(super) fn sift_pg_map_granule_rows() -> u32;
     fn sift_part_granule_dir(rel: *mut c_void, part: *const c_void) -> *mut CGranuleDesc;
     fn sift_part_read_granule_into(
         rel: *mut c_void,

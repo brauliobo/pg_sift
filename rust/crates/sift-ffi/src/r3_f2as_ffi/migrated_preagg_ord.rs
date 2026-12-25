@@ -72,7 +72,6 @@ unsafe extern "C" {
     fn MemoryContextReset(cx: *mut HostMemCtx);
     fn RecoveryInProgress() -> bool;
     fn sift_agg_key_generic(spec: *const c_void, col: *const c_void) -> bool;
-    fn sift_f2pg_two_sort_stored(ctx: *mut c_void, err: *mut SiftErrBuf);
     fn two_preagg_open_stored(ctx: *mut c_void);
     fn two_preagg_close_stored(ctx: *mut c_void);
     fn two_preagg_try_granule(arg: *mut c_void, o: *const c_void) -> bool;
