@@ -1,0 +1,541 @@
+//! Safe Rust adapter for `sift-plan-ir::cte_body_driver`, backed by
+//! `pl_cte_leaf`, `pl_cte_tree`, and direct Rust calls (zero C body dispatcher).
+
+#![cfg(feature = "host-pg")]
+
+use std::collections::BTreeSet;
+
+use sift_abi::pg::{DATEOID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_host::SiftError;
+use sift_plan_ir::cte_body_driver::{CalEndpointStep, CteBodyHost, EvalColStep};
+use sift_plan_ir::cte_fold_driver::run_fold_consts;
+use sift_plan_ir::cte_hoist_driver::run_body_only_hoist_where_raises;
+use sift_plan_ir::cte_projection_driver::run_projects_after_join;
+use sift_plan_ir::cte_props_driver::run_exists_same_srf;
+use sift_plan_ir::cte_read_eval_driver::{
+    run_col_evaluated_with_having, run_conds_on_folded, run_cte_inlined, run_cte_union_all,
+    run_reader_conds,
+};
+use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
+
+use super::cte_props_ffi::trunc_unit_year_or_finer_rs;
+use super::pg_host::{PgCteHost, pg_equal};
+use super::pl_cte_engines::resolve_values_rtes_rs;
+use super::pl_cte_leaf::{
+    F_DATE_PL_INTERVAL, F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
+    F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE, FD_ACOERCE_ARG,
+    FD_AGG_ARGS, FD_AGG_DIRECTARGS, FD_AGG_FILTER, FD_AGG_LVLSUP, FD_BOOL_ARGS, FD_BTEST_ARG,
+    FD_CASE_ARG, FD_CASE_ARGS, FD_CASEW_EXPR, FD_COALESCE_ARGS, FD_CONST_ISNULL, FD_CONST_TYPE,
+    FD_CTE_NAME, FD_CTE_QUERY, FD_CVIO_ARG, FD_FE_ARGS, FD_FE_FUNCID, FD_FROM_LIST, FD_FSEL_ARG,
+    FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OP_ARGS, FD_OP_NO, FD_Q_DCLAUSE, FD_Q_GCLAUSE,
+    FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_RTABLE, FD_Q_SCLAUSE,
+    FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_GROUPEXPRS, FD_SAOP_ARGS, FD_SUBREF_EXPR,
+    FD_TE_EXPR, FD_TE_RESJUNK, FD_TE_RESNO, FD_TE_SGREF, FD_VAR_ATTNO, FD_VAR_LVLSUP, FD_VAR_NO,
+    NK_ACOERCE, NK_AGGREF, NK_BOOL, NK_BOOLTEST, NK_CASE, NK_COALESCE, NK_CONST, NK_CVIO, NK_FSEL,
+    NK_FUNC, NK_LIST, NK_NULLTEST, NK_OP, NK_RELABEL, NK_SAOP, NK_SUBREF, NK_TE, NK_VAR,
+    PG_NTEST_IS_NOT_NULL, fd_get, fd_set, leaf, node_tags, p_bms_add, p_bms_free, p_lappend,
+    p_list_free, p_list_len, p_list_make3, p_list_nth, p_list_vec, pg_is_18_plus, pred, void_op,
+};
+use super::pl_cte_tree::{
+    child_cols_read, mutate_expr, planner_replaces, remap_reader_expr, strip_sublinks,
+    unwrap_relabel,
+};
+
+impl CteBodyHost for PgCteHost {
+    fn prepare_check_body(
+        &mut self,
+        owner: PgPtr,
+        cte: PgPtr,
+        ancestors: PgPtr,
+    ) -> Result<(PgPtr, PgPtr), SiftError> {
+        let body = fd_get(cte.0, FD_CTE_QUERY);
+        let resolved = resolve_values_rtes_rs(body, ancestors.0)?;
+        let chk_body = pred(63, resolved, 0, 0)?;
+        let name = fd_get(cte.0, FD_CTE_NAME);
+        void_op(6, &[chk_body, ancestors.0, owner.0, body, name])?;
+        let rest = pred(63, chk_body, 0, 0)?;
+        strip_sublinks(rest, false)?;
+        for &f in &[
+            FD_Q_TLIST,
+            FD_Q_WCLAUSE,
+            FD_Q_GCLAUSE,
+            FD_Q_DCLAUSE,
+            FD_Q_SCLAUSE,
+            FD_Q_HAVING,
+        ] {
+            fd_set(rest, f, 0)?;
+        }
+        let cjt = fd_get(chk_body, FD_Q_JOINTREE);
+        if fd_get(rest, FD_Q_JOINTREE) != 0 && cjt != 0 {
+            let fr = pred(131, fd_get(cjt, FD_FROM_LIST), 0, 0)?;
+            fd_set(rest, FD_Q_JOINTREE, fr)?;
+        }
+        Ok((PgPtr(chk_body), PgPtr(rest)))
+    }
+
+    fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, SiftError> {
+        run_cte_union_all(self, setops)
+    }
+
+    fn body_expr_may_raise_stack(
+        &mut self,
+        parents: PgPtr,
+        extra_parent: PgPtr,
+        q: PgPtr,
+        expr: PgPtr,
+        safe_queries: PgPtr,
+        skip_aggs: bool,
+    ) -> Result<bool, SiftError> {
+        let p_list = if !extra_parent.is_null() {
+            let cp = pred(79, parents.0, 0, 0)?;
+            p_lappend(cp, extra_parent.0)?
+        } else {
+            parents.0
+        };
+        let r = super::pl_cte_leaf::pred_full(
+            17,
+            &[p_list, q.0, expr.0, safe_queries.0, u64::from(skip_aggs)],
+        )?[0]
+            != 0;
+        if !extra_parent.is_null() {
+            p_list_free(p_list);
+        }
+        Ok(r)
+    }
+
+    fn clear_arm_quals(&mut self, arm: PgPtr) -> Result<(), SiftError> {
+        let jt = fd_get(arm.0, FD_Q_JOINTREE);
+        let fr = pred(131, fd_get(jt, FD_FROM_LIST), 0, 0)?;
+        fd_set(arm.0, FD_Q_JOINTREE, fr)
+    }
+
+    fn query_sorts_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
+        Ok(pred(7, q.0, 0, 0)? != 0)
+    }
+
+    fn projects_after_join(
+        &mut self,
+        top: PgPtr,
+        owner: PgPtr,
+        cte: PgPtr,
+        resno: i16,
+    ) -> Result<bool, SiftError> {
+        run_projects_after_join(self, top, owner, cte, resno)
+    }
+
+    fn folds_safe_inputs(&mut self, body: PgPtr, expr: PgPtr) -> Result<bool, SiftError> {
+        if node_tags(expr.0).1 == NK_AGGREF && fd_get(expr.0, FD_AGG_LVLSUP) == 0 {
+            let l3 = p_list_make3(
+                fd_get(expr.0, FD_AGG_DIRECTARGS),
+                fd_get(expr.0, FD_AGG_ARGS),
+                fd_get(expr.0, FD_AGG_FILTER),
+            )?;
+            let raises = pred(5, body.0, l3, 0)? != 0;
+            p_list_free(l3);
+            return Ok(!raises);
+        }
+        Ok(false)
+    }
+
+    fn body_exact_bounded(
+        &mut self,
+        top: PgPtr,
+        parents: PgPtr,
+        cte: PgPtr,
+    ) -> Result<bool, SiftError> {
+        Ok(pred(34, top.0, parents.0, cte.0)? != 0)
+    }
+
+    fn body_only_hoist_where_raises(
+        &mut self,
+        parents: PgPtr,
+        ancestors: PgPtr,
+        cte: PgPtr,
+        safe_queries: PgPtr,
+    ) -> Result<bool, SiftError> {
+        run_body_only_hoist_where_raises(self, parents, ancestors, cte, safe_queries)
+    }
+
+    fn tle_info(&self, te: PgPtr) -> (i16, bool, u32, PgPtr) {
+        let p = te.0;
+        (
+            fd_get(p, FD_TE_RESNO) as i16,
+            fd_get(p, FD_TE_RESJUNK) != 0,
+            fd_get(p, FD_TE_SGREF) as u32,
+            PgPtr(fd_get(p, FD_TE_EXPR)),
+        )
+    }
+
+    fn tle_by_resno(&self, tlist: PgPtr, resno: i16) -> (bool, bool, PgPtr) {
+        let te = pred(105, tlist.0, resno as i64 as u64, 0).unwrap_or(0);
+        if te == 0 {
+            (false, false, PgPtr::default())
+        } else {
+            (
+                true,
+                fd_get(te, FD_TE_RESJUNK) != 0,
+                PgPtr(fd_get(te, FD_TE_EXPR)),
+            )
+        }
+    }
+
+    fn contain_var_clause(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
+        Ok(pred(109, expr.0, 0, 0)? != 0)
+    }
+
+    fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+        let lp = pred(103, expr.0, 0, 0)?;
+        Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
+    }
+
+    fn pull_varnos(&mut self, expr: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
+        let bms = pred(104, expr.0, 0, 0)?;
+        Ok(self.bms_members(PgPtr(bms)).into_iter().collect())
+    }
+
+    fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+        let lp = pred(102, quals.0, 0, 0)?;
+        Ok(p_list_vec(lp).into_iter().map(PgPtr).collect())
+    }
+
+    fn exists_same_srf(
+        &mut self,
+        parents: PgPtr,
+        body: PgPtr,
+        clause: PgPtr,
+        reader_varno: u32,
+        fn_rte: PgPtr,
+        depth: i32,
+        tvars: &[u32],
+        safe_queries: PgPtr,
+    ) -> Result<bool, SiftError> {
+        let mut bms = 0u64;
+        for &v in tvars {
+            bms = p_bms_add(bms, v as i32)?;
+        }
+        let ok = run_exists_same_srf(
+            self,
+            parents,
+            body,
+            clause,
+            reader_varno,
+            fn_rte,
+            depth,
+            PgPtr(bms),
+            safe_queries,
+        )?;
+        p_bms_free(bms);
+        Ok(ok)
+    }
+
+    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
+        run_cte_inlined(self, cte)
+    }
+
+    fn fold_spine_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
+        let (ok, res) = run_fold_consts(self, expr, 2, 0)?;
+        Ok(ok.then_some(res))
+    }
+
+    fn query_limits(&self, q: PgPtr) -> (PgPtr, PgPtr) {
+        (
+            PgPtr(fd_get(q.0, FD_Q_LIMIT_CNT)),
+            PgPtr(fd_get(q.0, FD_Q_LIMIT_OFF)),
+        )
+    }
+
+    fn limit_raises(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
+        Ok(pred(20, expr.0, 0, 0)? != 0)
+    }
+
+    fn const_int8_info(&self, n: PgPtr) -> (bool, bool, i64) {
+        let isnull = fd_get(n.0, FD_CONST_ISNULL) != 0;
+        let is_i8 = fd_get(n.0, FD_CONST_TYPE) as u32 == INT8OID;
+        let val = if !isnull && is_i8 {
+            leaf(10, &[n.0, 0]).map_or(0, |o| o[2] as i64)
+        } else {
+            0
+        };
+        (isnull, is_i8, val)
+    }
+
+    fn reader_conds(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
+        run_reader_conds(self, q)
+    }
+
+    fn cols_read(
+        &mut self,
+        q: PgPtr,
+        rti: u32,
+        all: bool,
+        used: PgPtr,
+    ) -> Result<(bool, BTreeSet<i32>), SiftError> {
+        let (bms, aout) = child_cols_read(q.0, rti, all, used.0, 0, false)?;
+        let cols = self
+            .bms_members(PgPtr(bms))
+            .into_iter()
+            .map(|x| x as i32)
+            .collect();
+        p_bms_free(bms);
+        Ok((aout, cols))
+    }
+
+    fn planner_replaces(&mut self, n: PgPtr) -> Result<bool, SiftError> {
+        planner_replaces(n.0)
+    }
+
+    fn conds_on_folded(
+        &mut self,
+        conds: PgPtr,
+        rti: u32,
+        folded: PgPtr,
+    ) -> Result<bool, SiftError> {
+        run_conds_on_folded(self, conds, rti, folded)
+    }
+
+    fn col_evaluated(
+        &mut self,
+        q: PgPtr,
+        rti: u32,
+        col: i16,
+        all: bool,
+        used: PgPtr,
+    ) -> Result<bool, SiftError> {
+        run_col_evaluated_with_having(
+            self,
+            q,
+            PgPtr(fd_get(q.0, FD_Q_HAVING)),
+            rti,
+            col,
+            all,
+            used,
+        )
+    }
+
+    fn sgc_expr(&mut self, sgc: PgPtr, tlist: PgPtr) -> Result<PgPtr, SiftError> {
+        Ok(PgPtr(pred(42, sgc.0, tlist.0, 0)?))
+    }
+
+    fn eval_col_step(&self, n: PgPtr, need_agg: bool, rti: u32, col: i16) -> EvalColStep {
+        let p = n.0;
+        let (_, k, _) = node_tags(p);
+        let step = |action: u8, next: u64| EvalColStep {
+            action,
+            next: PgPtr(next),
+        };
+        match k {
+            NK_AGGREF => {
+                if fd_get(p, FD_AGG_LVLSUP) == 0 && fd_get(p, FD_AGG_FILTER) == 0 {
+                    step(4, fd_get(p, FD_AGG_ARGS))
+                } else {
+                    step(0, 0)
+                }
+            }
+            NK_LIST => step(3, p),
+            NK_OP => step(2, fd_get(p, FD_OP_ARGS)),
+            NK_FUNC => step(2, fd_get(p, FD_FE_ARGS)),
+            NK_RELABEL => step(2, fd_get(p, FD_RELABEL_ARG)),
+            NK_CVIO => step(2, fd_get(p, FD_CVIO_ARG)),
+            NK_BOOL => {
+                let args = fd_get(p, FD_BOOL_ARGS);
+                if args != 0 {
+                    step(2, p_list_nth(args, 0))
+                } else {
+                    step(0, 0)
+                }
+            }
+            NK_COALESCE => {
+                let args = fd_get(p, FD_COALESCE_ARGS);
+                if args != 0 {
+                    step(2, p_list_nth(args, 0))
+                } else {
+                    step(0, 0)
+                }
+            }
+            _ if need_agg => step(0, 0),
+            NK_VAR => {
+                let hit = fd_get(p, FD_VAR_NO) as u32 == rti
+                    && fd_get(p, FD_VAR_ATTNO) as i16 == col
+                    && fd_get(p, FD_VAR_LVLSUP) == 0;
+                step(u8::from(hit), 0)
+            }
+            NK_TE => step(2, fd_get(p, FD_TE_EXPR)),
+            NK_CASE => {
+                let arg = fd_get(p, FD_CASE_ARG);
+                let nxt = if arg != 0 {
+                    arg
+                } else {
+                    let args = fd_get(p, FD_CASE_ARGS);
+                    if args != 0 {
+                        fd_get(p_list_nth(args, 0), FD_CASEW_EXPR)
+                    } else {
+                        0
+                    }
+                };
+                if nxt != 0 { step(2, nxt) } else { step(0, 0) }
+            }
+            NK_SAOP => {
+                let args = fd_get(p, FD_SAOP_ARGS);
+                if args != 0 {
+                    step(2, p_list_nth(args, 0))
+                } else {
+                    step(0, 0)
+                }
+            }
+            NK_ACOERCE => step(2, fd_get(p, FD_ACOERCE_ARG)),
+            NK_NULLTEST => step(2, fd_get(p, FD_NTEST_ARG)),
+            NK_BOOLTEST => step(2, fd_get(p, FD_BTEST_ARG)),
+            NK_FSEL => step(2, fd_get(p, FD_FSEL_ARG)),
+            NK_SUBREF => step(2, fd_get(p, FD_SUBREF_EXPR)),
+            _ => step(0, 0),
+        }
+    }
+
+    fn cal_endpoint_step(&mut self, n: PgPtr) -> Result<CalEndpointStep, SiftError> {
+        let p = n.0;
+        let (_, k, _) = node_tags(p);
+        let mut out = CalEndpointStep::default();
+        if k == NK_CONST {
+            let ci = leaf(10, &[p, 0])?;
+            if ci[0] == 0 && ci[3] != 0 {
+                let ty = ci[1] as u32;
+                if ty == DATEOID {
+                    out.kind = 1;
+                    out.val = ci[2] as i64;
+                } else if ty == TIMESTAMPOID || ty == TIMESTAMPTZOID {
+                    out.kind = 2;
+                    out.val = ci[2] as i64;
+                }
+            }
+        } else if k == NK_OP {
+            let opno = fd_get(p, FD_OP_NO);
+            let args = fd_get(p, FD_OP_ARGS);
+            if pred(62, opno, 0, 0)? as u32 == F_DATE_PL_INTERVAL && p_list_len(args) == 2 {
+                let a1 = p_list_nth(args, 1);
+                if node_tags(a1).1 == NK_CONST && fd_get(a1, FD_CONST_ISNULL) == 0 {
+                    let b = leaf(12, &[4, a1])?;
+                    if b[0] != 0 {
+                        out.kind = 3;
+                        out.val = b[1] as i64;
+                        out.val2 = b[2] as i64;
+                        out.child = PgPtr(p_list_nth(args, 0));
+                    }
+                }
+            }
+        } else if k == NK_FUNC {
+            let fid = fd_get(p, FD_FE_FUNCID) as u32;
+            let args = fd_get(p, FD_FE_ARGS);
+            if (fid == F_DATE_TRUNC_TEXT_TIMESTAMP || fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
+                && trunc_unit_year_or_finer_rs(p_list_nth(args, 0))?
+            {
+                out.kind = 4;
+                out.val = if fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ {
+                    14
+                } else {
+                    0
+                };
+                out.child = PgPtr(p_list_nth(args, 1));
+            } else if matches!(
+                fid,
+                F_DATE_TIMESTAMP | F_TIMESTAMP_DATE | F_DATE_TIMESTAMPTZ | F_TIMESTAMPTZ_DATE
+            ) {
+                out.kind = 5;
+                out.val = if fid == F_DATE_TIMESTAMPTZ || fid == F_TIMESTAMPTZ_DATE {
+                    7
+                } else {
+                    0
+                };
+                out.child = PgPtr(p_list_nth(args, 0));
+            }
+        }
+        Ok(out)
+    }
+
+    fn sub_qual_clause_info(&self, clause: PgPtr) -> (bool, bool, PgPtr) {
+        let p = clause.0;
+        let (_, k, _) = node_tags(p);
+        if k == NK_CONST {
+            let ci = leaf(10, &[p, 0]).unwrap_or([1; 8]);
+            let is_true = ci[0] == 0 && ci[1] as u32 == sift_abi::pg::BOOLOID && ci[2] != 0;
+            return (is_true, false, PgPtr::default());
+        }
+        if k == NK_NULLTEST
+            && fd_get(p, FD_NTEST_TYPE) == PG_NTEST_IS_NOT_NULL
+            && fd_get(p, FD_NTEST_ISROW) == 0
+        {
+            let arg = unwrap_relabel(fd_get(p, FD_NTEST_ARG));
+            return (false, true, PgPtr(arg));
+        }
+        (false, false, PgPtr::default())
+    }
+
+    fn groups_raise_lists(
+        &mut self,
+        chk: PgPtr,
+        no_quals: PgPtr,
+    ) -> Result<(bool, Vec<PgPtr>), SiftError> {
+        let mut lists = Vec::new();
+        if pg_is_18_plus() {
+            for rte in p_list_vec(fd_get(chk.0, FD_Q_RTABLE)) {
+                let ge = fd_get(rte, FD_RTE_GROUPEXPRS);
+                if ge != 0 && pred(5, no_quals.0, ge, 0)? != 0 {
+                    lists.push(PgPtr(ge));
+                }
+            }
+            Ok((false, lists))
+        } else {
+            let gc = fd_get(chk.0, FD_Q_GCLAUSE);
+            if gc != 0 {
+                let tl = fd_get(chk.0, FD_Q_TLIST);
+                let mut groups = 0u64;
+                for sgc in p_list_vec(gc) {
+                    groups = p_lappend(groups, pred(42, sgc, tl, 0)?)?;
+                }
+                if groups != 0 && pred(5, no_quals.0, groups, 0)? != 0 {
+                    lists.push(PgPtr(groups));
+                } else {
+                    p_list_free(groups);
+                }
+            }
+            Ok((true, lists))
+        }
+    }
+
+    fn group_expr_quiet_after_body(
+        &mut self,
+        q: PgPtr,
+        key: PgPtr,
+        body: PgPtr,
+        rti: u32,
+    ) -> Result<bool, SiftError> {
+        if pred(6, q.0, key.0, 0)? == 0 {
+            return Ok(true);
+        }
+        if let Some(input) = remap_reader_expr(key.0, body.0, rti, 0, true)? {
+            return Ok(pred(5, body.0, input, 0)? == 0);
+        }
+        Ok(false)
+    }
+
+    fn strip_pg17_quiet_groups(&mut self, chk: PgPtr, groups: PgPtr) -> Result<(), SiftError> {
+        if pg_is_18_plus() {
+            return Ok(());
+        }
+        let gvec = p_list_vec(groups.0);
+        let strip = |node: u64| -> Result<u64, SiftError> {
+            mutate_expr(node, &mut |n| {
+                for &g in &gvec {
+                    if pg_equal(PgPtr(n), PgPtr(g))? {
+                        return Ok(Some(pred(141, n, 0, 0)?));
+                    }
+                }
+                Ok(None)
+            })
+        };
+        let tl = strip(fd_get(chk.0, FD_Q_TLIST))?;
+        fd_set(chk.0, FD_Q_TLIST, tl)?;
+        let hv = strip(fd_get(chk.0, FD_Q_HAVING))?;
+        fd_set(chk.0, FD_Q_HAVING, hv)?;
+        Ok(())
+    }
+}

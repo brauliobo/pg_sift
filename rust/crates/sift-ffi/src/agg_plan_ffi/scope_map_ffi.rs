@@ -1,0 +1,345 @@
+//! Lateral `jsonb_each(map)` scope summary helpers, backed by
+//! `#![forbid(unsafe_code)]` `sift_scope_plan::map_each_core` and `scope_lookup_map_rt`.
+
+use core::ffi::{c_int, c_void};
+use core::ptr;
+
+use sift_host::SiftError;
+use sift_scope_plan::map_each_core::{
+    MapMeasCand, finalize_map_each, map_bin_cmp_mask, prepare_map_slots,
+};
+
+use crate::agg_plan_ffi::scope_abi::{CScopePlan, SCOPE_LAYOUT_MEAS};
+use crate::agg_plan_ffi::scope_dim_rt::{expr_hashable_det, pext_append_map_meas};
+use crate::agg_plan_ffi::scope_lookup_map_rt::{
+    const_lists_equal, fn_rel_path, map_eval_slot_row, map_inspect_bin_node, map_key_safe,
+    map_prepare_cands, map_slot_passes_quals,
+};
+use crate::agg_plan_ffi::scope_pg_leaf::{
+    expr_eq, lappend, list_len, list_nth, p2u, scope_pg_call, u2p,
+};
+use crate::agg_plan_ffi::scope_window::sift_agg_scope_windows_whole_units;
+use crate::agg_plan_ffi::write_opt;
+use crate::ffi_guard;
+use crate::guard::opt_slice;
+
+/// Candidate measure descriptor for `prepare_map_slots`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SiftRsMapMeasCand {
+    pub cut0: f64,
+    pub cut1: f64,
+    pub path: c_int,
+    pub meas_idx: u8,
+    pub scale: u8,
+    pub is_float: bool,
+    pub has_bin: bool,
+    pub matches_group: bool,
+}
+
+pub(crate) unsafe fn sift_agg_scope_map_rel_fn(
+    root: *mut c_void,
+    rel: *const c_void,
+    p: *const CScopePlan,
+    allow_join: bool,
+    col_out: *mut c_int,
+    is_text_out: *mut bool,
+) -> bool {
+    let mut ok = false;
+    let _ = ffi_guard!(ptr::null_mut(), {
+        let mut col = 0i32;
+        let mut is_text = false;
+        ok = fn_rel_path(
+            root,
+            rel,
+            p,
+            allow_join,
+            false,
+            if col_out.is_null() {
+                None
+            } else {
+                Some(&mut col)
+            },
+            if is_text_out.is_null() {
+                None
+            } else {
+                Some(&mut is_text)
+            },
+            None,
+            None,
+        )?;
+        if ok {
+            unsafe {
+                write_opt(col_out, col);
+                write_opt(is_text_out, is_text);
+            }
+        }
+        Ok(())
+    });
+    ok
+}
+
+fn find_in_expr_list(
+    list: *const c_void,
+    target: *const c_void,
+) -> Result<Option<c_int>, SiftError> {
+    let len = list_len(p2u(list))?;
+    for i in 0..len {
+        if expr_eq(list_nth(p2u(list), i)?, p2u(target))? {
+            return Ok(Some(i));
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut c_void) -> bool {
+    let mut ok = false;
+    let _ = ffi_guard!(ptr::null_mut(), {
+        let Some(plan) = (unsafe { p.as_mut() }) else {
+            return Ok(());
+        };
+        if !plan.spec.map_each || !expr_hashable_det(p2u(g))? || !map_key_safe(p, g, true)? {
+            return Ok(());
+        }
+        if find_in_expr_list(plan.map_out_exprs, g)?.is_none() {
+            plan.map_out_exprs = u2p(lappend(p2u(plan.map_out_exprs), p2u(g))?);
+            plan.spec.nmap_groups += 1;
+        }
+        ok = true;
+        Ok(())
+    });
+    ok
+}
+
+pub(crate) unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut c_void) -> c_int {
+    let mut col = -1;
+    let _ = ffi_guard!(ptr::null_mut(), {
+        let Some(plan) = (unsafe { p.as_mut() }) else {
+            return Ok(());
+        };
+        if !plan.spec.map_each || n.is_null() {
+            return Ok(());
+        }
+        if let Some(idx) = find_in_expr_list(plan.map_out_exprs, n)? {
+            col = idx;
+            return Ok(());
+        }
+        if plan.spec.nmap_active == 1 && map_key_safe(p, n, true)? {
+            plan.map_out_exprs = u2p(lappend(p2u(plan.map_out_exprs), p2u(n))?);
+            col = plan.spec.nmap_groups;
+            plan.spec.nmap_groups += 1;
+        }
+        Ok(())
+    });
+    col
+}
+
+pub(crate) unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
+    let mut ok = false;
+    let _ = ffi_guard!(ptr::null_mut(), {
+        let Some(plan) = (unsafe { p.as_mut() }) else {
+            return Ok(());
+        };
+        if !plan.spec.map_each {
+            ok = true;
+            return Ok(());
+        }
+        let mut d1m = -1i32;
+        let nmeas = (plan.layout.nmeas.max(0) as usize).min(plan.layout.meas_key.len());
+        for m in 0..nmeas {
+            let in_bin = ((plan.layout.bin_meas.w[m >> 6] >> (m & 63)) & 1) != 0;
+            if plan.layout.meas_key[m][0] != 0 && in_bin {
+                d1m = m as i32;
+                break;
+            }
+        }
+        plan.spec.map_slot_vals = ptr::null_mut();
+        let nactive = (plan.spec.nmap_active.max(0) as usize).min(plan.spec.map_slots.len());
+        if plan.spec.nmap_groups > 0 {
+            for i in 0..nactive {
+                let m = i32::from(plan.spec.map_slots[i]);
+                let row = map_eval_slot_row(p, m)?;
+                plan.spec.map_slot_vals = u2p(lappend(p2u(plan.spec.map_slot_vals), p2u(row))?);
+            }
+        }
+        let mut static_inj = plan.spec.nmap_groups > 0;
+        let mut has_map_lookup = false;
+        if plan.has_map_distinct_id && nactive > 1 {
+            'outer: for i in 0..nactive {
+                if !static_inj {
+                    break;
+                }
+                let ri = list_nth(p2u(plan.spec.map_slot_vals), i as c_int)?;
+                for j in 0..i {
+                    let rj = list_nth(p2u(plan.spec.map_slot_vals), j as c_int)?;
+                    if const_lists_equal(u2p(ri), u2p(rj))? {
+                        static_inj = false;
+                        break 'outer;
+                    }
+                }
+            }
+            if !static_inj {
+                let lgs = unsafe {
+                    opt_slice(
+                        plan.spec.lookup_groups,
+                        plan.spec.nlookup_groups.max(0) as usize,
+                    )
+                };
+                let lks =
+                    unsafe { opt_slice(plan.spec.lookups, plan.spec.nlookups.max(0) as usize) };
+                has_map_lookup = lgs.iter().any(|lg| {
+                    lg.is_key
+                        && lks.get(lg.lookup.max(0) as usize).is_some_and(|lk| {
+                            let nk = (lk.nkeys.max(0) as usize).min(lk.keys.len());
+                            lk.keys[..nk].iter().any(|k| k.kind == 2)
+                        })
+                });
+            }
+        }
+        let whole = unsafe { sift_agg_scope_windows_whole_units(p) };
+        if let Some(need_id) = finalize_map_each(
+            plan.spec.naggs,
+            plan.has_map_distinct_ent,
+            plan.layout.has_entity_month,
+            plan.spec.by_member,
+            plan.spec.has_dim_usage,
+            plan.layout.has_em_day_masks,
+            plan.spec.nmap_active,
+            plan.spec.map_slots[0],
+            d1m,
+            whole,
+            plan.has_map_distinct_id,
+            static_inj,
+            has_map_lookup,
+        ) {
+            if need_id {
+                plan.spec.map_distinct_id = true;
+            }
+            ok = true;
+        }
+        Ok(())
+    });
+    ok
+}
+
+fn eval_map_bin_filter_rec(
+    p: *const CScopePlan,
+    n: *const c_void,
+) -> Result<Option<c_int>, SiftError> {
+    let Some(plan) = (unsafe { p.as_ref() }) else {
+        return Ok(None);
+    };
+    if !plan.map_has_cuts || n.is_null() {
+        return Ok(None);
+    }
+    let (mut kind, mut val, mut strat, mut flip, mut args) = (0u8, 0.0, 0, false, ptr::null());
+    if !map_inspect_bin_node(p, &mut kind, &mut val, &mut strat, &mut flip, &mut args, n)? {
+        return Ok(None);
+    }
+    Ok(match kind {
+        0 => Some(0),
+        1 => Some(31),
+        2 => map_bin_cmp_mask(val, plan.map_cuts[0], plan.map_cuts[1], strat, flip),
+        3 | 4 => {
+            let is_and = kind == 3;
+            let mut acc = if is_and { 31 } else { 0 };
+            let len = list_len(p2u(args))?;
+            for i in 0..len {
+                let sub = list_nth(p2u(args), i)?;
+                let Some(bm) = eval_map_bin_filter_rec(p, u2p(sub))? else {
+                    return Ok(None);
+                };
+                acc = if is_and { acc & bm } else { acc | bm };
+            }
+            Some(acc)
+        }
+        _ => None,
+    })
+}
+
+/// Direct C-ABI export of `sift_agg_scope_map_bin_filter` (`src/agg/scope/ext.h`).
+///
+/// # Safety
+/// `p`, `n`, and `mask` must be valid pointers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_scope_map_bin_filter(
+    p: *const CScopePlan,
+    n: *const c_void,
+    mask: *mut c_int,
+) -> bool {
+    unsafe {
+        scope_pg_call(false, || {
+            if let Some(m) = eval_map_bin_filter_rec(p, n)? {
+                write_opt(mask, m);
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        })
+    }
+}
+
+pub(crate) unsafe fn sift_agg_scope_map_each_prepare(p: *mut CScopePlan) -> bool {
+    let mut ok = false;
+    let _ = ffi_guard!(ptr::null_mut(), {
+        let Some(plan) = (unsafe { p.as_mut() }) else {
+            return Ok(());
+        };
+        if plan.map_rel.is_null() {
+            return Ok(());
+        }
+        let mut raw_cands = [SiftRsMapMeasCand::default(); SCOPE_LAYOUT_MEAS];
+        let mut ncands = 0;
+        if !map_prepare_cands(p, raw_cands.as_mut_ptr(), &mut ncands)? {
+            return Ok(());
+        }
+        let n = (ncands.max(0) as usize).min(SCOPE_LAYOUT_MEAS);
+        let mapped: Vec<MapMeasCand> = raw_cands[..n]
+            .iter()
+            .map(|c| MapMeasCand {
+                meas_idx: c.meas_idx,
+                path: c.path,
+                scale: c.scale,
+                is_float: c.is_float,
+                has_bin: c.has_bin,
+                cut0: c.cut0,
+                cut1: c.cut1,
+                matches_group: c.matches_group,
+            })
+            .collect();
+        let Some(res) = prepare_map_slots(&mapped) else {
+            return Ok(());
+        };
+        plan.map_has_cuts = res.has_cuts;
+        plan.map_cuts = [res.cut0, res.cut1];
+        plan.spec.nmap_active = 0;
+        for &m_u8 in &res.slots {
+            let m = c_int::from(m_u8);
+            if map_slot_passes_quals(p, m)? {
+                let idx = plan.spec.nmap_active as usize;
+                plan.spec.map_slots[idx] = m_u8;
+                plan.spec.nmap_active += 1;
+                pext_append_map_meas(
+                    p,
+                    m,
+                    plan.layout.meas_path[m as usize],
+                    plan.layout.meas_key[m as usize].as_ptr(),
+                )?;
+            }
+        }
+        if plan.spec.nmap_active == 0 && !res.slots.is_empty() {
+            let rep = res.slots[0];
+            plan.spec.map_slots[0] = rep;
+            pext_append_map_meas(
+                p,
+                c_int::from(rep),
+                plan.layout.meas_path[usize::from(rep)],
+                plan.layout.meas_key[usize::from(rep)].as_ptr(),
+            )?;
+        }
+        plan.spec.map_each = true;
+        ok = true;
+        Ok(())
+    });
+    ok
+}
