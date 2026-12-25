@@ -16,10 +16,10 @@ use super::progress_ops::sift_progress_requests;
 use super::verify::CExtent;
 use super::{INVALID_BLOCK_NUMBER, MAX_BLOCK_NUMBER, set_err, sift_r3_host_check_interrupts};
 use crate::r3_f1_ws_ffi::scan::check_status;
+use crate::abi::consts::FIRST_DATA_BLKNO;
 
 pub const SIFT_SR_PINS: usize = 8;
 pub const SIFT_PREFETCH_MAX_BLKS: usize = 512;
-const FIRST_DATA_BLKNO: u32 = 2;
 const SR_SLOW_US: u64 = 25;
 const SR_SLOW_READS: i32 = 2;
 

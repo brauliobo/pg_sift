@@ -13,7 +13,7 @@ use super::{
     OP_ARGEXT_STATE_BETTER, OP_ARGEXT_STATE_SET, OP_FACET_BEGIN, OP_FACET_END, OP_FACET_VERIFY,
     OP_FILTER_BUILD, OP_FSM_REUSE_LOG, OP_FSM_REUSE_REDO, OP_INSPECT_ACL_ERR, OP_INSPECT_ACL_MASK,
     OP_INSPECT_CAT_TRIG_CHK, OP_INSPECT_EXPECT_LOOKUP, OP_INSPECT_MAY_AS, OP_INSPECT_OPEN_TARGET,
-    OP_INSPECT_OWNER_CHECK, OP_INSPECT_PREVENT_RO, OP_INSPECT_REL_MISSING, OP_INSPECT_REL_MUST,
+    OP_INSPECT_OWNER_CHECK, OP_INSPECT_PREVENT_RO, OP_INSPECT_REL_MUST,
     OP_INSPECT_TRY_IDX_OPEN, OP_INSPECT_TRY_OPEN_LIST, OP_JSONB_BUILD_OBJ, OP_JSONB_CALLS,
     OP_JSONB_SWAP, OP_MCXT_ALLOC_ZERO, OP_SPAN_FAIL_DAMAGE, OP_TOKENIZE_EXEC, Q_FC_ARG,
     Q_FC_ARGTYPE, Q_FC_COLL, Q_FC_ISNULL, Q_HEAP_OF_REL, Q_MAY_READ_STATS, Q_PAGE_INIT,
@@ -28,7 +28,7 @@ use crate::r3_aex_ffi::argext_ffi::{
     sift_rs_argext_wire_encode,
 };
 use crate::r3_core_ffi::ops_inspect::sift_rs_r3_inspect_expect_check;
-use crate::r3_core_ffi::{cstr_or_empty, pg_rs_call, st_try};
+use crate::r3_core_ffi::{cstr_or_empty, pg_rs_call};
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
 // ---- Inspect / ACL helpers ----

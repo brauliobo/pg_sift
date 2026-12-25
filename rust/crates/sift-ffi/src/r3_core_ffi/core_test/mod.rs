@@ -131,19 +131,6 @@ pub(crate) fn fc_text(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> Ct
     Ok(s)
 }
 
-pub(crate) fn fc_text_ptr(
-    fcinfo: *mut c_void,
-    idx: u32,
-    err: *mut SiftErrBuf,
-) -> CtResult<*mut c_char> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 1;
-    a.n[1] = idx;
-    ct_op(1, &mut a, err)?;
-    Ok(a.p[1].cast())
-}
-
 pub(crate) fn fc_array_raw(
     fcinfo: *mut c_void,
     idx: u32,

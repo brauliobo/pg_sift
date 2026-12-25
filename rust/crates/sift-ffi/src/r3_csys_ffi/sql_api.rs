@@ -20,6 +20,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
+pub use crate::abi::consts::{ACCESS_SHARE_LOCK, SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_KNOWN, SIFT_FMT_OTHER, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE};
 
 pub const SIFT_API_BM25: u32 = 0;
 pub const SIFT_API_COL: u32 = 1;
@@ -28,23 +29,12 @@ pub const SIFT_API_PROJ: u32 = 3;
 pub const SIFT_API_PREAGG: u32 = 4;
 pub const SIFT_API_SCOPE: u32 = 5;
 
-pub const SIFT_FMT_EMPTY: u32 = 0;
-pub const SIFT_FMT_KNOWN: u32 = 1;
-pub const SIFT_FMT_OTHER: u32 = 2;
-pub const SIFT_FMT_BAD: u32 = 3;
 
 pub const SIFT_SHRINK_OPEN: u16 = 0;
 pub const SIFT_COL_FORMAT_MIN_READ: i32 = 3;
 pub const SIFT_COL_FORMAT_MAX_READ: i32 = 55;
 pub const MAX_BLOCK_NUMBER: i64 = 0xFFFF_FFFE;
-pub const ACCESS_SHARE_LOCK: c_int = 1;
 
-pub const SIFT_MSTEP_DONE: u32 = 0;
-pub const SIFT_MSTEP_MORE: u32 = 1;
-pub const SIFT_MSTEP_BUSY: u32 = 2;
-pub const SIFT_MSTEP_DEFERRED: u32 = 3;
-pub const SIFT_MSTEP_FAILED: u32 = 4;
-pub const SIFT_MSTEP_GONE: u32 = 5;
 
 pub const SPC_AM: usize = 0;
 pub const SPC_RELATION_BLOCKS: usize = 1;

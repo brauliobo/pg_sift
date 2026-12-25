@@ -15,6 +15,7 @@ use sift_table_f2::col_delta::{ElemChildCol, ElemGroup, ElemRowWrite, LeafStorag
 
 use crate::c_host::sift_host_free;
 use crate::f1_tbl_dml_ffi::host_alloc_in;
+pub use crate::abi::sift_types::CSiftColDeltaPatch;
 
 const C_CELL_INT: i32 = 1;
 const C_CELL_F8: i32 = 3;
@@ -96,17 +97,6 @@ const _: () = assert!(offset_of!(CSiftRowBuf, nelem) == 176);
 const _: () = assert!(offset_of!(CSiftRowBuf, ecap) == 184);
 const _: () = assert!(offset_of!(CSiftRowBuf, cx) == 216);
 
-/// C-ABI `SiftColDeltaPatch` matching `src/core/f2/col_delta/col_delta.h` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaPatch {
-    pub row_ordinal: u16,
-    pub attnum: i16,
-    pub flags: u8,
-    pub tag: u8,
-    pub vlen: u16,
-    pub val_bits: u64,
-}
 
 const _: () = assert!(size_of::<CSiftColDeltaPatch>() == 16);
 const _: () = assert!(offset_of!(CSiftColDeltaPatch, val_bits) == 8);

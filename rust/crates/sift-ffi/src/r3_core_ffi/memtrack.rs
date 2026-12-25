@@ -24,19 +24,16 @@ use super::{
     R3PhaseVisit, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_phase_visit,
     sift_r3_host_xact_touch,
 };
+use crate::pg::externs::{sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated};
+use crate::abi::consts::{MAX_ALLOC_SIZE, SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_MAINT_MEM, SIFT_MEM_MIN_MAINT_BYTES, SIFT_MEM_MIN_QUERY_BYTES};
 
 const SIFT_BUDGET_HASH_MEM: i32 = 1;
-const SIFT_BUDGET_MAINT_MEM: i32 = 2;
 
 const SIFT_MEM_OK: i32 = 0;
 const SIFT_MEM_SOFT: i32 = 1;
 const SIFT_MEM_HARD: i32 = 2;
 
-const SIFT_ADMIT_SPILL: i32 = 1;
-const SIFT_ADMIT_DENY: i32 = 2;
 
-const SIFT_MEM_MIN_QUERY_BYTES: usize = 256 * 1024;
-const SIFT_MEM_MIN_MAINT_BYTES: usize = 1024 * 1024;
 const SIFT_MEM_MIN_SORT_KB: i32 = 64;
 const SIFT_MEM_EXACT_BLOCK: usize = 2 * 1024;
 const SIFT_MEM_SOFT_PCT: usize = 80;
@@ -44,7 +41,6 @@ const SIFT_MEM_HARD_PCT: usize = 95;
 const SIFT_MEM_ADMIT_STEP: usize = 64 * 1024;
 const TRIM_PEAK_BYTES: usize = 1024 * 1024;
 const TRIM_ACCUM_BYTES: usize = 2 * 1024 * 1024;
-const MAX_ALLOC_SIZE: usize = 0x3FFF_FFFF;
 
 #[repr(C)]
 #[derive(Debug)]
@@ -90,15 +86,6 @@ thread_local! {
     static TRIM_FREE_FLOOR: Cell<usize> = const { Cell::new(0) };
 }
 
-unsafe extern "C" {
-    fn sift_r3_host_mcxt_allocated(cx: *mut c_void, recurse: bool) -> usize;
-    fn sift_r3_host_alloc_exact_cx(
-        parent: *mut c_void,
-        name: *const c_char,
-        out_cx: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 
 #[inline]
 const fn maxalign(n: usize) -> usize {

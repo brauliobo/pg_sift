@@ -31,14 +31,10 @@ use super::safety::{
 
 const ACCESS_SHARE_LOCK: u64 = 1;
 const NO_LOCK: u64 = 0;
-const RTE_SUBQUERY: u32 = 1;
-const RELKIND_PARTITIONED_TABLE: u64 = b'p' as u64;
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_JSONB,
     SIFT_COLT_TEXT,
 };
-const SAGG_E_RECORDSET: u32 = 1;
-const TEXTARRAYOID: u32 = 1009;
 const TAG_NULLTEST: i32 = 7;
 const TAG_BOOLEANTEST: i32 = 8;
 const TAG_SUBLINK: i32 = 14;
@@ -49,6 +45,7 @@ const TAG_SETOP_STMT: i32 = 41;
 const SETOP_UNION: u64 = 1;
 
 use super::jsonb::*;
+use crate::abi::consts::{RELKIND_PARTITIONED_TABLE, RTE_SUBQUERY, SAGG_E_RECORDSET, TEXTARRAYOID};
 /* ---- 2. jsonb_exact & jsonb_exact_safe ---- */
 
 fn has_non_zero_cost(n: *mut c_void) -> Result<bool, SiftError> {

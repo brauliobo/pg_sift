@@ -5,37 +5,20 @@ use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::pg_syms::{
-    ACCESS_SHARE_LOCK, BTREE_AM_OID, CSiftAnalyzerConfig, CSiftMaintOptions,
-    CommandCounterIncrement, DEPENDENCY_NORMAL, ExecStartHook, ExplainPerNodeHook,
-    ExplainPerPlanHook, INDEX_RELATION_ID, IndexGetRelation, IsTransactionState,
-    LogAccessExclusiveLock, NO_LOCK, OAT_DROP, OAT_POST_ALTER, OAT_POST_CREATE, ObjectAccessHook,
-    PERFORM_DELETION_CONCURRENTLY, RELATION_RELATION_ID, SUBXACT_EVENT_ABORT_SUB,
+    ExecStartHook, ExplainPerNodeHook,
+    ExplainPerPlanHook, ObjectAccessHook, SUBXACT_EVENT_ABORT_SUB,
     SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
-    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
-    get_rel_relkind, pfree, relation_close, sift_am_oid_is_derived, sift_async_maintenance,
-    sift_catalog, sift_col_alter_check, sift_col_is_index_oid, sift_col_ric_record,
-    sift_col_track_dropping, sift_db_has_extension, sift_derived_allows_async_refresh,
-    sift_derived_options_async_refresh, sift_derived_wants_restart, sift_drop_stats,
-    sift_keystore_follow_owner, sift_lane_alter_refuse, sift_list_lookup_reset,
-    sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end, sift_maint_table, sift_r3_before_hooks,
-    sift_r3_plan_bypass, sift_r3_sift_hooks, smgrGetPendingDeletes, standard_ExecutorFinish,
-    standard_ExecutorStart, table_close,
+    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, sift_db_has_extension, sift_derived_wants_restart, sift_r3_before_hooks,
+    sift_r3_plan_bypass, sift_r3_sift_hooks, standard_ExecutorFinish,
+    standard_ExecutorStart,
 };
 use super::{
-    OP_DATUM_CSTR_TEXT, SiftCrtLeafArgs, cache_prog, crt_ret_u64, io_meta, io_stream, misc_host,
+    OP_DATUM_CSTR_TEXT, SiftCrtLeafArgs, cache_prog, crt_ret_u64, io_stream, misc_host,
     par_host, prog_sql, prog_sql_emit, runtime, runtime_ext, shm_budget_host, shm_host,
     sift_crt_leaf_op, sift_crt_leaf_query, sql_host, sql_misc, worker_par,
-};
-use crate::r3_core_ffi::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
-use crate::r3_f1_ct_ffi::f1_store_entry_ffi::sift_store_meta_peek;
-use crate::r3_tbl2_ffi::table_am_router::sift_tbl_dropping;
-use crate::tbc_rest_ffi::maint_claim::sift_maint_rel_purge;
-use crate::tbc_rest_ffi::shm_manifest_epoch::{
-    sift_shm_manifest_drop_rel, sift_shm_manifest_invalidate,
 };
 
 std::thread_local! {
@@ -53,18 +36,7 @@ struct CWorkerExtra {
     claim: u64,
 }
 
-#[repr(C)]
-struct CDependEdge {
-    rel: u32,
-    rel_subid: i32,
-    other_subid: i32,
-    deptype: c_char,
-}
 
-#[repr(C)]
-struct CObjectAccessDrop {
-    dropflags: c_int,
-}
 
 /// Unified callback dispatcher invoked from `core_rt_pg.c` and `core_rt_pg_ext.c`.
 ///

@@ -2,7 +2,7 @@
 //! replacing `src/host_pg/core_test_maint_pg.c`.
 
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
@@ -10,10 +10,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::r3_core_ffi::core_test::{
     CtResult, SiftCoreTestArgs, ct_err, ct_err_code, ct_op, fc_arg, fc_bool, fc_i32, fc_i64,
-    fc_oid, fc_text, make_sqlstate, res_row, sift_core_test_guc_var, text_datum,
+    fc_oid, fc_text, res_row, sift_core_test_guc_var, text_datum,
 };
 use crate::r3_core_ffi::pg_rs_call;
 use crate::r3_f1_ct_ffi::f1_host::GetCurrentTimestamp;
+use crate::abi::consts::{ERRCODE_INVALID_PARAMETER_VALUE, SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_TIER_DEFAULT, SIFT_TIER_P0, SIFT_TIER_P1};
 
 const MODE_NAMES: [&str; 4] = ["FULL", "MODERATE", "THROTTLED", "DEFERRED"];
 const ENQ_NAMES: [&CStr; 6] = [
@@ -28,17 +29,11 @@ const SIFT_MK_QUARANTINE_MARK: i32 = 0;
 const SIFT_MK_SLAB_FLUSH: i32 = 1;
 const SIFT_MK_DERIVED_REFRESH: i32 = 10;
 const SIFT_MK_N: i32 = 14;
-const SIFT_MAINT_TIER_DEFAULT: i32 = -1;
-const SIFT_TIER_P0: i32 = 0;
-const SIFT_TIER_P1: i32 = 1;
-const SIFT_MAINT_MAX_WORKERS: usize = 256;
-const SIFT_MAINT_COALESCED_SHARDS: usize = 8;
 const SIFT_MAINT_TEST_PARTS: usize = 16;
 const SIFT_MSTEP_MORE: i64 = 1;
 const SIFT_MSTEP_BUSY: i64 = 2;
 const SIFT_TEST_PHASE_QUARANTINE_NO_SNAPSHOT: i64 = 40;
 const SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT: i64 = 41;
-const ERRCODE_INVALID_PARAMETER_VALUE: u32 = make_sqlstate(*b"22023");
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]

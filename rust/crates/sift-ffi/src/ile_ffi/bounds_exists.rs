@@ -30,15 +30,13 @@ use super::pg_leaf::{
 };
 use super::safety::{planned_expr_may_raise_impl, planned_query_may_raise_impl};
 
-const RTE_FUNCTION: u64 = 3;
-const RTE_VALUES: u64 = 5;
-const SAGG_E_RECORDSET: u32 = 1;
-const BMS_SINGLETON: u64 = 1;
 const TAG_CUSTOM_PATH: i32 = 76;
 const TAG_NEST_PATH: i32 = 73;
 const TAG_MEMOIZE_PATH: i32 = 72;
 
 use super::bounds::IleBoundsHost;
+use crate::abi::consts::{BMS_SINGLETON, SAGG_E_RECORDSET};
+use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
 pub(crate) fn int_op_overflows_impl(
     name: &str,
     args: *mut c_void,

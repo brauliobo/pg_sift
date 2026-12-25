@@ -3,53 +3,21 @@
 //! manifest/epoch/dhash/combiner/retired/lease/tid_dyn host adapters).
 
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::Ordering;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{
-    OP_INIT_SUBSYS, OP_SHM_CHECK_INT, OP_SHM_COMB_APPLY_TRY, OP_SHM_EPOCH_HOLD,
-    OP_SHM_LEASE_GROW_TRY, OP_SHM_POSTWAL_FAULT, OP_SHM_RETHROW_ED, OP_SHM_TEST_EPOCH_LEAVE,
-    OP_SHM_TEST_EPOCH_STATS, Q_GUC_MAX_SRV_MEM, Q_MCXT_DELETE, Q_PHASE_VISIT,
-    Q_SHM_BUDGET_REG_XACT, Q_SHM_COMB_BACKOFF, Q_SHM_COMB_GATHER, Q_SHM_COMB_QINIT,
-    Q_SHM_COMB_QVIEW, Q_SHM_COMB_REG_EXIT, Q_SHM_COMB_WAIT, Q_SHM_COMB_WAIT_DONE,
-    Q_SHM_DHASH_ATTACH, Q_SHM_DHASH_CTRL_INIT, Q_SHM_DHASH_CTRL_V, Q_SHM_DHASH_SH_V,
-    Q_SHM_DSA_DETACH, Q_SHM_ENSURE_EXIT, Q_SHM_EPOCH_ATTACH, Q_SHM_EPOCH_INFO, Q_SHM_EPOCH_REL_LOC,
-    Q_SHM_EPOCH_VIEW, Q_SHM_EPOCH_XACT_TOUCH, Q_SHM_EXIT_AFTER_CONN, Q_SHM_HOLD_INT,
-    Q_SHM_INT_PEND, Q_SHM_LEASE_CLAIM_LK, Q_SHM_LEASE_FILL_EXIT, Q_SHM_LEASE_NSLOTS,
-    Q_SHM_LEASE_REG, Q_SHM_LEASE_RET_PAUSE, Q_SHM_LEASE_RET_PTR, Q_SHM_LEASE_SLOT_AT,
-    Q_SHM_LEASE_SLOT_V, Q_SHM_LEDGER_GET, Q_SHM_LOC_HASH, Q_SHM_LWLOCK_TRY, Q_SHM_MY_PROCNO,
-    Q_SHM_RES_INT, Q_SHM_RET_INIT, Q_SHM_RET_OVF_ATTACH, Q_SHM_RET_SHARD, Q_SHM_RET_VIEW,
-    Q_SHM_TID_DYN_AREA, Q_SHM_TID_DYN_NOTE, Q_SHM_TID_DYN_READY, Q_SHM_TID_DYN_SH_V,
-    Q_SHM_TID_IDX_V, Q_SHM_TID_REG, Q_SHM_TID_TBL_V, Q_SHM_USLEEP10, Q_SHM_WAKE, Q_SHM_XACT_TRACK,
-    crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_void, set_invariant,
-    sift_r3_host_now_us, sift_r3_host_recovery_in_progress, sift_shm_host_backoff_no_cfi,
+    OP_INIT_SUBSYS, Q_GUC_MAX_SRV_MEM, Q_PHASE_VISIT,
+    Q_SHM_BUDGET_REG_XACT, Q_SHM_ENSURE_EXIT, Q_SHM_EXIT_AFTER_CONN, Q_SHM_LEDGER_GET, crt_q, crt_q_ptr, crt_void, set_invariant,
 };
 use crate::core_runtime::shm_budget::{
     sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat,
     sift_rs_admit_take_bytes,
 };
-use crate::r3_core_ffi::{pg_rs_call, st_try};
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
-use crate::tbc_rest_ffi::shm_combiner::{
-    CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_lead_exit, sift_rs_comb_submit,
-};
-use crate::tbc_rest_ffi::shm_dhash::{CDHashCtrlView, CDHashLocal, CDHashShardView};
-use crate::tbc_rest_ffi::shm_lease::{
-    CLeaseSlotView, sift_rs_lease_fill_exit, sift_rs_lease_grow_commit, sift_rs_lease_take_step,
-};
-use crate::tbc_rest_ffi::shm_manifest_epoch::{
-    CBackendReaderView, CStructEpochStats, sift_rs_struct_epoch_advance,
-    sift_rs_struct_epoch_clear, sift_rs_struct_epoch_enter, sift_rs_struct_epoch_floor,
-    sift_rs_struct_epoch_leave,
-};
-use crate::tbc_rest_ffi::shm_retired::CRetiredPoolsView;
-use crate::tbc_rest_ffi::shm_tid::{
-    CTidDynShardView, CTidIdxView, CTidTableView, sift_rs_shm_tid_lease_floor,
-};
-use sift_shm::RelFileLocator;
+use crate::r3_core_ffi::pg_rs_call;
+use crate::abi::sift_types::CAdmitLedger;
 
 // =========================================================================
 // 1. Exit-callback registry & Cluster memory admission (`shm_pg.c` -> Rust)
@@ -67,12 +35,6 @@ struct ExitCb {
     arg: usize,
 }
 
-#[repr(C)]
-struct CAdmitLedger {
-    committed: AtomicU64,
-    admit_spills: AtomicU64,
-    admit_denials: AtomicU64,
-}
 
 struct BudgetState {
     before_cbs: [Option<ExitCb>; SHM_BEFORE_EXIT_CBS_MAX],

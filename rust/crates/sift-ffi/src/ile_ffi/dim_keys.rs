@@ -23,24 +23,15 @@ use super::pg_leaf::{
     list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals, ptr_u64, saop_or_binary, u64_ptr,
 };
 use super::safety::{index_complete_impl, rel_security_ok_impl};
+use crate::abi::consts::{BMS_SINGLETON, JOIN_SEMI, PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RELOPT_BASEREL, RTE_RELATION, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR};
 
 const BTREE_AM_OID: u64 = 403;
-const PARAM_EXTERN: u32 = 0;
-const RELOPT_BASEREL: u64 = 0;
-const RTE_RELATION: u32 = 0;
-const RELKIND_RELATION: u32 = b'r' as u32;
-const RELKIND_MATVIEW: u32 = b'm' as u32;
 const RELKIND_INDEX: u64 = b'i' as u64;
-const BMS_SINGLETON: u64 = 1;
-const SAGG_J_INNER_EQUI: u32 = 1;
-const SAGG_J_LEFT_EQUI: u32 = 2;
 const SAGG_J_SEMI_EQUI: u32 = 3;
 const SAGG_J_ANTI_EQUI: u32 = 4;
-const SAGG_SRC_ATTR: u32 = 0;
 const OUTER_VAR: u32 = 65001;
 const INNER_VAR: u32 = 65000;
 const JOIN_INNER: u64 = 0;
-const JOIN_SEMI: u64 = 4;
 
 const TAG_SUBPLAN: i32 = 21;
 const TAG_ALT_SUBPLAN: i32 = 22;

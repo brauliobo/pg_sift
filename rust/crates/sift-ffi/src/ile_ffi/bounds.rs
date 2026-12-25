@@ -31,9 +31,6 @@ use super::pg_leaf::{
 const F_DATERANGE_DATE_DATE: u32 = 3941;
 const F_DATERANGE_DATE_DATE_TEXT: u32 = 3942;
 const RTE_SUBQUERY: u64 = 1;
-const RTE_FUNCTION: u64 = 3;
-const RTE_VALUES: u64 = 5;
-const RTE_CTE: u64 = 6;
 
 pub(crate) fn append_and_quals_impl(
     mut q: *mut c_void,
@@ -787,3 +784,4 @@ impl BoundsHost for IleBoundsHost {
 /* ---- Direct Rust C-ABI exports for int_bounds.h ---- */
 
 pub(crate) use super::bounds_exists::*;
+use crate::abi::consts::{RTE_CTE, RTE_FUNCTION, RTE_VALUES};

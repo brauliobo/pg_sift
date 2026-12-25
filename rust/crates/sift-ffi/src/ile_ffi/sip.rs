@@ -24,14 +24,12 @@ use super::pg_leaf::{
 };
 use super::sip_plan::{sift_agg_sip_begin_attrs, sip_add_key_col_impl, sip_covered_impl};
 use super::util::{rel_par_plan_impl, sift_agg_rel_open};
+use crate::abi::consts::{SIFT_SIP_PRIV_DIM_QUALS, SIFT_SIP_PRIV_FACT_QUALS, UUID_LEN};
 
-const SIFT_SIP_PRIV_FACT_QUALS: i32 = 1;
-const SIFT_SIP_PRIV_DIM_QUALS: i32 = 2;
 const SIFT_SBBF_BLOCK_BYTES: usize = 32;
 const SIFT_SIP_HDR_BYTES: usize = 576;
 const ACCESS_SHARE_LOCK: u64 = 1;
 const NO_LOCK: u64 = 0;
-const UUID_LEN: usize = 16;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

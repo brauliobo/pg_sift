@@ -37,6 +37,7 @@ thread_local! {
 }
 
 use crate::r3_core_ffi::crt::shm_host::sift_shm_host_dsa_detach;
+use crate::pg::externs::{IsInParallelMode, IsTransactionState, ReleaseBuffer, read_stream_end, sift_library_build};
 
 unsafe extern "C" {
     static sift_vis_page_cache: bool;
@@ -48,8 +49,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_dsm_deferred: [CSiftDsmDeferred; 8];
 
-    fn ReleaseBuffer(buf: i32);
-    fn read_stream_end(stream: *mut c_void);
     fn sift_rs_own(
         cx: *mut c_void,
         ptr: *mut c_void,
@@ -60,11 +59,8 @@ unsafe extern "C" {
     fn dsm_segment_handle(seg: *mut c_void) -> u32;
     fn dsm_detach(seg: *mut c_void);
     fn dsm_unpin_segment(handle: u32);
-    fn IsTransactionState() -> bool;
-    fn IsInParallelMode() -> bool;
     fn sift_col_writing() -> bool;
     fn sift_shm_first(name: *const c_char, reason: *const c_char) -> bool;
-    fn sift_library_build() -> *const c_char;
 }
 
 /* ---- Visibility host helpers (replaces src/host_pg/core_vis_pg.c) ---- */

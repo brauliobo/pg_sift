@@ -12,16 +12,13 @@ use super::{
     ERRCODE_OBJECT_NOT_IN_PREREQ, OP_COLL_PROBE, OP_DATUM_CSTR_TEXT, OP_DEFAULT_BTREE_OC,
     OP_DEPEND_BEGIN, OP_DEPEND_END, OP_DEPEND_NEXT, OP_EXPLAIN_CLOSE_GRP, OP_EXPLAIN_INDEX_STATS,
     OP_EXPLAIN_OPEN_GRP, OP_EXPLAIN_PROP_FLOAT, OP_EXPLAIN_PROP_INT, OP_EXPLAIN_PROP_TEXT,
-    OP_EXPLAIN_PROP_UINT, OP_HYB_BATCH_CHECK, OP_HYB_HEAP_CHECK, OP_HYB_HIT_NEXT, OP_HYB_PAGE_NEXT,
-    OP_HYB_SCAN_BRIDGE, OP_HYB_SCAN_QUALS, OP_HYB_SINK_CALL, OP_INIT_SUBSYS, OP_LOG_PAGES,
-    OP_MCXT_ALLOC_ZERO, OP_MCXT_CREATE_ALLOCSET, OP_OWNER_SQL, OP_PALLOC, OP_SCOPE_REFRESH_OWNER,
-    OP_SRF_INIT, OP_TUPLESTORE_PUT, OP_WAIT_LATCH, OP_WAL_CONFLICT, Q_BGW_OTHER_BUILD,
+    OP_EXPLAIN_PROP_UINT, OP_INIT_SUBSYS, OP_LOG_PAGES, OP_OWNER_SQL, OP_SCOPE_REFRESH_OWNER,
+    OP_SRF_INIT, OP_WAIT_LATCH, OP_WAL_CONFLICT, Q_BGW_OTHER_BUILD,
     Q_BGW_STAMP_BUILD, Q_CENSUS_CTXS, Q_CENSUS_KB, Q_CENSUS_LOG, Q_CENSUS_SAMPLE, Q_COLL_CTYPE_C,
     Q_COLL_UTF8_DET, Q_EXPLAIN_APPEND, Q_EXPLAIN_INIT_BUF, Q_EXPLAIN_IS_TEXT, Q_EXPLAIN_IS_VERBOSE,
-    Q_EXPLAIN_TAKE_REFUSALS, Q_EXPLAIN_WANTED, Q_IS_PAR_WORKER, Q_LIB_BUILD, Q_LIMIT_INFO,
-    Q_MCXT_DELETE, Q_OP_MEMO_BEGIN, Q_OP_MEMO_SLOT, Q_OP_MEMO_VALID, Q_OPCLASS_FAM,
+    Q_EXPLAIN_TAKE_REFUSALS, Q_EXPLAIN_WANTED, Q_IS_PAR_WORKER, Q_LIB_BUILD, Q_LIMIT_INFO, Q_OP_MEMO_BEGIN, Q_OP_MEMO_SLOT, Q_OP_MEMO_VALID, Q_OPCLASS_FAM,
     Q_SESSION_BUILD, Q_WAIT_EVENT_NEW, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_ptr,
-    crt_ret_u32, crt_ret_u64, crt_void, set_invariant, set_pg_err, sift_par_host_pfree,
+    crt_ret_u32, crt_ret_u64, crt_void, sift_par_host_pfree,
 };
 use crate::r3_core_ffi::explain_json::{
     CExplainLine, CStringInfoData, sift_explain_begin, sift_explain_end, sift_explain_int,
@@ -37,7 +34,7 @@ use crate::r3_core_ffi::small_pg::{
     sift_rs_r3_default_btree_opclass, sift_rs_r3_default_btree_opfamily,
     sift_rs_r3_follow_is_refreshing, sift_rs_r3_follow_set_refreshing, sift_rs_r3_wait,
 };
-use crate::r3_core_ffi::{pg_rs_call, st_try};
+use crate::r3_core_ffi::pg_rs_call;
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
 // ---- Explain / Wait / Collation / Opclass / Census host adapters ----

@@ -13,30 +13,26 @@ use crate::f1_tbl_dml_ffi::f1_am_slot::{
     slot_is_lazy_rs, slot_store_group_rs, slot_store_tuple_rs,
 };
 use crate::f1_tbl_dml_ffi::f1_c_prims::{
-    MemoryContextSwitchTo, dir_off, f1_buf, f1_stor_a, f1_tup, f1_xact, mcxt_reset, ptr_at, rd_at,
+    MemoryContextSwitchTo, dir_off, f1_buf, f1_stor_a, f1_tup, mcxt_reset, ptr_at, rd_at,
     rel_off, scan_off, wr_at,
 };
 use crate::f1_tbl_dml_ffi::f1_core_ops::{
-    fetch_lazy_rs, fetch_row_rs, fetch_tuple_rs, free_row_rs, nvblocks_rs, read_wbuf_page_copy_rs,
+    fetch_lazy_rs, fetch_row_rs, free_row_rs, nvblocks_rs, read_wbuf_page_copy_rs,
     refresh_rs, rowver_init, rowver_tuple_rs, store_tuple_free_rs, wbuf_page_rs,
 };
 use crate::f1_tbl_dml_ffi::f1_core_orch::{sift_tbl_page_rec, tbl_rel_impl, zero_row_ver};
-use crate::f1_tbl_dml_ffi::f1_fetch_ffi::{
-    sift_rs_f1_build_chain, sift_rs_f1_index_delete_tuples, sift_rs_f1_scan_analyze_blk,
-};
 use crate::f1_tbl_dml_ffi::f1_gscan_exec::{
-    gscan_block_rs, gscan_plain_rs, gscan_range_rs, gscan_want_rs,
+    gscan_block_rs, gscan_plain_rs, gscan_range_rs,
 };
 use crate::f1_tbl_dml_ffi::f1_leaf::{
-    CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, Q_F1_GUC_VAL, Q_F1_XID_OP, SIFT_TBL_MAX_OFF, key_tid,
+    CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, Q_F1_XID_OP, SIFT_TBL_MAX_OFF, key_tid,
 };
 use crate::f1_tbl_dml_ffi::f1_scan_exec::{
     F1BuildCtxRs, F1FetchCtxRs, ensure_scan_gscan_rs, fetch_version_rs, fetch_visible_rs,
-    scan_store_rs, seg_map_rs, sift_tbl_scan_begin, sift_tbl_scan_end,
+    scan_store_rs, seg_map_rs,
 };
 use crate::f1_tbl_dml_ffi::f1_scan_ffi::{
-    CF1IndexDelItem, CF1ScanIo, CSiftTblRowVer as ScanRowVer, sift_rs_f1_scan_bitmap_emit,
-    sift_rs_f1_scan_bitmap_page, sift_rs_f1_scan_in_range, sift_rs_f1_scan_next_ver,
+    CF1ScanIo, CSiftTblRowVer as ScanRowVer, sift_rs_f1_scan_in_range,
 };
 use crate::f1_tbl_dml_ffi::f1_scan_orch::{
     CF1ScanHostOp, sift_tbl_gscan_next, sift_tbl_gscan_prev, sift_tbl_gscan_seek_end,
@@ -57,21 +53,18 @@ use crate::r3_f1_ct_ffi::tbl_scan_reader::{
     sift_rs_f1_scan_find_vblock_seg, sift_rs_f1_scan_resolve_ordinal,
 };
 use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, heap_freetuple, tbl_q};
-use crate::r3_tbl2_ffi::tbl_pg_val;
 use crate::r3_tbl2_ffi::{R3_ERR_INTERNAL, pg_alloc_in, raise_pg_err};
-use sift_table_f1::scan_engine::INVALID_BLOCK_NUMBER;
+use crate::pg::externs::{XidInMVCCSnapshot};
+use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, SIFT_TOMB_UPDATE};
 
 const SIFT_TBL_DEL_NONE: c_int = 0;
-const SIFT_TOMB_UPDATE: u16 = 2;
 const SNAPSHOT_SELF: c_int = 1;
 const SNAPSHOT_DIRTY: c_int = 4;
-const SIFT_PAGE_DATA_OFFSET: usize = 24;
 
 unsafe extern "C" {
     static default_statistics_target: c_int;
     static SnapshotSelfData: c_void;
     static SnapshotAnyData: c_void;
-    fn XidInMVCCSnapshot(xid: u32, snap: *mut c_void) -> bool;
 }
 
 fn push_errctx_box(rel: *mut c_void) -> *mut c_void {

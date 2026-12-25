@@ -31,9 +31,9 @@ use super::cd_trail_ffi::{
 use super::{host_err, init_page_recs};
 use crate::flip4_table_f2::host_call;
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::abi::consts::SIFT_CDENT_FLAG_LEAF_ADDR;
 
 const SIFT_CDC_FOLD: c_int = 1;
-const SIFT_CDENT_FLAG_LEAF_ADDR: u8 = 1 << 4;
 
 /// C-ABI summary of one `SiftPartDesc` for `sift_rs_cdfo_fold_gens_collect`.
 #[repr(C)]

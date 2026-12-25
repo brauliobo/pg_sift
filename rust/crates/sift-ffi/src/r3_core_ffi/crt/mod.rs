@@ -45,10 +45,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::{
-    SIFT_RS_ERR_DETAIL_CAP, SIFT_RS_ERR_HINT_CAP, SIFT_RS_ERR_MSG_CAP, SiftErrBuf, SiftStatus,
+    SiftErrBuf, SiftStatus,
 };
 
-use super::{copy_cstr_u8, set_err};
+use super::set_err;
 
 /// Unified argument carrier for `sift_crt_leaf_op` (`src/host_pg/core_rt_pg.c`).
 #[repr(C)]
@@ -72,6 +72,23 @@ impl Default for SiftCrtLeafArgs {
     }
 }
 
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::{
+    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_NULL_NOT_ALLOWED,
+    ERRCODE_PROGRAM_LIMIT_EXCEEDED, ERRCODE_TRIGGER_VIOLATED, ERRCODE_UNDEFINED_FUNCTION,
+    ERRCODE_UNDEFINED_TABLE, ERRCODE_WRONG_OBJECT_TYPE, pg_sqlstate,
+};
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::{
+    sift_par_host_pfree, sift_r3_host_alloc_exact_cx, sift_r3_host_cache_create_child,
+    sift_r3_host_check_interrupts, sift_r3_host_mcxt_allocated, sift_r3_host_mcxt_chunk_ctx,
+    sift_r3_host_now_us, sift_r3_host_read_next_fxid, sift_r3_host_recovery_in_progress,
+    sift_r3_host_rel_name, sift_r3_host_rel_oid, sift_shm_host_backoff_no_cfi,
+    sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_nooom, sift_shm_host_dsa_alloc_zero_nooom,
+    sift_shm_host_dsa_free, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
+    sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
+};
+
 unsafe extern "C" {
     pub(crate) fn sift_crt_leaf_op(
         op: u32,
@@ -84,61 +101,11 @@ unsafe extern "C" {
         p1: *const c_void,
         i0: i64,
     ) -> u64;
-
-    // Preserved cross-module PG leaf symbols (also imported by sibling crates/modules).
-    pub(crate) fn sift_r3_host_rel_name(rel: *mut c_void) -> *const c_char;
-    pub(crate) fn sift_r3_host_rel_oid(rel: *mut c_void) -> u32;
-    pub(crate) fn sift_r3_host_now_us() -> i64;
-    pub(crate) fn sift_r3_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_r3_host_alloc_exact_cx(
-        parent: *mut c_void,
-        name: *const c_char,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_host_cache_create_child(
-        parent: *mut c_void,
-        name: *const c_char,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_host_mcxt_allocated(cx: *mut c_void, recurse: bool) -> usize;
-    pub(crate) fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut c_void;
-    pub(crate) fn sift_r3_host_read_next_fxid() -> u64;
-    pub(crate) fn sift_r3_host_recovery_in_progress() -> bool;
-    pub(crate) fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool);
-    pub(crate) fn sift_shm_host_lwlock_rel(lock: *mut c_void);
-    pub(crate) fn sift_shm_host_spin_lock(lock: *mut c_void);
-    pub(crate) fn sift_shm_host_spin_unlock(lock: *mut c_void);
-    pub(crate) fn sift_shm_host_dsa_addr(area: *mut c_void, dp: u64) -> *mut c_void;
-    pub(crate) fn sift_shm_host_dsa_alloc_nooom(area: *mut c_void, bytes: usize) -> u64;
-    pub(crate) fn sift_shm_host_dsa_alloc_zero_nooom(area: *mut c_void, bytes: usize) -> u64;
-    pub(crate) fn sift_shm_host_dsa_free(area: *mut c_void, dp: u64);
-    pub(crate) fn sift_shm_host_backoff_no_cfi(spins: *mut u32);
-    pub(crate) fn sift_par_host_pfree(p: *mut c_void);
     pub(crate) fn sift_fc_host_my_pid() -> i32;
 }
 
-/// Encodes a 5-character PostgreSQL SQLSTATE (`MAKE_SQLSTATE`).
-#[inline]
-pub(crate) const fn pg_sqlstate(code: &[u8; 5]) -> u32 {
-    (((code[0].wrapping_sub(b'0')) & 0x3F) as u32)
-        + ((((code[1].wrapping_sub(b'0')) & 0x3F) as u32) << 6)
-        + ((((code[2].wrapping_sub(b'0')) & 0x3F) as u32) << 12)
-        + ((((code[3].wrapping_sub(b'0')) & 0x3F) as u32) << 18)
-        + ((((code[4].wrapping_sub(b'0')) & 0x3F) as u32) << 24)
-}
-
-pub(crate) const ERRCODE_WRONG_OBJECT_TYPE: u32 = pg_sqlstate(b"42809");
-pub(crate) const ERRCODE_INSUFFICIENT_PRIVILEGE: u32 = pg_sqlstate(b"42501");
 pub(crate) const ERRCODE_OBJECT_NOT_IN_PREREQ: u32 = pg_sqlstate(b"55000");
-pub(crate) const ERRCODE_FEATURE_NOT_SUPPORTED: u32 = pg_sqlstate(b"0A000");
-pub(crate) const ERRCODE_INVALID_PARAM: u32 = pg_sqlstate(b"22023");
-pub(crate) const ERRCODE_NULL_NOT_ALLOWED: u32 = pg_sqlstate(b"22004");
-pub(crate) const ERRCODE_UNDEFINED_TABLE: u32 = pg_sqlstate(b"42P01");
-pub(crate) const ERRCODE_UNDEFINED_FUNCTION: u32 = pg_sqlstate(b"42883");
-pub(crate) const ERRCODE_TRIGGER_VIOLATED: u32 = pg_sqlstate(b"39P01");
-pub(crate) const ERRCODE_PROGRAM_LIMIT_EXCEEDED: u32 = pg_sqlstate(b"54000");
+pub(crate) const ERRCODE_INVALID_PARAM: u32 = crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
 
 /// Populates `err` with a specific PostgreSQL SQLSTATE so `sift_pg_raise_status`
 /// emits `ereport(ERROR, errcode(sqlstate), ...)` after unwinding Rust locals.

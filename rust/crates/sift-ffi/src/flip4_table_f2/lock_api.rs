@@ -14,7 +14,7 @@ use super::lock_mxid::{
     sift_rs_mx_held_mode, sift_rs_mx_live,
 };
 use super::lock_spill::{
-    CSpillHostOps, sift_rowlock_spill_can_write, sift_rs_esc_eff_caps,
+    sift_rowlock_spill_can_write, sift_rs_esc_eff_caps,
     sift_rs_rowlock_spill_consume_batches, sift_rs_rowlock_spill_merge_batches,
     sift_rs_rowlock_spill_reset, sift_rs_rowlock_spill_write_run,
 };
@@ -35,9 +35,7 @@ use crate::r3_tbl2_ffi::pg_leaf::lock::{
 };
 
 unsafe extern "C" {
-    fn TransactionIdIsCurrentTransactionId(xid: u32) -> bool;
     fn GetCurrentTransactionId() -> u32;
-    fn GetCurrentSubTransactionId() -> u32;
 }
 
 unsafe extern "C" fn touched_spill_cb(
@@ -328,11 +326,11 @@ use crate::r3_tbl2_ffi::lock_tier1::{
     sift_tbl_rowlock_map, sift_tbl_rowlock_unlock,
 };
 use crate::r3_tbl2_ffi::{tbl_pg_val, tbl_pg_void};
+use crate::pg::externs::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
+use crate::abi::consts::{SIFT_ESC_PART_ALL, SIFT_SPEC_NONE};
 
 const LW_EXCLUSIVE: c_int = 0;
 const LW_SHARED: c_int = 1;
-const SIFT_SPEC_NONE: c_int = 0;
-const SIFT_ESC_PART_ALL: u64 = 0;
 
 unsafe extern "C" {
     fn sift_pg_mxid_precedes(a: u32, b: u32) -> bool;

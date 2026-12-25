@@ -41,8 +41,8 @@ use super::{
     pg_call, recovery_in_progress, server_host_ptr, sift_cache_discard_all, sift_cache_total_bytes,
     sift_may_read_stats, sift_vm_rmgr_active,
 };
+use crate::abi::consts::REGCLASSOID;
 
-const REGCLASSOID: u32 = 2205;
 const SIFT_MHIST_MANUAL: u8 = 1;
 const SIFT_MHIST_HAS_BLOCKS: u8 = 2;
 

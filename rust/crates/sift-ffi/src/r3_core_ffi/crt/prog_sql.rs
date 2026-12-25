@@ -5,10 +5,10 @@ use super::cache_prog::{
     sift_r3_host_prog_resource_count,
 };
 use super::{
-    OP_DATUM_CSTR_TEXT, OP_DATUM_NUM_U64, OP_DATUM_NUMERIC_SUB, OP_DATUM_TEXT_ARR_CSV,
+    OP_DATUM_CSTR_TEXT, OP_DATUM_NUM_U64, OP_DATUM_TEXT_ARR_CSV,
     OP_EXPLAIN_CLOSE_GRP, OP_EXPLAIN_OPEN_GRP, OP_EXPLAIN_PROP_INT, OP_EXPLAIN_PROP_TEXT,
     OP_EXPLAIN_PROP_UINT, OP_LIM_DEFAULTS_ARR, OP_PROG_PHASE_INPUTS, OP_PROG_RES_BOUND,
-    OP_SRF_INIT, OP_TUPLESTORE_PUT, Q_BOUNDS_DIGEST, Q_BOUNDS_VER, Q_DSM_CODE_ID, Q_MY_DB,
+    OP_SRF_INIT, Q_BOUNDS_DIGEST, Q_BOUNDS_VER, Q_DSM_CODE_ID,
     Q_PHASES_PTR, Q_RES_LABELS_PTR, Q_RESOURCES_PTR, crt_q, crt_q_ptr, crt_ret_ptr, crt_ret_u64,
     crt_void,
 };
@@ -22,7 +22,7 @@ const IO_LOCAL_BLKS_READ: usize = 5;
 const IO_LOCAL_BLKS_WRITTEN: usize = 7;
 const IO_TEMP_BLKS_READ: usize = 8;
 use super::cache_prog::sift_r3_host_my_db;
-use crate::r3_core_ffi::{R3PhaseVisit, cstr_or_empty, st_try};
+use crate::r3_core_ffi::{R3PhaseVisit, cstr_or_empty};
 
 // ---- Progress SQL SRF & Explain orchestration (moved completely from `core_cache_prog.c`) ----
 

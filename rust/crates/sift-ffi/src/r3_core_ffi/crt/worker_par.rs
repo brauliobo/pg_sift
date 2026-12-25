@@ -8,7 +8,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{
-    ERRCODE_INSUFFICIENT_PRIVILEGE, OP_INIT_SUBSYS, OP_OPS_FORGET_DEL, OP_OPS_INDEX_RETIRE,
+    OP_INIT_SUBSYS,
     OP_OPS_OBJ_ACCESS, OP_PAR_BARRIER_AW, OP_PAR_CV_SLEEP, OP_PAR_END, OP_PAR_ENTER,
     OP_PAR_LAUNCH_CORE, OP_PAR_LAUNCH_WRK, OP_PAR_SETUP, OP_PAR_WAIT, OP_PAR_WAIT_FIN,
     OP_PAR_WRK_BEGIN, OP_PAR_WRK_END, OP_WRK_REG_BGW, OP_WRK_STAMP_OK, OP_WRK_SUBJECT,
@@ -16,10 +16,10 @@ use super::{
     Q_OPS_CAN_TRACK, Q_OPS_EMIT_LOG, Q_OPS_IN_PEND_DEL, Q_OPS_LOG_MIN, Q_PAR_BAR_ATTACH,
     Q_PAR_BAR_DETACH, Q_PAR_BAR_INIT, Q_PAR_BAR_PTRS, Q_PAR_CV_BCAST, Q_PAR_CV_CANCEL,
     Q_PAR_CV_PREP, Q_PAR_LDR_PART, Q_PAR_REG_EXIT, Q_PAR_STOP, Q_PAR_TERM, Q_REG_SYSCACHE_CB,
-    Q_REL_IS_PLAIN_SLOW, Q_REL_KIND_AND_NAME, Q_STMT_START_TS, Q_TEST_PLAN_WORK_STR,
+    Q_REL_IS_PLAIN_SLOW, Q_STMT_START_TS,
     Q_WRK_BGW_TYPE, Q_WRK_LEASE_MS, Q_WRK_MAX_GUC, Q_WRK_MAX_PROCS, Q_WRK_NAP_IO,
     Q_WRK_QUEUE_ENTER_IO, Q_WRK_REFUSED, Q_WRK_REG_HELD_EXIT, Q_WRK_SLOTS, crt_q, crt_q_bool,
-    crt_q_ptr, crt_ret_bool, crt_ret_i32, crt_ret_ptr, crt_void, set_invariant, set_pg_err,
+    crt_q_ptr, crt_ret_bool, crt_ret_i32, crt_ret_ptr, crt_void, set_invariant,
 };
 use crate::r3_core_ffi::dispatch::{
     sift_rs_r3_dispatch_count, sift_rs_r3_dispatch_rel_is_plain, sift_rs_r3_dispatch_subxact,
@@ -36,7 +36,7 @@ use crate::r3_core_ffi::worker::{
     CWorkerMainFn, sift_rs_r3_worker_get_main, sift_rs_r3_worker_ok, sift_rs_r3_worker_register,
     sift_rs_r3_worker_release_self, sift_rs_r3_worker_started,
 };
-use crate::r3_core_ffi::{CRelFileLocator, cstr_or_empty, pg_rs_call};
+use crate::r3_core_ffi::{CRelFileLocator, pg_rs_call};
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
 // ---- Worker host adapters ----

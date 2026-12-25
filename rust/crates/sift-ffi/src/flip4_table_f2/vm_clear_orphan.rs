@@ -2,11 +2,10 @@
 //! `#![forbid(unsafe_code)]` `sift_table_f2::vm::state`.
 
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 use sift_table_f2::vm::state::{VmClearTracker, vm_counts_stored, vm_merge_ranges, vm_orphan_hash};
@@ -52,10 +51,8 @@ use crate::r3_tbl2_ffi::pg_leaf::vm::{
     vmc_lock_stripe_try as sift_pg_vmc_lock_stripe_try, vmo_ensure as sift_pg_vmo_ensure,
     vmo_my_db as sift_pg_vmo_my_db, vmo_relid as sift_pg_vmo_relid, vmo_visit as sift_pg_vmo_visit,
 };
+use crate::pg::externs::{sift_pg_tbl_rel_name};
 
-unsafe extern "C" {
-    fn sift_pg_tbl_rel_name(rel: *mut c_void) -> *const c_char;
-}
 
 /* ---- Plain Rust helpers (also used by `tests/flip4_table_f2_ffi.rs`) ---- */
 

@@ -10,6 +10,7 @@ use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 
 use sift_shm::RelFileLocator;
+use crate::pg::externs::{sift_shm_host_spin_lock, sift_shm_host_spin_unlock};
 
 // ============================================================================
 // 1. Manifest Invalidation Listener Dispatch (`src/core/shm/manifest.c`)
@@ -366,7 +367,3 @@ pub(crate) unsafe extern "C" fn sift_rs_struct_epoch_floor(
     floor
 }
 
-unsafe extern "C" {
-    fn sift_shm_host_spin_lock(lock: *mut c_void);
-    fn sift_shm_host_spin_unlock(lock: *mut c_void);
-}

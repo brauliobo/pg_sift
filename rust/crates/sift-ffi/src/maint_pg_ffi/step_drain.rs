@@ -6,76 +6,53 @@
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::plan_pg_ffi::err_sqlstate;
 use crate::r3_ajsp_ffi::maint_orch_ext::sift_maint_async_enabled;
 use crate::r3_ajsp_ffi::maint_quar_entry_ffi::{
-    promote_locked, sift_index_quarantined, sift_mops_f1_step, sift_mops_of,
+    sift_index_quarantined, sift_mops_f1_step, sift_mops_of,
     sift_quarantine_for_crash, sift_quarantine_mark,
 };
 use crate::r3_ajsp_ffi::maint_step::{
-    CBackendRelHold, sift_maint_step_cap_yielded, sift_maint_step_lock_yielded,
-    sift_rs_drain_stack_full, sift_rs_drain_stack_pop, sift_rs_drain_stack_push,
-    sift_rs_maint_build_matches, sift_rs_maint_classify_pg_error, sift_rs_maint_step_cold_paced,
+    sift_maint_step_cap_yielded, sift_maint_step_lock_yielded, sift_rs_maint_classify_pg_error, sift_rs_maint_step_cold_paced,
     sift_rs_maint_step_set_cap_yielded, sift_rs_maint_step_set_cold_admitted,
     sift_rs_maint_step_set_lock_yielded, sift_rs_maint_step_uses_row_excl,
-    sift_rs_maint_step_watch_add, sift_rs_maint_step_watch_list, sift_rs_vac_holds_drain,
-    sift_rs_vac_holds_empty, sift_rs_vac_holds_end, sift_rs_vac_holds_full,
-    sift_rs_vac_holds_get_seq, sift_rs_vac_holds_has, sift_rs_vac_holds_promote_subxact,
-    sift_rs_vac_holds_push, sift_rs_vac_holds_set_seq,
+    sift_rs_maint_step_watch_add, sift_rs_maint_step_watch_list,
 };
-use crate::r3_core_ffi::dispatch::sift_xact_touch;
-use crate::r3_core_ffi::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
 use crate::r3_core_ffi::worker::{sift_worker_in_queue, sift_worker_tier};
-use crate::r3_csys_ffi::dsmreg_entry::sift_dsm_find_build;
-use crate::tbc_rest_ffi::maint_claim::{
-    sift_maint_complete, sift_maint_db_purge, sift_maint_part_purge_vacuum,
-    sift_maint_rel_purge_vacuum,
-};
-use crate::tbc_rest_ffi::maint_db::{
-    sift_maint_db_hold, sift_maint_db_release, sift_maint_db_workers, sift_maint_rel_claimed,
-    sift_maint_rel_held_locked, sift_maint_rel_hold, sift_maint_rel_release,
-};
+use crate::tbc_rest_ffi::maint_claim::sift_maint_complete;
+use crate::tbc_rest_ffi::maint_db::sift_maint_rel_held_locked;
 use crate::tbc_rest_ffi::maint_snapshot::{sift_maint_note_job_err, sift_maint_note_skip};
 use crate::tbc_rest_ffi::maint_types::{
-    CMaintClaim, CMaintHost, CMaintTicket, SIFT_MK_BM25_MERGE, SIFT_MK_DERIVED_REFRESH,
+    CMaintClaim, CMaintHost, SIFT_MK_BM25_MERGE, SIFT_MK_DERIVED_REFRESH,
     SIFT_MK_QUARANTINE_MARK, SIFT_MK_TAIL_SHRINK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED,
     SIFT_MSTEP_DONE, SIFT_MSTEP_GONE, SIFT_TIER_P2,
 };
-use crate::tbc_rest_ffi::shm_manifest_epoch::sift_shm_manifest_invalidate_db;
 
-use super::core_ops::{
-    CMaintOpsHead, sift_maint_lock, sift_maint_unlock, sift_mops_cut_free_end,
-    sift_mops_open_maintain,
-};
 use super::pace_crash::{
     sift_maint_crash_clear_count, sift_maint_crash_quarantine_reason,
     sift_maint_standby_blocks_tail, sift_maint_sync_standby_lag,
 };
 use super::pacer::{
-    sift_maint_worker_options, sift_pacer_cold_ready, sift_pacer_defer_db, sift_pacer_forget_db,
+    sift_maint_worker_options, sift_pacer_cold_ready, sift_pacer_defer_db,
     sift_pacer_note_lock_yield,
 };
 use super::runtime::{
     sift_maint_note_tail_deferred, sift_maint_skip, sift_maint_step_active,
-    sift_maint_step_progressed, sift_maint_table, sift_maint_wake_here,
+    sift_maint_step_progressed, sift_maint_table,
 };
 use super::sched::{
-    host_lock_shared, host_unlock, sift_maint_reap, sift_maint_release_pid, sift_maint_request_seq,
+    host_lock_shared, host_unlock, sift_maint_release_pid,
     sift_maint_step_interrupted,
 };
 use super::{
-    ACCESS_SHARE_LOCK, B_BG_WORKER, CBackendActivity, ROW_EXCLUSIVE_LOCK,
-    SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES, SIFT_FORMAT_MAJOR,
+    B_BG_WORKER, ROW_EXCLUSIVE_LOCK,
+    SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR,
     SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_PACER_OLTP,
     SIFT_SKIP_PAUSED, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM,
-    SIFT_STANDBY_DEFER_LAG, SiftPmLeafArgs, fetch_shmem_ptrs, leaf_op, leaf_q, my_db_id,
-    my_proc_num, now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr,
-    sift_am_oid_is_derived, sift_damage_caught, sift_dsm_code_id, wal_bytes_now,
+    SIFT_STANDBY_DEFER_LAG, SiftPmLeafArgs, leaf_op, leaf_q, my_db_id, now_ts, pg_call,
+    sift_am_oid_is_derived, sift_damage_caught, wal_bytes_now,
 };
 
-pub(super) const SIFT_STEP_DONE: c_int = 1;
 pub(super) const SIFT_GOAL_ANY: c_int = 0;
 
 thread_local! {
@@ -538,3 +515,4 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
 }
 
 pub use super::step_drain_ops::*;
+pub(super) use crate::abi::consts::SIFT_STEP_DONE;

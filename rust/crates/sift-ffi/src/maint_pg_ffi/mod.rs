@@ -24,6 +24,7 @@ use sift_host::SiftError;
 
 use crate::guard::host_try;
 pub(crate) use crate::plan_pg_ffi::SiftPmLeafArgs;
+pub(crate) use crate::abi::consts::{SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_REL_HOLDS, SIFT_MEM_MIN_MAINT_BYTES, SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE, SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM, SIFT_WK_TBL_SETTLE};
 
 pub(crate) const ACCESS_SHARE_LOCK: i64 = 1;
 pub(crate) const ROW_EXCLUSIVE_LOCK: i64 = 3;
@@ -33,36 +34,17 @@ pub(crate) const EXCLUSIVE_LOCK: i64 = 7;
 pub(crate) const RELPERSISTENCE_TEMP: u8 = b't';
 pub(crate) const B_BACKEND: i64 = 1;
 pub(crate) const B_BG_WORKER: i64 = 5;
-pub(crate) const STATE_RUNNING: i32 = 3;
 pub(crate) const PGC_S_DATABASE: u64 = 6;
 pub(crate) const PGC_S_USER: u64 = 7;
 
 pub(crate) const SIFT_MAINT_SLOTS: usize = 65_536;
-pub(crate) const SIFT_MAINT_MAX_WORKERS: usize = 256;
-pub(crate) const SIFT_MAINT_REL_HOLDS: usize = 64;
 pub(crate) const SIFT_MAINT_IDLE_NAPS: i32 = 2;
 pub(crate) const SIFT_MAINT_YIELD_CHECK_US: i64 = 100_000;
 pub(crate) const SIFT_STANDBY_DEFER_LAG: u64 = 64 * 1024 * 1024;
 pub(crate) const SIFT_F2_PACE_UNIT_PAGES: u64 = 16;
-pub(crate) const SIFT_MEM_MIN_MAINT_BYTES: usize = 1024 * 1024;
 pub(crate) const SIFT_FORMAT_MAJOR: u32 = 1;
-pub(crate) const SIFT_BGW_BUILD_OFFSET: usize = 112;
-pub(crate) const SIFT_DSM_CODE_ID_BYTES: usize = 16;
 
-pub(crate) const SIFT_MAINT_MODE_OFF: u32 = 0;
-pub(crate) const SIFT_MAINT_MODE_DYNAMIC: u32 = 2;
-pub(crate) const SIFT_MAINT_MODE_LAUNCHER: u32 = 3;
 
-pub(crate) const SIFT_SKIP_NONE: u32 = 0;
-pub(crate) const SIFT_SKIP_LOCK_BUSY: u32 = 1;
-pub(crate) const SIFT_SKIP_PACER_OLTP: u32 = 2;
-pub(crate) const SIFT_SKIP_ERROR: u32 = 4;
-pub(crate) const SIFT_SKIP_QUARANTINED: u32 = 6;
-pub(crate) const SIFT_SKIP_PREPARED_XACT: u32 = 7;
-pub(crate) const SIFT_SKIP_STANDBY_STREAM: u32 = 8;
-pub(crate) const SIFT_SKIP_STANDBY_LAG: u32 = 9;
-pub(crate) const SIFT_SKIP_CAP_REACHED: u32 = 15;
-pub(crate) const SIFT_SKIP_PAUSED: u32 = 16;
 
 pub(crate) const SIFT_PACE_FULL: u32 = 0;
 pub(crate) const SIFT_PACE_MODERATE: u32 = 1;
@@ -72,7 +54,6 @@ pub(crate) const SIFT_PACE_DEFERRED: u32 = 3;
 pub(crate) const SIFT_JOB_VACUUM: c_int = 4;
 pub(crate) const SIFT_WK_BM25_READ_PROMOTE: u32 = 1;
 pub(crate) const SIFT_WK_COL_READ_PROMOTE: u32 = 3;
-pub(crate) const SIFT_WK_TBL_SETTLE: u32 = 8;
 pub(crate) const SIFT_DTRIG_NONE: u32 = 0;
 pub(crate) const SIFT_MAINT_REAPED: i32 = 6;
 

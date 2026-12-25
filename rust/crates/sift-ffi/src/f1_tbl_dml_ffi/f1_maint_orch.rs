@@ -5,7 +5,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use super::f1_core_orch::{

@@ -1,7 +1,7 @@
 //! Shared flat Format 1 PG/C-storage leaf primitives (`op 300..304`),
 //! verified C-ABI field helpers, and direct Rust imports for all `f1_*_exec` modules.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
@@ -10,6 +10,9 @@ use sift_host::SiftError;
 
 use crate::guard::host_try;
 use crate::r3_tbl2_ffi::tbl_leaf::{SiftTblLeafArgs, tbl_call};
+pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, UnlockReleaseBuffer, sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+pub(crate) use crate::abi::sift_types::CSiftColVerSum;
+pub(crate) use crate::abi::sift_types::CSiftTblScanState;
 
 pub(crate) const OP_F1_PG_BUF: u32 = 300;
 pub(crate) const OP_F1_PG_XACT: u32 = 301;
@@ -18,15 +21,6 @@ pub(crate) const OP_F1_STOR_A: u32 = 303;
 pub(crate) const OP_F1_STOR_B: u32 = 304;
 
 unsafe extern "C" {
-    pub(crate) fn sift_host_pg_mcxt_create_small(
-        parent: *mut HostMemCtx,
-        name: *const c_char,
-        out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf)
-    -> SiftStatus;
     pub(crate) fn sift_host_mcxt_register_cb(
         cx: *mut HostMemCtx,
         func: unsafe extern "C" fn(*mut c_void),
@@ -35,8 +29,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
     static mut CurrentMemoryContext: *mut c_void;
     static XactIsoLevel: c_int;
-    pub(crate) fn MemoryContextMemAllocated(context: *mut c_void, recurse: bool) -> usize;
-    pub(crate) fn UnlockReleaseBuffer(buffer: c_int);
     pub(crate) fn sift_dir_version(rel: *mut c_void) -> u32;
 }
 
@@ -256,10 +248,7 @@ pub(crate) mod rel_off {
     pub const WBUF: usize = 40;
     pub const WBUF_VER: usize = 48;
     pub const TOMB: usize = 56;
-    pub const HOPS: usize = 424;
-    pub const HOPS_GEN: usize = 432;
     pub const LAYOUT: usize = 464;
-    pub const GCACHE: usize = 472;
     pub const FRESH: usize = 480;
     pub const DEFRAG_TOMBS: usize = 488;
     pub const DEFRAG_SCANS: usize = 496;
@@ -284,21 +273,12 @@ pub(crate) mod dir_off {
 
 /// Verified offsets of columnar F1 structs (`SiftCol*`).
 pub(crate) mod col_off {
-    pub const VEC_SIZE: usize = 88;
-    pub const VEC_N: usize = 4;
     pub const VEC_DICT: usize = 32;
     pub const VEC_VOFF: usize = 40;
     pub const VEC_VBYTES: usize = 48;
     pub const VEC_NULLS: usize = 56;
     pub const VEC_OVF: usize = 64;
-    pub const UNIT_SIZE: usize = 40;
-    pub const UNIT_SB: usize = 8;
     pub const UNIT_NROWS: usize = 12;
-    pub const UNIT_NSU: usize = 20;
-    pub const SEL_SIZE: usize = 24;
-    pub const SEL_NWORDS: usize = 4;
-    pub const SEL_COUNT: usize = 8;
-    pub const SEL_BITS: usize = 16;
     pub const SCHEMA_NCOLS: usize = 0;
     pub const SCHEMA_KINDS: usize = 10;
     pub const SCHEMA_COLS: usize = 16;
@@ -450,28 +430,7 @@ pub(crate) mod scan_off {
     pub const HTUP_TABLE_OID: usize = 12;
 }
 
-/// Verified offsets of `SiftTblScanState` (size 40).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftTblScanState {
-    pub st: *mut c_void,
-    pub wbuf: *mut c_void,
-    pub nwbuf: c_int,
-    pub _pad: u32,
-    pub vers: *mut c_void,
-    pub snapshot: *mut c_void,
-}
 
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CSiftColVerSum {
-    pub any: bool,
-    pub frozen_rows: bool,
-    pub _pad: [u8; 2],
-    pub xmin_lo: u32,
-    pub xmin_hi: u32,
-    pub cmin_hi: u32,
-}
 
 #[repr(C)]
 #[derive(Copy, Clone)]

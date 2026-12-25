@@ -9,6 +9,7 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::sift_r3_host_rel_oid;
+use crate::pg::externs::{sift_r3_host_recovery_in_progress};
 
 const SCANS_EXACT: u64 = 64;
 const SIFT_META_READS: usize = 3;
@@ -56,7 +57,6 @@ pub struct CReadsPendingItem {
 }
 
 unsafe extern "C" {
-    fn sift_r3_host_recovery_in_progress() -> bool;
     fn sift_catalog_write_ok() -> bool;
 }
 

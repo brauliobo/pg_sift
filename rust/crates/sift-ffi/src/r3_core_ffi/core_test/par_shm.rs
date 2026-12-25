@@ -1,7 +1,7 @@
 //! Parallel morsel, par_group, par_barrier, DSM registry, and SHM lease SQL tests
 //! (`#[cfg(feature = "testing")]`), replacing `src/host_pg/core_test_par_shm_pg.c`.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
@@ -19,25 +19,21 @@ use crate::r3_core_ffi::core_test::{
 };
 use crate::r3_core_ffi::sift_fmix64;
 use crate::r3_f1_ct_ffi::f1_host::{
-    GetCurrentTimestamp, PG_ELEVEL_ERROR, PG_ELEVEL_LOG, PG_ELEVEL_NOTICE, SiftF1PgArgs, pg_query,
+    GetCurrentTimestamp, PG_ELEVEL_NOTICE, SiftF1PgArgs, pg_query,
     raise_ereport,
 };
+use crate::pg::externs::{kill};
+use crate::abi::consts::{ERRCODE_INTERNAL_ERROR, ERRCODE_INVALID_PARAMETER_VALUE, SIFT_MAINT_TIER_DEFAULT, SIFT_PAR_MAX_THREADS, SIFT_SHM_TID_LEASES, SIFT_TID_LEASE_CLAIMING};
 
 const KEY_SHARED: u64 = 0x5200_0000_0000_0003;
 const KEY_TEST: u64 = 0x5100_0000_0000_0101;
 const SIFT_PAR_SHM_ALIGN: usize = 256;
 const SIFT_PAR_GROUP_LOW: u32 = 4096;
-const SIFT_PAR_MAX_THREADS: usize = 256;
 const SIFT_DSM_DEFERRED_MAX: usize = 8;
-const SIFT_SHM_TID_LEASES: usize = 4096;
-const SIFT_TID_LEASE_CLAIMING: u32 = u32::MAX;
 const SIFT_B0_SITES: usize = 4;
 const SIFT_MK_COMPACT_PART: i32 = 3;
-const SIFT_MAINT_TIER_DEFAULT: i32 = -1;
 const PG_ELEVEL_FATAL: i64 = 22;
-const ERRCODE_INTERNAL_ERROR: u32 = make_sqlstate(*b"XX000");
 const ERRCODE_ADMIN_SHUTDOWN: u32 = make_sqlstate(*b"57P01");
-const ERRCODE_INVALID_PARAMETER_VALUE: u32 = make_sqlstate(*b"22023");
 const ERRCODE_INSUFFICIENT_RESOURCES: u32 = make_sqlstate(*b"53000");
 
 static LAYOUT_PROBE_STAMP: AtomicI32 = AtomicI32::new(0);
@@ -289,10 +285,7 @@ pub(crate) fn par_fill_cb(
 ) -> bool {
     let t = unsafe { &mut *(arg.cast::<ParTestState>()) };
     if t.cancel_at > 0 && t.units.fetch_add(1, Ordering::Relaxed) + 1 == t.cancel_at {
-        unsafe extern "C" {
-            fn kill(pid: c_int, sig: c_int) -> c_int;
-        }
-        unsafe { kill(t.pid, 2) }; // SIGINT
+                unsafe { kill(t.pid, 2) }; // SIGINT
     }
     unsafe {
         let bp = batch.cast::<u8>();

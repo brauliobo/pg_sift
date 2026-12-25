@@ -17,10 +17,10 @@ use super::{
     CRelFileLocator, copy_cstr, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_rel_name,
     sift_r3_host_rel_oid, sift_r3_host_xact_touch,
 };
+use crate::abi::consts::USECS_PER_MINUTE;
 
 const WARN_SLOTS: usize = 8;
 const SIFT_WARN_KINDS: usize = 2;
-const USECS_PER_MINUTE: i64 = 60 * 1_000_000;
 
 #[derive(Clone, Copy, Default)]
 struct WarnSeen {

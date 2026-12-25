@@ -2,7 +2,7 @@
 
 use super::cache_prog::{
     sift_r3_host_mcxt_delete, sift_r3_host_my_db, sift_r3_host_phase_visit,
-    sift_r3_host_prog_phase_count, sift_r3_host_prog_test_off,
+    sift_r3_host_prog_phase_count,
 };
 use super::prog_sql::{
     Fields, IO_NAMES, PROG_LOSSES, PROG_STATES, Reading, ReportCtx, SIFT_BOUND_OBSERVED,
@@ -11,32 +11,25 @@ use super::prog_sql::{
     phases_slice, resources_slice,
 };
 use super::{
-    ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, OP_DATUM_NUMERIC_SUB,
-    OP_MCXT_CREATE_ALLOCSET, OP_PROG_PHASE_INPUTS, OP_PROG_ROW_VIS_SYS, OP_PROG_TEST_OPEN,
+    OP_DATUM_NUMERIC_SUB,
+    OP_MCXT_CREATE_ALLOCSET, OP_PROG_ROW_VIS_SYS,
     OP_SRF_INIT, OP_TUPLESTORE_PUT, Q_BOUNDS_DIGEST, Q_BOUNDS_VER, Q_EXPLAIN_IS_TEXT,
-    Q_MAY_READ_STATS, Q_MCXT_RESET, Q_MCXT_SWITCH, Q_PROG_CLOSE_REL, Q_PROG_CONSTS, Q_USER_IDS,
+    Q_MAY_READ_STATS, Q_MCXT_RESET, Q_MCXT_SWITCH, Q_USER_IDS,
     Q_WAIT_EVENT_NAME, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_ptr, crt_ret_u64,
-    crt_void, set_pg_err,
+    crt_void,
 };
 use crate::r3_core_ffi::progress::{
-    CBoundValue, CProgressHandle, CProgressRow, CProgressSample, IO_COUNT, IO_PAGES,
-    IO_TEMP_BLKS_WRITTEN, IO_WAL_BYTES, IO_WAL_RECORDS, PROGRESS_HISTORY, PROGRESS_PARTICIPANTS,
+    CBoundValue, CProgressRow, CProgressSample, IO_COUNT, IO_PAGES,
+    IO_TEMP_BLKS_WRITTEN, IO_WAL_BYTES, IO_WAL_RECORDS, PROGRESS_PARTICIPANTS,
     PROGRESS_SPILLING, PROGRESS_TRUNCATED, PROGRESS_WAITING, SIFT_JOB_NONE, SIFT_JOB_ROLLUP,
     sift_progress_last, sift_progress_visit,
-};
-#[cfg(feature = "testing")]
-use crate::r3_core_ffi::progress_ops::sift_progress_test_state;
-use crate::r3_core_ffi::progress_ops::{
-    sift_progress_attach, sift_progress_build, sift_progress_build_end, sift_progress_build_rows,
-    sift_progress_detach, sift_progress_end, sift_progress_enter, sift_progress_inputs,
-    sift_progress_page, sift_progress_reservation,
 };
 use crate::r3_core_ffi::progress_sql::{
     sift_progress_sum, sift_rs_r3_prog_count_workers, sift_rs_r3_prog_format_reason,
     sift_rs_r3_prog_operation, sift_rs_r3_prog_pages_to_bytes,
 };
 use crate::r3_core_ffi::worker::sift_job_name;
-use crate::r3_core_ffi::{R3PhaseVisit, cstr_or_empty, pg_rs_call, st_try};
+use crate::r3_core_ffi::{R3PhaseVisit, cstr_or_empty, pg_rs_call};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -834,7 +827,7 @@ unsafe fn progress_legacy_inner(
     if !vis {
         return SiftStatus::Ok;
     }
-    let mut sum = unsafe { sift_progress_sum(r) };
+    let sum = unsafe { sift_progress_sum(r) };
     let mut v = [0usize; 17];
     let mut nulls = [false; 17];
     let mut rbuf = [0 as c_char; 160];

@@ -26,8 +26,8 @@ use crate::am_table_ffi::f1_gorder_read::{
 use crate::am_table_ffi::f1_gorder_seek::{SiftCGOrdDirC, SiftCGOrdGrpC, encode_grp_pack_vec};
 use crate::am_table_ffi::host_helpers::{host_limit, si_append};
 use crate::c_host::{sift_host_buffile_create_temp, sift_host_buffile_write};
+use crate::abi::consts::SIFT_GQ_Q;
 
-const SIFT_GQ_Q: u32 = 4;
 const SIFT_ESET_BLOCK: usize = 512;
 
 /// C-ABI mirror of `SiftEnt` in `src/col/f1/spool.h`.

@@ -14,12 +14,12 @@ use crate::c_host::CAbiHost;
 
 #[cfg(feature = "testing")]
 use crate::am_table_ffi::f1_gorder_meta::sift_test_col_gorder_seek;
+use crate::abi::consts::SIFT_GQ_Q;
 
 pub(crate) const SIFT_CGORD_POS_MAX_GAP: i64 = 1024;
 const SIFT_CGORD_TIE_RUN: u32 = 8;
 const SIFT_CGORD_SEEK_MAX_PCT: i64 = 115;
 const SIFT_CGORD_POS_MAX_PCT: i64 = 75;
-const SIFT_GQ_Q: u32 = 4;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct OrdEnt {

@@ -11,18 +11,8 @@ use sift_table_f1::gcache_engine::{F1BulkPlan, F1GroupCache, F1VerGroup, SIFT_TB
 use sift_table_f1::mvcc::VerSum;
 
 use crate::guard::{opt_slice, opt_slice_mut};
+pub use crate::abi::sift_types::CSiftColVerSum;
 
-/// C-ABI mirror of `SiftColVerSum` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColVerSum {
-    pub any: bool,
-    pub frozen_rows: bool,
-    pub _pad: [u8; 2],
-    pub xmin_lo: u32,
-    pub xmin_hi: u32,
-    pub cmin_hi: u32,
-}
 
 thread_local! {
     static F1_GCACHES: RefCell<HashMap<usize, F1GroupCache>> = RefCell::new(HashMap::new());

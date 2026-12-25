@@ -9,13 +9,12 @@ use std::ffi::CString;
 use sift_abi::SiftErrBuf;
 
 use crate::r3_core_ffi::core_test::{SiftCoreTestArgs, ct_op, sift_core_test_guc_var};
+use crate::abi::consts::{SIFT_DIR_FLAT_MAX, SIFT_DIR_POLICY_MAX};
 
 const GUC_UNIT_KB: u32 = 0x0100_0000;
 const SIFT_GROUPED_MIN_DF: i32 = 8192;
 const SIFT_INLINE_MAX: i32 = 2;
 const SIFT_SEGFMT_FMT11: i32 = 11;
-const SIFT_DIR_POLICY_MAX: i32 = 1024;
-const SIFT_DIR_FLAT_MAX: i32 = 128;
 const SIFT_CONTRIB_MAX_LEVELS: i32 = 5;
 
 pub(crate) const CRASH_POINT_NAMES: &[&str] = &[

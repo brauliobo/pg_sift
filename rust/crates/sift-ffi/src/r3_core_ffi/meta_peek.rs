@@ -15,17 +15,16 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{CRelFileLocator, INVALID_OID, cstr_or_empty, set_err, sift_r3_host_rel_name};
 use crate::r3_f1_ws_ffi::scan::check_status;
+use crate::abi::consts::{SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED};
 
 pub const SIFT_FMT_EMPTY: i32 = 0;
 pub const SIFT_FMT_KNOWN: i32 = 1;
 pub const SIFT_FMT_OTHER: i32 = 2;
 pub const SIFT_FMT_BAD: i32 = 3;
 
-const SIFT_FORMAT_MAJOR: u16 = 1;
 pub(crate) const SIFT_FORMAT2_MAJOR: u16 = 2;
 const SIFT_MAGIC: u32 = 0x5349_4654;
 const SIFT_PT_META: u16 = 1;
-const SIFT_META_QUARANTINED: u32 = 0x0004_0000;
 const SIFT_F2_META_STATE_FLAGS_OFFSET: usize = 36;
 const SIFT_F2_META_PREFIX_QUARANTINED: u32 = 1u32 << 0;
 const SIFT_NEW_FORMAT_DEPTH: usize = 4;

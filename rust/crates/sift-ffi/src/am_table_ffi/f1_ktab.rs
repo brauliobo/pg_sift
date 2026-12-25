@@ -21,8 +21,8 @@ use sift_shred::hash::sift_fib64;
 use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
 use crate::am_table_ffi::f1_runs::SiftCPaggColC;
 use crate::am_table_ffi::host_helpers::{host_alloc, host_free, host_realloc, le_i64, si_append};
+pub use crate::abi::consts::SIFT_COL_MAX_COLS;
 
-pub const SIFT_COL_MAX_COLS: usize = 128;
 pub const SIFT_PAGG_MAX_MEAS: usize = 8;
 pub const SIFT_KTAB_MEAS: usize = 2;
 const SIFT_KTAB_MAX_GROUPS: u32 = 16384;

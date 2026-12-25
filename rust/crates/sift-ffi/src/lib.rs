@@ -1,5 +1,8 @@
 //! `sift-ffi`: sole C-ABI `unsafe` boundary compiled to `libsift_rs.a`.
 
+pub(crate) mod abi;
+pub(crate) mod pg;
+
 #[cfg(feature = "host-pg")]
 pub mod agg1_exec_ffi;
 #[cfg(feature = "host-pg")]

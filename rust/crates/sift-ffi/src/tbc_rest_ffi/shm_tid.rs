@@ -16,17 +16,14 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use sift_shm::RelFileLocator;
 
 use super::shm_lease::sift_lease_vblock_cursor;
+use crate::pg::externs::{sift_shm_host_backoff_no_cfi, sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
+use crate::abi::consts::{SIFT_SHM_MANIFEST_SLOTS, SIFT_SHM_TID_UNLEASED, SIFT_TID_DYN_MAX_CHUNKS, SIFT_TID_DYN_SHARDS, SIFT_TID_LEASE_CLAIMING};
+pub(crate) use crate::abi::consts::SIFT_SHM_TID_LEASES;
 
-const SIFT_SHM_MANIFEST_SLOTS: usize = 8192;
-pub(crate) const SIFT_SHM_TID_LEASES: usize = 4096;
-const SIFT_SHM_TID_UNLEASED: usize = 4096;
-const SIFT_TID_LEASE_CLAIMING: u32 = u32::MAX;
 const SIFT_TID_LEASE_IDLE: u32 = 1u32 << 30;
 const SIFT_TID_SHARDS: usize = 128;
 const SIFT_TID_PER_SHARD: usize = SIFT_SHM_TID_LEASES / SIFT_TID_SHARDS;
 const SIFT_UNLEASED_CAP: usize = 1024;
-const SIFT_TID_DYN_SHARDS: usize = 128;
-const SIFT_TID_DYN_MAX_CHUNKS: usize = 32;
 const SIFT_TID_DYN_CHUNK_SLOTS: usize = 64;
 
 #[repr(C, align(128))]
@@ -872,10 +869,3 @@ pub unsafe extern "C" fn sift_shm_tid_vm_changes(
     }
 }
 
-unsafe extern "C" {
-    fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool);
-    fn sift_shm_host_lwlock_rel(lock: *mut c_void);
-    fn sift_shm_host_dsa_alloc_zero_nooom(area: *mut c_void, bytes: usize) -> u64;
-    fn sift_shm_host_dsa_addr(area: *mut c_void, dp: u64) -> *mut c_void;
-    fn sift_shm_host_backoff_no_cfi(spins: *mut u32);
-}

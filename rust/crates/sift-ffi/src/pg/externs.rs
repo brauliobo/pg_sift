@@ -1,0 +1,263 @@
+//! Canonical direct PostgreSQL and C host leaf `extern "C"` declarations.
+//!
+//! Single source of truth for PostgreSQL server symbols and shared C host leaves
+//! imported by `host-pg` modules in `sift-ffi`.
+
+use core::ffi::{c_char, c_int, c_long, c_void};
+
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+
+use crate::abi::pg_types::{
+    CBufferUsageHead, CMallinfo2, CRelFileLocator, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb,
+    PgSyscacheCb, PgXactCb,
+};
+
+unsafe extern "C" {
+    // ---- Direct PG-exported functions ----
+    pub fn MemoryContextDelete(cx: *mut c_void);
+    pub fn MemoryContextReset(cx: *mut c_void);
+    pub fn MemoryContextSetParent(cx: *mut c_void, new_parent: *mut c_void);
+    pub fn MemoryContextRegisterResetCallback(cx: *mut c_void, cb: *mut c_void);
+    pub fn MemoryContextAllocExtended(
+        cx: *mut c_void,
+        size: usize,
+        flags: c_int,
+    ) -> *mut c_void;
+    pub fn MemoryContextMemAllocated(cx: *mut c_void, recurse: bool) -> usize;
+    pub fn pfree(ptr: *mut c_void);
+    pub fn FreeErrorData(edata: *mut c_void);
+
+    pub fn hash_destroy(hashp: *mut c_void);
+    pub fn bms_next_member(a: *const c_void, prevbit: c_int) -> c_int;
+    pub fn heap_free_minimal_tuple(mtup: *mut c_void);
+
+    pub fn ResourceOwnerRelease(
+        owner: *mut c_void,
+        phase: c_int,
+        is_commit: bool,
+        is_top_level: bool,
+    );
+    pub fn ResourceOwnerDelete(owner: *mut c_void);
+    pub fn BufFileClose(file: *mut c_void);
+    pub fn LockBuffer(buffer: c_int, mode: c_int);
+    pub fn ReleaseBuffer(buffer: c_int);
+    pub fn UnlockReleaseBuffer(buffer: c_int);
+    pub fn read_stream_end(stream: *mut c_void);
+    pub fn relation_close(rel: *mut c_void, lockmode: c_int);
+    pub fn table_close(rel: *mut c_void, lockmode: c_int);
+    pub fn index_close(rel: *mut c_void, lockmode: c_int);
+    pub fn RelationClose(rel: *mut c_void);
+
+    pub fn LWLockInitialize(lock: *mut c_void, tranche_id: c_int);
+    pub fn LWLockNewTrancheId() -> c_int;
+    pub fn LWLockRegisterTranche(tranche_id: c_int, tranche_name: *const c_char);
+    pub fn LWLockConditionalAcquire(lock: *mut c_void, mode: c_int) -> bool;
+    pub fn LockRelease(tag: *const c_void, lockmode: c_int, session_lock: bool) -> bool;
+    pub fn LockHeldByMe(tag: *const c_void, lockmode: c_int, session_lock: bool) -> bool;
+    pub fn UnlockPage(rel: *mut c_void, blkno: u32, lockmode: c_int);
+    pub fn ConditionalLockPage(rel: *mut c_void, blkno: u32, lockmode: c_int) -> bool;
+    pub fn UnlockRelationForExtension(rel: *mut c_void, lockmode: c_int);
+
+    pub fn BarrierInit(barrier: *mut c_void, num_workers: c_int);
+    pub fn BarrierAttach(barrier: *mut c_void) -> c_int;
+    pub fn BarrierDetach(barrier: *mut c_void) -> bool;
+    pub fn ConditionVariableInit(cv: *mut c_void);
+    pub fn ConditionVariableBroadcast(cv: *mut c_void);
+    pub fn ConditionVariablePrepareToSleep(cv: *mut c_void);
+    pub fn ConditionVariableCancelSleep() -> bool;
+
+    pub fn TerminateBackgroundWorker(handle: *mut c_void);
+    pub fn WaitForBackgroundWorkerShutdown(handle: *mut c_void) -> c_int;
+    pub fn WaitEventExtensionNew(name: *const c_char) -> u32;
+    pub fn pgstat_get_wait_event(wait_event_info: u32) -> *const c_char;
+    pub fn pgstat_report_activity(state: c_int, cmd_str: *const c_char);
+    pub fn pg_usleep(microsec: c_long);
+    pub fn hash_bytes(k: *const u8, keylen: c_int) -> u32;
+
+    pub fn get_opclass_family(opclass: u32) -> u32;
+    pub fn get_am_name(amoid: u32) -> *mut c_char;
+    pub fn get_rel_relkind(relid: u32) -> c_char;
+    pub fn get_rel_name(relid: u32) -> *mut c_char;
+    pub fn get_rel_namespace(relid: u32) -> u32;
+    pub fn get_namespace_name(nspid: u32) -> *mut c_char;
+    pub fn get_database_name(dbid: u32) -> *mut c_char;
+    pub fn get_func_name(funcid: u32) -> *mut c_char;
+    pub fn get_element_type(typid: u32) -> u32;
+    pub fn get_op_opfamily_strategy(opno: u32, opfamily: u32) -> c_int;
+    pub fn IndexGetRelation(index_id: u32, missing_ok: bool) -> u32;
+
+    pub fn GetUserId() -> u32;
+    pub fn GetSessionUserId() -> u32;
+    pub fn GetOuterUserId() -> u32;
+    pub fn has_privs_of_role(member: u32, role: u32) -> bool;
+    pub fn GetCurrentSubTransactionId() -> u32;
+    pub fn GetCurrentStatementStartTimestamp() -> i64;
+    pub fn GetCurrentCommandId(used: bool) -> u32;
+    pub fn IsTransactionState() -> bool;
+    pub fn IsInParallelMode() -> bool;
+    pub fn GetTopFullTransactionIdIfAny() -> u64;
+    pub fn get_hash_memory_limit() -> usize;
+    pub fn CacheRegisterSyscacheCallback(cacheid: c_int, func: PgSyscacheCb, arg: usize);
+    pub fn pg_prng_uint64_range(state: *mut c_void, rmin: u64, rmax: u64) -> u64;
+    pub fn dsa_detach(area: *mut c_void);
+    pub fn dsa_get_total_size(area: *mut c_void) -> usize;
+    pub fn initStringInfo(str: *mut c_void);
+    pub fn appendBinaryStringInfo(str: *mut c_void, data: *const c_char, datalen: c_int);
+
+    pub fn DefineCustomIntVariable(
+        name: *const c_char,
+        short_desc: *const c_char,
+        long_desc: *const c_char,
+        value_addr: *mut c_int,
+        boot_value: c_int,
+        min_value: c_int,
+        max_value: c_int,
+        context: c_int,
+        flags: c_int,
+        check_hook: *mut c_void,
+        assign_hook: *mut c_void,
+        show_hook: *mut c_void,
+    );
+    pub fn DefineCustomStringVariable(
+        name: *const c_char,
+        short_desc: *const c_char,
+        long_desc: *const c_char,
+        value_addr: *mut *mut c_char,
+        boot_value: *const c_char,
+        context: c_int,
+        flags: c_int,
+        check_hook: *mut c_void,
+        assign_hook: *mut c_void,
+        show_hook: *mut c_void,
+    );
+    pub fn DefineCustomBoolVariable(
+        name: *const c_char,
+        short_desc: *const c_char,
+        long_desc: *const c_char,
+        value_addr: *mut bool,
+        boot_value: bool,
+        context: c_int,
+        flags: c_int,
+        check_hook: *mut c_void,
+        assign_hook: *mut c_void,
+        show_hook: *mut c_void,
+    );
+    pub fn SetConfigOption(
+        name: *const c_char,
+        value: *const c_char,
+        context: c_int,
+        source: c_int,
+    );
+
+    pub fn RegisterXactCallback(callback: PgXactCb, arg: *mut c_void);
+    pub fn RegisterSubXactCallback(callback: PgSubXactCb, arg: *mut c_void);
+    pub fn on_proc_exit(function: PgExitCb, arg: usize);
+    pub fn before_shmem_exit(function: PgExitCb, arg: usize);
+    pub fn GetExplainExtensionId(extension_name: *const c_char) -> c_int;
+    pub fn RegisterExtensionExplainOption(option_name: *const c_char, handler: *mut c_void);
+    pub fn standard_ExecutorStart(qd: *mut c_void, eflags: c_int);
+    pub fn standard_ExecutorFinish(qd: *mut c_void);
+
+    pub fn XidInMVCCSnapshot(xid: u32, snapshot: *mut c_void) -> bool;
+    pub fn TransactionIdDidCommit(xid: u32) -> bool;
+    pub fn TransactionIdDidAbort(xid: u32) -> bool;
+    pub fn TransactionIdIsInProgress(xid: u32) -> bool;
+    pub fn TransactionIdIsCurrentTransactionId(xid: u32) -> bool;
+    pub fn smgrGetPendingDeletes(for_commit: bool, ptr: *mut *mut CRelFileLocator) -> c_int;
+    pub fn CommandCounterIncrement();
+    pub fn LogAccessExclusiveLock(db_oid: u32, rel_oid: u32);
+
+    // ---- POSIX / glibc helpers ----
+    pub fn getrusage(who: c_int, usage: *mut CRusage) -> c_int;
+    pub fn malloc_trim(pad: usize) -> c_int;
+    pub fn mallinfo2() -> CMallinfo2;
+    pub fn sigfillset(set: *mut c_void) -> c_int;
+    pub fn pthread_sigmask(how: c_int, set: *const c_void, oldset: *mut c_void) -> c_int;
+    pub fn pthread_atfork(
+        prepare: Option<unsafe extern "C" fn()>,
+        parent: Option<unsafe extern "C" fn()>,
+        child: Option<unsafe extern "C" fn()>,
+    ) -> c_int;
+    pub fn kill(pid: c_int, sig: c_int) -> c_int;
+
+    // ---- Shared Sift PG/SHM C leaf functions ----
+    pub fn sift_host_pg_mcxt_create_small(
+        parent: *mut HostMemCtx,
+        name: *const c_char,
+        out: *mut *mut HostMemCtx,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf)
+    -> SiftStatus;
+
+    pub fn sift_r3_host_rel_name(rel: *mut c_void) -> *const c_char;
+    pub fn sift_r3_host_rel_oid(rel: *mut c_void) -> u32;
+    pub fn sift_r3_host_now_us() -> i64;
+    pub fn sift_r3_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_r3_host_alloc_exact_cx(
+        parent: *mut c_void,
+        name: *const c_char,
+        out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_host_cache_create_child(
+        parent: *mut c_void,
+        name: *const c_char,
+        out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_host_mcxt_allocated(cx: *mut c_void, recurse: bool) -> usize;
+    pub fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut c_void;
+    pub fn sift_r3_host_read_next_fxid() -> u64;
+    pub fn sift_r3_host_recovery_in_progress() -> bool;
+
+    pub fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool);
+    pub fn sift_shm_host_lwlock_rel(lock: *mut c_void);
+    pub fn sift_shm_host_spin_lock(lock: *mut c_void);
+    pub fn sift_shm_host_spin_unlock(lock: *mut c_void);
+    pub fn sift_shm_host_dsa_addr(area: *mut c_void, dp: u64) -> *mut c_void;
+    pub fn sift_shm_host_dsa_alloc_nooom(area: *mut c_void, bytes: usize) -> u64;
+    pub fn sift_shm_host_dsa_alloc_zero_nooom(area: *mut c_void, bytes: usize) -> u64;
+    pub fn sift_shm_host_dsa_free(area: *mut c_void, dp: u64);
+    pub fn sift_shm_host_backoff_no_cfi(spins: *mut u32);
+    pub fn sift_par_host_pfree(p: *mut c_void);
+    pub fn sift_pg_tbl_rel_name(rel: *mut c_void) -> *const c_char;
+    pub fn sift_library_build() -> *const c_char;
+
+    // ---- Direct PG-exported globals ----
+    pub static mut work_mem: c_int;
+    pub static mut maintenance_work_mem: c_int;
+    pub static mut autovacuum_work_mem: c_int;
+    pub static mut MaxConnections: c_int;
+    pub static mut MyDatabaseId: u32;
+    pub static mut MyProcPid: c_int;
+    pub static mut MyProcNumber: c_int;
+    pub static mut MyStartTimestamp: i64;
+    pub static mut ParallelWorkerNumber: c_int;
+    pub static mut io_combine_limit: c_int;
+    pub static mut effective_io_concurrency: c_int;
+    pub static mut max_worker_processes: c_int;
+    pub static mut max_parallel_workers: c_int;
+    pub static mut max_parallel_workers_per_gather: c_int;
+    pub static mut parallel_leader_participation: bool;
+    pub static mut CurrentResourceOwner: *mut c_void;
+    pub static mut CurrentMemoryContext: *mut c_void;
+    pub static mut TopMemoryContext: *mut c_void;
+    pub static mut MessageContext: *mut c_void;
+    pub static mut TopTransactionContext: *mut c_void;
+    pub static mut CacheMemoryContext: *mut c_void;
+    pub static mut InterruptPending: c_int;
+    pub static mut InterruptHoldoffCount: u32;
+    pub static mut QueryCancelPending: c_int;
+    pub static mut QueryCancelHoldoffCount: u32;
+    pub static mut ProcDiePending: c_int;
+    pub static mut error_context_stack: *mut c_void;
+    pub static mut IsUnderPostmaster: bool;
+    pub static mut MyBackendType: c_int;
+    pub static mut SharedInvalidMessageCounter: u64;
+    pub static mut pg_global_prng_state: [u64; 2];
+    pub static mut pgBufferUsage: CBufferUsageHead;
+    pub static mut pgWalUsage: CWalUsageHead;
+    pub static mut MyBgworkerEntry: *mut c_void;
+}

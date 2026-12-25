@@ -13,6 +13,7 @@ use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_alloc, sift_host_free};
 use crate::core_runtime::shm_par::{CShmArena, CShmErr, arena_alloc_raw, arena_alloc0_raw};
+pub(crate) use crate::abi::consts::SIFT_ERR_ARENA_FULL;
 
 pub(crate) const SIFT_ARENA_ALIGN: usize = 64;
 
@@ -21,7 +22,6 @@ pub(crate) const SIFT_ERR_UNSUPPORTED: u32 = 2;
 pub(crate) const SIFT_ERR_RANGE: u32 = 3;
 pub(crate) const SIFT_ERR_INVALID_PARAM: u32 = 4;
 pub(crate) const SIFT_ERR_LIMIT: u32 = 5;
-pub(crate) const SIFT_ERR_ARENA_FULL: u32 = 6;
 
 /// C-ABI mirror of `SiftScope` in `src/core/par/arena.h`.
 #[repr(C)]

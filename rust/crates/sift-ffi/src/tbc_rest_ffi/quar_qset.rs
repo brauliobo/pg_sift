@@ -250,13 +250,5 @@ use crate::r3_ajsp_ffi::quar_pg_entry::{
     quar_host_qset_lock as sift_quar_host_qset_lock,
     quar_host_qset_view as sift_quar_host_qset_view,
 };
+use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_nooom, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free, sift_shm_host_lwlock_rel, sift_shm_host_spin_lock, sift_shm_host_spin_unlock};
 
-unsafe extern "C" {
-    fn sift_shm_host_spin_lock(lock: *mut c_void);
-    fn sift_shm_host_spin_unlock(lock: *mut c_void);
-    fn sift_shm_host_lwlock_rel(lock: *mut c_void);
-    fn sift_shm_host_dsa_alloc_nooom(area: *mut c_void, bytes: usize) -> u64;
-    fn sift_shm_host_dsa_alloc_zero_nooom(area: *mut c_void, bytes: usize) -> u64;
-    fn sift_shm_host_dsa_free(area: *mut c_void, dp: u64);
-    fn sift_shm_host_dsa_addr(area: *mut c_void, dp: u64) -> *mut c_void;
-}

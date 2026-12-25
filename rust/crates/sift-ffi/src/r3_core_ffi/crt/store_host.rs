@@ -23,6 +23,7 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use crate::abi::pg_types::CStripVarOut;
 
 // =========================================================================
 // 2. Store & Qual Host Adapters & Entrypoints (`store_host.c` -> Rust)
@@ -202,12 +203,6 @@ pub(crate) unsafe fn sift_qual_host_numeric_exact(
     }
 }
 
-#[repr(C)]
-struct CStripVarOut {
-    levelsup: u32,
-    attno: i16,
-    is_var: bool,
-}
 
 pub(crate) unsafe fn sift_qual_host_strip_var(
     node: *mut c_void,

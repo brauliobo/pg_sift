@@ -34,13 +34,14 @@ use crate::r3_csys_ffi::par_pool::{
     SIFT_PAR_MAX_THREADS, sift_par_pool_busy, sift_par_pool_drain, sift_par_pool_start,
     sift_rs_par_pool_wait,
 };
+use crate::pg::externs::{sift_par_host_pfree};
+use crate::abi::consts::SIFT_ERR_ARENA_FULL;
 
 pub const SIFT_PAR_RING_MAX: usize = 512;
 const _: () = assert!(SIFT_PAR_RING_MAX == 2 * SIFT_PAR_MAX_THREADS);
 pub const SIFT_PAR_MODE_RANGE: u32 = 0;
 pub const SIFT_PAR_MODE_RING: u32 = 1;
 
-const SIFT_ERR_ARENA_FULL: u32 = 6;
 const SIFT_ERR_SERIAL: u32 = 7;
 const SIFT_ERR_WORK_MEM: u32 = 8;
 
@@ -121,9 +122,6 @@ pub struct CParOps {
     pub overflow_drain: Option<OverflowDrainFn>,
 }
 
-unsafe extern "C" {
-    fn sift_par_host_pfree(p: *mut c_void);
-}
 
 /// Exact size of a `SiftMorselQueue` for `n_parts` parts.
 #[unsafe(no_mangle)]

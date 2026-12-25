@@ -5,87 +5,55 @@
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use crate::r3_ajsp_ffi::maint_inspect::{
-    CMaintDiag, sift_maint_history_note_step, sift_maint_rel_obs_note_run,
-    sift_maint_worker_rss_check,
-};
+use crate::r3_ajsp_ffi::maint_inspect::CMaintDiag;
 use crate::r3_ajsp_ffi::maint_orch_ext::{
-    sift_maint_async_enabled, sift_rs_sched_cfg_set, sift_rs_sched_cfg_set_launcher,
-    sift_rs_sched_cfg_set_worker, sift_rs_sched_effective_cap, sift_rs_sched_launcher_action,
+    sift_maint_async_enabled, sift_rs_sched_cfg_set, sift_rs_sched_effective_cap,
     sift_rs_sched_should_dispatch_enq, sift_rs_sched_should_yield_early,
 };
 use crate::r3_ajsp_ffi::maint_step::{
-    sift_maint_rescan_database, sift_maint_step_cap_yielded, sift_maint_step_lock_reset,
-    sift_maint_step_lock_yielded, sift_rs_maint_acct_active, sift_rs_maint_acct_begin,
-    sift_rs_maint_acct_budget_spent, sift_rs_maint_acct_can_write, sift_rs_maint_acct_end,
-    sift_rs_maint_acct_finalize_outcome, sift_rs_maint_acct_note_aux_workers,
-    sift_rs_maint_acct_note_cut, sift_rs_maint_acct_note_objects, sift_rs_maint_acct_note_skip,
-    sift_rs_maint_acct_note_written, sift_rs_maint_acct_progressed, sift_rs_maint_acct_set_phase,
-    sift_rs_maint_acct_set_stage, sift_rs_maint_acct_skip_of, sift_rs_maint_acct_snapshot,
-    sift_rs_maint_acct_start_paced, sift_rs_maint_acct_step_bytes, sift_rs_maint_acct_stop_paced,
+    sift_maint_rescan_database,
     sift_rs_maint_acct_take_last_yielded, sift_rs_maint_blocker_slug,
-    sift_rs_maint_classify_unconnected, sift_rs_maint_page_write_cost,
 };
 use crate::r3_core_ffi::worker::{
-    sift_worker_in_queue, sift_worker_legacy_active, sift_worker_queue_enter,
-    sift_worker_queue_tier, sift_worker_should_yield,
+    sift_worker_in_queue, sift_worker_legacy_active,
 };
 use crate::tbc_rest_ffi::maint_db::{
-    sift_maint_db_connected, sift_maint_db_mark_tail_deferred, sift_maint_db_promote_tail_deferred,
-    sift_maint_due_soon, sift_maint_effective_max, sift_maint_mode, sift_maint_take_rescan,
+    sift_maint_effective_max, sift_maint_mode,
 };
-use crate::tbc_rest_ffi::maint_kick::{
-    sift_maint_dispatch, sift_maint_kick, sift_maint_worker_handoff,
-};
+use crate::tbc_rest_ffi::maint_kick::sift_maint_dispatch;
 use crate::tbc_rest_ffi::maint_sched::sift_maint_enqueue;
-use crate::tbc_rest_ffi::maint_snapshot::{
-    sift_maint_note_skip, sift_maint_note_unsettled, sift_maint_progress, sift_maint_recent,
-};
+use crate::tbc_rest_ffi::maint_snapshot::sift_maint_recent;
 use crate::tbc_rest_ffi::maint_types::{
-    CMaintClaim, CMaintCursor, CMaintLive, CMaintRecent, CMaintReq, CMaintSlot, CMaintTicket,
-    SIFT_ENQ_COALESCED, SIFT_ENQ_UNAVAILABLE, SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED,
-    SIFT_MSTEP_MORE, SIFT_PHASE_SCAN, SIFT_PHASE_SCOPE_REFRESH, SIFT_SLOT_CLAIMED,
+    CMaintClaim, CMaintRecent, CMaintReq, CMaintTicket,
+    SIFT_ENQ_COALESCED, SIFT_ENQ_UNAVAILABLE,
 };
-use crate::tbc_rest_ffi::shm_manifest_epoch::sift_shm_manifest_invalidate_db;
 
 use super::pace_crash::{
-    sift_f2_pace_begin, sift_f2_pace_pages, sift_f2_pace_pay, sift_f2_pace_reset,
-    sift_maint_crash_begin, sift_maint_crash_count_delete, sift_maint_crash_end,
-    sift_maint_crash_reap_leftovers, sift_maint_standby_blocks_tail, sift_standby_horizon_attach,
-    sift_standby_horizon_heartbeat, sift_standby_horizon_streaming, sift_standby_horizon_watchable,
+    sift_f2_pace_pages, sift_f2_pace_pay,
+    sift_maint_crash_reap_leftovers, sift_standby_horizon_attach,
 };
 use super::pacer::{
-    sift_pacer_queue_relation, sift_pacer_reset_options, sift_pacer_should_yield,
+    sift_pacer_should_yield,
     sift_pacer_throttled,
 };
 use super::sched::{
-    host_lock, host_unlock, sift_maint_begin, sift_maint_end, sift_maint_idle, sift_maint_reap_due,
-    sift_maint_release_pid, sift_maint_set_limits, sift_maint_worker_exit,
-    sift_maint_worker_has_earlier, sift_maint_worker_retire_excess,
-    sift_maint_worker_retire_throttled, sift_maint_worker_started,
-    sift_maint_worker_starts_blocked, sift_maint_worker_unconnected,
+    host_lock, host_unlock, sift_maint_begin, sift_maint_end, sift_maint_idle, sift_maint_set_limits,
+    sift_maint_worker_has_earlier,
+    sift_maint_worker_starts_blocked,
 };
-use super::step_drain::{
-    sift_maint_check_worker_build, sift_maint_handle_step_error, sift_maint_spawn_dynamic,
-    sift_maint_step_cap_yield, sift_maint_step_lock_waiter,
-};
+use super::step_drain::sift_maint_spawn_dynamic;
 use super::{
-    B_BACKEND, B_BG_WORKER, CBackendActivity, PGC_S_DATABASE, PGC_S_USER, SIFT_DTRIG_NONE,
-    SIFT_F2_PACE_UNIT_PAGES, SIFT_MAINT_IDLE_NAPS, SIFT_MAINT_MODE_DYNAMIC,
-    SIFT_MAINT_MODE_LAUNCHER, SIFT_SKIP_NONE, SIFT_SKIP_PREPARED_XACT, SiftPmLeafArgs,
-    fetch_shmem_ptrs, leaf_op, leaf_q, my_db_id, my_proc_num, my_proc_pid, now_ts, pg_call,
+    B_BACKEND, PGC_S_DATABASE, PGC_S_USER,
+    SIFT_F2_PACE_UNIT_PAGES, SIFT_MAINT_MODE_DYNAMIC, SIFT_SKIP_NONE, SiftPmLeafArgs,
+    fetch_shmem_ptrs, leaf_op, leaf_q, my_db_id, my_proc_pid, now_ts, pg_call,
     recovery_in_progress, server_host_ptr, sift_maint_shmem_init, sift_maint_shmem_size,
-    wal_bytes_now,
 };
 
 const SIFT_BGW_SAMPLE_TTL_US: i64 = 1_000_000;
 const SIFT_MK_BUILD: u32 = 14;
-pub(super) const SIFT_MK_DERIVED_REFRESH: u32 = 10;
 pub(super) const SIFT_PHASE_WAITING_PACE: u32 = 5;
-pub(super) const SIFT_KICK_SPAWNED: u32 = 2;
-pub(super) const SIFT_UNCONNECTED_DB_GONE: u32 = 2;
 
 #[derive(Copy, Clone)]
 pub(super) struct RuntimeState {
@@ -682,3 +650,4 @@ pub extern "C" fn sift_maint_wake_here() {
 }
 
 pub use super::runtime_loops::*;
+pub(super) use crate::abi::consts::{SIFT_KICK_SPAWNED, SIFT_MK_DERIVED_REFRESH, SIFT_UNCONNECTED_DB_GONE};

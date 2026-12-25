@@ -25,10 +25,10 @@ use super::pg_leaf::{
     node_tag, nodes_equal, ptr_u64, tree_mutate, u64_ptr,
 };
 use super::safety::planned_expr_may_raise_after_impl;
+use crate::abi::consts::RTE_RELATION;
 
 const ACCESS_SHARE_LOCK: u64 = 1;
 const NO_LOCK: u64 = 0;
-const RTE_RELATION: u32 = 0;
 const SIFT_AGG_JVIRT_VATT: i32 = 3 << 13;
 const SIFT_AGG_JVIRT_SPAN: i32 = 1024;
 const SIFT_AGG_JF8_VATT: i32 = SIFT_AGG_JVIRT_VATT + 2 * SIFT_AGG_JVIRT_SPAN;

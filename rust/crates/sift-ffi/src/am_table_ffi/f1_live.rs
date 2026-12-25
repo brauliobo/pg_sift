@@ -11,11 +11,11 @@ use sift_f1_store::live::{SIFT_LIVE2_BOUNDS_MAGIC, SIFT_LIVE2_BOUNDS_MAX};
 
 use crate::am_table_ffi::host_helpers::write_err;
 pub use crate::bm25_engine::bmw128::sift_live2_bounds_checksum;
+use crate::abi::consts::SIFT_SEG_SCOPE;
 
 const SIFT_BLKS_PER_SB: usize = if cfg!(feature = "sb-shift-3") { 8 } else { 16 };
 const SIFT_LIVE2_BOUND_ENTRY_SIZE: usize = (16 + SIFT_BLKS_PER_SB + 7) & !7;
 const SIFT_SEG_TOMB: u8 = 4;
-const SIFT_SEG_SCOPE: u16 = 0x0008;
 const SIFT_MAX_FIELDS: usize = sift_bm25::SIFT_MAX_FIELDS;
 
 /// C-ABI mirror of `SiftSegEntry` in `src/core/f1/page.h` (56 bytes).

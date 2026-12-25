@@ -7,34 +7,23 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{
-    OP_MCXT_ALLOC_OWNER, OP_PALLOC0, OP_SR_COPY_STREAM, OP_SR_INIT_ENV, OP_SR_LOCK_CHECK,
-    OP_SR_MULTI_WAVE, OP_SR_READ_BUF, OP_SR_READ_RANGE, OP_SR_READ_RANGES, OP_SR_STREAM_BEGIN,
-    OP_SR_STREAM_NEXT, OP_SW_ALLOC_LOCAL, OP_SW_CALL_EMIT, OP_SW_EXTLIST_ADD, OP_SW_SPOOL_WRITE,
+    OP_MCXT_ALLOC_OWNER, OP_PALLOC0, OP_SW_ALLOC_LOCAL, OP_SW_CALL_EMIT, OP_SW_EXTLIST_ADD, OP_SW_SPOOL_WRITE,
     OP_WT_BEGIN, OP_WT_FINISH_BULK, OP_WT_FINISH_LAYOUT, OP_WT_GET_PAGE, OP_WT_INIT_META_EX,
     OP_WT_LOG_BATCH, OP_WT_PUBLISH, OP_WT_PUT_BULK, OP_WT_PUT_PAGE, OP_WT_RESERVE_BELOW,
     OP_WT_SHARED_TAKE, OP_WT_SPARE_PUSH, OP_WT_STORE_UPDATE_REL, Q_PAGE_DATA_PTR, Q_PAGE_INIT_DATA,
-    Q_PAGE_SET_USED, Q_SR_EFF_IO_CONC, Q_SR_IO_COMBINE, Q_SR_PREFETCH_LIM, Q_SR_RELEASE_BUF,
-    Q_SR_SH_BLKS_READ, Q_SR_STREAM_END, Q_SR_TEST_AHEAD_COLD, Q_SR_UNLOCK_BUF, Q_TEST_MAX_EXTENTS,
+    Q_PAGE_SET_USED, Q_TEST_MAX_EXTENTS,
     Q_WT_BM25_F21, Q_WT_BULK_TAKE, Q_WT_CHARGE, Q_WT_EXPECT, Q_WT_INDEX, Q_WT_IS_BULK,
     Q_WT_META_STATE, Q_WT_PACE_WORKER, Q_WT_SET_BULK_PAGES, Q_WT_SET_EXPECT, Q_WT_SPARE_TAKE,
-    crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret_ptr, crt_ret_u32, crt_ret_u64, crt_void,
-};
-use crate::r3_core_ffi::reader::{
-    CMultiRange, CSrRange, CStreamReader, sift_rs_r3_sr_get, sift_rs_r3_sr_init,
-    sift_rs_r3_sr_page_block, sift_rs_r3_sr_prefetch, sift_rs_r3_sr_prefetch_multi,
-    sift_rs_r3_sr_read_ranges,
+    crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret_ptr, crt_void,
 };
 use crate::r3_core_ffi::verify::CExtent;
 use crate::r3_core_ffi::writer::{
     CExtentList, CStreamWriter, CWriteBytesFn, sift_rs_r3_bulk_trim_spare,
     sift_rs_r3_extents_subtract, sift_rs_r3_sw_finish, sift_rs_r3_sw_write, sift_rs_r3_wt_reserve,
 };
-use crate::r3_core_ffi::{INVALID_BLOCK_NUMBER, pg_rs_call, st_try};
+use crate::r3_core_ffi::{INVALID_BLOCK_NUMBER, pg_rs_call};
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
-const SIFT_WRITE_SHARED: c_int = 1;
-const SIFT_WRITE_LAYOUT: c_int = 3;
-const SIFT_META_LONG_WORDS: u32 = 256;
 const SIFT_META_BM25_64BIT: u32 = 2048;
 
 // ---- Writer host adapters ----
@@ -771,3 +760,4 @@ pub unsafe extern "C" fn sift_sw_finish(
 }
 
 pub(crate) use super::io_reader::*;
+use crate::abi::consts::{SIFT_META_LONG_WORDS, SIFT_WRITE_LAYOUT};

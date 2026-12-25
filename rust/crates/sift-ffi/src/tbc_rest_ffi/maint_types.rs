@@ -50,7 +50,6 @@ impl Default for CMaintDeferDbs {
 pub const SIFT_MAINT_HASH_SIZE: usize = 2 * MAINT_SLOTS;
 pub const SIFT_MAINT_FREE_WORDS: usize = MAINT_SLOTS / 64;
 pub const SIFT_MAINT_COALESCE_OCCUPANCY: u32 = (MAINT_SLOTS as u32 * 3) / 4;
-pub const SIFT_MAINT_COALESCED_SHARDS: usize = 8;
 pub const SIFT_MAINT_REFUSED: usize = 64;
 pub const SIFT_MAINT_RECENT: usize = 4096;
 pub const SIFT_MAINT_JOB_ERRS: usize = 128;
@@ -67,28 +66,22 @@ pub const SIFT_MAINT_L0_WATCHDOG_HITS: u8 = 16;
 pub const SIFT_MAINT_COMPACT_L2_REL_CAP: u32 = 8;
 pub const SIFT_MAINT_DERIVED_INCR_BYTES: u64 = 4 * 1024 * 1024;
 pub const SIFT_MAINT_SNAP_TRIES: usize = 8;
-pub const SIFT_MAINT_TIER_DEFAULT: i32 = -1;
 pub const SIFT_MAINT_AGE_QUANTUM_US: u64 = 60 * 1_000_000;
 pub const SIFT_MAINT_AGE_STEP: u64 = 1000;
 pub const SIFT_MAINT_AGED_MAX: u64 = 9999;
 pub const SIFT_MAINT_BACKOFF_MAX_MS: u64 = 3_600_000;
 pub const SIFT_MAINT_L0_BACKOFF_MAX_MS: u64 = 30_000;
 
-pub const SIFT_MK_QUARANTINE_MARK: u32 = 0;
-pub const SIFT_MK_SLAB_FLUSH: u32 = 1;
 pub const SIFT_MK_PEND_DEL_FOLD: u32 = 2;
-pub const SIFT_MK_COMPACT_PART: u32 = 3;
 pub const SIFT_MK_SCOPE_REFRESH: u32 = 4;
 pub const SIFT_MK_BM25_MERGE: u32 = 5;
 pub const SIFT_MK_SPLIT_PART: u32 = 6;
 pub const SIFT_MK_MERGE_PART: u32 = 7;
 pub const SIFT_MK_TAIL_SHRINK: u32 = 8;
 pub const SIFT_MK_TRACK_SEAL: u32 = 9;
-pub const SIFT_MK_DERIVED_REFRESH: u32 = 10;
 pub const SIFT_MK_COMPACT_L2: u32 = 11;
 pub const SIFT_MK_TRACK_PROBE: u32 = 12;
 pub const SIFT_MK_L0_SETTLE: u32 = 13;
-pub const SIFT_MK_N: u32 = 14;
 
 pub const SIFT_SLOT_FREE: u8 = 0;
 pub const SIFT_SLOT_QUEUED: u8 = 1;
@@ -111,54 +104,30 @@ pub const SIFT_ENQ_EVICTED: u32 = 3;
 pub const SIFT_ENQ_FULL: u32 = 4;
 pub const SIFT_ENQ_UNAVAILABLE: u32 = 5;
 
-pub const SIFT_MSTEP_DONE: u32 = 0;
-pub const SIFT_MSTEP_MORE: u32 = 1;
-pub const SIFT_MSTEP_BUSY: u32 = 2;
-pub const SIFT_MSTEP_DEFERRED: u32 = 3;
-pub const SIFT_MSTEP_FAILED: u32 = 4;
-pub const SIFT_MSTEP_GONE: u32 = 5;
 
-pub const SIFT_SKIP_NONE: u32 = 0;
-pub const SIFT_SKIP_LOCK_BUSY: u32 = 1;
-pub const SIFT_SKIP_PACER_OLTP: u32 = 2;
 pub const SIFT_SKIP_UNSETTLED_DV: u32 = 3;
-pub const SIFT_SKIP_ERROR: u32 = 4;
 pub const SIFT_SKIP_DB_CONNECT_BACKOFF: u32 = 5;
-pub const SIFT_SKIP_QUARANTINED: u32 = 6;
-pub const SIFT_SKIP_PREPARED_XACT: u32 = 7;
-pub const SIFT_SKIP_STANDBY_STREAM: u32 = 8;
-pub const SIFT_SKIP_STANDBY_LAG: u32 = 9;
 pub const SIFT_SKIP_STORAGE_BACKPRESSURE: u32 = 10;
 pub const SIFT_SKIP_INSUFFICIENT_RELOC_SPACE: u32 = 11;
 pub const SIFT_SKIP_SNAPSHOT_HELD: u32 = 12;
 pub const SIFT_SKIP_DEP_QUARANTINED: u32 = 13;
 pub const SIFT_SKIP_UNSUPPORTED_CAP: u32 = 14;
-pub const SIFT_SKIP_CAP_REACHED: u32 = 15;
-pub const SIFT_SKIP_PAUSED: u32 = 16;
 pub const SIFT_SKIP_BUDGET_EXHAUSTED: u32 = 17;
 pub const SIFT_SKIP_ALREADY_CLEAN: u32 = 18;
 pub const SIFT_SKIP_DEBOUNCE: u32 = 19;
 pub const SIFT_SKIP_PEER: u32 = 20;
 pub const SIFT_SKIP_N: u32 = 21;
 
-pub const SIFT_MAINT_MODE_OFF: u32 = 0;
 pub const SIFT_MAINT_MODE_LOCAL: u32 = 1;
-pub const SIFT_MAINT_MODE_DYNAMIC: u32 = 2;
-pub const SIFT_MAINT_MODE_LAUNCHER: u32 = 3;
 
 pub const SIFT_KICK_NONE: u32 = 0;
 pub const SIFT_KICK_WOKE: u32 = 1;
-pub const SIFT_KICK_SPAWNED: u32 = 2;
 pub const SIFT_KICK_NOSLOT: u32 = 3;
 pub const SIFT_KICK_DEFERRED: u32 = 4;
 
 pub const SIFT_MPOOL_FAST: u8 = 0;
 pub const SIFT_MPOOL_HEAVY: u8 = 1;
 
-pub const PICK_BEST: u32 = 0;
-pub const PICK_FAIR: u32 = 1;
-pub const PICK_UNSERVED: u32 = 2;
-pub const PICK_STARVED: u32 = 3;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -757,3 +726,4 @@ pub(crate) use crate::maint_pg_ffi::sched::{
     sift_maint_pick_derived_incr, sift_maint_reap, sift_maint_reap_due, sift_maint_worker_free,
     sift_maint_worker_starts_blocked,
 };
+pub use crate::abi::consts::{PICK_BEST, PICK_FAIR, PICK_STARVED, PICK_UNSERVED, SIFT_KICK_SPAWNED, SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_MODE_OFF, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_COMPACT_PART, SIFT_MK_DERIVED_REFRESH, SIFT_MK_N, SIFT_MK_QUARANTINE_MARK, SIFT_MK_SLAB_FLUSH, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE, SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_NONE, SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM};

@@ -32,11 +32,11 @@ use sift_f2_part::granule_state::GranuleColDigest;
 use super::{host_err, init_page_recs, sift_col_delta_gran_map, sift_rs_col_delta_part_map_take};
 use crate::flip4_table_f2::host_call;
 use crate::guard::{opt_slice, opt_slice_mut};
+pub use crate::abi::sift_types::CSiftColDeltaPatch;
+use crate::abi::consts::{SIFT_CDCOL_IS_NULL, SIFT_CDENT_FLAG_LEAF_ADDR};
 
 const SIFT_CD_ATT_TID_REMAP: i16 = 0;
-const SIFT_CDENT_FLAG_LEAF_ADDR: u8 = 1 << 4;
 
-const SIFT_CDCOL_IS_NULL: u8 = 1 << 0;
 const SIFT_CDCOL_KIND_SHIFT: u8 = 1;
 const SIFT_CDCOL_KIND_MASK: u8 = 0x03 << SIFT_CDCOL_KIND_SHIFT;
 /// C-ABI layout matching `SiftColDeltaPatch` (`src/core/f2/col_delta/col_delta.h`, 16 bytes).
@@ -54,16 +54,6 @@ impl core::fmt::Debug for CPatchVal {
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaPatch {
-    pub row_ordinal: u16,
-    pub attnum: i16,
-    pub flags: u8,
-    pub tag: u8,
-    pub vlen: u16,
-    pub val: CPatchVal,
-}
 
 const _: () = assert!(core::mem::size_of::<CSiftColDeltaPatch>() == 16);
 
@@ -91,9 +81,10 @@ pub unsafe extern "C" fn sift_col_delta_patch_bits(p: *const CSiftColDeltaPatch)
         }
         let kind = (patch.flags & SIFT_CDCOL_KIND_MASK) >> SIFT_CDCOL_KIND_SHIFT;
         if u32::from(kind) == SIFT_CELL_STR {
-            sift_host_hash_bytes_ext(patch.val.s.cast::<u8>(), patch.vlen as usize, 0) as i64
+            sift_host_hash_bytes_ext(patch.val_bits as usize as *const u8, patch.vlen as usize, 0)
+                as i64
         } else {
-            patch.val.i
+            patch.val_bits as i64
         }
     }
 }

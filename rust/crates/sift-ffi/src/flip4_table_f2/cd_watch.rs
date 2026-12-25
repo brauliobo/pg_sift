@@ -19,7 +19,6 @@ use sift_table_f2::col_delta::{
 };
 
 use crate::am_table_ffi::host_helpers::{host_alloc, host_free};
-use crate::c_host::sift_host_check_interrupts;
 use crate::f1_tbl_dml_ffi::f2_col_delta::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
 use crate::ffi_guard;
 use crate::r3_tbl2_ffi::cd_dir_cov::{
@@ -501,9 +500,7 @@ struct PgWalkReverseHost {
 
 impl WalkReverseHost for PgWalkReverseHost {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        // SAFETY: `sift_host_check_interrupts` wraps `CHECK_FOR_INTERRUPTS`.
-        host_call(|eb| unsafe { sift_host_check_interrupts(eb) })?;
-        Ok(())
+        crate::pg::check_interrupts()
     }
 
     fn read_dir_page(

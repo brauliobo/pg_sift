@@ -24,13 +24,11 @@ use super::pg_leaf::{
     ptr_u64, tree_mutate, u64_ptr,
 };
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl};
+use crate::abi::consts::{BMS_SINGLETON, JOIN_ANTI, PARAM_EXTERN};
 
-const PARAM_EXTERN: u32 = 0;
 const ACCESS_SHARE_LOCK: u64 = 1;
 const NO_LOCK: u64 = 0;
 const RTE_RELATION: u64 = 0;
-const BMS_SINGLETON: u64 = 1;
-const JOIN_ANTI: u64 = 5;
 
 const TAG_SUBPLAN: i32 = 21;
 const TAG_ALT_SUBPLAN: i32 = 22;

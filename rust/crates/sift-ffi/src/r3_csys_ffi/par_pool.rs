@@ -21,8 +21,8 @@ use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
+pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
 
-pub const SIFT_PAR_MAX_THREADS: usize = 256;
 pub const POOL_STACK_BYTES: usize = 512 * 1024;
 pub const POOL_IDLE_SECONDS: i32 = 45;
 pub const POOL_PRESSURE_IDLE_SEC: i32 = 1;

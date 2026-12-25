@@ -60,16 +60,13 @@ pub(super) use super::f1_store_ops::{add_seg_cb, drop_seg_cb, tomb_pjdir_head};
 pub(crate) use super::f1_store_ops::{
     alloc_many_rs, dispatch, seg_drop_rs, seg_write_rs, sift_maint_relocate_test, sweep_rs,
 };
+pub(super) use crate::abi::consts::{ERRCODE_WRONG_OBJECT_TYPE, RELKIND_INDEX, RELKIND_RELATION, SIFT_MAINT_LOCK_BLKNO};
 
 pub(super) const MAX_RANDOM_PIECE: usize = 3 * SIFT_PAGE_PAYLOAD;
-pub(super) const SIFT_MAINT_LOCK_BLKNO: u32 = 0;
 pub(super) const SIFT_WRITE_SHARED: u32 = 1;
 pub(super) const SIFT_ALLOC_MAX_LOCKED: usize = 32;
 pub(super) const SIFT_TOMB_DIR_LANE: usize = 1;
 pub(super) const AHEAD_PIECES: usize = 40;
-pub(super) const RELKIND_INDEX: u32 = b'i' as u32;
-pub(super) const RELKIND_RELATION: u32 = b'r' as u32;
-pub(super) const ERRCODE_WRONG_OBJECT_TYPE: u32 = make_sqlstate(*b"42809");
 
 #[derive(Clone, Default)]
 pub(crate) struct TestSegRs {

@@ -12,13 +12,14 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_shm::{RelFileLocator, fmix64, fold64};
 
 use super::shm_dhash::{
-    CDHashLocal, sift_shm_dhash_delete, sift_shm_dhash_delete_if, sift_shm_dhash_mutate,
+    sift_shm_dhash_delete, sift_shm_dhash_delete_if, sift_shm_dhash_mutate,
     sift_shm_dhash_take,
 };
+use crate::pg::externs::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
+use crate::abi::consts::SIFT_RETIRED_SHARDS;
 
 pub const SIFT_LEASE_PAGES: usize = 32;
 const SIFT_RETIRED_SLOTS: usize = 1024;
-const SIFT_RETIRED_SHARDS: usize = 16;
 const SIFT_RETIRED_PER_SHARD: usize = SIFT_RETIRED_SLOTS / SIFT_RETIRED_SHARDS;
 const SIFT_RETIRED_PROBES: usize = 32;
 
@@ -382,7 +383,3 @@ pub(crate) unsafe extern "C" fn sift_retired_pool_forget_db(pools: *mut c_void, 
     }
 }
 
-unsafe extern "C" {
-    fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool);
-    fn sift_shm_host_lwlock_rel(lock: *mut c_void);
-}

@@ -25,12 +25,8 @@ use super::pg_leaf::{
 };
 use super::safety::{agg_node_alone, node_may_raise_impl, outer_refs_node_impl};
 
-const PARAM_EXTERN: u32 = 0;
 const RTE_RELATION: u64 = 0;
 const RTE_SUBQUERY: u64 = 1;
-const RTE_FUNCTION: u64 = 3;
-const RTE_VALUES: u64 = 5;
-const RTE_CTE: u64 = 6;
 const TAG_INDEX_PATH: i32 = 61;
 const TAG_SUBPLAN: i32 = 21;
 const TAG_COERCE_VIA_IO: i32 = 30;
@@ -922,3 +918,5 @@ pub(crate) fn keys_order_apply(
 
 /// Rust implementation of `sift_agg_root_pg_cb` invoked directly by `r3_apv_ffi::ast_bridge`.
 pub(crate) use super::root_pg_cb::ile_root_pg_cb;
+use crate::abi::consts::PARAM_EXTERN;
+use crate::abi::consts::{RTE_CTE, RTE_FUNCTION, RTE_VALUES};

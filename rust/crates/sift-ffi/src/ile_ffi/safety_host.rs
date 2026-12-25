@@ -30,16 +30,12 @@ use super::safety::{
     list_to_u64s, query_one_row_impl, query_sorts_raise_impl, rte_has_rls_impl,
     winfunc_raises_impl,
 };
+use crate::abi::consts::{BTORDER_PROC, F_JSONB_BUILD_ARRAY_ANY, F_JSONB_BUILD_OBJECT_ANY, PARAM_EXTERN, RELOPT_BASEREL};
+use crate::abi::consts::{RTE_CTE};
 
-const BTORDER_PROC: u64 = 1;
-const PARAM_EXTERN: u32 = 0;
 const RTE_SUBQUERY: u64 = 1;
-const RTE_CTE: u64 = 6;
-const RELOPT_BASEREL: u64 = 0;
 const F_JSON_BUILD_ARRAY_ANY: u32 = 3198;
 const F_JSON_BUILD_OBJECT_ANY: u32 = 3200;
-const F_JSONB_BUILD_ARRAY_ANY: u32 = 3271;
-const F_JSONB_BUILD_OBJECT_ANY: u32 = 3273;
 const TAG_DISTINCTEXPR: i32 = 28;
 const TAG_NULLIFEXPR: i32 = 29;
 

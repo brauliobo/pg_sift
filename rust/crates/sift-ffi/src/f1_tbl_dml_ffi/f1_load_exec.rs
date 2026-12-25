@@ -776,7 +776,7 @@ pub(crate) fn load_row_rs(
         let vb = ld.run.first
             + (ld.run.units as u64) * u64::from(SIFT_TBL_VBLOCKS_SB)
             + ld.n / u64::from(SIFT_TBL_MAX_OFF);
-        let mut tid =
+        let tid =
             CItemPointerData::new(vb as u32, (ld.n % u64::from(SIFT_TBL_MAX_OFF) + 1) as u16);
         let sw = ld.sw.as_mut().unwrap();
         sw.rel = rel;

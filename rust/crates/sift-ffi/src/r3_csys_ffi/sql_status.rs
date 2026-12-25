@@ -28,10 +28,9 @@ use crate::r3_csys_ffi::sql_api::{
     CApiRel, CApiSpace, SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE, SIFT_FMT_BAD, SIFT_FMT_EMPTY,
     SIFT_FMT_OTHER, api_am_is_derived, sift_api_am_name, sift_rs_api_space,
 };
+use crate::abi::consts::{SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED};
 
-const SIFT_FORMAT_MAJOR: u16 = 1;
 const SIFT_FORMAT_MINOR: u16 = 11;
-const SIFT_META_QUARANTINED: u32 = 0x0004_0000;
 
 const ST_RELATION: usize = 0;
 const ST_TABLE_NAME: usize = 1;

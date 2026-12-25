@@ -41,9 +41,8 @@ use crate::r3_f1_ct_ffi::CSiftSegEntry;
 use crate::r3_f1_ct_ffi::f1_tomb_entry_ffi::sift_lane_flag_sealed_pages;
 use crate::r3_f1_ct_ffi::tbl_mvcc::CSiftTblRowVer;
 use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, heap_freetuple, pfree, tbl_q};
+use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_PAGE_DATA_OFFSET};
 
-const SIFT_PAGE_DATA_OFFSET: usize = 24;
-const SIFT_BUDGET_MAINT_MEM: i32 = 2;
 
 unsafe extern "C" {
     fn sift_maint_switch_segments(m: *mut c_void, d: *mut c_void, x: *mut c_void, arg: *mut c_void);

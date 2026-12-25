@@ -3,27 +3,24 @@
 //! queries to direct PG symbols or `sift_crt_leaf_query` (`core_rt_pg_ext.c`).
 
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
-use sift_abi::ffi::CRelFileLocator;
 
 use super::cb_sql::{
-    r3_comb_lead_exit_cb, r3_lease_fill_exit_cb, r3_par_pool_exit_cb, r3_par_pool_fork_cb,
-    r3_par_pool_proc_exit_cb, r3_shm_budget_xact_cb,
+    r3_par_pool_exit_cb, r3_par_pool_fork_cb,
+    r3_par_pool_proc_exit_cb,
 };
 use super::pg_syms::{
     ACCESS_SHARE_LOCK, B_BACKEND, GetCurrentCommandId, InterruptHoldoffCount, InterruptPending,
-    IsTransactionState, IsUnderPostmaster, LWLockConditionalAcquire, LWLockInitialize,
-    LWLockNewTrancheId, LWLockRegisterTranche, MemoryContextDelete, MyBackendType, MyProcNumber,
+    IsTransactionState, IsUnderPostmaster, MyBackendType,
     ParallelWorkerNumber, ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending,
-    SharedInvalidMessageCounter, before_shmem_exit, dsa_detach, dsa_get_total_size, get_am_name,
-    get_element_type, get_op_opfamily_strategy, hash_bytes, max_parallel_workers,
-    max_parallel_workers_per_gather, on_proc_exit, pg_usleep, pgWalUsage, pthread_atfork,
-    pthread_sigmask, relation_close, shm_layouts, sift_catalog, sift_dsm_try,
+    SharedInvalidMessageCounter, get_am_name,
+    get_element_type, get_op_opfamily_strategy, max_parallel_workers,
+    max_parallel_workers_per_gather, on_proc_exit, pgWalUsage, pthread_atfork,
+    pthread_sigmask, relation_close, sift_catalog, sift_dsm_try,
     sift_f2_pace_fg_leave, sift_format_version, sift_maint_aux_workers, sift_page_init_data,
-    sift_parallel_scan, sift_shm_create_context, sift_tranche_shared, sigfillset,
+    sift_parallel_scan, sigfillset,
 };
 use super::{
     Q_FC_ARG, Q_FC_ARGTYPE, Q_FC_COLL, Q_FC_ISNULL, Q_FC_RESULTINFO, Q_PAGE_INIT, Q_PAR_ARENA_INIT,
@@ -33,35 +30,14 @@ use super::{
     Q_PAR_USABLE, Q_QUAL_CLAUSE_KIND, Q_QUAL_COL_INFO, Q_QUAL_CONST_INFO, Q_QUAL_ELEM_TYPE,
     Q_QUAL_F4_NAN, Q_QUAL_F8_NAN, Q_QUAL_NT_INSPECT, Q_QUAL_OP_STRAT, Q_QUAL_OPEXPR_OPNO,
     Q_QUAL_OPEXPR_STRIP_LHS, Q_QUAL_SAOP_INSPECT, Q_QUAL_STRIP_VAR, Q_REL_INDEX_READY,
-    Q_SHM_BUDGET_REG_XACT, Q_SHM_COMB_BACKOFF, Q_SHM_COMB_GATHER, Q_SHM_COMB_QINIT,
-    Q_SHM_COMB_QVIEW, Q_SHM_COMB_REG_EXIT, Q_SHM_COMB_WAIT, Q_SHM_COMB_WAIT_DONE,
-    Q_SHM_DHASH_ATTACH, Q_SHM_DHASH_CTRL_INIT, Q_SHM_DHASH_CTRL_V, Q_SHM_DHASH_SH_V,
-    Q_SHM_DSA_DETACH, Q_SHM_ENSURE_EXIT, Q_SHM_EPOCH_ATTACH, Q_SHM_EPOCH_INFO, Q_SHM_EPOCH_REL_LOC,
-    Q_SHM_EPOCH_VIEW, Q_SHM_EPOCH_XACT_TOUCH, Q_SHM_EXIT_AFTER_CONN, Q_SHM_HOLD_INT,
-    Q_SHM_INT_PEND, Q_SHM_LEASE_CLAIM_LK, Q_SHM_LEASE_FILL_EXIT, Q_SHM_LEASE_NSLOTS,
-    Q_SHM_LEASE_REG, Q_SHM_LEASE_RET_PAUSE, Q_SHM_LEASE_RET_PTR, Q_SHM_LEASE_SLOT_AT,
-    Q_SHM_LEASE_SLOT_V, Q_SHM_LEDGER_GET, Q_SHM_LOC_HASH, Q_SHM_LWLOCK_TRY, Q_SHM_MY_PROCNO,
-    Q_SHM_RES_INT, Q_SHM_RET_INIT, Q_SHM_RET_OVF_ATTACH, Q_SHM_RET_SHARD, Q_SHM_RET_VIEW,
-    Q_SHM_TID_DYN_AREA, Q_SHM_TID_DYN_NOTE, Q_SHM_TID_DYN_READY, Q_SHM_TID_DYN_SH_V,
-    Q_SHM_TID_IDX_V, Q_SHM_TID_REG, Q_SHM_TID_TBL_V, Q_SHM_USLEEP10, Q_SHM_WAKE, Q_SHM_XACT_TRACK,
     Q_SQL_API_CLOSE, Q_SQL_FG_PACE_LEAVE, Q_SQL_GET_AM_NAME, Q_SQL_NOTE_MAINT_OBS,
     Q_SQL_NOW_AND_WAL, Q_SQL_REL_AM, Q_SQL_REL_CLOSE_SHARE, Q_SQL_REL_HAS_STORAGE, Q_STORE_CAT_AM,
     Q_STORE_MEMO_ENV, Q_STORE_NOTE_FOREIGN, Q_STORE_RELID_RELAM, sift_crt_leaf_query,
-    sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
 use crate::r3_col_ffi::compress::{sift_colz_thread_fini, sift_colz_thread_init};
-use crate::r3_core_ffi::dispatch::{sift_xact_callback, sift_xact_touch};
-use crate::r3_csys_ffi::dsmreg_entry::sift_dsm_try_warm;
-use crate::r3_csys_ffi::shm_dsmreg::sift_dsm_note_mapped_bytes;
-use crate::tbc_rest_ffi::shm_dhash::{CDHashCtrlView, CDHashShardView};
-use crate::tbc_rest_ffi::shm_lease::{CLeaseSlotView, sift_lease_slot_count};
-use crate::tbc_rest_ffi::shm_manifest_epoch::CBackendReaderView;
-use crate::tbc_rest_ffi::shm_retired::CRetiredPoolsView;
-use crate::tbc_rest_ffi::shm_tid::{CTidDynShardView, CTidIdxView, CTidTableView};
 
 use super::leaf_q_ext::{relid_relam, type_align};
-const SIG_BLOCK: c_int = 0;
-const SIG_SETMASK: c_int = 2;
+use crate::abi::consts::{SIG_BLOCK, SIG_SETMASK};
 std::thread_local! {
     static PAR_LEASE: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static PAR_LEASE_TRIED: Cell<bool> = const { Cell::new(false) };

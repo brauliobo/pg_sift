@@ -11,7 +11,6 @@ const FAST_PER_PROC: usize = 128;
 const FAST_WORDS: usize = FAST_PER_PROC / 64;
 const SIFT_FAST_SHARDS: usize = 16;
 const SIFT_ESC_STRIPES: usize = 16;
-const SIFT_ESC_PART_ALL: u64 = 0;
 const SIFT_LOCK_PART_ESC_SLOTS: u64 = 4095;
 
 #[repr(C)]
@@ -633,9 +632,6 @@ use crate::r3_tbl2_ffi::pg_leaf::lock::{
     fi_xid_in_progress as sift_fi_host_xid_in_progress,
     fi_xid_is_current as sift_fi_host_xid_is_current,
 };
+use crate::pg::externs::{sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
+use crate::abi::consts::SIFT_ESC_PART_ALL;
 
-unsafe extern "C" {
-    fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool);
-    fn sift_shm_host_lwlock_rel(lock: *mut c_void);
-    fn sift_shm_host_backoff_no_cfi(spins: *mut u32);
-}

@@ -20,13 +20,9 @@ use super::pg_leaf::{
 const SIFT_AGG_UNIQUE_KEYS: usize = 32;
 const INDEX_MAX_KEYS: i32 = 32;
 const ACCESS_SHARE_LOCK: u64 = 1;
-const RTE_RELATION: u32 = 0;
-const RTE_RESULT: u32 = 8;
-const RELKIND_RELATION: u32 = b'r' as u32;
-const RELKIND_MATVIEW: u32 = b'm' as u32;
-const PARAM_EXTERN: u32 = 0;
 
 use super::keys_src::*;
+use crate::abi::consts::{PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, RTE_RESULT};
 /* ---- 2. unique_key ---- */
 
 pub(crate) fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {

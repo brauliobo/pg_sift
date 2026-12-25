@@ -24,23 +24,16 @@ use super::pg_leaf::{
 };
 
 use super::util::rel_par_ok_impl;
+use crate::abi::consts::{BMS_SINGLETON, JOIN_LEFT, JOIN_SEMI, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, SIFT_SIP_PRIV_DIM_QUALS, SIFT_SIP_PRIV_FACT_QUALS};
 
-const SIFT_SIP_PRIV_FACT_QUALS: i32 = 1;
-const SIFT_SIP_PRIV_DIM_QUALS: i32 = 2;
 const SIFT_AGG_SIP_DIM_ROWS: f64 = (1u32 << 20) as f64;
 const SIFT_AGG_SIP_DIM_KEEP: f64 = 0.5;
 const SIFT_TABLE_VET_OPS: f64 = 8.0;
 const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
 const SIFT_INDEX_DESCENT_OPS: f64 = 27.0;
 const NO_LOCK: u64 = 0;
-const JOIN_LEFT: u64 = 1;
 const JOIN_FULL: u64 = 2;
-const JOIN_SEMI: u64 = 4;
-const BMS_SINGLETON: u64 = 1;
 const BMS_MULTIPLE: u64 = 2;
-const RTE_RELATION: u32 = 0;
-const RELKIND_RELATION: u32 = b'r' as u32;
-const RELKIND_MATVIEW: u32 = b'm' as u32;
 
 /* ---- SIP planner path generation ---- */
 

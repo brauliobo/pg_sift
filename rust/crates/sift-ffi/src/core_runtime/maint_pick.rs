@@ -15,6 +15,7 @@ use crate::core_runtime::maint_sched::{
     SIFT_MAINT_DBSTATE_HASH, SIFT_MAINT_REL_HOLDS, SIFT_REFRESH_BUILDING_FAST,
     SIFT_REFRESH_BUILDING_SCOPE, heap_cmp_slots, sift_maint_rel_bucket, slot_part_parallel,
 };
+use crate::abi::consts::{PICK_BEST, PICK_FAIR, PICK_STARVED, PICK_UNSERVED};
 
 pub(crate) const CLAIM_SLOTS: usize = 4 * MAX_WORKERS;
 pub(crate) const DB_SLOTS: usize = 2 * SIFT_MAINT_DBSTATE;
@@ -24,10 +25,6 @@ const CLAIM_INDEX_MASK: u32 = CLAIM_HEAVY - 1;
 const PICK_FRONTIER_CAP: usize = 512;
 const DEFER_DBS_MAX: usize = 64;
 
-const PICK_BEST: u32 = 0;
-const PICK_FAIR: u32 = 1;
-const PICK_UNSERVED: u32 = 2;
-const PICK_STARVED: u32 = 3;
 
 /// Exact 352-byte mirror of `SiftMaintDeferDbs` in `src/core/maint/sched_pick.h`.
 #[repr(C)]

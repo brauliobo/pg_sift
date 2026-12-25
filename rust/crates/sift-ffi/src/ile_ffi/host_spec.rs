@@ -28,11 +28,9 @@ use super::pg_leaf::{
     list_copy, list_len, list_nth, list_nth_int, node_tag, pg_alloc_in, ptr_u64, tree_mutate,
     u64_ptr,
 };
+use crate::abi::consts::{SAGG_SRC_ATTR, SIFT_AGG_BQ_RELID, SIFT_AGG_SCALE_DATUM};
 
-const SIFT_AGG_BQ_RELID: u32 = 1;
 const SIFT_AGG_PGX_INTS: i32 = 5;
-const SIFT_AGG_SCALE_DATUM: i32 = -1;
-const SAGG_SRC_ATTR: u32 = 0;
 
 /* ---- 2. SiftAggSpec & SiftAggExt pack / unpack / source remap ---- */
 

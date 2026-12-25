@@ -46,12 +46,10 @@ use super::{
     SIFT_MAINT_SLOTS, SIFT_MAINT_YIELD_CHECK_US, SIFT_SKIP_ERROR, SiftPmLeafArgs, fetch_shmem_ptrs,
     leaf_op, leaf_q, my_db_id, pg_call,
 };
+use crate::abi::consts::{PICK_STARVED, PICK_UNSERVED, SIFT_UNCONNECTED_DB_GONE};
 
-const PICK_STARVED: u32 = 3;
-const PICK_UNSERVED: u32 = 2;
 const SIFT_UNCONNECTED_TERMINATED: u32 = 0;
 const SIFT_UNCONNECTED_FAILED: u32 = 1;
-const SIFT_UNCONNECTED_DB_GONE: u32 = 2;
 
 /* ---- Direct Rust host hooks for `tbc_rest_ffi::maint_types` ---- */
 

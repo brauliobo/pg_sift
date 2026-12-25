@@ -12,15 +12,12 @@ use crate::f1_tbl_dml_ffi::f1_c_prims::{
     CSiftColSelRaw, CSiftColUnitRaw, CSiftColVecRaw, CSiftColVerSum, CSiftColVisibility,
     CSiftTblScanState, MemoryContextSwitchTo, box_in_mcxt, col_off, dir_off, f1_stor_a, f1_stor_b,
     f1_tup, f1_xact, mcxt_create_small, mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off,
-    sift_col_bit_test, sift_dir_version, sift_key_from_tid, wr_at,
+    sift_col_bit_test, sift_key_from_tid, wr_at,
 };
 use crate::f1_tbl_dml_ffi::f1_core_gscan_ffi::{
     sift_rs_f1_gscan_src_map, sift_rs_f1_gscan_win_bounds,
 };
 use crate::f1_tbl_dml_ffi::f1_core_orch::{sift_tbl_vers_build, sift_tbl_vers_sb};
-use crate::f1_tbl_dml_ffi::f1_gcache_ffi::{
-    sift_rs_f1_gcache_schema_by_gen, sift_rs_f1_gcache_schema_by_hash, sift_rs_f1_gcache_schema_put,
-};
 use crate::f1_tbl_dml_ffi::f1_leaf::{
     Q_F1_DIR_FIELDS, SIFT_COL_IDXPAD, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_IMMUTABLE,
     tid_key,
@@ -30,7 +27,6 @@ use crate::f1_tbl_dml_ffi::f1_promote_gscan_ffi::{
 };
 use crate::f1_tbl_dml_ffi::f1_scan_exec::sift_tbl_filter_page_vers;
 use crate::f1_tbl_dml_ffi::f1_scan_ffi::CSiftTblBlockRow;
-use crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context;
 use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
 use crate::r3_f1_ct_ffi::CSiftSegEntry;
 use crate::r3_f1_ct_ffi::f1_tomb_entry_ffi::sift_tomb_any;
@@ -45,9 +41,6 @@ use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, tbl_q};
 use crate::r3_tbl2_ffi::{R3_ERR_SERIALIZATION_FAILURE, raise_pg_err};
 
 const SB_KEYS: u64 = (SIFT_SB_PAGES as u64) << 16;
-const SIFT_TBL_VER_ALL: c_int = 0;
-const SIFT_TBL_VER_NONE: c_int = 1;
-const SIFT_BUDGET_WORK_MEM: c_int = 0;
 
 #[repr(C)]
 struct VisArg {
@@ -986,6 +979,7 @@ pub(crate) fn gscan_nav_io_impl(
 pub(crate) use crate::f1_tbl_dml_ffi::f1_gscan_fetch::{
     fetch_trim_rs, group_fetch_rs, group_locate_rs, schema_of_rs,
 };
+use crate::abi::consts::{SIFT_BUDGET_WORK_MEM, SIFT_TBL_VER_ALL, SIFT_TBL_VER_NONE};
 
 #[allow(dead_code)]
 fn _keep_size() {

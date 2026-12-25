@@ -3,7 +3,7 @@
 //! (`sift_tbl_rel*`, `sift_tbl_vers_*`, `sift_tbl_f1_chain_end`, `sift_tbl_fetch_*`,
 //! `sift_tbl_f1_{insert,delete,update,lock}*`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -37,9 +37,11 @@ use crate::r3_tbl2_ffi::{
     R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err, rs_out,
     tbl_pg_val, tbl_pg_void,
 };
+use crate::pg::externs::{sift_r3_host_rel_name, sift_r3_host_rel_oid};
+use crate::abi::consts::SIFT_TBL_VER_ALL;
+pub(super) use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC};
 
 const SIFT_SB_PAGES: u32 = 256;
-const SIFT_TBL_VER_ALL: c_int = 0;
 pub(super) const SIFT_TBL_OP_INSERT: c_int = 0;
 const SIFT_TBL_OP_UPDATE: c_int = 1;
 const SIFT_TBL_OP_DELETE: c_int = 2;
@@ -47,8 +49,6 @@ const SIFT_TOMB_DELETE: c_int = 1;
 const SIFT_TOMB_UPDATE: c_int = 2;
 pub(super) const SIFT_TOMB_LOCK: c_int = 3;
 const SIFT_TOMB_HOT: u16 = 1;
-pub(super) const SIFT_TBL_REC_DEAD: u16 = 0x0001;
-pub(super) const SIFT_TBL_REC_SPEC: u16 = 0x0002;
 pub(super) const TM_OK: c_int = 0;
 pub(super) const TM_UPDATED: c_int = 3;
 const TM_DELETED: c_int = 4;
@@ -96,10 +96,6 @@ impl Default for CF1CoreOp {
     }
 }
 
-unsafe extern "C" {
-    fn sift_r3_host_rel_name(rel: *mut c_void) -> *const c_char;
-    fn sift_r3_host_rel_oid(rel: *mut c_void) -> u32;
-}
 
 #[inline]
 pub(super) fn zero_row_ver() -> CSiftTblRowVer {

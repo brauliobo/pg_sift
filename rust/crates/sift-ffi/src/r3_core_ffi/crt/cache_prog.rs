@@ -6,25 +6,17 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{
-    ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, OP_CACHE_EVICT_ALL, OP_CACHE_EVICT_ONE,
-    OP_CACHE_OLDEST, OP_DATUM_CSTR_TEXT, OP_DATUM_NUM_U64, OP_DATUM_NUMERIC_SUB,
-    OP_DATUM_TEXT_ARR_CSV, OP_EXPLAIN_CLOSE_GRP, OP_EXPLAIN_OPEN_GRP, OP_EXPLAIN_PROP_INT,
-    OP_EXPLAIN_PROP_TEXT, OP_EXPLAIN_PROP_UINT, OP_INIT_SUBSYS, OP_LIM_DEFAULTS_ARR, OP_MCXT_ALLOC,
-    OP_MCXT_ALLOC_ZERO, OP_MCXT_CREATE_ALLOCSET, OP_MCXT_CREATE_CACHE_IN,
+    OP_CACHE_EVICT_ALL, OP_CACHE_EVICT_ONE,
+    OP_CACHE_OLDEST, OP_INIT_SUBSYS, OP_MCXT_ALLOC,
+    OP_MCXT_ALLOC_ZERO, OP_MCXT_CREATE_CACHE_IN,
     OP_MCXT_CREATE_CACHE_ROOT, OP_MCXT_CREATE_SLAB, OP_PROG_GATE_BUILD, OP_PROG_GATE_MAINT,
-    OP_PROG_NOTICE, OP_PROG_PHASE_INPUTS, OP_PROG_PHASE_TOTAL, OP_PROG_RES_BOUND,
-    OP_PROG_ROW_VIS_SYS, OP_PROG_TEST_OPEN, OP_SRF_INIT, OP_TUPLESTORE_PUT, Q_BOUNDS_DIGEST,
-    Q_BOUNDS_VER, Q_CACHE_GUC_KB, Q_CACHE_MAX_CONNS, Q_CACHE_STEP_LOOKUP, Q_CACHE_STRESS,
-    Q_DSM_CODE_ID, Q_EXPLAIN_IS_TEXT, Q_HASH_DESTROY, Q_MAY_READ_STATS, Q_MCXT_DELETE,
-    Q_MCXT_FIRSTCHILD, Q_MCXT_NEXTCHILD, Q_MCXT_PARENT, Q_MCXT_REG_CB, Q_MCXT_RESET,
-    Q_MCXT_SET_PARENT, Q_MCXT_SWITCH, Q_MY_DB, Q_PHASE_VISIT, Q_PHASES_PTR, Q_PROG_AM_OP,
-    Q_PROG_CLOSE_REL, Q_PROG_CONSTS, Q_PROG_MUTANT1, Q_PROG_NOTICES_ON, Q_PROG_PHASE_COUNT,
+    OP_PROG_NOTICE, OP_PROG_PHASE_TOTAL, OP_PROG_RES_BOUND, Q_CACHE_GUC_KB, Q_CACHE_MAX_CONNS, Q_CACHE_STEP_LOOKUP, Q_CACHE_STRESS, Q_HASH_DESTROY, Q_MCXT_DELETE,
+    Q_MCXT_FIRSTCHILD, Q_MCXT_NEXTCHILD, Q_MCXT_PARENT, Q_MCXT_REG_CB,
+    Q_MCXT_SET_PARENT, Q_MY_DB, Q_PHASE_VISIT, Q_PROG_AM_OP, Q_PROG_MUTANT1, Q_PROG_NOTICES_ON, Q_PROG_PHASE_COUNT,
     Q_PROG_PHASE_OP, Q_PROG_READ_IO, Q_PROG_REG_HOOKS, Q_PROG_REL_NAME_AM, Q_PROG_REL_START,
     Q_PROG_RES_COUNT, Q_PROG_RES_PHASE, Q_PROG_SLOTS_LIMIT, Q_PROG_TABLE_FIND, Q_PROG_TABLE_TRY,
-    Q_PROG_TEST_GATE, Q_PROG_TEST_OFF, Q_RES_LABELS_PTR, Q_RESOURCES_PTR, Q_USER_IDS,
-    Q_WAIT_EVENT_NAME, crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_ptr,
-    crt_ret_u64, crt_void, set_pg_err, sift_fc_host_my_pid, sift_par_host_pfree,
-    sift_r3_host_cache_create_child, sift_r3_host_mcxt_allocated, sift_r3_host_mcxt_chunk_ctx,
+    Q_PROG_TEST_GATE, Q_PROG_TEST_OFF, crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_ptr,
+    crt_ret_u64, crt_void, sift_fc_host_my_pid, sift_par_host_pfree,
     sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
 };
 use crate::r3_core_ffi::cachebudget::{CCacheKind, CMemContextCallback};
@@ -39,26 +31,14 @@ use crate::r3_core_ffi::cachebudget_ops::{
     sift_rs_r3_cache_root_context,
 };
 use crate::r3_core_ffi::progress::{
-    CBoundValue, CProgressHandle, CProgressRow, CProgressSample, CProgressShm, CRelStartInfo,
-    IO_COUNT, IO_PAGES, IO_WAL_BYTES, IO_WAL_RECORDS, PROGRESS_HISTORY, PROGRESS_PARTICIPANTS,
-    PROGRESS_SPILLING, PROGRESS_TRUNCATED, PROGRESS_WAITING, SIFT_JOB_NONE, SIFT_JOB_ROLLUP,
-    SlockT, sift_progress_last, sift_progress_visit, sift_rs_r3_progress_exit,
+    CBoundValue, CProgressRow, CProgressShm, CRelStartInfo,
+    SlockT, sift_rs_r3_progress_exit,
     sift_rs_r3_progress_subxact, sift_rs_r3_progress_xact_end,
 };
-#[cfg(feature = "testing")]
-use crate::r3_core_ffi::progress_ops::sift_progress_test_state;
-use crate::r3_core_ffi::progress_ops::{
-    sift_progress_attach, sift_progress_build, sift_progress_build_end, sift_progress_build_rows,
-    sift_progress_detach, sift_progress_end, sift_progress_enter, sift_progress_inputs,
-    sift_progress_page, sift_progress_reservation, sift_rs_r3_progress_set_waiting,
-};
-use crate::r3_core_ffi::progress_sql::{
-    sift_progress_sum, sift_rs_r3_prog_count_workers, sift_rs_r3_prog_format_reason,
-    sift_rs_r3_prog_operation, sift_rs_r3_prog_pages_to_bytes,
-};
-use crate::r3_core_ffi::worker::sift_job_name;
-use crate::r3_core_ffi::{R3PhaseVisit, cstr_or_empty, pg_rs_call, st_try};
+use crate::r3_core_ffi::progress_ops::sift_rs_r3_progress_set_waiting;
+use crate::r3_core_ffi::pg_rs_call;
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::pg::externs::{sift_host_pg_mcxt_create_small};
 
 // ---- C struct mirrors for `SiftPhase`, `SiftResource`, `R3ResLabels` ----
 
@@ -237,18 +217,10 @@ pub(crate) unsafe fn sift_r3_host_cache_create_retired(
 ) -> SiftStatus {
     const NAME: &CStr = c"SiftCacheRetiredContext";
     // SAFETY: calls `sift_host_pg_mcxt_create_small` via `OP_MCXT_CREATE_CACHE_IN`? Use primitives directly.
-    unsafe extern "C" {
-        fn sift_host_pg_mcxt_create_small(
-            parent: *mut c_void,
-            name: *const c_char,
-            out: *mut *mut c_void,
-            err: *mut SiftErrBuf,
-        ) -> SiftStatus;
-    }
-    // SAFETY: `TopMemoryContext` is passed via `Q_MCXT_PARENT(NULL)` -> NULL sentinel handled by C helper, or query TopMemoryContext.
+        // SAFETY: `TopMemoryContext` is passed via `Q_MCXT_PARENT(NULL)` -> NULL sentinel handled by C helper, or query TopMemoryContext.
     let top = unsafe { crt_q_ptr(Q_MCXT_PARENT, ptr::null(), ptr::null(), 1) };
     // SAFETY: `sift_host_pg_mcxt_create_small` uses `SIFT_HOST_TRY`.
-    unsafe { sift_host_pg_mcxt_create_small(top, NAME.as_ptr(), out_cx, err) }
+    unsafe { sift_host_pg_mcxt_create_small(top.cast(), NAME.as_ptr(), out_cx.cast(), err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_cache_call_oldest(

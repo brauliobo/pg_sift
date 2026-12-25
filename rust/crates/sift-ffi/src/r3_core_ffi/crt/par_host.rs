@@ -12,7 +12,7 @@ use super::{
 };
 use crate::core_runtime::shm_morsel::{CMorselQueue, sift_rs_morsel_init_weighted};
 use crate::core_runtime::shm_par::CShmErr;
-use crate::r3_core_ffi::{pg_rs_call, st_try};
+use crate::r3_core_ffi::pg_rs_call;
 use crate::r3_csys_ffi::par_morsel::{
     CParArenas, CParCfg, CParOps, CParRange, FallbackItemFn, FeedSlotFn, FinishFn, MayFeedFn,
     OverflowDrainFn, ReleaseSlotFn, SealFn, sift_rs_par_run,

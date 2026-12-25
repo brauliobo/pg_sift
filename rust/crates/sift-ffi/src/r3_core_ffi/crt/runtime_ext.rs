@@ -21,7 +21,7 @@ use crate::r3_core_ffi::errctx_extlock::{
 use crate::r3_core_ffi::memtrack::{
     CMemGrant, CMemTracker, sift_rs_r3_mem_alloc, sift_rs_r3_mem_commit, sift_rs_r3_mem_init,
 };
-use crate::r3_core_ffi::{CLockRelId, pg_rs_call, st_try};
+use crate::r3_core_ffi::{CLockRelId, pg_rs_call};
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

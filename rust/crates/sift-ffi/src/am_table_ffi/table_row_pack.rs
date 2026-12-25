@@ -24,9 +24,9 @@ use crate::am_table_ffi::host_helpers::{si_append, si_reset};
 use crate::c_host::{
     CAbiHost, sift_host_check_interrupts, sift_host_colz_available, sift_host_colz_bound,
 };
+use crate::abi::consts::MAX_ALLOC_SIZE;
 
 pub(crate) const RPACK_NO_VALUE: u32 = u32::MAX;
-const MAX_ALLOC_SIZE: usize = 0x3FFF_FFFF;
 
 pub(crate) static BLOCKS_READ: AtomicU64 = AtomicU64::new(0);
 pub(crate) static ROWS_READ: AtomicU64 = AtomicU64::new(0);

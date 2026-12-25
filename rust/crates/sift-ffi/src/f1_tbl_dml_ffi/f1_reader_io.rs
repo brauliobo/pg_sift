@@ -33,13 +33,8 @@ use crate::r3_f1_ws_ffi::scan::unit::seg::sift_col_unit_stored;
 use crate::r3_f1_ws_ffi::src_sel::{sift_src_vtype_size, sift_srcsel_rows_left};
 use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, tbl_q};
 use crate::r3_tbl2_ffi::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
+use crate::abi::consts::{MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMASK_WORDS, SIFT_TBL_VER_ALL};
 
-const SIFT_PAGEMASK_WORDS: usize = 4;
-const SIFT_TBL_VER_ALL: c_int = 0;
-const SCV_I32: c_int = 0;
-const SCV_I64: c_int = 1;
-const SCV_CODE: c_int = 3;
-const MAX_ALLOC_SIZE: usize = 0x3FFF_FFFF;
 
 #[repr(C)]
 struct CSiftSrcBuf {

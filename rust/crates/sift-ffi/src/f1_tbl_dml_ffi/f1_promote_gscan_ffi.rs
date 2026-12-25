@@ -12,9 +12,7 @@ use sift_table_f1::promote_gscan_engine::{
     plan_verify_segments, run_promote_sealed,
 };
 
-use crate::c_host::sift_host_check_interrupts;
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 #[repr(C)]
@@ -199,9 +197,7 @@ impl F1AuxHost for PgAuxHost {
     }
 
     fn check_interrupts(&mut self) -> Result<(), Self::Err> {
-        // SAFETY: checks PG interrupts inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
-        Ok(())
+        crate::pg::check_interrupts()
     }
 }
 

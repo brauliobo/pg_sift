@@ -14,9 +14,8 @@ use sift_table_f2::lock::{
 use super::CSiftRowLockPeek;
 use super::lock_touched::collect_staged_tids_for;
 use crate::guard::opt_slice_mut;
+pub use crate::abi::consts::SIFT_SPEC_NONE;
 
-/// C enum `SiftSpecProbe` values (`src/table/f2/spec.h`).
-pub const SIFT_SPEC_NONE: c_int = 0;
 pub const SIFT_SPEC_ACTIVE: c_int = 1;
 pub const SIFT_SPEC_ENDED: c_int = 2;
 

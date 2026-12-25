@@ -18,6 +18,7 @@ use super::shm_retired::{
     SIFT_LEASE_PAGES, sift_retired_pool_forget, sift_retired_pool_forget_db, sift_retired_pool_put,
     sift_retired_pool_take,
 };
+use crate::pg::externs::{sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 
 const SIFT_LEASE_SLOTS: u32 = 4096;
 const SIFT_LEASE_SCALE_CAP: u32 = 32768;
@@ -904,11 +905,6 @@ pub unsafe extern "C" fn sift_lease_retired_drain(
     }
 }
 
-unsafe extern "C" {
-    fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool);
-    fn sift_shm_host_lwlock_rel(lock: *mut c_void);
-    fn sift_shm_host_backoff_no_cfi(spins: *mut u32);
-}
 
 #[cfg(feature = "host-pg")]
 #[inline]

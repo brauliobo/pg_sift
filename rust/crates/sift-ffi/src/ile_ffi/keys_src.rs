@@ -22,10 +22,6 @@ use super::util::{sift_agg_rel_owned, sift_agg_rel_row_frac};
 const SIFT_OPEN_OPS: f64 = 40_000.0;
 const ACCESS_SHARE_LOCK: u64 = 1;
 const NO_LOCK: u64 = 0;
-const RTE_RELATION: u32 = 0;
-const RELKIND_RELATION: u32 = b'r' as u32;
-const RELKIND_MATVIEW: u32 = b'm' as u32;
-const RELKIND_PARTITIONED_TABLE: u64 = b'p' as u64;
 const TAG_SEQ_SCAN: i32 = 77;
 const TAG_INDEX_SCAN: i32 = 78;
 const TAG_INDEX_ONLY_SCAN: i32 = 79;
@@ -60,15 +56,6 @@ pub struct CSiftAggRelSource {
     pub part_att: *const i16,
 }
 
-/// C-ABI mirror of `SiftAggKey` (`src/agg/unique_key.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggKey {
-    pub expr: *const c_void,
-    pub opno: u32,
-    pub collid: u32,
-    pub null_safe: bool,
-}
 
 /* ---- 1. source_rel ---- */
 
@@ -633,3 +620,5 @@ pub unsafe extern "C" fn sift_agg_rescan_propagate(node: *mut c_void) {
 }
 
 pub(crate) use super::unique_key::*;
+pub use crate::abi::sift_types::CSiftAggKey;
+use crate::abi::consts::{RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, RTE_RELATION};

@@ -20,8 +20,6 @@ use super::pg_leaf::{
 };
 use super::safety::planned_support_call_may_raise_impl;
 
-const ARRAY_SUBLINK: u32 = 6;
-const BTORDER_PROC: u64 = 1;
 const BTEQUAL_STRATEGY: u64 = 3;
 
 const F_FLOAT8_FLOAT4: u32 = 311;
@@ -37,6 +35,7 @@ const TAG_FROM_EXPR: i32 = 59;
 const TAG_JOIN_EXPR: i32 = 16;
 
 use super::call_raises::*;
+use crate::abi::consts::{ARRAY_SUBLINK, BTORDER_PROC};
 fn nonconst_walk(n: *const c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);

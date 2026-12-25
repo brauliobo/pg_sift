@@ -9,7 +9,7 @@ pub(crate) use crate::r3_core_ffi::crt::worker_par::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::progress_ops::sift_progress_wait;

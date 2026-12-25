@@ -4,7 +4,6 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_table_am::cost::SIFT_TBL_COST_UNIT_US;
 use sift_table_f2::scan::tbl_f2_fetch_cost;
 use sift_table_f2::vacuum::tbl_vacuum_tid_limit;
@@ -28,10 +27,8 @@ use crate::r3_tbl2_ffi::pg_leaf::vm::{
     maint_step_info as sift_pg_maint_step_info,
     vm_fold_col_deltas_try as sift_pg_vm_fold_col_deltas_try,
 };
+use crate::pg::externs::{sift_pg_tbl_rel_name};
 
-unsafe extern "C" {
-    fn sift_pg_tbl_rel_name(rel: *mut c_void) -> *const c_char;
-}
 
 /// Computes the budgeted dead-TID limit for a maintenance vacuum step.
 pub fn sift_rs_tbl_vacuum_tid_limit(

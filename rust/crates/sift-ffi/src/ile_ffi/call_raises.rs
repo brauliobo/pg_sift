@@ -31,18 +31,13 @@ use super::pg_leaf::{
 };
 use super::safety::cast_raises_impl;
 
-const TIDOID: u32 = 27;
-const UNKNOWNOID: u32 = 705;
 const INT2ARRAYOID: u32 = 1005;
 const INT4ARRAYOID: u32 = 1007;
-const TEXTARRAYOID: u32 = 1009;
-const INT8ARRAYOID: u32 = 1016;
 const FLOAT8ARRAYOID: u32 = 1022;
 const RECORDOID: u32 = 2249;
 const TYPTYPE_COMPOSITE: u64 = b'c' as u64;
 const TYPTYPE_ENUM: u64 = b'e' as u64;
 const RTE_RELATION: u64 = 0;
-const RTE_FUNCTION: u64 = 3;
 const RTE_TABLEFUNC: u64 = 4;
 const RELKIND_FOREIGN_TABLE: u64 = b'f' as u64;
 const RELKIND_MATVIEW: u64 = b'm' as u64;
@@ -52,9 +47,7 @@ const F_GENERATE_SERIES_TS: u32 = 938;
 const F_GENERATE_SERIES_TSTZ: u32 = 939;
 const F_TIMESTAMPTZ_DATE: u32 = 1174;
 const F_TIMESTAMP_DATE: u32 = 2024;
-const F_JSONB_BUILD_ARRAY_ANY: u32 = 3271;
 const F_JSONB_BUILD_ARRAY_: u32 = 3272;
-const F_JSONB_BUILD_OBJECT_ANY: u32 = 3273;
 const F_JSONB_BUILD_OBJECT_: u32 = 3274;
 
 const TAG_CASE_EXPR: i32 = 10;
@@ -736,3 +729,5 @@ pub unsafe extern "C" fn agg_rte_raises_itself(rte: *const c_void) -> bool {
 }
 
 pub(crate) use super::call_raises_ops::*;
+use crate::abi::consts::{F_JSONB_BUILD_ARRAY_ANY, F_JSONB_BUILD_OBJECT_ANY, INT8ARRAYOID, TEXTARRAYOID, TIDOID, UNKNOWNOID};
+use crate::abi::consts::{RTE_FUNCTION};

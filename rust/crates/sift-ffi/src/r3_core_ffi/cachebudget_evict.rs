@@ -26,15 +26,10 @@ use super::memtrack::{
 };
 use super::sift_r3_host_xact_touch;
 use crate::r3_f1_ws_ffi::scan::check_status;
+use crate::pg::externs::{sift_r3_host_mcxt_allocated};
+use crate::abi::consts::{SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_WORK_MEM, SIFT_MEM_MIN_QUERY_BYTES};
 
-const SIFT_BUDGET_WORK_MEM: i32 = 0;
-const SIFT_MEM_MIN_QUERY_BYTES: usize = 256 * 1024;
-const SIFT_ADMIT_SPILL: i32 = 1;
-const SIFT_ADMIT_DENY: i32 = 2;
 
-unsafe extern "C" {
-    fn sift_r3_host_mcxt_allocated(cx: *mut c_void, recurse: bool) -> usize;
-}
 
 fn effective_limit_bytes(configured_kb: i32) -> usize {
     let explicit = CACHE.with(|c| c.borrow().backend_cache_explicit);

@@ -29,8 +29,6 @@ pub const SIFT_SB_SHIFT: u32 = 3;
 #[cfg(not(feature = "sb-shift-3"))]
 pub const SIFT_SB_SHIFT: u32 = 8;
 
-pub const SIFT_SB_PAGES: usize = 1usize << SIFT_SB_SHIFT;
-pub const SIFT_PAGEMASK_WORDS: usize = SIFT_SB_PAGES.div_ceil(64);
 pub const VM_BYTES_PER_SB: usize = SIFT_SB_PAGES / 4;
 
 const VM_MEMO_MAX: usize = 4;
@@ -120,6 +118,7 @@ use crate::r3_core_ffi::core_vis_dsm_ops::{
     vis_host_test_pause as sift_vis_host_test_pause, vis_host_tid_test as sift_vis_host_tid_test,
     vis_host_vm_nblocks as sift_vis_host_vm_nblocks,
 };
+pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 
 unsafe extern "C" {
     fn sift_tbl_is_table(heap: *mut c_void) -> bool;

@@ -3,7 +3,7 @@
 //! All fallible PostgreSQL host calls go through `SIFT_HOST_TRY`/`SIFT_HOST_CATCH`
 //! C host hooks returning `SiftStatus` so `siglongjmp` never unwinds through Rust frames.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 pub use sift_abi::pg::BLCKSZ;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub use sift_abi::pg::INVALID_OID;
@@ -93,7 +93,6 @@ pub struct CFullTransactionId {
 
 pub const INVALID_TXID: u32 = 0;
 pub const FIRST_NORMAL_TXID: u32 = 3;
-pub const MAX_BLOCK_NUMBER: u32 = 0xFFFF_FFFE;
 #[inline]
 pub const fn txid_is_normal(xid: u32) -> bool {
     xid >= FIRST_NORMAL_TXID
@@ -243,10 +242,6 @@ pub enum R3PhaseVisit {
 
 pub(crate) use crt::cache_prog::sift_r3_host_phase_visit;
 pub(crate) use crt::runtime::sift_r3_host_xact_touch;
+pub(crate) use crate::pg::externs::{sift_r3_host_check_interrupts, sift_r3_host_now_us, sift_r3_host_rel_name, sift_r3_host_rel_oid};
+pub use crate::abi::consts::MAX_BLOCK_NUMBER;
 
-unsafe extern "C" {
-    pub fn sift_r3_host_now_us() -> i64;
-    pub fn sift_r3_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_host_rel_name(rel: *mut c_void) -> *const c_char;
-    pub fn sift_r3_host_rel_oid(rel: *mut c_void) -> u32;
-}

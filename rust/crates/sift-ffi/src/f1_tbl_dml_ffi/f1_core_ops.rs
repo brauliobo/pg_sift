@@ -19,7 +19,7 @@ use crate::f1_tbl_dml_ffi::f1_leaf::{
     BLCKSZ, CSiftTblRec, CSiftTblSeg, Q_F1_DIR_FIELDS, Q_F1_GUC_VAL, SIFT_COL_FORMAT_WIDE_ROWS,
     SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_SEG_IMMUTABLE, SIFT_SEG_WBUF_OPEN, SIFT_TBL_MAX_OFF,
     SIFT_TBL_MAX_WBUF_PAGES, SIFT_TBL_META_FLAG, SIFT_TBL_OPT_BACKPRESSURE,
-    SIFT_TBL_OPT_INLINE_PROMOTE, SIFT_TBL_OPT_WIDE_ROWS, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
+    SIFT_TBL_OPT_INLINE_PROMOTE, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
     SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_PAGE_SEALED, SIFT_TBL_PAGE_TAIL, SIFT_TBL_REC_OVF,
     SIFT_TBL_ROOM_STEPS, SIFT_TBL_SEG_WBUF, SIFT_TBL_SETTLE_STEPS, SIFT_TBL_VBLOCKS_SB,
     SIFT_TBL_WBUF_MAGIC, SIFT_TBL_WBUF_MIN_KB, key_tid,
@@ -27,7 +27,7 @@ use crate::f1_tbl_dml_ffi::f1_leaf::{
 use crate::f1_tbl_dml_ffi::f1_load_ring::{CDirChange, SIFT_ACTIVE_LOCK_BLKNO};
 use crate::f1_tbl_dml_ffi::f1_maint_orch::settle_rs;
 use crate::f1_tbl_dml_ffi::f1_table::{
-    sift_rs_f1_match_wbuf_gens, sift_rs_f1_plan_append_rec, sift_rs_f1_plan_overflow,
+    sift_rs_f1_match_wbuf_gens, sift_rs_f1_plan_append_rec,
 };
 use crate::f1_tbl_dml_ffi::f1_vac_exec::{auto_defrag_tick_rs, settle_async_rs};
 use crate::flip7_core_root::col_dictcache_api::sift_cdict_retire;
@@ -51,10 +51,7 @@ use crate::r3_tbl2_ffi::{
 const BUFFER_LOCK_SHARE: i64 = 1;
 const BUFFER_LOCK_EXCLUSIVE: i64 = 2;
 const EXCL_LOCK: i64 = 7;
-const SIFT_PAGE_DATA_OFFSET: usize = 24;
-const TBL_PAGE_INIT: u32 = 600;
 const OVF_PAYLOAD: u32 = (SIFT_PAGE_PAYLOAD as u32) - TBL_PAGE_INIT;
-const TBL_WBUF_HDR_PAGE_OFF: usize = 128;
 const TBL_WBUF_HDR_USED: u32 = 4224;
 const SIFT_DIRECTORY_BLKNO: u64 = 1;
 const REL_TGT_GEN: usize = 440;
@@ -371,20 +368,6 @@ pub(crate) fn refresh_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), SiftEr
         return Ok(());
     }
     refresh_full_rs(rel, st)
-}
-
-pub(crate) fn wbuf_copy_rs(
-    wbuf: *const CSiftTblSeg,
-    n: c_int,
-    cxt: *mut c_void,
-) -> Result<*mut CSiftTblSeg, SiftError> {
-    let cnt = n.max(0) as usize;
-    let dst = pg_alloc_in(cxt.cast(), cnt.max(1) * size_of::<CSiftTblSeg>(), false)?
-        .cast::<CSiftTblSeg>();
-    if cnt > 0 && !wbuf.is_null() {
-        unsafe { ptr::copy_nonoverlapping(wbuf, dst, cnt) };
-    }
-    Ok(dst)
 }
 
 pub(crate) fn maint_lock_rs(
@@ -954,6 +937,7 @@ pub(crate) use crate::f1_tbl_dml_ffi::f1_core_fetch::{
     read_wbuf_page_copy_rs, rec_tuple_rs, rowver_init, rowver_tuple_rs, slot_locate_rs,
     store_tuple_free_rs, write_overflow_rs,
 };
+use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, TBL_PAGE_INIT, TBL_WBUF_HDR_PAGE_OFF};
 
 #[allow(dead_code)]
 fn _keep_core_refs() {

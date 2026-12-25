@@ -17,10 +17,10 @@ use super::pg_leaf::{
 };
 use super::safety::{node_may_raise_impl, rinfos_may_raise_impl, root_rte_has_rls_impl};
 
-const RTE_CTE: u64 = 6;
 const TAG_QUERY: i32 = 17;
 
 use super::lat_keys::*;
+use crate::abi::consts::{RTE_CTE};
 pub(crate) fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftError> {
     let mut out = [0u64; 8];
     match op {

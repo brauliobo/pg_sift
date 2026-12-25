@@ -7,15 +7,12 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 pub(crate) use sift_abi::pg::BLCKSZ;
+pub(crate) use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_DIR_POLICY_MAX, SIFT_PAGEMASK_WORDS, SIFT_PT_WBUFDATA};
 
 pub(crate) const SIFT_SB_PAGES: u32 = 256;
 pub(crate) const SIFT_TBL_VBLOCKS_SB: u32 = SIFT_SB_PAGES;
 pub(crate) const SIFT_TBL_MAX_OFF: u32 = 291;
 pub(crate) const SIFT_TBL_MAX_WBUF_PAGES: usize = 1024;
-pub(crate) const SIFT_PAGEMASK_WORDS: usize = 4;
-pub(crate) const SIFT_DIR_POLICY_MAX: c_int = 1024;
-pub(crate) const SIFT_DIR_FLAT_MAX: c_int = 128;
-pub(crate) const SIFT_COL_MAX_COLS: usize = 128;
 pub(crate) const SIFT_COL_UNIT_MAX_ROWS: usize = 74496;
 pub(crate) const SIFT_COL_IDXPAD: usize = 16;
 pub(crate) const SIFT_TBL_KEY_MAX: usize = 8;
@@ -40,11 +37,8 @@ pub(crate) const SIFT_COL_FORMAT_WIDE_ROWS: u32 = 11;
 pub(crate) const SIFT_TBL_PAGE_SEALED: u16 = 0x0001;
 pub(crate) const SIFT_TBL_PAGE_OVFDATA: u16 = 0x0100;
 pub(crate) const SIFT_TBL_PAGE_TAIL: u16 = 0x0200;
-pub(crate) const SIFT_TBL_REC_DEAD: u16 = 0x0001;
-pub(crate) const SIFT_TBL_REC_SPEC: u16 = 0x0002;
 pub(crate) const SIFT_TBL_REC_OVF: u16 = 0x0004;
 pub(crate) const SIFT_PT_WBUFHEADER: u16 = 6;
-pub(crate) const SIFT_PT_WBUFDATA: u16 = 7;
 pub(crate) const SIFT_TBL_OPT_WRITE_BUFFER_LIMIT: usize = 0;
 pub(crate) const SIFT_TBL_OPT_WIDE_ROWS: usize = 1;
 pub(crate) const SIFT_TBL_OPT_INLINE_PROMOTE: usize = 2;
@@ -243,38 +237,6 @@ pub(crate) fn key_tid(key: u64) -> CItemPointerData {
     CItemPointerData::new((key >> 16) as u32, (key & 0xFFFF) as u16)
 }
 
-/* ---- Format 1 leaf op codes (`200..399`, handled in src/host_pg/table_f1_pg_ext.c) ---- */
-
-pub(crate) const OP_F1_SLOT_OPS: u32 = 200;
-pub(crate) const OP_F1_AM_MISC: u32 = 201;
-pub(crate) const OP_F1_TEST_SQL: u32 = 202;
-pub(crate) const OP_F1_WBUF_IO: u32 = 210;
-pub(crate) const OP_F1_DIR_IO: u32 = 211;
-pub(crate) const OP_F1_TOMB_IO: u32 = 212;
-pub(crate) const OP_F1_LANE_IO: u32 = 213;
-pub(crate) const OP_F1_CORE_MISC: u32 = 214;
-pub(crate) const OP_F1_DML_IO: u32 = 215;
-pub(crate) const OP_F1_CSEG_IO: u32 = 220;
-pub(crate) const OP_F1_COLW_IO: u32 = 221;
-pub(crate) const OP_F1_VERIFY_KO: u32 = 222;
-pub(crate) const OP_F1_SQL_INSPECT: u32 = 223;
-pub(crate) const OP_F1_GSCAN_IO: u32 = 230;
-pub(crate) const OP_F1_COL_SRC: u32 = 231;
-pub(crate) const OP_F1_READER_IO: u32 = 240;
-pub(crate) const OP_F1_SRCSEL_IO: u32 = 241;
-pub(crate) const OP_F1_SCAN_IO: u32 = 250;
-pub(crate) const OP_F1_SCAN_EXEC: u32 = 251;
-pub(crate) const OP_F1_INDEX_BUILD: u32 = 252;
-pub(crate) const OP_F1_LAYOUT_IO: u32 = 260;
-pub(crate) const OP_F1_DATUM_IO: u32 = 261;
-pub(crate) const OP_F1_REFUSAL_IO: u32 = 262;
-pub(crate) const OP_F1_LOAD_IO: u32 = 263;
-pub(crate) const OP_F1_PAR_RING: u32 = 264;
-pub(crate) const OP_F1_VAC_IO: u32 = 270;
-pub(crate) const OP_F1_MAINT_WK: u32 = 271;
-pub(crate) const OP_F1_CLUSTER_IO: u32 = 272;
-pub(crate) const OP_F1_VALIDATE_IO: u32 = 273;
-
 /* ---- Format 1 non-throwing query codes (`200..299`) ---- */
 
 pub(crate) const Q_F1_XID_OP: u32 = 200;
@@ -282,14 +244,8 @@ pub(crate) const Q_F1_SNAP_OP: u32 = 201;
 pub(crate) const Q_F1_REL_FIELDS: u32 = 202;
 pub(crate) const Q_F1_DIR_FIELDS: u32 = 203;
 pub(crate) const Q_F1_GUC_VAL: u32 = 204;
-pub(crate) const Q_F1_PAGE_FIELDS: u32 = 205;
-pub(crate) const Q_F1_SLOT_FIELDS: u32 = 206;
-pub(crate) const Q_F1_MCXT_OP: u32 = 207;
-pub(crate) const Q_F1_CSEG_FIELDS: u32 = 208;
 pub(crate) const Q_F1_SCAN_FIELDS: u32 = 209;
 pub(crate) const Q_F1_TUP_FIELDS: u32 = 210;
-pub(crate) const Q_F1_GSCAN_FIELDS: u32 = 211;
-pub(crate) const Q_F1_READER_FIELDS: u32 = 212;
 pub(crate) const Q_F1_LOAD_FIELDS: u32 = 213;
 pub(crate) const Q_F1_VAC_FIELDS: u32 = 214;
 pub(crate) const Q_F1_SERIAL_CONFLICT: u32 = 215;

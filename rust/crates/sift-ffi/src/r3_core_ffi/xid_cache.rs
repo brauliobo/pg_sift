@@ -7,6 +7,7 @@ pub(crate) use crate::r3_core_ffi::crt::runtime::{
 use core::ffi::c_void;
 
 use super::{CFullTransactionId, INVALID_TXID, txid_is_normal, txid_precedes};
+use crate::pg::externs::{sift_r3_host_read_next_fxid};
 
 pub const SIFT_XID_CACHE_SIZE: usize = 64;
 const SIFT_XID_CACHE_PROBES: usize = 4;
@@ -45,9 +46,6 @@ pub struct CXidHorizonCache {
     pub slots: [CXidSlot; SIFT_XID_CACHE_SIZE],
 }
 
-unsafe extern "C" {
-    fn sift_r3_host_read_next_fxid() -> u64;
-}
 
 #[inline]
 fn slot_of(slots: &mut [CXidSlot; SIFT_XID_CACHE_SIZE], xid: u32) -> usize {

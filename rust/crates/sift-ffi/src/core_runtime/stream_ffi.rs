@@ -16,16 +16,14 @@ use crate::core_runtime::arena_ffi::{StackFmt, sift_util_raise};
 use crate::core_runtime::spool_ffi::{
     sift_spool_close, sift_spool_len, spool_read_try, spool_rewind_try,
 };
+use crate::abi::consts::{SEEK_SET, SIFT_PAGE_DATA_OFFSET, SIFT_PT_SEGHEADER};
 
 const SPOOL_CHUNK: usize = 65536;
 const SIFT_SIMD_ALIGN: usize = 64;
-const SIFT_PAGE_DATA_OFFSET: usize = 24;
-const SIFT_PT_SEGHEADER: u16 = 3;
 const SIFT_EXTENT_SIZE: usize = 8;
 const SIFT_SEGHDR_EXTENTS_OFF: usize = 132;
 const SIFT_SEGHDR_NEXTENTS_OFF: usize = 128;
 const PG_PD_LOWER_OFF: usize = 12;
-const SEEK_SET: i32 = 0;
 
 /// 64-byte-aligned 8 KiB page buffer (`PGIOAlignedBlock`).
 #[repr(C, align(64))]

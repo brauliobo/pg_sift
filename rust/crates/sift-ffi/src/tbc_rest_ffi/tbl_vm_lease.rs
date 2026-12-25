@@ -5,7 +5,6 @@ use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicI32, Ordering};
 use std::collections::{HashMap, VecDeque};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_shm::RelFileLocator;
 
 use crate::guard::host_try;

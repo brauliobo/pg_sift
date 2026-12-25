@@ -8,6 +8,7 @@ use core::cell::RefCell;
 use core::ffi::c_char;
 
 use super::{copy_cstr, cstr_or_empty, sift_r3_host_now_us};
+pub use crate::abi::pg_types::CCtxSum;
 
 /* ---- limits.c parser (under SIFT_TESTING) ---- */
 
@@ -209,13 +210,6 @@ struct Mark {
     at: i64,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CCtxSum {
-    pub name: *const c_char,
-    pub n: i32,
-    pub bytes: usize,
-}
 
 struct CensusState {
     depth: i32,

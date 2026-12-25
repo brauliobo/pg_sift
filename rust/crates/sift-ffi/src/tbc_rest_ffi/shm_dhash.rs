@@ -10,8 +10,9 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::align::align_up;
+use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
+use crate::abi::consts::SIFT_DHASH_SHARDS;
 
-const SIFT_DHASH_SHARDS: usize = 64;
 const SIFT_DHASH_INIT_BUCKETS: u32 = 64;
 const SIFT_DHASH_MAX_BUCKETS: u32 = 65536;
 const DSA_HANDLE_INVALID: u32 = 0;
@@ -688,10 +689,3 @@ pub unsafe extern "C" fn sift_shm_dhash_detach(loc: *mut CDHashLocal) {
     }
 }
 
-unsafe extern "C" {
-    fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool);
-    fn sift_shm_host_lwlock_rel(lock: *mut c_void);
-    fn sift_shm_host_dsa_alloc_zero_nooom(area: *mut c_void, bytes: usize) -> u64;
-    fn sift_shm_host_dsa_free(area: *mut c_void, dp: u64);
-    fn sift_shm_host_dsa_addr(area: *mut c_void, dp: u64) -> *mut c_void;
-}

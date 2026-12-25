@@ -8,109 +8,56 @@ use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
 
 use super::cb_sql::{
-    index_retire_begin, r3_hor_subxact_cb, r3_hor_xact_cb, r3_par_members_exit_cb, r3_prog_exit_cb,
-    r3_prog_subxact_cb, r3_prog_xact_cb, r3_syscache_cb, r3_worker_exit_cb,
+    index_retire_begin, r3_hor_subxact_cb, r3_hor_xact_cb, r3_par_members_exit_cb, r3_syscache_cb, r3_worker_exit_cb,
 };
 use super::pg_syms::{
-    ACCESS_SHARE_LOCK, BUFFER_LOCK_UNLOCK, BarrierAttach, BarrierDetach, BarrierInit, BufFileClose,
+    BarrierAttach, BarrierDetach, BarrierInit,
     CacheMemoryContext, CacheRegisterSyscacheCallback, ConditionVariableBroadcast,
     ConditionVariableCancelSleep, ConditionVariableInit, ConditionVariablePrepareToSleep,
-    ConditionalLockPage, CurrentResourceOwner, EXCLUSIVE_LOCK, GetCurrentStatementStartTimestamp,
-    GetCurrentSubTransactionId, GetOuterUserId, GetSessionUserId, GetTopFullTransactionIdIfAny,
-    GetUserId, IndexGetRelation, IsInParallelMode, IsTransactionState, LWLockConditionalAcquire,
-    LockBuffer, LockHeldByMe, LockRelease, MaxConnections, MemoryContextAllocExtended,
-    MemoryContextDelete, MemoryContextMemAllocated, MemoryContextRegisterResetCallback,
-    MemoryContextReset, MemoryContextSetParent, MessageContext, MyBgworkerEntry, MyDatabaseId,
-    MyProcPid, ProcDiePending, QueryCancelPending, RegisterSubXactCallback, RegisterXactCallback,
-    ReleaseBuffer, ResourceOwnerDelete, ResourceOwnerRelease, SIFT_BGW_BUILD_OFFSET,
-    SIFT_DSM_CODE_ID_BYTES, SIFT_MAINT_MAX_WORKERS, TopMemoryContext, TopTransactionContext,
-    TransactionIdDidAbort, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
+    ConditionalLockPage, EXCLUSIVE_LOCK, GetCurrentStatementStartTimestamp,
+    GetCurrentSubTransactionId, GetTopFullTransactionIdIfAny, IndexGetRelation, IsInParallelMode, IsTransactionState, LWLockConditionalAcquire, LockHeldByMe, LockRelease, MemoryContextMemAllocated, MessageContext, MyBgworkerEntry, MyDatabaseId,
+    MyProcPid, ProcDiePending, QueryCancelPending, RegisterSubXactCallback, RegisterXactCallback, SIFT_BGW_BUILD_OFFSET,
+    SIFT_DSM_CODE_ID_BYTES, SIFT_MAINT_MAX_WORKERS, TopMemoryContext, TopTransactionContext, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
     TransactionIdIsInProgress, UnlockPage, UnlockRelationForExtension, WaitEventExtensionNew,
-    XidInMVCCSnapshot, appendBinaryStringInfo, autovacuum_work_mem, bms_next_member,
-    effective_io_concurrency, error_context_stack, get_database_name, get_hash_memory_limit,
-    get_opclass_family, get_rel_name, get_rel_relkind, getrusage, hash_destroy, initStringInfo,
-    io_combine_limit, maintenance_work_mem, mallinfo2, malloc_trim, max_worker_processes,
+    XidInMVCCSnapshot, appendBinaryStringInfo, autovacuum_work_mem, error_context_stack, get_database_name, get_hash_memory_limit,
+    get_opclass_family, get_rel_name, get_rel_relkind, getrusage, initStringInfo, maintenance_work_mem, mallinfo2, malloc_trim, max_worker_processes,
     parallel_leader_participation, pg_global_prng_state, pg_prng_uint64_range, pg_usleep,
-    pgBufferUsage, pgstat_get_wait_event, read_stream_end, relation_close, sift_backend_cache_kb,
-    sift_catalog, sift_col_is_index, sift_dir_free, sift_directory_inspect_ops, sift_dsm_code_id,
-    sift_dsm_try, sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_begin,
+    sift_catalog,
+    sift_dsm_try, sift_f2_pace_begin,
     sift_f2_pace_reset, sift_library_build, sift_log_min_duration, sift_maint_ring,
     sift_maint_standby_info, sift_maintenance_work_mem, sift_max_maint_workers_val,
-    sift_max_server_memory_usage, sift_new_format_journal, sift_page_init_data, sift_page_set_used,
-    sift_phase_visit, sift_r3_census_kb_val, sift_r3_session_build_val, sift_tbl_is_table,
+    sift_max_server_memory_usage, sift_r3_census_kb_val, sift_r3_session_build_val,
     smgrGetPendingDeletes, work_mem,
 };
 use super::{
-    Q_API_AM_IS_DER, Q_BGW_OTHER_BUILD, Q_BGW_STAMP_BUILD, Q_BMS_NEXT, Q_BOUNDS_DIGEST,
-    Q_BOUNDS_VER, Q_BUFFILE_CLOSE_QUIET, Q_CACHE_GUC_KB, Q_CACHE_MAX_CONNS, Q_CACHE_STEP_LOOKUP,
-    Q_CACHE_STRESS, Q_CENSUS_CTXS, Q_CENSUS_KB, Q_CENSUS_LOG, Q_CENSUS_SAMPLE, Q_CHECK_IS_PROB,
-    Q_COL_IS_INDEX, Q_COLL_CTYPE_C, Q_COLL_UTF8_DET, Q_CUR_SUBXID, Q_DIR_TEST_UNLK, Q_DSM_CODE_ID,
+    Q_BGW_OTHER_BUILD, Q_BGW_STAMP_BUILD, Q_CENSUS_CTXS, Q_CENSUS_KB, Q_CENSUS_LOG, Q_CENSUS_SAMPLE, Q_CHECK_IS_PROB, Q_COLL_CTYPE_C, Q_COLL_UTF8_DET, Q_CUR_SUBXID, Q_DIR_TEST_UNLK,
     Q_ERRCTX_CAN_LK, Q_ERRCTX_GET, Q_ERRCTX_LK_NAME, Q_ERRCTX_REPORT, Q_ERRCTX_SET,
     Q_EXPLAIN_APPEND, Q_EXPLAIN_INIT_BUF, Q_EXPLAIN_IS_TEXT, Q_EXPLAIN_IS_VERBOSE,
     Q_EXPLAIN_TAKE_REFUSALS, Q_EXPLAIN_WANTED, Q_EXT_HELD, Q_GUC_AUTOVAC_WM, Q_GUC_MAINT_WM,
-    Q_GUC_MAX_SRV_MEM, Q_GUC_SIFT_MWM, Q_GUC_WORK_MEM, Q_HAS_OWN_XID, Q_HASH_DESTROY,
+    Q_GUC_MAX_SRV_MEM, Q_GUC_SIFT_MWM, Q_GUC_WORK_MEM, Q_HAS_OWN_XID,
     Q_HASH_MEM_LIM, Q_HAVE_MALLINFO2, Q_HEAP_FREE_BYTES, Q_HEAP_OF_REL, Q_IN_PAR_MODE,
     Q_INDEX_RETIRE_BEGIN, Q_IS_PAR_WORKER, Q_IS_XACT_STATE, Q_LIB_BUILD, Q_LIMIT_INFO,
-    Q_LWLOCK_COND, Q_MAINT_AUTOVAC, Q_MAINT_CTX_PUSH, Q_MAINT_RING, Q_MALLOC_TRIM,
-    Q_MAY_READ_STATS, Q_MCXT_ALLOC_NOOOM, Q_MCXT_DELETE, Q_MCXT_FIRSTCHILD, Q_MCXT_NEXTCHILD,
-    Q_MCXT_PARENT, Q_MCXT_REG_CB, Q_MCXT_RESET, Q_MCXT_SET_PARENT, Q_MCXT_SWITCH, Q_META_BASE_SIZE,
-    Q_META_FMT_CEIL, Q_META_FMT_VER, Q_META_MEMO_SLOT, Q_META_MOD_VER, Q_META_NEW_FMT_J,
-    Q_META_OPS_PTRS, Q_META_READS_GET, Q_META_REL_INFO, Q_META_TEST_F1, Q_MY_DB, Q_OP_MEMO_BEGIN,
+    Q_LWLOCK_COND, Q_MAINT_AUTOVAC, Q_MAINT_CTX_PUSH, Q_MAINT_RING, Q_MALLOC_TRIM, Q_META_READS_GET, Q_OP_MEMO_BEGIN,
     Q_OP_MEMO_SLOT, Q_OP_MEMO_VALID, Q_OPCLASS_FAM, Q_OPS_CAN_TRACK, Q_OPS_EMIT_LOG,
-    Q_OPS_IN_PEND_DEL, Q_OPS_LOG_MIN, Q_PAGE_DATA_PTR, Q_PAGE_INIT_DATA, Q_PAGE_SET_USED,
+    Q_OPS_IN_PEND_DEL, Q_OPS_LOG_MIN,
     Q_PAR_BAR_ATTACH, Q_PAR_BAR_DETACH, Q_PAR_BAR_INIT, Q_PAR_BAR_PTRS, Q_PAR_CV_BCAST,
     Q_PAR_CV_CANCEL, Q_PAR_CV_PREP, Q_PAR_LDR_PART, Q_PAR_REG_EXIT, Q_PAR_STOP, Q_PAR_TERM,
-    Q_PART_LOCK_HELD, Q_PART_LOCK_MODE_HELD, Q_PART_LOCK_REL, Q_PHASE_VISIT, Q_PHASES_PTR,
-    Q_PLAN_CACHE_PEEK, Q_PRNG_RANGE, Q_PROC_NEEDS_RG, Q_PROG_AM_OP, Q_PROG_CLOSE_REL,
-    Q_PROG_CONSTS, Q_PROG_MUTANT1, Q_PROG_NOTICES_ON, Q_PROG_PHASE_COUNT, Q_PROG_PHASE_OP,
-    Q_PROG_READ_IO, Q_PROG_REG_HOOKS, Q_PROG_REL_NAME_AM, Q_PROG_REL_START, Q_PROG_RES_COUNT,
-    Q_PROG_RES_PHASE, Q_PROG_SLOTS_LIMIT, Q_PROG_TABLE_FIND, Q_PROG_TABLE_TRY, Q_PROG_TEST_GATE,
-    Q_PROG_TEST_OFF, Q_REG_HOR_CBS, Q_REG_SYSCACHE_CB, Q_REL_IS_PLAIN_SLOW, Q_REL_KIND_AND_NAME,
-    Q_REL_LOCK_ID, Q_RES_LABELS_PTR, Q_RESOURCES_PTR, Q_RESOWNER_LEAVE, Q_RESOWNER_RELEASE,
-    Q_SESSION_BUILD, Q_SNAP_IS_MVCC, Q_SR_EFF_IO_CONC, Q_SR_IO_COMBINE, Q_SR_PREFETCH_LIM,
-    Q_SR_RELEASE_BUF, Q_SR_SH_BLKS_READ, Q_SR_STREAM_END, Q_SR_TEST_AHEAD_COLD, Q_SR_UNLOCK_BUF,
-    Q_STANDBY_FB, Q_STANDBY_FLOOR, Q_STMT_START_TS, Q_STRUCT_READ_ACTIVE, Q_SUBXACT_MUST_RETHROW,
-    Q_TBL_IS_TABLE, Q_TEST_DISK_CHECK, Q_TEST_MAX_EXTENTS, Q_TEST_PLAN_WORK_STR, Q_UNLOCK_REL_EXT,
-    Q_USER_IDS, Q_VAC_COND_EXCL, Q_VAC_LOCK_HELD, Q_VAC_UNLOCK_LR, Q_VAC_UNLOCK_SHARE,
-    Q_VERIFY_DIR_FREE, Q_VERIFY_REL_VIEW, Q_VERIFY_SNAP_INFO, Q_WAIT_EVENT_NAME, Q_WAIT_EVENT_NEW,
+    Q_PART_LOCK_HELD, Q_PART_LOCK_MODE_HELD, Q_PART_LOCK_REL, Q_PRNG_RANGE, Q_PROC_NEEDS_RG, Q_REG_HOR_CBS, Q_REG_SYSCACHE_CB, Q_REL_IS_PLAIN_SLOW, Q_REL_KIND_AND_NAME,
+    Q_REL_LOCK_ID,
+    Q_SESSION_BUILD, Q_SNAP_IS_MVCC,
+    Q_STANDBY_FB, Q_STANDBY_FLOOR, Q_STMT_START_TS, Q_SUBXACT_MUST_RETHROW, Q_TEST_DISK_CHECK, Q_TEST_PLAN_WORK_STR, Q_UNLOCK_REL_EXT, Q_VAC_COND_EXCL, Q_VAC_LOCK_HELD, Q_VAC_UNLOCK_LR, Q_VAC_UNLOCK_SHARE, Q_WAIT_EVENT_NEW,
     Q_WRK_BGW_TYPE, Q_WRK_LEASE_MS, Q_WRK_MAX_GUC, Q_WRK_MAX_PROCS, Q_WRK_NAP_IO,
-    Q_WRK_QUEUE_ENTER_IO, Q_WRK_REFUSED, Q_WRK_REG_HELD_EXIT, Q_WRK_SLOTS, Q_WT_BM25_F21,
-    Q_WT_BULK_TAKE, Q_WT_CHARGE, Q_WT_EXPECT, Q_WT_INDEX, Q_WT_IS_BULK, Q_WT_META_STATE,
-    Q_WT_PACE_WORKER, Q_WT_SET_BULK_PAGES, Q_WT_SET_EXPECT, Q_WT_SPARE_TAKE, Q_XACT_TOUCH,
+    Q_WRK_QUEUE_ENTER_IO, Q_WRK_REFUSED, Q_WRK_REG_HELD_EXIT, Q_WRK_SLOTS, Q_XACT_TOUCH,
     Q_XID_FOREIGN_STAT, Q_XID_MVCC_STAT, sift_crt_leaf_query,
 };
-use crate::f2_fsm_manifest_ffi::mf_rt_read::sift_struct_read_active;
 use crate::r3_core_ffi::CLockRelId;
 use crate::r3_core_ffi::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
-use crate::r3_csys_ffi::dsmreg_entry::sift_dsm_find;
 
-use super::leaf_q::*;
-const SIFT_F2_VACUUM_READ_LOCK_BLKNO: u32 = 0xFFFF_F804;
-const SIFT_NJOBS: usize = 10;
-const LOCKTAG_PAGE: u8 = 3;
-const LOCKTAG_RELATION_EXTEND: u8 = 1;
-const LOCKTAG_ADVISORY: u8 = 10;
-const ROLE_PG_READ_ALL_STATS: u32 = 3375;
+use crate::abi::pg_types::CCtxSum;
+use crate::abi::pg_types::CLockTag;
+use crate::abi::sift_types::CWorkerSlotsLocal;
+use crate::abi::consts::{LOCKTAG_ADVISORY, LOCKTAG_PAGE, LOCKTAG_RELATION_EXTEND, SIFT_F2_VACUUM_READ_LOCK_BLKNO, SIFT_NJOBS};
 
-#[repr(C)]
-struct CLockTag {
-    f1: u32,
-    f2: u32,
-    f3: u32,
-    f4: u16,
-    locktag_type: u8,
-    lockmethodid: u8,
-}
-#[repr(C)]
-struct CCtxSum {
-    name: *const c_char,
-    n: c_int,
-    bytes: usize,
-}
-#[repr(C)]
-struct CWorkerSlotsLocal {
-    claim: [AtomicU64; SIFT_MAINT_MAX_WORKERS as usize],
-}
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal = CWorkerSlotsLocal {
     claim: [const { AtomicU64::new(0) }; SIFT_MAINT_MAX_WORKERS as usize],
 };

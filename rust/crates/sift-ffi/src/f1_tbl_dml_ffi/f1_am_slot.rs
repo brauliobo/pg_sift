@@ -38,6 +38,7 @@ use crate::r3_tbl2_ffi::{
     R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_SERIALIZATION_FAILURE, cstr_str, pg_alloc_in,
     raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
+use crate::pg::externs::{heap_free_minimal_tuple};
 
 const TABLE_INSERT_FROZEN: c_int = 0x0002;
 const MIN_XID_ATTNUM: c_int = -2;
@@ -48,7 +49,6 @@ const TTS_FLAG_EMPTY: u16 = 1 << 1;
 
 unsafe extern "C" {
     fn sift_tbl_slot_ops() -> *const c_void;
-    fn heap_free_minimal_tuple(mtup: *mut c_void);
 }
 
 #[repr(C)]

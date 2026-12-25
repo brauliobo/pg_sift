@@ -20,13 +20,11 @@ use super::{
     sift_r3_host_check_interrupts,
 };
 use crate::r3_f1_ws_ffi::scan::check_status;
+use crate::abi::consts::{FIRST_DATA_BLKNO, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA};
 
 const SIFT_METAPAGE_BLKNO: u32 = 0;
-const FIRST_DATA_BLKNO: u32 = 2;
 const SIFT_LANES: usize = 8;
 const SIFT_SEG_VALRUN: u8 = 5;
-const SIFT_PT_SEGHEADER: u16 = 3;
-const SIFT_PT_WBUFDATA: u16 = 7;
 const SIFT_PT_DIRROOT: u16 = 10;
 const SIFT_PT_DIRLEAF: u16 = 11;
 

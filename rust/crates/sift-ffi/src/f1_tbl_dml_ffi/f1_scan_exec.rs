@@ -14,10 +14,10 @@ use crate::f1_tbl_dml_ffi::f1_am_slot::{slot_is_lazy_rs, slot_store_group_rs};
 use crate::f1_tbl_dml_ffi::f1_c_prims::{
     CSiftTblScanState, IsolationIsSerializable, MemoryContextSwitchTo, dir_off, emit_pg_msg,
     f1_stor_a, f1_tup, f1_xact, mcxt_create_default, mcxt_create_small, mcxt_delete, mcxt_reg_cb,
-    mcxt_reset, ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, wr_at,
+    mcxt_reset, ptr_at, rd_at, rel_off, scan_off, wr_at,
 };
 use crate::f1_tbl_dml_ffi::f1_core_ops::{
-    fetch_lazy_rs, fetch_tuple_rs, free_row_rs, nvblocks_rs, refresh_rs, rowver_init,
+    fetch_lazy_rs, fetch_tuple_rs, free_row_rs, refresh_rs, rowver_init,
     rowver_tuple_rs, slot_locate_rs, store_tuple_free_rs,
 };
 use crate::f1_tbl_dml_ffi::f1_core_orch::{
@@ -29,8 +29,7 @@ use crate::f1_tbl_dml_ffi::f1_gscan_exec::{
     gscan_begin_rs, gscan_cursor_rs, gscan_end_rs, gscan_tuple_rs, gscan_want_rs,
 };
 use crate::f1_tbl_dml_ffi::f1_leaf::{
-    BLCKSZ, CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES,
-    SIFT_TBL_MAX_OFF, key_tid, tid_key,
+    BLCKSZ, CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, key_tid, tid_key,
 };
 use crate::f1_tbl_dml_ffi::f1_scan_ffi::{
     sift_rs_f1_scan_close_state, sift_rs_f1_scan_free, sift_rs_f1_scan_in_groups,
@@ -56,8 +55,8 @@ use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, pfree, tbl_q};
 use crate::r3_tbl2_ffi::{
     R3_ERR_INTERNAL, pg_alloc_in, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
+use crate::abi::consts::SIFT_TBL_VER_NONE;
 
-const SIFT_TBL_VER_NONE: c_int = 1;
 const SIFT_TBL_VER_ROWS: c_int = 2;
 const SIFT_TBL_DEL_DELETED: c_int = 3;
 const SIFT_TBL_DEL_UPDATED: c_int = 4;

@@ -31,10 +31,10 @@ use crate::r3_f1_ct_ffi::tbl_maint_load::{
     sift_rs_f1_load_ring_nslots, sift_rs_f1_load_share_units,
 };
 use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, tbl_q};
+pub(crate) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 
 pub(crate) const SIFT_LOAD_LOCK_BLKNO: u64 = 5;
 pub(crate) const SIFT_ACTIVE_LOCK_BLKNO: u64 = 2;
-pub(crate) const SIFT_BUDGET_MAINT_MEM: c_int = 2;
 const SIFT_WAIT_LOAD_RING: c_int = 3;
 const SIFT_TEST_PHASE_TBL_LOAD: i64 = 68;
 const SIFT_TEST_PHASE_TBL_PUBLISH: i64 = 69;
@@ -325,7 +325,7 @@ pub(crate) fn load_write_group_rs(
                     t_table_oid: 0,
                     t_data: tup_hdr.cast_mut().cast(),
                 };
-                let mut tid = CItemPointerData::new(
+                let tid = CItemPointerData::new(
                     (vblock + u64::from(n / SIFT_TBL_MAX_OFF)) as u32,
                     (n % SIFT_TBL_MAX_OFF + 1) as u16,
                 );

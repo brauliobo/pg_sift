@@ -12,7 +12,6 @@ use sift_table_f2::col_delta::trail::{TrailHost, TrailState};
 use sift_table_f2::col_delta::watch_exec::WalkAnchor;
 
 use crate::am_table_ffi::host_helpers::host_alloc;
-use crate::c_host::sift_host_check_interrupts;
 use crate::ffi_guard;
 use crate::r3_tbl2_ffi::cd_dir_cov::CSiftColDeltaDirEntry as R3DirEntry;
 
@@ -38,9 +37,7 @@ struct PgTrailHost {
 
 impl TrailHost for PgTrailHost {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        // SAFETY: `sift_host_check_interrupts` wraps `CHECK_FOR_INTERRUPTS`.
-        host_call(|eb| unsafe { sift_host_check_interrupts(eb) })?;
-        Ok(())
+        crate::pg::check_interrupts()
     }
 
     fn read_and_check_page(

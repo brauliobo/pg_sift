@@ -21,11 +21,10 @@ use crate::core_runtime::arena_ffi::{
     StackFmt, sift_util_buffile_op, sift_util_current_mcxt, sift_util_raise,
     sift_util_spool_arena_data_off, sift_util_spool_arena_next_off, sift_util_spool_spin_op,
 };
+use crate::abi::consts::{MAX_ALLOC_SIZE, SEEK_SET};
 
 const SPOOL_SHARES: usize = 32;
 const SPOOL_BLOCK_DATA: usize = SPOOL_BLOCK_BYTES - core::mem::size_of::<usize>();
-const MAX_ALLOC_SIZE: usize = 0x3FFF_FFFF;
-const SEEK_SET: i32 = 0;
 const SEEK_CUR: i32 = 1;
 const BUDGET_MAINT_MEM: u8 = 2;
 

@@ -11,9 +11,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{CRelFileLocator, sift_fmix64, sift_fold64};
 use crate::r3_f1_ws_ffi::scan::check_status;
+pub use crate::abi::consts::SIFT_PART_APPEND_SLOTS;
 
 pub const SIFT_PART_LOCK_STRIPES: u32 = 4096;
-pub const SIFT_PART_APPEND_SLOTS: usize = 4096;
 const STRIPE_SIZE: usize = 128;
 
 #[repr(C, align(128))]

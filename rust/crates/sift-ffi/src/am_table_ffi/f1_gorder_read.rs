@@ -12,6 +12,7 @@ use crate::am_table_ffi::f1_gorder_seek::{
     SiftCGOrdDirC, SiftCGOrdGrpC,
 };
 use crate::am_table_ffi::f1_ktab::SIFT_COL_MAX_COLS;
+use crate::abi::consts::SIFT_GQ_Q;
 
 pub const SIFT_CGORD_MAGIC: u32 = 0x4447_4F43;
 pub const SIFT_CGORD_VERSION: u32 = 1;
@@ -32,7 +33,6 @@ pub const SIFT_CGORD_STR_BLK: u32 = 16;
 pub const SIFT_CGORD_STR_MAX: usize = 256;
 pub const SIFT_CGORD_ENDS: u32 = 4096;
 pub const SIFT_CGORD_RUNS_SHIFT: u32 = 16;
-const SIFT_GQ_Q: u32 = 4;
 
 /// C-ABI mirror of `SiftCGOrdHdr` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]

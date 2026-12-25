@@ -2,29 +2,23 @@
 //! Maintenance page locks, direct Rust host hooks for `r3_ajsp_ffi::maint_orch`,
 //! segment switch/replace/promote, F1 backoff, index open, worker request & stay loop.
 
-use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f1_tbl_dml_ffi::f1_maint_orch::{
-    sift_tbl_bulk_load_pending, sift_tbl_bulk_load_publish,
-};
-use crate::plan_pg_ffi::{err_limit, err_sqlstate};
-use crate::r3_ajsp_ffi::maint_orch::{DirSnapInfo, sift_rs_maint_add_written};
+use crate::plan_pg_ffi::err_limit;
+use crate::r3_ajsp_ffi::maint_orch::sift_rs_maint_add_written;
 use crate::r3_ajsp_ffi::maint_orch_ext::{
-    sift_maint_async_enabled, sift_rs_maint_count_sealed, sift_rs_maint_room_segments,
+    sift_maint_async_enabled, sift_rs_maint_count_sealed,
 };
 use crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_mops_of;
 use crate::r3_ajsp_ffi::maint_step::{
     sift_rs_maint_eval_request_worker, sift_rs_maint_f1_backoff_ms, sift_rs_maint_f1_in_backoff,
     sift_rs_maint_f1_retry_at, sift_rs_maint_stay_next_nap, sift_rs_maint_switch_segments,
 };
-use crate::r3_core_ffi::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
-use crate::r3_core_ffi::progress_ops::{sift_progress_end, sift_progress_step};
+use crate::r3_core_ffi::progress_ops::sift_progress_step;
 use crate::r3_core_ffi::worker::{sift_worker_in_queue, sift_worker_stays};
 use crate::r3_f1_ct_ffi::{CSiftExtent, CSiftSegEntry};
 use crate::tbc_rest_ffi::maint_kick::sift_maint_dispatch;
@@ -37,15 +31,15 @@ use super::pacer::sift_pacer_running_backends;
 use super::runtime::{sift_maint_table, sift_maint_wake_here};
 use super::vacuum::cut_free_end;
 use super::{
-    EXCLUSIVE_LOCK, RELPERSISTENCE_TEMP, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_MODE_LAUNCHER,
+    RELPERSISTENCE_TEMP, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_MODE_LAUNCHER,
     SIFT_WK_BM25_READ_PROMOTE, SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, SiftPmLeafArgs,
-    fetch_shmem_ptrs, leaf_op, leaf_op_st, leaf_q, maint_opts, my_db_id, now_ts, pg_call,
+    fetch_shmem_ptrs, leaf_op, leaf_q, maint_opts, my_db_id, now_ts, pg_call,
     recovery_in_progress, rel_id, server_host_ptr, sift_dir_free, sift_maint_context,
 };
 
 use super::core_ops::{
     CDirectoryHead, CMaintOpsHead, CMaintSwitch, CMetaPageHead, SIFT_DIR_WIDE_MAX,
-    SIFT_META_FAILURES_MASK, SIFT_STEP_DONE, SIFT_STEP_FAILED, sift_maint_lock, sift_maint_unlock,
+    SIFT_META_FAILURES_MASK, SIFT_STEP_DONE, SIFT_STEP_FAILED,
 };
 use super::err_wrong_index;
 

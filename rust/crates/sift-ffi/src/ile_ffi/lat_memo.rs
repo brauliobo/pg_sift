@@ -28,8 +28,6 @@ use super::pg_leaf::{
 
 const SIFT_DEFERRED_LOC_BASE: i64 = -100_000;
 const RTE_SUBQUERY: u64 = 1;
-const RTE_FUNCTION: u64 = 3;
-const RTE_CTE: u64 = 6;
 
 const TAG_AGGREF: i32 = 12;
 const TAG_WINFUNC: i32 = 13;
@@ -685,3 +683,4 @@ pub unsafe extern "C" fn sift_agg_lateral_memo_plan_keyed(
 /* ---- 2. exists_rel (`sift_agg_exists_plain_rel_dim`) ---- */
 
 pub(crate) use super::exists_rel::exists_plain_rel_dim_impl;
+use crate::abi::consts::{RTE_CTE, RTE_FUNCTION};

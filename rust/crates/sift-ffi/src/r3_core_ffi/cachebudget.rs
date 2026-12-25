@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 pub(crate) use super::memtrack::CMemContextCallback;
 use super::{R3PhaseVisit, sift_r3_host_phase_visit};
 use crate::r3_f1_ws_ffi::scan::check_status;
+pub(crate) use crate::pg::externs::{sift_r3_host_cache_create_child, sift_r3_host_mcxt_allocated, sift_r3_host_mcxt_chunk_ctx};
 
 pub const SIFT_CACHE_MAX_KINDS: usize = 128;
 pub const CACHE_MAX_CONTAINERS: usize = SIFT_CACHE_MAX_KINDS + 16;
@@ -279,16 +280,6 @@ thread_local! {
     pub(crate) static CACHE: RefCell<CacheState> = RefCell::new(CacheState::new());
 }
 
-unsafe extern "C" {
-    pub(crate) fn sift_r3_host_mcxt_allocated(cx: *mut c_void, recurse: bool) -> usize;
-    pub(crate) fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut c_void;
-    pub(crate) fn sift_r3_host_cache_create_child(
-        parent: *mut c_void,
-        name: *const c_char,
-        out_cx: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 
 #[inline]
 const fn tracking_slot_size() -> usize {

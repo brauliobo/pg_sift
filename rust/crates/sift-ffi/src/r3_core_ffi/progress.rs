@@ -17,6 +17,7 @@ use core::sync::atomic::{AtomicU64, Ordering, fence};
 use super::{
     R3PhaseVisit, copy_cstr, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch,
 };
+pub use crate::abi::consts::{SIFT_JOB_NONE, SIFT_JOB_ROLLUP};
 
 pub const PROGRESS_PARTICIPANTS: usize = 5;
 pub const PROGRESS_CELLS: usize = 5;
@@ -49,8 +50,6 @@ pub const PROGRESS_OVERFLOW: i32 = 4;
 pub const PROGRESS_MISSING: i32 = 5;
 pub const PROGRESS_PARTIAL: i32 = 6;
 
-pub const SIFT_JOB_NONE: i32 = 0;
-pub const SIFT_JOB_ROLLUP: i32 = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -9,24 +9,23 @@ use std::collections::HashMap;
 use std::ffi::CString;
 
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLTAG_JNULL};
-use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_OID;
 use sift_host::SiftError;
 
 use crate::f1_tbl_dml_ffi::f1_aux_promote::{dir_seg_metas_vec, seg_page_rs};
 use crate::f1_tbl_dml_ffi::f1_c_prims::{
     MemoryContextSwitchTo, col_off, dir_off, emit_pg_msg, f1_buf, f1_stor_a, f1_stor_b, f1_stor_b2,
-    f1_tup, f1_xact, mcxt_create_default, mcxt_create_small, mcxt_delete, mcxt_reset, ptr_at,
-    rd_at, rel_off, sift_key_from_tid,
+    f1_tup, f1_xact, mcxt_create_default, mcxt_create_small, mcxt_delete, ptr_at,
+    rd_at, rel_off,
 };
-use crate::f1_tbl_dml_ffi::f1_core_ops::{rec_tuple_rs, refresh_full_rs, refresh_rs, wbuf_page_rs};
-use crate::f1_tbl_dml_ffi::f1_core_orch::{sift_tbl_page_rec, tbl_rel_impl};
+use crate::f1_tbl_dml_ffi::f1_core_ops::{refresh_full_rs, refresh_rs, wbuf_page_rs};
+use crate::f1_tbl_dml_ffi::f1_core_orch::tbl_rel_impl;
 use crate::f1_tbl_dml_ffi::f1_gcache_ffi::{
     sift_rs_f1_pwb_finish_page, sift_rs_f1_pwb_merge, sift_rs_f1_pwb_needs_page,
     sift_rs_f1_pwb_retain,
 };
 use crate::f1_tbl_dml_ffi::f1_leaf::{
-    BLCKSZ, CSiftTblKeyState, CSiftTblMaintain, CSiftTblRec, CSiftTblSeg, SIFT_SB_PAGES,
+    BLCKSZ, CSiftTblKeyState, CSiftTblMaintain, CSiftTblSeg,
     SIFT_SEG_IMMUTABLE, SIFT_SEG_WBUF_OPEN, SIFT_TBL_KEY_DECAY_PCT, SIFT_TBL_KEY_MAX,
     SIFT_TBL_OPT_KEY_ORDER, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF,
 };
@@ -38,7 +37,7 @@ use crate::r3_f1_ct_ffi::CSiftSegEntry;
 use crate::r3_f1_ct_ffi::tbl_mvcc::sift_rs_f1_tbl_key_ooo_pct;
 use crate::r3_f1_ct_ffi::tbl_wbuf::sift_rs_f1_tbl_path_zones_key;
 use crate::r3_tbl2_ffi::tbl_leaf::{
-    OP_CHECK_REQ, Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_PTR, heap_freetuple,
+    OP_CHECK_REQ, Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_PTR,
     list_free, syscat, syscat_ptr, tbl_call, tbl_q, tbl_q_cstr,
 };
 use crate::r3_tbl2_ffi::tbl_opts_leaf::f1_opt_str_rs;
@@ -52,19 +51,17 @@ pub(crate) use crate::f1_tbl_dml_ffi::f1_aux_promote::{
     aux_io_impl, bulk_begin_rs, bulk_copy_rs, bulk_finish_rs, bulk_tuple_rs, maint_op_impl,
     scan_wbuf_page_rows, wbuf_batch_rs,
 };
+use crate::abi::consts::{SIFT_CHECK_WHOLE, SIFT_PAGE_DATA_OFFSET};
 
 const ACCESS_SHARE_LOCK: i64 = 1;
 const SHARE_LOCK: i64 = 5;
 const SHARE_UPDATE_EXCL_LOCK: i64 = 4;
 const NO_LOCK: i64 = 0;
 const SIFT_MAINT_LOCK_BLKNO: u64 = 0;
-const SIFT_CHECK_WHOLE: u64 = u64::MAX;
-const SIFT_TBL_REC_DEAD: u16 = 1;
 const PG_NOTICE: i64 = 18;
 const ACL_MAINTAIN: u64 = 1 << 14;
 const ACLCHECK_OK: u64 = 0;
 const MAX_BLOCK_NUMBER: i64 = 0xFFFF_FFFE;
-const SIFT_PAGE_DATA_OFFSET: usize = 24;
 
 thread_local! {
     static PLS_CACHE: RefCell<HashMap<usize, (u64, Vec<u8>)>> = RefCell::new(HashMap::new());

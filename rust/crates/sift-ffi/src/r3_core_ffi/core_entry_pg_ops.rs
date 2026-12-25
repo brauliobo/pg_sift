@@ -7,20 +7,18 @@ use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, SIFT_RS_ABI_VERSION, SiftErrBuf, SiftRsCpu, SiftStatus};
+use sift_abi::{SIFT_RS_ABI_VERSION, SiftErrBuf, SiftRsCpu, SiftStatus};
 
 pub use super::core_entry_pg_ops_ext::*;
 use super::pg_rs_call;
 use crate::core_runtime::cpu_api::{CSiftCpu, sift_cpu_init, sift_cpu_register};
-use crate::r3_core_ffi::cachebudget_evict::{
-    sift_cache_cx_bytes, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
-};
-use crate::r3_core_ffi::cachebudget_ops::{
-    sift_cache_delete_context, sift_rs_r3_cache_create_context, sift_rs_r3_cache_destroy_hash,
-    sift_rs_r3_cache_root_context,
-};
 use crate::r3_core_ffi::dispatch::{sift_dispatch_invalidate, sift_syscache_register};
 use crate::r3_core_ffi::worker::sift_worker_define;
+pub(crate) use crate::pg::externs::{GetCurrentStatementStartTimestamp, get_rel_name, get_rel_relkind};
+pub use crate::abi::sift_types::CSiftCatalog;
+pub use crate::abi::sift_types::CSiftMaintOptions;
+use crate::abi::consts::{GUC_UNIT_KB, GUC_UNIT_MS, PGC_SIGHUP, PGC_SUSET, PGC_USERSET};
+pub(crate) use crate::abi::consts::PG_NOTICE;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -49,22 +47,6 @@ impl Default for SiftCorePgReq {
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub struct CSiftCatalog {
-    pub am: u32,
-    pub col_am: u32,
-    pub proj_am: u32,
-    pub preagg_am: u32,
-    pub scope_am: u32,
-    pub tbl_am: u32,
-    pub match_op: u32,
-    pub match_func: u32,
-    pub match_idx_func: u32,
-    pub score_func: u32,
-    pub max_score_func: u32,
-    pub json_build_object_func: u32,
-}
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -74,15 +56,6 @@ pub struct CObjectAddress {
     pub object_sub_id: i32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftMaintOptions {
-    pub vl_len_: i32,
-    pub enabled: bool,
-    pub _pad: [u8; 3],
-    pub delay: i32,
-    pub wal_rate: i32,
-}
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -172,9 +145,8 @@ pub(super) static CATALOG_CELL: SyncCell<CSiftCatalog> = SyncCell(UnsafeCell::ne
 
 pub(super) static DEFAULT_OPTS: SyncCell<CSiftOptions> = SyncCell(UnsafeCell::new(CSiftOptions {
     maintenance: CSiftMaintOptions {
-        vl_len_: 0,
+        vl_len: 0,
         enabled: true,
-        _pad: [0; 3],
         delay: -1,
         wal_rate: -1,
     },
@@ -261,7 +233,6 @@ thread_local! {
 }
 
 pub(crate) const PG_LOG: i32 = 15;
-pub(crate) const PG_NOTICE: i32 = 18;
 pub(crate) const PG_WARNING: i32 = 19;
 pub(crate) const PG_ERROR: i32 = 21;
 pub(crate) const ERRCODE_OBJECT_NOT_IN_PREREQ: i32 = 325;
@@ -273,12 +244,7 @@ pub(crate) const ERRCODE_DISK_FULL_CODE: i32 = 4293;
 pub(crate) const ERRCODE_FEATURE_NOT_SUPP: i32 = 1088;
 pub(crate) const ERRCODE_SERIALIZATION_FAIL: i32 = 16777220;
 
-const PGC_SIGHUP: i32 = 2;
-const PGC_SUSET: i32 = 5;
-const PGC_USERSET: i32 = 6;
-const GUC_UNIT_KB: i32 = 16777216;
 const GUC_UNIT_MB: i32 = 67108864;
-const GUC_UNIT_MS: i32 = 268435456;
 
 unsafe extern "C" {
     pub(crate) fn sift_pg_core_op(
@@ -287,7 +253,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) static mut sift_catalog_state: i32;
-    pub(super) static mut sift_relopt_kind: u32;
     static mut sift_max_expansions: c_int;
     static mut sift_progress_notices: bool;
     static mut sift_enable_scan: bool;
@@ -312,9 +277,6 @@ unsafe extern "C" {
     static sift_cpu: CSiftCpu;
 
     pub(super) fn sysconf(name: c_int) -> c_long;
-    pub(super) fn GetCurrentStatementStartTimestamp() -> i64;
-    pub(super) fn get_rel_name(relid: u32) -> *mut c_char;
-    pub(super) fn get_rel_relkind(relid: u32) -> c_char;
     pub(super) fn get_rel_relam(relid: u32) -> u32;
     pub(super) fn hash_get_num_entries(h: *mut c_void) -> c_long;
     pub(super) fn pg_get_timezone_offset(tz: *const c_void, gmtoff: *mut c_long) -> bool;

@@ -15,6 +15,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use crate::pg::externs::{sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 
 const SIFT_COMB_NONE: u32 = u32::MAX;
 const SIFT_COMB_POOL_SLOTS: usize = 64;
@@ -768,8 +769,3 @@ pub(crate) unsafe extern "C" fn sift_rs_comb_submit(
     }
 }
 
-unsafe extern "C" {
-    fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool);
-    fn sift_shm_host_lwlock_rel(lock: *mut c_void);
-    fn sift_shm_host_backoff_no_cfi(spins: *mut u32);
-}

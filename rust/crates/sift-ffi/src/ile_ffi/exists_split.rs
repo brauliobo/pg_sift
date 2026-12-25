@@ -19,7 +19,6 @@ use super::pg_leaf::{
 };
 use super::safety::{agg_node_quiet, node_may_raise_impl};
 
-const PARAM_EXTERN: u32 = 0;
 const IS_TRUE: u64 = 0;
 const NOT_EXPR: u64 = 2;
 const SAGG_TEST_ROW_FILTER: u32 = 0;
@@ -33,6 +32,7 @@ const TAG_AGGREF: i32 = 12;
 const TAG_SUBPLAN: i32 = 21;
 
 use super::exists_plan::*;
+use crate::abi::consts::PARAM_EXTERN;
 pub(crate) fn exists_test_subplan_impl(
     root: *mut c_void,
     sh: *const CSiftAggJoinShape,

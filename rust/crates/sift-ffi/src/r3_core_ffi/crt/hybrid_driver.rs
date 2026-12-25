@@ -27,7 +27,7 @@ use crate::flip7_core_root::tidbridge::{
 use crate::flip7_core_root::tidbridge_probe::{
     sift_tidbridge_finalize, sift_tidbridge_probe_tid, sift_tidbridge_probe_vec,
 };
-use crate::r3_core_ffi::{pg_rs_call, st_try};
+use crate::r3_core_ffi::pg_rs_call;
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
 // =========================================================================

@@ -17,7 +17,7 @@ use crate::f1_tbl_dml_ffi::f1_core_gscan_ffi::{sift_rs_f1_freeze_apply, sift_rs_
 use crate::f1_tbl_dml_ffi::f1_core_ops::{dir_pressure_rs, refresh_rs};
 use crate::f1_tbl_dml_ffi::f1_gscan_exec::schema_of_rs as gscan_schema_of_rs;
 use crate::f1_tbl_dml_ffi::f1_leaf::{
-    CSiftTblAbortScan, CSiftTblKeyRuns, SIFT_COL_FORMAT_VERS, SIFT_COL_UNIT_MAX_ROWS,
+    CSiftTblAbortScan, CSiftTblKeyRuns, SIFT_COL_UNIT_MAX_ROWS,
     SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SIFT_TBL_OPT_DEAD_REWRITE_PCT,
     SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
 };
@@ -37,7 +37,6 @@ use crate::r3_tbl2_ffi::pg_alloc_in;
 use crate::r3_tbl2_ffi::tbl_opts_leaf::f1_opt_int_rs;
 
 const SIFT_MERGE_FANIN: c_int = 8;
-const SIFT_COL_FORMAT_MINOR_VAL: c_int = 15;
 const NWORDS_UNIT: usize = (SIFT_COL_UNIT_MAX_ROWS + 63) / 64;
 
 unsafe extern "C" {

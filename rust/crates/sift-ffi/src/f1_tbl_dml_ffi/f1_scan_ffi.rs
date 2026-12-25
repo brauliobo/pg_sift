@@ -13,10 +13,8 @@ use sift_table_f1::scan_engine::{
     SIFT_OFFMASK_WORDS, SIFT_TBL_MAX_OFF, key_from_tid,
 };
 
-use crate::c_host::sift_host_check_interrupts;
 pub use crate::f1_tbl_dml_ffi::f2_lock_vm_vac::CItemPointerData;
 use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::guard::opt_slice;
 
 #[repr(C)]
@@ -597,9 +595,7 @@ impl F1ScanHost for PgF1ScanHost {
     }
 
     fn check_interrupts(&mut self) -> Result<(), Self::Err> {
-        // SAFETY: checks PG interrupts inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
-        Ok(())
+        crate::pg::check_interrupts()
     }
 
     fn analyze_start(&mut self) -> Result<(u64, u64, u64, u32), Self::Err> {

@@ -6,7 +6,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 
 use crate::flip7_core_root::filter::{sift_filter_block, sift_filter_has, sift_filter_sb};
 use crate::flip7_core_root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT};
@@ -14,7 +14,7 @@ use crate::r3_core_ffi::core_test::f1_store::close_rel;
 use crate::r3_core_ffi::core_test::gucs::{CRASH_POINT_NAMES, crash_point_armed};
 use crate::r3_core_ffi::core_test::{
     CtResult, SiftCoreTestArgs, ct_err, ct_err_code, ct_op, fc_arg, fc_array_raw, fc_bool, fc_fxid,
-    fc_i32, fc_i64, fc_jsonb, fc_oid, fc_text, make_bool_array, make_i64_array, make_sqlstate,
+    fc_i32, fc_i64, fc_jsonb, fc_oid, fc_text, make_bool_array, make_i64_array,
     res_row, sift_core_test_guc_var, sift_ring_test_start, srf_init, srf_per_query_mcxt, srf_put,
     text_datum,
 };
@@ -27,8 +27,9 @@ use crate::r3_f1_ct_ffi::core_f1_store_ops::sift_wal_flush_inserted;
 use crate::r3_f1_ct_ffi::f1_host::{
     PG_ACCESS_SHARE_LOCK, PG_ELEVEL_LOG, raise_ereport, switch_mcxt,
 };
+use crate::pg::externs::{kill};
+use crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
 
-const ERRCODE_INVALID_PARAMETER_VALUE: u32 = make_sqlstate(*b"22023");
 
 const PHASE_TABLE: &[(&str, i32)] = &[
     ("SIFT_TEST_PHASE_COL_BUILD_SCAN", 2),
@@ -148,7 +149,6 @@ pub extern "C" fn sift_crash_point(cp: i32) {
     unsafe { sift_wal_flush_inserted() };
     unsafe extern "C" {
         fn getpid() -> core::ffi::c_int;
-        fn kill(pid: core::ffi::c_int, sig: core::ffi::c_int) -> core::ffi::c_int;
     }
     unsafe { kill(getpid(), 9) };
 }

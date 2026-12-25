@@ -26,8 +26,6 @@ bm25/merge/merge.h
 bm25/parallel.h
 bm25/posting/int.h
 bm25/posting/posting.h
-bm25/posting/tf.h
-bm25/posting/window.h
 bm25/prefix.h
 bm25/query/query.h
 bm25/runs.h

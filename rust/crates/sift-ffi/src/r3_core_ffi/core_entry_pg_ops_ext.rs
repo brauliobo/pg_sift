@@ -5,18 +5,17 @@ use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 
 use super::core_entry_pg_ops::{
     CATALOG_CELL, CObjectAddress, CSiftCatalog, CSiftOptions, DEFAULT_OPTS,
-    DetermineTimeZoneOffset, ERRCODE_FEATURE_NOT_SUPP, ERRCODE_INVALID_PARAM_VAL,
-    GetCurrentStatementStartTimestamp, PG_ERROR, PG_NOTICE, PG_WARNING, PgReloptEnumEltDef,
-    PgReloptParseElt, PgTm, RELOPT_SAID, SiftCorePgReq, core_ereport, core_ereport_err,
-    core_limits, core_op, core_op_err, get_rel_name, get_rel_relam, get_rel_relkind,
+    DetermineTimeZoneOffset, ERRCODE_INVALID_PARAM_VAL,
+    GetCurrentStatementStartTimestamp, PG_ERROR, PG_NOTICE, PgReloptEnumEltDef,
+    PgReloptParseElt, PgTm, RELOPT_SAID, SiftCorePgReq, core_ereport,
+    core_limits, core_op, get_rel_name, get_rel_relam, get_rel_relkind,
     hash_get_num_entries, j2date, pg_get_timezone_offset, pg_init_core, pg_next_dst_boundary,
     relopt_bool, relopt_int, relopt_real, relopt_str, sift_am_oid_is_derived,
-    sift_analyze_validate_stemmer, sift_catalog_state, sift_catalog_write_ok, sift_pg_core_op,
-    sift_relopt_kind, sysconf,
+    sift_analyze_validate_stemmer, sift_catalog_state, sift_catalog_write_ok, sift_pg_core_op, sysconf,
 };
 #[cfg(feature = "testing")]
 use super::core_entry_pg_ops::{

@@ -28,7 +28,6 @@ use super::safety_host::IleSafetyHost;
 const FRAMEOPTION_RANGE: u32 = 0x0000_0002;
 const TYPTYPE_BASE: u64 = b'b' as u64;
 const TYPTYPE_RANGE: u64 = b'r' as u64;
-const AGGKIND_NORMAL: u64 = b'n' as u64;
 const RLS_NONE: u64 = 0;
 const RLS_ENABLED: u64 = 2;
 const RTE_RELATION: u64 = 0;
@@ -429,3 +428,4 @@ pub(crate) fn initplan_of_impl(
 }
 
 pub(crate) use super::safety_pred::*;
+use crate::abi::consts::AGGKIND_NORMAL;

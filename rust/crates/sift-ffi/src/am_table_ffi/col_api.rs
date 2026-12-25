@@ -46,28 +46,12 @@ use crate::am_table_ffi::host_helpers::{
     cstr_bytes, host_alloc, host_limit, host_strdup_bytes, si_append, write_err,
 };
 use crate::c_host::sift_host_hash_bytes;
+pub use crate::abi::sift_types::SiftColDef;
 
 // ============================================================================
 // 1. C-ABI mirrors of `SiftColDef`, `SiftColSchema`, `SiftArrImg`
 // ============================================================================
 
-/// C-ABI mirror of `SiftColDef` in `src/col/api/leaf.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColDef {
-    pub id: i16,
-    pub parent: i16,
-    pub kind: u8,
-    pub store: u8,
-    pub flags: u16,
-    pub attno: i16,
-    pub col_type: u8,
-    pub path: *const c_char,
-    pub scale: u8,
-    pub lanes: u8,
-    pub lane: u8,
-    pub name: *const c_char,
-}
 
 /// C-ABI mirror of `SiftColSchema` in `src/col/api/schema.h`.
 #[repr(C)]

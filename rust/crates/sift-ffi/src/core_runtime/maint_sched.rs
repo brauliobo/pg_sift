@@ -13,6 +13,7 @@ use sift_maint::types::{
     PacerTier,
 };
 use sift_shm::fmix64;
+pub use crate::abi::consts::SIFT_MAINT_REL_HOLDS;
 
 pub const SIFT_MAINT_REL_BUCKETS: usize = 16384;
 pub const SIFT_MAINT_DB_DIR_CAP: usize = 2048;
@@ -20,7 +21,6 @@ pub const SIFT_MAINT_DB_DIR_HASH: usize = 2 * SIFT_MAINT_DB_DIR_CAP;
 pub const SIFT_MAINT_DB_DIR_WORDS: usize = SIFT_MAINT_DB_DIR_CAP / 64;
 pub const SIFT_MAINT_DBSTATE: usize = 1024;
 pub const SIFT_MAINT_DBSTATE_HASH: usize = 2 * SIFT_MAINT_DBSTATE;
-pub const SIFT_MAINT_REL_HOLDS: usize = 64;
 pub const SIFT_MAINT_NO_POS: u16 = u16::MAX;
 pub const SIFT_HEAP_IN_DELAY: u8 = 0x02;
 pub const SIFT_HEAP_COLD: u8 = 0x04;

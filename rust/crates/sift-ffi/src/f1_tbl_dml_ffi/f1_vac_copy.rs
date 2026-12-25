@@ -26,8 +26,8 @@ use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
 use crate::r3_f1_ct_ffi::f1_tomb_entry_ffi::sift_tomb_sync_all;
 use crate::r3_tbl2_ffi::tbl_leaf::{heap_freetuple, tbl_q};
 use crate::r3_tbl2_ffi::tbl_pg_void;
+use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 
-const SIFT_BUDGET_MAINT_MEM: i32 = 2;
 
 #[inline]
 fn encode_tid_key(k: u64) -> i64 {

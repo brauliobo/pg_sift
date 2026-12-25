@@ -25,14 +25,10 @@ use super::pg_leaf::{
 };
 use super::safety_host::IleSafetyHost;
 
-const AGGKIND_NORMAL: u64 = b'n' as u64;
 const BTEQUALIMAGE_PROC: u64 = 4;
 const AGG_OP_NE: c_int = 6;
-const PARAM_EXTERN: u32 = 0;
-const PARAM_EXEC: u32 = 1;
 const ANY_SUBLINK: u32 = 2;
 const EXPR_SUBLINK: u32 = 4;
-const ARRAY_SUBLINK: u32 = 6;
 const RTE_RELATION: u64 = 0;
 const INNER_VAR_SPECIAL_LO: u32 = 65000;
 
@@ -51,6 +47,7 @@ const RAISE_IGNORE_BC_TRUNC: u32 = 16;
 const RAISE_TOP_QUALS: u32 = 32;
 
 use super::safety::*;
+use crate::abi::consts::{AGGKIND_NORMAL, ARRAY_SUBLINK, PARAM_EXEC, PARAM_EXTERN};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn initplan_of(root: *mut c_void, prm: *const c_void) -> *mut c_void {

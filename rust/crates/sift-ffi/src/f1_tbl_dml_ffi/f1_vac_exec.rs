@@ -56,9 +56,9 @@ use crate::r3_f1_ct_ffi::tbl_maint_load::sift_rs_f1_vac_dead_over;
 use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_NAME, syscat, syscat_ptr, tbl_q, tbl_q_cstr};
 use crate::r3_tbl2_ffi::tbl_opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::r3_tbl2_ffi::{cstr_str, tbl_pg_void};
+use crate::pg::externs::{IsInParallelMode};
+use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, TBL_WBUF_HDR_PAGE_OFF};
 
-const SIFT_PAGE_DATA_OFFSET: usize = 24;
-const TBL_WBUF_HDR_PAGE_OFF: usize = 128;
 const SIFT_WORKER_LOCK_BLKNO: u64 = 3;
 const SIFT_WK_TBL_SETTLE: i64 = 8;
 const SIFT_WK_TBL_MAINT: i64 = 7;
@@ -72,7 +72,6 @@ unsafe extern "C" {
     static sift_maintenance_naptime: c_int;
     static sift_maintenance_cost_delay: c_int;
     static sift_tbl_auto_defrag_max_active: c_int;
-    fn IsInParallelMode() -> bool;
     fn sift_tbl_is_table(rel: *mut c_void) -> bool;
 }
 

@@ -17,21 +17,14 @@ pub(crate) use crate::r3_core_ffi::crt::worker_par::{
 use crate::tbc_rest_ffi::maint_db::sift_maint_effective_max;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{cstr_or_empty, sift_r3_host_now_us};
+pub use crate::abi::consts::{SIFT_JOB_NONE, SIFT_JOB_ROLLUP, SIFT_MAINT_MAX_WORKERS, SIFT_NJOBS, SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P2, SIFT_TIER_P3};
 
 pub const SIFT_WK_N: usize = 10;
-pub const SIFT_NJOBS: usize = 10;
-pub const SIFT_JOB_NONE: i32 = 0;
-pub const SIFT_JOB_ROLLUP: i32 = 6;
 pub const SIFT_JOB_ORPHANS: i32 = 7;
-pub const SIFT_TIER_P0: i32 = 0;
-pub const SIFT_TIER_P1: i32 = 1;
-pub const SIFT_TIER_P2: i32 = 2;
-pub const SIFT_TIER_P3: i32 = 3;
-pub const SIFT_MAINT_MAX_WORKERS: usize = 256;
 
 const SLOT_STARTED: u64 = 1;
 const SLOT_START_LEASE_US: i64 = 30 * 1_000_000;

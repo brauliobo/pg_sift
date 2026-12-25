@@ -16,28 +16,26 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_ktab::sift_ktab_spec;
-use crate::f1_tbl_dml_ffi::f1_aux_bulk::{path_stats_rs, wbuf_batch_rs};
+use crate::f1_tbl_dml_ffi::f1_aux_bulk::wbuf_batch_rs;
 use crate::f1_tbl_dml_ffi::f1_c_prims::{
     CSiftColUnitRaw, CSiftColVisibility, CSiftTblScanState, MemoryContextSwitchTo, box_in_mcxt,
-    col_off, dir_off, f1_buf, f1_stor_a, f1_stor_b, f1_stor_b2, f1_tup, f1_xact,
+    col_off, dir_off, f1_stor_a, f1_stor_b, f1_stor_b2, f1_tup, f1_xact,
     mcxt_create_default, mcxt_delete, ptr_at, rd_at, rel_off, src_off, wr_at,
 };
 use crate::f1_tbl_dml_ffi::f1_core_gscan_ffi::sift_rs_f1_reader_pick_part;
-use crate::f1_tbl_dml_ffi::f1_core_ops::{refresh_rs, wbuf_page_rs};
+use crate::f1_tbl_dml_ffi::f1_core_ops::refresh_rs;
 use crate::f1_tbl_dml_ffi::f1_core_orch::{sift_tbl_vers_build, tbl_rel_impl};
 use crate::f1_tbl_dml_ffi::f1_leaf::{
-    CSiftTblSeg, SIFT_COL_MAX_COLS, SIFT_SB_PAGES, SIFT_SEG_IMMUTABLE, SIFT_SRC_MAX_RDIMS,
+    CSiftTblSeg, SIFT_SB_PAGES, SIFT_SEG_IMMUTABLE, SIFT_SRC_MAX_RDIMS,
 };
 use crate::f1_tbl_dml_ffi::f1_reader_io::{rdr_vis_pg_cb, rdr_vis_sb_cb, unit_part_col};
-use crate::f1_tbl_dml_ffi::f1_seg_layout::{layout_of_rs, pagg_spec_rs, schema_of_rs};
+use crate::f1_tbl_dml_ffi::f1_seg_layout::{layout_of_rs, schema_of_rs};
 use crate::f1_tbl_dml_ffi::f1_vac_exec::{auto_defrag_tick_rs, scan_note_rs};
-use crate::flip2_f1::reader_preagg::sift_src_preagg_spec;
 use crate::flip7_core_root::col_types::sift_col_def_typid;
 use crate::r3_f1_ct_ffi::CSiftSegEntry;
 use crate::r3_f1_ct_ffi::f1_tomb_entry_ffi::{sift_tomb_sync, sift_tomb_sync_at};
 use crate::r3_f1_ct_ffi::tbl_scan_reader::{
-    CSiftWbufSpan, sift_rs_f1_reader_exact_share, sift_rs_f1_reader_wbuf_has,
+    CSiftWbufSpan, sift_rs_f1_reader_wbuf_has,
     sift_rs_f1_reader_wbuf_window,
 };
 use crate::r3_f1_ws_ffi::reader::sift_f1_units_pruned;
@@ -47,14 +45,11 @@ use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, pfree, syscat_ptr, tbl_q};
 use crate::r3_tbl2_ffi::{
     R3_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
+use crate::abi::consts::{SCV_CODE, SCV_I32, SCV_I64};
 
 const SCL_SCALAR: c_int = 0;
-const SCV_I32: c_int = 0;
-const SCV_I64: c_int = 1;
 const SCV_F64: c_int = 2;
-const SCV_CODE: c_int = 3;
 const CASHOID: u32 = 790;
-const SIFT_COLSRC_MAX_LEAVES: usize = 128;
 const SIFT_SRCZONE_MAX: usize = 256;
 const SIFT_COL_PRED_SIZE: usize = 32;
 

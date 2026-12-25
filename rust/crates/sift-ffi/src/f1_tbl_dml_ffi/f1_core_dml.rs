@@ -37,6 +37,7 @@ use crate::r3_tbl2_ffi::pg_alloc_in;
 use crate::r3_tbl2_ffi::tbl_am_leaf::detoast_slot_tuple_rs;
 use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, tbl_q};
 use crate::r3_tbl2_ffi::tbl_opts_leaf::{f1_opt_bool_rs, f1_opts_load_rs};
+use crate::pg::externs::{heap_free_minimal_tuple};
 
 const EXCL_LOCK: i64 = 7;
 const XLTW_DELETE: i64 = 3;
@@ -47,7 +48,6 @@ const REL_TOMB_SPILL: usize = 72;
 
 unsafe extern "C" {
     static sift_f1_tbl_cache_kind: c_void;
-    fn heap_free_minimal_tuple(mtup: *mut c_void);
     fn sift_shm_register_before_exit(cb: unsafe extern "C" fn(c_int, usize), arg: usize);
 }
 

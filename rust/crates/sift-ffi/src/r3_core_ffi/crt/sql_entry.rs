@@ -1,39 +1,23 @@
 //! SQL API entrypoints (`index_format`, `parts`, `space`, `maintain`, `status`, `derived_lag`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{
-    ERRCODE_OBJECT_NOT_IN_PREREQ, ERRCODE_WRONG_OBJECT_TYPE, OP_DATUM_CSTR_TEXT,
-    OP_DATUM_NUMERIC_IN, OP_DATUM_RESULT_ROW, OP_INSPECT_PREVENT_RO, OP_MCXT_CREATE_ALLOCSET,
-    OP_REL_NBLOCKS, OP_SQL_ACTIVE_IDXS, OP_SQL_API_OPEN, OP_SQL_COLLECT_CANDS, OP_SQL_DER_BASE_OID,
-    OP_SQL_DER_MAINT, OP_SQL_DER_STATUS, OP_SQL_DESC_EXTRACT, OP_SQL_FG_PACE_ENTER,
-    OP_SQL_FG_PACE_PAY, OP_SQL_INSPECT_LW, OP_SQL_INSPECT_MAINT, OP_SQL_INSPECT_SPACE,
-    OP_SQL_INSPECT_STATUS, OP_SQL_L0_BACKLOG_DUE, OP_SQL_LOCK_BUSY, OP_SQL_MAINT_F2_PROBE,
-    OP_SQL_MAINT_TBL_ACL, OP_SQL_PARTS_RUN, OP_SQL_RELID_IS_DER, OP_SQL_STATUS_EMIT,
-    OP_SQL_STATUS_GUARDED, OP_SQL_STATUS_PEEK_OPS, OP_SQL_TBL_OPTS_UNAPP, OP_SRF_INIT,
-    OP_TUPLESTORE_PUT, Q_MCXT_DELETE, Q_MCXT_RESET, Q_SQL_API_CLOSE, Q_SQL_FG_PACE_LEAVE,
-    Q_SQL_GET_AM_NAME, Q_SQL_NOTE_MAINT_OBS, Q_SQL_NOW_AND_WAL, Q_SQL_REL_AM,
-    Q_SQL_REL_CLOSE_SHARE, crt_call, crt_q, crt_ret_bool, crt_ret_ptr, crt_ret_u32, crt_ret_u64,
-    crt_void, set_invariant, set_pg_err, sift_par_host_pfree, sift_r3_host_check_interrupts,
-    sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
+    OP_DATUM_RESULT_ROW, OP_SQL_DESC_EXTRACT, OP_SRF_INIT,
+    OP_TUPLESTORE_PUT, crt_call, crt_ret_ptr, crt_ret_u64,
+    crt_void,
 };
-use crate::r3_core_ffi::meta_peek::{sift_rs_r3_meta_resolve_major, sift_rs_r3_meta_resolve_minor};
-use crate::r3_core_ffi::misc::sift_shrink_block_name;
-use crate::r3_core_ffi::{cstr_or_empty, pg_rs_call, st_try};
 use crate::r3_csys_ffi::sql_api::{
-    CApiRel, CApiSpace, CMaintainResult, sift_rs_api_check_desc, sift_rs_api_percent_str,
-    sift_rs_api_ratio_str, sift_rs_index_format, sift_rs_maintain_exec, sift_rs_maintain_f2,
+    CMaintainResult, sift_rs_index_format, sift_rs_maintain_exec,
     sift_rs_maintain_status_name, sift_rs_parts_exec, sift_rs_space_exec,
 };
 use crate::r3_csys_ffi::sql_status::{
-    CStatusCandidate, CStatusRow, ST_NCOLS, sift_rs_derived_lag, sift_rs_l0_backlog_due,
-    sift_rs_status_one, sift_rs_status_row_unreadable, sift_rs_status_run,
+    ST_NCOLS, sift_rs_derived_lag, sift_rs_l0_backlog_due, sift_rs_status_run,
     sift_rs_table_options_unapplied,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
 // =========================================================================
 // 1. SQL Host Adapters & Direct C-ABI Entrypoints (`sql_host.c` -> Rust)

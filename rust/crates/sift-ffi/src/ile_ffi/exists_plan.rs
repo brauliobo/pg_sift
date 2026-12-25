@@ -27,19 +27,13 @@ use super::pg_leaf::{
     pg_alloc_in, ptr_u64, tree_mutate, u64_ptr,
 };
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_may_raise_impl};
+use crate::abi::consts::{BMS_SINGLETON, JOIN_ANTI, JOIN_LEFT, PARAM_EXEC, PARAM_EXTERN, RELOPT_BASEREL};
+use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
 
 const EXISTS_SUBLINK: u32 = 0;
-const PARAM_EXTERN: u32 = 0;
-const PARAM_EXEC: u32 = 1;
 const RTE_RELATION: u64 = 0;
 const RTE_SUBQUERY: u64 = 1;
-const RTE_FUNCTION: u64 = 3;
-const RTE_VALUES: u64 = 5;
 const RTE_RESULT: u64 = 8;
-const RELOPT_BASEREL: u64 = 0;
-const JOIN_LEFT: u64 = 1;
-const JOIN_ANTI: u64 = 5;
-const BMS_SINGLETON: u64 = 1;
 const DATERANGEOID: u32 = 3912;
 const SAGG_J_INNER_EQUI: u64 = 1;
 const SAGG_J_LEFT_EQUI: u64 = 2;

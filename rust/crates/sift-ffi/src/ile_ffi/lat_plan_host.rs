@@ -38,10 +38,7 @@ use super::safety::{
 };
 
 const SAGG_J_LEFT_EQUI: i32 = 2;
-const RTE_RELATION: u32 = 0;
 const RTE_SUBQUERY: u64 = 1;
-const RELKIND_RELATION: u32 = b'r' as u32;
-const RELKIND_MATVIEW: u32 = b'm' as u32;
 const FORWARD_SCAN: u64 = 1;
 const BACKWARD_SCAN: u64 = (-1i32) as i64 as u64;
 const TAG_RANGETBLREF: i32 = 15;
@@ -50,6 +47,7 @@ const TAG_INDEX_PATH: i32 = 61;
 const TAG_BITMAP_HEAP_PATH: i32 = 62;
 
 use super::lat_plan::*;
+use crate::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION};
 struct IleLatHost {
     root: *mut c_void,
     home: *mut c_void,

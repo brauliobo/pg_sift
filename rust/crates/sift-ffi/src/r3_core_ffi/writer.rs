@@ -19,6 +19,7 @@ use super::{
     MAX_BLOCK_NUMBER, cstr_or_empty, set_err, sift_r3_host_check_interrupts, sift_r3_host_rel_name,
 };
 use crate::r3_f1_ws_ffi::scan::check_status;
+pub use crate::abi::consts::{SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_LAYOUT, SIFT_WRITE_SHARED};
 
 const RUN_MIN: u32 = 16;
 const RUN_MAX: u32 = 1024;
@@ -27,10 +28,6 @@ const EXTENT_TARGET: u64 = 256;
 pub const SW_BATCH_PAGES: usize = 8;
 const SIFT_PT_DATA: u16 = 4;
 
-pub const SIFT_WRITE_BULK: i32 = 0;
-pub const SIFT_WRITE_SHARED: i32 = 1;
-pub const SIFT_WRITE_INIT: i32 = 2;
-pub const SIFT_WRITE_LAYOUT: i32 = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

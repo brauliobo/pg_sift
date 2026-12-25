@@ -24,12 +24,10 @@ use super::{
     SIFT_PACE_MODERATE, SIFT_PACE_THROTTLED, SiftPmLeafArgs, fetch_shmem_ptrs, leaf_op, leaf_q,
     maint_opts, my_db_id, now_ts, pg_call, rel_id, sift_am_oid_is_derived,
 };
+use crate::abi::consts::{LOCK_YIELD_SLOTS, PACER_DB_SLOTS, WAL_REL_SLOTS};
 
 const SAMPLE_US: i64 = 20_000;
 const LOCK_YIELD_US: i64 = 2_000_000;
-const LOCK_YIELD_SLOTS: usize = 64;
-const PACER_DB_SLOTS: usize = 64;
-const WAL_REL_SLOTS: usize = 64;
 const WAL_REL_WINDOW_US: i64 = 10_000_000;
 const DEFER_CAP_US: i64 = 120_000_000;
 const FOREGROUND_EVERY: u32 = 64;

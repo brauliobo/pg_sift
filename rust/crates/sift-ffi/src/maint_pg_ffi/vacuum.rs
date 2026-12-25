@@ -22,7 +22,7 @@ use crate::r3_core_ffi::progress_ops::sift_progress_end;
 use crate::r3_core_ffi::worker::sift_worker_paced;
 use crate::r3_f1_ct_ffi::CSiftSegEntry;
 use crate::r3_f1_ct_ffi::core_space_ops::{sift_maint_cut_lock_busy, sift_maint_online_fallback};
-use crate::r3_f2_pc_ffi::{pg_alloc_cur, pg_mcxt_delete, pg_rs_call};
+use crate::r3_f2_pc_ffi::{pg_alloc_cur, pg_mcxt_delete};
 use crate::tbc_rest_ffi::maint_types::{
     CMaintReq, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_BM25_MERGE, SIFT_TIER_P3,
 };
@@ -38,9 +38,9 @@ use super::{
     SiftPmLeafArgs, leaf_op, leaf_op_st, leaf_q, maint_opts, my_db_id, pg_call,
     recovery_in_progress, rel_id, sift_dir_clear_order, sift_dir_free, sift_xid_unassignable,
 };
+use crate::abi::consts::XACT_EVENT_PRE_COMMIT;
 
 const DEBUG1: c_int = 14;
-const XACT_EVENT_PRE_COMMIT: c_int = 5;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

@@ -54,13 +54,11 @@ use self::prelude::*;
 pub(super) use super::store_ops_live::{
     run_live_clear, run_test_churn, run_test_seghdr, run_test_write,
 };
+pub(super) use crate::abi::consts::{ERRCODE_INVALID_PARAMETER_VALUE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS};
 
 pub(super) const PG_ELEVEL_NOTICE: i32 = 18;
 pub(super) const SIFT_META_SIZE: usize = 704;
 pub(super) const SIFT_META_BASE_SIZE: usize = 64;
-pub(super) const SIFT_META_FAILURES_MASK: u32 = 0xFF;
-pub(super) const SIFT_META_LONG_WORDS: u32 = 0x0000_0100;
-pub(super) const ERRCODE_INVALID_PARAMETER_VALUE: u32 = make_sqlstate(*b"22023");
 pub(super) const ERRCODE_DISK_FULL: u32 = make_sqlstate(*b"53100");
 pub(super) const SIFT_WRITE_SHARED: u32 = 1;
 pub(super) const SIFT_EDIT_HEAD: usize = 96;

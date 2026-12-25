@@ -35,12 +35,11 @@ use crate::r3_tbl2_ffi::{
     R3_ERR_DATA_CORRUPTED, R3_ERR_PROGRAM_LIMIT_EXCEEDED, R3_ERR_SERIALIZATION_FAILURE, cstr_str,
     raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
+use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, TBL_PAGE_INIT};
 
 const BUFFER_LOCK_SHARE: i64 = 1;
 const BUFFER_LOCK_EXCLUSIVE: i64 = 2;
 const EXCL_LOCK: i64 = 7;
-const SIFT_PAGE_DATA_OFFSET: usize = 24;
-const TBL_PAGE_INIT: u32 = 600;
 const OVF_PAYLOAD: u32 = (SIFT_PAGE_PAYLOAD as u32) - TBL_PAGE_INIT;
 
 pub(crate) fn write_overflow_rs(

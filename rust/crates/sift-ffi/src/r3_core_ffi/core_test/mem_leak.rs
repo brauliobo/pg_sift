@@ -20,12 +20,12 @@ use crate::r3_core_ffi::memtrack_telemetry_ffi::{
 };
 use crate::r3_core_ffi::pg_rs_call;
 use crate::r3_f1_ct_ffi::f1_host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, raise_ereport, switch_mcxt};
+use crate::abi::consts::ERRCODE_INTERNAL_ERROR;
 
 const SIFT_TEST_PHASE_AGG_INPUT: i64 = 111;
 const SIFT_TEST_PHASE_AGG_HANDOFF: i64 = 112;
 const SIFT_TEST_PHASE_MEM_SLOTS: i64 = 113;
 const SIFT_PAR_BUDGET_MIN_SLICE: u64 = 64 * 1024;
-const ERRCODE_INTERNAL_ERROR: u32 = crate::r3_core_ffi::core_test::make_sqlstate(*b"XX000");
 
 static EXIT_HOOK_REG: AtomicBool = AtomicBool::new(false);
 

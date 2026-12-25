@@ -1,36 +1,22 @@
 //! Rust orchestration and unified leaf adapters replacing `src/host_pg/core_runtime.c`
 //! and `src/host_pg/core_runtime_ext.c`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{
-    OP_CAT_PRIME, OP_CHECK_DIRECT, OP_CHECK_DISPATCH_REL, OP_CHECK_ONE_EXEC, OP_CHECK_PUT_PROB,
-    OP_CHECK_RETHROW, OP_CHECK_SUBXACT, OP_EXTEND_BY_BATCH, OP_EXTEND_ZEROED_BAS,
-    OP_HORIZON_COMPUTE, OP_HORIZON_REM, OP_LOCK_REL_EXT, OP_LWLOCK_ACQ_MODE, OP_MC_SUBMIT,
-    OP_MCXT_CREATE_ALLOCSET, OP_MCXT_CREATE_GEN, OP_PART_APPENDS, OP_PART_LOCK_ACQ,
-    OP_PART_STRIPES, OP_PSTRDUP, OP_QUOTE_IDENT, OP_READS_CALL_MET, OP_READS_META_UPD,
-    OP_TEST_DISK_FULL, OP_VAC_LOCK_SHARE, Q_CHECK_IS_PROB, Q_CUR_SUBXID, Q_DIR_TEST_UNLK,
-    Q_ERRCTX_CAN_LK, Q_ERRCTX_GET, Q_ERRCTX_LK_NAME, Q_ERRCTX_REPORT, Q_ERRCTX_SET, Q_EXT_HELD,
-    Q_GUC_AUTOVAC_WM, Q_GUC_MAINT_WM, Q_GUC_MAX_SRV_MEM, Q_GUC_SIFT_MWM, Q_GUC_WORK_MEM,
-    Q_HAS_OWN_XID, Q_HASH_MEM_LIM, Q_HAVE_MALLINFO2, Q_HEAP_FREE_BYTES, Q_IN_PAR_MODE,
-    Q_LWLOCK_COND, Q_MAINT_AUTOVAC, Q_MAINT_RING, Q_MALLOC_TRIM, Q_MCXT_ALLOC_NOOOM, Q_MCXT_RESET,
+    OP_HORIZON_COMPUTE, OP_HORIZON_REM, OP_LWLOCK_ACQ_MODE, OP_MC_SUBMIT, OP_PART_APPENDS, OP_PART_LOCK_ACQ,
+    OP_PART_STRIPES, OP_READS_CALL_MET, OP_READS_META_UPD, OP_VAC_LOCK_SHARE, Q_CUR_SUBXID,
+    Q_HAS_OWN_XID, Q_IN_PAR_MODE,
+    Q_LWLOCK_COND,
     Q_META_READS_GET, Q_PART_LOCK_HELD, Q_PART_LOCK_MODE_HELD, Q_PART_LOCK_REL, Q_PRNG_RANGE,
-    Q_PROC_NEEDS_RG, Q_REG_HOR_CBS, Q_REL_LOCK_ID, Q_SNAP_IS_MVCC, Q_STANDBY_FB, Q_STANDBY_FLOOR,
-    Q_SUBXACT_MUST_RETHROW, Q_TEST_DISK_CHECK, Q_UNLOCK_REL_EXT, Q_VAC_COND_EXCL, Q_VAC_LOCK_HELD,
-    Q_VAC_UNLOCK_LR, Q_VAC_UNLOCK_SHARE, Q_XACT_TOUCH, Q_XID_FOREIGN_STAT, Q_XID_MVCC_STAT,
-    crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_i32, crt_ret_ptr, crt_ret_u32,
-    crt_ret_u64, crt_void, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts,
+    Q_PROC_NEEDS_RG, Q_REG_HOR_CBS, Q_REL_LOCK_ID, Q_SNAP_IS_MVCC, Q_STANDBY_FB, Q_STANDBY_FLOOR, Q_VAC_COND_EXCL, Q_VAC_LOCK_HELD,
+    Q_VAC_UNLOCK_LR, Q_VAC_UNLOCK_SHARE, Q_XACT_TOUCH, Q_XID_FOREIGN_STAT, Q_XID_MVCC_STAT, crt_q, crt_q_bool, crt_ret_bool, crt_ret_ptr,
+    crt_ret_u64, crt_void,
     sift_shm_host_lwlock_rel,
-};
-use crate::r3_core_ffi::errctx_extlock::{
-    CCheck, CCheckStepFn, CErrorContextCallback, sift_rs_r3_check_relation, sift_rs_r3_check_step,
-    sift_rs_r3_check_validate_max, sift_rs_r3_errctx_name, sift_rs_r3_extend_zeroed_locked_to,
-    sift_rs_r3_extend_zeroed_to, sift_rs_r3_extend_zeroed_to_bas, sift_rs_r3_extension_lock,
-    sift_rs_r3_extension_prepare,
 };
 use crate::r3_core_ffi::horizon::{
     sift_rs_r3_horizon, sift_rs_r3_horizon_read_guard, sift_rs_r3_horizon_removable,
@@ -41,9 +27,6 @@ use crate::r3_core_ffi::manifest_combiner::{
     sift_rs_r3_mc_extract_deltas, sift_rs_r3_mc_finish_batch, sift_rs_r3_mc_init,
     sift_rs_r3_mc_same_relation,
 };
-use crate::r3_core_ffi::memtrack::{
-    CMemGrant, CMemTracker, sift_rs_r3_mem_alloc, sift_rs_r3_mem_commit, sift_rs_r3_mem_init,
-};
 use crate::r3_core_ffi::part_lock::{
     CAppendSlot, sift_rs_r3_part_append_counter, sift_rs_r3_part_appends_read,
     sift_rs_r3_part_lock, sift_rs_r3_part_lock_acquire, sift_rs_r3_part_lock_conditional,
@@ -52,7 +35,7 @@ use crate::r3_core_ffi::part_lock::{
 use crate::r3_core_ffi::reads::{
     CMetaReads, CReadsMetFn, CReadsPendingItem, sift_rs_r3_reads_apply_meta, sift_rs_r3_reads_flush,
 };
-use crate::r3_core_ffi::{CFullTransactionId, CLockRelId, CRelFileLocator, pg_rs_call, st_try};
+use crate::r3_core_ffi::{CFullTransactionId, CLockRelId, CRelFileLocator, pg_rs_call};
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
 // ---- Shared / xid_cache host adapters ----

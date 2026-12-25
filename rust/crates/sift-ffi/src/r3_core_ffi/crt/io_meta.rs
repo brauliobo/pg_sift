@@ -35,8 +35,9 @@ use crate::r3_core_ffi::verify::{
     sift_rs_r3_store_extent_map, sift_rs_r3_store_immutable_extents, sift_rs_r3_store_orphans,
     sift_rs_r3_store_segment_blocks_since, sift_rs_r3_store_verify,
 };
-use crate::r3_core_ffi::{CRelFileLocator, pg_rs_call, st_try};
+use crate::r3_core_ffi::{CRelFileLocator, pg_rs_call};
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::abi::pg_types::CMetaRelInfoOut;
 
 unsafe extern "C" {
     fn sift_host_pg_buffile_write(
@@ -651,15 +652,6 @@ pub(crate) unsafe fn sift_r3_host_meta_format_write_ceiling() -> i32 {
     unsafe { crt_q(Q_META_FMT_CEIL, ptr::null(), ptr::null(), 0) as i32 }
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct CMetaRelInfoOut {
-    oid: u32,
-    loc: CRelFileLocator,
-    rk: c_char,
-    pers: c_char,
-    has_storage: bool,
-}
 
 pub(crate) unsafe fn sift_r3_host_meta_rel_info(
     rel: *mut c_void,
