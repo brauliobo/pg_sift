@@ -22,7 +22,8 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #define SIFT_F2_FMT_2_2			2
 #define SIFT_F2_FMT_2_3			3
 #define SIFT_F2_FMT_2_4			4
-#define SIFT_FORMAT2_MINOR		SIFT_F2_FMT_2_4
+#define SIFT_F2_FMT_2_5			5
+#define SIFT_FORMAT2_MINOR		SIFT_F2_FMT_2_5
 #define SIFT_F24_COMPAT_BASE		0
 #define SIFT_F24_COMPAT_LATEST		1
 /*
@@ -198,7 +199,6 @@ typedef struct SiftOptions
  */
 #define SIFT_PREFIX_SEP		'\x1E'
 #define SIFT_MAX_PREFIX_INDEX	15
-#define SIFT_SYNTHETIC_TERM(t)	((unsigned char) *(t) < ' ')
 
 /*
  * fields = 'a,b' names the first sections of the indexed text, which is split at SIFT_FIELD_SEP
@@ -241,7 +241,7 @@ extern PGDLLIMPORT int sift_maintenance_wal_rate;
 extern PGDLLIMPORT int sift_vacuum_rewrite_limit;
 extern PGDLLIMPORT bool sift_prefetch;
 extern PGDLLIMPORT bool sift_vis_page_cache;
-extern PGDLLIMPORT int sift_format_version;	/* SIFT_F2_FMT_2_0..SIFT_F2_FMT_2_4 (sift.format_version) */
+extern PGDLLIMPORT int sift_format_version;	/* SIFT_F2_FMT_2_0..SIFT_F2_FMT_2_5 (sift.format_version) */
 extern PGDLLIMPORT int sift_format_write_ceiling;	/* cluster ceiling on Format Major 2 writes (sift.format_write_ceiling) */
 extern PGDLLIMPORT int sift_format_24_compat;	/* intra-Format 2.4 feature cap: base vs latest (sift.format_24_compat) */
 
@@ -250,6 +250,13 @@ sift_f24_ext_write_allowed(void)
 {
 	return sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
 		sift_format_24_compat >= SIFT_F24_COMPAT_LATEST;
+}
+
+static inline bool
+sift_f25_write_allowed(void)
+{
+	return sift_format_write_ceiling >= SIFT_F2_FMT_2_5 &&
+		sift_format_version >= SIFT_F2_FMT_2_5;
 }
 
 /*

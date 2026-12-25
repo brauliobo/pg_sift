@@ -40,8 +40,6 @@ extern SiftRowLockKey sift_touched_key(uint32 i);
 
 /* The first entry of the list of a subtransaction, -1 with none; sift_touched_next is the one after i */
 extern int32 sift_touched_sub_first(SubTransactionId sub);
-extern int32 sift_touched_next(uint32 i);
-
 /* The positions of the rows of the relation (of the partition, unless SIFT_ESC_PART_ALL) that the subtransaction holds, highest first, so that removing them in that order moves none of
  * the others; NULL with none, else palloc'd */
 extern uint32 *sift_touched_sub_of(const RelFileLocator *loc, uint64 part_id, SubTransactionId sub, uint32 *n);

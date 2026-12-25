@@ -16,21 +16,6 @@ typedef struct SiftPreaggCdDigest
 	uint64		h1;
 } SiftPreaggCdDigest;
 
-typedef struct SiftPreaggCdEntry
-{
-	uint32		slot;
-	uint32		pad;
-	uint64		h0;
-	uint64		h1;
-} SiftPreaggCdEntry;
-
-typedef struct SiftPreaggCdLegacySec
-{
-	uint32		magic;
-	uint32		count;
-	SiftPreaggCdEntry entries[FLEXIBLE_ARRAY_MEMBER];
-} SiftPreaggCdLegacySec;
-
 static inline bool
 sift_preagg_cd_is_zero(SiftPreaggCdDigest d)
 {
@@ -41,6 +26,19 @@ static inline bool
 sift_preagg_cd_equal(SiftPreaggCdDigest a, SiftPreaggCdDigest b)
 {
 	return a.h0 == b.h0 && a.h1 == b.h1;
+}
+
+static inline uint64
+sift_preagg_inputs_att_bloom(const Bitmapset *inputs, const SiftF2Store *store)
+{
+	uint64		bloom = 0;
+
+	for (int leaf = -1; (leaf = bms_next_member(inputs, leaf)) >= 0;)
+	{
+		bloom |= sift_cd_att_bit(sift_f2_delta_attnum(store, leaf));
+		bloom |= sift_cd_att_bit(sift_f2_delta_attnum(store, store->att_first[store->leaf_attno[leaf]]));
+	}
+	return bloom;
 }
 
 extern SiftPreaggCdDigest *sift_preagg_cd_begin(const SiftColDeltaPartMap *cd_map, uint32 ng);
@@ -54,7 +52,8 @@ extern bool sift_preagg_dv_source_aligned(Relation index, const SiftDerivedLedge
 										  const SiftCompactLineageSrc *s);
 extern bool sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *s,
 										  uint32 src_gran_base, uint32 start_g, uint32 span,
-										  const SiftGranuleStateSec *folded_gs, bool relevant_fold, bool dv_aligned);
+										  const SiftGranuleStateSec *folded_gs, uint64 att_bloom,
+										  bool relevant_fold, bool dv_aligned);
 extern SiftColDeltaPartMap *sift_preagg_cd_load_part(Relation base, const SiftPlanSnapshot *plan, uint32 part_id,
 													 uint64 part_gen, uint32 ngranules, uint64 att_bloom);
 extern SiftColDeltaPartMap *sift_preagg_cd_prior_granule(Relation base, const SiftPartitionEntry *entry,

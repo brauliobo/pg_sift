@@ -27,7 +27,6 @@ extern SiftFusedSpill *sift_fused_spill_create(MemoryContext cx, uint64 budget,
 extern void sift_fused_spill_put(SiftFusedSpill *fs, const uint8 *gkey, uint32 gkey_len, uint64 val, uint64 mask);
 /* Merge all partitions, OR-ing masks per (group, val), and call emit once per distinct (group, val). */
 extern void sift_fused_spill_finish(SiftFusedSpill *fs, uint64 budget, SiftFusedSpillEmit emit, void *arg);
-extern uint64 sift_fused_spill_mem_bytes(const SiftFusedSpill *fs);
 extern void sift_fused_spill_stats(const SiftFusedSpill *fs, uint64 *records, uint64 *bytes, uint64 *passes, uint64 *peak_bytes);
 extern void sift_fused_spill_free(SiftFusedSpill *fs);
 

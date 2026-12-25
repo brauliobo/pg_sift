@@ -161,6 +161,13 @@ put_percent(StatusRow *row, int col, int64 part, int64 whole)
 		put(row, col, sift_api_percent((uint64) Max(part, 0), (uint64) whole));
 }
 
+static inline void
+put_ratio(StatusRow *row, int col, int64 num, int64 den)
+{
+	if (den > 0)
+		put(row, col, sift_api_ratio((uint64) Max(num, 0), (uint64) den));
+}
+
 typedef struct MaintainResult
 {
 	bool		busy;
@@ -170,6 +177,7 @@ typedef struct MaintainResult
 	int64		blocks_before;
 	int64		blocks_after;
 	SiftMaintStep step;
+	uint16		shrink_blocked;
 } MaintainResult;
 
 typedef struct SiftInspectOps

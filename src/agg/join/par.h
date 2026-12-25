@@ -35,14 +35,6 @@ typedef enum SiftJoinParState
 	SJPAR_ABORTED = 2
 } SiftJoinParState;
 
-typedef struct SiftJoinParRec
-{
-	uint32		klen;
-	uint32		plen;
-	uint8		key_null;
-	uint8		pad[3];
-} SiftJoinParRec;
-
 typedef struct SiftJoinParDsm
 {
 	uint32		magic;

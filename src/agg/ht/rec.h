@@ -26,9 +26,6 @@ typedef void (*SiftRecPut) (void *arg, uint64 hash, const uint8 *rec, uint32 len
 
 struct SiftRecMerge;
 
-/* The kind of the first record a shape's own records have (flush, merge_rec): the kinds below it are those of this file */
-#define SIFT_REC_OWN	4
-
 /*
  * The state of a group beyond its key: init puts a new group in its empty state, merge adds the state of src (a partial group of another table) into
  * dst; slot aggregates and the state block (NULL when the table has none) are both passed, with the shape (ctx is the caller's). wide_key, ext_stride
@@ -66,14 +63,6 @@ sift_rec_table_init(SiftSaltedHT *ht, uint32 slots, const SiftRadixShape *shape)
 }
 
 /* The hash of the group of a record, and its length */
-static inline uint64
-sift_rec_hash(const uint8 *rec)
-{
-	uint64		h;
-
-	memcpy(&h, rec + 8, sizeof(h));
-	return h;
-}
 
 static inline uint32
 sift_rec_len(const uint8 *rec)
@@ -86,18 +75,6 @@ sift_rec_len(const uint8 *rec)
 
 /* Every group of the table, as its state record and a value record for each value of its set, to put */
 extern void sift_rec_flush_ht(const SiftSaltedHT *ht, const SiftRadixShape *shape, SiftRecBuf *buf, SiftRecPut put, void *arg);
-
-typedef struct SiftRecOrderKey
-{
-	uint32		kind;
-	uint64		nulls;
-	const uint8 *key;
-	uint32		klen;
-	const uint8 *value;
-	uint32		vlen;
-} SiftRecOrderKey;
-
-extern SiftRecOrderKey sift_rec_order_key(const SiftRadixShape *sh, const uint8 *rec);
 
 /* The table the records are merged into and the bytes of the distinct sets it holds: init it with the shape, then merge every record */
 typedef struct SiftRecMerge

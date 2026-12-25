@@ -190,11 +190,6 @@ sift_win_row_flags(const SiftWinRow *row, int nfuncs)
 	return (bool *) (row->res + nfuncs);
 }
 
-static inline Size
-sift_win_row_size(int nfuncs)
-{
-	return TYPEALIGN(_Alignof(SiftWinRow), offsetof(SiftWinRow, res) + nfuncs * (sizeof(SiftWinVal) + 2 * sizeof(bool)));
-}
 
 /* Fills the next batch (valid until the next call); false at the end of the input */
 typedef bool (*SiftWinNext) (void *src, SiftWinBatch *out);

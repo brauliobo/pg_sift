@@ -2,6 +2,7 @@
 #define SIFT_COL_PREDICATE_H
 
 #include "core/host.h"
+#include "core/sift_rs_ffi.h"
 
 #include "col/col.h"
 
@@ -46,8 +47,18 @@ typedef struct SiftCDictLook
 } SiftCDictLook;
 
 extern SiftCDict *sift_cdict_create(MemoryContext mcxt);
+extern uint32 sift_rs_cdict_intern(SiftCDict *d, const char *s, uint32 len, SiftErrBuf *err);
 /* The code of the value, adding it when new; len <= SIFT_COL_MAX_VALUE (ERRCODE_PROGRAM_LIMIT_EXCEEDED otherwise) */
-extern uint32 sift_cdict_intern(SiftCDict *d, const char *s, uint32 len);
+static inline uint32
+sift_cdict_intern(SiftCDict *d, const char *s, uint32 len)
+{
+	SiftErrBuf	eb = {0};
+	uint32		code = sift_rs_cdict_intern(d, s, len, &eb);
+
+	if (code == UINT32_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("%s", eb.msg), errhint("%s", eb.hint)));
+	return code;
+}
 /* "the sift_col column "name", path p" of a leaf, for the messages of the limits; "a sift_col column" when the leaf has no name */
 extern const char *sift_cleaf_label(const struct SiftColDef *leaf);
 /* The code, or -1 */
@@ -68,23 +79,7 @@ typedef struct SiftCSorted
 	const char *(*str) (const void *ctx, uint32 pos, uint32 *len);
 	const void *ctx;
 } SiftCSorted;
-static inline int
-sift_csorted_cmp(const SiftCSorted *s, uint32 pos, const SiftColValue *c)
-{
-	uint32		len;
-	const char *p = s->str(s->ctx, pos, &len);
 
-	return sift_cstr_cmp(p, len, c->v.s, c->len);
-}
-
-static inline bool
-sift_csorted_prefix(const SiftCSorted *s, uint32 pos, const SiftColValue *c)
-{
-	uint32		len;
-	const char *p = s->str(s->ctx, pos, &len);
-
-	return sift_cstr_matches(SIFT_COLOP_PREFIX, p, len, c);
-}
 
 extern uint32 sift_csorted_bound(const SiftCSorted *s, const SiftColValue *c, bool after);
 extern void sift_csorted_range(const SiftCSorted *s, SiftColOp op, const SiftColValue *c, uint32 *from, uint32 *to);

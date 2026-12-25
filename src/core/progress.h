@@ -27,6 +27,7 @@ extern void sift_progress_end_more(bool began, bool more);
 extern bool sift_progress_notices;
 extern void sift_progress_build(Relation rel, Relation index, const char *phase);
 extern void sift_progress_build_phase(const char *phase, uint64 total);
+extern void sift_progress_subphase(const char *subphase);
 extern void sift_progress_build_count(uint64 done, uint64 total);
 extern void sift_progress_build_pages(uint32 pages);
 extern void sift_progress_build_unit(void);

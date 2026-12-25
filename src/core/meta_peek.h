@@ -29,6 +29,8 @@ typedef struct SiftMetaPeek
 
 extern void sift_meta_plan_cache_begin(void);
 extern void sift_meta_plan_cache_end(void);
+extern void sift_meta_plan_cache_begin_glob(const void *glob);
+extern void sift_meta_plan_cache_end_glob(bool keep_for_glob);
 extern SiftMetaPeek sift_meta_peek_format(Relation rel);
 extern bool sift_meta_is_f2(Relation rel);
 extern void sift_meta_restart_maintenance(Relation index, bool col);

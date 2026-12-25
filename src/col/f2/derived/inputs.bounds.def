@@ -10,7 +10,7 @@
   "participants": "per backend",
   "owners": [
     "col/f2/preagg/am.c@sift_preagg_index_source_current",
-    "col/f2/preagg/spec.c@mark_inputs",
+    "col/f2/preagg/spec_inputs.c@sift_preagg_spec_mark_inputs",
     "col/f2/scope/cfg.c@sift_f2s_index_attrs",
     "col/f2/scope/cur.c@sift_f2s_delta_only",
     "table/f2/col_delta/dir.c@format_dir_page_gen",
@@ -27,7 +27,7 @@
     "directory_add.visits": "table/f2/col_delta/dir.c@sift_cddir_io_add",
     "directory_format.visits": "table/f2/col_delta/dir.c@format_dir_page_gen",
     "directory_widen.visits": "table/f2/col_delta/dir.h@sift_cddir_widen",
-    "mark_inputs.visits": "col/f2/preagg/spec.c@mark_inputs",
+    "mark_inputs.visits": "col/f2/preagg/spec_inputs.c@sift_preagg_spec_mark_inputs",
     "scope_attrs.visits": "col/f2/scope/cfg.c@sift_f2s_index_attrs",
     "scope_delta_only.visits": "col/f2/scope/cur.c@sift_f2s_delta_only",
     "source_current.visits": "col/f2/preagg/am.c@sift_preagg_index_source_current"

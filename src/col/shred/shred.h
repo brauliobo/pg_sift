@@ -26,8 +26,6 @@
 #define SIFT_SHRED_RECHECK_BYTES	(256 << 20)
 #define SIFT_SHRED_MAX_KEY_BYTES	255
 #define SIFT_SHRED_NO_KEY			PG_UINT32_MAX
-/* the arrays of a document that grew past this many elements are released by the next sift_shred_begin */
-#define SIFT_SHRED_RETAIN			(64 * 1024)
 
 /* a byte a key of a path holds without double quotes (a byte of a UTF-8 character is one) */
 static inline bool
@@ -47,8 +45,6 @@ typedef enum SiftShredType
 	SIFT_SHRED_TEXT,
 	SIFT_SHRED_ASTEXT			/* the text `->>` gives for any scalar: a string as it is, a number as numeric_out prints it, true / false */
 } SiftShredType;
-
-#define SIFT_SHRED_IS_TEXTUAL(t)	((t) == SIFT_SHRED_TEXT || (t) == SIFT_SHRED_ASTEXT)
 
 /* State of a slot or of a list; the values index SiftShredCounts */
 typedef enum SiftShredState
@@ -246,20 +242,10 @@ typedef enum SiftShredTarget
 	SIFT_SHRED_T_OBJECT
 } SiftShredTarget;
 
-extern SiftShredTarget sift_shred_target(const SiftShred *sh, int *id);
-/* The next event is the whole document: a non-object at root leaves its declared keys NULL */
-extern bool sift_shred_at_root(const SiftShred *sh);
 extern void sift_shred_in_row(SiftShred *sh);
-/* The value the next event stands for is already of the leaf's type: a bool, integer or float leaf takes it as it is (no parsing, no overflow) */
-extern void sift_shred_value_i64(SiftShred *sh, int64 v);
-extern void sift_shred_value_f64(SiftShred *sh, double v);
-/* The list or map the current position is an element of cannot be read as the query does (SQL raises for it): the list is OVERFLOW, its elements are dropped by the consumer */
-extern void sift_shred_poison(SiftShred *sh);
 extern void sift_shred_null(SiftShred *sh);
 extern void sift_shred_bool(SiftShred *sh, bool b);
 extern void sift_shred_string(SiftShred *sh, const char *s, int len);
-extern void sift_shred_number_i64(SiftShred *sh, int64 v);
-extern void sift_shred_number_range(SiftShred *sh);
 extern void sift_shred_number(SiftShred *sh, const char *text, int len);
 extern void sift_shred_finish(SiftShred *sh);
 
@@ -268,14 +254,6 @@ extern const char *sift_shred_pay(const SiftShredDoc *doc, int32 key, uint32 slo
 
 /* parent[i] for the n elements of group g (n = doc->grp[g].n): the ordinal of the parent element each belongs to (sift_colk->expand_parents; parent has room for SIFT_COL_PAD bytes more) */
 extern void sift_shred_expand_parents(const SiftShredDoc *doc, int g, uint32 *parent);
-
-/* Elements [lo, hi) of group g that belong to element p of its parent group */
-static inline void
-sift_shred_group_range(const SiftShredDoc *doc, int g, uint32 p, uint32 *lo, uint32 *hi)
-{
-	*lo = p == 0 ? 0 : doc->grp[g].end[p - 1];
-	*hi = doc->grp[g].end[p];
-}
 
 /* ---------- SIMD kernels ---------- */
 
@@ -313,13 +291,5 @@ extern const SiftShredKernels sift_shred_kernels_scalar;
 extern const SiftShredKernels sift_shred_kernels_avx2;
 extern const SiftShredKernels sift_shred_kernels_avx512;
 extern const SiftShredKernels sift_shred_kernels_neon;
-
-#if defined(SIFT_HAVE_NEON)
-/* The NEON kernels (shred_kern_neon.c); the NEON table is in shred_kern.c, next to the scalar kernels it keeps for the other slots */
-extern void sift_shred_state_counts_neon(const uint8 *state, uint32 n, uint32 counts[4]);
-extern void sift_shred_state_bits_neon(const uint8 *state, uint32 n, uint64 *nulls, uint64 *ovf);
-extern bool sift_shred_minmax_i64_neon(const uint8 *state, const int64 *val, uint32 n, int64 *min, int64 *max);
-extern bool sift_shred_minmax_f64_neon(const uint8 *state, const double *val, uint32 n, double *min, double *max);
-#endif
 
 #endif							/* SIFT_SHRED_H */

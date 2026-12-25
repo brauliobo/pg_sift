@@ -44,11 +44,18 @@ typedef struct SiftF2PullPrune
 	uint32		end;			/* the first granule beyond the requested range */
 	SiftZone  **zones;			/* of pred and then elem: the zones of the granules of the leaf, NULL: the part keeps none */
 	SiftZone  **zone_by_leaf;	/* of zone_tests: indexed by leaf, reusing zones[] where they overlap */
+	SiftCfiltPred *part_cf;		/* of pred: cf with the part's dictionary/FSST caches */
+	struct SiftSkipReader *skip;
+	struct SiftSkipQuery **sq;	/* of pred: skip-index queries against the open part */
 	bool	   *elem_dict_none;	/* of elem: no string of the dictionary of its leaf in the part passes it */
 	const SiftVariantExcSummary *exc;
 	int			nexc;
 	const SiftVariantExcSummary *patch;	/* of them, the leaves of granules a column delta patches */
 	int			npatch;
+	const struct SiftDaymask *daymask;
+	bool		dm_use;
+	int64		dm_lo;
+	int64		dm_hi;
 } SiftF2PullPrune;
 
 extern void sift_f2_pull_prune_begin(SiftF2PullPrune *pr, Relation index, const SiftF2PullSpec *spec);
@@ -70,6 +77,8 @@ extern void sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, SiftF2P
 extern bool sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st);
 /* The granules of the open part to read from here on are those of the key marks inside [lo, hi) */
 extern void sift_f2_pull_prune_range(SiftF2PullPrune *pr, uint32 lo, uint32 hi);
+/* Whether the zone of predicate k says every row of granule g of the open part passes it (respecting exceptions and column deltas) */
+extern bool sift_f2_pull_prune_pred_all(const SiftF2PullPrune *pr, uint32 g, int k);
 /* Whether the zones of the leaves of the predicates of the rows say that every row of granule g of the open part passes them all */
 extern bool sift_f2_pull_prune_all(const SiftF2PullPrune *pr, uint32 g);
 /*

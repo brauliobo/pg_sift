@@ -27,9 +27,15 @@ typedef void (*SiftCfiltStatHook) (SiftCfiltStatId id, uint64 delta);
 extern void sift_cfilt_stat_add(SiftCfiltStatId id, uint64 delta);
 extern void sift_cfilt_stat_set_hook(SiftCfiltStatHook hook);
 extern void sift_cfilt_stat_read_local(uint64 out[SIFT_CFSTAT_COUNT], bool reset);
+extern void sift_cfilt_stat_framed_begin(void);
+extern void sift_cfilt_stat_framed_end(void);
 #define SIFT_CFSTAT_ADD(id, n)	sift_cfilt_stat_add((id), (n))
+#define SIFT_CFSTAT_FRAMED_BEGIN()	sift_cfilt_stat_framed_begin()
+#define SIFT_CFSTAT_FRAMED_END()	sift_cfilt_stat_framed_end()
 #else
 #define SIFT_CFSTAT_ADD(id, n)	((void) (n))
+#define SIFT_CFSTAT_FRAMED_BEGIN()	((void) 0)
+#define SIFT_CFSTAT_FRAMED_END()	((void) 0)
 #endif
 
 #endif							/* SIFT_COL_CFILT_STATS_H */

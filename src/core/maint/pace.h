@@ -15,8 +15,6 @@
 #include "datatype/timestamp.h"
 
 #define SIFT_HORIZON_RING_SLOTS		8
-#define SIFT_HORIZON_SAMPLE_SECS	15
-#define SIFT_STANDBY_SAFE_LAG_SECS	60
 #define SIFT_F2_PACE_UNIT_PAGES		16	/* the pages of one sleep of the pacer (128 kB) */
 
 typedef struct SiftHorizonSample

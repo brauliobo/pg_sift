@@ -1,26 +1,6 @@
 /*
  * table/f1/table.h - the table access method sift_table (docs/COL-TAM.md): formats and the interfaces between its modules.
  *
- *   table/f1/am.c         handler, the TableAmRoutine callbacks, DML
- *   table/f1/store.c   layout, per-relation cache
- *   table/f1/wbuf.c    write buffers (row format)
- *   table/f1/wbpage.c   the page table of a write buffer (the log of tombstones is core/f1/tomb/tomb.c)
- *   table/f1/mvcc.c    visibility of a row version under every snapshot type
- *   table/f1/scan.c    sequential, TID range and parallel scans
- *   table/f1/fetch.c   TID fetches, bitmap scans, TABLESAMPLE
- *   table/f1/analyze.c ANALYZE sampling, index build
- *   table/f1/vacuum/vacuum.c  VACUUM (vacuum_maint.c: the maintenance passes and workers; vacuum_copy.c: VACUUM FULL / CLUSTER, promotion, rewrites)
- *   table/f1/seg.c     the column groups: the layout of a table, datum <-> leaf values, the engine glue
- *   table/f1/gscan/gscan.c   the group scan: rows of the column groups in order (gscan_row.c: their values; gscan_cache.c: a vblock, TID fetches)
- *   table/f1/vers.c    versions of the rows of the groups with unfrozen rows
- *   table/f1/feed.c    what the groups give the aggregate scan: schemas, write buffer batches, path statistics
- *   table/f1/promote.c promotion of the sealed write buffers into column segments
- *   table/f1/freeze.c  freezing, aborted rows, live rows, merges of the column segments
- *   table/f1/bulk.c    the new table of a rewrite written as column segments
- *   table/f1/funcs.c   SQL functions that show the segments and the space
- *   table/f1/src.c     the column source of the aggregate scan (SiftAgg) (src_read.c: the reads)
- *   table/f1/wide.c    its wide leaves: the dictionary of exact datum images, the conjuncts on them
- *
  * A TID is (vblock, offset), offset 1..SIFT_TBL_MAX_OFF, vblock from the metapage counter, never reused.
  */
 #ifndef SIFT_TABLE_H
@@ -108,7 +88,6 @@ typedef struct SiftTblRec
 #define SIFT_TBL_REC_DEAD		0x0001	/* removed (killed speculative insertion, or VACUUM) */
 #define SIFT_TBL_REC_SPEC		0x0002	/* speculative insertion in progress: token is set */
 #define SIFT_TBL_REC_OVF		0x0004	/* the row continues in overflow pages */
-#define TBL_REC_SIZE(inline_len)	MAXALIGN(sizeof(SiftTblRec) + (inline_len))
 
 StaticAssertDecl(sizeof(SiftTblPageHdr) + 16 < BLCKSZ / 4, "page header leaves room for rows");
 StaticAssertDecl(TBL_WBUF_HDR_USED <= SIFT_PAGE_PAYLOAD, "write buffer header fits a page");
@@ -172,6 +151,7 @@ typedef struct SiftTblScanState
 
 /* The cache of rel (created on first use); ReadBuffer-level state is not held */
 extern SiftTblRel *sift_tbl_rel(Relation rel);
+extern void sift_tbl_rel_invalidate(Relation rel);
 /* Re-reads the directory unless its version is the cached one (_full: always); write buffer page tables are extended lazily by sift_tbl_wbuf_page */
 extern void sift_tbl_refresh(Relation rel, SiftTblRel *st);
 extern void sift_tbl_refresh_full(Relation rel, SiftTblRel *st);
@@ -279,7 +259,6 @@ extern void sift_tbl_append(Relation rel, SiftTblRel *st, MinimalTuple mtup, Tra
 extern void sift_tbl_rec_flag(Relation rel, SiftTblRel *st, ItemPointer tid, uint16 set, uint16 clear);
 /* A write buffer page, exclusively locked, for VACUUM: the caller edits records through a GenericXLog copy */
 extern Buffer sift_tbl_lock_page(Relation rel, const SiftTblSeg *seg, uint32 idx);
-
 
 extern bool sift_tbl_visible(Relation rel, const SiftTblRel *st, Snapshot snapshot, const SiftTblRowVer *rv);
 extern bool sift_tbl_deleted_by_self(const SiftTblRel *st, Snapshot snapshot, uint64 key);

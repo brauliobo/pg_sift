@@ -7,19 +7,5 @@
 
 #include "storage/relfilelocator.h"
 
-static inline void
-sift_locator_store_relaxed(RelFileLocator *to, const RelFileLocator *from)
-{
-	__atomic_store_n(&to->spcOid, from->spcOid, __ATOMIC_RELAXED);
-	__atomic_store_n(&to->dbOid, from->dbOid, __ATOMIC_RELAXED);
-	__atomic_store_n(&to->relNumber, from->relNumber, __ATOMIC_RELAXED);
-}
-
-static inline RelFileLocator
-sift_locator_load_relaxed(const RelFileLocator *from)
-{
-	return (RelFileLocator) {__atomic_load_n(&from->spcOid, __ATOMIC_RELAXED), __atomic_load_n(&from->dbOid, __ATOMIC_RELAXED),
-	__atomic_load_n(&from->relNumber, __ATOMIC_RELAXED)};
-}
 
 #endif							/* SIFT_CORE_LOCATOR_H */

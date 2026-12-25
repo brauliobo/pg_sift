@@ -7,6 +7,7 @@
 #define SIFT_COL_F2_AGG_MAP_PREAGG_CONTRACT_H
 
 #include "agg/engine.h"
+#include "agg/refuse.h"
 #include "agg/unnest/cells.h"
 #include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/preagg_source.h"
@@ -17,6 +18,7 @@ typedef struct SiftMapCubeCoverage
 {
 	bool		dim_direct;		/* every required fact dim is directly in the cube (no zone-const fallback) */
 	bool		cal_aligned;	/* cube calendar grain matches query date range bounds */
+	AggRefusal	refuse;			/* planner refusal reason when no cube matches */
 } SiftMapCubeCoverage;
 
 /* Spec-level eligibility for ordinary map/element preagg (without list_lookup). */

@@ -153,6 +153,7 @@ extern const SiftAggKernels *sift_aggkern_for(SiftSimdLevel level);
 
 /* Registers the dispatch rebind (sift_cpu_register); idempotent */
 extern void sift_aggkern_init(void);
+extern void sift_aggk_hash_init(void);
 
 /* The hash of one value, the specification of hash_i64 */
 static inline uint64
@@ -170,11 +171,7 @@ sift_aggk_hash1(uint64 x)
  */
 extern uint64 sift_aggk_hash_bytes(const void *p, uint32 len);
 extern uint64 sift_aggk_hash_lenpfx(const void *p, uint32 len);
-extern void sift_aggk_hash_wide_batch(uint64 *h, const uint8 *buf, const uint32 *off, const uint32 *len, const uint64 *nulls, uint16 n);
-extern void sift_aggk_hash_str_batch(uint64 *h, const SiftStrView *v, const uint64 *valid, const uint16 *sel, uint16 n);
 
-/* The bits of a hash: the first probe group (0..31), the salt (48..54), the radix partition (56..63, top radix_bits) */
-#define SIFT_HASH_SALT(h)		((uint8) (0x80 | (((h) >> 48) & 0x7F)))
 #define SIFT_HASH_RADIX(h, bits)	((uint32) ((h) >> (64 - (bits))))
 
 #endif							/* SIFT_AGGKERN_H */

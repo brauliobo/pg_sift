@@ -37,5 +37,7 @@ extern Datum sift_f2_slot_getattr_single(TupleTableSlot *slot, int attnum, bool 
 extern void sift_f2_slot_mark_written(TupleTableSlot *slot, CommandId cid);
 extern void sift_f2_slot_note_epq_ack(TupleTableSlot *slot, const RelFileLocator *loc, uint64 tid, CommandId cid);
 extern Datum sift_f2_slot_patch_datum(const SiftF2Store *store, Form_pg_attribute att, SiftCellKind kind, uint8 scale, const SiftColDeltaPatch *p, MemoryContext cx);
+/* Restrict lazy getsomeattrs decoding on a SiftF2Slot to the attributes in want (1-based attnos). */
+extern void sift_f2_slot_set_want(TupleTableSlot *slot, const Bitmapset *want);
 
 #endif							/* SIFT_TBL_F2_SLOT_H */

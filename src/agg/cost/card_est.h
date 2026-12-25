@@ -30,14 +30,10 @@
 #define SIFT_CSTAT_HAS_KEY_PRESENT	(UINT16_C(1) << 2)
 #define SIFT_CSTAT_HAS_HIST			(UINT16_C(1) << 3)
 #define SIFT_CSTAT_HAS_MCV			(UINT16_C(1) << 4)
-#define SIFT_CSTAT_HAS_MEAN			(UINT16_C(1) << 5)
 #define SIFT_CSTAT_SAMPLED			(UINT16_C(1) << 6)
-#define SIFT_CSTAT_HAS_SKIP			(UINT16_C(1) << 7)
 #define SIFT_CSTAT_KEY_LEAF			(UINT16_C(1) << 8)	/* null_rows and the zones' nnull count the documents without the key (a shredded leaf), not only the NULL ones */
 #define SIFT_CSTAT_HAS_MSTATS		(UINT16_C(1) << 9)	/* NDV/MCVs/hist came from Format 2.4 SEC_MERGEABLE_STATS (higher confidence than legacy fallback) */
 #define SIFT_CSTAT_HIST_REST		(UINT16_C(1) << 10)	/* the histogram describes the non-NULL rows the common values do not count (else every non-NULL row) */
-
-#define SIFT_MCV_IS_HASH			1
 
 /* A common value: the value of an integer leaf, the hash of a string one */
 typedef struct SiftCardMcv

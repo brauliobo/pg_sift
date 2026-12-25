@@ -144,7 +144,6 @@ StaticAssertDecl(offsetof(SiftFsmChainPageData, slabs) == 16, "SiftFsmChainPageD
  * exclusive lock): slab[k] is on page on[k] (0 the root, which the caller holds, the others copies). has_free_bits and lowest_free maintain O(1) lowest-address free slab lookup alongside O(log S)
  * binary search in sift_fsm_dir_find. A writer gives the record its changes go to (core/f2/fsm/int.h), which registers a page of the chain the first time it changes it.
  */
-#define SIFT_FSM_DIR_INDEXED	1
 
 typedef struct SiftFsmSlabDir
 {
@@ -227,6 +226,7 @@ extern void sift_fsm_alloc_stream_into(Relation rel, uint64 nblocks, uint32 chun
  * it has one, which takes no exclusive lock of block 0 and one record of the root for a batch of them
  */
 extern BlockNumber sift_fsm_alloc_meta_page(Relation rel);
+extern bool sift_fsm_meta_has_spare(Relation rel);
 
 /* The pages of the pool of the file go back to the slabs: before whoever looks for the pages that nothing names (the sweep of the orphans, the check of the blocks) */
 extern void sift_fsm_meta_pool_drain(Relation rel);
@@ -321,6 +321,7 @@ typedef struct SiftFsmQuarantinePeek
 extern FullTransactionId sift_fsm_quarantine_lag(Relation rel, uint64 held, FullTransactionId standby_lag);
 extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
 extern const char *sift_fsm_reclaim_blocker(Relation rel, const SiftFsmQuarantinePeek *p);
+extern SiftShrinkBlock sift_fsm_tail_blocker(Relation rel);
 extern SiftShrinkBlock sift_fsm_shrink_block(Relation rel, uint16 shrink_blocked);
 
 #define SIFT_FSM_PIN_BACKPRESSURE_PCT	30
@@ -329,6 +330,7 @@ extern SiftShrinkBlock sift_fsm_shrink_block(Relation rel, uint16 shrink_blocked
 /* O(1) counts from Block 1 (SIFT_FSM_BLKNO) without walking or sorting the free lists */
 extern SiftFsmStats sift_fsm_stats_fast(Relation rel);
 extern uint64 sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks);
+extern BlockNumber sift_fsm_effective_high_water(Relation rel, BlockNumber hw, BlockNumber nblocks);
 extern uint64 sift_fsm_reusable_blocks(Relation rel);
 
 typedef struct SiftFsmRecycleCounters
@@ -341,8 +343,10 @@ typedef struct SiftFsmRecycleCounters
 } SiftFsmRecycleCounters;
 
 extern SiftFsmRecycleCounters sift_fsm_recycle_counters;
-/* True when MVCC quarantine holds >= SIFT_FSM_PIN_MIN_BLOCKS and >= 30% of live blocks after attempting reclaim */
+/* True when MVCC quarantine holds >= min_blocks (or SIFT_FSM_PIN_MIN_BLOCKS) and >= 30% of live blocks after attempting reclaim */
+extern bool sift_fsm_quarantine_backpressure_min(Relation rel, uint64 min_blocks);
 extern bool sift_fsm_quarantine_backpressure(Relation rel);
+extern bool sift_fsm_quarantine_backpressure_for(Relation rel, uint64 extra_blocks);
 
 /*
  * The free run at the end of the file given back: the matured extents are reclaimed (under the lock of the cut, the quarantined ones too: no reader of an older manifest can be there), and when at least SIFT_TAIL_SHRINK_FREE_PCT of the blocks are free (and at least

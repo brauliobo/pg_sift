@@ -141,38 +141,9 @@ sift_u64_lower_bound(const uint64_t *v, uint32_t n, uint64_t x)
 }
 
 /* Whether the ascending v[0..n) holds x */
-static inline bool
-sift_i64_has(const int64_t *v, uint32_t n, int64_t x)
-{
-	const uint32_t at = sift_i64_lower_bound(v, n, x);
 
-	return at < n && v[at] == x;
-}
-
-static inline bool
-sift_u64_has(const uint64_t *v, uint32_t n, uint64_t x)
-{
-	const uint32_t at = sift_u64_lower_bound(v, n, x);
-
-	return at < n && v[at] == x;
-}
 
 /* The first index of [lo, n) at which the ascending keys are not below at: a step or two when the lists run side by side, a bisection of the distance when not */
-static inline uint32_t
-sift_u64_from(const uint64_t *keys, uint32_t lo, uint32_t n, uint64_t at)
-{
-	uint32_t	hi = lo,
-				step = 1;
-
-	while (hi < n && keys[hi] < at)
-	{
-		lo = hi + 1;
-		hi = hi + step < n ? hi + step : n;
-		step *= 2;
-	}
-	SIFT_BISECT(uint32_t, m, lo, hi, keys[m] < at);
-	return lo;
-}
 
 /* does the sorted set hold a member in [lo, hi]? */
 static inline bool
@@ -422,14 +393,6 @@ SIFT_DEFINE_SORT_SCALAR(sift_sort_i64, int64_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_u32, uint32_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_u64, uint64_t)
 
-static inline int
-sift_find_name(const char *const *names, int n, const char *name)
-{
-	for (int i = 0; i < n; i++)
-		if (strcmp(names[i], name) == 0)
-			return i;
-	return -1;
-}
 
 /*
  * defines static inline binary heap operations over T *a using BEFORE(ctx, x, y) (pointers: does *x sit above *y?):

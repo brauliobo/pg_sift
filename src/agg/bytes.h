@@ -63,12 +63,6 @@ sift_bytes_put(SiftBytes *b, const void *p, uint32 n)
 	b->len += n;
 }
 
-static inline void
-sift_bytes_put1(SiftBytes *b, uint8 c)
-{
-	*sift_bytes_room(b, 1) = c;
-	b->len++;
-}
 
 typedef struct SiftHugeBytes
 {

@@ -61,6 +61,7 @@ StaticAssertDecl(sizeof(SiftManifestScopeRef) == 16, "SiftManifestScopeRef is 16
 #define SIFT_SCOPEREF_ACTIVE	1
 #define SIFT_SCOPEREF_PREBUILT	2		/* built by the first pass of a concurrent build: no read opens it, the validation pass patches it into the active one */
 #define SIFT_SCOPEREF_LINEAGE	4		/* durable compaction lineage log part (scope_ord == SIFT_SCOPE_LINEAGE_ORD) */
+#define SIFT_SCOPEREF_LIVE		(SIFT_SCOPEREF_ACTIVE | SIFT_SCOPEREF_LINEAGE)	/* live extent in scope dir considered by tail relocation */
 #define SIFT_SCOPEREF_HELD		(SIFT_SCOPEREF_ACTIVE | SIFT_SCOPEREF_PREBUILT | SIFT_SCOPEREF_LINEAGE)	/* the ref owns the blocks of its part */
 #define SIFT_SCOPE_ORD_MAX		65534
 #define SIFT_SCOPE_LINEAGE_ORD	SIFT_SCOPE_ORD_MAX
@@ -142,13 +143,6 @@ sift_partentry_l1_count(const SiftPartitionEntry *e)
 {
 	Assert(sift_partentry_has_l1_count(e));
 	return (e->flags & SIFT_PARTENTRY_L1_HIGH_MASK) | e->l1_count_low;
-}
-
-static inline uint32
-sift_partentry_small_l1_count(const SiftPartitionEntry *e)
-{
-	Assert(sift_partentry_has_l1_count(e));
-	return (e->flags & SIFT_PARTENTRY_SMALL_L1_MASK) >> SIFT_PARTENTRY_SMALL_L1_SHIFT;
 }
 
 /* Explicit disk encode/decode boundary for tail-backed vs legacy entries. */

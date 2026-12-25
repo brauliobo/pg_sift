@@ -30,7 +30,6 @@
 #define SIFT_HT_MAX_LOAD_NUM	7
 #define SIFT_HT_MAX_LOAD_DEN	8
 #define SIFT_HT_NO_EXT			UINT32_MAX
-#define SIFT_HT_EXT_ALIGN		64
 
 /* The key of a group: up to 16 bytes at an 8 byte boundary of the slot (an int128, a uuid or a string view is copied in with memcpy: their 16 byte alignment would not fit the slot), or the reference to a wide key */
 typedef struct SiftWideKey
@@ -99,11 +98,17 @@ typedef struct SiftSaltedHT
 /* The bit i of the result is set when ctrl[i] == b, i < 16: the scalar specification and the level compiled for */
 extern uint32 sift_ht_match16_scalar(const uint8 *ctrl, uint8 b);
 extern uint32 sift_ht_match16(const uint8 *ctrl, uint8 b);
+extern void sift_ht_simd_init(void);
+extern bool sift_ht_use_simd;
+#if defined(__x86_64__)
+extern bool sift_ht_use_avx2;
+extern uint32 sift_ht_next_occupied_avx2(const SiftSaltedHT *ht, uint32 pos);
+#endif
 
 /*
  * The same compare for the probe loops, as the mask the instruction gives with no further step: SSE2 a bit a lane (PMOVMSKB), NEON four bits a lane (a
  * compare and one narrowing shift: no table of bit weights, no chain of pairwise adds). SIFT_HT_MASK_NEXT is the index of the first matching lane,
- * SIFT_HT_MASK_CLEAR drops it; a mask is empty when it is 0.
+ * SIFT_HT_MASK_CLEAR drops it; a mask is empty when it is 0. Respects sift.simd = 'scalar' via sift_ht_use_simd bound by sift_cpu_register().
  */
 #if defined(__x86_64__)
 typedef uint32 SiftHtMask;
@@ -111,7 +116,9 @@ typedef uint32 SiftHtMask;
 static inline SiftHtMask
 sift_ht_match16_fast(const uint8 *ctrl, uint8 b)
 {
-	return (uint32) _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *) ctrl), _mm_set1_epi8((char) b)));
+	if (__builtin_expect(sift_ht_use_simd, 1))
+		return (uint32) _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *) ctrl), _mm_set1_epi8((char) b)));
+	return sift_ht_match16_scalar(ctrl, b);
 }
 
 #define SIFT_HT_MASK_NEXT(m)	((uint32) __builtin_ctz(m))
@@ -122,9 +129,20 @@ typedef uint64 SiftHtMask;
 static inline SiftHtMask
 sift_ht_match16_fast(const uint8 *ctrl, uint8 b)
 {
-	const uint8x16_t eq = vceqq_u8(vld1q_u8(ctrl), vdupq_n_u8(b));
+	if (__builtin_expect(sift_ht_use_simd, 1))
+	{
+		const uint8x16_t eq = vceqq_u8(vld1q_u8(ctrl), vdupq_n_u8(b));
 
-	return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)), 0);
+		return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)), 0);
+	}
+	{
+		uint64		m = 0;
+
+		for (int i = 0; i < SIFT_HT_GROUP_WIDTH; i++)
+			if (ctrl[i] == b)
+				m |= UINT64CONST(0xF) << (4 * i);
+		return m;
+	}
 }
 
 #define SIFT_HT_MASK_NEXT(m)	((uint32) (__builtin_ctzll(m) >> 2))
@@ -177,8 +195,6 @@ extern SiftAggSlot64 *sift_ht_upsert(SiftSaltedHT *ht, uint64 hash, const SiftIn
 extern SiftAggSlot64 *sift_ht_upsert_wide(SiftSaltedHT *ht, uint64 hash, const void *key, uint32 len, uint64 nulls, bool *found);
 /* The same, growing the table only when the key is new and the load limit is reached (the caller finds the slots it holds again when ht->gen changes) */
 extern SiftAggSlot64 *sift_ht_upsert_wide_lazy(SiftSaltedHT *ht, uint64 hash, const void *key, uint32 len, uint64 nulls, bool *found);
-/* The same for the key of a string: the 4 bytes of its length and its len bytes (what sift_wide_batch_build makes of it), which are copied only when the key is new */
-extern SiftAggSlot64 *sift_ht_upsert_lenpfx_lazy(SiftSaltedHT *ht, uint64 hash, const void *p, uint32 len, bool *found);
 /* The slot of the key, NULL when the table has no such group; never changes the table */
 extern SiftAggSlot64 *sift_ht_find(const SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key);
 /*
@@ -201,70 +217,55 @@ sift_strview_bytes(const SiftStrView *v)
 /* The slot of a string, in a table of sift_ht_init_str: its bytes are the key, whatever the length of the view */
 extern SiftAggSlot64 *sift_ht_upsert_str(SiftSaltedHT *ht, const SiftStrView *v, bool *found);
 
-#define SIFT_HT_PREFETCH	16
-#define SIFT_HT_PREFETCH_SLOT	8
-#define SIFT_HT_PREFETCH_KEY	4
-
 /*
  * The staged prefetch of a probe loop: the control group of the hash SIFT_HT_PREFETCH rows ahead, the first slot its salt matches, or else the first empty one (that slot, not the first of the group, is where the key is or goes)
  * SIFT_HT_PREFETCH_SLOT rows ahead, and, for a wide table, the bytes of the key of that slot SIFT_HT_PREFETCH_KEY ahead: each stage reads what the one before it brought in.
  */
-static inline void
-sift_ht_prefetch_group(const SiftSaltedHT *ht, uint64 hash)
-{
-	const uint32 g = (uint32) hash & ht->mask;
 
-	__builtin_prefetch(&ht->ctrl[g]);
-}
-
-static inline const SiftAggSlot64 *
-sift_ht_first_match(const SiftSaltedHT *ht, uint64 hash)
-{
-	const uint32 pos = (uint32) hash & ht->mask;
-	const SiftHtMask m = sift_ht_match16_fast(ht->ctrl + pos, SIFT_HASH_SALT(hash));
-
-	return m ? &ht->slots[(pos + SIFT_HT_MASK_NEXT(m)) & ht->mask] : NULL;
-}
-
-static inline void
-sift_ht_prefetch_slot(const SiftSaltedHT *ht, uint64 hash)
-{
-	const SiftAggSlot64 *s = sift_ht_first_match(ht, hash);
-
-	if (s != NULL)
-		__builtin_prefetch(s);
-	else
-	{
-		const uint32 pos = (uint32) hash & ht->mask;
-		const SiftHtMask e = sift_ht_match16_fast(ht->ctrl + pos, 0);
-
-		if (e)
-			__builtin_prefetch(&ht->slots[(pos + SIFT_HT_MASK_NEXT(e)) & ht->mask], 1);
-	}
-}
-
-static inline void
-sift_ht_prefetch_key(const SiftSaltedHT *ht, uint64 hash)
-{
-	const SiftAggSlot64 *s = sift_ht_first_match(ht, hash);
-
-	if (s != NULL)
-		__builtin_prefetch(s->key.wide.ref);
-}
-
-/* The index of the first occupied slot at or after pos (capacity when there is none): 16 control bytes at a time, whose top bits are the occupied ones. ctrl has 16 bytes after the capacity */
+/* The index of the first occupied slot at or after pos (capacity when there is none): 16 (SSE2/NEON) or 32 (AVX2) control bytes at a time, whose top bits are the occupied ones. ctrl has 16 bytes after the capacity */
 static inline uint32
 sift_ht_next_occupied(const SiftSaltedHT *ht, uint32 pos)
 {
+#if defined(__x86_64__)
+	if (__builtin_expect(sift_ht_use_simd, 1))
+	{
+		if (pos < ht->capacity)
+		{
+			const uint32 m = (uint32) _mm_movemask_epi8(_mm_loadu_si128((const __m128i *) (ht->ctrl + pos)));
+
+			if (m != 0)
+				return Min(pos + (uint32) __builtin_ctz(m), ht->capacity);
+			pos += 16;
+			if (__builtin_expect(sift_ht_use_avx2, 1))
+				return sift_ht_next_occupied_avx2(ht, pos);
+			while (pos < ht->capacity)
+			{
+				const uint32 m2 = (uint32) _mm_movemask_epi8(_mm_loadu_si128((const __m128i *) (ht->ctrl + pos)));
+
+				if (m2 != 0)
+					return Min(pos + (uint32) __builtin_ctz(m2), ht->capacity);
+				pos += 16;
+			}
+		}
+		return ht->capacity;
+	}
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+	if (__builtin_expect(sift_ht_use_simd, 1))
+	{
+		while (pos < ht->capacity)
+		{
+			const uint8x16_t occ = vcltzq_s8(vreinterpretq_s8_u8(vld1q_u8(ht->ctrl + pos)));
+			const uint64 m = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(occ), 4)), 0);
+
+			if (m != 0)
+				return Min(pos + (uint32) (__builtin_ctzll(m) >> 2), ht->capacity);
+			pos += 16;
+		}
+		return ht->capacity;
+	}
+#endif
 	while (pos < ht->capacity)
 	{
-#if defined(__x86_64__)
-		const uint32 m = (uint32) _mm_movemask_epi8(_mm_loadu_si128((const __m128i *) (ht->ctrl + pos)));
-
-		if (m != 0)
-			return Min(pos + (uint32) __builtin_ctz(m), ht->capacity);
-		pos += 16;
-#else
 		uint64		w;
 
 		memcpy(&w, ht->ctrl + pos, sizeof(w));
@@ -272,7 +273,6 @@ sift_ht_next_occupied(const SiftSaltedHT *ht, uint32 pos)
 		if (w != 0)
 			return Min(pos + ((uint32) __builtin_ctzll(w) >> 3), ht->capacity);
 		pos += 8;
-#endif
 	}
 	return ht->capacity;
 }

@@ -14,7 +14,6 @@
 #define SIFT_DICT_KIND_SHIFT		12
 #define SIFT_DICT_NCHUNKS_MASK		0x0FFFu
 #define SIFT_DICT_ENTRY_KIND(nc)	((SiftDictKind) ((nc) >> SIFT_DICT_KIND_SHIFT))
-#define SIFT_DICT_ENTRY_NCHUNKS(nc)	((uint16) ((nc) & SIFT_DICT_NCHUNKS_MASK))
 #define SIFT_DICT_PACK_NC(kind, nc)	((uint16) (((uint16) (kind) << SIFT_DICT_KIND_SHIFT) | ((nc) & SIFT_DICT_NCHUNKS_MASK)))
 
 extern uint32 *sift_part_dict_strings(Relation rel, const SiftPart *part);
@@ -65,12 +64,6 @@ extern bool sift_part_granule_head_ok(const SiftPart *part, const char *rec, con
 
 extern void sift_part_add_section(SiftSecInput *secs, int *n, uint16 tag, uint16 flags, const void *data, uint64 len, bool inl);
 
-static inline Size
-sift_part_zones_bytes(int nc, uint32 ng)
-{
-	return (Size) Max(nc, 1) * (Size) ng * sizeof(SiftZone);
-}
-
 static inline uint64
 sift_part_inline_sec_bytes(const SiftSecInput *secs, int nsec)
 {
@@ -83,10 +76,6 @@ sift_part_inline_sec_bytes(const SiftSecInput *secs, int nsec)
 
 extern void sift_part_add_tstride_section(SiftSecInput *secs, int *nsec, uint32 ng, uint32 *tstride_off,
 										  const SiftPartBuf *tstride);
-extern void sift_part_encode_schema(StringInfo out, int nc, const SiftColIn *cols, const SiftCellKind *kinds,
-									const uint16 *sort_cols, const uint8 *sort_flags, int nsort,
-									const SiftColPromo *promos, int npromo, const SiftPartColIdentity *col_ids,
-									int ncol_ids, bool has_defaults, uint32 defaults_stamp);
 extern void sift_granule_xid_bounds(const TransactionId *xmin, int cnt, SiftGranuleIn *gi);
 
 struct SiftColStatsBuilder;
@@ -107,11 +96,5 @@ typedef struct SiftGranuleSummaryState
 	struct SiftAggTotalsBuilder *agg_totals;
 	uint64		comp_bytes;
 } SiftGranuleSummaryState;
-
-extern void sift_granule_summarize(uint32 g, int cnt, int nc, const SiftGranuleIn *gi, const SiftColIn *gcols,
-								   const char *rec, SiftGranuleDesc *gd, SiftTidIndexEntry *tix, uint32 *tid_end,
-								   SiftZone *zones_out, Size zone_stride, const Oid *range_types, int time_col,
-								   uint32 *tstride_off, const TransactionId *xmin, const CommandId *cmin,
-								   const SiftDictEnc *const *dicts, SiftGranuleSummaryState *st);
 
 #endif							/* SIFT_GRANULE_PART_INT_H */

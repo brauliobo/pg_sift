@@ -99,15 +99,9 @@ extern int64 sift_tier_grace_us(void);
 #define SIFT_TIER_MAX_REFS		UINT32_C(16777216)
 
 /* Lays the refs (ascending part_gen, at most SIFT_TIERDIR_CAP) out as one sealed page of type SIFT_PT_TIERDIR */
-extern void sift_tier_page_fill(Page page, uint64 gen, uint64 manifest_version, BlockNumber next_blk, const SiftTierPartRef *refs, int n);
-
 /* NULL when the page is a valid page of the chain of generation gen, else what is wrong with it */
-extern const char *sift_tier_page_check(const Page page, uint64 gen);
-
 /* The ref of the part of generation part_gen in refs (ascending part_gen), or NULL */
 extern const SiftTierPartRef *sift_tier_refs_find(const SiftTierPartRef *refs, int n, uint64 part_gen);
 
 /* The refs in ascending part_gen without duplicates, every flag known and every byte_len and header_len set: NULL, else the first fault */
-extern const char *sift_tier_refs_check(const SiftTierPartRef *refs, int n);
-
 #endif							/* SIFT_TIER_H */

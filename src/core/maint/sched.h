@@ -27,6 +27,7 @@
 #include "postgres.h"
 
 #include "datatype/timestamp.h"
+#include "core/maint/history.h"
 #include "core/maint/refresh.h"
 #include "core/range.h"
 #include "core/ring.h"
@@ -54,14 +55,9 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_HEAT				1024
 #define SIFT_MAINT_COALESCED_SHARDS	8
 #define SIFT_MAINT_MAX_WORKERS		256
-#define SIFT_MAINT_AGE_QUANTUM_US	(60 * USECS_PER_SEC)
-#define SIFT_MAINT_AGE_STEP			1000
 #define SIFT_MAINT_AGED_MAX			9999
 #define SIFT_MAINT_FAIR_EVERY		16
-#define SIFT_MAINT_LEASE_US			(30 * USECS_PER_SEC)
 #define SIFT_MAINT_BUSY_US			(500 * 1000)
-#define SIFT_MAINT_BACKOFF_MAX_MS	3600000
-#define SIFT_MAINT_L0_BACKOFF_MAX_MS 30000
 #define SIFT_MAINT_L0_WATCHDOG_HITS	16
 #define SIFT_MAINT_IDLE_NAPS		2
 #define SIFT_MAINT_DEFER_US			(5 * USECS_PER_SEC)
@@ -70,8 +66,6 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_HASH_SIZE		(2 * SIFT_MAINT_SLOTS)
 #define SIFT_MAINT_FREE_WORDS		(SIFT_MAINT_SLOTS / 64)
 #define SIFT_MAINT_DBSTATE			1024
-#define SIFT_MAINT_CONNECT_BACKOFF_US	(2 * USECS_PER_SEC)
-#define SIFT_MAINT_CONNECT_BACKOFF_MAX_US	(60 * USECS_PER_SEC)
 #define SIFT_MAINT_YIELD_CHECK_US	(100 * 1000)
 #define SIFT_MAINT_STARVED_NAPS		2
 #define SIFT_MAINT_REFUSED			64
@@ -82,11 +76,8 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_DBSTATE_HASH		(2 * SIFT_MAINT_DBSTATE)
 #define SIFT_MAINT_REL_HOLDS		64
 #define SIFT_MAINT_TAIL_CURSORS		64
+#define SIFT_MAINT_CLEAN_SLOTS		256
 #define SIFT_MAINT_DERIVED_INCR_BYTES	(4 * 1024 * 1024)
-#define SIFT_MAINT_COMPACT_L2_REL_CAP	8
-#define SIFT_MAINT_NO_POS			UINT16_MAX
-#define SIFT_HEAP_IN_DELAY			0x02
-#define SIFT_HEAP_COLD				0x04
 
 typedef enum SiftMaintKind
 {
@@ -182,19 +173,6 @@ typedef enum SiftMaintSkip
 	SIFT_SKIP_N
 } SiftMaintSkip;
 
-static inline bool
-sift_maint_skip_is_transient(SiftMaintSkip why)
-{
-	return why == SIFT_SKIP_LOCK_BUSY || why == SIFT_SKIP_PACER_OLTP ||
-		why == SIFT_SKIP_UNSETTLED_DV || why == SIFT_SKIP_PREPARED_XACT ||
-		why == SIFT_SKIP_STANDBY_STREAM || why == SIFT_SKIP_STANDBY_LAG ||
-		why == SIFT_SKIP_STORAGE_BACKPRESSURE ||
-		why == SIFT_SKIP_INSUFFICIENT_RELOC_SPACE ||
-		why == SIFT_SKIP_SNAPSHOT_HELD || why == SIFT_SKIP_DEP_QUARANTINED ||
-		why == SIFT_SKIP_UNSUPPORTED_CAP || why == SIFT_SKIP_CAP_REACHED ||
-		why == SIFT_SKIP_PAUSED || why == SIFT_SKIP_BUDGET_EXHAUSTED;
-}
-
 typedef enum SiftMaintMode
 {
 	SIFT_MAINT_MODE_OFF,
@@ -261,6 +239,24 @@ typedef struct SiftTailCursor
 	uint16		stalls;			/* the cycles in a row that left the high-water mark where it was */
 	bool		progress;		/* a window of the cycle moved something */
 } SiftTailCursor;
+
+typedef struct SiftMaintCleanStamp
+{
+	Oid			db;
+	Oid			spc;
+	Oid			relnum;
+	BlockNumber high_water;
+	uint64		manifest_version;
+	uint64		next_gen;
+	uint64		scope_dir_gen;
+	uint64		tier_dir_gen;
+	uint64		reusable_blocks;
+	int64		hot_cut;
+	uint32		state_flags;
+	uint32		npartitions;
+	uint32		meta_free;
+	bool		has_hot_parts;
+} SiftMaintCleanStamp;
 
 typedef struct SiftMaintTailSlot
 {
@@ -573,6 +569,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	SiftMaintRecent recent[SIFT_MAINT_RECENT];
 	uint32		queued_tier[SIFT_TIERS];
 	uint32		npart_queued;
+	uint32		nqueued_building_fast;
 	bool		rescan_needed;
 	bool		tail_deferred;
 	SiftMaintDbState dbstate[SIFT_MAINT_DBSTATE];
@@ -596,6 +593,8 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	int16		dbstate_hash[SIFT_MAINT_DBSTATE_HASH];
 	SiftMaintTailSlot tail[SIFT_MAINT_TAIL_CURSORS];
 	SiftRing	tail_next;		/* the slot of tail[] a relation that finds none full takes */
+	SiftMaintCleanStamp clean[SIFT_MAINT_CLEAN_SLOTS];
+	SiftRing	clean_next;
 	SiftMaintRelHold rel_holds[SIFT_MAINT_REL_HOLDS];
 	uint32		rel_holds_active;
 	uint8		rel_holds_pad[PG_CACHE_LINE_SIZE - sizeof(uint32)];
@@ -643,17 +642,15 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 		pg_atomic_uint64 last_rss_after;
 		pg_atomic_uint64 last_budget_bytes;
 	}			rss;
+	SiftMaintHistoryEntry history[SIFT_MAINT_HISTORY_SLOTS];
+	uint64		history_seq;
+	SiftRing	history_next;
 #ifdef SIFT_TESTING
 	SiftMaintTestWatch test_watch;
 #endif
 } SiftMaintShmem;
 
 /* A P2 or P3 cycle first asked for SIFT_MAINT_DEFER_STARVE_US ago no longer waits for the pacer, nor do its continuations */
-static inline bool
-sift_maint_defer_starved(TimestampTz first_due, TimestampTz now)
-{
-	return now - first_due >= SIFT_MAINT_DEFER_STARVE_US;
-}
 
 static inline void
 sift_maint_rss_init(SiftMaintShmem *m)
@@ -751,12 +748,8 @@ extern void sift_maint_set_limits(SiftMaintShmem *m, uint32 max_workers, uint32 
 extern SiftMaintKind sift_maint_kind_of_name(const char *job);
 extern const char *sift_maint_job_name(SiftMaintKind kind, SiftPacerTier tier);
 extern const char *sift_maint_phase_name(SiftMaintPhase phase);
-extern SiftPacerTier sift_maint_kind_tier(SiftMaintKind kind);
 /* A request asked again before it is queued (the same transaction): the wake and the urgency of either, at the higher tier of the two */
-extern SiftPacerTier sift_maint_request_tier(const SiftMaintReq *r);
-extern uint32 sift_maint_request_score(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier);
 extern void sift_maint_req_merge(SiftMaintReq *prev, const SiftMaintReq *req);
-extern uint32 sift_maint_score(SiftPacerTier tier, uint32 urgency);
 extern uint32 sift_maint_aged_score(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, TimestampTz now);
 
 /* A request. m == NULL (the registry had no table): SIFT_ENQ_UNAVAILABLE, nothing else happens */
@@ -766,7 +759,6 @@ extern bool sift_maint_claim(SiftMaintShmem *m, const SiftMaintHost *host, Oid d
 extern bool sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintClaim *claim, SiftMaintStep result);
 extern void sift_maint_progress(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPhase phase, uint64 done, uint64 total, uint64 bytes, const SiftMaintLive *live);
 extern SiftMaintRecent *sift_maint_recent(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind);
-extern TimestampTz sift_maint_debounce(SiftMaintShmem *m, const SiftMaintSlot *s, TimestampTz now);
 /* Claim, run and complete until there is no runnable request, max_steps steps ran or the pacer asks the worker to leave (*yielded): the loop of a worker and of sift.maintain() */
 extern int	sift_maint_run(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, int max_steps, SiftMaintStepFn step, void *arg, bool *yielded);
 extern bool sift_maint_has_work(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold);
@@ -784,11 +776,6 @@ extern bool sift_maint_idle(SiftMaintShmem *m);
 extern int	sift_maint_release_pid(SiftMaintShmem *m, const SiftMaintHost *host, int pid, bool failed);
 
 /* The workers of sift that run at once: sift.max_maint_workers, never more than half of max_worker_processes (at least one), so that parallel queries and autovacuum keep their slots */
-static inline int
-sift_maint_workers_cap(int configured, int max_worker_processes)
-{
-	return Min(Min(configured, (int) sift_limit(maint_workers, SIFT_MAINT_MAX_WORKERS)), Max(1, max_worker_processes / 2));
-}
 
 /* The cap on workers of sift: Min(sift_maint_workers_cap, max_worker_processes less the reserve and the bgworkers that are not ours); the reserve is left to parallel queries */
 extern int	sift_maint_effective_max(int configured, int max_worker_processes, int bgworkers_other);
@@ -807,17 +794,13 @@ extern bool sift_maint_worker_handoff(SiftMaintShmem *m, const SiftMaintHost *ho
  * A worker that left before connecting returns its slot and kicks the queue. A gone database loses its requests. Other connection failures delay retries for the database.
  */
 extern void sift_maint_worker_unconnected(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket t, Oid db, SiftMaintUnconnected why);
-/* The state of a database for the launcher (core/maint/db.c): the lock of the table is not held by the caller, except for sift_maint_db_held and sift_maint_db_state_blocks */
-extern bool sift_maint_db_state_blocks(const SiftMaintDbState *e, TimestampTz now);
-extern bool sift_maint_db_held(const SiftMaintShmem *m, Oid db, TimestampTz now);
+/* The state of a database for the launcher (core/maint/db.c): the lock of the table is not held by the caller */
 extern void sift_maint_db_connect_failed(SiftMaintShmem *m, TimestampTz now, Oid db);
 extern void sift_maint_db_connected(SiftMaintShmem *m, Oid db);
 /* Keeps new workers from db until each hold is let go (false: every entry of the table is held, the hold is not taken); a statement that drops or copies the database holds it while its workers leave */
 extern bool sift_maint_db_hold(SiftMaintShmem *m, Oid db);
 extern void sift_maint_db_release(SiftMaintShmem *m, Oid db);
 extern int	sift_maint_db_workers(SiftMaintShmem *m, Oid db);
-/* The workers of db, under the lock of the table */
-extern int	sift_maint_db_worker_count(const SiftMaintShmem *m, Oid db);
 /* The requests of db that are still queued are dropped: the database is gone */
 extern void sift_maint_db_purge(SiftMaintShmem *m, Oid db);
 /* A completed VACUUM covers requests queued when its sweep began. */
@@ -834,15 +817,11 @@ extern bool sift_maint_rel_held_locked(SiftMaintShmem *m, Oid db, Oid rel);
 extern bool sift_maint_rel_claimed(SiftMaintShmem *m, Oid db, Oid rel);
 extern int	sift_maint_rel_hold_wakes(const SiftMaintShmem *m, Oid db, Oid rel, int *procnos);
 extern void sift_maint_db_mark_rescan(SiftMaintShmem *m, Oid db);
-extern void sift_maint_db_clear_rescan(SiftMaintShmem *m, Oid db);
 extern bool sift_maint_take_rescan(SiftMaintShmem *m, Oid db);
 extern bool sift_maint_db_mark_tail_deferred(SiftMaintShmem *m, Oid db);
 extern void sift_maint_db_promote_tail_deferred(SiftMaintShmem *m);
-extern Oid	sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now, Oid skip);
 extern SiftMaintKick sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host);
 extern void sift_maint_dispatch(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, Oid skip);
-/* The kick of a worker of skip that was terminated (pg_terminate_backend, a drain): the slot it freed goes to another database, and the requests of skip wait for their next kick */
-extern SiftMaintKick sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip);
 
 /* What sched.c and sched_reap.c share: the writers' bracket on the table, a claim back in the queue, a worker slot freed, the backoff of a failed step */
 extern void sift_maint_begin(SiftMaintShmem *m);
@@ -854,11 +833,6 @@ sift_maint_part_parallel(SiftMaintKind kind, uint64 part_id)
 						   kind == SIFT_MK_COMPACT_L2 || kind == SIFT_MK_L0_SETTLE);
 }
 
-static inline bool
-sift_maint_is_l0_drain(SiftMaintKind kind)
-{
-	return kind == SIFT_MK_SLAB_FLUSH || kind == SIFT_MK_PEND_DEL_FOLD;
-}
 
 extern void sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s);
 extern void sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before);
@@ -866,17 +840,6 @@ extern void sift_maint_worker_free(SiftMaintShmem *m, int w);
 extern TimestampTz sift_maint_kind_backoff_us(const SiftMaintShmem *m, SiftMaintKind kind, uint32 failures);
 /* Enqueue, then start or wake what drains it as the mode says */
 extern SiftMaintEnq sift_maint_request(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, const SiftMaintReq *req);
-
-static inline uint32
-sift_fmix32(uint32 h)
-{
-	h ^= h >> 16;
-	h *= 0x85ebca6b;
-	h ^= h >> 13;
-	h *= 0xc2b2ae35;
-	h ^= h >> 16;
-	return h;
-}
 
 extern void sift_maint_heat_note(SiftMaintShmem *m, Oid rel);
 extern uint32 sift_maint_heat(SiftMaintShmem *m, Oid rel);
@@ -899,11 +862,17 @@ extern void sift_maint_rel_obs_note_trigger(Oid db, Oid rel, SiftDerivedTrigger 
 extern void sift_maint_rel_obs_note_preagg(Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks);
 extern void sift_maint_rel_obs_note_synced(Oid db, Oid rel, Oid index_relnum, Oid base_relnum, uint64 synced_ver);
 extern uint64 sift_maint_rel_obs_synced_ver(Oid db, Oid rel, Oid index_relnum, Oid base_relnum);
+extern void sift_maint_history_note_step(Oid db, Oid rel, SiftMaintKind kind, SiftPacerTier tier,
+										 SiftMaintStep step, SiftDerivedTrigger trigger, uint8 flags,
+										 TimestampTz started_at, int64 bytes_written, int64 wal_bytes,
+										 int64 blocks_before, int64 blocks_after, uint16 shrink_blocked,
+										 uint32 sqlstate);
 /* The reason (and the SQLSTATE of an ERROR, 0 keeps the one noted) the step of a claim ended as it did; nothing when the claim is no longer the caller's */
 extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, SiftMaintSkip why, uint32 sqlstate);
 extern void sift_maint_note_unsettled(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, uint64 horizon);
 extern void sift_maint_note_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint32 sqlstate, const char *detail);
 extern void sift_maint_clear_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind);
+extern void sift_maint_note_derived_building(SiftMaintShmem *m, Oid db, Oid rel, bool is_scope);
 /* A dispatched step of tier is never re-arbitrated: it yields only to starving P0 work, and only after progress */
 extern bool sift_maint_step_interrupted(const SiftMaintShmem *m, SiftPacerTier tier, bool progressed, TimestampTz now);
 
@@ -944,26 +913,6 @@ extern void sift_maint_objects(uint64 bytes);
 extern void sift_maint_aux_workers(int change);
 extern bool sift_maint_step_begin(void);
 extern void sift_maint_step_end(void);
-extern void sift_maint_step_watch_rel(Oid relid);
-extern bool sift_maint_step_lock_waiter(void);
-extern void sift_maint_step_lock_reset(void);
-extern bool sift_maint_step_lock_yielded(void);
-extern bool sift_maint_step_cap_yield(void);
-extern bool sift_maint_step_cap_yielded(void);
-/* Did this step take the cold pass of the pacer (or outwait it)? Its cold work then asks no more */
-extern bool sift_maint_step_cold_admitted(void);
-extern bool sift_maint_step_progressed(void);
-extern bool sift_maint_step_spent(uint64 budget);
-extern bool sift_maint_step_active(void);
-extern uint64 sift_maint_step_bytes(void);
-extern bool sift_maint_step_can_write_est(uint64 budget, uint64 bytes, bool indivisible);
-/* The indivisible write includes its preparation (such as a slab seal or a generation lease). */
-extern bool sift_maint_step_can_write_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started);
-extern bool sift_maint_step_can_reserve_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started);
-extern uint64 sift_maint_page_write_cost(Relation rel, uint64 pages);
-extern void sift_maint_waiting_pace(bool waiting);
-extern TimestampTz sift_maint_last_run(Oid rel, SiftMaintKind kind);
-extern void sift_maint_record_build(Oid rel);
 
 #include "core/maint/sched_step.h"
 #endif

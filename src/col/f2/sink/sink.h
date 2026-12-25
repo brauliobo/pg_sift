@@ -4,6 +4,8 @@
 #ifndef SIFT_COL_F2_SINK_H
 #define SIFT_COL_F2_SINK_H
 
+#include <math.h>
+
 #include "access/relscan.h"
 
 #include "col/col.h"
@@ -125,10 +127,34 @@ typedef struct SiftF2PartZone
 typedef bool (*SiftF2ZoneSink) (void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone);
 extern void sift_f2_scan_set_zone_sink(IndexScanDesc scan, SiftF2ZoneSink zone_sink);
 
-static inline bool
-sift_f2_zone_has_ordered_int_range(const SiftZone *z)
+/* float8 to int64 in PostgreSQL order: -Infinity < numbers < +Infinity < NaN, and -0 = 0 */
+static inline int64
+sift_f2_f64_order_i64(double d)
 {
-	return z != NULL && sift_zone_has_int_range(z) && !(z->flags & SIFT_ZONE_PROMO);
+	int64		s;
+
+	if (isnan(d))
+		return PG_INT64_MAX;
+	if (d == 0.0)
+		d = 0.0;
+	memcpy(&s, &d, sizeof(s));
+	return s < 0 ? s ^ PG_INT64_MAX : s;
+}
+
+static inline bool
+sift_f2_zone_ordered_range(const SiftZone *z, int64 *lo, int64 *hi)
+{
+	if (z == NULL || (z->flags & (SIFT_ZONE_NONE | SIFT_ZONE_PROMO)))
+		return false;
+	if (z->flags & SIFT_ZONE_FLOAT)
+	{
+		*lo = sift_f2_f64_order_i64(z->fmin);
+		*hi = (z->flags & SIFT_ZONE_HAS_NAN) ? PG_INT64_MAX : sift_f2_f64_order_i64(z->fmax);
+		return true;
+	}
+	*lo = z->min;
+	*hi = z->max;
+	return true;
 }
 
 extern void sift_f2_scan_set_bound(IndexScanDesc scan, int sink_leaf, const SiftF2Bound *bound);
@@ -141,6 +167,8 @@ extern void sift_f2_scan_set_dict_leaves(IndexScanDesc scan, const bool *dict_le
 
 /* Zone tests beyond the predicates of the keys (an OR of ranges, col/api/source.h), which must outlive the scan: a granule one of them rules out is not read; call it before the scan runs */
 extern void sift_f2_scan_set_zones(IndexScanDesc scan, const SiftColPrune *zones, int nzones);
+struct SiftDynPred;
+extern void sift_f2_scan_set_dyn_preds(IndexScanDesc scan, const struct SiftDynPred *preds, int npreds);
 
 /* The granules a scan read, and those the zones and the skipping indexes ruled out before it read them (EXPLAIN of the aggregate scan) */
 typedef struct SiftF2GranCounts
@@ -162,6 +190,7 @@ typedef struct SiftF2GranCounts
 	uint64		aio_batches;	/* async prefetch read batches and blocks */
 	uint64		aio_blocks;
 	uint64		dirty_rows;
+	uint64		sparse_decodes;	/* framed chunks read via partial frame-only I/O */
 } SiftF2GranCounts;
 /* The scan adds its granules to counts (which must outlive it); call it before the scan runs */
 extern void sift_f2_scan_count_granules(IndexScanDesc scan, SiftF2GranCounts *counts);

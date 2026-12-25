@@ -79,8 +79,6 @@ typedef struct SiftL0GcReq
 /* Under the stripe lock: places items[0..n) (one shard of one partition) and sets items[i]->h.hdr.result to SIFT_L0_GC_*; one WAL record per page set */
 typedef void (*SiftL0GcApplyFn) (void *ctx, SiftL0GcSlot *const *items, uint32 n);
 
-#define SIFT_L0_GC_REC(slot)	((const void *) (slot)->payload)
-#define SIFT_L0_GC_DELS(slot)	((const SiftL0GcDel *) ((slot)->payload + (slot)->h.slab_bytes))
 
 extern void sift_l0_gc_init(SiftL0GroupCommit *gc);
 

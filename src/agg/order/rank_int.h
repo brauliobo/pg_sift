@@ -116,21 +116,6 @@ typedef struct PackedRow128
 	uint32		row;
 } PackedRow128;
 
-static inline Datum
-rank_mask_bits(const RankKey *k, Datum d)
-{
-	switch (k->typlen)
-	{
-		case 1:
-			return (Datum) (uint8) d;
-		case 2:
-			return (Datum) (uint16) d;
-		case 4:
-			return (Datum) (uint32) d;
-		default:
-			return d;
-	}
-}
 
 static inline bool
 rank_direct_isnull(const RankKey *k, uint32 row)
@@ -177,34 +162,8 @@ rank_varlena_eq(Datum a, Datum b)
 	return la == VARSIZE_ANY_EXHDR(pb) && memcmp(VARDATA_ANY(pa), VARDATA_ANY(pb), la) == 0;
 }
 
-static inline uint64
-rank_meta_val(const KeyPackMeta *m, uint32 r, uint64 *null_bit)
-{
-	if (m->kind == RK_RANKED)
-	{
-		*null_bit = 0;
-		return (uint64) (m->ids[r] - m->min_r);
-	}
-	if (m->null_bits)
-	{
-		const bool	isnull = m->nullbits != NULL && (m->nullbits[r >> 6] & (UINT64CONST(1) << (r & 63))) != 0;
-
-		if (isnull)
-		{
-			*null_bit = m->nulls_first ? 0 : 1;
-			return 0;
-		}
-		*null_bit = m->nulls_first ? 1 : 0;
-	}
-	else
-		*null_bit = 0;
-	if (m->kind == RK_DIRECT_I32)
-		return (uint64) m->u32[r] - m->min_u;
-	return m->u64[r] - m->min_u;
-}
 
 extern void rank_direct_put(RankExec *ex, RankKey *k, uint64 row, Datum d, bool isnull);
-#define RANK_FREE(p) do { if ((p) != NULL) { pfree(p); (p) = NULL; } } while (0)
 
 extern void rank_free_hash(RankExec *ex, RankKey *k);
 extern void rank_demote_varied(RankExec *ex);

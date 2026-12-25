@@ -20,7 +20,6 @@
 #define SIFT_PART_TAIL_MAGIC		0x5054414CU		/* "PTAL" */
 #define SIFT_PART_TAIL_VER_LEGACY		1
 #define SIFT_PART_TAIL_VER			2
-#define SIFT_PART_TAIL_FLAGS_KNOWN	0
 
 #define SIFT_PARTENTRY_TAIL_BACKED	(UINT32_C(1) << 8)
 
@@ -132,7 +131,6 @@ typedef struct SiftPartTailView
 } SiftPartTailView;
 
 extern void sift_part_tail_apply(Page page, const SiftXlPartTailSet *rec);
-extern void sift_part_tail_format_image(char *img, uint64 gen, uint32 part_id, const SiftPartTailView *v);
 extern void sift_part_tail_write_xlog(Relation rel, Buffer buf, const SiftXlPartTailSet *rec);
 
 extern const char *sift_part_tail_page_check(Relation rel, const char *page, BlockNumber blk, uint32 part_id, uint64 snap_manifest_ver);
@@ -161,8 +159,6 @@ extern void sift_part_tail_commit_heads(Relation rel, const struct SiftPartition
 extern SiftL0Bounds sift_l0_bounds_widen(bool has_existing, const SiftL0Bounds *cur, const SiftL0Bounds *add);
 extern bool sift_l0_bounds_contains(const SiftL0Bounds *cur, const SiftL0Bounds *add);
 extern void sift_part_tail_widen_l0_bounds(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *tv, const SiftL0Bounds *add);
-extern void sift_part_tail_apply_xlog_l0_pd(Page tail_page, uint32 part_id, bool set_l0, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows,
-											bool set_pd, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs);
 
 extern void sift_f2_cddir_handle_error(Relation rel, const SiftColDeltaAnchor *cd, uint32 part_id, uint64 snap_ver, BlockNumber *dir_blks, const char *why);
 

@@ -11,11 +11,6 @@
 #define SIFT_STREAM_EXTENT_BLKS		1024	/* 8 MiB = SIFT_FSM_MAX_EXTENT */
 #define SIFT_STREAM_STAGE_BYTES		(512 * 1024)
 
-static inline Size
-sift_epoch_stream_target(Size budget)
-{
-	return Min((Size) SIFT_STREAM_STAGE_BYTES, budget / 4);
-}
 
 typedef struct SiftPartStreamWriter SiftPartStreamWriter;
 
@@ -32,7 +27,6 @@ extern void sift_part_stream_release_parts(Relation rel, uint64 part_id, const S
 /* Build accessors used by stream_write.c */
 extern Relation sift_f2_build_index(const SiftF2Build *bs);
 extern const SiftF2Rel *sift_f2_build_rel(const SiftF2Build *bs);
-extern uint64 sift_f2_build_part_gen(SiftF2Build *bs, int range);
 extern uint64 sift_f2_build_part_id(const SiftF2Build *bs, int range);
 extern Size sift_f2_build_worker_budget(const SiftF2Build *bs);
 extern void sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny);

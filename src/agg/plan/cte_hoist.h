@@ -47,6 +47,8 @@ extern bool sift_cte_resolve_uncond_reach_ctes(const List *uncond_reach_ctes, co
 /* Free a List of Lists without touching element nodes */
 extern void sift_cte_free_list_of_lists(List *lists);
 
+#define SIFT_DEFERRED_LOC_BASE	(-100000)
+
 extern bool sift_cte_join_needs_deferred_fence(const PlannerInfo *root);
 
 #endif							/* SIFT_AGG_PLAN_CTE_HOIST_H */

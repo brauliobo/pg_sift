@@ -44,7 +44,6 @@ extern uint32 sift_fc_dir_next_seg_id(uint64 hash);
 
 /* Look up and pin chunk in shared index (increments atomic refcount); advances shard clock on hit */
 extern bool sift_fc_shm_pin_loc(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, SiftFcLoc *loc_out);
-extern bool sift_fc_shm_pin(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, uint32 *bytes_out);
 
 /* Unpin chunk; if it was evicted while pinned and refcount hits 0, fills *unlink_out and returns true */
 extern bool sift_fc_shm_unpin(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, SiftFcEvicted *unlink_out);

@@ -287,9 +287,18 @@ typedef struct SiftScopeEntityMonthEntry
 	uint32		cube_len;
 	uint64		cube_off;
 	uint8		is_excl;
-	uint8		pad[3];
+	uint8		day_mask_len;	/* 0 = none (legacy/unknown); >0 = SiftEmDayMaskHdr + part_masks at cube_off + cube_len */
+	uint8		pad[2];
 	uint32		part_slot;		/* 0 = unpartitioned; 1..npart_ids = part_ids[part_slot - 1] */
 } SiftScopeEntityMonthEntry;
+
+typedef struct SiftEmDayMaskHdr
+{
+	uint32		day_mask;		/* bit d (0..30): entity has >= 1 row on day d of month_id */
+	uint32		full_meas_mask;	/* bit m: measure m is non-NULL on every day in day_mask */
+	uint32		part_meas_mask;	/* bit m: measure m has a distinct non-zero day mask following this header */
+	uint32		skip_mask;		/* bit m: measure m saw SIFT_MEAS_ASIDE/skip */
+} SiftEmDayMaskHdr;
 
 #define SIFT_ENT_MONTH_MAGIC	0x454D4E32U
 #define SIFT_ENT_MONTH_FENCE	256
@@ -491,8 +500,6 @@ typedef struct SiftScopeL2ExtraTopK
 	uint16		extra_flags;	/* SIFT_L2X_* */
 } SiftScopeL2ExtraTopK;
 
-#define SIFT_L2X_PRESENT(ring)		(1U << ((ring) - 1))
-#define SIFT_L2X_PARTIAL(ring)		(1U << (3 + (ring)))
 
 #define SIFT_ENT_ROUTE_MAGIC		0x45525436U
 #define SIFT_ENT_ROUTE_VER			1
@@ -540,7 +547,9 @@ typedef struct SiftScopeSecEntry
 
 #define SIFT_OPT_STREAM_MAGIC_DSET	0x53445331U /* "SDS1" */
 #define SIFT_OPT_STREAM_MAGIC_GROUP	0x534C4731U /* "SLG1" */
+#define SIFT_OPT_DIR_MAGIC			0x534F4432U /* "SOD2" */
 #define SIFT_OPT_STREAM_VER			1
+#define SIFT_OPT_STREAM_VER_V2		2
 #define SIFT_OPT_STREAM_RESTART		256U
 
 typedef struct SiftScopeOptStreamFooter
@@ -553,6 +562,38 @@ typedef struct SiftScopeOptStreamFooter
 	uint64		restarts_off;
 	uint64		lengths_off;
 } SiftScopeOptStreamFooter;
+
+/* Format 2.5 separated opt-stream directory header (SEC_SCOPE_OPT_DIR, 0x0424) */
+typedef struct SiftScopeOptDirHdr
+{
+	uint32		magic;			/* SIFT_OPT_DIR_MAGIC */
+	uint16		version;		/* SIFT_OPT_STREAM_VER_V2 */
+	uint16		flags;
+	SiftScopeOptStreamFooter dset;
+	SiftScopeOptStreamFooter group;
+} SiftScopeOptDirHdr;
+
+#define SIFT_SCOPE_DELTA_MAGIC		0x53444A31U /* "SDJ1" */
+#define SIFT_SCOPE_DELTA_VER		1
+#define SIFT_SCOPE_DJ_LZ4			(UINT16_C(1) << 0)
+#define SIFT_SCOPE_DJ_ZSTD			(UINT16_C(1) << 1)
+
+/* Format 2.5 persistent O(delta) journal header (SEC_SCOPE_DELTA_JOURNAL, 0x0426) */
+typedef struct ScopeDeltaJournalHdr
+{
+	uint32		magic;
+	uint16		version;
+	uint16		flags;
+	uint64		base_part_gen;
+	uint32		base_header_blk;
+	uint32		base_nbytes;
+	uint32		nkeys;
+	uint32		raw_len;
+	uint32		comp_len;
+	uint32		crc32c;
+	uint64		total_delta_bytes;
+	uint64		reserved[2];
+} ScopeDeltaJournalHdr;
 
 typedef struct SiftScopeTrailer
 {
@@ -588,6 +629,7 @@ StaticAssertDecl(sizeof(SiftScopeExclKey) == 64, "SiftScopeExclKey size");
 StaticAssertDecl(sizeof(SiftScopeExclFooter) == 48, "SiftScopeExclFooter size");
 StaticAssertDecl(sizeof(SiftScopeEntityMonthHeader) == 40, "SiftScopeEntityMonthHeader size");
 StaticAssertDecl(sizeof(SiftScopeEntityMonthEntry) == 32, "SiftScopeEntityMonthEntry size");
+StaticAssertDecl(sizeof(SiftEmDayMaskHdr) == 16, "SiftEmDayMaskHdr size");
 StaticAssertDecl(sizeof(SiftScopeDimsMetaHdr) == 8, "SiftScopeDimsMetaHdr size");
 StaticAssertDecl(sizeof(SiftScopeDimDesc) == 24, "SiftScopeDimDesc size");
 StaticAssertDecl(sizeof(SiftScopePartContribHdr) == 16, "SiftScopePartContribHdr size");
@@ -616,6 +658,12 @@ StaticAssertDecl(offsetof(SiftScopeTrailer, dir_off) == 8, "SiftScopeTrailer.dir
 StaticAssertDecl(sizeof(SiftScopeOptStreamFooter) == 32, "SiftScopeOptStreamFooter size");
 StaticAssertDecl(offsetof(SiftScopeOptStreamFooter, magic) == 0, "SiftScopeOptStreamFooter.magic at offset 0");
 StaticAssertDecl(offsetof(SiftScopeOptStreamFooter, restarts_off) == 16, "SiftScopeOptStreamFooter.restarts_off at offset 16");
+StaticAssertDecl(sizeof(SiftScopeOptDirHdr) == 72, "SiftScopeOptDirHdr size");
+StaticAssertDecl(offsetof(SiftScopeOptDirHdr, dset) == 8, "SiftScopeOptDirHdr.dset at offset 8");
+StaticAssertDecl(offsetof(SiftScopeOptDirHdr, group) == 40, "SiftScopeOptDirHdr.group at offset 40");
+StaticAssertDecl(sizeof(ScopeDeltaJournalHdr) == 64, "ScopeDeltaJournalHdr size");
+StaticAssertDecl(offsetof(ScopeDeltaJournalHdr, base_part_gen) == 8, "ScopeDeltaJournalHdr.base_part_gen at offset 8");
+StaticAssertDecl(offsetof(ScopeDeltaJournalHdr, total_delta_bytes) == 40, "ScopeDeltaJournalHdr.total_delta_bytes at offset 40");
 StaticAssertDecl(sizeof(SiftPairCkptV2Hdr) == 48, "SiftPairCkptV2Hdr size");
 StaticAssertDecl(offsetof(SiftPairCkptV2Hdr, magic) == 0, "SiftPairCkptV2Hdr.magic at offset 0");
 StaticAssertDecl(offsetof(SiftPairCkptV2Hdr, blocks_off) == 32, "SiftPairCkptV2Hdr.blocks_off at offset 32");

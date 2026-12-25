@@ -252,6 +252,7 @@ typedef struct SiftAggBin
 	int64		stride_us;
 	int64		origin;
 	bool		date_source;
+	bool		out_date;
 	SiftDateBinStatus status;	/* the error of PostgreSQL the stride or the origin raises for every finite source (a stride with months): the scan raises it for the first such row */
 } SiftAggBin;
 
@@ -383,6 +384,7 @@ typedef struct SiftAggSpec
 	List	   *gen_written;	/* the planner's: the Aggrefs of genref as the statement writes them, which a reason names (not packed) */
 	double		key_share;		/* the planner's: the share of the rows a join keeps by the key the parts are sorted by first (sift_agg_join_key_share), with key_runs keys; key_runs 0: none (not packed) */
 	double		key_runs;
+	int			prune_share_ppm;	/* packed base/range granule prune share in ppm (1..999999; 0: unpruned / unset) */
 	int			nout;			/* a row Top-N: the columns the node gives, in the order of its scan tlist */
 	SiftAggRowOut *out;
 	bool		rows;			/* ORDER BY .. LIMIT of the rows of one table, not of groups: the keys are the sort columns (then the columns of the dimensions the rows carry), topk the K, and the node gives the rows it fetches from the heap (agg/topn/rows.h); the aggregates are those of the whole set the rows carry */
@@ -721,6 +723,7 @@ extern const CustomPathMethods *sift_agg_group_methods(void);
 extern List *sift_agg_spec_pack(const SiftAggSpec *s);
 /* The spec of a plan; with the parameters of an execution (NULL: while planning), the external parameters its PostgreSQL expressions read are their values */
 extern SiftAggSpec *sift_agg_spec_unpack(const List *l, ParamListInfo params);
+extern void sift_agg_scope_route_free(struct SiftAggScopeRoute *r);
 static inline void
 sift_agg_spec_free(SiftAggSpec *spec)
 {
@@ -729,7 +732,7 @@ sift_agg_spec_free(SiftAggSpec *spec)
 	if (spec->ext != NULL)
 		pfree(spec->ext);
 	if (spec->route != NULL)
-		pfree(spec->route);
+		sift_agg_scope_route_free(spec->route);
 	pfree(spec);
 }
 /* The attribute of the parent that a column of the plan names, in the relation of partition source the node reads */

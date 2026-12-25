@@ -63,7 +63,6 @@ extern SIFT_INTERNAL void io_flush(RunIO *io);
 extern SIFT_INTERNAL void io_init_write(RunIO *io, SiftRun *run, Size budget);
 extern SIFT_INTERNAL void io_write(RunIO *io, const void *src, Size bytes);
 extern SIFT_INTERNAL void io_seek_phys(RunIO *io, uint64 phys_off);
-extern SIFT_INTERNAL uint8 io_refill(RunIO *io);
 
 static inline void
 io_put(RunIO *io, const void *p, int n)
@@ -107,13 +106,6 @@ io_put_attrs(RunIO *io, uint16 layout, const int64 *values, uint8 nulls)
 	io_varint(io, nulls);
 	for (; present; present &= present - 1)
 		io_varint(io, sift_zigzag(values[__builtin_ctz(present)]));
-}
-
-/* The offset of the next byte of a run being written */
-static inline uint64
-io_tell(const RunIO *io)
-{
-	return io->off + io->len;
 }
 
 /* runs.c */

@@ -105,16 +105,6 @@ sift_f2_sample_stride(uint64 ngranules, uint32 max_sample)
  * The distinct values of a column over all the parts from those of the parts that were read: never below the part with the most, and each of the others adds half of what it has beyond that
  * (the parts overlap in their values), scaled by the rows the parts not read have over those read; never above the sum scaled so, nor the rows.
  */
-static inline double
-sift_f2_ndv_union(double max_part, double sum_parts, double read_rows, double total_rows)
-{
-	const double scale = read_rows > 0 ? Max(total_rows / read_rows, 1.0) : 1.0;
-	double		est = max_part + 0.5 * (sum_parts - max_part) * scale;
-
-	est = Min(est, sum_parts * scale);
-	est = Min(est, total_rows);
-	return Max(est, Min(max_part, total_rows));
-}
 
 /*
  * How the zones of the sample (n zones in the order of the parts, nrows[i] rows each) lie: overlap, the mean share of the whole range [gmin, gmax] a zone spans (0: the zones follow one

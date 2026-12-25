@@ -56,19 +56,6 @@ extern PGDLLIMPORT int sift_test_dict_max;
 #endif
 #define sift_dict_max(fmt64)	((fmt64) ? SIFT_DICT_MAX_64 : SIFT_DICT_MAX)
 
-/* The key of an inline posting in a PACKED block: blk << 9 | off - 1 (offsets are at most 291), 2 bytes fewer as a varint once the table has 4,096 blocks */
-static inline uint64
-sift_dict_pack_key(SiftKey k)
-{
-	return (k >> 16) << 9 | ((k & 0xFFFF) - 1);
-}
-
-static inline SiftKey
-sift_dict_unpack_key(uint64 v)
-{
-	return (v >> 9) << 16 | ((v & 511) + 1);
-}
-
 typedef struct SiftTermInfo
 {
 	uint32		df;

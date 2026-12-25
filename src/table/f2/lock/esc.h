@@ -26,7 +26,6 @@
 
 #define SIFT_LOCK_REL_KEY_BLKNO		0xFFFFD000U		/* the key block of the whole relation (the row block is SIFT_LOCK_REL_BULK_BLKNO) */
 #define SIFT_LOCK_PART_KEY_BASE		0xFFFFD001U		/* the key block of one partition, the row block of which is SIFT_LOCK_PART_ESC_BLKNO */
-#define SIFT_LOCK_PART_KEY_BLKNO(part_id) (SIFT_LOCK_PART_KEY_BASE + (BlockNumber) ((part_id) % SIFT_LOCK_PART_ESC_SLOTS))
 
 StaticAssertDecl(SIFT_LOCK_PART_KEY_BASE + SIFT_LOCK_PART_ESC_SLOTS <= SIFT_LOCK_REL_BULK_BLKNO, "the key blocks end before the row blocks of the escalation");
 StaticAssertDecl(SIFT_LOCK_REL_KEY_BLKNO >= 0xFFFF0000U, "the key blocks are above the blocks of a relation");
@@ -150,20 +149,6 @@ sift_esc_modes_conflict(SiftEscModes a, SiftEscModes b)
 }
 
 /* A transition of the locks of a (sub)transaction, to undo when it rolls back: what the relation or partition held before it */
-typedef struct SiftEscSubRecord
-{
-	RelFileLocator locator;
-	uint64		part_id;		/* SIFT_ESC_PART_ALL: the relation */
-	SubTransactionId subxid;
-	TransactionId holder_xid;
-	int8		prev_intent;	/* -1: none, else a LockTupleMode */
-	int8		prev_esc;		/* -1: not held coarsely, else a LockTupleMode */
-	int8		prev_held_max;	/* the strongest entry taken before, -1 for none */
-	int8		prev_fast;		/* the mode of the slot of the fast intention before, -1: none */
-	SubTransactionId prev_esc_sub;	/* the (sub)transaction that held the coarse lock before */
-	bool		took_split_pin;	/* this one made the transaction hold SIFT_F2_SPLIT_LOCK_BLKNO */
-	uint32		chain;			/* the next record of its bucket, plus one: the log finds a record by a hash */
-} SiftEscSubRecord;
 
 /* Tier 1 gives back the entries the (sub)transaction owns in the partition (SIFT_ESC_PART_ALL: all partitions of the relation) once a coarse lock holds them */
 typedef void (*SiftTier1ReleaseCb) (const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid);

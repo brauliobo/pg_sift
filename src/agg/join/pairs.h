@@ -74,6 +74,27 @@ sift_agg_join_rels_of(const Path *p)
 	return bms_copy(IS_OTHER_REL(p->parent) ? p->parent->top_parent_relids : p->parent->relids);
 }
 
+static inline int
+sift_agg_join_type_code(JoinType jt)
+{
+	switch (jt)
+	{
+		case JOIN_INNER: return 0;
+		case JOIN_LEFT: return 1;
+		case JOIN_FULL: return 2;
+		case JOIN_RIGHT: return 3;
+		case JOIN_SEMI: return 4;
+		case JOIN_ANTI: return 5;
+#if PG_VERSION_NUM >= 180000
+		case JOIN_RIGHT_SEMI: return 6;
+#endif
+		case JOIN_RIGHT_ANTI: return 7;
+		case JOIN_UNIQUE_OUTER: return 8;
+		case JOIN_UNIQUE_INNER: return 9;
+		default: return (int) jt;
+	}
+}
+
 static inline bool
 sift_agg_join_keeps_side(JoinType jt, bool outer)
 {
@@ -100,6 +121,9 @@ extern SiftAggEmptyReads sift_agg_join_fact_empty_reads(PlannerInfo *root, RelOp
 /* A condition of a relation of rels, or what its sub-select, VALUES, function or CTE computes, may raise: the node reads a dimension before the first fact row, where PostgreSQL may never read it */
 extern bool sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels);
 extern bool sift_agg_join_eclasses_raise(PlannerInfo *root, Relids rels);
+extern Node *sift_agg_join_fact_probe_quals(const PlannerInfo *root, const SiftAggJoinShape *sh);
+extern bool sift_agg_join_dim_raises(PlannerInfo *root, const SiftAggJoinDim *d, Node *pquals);
+extern bool sift_agg_join_memoize_params_may_raise(PlannerInfo *root, const SiftAggJoinShape *sh);
 extern bool sift_agg_join_rel_raises(PlannerInfo *root, const RelOptInfo *rel, Relids rels);
 extern bool sift_agg_join_path_always_read_first(PlannerInfo *root, Path *p, Relids dim_rels, bool need_block);
 /* Every PG path of out executes the single base relation dim_rels strictly first and in full before any other relation */
@@ -145,5 +169,17 @@ extern List *sift_agg_join_guard_paths(PlannerInfo *root, RelOptInfo *out);
 extern bool sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *out, SiftAggJoinShape *sh, bool *need_split);
 extern bool sift_agg_preserved_exists_reads(AggPlan *p, const SiftAggJoinShape *sh, bool fact_raises);
 extern bool sift_agg_join_test_dims_reordered(AggPlan *p, const SiftAggJoinShape *sh);
+
+/* Rust join_order_plan FFI hooks (r3_apc_ffi::plan_core -> sift_planner::join_order_plan) */
+extern uint8 sift_rs_join_td_above_empty(uint8 join_kind, bool keeps_td_side, bool keeps_other_side,
+										 bool td_outer, bool provably_non_empty, bool hash_outer_first,
+										 bool has_single_dim, bool strict_clauses_cover, bool other_dim_non_empty,
+										 bool merge_sorts_outer, bool merge_has_innersort_and_clauses,
+										 bool *any_row_out);
+extern bool sift_rs_join_td_schedule(int nmain, int nt, const uint32 *base_after,
+									 const uint32 *pre_masks, const bool *has_post_drop,
+									 int *order_out, int *pos_out, int *stages_out, int *min_stage_out);
+extern bool sift_rs_join_side_whole(uint8 join_kind, int join_type, bool outer,
+									bool merge_sorts_outer, bool merge_has_innersort, bool inner_unique);
 
 #endif							/* SIFT_AGG_JOIN_PAIRS_H */

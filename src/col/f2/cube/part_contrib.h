@@ -102,65 +102,6 @@ extern uint64 sift_scope_node_part_id(const SiftScopeMeta *m, const SiftScopeL1N
 extern bool sift_u64_in_sorted(const uint64 *v, uint32 n, uint64 x);
 extern uint32 sift_u64_sort_dedup(uint64 *v, uint32 n);
 
-static inline uint32
-sift_pcontrib_hdr_size(const SiftScopePartContribBlobHdr *bh)
-{
-	return (uint32) sizeof(*bh) +
-		((bh->flags & SIFT_PCONTRIB_FLAG_BOUNDS) ? (uint32) sizeof(SiftScopePartContribBounds) : 0u);
-}
-
-static inline bool
-sift_pcontrib_fill_bounds(const SiftScopeMonthTable *months, const SiftScopeDayTable *days,
-						  uint32 months_len, uint32 days_len, SiftScopePartContribBounds *b)
-{
-	bool		have_m = false,
-				have_d = false;
-
-	*b = (SiftScopePartContribBounds) {
-		.min_month = PG_INT32_MAX, .max_month = PG_INT32_MIN,
-		.min_day = PG_INT32_MAX, .max_day = PG_INT32_MIN,
-		.sub_span_bytes = months_len + days_len
-	};
-	if (months != NULL)
-		for (uint32 i = 0; i < months->n; i++)
-			if (months->e[i].cube.row_count > 0)
-			{
-				const int32 mid = months->e[i].month_id;
-
-				if (!have_m || mid < b->min_month)
-					b->min_month = mid;
-				if (!have_m || mid > b->max_month)
-					b->max_month = mid;
-				have_m = true;
-				b->sub_blocks++;
-			}
-	if (days != NULL)
-		for (uint32 i = 0; i < days->n; i++)
-			if (days->e[i].row_count > 0)
-			{
-				const int32 did = days->e[i].day_id;
-
-				if (!have_d || did < b->min_day)
-					b->min_day = did;
-				if (!have_d || did > b->max_day)
-					b->max_day = did;
-				have_d = true;
-				b->sub_blocks++;
-			}
-	return have_m || have_d;
-}
-
-static inline void
-sift_pcontrib_write_hdr(StringInfo out, int hdr_pos, const SiftScopePartContribBlobHdr *hdr,
-						SiftScopePartContribBounds *bounds, bool has_bounds)
-{
-	memcpy(out->data + hdr_pos, hdr, sizeof(*hdr));
-	if (has_bounds)
-	{
-		bounds->sub_span_bytes = hdr->months_len + hdr->days_len;
-		memcpy(out->data + hdr_pos + sizeof(*hdr), bounds, sizeof(*bounds));
-	}
-}
 
 extern void sift_pcontrib_free_excl(SiftKeyExcl **ex);
 extern uint64 sift_pcontrib_single_part_id(const SiftScopeMeta *m, const SiftScopeL2Root *r);
@@ -218,28 +159,28 @@ extern void sift_pcw_add_bytes(SiftPartContribWriter *w, uint32 key_ord, uint64 
 							   const char *bytes, uint32 len);
 extern void sift_pcw_copy_section(SiftPartContribWriter *w, uint32 key_ord, uint64 part_id,
 								  const SiftScopeSection *sec, uint64 off, uint32 len);
+typedef struct SiftPcontribCursor
+{
+	const SiftScopeSection *dir_sec;
+	const SiftScopeSection *blob_sec;
+	uint64		dir_off;
+	uint32		nentries;
+	uint32		pos;
+	uint32		next_key_ord;
+	bool		is_v3;
+	bool		has_next;
+} SiftPcontribCursor;
+
+extern void sift_pcontrib_cursor_init(SiftPcontribCursor *cur, const SiftScopeMeta *m);
 extern void sift_pcw_copy_key_filtered(SiftPartContribWriter *w, uint32 dst_ord,
 									   const SiftScopeMeta *src, const SiftScopeL2Root *src_root, uint32 src_ord,
-									   const uint64 *skip_parts, uint32 nskip);
+									   const uint64 *skip_parts, uint32 nskip,
+									   SiftPcontribCursor *cur, bool skip_single_part);
 extern void sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool has_time, bool dual_excl,
 							bool drop_single_part, SiftScopeSection *out_sec);
 extern void sift_pcontrib_merge_sources(const SiftScopeMergeJob *job, SiftPartContribWriter *pcw,
 										uint64 pool_limit, SiftScopeSection *out_sec);
 extern bool sift_refresh_all_parts_dirty(const SiftRefreshJob *job);
-static inline bool
-sift_gran_in_ranges(const SiftScopeGranRange *r, uint32 n, uint32 g)
-{
-	uint32		lo = 0, hi = n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (g >= r[mid].hi) lo = mid + 1;
-		else hi = mid;
-	}
-	return lo < n && g >= r[lo].lo;
-}
 
 extern void sift_plan_key_repair(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 								 const SiftScopePairMap *pm, const SiftScopeDirty *dirty,
@@ -273,7 +214,8 @@ extern bool sift_scope_load_l2_state(const SiftScopeMeta *old, const SiftScopeL2
 /* nd plus the measures of adds ([ngrans], NULL: none) less the cubes of grans and the refs of dirty_mask, into out; false when a bound of
  * what stays is lost (time_widened: a day bound) */
 extern bool sift_scope_patch_node(const SiftScopeMeta *old, const SiftScopeL1Node *nd, uint64 dirty_mask,
-								  const SiftKeySubState *grans, uint32 ngrans, const SiftKeySubState *adds, SiftScopeShape l1_sh,
+								  const SiftKeySubState *grans, uint32 ngrans, const SiftKeySubState *adds,
+								  const SiftScopeGranRef *ref_overrides, SiftScopeShape l1_sh,
 								  bool has_time, bool dual_excl, SiftKeyNodeRec *out, bool *time_widened);
 
 /* A level-0 slice a kept node still names, written again with the rows it keeps (entry.cube_len bytes) */
@@ -294,6 +236,9 @@ typedef struct SiftSliceSwap
 extern bool sift_scope_take_rows(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
 								 const SiftScopeDirty *d, const SiftScopeGranSource *src, const uint32 *taken, uint32 ntaken,
 								 const uint32 *live, uint32 nlive, SiftKeyPlan *p, SiftRefreshJob *job);
+extern bool sift_scope_patch_membership(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftScopePairMap *pm,
+										const SiftScopeDirty *d, const SiftScopeGranSource *src,
+										const uint32 *hits, uint32 nhits, SiftKeyPlan *p, SiftRefreshJob *job);
 extern void sift_scope_free_taken(SiftKeyPlan *p);
 /* For each of the nl0 slices of the old object, the swap a plan holds for it (NULL: none) */
 extern const SiftSliceSwap **sift_scope_slice_swaps(const SiftKeyPlan *plans, uint32 nplans, uint32 nl0);

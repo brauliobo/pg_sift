@@ -12,8 +12,6 @@
 
 #include "agg/star/dense.h"
 
-#define SIFT_STAR_NULL_KEY_HASH UINT64CONST(0x517cc1b727220a95)
-
 static inline int64
 sift_star_date_to_ts_key(int32 d)
 {
@@ -44,37 +42,5 @@ sift_star_hash_bytes64(const char *p, uint32 n)
 		h = (h ^ (uint8) p[i]) * UINT64CONST(1099511628211);
 	return sift_star_mix64(h);
 }
-
-static inline bool
-sift_star_bit_at(const uint64 *m, uint32 r)
-{
-	return m == NULL || ((m[r >> 6] >> (r & 63)) & 1);
-}
-
-static inline uint64
-sift_star_bitmap_bytes(uint64 bits)
-{
-	return ((bits + 63) / 64) * sizeof(uint64);
-}
-
-static inline bool
-sift_star_is_range(const SiftStarShape *sh)
-{
-	return sift_star_period(sh->mode);
-}
-
-static inline bool
-sift_star_is_left(const SiftStarShape *sh)
-{
-	return !sh->on && sift_star_keeps_fact(sh->mode);
-}
-
-typedef bool (*SiftStarSlotPred) (uint32 slot, uint32 row, void *ctx);
-
-extern uint64 sift_star_row_hash(const SiftStarDim *d, uint32 i);
-extern uint64 sift_star_dict_hash(const SiftGranuleDict *gd, uint32 code);
-extern SiftStarPush sift_star_push_hash_col(const SiftStarDim *d, int k,
-											SiftStarSlotPred pred, void *pred_ctx,
-											bool track_empty);
 
 #endif							/* SIFT_AGG_STAR_INT_H */

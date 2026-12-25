@@ -21,21 +21,12 @@ extern bool sift_agg_fuse_plan_ok(PlannerInfo *root, const SiftAggSpec *spec, bo
 
 /* Plan-time fuse path safety flags stored on SiftAggSpec.fuse_paths_flags */
 #define SIFT_FUSE_PATHS_DONE		0x01
-#define SIFT_FUSE_PATHS_F8_BOUNDED	0x02
-#define SIFT_FUSE_PATHS_EXACT_OK	0x04
-#define SIFT_FUSE_PATHS_UNNEST_RAISE 0x08
-#define SIFT_FUSE_PATHS_OTHER_RAISE	0x10
-#define SIFT_FUSE_PATHS_FAIL		0x20
 
 /* Compute plan-time float8/exact path safety for fuse and store it on spec->fuse_paths_flags */
 extern void sift_agg_fuse_plan_paths(SiftAggSpec *spec);
 
 extern bool sift_agg_group_order_may_raise(const SiftAggSpec *spec);
 
-/* Execution-time raising classes an arm may hit after plan-time checks pass */
-#define FUSE_RAISE_DATE		0x01
-#define FUSE_RAISE_OVF		0x02
-#define FUSE_RAISE_UNNEST	0x04
 #define FUSE_RAISE_OTHER	0x08
 
 /* True when executing under a cursor or rescannable partial-fetch context */
@@ -47,9 +38,6 @@ extern bool sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const struct SiftAggSc
 
 /* Fills the key set and the quals of the arm from the quals of the spec, and the check of arms that may fuse with different keys */
 extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation rel, bool is_table, const SiftAggSpec *spec);
-
-/* True when the cohort has at least one qual shared by every arm */
-extern bool sift_agg_fuse_has_common(const SiftAggFuseCohort *c);
 
 /* Common quals, ScanKeys, and per-arm gates for one source of a fused cohort (arms[i].spec must already hold each arm's source spec) */
 extern ScanKey sift_agg_fuse_prep_pass(SiftAggFuseCohort *c, SiftAggScanArm *arms, PlanState *ps, MemoryContext cx, const struct SiftAggScanSrc *src, bool is_part, int *nkeys);

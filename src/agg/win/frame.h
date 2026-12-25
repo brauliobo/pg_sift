@@ -32,10 +32,5 @@ extern bool sift_win_frame_draining(const SiftWinFrameBuf *fb);
 extern void sift_win_frame_dict_stats(const SiftWinFrameBuf *fb, uint64 *hits, uint64 *entries);
 
 /* the addition of a float SUM or AVG */
-static inline SiftNanOp
-sift_win_nan_op(const SiftWinFuncSpec *fn)
-{
-	return sift_nan_op(fn->kind == SWIN_AVG, fn->arg_typid == FLOAT4OID);
-}
 
 #endif							/* SIFT_AGG_WIN_FRAME_H */

@@ -12,8 +12,6 @@
 #include "col/f2/uniq/unique.h"
 #include "core/f2/progress.h"
 
-#define SIFT_BUILD_LEVEL			SIFT_MAX_PART_LEVEL
-#define SIFT_BUILD_TIER				SIFT_TIER_COLD_L2
 #define SIFT_BUILD_MAX_PARTS		65536
 #define SIFT_BUILD_SAMPLE_ROWS		8192
 #define SIFT_BUILD_SAMPLE_RANGES	32
@@ -65,11 +63,6 @@ struct SiftF2Build
 };
 typedef struct SiftF2Build BuildState;
 
-static inline bool
-sift_f2_build_needs_stage(const SiftF2Build *bs, const IndexInfo *info)
-{
-	return bs->ranges > 1 || info->ii_Unique;
-}
 
 static inline bool
 sift_f2_build_needs_unique_sort(const SiftF2Build *bs)

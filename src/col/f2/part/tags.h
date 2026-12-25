@@ -87,6 +87,7 @@ typedef struct SiftSectionWireSpec
 	X(SEC_PREAGG_CONTRIB, 0x0220, SIFT_SEC_FLAGS_COMP, 0, 0, SIFT_SEC_CODEC_ALL) \
 	X(SEC_PREAGG_CELL_COUNTS, 0x0221, SIFT_SEC_FLAGS_BASE, 1, 1, SIFT_SEC_CODEC_NONE) \
 	X(SEC_LOOKUP_ROUTE, 0x0222, SIFT_SEC_FLAGS_COMP, 1, 2, SIFT_SEC_CODEC_ALL) \
+	X(SEC_TIME_DAYMASK, 0x0223, SIFT_SEC_FLAGS_BASE, 1, 1, SIFT_SEC_CODEC_NONE) \
 	X(SEC_LEAF_STATS, 0x0300, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE) \
 	X(SEC_SCHEMA_DEFAULTS, 0x0305, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE) \
 	X(SEC_SCOPE_HDR, 0x0401, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE) \
@@ -116,7 +117,10 @@ typedef struct SiftSectionWireSpec
 	X(SEC_SCOPE_MEMBER_POSTINGS, 0x0420, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE) \
 	X(SEC_SCOPE_LAZY_GROUPS, 0x0421, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE) \
 	X(SEC_SCOPE_KEY_PART_ROUTE, 0x0422, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE) \
-	X(SEC_SCOPE_ABSORBED, 0x0423, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE)
+	X(SEC_SCOPE_ABSORBED, 0x0423, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE) \
+	X(SEC_SCOPE_OPT_DIR, 0x0424, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE) \
+	X(SEC_SCOPE_LIST_CUBE, 0x0425, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE) \
+	X(SEC_SCOPE_DELTA_JOURNAL, 0x0426, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE)
 
 typedef enum SiftSectionTag
 {
@@ -156,13 +160,6 @@ sift_section_allows_compress(uint16 tag)
 	return sift_section_wire_spec(tag, &spec) && (spec.allowed_flags & SIFT_SEC_FLAG_COMPRESSED) != 0;
 }
 
-static inline bool
-sift_section_allows_blocked(uint16 tag)
-{
-	SiftSectionWireSpec spec;
-
-	return sift_section_wire_spec(tag, &spec) && (spec.allowed_flags & SIFT_SEC_FLAG_BLOCKED) != 0;
-}
 
 static inline bool
 sift_section_allows_no_crc(uint16 tag)
@@ -172,15 +169,6 @@ sift_section_allows_no_crc(uint16 tag)
 	return sift_section_wire_spec(tag, &spec) && (spec.allowed_flags & SIFT_SEC_FLAG_NO_CRC) != 0;
 }
 
-static inline bool
-sift_section_codec_valid(uint16 tag, uint8 alg)
-{
-	SiftSectionWireSpec spec;
-
-	if (alg == 0 || alg >= 8 || !sift_section_wire_spec(tag, &spec))
-		return false;
-	return (spec.allowed_codecs & (UINT8_C(1) << alg)) != 0;
-}
 
 static inline bool
 sift_section_flags_allowed(uint16 tag, uint16 flags)

@@ -61,8 +61,4 @@ extern bool sift_shred_held_int(const char *payload, uint32 len, int64 *out);
 
 extern void sift_shred_recheck_begin(SiftShredRecheck *rc);
 
-/* The walk's hooks (col/shred/recheck.c): the value is consumed (true) or left to the plain walk (false); settle runs after either */
-extern bool sift_shred_recheck_value(SiftShred *sh, const JsonbValue *v, SiftShredRecheck *rc);
-extern void sift_shred_recheck_settle(SiftShred *sh, SiftShredRecheck *rc);
-
 #endif							/* SIFT_SHRED_PG_H */

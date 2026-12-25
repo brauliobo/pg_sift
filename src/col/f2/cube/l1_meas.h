@@ -6,22 +6,6 @@
 
 #include "col/f2/cube/meta.h"
 
-static inline SiftScopeShape
-sift_scope_meas_only_shape(SiftScopeShape s)
-{
-	return (SiftScopeShape) {
-		.nmeas = s.nmeas,
-		.float_meas = s.float_meas,
-		.bin_meas = s.bin_meas,
-		.minmax = s.minmax
-	};
-}
-
-static inline bool
-sift_scope_independent_slices(uint32 flags, int time_leaf)
-{
-	return (flags & (SIFT_SMETA_L1_MEAS_ONLY | SIFT_SMETA_DUAL_EXCL)) == SIFT_SMETA_L1_MEAS_ONLY && time_leaf < 0;
-}
 
 /* True when L1 node cubes carry every group/set the query reads (always true in Format 2.0) */
 static inline bool

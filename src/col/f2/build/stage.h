@@ -131,9 +131,6 @@ extern void sift_f2_stage_set_shared_codecs(SiftF2Stage *st, SiftBuildSharedCode
 extern dsa_area *sift_f2_stage_dsa(const SiftF2Stage *st);
 extern SiftP1WorkerSummary *sift_f2_stage_p1_summary(const SiftF2Stage *st);
 extern bool sift_f2_stage_check_unique(SiftF2Stage *st, SiftF2Build *bs, pg_atomic_uint32 *next);
-extern void sift_f2_stage_merge_serial(SiftF2Stage *st, SiftF2Build *bs);
-extern void sift_f2_stage_plan_claims(const SiftF2Stage *st, SiftF2StageClaims *claims);
-extern void sift_f2_stage_merge_parallel(SiftF2Stage *st, SiftF2Build *bs, SiftF2StageClaims *claims);
 extern void sift_f2_stage_end(SiftF2Stage *st);
 /* sift_f2_stage_end in a PG_CATCH after sift_error_take (core/tempfile.h): the spill files are closed quietly */
 extern void sift_f2_stage_abort(SiftF2Stage *st);

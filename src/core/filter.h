@@ -58,11 +58,6 @@ sift_filter_empty(const SiftFilter *f)
 extern const SiftFilterSB *sift_filter_sb(const SiftFilter *f, uint32 sb);
 
 /* Does the superblock keep a page of scoring block b (SIFT_BLK_PAGES pages) */
-static inline bool
-sift_filter_has_block(const SiftFilterSB *fs, int b)
-{
-	return (fs->pages[b / 4] >> ((b % 4) * SIFT_BLK_PAGES) & 0xffff) != 0;
-}
 
 /* Does the filter keep the tuple */
 extern bool sift_filter_has(const SiftFilter *f, SiftKey key);

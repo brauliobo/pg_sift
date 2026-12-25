@@ -21,15 +21,7 @@
 #define SIFT_STAR_MAX_DIMS		16
 #define SIFT_STAR_MAX_KEYS		8
 #define SIFT_STAR_MAX_PAY		16
-#define SIFT_STAR_EXACT_MAX		1024	/* default key-list cap when budget is unset; scaled from budget by sift_star_exact_max() */
-#define SIFT_STAR_EXACT_KEY_BYTES	(2 * sizeof(int64))	/* a key of SiftStarDim.exact: on the table, and in the push of a scan of the fact table (agg/star/keys.h) */
 #define SIFT_STAR_RANGE_LIST_MAX 16		/* default range-list cap when budget is unset; scaled from budget by sift_star_range_list_max() */
-
-static inline uint32
-sift_star_exact_max(uint64 budget)
-{
-	return budget == 0 ? SIFT_STAR_EXACT_MAX : (uint32) Min(Max(budget / 2048, 64), 65536);
-}
 
 static inline int
 sift_star_range_list_max(uint64 budget)
@@ -65,12 +57,6 @@ static inline bool
 sift_star_filters(SiftAggJoinMode mode)
 {
 	return mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI || mode == SAGG_J_RANGE_SEMI || mode == SAGG_J_RANGE_ANTI;
-}
-
-static inline bool
-sift_star_anti(SiftAggJoinMode mode)
-{
-	return mode == SAGG_J_ANTI_EQUI || mode == SAGG_J_RANGE_ANTI;
 }
 
 /* The rows of the dimension are kept whether or not a fact row matches them: they are marked as the scan matches them and the ones left come out when it ends (agg/join/lookup.h) */
@@ -256,8 +242,6 @@ sift_star_dim_peak_extra(const SiftStarDim *d)
 
 /* Minimum bytes a 1-row hash table of shape takes in sift_star_dim_add. */
 extern uint64 sift_star_min_hash_bytes(const SiftStarShape *sh);
-/* Hash-form bytes for nrows rows and arena_cap arena bytes, before finish. */
-extern uint64 sift_star_hash_bytes(const SiftStarShape *sh, uint32 nrows, uint64 arena_cap);
 /* The bytes the table takes for nrows rows of str_bytes bytes of strings each, as sift_star_dim_add counts them: what the planner expects of a dimension */
 extern double sift_star_table_est(const SiftStarShape *sh, double nrows, double str_bytes);
 /* The same for a dimension of unique integer keys spread over span values in the dense form (agg/star/dense.h); -1 when the table would not keep that form */
@@ -271,9 +255,6 @@ extern void sift_star_dim_finish(SiftStarDim *d);
 extern void sift_star_dim_free(SiftStarDim *d);
 /* The finished table as a join of shape sh reads it (its own mode, the payload column c of it in column pay_of[c] of the table): the arrays of the table, never freed through the view */
 extern void sift_star_dim_view(SiftStarDim *view, const SiftStarDim *table, const SiftStarShape *sh, const int *pay_of);
-/* The finished table as one block of bytes (agg/star/flat.c): its size, its copy into dst (MAXALIGN'd), and the table that reads the arrays of such a block in place (never freed, never written) */
-extern uint64 sift_star_dim_flat_bytes(const SiftStarDim *d);
-extern void sift_star_dim_flat_write(const SiftStarDim *d, char *dst);
 extern void sift_star_dim_flat_map(SiftStarDim *d, const char *src);
 
 /* The key columns of the fact batch the dimension is probed with (a range join: key[0] is the column the periods are of) */
@@ -294,7 +275,6 @@ sift_star_parts_split(const SiftStarShape *sh)
 {
 	return !sift_star_period(sh->mode) && sh->nkeys > 0;
 }
-extern uint32 sift_star_row_part(const SiftStarShape *sh, const SiftStarRow *row, uint32 nparts);
 /* whether the rows of the table fall in more than one of nparts parts: when not (one key, or NULL keys), more parts never make the part of the table smaller */
 extern bool sift_star_dim_splits(const SiftStarDim *d, uint32 nparts);
 /* the closed bounds of period r of the dimension, its open ends stepped in (push.c); false when it holds no value */
@@ -367,8 +347,6 @@ typedef struct SiftStarPush
 
 /* Coalesce smallest gaps of nr sorted disjoint ranges down to at most max_ranges; returns new count */
 extern int	sift_star_coalesce_ranges(SiftStarRange *ranges, int nr, int max_ranges);
-/* Keep the distinct integers of the first key in SiftStarDim.exact when SIFT_STAR_EXACT_KEY_BYTES each fit half the budget past the table (its bytes count them): a table read in parts stays as small as it was */
-extern void sift_star_keep_exact(SiftStarDim *d);
 /* The push of key column k (palloc'd lists, in the current context) */
 extern SiftStarPush sift_star_push(const SiftStarDim *d, int k);
 

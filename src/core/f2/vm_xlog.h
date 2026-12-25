@@ -38,7 +38,6 @@
 #define SIFT_VM_BLOCKS_PER_PAGE		(SIFT_VM_MAPSIZE * SIFT_VM_BLOCKS_PER_BYTE)
 #define SIFT_VM_WORDS_PER_PAGE		(SIFT_VM_MAPSIZE / sizeof(uint64))
 #define SIFT_VM_BLOCKS_PER_WORD		(SIFT_VM_BLOCKS_PER_BYTE * sizeof(uint64))
-#define SIFT_VM_PAGE_OF(vblock)		((BlockNumber) ((vblock) / SIFT_VM_BLOCKS_PER_PAGE))
 
 typedef struct SiftXlVmSet
 {

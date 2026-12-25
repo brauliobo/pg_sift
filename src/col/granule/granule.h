@@ -56,7 +56,6 @@ typedef enum SiftCompressTier
 	SIFT_TIER_COLD_L2 = 3		/* parts of level 2: as warm, and the chunks that a codec wraps are wrapped in zstd, written once and read rarely */
 } SiftCompressTier;
 
-#define SIFT_TIER_IS_COLD(t)	((t) >= SIFT_TIER_WARM_L1)
 
 /*
  * Every integer-class body is a self-describing blob of the column codec (col/codec/codec.h: the vertical 32 x 32 bit-packing, whatever the CPU), except the constant (8 bytes) and the bits of a
@@ -84,7 +83,6 @@ typedef enum SiftChunkEnc
 	 * second word of the blob's header counts them, their positions (ascending, padded to 8) and bits follow the blob. Chunks written before have 0 there and read every NaN as the key's
 	 */
 	SIFT_CENC_ALP = 16,
-	SIFT_CENC_SCALE = 17,		/* retired */
 	SIFT_CENC_STR_VIEW = 18,	/* SiftStrView of every value, the long ones in a heap behind them */
 	SIFT_CENC_TID_BLOCK = 19,	/* _tid: a header (SiftTidBlockHeader) that names how the heap blocks are held (steps, a dictionary, frames of 128 rows), the blocks, the offsets of the rows as a cascade */
 	SIFT_CENC_FLOAT_BSS = 20,	/* doubles with the bytes of each value split into planes, which LZ4 or zstd wraps */
@@ -292,6 +290,7 @@ typedef struct SiftGranuleIn
 	const struct SiftFsst *const *part_fsst;	/* per column, the table of symbols the whole part is coded by, or NULL (the array too: none) */
 	void *const *part_cdict;	/* per column, the zstd dictionary (sift_colz_zstd_create_cdict) the string bytes of the part are compressed with, or NULL (the array too: none) */
 	bool		framed;			/* a part of a sift_table: the cold blocks of strings and split-bit doubles are framed (SIFT_ENC_FRAMED) */
+	bool		framed_large;	/* Format 2.5 sift_col: frame large (>= 16 KB) string, float, and integer chunks for partial frame I/O */
 } SiftGranuleIn;
 
 /* The transaction id as a full one: the epoch is that of the next transaction when it is normal; the frozen id is epoch 0 */
@@ -608,6 +607,8 @@ typedef struct SiftRows
 	const SiftGranuleSource *sources;
 	bool        source_order;
 	int         nsource_gens;
+	const uint32 *granule_ends;	/* optional ascending source-part row boundaries to cut granules at */
+	int			ngranule_ends;
 	const void *compact_lineage;
 	uint64      compact_lineage_len;
 	const void *transform_event;
@@ -666,10 +667,15 @@ extern const SiftPartDicts *sift_part_codec_dicts(Relation rel, const SiftPart *
 /* The number of rows from `from` that make one granule: SIFT_GRANULE_ROWS, or fewer when an array column would hold more elements than that */
 extern int	sift_rows_granule_len(const SiftRows *rows, int from);
 /* ERROR (program limit) for a row whose array holds n elements, more than a granule can: n <= SIFT_GRANULE_ROWS passes */
-extern void sift_row_elems_fit(uint64 n);
 
 /* Writes a part of format major 2 from the rows: granules, directory, TID index, zones and (unless every row is frozen) the version vectors; the descriptor for the manifest */
 extern SiftPartDesc sift_part_write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows);
+
+/* Streaming batch writer for a single format major 2 part. */
+typedef struct SiftPartRowsWriter SiftPartRowsWriter;
+extern SiftPartRowsWriter *sift_part_rows_writer_open(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier);
+extern void sift_part_rows_writer_append(SiftPartRowsWriter *w, const SiftRows *rows);
+extern SiftPartDesc sift_part_rows_writer_close(SiftPartRowsWriter *w);
 
 /* The same part of level 0 and generation 0 made in memory and written nowhere: what a standby reads the rows of a micro-slab from (col/f2/slab_view.c) */
 extern SiftPart *sift_part_rows_in_memory(Relation rel, uint32 part_id, SiftCompressTier tier, const SiftRows *rows, SiftPartDesc *d);
@@ -709,6 +715,8 @@ extern void sift_lazy_granule_open_batch(Relation rel, const SiftPart *part, con
 
 /* The chunks listed (n of them), those not yet loaded in one batched read */
 extern uint64 sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int n);
+extern uint64 sift_lazy_granule_load_framed(Relation rel, SiftLazyGranule *lg, const int *chunks, int n,
+											const uint16 *rows, int nrows, uint64 *sparse_decodes);
 
 /* SEC_TID_OFFSETS of an opened part: the end of the _tid chunk in the record of each granule */
 extern const uint32 *sift_part_tid_ends(Relation rel, const SiftPart *part);
@@ -854,14 +862,6 @@ sift_zone_has_int_range(const SiftZone *z)
 	return !(z->flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT));
 }
 /* Whether the zone has no least and greatest integer that bound its rows: the rows are all null, or none is an integer */
-static inline bool
-sift_zone_is_empty(const SiftZone *z)
-{
-	return (z->flags & SIFT_ZONE_NONE) || z->min > z->max;
-}
-#define SIFT_ZONE_PROMO_KIND(f)	(((f) >> 8) & 0xF)
-#define SIFT_ZONE_PROMO_PARAM(f) (((f) >> 12) & 0xF)
-#define SIFT_ZONE_PROMO_FLAGS(f) (((f) >> 16) & 0xFF)
 
 /* The value a text literal has in the type a zone's granule holds a column in (SIFT_ZONE_PROMO); false when no row of the granule can be that text of the type's spelling */
 extern bool sift_promo_literal(uint32 zone_flags, const char *s, uint32 len, int64 *v);

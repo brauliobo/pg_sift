@@ -16,15 +16,11 @@
 
 #define SIFT_TIER_EMPTY			0
 #define SIFT_TIER_INLINE		1
-#define SIFT_TIER_SLAB			2
-#define SIFT_TIER_BITSET		3
 #define SIFT_TIER_SPILLABLE		4
 
 #define SIFT_TIER_TAG_MASK		UINT64CONST(0x7)
 #define SIFT_TIER_NAN_BIT		UINT64CONST(0x8)
 #define SIFT_TIER_CNT_SHIFT		4
-#define SIFT_TIER_SLAB_SHIFT	8
-#define SIFT_TIER_HANDLE_SHIFT	32
 
 #define SIFT_TIER2_MAX_BITS		8192U
 
@@ -39,12 +35,6 @@ static inline uint32
 sift_tiered_tag(const AggAcc *acc)
 {
 	return (uint32) ((uint64) acc->n & SIFT_TIER_TAG_MASK);
-}
-
-static inline bool
-sift_tiered_has_nan(const AggAcc *acc)
-{
-	return ((uint64) acc->n & SIFT_TIER_NAN_BIT) != 0;
 }
 
 static inline void
@@ -96,15 +86,6 @@ sift_tiered_try_inline(AggAcc *acc, uint64 val)
  */
 extern bool sift_tiered_add_slow(MemoryContext cx, uint64 budget, SiftTieredSet **ts_ptr, SiftDu64G **gflat_ptr,
 								 AggAcc *acc, uint32 gid, uint64 val);
-
-static inline bool
-sift_tiered_add(MemoryContext cx, uint64 budget, SiftTieredSet **ts_ptr, SiftDu64G **gflat_ptr,
-				AggAcc *acc, uint32 gid, uint64 val)
-{
-	if (sift_tiered_try_inline(acc, val))
-		return true;
-	return sift_tiered_add_slow(cx, budget, ts_ptr, gflat_ptr, acc, gid, val);
-}
 
 /*
  * Finalizes acc in place into standard AggAcc {n=0, v0=count, v1=0, aux=has_nan}.

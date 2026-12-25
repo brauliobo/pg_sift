@@ -41,10 +41,14 @@ typedef struct SiftLookupPlanner
 	bool		owns_locks;
 } SiftLookupPlanner;
 
+struct SiftLookupDirtyView;
+
 typedef struct SiftLookupPlanCtx
 {
 	SiftLookupRouteView *route;
 	SiftPlanBudget *budget;
+	const struct SiftLookupDirtyView *cert_dirty;
+	int			cert_fk;
 	bool		cert_all_clean;
 	bool		cert_dirty_ready;
 	bool		cert_route_exact;

@@ -174,9 +174,7 @@ extern bool sift_store_meta_has_flag(Relation index, uint32 flag);
 /* Atomically sets SIFT_META_BM25_64BIT and raises format_minor monotonically to SIFT_FORMAT_MINOR_BM25_F21 without rewriting existing 1.x segments; returns true if upgraded */
 extern bool sift_store_meta_upgrade_bm25_f21(Relation index);
 /* Returns the F1 metapage format_minor (0 if empty or not F1). */
-extern uint16 sift_store_meta_minor(Relation index);
 /* Atomically raises the F1 metapage format_minor to at least target_minor; returns true if upgraded. */
-extern bool sift_store_meta_upgrade_minor(Relation index, uint16 target_minor);
 extern SiftDirSnapshot *sift_dir_read(Relation index);
 /* The directory of the partitions that may hold a key of the range, and the entries that are no partition's (core/range.h sift_range_span) */
 extern SiftDirSnapshot *sift_dir_read_range(Relation index, const SiftKeyRange *keys);
@@ -336,15 +334,6 @@ extern uint64 sift_store_shift(Relation rel, SiftWriteTarget *wt, const SiftSegE
 /* The online shrink: moves what an immutable segment holds above keep, up to budget, into the reusable free runs below it (no exclusive lock, the allocator asked run by run); the header page is written again below as well. Zero if nothing moved. Publish the entry and the released runs together with sift_wt_publish. */
 extern uint64 sift_store_shrink(Relation rel, SiftWriteTarget *wt, const SiftSegEntry *entry, BlockNumber keep, uint64 budget, SiftSegEntry *fresh,
 								SiftExtent **release, int *nrelease);
-
-/* The immutable segments of a directory, its chained pages and the reusable free runs, read once for the end the online shrink can move the file to */
-typedef struct SiftShrinkLayout SiftShrinkLayout;
-extern SiftShrinkLayout *sift_store_shrink_layout(Relation rel, const SiftDirSnapshot *snap);
-extern void sift_store_shrink_layout_free(SiftShrinkLayout *l);
-/* The blocks of the segments and of the chained directory at or above keep: what the shrink has to move */
-extern int64 sift_store_shrink_above(const SiftShrinkLayout *l, BlockNumber keep);
-/* Whether every block above keep moves below it, by the picks of sift_store_shrink and of the chain step (chain_spare more blocks when a chained page moves) */
-extern bool sift_store_shrink_fits(const SiftShrinkLayout *l, BlockNumber keep, uint32 chain_spare);
 
 typedef struct SiftSbRange
 {

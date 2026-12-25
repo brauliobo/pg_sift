@@ -105,5 +105,15 @@ extern int sift_agg_const_ptr_match(const void *key1, const void *key2, Size key
 
 /* Shared pg_catalog.count normal Aggref check */
 extern bool sift_agg_is_pg_count_agg(const Aggref *a);
+extern Aggref *sift_agg_make_simple_agg(Oid fnoid, Oid argtype, Expr *arg, Expr *filter, bool star);
+extern bool sift_agg_collect_sublink_walker(Node *n, List **out);
+extern bool sift_agg_collect_queries_walker(Node *n, List **out);
+extern List *sift_agg_collect_sublinks(void *node, int mode);
+extern List *sift_agg_ptrs_to_list(const void *const *ptrs, uint32 n);
+
+#define SIFT_U64_PTR(p) ((uint64) (uintptr_t) (p))
+#define SIFT_OUT2(o, a, b) do { (o)[0] = (a); (o)[1] = (b); } while (0)
+#define SIFT_OUT3(o, a, b, c) do { (o)[0] = (a); (o)[1] = (b); (o)[2] = (c); } while (0)
+#define SIFT_OUT4(o, a, b, c, d) do { (o)[0] = (a); (o)[1] = (b); (o)[2] = (c); (o)[3] = (d); } while (0)
 
 #endif

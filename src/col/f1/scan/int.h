@@ -82,9 +82,6 @@ keep_all(const ColCursor *c, uint32 first, uint32 n)
 	return true;
 }
 
-/* a cursor moved, or its kept units changed, other than by the unit sift_col_next read from it: the heap of heads is made again */
-#define COL_HEAD_RESET(src)	((src)->hvalid = false)
-
 typedef struct ColMem
 {
 	SiftColBatch *b;
@@ -305,9 +302,6 @@ struct SiftColSource
 	ColTest		tests[COL_TEST_CACHE];	/* in mcxt: a begin does not drop them, a segment stays open as long as the source */
 };
 
-/* scan.c: sel narrowed to the rows of the unit that the point directory lists, and the index of the predicate it answers; -1: the unit has none */
-extern int sift_col_point_sel(const SiftColUnit *unit, SiftColSel *sel);
-
 static inline void
 set_ones(uint64 *bits, uint32 n)
 {
@@ -316,25 +310,10 @@ set_ones(uint64 *bits, uint32 n)
 		bits[n / 64] = (UINT64CONST(1) << (n % 64)) - 1;
 }
 
-#define FOREACH_BIT(bits, nwords, r, ...) \
-	do { \
-		for (uint32 w_ = 0; w_ < (nwords); w_++) \
-			for (uint64 x_ = (bits)[w_]; x_; x_ &= x_ - 1) \
-			{ \
-				uint32 r = w_ * 64 + pg_rightmost_one_pos64(x_); \
-				__VA_ARGS__ \
-			} \
-	} while (0)
-
 extern void seg_test(SiftColSource *src, SiftColSegment *seg, const SiftColDef *def, const SiftColPred *p, SiftCTest *t);
-extern bool unit_chunk_raw(ColUnit *cu, int col, SiftCChunk *c);
 extern bool unit_chunk(ColUnit *cu, int col, SiftCChunk *c);
 extern bool unit_chunk_sel(ColUnit *cu, int col, const uint32 *idx, uint32 m, SiftCChunk *c);
-extern bool unit_inline(ColUnit *cu, int col);
-extern SiftCDict *unit_dict(ColUnit *cu, int col);
 extern const uint64 *unit_allvisible(ColUnit *cu);
-extern const uint64 *unit_allvisible_vm(ColUnit *cu);
-extern ColGroup *unit_group(ColUnit *cu, int group);
 
 static inline void
 make_test(SiftColSource *src, const SiftColDef *def, SiftCDict *dict, const SiftColPred *p, SiftCTest *t)
@@ -351,46 +330,9 @@ dict_id(const ColUnit *cu, int col)
 	return cu->seg ? (cu->seg->entry.gen << 8 | col) : (MEM_ID_FLAG | (uint64) cu->memid << 8 | col);
 }
 
-static inline SiftKey *
-unit_keys(ColUnit *cu)
-{
-	if (cu->keys == NULL)
-	{
-		cu->keys = MemoryContextAlloc(cu->src->arena, (cu->v.nrows + 1) * sizeof(SiftKey));
-		sift_cunit_keys(&cu->v, cu->sb, cu->keys);
-	}
-	return cu->keys;
-}
-
-/*
- * Whether the stored unit has no dead row, read from the liveness pages now and after the all-visible mask: a page turns all-visible only
- * after the VACUUM that made it so has removed the index entries of its dead tuples, so a mask that says "all-visible" is followed by liveness
- * that already shows those removals. The other order lets a unit read as clean before the VACUUM, and the page as all-visible after it, count
- * rows that no snapshot sees.
- */
-static inline bool
-unit_clean(ColUnit *cu)
-{
-	if (!cu->clean_ready)
-	{
-		unit_allvisible_vm(cu);
-		SIFT_COL_JITTER();
-		cu->clean = !sift_cseg_dirty(cu->seg, cu->u);
-		cu->clean_ready = true;
-	}
-	return cu->clean;
-}
-
 /* col/f1/delta.c */
 extern bool unit_pages_allvisible(ColUnit *cu);
 
-/*
- * The all-visible state of the pages of a stored segment's units: what the visibility map says (the hook, or sift_vis_*), and, for a segment that is stamped and a
- * source that can take the log for complete, the pages no tombstone deletes a row of for the snapshot as well. seg NULL: the rows are not a stored segment's (a write
- * buffer batch): the map alone.
- */
-extern bool col_hf_page_clear(SiftColSource *src, const SiftColSegment *seg, BlockNumber blk);
-extern void col_blocks_allvisible(SiftColSource *src, const SiftColSegment *seg, const BlockNumber *blocks, uint32 n, uint64 *bits);
 /* Opens the log of the source (before its first liveness read) */
 extern void col_hf_open(SiftColSource *src);
 /* Attaches the deletion records of that log to the segments the source opened (scan/dvec.c) */
@@ -401,19 +343,6 @@ extern bool col_hf_unit(SiftColSource *src, const ColUnit *cu);
 #define HF_GONE		1
 #define HF_ANY		2
 
-typedef struct ColHfBlock
-{
-	BlockNumber blk;
-	bool		used;
-	uint8		have;			/* HF_GONE: gone and ok are known, HF_ANY: any is */
-	bool		ok;				/* the offsets could be decided from the log (sift_tomb_deleted_offsets) */
-	bool		any;			/* a tombstone of the block does not keep its row for the snapshot */
-	uint64		gone[SIFT_OFFMASK_WORDS];
-} ColHfBlock;
-
-extern bool col_hf_deleted(SiftColSource *src, BlockNumber first, uint32 nblocks, uint64 *mask);
-extern bool col_hf_block_any(SiftColSource *src, BlockNumber blk);
-extern bool col_hf_block_gone(SiftColSource *src, BlockNumber blk, uint64 *gone);
 extern bool col_hf_filter_page(SiftColSource *src, BlockNumber blk, uint64 *offmask, int *left);
 
 /* The units a begin reads, [ulo, uhi), and the bits of those that a small-set summary cleared */
@@ -425,26 +354,9 @@ typedef struct PruneRange
 	ColCursor  *top;			/* the cursor of the segment, for the predicates that all rows must pass (not those of an OR): a point directory may answer one */
 } PruneRange;
 
-extern void	scan_load_wbuf(SiftColSource *src);
-extern void	scan_load_mem(SiftColSource *src, const SiftColPred *preds, int npreds);
-/* A batch of memory as a unit of the scan; lane: its rows are those of a write buffer, stamped xstamp, which the heap check vets */
-extern void	scan_add_mem(SiftColSource *src, SiftColBatch *b, bool lane, TransactionId xstamp, bool roots);
-extern bool	segments_current(SiftColSource *src);
-/* unit.c: the group of units at the cursor as one unit in cu, when its summary can stand for them (docs/COL-PREAGG.md section 10); false: read the units one by one */
-extern bool col_super_take(SiftColSource *src, ColCursor *c, ColUnit *cu);
 extern void	segments_pin(SiftColSource *src, uint32 flags);
 extern bool scan_view_load(SiftColSource *src, Relation heap, const void *view, const SiftKeyRange *keys);
-extern MemoryContext gorder_cx(SiftColSource *src);
 extern bool	scan_window_empty(const uint64 *keep, const PruneRange *pr);
-extern bool	scan_prune_group_tids(SiftColSource *src, ColCursor *c, int i, int col, int gcol, int64 group, int64 lo, int64 hi, uint64 *keep);
-extern bool	scan_prune_range_tids(SiftColSource *src, ColCursor *c, int i, int col, int64 lo, int64 hi, uint64 *keep);
-extern bool	scan_prune_set_tids(SiftColSource *src, ColCursor *c, int i, int col, const int64 *set, uint32 nset, uint64 *keep);
-extern bool	scan_prune_places(SiftColSource *src, ColCursor *c, int i, int col, const SiftColPred *p, uint64 *keep);
-extern bool	scan_prune_point(SiftColSource *src, SiftColSegment *seg, ColCursor *c, int i, int col, const SiftCTest *t, uint64 *keep);
-/* The rows of the segment the point directory lists for the one key of the predicate p (an equality); false: it lists none for it (no directory, a key too common to list, a test of several keys) */
-extern bool scan_point_count(SiftColSource *src, SiftColSegment *seg, const SiftColPred *p, uint64 *rows);
-extern bool	scan_keep_cached(SiftColSource *src, const SiftColPred *preds, int npreds, const SiftColPrune *zones);
-extern void	scan_prune_segment(SiftColSource *src, ColCursor *c, const SiftColPred *preds, int npreds, const SiftColPrune *zones, int nzones, uint32 sb_lo, uint32 sb_hi, bool cached);
 extern void	scan_ptid_merge_runs(SiftKey *a, uint32 n);
 
 #endif

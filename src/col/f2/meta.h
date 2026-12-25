@@ -29,7 +29,7 @@ typedef struct SiftColMetaPageData
 	BlockNumber partdir_root_blk;
 	uint32		partdir_level;	/* 0: the root is a leaf, 1: root and leaves, 2..3: interior levels */
 	BlockNumber fsm_meta_blk;
-	BlockNumber high_water;		/* the blocks allocated: the file is at least this long */
+	BlockNumber high_water;		/* the reserved extent: blocks may lie past EOF until written */
 	BlockNumber meta_slab_end;	/* the first metadata slab is [3, meta_slab_end) */
 	uint32		npartitions;
 
@@ -164,6 +164,10 @@ extern bool sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta);
 extern void sift_col_meta_plan_cache_invalidate(const RelFileLocator *locator);
 extern bool sift_col_meta_plan_cache_peek(const RelFileLocator *locator, SiftMetaPeek *out);
 extern void sift_col_meta_plan_cache_put_peek(const RelFileLocator *locator, SiftMetaPeek peek);
+extern void sift_col_meta_plan_put_page(const RelFileLocator *locator, Page page);
+extern bool sift_col_meta_plan_get_meta(const RelFileLocator *locator, SiftColMetaPageData *out);
+extern bool sift_col_meta_plan_get_inline(const RelFileLocator *locator, SiftColMetaPageData *meta_out,
+										  SiftPartitionEntry **inline_entries, int *n);
 
 /* The parts of the relation may count the rows at the extremes of their pre-aggregate measures (SIFT_ROCOMPAT_PREAGG_EXTREMA) */
 extern bool sift_col_meta_preagg_extrema(Relation rel);
@@ -199,6 +203,8 @@ extern const SiftPartitionEntry *sift_col_meta_inline(Page page);
 extern void sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n);
 extern SiftColMetaPageData sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n);
 extern SiftColMetaPageData sift_col_meta_read_tail(Relation rel, void *tail_buf, Size tail_cap, Size *tail_len_out);
+extern SiftColMetaPageData sift_col_meta_read_tail_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n,
+														  void *tail_buf, Size tail_cap, Size *tail_len_out);
 
 /* Puts the entries (at most SIFT_META_INLINE_MAX_PARTS, in key order) in the inline summary of the page being logged, or takes the summary away when n < 0 */
 extern void sift_col_meta_set_inline(Page p0, const SiftPartitionEntry *ents, int n);
@@ -227,5 +233,19 @@ extern void sift_col_meta_maybe_upgrade_24(Relation rel);
  * ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE and the hint to REINDEX it, a damaged page is SIFT_CORRUPT.
  */
 extern const SiftColMetaPageData *sift_col_open_meta(Relation rel, SiftColMetaPageData *out);
+extern void sift_col_meta_tail_apply(Page page, uint64 set_flag, uint64 clear_mask,
+									 void *wire, Size syn_bytes, Size crc_off, Size crc_from);
+extern bool sift_col_meta_tail_check_hdr(const SiftColMetaPageData *meta, uint64 flag,
+										 const void *tail, Size tail_len, Size hdr_len, void *hdr_out);
+static inline bool
+sift_col_meta_derived_links_match(const SiftColMetaPageData *meta, uint64 link_gen, BlockNumber link_blk, uint32 nlinks)
+{
+	return link_gen == meta->derived_link_gen && link_blk == meta->derived_link_blk && nlinks == meta->nderived_links;
+}
+static inline bool
+sift_col_meta_tail_crc_ok(const void *tail, Size tail_len, Size crc_from, uint32 expect_crc)
+{
+	return tail_len >= crc_from && sift_crc32c((const char *) tail + crc_from, tail_len - crc_from) == expect_crc;
+}
 
 #endif							/* SIFT_COL_META_H */

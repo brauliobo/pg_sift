@@ -156,6 +156,8 @@ typedef struct F2Scan
 
 	const SiftColPrune *zones;	/* the zone tests beyond the predicates (sift_f2_scan_set_zones): a granule one of them rules out is not read */
 	int			nzones;
+	const struct SiftDynPred *dyn_preds;	/* SEC_DYN_JSONB predicates extracted from vqual for granule zone/skip pruning */
+	int			ndyn_preds;
 	SiftF2GranCounts *grans;	/* not NULL: the granules the scan read and those it ruled out are counted here (sift_f2_scan_count_granules) */
 	uint64		dirty_rows;		/* rows of dirty granules read when grans == NULL */
 	struct SiftPinWin *pinwin;	/* the granules the compute threads of the backend filter and decode: the scan hands them over instead of reading them (col/f2/pin_win.h) */
@@ -179,6 +181,15 @@ typedef struct PartPreds
 	int64		stride_lo;
 	int64		stride_hi;
 	const SiftZone *stride_zones;
+	const struct SiftDaymask *daymask;
+	bool		dm_use;
+	int64		dm_lo;
+	int64		dm_hi;
+	const SiftKeyMarks *sub_km;
+	const SiftKeyPlan *sub_plan;
+	bool		sub_time_use;
+	int64		sub_time_lo;
+	int64		sub_time_hi;
 } PartPreds;
 
 extern void sift_f2_scan_stride_begin(Relation rel, const F2Scan *s, SiftF2PartPin *pin, PartPreds *pp);
@@ -200,6 +211,9 @@ extern void sift_f2_zones_leaves(const F2Scan *s, bool *leaves);
 extern bool sift_f2_zones_exclude(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, uint32 g, uint32 nrows, const SiftVariantExcSummary *exc, int nexc);
 extern bool sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs,
 									   const SiftZone *const *zone_by_leaf, uint32 g, uint32 nrows,
+									   const SiftVariantExcSummary *exc, int nexc);
+extern bool *sift_f2_zones_filter_batch(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs,
+									   const SiftZone *const *zone_by_leaf, const uint32 *gids, const SiftGranuleDesc *gds, uint32 ng,
 									   const SiftVariantExcSummary *exc, int nexc);
 
 /* col/f2/scan/verdict.c */
@@ -277,6 +291,8 @@ typedef struct F2DeferredLoadCtx
 	const SiftGranuleView *v;
 	uint32		g;
 	ColView	   *views;
+	const uint64 *live;
+	const uint64 *maybe;
 	int			n;
 	bool		has_cdi;
 	MemoryContext gcx;
@@ -305,11 +321,20 @@ extern void sift_f2_scan_sort_end(F2Scan *s);
 extern HeapTuple sift_f2_returned_tuple(IndexScanDesc scan, F2Scan *s);
 extern bool sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int r, Datum *value, const FormData_pg_attribute *att);
 
+static inline void
+sift_f2_scan_emit_tid(IndexScanDesc scan, F2Scan *s, uint64 t)
+{
+	sift_f2_tid_set(&scan->xs_heaptid, t >> 1);
+	scan->xs_recheck = (t & 1) != 0;
+	if (scan->xs_want_itup)
+		scan->xs_hitup = sift_f2_returned_tuple(scan, s);
+}
+
 /* No key, zone test, bridge, row mask, scope route, ctid range or row comparison leaves a row of a part out: what a part keeps of all its rows (its count, totals, zones, dictionaries) may answer it */
 static inline bool
 sift_f2_scan_whole_parts(const F2Scan *s)
 {
-	return s->npreds == 0 && s->nzones == 0 && s->bridge == NULL && s->row_mask == NULL && s->router == NULL && !s->tid_range && s->nrowcmp == 0;
+	return s->npreds == 0 && s->nzones == 0 && s->ndyn_preds == 0 && s->bridge == NULL && s->row_mask == NULL && s->router == NULL && !s->tid_range && s->nrowcmp == 0;
 }
 
 static inline int

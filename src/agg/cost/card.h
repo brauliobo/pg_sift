@@ -55,6 +55,9 @@ extern double sift_agg_card_shape_prune(PlannerInfo *root, RelOptInfo *rel, cons
  */
 extern double *sift_agg_card_undecided(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view);
 extern double sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, double rows);
+extern double sift_agg_card_mixed_groups(PlannerInfo *root, const List *group_exprs, double *d, double rows);
+extern bool sift_agg_card_ndistinct_stats(const RelOptInfo *rel);
+extern bool sift_agg_card_leaf_value(Oid typid, Datum d, int64 *out);
 
 /* agg/cost/cost.c: the rows of a relation from the statistics of its index (when trusted), the groups of its keys, and the cost of the aggregate scan */
 extern double sift_agg_preagg_answered(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec);
@@ -65,25 +68,23 @@ extern void sift_agg_range_join_rows(PlannerInfo *root, RelOptInfo *rel);
 extern PlannerInfo *sift_agg_cte_root(PlannerInfo *root, RangeTblEntry *rte);
 /* The attribute of the table the parts of the index are sorted by first (0: none) */
 extern AttrNumber sift_agg_lead_heap_att(const IndexOptInfo *ix);
+/* The attribute of the base relation (sift_table or sift_col index) sorted first (0: none) */
+extern AttrNumber sift_agg_base_lead_att(Oid relid, bool is_table, const IndexOptInfo *ix);
 
 /*
- * key_share.c: the share of the rows of the fact table a join keeps by the key fvar of the fact that the parts of its index ix are sorted by, and in *keys the keys the dimension dvar
+ * key_share.c: the share of the rows of the fact table a join keeps by the key fvar of the fact that the parts are sorted by (lead), and in *keys the keys the dimension dvar
  * of dim passes (0, share 1: the key is not that one). The keys of a CTE whose column is held to constants (`= c`, `= ANY (array)`) are those constants and their rows the share
  * the statistics of the fact give them; the keys of any other dimension are its rows times those PostgreSQL only guesses of it (sift_agg_lookup_keys_guess), each the mean rows of a key.
  */
-extern double sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, const IndexOptInfo *ix, const Var *fvar, RelOptInfo *dim, const Var *dvar, double *keys);
+extern double sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, AttrNumber lead, const Var *fvar, RelOptInfo *dim, const Var *dvar, double *keys);
 /*
  * The share of the granules (in *sel: of the rows) the quals of rel leave that do not read the key the parts of ix are sorted by first, at most cap: a join that keeps the granules of
  * some keys (sift_agg_join_key_share) keeps that share of them, as the parts hold the rows of each key ordered by the columns after it
  */
+extern double sift_agg_off_key_sel(PlannerInfo *root, RelOptInfo *rel, AttrNumber lead, double cap);
 extern double sift_agg_off_key_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, double cap, double *sel);
 
 extern double sift_agg_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows);
-/* the bytes a record of a row the groups spill takes: its length and set, then a tag, a header and the value of each key and aggregate (agg/group/rows.c) */
-#define SIFT_AGG_SPILL_ROW_FIXED		5
-#define SIFT_AGG_SPILL_VALUE_BYTES	12
-/* the bytes the table of the groups takes for each group it holds, over those of its slot and accumulators: a capacity of a power of two filled to 7/8, and the old table while it doubles */
-#define SIFT_AGG_GROUP_HEADROOM		1.75
 /* What the scan pays for the spill of the groups that do not fit the memory of a hash aggregate, priced as PostgreSQL prices its own; *need_bytes: the bytes of the groups */
 extern Cost sift_agg_group_spill_cost(const SiftAggSpec *spec, double groups, double rows, double *need_bytes);
 extern void sift_agg_agg_cost(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, double groups, Cost *startup, Cost *total);
@@ -98,6 +99,7 @@ typedef struct SiftAggAggPrice
 	double		budget_rows;	/* rows_in_units before F2 preagg scaling: the granules workers actually claim */
 	double		granule_rows;	/* the rows of a granule of the index: what a participant of a parallel scan claims at a time */
 	double		answered;		/* the share of the rows of the index its pre-aggregates answer (sift_agg_preagg_answered) */
+	double		range_prune;	/* the granule prune share from base/range/join-range quals before route/key_runs */
 } SiftAggAggPrice;
 
 /* the price of the scan of an index for a spec whose pruning and route are fixed: one for any groups, which the cost of the scan sets */

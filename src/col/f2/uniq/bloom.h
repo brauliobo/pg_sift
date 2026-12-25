@@ -96,26 +96,6 @@ sift_uniq_bloom_put(uint64 *words, uint32 nblocks, uint32 tag)
 	}
 }
 
-static inline bool
-sift_uniq_bloom_has(const uint64 *words, uint32 nblocks, uint32 tag)
-{
-	uint32		blk;
-	uint64		h2;
-	const uint64 *block;
-
-	if (nblocks == 0 || words == NULL)
-		return false;
-	sift_uniq_bloom_hashes(tag, nblocks, &blk, &h2);
-	block = &words[(Size) blk * SIFT_UNIQ_BLOOM_BLOCK_WORDS];
-	for (int j = 0; j < SIFT_UNIQ_BLOOM_PROBES; j++)
-	{
-		uint32		b = (uint32) ((h2 >> (9 * j)) & 511);
-
-		if ((block[b >> 6] & (UINT64CONST(1) << (b & 63))) == 0)
-			return false;
-	}
-	return true;
-}
 
 static inline bool
 sift_uniq_filter_parse(const void *buf, uint64 len, SiftUniqFilterHdr *hdr_out, const void **words_out)

@@ -63,11 +63,7 @@ extern QuarEntry sift_quar_local[QUAR_LOCAL];
 extern QuarShm *sift_quar_table(void);
 extern int	sift_quar_entries(void);
 extern void sift_quar_publish(QuarShm *q);
-extern void sift_quar_reap(QuarShm *q, const QuarEntry *gone, int n);
 extern bool sift_quar_is_sift_index(Relation rel);
-extern void sift_quar_spill_add(QuarShm *q, const QuarKey *key);
-extern bool sift_quar_spill_del(QuarShm *q, const QuarKey *key);
-extern bool sift_quar_spill_has(QuarShm *q, const QuarKey *key);
 extern bool sift_quar_is_spilled(Relation index);
 
 #endif

@@ -74,7 +74,9 @@ typedef struct SiftDerivedLinkHeader
 #define SIFT_DERIVED_GLOBAL_MEMBER (UINT32_C(1) << 2)
 #define SIFT_DERIVED_BASE_DICT_REF (UINT32_C(1) << 3)
 #define SIFT_DERIVED_GRANULE_PAYLOAD (UINT32_C(1) << 4)
+#define SIFT_DERIVED_UNSETTLED_DV (UINT32_C(1) << 6)
 #define SIFT_DERIVED_LOOKUP_REFS (UINT32_C(1) << 7)	/* the payload is a derived list that keeps its granule lookup requests */
+#define SIFT_DERIVED_RETAINED (UINT32_C(1) << 10)
 #define SIFT_DERIVED_PAYLOAD_SLICE (UINT32_C(1) << 13)	/* logical granule sub-range of a shared immutable physical payload */
 #define SIFT_DERIVED_CONTRIB_NODE (UINT32_C(1) << 14)	/* persistent CoW contribution tree internal node */
 
@@ -166,13 +168,36 @@ extern bool sift_test_legacy_part_tail;
 #define SIFT_F24_PLANNER_COST_SYNOPSIS (UINT64CONST(1) << 53)
 #define SIFT_F24_SCOPE_ABSORBED		(UINT64CONST(1) << 54)	/* the summary of a scope leaves out deleted rows it records and counts the column delta cells its optional trailer records, which a reader must not subtract or patch in again (col/f2/cube/absorbed.h) */
 #define SIFT_F24_COMPAT_MASK		(SIFT_F24_DERIVED_PAYLOAD_SLICES | SIFT_F24_BLOCKED_SECTIONS | SIFT_F24_COMPACT_VERS | SIFT_F24_LDEP_V2 | SIFT_F24_SMP2 | SIFT_F24_REVERSE_DEP_POSTINGS | SIFT_F24_CUBE_FAMILY_META | SIFT_F24_LOGICAL_LINEAGE | SIFT_F24_CONTRIB_TREE | SIFT_F24_SOA_PAG2 | SIFT_F24_PAG2_COMPACT | SIFT_F24_DERIVED_DIAGNOSTICS | SIFT_F24_REMOTE_OBJECT_V2 | SIFT_F24_MERGEABLE_STATS | SIFT_F24_FSM_STRUCT_HEAD | SIFT_F24_PREAGG_CELL_COUNTS | SIFT_F24_PLANNER_COST_SYNOPSIS | SIFT_F24_SCOPE_ABSORBED)
-#define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PACK_OWNERS | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR | SIFT_F21_COMPAT_MASK | SIFT_F23_COMPAT_MASK | SIFT_F24_COMPAT_MASK | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_TAIL | SIFT_COMPAT_PART_L1_COUNT)
+/*
+ * Format 2.5 required-to-read capability bits MUST be allocated starting at
+ * SIFT_F25_CAP_BASE_BIT (bit 55). Bit 63 is permanently reserved as
+ * SIFT_COMPAT_EXT_WORD for a future extended capability word.
+ */
+#define SIFT_F25_CAP_BASE_BIT		55
+#define SIFT_F25_PAG2_SEEK			(UINT64CONST(1) << 55)	/* PAG2 v9 sparse-entity seek directory, 64-cell micro-blocks, and 64-bit lead-key Bloom */
+#define SIFT_F25_SCOPE_OPT_SPLIT	(UINT64CONST(1) << 56)	/* SCT2 opt-split + OptStream v2 separated directory (SEC_SCOPE_OPT_DIR) and <= 64 KiB opt sub-chunks */
+#define SIFT_F25_SUBGRAN_MARKS		(UINT64CONST(1) << 57)	/* SEC_KEY_MARKS v2 sub-granule marks + framed sift_col chunks + SEC_TIME_DAYMASK */
+#define SIFT_F25_COL_LINEAGE_DIGEST	(UINT64CONST(1) << 58)	/* SEC_TRANSFORM_EVENT v2 per-granule attnum_bloom + per-column content digests */
+#define SIFT_F25_DERIVED_EPOCH_TREE	(UINT64CONST(1) << 59)	/* DerivedRootV4 CoW B-tree EpochTree + 48 B normalized physical-part slice records */
+#define SIFT_F25_COL_SYNOPSIS		(UINT64CONST(1) << 60)	/* optional Block 0 planner cardinality synopsis for sift_col / sift_table (col/f2/agg/synopsis.h) */
+#define SIFT_F25_SCOPE_SYNOPSIS		(UINT64CONST(1) << 61)	/* optional Block 0 planner summary synopsis for sift_scope (col/f2/scope/plan_synopsis.h) */
+#define SIFT_META_TAIL_SYNOPSIS_MASK (SIFT_F24_PLANNER_COST_SYNOPSIS | SIFT_F25_COL_SYNOPSIS | SIFT_F25_SCOPE_SYNOPSIS)
+#define SIFT_COMPAT_EXT_WORD		(UINT64CONST(1) << 63)	/* RESERVED: extended capability word */
+#define SIFT_F25_COMPAT_MASK		(SIFT_F25_PAG2_SEEK | SIFT_F25_SCOPE_OPT_SPLIT | SIFT_F25_SUBGRAN_MARKS | SIFT_F25_COL_LINEAGE_DIGEST | SIFT_F25_DERIVED_EPOCH_TREE | SIFT_F25_COL_SYNOPSIS | SIFT_F25_SCOPE_SYNOPSIS)
+#define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PACK_OWNERS | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR | SIFT_F21_COMPAT_MASK | SIFT_F23_COMPAT_MASK | SIFT_F24_COMPAT_MASK | SIFT_F25_COMPAT_MASK | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_TAIL | SIFT_COMPAT_PART_L1_COUNT)
 
 StaticAssertDecl(SIFT_F23_EXC_CLASS == (UINT64CONST(1) << 28), "bit 28 is permanently reserved");
 StaticAssertDecl(SIFT_F23_BLOCK_SECTIONS == (UINT64CONST(1) << 36), "bit 36 is permanently reserved");
 StaticAssertDecl(SIFT_F24_CAP_BASE_BIT == 37, "Format 2.4 capability bits must start at bit 37");
 StaticAssertDecl((SIFT_F24_COMPAT_MASK & ((UINT64CONST(1) << SIFT_F24_CAP_BASE_BIT) - 1)) == 0,
 				 "Format 2.4 capability bits must be >= SIFT_F24_CAP_BASE_BIT");
+StaticAssertDecl(SIFT_F25_CAP_BASE_BIT == 55, "Format 2.5 capability bits must start at bit 55");
+StaticAssertDecl(SIFT_F25_COL_LINEAGE_DIGEST == (UINT64CONST(1) << 58), "SIFT_F25_COL_LINEAGE_DIGEST must be bit 58");
+StaticAssertDecl(SIFT_F25_DERIVED_EPOCH_TREE == (UINT64CONST(1) << 59), "SIFT_F25_DERIVED_EPOCH_TREE is bit 59");
+StaticAssertDecl((SIFT_F25_COMPAT_MASK & ((UINT64CONST(1) << SIFT_F25_CAP_BASE_BIT) - 1)) == 0,
+				 "Format 2.5 capability bits must be >= SIFT_F25_CAP_BASE_BIT");
+StaticAssertDecl((SIFT_F25_COMPAT_MASK & SIFT_COMPAT_EXT_WORD) == 0,
+				 "bit 63 is permanently reserved as SIFT_COMPAT_EXT_WORD");
 
 /* Required to write: a bit this build does not know leaves the index readable and refuses a write or maintenance step */
 #define SIFT_ROCOMPAT_PREAGG_V2		(UINT64CONST(1) << 0)
@@ -256,6 +281,8 @@ extern Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode);
 extern Buffer sift_blk_new(Relation rel, BlockNumber blk);
 /* The relation reaches the highest of the blocks (extended with zeroed pages where it ends before): a later sift_blk_new of them, under a lock that excludes extension, only reads */
 extern void sift_blk_cover(Relation rel, const BlockNumber *blks, int n);
+/* Extend the relation with zeroed pages to nblocks and WAL-log the last page so standbys extend to match */
+extern void sift_blk_extend_logged(Relation rel, BlockNumber nblocks);
 /* Whether the relation already reaches every one of the blocks */
 extern bool sift_blk_covered(Relation rel, const BlockNumber *blks, int n);
 

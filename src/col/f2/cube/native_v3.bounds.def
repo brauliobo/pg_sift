@@ -41,9 +41,9 @@
     "col/f2/scope/lineage_handoff.c@plan_handoff_map",
     "col/f2/scope/lineage_handoff.c@plan_handoff_v3",
     "col/f2/scope/lineage_handoff.c@v3_coalesce_part_runs",
-    "col/f2/scope/refresh.c@add_v3_existing_slots",
-    "col/f2/scope/refresh.c@refresh_manifest_partition",
-    "col/f2/scope/refresh.c@refresh_parts"
+    "col/f2/scope/refresh_parts.c@add_v3_existing_slots",
+    "col/f2/scope/refresh_parts.c@refresh_manifest_partition",
+    "col/f2/scope/refresh_parts.c@sift_f2s_refresh_parts"
   ],
   "windows": 1,
   "inputs": {
@@ -84,9 +84,9 @@
     "plan_handoff_map.visits": "col/f2/scope/lineage_handoff.c@plan_handoff_map",
     "plan_handoff_v3.visits": "col/f2/scope/lineage_handoff.c@plan_handoff_v3",
     "coalesce_runs.visits": "col/f2/scope/lineage_handoff.c@v3_coalesce_part_runs",
-    "add_v3_slots.visits": "col/f2/scope/refresh.c@add_v3_existing_slots",
-    "refresh_manifest_part.visits": "col/f2/scope/refresh.c@refresh_manifest_partition",
-    "refresh_parts.visits": "col/f2/scope/refresh.c@refresh_parts"
+    "add_v3_slots.visits": "col/f2/scope/refresh_parts.c@add_v3_existing_slots",
+    "refresh_manifest_part.visits": "col/f2/scope/refresh_parts.c@refresh_manifest_partition",
+    "refresh_parts.visits": "col/f2/scope/refresh_parts.c@sift_f2s_refresh_parts"
   },
   "resources": [
     ["join_key_stream.visits", "count", "observed", "sum", "visit", null, "report"],

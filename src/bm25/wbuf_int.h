@@ -22,50 +22,6 @@
 #define RECSIZE_POS(nterms, termbytes, nfields, posbytes, has_empty) \
 	TYPEALIGN(4, REC_RAW_SIZE(nterms, termbytes, nfields) + sizeof(uint16) + \
 			  WBUF_POS_BMAP_BYTES(nterms, has_empty) + (posbytes))
-#define REC_NFIELDS(d)	(((d)->flags & SIFT_WBUF_FIELDDL) ? (d)->reserved : 0)
-#define REC_HASH(d)		((const uint32 *) ((const char *) ((d) + 1) + FDL_BYTES(REC_NFIELDS(d))))
-#define REC_HAS_POS(d)	(((d)->flags & SIFT_WBUF_POS) != 0)
-#define REC_POS_BASE(d)	((const char *) (d) + REC_RAW_SIZE((d)->nterms, (d)->termbytes, REC_NFIELDS(d)))
-
-static inline uint16
-rec_pos_hdr(const SiftWbufDocData *d)
-{
-	uint16		hdr;
-
-	memcpy(&hdr, REC_POS_BASE(d), sizeof(hdr));
-	return hdr;
-}
-
-static inline uint32
-rec_pos_bytes(const SiftWbufDocData *d)
-{
-	return rec_pos_hdr(d) & WBUF_POS_LEN_MASK;
-}
-
-static inline const uint8 *
-rec_pos_data(const SiftWbufDocData *d)
-{
-	uint16		hdr = rec_pos_hdr(d);
-
-	return (const uint8 *) (REC_POS_BASE(d) + sizeof(uint16) +
-							WBUF_POS_BMAP_BYTES(d->nterms, (hdr & WBUF_POS_HAS_EMPTY) != 0));
-}
-
-static inline Size
-rec_size_of(const SiftWbufDocData *d)
-{
-	Size		raw = REC_RAW_SIZE(d->nterms, d->termbytes, REC_NFIELDS(d));
-
-	if (!REC_HAS_POS(d))
-		return TYPEALIGN(4, raw);
-	{
-		uint16		hdr = rec_pos_hdr(d);
-
-		return TYPEALIGN(4, raw + sizeof(uint16) +
-						 WBUF_POS_BMAP_BYTES(d->nterms, (hdr & WBUF_POS_HAS_EMPTY) != 0) +
-						 (hdr & WBUF_POS_LEN_MASK));
-	}
-}
 
 /* The header of a page of a buffer of this format: the buffers of format 0 have the 256-bit bloom in it, those of SIFT_WBUF_FORMAT_WIDE a bloom of 8,192 bits after it */
 static inline Size
@@ -76,28 +32,10 @@ hdr_size(uint16 format)
 	return format >= SIFT_WBUF_FORMAT_WIDE ? sizeof(SiftWbufWideHeaderData) : sizeof(SiftWbufPageHeaderData);
 }
 
-/* Two probes in a bloom of nwords words (a power of two): the low bits of the hash, then the ones above them */
-static inline void
-bloom_probes(int nwords, uint32 h, uint32 *a, uint32 *b)
-{
-	uint32		bits = (uint32) nwords * 64;
-
-	*a = h & (bits - 1);
-	*b = (h >> pg_leftmost_one_pos32(bits)) & (bits - 1);
-}
-
-static inline void
-bloom_add(uint64 *bloom, int nwords, uint32 h)
-{
-	uint32		a,
-				b;
-
-	bloom_probes(nwords, h, &a, &b);
-	bloom[a >> 6] |= UINT64CONST(1) << (a & 63);
-	bloom[b >> 6] |= UINT64CONST(1) << (b & 63);
-}
-
 extern bool sift_wbuf_has_docs(Relation index, const SiftSegEntry *entry);
 extern void sift_wbuf_stamp_summary(Relation index, const SiftSegEntry *entry);
+extern void sift_wbuf_open_add(const RelFileLocator *loc, uint64 gen, uint64 ndocs, uint64 sum_dl);
+extern void sift_wbuf_open_clear(const RelFileLocator *loc, uint64 gen);
+extern bool sift_wbuf_open_totals(const RelFileLocator *loc, uint64 gen, uint64 *ndocs, uint64 *sum_dl);
 
 #endif							/* SIFT_WBUF_INT_H */

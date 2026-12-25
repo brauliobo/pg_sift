@@ -36,7 +36,6 @@ extern bool sift_scope_xs_on;
 extern SiftScopeExecStats sift_scope_xs;
 
 #define SIFT_XS_ADD(field, v)	do { if (sift_scope_xs_on) sift_scope_xs.field += (v); } while (0)
-#define SIFT_XS_CACHE(c, found)	do { if (sift_scope_xs_on) { if (found) sift_scope_xs.c.hit++; else sift_scope_xs.c.miss++; } } while (0)
 #define SIFT_XS_MASK(kept)		do { if (sift_scope_xs_on) { sift_scope_xs.l1_mask_scans++; sift_scope_xs.l1_mask_granules += (kept); } } while (0)
 #define SIFT_XS_WHY(field, why)	do { if (sift_scope_xs_on && sift_scope_xs.field == NULL) sift_scope_xs.field = (why); } while (0)
 

@@ -41,7 +41,6 @@ extern void sift_tdigest_free(SiftTDigest *td);
 extern void sift_tdigest_add(SiftTDigest *td, double x);
 extern void sift_tdigest_add_batch_f64(SiftTDigest *td, const double *vals, const uint64 *valid, uint16 n);
 
-extern void sift_tdigest_compress(SiftTDigest *td);
 extern void sift_tdigest_merge(SiftTDigest *dst, const SiftTDigest *src);
 
 extern uint64 sift_tdigest_count(const SiftTDigest *td);

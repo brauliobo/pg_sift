@@ -53,6 +53,11 @@ typedef struct SiftF2Rel
 } SiftF2Rel;
 
 extern SiftF2Rel *sift_f2_rel(Relation index);
+static inline bool
+sift_f2_rel_has_embedded_preagg(Relation rel)
+{
+	return rel != NULL && rel->rd_rel->relkind == RELKIND_INDEX && sift_f2_rel(rel)->spec.preagg;
+}
 /* Clone declarations and schema metadata into cx. The caller owns the leaf layout. */
 extern SiftPartSpec sift_part_spec_clone_options(const SiftPartSpec *src, MemoryContext cx);
 extern const char *sift_f2_scope_key_order(Relation index, const SiftColRel *r);
@@ -160,7 +165,10 @@ struct SiftF2Store;
 
 /* VACUUM, after its compactions: what pins the high-water mark above the free space under it (a part, a scope summary, a projection part, the pages of a projection directory) is rewritten into that space, so that the cut of the file can take its old place (f2_tail.c) */
 extern void sift_f2_tail_relocate(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut);
-extern bool sift_f2_tail_relocate_ex(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, bool *lock_skipped);
+extern bool sift_f2_tail_relocate_ex(Relation rel, const struct SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint64 skip_gen_from, bool *lock_skipped);
+extern bool sift_f2_tail_rehome_settled(Relation rel);
+extern void sift_tail_write_preferred(Relation rel, const SiftExtent *ext, int n, void (*write_fn)(void *arg), void *arg);
+extern bool sift_tail_write_below_cut(Relation rel, uint64 want_blocks, BlockNumber cut, struct SiftUncommittedGuard *guard, void (*write_fn)(void *arg), void *arg);
 
 /* May a part hold a key of one of the ranges (by the exact bounds of its keys) */
 extern bool sift_f2_entry_overlaps(const SiftPartitionEntry *e, const SiftF2KeySet *ks);

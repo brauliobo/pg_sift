@@ -31,11 +31,6 @@ typedef struct SiftVersV2Hdr
 
 StaticAssertDecl(sizeof(SiftVersV2Hdr) == 16, "SiftVersV2Hdr must be 16 bytes");
 
-static inline uint64
-sift_vers_v2_idx_bytes(uint64 nrows, uint8 bit_width)
-{
-	return bit_width == 0 ? 0 : (nrows * (uint64) bit_width + 7) / 8;
-}
 
 static inline uint64
 sift_vers_v2_indices_off(uint32 palette_n)

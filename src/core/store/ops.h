@@ -26,8 +26,6 @@
 #include "core/scan_types.h"
 #include "core/sift.h"
 
-#define SIFT_STORE_OPS_MAX	8
-
 struct SiftCardStatsView;
 struct SiftClause;
 struct SiftColSchema;
@@ -148,11 +146,14 @@ typedef struct SiftPreaggOps
 	bool		(*keeps_cubes) (Oid relid, bool is_table);
 	double		(*answered) (Oid relid, bool is_table, const struct SiftAggSpec *spec, List *quals);
 	double		(*stored_share) (const struct SiftAggSpec *spec);
+	Cost		(*stored_read_cost) (const struct SiftAggSpec *spec, double rows, double stored, Oid *summary_oid_out);
 	bool		(*cohort_worth_stored) (const struct SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
 } SiftPreaggOps;
 
+#include "core/store/meas_mask.h"
+
 /* The leaves of the facts the summary of a scope keeps, as columns of the relation that keeps it (the attribute of a table, the position in an index) */
-#define SIFT_SCOPE_LAYOUT_MEAS	32
+#define SIFT_SCOPE_LAYOUT_MEAS	SIFT_SCOPE_MEAS_CAP
 #define SIFT_SCOPE_LAYOUT_DIMS	8
 #define SIFT_SCOPE_DIM_VALUES	32	/* the most values a dimension of the summary keeps: a column of more is no dimension */
 #define SIFT_SCOPE_LAYOUT_ROLLUPS 4
@@ -182,6 +183,21 @@ typedef struct SiftScopeLayoutRollup
 	uint8		dim[3];
 } SiftScopeLayoutRollup;
 
+#define SIFT_SCOPE_LAYOUT_LIST_CUBES	4
+#define SIFT_SCOPE_LAYOUT_LC_STR		3
+#define SIFT_SCOPE_LAYOUT_LC_VAL		2
+
+typedef struct SiftScopeLayoutListCube
+{
+	uint16		parent_leaf;
+	uint8		nstr;
+	uint8		nval;
+	uint8		complete;
+	uint16		str_leaf[SIFT_SCOPE_LAYOUT_LC_STR];
+	uint16		val_leaf[SIFT_SCOPE_LAYOUT_LC_VAL];
+	uint8		val_is_float[SIFT_SCOPE_LAYOUT_LC_VAL];
+} SiftScopeLayoutListCube;
+
 typedef struct SiftScopeLayout
 {
 	uint64		summary_gen;
@@ -190,20 +206,23 @@ typedef struct SiftScopeLayout
 	int			member_col;
 	int			time_col;		/* 0: none */
 	bool		has_entity_month;
+	bool		has_em_day_masks;
 	bool		has_dsets;
 	int			nmeas;
 	int			meas_col[SIFT_SCOPE_LAYOUT_MEAS];
 	int			meas_path[SIFT_SCOPE_LAYOUT_MEAS];	/* 1 + the leaf of a shredded measure, 0 for an attribute */
 	char		meas_key[SIFT_SCOPE_LAYOUT_MEAS][64];
-	uint32		float_meas;
-	uint32		bin_meas;
-	uint32		complete_map_meas;	/* bit per slot: map leaf is completely covered with 0 exceptions/JNULL */
+	SiftMeasMask float_meas;
+	SiftMeasMask bin_meas;
+	SiftMeasMask complete_map_meas;	/* bit per slot: map leaf is completely covered with 0 exceptions/JNULL */
 	double		bin_cut[SIFT_SCOPE_LAYOUT_MEAS][2];
 	uint8		meas_scale[SIFT_SCOPE_LAYOUT_MEAS];	/* a numeric measure: the digits after the point of its scaled integer */
 	int			ndims;
 	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
 	int			nrollups;
 	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
+	uint8		nlist_cubes;
+	SiftScopeLayoutListCube list_cubes[SIFT_SCOPE_LAYOUT_LIST_CUBES];
 } SiftScopeLayout;
 
 /*
@@ -239,6 +258,7 @@ typedef struct SiftScopeOps
 {
 	bool		(*readable) (Relation rel);
 	SiftScopeReadiness (*readiness) (Relation rel, Snapshot snap);
+	SiftScopeReadiness (*derived_readiness) (Relation base, Relation summary, Snapshot snap);
 	int			(*nscopes) (Relation rel);
 	bool		(*layout) (Relation rel, int ord, SiftScopeLayout *out);
 	bool		(*derived_layout) (Relation base, Relation summary, SiftScopeLayout *out);
@@ -257,11 +277,13 @@ typedef struct SiftScopeOps
 	bool		(*members_covered) (Oid base_oid, Oid summary_oid, int ord, int64 key, const int64 *vals, int nvals);
 	bool		(*key_summary_state) (Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys,
 									  bool *published, int *dirty_members, double *dirty_lookup_pages);
+	bool		(*route_share_est) (Oid summary_oid, int ord, const int64 *keys, int nkeys, double *share_out);
 	const struct SiftScopeRouter *(*build_router) (Relation index, Relation summary, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx);
 	const struct SiftScopeRouter *(*build_member_router) (Relation index, Relation summary, int ord, Snapshot snap, const int64 *members, int nmembers, MemoryContext cx);
 	uint32		(*router_nparts) (const struct SiftScopeRouter *r);
 	void		(*router_counts) (const struct SiftScopeRouter *r, int64 *kept, int64 *total);
 	bool		(*router_equal) (const struct SiftScopeRouter *a, const struct SiftScopeRouter *b);
+	const struct SiftScopeRouter *(*router_intersect) (const struct SiftScopeRouter *a, const struct SiftScopeRouter *b, MemoryContext cx);
 	bool		(*probe_members) (Relation index, Relation summary, int ord, Snapshot snap,
 								  const int64 *keys, int nkeys, const int64 *members, int nmembers, bool *keep);
 } SiftScopeOps;
@@ -406,6 +428,7 @@ typedef struct SiftJsonbOps
 								 * no numeric read as datums) */
 	bool		array_length;	/* the scan reads jsonb_array_length of a list the paths option declares as a member whose leaf is the group of the list (SiftAggCol.jmember), and raises PostgreSQL's error for a value that is no array */
 	bool		unnest_keys;	/* its unnest reads whether a document has a key (SIFT_AGG_JPRES_VATT) beside the elements, from the chunks of the leaf of the key */
+	bool		(*paths_plan_cheap) (Relation rel, bool is_table);
 	bool		(*paths_exact) (Relation rel, bool is_table, const Bitmapset *paths);
 	bool		(*recordset_exact) (Relation rel, bool is_table, int group_leaf, const Bitmapset *paths);
 	bool		(*float8_paths_bounded) (Relation rel, bool is_table, const Bitmapset *paths, double limit);

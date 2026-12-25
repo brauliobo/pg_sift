@@ -50,23 +50,6 @@ typedef struct SiftXlCddirNewHdr
 
 StaticAssertDecl(offsetof(SiftXlCddirNewHdr, prefix) == 16, "legacy directory WAL header must be 16 bytes");
 
-static inline uint16
-sift_cddir_xlog_anchor_bits(const SiftColDeltaAnchor *a)
-{
-	uint16		f = 0;
-
-	if ((a->flags & SIFT_CDLA_DIRTY_TIME0) != 0)
-		f |= SIFT_XL_CDDIR_DIRTY_T0;
-	if ((a->flags & SIFT_CDLA_DIRTY_TIME1) != 0)
-		f |= SIFT_XL_CDDIR_DIRTY_T1;
-	if ((a->flags & SIFT_CDLA_DIRTY_SCOPE) != 0)
-		f |= SIFT_XL_CDDIR_DIRTY_SC;
-	if ((a->flags & SIFT_CDLA_TID_ONLY) == 0)
-		f |= SIFT_XL_CDDIR_LEAVES;
-	else
-		f |= SIFT_XL_CDDIR_TID_ONLY;
-	return f;
-}
 
 extern void sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddirAppend *rec,
 								   const SiftXlCddirNewHdr *newhdr, const SiftColDeltaDirEntry *ents,

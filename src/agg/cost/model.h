@@ -11,19 +11,8 @@
 
 #include "nodes/nodes.h"
 
-#define SIFT_DIRECT_MAX			65536
-/* the bytes of a table of groups the private cache of a core holds, and the last level cache: past the first a lookup starts missing, past the second each one costs SIFT_LLC_MISS_FACTOR */
-#define SIFT_L2_EST_BYTES		(512.0 * 1024.0)
-#define SIFT_LLC_EST_BYTES		(16.0 * 1024.0 * 1024.0)
-#define SIFT_LLC_MISS_FACTOR	2.5
-/* the part of a worker that is not lost to the barrier of the two-phase merge and the traffic of the shared partitions */
-#define SIFT_PAR_EFFICIENCY		0.85
-/* a parallel plan must be this much cheaper than the serial one: the launch of the workers and the merge of their groups cost tens of milliseconds the plan prices only in part */
-#define SIFT_PAR_MIN_GAIN		0.15
 /* the operators the scan spends before its first row: the source opened and its first unit decoded (0.1 ms measured warm), and for each partition it reads, the open of its own index (40 us) */
 #define SIFT_OPEN_OPS			40000.0
-/* A stored map expansion opens the element lanes directly, without preparing parent tuples for the function scan. */
-#define SIFT_OPEN_MAP_OPS		20000.0
 /* 0.6M warm instructions out of 4.6M on the dirty-pages scan, including its first part. */
 #define SIFT_CACHED_OPEN_OPS	7000.0
 #define SIFT_OPEN_PART_OPS		7000.0
@@ -31,8 +20,6 @@
 #define SIFT_OPEN_F2_PART_OPS	1000.0
 /* the operators of a page of a scope summary its read finds in the buffers: the pin and the search of the page and the decode of the cube it holds (0.5 us warm) */
 #define SIFT_SCOPE_PAGE_OPS		200.0
-/* the operators of the fetch of one row of a sift_table by its tag: its locate in the row index, the pin of its part and the decode of its cells (1.3 us warm, six rows of its sequential scan) */
-#define SIFT_TABLE_FETCH_OPS	32.0
 /* ... and of its visibility alone, the vet of a row that decodes no cell (0.25 us warm) */
 #define SIFT_TABLE_VET_OPS		8.0
 /*
@@ -41,9 +28,6 @@
  */
 #define SIFT_PG_PATTERN_OPS		12.0
 #define SIFT_PG_ARRAY_MATCH_OPS	9.0
-/* a level of the binary search of the constants of an IN list a row is tested against (5.8 ns warm, the branch of each level mispredicted), and the span of the values of a chunk below which the test is a bitmap (SET_BITMAP_BITS of col/granule/cfilt/kern.c) */
-#define SIFT_IN_LEVEL_OPS		2.3
-#define SIFT_IN_BITMAP_SPAN		262144.0
 /* the operators per 64 bytes of the image of an array a unit hashes, interns and inflates the first time it meets it (2.3 ns a byte for text elements, 1.1 for integers, warm) */
 #define SIFT_ARRAY_INTERN_OPS	45.0
 /* the operators of a row a qual PostgreSQL evaluates reads an array of: the image of the row looked up in the batch and its entry resolved to the array (about 170 instructions); a scan of
@@ -56,12 +40,6 @@
  * 30,000 and 500 groups); a state of a fixed size (sum and avg of a numeric) folds for its transition function alone */
 #define SIFT_GEN_STATE_OPS		3.5
 #define SIFT_DISTINCT_ROW_OPS	3.0
-/* the operators of a probe of the table of a dimension and of a row loaded into it, in its hash form and in its dense form (agg/star/dense.h), which neither hashes nor compares
- * a key: 21 ns less a fact row of 128, 17 ns less a row loaded of 157, measured on 50,000 fact rows and 20,000 keys */
-#define SIFT_STAR_PROBE_OPS			1.0
-#define SIFT_STAR_DENSE_PROBE_OPS	0.5
-#define SIFT_STAR_LOAD_OPS			2.0
-#define SIFT_STAR_DENSE_LOAD_OPS	1.0
 /*
  * a btree scan of a table the cache holds: the descent of the index to a key (1.1 us warm: 1,400 probes of one row each ran 2.26 ms), and the visit of a page of the heap its next entry is on
  * (0.28 us: an entry of rows scattered over the pages took 0.52 us, one of rows that share pages 0.24 us); the entry and its row cost cpu_index_tuple_cost and cpu_tuple_cost
@@ -73,7 +51,6 @@
  * of 20,000 rows read whole), and a comparison of two strings under a collation other than C at each level of a descent (4.4 us a key under an ICU collation)
  */
 #define SIFT_SUBSELECT_RUN_OPS	60.0
-#define SIFT_COLLATE_CMP_OPS	3.0
 
 typedef struct SiftCostInputs
 {
@@ -89,8 +66,6 @@ typedef struct SiftCostInputs
 } SiftCostInputs;
 
 #define SIFT_COST_R_BW_CPU		12.0
-/* the work of a byte of an array image a granule interns as a new dictionary entry over a byte of a column of numbers: its zstd frame inflated, 3.3 ns a byte warm against 0.37 */
-#define SIFT_IMAGE_INFLATE		9.0
 
 /* The share of the pages of a relation that is neither in shared buffers nor in the cache of the operating system (effective_cache_size): what f_cold is for a scan of it */
 extern double sift_agg_cold_share(double pages);

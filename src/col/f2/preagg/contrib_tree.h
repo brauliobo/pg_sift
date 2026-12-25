@@ -72,24 +72,6 @@ typedef struct SiftPreaggContribSecHdr
 	SiftPreaggContribDesc self;
 } SiftPreaggContribSecHdr;
 
-static inline uint64
-sift_contrib_node_gen(uint32 level, uint32 ordinal)
-{
-	return SIFT_DERIVED_CONTRIB_GEN_BASE | ((uint64) level << 48) | (uint64) ordinal;
-}
-
-static inline uint32
-sift_contrib_node_level(const SiftDerivedRecord *r)
-{
-	return r->link.src_ndead >> 16;
-}
-
-static inline uint32
-sift_contrib_node_nchildren(const SiftDerivedRecord *r)
-{
-	return r->link.src_ndead & UINT32_C(0xFFFF);
-}
-
 struct SiftPreaggIndexSpec;
 
 typedef struct SiftContribTreeOut

@@ -1,81 +1,17 @@
 /*
- * col/f2/agg/scope/lookup.h - runtime hash lookup and mergeable aggregate
- * state combining for deferred unique lookup joins over stored scope summaries.
+ * col/f2/agg/scope/lookup.h - deferred unique lookup joins over stored scope summaries
+ * (state & hash tables owned by Rust in `r3_f2su_ffi::scope_lookup`).
  */
 #ifndef SIFT_COL_F2_AGG_SCOPE_LOOKUP_H
 #define SIFT_COL_F2_AGG_SCOPE_LOOKUP_H
 
 #include "col/f2/agg/scope/topn_ext.h"
 
-typedef struct SiftScopeLookupKeyExec
-{
-	uint8		kind;
-	Oid			coll;
-	FmgrInfo   *eq;
-	FmgrInfo   *hash;
-} SiftScopeLookupKeyExec;
+typedef struct SiftScopeLookupState SiftScopeLookupState;
 
-typedef struct SiftScopeLookupTable
-{
-	int			nkeys;
-	int			nout;
-	SiftScopeLookupKeyExec keys[SCOPE_LOOKUP_MAX_KEYS];
-	uint32		mask;
-	uint8	   *used;
-	int64	   *ikeys;
-	Datum	   *tkeys;
-	Datum	   *vals;
-	bool	   *nulls;
-} SiftScopeLookupTable;
-
-typedef struct SiftScopeLookupState
-{
-	MemoryContext cx;
-	SiftScopeLookupTable *tables;
-	SiftScopeDimGroupExec *groups;
-	Datum	   *map_key_datums;
-	Datum	  **map_null_vals;
-	bool	  **map_null_nulls;
-} SiftScopeLookupState;
-
-struct LookupBucket;
-
-typedef struct SiftScopeLookupAccum
-{
-	Datum		key;
-	ScopeTimeGrain grain;
-	int			slot_grp[SIFT_SCOPE_LAYOUT_MEAS];
-	int			grp_rep[SIFT_SCOPE_LAYOUT_MEAS];
-	uint32		ht_cap;
-	uint32		nb;
-	uint32	   *ht;
-	struct LookupBucket *buckets;
-	Size		entry;
-	Size		budget;
-	Datum	   *dvals;
-	bool	   *dnulls;
-	Datum	   *lvals;
-	bool	   *lnulls;
-	uint64		float_meas;
-	bool		has_float_meas;
-	bool		has_dist;
-	int32		member_seq;
-} SiftScopeLookupAccum;
-
-extern uint32 sift_f2_scope_lookup_tuple_hash(const SiftScopeLookupTable *tbl, const int64 *ik, const Datum *tk);
-extern bool sift_f2_scope_lookup_tuple_eq(const SiftScopeLookupTable *tbl, uint32 slot, const int64 *ik, const Datum *tk);
 extern bool sift_f2_scope_lookup_prepare(CustomScanState *css, const ScopeSpec *sp,
 										 SiftScopeLookupState **out);
 extern void sift_f2_scope_lookup_free(SiftScopeLookupState **ls);
-extern bool sift_f2_scope_lookup_accum_init(SiftScopeLookupAccum *acc, const ScopeSpec *sp,
-											const SiftScopeDimExt *ext, Datum key,
-											ScopeTimeGrain grain, bool *inexact);
-extern void sift_f2_scope_lookup_accum_add(SiftScopeLookupAccum *acc, const ScopeSpec *sp,
-										   SiftF2Scope *sc, const SiftScopeDimExec *dx,
-										   const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
-										   int64 member_id, int32 bucket, bool is_member, bool *inexact);
-extern void sift_f2_scope_lookup_accum_emit(const SiftScopeLookupAccum *acc, const ScopeSpec *sp,
-											const SiftScopeDimExt *ext, SiftScopeEmitRow emit, void *arg);
 extern bool sift_f2_scope_lookup_read_member(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeDimExec *dx,
 											 const SiftScopeDimExt *ext, ScopeTimeGrain grain,
 											 const SiftScopeMonthWindow *w, int64 key, Datum kdatum, uint32 nkeys,

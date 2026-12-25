@@ -41,9 +41,6 @@ extern void sift_agg_shared_dim_abort(SiftAggSharedDim *h);
 
 typedef struct SiftAggResid SiftAggResid;
 
-/* The conditions a batch is tested with: those of the whole join (SIFT_AGG_RESID_JOIN, x->resid) and those of the ON clause of dimension d (x->on[d]) */
-#define SIFT_AGG_RESID_JOIN	(-1)
-
 /* The evaluators of x->resid and x->on, in cx; NULL when the join has no such condition */
 extern SiftAggResid *sift_agg_resid_new(MemoryContext cx, const SiftAggExt *x);
 extern void sift_agg_resid_free(SiftAggResid *r);

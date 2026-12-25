@@ -29,8 +29,11 @@
 
 #define SIFT_SEC_DECOMP_MAX 135266304
 #define SIFT_DROP_PAGE_EVENTS 1024
+#define SIFT_ROUTE_MEMO_MAX 256
 
 #define SIFT_LIMITS(X) \
+	X(route_memo_entries, "SIFT_ROUTE_MEMO_MAX", "core/limits.h", SIFT_ROUTE_MEMO_MAX, "entries", \
+	  "entries cached per cross-cycle scope route memo table before reset", "the memo table resets and recomputes on the next lookup", "-", 1) \
 	X(retry_tries, "-", "core/retry.h", 64, "attempts", "optimistic writes and reads", "serialization failure", "-", 1) \
 	X(chain_tries, "-", "core/retry.h", 1048576, "versions", "row version traversal", "serialization failure", "-", 1) \
 	X(scope_batch_granules, "SLOT_BATCH_MAX_GRANS", "col/f2/scope/int.h", SLOT_BATCH_MAX_GRANS, "granules", \
@@ -65,7 +68,7 @@
 	  "the scan reads the units, and the planner prices no walk of the array (the rows are the same)", "-", 1) \
 	X(layout_leaves, "SIFT_COLSRC_MAX_LEAVES", "col/f1/src_meta.h", SIFT_COLSRC_MAX_LEAVES, "leaves", \
 	  "leaves of the layout of one scan", "normal plan", "-", 1) \
-	X(merge_disk_peak, "-", "col/f1/maint/maint.c", 2, "times the live index", \
+	X(merge_disk_peak, "-", "col/f1/maint/int.h", 2, "times the live index", \
 	  "disk the index needs while a merge or a rewrite runs: the output is written before the inputs are freed (measured 2.02, 1.86 and 2.07 times the live index), and the next VACUUM gives the end of the file back", "the step fails with PostgreSQL's disk-full error before it replaces a segment", "-", 0) \
 	X(col_leaves, "SIFT_COL_MAX_COLS", "col/api/format.h", SIFT_COL_MAX_COLS, "leaves", \
 	  "leaf slots of a sift_col index of format major 1 and columns of a sift_table of format major 1 (127 are usable)", "CREATE INDEX, CREATE TABLE or ALTER TABLE rejected", "-", 1) \
@@ -88,13 +91,13 @@
 	X(par_build_rows, "PAR_BUILD_ROWS", "col/f1/build_par.c", 150000, "rows", \
 	  "rows a participant of a parallel CREATE INDEX of a sift_col index takes at the least (a worker is launched for each further 150,000 rows of the table)", \
 	  "fewer workers are launched, down to the build of the leader alone: one segment", "max_parallel_maintenance_workers, the parallel_workers option of the table", 1) \
-	X(pre_census_units, "-", "col/f1/rel_cache.c", 16, "units", \
+	X(pre_census_units, "-", "col/f1/pg_hooks_b.c", 16, "units", \
 	  "units of each segment of an index whose pre-aggregate sections its census counts (spread over the segment)", \
 	  "the share of the units that hold a section is that of the units counted; a segment of fewer units is counted whole", "-", 1) \
 	X(dict_lookup_min, "CDICT_LOOKUP_MIN", "col/f1/seg_write/int.h", 1024, "strings", \
 	  "strings a segment dictionary needs before it is written in blocks (and with the codes in byte order for a lookup structure), so that a fetch or a lookup reads it in place (column format minor 14)", \
 	  "the dictionary is written in the compact form and a fetch or a lookup loads it whole", "dict_lookup option", 1) \
-	X(dict_tsig_min, "CDICT_TSIG_MIN_KB", "col/f1/seg_write/dict.c", 1024, "kB", \
+	X(dict_tsig_min, "CDICT_TSIG_MIN_KB", "rust/crates/sift-ffi/src/r3_f1_bm_ffi/seg_write/dict.rs", 1024, "kB", \
 	  "bytes of the strings a segment dictionary in blocks needs before it is written with a trigram signature of each block, once the dictionary of its leaf, scaled to the index, no longer fits the parsed ones a backend keeps (dict_cache_kb), so that a substring test reads the blocks that may hold the part and not all of them (column format minor 29)", \
 	  "no signature: a substring test reads every block of the dictionary", "-", 1) \
 	X(lst_min_units, "LST_MIN_UNITS", "col/f1/seg_write/int.h", 64, "units", \
@@ -103,7 +106,7 @@
 	X(mirror_bytes, "SEG_MIRROR_BYTES", "col/f1/seg_write/int.h", 6144, "bytes", \
 	  "bytes of the header page of a segment that keep a copy of the small structures a plan and a first read of the segment open (the schema and the unit directory, the point directories, the order headers, the headers of the pre-aggregates), so that they cost no pages of their own", \
 	  "no copy: each of them is read from its own page of the segment", "-", 1) \
-	X(lst_share_div, "LST_SHARE_DIV", "col/f1/seg_write/seg_write.c", 33, "1/n of a segment", \
+	X(lst_share_div, "LST_SHARE_DIV", "rust/crates/sift-ffi/src/r3_f1_bm_ffi/seg_write/finish.rs", 33, "1/n of a segment", \
 	  "the share of its segment a leaf statistics block may take: a segment whose block would take more than 1/n of its bytes (3% at 33; units of a few rows and many leaves) keeps none", \
 	  "no statistics block: the plan reads the zone arrays of the segment", "-", 1) \
 	X(int_digits, "SIFT_COL_MAX_SCALE", "col/api/leaf.h", SIFT_COL_MAX_SCALE, "digits", \
@@ -153,13 +156,13 @@
 	X(eset_rows, "SIFT_ESET_ROWS", "col/f1/spool.h", SIFT_ESET_ROWS, "entries", \
 	  "the entries of one order array that a segment writer keeps in memory (16 bytes each, a leaf holds the entries of its values and of its NULL rows apart) before it writes them to a temp file as a sorted run", \
 	  "none: past it the entries go to temp files (an error only from temp_file_limit or a full disk)", "-", 1) \
-	X(wide_dict_bytes, "-", "table/f1/reader_read.c", 1073741823, "bytes", \
+	X(wide_dict_bytes, "-", "table/f1/gscan_reader_pg.c", 1073741823, "bytes", \
 	  "the distinct values of a wide column (a numeric past 18 digits, an unconstrained numeric, money, an interval) in the rows of one unit of a sift_table, as the scan keeps them to compare and group", \
 	  "ERROR 54000 naming the column", "-", 1) \
 	X(max_segments, "SIFT_DIR_POLICY_MAX", "core/f1/page.h", SIFT_DIR_POLICY_MAX, "segments", \
 	  "directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768", \
 	  "writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE)", "-", 1) \
-	X(run_resident_bytes, "-", "bm25/runs/reader.c", 67108864, "bytes", \
+	X(run_resident_bytes, "-", "bm25/bridge/runs_host.c", 67108864, "bytes", \
 	  "resident bytes of one parallel BM25 run at the default maintenance_work_mem, further limited by the shared arena", "the rest goes to a temporary file", "maintenance_work_mem", 1) \
 	X(term_bytes, "SIFT_MAX_TERM_BYTES", "core/sift.h", SIFT_MAX_TERM_BYTES, "bytes", \
 	  "a BM25 token", "the token is its first 236 bytes and a hash of all of it", "-", 1) \
@@ -173,7 +176,7 @@
 	  "prefix_index option", "option rejected at CREATE INDEX", "prefix_index option", 1) \
 	X(write_buffer_kb, "SIFT_DEFAULT_WRITE_BUFFER_LIMIT", "core/sift.h", SIFT_DEFAULT_WRITE_BUFFER_LIMIT, "kB", \
 	  "default write buffer; a sift_table row that does not fit it is accepted with sift.table_wide_rows (on)", "ERROR 54000 for a larger sift_table row only when sift.table_wide_rows is off (on, the default: up to 1 GB)", "sift.table_wide_rows", 1) \
-	X(table_vblocks, "-", "table/f1/wbuf.c", 4294967294, "blocks", \
+	X(table_vblocks, "-", "table/f1/core_pg.c", 4294967294, "blocks", \
 	  "virtual blocks of TIDs of a sift_table, never reused (sift.table_space: vblocks_left)", "ERROR 54000, VACUUM FULL renumbers them", "-", 1) \
 	X(query_bytes, "SIFT_QUERY_MAX_BYTES", "bm25/query/query.h", SIFT_QUERY_MAX_BYTES, "bytes", \
 	  "length of a search query", "ERROR 54000", "-", 1) \
@@ -195,7 +198,7 @@
 	  "longest wait before a failing background maintenance retries", "retried once an hour", "-", 1) \
 	X(semi_set, "SIFT_SEMI_MAX_SET", "bm25/planner/planner.h", 65536, "rows", \
 	  "rows of a table whose joined keys a ranked scan tests the INCLUDE column against (the planner offers a table of at most this many rows, the scan stops at this many keys)", "the join keeps every row the scan returns (the rows of the table are checked after it, as without INCLUDE columns)", "-", 1) \
-	X(fold_bytes, "FOLD_MAX_LEN", "bm25/analyze/scan.h", 715827882, "bytes", \
+	X(fold_bytes, "FOLD_MAX_LEN", "bm25/bridge/int.h", 715827882, "bytes", \
 	  "a text a word or a keyword of a sift_bm25 index is case or accent folded from (three bytes of folding a byte must have an int length)", "ERROR 54000", "-", 1) \
 	X(key_store_codes, "SIFT_KEYSTORE_MAX_CODES", "col/keystore/keystore.h", SIFT_KEYSTORE_MAX_CODES, "codes", \
 	  "keys of a scope key store (the distinct text, varchar or uuid values of a scope key column)", \
@@ -212,26 +215,26 @@
 	X(shared_tables, "DIR_ENTRIES", "core/shm/dsmreg.c", 1024, "tables", \
 	  "named shared tables (caches and registries in dynamic shared memory) of the libraries loaded in the server at one time; a table lasts as long as a backend maps it", \
 	  "the table is not made and the backend goes without that cache (sift.shared_memory() says why)", "-", 1) \
-	X(arena_slots, "ARENA_SLOTS", "col/f1/wbuf/arena.c", 256, "write buffers", \
+	X(arena_slots, "ARENA_SLOTS", "col/f1/wbuf/pg.c", 256, "write buffers", \
 	  "write buffers of sift_col indexes that keep the values of their rows in the shared arena at one time (the test hook is sift._test_arena_slots)", \
 	  "a row that finds no slot is written as a record that holds its values; the buffer written longest ago is sealed to give its slot back", "-", 1) \
-	X(progress_attempts, "PROGRESS_ATTEMPTS", "core/progress.c", 3, "attempts", \
+	X(progress_attempts, "PROGRESS_ATTEMPTS", "rust/crates/sift-ffi/src/r3_core_ffi/progress.rs", 3, "attempts", \
 	  "attempts to copy a coherent checkpoint", "report the lost checkpoint in registry health", "-", 0) \
 	X(progress_cells, "PROGRESS_CELLS", "core/progress_internal.h", 5, "resources", \
 	  "declared metrics per participant in a phase", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_depth, "PROGRESS_DEPTH", "core/progress.c", 8, "operations", \
+	X(progress_depth, "PROGRESS_DEPTH", "rust/crates/sift-ffi/src/r3_core_ffi/progress.rs", 8, "operations", \
 	  "nested operations reported in a backend", "continue the operation and mark reporting incomplete", "-", 0) \
 	X(progress_history, "PROGRESS_HISTORY", "core/progress_internal.h", 31, "snapshots", \
 	  "phase snapshots of the last operation in a session", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_pages, "PROGRESS_PAGES", "core/progress.c", 64, "pages", \
+	X(progress_pages, "PROGRESS_PAGES", "rust/crates/sift-ffi/src/r3_core_ffi/progress.rs", 64, "pages", \
 	  "page deliveries between live checkpoints", "publish all pending counters", "-", 0) \
 	X(progress_participants, "PROGRESS_PARTICIPANTS", "core/progress_internal.h", 5, "processes", \
 	  "leader and worker records per operation", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_summary, "PROGRESS_SUMMARY", "core/progress.c", 65536, "bytes", \
+	X(progress_summary, "PROGRESS_SUMMARY", "host_pg/core_cache_prog.c", 65536, "bytes", \
 	  "storage for the last operation of a session", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_total, "PROGRESS_TOTAL", "core/progress.c", 528384, "bytes", \
+	X(progress_total, "PROGRESS_TOTAL", "host_pg/core_cache_prog.c", 528384, "bytes", \
 	  "shared progress segment including its header", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_slots, "PROGRESS_SLOTS", "core/progress.c", 256, "jobs", \
+	X(progress_slots, "PROGRESS_SLOTS", "host_pg/core_cache_prog.c", 256, "jobs", \
 	  "operations that can publish live progress at one time", \
 	  "the job runs and the reporting registry records the lost claim", "-", 1) \
 	X(rollup_queue, "ROLLUP_QUEUE", "col/f1/rollup.c", 64, "segments", \
@@ -243,12 +246,12 @@
 	X(par_build_workers, "MAX_WORKERS", "col/f1/build_par.c", 15, "workers", \
 	  "workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16)", \
 	  "fewer workers are launched than max_parallel_maintenance_workers allows", "max_parallel_maintenance_workers", 1) \
-	X(blob_keep_min, "BLOB_KEEP_MIN", "bm25/posting/posting.c", 8192, "bytes", \
+	X(blob_keep_min, "BLOB_KEEP_MIN", "bm25/bridge/posting.c", 8192, "bytes", \
 	  "minimum posting blob size for backend caching or streaming", "smaller blobs are copied into the query", "-", 1) \
-	X(rank_batch_leaves, "RANK_BATCH_MAX_LEAVES", "bm25/bounds.c", 4, "terms", \
+	X(rank_batch_leaves, "RANK_BATCH_MAX_LEAVES", "bm25/bridge/rank_host.c", 4, "terms", \
 	  "scoring leaves of a top-k query up to which the batched block-max ranking is used", \
 	  "normal plan: the query is ranked by max-score over the superblocks instead", "-", 1) \
-	X(rank_batch_units, "RANK_BATCH_MAX_UNITS", "bm25/bounds.c", 65536, "units", \
+	X(rank_batch_units, "RANK_BATCH_MAX_UNITS", "bm25/bridge/rank_host.c", 65536, "units", \
 	  "ranking units of a top-k query up to which the batched block-max ranking is used", \
 	  "normal plan: the query is ranked by max-score over the superblocks instead", "-", 1) \
 	X(prefetch_blocks, "SIFT_PREFETCH_MAX_BLKS", "core/f1/store/store.h", 512, "blocks", \
@@ -296,7 +299,7 @@
 	X(rowbuf_elems, "ROWBUF_MAX_ELEMS", "col/f2/rowbuf/rowbuf.h", 134217727, "elements", \
 	  "array elements of one column of elements the buffer of a Format 2 load, build or compaction holds before it writes them (no array of them passes 1 GB)", \
 	  "ERROR 54000 naming maintenance_work_mem", "maintenance_work_mem", 1) \
-	X(num_expr_bits, "-", "agg/expr/num.c", 95, "bits", \
+	X(num_expr_bits, "-", "agg/expr/num.h", 95, "bits", \
 	  "magnitude of the scaled integer a row of an exact numeric product takes in a SiftAgg scan (below 2^95, so that 2^32 rows add up in the 128 bits of a sum)", \
 	  "ERROR 22003, the hint names sift.enable_agg = off", "-", 0) \
 	X(num_factors, "SIFT_VN_MAX_FACTORS", "agg/expr/num.h", 3, "factors", \
@@ -305,13 +308,13 @@
 	X(agg_derived, "SIFT_AGG_MAX_DERIVE", "agg/engine.h", 64, "expressions", \
 	  "different computed keys, arguments and FILTER clauses (length, extract, CASE, arithmetic, exact numeric products, expressions PostgreSQL evaluates) of one SiftAgg scan", \
 	  "normal plan", "-", 1) \
-	X(dist_fused_radix, "FUSED_RADIX_CAP", "agg/distinct/fused.c", 65536, "entries", \
+	X(dist_fused_radix, "FUSED_RADIX_CAP", "agg/distinct/fused.h", 65536, "entries", \
 	  "hash slots before filtered distinct counts share radix buckets", "pairs move to buckets or spill", "work_mem", 1) \
-	X(dist_pair_radix, "DU64G_RADIX_CAP", "agg/distinct/u64.c", 131072, "entries", \
+	X(dist_pair_radix, "DU64G_RADIX_CAP", "host_pg/agg_exec_pg.c", 131072, "entries", \
 	  "hash slots before grouped distinct counts use radix buckets", "pairs move to buckets or spill", "work_mem", 1) \
-	X(dist_final_scratch, "-", "agg/distinct/buckets.h", PG_UINT32_MAX, "entries", \
+	X(dist_final_scratch, "-", "agg/exec/aex_first_dist_shells.c", PG_UINT32_MAX, "entries", \
 	  "scratch table for the final reduction of one distinct bucket", "larger buckets reduce in place", "work_mem", 1) \
-	X(dist_bucket_bytes, "-", "agg/group/dist_tiered.c", 4194304, "bytes", \
+	X(dist_bucket_bytes, "-", "agg/exec/aex_first_dist_shells.c", 4194304, "bytes", \
 	  "share of hash memory for grouped distinct counts at the default settings", "larger sets spill", "work_mem", 1) \
 	X(agg_case_conds, "SIFT_AGG_MAX_CASE", "agg/engine.h", 4, "conditions", \
 	  "equalities ANDed in the WHEN of the CASE of a computed text key or argument of a SiftAgg scan (the columns of an arithmetic expression of an unnest are one more)", \
@@ -355,10 +358,13 @@
 	X(maint_workers, "SIFT_MAINT_MAX_WORKERS", "core/maint/sched.h", SIFT_MAINT_MAX_WORKERS, "workers", \
 	  "background maintenance workers the scheduler runs at one time", \
 	  "a larger sift.max_maint_workers runs this many", "sift.max_maint_workers", 1) \
+	X(maint_history_slots, "SIFT_MAINT_HISTORY_SLOTS", "core/maint/history.h", SIFT_MAINT_HISTORY_SLOTS, "runs", \
+	  "completed manual and background maintenance runs kept in the shared-memory audit ring (sift.maint_history)", \
+	  "the oldest run is overwritten", "-", 0) \
 	X(zstd_dict_bytes, "SIFT_ZSTD_DICT_MAX_BYTES", "col/compress.h", SIFT_ZSTD_DICT_MAX_BYTES, "bytes", \
 	  "the dictionary of the zstd compression of a part", \
 	  "a larger dictionary is not written; the part is compressed without it", "-", 1) \
-	X(bsort_run_rows, "-", "agg/order/bsort.c", PG_UINT32_MAX, "rows", \
+	X(bsort_run_rows, "-", "agg/order/pg_hooks.c", PG_UINT32_MAX, "rows", \
 	  "rows in one in-memory block sort run, also bounded by the sort budget", "write the run and start another", "work_mem", 1) \
 	X(bsort_bytes, "-", "agg/group/order.c", 268435455, "bytes", \
 	  "memory for ordering the groups of a scan, at most work_mem", "merge sorted runs on temporary storage", "work_mem", 1) \
@@ -396,7 +402,7 @@
 	  "list pages scanned per online sparse-slab repack step", "cursor resumes on the next maintenance step", "-", 1) \
 	X(rowlock_escalate_at, "SIFT_ROWLOCK_ESCALATE_AT", "table/f2/lock/esc.h", 32768, "rows", \
 	  "row locks held for a partition before escalation", "the transaction can lock the partition", "-", 1) \
-	X(validation_words, "VALIDATE_WORDS", "col/f2/build/validate.c", 1024, "words", \
+	X(validation_words, "VALIDATE_WORDS", "col/f2/build/validate_pg.c", 1024, "words", \
 	  "64-block masks of concurrent validation in one window", "the leader pages the remaining masks through a temporary file", "-", 1) \
 	X(validation_tid_kb, "VALIDATE_TID_KB", "col/f2/col_delta/validate.c", 32, "kB", \
 	  "resident prefix of the slab address map in concurrent validation", "more addresses use one page of a temporary file", "-", 1) \
@@ -408,17 +414,17 @@
 	  "smallest Format 1 table write buffer option", "a smaller option is rejected", "-", 1) \
 	X(max_wide_alloc_bytes, "-", "agg/ht/spill.h", MaxAllocSize, "bytes", \
 	  "single allocation for wide aggregation keys", "groups spill before exceeding the cap", "-", 1) \
-	X(lookup_dense_max, "-", "agg/star/dense.c", 524288, "slots", \
+	X(lookup_dense_max, "-", "rust/crates/sift-ffi/src/agg2_planner_ffi/star_dense.rs", 524288, "slots", \
 	  "reference test ceiling for a lookup whose dense capacity depends on memory", "keys outside the dense span use a hash table", "-", 1) \
 	X(tier_single_put_max, "SIFT_TIER_SINGLE_PUT_MAX", "col/f2/tier/tier.h", SIFT_TIER_SINGLE_PUT_MAX, "bytes", \
 	  "largest object sent in one PUT before multipart upload is used", "the object is uploaded in parts", "-", 1) \
-	X(s3_part_min, "S3_PART_MIN", "col/f2/tier/s3.c", 16777216, "bytes", \
+	X(s3_part_min, "S3_PART_MIN", "rust/crates/sift-ffi/src/r3_f2_pc_ffi/tier_s3_api.rs", 16777216, "bytes", \
 	  "smallest part of an S3 or R2 multipart upload", "larger parts are used when needed to stay within S3_MAX_PARTS", "-", 1) \
 	X(scope_build_mem_min, "SIFT_SCOPE_BUILD_MEM_MIN", "col/f2/cube/meta.h", SIFT_SCOPE_BUILD_MEM_MIN, "bytes", \
 	  "floor of the memory budget for a scope summary build", "larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem", "maintenance_work_mem", 1) \
-	X(scope_refresh_members, "-", "col/f2/scope/budget.c", 1048576, "members", \
+	X(scope_refresh_members, "-", "col/f2/scope/f2b_pg_hooks7.c", 1048576, "members", \
 	  "changed members a scope refresh reconciles when the journals cannot name them", "the next steps reconcile the members past it", "maintenance_work_mem", 1) \
-	X(scope_em_budget, "-", "col/f2/cube/ent_month.c", 2097152, "bytes", \
+	X(scope_em_budget, "-", "col/f2/cube/f2a_cube_pool_pg.c", 2097152, "bytes", \
 	  "test override of the entity-month accumulator budget", "the accumulator spills its sorted slots", "maintenance_work_mem", 1) \
 	X(scope_spill_blk, "SIFT_SCOPE_SPILL_BLK", "col/f2/scope/spill.h", SIFT_SCOPE_SPILL_BLK, "bytes", \
 	  "raw block size of a scope summary file", "each block is compressed and read independently", "-", 1) \
@@ -489,7 +495,7 @@
 	  "per-partition TID location indexes cached per backend", "least recently used index is evicted (the rows are the same)", "-", 1) \
 	X(pf_budget_pages, "SIFT_PF_BUDGET_PAGES", "col/f2/prefetch/prefetch.h", SIFT_PF_BUDGET_PAGES, "pages", \
 	  "pages scheduled ahead by one Format Major 2 scan prefetch plan", "prefetch stops adding runs; remaining pages read on demand", "-", 1) \
-	X(del_lockfree_retries, "SIFT_DEL_LOCKFREE_RETRIES", "col/f2/del/delete.c", 4, "retries", \
+	X(del_lockfree_retries, "SIFT_DEL_LOCKFREE_RETRIES", "col/f2/del/bulk_pg.c", 4, "retries", \
 	  "lock-free delete attempts before falling back to the locked path", "falls back to locked delete with identical semantics", "-", 1) \
 	X(tbl_key_order_cols, "SIFT_TBL_KEY_MAX", "table/f1/table.h", SIFT_TBL_KEY_MAX, "columns", \
 	  "columns of the key_order option of a sift_table", "CREATE TABLE or ALTER TABLE rejected", "key_order option", 1) \
@@ -499,7 +505,7 @@
 	  "row locks held across all partitions of a sift_table before escalation", "heaviest partition or relation lock is acquired", "-", 1) \
 	X(rowlock_part_rel, "SIFT_ROWLOCK_PART_TO_REL_AT", "table/f2/lock/esc.h", SIFT_ROWLOCK_PART_TO_REL_AT, "partitions", \
 	  "partition locks held on one sift_table before escalating to a relation lock", "the transaction locks the whole relation", "-", 1) \
-	X(rowlock_staged, "SIFT_ROWLOCK_STAGED_CAP", "table/f2/lock/lock.c", 4096, "rows", \
+	X(rowlock_staged, "SIFT_ROWLOCK_STAGED_CAP", "table/f2/lock/pg.c", 4096, "rows", \
 	  "staged row lock entries held by one transaction in shared memory", "falls back to coarse partition/relation locks", "-", 1) \
 	X(agg_pattern_bytes, "PATTERN_MAX", "agg/call_raises.c", 4096, "bytes", \
 	  "regular expression pattern length assumed safe against compilation failure", "treated as potentially raising; normal plan when required", "-", 1) \
@@ -510,7 +516,9 @@
 	X(drop_events, "SIFT_DROP_PAGE_EVENTS", "core/limits.h", SIFT_DROP_PAGE_EVENTS, "count", \
 	  "column index drops sorted together before cleaning up their tables", "larger transactions merge sorted pages in temporary files", "-", 1) \
 	X(check_key_units, "SIFT_CHECK_KEY_MAX_UNITS", "col/f2/check.c", 32768, "units", \
-	  "parts and L0 lists in one batch of the key check", "remaining units are checked in later batches", "maintenance_work_mem", 1)
+	  "parts and L0 lists in one batch of the key check", "remaining units are checked in later batches", "maintenance_work_mem", 1) \
+	X(derived_payload_levels, "SIFT_DERIVED_MAX_PAYLOAD_LEVELS", "col/f2/derived/derived.h", 64, "payloads", \
+	  "distinct payload ids tracked before forcing a repack", "forces a repack", "-", 0)
 
 typedef enum SiftLimitId
 {

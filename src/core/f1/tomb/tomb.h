@@ -111,7 +111,6 @@ typedef enum SiftTombKind
  */
 #define SIFT_TOMB_TAG_SHIFT		2
 #define SIFT_TOMB_TAG_MAX		0x3FFF
-#define SIFT_TOMB_TAG(flags)	(((flags) >> SIFT_TOMB_TAG_SHIFT) & SIFT_TOMB_TAG_MAX)
 /* the attribute number of the column the tags of the journal are of, in the flags of its header (0: no tags) */
 #define SIFT_TOMB_KEYS_TAGATT_SHIFT	16
 #define SIFT_TOMB_KEYS_TAGATT(flags)	((flags) >> SIFT_TOMB_KEYS_TAGATT_SHIFT)
@@ -139,11 +138,9 @@ StaticAssertDecl(offsetof(SiftTomb, kind) == 24, "SiftTomb.kind at offset 24");
  * What a backend keeps in memory of the log of a relation is held to sift.backend_cache_kb (a cache of core/cachebudget.h): each entry costs it 64 bytes (the entry, the
  * sort and merge scratch of a first look, and the hash entry of a chain member). The entries past it are kept in sorted runs on temp files (core/sortruns.h): a log of any
  * length is read, a statement of any number of rows appends to it, and the memory of a backend follows the setting, not the log. VACUUM reads and rewrites the log through
- * the same runs, in chunks of maintenance_work_mem. The worker is asked for at SIFT_TOMB_PRESSURE_ENTRIES entries, whatever the settings. The log of a column index is kept the same way.
+ * the same runs, in chunks of maintenance_work_mem. The log of a column index is kept the same way.
  */
 #define SIFT_TOMB_ENTRY_BYTES	64
-#define SIFT_TOMB_PRESSURE_ENTRIES	(UINT64CONST(8388608) * 1024 / SIFT_TOMB_ENTRY_BYTES / 4)
-#define SIFT_TOMB_SYNC_ENTRIES	(UINT64CONST(8388608) * 1024 / SIFT_TOMB_ENTRY_BYTES)
 
 /* What a backend keeps of a relation's log; dir is the directory copy the owner of the relation keeps (the log reads and refreshes it) */
 typedef struct SiftTombLog
@@ -311,19 +308,6 @@ typedef struct SiftJournalWalk SiftJournalWalk;
 extern SiftJournalWalk *sift_journal_begin(Relation rel, SiftTombLog *log, TransactionId xmin, const uint64 *tag_bits, MemoryContext cx);
 extern const SiftTomb *sift_journal_next(SiftJournalWalk *walk);
 
-static inline void
-sift_journal_tag_set(uint64 bits[SIFT_PJ_TAG_WORDS], uint16 tag)
-{
-	uint32		b = tag & 255U;
-
-	bits[b >> 6] |= UINT64CONST(1) << (b & 63U);
-}
-
-static inline bool
-sift_journal_tag_overlaps(const uint64 a[SIFT_PJ_TAG_WORDS], const uint64 b[SIFT_PJ_TAG_WORDS])
-{
-	return ((a[0] & b[0]) | (a[1] & b[1]) | (a[2] & b[2]) | (a[3] & b[3])) != 0;
-}
 
 /* The log of a relation that has none yet: cxt holds what it caches, dir is the owner's directory copy */
 extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **dir);

@@ -126,11 +126,18 @@ typedef struct SiftColDef
 	const char *name;			/* the name of the attribute of the index, for the messages of the limits; NULL when the host did not give it (a schema read from a segment) */
 } SiftColDef;
 
+/* a leaf with a declared shredder path ("" denotes a plain attribute) */
+static inline bool
+sift_col_def_has_path(const SiftColDef *d)
+{
+	return d->path[0] != '\0';
+}
+
 /* a leaf the shredder fills from a jsonb value (a path is declared): its NULL slots are JSON nulls or missing keys, and an astext leaf holds numbers and booleans as text */
 static inline bool
 sift_col_def_has_kinds(const SiftColDef *d)
 {
-	return d->store != SIFT_COLS_VAR && d->path != NULL && d->path[0] != 0 && d->lane == 0 && !(d->flags & SIFT_COLD_DERIVED);	/* a lane after the head of a wide leaf has a path of its own (name#k) */
+	return d->store != SIFT_COLS_VAR && sift_col_def_has_path(d) && d->lane == 0 && !(d->flags & SIFT_COLD_DERIVED);	/* a lane after the head of a wide leaf has a path of its own (name#k) */
 }
 
 static inline bool
@@ -186,11 +193,6 @@ sift_col_def_net_lane(const SiftColDef *d)
 	return d->lane > 0 && (d->flags & SIFT_COLD_SHAPE) && sift_col_def_shape(d - d->lane) == SIFT_COL_SHAPE_INET;
 }
 
-static inline bool
-sift_col_def_range_lane(const SiftColDef *d)
-{
-	return d->lane > 0 && (d->flags & SIFT_COLD_SHAPE) && sift_col_def_shape(d - d->lane) == SIFT_COL_SHAPE_RANGE;
-}
 
 /* the first lane of the head def[i - 1] of a range or a network: the start of the set, an integer key the units can be cut by */
 static inline bool

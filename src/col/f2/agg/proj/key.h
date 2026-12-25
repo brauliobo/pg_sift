@@ -1,6 +1,6 @@
 /*
  * col/f2/agg/proj/key.h - the scan keys of a statement as the predicates of col/f2/agg/proj/pred.h: =, <, <=, >=, > and an IN list (a key with SK_SEARCHARRAY) on integers, dates, timestamps,
- * booleans, numerics (as the scaled integer of their leaf), text and varchar (= and IN for any deterministic collation, ordering only for a bytewise one) and uuid.
+ * booleans, floats (float4, float8), numerics (as the scaled integer of their leaf), text and varchar (= and IN for any deterministic collation, ordering only for a bytewise one), bytea and uuid.
  */
 #ifndef SIFT_COL_F2_AGG_PROJ_KEY_H
 #define SIFT_COL_F2_AGG_PROJ_KEY_H
@@ -10,6 +10,9 @@
 
 #include "col/f2/agg/proj/pred.h"
 #include "col/f2/store/store.h"
+
+/* false: the key cannot be tested on cells exactly. The constants are allocated in cx. */
+extern bool sift_agg_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyData *sk, SiftProjPred *out, MemoryContext cx);
 
 /* false: no such predicate is exact on cells; the statement reads the base. The constants are allocated in cx. */
 extern bool sift_agg_proj_preds_of_keys(const SiftF2Store *store, TupleDesc td, const ScanKeyData *keys, int nkeys, SiftProjPred **out, MemoryContext cx);

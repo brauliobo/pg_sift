@@ -26,7 +26,8 @@ typedef struct SiftTwoGranCov
 {
 	uint64		part_gen;
 	uint32		granule;		/* UINT32_MAX for whole-part coverage */
-	bool		whole_granule;	/* true: skip entire granule in boundary stream */
+	uint32		arm_mask;		/* bitmask of covered arms in cohort (remapped to stream_arms before streaming) */
+	bool		whole_granule;	/* true: covered arms skip entire granule in boundary stream */
 	uint32		nmonths;		/* covered complete months when !whole_granule */
 	int32	   *day_lo;			/* [nmonths] inclusive first DateADT of each covered month */
 	int32	   *day_hi;			/* [nmonths] inclusive last DateADT of each covered month */
@@ -38,6 +39,8 @@ typedef struct SiftTwoCoverage
 	int			date_leaf;		/* logical leaf of the date column in base schema, -1 if none */
 	bool		any_covered;	/* at least one granule/month was folded from stored preagg */
 	bool		any_uncovered;	/* at least one granule/month still needs raw streaming */
+	uint32		all_arms_mask;	/* bitmask of all arms in stream_arms */
+	bool		partial_arms;	/* true if any entry covers only a strict subset of stream_arms */
 	SiftTwoGranCov *entries;
 	int			nentries;
 	int			cap;
@@ -149,7 +152,9 @@ typedef struct SiftTwoExtPlan
 	Interval	month_const_iv;
 	List	   *mapped_elem_quals;
 	uint64		mapped_elem_where_cols;
+	uint64		mapped_elem_multi_in_cols;	/* elem cols filtered by IN (...) with > 1 value */
 	uint64		elem_where_cols;	/* elem_where columns required as cube dims */
+	uint64		elem_where_multi_cols;	/* elem_where columns not fixed to a single value */
 	uint64		elem_notnull_cols;	/* <= 1 measure col tested solely by IS NOT NULL */
 	int			filter_ecol;	/* companion filter element column (-1: none) */
 	int			agg_fclause[SIFT_TWO_CELLS_MAX_AGGS]; /* >0: inner filter idx */
@@ -175,6 +180,7 @@ typedef struct SiftTwoExtPlan
 	int			njexpr;
 	int8	   *jexpr_elem_slot;	/* >=0: x->jexpr[s] simplifies to SAGG_SRC_ELEM slot */
 	int			pair_disjoint_ecol;	/* >=0: elem col required non-null in every cell of granule */
+	bool		pair_rollup_ok;		/* Arm 1 is exact rollup of Arm 0 over pair_disjoint_ecol */
 	struct TwoGranSet *pair_ok_grans;	/* granules accepted by Arm 0 */
 	struct TwoGranSet *pair_check_grans;	/* granules Arm 1 must also restrict to */
 	struct SiftAggPgExpr **jexpr_cache;	/* persistent per-arm cache across rescans */
@@ -194,6 +200,7 @@ typedef struct SiftTwoSharedArm
 	bool		allow_partial;
 	bool		bailed;
 	bool		used_fallback;
+	bool		has_l0_overlay;
 	bool		needs_stream;
 	bool		handled;
 } SiftTwoSharedArm;
@@ -208,9 +215,17 @@ extern bool sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated);
 extern void sift_agg_two_classify_mapping_dim(SiftTwoExtPlan *ext, uint32 key_lookup_dims);
 extern int sift_two_unused_left_dim(const SiftAggExt *x, const List *states);
 extern int sift_agg_two_dead_left_dim(const SiftAggExt *x);
+extern int sift_agg_two_dim_deferred(const SiftAggSpec *spec, int nsources);
 extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftTwoExtPlan *ext,
 										uint32 *lookup_dims_out, int *dead_left_out, int *mapped_rcol_out);
+
+static inline bool
+sift_two_multi_in_collapses_dim(const SiftTwoExtPlan *ext, uint64 outer_elem_dims)
+{
+	return ext != NULL && (ext->mapped_elem_multi_in_cols & ~outer_elem_dims) != 0;
+}
 extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);
+extern int sift_agg_two_elem_single_eq_slot(const Node *s);
 extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact,
 										  SiftTwoDeadLookup *lookup, MemoryContext cx);
 extern bool sift_two_jexpr_injective_dim_pay(const SiftAggExt *x, int jslot, uint32 lookup_dims,

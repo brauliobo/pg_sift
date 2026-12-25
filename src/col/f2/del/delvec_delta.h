@@ -52,7 +52,6 @@ typedef struct SiftDvDeltaChunkHdr32
 StaticAssertDecl(sizeof(SiftDvDeltaChunkHdr32) == 20, "SiftDvDeltaChunkHdr32 must be 20 bytes");
 
 #define SIFT_DV_CHUNK_BYTES(nmarks)	(sizeof(SiftDvDeltaChunkHdr) + (((nmarks) * sizeof(uint16) + 3) & ~(uint32) 3))
-#define SIFT_DV_CHUNK32_BYTES(nmarks)	(sizeof(SiftDvDeltaChunkHdr32) + (((nmarks) * sizeof(uint16) + 3) & ~(uint32) 3))
 
 /* What the codec asks of the transaction log and the epoch, so that it runs without a server */
 typedef struct SiftDvOps
@@ -67,69 +66,10 @@ extern char *sift_dvd_serialize(const SiftDv *dv, const SiftDvOps *ops, uint32 *
 /* Packed granule preaggregates keep their source row counts after the settled vector. */
 extern char *sift_dvd_serialize_packed(const SiftDv *dv, const SiftGranuleDesc *dir, const SiftDvOps *ops, uint64 *len);
 /* Rows of granule g when a full granule holds grow rows and the part holds nrows. */
-static inline uint16
-sift_dvd_span_rows(uint32 g, uint32 grow, uint64 nrows)
-{
-	uint64		at = (uint64) g * grow;
-
-	return grow == 0 || grow > SIFT_GRANULE_ROWS || at >= nrows ? 0 : (uint16) Min((uint64) grow, nrows - at);
-}
 
 /* Least rows a dirty granule holds: a wholly dead granule has that many, and a listed row sits inside the granule. 0 when the entry is not one of those forms. */
-static inline uint32
-sift_dvd_bare_need(const char *bytes, uint32 len, const SiftDvGranuleEntry *e)
-{
-	uint16		kind = e->kind & SIFT_DVG_KIND_MASK;
-
-	if (e->ndead == 0 || e->ndead > SIFT_GRANULE_ROWS)
-		return 0;
-	if (kind == SIFT_DV_ALL_DEAD)
-		return e->ndead;
-	if (kind == SIFT_DV_ARRAY16 && (uint64) e->payload_off + (uint64) e->ndead * sizeof(uint16) <= len)
-	{
-		uint16		row;
-
-		memcpy(&row, bytes + e->payload_off + ((uint32) e->ndead - 1) * sizeof(uint16), sizeof(row));
-		return (uint32) row + 1;
-	}
-	if (kind == SIFT_DV_BITMAP && (uint64) e->payload_off + SIFT_DV_BITMAP_BYTES <= len)
-	{
-		const uint8 *bm = (const uint8 *) (bytes + e->payload_off);
-		uint32		need = 0;
-
-		for (uint32 i = 0; i < SIFT_DV_BITMAP_BYTES; i++)
-			for (uint32 bit = 0; bit < 8; bit++)
-				if ((bm[i] & (1u << bit)) != 0)
-					need = i * 8 + bit + 1;
-		return need;
-	}
-	return 0;
-}
 
 /* True when every well-formed dead row sits in grows. A bad entry is left for the decoder. */
-static inline bool
-sift_dvd_bare_fit(const char *bytes, uint32 len, const uint16 *grows)
-{
-	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
-	const uint32 ent_off = sift_dv_entries_off(bytes);
-	const SiftDvGranuleEntry *ent;
-
-	if (h->ndirty_granules > h->ngranules || ent_off > len || (uint64) ent_off + (uint64) h->ndirty_granules * sizeof(*ent) > len)
-		return false;
-	ent = (const SiftDvGranuleEntry *) (bytes + ent_off);
-	for (uint32 i = 0; i < h->ndirty_granules; i++)
-	{
-		uint32		id = ent[i].granule_id;
-		uint16		kind = ent[i].kind & SIFT_DVG_KIND_MASK;
-		uint32		need = id < h->ngranules && (i == 0 || id > ent[i - 1].granule_id) ? sift_dvd_bare_need(bytes, len, &ent[i]) : 0;
-
-		if (need == 0)
-			continue;
-		if (need > grows[id] || (kind == SIFT_DV_ALL_DEAD && need != grows[id]))
-			return false;
-	}
-	return true;
-}
 
 /*
  * Widths of a bare stream, written to grows[ngranules]. The stride is those widths when it accounts for every row, leaves no granule empty, and
@@ -137,73 +77,6 @@ sift_dvd_bare_fit(const char *bytes, uint32 len, const uint16 *grows)
  * clips a dead row there. Each granule then has at least one row, a wholly dead granule has exactly its dead rows, every other dead row fits, and
  * the rows that remain fill those granules up to grow. The widths are one assignment: a row that fits only another does not.
  */
-static inline bool
-sift_dvd_bare_rows(const char *bytes, uint32 len, uint32 grow, uint64 nrows, uint16 *grows)
-{
-	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
-	const SiftDvGranuleEntry *ent;
-	uint64		sum = 0;
-	uint8	   *room;
-	bool		ok;
-
-	for (uint32 g = 0; g < h->ngranules; g++)
-	{
-		grows[g] = sift_dvd_span_rows(g, grow, nrows);
-		if (grows[g] == 0)
-			goto sealed_short;
-		sum += grows[g];
-	}
-	if (sum == nrows && sift_dvd_bare_fit(bytes, len, grows))
-		return true;
-
-sealed_short:
-	{
-		const uint32 ent_off = sift_dv_entries_off(bytes);
-
-		if (grow < 1 || grow > SIFT_GRANULE_ROWS || nrows < h->ngranules || nrows > (uint64) h->ngranules * grow ||
-			h->ndirty_granules > h->ngranules || ent_off > len || (uint64) ent_off + (uint64) h->ndirty_granules * sizeof(*ent) > len)
-			return false;
-		ent = (const SiftDvGranuleEntry *) (bytes + ent_off);
-	}
-	room = palloc0(h->ngranules);
-	sum = h->ngranules;
-	for (uint32 g = 0; g < h->ngranules; g++)
-	{
-		grows[g] = 1;
-		room[g] = 1;
-	}
-	for (uint32 i = 0; i < h->ndirty_granules; i++)
-	{
-		uint32		id = ent[i].granule_id;
-		uint32		need = id < h->ngranules && (i == 0 || id > ent[i - 1].granule_id) ? sift_dvd_bare_need(bytes, len, &ent[i]) : 0;
-
-		if (need == 0 || need > grow)
-			goto done;
-		if ((ent[i].kind & SIFT_DVG_KIND_MASK) == SIFT_DV_ALL_DEAD)
-			room[id] = 0;
-		if (need > grows[id])
-		{
-			sum += need - grows[id];
-			grows[id] = (uint16) need;
-		}
-		if (sum > nrows)
-			goto done;
-	}
-	for (uint32 g = 0; g < h->ngranules && sum < nrows; g++)
-		if (room[g] != 0)
-		{
-			uint32		add = (uint32) Min(nrows - sum, (uint64) grow - grows[g]);
-
-			grows[g] = (uint16) (grows[g] + add);
-			sum += add;
-		}
-	ok = sum == nrows;
-	pfree(room);
-	return ok;
-done:
-	pfree(room);
-	return false;
-}
 extern SiftDv *sift_dvd_deserialize_packed(const char *bytes, uint64 len, uint64 nrows, uint32 grow,
 										const SiftGranuleDesc *dir, const SiftDvOps *ops, const char **why);
 

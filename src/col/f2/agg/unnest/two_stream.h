@@ -59,26 +59,6 @@ sift_two_stream_rank(const SiftAggSpec *spec)
 	return spec->ext->ndims * (SIFT_AGG_MAX_KEYS + 1) + spec->nkeys;
 }
 
-static inline void
-sift_two_stream_ht_reset(uint32 *ht, uint32 ht_mask, uint32 *count, bool *ht_dirty)
-{
-	*count = 0;
-	if (*ht_dirty)
-	{
-		memset(ht, 0, (Size) (ht_mask + 1) * sizeof(uint32));
-		*ht_dirty = false;
-	}
-}
-
-static inline void
-sift_two_stream_ht_put(uint32 *ht, uint32 ht_mask, uint64 hash, uint32 idx)
-{
-	uint32		s = (uint32) hash & ht_mask;
-
-	while (ht[s] != 0)
-		s = (s + 1) & ht_mask;
-	ht[s] = idx + 1;
-}
 
 static inline bool
 sift_two_stream_words_eq(const int64 *a, const int64 *b, uint32 compare)

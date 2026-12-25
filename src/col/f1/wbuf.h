@@ -171,9 +171,6 @@ extern SiftColBatch **sift_cwbuf_batches_shared(Relation index, const SiftSegEnt
 extern SiftColBatch **sift_cwbuf_batches_keys(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, uint32 dirver, const SiftCWbufKeys *keys, MemoryContext mcxt, int *n,
 											   SiftCWbufToken *tok, TransactionId *stamp, bool *partial);
 
-/* The heap addresses of the live records whose plain leaf holds one of the constants of the EQ or IN predicate (an overflow value is kept for the heap to check), ascending, in mcxt; no batch is built (sift_col_wbuf_lookup). *n = the count; *rows = the live records of the leaf */
-extern ItemPointerData *sift_cwbuf_lookup(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, const SiftColPred *pred, MemoryContext mcxt, uint32 *n, uint64 *rows);
-
 /* VACUUM: calls cb for every live record and flags the ones it reports dead; returns the rows removed (maintenance lock held) */
 extern int64 sift_cwbuf_bulkdelete(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, IndexBulkDeleteCallback cb,
 								  void *cbstate, IndexBulkDeleteResult *stats);

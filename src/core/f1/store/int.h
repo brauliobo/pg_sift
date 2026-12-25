@@ -58,21 +58,6 @@ typedef struct FreePlan
 	BlockNumber newhead;		/* or new pages, already logged */
 } FreePlan;
 
-/* The free list read into memory */
-typedef struct FreeChain
-{
-	SiftFreeExtent *ext;		/* every record; those past the horizon are made reusable (safexid cleared) */
-	int			n;
-	int			maxext;
-	BlockNumber *page;			/* the pages of the list itself */
-	int			npages;
-	int			maxpage;
-	int			cleared;		/* records this read made reusable */
-	FullTransactionId newest;	/* the newest safexid among them */
-	Relation	index;
-	FullTransactionId horizon;
-} FreeChain;
-
 static inline Buffer
 read_locked(Relation index, BlockNumber blkno, int mode)
 {
@@ -89,12 +74,6 @@ new_locked(Relation index, BlockNumber blkno)
 	return ReadBufferExtended(index, MAIN_FORKNUM, blkno, RBM_ZERO_AND_LOCK, sift_maint_ring);
 }
 
-static inline bool
-space_fits(const SiftFreeExtent *e, uint32 min, BlockNumber limit)
-{
-	return e->nblocks >= min && e->start < limit && min <= limit - e->start;
-}
-
 /* space mode (freelist.c) */
 extern uint64 space_written;
 extern bool space_exclusive;
@@ -106,12 +85,8 @@ extern void invalidate_mapping(Relation index);
 extern void store_update(Relation index, const SiftDirChange *chg, bool publish, SiftWriteTarget *published);
 
 /* freelist.c */
-extern int	cmp_extent(const void *a, const void *b);
 extern BlockNumber alloc_blocks(Relation index, Buffer metabuf, uint32 want, uint32 min, uint32 *got);
 extern BlockNumber alloc_blocks_below(Relation index, Buffer metabuf, uint32 want, uint32 min, BlockNumber limit, uint32 *got);
-extern bool free_blocks_below(Relation index, Buffer metabuf, BlockNumber limit, uint64 need);
-extern void read_chain(Relation index, Buffer metabuf, FreeChain *c, FullTransactionId horizon);
-extern void free_chain(FreeChain *c);
 extern void prepare_free(Relation index, Buffer metabuf, const SiftExtent *release, int nrelease,
 						 FullTransactionId safexid, FreePlan *plan);
 extern void apply_free(SiftMetaPageData *meta, Page flpage, const FreePlan *plan);

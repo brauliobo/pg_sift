@@ -11,18 +11,6 @@
 
 #include "agg/gpu/shm.h"
 
-static inline uint64
-sift_gpu_slot_word(uint32 gen, SiftGpuSlotState st)
-{
-	return (uint64) gen << 32 | st;
-}
-
-static inline uint32
-sift_gpu_slot_gen(uint64 word)
-{
-	return (uint32) (word >> 32);
-}
-
 static inline SiftGpuSlotState
 sift_gpu_slot_state(uint64 word)
 {

@@ -26,7 +26,6 @@ StaticAssertDecl(offsetof(SiftWbufPageHeaderData, next) == offsetof(SiftLanePage
 
 #define SiftLaneHdr(page)		((SiftWbufHeaderData *) SiftPageGetData(page))
 #define SiftLaneHead(page)		((SiftLanePageHead *) SiftPageGetData(page))
-#define SiftLaneRecs(page, hdrsize)	(SiftPageGetData(page) + (hdrsize))
 #define SiftLaneRoom(page)		(SIFT_PAGE_PAYLOAD - SiftPageGetUsed(page))
 
 extern void sift_lane_init_page(Page page, Size hdrsize);

@@ -79,11 +79,5 @@ typedef struct SiftMetaLeaseTable
 	SiftMetaLeaseSlot extra[FLEXIBLE_ARRAY_MEMBER];
 } SiftMetaLeaseTable;
 
-#define POOL_MASK(w)	((uint32) (w))
-#define POOL_CLAIM(w)	((uint32) ((w) >> 48))
-#define POOL_FILLS(w)	((uint16) ((w) >> 32))
-#define POOL_FILLS_NEXT(w)	(POOL_FILLS(w) == PG_UINT16_MAX ? 1 : POOL_FILLS(w) + 1)
-#define POOL_WORD(claim, count, mask)	(((uint64) (uint16) (claim) << 48) | ((uint64) (uint16) (count) << 32) | (mask))
-#define SEQ_CLAIM(seq)	((uint16) ((seq) >> 1))
 
 #endif

@@ -71,12 +71,6 @@ extern void	runs_run_release(SiftRun *run);
 
 extern void	runs_reader_next_term(RunReader *rd);
 
-extern int	runs_reader_cmp(Datum a, Datum b, void *arg);
-
-extern int	runs_doc_heap_cmp(Datum a, Datum b, void *arg);
-
-extern bool	runs_reader_next_doc(RunReader *rd);
-
 extern void	runs_merge_docs(MergeOut *mo, RunReader *rd, int nruns);
 
 extern bool	runs_post_next(RunReader *rd);
@@ -92,27 +86,5 @@ extern SiftSegmentWriter *	runs_segw_begin(SiftWriteTarget *wt, uint64 gen, cons
 
 extern int	runs_choose_cuts(RunSample *all, int nall, uint64 min_bytes, int target, SiftTermCut *cuts);
 
-static inline uint8
-io_byte(RunIO *io)
-{
-	if (io->pos == io->len)
-		return io_refill(io);
-	return io->buf[io->pos++];
-}
-
-static inline uint64
-io_get_varint(RunIO *io)
-{
-	uint64		x = 0;
-
-	for (int s = 0;; s += 7)
-	{
-		uint8		c = io_byte(io);
-
-		x |= (uint64) (c & 0x7f) << s;
-		if (!(c & 0x80))
-			return x;
-	}
-}
 
 #endif

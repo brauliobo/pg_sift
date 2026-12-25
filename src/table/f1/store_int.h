@@ -9,19 +9,4 @@
 #define corrupt(rel, ...) \
 	SIFT_DAMAGE_OTHER_DATA(errmsg("sift_table relation \"%s\" is corrupted", RelationGetRelationName(rel)), errdetail(__VA_ARGS__))
 
-static inline bool
-is_wbuf(const SiftSegEntry *e)
-{
-	return e->kind != SIFT_SEG_IMMUTABLE && (e->flags & SIFT_TBL_SEG_WBUF);
-}
-
-static inline const SiftSegEntry *
-find_seg(const SiftDirSnapshot *dir, bool (*pred) (const SiftSegEntry *), SiftSegKind kind)
-{
-	for (int i = 0; i < dir->nsegs; i++)
-		if (pred(&dir->segs[i]) && (kind == 0 || dir->segs[i].kind == kind))
-			return &dir->segs[i];
-	return NULL;
-}
-
 #endif							/* SIFT_TBL_STORE_INT_H */

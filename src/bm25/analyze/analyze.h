@@ -67,8 +67,7 @@ typedef enum SiftStemmer
 {
 	SIFT_STEM_NONE = 0,
 	SIFT_STEM_EN,				/* Snowball English (Porter2) */
-	SIFT_STEM_TS,				/* the dictionaries of a PostgreSQL text search configuration (cfg->tsconfig) */
-	SIFT_STEM_COUNT
+	SIFT_STEM_TS				/* the dictionaries of a PostgreSQL text search configuration (cfg->tsconfig) */
 } SiftStemmer;
 
 typedef struct SiftAnalyzerConfig
@@ -158,23 +157,15 @@ extern int	sift_term_encode_field(char *dst, int field, const char *word, int n)
 
 /* Reloption validator: lowercase identifiers separated by commas, at most SIFT_MAX_FIELDS */
 extern void sift_analyze_validate_fields(const char *names);
+/* Registers the tokenizer SIMD dispatch rebind */
+extern void sift_analyze_init(void);
 
 /* The next name of a list of field names, its length in *len; *s starts at the list (NULL for an empty one) and moves past the name and its comma */
-static inline bool
-sift_fields_next(const char **s, const char **name, int *len)
-{
-	if (*s == NULL)
-		return false;
-	*name = *s;
-	*len = strcspn(*s, ",");
-	*s = (*s)[*len] ? *s + *len + 1 : NULL;
-	return true;
-}
-
 /* Default config: folding on, no stemming */
 extern void sift_analyzer_config_default(SiftAnalyzerConfig *cfg);
 extern void sift_analyzer_config_from_options(const SiftOptions *opts, SiftAnalyzerConfig *cfg);
 extern SiftTermFreq *sift_analyzer_spare_terms(SiftAnalyzer *a, size_t n);
+extern int	sift_analyzer_expand_prefixes(SiftAnalyzer *a, const SiftTermFreq *in, int nterms, SiftTermFreq **out);
 extern void sift_analyzer_config_from_index(Relation index, SiftAnalyzerConfig *cfg);
 extern void sift_analyzer_config_with_fields(const SiftOptions *opts, const char *fields, SiftAnalyzerConfig *cfg);
 

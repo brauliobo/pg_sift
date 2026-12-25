@@ -15,6 +15,7 @@ typedef enum SiftBaseChange
 	SIFT_BASE_L0_ROWS = 1,
 	SIFT_BASE_L0_PUBLISHED = 2,
 	SIFT_BASE_COMPRESSED = 4,
+	SIFT_BASE_REBUILT = 8,
 } SiftBaseChange;
 
 typedef void (*SiftDerivedPartFn)(Relation rel, uint64 part_id, const struct SiftPartDesc *part, void *arg);
@@ -33,10 +34,16 @@ extern void sift_derived_set_options(Relation index, const List *cmds);
 extern void sift_derived_localize_base(Relation index);
 extern void sift_derived_partition_ddl(Node *stmt);
 extern void sift_derived_sync_index_partitions(Oid oid);
+extern void sift_derived_sync_parent_depend(Relation index);
 extern List *sift_derived_drop_bases(Relation heap, List *drop, bool concurrent);
 extern void sift_derived_restore_bases(Relation heap, Relation base, List *changed);
 extern void sift_derived_renamed_base(Relation heap, Oid base);
+extern bool sift_derived_capture_identity(Relation heap, Relation index, uint32 *base_schema_hash, uint32 *spec_hash);
+extern void sift_derived_rekey(Relation heap, Relation index, uint32 old_base_schema_hash, uint32 old_spec_hash);
 extern bool sift_derived_base_has_derived(Relation base);
+extern void sift_derived_check_base_alter(Relation heap, Relation base);
+extern bool sift_derived_allows_async_refresh(Relation index);
+extern bool sift_derived_options_async_refresh(const void *opts);
 extern bool sift_derived_wants_restart(Relation index);
 extern void sift_derived_request(Relation index);
 extern void sift_derived_request_delayed(Relation index);
@@ -45,7 +52,9 @@ extern void sift_derived_request_for_base_part(Relation base, SiftBaseChange cha
 extern void sift_derived_queue_change(Relation base, SiftBaseChange change, SubTransactionId sub, uint64 rows, bool journal);
 extern void sift_derived_flush_requests(void);
 extern SiftMaintStep sift_derived_step(Oid indexoid);
+extern void sift_derived_refresh_now(Relation heap, Relation index);
 extern SiftMaintStep sift_derived_reclaim(Relation index, const SiftMaintClaim *claim);
+extern SiftMaintStep sift_derived_reclaim_after(Relation index, const SiftMaintClaim *claim, uint64 skip_gen_from);
 extern void sift_derived_maintain(Oid indexoid, struct MaintainResult *res);
 
 #endif

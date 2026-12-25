@@ -76,8 +76,6 @@ typedef struct RewriteView
 
 extern int maint_merge_workers;
 extern uint64 maint_pass_bytes;
-/* the bytes of overlapping runs one pass of the rewrite writes: sixteen times maintenance_work_mem, the next pass goes on from the directory this one left */
-extern uint64 maint_pass_limit(void);
 extern uint64 maint_pass_gen;
 extern bool maint_after_build;
 extern bool maint_redecided;
@@ -88,7 +86,6 @@ extern const SiftMaintOps maint_col_ops;
 extern void	maint_use_partitions(Relation index, const SiftDirSnapshot *snap);
 
 extern void	maint_keep_overlays(SiftDirSnapshot *snap);
-extern bool	maint_is_partition(const SiftSegEntry *e);
 extern SbSpans	maint_seg_spans(SiftColSegment *seg);
 extern bool	maint_share_superblock(const SbSpans *a, const SbSpans *b, int allowed);
 
@@ -242,8 +239,6 @@ extern bool	maint_vacuum_truncates(Relation index);
 
 extern const char *	maint_rewrite_due(Relation index);
 extern bool	maint_rewrite_all(const char *why);
-/* the reasons that only a rewrite of the whole index serves: the status of the index asks for a REINDEX for them */
-extern bool	maint_reindex_wanted(const char *why);
 /* the backends that read the open write buffer decoded rows that cost more than its promotion (the worker started for it seals and promotes) */
 extern bool	maint_wbuf_read_due(Relation index);
 extern bool	maint_wbuf_share_due(Relation index);

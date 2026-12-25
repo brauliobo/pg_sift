@@ -7,8 +7,6 @@
 
 #include "agg/vexpr/vexpr.h"
 
-#pragma GCC visibility push(hidden)
-
 typedef enum ErrKind
 {
 	E_INT2,
@@ -85,7 +83,5 @@ VX_UNARY_PROTO(vx_neg_i32, int32);
 VX_UNARY_PROTO(vx_abs_i32, int32);
 VX_UNARY_PROTO(vx_neg_i64, int64);
 VX_UNARY_PROTO(vx_abs_i64, int64);
-
-#pragma GCC visibility pop
 
 #endif							/* SIFT_AGG_VEXPR_KERN_H */

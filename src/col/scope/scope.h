@@ -225,6 +225,8 @@ typedef struct SiftScopeStamps
 extern void sift_scope_fill_stamps(const struct SiftScopeFill *f, SiftScopeStamps *out);
 /* The floor of scope in the metapage of a directory read (lineage 0: not filled) */
 extern void sift_scope_floor_get(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out);
+extern bool sift_scope_am_stamps(Relation summary, SiftConnStamp *stamps, int max_stamps);
+extern bool sift_scope_f2_stamps(Relation user, int scope, SiftConnStamp *stamps, int max_stamps);
 /* A segment written under mine is about to be published (a promotion): the floor goes down to them, or is set when the index has no entity segment */
 extern void sift_scope_floor_lower(Relation index, const SiftScopeStamps *mine);
 /* In the switch of the directory of a refill that read the entity segments ents and wrote every scope segment under mine */
@@ -325,146 +327,17 @@ typedef struct SiftScopeCounts
 	uint64		path_units;		/* ... and the units of the entity segments they are in */
 } SiftScopeCounts;
 
-/* What the patch and the delta cost on top of the scope units: the units of the changed members' rows that hold one (of patch_units, those the rows fall in: a row decodes the chunks of its unit), the rows looked at to find them, and the copies made of them and of the buffers' rows (pure: instructions of the backend) */
-static inline double
-sift_scope_patch_price(const SiftScopeCounts *c)
-{
-	double		hit = c->patch_units > 0 ? c->patch_units * (1.0 - exp(-(double) c->delta_rows / c->patch_units)) : 0.0;
-
-	return SIFT_SCOPE_PATCH_UNIT_INSTR * hit + SIFT_SCOPE_SCAN_INSTR * (double) c->patch_scan_rows + SIFT_SCOPE_DELTA_INSTR * (double) c->delta_rows;
-}
-
-/* What asking for the pairs of one changed member costs (pure): it grows with the pairs of the relation, whose btree is deeper */
-static inline double
-sift_scope_member_instr(const SiftScopeCounts *c)
-{
-	return SIFT_SCOPE_MEMBER_INSTR * (1.0 + 0.45 * log2(Max((double) (c->pairs + c->scan_pairs) / 5500.0, 1.0)));
-}
-
-/* What reading the pairs of the relations whole costs, which the read does for the changed members once they cost more to ask for one by one (0: the counts name no relation, no such route is priced) */
-static inline double
-sift_scope_members_leaf(const SiftScopeCounts *c)
-{
-	return SIFT_SCOPE_LEAF_PAIR_INSTR * (double) c->pairs + SIFT_SCOPE_SCAN_PAIR_INSTR * (double) c->scan_pairs;
-}
-
-/* The changed members: the journal, and their pairs asked one by one or the relations' pairs read whole (pure) */
-static inline double
-sift_scope_members_price(const SiftScopeCounts *c)
-{
-	double		leaf = sift_scope_members_leaf(c),
-				each = sift_scope_member_instr(c) * (double) c->changed;
-
-	return c->changed == 0 ? 0.0 : SIFT_SCOPE_CHANGED_INSTR + (leaf > 0 ? Min(each, leaf) : each);
-}
-
-/* What a read pays for the members that changed since the stamp, on top of the clean read: the journal's records, their pairs, the patch and the delta (pure) */
-static inline double
-sift_scope_changed_price(const SiftScopeCounts *c)
-{
-	return sift_scope_members_price(c) + sift_scope_patch_price(c);
-}
-
-/*
- * The weights every price of maintenance is made in (instructions): a MB of WAL weighs 0.6 G (the price of a row of the rewrite, the fold of the marks, the VACUUM a read asks for), and a block a read takes from the file
- * instead of the buffers 20,000 (the part of the price of a unit of the rewrite that is its block: 46,000 less the 26,000 to open and decode it). A block found in the buffers is in the instructions of the read already.
- */
 #define MAINT_WAL_BYTE		600.0
 #define MAINT_BLOCK_READ	20000.0
-
-/*
- * What a refresh costs: the rewrite of the scope segments from the entity segments that a stale scope gets (maint_scope_refill and the merge of the runs it writes), in instructions and the WAL in instructions.
- * Instructions of the backend that ran sift.col_maintain on a settled index (entity and scope segments each one, every pair changed since the stamp), from 300,000 and 600,000 rows with 253,000 to 862,000
- * entries (0.84 to 1.44 an entity row) of an index of 7 columns, and 300,000 rows with 481,000 entries of one of 4: 1.64, 2.75 and 5.08 thousand million with 7 columns, 1.77 with 4 (the fit 1,500 an
- * entity row and 680 a column of an entry is within 2% of the four). The WAL is 7.0 bytes an entry the segments have (4.07 MB for 581,800 entries of 300,000 rows, 5 columns; 5.8 in an earlier run of 603,000), 4.2 G
- * instructions with the weight above for 600,000 entries. A read that finds members changed since the stamps pays for them, on top of the filled read, what it costs (agg/scope.c); the reads add that up for the index
- * (col/f1/scope/paid.c, in its metapage), and the refresh is due when what they paid comes to half of what it costs (MAINT_HALF: the same rule as the reads that owe a rewrite): the reads that came are the reads to
- * come, so that a refresh is made after the delta has cost its price once.
- */
 #define SIFT_SCOPE_REFRESH_ROW_INSTR	1500
 #define SIFT_SCOPE_REFRESH_ENTRY_INSTR	680
 #define SIFT_SCOPE_REFRESH_WAL_ENTRY	7
+#define SIFT_SCOPE_CHANGED_SPREAD	1.8
 
-/* What the refresh of the scope segments costs: the entity rows it decodes, and for each scope its entries times the columns they keep, and the WAL of the entries (pure) */
 static inline double
 sift_scope_refresh_price(uint64 rows, uint64 entries, double entry_columns)
 {
 	return SIFT_SCOPE_REFRESH_ROW_INSTR * (double) rows + SIFT_SCOPE_REFRESH_ENTRY_INSTR * entry_columns + MAINT_WAL_BYTE * SIFT_SCOPE_REFRESH_WAL_ENTRY * (double) entries;
-}
-
-/* The pairs a read of several keys counted once lists before it reads a unit: the relation's, whole, and those of its keys (pure) */
-static inline double
-sift_scope_list_price(const SiftScopeCounts *c)
-{
-	return c->once && c->nkeys > 1 ? SIFT_SCOPE_LIST_INSTR * (double) c->pairs + SIFT_SCOPE_SCAN_PAIR_INSTR * (double) c->scan_pairs + SIFT_SCOPE_KEY_PAIR_INSTR * (double) c->key_pairs : 0.0;
-}
-
-/*
- * A read of units whose changed members' entries leave them reads those units row by row, not from their pre-aggregates: a changed member leaves the units its entries are in, and of the units of the keys the
- * share exp(-SIFT_SCOPE_CHANGED_SPREAD * changed / units) has none (pure). The fit of the entries read, 12.8% of them with 4 changed members, 44% with 18, 92% with 45 (300,000 events, 5,000 members, 50 keys of one
- * unit each). The members spread over the units, so the share is of the units and not of the keys: 10 changed members of the largest tenant (148,000 entries in 36 units) took 3.5% of the pre-aggregated
- * units for row by row with the keys (the model's count of the keys the entries stand for) and 39% with the units.
- */
-#define SIFT_SCOPE_CHANGED_SPREAD	1.8
-
-static inline double
-sift_scope_preagg_kept(uint64 changed, uint64 units)
-{
-	return exp(-SIFT_SCOPE_CHANGED_SPREAD * (double) changed / Max((double) units, 1.0));
-}
-
-/*
- * What a read of scope units costs once the units, the entries and what they ask is known: the units read row by row and those their pre-aggregates answer (a rollup of a group read in the place of its units), the entries
- * read and what one costs, with the listing of the pairs, the changed members, the patch and the delta (pure). The planner has the counts as it expects them, the executor as it ran them.
- */
-static inline double
-sift_scope_units_cost(const SiftScopeCounts *c, double rowwise_units, double preagg_units, double entries, double entry)
-{
-	double		reads = 1.0 - c->group_frac + c->group_frac / Max(c->group_units, 1.0);	/* a group is read in the place of its units */
-
-	return SIFT_SCOPE_SETUP_INSTR + SIFT_SCOPE_UNIT_INSTR * rowwise_units + SIFT_SCOPE_PREAGG_UNIT_INSTR * reads * preagg_units + entry * entries + sift_scope_list_price(c) + sift_scope_changed_price(c);
-}
-
-/* What one entry costs: read and aggregated, with what the drop lists and the changed members' exceptions add */
-static inline double
-sift_scope_entry_cost(const SiftScopeCounts *c)
-{
-	return SIFT_SCOPE_ENTRY_INSTR + c->entry_instr + (c->once ? SIFT_SCOPE_DEDUPE_INSTR * (double) c->drops : 0) + (c->changed > 0 ? SIFT_SCOPE_EXCEPT_INSTR : 0);
-}
-
-/* What the scope units cost, with the listing of the pairs, the changed members, the patch and the delta (pure) */
-static inline double
-sift_scope_rows_price(const SiftScopeCounts *c)
-{
-	double		rows = 1.0 - c->preagg,
-				skip = c->changed > 0 ? 0.0 : c->skip,
-				except = c->changed > 0 ? SIFT_SCOPE_EXCEPT_INSTR : 0,
-				entry = sift_scope_entry_cost(c) - except;
-
-	return sift_scope_units_cost(c, rows * (double) c->units, c->preagg * (double) c->units, rows * (double) c->entries, skip * SIFT_SCOPE_SKIP_INSTR + (1.0 - skip) * entry + except);
-}
-
-/* What a top-N costs: its units are probed by their zones and the walk reads those that reach its n-th best row (a row costs an entry and its aggregation as everywhere: the heap) */
-static inline double
-sift_scope_topn_price(const SiftScopeCounts *c)
-{
-	return SIFT_SCOPE_TOPN_SETUP_INSTR + SIFT_SCOPE_TOPN_UNIT_INSTR * (double) c->units +
-		(SIFT_SCOPE_UNIT_INSTR + (SIFT_SCOPE_ENTRY_INSTR + c->entry_instr) * (double) c->entries / Max((double) c->units, 1.0)) * (double) c->walk_units +
-		sift_scope_list_price(c) + sift_scope_changed_price(c);
-}
-
-static inline double
-sift_scope_units_price(const SiftScopeCounts *c)
-{
-	return c->topn ? sift_scope_topn_price(c) : sift_scope_rows_price(c);
-}
-
-/* What the entity path (the join as written) costs: the pairs read, the units of the entity rows that may hold a member of the keys, the rows the key filter tests and those it keeps (pure) */
-static inline double
-sift_scope_entity_price(const SiftScopeCounts *c)
-{
-	return SIFT_SCOPE_PAIR_INSTR * (double) c->pairs + SIFT_SCOPE_SCAN_PAIR_INSTR * (double) c->scan_pairs + SIFT_SCOPE_UNIT_INSTR * (double) c->path_units + SIFT_SCOPE_ENTITY_INSTR * (double) c->path_rows +
-		SIFT_SCOPE_MATCH_INSTR * (double) c->entries;
 }
 
 extern uint64 sift_scope_paid(Relation index, const struct SiftMetaPageData *meta, int ord);

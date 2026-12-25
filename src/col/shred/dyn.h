@@ -28,7 +28,6 @@
 typedef enum SiftDynTypeTag
 {
 	SIFT_DYN_ABSENT = 0,
-	SIFT_DYN_NULL = 1,
 	SIFT_DYN_BOOL = 2,
 	SIFT_DYN_INT64 = 3,
 	SIFT_DYN_FLOAT64 = 4,
@@ -88,6 +87,8 @@ typedef struct SiftDynConfig
 	uint32		granule_rows;		/* rows per zone/skip granule (default 1024) */
 	uint32		blob_threshold;		/* byte threshold for SIFT_DYN_BLOB (default 4096) */
 	int16		jsonb_att;			/* source table AttrNumber (0 = unspecified/legacy) */
+	const uint32 *granule_ends;		/* optional ascending cumulative row counts per granule */
+	uint32		ngranule_ends;		/* length of granule_ends (0 = uniform granule_rows) */
 } SiftDynConfig;
 
 typedef struct SiftDynBuilder SiftDynBuilder;
@@ -113,6 +114,7 @@ extern void sift_dyn_builder_free(SiftDynBuilder *b);
 
 /* Ingest a PostgreSQL Jsonb document as the next row */
 extern void sift_dyn_builder_add_jsonb(SiftDynBuilder *b, Jsonb *jb);
+extern void sift_dyn_builder_put_jbv(SiftDynBuilder *b, const char *ks, uint32 kl, const JsonbValue *v);
 
 /* Portable row/KV ingestion (also usable in standalone C unit tests) */
 extern void sift_dyn_builder_begin_row(SiftDynBuilder *b);
@@ -148,6 +150,7 @@ extern Jsonb *sift_dyn_reconstruct_jsonb(const SiftDynPart *p, uint32 row);
 
 /* Self-contained SEC_DYN_JSONB binary serialization / deserialization */
 extern void *sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out);
+extern void *sift_dyn_serialize_zones(const SiftDynPart *p, uint64 *len_out);
 extern SiftDynPart *sift_dyn_deserialize(const void *buf, uint64 len);
 
 #endif							/* SIFT_SHRED_DYN_H */

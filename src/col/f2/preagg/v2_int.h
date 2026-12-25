@@ -14,6 +14,8 @@ struct SiftPreaggBuild
 	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES];
 	uint32	   *first[SIFT_PREAGG_MAX_CUBES];
 	uint32		ncells[SIFT_PREAGG_MAX_CUBES];
+	uint64		cube_elems[SIFT_PREAGG_MAX_CUBES];
+	uint64		member_rows;
 	SiftPartBuf dist;
 	uint32		flags;
 	uint8		cube_flags[SIFT_PREAGG_MAX_CUBES];
@@ -41,13 +43,6 @@ extern bool sift_preagg_v2_cube_granule(const SiftPreaggCubeDesc *cd, const Sift
 										 const SiftDictEnc *const *dicts, const bool *selected,
 										 const SiftPreaggPlan *plan, SiftPreaggBudget *budget, SiftPartBuf *cells,
 										 SiftPartBuf *dist, uint32 *ncells_out, uint8 *cflags_out);
-
-/* the bytes of the cells of cube k, sealed or not */
-static inline uint64
-sift_preagg_build_cube_bytes(const SiftPreaggBuild *b, int k)
-{
-	return (uint64) b->ncells[k] * sift_pag_cell_size(&b->plan.cube[k]);
-}
 
 extern void sift_preagg_build_stage_run(int alg, SiftPartBuf *staged, SiftPartBuf *scratch, const char *cells, uint64 bytes);
 extern char *sift_preagg_build_granule_cells(const SiftPreaggBuild *b, int k, uint32 g, SiftPartBuf *scratch);

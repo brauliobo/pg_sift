@@ -115,9 +115,9 @@ extern bool sift_preagg_cond_parse_raw(const Node *raw_expr, Relation heap,
 extern bool sift_preagg_cond_parse_expr(const List *quals, const struct SiftColSchema *schema,
 										const int *first, const int16 *phys_map,
 										SiftPreaggCondPred *out);
-extern bool sift_preagg_cond_eval_row(const SiftPreaggCondPred *pred,
-									  const SiftColIn *cols, const SiftDictEnc *const *dicts,
-									  int row);
+extern void sift_preagg_cond_eval_batch(const SiftPreaggCondPred *pred,
+										const SiftColIn *cols, const SiftDictEnc *const *dicts,
+										int nrows, const bool *selected, uint64 *bits);
 
 extern SiftPreaggCondBuild *sift_preagg_cond_build_begin(const SiftPreaggPlan *plan,
 														 const SiftPreaggCondStreamDesc *streams,

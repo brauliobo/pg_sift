@@ -2,6 +2,7 @@
 #define SIFT_COL_SCHEMA_H
 
 #include "core/host.h"
+#include "core/sift_rs_ffi.h"
 
 #include "col/col.h"
 
@@ -21,18 +22,25 @@ typedef struct SiftColSchema
 	uint32		hash;			/* of ids, kinds, stores, type OIDs, attnos, parents, paths (not flags) */
 } SiftColSchema;
 
-#define SIFT_SCHEMA_NCHILD(s, g) ((s)->child_off ? (s)->child_off[(g) + 1] - (s)->child_off[(g)] : 0)
 
 /* c is each child leaf of the group leaf g of schema s, k its place in the index */
-#define SIFT_SCHEMA_FOREACH_CHILD(s, g, k, c) \
-	for (int k = (s)->child_off ? (s)->child_off[(g)] : 0, k##_end = (s)->child_off ? (s)->child_off[(g) + 1] : 0, c = 0; \
-		 k < k##_end && ((c = (s)->children[k]), true); k++)
+
+extern SiftColSchema *sift_rs_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n, SiftErrBuf *err);
 
 /*
  * Copies and validates the leaf list: ids 0..n-1 in order, a child's parent is an earlier GROUP leaf, groups are top level (parent -1),
  * 1 <= n <= SIFT_COL_MAX_COLS. ERRCODE_INVALID_PARAMETER_VALUE otherwise. Allocates in mcxt.
  */
-extern SiftColSchema *sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n);
+static inline SiftColSchema *
+sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
+{
+	SiftErrBuf	eb = {0};
+	SiftColSchema *s = sift_rs_cschema_create(mcxt, defs, n, &eb);
+
+	if (s == NULL)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("%s", eb.msg)));
+	return s;
+}
 
 /* The SCHEMA section of a segment: magic 'COLS', ncols, hash, per leaf a fixed part and the path */
 extern int	sift_cschema_nconn(const SiftColSchema *s);

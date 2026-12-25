@@ -8,6 +8,8 @@
 #include "bm25/posting/posting.h"
 #include "core/spool.h"
 
+extern float4 sift_post_bmw128_ub_scan(const SiftBmw128 *arr, uint32 n, float4 k1_1mb, float4 k1_b_inv, float4 w_scale);
+
 /* LEB128 at *pp; false when it runs past end */
 static inline bool
 get_v32(const uint8 **pp, const uint8 *end, uint32 *x)
@@ -52,14 +54,8 @@ typedef struct SiftPosBlk
 	uint64		gofs[SIFT_POS_EVERY + 1];	/* gaps before each posting */
 } SiftPosBlk;
 
-/* A window of the records of a term's position stream, with 8 readable bytes behind it for the bit reads of posblk.c */
-typedef struct PosWin
-{
-	uint8	   *buf;
-	uint64		lo;				/* offset in the records */
-	Size		len;
-	Size		cap;
-} PosWin;
+/* Opaque Rust-backed per-cursor position cache (`sift_bm25::posting::pos_driver`). */
+typedef struct RsPosCache RsPosCache;
 
 /* Growable byte buffer supporting >1 GiB allocations */
 typedef struct SiftPosBytes
@@ -70,70 +66,8 @@ typedef struct SiftPosBytes
 	MemoryContext mcxt;
 } SiftPosBytes;
 
-typedef struct SiftPostWindow
-{
-	uint32		first;
-	uint32		n;
-	uint32		row;
-	uint32		rows;
-	bool		loaded;
-	uint32		key[SIFT_POST_WINDOW];
-	uint32		base[SIFT_POST_WINDOW + 1];
-	union
-	{
-		uint32		short_off[SIFT_POST_WINDOW + 1];
-		uint64		long_off[SIFT_POST_WINDOW + 1];
-	}			poff;
-	SiftGroupScore score[SIFT_POST_WINDOW];
-	uint32		next_nib;
-	uint32		next_esc;
-	SiftGroupBounds bounds[SIFT_POST_WINDOW];
-} SiftPostWindow;
-
-typedef struct SiftPostWinSummary
-{
-	uint32		row;			/* packed blk_bound rows before this window */
-	uint8		max_score_bound;	/* max SiftGroupScore.bound across the window's groups */
-} SiftPostWinSummary;
-
-typedef struct SiftPostStream
-{
-	SiftPostWindow win[2];
-	SiftPostWinSummary *wins;	/* [nwin] per-window summary built in stream_scores */
-	uint32		nwin;
-	uint64		offsets;
-	uint64		bases;
-	uint64		scores;
-	uint64		plen;
-	uint32		nrows;
-	bool		wide;
-	uint64		groups;
-	uint64		blkrows;
-	uint64		bmw;			/* Format 2.1: stream offset of SiftBmw128[nbmw] */
-	uint64		l1;
-	uint64		nib;
-	uint64		esc;
-	uint64		end;
-	bool		has_windir;		/* Format 11: GROUPED window directory present */
-	uint64		windir;
-	uint64		tf_ckpts;
-	uint32		ntf_ckpts;
-	bool		is_list;		/* Format 11: streamed LIST cursor */
-	uint8		list_ob;
-	uint32		list_w;
-	uint64		list_head_len;
-	uint64		list_restarts;
-	uint32		nlist_restart;
-	uint32		list_span_idx;	/* loaded span index + 1 (0 = none) */
-	uint32		list_span_lo;
-	uint32		list_span_hi;
-	uint64		list_span_prev;
-	const sift_grp *(*ls_seek) (sift_cur *, uint32_t);
-	uint8	   *payload;
-	Size		payload_cap;
-	uint8	   *tf;
-	Size		tf_cap;
-} SiftPostStream;
+/* Opaque Rust-backed streamed posting state (`sift_bm25::posting::stream_driver`). */
+typedef struct RsPostStream SiftPostStream;
 
 struct SiftPostingCursor
 {
@@ -163,9 +97,7 @@ struct SiftPostingCursor
 	uint64		posoff;			/* its offset in the segment stream */
 	uint64		poslen;
 	uint32		nck;
-	PosWin		win;
-	uint32		cblk;			/* position blocks: the block open in bk, + 1 (0 = none) */
-	SiftPosBlk	bk;
+	RsPosCache *pos_cache;
 	SiftTfPos	next;			/* LIST: where the last decoded group ended */
 	SiftGroupBounds *bounds;
 	int			nbounds;
@@ -175,12 +107,6 @@ struct SiftPostingCursor
 /* bm25/posblk.c */
 extern void sift_posbuf_grow(SiftPosBuf *out, uint32 n);
 
-static inline void
-sift_posbuf_reserve(SiftPosBuf *out, uint32 n)
-{
-	if (n > out->cap)
-		sift_posbuf_grow(out, n);
-}
 extern bool sift_posblk_open(SiftPosBlk *bk, const uint8 *b, uint32 len, uint32 k);
 extern bool sift_posblk_get(SiftPosBlk *bk, uint32 i, uint32 *v);
 extern void sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out);
@@ -197,17 +123,13 @@ typedef struct SiftKeySpool
 	uint32		n;
 } SiftKeySpool;
 
-/* A read of the keys of a spool from its start: head is the next key, n the keys not handed out yet */
+/* A read of the keys of a spool from its start (backed by Rust `RsKeySpoolRead`). */
+typedef struct RsKeySpoolRead RsKeySpoolRead;
 typedef struct SiftKeyRead
 {
-	SiftSpool  *sp;
-	uint64		left;			/* bytes of the spool not read yet */
-	uint32		at;
-	uint32		len;
-	uint32		n;
-	SiftKey		last;
-	SiftKey		head;
-	uint8		buf[1024];
+	SiftSpool      *sp;
+	RsKeySpoolRead *rs;
+	void           *drop;
 } SiftKeyRead;
 
 extern void sift_keyspool_add(SiftKeySpool *ks, const SiftKey *keys, uint32 n);

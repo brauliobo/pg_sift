@@ -114,9 +114,6 @@ extern bool sift_cddir_entry_wanted(const SiftColDeltaDirEntry *e, const SiftCol
 /* The entry of a page of the chain the batch is for (blk) or that is on disk (the records read back) */
 extern SiftColDeltaDirEntry sift_cddir_entry_of_page(BlockNumber blk, const char *page);
 
-/* The entry made to hold what the batch adds to its page: never narrower */
-extern void sift_cddir_entry_widen(SiftColDeltaDirEntry *e, const SiftColDeltaBatch *b);
-
 extern void sift_cddir_page_widen_last(Page page, const SiftColDeltaBatch *b);
 extern void sift_cddir_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir_blk, uint32 pages_before);
 extern void sift_cddir_page_append_batch(Page page, const SiftColDeltaDirEntry *ents, int n, uint32 expect_prev_total, FullTransactionId min_xid, FullTransactionId max_xid);
@@ -133,7 +130,6 @@ typedef void (*SiftColDeltaReversePage) (void *arg, const char *page, int depth)
 extern const char *sift_col_delta_walk_reverse(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaReversePage visit, void *arg);
 
 /* The blocks of the directory pages of the chain, newest first, down to the one that holds entry start (zero-based, oldest first) */
-extern const char *sift_cddir_chain_blocks(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, BlockNumber **dir_blks, int *ndir);
 
 /* Each entry i of the chain from start through the anchor's head, oldest first, one directory page in memory at a time; a why of the visit ends the walk with it */
 typedef const char *(*SiftCddirEntryVisit) (void *arg, int i, const SiftColDeltaDirEntry *e);

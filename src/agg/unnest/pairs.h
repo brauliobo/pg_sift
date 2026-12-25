@@ -44,7 +44,7 @@ typedef struct SiftUnDeriveIns
  */
 /* on[k] &= derivation k reads no column of the row whose read raised (with the derivations it reads) */
 extern void sift_un_derive_clear(const SiftUnDeriveIns *di, ErrorData *const *read, bool *on);
-extern SiftAggPipeGate sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, bool *on);
+extern SiftAggPipeGate sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, const bool *lazy, bool *on, bool *lazy_out);
 /* Where PostgreSQL runs a function of the row whose error its pair holds */
 typedef enum SiftUnFnAt
 {
@@ -133,21 +133,13 @@ extern void sift_un_emit_late_row_stage(const SiftUnEmit *em, const SiftVec *fac
 extern uint32 sift_un_emit_chunk(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late);
 
 /* Cross-row pair accumulator up to SIFT_UN_BATCH pairs before flushing to sift_un_emit_pairs */
+struct SiftRsOwned;
 typedef struct SiftUnPairBuf
 {
-	bool		init;
-	MemoryContext cx;
+	void	   *rs;
+	struct SiftRsOwned *own;
 	MemoryContext str_cx;
-	uint32		n;
-	int			nel;
-	SiftVec		ev[SIFT_AGG_XELEM_COLS];
-	uint64	   *valid[SIFT_AGG_XELEM_COLS];
-	void	   *data[SIFT_AGG_XELEM_COLS];
-	Oid			typid[SIFT_AGG_XELEM_COLS];
 	int16		typlen[SIFT_AGG_XELEM_COLS];
-	bool		typbyval[SIFT_AGG_XELEM_COLS];
-	uint32		pidx[SIFT_UN_BATCH];
-	uint32		eidx[SIFT_UN_BATCH];
 } SiftUnPairBuf;
 
 extern void sift_un_pair_buf_free(SiftUnPairBuf *buf);

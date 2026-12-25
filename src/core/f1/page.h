@@ -248,8 +248,6 @@ typedef struct SiftChainLeafData
 
 #define SIFT_CHAIN_ROOT_CAP	((SIFT_PAGE_PAYLOAD - offsetof(SiftChainRootData, ref)) / sizeof(SiftChainRef))
 #define SIFT_CHAIN_LEAF_CAP	((SIFT_PAGE_PAYLOAD - offsetof(SiftChainLeafData, segs)) / sizeof(SiftSegEntry))
-#define SIFT_CHAIN_ROOT_USED(nrefs)	(offsetof(SiftChainRootData, ref) + (nrefs) * sizeof(SiftChainRef))
-#define SIFT_CHAIN_LEAF_USED(n)			(offsetof(SiftChainLeafData, segs) + (n) * sizeof(SiftSegEntry))
 /* The most entries a directory holds: below the 16 bits of SiftDirectoryData.nsegs, and what two levels of half-full pages hold */
 #define SIFT_DIR_WIDE_MAX	32768
 StaticAssertDecl(SIFT_DIR_WIDE_MAX <= SIFT_CHAIN_ROOT_CAP * SIFT_CHAIN_ROOT_CAP * (SIFT_CHAIN_LEAF_CAP / 2) && SIFT_DIR_WIDE_MAX <= PG_UINT16_MAX,
@@ -337,6 +335,37 @@ typedef struct SiftLive2RegionData
 	uint32		np;				/* present pages */
 	uint64		pages[SIFT_PAGEMASK_WORDS];
 } SiftLive2RegionData;
+
+#define SIFT_LIVE2_BOUNDS_MAGIC	UINT32_C(0x424E4432)	/* "BND2" */
+#define SIFT_LIVE2_BOUNDS_MAX	2048
+
+/*
+ * Persisted dirty-block bound override sidecar appended after the dead-posting table of a live2 run
+ * (at TYPEALIGN(8, tbl_off + nslots * sizeof(uint32))). Older segments without this trailer have
+ * magic != SIFT_LIVE2_BOUNDS_MAGIC or end before it, and fall back to on-disk posting bounds.
+ */
+typedef struct SiftLive2BoundsHdr
+{
+	uint32		magic;			/* SIFT_LIVE2_BOUNDS_MAGIC */
+	uint32		cap;			/* allocated SiftLive2BoundEntry slots */
+	uint32		nentries;		/* active sorted entries (0..cap) */
+	uint32		ndead;			/* SiftLive2HeaderData.ndead when computed */
+	uint32		checksum;		/* FNV-1a 32-bit over entries[0..nentries) */
+	uint32		pad;
+} SiftLive2BoundsHdr;
+
+StaticAssertDecl(sizeof(SiftLive2BoundsHdr) == 24, "SiftLive2BoundsHdr must be 24 bytes");
+
+typedef struct SiftLive2BoundEntry
+{
+	uint64		post_off;		/* SiftTermInfo.post_off */
+	uint32		sb;				/* superblock gid */
+	uint32		pad;
+	uint8		blk[SIFT_BLKS_PER_SB];	/* tightened live upper bound per block (0..255) */
+} SiftLive2BoundEntry;
+
+StaticAssertDecl(sizeof(SiftLive2BoundEntry) == TYPEALIGN(8, 16 + SIFT_BLKS_PER_SB),
+				 "SiftLive2BoundEntry must be 8-byte aligned");
 
 /*
  * Write buffer: one WBUFHEADER page with SIFT_LANES lanes. A lane always has

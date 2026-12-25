@@ -12,33 +12,6 @@
 #include "col/f2/lookup/deps.h"
 #include "col/f2/preagg/am.h"
 
-#define SIFT_LOOKUP_ROUTE_MAGIC		UINT32_C(0x54524B4C)	/* "LKRT" */
-#define SIFT_LOOKUP_ROUTE_VERSION	1
-
-typedef struct SiftLookupRouteHdr
-{
-	uint32		magic;
-	uint16		version;
-	uint16		flags;
-	uint32		npayloads;
-	uint32		payloads_off;
-	uint32		rdep_off;
-	uint32		rdep_len;
-	uint64		spec64;
-	Oid			entity_relid;
-	Oid			entity_jrnl_oid;
-	Oid			lookup_relid;
-	Oid			lookup_jrnl_oid;
-	RelFileLocator entity_rel_loc;
-	RelFileLocator entity_jrnl_loc;
-	RelFileLocator lookup_rel_loc;
-	RelFileLocator lookup_jrnl_loc;
-	uint32		view_hash;
-	uint32		pad;
-} SiftLookupRouteHdr;
-
-StaticAssertDecl(sizeof(SiftLookupRouteHdr) == 104, "SiftLookupRouteHdr must be 104 bytes");
-
 typedef struct SiftPlanBudget
 {
 	uint64		cap;

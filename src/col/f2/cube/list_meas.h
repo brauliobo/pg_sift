@@ -8,7 +8,6 @@
 #define SIFT_SCOPE_LIST_MAX			4
 #define SIFT_SCOPE_LIST_ENUM_MAX	12
 #define SIFT_SCOPE_LIST_VAL_BYTES	64
-#define SIFT_LIST_MEAS_BINS			1U
 
 typedef struct SiftScopeListEnum
 {

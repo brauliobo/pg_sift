@@ -247,11 +247,6 @@ extern bool group_raise_overflow(const SiftAggGroup *g, uint32 mask, const AggAc
 extern bool group_ht_any(const SiftAggGroup *g, uint32 mask, const SiftSaltedHT *ht, GroupAccFn fn);
 extern bool group_bulk_any(const SiftAggGroup *g, GroupAccFn fn);
 /* A group may raise before the first leaves: a state may overflow, or two may raise as they merge (the spill, the rows of a frozen table) */
-static inline bool
-group_may_raise(const SiftAggGroup *g)
-{
-	return g->may_overflow || g->merge_raises;
-}
 /* The next group of the tables, then of the partitions of their spill or of their rows (sift_agg_group_next, but for the groups of a bulk table or held ones) */
 extern bool group_tables_next(SiftAggGroup *g, Datum *values, bool *isnull);
 
@@ -394,11 +389,6 @@ agg_set_ext(const AggSet *set, const SiftAggSlot64 *slot)
 	return set->tlht != NULL ? sift_tlht_ext(set->tlht, slot) : sift_ht_ext(&set->ht, slot);
 }
 
-static inline uint64
-agg_set_count(const AggSet *set)
-{
-	return set->tlht != NULL ? set->tlht->count : set->ht.count;
-}
 
 static inline uint64
 agg_set_bytes(const AggSet *set)
@@ -513,11 +503,6 @@ group_dist_tiers(const SiftAggGroup *g)
 }
 
 /* the distinct path of a set of keys folds the NaN rows of the aggregate itself (agg/group/dist_tiered.c: a tiered state keeps them in its tag, a fused one in aux), so no other fold may */
-static inline bool
-group_dist_folds_nan(const SiftAggGroup *g, const SiftAggCall *a)
-{
-	return group_dist_tiers(g) && sift_agg_distinct_fusable(a);
-}
 
 extern void group_dist_init(SiftAggGroup *g);
 /* The rows of take (a bitmap of n_raw rows) of the batch for the COUNT(DISTINCT) aggregate j of a set of no keys */
@@ -588,7 +573,6 @@ extern void group_dist_flush_set(SiftAggGroup *g, AggSet *set);
 extern void group_dist_tiered_finish(SiftAggGroup *g, AggSet *set);
 /* The counts of the grouped flat set of slot k to the groups of the table, and the set given back; *by_gid is made by the first call that needs it */
 extern void group_dist_gflat_emit(SiftAggGroup *g, AggSet *set, int k, const SiftAggSlot64 ***by_gid);
-extern bool group_dist_fused_counted(const SiftAggGroup *g, const AggSet *set, int k);
 extern void group_dist_tiered_free_set(AggSet *set);
 /* the grouped flat sets of a set of keys and the tier of each distinct slot, allocated together (gflat_of, ensure_tiered_arrays) */
 extern void group_dist_gflat_free(AggSet *set);
@@ -629,5 +613,6 @@ extern void sift_agg_group_update_dist_cells_prov(SiftAggGroup *g, int agg, cons
 /* The listed aggregates read the same distinct values, with each aggregate applying its own FILTER. */
 extern void sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, const SiftBatchSel *bs,
 											 SiftVec *const *keyvec, SiftVec *const *argvec, bool filters);
+
 
 #endif							/* SIFT_AGG_GROUP_INT_H */

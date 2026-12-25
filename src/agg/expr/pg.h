@@ -187,6 +187,7 @@ extern SiftVecType sift_agg_derive_vec_type(const SiftAggSpec *s, const SiftAggD
 extern bool sift_agg_derive_vec_typed(const SiftAggDerive *d);
 extern void sift_agg_pgexpr_item_at(const SiftAggSpec *s, int at, SiftAggPgItem *out);
 extern bool sift_agg_has_float_sum_avg(const SiftAggSpec *spec);
+extern bool sift_agg_col_only_elem_slot0(const SiftAggSpec *spec, const SiftAggCol *c, bool reject_empty);
 extern List *sift_agg_ext_exprs(const struct SiftAggExt *ext);
 /* Why the workers of a parallel scan cannot run the statement (NULL: they can): its PostgreSQL expressions are parallel safe, and its groups are bytes the leader merges (a generic key's codes are the state of one backend, a constant group is a row of the one that read some, a percentile_cont's values are offsets into the arena of one backend) */
 extern const char *sift_agg_spec_serial_why(PlannerInfo *root, const SiftAggSpec *s);

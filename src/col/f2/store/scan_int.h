@@ -32,15 +32,6 @@ typedef struct RowVis
 	bool		(*row) (SiftStorePart *p, uint16 r);
 } RowVis;
 
-typedef enum SiftStorePrune
-{
-	SIFT_STORE_PRUNE_KEEP = 0,
-	SIFT_STORE_PRUNE_SILENT,
-	SIFT_STORE_PRUNE_ZONE,
-	SIFT_STORE_PRUNE_SKIP,
-	SIFT_STORE_PRUNE_BLOOM
-} SiftStorePrune;
-
 struct SiftStoreScan
 {
 	const SiftStoreScanOpts *o;
@@ -103,6 +94,7 @@ typedef struct SiftPartRead
 	SiftColPred *phys_preds;	/* copy of o->preds with col remapped to physical column */
 	SiftCfiltPred *cf;			/* part-local compressed-chunk predicates with part dicts attached */
 	bool	   *cf_ok;
+	struct SiftPruneLeaf *leaves;	/* each predicate as the pruning of a granule sees it [o->npreds] */
 	SiftSkipReader *skip;		/* SEC_SKIP_INDEX of this part (NULL if none) */
 	SiftSkipQuery **sq;			/* compiled skip queries [o->npreds] */
 	SiftPointCands cands;		/* SEC_POINT candidate rows for this part */
@@ -149,6 +141,7 @@ extern void sift_store_deferred_load_leaves(void *ctx, const int *leaves, int nl
 extern void sift_store_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems);
 extern bool sift_store_deferred_leaf_zone(void *ctx, int leaf, SiftZone *zone_out, uint32 *nrows_out);
 extern void sift_store_scan_init_phys(SiftStorePart *p);
+extern bool sift_store_part_dicts_answer(SiftStorePart *p);
 extern void sift_store_scan_refuse_unsure(SiftStorePart *p);
 
 /* scan_filter.c */
@@ -174,5 +167,12 @@ extern void sift_store_prefetch_morsel(SiftStorePart *p, uint32 g_lo, uint32 g_h
 extern void sift_store_prefetch_advance(SiftStorePart *p, uint32 cur_g);
 extern void sift_store_prefetch_close(SiftStorePart *p);
 extern bool sift_store_prefetch_was_offered(SiftPartRead *r, uint32 g, bool *answered);
+
+typedef struct SiftPruneLeaf
+{
+	uint64		att_bit;
+	int32		phys_col;
+	bool		has_query;
+} SiftPruneLeaf;
 
 #endif							/* SIFT_COL_F2_STORE_SCAN_INT_H */

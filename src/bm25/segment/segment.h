@@ -40,7 +40,6 @@ StaticAssertDecl(offsetof(SiftDocSBRef, off) == 8, "SiftDocSBRef.off at offset 8
  * for the value v, the unknown code for a doc whose heap tuple was gone when the segment was written. A column that is not an integer-like type has
  * no rows (flags SIFT_ATTR_NOROWS): every doc passes its tests.
  */
-#define SIFT_ATTR_MAXCOLS	8
 #define SIFT_ATTR_NOROWS	1
 #define SIFT_ATTR_NOUNK		2		/* no doc of the SB is unknown in this column: base and unk are its exact range, and a test no value of it passes drops the SB (an older segment never sets it) */
 #define SIFT_ATTR_MAXWIDTH	56
@@ -162,11 +161,10 @@ typedef struct SiftSegment
 
 /* Reads the header and the dictionary root; ERRCODE_INDEX_CORRUPTED on format errors */
 extern SiftSegment *sift_seg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt);
+extern void sift_seg_init(void);
 /* As sift_seg_open, for a segment that a merge or a VACUUM reads once and then deletes: its blobs, directories and sums stay in mcxt */
 extern SiftSegment *sift_seg_open_once(Relation index, const SiftSegEntry *entry, MemoryContext mcxt);
 extern void sift_seg_close(SiftSegment *seg);	/* releases buffers only */
-/* Gives back the buffers of the SB it read last (read again when needed) */
-extern void sift_seg_release_sb(SiftSegment *seg);
 
 typedef struct SiftDocChunk
 {
@@ -204,9 +202,6 @@ extern void sift_seg_block_field_dl(SiftSegment *seg, const SiftDocChunk *dc, in
 /* The columns of INCLUDE a segment holds values of (0 for a segment of an older format) */
 extern int	sift_seg_attr_ncols(SiftSegment *seg);
 
-/* Does a column of superblock sb leave no doc that passes the tests (read from the headers of the records, not their rows) */
-extern bool sift_seg_attr_excludes(SiftSegment *seg, uint32 sb, const SiftAttrTest *tests, int n);
-
 /* One column of the pages of a block (SIFT_BLK_PAGES pages) set in want that have docs: the rows of their slots, NULL for the others */
 typedef struct SiftAttrBlock
 {
@@ -218,7 +213,6 @@ typedef struct SiftAttrBlock
 	int			nslots[SIFT_BLK_PAGES];	/* the slots of each row */
 } SiftAttrBlock;
 
-extern void sift_seg_attr_page_mask(const SiftAttrBlock *ab, int pg, const SiftAttrTest *test, uint64 *mask, uint64 *unknown);
 extern void sift_seg_block_attr(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 want, int col, SiftAttrBlock *out);
 
 /* The value of slot (offset - 1) in the row of page pg of the block: an SiftAttrState, and the value in *v for SIFT_AV_VALUE */
@@ -353,29 +347,10 @@ extern bool sift_seg_sb_dirty(SiftSegment *seg, uint32 sb);
 extern void sift_seg_live_totals(SiftSegment *seg, uint64 *ndocs, uint64 *sum_dl);
 
 /*
- * Do the dfs the segment's terms carry (info.ldf) count its live docs: its table of dead postings is the one of the liveness rows
- * now and was when the segment read its first df (a VACUUM changes the rows first, the table after, in its cleanup). False for a
- * vacuumed segment of format 1
- */
-extern bool sift_seg_live_stable(SiftSegment *seg);
-
-/* Is the doc of the key live (true in a clean SB, and for a key the segment does not hold) */
-extern bool sift_seg_key_live(SiftSegment *seg, SiftKey key);
-
-/*
- * Sets info->ldf, the df of the live docs, of a term the dictionary gave (format 2: its df less the dead postings of its slot,
- * or the live ones of its inline keys). info->df, which sizes the posting lists, stays.
- */
-extern void sift_seg_term_stats(SiftSegment *seg, SiftTermInfo *info);
-
-/*
  * For a dirty SB (sift_seg_sb_dirty): the live postings of the pages of group g that pages, a subset of g's, selects, and the live offsets
  * of one page among a mask's. They read the SB's docs only in format 1; format 2 keeps the live offsets of the SB's pages in its liveness run
  */
-extern uint64 sift_seg_live_count(SiftSegment *seg, const sift_grp *g, const uint64 *pages);
 extern int	sift_seg_live_mask(SiftSegment *seg, uint32 sb, int page, uint64 *mask);
-/* A cursor over the groups of all the live docs of the segment, which the complement of a match is taken from (ANDNOT) */
-extern sift_cur *sift_seg_live_cursor(SiftSegment *seg, MemoryContext cx);
 
 /* Keeps in mask, a subset of the present offsets of a page of a dirty SB (dc->dirty), the live ones; returns how many are left */
 extern int	sift_seg_page_mask_live(SiftSegment *seg, const SiftDocChunk *dc, int page, uint64 *mask);
@@ -384,9 +359,6 @@ extern int	sift_seg_page_mask_live(SiftSegment *seg, const SiftDocChunk *dc, int
 extern const sift_grp *sift_seg_live_rows(SiftSegment *seg, uint32 sb, sift_grp *legacy);
 
 extern bool sift_seg_lookup(SiftSegment *seg, const char *term, int len, SiftTermInfo *info);
-
-/* Does the dictionary term still have a posting of a live doc (always true in a clean segment) */
-extern bool sift_seg_term_live(SiftSegment *seg, const SiftTermInfo *info);
 
 /*
  * VACUUM: calls cb for every live doc; clears liveness bits and sets dirty
@@ -404,9 +376,16 @@ extern int64 sift_seg_live_rank(SiftSegment *seg, SiftKey key);
 extern bool sift_seg_delete_key(SiftSegment *seg, SiftKey key);
 /*
  * Counts the vacuumed postings of each term again, when docs were cleared since they were counted. VACUUM does it after the merges,
- * so a segment it rewrites does not pay for a table that is dropped; until then the old table stands (see sift_seg_live_stable)
+ * so a segment it rewrites does not pay for a table that is dropped; until then the old table stands (see sift_seg_live_stable).
+ * Also refreshes the persisted dirty-block bound override sidecar in live2 whenever h.ndead advanced.
  */
-extern void sift_seg_refresh_dead(SiftSegment *seg);
+extern void sift_seg_refresh_dead(SiftSegment *seg, const SiftScoreRef *ref);
+
+/* Persisted dirty-block bound overrides from live2 (bm25/livebounds.c) */
+extern void sift_seg_refresh_bounds(SiftSegment *seg, const SiftScoreRef *ref);
+extern bool sift_seg_has_live_bounds(SiftSegment *seg);
+extern bool sift_seg_apply_live_bounds(SiftSegment *seg, uint64 post_off, uint32 sb,
+									   const uint8 disk[SIFT_BLKS_PER_SB], uint8 out[SIFT_BLKS_PER_SB]);
 
 extern int64 sift_seg_bulkdelete(SiftSegment *seg, IndexBulkDeleteCallback cb, void *cbstate,
 								 IndexBulkDeleteResult *stats);

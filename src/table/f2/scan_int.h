@@ -19,7 +19,6 @@ extern SiftScanWork sift_last_scan_work;
 #endif
 
 struct SiftPlanSnapshot;
-typedef struct SiftTblF2Sample SiftTblF2Sample;
 typedef struct SiftTblF2Page SiftTblF2Page;
 struct SiftColDeltaScan;
 
@@ -33,10 +32,5 @@ extern const struct SiftPlanSnapshot *sift_tbl_f2_scan_page_view(TableScanDesc s
 extern SiftF2Store *sift_tbl_f2_scan_page_store(TableScanDesc scan);
 extern void sift_tbl_f2_scan_page_load(TableScanDesc scan, BlockNumber vblock, const OffsetNumber *offsets, int noffsets);
 extern bool sift_tbl_f2_scan_page_emit(TableScanDesc scan, TupleTableSlot *slot);
-/* The greatest offset of the rows of the page loaded last (InvalidOffsetNumber when none) */
-extern OffsetNumber sift_tbl_f2_scan_page_max_off(TableScanDesc scan);
-/* The rows of the page before offset off are passed over: true when the next one is at off */
-extern bool sift_tbl_f2_scan_page_seek(TableScanDesc scan, OffsetNumber off);
-extern SiftTblF2Sample **sift_tbl_f2_scan_sample_slot(TableScanDesc scan);
 
 #endif

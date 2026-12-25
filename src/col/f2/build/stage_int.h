@@ -246,14 +246,6 @@ struct SiftF2Stage
 #endif
 };
 
-static inline uint64
-sift_stage_rowbuf_used(const SiftRowBuf *rb)
-{
-	uint64		slot_alloc = (uint64) rb->max * rb->row_slot_bytes;
-	uint64		var_bytes = rb->mem_bytes > slot_alloc ? rb->mem_bytes - slot_alloc : 0;
-
-	return (uint64) rb->n * rb->row_slot_bytes + var_bytes;
-}
 
 extern void sift_stage_spill_bucket_name(char *buf, Size len, int bucket_id, int worker_id);
 extern void sift_stage_drop_bucket(SiftF2Stage *st, int bucket_id);

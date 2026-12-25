@@ -62,10 +62,7 @@ typedef enum SiftCompactFailReason
 {
 	SIFT_COMPACT_FAIL_NONE = 0,
 	SIFT_COMPACT_FAIL_LOCK_BUSY,
-	SIFT_COMPACT_FAIL_UNSETTLED_DV,
-	SIFT_COMPACT_FAIL_STALE_INPUT,
-	SIFT_COMPACT_FAIL_DELETE_RACE,
-	SIFT_COMPACT_FAIL_FOLD_CONFLICT
+	SIFT_COMPACT_FAIL_UNSETTLED_DV
 } SiftCompactFailReason;
 
 typedef struct SiftCompactResult
@@ -148,6 +145,9 @@ typedef struct SiftCompactGroup
 	bool		keep_level;		/* rewrite at the input level without promoting or pulling large L2 overlaps */
 } SiftCompactGroup;
 
+/* True when src/at can be concatenated zero-copy without merging micro-granules or derived-list sections. */
+extern bool sift_compact_parts_joinable(Relation rel, SiftPart *const *src, const SiftPartDesc *const *at, int n, bool freeze);
+
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
 extern void sift_compact_release_part(const SiftPart *part, SiftExtent **rel_ext, int *nrel);
 
@@ -164,6 +164,7 @@ extern uint64 sift_compact_preagg_slack(const SiftPartDesc *parts, int nparts, c
  * The parts at[0 .. n) as one part of the level above, their granules copied as they are, the blocks of the parts added to *rel_ext: possible when no row is dead, the parts follow one
  * another, share a schema and their dictionaries and have all rows frozen (so that the horizon has nothing to drop or freeze). false: nothing is written and the rows have to be read.
  */
+extern bool sift_compact_part_follows(const SiftPartDesc *a, const SiftPartDesc *b);
 extern bool sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
 											 bool keep_level, SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out);
 extern bool sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
@@ -224,6 +225,8 @@ typedef struct SiftCompactChain
 	bool		keep_dead;		/* keep dead/aborted rows without physical excision (bgworker on indexed sift_table) */
 	SiftCompactMode mode;
 	SiftCompactRanges *ranges;
+	Relation	rel;
+	uint64		part_id;
 } SiftCompactChain;
 
 typedef struct SiftCompactL0Pressure
@@ -241,7 +244,6 @@ typedef struct SiftCompactL0Pressure
 extern SiftCompactL0Pressure sift_compact_l0_pressure(const SiftPartitionEntry *entries, int n);
 extern uint64 sift_compact_pressure_target(const SiftPartitionEntry *entries, int n);
 extern bool sift_compact_l0_crowded_count(uint64 l0, uint32 n);
-extern bool sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n);
 static inline bool
 sift_compact_dead_due(uint64 dead, uint64 rows, double scale)
 {
@@ -253,9 +255,11 @@ extern bool sift_compact_dead_l0(const SiftPartDesc *part, double scale);
 extern bool sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, bool dead_only, double scale);
 extern bool sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead, double scale);
 extern bool sift_compact_l0_due(int count, uint64 bytes, uint64 settled, bool crowded, int threshold);
+extern uint32 sift_compact_l1_threshold(void);
+extern int64 sift_compact_limit_eff(int which);
+extern bool sift_compact_l1_due(uint32 count);
 extern bool sift_compact_light_maybe(const SiftPartitionEntry *e, const SiftCompactCut *cut, bool keep_dead);
 
-extern SiftCompactGroup *sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups);
 extern SiftCompactGroup *sift_compact_plan_chained_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups);
 
 /*
@@ -268,15 +272,13 @@ extern SiftCompactGroup *sift_compact_plan_all_cut(const SiftPartDesc *parts, in
 extern SiftCompactGroup *sift_compact_plan_rewrites_cut(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, const SiftCompactCut *cut, int *ngroups);
 
 /* Some key both parts may hold */
-extern bool sift_compact_parts_overlap(const SiftPartDesc *a, const SiftPartDesc *b);
-
 /* The size-ratio tiered selector of L2 parts (tiered.c) */
-extern int	sift_compact_pick_tiered(const SiftPartDesc *const *cands, const int *cand_idx, int ncands, uint64 budget, bool *taken, const SiftPartDesc **out_at);
-
 /*
  * What a host folds into the parts a compaction rewrites besides their rows: a table, the column deltas of the partition (table/f2/col_delta/col_delta.h). The host installs it once; with none,
  * a compaction is what it was. A record may reach the partition while the outputs are written, so open serves every compaction, prepare reads the host's records again and commit, under the lock, the ones that came after.
  */
+struct SiftGranuleColDigest;
+
 typedef struct SiftCompactFold
 {
 	/* Before the rows are read: the fold of what the partition holds for the parts of gens (ascending), as of the horizon; parts are all the partition's */
@@ -287,7 +289,8 @@ typedef struct SiftCompactFold
 	/* Of a part folds_part names: the digest of the cells its folded records leave (sift_col_delta_fold_idx_part_digest) */
 	uint64		(*folded_part_digest) (void *fold, uint64 part_gen);
 	bool		(*folded_granule_state) (void *fold, uint64 part_gen, uint32 granule_id,
-										 uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi);
+										 uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi,
+										 struct SiftGranuleColDigest **cols_out, uint32 *ncols_out);
 	bool		(*folds_part) (void *fold, uint64 part_gen);
 	bool		(*folds_granule) (void *fold, uint64 part_gen, uint32 granule_id);
 	/* Rows of a granule of the part from row0 on, as stored, with the folds written over them; the extents of the wide values they replace are added to *release */

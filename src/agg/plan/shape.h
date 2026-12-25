@@ -43,12 +43,7 @@ typedef enum SiftShapeVerdict
 	SSV_DATEBIN_ARGS,			/* a NULL or non-constant stride or origin */
 	SSV_DATEBIN_STRIDE,			/* not positive, or its microseconds overflow */
 	SSV_DATEBIN_MONTHS,			/* a stride with months or years: PostgreSQL raises it */
-	SSV_DATEBIN_ORIGIN,			/* an infinite origin */
-	SSV_DATEBIN_TYPE,			/* the source is not a timestamp or timestamptz leaf the scan decodes */
-	SSV_WIN_FUNC,				/* a function SiftWinx does not have */
-	SSV_WIN_TYPE,
-	SSV_WIN_FRAME,				/* a frame that is not from the start of the partition to the current row */
-	SSV_WIN_NO_NEED				/* every function is of the executor of agg/window.h: it stays */
+	SSV_DATEBIN_ORIGIN			/* an infinite origin */
 } SiftShapeVerdict;
 
 /* ---- FILTER ---- */

@@ -61,12 +61,6 @@ extern void sift_mpost_finish_source(SiftMpostAcc *a, const SiftScopePartSource 
 									 const SiftScopePartMapEntry *parts, const uint64 *part_ids,
 									 uint32 nparts, SiftScopePool *out_pool, SiftScopeSection *out_sec);
 
-typedef enum SiftMpostLookupStatus
-{
-	SIFT_MPOST_ABSENT = 0,
-	SIFT_MPOST_FOUND = 1,
-	SIFT_MPOST_CORRUPT = 2
-} SiftMpostLookupStatus;
 
 extern bool sift_mpost_check(const SiftScopeSection *s);
 

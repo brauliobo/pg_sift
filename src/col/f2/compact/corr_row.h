@@ -21,6 +21,8 @@ typedef struct SiftCorrRowHdr
 	uint32		str_bytes;
 } SiftCorrRowHdr;
 
+#define SIFT_CORR_ROW_F_HAS_ELEMS	UINT16_C(0x0001)
+
 StaticAssertDecl(sizeof(SiftCorrRowHdr) == 8, "SiftCorrRowHdr must be 8 bytes");
 
 typedef struct SiftCorrVal
@@ -31,6 +33,10 @@ typedef struct SiftCorrVal
 	uint32		str_len;
 	int64		val;
 } SiftCorrVal;
+
+#define SIFT_CORR_VAL_NULL			UINT8_C(0x01)
+#define SIFT_CORR_VAL_GROUP			UINT8_C(0x02)	/* val holds element count, str_len unused */
+#define SIFT_CORR_VAL_CHILD			UINT8_C(0x04)	/* one element value of a child column (parent in order) */
 
 StaticAssertDecl(sizeof(SiftCorrVal) == 16, "SiftCorrVal must be 16 bytes");
 StaticAssertDecl(sizeof(SiftCorrRowHdr) % _Alignof(SiftCorrVal) == 0 && SIFT_TRANSFORM_CORR_PAYLOAD_ALIGN % _Alignof(SiftCorrVal) == 0,

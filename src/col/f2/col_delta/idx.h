@@ -233,6 +233,8 @@ typedef void (*SiftCdLoadLeavesFn)(void *ctx, const int *leaves, int nleaves);
 extern int16 *sift_cdi_schema_parent(const SiftColSchema *schema, MemoryContext cx);
 extern void sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx,
 								   SiftCdLoadLeavesFn load_leaves, void *load_ctx);
+extern void sift_cdi_patch_granule_att(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, const int16 *leaf_attno, ColView *views, uint64 *tids, int n, MemoryContext cx,
+									   SiftCdLoadLeavesFn load_leaves, void *load_ctx);
 
 /* Only the addresses: tids[row] is the address the chain gave the row (what a TID bridge and a pending delete name it by) */
 extern uint64 *sift_cdi_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g, const SiftColDeltaGranMap *gm);
@@ -250,5 +252,15 @@ sift_cdi_gran_remaps(const SiftColDeltaGranMap *gm)
  * that leaf of that granule: its zones, its dictionary, its chunk filters and its skipping indexes are left out for it. exc[nexc] is returned as it is when nothing of it is patched.
  */
 extern const SiftVariantExcSummary *sift_cdi_exceptions(const SiftColDeltaPartMap *map, const SiftVariantExcSummary *exc, int nexc, const bool *pruned_leaf, int ncols, int *nout);
+
+typedef struct GroupLeafCollectCtx
+{
+	const int16 *parent;
+	int			ncols;
+	bool	   *seen;
+	int		   *out;
+	int			n;
+	int			max_out;
+} GroupLeafCollectCtx;
 
 #endif							/* SIFT_COL_F2_COL_DELTA_IDX_H */

@@ -56,6 +56,8 @@ typedef struct SiftF1Pred
 	struct SiftF1CalTest *cal;	/* SF1P_CAL */
 } SiftF1Pred;
 
+extern void sift_f1_pred_unpack_kl(const SiftF1Pred *pred, int n, int ks[32], int ls[32], int **kinds, int **leaves);
+
 /* A leaf a cube holds as it is stored: not wide, not lossy, not a numeric (whose integers carry a scale); and one of integers */
 static inline bool
 sift_f1_leaf_plain(const SiftSrcLeaf *l)

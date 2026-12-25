@@ -34,12 +34,6 @@ extern bool sift_agg_preagg_dist3_cells_ok(const SiftF2GranOffer *o, MemoryConte
 										   const bool *dist_str, const uint8 *bin_mask,
 										   const SiftPreaggPredBind *pbind,
 										   const SiftZone **dist_zones, bool *dist_zones_done);
-extern bool sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
-										  const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
-										  int naggs, const uint8 *dist_mode, const int *dist,
-										  const bool *dist_str, const uint8 *bin_mask,
-										  const SiftPreaggPredBind *pbind,
-										  const SiftZone **dist_zones, bool *dist_zones_done);
 
 static inline bool
 sift_agg_preagg_zone_const(const SiftZone *z, uint32 nrows, int64 *zval)

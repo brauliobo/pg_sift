@@ -4,7 +4,6 @@
 #ifndef SIFT_TABLE_F1_F1_TBL_READER_H
 #define SIFT_TABLE_F1_F1_TBL_READER_H
 
-#include "col/col.h"
 #include "col/f1/src_sel.h"
 #include "col/f1/src_zone.h"
 #include "col/f1/reader.h"

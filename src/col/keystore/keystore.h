@@ -16,7 +16,6 @@
 
 #define SIFT_KEYSTORE_AM_NAME		"sift_values"
 #define SIFT_KEYSTORE_LABEL			"sift_values"
-#define SIFT_KEYSTORE_META_FLAG		0x00040000	/* SiftMetaPageData.flags: this relation is a scope key store */
 #define SIFT_KEYSTORE_MAX_CODES		(UINT64CONST(1) << 30)	/* keys of one store: a code is 32 bits (all ones: no code) */
 
 /* The store of the column of the table: found by its dependency on the table, else adopted by its name (a restored dump has no dependency), else made; the index depends on it */

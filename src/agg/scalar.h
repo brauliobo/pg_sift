@@ -16,22 +16,4 @@ sift_f8_eq(double a, double b)
 	return sift_f8_cmp(a, b) == 0;
 }
 
-static inline int
-sift_i32_cmp(int32_t a, int32_t b)
-{
-	return SIFT_CMP3(a, b);
-}
-
-static inline int
-sift_i64_cmp(int64_t a, int64_t b)
-{
-	return SIFT_CMP3(a, b);
-}
-
-static inline int
-sift_i128_cmp(SiftI128 a, SiftI128 b)
-{
-	return a.hi != b.hi ? SIFT_CMP3(a.hi, b.hi) : SIFT_CMP3(a.lo, b.lo);
-}
-
 #endif							/* SIFT_AGG_SCALAR_H */

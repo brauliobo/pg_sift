@@ -15,12 +15,10 @@ typedef struct RawCubeMap
 	int8		out_to_raw[SIFT_PREAGG_MAX_DIMS];
 } RawCubeMap;
 
-extern bool sift_raw_cube_same_payload(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b);
 extern bool sift_raw_cube_map_build(const SiftPreaggCubeDesc *out_cd, const SiftDerivedListHdr *h,
 									int base_ncols, SiftPreaggCubeDesc *raw_cd, RawCubeMap *m);
 extern bool sift_raw_cube_source_view(const SiftPreaggPlan *raw_plan, int base_ncols, int n_raw,
 									  const SiftPreaggPart *stored, SiftPreaggPart *view,
 									  int8 (*dim_from)[SIFT_PREAGG_MAX_DIMS]);
-extern int	sift_lookup_raw_cell_cmp(const void *a, const void *b);
 
 #endif							/* SIFT_LOOKUP_RAW_CUBE_INT_H */

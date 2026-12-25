@@ -21,10 +21,5 @@ extern void sift_cver_encode(const uint32 *v, uint32 n, StringInfo out);
 extern bool sift_cver_decode(const uint8 *p, Size len, uint32 n, uint32 *out);
 
 /* Xids compare as the server does for normal ones (wraparound); the summary of a unit and of a segment are in that order */
-static inline bool
-sift_cver_xid_precedes(uint32 a, uint32 b)
-{
-	return (int32) (a - b) < 0;
-}
 
 #endif							/* SIFT_COL_VER_H */

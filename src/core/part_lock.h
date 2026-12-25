@@ -27,18 +27,29 @@
 #define SIFT_LOCK_REL_BULK_BLKNO	0xFFFFE000U		/* a sift_table row locker's intention or coarse lock of the whole relation (table/f2/lock/esc.h) */
 #define SIFT_LOCK_PART_ESC_BASE		0xFFFFE001U		/* the same for one partition, one of SIFT_LOCK_PART_ESC_SLOTS by its number */
 #define SIFT_LOCK_PART_ESC_SLOTS	4095U
-#define SIFT_LOCK_PART_ESC_BLKNO(part_id) (SIFT_LOCK_PART_ESC_BASE + (BlockNumber) ((part_id) % SIFT_LOCK_PART_ESC_SLOTS))
 
 #define SIFT_UNIQUE_LOCK_BASE		0xFFFF8000U		/* the rows of one key of a unique index, one of SIFT_UNIQUE_LOCK_SLOTS by the hash of the key: held from the lookup of a key to the write of its row (f2_unique.c) */
 #define SIFT_UNIQUE_LOCK_SLOTS		16384U
 
 #define SIFT_PART_LOCK_STRIPES		4096U
 
-#define SIFT_F2_MAINT_LOCK_BLKNO	0xFFFFF800U		/* relation-wide maintenance, VACUUM, the orphan sweep */
+#define SIFT_F2_MAINT_LOCK_BLKNO	0xFFFFF800U		/* relation-wide maintenance, VACUUM, the orphan sweep, block-ownership check */
 #define SIFT_F2_LOAD_LOCK_BLKNO		0xFFFFF801U		/* shared by the loads in progress, exclusive for the orphan sweep */
 #define SIFT_F2_SPLIT_LOCK_BLKNO	0xFFFFF803U		/* the splits of partitions and the rewrites of the scope directory */
 #define SIFT_F2_VACUUM_READ_LOCK_BLKNO 0xFFFFF804U	/* shared by the VACUUM runs that read the manifest; the reclaim of the allocator only tries it, exclusive, and frees no extent while it is held (core/horizon.h) */
 #define SIFT_F2_LINEAGE_LOCK_BLKNO	0xFFFFF805U		/* serializes durable compaction lineage log updates before SIFT_PART_CHANGE */
+
+static inline bool
+sift_f2_maint_lock_try(Relation rel)
+{
+	return ConditionalLockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
+}
+
+static inline void
+sift_f2_maint_lock_release(Relation rel)
+{
+	UnlockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
+}
 
 #define SIFT_VM_LOCK_BASE		0xFFFFF820U
 #define SIFT_VM_LOCK_SLOTS		32U
@@ -81,6 +92,8 @@ extern void sift_part_unlock_pair(const RelFileLocator *locator, uint32 part_a, 
 
 extern pg_atomic_uint64 *sift_part_append_counter(const RelFileLocator *locator, uint32 part_id);
 extern uint64 sift_part_appends(const RelFileLocator *locator, uint32 part_id);
+extern pg_atomic_uint64 *sift_part_cd_append_counter(const RelFileLocator *locator, uint32 part_id);
+extern uint64 sift_part_cd_appends(const RelFileLocator *locator, uint32 part_id);
 
 typedef enum SiftPartLockKind
 {

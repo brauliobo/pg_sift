@@ -47,10 +47,7 @@ typedef struct Batch
 
 typedef enum BuildStatus
 {
-	BUILD_OK,
-	BUILD_NO_ROOM,				/* not even one granule fits: the cache is held by the batch in flight */
-	BUILD_NEED_BYTES,			/* a chunk the job left out (bytes NULL) is not in the cache: the caller sends it */
-	BUILD_FAIL					/* vk->err says why */
+	BUILD_OK
 } BuildStatus;
 
 bool plan_job(SiftVk *vk, const SiftVkJob *job, Plan *p);

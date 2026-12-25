@@ -30,11 +30,6 @@ typedef void (*SiftCheckStep) (void *arg);
 extern bool sift_check_step(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg);
 
 /* Are max_problems found: nothing more is looked for */
-static inline bool
-sift_check_full(const SiftCheck *ck)
-{
-	return ck != NULL && ck->nproblems >= ck->max_problems;
-}
 
 /* The materialized result of a call of sift.check's walker (fcinfo of a function RETURNS TABLE(index, segment, problem, detail)) */
 

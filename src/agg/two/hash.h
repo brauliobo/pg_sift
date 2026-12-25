@@ -19,6 +19,7 @@ extern void sift_two_hash_close(TwoHash *h);
 extern bool sift_two_hash_left(const TwoHash *h);
 extern bool sift_two_hash_spilled(const TwoHash *h);
 extern bool sift_two_hash_unique_keys(const TwoHash *h);
+extern bool sift_two_hash_unique_for_exprs(TwoHash *h, List *exprs, const Oid *colls);
 extern int64 sift_two_hash_nrows(const TwoHash *h);
 extern int sift_two_hash_nkeys(const TwoHash *h);
 extern bool sift_two_hash_has_match(const TwoHash *h);

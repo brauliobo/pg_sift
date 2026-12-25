@@ -4,23 +4,8 @@
 #include "postgres.h"
 #include "nodes/bitmapset.h"
 #include "utils/relcache.h"
+#include "col/api/lookup_decl.h"
 #include "col/api/schema.h"
-
-typedef struct SiftListLookupDecl
-{
-	char	   *list_path;
-	char	   *fk;
-	char	   *schema[2];
-	char	   *relation[2];
-	char	   *entity_pk;
-	char	   *entity_attr;
-	char	   *lk_attr;
-	char	   *key[2];
-	char	   *raw[2];
-	char	   *out[2];
-	char	   *where;
-	char	   *bypass;
-} SiftListLookupDecl;
 
 typedef enum SiftLookupStatus
 {
@@ -62,11 +47,12 @@ extern bool sift_list_lookup_prepare_error(int code);
 extern void sift_list_lookup_journal_alter(Relation index, Datum before);
 extern void sift_list_lookup_ddl(const SiftListLookupSource *source);
 extern Node *sift_list_lookup_raw_index_expr(Relation index, AttrNumber att);
+extern bool sift_list_lookup_notnull_tautology(Relation lookup, const Node *clause);
+extern Node *sift_list_lookup_simplify_notnull_coalesce(Relation lookup, Node *expr);
 extern bool sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, List **qual);
 extern bool sift_list_lookup_journal(Relation idx, Oid heap);
 
 extern const char *sift_list_lookup_option(Relation index);
-extern SiftListLookupDecl *sift_list_lookup_parse(const char *value, const char *unnest);
 extern SiftListLookupSource sift_list_lookup_source(Relation index);
 extern void sift_list_lookup_validate(const char *value);
 

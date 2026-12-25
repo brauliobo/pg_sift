@@ -43,6 +43,7 @@ typedef struct SiftPreaggStored
 	bool		live;
 	SiftDerivedBase binding;
 	SiftPreaggGranularity granularity;
+	bool		has_lookup;
 	uint8		ndims;
 	uint32		cell_size;
 	uint64		derived_bytes;
@@ -186,11 +187,18 @@ sift_preagg_record_unit(const SiftPreaggStored *stored, const SiftDerivedRecord 
 {
 	if (stored == NULL || record == NULL || desc == NULL)
 		return SIFT_PREAGG_UNIT_NONE;
-	if (stored->granularity == SIFT_PREAGG_GRANULE ||
-		stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+	if (stored->granularity == SIFT_PREAGG_GRANULE || stored->has_lookup)
 		return SIFT_PREAGG_UNIT_PER_GRANULE;
 	if (stored->granularity != SIFT_PREAGG_PART)
 		return SIFT_PREAGG_UNIT_NONE;
+	if (sift_derived_is_slice(record))
+		return SIFT_PREAGG_UNIT_PER_GRANULE;
+	if (((record->link.flags & SIFT_DERIVED_PART_PARTIALS) || !(record->link.flags & SIFT_DERIVED_BATCH_DV)) &&
+		record->granule == 0 && sift_derived_granule_span(record) == desc->ngranules)
+		return desc->ngranules == 1 ? SIFT_PREAGG_UNIT_SINGLE_GRAN : SIFT_PREAGG_UNIT_WHOLE_PART;
+	if (stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+		return (record->part.ngranules == 1 && desc->ngranules == 1) ?
+			SIFT_PREAGG_UNIT_SINGLE_GRAN : SIFT_PREAGG_UNIT_PER_GRANULE;
 	if (record->part.ngranules == 1 && desc->ngranules == 1)
 		return SIFT_PREAGG_UNIT_SINGLE_GRAN;
 	if (record->part.ngranules == 1)
@@ -201,15 +209,20 @@ sift_preagg_record_unit(const SiftPreaggStored *stored, const SiftDerivedRecord 
 }
 
 /*
- * A part whose deletions moved past its stored root answers its unchanged granules from the per-granule partials
- * stored beside the root; a current root is read whole.
+ * Per-granule partials beside a whole-part root answer an offered granule when the record carries
+ * per-granule partials and granule state matching the offer: either deletions moved past the
+ * stored root or the record carries per-granule col_delta state.
  */
 static inline bool
 sift_preagg_offer_reads_partials(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
 {
-	return o->gd != NULL && (record->link.flags & SIFT_DERIVED_PART_PARTIALS) &&
-		sift_preagg_record_unit(stored, record, o->desc) == SIFT_PREAGG_UNIT_WHOLE_PART &&
-		!sift_preagg_dv_current(record, o->desc);
+	if (o->gd == NULL || stored->has_lookup || !(record->link.flags & SIFT_DERIVED_PART_PARTIALS))
+		return false;
+	if (sift_derived_is_slice(record))
+		return true;
+	return sift_preagg_record_unit(stored, record, o->desc) == SIFT_PREAGG_UNIT_WHOLE_PART &&
+		(stored->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS ||
+		 !sift_preagg_dv_current(record, o->desc) || (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0);
 }
 
 static inline bool
@@ -295,6 +308,7 @@ struct SiftPreaggReads;
 extern bool sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord *record,
 										   const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 										   const struct SiftKeyDict *dicts, const struct SiftPreaggReads *reads_in,
+										   uint64 rel_att_bloom, const Bitmapset *rel_inputs,
 										   SiftPreaggGran *gran);
 
 struct SiftScopeRouter;
@@ -325,6 +339,11 @@ extern const SiftDv *sift_preagg_part_baseline(const SiftPreaggStored *stored, c
 											 const SiftGranuleDesc *dir, uint32 ng);
 extern const SiftDvGran *sift_preagg_gran_baseline(SiftPreaggStored *stored, const SiftDerivedRecord *record,
 												 const SiftF2GranOffer *o);
+extern bool sift_preagg_cd_matches_offer(SiftPreaggStored *stored, const SiftDerivedRecord *record,
+										 const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs,
+										 bool *has_applied_out);
+extern bool sift_preagg_gran_live_dirty(SiftPreaggStored *stored, const SiftDerivedRecord *record,
+										const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs);
 extern const struct SiftGranuleStateSec *sift_preagg_stored_cd(SiftPreaggStored *stored, const SiftDerivedRecord *record);
 extern void sift_preagg_stored_scan(SiftPreaggStored *stored);
 

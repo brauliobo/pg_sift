@@ -75,7 +75,6 @@ typedef struct SiftTopNSchedTok
 	uint8		pad;
 } SiftTopNSchedTok;
 
-#define SIFT_TOURN_NO_TIE	3
 
 StaticAssertDecl(sizeof(SiftTopNSchedTok) == 32, "SiftTopNSchedTok is 32 bytes");
 

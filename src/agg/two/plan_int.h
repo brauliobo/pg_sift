@@ -10,6 +10,7 @@
 
 #include "agg/engine.h"
 #include "agg/ext.h"
+#include "agg/refuse.h"
 #include "agg/two/int.h"
 
 typedef struct TwoArm
@@ -57,6 +58,7 @@ typedef struct TwoPlan
 	bool		sorted;			/* the groups can leave in the order of the GROUP BY / ORDER BY */
 	List	   *sort;			/* of each sort key: its column of the group tuple, sort operator, collation and nulls_first */
 	List	   *sort_clauses;	/* SortGroupClause list matching sort (for pathkeys) */
+	AggRefusal	why_code;		/* refusal code paired with why */
 	char	   *why;			/* the first reason the statement is no two-level aggregate */
 	bool		candidate;		/* an arm is a Sift Aggregate scan: a refusal of the arms is worth reporting (a statement whose arms the scan does not answer names none) */
 } TwoPlan;
@@ -100,8 +102,17 @@ typedef enum TwoArmRead
 	TWO_ARM_RAW,
 } TwoArmRead;
 
+typedef struct TwoSummaryMemo
+{
+	Oid			oid[32];
+	double		share[32];
+	Cost		read_cost[32];
+	int			n;
+} TwoSummaryMemo;
+
 extern TwoArmRead sift_two_arm_read(const Path *arm_path, bool has_row_id, const CustomPath **group, SiftAggSpec **ispec);
-extern Cost sift_two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, const SiftAggSpec *ispec, double *fold_cells);
+extern Cost sift_two_arm_cost(const Path *arm_path, TwoArmRead read, const CustomPath *cp, const SiftAggSpec *ispec,
+							  double *fold_cells, TwoSummaryMemo *memo, Oid *summary_oid_out, Cost *summary_read_out);
 extern bool sift_two_arms_stream(const SiftAggSpec *const *specs, int nspecs, int narms);
 extern bool sift_two_gen_fits(const TwoPlan *t, double cells, double groups);
 extern bool sift_two_cohort_worth_stored(const TwoPlan *t, const List *stored_arms);

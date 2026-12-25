@@ -21,6 +21,8 @@ extern bool sift_store_table_col_exact(const SiftStoreSchema *t, AttrNumber attn
 extern bool sift_store_table_operand_exact(Oid coltype, int scale, const Node *operand, bool eq);
 
 /* The clause as the store decides it (the column on the left, without a relabel), NULL when it does not */
+extern bool sift_store_commute_opexpr(OpExpr *q, Node **lp, Node **rp);
+extern void sift_store_deconstruct_array(ArrayType *arr, Oid elemtype, Datum **el, bool **nl, int *n);
 extern OpExpr *sift_store_bool_qual(Expr *clause);
 extern Expr *sift_store_table_qual(const SiftStoreSchema *t, Expr *clause);
 

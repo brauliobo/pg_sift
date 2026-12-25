@@ -253,10 +253,8 @@ typedef enum SiftL0Route
  */
 extern bool sift_l0_hot_active(Relation rel, uint64 part_id);
 extern uint32 sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftL0Bounds *bounds, uint32 *applied);
-extern uint32 sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0BatchHeader *const *recs, uint32 nrecs, const SiftL0Bounds *bounds, uint32 *applied, volatile bool *committed);
 
 /* Whether the lock of the partition is held by another backend now (a probe that takes it and lets it go when it is free) */
-extern bool sift_l0_lock_busy(Relation rel, uint64 part_id);
 
 /* The lock of the partition and its entry e, while the manifest has it with the range [key_lo, key_hi) the writer routed rows by (key_hi NULL: unbounded); false, and no lock, once a split or a merge changed it */
 extern bool sift_l0_lock_range(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, SiftPartitionEntry *e);
@@ -272,7 +270,6 @@ extern bool sift_l0_slab_is_dir(Relation rel, uint64 part_id, BlockNumber blk);
 extern void sift_l0_slab_units(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber head), void *ctx);
 
 /* What a directory and the one it drains hold: their rows, and the stamp of their pages */
-extern uint64 sift_l0_dir_rows(Relation rel, uint64 part_id, BlockNumber anchor);
 extern SiftChainStamp sift_l0_dir_stamp(Relation rel, uint64 part_id, BlockNumber anchor);
 
 /* Calls visit for every block a directory owns, its own, its slab and pending delete pages, and those of the directory it drains; ctx and the page as the scan has it share-locked */

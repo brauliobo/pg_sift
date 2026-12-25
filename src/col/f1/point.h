@@ -74,47 +74,16 @@ extern uint64 sift_cpoint_hash(int64 key);
 /* The slots of a table of n keys, at most 3/4 full: exactly enough (exact), or the next power of two */
 
 /* A slot is the fingerprint (the low 32 bits of the hash) over the row of a key with one row, or SIFT_CPOINT_LIST and the word offset of its list; it starts at the position the high 32 bits give */
-static inline uint32
-sift_cpoint_pos(uint64 hash, uint32 nslots, bool exact)
-{
-	return exact ? (uint32) (((hash >> 32) * nslots) >> 32) : (uint32) (hash >> 32) & (nslots - 1);
-}
 
 /* The slot after p, wrapping at the end of the table */
-static inline uint32
-sift_cpoint_next(uint32 p, uint32 nslots)
-{
-	return p + 1 == nslots ? 0 : p + 1;
-}
 
-static inline bool
-sift_cpoint_slot_is(uint64 slot, uint64 hash)
-{
-	return (slot >> 32) == (hash & 0xFFFFFFFF);
-}
 
 /*
  * A table of heap addresses has the same slots with a 16 bit fingerprint over the 48 bit address of the key's only row (block << 16 | offset, the document key of
  * the units), or over SIFT_CPOINT_TID_LIST and the word offset of its list; a list is {u32 count (2 or more), u32 bytes, the bytes: the first address as a code
  * (block << 9 | offset) in LEB128, then the differences of the addresses after it}, padded to a word. A lookup returns addresses, so no unit is read.
  */
-static inline bool
-sift_cpoint_tid_slot_is(uint64 slot, uint64 hash)
-{
-	return (slot >> 48) == (hash & 0xFFFF);
-}
 
-static inline uint64
-sift_cpoint_tid_code(uint64 key)
-{
-	return (key >> 16) << 9 | (key & 0xFFFF);
-}
-
-static inline uint64
-sift_cpoint_tid_key(uint64 code)
-{
-	return (code >> 9) << 16 | (code & (SIFT_CPOINT_TID_MAXOFF - 1));
-}
 
 /*
  * Appends the leaf's block for the n entries (key, address) to out, addresses ascending in each key (sift_cpoint_build for the table of heap addresses; the
@@ -132,42 +101,12 @@ extern void sift_cpoint_build_tids(const int64 *key, const uint64 *tid, uint32 n
 extern void sift_cpoint_build(const int64 *key, const uint32 *row, uint32 n, uint32 dense, bool exact, bool packed, SiftCPackPar *par, StringInfo out, uint32 *nslots, uint32 *nkeys, uint32 *words, uint32 *nrows);
 
 /* The bucket and the remainder of key in a packed table (false: the key is out of the range of a dense table, so no entry holds it) */
-static inline bool
-sift_cpoint_pk_locate(const SiftCPackPar *par, int64 key, uint64 hash, uint32 *bucket, uint64 *rem)
-{
-	uint64		k;
-
-	if (par->dense)
-	{
-		k = (uint64) key - (uint64) par->kmin;
-		if (key < par->kmin || (k >> par->rbits) >= par->nbuckets)
-			return false;
-	}
-	else
-		k = hash >> (64 - (uint32) __builtin_ctz(par->nbuckets) - par->rbits);
-	*bucket = (uint32) (k >> par->rbits);
-	*rem = k & ((UINT64CONST(1) << par->rbits) - 1);
-	return true;
-}
 
 /* The bits [at, at + n) of buf (n <= 56); the 8 bytes from the byte of at are readable */
-static inline uint64
-sift_cpoint_pk_get(const uint8 *buf, uint64 at, uint32 n)
-{
-	uint64		w;
-
-	memcpy(&w, buf + at / 8, sizeof(w));
-	return (w >> (at % 8)) & ((UINT64CONST(1) << n) - 1);
-}
 
 /* The bytes of the block of a packed table of n entries */
 extern uint64 sift_cpoint_pk_bytes(const SiftCPackPar *par, uint32 n);
 
 /* The heap address (block << 16 | offset) of a payload code of a table of addresses */
-static inline uint64
-sift_cpoint_pk_tid(const SiftCPackPar *par, uint64 code)
-{
-	return (par->pbase + code / par->pmul) << 16 | (code % par->pmul);
-}
 
 #endif

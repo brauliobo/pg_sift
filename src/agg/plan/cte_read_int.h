@@ -101,7 +101,6 @@ extern Bitmapset *sift_cte_full_join_leaves(const Query *q, const JoinExpr *j);
 extern bool sift_cte_full_join_merged_nonnull_ok(Query *q, const Bitmapset *leaves);
 extern bool sift_cte_left_column_nonconstant(const Query *q, const List *stack, const Var *v);
 extern bool sift_cte_full_join_reads_both(Node *n, const Bitmapset *readers);
-extern bool sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n);
 extern bool sift_cte_left_spine_ok(const Query *q, const List *stack, const JoinExpr *j);
 
 /* The join demands a separate grouped input. Its plan determines which input runs first. */

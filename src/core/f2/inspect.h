@@ -30,4 +30,12 @@ extern bool sift_f2_maintenance_busy(Relation rel);
 extern bool sift_f2_l0_backlog_due(Relation rel);
 extern bool sift_f2_quarantine_info(Relation index, int *sqlerrcode, char *reason, Size reason_len);
 
+/* Blocks reserved by the allocator that are not currently free. */
+static inline int64
+sift_f2_used_blocks(BlockNumber high_water, BlockNumber relation_blocks, uint64 free_blocks)
+{
+	(void) relation_blocks;
+	return Max((int64) high_water - (int64) free_blocks, 0);
+}
+
 #endif

@@ -83,11 +83,4 @@ sift_vec_state_at(const SiftVec *v, uint32 r)
 }
 
 /* the bits of cell i of an output batch (valid and nan zeroed) for a state */
-static inline void
-sift_vec_state_put(uint64 *valid, uint64 *nan, uint32 i, uint8 state)
-{
-	valid[i >> 6] |= (uint64) (state == SIFT_CELL_STATE_VALUE) << (i & 63);
-	nan[i >> 6] |= (uint64) (state == SIFT_CELL_STATE_NAN) << (i & 63);
-}
-
 #endif							/* SIFT_AGG_BATCH_H */

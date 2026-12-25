@@ -12,144 +12,10 @@
 #include "col/f2/cube/extrema.h"
 #include "col/f2/cube/leaf_f8.h"
 extern bool sift_scube_read_needs(const SiftScopeSection *s, uint64 off, uint32 len, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
-static inline int64
-sift_scube_dim_key(const SiftScopeDictMap *map, uint32 d, int64 v)
-{
-	if (map == NULL || map->map[d] == NULL || v < 0)
-		return v;
-	SIFT_INVARIANT(v >= 0 && (uint64) v < map->nmap[d], "scope cube: dictionary code %lld outside its part dictionary", (long long) v);
-	return map->map[d][v];
-}
-static inline int
-sift_scube_bin_idx(const SiftScopeShape *sh, const double (*bin_cut)[2], uint32 m, int64 v)
-{
-	const double *cut = bin_cut[m];
-	if ((sh->float_meas >> m) & 1)
-	{
-		double		d;
-		memcpy(&d, &v, sizeof(d));
-		return isnan(d) || d > cut[1] ? 4 : d == cut[1] ? 3 : d > cut[0] ? 2 : d == cut[0] ? 1 : 0;
-	}
-	else
-	{
-		const int64 c0 = (int64) cut[0],
-					c1 = (int64) cut[1];
-		return v > c1 ? 4 : v == c1 ? 3 : v > c0 ? 2 : v == c0 ? 1 : 0;
-	}
-}
-static inline void
-sift_scube_shape_bin_add(const SiftScopeShape *sh, const double (*bin_cut)[2], SiftScopeLeafAgg *l, uint32 m, int64 v)
-{
-	if (!((sh->bin_meas >> m) & 1))
-		return;
-	if (bin_cut == NULL)
-	{
-		l->zflags &= ~SIFT_SLA_BINS;
-		return;
-	}
-	l->zflags |= SIFT_SLA_BINS;
-	l->bin_n[sift_scube_bin_idx(sh, bin_cut, m, v)]++;
-}
-static inline void
-sift_scube_leaf_bin_merge(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
-{
-	if (!(l->zflags & SIFT_SLA_BINS) || !(o->zflags & SIFT_SLA_BINS))
-	{
-		l->zflags &= ~SIFT_SLA_BINS;
-		return;
-	}
-	for (int b = 0; b < 5; b++)
-		l->bin_n[b] += o->bin_n[b];
-}
 extern void sift_scube_init_group(SiftScopeCubeAcc *a, SiftScopeShape shape);
 extern void sift_scube_fold_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
-static inline uint16
-sift_scube_leaf_flags(const SiftScopeShape *s, uint32 m)
-{
-	return ((s->float_meas >> m & 1) ? SIFT_SLA_FLOAT : 0) | ((s->bin_meas >> m & 1) ? SIFT_SLA_BINS : 0);
-}
-
-static inline uint32
-sift_scube_leaf_slot(const SiftScopeCubeAcc *a, uint32 m)
-{
-	return m - sift_pc64(a->null_leaves & ((UINT32_C(1) << m) - 1));
-}
-
-static inline const SiftScopeLeafAgg *
-sift_scube_leaf_at(const SiftScopeCubeAcc *a, uint32 m, SiftScopeLeafAgg *empty)
-{
-	if (!a->null_leaves)
-		return &a->leaf[m];
-	if (!(a->null_leaves >> m & 1))
-		return &a->leaf[sift_scube_leaf_slot(a, m)];
-	*empty = (SiftScopeLeafAgg) {.zflags = sift_scube_leaf_flags(&a->shape, m), .nnull = a->row_count};
-	return empty;
-}
-
-static inline void
-sift_scube_leaf_add_val(const SiftScopeShape *sh, const double (*bin_cut)[2], SiftScopeLeafAgg *l, uint32 m, bool first, int64 v)
-{
-	if ((sh->float_meas >> m) & 1)
-	{
-		double		d;
-
-		memcpy(&d, &v, sizeof(d));
-		sift_scube_leaf_add_f(l, d);
-	}
-	else
-	{
-		SiftCI128	sq = (SiftCI128) v * v;
-
-		l->sum += v;
-		if (__builtin_add_overflow(l->sumsq, sq, &l->sumsq))
-			l->zflags |= SIFT_SLA_SUMSQ_OVF;
-	}
-	sift_ext_add_one(sh, m, first, v, &l->min, &l->max, &l->min_cnt, &l->max_cnt);
-	sift_scube_shape_bin_add(sh, bin_cut, l, m, v);
-}
-
-static inline void
-sift_scube_leaf_merge(const SiftScopeShape *s, uint32 m, SiftScopeLeafAgg *l, uint64 dst_rows, const SiftScopeLeafAgg *o, uint64 src_rows)
-{
-	const bool	dst_has = dst_rows > l->nnull,
-				src_has = src_rows > o->nnull;
-	if (o->zflags & SIFT_SLA_SKIP)
-	{
-		l->zflags |= SIFT_SLA_SKIP;
-		if ((s->float_meas >> m) & 1)
-			l->sum_f += o->sum_f;
-		return;
-	}
-	sift_ext_merge(s, m, dst_has, src_has, &l->min, &l->max, &l->min_cnt, &l->max_cnt,
-				   o->min, o->max, o->min_cnt, o->max_cnt);
-	l->nnull += o->nnull;
-	l->sum += o->sum;
-	sift_scube_leaf_add_f(l, o->sum_f);
-	l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
-	if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
-		l->zflags |= SIFT_SLA_SUMSQ_OVF;
-	sift_scube_leaf_bin_merge(l, o);
-}
 
 /* Merges the per-measure leaves of src (over src_rows rows) into those of dst (over dst_rows rows), both of shape s */
-static inline void
-sift_scube_leaves_merge(const SiftScopeShape *s, SiftScopeLeafAgg *dst, uint64 dst_rows, const SiftScopeLeafAgg *src, uint64 src_rows)
-{
-	for (uint32 m = 0; m < s->nmeas; m++)
-		sift_scube_leaf_merge(s, m, &dst[m], dst_rows, &src[m], src_rows);
-}
-
-static inline void
-sift_scube_leaf_bin_sub(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
-{
-	if (!(l->zflags & SIFT_SLA_BINS) || !(o->zflags & SIFT_SLA_BINS))
-	{
-		l->zflags &= ~SIFT_SLA_BINS;
-		return;
-	}
-	for (int b = 0; b < 5; b++)
-		l->bin_n[b] -= o->bin_n[b];
-}
 
 static inline char *
 sift_dim_rec(const SiftScopeShape *s, const SiftScopeDim *d, uint32 i)
@@ -193,17 +59,17 @@ extern void sift_dim_size(SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 ngroups);
 typedef void (*SiftGroupFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
 typedef struct SiftScopeSubLoss
 {
-	uint32		leaves;
-	uint32		groups;
+	SiftMeasMask leaves;
+	SiftMeasMask groups;
 	uint32		dsets;
-	uint32		float_leaves;
-	uint32		float_groups;
+	SiftMeasMask float_leaves;
+	SiftMeasMask float_groups;
 	bool		time_lost;
 } SiftScopeSubLoss;
 
 extern uint32 sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeNeedMask need, SiftScopeSubLoss *loss);
 extern int sift_scube_measure_cmp(const SiftScopeCubeAcc *a, uint32 m, int64 x, int64 y);
-typedef uint64 (*SiftGroupSubFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
+typedef void (*SiftGroupSubFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk, SiftMeasMask *ext_loss, SiftMeasMask *flt_loss);
 extern void sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid, const double (*bin_cut)[2]);
 extern void sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, const SiftScopeRows *r, uint32 row,
 									const bool *valid, const SiftScopeDictMap *map, const double (*bin_cut)[2], Size *bytes_io);
@@ -219,7 +85,7 @@ extern void sift_sdim_release(SiftScopeDim *d);
 extern void sift_sdim_overflow(SiftScopeDim *d);
 extern void sift_scube_group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
 extern void sift_sdim_merge(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupFn fn);
-extern uint64 sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupSubFn fn);
+extern void sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftScopeDim *sd, SiftGroupSubFn fn, SiftMeasMask *ext_loss, SiftMeasMask *flt_loss);
 /* An index of the entries of an array that start with an int32 id: slot + 1 in an open-addressed table of power-of-two cap */
 extern void sift_idix_rebuild(uint32 **ht, uint32 *cap, const void *base, Size stride, uint32 n);
 extern void sift_idix_note(uint32 *ht, uint32 cap, const void *base, Size stride, uint32 slot);
@@ -246,6 +112,7 @@ typedef struct SiftTopKHeap
 	uint32		cap;
 	uint32		depth;
 	bool		dropped;		/* a row went by that the heap did not keep */
+	bool		invalid;		/* ring was bypassed (e.g. sibling preagg part rollup): empty and partial */
 	uint64		excl_bits;
 	SiftScopeNewest *e;
 	const SiftTopKOrder *order; /* NULL: ties of time by granule */
@@ -275,7 +142,7 @@ extern int sift_newest_cmp(const SiftScopeNewest *a, const SiftScopeNewest *b);
 
 /* Whether a row of time is kept; a row that is not marks the heap as having dropped one */
 extern bool sift_topk_wants(SiftTopKHeap *h, int64 time);
-extern void sift_topk_offer(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord);
+extern void sift_topk_invalidate(SiftTopKHeap *h);
 extern void sift_topk_offer_excl(SiftTopKHeap *h, int64 time, uint32 gidx, uint32 row_ord, bool excl);
 extern uint64 sift_topk_excl_mask(const SiftTopKHeap *h);
 extern void sift_topk_release(SiftTopKHeap *h);
@@ -290,16 +157,7 @@ extern void sift_scope_build_ring_order(SiftScopeBuild *b, const SiftTopKOrder *
 /* The rings of an object: the count its header says (1 for a header without a description) */
 extern uint32 sift_hdr_rings(const SiftScopeMetaHeader *hdr);
 
-static inline SiftScopeL2ExtraTopK
-sift_root_extra(const SiftScopeL2Root *r)
-{
-	SiftScopeL2ExtraTopK x;
-	memcpy(&x, &r->reserved1[0], sizeof(x));
-	return x;
-}
-
 /* The rings of one key as one block, ring 0 first and each ring its set entries; sets topk_count, the extra counts and the flags of root. partial: bit r for ring r */
-extern void sift_rings_write(const SiftTopKHeap *rings, uint32 nrings, uint32 partial, bool wide, StringInfo out, SiftScopeL2Root *root);
 extern void sift_rings_excl_masks(const SiftTopKHeap *rings, uint32 nrings, uint64 *masks);
 /* The entries set in ring of a root */
 extern uint32 sift_ring_count(const SiftScopeL2Root *r, uint32 ring);
@@ -319,11 +177,6 @@ typedef struct SiftArrivalRange
 extern void sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const SiftScopeSection *remap, StringInfo out);
 
 /* A key stores its month map for several granules, or for one whose months its level-2 cells miss (rows an excl leaf takes out) */
-static inline bool
-sift_mmap_stored(const SiftMonthMapAcc *a, uint32 ngranules, uint32 nl2_months)
-{
-	return a->n > 0 && (ngranules > 1 || a->n > nl2_months);
-}
 
 /* the bytes of one key, as the final writer takes them: the root, its level-1 nodes with their pool blocks, the rings, the month map, the level-2 block */
 typedef struct SiftKeyNodeRec
@@ -345,19 +198,6 @@ typedef struct SiftKeyExcl
 	SiftScopeDayTable days;
 	uint64		ring_excl_mask[SIFT_SCOPE_TOPK_RINGS_CAP];
 } SiftKeyExcl;
-
-static inline void
-sift_key_excl_free(SiftKeyExcl **e)
-{
-	if (*e == NULL)
-		return;
-	sift_scube_free(&(*e)->all);
-	sift_syear_free(&(*e)->years);
-	sift_smonth_free(&(*e)->months);
-	sift_sday_free(&(*e)->days);
-	pfree(*e);
-	*e = NULL;
-}
 
 typedef struct SiftKeyRec
 {
@@ -497,6 +337,7 @@ typedef struct SiftEmit
 	SiftScopeSection l0_entries_sec;
 	bool		l0_entries_untimed;
 	bool		legacy_f2;
+	bool		opt_stream_v2;
 	bool		no_opt_streams;
 	uint32		l0_nentries;
 	SiftScopeSection dict;
@@ -513,11 +354,13 @@ typedef struct SiftEmit
 	const uint64 *retired_gens;
 	uint32		nretired_gens;
 	const SiftScopePairMap *pairs;
+	SiftScopeSection pair_ckpt_v2;
 	SiftScopeSection member_postings;
 	SiftScopeSection entity_month;
 	const uint64 *part_owners;
 	const uint32 *part_phys_first;
 	SiftScopeSection part_contrib;
+	SiftScopeSection list_cube;
 	const SiftScopePartSource *source;
 } SiftEmit;
 
@@ -544,7 +387,6 @@ typedef struct SiftHomeSet
 
 extern void sift_homes_init(SiftHomeSet *s, MemoryContext mcxt, SiftScopePoolBudget *budget);
 /* Reads the runs of granule gidx (a granule of one entity and one key is its own run, read from its zones; else the source is called in the context caller) */
-extern void sift_homes_runs(SiftHomeSet *s, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, MemoryContext caller);
 /* Notes the homes of the runs in hand for the route */
 /*
  * How the entities of the runs in hand fit the key ord of the pair map, the one their rows are stored under (UINT32_MAX: that key is not in the
@@ -554,13 +396,11 @@ extern void sift_homes_runs(SiftHomeSet *s, const SiftScopeGranSource *src, uint
  */
 #define SIFT_HOMES_OTHER	1
 #define SIFT_HOMES_LACK		2
-extern uint32 sift_homes_fit(const SiftHomeSet *s, SiftScopePairMap *pm, uint32 ord);
 
 /* The entity route: the homes of every entity, as the section body; the pairs are sorted in place and repeated pairs count once */
 extern void sift_ent_route_write(StringInfo out, SiftEntHome *homes, uint64 n, uint64 max_part_gen);
 extern void sift_ent_route_write_stream(SiftScopeWrite *out, SiftEntHome *homes, uint64 n, uint64 max_part_gen);
 /* The section is what its header says it is (sizes, fences); false for anything else */
-extern uint32 sift_ent_route_lookup(const SiftScopeSection *section, int64 entity, int64 *homes, uint32 cap);
 extern bool sift_ent_route_check(const SiftScopeSection *s);
 /* The route of an object of earlier parts and the route of the parts added since: the homes of both for every entity, up to max_part_gen */
 extern void sift_ent_route_merge(const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen, StringInfo out);
@@ -581,6 +421,7 @@ typedef struct SiftKeyPlan
 	const SiftScopeL2Root *old;
 	SiftScopeL2Root old_root;	/* NULL: the key is new */
 	uint32		old_ord;
+	bool		from_overlay;	/* true: old / old_ord live in old->delta_overlay */
 	bool	   *dirty_node;		/* for each node of old: it goes */
 	uint64	   *dirty_refs;		/* for each node of old: bit q set if ref q goes */
 	SiftKeyNodeRec *patched_nodes;
@@ -600,6 +441,19 @@ typedef struct SiftKeyPlan
 	uint32		nrebuilt_parts, npatched_pcontrib;
 	SiftPatchedPartContrib *patched_pcontrib;
 } SiftKeyPlan;
+
+static inline const SiftScopeMeta *
+sift_plan_resolve_old(const SiftScopeMeta *old, int64 key, SiftScopeL2Root *buf, uint32 *ord, bool *from_ov)
+{
+	const SiftScopeL2Root *r;
+
+	if (old->delta_overlay != NULL && (r = sift_scope_l2_find_ord(old->delta_overlay, key, buf, ord)) != NULL)
+		return (*buf = *r, *from_ov = true, old->delta_overlay);
+	*from_ov = false;
+	if ((r = sift_scope_l2_find_ord(old, key, buf, ord)) != NULL)
+		return (*buf = *r, old);
+	return NULL;
+}
 
 typedef struct SiftRefreshJob
 {
@@ -627,6 +481,7 @@ typedef struct SiftRefreshJob
 	uint64	   *dirty_part_ids;	/* sorted unique base partition ids being rebuilt (NULL on legacy) */
 	uint32		ndirty_part_ids;
 	uint64		sub_granules;
+	uint32		new_l0_slices;	/* new L0 slices allocated by in-place membership patches, starting at old->hdr.nl0_slices */
 	SiftScopePool kept;			/* the kept tables of plans, charged to the pool budget of spec and spilled past it */
 #ifdef SIFT_TESTING
 	uint64		exact_posting_hit_granules, granules_after_part_expand, granules_after_key_expand, em_repair_rows;
@@ -709,8 +564,8 @@ extern void sift_scope_sub_state_init(SiftKeySubState *st, SiftScopeShape shape,
 extern void sift_scope_sub_state_free(SiftKeySubState *st);
 extern void sift_scope_sub_state_ensure_excl(SiftKeySubState *st);
 extern void sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScopeCubeAcc *all,
-								   const SiftScopeSubLoss *loss, uint32 *seen);
-extern void sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, uint32 seen);
+								   const SiftScopeSubLoss *loss, SiftMeasMask *seen);
+extern void sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const SiftScopeSubLoss *loss, SiftMeasMask seen);
 extern bool sift_scope_load_l1_node_state(const SiftScopeMeta *old, const SiftScopeL1Node *nd, SiftScopeShape l1_sh, bool dual_excl,
 										  SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days, SiftKeySubState *excl);
 extern bool sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, const SiftKeyNodeRec *patched,
@@ -727,6 +582,12 @@ extern void sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpe
 							   const SiftScopeGranSource *src, const SiftScopeGranRange *retired, uint32 nretired,
 							   SiftKeyPlan *p, uint64 *sub_granules, SiftRefreshJob *job);
 extern void sift_refresh_run(SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
+struct SiftEmitStream;
+extern bool sift_refresh_join_key_stream(struct SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMeta *fresh,
+										 const SiftKeyPlan *plan, uint32 o_ord, const SiftScopeL2Root *froot,
+										 bool wide, SiftJoinRefFn ref_fn, void *ref_arg);
+extern bool sift_refresh_try_patch(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftScopeMeta *fresh,
+								   SiftEmit *em, bool renumber, bool track_pcontrib, bool wide, uint64 pool_inline);
 extern bool sift_refresh_part_local_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src, uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool, bool repair_all);
 extern bool sift_refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src, uint64 live_old_grans, uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool);
 
@@ -757,9 +618,12 @@ extern void sift_bloom_add(char *bits, uint32 nblocks, int64 member);
 extern uint32 sift_scope_topk_write(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs, uint32 nrings, bool wide);
 extern bool sift_scope_topk_open_blocks(SiftScopeMeta *m, bool wide);
 extern void sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void *dst);
+extern bool sift_scope_topk_can_append(const SiftScopeMeta *old, uint64 add_len);
+extern void sift_scope_topk_append_blocks(const SiftScopeMeta *old, const SiftScopeSection *pat_topk,
+										  SiftScopeWrite *out, uint16 *flags_out, uint64 *delta_out);
 extern bool sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows);
 struct SiftOptWriters;
-extern uint32 sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len, struct SiftOptWriters *opt);
+extern uint32 sift_scope_write_months_ex(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len, struct SiftOptWriters *opt, uint32 top2_min_rows);
 extern void sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months);
 extern void sift_scope_write_flat(void *arg, const void *bytes, uint64 n);
 extern void sift_scope_stream_range(SiftScopeWrite *out, const SiftScopeSection *section, uint64 off, uint64 len);
@@ -876,8 +740,6 @@ typedef struct SiftRouteView
 } SiftRouteView;
 
 extern uint64 sift_ent_route_base_len(const SiftEntRouteHeader *h);
-extern bool sift_ent_route_view_open(const SiftScopeSection *s, SiftRouteView *v);
-extern uint32 sift_ent_route_view_homes(const SiftRouteView *v, uint32 at, int64 *homes, uint32 max);
 extern int	sift_ent_route_part_rec_cmp(const void *a, const void *b);
 extern void sift_homes_keep_part(SiftHomeSet *s, uint64 part_gen);
 extern void sift_ent_route_write_parts(SiftScopeWrite *out, const SiftScopeSection *parts, uint64 max_part_gen);

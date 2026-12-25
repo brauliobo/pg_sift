@@ -281,11 +281,6 @@ sift_src_bit(const uint64 *bits, size_t i)
 }
 
 /* the only value a numeric(p <= 18, s) leaf cannot hold is NaN: the executor evaluates those rows as the numeric NaN they are */
-static inline bool
-sift_src_nan_leaf(const SiftSrcLeaf *l)
-{
-	return l->typid == NUMERICOID && l->kind == SCL_SCALAR;
-}
 
 /*
  * A NaN of a numeric leaf is a value to the executor, the greatest of the leaf: PG_INT64_MAX (no scaled number reaches it), not NULL, and

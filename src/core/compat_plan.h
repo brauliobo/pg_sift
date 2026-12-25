@@ -22,23 +22,14 @@ sift_plan_disabled(const Plan *plan, double *cost)
 static inline List *
 sift_plan_kids(const Plan *plan)
 {
-	switch (nodeTag(plan))
-	{
-		case T_Append:
-			return ((const Append *) plan)->appendplans;
-		case T_MergeAppend:
-			return ((const MergeAppend *) plan)->mergeplans;
-		case T_BitmapAnd:
-			return ((const BitmapAnd *) plan)->bitmapplans;
-		case T_BitmapOr:
-			return ((const BitmapOr *) plan)->bitmapplans;
-		case T_CustomScan:
-			return ((const CustomScan *) plan)->custom_plans;
-		case T_SubqueryScan:
-			return list_make1(((const SubqueryScan *) plan)->subplan);
-		default:
-			return NIL;
-	}
+	extern List *sift_plan_extra_children(const Plan *p);
+	List	   *extra = sift_plan_extra_children(plan);
+
+	if (extra != NIL)
+		return extra;
+	if (IsA(plan, SubqueryScan))
+		return list_make1(((const SubqueryScan *) plan)->subplan);
+	return NIL;
 }
 
 static inline bool

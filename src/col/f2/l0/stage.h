@@ -40,7 +40,6 @@ typedef struct SiftStageTidSlot
 	uint32		row_idx;
 } SiftStageTidSlot;
 
-#define SIFT_STG_TID_EMPTY	UINT32_MAX
 #define SIFT_STG_TID_TOMB	(UINT32_MAX - 1)
 
 /* A row of the index the transaction deleted: the key its entry was made with (it routes the delete to its partition), its address and the delete's own transaction and command */

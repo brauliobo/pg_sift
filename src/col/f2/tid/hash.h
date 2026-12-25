@@ -94,12 +94,6 @@ sift_tid_hash_fp(uint64 tid)
 /* The bytes of the section of a part of level, whose rows are in key order or whose SEC_ROW_PACK is built (rpack), of a sift_table that has an index, or false when it has none */
 extern SiftTidHashHdr *sift_tid_hash_alloc(uint64 nrows, uint32 ng, bool rpack, uint64 *len);
 
-static inline void
-sift_tid_hash_restore_offsets(uint32 *start, uint32 nb)
-{
-	memmove(start + 1, start, (Size) nb * sizeof(uint32));
-	start[0] = 0;
-}
 
 extern char *sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, uint64 *len);
 

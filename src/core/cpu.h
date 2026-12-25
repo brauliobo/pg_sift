@@ -38,6 +38,7 @@ typedef enum SiftSimdLevel
 #define SIFT_CPU_ARM_DOTPROD	0x1000
 #define SIFT_CPU_ARM_SVE		0x2000
 #define SIFT_CPU_ARM_SVE2		0x4000
+#define SIFT_CPU_SSE42			0x8000
 
 typedef struct SiftCpu
 {
@@ -57,8 +58,6 @@ extern PGDLLIMPORT SiftCpu sift_cpu;
 #endif
 
 #if defined(__x86_64__)
-#define SIFT_TARGET_AVX2 \
-	__attribute__((target("avx2,bmi,bmi2,popcnt")))
 #define SIFT_TARGET_AVX512 \
 	__attribute__((target("avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vpopcntdq,avx512vbmi,avx512vbmi2,bmi,bmi2,popcnt")))
 #endif

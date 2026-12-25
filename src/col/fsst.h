@@ -6,12 +6,12 @@
 #define SIFT_FSST_H
 
 #include "core/host.h"
+#include "core/par/sbuf.h"
 
 #define SIFT_FSST_MAX_SYMBOLS	255
 #define SIFT_FSST_ESCAPE		255
 #define SIFT_FSST_SYMBOL_BYTES	8
 #define SIFT_FSST_SLACK			8		/* what a decode may write past the last byte it returns */
-#define SIFT_FSST_SAMPLE_BYTES	16384
 
 #define SIFT_FSST_BUCKETS		512		/* the hash of the 2-byte prefixes of the symbols of 2 bytes or more */
 
@@ -34,7 +34,7 @@ typedef struct SiftFsst
 	uint8		order[SIFT_FSST_MAX_SYMBOLS];
 } SiftFsst;
 
-/* The table the strings p[i] (len[i] bytes, n of them) train: a sample of SIFT_FSST_SAMPLE_BYTES of them, five generations of the greedy choice by gain. With permille set, also measures the sample's coded size in per mille of its raw size */
+/* The table the strings p[i] (len[i] bytes, n of them) train: a 16 KiB sample of them, five generations of the greedy choice by gain. With permille set, also measures the sample's coded size in per mille of its raw size */
 extern void sift_fsst_train(SiftFsst *t, const char *const *p, const uint32 *len, uint32 n, uint32 *permille);
 
 /* One string coded into out (room for 2 * len bytes); returns the coded length */
@@ -46,8 +46,16 @@ extern uint32 sift_fsst_encode(const SiftFsst *t, const char *s, uint32 len, uin
  */
 extern uint32 sift_fsst_encode_safe_prefix(const SiftFsst *t, const char *prefix, uint32 plen, uint8 *out, uint32 *raw_len);
 
-/* The table as stored (the lengths of the symbols, then their bytes, padded to 8) appended to s; and read back from p: the bytes it took, 0 when p is no table */
-extern void sift_fsst_put_table(StringInfo s, const SiftFsst *t);
+/* The table as stored (the lengths of the symbols, then their bytes, padded to 8) encoded into out or appended to s; and read back from p: the bytes it took, 0 when p is no table */
+extern uint32 sift_fsst_encode_table(const SiftFsst *t, uint8 *out, uint32 cap);
+static inline void
+sift_fsst_put_table(StringInfo s, const SiftFsst *t)
+{
+	uint8		buf[4 + SIFT_FSST_MAX_SYMBOLS + SIFT_FSST_MAX_SYMBOLS * SIFT_FSST_SYMBOL_BYTES + 8];
+	uint32		n = sift_fsst_encode_table(t, buf, (uint32) sizeof(buf));
+
+	sift_sb_append(s, buf, (int) n);
+}
 extern uint32 sift_fsst_read_table(SiftFsst *t, const uint8 *p, uint32 avail);
 
 /*

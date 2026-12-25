@@ -55,13 +55,6 @@ typedef struct LstHeader
 StaticAssertDecl(sizeof(LstLeaf) == 80 && sizeof(LstHeader) == 24, "the leaf statistics block is a file format");
 #define PAGG_MAGIC		0x504C4F43		/* "COLP": the pre-aggregates, at the end of the ZONES section (docs/COL-PREAGG.md section 2) */
 #define PAGG_ECUBE_MINOR	4			/* the column format minor that adds the element cubes: directory version 2 */
-#define PAGG_SETS_MINOR		SIFT_COL_FORMAT_SETS	/* the column format minor that adds the small-set summaries: directory version 3 */
-#define PAGG_SUPER_MINOR	SIFT_COL_FORMAT_SUPER	/* the column format minor that adds the superunit summaries: directory version 4 */
-#define PAGG_HLL_MINOR		SIFT_COL_FORMAT_HLL	/* the column format minor that adds the HyperLogLog sketches: directory version 7 */
-#define PAGG_KTAB_MINOR		SIFT_COL_FORMAT_KTAB	/* the column format minor that adds the key tables: directory version 8 */
-#define PAGG_RUNS_MINOR		SIFT_COL_FORMAT_RUNS	/* the column format minor that adds the sorted runs: directory version 5 */
-#define PAGG_EXCEPT_MINOR	SIFT_COL_FORMAT_EXCEPT	/* the column format minor that adds the exception cubes: directory version 6 */
-#define PAGG_VERSION(minor)	((minor) >= PAGG_KTAB_MINOR ? 8 : (minor) >= PAGG_HLL_MINOR ? 7 : (minor) >= PAGG_EXCEPT_MINOR ? 6 : (minor) >= PAGG_RUNS_MINOR ? 5 : (minor) >= PAGG_SUPER_MINOR ? 4 : (minor) >= PAGG_SETS_MINOR ? 3 : (minor) >= PAGG_ECUBE_MINOR ? 2 : 1)
 #define SETS_MAGIC		0x544C4F43		/* "COLT": the small-set summaries, at the end of the pre-aggregates */
 #define HLL_LIST		0x1				/* SetsLeaf.flags of the sketches: SIFT_HLL_LIST, SIFT_HLL_DENSE (col/hll.h) */
 #define HLL_DENSE		0x2
@@ -127,11 +120,6 @@ typedef struct PaggHeader
 	uint64		lagg_off[FLEXIBLE_ARRAY_MEMBER];	/* [ncols], 0: the leaf has none */
 } PaggHeader;
 
-#define PAGG_HDR_SIZE(ver, ncols)	ALIGN8(offsetof(PaggHeader, lagg_off) + ((ncols) + ((ver) > 1 ? 2 : 0) + ((ver) > 2 ? 2 : 0) + ((ver) > 3 ? 2 : 0) + ((ver) > 4 ? 2 : 0) + ((ver) > 5 ? 4 : 0) + ((ver) > 6 ? 2 : 0) + ((ver) > 7 ? 2 : 0)) * sizeof(uint64))
-#define PAGG_ECUBEDIR(h)		((h)->lagg_off[(h)->ncols])
-#define PAGG_ECUBE_BYTES(h)		((h)->lagg_off[(h)->ncols + 1])
-#define PAGG_SETS(h)			((h)->lagg_off[(h)->ncols + 2])
-#define PAGG_SETS_BYTES(h)		((h)->lagg_off[(h)->ncols + 3])
 
 #define SETS_EXACT		0x1
 #define SETS_BLOOM		0x2
@@ -156,22 +144,10 @@ typedef struct SetsLeaf
 StaticAssertDecl(sizeof(SetsHeader) == 16 && sizeof(SetsLeaf) == 24, "the small-set section is made of 16 and 24 byte records");
 
 /* Version 4 (column format minor 12) adds two more entries: the offset of the superunit block and its bytes (0: the segment has none) */
-#define PAGG_SUPERDIR(h)		((h)->lagg_off[(h)->ncols + 4])
-#define PAGG_SUPER_BYTES(h)		((h)->lagg_off[(h)->ncols + 5])
 /* Version 5 (column format minor 13) adds two more: the offset of the sorted runs and their bytes (0: none), the section laid out like the small-set summaries */
-#define PAGG_RUNS(h)			((h)->lagg_off[(h)->ncols + 6])
-#define PAGG_RUNS_BYTES(h)		((h)->lagg_off[(h)->ncols + 7])
 /* Version 6 (column format minor 19) adds four: the directory and bytes of the exception cubes and of the exception element blobs, laid out like the cubes (0: none) */
-#define PAGG_XCUBEDIR(h)		((h)->lagg_off[(h)->ncols + 8])
-#define PAGG_XCUBE_BYTES(h)		((h)->lagg_off[(h)->ncols + 9])
-#define PAGG_XECUBEDIR(h)		((h)->lagg_off[(h)->ncols + 10])
-#define PAGG_XECUBE_BYTES(h)	((h)->lagg_off[(h)->ncols + 11])
 /* Version 7 (column format minor 20) adds two more: the offset of the HyperLogLog sketches and their bytes (0: none), the section laid out like the small-set summaries (HLL_LIST, HLL_DENSE: the forms of sketch some unit has) */
-#define PAGG_HLL(h)				((h)->lagg_off[(h)->ncols + 12])
-#define PAGG_HLL_BYTES(h)		((h)->lagg_off[(h)->ncols + 13])
 /* Version 8 (column format minor 22) adds two more: the offset of the key tables and their bytes (0: none): the tables one after the other (col/f1/ktab.h) */
-#define PAGG_KTAB(h)			((h)->lagg_off[(h)->ncols + 14])
-#define PAGG_KTAB_BYTES(h)		((h)->lagg_off[(h)->ncols + 15])
 
 /*
  * The superunit block (docs/COL-PREAGG.md section 10): the units of the segment in groups of `fan` consecutive ones (the last group may be shorter,
@@ -227,7 +203,6 @@ super_leaf_ok(const SiftColDef *def)
 /* The section of the sorted runs has the shape of the small-set one: a header, a record per leaf (flags: RUNS_ORD, RUNS_IDENT: the kinds of run some unit has), a directory and the blobs per leaf */
 #define RUNS_ORD		0x1
 #define RUNS_IDENT		0x2
-typedef SetsHeader RunsHeader;
 typedef SetsLeaf RunsLeaf;
 
 /* One INT leaf's sums: sum_lo, sum_hi, sumsq_lo, sumsq_hi (u64 each), flags (u32), all over the units */
@@ -319,9 +294,7 @@ typedef struct SiftCBisectSlots
 
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT uint64 sift_cseg_dict_blocks;	/* the blocks look_block decompressed (sift._test_col_gdead_stats) */
-#define DICT_BLOCK_DECODED() (sift_cseg_dict_blocks++)
 #else
-#define DICT_BLOCK_DECODED() ((void) 0)
 #endif
 
 /* A block of strings that was decompressed for a string by code, kept for the next ones of the backend (look_block) */
@@ -374,13 +347,6 @@ typedef struct DictLook
 	uint8		blkz[DICT_BLOCK_RAW_MAX + DICT_BLOCK_HEAD];
 	char		buf[SIFT_COL_DICT_MAX_ENTRY];	/* the string a bisection looks at */
 } DictLook;
-
-/* The dictionary of form DICT_REF at off of the stream, len bytes: a plain dictionary of the strings of its codes in the shared value store (seg/dict_ref.c) */
-extern SiftCDict *seg_dict_ref_load(SiftColSegment *seg, int col, uint64 at, uint64 len, MemoryContext mcxt);
-
-extern void sift_cseg_look_load(DictLook *l, uint32 b);
-/* The dictionary at a stream offset of a segment, or of a run of a shared value store (a pseudo segment over its stream): NULL for the compact form */
-extern void sift_cseg_look_block(DictLook *l, uint32 b);
 
 /* The block of a leaf's point directory (col/f1/point.h): stream offset of its table, slots, distinct keys, rows listed, words of the lists after the table */
 typedef struct PointLeaf
@@ -560,8 +526,6 @@ extern void sift_cseg_unit_room(SiftColSegment *seg, SegPriv *pv, uint32 len);
 
 /* Read lazily by the reader, used by the VACUUM and verification passes too */
 extern bool unit_dirty(SiftColSegment *seg, uint32 u);
-extern const ZoneArrays *zone_arrays(SiftColSegment *seg, int col);
-extern const VersUnit *vers_units(SiftColSegment *seg);
 
 /* The bytes of a header page that mean something: up to its last extent */
 #define SEG_HDRLEN(h)	(offsetof(SiftSegHeaderData, extents) + (h)->nextents * sizeof(SiftExtent))
@@ -592,8 +556,6 @@ typedef struct MirrorRange
 
 StaticAssertDecl(sizeof(MirrorHeader) == 24 && sizeof(MirrorRange) == 16, "the mirror is part of the header page, a file format");
 extern uint64 seg_mirror_sum(const void *data, Size len);
-extern void seg_mirror_attach(SiftColSegment *seg, Size used);
-extern bool seg_mirror_copy(const SiftColSegment *seg, uint64 off, Size len, void *dst);
 extern void seg_read_stream(SiftColSegment *seg, uint64 off, Size len, void *dst);
 
 /* What sift_cseg_open checks and parses from the header page (the schema and the unit directory), with the header it was made under */
@@ -657,39 +619,22 @@ extern SiftCBisect *sift_cseg_bisect_find(SiftColSegment *seg, int col);
 
 /* The head is not kept while a test flips a byte of what is read: the flipped one must not be found by the next open, nor the next one skip the read */
 #ifdef SIFT_TESTING
-#define HEAD_CACHED()	(sift_test_seg_flip_at == UINT64_MAX)
 #else
-#define HEAD_CACHED()	true
 #endif
 
 extern void	seg_read(SiftColSegment *seg, uint64 off, Size len, void *dst);
-extern const SiftSectionRef *	seg_sec(const SiftColSegment *seg, SiftSection s);
 extern const PointLeaf *	seg_points_read(SiftColSegment *seg);
 extern DictLook *	seg_dict_look(SiftColSegment *seg, int col);
-extern void sift_cseg_dict_perm_read(const DictLook *l, uint32 from, uint32 k, uint32 *codes);
 extern const PaggHeader *	seg_pagg_header(SiftColSegment *seg);
-extern const SetsLeaf *	seg_set_leaf(SiftColSegment *seg, int col);
-extern bool	seg_ktab_span(SiftColSegment *seg, uint64 *off, uint64 *len);
-extern const RunsLeaf *	seg_run_leaf(SiftColSegment *seg, int col);
 
 extern bool	seg_within(uint64 room, uint64 off, uint64 a, uint64 b);
 extern const uint8 *	seg_unit_blob(SiftColSegment *seg, uint32 n, uint32 u, uint64 dir_off, uint64 bytes, uint64 **dir, uint8 **buf, Size *cap, uint32 *len);
-extern GOrdLeaf *	seg_gord_leaf(SiftColSegment *seg, int col);
-extern bool	seg_gord_present(SiftColSegment *seg, int col);
 extern bool		seg_gord_probe_ok(SiftColSegment *seg, GOrdLeaf *g, int col);
 
 #ifdef SIFT_TESTING
 extern int64 sift_col_gorder_decoded;
-#define GORD_DECODED(n) (sift_col_gorder_decoded += (n))
 #else
-#define GORD_DECODED(n) ((void) 0)
 #endif
-/* the reads of a seekable chunk of an order array (seg/gorder_seek.c): the window of a scan from the entry p on with w entries to go; the first entry of [from, to) of the chunk c not before key; the entries of the first mv of the chunk before v */
-extern uint32 seg_gord_pos_head(SiftColSegment *seg, GOrdLeaf *g, int col, uint32 c, const SiftCGOrdDir *d, uint32 w, int64 *key, uint64 *addr);
-extern void seg_gord_seek_fill(SiftColSegment *seg, GOrdLeaf *g, int col, uint32 c, const SiftCGOrdDir *d, uint32 p, uint32 w, SiftCGOrdBuf *buf);
-extern bool seg_gord_plain_addrs(SiftColSegment *seg, GOrdLeaf *g, int col, uint32 c, const SiftCGOrdDir *d, SiftCGOrdBuf *buf, uint32 from, uint32 to);
-extern uint32 seg_gord_seek_seek(SiftColSegment *seg, GOrdLeaf *g, int col, uint32 c, const SiftCGOrdDir *d, uint32 from, uint32 to, int64 key, bool after, SiftCGOrdBuf *memo);
-extern uint32 seg_gord_seek_before(SiftColSegment *seg, GOrdLeaf *g, int col, uint32 c, uint32 mv, int64 v, bool desc, SiftCGOrdBuf *memo);
 extern uint32	seg_gord_seek(SiftColSegment *seg, int col, uint32 vs, uint32 ve, int64 key, bool after, SiftCGOrdBuf *memo);
 extern void		seg_gord_addrs(SiftColSegment *seg, int col, uint32 a, uint32 b, SiftCGOrdBuf *memo, SiftKey *t, uint32 *n);
 
@@ -719,9 +664,6 @@ extern uint64 *	seg_point_list_read(SiftColSegment *seg, int col, const PointLea
 extern uint32	seg_point_list_count(SiftColSegment *seg, int col, const PointLeaf *pl, uint32 off);
 extern void	seg_tid_slot_read(TidAcc *a, uint64 slot);
 
-extern void	seg_gord_dir_read(SiftColSegment *seg, GOrdLeaf *g, int col);
-extern SiftCGOrdDir	seg_gord_dirent(SiftColSegment *seg, GOrdLeaf *g, int col, uint32 c);
-extern uint64	seg_gord_gat(SiftColSegment *seg, GOrdLeaf *g, int col);
 extern void	seg_gord_grp_read(SiftColSegment *seg, GOrdLeaf *g, int col, uint32 i, uint32 n, SiftCGOrdGrp *out);
 
 /* The first key of chunk c of a directory read whole (seg_gord_dir_read): a bisection compares these, and the entry it ends at is the one that is checked (seg_gord_dirent) */
@@ -733,7 +675,35 @@ seg_gord_dir_first(const GOrdLeaf *g, uint32 c)
 	memcpy(&first, g->ents + (uint64) c * SIFT_CGORD_DIRENT + offsetof(SiftCGOrdDir, first), sizeof(first));
 	return first;
 }
-extern uint64	seg_gord_strs(SiftColSegment *seg, GOrdLeaf *g, int col);
-extern uint32	seg_gord_perm(SiftColSegment *seg, GOrdLeaf *g, int col, uint32 r);
+
+#define SEG_GEN_RS_CALL(rel, seg_gen, call_expr) \
+	do { \
+		SiftFfiFrame _sift_frame; \
+		SiftErrBuf _sift_eb; \
+		SiftStatus _sift_st; \
+		_sift_eb.status = SIFT_STATUS_OK; \
+		_sift_eb.arg0 = 0; \
+		_sift_eb.arg1 = 0; \
+		_sift_eb.msg_len = 0; \
+		_sift_eb.detail_len = 0; \
+		_sift_eb.hint_len = 0; \
+		_sift_eb.msg[0] = '\0'; \
+		_sift_eb.detail[0] = '\0'; \
+		_sift_eb.hint[0] = '\0'; \
+		sift_ffi_frame_push(&_sift_frame, (rel)); \
+		_sift_st = (call_expr); \
+		sift_ffi_frame_pop(&_sift_frame); \
+		if (unlikely(_sift_st != SIFT_STATUS_OK)) \
+		{ \
+			if (_sift_st == SIFT_STATUS_ERR_CORRUPT_INDEX && _sift_frame.saved_err == NULL && (rel) != NULL) \
+				SIFT_DAMAGE_INDEX((rel), \
+								  errmsg("sift index \"%s\" segment %llu is corrupted", \
+										 RelationGetRelationName((rel)), ULL((seg_gen))), \
+								  errdetail("%s", _sift_eb.msg)); \
+			sift_pg_raise_status(&_sift_frame, _sift_st, &_sift_eb); \
+		} \
+	} while (0)
+
+#define SEG_RS_CALL(seg, call_expr) SEG_GEN_RS_CALL((seg)->index, (seg)->entry.gen, (call_expr))
 
 #endif

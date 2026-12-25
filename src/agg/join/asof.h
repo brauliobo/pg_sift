@@ -19,8 +19,7 @@
 
 typedef enum SiftAsofDir
 {
-	SIFT_ASOF_BACKWARD,			/* r.ts <= l.ts ORDER BY r.ts DESC LIMIT 1 */
-	SIFT_ASOF_FORWARD			/* r.ts >= l.ts ORDER BY r.ts ASC LIMIT 1 */
+	SIFT_ASOF_BACKWARD			/* r.ts <= l.ts ORDER BY r.ts DESC LIMIT 1; 1 = forward */
 } SiftAsofDir;
 
 typedef struct SiftAsofSpec

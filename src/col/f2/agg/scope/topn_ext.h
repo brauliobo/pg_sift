@@ -103,12 +103,21 @@ typedef struct SiftScopeDimGroupExec
 	bool		null_isnull;
 } SiftScopeDimGroupExec;
 
+typedef struct SiftScopeDerivedInput
+{
+	int			dim;
+	Oid			in_type;
+	int32		in_typmod;
+	Oid			in_collid;
+} SiftScopeDerivedInput;
+
 typedef struct SiftScopeDerivedDim
 {
 	ExprState  *state;
 	TupleTableSlot *slot;
 	ExprContext *ectx;
-	Oid			in_type;
+	int			ninputs;
+	SiftScopeDerivedInput *inputs;
 } SiftScopeDerivedDim;
 
 typedef struct SiftScopeDimExt

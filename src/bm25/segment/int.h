@@ -10,7 +10,6 @@
 #include "bm25/segment/segment.h"
 
 #define ULL(x)			((unsigned long long) (x))
-#define MAXOFF			SIFT_MAX_OFFSET
 
 #define corrupt(seg, ...) SIFT_SEG_CORRUPT((seg)->index, (seg)->entry.gen, __VA_ARGS__)
 
@@ -22,7 +21,6 @@
 #define SIFT_DL_CODE_BITS(code)	(16 >> (code))
 #define SIFT_DL_ROW_BYTES(code, n)	(((n) * SIFT_DL_CODE_BITS(code) + 7) / 8)
 
-#define ATTR_ROW_BYTES(n, width)	(((uint64) (n) * (width) + 7) / 8 + ((width) == SIFT_ATTR_RAW ? (n) : 0))
 #define SIFT_ATTR_ZONES		(UINT32_C(1) << 31)
 #define SIFT_ATTR_HAS_FIELDDL	(UINT32_C(1) << 30)	/* Format 2.1: field dl trailer present */
 
@@ -194,7 +192,6 @@ typedef struct DocCache
 
 /* livestream.c: the dl cache, for what looks the docs of the postings of a term up */
 extern SIFT_INTERNAL void doccache_init(DocCache *dc, SiftSegment *seg, MemoryContext mcxt, Size budget, DocSet *shared);
-extern SIFT_INTERNAL void doccache_release(DocCache *dc);
 extern SIFT_INTERNAL SBDocs *sbdocs_get(DocCache *dc, uint32 sb);
 extern SIFT_INTERNAL uint16 sbdocs_raw(DocCache *dc, const SBDocs *e, SiftKey key, uint32 *slot);
 
@@ -208,6 +205,9 @@ typedef struct Live2
 	Size		rcap;
 	uint8	   *rbuf;			/* the region from byte 24, so that its rows start at 64 */
 	sift_grp	grp;
+	bool		bounds_loaded;
+	uint32		nbounds;
+	SiftLive2BoundEntry *bounds;	/* sorted by (post_off, sb), in seg->mcxt */
 } Live2;
 
 /* The liveness pages of a segment, as the shared module addresses them */

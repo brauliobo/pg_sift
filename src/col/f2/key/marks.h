@@ -15,8 +15,11 @@
 
 #define SIFT_KEY_MARKS_MAGIC	0x4B4D524BU		/* "KMRK" */
 #define SIFT_KEY_MARKS_VERSION	1
+#define SIFT_KEY_MARKS_VERSION_V2 2
 #define SIFT_KEY_MARKS_HAS_HI	1U		/* the last key of every granule follows its first; else the marks are the first keys only */
 #define SIFT_KEY_MARKS_EXACT	2U		/* no tuple of the marks was cut to key_bytes */
+#define SIFT_KEY_MARKS_SUBGRAN	4U		/* v2: 256-row sub-granule marks follow the granule marks */
+#define SIFT_KEY_SUBGRAN_ROWS	256		/* matches SIFT_FRAME_ROWS */
 
 typedef struct SiftKeyMarksHdr
 {
@@ -30,6 +33,15 @@ typedef struct SiftKeyMarksHdr
 
 StaticAssertDecl(sizeof(SiftKeyMarksHdr) == 16, "SiftKeyMarksHdr must be 16 bytes");
 
+typedef struct SiftKeySubMarksHdr
+{
+	uint32		total_sub;		/* total 256-row sub-granule marks across all granules */
+	uint16		frame_rows;		/* SIFT_KEY_SUBGRAN_ROWS (256) */
+	uint16		time_col;		/* 1 + leaf index of primary time column, or 0 */
+} SiftKeySubMarksHdr;
+
+StaticAssertDecl(sizeof(SiftKeySubMarksHdr) == 8, "SiftKeySubMarksHdr must be 8 bytes");
+
 /* A section that passed sift_key_marks_open: pointers into its bytes, which stay valid as long as they do */
 typedef struct SiftKeyMarks
 {
@@ -39,6 +51,13 @@ typedef struct SiftKeyMarks
 	uint8		key_bytes;
 	bool		has_hi;
 	bool		exact;
+	bool		has_sub;
+	uint16		sub_frame_rows;
+	uint16		sub_time_col;	/* 1 + leaf index of primary time column, or 0 */
+	uint32		total_sub;
+	uint32		sub_stride;		/* key_bytes * 2 + (sub_time_col > 0 ? 16 : 0) */
+	const uint32 *sub_off;		/* ngranules + 1 offsets into sub_base */
+	const uint8 *sub_base;
 } SiftKeyMarks;
 
 /* The first and the last key of granule g (the last: NULL where the section has first keys only) */
@@ -52,6 +71,39 @@ static inline const uint8 *
 sift_key_marks_hi(const SiftKeyMarks *km, uint32 g)
 {
 	return km->has_hi ? sift_key_marks_lo(km, g) + km->key_bytes : NULL;
+}
+
+static inline uint32
+sift_key_marks_sub_count(const SiftKeyMarks *km, uint32 g)
+{
+	if (!km->has_sub || g >= km->ngranules)
+		return 0;
+	return km->sub_off[g + 1] - km->sub_off[g];
+}
+
+static inline const uint8 *
+sift_key_marks_sub_lo(const SiftKeyMarks *km, uint32 g, uint32 f)
+{
+	return km->sub_base + (size_t) (km->sub_off[g] + f) * km->sub_stride;
+}
+
+static inline const uint8 *
+sift_key_marks_sub_hi(const SiftKeyMarks *km, uint32 g, uint32 f)
+{
+	return sift_key_marks_sub_lo(km, g, f) + km->key_bytes;
+}
+
+static inline bool
+sift_key_marks_sub_time(const SiftKeyMarks *km, uint32 g, uint32 f, int64 *tmin, int64 *tmax)
+{
+	const uint8 *p;
+
+	if (!km->has_sub || km->sub_time_col == 0)
+		return false;
+	p = sift_key_marks_sub_lo(km, g, f) + (size_t) km->key_bytes * 2;
+	memcpy(tmin, p, sizeof(int64));
+	memcpy(tmax, p + sizeof(int64), sizeof(int64));
+	return true;
 }
 
 /* The size of the section of n granules */
@@ -72,8 +124,14 @@ extern void *sift_key_marks_sound(void *blob, uint64 len, const SiftKeySpec *spe
 typedef struct SiftKeyMarksBuilder SiftKeyMarksBuilder;
 
 extern SiftKeyMarksBuilder *sift_key_marks_begin(const SiftKeySpec *spec, bool has_hi);
+extern void sift_key_marks_enable_subgran(SiftKeyMarksBuilder *b, uint16 time_col);
+extern void sift_key_marks_cap_subgran(SiftKeyMarksBuilder *b, uint64 max_sub_bytes);
+extern void sift_key_marks_add_sub(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last, int64 time_min, int64 time_max);
 extern void sift_key_marks_add(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last);
 extern void *sift_key_marks_finish(SiftKeyMarksBuilder *b, uint64 *len);
+
+/* Bytes of the v1 granule-mark portion charged against SiftAuxBudget (v2 sub-granule marks carry their own 10% cap). */
+extern uint64 sift_key_marks_aux_bytes(const void *buf, uint64 len);
 
 /* The section of parts joined as they are (their granules follow one another): the marks of n sections of one spec laid after each other; NULL when they differ in key or flags */
 extern void *sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint64 *len);

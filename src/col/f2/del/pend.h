@@ -129,8 +129,9 @@ extern void sift_meta_new_release(Relation rel, SiftMetaNew page);
 
 /* A first page of pending deletes holding recs (at most SIFT_PEND_DEL_CAP), written to the page, registered in x: its block, for the manifest entry of the partition */
 extern BlockNumber sift_pend_del_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint64 part_id, const SiftPendDelRec *recs, int n);
-extern bool sift_pend_del_can_place(Relation rel, const SiftPartitionEntry *e, const SiftPendDelRec *recs, int n);
-extern void sift_pend_del_place(SiftXlog *x, Relation rel, const SiftPartitionEntry *e, const SiftPendDelRec *recs, int n);
+extern bool sift_pend_del_can_place(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPendDelRec *recs, int n);
+extern Buffer sift_pend_del_try_lock(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftPendDelRec *recs, int n, bool *legacy_forward);
+extern Page sift_pend_del_place(SiftXlog *x, Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, Buffer locked_buf, const SiftPendDelRec *recs, int n);
 
 /*
  * The records as plain deletes, in place: the successors go and the flags of the others (the number left). The pairs whose deleter some snapshot may still wait for are copied to keep
@@ -177,10 +178,12 @@ extern bool sift_pend_del_tail_suffix(Relation rel, uint64 part_id, const SiftPe
 
 /* Whether a fold of the chain of the partition would resolve a plain delete or drop a pair: false while every record is a pair whose deleter some snapshot may still wait for */
 extern uint16 sift_pend_del_wait_reason(Relation rel, bool slab_busy);
+extern bool sift_pend_del_chain_ready_at(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, Page head_page, int min_normal, int growing, bool may_flush_slab, bool urgent, BlockNumber *blocked_slab);
 extern bool sift_pend_del_chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growing, bool may_flush_slab);
 extern bool sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo, int growing, bool may_flush_slab, BlockNumber *blocked_slab);
 extern bool sift_pend_del_worker_ready(Relation rel, const SiftPartitionEntry *e, bool urgent);
 extern void sift_pend_del_request_ready(Relation rel, uint64 part_id, const uint8 *key_lo);
+extern void sift_pend_del_request_ready_at(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, bool head_ready);
 
 /*
  * How many of the pages, oldest first, hold nothing but pairs a fold keeps (nrecs: their records, of the nsettle it keeps); they stay as they are below a settled page the fold writes

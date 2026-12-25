@@ -50,6 +50,7 @@ extern SiftScopeRouter *sift_f2_scope_member_router(Relation rel, Snapshot snap,
 extern uint32 sift_scope_router_nparts(const SiftScopeRouter *r);
 extern uint32 sift_scope_router_part_ngranules(const SiftScopeRouter *r, uint64 part_gen);
 extern bool sift_scope_router_equal(const SiftScopeRouter *a, const SiftScopeRouter *b);
+extern const SiftScopeRouter *sift_scope_router_intersect(const SiftScopeRouter *a, const SiftScopeRouter *b, MemoryContext cx);
 extern bool sift_scope_router_wants_part(const SiftScopeRouter *r, uint64 part_gen);
 extern int sift_scope_router_filter_spans(const SiftScopeRouter *r, uint64 part_gen, uint32 spans[][2], int nspans);
 extern bool sift_scope_router_sparse(const SiftScopeRouter *r, uint64 part_gen, uint32 ngranules);

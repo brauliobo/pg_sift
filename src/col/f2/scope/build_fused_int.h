@@ -23,9 +23,6 @@
 #include "col/f2/scope/mem.h"
 #include "core/parbuild.h"
 
-#define FUSE_DICT_CAP	SIFT_F2S_DIM_CELL_BUDGET
-#define FUSE_DICT_BYTES (SIFT_F2S_DIM_CELL_BUDGET * SIFT_F2S_DIM_STR_MAX)
-
 typedef struct FuseScope
 {
 	int			ord;
@@ -39,8 +36,8 @@ typedef struct FuseScope
 	SiftScopeBuildSpec spec;	/* no pointers: the map measures, output, scratch, em_dropped and end_peak_bytes are the builder's */
 	uint32		em_dropped;		/* atomic flag: any participant dropped sparse entity_month */
 	uint32		dict_n;
-	uint16		dict_off[FUSE_DICT_CAP + 1];
-	char		dict_data[FUSE_DICT_BYTES];
+	Size		dict_lens_off;
+	Size		dict_data_off;
 	SiftPairRef pairs;
 	Size		pairs_off;
 	bool		merge_active;	/* Phase 3 parallel scope merge planned and active for this scope */
@@ -74,8 +71,6 @@ typedef struct FuseBuilder
 	SiftScopeDimPlan dim_plan;
 	SiftScopeWrite out;
 	SiftTopKOrder ring_order;	/* its parts by range: the order of the merged object */
-	char	   *dstr[FUSE_DICT_CAP];
-	uint32		dlen[FUSE_DICT_CAP];
 } FuseBuilder;
 
 struct SiftF2ScopeFuse

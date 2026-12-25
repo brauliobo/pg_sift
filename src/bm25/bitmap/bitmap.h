@@ -60,7 +60,7 @@ typedef uint64_t sift_tid;
 enum { SIFT_LIST = 1, SIFT_GROUPED = 2 };
 enum { SIFT_F_TF = 1, SIFT_F_POFF64 = 2 };
 /* the ranks of an architecture's levels: NEON is the first level of AArch64, as AVX2 is of x86-64 (core/cpu.h) */
-enum { SIFT_ISA_SCALAR, SIFT_ISA_AVX2, SIFT_ISA_AVX512, SIFT_NISA, SIFT_ISA_NEON = SIFT_ISA_AVX2 };
+enum { SIFT_ISA_SCALAR, SIFT_ISA_AVX2, SIFT_ISA_AVX512, SIFT_NISA };
 /* SIFT_CT_PACKED: as AUTO, but a group that would be an ARRAY is PACKED when that is smaller (segment format 3) */
 enum { SIFT_CT_AUTO, SIFT_CT_BITMAP, SIFT_CT_ARRAY, SIFT_CT_PACKED };
 
@@ -140,8 +140,6 @@ size_t sift_encode(const sift_tid *tids, const uint8_t *tf, const uint8_t *ub, u
 /* A LIST blob without tf written a block at a time: the head for n tids whose largest offset is maxoff, then each SIFT_LIST_BLOCK tids
  * (the last block may be short); out == NULL returns the size */
 typedef struct sift_list_enc { uint32_t ob; uint64_t prev; } sift_list_enc;
-size_t sift_list_head(sift_list_enc *e, uint32_t n, uint32_t maxoff, uint8_t *out);
-size_t sift_list_block(sift_list_enc *e, const sift_tid *t, uint32_t cnt, uint8_t *out);
 uint32_t sift_blob_n(const uint8_t *blob);
 /* NULL when every length, count and offset the cursors follow lies inside blob[0, len); else what is wrong */
 const char *sift_blob_check(const uint8_t *blob, size_t len);
@@ -161,9 +159,6 @@ extern void sift_codec_corrupt(const char *what) __attribute__((noreturn));
  * sift_cur_blob follows the lengths and offsets of blob[0, len), which it validates as it reads them (sift_blob_check is the exhaustive
  * check that sift.verify runs); the blob is followed by SIFT_KERN_PAD zero bytes.
  */
-#define SIFT_GROUPED_TABLE_BYTES(groups) (12 + sizeof(uint32_t) * (3 * (uint64_t) (groups) + 2))
-#define SIFT_GROUPED64_TABLE_BYTES(groups) (24 + 16 * (uint64_t) (groups))
-#define SIFT_GROUPED_BLOB_TABLE_BYTES(blob, groups) ((((const uint8_t *)(blob))[0] >> 4 & SIFT_F_POFF64) ? SIFT_GROUPED64_TABLE_BYTES(groups) : SIFT_GROUPED_TABLE_BYTES(groups))
 void sift_cur_grouped(sift_cur *c, const uint8_t *tables, size_t len, uint8_t *buf,
 							 const uint8_t *(*read)(sift_cur *, uint64_t, uint32_t));
 void sift_cur_window(sift_cur *c, uint32_t ng, uint32_t total, uint64_t plen, uint8_t *buf,

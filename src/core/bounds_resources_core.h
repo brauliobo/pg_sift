@@ -84,6 +84,9 @@
 	X(core_maint_inspect_rel_obs_find_locked_visits, core_maint_inspect, count, observed, sum, visit, "rel_obs_find_locked.visits", NULL, "report", "core/maint/inspect.c@rel_obs_find_locked", "") \
 	X(core_maint_inspect_maint_obs_read_visits, core_maint_inspect, count, observed, sum, visit, "maint_obs_read.visits", NULL, "report", "core/maint/inspect.c@sift_maint_obs_read", "") \
 	X(core_maint_inspect_rel_observability_visits, core_maint_inspect, count, observed, sum, visit, "rel_observability.visits", NULL, "report", "core/maint/inspect.c@sift_rel_observability", "") \
+	X(core_maint_inspect_history_fill_progress_visits, core_maint_inspect, count, observed, sum, visit, "history_fill_progress.visits", NULL, "report", "core/maint/inspect.c@history_fill_progress", "") \
+	X(core_maint_inspect_history_rebuild_reasons_visits, core_maint_inspect, count, observed, sum, visit, "history_rebuild_reasons.visits", NULL, "report", "core/maint/inspect.c@history_rebuild_reasons", "") \
+	X(core_maint_inspect_maint_history_visits, core_maint_inspect, count, observed, sum, visit, "maint_history.visits", NULL, "report", "core/maint/inspect.c@sift_maint_history", "") \
 	X(core_maint_partition_drain_visits, core_maint_partition, count, observed, sum, visit, "drain.visits", NULL, "report", "col/f2/vacuum/parallel.c@drain", "") \
 	X(core_maint_partition_index_window_visits, core_maint_partition, count, observed, sum, visit, "index_window.visits", NULL, "report", "col/f2/vacuum/parallel.c@sift_maint_index_window", "") \
 	X(core_maint_partition_compact_foreground_visits, core_maint_partition, count, observed, sum, visit, "compact_foreground.visits", NULL, "report", "col/f2/vacuum/run.c@sift_compact_foreground", "") \
@@ -101,7 +104,7 @@
 	X(core_progress_publish_progress_enter_visits, core_progress_publish, count, observed, sum, visit, "progress_enter.visits", NULL, "report", "core/progress.c@sift_progress_enter", "") \
 	X(core_progress_publish_progress_finish_visits, core_progress_publish, count, observed, sum, visit, "progress_finish.visits", NULL, "report", "core/progress.c@sift_progress_finish", "") \
 	X(core_progress_read_progress_sum_visits, core_progress_read, count, observed, sum, visit, "progress_sum.visits", NULL, "report", "core/progress_sql.c@sift_progress_sum", "") \
-	X(core_progress_read_progress_rows_visits, core_progress_read, count, observed, sum, visit, "progress_rows.visits", NULL, "report", "core/progress.c@sift_progress_rows", "") \
+	X(core_progress_read_progress_rows_visits, core_progress_read, count, observed, sum, visit, "progress_rows.visits", NULL, "report", "core/progress_sql.c@sift_progress_rows", "") \
 	X(core_progress_read_progress_visit_visits, core_progress_read, count, observed, sum, visit, "progress_visit.visits", NULL, "report", "core/progress.c@sift_progress_visit", "") \
 	X(core_progress_read_snapshot_visits, core_progress_read, count, observed, sum, visit, "snapshot.visits", NULL, "report", "core/progress.c@snapshot", "") \
 	X(core_progress_read_limit_defaults_visits, core_progress_read, count, observed, sum, visit, "limit_defaults.visits", NULL, "report", "core/progress_sql.c@limit_defaults", "") \

@@ -29,6 +29,7 @@ typedef struct EvalLeaf
 	uint8		field;			/* the index field the leaf searches (1..), 0: the whole text */
 	SiftTermMatcher *m;			/* NULL for a plain term */
 	uint32		hash;			/* plain term: sift_term_hash */
+	bool		gram;			/* indexed prefix term ([field] SEP prefix): exact lookup in segments, prefix match in wbufs */
 	bool		scoring;		/* a positive leaf: counts in the score */
 	const SiftQNode *phrase;	/* the phrase this leaf is a term of, or NULL */
 	int			optional;		/* phrase number for conditional scoring, or -1 */
@@ -178,13 +179,6 @@ struct SiftPlan
 	SiftPlanStats stats;
 };
 
-typedef struct SharedHit
-{
-	SiftKey		key;
-	float4		score;
-	bool		needs_heap;
-} SharedHit;
-
 /* What follows the header: the directory snapshot (dir_len bytes), then nmhit SharedHit, then for every leaf a count and that many WbufTermEnt */
 typedef struct SharedBind
 {
@@ -297,6 +291,7 @@ typedef struct RkTerm
 	SiftPostingCursor *pc;			/* the tree's cursor: bounds, clone source */
 	SiftPostingCursor *sc;			/* own cursor for scoring: the tree's seeks skip groups */
 	SiftPostingCursor *gc;			/* the cursor g belongs to: pc when the tree already decoded it, else sc */
+	uint64		post_off;			/* unique term blob offset in segment (UINT64_MAX for inline terms) */
 	float4		w;
 	const SiftGroupBounds *gb;		/* bounds per SB, ascending gid */
 	int			ngb;
@@ -306,6 +301,7 @@ typedef struct RkTerm
 	float4		tub;				/* the largest ub of the term in the segment */
 	float4		blk_ub;				/* refined block upper bound (128-doc BMW or u8 blk_bound) */
 	const SiftGroupBounds *bb;		/* bounds in the unit's SB, NULL when the term has no posting there (valid once located) */
+	uint8		eff_bb[SIFT_BLKS_PER_SB];	/* effective block bounds in the unit's SB (bb->blk_bound tightened by live bounds cache) */
 	bool		located;			/* bb is known for the unit's SB */
 	bool		sought;				/* the term's group of the unit's SB was looked up: g is it, or NULL for none */
 	bool		live;				/* may lift a document over theta somewhere in the unit */
@@ -342,6 +338,7 @@ typedef struct RankSeg
 	bool	   *kidskip;			/* [kid of an OR root] left out of the candidates of the block being scored */
 	bool	   *leaf_kid;			/* [leaf] some kid of the root is its cursor */
 	bool		inverted;			/* the bridge has far fewer superblocks of the segment than the leaves: its superblocks are the units, no leaf list is merged */
+	bool		has_live_bounds;	/* backend cache holds tightened live block bounds for this segment */
 	int		   *ordpos;				/* [leaf] scratch of kids_skip: its place in the leaves by bound, -1 for none */
 	struct UnitStream *stream;		/* the walk over the segment's units a streamed search makes (rank_stream.c) */
 } RankSeg;
@@ -430,15 +427,6 @@ struct SiftRanker
 	bool		posok;				/* the phrase walkers sit on the current unit's groups */
 };
 
-static inline int
-leaf_term_cmp(const void *a, const void *b)
-{
-	const LeafTerm *x = *(LeafTerm *const *) a,
-			   *y = *(LeafTerm *const *) b;
-
-	return sift_term_cmp(x->term, x->len, y->term, y->len);
-}
-
 /* Statistics count the live docs of the write buffers too: those of the immutable ones are in p->seg_ndocs and p->seg_sum_dl */
 static inline void
 bind_stats(SiftPlan *p, uint64 wbuf_ndocs, uint64 wbuf_sum_dl)
@@ -468,44 +456,10 @@ cursor_buf(MemoryContext cx)
 /* eval_fields.c: the averages of the lengths of the fields, and the norms a block's leaves of a field are scored with */
 extern SIFT_INTERNAL void bind_field_totals(SiftPlan *p, const void *shared);
 extern SIFT_INTERNAL void bind_field_params(SiftPlan *p, float4 k1, float4 b);
-extern SIFT_INTERNAL void rank_field_knorm(SiftPlan *p, SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 want, RankWork *wk);
-
-/* wbind.c */
-extern SIFT_INTERNAL void bind_wbuf(SiftPlan *p);
-extern SIFT_INTERNAL void import_wbuf(SiftPlan *p, const SharedBind *h);
-extern SIFT_INTERNAL void bind_scoring(SiftPlan *p);
-
-/* The terms a deferred leaf keeps (at most WIDE_TOP_MAX): the ones with the largest bounds, then the largest df, then the smallest bytes */
-typedef struct TopTerm
-{
-	char	   *term;
-	int			len;
-	uint8		mb;				/* the largest bound over the segments */
-	double		ldf;
-	SiftTermInfo *info;			/* [segment] the term's entry, ldf 0 where it has none */
-} TopTerm;
-
-typedef struct TopTerms
-{
-	int			e;
-	int			n;
-	TopTerm	   *t;
-} TopTerms;
 
 /* The most terms a wide leaf reads one by one: the ones its weighing keeps, and the ones a search widens it to before it reads them as one union */
 #define WIDE_TOP_MAX	64
 
-/* bm25/eval/eval.c: the terms of leaf l in segment s with a bound of at least min_bound; true when there are more than limit (the leaf keeps the first limit). left_out: the largest bound of the others */
-extern SIFT_INTERNAL bool expand_tail(SiftPlan *p, EvalLeaf *l, int s, int limit, int min_bound, uint8 *left_out);
-/* bm25/tail.c: wide leaves: the name of the leaf, its one union term in every segment, and its deferral */
-extern SIFT_INTERNAL void tail_wide_names(SiftPlan *p, EvalLeaf *l);
-extern SIFT_INTERNAL void tail_widen_leaf(SiftPlan *p, EvalLeaf *l);
-extern SIFT_INTERNAL void tail_defer_leaf(SiftPlan *p, EvalLeaf *l);
-extern SIFT_INTERNAL int tail_wbuf_terms(EvalLeaf *l, LeafTerm **out);
-extern SIFT_INTERNAL double tail_wide_blended_df(SiftPlan *p, EvalLeaf *l, TopTerms *tt);
-extern SIFT_INTERNAL double tail_weigh_top(SiftPlan *p, EvalLeaf *l, TopTerms *tt);
-extern SIFT_INTERNAL void tail_top_install(SiftPlan *p, EvalLeaf *l, TopTerms *tt, float4 w);
-extern SIFT_INTERNAL void score_wbuf(SiftPlan *p);
 extern SIFT_INTERNAL const LeafTerm *leaf_weighed(const EvalLeaf *l, const char *term, int len);
 
 /* phrase.c */
@@ -514,15 +468,7 @@ extern SIFT_INTERNAL bool phrases_hold(PosCtx *c, int s, int page, int off);
 extern SIFT_INTERNAL sift_cur *phrase_cursor(SiftPlan *p, int s, int ph, sift_cur *kid, const IterCurs *ic, MemoryContext cx);
 extern SIFT_INTERNAL bool doc_pass(SiftPlan *p, text *doc, float4 *score);
 
-/* iter.c */
-extern SIFT_INTERNAL sift_cur *seg_cursor(SiftPlan *p, int s, const EvalNode *n, SegCurs *cs, const IterCurs *ic, MemoryContext cx);
-extern SIFT_INTERNAL bool iter_find_sb(SiftMatchIter *it, uint32 *sbp);
-extern SIFT_INTERNAL const SiftFilterSB *iter_filter_sb(const SiftMatchIter *it);
-extern SIFT_INTERNAL bool filter_page_mask(const SiftFilter *f, const SiftFilterSB *fs, int page, uint64 *mask);
-
 extern float4 sift_leaf_ub_weight(const SiftPlan *p, const EvalLeaf *l, int s, float4 weight);
-extern sift_cur *seg_rank_cursor(SiftPlan *p, int s, SegCurs *cs, const IterCurs *ic, MemoryContext cx);
-extern SiftMatchIter *sift_iter_zero(SiftPlan *plan);
 
 /*
  * The factor that makes a double sum of the non-negative leaf bounds an upper bound of their float4 left-to-right sum: each

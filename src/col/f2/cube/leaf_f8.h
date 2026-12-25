@@ -29,11 +29,5 @@ sift_scube_f8_add(double *sum, double x)
 }
 
 /* l->sum_f += x, marking the leaf SIFT_SLA_SKIP as sift_scube_f8_add says */
-static inline void
-sift_scube_leaf_add_f(SiftScopeLeafAgg *l, double x)
-{
-	if (!sift_scube_f8_add(&l->sum_f, x))
-		l->zflags |= SIFT_SLA_SKIP;
-}
 
 #endif

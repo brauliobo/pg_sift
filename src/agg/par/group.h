@@ -56,17 +56,7 @@ typedef struct SiftParGroupSpec
 } SiftParGroupSpec;
 
 /* The bytes the tables of each of nthreads compute threads may take: 3/4 of the memory of a hash aggregate (work_mem * hash_mem_multiplier), the rest is the decode's */
-static inline uint64
-sift_par_thread_hash_bytes(int nthreads)
-{
-	return (uint64) (get_hash_memory_limit() / 4) * 3 / nthreads;
-}
 
-static inline uint64
-sift_par_group_minmax_mask(const SiftParGroupSpec *sp)
-{
-	return sp->min_i64 | sp->max_i64 | sp->min_f64 | sp->max_f64;
-}
 
 static inline bool
 sift_par_group_is_str(const SiftParGroupSpec *sp, int j)

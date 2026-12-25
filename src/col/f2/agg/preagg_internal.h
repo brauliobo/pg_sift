@@ -104,6 +104,7 @@ typedef struct PartBind
 	bool		has_cond_stream;		/* true when any aggregate is bound to ASRC_COND_STREAM */
 	const SiftVariantExcSummary *exc;
 	int			nexc;
+	const struct SiftGranuleStateSec *cd;
 } PartBind;
 
 extern SiftGranuleView sift_agg_correction_view(const SiftF2GranOffer *o, const bool *want);
@@ -116,6 +117,8 @@ extern bool sift_agg_preagg_preds_answerable(const PartBind *pb, const SiftF2Gra
 extern bool sift_agg_preagg_quals_exact(const PartBind *pb, const SiftF2GranOffer *o, const SiftGranuleHeader **hdr);
 extern bool sift_agg_preagg_quals_safe(const PartBind *pb, const SiftF2GranOffer *o);
 extern bool sift_agg_preagg_quals_patched(const PartBind *pb, const SiftF2GranOffer *o);
+extern bool sift_agg_preagg_patch_answerable(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o);
+extern bool sift_agg_preagg_repatch_cells(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, SiftPreaggGran *gran, const uint16 *dead, int ndead);
 extern bool sift_agg_preagg_leaf_exact(const PartBind *pb, const SiftF2GranOffer *o, int leaf, const SiftGranuleHeader **hdr);
 extern bool sift_agg_preagg_bind_map(const SiftAggSpec *spec, const int *agg_leaf, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind *pb);
 extern bool sift_agg_preagg_fold_map(SiftAggPreagg *pa, const SiftAggSpec *spec, const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggGran *gran);
@@ -125,23 +128,6 @@ extern void sift_agg_preagg_build_read_spec(const SiftAggPreagg *pa, const PartB
 extern bool sift_agg_preagg_fold_soa(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o,
 									 const SiftPreaggSoaGran *soa);
 
-static inline uint32
-sift_agg_preagg_scope_cell_weight(const SiftScopeWeights *w, const SiftPreaggCubeDesc *cd,
-								  const SiftKeyDict *dicts, int scope_dim, const SiftPreaggGroupHdr *grp)
-{
-	if (w == NULL)
-		return 1;
-	if (scope_dim < 0 || ((grp->dim_null_mask >> scope_dim) & 1))
-		return 0;
-	if (cd->dim_kind[scope_dim] == SIFT_PDIM_DICT32)
-	{
-		const SiftGranuleDict *d = &dicts[scope_dim].d;
-		const uint32 code = sift_granule_dict_code(grp->keys[scope_dim], d);
-
-		return sift_agg_scope_weight_str(w, d->bytes + d->off[code], (int) (d->off[code + 1] - d->off[code]));
-	}
-	return sift_agg_scope_weight_i64(w, grp->keys[scope_dim]);
-}
 /* preagg_filter.c: the vectors of the columns of the FILTER clauses for a batch of cells, NULL for a statement with no FILTER */
 typedef struct SiftPreaggFcols SiftPreaggFcols;
 
@@ -178,8 +164,10 @@ struct SiftAggPreagg
 	int64	   *bin_out[SIFT_AGG_MAX_KEYS];	/* of a binned key, its bins */
 	int		   *agg_leaf;		/* of each aggregate, -1 for count(*) */
 	MemoryContext pcx;			/* what the part in hand is bound to */
+	MemoryContext pcx_alt;		/* secondary bound-part slot for sliced derived scans */
 	MemoryContext gcx;			/* what a granule reads */
 	PartBind	pb;
+	PartBind	pb_alt;
 	Relation    base;
 	SiftPreaggStored stored;
 	SiftPreaggStored month_stored;
@@ -242,7 +230,7 @@ extern void sift_agg_preagg_cells_to(SiftAggGroup *g, SiftPreaggFcols *f, const 
 /* n distinct values of aggregate agg, each of the cell of its row, into the groups of g */
 extern void sift_agg_preagg_dist_to(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, int agg, SiftVec *const *keys, SiftVec *v, uint16 n);
 /* The keys of v (the keys of cells) binned into out, which v then reads */
-extern void sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, SiftVec *v, int64 *out);
+extern void sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, bool out_date, SiftVec *v, int64 *out);
 extern void sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc);
 extern int	sift_agg_preagg_qual_col(const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggQual *q);
 

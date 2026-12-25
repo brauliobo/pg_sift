@@ -25,7 +25,7 @@ struct SiftScopeMembers;
 extern int	sift_f2_nscopes(Relation rel);
 /* The members of the pairs of scope ord of the index for the scope keys, as the snapshot sees them: values of the member column's type (member_type), with how many of the keys each has. keys
  * (ascending, distinct) are codes of km, the map the reader coded them with (NULL for an integer key): the codes of a key no store holds are the map's own */
-extern void sift_f2s_key_members(Relation heap, Relation index, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, struct SiftScopeMembers *out);
+extern void sift_f2s_key_members(Relation heap, Relation index, Relation summary, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, struct SiftScopeMembers *out);
 extern bool sift_f2_scoped(Relation rel);
 
 /*
@@ -139,10 +139,10 @@ struct SiftF2Scope
 extern SiftF2Scope *sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int excl_col);
 extern SiftKeyMap *sift_f2_scope_plan_keymap(Relation rel, Oid summary_oid, int ord);
 extern SiftF2Scope *sift_f2_scope_open_plan(Relation rel, Oid summary_oid, uint64 summary_gen, int ord, Snapshot snap, int excl_col, const int64 *keys,
-											uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
+											uint32 nkeys, SiftKeyMap *km, SiftMeasMask measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
 											bool distinct, bool complete_maps, bool dim_bins);
 extern SiftF2Scope *sift_f2_scope_open_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, int excl_col, const int64 *keys,
-											uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
+											uint32 nkeys, SiftKeyMap *km, SiftMeasMask measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
 											bool distinct, bool complete_maps, bool dim_bins);
 extern SiftScopeNeedMask sift_f2_scope_need(const SiftF2Scope *sc);
 /* How the opened summary is served */
@@ -298,23 +298,27 @@ typedef struct SiftF2ScopeLayout
 	int			member_col;
 	int			time_col;
 	bool		has_entity_month;
+	bool		has_em_day_masks;
 	bool		has_dsets;
 	int			nmeas;
 	int			meas_col[SIFT_SCOPE_MEAS_CAP];
 	int			meas_path[SIFT_SCOPE_MEAS_CAP];
 	char		meas_key[SIFT_SCOPE_MEAS_CAP][64];
-	uint32		float_meas;
-	uint32		bin_meas;
-	uint32		complete_map_meas;
+	SiftMeasMask float_meas;
+	SiftMeasMask bin_meas;
+	SiftMeasMask complete_map_meas;
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	uint8		meas_scale[SIFT_SCOPE_MEAS_CAP];	/* a numeric measure: the digits after the point of its scaled integer */
 	int			ndims;
 	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
 	int			nrollups;
 	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
+	uint8		nlist_cubes;
+	SiftScopeLayoutListCube list_cubes[SIFT_SCOPE_LAYOUT_LIST_CUBES];
 } SiftF2ScopeLayout;
 
 extern bool sift_f2_scope_layout_storage(const SiftScopeStorage *storage, int ord, SiftF2ScopeLayout *out);
 extern bool sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out);
+extern bool sift_f2_scope_list_cube_clean(const SiftF2Scope *sc);
 
 #endif							/* SIFT_F2_SCOPE_H */

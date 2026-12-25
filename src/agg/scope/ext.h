@@ -21,8 +21,6 @@
 #define SCOPE_FCLAUSE_DIM_KEY_EX	0x8000
 #define SCOPE_FCLAUSE_DIM_JOIN_FLT	0xA000
 #define SCOPE_FCLAUSE_DIM_TAG_MASK	0xE000
-#define SCOPE_FCLAUSE_DIM_DIM(fc)	((fc) & 0x7)
-#define SCOPE_FCLAUSE_DIM_NEG(fc)	(((fc) >> 3) & 1)
 #define SCOPE_FCLAUSE_DIM_IDX(fc)	(((fc) >> 16) & 0x7FFF)
 #define SCOPE_FCLAUSE_DIM_MAKE(tag, dim, neg, idx) \
 	((tag) | ((dim) & 0x7) | (((neg) & 1) << 3) | (((idx) & 0x7FFF) << 16))
@@ -99,6 +97,14 @@ extern int	sift_agg_scope_map_each_out_col(ScopePlan *p, Node *n);
 extern bool sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCall *g);
 extern bool sift_agg_scope_map_bin_filter(const ScopePlan *p, const Node *n, int *mask);
 extern bool sift_agg_scope_map_each_finalize(ScopePlan *p);
+/* list_cube.c: CROSS JOIN LATERAL jsonb_to_recordset over SEC_SCOPE_LIST_CUBE */
+extern bool sift_agg_scope_try_list_cube(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel,
+										 RelOptInfo *out, GroupPathExtraData *extra, const SiftScopeSemi *semi);
+extern bool sift_agg_scope_list_cube_prepare(ScopePlan *p);
+extern bool sift_agg_scope_list_cube_group(ScopePlan *p, Node *g, int *slot_out);
+extern int	sift_agg_scope_list_cube_out_col(ScopePlan *p, const Node *n);
+extern bool sift_agg_scope_list_cube_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCall *g);
+extern bool sift_agg_scope_list_cube_finalize(ScopePlan *p);
 /* bin_band.c: GROUP BY CASE score-band histogram over stored bin_n[5] */
 extern bool sift_agg_scope_compile_bin_qual(ScopePlan *p, const Expr *clause);
 extern bool sift_agg_scope_compile_bin_band(ScopePlan *p, Node *g);
@@ -106,7 +112,13 @@ extern bool sift_agg_scope_finalize_bin_bands(ScopePlan *p);
 extern bool sift_agg_scope_compile_member_rollup(ScopePlan *p, List *tlist);
 extern bool sift_agg_scope_map_rel_fn(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
 									  bool allow_join, int *col_out, bool *is_text_out);
+extern const Var *sift_agg_scope_map_arg_chain(const Node *e, List **path_out);
 extern bool sift_agg_scope_mentions_rel(Node *n, Index relid);
+extern bool sift_agg_scope_fn_rel_path(PlannerInfo *root, const RelOptInfo *rel, const ScopePlan *p,
+									   bool allow_join, bool want_recordset, int *col_out, bool *is_text_out,
+									   List **path_out, const RangeTblFunction **rtf_out);
+extern bool sift_agg_scope_fn_rel_isolated(PlannerInfo *root, const RelOptInfo *fn_rel, Relids all_rels);
+extern char *sift_agg_scope_expected_path(const SiftColSchema *cs, int att, const List *path, const char *suffix);
 
 /* The value of a constant of float4, float8, int2, int4 or int8 as a double: false for a NULL, another type, or an int8 out of the exact range of a double */
 extern bool sift_agg_scope_const_double(const Const *c, double *out);

@@ -92,11 +92,14 @@ typedef struct ProgressRow
 	int			launched;
 	SiftJob		job;
 	SiftPhaseId phase;
-	char		label[24];
-	SiftBoundValue goal;
-	int			ncells;
+	char		label[16];
+	char		subphase[20];
 	bool		refresh_recorded;
+	bool		inputs_recorded;
+	bool		step_more;
+	SiftBoundValue goal;
 	SiftResourceId ids[PROGRESS_CELLS];
+	int			ncells;
 	SiftBoundValue bounds[PROGRESS_CELLS];
 	uint64		prior_temp;
 	uint64		prior_spills;
@@ -104,8 +107,6 @@ typedef struct ProgressRow
 	uint64		carried;
 	uint64		inputs_published;
 	uint64		inputs_remaining;
-	bool		inputs_recorded;
-	bool		step_more;
 	uint32		candidate_granules;
 	uint32		decoded_granules;
 	uint64		candidate_bytes;
@@ -130,5 +131,8 @@ extern void sift_progress_legacy(const ProgressRow *row, void *arg);
 extern void sift_progress_notice(const ProgressRow *row, const char *name, TimestampTz since, const char *next);
 extern const ProgressHistory *sift_progress_last(void);
 extern void sift_progress_visit(void (*visit) (const ProgressRow *, void *), void *arg, uint64 *loss, TimestampTz *epoch);
+#ifdef SIFT_TESTING
+extern void sift_progress_test_state(bool *idle, SiftProgressHandle *handle, int *ordinal, uint64 *seq);
+#endif
 
 #endif

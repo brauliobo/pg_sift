@@ -32,9 +32,6 @@ typedef struct SiftSrcWide
 	char	   *txt;			/* room for the text of any image */
 } SiftSrcWide;
 
-/* The entries of the rows of `lanes` (the lane vectors of def, as sift_col_read_lanes gives them), in the order of their first row */
-extern void sift_srcwide_build(SiftSrcWide *w, const SiftColDef *def, const SiftColVec *lanes, uint32 n);
-
 /* The room for n rows of codes and null flags, and the numeric of row i of an image or a 128-bit lane leaf (a NaN when nan) in b, which is as large as SIFT_NIMG_TEXT_MAX + 64 bytes */
 
 /* Does the SQL type have its leaf read through such a dictionary? */

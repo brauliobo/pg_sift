@@ -10,11 +10,6 @@
 #include "col/f2/tier/tier.h"
 
 #define SIFT_TIER_PF_WINDOW_GRANULES	32
-#define SIFT_TIER_PF_MAX_CONCURRENT		8
-#define SIFT_TIER_PF_MAX_GET_BYTES		(UINT64CONST(2) << 20)
-#define SIFT_TIER_PF_MAX_OUTSTANDING	(UINT64CONST(16) << 20)
-#define SIFT_TIER_PF_MAX_GAP_BYTES		(UINT64CONST(64) << 10)
-#define SIFT_TIER_PF_OVERFETCH_DEN		8	/* gap_bytes / useful_bytes <= 1/8 (12.5%) */
 
 typedef struct SiftTierRawRange
 {

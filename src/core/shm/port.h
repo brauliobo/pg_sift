@@ -30,8 +30,6 @@ extern __thread sigjmp_buf *sift_shm_jmp;
 extern void sift_shm_wake(int procno);
 extern void sift_shm_before_exit(void (*fn) (int code, Datum arg));
 
-#define SIFT_SHM_BACKEND_LOCAL	static __thread
-
 
 static inline int
 sift_shm_my_procno(void)
@@ -58,11 +56,6 @@ sift_shm_lock_shared(SiftShmLock *lock)
 	pthread_mutex_lock(lock);
 }
 
-static inline bool
-sift_shm_lock_try(SiftShmLock *lock)
-{
-	return pthread_mutex_trylock(lock) == 0;
-}
 
 static inline void
 sift_shm_unlock(SiftShmLock *lock)
@@ -101,10 +94,6 @@ sift_shm_backoff(int tries)
 {
 	(void) tries;
 }
-#define SIFT_SHM_TRY()		do { sigjmp_buf *sift_shm_save = sift_shm_jmp; sigjmp_buf sift_shm_here; if (sigsetjmp(sift_shm_here, 0) == 0) { sift_shm_jmp = &sift_shm_here;
-#define SIFT_SHM_CATCH()	sift_shm_jmp = sift_shm_save; } else { sift_shm_jmp = sift_shm_save;
-#define SIFT_SHM_END_TRY()	} } while (0)
-#define SIFT_SHM_RETHROW()	siglongjmp(*sift_shm_jmp, 1)
 
 #else
 
@@ -121,7 +110,6 @@ sift_shm_backoff(int tries)
 
 typedef LWLock SiftShmLock;
 
-#define SIFT_SHM_BACKEND_LOCAL	static
 
 static inline int
 sift_shm_my_procno(void)
@@ -147,11 +135,6 @@ sift_shm_lock_shared(SiftShmLock *lock)
 	LWLockAcquire(lock, LW_SHARED);
 }
 
-static inline bool
-sift_shm_lock_try(SiftShmLock *lock)
-{
-	return LWLockConditionalAcquire(lock, LW_EXCLUSIVE);
-}
 
 static inline void
 sift_shm_unlock(SiftShmLock *lock)
@@ -217,10 +200,6 @@ sift_shm_wait_done(void)
 
 #define SIFT_SHM_HOLD_INTERRUPTS()		HOLD_INTERRUPTS()
 #define SIFT_SHM_RESUME_INTERRUPTS()	RESUME_INTERRUPTS()
-#define SIFT_SHM_TRY()					PG_TRY()
-#define SIFT_SHM_CATCH()				PG_CATCH()
-#define SIFT_SHM_END_TRY()				PG_END_TRY()
-#define SIFT_SHM_RETHROW()				PG_RE_THROW()
 
 #endif							/* SIFT_SHM_STANDALONE */
 

@@ -6,13 +6,7 @@
 
 #include "utils/rel.h"
 
-typedef enum SiftNameKind
-{
-	SIFT_NAME_COLUMN,			/* a column of the table relid was renamed from -> to */
-	SIFT_NAME_TABLE,			/* the table relid was renamed or moved: from_schema.from -> to_schema.to */
-	SIFT_NAME_INDEX,			/* an index of the table relid was renamed from -> to (a scope names the btree it uses) */
-	SIFT_NAME_SCHEMA			/* the schema from_schema was renamed to_schema: the names it qualifies follow, what is in it moved with it */
-} SiftNameKind;
+typedef int SiftNameKind;		/* 0=column, 1=table, 2=index, 3=schema (defined in Rust SiftNameKind) */
 
 typedef struct SiftNameChange
 {
@@ -33,7 +27,10 @@ extern char *sift_names_renamed_option(const char *name, const char *text, Oid h
 /* The text of the option of an index (or of a definition) with the column from named to: NULL when the option does not name it as a column of the table */
 extern char *sift_names_list_option(const char *option, const char *text, const char *from, const char *to);
 
-/* Whether the option (a list, connect or scope) of an index or a sift_table of the table host names its column */
+/* Rewrite column references inside a SQL expression string */
+extern char *sift_names_rewrite_expr(const char *text, const char *from, const char *to);
+
+/* Whether the option (a list, connect, scope, pairs or list_lookup) of an index or a sift_table of the table host names its column */
 extern bool sift_names_option_names_column(const char *option, const char *text, Oid host, const char *column);
 
 #endif

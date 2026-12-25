@@ -131,12 +131,6 @@ sift_strip_disable_cost(Cost cost)
 #endif
 
 /* A deliberate case fall-through: 19 builds with -Wimplicit-fallthrough=5, which ignores the comment form (its own is pg_fallthrough, absent in 17 and 18) */
-#if PG_VERSION_NUM >= 190000
-#define sift_fallthrough	pg_fallthrough
-#else
-#define sift_fallthrough	__attribute__((fallthrough))
-#endif
-
 /* A jsonb value built token by token (19 keeps the parse state and the result in a JsonbInState): zero it, push each token, and the last push returns the whole value */
 #if PG_VERSION_NUM >= 190000
 typedef JsonbInState SiftJsonbBuild;
@@ -331,9 +325,15 @@ typedef UpperUniquePath SiftSortedUniquePath;
 #if PG_VERSION_NUM >= 190000
 #define SIFT_PLANNER_PARAMS		Query *parse, const char *query_string, int cursorOptions, ParamListInfo boundParams, ExplainState *es
 #define SIFT_PLANNER_ARGS(q)	(q), query_string, cursorOptions, boundParams, es
+#define SIFT_PLANNER_SAVED		const char *query_string; int cursorOptions; ParamListInfo boundParams; ExplainState *es
+#define SIFT_PLANNER_SAVE		.query_string = query_string, .cursorOptions = cursorOptions, .boundParams = boundParams, .es = es
+#define SIFT_PLANNER_REPLAY(s, q)	(q), (s)->query_string, (s)->cursorOptions, (s)->boundParams, (s)->es
 #else
 #define SIFT_PLANNER_PARAMS		Query *parse, const char *query_string, int cursorOptions, ParamListInfo boundParams
 #define SIFT_PLANNER_ARGS(q)	(q), query_string, cursorOptions, boundParams
+#define SIFT_PLANNER_SAVED		const char *query_string; int cursorOptions; ParamListInfo boundParams
+#define SIFT_PLANNER_SAVE		.query_string = query_string, .cursorOptions = cursorOptions, .boundParams = boundParams
+#define SIFT_PLANNER_REPLAY(s, q)	(q), (s)->query_string, (s)->cursorOptions, (s)->boundParams
 #endif
 
 static inline void
@@ -411,7 +411,7 @@ sift_numeric_mul(Numeric a, Numeric b, bool *err)
 	pgstat_report_vacuum(RelationGetRelid(rel), (rel)->rd_rel->relisshared, (live), (dead), (start))
 #else
 #define sift_pgstat_report_vacuum(rel, live, dead, start) \
-	pgstat_report_vacuum(RelationGetRelid(rel), (rel)->rd_rel->relisshared, (live), (dead))
+	((void) (start), pgstat_report_vacuum(RelationGetRelid(rel), (rel)->rd_rel->relisshared, (live), (dead)))
 #endif
 
 /* Plain and index-only scans off while create_index_paths builds the bitmap paths: 19 reads them from the rel, not the GUCs */

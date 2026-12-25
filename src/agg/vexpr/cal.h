@@ -32,11 +32,6 @@ extern int	vcal_date_to_ts(int64 *d, const int32 *a, uint16 n, ZoneOff *zone, co
 extern void vcal_extract(void *d, const void *a, bool is_date, uint16 n, SiftVxField field, ZoneOff *zone, const uint64 *chk, uint64 *special, int32 *scratch);
 
 /* the register of EXTRACT(field FROM a): an epoch of a timestamp is 128 bits */
-static inline bool
-vcal_extract_wide(SiftVxField field, bool is_date)
-{
-	return field == SVF_EPOCH && !is_date;
-}
 
 /* the scale of EXTRACT(field FROM a) */
 extern int	vcal_extract_scale(SiftVxField field, bool is_date);

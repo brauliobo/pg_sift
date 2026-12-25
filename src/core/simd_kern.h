@@ -43,12 +43,6 @@ sift_col_bits_any(const uint64 *bits, uint32 n)
 }
 
 static inline void
-sift_col_bit_set(uint64 *bits, uint32 i)
-{
-	bits[i >> 6] |= UINT64CONST(1) << (i & 63);
-}
-
-static inline void
 sift_col_bit_clear(uint64 *bits, uint32 i)
 {
 	bits[i >> 6] &= ~(UINT64CONST(1) << (i & 63));
@@ -166,19 +160,8 @@ extern PGDLLIMPORT const SiftColKernels *sift_colk;
 extern const SiftColKernels *sift_col_kernels_for(SiftSimdLevel level);
 
 /* The 0x20 that turns an ASCII upper case letter of the text into the lower case letter needle byte c is (0 for any other byte of the needle) */
-#define SIFT_COLK_FOLD(c) ((uint8) ((c) - 'a') < 26 ? 0x20 : 0)
 
 /* Whether the m bytes at p are those of needle (fold: up to the case of ASCII letters) */
-static inline bool
-sift_colk_eq(const uint8 *p, const uint8 *needle, uint32 m, bool fold)
-{
-	if (!fold)
-		return memcmp(p, needle, m) == 0;
-	for (uint32 i = 0; i < m; i++)
-		if ((p[i] | SIFT_COLK_FOLD(needle[i])) != needle[i])
-			return false;
-	return true;
-}
 
 /* Whether the len bytes at s hold the m >= 1 bytes of needle: str_contains for one string (what the vector kernels finish with, and what a test of one value uses) */
 extern bool sift_colk_contains1(const uint8 *s, uint32 len, const uint8 *needle, uint32 m, bool fold);

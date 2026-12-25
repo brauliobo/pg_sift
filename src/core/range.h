@@ -68,8 +68,7 @@ extern bool sift_bound_unpack(const uint8_t *in, SiftBound *b);
 typedef enum SiftComp
 {
 	SIFT_COMP_VALUE,
-	SIFT_COMP_NULL,
-	SIFT_COMP_NONE
+	SIFT_COMP_NULL
 } SiftComp;
 
 extern SiftComp sift_bound_comp(const SiftBound *b, uint32_t i, int64_t *v);

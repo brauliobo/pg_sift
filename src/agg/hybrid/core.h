@@ -15,7 +15,6 @@
 #include "agg/hybrid/hybrid.h"
 
 /* The cheaper direction of a folded scan; NONE when neither beats the standard plan. */
-extern SiftHybridDir sift_hybrid_agg_choose(SiftHybridEst *est, SiftHybridCosts *costs);
 
 /* B-Agg: every chunk of hits folded; returns the chunks */
 extern uint64 sift_hybrid_agg_b(SiftHybridRun *run, SiftHybridHitFn hits, void *hits_arg, bool reads_score, SiftHybridSink fold, void *fold_arg);

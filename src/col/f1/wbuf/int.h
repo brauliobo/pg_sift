@@ -169,16 +169,6 @@ struct SiftCWbufReader
 	Size		evalcap;
 };
 
-/* A record header with its payload; valid until the next call */
-typedef struct RawRec
-{
-	ItemPointerData tid;
-	bool		deleted;
-	TransactionId xmin;			/* InvalidTransactionId: the record has none */
-	const uint8 *payload;
-	Size		len;
-} RawRec;
-
 /* The inserter of a record when it was read: no xid in it (a speculative insertion, an index without track_changes), committed, or not finished */
 #define XST_NONE		0
 #define XST_COMMITTED	1
@@ -191,25 +181,12 @@ extern void wbuf_xst_forget(void);
 extern uint32	wbuf_limit_pages(Relation index);
 
 extern void	wbuf_reader_keys(SiftCWbufReader *r, const SiftCWbufKeys *keys);
-extern void	wbuf_keys_plan(SiftCWbufReader *r);
-extern void	wbuf_note_written(Relation index, uint64 gen);
-
-extern SiftCWbufReader *	wbuf_open_lazy(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, MemoryContext mcxt);
-
-extern void	wbuf_load_heads(SiftCWbufReader *r);
 
 extern void	wbuf_cursor_init(PageCursor *c, Relation index, Size hs);
 
 extern void	wbuf_cursor_set(PageCursor *c, Page page);
 
-extern const SiftColRecHead *	wbuf_rec_at(PageCursor *c, Size *size);
-
 extern uint32	wbuf_encode_row(StringInfo buf, const SiftColSchema *schema, const SiftColRow *row, uint32 *jnull);
-
-extern bool	wbuf_ref_values(SiftCWbufReader *r, Size pos, RawRec *rec);
-
-extern void	wbuf_flag_ref(Relation index, SiftCWbufHint *h);
-extern bool	wbuf_ref_to_arena(Relation index, uint64 gen, const ItemPointerData *tid, const char *payload, Size *len, uint16 *flags);
 
 /* col/f1/wbuf/arena.c */
 typedef enum ArenaPut
@@ -232,11 +209,6 @@ extern ArenaPut	wbuf_arena_put(Relation index, uint64 gen, const ItemPointerData
 
 extern bool	wbuf_arena_full(Relation index, uint64 gen, Size limit);
 
-extern void	wbuf_arena_read(Relation index, uint64 gen, RefRow *rows, int n, StringInfo pay);
-
-extern ArenaRebuild	wbuf_arena_rebuild_enter(Relation index, uint64 gen, int *slot);
-
-extern void	wbuf_arena_rebuild_exit(int slot, uint64 nrows);
 
 #ifdef SIFT_TESTING
 extern void	wbuf_arena_test_slots(int n);
@@ -245,40 +217,11 @@ extern void	wbuf_arena_test_slots(int n);
 
 extern void	wbuf_put_piece(Page page, const ItemPointerData *tid, uint16 flags, const char *payload, Size len, const WbufKey *key);
 
-extern bool	wbuf_write_row(Relation index, SiftCWbufHint *h, int lane, Buffer cur, const ItemPointerData *tid, uint16 flags, const char *payload, Size len, const WbufKey *key, BlockNumber *tail);
-
-extern void	wbuf_flag_overflow(Relation index, SiftCWbufHint *h, uint32 mask, uint32 jmask);
-
-extern void	wbuf_flush_for_read(Relation index);
-
 extern uint64	wbuf_count_rows(Relation index, const SiftSegEntry *entry, bool first_only);
 
 /* The format a buffer opened now has, and the leaf of its keys (-1: none) */
 extern uint16	wbuf_new_format(Relation index);
 
 /* What an empty page of the buffer the index opens holds: a pending row over it is written at once, in pieces, and a run of pending rows over it is flushed */
-static inline Size
-wbuf_empty_room(Relation index)
-{
-	return wbuf_room(wbuf_hs(wbuf_new_format(index)));
-}
-
-extern void	wbuf_refresh(Relation index, const SiftColSchema *schema, SiftCWbufHint *h);
-
-extern const uint8 *	wbuf_get_value(SiftCWbufReader *r, const SiftColDef *def, const uint8 *p, const uint8 *end, SiftColValue *v);
-
-extern void	wbuf_decode_row(SiftCWbufReader *r, const RawRec *rec, SiftColRow *row);
-
-/* Where the next read of a lane starts: InvalidBlockNumber before the first */
-typedef struct WbufLane
-{
-	BlockNumber blk;
-	Size		pos;
-} WbufLane;
-
-extern uint32 wbuf_page_dead(Relation index, Size hs, Page page, Size from, Size upto);
-extern uint32 wbuf_page_dead_list(Relation index, Size hs, Page page, Size from, Size upto, uint32 *pos, uint64 *key, uint32 cap);
-
-extern void	wbuf_read_lane(SiftCWbufReader *r, BlockNumber head, WbufLane *l, void (*fn) (void *arg, const RawRec *rec), void *arg);
 
 #endif

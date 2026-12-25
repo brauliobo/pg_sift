@@ -23,7 +23,6 @@
 #define SIFT_KJ_MAGIC		0x4B4A524EU		/* "KJRN" */
 #define SIFT_KJ_VERSION_LEGACY	1
 #define SIFT_KJ_VERSION_V2	2
-#define SIFT_KJ_VERSION		SIFT_KJ_VERSION_LEGACY
 #define SIFT_KJ_VER_MASK	0x3FFFU
 #define SIFT_KJ_SLOTS		16
 #define SIFT_KJ_AGE_MAX		(1U << 30)		/* a record of a transaction this many ids behind is dropped: ids compare modulo 2^32 */
@@ -54,7 +53,6 @@ sift_kj_hdr_key_flags(AttrNumber att)
 #define SIFT_KJ_FL_BEFORE			UINT16_C(1)
 #define SIFT_KJ_FL_AFTER			UINT16_C(2)
 #define SIFT_KJ_FL_COMPLETE			UINT16_C(4)
-#define SIFT_KJ_FL_PREDICATE_CHANGED UINT16_C(8)
 
 #define SIFT_KJ_SPEC_ENC_TAG			UINT64CONST(1)
 
@@ -78,18 +76,6 @@ sift_kj_make_spec(AttrNumber lk_attr, AttrNumber key0, AttrNumber key1)
 #define SIFT_KJ_INS			3				/* a row with integer key was inserted */
 #define SIFT_KJ_MAP			4				/* key is a 64-bit composite mapping key hash */
 #define SIFT_KJ_MAP_COV		5				/* xid captured composite mapping keys for spec_sig */
-
-static inline uint32
-sift_kj_base_kind(uint32 kind)
-{
-	return kind & SIFT_KJ_KIND_MASK;
-}
-
-static inline uint32
-sift_kj_spec_sig(uint32 kind)
-{
-	return (kind >> SIFT_KJ_SPEC_SHIFT) & SIFT_KJ_SPEC_MASK;
-}
 
 static inline uint32
 sift_kj_make_kind(uint32 base, uint32 spec_sig)

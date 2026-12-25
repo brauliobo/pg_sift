@@ -60,27 +60,6 @@ sift_pag_default_meas_flags(uint8 mkind)
 }
 
 static inline bool
-sift_pag_col_dim_value(const SiftColIn *c, SiftPreaggDimKind kind, int r, int64 *v)
-{
-	if (kind == SIFT_PDIM_NULLFLAG)
-	{
-		*v = c->isnull == NULL || !c->isnull[r];
-		return true;
-	}
-	if (c->isnull != NULL && c->isnull[r])
-		return false;
-	if (kind == SIFT_PDIM_MONTH)
-	{
-		*v = sift_pag_date_month((int32) c->i[r]);
-		return true;
-	}
-	*v = c->kind == SIFT_CELL_STR ? (int64) c->dcode[r] : c->i[r];
-	if (sift_preagg_trunc_stride(kind) != 0)
-		return sift_preagg_trunc_value(kind, *v, v);
-	return true;
-}
-
-static inline bool
 sift_pag_meas_is_default(const SiftPreaggMeasure *pm, uint8 mkind)
 {
 	return pm->count_nonnull == 0 && pm->flags == sift_pag_default_meas_flags(mkind) && pm->scale == 0;
@@ -637,34 +616,6 @@ sift_preagg_gran_unpack(const SiftPreaggCubeDesc *cd, const void *wire, uint64 w
 	*cells_out = cells;
 	*ncells_out = ncells;
 	return true;
-}
-
-typedef void (*SiftPagGranPackFn) (const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, SiftPartBuf *out);
-
-static inline void
-sift_pag_pack_cube_granules(const SiftPreaggCubeDesc *cd, uint32 ng, const uint32 *first,
-							const SiftPartBuf *cells, uint32 *wdir, SiftPartBuf *packed,
-							SiftPagGranPackFn gran_pack)
-{
-	const uint32 csize = sift_pag_cell_size(cd);
-
-	wdir[0] = 0;
-	for (uint32 g = 0; g < ng; g++)
-	{
-		const uint32 n = first[g + 1] - first[g];
-
-		if (n > 0)
-			gran_pack(cd, cells->data + (uint64) first[g] * csize, n, packed);
-		SIFT_INVARIANT(packed->len <= PG_UINT32_MAX, "packed preagg cube fits 32 bits");
-		wdir[g + 1] = (uint32) packed->len;
-	}
-}
-
-static inline void
-sift_preagg_cube_pack(const SiftPreaggCubeDesc *cd, uint32 ng, const uint32 *first,
-					  const SiftPartBuf *cells, uint32 *wdir, SiftPartBuf *packed)
-{
-	sift_pag_pack_cube_granules(cd, ng, first, cells, wdir, packed, sift_preagg_gran_pack);
 }
 
 #endif							/* SIFT_PREAGG_V2_COMPACT_H */

@@ -75,7 +75,6 @@ typedef struct SiftDerivedLookupKey
 typedef struct SiftDerivedLookupEntry
 {
 	SiftDerivedLookupKey key;
-	dlist_node lru;
 	Size		charge;
 	const SiftDerivedStr *out[2];
 	uint32		dict_code[2];
@@ -84,16 +83,12 @@ typedef struct SiftDerivedLookupEntry
 	bool		invalid;
 } SiftDerivedLookupEntry;
 
-typedef struct SiftDerivedEntitySlot
-{
-	int64		key;
-	const SiftDerivedStr *attr; /* NULL = empty; ENTITY_ATTR_NULL = missing or NULL attr */
-} SiftDerivedEntitySlot;
-
 struct SiftDerivedListCache
 {
 	SiftMemTracker *validation;
 	MemoryContext cx;
+	MemoryContextCallback rs_cb;
+	void	   *rs_cache;
 	MemoryContext str_cx;
 	MemoryContext lookup_cx;
 	MemoryContext scan_cx;
@@ -101,18 +96,12 @@ struct SiftDerivedListCache
 	SiftListLookupResolved r;
 	SiftDerivedListHdr h;
 	MemoryContext dirty_cx;
-	HTAB	   *dirty_views;
-	uint32		dirty_view_count;
-	Size		dirty_view_bytes;
 	int			ncols;
 	Snapshot	snap;
 	Oid			owner;
 	Bitmapset  *fact_pk;
 
-	/* Interned strings for entity_attr and lookup outputs */
-	struct str_pool_hash *str_pool;
-
-	/* Entity resolution: indexed probe + bounded 4-way cache (or small-table fallback) */
+	/* Entity resolution: indexed probe + Rust 4-way cache (or small-table fallback) */
 	MemoryContext entity_wide_cx;
 	Relation	entity_idx;
 	Oid			entity_pk_type;
@@ -123,9 +112,6 @@ struct SiftDerivedListCache
 	SiftIxScan	entity_scan;
 	bool		entity_scan_init;
 	HTAB	   *entity_full;
-	SiftDerivedEntitySlot *entity_slots;
-	uint32		entity_cap;
-	uint32		entity_clock;
 	int64		last_fk;
 	const SiftDerivedStr *last_attr;
 	bool		last_fk_valid;
@@ -137,9 +123,6 @@ struct SiftDerivedListCache
 	int8		probe_dyn[DERIVED_LOOKUP_MAX_KEYS];
 	ScanKeyData probe_sk[DERIVED_LOOKUP_MAX_KEYS];
 	IndexScanDesc lookup_scan;
-	struct lookup_table_hash *lookup;
-	dlist_head	lookup_lru;
-	Size		lookup_bytes;
 	EState	   *estate;
 	ExprState  *qual;
 	TupleTableSlot *slot;
@@ -163,6 +146,7 @@ extern bool sift_derived_scan_lookup(SiftDerivedListCache *c);
 extern SiftDerivedListCache *sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx, SiftMemTracker *validation);
 extern void sift_derived_cache_end_scans(SiftDerivedListCache *c);
 extern void sift_derived_cache_close(SiftDerivedListCache *c, LOCKMODE lock);
+extern void sift_derived_cache_prefetch_fks(SiftDerivedListCache *c, int64 *fks, int nfks, MemoryContext scratch_cx);
 extern void sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *fk, const SiftColIn *flag, int nrows, const bool *selected, MemoryContext granule_cx);
 extern bool sift_derived_cache_entity(SiftDerivedListCache *c, int64 fk, const SiftDerivedStr **out);
 extern SiftDerivedLookupEntry *sift_derived_cache_probe(SiftDerivedListCache *c, const SiftDerivedLookupKey *key, SiftDerivedLookupEntry *scratch);

@@ -11,8 +11,8 @@
   "owners": [
     "col/f2/cube/cubewire.c@get_columns",
     "col/f2/cube/cubewire.c@put_dim",
-    "col/f2/cube/emit.c@sift_scope_write_months",
-    "col/f2/cube/join_coal.c@sift_l1_encode_full"
+    "col/f2/cube/emit.c@sift_scope_write_months_ex",
+    "col/f2/cube/join_coal.c@sift_l1_encode_full_ex"
   ],
   "windows": 1,
   "inputs": {
@@ -23,8 +23,8 @@
   "sites": {
     "get_columns.visits": "col/f2/cube/cubewire.c@get_columns",
     "put_dim.visits": "col/f2/cube/cubewire.c@put_dim",
-    "scope_write_months.visits": "col/f2/cube/emit.c@sift_scope_write_months",
-    "l1_encode_full.visits": "col/f2/cube/join_coal.c@sift_l1_encode_full"
+    "scope_write_months.visits": "col/f2/cube/emit.c@sift_scope_write_months_ex",
+    "l1_encode_full.visits": "col/f2/cube/join_coal.c@sift_l1_encode_full_ex"
   },
   "resources": [
     ["ctree_pack_impl.visits", "count", "observed", "sum", "visit", null, "report"],

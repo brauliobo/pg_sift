@@ -74,13 +74,7 @@ typedef struct CountAcc
 /* The ranges of the stream the header page mirrors, in the order they are dropped when they do not all fit: the last go first */
 typedef enum MirrorPrio
 {
-	MIR_ORDER = 1,				/* the headers of the global order blocks */
-	MIR_POINTS,					/* the footer, header, records and parameters of the point directories */
-	MIR_ZONES,					/* the directory of the zones */
-	MIR_PAGG,					/* the header of the pre-aggregates */
-	MIR_SETS,					/* the headers of the small-set summaries, the sorted runs and the sketches */
-	MIR_HEAD,					/* the schema and the unit directory */
-	MIR_ZONEARR					/* the zone arrays of the leaves: last, so that they never displace the rest */
+	MIR_ORDER = 1				/* the headers of the global order blocks */
 } MirrorPrio;
 
 typedef struct MirrorPiece
@@ -229,20 +223,6 @@ struct SiftColSegWriter
 
 extern void	segw_sw_pad8(SiftStreamWriter *sw);
 
-/* The entries a set of the order arrays holds in memory before it writes a run: the sets of the leaves, two for each, share a quarter of the budget of the writer (at least a run of 128 entries) */
-static inline uint32
-segw_set_rows(const SiftColSegWriter *w)
-{
-	return (uint32) Min(Max(w->tracker.budget / 4 / ((Size) Max(w->schema->ncols, 1) * 2 * sizeof(SiftEnt)), 128), SIFT_ESET_ROWS);
-}
-
-/* The bytes of a block of an order array the writer keeps in memory before they go to a file: its leaves share a quarter of its budget (at least SIFT_BLOB_MIN) */
-static inline Size
-segw_blob_mem(const SiftColSegWriter *w)
-{
-	return Max(w->tracker.budget / 4 / (Size) Max(w->schema->ncols, 1), (Size) SIFT_BLOB_MIN);
-}
-
 extern bool	segw_elem_point(const SiftColSegWriter *w, int c);
 
 extern bool	segw_gorder_grouped(const SiftColSegWriter *w, int c);
@@ -278,10 +258,6 @@ extern void	segw_write_points(SiftColSegWriter *w, SiftSectionRef *sec);
 
 extern void	segw_write_dicts(SiftColSegWriter *w, SiftSectionRef *sec);
 extern bool	segw_dict_uncached(const SiftColSegWriter *w, int c, int pct);
-
-extern SetsLeaf *	segw_layout_blobs(SiftColSegWriter *w, const SetAcc *acc, Size *at, uint64 *start, uint64 *bytes, int *nleaves);
-
-extern void	segw_write_blobs(SiftColSegWriter *w, const SetAcc *acc, uint32 magic, SetsLeaf *sl, int n);
 
 extern void	segw_write_zones(SiftColSegWriter *w, SiftSectionRef *sec);
 

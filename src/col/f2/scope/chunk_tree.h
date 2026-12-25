@@ -18,6 +18,7 @@
 #define SIFT_SCOPE_CTREE_MAGIC		0x53435432U /* "SCT2" */
 #define SIFT_SCOPE_CTREE_VER_V4		4
 #define SIFT_SCOPE_CTREE_VER		5
+#define SIFT_SCOPE_CTREE_VER_OPT_SPLIT		6
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	1024
 #define SIFT_SCOPE_COW_TARGET_PACKED	(UINT64CONST(6) << 20)
 #define SIFT_SCOPE_COW_SAMPLE_MIN	(16 * SIFT_SCOPE_COW_TARGET_PACKED)
@@ -46,11 +47,14 @@
 #define SIFT_SCOPE_STREAM_MONTHMAP	(SIFT_SCOPE_STREAM_COMPACT + 1)
 #define SIFT_SCOPE_STREAM_DSET		(SIFT_SCOPE_STREAM_MONTHMAP + 1)
 #define SIFT_SCOPE_STREAM_LAZY_GROUPS	(SIFT_SCOPE_STREAM_DSET + 1)
-#define SIFT_SCOPE_STREAM_EM_RANGE	(SIFT_SCOPE_STREAM_LAZY_GROUPS + 1)
+#define SIFT_SCOPE_STREAM_OPT_DIR		(SIFT_SCOPE_STREAM_LAZY_GROUPS + 1)
+#define SIFT_SCOPE_STREAM_EM_RANGE		(SIFT_SCOPE_STREAM_OPT_DIR + 1)
+#define SIFT_SCOPE_OPT_DIR_BLK			8192U
 
 #define SIFT_SCOPE_EXTENT_BIT		(UINT64CONST(1) << 63)
 #define SIFT_SCOPE_EXTENT_SLOTS_V4(n)	(2 * (n) + 3)
 #define SIFT_SCOPE_EXTENT_SLOTS(n)	(2 * (n) + 5)
+#define SIFT_SCOPE_EXTENT_SLOTS_OPT_SPLIT(n)	(2 * (n) + 6)
 
 typedef struct ScopeChunkExtent
 {
@@ -240,6 +244,18 @@ typedef struct ScopeExtentReader
 } ScopeExtentReader;
 
 #define SIFT_SCOPE_OPT_INLINE_ENTS 128
+#define SIFT_SCOPE_OPT_MAX_CACHED_ENTS 65536
+#define SIFT_SCOPE_OPT_LRU_SLOTS 4
+
+typedef struct ScopeOptSubSlot
+{
+	bool		valid;
+	uint32		sub_idx;
+	uint32		sub_len;
+	uint32		sub_cap;
+	uint64		used;
+	char	   *sub_bytes;
+} ScopeOptSubSlot;
 
 typedef struct ScopeOptCache
 {
@@ -248,11 +264,10 @@ typedef struct ScopeOptCache
 	bool		has_entries;
 	uint32		cnt;
 	uint64		idx_off;
+	uint64		lru_clock;
+	ScopeOptSubEntry *ext_entries;
 	ScopeOptSubEntry entries[SIFT_SCOPE_OPT_INLINE_ENTS];
-	uint32		sub_idx;
-	uint32		sub_len;
-	uint32		sub_cap;
-	char	   *sub_bytes;
+	ScopeOptSubSlot lru[SIFT_SCOPE_OPT_LRU_SLOTS];
 } ScopeOptCache;
 
 struct ScopeChunkReader
@@ -265,6 +280,7 @@ struct ScopeChunkReader
 	const struct ScopeCowDir *cow;
 	SiftPart  **cow_parts;
 	uint64	   *cow_ends;
+	SiftPartReadPage *cow_read_page;
 	uint32		root_prefix;
 	uint32		nextents;
 	ScopeChunkExtent *extents;
@@ -290,6 +306,7 @@ struct ScopeChunkReader
 	ScopePackedRange monthmap;
 	ScopePackedRange dset_stream;
 	ScopePackedRange lazy_groups;
+	ScopePackedRange opt_dir;
 	ScopeEmSpan *em_spans;
 	uint32		nem_spans;
 	uint32		em_cached;
@@ -307,7 +324,7 @@ struct ScopeChunkReader
 	uint32		nlru;			/* the slots of lru in use */
 	ScopeSubLruSlot lru[SIFT_SCOPE_SUB_LRU_SLOTS];
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
-	ScopeOptCache opt_cache[3];
+	ScopeOptCache opt_cache[5];
 };
 
 extern void sift_scope_cow_key(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key);
@@ -436,6 +453,7 @@ extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *s
 extern void sift_scope_pack_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, StringInfo out, uint32 *raw_crc_out);
 extern uint64 sift_scope_pack_subs_to(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, const ScopePlaneSpan *spans, uint32 nspans, int level, SiftScopeWrite *out, uint32 *raw_crc_out, ScopeSubIndexPatch *patch);
 extern void sift_scope_align_chunk_out(SiftScopeWrite *out, uint32 len);
+extern void sift_scope_chunk_stream_range(uint64 off, uint32 len, void (*read_fn)(const void *src, uint64 off, uint32 n, char *buf), const void *src, void (*sink_fn)(void *dst, const char *buf, uint32 n), void *dst);
 extern uint64 sift_scope_copy_reused_chunk(SiftScopeWrite *out, ScopeChunkReader *old, uint64 old_off, uint32 old_len, bool align_page);
 extern bool sift_scope_pack_par_ready(uint32 nitems);
 extern void sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
@@ -448,12 +466,13 @@ extern uint64 sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uin
 											uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_off, uint64 old_raw_len,
 											uint64 *new_blob_off, ScopeSubIndexPatch *patch);
 extern uint64 sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
-									   uint32 expect_magic, int level, SiftScopeWrite *out,
+									   const ScopePackedRange *opt_dir, uint32 expect_magic, int level, SiftScopeWrite *out,
 									   ScopeChunkReader *old_ctree, uint64 old_blob_off, uint64 old_blob_len,
 									   uint64 old_raw_off, uint64 old_raw_len,
 									   uint64 *new_blob_off, ScopeSubIndexPatch *patch);
 /* Whether spans read from a summary transpose within its rawlen raw bytes: each record at least a byte wide, all of its records inside */
 extern bool sift_scope_spans_valid(const ScopePlaneSpan *spans, uint32 nspans, uint64 rawlen);
+extern void sift_scope_planes_move(char *to, const char *from, uint64 nrec, uint32 width, bool put);
 extern bool sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,
 									const ScopePlaneSpan *spans, uint32 nspans, bool put);
 extern bool sift_scope_l1_exact_delta(char *to, const char *from, uint64 off, uint32 len, uint64 cold_end,
@@ -485,15 +504,46 @@ extern void sift_ctree_read(void *arg, uint64 off, uint64 len, void *out);
 extern uint32 sift_scope_chunk_key_bound(const ScopeKeyLayout *kl, int64 key, bool upper);
 extern uint16 sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
 										 ScopeStreamSeg *segs, uint16 nsegs);
+extern uint16 sift_scope_preserve_stream_direct(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
+												uint64 stream_start, uint64 stream_end, ScopeStreamSeg *segs);
+extern uint64 sift_scope_pack_route_subs(const SiftScopeSection *raw_obj, const SiftScopeSecEntry *dir, uint32 nsec,
+										 uint64 route_start, uint64 route_raw_len, int level, SiftScopeWrite *out,
+										 ScopeChunkReader *old_ctree, uint64 *out_off);
+extern bool sift_scope_chunk_next_reusable(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
+										   uint32 *ref_i, uint16 *chunk_k, const bool *selected,
+										   uint64 cursor, uint64 limit, bool skip_empty,
+										   uint16 *k_out, uint64 *len_out, uint64 *dst_out);
+extern ScopeOptSubEntry *sift_scope_opt_read_old_ents(ScopeChunkReader *old_ctree,
+													  uint64 old_blob_off, uint64 old_blob_len,
+													  uint32 *old_cnt_out);
+extern uint32 sift_scope_opt_prepare_sub(SiftScopeWrite *out, uint64 base_off, ScopeOptSubEntry *ent,
+										 const SiftScopeSection *raw_obj, uint64 raw_off,
+										 char **raw_buf, Size *raw_cap);
+extern void sift_scope_opt_compress_sub(SiftScopeWrite *out, ScopeOptSubEntry *ent,
+										const char *raw_buf, uint32 rlen, int level,
+										char **comp_buf, Size *comp_cap);
+extern void sift_scope_fill_chunk_keys(const SiftScopeSection *raw_obj, const ScopeKeyLayout *kl,
+									   const ScopeChunkReader *old_ctree, bool stable_cow, bool direct,
+									   const ScopeStreamSeg *hot_segs, uint16 nhot_segs,
+									   const ScopeStreamSeg *cold_segs, uint16 ncold_segs,
+									   ScopeKeyRangeChunk *chunks, uint16 nchunks);
 extern bool sift_scope_read_footer_meta(const SiftScopeSection *obj, const SiftScopeSecEntry *e, uint32 rec_size,
 										uint32 *nrec, uint64 *recs_off, uint64 *pool_len, bool *off64);
 extern uint16 sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
 										  uint64 stream_start, uint64 stream_end, uint16 target, ScopeStreamSeg *segs);
 extern uint16 sift_scope_partition_stream_ex(const ScopeKeyLayout *kl, const SiftScopeSecEntry *dir, uint32 nsec,
 											 uint64 stream_start, uint64 stream_end, uint16 target,
-											 uint64 max_raw, bool stable, ScopeStreamSeg *segs);
+											 uint64 max_raw, bool stable, bool split_footers, ScopeStreamSeg *segs);
 
+extern uint64 sift_scope_pack_opt_dir(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
+									  SiftScopeWrite *out, ScopeChunkReader *old_ctree, uint64 *new_blob_off);
 extern bool sift_scope_ctree_read_em_directory(ScopeChunkReader *r, uint64 packed_len);
 extern bool sift_scope_ctree_opt_blob_valid(const ScopeChunkReader *r, const ScopePackedRange *b, uint64 raw_lim, uint64 packed_len);
+extern uint32 sift_scope_opt_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap,
+										uint64 off, uint64 end, uint32 max_sub);
+extern bool sift_scope_opt_copy_old_sub(ScopeChunkReader *old_ctree, SiftScopeWrite *out,
+										ScopeOptSubEntry *ent, const ScopeOptSubEntry *old_ent,
+										uint64 old_blob_off, uint64 old_blob_len,
+										char **comp_buf, Size *comp_cap);
 
 #endif							/* SIFT_F2_SCOPE_CHUNK_TREE_H */

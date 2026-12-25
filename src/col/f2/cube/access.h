@@ -7,14 +7,9 @@
 static inline uint32
 sift_shape_nbins(const SiftScopeShape *s)
 {
-	return (s->dim_bins && s->bin_meas != 0) ? sift_pc64(s->bin_meas) : 0;
+	return (s->dim_bins && sift_mm_any(s->bin_meas)) ? sift_mm_popcount(s->bin_meas) : 0;
 }
 
-static inline uint32
-sift_shape_bin_ord(const SiftScopeShape *s, int m)
-{
-	return sift_pc64(s->bin_meas & ((UINT64_C(1) << m) - 1));
-}
 
 static inline Size
 sift_rec_size(const SiftScopeShape *s, uint32 nk)

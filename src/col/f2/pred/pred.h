@@ -82,11 +82,6 @@ extern bool sift_f2_icontains_utf8(Oid collid, const SiftLikeNeedle *nd, const c
 extern uint8 sift_f2_leaf_type(const SiftColDef *d);
 
 /* The leaf of cardinality(x) of an array that keeps its lengths: a plain integer leaf, exact for the predicates on it */
-static inline bool
-sift_f2_card_lane(const SiftColDef *d)
-{
-	return sift_col_def_arrlen_lane(d) && d->lane == 1;
-}
 
 /* What a predicate of any operator says of a string leaf's stored bytes: the verdicts of sift_f2_str_pred, and MAYBE for what the bytes of an array image or of a case folded string cannot decide (col/f2/pred/ext.h) */
 extern SiftLikeVerdict sift_f2_str_verdict(const SiftColPred *p, const char *s, uint32 len);

@@ -40,7 +40,6 @@
 #define CTL_CAP			((uint64_t) 4 << 20)		/* a slot: the control words of a batch */
 #define DJ_MAX			8192						/* decode jobs of a batch */
 #define BATCH_GRAN_MAX	2048
-#define RES_CAP_WORDS	((uint64_t) SIFT_VK_RES_ACC_OFF + ((uint64_t) 1 << 20))
 #define RES_MIN_WORDS	((uint64_t) SIFT_VK_RES_ACC_OFF + 8192)	/* the result buffers at open: the words of the decoder and room for a scalar or small grouped result */
 /* MEM[MEM-VK-04]: slot work buffer (UP_CAP + UNW_CAP + DEC_WGS * 896KiB = 48MiB per slot, made at its first batch; was 104MiB per slot at open) */
 #define DEC_WGS			32							/* the workgroups of the decoder: each takes jobs one after the other */

@@ -452,6 +452,7 @@ extern PGDLLIMPORT bool sift_test_col_gkept_fail;	/* sift.test_col_gkept_fail: e
 extern bool sift_col_plan_begin(void);
 extern void sift_col_plan_end(bool started);
 extern MemoryContext sift_col_plan_memo(uint64 *plan);
+extern MemoryContext sift_col_plan_cache_memo(uint64 *epoch);
 
 static inline HTAB *
 sift_col_plan_memo_htab(HTAB **table, uint64 *epoch, MemoryContext cx, uint64 plan,
@@ -473,13 +474,21 @@ typedef struct SiftPlanRelKey
 	bool		is_table;
 } SiftPlanRelKey;
 
-static inline void *
-sift_col_plan_memo_find_rel(HTAB *ht, Oid relid, bool is_table, uint64 *inval, CommandId *cid)
+static inline SiftPlanRelKey
+sift_col_plan_rel_key(Oid relid, bool is_table)
 {
 	SiftPlanRelKey key = {0};
 
 	key.relid = relid;
 	key.is_table = is_table;
+	return key;
+}
+
+static inline void *
+sift_col_plan_memo_find_rel(HTAB *ht, Oid relid, bool is_table, uint64 *inval, CommandId *cid)
+{
+	SiftPlanRelKey key = sift_col_plan_rel_key(relid, is_table);
+
 	*inval = SharedInvalidMessageCounter;
 	*cid = GetCurrentCommandId(false);
 	return hash_search(ht, &key, HASH_FIND, NULL);
@@ -496,13 +505,8 @@ extern int64 sift_col_vet_offsets;	/* the row offsets decoded to check rows agai
 /* Not an operator of a class: the key of the aggregate scan of format major 2 (agg/) for jsonb_typeof(document -> key) = type, whose argument is an int8 made by COL_JSON_TYPE_ARG */
 #define COL_STRAT_JSONB_TYPE	32
 #define COL_JSON_TYPE_ARG(leaf, mask)	((((int64) (leaf)) << 16) | (mask))
-#define COL_JSON_TYPE_LEAF(arg)			((int) ((arg) >> 16))
-#define COL_JSON_TYPE_MASK(arg)			((uint32) ((arg) & 0xFFFF))
 /* Not an operator of a class either: the key of the aggregate scan of format major 2 for jsonb_array_length(document [-> key]) <op> n, an int8 made by COL_JSON_LENGTH_ARG of the group leaf of the list, the b-tree strategy (COL_STRAT_NE for <>) and the int4 n */
 #define COL_STRAT_JSONB_LENGTH	33
 #define COL_JSON_LENGTH_ARG(leaf, strat, n)	((((int64) (leaf)) << 36) | (((int64) (strat)) << 32) | (int64) (uint32) (n))
-#define COL_JSON_LENGTH_LEAF(arg)			((int) ((arg) >> 36))
-#define COL_JSON_LENGTH_STRAT(arg)			((int) (((arg) >> 32) & 0xF))
-#define COL_JSON_LENGTH_N(arg)				((int32) (uint32) (arg))
 
 #endif							/* SIFT_COL_REL_H */

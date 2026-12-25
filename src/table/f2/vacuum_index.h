@@ -10,7 +10,7 @@
 typedef struct SiftVacOrphanBatch
 {
 	uint64		limit;
-	SiftU64Set admitted;
+	void	   *rs;
 	bool		deferred;
 } SiftVacOrphanBatch;
 

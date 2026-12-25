@@ -45,14 +45,6 @@ sift_need_dset_mask(SiftScopeNeedMask n)
 	return n.dset_mask != 0 ? n.dset_mask : (n.distinct ? UINT8_MAX : 0);
 }
 
-static inline uint16
-sift_need_group_mask(SiftScopeNeedMask n, uint32 ndims, uint32 nrollups)
-{
-	const uint16 dmask = ndims > 0 ? (uint16) (n.dim_mask & ((UINT32_C(1) << ndims) - 1U)) : 0;
-	const uint16 rmask = nrollups > 0 ? (uint16) ((n.rollup_mask & ((UINT32_C(1) << nrollups) - 1U)) << ndims) : 0;
-
-	return dmask | rmask;
-}
 
 static inline SiftScopeNeedMask
 sift_scope_query_need_mask(const SiftScopeQueryNeeds *q)

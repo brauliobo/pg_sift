@@ -12,9 +12,6 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/pend.h"
 
-/* The mask of 128 words with the bit of every row whose address is in px (tids: the addresses of the nrows rows of the granule); returns the bits set in the mask, those it held before included */
-extern uint32 sift_gpu_dead_add_tids(uint64 *mask, const uint64 *tids, uint32 nrows, const SiftPendDelIndex *px);
-
 /* The bits set in the mask of SIFT_DV_MASK_WORDS words */
 extern uint32 sift_gpu_dead_count(const uint64 *mask);
 

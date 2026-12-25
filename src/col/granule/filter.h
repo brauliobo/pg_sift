@@ -118,6 +118,8 @@ typedef struct SiftStrMemo SiftStrMemo;
 
 /* The rows of the granule that pass; out_mask: SIFT_GRANULE_ROWS / 64 words */
 #define SIFT_CFILT_WORDS		(SIFT_GRANULE_ROWS / 64)
+/* Internal dense bitmask size with 8-word SIMD tail padding */
+#define SIFT_CFILT_DENSE_WORDS	(SIFT_CFILT_WORDS + 8)
 extern SiftCfiltResult sift_granule_filter_compressed(const SiftGranuleView *v, const SiftCfiltPred *cp, uint64 *out_mask);
 
 /*

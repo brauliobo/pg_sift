@@ -38,9 +38,7 @@
 #define SIFT_ROWLOCK_PROTECT_ON_ESC	(SIFT_ROWLOCK_SPECULATIVE | SIFT_ROWLOCK_STAGED_INSERT)
 
 #ifdef SIFT_LOCK_ESC_STANDALONE
-#define SIFT_BACKEND_LOCAL			static __thread
 #else
-#define SIFT_BACKEND_LOCAL			static
 #endif
 
 typedef struct SiftRowLockKey
@@ -75,18 +73,8 @@ StaticAssertDecl(sizeof(SiftRowLockEntry) == 128, "SiftRowLockEntry must occupy 
 StaticAssertDecl(offsetof(SiftRowLockEntry, delta_ver) == 60, "delta_ver sits at byte 60 of the entry");
 
 /* No transaction holds the row: an entry a holder still has is kept, whatever its committed update */
-static inline bool
-sift_rowlock_unheld(const SiftRowLockEntry *e)
-{
-	return e->nholders == 0 && !MultiXactIdIsValid(e->overflow_mxid);
-}
 
 /* The xmax the locks of a held row leave: its first holder, or the MultiXactId of the holders past the room of the entry */
-static inline TransactionId
-sift_rowlock_first_locker(const SiftRowLockEntry *e)
-{
-	return e->nholders > 0 ? e->holders[0].xid : (TransactionId) e->overflow_mxid;
-}
 
 typedef struct SiftRowLockStripe
 {

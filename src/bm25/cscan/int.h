@@ -22,6 +22,7 @@ typedef struct SiftCol
 {
 	SiftColKind kind;
 	int			attno;
+	int			gidx;			/* SIFT_MODE_COUNT: index into gcol[] for COL_VAR */
 } SiftCol;
 
 typedef struct SiftTotals
@@ -84,6 +85,13 @@ typedef struct SiftScanState
 	bool		started;
 	bool		empty;				/* a query is NULL: no rows */
 	bool		done;				/* count: row returned */
+	int			ngcols;				/* grouped count: number of INCLUDE group keys (0: scalar count) */
+	int			gcol[SIFT_ATTR_MAXCOLS];
+	AttrNumber	gattno[SIFT_ATTR_MAXCOLS];
+	Oid			gtype[SIFT_ATTR_MAXCOLS];
+	SiftGroupCounts gcounts;
+	int			gpos;
+	bool		gdone;
 	bool		need_heap;
 	SiftIndexState *st;
 	SiftPlan   *plan;
@@ -93,6 +101,9 @@ typedef struct SiftScanState
 	SiftFilter *filter;
 	SiftAttrTest *attr;			/* tests of INCLUDE columns the ranker applies (SIFT_PRIV_ATTR) */
 	int			nattr;
+	ExprState **attr_param;		/* per-test Param ExprState (NULL for Const tests), length nattr_base */
+	Oid		   *attr_ptype;		/* per-test Param scalar or array-element type */
+	int			nattr_base;		/* tests from SIFT_PRIV_ATTR before semi tests are appended */
 	List	   *semi;			/* SIFT_PRIV_SEMI */
 	bool		semi_done;
 	SiftMatchIter *it;
@@ -135,6 +146,7 @@ typedef struct SiftScanState
 	bool		(*epq_score) (struct SiftScanState *ss, float4 *score);	/* the score of the row version of an EvalPlanQual recheck; NULL: from the index's plan */
 } SiftScanState;
 
+extern void eval_attrs(SiftScanState *ss, SiftAttrTest **out, int *nout);
 extern void load_semi(SiftScanState *ss);
 extern TupleTableSlot *fill_scan_slot(SiftScanState *ss, float4 score);
 extern bool scan_verify_kept(void *arg, ItemPointer tid, bool want_doc, text **doc);
@@ -156,5 +168,9 @@ extern TupleTableSlot * scan_next(ScanState *node);
 extern bool scan_recheck(ScanState *node, TupleTableSlot *slot);
 extern bool epq_substituted(const SiftScanState *ss);
 extern TupleTableSlot *epq_next(SiftScanState *ss);
+extern void sift_rs_bm25_cscan_accum_totals(SiftTotals *tot, bool has_plan, int64 searches, int64 sb_scanned,
+											int64 blocks_scored, int64 blocks_skipped, int64 candidates, int64 verified,
+											bool vis_open, int64 heap_checks, int64 heap_pages,
+											bool has_filter, int64 filter_sbs, int64 filter_exact, int64 filter_lossy);
 
 #endif

@@ -17,15 +17,6 @@
 
 #include "core/host.h"
 
-#define SIFT_AFILT_WARMUP		4		/* granules before the first change of order */
-#define SIFT_AFILT_EPOCH		16		/* granules between the later ones */
-#define SIFT_AFILT_EXPLORE		64
-#define SIFT_AFILT_SAMPLE		4		/* the granules between two in which the time of a conjunct is read */
-#define SIFT_AFILT_HYSTERESIS	0.85
-#define SIFT_AFILT_ALPHA		0.25
-#define SIFT_AFILT_W_IO_WARM	0.05	/* ns for a byte read from shared buffers */
-#define SIFT_AFILT_W_IO_COLD	0.8		/* ns for a byte read from disk */
-#define SIFT_AFILT_WINDOW		32		/* the granules the share that keep a row is counted over */
 
 typedef enum SiftCostClass
 {

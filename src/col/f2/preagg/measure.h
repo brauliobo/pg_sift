@@ -144,6 +144,49 @@ sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum, bool float4)
 	sift_preagg_extend_f8(a, v, v, 1, 1);
 }
 
+/* Remove one finite non-NaN float4/float8 value v from a; returns false if extrema, overflow, or special state prevents exact retraction. */
+static inline bool
+sift_preagg_sub_f8(SiftPreaggMeasure *a, double v, bool sum, bool float4)
+{
+	const bool	eq_min = sift_preagg_f8_same(v, a->u.f.min_f);
+	const bool	eq_max = sift_preagg_f8_same(v, a->u.f.max_f);
+	const uint32 min_c = sift_preagg_extreme_count(a, SIFT_PM_COUNT_SHIFT_MIN);
+	const uint32 max_c = sift_preagg_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX);
+
+	(void) float4;
+	if (a->count_nonnull == 0 || (a->flags & SIFT_PM_HAS_NAN) || !isfinite(v))
+		return false;
+	if (a->count_nonnull == 1)
+	{
+		if (!eq_min || !eq_max)
+			return false;
+		memset(a, 0, sizeof(*a));
+		return true;
+	}
+	if (sum && (a->flags & SIFT_PM_SUM_OVERFLOW))
+		return false;
+	if (eq_min && (min_c <= 1 || min_c >= SIFT_PM_COUNT_MASK))
+		return false;
+	if (eq_max && (max_c <= 1 || max_c >= SIFT_PM_COUNT_MASK))
+		return false;
+	if (v == 0 && signbit(v) && a->special == 0)
+		return false;
+	if (eq_min)
+		sift_preagg_set_extreme_count(a, SIFT_PM_COUNT_SHIFT_MIN, min_c - 1);
+	if (eq_max)
+		sift_preagg_set_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX, max_c - 1);
+	if (sum)
+	{
+		sift_preagg_add_finite(a, -v);
+		if (a->flags & SIFT_PM_SUM_OVERFLOW)
+			return false;
+	}
+	a->count_nonnull--;
+	if (v == 0 && signbit(v))
+		a->special--;
+	return true;
+}
+
 /* The sum of the later rows src folded into dst: a NaN is the sum and the mean (sift_nan_fold of the two) and src's last NaN the last, a sum past the range of a double its running mean */
 static inline void
 sift_preagg_merge_sum_f8(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src, bool float4)

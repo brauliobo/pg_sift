@@ -63,13 +63,6 @@ typedef struct SiftVmOrphanSeen
 	uint64		made;			/* the entry read, 0: none (nothing was counted) */
 } SiftVmOrphanSeen;
 
-/* The relation may hold orphans that no sweep since met */
-static inline bool
-sift_vm_orphans_pending(SiftVmOrphanSeen seen)
-{
-	return seen.orphans != 0 || !seen.swept;
-}
-
 /*
  * Prepares live-row bitmaps of clean partial vblocks before VACUUM's final dead-TID index_bulk_delete pass when an orphan/abort may exist, so dead TIDs and orphan index entries
  * are deleted in one index pass. Returns NULL when no orphan sweep is needed or possible.

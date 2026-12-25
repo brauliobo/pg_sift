@@ -19,5 +19,6 @@ typedef struct BuildDatum
 
 extern void sift_build_datum_read(BuildDatum *src, int off, void *dst, int len);
 extern void sift_build_jsonb(BuildText *out, BuildDatum *src, struct varlena *datum);
+extern void sift_build_tsvector(BuildText *out, BuildDatum *src);
 
 #endif

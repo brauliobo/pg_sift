@@ -37,11 +37,6 @@ typedef struct SiftF1Idx
 } SiftF1Idx;
 
 /* a leaf read through the per-unit dictionary of datums (col/f1/src_wide.h) */
-static inline bool
-sift_f1_idx_wide(const SiftF1Idx *r, int leaf)
-{
-	return r->lay->leaf[leaf].wide && !r->raw[leaf];
-}
 
 
 #endif							/* SIFT_COL_F1_F1_READER_INT_H */

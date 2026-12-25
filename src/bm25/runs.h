@@ -105,6 +105,7 @@ extern Size sift_inv_spill_space(const SiftInvBuf *b);
 extern bool sift_inv_write_fits(const SiftInvBuf *b, Size available);
 extern bool sift_inv_after(const SiftInvBuf *buf, ItemPointer tid);
 extern bool sift_inv_empty(const SiftInvBuf *buf);
+extern Size sift_inv_mem_bytes(const SiftInvBuf *buf);
 
 /* Writes one immutable segment through wt and fills its directory entry; then resets */
 extern void sift_inv_write(SiftInvBuf *buf, SiftWriteTarget *wt, uint64 gen,

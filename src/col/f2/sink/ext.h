@@ -140,6 +140,9 @@ typedef struct SiftF2PullStats
 	int64		granules_router_skipped; /* ruled out by the scope router */
 	SiftScanCacheStats cache;
 	int64		granules_zone_skipped;	/* by the zones of the leaves of pred */
+	int64		granules_dict_skipped;	/* by the dictionary of a leaf of pred in the part */
+	int64		granules_bloom_skipped;	/* by a bloom or trigram skip index of a leaf of pred */
+	int64		granules_skip_skipped;	/* by an exact-set or bitset skip index of a leaf of pred */
 	int64		granules_elem_skipped;	/* by the zones of the element leaves of elem_pred: no element passes, and no row the layout cannot hold is live: nothing of the granule was read */
 	int64		granules_elem_dict_skipped;	/* the same by the dictionary of an element leaf in the part */
 	int64		granules_elem_elided;	/* the same, but a live row the layout cannot hold: its columns were read, and no element chunk */

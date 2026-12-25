@@ -98,7 +98,6 @@ StaticAssertDecl(sizeof(SiftSecBlockDesc) == 24, "SiftSecBlockDesc must be 24 by
 #define SIFT_PART_FLAG_PACKED_SLOT (UINT32_C(1) << 11)	/* of the descriptor only: the part is a slot of a SIFT_PT_PACKED_PART page, the slot index in bits 12..15 */
 #define SIFT_PART_PACK_SLOT_SHIFT 12
 #define SIFT_PART_PACK_SLOT_MASK (UINT32_C(0xF) << SIFT_PART_PACK_SLOT_SHIFT)
-#define SIFT_PART_PACK_SLOT(flags) (((flags) & SIFT_PART_PACK_SLOT_MASK) >> SIFT_PART_PACK_SLOT_SHIFT)
 #define SIFT_PART_PACK_FLAGS(slot) (SIFT_PART_FLAG_PACKED_SLOT | (((uint32) (slot) & 0xF) << SIFT_PART_PACK_SLOT_SHIFT))
 /* Of the header only: every section is inline and the part has no data page, its bytes are those of the header page (or of a slot of a packed page) */
 #define SIFT_PART_FLAG_INLINE_STREAM (UINT32_C(1) << 16)
@@ -272,7 +271,6 @@ extern void sift_part_discard_preferred(const RelFileLocator *locator);
 /* Writes the stream, the extent list and the header page of a part; fills in the descriptor of everything but the sort key range and returns the header block in it */
 extern SiftPartDesc sift_part_write(Relation rel, const SiftPartIn *in);
 extern uint64 sift_part_write_cost(Relation rel, uint64 pages, uint32 ninline);
-extern bool sift_part_admission_accept(Relation rel, const SiftPartAdmission *admission, uint64 bytes);
 extern bool sift_part_admit(Relation rel, SiftPartIn *in, uint64 pages, uint32 ninline);
 
 /*
@@ -364,10 +362,18 @@ typedef struct SiftPart
 	bool		read_uncached;
 	struct PartAux *aux;
 	SiftPartReadPage *read_page;
+	uint8		read_page_mask;
 	struct SiftSecDecoded *decoded;
 	void	  **zone_cache;			/* cached SEC_ZONES slices per physical column, in part's MemoryContext */
 	SiftIoMode	io_mode;		/* how the reads that span pages are streamed: SIFT_IOS_FULL_SEQ unless the opener (a compaction) says otherwise */
 } SiftPart;
+
+static inline void
+sift_part_set_read_page(SiftPart *part, SiftPartReadPage *rp, uint8 mask)
+{
+	part->read_page = rp;
+	part->read_page_mask = rp != NULL ? mask : 0;
+}
 
 /* Reads and checks the header page of a part and its extent list; ERROR for a section the build does not know that is marked required */
 extern SiftPart *sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id);
@@ -399,16 +405,11 @@ extern char *sift_pack_read(Relation rel, const SiftPackedSlot *slot, const char
 extern BlockNumber sift_pack_write(Relation rel, const SiftPackItem *items, int n);
 
 /* sift_section_known() lives in col/f2/part/tags.h */
-extern int	sift_part_secin_cmp(const void *a, const void *b);
 extern void sift_part_secdir_init(SiftSecDirEntry *dir, const SiftSecInput *sec);
 extern SiftPartDesc sift_part_build_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes,
 										 uint16 hdr_version, uint32 fmt21_flags,
 										 const uint64 *tid_bounds, const void *exc_data, uint64 exc_len, bool has_exc);
 extern void sift_part_inline_sections(SiftSecInput *secs, int nsec, uint64 extent_reserve_bytes);
-extern void sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, uint16 hdr_ver, const SiftPartIn *in,
-										const SiftSecInput *secs, SiftSecDirEntry *dir, int nsec, uint64 stream_bytes,
-										const SiftExtent *ext, uint32 ninline, uint32 total_extents,
-										BlockNumber extlist, uint32 inline_bytes, bool inline_stream);
 
 /* The block of page p of the stream of an opened part */
 extern BlockNumber sift_part_page_block(const SiftPart *part, uint64 page);

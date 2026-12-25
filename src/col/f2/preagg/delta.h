@@ -81,8 +81,6 @@ typedef struct SiftPreaggReads
 	Size       *peak_bytes;
 } SiftPreaggReads;
 
-#define SIFT_PREAGG_READS_ALL	((SiftPreaggReads) {~UINT32_C(0), ~UINT32_C(0), 0, 0, false, true})
-
 /*
  * Subtracts the rows of an ascending list (the dead/unseen rows, the rows a predicate excludes, or their union: the caller checks sift_preagg_excl_ok) from the groups of a cube of a granule; the group of a
  * row is found by its dimensions, which are read at the rows only. A group left with no row keeps its cell with row_count 0. False, with the cells untouched, when a row exhausts an extreme of a non-uniform group

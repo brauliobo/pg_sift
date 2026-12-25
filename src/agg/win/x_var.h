@@ -20,11 +20,6 @@ typedef enum SiftWinVarKind
 	SWV_STDDEV_SAMP
 } SiftWinVarKind;
 
-static inline bool
-sift_winvar_is_sample(SiftWinVarKind k)
-{
-	return k == SWV_VAR_SAMP || k == SWV_STDDEV_SAMP;
-}
 
 static inline bool
 sift_winvar_is_stddev(SiftWinVarKind k)
@@ -37,16 +32,6 @@ typedef __int128 SiftWinI128 __attribute__((aligned(8)));
 typedef unsigned __int128 SiftWinU128 __attribute__((aligned(8)));
 
 /* The sums of SUM and AVG of a window: *a += x, false when it overflows (a float8 sum of finite inputs that is infinite, the error float8pl raises) */
-static inline bool
-sift_win_f8_add(double *a, double x)
-{
-	const double r = *a + x;
-
-	if (__builtin_isinf(r) && !__builtin_isinf(*a) && !__builtin_isinf(x))
-		return false;
-	*a = r;
-	return true;
-}
 
 typedef struct SiftU256
 {

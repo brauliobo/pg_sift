@@ -74,15 +74,5 @@ sift_star_pay_len(const SiftStarDim *d, int pay, uint32 i)
 
 /* the first slot from s on that holds a row, the empty words of the bitmap skipped; dcap when none does */
 extern uint64 sift_star_dense_next(const SiftStarDim *d, uint64 s);
-/* the bytes the dense form takes in cap slots and an arena of arena_cap bytes */
-extern uint64 sift_star_dense_bytes(const SiftStarShape *sh, uint64 cap, uint64 arena_cap);
-/* room for the row in its slot (the slots widened for its key); false when the table must leave the dense form for it */
-extern bool sift_star_dense_reserve(SiftStarDim *d, const SiftStarRow *row);
-/* the row into the slot sift_star_dense_reserve made room in; the strings of its payload are in the arena already, pay_i their offsets */
-extern void sift_star_dense_put(SiftStarDim *d, const SiftStarRow *row);
-extern void sift_star_dense_finish(SiftStarDim *d);
-extern void sift_star_dense_free(SiftStarDim *d);
-/* the bytes of the arena of the table once it holds len more bytes */
-extern uint64 sift_star_arena_grown(const SiftStarDim *d, uint64 len);
 
 #endif							/* SIFT_AGG_STAR_DENSE_H */

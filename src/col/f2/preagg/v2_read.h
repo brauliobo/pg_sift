@@ -63,6 +63,29 @@ extern SiftPreaggPart *sift_preagg_part_open_section(Relation rel, const struct 
 
 extern SiftPreaggPart *sift_preagg_part_open_embedded(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual);
 extern uint32 sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart *pp, int cube);
+extern bool sift_preagg_gran_nulls_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGranNulls *out);
+
+static inline bool
+sift_preagg_gran_nulls_all_have(const SiftPreaggGranNulls *gn, uint32 flags, int dim)
+{
+	if ((flags & SIFT_PAG_HAS_DIM_NULLS_ZERO) == 0 || dim < 0 || dim >= 16)
+		return false;
+	const uint16 n = gn->n & ~SIFT_PAG_NULLS_HAS_ZERO;
+
+	if ((gn->n & SIFT_PAG_NULLS_HAS_ZERO) != 0 ||
+		n == 0 || n == SIFT_PAG_NULLS_OVERFLOW)
+		return false;
+	return ((gn->pat[0] >> dim) & 1) != 0;
+}
+
+/* True when the granule has dim-null metadata and no non-empty cell has any dim in dim_mask NULL. */
+static inline bool
+sift_preagg_gran_nulls_none_have_mask(const SiftPreaggGranNulls *gn, uint32 flags, uint16 dim_mask)
+{
+	if ((flags & SIFT_PAG_HAS_DIM_NULLS_ANY) == 0 || gn->n == 0)
+		return false;
+	return (gn->pat[1] & dim_mask) == 0;
+}
 
 struct SiftPreaggReadSpec;
 struct SiftPreaggSoaGran;
@@ -88,6 +111,8 @@ extern void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cu
 extern void sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
 extern void sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
 											const struct SiftPreaggReadSpec *spec, SiftPreaggGran *out);
+extern void sift_preagg_gran_read_projected_owned(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
+												  const struct SiftPreaggReadSpec *spec, SiftPreaggGran *out);
 
 #include "core/reads.h"
 

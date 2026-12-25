@@ -25,6 +25,7 @@ extern const SiftJsonbOps sift_f2_jsonb_ops;
 extern bool sift_f2_ops_sorted_by(Oid relid, bool is_table, const int *atts, int n);
 extern bool sift_f2_ops_leaf_holds(Oid relid, bool is_table, int att, int cls);
 /* jsonb_member.c: SiftJsonbOps.member_leaf and path_declared, and the scalar leaf the paths option declares at a path (-1: none) */
+extern bool sift_f2_jsonb_paths_plan_cheap(Relation rel, bool is_table);
 extern bool sift_f2_jsonb_paths_exact(Relation rel, bool is_table, const Bitmapset *paths);
 extern bool sift_f2_jsonb_recordset_exact(Relation rel, bool is_table, int group_leaf, const Bitmapset *paths);
 extern bool sift_f2_jsonb_float8_paths_bounded(Relation rel, bool is_table, const Bitmapset *paths, double limit);
@@ -34,14 +35,6 @@ extern bool sift_f2_jsonb_path_declared(Oid relid, bool is_table, int att, const
 
 /* The device plan (f2_gpu_plan.c) */
 extern SiftGpuPlan *sift_gpu_f2_plan(const SiftGpuQuery *q, MemoryContext mcxt);
-extern void sift_gpu_f2_keys(const SiftGpuPlan *p, SiftVkKey *out);
-extern void sift_gpu_f2_tab_key(const SiftGpuPlan *p, uint32 g0, uint32 g1, SiftVkTabKey *out);
 extern bool sift_gpu_f2_load(SiftGpuPlan *p, uint32 g0, uint32 gmax, uint64 max_bytes, const uint8 *resident, uint32 *g1, const char **why);
-extern void sift_gpu_f2_unload(SiftGpuPlan *p);
-extern void sift_gpu_f2_part(const SiftGpuPlan *p, uint32 i, uint32 *g0, uint32 *g1);
-extern SiftGpuDictView sift_gpu_f2_dict(const SiftGpuPlan *p, uint32 i, int slot);
-extern void sift_gpu_f2_locate(const SiftGpuPlan *p, uint32 i, uint32 *part_id, uint64 *part_gen, uint32 *granule);
-extern bool sift_gpu_f2_covers(const SiftGpuPlan *p, uint64 part_gen);
-extern void sift_gpu_f2_free(SiftGpuPlan *p);
 
 #endif							/* SIFT_COL_F2_STORE_OPS_INT_H */

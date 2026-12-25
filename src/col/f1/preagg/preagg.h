@@ -174,7 +174,6 @@ extern int64 sift_cpagg_cal_cell(int grain, int64 day);
 /* Can a stored cell key of a leaf of this type (SIFT_COLT_*) be one: the first day of a cell of the grain, a day the type holds */
 extern bool sift_cpagg_cal_key_ok(int type, int grain, int64 key);
 /* Is leaf c a date, timestamp or timestamptz leaf of the top level that has calendar cells? */
-extern bool sift_cpagg_cal_type(const SiftColSchema *s, int c);
 /* the date, timestamp and timestamptz columns that get calendar cells (a plain dimension gives way for each of them in a default cube of more than 16 columns) */
 extern int	sift_cpagg_cal_count(const SiftColSchema *s);
 /* The date, timestamp and timestamptz leaves of the top level with no calendar dim in spec, in leaf order, at most max of them in out; returns how many there are */
@@ -217,7 +216,6 @@ extern const char *sift_cpagg_calendar_syntax(const char *opt);
  * The spec that builds, over other rows of a unit, the dims and rollups the unit's cube blob and element blob hold (same leaves, measures and calendar grains, no
  * byte budget, no minimum and maximum): the exceptions of a unit (docs/COL-PREAGG.md 11). false when a blob does not decode.
  */
-extern bool sift_cpagg_mirror(const SiftColSchema *s, const SiftCPaggSpec *spec, const uint8 *blob, uint32 len, const uint8 *eblob, uint32 elen, SiftCPaggSpec *out);
 
 /*
  * The exceptions of a unit (docs/COL-PREAGG.md 11): the cube and element rollups of the rows where its one NULL-heavy INT leaf is not NULL, with the dims of the unit's

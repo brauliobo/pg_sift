@@ -18,8 +18,6 @@ typedef struct SiftDictSrc
 } SiftDictSrc;
 
 /* A dictionary of more codes, or of more bytes, is not taken: the caller reads its rows as strings */
-#define SIFT_DICTSEEN_MAX_CODES		(UINT32_C(1) << 20)
-#define SIFT_DICTSEEN_MAX_BYTES		(UINT32_C(32) << 20)
 
 typedef struct SiftDictSeen SiftDictSeen;
 typedef void (*SiftDictSeenEmit) (void *arg, const void *bytes, uint32 len);

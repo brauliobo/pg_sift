@@ -35,8 +35,6 @@ extern void sift_col_batch_hook(void);
 extern void sift_col_tomb_hold_tid(Relation index, ItemPointer tid);
 extern void sift_col_tomb_hold_rec(Relation index, const SiftTomb *rec);
 extern void sift_col_tombs_flush(void);
-extern void sift_col_tombs_discard(void);
-extern void sift_col_tombs_end(void);
 extern bool sift_col_track_ok_log(Relation index, Relation heap, Snapshot snap, SiftTombLog *log);
 extern bool sift_col_track_own(const struct SiftTombLog *log);
 /* Tombstones for the addresses the unique index lists for key that no version is live for (col/f1/rowkey.c) */
@@ -115,8 +113,6 @@ extern bool sift_colk_streams(bool *stream, SiftColSegment *const *seg, int n, c
 /* col/f1/widescan.c: the hooks of the column source for wide integers (two INT lanes): the pair test of a predicate, and the zone pruning of one */
 struct SiftColSegment;
 extern bool sift_colw_is_wide_pred(const SiftColDef *d, const SiftColPred *p);
-extern bool sift_colw_filter(const SiftColUnit *unit, const SiftColPred *p, SiftColSel *sel);
-extern void sift_colw_prune(struct SiftColSegment *seg, const SiftColPred *p, uint64 *keep);
 
 /* The bytes a row takes while the rows of a key-cut build, promotion or merge are held to be sorted (an estimate: a reference and a value of every leaf) */
 extern uint64 sift_colk_row_bytes(const SiftColSchema *schema);

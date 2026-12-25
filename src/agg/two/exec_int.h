@@ -52,6 +52,7 @@ typedef struct TwoState
 	bool		scope_served;
 	bool		scope_dirty;
 	bool		ran;
+	const char *fallback_reason;
 } TwoState;
 
 extern void sift_two_fold_pair(TwoState *st, TwoFold *fold, TupleTableSlot *cell, TupleTableSlot *sp);
@@ -66,6 +67,9 @@ extern int	sift_two_partition_cohorts(const int *order, int nord, int narms, con
 									   int *cohort_of, int *cohort_sz);
 struct SiftTwoExtPlan;
 struct SiftAggXDim;
+extern bool sift_two_pair_rollup_ok(const SiftAggSpec *outer_spec, const struct SiftAggState *ist0,
+									const struct SiftAggState *ist1, const struct SiftTwoExtPlan *p0,
+									const struct SiftTwoExtPlan *p1, int sub_ecol);
 static inline int
 sift_two_arm_id_attno(const TwoState *st, int a)
 {

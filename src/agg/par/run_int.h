@@ -153,10 +153,4 @@ par_str_at(const ParLoad *ld, const ColView *cv, uint32 r)
 	return (SiftStrRef) {(const uint8 *) p, len};
 }
 
-/* The rows of the bitmap in order: r is the row of the granule, i its place among the rows that pass */
-#define PAR_EACH_ROW(ld, r, i) \
-	for (uint32 i pg_attribute_unused() = 0, w_ = 0; w_ < ((ld)->n + 63) / 64; w_++) \
-		for (uint64 bits_ = (ld)->active[w_]; bits_ != 0; bits_ &= bits_ - 1, i++) \
-			for (uint32 r = w_ * 64 + __builtin_ctzll(bits_), once_ = 1; once_; once_ = 0)
-
 #endif							/* SIFT_AGG_PAR_RUN_INT_H */

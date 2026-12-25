@@ -51,11 +51,11 @@ extern Aggref *sift_vn_filter_to_case(const Aggref *a);
 /* Normalize a single Aggref for binding (CASE->FILTER, COUNT(*) IS NOT NULL->count(v), redundant IS NOT NULL elision, grouped sum(1)->count(*)); NULL if unchanged */
 extern Aggref *sift_vn_bind_agg(const Aggref *a, bool nonempty_groups);
 
-/* The expression of the statement as the planner and the plan of Sift Aggregate read it: CASE as FILTER, optional null-measure rewrites, then offset sums collapsed */
-extern Node *sift_vn_rewrite_aggs_opts(Node *expr, bool null_aggs);
+/* The expression of the statement as the planner and the plan of Sift Aggregate read it: when rewrite is true, CASE as FILTER, null-measure rewrites, and offset sums collapsed; when false, as written */
+extern Node *sift_vn_rewrite_aggs_opts(Node *expr, bool rewrite);
 /* the entries of a plan's tlist, and the expressions of a path's target, rewritten so but for the sorted ones (the expressions of their pathkeys) */
-extern List *sift_vn_rewrite_tlist_opts(List *tlist, bool null_aggs);
-extern List *sift_vn_rewrite_target_opts(const PathTarget *target, bool null_aggs);
+extern List *sift_vn_rewrite_tlist_opts(List *tlist, bool rewrite);
+extern List *sift_vn_rewrite_target_opts(const PathTarget *target, bool rewrite);
 
 static inline Node *sift_vn_rewrite_aggs(Node *expr) { return sift_vn_rewrite_aggs_opts(expr, true); }
 static inline List *sift_vn_rewrite_tlist(List *tlist) { return sift_vn_rewrite_tlist_opts(tlist, true); }

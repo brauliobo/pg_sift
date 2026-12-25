@@ -48,11 +48,6 @@ typedef struct SiftAlpRd
 #define SIFT_FSST_CHECKPOINT_ROWS 256
 #define SIFT_FSST_CHECKPOINT_MAGIC UINT32_C(0x46534350)
 
-static inline SiftVariantKind
-sift_exc_kind(uint8 tag)
-{
-	return tag == SIFT_COLTAG_OBJECT || tag == SIFT_COLTAG_ARRAY || tag == SIFT_COLTAG_NONE ? SVAR_JSONB_DOC : SVAR_JSONB_SCALAR;
-}
 
 static inline const SiftVariantExcEntry *
 sift_exc_entries(const SiftExcHeader *h)
@@ -125,11 +120,6 @@ extern void sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out);
 extern void sift_chunk_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out);
 extern void sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
 /* The bytes of the patches an ALP chunk of n patched values holds after its blob (the positions padded to 8, then the bits) */
-static inline uint64
-sift_alp_patch_len(uint32 n)
-{
-	return n == 0 ? 0 : MAXALIGN((uint64) n * 4) + (uint64) n * 8;
-}
 
 /* The doubles [k0, k0 + n) and the rows idx[0..m) (ascending) of an ALP chunk (col/granule/dec_alp.c) */
 extern void sift_alp_f8(const SiftChunk *c, int k0, int n, double *out);
@@ -177,17 +167,8 @@ extern void sift_cc_blob_ints(const char *p, uint32 avail, uint32 nvals, int k0,
 /* Direct uint32 decode of nvals non-negative codes (< max_val) from a cascade blob into out (SIFT_CC_CAP32(nvals) slots) */
 extern void sift_cc_blob_u32(const char *p, uint32 avail, uint32 nvals, uint32 max_val, uint32 *out);
 
-typedef enum SiftTidMode
-{
-	SIFT_TID_MODE_SEQ_DELTA = 1,	/* the step from the heap block of the row before, a run while rows share a page */
-	SIFT_TID_MODE_BLK_DICT = 2,		/* the distinct blocks (at most 2048) and the index of each row */
-	SIFT_TID_MODE_PFOR_MINI = 3,	/* frames of 128 rows of the exact bits their spread needs, the rows far from their frame patched */
-	SIFT_TID_MODE_LINEAR = 4,		/* one cascade of block * (param0 + 1) + offset: no stream of offsets */
-	SIFT_TID_MODE_BLK_BITMAP = 5	/* the distinct blocks as a bit per block from the lowest, and the rank of each row's block among them */
-} SiftTidMode;
 
 #define SIFT_TID_OFFS_GUESSED	UINT8_C(1)	/* the offsets are the miss of the row after the one before on the same page */
-#define SIFT_TID_PFOR_ZSTD		UINT8_C(2)	/* PFOR_MINI: the frames and patches are one zstd stream (raw length, compressed length, the stream) */
 
 typedef struct SiftTidBlockHeader
 {
@@ -211,6 +192,7 @@ typedef struct SiftChunkOpts
 	const struct SiftFsst *fsst;	/* the table of symbols of the column over the whole part, or NULL */
 	const void *cdict;			/* the zstd dictionary of the column over the whole part, or NULL */
 	bool		framed;			/* the strings of a block and the doubles of a split-bits chunk go in frames of SIFT_FRAME_ROWS values (SIFT_ENC_FRAMED): a part of a sift_table */
+	bool		framed_large;	/* Format 2.5 sift_col: frame large chunks (>= 16 KB) for partial frame I/O */
 } SiftChunkOpts;
 
 /* Framed chunks (enc_frame.c) */
@@ -218,6 +200,8 @@ typedef void (*SiftFramePut) (StringInfo frame, int first, int cnt, void *arg);
 extern void sift_frames_put(StringInfo s, int nn, SiftFramePut put, void *arg);
 extern void sift_frame_f8_put(StringInfo s, const double *vals, int cnt, int alg);
 extern bool sift_chunk_framed(const SiftChunk *c);
+typedef int (*SiftFrameCcFn) (const SiftCc *cc, uint32 cnt, const uint64 *live, uint32 live_nn, uint64 *fdense, void *arg);
+extern bool sift_frames_int_filter(const SiftChunk *c, const uint64 *live, uint64 *dense, SiftFrameCcFn fn, void *arg);
 
 /* The offsets and bytes of the strings of frame f, palloc'd; returns how many strings it holds */
 extern int	sift_frame_strs(const SiftChunk *c, uint32 f, uint32 **off, char **bytes);
@@ -231,6 +215,9 @@ extern void sift_frames_block_strs(const SiftChunk *c, uint32 **offs, char **byt
 
 /* The doubles [k0, k1) of a framed split-bits chunk, from the frames they lie in only */
 extern void sift_frames_f8(const SiftChunk *c, int k0, int k1, double *out);
+extern void sift_frames_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
+extern void sift_frames_ints(const SiftChunk *c, int k0, int k1, int64 *out);
+extern void sift_frames_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out);
 
 extern int	sift_put_cc_ints(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt);
 /* The NaNs of vals whose bits their keys do not give back, and the blob of the keys of an ALP chunk followed by them (col/granule/enc_alp.c) */
@@ -256,11 +243,6 @@ typedef struct SiftChunkSplices
 	uint64		bytes;
 } SiftChunkSplices;
 
-static inline uint32
-sift_xp_len(const SiftColIn *col, int i)
-{
-	return col->xplen != NULL ? col->xplen[i] : 0;
-}
 
 /* The chunk without its wrap; with sp, the payloads of its tags and the strings of a wide string chunk are left to sp instead of laid in out */
 extern void sift_chunk_put_unwrapped(StringInfo out, SiftChunkSplices *sp, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
@@ -273,7 +255,6 @@ extern void sift_chunk_put_inline(StringInfo s, SiftChunkSplices *sp, const Sift
 /* The bytes of the strings and of the payloads of the tags of the n values of a column */
 extern uint64 sift_chunk_payload(const SiftColIn *col, int n);
 /* The strings with a value alone are too wide for a StringInfo: such a chunk is held inline */
-extern bool sift_chunk_str_wide(const SiftColIn *col, int n);
 extern void sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 

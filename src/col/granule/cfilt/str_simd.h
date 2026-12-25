@@ -11,7 +11,6 @@
 #include "core/par/arena.h"
 
 /* bits := the complement of bits over its first n bits, the bits past n zero */
-extern void sift_cfs_invert(uint64 *bits, uint32 n);
 
 /*
  * The bits of the rows of a string chunk that pass a <>, LIKE '%lit%', ILIKE '%lit%' or NOT LIKE '%lit%' predicate, for the values of dense_live (a bit for each value of the chunk, live_nn of them set;

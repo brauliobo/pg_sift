@@ -34,22 +34,6 @@ sift_lru_move(SiftPinLru *q, dlist_node *node, bool held)
 #define sift_lru_first(q, type, member) \
 	(dlist_is_empty(&(q)->eligible) ? NULL : dlist_head_element(type, member, &(q)->eligible))
 
-static inline void
-sift_lru_release_all(SiftPinLru *q)
-{
-	dlist_node *src = &q->held.head;
-	dlist_node *dst = &q->eligible.head;
-
-	if (dlist_is_empty(&q->held))
-		return;
-	if (dlist_is_empty(&q->eligible))
-		dlist_init(&q->eligible);
-	dst->prev->next = src->next;
-	src->next->prev = dst->prev;
-	dst->prev = src->prev;
-	dst->prev->next = dst;
-	dlist_init(&q->held);
-}
 
 typedef struct SiftLruHold
 {

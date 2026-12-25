@@ -148,6 +148,7 @@ typedef struct KeyAcc
 	bool		l2_from_l1;		/* rebuild evicted months and days from full-shape L1 nodes */
 	uint32		spill_arrival;	/* end of the most recent spill's L1 arrival range */
 	uint64		open_part_id;	/* owning base partition id of open L1 / current partition acc */
+	uint64		open_part_gen;	/* part generation of open L1 when l1_full_shape keeps nodes part-gen aligned */
 	bool		pcontrib_flushed;	/* at least one partition contribution flushed to b->pcw */
 } KeyAcc;
 
@@ -159,16 +160,9 @@ typedef struct NodeRec
 	uint64		block_off;
 	uint32		first_arrival;
 	uint64		part_id;
+	uint64		part_gen;
 } NodeRec;
 
-static inline NodeRec
-sift_sbld_node_at(const SiftScopeSection *nodes, uint32 idx)
-{
-	NodeRec		node;
-
-	sift_scope_bytes_read(nodes, (uint64) idx * sizeof(node), sizeof(node), &node);
-	return node;
-}
 
 typedef struct TimeRuns
 {
@@ -195,6 +189,7 @@ struct SiftScopeBuild
 	MemoryContext acc_cx;		/* of the run, what its keys hold: the accumulators, the key directory, the nodes; measured against acc_limit, reset when it is cut */
 	MemoryContext excl_cx;		/* of acc_cx, the KeyExclAcc of the keys: a slab, as an AllocSet would round each up to twice its size */
 	MemoryContext gran_cx;		/* what the granule in hand takes while it is cut into keys: it outlasts a run cut between two of them */
+	MemoryContext fold_cx;		/* reusable context for per-granule member folds, reset after each granule */
 	MemoryContext caller;		/* the context the sources allocate in: what they return lives as long as the caller says */
 	SiftScopeBuildSpec spec;
 	SiftScopePairMap *pm;
@@ -207,6 +202,7 @@ struct SiftScopeBuild
 	Size		l2m_live;		/* of live, what the month cubes of level 2 hold */
 	Size		budget;
 	Size		room;			/* of budget, what the envelope left the build when it began: what its pools, runs and merges are sized to */
+	Size		env_cap;		/* current envelope room capped by budget, updated on each measure */
 	Size		acc_limit;		/* the bytes acc_cx may hold: the remaining budget adjusted for memory pressure */
 	Size		gran_peak;		/* the most a granule held in gran_cx */
 	Size		acc_room;		/* acc_limit in the bytes the accounting counts, scaled by what acc_cx had allocated at the last granule */
@@ -224,7 +220,8 @@ struct SiftScopeBuild
 	SiftMaxHeap open;			/* keys with >= SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
 	SiftMaxHeap open_small;		/* keys with < SIFT_SCOPE_L1_MIN refs in their open node, largest on top */
 	SiftMaxHeap l2m_heap;		/* keys with level-2 month/day cubes in memory, largest est_l2m on top */
-	BufFile	   *spills;
+	SiftScopePool spills;
+	bool		spills_open;
 	const SiftScopeGranMask *mask;
 	SiftScopePool l0pool;
 	SiftScopePool entries_pool;
@@ -235,12 +232,14 @@ struct SiftScopeBuild
 	uint32		nnodes;
 	uint32		capnodes;
 	SiftScopePartMapEntry *parts;
+	SiftScopeSection list_cube;
 	uint64	   *part_ids;
 	uint32	   *part_phys_first;
 	uint64		first_part_id;
 	bool		has_part_ids;
 	bool		multi_part_ids;
 	uint64		cur_part_id;
+	uint64		cur_part_gen;
 	SiftPartContribWriter pcw;
 	SiftScopeSection pcw_sec;
 	SiftScopePartContribHdr pcw_hdr;
@@ -268,31 +267,12 @@ struct SiftScopeBuild
 };
 
 #define IN_BUILD(b)	MemoryContext old_cx_ = MemoryContextSwitchTo((b)->acc_cx); (b)->caller = old_cx_
-#define OUT_BUILD()	MemoryContextSwitchTo(old_cx_)
 
-#define SRC_CALL(b, call) \
-	do { \
-		MemoryContext o_ = MemoryContextSwitchTo((b)->caller); \
-		call; \
-		MemoryContextSwitchTo(o_); \
-	} while (0)
-
-static inline bool
-sift_sbld_key_in_shard(const SiftScopeBuild *b, uint32 ord)
-{
-	return b->spec.key_shard_n <= 1 || (ord % b->spec.key_shard_n) == b->spec.key_shard_id;
-}
-
-static inline bool
-sift_sbld_em_in_shard(const SiftScopeBuild *b, int64 member)
-{
-	return b->spec.key_shard_n <= 1 || ((uint64) member % b->spec.key_shard_n) == b->spec.key_shard_id;
-}
 
 static inline bool
 sift_sbld_l1_meas_only(const SiftScopeBuild *b)
 {
-	return (b->spec.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+	return (b->spec.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && !b->spec.l1_full_shape;
 }
 
 static inline bool
@@ -304,38 +284,9 @@ sift_sbld_mpost_want(const SiftScopeBuild *b, uint32 gidx)
 static inline bool
 sift_sbld_track_pcontrib(const SiftScopeBuild *b)
 {
-	return b->multi_part_ids && sift_sbld_l1_meas_only(b) && sift_shape_needs_pcontrib(b->spec.shape);
+	return b->multi_part_ids && (b->spec.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && sift_shape_needs_pcontrib(b->spec.shape);
 }
 
-static inline void
-sift_sbld_note_part_id(SiftScopeBuild *b, uint64 part_id)
-{
-	if (part_id == 0)
-		return;
-	b->has_part_ids = true;
-	if (b->first_part_id == 0)
-		b->first_part_id = part_id;
-	else if (b->first_part_id != part_id)
-		b->multi_part_ids = true;
-}
-
-static inline SiftScopeShape
-sift_sbld_l1_shape(const SiftScopeBuild *b)
-{
-	return sift_sbld_l1_meas_only(b) ? sift_scope_meas_only_shape(b->spec.shape) : b->spec.shape;
-}
-
-static inline void
-sift_sbld_excl_free(KeyExclAcc **e)
-{
-	if (*e == NULL)
-		return;
-	sift_scube_free(&(*e)->all);
-	sift_smonth_free(&(*e)->months);
-	sift_sday_free(&(*e)->days);
-	pfree(*e);
-	*e = NULL;
-}
 
 /* Returns the arrays of the open L1 node of a key to the allocator */
 extern void sift_sbld_release_open_l1(KeyAcc *k);
@@ -351,12 +302,14 @@ extern void sift_sbld_pcontrib_prepare(SiftScopeBuild *b, SiftPartContribWriter 
 extern bool sift_sbld_pcontrib_fold_key(SiftScopeBuild *b, KeyAcc *k, SiftPartContribWriter *out_pcw, uint32 key_ord);
 extern void sift_sbld_ensure_excl(const SiftScopeBuild *b, KeyAcc *k);
 extern void sift_sbld_fold_gran_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeGranCube *gc, bool all_excl);
+extern void sift_sbld_member_note(KeyAcc *k, int64 member, bool coded);
+extern void sift_sbld_ref_append(KeyAcc *k, uint32 gidx, uint32 slice_id);
 extern void sift_sbld_fold_gran_cube(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeGranCube *gc, bool all_excl);
 extern void sift_sbld_cut_excl_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
 extern void sift_sbld_cut_excl_rows(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const SiftScopeDictMap *map, uint32 start, uint32 len);
-extern SiftMemberFold *sift_sbld_fold_members(const SiftScopeBuild *b, const SiftScopeRows *rows, const SiftScopeDictMap *map,
+extern SiftMemberFold *sift_sbld_fold_members(SiftScopeBuild *b, const SiftScopeRows *rows, const SiftScopeDictMap *map,
 											  const SiftMemberRun *runs, uint32 nruns, uint32 nuniq);
-extern void sift_sbld_free_member_folds(SiftMemberFold *folds, uint32 nuniq);
+extern void sift_sbld_free_member_folds(SiftScopeBuild *b);
 /* Buffers impure rows in compact form until L1 flush (or fold cap) */
 extern void sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);
 extern void sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k);
@@ -376,6 +329,7 @@ extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSecti
  */
 extern void sift_sbld_measure(SiftScopeBuild *b);
 /* The bytes the builder may hold beside its used ones: its budget, within the soft limit of its envelope less what the owner holds there (samples the envelope) */
+
 extern Size sift_sbld_room(SiftScopeBuild *b, Size used);
 extern bool sift_sbld_over_budget(const SiftScopeBuild *b);
 extern void sift_sbld_enforce_budget(SiftScopeBuild *b);
@@ -398,8 +352,9 @@ extern int	sift_sbld_key_ord_cmp(const void *a, const void *b);
 extern int	sift_sbld_node_arrival_cmp(const void *a, const void *b);
 /* Folds the level-2 months and days of a key that dropped them back from its nodes */
 extern void sift_sbld_l2_from_nodes(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1_sec, const SiftScopeSection *nodes, uint32 n);
-/* A run may be cut: the build writes a whole object (no mask of granules, no slices of an object it extends) and may write temporary files */
+/* A run may be cut whenever the session allows temporary files */
 extern bool sift_sbld_runs_allowed(const SiftScopeBuild *b);
+/* Pool memory limit: honor full_limit (bounded by pool_budget); positive temp_file_limit must not force smaller spills. */
 /* Writes the record of each key of the run to the run pool and starts the next run */
 extern void sift_sbld_run_cut(SiftScopeBuild *b);
 /* Between two keys of a granule: cuts the run when its keys still hold more than acc_limit after eviction */

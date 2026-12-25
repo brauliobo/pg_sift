@@ -37,11 +37,21 @@
 #define SIFT_COL_DELTA_FOLD_MAX_PAGES	16
 #define SIFT_COL_DELTA_FOLD_SHARE		64
 #define SIFT_COL_DELTA_HIGH_FOLD_PAGES	(4 * SIFT_COL_DELTA_FOLD_MAX_PAGES)
+#define SIFT_COL_DELTA_INDEX_CAP_SHARE	8		/* cap sift_col chain pages at 1/8 of partition bytes so pinned snapshots spill to L0 */
 #define SIFT_COL_DELTA_HIGH_FOLD_BUDGET	(16 * 1024 * 1024)
 #define SIFT_COL_DELTA_STAGE_BYTES		(128 * 1024)
 #define SIFT_COL_DELTA_TBL_STAGE_BYTES	(80 * 1024)
 #define SIFT_COL_DELTA_MAX_PAGES		60000	/* what the 16 bits of the anchor's page count can name (480 MB): no update is admitted to a chain that would pass it; a fold is asked for long before */
 #define SIFT_COL_DELTA_MAX_ROW_ORDINAL	8192
+
+static inline uint32
+sift_col_delta_index_max_pages(uint64 part_bytes, uint32 limit)
+{
+	uint64		share = part_bytes / ((uint64) BLCKSZ * SIFT_COL_DELTA_INDEX_CAP_SHARE);
+	uint64		cap = Max((uint64) (2 * SIFT_COL_DELTA_FOLD_MAX_PAGES), share);
+
+	return (uint32) Min(cap, (uint64) limit);
+}
 
 static inline bool
 sift_col_delta_fold_due(uint32 npages, uint64 part_bytes)
@@ -51,11 +61,6 @@ sift_col_delta_fold_due(uint32 npages, uint64 part_bytes)
 }
 
 /* Whether n changed columns of the live_attrs of a table are few enough for a patch */
-static inline bool
-sift_col_delta_cols_fit(int n, int live_attrs)
-{
-	return live_attrs >= SIFT_COL_DELTA_MIN_LIVE_ATTRS && n <= Max(1, live_attrs * SIFT_COL_DELTA_MAX_RATIO_NUM / SIFT_COL_DELTA_MAX_RATIO_DEN);
-}
 
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_col_delta;
@@ -119,11 +124,6 @@ sift_cd_prefix(const SiftColDeltaPageData *h)
 }
 
 /* The three blooms of a page: the part generations it patches, the attributes and the virtual blocks of the rows */
-static inline uint64
-sift_cd_part_bit(uint64 part_gen)
-{
-	return UINT64CONST(1) << ((part_gen * UINT64CONST(0x9E3779B97F4A7C15)) >> 58);
-}
 
 static inline uint64
 sift_cd_att_bit(int16 attnum)
@@ -233,6 +233,26 @@ sift_col_delta_hdr_tid(const SiftColDeltaEntryHdr *h)
 	return ((uint64) h->tid_blk << 16) | h->tid_off;
 }
 
+static inline SiftColDeltaPatch
+sift_cdcol_patch_from_cell(uint32 row_ordinal, int16 attnum, SiftCellKind kind, const SiftCell *cell)
+{
+	SiftColDeltaPatch sp = {
+		.row_ordinal = (uint16) row_ordinal,
+		.attnum = attnum,
+		.flags = (uint8) (SIFT_CDCOL_PACK_FLAGS(cell->isnull, kind) | (cell->tag != 0 ? SIFT_CDCOL_HAS_TAG : 0)),
+		.tag = cell->tag,
+		.vlen = (uint16) cell->slen,
+	};
+
+	if (kind == SIFT_CELL_INT)
+		sp.val.i = cell->i;
+	else if (kind == SIFT_CELL_F8)
+		sp.val.f = cell->f;
+	else
+		sp.val.s = cell->s;
+	return sp;
+}
+
 /* Whether a record patches the row of the target: the part it was written for, its granule and place in it, and its address */
 static inline bool
 sift_col_delta_rec_is_of_row(const SiftColDeltaEntryHdr *h, const SiftColDeltaTarget *t)
@@ -314,12 +334,6 @@ typedef struct SiftColDeltaWriter
 
 /* All the records of b into the chain a names: the newest page first, then pages of their own, all published with one anchor; a is the chain's anchor after, b empty */
 /* The flags of the anchor a chain takes for records written with the flags of their page */
-static inline uint16
-sift_col_delta_anchor_flags_of(uint16 page_flags)
-{
-	return (uint16) (((page_flags & SIFT_CDPG_DIRTY_TIME0) != 0 ? SIFT_CDLA_DIRTY_TIME0 : 0) | ((page_flags & SIFT_CDPG_DIRTY_TIME1) != 0 ? SIFT_CDLA_DIRTY_TIME1 : 0) |
-					((page_flags & SIFT_CDPG_DIRTY_SCOPE) != 0 ? SIFT_CDLA_DIRTY_SCOPE : 0));
-}
 
 /* Returns the number of staged rows beyond the page limit. */
 extern uint32 sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, SiftColDeltaBatch *b, FullTransactionId next, uint32 max_pages);
@@ -476,10 +490,6 @@ typedef struct SiftColDeltaCollector SiftColDeltaCollector;
 extern SiftColDeltaCollector *sift_col_delta_collector_new(void);
 extern void sift_col_delta_collector_free(SiftColDeltaCollector *c);
 typedef SiftColDeltaCollector *(*SiftColDeltaCollectorForGen) (void *ctx, uint64 part_gen, uint32 granule_id);
-extern bool sift_col_delta_collect_page(SiftColDeltaCollector *c, const char *page, uint32 from_used, uint32 to_used, uint64 part_gen, uint32 ngranules, uint32 granule, const SiftColDeltaOps *ops, const char **why);
-extern void sift_col_delta_collect_page_by_gen(const char *page, uint32 from_used, uint32 to_used, const SiftColDeltaOps *ops, SiftColDeltaCollectorForGen for_gen, void *ctx);
-/* The byte of the page's data where the first record of part_gen from byte from_used on (a batch whole) starts whose writer keep refuses; the page's used bytes when keep takes them all */
-extern uint32 sift_col_delta_page_cut(const char *page, uint32 from_used, uint64 part_gen, bool (*keep) (void *ctx, TransactionId xmin), void *ctx);
 extern uint64 sift_col_delta_collected(const SiftColDeltaCollector *c);
 /* The map of the shared map old (NULL: none) with the collected patches over it: their layer lies over old, and takes in the layers of old it is no smaller than and that the merge frees (old_goes: the
  * caller gives up its reference to old once it has the map, and nothing else holds them), or that would pass SIFT_COL_DELTA_MAP_LAYERS */
@@ -728,9 +738,6 @@ extern void sift_col_delta_stage_book(SiftColDeltaStage *st, const SiftStageColD
 /* Drops record i, which the row it patches left the table with (a TTL drop of its part): there is nothing left to patch; its slot stays until the stage is cleared */
 extern void sift_col_delta_stage_release(SiftColDeltaStage *st, int i);
 
-/* The positions of the records of the stage by partition, each partition's in the order staged: *nlive of them, the released ones left out */
-extern int *sift_col_delta_stage_by_part(const SiftColDeltaStage *st, bool pressure, int *nlive);
-
 /* Pack retained runs in insertion order and rebuild their address and partition indexes. */
 extern void sift_col_delta_stage_compact(SiftColDeltaStage *st);
 extern void sift_col_delta_stage_free(SiftColDeltaStage *st);
@@ -836,7 +843,6 @@ extern void sift_col_delta_compact_plan_free(SiftColDeltaCompactPlan *plan);
 typedef struct SiftColDeltaFoldIdx SiftColDeltaFoldIdx;
 typedef const char *(*SiftColDeltaFoldPageFn) (void *ctx, int i, uint32 *first_seq, uint32 *nrecords);
 extern SiftColDeltaFoldIdx *sift_col_delta_fold_idx_new(const uint64 *gens, int ngens, int npages);
-extern void sift_col_delta_fold_idx_add(SiftColDeltaFoldIdx *x, int gen, int page, uint32 seq, const SiftColDeltaEntryHdr *h);
 extern bool sift_col_delta_fold_idx_has_part(const SiftColDeltaFoldIdx *x, int gen);
 /* The value of a patch as a cell digest takes it: 0 for a NULL, the bits of an int64 or a float8, a hash of the bytes of a string */
 extern int64 sift_col_delta_patch_bits(const SiftColDeltaPatch *p);
@@ -844,7 +850,8 @@ extern int64 sift_col_delta_patch_bits(const SiftColDeltaPatch *p);
 extern uint64 sift_col_delta_fold_idx_part_digest(SiftColDeltaFoldIdx *x, int gen, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords);
 extern void sift_col_delta_fold_idx_reset(SiftColDeltaFoldIdx *x);
 extern const SiftColDeltaGranMap *sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, bool tid_remap_only);
-extern bool sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi);
+struct SiftGranuleColDigest;
+extern bool sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi, struct SiftGranuleColDigest **cols_out, uint32 *ncols_out);
 
 /* One fold written over the row of a granule's buffer (leaf: the column of the attribute there); true when it replaced a wide value, whose reference is left in old_ref */
 extern bool sift_col_delta_fold_apply(SiftRowBuf *rb, int leaf, const SiftColDeltaPatch *p, const char **old_ref, uint32 *old_ref_len);

@@ -94,9 +94,9 @@ typedef struct SiftSlabCacheKey
 /* The measure paths, dims and map measures whose slab values carry no variant tags a cube cannot fold */
 typedef struct SiftSlabExact
 {
-	uint32		path;
+	SiftMeasMask path;
 	uint32		dim;
-	uint32		map;
+	SiftMeasMask map;
 } SiftSlabExact;
 
 typedef struct SiftSlabCacheEntry

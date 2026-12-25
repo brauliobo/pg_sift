@@ -50,6 +50,7 @@ typedef struct SiftMergePolicy
 	bool		(*mostly_dead) (Relation index, const SiftSegEntry *e);	/* NULL: the BM25 segment reader's test */
 	int			dead_pct;		/* a lone segment with this percent or more of its documents dead is rewritten (1 to 100; 0 = SIFT_MERGE_DEAD_PCT) */
 	uint64		max_merge_bytes;	/* 0 for an uncapped host */
+	bool		subtier_ratio;	/* keep tier-0 merges within one fanin-fold ratio in bytes and docs */
 	SiftMergeQueue *queue;		/* retained by a caller that applies the published replacements */
 } SiftMergePolicy;
 
@@ -64,9 +65,6 @@ extern int	sift_merge_pick(Relation index, const SiftMergePolicy *policy, const 
 
 /* Are the n segments e[0..n) of one tier */
 extern bool	sift_merge_same_tier(const SiftMergePolicy *policy, const SiftSegEntry *e, int n);
-
-/* qsort order of segment entries: smallest first */
-extern int	sift_seg_bytes_cmp(const void *a, const void *b);
 
 /* Only the last of those: the first segment (smallest first) of which dead_pct percent or more of the documents are dead, else 0. */
 extern int	sift_merge_pick_dead(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, SiftSegEntry *sel);

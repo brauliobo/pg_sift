@@ -23,7 +23,7 @@ StaticAssertDecl(offsetof(SiftPreaggGroupHdr, keys) == 16, "SiftPreaggGroupHdr.k
 static inline bool
 sift_preagg_version_is_soa(uint16 version)
 {
-	return version == SIFT_PREAGG_SOA_VERSION;
+	return version == SIFT_PREAGG_SOA_VERSION || version == SIFT_PREAGG_SEEK_VERSION;
 }
 
 static inline bool
@@ -128,22 +128,6 @@ sift_preagg_wire_layout_buf(const void *sec, uint64 slen)
 }
 
 static inline uint32
-sift_preagg_layout_cube_desc_size(SiftPreaggWireLayout layout)
-{
-	return layout == SIFT_PAG_WIRE_LEGACY_V2 ?
-		(uint32) sizeof(SiftPreaggCubeDescV2) : (uint32) sizeof(SiftPreaggCubeDesc);
-}
-
-static inline void
-sift_preagg_layout_cube_desc_unpack(SiftPreaggWireLayout layout, const void *raw, SiftPreaggCubeDesc *out)
-{
-	if (layout == SIFT_PAG_WIRE_LEGACY_V2)
-		sift_preagg_cube_desc_unpack(SIFT_PREAGG_V2_VERSION, raw, out);
-	else
-		memcpy(out, raw, sizeof(*out));
-}
-
-static inline uint32
 sift_pag_layout_wire_cell_size(const SiftPreaggCubeDesc *c, SiftPreaggWireLayout layout)
 {
 	const uint32 hdr = layout == SIFT_PAG_WIRE_LEGACY_V2 ?
@@ -159,65 +143,5 @@ sift_pag_wire_cell_size(const SiftPreaggCubeDesc *c, uint16 version)
 										  SIFT_PAG_WIRE_LEGACY_V2 : SIFT_PAG_WIRE_COMPACT);
 }
 
-static inline bool
-sift_pag_layout_gran_wire_ok(const SiftPreaggCubeDesc *c, SiftPreaggWireLayout layout, const uint32 *pf, uint32 g, uint64 slen)
-{
-	if (sift_pag_layout_is_byte_dir(layout))
-		return pf[g] <= pf[g + 1] && c->cells_off <= slen && (uint64) pf[g + 1] <= slen - c->cells_off;
-	return pf[g] <= pf[g + 1] && c->cells_off <= slen &&
-		(uint64) pf[g + 1] * sift_pag_layout_wire_cell_size(c, layout) <= slen - c->cells_off;
-}
-
-static inline void
-sift_preagg_layout_cell_unpack(const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout, const void *src, void *dst)
-{
-	const uint32 csize = sift_pag_cell_size(cd);
-
-	if (layout != SIFT_PAG_WIRE_LEGACY_V2)
-	{
-		memcpy(dst, src, csize);
-		return;
-	}
-	sift_preagg_group_hdr_unpack(SIFT_PREAGG_V2_VERSION, src, (SiftPreaggGroupHdr *) dst);
-	if (csize > sizeof(SiftPreaggGroupHdr))
-		memcpy((char *) dst + sizeof(SiftPreaggGroupHdr),
-			   (const char *) src + sizeof(SiftPreaggGroupHdrV2),
-			   csize - sizeof(SiftPreaggGroupHdr));
-}
-
-static inline void
-sift_preagg_layout_cells_unpack(const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
-								const void *src, void *dst, uint32 ncells)
-{
-	const uint32 csize = sift_pag_cell_size(cd);
-	const uint32 wsize = sift_pag_layout_wire_cell_size(cd, layout);
-
-	if (layout != SIFT_PAG_WIRE_LEGACY_V2)
-	{
-		memcpy(dst, src, (size_t) ncells * csize);
-		return;
-	}
-	for (uint32 i = 0; i < ncells; i++)
-		sift_preagg_layout_cell_unpack(cd, layout, (const char *) src + (uint64) i * wsize,
-									   (char *) dst + (uint64) i * csize);
-}
-
-static inline void
-sift_pag_layout_gran_wire_range(const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
-								const uint32 *pf, uint32 g, uint64 *from, uint64 *to)
-{
-	if (!sift_pag_layout_is_byte_dir(layout))
-	{
-		const uint32 wsize = sift_pag_layout_wire_cell_size(cd, layout);
-
-		*from = cd->cells_off + (uint64) pf[g] * wsize;
-		*to = cd->cells_off + (uint64) pf[g + 1] * wsize;
-	}
-	else
-	{
-		*from = cd->cells_off + (uint64) pf[g];
-		*to = cd->cells_off + (uint64) pf[g + 1];
-	}
-}
 
 #endif							/* SIFT_PREAGG_V2_COMPAT_H */

@@ -125,7 +125,7 @@ typedef struct SiftScope
 	SiftArena  *arena;
 	SiftErr    *err;
 	struct SiftScope *prev;
-	jmp_buf		jmp;
+	jmp_buf    *jmp;			/* of the frame sift_throw unwinds to; NULL for a caller that never throws (Rust) */
 } SiftScope;
 
 extern _Thread_local SiftScope *sift_scope;
@@ -137,12 +137,13 @@ sift_arena_scoped(void)
 }
 
 static inline void
-sift_scope_enter(SiftScope *sc, SiftArena *a, SiftErr *err)
+sift_scope_enter(SiftScope *sc, SiftArena *a, SiftErr *err, jmp_buf *jmp)
 {
 	memset(err, 0, sizeof(*err));
 	sc->arena = a;
 	sc->err = err;
 	sc->prev = sift_scope;
+	sc->jmp = jmp;
 	sift_scope = sc;
 }
 
@@ -154,8 +155,9 @@ sift_scope_leave(SiftScope *sc)
 
 #define SIFT_ARENA_TRY(a, err) \
 	SiftScope	sift_sc_; \
-	sift_scope_enter(&sift_sc_, (a), (err)); \
-	if (_setjmp(sift_sc_.jmp) == 0) \
+	jmp_buf		sift_jmp_; \
+	sift_scope_enter(&sift_sc_, (a), (err), &sift_jmp_); \
+	if (_setjmp(sift_jmp_) == 0) \
 	{
 
 #define SIFT_ARENA_END \

@@ -33,65 +33,7 @@ typedef struct SiftTierErr
 
 extern SiftTierStatus sift_tier_fail(SiftTierErr *err, SiftTierStatus code, const char *fmt, ...) pg_attribute_printf(3, 4);
 
-/* ---- hashes (f2_tier_hash.c) ---- */
-
-typedef struct SiftSha256
-{
-	uint32		h[8];
-	uint64		len;
-	uint8		buf[64];
-	uint32		nbuf;
-} SiftSha256;
-
 #define SIFT_SHA256_LEN		32
-#define SIFT_SHA256_HEX		65
-
-extern void sift_sha256_init(SiftSha256 *c);
-extern void sift_sha256_update(SiftSha256 *c, const void *data, size_t len);
-extern void sift_sha256_final(SiftSha256 *c, uint8 out[SIFT_SHA256_LEN]);
-extern void sift_hmac_sha256(const void *key, size_t klen, const void *msg, size_t mlen, uint8 out[SIFT_SHA256_LEN]);
-extern void sift_hex(const uint8 *in, size_t n, char *out);
-
-/* CRC32C (Castagnoli) continued over data: extend(0, d) is the checksum of d, extend(extend(0, a), b) that of a followed by b */
-extern uint32 sift_tier_crc32c_extend(uint32 crc, const void *data, size_t len);
-
-/* ---- AWS Signature Version 4 (f2_tier_sigv4.c) ---- */
-
-typedef struct SiftSigHdr
-{
-	const char *name;			/* lower case */
-	const char *value;
-} SiftSigHdr;
-
-typedef struct SiftSigV4In
-{
-	const char *method;
-	const char *canon_uri;		/* the path as it goes on the wire: encoded once, as sift_sigv4_uri_encode makes it */
-	const char *canon_query;	/* the query as it goes on the wire, sorted by name, "" for none */
-	const SiftSigHdr *hdrs;		/* every header that is signed, host and x-amz-date among them */
-	int			nhdrs;
-	const char *payload_hash;	/* 64 hex digits, or UNSIGNED-PAYLOAD */
-	const char *amz_date;		/* YYYYMMDDTHHMMSSZ */
-	const char *region;
-	const char *service;
-	const char *access_key;
-	const char *secret_key;
-} SiftSigV4In;
-
-typedef struct SiftSigV4Out
-{
-	char	   *canonical_request;	/* palloc'd */
-	char		signed_headers[256];
-	char		string_to_sign[512];
-	char		signature[SIFT_SHA256_HEX];
-	char		authorization[768];
-} SiftSigV4Out;
-
-extern bool sift_sigv4_sign(const SiftSigV4In *in, SiftSigV4Out *out, SiftTierErr *err);
-extern void sift_sigv4_out_free(SiftSigV4Out *out);
-
-/* RFC 3986 encoding of a path (keep_slash) or of one query component; returns the length, or -1 when cap is too small */
-extern int	sift_sigv4_uri_encode(const char *in, bool keep_slash, char *out, size_t cap);
 
 /* ---- the .siftpart object (f2_tier_obj.c) ---- */
 
@@ -99,20 +41,7 @@ extern int	sift_sigv4_uri_encode(const char *in, bool keep_slash, char *out, siz
  * [SiftRemotePartHeader][image: the header page of the part, header_len bytes][stream: stream_len bytes][range table: nranges SiftRemoteRange][SiftRemoteFooter]
  * Every offset of a range is into the stream. The image carries no block number that means anything off the relation: a reader takes the extents out of it.
  */
-#define SIFT_REMOTE_PART_MAGIC		0x53465032U		/* "SFP2" */
-#define SIFT_REMOTE_FOOTER_MAGIC	0x53465046U		/* "SFPF" */
-#define SIFT_REMOTE_PART_VERSION	1
-#define SIFT_REMOTE_PART_VERSION_V2	2
-#define SIFT_REMOTE_V2_ROOT_MAGIC	0x53465232U		/* "SFR2" */
-#define SIFT_REMOTE_TRAILER_V2_MAGIC 0x53463254U	/* "SF2T" */
-#define SIFT_REMOTE_IDX_BLK_MAGIC	0x53463249U		/* "SF2I" */
-#define SIFT_REMOTE_V2_ROOT_MAX		65536U			/* bounded metadata root target <= 64 KiB */
-#define SIFT_REMOTE_V2_INLINE_RANGES 2048U			/* <= 48 KiB inline ranges in root */
-#define SIFT_REMOTE_V2_LEAF_RANGES	2048U			/* <= 48 KiB per CRC-protected leaf index block */
-#define SIFT_REMOTE_V2_INT_FANOUT	1536U			/* <= 48 KiB per CRC-protected interior index block */
-#define SIFT_REMOTE_V2_MAX_LEVELS	3
 #define SIFT_TIER_SINGLE_PUT_MAX	(UINT64CONST(5) << 30)
-#define SIFT_REMOTE_MAX_BYTES		(UINT64CONST(5) << 40)
 
 typedef struct SiftRemotePartHeader
 {
@@ -145,16 +74,6 @@ typedef struct SiftRemoteRange
 
 StaticAssertDecl(sizeof(SiftRemoteRange) == 24, "SiftRemoteRange must be 24 bytes");
 
-typedef struct SiftRemoteFooter
-{
-	uint32		magic;
-	uint32		nranges;
-	uint32		table_crc32c;
-	uint32		pad;
-} SiftRemoteFooter;
-
-StaticAssertDecl(sizeof(SiftRemoteFooter) == 16, "SiftRemoteFooter must be 16 bytes");
-
 /* Remote Object v2 (Format 2.4, SIFT_F24_REMOTE_OBJECT_V2) hierarchical index + bounded metadata root */
 typedef struct SiftRemoteIdxEntry
 {
@@ -166,42 +85,6 @@ typedef struct SiftRemoteIdxEntry
 } SiftRemoteIdxEntry;
 
 StaticAssertDecl(sizeof(SiftRemoteIdxEntry) == 32, "SiftRemoteIdxEntry must be 32 bytes");
-
-typedef struct SiftRemoteIdxBlockHdr
-{
-	uint32		magic;			/* SIFT_REMOTE_IDX_BLK_MAGIC */
-	uint16		level;			/* 0: leaf of SiftRemoteRange; >= 1: interior of SiftRemoteIdxEntry */
-	uint16		pad;
-	uint32		nentries;
-	uint32		payload_crc32c; /* CRC32C of the entries following this header */
-} SiftRemoteIdxBlockHdr;
-
-StaticAssertDecl(sizeof(SiftRemoteIdxBlockHdr) == 16, "SiftRemoteIdxBlockHdr must be 16 bytes");
-
-typedef struct SiftRemoteRootMeta
-{
-	uint32		magic;			/* SIFT_REMOTE_V2_ROOT_MAGIC */
-	uint16		index_levels;	/* 0: inline ranges in root; 1..3: hierarchical index tree height */
-	uint16		pad;
-	uint32		nentries;		/* inline SiftRemoteRange count (level 0) or root SiftRemoteIdxEntry count */
-	uint32		entries_crc32c; /* CRC32C of the entries array in the root */
-	uint64		idx_off;		/* byte offset of external index blocks (== stream_len) */
-	uint64		idx_len;		/* total byte length of external index blocks */
-} SiftRemoteRootMeta;
-
-StaticAssertDecl(sizeof(SiftRemoteRootMeta) == 32, "SiftRemoteRootMeta must be 32 bytes");
-
-typedef struct SiftRemoteTrailerV2
-{
-	uint32		magic;			/* SIFT_REMOTE_TRAILER_V2_MAGIC */
-	uint32		version;		/* SIFT_REMOTE_PART_VERSION_V2 */
-	uint64		root_off;		/* object byte offset of metadata root */
-	uint32		root_len;		/* byte length of metadata root (including trailer) */
-	uint32		root_crc32c;	/* CRC32C of metadata root bytes before this trailer */
-	uint64		total_len;		/* total byte length of the object */
-} SiftRemoteTrailerV2;
-
-StaticAssertDecl(sizeof(SiftRemoteTrailerV2) == 32, "SiftRemoteTrailerV2 must be 32 bytes");
 
 /* The bytes of an object, read by offset: what a backend puts and the digest runs over */
 typedef struct SiftTierSrc
@@ -244,34 +127,12 @@ typedef struct SiftTierObj
 	uint64		root_digest;
 } SiftTierObj;
 
-extern SiftTierStatus sift_tier_obj_build(SiftTierObj *obj, const SiftTierPartSrc *part, SiftTierErr *err);
-extern SiftTierStatus sift_tier_obj_build_v2(SiftTierObj *obj, const SiftTierPartSrc *part, SiftTierErr *err);
-extern void sift_tier_obj_free(SiftTierObj *obj);
-
 /* The object name relative to the policy location: one directory per relation (scope_id), one object per part generation of one relfilenumber, which TRUNCATE, REINDEX and VACUUM FULL change */
 extern int	sift_tier_object_key_ver(char *out, size_t cap, uint64 scope_id, uint32 rel_number, uint32 part_id, uint64 part_gen, bool v2);
 extern int	sift_tier_ref_key(char *out, size_t cap, uint64 scope_id, const SiftTierPartRef *ref);
 
 /* CRC32C and SHA-256 of the whole source, read in chunks */
 extern void sift_tier_obj_digest(SiftTierObj *obj, uint32 *crc, uint8 sha[SIFT_SHA256_LEN]);
-
-/* The header read from the first bytes of an object, checked against itself (magic, version, checksum, offsets) */
-extern SiftTierStatus sift_tier_obj_parse_header(const void *buf, SiftRemotePartHeader *hdr, SiftTierErr *err);
-
-/* The range table and footer (hdr.total_len - hdr.footer_off bytes at hdr.footer_off), checked and copied out; free with pfree */
-extern SiftTierStatus sift_tier_obj_parse_tail(const SiftRemotePartHeader *hdr, const void *tail, SiftRemoteRange **ranges, SiftTierErr *err);
-
-/* Remote Object v2 metadata root and index block parsers */
-extern SiftTierStatus sift_tier_obj_parse_v2_root(const void *buf, uint32 len, const SiftTierPartRef *ref,
-												  SiftRemotePartHeader *hdr, uint8 **image,
-												  SiftRemoteRootMeta *rmeta, SiftRemoteRange **inline_ranges,
-												  SiftRemoteIdxEntry **root_entries, SiftTierErr *err);
-extern SiftTierStatus sift_tier_obj_parse_v2_idx_block(const void *buf, uint32 len, uint16 expected_level,
-													   uint32 expected_crc, uint64 stream_len,
-													   uint32 *nentries, void **items_out, SiftTierErr *err);
-
-/* The ranges that cover [off, off + len) of the stream: the first and the count (ranges ascending by off); count 0 when none intersects */
-extern uint32 sift_tier_ranges_cover(const SiftRemoteRange *ranges, uint32 n, uint64 off, uint64 len, uint32 *first);
 
 /* ---- storage backends (f2_tier_io.c, f2_tier_curl.c, f2_tier_s3.c) ---- */
 
@@ -352,9 +213,6 @@ extern void sift_tier_close(SiftTierBackend *be);
 /* Whether the location is one this build accepts: a supported scheme, an absolute path or a bucket, no user, password, query or fragment, no ".." and no byte outside the key alphabet */
 extern SiftTierStatus sift_tier_uri_check(const char *uri, SiftTierErr *err);
 
-/* The two backends, for sift_tier_open */
-extern SiftTierBackend *sift_tier_s3_open(const SiftTierOpen *o, bool r2, const char *bucket, const char *prefix, SiftTierErr *err);
-
 /* ---- the bounded local cache (f2_tier_cache.c) ---- */
 
 typedef struct SiftTierCache SiftTierCache;
@@ -381,17 +239,9 @@ typedef struct SiftTierReadReq
 } SiftTierReadReq;
 
 /* dir exists and belongs to this instance; budget_bytes bounds the chunk files of it; chunk_bytes is the unit of a fetch (a multiple of 4096) */
-extern SiftTierCache *sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, SiftTierErr *err);
 extern SiftTierCache *sift_tier_cache_open_ext(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, bool persistent, SiftTierErr *err);
 extern void sift_tier_cache_close(SiftTierCache *c);
 extern const SiftTierCacheStats *sift_tier_cache_stats(const SiftTierCache *c);
-
-/* [off, off + len) of the object, from the chunks the directory holds and from Range requests for the others; the chunks are kept and the least used evicted past the budget */
-extern SiftTierStatus sift_tier_cache_read(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst, SiftTierErr *err);
-
-/* Coalesced async batch read of multiple ranges of one object: coalesces nearby missing chunks and dispatches via be->ops->get_batch */
-extern SiftTierStatus sift_tier_cache_read_batch(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref,
-												 const SiftTierReadReq *reqs, int nreqs, SiftTierErr *err);
 
 extern SiftTierStatus sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err);
 
@@ -436,8 +286,6 @@ extern uint64 sift_tier_cache_slot_gen(SiftTierCache *c, const SiftTierPartRef *
  */
 extern bool sift_tier_part_eligible(const SiftPartDesc *d, int slot, int64 cutoff);
 
-/* Writes the object, checks what the store has (size, ETag, the header read back, and for a store that is a file the whole object), fills ref; the caller commits it to the directory */
-extern SiftTierStatus sift_tier_upload(SiftTierBackend *be, const char *key, const SiftTierPartSrc *part, uint32 policy_id, TimestampTz now, SiftTierPartRef *ref, SiftTierErr *err);
 extern SiftTierStatus sift_tier_upload_opts(SiftTierBackend *be, const char *key, const SiftTierPartSrc *part, uint32 policy_id, TimestampTz now, bool v2, SiftTierPartRef *ref, SiftTierErr *err);
 
 /* The whole object read back and compared with the ref: SHA-256, CRC32C and length (for sift.check and for the tests) */

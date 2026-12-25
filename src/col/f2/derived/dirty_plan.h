@@ -28,6 +28,7 @@ typedef struct SiftDerivedPartPlan
 	uint32		lookup_kinds;
 	uint32		nwords;
 	uint64	   *dirty_bits;
+	uint64		dirty_rows;
 	uint64		candidate_rows;
 	uint64		candidate_bytes;
 	uint64		est_rewrite_bytes;
@@ -42,6 +43,7 @@ typedef struct SiftDerivedDirtyPlan
 	int			nparts;
 	uint64		total_rows;
 	uint64		dirty_parts;
+	uint64		dirty_rows;
 	uint64		candidate_granules;
 	uint64		candidate_rows;
 	uint64		candidate_bytes;
@@ -59,13 +61,6 @@ typedef struct SiftDerivedDirtyPlan
 	uint64		target_gen;
 } SiftDerivedDirtyPlan;
 
-/* The bytes a refresh window is charged for a dirty part: its changed granules read plus the summary bytes expected out */
-static inline uint64
-sift_derived_part_admit_bytes(const SiftDerivedPartPlan *pp)
-{
-	return pp->candidate_bytes + pp->est_rewrite_bytes;
-}
-
 typedef enum SiftDerivedPartDisp
 {
 	SIFT_DPART_CLEAN_CARRY = 0,
@@ -76,31 +71,7 @@ typedef enum SiftDerivedPartDisp
 	SIFT_DPART_REBUILD
 } SiftDerivedPartDisp;
 
-static inline SiftDerivedPartDisp
-sift_derived_part_disp(const SiftDerivedPartPlan *pp, bool budget_defer, uint16 *defer_reasons)
-{
-	if (pp->reuse)
-		return SIFT_DPART_CLEAN_CARRY;
-	if (pp->unsettled_carry)
-	{
-		if (defer_reasons != NULL)
-			*defer_reasons |= SIFT_DDEFER_UNSETTLED_CARRY;
-		return SIFT_DPART_UNSETTLED_CARRY;
-	}
-	if (pp->before_cursor || pp->after_target)
-	{
-		if (defer_reasons != NULL)
-			*defer_reasons |= SIFT_DDEFER_CURSOR;
-		return (pp->has_old && pp->covered) ? SIFT_DPART_DEFERRED_CARRY : SIFT_DPART_DEFERRED_PENDING;
-	}
-	if (pp->budget_deferred || budget_defer)
-	{
-		if (defer_reasons != NULL)
-			*defer_reasons |= SIFT_DDEFER_BUDGET;
-		return (pp->has_old && pp->covered) ? SIFT_DPART_DEFERRED_CARRY : SIFT_DPART_DEFERRED_PENDING;
-	}
-	return pp->has_lineage ? SIFT_DPART_LINEAGE : SIFT_DPART_REBUILD;
-}
+extern SiftDerivedPartDisp sift_derived_part_disp(const SiftDerivedPartPlan *pp, bool budget_defer, uint16 *defer_reasons);
 
 extern void sift_derived_apply_carried_disp(SiftDerivedPartDisp disp, const SiftDerivedOps *ops,
 											const SiftDerivedLedger *previous, const SiftDerivedSourcePart *s,
@@ -127,11 +98,12 @@ extern void sift_derived_plan_from_sorted(Relation heap, Relation index, const S
 extern void sift_derived_report_telemetry(const SiftDerivedDirtyPlan *dplan, const SiftDerivedBuild *build,
 										  uint16 defer_reasons);
 extern void sift_derived_dirty_plan_free(SiftDerivedDirtyPlan *plan);
-extern void sift_derived_split_dirty_part(const SiftDerivedPartPlan *pp, int part_idx,
-										  const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
+extern void sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_idx,
+										  const SiftDerivedLedger *previous, uint64 att_bloom, SiftPreaggSplitOut *out);
 extern void sift_derived_split_add_part(const SiftDerivedPartPlan *pp, int part_idx,
 										const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
-extern void sift_derived_split_bisect(SiftPreaggSplitOut *split, int target_ranges);
+extern void sift_derived_split_bisect(SiftPreaggSplitOut *split, const SiftDerivedPartPlan *parts,
+									  int target_ranges);
 extern bool sift_derived_records_unsettled_carry_ok(const SiftDerivedLedger *previous, uint64 src_gen, bool by_granule);
 extern void sift_derived_note_prev_tail(const SiftDerivedLedger *previous, int pos,
 										uint64 last_prev_gen, SiftDerivedBuild *build);

@@ -90,8 +90,6 @@ extern uint64 sift_conn_inserted_rows(Relation parent_heap, Relation parent_inde
  */
 extern uint32 sift_conn_horizon(Relation parent_index);
 extern SiftConnWhy sift_conn_changed(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out);
-/* The same without the keys that only updates which kept the key touched (nkept counts their records, each an entry written for a key the index held): the keys whose parent rows ended or whose key changed, which are the ones a flag filled before the stamp may no longer tell */
-extern SiftConnWhy sift_conn_moved(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out);
 /*
  * The same, with the keys of the inserted entries (adds) of a scope relation's journal (col/scope/scope.h) as well, and only of the records of the pairs of the scope keys in tags (NULL: of every key). A
  * record carries the tag of the scope key of its pair when the journal was made for the column the tags are of; a record of no tag, and every record of a journal of another column, is of every key.
@@ -169,7 +167,6 @@ extern Size sift_fill_list_limit(void);
 extern bool sift_conn_probe_cheaper(uint64 rows, double parent_rows);
 /* ... against another way that costs read_ns (a read of the leaves of an index of the parent, say), and for asking a sift_col index of the parent (its journal index) for `rows` keys in one search */
 extern bool sift_conn_probe_cheaper_than(uint64 rows, double read_ns);
-extern bool sift_conn_journal_cheaper_than(uint64 rows, double read_ns);
 
 /* The keys of a parent table under a snapshot (col/f1/conn/keys.c): the least memory exact membership takes (a bitmap of a dense range, else a sorted array) */
 typedef struct SiftConnKeySet SiftConnKeySet;

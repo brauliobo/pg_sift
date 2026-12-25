@@ -12,7 +12,7 @@ static inline SiftDateBin
 sift_agg_datebin(const SiftAggBin *bin)
 {
 	return (SiftDateBin) {.stride_us = bin->stride_us,.origin = bin->origin,.date_source = bin->date_source,
-		.stride_status = bin->status};
+		.out_date = bin->out_date,.stride_status = bin->status};
 }
 
 /* The ERROR (message and SQLSTATE) of timestamp_bin for the status; returns for SDB_OK */

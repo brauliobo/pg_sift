@@ -40,19 +40,6 @@ typedef struct SiftWinPsSpec
 	uint64		keep;
 } SiftWinPsSpec;
 
-/* the column of the partition number in the batches, and the column of the changes of order key j */
-static inline int
-sift_win_ps_part_slot(const SiftWinPsSpec *s)
-{
-	return s->ncols;
-}
-
-static inline int
-sift_win_ps_peer_slot(const SiftWinPsSpec *s, int j)
-{
-	return s->ncols + 1 + j;
-}
-
 /* the bytes of a cell of a column of a type */
 extern size_t sift_win_ps_elem_size(SiftVecType t);
 

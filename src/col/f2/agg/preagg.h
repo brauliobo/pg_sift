@@ -59,10 +59,13 @@ extern bool sift_agg_preagg_matches(const SiftAggSpec *spec, Relation heap, Rela
 									const struct SiftPreaggFamilyMeta *family_meta, const SiftColPred *preds, int npreds,
 									bool hybrid_range, bool *hybrid_used, int *matched_cube, double *residual_frac);
 struct SiftPlanSnapshot;
+struct SiftScopeRouter;
 extern SiftStoreQuals sift_agg_preagg_scan_preds(Relation base, const ScanKeyData *keys, int nkeys);
 extern const struct SiftPlanSnapshot *sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap,
+														   const struct SiftScopeRouter *router,
 														   const SiftColPred *preds, int npreds, const uint64 **skip, int *nskip);
 extern const struct SiftPlanSnapshot *sift_agg_preagg_index_cover(SiftAggPreagg *pa, Relation heap, Relation index, Snapshot snap,
+														 const struct SiftScopeRouter *router,
 														 const ScanKeyData *keys, int nkeys, const uint64 **skip, int *nskip);
 extern void sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base);
 extern bool sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part, const struct SiftColSchema *schema, bool visible);

@@ -50,10 +50,5 @@ extern SiftWinVarLoc sift_win_var_write(MemoryContext cxt, BufFile **var_spill, 
 /* Restore a spilled varlena Datum (or text when is_str) from var_spill into tmp_cx */
 extern Datum sift_win_var_read(BufFile *var_spill, const SiftWinVarLoc *loc, bool is_str, MemoryContext tmp_cx);
 
-static inline text *
-sift_win_dict_get(const SiftWinDict *d, uint32 code)
-{
-	return d->vals[code];
-}
 
 #endif							/* SIFT_AGG_WIN_DICT_H */

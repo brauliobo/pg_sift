@@ -81,19 +81,6 @@ extern SiftPlan *sift_plan_bind(SiftIndexState *st, SiftQuery **queries, int nqu
 extern SiftPlan *sift_plan_bind_bridge(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, const SiftTidBridge *bridge);
 
 /*
- * A ranked plan reads a wide leaf as the few terms with the largest bounds until a search finds that the others could change a result
- * (sift_plan_tail_settled, with the K-th score of a search of those terms); sift_plan_widen then reads the terms that could (bm25/tail.c), all of them
- * for a theta of -infinity, which the unranked iteration and the counts need from the start (they widen the plan themselves).
- */
-extern void sift_plan_widen(SiftPlan *plan, float4 theta);
-extern bool sift_plan_tail_settled(const SiftPlan *plan, float4 theta);
-/* The terms the plan leaves out reach the bound of those it reads: no search of them can settle it, so it is widened at once (bm25/tail.c) */
-extern bool sift_plan_tail_doomed(const SiftPlan *plan);
-/* A leaf weighed from the memo (bm25/wmemo.c) is widened to the K-th score the memo has for k hits, or gets its top terms; and a search remembers its K-th score */
-extern bool sift_plan_warm_begin(SiftPlan *plan, int64 k);
-extern void sift_plan_remember_theta(const SiftPlan *plan, int64 k, float4 theta);
-
-/*
  * Restricts the ranked search to the tuples the filter keeps, a superset of those that pass the
  * caller's own quals: superblocks, blocks and documents it drops are never bounded, scored or
  * verified. Call before sift_rank_begin; the filter must outlive the ranker. Iteration and counts
@@ -107,8 +94,6 @@ extern void sift_plan_set_filter(SiftPlan *plan, const SiftFilter *filter);
  * iterator also restricts matches to the bridge. A lossy page keeps every offset of the page: the caller's own verification stays the judge of a tuple.
  */
 extern void sift_plan_set_tidbridge(SiftPlan *plan, const SiftTidBridge *bridge);
-/* Reads the term blobs of the plan's leaves in all its segments as one batch of reads, before the searches open them */
-extern void sift_plan_prefetch_blobs(const SiftPlan *plan);
 /* Tests of INCLUDE columns the ranker applies to the docs of a block; they must outlive the plan */
 extern void sift_plan_set_attrs(SiftPlan *plan, const SiftAttrTest *tests, int n);
 
@@ -286,6 +271,33 @@ extern int64 sift_eval_count(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, 
 /* The same over the superblock ranges next hands out (next may be NULL: all) */
 extern int64 sift_eval_count_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
 									SiftNextRangeFn next, void *next_arg);
+
+/*
+ * Grouped count(*) over int-like INCLUDE columns (bm25/count.c):
+ * keys[g * nkeys + k] holds the int64 value of group g's k-th key (0 when NULL),
+ * nulls[g] has bit k set when key k is NULL, counts[g] is the visible row count.
+ */
+typedef struct SiftGroupCounts
+{
+	int			nkeys;
+	int			ngroups;
+	int			cap;
+	uint32		htcap;
+	int64	   *keys;
+	uint8	   *nulls;
+	int64	   *counts;
+	uint32	   *slots;			/* 1-based index into keys/nulls/counts, 0 = empty */
+} SiftGroupCounts;
+
+/*
+ * Heap fallback for grouped count: verifies visibility, residual quals and (when want_doc)
+ * returns the indexed text in *doc; on success fills keys[0..nkeys-1] (0 when NULL) and *nullmask.
+ */
+typedef bool (*SiftGroupVerifyFn) (void *arg, ItemPointer tid, bool want_doc, text **doc,
+								   int64 *keys, uint8 *nullmask);
+
+extern int64 sift_eval_count_grouped(SiftPlan *plan, SiftVis *vis, const int *gcols, int ngcols,
+									 SiftGroupVerifyFn verify, void *arg, SiftGroupCounts *gc);
 
 /*
  * The visible matches page by page in heap order, what sift_eval_count counts: fn gets the offsets

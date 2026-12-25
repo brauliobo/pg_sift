@@ -36,6 +36,9 @@ extern void sift_agg_json_append_scankeys(List *jsonqual, Oid reloid, bool is_ta
 struct SiftAggRel;
 struct SiftAggSpec;
 
+/* Fast AST check: whether n mentions any jsonb value or virtual/system Var attribute. */
+extern bool sift_agg_expr_has_jsonb(Node *n);
+
 /*
  * Match a 2-arm OR clause of the form ($n IS [NOT] NULL OR other) (in either arm order) on a PARAM_EXTERN with !argisrow.
  * Returns the non-guard arm (and stores the NullTest in *guard_out when non-NULL), or NULL.

@@ -80,9 +80,7 @@
 #define SIFT_CGORD_SUBS	(SIFT_CGORD_ROWS_FINE / SIFT_CGORD_SUB)
 #define SIFT_CGORD_SEEK_MAX_PCT	115	/* the limit gord_seek_pct: the writer keeps the seekable form of a chunk where it takes at most this many percent of the bytes of the plain one */
 #define SIFT_CGORD_RUNS_SHIFT	16		/* SiftCGOrdDir.pad bits 16..23, in a compact chunk of a grouped block: the groups after the first that start in the chunk */
-#define SIFT_CGORD_ANCHORS(pad)	(((pad) >> SIFT_CGORD_RUNS_SHIFT) & 0xFFu)
 /* what follows the addresses of such a chunk: n positions (u16, padded to 8) and n exact keys, the first key of each of those groups in it */
-#define SIFT_CGORD_ANCHOR_BYTES(n)	((n) == 0 ? (uint64) 0 : (((uint64) (n) * 2 + 7) & ~(uint64) 7) + (uint64) (n) * 8)
 #define SIFT_CGORD_L_WHOLE	0		/* the layouts of sift_cgord_build */
 #define SIFT_CGORD_L_COMPACT	1		/* every chunk of the middle of the order compact */
 #define SIFT_CGORD_L_AUTO	2		/* each chunk of the middle compact where that is at least a fifth smaller than the whole one */
@@ -214,7 +212,8 @@ typedef struct SiftCGOrdDir
  * layout: SIFT_CGORD_L_COMPACT writes a block of version 4 when the segment has more than 8 * SIFT_CGORD_ENDS (32,768) values and dense is set, else the whole order;
  * SIFT_CGORD_L_AUTO the same with a compact chunk only where it is at least a fifth smaller than the whole one (a block with none is the whole order).
  */
-extern void sift_cgord_build(SiftEntSrc *src, uint32 nvals, uint32 nnull, bool dense, bool ends, int layout, SiftBlob *out);
+typedef uint32 (*SiftEntSrcReadFn) (SiftEntSrc *r, SiftEnt *out, uint32 m);
+extern void sift_rs_cgord_build(SiftEntSrc *src, SiftEntSrcReadFn read_fn, uint32 nvals, uint32 nnull, bool dense, bool ends, int layout, SiftBlob *out);
 /* The rows of the complete plain block of the leaf, which a grouped block may name its entries by position in (the rows with no group are among them) */
 typedef struct SiftCGOrdPlain
 {
@@ -241,7 +240,7 @@ extern int sift_cgord_str_order(const char *a, uint32 la, const char *b, uint32 
 extern uint32 *sift_cgord_text_order(const SiftCDict *d, uint32 collid);
 /* The rank of each code among the strings in the order of `order` (nstr of them, palloc'd): what the keys of the entries of the block are mapped to when they are sealed */
 extern int64 *sift_cgord_text_ranks(const uint32 *order, uint32 nstr);
-extern void sift_cgord_build_text(SiftEntSrc *src, uint32 nvals, uint32 nnull, const SiftCDict *d, uint32 collid, const uint32 *order, bool dense, bool perm, SiftBlob *out);
+extern void sift_rs_cgord_build_text(SiftEntSrc *src, SiftEntSrcReadFn read_fn, uint32 nvals, uint32 nnull, const SiftCDict *d, uint32 collid, const uint32 *order, bool dense, bool perm, SiftBlob *out);
 /* Where the decode of a front coded block of strings stands: the next string to decode, its place in the block, and the bytes of the string before it, which out holds */
 typedef struct SiftCStrPos
 {
@@ -329,7 +328,6 @@ typedef struct SiftCGOrdGrpRun
 } SiftCGOrdGrpRun;
 
 /* the state before the first group of a block whose header was parsed */
-#define SIFT_CGORD_GRPRUN(h)	((SiftCGOrdGrpRun) {0, (h)->values, 0, false})
 /* The n groups e that follow those checked: false when they are out of the block, not ascending, or do not tile the entries; _done: after the last group, that they tile all of them */
 extern bool sift_cgord_groups_check(const SiftCGOrdHdr *h, SiftCGOrdGrpRun *st, const SiftCGOrdGrp *e, uint32 n);
 /* The bytes of the table of groups of a block whose header was parsed */
@@ -343,11 +341,6 @@ extern bool sift_cgord_groups_done(const SiftCGOrdHdr *h, const SiftCGOrdGrpRun 
 extern bool sift_cgord_dirent(const uint8 *ent, const SiftCGOrdHdr *h, uint64 len, uint32 c, SiftCGOrdDir *d);
 
 /* Entries of chunk c: crows, or what is left in the last one */
-static inline uint32
-sift_cgord_chunk_rows(const SiftCGOrdHdr *h, uint32 c)
-{
-	return c + 1 < h->chunks ? h->crows : h->entries - c * h->crows;
-}
 
 /* The writer's helpers shared by col/f1/gorder/gorder.c and col/f1/gorder/seek.c: zero bytes to a multiple of 8, the codes of the addresses of a chunk (block << ob | offset into dv, and ob), and the chunk as a seekable one (false, nothing kept, when its addresses do not fit) */
 extern uint32 sift_cgord_addr_codes(const int64 *av, uint32 m, int64 *dv);

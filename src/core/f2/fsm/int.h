@@ -94,23 +94,6 @@ sift_fsm_window_forget(Page root, int cls)
 		FSMV2(root)->window_prev[slot] = InvalidBlockNumber;
 }
 
-static inline Size
-sift_fsm_root_prefix(Page root)
-{
-	return SIFT_FSM_SLAB_ARRAY_OFF + SLABS(root)->nslabs * sizeof(SiftFsmSlab);
-}
-
-static inline bool
-sift_fsm_root_layout_ok(Page root)
-{
-	const PageHeaderData *h = (const PageHeaderData *) root;
-
-	if (FSMM(root)->magic != SIFT_FSM_MAGIC || FSMM(root)->version != SIFT_FSM_VERSION)
-		return false;
-	return (sift_fsm_root_has_replay_fence(root) || h->pd_upper == SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF) &&
-		SiftPageGetUsed(root) == sift_fsm_root_prefix(root);
-}
-
 static inline void
 sift_fsm_window_popped(Page root, int cls, BlockNumber head)
 {
@@ -120,8 +103,6 @@ sift_fsm_window_popped(Page root, int cls, BlockNumber head)
 		FSMV2(root)->window_prev[slot] = InvalidBlockNumber;
 }
 
-extern void sift_fsm_root_v2_init(Page root, SiftFsmRootV2 summary);
-extern void sift_fsm_root_struct_init(Page root);
 extern Page sift_fsm_xlog_root(Relation rel, SiftXlog *x);
 extern void sift_fsm_release_mvcc_in(Relation rel, SiftXlog *x, Page root, const SiftExtent *ext, int n, FullTransactionId safexid);
 
@@ -165,9 +146,6 @@ typedef struct ExtVec
 } ExtVec;
 
 extern void sift_fsm_extvec_add(ExtVec *e, BlockNumber start, uint32 nblocks, FullTransactionId safexid);
-extern int	sift_fsm_ext_cmp(const void *a, const void *b);
-/* The extents of v by start */
-extern void sift_fsm_ext_sort(ExtVec *v);
 extern void sift_fsm_check_root(Relation rel, Buffer buf);
 extern BlockNumber sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *out, ExtVec *pages);
 
@@ -191,47 +169,11 @@ extern bool sift_fsm_pop_class_try(FsmCtx *c, SiftXlog *x, int cls, SiftFsmExten
 extern uint32 sift_fsm_push_free_run_step(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32 n, uint32 holdoff);
 extern void sift_fsm_prepare_release_try(FsmCtx *c, uint32 holdoff);
 extern BlockNumber sift_fsm_alloc_meta_page_try(FsmCtx *c, bool *grew, uint32 holdoff);
-typedef struct FsmOutput
-{
-	SiftSpool  *stream;
-	Size		n;
-	Size		matched;
-} FsmOutput;
-
-typedef struct FsmPending
-{
-	SiftSpool  *stream;
-	Size		n;
-	uint64		blocks;
-	SiftFsmRootV2 summary;
-} FsmPending;
-
-extern void sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExtent home,
-									  const BlockNumber *take_root, int ntake_root, SiftSpool *put_root,
-									  const BlockNumber *heads, const FsmOutput *byclass, const bool *keep, bool meta_only,
-									  BlockNumber qhead, BlockNumber qtail, const FsmPending *pending, BlockNumber *new_hw, BlockNumber cut, uint32 holdoff);
-extern void sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists,
-											 const FsmOutput *byclass, const bool *keep, bool meta_only,
-											 const FsmPending *pending, const BlockNumber *taken,
-											 BlockNumber *heads, BlockNumber *qhead, BlockNumber *qtail,
-											 uint32 holdoff);
 extern void sift_fsm_ctx_try(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff);
 typedef struct ReclaimArg { BlockNumber *new_hw; uint64 freed; } ReclaimArg;
 extern void sift_fsm_reclaim_cb(FsmCtx *c, void *arg);
 extern void sift_fsm_extend_high_water_try(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32 n, uint32 holdoff);
 extern void sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, uint16 blocked, bool cut, uint32 holdoff);
-
-static inline int
-sift_fsm_queue_pages_for(Size n)
-{
-	return (int) ((n + SIFT_FSM_QUEUE_CAP - 1) / SIFT_FSM_QUEUE_CAP);
-}
-
-static inline int
-sift_fsm_pages_for(Size n)
-{
-	return (int) ((n + SIFT_FSM_PAGE_CAP - 1) / SIFT_FSM_PAGE_CAP);
-}
 extern void sift_fsm_ctx_exclusive(FsmCtx *c);
 extern void sift_fsm_root_seal(Page page);
 extern bool sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent *e, BlockNumber *emptied);
@@ -281,14 +223,11 @@ extern void sift_fsm_preview_cut(FsmCtx *c, void *arg);
 extern uint64 sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw);
 
 /* fsm/slab.c: the slabs of the root and the claim of a slab */
-extern void sift_fsm_slab_init(SiftFsmSlab *s, BlockNumber start, uint32 nblocks);
 /* At most cap slabs, each of 1 to SIFT_FSM_META_SLAB blocks inside the relation's block numbers */
-extern bool sift_fsm_slabs_ok(const SiftFsmSlabTable *t, uint32 cap);
 extern SiftFsmSlab *sift_fsm_slab_insert(SiftFsmSlabTable *t, BlockNumber start, uint32 nblocks);
 extern void sift_fsm_slab_add(Page root, BlockNumber start, uint32 nblocks);
-extern const SiftFsmSlab *sift_fsm_slab_ending_at(const SiftFsmSlabTable *t, BlockNumber end);
+extern uint64 sift_fsm_tail_blocks_and_slab(Relation rel, BlockNumber hw, BlockNumber nblocks, bool *has_end_slab);
 extern uint32 sift_fsm_slab_used(const SiftFsmSlab *s);
-extern uint32 sift_fsm_slab_used_prefix(const SiftFsmSlab *s);
 extern void sift_fsm_claim_slab(FsmCtx *c);
 extern void sift_fsm_adopt_slabs(FsmCtx *c, const SiftExtent *ext, int n);
 extern int	sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost);
@@ -304,7 +243,6 @@ extern BlockNumber sift_fsm_dir_take(SiftFsmSlabDir *d);
 extern SiftFsmSlab *sift_fsm_slab_pick(Relation rel, SiftXlog *x, Page root, Page *page);
 extern void sift_fsm_slab_page_seal(Page page);
 extern void sift_fsm_slab_take_window(Relation rel, SiftXlog *x, Page root, int n, BlockNumber *lo, uint32 *mask);
-extern void sift_fsm_dir_claim(SiftFsmSlabDir *d, BlockNumber blk);
 extern void sift_fsm_dir_put(SiftFsmSlabDir *d, BlockNumber blk);
 extern void sift_fsm_dir_add(SiftFsmSlabDir *d, FsmCtx *c, BlockNumber start, uint32 nblocks);
 
@@ -330,14 +268,20 @@ sift_fsm_meta_reserve(uint32 nslabs)
 	return nslabs <= SIFT_FSM_SMALL_SLAB_LIMIT ? SIFT_FSM_SMALL_META_RESERVE : SIFT_FSM_META_RESERVE;
 }
 
-/* Size the next metadata slab from live slab blocks so trimmed small stubs do not jump straight to large slabs. */
+/* Hysteresis threshold for claiming a new metadata slab: larger indexes trim to SIFT_FSM_META_RESERVE (16) and grow below SIFT_FSM_SMALL_META_RESERVE (8). */
+#define SIFT_FSM_META_GROW_RESERVE	SIFT_FSM_SMALL_META_RESERVE
+
+/* Size the next metadata slab from live slab blocks; once past the small-slab limit, keep it strictly above the reserve. */
 static inline uint32
 sift_fsm_next_slab_blocks(const SiftFsmSlabTable *t)
 {
-	uint32		total = 0, n = SIFT_FSM_SLAB_FIRST;
+	uint32		total = 0,
+				n = SIFT_FSM_SLAB_FIRST;
 
 	for (uint32 i = 0; i < t->nslabs; i++)
 		total += t->slab[i].nblocks;
+	if (t->nslabs + 1 > SIFT_FSM_SMALL_SLAB_LIMIT)
+		total = Max(total, sift_fsm_meta_reserve(t->nslabs + 1) + 1);
 	while (n < total && n < SIFT_FSM_META_SLAB)
 		n *= 2;
 	return n;
@@ -345,13 +289,18 @@ sift_fsm_next_slab_blocks(const SiftFsmSlabTable *t)
 
 /* Makes metadata blocks available: the matured pages of the queue go back to the bitmaps first, a new slab is claimed only when the free blocks are still under the reserve */
 extern void sift_fsm_grow_meta(FsmCtx *c);
-extern bool sift_fsm_below_reserve(FsmCtx *c);
 
 /* The slabs past the second whose every block is free go back to the data zone (one record each), a page of the chain with its last slab; the number of blocks returned */
 extern Buffer sift_fsm_chain_read_buf(Relation rel, BlockNumber blk, int mode);
 extern int	sift_fsm_table_find(const SiftFsmSlabTable *t, BlockNumber blk);
-extern bool sift_fsm_slab_all_free(const SiftFsmSlab *s);
-extern bool sift_fsm_may_recycle_empty(FsmCtx *c);
+static inline bool
+sift_fsm_root_may_recycle(const SiftFsmMetaPageData *m, const SiftFsmSlabTable *t)
+{
+	const uint32 reserve = sift_fsm_meta_reserve(t->nslabs);
+
+	return ((t->chain != 0 || t->nslabs > SIFT_FSM_KEEP_SLABS) && m->meta_free_count > reserve) ||
+		((t->chain != 0 || t->nslabs > 1) && m->meta_free_count >= reserve + SIFT_TAIL_SHRINK_MIN_BLOCKS);
+}
 extern uint32 sift_fsm_recycle_slabs_batch(FsmCtx *c, uint32 limit, bool truncating);
 extern uint32 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit);
 extern uint32 sift_fsm_trim_slab_suffixes(FsmCtx *c, uint32 limit);
@@ -361,13 +310,6 @@ extern uint32 sift_fsm_reclaim_online_slabs(FsmCtx *c, uint32 limit);
 extern void sift_fsm_recycle_tail_slabs(FsmCtx *c);
 extern BlockNumber sift_fsm_rehome_list_page(FsmCtx *c, int cls, BlockNumber prev, BlockNumber blk);
 extern bool sift_fsm_meta_move_active(Relation rel);
-extern uint32 sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages, bool exclusive);
-extern uint64 sift_fsm_root_reusable(const SiftFsmMetaPageData *m);
-
-/* The slabs with no page in use, as many as leave the reserve free in the others, for the shrink of the file that cuts the tail; dropped from the root with sift_fsm_slabs_drop */
-extern void sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, BlockNumber end, bool trim_inner, ExtVec *out);
-extern void sift_fsm_slabs_drop(Page root, const ExtVec *idle);
-
 /* fsm/release_guard.c: a release that names a block twice, or one that is no data or metadata block, is an error at the caller that made it */
 extern void sift_fsm_release_guard(Relation rel, Page root, const SiftExtent *ext, int n);
 

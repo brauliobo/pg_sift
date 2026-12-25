@@ -9,10 +9,10 @@
 #ifndef SIFT_LOOKUP_RAW_CUBE_H
 #define SIFT_LOOKUP_RAW_CUBE_H
 
-#include "utils/hsearch.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/rdep.h"
+#include "host_pg/ffi_pg.h"
 
 typedef struct SiftLookupDictKey
 {
@@ -27,18 +27,15 @@ typedef struct SiftLookupDictEntry
 	uint32		code;
 } SiftLookupDictEntry;
 
-extern HTAB *sift_lookup_dict_create(MemoryContext cx, const char *name);
-extern bool sift_lookup_dict_intern(HTAB *ht, SiftPartBuf *entries, uint64 *dict_bytes,
-									MemoryContext cx, const char *p, uint32 len,
-									uint32 hash, uint32 *code_out);
-extern uint32 *sift_lookup_dict_write(SiftPartBuf *dict, SiftPartBuf *out);
+extern SiftStatus sift_rs_lookup_dict_new(uint64 max_bytes, void **out, SiftErrBuf *err);
+extern void sift_rs_lookup_dict_free(void *h);
+extern SiftStatus sift_rs_lookup_dict_intern(void *h, const char *bytes, uint32 len,
+											 uint32 *code_out, bool *ok_out, SiftErrBuf *err);
+extern uint64 sift_rs_lookup_dict_used_bytes(const void *h);
+extern SiftStatus sift_rs_lookup_dict_finish(const void *h, uint8 **wire_out, uint64 *wire_len_out,
+											 uint32 **rank_out, uint32 *nrank_out, SiftErrBuf *err);
 extern bool sift_lookup_elem_str(const SiftColIn *c, const SiftDictEnc *dict, uint32 e,
 								 const char **p, uint32 *len);
-extern bool sift_lookup_dict_decode(char *data, uint32 len, int out_idx, bool check_sorted,
-									SiftPartDict *dict);
-
-#define SIFT_LOOKUP_RAW_MAGIC	UINT32_C(0x43574152)	/* "RAWC" */
-#define SIFT_LOOKUP_RAW_VERSION	1
 
 typedef struct SiftLookupRawHdr
 {

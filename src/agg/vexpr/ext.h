@@ -66,8 +66,6 @@ extern void vx_ext_cast_to_datum(MemoryContext bcx, SiftVec *d, const SiftVec *a
 extern void vx_ext_cmp_str(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool bk, SiftCmpOp cmp, Oid collid, const uint64 *act, uint16 n, uint64 *true_out);
 extern void vx_ext_cmp_numeric(const SiftVec *a, const SiftVec *b, SiftCmpOp cmp, const uint64 *act, uint16 n, uint64 *true_out);
 extern void vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, uint8 *scratch, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f);
-extern bool vx_ext_unit_of(const char *s, int *unit);
-extern bool vx_ext_field_of(const char *s, int *field);
 
 #pragma GCC visibility pop
 

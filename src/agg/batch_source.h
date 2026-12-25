@@ -136,4 +136,19 @@ extern SiftAggVexpr *sift_agg_vexpr_dup(MemoryContext cx, const SiftAggVexpr *qu
 /* A source calls this on a batch before sift_agg_vexpr_filter: the instants of the timestamps of the batch are the zone a program that reads one covers */
 extern void sift_agg_vexpr_cover(const SiftAggVexpr *quals, const SiftAggInput *in, const SiftAggBatch *b);
 
+static inline void
+sift_agg_release_src_cx(SiftAggSource **src, MemoryContext *cx)
+{
+	if (*src != NULL)
+	{
+		(*src)->close(*src);
+		*src = NULL;
+	}
+	if (*cx != NULL)
+	{
+		MemoryContextDelete(*cx);
+		*cx = NULL;
+	}
+}
+
 #endif							/* SIFT_AGG_BATCH_SOURCE_H */

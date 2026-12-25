@@ -45,6 +45,7 @@ typedef struct SiftDateBin
 	int64		stride_us;
 	int64		origin;
 	bool		date_source;
+	bool		out_date;
 	SiftDateBinStatus stride_status;	/* what the stride and the origin raise for any finite source */
 } SiftDateBin;
 

@@ -32,7 +32,7 @@ sift_shm_dsa_attach(SiftShmDsa *shared, int tranche, dsa_area **local, MemoryCon
 				   pg_on_exit_callback leave, Datum arg)
 {
 	MemoryContext old = CurrentMemoryContext;
-	dsa_area   *a;
+	dsa_area   *volatile a = NULL;
 	uint32		holdoff;
 
 	if (*local != NULL || sift_shm_is_exiting())
@@ -83,9 +83,11 @@ sift_shm_dsa_attach(SiftShmDsa *shared, int tranche, dsa_area **local, MemoryCon
 		if (!shortage)
 			PG_RE_THROW();
 		FlushErrorState();
-		return NULL;
+		a = NULL;
 	}
 	PG_END_TRY();
+	if (a == NULL)
+		return NULL;
 	*local = a;
 	shared->users++;
 	LWLockRelease(&shared->lock);

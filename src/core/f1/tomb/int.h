@@ -23,7 +23,6 @@ extern void tomb_read_page(Relation rel, uint64 gen, BlockNumber blk, uint32 fro
 						   bool published, uint64 remaining, SiftTombPageRead *read);
 extern bool tomb_table_count(Relation rel, const SiftSegEntry *e, const SiftTombLog *t, uint64 *n);
 /* The run of entries for key in the sorted array a: its first element and length */
-extern const SiftTomb *tomb_find_run(const SiftTomb *a, uint32 na, uint64 key, uint32 *n);
 
 /* Sets the bit of the heap offset of key in the page mask; an offset no heap page holds is damage */
 static inline void

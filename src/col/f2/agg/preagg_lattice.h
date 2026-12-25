@@ -7,7 +7,9 @@
 #include <float.h>
 #include <math.h>
 
+#include "agg/datum.h"
 #include "col/api/schema.h"
+#include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/preagg/v2_compat.h"
 
@@ -175,30 +177,11 @@ sift_preagg_elem_cube_per_cell(const SiftPreaggCubeDesc *cd, bool has_dist)
 	return per_cell * SIFT_PREAGG_CELL_DECODE_SCALE;
 }
 
-/*
- * The cells one arm decodes from a cube when a bound keeps a fraction of the cube's leading-dimension keys. Cells
- * sort by their dimensions, so a block holding k distinct leading keys decodes unless the bound drops all k.
- */
-typedef struct SiftPreaggCubeRead
-{
-	double		cells;			/* cells of the cube */
-	uint32		blocks;			/* sampled decode blocks, 0: unknown, every cell decodes */
-	uint32		lead_keys;		/* distinct leading keys per sampled block, summed */
-	double		lead_sel;		/* fraction of the leading keys the bound keeps */
-} SiftPreaggCubeRead;
-
 /* Work of reading and checking one summary page, in raw element work like sift_preagg_elem_cube_per_cell. */
 #define SIFT_PREAGG_PAGE_READ_WORK 750.0
 
-static inline double
-sift_preagg_cube_read_cells(const SiftPreaggCubeRead *r)
-{
-	const double keys_per_block = r->blocks > 0 ? (double) r->lead_keys / (double) r->blocks : 0.0;
-
-	if (keys_per_block <= 0.0 || r->lead_sel >= 1.0)
-		return r->cells;
-	return r->cells * (1.0 - pow(1.0 - Max(r->lead_sel, 0.0), keys_per_block));
-}
+/* PG cost per unit of sift_preagg_stored_read_work. */
+#define SIFT_PREAGG_STORED_WORK_COST 0.000192
 
 /* Work of a stored read: every page of the summaries it opens plus the cells its arms decode. */
 static inline double
@@ -232,20 +215,6 @@ typedef struct SiftMapPreaggWorkEst
 	bool		exceeds_raw;
 } SiftMapPreaggWorkEst;
 
-/*
- * Pruned cube cell estimate shared between plan-time costing and runtime
- * pre-open budgeting so both stages scale stored cells by the same pruned-row
- * share that sized the raw budget.
- */
-static inline double
-sift_preagg_pruned_cells(double total_cells, double pruned_share, double min_cells)
-{
-	const double share = pruned_share > 0.0 && pruned_share < 1.0 ? pruned_share : 1.0;
-	const double est = total_cells * share;
-
-	return est < min_cells ? min_cells : est;
-}
-
 static inline SiftMapPreaggWorkEst
 sift_preagg_elem_work_est(const SiftPreaggCubeDesc *cd, uint64 base_rows,
 						  double match_frac, double row_elems, double kept_cells, bool has_dist)
@@ -256,6 +225,21 @@ sift_preagg_elem_work_est(const SiftPreaggCubeDesc *cd, uint64 base_rows,
 	est.kept_cells = kept_cells;
 	est.cell_work = kept_cells * sift_preagg_elem_cube_per_cell(cd, has_dist);
 	est.raw_budget = sift_preagg_elem_raw_budget(base_rows, match_frac, row_elems);
+	est.exceeds_raw = kept_cells >= 64.0 && est.raw_budget > 0.0 && est.cell_work >= est.raw_budget;
+	return est;
+}
+
+/* Filtered SoA read: matched cells decode fully; non-matching cells in kept blocks pay SIFT_PREAGG_FILTERED_CELL_SHARE. */
+static inline SiftMapPreaggWorkEst
+sift_preagg_elem_filtered_work_est(const SiftPreaggCubeDesc *cd, uint64 base_rows,
+								   double match_frac, double row_elems, double kept_cells,
+								   double matched_cells, bool has_dist)
+{
+	SiftMapPreaggWorkEst est = sift_preagg_elem_work_est(cd, base_rows, match_frac, row_elems, kept_cells, has_dist);
+	const double per_cell = sift_preagg_elem_cube_per_cell(cd, has_dist);
+	const double matched = kept_cells < matched_cells ? kept_cells : matched_cells;
+
+	est.cell_work = matched * per_cell + (kept_cells - matched) * per_cell * SIFT_PREAGG_FILTERED_CELL_SHARE;
 	est.exceeds_raw = kept_cells >= 64.0 && est.raw_budget > 0.0 && est.cell_work >= est.raw_budget;
 	return est;
 }
@@ -273,6 +257,85 @@ sift_preagg_elem_cube_beats_raw(const SiftPreaggCubeDesc *cd, uint32 ncells,
 	if (ncells < 64 || elems <= 0.0)
 		return true;
 	return (double) ncells * sift_preagg_elem_cube_per_cell(cd, has_dist) < elems * SIFT_PREAGG_RAW_ELEM_WORK;
+}
+
+static inline SiftPreaggReads
+sift_agg_preagg_reads_for_aggs(const SiftPreaggCubeDesc *cd, const SiftAggCall *aggs, int naggs,
+							   const int *meas_idx, int nn_meas, bool has_bin, bool has_dist, bool per_fact)
+{
+	SiftPreaggReads reads = {.dist = has_dist ? ~UINT32_C(0) : 0,.per_fact = per_fact};
+
+	for (int j = 0; j < naggs; j++)
+	{
+		const int	meas = meas_idx[j];
+		const SiftAggCall *a = &aggs[j];
+
+		if (meas >= 0 && meas < SIFT_PREAGG_MAX_MEAS)
+		{
+			const uint32 bit = UINT32_C(1) << meas;
+
+			reads.meas |= bit;
+			if (a->kind == SAGG_MIN || a->kind == SAGG_MAX || a->kind == SAGG_BOOL_OR || a->kind == SAGG_BOOL_AND)
+				reads.minmax |= bit;
+			if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_agg_class(a->arg.typid) == SAGG_C_F64)
+				reads.float_sum |= bit;
+		}
+	}
+	if (nn_meas >= 0 && nn_meas < SIFT_PREAGG_MAX_MEAS)
+		reads.meas |= UINT32_C(1) << nn_meas;
+	if (has_bin && cd->bin_meas > 0)
+		reads.meas |= UINT32_C(1) << (cd->bin_meas - 1);
+	return reads;
+}
+
+static inline bool
+sift_preagg_is_month_dim(SiftPreaggDimKind kind)
+{
+	return kind == SIFT_PDIM_MONTH ||
+		kind == SIFT_PDIM_DATE_MONTH ||
+		kind == SIFT_PDIM_TS_MONTH;
+}
+
+static inline bool
+sift_preagg_is_month_dim_for_col(SiftPreaggDimKind kind, SiftColType ct)
+{
+	if (ct == SIFT_COLT_DATE)
+		return kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH;
+	if (ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ)
+		return kind == SIFT_PDIM_TS_MONTH;
+	return sift_preagg_is_month_dim(kind);
+}
+
+static inline SiftPreaggDimKind
+sift_preagg_day_dim_for_col(SiftColType ct)
+{
+	if (ct == SIFT_COLT_DATE)
+		return SIFT_PDIM_DATE_DAY;
+	if (ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ)
+		return SIFT_PDIM_TS_DAY;
+	return (SiftPreaggDimKind) 0;
+}
+
+static inline bool
+sift_preagg_cube_has_day_or_month_dim(const SiftPreaggCubeDesc *cd,
+									  const SiftColSchema *schema,
+									  int leaf, bool day_ok, bool month_ok)
+{
+	const SiftColType		ct = schema->cols[leaf].type;
+	const SiftPreaggDimKind day_kind = day_ok ? sift_preagg_day_dim_for_col(ct) : (SiftPreaggDimKind) 0;
+
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		const SiftPreaggDimKind k = cd->dim_kind[d];
+
+		if (cd->dim_leaf[d] != leaf)
+			continue;
+		if (day_kind != 0 && k == day_kind)
+			return true;
+		if (month_ok && sift_preagg_is_month_dim_for_col(k, ct))
+			return true;
+	}
+	return false;
 }
 
 #endif

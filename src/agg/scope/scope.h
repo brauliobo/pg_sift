@@ -36,6 +36,7 @@ typedef enum ScopeColKind
 	SCOPE_COL_PERIOD,
 	SCOPE_COL_LOOKUP,
 	SCOPE_COL_BIN_BAND,
+	SCOPE_COL_LC_STR,
 	SCOPE_COL_KIND_COUNT
 } ScopeColKind;
 
@@ -56,6 +57,24 @@ scope_col_idx(int col, ScopeColKind kind)
 
 #define SCOPE_TOPK_MAX	1000
 #define SCOPE_MAX_BIN_BANDS 6
+#define SCOPE_MAX_LC_FILTERS 16
+#define SCOPE_MAX_LC_COLS 32
+
+typedef enum ScopeLcFilterOp
+{
+	SLC_FLT_EQ = 0,
+	SLC_FLT_NE = 1,
+	SLC_FLT_IS_NULL = 2,
+	SLC_FLT_IS_NOT_NULL = 3
+} ScopeLcFilterOp;
+
+typedef struct ScopeListCubeFilter
+{
+	uint8		str_idx;
+	uint8		op;
+	uint8		is_where;
+	int16		val_idx;
+} ScopeListCubeFilter;
 #define SCOPE_FCLAUSE_DIST_DIM 0x0400
 #define SCOPE_FCLAUSE_DIST_NOTNULL 0x0800
 #define SCOPE_FCLAUSE_ARR_FLAG 0x1000
@@ -79,6 +98,8 @@ typedef struct ScopeDimFilter
 	uint8		neg;
 	int64		ival;
 	int			str_idx;
+	Oid			funcid;
+	Oid			collid;
 } ScopeDimFilter;
 
 typedef struct ScopeDimGroup
@@ -191,6 +212,7 @@ typedef struct ScopeSpec
 	Oid			fetch_index;	/* topk: the unique index of the facts its rows are fetched by for the columns no leaf holds */
 	int			fetch_col;		/* topk: the index column of its key */
 	bool		map_each;		/* CROSS JOIN LATERAL jsonb_each(map): expand stored complete map slots */
+	bool		map_distinct_id;	/* runtime proof: active map slots map injectively per dim cell for count(DISTINCT id) */
 	int			nmap_groups;	/* number of SCOPE_COL_MAP_KEY columns */
 	int			nmap_active;	/* number of surviving stored map slots */
 	uint8		map_slots[SIFT_SCOPE_LAYOUT_MEAS];
@@ -198,7 +220,12 @@ typedef struct ScopeSpec
 	List	   *map_slot_vals;	/* nmap_active lists of nmap_groups pre-evaluated Consts */
 	bool		has_member_cover;	/* runtime proof: fact.member = ANY(array) covers all live members */
 	bool		has_member_rel;		/* runtime proof: materialized CTE child equals all live members */
-	bool		has_member_subset;	/* with has_member_rel: prove M(K) subset D (covering semi-join) */
+	bool		has_member_subset;	/* with has_member_rel/has_cover_probe: prove M(K) subset D (covering semi-join) */
+	bool		has_cover_probe;	/* runtime proof: 2-leg UNION covering semi-join proved via direct btree probes */
+	Oid			cover_scope_ix;		/* sift_scope index OID matched to the covering 2-leg UNION */
+	int32		cover_scope_ord;	/* scope ordinal within cover_scope_ix */
+	int64		cover_key;			/* bound constant key of the covering 2-leg UNION */
+	bool		fallback_final;		/* fallback child already outputs out->reltarget (HAVING + projection applied) */
 	int			nlookups;			/* deferred unique lookup joins over retained scope keys */
 	ScopeLookupJoin *lookups;
 	int			nlookup_groups;
@@ -208,6 +235,13 @@ typedef struct ScopeSpec
 	int			bin_band_meas;		/* measure slot for bin bands (-1 when map_each uses active slot) */
 	uint8		bin_band_masks[SCOPE_MAX_BIN_BANDS]; /* 6-bit mask per band: bits 0..4 = bin_n[0..4], bit 5 = nnull */
 	List	   *bin_band_vals;		/* nbin_bands Consts: output label per band */
+	bool		list_cube;			/* CROSS JOIN LATERAL jsonb_to_recordset over SEC_SCOPE_LIST_CUBE */
+	uint8		lc_group_idx;
+	uint8		lc_ngroup_strs;
+	uint8		lc_group_str[SIFT_SCOPE_LAYOUT_LC_STR];
+	uint8		lc_nfilters;
+	ScopeListCubeFilter lc_filters[SCOPE_MAX_LC_FILTERS];
+	List	   *lc_filter_vals;		/* List of String* constants for SLC_FLT_EQ/NE */
 } ScopeSpec;
 
 typedef struct SiftScopeMemberWeight
@@ -337,6 +371,10 @@ typedef struct ScopePlan
 	Expr	   *bin_band_expr;		/* GROUP BY CASE expression compiled into bin_band_* */
 	int			bin_qual_meas;		/* fact-level bin filter measure (-1: none) */
 	int			bin_qual_mask;		/* fact-level 6-bit bin filter mask */
+	RelOptInfo *lc_rel;				/* LATERAL jsonb_to_recordset RTE_FUNCTION rel (list_cube.c) */
+	int			lc_ncols;
+	int8		lc_col_str[SCOPE_MAX_LC_COLS];
+	int8		lc_col_val[SCOPE_MAX_LC_COLS];
 } ScopePlan;
 
 /* The statement binds the keys of the summary: by an expression, or by the relations it joins to the key (intersected with the keys it names) */
@@ -506,6 +544,7 @@ extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *ro
 extern bool sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
 									 Expr **keys, Oid *summary);
 extern bool sift_agg_scope_route_member(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary);
+extern int	sift_agg_scope_route_members(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ords, Oid *summaries, int cap);
 
 /* rewrite.c: the statement with ARRAY(SELECT ..) over a scope relation as IN and a table of keys as an array of them, rewritten in place; false when it has neither */
 extern bool sift_agg_scope_rewrite(Query *q);
@@ -545,13 +584,42 @@ extern const char *const sift_agg_scope_why_subselect;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_scan_methods;
 
 /* union_semi_probe.c: narrow-driven semi-probe for IN (2-leg UNION) matching a sift_scope */
+typedef struct SiftScopeUnionProbe
+{
+	Oid			scope_ix;
+	int32		scope_ord;
+	int64		target_key;
+	SiftScopeLeg legs[2];
+	Relation	leg0_rel;
+	Relation	leg0_idx;
+	Relation	leg1_rel;
+	Relation	leg1_idx;
+	Relation	via_rel;
+	Relation	via_idx;
+	ExprState  *via_pred_state;
+	Oid			l0_mtype;
+	Oid			l0_ktype;
+	Oid			l1_vtype;
+	Oid			l1_ktype;
+	Oid			via_mtype;
+	Oid			via_vtype;
+	bool		leg0_ok;
+	bool		leg1_ok;
+} SiftScopeUnionProbe;
+
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_union_semi_probe_methods;
 extern void sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
+extern bool sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out, int64 *key_out, Oid *key_type_out, Oid *via_rel_out);
+extern bool sift_agg_scope_union_probe_open(SiftScopeUnionProbe *pr, Oid scope_ix, int32 scope_ord, int64 target_key);
+extern bool sift_agg_scope_union_probe_has_member(const SiftScopeUnionProbe *pr, int64 member, ExprContext *econtext, Snapshot snap);
+extern bool sift_agg_scope_union_probe_has_via_key(const SiftScopeUnionProbe *pr, int64 via_key, Snapshot snap);
+extern void sift_agg_scope_union_probe_close(SiftScopeUnionProbe *pr);
 
 /* match.c / cover.c: two-path union matching, nested-IN indirect arm, equivalent member coverage, and Top-N window reach */
 extern bool sift_agg_scope_key_clause(const Node *c, int varno, AttrNumber attno, Expr **k);
 extern Query *sift_agg_scope_cte_query(PlannerInfo *root, const RangeTblEntry *rte);
 extern Query *sift_agg_scope_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why);
+extern AttrNumber sift_agg_scope_union_key_col(const Query *u, const SiftScopeLeg *leg);
 extern bool sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, const char **why);
 extern bool sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, Query **matched_out);
 typedef bool (*ScopeJoinFlatten) (const JoinExpr *j, List **rtis, List **quals, void *arg);
@@ -563,5 +631,6 @@ extern bool sift_agg_scope_route_match_query(ScopePlan *p, int ord, AttrNumber f
 extern bool sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause);
 extern bool sift_agg_scope_topk_in_reach(const ScopePlan *p);
 extern bool sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members, double *dirty_lookup_pages);
+extern bool sift_agg_scope_out_float_sum_has_nan(const PlannerInfo *root, const RelOptInfo *out);
 
 #endif							/* SIFT_AGG_SCOPE_SCOPE_H */

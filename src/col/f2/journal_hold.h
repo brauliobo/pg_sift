@@ -24,46 +24,6 @@ static struct
 	bool		hooked, flushing;
 } held;
 
-static int
-held_order(const Held *x, const Held *y, bool match_tid)
-{
-	if (x->index != y->index)
-		return SIFT_CMP3(x->index, y->index);
-	if (x->xid != y->xid)
-		return SIFT_CMP3(x->xid, y->xid);
-	if (match_tid && x->tid != y->tid)
-		return SIFT_CMP3(x->tid, y->tid);
-	if (match_tid && (sift_kj_base_kind(x->kind) == SIFT_KJ_CHG) != (sift_kj_base_kind(y->kind) == SIFT_KJ_CHG))
-		return sift_kj_base_kind(x->kind) == SIFT_KJ_CHG ? -1 : 1;
-	if (match_tid && sift_kj_base_kind(x->kind) != sift_kj_base_kind(y->kind))
-		return SIFT_CMP3(sift_kj_base_kind(x->kind), sift_kj_base_kind(y->kind));
-	if (x->domain != y->domain)
-		return SIFT_CMP3(x->domain, y->domain);
-	if (x->operation != y->operation)
-		return SIFT_CMP3(x->operation, y->operation);
-	if (x->spec != y->spec)
-		return SIFT_CMP3(x->spec, y->spec);
-	if (x->kind != y->kind)
-		return SIFT_CMP3(x->kind, y->kind);
-	if (x->key != y->key)
-		return SIFT_CMP3(x->key, y->key);
-	if (x->after_key != y->after_key)
-		return SIFT_CMP3(x->after_key, y->after_key);
-	return SIFT_CMP3(x->edit_flags, y->edit_flags);
-}
-
-static int
-held_cmp(const void *a, const void *b)
-{
-	return held_order(a, b, false);
-}
-
-static int
-by_tid(const void *a, const void *b)
-{
-	return held_order(a, b, true);
-}
-
 static void
 journal_xact(XactEvent event, void *arg)
 {
@@ -127,71 +87,20 @@ hold(Oid index, uint32 kind, uint8 op, uint8 domain, uint16 edit_flags,
 	};
 }
 
+/* Drops the inserts that replace an ended version and merges repeated records */
 static int
 resolve_changes(Held *v, int n)
 {
 	sift_phase_visit(sift_resource_id(col_journal_update, resolve_changes_visits, count));
-	int			kept = 0;
-
-	qsort(v, n, sizeof(*v), by_tid);
-	for (int i = 0; i < n; i++)
-	{
-		Held	   *prev = kept ? &v[kept - 1] : NULL;
-		const uint32 vk = sift_kj_base_kind(v[i].kind);
-		const uint32 pk = prev ? sift_kj_base_kind(prev->kind) : 0;
-
-		if (prev && (vk == SIFT_KJ_ADD || vk == SIFT_KJ_INS || v[i].operation == SIFT_KJ_OP_INSERT) &&
-			pk == SIFT_KJ_CHG && v[i].tid &&
-			v[i].tid == prev->tid && v[i].index == prev->index && v[i].xid == prev->xid)
-			continue;
-		v[kept++] = v[i];
-	}
-	qsort(v, kept, sizeof(*v), held_cmp);
-	n = 0;
-	for (int i = 0; i < kept; i++)
-	{
-		Held	   *prev = n ? &v[n - 1] : NULL;
-
-		if (prev && v[i].index == prev->index && v[i].xid == prev->xid && v[i].kind == prev->kind &&
-			v[i].domain == prev->domain && v[i].operation == prev->operation && v[i].spec == prev->spec &&
-			v[i].edit_flags == prev->edit_flags &&
-			(v[i].domain == SIFT_KJ_DOM_UNKEYED || (v[i].key == prev->key && v[i].after_key == prev->after_key)))
-		{
-			prev->attrs |= v[i].attrs;
-			if (v[i].domain == SIFT_KJ_DOM_UNKEYED)
-			{
-				prev->key += v[i].key;
-				prev->after_key += v[i].after_key;
-			}
-		}
-		else
-			v[n++] = v[i];
-	}
-	return n;
+	return sift_f2rs_kj_resolve(v, n);
 }
 
-static bool
-already_changed(const SiftKeyJrnlPage *jp, int prior, const SiftKeyJrnlSummary *stats, const Held *rec)
+/* The records a write looked for on its page (key_journal::held) */
+static void
+already_changed(uint32 compared)
 {
-	sift_phase_visit(sift_resource_id(col_journal_update, already_changed_visits, count));
-	if (!prior || rec->domain == SIFT_KJ_DOM_UNKEYED || TransactionIdPrecedes(rec->xid, stats->min_xid) ||
-		TransactionIdFollows(rec->xid, stats->max_xid))
-		return false;
-	if (slot_is_v2(jp))
-	{
-		const SiftKeyJrnlEdit *e = slot_edits_const(jp);
-
-		for (int i = prior - 1; i >= 0; i--)
-			if (e[i].xid == rec->xid && e[i].flags == rec->edit_flags && e[i].operation == rec->operation &&
-				e[i].domain == rec->domain && e[i].spec == rec->spec &&
-				e[i].before_key == rec->key && e[i].after_key == rec->after_key)
-				return true;
-		return false;
-	}
-	for (int i = prior - 1; i >= 0; i--)
-		if (jp->rec[i].xid == rec->xid && jp->rec[i].kind == rec->kind && jp->rec[i].key == rec->key)
-			return true;
-	return false;
+	for (uint32 i = 0; i < compared; i++)
+		sift_phase_visit(sift_resource_id(col_journal_update, already_changed_visits, count));
 }
 
 #ifdef SIFT_TESTING

@@ -21,6 +21,16 @@
 #include "core/f2/par_part.h"
 
 struct SiftTidBridge;
+struct SiftScopeRouter;
+
+typedef enum SiftStorePrune
+{
+	SIFT_STORE_PRUNE_KEEP = 0,
+	SIFT_STORE_PRUNE_SILENT,
+	SIFT_STORE_PRUNE_ZONE,
+	SIFT_STORE_PRUNE_SKIP,
+	SIFT_STORE_PRUNE_BLOOM
+} SiftStorePrune;
 
 typedef enum SiftDynPredKind
 {
@@ -59,6 +69,7 @@ typedef struct SiftStoreScanOpts
 	int			nskip_gens;
 	const struct SiftScanRowMask *row_mask;
 	const struct SiftTidBridge *bridge;	/* a hybrid scan: the granules it misses are skipped and the rows not in it dropped */
+	const struct SiftScopeRouter *router;	/* a scope route: the parts and granules it misses are skipped */
 	uint64	   *bridge_seen;
 	uint64	   *bridge_skipped;
 	bool		tid_range;		/* a sift_table: the parts and granules with no row on a block of the ctid range [tid_lo, tid_hi) are not read */
@@ -82,11 +93,16 @@ typedef struct SiftStoreScanOpts
 	const SiftF2Bound *bound;	/* a sift_table: what a row must beat to stay in the heap of a row Top-N (sift_f2_scan_set_bound): a granule whose zone of bound_leaf holds none is not read */
 	int			bound_leaf;		/* the leaf of the store the first sort column is */
 	const bool *dict_leaves;	/* a sift_table: [store->ncols], the text leaves the sink takes as the codes of a granule's dictionary when the chunk has one (sift_f2_scan_set_dict_leaves) */
+	SiftF2PartDictSink part_dict_sink;	/* a sift_table: offered the part dictionaries of an all-visible, unpatched whole part before its granules are read (sift_f2_scan_set_part_dict_sink) */
 } SiftStoreScanOpts;
 
 struct SiftF2PartPin;
 struct SiftPredSet;
 struct SiftVariantExcSummary;
+struct SiftColDeltaGranMap;
+extern SiftStorePrune sift_f2_dyn_prune_granule(Relation rel, const struct SiftColSchema *schema, struct SiftF2PartPin *pin,
+												const SiftDynPred *dyn_preds, int ndyn_preds, uint32 g,
+												const struct SiftColDeltaGranMap *patches, bool all_patched);
 /* Whether a row of granule g of the pinned part, of nrows rows, may pass the zone test z over the leaves of schema, the exceptions of the part those of exc; phys maps the leaves to those of the part (NULL: the same) */
 extern bool sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, struct SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows,
 								const struct SiftVariantExcSummary *exc, int nexc, const int16 *phys);

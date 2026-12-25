@@ -88,27 +88,7 @@ struct SiftOrdMerge
 	MemoryContextCallback release;
 };
 
-extern void ordm_cur_fill(SiftOrdMerge *g, OrdMergeCur *c, uint32 p);
-extern void ordm_group_next(SiftOrdMerge *g, OrdMergeCur *c);
 extern uint32 ordm_group_skip(SiftOrdMerge *g, uint32 k);
-extern SiftCGOrdBuf *ordm_buf_get(void);
 extern void ordm_buf_put(SiftCGOrdBuf *b);
-
-/* the address of the entry p is in the buffer: the window [afrom, afrom + an) of the chunk */
-static inline bool
-cur_addr_ok(const SiftCGOrdBuf *b, uint32 p)
-{
-	return p - b->at - b->afrom < b->an;
-}
-
-/* the entry p of the cursor's source (a cursor of addresses only, gm, has them for the whole chunk, whichever layout it is) */
-static inline void
-cur_at(SiftOrdMerge *g, OrdMergeCur *c, uint32 p, int64 *key, uint64 *addr)
-{
-	if (c->gm ? !cur_addr_ok(c->buf, p) : p - c->buf->at - c->buf->kfrom >= c->buf->kn || !cur_addr_ok(c->buf, p))
-		ordm_cur_fill(g, c, p);
-	*key = c->buf->key[p - c->buf->at];
-	*addr = c->buf->addr[p - c->buf->at];
-}
 
 #endif

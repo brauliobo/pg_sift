@@ -49,6 +49,7 @@ extern bool sift_lease_take_try(SiftLeaseKind kind, const RelFileLocator *loc, u
 
 /* The next virtual block the slot of the file hands out (every row of the file is below it); UINT64_MAX where the slot has no chunk: the next_vblock of the owner is then the bound */
 extern uint64 sift_lease_vblock_cursor(const RelFileLocator *loc);
+extern uint64 sift_lease_gen_cursor(const RelFileLocator *loc);
 
 /* n pages of the pool of the file, all of them or none (false): one compare-and-swap, no lock */
 extern bool sift_lease_page_take(const RelFileLocator *loc, BlockNumber *blks, int n);
@@ -90,6 +91,7 @@ typedef enum SiftBlock0Site
 extern uint64 sift_lease_block0_x_locks[SIFT_B0_SITES];
 /* Gives up what is left of the chunk of vblocks of the file, so that the next run is asked of Block 0 (the caller holds the relation in AccessExclusiveLock: no writer takes from the chunk meanwhile) */
 extern void sift_lease_vblock_forget(const RelFileLocator *loc);
+extern int	sift_lease_test_evict(const RelFileLocator *loc);
 #define SIFT_NOTE_BLOCK0_X(site)	(sift_lease_block0_x_locks[site]++)
 #else
 #define SIFT_NOTE_BLOCK0_X(site)	((void) 0)

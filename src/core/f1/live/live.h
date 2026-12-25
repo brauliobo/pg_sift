@@ -148,4 +148,11 @@ extern void sift_live2_dead_all(const SiftLive *l, const SiftLive2HeaderData *h,
 /* Stores the table (the pages that differ, a generic WAL record each) and then sets tbl_ndead to ndead, with the header read again */
 extern void sift_live2_set_dead(const SiftLive *l, const SiftLive2HeaderData *h, uint32 slot, uint32 nslots, const uint32 *dead);
 
+/* Persisted dirty-block bound override sidecar in the live2 run (false when absent on legacy segments) */
+extern uint32 sift_live2_bounds_checksum(const SiftLive2BoundEntry *entries, uint32 nentries);
+extern bool sift_live2_bounds_header(const SiftLive *l, const SiftLive2HeaderData *h, SiftLive2BoundsHdr *bh);
+extern uint32 sift_live2_bounds_read(const SiftLive *l, const SiftLive2HeaderData *h, SiftLive2BoundEntry **out, MemoryContext mcxt);
+extern void sift_live2_set_bounds(const SiftLive *l, const SiftLive2HeaderData *h, const SiftLive2BoundEntry *entries,
+								  uint32 nentries, uint32 ndead);
+
 #endif							/* SIFT_LIVE_H */

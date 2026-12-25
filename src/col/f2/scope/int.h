@@ -54,10 +54,10 @@ typedef struct SiftF2ScopeCfg
 	int			ring_leaf[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	int64		ring_unit[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	int			meas_leaf[SIFT_SCOPE_MEAS_CAP];
-	uint32		path_meas;
+	SiftMeasMask path_meas;
 	const SiftScopeMapMeasures *map_meas;
 	const SiftScopeListMeasures *list_meas;
-	uint32		list_slot_mask;
+	SiftMeasMask list_slot_mask;
 	int			dset_filter_meas;	/* -1: none, else measure slot filtering dset[1] */
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	int			dim_leaf[SIFT_SCOPE_DIMS_CAP];
@@ -80,7 +80,7 @@ static inline void
 sift_f2s_spec_shape(SiftScopeBuildSpec *spec, const SiftF2ScopeCfg *cfg)
 {
 	spec->shape = cfg->shape;
-	spec->shape.dim_bins = cfg->shape.bin_meas != 0 && (cfg->shape.ndims > 0 || cfg->shape.nrollups > 0);
+	spec->shape.dim_bins = sift_mm_any(cfg->shape.bin_meas) && (cfg->shape.ndims > 0 || cfg->shape.nrollups > 0);
 	memcpy(spec->bin_cut, cfg->bin_cut, sizeof(spec->bin_cut));
 }
 
@@ -126,7 +126,7 @@ typedef struct SiftF2ScopeSlot
 	bool		pruned;
 	uint64	   *replaced;
 	uint32		nreplaced;
-	uint32		map_code_known;
+	SiftMeasMask map_code_known;
 	int32		map_code[SIFT_SCOPE_MEAS_CAP];
 	struct MapDispatch *map_codes;
 	bool		exc_read;
@@ -255,10 +255,11 @@ typedef struct SiftF2ScopeParts
 	bool		meta_dual_excl;
 	bool		meta_excl_covered;
 	bool		need_summary_excl;
-	uint32		path_meas;
-	uint32		map_meas;
+	SiftMeasMask path_meas;
+	SiftMeasMask map_meas;
 	struct MapDispatch *map_strings;
-	uint32		list_meas;
+	struct SiftF2ScopeSiblingPreagg *sibling_preagg;
+	SiftMeasMask list_meas;
 	bool		need_complete_maps;
 	SiftScopeNeedMask need;
 	SiftScopeSpan added_span;
@@ -397,6 +398,7 @@ extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2St
 extern bool sift_f2s_delta_only(Relation base, Relation index, const SiftScopeMeta *meta, const SiftPlanSnapshot *plan);
 extern uint64 sift_f2s_named_rows(const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
+extern uint64 sift_f2s_read_bloom(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout);
 extern Bitmapset *sift_f2s_route_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, bool with_time);
 extern bool sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int leaf);
 extern void sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc);
@@ -450,6 +452,9 @@ extern void sift_f2s_v3_runs_free(SiftV3RunIndex *idx);
 extern SiftF2ScopeSlot *sift_f2s_lazy_slot_load(SiftF2ScopeParts *p, uint32 gidx, uint32 *g);
 extern void sift_f2s_v3_attach_lazy(SiftF2ScopeParts *p, const SiftScopeMeta *old, const SiftManifestRead *mr,
 									bool *mr_dirty, uint64 lazy_rows, int slot_cap);
+extern SiftF2ScopeParts *sift_f2s_refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap,
+												SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old, const struct SiftF2PartDiff *diff);
+extern void sift_f2s_refresh_parts_free(SiftF2ScopeParts *p);
 
 extern SiftF2ScopeParts *sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2ScopeCfg *sc, Snapshot snap, SiftScopePairMap *pm, int nparts);
 extern SiftF2ScopeSlot *sift_f2s_parts_add(SiftF2ScopeParts *p, const SiftPartDesc *d, uint64 part_id, uint32 base, uint32 ng);
@@ -468,10 +473,13 @@ extern bool sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *
 extern bool sift_f2s_parts_exact(SiftF2ScopeParts *p);
 extern uint16 sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta);
 extern SiftScopeGranSource sift_f2s_source(SiftF2ScopeParts *p);
+extern bool sift_f2s_part_preagg(void *arg, uint32 base_gidx, uint32 ngranules, SiftScopePreaggCellFn emit, void *ctx);
 extern SiftScopeEntity sift_f2s_entity(SiftF2ScopeParts *p);
 extern const SiftGranuleDesc *sift_f2s_slot_gdesc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g);
 extern const SiftGranuleDesc *sift_f2s_slot_gdir(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern uint64 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
+extern SiftF2Scope *sift_f2s_scope_open(const SiftScopeStorage *storage, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, SiftMeasMask measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins);
+extern void sift_f2s_close_reader(SiftF2Scope *sc);
 
 static inline int
 sift_f2s_time_slot(const SiftF2ScopeParts *p, const SiftF2Rel *f)
@@ -493,7 +501,9 @@ sift_f2s_dv_meta_excludes(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, c
 		return false;
 	if (s->d.dv_nrows == 0)
 		return true;
-	if (s->d.col_delta_blk != InvalidBlockNumber || sift_f2s_time_slot(p, sift_f2_rel(p->rel)) != 0)
+	if (s->d.col_delta_blk != InvalidBlockNumber ||
+		p->sc->time_leaf < 0 ||
+		p->store->spec.time_cols[0] - 1 != p->sc->time_leaf)
 		return false;
 	return s->d.dv_time_max < s->d.dv_time_min ||
 		!sift_scope_span_meets(span, sift_scope_scale_time(s->d.dv_time_min, p->sc->time_unit),
@@ -506,6 +516,9 @@ extern void sift_f2s_gen_map_init(SiftGenMap *gm, uint32 expected);
 extern void sift_f2s_gen_map_put(SiftGenMap *gm, uint64 gen, uint32 val);
 extern bool sift_f2s_gen_map_find(const SiftGenMap *gm, uint64 gen, uint32 *val);
 extern void sift_f2s_plan_part_map(const SiftPlanSnapshot *plan, SiftGenMap *gm);
+#ifdef SIFT_TESTING
+extern int64 sift_f2s_meta_probe_steps;
+#endif
 /* The part's exceptions of leaves (SEC_VARIANT_EXC), read once; NULL: none */
 extern const struct SiftVariantExcSummary *sift_f2s_slot_exc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 *n);
 extern bool sift_f2s_slot_leaf_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys);
@@ -567,7 +580,7 @@ extern bool sift_f2s_view_counts_cells(const SiftF2ScopeParts *p, const SiftF2Sc
 extern const uint16 *sift_f2s_absorbed_rows(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint32 *n);
 extern SiftScopeGranSource sift_f2s_view_source(SiftF2ScopeParts *p, SiftF2sView view);
 extern uint32 sift_f2s_absorbed_count(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g);
-extern void sift_f2s_patch_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, uint32 meas_mask, SiftScopeRows *r);
+extern void sift_f2s_patch_counted(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 n, SiftMeasMask meas_mask, SiftScopeRows *r);
 /* rows (ascending, n of them) less the deleted rows the summary no longer counts: those are not in its cubes to be taken out */
 extern uint32 sift_f2s_without_absorbed(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n);
 /* The deleted rows of the selection (at[0..n), all rows when NULL) that the summary leaves out belong to no cube */
@@ -593,10 +606,12 @@ extern bool sift_f2s_prebuilt(Relation rel, int ord, SiftScopeMeta *m);
 /* gm: the part generations the summary names -> their index in its part map */
 extern void sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm);
 extern bool sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
+extern bool sift_f2s_pairs_unchanged_stamps(Relation rel, int ord, const SiftScopeStampImage *stamps,
+											uint64 summary_gen, Snapshot snap);
 extern bool sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
-								   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out);
+								   SiftConnKeys *changed, SiftScopePairMap **edits, bool allow_write, const char **fallback_out, bool *journal_lagged);
 /* Are the pairs of the summary unchanged under snap; for_refresh: the check of a maintenance step, which keeps what it found for the refresh of its transaction */
-extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool for_refresh);
+extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, bool for_refresh, bool *journal_lagged);
 extern bool sift_derived_lock_inputs(Relation heap, Relation index, List **locks);
 extern bool sift_f2s_scope_tables_lock_nowait(Relation rel, int ord, List **locks);
 extern void sift_f2s_scope_tables_unlock(List *locks);
@@ -609,6 +624,8 @@ extern bool sift_f2s_schema_matches(const SiftF2Store *store, const SiftScopeMet
 extern bool sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, int64 **out, uint32 *nout);
 /* Can this transaction not count the rows from the summary (a change of the relation that is not written, or SSI) */
 extern SiftScopeReadiness sift_f2s_readiness(Relation rel, Snapshot snap);
+extern SiftScopeReadiness sift_f2s_readiness_memo(Relation rel, Snapshot snap);
+extern SiftScopeReadiness sift_f2s_derived_readiness(Relation base, Relation summary, Snapshot snap);
 extern SiftScopeReadiness sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap);
 /* Does no column delta of a partition of the manifest patch a column the summary of the scope reads */
 extern bool sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, uint64 version);
@@ -642,7 +659,6 @@ extern SiftF2sSink sift_f2s_sink_one(SiftScopeCubeAcc *out, const SiftF2ScopeCfg
 extern SiftF2sSink sift_f2s_sink_days(const SiftF2ScopeCfg *sc, int32 d_lo, uint32 nd);
 extern void sift_f2s_sink_add(SiftF2sSink *k, const SiftScopeRows *r, uint32 i, int64 t);
 extern SiftScopeCubeAcc *sift_f2s_sink_take(SiftF2sSink *k, int32 d);
-extern void sift_f2s_sink_reset(SiftF2sSink *k);
 extern void sift_f2s_sink_free(SiftF2sSink *k);
 extern bool sift_f2s_prepare_gone(SiftF2ScopeParts *p, SiftScopeSpan span);
 extern void sift_f2s_rowset_run_sink(const struct SiftF2ScopeRowSet *a, uint32 run, SiftScopeSpan span, SiftF2sSink *k);
@@ -657,7 +673,6 @@ extern uint64 sift_f2s_overlay_cap(SiftF2ScopeParts *p);
 extern void sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone);
 extern bool sift_f2s_added_cube(void *arg, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
 extern SiftScopeGone sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out);
-extern SiftScopeGone sift_f2s_gone_span_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
 extern bool sift_f2s_gone_cache_has(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span);
 extern bool sift_f2s_gone_cache_get(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span, SiftScopeCubeAcc *out, SiftScopeGone *result);
 extern void sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span, const SiftScopeCubeAcc *cube);
@@ -770,9 +785,40 @@ typedef struct SiftScopeMultiKeyList
 	uint32		cap_keys;
 } SiftScopeMultiKeyList;
 
-extern bool sift_scope_i64_contains(const int64 *v, uint32 n, int64 x);
+typedef struct SiftScopePck2Cursor
+{
+	const SiftScopeSection *s;
+	SiftPairCkptV2Hdr h;
+	bool		valid;
+	uint64		bidx;
+	SiftPairBlockV2 blk;
+	bool		has_next_first;
+	int64		next_first;
+	const char *raw;
+	char	   *owned;
+	const char *cur_p;
+	const char *cur_end;
+	bool		cur_bad;
+	uint16		mem_idx;
+	int64		cur_mem;
+	uint64		cur_nd;
+	bool		peek_valid;
+	bool		have_last;
+	int64		last_mem;
+	const char *last_val_p;
+	uint64		last_nd;
+	bool		have_prev_query;
+	int64		prev_query_mem;
+} SiftScopePck2Cursor;
+
+extern void sift_scope_pck2_cursor_open(SiftScopePck2Cursor *c, const SiftScopeSection *s);
+extern uint32 sift_scope_pck2_cursor_lookup(SiftScopePck2Cursor *c, int64 member, int64 *keys, uint32 max);
+extern void sift_scope_pck2_cursor_close(SiftScopePck2Cursor *c);
+
 extern void sift_scope_route_members_keys(const SiftScopeMeta *m, const int64 *members, uint32 nmembers,
 										  int64 **keys, uint32 *nkeys, SiftScopeMultiKeyList *multi,
 										  int64 **keyless, uint32 *nkeyless);
+extern void sift_scope_member_mask_multi(const SiftScopeMeta *m, const int64 *keys, uint32 nkeys,
+										 const SiftScopeMultiKeyList *multi, SiftScopeReadMask *mask);
 
 #endif							/* SIFT_F2_SCOPE_INT_H */

@@ -13,6 +13,7 @@
 #define SIFT_LIKE_SIMD_H
 
 #include "core/host.h"
+#include "core/cpu.h"
 
 typedef enum SiftLikeVerdict
 {
@@ -51,7 +52,6 @@ extern int64 sift_like_find_scalar(const SiftLikeNeedle *nd, const uint8 *hay, s
  * they go on from the position they have reached with this one.
  */
 extern int64 sift_like_find_twoway(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
-#define SIFT_LIKE_VERIFY_BUDGET(scanned) (4 * (size_t) (scanned) + 1024)
 
 /* Whether a string holds the needle */
 extern SiftLikeVerdict sift_like_test(const SiftLikeNeedle *nd, const uint8 *s, uint32 len);
@@ -96,5 +96,16 @@ extern bool sift_like_fold_ascii_neon(const uint8 *src, uint8 *dst, size_t len);
 
 /* Whether the needle verifies at hay[pos .. pos + len) (the bytes between the first and the last): shared by the kernels */
 extern bool sift_like_verify(const SiftLikeNeedle *nd, const uint8 *at);
+
+typedef struct SiftLikeSimdOps
+{
+	int64		(*find) (const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
+	bool		(*has_high) (const uint8 *p, size_t len);
+	bool		(*fold_ascii) (const uint8 *src, uint8 *dst, size_t len);
+} SiftLikeSimdOps;
+
+extern const SiftLikeSimdOps *sift_like_simd;
+extern const SiftLikeSimdOps *sift_like_simd_for(SiftSimdLevel level);
+extern void sift_like_simd_init(void);
 
 #endif							/* SIFT_LIKE_SIMD_H */

@@ -23,8 +23,6 @@
 #include "col/col.h"
 #include "core/par/arena.h"
 
-#define SIFT_CC_MAGIC		0xC5
-#define SIFT_CC_VERSION		1
 #define SIFT_CC_HDRLEN		24		/* magic, version, kind, flags, u32 n, i64 min, i64 max; then the root node, then u32 check */
 #define SIFT_CC_MAXDEPTH	4		/* nodes nested below the root node (a wrapper counts); the writer cascades MAXDEPTH - 1 levels, then wraps a leaf */
 #define SIFT_CC_MAXROWS		(1 << 24)
@@ -36,7 +34,6 @@ typedef enum SiftCcKind
 	SIFT_CC_F8 = 2				/* keys of float8 values */
 } SiftCcKind;
 
-#define SIFT_CCF_OFF32		0x1		/* header flag: max - min < 2^32, so offsets from min fit u32 */
 
 /* Node tags (one byte). 12..31 are reserved for new encodings, 32..255 for experiments; an unknown tag is ERRCODE_FEATURE_NOT_SUPPORTED. */
 #define SIFT_CCN_CONST		1
@@ -55,16 +52,10 @@ typedef enum SiftCcKind
 #define SIFT_CC_ALG_NONE	0
 #define SIFT_CC_ALG_LZ4		1
 #define SIFT_CC_ALG_ZSTD	2
-#define SIFT_CC_ALG_ZSTD_DICT	3	/* only the bytes of a string list (sift_cc_encode_strs_dict): zstd with the dictionary of the part, which the reader hands in */
 #define SIFT_CC_ALG_AUTO	0xFF	/* policy only: LZ4 or zstd, whichever the cost rule accepts */
 
 /* ---------- cost rule of the general-purpose layer ---------- */
 
-#define SIFT_CC_NS_LZ4		0.25	/* measured ns per output byte of an unwrap */
-#define SIFT_CC_NS_ZSTD		0.70
-#define SIFT_CC_RHO_HOT		1.0		/* bytes one ns of per-scan decode must save: streams a scan filters */
-#define SIFT_CC_RHO_COLD	0.15	/* dictionaries, string blobs, exception lists, checkpoint arrays */
-#define SIFT_CC_MIN_GAIN	0.03	/* an explicit lz4/zstd policy still needs this share of the stream saved */
 #define SIFT_CC_MIN_WRAP	128		/* streams below this many bytes are never wrapped */
 
 /*
@@ -74,11 +65,6 @@ typedef enum SiftCcKind
  * sequence decoding), that of LZ4 mostly by compressed byte too and a little by output byte (copies): measured on the strings of five text columns of a public
  * web log and corpus, 3 to 16 instructions an output byte for zstd (40 to 53 a compressed byte) and 1.3 to 3.8 for LZ4
  */
-#define SIFT_CC_IPB_KERNEL	1.8		/* instructions a byte of the strings costs a substring test with no wrapper */
-#define SIFT_CC_IPB_LZ4		0.5		/* ... and the unwrap of LZ4, by output byte */
-#define SIFT_CC_IPC_LZ4		5.5		/* ... and by compressed byte */
-#define SIFT_CC_IPC_ZSTD	45.0	/* the unwrap of zstd, by compressed byte */
-#define SIFT_CC_SCAN_R		1.0		/* relevance of the class: any test of a text column unwraps its strings */
 
 /* What the formula looked at for the strings of a chunk or of a dictionary: LZ4 against the zstd of the cold rule */
 typedef struct SiftCcScan
@@ -99,14 +85,6 @@ typedef struct SiftCcScanSum
 				l;
 } SiftCcScanSum;
 
-static inline void
-sift_cc_scan_add(SiftCcScanSum *sum, const SiftCcScan *s)
-{
-	sum->n++;
-	sum->raw += s->raw;
-	sum->z += s->z;
-	sum->l += s->l;
-}
 
 typedef enum SiftCcMode
 {
@@ -125,9 +103,6 @@ typedef struct SiftCcPolicy
 	uint8		fast_decode;	/* a rule that picks: LZ4 (which decodes five times faster) unless zstd is a quarter smaller on a stream of at least SIFT_CC_ZSTD_MIN_RAW bytes, or half the size of a shorter one */
 } SiftCcPolicy;
 
-#define SIFT_CC_ZSTD_MIN_RAW	32768
-#define SIFT_CC_ZSTD_PCT		75
-#define SIFT_CC_ZSTD_SMALL_PCT	50
 
 /*
  * Parses one policy: auto | none | lz4[:N] | zstd[:N] | ENC[+ENC...][+lz4|zstd[:N]] with ENC in for, delta, rle, dict, alp, scale. Returns NULL
@@ -273,6 +248,14 @@ typedef struct SiftCcKernels
 {
 	/* dst[i] = base + value i, i < 32 * rows (wrapping u32); W 0..32; dst needs 32 * rows slots */
 	void		(*unpack32) (const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *dst);
+	/* Inverse of unpack32: packs 32 * rows values of src (each < 2^W) into zeroed dst at width W (0..32) */
+	void		(*pack32) (const uint32 *src, uint32 W, uint32 rows, uint32 *dst);
+	/* Signed min/max of v[0..n), signed min/max of wrapping deltas v[i] - v[i - 1] (0 when n <= 1), and run count */
+	void		(*i64_stats_delta) (const int64 *v, uint32 n, int64 *mn, int64 *mx, int64 *dmin, int64 *dmax, uint32 *nruns);
+	/* dst[i] = (uint32) ((uint64) v[i] - (uint64) base), i < n */
+	void		(*sub_base_u32) (const int64 *v, uint32 n, int64 base, uint32 *dst);
+	/* dst[0] = 0; dst[i] = (uint32) ((uint64) v[i] - (uint64) v[i - 1] - (uint64) dmin), 1 <= i < n */
+	void		(*delta_u32) (const int64 *v, uint32 n, int64 dmin, uint32 *dst);
 	/* bit i of bits = ((value i - lo) <= span) unsigned wrapping, i < 32 * rows; writes ceil(32 * rows / 64) whole words */
 	void		(*unpack_range32) (const uint32 *src, uint32 W, uint32 rows, uint32 lo, uint32 span, uint64 *bits);
 	/* dst[0] = first; dst[i] = dst[i - 1] + a[i] + add (wrapping), 1 <= i < n; a[0] is ignored */
@@ -297,6 +280,18 @@ typedef struct SiftCcKernels
 	void		(*for_i64_sel[4]) (const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
 	void		(*gather_u32) (const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 	void		(*f8_from_keys) (int64 *a, uint32 n);
+	/* 8-byte-plane BSS float8 transpose: out[i] bytes b = planes[b * nvals + k0 + i], i < n */
+	void		(*bss_decode_f8) (const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out);
+	/* Inverse of bss_decode_f8: planes[b * n + i] = ((const uint8 *) &vals[i])[b], i < n */
+	void		(*bss_encode_f8) (const double *vals, uint32 n, uint8 *planes);
+	/* Pack byte flags into ceil(n / 8) bytes (tail bits zero): bit i = invert ? (flags[i] == 0) : (flags[i] != 0) */
+	void		(*bytes_to_bits) (const uint8 *flags, uint32 n, bool invert, uint8 *out);
+	/* Count of entries i < n with a[i] != 0 */
+	uint32		(*count_nonzero_u8) (const uint8 *a, uint32 n);
+	/* Batched ALP-RD decode without exceptions; false if any 3-bit code >= nd */
+	bool		(*alprd_decode_f8) (const uint8 *codes, uint64 clen, const uint8 *rights, uint64 rlen,
+									const uint16 *dict, uint8 nd, uint8 rb, uint8 tz,
+									uint32 k0, uint32 n, double *out);
 } SiftCcKernels;
 
 /* Rebound by the cpu module on the backend, never while a worker decodes: workers read it as a constant */

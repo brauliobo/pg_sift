@@ -139,6 +139,7 @@ extern bool sift_agg_param_value(ParamListInfo params, const Param *p, Datum *va
 
 /* The quals and PostgreSQL expressions of the spec with the values this execution gives their parameters ($n) as constants: what the batch quals, the FILTER clauses, the computed sort keys and the
  * quals of the table an unnest reads, of a generic plan run with (sift_agg_spec_unpack; while planning, and in a node started only to be explained, there are none) */
+extern Node *sift_agg_bind_param_node(Node *n, ParamListInfo params);
 extern void sift_agg_bind_params(SiftAggSpec *spec, ParamListInfo params);
 
 /* Adds to bound[0 .. *n - 1] the bounds a conjunct gives (at most SIFT_AGG_MAX_BOUNDS), the columns it reads added to in */

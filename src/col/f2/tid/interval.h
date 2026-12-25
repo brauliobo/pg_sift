@@ -82,39 +82,6 @@ typedef struct SiftGranIntervalIdx
 	IntervalTree tree;
 } SiftGranIntervalIdx;
 
-typedef struct GranHits
-{
-	const SiftGranIntervalIdx *ix;
-	uint32	   *gids;
-	int			n;
-} GranHits;
-
-static int
-gran_slot_cmp(const void *a, const void *b)
-{
-	const GranSlot *x = a,
-			   *y = b;
-
-	return x->tid_min != y->tid_min ? (x->tid_min > y->tid_min) - (x->tid_min < y->tid_min) : (x->gid > y->gid) - (x->gid < y->gid);
-}
-
-static bool
-gran_hit(int i, void *arg)
-{
-	GranHits   *h = arg;
-	h->gids[h->n++] = h->ix->slots[i].gid;
-	return false;
-}
-
-static int
-gid_cmp(const void *a, const void *b)
-{
-	uint32		x = *(const uint32 *) a,
-				y = *(const uint32 *) b;
-
-	return (x > y) - (x < y);
-}
-
 /* The envelope of the addresses of a part (SiftPartDesc.tid_min, tid_max) */
 typedef struct TidSlot
 {

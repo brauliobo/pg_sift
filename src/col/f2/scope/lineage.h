@@ -86,6 +86,8 @@ typedef struct SiftLineageEvent
 	SiftLineageEventHdr hdr;
 	SiftLineagePartRef *old_parts;
 	uint64	   *old_fold;		/* of each old part: the digest of the cells column deltas folded into its new granules, 0: none; NULL: none */
+	uint64		folded_att_bloom;	/* attnum bloom of folded column deltas when has_folded_bloom is true */
+	bool		has_folded_bloom;	/* true when folded_att_bloom comes from SIFT_XFORM_STATE_PART_FOLD */
 	SiftLineagePartRef *new_parts;
 	SiftLineageGranMap *gran_map;
 	SiftLineageFoldedRow *folded;
@@ -149,6 +151,7 @@ extern void sift_f2s_lineage_free(SiftLineageLog *log);
 extern void sift_f2s_lineage_prune(Relation rel);
 extern void sift_f2s_commit_lineage_cas(Relation rel, SiftManifestScopeRef *new_ref, const SiftManifestScopeRef *old_ref, SiftExtent *rel_ext, int nrel);
 extern bool sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired, bool deltas_only, uint64 *rows);
+extern bool sift_f2s_lineage_retired_lossless(Relation rel, const SiftF2PartDiff *diff, const struct SiftF2ScopeParts *parts);
 extern List *sift_f2s_scope_dependents(Relation rel);
 
 typedef struct SiftScopeGenSwap
@@ -225,11 +228,12 @@ typedef struct SiftHandoffRemap
  * the compacted generation, stale intermediate hops revert to their retired one and the uncovered spans of the added parts become
  * mandatory added work. False when no granule could be remapped.
  */
-extern bool sift_f2s_lineage_map_holds(const SiftLineageEvent *ev, const SiftLineageGranMap *gm, const struct SiftScopeAbsorbed *absorbed);
+extern bool sift_f2s_lineage_map_holds(const SiftLineageEvent *ev, const SiftLineageGranMap *gm,
+									   const struct SiftScopeAbsorbed *absorbed, uint64 read_bloom);
 extern bool sift_f2s_lineage_plan_remap(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const SiftLineageLog *log,
 										SiftHandoffAffPart *aff, uint32 naff, uint32 naff_runs, ScopeGenerationRunV3 *runs,
 										const SiftGenMap *part_to_aff, const struct SiftU64Set *retired_set,
-										const struct SiftU64Set *added_set, SiftHandoffRemap *out);
+										const struct SiftU64Set *added_set, uint64 read_bloom, SiftHandoffRemap *out);
 
 extern void sift_f2s_handoff_rewrite_ent_route(SiftScopeWrite *out, const SiftScopeSection *old_sec,
 											   const SiftScopeHandoffPlan *plan);
@@ -246,13 +250,13 @@ extern void sift_f2s_handoff_build_object(const SiftScopeMeta *old, const SiftSc
  * compaction handoff with incremental flush and/or concurrent pair edits.
  */
 extern bool sift_f2s_lineage_plan_handoff(Relation rel, const SiftScopeMeta *old,
-										  const SiftF2PartDiff *diff, bool allow_extra_added,
-										  SiftScopeHandoffPlan *plan);
+										  const SiftF2PartDiff *diff, uint64 read_bloom,
+										  bool allow_extra_added, SiftScopeHandoffPlan *plan);
 extern void sift_f2s_lineage_plan_free(SiftScopeHandoffPlan *plan);
 extern bool sift_f2s_lineage_apply_meta(const SiftScopeMeta *old, SiftScopeHandoffPlan *plan,
 										SiftScopeMeta *out);
 extern bool sift_f2s_lineage_compose_handoff(Relation rel, const SiftScopeMeta *old, SiftF2PartDiff *diff,
-											 SiftScopeHandoffPlan *plan, SiftScopeMeta *handed_off);
+											 uint64 read_bloom, SiftScopeHandoffPlan *plan, SiftScopeMeta *handed_off);
 
 /*
  * Metadata-only compaction handoff ([P1, P2] -> Pnew swap or granule relocation) with zero fact decodes.
@@ -260,6 +264,6 @@ extern bool sift_f2s_lineage_compose_handoff(Relation rel, const SiftScopeMeta *
  */
 extern bool sift_f2s_lineage_try_handoff(const SiftScopeStorage *storage, Relation rel,
 										 const SiftScopeMeta *old, const SiftF2PartDiff *diff,
-										 SiftManifestScopeRef *ref, SiftPartDesc *summary);
+										 uint64 read_bloom, SiftManifestScopeRef *ref, SiftPartDesc *summary);
 
 #endif							/* SIFT_F2_SCOPE_LINEAGE_H */

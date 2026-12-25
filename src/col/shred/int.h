@@ -36,8 +36,6 @@ struct SiftShredNode
 	Member	   *members;
 };
 
-extern Member *find_member(const SiftShredNode *n, const char *key, int len, int *pos);
-
 /* A decimal number as its text spells it (col/shred/dec.c) */
 typedef struct SiftShredDec
 {
@@ -50,7 +48,6 @@ typedef struct SiftShredDec
 } SiftShredDec;
 
 extern bool sift_shred_dec_parse(const char *s, int len, SiftShredDec *d);
-extern bool sift_shred_dec_integral(const SiftShredDec *d, uint64 *mag);
 extern bool sift_shred_dec_float(const SiftShredDec *d, const char *text, int len, bool is4, double *out);
 
 #endif							/* SIFT_SHRED_INT_H */

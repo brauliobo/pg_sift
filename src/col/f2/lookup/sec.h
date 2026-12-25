@@ -56,13 +56,6 @@ typedef struct SiftDerivedListRefSpan
 	uint32		len;
 } SiftDerivedListRefSpan;
 
-typedef struct SiftDerivedListRef
-{
-	int64		fk;
-	uint32		key_len[2];
-	uint32		out_len[2];
-} SiftDerivedListRef;
-
 struct SiftLookupDepsHdr;
 struct SiftLookupDepsSlot;
 struct SiftLookupRawCubePart;
@@ -125,6 +118,25 @@ extern bool sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapsh
 struct SiftColSchema;
 extern bool sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 first_slot, uint32 nslots, Relation base,
 											const struct SiftColSchema *schema, Snapshot snap);
+static inline SiftDerivedListPart
+sift_derived_list_stamp_part(const SiftDerivedListHdr *hdr, Relation source, char *where,
+							 const SiftConnStamp *entity_stamp, const SiftConnStamp *lookup_stamp)
+{
+	SiftDerivedListPart dlp = {
+		.source = source,
+		.hdr = *hdr,
+		.where = where,
+	};
+
+	if (where != NULL)
+		dlp.hdr.where_str_len = (uint32) strlen(where);
+	if (entity_stamp != NULL)
+		dlp.hdr.entity_stamp = *entity_stamp;
+	if (lookup_stamp != NULL)
+		dlp.hdr.lookup_stamp = *lookup_stamp;
+	return dlp;
+}
+
 extern bool sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap);
 extern void sift_derived_list_unlock(const SiftDerivedListPart *dlp);
 

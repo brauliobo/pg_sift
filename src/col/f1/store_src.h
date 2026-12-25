@@ -161,8 +161,6 @@ extern void sift_f1_src_fill_docs(SiftF1Src *s, const SiftAggBatch *b);
 extern void sift_f1_src_fill_heap(SiftF1Src *s, SiftAggBatch *b, bool docs);
 /* Convert a float8 leaf value into an integer cast column (or mark it unheld/raising for heap resolution). */
 extern void sift_f1_src_put_f8_int(SiftF1Src *s, int i, int n, double f);
-/* store_ops_elem.c: the elements of each array of the rows the batch keeps, from the leaves of the unit it is of (a batch of a source that reads elements never spans two) */
-extern void sift_f1_src_fill_elems(SiftF1Src *s, const SiftAggBatch *b);
 /* SiftAggSource.raise: PostgreSQL's error for the cast of column col at the row of the tag, one of the raises of a batch */
 extern void sift_f1_src_raise(SiftAggSource *base, int col, uint64 tag);
 
@@ -188,8 +186,5 @@ extern const SiftSrcLeaf *sift_f1_src_json_leaf(const SiftF1Src *s, const SiftAg
 /* doc ? 'k' of each row of the unit the presence column i reads (col/f1_engine/store_ops_jsonb.c), and of the row r in slot n of the batch */
 extern void sift_f1_src_read_presence(SiftF1Src *s, int i);
 extern void sift_f1_src_put_presence(SiftF1Src *s, int i, uint32 r, int n);
-
-/* Begins the reader over the range (NULL: every superblock), its units pruned by the bounds and the OR sets of the quals (col/f1/store_prune.c) */
-extern void sift_f1_src_prune_begin(SiftF1Src *s, const SiftF1Scan *scan);
 
 #endif							/* SIFT_COL_F1_STORE_SRC_H */

@@ -175,12 +175,6 @@ extern float4 sift_kern_term_weight(float4 boost, float4 idf, float4 k1);
 
 /* Single-pair definitions every kernel matches bit for bit */
 static inline float4
-sift_kern_knorm1(const SiftBm25 *bm, uint16 dl)
-{
-	return bm->c0 + bm->c1 * (float4) dl;
-}
-
-static inline float4
 sift_kern_bm25(float4 w, uint8 tf, float4 knorm)
 {
 	return w * ((float4) tf / ((float4) tf + knorm));
@@ -267,5 +261,8 @@ extern void sift_kern_topk_push(SiftTopK *t, float4 s, SiftKey key);
 
 /* Sorts the kept hits best first, in place (the heap is consumed); returns n */
 extern int64 sift_kern_topk_sort(SiftTopK *t);
+
+extern uint8 sift_bm25_row_max_bound(const SiftBm25 *bm, const uint64 *all_row, const uint64 *live_row,
+									 const uint8 *tf, const uint16 *drow, uint8 max_q, uint8 cur_bound, uint32 *rankp);
 
 #endif							/* SIFT_KERNELS_H */

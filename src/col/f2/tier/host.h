@@ -14,7 +14,6 @@
 #define SIFT_TIER_CACHE_CHUNK	(1U << 16)
 #define SIFT_TIER_BATCH_MIN		8		/* floor: parts one maintenance step moves for small backlogs */
 #define SIFT_TIER_BATCH_MAX		256		/* ceiling: cap per maintenance pass so large backlogs drain cleanly */
-#define SIFT_TIER_BATCH			SIFT_TIER_BATCH_MIN
 
 /* Dynamic per-step tiering budget: drains half the cold backlog per pass, clamped to [MIN, MAX]. */
 static inline int

@@ -135,6 +135,9 @@ extern uint32 sift_cf_dict_match_sorted(const int64 *dict, uint32 n, const SiftC
 /* The n bits of a boolean chunk tested by what each value does (pass0, pass1) */
 extern SiftCfResult sift_cf_bool(const uint8 *bits, uint32 n, bool pass0, bool pass1, uint64 *out);
 
+/* Membership test of nn decoded int64 keys against a sorted set[0..nset) using SIMD in_set_i64 / hash_i64 */
+extern void sift_cf_set_i64_keys(const int64 *keys, uint32 nn, const int64 *set, uint32 nset, const uint64 *live, uint64 *out);
+
 #include "col/cfilt_stats.h"
 
 #endif							/* SIFT_CFILT_KERN_H */

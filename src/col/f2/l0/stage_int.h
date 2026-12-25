@@ -36,14 +36,7 @@ extern void sift_stage_renew_part(SiftTxnStage *st, SiftStagePart *p);
 extern void sift_stage_tid_invalidate(SiftTxnStage *st);
 
 /* MEM[MEM-COL-13]: TopTransactionContext SiftTxnStage (the row buffers, the staged deletes and the tables by address and by delete count against work_mem) */
-static inline uint64
-sift_stage_mem(const SiftTxnStage *st)
-{
-	return st->mem_bytes + (uint64) st->capdels * sizeof(SiftStageDel) + (uint64) st->del_htab_cap * sizeof(uint32) +
-		(st->tid_htab != NULL ? ((uint64) st->tid_htab_mask + 1) * sizeof(SiftStageTidSlot) : 0);
-}
 
-extern int	sift_stage_addr_cmp(const void *a, const void *b);
 
 /* f2_col_delta_srv.c: the column delta records the stage holds are not the ones its cache counted (a subtransaction ended, the rows were written); the cache goes with the stage */
 extern void sift_cdi_cache_staged_changed(SiftTxnStage *st);

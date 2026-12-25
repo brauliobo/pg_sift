@@ -3,16 +3,19 @@
 
 #include "access/amapi.h"
 #include "access/reloptions.h"
+#include "access/transam.h"
 #include "nodes/execnodes.h"
 
 #include "col/col.h"
 #include "col/f2/meta.h"
 #include "col/f2/cache.h"
+#include "col/f2/preagg/delta.h"
 #include "col/f2/store/store.h"
 #include "core/maint/options.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/derived.h"
 #include "core/maint/sched.h"
+#include "core/sift_rs_ffi.h"
 #include "core/subxact.h"
 
 #ifdef SIFT_TESTING
@@ -96,23 +99,6 @@ sift_derived_payload_base_granule(const SiftDerivedRecord *record)
 	return record->granule - sift_derived_slice_offset(record);
 }
 
-static inline void
-sift_derived_set_slice(SiftDerivedRecord *record, uint32 slot_off, uint32 span)
-{
-	Assert(slot_off <= UINT16_MAX && span >= 1 && span <= UINT16_MAX);
-	Assert(slot_off + span <= record->part.ngranules);
-	record->link.flags |= SIFT_DERIVED_PAYLOAD_SLICE;
-	record->payload_slice = (span << 16) | (slot_off & UINT32_C(0xFFFF));
-}
-
-static inline bool
-sift_derived_same_payload(const SiftDerivedRecord *a, const SiftDerivedRecord *b)
-{
-	return a != NULL && b != NULL && a->link.derived_gen != 0 &&
-		a->link.derived_gen == b->link.derived_gen &&
-		a->part.header_blk == b->part.header_blk;
-}
-
 typedef struct SiftDerivedPayloadRange
 {
 	uint64		source_gen;
@@ -132,47 +118,6 @@ sift_derived_payload_range(const SiftDerivedRecord *record)
 		.physical_start = sift_derived_slice_offset(record),
 		.len = sift_derived_granule_span(record)
 	};
-}
-
-static inline uint32
-sift_derived_range_end(SiftDerivedPayloadRange r)
-{
-	return r.logical_start + r.len;
-}
-
-static inline bool
-sift_derived_range_contains(SiftDerivedPayloadRange r, uint32 g)
-{
-	return g >= r.logical_start && g < r.logical_start + r.len;
-}
-
-static inline uint32
-sift_derived_range_slot(SiftDerivedPayloadRange r, uint32 g)
-{
-	Assert(sift_derived_range_contains(r, g));
-	return r.physical_start + (g - r.logical_start);
-}
-
-static inline bool
-sift_derived_range_slice(SiftDerivedRecord *record, uint32 sub_start, uint32 sub_len, bool prorate_rows)
-{
-	const SiftDerivedPayloadRange r = sift_derived_payload_range(record);
-	const uint32 new_phys = r.physical_start + (sub_start - r.logical_start);
-
-	if (sub_len == 0 || sub_start < r.logical_start ||
-		(uint64) sub_start + sub_len > (uint64) r.logical_start + r.len)
-		return false;
-	if (sub_start == r.logical_start && sub_len == r.len)
-		return true;
-	if ((record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) ||
-		r.payload_id == 0 || new_phys > UINT16_MAX || sub_len > UINT16_MAX ||
-		(uint64) new_phys + sub_len > record->part.ngranules)
-		return false;
-	if (prorate_rows)
-		record->part.nrows = (record->part.nrows * sub_len) / r.len;
-	record->granule = sub_start;
-	sift_derived_set_slice(record, new_phys, sub_len);
-	return true;
 }
 
 typedef struct SiftDerivedEpoch
@@ -201,30 +146,6 @@ typedef struct SiftDerivedResumeCursor
 #define SIFT_DERIVED_RESUME_HAS_TARGET  (UINT32_C(1) << 31)
 #define SIFT_DERIVED_RESUME_TARGET_MASK UINT32_C(0x7FFFFFFF)
 
-static inline uint64
-sift_derived_cursor_target(const SiftDerivedResumeCursor *cursor)
-{
-	if (cursor->src_gen == 0 || (cursor->flags & SIFT_DERIVED_RESUME_HAS_TARGET) == 0)
-		return 0;
-	return cursor->src_gen + (uint64) (cursor->flags & SIFT_DERIVED_RESUME_TARGET_MASK);
-}
-
-static inline SiftDerivedResumeCursor
-sift_derived_cursor_with_target(uint64 src_gen, uint32 granule, uint64 target_gen)
-{
-	SiftDerivedResumeCursor c = {.src_gen = src_gen, .granule = granule, .flags = 0};
-
-	if (src_gen != 0 && target_gen >= src_gen && target_gen - src_gen <= SIFT_DERIVED_RESUME_TARGET_MASK)
-		c.flags = SIFT_DERIVED_RESUME_HAS_TARGET | (uint32) (target_gen - src_gen);
-	return c;
-}
-
-static inline bool
-sift_derived_cursor_after_target(uint64 target_gen, uint64 src_gen)
-{
-	return target_gen != 0 && src_gen > target_gen;
-}
-
 StaticAssertDecl(sizeof(SiftDerivedEpoch) == 32, "SiftDerivedEpoch must be 32 bytes");
 StaticAssertDecl(offsetof(SiftDerivedEpoch, src_gen) == 0, "SiftDerivedEpoch.src_gen at offset 0");
 StaticAssertDecl(offsetof(SiftDerivedEpoch, dv_gen) == 8, "SiftDerivedEpoch.dv_gen at offset 8");
@@ -245,12 +166,11 @@ typedef struct SiftDerivedLedger
 	SiftDerivedRecord *records;
 	struct SiftDerivedOutput *output;
 	struct SiftSpool *input;
-#ifdef SIFT_TESTING
 	int			legacy;
-#endif
 	bool directory;
 	bool keyed;
 	bool v3;
+	bool v4;
 	bool has_dv;
 	bool has_batch_cd;
 	bool lookup_certified;
@@ -258,8 +178,12 @@ typedef struct SiftDerivedLedger
 	bool gens_valid;
 	bool links_base_rows;
 	bool scope_absorbed;		/* the summary of the scope leaves out deleted rows and may count column delta cells (SIFT_F24_SCOPE_ABSORBED) */
+	bool epochs_rev;			/* epoch chain uses EPOCH_REV_MAGIC (tail-to-head order) */
 	uint16 diag_flags;
+	uint16 epoch_levels;		/* V4 CoW B-tree EpochTree height (0 if inline or empty) */
 	uint32 diag_dirty_granules;
+	uint32 epoch_pages;			/* V4 EpochTree total pages (leaves + internal branches) */
+	uint64 epoch_digest;		/* V4 rolling 64-bit hash over validated epochs for O(1) unchanged check */
 	uint64 total_slack_bytes;
 	BlockNumber root_blk;
 	SiftConnStamp certified_lookup[2];
@@ -268,6 +192,8 @@ typedef struct SiftDerivedLedger
 	uint64      corr_ack_seq;
 	uint32      next_slice_id;
 	SiftDerivedEpoch *epochs;
+	int			epoch_nleaves;
+	int		   *epoch_leaf_end;
 	struct SiftJournalVerdict *verdict;
 	int			nleaves;
 	int		   *leaf_end;
@@ -292,6 +218,7 @@ typedef struct SiftDerivedBuild
 	struct SiftMemTracker *mem;	/* the share of a participant of a parallel build: measured as each record is appended */
 	uint64      publication_cost;
 	bool        publication_admitted;
+	bool        cow_clean;
 	uint64      base_rows_rescanned;
 	uint64      copied_rows;
 	uint64      carried_rows;
@@ -333,12 +260,13 @@ typedef struct SiftDerivedSourcePart
 
 extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base,
 								  const IndexInfo *info, SiftDerivedBuild *build);
+extern int	sift_derived_refresh_max_workers(Relation heap, Relation index);
 extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 										const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build);
 struct SiftDerivedDirtyPlan;
 extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 										  const SiftDerivedLedger *previous, const void *spec,
-										  const struct SiftDerivedDirtyPlan *dplan, uint64 cap, SiftMaintPhase phase,
+										  const struct SiftDerivedDirtyPlan *dplan, uint64 cap, bool building, SiftMaintPhase phase,
 										  SiftDerivedBuild *build, bool *more,
 										  SiftDerivedResumeCursor *next_cursor, bool *did_work,
 										  uint16 *defer_reasons);
@@ -351,21 +279,9 @@ extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const S
 #define SIFT_LOOKUP_ROUTE_FIRST_SRC_GEN (SIFT_LOOKUP_ROUTE_SRC_GEN - SIFT_LOOKUP_ROUTE_MAX_LEAVES + 1)
 
 static inline bool
-sift_lookup_route_gen(uint64 gen)
-{
-	return gen >= SIFT_LOOKUP_ROUTE_FIRST_SRC_GEN && gen <= SIFT_LOOKUP_ROUTE_SRC_GEN;
-}
-
-static inline bool
 sift_derived_is_synthetic_gen(uint64 gen)
 {
 	return gen >= SIFT_DERIVED_CONTRIB_GEN_BASE;
-}
-
-static inline bool
-sift_derived_is_contrib_node(const SiftDerivedRecord *r)
-{
-	return r != NULL && (r->link.flags & SIFT_DERIVED_CONTRIB_NODE) != 0;
 }
 
 typedef struct SiftDerivedOps
@@ -389,10 +305,12 @@ typedef struct SiftDerivedOps
 	bool		(*merge_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *part,
 							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 	void		(*finish)(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
-	bool        (*refresh_needed)(Relation base, Relation index, const SiftDerivedLedger *previous);
+	bool        (*refresh_needed)(Relation base, Relation index, const SiftDerivedLedger *previous, bool for_refresh);
 	SiftMaintStep (*build)(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 						 const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 	void		(*hash_options)(Relation index, StringInfo spec);
+	uint64		(*col_delta_bloom)(const void *spec);
+	bool		(*relocate_tail)(Relation index, const SiftDerivedLedger *previous, struct SiftUncommittedGuard *guard, uint64 skip_gen_from);
 } SiftDerivedOps;
 
 #define SIFT_DERIVED_RELOPTS(type, member) \
@@ -431,6 +349,7 @@ extern bool sift_derived_predicate_pass(const SiftDerivedPredicate *p, const Sif
 extern void sift_derived_predicate_end(SiftDerivedPredicate *p);
 extern void sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record);
 extern void sift_derived_append_carried(SiftDerivedBuild *build, const SiftDerivedRecord *record);
+extern bool sift_derived_track_payload_gen(SiftDerivedBuild *build, uint64 gen);
 extern void sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previous, SiftDerivedBuild *build,
 										   struct SiftSpool *pending);
 extern SiftAmKind sift_derived_kind(Oid am);
@@ -460,8 +379,25 @@ extern void sift_derived_ledger_read(Relation index, const SiftColMetaPageData *
 extern uint64 sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous);
 extern void sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts);
 extern void sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts, BlockNumber below);
-extern bool sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard);
+extern void sift_derived_retire_push(Relation index, SiftExtent *batch, int *nbatch, const SiftExtent *ext, int n, FullTransactionId horizon);
+extern BlockNumber sift_derived_part_hi_block(const SiftPart *p);
+extern bool sift_derived_part_touches_tail(const SiftPart *p, BlockNumber cut, uint64 *pwant);
+extern SiftExtent *sift_derived_tail_take_extents(const SiftExtent *to, int nto, int *to_at, uint32 *to_used, uint64 pwant, int *pnto);
+extern bool sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out);
+extern bool sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from);
+#define SIFT_DERIVED_PRE_BLOAT_PCT	25
+
+typedef struct SiftDerivedPreReclaim
+{
+	bool		clean;
+	bool		bloated;
+	bool		quarantined_bloat;
+} SiftDerivedPreReclaim;
+
 extern bool sift_derived_reclaim_due(Relation index);
+extern SiftDerivedPreReclaim sift_derived_reclaim_pre(Relation index, BlockNumber blocks, bool is_preagg);
+extern bool sift_derived_fresh_tail(Relation index, BlockNumber blocks_before, SiftColMetaPageData *meta_out);
+extern void sift_derived_ledger_account_part(SiftDerivedLedger *ledger, const SiftDerivedRecord *r, bool add);
 extern bool sift_derived_cert_changed(const SiftDerivedLedger *next, const SiftDerivedLedger *prev);
 extern bool sift_derived_next_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *record);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);
@@ -496,6 +432,104 @@ sift_derived_range_iter_next(SiftDerivedRangeIter *it)
 	return true;
 }
 
+/* Distinct payload ids tracked before forcing a repack. */
+#define SIFT_DERIVED_MAX_PAYLOAD_LEVELS 64
+
+typedef struct SiftDerivedRepackSet
+{
+	uint64		pids[SIFT_DERIVED_MAX_PAYLOAD_LEVELS];
+	int			n;
+	bool		all;
+} SiftDerivedRepackSet;
+
+/* Repack once shadowed payload reaches SIFT_PREAGG_DEAD_PCT (15%) of backing payload. */
+static inline bool
+sift_derived_part_repack_payloads(const SiftDerivedLedger *previous, uint64 part_gen, SiftDerivedRepackSet *out)
+{
+	SiftDerivedRangeIter it;
+	struct
+	{
+		uint64		pid;
+		uint64		total;
+		uint64		live;
+	} seen[SIFT_DERIVED_MAX_PAYLOAD_LEVELS];
+	int			nseen = 0;
+	int			nrecs = 0;
+	uint64		total = 0;
+	uint64		live = 0;
+
+	if (out != NULL)
+	{
+		out->n = 0;
+		out->all = false;
+	}
+	if (previous == NULL)
+		return false;
+	sift_derived_range_iter_init(&it, previous, part_gen);
+	while (sift_derived_range_iter_next(&it))
+	{
+		const uint64 pid = it.range.payload_id;
+		const uint64 rec_total = (uint64) it.record.part.ngranules;
+		const uint64 rec_live = (uint64) it.range.len;
+		int			i;
+
+		if (pid == 0 || rec_total == 0)
+			continue;
+		nrecs++;
+		for (i = 0; i < nseen; i++)
+		{
+			if (seen[i].pid == pid)
+			{
+				seen[i].live += rec_live;
+				break;
+			}
+		}
+		if (i == nseen)
+		{
+			if (nseen == (int) lengthof(seen))
+			{
+				if (out != NULL)
+					out->all = true;
+				return true;
+			}
+			seen[nseen].pid = pid;
+			seen[nseen].total = rec_total;
+			seen[nseen].live = rec_live;
+			nseen++;
+		}
+	}
+	for (int i = 0; i < nseen; i++)
+	{
+		total += seen[i].total;
+		live += seen[i].live < seen[i].total ? seen[i].live : seen[i].total;
+		if (out != NULL && seen[i].live < seen[i].total && out->n < (int) lengthof(out->pids))
+			out->pids[out->n++] = seen[i].pid;
+	}
+	if (live == 0 || (total - live) * 100 < live * SIFT_PREAGG_DEAD_PCT)
+	{
+		if (out != NULL)
+			out->n = 0;
+		return false;
+	}
+	/*
+	 * Consolidate unshadowed slices too once a repacking payload has been split
+	 * into non-contiguous slices across other payloads (nrecs > nseen), or slice
+	 * count exceeds half the dead-pct bound or half the live granules.
+	 */
+	if (out != NULL &&
+		(nrecs > nseen ||
+		 nrecs * 2 > (100 + SIFT_PREAGG_DEAD_PCT - 1) / SIFT_PREAGG_DEAD_PCT + 1 ||
+		 (uint64) nrecs * 2 >= live))
+		out->all = true;
+	return true;
+}
+
+static inline bool
+sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_gen)
+{
+	return sift_derived_part_repack_payloads(previous, part_gen, NULL);
+}
+
 extern bool sift_derived_wants_restart(Relation index);
 extern bool sift_derived_needs_refresh(Relation heap, Relation index);
 extern bool sift_derived_has_preagg(Relation base);
@@ -525,6 +559,7 @@ extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanS
 extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
 extern void sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part);
 extern int sift_derived_epoch_cmp(const void *a, const void *b);
+extern int	sift_derived_epoch_pages(uint32 n);
 extern void sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger *previous, bool same,
 											 SiftDerivedEpoch *settled, uint32 nsettled);
 extern SiftDerivedEpoch sift_derived_epoch_of(uint32 part_id, const SiftPartDesc *part);
@@ -532,9 +567,10 @@ extern SiftDerivedEpoch sift_derived_epoch_of(uint32 part_id, const SiftPartDesc
 static inline bool
 sift_derived_meta_has_dir(const SiftColMetaPageData *meta)
 {
-	return (meta->common.compat_flags & (SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3)) != 0;
+	return (meta->common.compat_flags & (SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 | SIFT_F25_DERIVED_EPOCH_TREE)) != 0;
 }
-extern bool sift_derived_epochs_sufficient(Relation index, const SiftDerivedOps *ops, const SiftDerivedLinkHeader *header);
+extern bool sift_derived_epochs_sufficient(Relation index, const SiftDerivedOps *ops,
+										   const SiftColMetaPageData *meta, const SiftDerivedLedger *ledger);
 extern bool sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
 										const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec);
@@ -551,10 +587,10 @@ extern bool sift_derived_quarantine_guard(Relation index, SiftSubxactFn fn, void
 #define SIFT_DERIVED_LOOKUP_STAMPS (UINT32_C(1) << 9)
 
 static inline void
-sift_derived_certify_lookup(SiftDerivedRecord *record, const SiftConnStamp stamps[2])
+sift_conn_stamp_apply_cert(const SiftConnStamp *cert, SiftConnStamp *cur, bool replace)
 {
-	record->link.flags |= SIFT_DERIVED_LOOKUP_STAMPS;
-	memcpy(record->lookup_stamp, stamps, sizeof(record->lookup_stamp));
+	if (replace || (cur->lineage == cert->lineage && TransactionIdPrecedes(cur->xmin, cert->xmin)))
+		*cur = *cert;
 }
 
 static inline void
@@ -563,14 +599,71 @@ sift_derived_apply_lookup_cert(const SiftDerivedLedger *ledger, const SiftDerive
 {
 	if (ledger != NULL && ledger->lookup_certified)
 	{
-		*entity_stamp = ledger->certified_lookup[0];
-		*lookup_stamp = ledger->certified_lookup[1];
+		const bool	full = ledger->header.synced_base_manifest_version != 0;
+
+		sift_conn_stamp_apply_cert(&ledger->certified_lookup[0], entity_stamp, full);
+		sift_conn_stamp_apply_cert(&ledger->certified_lookup[1], lookup_stamp, full);
 	}
-	else if (record != NULL && (record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)))
+	if (record != NULL && (record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)))
 	{
-		*entity_stamp = record->lookup_stamp[0];
-		*lookup_stamp = record->lookup_stamp[1];
+		const bool	full = ledger == NULL || !ledger->lookup_certified;
+
+		sift_conn_stamp_apply_cert(&record->lookup_stamp[0], entity_stamp, full);
+		sift_conn_stamp_apply_cert(&record->lookup_stamp[1], lookup_stamp, full);
 	}
 }
+
+/*
+ * Effective dirty-row count for a dirty unit (part or scope impact):
+ * dead-row delta alone misses col_delta updates, lookup churn, and pairs
+ * churn, so non-dead dirtiness contributes its affected/candidate rows.
+ */
+static inline uint64
+sift_derived_dirty_rows(uint64 dead_rows, uint64 affected_rows, bool has_non_dead_dirty)
+{
+	return has_non_dead_dirty ? Max(dead_rows, affected_rows) : dead_rows;
+}
+
+typedef struct SiftSplitClaimC
+{
+	int			owner;
+	uint32		first;
+	uint32		end;
+} SiftSplitClaimC;
+
+extern SiftStatus sift_rs_derived_least_loaded(const uint64 *loads, int n,
+											   int *out_idx, SiftErrBuf *err);
+extern SiftStatus sift_rs_derived_claim_worker_cap(uint64 total_granules, int participants,
+												   uint64 *out_cap, SiftErrBuf *err);
+extern SiftStatus sift_rs_derived_plan_split_claims(uint32 ng, uint64 *loads, int participants,
+													uint64 cap, uint64 split_remaining,
+													SiftSplitClaimC *out_claims, int *out_n,
+													SiftErrBuf *err);
+extern SiftStatus sift_rs_derived_tail_take_extents(const SiftExtent *to, int nto, int *to_at,
+													uint32 *to_used, uint64 want, SiftExtent *out,
+													int out_cap, int *pnto, SiftErrBuf *err);
+extern SiftStatus sift_rs_derived_part_hi_block(BlockNumber header_blk, BlockNumber stream_hi,
+												const BlockNumber *extlist_pages, int nextlist_pages,
+												BlockNumber *out_hi, SiftErrBuf *err);
+extern SiftStatus sift_rs_derived_batch_meta_need(const uint32 *total_extents,
+												  const uint32 *extents_off,
+												  const uint32 *inline_meta_len,
+												  int nparts, uint32 dir_meta, uint32 nto,
+												  uint32 page_payload, uint32 extent_size,
+												  uint32 extlist_cap, uint32 *out_meta,
+												  SiftErrBuf *err);
+extern SiftStatus sift_rs_derived_next_tail_cut(BlockNumber cut, BlockNumber span_cut,
+												BlockNumber hw, uint32 min_blocks,
+												BlockNumber *out_cut, bool *out_cont,
+												SiftErrBuf *err);
+extern SiftStatus sift_rs_derived_unchanged_sources(const SiftDerivedEpoch *previous, uint32 nprev,
+													const SiftDerivedEpoch *fresh, uint32 nfresh,
+													const uint32 *cd_part_ids, int ncd_parts,
+													uint64 *out_gens, uint32 *out_n, SiftErrBuf *err);
+extern SiftStatus sift_rs_derived_filter_retained(const uint64 *current_gens, int ncur,
+												  const uint64 *previous_gens, int nprev,
+												  const uint64 *retain_gens, int nretain,
+												  uint64 synthetic_base, int *out_indices,
+												  int *out_n, SiftErrBuf *err);
 
 #endif

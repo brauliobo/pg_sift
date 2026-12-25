@@ -27,10 +27,16 @@ extern bool sift_f2_rel_key_spec(const SiftF2Rel *f, SiftKeySpec *spec);
 extern SiftF2Rel sift_f2_store_rel(const struct SiftF2Store *s);
 
 /*
- * The section for the part whose rows are in order, granule g being rows [gstart[g], gstart[g + 1]): NULL when the part gets none (a NaN is among the floats, a number overflowed its scale, the rows
- * are not sorted by the key or the marks do not ascend). The section is palloc'd.
+ * Streaming SEC_KEY_MARKS builder for a part whose rows arrive one granule at a time: returns NULL from finish when the part gets none (a NaN is among the floats, a number overflowed its scale, the
+ * rows are not sorted by the key or the marks do not ascend). The section is palloc'd.
  */
-extern void *sift_f2_key_marks_build(const SiftRows *rows, int ng, const int *gstart, uint64 *len);
+typedef struct SiftF2KeyMarksStream SiftF2KeyMarksStream;
+
+extern SiftF2KeyMarksStream *sift_f2_key_marks_begin(const SiftColIn *cols, const uint16 *sort_cols, const uint8 *sort_flags, int nsort);
+extern void sift_f2_key_marks_enable_subgran(SiftF2KeyMarksStream *s, uint16 time_col);
+extern void sift_f2_key_marks_cap_subgran(SiftF2KeyMarksStream *s, uint64 max_sub_bytes);
+extern void sift_f2_key_marks_add_granule(SiftF2KeyMarksStream *s, const SiftColIn *gcols, int nrows);
+extern void *sift_f2_key_marks_finish(SiftF2KeyMarksStream *s, int ng, uint64 *len);
 
 /* The marks of an opened part, read once and kept with it; NULL when the part has none */
 extern const SiftKeyMarks *sift_part_key_marks(Relation rel, const SiftPart *part, const SiftF2Rel *f);
@@ -60,5 +66,8 @@ extern void sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPa
 extern uint64 sift_f2_prefetch_spans(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans);
 /* Column-projected read ahead: prefetches only the pages of wanted chunks (want[c] for column c, plus _tid when want_tids; want == NULL delegates to sift_f2_prefetch_spans). */
 extern uint64 sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans, const bool *want, bool want_tids);
+extern SiftKeyVal sift_f2_marks_cell_val(const SiftColIn *c, int row);
+extern void sift_f2_marks_add_granule_sub(SiftKeyMarksBuilder *b, const SiftKeySpec *spec, const uint16 *key_cols,
+										  int time_col, const SiftColIn *gcols, int nrows);
 
 #endif							/* SIFT_F2_MARKS_H */

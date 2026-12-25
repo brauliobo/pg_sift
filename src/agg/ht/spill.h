@@ -14,16 +14,12 @@
 #include "agg/ht/rec.h"
 #include "core/limits.h"
 
-#define SIFT_SPILL_PARTS		256
-#define SIFT_SPILL_LOCAL_CAP	4096	/* minimum slots of the active combining cache table */
-#define SIFT_SPILL_STAGE_BYTES	(32 * 1024)	/* max per-bucket staging buffer before chunk write */
 #define SIFT_SPILL_MAX_DEPTH	8
 #define sift_spill_arena_limit() ((uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize) / 2)
 
 typedef struct SiftGroupSpill SiftGroupSpill;
 
 /* An empty single-file partitioned spill for records of shape (shape lives as long as spill) */
-extern uint64 sift_gspill_buffer_bytes(uint64 budget);
 extern SiftGroupSpill *sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget);
 /* Flush every group of ht into the partitioned single spill file; ht is unchanged */
 extern void sift_gspill_put_ht(SiftGroupSpill *sp, const SiftSaltedHT *ht);
@@ -43,9 +39,6 @@ extern SiftGroupSpillIter *sift_gspill_iter_begin(SiftGroupSpill *sp, uint64 bud
 extern const SiftSaltedHT *sift_gspill_iter_next(SiftGroupSpillIter *it);
 extern void sift_gspill_iter_end(SiftGroupSpillIter *it);
 
-/* Diagnostics for EXPLAIN */
-extern uint64 sift_gspill_bytes(const SiftGroupSpill *sp);
-extern uint32 sift_gspill_puts(const SiftGroupSpill *sp);
 extern void sift_gspill_free(SiftGroupSpill *sp);
 
 #endif							/* SIFT_AGG_GROUP_SPILL_H */

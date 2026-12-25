@@ -142,5 +142,7 @@ extern bool sift_agg_join_demotes_lateral_fact(PlannerInfo *root, Relids base, c
  * the join as it met the rows of each, and a chain of them is joined one dimension at a time
  */
 extern void sift_agg_join_chain_dims(PlannerInfo *root, SiftAggJoinShape *sh, bool rows);
+extern bool sift_agg_join_rows_shape_ok(PlannerInfo *root, const SiftAggJoinShape *sh);
+extern bool sift_agg_join_outer_covered_ok(const SiftAggJoinShape *sh);
 
 #endif							/* SIFT_AGG_JOIN_SHAPE_H */

@@ -48,6 +48,7 @@ typedef struct SiftCompactCut
 #define SIFT_EPOCH_NULL		PG_INT64_MIN
 #define SIFT_EPOCH_NEG_INF	(PG_INT64_MIN + 1)
 #define SIFT_EPOCH_POS_INF	PG_INT64_MAX
+#define SIFT_EPOCH_USECS_PER_DAY	INT64CONST(86400000000)
 
 /* Parses time_slice option ('', 'off', 'day|week|month|quarter|year', or '<N> <unit>s'); returns NULL on success or error text. */
 extern const char *sift_epoch_parse(const char *spec, SiftEpochKind *kind, uint32 *mult);
@@ -108,8 +109,6 @@ typedef SiftRowBuf *(*SiftEpochNewRbFn)(void *ctx, const SiftPartSpec *spec);
 extern void sift_epoch_sink_init(SiftEpochSink *es, MemoryContext cx, uint64 slack);
 extern int	sift_epoch_sink_ensure(SiftEpochSink *es, int64 epoch_id);
 extern SiftPreaggShare *sift_epoch_sink_preagg(SiftEpochSink *es, SiftEpochSinkSlot *slot);
-extern Size sift_epoch_sink_held(const SiftEpochSink *es);
-extern int	sift_epoch_sink_largest(const SiftEpochSink *es);
 /* Splits sorted/clustered src rows by epoch into es when multiple epochs exist; returns false with *single_ep set if all rows share one epoch. */
 extern bool sift_epoch_split_rb(const SiftCompactCut *cut, const SiftPartSpec *spec, SiftRowBuf *src, SiftEpochSink *es,
 								SiftEpochNewRbFn new_rb, void *rb_ctx, int64 *single_ep);

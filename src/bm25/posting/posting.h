@@ -70,7 +70,6 @@
 /* Format 2.1: Tantivy-style fixed 128-doc BMW block header with exact (max_tf, min_dl) */
 #define SIFT_BMW128_SHIFT		7
 #define SIFT_BMW128_SIZE		128
-#define SIFT_BMW128_COUNT(df)	(((uint64) (df) + SIFT_BMW128_SIZE - 1) >> SIFT_BMW128_SHIFT)
 
 typedef struct SiftBmw128
 {
@@ -142,20 +141,6 @@ typedef struct SiftListRestart
 
 StaticAssertDecl(sizeof(SiftListRestart) == 24, "SiftListRestart must be 24 bytes");
 
-static inline void
-sift_put_u24(uint8 dst[3], uint32 v)
-{
-	dst[0] = (uint8) (v & 0xff);
-	dst[1] = (uint8) ((v >> 8) & 0xff);
-	dst[2] = (uint8) ((v >> 16) & 0xff);
-}
-
-static inline uint32
-sift_get_u24(const uint8 src[3])
-{
-	return (uint32) src[0] | ((uint32) src[1] << 8) | ((uint32) src[2] << 16);
-}
-
 typedef struct SiftScoreRef
 {
 	float4		k1;
@@ -178,7 +163,6 @@ extern PGDLLIMPORT int sift_test_blob_max;
 #endif
 #define sift_blob_max(fmt64)	((fmt64) ? SIFT_BLOB_MAX_64 : SIFT_BLOB_MAX)
 
-extern uint8 sift_bound_u8(const SiftScoreRef *ref, uint32 tf, uint32 dl);
 
 /*
  * Writer: postings of one term in strictly ascending key order, with tf and the doc's dl. pos
@@ -300,6 +284,7 @@ extern uint64 sift_post_fmt11_bytes(const SiftPostingCursor *c);
 extern bool sift_post_has_bmw128(const SiftPostingCursor *c);
 extern float4 sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,
 								  float4 k1, float4 b, float4 avgdl, float4 w_scale);
+extern void sift_post_init(void);
 
 #define SIFT_POST_WINDOW 8
 

@@ -301,4 +301,24 @@ build_group_docs(const BuildState *bs)
 extern uint16 sift_build_attr_layout(Relation index, Oid *types);
 extern void sift_build_attr_capture(const BuildState *bs, PageDoc *doc, const Datum *values, const bool *isnull);
 
+typedef struct SegLimits
+{
+	uint64		docs;
+	uint64		df;
+	uint64		blob;
+	uint64		dict;
+} SegLimits;
+
+typedef struct SiftBuildRunMetric
+{
+	uint64		ndocs;
+	uint64		maxdf;
+	uint64		maxblob;
+	uint64		dict;
+	int32		level;
+	int32		_pad;
+} SiftBuildRunMetric;
+
+extern int	sift_rs_runs_group_ends(const SiftBuildRunMetric *runs, int nruns, const SegLimits *lim, int *ends);
+
 #endif

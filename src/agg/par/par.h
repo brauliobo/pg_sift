@@ -434,6 +434,7 @@ extern SiftAggParRun *sift_agg_par_run_new(SiftAggParDsmHdr *hdr, const SiftAggP
 extern bool sift_agg_par_next(SiftAggParRun *r, Datum *values, bool *isnull);
 /* The next group of a final state, or with a heap every group of it offered there (false at once) */
 extern bool sift_agg_par_local_next(SiftAggParRun *r, void *local, Datum *values, bool *isnull);
+extern uint64 sift_agg_par_local_cap(const void *env, uint64 budget);
 /* Leaves the barrier if this participant is still at it, publishes its counters, frees it */
 extern void sift_agg_par_run_publish(const SiftAggParRun *r);
 extern void sift_agg_par_run_end(SiftAggParRun *r);

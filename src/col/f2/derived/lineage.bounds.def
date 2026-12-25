@@ -16,7 +16,7 @@
     "col/f2/preagg/am.c@sift_preagg_request_lookup",
     "col/f2/preagg/am.c@sift_preagg_validate_lookup",
     "col/f2/preagg/merge_index.c@relink_granules",
-    "col/granule/part/write.c@source_granules_match",
+    "col/granule/part/write_stream.c@source_granules_match",
     "col/granule/part/write.c@write_rows"
   ],
   "windows": 1,
@@ -33,7 +33,7 @@
     "preagg_request_lookup.visits": "col/f2/preagg/am.c@sift_preagg_request_lookup",
     "preagg_validate_lookup.visits": "col/f2/preagg/am.c@sift_preagg_validate_lookup",
     "relink_granules.visits": "col/f2/preagg/merge_index.c@relink_granules",
-    "source_granules_match.visits": "col/granule/part/write.c@source_granules_match",
+    "source_granules_match.visits": "col/granule/part/write_stream.c@source_granules_match",
     "write_rows.visits": "col/granule/part/write.c@write_rows"
   },
   "resources": [

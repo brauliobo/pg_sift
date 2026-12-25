@@ -54,7 +54,8 @@ typedef enum SiftPrivateField
 	SIFT_NPRIV
 } SiftPrivateField;
 
-#define SIFT_EXPR_SECURE	5
+#define SIFT_EXPR_ATTR_PARAMS	5
+#define SIFT_EXPR_SECURE		6
 
 extern PGDLLIMPORT const CustomPathMethods sift_scan_path_methods;
 extern PGDLLIMPORT const CustomPathMethods sift_count_path_methods;
@@ -64,8 +65,10 @@ extern PGDLLIMPORT const CustomScanMethods sift_count_plan_methods;
 /* bm25/cscan/cscan.c: CreateCustomScanState callback */
 extern Node *sift_create_scan_state(CustomScan *cscan);
 
-/* An INCLUDE value of an integer-like type as the int64 a segment holds (bm25/attr.c) */
+/* An INCLUDE value of an integer-like type as the int64 a segment holds, and back to a Datum (bm25/attr.c) */
 extern int64 sift_attr_datum(Oid type, Datum d);
+extern Datum sift_attr_to_datum(Oid type, int64 value);
+extern int sift_attr_array_set(Datum d, int max_n, int64 **out_set, bool *any_null);
 
 /* true if expr (a Var or an expression, RelabelTypes ignored) is the key of the sift index */
 extern bool sift_index_matches_key(IndexOptInfo *index, Node *expr);
@@ -108,5 +111,6 @@ extern bool sift_is_score_expr(Node *expr, Index relid, bool *is_max);
 /* Do quals of a policy or a security barrier view sit on the rel (a partition or inheritance child carries its parent's in its restrictions)? */
 extern bool rel_secured(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_rinfo_pushable(RestrictInfo *ri);
+extern uint64 sift_planner_epoch;
 
 #endif							/* SIFT_PLANNER_H */

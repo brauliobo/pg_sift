@@ -83,7 +83,6 @@ extern void sift_scope_absorbed_keep(SiftScopeAbsorbed *a, bool (*keep) (void *a
 extern const SiftScopeAbsorbedDelta *sift_scope_absorbed_delta(const SiftScopeAbsorbed *a, uint64 part_gen);
 extern void sift_scope_absorbed_set_cells(SiftScopeAbsorbed *a, uint64 part_gen, const SiftScopeAbsorbedCell *cells, uint64 n);
 extern const SiftScopeAbsorbedCell *sift_scope_absorbed_cells(const SiftScopeAbsorbed *a, uint64 part_gen, uint32 granule, uint32 *n);
-extern uint64 sift_scope_absorbed_cell_digest(const SiftScopeAbsorbedCell *c);
 
 static inline uint64
 sift_scope_absorbed_digest_of(const SiftScopeAbsorbed *a, uint64 part_gen)

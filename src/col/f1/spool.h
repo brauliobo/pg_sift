@@ -85,19 +85,9 @@ typedef struct SiftEntCur
 /* maxrows: the entries the set holds in memory before it writes a run, at most SIFT_ESET_ROWS: the owner sizes it so that its sets stay within its memory budget */
 extern void sift_eset_init(SiftEntSet *s, MemoryContext cxt, bool presort, uint32 maxrows);
 
-extern void sift_eset_grow(SiftEntSet *s);
+extern void sift_rs_eset_grow(SiftEntSet *s);
+extern void sift_rs_eset_seal(SiftEntSet *s, const int64 *map);
 
-static inline void
-sift_eset_add(SiftEntSet *s, int64 key, uint64 code)
-{
-	if (s->n == s->cap)
-		sift_eset_grow(s);
-	s->buf[s->n++] = (SiftEnt) {key, code};
-	s->total++;
-}
-
-/* The entries are in order from here on: map NULL, or the key of each entry replaced by map[key] first (only for a set made without presort) */
-extern void sift_eset_seal(SiftEntSet *s, const int64 *map);
 /* Closes the files and drops what the set holds; it can be filled again */
 extern void sift_eset_free(SiftEntSet *s);
 
@@ -132,14 +122,5 @@ typedef struct SiftBlob
 	uint64		flen;
 	StringInfoData tail;
 } SiftBlob;
-
-extern void sift_blob_init(SiftBlob *b, MemoryContext cxt, Size mem);
-extern void sift_blob_free(SiftBlob *b);
-
-static inline uint64
-sift_blob_len(const SiftBlob *b)
-{
-	return (uint64) b->head.len + b->flen + (uint64) b->tail.len;
-}
 
 #endif

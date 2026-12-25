@@ -64,6 +64,7 @@
 
 /* the PostgreSQL 17..19 differences (and the planner and executor headers only the PostgreSQL host needs) */
 #include "core/compat.h"
+#include "core/errctx.h"
 
 typedef struct config_enum_entry SiftEnumEntry;
 

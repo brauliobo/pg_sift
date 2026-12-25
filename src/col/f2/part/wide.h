@@ -148,7 +148,6 @@ extern bool sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, Si
 							volatile BlockNumber *extlist_out, volatile uint32 *ninline_out, SiftWideMeta *meta_out);
 
 /* Open a Format 2.1 wide part from its inline SEC_WIDE_STREAMS section and WAL-logged extents */
-extern SiftWidePart *sift_wide_open(Relation rel, const SiftPart *part);
 
 /* Column-major reads through core/f2/io_stream.h over WAL-logged extents */
 extern void sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst);

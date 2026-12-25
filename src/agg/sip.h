@@ -70,7 +70,12 @@ typedef struct SiftSipStats
 } SiftSipStats;
 
 /* The most bytes of blocks a filter may take: Min(SIFT_SIP_MAX_BYTES, work_mem / 8) */
-extern uint64 sift_sip_budget_bytes(void);
+extern uint64 sift_sip_budget_for_kb(uint64 work_mem_kb);
+static inline uint64
+sift_sip_budget_bytes(void)
+{
+	return sift_sip_budget_for_kb((uint64) work_mem);
+}
 
 /* An empty filter for about est_ndv distinct keys, its blocks within max_bytes (a power of 2 of blocks, at least SIFT_SIP_MIN_BLOCKS); all in cxt */
 extern SiftSipFilter *sift_sip_create(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes);
@@ -119,10 +124,6 @@ extern uint16 sift_sip_probe_hashes(const SiftSipFilter *sip, const uint64 *hash
  * compares a granule. A stopped probe looks at one granule in SIFT_SIP_REPROBE_GRANULES and starts again when the rows that pass it are below
  * SIFT_SIP_REENABLE_HIT_RATE, a skew that moved. The state has no atomic and no lock: it is the scan's own.
  */
-#define SIFT_SIP_ADAPT_WARMUP_BATCHES	8
-#define SIFT_SIP_DISABLE_HIT_RATE		0.70
-#define SIFT_SIP_REENABLE_HIT_RATE		0.55
-#define SIFT_SIP_REPROBE_GRANULES		64
 #define SIFT_SIP_EWMA_ALPHA				0.25
 
 typedef struct SiftSipProbeState

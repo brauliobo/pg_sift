@@ -28,8 +28,6 @@
 #define SIFT_GPU_STALE_US			(10 * USECS_PER_SEC)
 #define SIFT_GPU_NOT_THERE			UINT64_MAX
 
-#define SIFT_GPU_NEED_BYTES			SIFT_VK_NEED_BYTES
-
 typedef enum SiftGpuWorkerState
 {
 	SIFT_GPU_W_STOPPED = 0,
@@ -117,11 +115,6 @@ typedef struct SiftGpuWireJob
 } SiftGpuWireJob;
 
 /* Wire bytes of one granule's fixed metadata: header (80), chunk headers (ncols * 88), optional dead bitmap (1024) */
-static inline uint64
-sift_gpu_wire_gran_meta(uint32 ncols, bool has_dead)
-{
-	return (uint64) sizeof(SiftGpuWireGran) + (uint64) ncols * sizeof(SiftGpuWireChunk) + (has_dead ? 1024 : 0);
-}
 
 /* Wire bytes of a job's program ops and constant pool */
 static inline uint64
@@ -207,24 +200,9 @@ typedef void (*SiftGpuResSink) (SiftGpuResPart part, const void *data, uint32 nr
 
 extern void sift_gpu_wire_layout(SiftGpuWireJob *wj, const SiftVkJob *job);
 extern void sift_gpu_wire_pack_slice(char *stage, uint64 p0, uint64 p1, const SiftGpuWireJob *wj, const SiftVkJob *job);
-extern bool sift_gpu_wire_pack(char *stage, SiftGpuWireJob *wj, const SiftVkJob *job, const char **why);
 extern bool sift_gpu_slot_req_page(SiftGpuSlot *s, uint32 gen);
 extern bool sift_gpu_slot_stream(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen, const char *stage, SiftVkResult *res, SiftGpuResSink sink, void *arg);
 extern void sift_gpu_result_feed(const SiftVkJob *job, const SiftVkResult *res, SiftGpuResSink sink, void *arg);
-
-static inline SiftVkResult
-sift_gpu_result_chunk(const SiftVkJob *job, SiftGpuResPart part, const void *data, uint32 nrec)
-{
-	if (part == SIFT_GPU_PART_CAND)
-		return (SiftVkResult) {.cand = (const int64 *) data, .ncand = nrec};
-	{
-		uint32		words = job->mode == SIFT_VK_HASH
-			? (job->finish == SIFT_VK_FIN_DENSE_COUNT ? 1 : job->nkeys + 2 + 3 * job->naggs) : 1 + 3 * job->naggs;
-
-		return (SiftVkResult) {.acc = (const int64 *) data, .ngroups = nrec, .acc_words = nrec * words,
-			.rec_words = job->mode == SIFT_VK_HASH && job->finish != SIFT_VK_FIN_DENSE_COUNT ? words : 0};
-	}
-}
 
 extern SiftVkStatus sift_gpu_conn_run_stream(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res, SiftGpuResSink sink, void *arg);
 extern const char *sift_gpu_conn_error(const SiftGpuConn *c);

@@ -15,47 +15,23 @@
 
 /* The characters of len bytes of UTF-8: those that are not continuation bytes (10xxxxxx) */
 extern uint32 sift_vx_utf8_len(const uint8 *p, uint32 len);
+/* Folds ASCII 'a'..'z' to 'A'..'Z' from src[0..len) to dst[0..len) */
+extern void sift_vx_fold_ascii_upper(const uint8 *src, uint8 *dst, size_t len);
+extern void sift_vx_str_init(void);
 
 /* The result of the regexp of SVD_URL_HOST on len bytes at p, in *host and *hlen (the host when the string matches, else the string itself); whether it matched */
 extern bool sift_vx_url_host(const uint8 *p, uint32 len, const uint8 **host, uint32 *hlen);
 
 /* length(text) of len bytes at p: the characters of a UTF-8 string, the bytes in a single-byte encoding */
-static inline uint32
-sift_vx_strlen(const SiftAggDerive *d, const uint8 *p, uint32 len)
-{
-	return d->utf8 ? sift_vx_utf8_len(p, len) : len;
-}
 
 /* The view of len bytes at p (the bytes of a short string are in the view, a long one is a pointer) */
 extern SiftStrView sift_vx_strview(const uint8 *p, uint32 len);
 
 /* The period of the unit of extract: the minutes of an hour, else the hours of a day */
-static inline int64
-sift_vx_extract_mod(int64 unit_us)
-{
-	return unit_us == 60000000 ? 60 : 24;
-}
 
 /* extract(minute or hour FROM ts) of a timestamp: its unit of unit_us microseconds from the floor; false for an infinite timestamp */
-static inline bool
-sift_vx_extract_one(int64 ts, int64 unit_us, int64 *out)
-{
-	const int64 mod = sift_vx_extract_mod(unit_us);
-	int64		q;
-
-	if (ts == PG_INT64_MIN || ts == PG_INT64_MAX)
-		return false;
-	q = ts / unit_us - (ts % unit_us < 0);
-	*out = ((q % mod) + mod) % mod;
-	return true;
-}
 
 /* The first key of a statement with elided keys is in the range where none of them overflows */
-static inline bool
-sift_vx_affine_holds(const SiftAggSpec *spec, int64 first)
-{
-	return first >= spec->aff_lo && first <= spec->aff_hi;
-}
 
 /* The vector a derived key or argument is, for the rows of bs: out is the room the vector's data and validity are in */
 typedef struct SiftVxOut
@@ -67,10 +43,20 @@ typedef struct SiftVxOut
 } SiftVxOut;
 
 extern void sift_vx_out_init(SiftVxOut *o, MemoryContext cx);
+extern void sift_vx_out_init_sized(SiftVxOut *o, MemoryContext cx, Size elem_bytes);
 /* src is the vector of d->src, cond[i] that of d->cond[i] */
 extern void sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond, const SiftBatchSel *bs, SiftVxOut *out);
 
+/* Returns false when any valid active row in key lies outside [lo, hi] */
+extern bool sift_vx_affine_check_range(const SiftVec *key, const SiftBatchSel *bs, int64 lo, int64 hi);
+
 /* The first key (of the keys left after an affine collapse) of every active row is in [aff_lo, aff_hi] of the spec: else one of the keys that were elided overflows, and raises as PostgreSQL does */
-extern void sift_vx_affine_check(const SiftAggSpec *spec, const SiftVec *key, const SiftBatchSel *bs);
+static inline void
+sift_vx_affine_check(const SiftAggSpec *spec, const SiftVec *key, const SiftBatchSel *bs)
+{
+	if (!sift_vx_affine_check_range(key, bs, spec->aff_lo, spec->aff_hi))
+		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+						errmsg(spec->aff_type == INT8OID ? "bigint out of range" : "integer out of range")));
+}
 
 #endif							/* SIFT_AGG_EXPR_STR_H */

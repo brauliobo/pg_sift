@@ -31,7 +31,6 @@ extern PGDLLIMPORT int sift_test_col_del_fold_gate;	/* sift.test_col_del_fold_ga
 
 /* The path of a delete of n rows of a partition: the buffer below SIFT_BULK_DEL_MIN rows (folded when it has SIFT_PEND_DEL_FOLD_PAGES pages), the bulk path above */
 extern BlockNumber sift_del_route(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n, const SiftPartSpec *spec);
-extern bool sift_del_route_range(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPendDelRec *recs, int n, const SiftPartSpec *spec);
 extern void sift_del_route_finish(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber blocked_slab);
 
 #endif							/* SIFT_DELETE_H */

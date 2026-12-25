@@ -88,32 +88,12 @@ cmp_count_up(const SiftCompact *c, uint64 *s)
 }
 
 /* The rows of a count, and the sums, into the group of a slot: what a partial aggregate of the same group adds */
-static inline void
-cmp_fold(const SiftCompact *c, uint64 *s, uint64 count, const uint64 *sum)
-{
-	s[c->cw] += count << c->cshift;
-	for (int m = 0; m < c->nsum; m++)
-		s[c->sum0 + m] += sum[m];
-}
 
 /* ---- memory ---- */
 
 /* n bytes at align, zeroed when zero; NULL when the arena has no room */
-static inline void *
-cmp_alloc(const SiftCompact *c, Size n, Size align, bool zero)
-{
-	if (c->arena != NULL)
-		return zero ? sift_arena_alloc0(c->arena, n, align) : sift_arena_alloc(c->arena, n, align);
-	return MemoryContextAllocAligned(c->cx, n, align, MCXT_ALLOC_HUGE | (zero ? MCXT_ALLOC_ZERO : 0));
-}
 
 /* An arena keeps what it gave: it is rewound, not freed */
-static inline void
-cmp_free(const SiftCompact *c, void *p)
-{
-	if (c->arena == NULL)
-		pfree(p);
-}
 
 /* ---- the layout, and the table ---- */
 
@@ -185,11 +165,6 @@ cmp_find(SiftCompact *c, uint64 h, const uint64 *key)
 /* The number of the string whose hash is h (the same function of the bytes for every call on a table), which is new when it has none yet; CMP_NO_ID when the arena has no room (the numbers are as they were) */
 extern uint32 cmp_intern_h(SiftCompact *c, uint64 h, const char *p, uint32 len);
 
-static inline uint32
-cmp_intern(SiftCompact *c, const char *p, uint32 len)
-{
-	return cmp_intern_h(c, sift_aggk_hash_bytes(p, len), p, len);
-}
 
 /* Room for n more strings of bytes bytes in all: their numbers, and the places they take, so that cmp_intern of that many cannot fail */
 extern bool cmp_intern_reserve(SiftCompact *c, uint32 n, Size bytes);
@@ -248,18 +223,6 @@ sstr_find(const SiftCompact *c, uint32 h32, const char *p, uint32 len)
 }
 
 /* The slot of the string of a code, whose place in the arena is known */
-static inline uint64 *
-sstr_find_off(const SiftCompact *c, uint32 h32, uint32 off)
-{
-	for (uint64 i = h32 & c->mask;; i = (i + 1) & c->mask)
-	{
-		uint64	   *s = sstr_slot(c, i);
-
-		if (sl_h32(s) == h32 && sl_off(s) == off && cmp_count(c, s) != 0)
-			return s;
-	}
-}
-
 /* The bytes of a new string in the arena of the strings: false when the memory has no room */
 extern bool sstr_put(SiftCompact *c, const char *p, uint32 len);
 
@@ -282,12 +245,6 @@ sstr_upsert(SiftCompact *c, uint32 h32, const char *p, uint32 len)
 	return s;
 }
 
-static inline void
-sstr_slot_str(const SiftCompact *c, const uint64 *slot, const char **p, uint32 *len)
-{
-	*p = c->in.arena + sl_off(slot);
-	*len = sl_len(slot);
-}
 
 /* The groups of the table again in a table of twice the slots */
 

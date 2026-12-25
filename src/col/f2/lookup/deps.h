@@ -7,25 +7,15 @@
 #include "col/f2/lookup/sec.h"
 #include "col/f2/rdep.h"
 
-#define SIFT_LOOKUP_DEPS_MAGIC		UINT32_C(0x5045444C)	/* "LDEP" */
-#define SIFT_LOOKUP_DEPS_VERSION	1
-#define SIFT_LOOKUP_DEPS_VERSION_V2	2
-
 #define SIFT_LDEP_HDR_BYPASS_ONLY	UINT16_C(1)
-#define SIFT_LDEP_HDR_HAS_REFS		UINT16_C(2)
 #define SIFT_LDEP_HDR_HAS_RDEP		UINT16_C(4)
 #define SIFT_LDEP_HDR_REFS_POOLED	UINT16_C(8)
 
 #define SIFT_LDEP_CODEC_NONE		UINT16_C(0)
 #define SIFT_LDEP_CODEC_FIXED64		UINT16_C(1)
 #define SIFT_LDEP_CODEC_PACKED_OFF	UINT16_C(2)
-#define SIFT_LDEP_CODEC_BLOOM_ONLY	UINT16_C(3)
 
 #define SIFT_LDEP_SLOT_BYPASS		UINT32_C(1)
-#define SIFT_LDEP_SLOT_FK_COMPLETE	UINT32_C(2)
-#define SIFT_LDEP_SLOT_MAP_COMPLETE	UINT32_C(4)
-#define SIFT_LDEP_SLOT_HAS_REFS		UINT32_C(8)
-#define SIFT_LDEP_SLOT_CANDIDATE_ONLY UINT32_C(16)
 
 typedef struct SiftLookupDepsHdr
 {
@@ -126,9 +116,6 @@ extern uint64 sift_map_key_hash(uint32 spec_sig,
 								const char *p1, uint32 len1,
 								const char *p2, uint32 len2);
 
-/* 64-bit 2-hash bloom filter bitmask for a 64-bit value. */
-extern uint64 sift_lookup_bloom_mask(uint64 val);
-
 /*
  * Check if a granule's compact dependency header + sorted sets can be pruned
  * against a dirty-key view. Returns true if the granule is provably unaffected
@@ -143,135 +130,6 @@ extern bool sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 
 /* Check whether a sorted int64 array intersects a sorted SiftConnKeys set. */
 extern bool sift_i64_sets_intersect(const uint8 *a, uint32 na, const SiftConnKeys *b);
-
-static inline void
-ldep_pack_bits(uint8 *dst, uint64 bit_pos, uint8 bw, uint64 val)
-{
-	uint64		byte_idx = bit_pos >> 3;
-	uint32		bit_off = (uint32) (bit_pos & 7);
-	uint32		rem = bw;
-
-	while (rem > 0)
-	{
-		uint32		take = Min(rem, 8U - bit_off);
-		uint8		chunk = (uint8) (val & ((1U << take) - 1U));
-
-		dst[byte_idx++] |= (uint8) (chunk << bit_off);
-		val >>= take;
-		rem -= take;
-		bit_off = 0;
-	}
-}
-
-static inline uint64
-ldep_unpack_bits(const uint8 *src, uint64 bit_pos, uint8 bw)
-{
-	uint64		byte_idx = bit_pos >> 3;
-	uint32		bit_off = (uint32) (bit_pos & 7);
-	uint32		rem = bw;
-	uint32		shift = 0;
-	uint64		out = 0;
-
-	while (rem > 0)
-	{
-		uint32		take = Min(rem, 8U - bit_off);
-		uint64		chunk = (uint64) ((src[byte_idx++] >> bit_off) & ((1U << take) - 1U));
-
-		out |= chunk << shift;
-		shift += take;
-		rem -= take;
-		bit_off = 0;
-	}
-	return out;
-}
-
-static inline int64
-load_packed_fk(const uint8 *p, int64 fk_min, uint8 bw, uint32 idx)
-{
-	return (int64) ((uint64) fk_min + (bw == 0 ? 0 : ldep_unpack_bits(p + 1, (uint64) idx * bw, bw)));
-}
-
-static inline uint8
-ldep_fk_bit_width(int64 fk_min, int64 fk_max)
-{
-	uint64		span = (uint64) fk_max - (uint64) fk_min;
-
-	return span == 0 ? 0 : (uint8) (64 - __builtin_clzll(span));
-}
-
-static inline uint64
-ldep_packed_bytes(uint32 nfks, uint8 bw)
-{
-	return 1 + ((uint64) nfks * bw + 7) / 8;
-}
-
-static inline int64
-ldep_load_i64_elem(const uint8 *p, int64 fk_min, uint8 bw, bool packed, uint32 idx)
-{
-	if (packed)
-		return load_packed_fk(p, fk_min, bw, idx);
-	{
-		int64		v;
-
-		memcpy(&v, p + (size_t) idx * sizeof(int64), sizeof(v));
-		return v;
-	}
-}
-
-/* Check whether a fixed-64 or base+bit-packed sorted entity set intersects a sorted SiftConnKeys set. */
-static inline bool
-sift_i64_sets_intersect_impl(const uint8 *p, int64 fk_min, uint8 bw, bool packed,
-							 uint32 na, const SiftConnKeys *b)
-{
-	uint32		i = 0;
-	uint32		j = 0;
-
-	if (na == 0 || b->n == 0)
-		return false;
-	if (ldep_load_i64_elem(p, fk_min, bw, packed, na - 1) < b->keys[0] ||
-		b->keys[b->n - 1] < ldep_load_i64_elem(p, fk_min, bw, packed, 0))
-		return false;
-	if (b->n <= 8 && na > 32)
-	{
-		for (uint32 k = 0; k < b->n; k++)
-		{
-			int64		target = b->keys[k];
-			uint32		l = 0;
-			uint32		r = na;
-
-			while (l < r)
-			{
-				uint32		m = l + (r - l) / 2;
-
-				if (ldep_load_i64_elem(p, fk_min, bw, packed, m) < target)
-					l = m + 1;
-				else
-					r = m;
-			}
-			if (l < na && ldep_load_i64_elem(p, fk_min, bw, packed, l) == target)
-				return true;
-		}
-		return false;
-	}
-	while (i < na && j < b->n)
-	{
-		int64		av = ldep_load_i64_elem(p, fk_min, bw, packed, i);
-
-		if (av == b->keys[j])
-			return true;
-		if (av < b->keys[j])
-			i++;
-		else
-			j++;
-	}
-	return false;
-}
-
-static inline bool
-sift_i64_packed_sets_intersect(const uint8 *p, int64 fk_min, uint32 na, const SiftConnKeys *b)
-{
-	return na > 0 && sift_i64_sets_intersect_impl(p, fk_min, p[0], true, na, b);
-}
 
 /* Builder for compact per-granule dependency sets (entity IDs + composite mapping key hashes). */
 typedef struct SiftGranDepsBuf
@@ -295,20 +153,21 @@ extern bool sift_deps_base_part_pruned(Relation base_rel, const struct SiftPart 
 
 /* Shared refresh-wide dirty-key view accessor (cached per stamp pair in cache->dirty_views). */
 struct SiftDerivedListCache;
+struct SiftDerivedListBuildView;
+struct SiftListLookupSource;
 extern const SiftLookupDirtyView *sift_derived_list_dirty_view(struct SiftDerivedListCache *cache,
 															   const SiftDerivedListHdr *h);
+extern const SiftLookupDirtyView *sift_derived_list_dirty_view_for_view(const struct SiftListLookupSource *source,
+																		int ncols,
+																		const struct SiftDerivedListBuildView *view,
+																		const SiftDerivedListHdr *h,
+																		int *fk_out,
+																		MemoryContext cx);
 
 /* SEC_LOOKUP_DEPS (0x021B) validation, serialization, lookup and route-safe slot copy. */
 extern const char *sift_deps_sec_validate_header(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec);
 extern const char *sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules);
 extern const char *sift_deps_sec_validate_spec(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec);
-extern void *sift_deps_sec_serialize_ver(const SiftDerivedListHdr *h, const uint8 *dependent,
-										 const SiftDerivedListRefSpan *ref_spans, const char *ref_data,
-										 uint32 ng, uint16 version, uint64 *len_out, bool *has_refs_out);
-extern void *sift_deps_sec_serialize(const SiftDerivedListHdr *h, const uint8 *dependent,
-									 const SiftDerivedListRefSpan *ref_spans, const char *ref_data,
-									 uint32 ng, SiftRdepBuilder *rdep,
-									 uint64 *len_out, bool *has_refs_out);
 extern bool sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, int64 map_hash);
 
 typedef struct SiftDepsRefRec
@@ -341,38 +200,6 @@ extern void sift_deps_ref_iter_init(SiftDepsRefIter *it, const char *refs_ptr, u
 									const uint32 *pool_offs, const char *pool_bytes);
 extern bool sift_deps_ref_iter_next(SiftDepsRefIter *it, SiftDepsRefRec *rec, bool *corrupt);
 extern const char *sift_deps_pooled_refs_validate(const char *refs_ptr, uint32 refs_len, uint32 pool_nstrings);
-
-static inline uint32
-ldep_put_uvarint(uint8 *dst, uint64 v)
-{
-	return sift_varint_put(dst, v);
-}
-
-static inline uint32
-ldep_put_svarint(uint8 *dst, int64 v)
-{
-	uint64		uv = (uint64) v;
-	uint64		zz = (uv << 1) ^ (uint64) (v >> 63);
-
-	return sift_varint_put(dst, zz);
-}
-
-static inline bool
-ldep_get_uvarint(const uint8 **pp, const uint8 *end, uint64 *val_out)
-{
-	return sift_varint_get(pp, end, val_out);
-}
-
-static inline bool
-ldep_get_svarint(const uint8 **pp, const uint8 *end, int64 *val_out)
-{
-	uint64		zz;
-
-	if (!sift_varint_get(pp, end, &zz))
-		return false;
-	*val_out = (int64) ((zz >> 1) ^ (uint64) -(int64) (zz & 1));
-	return true;
-}
 
 extern bool sift_deps_replay_refs(const SiftDerivedListPart *src, const char *refs_ptr, uint32 refs_len,
 								  struct SiftDerivedListCache *cache, uint32 spec_sig,

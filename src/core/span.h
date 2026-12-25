@@ -70,11 +70,6 @@ sift_span_make(const void *p, size_t n)
 	return s;
 }
 
-static inline const uint8_t *
-sift_span_ptr(SiftSpan s)
-{
-	return s.ptr;
-}
 
 static inline size_t
 sift_span_remaining(SiftSpan s)
@@ -298,16 +293,6 @@ sift_span_array(SiftSpan s, size_t off, size_t count, size_t stride)
 }
 
 /* count elements of stride bytes at off, aligned to align (a power of two): the caller may read them through a typed pointer */
-static inline bool
-sift_span_try_aligned_array(SiftSpan s, size_t off, size_t count, size_t stride, size_t align, const void **out)
-{
-	SiftSpan	r;
-
-	if (!sift_span_try_array(s, off, count, stride, &r) || !sift_span_is_aligned(r, align))
-		return false;
-	*out = r.ptr;
-	return true;
-}
 
 static inline void
 sift_span_skip(SiftSpan *s, size_t n)

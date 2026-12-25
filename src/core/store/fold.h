@@ -3,8 +3,6 @@
 
 #include "core/host.h"
 
-static const char SIFT_DELTA_UNSUBTRACTABLE_CELL[] = "unsubtractable_cell";
-static const char SIFT_DELTA_EXTREMUM_INVALIDATED[] = "extremum_invalidated";
 static const char SIFT_DELTA_UNSUPPORTED_PATCH[] = "unsupported_patch";
 static const char SIFT_DELTA_ROW_LIMIT_SLUG[] = "delta_row_limit";
 static const char SIFT_DELTA_OVERLAY_MEMORY_LIMIT_SLUG[] = "overlay_memory_limit";

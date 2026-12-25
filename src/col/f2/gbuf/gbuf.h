@@ -77,6 +77,8 @@ typedef struct SiftF2PartPin
 	struct SiftRescanPart *rescan;	/* the granules an ordered scan decoded (scan/rescan_cache.c) */
 	struct SiftDynPart *dyn;	/* SEC_DYN_JSONB: automatic Format 2.1 dynamic JSONB subcolumns; lives in cx */
 	bool		dyn_read;
+	struct SiftDaymask *daymask;	/* SEC_TIME_DAYMASK: per-granule day-presence bitset; lives in cx */
+	bool		daymask_read;
 } SiftF2PartPin;
 
 typedef struct SiftF2PinSlot
@@ -216,14 +218,6 @@ extern SiftF2GranuleBuf *sift_f2_gbuf_single_row(Relation rel, const SiftPartiti
 extern SiftF2GranuleBuf *sift_f2_gbuf_ref(SiftF2GranuleBuf *gb);
 extern void sift_f2_gbuf_unref(SiftF2GranuleBuf *gb);
 
-static inline bool
-sift_f2_gbuf_drop_ref(SiftF2GranuleBuf *gb)
-{
-	Assert(gb->refcnt > 0);
-	if (--gb->refcnt == 1 && gb->on_idle != NULL)
-		gb->on_idle(gb->cache_entry, true);
-	return gb->refcnt == 0;
-}
 extern const uint64 *sift_f2_gbuf_tids(SiftF2GranuleBuf *gb);
 
 /* The first row of the granule that has the address, or -1: a binary search when the granule's addresses ascend, else a table of the rows by address */

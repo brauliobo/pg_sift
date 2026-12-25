@@ -123,8 +123,10 @@ extern const SiftMaintOps *sift_mops_of(Relation index);
 extern void sift_bm25_maint_init(void);
 
 /* Called by aminsert after an append crossed write_buffer_limit */
-extern void sift_mops_after_seal(const SiftMaintOps *ops, Relation index);
-extern void sift_maint_after_seal(Relation index);
+extern void sift_mops_after_seal(const SiftMaintOps *ops, Relation index, bool allow_self_promote);
+extern void sift_maint_after_seal(Relation index, bool allow_self_promote);
+extern void sift_mops_self_promote(const SiftMaintOps *ops, Relation index);
+extern void sift_maint_self_promote(Relation index);
 
 /* Promote up to limit sealed write buffers; returns the number promoted */
 extern int	sift_mops_promote(const SiftMaintOps *ops, Relation index, bool wait, int limit);
@@ -139,6 +141,8 @@ extern bool sift_maint_make_room(Relation index);
 /* One tiered merge step if the policy asks; returns true if merged */
 extern bool sift_mops_merge_step(const SiftMaintOps *ops, Relation index, bool wait);
 extern void sift_mops_cut_free_end(const SiftMaintOps *ops, Relation index);
+/* Relocating space step (shrink, space rounds, online fallback), under the maintenance lock held exclusively */
+extern void sift_mops_reclaim_space(const SiftMaintOps *ops, Relation index, int elevel);
 
 /* The VACUUM callbacks, and the bodies of the SQL functions promote and merge */
 extern IndexBulkDeleteResult *sift_mops_bulkdelete(const SiftMaintOps *ops, IndexVacuumInfo *info, IndexBulkDeleteResult *stats,
@@ -180,7 +184,6 @@ extern bool sift_maint_standby_info(uint64 *lag_bytes, XLogRecPtr *replay_floor)
 extern bool sift_maint_standby_streams(void);
 extern bool sift_maint_standby_blocks_tail(void);
 extern bool sift_maint_sync_standby_lag(uint64 *lag_bytes);
-#define SIFT_STANDBY_SLOW_LAG (UINT64CONST(16) << 20)
 #define SIFT_STANDBY_DEFER_LAG (UINT64CONST(64) << 20)
 extern bool sift_maint_file_is_new(Relation rel);
 

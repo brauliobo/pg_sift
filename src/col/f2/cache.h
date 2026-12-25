@@ -67,8 +67,10 @@ typedef struct SiftPlanSnapshot
 	int			nscope_maps;
 	struct SiftPlanPreagg *preagg;			/* cached best preagg part descriptors & granule coverage, in cx; NULL until loaded */
 	struct SiftCardStatsView *card_view;	/* the statistics folded for the planner (col/f2/agg/card.c), in card_cx; NULL until built */
-	MemoryContext card_cx;			/* child context of cx holding card_view and lazy per-leaf zones */
-	MemoryContext card_old;			/* child context of cx holding the views a put replaced while another statement pinned cx: freed with the last pin */
+	MemoryContext card_cx;			/* current card_view context (mirrored from Rust PlanCardLifecycle) */
+	uint64		lifecycle_id;		/* opaque SnapId owned by Rust PlanCardLifecycle (0 = untracked) */
+	MemoryContextCallback card_cb;	/* notifies Rust PlanCardLifecycle when cx is deleted on any teardown path */
+	MemoryContext card_old;			/* first pending retired card_cx while pinned (mirrored from Rust PlanCardLifecycle) */
 	bool		card_built;			/* a build was tried for this snapshot (it may have left no view) */
 	uint32		card_schema_hash;	/* schema hash card_view was built for */
 	uint64		card_version;		/* manifest_version at which card_view was built (advanced on scope-only ticks) */
@@ -80,8 +82,8 @@ typedef struct SiftPlanSnapshot
 	bool		slabs_in_memory;	/* a copy made for a statement of a standby: its partitions list their micro-slabs as parts (col/f2/slab_view.h), so nothing is kept of it */
 	MemoryContext cx;
 	Size		size;
-	int			pins;
-	bool		retired;			/* no more in the cache: its cx goes with the last pin */
+	int			pins;				/* mirrored from Rust PlanCardLifecycle */
+	bool		retired;			/* mirrored from Rust PlanCardLifecycle: no more in the cache */
 	uint64		used;
 	dlist_node	node, queue;
 	bool		fingerprinted;
@@ -96,6 +98,18 @@ extern SiftManifestRead sift_plan_cache_directory(Relation rel);
 extern uint64 sift_plan_cache_l0_count(Relation rel, uint32 *npartitions);
 extern bool sift_plan_cache_open_cached(Relation rel);
 extern bool sift_plan_cache_matches(Relation rel, const SiftShmIndexMeta *meta);
+extern bool sift_plan_cache_peek_route(Relation rel, const uint8 *key, SiftManifestRoute *route);
+
+static inline void
+sift_plan_part_anchor(const SiftPlanPartList *pl, uint64 *first_gen, BlockNumber *first_blk, uint32 *total_parts)
+{
+	if (pl->nparts > 0 && *first_blk == InvalidBlockNumber)
+	{
+		*first_gen = pl->parts[0].part_gen;
+		*first_blk = pl->parts[0].header_blk;
+	}
+	*total_parts += (uint32) pl->nparts;
+}
 typedef struct SiftPlanPartStats
 {
 	uint64		nparts;

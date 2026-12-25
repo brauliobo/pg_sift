@@ -12,7 +12,6 @@
 
 #include "core/sift.h"
 
-#define SIFT_VIS_RANGE_MAP_PAGES	8
 
 /* The next block a stream is to read, InvalidBlockNumber at its end */
 typedef BlockNumber (*SiftVisNext) (void *arg);

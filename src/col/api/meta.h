@@ -7,7 +7,6 @@
  * ------------------------------------------------------------------------- */
 
 /* Bit i of a mask of leaves for leaf i, bit 31 for every leaf from 31 on (the overflow leaves of a write buffer, SiftColIndexStats.wbuf_ovf) */
-#define SIFT_COL_OVF_BIT(leaf)	((uint32) 1 << ((leaf) < 31 ? (leaf) : 31))
 
 typedef struct SiftColIndexStats
 {

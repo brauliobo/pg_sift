@@ -23,6 +23,7 @@ typedef struct SiftScopeImpactPlan
 	bool		pairs_lock_busy;
 	uint32		dirty_parts;
 	uint64		dirty_granules;
+	uint64		dirty_rows;
 	uint64		est_rewrite_bytes;
 	uint32		changed_members;
 	uint32		dirty_chunks;

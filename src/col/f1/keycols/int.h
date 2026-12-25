@@ -50,18 +50,6 @@
 #define SCOPE_KEY_RATIO		8		/* ... and the entities it has at the least for each of its values */
 #define GORD_GROUP_WRITE	6.0		/* W: CREATE INDEX +3.6% instructions (300,000 rows, 7 columns), +5.7% (500,000 rows, 9 columns) */
 
-extern AttrNumber	keycols_heap_attno(Relation index, const SiftColDef *d);
 extern double	keycols_heap_rows(Relation heap);
-extern double	keycols_col_nullfrac(Relation heap, AttrNumber hatt);
-extern bool	keycols_point_key(Relation heap, Relation index, const SiftColSchema *schema, const SiftColDef *d, double *corr);
-extern bool	keycols_is_entity(Relation heap, AttrNumber hatt, const char *name);
-extern Oid	keycols_group_btree(Relation heap, Relation index, AttrNumber hatt);
-extern const char *	keycols_leaf_name(Relation index, const SiftColDef *d);
-extern double	keycols_est_index_bytes(Relation heap, Relation index);
-extern void	keycols_analyze_if_unknown(Relation heap, Relation index);
-extern bool	keycols_arrays_open(Relation index);
-extern void	keycols_append_name(StringInfo s, const char *name);
 
-extern void	keycols_auto_array_specs(Relation heap, Relation index, StringInfo spec, StringInfo only, StringInfo both, const SiftColSample *sample);
-extern double	keycols_est_col_bytes(Relation heap, const FormData_pg_attribute *att, double d, int32 width);
 #endif	/* SIFT_COL_KEYCOLS_INT_H */
