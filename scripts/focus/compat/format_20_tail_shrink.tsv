@@ -1,0 +1,1 @@
+compat/format_20_tail_shrink	src/col/f2/pack.c:sift_compact_pack_tails src/col/f2/pack.c:sift_compact_rehome_packed src/col/f2/vacuum/maint.c:sift_f2_maint_step src/col/f2/vacuum/request.c:sift_f2_vac_request_parts src/core/f2/inspect.c:sift_f2_status_row src/core/f2/manifest/tree_io.c:sift_manifest_pack_due

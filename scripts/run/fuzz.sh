@@ -47,6 +47,7 @@ asan_server() { [[ $(cat "$SIFT_ROOT/.flavor" 2>/dev/null) == asan* ]]; }
 build() { SIFT_MAKE_JOBS=${SIFT_MAKE_JOBS:-$((JOBS < 4 ? JOBS : 4))} sift_make 4 "$REPO" -s "$@" >"$OUT/build.log" 2>&1 || { cat "$OUT/build.log"; return 1; }; }
 
 canary() {
+	pg_isready -q || { echo "SKIP: no pgtest cluster running"; return 0; }
 	asan_server || { echo "SKIP: server is not the ASan flavor"; return 0; }
 	gcc -Werror -shared -fPIC -fsanitize=address -I"$(pg_config --includedir-server)" -o "$OUT/asan_canary.so" \
 		"$REPO/test/fuzz/asan_canary.c" || return 1
@@ -67,51 +68,43 @@ canary() {
 }
 
 prep() {
-	local targets=() guided=() t
+	local lf_targets=() t
+	add_lf() { local x; for x; do [[ " ${lf_targets[*]-} " == *" $x "* ]] || lf_targets+=("$x"); done; }
 	for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		case $t in
-			codec|blob) [[ " ${targets[*]-} " == *' codec '* ]] || targets+=(codec) ;;
-			colchunk|bm25|shred|f2granule|bm25-raw)
-				[[ ${#guided[@]} != 0 ]] || targets+=(guided)
-				t="$BIN/lf/${t%-raw}"
-				[[ " ${guided[*]-} " == *" $t "* ]] || guided+=("$t")
-				;;
-			*) targets+=("$t") ;;
-		esac
-	done
-	for t in ${targets[@]+"${targets[@]}"}; do
-		case $t in
-			codec) CFLAGS="$SAN" build -C "$REPO/tools/codec" OUT="$BIN/codec" "$BIN/codec/test" "$BIN/codec/fuzz" ;;
-			kernels|colwide|gquant) build -C "$REPO/tools/$t" SANITIZE=1 OUT="$BIN/$t" "$BIN/$t/test" ;;
-			analyze|query) build -C "$REPO/tools/$t" SANITIZE=1 HARNESS="$BIN/$t-$HARNESS_KEY" ;;
-			guided) build -C "$REPO/test/fuzz" OUT="$BIN/lf" ${guided[@]+"${guided[@]}"} ;;
-			bench_on) [[ -z $BUILD_ONLY ]] || nice "$REPO/test/bench_on/run.sh" --build "$BIN/bench_on" ;;
+			codec|blob) add_lf "$BIN/lf/tools/codec-test" "$BIN/lf/tools/codec-fuzz" ;;
+			kernels) add_lf "$BIN/lf/tools/kernels-test" ;;
+			colwide) add_lf "$BIN/lf/tools/colwide-test" ;;
+			gquant) add_lf "$BIN/lf/tools/gquant-test" ;;
+			analyze) add_lf "$BIN/lf/tools/analyze" ;;
+			query) add_lf "$BIN/lf/tools/query" ;;
+			bench_on) add_lf "$BIN/lf/tools/bench_on-u64set" ;;
+			colchunk|bm25|shred|f2granule|bm25-raw) add_lf "$BIN/lf/${t%-raw}" ;;
 			canary|sql) ;;
 			*) echo "unknown fuzz target: $t" >&2; return 2 ;;
-		esac || return
+		esac
 	done
+	[[ ${#lf_targets[@]} == 0 ]] || build -C "$REPO/test/fuzz" OUT="$BIN/lf" ${lf_targets[@]+"${lf_targets[@]}"}
 }
 
-codec() { "$BIN/codec/test" "${FZ_CODEC_ITERS:-$((300 * SCALE))}"; }
+codec() { "$BIN/lf/tools/codec-test" "${FZ_CODEC_ITERS:-$((300 * SCALE))}"; }
 
-blob() { "$BIN/codec/fuzz" -s "$SEED" -n $((2000 * SCALE)); }
+blob() { "$BIN/lf/tools/codec-fuzz" -s "$SEED" -n $((2000 * SCALE)); }
 
-kernels() { "$BIN/kernels/test" "${FZ_KERNELS_MILLIONS:-$(awk -v s="$SCALE" 'BEGIN { print s / 5 }')}" "${FZ_GRID_STRIDE:-1}"; }
+kernels() { "$BIN/lf/tools/kernels-test" "${FZ_KERNELS_MILLIONS:-$(awk -v s="$SCALE" 'BEGIN { print s / 5 }')}" "${FZ_GRID_STRIDE:-1}"; }
 
 # the portable value code of the wide leaf types (128-bit lanes, interval totals, numeric images): random and boundary tests, FZ_COLWIDE_N scales them
-colwide() { "$BIN/colwide/test" "${FZ_COLWIDE_N:-$SCALE}"; }
+colwide() { "$BIN/lf/tools/colwide-test" "${FZ_COLWIDE_N:-$SCALE}"; }
 
 # the quantized keys of a compact chunk: every decoder level against the scalar one, on sound and damaged blobs
-gquant() { "$BIN/gquant/test" "${FZ_GQUANT_N:-$SCALE}"; }
+gquant() { "$BIN/lf/tools/gquant-test" "${FZ_GQUANT_N:-$SCALE}"; }
 
-# the header-only structures (core/u64set.h, table/f2/lock/touched.c, table/f1/keyidx.h) against the scans they replace, under ASan and UBSan (test/bench_on)
+# the header-only structure core/u64set.h against the scan it replaces, under ASan and UBSan (test/bench_on)
 bench_on() {
-	local args=()
-	[[ -z ${FZ_PREBUILT:-} ]] || args=(--run "$BIN/bench_on")
-	"$REPO/test/bench_on/run.sh" ${args[@]+"${args[@]}"}
+	ASAN_OPTIONS=detect_leaks=0 "$BIN/lf/tools/bench_on-u64set"
 }
 
-analyze() { "$BIN/analyze-$HARNESS_KEY" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }
+analyze() { "$BIN/lf/tools/analyze" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }
 
 # cp_new DIR FILE...: each FILE that exists and DIR does not hold yet copied into it (cp -n of coreutils 9.4 warns and fails on a file it skips)
 cp_new() {
@@ -125,8 +118,8 @@ cp_new() {
 # libfuzz TARGET [NAME [SECS]]: a test/fuzz target for 6 s per scale step (FZ_SECS, else SECS: that many seconds instead; the seeds and the inputs of the fixed findings run first either way); a kept corpus in $OUT/lf-NAME (default TARGET), crash files in $OUT/lf-NAME/artifacts.
 # FZ_SLICE=M keeps only the seeds and fixed findings whose mode byte (the first) is M
 libfuzz() {
-	local t=$1 d=$OUT/lf-${2:-$1} secs=${FZ_SECS:-${3:-$((6 * SCALE))}} known=${FZ_SKIP-} supp="$REPO/test/fuzz/ubsan.supp" f
-	[[ -z ${FZ_NO_SUPP:-} ]] || supp=/dev/null
+	local t=$1 d=$OUT/lf-${2:-$1} secs=${FZ_SECS:-${3:-$((6 * SCALE))}} known=${FZ_SKIP-} supp="$REPO/test/fuzz/ubsan.supp" lsupp="$REPO/test/fuzz/lsan.supp" f
+	[[ -z ${FZ_NO_SUPP:-} ]] || { supp=/dev/null; lsupp=/dev/null; }
 	rm -rf "$d/seeds" && mkdir -p "$d/corpus" "$d/artifacts"
 	FZ_GEN="$d/seeds" "$BIN/lf/$t" >/dev/null 2>&1 || { echo "no seeds"; return 1; }
 	cp_new "$d/seeds" "$REPO/test/fuzz/regress/$t"-*		# the inputs of the fixed findings run first
@@ -136,6 +129,7 @@ libfuzz() {
 	compgen -G "$d/seeds/*" >/dev/null || { echo "no seeds of mode ${FZ_SLICE-}"; return 1; }
 	cp_new "$d/corpus" "$d"/seeds/*
 	env FZ_SKIP="$known" ${FZ_MODE:+FZ_MODE=$FZ_MODE} UBSAN_OPTIONS="suppressions=$supp:print_stacktrace=1" \
+		LSAN_OPTIONS="suppressions=$lsupp" \
 		"$BIN/lf/$t" -max_total_time="$secs" -seed="$SEED" -timeout=10 -rss_limit_mb=4096 -artifact_prefix="$d/artifacts/" "$d/corpus" 2>&1 |
 		grep -v -E '^(#[0-9]+\s+(NEW|REDUCE|pulse)|MS:|stat::|\s*$|"|#+ )'
 }
@@ -162,10 +156,12 @@ bm25-raw() { FZ_MODE='' libfuzz bm25 bm25-raw; }
 
 query() {
 	python3 -I "$REPO/tools/query/gen.py" --mode fuzz -n $((2000 * SCALE)) --seed "$SEED" -o "$OUT/queries.copy" &&
-		"$BIN/query-$HARNESS_KEY" "$OUT/queries.copy" && q -v file="$OUT/queries.copy" -f "$REPO/tools/query/fuzz.sql"
+		"$BIN/lf/tools/query" "$OUT/queries.copy" &&
+		{ ! pg_isready -q || q -v file="$OUT/queries.copy" -f "$REPO/tools/query/fuzz.sql"; }
 }
 
 sql() {
+	pg_isready -q || { echo "SKIP: no pgtest cluster running"; return 0; }
 	local log=$TMP/postgres.log off
 	off=$(wc -c <"$log" | tr -d ' ')
 	q -v sift_ref_lib=1 -f "$REPO/test/sql/bm25/reference.sql" -f "$REPO/test/diff/harness.sql" -f "$REPO/test/fuzz/schema.sql" \
@@ -236,15 +232,17 @@ run() {
 	for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid"; done
 	report "$@"
 }
-for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
-	case $t in
-		canary|query|sql)
-			db=sift_fuzz_$t
-			psql -X -qAt -d postgres -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" -c "CREATE DATABASE $db"
-			PGDATABASE=$db q -c 'CREATE EXTENSION pg_sift'
-			;;
-	esac
-done
+if pg_isready -q; then
+	for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
+		case $t in
+			canary|query|sql)
+				db=sift_fuzz_$t
+				psql -X -qAt -d postgres -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" -c "CREATE DATABASE $db"
+				PGDATABASE=$db q -c 'CREATE EXTENSION pg_sift'
+				;;
+		esac
+	done
+fi
 deadline=$((SECONDS + BUDGET))
 run ${TARGETS[@]+"${TARGETS[@]}"}
 seeded=()

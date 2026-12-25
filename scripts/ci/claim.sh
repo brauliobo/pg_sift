@@ -49,15 +49,19 @@ claim() {
 	return $rc
 }
 claim_locked() {
-	local id key est used=0 left=0 f v
+	local id key est used=0 left=0 f v i cursor=0 next_cursor=-1 n=${#J_ID[@]}
 	# a lane removes its file from running/ without the lock, at any moment: a file that is gone (or empty) counts for nothing, and no error may leave this function with the lock held
 	for f in "$BASE"/running/*; do
 		v=0; { read -r v; } 2>/dev/null <"$f" || v=0
 		used=$((used + ${v:-0}))
 	done
-	for id in ${J_ID[@]+"${J_ID[@]}"}; do
+	[[ ! -f $BASE/claim.cursor ]] || { read -r cursor <"$BASE/claim.cursor" 2>/dev/null || cursor=0; }
+	[[ $cursor =~ ^[0-9]+$ ]] || cursor=0
+	for (( i = cursor; i < n; i++ )); do
+		id=${J_ID[i]}
 		key=${id//\//__}
 		[[ ! -d $BASE/claims/$key && ! -v J_AFTER[$id] ]] || continue
+		(( next_cursor >= 0 )) || next_cursor=$i
 		left=1
 		est=${EST_MB[$id]:-$JOB_MB}
 		(( used == 0 || used + est <= BUDGET_MB )) || continue
@@ -66,8 +70,11 @@ claim_locked() {
 		echo "$LANE" >"$BASE/claims/$key/lane"
 		echo "$SECONDS" >"$BASE/claims/$key/start"
 		echo "$id" >"$BASE/claims/$key/id"
+		if (( next_cursor == i )); then echo $((i + 1)) >"$BASE/claim.cursor"
+		else echo "$next_cursor" >"$BASE/claim.cursor"; fi
 		CLAIMED=$id
 		return 0
 	done
+	(( next_cursor < 0 )) && echo "$n" >"$BASE/claim.cursor" || echo "$next_cursor" >"$BASE/claim.cursor"
 	return $(( left ? 2 : 1 ))
 }

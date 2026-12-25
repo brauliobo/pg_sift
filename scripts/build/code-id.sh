@@ -12,13 +12,15 @@ if [ "$1" = --selftest ]; then
 	[ "$base" = "$("$0" "$t/b" '-DSIFT_X')" ] || { echo "code-id: a copy of the tree has another identity"; exit 1; }
 	[ "$base" != "$("$0" "$t/a" '-DSIFT_TESTING')" ] || { echo "code-id: an option that changes the code does not change the identity"; exit 1; }
 	# two fields of a shared struct that have the same type and size swap places: the size of the struct does not change, its layout does
-	f="$t/b/src/core/reads.c" tab=$(printf '\t')
-	sed -e "/^${tab}uint64${tab}${tab}gen;/{N;s/\(.*\)\n\(.*\)/\2\n\1/;}" "$f" >"$f.new" && mv "$f.new" "$f"
-	cmp -s "$t/a/src/core/reads.c" "$f" && { echo "code-id: the selftest did not change a struct"; exit 1; }
+	f="$t/b/src/core/reads.h" tab=$(printf '\t')
+	sed -e "/^${tab}uint64${tab}${tab}source_traversals;/{N;s/\(.*\)\n\(.*\)/\2\n\1/;}" "$f" >"$f.new" && mv "$f.new" "$f"
+	cmp -s "$t/a/src/core/reads.h" "$f" && { echo "code-id: the selftest did not change a struct"; exit 1; }
 	[ "$base" != "$("$0" "$t/b" '-DSIFT_X')" ] || { echo "code-id: a field moved in a struct does not change the identity"; exit 1; }
 	echo "code-id: selftest ok"
 	exit 0
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$1" || exit 1
-{ find src -name '*.[ch]' ! -name build_id.h ! -name code_id.h | LC_ALL=C sort | xargs cat; printf '%s\n' "$2"; } | "$here/sha256.sh" | cut -c1-15
+{ find src -name '*.[ch]' ! -name build_id.h ! -name code_id.h | LC_ALL=C sort | xargs cat;
+  if [ -d rust ]; then find rust -maxdepth 5 \( -name 'Cargo.toml' -o -name 'Cargo.lock' -o -name '*.rs' \) -not -path 'rust/target/*' | LC_ALL=C sort | xargs cat; fi;
+  printf '%s\n' "$2"; } | "$here/sha256.sh" | cut -c1-15

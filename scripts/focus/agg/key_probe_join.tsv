@@ -1,1 +1,1 @@
-agg/key_probe_join	src/agg/dim_keys.c:fact_key_list src/agg/dim_keys.c:key_condition src/agg/dim_keys.c:list_is_selective src/agg/dim_keys.c:restricted_rel src/agg/dim_keys.c:sift_agg_dim_path src/agg/join/plan.c:plan_dims src/agg/join/push.c:sift_agg_join_push_paths src/agg/star/plan.c:plan_dims
+agg/key_probe_join	src/agg/inset/keys_host.c:fact_key_list src/agg/inset/keys_host.c:restricted_rel src/agg/inset/keys_host.c:sift_agg_dim_path src/agg/join/plan.c:plan_dims src/agg/join/push.c:sift_agg_join_push_paths src/agg/join/shape.c:key_condition

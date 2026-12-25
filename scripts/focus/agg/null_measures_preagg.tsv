@@ -1,1 +1,1 @@
-agg/null_measures_preagg	src/agg/expr/num.c:elide_same_arg_not_null src/agg/expr/num.c:norm_count_not_null src/agg/expr/num.c:rewrite_count_is_null src/agg/expr/num.c:rewrite_sum_coalesce_zero src/agg/expr/num.c:sift_vn_bind_agg src/agg/expr/num.c:sift_vn_rewrite_aggs src/agg/plan/plan.c:compile_agg
+agg/null_measures_preagg	src/agg/expr/num.h:sift_vn_rewrite_aggs src/agg/expr/num_pg.c:sift_vn_bind_agg

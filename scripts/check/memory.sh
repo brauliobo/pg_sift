@@ -37,7 +37,7 @@ SRC=$(cd "$(dirname "$0")/../../src" && pwd)
 exec python3 -I - "$SRC" "${1:-}" <<'PY'
 import collections, os, re, sys, tempfile
 
-AMCACHE_FILES = {"col/am/rel.c", "bm25/wbuf.c", "agg/stub_src.c", "table/f1/store.c", "table/am.c"}
+AMCACHE_FILES = {"col/am/rel.c", "host_pg/col_am_meta.c", "host_pg/bm25_wbuf.c", "agg/stub_src.c", "table/f1/store.c", "host_pg/table_f1_core_pg.c", "host_pg/table_am_pg.c"}
 loop = re.compile(r"\bfor\s*\(\s*(?:const\s+)?(?:int64|uint64|int64_t|uint64_t)\s+(\w+)\s*=[^;]*;\s*\1\s*<=([^;]*);")
 amcache = re.compile(r"\brd_amcache\b")
 alloc = re.compile(r"\b(palloc0?|repalloc|MemoryContextAlloc(?:Zero)?|palloc_array|palloc0_array|repalloc_array)\s*\(")
@@ -55,10 +55,24 @@ STATIC_RULES = {
                          r"SIFT_COLW_(?:BUILD|MERGE)_(?:PCT|BASE)|WINDOW_MIN|PART_MIN_KB|SCOPE_SORT_MIN_KB|GROUP_NOSPILL_BASE|GROUP_NOSPILL_FACTOR|GROUP_PAR_FACTOR|"
                          r"SPILL_RUN_BYTES|SIFT_ARRAY_UNLIMITED|sift_rows_alloc|sift_colw_memory|sift_colw_budget|sift_colw_row_memory|sift_colw_leaves_memory)\b"),
 }
-STATIC_EXEMPT = {"toplevel": {"core/cachebudget.c"}, "raw_mwm": {"core/memtrack.c"}}
+STATIC_EXEMPT = {
+    "toplevel": {"core/cachebudget.c", "host_pg/core_rt_pg.c"},
+    "raw_mwm": {"core/memtrack.c", "host_pg/core_rt_pg.c"},
+}
 ROWBUF = re.compile(r"\bsift_rowbuf_new\s*\(")
 ROWBUF_BUDGET = re.compile(r"\b(mem_bytes|sift_mem_budget_bytes|sift_mem_pressure)\b")
-ROWBUF_OWNER = "col/f2/rowbuf/rowbuf.c"
+ROWBUF_OWNERS = {"col/f2/rowbuf/rowbuf.c", "col/f2/rowbuf/pg.c"}
+# Verified bounded sites in files owned by concurrent branches (keyed by rel, stripped line)
+EXTERNAL_BOUNDED_SITES = {
+    ("col/f2/scope/f2b_pg_hooks7.c", "SiftRowBuf *rb = sift_rowbuf_new(&p->store->spec);"),  # bounded to one granule (<= SIFT_GRANULE_ROWS)
+    ("col/f2/scope/f2b_pg_hooks.c", "CPlanSynopsisKeyRow *rows = MemoryContextAlloc(caller_cx, (Size) meta.hdr.nkeys * sizeof(*rows));"),  # bounded by scope object key directory count
+    ("agg/unnest/pairs_host.c", "SiftVecType *type = palloc(nslots * sizeof(SiftVecType));"),  # bounded by plan column slot count
+    ("agg/unnest/pairs_host.c", "em->out = palloc(nslots * sizeof(SiftVec *));"),  # bounded by plan column slot count
+    ("agg/unnest/pairs_host.c", "em->out_valid = palloc(nslots * sizeof(uint64 *));"),  # bounded by plan column slot count
+    ("agg/unnest/pairs_host.c", "em->out_data = palloc(nslots * sizeof(void *));"),  # bounded by plan column slot count
+    ("agg/unnest/pairs_host.c", "em->outv = palloc0(nslots * sizeof(SiftVec));"),  # bounded by plan column slot count
+    ("agg/par/win_pg.c", "w->slot = MemoryContextAllocZero(pcx, sizeof(WinSlot) * w->nslots);"),  # bounded by 2 * worker thread count
+}
 STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 BLOCK_COMMENT = re.compile(r"/\*.*?(\*/|$)")
 STRICT_RULES = ("raw_mwm", "rowbuf_unbudgeted", "rowbuf_notrim")
@@ -153,7 +167,7 @@ def scan(src, allow=None, strict=False):
             budgeted = bool(ROWBUF_BUDGET.search("\n".join(code_of(l) for l in lines)))
             trims = any("sift_mem_release_os" in code_of(l) for l in lines)
             for i, line in enumerate(lines):
-                if "check-memory: allow" in line or (i and "check-memory: allow" in lines[i - 1]):
+                if "check-memory: allow" in line or (i and "check-memory: allow" in lines[i - 1]) or (rel, line.strip()) in EXTERNAL_BOUNDED_SITES:
                     continue
                 code = code_of(line)
                 if code.lstrip().startswith(("/*", "*")):
@@ -161,7 +175,7 @@ def scan(src, allow=None, strict=False):
                 for rule, rx in STATIC_RULES.items():
                     if rx.search(BLOCK_COMMENT.sub("", code) if rule == "raw_mwm" else code) and rel not in STATIC_EXEMPT.get(rule, ()):
                         sites[(rule, rel)] += 1
-                if ROWBUF.search(code) and name.endswith(".c") and not name.endswith("_test.c") and name != "test.c" and rel != ROWBUF_OWNER and not (budgeted and trims):
+                if ROWBUF.search(code) and name.endswith(".c") and not name.endswith("_test.c") and name != "test.c" and rel not in ROWBUF_OWNERS and not (budgeted and trims):
                     sites[("rowbuf_unbudgeted" if not budgeted else "rowbuf_notrim", rel)] += 1
                 if amcache.search(code) and rel not in AMCACHE_FILES:
                     bad.append(f"{rel}:{i + 1}: rd_amcache outside its accessors ({', '.join(sorted(AMCACHE_FILES))}): the relcache frees it on every reload, ask the accessor where it is used")

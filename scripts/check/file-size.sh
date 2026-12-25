@@ -19,7 +19,7 @@ while IFS=$'\t' read -r f n; do
 	[[ $f =~ $FROZEN || $f =~ $GENERATED ]] && continue
 	echo "$f: $n lines (limit $LIMIT): split it into a directory of context files"
 	bad=1
-done < <(git grep -c '' -- '*.c' '*.h' '*.sh' '*.bash' '*.py' '*.pl' '*.pm' '*.sql' '*.comp' '*.mk' '*Makefile' '*.yml' '*.yaml' |
+done < <(git grep -c '' -- '*.c' '*.h' '*.rs' '*.sh' '*.bash' '*.py' '*.pl' '*.pm' '*.sql' '*.comp' '*.mk' '*Makefile' '*.yml' '*.yaml' |
 	awk -F: -v l=$LIMIT '$NF > l {n = $NF; sub(/:[0-9]+$/, ""); print $0 "\t" n}')
 (( ! bad )) || exit 1
 echo "check-file-size: no source over $LIMIT lines"

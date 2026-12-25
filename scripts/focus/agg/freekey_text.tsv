@@ -1,1 +1,1 @@
-agg/freekey_text	src/col/jsonb.c:set_key src/col/shred/shred.c:intern_key
+agg/freekey_text	src/core/handler.c:sift_handler

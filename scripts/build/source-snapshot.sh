@@ -18,6 +18,7 @@ copy_git_sources() {
 # drop_build DIR: the objects and the module a private copy of the tree built, once its library is installed under the job's root: 110 MB of the scratch for each flavor
 # (hardened, the release library) that nothing reads again
 drop_build() {
-	find "$1" -type f \( -name '*.o' -o -name '*.d' \) -not -path '*/.git/*' -delete
+	find "$1" -type f \( -name '*.o' -o -name '*.d' -o -name 'libsift_rs.a' \) -not -path '*/.git/*' -delete
 	find "$1" -maxdepth 1 -type f \( -name '*.so' -o -name '*.dylib' \) -delete
+	rm -rf "$1/rust/target"
 }

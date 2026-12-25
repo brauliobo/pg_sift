@@ -1,0 +1,1 @@
+agg/scope/stale_scope_falls_back_to_preagg	src/agg/scope/path.c:sift_agg_scope_detach_summary_paths src/col/f2/scope/f2b_pg_hooks11_ext.c:sift_f2s_derived_readiness src/host_pg/plan_bridge_scope.c:sift_agg_scope_candidate

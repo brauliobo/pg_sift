@@ -45,7 +45,7 @@ lane() {
 	mkdir -p "$SIFT_TMP"
 	while kill -0 "$MAIN" 2>/dev/null && [[ ! -e $LOG/cap_exceeded ]]; do   # a run over its cap has stopped its servers: the jobs left would only fail
 		claim && rc=0 || rc=$?
-		case $rc in 1) break ;; 2) sleep 0.5; continue ;; esac
+		case $rc in 1) break ;; 2) sleep 0.2; continue ;; esac
 		id=$CLAIMED
 		if [[ ${J_CLUSTER[$id]} == 1 && -z $started ]]; then started=1; "$S/pgtest.sh" start >"$LOG/$LANE.start.log" 2>&1; fi
 		# a job that crashed the cluster leaves it in recovery, and the next job would fail on that, not on its own: wait, and drop what the failed one left

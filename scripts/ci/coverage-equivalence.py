@@ -609,6 +609,7 @@ def measure_raw_profiles(
     fmt: str = 'f2',
     allow_regress_diff: bool = False,
     jobs: int = 1,
+    test_timeout: Optional[int] = None,
 ) -> str:
     """Invoke scripts/ci/focus-gen.sh --raw-profile in a private environment."""
     os.makedirs(out_dir, exist_ok=True)
@@ -621,6 +622,10 @@ def measure_raw_profiles(
     env['LC_ALL'] = 'C'
     env['TZ'] = 'UTC'
     env['SIFT_FORMAT'] = '1' if fmt == 'f1' else '2'
+    if test_timeout is not None:
+        env['SIFT_FOCUS_TEST_TIMEOUT'] = str(test_timeout)
+    else:
+        env.setdefault('SIFT_FOCUS_TEST_TIMEOUT', '300')
     cmd = ['nice', os.path.join(repo, 'scripts/ci/focus-gen.sh'), '--raw-profile', out_dir]
     if jobs > 1:
         cmd.extend(['--jobs', str(jobs)])
@@ -631,7 +636,7 @@ def measure_raw_profiles(
     if res.returncode != 0:
         raise RuntimeError(
             f'focus-gen --raw-profile failed (exit {res.returncode}):\n'
-            f'stdout: {res.stdout[-1000:]}\nstderr: {res.stderr[-1000:]}'
+            f'stdout: {res.stdout[-1000:]}\nstderr: {res.stderr}'
         )
     return out_dir
 
@@ -875,6 +880,7 @@ def main(argv: List[str]) -> int:
     p_meas.add_argument('--tmp-dir', required=True)
     p_meas.add_argument('--format', choices=('f1', 'f2'), default='f2')
     p_meas.add_argument('--jobs', type=int, default=1)
+    p_meas.add_argument('--test-timeout', type=int, default=None)
     p_meas.add_argument('--allow-regress-diff', action='store_true', default=False)
     p_meas.add_argument('tests', nargs='+')
 
@@ -902,6 +908,7 @@ def main(argv: List[str]) -> int:
             fmt=args.format,
             allow_regress_diff=args.allow_regress_diff,
             jobs=args.jobs,
+            test_timeout=args.test_timeout,
         )
         print(f'coverage-equivalence: raw profiles exported to {out}')
         return 0

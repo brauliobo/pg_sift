@@ -1,5 +1,7 @@
 tap-shell-maint/standby_shrink	103	103	103	103
 tap-shell-maint/mixed_refresh	39	39	39	39
+tap-shell-maint/derived_p0_priority	33	33	33	33
+tap-shell-maint/settled_slab_remains_scheduled	30	30	30	30
 tap-shell-maint/wa_post_build_budget	5	5	5	5
 tap-shell-maint/wa_slab_standby_budget	5	5	5	5
 tap-shell-maint/wa_scope_budget	7	7	7	7
@@ -20,7 +22,6 @@ tap-shell-maint/vacuum_extent_release_horizon	8	8	8	8
 tap-shell-maint/scheduler_startup	8	8	8	8
 tap-shell-maint/pacer_cores	7	7	7	7
 tap-shell-maint/concurrent	6	6	6	6
-tap-shell-maint/derived_p0_priority	5	5	5	5
 tap-shell-maint/fold_ask	5	5	5	5
 tap-shell-maint/health	5	5	5	5
 tap-shell-maint/lock	5	5	5	5

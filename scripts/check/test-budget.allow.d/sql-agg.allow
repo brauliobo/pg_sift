@@ -111,3 +111,5 @@ sql	agg/join/table_parity.sql	1	predates the budget of test/README.md
 sql	agg/kll/quantiles.sql	1	predates the budget of test/README.md
 sql	agg/part/parity.sql	1	predates the budget of test/README.md
 sql	agg/scope/in5_parity.sql	1	predates the budget of test/README.md
+sql	agg/scope/cte_map_cost_decline.sql	1	cost model threshold between union HashAggregate and indexed scope semi-probe
+sql	agg/scope/union_semi_probe_rows_dim.sql	1	cost model threshold between Nested Loop and Sift Aggregate on dual-scope plus dim query

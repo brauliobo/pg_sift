@@ -1,1 +1,1 @@
-bm25/store/unlogged	src/core/reader.c:sift_sr_prefetch src/core/reader.c:sr_no_more src/core/reader.c:sr_stream_begin src/core/reader.c:sr_stream_cb src/core/store/ops_test.c:put_info src/core/store/ops_test.c:sift_test_check src/core/store/ops_test.c:sift_test_info src/core/stream.c:sift_sw_align
+bm25/store/unlogged	src/core/store/ops_test.c:put_info src/core/store/ops_test.c:sift_test_check src/core/store/ops_test.c:sift_test_info src/core/stream.c:sift_sw_align src/host_pg/core_io_ext.c:sift_sr_prefetch

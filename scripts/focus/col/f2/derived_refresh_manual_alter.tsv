@@ -1,0 +1,1 @@
+col/f2/derived_refresh_manual_alter	src/col/f2/derived/am_base.c:sift_derived_allows_async_refresh src/col/f2/derived/am_base.c:sift_derived_alter_options src/col/f2/derived/am_base.c:sift_derived_request src/col/f2/derived/refresh.c:derived_step

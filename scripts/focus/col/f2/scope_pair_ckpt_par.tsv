@@ -1,1 +1,1 @@
-col/f2/scope_pair_ckpt_par	src/col/f2/cube/dirty.c:sift_scope_dirty_fast src/col/f2/cube/route.c:sift_ent_route_write_pairs src/col/f2/scope/am.c:scope_build src/col/f2/scope/build_par.c:sift_f2s_par_build src/col/f2/scope/refresh.c:refresh_incremental src/core/parbuild.c:sift_par_worker_begin
+col/f2/scope_pair_ckpt_par	src/col/f2/cube/f2a_cube_delta_pg.c:sift_scope_dirty_fast src/col/f2/scope/am.c:scope_build src/col/f2/scope/build_par.c:sift_f2s_par_build src/col/f2/scope/refresh.c:refresh_incremental src/host_pg/core_worker_par.c:sift_par_worker_begin

@@ -1,0 +1,562 @@
+#!/usr/bin/env python3
+"""Rust workspace hygiene and DRY/clone gate across rust/crates/**/*.rs:
+
+  1. Hard <= 1,000 LOC limit on every .rs file (both src/ and tests/).
+  2. Zero #[cfg(test)] inside rust/crates/*/src/**/*.rs (tests live in tests/).
+  3. unsafe isolation: every crate's src/lib.rs outside ALLOWED_UNSAFE_CRATES
+     must declare #![forbid(unsafe_code)].
+  4. Type-2 DRY/clone detector on rust/crates/*/src/**/*.rs (WINDOW=55 tokens,
+     MIN_LINES=10 lines, function-body scoped, periodic-table filtered) against
+     ratchet baseline scripts/check/rust-clones.baseline (never raises a row).
+  5. no-sift-abi-redecl: reject local `const NAME:` or `#[repr(C)] struct NAME`
+     outside `sift-abi` matching an exported `pub const` / `#[repr(C)] pub struct`
+     in `rust/crates/sift-abi/src/**/*.rs`.
+  6. no-self-ffi: reject `extern "C" { ... }` imports in `rust/crates/**/src/**/*.rs`
+     matching a `#[unsafe(no_mangle)]` / `#[export_name]` export in `sift-ffi`.
+
+  scripts/check/rust-hygiene.py                    the gate
+  scripts/check/rust-hygiene.py --update-baseline  lower baseline rows (never raises)
+  scripts/check/rust-hygiene.py --report FILE      write Markdown clone families report
+  scripts/check/rust-hygiene.py --selftest
+"""
+
+import argparse
+from collections import defaultdict
+from multiprocessing import Pool
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
+MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
+BASELINE = "scripts/check/rust-clones.baseline"
+BASELINE_VERSION = "# rust clones baseline v1"
+ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-simd", "sift-shm"})
+
+KEYWORDS = """as async await break const continue crate dyn else enum extern false fn for if impl
+in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe
+use where while""".split()
+OPERATORS = "..= <<= >>= ... -> => :: == != <= >= && || += -= *= /= %= &= |= ^= << >> ..".split()
+CODE = {word: chr(0x100 + i) for i, word in enumerate(KEYWORDS + OPERATORS)}
+KW_FN = CODE["fn"]
+
+TOKEN = re.compile(
+    r"""(?P<lc>//[^\n]*)|(?P<bc>/\*)|(?P<attr>\#!?[ \t]*\[)
+    |(?P<rs>(?<![A-Za-z0-9_])[bc]?r(?P<h>\#*)"(?s:.*?)"(?P=h))
+    |(?P<s>(?<![A-Za-z0-9_])[bc]?"(?:[^"\\]|\\.)*")
+    |(?P<q>(?<![A-Za-z0-9_])b?'(?:[^'\\\n]|\\(?:.|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}))')
+    |(?P<lt>'[A-Za-z_]\w*)|(?P<i>[A-Za-z_]\w*)|(?P<n>\d(?:[eE][+-]|[\w.])*)
+    |(?P<o>\.\.=|<<=|>>=|\.\.\.|->|=>|::|==|!=|<=|>=|&&|\|\||[+\-*/%&|^]=|<<|>>|\.\.)
+    |(?P<nl>\n)|(?P<ws>[ \t\r]+)|(?P<x>\S)""",
+    re.S | re.X,
+)
+STR_INNER = re.compile(r'"(?:[^"\\]|\\.)*"', re.S)
+CFG_TEST_RE = re.compile(r"^#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]$")
+FORBID_UNSAFE_RE = re.compile(r"^#!\s*\[\s*forbid\s*\(\s*unsafe_code\s*\)\s*\]$")
+REPR_C_RE = re.compile(r"^#\s*\[\s*repr\s*\(\s*C\b")
+NO_MANGLE_RE = re.compile(r"^#\s*\[\s*(?:unsafe\s*\(\s*)?no_mangle\s*\)?\s*\]$")
+EXPORT_NAME_RE = re.compile(r'^#\s*\[\s*(?:unsafe\s*\(\s*)?export_name\s*=\s*"([^"]+)"\s*\)?\s*\]$')
+
+
+class Source:
+    """Normalized Rust token stream, line anchors, and inline hygiene findings for one src/ file."""
+
+    def __init__(self, path, text):
+        self.path, norm, self.lines, self.words, self.anchors = path, [], [], [], []
+        self.nlines, self.cfg_test_lines, self.has_forbid_unsafe = len(text.splitlines()), [], False
+        self.abi_pub_consts, self.abi_pub_structs = set(), set()
+        self.local_consts, self.local_repr_c_structs = [], []
+        self.ffi_exports, self.extern_c_imports = set(), []
+        is_abi = path.startswith("rust/crates/sift-abi/src/")
+        is_ffi = path.startswith("rust/crates/sift-ffi/src/")
+        tok_attrs = {}
+        line, pos, n = 1, 0, len(text)
+        pending_repr_c, pending_no_mangle, pending_export = False, False, None
+        while pos < n:
+            m = TOKEN.match(text, pos)
+            kind, word, pos = m.lastgroup, m.group(), m.end()
+            if kind == "nl":
+                line += 1
+            elif kind in ("ws", "lc"):
+                pass
+            elif kind == "bc":
+                depth = 1
+                while pos < n and depth:
+                    if text.startswith("/*", pos):
+                        depth, pos = depth + 1, pos + 2
+                    elif text.startswith("*/", pos):
+                        depth, pos = depth - 1, pos + 2
+                    else:
+                        line += text[pos] == "\n"
+                        pos += 1
+            elif kind == "attr":
+                start_line, start_pos, depth = line, m.start(), 1
+                while pos < n and depth:
+                    c = text[pos]
+                    if c == '"' and (sm := STR_INNER.match(text, pos)):
+                        line, pos = line + sm.group().count("\n"), sm.end()
+                        continue
+                    depth += (c == "[") - (c == "]")
+                    line += c == "\n"
+                    pos += 1
+                attr = text[start_pos:pos]
+                if CFG_TEST_RE.match(attr):
+                    self.cfg_test_lines.append(start_line)
+                elif FORBID_UNSAFE_RE.match(attr):
+                    self.has_forbid_unsafe = True
+                elif REPR_C_RE.match(attr):
+                    pending_repr_c = True
+                elif NO_MANGLE_RE.match(attr):
+                    pending_no_mangle = True
+                elif (em := EXPORT_NAME_RE.match(attr)):
+                    pending_export = em.group(1)
+            else:
+                if not self.lines or self.lines[-1] != line:
+                    self.anchors.append(len(norm))
+                if pending_repr_c or pending_no_mangle or pending_export is not None:
+                    tok_attrs[len(norm)] = (pending_repr_c, pending_no_mangle, pending_export)
+                    pending_repr_c, pending_no_mangle, pending_export = False, False, None
+                tok = (CODE.get(word, "i") if kind == "i" else CODE[word] if kind == "o" else
+                       "s" if kind in ("s", "rs") else "'" if kind == "lt" else
+                       kind if kind in ("q", "n") else word)
+                norm.append(tok)
+                self.lines.append(line)
+                self.words.append(word)
+                if kind in ("s", "rs"):
+                    line += word.count("\n")
+        self.norm = "".join(norm)
+        self._scan_abi_and_ffi(tok_attrs, is_abi, is_ffi)
+
+    def _scan_abi_and_ffi(self, tok_attrs, is_abi, is_ffi):
+        words, lines, n = self.words, self.lines, len(self.words)
+        depth, extern_c_depth = 0, None
+        repr_c, no_mangle, export_name = False, False, None
+        i = 0
+        while i < n:
+            if i in tok_attrs:
+                rc, nm, en = tok_attrs[i]
+                repr_c = repr_c or rc
+                no_mangle = no_mangle or nm
+                if en is not None:
+                    export_name = en
+            w = words[i]
+            if w == "extern" and i + 2 < n and words[i + 1] == '"C"' and words[i + 2] == "{":
+                depth += 1
+                extern_c_depth = depth
+                repr_c, no_mangle, export_name = False, False, None
+                i += 3
+                continue
+            if w == "{":
+                depth += 1
+                repr_c, no_mangle, export_name = False, False, None
+            elif w == "}":
+                depth = max(0, depth - 1)
+                if extern_c_depth is not None and depth < extern_c_depth:
+                    extern_c_depth = None
+                repr_c, no_mangle, export_name = False, False, None
+            elif w == ";":
+                repr_c, no_mangle, export_name = False, False, None
+            elif w == "const" and i + 2 < n and self.norm[i + 1] == "i" and words[i + 2] == ":":
+                name = words[i + 1]
+                is_pub_top = depth == 0 and i >= 1 and words[i - 1] == "pub"
+                if is_abi and is_pub_top:
+                    self.abi_pub_consts.add(name)
+                elif not is_abi:
+                    self.local_consts.append((lines[i + 1], name))
+                repr_c, no_mangle, export_name = False, False, None
+            elif w == "struct" and i + 1 < n and self.norm[i + 1] == "i" and repr_c:
+                name = words[i + 1]
+                is_pub_top = depth == 0 and i >= 1 and words[i - 1] == "pub"
+                if is_abi and is_pub_top:
+                    self.abi_pub_structs.add(name)
+                elif not is_abi:
+                    self.local_repr_c_structs.append((lines[i + 1], name))
+                repr_c, no_mangle, export_name = False, False, None
+            elif w == "fn" and i + 1 < n and self.norm[i + 1] == "i":
+                name = words[i + 1]
+                if extern_c_depth is not None and depth == extern_c_depth:
+                    self.extern_c_imports.append((lines[i + 1], name))
+                elif is_ffi and (no_mangle or export_name is not None):
+                    self.ffi_exports.add(export_name or name)
+                repr_c, no_mangle, export_name = False, False, None
+            i += 1
+
+    def span(self, start, end):
+        return self.lines[start], self.lines[end - 1]
+
+    def functions(self):
+        """Non-overlapping (name, first token, end token) of each Rust fn body `{ ... }`."""
+        found, n, i = [], len(self.norm), 0
+        while i < n:
+            if self.norm[i] != KW_FN or i + 1 >= n or self.norm[i + 1] != "i":
+                i += 1
+                continue
+            name, j, saw_params, paren, angle = self.words[i + 1], i + 2, False, 0, 0
+            while j < n:
+                c = self.norm[j]
+                if c in "()":
+                    paren += 1 if c == "(" else -1
+                    if paren == 0 and angle == 0 and c == ")":
+                        saw_params = True
+                elif c == "<" and paren == 0:
+                    angle += 1
+                elif c == ">" and paren == 0 and angle > 0:
+                    angle -= 1
+                elif c == ";" and paren == 0 and angle == 0:
+                    break
+                elif c == "{" and paren == 0 and angle == 0 and saw_params:
+                    depth, k = 1, j + 1
+                    while k < n and depth:
+                        depth += (self.norm[k] == "{") - (self.norm[k] == "}")
+                        k += 1
+                    found.append((name, j, k))
+                    i = k
+                    break
+                j += 1
+            else:
+                i += 1
+                continue
+            if not (j < n and self.norm[j] == "{" and saw_params):
+                i = j + 1
+        return found
+
+
+def lex_one(args):
+    tree, path = args
+    return Source(path, (tree / path).read_text(encoding="utf-8", errors="replace"))
+
+
+def list_rust_files(tree):
+    out = subprocess.run(
+        ["git", "-C", str(tree), "ls-files", "-co", "--exclude-standard", "--", "rust/crates/*.rs"],
+        check=True, capture_output=True, text=True,
+    ).stdout.split()
+    return sorted(p for p in set(out) if (tree / p).is_file())
+
+
+def is_src_file(path):
+    parts = path.split("/")
+    return len(parts) >= 4 and parts[0] == "rust" and parts[1] == "crates" and parts[3] == "src"
+
+
+def src_sources(tree, paths):
+    src_paths = [p for p in paths if is_src_file(p)]
+    if len(src_paths) < 16:
+        return [lex_one((tree, p)) for p in src_paths]
+    with Pool(min(8, os.cpu_count() or 1)) as pool:
+        return pool.map(lex_one, [(tree, p) for p in src_paths], chunksize=16)
+
+
+def periodic(window):
+    """A window that mostly repeats at a short lag: lookup table, enum, or match arm list."""
+    return any(sum(x == y for x, y in zip(window, window[p:])) >= PERIODIC * (len(window) - p)
+               for p in range(1, MAX_PERIOD + 1))
+
+
+def clone_groups(files):
+    groups = defaultdict(list)
+    for fi, src in enumerate(files):
+        bodies = iter(src.functions())
+        body = next(bodies, None)
+        for a in src.anchors:
+            while body and body[2] < a + WINDOW:
+                body = next(bodies, None)
+            if body and body[1] < a:
+                groups[src.norm[a : a + WINDOW]].append((fi, a))
+    return [occ for window, occ in groups.items() if len(occ) > 1 and not periodic(window)]
+
+
+class Clones:
+    """Duplicated regions per file: merged overlapping clone windows spanning >= MIN_LINES lines."""
+
+    def __init__(self, files):
+        self.files, self.groups, self.regions = files, clone_groups(files), {}
+        hits = defaultdict(list)
+        for gi, occ in enumerate(self.groups):
+            for fi, a in occ:
+                hits[fi].append((a, gi))
+        for fi, starts in hits.items():
+            run = None
+            for a, gi in sorted(starts):
+                if run and a < run[1]:
+                    run[1] = a + WINDOW
+                    run[2].append(gi)
+                else:
+                    run = [a, a + WINDOW, [gi]]
+                    self.regions.setdefault(fi, []).append(run)
+            self.regions[fi] = [r for r in self.regions[fi] if self.lines(fi, r) >= MIN_LINES]
+
+    def lines(self, fi, r): return len(set(self.files[fi].lines[r[0] : r[1]]))
+    def where_lines(self, fi, r): return "%d-%d" % self.files[fi].span(r[0], r[1])
+    def where(self, fi, a): return next((r for r in self.regions.get(fi, ()) if r[0] <= a < r[1]), None)
+
+    def counts(self):
+        return {self.files[fi].path: sum(self.lines(fi, r) for r in rs)
+                for fi, rs in self.regions.items() if rs}
+
+    def partner(self, fi, r):
+        for gi in r[2]:
+            for fj, b in self.groups[gi]:
+                if not (fj == fi and r[0] <= b < r[1]) and self.where(fj, b):
+                    lo, hi = self.files[fj].span(b, b + WINDOW)
+                    return f"{self.files[fj].path}:{lo}-{hi}"
+        return "?"
+
+    def families(self):
+        parent, windows, shared = {}, defaultdict(int), defaultdict(int)
+
+        def find(x):
+            while parent.setdefault(x, x) != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for occ in self.groups:
+            keys = sorted({(fi, r[0]) for fi, a in occ if (r := self.where(fi, a))})
+            for k in keys:
+                windows[k] += 1
+            for i, k in enumerate(keys):
+                for m in keys[i + 1 :]:
+                    shared[(k, m)] += 1
+        for (k, m), n in shared.items():
+            if 2 * n >= min(windows[k], windows[m]):
+                parent[find(m)] = find(k)
+        members = defaultdict(list)
+        for fi, rs in self.regions.items():
+            for r in rs:
+                members[find((fi, r[0]))].append((fi, r))
+        out = [
+            (sum(self.lines(fi, r) for fi, r in g) - max(self.lines(fi, r) for fi, r in g),
+             sorted(g, key=lambda m: (self.files[m[0]].path, m[1][0])))
+            for g in members.values() if len(g) > 1
+        ]
+        return sorted(out, key=lambda f: (-f[0], self.files[f[1][0][0]].path))
+
+
+def substitutions(a, sa, b, sb, n=None, limit=8):
+    while n is None and sa and sb and a.norm[sa - 1] == b.norm[sb - 1]:
+        sa, sb = sa - 1, sb - 1
+    diff, end = {}, sa + (n or len(a.norm))
+    while sa < min(end, len(a.norm)) and sb < len(b.norm) and a.norm[sa] == b.norm[sb]:
+        if a.words[sa] != b.words[sb]:
+            diff[(a.words[sa], b.words[sb])] = diff.get((a.words[sa], b.words[sb]), 0) + 1
+        sa, sb = sa + 1, sb + 1
+    return sorted(diff, key=lambda k: -diff[k])[:limit]
+
+
+def differs(diff):
+    return "differs: " + (", ".join(f"`{x}`/`{y}`" for x, y in diff) or "nothing (identical text)")
+
+
+def report(clones, out, top=60):
+    files, rows = clones.files, []
+    for saved, group in clones.families()[:top]:
+        paths = {files[fi].path for fi, _ in group}
+        crates = ", ".join(sorted({p.split("/")[2] for p in paths}))
+        rows.append(f"### {saved} lines: {len(group)} copies in {len(paths)} files ({crates})\n")
+        rows += [f"- `{files[fi].path}:{clones.where_lines(fi, r)}` ({clones.lines(fi, r)} lines)" for fi, r in group]
+        (fa, sa), (fb, sb) = clones.groups[group[0][1][2][0]][:2]
+        rows.append(f"- {differs(substitutions(files[fa], sa, files[fb], sb))}\n")
+    rows.append("## Whole functions that are the same once identifiers are normalized\n")
+    bodies = defaultdict(list)
+    for src in files:
+        for name, start, end in src.functions():
+            if end - start >= FUNC_MIN:
+                bodies[src.norm[start:end]].append((src, name, start, end))
+    for group in sorted([b for b in bodies.values() if len(b) > 1],
+                        key=lambda b: (-(len(b) - 1) * (b[0][3] - b[0][2]), b[0][0].path))[:top]:
+        src, _name, start, end = group[0]
+        lo, hi = src.span(start, end)
+        names = ", ".join(f"`{s.path}:{n}`" for s, n, _, _ in group[:8]) + (" ..." if len(group) > 8 else "")
+        rows.append(f"- {len(group)} x {hi - lo + 1} lines: {names} "
+                    + differs(substitutions(src, start, group[1][0], group[1][2], end - start)))
+    out.write_text("# Rust clone families by lines saved\n\n" + "\n".join(rows) + "\n", encoding="utf-8")
+
+
+def read_baseline(path):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if lines[:1] != [BASELINE_VERSION] or lines[1:] != sorted(set(lines[1:])):
+        raise ValueError(f"{path}: expected a version 1 baseline with sorted, unique rows")
+    rows = {}
+    for row in lines[1:]:
+        fields = row.split("\t")
+        if len(fields) != 2 or not fields[1].isdigit() or int(fields[1]) == 0:
+            raise ValueError(f"{path}: invalid row {row!r}: PATH<tab>LINES, LINES over 0")
+        rows[fields[0]] = int(fields[1])
+    return rows
+
+
+def check_hygiene(tree, paths, sources):
+    ok = True
+    for p in paths:
+        if not is_src_file(p):
+            nlines = len((tree / p).read_text(encoding="utf-8", errors="replace").splitlines())
+            if nlines > LOC_LIMIT:
+                print(f"{p}: {nlines} lines (limit {LOC_LIMIT}): split into smaller files", file=sys.stderr)
+                ok = False
+    abi_consts, abi_structs, ffi_exports = set(), set(), set()
+    for src in sources:
+        abi_consts |= src.abi_pub_consts
+        abi_structs |= src.abi_pub_structs
+        ffi_exports |= src.ffi_exports
+    for src in sources:
+        if src.nlines > LOC_LIMIT:
+            print(f"{src.path}: {src.nlines} lines (limit {LOC_LIMIT}): split into submodules", file=sys.stderr)
+            ok = False
+        for ln in src.cfg_test_lines:
+            print(f"{src.path}:{ln}: inline #[cfg(test)] in src/; move tests to crate tests/", file=sys.stderr)
+            ok = False
+        parts = src.path.split("/")
+        if len(parts) == 5 and parts[4] == "lib.rs" and parts[2] not in ALLOWED_UNSAFE_CRATES and not src.has_forbid_unsafe:
+            print(f"{src.path}: crate '{parts[2]}' must declare #![forbid(unsafe_code)]", file=sys.stderr)
+            ok = False
+        for ln, name in src.local_consts:
+            if name in abi_consts:
+                print(f"{src.path}:{ln}: no-sift-abi-redecl: local const `{name}` redeclares `sift-abi` export; import from `sift_abi`", file=sys.stderr)
+                ok = False
+        for ln, name in src.local_repr_c_structs:
+            if name in abi_structs:
+                print(f"{src.path}:{ln}: no-sift-abi-redecl: local #[repr(C)] struct `{name}` redeclares `sift-abi` export; import from `sift_abi::ffi`", file=sys.stderr)
+                ok = False
+        for ln, name in src.extern_c_imports:
+            if name in ffi_exports:
+                print(f"{src.path}:{ln}: no-self-ffi: extern \"C\" imports `{name}` which is exported by `sift-ffi`; call it directly via Rust module path", file=sys.stderr)
+                ok = False
+    return ok
+
+
+def check(tree, update=False):
+    t0 = time.monotonic()
+    paths = list_rust_files(tree)
+    files = src_sources(tree, paths)
+    hygiene_ok = check_hygiene(tree, paths, files)
+    clones = Clones(files)
+    counts, path = clones.counts(), tree / BASELINE
+    baseline = read_baseline(path)
+    over = {p: n for p, n in counts.items() if n > baseline.get(p, 0)}
+    under = {p: n for p, n in baseline.items() if counts.get(p, 0) < n}
+    index = {src.path: fi for fi, src in enumerate(clones.files)}
+    for p, n in sorted(over.items()):
+        fi = index[p]
+        copies = "; ".join(f"lines {clones.where_lines(fi, r)} match {clones.partner(fi, r)}" for r in clones.regions[fi])
+        print(f"{p}: {n} duplicated lines, baseline allows {baseline.get(p, 0)} ({copies}). "
+              "Extract the copied code into a shared helper; never raise the baseline.", file=sys.stderr)
+    if over or not hygiene_ok:
+        return False
+    if update:
+        path.write_text("\n".join([BASELINE_VERSION, *sorted(f"{p}\t{n}" for p, n in counts.items())]) + "\n", encoding="utf-8")
+        print(f"rust-hygiene baseline lowered for {len(under)} files")
+        return True
+    for p in sorted(under):
+        print(f"{p}: {counts.get(p, 0)} duplicated lines, under its row of {baseline[p]}: lower it "
+              "(python3 -I scripts/check/rust-hygiene.py --update-baseline)", file=sys.stderr)
+    if under:
+        return False
+    print(f"rust-hygiene ok: {len(paths)} files <= {LOC_LIMIT} LOC, 0 inline #[cfg(test)], "
+          f"unsafe isolated, 0 sift-abi redecls, 0 self-FFI, "
+          f"{sum(counts.values())} duplicated lines in {len(counts)} files ({time.monotonic() - t0:.1f}s)")
+    return True
+
+
+def selftest():
+    from contextlib import redirect_stderr, redirect_stdout
+    from io import StringIO
+
+    body = (
+        "\npub fn {name}(v: &[{ty}], lo: {ty}) -> usize {{\n    let mut found: usize = 0;\n"
+        "    for &x in v {{\n        if x < lo {{\n            continue;\n        }}\n"
+        "        if x == lo + {k} {{\n            found += 2;\n        }} else {{\n            found += 1;\n        }}\n"
+        "    }}\n    let half = v.len() / 2;\n    if found > half {{ found }} else {{ half - found }}\n}}\n"
+    )
+    table = "pub fn tbl() -> [u32; 60] {\n    [\n" + "".join(f"        {i}, {i + 1}, {i + 2},\n" for i in range(20)) + "    ]\n}\n"
+    short = "pub fn f(a: u32) -> u32 {\n    a + 1\n}\n"
+    with TemporaryDirectory() as tmp:
+        tree = Path(tmp)
+        for d in ("rust/crates/demo-safe/src", "rust/crates/sift-abi/src", "rust/crates/sift-ffi/src", "scripts/check"):
+            (tree / d).mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(tree)], check=True)
+        baseline = tree / BASELINE
+        baseline.write_text(BASELINE_VERSION + "\n", encoding="utf-8")
+        w = lambda rel, txt: (tree / rel).write_text(txt, encoding="utf-8")
+        a, b = "rust/crates/demo-safe/src/a.rs", "rust/crates/demo-safe/src/b.rs"
+        w("rust/crates/sift-abi/src/lib.rs", "#![forbid(unsafe_code)]\npub const SIFT_DEMO_CONST: u32 = 7;\n#[repr(C)]\npub struct CDemoPair { pub a: u32, pub b: u32 }\nimpl CDemoPair { pub const EMPTY: Self = Self { a: 0, b: 0 }; }\n")
+        w("rust/crates/demo-safe/src/lib.rs", "#![forbid(unsafe_code)]\npub mod a;\npub mod b;\n")
+        w("rust/crates/sift-ffi/src/lib.rs", "// allowed unsafe crate\n#[unsafe(no_mangle)]\npub extern \"C\" fn sift_demo_export() {}\n")
+        w(a, body.format(name="count_u32", ty="u32", k=1) + table + short)
+        w(b, short + table)
+
+        def run(update=False):
+            err, out = StringIO(), StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                return check(tree, update=update), err.getvalue()
+
+        ok, err = run()
+        assert ok, f"selftest clean tree failed: {err}"
+        w(b, "pub struct Local; impl Local { pub const EMPTY: Self = Self; }\n" + short + table)
+        ok, err = run()
+        assert ok, f"selftest associated EMPTY failed: {err}"
+        w(b, "const SIFT_DEMO_CONST: u32 = 7;\n" + short + table)
+        ok, err = run()
+        assert not ok and "no-sift-abi-redecl" in err and "SIFT_DEMO_CONST" in err, f"selftest abi const: {err}"
+        w(b, "#[repr(C)]\nstruct CDemoPair { a: u32, b: u32 }\n" + short + table)
+        ok, err = run()
+        assert not ok and "no-sift-abi-redecl" in err and "CDemoPair" in err, f"selftest abi struct: {err}"
+        w(b, short + table)
+        w("rust/crates/sift-ffi/src/caller.rs", "unsafe extern \"C\" { fn sift_demo_export(); }\n")
+        ok, err = run()
+        assert not ok and "no-self-ffi" in err and "sift_demo_export" in err, f"selftest self-ffi: {err}"
+        (tree / "rust/crates/sift-ffi/src/caller.rs").unlink()
+        w("rust/crates/demo-safe/src/big.rs", "// line\n" * (LOC_LIMIT + 1))
+        ok, err = run()
+        assert not ok and f"limit {LOC_LIMIT}" in err, f"selftest LOC limit: {err}"
+        (tree / "rust/crates/demo-safe/src/big.rs").unlink()
+        w(b, short + "#[cfg(test)]\nmod tests {}\n")
+        ok, err = run()
+        assert not ok and "#[cfg(test)]" in err, f"selftest cfg(test): {err}"
+        w(b, short + table)
+        w("rust/crates/demo-safe/src/lib.rs", "pub mod a;\npub mod b;\n")
+        ok, err = run()
+        assert not ok and "forbid(unsafe_code)" in err, f"selftest unsafe_code: {err}"
+        w("rust/crates/demo-safe/src/lib.rs", "#![forbid(unsafe_code)]\npub mod a;\npub mod b;\n")
+        w(b, body.format(name="count_u64", ty="u64", k=2) + short + table)
+        ok, err = run()
+        assert not ok and f"{b}: 13 duplicated lines" in err and f"match {a}:" in err, f"selftest clone: {err}"
+        assert not run(update=True)[0], "selftest --update-baseline raised a row"
+        baseline.write_text(f"{BASELINE_VERSION}\n{a}\t13\n{b}\t13\n", encoding="utf-8")
+        assert run()[0], "selftest exact baseline failed"
+        w(b, short)
+        ok, err = run()
+        assert not ok and "lower it" in err, f"selftest under-baseline: {err}"
+        assert run(update=True)[0] and baseline.read_text(encoding="utf-8") == BASELINE_VERSION + "\n"
+    assert periodic("ab" * 28) and not periodic("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ123")
+    print("rust-hygiene selftest ok")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("tree", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
+    m = p.add_mutually_exclusive_group()
+    m.add_argument("--selftest", action="store_true")
+    m.add_argument("--update-baseline", action="store_true")
+    m.add_argument("--report", type=Path)
+    args = p.parse_args()
+    try:
+        if args.selftest:
+            selftest()
+            return 0
+        tree = args.tree.resolve()
+        if args.report:
+            report(Clones(src_sources(tree, list_rust_files(tree))), args.report)
+            return 0
+        return 0 if check(tree, args.update_baseline) else 1
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"rust-hygiene: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

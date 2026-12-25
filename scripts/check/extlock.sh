@@ -7,6 +7,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 direct='\b(LockRelationForExtension|ConditionalLockRelationForExtension|ExtendBufferedRel[A-Za-z]*|RelationAddBlocks)\('
-bad=$(git grep -nE "$direct" -- src ':!src/core/extlock.c' ':!src/core/compat.h' | grep -vE '^[^:]+:[0-9]+:\s*(/?\*|//)' || true)
+bad=$(git grep -nE "$direct" -- src ':!src/core/extlock.c' ':!src/host_pg/core_rt_pg.c' ':!src/core/compat.h' | grep -vE '^[^:]+:[0-9]+:\s*(/?\*|//)' || true)
 [[ -z $bad ]] || { echo "check-extlock: these lines take the extension lock or extend a relation without core/extlock.c (call sift_extension_lock / sift_extend_zeroed_to there: they make the lookups of a report before the lock, and a lookup under it is a lock-order violation, not a thing to guard at the call site):"; echo "$bad"; exit 1; }
 echo "check-extlock: ok"

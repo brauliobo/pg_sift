@@ -16,7 +16,7 @@ if [[ -n ${SIFT_CI_ASSERT:-} ]]; then
 	while IFS=$'\t' read -r t s; do [[ $t == '#'* || -z $t ]] || REGRESS_SECS[$t]=$s; done <"$REPO/scripts/ci/regress-times-cassert.tsv"
 fi
 # Fresh cluster: exact reservations/refusal counts, or unpinned cluster-wide xid horizon for quarantine maturity / compaction promotion layout.
-regress_isolated() { [[ $1 == @(col/f2/derived_scale_bounds|col/f2/update_fanout) ]]; }
+regress_isolated() { [[ $1 == @(col/f2/derived_scale_bounds|col/f2/maint_noop_clean_buffers|col/f2/update_fanout) ]]; }
 regress_solo() { [[ $1 == @(core/roles/*|core/ext_recreate) ]] || regress_isolated "$1"; }
 # regress_pack TEST...: one line "SECONDS TEST..." for each batch, the heaviest first: the tests by measured seconds, longest first, each into the lightest of the batches that
 # the total seconds need (the longest-processing-time rule), the names of a batch in alphabetical order

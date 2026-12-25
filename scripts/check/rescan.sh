@@ -6,7 +6,7 @@
 #   scripts/check/rescan.sh --selftest   a call is found, the helper's and a comment are not
 set -uo pipefail
 scan() { # DIR [SOURCE_DIR]
-	(cd "$1" && grep -rnE --include='*.c' --include='*.h' '\bUpdateChangedParamSet\(' "${2:-src}" | grep -v '/agg/source_rel\.c:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)')
+	(cd "$1" && grep -rnE --include='*.c' --include='*.h' '\bUpdateChangedParamSet\(' "${2:-src}" | grep -vE '/(agg/(source_rel|inset/keys_host)|host_pg/agg_exec_pg_ile)\.c:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)')
 }
 if [[ ${1:-} == --selftest ]]; then
 	d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT

@@ -1,1 +1,1 @@
-agg/preagg_plan_header_cache_io	src/col/f2/agg/preagg_cost.c:read_cost_facts_cb src/col/f2/agg/preagg_cost_hdr.c:queue_push_front src/col/f2/agg/preagg_cost_hdr.c:queue_unlink src/col/f2/agg/preagg_cost_hdr.c:sift_agg_preagg_cached_header
+agg/preagg_plan_header_cache_io	src/col/f2/agg/preagg_cost.c:read_cost_facts_cb

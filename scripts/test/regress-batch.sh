@@ -33,8 +33,9 @@ expect() { # LABEL WANT: the output of the run names WANT and no other test of t
 }
 
 "$pg" regress "${names[@]}" >"$tmp/out" 2>&1 || { echo "FAIL: a clean batch of 20 failed"; tail -n 20 "$tmp/out"; fail=1; }
-runs=$(grep -c 'using postmaster' "$tmp/out")
-[[ $runs == 1 ]] || { echo "FAIL: a clean batch took $runs pg_regress runs, want 1"; fail=1; }
+runs=$(grep -cE "^# All ${#names[@]} tests passed\.$" "$tmp/out")
+oks=$(grep -cE '^ok [0-9]+ ' "$tmp/out")
+[[ $runs == 1 && $oks == ${#names[@]} ]] || { echo "FAIL: a clean batch took $runs passes ($oks ok), want 1 (${#names[@]} ok)"; fail=1; }
 
 # t13 leaves a table behind
 printf 'CREATE TABLE leaked_by_t13 (a int);\n' >>"$SIFT_REGRESS_DIR/sql/t13.sql"
@@ -96,8 +97,9 @@ nested_fixture() { # TEST TABLE: the fixture of the test TEST, which creates and
 n=0
 for t in "${nested[@]}"; do nested_fixture "$t" "tbl_n$((++n))"; done
 "$pg" regress "${nested[@]}" >"$tmp/out" 2>&1 || { echo "FAIL: a clean batch of tests in folders failed"; tail -n 20 "$tmp/out"; fail=1; }
-runs=$(grep -c 'using postmaster' "$tmp/out")
-[[ $runs == 1 ]] || { echo "FAIL: a clean batch of tests in folders took $runs pg_regress runs, want 1"; fail=1; }
+runs=$(grep -cE "^# All ${#nested[@]} tests passed\.$" "$tmp/out")
+oks=$(grep -cE '^ok [0-9]+ ' "$tmp/out")
+[[ $runs == 1 && $oks == ${#nested[@]} ]] || { echo "FAIL: a clean batch of tests in folders took $runs passes ($oks ok), want 1 (${#nested[@]} ok)"; fail=1; }
 
 # sub/b leaves a table: the leftover is sub/b's, in a batch of three and alone, and the output of the first pass is in the directory of the first test as one identifier
 printf 'CREATE TABLE leaked_by_sub_b (a int);\n' >>"$SIFT_REGRESS_DIR/sql/sub/b.sql"

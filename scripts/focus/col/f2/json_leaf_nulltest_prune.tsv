@@ -1,0 +1,1 @@
+col/f2/json_leaf_nulltest_prune	src/col/f2/agg/zones.c:extract_json_leaf_pred src/col/f2/agg/zones.c:json_null_pred

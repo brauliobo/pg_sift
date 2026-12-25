@@ -1,0 +1,1 @@
+table/f2/seqscan_text_prune	src/table/f2/scan_pg.c:sift_tbl_f2_prune_granule src/table/f2/scan_pg.c:sift_tbl_f2_prune_rows

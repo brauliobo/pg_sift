@@ -1,26 +1,17 @@
 # FILE	text of the line	why the wait is a timer (a new row needs a reason that an event cannot do the work)
-src/col/f1/wbuf/arena.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT	1 ms poll while another backend rebuilds the arena slot; the rebuilder should set the latch of its waiters
-src/col/track_hear.c	pg_usleep(PARENT_LOCK_NAP_US)	at most 20 tries of 10 ms for a lock that a deadlock would otherwise cancel
-src/core/f1/space/space.c	pg_usleep(CUT_LOCK_NAP_MS	bounded retries for the lock of the cut of the file
-src/core/maint/maint.c	sift_nap(FREED_WAIT_MS)	waits for the extents a merge freed to be reusable (a horizon, not an event of ours)
-src/core/maint/maint.c	sift_worker_nap(Min(left	the stay window of the maintenance worker: it looks again every sift.maintenance_naptime/20 until the window ends
-src/core/visibility/visibility.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
-src/core/writer.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT	sift_nap, the one sleep of the cost delay and the WAL rate
-src/core/writer.c	sift_nap(Min(ahead, 1000))	sleeps until the WAL rate allows the next page
-src/core/writer.c	sift_nap(wt->delay_ms)	the cost delay of a throttled write
-src/core/worker.c	sift_nap(ms)	sift_worker_nap, the sleep of a worker between two looks
-src/table/f1/vacuum/maint.c	sift_worker_nap(Max(sift_maintenance_naptime / 4	the pause between the passes of a table worker (at most 20, ends after 3 idle passes)
-src/table/f1/vacuum/vacuum.c	sift_nap(Min(ahead, 1000))	sleeps until the WAL rate allows the next page
-src/col/f1/scan/scan.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
-src/col/f1/maint/merge.c	pg_usleep(sift_test_col_refresh	test hook, SIFT_TESTING only
-src/core/waits.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, ms, s	sift_wait, the one latch wait of the named wait events: the callers named above and in their own rows pass the nap
-src/core/maint/sched_pg.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT	the naptime of the launcher and of the workers of the queue: a request sets their latch, the timeout is the periodic reap of the claims of dead processes and the count of idle naps that ends a worker
-src/core/maint/sched_vacuum.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH	claim completion wakes VACUUM by latch. The timeout lets VACUUM reap a claim whose owner exited without releasing it or signaling the latch
+src/agg/exec/aex_shells.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, ms, PG_WAIT_EXTENSION)	sift_nap host hook for agg exec wait/backoff
 src/agg/gpu/worker.c	WL_EXIT_ON_PM_DEATH, 1000, PG_WAIT_EXTENSION	the idle look of the GPU worker: a backend that posts a job sets its latch, the second bounds the idle exit (SIFT_GPU_IDLE_US) and keeps the heartbeat the waiting backends read
 src/agg/gpu/worker.c	WL_EXIT_ON_PM_DEATH, WAIT_SLICE_MS, PG_WAIT_EXTENSION	a backend waiting for the GPU worker (to start, for a slot, for its job): the party that changes the slot sets the latch, the slice lets the waiter see a worker that died or stopped beating, which sets no latch
-src/agg/gpu/slot.c	WL_EXIT_ON_PM_DEATH, WAIT_SLICE_MS, PG_WAIT_EXTENSION	a backend waiting for the GPU worker (to start, for a slot, for its job): the party that changes the slot sets the latch, the slice lets the waiter see a worker that died or stopped beating, which sets no latch
-src/core/maint/drain.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT	a statement that drops or copies a database waits at most 5 s for its workers to leave: nothing announces the exit of another process, the server polls the same way (CountOtherDBBackends)
-src/core/f2/fsm/shrink.c	WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, SIFT_TAIL_SHRINK_WAIT_MS	the pause between the bounded tries of the conditional lock of the tail cut: nothing announces that a reader let go of the relation, and the cut never queues for the lock (a reader that arrives meanwhile would wait behind it), so it tries a few times and gives up
-src/col/f2/l0/hot/write.c	pg_usleep(1000);	test wait after releasing SIFT_F2_GATE_L0_SHARD until leader sets test_gathering, SIFT_TESTING only
-src/core/shm/combiner.c	pg_usleep(1000);	test wait for followers to push onto lock-free wait_head under l0_shard_gather, SIFT_TESTING only
-src/col/f1/track/drop.c	sift_worker_nap(nap_ms);	bounded exponential backoff while retrying a 20ms AccessExclusiveLock probe on a busy table after DROP INDEX CONCURRENTLY; nothing announces when writers release RowExclusiveLock, and a new drop sets the latch
+src/col/f1/maint/pg_merge.c	pg_usleep(sift_test_col_refresh	test hook, SIFT_TESTING only
+src/col/f1/scan/pg.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
+src/col/f1/track/pg_drop.c	sift_worker_nap(nap_ms);	bounded exponential backoff while retrying a 20ms AccessExclusiveLock probe on a busy table after DROP INDEX CONCURRENTLY; nothing announces when writers release RowExclusiveLock, and a new drop sets the latch
+src/col/f2/l0/pg.c	pg_usleep(1000);	test wait after releasing SIFT_F2_GATE_L0_SHARD until leader sets test_gathering, SIFT_TESTING only
+src/col/track_hear_pg.c	pg_usleep(usec);	bounded retries for parent lock that a deadlock would otherwise cancel
+src/core/f2/fsm/pg.c	WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH	the pause between the bounded tries of the conditional lock of the tail cut: nothing announces that a reader let go of the relation, and the cut never queues for the lock, so it tries a few times and gives up
+src/host_pg/plan_maint_pg_ext.c	WaitLatch(MyLatch, a->i[1] < 0 ? (WL_LATCH_SET | WL_EXIT_ON_PM_DEATH) : (WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH)	claim completion / database drain / launcher & worker nap wait: timeout lets VACUUM or drop reap a claim or worker whose owner exited without signaling the latch
+src/core/maint/maint.c	sift_nap(FREED_WAIT_MS)	waits for the extents a merge freed to be reusable (a horizon, not an event of ours)
+src/core/maint/maint.c	sift_worker_nap((long) nap_ms);	the stay window of the maintenance worker: it looks again every sift.maintenance_naptime/20 until the window ends
+src/core/maint/sched_pg.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT	the naptime of the launcher and of the workers of the queue: a request sets their latch, the timeout is the periodic reap of the claims of dead processes and the count of idle naps that ends a worker
+src/host_pg/core_rt_pg.c	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (long) a->i[0], (uint32) a->u[0]);	sift_wait / sift_nap host leaf: the one latch wait of named wait events
+src/core/visibility/vis_host.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
+src/host_pg/table_f1_vac_pg.c	sift_worker_nap(Max(sift_maintenance_naptime / 4	the pause between the passes of a table worker (at most 20, ends after 3 idle passes)

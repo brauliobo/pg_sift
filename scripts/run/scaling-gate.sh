@@ -17,7 +17,7 @@ PG_MAJOR=$(pg_config --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
 # tree is at a path of its key, so the cache is keyed by content (CCACHE_BASEDIR, CCACHE_NOHASHDIR) and the debug info is the line tables (SIFT_FAST_DEBUG: the same code, a faster link).
 # SIFT_MAKE_JOBS: the compiler processes (default 4)
 
-paths=(Makefile BUILD_ID META.json 'pg_sift*.control' sql src tools scripts/build scripts/compat/upgrade-head.sql scripts/compat/upgrade-tail.sql)
+paths=(Makefile BUILD_ID META.json 'pg_sift*.control' rust sql src tools scripts/build scripts/compat/upgrade-head.sql scripts/compat/upgrade-tail.sql)
 key=$({ git -C "$REPO" ls-files -s -- "${paths[@]}"; git -C "$REPO" diff HEAD -- "${paths[@]}"; echo "shift=$SHIFT sanitize=${SANITIZE:-} $(pg_config --version)"; } | "$REPO/scripts/build/sha256.sh" | cut -c1-16)
 DIR=${SIFT_SB_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/sift/sb-flavour/$key}
 

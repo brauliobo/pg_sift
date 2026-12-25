@@ -1,1 +1,1 @@
-col/f2/scan_pin_budget	src/col/f2/gbuf/gbuf.c:pin_build src/col/f2/gbuf/gbuf.c:pin_drop src/col/f2/gbuf/gbuf.c:pin_free src/col/f2/gbuf/gbuf.c:pin_idle_bucket src/col/f2/gbuf/gbuf.c:pin_leave_idle src/col/f2/gbuf/gbuf.c:pin_trim src/col/f2/gbuf/gbuf.c:sift_f2_pin_mark_scan src/col/f2/gbuf/gbuf.c:sift_f2_pin_open src/col/f2/gbuf/gbuf.c:sift_f2_pin_release src/col/f2/part/pin_scan.c:sift_f2_scan_pin src/col/f2/scan/scan.c:scan_part
+col/f2/scan_pin_budget	src/col/f2/f2d_pg_trampolines.c:sift_f2_scan_pin src/col/f2/gbuf/pg.c:sift_f2_pin_open src/col/f2/scan/scan.c:scan_part

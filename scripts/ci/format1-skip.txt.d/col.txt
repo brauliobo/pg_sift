@@ -39,6 +39,7 @@ installcheck-col/overlay/gorder_walk installcheck-col/overlay/lean installcheck-
 installcheck-col/overlay/unordered installcheck-col/overlay/wide_units installcheck-col/partition/adopt
 installcheck-col/paths_auto installcheck-col/peers_dead_scan installcheck-col/preagg/calendar installcheck-col/reloption_aliases
 installcheck-col/granule/elem_bytes
+installcheck-col/derived_partitioned_depend
 installcheck-col/removed_options installcheck-col/rename installcheck-col/rewrite_cut installcheck-col/rewrite_roll
 installcheck-col/same_layout_notice installcheck-col/scan/unit_order installcheck-col/sections
 installcheck-col/sections_gorder installcheck-col/seg_head installcheck-col/seg_mirror installcheck-col/skip_map
@@ -55,7 +56,7 @@ installcheck-col/volatile_notice installcheck-col/wbuf/arena/basic installcheck-
 installcheck-col/wbuf/arena/format installcheck-col/wbuf/arena/gc installcheck-col/wbuf/arena/relocate
 installcheck-col/wbuf/arena/shrink installcheck-col/wbuf/basic installcheck-col/wbuf/batch
 installcheck-col/wbuf/big_set installcheck-col/wbuf/cache installcheck-col/wbuf/keyrange installcheck-col/wbuf/lookup
-installcheck-col/wbuf/order_cache installcheck-col/wbuf/promote_stream installcheck-col/cost_more_filters_not_costlier
+installcheck-col/wbuf/order_cache installcheck-col/wbuf/promote_stream
 installcheck-col/wbuf/read_priced
 installcheck-col/wbuf/reader_memory installcheck-col/wbuf/ref_hot installcheck-col/wbuf/ref_prune
 installcheck-col/wbuf/scan_seal_suite installcheck-col/wbuf/slots installcheck-col/wildcard_keys
@@ -87,5 +88,26 @@ installcheck-col/scope/build_ordered_fanout_runs
 installcheck-col/scope/build_member_proj_em
 installcheck-col/track/same_xact_repeat
 installcheck-col/f2/pull_prune_zone_preload
-installcheck-col/topn/param
 installcheck-col/hybrid_array_ops_default_index
+# Creates base index with Format 2 preagg='basic' and sift_scope (d6f9e980d2).
+installcheck-col/scope/journal_precreated_format1
+# Format 2 derived sift_preagg with granularity=part (e14ba06734).
+installcheck-col/f2/preagg_part_lowmem_publish
+# Uses sift_table (Format 2 only).
+installcheck-col/scope/journal/set_am_drop
+# Format 2 derived sift_proj spill/merge under tight maintenance_work_mem.
+installcheck-col/f2/proj_lowmem_merge
+# Format 2 derived index FSM metadata slab reclaim after sparse deletes.
+installcheck-col/f2/derived_sparse_meta_slab_reclaim
+# Format 2 derived sift_preagg with granularity=granule (ccdf4adbcf).
+installcheck-col/preagg/granule_repack
+# Format 2 sift_scope journal restamp and trim after net-zero membership churn.
+installcheck-col/f2/scope_journal_netzero_trim
+# Format 2 sift_scope dual-leg via redundant membership restamp without amplification.
+installcheck-col/f2/scope_twohop_redundant_via
+# Format 2 sift_scope temp-file amplification bound under tight maintenance_work_mem.
+installcheck-col/f2/scope_build_tight_mem_temp
+# Uses sift_table and sift_proj (Format 2 only).
+installcheck-col/proj/delta_limit
+# Format 2 derived sift_proj zero-copy carry across whole-part base compaction.
+installcheck-col/f2/proj_compact_carry

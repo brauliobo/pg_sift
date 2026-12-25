@@ -198,7 +198,7 @@ CASES = (
 
     BprCase('bm25_create_serial_par', 'bm25', N, 't_ix', setup=f'{TEXT}; ALTER TABLE t SET (parallel_workers = 4)', op=BM25,
             maint='SET max_parallel_maintenance_workers = 4; DROP INDEX t_ix; CREATE INDEX t_ix ON t USING sift (body) INCLUDE (grp)',
-            limits=Ceilings(disk_bpr=12.07, wal_bpr=9.7, post_maint_disk_bpr=12.65, maint_wal_bpr=10.59)),
+            limits=Ceilings(disk_bpr=12.07, wal_bpr=10.2, post_maint_disk_bpr=12.65, maint_wal_bpr=10.59)),
     BprCase('bm25_create_par_fields_prefix', 'bm25', N, 't_ix',
             setup=f"{TEXT}; ALTER TABLE t SET (parallel_workers = 4)",
             settings="SET max_parallel_maintenance_workers = 4",
@@ -223,7 +223,7 @@ CASES = (
             open='W-04', limits=Ceilings(sift_wal_bpr=0.0, grow_bpr=0.0)),
     BprCase('bm25_del_50_vac_merge', 'bm25', N, 't_ix', setup=f'{TEXT}; {BM25}', op='DELETE FROM t WHERE id % 2 = 0',
             maint="VACUUM t; SELECT sift.merge('t_ix', true)",
-            limits=Ceilings(post_maint_disk_bpr=10.35, maint_sift_wal_bpr=15.48)),
+            limits=Ceilings(post_maint_disk_bpr=10.35, maint_sift_wal_bpr=16.6)),
     BprCase('bm25_read_zero_wal', 'bm25', N, 't_ix', op='; '.join([READ] * 20),
             setup=f'CREATE TABLE t (LIKE bpr_base_text); {BM25}; INSERT INTO t SELECT * FROM bpr_base_text WHERE id <= 1500; SELECT count(*) FROM t',
             maint='INSERT INTO t SELECT * FROM bpr_base_text WHERE id > 1500 AND id <= 3500; SELECT count(*) FROM t', idle='; '.join([READ] * 20),

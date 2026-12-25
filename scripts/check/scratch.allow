@@ -18,3 +18,5 @@ scripts/check/complexity_lint.py	the sites of each source by its size and modifi
 bench/steps/perf_gate/anchor.py	the release anchor build of the perf gate, built once per commit and PostgreSQL major and read by every later run
 test/t/col/f2/pg_upgrade.sh	the cached PostgreSQL server of the major before this one, read to upgrade from it
 scripts/ci/focus-gen.sh	the coverage tree, build and install of focus-gen, built once and updated incrementally across runs
+scripts/check/rust-abi.py	cached C header ABI ground-truth JSON keyed by header SHA-256, built once and read across lint runs
+scripts/build/rust.sh	libsift_rs.a of a rust/ tree, built once and copied by every worktree with the same tree

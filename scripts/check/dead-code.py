@@ -16,12 +16,12 @@ import glob, os, posixpath, re, subprocess, sys
 
 JUDGED = ('src/', 'test/unit/')
 C_FILES = ('.c', '.h', '.inc')
-SCRIPTS = ('.sh', '.bash', '.pl', '.pm', '.py', '.gdb')
+SCRIPTS = ('.sh', '.bash', '.pl', '.pm', '.py', '.gdb', '.rs')
 SQL = ('.sql', '.spec')
 MAKE = ('.mk',)
 # a copy of the declarations of an outside API: its enum ranges and types follow the API (the Vulkan subset of agg/vk), not the uses here
 VENDORED = ('src/agg/vk/min.h',)
-USE_DIRS = ('src', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'bench', 'Makefile')
+USE_DIRS = ('src', 'rust', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'bench', 'Makefile')
 INCLUDE_ROOTS = ('', 'src', 'test/unit', 'sqlite', 'mariadb')
 
 COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)

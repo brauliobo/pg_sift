@@ -1,0 +1,1 @@
+col/f2/map_preagg_month_day_two_period	src/col/f2/agg/map_preagg_cover.c:map_try_combine_range_month_day src/col/f2/agg/map_preagg_cover.c:sift_agg_map_bind_granule

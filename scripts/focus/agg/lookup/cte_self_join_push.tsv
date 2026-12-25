@@ -1,1 +1,1 @@
-agg/lookup/cte_self_join_push	src/agg/cost/read.c:cte_scan_source_att src/agg/cost/read.c:plan_equiv_cost src/agg/cost/read.c:same_cte_self_join src/agg/cost/read.c:sift_agg_plan_equiv_cost src/agg/cost/read.c:sift_agg_plan_no_costlier_plain
+agg/lookup/cte_self_join_push	src/host_pg/plan_bridge_read.c:cte_scan_source_att src/host_pg/plan_bridge_read.c:plan_equiv_cost src/host_pg/plan_bridge_read.c:same_cte_self_join src/host_pg/plan_bridge_read.c:sift_agg_plan_equiv_cost src/host_pg/plan_bridge_read.c:sift_agg_plan_no_costlier_plain

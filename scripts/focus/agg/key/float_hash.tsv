@@ -1,1 +1,1 @@
-agg/key/float_hash	src/col/codec/kern.c:alp_f4_scalar src/col/codec/parse.c:parse_alp_positions
+agg/key/float_hash	src/core/handler.c:sift_handler

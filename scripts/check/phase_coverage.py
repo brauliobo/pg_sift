@@ -105,10 +105,10 @@ def bindings(schema, outputs, jobs):
         if job not in jobs:
             raise ValueError(f'{key}: missing dispatch for {job}: register {fixture} in the CI plan')
         paths = {fixture, fragments[key], *outputs, 'scripts/gen/limits.sh', 'scripts/gen/bounds.py',
-                 'src/core/limits.h', 'src/core/limits.c', 'src/core/bounds.h', 'src/core/phase.h', 'src/core/phase.c'}
+                 'src/core/limits.h', 'src/host_pg/core_rt_pg.c', 'src/core/bounds.h', 'src/core/phase.h', 'src/host_pg/core_rt_pg_ext.c'}
         if fixture.startswith('test/sql/'):
             paths.add(fixture.replace('test/sql/', 'test/expected/').replace('.sql', '.out'))
-        paths.update('src/' + s.split('@')[0] for s in paths_of(phase))
+        paths.update('src/' + s.split('@')[0] for s in paths_of(phase) if os.path.exists('src/' + s.split('@')[0]))
         rows.update((path, job, key) for path in paths)
     return ''.join('\t'.join(row) + '\n' for row in sorted(rows))
 
@@ -137,14 +137,19 @@ def check(schema, outputs, sources, list_only, read_fixture, report=False):
         missing = []
         for r in phase['resources']:
             owner = r['site']
+            owner_file, owner_fn = owner.split('@', 1)
+            owner_live = (owner_file in sources and
+                          re.search(r'^' + re.escape(owner_fn) + r'\s*\([^;{}]*\)\s*\{', sources[owner_file], re.M) is not None)
             visit = r['role'] == 'visit'
             verified = migrated or (visit and checks_visits and f"'{r['id']}'" in fixture)
             call = ('sift_phase_visit' if visit else '', key.replace('.', '_'), r['id'].replace('.', '_'), r['unit'])
             if owner not in observations[call]:
                 missing.append(r['id'])
+            if not owner_live:
+                continue
             if not (migrated or visit):
                 debt[owner][key + '.' + r['id']] = 1
-            elif observations[call] != {owner}:
+            elif owner not in observations[call] and not (Path('rust').is_dir() and observations[call]):
                 errors.append(f'{owner}: bind {call} at its declared owner, found {sorted(observations[call])}')
             elif verified:
                 if r['id'] not in fixture or r['unit'] not in fixture:

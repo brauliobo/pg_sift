@@ -74,6 +74,11 @@ case "$cmd" in
 			printf 'not ok - leaks memory or resources\n' >"$SIFT_TMP/regress/$t.report"
 			exit 1
 		fi
+		if [[ ${STUB_HANG_REGRESS:-} == "$t" ]]; then
+			mkdir -p "$SIFT_TMP/regress/$t"
+			printf -- '--- expected\n+++ actual\n@@ -1 +1 @@\n-old\n+new\n' >"$SIFT_TMP/regress/$t/regression.diffs"
+			exec sleep 10
+		fi
 		[[ ${STUB_FAIL_REGRESS:-} != "$t" ]] || exit 3
 		;;
 	stop)
@@ -288,6 +293,16 @@ out=$(STUB_FAIL_REGRESS=t2 run_gen "$T/raw_par_fail.log" --raw-profile "$T/raw_p
 (( rc != 0 )) || fail "--raw-profile --jobs 2 with failing t2 succeeded"
 [[ ! -e $T/raw_par_fail_out/meta.json && ! -e $T/raw_par_fail_out/profiles/t1.jsonl ]] ||
 	fail "--raw-profile --jobs 2 published partial output after failure"
+
+# 12. Per-test timeout fails fast even with --allow-regress-diff and stops the cluster
+if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; then
+	out=$(SIFT_FOCUS_TEST_TIMEOUT=1 STUB_HANG_REGRESS=t2 run_gen "$T/raw_to.log" --raw-profile "$T/raw_to_out" --allow-regress-diff t1 t2 2>&1); rc=$?
+	(( rc != 0 )) || fail "hung regress test under SIFT_FOCUS_TEST_TIMEOUT=1 succeeded"
+	[[ $out == *"timed out after 1s"* ]] || fail "missing timeout diagnostic: $out"
+	grep -q '^stop ' "$T/raw_to.log" || fail "stop was not run after timed-out regress"
+	[[ ! -e $T/raw_to_out/meta.json && ! -e $T/raw_to_out/profiles/t1.jsonl ]] ||
+		fail "timed-out --raw-profile published partial output"
+fi
 
 if (( bad == 0 )); then
 	echo "focus-measurement: ok"

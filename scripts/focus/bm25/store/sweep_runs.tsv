@@ -1,1 +1,1 @@
-bm25/store/sweep_runs	src/core/store/ops_test.c:sift_test_alloc src/core/store/ops_test.c:sift_test_check src/core/store/ops_test.c:sift_test_sweep src/core/verify.c:in_flight src/core/verify.c:sift_store_block_extents
+bm25/store/sweep_runs	src/core/store/ops_test.c:sift_test_alloc src/core/store/ops_test.c:sift_test_check src/core/store/ops_test.c:sift_test_sweep src/host_pg/core_io.c:sift_store_block_extents

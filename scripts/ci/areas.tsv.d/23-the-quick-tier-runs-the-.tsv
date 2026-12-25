@@ -1,5 +1,5 @@
 # the quick tier runs the scaling gate only for a change of what the geometry of a unit or a page depends on (the files that name SIFT_SB_SHIFT, the format and page headers: scripts/check/scaling-triggers.sh keeps this row whole); every col or agg change reaches it in the nightly
-^(Makefile$|src/core/(sift|page|f1/page|limits)\.h$|src/col/api/(format|meta)\.h$|src/(bm25/(count|cscan/exec|iter|planner/path|prefix|rank/search|writer)|col/f1/(build/(run|btree_par)|build_par|seg/(points|verify)|test/query))\.c$)	{layout}
+^(Makefile$|src/core/(sift|page|f1/page|limits)\.h$|src/col/api/(format|meta)\.h$|src/(bm25/(count|cscan/exec|iter|planner/path|prefix|rank/search|writer)|col/f1/(build/(run|btree_par|pg_btree|pg_build)|build_par|scan/pg|seg/(points|verify)|test/query))\.c$)	{layout}
 ^src/core/((f1|f2)/inspect\.[ch]|f2/meta_prefix\.h|sql/inspect_ops\.h)$	fast:^installcheck-(core/.*|col/f2/index_format_compat|compat/format_f1_f2|table/f2/plans|maint/.*|quarantine/.*)$|{cheap}|{lifecycle}
 ^src/core/f2/bulk_run\.[ch]$	fast:^installcheck-(col/f2/ext_safety|core/extlock_errors|table/f2/blob.*)$|{lifecycle}
 ^src/core/visibility/visibility\.c$	^tap-shell-(core/sb_mask_small)$

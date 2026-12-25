@@ -1,60 +1,65 @@
 # FILE<TAB>FUNCTION<TAB>RULE<TAB>REASON: a site that scripts/check/null.sh flags and that cannot be NULL (or empty). A new site is read, then fixed or listed here with the reason.
-src/agg/dim_keys.c	keys_param	list-first	rel is the relation keys_of_path made with restricted_rel, whose last condition is the key = ANY (Param) of any_condition
-src/agg/join/shape.c	left_function_rel	planner-array	a dim of one relation is a base relation of the query, and min_righthand the function rel dim_function read: both base relations of the query, with entries
-src/agg/join/shape.c	fold_dim_functions	planner-array	funcs holds the relations dim_function took, each a base relation of the query with an entry
-src/agg/join/rels.c	sift_agg_batch_path_rows	list-first	sift_agg_group_path_methods paths carry the packed spec first in custom_private
 src/agg/join/push.c	push_begin	list-first	cs is the CustomScan of push_plan_path, whose custom_private is a list_make3 of the spec, join and semi-join flag
 src/agg/join/push.c	push_plan_path	list-first	best is a CustomPath of this node: its custom_private is the list_make4 of add_push_path (spec, scan tlist, quals, join)
-src/agg/order/rank.c	rank_begin	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders
-src/agg/order/rank.c	rank_explain	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders
-src/agg/plan/rewrite.c	ordered_group_path	list-first	cp is a CustomPath of sift_agg_group_methods, whose custom_private is the list_make3 of plan.c (spec, scan tlist, having)
-src/agg/plan/order.c	build_begin	list-first	path is a CustomPath of sift_agg_group_methods (the list_make3 of plan.c) or of the push node (the list_make4 of add_push_path), whose custom_private begins with the spec and the scan tlist
-src/agg/plan/order.c	ordered_copy	list-first	cp is a CustomPath build_begin took: its custom_private begins with the spec
+src/agg/plan/order.c	make_ordered_copy	list-first	top is a CustomPath of sift_agg_group_methods or sift_agg_push_methods, whose custom_private begins with the packed spec and scan tlist
+src/agg/plan/order.c	order_ext_impl	list-first	path is a CustomPath of sift_agg_group_methods or sift_agg_push_methods, whose custom_private begins with the packed spec and scan tlist
+src/agg/plan/order.c	sift_agg_order_paths	list-first	cp is a CustomPath of sift_agg_group_methods or sift_agg_push_methods, whose custom_private begins with the packed spec and scan tlist
 src/agg/scope/path.c	scope_plan_path	list-first	best is a CustomPath of scope_path_methods: its custom_private is the list of add_scope_path or sift_agg_scope_topk_paths (source specs, scan tlist, having, keys, then any scan specs and prices)
-src/agg/scope/unread.c	reads_scope	list-first	sift_agg_push_plan_methods identifies the CustomScan of push_plan_path, whose custom_private starts with the packed spec
-src/bm25/cscan/exec.c	sift_begin	list-first	custom_private is built by make_path with every SIFT_PRIV_ slot and custom_exprs by sift_plan_scan with its five lists
-src/bm25/cscan/exec.c	sift_explain	list-first	custom_exprs is built by sift_plan_scan and sift_plan_count with five lists, the first being the queries
-src/bm25/planner/plan.c	sift_plan_count	list-first	make_path builds custom_private with every SIFT_PRIV_ slot, the SIFT_NPRIV query after them and the keys
-src/bm25/planner/plan.c	sift_plan_scan	list-first	make_path builds custom_private with every SIFT_PRIV_ slot, the SIFT_NPRIV query after them and the keys
-src/bm25/score_fallback.c	fb_begin	list-first	custom_private is the two lists (the any flags and the index oids, one of each for every clause) that the make_path of this file builds with list_make2 for the SiftScoreScan this state is created for
-src/bm25/planner/ties.c	ranked_scan	list-first	the list is read after cs->methods == &sift_scan_plan_methods: a scan of this extension, whose custom_private make_path fills
-src/agg/scope/shape.c	key_table_why	planner-array	k is a base relation of the join (a member of its relids intersected with all_baserels, less the scope and fact relations): every one has an entry
-src/agg/scope/shape.c	reads_volatile	planner-array	rels are the base relations of the join (its relids intersected with all_baserels): every one has an entry
+src/host_pg/bm25_cscan_exec.c	sift_begin	list-first	custom_private is built by make_path with every SIFT_PRIV_ slot and custom_exprs by sift_plan_scan with its five lists
+src/host_pg/bm25_cscan_exec.c	sift_explain	list-first	custom_exprs is built by sift_plan_scan and sift_plan_count with five lists, the first being the queries
+src/host_pg/bm25_plan_path.c	sift_plan_count	list-first	make_path builds custom_private with every SIFT_PRIV_ slot, the SIFT_NPRIV query after them and the keys
+src/host_pg/bm25_plan_path.c	sift_plan_scan	list-first	make_path builds custom_private with every SIFT_PRIV_ slot, the SIFT_NPRIV query after them and the keys
+src/host_pg/bm25_score_fallback.c	fb_begin	list-first	custom_private is the two lists (the any flags and the index oids, one of each for every clause) that the make_path of this file builds with list_make2 for the SiftScoreScan this state is created for
+src/host_pg/bm25_plan_match.c	ranked_scan	list-first	the list is read after cs->methods == &sift_scan_plan_methods: a scan of this extension, whose custom_private make_path fills
 src/agg/star/plan.c	try_fact	planner-array	base holds the base relations of the query (sift_agg_plan_base_relids): every one has an entry
 src/agg/star/plan.c	try_facts	planner-array	base holds the base relations of the query (sift_agg_plan_base_relids): every one has an entry
 src/agg/unnest/plan.c	sift_agg_unnest_upper_paths	planner-array	a and b are the two base relations of the query (sift_agg_plan_base_relids): both have an entry
-src/agg/sip_scan.c	sift_agg_sip_plan_path	list-first	custom_private of a path of this operator is the list its own path function made, with every entry present
 src/agg/stream.c	sift_agg_stream_plan_path	list-first	custom_private of a path of this operator is the list its own path function made, with every entry present
 src/agg/topn/topn.c	sift_agg_topn_plan_path	list-first	custom_private of a path of this operator is the list its own path function made, with every entry present
 src/agg/topn/node.c	topn_begin	list-first	custom_private of a path of this operator is the list its own path function made, with every entry present
-src/agg/hybrid/exec_fold.c	agg_begin	list-first	custom_private and its entries are laid out by sift_hybrid_agg_plan_path (agg/hybrid/int.h): ints, qinfo, estimate, the packed spec, the group count
-src/agg/cost/range_join.c	equi_lead_prune_share	list-first	eci comes from bms_next_member(rel->eclass_indexes), which indexes root->eq_classes
 src/agg/scope/union_semi_probe.c	begin_union_semi_probe	list-first	cscan is the CustomScan of union_semi_probe, whose custom_exprs carries the outer key expression
 src/agg/hybrid/plan.c	key_set_plan	list-first	plan_id of a SubPlan of root->init_plans is the 1-based position of its plan in glob->subplans, which the planner appended it to
 src/agg/hybrid/plan.c	sift_hybrid_plan_path	list-first	best->custom_private was made by add_path_of in this file with all of its entries
 src/agg/hybrid/plan.c	sift_hybrid_agg_plan_path	list-first	best->custom_private was made by add_agg_path in this file with all of its entries
-src/agg/hybrid/semi_plan.c	exists_key_set	list-first	the sub-select is an EXISTS over one table that the matcher accepted: one entry in its range table
-src/agg/hybrid/store.c	init_quals	list-first	custom_private was made by sift_hybrid_plan_path or sift_hybrid_agg_plan_path with the qinfo as its second entry
-src/agg/hybrid/store.c	sift_hybrid_open	list-first	custom_private and custom_exprs were made by sift_hybrid_plan_path or sift_hybrid_agg_plan_path: ints, qinfo, estimate; the query is the first expression
-src/bm25/planner/ties.c	tie_hybrid_scan	list-first	custom_private of a SiftHybridScan starts with its ints (agg/hybrid/int.h)
+src/host_pg/bm25_plan_match.c	tie_hybrid_scan	list-first	custom_private of a SiftHybridScan starts with its ints (agg/hybrid/int.h)
 src/agg/hybrid/plan.c	sift_hybrid_plan_path	list-first	custom_private of the path is list_make4(ints, list_make1(query), store quals, quals), built by the path creation of this file
 src/agg/join/asof_run.c	asof_plan_path	list-first	custom_private of the path is list_make3(ints, vars, sub_attno), built by the path creation of this file
 src/agg/join/asof_run.c	asof_begin	list-first	custom_private is list_make1(ints), built by the plan of this file from the ints of its path
-src/agg/plan/flat_rewrite.c	decorrelate	list-first	group_by_ties gives g a key column for each equality, and decor_subselect kept the sub-select only with one
 src/agg/plan/plan.c	sift_agg_plan_path	list-first	custom_private of the path is list_make3(spec, scan tlist, having), built by the path creation of this file
 src/agg/plan/path_build.c	sift_agg_plan_scan	list-first	custom_private is the list every caller of sift_agg_add_path passes (stream, window, SIP, top-N): a list of at least three, the scan tlist second
 src/agg/unnest/exists.c	exists_subplan	list-first	sp is a SubPlan of the plan: its plan_id is the 1-based position of its root in glob->subroots
 src/agg/unnest/jsonb.c	array_column	list-first	an index column whose indexkeys entry is 0 is an expression: the index has one indexprs entry for each of them, in order
 src/agg/first/node.c	first_begin	list-first	custom_private and custom_plans of a Sift Distinct On plan are the lists its own path function made: the packed columns and the one plan of the rows
-src/agg/safety.c	initplan_ok	list-first	subplan_runs_at_start has just tested plan_id against the length of glob->subroots, and the loop only reaches an init plan of this root
-src/col/f2/agg/proj/sort_plan.c	sift_agg_proj_sort_uses_derived	list-first	sort_plan_methods identifies a scan whose packed private list starts with the integers written by sort_pack
-src/col/f2/agg/proj/sort_plan.c	sort_plan_path	list-first	best is a CustomPath of sort_path_methods, whose custom_private is the list its own path function made, every entry present
+src/col/f2/agg/proj/sort_plan.c	sift_agg_proj_sort_derived_oid	list-first	sort_plan_methods identifies a scan whose packed private list starts with the integers written by sort_pack
+src/col/f2/agg/proj/sort_plan.c	sift_agg_proj_sort_plan_path	list-first	best is a CustomPath of sort_path_methods, whose custom_private is the list its own path function made, every entry present
 src/agg/scope/scan.c	scan_begin	list-first	custom_private and custom_exprs are the lists of the scope plan function for a scan of the facts of the members of a key: the spec and the scan spec are always there, and the key is the first of custom_exprs
-src/agg/scope/match.c	pairs_table	list-first	a pairs_query is kept only when single_table_query held, or is the query of sift_agg_match_two_paths, whose rtable is the list_make1 of the pairs table
+src/agg/scope/match.c	sift_pg_match_pairs_table_oid	list-first	a pairs_query is kept only when single_table_query held, or is the query of sift_agg_match_two_paths, whose rtable is the list_make1 of the pairs table
 src/agg/topn/topn.c	offset_spec	list-first	cp is a CustomPath of topn_path_methods or sift_agg_group_methods (topn_under), whose custom_private is the list_make3 of the spec, the scan tlist and the quals or HAVING
 src/agg/two/plan.c	two_plan_path	list-first	custom_private of the path is list_make5(spec, scan tlist, having, inputs, list_make3(labels, sort, spine)), built by add_two_path of this file
 src/agg/two/label.c	elem_label	list-first	the column a Var of a function RTE names (varattno > 0) has its name in eref->colnames, which the parser fills for every column
-src/agg/part_prune.c	sift_agg_part_prune_start_share	planner-array	the rtindex of a PartitionedRelPruneInfo is a partitioned table of the query that sift_make_partition_pruneinfo built the steps of: it has an entry
-src/agg/join/shape.c	joined_to	planner-array	r is a relation of an inner dimension, a base relation of the query (sift_agg_join_make_dims takes it from rest, the base relations less the special joins' and the functions)
-src/agg/safety.c	subplan_raises	list-first	the planner keeps one subroot for each sub-plan it made (PlannerGlobal.subroots, as subplans), and plan_id is the 1-based place of the sub-plan there
-src/agg/safety.c	sublink_raises	list-first	the parser gives the sub-select of an ARRAY exactly one output column (transformSubLink raises "subquery must return only one column" otherwise)
+src/agg/hybrid/fold_pg.c	agg_begin	list-first	custom_private and its entries are laid out by sift_hybrid_agg_plan_path (agg/hybrid/int.h): ints, qinfo, estimate, the packed spec, the group count
+src/agg/hybrid/store_pg.c	sift_hybrid_open	list-first	custom_private and custom_exprs were made by sift_hybrid_plan_path or sift_hybrid_agg_plan_path: ints, qinfo, estimate; the query is the first expression
+src/agg/order/pg_hooks.c	rank_begin	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders
+src/agg/order/pg_hooks.c	rank_explain	list-first	cs is the CustomScan of rank_node (agg/order/rank_plan.c), whose custom_private is the list_make4 of the sort's attributes, operators, collations and nulls orders
+src/agg/scope/host.c	reads_scope	list-first	sift_agg_push_plan_methods identifies the CustomScan of push_plan_path, whose custom_private starts with the packed spec
+src/host_pg/plan_bridge_range.c	equi_lead_prune_share	list-first	eci comes from bms_next_member(rel->eclass_indexes), which indexes root->eq_classes
+src/host_pg/plan_bridge_scope.c	key_table_why	planner-array	k is a base relation of the join (a member of its relids intersected with all_baserels, less the scope and fact relations): every one has an entry
+src/agg/exists_plan.c	ex_host_cb	list-first	io->i[0] is sp->plan_id >= 1, the 1-based index of the subroot in glob->subroots
+src/agg/exists_plan.c	ex_host_cb	planner-array	rel is tested with (!rel || ...) immediately before any dereference
+src/agg/exists_plan.c	sift_agg_exists_split	planner-array	sub->simple_rel_array[r] is tested for non-null in the if guard before dereferencing baserestrictinfo
+src/agg/inset/safety_host.c	safety_op_inner	list-first	op 22 is called only on scalar sublink queries validated to have a non-empty targetList
+src/agg/join/batch_agg.c	path_has_sift_impl	planner-array	simple_rte_array[rti] is bounds-checked and rte != NULL is checked before dereference
+src/agg/join/common.c	pg_cb_scalar	planner-array	op 23 bounds-checks c and returns the raw simple_rel_array[c] pointer to Rust without dereferencing it
+src/agg/join/plan.c	dim_rels_ok	planner-array	rel is tested with rel != NULL and rel == NULL immediately below
+src/agg/join/shape.c	sift_agg_join_make_dims	planner-array	outer is tested against NULL right below, and inner is sj->min_righthand of a dim function base relation with an entry
+src/agg/join/shape.c	sift_agg_join_chain_dims	planner-array	d->rels is a singleton base relation already verified by dim_rels_ok before chaining
+src/agg/lateral_keys.c	root_pg_simple_val	planner-array	op 71 returns the raw simple_rel_array[b] pointer to Rust without dereferencing it
+src/agg/plan/cte_hoist.c	hit_deferred_visit	list-first	list_length(fs->functions) == 1 is checked in the enclosing if right above linitial_node
+src/agg/plan/cte_policy.c	rel_for_rte	planner-array	root->simple_rel_array[rti] != NULL is tested on the same line before returning
+src/agg/plan/pg_hooks.c	sift_agg_topk_paths	list-first	cp->methods == sift_agg_group_methods() identifies a path whose custom_private is list_make3(spec, scan tlist, having)
+src/agg/scope/cover.c	rel_has_scope_pairs_index	planner-array	frel == NULL is tested on the next line and skipped
+src/agg/scope/host.c	sift_scope_pg_cb	planner-array	op returns the raw simple_rel_array[c - 100] pointer to Rust without dereferencing it
+src/agg/scope/key_rels.c	kr_ext_cb	planner-array	simple_rel_array entries are tested against NULL before dereference in every op branch
+src/agg/stream.c	stream_begin	list-first	cs is the CustomScan of sift_agg_stream_plan_path, whose custom_private holds PRIV_TLIST, PRIV_AGGS, and PRIV_KEYS
+src/agg/vexpr.c	inspect_node	null-result	a->str_a is passed back to Rust, which checks str_a.is_null() before reading it
+src/host_pg/plan_bridge_price.c	sift_agg_table_prune	planner-array	rel is bounds-checked and passed to clauses_prune -> clause_share which explicitly checks rel != NULL before dereferencing

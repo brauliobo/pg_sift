@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-AREAS='core bm25 col agg table'
+AREAS='core bm25 col agg table host_pg'
 RENAMED='bm25 col agg table core'
 KEEP='areas.mk portable.list portable-col.list pg-only.list'
 
@@ -25,13 +25,13 @@ check_layout() {
 	while read -r f; do
 		dir=${f#src/}; area=${dir%%/*}; name=${dir#*/}
 		if [[ $dir != */* || $name == */*/*/*/* ]] || [[ " $AREAS " != *" $area "* ]]; then echo "$f: not in a folder of src/ ($AREAS), or deeper than area/d1/d2/d3/ (four folders)"; rc=1; continue; fi
-		if [[ " $RENAMED " == *" $area "* && ${name##*/} == sift_* ]]; then echo "$f: a file of $area/ still has the sift_ prefix"; rc=1; fi
+		if [[ " $RENAMED " == *" $area "* && ${name##*/} == sift_* && $f != src/core/sift_rs_ffi.h ]]; then echo "$f: a file of $area/ still has the sift_ prefix"; rc=1; fi
 	done < <(src_files)
 	return $rc
 }
 
 # the tracked text files whose references are checked
-EXCLUDE='^(releases/|results/|docs/results/|docs/releases/|bench/xbench/|LICENSE$|scripts/compat/old-lib-patches/|scripts/(build/restructure-src|check/path-redundancy)\.|scripts/test/perf-select\.py$)'
+EXCLUDE='^(releases/|results/|docs/results/|docs/releases/|bench/xbench/|LICENSE$|scripts/compat/old-lib-patches/|scripts/(build/restructure-src|check/path-redundancy)\.|scripts/check/retired-c-sources\.list$|scripts/test/perf-select\.py$)'
 files() { git grep -I -l -E "src/(${AREAS// /|})/|sift_[A-Za-z0-9_]+\.(c|h)" -- . | grep -Ev "$EXCLUDE" || true; }
 
 read -r -d '' PERL <<'EOF' || true
@@ -41,6 +41,8 @@ my %renamed = map { $_ => 1 } split ' ', $ENV{RENAMED};
 my $bad = 0;
 my %moved;
 if (open my $mv, '<', 'scripts/ci/moved-sources.tsv') { while (<$mv>) { next if /^#/; chomp; my @c = split /\t/; $moved{$c[1]} = 1 if @c > 1 } close $mv }
+my %retired;
+if (open my $rt, '<', 'scripts/check/retired-c-sources.list') { while (<$rt>) { next if /^#/ || /^\s*$/; chomp; $retired{$_} = 1 } close $rt }
 my %src_exists;
 my %sift_unrenamed;
 my %base_areas;
@@ -67,7 +69,8 @@ while (my $f = <STDIN>) {
 	while ($head =~ m{\bsrc/($areas)/([A-Za-z0-9_.]+(?:/[A-Za-z0-9_.]+){0,4})}g) {
 		my ($a, $n, $pos) = ($1, $2, $-[0]);
 		next unless $n =~ /\.(?:c|h|comp|py)$/ && $n !~ /\.$/;
-		next if $f =~ m{^(?:scripts/(?:focus/[\w/-]+\.tsv|ci/(?:focus-pins|moved-sources)\.tsv)|sql/(?:pg_sift(?:_test)?--[0-9.-]+|[0-9.]+/[\w-]+)\.sql)$} && $moved{"src/$a/$n"};	# the rows made for a file that was split into a folder (scripts/ci/moved-sources.tsv), and the comments of a released script (frozen: scripts/release/sql.sha256), and a patch of the research notes (it applies to the tree it was made on)
+		next if $retired{"src/$a/$n"};
+		next if $f =~ m{^(?:scripts/(?:focus/[\w/-]+\.tsv|ci/(?:focus-pins|moved-sources)\.tsv)|sql/(?:pg_sift(?:_test)?--[0-9.-]+|[0-9.]+/[\w-]+)\.sql|rust/.*\.rs)$} && $moved{"src/$a/$n"};	# the rows made for a file that was split into a folder (scripts/ci/moved-sources.tsv), and the comments of a released script (frozen: scripts/release/sql.sha256), and a patch of the research notes (it applies to the tree it was made on)
 		report($f, $head, $pos, "no such file src/$a/$n") unless $src_exists{"src/$a/$n"} || -e "src/$a/$n";
 	}
 	# the old name of a file of a renamed area, written with its folder (bm25/sift_x.c), with src/ too, or alone (sift_x.c)

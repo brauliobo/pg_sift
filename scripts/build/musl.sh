@@ -7,7 +7,7 @@
 set -eu
 DLSUFFIX=.so
 
-apk add --no-cache build-base lz4-dev zstd-dev icu-dev ccache bash su-exec python3 coreutils >/dev/null
+apk add --no-cache build-base cargo lz4-dev zstd-dev icu-dev ccache bash su-exec python3 coreutils >/dev/null
 data=$(mktemp -d)
 cleanup() {
 	su-exec postgres pg_ctl -D "$data" -m fast stop >/dev/null 2>&1 || true

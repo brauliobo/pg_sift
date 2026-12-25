@@ -1,0 +1,1 @@
+col/derived_partitioned_depend	src/col/f2/derived/bind.c:sift_derived_depend src/col/f2/derived/ddl.c:check_same_options src/col/f2/derived/ddl.c:sift_derived_sync_index_partitions src/col/f2/derived/ddl.c:sift_derived_sync_parent_depend src/col/f2/derived/ddl.c:sync_partition src/table/pg_ext.c:alter_derived_tree

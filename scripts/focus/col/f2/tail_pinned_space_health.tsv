@@ -1,0 +1,1 @@
+col/f2/tail_pinned_space_health	src/col/f2/inspect.c:block_cause src/col/f2/inspect.c:sift_shrink_detail src/core/f2/fsm/ffi_bridge.c:sift_fsm_tail_blocks_and_slab src/core/f2/fsm/ffi_bridge.c:sift_fsm_tail_blocks_fast src/core/f2/fsm/pg_ext.c:sift_fsm_shrink_block src/core/f2/fsm/pg_ext.c:sift_fsm_tail_blocker src/host_pg/sql_host.c:sift_space

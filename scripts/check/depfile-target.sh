@@ -2,7 +2,7 @@
 # The .d of an object names the object as make names it, else a header edit does not rebuild it and the library mixes two layouts of a struct. An object of
 # SIFT_BUILD_DIR (Makefile) and one of test/unit are compiled on a ccache miss into a temporary directory, under CCACHE_BASEDIR (/): the case where ccache writes
 # the paths it makes relative. Without ccache the compiler alone writes the .d.
-# Both run their own object rule against a stand-in pg_config and PGXS that compile src/core/span.c for the SQLite host, so the check needs no PostgreSQL headers.
+# Both run their own object rule against a stand-in pg_config and PGXS that compile src/core/spool.c for the SQLite host, so the check needs no PostgreSQL headers.
 #
 #   scripts/check/depfile-target.sh
 set -euo pipefail
@@ -33,8 +33,8 @@ check() {
 	exit 1
 }
 
-make -s USE_PGXS=1 PG_CONFIG="$d/bin/pg_config" SIFT_NO_LZ4=1 SIFT_NO_ZSTD=1 SIFT_BUILD_DIR="$d/lib" "$d/lib/src/core/span.o"
-check "$d/lib/src/core/span.o"
-make -s -C test/unit PG_CONFIG="$d/bin/pg_config" OUT="$d/unit" "$d/unit/plain/lib/core/span.o"
-check "$d/unit/plain/lib/core/span.o"
+make -s USE_PGXS=1 PG_CONFIG="$d/bin/pg_config" SIFT_NO_LZ4=1 SIFT_NO_ZSTD=1 SIFT_BUILD_DIR="$d/lib" "$d/lib/src/host_pg/core_util_pg.o"
+check "$d/lib/src/host_pg/core_util_pg.o"
+make -s -C test/unit PG_CONFIG="$d/bin/pg_config" OUT="$d/unit" "$d/unit/plain/lib/host_pg/core_util_pg.o"
+check "$d/unit/plain/lib/host_pg/core_util_pg.o"
 echo "depfile-target: ok"

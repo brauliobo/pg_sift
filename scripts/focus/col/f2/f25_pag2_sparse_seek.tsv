@@ -1,0 +1,1 @@
+col/f2/f25_pag2_sparse_seek	src/col/f2/agg/map_preagg_contract.c:sift_agg_map_row_elems src/col/f2/preagg/pg_engine_bridge.c:sift_preagg_gran_dist_batch_read

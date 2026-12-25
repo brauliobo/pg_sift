@@ -39,7 +39,12 @@ container_nodes() {
 	(cd "$REPO" && git ls-files -z -- ${inputs[@]+"${inputs[@]}"} | tar --null -T - -cf -) | tar -xf - -C "$ctx"
 	cat >"$ctx/Dockerfile" <<-EOF
 		FROM ${PG_IMAGE:-postgres:18}
-		RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential liblz4-dev libzstd-dev libicu-dev postgresql-server-dev-\$PG_MAJOR ccache lld
+		RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential liblz4-dev libzstd-dev libicu-dev postgresql-server-dev-\$PG_MAJOR ccache lld && \\
+			if apt-cache show rustc-web cargo-web >/dev/null 2>&1; then \\
+				apt-get install -y -qq --no-install-recommends rustc-web cargo-web; \\
+			else \\
+				apt-get install -y -qq --no-install-recommends rustc cargo; \\
+			fi
 	EOF
 	nice docker build -q -t "$NET-build" - <"$ctx/Dockerfile" >/dev/null
 	docker run --name "$NET-builder" -v "$ctx:/src:ro" -v "$cache:/ccache" \

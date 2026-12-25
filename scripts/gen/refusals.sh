@@ -70,8 +70,12 @@ for path in sorted(f for f in glob.glob('src/agg/*.c') + [f for d in folders for
     fn = None
     for i, l in enumerate(lines):
         m = re.match(r'^(\w+)\(', l)
-        if m and i > 0 and lines[i - 1].strip() and not lines[i - 1].startswith(('\t', ' ', '#', '/', '*')):
+        if m and m.group(1) not in {'StaticAssertDecl', 'SIFT_CSCAN_CREATE_STATE'} and i > 0 and lines[i - 1].strip() and not lines[i - 1].startswith(('\t', ' ', '#', '/', '*')):
             fn = m.group(1)
+        else:
+            m2 = re.match(r'^(?:static\s+)?(?:inline\s+)?(?:const\s+)?[A-Za-z_][\w\s\*]*?\b([A-Za-z_]\w*)\s*\(', l)
+            if m2 and not l.startswith(('\t', ' ', '#', '/', '*', 'typedef ', 'extern ', 'return ', 'if ', 'if(', 'for ', 'for(', 'while ', 'while(', 'switch ', 'switch(', 'else')) and m2.group(1) not in {'StaticAssertDecl', 'SIFT_CSCAN_CREATE_STATE', 'if', 'for', 'while', 'switch', 'return', 'sizeof'} and not re.search(r'\)\s*;\s*$', l) and '=' not in l.split('(', 1)[0]:
+                fn = m2.group(1)
         if not re.search(r'\breturn\s+false\b', l) or re.match(r'\s*(/\*|\*|//)', l):
             continue
         j = i - 1
@@ -87,12 +91,15 @@ for key in sorted(set(allow) - seen):
     errors.append('scripts/gen/refusals.allow: %s %s() has no unnamed `return false` (remove it)' % key)
 
 used = set()
-reporters = ['src/agg/**/*.c', 'src/col/f2/agg/**/*.c', 'src/col/f2/derived/*.c']
+used_slugs = set()
+reporters = ['src/agg/**/*.c', 'src/col/f2/agg/**/*.c', 'src/col/f2/derived/*.c', 'src/host_pg/**/*.c']
 for path in [p for pattern in reporters for p in glob.glob(pattern, recursive=True)]:
     used.update(re.findall(r'\bagg_(?:refuse|refused|refuse_note|report)\w*\(\s*(?:"[^"]*",\s*)?(?:AGG_REFUSE_)?([A-Z_]+)', read(path)))
     used.update(re.findall(r'\bAGG_REFUSE_([A-Z_]+)', read(path)))
+for path in [p for pattern in ('rust/crates/sift-ffi/src/agg_plan_ffi/**/*.rs', 'rust/crates/sift-plan-ir/src/**/*.rs', 'rust/crates/sift-planner/src/**/*.rs') for p in glob.glob(pattern, recursive=True)]:
+    used_slugs.update(re.findall(r'\bslug:\s*c?"([a-z_]+)"', read(path)))
 for id_, slug, _, _, _, _ in slugs:
-    if id_ != 'OTHER' and id_ not in used:
+    if id_ != 'OTHER' and id_ not in used and slug not in used_slugs:
         errors.append('src/agg/refuse.h: the slug %s has no site in src/agg' % slug)
 
 # ---- the EXPLAIN labels: every label the library raises is named in a document (README.md or docs/, but not the results, the perf notes and the release notes) ----

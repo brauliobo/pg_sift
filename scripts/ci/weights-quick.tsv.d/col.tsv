@@ -145,7 +145,7 @@ tap-shell-col/f2/cic_prebuilt_inplace_flip	6	6	6	6
 tap-shell-col/f2/derived_cic_and_dump	6	6	6	6
 tap-shell-col/f2/index_vacuum_writers	6	6	6	6
 tap-shell-col/f2/many_runs	6	6	6	6
-tap-shell-col/f2/scope_am_lifecycle	6	6	6	6
+tap-shell-col/f2/scope_am_lifecycle	34	34	34	34
 tap-shell-col/f2/scope_f21_l1_meas_only	6	6	6	6
 tap-shell-col/f2/scope_pair_journal_lifecycle	6	6	6	6
 tap-shell-col/f2/tiering_and_scope	6	6	6	6

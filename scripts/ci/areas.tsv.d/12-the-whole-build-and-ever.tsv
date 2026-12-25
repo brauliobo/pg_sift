@@ -1,3 +1,3 @@
 # the whole build and every harness: a change here can break anything
-^(Makefile|BUILD_ID|\.gitattributes|scripts/build/(id|code-id|magic)\.sh|pg_sift[^/]*\.control|sql/pg_sift[^/]*\.sql|src/(core/|compat/|areas\.mk)|scripts/(mem/lsan\.supp|build/(harden|dev-targets|testing-regress)\.mk|build/testing-regress/))	.
+^(Makefile|BUILD_ID|\.gitattributes|scripts/build/((id|code-id|magic|rust)\.sh|ccache\.mk)|pg_sift[^/]*\.control|sql/pg_sift[^/]*\.sql|src/(core/|compat/|host_pg/|areas\.mk)|rust/|scripts/(mem/lsan\.supp|build/(harden|dev-targets|testing-regress|rust)\.mk|build/testing-regress/))	.
 ^scripts/gen/(bounds\.py|limits\.sh)$	.

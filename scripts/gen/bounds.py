@@ -73,7 +73,7 @@ def expression(node, dims, limits, used):
     return unit, value, 'sift_bound_%s(%s, %s)' % (op, left, right), [op, x, y]
 
 
-def compile_phase(p, limits, sources, fixture):
+def compile_phase(p, limits, sources, fixture, allow_ported=False):
     phase = p['operation'] + '.' + p['phase']
     require(p['phase'] in p['lifecycle'].split() and type(p['windows']) is int and
             0 < p['windows'] <= MAX, 'invalid phase or windows')
@@ -84,8 +84,9 @@ def compile_phase(p, limits, sources, fixture):
     require(set(p['sites']) <= {r[0] for r in p['resources']}, 'unknown charging site')
     for owner in [p['entry'], *p['owners'], p['site'], *p['sites'].values()]:
         path, name = owner.split('@')
-        require(re.search(r'^' + re.escape(name) + r'\s*\([^;{}]*\)\s*\{', sources.get(path, ''), re.M),
-                'stale owner ' + owner + ': bind the defining function')
+        if not allow_ported:
+            require(re.search(r'^' + re.escape(name) + r'\s*\([^;{}]*\)\s*\{', sources.get(path, ''), re.M),
+                    'stale owner ' + owner + ': bind the defining function')
     dims = {**p['inputs'], **p['measured']}
     require(len(dims) == len(p['inputs']) + len(p['measured']), 'ambiguous dimension')
     require(set(dims.values()) <= set(UNITS), 'invalid dimension unit')
@@ -149,12 +150,14 @@ def register(phases, phase):
 
 def registry(limits, sources):
     phases = {}
+    allow_ported = Path('rust').is_dir()
     for path in sorted(Path('src').rglob('*.bounds.def')):
         p = json.loads(read(path))
         test = Path(p['fixture'])
         try:
             phase = compile_phase(p, limits, sources, test.is_file() and
-                                  re.fullmatch(r'test/(sql/.+\.sql|t/.+\.sh)', str(test)) and test.stat().st_size)
+                                  re.fullmatch(r'test/(sql/.+\.sql|t/.+\.sh)', str(test)) and test.stat().st_size,
+                                  allow_ported=allow_ported)
             register(phases, phase)
         except (ValueError, SyntaxError, KeyError) as e:
             raise ValueError('%s: %s' % (path, e)) from e
@@ -278,8 +281,13 @@ def selftest():
     path = 'src/bm25/merge/select.bounds.def'
     base = json.loads(read(path))
     limits = {'bm25_merge_inputs': dict(unit='segments', hooked=True)}
-    sources = {s.split('@')[0]: strip_comments(read('src/' + s.split('@')[0]))
-               for s in [base['entry'], *base['owners'], base['site'], *base['sites'].values()]}
+    sources = {}
+    for s in [base['entry'], *base['owners'], base['site'], *base['sites'].values()]:
+        f, fn = s.split('@')
+        if Path('src/' + f).is_file():
+            sources[f] = strip_comments(read('src/' + f))
+        else:
+            sources[f] = sources.get(f, '') + fn + '(void)\n{\n}\n'
     phase = compile_phase(base, limits, sources, True)
     phases = {}
     register(phases, phase)

@@ -1,0 +1,491 @@
+#!/usr/bin/env python3
+"""Static FFI-boundary memory-safety verifier and UB audit for Rust/C interop.
+
+Hard ratchet gates (default mode exits 1 on any violation):
+  (a) Zero `transmute` / `transmute_copy` in `rust/crates/*/src/**`.
+  (b) Zero raw byte-offset `read_at`/`write_at` pointer helpers in `rust/crates/*/src/**`.
+  (c) Zero `&'static mut` returned by `fn` in `rust/crates/sift-ffi/src/**`.
+  (d) Zero Rust-owned `static mut` declarations (allows `extern "C" { static mut ...; }`).
+
+Audit report (`--audit`, exits 0 after printing full counts + top files):
+  (e1) Raw `slice::from_raw_parts(_mut)` not guarded by null/len checks vs `opt_slice(_mut)`.
+  (e2) C functions imported by `sift-ffi` whose C definition calls `ereport(ERROR)` /
+       `elog(ERROR)` / PG throwing catalog/I/O/alloc APIs without `SIFT_HOST_TRY` / `PG_TRY`.
+  (e3) Unguarded `#[unsafe(no_mangle)] extern "C" fn` exports with panicking operations
+       (`unwrap`, `expect`, `panic!`, `assert!`, slice indexing) lacking `ffi_guard`/`catch_unwind`.
+
+Usage:
+  python3 -I scripts/check/rust-ffi-safety.py            enforce hard gates (a)-(d)
+  python3 -I scripts/check/rust-ffi-safety.py --audit    print gates (a)-(d) + full (e) audit
+  python3 -I scripts/check/rust-ffi-safety.py --json     emit machine-readable JSON report
+  python3 -I scripts/check/rust-ffi-safety.py --selftest verify planted UB patterns are caught
+"""
+
+import argparse, bisect, json, os, re, sys, tempfile, time
+from collections import Counter, defaultdict
+from pathlib import Path
+
+C_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+C_STR_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+RS_TOKEN_RE = re.compile(
+    r'r(#*)"(?s:.*?)"\1|"(?:\\.|[^"\\])*"|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/'
+)
+
+TRANSMUTE_RE = re.compile(
+    r"\b(?:(?:core|std)::mem::transmute(?:_copy)?|mem::transmute(?:_copy)?|transmute(?:_copy)?\s*(?:::<|\())"
+)
+READ_WRITE_AT_RE = re.compile(r"\b(unsafe\s+)?fn\s+(read_at|write_at)\s*(?:<[^>]*>)?\s*\(")
+STATIC_MUT_RET_RE = re.compile(
+    r"\bfn\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\("
+)
+STATIC_MUT_DECL_RE = re.compile(r"(?<!')\bstatic\s+mut\s+([A-Za-z_]\w*)\s*:")
+EXTERN_BLOCK_RE = re.compile(r'\b(?:unsafe\s+)?extern\s+"[^"]+"\s*\{')
+NO_MANGLE_FN_RE = re.compile(
+    r'((?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)+)(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?extern\s+"C(?:-unwind)?"\s+fn\s+([A-Za-z_]\w*)\s*\('
+)
+FROM_RAW_RE = re.compile(r"\b(?:(?:core|std)::)?(?:slice::)?from_raw_parts(_mut)?\s*\(")
+OPT_SLICE_RE = re.compile(r"\bopt_slice(_mut)?\s*\(")
+NULL_LEN_GUARD_RE = re.compile(
+    r"is_null\s*\(\)|==\s*0\b|!=\s*0\b|>\s*0\b|>=\s*[1-9]|\.\.=|contains\s*\(|"
+    r"\.as_ptr\s*\(\)|\.as_mut_ptr\s*\(\)|NonNull|ptr::NonNull|slice_from_raw_parts|"
+    r"if\s+!\w+\.is_empty\s*\(\)|opt_slice"
+)
+FFI_GUARD_RE = re.compile(r"\b(?:ffi_guard\s*!|run_ffi\b|run_host_try\b|catch_unwind\b)")
+PANIC_OP_RE = re.compile(
+    r"\.(?:unwrap|expect)\s*\(|\b(?:panic|assert|assert_eq|assert_ne|unreachable|todo|unimplemented)!\s*[\(\[\{]"
+)
+SLICE_INDEX_RE = re.compile(r"(?<![A-Za-z0-9_])([a-z_][a-z0-9_]*)\s*\[([^\]\n;]+)\]")
+
+# C error-raising / PG longjmp-capable patterns
+C_DIRECT_ERR_RE = re.compile(
+    r"\b(?:ereport\s*\(\s*ERROR\b|elog\s*\(\s*ERROR\b|PG_RE_THROW\s*\(|errfinish\s*\(|"
+    r"CHECK_FOR_INTERRUPTS\s*\(|SIFT_RS_CALL\s*\(|SIFT_RS_CHECK\s*\(|sift_err_raise\s*\()"
+)
+C_PG_THROW_RE = re.compile(
+    r"\b(?:palloc0?|repalloc|pstrdup|pnstrdup|AllocSetContextCreate|MemoryContextAlloc(?:Zero|Extended)?|"
+    r"initStringInfo|appendStringInfo(?:String|Char|VA)?|"
+    r"ReadBuffer(?:Extended|WithoutRelcache)?|ExtendBufferedRel(?:By|To)?|MarkBufferDirty|"
+    r"LockRelation(?:Oid)?|relation_open|table_open|index_open|"
+    r"SearchSysCache\d*|SysCacheGetAttr|GetTypeCache|lookup_type_cache|"
+    r"(?:Oid)?FunctionCall\d*(?:Coll)?|ExecEvalExpr|pg_detoast_datum(?:_packed|_slice|_copy)?|"
+    r"detoast_attr|datumCopy|BufFile(?:Read|Write|Seek|CreateTemp|ReadExact)|"
+    r"XLogInsert|GenericXLog(?:Start|Finish)|dsa_(?:allocate|allocate0|get_address)|"
+    r"shm_mq_(?:send|receive)|heap_fetch|table_tuple_fetch_row_version|"
+    r"systable_beginscan|CommandCounterIncrement)\s*\("
+)
+C_TRY_BASE_RE = re.compile(r"\b(?:SIFT_HOST_TRY|PG_TRY|SIFT_PG_TRY_QUIET|SIFT_SHM_TRY)\b")
+
+
+def strip_rs(text):
+    """Replace Rust comments and string contents with whitespace, preserving newlines and ABI tags."""
+    def repl(m):
+        s = m.group(0)
+        if s in ('"C"', '"C-unwind"'):
+            return s
+        nl = "\n" * s.count("\n")
+        return nl if s[0] == "/" else ('""' if not nl else '"' + nl + '"')
+    return RS_TOKEN_RE.sub(repl, text)
+
+
+def strip_c(text):
+    """Strip C comments and string literal interiors while preserving newlines."""
+    no_c = C_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    return C_STR_RE.sub(lambda m: '""' if "\n" not in m.group(0) else '"' + "\n" * m.group(0).count("\n") + '"', no_c)
+
+
+def find_balanced(text, open_idx, op="{", cl="}"):
+    depth, i, n = 0, open_idx, len(text)
+    while i < n:
+        c = text[i]
+        if c == op:
+            depth += 1
+        elif c == cl:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def line_index(text):
+    nls = [i for i, ch in enumerate(text) if ch == "\n"]
+    return lambda pos: bisect.bisect_right(nls, pos) + 1
+
+
+def discover_try_macros(src_dir):
+    """Find all C macros in src/**/*.{h,c} whose expansion invokes SIFT_HOST_TRY / PG_TRY."""
+    macro_bodies = {}
+    for pat in ("*.h", "*.c"):
+        for p in sorted(src_dir.rglob(pat)):
+            raw = p.read_text(encoding="utf-8", errors="ignore")
+            joined = re.sub(r"\\\r?\n", " ", raw)
+            for m in re.finditer(r"(?m)^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(?:\([^)]*\))?[ \t]+(.+)$", joined):
+                macro_bodies.setdefault(m.group(1), []).append(m.group(2))
+    try_names = {"SIFT_HOST_TRY", "PG_TRY", "SIFT_PG_TRY_QUIET", "SIFT_SHM_TRY"}
+    for _ in range(4):
+        added = False
+        pat = re.compile(r"\b(?:" + "|".join(sorted(try_names)) + r")\b")
+        for nm, bodies in macro_bodies.items():
+            if nm not in try_names and any(pat.search(b) for b in bodies):
+                try_names.add(nm)
+                added = True
+        if not added:
+            break
+    return re.compile(r"\b(?:" + "|".join(sorted(try_names)) + r")\b")
+
+
+def scan_c_definitions(src_dir):
+    """Index non-static C function definitions (name -> list of (file, line, body))."""
+    c_defs = defaultdict(list)
+    fn_re = re.compile(r"(?m)^([A-Za-z_][^\n;{}]*\b([A-Za-z_]\w*)\s*\([^;{}]*\))\s*\{")
+    r3_fn_re = re.compile(r"\bR3_FN\s*\([^,]+,\s*([A-Za-z_]\w*)\s*,\s*\([^)]*\)\s*\)\s*\{")
+    for p in sorted(src_dir.rglob("*.c")):
+        rel = "src/" + p.relative_to(src_dir).as_posix()
+        clean = strip_c(p.read_text(encoding="utf-8", errors="ignore"))
+        line_of = line_index(clean)
+        for m in r3_fn_re.finditer(clean):
+            end = find_balanced(clean, m.end() - 1)
+            if end > 0:
+                c_defs[m.group(1)].append((rel, line_of(m.start()), clean[m.end():end]))
+        for m in fn_re.finditer(clean):
+            hdr, name = m.group(1), m.group(2)
+            if re.search(r"\bstatic\b", hdr) or name in ("if", "for", "while", "switch", "R3_FN"):
+                continue
+            end = find_balanced(clean, m.end() - 1)
+            if end > 0:
+                c_defs[name].append((rel, line_of(m.start()), clean[m.end():end]))
+    return c_defs
+
+
+def scan_rust_safety(root):
+    rust_dir = root / "rust" / "crates"
+    src_dir = root / "src"
+
+    gates = {
+        "transmute": [],
+        "raw_read_write_at": [],
+        "static_mut_ret": [],
+        "rust_static_mut": [],
+    }
+    audit = {
+        "opt_slice_calls": 0,
+        "from_raw_parts_total": 0,
+        "from_raw_parts_guarded": 0,
+        "from_raw_parts_unguarded": [],
+        "unguarded_exports_total": 0,
+        "unguarded_exports_panic_ops": [],
+        "unguarded_exports_indexing": [],
+        "guarded_exports_total": 0,
+        "c_hooks_direct_err": [],
+        "c_hooks_pg_throw": [],
+        "c_hooks_checked": 0,
+    }
+    imported_c_syms = defaultdict(set)
+
+    if not rust_dir.is_dir():
+        return gates, audit
+
+    for rs_path in sorted(rust_dir.rglob("*.rs")):
+        parts = rs_path.relative_to(rust_dir).parts
+        if len(parts) < 2 or parts[1] != "src":
+            continue
+        crate = parts[0]
+        rel = rs_path.relative_to(root).as_posix()
+        raw = rs_path.read_text(encoding="utf-8", errors="ignore")
+        clean = strip_rs(raw)
+        lines = clean.splitlines()
+        line_of = line_index(clean)
+
+        # Locate extern "..." { ... } block spans (for static mut & C import extraction)
+        extern_spans = []
+        for em in EXTERN_BLOCK_RE.finditer(clean):
+            end = find_balanced(clean, em.end() - 1)
+            if end > 0:
+                extern_spans.append((em.start(), end))
+                if crate == "sift-ffi":
+                    body = clean[em.end():end]
+                    pos = 0
+                    for fm in re.finditer(
+                        r'((?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)\s*\(',
+                        body,
+                    ):
+                        if fm.start() < pos:
+                            continue
+                        cp = find_balanced(body, fm.end() - 1, "(", ")")
+                        if cp < 0:
+                            continue
+                        semi = body.find(";", cp)
+                        if semi < 0:
+                            continue
+                        lm = re.search(r'link_name\s*=\s*"([^"]+)"', raw[em.end() + fm.start():em.end() + fm.end()])
+                        sym = lm.group(1) if lm else fm.group(2)
+                        imported_c_syms[sym].add(rel)
+                        pos = semi + 1
+
+        # (a) transmute / transmute_copy
+        for m in TRANSMUTE_RE.finditer(clean):
+            gates["transmute"].append({"file": rel, "line": line_of(m.start()), "detail": m.group(0).strip()})
+
+        # (b) raw byte-offset read_at / write_at pointer helpers
+        for m in READ_WRITE_AT_RE.finditer(clean):
+            cp = find_balanced(clean, m.end() - 1, "(", ")")
+            if cp < 0:
+                continue
+            params = clean[m.end():cp]
+            if m.group(1) or "*const" in params or "*mut" in params:
+                gates["raw_read_write_at"].append({
+                    "file": rel, "line": line_of(m.start()), "detail": f"fn {m.group(2)}({params.strip()[:60]})",
+                })
+
+        # (d) Rust-owned static mut (outside extern "..." { ... })
+        for m in STATIC_MUT_DECL_RE.finditer(clean):
+            if not any(s <= m.start() <= e for s, e in extern_spans):
+                gates["rust_static_mut"].append({"file": rel, "line": line_of(m.start()), "detail": m.group(1)})
+
+        if crate != "sift-ffi":
+            continue
+
+        # (c) &'static mut returned by fn in sift-ffi
+        for m in STATIC_MUT_RET_RE.finditer(clean):
+            cp = find_balanced(clean, m.end() - 1, "(", ")")
+            if cp < 0:
+                continue
+            tail_m = re.match(r"\s*->\s*([^{;]+)", clean[cp + 1:cp + 200])
+            if tail_m and re.search(r"&\s*'static\s+mut\b", tail_m.group(1)):
+                gates["static_mut_ret"].append({
+                    "file": rel, "line": line_of(m.start()),
+                    "detail": f"fn {m.group(1)} -> {re.sub(r'\\s+', ' ', tail_m.group(1).strip())}",
+                })
+
+        # (e1) opt_slice vs raw slice::from_raw_parts(_mut)
+        is_guard_rs = rel.endswith("sift-ffi/src/guard.rs")
+        if not is_guard_rs:
+            audit["opt_slice_calls"] += len(OPT_SLICE_RE.findall(clean))
+            for m in FROM_RAW_RE.finditer(clean):
+                audit["from_raw_parts_total"] += 1
+                ln = line_of(m.start())
+                ctx = "\n".join(lines[max(0, ln - 13):ln])
+                if NULL_LEN_GUARD_RE.search(ctx):
+                    audit["from_raw_parts_guarded"] += 1
+                else:
+                    audit["from_raw_parts_unguarded"].append({
+                        "file": rel, "line": ln, "detail": "from_raw_parts_mut" if m.group(1) else "from_raw_parts",
+                    })
+
+        # (e3) unguarded #[unsafe(no_mangle)] extern "C" fn with panicking ops / slice indexing
+        for m in NO_MANGLE_FN_RE.finditer(clean):
+            attrs, name = m.group(1), m.group(2)
+            if "no_mangle" not in attrs and "export_name" not in attrs:
+                continue
+            cp = find_balanced(clean, m.end() - 1, "(", ")")
+            if cp < 0:
+                continue
+            brace = clean.find("{", cp)
+            if brace < 0 or brace - cp > 200:
+                continue
+            end_b = find_balanced(clean, brace)
+            if end_b < 0:
+                continue
+            body = clean[brace:end_b + 1]
+            if FFI_GUARD_RE.search(body):
+                audit["guarded_exports_total"] += 1
+                continue
+            audit["unguarded_exports_total"] += 1
+            ln = line_of(m.start())
+            p_ops = [pm.group(0).rstrip("([{").strip() for pm in PANIC_OP_RE.finditer(body)]
+            if p_ops:
+                audit["unguarded_exports_panic_ops"].append({
+                    "file": rel, "line": ln, "fn": name, "ops": sorted(set(p_ops)),
+                })
+            else:
+                # Check slice indexing in body (ignore array literal [x; N], type [T; N], and attribute lines)
+                idx_hits = []
+                for im in SLICE_INDEX_RE.finditer(body):
+                    ident, inner = im.group(1), im.group(2).strip()
+                    if ident in ("let", "mut", "const", "type", "return", "pub", "as", "in", "match", "if", "else"):
+                        continue
+                    if ";" in inner:
+                        continue
+                    idx_hits.append(f"{ident}[{inner[:24]}]")
+                if idx_hits:
+                    audit["unguarded_exports_indexing"].append({
+                        "file": rel, "line": ln, "fn": name, "count": len(idx_hits),
+                    })
+
+    # (e2) C functions imported by sift-ffi whose C definition throws without SIFT_HOST_TRY / PG_TRY
+    if src_dir.is_dir() and imported_c_syms:
+        try_re = discover_try_macros(src_dir)
+        c_defs = scan_c_definitions(src_dir)
+        for sym in sorted(imported_c_syms):
+            defs = c_defs.get(sym)
+            if not defs:
+                continue
+            audit["c_hooks_checked"] += 1
+            # If ANY definition of sym has a try guard, treat as guarded unless another PG def lacks it
+            for cfile, cline, body in defs:
+                if try_re.search(body):
+                    continue
+                importers = sorted(imported_c_syms[sym])
+                d_hits = sorted({m.group(0).split("(")[0].strip() for m in C_DIRECT_ERR_RE.finditer(body)})
+                p_hits = sorted({m.group(0).split("(")[0].strip() for m in C_PG_THROW_RE.finditer(body)})
+                if "MCXT_ALLOC_NO_OOM" in body:
+                    p_hits = [h for h in p_hits if h != "MemoryContextAllocExtended"]
+                if d_hits:
+                    audit["c_hooks_direct_err"].append({
+                        "symbol": sym, "c_file": cfile, "c_line": cline,
+                        "calls": d_hits + p_hits[:4], "rust_importers": importers[:4],
+                    })
+                elif p_hits:
+                    audit["c_hooks_pg_throw"].append({
+                        "symbol": sym, "c_file": cfile, "c_line": cline,
+                        "calls": p_hits[:6], "rust_importers": importers[:4],
+                    })
+
+    return gates, audit
+
+
+def print_audit(gates, audit, elapsed):
+    print("=== rust-ffi-safety: Hard Ratchet Gates (a-d) ===")
+    labels = [
+        ("transmute", "(a) transmute / transmute_copy"),
+        ("raw_read_write_at", "(b) raw pointer read_at / write_at"),
+        ("static_mut_ret", "(c) &'static mut returned by fn (sift-ffi)"),
+        ("rust_static_mut", "(d) Rust-owned static mut"),
+    ]
+    for key, label in labels:
+        items = gates[key]
+        print(f"  {label}: {len(items)}")
+        for it in items:
+            print(f"    - {it['file']}:{it['line']}: {it['detail']}")
+
+    print("\n=== rust-ffi-safety: Audit Report (e) ===")
+    ug_raw = audit["from_raw_parts_unguarded"]
+    print(f"  (e1) slice::from_raw_parts(_mut): {audit['from_raw_parts_total']} total "
+          f"({audit['from_raw_parts_guarded']} guarded, {len(ug_raw)} unguarded) "
+          f"vs {audit['opt_slice_calls']} opt_slice(_mut) calls")
+    for fl, cnt in Counter(x["file"] for x in ug_raw).most_common(12):
+        print(f"    {cnt:4d}  {fl}")
+
+    d_err, p_thr = audit["c_hooks_direct_err"], audit["c_hooks_pg_throw"]
+    print(f"\n  (e2) Imported C hooks missing SIFT_HOST_TRY/PG_TRY (checked {audit['c_hooks_checked']} C defs):")
+    print(f"    direct ereport(ERROR)/elog(ERROR)/CHECK_FOR_INTERRUPTS: {len(d_err)}")
+    for x in d_err[:30]:
+        print(f"      - {x['symbol']} ({x['c_file']}:{x['c_line']}) calls={','.join(x['calls'])} <- {x['rust_importers'][0]}")
+    if len(d_err) > 30:
+        print(f"      ... (+{len(d_err) - 30} more)")
+    print(f"    PG throwing alloc/catalog/IO/datum calls without TRY:   {len(p_thr)}")
+    for fl, cnt in Counter(x["c_file"] for x in p_thr).most_common(12):
+        print(f"    {cnt:4d}  {fl}")
+    for x in p_thr[:25]:
+        print(f"      - {x['symbol']} ({x['c_file']}:{x['c_line']}) calls={','.join(x['calls'])} <- {x['rust_importers'][0]}")
+    if len(p_thr) > 25:
+        print(f"      ... (+{len(p_thr) - 25} more)")
+
+    p_exp, i_exp = audit["unguarded_exports_panic_ops"], audit["unguarded_exports_indexing"]
+    print(f"\n  (e3) #[unsafe(no_mangle)] extern \"C\" fn exports: "
+          f"{audit['guarded_exports_total']} guarded, {audit['unguarded_exports_total']} unguarded")
+    print(f"    unguarded with explicit panic/unwrap/expect/assert: {len(p_exp)}")
+    for fl, cnt in Counter(x["file"] for x in p_exp).most_common(12):
+        print(f"    {cnt:4d}  {fl}")
+    print(f"    unguarded with slice indexing (no explicit panic):  {len(i_exp)}")
+    for fl, cnt in Counter(x["file"] for x in i_exp).most_common(12):
+        print(f"    {cnt:4d}  {fl}")
+    print(f"\nrust-ffi-safety: audit completed in {elapsed:.2f}s")
+
+
+def run_selftest():
+    scratch = "/dev/shm" if os.path.isdir("/dev/shm") else None
+    with tempfile.TemporaryDirectory(prefix="rust-ffi-safety-selftest-", dir=scratch) as td:
+        root = Path(td)
+        (root / "rust/crates/sift-ffi/src").mkdir(parents=True)
+        (root / "rust/crates/sift-core/src").mkdir(parents=True)
+        (root / "src").mkdir(parents=True)
+
+        # Clean baseline: extern "C" { static mut }, safe read_at(&self), guarded C hook, guarded export
+        (root / "src/host.c").write_text(
+            "int ok_hook(int x) {\n    SIFT_HOST_TRY(err, st) { ereport(ERROR, (errmsg(\"x\"))); }\n    return 0;\n}\n",
+            encoding="utf-8",
+        )
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "// transmute in a comment must be ignored\n"
+            "pub trait Store { fn read_at(&self, off: u64, dst: &mut [u8]) -> Result<(), ()>; }\n",
+            encoding="utf-8",
+        )
+        (root / "rust/crates/sift-ffi/src/lib.rs").write_text(
+            'unsafe extern "C" { static mut C_OWNED: i32; fn ok_hook(x: i32) -> i32; }\n'
+            '#[unsafe(no_mangle)] pub extern "C" fn safe_exp(err: *mut u8) -> i32 {\n'
+            "    ffi_guard!(err, { Ok(()) })\n}\n"
+            "pub unsafe fn ok_slice(p: *const u8, n: usize) -> &'static [u8] {\n"
+            "    if p.is_null() || n == 0 { return &[]; }\n"
+            "    unsafe { core::slice::from_raw_parts(p, n) }\n}\n",
+            encoding="utf-8",
+        )
+        gates, audit = scan_rust_safety(root)
+        assert all(not v for v in gates.values()), f"clean gates failed: {gates}"
+        assert not audit["from_raw_parts_unguarded"] and not audit["c_hooks_direct_err"] and not audit["unguarded_exports_panic_ops"], f"clean audit failed: {audit}"
+
+        # Planted violations across ALL 4 gates + ALL 3 audit checks
+        (root / "src/host.c").write_text(
+            "int bad_err_hook(int x) { ereport(ERROR, (errmsg(\"boom\"))); return 0; }\n"
+            "void *bad_alloc_hook(int n) { return palloc(n); }\n",
+            encoding="utf-8",
+        )
+        (root / "rust/crates/sift-ffi/src/lib.rs").write_text(
+            'unsafe extern "C" { fn bad_err_hook(x: i32) -> i32; fn bad_alloc_hook(n: i32) -> *mut u8; }\n'
+            "pub static mut BAD_GLOBAL: u32 = 0;\n"
+            "pub unsafe fn bad_xform(x: u32) -> f32 { core::mem::transmute(x) }\n"
+            "pub unsafe fn read_at(base: *const u8, off: usize) -> u32 { *(base.add(off) as *const u32) }\n"
+            "pub unsafe fn leak_ref(p: *mut u32) -> Option<&'static mut u32> { Some(&mut *p) }\n"
+            '#[unsafe(no_mangle)] pub unsafe extern "C" fn bad_exp(p: *const u8, n: usize) -> u8 {\n'
+            "    let s = core::slice::from_raw_parts(p, n);\n"
+            "    s.first().copied().unwrap()\n}\n",
+            encoding="utf-8",
+        )
+        gates, audit = scan_rust_safety(root)
+        assert len(gates["transmute"]) == 1, f"missed transmute: {gates}"
+        assert len(gates["raw_read_write_at"]) == 1, f"missed read_at: {gates}"
+        assert len(gates["static_mut_ret"]) == 1, f"missed &'static mut: {gates}"
+        assert len(gates["rust_static_mut"]) == 1, f"missed static mut: {gates}"
+        assert len(audit["from_raw_parts_unguarded"]) == 1, f"missed unguarded from_raw_parts: {audit}"
+        assert len(audit["c_hooks_direct_err"]) == 1 and audit["c_hooks_direct_err"][0]["symbol"] == "bad_err_hook", f"missed C direct err: {audit}"
+        assert len(audit["c_hooks_pg_throw"]) == 1 and audit["c_hooks_pg_throw"][0]["symbol"] == "bad_alloc_hook", f"missed C pg throw: {audit}"
+        assert len(audit["unguarded_exports_panic_ops"]) == 1 and audit["unguarded_exports_panic_ops"][0]["fn"] == "bad_exp", f"missed unguarded export: {audit}"
+
+    print("rust-ffi-safety: selftest passed (transmute, read_at, &'static mut, static mut, from_raw_parts, C PG_TRY, unguarded exports)")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Static FFI-boundary memory-safety verifier and UB audit.")
+    ap.add_argument("--selftest", action="store_true", help="run self-test suite")
+    ap.add_argument("--audit", action="store_true", help="print full audit report (exits 0)")
+    ap.add_argument("--json", action="store_true", help="emit JSON report")
+    ap.add_argument("--root", default=None, help="repository root (default: auto-detect)")
+    args = ap.parse_args()
+    if args.selftest:
+        return run_selftest()
+
+    t0 = time.monotonic()
+    root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[2]
+    gates, audit = scan_rust_safety(root)
+    elapsed = time.monotonic() - t0
+
+    if args.json:
+        print(json.dumps({"gates": gates, "audit": audit, "elapsed": round(elapsed, 3)}, indent=2))
+        return 0 if args.audit else (1 if any(gates.values()) else 0)
+    if args.audit:
+        print_audit(gates, audit, elapsed)
+        return 0
+
+    total = sum(len(v) for v in gates.values())
+    for key, items in gates.items():
+        for it in items:
+            print(f"{it['file']}:{it['line']}: [{key}] {it['detail']}")
+    print(f"rust-ffi-safety: {total} violation(s) "
+          f"(transmute={len(gates['transmute'])}, raw_read_write_at={len(gates['raw_read_write_at'])}, "
+          f"static_mut_ret={len(gates['static_mut_ret'])}, rust_static_mut={len(gates['rust_static_mut'])}, {elapsed:.2f}s)")
+    return 1 if total else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

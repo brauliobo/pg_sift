@@ -2,7 +2,7 @@
 SKIP_C = re.compile(r'(^|/)([^/]*_)?test(_[^/]*)?(\.[ch]|/)')    # test-only files and directories (the build with SIFT_TESTING)
 SKIP_SQL = re.compile(r'pg_sift_(helpers|test)--')                # the test helper extensions are never installed by a normal make install
 LEVELS = ('NOTICE', 'WARNING', 'INFO')
-C_CALL = re.compile(r'\b(ereport|elog)\(\s*([A-Za-z_][A-Za-z_0-9]*)')
+C_CALL = re.compile(r'\b(ereport|elog)\(\s*(?:[A-Za-z_][A-Za-z_0-9]*\s*\?\s*)?([A-Za-z_][A-Za-z_0-9]*)')
 SQL_RAISE = re.compile(r'\bRAISE\s+(NOTICE|WARNING|INFO)\b', re.I)
 ESC = {'n': '\n', 't': '\t', '"': '"', '\\': '\\', "'": "'"}
 
@@ -82,3 +82,22 @@ def sql_emitters():
             e = found.setdefault((m.group(1).upper(), msg), dict(kind='sql', files=set(), level=m.group(1).upper(), msg=msg, detail=sql_text(detail.group(1)) if detail else '', hint=sql_text(hint.group(1)) if hint else ''))
             e['files'].add(path)
     return list(found.values())
+
+
+def rust_emitters():
+    """Rust NOTICE emitters moved out of C during Round-3 cutover (progress_sql.rs and flip2_f1/batch.rs)."""
+    out = []
+    prog = 'rust/crates/sift-ffi/src/r3_core_ffi/progress_sql.rs'
+    if os.path.exists(os.path.join(ROOT, prog)):
+        text = read(prog)
+        for m in re.finditer(r'format!\(\s*"(sift: [^"]+)"', text):
+            msg = re.sub(r'\{[^}]*\}', '%s', m.group(1))
+            out.append(dict(kind='rust', files={prog}, level='NOTICE', msg=msg, detail='', hint=''))
+    batch = 'rust/crates/sift-ffi/src/flip2_f1/batch.rs'
+    if os.path.exists(os.path.join(ROOT, batch)):
+        text = read(batch)
+        if 'holds strings over {budget} bytes; the rest stay in the heap' in text:
+            out.append(dict(kind='rust', files={batch}, level='NOTICE',
+                            msg='sift_col: leaf %d (attribute %d%s%s) holds strings over %lld bytes; the rest stay in the heap',
+                            detail='', hint='?'))
+    return out

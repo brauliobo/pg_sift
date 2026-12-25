@@ -16,10 +16,11 @@ RUN apt-get update \
  && /tmp/apt/apt-install.sh "postgresql-$PG_MAJOR" "postgresql-server-dev-$PG_MAJOR" "${extra[@]}" \
       build-essential pkgconf ccache lld git python3 perl libipc-run-perl liblz4-dev libzstd-dev libicu-dev \
       zstd lz4 xz-utils jq bc gdb patch file procps psmisc locales bsdextrautils clang python3-clang libclang-rt-dev \
+      rustc-1.97 cargo-1.97 rust-1.97-clippy rustfmt-1.97 \
  && sed -i 's/^# *\(en_US.UTF-8\)/\1/' /etc/locale.gen && locale-gen \
  && rm -rf /tmp/apt /var/lib/apt/lists/* /var/cache/apt/archives/*.deb \
  && useradd -m -u 1001 -U runner \
  && echo 'runner ALL=(ALL) NOPASSWD:ALL' >/etc/sudoers.d/runner \
  && chmod 0440 /etc/sudoers.d/runner
-ENV LANG=C.UTF-8 PATH=/usr/lib/postgresql/${PG_MAJOR}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ENV LANG=C.UTF-8 PATH=/usr/lib/rust-1.97/bin:/usr/lib/postgresql/${PG_MAJOR}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 USER runner

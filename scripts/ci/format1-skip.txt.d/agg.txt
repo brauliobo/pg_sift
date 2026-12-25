@@ -28,7 +28,6 @@ tap-shell-agg/oom_hotpath
 tap-shell-agg/par_cancel_and_manifest_err
 installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread
 installcheck-agg/scope/deletes_heard_guard
-installcheck-agg/gsets_null_keys_peer_cte
 installcheck-agg/unnest/dict_map_mem_safety
 installcheck-agg/par/derived_preagg_residual
 installcheck-agg/par/radix_spill_sequential_reads
@@ -42,10 +41,17 @@ installcheck-agg/scope/disjoint_col_delta_keeps_caches
 installcheck-agg/scope/map_lookup_dual_scope_summary
 installcheck-agg/star/lazy_lookup_equivalence
 installcheck-agg/two/spine_preagg_after_replan
+installcheck-agg/two/single_stored_arm_cost
+installcheck-agg/two/stored_read_route_share
+installcheck-agg/two/dual_scope_range_stored_cost
+installcheck-agg/two/scope_elig_and_lookup_notnull
+agg/preagg/selective_single_scope_list_two_level
+agg/preagg/selective_three_arm_list_two_level
 installcheck-agg/cost/limit_lock_k_mem
 installcheck-agg/cost/grouping_sets_rows
 installcheck-agg/plan_memo_card_view
 installcheck-agg/scope/twohop_clean_io
+installcheck-agg/topn/float_zone_prune
 installcheck-agg/topn/plan_keys
 installcheck-agg/group/count_order_nan installcheck-agg/join/dim_parity installcheck-agg/window/frames_and_partkeys installcheck-agg/window/sum_overflow_cut
 installcheck-agg/olap_jsonb_scope_suite
@@ -96,6 +102,7 @@ installcheck-agg/filter_granule_decode
 installcheck-agg/filter_spill_replay
 installcheck-agg/rank_bounds_push
 installcheck-agg/having_filter_push
+installcheck-agg/preagg/date_trunc_date_cast
 installcheck-agg/time_expr_bounds
 installcheck-agg/extrema_distinct_preagg
 installcheck-agg/plan_union_buckets
@@ -120,6 +127,7 @@ installcheck-agg/conditional_preagg_dirty_parity
 installcheck-agg/filter_json_order_and_union_collapse
 installcheck-agg/two/hybrid_month
 installcheck-agg/two/hybrid_month_scope_route
+installcheck-agg/two/cohort_partial_bail_dual_cube
 installcheck-agg/map_preagg_where_bins_enum
 installcheck-agg/two/hybrid_month_group_forms
 installcheck-agg/two/month_rollup_cost
@@ -139,6 +147,7 @@ installcheck-agg/two/arm3_stream_window
 installcheck-agg/scope_route_share_memo
 installcheck-agg/preagg/plan_lazy_list_lookup_meta
 installcheck-agg/fuse/arms_scan_setup
+installcheck-agg/cohort_arms_zone_prune_deferred
 installcheck-agg/preagg_semijoin_dim_dup_ec
 installcheck-agg/cost/equi_lead_probe
 installcheck-agg/date_ts_bounds
@@ -157,29 +166,71 @@ installcheck-agg/preagg_combine_month_day
 installcheck-agg/preagg_combine_month_day_row_two
 installcheck-agg/preagg_list_lookup_per_fact_rollup
 installcheck-agg/range_preagg_wide_granule_span
+installcheck-agg/scope/route_exists_cte_multi
+installcheck-agg/scope/route_intersect
+installcheck-agg/scope/route_memo_over_64_keys
 installcheck-agg/scope/route_most_selective
 installcheck-agg/scope/route_outer_level_cte
 installcheck-agg/scope/union_semi_probe
 installcheck-agg/fused_map_member_parity
-installcheck-agg/topn/knn_gist_subplan
 installcheck-agg/scope/union_semi_probe_direct_semi
+installcheck-agg/scope/union_semi_probe_dual_in
 installcheck-agg/scope/union_semi_probe_dual_map
 installcheck-agg/scope/union_semi_probe_large_narrow
+installcheck-agg/scope/union_semi_probe_plan_hits
 installcheck-agg/scope/union_semi_probe_quals
 installcheck-agg/scope/union_semi_probe_reverse_idx
+installcheck-agg/scope/union_semi_probe_rows_dim
 installcheck-agg/star/dense_bitmap_low_mem
 installcheck-agg/star/intersect_and_dim_order
+installcheck-agg/two/member_scope_route_shared_router
 installcheck-agg/two/preagg_plan_spine_equiv
 installcheck-agg/two_preagg_arm_veto_order
 installcheck-agg/two_preagg_lookup_veto
 installcheck-agg/unnest_shifted_date_join
-installcheck-agg/join/semi_distinct
 installcheck-agg/scope/cover_semi_prefers_indexed
-installcheck-agg/scope/shape_coverage
+installcheck-agg/scope/cover_semi_union_probe
+installcheck-agg/scope/summary_mat_cte_nested
 installcheck-agg/topn/nulls_order_on_not_null_key
-installcheck-agg/scope_route_materialized
 installcheck-agg/preagg/map_budget_scattered_keys
 installcheck-agg/two/level_single_star_build
 installcheck-agg/star/multipass_dim_keeps_scope_route
 installcheck-agg/scope/cte_map_cost_decline
-installcheck-agg/two/arm4_rollup_and_subset_cache
+installcheck-agg/preagg/map_cost_narrow_window_uses_cube
+installcheck-agg/preagg/price_scaled_rows
+installcheck-agg/scope/col_delta_mask_prune
+installcheck-agg/scope/cover_semi_joininfo
+# Format 2 derived sift_preagg / preagg=basic (0c8c21f6e8, 7ebdd49c0a).
+installcheck-agg/map/scoped_preagg_partial_out_of_window_dead
+installcheck-agg/map/scoped_preagg_baked_dead_direct
+# Format 2 derived sift_preagg with list_lookup and granularity=granule (19dc420f53).
+installcheck-agg/preagg/list_overall_granule_mid_month
+# Format 2 two_preagg point planning coverage/stored assertions (2ad462665b).
+installcheck-agg/two_preagg_point_planning
+# Format 2 derived sift_preagg with granularity=granule (3bca726df7).
+installcheck-agg/preagg/map_preagg_day_attrs_choice
+# Format 2 derived sift_preagg (297f8cd002, 6a321ea063).
+installcheck-agg/preagg/values_range_month_refusal
+installcheck-agg/preagg/semijoin_route
+# Format 2 sift_col base for sift_proj and sift_scope candidates.
+installcheck-agg/explain_why_candidates
+# Format 2 derived sift_preagg with list_lookup and granularity=granule (73bd2ab60d, 14fb298b6d).
+installcheck-agg/preagg/selective_three_arm_list_two_level
+installcheck-agg/preagg/selective_single_scope_list_two_level
+# Format 2 derived sift_scope and sift_preagg over sift_col base (0fffb7d938, 18d1d0a820, 405751c384, 8988e9db26).
+installcheck-agg/scope/journal_not_source
+installcheck-agg/scope/multi_dim_expr_group
+installcheck-agg/two/disjoint_in_list_notnull
+installcheck-agg/scope/dual_scope_fallback_preagg
+installcheck-agg/scope/summary_skips_sibling_preaggs
+installcheck-agg/scope/stale_scope_falls_back_to_preagg
+installcheck-agg/two/live_subtract_no_minmax
+installcheck-agg/preagg/map_join_child_cost
+installcheck-agg/cte/mat_cte_union_left_spine_cost
+installcheck-agg/scope/map_meas_over_32_keys
+installcheck-agg/two/cohort_worth_stored_reprice
+installcheck-agg/two/dual_scope_overlapping_spine
+# Format 2 JSONB exact/array_length/tests_raise_in_groups & scope summary checks (fa8f82e427, e7e977c98d, 1d3995f57a).
+installcheck-agg/left_join_bool_filter_array_len_phv
+installcheck-agg/unnest/left_join_path_exists_phv
+installcheck-agg/scope_map_lateral_summary

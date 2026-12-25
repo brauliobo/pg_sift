@@ -8,12 +8,23 @@ def splice(text, tag, block, errors, path):
     return text[:m.start()] + block + text[m.end():]
 
 
+RUST_OPTION_SRCS = (
+    'rust/crates/sift-ffi/src/r3_tbl2_ffi/col_am_relopts.rs',
+    'rust/crates/sift-table-f2/src/options.rs',
+    'rust/crates/sift-col-am/src/options/mod.rs',
+)
+
+
 def sources():
     out = {}
     for d, _, fs in os.walk(os.path.join(ROOT, 'src')):
         for f in fs:
             if f.endswith(('.c', '.h')):
                 out[os.path.relpath(os.path.join(d, f), os.path.join(ROOT, 'src'))] = open(os.path.join(d, f), encoding='utf-8').read()
+    for rel in RUST_OPTION_SRCS:
+        full = os.path.join(ROOT, rel)
+        if os.path.exists(full):
+            out[rel] = open(full, encoding='utf-8').read()
     return out
 
 

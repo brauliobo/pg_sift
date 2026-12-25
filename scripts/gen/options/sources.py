@@ -21,8 +21,12 @@ KIND_AM = {'maint_relopt_kind': ('sift', 'sift_col', 'sift_proj', 'sift_preagg',
 APPLIES = ['all', 'BM25', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope']
 DIAGNOSTIC = {'sift(build_segments)'}
 DEPRECATED_PREFIX = ('Format 1 only (deprecated', 'Deprecated')
-TBL_KINDS = {'OPT_L0': 'int', 'OPT_SCALE': 'real', 'OPT_TEXT': 'string', 'OPT_BOOL': 'bool', 'OPT_PCT': 'int', 'OPT_KB': 'int', 'OPT_MB': 'int'}
-TBL_SRC = 'table/f2/options.c'
+TBL_KINDS = {
+    'OPT_L0': 'int', 'OPT_SCALE': 'real', 'OPT_TEXT': 'string', 'OPT_BOOL': 'bool', 'OPT_PCT': 'int', 'OPT_KB': 'int', 'OPT_MB': 'int',
+    'OptKind::L0': 'int', 'OptKind::Scale': 'real', 'OptKind::Text': 'string', 'OptKind::Bool': 'bool', 'OptKind::Pct': 'int', 'OptKind::Kb': 'int', 'OptKind::Mb': 'int',
+}
+TBL_SRC = 'rust/crates/sift-table-f2/src/options.rs'
+COL_RELOPTS_SRC = 'rust/crates/sift-ffi/src/r3_tbl2_ffi/col_am_relopts.rs'
 CTX = {'PGC_USERSET': 'session', 'PGC_SUSET': 'superuser', 'PGC_SIGHUP': 'reload', 'PGC_POSTMASTER': 'restart'}
 ARGS = {'Bool': ['name', 'short', 'long', 'var', 'default', 'ctx', 'flags'],
         'Int': ['name', 'short', 'long', 'var', 'default', 'lo', 'hi', 'ctx', 'flags'],
@@ -45,11 +49,17 @@ def collect(srcs):
     errors, defs, texts = [], {}, {}
     for path, raw in sorted(srcs.items()):
         texts[path] = strip_comments(raw)
-        for m in re.finditer(r'^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+(.*(?:\\\n.*)*)$', texts[path], re.M):
-            defs.setdefault(m.group(1), []).append((path, m.group(2).replace('\\\n', ' ').strip()))
+        if path.endswith('.rs'):
+            for m in re.finditer(r'^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?const[ \t]+([A-Z][A-Z0-9_]*)[ \t]*:[^=]+=[ \t]*([^;]+);', texts[path], re.M):
+                defs.setdefault(m.group(1), []).append((path, m.group(2).strip()))
+        else:
+            for m in re.finditer(r'^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+(.*(?:\\\n.*)*)$', texts[path], re.M):
+                defs.setdefault(m.group(1), []).append((path, m.group(2).replace('\\\n', ' ').strip()))
 
     def ev(expr, path, depth=0):
-        e = re.sub(r'\bUINT64CONST\s*\(', '(', expr)
+        e = expr.replace('i32::MAX', 'INT_MAX').replace('i32::MIN', 'INT_MIN')
+        e = re.sub(r'\b\d[\d_]*\d\b', lambda m: m.group(0).replace('_', ''), e)
+        e = re.sub(r'\bUINT64CONST\s*\(', '(', e)
         e = re.sub(r'\(\s*(?:Size|uint32|uint64|int64|int|unsigned|long|double)\s*\)', '', e)
         e = re.sub(r'\b(0[xX][0-9a-fA-F]+|\d+)[uUlL]+\b', r'\1', e)
         if '.' not in e:
@@ -66,7 +76,7 @@ def collect(srcs):
         return eval(re.sub(r'\b[A-Za-z_]\w*\b', sub, e), {'__builtins__': {}}, {})
 
     def enum_labels(var, path):
-        m = re.search(r'\b%s\[\]\s*=\s*\{(.*?)\n\s*\};' % re.escape(var), texts[path], re.S)
+        m = re.search(r'\b%s\[\]\s*=\s*\{(.*?)\s*\};' % re.escape(var), texts[path], re.S)
         return [(g[0], g[1].strip(), g[2].strip() == 'true') for g in re.findall(r'\{\s*"([^"]*)"\s*,\s*([^,}]+?)\s*(?:,\s*(\w+)\s*)?\}', m.group(1))] if m else None
 
     opts = []
@@ -82,6 +92,8 @@ def collect(srcs):
             where = '%s:%d' % (path, line)
             a = split_args(text[op + 1:call_end(text, op)])
             if what == 'guc' and not a[0].startswith('"'):
+                continue
+            if what == 'rel' and (len(a) < 2 or not a[1].startswith('"')):
                 continue
             try:
                 if what == 'guc' and text.startswith('sift_host_enum_option', start):
@@ -129,24 +141,73 @@ def collect(srcs):
             except (ValueError, KeyError, TypeError, SyntaxError, NameError) as ex:
                 errors.append('%s: %s' % (where, ex))
 
+    # Rust-defined sift_col reloptions (COL_RELOPTS in col_am_relopts.rs, enum labels in col/am/meta_pg.c)
+    col_rs = texts.get(COL_RELOPTS_SRC, '')
+    if col_rs:
+        col_enum_map = {}
+        meta_c = texts.get('col/am/meta_pg.c', '')
+        for m in re.finditer(r'case\s+(\d+)\s*:\s*add_enum_reloption\(([^;]+)\);', meta_c):
+            ea = split_args(m.group(2))
+            if len(ea) >= 5:
+                col_enum_map[int(m.group(1))] = (ea[3].strip(), ea[4].strip())
+        arr_m = re.search(r'COL_RELOPTS\s*:[^=]+=\s*&\[(.*?)\n\];', col_rs, re.S)
+        if arr_m:
+            body, base_off = arr_m.group(1), arr_m.start(1)
+            for m in re.finditer(r'\br_(int|real|bool|str|enum)\s*\(', body):
+                kind_r = m.group(1)
+                op = base_off + m.end() - 1
+                line = col_rs.count('\n', 0, base_off + m.start()) + 1
+                where = '%s:%d' % (COL_RELOPTS_SRC, line)
+                a = split_args(col_rs[op + 1:call_end(col_rs, op)])
+                try:
+                    t = {'str': 'string'}.get(kind_r, kind_r)
+                    if kind_r == 'enum':
+                        ecase, rname, rdesc = int(a[0]), string(a[1]), norm(string(a[2]))
+                    else:
+                        rname, rdesc = string(a[0]), norm(string(a[1]))
+                    o = dict(kind='rel', type=t, where=where, testing=False, name=rname, short=rdesc, long='',
+                             unit='', ctx='', lo=None, hi=None, am='sift_col', key='sift_col(%s)' % rname,
+                             members=None, status='active')
+                    if kind_r == 'enum':
+                        if ecase not in col_enum_map:
+                            errors.append('%s: enum case %d not found in col/am/meta_pg.c' % (where, ecase))
+                            continue
+                        evar, edef = col_enum_map[ecase]
+                        labels = enum_labels(evar, 'col/am/meta_pg.c')
+                        if labels is None:
+                            errors.append('%s: enum labels %s not found' % (where, evar))
+                            continue
+                        o['members'] = [l for l, _, hidden in labels if not hidden]
+                        o['default'] = next((l for l, c, _ in labels if c == edef), None)
+                    elif kind_r == 'str':
+                        o['default'] = string(a[2])
+                    elif kind_r == 'bool':
+                        o['default'] = bool(ev(a[2], COL_RELOPTS_SRC))
+                    else:
+                        o['default'] = ev(a[2], COL_RELOPTS_SRC)
+                        o['lo'], o['hi'] = ev(a[3], COL_RELOPTS_SRC), ev(a[4], COL_RELOPTS_SRC)
+                    opts.append(o)
+                except (ValueError, KeyError, TypeError, SyntaxError, NameError, IndexError) as ex:
+                    errors.append('%s: %s' % (where, ex))
+
     guc_by_name = {o['name']: o for o in opts if o['kind'] == 'guc'}
     tbl_text = texts.get(TBL_SRC, '')
 
-    def c_array(var):
-        m = re.search(r'\b%s\[\]\s*=\s*\{(.*?)\};' % var, tbl_text, re.S)
+    def tbl_array(var):
+        m = re.search(r'\b%s\b[^=]*=\s*\[(.*?)\];' % var, tbl_text, re.S)
         if not m:
-            errors.append('src/%s: %s[] not found' % (TBL_SRC, var))
-        return re.findall(r'"(\w+)"|(OPT_\w+)', m.group(1)) if m else []
+            errors.append('%s: %s[] not found' % (TBL_SRC, var))
+        return re.findall(r'"(\w+)"|(OptKind::\w+|OPT_\w+)', m.group(1)) if m else []
 
-    for names, kinds, status in (('sift_tbl_f2_option_names', 'documented_kinds', 'active'), ('sift_tbl_f2_hidden_option_names', 'hidden_kinds', 'deprecated')):
-        names, kinds = [n for n, _ in c_array(names)], [k for _, k in c_array(kinds)]
+    for names, kinds, status in (('F2_OPTION_NAMES', 'DOCUMENTED_KINDS', 'active'), ('F2_HIDDEN_OPTION_NAMES', 'HIDDEN_KINDS', 'deprecated')):
+        names, kinds = [n for n, _ in tbl_array(names)], [k for _, k in tbl_array(kinds)]
         if len(names) != len(kinds):
-            errors.append('src/%s: %d option names but %d kinds' % (TBL_SRC, len(names), len(kinds)))
+            errors.append('%s: %d option names but %d kinds' % (TBL_SRC, len(names), len(kinds)))
         for name, kind in zip(names, kinds):
             kind_s = TBL_KINDS[kind]
             backing = guc_by_name.get('sift.table_' + name) or (guc_by_name.get('sift.async_maintenance') if name == 'auto_defrag' else None)
             dflt = backing['default'] if backing else ('' if kind_s == 'string' else (True if kind_s == 'bool' else 0))
-            if kind in ('OPT_L0', 'OPT_SCALE'):
+            if kind in ('OPT_L0', 'OPT_SCALE', 'OptKind::L0', 'OptKind::Scale'):
                 dflt = -1
             opts.append(dict(kind='tbl', am='sift_table', key='sift_table(%s)' % name, name=name, type=kind_s, default=dflt,
                              lo=backing['lo'] if backing else None, hi=backing['hi'] if backing else None, unit=backing['unit'] if backing else '',
@@ -154,7 +215,7 @@ def collect(srcs):
 
     for p, text in texts.items():
         for m in re.finditer(r'relopt_parse_elt\s+\w*tab\[\]\s*=\s*\{(.*?)\};', text, re.S):
-            am = {'col/am/options.c': 'sift_col', 'core/handler.c': 'sift', 'col/f2/proj/am.c': 'sift_proj', 'col/f2/preagg/am.c': 'sift_preagg', 'col/f2/scope/am.c': 'sift_scope'}.get(p)
+            am = {'col/am/meta_pg.c': 'sift_col', 'core/handler.c': 'sift', 'col/f2/proj/am.c': 'sift_proj', 'col/f2/preagg/am.c': 'sift_preagg', 'col/f2/scope/am.c': 'sift_scope'}.get(p)
             for e in re.findall(r'\{\s*"\w+"[^{}]*\}', m.group(1)):
                 if e.count('offsetof(') > 1:
                     errors.append('src/%s: %s has a member after the offset: PG 19 has no isset_offset' % (p, e))

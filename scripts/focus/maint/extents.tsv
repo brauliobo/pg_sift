@@ -1,1 +1,1 @@
-maint/extents	src/core/reader.c:sift_sr_prefetch src/core/reader.c:sr_no_more src/core/reader.c:sr_stream_begin src/core/reader.c:sr_stream_cb src/core/store/ops_test.c:sift_test_check src/core/verify.c:in_flight
+maint/extents	src/core/store/ops_test.c:sift_test_check src/host_pg/core_io_ext.c:sift_sr_prefetch

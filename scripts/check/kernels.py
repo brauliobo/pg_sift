@@ -11,14 +11,17 @@ import re, sys, os, collections
 R = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FAMILIES = {
     'col': dict(header='src/core/simd_kern.h', struct='SiftColKernels', test='test/unit/col/kernels_simd.c',
-                tables={'avx2': ('src/col/f1/kern/avx2.c', 'sift_col_kernels_avx2'), 'avx512': ('src/col/f1/kern/avx512.c', 'sift_col_kernels_avx512'),
-                        'neon': ('src/col/f1/kern/kern.c', 'sift_col_kernels_neon')}),
+                tables={'avx2': ('rust/crates/sift-ffi/src/simd_ffi/col_kern_avx2.rs', 'TABLE_AVX2'),
+                        'avx512': ('rust/crates/sift-ffi/src/simd_ffi/col_kern_avx512.rs', 'TABLE_AVX512'),
+                        'neon': ('rust/crates/sift-ffi/src/simd_ffi/col_kern_neon.rs', 'TABLE_NEON')}),
     'bm25': dict(header='src/bm25/kernels/kernels.h', struct='SiftKernels', test='test/unit/bm25/kernels/simd.c',
-                 tables={'avx2': ('src/bm25/kernels/avx2.c', 'sift_kernels_avx2'), 'avx512': ('src/bm25/kernels/avx512.c', 'sift_kernels_avx512'),
-                         'neon': ('src/bm25/kernels/neon.c', 'sift_kernels_neon')}),
+                 tables={'avx2': ('rust/crates/sift-ffi/src/simd_ffi/bm25_kern_avx2.rs', 'TABLE_AVX2'),
+                         'avx512': ('rust/crates/sift-ffi/src/simd_ffi/bm25_kern_avx512.rs', 'TABLE_AVX512'),
+                         'neon': ('rust/crates/sift-ffi/src/simd_ffi/bm25_kern_neon.rs', 'TABLE_NEON')}),
     'shred': dict(header='src/col/shred/shred.h', struct='SiftShredKernels', test='test/unit/col/shred/kernels.c',
-                  tables={'avx2': ('src/col/shred/avx2.c', 'sift_shred_kernels_avx2'), 'avx512': ('src/col/shred/avx512.c', 'sift_shred_kernels_avx512'),
-                          'neon': ('src/col/shred/kern.c', 'sift_shred_kernels_neon')}),
+                  tables={'avx2': ('rust/crates/sift-ffi/src/simd_ffi/shred_kern.rs', 'TABLE_AVX2'),
+                          'avx512': ('rust/crates/sift-ffi/src/simd_ffi/shred_kern.rs', 'TABLE_AVX512'),
+                          'neon': ('rust/crates/sift-ffi/src/simd_ffi/shred_kern.rs', 'TABLE_NEON')}),
 }
 
 
@@ -38,17 +41,17 @@ def members(fam):
 
 
 def block(src, name):
-    """the text of `const T name = ... ;` (braces balanced; a macro call on the right is expanded by the caller)"""
-    m = re.search(r'\b' + name + r'\s*=\s*', src)
+    """the text of `const T name = ... ;` or Rust `const name: T = Struct { ... };`"""
+    m = re.search(r'\b' + name + r'(?:\s*:\s*[^=]+)?\s*=\s*', src)
     if not m:
         return None
     i, depth = m.end(), 0
     j = i
     while j < len(src):
         c = src[j]
-        if c in '{(':
+        if c in '{([':
             depth += 1
-        elif c in '})':
+        elif c in '})]':
             depth -= 1
         elif c == ';' and depth == 0:
             break
@@ -70,20 +73,31 @@ def expand_macro(src, text):
     return body
 
 
+def is_scalar_val(v):
+    return 'scalar' in v or v.endswith('_sc')
+
+
 def level_status(fam, level, mem):
     f, name = fam['tables'][level]
     src = read(f)
     text = expand_macro(src, block(src, name))
     st = {}
+    if f.endswith('.rs'):
+        inner = text[text.find('{') + 1:text.rfind('}')] if '{' in text else text
+        for slot, val in re.findall(r'(\w+)\s*:\s*(\[[^\]]*\]|[^,}\n]+)', inner, re.S):
+            val = val.strip()
+            parts = [v.strip() for v in val.strip('[] ').split(',') if v.strip()] if val.startswith('[') else [val]
+            st[slot] = ['scalar' if is_scalar_val(v) else 'vector' for v in parts]
+        return {slot: st.get(slot, ['scalar']) for slot in mem}
     for slot, val in re.findall(r'\.(\w+)\s*=\s*(\{[^}]*\}|[^,}\n]+)', text):
         parts = [v.strip() for v in val.strip('{} ').split(',')] if val.startswith('{') else [val.strip()]
-        st[slot] = ['scalar' if 'scalar' in v else 'vector' for v in parts]
+        st[slot] = ['scalar' if is_scalar_val(v) else 'vector' for v in parts]
     for slot in re.findall(r'AGK_INIT\d?\((\w+)\)', text):
         st[slot] = ['vector']
     if 'AGK_SLOTS(AGK_INIT_NEON)' in text:
         for slot in mem:
             a = re.search(r'#define\s+agk_' + slot + r'_neon\s+(\S+)', src)
-            st[slot] = ['scalar' if a and 'scalar' in a.group(1) else 'vector']
+            st[slot] = ['scalar' if a and is_scalar_val(a.group(1)) else 'vector']
     return {slot: st.get(slot, ['scalar']) for slot in mem}
 
 

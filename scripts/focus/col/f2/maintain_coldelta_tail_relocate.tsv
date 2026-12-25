@@ -1,0 +1,1 @@
+col/f2/maintain_coldelta_tail_relocate	src/col/f2/vacuum/run.c:delta_work_remains src/col/f2/vacuum/run.c:sift_f2_vacuum_run_step

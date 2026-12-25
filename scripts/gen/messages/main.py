@@ -14,7 +14,9 @@ ROOT = os.getcwd()
 COLS = ['id', 'group', 'level', 'source', 'message', 'detail', 'hint', 'fires', 'when', 'title', 'decision', 'default', 'gain', 'cost', 'benefit', 'tradeoff', 'switch', 'option', 'evidence', 'doc', 'kind', 'choice', 'why', 'off']
 CHOICE_KINDS = ('auto', 'advice', 'limit', 'action')    # a row of the summary of a build, derived from the index by src/col/f1/build/choices.c (kind empty: a message raised where the source says)
 DERIVED_KINDS = ('auto', 'advice', 'limit')             # no emitter of its own: the summary NOTICE and sift.index_choices() are the places it appears
-CHOICES_C = 'src/col/f1/build/choices.c'
+CHOICES_C = 'src/col/f1/build/pg_choices.c'
+CAPS_C = 'src/col/f1/rollup.c'
+CAPS_RS = 'rust/crates/sift-f1-col/src/choices_logic.rs'
 CHOICES_H = 'src/col/f1/build/choices_gen.h'
 LINE_MAX = 100
 GROUPS = {
@@ -98,8 +100,14 @@ def option_text(keys, errors, where):
 
 
 def derive_ids():
-    """the choices src/col/f1/build/choices.c derives: the first field of each line of its table, {"id", function}"""
-    return set(re.findall(r'^\t\{"([a-z0-9-]+)", ', read(CHOICES_C), re.M))
+    """the choices src/col/f1/build/pg_choices.c, src/col/f1/rollup.c and choices_logic.rs derive"""
+    out = set()
+    for m in re.finditer(r'\br3_add\([^;]+', read(CHOICES_C)):
+        out.update(re.findall(r'"([a-z][a-z0-9-]+)"', m.group(0)))
+    out.update(re.findall(r'\badd\(ctx,\s*"([a-z][a-z0-9-]+)"', read(CAPS_C)))
+    if os.path.exists(os.path.join(ROOT, CAPS_RS)):
+        out.update(re.findall(r'\bout\.push\(\(\s*"([a-z][a-z0-9-]+)"', read(CAPS_RS)))
+    return out
 
 
 def length_cells(r):
@@ -201,6 +209,8 @@ def load_emitters():
         k = key(e['level'], e['msg'])
         out.setdefault(k, dict(e, files=set()))['files'].add(e['file'])
     for e in sql_emitters():
+        out.setdefault(key(e['level'], e['msg']), e)
+    for e in rust_emitters():
         out.setdefault(key(e['level'], e['msg']), e)
     return out
 

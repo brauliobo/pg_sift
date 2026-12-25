@@ -1,82 +1,30 @@
 # Sites of scripts/check/capacity.sh that are bounded some other way. RULE, PATH, the text of the line, the reason: one tab between them.
 # A line that matches no site fails the check, so this list shrinks with the code. A site that is not bounded is fixed, not listed.
-array-append	src/agg/hybrid/exec_fold.c	keys[n++] = key;	the batch is flushed at POINT_BATCH rows, right after the append, and n starts again at 0
-array-append	src/agg/group/dist.c	vals[n++] = (uint64) sift_vec_int(v, r);	vals is SIFT_VEC_LEN long and the loop visits the rows of one vector
-array-append	src/bm25/tail.c	present[npresent++] = i;	present is nsegs + 1 long and i is one of the equal-term segments, each seen once
 array-append	src/col/f2/tid/interval.h	stack[sp++] = (TreeWalk) {1, 0, t->leaves};	the stack of 64 holds the two children of each of at most 32 levels of a tree of fewer than 2^32 leaves
 array-append	src/col/f2/tid/interval.h	stack[sp++] = (TreeWalk) {2 * w.node, w.from, mid};	the stack of 64 holds the two children of each of at most 32 levels of a tree of fewer than 2^32 leaves
 array-append	src/col/f2/tid/interval.h	stack[sp++] = (TreeWalk) {2 * w.node + 1, mid, w.to};	the stack of 64 holds the two children of each of at most 32 levels of a tree of fewer than 2^32 leaves
-array-append	src/col/f1/scan/gorder.c	vals[m++] = pinval[k];	vals is SIFT_GORD_PIN_MAX long, the cap of the pins npin that the caller offered
-array-append	src/col/f1/scan/gorder.c	vals[u++] = vals[k];	u never passes k, the index of the value being compacted in place
-array-append	src/core/f2/fsm/slab.c	order[n++] = &t->slab[i];	order is SIFT_FSM_ROOT_SLABS long, the cap of the slabs of the root
-array-append	src/col/f1/src_wide.c	dig[n++] = (uint16) (u % 10000);	the limbs of a 128-bit value in base 10^4: at most 10 of the 16
-array-append	src/bm25/livestream.c	dl[n++] = row[o];	a term is buffered only while its df is within STREAM_POSTINGS (the arrays' size), or a full batch is flushed before the next row
-array-append	src/bm25/livestream.c	sw->dl[s->n++] = dl;	a term is buffered only while its df is within STREAM_POSTINGS (the arrays' size), or a full batch is flushed before the next row
-array-append	src/bm25/merge/ranges.c	segs[nlive++] = seg;	the segments are the input of the merge, at most MAX_MERGE_FANIN (checked before the worker starts)
-array-append	src/bm25/query/analyze.c	kids[nk++] = c;	allocated for the length of the list the loop walks
-blocknumber-sum	src/bm25/rank/search.c	BlockNumber blk = u->gid << SIFT_SB_SHIFT | (b * SIFT_BLK_PAGES + slot / SIFT_KERN_SLOTS);	the block of a page of a superblock of the heap: a heap block number, below 2^32 by PostgreSQL
-blocknumber-sum	src/bm25/walk.c	BlockNumber blk = dm->current.sb * SIFT_SB_PAGES + p;	the heap block of a page of a superblock of the segment: a heap block number, below 2^32 by PostgreSQL
-array-append	src/bm25/writer.c	offs[n++] = k * 64 + __builtin_ctzll(m) + 1;	the offsets of one page: at most MaxHeapTuplesPerPage
-array-append	src/col/f1/amscan/amscan.c	tids[m++] = tids[i];	a compaction in place of the TIDs read, m never passes i; an estimate of rows by a double ratio
-array-append	src/col/f1/build/run.c	pick[n++] = low;	two picks, the loop runs twice
-array-append	src/col/f1/gorder/gorder.c	anc[nan++] = kv[i];	the anchors are counted first and the writer returns when there are more than the array holds
-array-append	src/col/f1/gquant.c	pos[n++] = (uint8) i;	the loop runs over SIFT_GQ_MB positions, the array holds that many
-cast-after-product	src/col/f1/keycols/gorder.c	if ((double) sift_cdict_parsed_bytes((Size) (ndistinct * Min(width, 255)), (uint32) Min(ndistinct, (double) UINT32_MAX)) > (double) sift_cdict_cache_budget() * CDICT_CODES_PCT / 100.0)	ndistinct is a double estimate, the cast truncates it
-cast-after-product	src/col/f1/maint/merge.c	live_rows = Max((uint64) (live_rows * share), 1);	live units and rows are double estimates, the cast truncates them; the array is the directory entries, at most SIFT_DIR_WIDE_MAX
-cast-after-product	src/col/f1/maint/merge.c	live_units += (uint64) (units * live);	live units and rows are double estimates, the cast truncates them; the array is the directory entries, at most SIFT_DIR_WIDE_MAX
-cast-after-product	src/col/f1/maint/merge.c	live_units = (uint64) (live_units * share);	live units and rows are double estimates, the cast truncates them; the array is the directory entries, at most SIFT_DIR_WIDE_MAX
-cast-after-product	src/col/f1/maint/roll.c	return (uint64) (live * Max(hi - lo, 0.0) / ((double) v->khi[i] + 1 - (double) v->klo[i]));	a double estimate, the cast truncates it; the array is the directory entries, at most SIFT_DIR_WIDE_MAX
-cast-after-product	src/col/f1/preagg/preagg.c	sumsq += (SiftCI128) (uint64) (k * k);	this branch is taken only when the zone lies within 2^31 of zero, so a square fits 62 bits
-cast-after-product	src/col/f1/scope/sample.c	sift_scope_refuse(specs->s[s]->key_name, specs->s[s]->max_multiplicity, (uint64) (ratio * scaled_rows), scaled_rows, true, 0, 0);	a double ratio of rows, the cast truncates it
-array-append	src/col/f1/seg/points.c	s->cur[s->n++] = t;	the lists are counted first and the stream is not used when there are more than TCUR_MAX
-cast-after-product	src/col/f1/seg_write/summary.c	unit_agg_of(&w->zones[(Size) (k * fan + i) * ncols + c], sums ? &w->lagg[(Size) (k * fan + i) * ncols + c] : NULL, &ua[i]);	the index of a unit of the segment: nsb is a 32-bit count
-cast-after-product	src/col/f1/wbuf/arena.c	values[8] = Int64GetDatum((int64) (a->nsegs * ARENA_SEG_PAGES - a->pages_free) * ARENA_PAGE);	the pages of the arena: at most ARENA_SEGS * ARENA_SEG_PAGES
-array-append	src/col/f1/wide.c	digits[nd++] = (char) ('0' + (int) (u % 10));	the digits of a 128-bit value: at most 39 of SIFT_COL_W128_TEXT
-blocknumber-sum	src/core/f1/live/live.c	BlockNumber blk = l->first + SIFT_PAYLOAD_PAGE(b);	the page index is compared with npages just below, before the page is read; sift_live_check holds npages to the bits of the run
-blocknumber-sum	src/core/f1/live/repair.c	BlockNumber blk = l->first + i;	the loop runs over the npages of the run
-blocknumber-sum	src/core/f1/relocate.c	BlockNumber blk = plan.source[i].start + j;	the extents of a segment are validated at read: start + nblocks is at most MaxBlockNumber (core/reader.c)
-blocknumber-sum	src/core/f1/relocate.c	BlockNumber top = run->start + run->nblocks;	the extents of a segment are validated at read: start + nblocks is at most MaxBlockNumber (core/reader.c)
+array-append	src/host_pg/bm25_maint.c	segs[nlive++] = seg;	the segments are the input of the merge, at most MAX_MERGE_FANIN (checked before the worker starts)
 array-append	src/core/xlog.h	x->full[x->n++] = (flags & GENERIC_XLOG_FULL_IMAGE) != 0;	GenericXLogRegisterBuffer, called on the line above, raises its own error past MAX_GENERIC_XLOG_PAGES buffers
-array-append	src/col/f1/maint/maint.c	moves[n++] = (SiftDvMove) {gen, start, unit - start, gen2, start};	the cuts are the set bits of a 64-bit mask, so at most 64 moves and the last: the array holds 65
-array-append	src/col/f1/maint/maint.c	moves[n++] = (SiftDvMove) {gen, start, PG_UINT32_MAX - start, gen2, start};	the cuts are the set bits of a 64-bit mask, so at most 64 moves and the last: the array holds 65
-blocknumber-sum	src/table/f1/analyze.c	BlockNumber end = numblocks == InvalidBlockNumber ? InvalidBlockNumber : start_blockno + numblocks;	the range of blocks PostgreSQL gives the sample: its own block numbers
-blocknumber-sum	src/table/f1/feed.c	BlockNumber vblock = seg->vbase + p;	the virtual block of a page of a write buffer: vbase + vcap is checked against MaxBlockNumber when the buffer is made (table/wbuf.c)
-blocknumber-sum	src/table/f1/promote.c	BlockNumber vblock = seg->vbase + p;	the virtual block of a page of a write buffer: vbase + vcap is checked against MaxBlockNumber when the buffer is made (table/wbuf.c)
-array-append	src/col/granule/part/join.c	secs[nsec++] = (SiftSecInput) {.tag = SEC_GRANULES,.flags = SIFT_SEC_FLAG_REQUIRED,.len = gtotal,.fill = join_fill,.fill_arg = &fill};	one section for each tag of a part joined, at most twelve and the third of them here
-array-append	src/col/granule/enc.c	cnt[nv++] = 0;	nv counts the distinct left parts of the sn <= SIFT_F8_SAMPLE sampled values, and the arrays hold SIFT_F8_SAMPLE
-array-append	src/agg/vexpr.c	if ((n->args[n->nargs++] = args[i]) == NULL)	nargs is checked against SIFT_VEXPR_MAX_ARGS before the loop
-array-append	src/agg/vexpr.c	args[n++] = conv(c, (Node *) w->expr);	2 * the WHENs + 1 is checked against SIFT_VEXPR_MAX_ARGS before the loop
-array-append	src/agg/vexpr.c	args[n++] = conv(c, (Node *) w->result);	2 * the WHENs + 1 is checked against SIFT_VEXPR_MAX_ARGS before the loop
-array-append	src/agg/vexpr.c	args[n++] = conv(c, (Node *) ce->defresult);	2 * the WHENs + 1 is checked against SIFT_VEXPR_MAX_ARGS before the loop
-array-append	src/agg/vexpr.c	args[n++] = conv(c, arg);	the arguments are at most SIFT_VEXPR_MAX_ARGS (checked before the loop)
-blocknumber-sum	src/col/f2/part/format.c	BlockNumber blk = ext[e].start + b;	the extents are blocks of this relation that sift_bulk_extend has just extended it to, and PostgreSQL refuses a relation past MaxBlockNumber
-blocknumber-sum	src/table/f2/blob.c	BlockNumber blk = ref->ext[e].start + b;	the extents of a blob reference are blocks of this relation written by this file, and sift_blk_read refuses a block past its end
-cast-after-product	src/agg/vexpr/cal.c	d[i] = (int64) (q * per - bias + shift);	q is the floor of u / per, so q * per is at most u, which fits 64 bits
 cast-after-product	src/col/f2/maint.c	v[3] = Int64GetDatum(autovacuum_vac_thresh + (int64) (autovacuum_vac_scale * Max(tab->live_tuples, 0)));	a double: the scale (a GUC of at most 100) times a tuple count, far below 2^63
-array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"host", b->host};	hdrs holds the five headers a request signs: host, content hash, date, token and range
-array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"x-amz-content-sha256", payload_hash};	hdrs holds the five headers a request signs: host, content hash, date, token and range
-array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"x-amz-date", date};	hdrs holds the five headers a request signs: host, content hash, date, token and range
-array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"x-amz-security-token", b->token};	hdrs holds the five headers a request signs: host, content hash, date, token and range
-array-append	src/col/f2/tier/s3.c	hdrs[nh++] = (SiftSigHdr) {"range", range};	hdrs holds the five headers a request signs: host, content hash, date, token and range
-array-append	src/col/granule/promo_prefix.c	tmp[k++] = '0' + (char) (v % 10);	a 64-bit number has at most 20 decimal digits and tmp holds 24
-array-append	src/col/f2/point_dir.c	k.leaf[k.nleaves++] = weak[i].col;	the mask has size bits set, size runs to SIFT_POINT_MAX_COMP, and leaf holds that many
-array-append	src/col/f2/point_dir.c	pc->vals[pc->nvals++] = pred[0]->vals[j];	one value at most per input constant, and vals is allocated for all of them
 array-append	src/col/f2/pack.c	edits[nedits++] = (SiftManifestEdit) {.part_id = groups[g].part_id,.key_lo = entries[g].key_lo,.update_parts = upd + nupd,.expect_parts = expect + nupd,.nupdate = k,	one edit for each group of the batch, which has at most SIFT_PACKED_MAX_SLOTS parts and so as many groups
-array-append	src/agg/cost/card_est.c	w = a->heap[a->nheap++] = palloc(p->nvals * sizeof(uint64)); /* check-memory: allow the values of one IN list of the query */	pred_vals runs once for each of the at most SIFT_CARD_MAX_PREDS predicates of an estimate and heap holds that many
-array-append	src/agg/group/out.c	rev[n++] = '0' + (int) rem;	a 192-bit magnitude has at most 58 digits and the loop adds zeros only up to scale + 1, with the scale at most SIFT_COL_MAX_WIDE_SCALE (38): n stays under the 72 of rev
-array-append	src/agg/par/group_key.c	w[i++] = r->count;	w holds pgk_word_rec_size / 8 words: nk + nsum, plus the count of a partial record; pgk_word_rec_size rounds raw records up and sizes partial records exactly
-array-append	src/agg/par/group_key.c	w[i++] = r->sum[m];	w holds pgk_word_rec_size / 8 words: nk + nsum, plus the count of a partial record; pgk_word_rec_size rounds raw records up and sizes partial records exactly
-array-append	src/agg/pipe.c	idx[m++] = r;	idx is SIFT_VEC_LEN long and r runs over the n_raw rows of one batch of the source, at most SIFT_VEC_LEN
 array-append	src/agg/unnest/exists.c	b->map[c++] = at;	map has SIFT_AGG_XELEM_COLS slots and c counts the names of the element, which jsonb_to_recordset (funccolcount) and sift_agg_unnest_rte_col both hold to SIFT_AGG_XELEM_COLS
-blocknumber-sum	src/core/f2/fsm/chain.c	BlockNumber blk = s->start + w * 64 + pg_rightmost_one_pos64(s->free[w]);	a set bit of the slab is a block below s->start + s->nblocks, a block number the file already holds
-array-append	src/agg/sweep.c	act[na++] = (Piece) {u[i].dlo, u[i].dhi, u[i].rows};	the estimate gives up (-1) before the two pieces of a unit when na + 2 passes SWEEP_ACTIVE, the length of act
-array-append	src/agg/sweep.c	act[na++] = (Piece) {u[i].llo, u[i].lhi, u[i].lrows};	the estimate gives up (-1) before the two pieces of a unit when na + 2 passes SWEEP_ACTIVE, the length of act
-array-append	src/agg/sweep.c	act[k++] = *e;	k counts the pieces of act kept, at most the na already in it
-array-append	src/core/f2/manifest/combine.c	leaves[distinct++] = leaves[i];	the combiner passes at most SIFT_MC_MAX_BATCH entries, and distinct is at most i at each step
-array-append	src/agg/group/gid_fold.c	uniq[ng++] = p;	uniq holds SIFT_VEC_LEN pointers and the loop visits at most n <= SIFT_VEC_LEN rows
-array-append	src/agg/group/gid_fold.c	sel_v[cached_nv++] = g->sel[k];	sel_v holds SIFT_VEC_LEN indices and k runs over at most n <= SIFT_VEC_LEN rows
-array-append	src/agg/group/gid_fold.c	sel_v[cached_nv++] = r;	sel_v holds SIFT_VEC_LEN indices and k runs over at most n <= SIFT_VEC_LEN rows
-array-append	src/col/f2/agg/unnest/dict_emit.c	miss_uid[nmiss++] = (uint16) uid;	miss_uid holds SIFT_VEC_LEN entries and the outer loop runs over n <= SIFT_VEC_LEN batch rows, breaking once per row
-array-append	src/col/f2/agg/unnest/dict_emit.c	miss_uid[nmiss++] = (uint16) (ovf_ht[os] - 1);	miss_uid holds SIFT_VEC_LEN entries and the outer loop runs over n <= SIFT_VEC_LEN batch rows, breaking once per row
-array-append	src/col/f2/agg/unnest/two_stream_par.c	rows[n++] = (uint16) row;	rows holds SIFT_VEC_LEN indices and sift_batch_iter_next yields at most bs->n_raw <= SIFT_VEC_LEN rows
-array-append	src/col/f2/scope/unnamed.c	unnamed[kept++] = u;	in-place compaction: kept <= i < nunnamed
+cast-after-product	src/col/f1/scope/pg_hooks.c	sift_scope_refuse(specs->s[scope]->key_name, specs->s[scope]->max_multiplicity, (uint64) (ratio * scaled), scaled, true, 0, 0);	a double ratio of rows, the cast truncates it
+array-append	src/host_pg/sql_host.c	foreach(lc, indexes) buf[k++] = lfirst_oid(lc);	buf is allocated with list_length(indexes) elements right above the foreach loop
+blocknumber-sum	src/host_pg/table_f1_aux_pg.c	BlockNumber vb = seg->vbase + p;	the virtual block of a page of a write buffer: vbase + vcap is checked against MaxBlockNumber when the buffer is made
+blocknumber-sum	src/host_pg/table_f1_scan_ext_pg.c	BlockNumber end = numblocks == InvalidBlockNumber ? InvalidBlockNumber : start_blockno + numblocks;	the range of blocks PostgreSQL gives the sample: its own block numbers
+blocknumber-sum	src/host_pg/table_f2_aux_pg.c	BlockNumber blk = exts[e].start + b;	checked against InvalidBlockNumber - exts[e].start on the line below and sift_blk_read refuses a block past relation end
+blocknumber-sum	src/host_pg/table_f2_ddl_pg.c	BlockNumber blk = v->ref->ext[e].start + b;	the extents of a blob reference are blocks of this relation written by this module, and sift_blk_read refuses a block past its end
+array-append	src/host_pg/table_f2_scan_pg.c	v->parts[cnt++] = (ValidatePart){&s->view->partlists[p].parts[i], p};	v->parts is allocated with the exact sum cnt of nparts computed in the loop immediately above
+array-append	src/agg/par/exec_pg_ext.c	b.key[b.n++] = h->key;	b.key holds 32 slots and flushes via mb_flush immediately when b.n == 32
+cast-after-product	src/col/f1/maint/pg_merge.c	lu += (uint64) (uu * lv);	live units is a double estimate, the cast truncates it
+cast-after-product	src/col/f1/maint/pg_merge.c	lu = (uint64) (lu * sh);	live units is a double estimate, the cast truncates it
+cast-after-product	src/col/f1/maint/pg_merge.c	lr = Max((uint64) (lr * sh), 1);	live rows is a double estimate, the cast truncates it
+cast-after-product	src/col/f1/maint/pg_merge_ext.c	rs->bytes += (uint64) (live * Max(hi - lo, 0.0) / ((double) v->khi[i] + 1 - (double) v->klo[i]));	a double estimate, the cast truncates it
+array-append	src/col/f2/agg/unnest/pg_run.c	rows[nh++] = (HeapFallbackRow) {b->tid[r], r};	rows has SIFT_VEC_LEN slots and heap_mask covers at most words * 64 <= SIFT_VEC_LEN rows
+array-append	src/col/f2/agg/unnest/pg_two.c	dv_arr[n++] = dvals[i];	dv_arr has SIFT_VEC_LEN slots and the loop flushes and resets n = 0 whenever n == SIFT_VEC_LEN
+array-append	src/col/f2/f2d_w5_pg.c	r->blocks[r->n++] = blk;	flushes and resets r->n = 0 whenever r->n == lengthof(r->blocks) (128)
+array-append	src/agg/join/plan.c	rvars[nr++] = bms_mask(pull_varnos(root, (Node *) ri->clause));	rvars has 64 slots and list_length(sh->resid) > 64 is rejected above before the loop
+array-append	src/col/f2/preagg/contrib_tree.c	sec[nsections++] = (SiftSecInput) {.tag = SEC_DICTS, .data = ddata, .len = dlen};	sec has 3 slots: SEC_PREAGG at 0, optional SEC_DICTS at 1, and SEC_PREAGG_CONTRIB at most at 2
+array-append	src/col/f2/preagg/contrib_tree.c	sec[in.nsections++] = (SiftSecInput) {.tag = SEC_PREAGG_CONTRIB, .data = contrib_data, .len = contrib_len};	sec has 3 slots: SEC_PREAGG at 0, optional SEC_DICTS at 1, and SEC_PREAGG_CONTRIB at most at 2
+blocknumber-sum	src/core/f2/bulk_run.c	BlockNumber end = start + sorted[i].nblocks;	sift_rs_bulk_run_sort_extents validated every extent start + nblocks <= MaxBlockNumber right above
+blocknumber-sum	src/host_pg/table_f1_scan_pg.c	BlockNumber nxt = ss->tsmroutine->NextSampleBlock ? ss->tsmroutine->NextSampleBlock(ss, nb) : (io->u0 == InvalidBlockNumber ? 0 : io->u0 + 1);	io->u0 is a valid virtual block < nb <= MaxBlockNumber and nxt >= nb is clamped to InvalidBlockNumber

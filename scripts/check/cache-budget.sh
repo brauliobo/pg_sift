@@ -25,10 +25,17 @@ CALL = re.compile(r'\b(?!sizeof\b|PG_TRY\b)[A-Za-z_]\w*\s*\(')
 TRACKED = re.compile(r'\bsift_cache_(?:adopt_in|adopt|delete_context|resync_context)\(\s*([^,)]+?)\s*[,)]')
 CREATED = re.compile(r'([\w.>-]+)\s*=\s*sift_cache_create_context(?:_in)?\(')
 RAW = re.compile(r'\bMemoryContext(Delete|SetParent)\(\s*([^,)]+?)\s*(?:,\s*([^)]+?)\s*)?\)')
-FUNC = re.compile(r'^(\w+)\(')
+FUNC = re.compile(r'^(?:R3_FN\(\s*[^,]+,\s*(\w+)\s*,|(?:(?:static|extern|inline)\s+)*(?:(?:const|struct|enum)\s+)*[A-Za-z_]\w*(?:\s*\*+\s*|\s+)(\w+)\s*\(|(\w+)\()')
 FIELD = re.compile(r'->|\.')
 STATIC = re.compile(r'^static MemoryContext\s+([^;]+);')
 bad = []
+
+def func_name(line):
+    m = FUNC.match(line)
+    if not m or line.startswith(('if', 'for', 'while', 'switch', 'return', 'else', '#')):
+        return None
+    name = m.group(1) or m.group(2) or m.group(3)
+    return None if name in ('if', 'for', 'while', 'switch', 'return', 'sizeof') else name
 
 def function_of(lines, i):
     for j in range(i, -1, -1):
@@ -75,9 +82,9 @@ for path in sys.argv[2:]:
     file_tracked = statics & handed
     tracked, func, cur_func = set(), None, ''
     for i, l in enumerate(code):
-        m_fn = FUNC.match(lines[i])
+        m_fn = func_name(lines[i])
         if m_fn:
-            cur_func = m_fn.group(1)
+            cur_func = m_fn
         if 'sift_f2_pin_open' not in l and 'sift_f2_scan_pin' not in l and 'MemoryContext' not in l:
             continue
         where = '%s:%s' % (path, cur_func)
@@ -86,7 +93,7 @@ for path in sys.argv[2:]:
         if where != func:
             func, body = where, []
             start = i
-            while start > 0 and not FUNC.match(lines[start]):
+            while start > 0 and not func_name(lines[start]):
                 start -= 1
             for j in range(start, len(code)):
                 body.append(code[j])

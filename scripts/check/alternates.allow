@@ -45,28 +45,38 @@ test/expected/agg/explain_sift_1.out	4b5f35dc0ddec0613c34f90b207f15118494509e	17
 test/expected/agg/explain_sift_1.out	4fe248eec0581be3660bd4cb3967509c4fa3ab43	17	sift_lines
 test/expected/agg/explain_sift_1.out	54606a983dae1c8575d06837e89cfc7bfd15ffc4	17	sift_lines
 test/expected/agg/explain_sift_1.out	87b37029d73a8e8af8ecf1e66a126576f3c55e37	17	sift_lines
+test/expected/agg/explain_sift_1.out	8e1241b47fb625f0b97e3f4fe23aca4ac150ba09	17	sift_lines
 test/expected/agg/explain_sift_1.out	df3ae642918652e8f74e9d4f55af3adc1b0215cd	17	
 test/expected/agg/explain_sift_1.out	e70e54a335cde70ccc9def63921b30deb4e20cfa	17	sift_lines
 test/expected/agg/explain_sift_1.out	f7480ee6316af30a0e7029c5b8f0b129ab9339f6	17	t              | t
 test/expected/agg/explain_sift_telemetry_1.out	18d9ed51dfa24c1aa3f6c552dcd5f201bd208275	17	sift_lines
+test/expected/agg/explain_sift_telemetry_1.out	45388f07c6602bcda61aa1722dda80e4deea8b69	17	
 test/expected/agg/explain_sift_telemetry_1.out	4cc39a0ebeec01ba4d10f438a3870ff10d671694	17	sift_lines
-test/expected/agg/explain_sift_telemetry_1.out	6fe6d36f781f6683829b9dd813c43aa19cf41242	17	
+test/expected/agg/explain_sift_telemetry_1.out	4ef2d4974848c05720948a2238a9a5cad4a33dc9	17	
+test/expected/agg/explain_sift_telemetry_1.out	733deff58f575c8aa3efa0b76f5d0f09af2371f5	17	
 test/expected/agg/explain_sift_telemetry_1.out	88688399a4a125fc8f86eb56ac429a79a2c331f3	17	3           | 400          | 0
-test/expected/agg/explain_sift_telemetry_1.out	b8f993c3a9207dc5f32f3e1a657d388bf373a2f2	17	
-test/expected/agg/explain_sift_telemetry_1.out	bc3488bb61cb36ee5d29191bc409b3e6d1c1725c	17	
-test/expected/agg/explain_sift_telemetry_1.out	c3ddfdfb1bc6135f9d69d30b48f986d7d9e7ef37	17	
-test/expected/agg/explain_sift_telemetry_1.out	cc51b9d670ef1aea9dd74f96cf552d7864183a6d	17	
-test/expected/agg/explain_sift_telemetry_1.out	d3479efb0aff69de5abeafe166b47895c101f6b6	17	
-test/expected/agg/explain_sift_telemetry_1.out	d497c627bcf92ca2462f1624fb948c4d87b2aeaf	17	
-test/expected/agg/explain_sift_telemetry_1.out	eb061f293872b07a1c084d51a97caf1bc5c63000	17	
+test/expected/agg/explain_sift_telemetry_1.out	c7efad14408d103cbc9434754000f41c749dfcce	17	
+test/expected/agg/explain_sift_telemetry_1.out	e9dd907c1ebaad8b550b5478dee5453c0c1adf45	17	sift_lines
+test/expected/agg/explain_sift_telemetry_1.out	ee73f03747ff3750ef945df357a04117d15612ef	17	
+test/expected/agg/explain_sift_telemetry_1.out	f96978d9998e8439548b605d36bebe45f5048b8c	17	
 test/expected/agg/first_row_dup_1.out	a58f6662c4ab61b31097259e2c3489cdf00ad151	17	t      |           0 | t
 test/expected/agg/fuse/arms_1.out	e8bcc6d18e007b972769812b3c4da0722a579439	18	3 | t                  | t                    | t
+test/expected/agg/gsets_null_keys_peer_cte_1.out	1dd631b683802215ff1bd1e8a24a3067060e0967	19	name         |
+test/expected/agg/guarded_raising_dim_analysis_1.out	01b542e1d0165c978feba267fb184b3c58641cd9	19	E6_hash_single_1_null_ctrl | t          | ERR:22P02 | ERR:22P02 | t
+test/expected/agg/guarded_raising_dim_analysis_1.out	1ba653317f585fc030b2ae7fe6f188f35805ea30	19	case_name          | outer_sift | sift_out | pg_out | match_ok
+test/expected/agg/guarded_raising_dim_analysis_1.out	2046c8772ff2e9b263441f40e974e3b505d9c335	19	case_name       | sift_out | pg_out | parity_ok
+test/expected/agg/guarded_raising_dim_analysis_1.out	3ce8278fcaa6f96f9c7c6ede08acd1886bc4ee89	19	E7_hash_single_null_1_ctrl | t          | OK       | OK     | t
+test/expected/agg/guarded_raising_dim_analysis_1.out	54c857dd7b163d203b0e7c6388273244f25770ba	19	S2b_entities_unchained_guard |        2 |        0 |            0 |          |
+test/expected/agg/guarded_raising_dim_analysis_1.out	741968879b1dbd6715645ff155d79df85fd04271	19	E8_merge_single_1_null_ctrl | t          | ERR:22P02 | ERR:22P02 | t
+test/expected/agg/guarded_raising_dim_analysis_1.out	a272659e69bffc0225842228777fdc399d5b98dd	19	case_name       | outer_sift | sift_out | pg_out | match_ok
 test/expected/agg/hybrid/or_direct_1.out	0ab1ea516d9b55d232dde0557d6e18b55c75f9dc	18	10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
 test/expected/agg/hybrid/or_direct_1.out	0cccf54bcfdd698814f9a365bdf4b28870dc5c33	18	10 | da_col | Sift Hybrid Aggregate OR |    1 |    0
 test/expected/agg/hybrid/score_1.out	2d29fc6c094e3e1322dfb18ac6966efea0238d49	18	name    |                    node                     | rows | diff
 test/expected/agg/hybrid/score_1.out	af2740c93a8012c9fd08b8c057461fd0a5a2557d	18	Sift Hybrid Aggregate Columnar filter first | Sift Hybrid Aggregate BM25 search
+test/expected/agg/join/numeric_paths_fallback_1.out	1452e016e3291f53927fc552f78863f46aec1df9	19	lateral_filter_table|f|Hash Right Join|t|22012|22012
+test/expected/agg/join/numeric_paths_fallback_1.out	67bc549764e0ba3ef0ee02ea4b3d9ec996286fb1	19	lateral_filter_col|f|Hash Right Join|t|22012|22012
 test/expected/agg/jsonb/cast_order_1.out	20357c606bbb91d84b854fb5bb55515443b39a6d	17	n |                           outcome
-test/expected/agg/jsonb/cast_order_1.out	435e8b17885a467f6b57b01eede229213261d6c1	17	5 | error: cannot cast jsonb string to type double precision why
+test/expected/agg/jsonb/cast_order_1.out	b18362d4cc7f218a8079c51a030ff1669ff7f505	17	5 | error: cannot cast jsonb string to type double precision why
 test/expected/agg/jsonb/cast_order_1.out	d03bd7387ca302f6c14d95786d1dc7a7e8b0a459	17	2 | scan same why
 test/expected/agg/jsonb/contains_members_1.out	b3b532dc9ec315dcec75b94975fabbdab460b75d	17	cv_nn | 18 | is null               | plain same
 test/expected/agg/jsonb_each_key_map_1.out	001be1fb5cfa2a44600fc4dfd9fc3a141466d133	17	5 | same | t    | t
@@ -213,6 +223,8 @@ test/expected/agg/scalar/dirty_where_1.out	55799f1301da33e2973172ca1f0e29506a245
 test/expected/agg/scalar/dirty_where_1.out	b34490ba08c469aa2fe1b15963eeff10beadc364	17	cast of jsonb raises | scan   | same ERR 22023 cannot cast jsonb string to type
 test/expected/agg/scalar/dirty_where_f1_1.out	55799f1301da33e2973172ca1f0e29506a245754	17	cast of jsonb  | scan   |     -1 | same ERR 22023 cannot cast jsonb string to t
 test/expected/agg/scalar/dirty_where_f1_1.out	b34490ba08c469aa2fe1b15963eeff10beadc364	17	cast of jsonb raises | scan   | same ERR 22023 cannot cast jsonb string to type
+test/expected/agg/scope/multicol_dim_compose_1.out	0b92a6add2cc12d34bbb3f532a81dd8fcad77da3	19	QUERY PLAN
+test/expected/agg/scope/multicol_dim_compose_1.out	48d90f6858243f4d55d8ecd0e11791dad1e774d7	19	->  Custom Scan (Sift Ordered Scan)
 test/expected/agg/scope/param_keys_1.out	4c734b1054eaed67f1cc94a8937422b4b929fef5	17 18 18-arm64 19	latest 5, $1                                      | force_custom_plan  | scope
 test/expected/agg/scope/param_keys_1.out	5861d4e6f46c75e7d0a248f1e01070a81e294f94	17 18 18-arm64 19	IN, a text $1 cast                                | force_custom_plan  | scope
 test/expected/agg/scope/param_keys_1.out	66855ffe4e27d81c2b4bab720c314364642f42b3	17 18 18-arm64 19	IN, $1                                            | force_custom_plan  | scope
@@ -239,6 +251,10 @@ test/expected/agg/table_full_parity_1.out	d0d6398705dd71ed5a7d790b4d6f2a0d5c8861
 test/expected/agg/table_full_parity_1.out	d15865cf509f7f96b3707558d2832ac85f19c58b	17	404 |      404 | t
 test/expected/agg/table_text_match_1.out	ae4aa099ef364b58cd7b14a7c1e3281ea1eb5d52	17	no_match|none|0
 test/expected/agg/table_text_match_1.out	c282bd9fdc1442888671e390eb4d21bbca0ba028	17	rare|none|0
+test/expected/agg/two/refusal_labels_1.out	0a0bfddf655d081fe12913b52a5fac015ba398e8	17	show_refusals
+test/expected/agg/two/refusal_labels_1.out	2b08bd69ab13d7f2540762f7c689bbb2616e744f	17	show_refusals
+test/expected/agg/two/refusal_labels_1.out	d53dcbb7f2d289018ab8b69543b29542d04d7cc7	17	show_refusals
+test/expected/agg/two/refusal_labels_1.out	e4cf9513ea82a6382853ca23ba2539662bce03db	17	?column?
 test/expected/agg/unnest_int_cast_scale_1.out	0ebcce9191420918a25619f394c021983ee5b60c	17	4 | [{"sum": 6000}]                                    | t    | t
 test/expected/agg/unnest_int_cast_scale_f1_1.out	0ebcce9191420918a25619f394c021983ee5b60c	17	4 | [{"sum": 6000}]                                    | t    | t
 test/expected/agg/unstorable_values_1.out	3bebe8a72273692aa52a1e20b6f6f0e932216dbb	17	t

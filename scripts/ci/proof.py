@@ -3,7 +3,7 @@
 
 Subcommands:
   scope --base REF [--only REGEX] [--repo DIR] [--tmp-dir DIR] [--github-output FILE]
-  run   --base REF --out-dir DIR [--repo DIR]
+  run   --base REF --out-dir DIR [--repo DIR] [--format f1|f2]
   gate  --proof-result RES --pg18-tests JSON --pg18-result RES ...
   --selftest
 """
@@ -119,7 +119,12 @@ def _proof_jobs() -> int:
 # any pair enters repeat_delta in coverage-equivalence.py and is marked unstable.
 
 
-def run_proof(repo: Path, base: str, out_dir: Path) -> int:
+def run_proof(
+    repo: Path,
+    base: str,
+    out_dir: Path,
+    fmt_filter: Optional[str] = None,
+) -> int:
     """Build/validate the case ledger and run the PG18 instrumented comparison."""
     out_dir.mkdir(parents=True, exist_ok=True)
     ledger_path = out_dir / "case-ledger.json"
@@ -163,6 +168,10 @@ def run_proof(repo: Path, base: str, out_dir: Path) -> int:
         str(r.get("variant", "f2:default")).split(":", 1)[0]
         for r in sql_rows
     })
+    if fmt_filter is not None:
+        formats = [f for f in formats if f == fmt_filter]
+        if not formats:
+            return 0
     per_fmt: Dict[str, Tuple[List[str], List[str]]] = {}
     for fmt in formats:
         fmt_rows = [
@@ -623,6 +632,32 @@ sys.exit(res.returncode)
         ]
         assert new_b_measures, f"expected symmetric new-*-b repeat measure call: {flaky_calls}"
 
+        # 5e. --format f1|f2 shards run_proof to a single format while keeping
+        #     the default (no --format) measuring all formats in the ledger.
+        for only_fmt in ("f1", "f2"):
+            log_path.unlink()
+            mode_path.write_text("clean-pass", encoding="utf-8")
+            r_fmt = subprocess.run(
+                [sys.executable, "-I", str(repo / "scripts/ci/proof.py"), "run",
+                 "--base", base_sha, "--out-dir", str(root / f"out-only-{only_fmt}"),
+                 "--repo", str(fx), "--format", only_fmt],
+                capture_output=True, text=True, check=False,
+            )
+            assert r_fmt.returncode == 0, f"--format {only_fmt} should exit 0: rc={r_fmt.returncode} stderr={r_fmt.stderr}"
+            fmt_calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+            seen_fmts = {
+                c[c.index("--format") + 1]
+                for c in fmt_calls
+                if c[0] == "measure"
+            }
+            assert seen_fmts == {only_fmt}, f"--format {only_fmt} ran unexpected formats: {seen_fmts}"
+            seen_cmp = {
+                c[c.index("--variant") + 1].split(":", 1)[0]
+                for c in fmt_calls
+                if c[0] == "compare-profiles"
+            }
+            assert seen_cmp == {only_fmt}, f"--format {only_fmt} compared unexpected variants: {seen_cmp}"
+
     print("proof selftest: ok")
     return 0
 
@@ -643,6 +678,7 @@ def main(argv: List[str]) -> int:
     p_run.add_argument("--base", required=True)
     p_run.add_argument("--out-dir", required=True)
     p_run.add_argument("--repo", default=".")
+    p_run.add_argument("--format", choices=("f1", "f2"), default=None)
 
     p_gate = sub.add_parser("gate")
     p_gate.add_argument("--proof-result", required=True)
@@ -672,7 +708,7 @@ def main(argv: List[str]) -> int:
             sys.stdout.writelines(lines)
         return 0
     if args.cmd == "run":
-        return run_proof(Path(args.repo).resolve(), args.base, Path(args.out_dir))
+        return run_proof(Path(args.repo).resolve(), args.base, Path(args.out_dir), fmt_filter=args.format)
     if args.cmd == "gate":
         errs = check_gate(
             args.proof_result,

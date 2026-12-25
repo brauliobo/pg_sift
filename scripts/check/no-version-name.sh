@@ -12,6 +12,14 @@ hits() {
 		$candidate =~ s/\b(?:SIFT_TID_HASH_(?:VER_V1|V1_LOAD)|hits_v1)\b/ /g if $path =~ m{^src/col/f2/tid/hash\.[ch]$};
 		$candidate =~ s/\bper_new_row_cpu_trigger_v1\b/ /g if $path eq "bench/steps/perf_gate/measure.py";
 		$candidate =~ s{\bpostgresql\.cnpg\.io/v1\b}{ }g;
+		$candidate =~ s/\b(?:v1\/v2|SCT2\s+v6|(?:emit|open|dset|grp|w|encoded|src)_v1|read_opt_v1_footer|verify_opt_stream_v1|opt_stream_v1_and_v2\w*|v1_bias)\b/ /g if $path =~ m{^rust/crates/sift-f2-cube/};
+		$candidate =~ s/\b(?:v4\.\.v6|v6|v1\/v2|SLNG`?\s+v1|sct2_v4_v5_v6\w*|(?:raw|opts)_v6|keys_v1)\b/ /g if $path =~ m{^rust/crates/sift-f2-scope-store/};
+		$candidate =~ s/\b(?:(?:updated_)?dst_v1(?:_io)?|v1_flag)\b/ /g if $path =~ m{^(?:rust/crates/sift-col-am/src/osa\.rs|rust/crates/sift-ffi/src/r3_core_ffi/osa_order_ffi\.rs|src/agg/osa/ship\.c)$};
+		$candidate =~ s/\bv1\/v2\b/ /g if $path =~ m{^(?:rust/crates/sift-f2-compact/src/xform_wire\.rs|rust/crates/sift-f2-part/src/lookup_deps_writer\.rs)$};
+		$candidate =~ s/\bV1\/V2\/V3\b/ /g if $path =~ m{^(?:rust/crates/sift-f2-derived/src/host_io/dir_ops\.rs|rust/crates/sift-ffi/src/f2c_preagg_derived_ffi/derived_io_ffi\.rs)$};
+		$candidate =~ s/\b(?:copy_v1_slot|sift_rs_deps_writer_copy_v1)\b/ /g if $path =~ m{^(?:rust/crates/sift-f2-part/src/lookup_deps_writer\.rs|rust/crates/sift-ffi/src/r3_f2_pc_ffi/lookup_deps_writer_ffi\.rs|src/col/f2/lookup/deps_write\.c)$};
+		$candidate =~ s/\bv1_sz\b/ /g if $path eq "rust/crates/sift-f2-preagg/src/corr_apply.rs";
+		$candidate =~ s/\bv1_out\b/ /g if $path eq "rust/crates/sift-ffi/src/r3_f2as_ffi/agg_two_fill_ffi.rs";
 		my $format1 = qr{
 			(?:^|[^[:alnum:]])v1_ | _v1\b | _v1_ | /v1(?:/|$) | \bv1/
 			| (?i:\b(?:sift|engine|format[ -]?1|format)\s+v1\b|\.name\s*=\s*"v1")

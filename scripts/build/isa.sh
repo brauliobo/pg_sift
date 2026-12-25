@@ -16,7 +16,12 @@ esac
 [[ $(uname -m) == x86_64 ]] || { echo "isa_check: skipped, the POPCNT baseline is an x86-64 rule (NEON is part of the AArch64 baseline)"; exit 0; }
 out=${SIFT_BUILD_DIR:-}
 [[ -n $out || -n $(compgen -G 'src/*/*.o' || true) || ! -f .build-dir ]] || out=$(<.build-dir)
-objects=("${out:+$out/}"src/*/*.o "${out:+$out/}"src/*/*/*.o "${out:+$out/}"src/*/*/*/*.o)
-[[ -e ${objects[0]} ]] || { echo "isa_check: no objects in ${out:+$out/}src/, build first"; exit 1; }
+objects=()
+if [[ -d ${out:+$out/}src ]]; then
+	while IFS= read -r obj; do
+		objects+=("$obj")
+	done < <(find "${out:+$out/}src" -name '*.o' | sort)
+fi
+(( ${#objects[@]} > 0 )) || { echo "isa_check: no objects in ${out:+$out/}src/, build first"; exit 1; }
 scripts/build/isa-scan.sh --budget-kib 150 "${objects[@]}" pg_sift.so || { echo "isa_check: FAIL"; exit 1; }
 echo "isa_check: ok, ${#objects[@]} objects and pg_sift.so have no POPCNT, BMI or vector instruction outside the vector levels and the clones of core/fmv.h, no libgcc popcount helper, no libgcc_s, no exported IFUNC"

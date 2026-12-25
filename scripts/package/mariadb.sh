@@ -48,7 +48,7 @@ build() { # build REF OUTDIR
 	local ref=$1 out ver epoch src work name s; mkdir -p "$2" && out=$(cd "$2" && pwd)
 	ver=$(version "$ref"); epoch=$(git -C "$REPO" log -1 --format=%ct "$ref"); name=sift-mariadb-$ver-linux-$ARCH
 	src=$(mktemp -d -p "$TMP"); work=$(mktemp -d -p "$TMP")
-	git -C "$REPO" archive "$ref" mariadb src sqlite/host scripts LICENSE NOTICE | tar x -C "$src"
+	git -C "$REPO" archive "$ref" mariadb src sqlite/host rust scripts LICENSE NOTICE | tar x -C "$src"
 	local apt_args=()
 	if [[ -n ${APT_CACHE_DIR:-} ]]; then
 		mkdir -p "$APT_CACHE_DIR"

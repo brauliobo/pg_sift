@@ -52,20 +52,29 @@ def check(src, makefile, root):
     members = core(makefile)
     portable = set(listed(os.path.join(src, "portable.list")) + listed(os.path.join(src, "portable-col.list")))
     read = lambda p: open(p).read()
+    bad = []
+    present = []
     held = set()
     for c in members:
-        held |= set(definitions(read(os.path.join(src, c + ".c"))))
+        p = os.path.join(src, c + ".c")
+        if not os.path.exists(p):
+            bad.append(f"CORE in test/fuzz/Makefile lists {c}, but {c}.c does not exist: remove {c} from CORE")
+            continue
+        present.append(c)
+        held |= set(definitions(read(p)))
     for s in SHIMS:
         p = os.path.join(root, s)
         if os.path.exists(p):
             held |= set(definitions(read(p)))
     outside = {}
-    for p in sorted(portable - set(members)):
-        for name, static in definitions(read(os.path.join(src, p + ".c"))).items():
+    for p in sorted(portable - set(present)):
+        path = os.path.join(src, p + ".c")
+        if not os.path.exists(path):
+            continue
+        for name, static in definitions(read(path)).items():
             if not static and name not in held:
                 outside.setdefault(name, p)
-    bad = []
-    for c in members:
+    for c in present:
         for name in sorted(calls(read(os.path.join(src, c + ".c"))) & set(outside)):
             bad.append(f"{c}.c calls {name}, defined in {outside[name]}.c, which test/fuzz/Makefile does not list in CORE: add {outside[name]} to CORE")
     return bad
@@ -83,6 +92,9 @@ def selftest():
         w("test/fuzz/Makefile", "CORE = col/a\nOBJ = x\n")
         bad = check(os.path.join(d, "s"), os.path.join(d, "test/fuzz/Makefile"), d)
         assert len(bad) == 1 and "helper" in bad[0] and "add col/b to CORE" in bad[0], bad
+        w("test/fuzz/Makefile", "CORE = col/a col/b col/gone\nOBJ = x\n")
+        bad = check(os.path.join(d, "s"), os.path.join(d, "test/fuzz/Makefile"), d)
+        assert len(bad) == 1 and "col/gone" in bad[0], bad
         w("test/fuzz/Makefile", "CORE = col/a col/b\nOBJ = x\n")
         assert check(os.path.join(d, "s"), os.path.join(d, "test/fuzz/Makefile"), d) == []
     print("check-fuzz-core selftest: ok")

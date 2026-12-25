@@ -1,1 +1,1 @@
-core/shm_cache	src/col/am/am.c:col_translatestrategy src/col/am/options.c:show_open_stats
+core/shm_cache	src/col/am/options_test.c:show_open_stats src/col/am/router_pg.c:col_translatestrategy

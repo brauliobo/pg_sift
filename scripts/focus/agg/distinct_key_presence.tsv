@@ -1,1 +1,1 @@
-agg/distinct_key_presence	src/agg/plan/distinct_key.c:mutate_distinct_key src/agg/plan/distinct_key.c:sift_agg_distinct_key_presence src/agg/plan/distinct_key.c:walk_distinct_keys
+agg/distinct_key_presence	src/agg/plan/pg_hooks.c:mutate_distinct_key src/agg/plan/pg_hooks.c:sift_agg_distinct_key_presence src/agg/plan/pg_hooks.c:walk_distinct_keys

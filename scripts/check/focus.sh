@@ -145,7 +145,7 @@ def check(root, tables, pins, moved):
         for l in open(pins[0], encoding="utf-8"):
             if l.strip() and not l.startswith("#"):
                 pinned.setdefault(l.split("\t")[0], set()).update(l.split("\t")[1].split())
-        for f in sorted({"src/core/errctx.c", "src/core/errctx.h"} | scope):
+        for f in sorted({"src/core/errctx.h"} | scope):
             for t in sorted(ctx - pinned.get(f, set())):
                 bad.setdefault((os.path.basename(pins[0]), f, "does not name a test whose expected output has a sift CONTEXT line"), set()).add(t)
     return bad

@@ -150,13 +150,13 @@ if [[ $MODE == --selftest ]]; then
 		[[ $got_fx == 'T t_pin|H src/x/new_move.c' ]] || { echo "FAIL: focus_select hot maps back to orig file: got '$got_fx'"; bad=1; }
 		got_fx=$(REPO=$ST/focus-fix focus_file_tests src/x/new_move.c src/x/split/part.c src/x/ren.c | paste -sd'|' -)
 		[[ $got_fx == 't_pin|t_old|t_rename|t_split' ]] || { echo "FAIL: focus_file_tests move/split/rename/pin order: got '$got_fx'"; bad=1; }
-		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/plan/cte_read_body.c:clear_cte_memo) == *'T agg/preagg_zero_copy_cells'* ]] || { echo "FAIL: focus_select misses renamed/moved CTE token"; bad=1; }
-		[[ installcheck-agg/preagg_zero_copy_cells =~ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/plan/cte_read_body.c:clear_cte_memo) ]] || { echo "FAIL: focus_regex misses moved CTE token"; bad=1; }
-		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/refuse.c:agg_arm_begin) == *'H src/agg/refuse.c'* ]] || { echo "FAIL: focus_select misses hot marker for src/agg/refuse.c:agg_arm_begin"; bad=1; }
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/plan/cte_read_body.c:sift_cte_body_may_raise) == *'T agg/preagg_zero_copy_cells'* ]] || { echo "FAIL: focus_select misses renamed/moved CTE token"; bad=1; }
+		[[ installcheck-agg/preagg_zero_copy_cells =~ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/plan/cte_read_body.c:sift_cte_body_may_raise) ]] || { echo "FAIL: focus_regex misses moved CTE token"; bad=1; }
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/host_pg/plan_bridge_refuse.c:sift_agg_refuse_init) == *'H src/host_pg/plan_bridge_refuse.c'* ]] || { echo "FAIL: focus_select misses hot marker for src/host_pg/plan_bridge_refuse.c:sift_agg_refuse_init"; bad=1; }
 		# the assertions family of a pull request: the tests that run workers exist, and the file that starts them is a trigger
 		n=0; for f in $(cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||" | LC_ALL=C sort); do [[ installcheck-${f%.sql} =~ $ASSERT_JOBS ]] && n=$((n + 1)); done
 		(( n >= 20 )) || { echo "FAIL: the assertions family ASSERT_JOBS selects $n regression tests, want 20 or more"; bad=1; }
-		grep -qE "$ASSERT_MARK" "$REPO/src/core/parbuild.c" || { echo "FAIL: src/core/parbuild.c, which starts workers, is no trigger of the assertions family (ASSERT_MARK)"; bad=1; }
+		grep -qE "$ASSERT_MARK" "$REPO/src/host_pg/core_worker_par.c" || { echo "FAIL: src/host_pg/core_worker_par.c, which starts workers, is no trigger of the assertions family (ASSERT_MARK)"; bad=1; }
 		# the fast tier: a source file runs the tests of its own area (src/agg: not the ones only the table area owns), a core file all of them
 		fast_agg=$(areas_fast_regex src/agg/exec.c) fast_core=$(areas_fast_regex src/core/ops.c)
 		fast_fsm=$(areas_fast_regex src/core/f2/fsm/reclaim.c)

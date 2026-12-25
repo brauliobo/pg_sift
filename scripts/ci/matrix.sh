@@ -97,8 +97,8 @@ pg_entries=$(jq -c --argjson img "$images" --argjson sb8 "$sb8" --arg previous "
 		 prev_bin: (if $reuse_prev then $pbin else "" end),
 		 builds: ([{name: "testing", flavors: "testing"}]
 			+ (if $fuzz | split(" ") | index($bin) then [{name: "fuzz", flavors: "fuzz"}] else [] end)
-			+ (if $need_release then [{name: "release", flavors: (if $need_sb8 then "release sb8" else "release" end)}]
-				 elif $need_sb8 then [{name: "sb8", flavors: "sb8"}] else [] end)
+			+ (if $need_release then [{name: "release", flavors: "release"}] else [] end)
+			+ (if $need_sb8 then [{name: "sb8", flavors: "sb8"}] else [] end)
 			+ (if $need_prev and ($reuse_prev | not) then [{name: "prev-pg", flavors: "testing", pg: ($pg - 1)}] else [] end) | map(. + $i))}]' <<<"$m")
 jq -r '
 	def by_bin($b): (map(select(.bin == $b)) | .[0]) // {builds: [], tests: [], prev_bin: ""};

@@ -3,3 +3,14 @@ tap-shell-maint/drain_db_rename tap-shell-maint/sched_reload tap-shell-col/proj_
 installcheck-maint/f2_shrink_blocked_by_reports_snapshot
 installcheck-maint/plan_spilled_spool
 installcheck-maint/health_derived_lag_pending_is_ok
+# F2-only: creates 120 parts and a granule preagg with basic option (refused on F1).
+installcheck-maint/lookup_plan_budget
+installcheck-maint/compact_lowmem_granules
+# F2-only: creates a derived sift_preagg over a Format 2 base index (refused on F1).
+installcheck-maint/derived_maintain_reclaim_loop
+# F2-only: tests parallel lineage split of a derived granule sift_preagg over a Format 2 base index.
+installcheck-maint/preagg_parallel_lineage_split
+# F2-only: creates a derived sift_preagg over a Format 2 base index.
+installcheck-maint/history
+# F2-only: creates a derived sift_preagg over a Format 2 base index.
+installcheck-maint/workers_observability

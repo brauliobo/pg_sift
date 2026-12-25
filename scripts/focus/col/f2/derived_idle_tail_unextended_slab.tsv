@@ -1,0 +1,1 @@
+col/f2/derived_idle_tail_unextended_slab	src/col/f2/derived/idle_tail.c:rehome_tail_meta_slabs src/col/f2/derived/idle_tail.c:sift_derived_move_idle_tail src/col/f2/derived/idle_tail.c:sift_derived_reclaim_after src/col/f2/derived/idle_tail.c:sift_derived_tail_cut src/core/f2/fsm/ffi_bridge.c:sift_fsm_effective_high_water src/core/f2/fsm/pg_ext.c:sift_fsm_move_meta_below

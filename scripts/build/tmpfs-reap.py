@@ -4,6 +4,8 @@
   python3 -I scripts/build/tmpfs-reap.py --builds DIR --perf DIR --shm DIR --tmp DIR [--build-ttl MIN] [--dry-run] [--verbose]
   python3 -I scripts/build/tmpfs-reap.py --selftest
 
+  stale    (--stale DIR, scripts/build/rust.sh) a directory of DIR that records its checkout in .sift-checkout: its build output (BUILT) is removed when
+           the checkout is gone and nothing changed for an hour; its cargo incremental caches alone after SIFT_INCREMENTAL_IDLE_DAYS (7) idle; directories without the record stay
   builds   a directory of DIR (one checkout's builds) whose checkout is gone or where nothing changed for --build-ttl minutes (60), that no process has as its
            working directory, names on its command line, holds open or maps (a loaded .so)
   perf     the runs of the perf gates that died and their templates unused for an hour (scripts/perf/gate.py clean_stale)
@@ -38,6 +40,7 @@ DSM_MAGIC = struct.pack('<I', 0x9a503d32)
 DSM_MIN_AGE = 300
 PERF_TTL = 3600
 CORPUS_TTL, STRAY_TTL = 900, 3600
+BUILT = ('cargo', 'src', 'gen', '.sift-checkout')
 MANAGED = {'sift-wt', 'sift-pg', 'sift-build', 'sift-ccache', 'sift-ccache-bin', 'sift-budget-fail', 'sift-perf-gate'}
 
 
@@ -138,10 +141,24 @@ def strays(root, rules, procs, uid=None):
     return found
 
 
-def orphan(d):
-    """The checkout the builds were made from (.repo, scripts/pgtest.sh install) is gone."""
-    repo = d / '.repo'
+def orphan(d, marker='.repo'):
+    """The checkout the builds were made from (.repo, scripts/pgtest.sh install; .sift-checkout, scripts/build/rust.sh) is gone."""
+    repo = d / marker
     return repo.is_file() and not Path(repo.read_text()).is_dir()
+
+
+def stale(root, procs, ttl_min=60, idle_days=7):
+    """What to remove of the build directories in root that record their checkout (.sift-checkout; others are never touched): what the build wrote there (as
+    `make clean`, and nothing else kept in it) when the checkout is gone, its incremental caches when nothing changed in it for idle_days; nothing a process uses."""
+    now, found = time.time(), []
+    for d in sorted(p.parent for p in Path(root).glob('*/.sift-checkout')):
+        if procs.uses(d):
+            continue
+        if orphan(d, '.sift-checkout'):
+            found += [p for n in BUILT if (p := d / n).exists()] if idle(d, now - ttl_min * 60) else []
+        elif idle(d, now - idle_days * 86400):
+            found += sorted(d.glob('cargo/*/incremental'))
+    return found
 
 
 def builds(root, ttl_min, procs):
@@ -185,6 +202,7 @@ def remove(paths, dry, why):
 def main(argv):
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     p.add_argument('--builds')
+    p.add_argument('--stale')
     p.add_argument('--perf')
     p.add_argument('--shm')
     p.add_argument('--tmp')
@@ -198,6 +216,8 @@ def main(argv):
     procs = Procs()
     if a.builds and Path(a.builds).is_dir():
         remove(builds(a.builds, a.build_ttl, procs), a.dry_run, f'checkout gone or idle {a.build_ttl} min, used by no process')
+    if a.stale and Path(a.stale).is_dir():
+        remove(stale(a.stale, procs, idle_days=int(os.environ.get('SIFT_INCREMENTAL_IDLE_DAYS', 7))), a.dry_run, 'checkout gone, or idle')
     if a.perf and Path(a.perf).is_dir() and not a.dry_run:
         gate.clean_stale(Path(a.perf), PERF_TTL)
     if a.shm:
@@ -260,6 +280,23 @@ class Selftest(unittest.TestCase):
         with unittest.mock.patch(__name__ + '.Procs', self.procs):
             self.assertEqual(main(['--builds', str(b)]), 0)
         self.assertEqual(sorted(d.name for d in b.iterdir()), ['arg', 'cwd', 'fresh', 'gone-used', 'mapped', 'open'])
+
+    def test_stale(self):
+        b = self.t / 'build'
+        owners = {'gone': 'no-checkout', 'gone-used': 'no-checkout', 'gone-fresh': 'no-checkout', 'idle': '.', 'live': '.', 'unmarked': None}
+        for n, owner in owners.items():
+            self.make(b / n / 'cargo' / 'sift-opt' / 'incremental' / 'unit', age=0 if n in ('gone-fresh', 'live') else 30 * 86400)
+            if owner:
+                (b / n / '.sift-checkout').write_text(str(self.t / owner))
+            for d in [b / n, *(b / n).rglob('*')]:
+                if n not in ('gone-fresh', 'live'):
+                    os.utime(d, (0, 0))
+        (b / 'gone' / 'notes.log').write_text('kept')
+        os.utime(b / 'gone' / 'notes.log', (0, 0))
+        os.utime(b / 'gone', (0, 0))
+        self.hold('', cwd=b / 'gone-used')
+        found = stale(b, self.procs())
+        self.assertEqual([str(p.relative_to(b)) for p in found], ['gone/cargo', 'gone/.sift-checkout', 'idle/cargo/sift-opt/incremental'])
 
     def test_segments(self):
         s = self.t / 'shm'

@@ -1,143 +1,76 @@
 # rule	path	function	fingerprint	reviewed bound
-lookup-walk	src/agg/dim_cache.c	ent_find	400ba000f0761f77	One pass over resident dimensions at plan setup, outside row processing.
-lookup-walk	src/agg/join/raise_order.c	probe_raises_unsafe	395a84698eea47ed	Planner-time pass over at most SIFT_STAR_MAX_KEYS join keys per dimension.
-lookup-walk	src/agg/join/raise_order.c	probe_raises_unsafe	d58afa3f6767b77b	Planner-time pass over at most SIFT_STAR_MAX_DIMS dimensions.
-lookup-walk	src/bm25/estimate.c	memo_find	d55617b9d5184aae	One pass per planner estimate over cached estimates admitted by the cache budget.
+lookup-walk	src/col/f2/agg/two_preagg_comp.c	two_preagg_lookup_rows	162acac01120980e	bounded by SIFT_STAR_MAX_DIMS
 lookup-walk	src/col/f2/preagg/am.c	sift_preagg_request_lookup	d6d731c923e4227a	Indexed pg_depend scan over preagg indexes depending on this lookup journal.
-lookup-walk	src/col/f2/scope/twohop.c	probe_via	4fb19b10d14422b4	next_group advances the sorted cursor once per distinct group.
-lookup-walk	src/col/f2/tid/hash.c	sift_tid_hash_find	3964149294b2de9f	Validates O(1)-expected hits returned by one TID hash bucket lookup.
-lookup-walk	src/col/f2/tid/hash.c	sift_tid_hash_probe	343716212f097cc6	Probes O(1)-expected hits returned by one TID hash bucket lookup.
-lookup-walk	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	41d887f406de79c0	Outer cursor advances g0=g1 over disjoint granule runs in sorted vfy[].
-lookup-walk	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	ebefacc9b8ffbd31	Inner loop verifies candidates within a single granule run [g0, g1).
-lookup-walk	src/col/like/simd.c	sift_like_find_twoway	866a121e991c0bfc	Crochemore-Perrin Two-Way linear O(hlen) substring scan (aperiodic needle).
-lookup-walk	src/col/like/simd.c	sift_like_find_twoway	9c078f7a430d57e6	Crochemore-Perrin Two-Way linear O(hlen) substring scan (periodic needle).
-lookup-walk	src/core/cacheindex.h	container_lookup	9f4242978405409b	One hash bucket, resized when the number of containers reaches capacity.
-lookup-walk	src/core/cacheindex.h	find_any_tracked_entry	0a7b894591cc2273	One hash bucket, resized when the number of tracked entries reaches capacity.
-nested-rescan	src/col/f2/compact/plan.c	plan_groups	15985265a9f83367	One pass per hot or cold tier, with levels bounded by the on-disk level field.
 nested-rescan	src/col/f2/format_test.c	scan_live_parts	a239036e9054b774	Test-only SRF walking each partition and its live parts once.
-nested-rescan	src/col/f2/tid/hash.c	sift_tid_hash_check	3915764ca4b2f29b	Disjoint CHECK_CHUNK slices advancing across nrows in linear order.
-nested-rescan	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	c18312badf41b818	Advances u0=u1 in disjoint SIFT_SPARSE_SLOT_WINDOW chunks.
-nested-rescan	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	5c9532cf33e53f5a	Scans a single hash bucket of O(1) expected load per candidate.
+nested-rescan	src/col/f2/preagg/build_read.c	encode_dictionaries	cb9c7d97b95103fa	One pass over at most SIFT_GRANULE_ROWS rows per dictionary leaf.
+nested-rescan	src/col/f2/preagg/contrib_tree.c	sift_preagg_contrib_tree_build	ad0866f5b8813946	Outer loop is bounded by SIFT_CONTRIB_MAX_LEVELS (5) and buckets partition cur into disjoint fanout-16 slices.
+nested-rescan	src/col/f2/preagg/merge.c	sift_preagg_merge_inputs	0c441228960377a3	Outer loop over at most SIFT_PREAGG_MAX_CUBES cubes, inner loop over n parts.
+nested-rescan	src/col/f2/vacuum/plan.c	sift_f2_vac_plan_partition	e282eef54452f400	Light plans only: each single-part group finds its part once among the parts of one partition, groups bounded by the plan budget.
+unbounded-loop	src/agg/join/join.c	join_raw_next_pair	b92aa80577fe7866	State machine advances batch/probe cursor and returns on EOF or next pair.
+unbounded-loop	src/agg/plan/cte_read.c	lateral_nonempty_rarg	07868d1b9a63004f	Each iteration descends one nested lateral subquery with a single FROM item, terminating at its leaf.
+unbounded-loop	src/col/f1/wbuf/pg.c	r3_b_write_row_try	8e2bf8e0bdd9f3d0	Advances done by at least one chunk per page until remaining payload length reaches zero.
+unbounded-loop	src/col/f2/agg/two_preagg_shared.c	two_preagg_pull	06bbf9ba277cefad	Iterates once per raw star partition returned by sift_agg_star_next_raw.
 unclassified-walk	src/agg/dim_cache.c	dimcache_inval	43f187d383af137d	One mark per dimension entry on a catalog invalidation.
-unclassified-walk	src/agg/dim_cache.c	ent_retire	27ab69b0e0300fdc	One invalidation pass over dimension entries, retiring each matching entry.
-unclassified-walk	src/agg/exists_plan.c	add_dims	f66b3a7b9bdcdb7e	Planner-time pass over at most SIFT_STAR_MAX_DIMS EXISTS subplan dimensions.
-unclassified-walk	src/agg/exists_plan.c	collect_rel_on_clauses	b558285b0cd5abfc	Planner-time pass over one relation's baserestrictinfo clauses in an EXISTS subplan.
-unclassified-walk	src/agg/exists_plan.c	collect_rel_on_clauses	d663e999f01afead	Planner-time pass over one relation's joininfo clauses in an EXISTS subplan.
-unclassified-walk	src/agg/exists_plan.c	quals_of	46fd39b63ffca1ab	Planner-time pass over joininfo clauses of EXISTS subplan relations.
-unclassified-walk	src/agg/exists_plan.c	quals_of	b870e3d355a64f92	Planner-time pass over at most SIFT_STAR_MAX_DIMS + 1 EXISTS subplan relations.
-unclassified-walk	src/agg/exists_plan.c	quals_of	e01fbb1fe2a9f0b1	Planner-time pass over at most SIFT_STAR_MAX_DIMS EXISTS subplan dimensions.
-unclassified-walk	src/agg/plan/cte_hoist.c	collect_deferred_walker	46dd62bb28f0d0f1	Planner-time pass over query rtable entries collecting deferred fence RTEs.
-unclassified-walk	src/agg/plan/cte_hoist.c	collect_q_jsonb_srf_exprs	90342c023054a6e8	Planner-time pass over query rtable entries collecting JSONB SRF expressions.
-unclassified-walk	src/agg/plan/cte_read_eval.c	sift_cte_quiet_own_raises_ok	3f984e790948af99	Planner-time pass over query rtable entries checking raise safety.
-unclassified-walk	src/agg/plan/cte_read_eval.c	subq_has_lateral_jsonb_srf	ca37b504ba637874	Planner-time pass over subquery rtable entries detecting lateral JSONB SRFs.
-unclassified-walk	src/agg/plan/cte_read_eval.c	tlist_raising_ok	38c478f0fff41a7b	Planner-time pass over query targetList entries checking raising expressions.
+unclassified-walk	src/agg/exists_rel.c	sift_agg_exists_plain_rel_dim	afaaedf5b7c5a774	Planner-time pass over joininfo clauses of one EXISTS plain relation dimension.
+unclassified-walk	src/agg/join/shape.c	sift_agg_join_make_dims	8876fb686195cbf9	Planner-time pass over join_info_list special joins of one query block.
+unclassified-walk	src/agg/join/td_order.c	nonjunk_tle_nth	e27bf058934c6b81	Planner-time pass over one query targetList to locate the Nth non-junk entry.
+unclassified-walk	src/agg/join/td_order.c	pk_lead_matches_expr	06ff1972cf93463c	Planner-time pass over EquivalenceMembers of one leading PathKey EquivalenceClass.
+unclassified-walk	src/agg/join/td_order.c	td_upper_useful_paths	4a7eab4de99c808d	Planner-time pass over parent query targetList to find the leading ORDER BY column.
+unclassified-walk	src/agg/join/td_order.c	td_upper_useful_paths	19eb4a56b7761c58	Planner-time pass over guarded upper paths to find the cheapest total-cost path.
+unclassified-walk	src/agg/join/td_order.c	td_upper_useful_paths	6f81590af057b7c1	Planner-time pass over guarded upper paths to keep cheapest and order-useful paths.
+unclassified-walk	src/agg/plan/adaptive_keys.c	adaptive_ext_impl	b953fdea33a90a19	Planner-time pass over subplans list to locate a matching CTE SubPlan by name.
+unclassified-walk	src/agg/plan/cte_read_eval.c	sift_pg_eval_op	f30b4bca71bf07af	Planner-time pass over a query's qual clauses to check level-0 aggregate references.
+unclassified-walk	src/agg/plan/cte_read_eval.c	sift_pg_eval_op	91f9ef424b7ff305	Planner-time pass over an expression list to check level-0 aggregate references.
+unclassified-walk	src/col/f2/lookup/decl.c	simplify_notnull_coalesce_mutator	3d80b4df192cc697	Planner-time pass over arguments of one CoalesceExpr in a list_lookup WHERE predicate.
+unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_from_covers_uncond	94dac8be7470799e	Recursion visits each child of the current FROM expression once.
+unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_groups_raise	81c128e24a58741b	One pass over the current query range table or groupClause checking group expression safety.
+unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_sub_quals_ok	2f61da0704ddf0d5	One pass over the implicit AND clauses of this subquery.
+unclassified-walk	src/agg/plan/cte_read_left.c	run_left_rs	c8ea670857aa7af7	Copies at most 64 stack pointers and tracked bitmapset members per planner call.
 unclassified-walk	src/agg/plan/cte_read_props.c	sift_cte_series_query_safe	87cfff638a993e23	Planner-time pass over generate_series CTE targetList entries.
-unclassified-walk	src/agg/plan/having_filter.c	expr_null_on_empty	a71998442fc2942a	Planner-time pass over strict operator or function arguments checking NULL-on-empty aggregates.
-unclassified-walk	src/agg/plan/having_filter.c	having_rejects_empty	85561504b2b0dcf9	Planner-time pass over top-level HAVING conjuncts checking empty-group rejection.
-unclassified-walk	src/agg/plan/having_filter.c	push_having_filter	5cc0b4cb4d358eb1	Planner-time pass over one aggregate FILTER conjuncts removing pushed shared predicates.
-unclassified-walk	src/agg/plan/having_filter.c	push_having_filter	79cfe9c8b45f0de9	Planner-time pass over collected Aggrefs stripping pushed shared FILTER conjuncts.
-unclassified-walk	src/agg/plan/having_filter.c	push_having_filter	94743730a65f8db3	Planner-time pass over shared FILTER conjuncts appending non-duplicate WHERE quals.
-unclassified-walk	src/agg/plan/having_filter.c	query_quiet_for_filter_push	4ff11f278bcb654e	Planner-time pass over query rtable entries checking security quals and raising RTEs.
-unclassified-walk	src/agg/plan/having_filter.c	shared_filter_conjuncts	40e04b1021df7e9a	Planner-time pass over collected Aggrefs intersecting shared FILTER conjuncts.
-unclassified-walk	src/agg/plan/having_filter.c	shared_filter_conjuncts	b8daff3e69d07711	Planner-time pass over shared FILTER conjuncts intersecting with one Aggref filter.
-unclassified-walk	src/agg/plan/key_push.c	group_key_of	99c66db3a187ef2f	Planner-time pass over query groupClause entries matching an output key.
-unclassified-walk	src/agg/plan/key_push.c	keys_of	edf674a090b760c8	Planner-time pass over inner join quals finding a key equality for one relation pair.
 unclassified-walk	src/agg/plan/key_push.c	sift_agg_key_push	688582a0ec18d902	Planner-time pass over inner-joined relations pairing key tables with a grouped subquery.
 unclassified-walk	src/agg/plan/key_push.c	sift_agg_key_push	8f9b63cefa802749	Planner-time pass over inner-joined relations finding grouped subqueries.
 unclassified-walk	src/agg/plan/key_push.c	sift_agg_key_push	92a8cc1cf672ff10	Planner-time pass over top-level quals finding IN/EXISTS key sublinks for a window subquery.
-unclassified-walk	src/agg/plan/key_push.c	sublink_keys_of	6360f5bef01f84ea	Planner-time pass over single-column IN sublink targetList entries.
-unclassified-walk	src/agg/plan/key_push.c	sublink_keys_of	736b8835c977f6e2	Planner-time pass over EXISTS sublink WHERE conjuncts splitting tie and filter quals.
-unclassified-walk	src/agg/plan/key_push.c	window_isolates_key	2a7c016d1edfd203	Planner-time pass over one WindowClause partitionClause entries checking key membership.
-unclassified-walk	src/agg/plan/key_push.c	window_isolates_key	f71e3b7481caba4a	Planner-time pass over query windowClause entries verifying partition isolation.
-unclassified-walk	src/agg/plan/key_push.c	window_sub_quiet	3937712b156c80e4	Planner-time pass over query windowClause frame offsets checking volatility.
-unclassified-walk	src/bm25/analyze/ts.c	slot_memo	6704966f4dec8636	One lookup per analyzer setup over resident configuration slots.
-unclassified-walk	src/bm25/estimate.c	sift_estimate_drop_file	a276cfba5285a5f5	One purge per file over resident estimates.
-unclassified-walk	src/col/dictcache.c	dict_evict_all	653db8903c2db7f3	Full eviction consumes each eligible dictionary once.
-unclassified-walk	src/col/f1/track/drop.c	sift_col_track_clean_orphans	838c1f41c24ff1a4	One pass over orphaned track_changes triggers on one table during cleanup.
-unclassified-walk	src/col/f1/track/track.c	can_reuse_origin	7eb45d416aacf2a2	One pass over the per-event track_changes triggers of one origin index.
-unclassified-walk	src/col/track_hear.c	hear_swap_xact	26cc3f3783a0d795	One pass over the track_changes triggers of one swapped index at REINDEX CONCURRENTLY commit.
-unclassified-walk	src/col/track_hear.c	hear_swap_xact	d046485d24db5a88	One pass over pending trigger swaps of one REINDEX CONCURRENTLY statement.
-unclassified-walk	src/col/track_hear.c	sift_col_hear_defer_swap	a0d0bc900509712b	One pass over the track_changes triggers of one newly built copy index.
+unclassified-walk	src/agg/plan/pg_hooks.c	plan_walk	dd79c2407b5934c0	Depth-guarded single pass over PostgreSQL Plan tree nodes.
+unclassified-walk	src/agg/scope/cover.c	sift_agg_scope_match_mat_cte	df1c761decd0dbbf	Walks one query's top-level WHERE quals once during planning.
+unclassified-walk	src/agg/scope/path.c	sift_agg_scope_summary_groups	8b7201cda6981b5b	Planner-time pass over query GROUP BY clauses estimating scope summary output groups.
+unclassified-walk	src/agg/unnest/month_shift.c	month_inv_list	c3efbf6b33f63061	Planner-time recursive pass over expression argument list.
+unclassified-walk	src/host_pg/bm25_ts.c	slot_memo	6704966f4dec8636	One lookup per analyzer setup over resident configuration slots.
+unclassified-walk	src/col/f2/agg/map_preagg_dim.c	init_jexpr	215ff19fc01c4a1b	Bounded by SIFT_AGG_MAX_KEYS joined expressions per statement.
+unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	3840842e0c13e7da	One pass over the query scan quals to detect parameter references.
+unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	ecd3746966d09d53	One pass over the query scan quals to substitute dummy parameter constants.
 unclassified-walk	src/col/f2/tier/policy.c	opened_for	1208dc70f1e75f05	Reclaim retired locations and select a policy in one pass over open slots.
 unclassified-walk	src/col/f2/tier/policy.c	policies_evict_all	95d25b9a2a31c5e3	Closing the policy cache consumes each open slot once.
 unclassified-walk	src/col/f2/tier/policy.c	revalidate	2d387ac90f8cb4e8	One pass over open policies on a policy version change.
-unclassified-walk	src/col/scope/make.c	journal_subxact	d1f1daa296e4dfa8	One pass per subtransaction event over pending journals.
-unclassified-walk	src/col/scope/make.c	sift_scope_journals_validate	5bc0d65402af5d45	Validation releases each pending journal once.
-unclassified-walk	src/core/f2/manifest/log.c	sift_source_next	01d647b33dce5b63	Bounded cursor advancing once per checkpoint or delta page in the manifest chain.
-unclassified-walk	src/table/f2/col_delta/mapcache.c	slot_clear_maps	eee97bc818f85a29	Slot teardown detaches each map once before resetting its context.
-unclassified-walk	src/table/f2/gcache.c	bcache_invalidate	7f4cc2eecbf07c50	One pass over eligible block entries per invalidation.
-unclassified-walk	src/table/f2/gcache.c	fcache_invalidate	69e73e5707c2e772	One pass over eligible file entries per invalidation.
-unclassified-walk	src/table/f2/gcache.c	sift_f2_gcache_forget	271b62583543b7d7	Relation teardown visits each eligible entry once in its own cache.
-unclassified-walk	src/table/f2/gcache.c	sift_f2_gcache_forget	973854f8eb19a17f	Relation teardown visits each eligible entry once in its own cache.
-lookup-walk	src/col/f2/agg/two_preagg_comp.c	two_preagg_lookup_rows	162acac01120980e	bounded by SIFT_STAR_MAX_DIMS
-nested-rescan	src/agg/exists_plan.c	disjoint_values_ranges	dc6254cfe8486057	The VALUES list is rejected above 64 ranges, limiting overlap checks to 2016 pairs.
-unclassified-walk	src/agg/exists_raise.c	left_dim_referenced_by_emptying	cc52e9d870ef121d	Planner-only traversal of jd->on for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	661cf19cbb231196	Planner-only traversal of sh->resid for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	bdce7d4df573098a	Planner-only traversal of rels for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	f4fb5d60348c6db6	Planner-only traversal of rels for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	6d93ddbe8b69d4c4	Planner-only traversal of rel->baserestrictinfo for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	81d28bcf2c57063d	Planner-only traversal of jd->on for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	5b3b1e65ca81a315	Planner-only traversal of rel->baserestrictinfo for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	53b24a344e44979e	Planner-only traversal of rel->joininfo for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	e6148fc1f292c54d	Planner-only traversal of root->eq_classes for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	9a13f0177bf6d4ad	Planner-only traversal of ec->ec_sources for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	891137c42aca9f93	Planner-only traversal of ec->ec_members for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	e95f284fd941f418	Planner-only traversal of rels for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	keys_covers_outer_filters	e42162d09ec0cc22	Planner-only traversal of eqs for the current EXISTS proof.
-unclassified-walk	src/agg/exists_raise.c	sift_agg_keyed_dim_may_raise	bb687a27978d0b81	Planner-only traversal of keys_root->parse->rtable for the current EXISTS proof.
-unbounded-loop	src/agg/plan/cte_read.c	lateral_nonempty_rarg	07868d1b9a63004f	Each iteration descends one nested lateral subquery with a single FROM item, terminating at its leaf.
-unclassified-walk	src/agg/plan/cte_read.c	query_own_raises	2694907107085ce8	One pass over the current query range table during CTE inspection.
-unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_groups_raise	81c128e24a58741b	One pass over the current query range table or groupClause checking group expression safety.
-unclassified-walk	src/agg/plan/cte_read_body.c	union_all_strip_arm_where	26845610d2f700b7	Planner inspection walks the remaining UNION arm range table once.
-unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_sub_quals_ok	2f61da0704ddf0d5	One pass over the implicit AND clauses of this subquery.
-unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_from_covers_uncond	94dac8be7470799e	Recursion visits each child of the current FROM expression once.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	e86b3afa57bfa45d	Each growth doubles the memo capacity until this vector fits below the load limit.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	9e2950b0686c14b9	Linear probing stops at the first empty slot in a table grown at 70 percent occupancy.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	b11280c9dd5056cc	One pass over the current vector of at most SIFT_VEC_LEN rows or its distinct misses.
-lookup-walk	src/agg/star/lazy_probe.c	shared_lookup	5dc1c6a94b38895f	At most SIFT_STAR_MAX_PAY payload columns per shared cache hit.
-lookup-walk	src/agg/star/lazy_probe.c	shared_lookup	06cadd3866cae330	At most SIFT_STAR_MAX_PAY payload columns populated from the fetched heap tuple on cache upgrade.
-unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	3840842e0c13e7da	One pass over the query scan quals to detect parameter references.
-unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	ecd3746966d09d53	One pass over the query scan quals to substitute dummy parameter constants.
-nested-rescan	src/col/f2/preagg/delta.c	flush_dist_work	5cb5fffbefbcd4b8	Visits each distinct slot of each cell once: dw[c * nd + dslot] is a disjoint range per cell.
-nested-rescan	src/col/f2/preagg/delta.c	sift_preagg_v2_subtract	baad1ccd2dbb798e	Each row initializes exactly SIFT_PREAGG_MAX_DIMS offsets.
-nested-rescan	src/agg/filter/eval.c	sift_clause_eval	cec9aef1489aa1c5	One pass over at most SIFT_VEC_LEN / 64 bitmask words per predicate in the filter clause.
-nested-rescan	src/agg/group/gid_fold.c	group_compact_gid_fold	eb5937abeda12422	One pass over at most ng <= SIFT_VEC_LEN distinct groups in the current vector.
-nested-rescan	src/agg/group/gid_fold.c	group_gid_fold_slice	4f555237d4ea4edd	One pass over at most ng <= SIFT_VEC_LEN distinct groups in the current vector.
-unclassified-walk	src/agg/plan/cte_read_body.c	eval_col_walk	27d25cfdaae45873	One recursive pass over the planner expression AST to check unconditional column evaluation.
-nested-rescan	src/agg/star/lazy_probe.c	ht_grow_slots	f810c195b322693b	Open-addressed rehash probes until the first empty slot in a doubled table below 70 percent load.
-unclassified-walk	src/agg/unnest/month_shift.c	month_inv_list	c3efbf6b33f63061	Planner-time recursive pass over expression argument list.
-nested-rescan	src/col/f2/agg/two_preagg.c	two_preagg_fold_dist	d8c9310c4f0d0a22	Outer loop over at most SIFT_PAG_NBINS + 1 (5) fixed bins.
-nested-rescan	src/col/f2/agg/two_preagg.c	two_preagg_fold_dist	3a59d4f7092ca37e	Inner loop over at most SIFT_TWO_CELLS_MAX_AGGS statement aggregates.
-lookup-walk	src/col/f2/agg/two_preagg_comp.c	lookup_common_distinct	ad59cb6c799e07c7	One pass over dimension hash buckets at bind time.
-lookup-walk	src/col/f2/agg/two_preagg_comp.c	lookup_common_distinct	bc3aa66750b290d6	Checks duplicate keys within one hash collision chain at bind time.
-lookup-walk	src/col/f2/agg/unnest/two_stream.c	find_cell	1138847b1dee2c59	One-time hash table populate when cell count reaches STREAM_HASH_MIN (16).
-unclassified-walk	src/col/f2/agg/unnest/two_stream.c	sift_two_stream_can_add	3ad311f3fedb371d	Bounded by at most 32 UNION ALL arms in a Two-Level Aggregate.
-unbounded-loop	src/col/f2/agg/two_preagg_shared.c	two_preagg_pull	06bbf9ba277cefad	Iterates once per raw star partition returned by sift_agg_star_next_raw.
-unbounded-retry	src/col/f2/sink/ext.c	advance	fc2405f136a77429	Advances monotonically over partitions, parts, slabs, and granules of the plan snapshot.
-unbounded-loop	src/col/f2/sink/ext.c	sift_f2_pull_next	c4722be30492e0e0	Each pass consumes one slice of the granule (p->off grows by cnt) or advances the host, which ends at the last granule.
-nested-rescan	src/col/f2/agg/unnest/two_stream_outer.c	emit_table	e81198c07e57527c	One pass over nvalues <= STREAM_VALUES, flushing in SIFT_VEC_LEN batches.
-nested-rescan	src/col/f2/agg/unnest/two_stream_outer.c	emit_table	c746f604f99b3647	Converts one flushed batch of at most SIFT_VEC_LEN distinct values.
-lookup-walk	src/col/f2/agg/unnest/two_stream_par_fold.c	par_find_cell	81974632af17ef60	Linear scan only while count < STREAM_HASH_MIN (16).
-lookup-walk	src/col/f2/agg/unnest/two_stream_par_fold.c	par_find_cell	a8aef9a287fbedf4	One-time hash table populate when count crosses STREAM_HASH_MIN (16).
-lookup-walk	src/col/f2/agg/unnest/two_stream_par_fold.c	par_find_cell	ca72fec586657c16	Open-addressed hash probe at <= 50 percent load factor.
-nested-rescan	src/col/f2/agg/unnest/two_stream_par_fold.c	par_rollup_children	286d1431e3bc69f5	One pass over statement child arms and their parent arm cells.
-nested-rescan	src/col/f2/preagg/build_read.c	encode_dictionaries	cb9c7d97b95103fa	One pass over at most SIFT_GRANULE_ROWS rows per dictionary leaf.
-unclassified-walk	src/col/am/conn_route.c	sift_conn_route_format1	608f280ab066bef2	One DDL-time pass over connected/scope child indexes of the rebuilt index.
-unclassified-walk	src/col/scope/journal.c	owner_scope_text	1dc19de92c4ca789	One DDL-time pass over reloptions of a single owner index.
-unclassified-walk	src/agg/plan/cte_projection.c	mat_cte_readers_walk	b29f6090db18a9c2	Planner-time pass over query rtable entries matching one materialized CTE.
-unclassified-walk	src/agg/plan/cte_projection.c	mat_cte_body_prunable	73291d8c4bc58f8c	Planner-time pass over CTE body rtable entries checking security barriers.
-nested-rescan	src/col/f2/preagg/contrib_tree.c	sift_preagg_contrib_tree_build	ad0866f5b8813946	Outer loop is bounded by SIFT_CONTRIB_MAX_LEVELS (5) and buckets partition cur into disjoint fanout-16 slices.
-unclassified-walk	src/agg/scope/path.c	sift_agg_scope_summary_groups	8b7201cda6981b5b	Planner-time pass over query GROUP BY clauses estimating scope summary output groups.
-unclassified-walk	src/agg/scope/plan.c	compile_groups	264d24f7d019e6da	Planner-time pass over query GROUP BY clauses compiling scope grouping columns.
-unbounded-retry	src/col/f2/cube/merge_par.c	sift_scope_par_merge_worker	9af197f825192d6d	Monotonic atomic work-queue pop bounded by plan->nitems + plan->em_ranges.
-nested-rescan	src/col/f2/cube/merge_par.c	stitch_l1_nodes	b5d4231bfc417005	Consumes disjoint fixed-size chunks (take <= SHARD_L1_BATCH) advancing done += take.
-nested-rescan	src/col/f2/cube/merge_par.c	stitch_roots_and_topk	94009e8d18dd98a4	Consumes disjoint fixed-size chunks (take <= SHARD_ROOT_BATCH) advancing done += take.
-nested-rescan	src/col/f2/cube/dayblock_sparse.c	sift_dayblock_sparse_write_day	a8bbd2fa82a00e15	Inner loop iterates at most 5 fixed histogram bins per measure (nmeas <= SIFT_SCOPE_MEAS_CAP).
 unclassified-walk	src/col/f2/vacuum/plan.c	index_delta_fold	f792a4d8233132b3	One pass over the options of the VACUUM statement, once per partition plan.
-nested-rescan	src/col/f2/vacuum/plan.c	sift_f2_vac_plan_partition	e282eef54452f400	Light plans only: each single-part group finds its part once among the parts of one partition, groups bounded by the plan budget.
 unclassified-walk	src/col/f2/vacuum/request.c	ask_queue	5cbf77afef2dacb3	One pass at transaction end over the requests it coalesced, one per relation, kind and partition.
-unclassified-walk	src/col/f2/vacuum/request.c	sift_f2_vac_clear_asked_rel	027e2ee1209d4b62	One pass over the coalesced requests of the transaction when the requests of one relation are dropped.
 unclassified-walk	src/col/f2/vacuum/request.c	maint_request_opts	e3c09da825201147	Only on a hash hit: one pass over the coalesced requests of the transaction to merge the repeated request into its twin.
-unclassified-walk	src/col/f2/vacuum/request.c	sift_f2_vac_asked	dbfed6ebde1812d2	Test-only count over the coalesced requests of the transaction.
-unbounded-retry	src/core/maint/sched_pg.c	sift_maint_sched_launcher_main	3b7a82be062c8bfb	Permanent background launcher event loop; sleeps on MyLatch until woken or SIGTERM.
-unclassified-walk	src/col/f2/agg/preagg_plan.c	sift_agg_preagg_has_elem_distinct	3f37eb7ca5ab05fa	Planner-time pass over one relation's indexlist checking preagg distinct measures.
+unclassified-walk	src/col/scope/journal.c	owner_scope_text	1dc19de92c4ca789	One DDL-time pass over reloptions of a single owner index.
+unclassified-walk	src/core/f2/manifest/log.c	sift_source_next	01d647b33dce5b63	Bounded cursor advancing once per checkpoint or delta page in the manifest chain.
+unclassified-walk	src/host_pg/plan_bridge_rules.c	rel_att_notnull	00fef83afeacd67e	Planner-time pass over inheritors of one base relation.
+unclassified-walk	src/host_pg/plan_bridge_rules.c	rel_att_unique_notnull	5f909b6530c92ac8	Planner-time pass over indexes of one base relation.
+unclassified-walk	src/host_pg/plan_bridge_scope.c	sift_agg_scope_shape_why	ee24b2a22ae35185	Planner-time pass over one base relation's baserestrictinfo clauses.
+unclassified-walk	src/host_pg/plan_extract.c	sift_pg_extract_query_ir	f349452dd74ec431	Planner-time single pass over the query range table entries (q->rtable).
+unclassified-walk	src/host_pg/bm25_host_eval.c	r3_rank_cur_rewind_list	27703e1693b2f33f	Single pass over small query leaf cursor array.
+unclassified-walk	src/host_pg/bm25_host_eval.c	r3_rank_cur_reset_ops	9bcd66b38244bf38	Single pass over small query leaf cursor array.
+unbounded-loop	src/host_pg/bm25_host_par.c	r3_par_stream_wait_consumed	18cdf409d1300e26	WaitLatch loop bounded by leader progress and CHECK_FOR_INTERRUPTS.
+unbounded-loop	src/host_pg/bm25_host_par.c	r3_par_stream_wait_ready	b5c47a56a458493c	WaitLatch loop bounded by worker completion and CHECK_FOR_INTERRUPTS.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	bitmap_indexes	7ee14017dc56c8d7	Planner-time pass over bitmap index path tree.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	sift_filter_bitmap_path	9480528effbb7f26	Planner-time pass over index paths of one relation.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	path_span	3274a9aefe869cad	Planner-time pass over bitmap path children.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	path_span	9094676a338c424d	Planner-time pass over bitmap path children.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	path_span	bc3a0f02eb044720	Planner-time pass over bitmap path children.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	path_span	4e9311bdea336258	Planner-time pass over bitmap path children.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	saop_descents	a6954f8e8ac290a0	Planner-time pass over index clauses of one path.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	saop_descents	824b3adf129ff367	Planner-time pass over index clauses of one path.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	saop_saving	d39a29d2f8a60ac6	Planner-time pass over index clauses of one path.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	saop_saving	7233ba8a7631669e	Planner-time pass over index clauses of one path.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	saop_saving	931cef8ca5c1738e	Planner-time pass over index clauses of one path.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	sift_filter_plan_deps	42ea9d0197eb1968	Planner-time pass over plan node dependency list.
+unclassified-walk	src/host_pg/bm25_plan_attr.c	sift_filter_plan_deps	fb66739fa964ec8e	Planner-time pass over plan node dependency list.
+unclassified-walk	src/host_pg/bm25_plan_match.c	floor_scans	9b165377cc0faa29	Planner-time pass over query paths to inspect floor scans.
+unclassified-walk	src/host_pg/bm25_plan_match.c	floor_scans	08bb4ccea949749b	Planner-time pass over query paths to inspect floor scans.
+unclassified-walk	src/host_pg/bm25_plan_path.c	rel_index	bfb38a3d23f63361	Planner-time pass over index list of one relation.
+unclassified-walk	src/host_pg/bm25_plan_path.c	scan_tlist	fe09c5ae3a253310	Planner-time pass over scan target list.
+unclassified-walk	src/host_pg/bm25_plan_path.c	scan_tlist	96bd2d2aa0422674	Planner-time pass over scan target list.
+unclassified-walk	src/host_pg/bm25_plan_path.c	score_outputs	e54141bc377b7644	Planner-time pass over score expressions.
+unclassified-walk	src/host_pg/bm25_plan_path.c	sift_plan_scan	56e72254f0c11cc0	Planner-time pass over custom scan plan lists.

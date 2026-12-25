@@ -1,0 +1,1 @@
+col/f2/preagg_scope_route_cost	src/col/f2/agg/preagg_cost.c:load_ready_scaled src/col/f2/agg/preagg_cost.c:sift_agg_derived_preagg_cost src/col/f2/agg/preagg_plan.c:sift_agg_preagg_choose

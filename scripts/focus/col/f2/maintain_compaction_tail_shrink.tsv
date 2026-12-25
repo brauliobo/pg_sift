@@ -1,0 +1,1 @@
+col/f2/maintain_compaction_tail_shrink	src/col/f2/tail.c:sift_f2_tail_relocate_ex src/col/f2/vacuum/run.c:sift_f2_vac_compact_partition src/core/f2/fsm/ffi_bridge.c:sift_fsm_quarantine_backpressure_for

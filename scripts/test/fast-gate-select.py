@@ -122,7 +122,7 @@ def table():
     yield one('--include-sql resolves moved src/agg/plan/cte_read_body.c', files('src/agg/plan/cte_read_body.c', extra=('--include-sql',)),
               lambda p: p['rc'] == 0 and 'regress' in p['steps'] and len(p['sql']) > 0)
     yield one('edited SQL precedes pinned and measured tests before the 40-case cap',
-              files(REGRESS, 'src/col/f1/amscan/cost.c', extra=('--include-sql',)),
+              files(REGRESS, 'src/col/f1/amscan/pg.c', extra=('--include-sql',)),
               lambda p: p['rc'] == 0 and len(p['sql']) == 40 and p['sql'][0] == 'agg/bucket')
     yield one('F2-only SQL runs on lane 5 with format=f2',
               files('test/sql/col/f2/index_format_compat.sql', extra=('--format', 'f2')),
@@ -155,9 +155,9 @@ def main():
             ps[0]['out'] = f'{type(e).__name__}: {e}\n{ps[0]["out"]}'
         if not good:
             fails.append(f'FAIL: {name} ({" ".join(argsets[0])})\n    ' + '\n    '.join((ps[0]['out'] + ps[0]['err']).splitlines()[:12]))
-    ci_moved = run(files('src/core/f2/col_delta/col_delta.c', extra=('--include-sql',)), extra_env={'CI': '1'})
-    if 'agg/hybrid/or' not in ci_moved['sql']:
-        fails.append('FAIL: CI=1 --include-sql for moved src/core/f2/col_delta/col_delta.c missed agg/hybrid/or')
+    ci_moved = run(files('src/agg/plan/cte_read_body.c', extra=('--include-sql',)), extra_env={'CI': '1'})
+    if 'agg/hybrid/or_params_dual' not in ci_moved['sql']:
+        fails.append('FAIL: CI=1 --include-sql for moved src/agg/plan/cte_read_body.c missed agg/hybrid/or_params_dual')
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     subprocess.run([GATE, '--dry-run', '--files', STAR, COL, REGRESS], capture_output=True, env=ENV, cwd=REPO)
     after = resource.getrusage(resource.RUSAGE_CHILDREN)

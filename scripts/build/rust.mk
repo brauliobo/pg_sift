@@ -1,0 +1,66 @@
+# scripts/build/rust.mk - shared Cargo build rules for PG, SQLite, and MariaDB hosts.
+CARGO ?= cargo
+SIFT_RUST_ROOT := $(or $(SIFT_SRCDIR),.)
+SIFT_RUST_DIR ?= $(SIFT_RUST_ROOT)/rust
+
+# Profile selection mirrors C build flavors (all profiles use panic = "unwind").
+ifeq ($(SIFT_LTO),1)
+  SIFT_CARGO_PROFILE := release
+else ifeq ($(SIFT_HARDEN),1)
+  SIFT_CARGO_PROFILE := sift-harden
+else
+  SIFT_CARGO_PROFILE := sift-opt
+endif
+
+# Feature flags mirror C preprocessor flags.
+SIFT_CARGO_FEATURES := $(SIFT_RUST_HOST_FEATURE)
+ifdef SIFT_TESTING
+  SIFT_CARGO_FEATURES += testing
+endif
+ifeq ($(SIFT_SB_SHIFT),3)
+  SIFT_CARGO_FEATURES += sb-shift-3
+endif
+ifeq ($(SIMD),none)
+  SIFT_CARGO_FEATURES += simd-none
+endif
+
+# Keep CARGO_TARGET_DIR per SIFT_OUT so build flavors never clobber each other.
+SIFT_CARGO_TARGET := $(if $(SIFT_OUT),$(SIFT_OUT)/cargo,$(SIFT_RUST_DIR)/target)
+SIFT_RS_LIB := $(SIFT_CARGO_TARGET)/$(SIFT_CARGO_PROFILE)/libsift_rs.a
+SIFT_RS_FLAGS_STAMP := $(SIFT_CARGO_TARGET)/.rs-flags-$(SIFT_CARGO_PROFILE)
+
+# Lazy (=) so `make build-inputs` does not invoke $(CC) via SIFT_TARGET.
+SIFT_RUSTFLAGS = --remap-path-prefix=$(abspath $(SIFT_RUST_ROOT))=. -C relocation-model=pic -C symbol-mangling-version=v0 -C llvm-args=-fp-contract=off$(if $(findstring x86_64,$(SIFT_TARGET)), -C target-cpu=x86-64 -C force-frame-pointers=yes,$(if $(SIFT_LINUX_ARM64), -C target-cpu=generic))$(if $(filter 0,$(SIFT_FAST_DEBUG)), -C debuginfo=2)
+
+# Link-time flags on Linux keep libsift_rs.a and libgcc_eh.a hidden and avoid DT_NEEDED: libgcc_s.so.
+ifeq ($(shell uname -s),Linux)
+  SIFT_RS_LINK_FLAGS := -static-libgcc -Wl,--exclude-libs,libsift_rs.a -Wl,--exclude-libs,libgcc.a -Wl,--exclude-libs,libgcc_eh.a
+else
+  SIFT_RS_LINK_FLAGS :=
+endif
+
+SIFT_RS_SRCS := $(SIFT_RUST_DIR)/Cargo.toml $(SIFT_RUST_DIR)/Cargo.lock \
+                $(SIFT_RUST_DIR)/.cargo/config.toml \
+                $(wildcard $(SIFT_RUST_DIR)/crates/*/Cargo.toml \
+                           $(SIFT_RUST_DIR)/crates/*/src/*.rs \
+                           $(SIFT_RUST_DIR)/crates/*/src/*/*.rs \
+                           $(SIFT_RUST_DIR)/crates/*/src/*/*/*.rs)
+
+$(SIFT_RS_FLAGS_STAMP): FORCE
+	@mkdir -p $(@D)
+	@printf '%s\n%s\n' '$(strip $(SIFT_CARGO_FEATURES))' '$(SIFT_RUSTFLAGS) $(RUSTFLAGS)' > $@.new
+	@cmp -s $@.new $@ || mv $@.new $@
+	@rm -f $@.new
+
+$(SIFT_RS_LIB): $(SIFT_RS_SRCS) $(SIFT_RS_FLAGS_STAMP)
+	@mkdir -p $(SIFT_CARGO_TARGET)
+	CARGO_NET_OFFLINE=true \
+	CARGO_TARGET_DIR=$(SIFT_CARGO_TARGET) \
+	RUSTFLAGS="$(SIFT_RUSTFLAGS) $(RUSTFLAGS)" \
+	SIFT_OUT=$(SIFT_OUT) \
+	bash $(SIFT_RUST_ROOT)/scripts/build/rust.sh $(SIFT_RUST_ROOT) $@ \
+	$(CARGO) build --manifest-path $(SIFT_RUST_DIR)/Cargo.toml \
+		-p sift-ffi --lib --locked \
+		--profile $(SIFT_CARGO_PROFILE) \
+		--no-default-features \
+		--features "$(strip $(SIFT_CARGO_FEATURES))"

@@ -30,14 +30,15 @@ STUB_FN_RE = re.compile(r"(?m)^(?:void|int|long|unsigned|char|Datum|uint32|Memor
 PROBE_MK = r"""
 .PHONY: __unit_linkage_probe
 __unit_linkage_probe:
-	@printf 'TESTS\t%s\n' '$(TESTS)'
-	@printf 'BENCHES\t%s\n' '$(BENCHES)'
-	@printf 'AUTOSTUB\t%s\n' '$(AUTOSTUB)'
-	@printf 'HEAVY\t%s\n' '$(HEAVY)'
-	@printf 'WRAPPED\t%s\n' '$(WRAPPED)'
-	@printf 'LDFLAGS\t%s\n' '$(LDFLAGS)'
-	@printf 'SHIM\t%s\n' '$(SHIM)'
-	@$(foreach t,$(TESTS) $(BENCHES),printf 'TARGET\t%s\tXFLAGS=%s\tLIB=%s\tFX=%s\n' '$(t)' '$(XFLAGS_$(t))' '$(LIB_$(t))' '$(FX_$(t))';)
+	$(info TESTS	$(TESTS))
+	$(info BENCHES	$(BENCHES))
+	$(info AUTOSTUB	$(AUTOSTUB))
+	$(info HEAVY	$(HEAVY))
+	$(info WRAPPED	$(WRAPPED))
+	$(info LDFLAGS	$(LDFLAGS))
+	$(info SHIM	$(SHIM))
+	$(foreach t,$(TESTS) $(BENCHES),$(info TARGET	$(t)	XFLAGS=$(XFLAGS_$(t))	LIB=$(LIB_$(t))	FX=$(FX_$(t))))
+	@true
 """
 
 

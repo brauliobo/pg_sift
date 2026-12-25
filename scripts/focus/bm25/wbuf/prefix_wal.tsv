@@ -1,0 +1,1 @@
+bm25/wbuf/prefix_wal	src/bm25/bridge/analyze.c:sift_analyzer_expand_prefixes src/bm25/segment/sql.c:add_wbuf src/bm25/step.c:write_docs src/bm25/wbuf.c:sift_aminsert

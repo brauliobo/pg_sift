@@ -12,6 +12,16 @@ path_hits() {
 		next if $path =~ m{^test/fixtures/pag2/rc[78]_.*\.pag2$};
 		(my $base = $path) =~ s{.*/}{};
 		(my $stem = $base) =~ s{\.[^.]+$}{};
+		if ($path =~ m{^rust/crates/}) {
+			# Allow existing legacy directory names under sift-ffi/src/{flip*,r3_*,f2*_*,tbc_rest_ffi};
+			# forbid any wave<N> or w13..w29_ label in filenames or new directory segments.
+			my $rel = $path;
+			$rel =~ s{^rust/crates/sift-ffi/src/(?:flip[^/]*|r3_[^/]*|f2[^/]*_[^/]*|tbc_rest_ffi)/}{rust/crates/sift-ffi/src/};
+			if ($rel =~ m{(?:^|[/._-])(?:wave\d+|w(?:1[3-9]|2[0-9])_)}i) {
+				print "$path:path:$base\n";
+			}
+			next;
+		}
 		my $bad = qr{
 			(?:^|[_-])(?:
 				sota
@@ -55,6 +65,15 @@ content_hits() {
 		}
 		# Genuine domain allow-list: spec0 (ScopeSpec*), spec64 (uint64 spec key), multi_wave / waves (I/O waves)
 		$cand =~ s/\b(?:spec0|spec1|spec2|spec32|spec64(?:_out)?|multi_wave|waves(?:_col(?:_\d+)?)?)\b/ /ig;
+		# Legacy C-bridge host symbols in sift-ffi/src/{r3_apv_ffi,f2d_storage_ffi}
+		if ($path =~ m{^rust/crates/sift-ffi/src/(?:flip[^/]*|r3_[^/]*|f2[^/]*_[^/]*|tbc_rest_ffi)/}) {
+			$cand =~ s/\bw14_(?:dk|exec|grp|vx)_host\b/ /g;
+		}
+		if ($path =~ m{^rust/crates/}) {
+			my $rbad = qr{\b(?:wave[_\s-]?\d+|w(?:1[3-9]|2[0-9])_[a-z0-9_]+)\b}ix;
+			print "$path:$line:$text" if $cand =~ $rbad;
+			next;
+		}
 		my $bad = qr{
 			\b(?:
 				sota(?:_[a-z0-9_]+)?
@@ -91,6 +110,9 @@ if [[ ${1:-} == --selftest ]]; then
 		scripts/load/suites/workloads_next.py
 		test/sql/agg/cifix_planner.sql
 		test/sql/agg/bench32_smoke.sql
+		rust/crates/sift-ffi/tests/wave5c_exec_ffi.rs
+		rust/crates/sift-agg-exec/tests/w14_exec_group.rs
+		rust/crates/sift-ffi/src/w28_new_mod/mod.rs
 	)
 	good_paths=(
 		test/t/agg/planner_warm_latency.sh
@@ -102,6 +124,11 @@ if [[ ${1:-} == --selftest ]]; then
 		test/fixtures/pag2/rc8_v2_1cube_16dims.pag2
 		test/sql/col/f2/f24_wire_compat.sql
 		test/sql/agg/scope/in5_parity.sql
+		rust/crates/sift-ffi/src/r3_aex_ffi/mod.rs
+		rust/crates/sift-ffi/src/flip5_agg_exec/mod.rs
+		rust/crates/sift-ffi/src/f2d_storage_ffi/view_api.rs
+		rust/crates/sift-ffi/src/tbc_rest_ffi/mod.rs
+		rust/crates/sift-ffi/tests/agg_exec_ffi.rs
 	)
 	actual=$(printf '%s\n' "${bad_paths[@]}" "${good_paths[@]}" | path_hits)
 	expected=$(for p in "${bad_paths[@]}"; do printf '%s:path:%s\n' "$p" "${p##*/}"; done)
@@ -113,12 +140,15 @@ if [[ ${1:-} == --selftest ]]; then
 		'fixture\0003\000/* Wave 8 fix */'
 		'fixture\0004\000int rc9_helper(void);'
 		'fixture\0005\000/* WS-12 */'
+		'rust/crates/sift-agg-exec/src/lib.rs\0006\000// Wave 14 helper'
+		'rust/crates/sift-ffi/src/guard.rs\0007\000fn w28_shim() {}'
 	)
 	good_content=(
 		'src/col/f2/preagg/v2.h\0001\000SIFT_PAG_WIRE_LEGACY_RC8, /* RC8 */'
 		'src/col/f2/journal.h\0002\000uint64 spec64;'
 		'src/col/f2/agg/scope/run.c\0003\000ScopeSpec *spec0 = st->spec;'
 		'src/core/reader.c\0004\000multi_wave(r);'
+		'rust/crates/sift-ffi/src/r3_apv_ffi/exec_ffi.rs\0005\000fn w14_exec_host();'
 	)
 	actual_c=$(for x in "${bad_content[@]}" "${good_content[@]}"; do printf "$x\n"; done | content_hits)
 	expected_c=$(for x in "${bad_content[@]}"; do printf "$x\n" | perl -ne 'my ($p,$l,$t)=split/\0/,$_,3; print "$p:$l:$t"'; done)
@@ -129,12 +159,12 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 
 cd "$(dirname "$0")/../.."
-path_scope=(test src sql scripts ':!scripts/check/no-prompt-name.sh' ':!scripts/ci/moved-sources.tsv')
-content_scope=(src sql test/common ':!scripts/check/no-prompt-name.sh')
+path_scope=(test src sql scripts rust/crates ':!scripts/check/no-prompt-name.sh' ':!scripts/ci/moved-sources.tsv')
+content_scope=(src sql test/common rust/crates ':!scripts/check/no-prompt-name.sh')
 
 v_paths=$(git ls-files -- "${path_scope[@]}" | path_hits || true)
 v_content=$(
-	{ LC_ALL=C git grep --no-color -IinzE 'sota|rc[0-9]+_|wave[ _-]?([0-9]+|[a-z]\b)|w(8|9|10)_|spec [0-9]{2,3}|S[0-9]{2,3}-[0-9]{2}|WS-[0-9]+|cifix|fix_g[0-9]+|blitz|mopup|bench32' -- "${content_scope[@]}" || [[ $? == 1 ]]; } | content_hits || true
+	{ LC_ALL=C git grep --no-color -IinzE 'sota|rc[0-9]+_|wave[ _-]?([0-9]+|[a-z]\b)|w(8|9|10|1[3-9]|2[0-9])_|spec [0-9]{2,3}|S[0-9]{2,3}-[0-9]{2}|WS-[0-9]+|cifix|fix_g[0-9]+|blitz|mopup|bench32' -- "${content_scope[@]}" || [[ $? == 1 ]]; } | content_hits || true
 )
 
 violations=""

@@ -1,1 +1,1 @@
-agg/lookup/read_cost	src/agg/refuse.c:arm_name src/agg/refuse.c:emit src/agg/refuse.c:is_siftagg src/agg/refuse.c:path_listed src/agg/refuse.c:pick_of src/agg/refuse.c:report src/agg/refuse.c:sift_agg_explain_why src/agg/refuse.c:why_scope_arm
+agg/lookup/read_cost	src/host_pg/plan_bridge_refuse.c:sift_agg_explain_why src/host_pg/plan_bridge_refuse.c:why_scope_arm

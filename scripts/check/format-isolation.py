@@ -15,8 +15,8 @@ ZONES = {
     "dir_substrate": (
         "core/f1/dirchain/", "core/f1/freelist/", "core/f1/live/", "core/f1/space/", "core/f1/store/",
     ),
-    "f1": ("col/f1/", "col/f1_engine/", "table/f1/", "core/f1/"),
-    "f2": ("col/f2/", "col/granule/", "col/skip/", "table/f2/", "core/f2/"),
+    "f1": ("col/f1/", "col/f1_engine/", "table/f1/", "core/f1/", "host_pg/table_f1_"),
+    "f2": ("col/f2/", "col/granule/", "col/skip/", "table/f2/", "core/f2/", "host_pg/table_f2_"),
     "agg": ("agg/",),
     "bm25": ("bm25/",),
 }
@@ -28,7 +28,10 @@ COMMON_ROOTS = ("core/", "col/", "table/")
 DISPATCH = {
     "col/am/am.c", "col/am/rel.c", "col/am/sql_dispatch.c", "col/am/track.c",
     "col/am/conn_route.c", "col/am/options.c", "col/am/options_read.c", "col/am/options_test.c",
-    "table/am.c", "core/meta_peek.c", "core/handler.c", "core/handler_test.c", "core/limits.c",
+    "col/am/pg_bridge.c", "col/am/meta_pg.c", "col/am/meta_pg_ext.c", "col/am/router_pg.c", "col/am/router_pg_ext.c", "col/am/tbc_host.c",
+    "host_pg/table_am_pg.c", "host_pg/table_util_pg.c",
+    "core/meta_peek.c", "core/handler.c", "core/handler_test.c", "core/limits.c",
+    "host_pg/core_rt_pg.c", "host_pg/core_rt_pg_ext.c",
 }
 BANNED_ZONES = {
     "f2": ("f1", "dir_substrate"),

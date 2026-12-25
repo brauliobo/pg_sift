@@ -79,7 +79,9 @@ scan() {
 				text = statement(i)
 				n = nargs(text, call)
 				if (call ~ /^(UnlockRelationOid|UnlockRelation|UnlockRelationForExtension|LockRelease|UnlockPage|UnlockTuple|UnlockDatabaseObject|UnlockSharedObject)$/) {
-					if (ARG[mi] ~ /\(/)
+					m = ARG[mi]
+					sub(/^\(LOCKMODE\)[ \t]*/, "", m)
+					if (m ~ /\(/)
 						printf "rule\t%s:%d\t%s releases a lock whose mode is the result of a call (%s): keep the mode the lock was taken with in a variable (a mode recomputed at the release can differ, PostgreSQL then reports \"you do not own a lock\" and keeps the lock to the end of the transaction)\n", file, i, call, ARG[mi]
 					continue
 				}

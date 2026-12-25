@@ -1,0 +1,1 @@
+col/f2/delta_pinned_meta_cap	src/col/f2/col_delta/srv.c:sift_cdi_stage_update src/col/f2/vacuum/run.c:sift_f2_fold_due src/col/f2/vacuum/run.c:sift_f2_vacuum_run_step src/core/f2/col_delta/col_delta.h:sift_col_delta_index_max_pages src/core/f2/fsm/slab.c:sift_fsm_meta_has_spare src/table/f2/col_delta/dir_pg_ext.c:disk_new_page
