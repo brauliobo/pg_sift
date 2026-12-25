@@ -1,0 +1,140 @@
+use sift_f2_derived::parallel::{
+    BuildSpec, DEFER_BUDGET, DEFER_CURSOR, PartDisp, PartPlanFlags, ScanAction, ScanPart,
+    SiftDerivedRefreshScan, SourceShape, build_bytes, build_shape, dirty_layout, dirty_record_cap,
+    part_disp,
+};
+use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor;
+
+const GRANULAR: BuildSpec = BuildSpec {
+    preagg: true,
+    granular: true,
+    lookup: false,
+    dict_leaves: false,
+};
+
+fn source(ngranules: u32) -> SourceShape {
+    SourceShape {
+        ngranules,
+        splittable: true,
+    }
+}
+
+#[test]
+fn dirty_layout_offsets_are_ordered_and_aligned() {
+    let l = dirty_layout(2, 3, 4, 1);
+    assert_eq!(l.records_off, 640);
+    assert!(l.ranges_off > l.records_off && l.priors_off == l.ranges_off + 64);
+    assert!(l.bytes > l.priors_off && l.bytes.is_multiple_of(8));
+    assert_eq!(dirty_record_cap([(0, 3), (5, 5)].into_iter()), Some(4));
+    assert_eq!(dirty_record_cap([(0, u32::MAX)].into_iter()), None);
+}
+
+#[test]
+fn one_large_part_splits_by_range_and_many_parts_by_part() {
+    let one = build_shape(GRANULAR, [source(8)].into_iter(), 8).unwrap();
+    assert_eq!(
+        (one.nworkers, one.nranges, one.record_cap, one.batched),
+        (4, 5, 8, true)
+    );
+    let many = build_shape(GRANULAR, [source(2), source(0), source(3)].into_iter(), 8).unwrap();
+    assert_eq!((many.nworkers, many.nranges, many.record_cap), (2, 0, 6));
+    assert_eq!(build_shape(GRANULAR, [source(1)].into_iter(), 8), None);
+    assert_eq!(build_shape(GRANULAR, [source(8)].into_iter(), 0), None);
+    let (range, total) = build_bytes(one, 1, 1 << 20, 0);
+    assert_eq!(range, 1 << 18);
+    assert!(total > range);
+    assert_eq!(build_bytes(many, 3, 1 << 20, 0).0, 0);
+}
+
+#[test]
+fn disposition_prefers_reuse_then_deferral_then_work() {
+    let dirty = PartPlanFlags::default();
+    let old = PartPlanFlags {
+        has_old: true,
+        covered: true,
+        ..dirty
+    };
+    let cases = [
+        (
+            PartPlanFlags {
+                reuse: true,
+                ..dirty
+            },
+            true,
+            (PartDisp::CleanCarry, 0),
+        ),
+        (
+            PartPlanFlags {
+                after_target: true,
+                ..old
+            },
+            false,
+            (PartDisp::DeferredCarry, DEFER_CURSOR),
+        ),
+        (dirty, true, (PartDisp::DeferredPending, DEFER_BUDGET)),
+        (
+            PartPlanFlags {
+                has_lineage: true,
+                ..dirty
+            },
+            false,
+            (PartDisp::Lineage, 0),
+        ),
+        (dirty, false, (PartDisp::Rebuild, 0)),
+    ];
+    for (flags, budget, want) in cases {
+        assert_eq!(part_disp(flags, budget), want, "{flags:?}");
+    }
+}
+
+#[test]
+fn scan_defers_past_the_byte_cap_and_resumes_after_the_last_dirty_part() {
+    let mut scan = SiftDerivedRefreshScan {
+        cap: 10,
+        par_min: 1,
+        by_granule: true,
+        ..SiftDerivedRefreshScan::default()
+    };
+    let mut reasons = 0;
+    let part = |part_gen| ScanPart {
+        part_gen,
+        admit_bytes: 10,
+        ..ScanPart::default()
+    };
+    assert_eq!(
+        scan.step(part(4), &mut reasons),
+        (PartDisp::Rebuild, ScanAction::SplitDirty)
+    );
+    assert_eq!(
+        scan.step(part(5), &mut reasons),
+        (PartDisp::DeferredPending, ScanAction::Keep)
+    );
+    assert_eq!(
+        (reasons, scan.total_dirty, scan.ndirty_parts),
+        (DEFER_BUDGET, 2, 1)
+    );
+    assert!(scan.splits_ranges(1, 4));
+    assert!(!scan.splits_ranges(1, 1) && !scan.splits_ranges(0, 4));
+    let (more, next) = scan.outcome(SiftDerivedResumeCursor::default(), false, 9);
+    assert_eq!(
+        (more, next),
+        (true, Some(SiftDerivedResumeCursor::with_target(4, 0, 9)))
+    );
+}
+
+#[test]
+fn a_preagg_part_with_prior_output_aborts_the_parallel_scan() {
+    let mut scan = SiftDerivedRefreshScan {
+        preagg: true,
+        ..SiftDerivedRefreshScan::default()
+    };
+    let old = ScanPart {
+        flags: PartPlanFlags {
+            has_old: true,
+            ..PartPlanFlags::default()
+        },
+        ..ScanPart::default()
+    };
+    assert_eq!(scan.step(old, &mut 0).1, ScanAction::Abort);
+    assert!(!scan.splits_ranges(3, 4));
+}

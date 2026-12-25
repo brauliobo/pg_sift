@@ -1,0 +1,23 @@
+[package]
+name = "sift-f2-compact"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sift-abi = { workspace = true }
+sift-host = { workspace = true }
+sift-f2-wire = { workspace = true }
+sift-granule = { workspace = true }
+sift-f2-fsm = { workspace = true }
+sift-f2-manifest = { workspace = true }
+sift-f2-part = { workspace = true }
+sift-f2-l0 = { workspace = true }
+sift-f2-derived = { workspace = true }
+sift-f2-scope-store = { workspace = true }
+sift-f2-tier = { workspace = true }
+
+[lints]
+workspace = true
