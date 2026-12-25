@@ -1,0 +1,71 @@
+//! Format 2 root maintenance, size inspection, and small-part packing
+//! (replaces `src/host_pg/f2_root_pg_{pack,inspect,maint}.c`).
+
+pub mod inspect;
+pub mod maint;
+mod maint_host;
+pub(crate) mod maint_sql;
+pub mod pack;
+mod prims;
+
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
+
+use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
+
+use crate::c_host::sift_host_free;
+use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2d_storage_ffi::check_eb;
+use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_current,
+};
+use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_mf_read_parts_try;
+use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
+
+/// Walks every part descriptor in `ents[0..nents)`, running `f` inside a fresh
+/// per-part scratch memory context and freeing each partlist cleanly on exit.
+pub(super) unsafe fn walk_entry_parts(
+    rel: *mut c_void,
+    ents: *const CSiftPartitionEntry,
+    nents: c_int,
+    cx_name: &CStr,
+    mut f: impl FnMut(&CSiftPartitionEntry, &CSiftPartDesc) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    let caller = unsafe { sift_f2s3_tail_mcxt_current() };
+    let mut cx = ptr::null_mut();
+    let mut eb = SiftErrBuf::zeroed();
+    check_eb(
+        unsafe { sift_f2s3_chk_mcxt_create_try(cx_name.as_ptr(), &mut cx, &mut eb) },
+        &eb,
+    )?;
+    let res = (|| -> Result<(), SiftError> {
+        let nu = usize::try_from(nents).unwrap_or(0);
+        for i in 0..nu {
+            let e = unsafe { &*ents.add(i) };
+            let mut raw = ptr::null_mut();
+            let mut np: c_int = 0;
+            check_eb(
+                unsafe { sift_f2_pg_mf_read_parts_try(rel, e, &mut raw, &mut np, &mut eb) },
+                &eb,
+            )?;
+            let pd = raw.cast::<CSiftPartDesc>();
+            for p in 0..usize::try_from(np).unwrap_or(0) {
+                let d = unsafe { &*pd.add(p) };
+                let prev = unsafe { sift_f2s3_chk_mcxt_switch(cx) };
+                let pr = f(e, d);
+                unsafe { sift_f2s3_chk_mcxt_switch(prev) };
+                unsafe { pg_mcxt_reset(cx) };
+                if let Err(err) = pr {
+                    unsafe { sift_host_free(pd.cast()) };
+                    return Err(err);
+                }
+            }
+            unsafe { sift_host_free(pd.cast()) };
+        }
+        Ok(())
+    })();
+    unsafe { sift_f2s3_chk_mcxt_switch(caller) };
+    unsafe { pg_mcxt_delete(cx) };
+    res
+}

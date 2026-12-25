@@ -1,0 +1,219 @@
+//! FFI declarations and RAII guards for bulk-delete orchestration.
+
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+
+use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
+use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::r3_f2_fm_ffi::col_delta_idx::CSiftCdRemapMap;
+use crate::r3_f2_gp_ffi::del_ops_ffi::pend::sift_r3_pend_release_until_quiet;
+use crate::r3_f2_gp_ffi::del_ops_ffi::{CPartTailViewBuf, CPendDelRec};
+use crate::r3_f2_gp_ffi::delvec_ffi::SIFT_PART_FLAG_DV_SETTLED;
+use crate::r3_f2_gp_ffi::err_from_buf;
+use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::r3_f2_gp_ffi::l0_ffi::sift_r3_l0_part_lock_release;
+use crate::r3_f2_gp_ffi::rowbuf_ffi::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
+
+#[repr(C)]
+pub(crate) struct CDelCommitEdit {
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub update_parts: *const CPartDesc,
+    pub nupdate: c_int,
+    pub release: *const CExtent,
+    pub nrelease: c_int,
+    pub set_pend_del: bool,
+    pub new_pend_del_blk: u32,
+    pub new_pend_del_pages: u32,
+    pub new_pend_del_recs: u64,
+}
+
+pub(super) use crate::r3_f2_gp_ffi::del_ops_ffi::pg_leaf::{
+    sift_r3_del_cdi_remap_free, sift_r3_del_cdi_remap_load_try, sift_r3_del_commit_edit_try,
+    sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_guard_finish,
+    sift_r3_del_guard_new_try, sift_r3_del_l0_lock_range_try, sift_r3_del_lf_snapshot_try,
+    sift_r3_del_lock_pair_try, sift_r3_del_maint_step_active, sift_r3_del_mem_begin_try,
+    sift_r3_del_mem_end, sift_r3_del_mem_used, sift_r3_del_pend_chain_try,
+    sift_r3_del_pend_release_trimmed_try, sift_r3_del_pend_settle_try,
+    sift_r3_del_rel_is_index_appends,
+};
+
+#[inline]
+pub(super) fn tv_tail_blk(tv: &CPartTailViewBuf) -> u32 {
+    u32::from_ne_bytes(tv.0[0..4].try_into().unwrap_or([0; 4]))
+}
+#[inline]
+pub(super) fn tv_tail_seq(tv: &CPartTailViewBuf) -> u64 {
+    u64::from_ne_bytes(tv.0[16..24].try_into().unwrap_or([0; 8]))
+}
+#[inline]
+pub(super) unsafe fn pd_full(d: *const CPartDesc) -> &'static CSiftPartDesc {
+    unsafe { &*d.cast::<CSiftPartDesc>() }
+}
+#[inline]
+pub(super) unsafe fn pd_ndead(d: *const CPartDesc) -> u64 {
+    unsafe { pd_full(d).ndead }
+}
+#[inline]
+pub(super) unsafe fn pd_level(d: *const CPartDesc) -> u8 {
+    unsafe { pd_full(d).level }
+}
+#[inline]
+pub(super) unsafe fn dvd_part_takes(d: *const CPartDesc) -> bool {
+    unsafe {
+        (*d).dv_blk != INVALID_BLOCK_NUMBER
+            && ((*d).flags & SIFT_PART_FLAG_DV_SETTLED as u16) == 0
+            && pd_ndead(d) > 0
+    }
+}
+pub(super) fn check_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
+    if st != SiftStatus::Ok {
+        Err(err_from_buf(st, eb))
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) struct CxScopeGuard {
+    pub old: *mut c_void,
+    pub cx: *mut c_void,
+}
+impl CxScopeGuard {
+    pub(super) unsafe fn enter(name: *const c_char) -> Result<Self, SiftError> {
+        let g = unsafe { Self::create_inactive(name)? };
+        unsafe { sift_r3_mcxt_switch(g.cx) };
+        Ok(g)
+    }
+    pub(super) unsafe fn create_inactive(name: *const c_char) -> Result<Self, SiftError> {
+        let old = unsafe { sift_r3_mcxt_current() };
+        let mut eb = SiftErrBuf::zeroed();
+        let cx = unsafe { sift_r3_rb_ctx_create(old, name, &mut eb) };
+        if cx.is_null() {
+            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
+        }
+        Ok(Self { old, cx })
+    }
+}
+impl Drop for CxScopeGuard {
+    fn drop(&mut self) {
+        unsafe {
+            sift_r3_mcxt_switch(self.old);
+            sift_r3_rb_ctx_delete(self.cx);
+        }
+    }
+}
+
+pub(super) struct MemGuard {
+    pub old: *mut c_void,
+    pub mem: *mut c_void,
+}
+impl Drop for MemGuard {
+    fn drop(&mut self) {
+        unsafe {
+            sift_r3_mcxt_switch(self.old);
+            sift_r3_del_mem_end(self.mem);
+        }
+    }
+}
+
+pub(super) struct UncommittedGuard {
+    pub ptr: *mut c_void,
+    pub committed: bool,
+}
+impl UncommittedGuard {
+    pub(super) unsafe fn new(rel: *mut c_void) -> Result<Self, SiftError> {
+        let mut p = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        check_st(
+            unsafe { sift_r3_del_guard_new_try(rel, &mut p, &mut eb) },
+            &eb,
+        )?;
+        Ok(Self {
+            ptr: p,
+            committed: false,
+        })
+    }
+    pub(super) fn disarm(&mut self) {
+        self.committed = true;
+    }
+}
+impl Drop for UncommittedGuard {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe { sift_r3_del_guard_finish(self.ptr, self.committed) };
+            self.ptr = ptr::null_mut();
+        }
+    }
+}
+
+pub(super) struct RemapGuard(pub *mut CSiftCdRemapMap);
+impl Drop for RemapGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { sift_r3_del_cdi_remap_free(self.0) };
+            self.0 = ptr::null_mut();
+        }
+    }
+}
+
+pub(super) struct PartLockRelease {
+    pub rel: *mut c_void,
+    pub part_id: u64,
+    pub active: bool,
+    pub is_pair: bool,
+}
+impl Drop for PartLockRelease {
+    fn drop(&mut self) {
+        if self.active {
+            if self.is_pair {
+                let mut eb = SiftErrBuf::zeroed();
+                let _ =
+                    unsafe { sift_r3_del_lock_pair_try(self.rel, self.part_id, false, &mut eb) };
+            } else {
+                unsafe { sift_r3_l0_part_lock_release(self.rel, self.part_id, 0) };
+            }
+            self.active = false;
+        }
+    }
+}
+
+pub(super) struct PendRollbackGuard {
+    pub rel: *mut c_void,
+    pub part_id: u64,
+    pub key_lo: *const u8,
+    pub pend_head: u32,
+    pub pend_base: u32,
+    pub settled: u32,
+    pub settled_pages: *const u32,
+    pub nsettled_pages: c_int,
+    pub active: bool,
+}
+impl Drop for PendRollbackGuard {
+    fn drop(&mut self) {
+        if self.active {
+            unsafe {
+                sift_r3_pend_release_until_quiet(
+                    self.rel,
+                    self.part_id,
+                    self.pend_head,
+                    self.pend_base,
+                );
+                let mut eb = SiftErrBuf::zeroed();
+                let _ = sift_r3_del_pend_release_trimmed_try(
+                    self.rel,
+                    self.part_id,
+                    self.key_lo,
+                    self.settled,
+                    self.settled_pages,
+                    self.nsettled_pages,
+                    true,
+                    &mut eb,
+                );
+            }
+        }
+    }
+}
