@@ -1,7 +1,9 @@
 \set ECHO none
 queued|t
 commit|t
-hot|1|2
 reuse|t|t
+lag|t
+hot|1|2
+refresh|t|t
 batch|t
 pinned|t

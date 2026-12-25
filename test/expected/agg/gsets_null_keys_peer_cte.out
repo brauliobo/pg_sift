@@ -147,9 +147,9 @@ SELECT name, plan_tags(q) AS plan, parity_ok(q) AS parity FROM (VALUES
       GROUP BY 1
       ORDER BY 1$q$)
 ) t(name, q) ORDER BY name;
-           name           |                                                                                                               plan                                                                                                                | parity 
---------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------
- 2a_scope_summary_zero_iv | Custom Scan (Sift Scope Summary) | Scope Source: Summary or join | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_clusters | ->  Custom Scan (Sift Join Filter) on entity_clusters ec | Lookup Joins: facts | t
+           name           |                                                                                                 plan                                                                                                  | parity 
+--------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------
+ 2a_scope_summary_zero_iv | Custom Scan (Sift Scope Summary) | Scope Source: Summary or join | ->  Custom Scan (Sift Aggregate) | Lookup Joins: f | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_clusters | t
 (1 row)
 
 -- 2B: Multi-cluster UNION ALL Parallel Append -> Sift Aggregate + explain_why used=f accuracy
@@ -316,7 +316,7 @@ SELECT name, plan_tags(q) AS plan, parity_ok(q) AS parity FROM (VALUES
          name         |                                                                                   plan                                                                                   | parity 
 ----------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------
  3a_topn_gsets_direct | ->  Custom Scan (Sift Aggregate) | Grouping Sets: (), (entity_id), (entity_id, tag) | Lookup Joins: ANY_subquery (subquery) | ->  Custom Scan (Sift Streaming Aggregate) | t
- 3a_topn_gsets_joined | ->  Custom Scan (Sift Aggregate) | Lookup Joins: e, ANY_subquery (subquery) | ->  Custom Scan (Sift Streaming Aggregate)                                                 | t
+ 3a_topn_gsets_joined | ->  Custom Scan (Sift Aggregate) | Lookup Joins: e | ->  Custom Scan (Sift Streaming Aggregate)                                                                          | t
 (2 rows)
 
 -- 3B: DATEOID CASE WHEN memoization cache (byval date + pass-by-ref text + NULL + >2048 distinct dates)

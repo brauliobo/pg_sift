@@ -14,7 +14,9 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/compact/epoch.c"
+#include "col/f2/compact/epoch.h"
+#include "col/granule/granule.h"
+#include "core/f2/col_delta_anchor.h"
 
 static void
 test_parse(void)

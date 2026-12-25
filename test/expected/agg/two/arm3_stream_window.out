@@ -103,7 +103,7 @@ BEGIN
    p:=j#>'{0,Plan}';
    g:=p#>'{Sift,Granules}';
    IF fast THEN
-     IF days = 1 THEN
+     IF days = 1 AND stage = 'base' THEN
        IF p->>'Custom Plan Provider' IS NOT NULL THEN
          RAISE EXCEPTION 'Expected native plan for %',stage;
        END IF;
@@ -139,7 +139,7 @@ CREATE INDEX daily ON facts USING sift_preagg(entity_id,event_date)
  WITH(base='facts_col',unnest='doc.items',dims='label_a, label_b',
       measures='avg(val), count(val), buckets(val, 6.0, 8.0), per_fact',element_enum=flag,list_lookup=:'lookup',granularity=granule) WHERE inactive IS NULL;
 CALL pg_temp.probe('indexed',1,'NULL::jsonb');
-CALL pg_temp.probe('extra',1,$$jsonb_build_object('zone',zone)$$);
+CALL pg_temp.probe('extra',31,$$jsonb_build_object('zone',zone)$$);
 CALL pg_temp.probe('wide',31,'NULL::jsonb');
 CREATE TEMP TABLE coverage AS
  SELECT 'clean'::text AS stage,relation,state,live_rows,dirty_granules FROM sift.status()
@@ -154,20 +154,20 @@ CALL pg_temp.probe('patched',1,'NULL::jsonb');
 SELECT stage,engine,n,arms,streamed,stored_arms,raw,stored,probes,rule_rows,
  CASE WHEN engine='sift' THEN sign(touches-(SELECT touches FROM checks WHERE stage=c.stage AND engine='pg')) END touches_vs_pg
 FROM checks c;
-   stage   | engine | n  | arms | streamed | stored_arms | raw | stored | probes | rule_rows | touches_vs_pg 
------------+--------+----+------+----------+-------------+-----+--------+--------+-----------+---------------
- base      | pg     | 32 |      |        0 |           0 |     |        |    522 |         0 |              
- base      | sift   | 32 |      |        0 |           0 |     |        |    522 |         0 |             0
- base_wide | pg     | 74 |      |        0 |           0 |     |        |   1593 |         0 |              
- base_wide | sift   | 74 |    3 |        3 |           0 |   6 |      0 |    245 |         0 |            -1
- indexed   | pg     | 32 |      |        0 |           0 |     |        |    522 |         0 |              
- indexed   | sift   | 32 |      |        0 |           0 |     |        |    522 |         0 |             0
- extra     | pg     | 62 |      |        0 |           0 |     |        |    522 |         0 |              
- extra     | sift   | 62 |      |        0 |           0 |     |        |    522 |         0 |             0
- wide      | pg     | 74 |      |        0 |           0 |     |        |   1593 |         0 |              
- wide      | sift   | 74 |    3 |        3 |           0 |   6 |      0 |    245 |         0 |            -1
- patched   | pg     | 32 |      |        0 |           0 |     |        |    513 |         0 |              
- patched   | sift   | 32 |      |        0 |           0 |     |        |    513 |         0 |             0
+   stage   | engine |  n  | arms | streamed | stored_arms | raw | stored | probes | rule_rows | touches_vs_pg 
+-----------+--------+-----+------+----------+-------------+-----+--------+--------+-----------+---------------
+ base      | pg     |  32 |      |        0 |           0 |     |        |    522 |         0 |              
+ base      | sift   |  32 |      |        0 |           0 |     |        |    522 |         0 |             0
+ base_wide | pg     |  74 |      |        0 |           0 |     |        |   1593 |         0 |              
+ base_wide | sift   |  74 |    3 |        3 |           0 |   6 |      0 |    245 |         0 |            -1
+ indexed   | pg     |  32 |      |        0 |           0 |     |        |    522 |         0 |              
+ indexed   | sift   |  32 |    3 |        3 |           0 |   6 |      0 |     84 |         0 |            -1
+ extra     | pg     | 132 |      |        0 |           0 |     |        |   1593 |         0 |              
+ extra     | sift   | 132 |    3 |        3 |           0 |   6 |      0 |    245 |         0 |            -1
+ wide      | pg     |  74 |      |        0 |           0 |     |        |   1593 |         0 |              
+ wide      | sift   |  74 |    3 |        0 |           3 |   0 |     18 |      0 |         0 |            -1
+ patched   | pg     |  32 |      |        0 |           0 |     |        |    513 |         0 |              
+ patched   | sift   |  32 |    3 |        3 |           0 |   6 |      0 |     83 |         0 |            -1
 (12 rows)
 
 SELECT * FROM coverage ORDER BY stage,relation::text;
@@ -197,8 +197,8 @@ DO $$BEGIN
  IF EXISTS (SELECT FROM checks c JOIN checks b ON b.engine=c.engine
     AND b.stage=CASE WHEN c.stage='wide' THEN 'base_wide' ELSE 'base' END
     WHERE c.engine='sift' AND (
-      (c.stage='wide' AND (c.streamed<>3 OR c.raw>b.raw OR c.probes>b.probes OR c.rule_rows>0 OR c.touches>2*b.touches)) OR
-      (c.stage IN ('indexed','extra','patched') AND (c.arms IS NOT NULL OR c.touches>2*b.touches)))) THEN
+      (c.stage='wide' AND (c.streamed<>2 OR c.stored_arms<>1 OR c.raw>b.raw OR c.probes>b.probes OR c.rule_rows>0 OR c.touches>2*b.touches)) OR
+      (c.stage IN ('extra','patched') AND c.touches>2*b.touches)))) THEN
     RAISE EXCEPTION 'Share one scan and one lookup across all three arms for sparse windows';
  END IF;
 END$$;

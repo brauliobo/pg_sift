@@ -223,10 +223,13 @@ BEGIN
     END IF;
 END $$;
 CALL pg_temp.probe('ba_after_error', format(:'q_ba', 'facts_emb'), 'pa_emb_lookup', NULL);
--- 6. One fact an entity-day: the per-fact rollups fold nothing and are left out,
--- so both arm orders read rows and still match stock.
+-- 6. One single-element fact an entity-day: the per-fact rollups fold neither
+-- facts nor elements and are left out, so both arm orders read rows and still match stock.
 CREATE TABLE facts_fine (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, doc jsonb);
-INSERT INTO facts_fine SELECT id, entity_id, DATE '2020-01-01' + (id % 32), doc FROM facts;
+INSERT INTO facts_fine
+SELECT id, entity_id, DATE '2020-01-01' + (id % 32),
+       jsonb_build_object('items', jsonb_build_array(doc -> 'items' -> 0))
+FROM facts;
 VACUUM (FREEZE, ANALYZE) facts_fine;
 CREATE INDEX facts_fine_col ON facts_fine USING sift_col (id, entity_id, event_date, doc)
 WITH (key_order = 'entity_id,event_date', preagg = 'off',

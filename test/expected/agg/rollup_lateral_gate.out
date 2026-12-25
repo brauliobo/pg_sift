@@ -53,10 +53,10 @@ END $$;
 SELECT body, wrapped, attempts, scopes, same_as_native FROM runs ORDER BY body, wrapped;
                                 body                                | wrapped | attempts | scopes | same_as_native 
 --------------------------------------------------------------------+---------+----------+--------+----------------
- SELECT id, slot FROM receivers JOIN chosen USING(id)               | f       |       22 |      5 | t
- SELECT id, slot FROM receivers JOIN chosen USING(id)               | t       |       22 |      5 | t
- SELECT id, slot FROM receivers WHERE id IN (SELECT id FROM chosen) | f       |       22 |      6 | t
- SELECT id, slot FROM receivers WHERE id IN (SELECT id FROM chosen) | t       |       22 |      6 | t
+ SELECT id, slot FROM receivers JOIN chosen USING(id)               | f       |       22 |      4 | t
+ SELECT id, slot FROM receivers JOIN chosen USING(id)               | t       |       22 |      4 | t
+ SELECT id, slot FROM receivers WHERE id IN (SELECT id FROM chosen) | f       |       22 |      5 | t
+ SELECT id, slot FROM receivers WHERE id IN (SELECT id FROM chosen) | t       |       22 |      5 | t
 (4 rows)
 
 DO $$

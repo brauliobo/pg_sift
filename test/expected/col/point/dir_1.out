@@ -473,12 +473,14 @@ SELECT sift.col_promote('pd_all'::regclass) >= 0 AS promoted;
 (1 row)
 
 RESET sift.test_col_format_minor;
-SELECT kind, (CASE WHEN format > 15 THEN 15 ELSE format END) AS format, count(*) AS segments FROM sift.col_segments('pd_all') GROUP BY 1, 2 ORDER BY 1, 2;
-   kind    | format | segments 
------------+--------+----------
- buffer    |        |        1
- immutable |     12 |        1
- immutable |     15 |        2
+SELECT kind, (CASE WHEN format > 15 THEN 15 ELSE format END) AS format,
+	   CASE WHEN kind = 'immutable' AND min(format) < 14 THEN count(*) >= 1 ELSE count(*) = CASE WHEN kind = 'buffer' THEN 1 ELSE 2 END END AS segments_ok
+FROM sift.col_segments('pd_all') GROUP BY 1, 2 ORDER BY 1, 2;
+   kind    | format | segments_ok 
+-----------+--------+-------------
+ buffer    |        | t
+ immutable |     12 | t
+ immutable |     15 | t
 (3 rows)
 
 SELECT n, pd_cmp('pd_all', preds, heapwhere) FROM pd_q ORDER BY n;

@@ -44,37 +44,36 @@ encode(SiftCcKind kind, const int64 *v, uint32 n, const char *pol, StringInfo s)
 	return sift_cc_open(CurrentMemoryContext, (const uint8 *) s->data, s->len, true);
 }
 
-static bool
-alp_over_delta(const SiftCc *cc)
-{
-	const CcNode *nd = unwrap(cc->root);
-
-	return nd->tag == SIFT_CCN_ALP && (unwrap(nd->a)->tag == SIFT_CCN_DELTA || unwrap(nd->a)->tag == SIFT_CCN_DELTA_BYTE);
-}
-
 static void
 note_root(const SiftCc *cc)
 {
-	roots[unwrap(cc->root)->tag]++;
-	alp_delta += alp_over_delta(cc);
+	uint8		tag = sift_cc_tag(cc);
+
+	if (tag < lengthof(roots))
+		roots[tag]++;
+	if (tag == SIFT_CCN_ALP)
+		alp_delta++;
 }
 
 /* rows [s, s + len) by a range and by a selection of the same rows equal the whole decode */
 static void
 check_run(const SiftCc *cc, const int64 *all, uint32 s, uint32 len, int64 *got, uint32 *idx)
 {
+	uint32		n = sift_cc_nrows(cc);
+	uint8		tag = sift_cc_tag(cc);
+
 	sift_cc_decode_range(cc, s, len, got);
-	SIFT_CHECKF(memcmp(got, all + s, (Size) len * sizeof(int64)) == 0, "range [%u, %u) of %u rows, root %d", s, s + len, cc->n, unwrap(cc->root)->tag);
+	SIFT_CHECKF(memcmp(got, all + s, (Size) len * sizeof(int64)) == 0, "range [%u, %u) of %u rows, root %u", s, s + len, n, tag);
 	for (uint32 i = 0; i < len; i++)
 		idx[i] = s + i;
 	sift_cc_decode_sel(cc, idx, len, got);
-	SIFT_CHECKF(memcmp(got, all + s, (Size) len * sizeof(int64)) == 0, "selection [%u, %u) of %u rows, root %d", s, s + len, cc->n, unwrap(cc->root)->tag);
+	SIFT_CHECKF(memcmp(got, all + s, (Size) len * sizeof(int64)) == 0, "selection [%u, %u) of %u rows, root %u", s, s + len, n, tag);
 }
 
 static void
 check_chunk(SiftRng *r, const SiftCc *cc)
 {
-	uint32		n = cc->n;
+	uint32		n = sift_cc_nrows(cc);
 	int64	   *all = palloc(((Size) n + 64) * sizeof(int64));
 	int64	   *got = palloc(((Size) n + 64) * sizeof(int64));
 	uint32	   *idx = palloc(((Size) n + 1) * sizeof(uint32));
@@ -125,7 +124,7 @@ time_slices(void)
 
 	fill_prices(TIMED_ROWS, v);
 	cc = encode(SIFT_CC_F8, v, TIMED_ROWS, "zstd", &s);
-	SIFT_CHECKF(alp_over_delta(cc), "root %d", unwrap(cc->root)->tag);
+	SIFT_CHECKF(sift_cc_tag(cc) == SIFT_CCN_ALP, "root %u", sift_cc_tag(cc));
 	t0 = seconds();
 	for (int rep = 0; rep < TIMED_REPS; rep++)
 		sift_cc_decode(cc, out);

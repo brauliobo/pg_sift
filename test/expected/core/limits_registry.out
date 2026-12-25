@@ -42,6 +42,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  defaults_bytes         | SIFT_DEFAULTS_MAX_VALUE         |            16777216 | t         | t
  defaults_total_bytes   | SIFT_DEFAULTS_MAX_BYTES         |            67108864 | t         | t
  del_lockfree_retries   | SIFT_DEL_LOCKFREE_RETRIES       |                   4 | t         | t
+ derived_payload_levels | SIFT_DERIVED_MAX_PAYLOAD_LEVELS |                  64 | t         | f
  dict_block_bytes       | SIFT_DICT_BLOCK_MAX_BYTES       |               65535 | t         | t
  dict_bytes             | SIFT_COL_DICT_MAX_BYTES         |            67108864 | t         | t
  dict_entry             | SIFT_COL_DICT_MAX_ENTRY         |                 255 | t         | t
@@ -86,6 +87,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  lst_min_units          | LST_MIN_UNITS                   |                  64 | t         | t
  lst_share_div          | LST_SHARE_DIV                   |                  33 | t         | t
  maint_backoff_ms       | BACKOFF_MAX_MS                  |             3600000 | t         | t
+ maint_history_slots    | SIFT_MAINT_HISTORY_SLOTS        |                 256 | t         | f
  maint_workers          | SIFT_MAINT_MAX_WORKERS          |                 256 | t         | t
  max_segments           | SIFT_DIR_POLICY_MAX             |                1024 | t         | t
  max_wide_alloc_bytes   | -                               |          1073741823 | t         | t
@@ -143,6 +145,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  rollup_tuples          | SIFT_PAGG_ROLLUP_TUPLES         |                4096 | t         | t
  rollup_workers         | ROLLUP_WORKERS                  |                   8 | t         | t
  rollups                | SIFT_PAGG_MAX_ROLLUPS           |                   8 | t         | t
+ route_memo_entries     | SIFT_ROUTE_MEMO_MAX             |                 256 | t         | t
  rowbuf_elems           | ROWBUF_MAX_ELEMS                |           134217727 | t         | t
  rowbuf_rows            | ROWBUF_MAX_ROWS                 |            26843545 | t         | t
  rowlock_escalate_at    | SIFT_ROWLOCK_ESCALATE_AT        |               32768 | t         | t
@@ -209,7 +212,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(206 rows)
+(209 rows)
 
 DO $$
 BEGIN
@@ -594,11 +597,8 @@ col.compact.transform_log|batch_push_xform.visits|count|observed|col_compact/tra
 col.compact.transform_log|batch_record_xform.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|coalesce_granule_runs.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|collect_inline_inputs.visits|count|observed|col_compact/transform_log|
-col.compact.transform_log|compose_dict_entry.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|copy_ext_if_wanted.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|copy_legacy_part_refs.visits|count|observed|col_compact/transform_log|
-col.compact.transform_log|dict_buf_find.visits|count|observed|col_compact/transform_log|
-col.compact.transform_log|dict_buf_push.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|draft_add_folds.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|draft_capture_generic.visits|count|observed|col_compact/transform_log|
 col.compact.transform_log|draft_clone.visits|count|observed|col_compact/transform_log|
@@ -773,6 +773,8 @@ col.journal.update|changed_attrs.visits|count|observed|col_journal/update|
 col.journal.update|f2_journal_unaffected.visits|count|observed|col_journal/update|
 col.journal.update|hold.visits|count|observed|col_journal/update|
 col.journal.update|journal_subxact.visits|count|observed|col_journal/update|
+col.journal.update|jrnl_shm_init.visits|count|observed|col_journal/update|
+col.journal.update|jrnl_shm_invalidate.visits|count|observed|col_journal/update|
 col.journal.update|mvcc_lock.visits|count|observed|col_journal/update|
 col.journal.update|resolve_changes.visits|count|observed|col_journal/update|
 col.journal.update|trim_slot.visits|count|observed|col_journal/update|
@@ -1015,6 +1017,9 @@ core.fsm.reclaim|queue_summary.visits|count|observed|core_fsm/reclaim|
 core.fsm.reclaim|release_orphans.visits|count|observed|core_fsm/reclaim|
 core.fsm.reclaim|repack_lists.visits|count|observed|core_fsm/reclaim|
 core.fsm.reclaim|split_runs.visits|count|observed|core_fsm/reclaim|
+core.maint.inspect|history_fill_progress.visits|count|observed|core_maint/obs|
+core.maint.inspect|history_rebuild_reasons.visits|count|observed|core_maint/obs|
+core.maint.inspect|maint_history.visits|count|observed|core_maint/obs|
 core.maint.inspect|maint_obs_read.visits|count|observed|core_maint/obs|
 core.maint.inspect|rel_obs_find_locked.visits|count|observed|core_maint/obs|
 core.maint.inspect|rel_observability.visits|count|observed|core_maint/obs|

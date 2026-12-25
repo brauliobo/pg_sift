@@ -310,10 +310,10 @@ void sift_colz_zstd_free_cdict(void) { pgshim_unreached("sift_colz_zstd_free_cdi
 void sift_colz_zstd_train_dict(void) { pgshim_unreached("sift_colz_zstd_train_dict"); }
 uint32 sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len) { pgshim_unreached("sift_dict_code"); }
 uint32 sift_fsst_encode(const SiftFsst *t, const char *s, uint32 len, uint8 *out) { pgshim_unreached("sift_fsst_encode"); }
-void sift_fsst_put_table(StringInfo s, const SiftFsst *t) { pgshim_unreached("sift_fsst_put_table"); }
+uint32 sift_fsst_encode_table(const SiftFsst *t, uint8 *out, uint32 cap) { pgshim_unreached("sift_fsst_encode_table"); }
 uint32 sift_fsst_read_table(SiftFsst *t, const uint8 *p, uint32 avail) { pgshim_unreached("sift_fsst_read_table"); }
 void sift_fsst_train(SiftFsst *t, const char *const *p, const uint32 *len, uint32 n, uint32 *permille) { pgshim_unreached("sift_fsst_train"); }
-bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf) { pgshim_unreached("sift_preagg_decl_distinct"); }
+bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf) { (void) decl; (void) leaf; return false; }
 bool sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan) { pgshim_unreached("sift_preagg_v2_plan"); }
 bool sift_promo_infer(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out) { pgshim_unreached("sift_promo_infer"); }
 void sift_rowbuf_copy_row(SiftRowBuf *dst, const SiftRowBuf *src, int r, uint32 xmin, uint32 cmin, SubTransactionId subxid) { pgshim_unreached("sift_rowbuf_copy_row"); }

@@ -38,7 +38,7 @@ catchup p s || bail "standby catchup failed"
 full_pages() {
 	local f=$(sql p "SELECT pg_relation_filenode('$3')")
 	sql p "SELECT count(*) FROM (SELECT DISTINCT relblocknumber b FROM pg_get_wal_block_info('$1', '$2') WHERE resource_manager = 'XLOG' AND record_type = 'FPI'
-		AND relfilenode = $f AND relforknumber = 0) w WHERE NOT EXISTS (SELECT FROM pg_buffercache c WHERE c.relfilenode = $f AND c.relforknumber = 0
+		AND relfilenode = $f AND relforknumber = 0 AND relblocknumber < pg_relation_size('$3') / current_setting('block_size')::int) w WHERE NOT EXISTS (SELECT FROM pg_buffercache c WHERE c.relfilenode = $f AND c.relforknumber = 0
 		AND c.reldatabase = (SELECT oid FROM pg_database WHERE datname = current_database()) AND c.relblocknumber = w.b)"
 }
 lsn() { sql p "SELECT pg_current_wal_flush_lsn()"; }

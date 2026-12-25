@@ -20,10 +20,34 @@ sql idf "CREATE TABLE lv (id int, g int, name text)" \
 Q="SELECT g, count(*) FROM lv WHERE levenshtein(name, repeat('abcdefghij', 25)) < 100 GROUP BY g"
 check "the filter is a pushed one" test "$(sql idf "EXPLAIN (COSTS OFF) $Q" | grep -c 'Pushed Filter: (levenshtein(name')" == 1
 
-start=$(date +%s%N)
-out=$(sql idf "SET statement_timeout = 100" "$Q" 2>&1)  # timeout-ok: the statement timeout is the interrupt the evaluation must honour
-ms=$(( ($(date +%s%N) - start) / 1000000 ))
-check "the statement timeout ends it" test "$(grep -c 'canceling statement due to statement timeout' <<<"$out")" == 1
-check "within a second (took $ms ms)" test "$ms" -lt 1000
+# Measure backend CPU time (ms) inside a single session via /proc/self/schedstat
+# so psql startup and host load preemption do not inflate the 1 s interrupt gate;
+# fall back to wall clock when /proc/self/schedstat is unavailable.
+if [[ -r /proc/self/schedstat ]]; then
+	TIME_MS="split_part(pg_read_file('/proc/self/schedstat', 0, 256), ' ', 1)::numeric / 1e6"
+else
+	TIME_MS="extract(epoch FROM clock_timestamp()) * 1000"
+fi
+TO_SQL="SET statement_timeout = 100"  # timeout-ok: the statement timeout is the interrupt the evaluation must honour
+res=$(sql idf "$TO_SQL" \
+	"CREATE FUNCTION pg_temp.run_timed(q text) RETURNS text LANGUAGE plpgsql AS \$\$
+DECLARE
+	t0 numeric;
+	t1 numeric;
+BEGIN
+	t0 := ${TIME_MS};
+	BEGIN
+		EXECUTE q;
+		RETURN 'finished|0';
+	EXCEPTION WHEN query_canceled THEN
+		t1 := ${TIME_MS};
+		RETURN 'canceled|' || round(t1 - t0, 1);
+	END;
+END \$\$" \
+	"SELECT pg_temp.run_timed(\$\$${Q}\$\$)" 2>&1)  # timeout-ok: the statement timeout is the interrupt the evaluation must honour
+res=$(printf '%s\n' "$res" | tail -n 1)
+IFS='|' read -r status ms <<<"$res"
+check "the statement timeout ends it" test "$status" == "canceled"
+check "within a second (took $ms ms)" awk "BEGIN { exit !(${ms:-9999} < 1000) }"
 
 finish

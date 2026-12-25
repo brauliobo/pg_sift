@@ -8,6 +8,7 @@ CREATE EXTENSION dblink;
 SET sift.test_create_format1 = off;
 SET sift.enable_agg = on;
 SET sift.enable_scan = on;
+SET sift.agg_force = on;
 CREATE SCHEMA live_delta;
 SET search_path = live_delta, public;
 SELECT dblink_connect('writer', format('dbname=%L user=%L port=%L host=%L',

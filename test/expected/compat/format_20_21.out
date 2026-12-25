@@ -136,10 +136,10 @@ SELECT sift._test_f2_upgrade_format('f20_facts_col', 0, 0) AS col_no_downgrade;
 (1 row)
 
 -- Reject unknown capability bit and future minor
-SELECT sift._test_f2_upgrade_format('f20_facts_col', 5, 0);
-ERROR:  sift: target format minor 5 exceeds supported 2.4
-SELECT sift._test_f2_upgrade_format('f20_facts_col', 1, (1::int8 << 60));
-ERROR:  sift: unknown format capability bits 0x1000000000000000
+SELECT sift._test_f2_upgrade_format('f20_facts_col', 6, 0);
+ERROR:  sift: target format minor 6 exceeds supported 2.5
+SELECT sift._test_f2_upgrade_format('f20_facts_col', 1, (1::int8 << 62));
+ERROR:  sift: unknown format capability bits 0x4000000000000000
 -- Append new batches under 2.1 so new flushed parts have hdr_version = 2 alongside existing hdr_version = 1 parts
 INSERT INTO f20_facts
 SELECT i, 1 + (i % 40), i % 8, date '2025-04-01' + (i % 30), (i * 13) % 500, 'lbl-' || (i % 25)

@@ -7,7 +7,7 @@ setup
 {
 	CREATE TABLE iso_tr (id int, body text) WITH (autovacuum_enabled = off);
 	INSERT INTO iso_tr SELECT g, 'k' || (g % 7) || ' g' || (g % 1000) || ' common word' || (g % 50) || ' u' || g FROM generate_series(1, 60000) g;
-	CREATE INDEX iso_tr_idx ON iso_tr USING sift (body) WITH (build_segments = 4);
+	CREATE INDEX iso_tr_idx ON iso_tr USING sift (body) WITH (build_segments = 5);
 	DELETE FROM iso_tr WHERE id % 20 <> 0;
 }
 

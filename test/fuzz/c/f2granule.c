@@ -24,6 +24,7 @@
 #include <unistd.h>
 
 #include "col/f2/cube/meta.h"
+#include "col/f2/tier/tier.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/rowbuf/rowbuf.h"
@@ -31,11 +32,13 @@
 #include "col/granule/a.h"
 #include "col/granule/filter.h"
 #include "col/granule/tstride.h"
+#include "core/f2/chain_io.h"
 #include "core/par/arena.h"
 #include "core/f2/col_delta/batch_enc.h"
 #include "core/f2/col_delta/col_delta.h"
 #include "f2sec.h"
 #include "shim.h"
+#include "test/common/pgshim.h"
 #include "../unit/col/granule/fixture.h"
 
 #define NMODES		9
@@ -50,6 +53,19 @@
 
 static GranuleFixture *fx;
 static SiftArena *arena;
+
+/* The storage reads the decoders link and never make: the target takes its bytes from the input */
+SiftStatus
+sift_f2d_tier_host_read_try(Relation rel, SiftTierRemote *remote, uint64 off, uint64 len, void *dst, SiftErrBuf *err)
+{
+	pgshim_unreached("sift_f2d_tier_host_read_try");
+}
+
+void
+sift_f2_chain_read(Relation rel, BlockNumber head, const SiftChainReadSpec *s)
+{
+	pgshim_unreached("sift_f2_chain_read");
+}
 
 typedef struct Buf
 {

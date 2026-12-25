@@ -59,6 +59,12 @@ SELECT sift._test_agg_explain(4, 'json');
          "Rows Tested": 800000,                                                                                        +
          "Granules Pruned": 84                                                                                         +
        },                                                                                                              +
+       "Scope Work": {                                                                                                 +
+         "Stored Summary Hits": 0,                                                                                     +
+         "Rows From Stored Top-N": 0,                                                                                  +
+         "Top-N Rows Spilled": 0,                                                                                      +
+         "Rows Checked Against Heap": 0                                                                                +
+       },                                                                                                              +
        "Execution": {                                                                                                  +
          "SIMD": "avx512",                                                                                             +
          "Workers Launched": 4,                                                                                        +

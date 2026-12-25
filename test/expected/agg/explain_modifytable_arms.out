@@ -140,14 +140,14 @@ INSERT INTO mt_cases VALUES
        )
        SELECT * FROM c OFFSET 0
      ) sub ON true WHERE g.k = 1$q$),
-  ('insert_two_native', 'Sift Two-Level Aggregate', '{single,two_level}', '{Aggregate,two_level}',
+  ('insert_two_native', 'Sift Two-Level Aggregate', '{single,two_level}', '{Aggregate,"Two-Level Aggregate"}',
    $q$INSERT INTO sink_two
      SELECT category, avg(score) FROM (
        SELECT id, x->>'cat' AS category, avg((x->>'score')::float8) AS score
        FROM tiny_events, jsonb_array_elements(doc->'parts') x
        GROUP BY id, x->>'cat'
      ) a GROUP BY 1$q$),
-  ('insert_two_pruned', 'Sift Two-Level Aggregate', '{single,two_level}', '{Aggregate,two_level}',
+  ('insert_two_pruned', 'Sift Two-Level Aggregate', '{single,two_level}', '{Aggregate,"Two-Level Aggregate"}',
    $q$INSERT INTO sink_two
      SELECT sub.* FROM gate g JOIN (
        WITH c AS MATERIALIZED (

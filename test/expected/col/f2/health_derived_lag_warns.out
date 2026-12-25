@@ -1,0 +1,125 @@
+\set ON_ERROR_STOP on
+\pset pager off
+CREATE EXTENSION pg_sift;
+SET sift.async_maintenance = off;
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+SET sift.progress_notices = off;
+CREATE TABLE facts (
+  id bigserial NOT NULL,
+  entity_id int NOT NULL,
+  ts date NOT NULL,
+  deleted_at timestamptz,
+  doc jsonb NOT NULL
+);
+CREATE TABLE mem1 (
+  entity_id int NOT NULL,
+  scope_a int NOT NULL
+);
+CREATE INDEX mem1_pairs ON mem1 (entity_id, scope_a);
+INSERT INTO mem1 SELECT g, (g % 5) + 1 FROM generate_series(1, 50) g;
+INSERT INTO facts (entity_id, ts, doc)
+SELECT (g % 50) + 1,
+       DATE '2025-01-01' + (g % 30),
+       jsonb_build_object('m', jsonb_build_object('k1', (g % 10)::float8))
+FROM generate_series(1, 20000) g;
+VACUUM (FREEZE) facts;
+CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, ts, deleted_at, doc)
+  WITH (key_order='entity_id, ts', paths='doc.m.* float8');
+NOTICE:  sift_col "facts_col": built 20,000 rows (80.0 KB, 4.1 B/row, 22.5x vs heap, 1 parts, 3 granules, codecs: 1 const, 1 delta, 2 packed, 4 coded)
+HINT:  Inspect layout with SELECT * FROM sift.status('public.facts_col');
+CREATE INDEX preagg_day ON facts USING sift_preagg (entity_id, ts)
+  WITH (base=facts_col, unnest='doc.m.*', measures='avg(value), count(distinct id)', granularity=granule)
+  WHERE deleted_at IS NULL;
+CREATE INDEX scope_a_idx ON facts USING sift_scope (entity_id, ts)
+  WITH (base=facts_col, pairs='mem1(entity_id, scope_a) using mem1_pairs', measures='doc.m.*: [6.0, 8.0]')
+  WHERE deleted_at IS NULL;
+NOTICE:  scope "_scope": the pairs of "mem1" (entity_id, scope_a) are the distinct rows of its non-unique btree "mem1_pairs"
+DETAIL:  A pair may be several rows: a read with the meaning of IN or EXISTS counts a fact once, a join counts it once for each row and runs as written.
+NOTICE:  scope "_scope": making the journal index "mem1_entity_id_scope_a_sift_journal" of "mem1" (entity_id, scope_a)
+DETAIL:  The writers of "mem1" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.mem1 USING sift_col (entity_id, scope_a) WITH (track_changes = 'ctid').
+NOTICE:  sift_col index "mem1_entity_id_scope_a_sift_journal": 1 automatic choice (track_changes)
+DETAIL:  track_changes = ctid
+HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('mem1_entity_id_scope_a_sift_journal');
+-- Establish a recent last_maint_at on both derived indexes (normal steady-state after a real refresh).
+UPDATE facts SET doc = jsonb_build_object('m', jsonb_build_object('k1', 5.0)) WHERE id <= 10;
+VACUUM facts;
+SELECT * FROM sift.maintain('facts_col');
+ busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
+------+-----------+----------+--------+---------------+--------------+--------
+ f    |         0 |        0 |      0 |            12 |           12 | done
+(1 row)
+
+SELECT * FROM sift.maintain('preagg_day');
+ busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
+------+-----------+----------+--------+---------------+--------------+--------
+ f    |         0 |        0 |      0 |            10 |           10 | done
+(1 row)
+
+SELECT * FROM sift.maintain('scope_a_idx');
+ busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
+------+-----------+----------+--------+---------------+--------------+--------
+ f    |         0 |        0 |      0 |            10 |           10 | done
+(1 row)
+
+-- Insert 20,000 new rows (100% growth >> refresh_threshold 1000 + 0.01 * 20000 = 1200)
+-- and advance the base index while leaving derived indexes unrefreshed.
+INSERT INTO facts (entity_id, ts, doc)
+SELECT (g % 50) + 1,
+       DATE '2025-02-01' + (g % 30),
+       jsonb_build_object('m', jsonb_build_object('k1', 9.0))
+FROM generate_series(1, 20000) g;
+SELECT * FROM sift.maintain('facts_col');
+ busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
+------+-----------+----------+--------+---------------+--------------+--------
+ f    |         0 |        0 |      0 |            26 |           26 | done
+(1 row)
+
+SELECT s.relation,
+       s.am,
+       s.live_rows,
+       s.dirty_rows > 1200 AS dirty_over_budget,
+       s.dirty_granules > 0 AS has_dirty_granules,
+       h.severity,
+       h.check_name
+FROM sift.status() s
+JOIN sift.health() h ON h.relation = s.relation AND h.check_name = 'derived_lag'
+WHERE s.am IN ('sift_preagg', 'sift_scope')
+ORDER BY s.relation::text;
+  relation   |     am      | live_rows | dirty_over_budget | has_dirty_granules | severity | check_name  
+-------------+-------------+-----------+-------------------+--------------------+----------+-------------
+ preagg_day  | sift_preagg |     20000 | t                 | t                  | warn     | derived_lag
+ scope_a_idx | sift_scope  |     20000 | t                 | t                  | warn     | derived_lag
+(2 rows)
+
+-- After maintaining both derived indexes, derived_lag clears and dirty_rows returns to 0.
+SELECT * FROM sift.maintain('preagg_day');
+ busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
+------+-----------+----------+--------+---------------+--------------+--------
+ f    |         0 |        0 |      0 |            10 |           10 | done
+(1 row)
+
+SELECT * FROM sift.maintain('scope_a_idx');
+ busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
+------+-----------+----------+--------+---------------+--------------+--------
+ f    |         0 |        0 |      0 |            10 |           14 | done
+(1 row)
+
+SELECT s.relation,
+       s.am,
+       s.dirty_rows,
+       s.dirty_granules,
+       coalesce(h.severity, 'ok') AS severity
+FROM sift.status() s
+LEFT JOIN sift.health() h ON h.relation = s.relation AND h.check_name = 'derived_lag'
+WHERE s.am IN ('sift_preagg', 'sift_scope')
+ORDER BY s.relation::text;
+  relation   |     am      | dirty_rows | dirty_granules | severity 
+-------------+-------------+------------+----------------+----------
+ preagg_day  | sift_preagg |          0 |              0 | ok
+ scope_a_idx | sift_scope  |          0 |              0 | ok
+(2 rows)
+
+DROP TABLE facts, mem1;
+DROP EXTENSION pg_sift;

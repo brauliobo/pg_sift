@@ -135,7 +135,16 @@ test_pending_subxact_and_reset(void)
 	journal_pending_add(102);
 	SIFT_CHECKF(sift_scope_journal_pending(102), "a journal of the top transaction is pending");
 	pgshim_reset();
-	SIFT_CHECKF(dlist_is_empty(&pending) && !sift_scope_journal_pending(102), "the end of the command empties the list");
+	{
+		uint32	   *raw = NULL;
+		uint32		n = 99;
+		SiftErrBuf	eb = {0};
+
+		SIFT_CHECK(sift_rs_f2b_pending_journal_list(&raw, &n, &eb) == SIFT_STATUS_OK);
+		if (raw != NULL)
+			pfree(raw);
+		SIFT_CHECKF(n == 0 && !sift_scope_journal_pending(102), "the end of the command empties the list");
+	}
 	PortalContext = NULL;
 }
 

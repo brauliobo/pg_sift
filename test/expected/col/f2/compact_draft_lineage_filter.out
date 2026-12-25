@@ -52,7 +52,7 @@ VACUUM (ANALYZE) facts;
 SELECT sift.maintain('facts_col_idx');
        maintain       
 ----------------------
- (f,0,0,0,27,27,done)
+ (f,0,0,0,15,15,done)
 (1 row)
 
 SELECT sift.maintain('facts_pa_part');
@@ -80,9 +80,9 @@ DELETE FROM facts WHERE id BETWEEN 500 AND 800;
 UPDATE facts SET val = val + 3 WHERE id BETWEEN 2100 AND 2400;
 VACUUM (ANALYZE) facts;
 SELECT sift.maintain('facts_col_idx');
-         maintain         
---------------------------
- (f,0,0,0,31,31,deferred)
+       maintain       
+----------------------
+ (f,0,0,0,28,28,done)
 (1 row)
 
 SELECT sift.maintain('facts_pa_part');

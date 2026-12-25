@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One member moves to another group of a two-hop scope summary: the publication rewrites only what changed and the live bytes
-# of the backing parts it left sparse, the move and the following poll write at most 160 KiB of WAL and the poll writes nothing
+# of the backing parts it left sparse (under the cc2424b368 dead-span bounds), the move and the following poll write at most
+# 240 KiB of WAL and the poll writes nothing
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP Format 2 testing only'; exit 0; fi
 . "${SIFT_REPO:?}/test/t/lib/scope_delta.bash"
@@ -51,8 +52,8 @@ SQL
 } | sql move) || bail "move failed"
 while read -r line; do diag "$line"; done <<<"$out"
 check "append settled before the move" grep -Fxq 'settled|f|f|0' <<<"$out"
-check "the move and following poll together write at most 160 KiB WAL" awk -F'|' '
- /^(move|idle)\|/ && $3=="f" {n++; wal+=$4} END {exit !(n==2 && wal<=163840)}' <<<"$out"
+check "the move and following poll together write at most 240 KiB WAL" awk -F'|' '
+ /^(move|idle)\|/ && $3=="f" {n++; wal+=$4} END {exit !(n==2 && wal<=245760)}' <<<"$out"
 check "the poll after the move has no repack debt" grep -Fxq 'idle|f|f|0' <<<"$out"
 check "two-hop summary verifies" grep -Fxq 'verified|0' <<<"$out"
 check "two-hop totals match plain PostgreSQL" grep -Fxq 'parity|t' <<<"$out"

@@ -1,5 +1,5 @@
 /*
- * test/unit/col/f2/proj/scan_rowbuf_cx.c - the rows of the window a projection cursor holds (col/f2/proj/scan.c) are a row buffer made in the context of the cursor's granule,
+ * test/unit/col/f2/proj/scan_rowbuf_cx.c - the rows of the window a projection cursor holds are a row buffer made in the context of the cursor's granule,
  * not in whatever context the caller of sift_proj_cursor_next is in: a caller that resets its per-row context between calls would free the rows the cursor goes on reading. The
  * caller's context is the current one again after each call, whole granule or window alike: a window of the point decode (add_window) or a granule too small for one.
  */
@@ -14,92 +14,42 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/proj/scan.c"
+#include "col/f2/marks.h"
+#include "col/f2/part/format.h"
+#include "col/f2/proj/proj.h"
+#include "col/f2/rowbuf/rowbuf.h"
+#include "col/granule/granule.h"
+
+struct SiftProjRead
+{
+	Relation	rel;
+	SiftPart   *part;
+	SiftGranuleDesc *dir;
+	struct SiftDv *dv;
+	SiftKeyMarks marks;
+};
 
 #define FEW_ROWS	3
+#define PROJ_WIN_FIRST	64
 #define WIN_ROWS	(PROJ_WIN_FIRST + 2)
 
-static char cx_tokens[8];
-static SiftGranuleHeader ghdr;
-static int	ncx;
+static MemoryContext granule_cx;
 static MemoryContext made_in;
 static int	nmade;
-static int	nwinrows;
 
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
 {
-	SIFT_CHECK(ncx < (int) sizeof(cx_tokens));
-	return (MemoryContext) &cx_tokens[ncx++];
-}
+	MemoryContext cx = AllocSetContextCreateInternal(parent, name, ALLOCSET_DEFAULT_SIZES);
 
-SiftRowBuf *
-sift_rowbuf_new(const SiftPartSpec *spec)
-{
-	made_in = CurrentMemoryContext;
-	nmade++;
-	return palloc0(sizeof(SiftRowBuf));
-}
-
-void
-sift_rowbuf_add_granule_cols(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, const SiftColRemap *remap, int r0, int r1, const bool *want)
-{
-	rb->n = r1 - r0;
-}
-
-void
-sift_rowbuf_add(SiftRowBuf *rb, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId subxid, const uint8 *key, const SiftCell *cells, const SiftCell *const *elem)
-{
-	SIFT_CHECKF(tid == (uint64) nwinrows && cells[0].i == nwinrows, "window row %d holds tid %llu value %lld", nwinrows, (unsigned long long) tid, (long long) cells[0].i);
-	nwinrows++;
-	rb->n++;
-}
-
-void
-sift_granule_tids_head(const SiftGranuleView *v, int w, uint64 *out)
-{
-	for (int i = 0; i < w; i++)
-		out[i] = i;
-}
-
-int
-sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag)
-{
-	memset(tag, 0, v->hdr->nrows);
-	return 0;
-}
-
-void
-sift_granule_point_ints(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, int64 *out, bool *isnull)
-{
-	for (int i = 0; i < nrows; i++)
+	if (strcmp(name, "sift proj granule") == 0)
+		granule_cx = cx;
+	if (strcmp(name, "sift f2 rowbuf") == 0)
 	{
-		out[i] = rows[i];
-		isnull[i] = false;
+		made_in = CurrentMemoryContext;
+		nmade++;
 	}
-}
-
-void
-sift_row_key(const SiftPartSpec *spec, const SiftCell *cells, uint64 tid, uint8 *key)
-{
-}
-
-void
-sift_rowbuf_free(SiftRowBuf *rb)
-{
-	pfree(rb);
-}
-
-void
-sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const bool *want, const SiftGranuleDesc *gd, char *rec)
-{
-}
-
-SiftGranuleView
-sift_granule_open_part(Relation rel, const SiftPart *part, const char *rec, uint32 len, const SiftGranuleDesc *gd)
-{
-	ghdr.nrows = gd->nrows;
-	return (SiftGranuleView) {.hdr = &ghdr};
+	return cx;
 }
 
 /* Reads the granule of one part through the cursor from caller, a context reset between calls, and checks where each buffer was made */
@@ -108,45 +58,67 @@ read_from(const char *what, bool progressive, int nrows, int nbufs)
 {
 	static const SiftCellKind kinds[] = {SIFT_CELL_INT};
 	const SiftPartSpec spec = {.ncols = 1,.kinds = kinds};
-	SiftGranuleDesc dir = {.nrows = nrows,.data_len = 8};
-	SiftPart	part = {.hdr.ngranules = 1};
-	SiftProjRead read = {.part = &part,.dir = &dir};
-	MemoryContext caller = (MemoryContext) &made_in;
+	uint64		tids[WIN_ROWS];
+	int64		vals[WIN_ROWS];
+	SiftColIn	col = {.kind = SIFT_CELL_INT,.i = vals};
+	SiftGranuleIn gi = {.nrows = nrows,.ncols = 1,.tid = tids,.cols = &col,.compress_alg = -1};
+	SiftPartBuf gbuf = {0};
+	SiftGranuleDesc gd;
+	SiftSecDirEntry sec;
+	SiftPart	part = {0};
+	SiftProjRead read = {0};
+	MemoryContext old = CurrentMemoryContext;
+	MemoryContext caller = AllocSetContextCreate(old, "caller", ALLOCSET_DEFAULT_SIZES);
 	SiftProjCursor *c;
 	const SiftRowBuf *rows;
 	int			r,
 				n = 0;
 
-	ncx = nmade = nwinrows = 0;
+	for (int i = 0; i < nrows; i++)
+	{
+		tids[i] = (uint64) i;
+		vals[i] = i;
+	}
+	gd = sift_granule_encode_buf(&gbuf, &gi);
+	sec = (SiftSecDirEntry) {.tag = SEC_GRANULES,.flags = SIFT_SEC_FLAG_INLINE,.off = 0,.len = gbuf.len};
+	part.hdr.ngranules = 1;
+	part.hdr.ncols = 1;
+	part.hdr.nsec = 1;
+	part.secdir = &sec;
+	part.inline_payload = gbuf.data;
+	part.inline_len = gbuf.len;
+	read.part = &part;
+	read.dir = &gd;
+
+	nmade = 0;
+	granule_cx = NULL;
+	made_in = NULL;
 	c = sift_proj_cursor_on(&read, &spec, false);
 	if (progressive)
 		sift_proj_cursor_progressive(c);
 	MemoryContextSwitchTo(caller);
 	while (sift_proj_cursor_next(c, &rows, &r))
 	{
-		SIFT_CHECKF(made_in == c->gcx, "%s: the rows are a buffer in the granule's context", what);
+		SIFT_CHECKF(made_in == granule_cx, "%s: the rows are a buffer in the granule's context", what);
 		SIFT_CHECKF(CurrentMemoryContext == caller, "%s: the caller's context is current again", what);
+		SIFT_CHECKF(rows->tid[r] == (uint64) n && rows->i[0][r] == n,
+					"%s: row %d holds tid %llu value %lld", what, n,
+					(unsigned long long) rows->tid[r], (long long) rows->i[0][r]);
 		n++;
 	}
-	SIFT_CHECKF(nwinrows == (nbufs > 1 ? nrows : 0), "%s: %d rows decoded by the windows", what, nwinrows);
 	SIFT_CHECKF(n == nrows && nmade == nbufs, "%s: every row of %d buffers (%d rows, %d buffers)", what, nbufs, n, nmade);
+	MemoryContextSwitchTo(old);
 	sift_proj_cursor_close(c);
+	MemoryContextDelete(caller);
+	sift_part_buf_free(&gbuf);
 }
 
 int
 main(void)
 {
+	pgshim_reset();
 	read_from("whole granule", false, FEW_ROWS, 1);
 	read_from("granule under a window", true, FEW_ROWS, 1);
 	read_from("windows", true, WIN_ROWS, 2);
 	return sift_check_summary();
 }
-
-/* Explicit unreached in-tree test doubles (not autostubbed) */
-const SiftDvXmaxEntry * sift_dv_find(const SiftDvGran *g, uint16 row, bool *dead) { pgshim_unreached("sift_dv_find"); }
-const SiftDvGran * sift_dv_granule(const SiftDv *dv, uint32 granule) { pgshim_unreached("sift_dv_granule"); }
-int sift_granule_chunk_len(const SiftGranuleView *v, int col) { pgshim_unreached("sift_granule_chunk_len"); }
-const char * sift_granule_exc_payload(const SiftGranuleView *v, int col, int i, uint32 *len) { pgshim_unreached("sift_granule_exc_payload"); }
-void sift_granule_ints(const SiftGranuleView *v, int col, int64 *out, bool *isnull) { pgshim_unreached("sift_granule_ints"); }
-void sift_granule_point_f8(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, double *out, bool *isnull) { pgshim_unreached("sift_granule_point_f8"); }
-void sift_granule_point_strs(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out) { pgshim_unreached("sift_granule_point_strs"); }

@@ -34,8 +34,8 @@ CREATE TABLE facts (
 --   hot keys k00..k09 appear on every row (count = 131072)
 --   mid keys k10..k29 appear on half of rows (count = 65536, exact tie across 20 keys -> lexical order)
 --   cold keys k30..k39 appear on 1/8 of rows (count = 16384)
--- With base measure `metric` (slot 0), SIFT_SCOPE_MEAS_CAP = 32 leaves 31 map slots:
--- top 10 hot + top 20 mid + lexical first cold ('k30'), excluding 'k31'..'k39'.
+-- With base measure `metric` (slot 0), SIFT_SCOPE_MEAS_CAP = 128 leaves 127 map slots:
+-- all 40 keys fit in frequency then lexical order (k00..k09, k10..k29, k30..k39).
 INSERT INTO facts
 SELECT
 	i,
@@ -86,7 +86,7 @@ SELECT
 		'k00','k01','k02','k03','k04','k05','k06','k07','k08','k09',
 		'k10','k11','k12','k13','k14','k15','k16','k17','k18','k19',
 		'k20','k21','k22','k23','k24','k25','k26','k27','k28','k29',
-		'k30'
+		'k30','k31','k32','k33','k34','k35','k36','k37','k38','k39'
 	] AS exact_p1_keys,
 	(SELECT count(*) FROM sift.check('facts_map_scope')) AS check_bad;
 
@@ -110,7 +110,7 @@ SELECT
 		'k00','k01','k02','k03','k04','k05','k06','k07','k08','k09',
 		'k10','k11','k12','k13','k14','k15','k16','k17','k18','k19',
 		'k20','k21','k22','k23','k24','k25','k26','k27','k28','k29',
-		'k30'
+		'k30','k31','k32','k33','k34','k35','k36','k37','k38','k39'
 	] AS exact_serial_keys
 FROM stats;
 
@@ -135,7 +135,7 @@ SELECT
 		'k00','k01','k02','k03','k04','k05','k06','k07','k08','k09',
 		'k10','k11','k12','k13','k14','k15','k16','k17','k18','k19',
 		'k20','k21','k22','k23','k24','k25','k26','k27','k28','k29',
-		'k30'
+		'k30','k31','k32','k33','k34','k35','k36','k37','k38','k39'
 	] AS exact_par_keys,
 	sift._test_f2_scope_digest('facts_map_scope', 0) = :'serial_digest' AS par_matches_serial,
 	(SELECT count(*) FROM sift.check('facts_map_scope')) AS check_bad

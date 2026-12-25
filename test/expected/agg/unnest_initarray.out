@@ -1,5 +1,5 @@
 -- Safe uncorrelated PARAM_EXEC evaluation in map expansion (unnest/where.c):
--- Verifies generic prepared statement execution of board = ANY(ARRAY(SELECT board FROM pins))
+-- Verifies generic prepared statement execution of grp = ANY(ARRAY(SELECT grp FROM pins))
 -- across changing key sets (including empty and all-NULL arrays -> 0 granules), correlated LATERAL rescan,
 -- and 22012 (division_by_zero) error parity.
 SET client_min_messages = warning;
@@ -9,22 +9,22 @@ SET LOCAL max_parallel_workers_per_gather = 0;
 SET LOCAL max_parallel_maintenance_workers = 0;
 SET LOCAL jit = off;
 SET LOCAL sift.async_maintenance = off;
-CREATE TEMP TABLE pulses(seq int PRIMARY KEY, port int, board int, lane int, volts jsonb);
+CREATE TEMP TABLE pulses(seq int PRIMARY KEY, port int, grp int, lane int, volts jsonb);
 INSERT INTO pulses
 SELECT i, i % 8192, CASE WHEN i <> 65000 THEN (i % 8192) / 256 END, i % 32,
        jsonb_build_object('a', i % 17, 'b', i % 13, 'c', i % 7)
--- 65,536 rows span ~25 granules ordered by port so selective board pruning (25 -> 0-3 granules) is measurable.
+-- 65,536 rows span ~25 granules ordered by port so selective grp pruning (25 -> 0-3 granules) is measurable.
 FROM generate_series(0, 65535) i;
-CREATE INDEX pulse_col ON pulses USING sift_col(seq, port, board, lane, volts)
+CREATE INDEX pulse_col ON pulses USING sift_col(seq, port, grp, lane, volts)
 WITH (key_order = 'port', paths = 'volts.* float8', preagg = 'off');
 ANALYZE pulses;
 CREATE TEMP TABLE work(label text, mode text, scanned int, hits int, PRIMARY KEY(label, mode));
-CREATE TEMP TABLE pins(board int);
+CREATE TEMP TABLE pins(grp int);
 SET LOCAL plan_cache_mode = force_generic_plan;
 PREPARE pull AS
 SELECT k AS tag, count(*) AS hits, count(DISTINCT seq) AS n
 FROM pulses CROSS JOIN LATERAL jsonb_each(volts) e(k, v)
-WHERE board = ANY(ARRAY(SELECT board FROM pins))
+WHERE grp = ANY(ARRAY(SELECT grp FROM pins))
 GROUP BY 1;
 DO $$
 DECLARE
@@ -48,8 +48,8 @@ BEGIN
         q := format(
           'SELECT k AS tag, count(*) AS hits, count(DISTINCT seq) AS n
            FROM pulses CROSS JOIN LATERAL jsonb_each(volts) e(k, v)
-           WHERE board %s GROUP BY 1',
-          CASE WHEN m = 'bound' THEN 'IN (SELECT board FROM pins)' ELSE '= ANY(ARRAY(SELECT board FROM pins))' END);
+           WHERE grp %s GROUP BY 1',
+          CASE WHEN m = 'bound' THEN 'IN (SELECT grp FROM pins)' ELSE '= ANY(ARRAY(SELECT grp FROM pins))' END);
         IF m = 'expanded' THEN
           q := 'EXECUTE pull';
         END IF;
@@ -86,7 +86,7 @@ BEGIN
       PERFORM set_config('sift.enable_agg', m, true);
       BEGIN
         EXECUTE 'SELECT k, count(*) FROM pulses CROSS JOIN LATERAL jsonb_each(volts) e(k, v)
-                 WHERE board = ANY(ARRAY(SELECT 1 / board FROM pins)) GROUP BY 1';
+                 WHERE grp = ANY(ARRAY(SELECT 1 / grp FROM pins)) GROUP BY 1';
         RAISE EXCEPTION 'Lost array error for %', m;
       EXCEPTION WHEN division_by_zero THEN NULL;
       END;
@@ -121,7 +121,7 @@ FROM (VALUES (0), (31), (NULL)) AS t(b)
 CROSS JOIN LATERAL (
   SELECT k AS tag, count(*) AS hits
   FROM pulses CROSS JOIN LATERAL jsonb_each(volts) e(k, v)
-  WHERE board = t.b AND lane = 0
+  WHERE grp = t.b AND lane = 0
   GROUP BY 1
 ) s
 ORDER BY t.b, s.tag;

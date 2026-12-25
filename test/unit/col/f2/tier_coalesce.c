@@ -1,9 +1,7 @@
 /*
- * test/unit/col/f2/tier_coalesce.c - verifies coalesced async batched range reads (sift_tier_cache_read_batch)
- * and the expanded persistent 64-FD FileCache pool in col/f2/tier/cache.c.
+ * test/unit/col/f2/tier_coalesce.c - verifies coalesced async batched range reads (sift_tier_cache_read_batch_staged)
+ * and warm cache reuse in col/f2/tier/cache_io.c (engine in sift-f2-tier).
  */
-#define SIFT_S49_STANDALONE 1
-
 #include "postgres.h"
 
 #undef printf
@@ -16,33 +14,34 @@
 #include <sys/file.h>
 
 #include "test/common/bench.h"
+#include "test/common/pgshim.h"
+#include "col/f2/tier/cache_int.h"
+#include "core/shm/dsmreg.h"
 
-static int	g_open_calls;
 static int	g_get_calls;
 static int	g_batch_calls;
 static int	g_batch_ranges;
 
-static int
-counted_open(const char *path, int flags, ...)
+void *
+sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 {
-	mode_t		mode = 0;
+	static void *quota;
 
-	if (flags & O_CREAT)
+	if (strstr(name, "quota") == NULL)
+		return NULL;
+	if (quota == NULL)
 	{
-		va_list		ap;
-
-		va_start(ap, flags);
-		mode = (mode_t) va_arg(ap, int);
-		va_end(ap);
+		quota = calloc(1, size);
+		SIFT_DSM_INIT_CALL(init, quota);
 	}
-	g_open_calls++;
-	return open(path, flags, mode);
+	return quota;
 }
 
-#define open counted_open
-#include "col/f2/tier/cache.c"
-#include "col/f2/tier/cache_io.c"
-#undef open
+int
+sift_tranche_shared(const char *name)
+{
+	return 1;
+}
 
 volatile sig_atomic_t InterruptPending = 0;
 
@@ -138,10 +137,10 @@ main(void)
 	char		bufs[48][256];
 	int			nreqs = 0;
 	SiftTierStatus st;
-	int			opens_after_warm;
+	uint64		hits_before_warm;
 
 	SIFT_CHECKF(mkdtemp(dir) != NULL, "scratch directory created");
-	c = sift_tier_cache_open(dir, (uint64) CHUNK * 256, CHUNK, &err);
+	c = sift_tier_cache_open_ext(dir, (uint64) CHUNK * 256, CHUNK, false, &err);
 	SIFT_CHECKF(c != NULL, "FileCache opened");
 
 	/*
@@ -167,20 +166,19 @@ main(void)
 	g_get_calls = 0;
 	g_batch_calls = 0;
 	g_batch_ranges = 0;
-	st = sift_tier_cache_read_batch(c, &be, "obj/p1.siftpart", &ref, reqs, nreqs, &err);
+	st = sift_tier_cache_read_batch_staged(c, &be, "obj/p1.siftpart", &ref, reqs, nreqs, NULL, &err);
 	SIFT_CHECKF(st == SIFT_TIER_OK, "coalesced batch read succeeded");
 	SIFT_CHECKF(g_batch_calls == 1, "4 disjoint coalesced runs dispatched in 1 get_batch call (got %d)", g_batch_calls);
 	SIFT_CHECKF(g_batch_ranges == 4, "17 adjacent/1-gap chunks coalesced into 4 range GETs (got %d)", g_batch_ranges);
 	SIFT_CHECKF(g_get_calls == 0, "no unbatched sequential get() calls used (got %d)", g_get_calls);
-	SIFT_CHECKF(c->st.coalesced_batches == 1, "coalesced_batches stat incremented");
+	SIFT_CHECKF(sift_tier_cache_stats(c)->coalesced_batches == 1, "coalesced_batches stat incremented");
 
 	for (int i = 0; i < nc; i++)
 		for (uint32 b = 0; b < 256; b++)
 			SIFT_CHECKF((uint8) bufs[i][b] == byte_at(reqs[i].off + b), "coalesced batch payload byte exact");
 
 	/*
-	 * Warm hit across 48 distinct cached chunks: persistent 64-FD pool serves all 48 chunks
-	 * with zero new open() calls on the second warm pass (CACHE_FDS=8 previously thrashed!).
+	 * Warm hit across 48 distinct cached chunks: served from local FileCache with zero remote fetches.
 	 */
 	SiftTierReadReq warm_reqs[48];
 	char		warm_bufs[48][64];
@@ -193,16 +191,17 @@ main(void)
 			.dst = warm_bufs[i]
 		};
 	}
-	st = sift_tier_cache_read_batch(c, &be, "obj/p1.siftpart", &ref, warm_reqs, 48, &err);
+	st = sift_tier_cache_read_batch_staged(c, &be, "obj/p1.siftpart", &ref, warm_reqs, 48, NULL, &err);
 	SIFT_CHECKF(st == SIFT_TIER_OK, "48-chunk warm population succeeded");
-	opens_after_warm = g_open_calls;
+	hits_before_warm = sift_tier_cache_stats(c)->hits;
 
 	g_batch_calls = 0;
 	g_get_calls = 0;
-	st = sift_tier_cache_read_batch(c, &be, "obj/p1.siftpart", &ref, warm_reqs, 48, &err);
+	st = sift_tier_cache_read_batch_staged(c, &be, "obj/p1.siftpart", &ref, warm_reqs, 48, NULL, &err);
 	SIFT_CHECKF(st == SIFT_TIER_OK, "48-chunk second warm pass succeeded");
 	SIFT_CHECKF(g_batch_calls == 0 && g_get_calls == 0, "second warm pass made zero remote fetches");
-	SIFT_CHECKF(g_open_calls == opens_after_warm, "64-FD persistent pool served 48 chunks with 0 reopen() calls (delta=%d)", g_open_calls - opens_after_warm);
+	SIFT_CHECKF(sift_tier_cache_stats(c)->hits == hits_before_warm + 48, "48 warm hits recorded (delta=%llu)",
+				(unsigned long long) (sift_tier_cache_stats(c)->hits - hits_before_warm));
 	for (int i = 0; i < 48; i++)
 		for (uint32 b = 0; b < 64; b++)
 			SIFT_CHECKF((uint8) warm_bufs[i][b] == byte_at(warm_reqs[i].off + b), "warm payload exact");

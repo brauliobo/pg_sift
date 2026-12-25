@@ -243,7 +243,7 @@ SELECT 'exact_append' AS case_name,
        pr_maintain_gdec('pr_fl') AS fl_gdec;
   case_name   | fm_gdec | fl_gdec 
 --------------+---------+---------
- exact_append |       9 |       9
+ exact_append |       4 |       4
 (1 row)
 
 SELECT pr_check_parity('exact_append');

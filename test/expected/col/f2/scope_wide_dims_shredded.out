@@ -1,0 +1,22 @@
+-- Regression test: multiple explicit wide dims (> 32 cardinality), including
+-- plain text, shredded JSONB scalar text (doc.k), and explicit int dims,
+-- across parallel build (direct DSM and SharedFileSet pdict with map measures),
+-- incremental refresh past 384 shared dict entries, sift.check, and Sift Scope Summary.
+\set ECHO none
+init check_a|0
+init check_b|0
+init c1|summary=t stored=t gran=t|same=t rows=64
+init doc.k|summary=t stored=t gran=t|same=t rows=64
+init k_int|summary=t stored=t gran=t|same=t rows=48
+t
+t
+t
+inc stats_a|t|t
+t
+t
+inc stats_b|t|t
+inc check_a|0
+inc check_b|0
+inc c1|summary=t stored=t gran=t|same=t rows=104
+inc doc.k|summary=t stored=t gran=t|same=t rows=104
+inc k_int|summary=t stored=t gran=t|same=t rows=48

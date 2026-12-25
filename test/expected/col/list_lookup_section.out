@@ -148,7 +148,7 @@ t
 (1 row)
 SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
 cells
-0
+3
 (1 row)
 ROLLBACK;
 ALTER INDEX t_facts_col SET (preagg = 'off');

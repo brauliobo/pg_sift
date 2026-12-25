@@ -38,7 +38,7 @@ agree() {
 verify() { sql fx "SELECT sift.verify('docs_idx', true)" >/dev/null; }
 # formats: the segment formats and the metapage minor of the index, e.g. "2,2/2"
 formats_match() { [[ $(formats) =~ $1 ]]; }
-formats() { sql fx "SELECT coalesce(string_agg(format::text, ',' ORDER BY gen) FILTER (WHERE kind = 'immutable'), '') || '/' ||
+formats() { sql fx "SELECT coalesce(string_agg(format::text, ',' ORDER BY format, gen) FILTER (WHERE kind = 'immutable'), '') || '/' ||
 	coalesce(max(format) FILTER (WHERE kind = 'metapage minor'), 0) FROM sift._test_segment_formats('docs_idx')"; }
 
 # same_results ACTUAL EXPECTED: equal files, except that the scores of the ranked lines (id|score) may differ by 0.01

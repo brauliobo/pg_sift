@@ -105,20 +105,30 @@ ProcessInterrupts(void)
 	{
 		ProcDiePending = false;
 		par_host_cancels_taken++;
-		siglongjmp(*PG_exception_stack, 1);
+		if (PG_exception_stack != NULL)
+			siglongjmp(*PG_exception_stack, 1);
+		errfinish(__FILE__, __LINE__, __func__);
 	}
 	if (QueryCancelPending && QueryCancelHoldoffCount == 0)
 	{
 		QueryCancelPending = false;
 		par_host_cancels_taken++;
-		siglongjmp(*PG_exception_stack, 1);
+		if (PG_exception_stack != NULL)
+			siglongjmp(*PG_exception_stack, 1);
+		errfinish(__FILE__, __LINE__, __func__);
 	}
 }
 
 void
 pg_re_throw(void)
 {
-	siglongjmp(*PG_exception_stack, 1);
+	if (PG_exception_stack != NULL)
+	{
+		InterruptHoldoffCount = 0;
+		siglongjmp(*PG_exception_stack, 1);
+	}
+	errfinish(__FILE__, __LINE__, __func__);
+	pg_unreachable();
 }
 
 Size
@@ -126,3 +136,236 @@ add_size(Size s1, Size s2)
 {
 	return s1 + s2;
 }
+
+#ifdef __SANITIZE_THREAD__
+#include "core/par/morsel.h"
+
+extern void __tsan_acquire(void *addr);
+extern void __tsan_release(void *addr);
+
+extern void __real_sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx);
+extern void __real_sift_par_pool_wait(void);
+extern void __real_sift_par_pool_drain(void);
+extern bool __real_sift_par_run(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParArenas *arenas, Relation rel);
+
+typedef struct TsanPoolWrap
+{
+	SiftParJobFn fn;
+	SiftParStopFn stop;
+	void	   *ctx;
+} TsanPoolWrap;
+
+static TsanPoolWrap tsan_pool_wrap;
+static int	tsan_pool_go;
+static int	tsan_pool_done;
+
+static void
+tsan_pool_fn(int worker, void *arg)
+{
+	TsanPoolWrap *w = (TsanPoolWrap *) arg;
+
+	__tsan_acquire(&tsan_pool_go);
+	w->fn(worker, w->ctx);
+	__tsan_release(&tsan_pool_done);
+}
+
+static void
+tsan_pool_stop(void *arg)
+{
+	TsanPoolWrap *w = (TsanPoolWrap *) arg;
+
+	if (w->stop != NULL)
+		w->stop(w->ctx);
+}
+
+void
+__wrap_sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx)
+{
+	tsan_pool_wrap = (TsanPoolWrap) {.fn = fn,.stop = stop,.ctx = ctx};
+	__tsan_release(&tsan_pool_go);
+	__real_sift_par_pool_start(nthreads, tsan_pool_fn, stop != NULL ? tsan_pool_stop : NULL, &tsan_pool_wrap);
+}
+
+void
+__wrap_sift_par_pool_wait(void)
+{
+	__real_sift_par_pool_wait();
+	__tsan_acquire(&tsan_pool_done);
+}
+
+void
+__wrap_sift_par_pool_drain(void)
+{
+	__real_sift_par_pool_drain();
+	__tsan_acquire(&tsan_pool_done);
+}
+
+static int	tsan_run_p1_done;
+static int	tsan_run_p2_done;
+
+void
+pgshim_tsan_on_catch(void)
+{
+	__tsan_acquire(&tsan_run_p1_done);
+	__tsan_acquire(&tsan_run_p2_done);
+}
+
+typedef struct TsanRunWrap
+{
+	const SiftParOps *ops;
+	void	   *ctx;
+	bool		ring;
+	int			start_sig;
+	int			p1_done;
+	int			p2_start;
+	int			p2_done;
+	int			slot_ready[64];
+	int			slot_done[64];
+} TsanRunWrap;
+
+static bool
+tsan_feed_slot(void *arg, uint32 item)
+{
+	TsanRunWrap *w = (TsanRunWrap *) arg;
+	bool		ok = w->ops->feed_slot(w->ctx, item);
+
+	if (ok)
+		__tsan_release(&w->slot_ready[item & 63]);
+	return ok;
+}
+
+static void
+tsan_release_slot(void *arg, uint32 item)
+{
+	TsanRunWrap *w = (TsanRunWrap *) arg;
+
+	__tsan_acquire(&w->slot_done[item & 63]);
+	w->ops->release_slot(w->ctx, item);
+}
+
+static bool
+tsan_may_feed(void *arg)
+{
+	TsanRunWrap *w = (TsanRunWrap *) arg;
+
+	return w->ops->may_feed(w->ctx);
+}
+
+static void
+tsan_fallback_item(void *arg, uint32 item)
+{
+	TsanRunWrap *w = (TsanRunWrap *) arg;
+
+	__tsan_acquire(&w->slot_done[item & 63]);
+	w->ops->fallback_item(w->ctx, item);
+}
+
+static bool
+tsan_phase1(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *done, SiftErr *err)
+{
+	TsanRunWrap *w = (TsanRunWrap *) arg;
+	bool		ok;
+
+	__tsan_acquire(&w->start_sig);
+	if (w->ring)
+		__tsan_acquire(&w->slot_ready[lo & 63]);
+	ok = w->ops->phase1(w->ctx, worker, lo, hi, scratch, done, err);
+	if (w->ring)
+		__tsan_release(&w->slot_done[lo & 63]);
+	__tsan_release(&w->p1_done);
+	__tsan_release(&tsan_run_p1_done);
+	return ok;
+}
+
+static bool
+tsan_prepare(void *arg, int worker, SiftErr *err)
+{
+	TsanRunWrap *w = (TsanRunWrap *) arg;
+	bool		ok;
+
+	__tsan_acquire(&w->start_sig);
+	__tsan_acquire(&w->p1_done);
+	ok = w->ops->prepare(w->ctx, worker, err);
+	__tsan_release(&w->p1_done);
+	__tsan_release(&tsan_run_p1_done);
+	return ok;
+}
+
+static bool
+tsan_seal(void *arg, uint32 *nparts, SiftErr *err)
+{
+	TsanRunWrap *w = (TsanRunWrap *) arg;
+	bool		ok;
+
+	__tsan_acquire(&w->p1_done);
+	ok = w->ops->seal(w->ctx, nparts, err);
+	__tsan_release(&w->p2_start);
+	return ok;
+}
+
+static bool
+tsan_phase2(void *arg, int worker, uint32 part, SiftArena *work, SiftErr *err)
+{
+	TsanRunWrap *w = (TsanRunWrap *) arg;
+	bool		ok;
+
+	__tsan_acquire(&w->p2_start);
+	ok = w->ops->phase2(w->ctx, worker, part, work, err);
+	__tsan_release(&w->p2_done);
+	__tsan_release(&tsan_run_p2_done);
+	return ok;
+}
+
+static void
+tsan_finish(void *arg)
+{
+	TsanRunWrap *w = (TsanRunWrap *) arg;
+
+	__tsan_acquire(&w->p1_done);
+	__tsan_acquire(&w->p2_done);
+	w->ops->finish(w->ctx);
+}
+
+static void
+tsan_overflow_drain(void *arg, const SiftParRange *left, uint32 nleft)
+{
+	TsanRunWrap *w = (TsanRunWrap *) arg;
+
+	__tsan_acquire(&w->p1_done);
+	__tsan_acquire(&w->p2_done);
+	w->ops->overflow_drain(w->ctx, left, nleft);
+}
+
+bool
+__wrap_sift_par_run(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParArenas *arenas, Relation rel)
+{
+	TsanRunWrap wrap = {.ops = ops,.ctx = ctx,.ring = ops->feed_slot != NULL};
+	SiftParOps	wops = {
+		.feed_slot = ops->feed_slot ? tsan_feed_slot : NULL,
+		.release_slot = ops->release_slot ? tsan_release_slot : NULL,
+		.may_feed = ops->may_feed ? tsan_may_feed : NULL,
+		.release_emits = ops->release_emits,
+		.fallback_item = ops->fallback_item ? tsan_fallback_item : NULL,
+		.phase1 = ops->phase1 ? tsan_phase1 : NULL,
+		.prepare = ops->prepare ? tsan_prepare : NULL,
+		.seal = ops->seal ? tsan_seal : NULL,
+		.phase2 = ops->phase2 ? tsan_phase2 : NULL,
+		.finish = ops->finish ? tsan_finish : NULL,
+		.overflow_drain = ops->overflow_drain ? tsan_overflow_drain : NULL,
+	};
+	bool		volatile ok = false;
+
+	__tsan_release(&wrap.start_sig);
+	PG_TRY();
+	{
+		ok = __real_sift_par_run(cfg, &wops, &wrap, arenas, rel);
+	}
+	PG_FINALLY();
+	{
+		__tsan_acquire(&wrap.p1_done);
+		__tsan_acquire(&wrap.p2_done);
+	}
+	PG_END_TRY();
+	return ok;
+}
+#endif

@@ -8,7 +8,7 @@
 --   N2: many-to-one collapse with COUNT(DISTINCT entity_id) falls back cleanly (exact PG parity)
 --   N3: raising derived expression falls back cleanly (exact PG parity)
 --   N4: volatile derived expression falls back cleanly (exact PG parity)
---   N5: multi-column derived expression falls back cleanly (exact PG parity)
+--   N5: multi-dim derived expression runs on stored summary; non-dim expression falls back cleanly (exact PG parity)
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -264,8 +264,8 @@ SELECT * FROM pg_temp.check_10g('N4_volatile_expr_fallback', 't_facts_10g_sift',
 	ORDER BY 1 NULLS LAST
 $q$, 'fallback');
 
--- N5: Adversarial multi-column derived expressions -> MUST fail closed (fallback) with exact PG parity
-SELECT * FROM pg_temp.check_10g('N5_multi_dim_col_fallback', 't_facts_10g_sift', $q$
+-- N5: Multi-dim derived expression runs on stored summary (18d1d0a820); non-dim column MUST fail closed (fallback)
+SELECT * FROM pg_temp.check_10g('N5_multi_dim_col_stored', 't_facts_10g_sift', $q$
 	SELECT jsonb_build_object('seg', f.seg, 'src', f.src_id) AS dim, count(*)
 	FROM t_facts_10g f
 	WHERE f.deleted_at IS NULL
@@ -273,7 +273,7 @@ SELECT * FROM pg_temp.check_10g('N5_multi_dim_col_fallback', 't_facts_10g_sift',
 	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
 	GROUP BY 1
 	ORDER BY 1
-$q$, 'fallback');
+$q$, 'stored');
 
 SELECT * FROM pg_temp.check_10g('N5b_non_dim_col_fallback', 't_facts_10g_sift', $q$
 	SELECT jsonb_build_object('seg', f.seg, 'val', f.val) AS dim, count(*)

@@ -257,28 +257,26 @@ SELECT d.tier, d.region, count(*), sum(f.amount)
 FROM facts f JOIN members m ON m.entity_id = f.entity_id LEFT JOIN dims d ON d.id = f.dim1_id
 WHERE m.group_id = 3 AND m.deleted_at IS NULL
 GROUP BY d.tier, d.region;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Custom Scan (Sift Scope Summary)
    Index: facts_scope
    Scope Index: facts_scope (group_id)
    Scope Key Count: 1
    Scope Row Matching: Once per matching key and member
    Scope Source: Summary or join
-   ->  HashAggregate
-         Group Key: d.tier, d.region
-         ->  Hash Left Join
-               Hash Cond: (f.dim1_id = d.id)
-               ->  Hash Join
-                     Hash Cond: (f.entity_id = m.entity_id)
-                     ->  Seq Scan on facts f
-                     ->  Hash
-                           ->  Seq Scan on members m
-                                 Filter: ((deleted_at IS NULL) AND (group_id = 3))
-               ->  Hash
-                     ->  Seq Scan on dims d
+   ->  Custom Scan (Sift Aggregate)
+         Index: facts_scope
+         Scope Route: facts_scope (group_id)
+         Scope Row Matching: Once per matching key and member
+         Strategy: Hashed
+         Aggregates: count(*), sum(amount)
+         Lookup Joins: m, d (left)
+         ->  Seq Scan on members m
+               Filter: ((deleted_at IS NULL) AND (group_id = 3))
+         ->  Seq Scan on dims d
    ->  Seq Scan on dims d
-(19 rows)
+(17 rows)
 
 SET sift.agg_force = on;
 EXPLAIN (COSTS OFF)
@@ -286,27 +284,24 @@ SELECT date_trunc('month', f.event_date), g.tier, count(*), sum(f.amount)
 FROM facts f JOIN members m ON m.entity_id = f.entity_id JOIN groups g ON g.id = m.group_id
 WHERE m.deleted_at IS NULL
 GROUP BY 1, 2;
-                             QUERY PLAN                             
---------------------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Custom Scan (Sift Scope Summary)
    Index: facts_scope
    Scope Index: facts_scope (group_id)
    Scope Keys From: Joined relations
    Scope Row Matching: Once per matching key and member
    Scope Source: Summary or join
-   ->  HashAggregate
-         Group Key: date_trunc('month'::text, f.event_date), g.tier
-         ->  Result
-               ->  Custom Scan (Sift Hash Join)
-                     Join Type: Inner
-                     ->  Custom Scan (Sift Hash Join)
-                           Join Type: Inner
-                           ->  Seq Scan on facts f
-                           ->  Seq Scan on members m
-                                 Filter: (deleted_at IS NULL)
-                     ->  Seq Scan on groups g
+   ->  Custom Scan (Sift Aggregate)
+         Index: facts_scope
+         Strategy: Hashed
+         Aggregates: count(*), sum(amount)
+         Lookup Joins: m, g
+         ->  Seq Scan on members m
+               Filter: (deleted_at IS NULL)
+         ->  Seq Scan on groups g
    ->  Seq Scan on groups g
-(18 rows)
+(15 rows)
 
 RESET sift.agg_force;
 EXPLAIN (COSTS OFF)

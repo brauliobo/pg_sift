@@ -202,7 +202,7 @@ SELECT sift.col_maintenance_due('facts_col', true) AS due, advice('facts_col') <
 SELECT sift.col_maintain('dim_a_col') AS parent_maintained;
  parent_maintained 
 -------------------
- t
+ f
 (1 row)
 
 SELECT sift.col_maintenance_due('facts_col', true) AS due, advice('facts_col') <> '-' AS advised, same_rows() AS same_rows;

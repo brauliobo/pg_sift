@@ -30,7 +30,7 @@ test_sift_index_options(Relation index)
 }
 
 #define sift_index_options test_sift_index_options
-#include "bm25/step.c"
+#include "host_pg/bm25_step.c"
 #undef sift_index_options
 
 static int	dir_read_calls;
@@ -274,7 +274,7 @@ check_pack_doc_huge(void *arg)
 	uint32	   *hashes = MemoryContextAllocHuge(CurrentMemoryContext, (Size) nterms * sizeof(uint32));
 	char	   *terms = MemoryContextAllocHuge(CurrentMemoryContext, tbytes);
 	bytea	   *packed;
-	Size		expect = PACK_HEAD + (Size) nterms * PACK_TERM + tbytes;
+	Size		expect = (VARHDRSZ + 8 + 4 + 2 + 4) + (Size) nterms * PACK_TERM + tbytes;
 
 	memset(lens, 255, nterms);
 	memset(tfs, 1, nterms);
@@ -452,6 +452,9 @@ void sift_horizon(void) { pgshim_unreached("sift_horizon"); }
 void sift_live2_dirty(void) { pgshim_unreached("sift_live2_dirty"); }
 void sift_live2_header(void) { pgshim_unreached("sift_live2_header"); }
 void sift_live2_region(void) { pgshim_unreached("sift_live2_region"); }
+void sift_live2_bounds_header(void) { pgshim_unreached("sift_live2_bounds_header"); }
+void sift_live2_bounds_read(void) { pgshim_unreached("sift_live2_bounds_read"); }
+void sift_live2_set_bounds(void) { pgshim_unreached("sift_live2_set_bounds"); }
 void sift_live_copy(void) { pgshim_unreached("sift_live_copy"); }
 void sift_live_dirty(void) { pgshim_unreached("sift_live_dirty"); }
 void sift_live_ndead(void) { pgshim_unreached("sift_live_ndead"); }

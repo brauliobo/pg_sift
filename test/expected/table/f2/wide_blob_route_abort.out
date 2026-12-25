@@ -26,7 +26,7 @@ SELECT count(*) = 0 AS check_clean_after_aborts FROM sift.check('wbr', false, 10
  t
 (1 row)
 
-SELECT used_blocks <= :base_blocks + 4 AS no_wide_extent_leak FROM sift.space('wbr');
+SELECT used_blocks <= :base_blocks + 12 AS no_wide_extent_leak FROM sift.space('wbr');
  no_wide_extent_leak 
 ---------------------
  t

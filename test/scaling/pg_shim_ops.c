@@ -8,14 +8,66 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "core/cpu.h"
+#include "core/sift.h"
 #include "op_counters.h"
+
+SiftCpu sift_cpu = {0};
+
+void
+sift_cpu_register(SiftDispatchRebind fn)
+{
+	if (fn)
+		fn(&sift_cpu);
+}
+
+int sift_format_version = SIFT_F2_FMT_2_4;
+int sift_format_write_ceiling = SIFT_F2_FMT_2_4;
+int sift_format_24_compat = SIFT_F24_COMPAT_LATEST;
 
 MemoryContext CurrentMemoryContext = (MemoryContext) 1;
 
 typedef struct Chunk
 {
+	struct Chunk *prev;
+	struct Chunk *next;
 	_Alignas(max_align_t) size_t size;
 } Chunk;
+
+static Chunk *chunk_live;
+
+static void
+chunk_link(Chunk *c)
+{
+	c->prev = NULL;
+	c->next = chunk_live;
+	if (chunk_live != NULL)
+		chunk_live->prev = c;
+	chunk_live = c;
+}
+
+static void
+chunk_unlink(Chunk *c)
+{
+	if (c->prev != NULL)
+		c->prev->next = c->next;
+	else
+		chunk_live = c->next;
+	if (c->next != NULL)
+		c->next->prev = c->prev;
+}
+
+void
+pg_shim_ops_reset(void)
+{
+	while (chunk_live != NULL)
+	{
+		Chunk	   *next = chunk_live->next;
+
+		free(chunk_live);
+		chunk_live = next;
+	}
+}
 
 static void *
 chunk_alloc(size_t size, bool zero)
@@ -25,6 +77,7 @@ chunk_alloc(size_t size, bool zero)
 	if (c == NULL)
 		abort();
 	c->size = size;
+	chunk_link(c);
 	OP_ADD(OP_ALLOCS, 1);
 	OP_ADD(OP_ALLOC_BYTES, size);
 	if (zero)
@@ -75,13 +128,75 @@ MemoryContextAllocZero(MemoryContext cxt, Size size)
 }
 
 void *
+MemoryContextAllocExtended(MemoryContext cxt, Size size, int flags)
+{
+	return chunk_alloc(size, (flags & MCXT_ALLOC_ZERO) != 0);
+}
+
+void *
+MemoryContextAllocAligned(MemoryContext cxt, Size size, Size alignto, int flags)
+{
+	return chunk_alloc(size, (flags & MCXT_ALLOC_ZERO) != 0);
+}
+
+void *
+MemoryContextAllocHuge(MemoryContext cxt, Size size)
+{
+	return chunk_alloc(size, false);
+}
+
+void *
+repalloc_huge(void *p, Size size)
+{
+	return repalloc(p, size);
+}
+
+void *
+repalloc0(void *p, Size oldsize, Size size)
+{
+	char	   *q = repalloc(p, size);
+
+	if (size > oldsize)
+		memset(q + oldsize, 0, size - oldsize);
+	return q;
+}
+
+void *
+repalloc_mul(void *p, Size a, Size b)
+{
+	Size		size;
+
+	if (__builtin_mul_overflow(a, b, &size))
+		abort();
+	return repalloc(p, size);
+}
+
+void
+MemoryContextRegisterResetCallback(MemoryContext cxt, MemoryContextCallback *cb)
+{
+	(void) cxt;
+	(void) cb;
+}
+
+void *
 repalloc(void *p, Size size)
 {
-	Chunk	   *c = realloc((Chunk *) p - 1, sizeof(Chunk) + size);
+	Chunk	   *old = (Chunk *) p - 1;
+	Chunk	   *prev = old->prev;
+	Chunk	   *next = old->next;
+	Chunk	   *c = realloc(old, sizeof(Chunk) + size);
 
 	if (c == NULL)
 		abort();
 	c->size = size;
+	c->prev = prev;
+	c->next = next;
+	if (prev != NULL)
+		prev->next = c;
+	else
+		chunk_live = c;
+	if (next != NULL)
+		next->prev = c;
 	OP_ADD(OP_ALLOCS, 1);
 	OP_ADD(OP_ALLOC_BYTES, size);
 	return c + 1;
@@ -90,7 +205,13 @@ repalloc(void *p, Size size)
 void
 pfree(void *p)
 {
-	free((Chunk *) p - 1);
+	Chunk	   *c;
+
+	if (p == NULL)
+		return;
+	c = (Chunk *) p - 1;
+	chunk_unlink(c);
+	free(c);
 }
 
 typedef struct SortJob
@@ -171,6 +292,10 @@ errfinish(const char *filename, int lineno, const char *funcname)
 }
 
 int temp_file_limit = -1;
+int pgshim_sqlstate;
+char pgshim_errmsg[512];
+char pgshim_errhint[256];
+void (*pgshim_error_hook) (void);
 
 void *
 palloc0_mul(Size size, Size count)

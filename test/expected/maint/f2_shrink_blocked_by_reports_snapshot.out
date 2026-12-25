@@ -25,7 +25,7 @@ SELECT g,
        md5(g::text) || md5((g * 7)::text)
 FROM generate_series(1, 30000) g;
 CREATE INDEX facts_col_idx ON facts USING sift_col (id, ent_id, ts, val, pad);
-NOTICE:  sift_col "facts_col_idx": built 30,000 rows (1.1 MB, 40.1 B/row, 3.1x vs heap, 1 parts, 4 granules, codecs: 4 delta, 2 coded)
+NOTICE:  sift_col "facts_col_idx": built 30,000 rows (1.2 MB, 41.5 B/row, 3.0x vs heap, 1 parts, 4 granules, codecs: 4 delta, 2 coded)
 HINT:  Inspect layout with SELECT * FROM sift.status('public.facts_col_idx');
 CREATE INDEX facts_preagg_idx ON facts USING sift_preagg (ent_id, val)
     WITH (base = 'facts_col_idx');

@@ -35,7 +35,6 @@ DECLARE
     rec record;
 BEGIN
     IF current_setting('server_version_num')::int < 180000 THEN
-        RAISE NOTICE 'radix_spill_sequential_reads: skipped below pg18';
         RETURN;
     END IF;
 
@@ -86,7 +85,6 @@ BEGIN
         RAISE EXCEPTION 'radix_spill_sequential_reads: small query spilled % temp blocks', small_tw;
     END IF;
 
-    RAISE NOTICE 'radix_spill_sequential_reads: ok';
 END $$;
 
 DROP TABLE facts;

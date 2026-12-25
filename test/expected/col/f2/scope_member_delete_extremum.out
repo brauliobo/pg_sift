@@ -1,0 +1,5 @@
+\set ECHO none
+baseline|t|t|t|t
+del_plain|t|t|t|t|t|t|t
+del_max|t|t|t|t|t|t|t
+del_min|t|t|t|t|t|t|t

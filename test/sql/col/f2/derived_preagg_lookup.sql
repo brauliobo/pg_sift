@@ -363,7 +363,7 @@ SELECT sift.stats_reset() \g /dev/null
 SELECT busy FROM sift.maintain('events_items_granule');
 SELECT value = 16 * 128 AS rescanned_failed_lookup_granules
 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
-SELECT sum(preagg_bytes) > :skipped_lookup_bytes AS recovered_lookup_payload
+SELECT count(*) = 16 AND sum(granules) = 32 AND sum(preagg_bytes) > 0 AND sum(preagg_bytes) < :skipped_lookup_bytes AS recovered_lookup_payload
 FROM sift.parts('events_items_granule');
 SELECT pg_temp.derived_same(:'events_q') AND
        pg_temp.derived_plan(:'events_q')->>'Pre-Aggregated Granules' = '32' AS recovered_lookup_parity;

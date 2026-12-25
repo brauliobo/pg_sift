@@ -1,6 +1,6 @@
 \set ECHO none
 day_grain|t|t
-day_grain_per_fact|t|1
+day_grain_per_fact|t|3
 day_grain_by_label|t|0
 day_grain_by_site|t|0
 month_grain_per_fact|t|3

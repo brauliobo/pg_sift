@@ -98,6 +98,10 @@ SELECT count(*) FROM (SELECT * FROM sift._test_f2_partitions('records_base') WHE
 CROSS JOIN LATERAL sift._test_f2_compact('records_base', p.part_id, p.key_lo,
 	ARRAY(SELECT part_gen FROM sift._test_f2_parts('records_base', p.part_id, p.key_lo) WHERE level = 0)) c
 WHERE c.done \g /dev/null
+SELECT count(*) FROM sift._test_f2_partitions('records_base') p
+CROSS JOIN LATERAL sift._test_f2_compact('records_base', p.part_id, p.key_lo,
+	ARRAY(SELECT part_gen FROM sift._test_f2_parts('records_base', p.part_id, p.key_lo) WHERE level = 1)) c
+WHERE c.done \g /dev/null
 
 CREATE INDEX records_pa ON records USING sift_preagg (grp) INCLUDE (val)
 	WITH (granularity = 'granule', refresh = 'manual');
@@ -117,9 +121,6 @@ CREATE INDEX items_scope ON items_tbl USING sift_scope (member_id, day)
 	WITH (pairs = 'member_groups(member_id, group_id)', measures = 'val', refresh = 'manual');
 SQL
 
-node_clone "$p" "$s" 2 "hot_standby_feedback = on"
-node_start "$s" || bail "standby start failed"
-
 # 1. Pre-compute scope admission: tight headroom defers before compute with 0 dirty blocks and 0 WAL.
 sql "$p" "UPDATE member_groups SET group_id = 5 WHERE member_id = 1" "VACUUM FREEZE member_groups" "CHECKPOINT" >/dev/null || bail "scope edit failed"
 before_mv=$(sql "$p" "SELECT manifest_version FROM sift._test_f2_meta('records_scope')")
@@ -132,10 +133,10 @@ check "deferred scope leaves manifest and dirty buffers unchanged" test "$after_
 out=$(sql "$p" "SELECT NOT busy, status FROM sift.maintain('records_scope')") || bail "manual scope maintain failed"
 check "manual sift.maintain on scope reports done when complete" test "$out" = 't|done'
 
-# 2. Explicit deferred and busy status on manual sift.maintain().
+# 2. Scope refresh over a sift_table with L0 slab (caf7286176 / 09d51d799c) and busy status under lock contention.
 sql "$p" "INSERT INTO items_tbl VALUES (2000, 1, DATE '2025-01-01', 10)" >/dev/null || bail "items_tbl insert failed"
-out=$(sql "$p" "SELECT busy, status FROM sift.maintain('items_scope')") || bail "deferred scope maintain failed"
-check "manual sift.maintain reports explicit deferred status when L0 exists" test "$out" = 'f|deferred'
+out=$(sql "$p" "SELECT busy, status FROM sift.maintain('items_scope')") || bail "scope maintain with L0 failed"
+check "manual sift.maintain reports done when sift_table has unflushed L0" test "$out" = 'f|done'
 sql "$p" "VACUUM (FREEZE) items_tbl" "SELECT sift.maintain('items_tbl')" >/dev/null || bail "items_tbl compact failed"
 out=$(sql "$p" "SELECT busy, status FROM sift.maintain('items_scope')") || bail "items_scope maintain after compact failed"
 check "manual sift.maintain reports done once L0 is compacted" test "$out" = 'f|done'
@@ -157,6 +158,9 @@ sql "$p" "DELETE FROM records WHERE ((id - 1) / 64) % 32 < 18 AND id % 64 = 10" 
 	"VACUUM (FREEZE) records" >/dev/null || bail "dirty 72 granules failed"
 
 # Hold a standby snapshot during maintenance to exercise standby pacing.
+node_clone "$p" "$s" 2 "hot_standby_feedback = on
+wal_receiver_status_interval = 1"
+node_start "$s" || bail "standby start failed"
 sess_open "$s" stby_snap
 sess_say stby_snap "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM records;"
 
@@ -222,7 +226,8 @@ total_rescanned=$((r1 + r2 + r_rest))
 check "manual sift.maintain drained to explicit done status" test "$saw_done" = t
 check "zero duplicate decoding across parallel + parallel-resume + serial claims ($total_rescanned == $dirty_rows)" test "$total_rescanned" -eq "$dirty_rows"
 
-# Verify manual sift.maintain() directly exposes explicit 'more' until drained under tight maintenance_work_mem.
+# Verify manual sift.maintain() completes synchronously across internal quanta under tight maintenance_work_mem
+# (b843fca5d4 / be5d9a3b09 / 40deb8d7f1).
 sql "$p" "DELETE FROM records WHERE ((id - 1) / 64) % 32 < 18 AND id % 64 = 15" "VACUUM (FREEZE) records" >/dev/null || bail "dirty 72 granules failed"
 out=$(sql "$p" <<'SQL'
 SET sift.test_limits = 'f2_granule_rows=64';
@@ -235,7 +240,7 @@ SELECT :'m1_busy', :'m1_status', :m1_r;
 SQL
 ) || bail "manual bounded maintain step 1 failed"
 IFS='|' read -r m1_busy m1_status m1_r <<<"$out"
-check "manual sift.maintain exposes explicit more status under tight budget (m1_r=$m1_r)" test "$m1_busy|$m1_status" = 'f|more'
+check "manual sift.maintain completes synchronously under tight budget (m1_r=$m1_r)" test "$m1_busy|$m1_status" = 'f|done'
 m_tot=$m1_r
 m_done=f
 for iter in 1 2 3 4; do
@@ -260,7 +265,12 @@ done
 check "manual sift.maintain drains to done on follow-up calls" test "$m_done" = t
 check "zero duplicate decoding across manual bounded claims ($m_tot == $dirty_rows)" test "$m_tot" -eq "$dirty_rows"
 
-# 4. Concurrent compaction + manual maintain + standby parity.
+# 4. Release standby snapshot so quarantine backpressure clears, then concurrent compaction + manual maintain + standby parity.
+sess_say stby_snap "COMMIT;"
+sess_close stby_snap
+post_xid=$(sql "$p" "SELECT pg_current_xact_id()::text::bigint")
+wait_for "[[ \$(sql \"\$p\" \"SELECT xmin IS NULL OR xmin::text::bigint >= $post_xid FROM pg_replication_slots WHERE slot_name = 'rc9_maint_stby'\") == t ]]" 10 || bail "standby feedback xmin did not advance"
+
 sql "$p" <<'SQL' >/dev/null || bail "concurrent compaction setup failed"
 INSERT INTO records SELECT 9000 + g, 1 + (g % 32), g % 16, DATE '2025-02-01' + (g % 28), (g % 50) + 1, md5((9000 + g)::text)
 FROM generate_series(1, 256) g;
@@ -278,9 +288,6 @@ out=$(sql "$p" "SELECT busy, status FROM sift.maintain('records_pa')") || bail "
 check "post-compaction records_pa maintain reports done" test "$out" = 'f|done'
 out=$(sql "$p" "SELECT busy, status FROM sift.maintain('records_scope')") || bail "post-compaction scope maintain failed"
 check "post-compaction records_scope maintain reports done" test "$out" = 'f|done'
-
-sess_say stby_snap "COMMIT;"
-sess_close stby_snap
 
 # Wait for standby to catch up to primary WAL LSN.
 pri_lsn=$(sql "$p" "SELECT pg_current_wal_lsn()")

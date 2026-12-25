@@ -71,7 +71,7 @@ SELECT 'errors', count(*) FROM sift.check('team_scope', true);
 SQL
 ) || bail "test query failed"
 while read -r line; do diag "$line"; done <<<"$out"
-check "first overflow past dict budget rebuilds once" grep -Fxq 'append|1|dims_append' <<<"$out"
+check "first append past 384 entries refreshes incrementally" grep -Fxq 'append|0|none' <<<"$out"
 check "second small append refreshes incrementally" grep -Fxq 'append2|0|none' <<<"$out"
 check "third small append refreshes incrementally" grep -Fxq 'append3|0|none' <<<"$out"
 check "parity holds after overflow and incremental appends" grep -Fxq 'parity|0' <<<"$out"

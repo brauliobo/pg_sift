@@ -28,7 +28,7 @@ FROM generate_series(1, 1200) AS g;
 SELECT sift.maintain('docs_bm25_idx');
        maintain       
 ----------------------
- (f,0,1,0,33,46,done)
+ (f,0,1,0,33,21,done)
 (1 row)
 
 DELETE FROM docs WHERE id % 4 = 0;
@@ -43,7 +43,7 @@ FROM generate_series(1, 800) AS g;
 SELECT sift.maintain('docs_bm25_idx');
        maintain       
 ----------------------
- (f,0,1,0,29,42,done)
+ (f,0,1,0,29,22,done)
 (1 row)
 
 SELECT sift.verify('docs_bm25_idx', true);

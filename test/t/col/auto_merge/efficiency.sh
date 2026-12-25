@@ -41,10 +41,12 @@ ratio() { [[ $2 != 0 ]] || { echo "$NOT_MEASURED"; return; }; awk "BEGIN { print
 # the KB the worker keeps at 4x more than at 1x, per row more (not measured when no worker was seen at 1x)
 bytes_per_row() { [[ $1 != 0 ]] || { echo "$NOT_MEASURED"; return; }; awk "BEGIN { printf \"%.2f\", ($2 - $1) * 1024 / (65536 - 16384) }"; }
 le() { [[ $1 != "$NOT_MEASURED" && $2 != "$NOT_MEASURED" ]] && awk "BEGIN { exit !($1 <= $2) }"; }
-# anon_peak FLAG OUT: while FLAG exists, the highest private anonymous memory of a sift worker of the node, in kB (RssAnon: palloc and malloc, not the shared buffers it maps), into OUT.
-# A merge holds its peak for a few ms, less than a psql round trip: /proc is read every 2 ms without a fork
+# anon_peak FLAG OUT [CPU_OUT]: while FLAG exists, samples sift workers of the node every 2 ms without a fork:
+# writes the highest RssAnon (kB) to OUT, and (when CPU_OUT is given and /proc/self/schedstat is readable) the
+# total CPU time (ms) those workers spent on CPU during the window to CPU_OUT.
 anon_peak() {
-	local pm c title k v m=0 kids nap
+	local pm c title k v m=0 kids nap ns cpu_ms=0
+	local -A base=() last=()
 	pm=$(head -1 "$(dir ae)/data/postmaster.pid")
 	exec {nap}<> <(:)
 	while [[ -e $1 ]]; do
@@ -53,23 +55,32 @@ anon_peak() {
 			IFS= read -r -d '' title 2>/dev/null < "/proc/$c/cmdline"
 			[[ $title == *': sift '* ]] || continue
 			while read -r k v _; do [[ $k != RssAnon: ]] || { (( v <= m )) || m=$v; break; }; done 2>/dev/null < "/proc/$c/status"
+			if [[ -n ${3:-} && -r /proc/$c/schedstat ]]; then
+				read -r ns _ 2>/dev/null < "/proc/$c/schedstat" || continue
+				[[ -n ${base[$c]:-} ]] || base[$c]=$ns
+				last[$c]=$ns
+			fi
 		done
 		read -r -t 0.002 -u "$nap" _
 	done
 	echo "$m" > "$2"
+	if [[ -n ${3:-} ]]; then
+		for c in "${!last[@]}"; do cpu_ms=$(( cpu_ms + (last[$c] - base[$c]) )); done
+		echo "$(( cpu_ms / 1000000 ))" > "$3"
+	fi
 }
 
 sql ae "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_walinspect" "CREATE TABLE pairs (member int4 NOT NULL, scope_key int4 NOT NULL)" "INSERT INTO pairs SELECT m, m % 3 + 1 FROM generate_series(1, 4) m" \
 	"CREATE UNIQUE INDEX pairs_pk ON pairs (member, scope_key)" >/dev/null || bail "setup failed"
 
-# settle REL... -- COND: waits until the queue holds no job of the relations and the SQL condition COND holds, at most CAP_MS; sets CONV_OK, CONV_MS and RSS_KB (the highest private peak of a sift worker seen)
+# settle REL... -- COND: waits until the queue holds no job of the relations and the SQL condition COND holds, at most CAP_MS; sets CONV_OK, CONV_MS (worker CPU ms via schedstat when available, else wall ms) and RSS_KB (the highest private peak of a sift worker seen)
 settle() {
-	local rels=() cond t0 flag=$(dir ae)/peak.on peak=$(dir ae)/peak.kb sampler
+	local rels=() cond t0 flag=$(dir ae)/peak.on peak=$(dir ae)/peak.kb cpu=$(dir ae)/cpu.ms sampler
 	while [[ $1 != -- ]]; do rels+=("'$1'::regclass"); shift; done
 	shift
 	cond="NOT EXISTS (SELECT 1 FROM sift_internal.maint_queue() WHERE relation IN ($(IFS=,; echo "${rels[*]}"))) AND ($*)"
 	t0=$(now_ms) CONV_OK=0
-	touch "$flag"; anon_peak "$flag" "$peak" & sampler=$!
+	touch "$flag"; anon_peak "$flag" "$peak" "$cpu" & sampler=$!
 	while :; do
 		[[ $(sql ae "SELECT $cond") != t ]] || { CONV_OK=1; break; }
 		(( $(now_ms) - t0 < CAP_MS )) || break
@@ -77,6 +88,7 @@ settle() {
 	done
 	CONV_MS=$(( $(now_ms) - t0 ))
 	rm "$flag"; wait "$sampler"; RSS_KB=$(<"$peak")
+	if [[ -r /proc/self/schedstat && -s $cpu ]]; then CONV_MS=$(<"$cpu"); fi
 }
 
 # the work of the workers after the churn (a ratio of a merge that did not end is not measured): the WAL since LSN0 over the bytes the churn left (DIRTY) and over the bytes left after the merge (AFTER),

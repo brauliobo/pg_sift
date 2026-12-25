@@ -1,19 +1,9 @@
 #include "postgres.h"
 
 #include "core/memtrack.h"
+#include "core/spool.h"
 #include "core/spool_cases.h"
 #include "test/common/check.h"
-
-#include "core/spool.c"
-
-static Size test_maint_budget = 1024 * 1024;
-
-Size
-sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
-{
-	SIFT_CHECK(cls == SIFT_BUDGET_MAINT_MEM && nparticipants == 1 && noperators == 1);
-	return test_maint_budget;
-}
 
 /* A spool past its share keeps the share in memory and writes only the bytes beyond it to its file, and reads all of them back in order */
 static void
@@ -27,7 +17,8 @@ spills_the_excess(SiftSpool *sp, Size share, int writes)
 			buf[i] = w * 7 + i;
 		sift_spool_write(sp, buf, sizeof(buf));
 	}
-	SIFT_CHECK(sp->ref.mem == Min((Size) writes * sizeof(buf), share) && (sp->file != NULL) == ((Size) writes * sizeof(buf) > share));
+	SIFT_CHECK(sift_spool_len(sp) - sift_spool_temp_bytes(sp) == Min((Size) writes * sizeof(buf), share) &&
+			   sift_spool_spilled(sp) == ((Size) writes * sizeof(buf) > share));
 	sift_spool_rewind(sp);
 	for (int w = 0; w < writes; w++)
 	{
@@ -62,9 +53,9 @@ main(void)
 		SIFT_CHECK(pool.used == 0);
 	}
 
-	test_maint_budget = (Size) 64ULL * 1024 * 1024 * 1024;
-	sp = sift_spool_begin();
-	SIFT_CHECK(sp->max <= MaxAllocSize);
+	sp = sift_spool_budget((Size) 64ULL * 1024 * 1024 * 1024);
+	sift_spool_write(sp, "ok", 2);
+	SIFT_CHECK(sift_spool_len(sp) == 2 && !sift_spool_spilled(sp));
 	sift_spool_close(sp);
 	return 0;
 }

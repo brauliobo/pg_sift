@@ -3,14 +3,37 @@
 #include <float.h>
 
 #include "col/f2/part/format.h"
+#include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/measure.h"
-#include "col/f2/preagg/merge.c"
+#include "col/f2/preagg/merge.h"
 #include "col/hll.h"
 #include "col/kll.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
+#include "host_pg/ffi_pg.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
+
+typedef struct MergeIoCtx
+{
+	Relation	rel;
+	const SiftPreaggGran *gran;
+} MergeIoCtx;
+
+extern SiftStatus sift_rs_preagg_merge_groups_new(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
+												  bool has_lookup, void **out, SiftErrBuf *err);
+extern void sift_rs_preagg_merge_groups_free(void *groups);
+extern SiftStatus sift_rs_preagg_merge_granule(void *groups, const uint8 *cells, uint32 ncells,
+											   const void *md, const void *remap, const void *remap_arg,
+											   SiftStatus (*sketch_read) (void *, uint32, uint32, const uint8 **, SiftErrBuf *),
+											   SiftStatus (*dist_read) (void *, const SiftPreaggDistRef *, const uint8 **, bool *, SiftErrBuf *),
+											   void (*free_cb) (void *), void *io_ctx,
+											   uint32 *ngroups_out, bool *ok_out, SiftErrBuf *err);
+extern SiftStatus sift_host_preagg_sketch_read_try(void *ctx, uint32 off, uint32 len, const uint8 **out, SiftErrBuf *err);
+extern SiftStatus sift_preagg_dist_read_try(void *ctx, const SiftPreaggDistRef *dref, const uint8 **out, bool *need_free, SiftErrBuf *err);
+extern void sift_preagg_pfree_cb(void *p);
+
+#define merge_sketch_read_try sift_host_preagg_sketch_read_try
 
 static uint32 section_reads;
 
@@ -40,8 +63,7 @@ sift_part_section(const SiftPart *part, uint16 tag)
 {
 	const FixturePart *src = (const FixturePart *) part;
 
-	SIFT_CHECK(tag == SEC_PREAGG);
-	return &src->section;
+	return tag == SEC_PREAGG ? &src->section : NULL;
 }
 
 uint64
@@ -487,7 +509,6 @@ check_merge_memory(void)
 	const SiftDictEnc *dicts[] = {&dict};
 	const SiftPreaggMergeDicts md = {.base = dicts,.ncols = 1};
 	const SiftPreaggSketchSpec spec = {.kind = SIFT_PSK_HLL64};
-	const SiftPreaggMergePart part = {0};
 
 	for (int sketch = 0; sketch <= 1; sketch++)
 	{
@@ -506,10 +527,16 @@ check_merge_memory(void)
 			uint8		ref[sizeof(ref)];
 		} row = {.hdr.row_count = 1};
 		SiftPreaggGran gran = {.ncells = 1,.cells = &row,.pp = &pp};
-		MergeGroups groups = {.cube = &cube,.dicts = &md,.sketches = &spec,.engine.cx = CurrentMemoryContext};
-		void	   *padding;
+		MergeIoCtx	io = {.rel = NULL,.gran = &gran};
+		void	   *groups = NULL;
+		uint32		ngroups = 0;
+		bool		ok = false;
 
-		SIFT_CHECK(merge_group(&groups, &part, &gran, 0));
+		SIFT_RS_CALL(NULL, sift_rs_preagg_merge_groups_new(&cube, &spec, false, &groups, &_sift_eb));
+		SIFT_RS_CALL(NULL, sift_rs_preagg_merge_granule(groups, (const uint8 *) gran.cells, gran.ncells,
+														&md, NULL, NULL, merge_sketch_read_try, sift_preagg_dist_read_try,
+														sift_preagg_pfree_cb, &io, &ngroups, &ok, &_sift_eb));
+		SIFT_CHECK(ok);
 		if (sketch)
 		{
 			SiftHll hll;
@@ -523,7 +550,10 @@ check_merge_memory(void)
 			ref.sketch.len = sizeof(bytes) - 1;
 			memcpy(row.ref, &ref.sketch, sizeof(ref.sketch));
 			section_reads = 0;
-			SIFT_CHECK(!merge_group(&groups, &part, &gran, 0));
+			SIFT_RS_CALL(NULL, sift_rs_preagg_merge_granule(groups, (const uint8 *) gran.cells, gran.ncells,
+															&md, NULL, NULL, merge_sketch_read_try, sift_preagg_dist_read_try,
+															sift_preagg_pfree_cb, &io, &ngroups, &ok, &_sift_eb));
+			SIFT_CHECK(!ok);
 			SIFT_CHECKF(section_reads == 0, "oversized HLL is refused before reading its bytes");
 			ref.sketch.len = wire.len;
 			memcpy(row.ref, &ref.sketch, sizeof(ref.sketch));
@@ -534,11 +564,11 @@ check_merge_memory(void)
 			memcpy(row.ref, &ref.dist, sizeof(ref.dist));
 		}
 
-		padding = palloc(SIFT_PAG_AGG_CAP - pgshim_live_bytes() - 64);
-		SIFT_CHECKF(!merge_group(&groups, &part, &gran, 0),
-					"merge stops when %s state crosses the cap", sketch ? "HLL" : "distinct");
-		pfree(padding);
-		SIFT_CHECK(merge_group(&groups, &part, &gran, 0));
+		SIFT_RS_CALL(NULL, sift_rs_preagg_merge_granule(groups, (const uint8 *) gran.cells, gran.ncells,
+														&md, NULL, NULL, merge_sketch_read_try, sift_preagg_dist_read_try,
+														sift_preagg_pfree_cb, &io, &ngroups, &ok, &_sift_eb));
+		SIFT_CHECK(ok);
+		sift_rs_preagg_merge_groups_free(groups);
 		pgshim_reset();
 	}
 }

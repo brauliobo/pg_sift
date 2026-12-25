@@ -146,7 +146,7 @@ SELECT n, co_check(q) AS outcome FROM (VALUES
  5 | error: cannot cast jsonb string to type double precision why
  6 | scan same why
  7 | scan same why
- 8 | plain same
+ 8 | scan same why
 (8 rows)
 
 DROP TABLE shapes, co, co_ok, co_num, co_f1, cm;

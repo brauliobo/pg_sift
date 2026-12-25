@@ -1,0 +1,81 @@
+-- ALTER TABLE ... SET ACCESS METHOD heap drops derived sift_scope indexes
+-- internally via sift_drop_object(), bypassing sql_drop event triggers.
+-- The auto-created *_sift_journal index and its sift_track_* triggers on the
+-- pairs table must be cleaned up once the last scope index using it is dropped.
+SET sift.async_maintenance = off;
+SET max_parallel_workers_per_gather = 0;
+SET sift.progress_notices = off;
+CREATE TABLE mem1 (
+    entity_id int NOT NULL,
+    scope_id int NOT NULL,
+    PRIMARY KEY (entity_id, scope_id)
+) WITH (autovacuum_enabled = false);
+INSERT INTO mem1 SELECT g, 100 + (g % 2) FROM generate_series(1, 10) g;
+CREATE TABLE facts_st (
+    id bigint NOT NULL,
+    entity_id int NOT NULL,
+    ts date NOT NULL,
+    deleted_at timestamptz,
+    doc jsonb NOT NULL
+) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_paths('facts_st', 'doc', 'doc.m.* float8');
+ table_set_paths 
+-----------------
+ 
+(1 row)
+
+SELECT sift.table_set_option('facts_st', 'key_order', 'entity_id, ts');
+ table_set_option 
+------------------
+ 
+(1 row)
+
+INSERT INTO facts_st
+SELECT g, ((g - 1) % 10) + 1, DATE '2025-01-01' + ((g - 1) % 20), NULL,
+       jsonb_build_object('m', jsonb_build_object('k1', ((g % 10) + 1)::float8))
+FROM generate_series(1, 100) g;
+CREATE INDEX scope_a ON facts_st USING sift_scope (entity_id, ts)
+    WITH (pairs = 'mem1(entity_id, scope_id)', measures = 'doc.m.*: [6.0, 8.0]')
+    WHERE deleted_at IS NULL;
+NOTICE:  scope "_scope": the pairs of "mem1" are the rows of its unique btree "mem1_pkey"
+NOTICE:  scope "_scope": making the journal index "mem1_entity_id_scope_id_sift_journal" of "mem1" (entity_id, scope_id)
+DETAIL:  The writers of "mem1" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.mem1 USING sift_col (entity_id, scope_id) WITH (track_changes = 'ctid').
+NOTICE:  sift_col index "mem1_entity_id_scope_id_sift_journal": 1 automatic choice (track_changes)
+DETAIL:  track_changes = ctid
+HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('mem1_entity_id_scope_id_sift_journal');
+SELECT count(*) AS journals_before
+FROM pg_indexes
+WHERE tablename = 'mem1' AND indexname LIKE '%_sift_journal';
+ journals_before 
+-----------------
+               1
+(1 row)
+
+SELECT count(*) AS triggers_before
+FROM pg_trigger
+WHERE tgrelid = 'mem1'::regclass AND tgname LIKE 'sift_track_%';
+ triggers_before 
+-----------------
+               2
+(1 row)
+
+ALTER TABLE facts_st SET ACCESS METHOD heap;
+SELECT indexname, tablename
+FROM pg_indexes
+WHERE tablename IN ('facts_st', 'mem1')
+ORDER BY tablename, indexname;
+ indexname | tablename 
+-----------+-----------
+ mem1_pkey | mem1
+(1 row)
+
+SELECT count(*) AS triggers_after
+FROM pg_trigger
+WHERE tgrelid = 'mem1'::regclass AND tgname LIKE 'sift_track_%';
+ triggers_after 
+----------------
+              0
+(1 row)
+
+DROP TABLE facts_st, mem1;

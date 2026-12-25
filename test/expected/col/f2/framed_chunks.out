@@ -19,9 +19,9 @@ FROM (VALUES (true, 'strings', 0), (true, 'strings', 1), (false, 'doubles', 1), 
  strings |  255 |             4 |                0
  strings |  256 |             4 |                0
  strings |  257 |             4 |                0
- strings | 1000 |             4 |                0
+ strings | 1000 |             2 |                0
  strings | 4097 |             3 |                0
- strings | 8192 |             4 |                0
+ strings | 8192 |             3 |                0
 (14 rows)
 
 DROP FUNCTION framed_chunks(bool, int, int);

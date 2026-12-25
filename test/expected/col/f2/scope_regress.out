@@ -515,8 +515,8 @@ INSERT INTO yr_tbl VALUES (99998, 2, timestamptz '2025-02-01 00:00:00+00', -50, 
 EXPLAIN (COSTS OFF)
 SELECT date_trunc('year', f.ts), count(*), min(f.val), max(f.val), sum(f.val)
 FROM yr_tbl f JOIN yr_grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 GROUP BY 1 ORDER BY 1;
-                       QUERY PLAN                        
----------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Custom Scan (Sift Scope Summary)
    Table: yr_tbl
    Scope Index: yr_tbl (grp_id)
@@ -524,16 +524,15 @@ FROM yr_tbl f JOIN yr_grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 GROUP BY
    Scope Row Matching: Once per matching key and member
    Scope Source: Summary or join
    ->  Sort
-         Sort Key: (date_trunc('year'::text, f.ts))
-         ->  HashAggregate
-               Group Key: date_trunc('year'::text, f.ts)
-               ->  Hash Join
-                     Hash Cond: (f.item_id = g.item_id)
-                     ->  Seq Scan on yr_tbl f
-                     ->  Hash
-                           ->  Seq Scan on yr_grp g
-                                 Filter: (grp_id = 1)
-(16 rows)
+         Sort Key: (date_trunc('year'::text, ts))
+         ->  Custom Scan (Sift Aggregate)
+               Table: yr_tbl
+               Strategy: Hashed
+               Aggregates: count(*), min(val), max(val), sum(val)
+               Lookup Joins: g
+               ->  Seq Scan on yr_grp g
+                     Filter: (grp_id = 1)
+(15 rows)
 
 SELECT pg_temp.same('SELECT date_trunc(''year'', f.ts), count(*), min(f.val), max(f.val), sum(f.val) FROM yr_tbl f JOIN yr_grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 GROUP BY 1 ORDER BY 1') AS yr_tbl_l0_ndims;
  yr_tbl_l0_ndims 

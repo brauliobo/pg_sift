@@ -144,8 +144,14 @@ park_directory() {
 	SLAB=${slots##*,}
 	((SLAB >= hw)) || bail "$1: no metadata slab past the high water"
 	sql $N "SELECT sift._test_f2_release('monthly', $SLAB, 1, 'old')" "SELECT sift._test_f2_release('monthly', $start, $n, 'old')" \
-		"SELECT sift._test_f2_reclaim('monthly')" "UPDATE dim_rules SET label_b = '$1' WHERE id = 112" "SELECT sift.maintain('monthly')" \
-		>/dev/null || bail "$1: the lookup change did not maintain"
+		"SELECT sift._test_f2_reclaim('monthly')" >/dev/null || bail "$1: hole setup failed"
+	sess_open $N pin
+	sess_say pin "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM facts; \\echo pinned"
+	wait_for "grep -qx pinned \"$(dir $N)/pin.out\"" 10 || bail "$1: pin snapshot did not start"
+	sql $N "UPDATE dim_rules SET label_b = '$1' WHERE id = 112" "SELECT sift.maintain('monthly')" \
+		>/dev/null || { sess_close pin; bail "$1: the lookup change did not maintain"; }
+	sess_say pin "ROLLBACK;"
+	sess_close pin
 	sql $N "SELECT count(sift._test_f2_release('monthly', b, 1, 'old')) FROM unnest('{${slots%,*}}'::int8[]) b" \
 		"SELECT sift._test_f2_reclaim('monthly')" >/dev/null || bail "$1: the slots did not come free"
 	(($(high_water) > SLAB)) || bail "$1: the directory is not at the end of the file"

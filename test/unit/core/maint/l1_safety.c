@@ -4,8 +4,6 @@
  *   2. Heavy compaction claims for different partitions serialize per relation
  *   3. SIFT_MK_QUARANTINE_MARK preservation on 65,536-slot queue saturation & refused[64] overflow boundaries
  */
-#define SIFT_SHM_STANDALONE 1
-
 #include "postgres.h"
 
 #undef printf
@@ -15,26 +13,13 @@
 
 #include "test/common/bench.h"
 
-#include "core/maint/sched.c"
-#include "core/maint/sched_dispatch.c"
-#include "core/maint/sched_index.c"
-#include "core/maint/sched_pick.c"
-#include "core/maint/jobs.c"
-#include "core/maint/db.c"
-#include "core/maint/sched_purge.c"
-#include "core/maint/sched_reap.c"
-#include "core/maint/snapshot.c"
-
-sem_t		sift_shm_sems[SIFT_SHM_MAX_PROCS];
-__thread int sift_shm_procno;
-__thread sigjmp_buf *sift_shm_jmp;
+#include "core/maint/sched.h"
+#include "core/maint/sched_pick.h"
 
 static TimestampTz clock_now = 1000000;
 static SiftMaintShmem *m;
 
 void		sift_horizon_ring_init(SiftStandbyHorizon *r) { memset(r, 0, sizeof(*r)); }
-void		sift_shm_wake(int procno) {}
-void		sift_shm_before_exit(void (*fn) (int, Datum)) {}
 
 static TimestampTz host_now(void) { return clock_now; }
 static int	host_pid(void) { return 4242; }

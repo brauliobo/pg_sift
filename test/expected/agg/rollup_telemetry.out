@@ -148,7 +148,7 @@ FROM probes ORDER BY 1,2;
  levels | aligned | f   | t   | f          | t
  levels | partial | f   | t   | f          | t
  levels | single  | t   | f   | f          | t
- taps   | aligned | t   | t   | t          | t
+ taps   | aligned | t   | f   | t          | t
  taps   | partial | f   | t   | f          | t
  taps   | single  | f   | t   | f          | t
 (6 rows)

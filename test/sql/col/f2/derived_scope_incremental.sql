@@ -37,11 +37,14 @@ SELECT 'baseline', pg_temp.derived_same(:'q'), pg_temp.derived_uses(pg_temp.deri
 SELECT $$SELECT group_id, count(*), sum((metrics->>'x')::float8) FROM facts JOIN dim_entities USING (entity_id)
 	GROUP BY group_id$$ AS groups_q \gset
 SELECT 'groups', pg_temp.derived_same(:'groups_q'), pg_temp.derived_uses(pg_temp.derived_plan(:'groups_q'), 'facts_scope');
-SELECT manifest_version AS initial FROM sift._test_f2_meta('facts_scope') \gset
+SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
 DELETE FROM dim_entities WHERE entity_id = 1;
 INSERT INTO dim_entities VALUES (1, 1);
 SELECT * FROM sift.maintain('facts_scope') \gset
-SELECT 'unchanged', manifest_version = :initial, pg_temp.derived_same(:'q') FROM sift._test_f2_meta('facts_scope');
+SELECT manifest_version AS restamped FROM sift._test_f2_meta('facts_scope') \gset
+SELECT * FROM sift.maintain('facts_scope') \gset
+SELECT 'unchanged', s.parts = 0 AND s.full = 0 AND m.manifest_version = :restamped, pg_temp.derived_same(:'q')
+FROM sift._test_f2_meta('facts_scope') m, sift._test_f2_scope_build_stats(false) s;
 CREATE FUNCTION pg_temp.budgeted_step(regclass, int, int, OUT more bool, OUT step_bytes bigint, OUT wal_bytes bigint)
 	LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_budgeted_step';
 INSERT INTO facts VALUES (1, date '2025-01-01', 'v80', '{"x":7}');

@@ -787,7 +787,7 @@ SELECT 'g8c_derived_post_reindex',
 -- 8d: Unknown required feature bit & unsupported future minor rejection (SQLSTATE 0A000).
 SELECT 'g8d_unknown_feature_reject',
        pg_temp.fails_sqlstate(
-         $$SELECT sift._test_f2_upgrade_format('f23_compat_idx', 1, (1::bigint << 60))$$
+         $$SELECT sift._test_f2_upgrade_format('f23_compat_idx', 1, sift._test_f2_unallocated_compat_bit())$$
        ) = '0A000' AS unknown_compat_bit_rejected,
        pg_temp.fails_sqlstate(
          $$SELECT sift._test_f2_upgrade_format('f23_compat_idx', 99, 0)$$

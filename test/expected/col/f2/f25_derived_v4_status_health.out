@@ -1,0 +1,9 @@
+\set ECHO none
+v3_before|t|t
+maintain_col|t
+maintain_pa|t
+v4_after_maintain|t|t|t|t|t
+status_health_ok|t|t
+indexes_ok|t
+check_ok|t
+fallback_plan_ok|t

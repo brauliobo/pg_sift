@@ -148,10 +148,10 @@ SELECT stage, n > 0 AS non_empty, diff = 0 AS parity_ok
 FROM checks
 ORDER BY stage;
 
-SELECT i4.streamed = 4 AS arm4_streamed_ok,
+SELECT i4.stored_arms = 3 AND i4.streamed = 0 AS arm4_streamed_ok,
        i4.raw <= b4.raw AS arm4_raw_ok,
        r3.probes <= b3.probes AS narrow_first_probes_ok,
-       i3.streamed = 3 AS arm3_streamed_ok,
+       i3.streamed + i3.stored_arms = 3 AND i3.stored_arms = 3 AS arm3_streamed_ok,
        i3.raw <= b3.raw AS arm3_raw_ok
 FROM (SELECT * FROM checks WHERE stage = 'base_1234') b4
 CROSS JOIN (SELECT * FROM checks WHERE stage = 'idx_1234') i4

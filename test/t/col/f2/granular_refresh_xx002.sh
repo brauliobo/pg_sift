@@ -153,8 +153,9 @@ WHERE t.active
 GROUP BY 1, 2 ORDER BY 1, 2"
 
 # --- Scenario 1: logical slice + SEC_DELVEC across bounded MORE step + cold reopen ---
+# Delete an active row (seq % 10 <> 0) so predicate-excluded carry does not skip the rebuild.
 sql grxx <<'SQL' >/dev/null || bail "scenario 1 delete failed"
-DELETE FROM telemetry WHERE seq = 700;
+DELETE FROM telemetry WHERE seq = 701;
 VACUUM (FREEZE) telemetry;
 SQL
 

@@ -1,7 +1,7 @@
 /*
  * test/scaling/cases/pack.c - col/f2/pack.c: first fit decreasing of the small parts of a partition into the pages that hold them (assign_bins, static: the source is included).
  */
-#include "col/f2/pack.c"
+#include "host_pg/f2_root_pg_pack.c"
 
 #include <stdlib.h>
 

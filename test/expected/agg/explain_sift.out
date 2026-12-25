@@ -83,7 +83,7 @@ SELECT * FROM sift_lines($$SELECT count(*) FROM d WHERE body @@> 'word3'$$);
                                        sift_lines                                       
 ----------------------------------------------------------------------------------------
  Custom Scan (Sift BM25 Count)
- Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
+ Sift Index State: 2 segments, 0 buffered rows, 4.5% dead
  Sift Refusal: Aggregate [no_source] — no sift_col index or sift_table covers the table
 (3 rows)
 

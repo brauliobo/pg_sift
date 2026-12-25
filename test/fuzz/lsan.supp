@@ -1,0 +1,4 @@
+# LeakSanitizer suppressions for standalone fuzz targets under scripts/run/fuzz.sh.
+# Arena-scoped SiftCc handles opened inside sift_rs_fsst_chunk_open skip MemoryContextRegisterResetCallback
+# in src/col/codec/ffi_bridge.c and rely on PG context teardown rather than explicit sift_cc_close.
+leak:sift_rs_fsst_chunk_open

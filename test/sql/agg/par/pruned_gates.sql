@@ -1,6 +1,6 @@
 -- The parallel path of Sift Aggregate (src/agg/par/path.c) prices the granules the scan reads after pruning: a qual on a text column that is no key prunes no granule but leaves the pruning of
 -- the other quals, so a scan of one entity stays in one process; a Var of a qual is matched to a key by its table attribute, whatever the order of the columns of the index. A LATERAL
--- generate_series of the fact row runs in the participants; ROLLUP with a count(DISTINCT) does not, since the total of no keys cannot split its values among them. The compute threads of the
+-- generate_series of the fact row runs in the participants; ROLLUP and GROUPING SETS with a count(DISTINCT) run under a Gather too, routing the () set by set_idx. The compute threads of the
 -- backend size their tables by PostgreSQL's memory of a hash aggregate (work_mem * hash_mem_multiplier). Every answer is compared with the plan without the node and the plan without workers.
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET client_min_messages = warning;
@@ -69,7 +69,7 @@ INSERT INTO pg_q VALUES
 	(6, 'series of a sift_table', $q$SELECT g, count(*), sum(t.v) FROM pg_ser_t t CROSS JOIN LATERAL generate_series(t.n, t.k) g GROUP BY 1$q$);
 SELECT n, label, c.* FROM pg_q, LATERAL pg_check(q) c ORDER BY n;
 
--- ROLLUP and CUBE with a count(DISTINCT): the total of no keys sees every value, which no participant holds alone
+-- ROLLUP and GROUPING SETS with a count(DISTINCT): the () set routes its plain and distinct records to one partition owner so all sets parallelize
 CREATE TABLE pg_roll (a int, b int, c int, v int) WITH (autovacuum_enabled = false);
 INSERT INTO pg_roll SELECT CASE WHEN i % 17 = 0 THEN NULL ELSE i % 7 END, i % 11, CASE WHEN i % 13 = 0 THEN NULL ELSE i % 5021 END, i FROM generate_series(1, 50000) i;
 CREATE INDEX pg_roll_col ON pg_roll USING sift_col (a, b, c, v);

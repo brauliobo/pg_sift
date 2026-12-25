@@ -17,7 +17,8 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/compact/hybrid_dict.c"
+#include "col/f2/compact/hybrid.h"
+#include "col/granule/int.h"
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 

@@ -443,7 +443,7 @@ zero_at_full_worker(void *arg, int w)
 	void	   *zero;
 
 	sift_arena_init(&a, slab, sizeof(slab));
-	sift_scope_enter(&sc, &a, &err);
+	sift_scope_enter(&sc, &a, &err, NULL);
 	full = sift_alloc(SIFT_ARENA_ALIGN);
 	zero = sift_alloc(0);
 	sift_free(zero);

@@ -4,6 +4,7 @@
 --   (c) Mixed-type JSONB in 2 of 13 granules without blocking clean-granule pruning
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
 SET jit = off;
 SET TimeZone = 'UTC';
 SET sift.test_create_format1 = off;

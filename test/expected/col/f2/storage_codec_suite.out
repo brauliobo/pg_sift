@@ -856,7 +856,7 @@ SELECT sift._test_f2_check_keys('sc_idx');
 SELECT sift._test_f2_encs('sc_idx', 1, NULL) ~ 'STR_FSST' AS fsst;
  fsst 
 ------
- f
+ t
 (1 row)
 
 SELECT category, bytes > 0 AS has_bytes FROM sift.index_size_breakdown('sc_idx') WHERE category = 'dicts';

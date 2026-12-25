@@ -56,8 +56,8 @@ vacuumed() { [[ $(sql wa "SELECT last_autovacuum IS NOT NULL FROM pg_stat_user_t
 wait_for vacuumed 20 || bail "control autovacuum did not run"
 check "the L0 flush writes less WAL than the B-tree cleanup of 250 scattered deletes" test "$(sql wa \
 	"SELECT $wal <= pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '$lsn')")" = t
-sql wa "ALTER SYSTEM SET sift.async_maintenance = off" "SELECT pg_reload_conf()" >/dev/null || bail "disable maintenance failed"
-disabled() { [[ $(sql wa "SHOW sift.async_maintenance") == off ]]; }
+sql wa "ALTER SYSTEM SET sift.async_maintenance = off" "ALTER SYSTEM SET autovacuum = off" "SELECT pg_reload_conf()" >/dev/null || bail "disable maintenance failed"
+disabled() { [[ $(sql wa "SELECT current_setting('sift.async_maintenance') = 'off' AND current_setting('autovacuum') = 'off' AND NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE backend_type = 'autovacuum worker')") == t ]]; }
 wait_for disabled 10 || bail "maintenance was not disabled"
 sql wa "CREATE TABLE large_group (id int, v text) WITH (autovacuum_enabled = false)" 	"CREATE INDEX large_col ON large_group USING sift_col (id, v)" 	"CREATE FUNCTION budgeted_step(regclass, int, int, OUT more boolean, OUT step_bytes bigint, OUT wal_bytes bigint)
 	 LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_budgeted_step'" >/dev/null || bail "compaction setup failed"

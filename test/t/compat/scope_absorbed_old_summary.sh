@@ -58,11 +58,11 @@ check "after a refresh that leaves later deletes out this tree answers as the he
 settle 'UPDATE facts SET x = x + 100, y = y - 100 WHERE id IN (5, 12000, 30000)' || bail "the refresh of this tree failed"
 check "after a refresh that counts the cells of later column deltas this tree answers as the heap" answers_as_heap
 check "and verifies the summary" verifies
+on_root "$oldroot"
+check "the older library refuses the summary that leaves deleted rows out" refuses
+on_root "$newroot"
 sql base "SELECT sift.merge('facts_base', true)" "SELECT status FROM sift.maintain('facts_rollup')" >/dev/null ||
 	bail "the merge of this tree failed"
 check "after a merge that folds the counted cells this tree answers as the heap" answers_as_heap
-
-on_root "$oldroot"
-check "the older library refuses the summary that leaves deleted rows out" refuses
 node_stop base
 finish

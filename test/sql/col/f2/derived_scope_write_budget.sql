@@ -39,6 +39,20 @@ SELECT 'no-op', :'maintained'::bool, NOT EXISTS (
 	NOT EXISTS (SELECT part_gen FROM sift.parts('facts_scope') EXCEPT SELECT part_gen FROM before_parts);
 
 SELECT $$SELECT count(*), sum(score) FROM facts WHERE member IN (SELECT member FROM members WHERE tenant = 1)$$ AS q \gset
+-- Measure the sparse edit on the clean initial layout before pair edit introduces COW dead bytes.
+INSERT INTO facts VALUES (65537, 6, date '2025-01-07', 21);
+SELECT bool_or(sift._test_f2_slab_flush('facts_base', part_id, key_lo)) AS flushed
+FROM sift._test_f2_partitions('facts_base') WHERE has_slab \gset
+SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
+SELECT NOT busy AS maintained FROM sift.maintain('facts_scope') \gset
+SELECT 'sparse edit', :'flushed'::bool, :'maintained'::bool, b.full = 0, pg_temp.derived_same(:'q'),
+	(SELECT sum(p.bytes) * 4 <= :full_bytes FROM sift.parts('facts_scope') p
+	 WHERE p.part_gen NOT IN (SELECT part_gen FROM before_parts)),
+	pg_temp.derived_clean('facts_scope')
+FROM sift._test_f2_scope_build_stats(false) b;
+
+TRUNCATE before_parts;
+INSERT INTO before_parts SELECT part_gen, kind FROM sift.parts('facts_scope');
 SELECT dblink_connect('writer', format('host=%L port=%L dbname=%L user=%L',
 	current_setting('unix_socket_directories'), current_setting('port'), current_database(), current_user)) AS connected \gset
 SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
@@ -56,19 +70,6 @@ SELECT 'reclaimed', sift._test_f2_reclaim('facts_scope') > 0;
 SELECT 'pair edit', pg_temp.derived_same(:'q'), pg_temp.derived_clean('facts_scope'),
 	NOT EXISTS (SELECT part_gen FROM sift.parts('facts_scope') WHERE kind = 'scope_entity_month'
 		EXCEPT SELECT part_gen FROM before_parts WHERE kind = 'scope_entity_month');
-
-TRUNCATE before_parts;
-INSERT INTO before_parts SELECT part_gen, kind FROM sift.parts('facts_scope');
-INSERT INTO facts VALUES (65537, 6, date '2025-01-07', 21);
-SELECT bool_or(sift._test_f2_slab_flush('facts_base', part_id, key_lo)) AS flushed
-FROM sift._test_f2_partitions('facts_base') WHERE has_slab \gset
-SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
-SELECT NOT busy AS maintained FROM sift.maintain('facts_scope') \gset
-SELECT 'sparse edit', :'flushed'::bool, :'maintained'::bool, b.full = 0, pg_temp.derived_same(:'q'),
-	(SELECT sum(p.bytes) * 4 <= :full_bytes FROM sift.parts('facts_scope') p
-	 WHERE p.part_gen NOT IN (SELECT part_gen FROM before_parts)),
-	pg_temp.derived_clean('facts_scope')
-FROM sift._test_f2_scope_build_stats(false) b;
 DROP TABLE facts, members;
 DROP SCHEMA derived_scope_write_budget;
 DROP EXTENSION dblink, pg_walinspect, pg_sift_test, pg_sift;

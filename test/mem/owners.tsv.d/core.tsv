@@ -1,612 +1,403 @@
-core/adapt_pipe.c	loop	make_next
-core/adapt_pipe.c	loop*2	explore reorder sift_apipe_start
 core/alloc_simd.h	allocate	sift_vec_alloc
 core/alloc_simd.h	allocate*2	sift_regrow_to
 core/bounds.h	loop	sift_bound_ceil_log
-core/build_guard.c	callback	guard_executor_start
-core/cache_lru.c	allocate	sift_cache_lru_enter
-core/cache_lru.c	loop	sift_cache_lru_clear
-core/cache_slot.c	allocate	sift_pin_cache_pin
-core/cache_slot.c	callback	pin_gone
-core/cache_slot.c	loop	sift_pin_cache_bytes sift_pin_cache_claim sift_pin_cache_drop_all sift_pin_cache_drop_if
-core/cachebudget.c	loop	ancestor_tracked_entry cache_sync_container cache_sync_fast evict_all_kinds evict_oldest in_budget is_under_deleting
-core/cachebudget.c	loop*2	cache_reconcile
-core/cachebudget.c	loop*3	evict_to
 core/cachebudget.h	loop	sift_cache_kind_evict_all
 core/catmemo.h	loop	sift_catmemo_gen
-core/check.c	allocate	sift_check_begin
-core/check.c	sql	sift_check_one sift_check_raise
-core/cmp.h	loop	sift_find_name sift_i64_sort_unique sift_u64_from
-core/compat.h	loop	eclass_member_iterator_next sift_session_abbrev_not_utc
-core/compat.h	loop	sift_strip_relabel
-core/compat.h	loop	sift_strip_relabel_const
+core/cmp.h	loop	sift_i64_sort_unique
+core/compat.h	loop	eclass_member_iterator_next sift_session_abbrev_not_utc sift_strip_relabel sift_strip_relabel_const
 core/compat.h	read	sift_read_stream_next_block
 core/compat_plan.h	loop	sift_nodes_disabled
-core/cpu.c	loop	apply_level sift_cpu_parse_level
-core/depend.c	loop	sift_depend_scan_next
-core/dispatch.c	loop	rel_is_plain sift_syscache_register sift_xact_keep_for_statement sift_xact_touch syscache_entry
-core/dispatch.c	loop*2	subxact_entry xact_entry
-core/errctx.c	callback	errctx_callback errctx_diagnostic_callback
-core/errctx.c	loop	sift_errctx_freeze sift_errctx_frozen_name sift_errctx_scope sift_errctx_thaw
-core/explain.c	callback	per_node per_plan
-core/extent.c	allocate*2	sift_ext_append sift_ext_vec_add
-core/extlock.c	loop*2	sift_extend_zeroed_locked_to
-core/f1/dirchain/dirchain.c	allocate loop	dir_groups ref_bounds sift_dirchain_parts
-core/f1/dirchain/dirchain.c	allocate loop*2	check_lineages
-core/f1/dirchain/dirchain.c	allocate loop*5	chain_pages_needed
-core/f1/dirchain/dirchain.c	allocate loop*7	plan_keep
-core/f1/dirchain/dirchain.c	allocate*2	chain_add_block
-core/f1/dirchain/dirchain.c	allocate*2 loop*2	ref_places_build
-core/f1/dirchain/dirchain.c	allocate*2 loop*3	put_top
-core/f1/dirchain/dirchain.c	allocate*4	sift_dirchain_load
-core/f1/dirchain/dirchain.c	allocate*5 loop*4	chain_read
-core/f1/dirchain/dirchain.c	allocate*5 loop*6	sift_dirchain_write
-core/f1/dirchain/dirchain.c	loop	bound_is_zero flush_pending fresh_groups group_at open_entries put_leaf put_refs ref_at refs_sum zero_bounds
-core/f1/dirchain/dirchain.c	loop*2	put_interiors put_leaves
-core/f1/dirchain/memo.c	allocate	sift_dirchain_memo_keep
-core/f1/dirpart.c	allocate loop*7	sift_dir_part_replace
-core/f1/dirpart.c	allocate*2	part_add
-core/f1/dirpart.c	allocate*4 loop*6	sift_dirpart_arrange
-core/f1/dirpart.c	loop*2	sift_dir_part_inherit sift_dirpart_open
-core/f1/freelist/alloc.c	allocate loop	write_free_pages
-core/f1/freelist/alloc.c	allocate loop*2 write	rewrite_chain
-core/f1/freelist/alloc.c	allocate*2 loop*3	prepare_free
-core/f1/freelist/alloc.c	loop	coalesce collect_chain count_free_below drop_empty free_own_pages init_new_pages pick_free
-core/f1/freelist/alloc.c	loop*3	write_chain
-core/f1/freelist/alloc.c	write	take_free
-core/f1/freelist/alloc.c	write*2	extend
-core/f1/freelist/freelist.c	allocate*2 loop	collect_profile
-core/f1/freelist/freelist.c	allocate*4 loop	sift_store_free_profile
-core/f1/freelist/freelist.c	loop	check_freelist count_below count_free sift_free_profile_below sift_freelist_walk
-core/f1/inspect.c	callback	long_words maintain_table_f1 quarantine_mark stamp_flag
-core/f1/inspect.c	callback loop	fill_f1 maintain_directory parts_col_f1 parts_table_f1 progress_total space_directory space_table_f1
-core/f1/inspect.c	loop	sift_f1_verify_run
-core/f1/lane.c	allocate loop*2	sift_lane_verify
-core/f1/lane.c	allocate*2 loop	sift_blocks_to_extents
-core/f1/lane.c	allocate*2 loop*2	sift_lane_blocks
-core/f1/lane.c	allocate*2 loop*3 write	sift_lane_bulkdelete
-core/f1/lane.c	callback	open_first swap_active
-core/f1/lane.c	loop	chain_end find_kind links_to sift_lane_init_header sift_lane_iter_init sift_lane_iter_next sift_lane_npages sift_lane_swap_active
-core/f1/lane.c	loop write	lane_init_batch
-core/f1/lane.c	loop*2	new_segment sift_lane_refresh
-core/f1/lane.c	loop*2 read	sift_lane_lock_tail
-core/f1/lane.c	loop*2 write	count_tails flag_chains
-core/f1/lane.c	loop*3	edit_delta
-core/f1/lane.c	loop*6 write*2	sift_page_edit_end
-core/f1/lane.c	read	sift_lane_read_locked
-core/f1/lane.c	read write*3	sift_lane_link
-core/f1/live/live.c	allocate loop	sift_live_bits
-core/f1/live/live.c	allocate loop*3	sift_live2_set_dead sift_live2_write
-core/f1/live/live.c	allocate read	sift_seg_read_header_used
-core/f1/live/live.c	callback loop	set_dirty
-core/f1/live/live.c	loop	dead_dl_add emit emit_zeros live2_changed_pages live2_write_run live_clear live_edit_at live_edit_end sift_live_copy
-core/f1/live/live.c	loop*2	sift_dir_clear_order sift_live_write
-core/f1/live/live.c	loop*2 read write	live_edit_begin
-core/f1/live/live.c	read	sift_live_byte sift_live_byte_kept
-core/f1/live/repair.c	allocate loop*3 read	live_walk
-core/f1/live/repair.c	loop	any_cleared sift_live_repair walk_bits
-core/f1/live/repair.c	read write	write_page
 core/f1/page.h	loop	sift_meta_extended sift_segs_have_layout
-core/f1/relocate.c	allocate loop	load_shift_pieces
-core/f1/relocate.c	allocate loop	sift_reloc_map_init
-core/f1/relocate.c	allocate loop	sift_store_shift
-core/f1/relocate.c	allocate loop*3	shrink_seg_fits sift_store_shrink_fits
-core/f1/relocate.c	allocate*2	relocation_plan
-core/f1/relocate.c	allocate*2 loop*3	sift_store_shrink_layout
-core/f1/relocate.c	allocate*4 loop*9	shift_finish
-core/f1/relocate.c	loop	chain_above relocation_leaves_spare relocation_pick relocation_remap sift_store_relocated_block sift_store_shrink_layout_free
-core/f1/relocate.c	loop*2	pack_shift_pieces
-core/f1/relocate.c	loop*2	sift_store_shrink_above
-core/f1/relocate.c	loop*3	relocation_reserve
-core/f1/relocate.c	loop*4	sift_store_relocate
-core/f1/space/move.c	loop*2	sift_maint_relocate_test
-core/f1/space/space.c	allocate	space_chain
-core/f1/space/space.c	allocate loop*4	sift_maint_shrink
-core/f1/space/space.c	allocate*2 loop*2	space_relocate
-core/f1/space/space.c	loop	chain_from cut_lock_try sift_maint_space_rounds space_entry space_plan vacuum_verbose
-core/f1/space/space.c	loop*2	sift_maint_buffer_above_shrink space_segments
-core/f1/store/dirmemo.c	allocate	memo_put
-core/f1/store/dirmemo.c	loop	memo_find memo_oldest memo_slot sift_dir_corpus_stats
 core/f1/store/int.h	read	new_locked read_locked
-core/f1/store/store.c	allocate	dir_edit_close sift_dir_alloc sift_dir_copy sift_dir_read_segs
-core/f1/store/store.c	allocate*2	dir_edit_open dir_snapshot
-core/f1/store/store.c	allocate*2 loop*3	sift_dir_shared_sbs
-core/f1/store/store.c	callback	set_layout_hash sift_store_meta_flags
-core/f1/store/store.c	loop	check_dir_result dir_has_page segment_has_page
-core/f1/store/store.c	loop write*5	store_update
-core/f1/store/store.c	read	sift_dir_pin
-core/f1/store/store.c	write	sift_meta_update sift_store_new_gen
 core/f1/store/store.h	allocate	sift_extlist_add sift_extlist_init
 core/f1/store/store.h	loop	sift_extents_block sift_extents_pagestart
 core/f1/store/test_am.c	allocate	build_cb
 core/f1/store/test_am.c	allocate callback	test_ambulkdelete
 core/f1/store/test_am.c	allocate*2 callback loop	test_ambuild
 core/f1/store/test_am.c	callback	publish_all test_ambeginscan test_ambuildempty test_amcostestimate test_amendscan test_aminsert test_amoptions test_amrescan test_amvacuumcleanup test_amvalidate
-core/f1/tomb/dv.c	allocate loop*2	encode_one
-core/f1/tomb/dv.c	allocate*2	slots_room
-core/f1/tomb/dv.c	loop	record_rows sift_dv_count sift_dv_decode sift_dv_encode sift_dv_next sift_dv_rekey_slots
-core/f1/tomb/dv.c	loop*2	sift_dv_or_bits sift_dv_rows
-core/f1/tomb/hdr.c	callback loop	set_tomb_format
-core/f1/tomb/hdr.c	read	tomb_read_page tomb_table_count
-core/f1/tomb/hdr.c	write*2	sift_tomb_new_segment
-core/f1/tomb/iter.c	allocate*2 loop	sift_tomb_walk_begin
-core/f1/tomb/iter.c	loop	sift_tomb_each_next sift_tomb_walk_end sift_tomb_walk_next_rec
-core/f1/tomb/iter.c	loop*2	sift_tomb_key_next
-core/f1/tomb/tomb.c	allocate	sift_tomb_find
-core/f1/tomb/tomb.c	allocate loop	tomb_add tomb_spill_hot
-core/f1/tomb/tomb.c	allocate loop*2	tomb_sync
-core/f1/tomb/tomb.c	allocate loop*5	tomb_sort
-core/f1/tomb/tomb.c	callback	tomb_close_runs
-core/f1/tomb/tomb.c	loop	deleted_blocks deleted_in deleted_offsets drop_spent_locks gallop hot_offsets merge_tombs sift_tomb_find_seg sift_xid_state tomb_find_run tomb_held tomb_run_in verdict_memo
+core/f1/store_pg.c	allocate	sift_dir_read_segs sift_f1c_dir_snap_copy_bytes_try
+core/f1/store_pg.c	allocate loop	sift_f1c_ref_span_try
+core/f1/store_pg.c	allocate*2	dir_snapshot
+core/f1/store_pg.c	allocate*3 loop write*5	store_update
+core/f1/store_pg.c	loop	sift_f1c_init_new_pages_try
+core/f1/store_pg.c	loop*2	sift_f1c_dir_has_page_try sift_f1c_write_new_pages_try
+core/f1/store_pg.c	loop*3	sift_f1c_write_fl_chain_try
+core/f1/store_pg.c	read	sift_f1c_read_page_raw_try
+core/f1/store_pg.c	read write	sift_f1c_live_rewrite_page_try
+core/f1/store_pg.c	write	sift_f1c_meta_set_fl_hwm_try sift_f1c_take_free_try
+core/f1/store_pg.c	write*2	sift_f1c_extend_try
 core/f1/tomb/tomb.h	loop*2	sift_tomb_hot_roots
-core/f1/tomb/write.c	allocate loop*2 write*4	rewrite_once
-core/f1/tomb/write.c	allocate*2 loop	tomb_move_tail
-core/f1/tomb/write.c	callback loop	swap_tomb
-core/f1/tomb/write.c	loop	fit_whole old_extents sift_tomb_rewrite_dv tomb_append_seg
-core/f2/bitscatter.c	loop	scatter_pdep_avx2
-core/f2/bitscatter.c	loop*2	sift_bits_scatter_valid_scalar
-core/f2/block_walk.c	allocate	walk_partition_metadata
-core/f2/block_walk.c	allocate loop	walk_tree
-core/f2/block_walk.c	allocate loop*7	walk_allocator
-core/f2/block_walk.c	allocate read	read_page
-core/f2/block_walk.c	allocate*2	record_packed
-core/f2/block_walk.c	loop	emit_blocks emit_extents emit_lost_pool emit_one walk_chain walk_owners walk_scopes
-core/f2/block_walk.c	loop*2	flush_packed walk_derived walk_partition
+core/f2/block_walk.c	allocate	walk_allocator
+core/f2/block_walk.c	loop	emit_extents flush_packed sift_f2_walk_blocks walk_partition walk_scopes
+core/f2/block_walk.c	loop*2	walk_derived walk_owners
+core/f2/block_walk.c	read	walk_slab
 core/f2/bulk_io.c	allocate	sift_bulk_page
 core/f2/bulk_io.c	loop	sift_bulk_abort sift_bulk_extend
 core/f2/bulk_io.c	loop*2	sift_bulk_end
 core/f2/bulk_run.c	allocate	alloc_bulk_extent
-core/f2/bulk_run.c	allocate loop*3	extend_run_extents
+core/f2/bulk_run.c	allocate loop*2	extend_run_extents
 core/f2/bulk_run.c	allocate*2	sift_bulk_run_begin sift_bulk_run_start_fresh
-core/f2/bulk_run.c	loop	sift_bulk_run_fresh
 core/f2/chain_io.c	allocate loop	sift_f2_chain_write
 core/f2/chain_io.c	loop	pages_body
 core/f2/chain_io.c	loop read	sift_f2_chain_read
-core/f2/col_delta/batch_enc.c	loop	recs_open_batch recs_row row_bytes row_of run_alike run_take
-core/f2/col_delta/batch_enc.c	loop*2	run_put
-core/f2/col_delta/batch_enc.c	loop*4	sift_col_delta_batch_check
-core/f2/col_delta/coalesce.c	allocate	fold_into
-core/f2/col_delta/coalesce.c	allocate loop*3	sift_col_delta_stage_coalesce
-core/f2/col_delta/coalesce.c	loop	decode_columns merge_columns
-core/f2/col_delta/col_delta.c	allocate	sift_col_delta_batch_split
-core/f2/col_delta/col_delta.c	allocate loop	part_bytes_grow sift_col_delta_stage_by_part tids_add
-core/f2/col_delta/col_delta.c	allocate*2	sift_col_delta_batch_add
-core/f2/col_delta/col_delta.c	allocate*2 loop	read_flat sift_col_delta_chain_append
-core/f2/col_delta/col_delta.c	allocate*3	sift_col_delta_stage_add
-core/f2/col_delta/col_delta.c	callback loop*2	sift_col_delta_stage_holds_in
-core/f2/col_delta/col_delta.c	loop	batch_slice bloom_of_record check_records part_slot sift_col_delta_batch_pages sift_col_delta_encode sift_col_delta_page_summary sift_col_delta_payload_bytes sift_col_delta_stage_compact sift_col_delta_stage_normalize_top sift_col_delta_stage_promote_sub tid_slot
-core/f2/col_delta/col_delta.c	loop*2	record_check
-core/f2/col_delta/col_delta.c	loop*3	drop_sub_tail
 core/f2/col_delta/col_delta.h	loop*2	sift_col_delta_patch_next
 core/f2/col_delta/ordinals.h	loop	sift_excl_union_u16
-core/f2/col_delta/overlay.c	allocate	collected_alloc collector_keep sift_col_delta_collector_new sift_col_delta_part_map_hold_in
-core/f2/col_delta/overlay.c	allocate loop	shrink_pool
-core/f2/col_delta/overlay.c	allocate loop*2	lay_over own_strings
-core/f2/col_delta/overlay.c	allocate*2	apply_cell collect_slot
-core/f2/col_delta/overlay.c	allocate*4 loop*2	map_of
-core/f2/col_delta/overlay.c	callback	unref_callback
-core/f2/col_delta/overlay.c	loop	collect_batch_row collect_entry collected_sorted first_not_before iter_init latest_only old_next sift_col_delta_build_part_map sift_col_delta_collect_page sift_col_delta_collect_page_by_gen sift_col_delta_collect_record sift_col_delta_collector_free sift_col_delta_find_row sift_col_delta_gran_map sift_col_delta_page_cut sift_col_delta_part_map_merge top_patches
-core/f2/col_delta/overlay.c	loop*2	sift_col_delta_build_gran_map_at_cut
-core/f2/col_delta/overlay.c	loop*3	sift_col_delta_apply_cells
-core/f2/extent.c	allocate*2	sift_extlist_read
-core/f2/extent.c	callback	extlist_page
-core/f2/fsm/chain.c	allocate	memo_create read_copy
-core/f2/fsm/chain.c	allocate*2 loop	memo_refresh
+core/f2/fm_pg.c	allocate	sift_r3_palloc_try
+core/f2/fm_pg.c	allocate*2	sift_r3_repalloc_try
+core/f2/fm_pg.c	callback	r3_ext_read_cb
+core/f2/fm_pg.c	loop	sift_r3_vis_part_unchanged_try
+core/f2/fsm/chain.c	allocate	read_copy
 core/f2/fsm/chain.c	allocate*3	add_page
-core/f2/fsm/chain.c	allocate*5 loop*6	index_slabs
+core/f2/fsm/chain.c	allocate*3 loop	memo_populate
+core/f2/fsm/chain.c	allocate*5 loop*3	index_slabs
 core/f2/fsm/chain.c	allocate*7 loop	sift_fsm_dir_read
-core/f2/fsm/chain.c	loop	bitmap_set_lowest has_free registered sift_fsm_dir_add sift_fsm_dir_find sift_fsm_dir_free sift_fsm_dir_take sift_fsm_slab_all_free sift_fsm_slab_mark sift_fsm_slab_pick sift_fsm_table_find slab_owner
-core/f2/fsm/chain.c	loop write	slab_mark_step writable
-core/f2/fsm/chain.c	loop*2 write	sift_fsm_spill_root_slab
-core/f2/fsm/chain.c	loop*4	first_free
+core/f2/fsm/chain.c	loop	registered sift_fsm_dir_add sift_fsm_dir_free sift_fsm_slab_mark
+core/f2/fsm/chain.c	loop write	sift_fsm_spill_root_slab slab_mark_step writable
 core/f2/fsm/chain.c	read	sift_fsm_chain_read_buf
-core/f2/fsm/chain.c	write	chain_page_new chain_pick slab_set
-core/f2/fsm/check.c	loop	sift_fsm_root_reusable sift_fsm_slab_rehome_start
-core/f2/fsm/check.c	loop*2	sift_fsm_stats_fast split_slabs
-core/f2/fsm/check.c	loop*9	sift_fsm_check
-core/f2/fsm/coalesce.c	allocate*3 loop	sift_fsm_coalesce_window
-core/f2/fsm/coalesce.c	loop*2	read_window
-core/f2/fsm/coalesce.c	loop*3	plan_window write_window_lists
-core/f2/fsm/coalesce.c	loop*4 write*2	swap_window
+core/f2/fsm/chain.c	write	chain_page_new sift_fsm_slab_pick slab_set
+core/f2/fsm/ffi_bridge.c		sift_fsm_rehome_cut
+core/f2/fsm/fsm.c		sift_fsm_list_seal
 core/f2/fsm/fsm.c	allocate*2	sift_fsm_extvec_add
-core/f2/fsm/fsm.c	loop	alloc_stream_cb class_ceil lowest_class meta_pool_reclaim_retired release_loop reuse_class sift_fsm_build_root sift_fsm_class_floor sift_fsm_push_free_run sift_fsm_xlog_catch
-core/f2/fsm/fsm.c	loop	sift_fsm_alloc_reused_locked
-core/f2/fsm/fsm.c	loop*2	alloc_below_cb
-core/f2/fsm/fsm.c	loop*3	find_below
+core/f2/fsm/fsm.c	loop	meta_pool_reclaim_retired release_loop sift_fsm_xlog_catch
 core/f2/fsm/fsm.c	read	read_list_page read_root
 core/f2/fsm/fsm.c	write	sift_fsm_pop_class_in sift_fsm_set_chain_flag sift_fsm_set_high_water
 core/f2/fsm/int.h	loop*2	sift_fsm_next_slab_blocks
 core/f2/fsm/lists.c	loop write	sift_fsm_push_free_run_step
-core/f2/fsm/lists.c	loop*2	sift_fsm_walk_list
-core/f2/fsm/lists.c	loop*2 write*2	sift_fsm_push_class_in
+core/f2/fsm/lists.c	loop write*2	sift_fsm_push_class_in
 core/f2/fsm/lists.c	write	sift_fsm_note_shrink_try sift_fsm_pop_class_try
-core/f2/fsm/quarantine.c	loop	sift_fsm_root_v2_init
-core/f2/fsm/quarantine.c	read	sift_fsm_quarantine_peek
-core/f2/fsm/reclaim.c	allocate*2	slab_blocks
-core/f2/fsm/reclaim.c	loop	compact_queue list_extents pages_within
-core/f2/fsm/reclaim.c	loop write*2	reclaim_step_try
-core/f2/fsm/reclaim.c	loop*2 write	sift_fsm_release_mvcc_in
-core/f2/fsm/reclaim.c	loop*3	promote_entries
-core/f2/fsm/rehome.c	loop	sift_fsm_slab_room_below
-core/f2/fsm/rehome.c	loop*2	rehome_lists_try
-core/f2/fsm/rehome.c	write*3	rehome_page_try
-core/f2/fsm/release.c	allocate loop	check_owner
+core/f2/fsm/pg.c		sift_r3_fsm_coalesce_phase_visits sift_r3_fsm_phase_visit
+core/f2/fsm/pg.c	allocate	sift_r3_fsm_rehome_open_try
+core/f2/fsm/pg.c	loop	sift_r3_fsm_collect_held_try sift_r3_fsm_dir_take_n_try sift_r3_fsm_try_lock_truncate_try
+core/f2/fsm/pg.c	loop write	sift_r3_fsm_truncate_main_try
+core/f2/fsm/pg.c	loop write*2	sift_r3_fsm_write_tree_try
+core/f2/fsm/pg.c	loop*3 write*2	sift_r3_fsm_coalesce_commit_try
+core/f2/fsm/pg.c	read	sift_r3_fsm_peek_struct_head_try
+core/f2/fsm/pg.c	write*3	sift_r3_fsm_rehome_list_page_try
+core/f2/fsm/pg_ext.c	write	fsm_exec_suffix_victim_fn
+core/f2/fsm/pg_ext.c	write*2	fsm_exec_empty_victim_fn fsm_exec_host_move_fn fsm_exec_owner_xlog_try
+core/f2/fsm/reclaim.c		sift_fsm_repack_phase_visit
+core/f2/fsm/reclaim.c	loop write*2	reclaim_step_try sift_fsm_repack_commit_try
+core/f2/fsm/reclaim.c	loop*2	promote_entries
+core/f2/fsm/reclaim.c	write	sift_fsm_release_mvcc_in
 core/f2/fsm/release.c	loop	release_owned
 core/f2/fsm/release.c	loop*3 write	release_batch
-core/f2/fsm/release_guard.c	allocate loop*2	check_batch
-core/f2/fsm/release_guard.c	allocate*2	reserve_extents reserve_parts
-core/f2/fsm/release_guard.c	loop	sift_uncommitted_guard_abort_quiet sift_uncommitted_guard_track_blocks
-core/f2/fsm/release_guard.c	loop*3	check_unheld
-core/f2/fsm/shrink.c	loop	try_lock_truncate
-core/f2/fsm/shrink.c	loop write	truncate_main
-core/f2/fsm/slab.c	loop	sift_fsm_adopt_slabs sift_fsm_slab_ending_at sift_fsm_slab_init sift_fsm_slab_insert sift_fsm_slab_take_window sift_fsm_slab_used sift_fsm_slab_used_prefix sift_fsm_slabs_ok
-core/f2/fsm/slab.c	loop write	meta_batch_record
-core/f2/fsm/slab.c	loop*2	sift_fsm_slabs_idle slab_free_class
-core/f2/fsm/slab.c	loop*3	sift_fsm_slabs_drop
-core/f2/fsm/slab.c	write	meta_take_record
+core/f2/fsm/slab.c	loop	sift_fsm_adopt_slabs
+core/f2/fsm/slab.c	write	meta_batch_record meta_take_try
 core/f2/fsm/slab.c	write*2	adopt_slab_try claim_slab_record
-core/f2/fsm/slab_reclaim.c	allocate*2 loop*5	plan_empty_dir
-core/f2/fsm/slab_reclaim.c	loop	plan_suffix_cb sift_fsm_trim_slab_suffixes sparse_cursor_get sparse_floor_cb
-core/f2/fsm/slab_reclaim.c	loop write	exec_suffix_victim_fn
-core/f2/fsm/slab_reclaim.c	loop*3	sift_fsm_recycle_slabs_batch sift_fsm_rehome_sparse_lists
-core/f2/fsm/slab_reclaim.c	write*2	exec_empty_victim_fn lock_owner_table
+core/f2/fsm/struct_queue.c		append_entries
 core/f2/fsm/struct_queue.c	allocate loop	sift_fsm_reclaim_struct_batch
-core/f2/fsm/struct_queue.c	allocate loop*2 write	fence_batch
+core/f2/fsm/struct_queue.c	allocate loop write	fence_batch
 core/f2/fsm/struct_queue.c	allocate write	sift_fsm_stage_batch
 core/f2/fsm/struct_queue.c	allocate write*2	sift_fsm_prepare_struct_tail
-core/f2/fsm/struct_queue.c	loop	append_entries reclaim_entries sift_fsm_walk_struct_queue
+core/f2/fsm/struct_queue.c	loop	reclaim_entries
 core/f2/fsm/struct_queue.c	loop write	sift_fsm_attach_batches sift_fsm_xlog_root
 core/f2/fsm/struct_queue.c	write	link_batch prepare_replay_fence reclaim_head
-core/f2/fsm/struct_xlog.c	loop	sift_fsm_struct_reuse_redo
-core/f2/fsm/struct_xlog.c	loop write	sift_fsm_struct_reuse_log
 core/f2/fsm/sweep.c	allocate	remember_swept_clean
-core/f2/fsm/sweep.c	allocate*2	sift_fsm_track_alloc
 core/f2/fsm/sweep.c	callback	sweep_emit
-core/f2/fsm/sweep.c	loop	alloc_has_entry alloc_subxact_cb note_all_alloc_orphans orphan_hint_clear orphan_hint_read orphan_hints_init same_ranges say_named
-core/f2/fsm/sweep.c	loop*4	sift_fsm_note_orphans
+core/f2/fsm/sweep.c	loop	orphan_hint_clear orphan_hint_read orphan_hints_init
+core/f2/fsm/sweep.c	loop*2	sweep_locked
+core/f2/fsm/sweep.c	loop*3	sift_fsm_note_orphans
 core/f2/fsm/sweep.c	read	sift_fsm_sweep_due
 core/f2/fsm/sweep.c	write	mark_swept_try
-core/f2/inspect.c	allocate loop	partition_pend_index
+core/f2/inspect.c	allocate*2 loop	partition_pend_index_and_count
 core/f2/inspect.c	allocate*2 loop*3	part_dirty_granules
-core/f2/inspect.c	callback	fill_f2 maintain_f2 parts_f2 progress_total quarantine_mark space_f2
-core/f2/inspect.c	loop	emit_partition part_sizes partition_dirty_rows partition_due preagg_bytes sift_f2_inspect_free tally_partition tally_scopes
-core/f2/inspect.c	loop	l0_backlog_visit
+core/f2/inspect.c	callback	fill_f2 maintain_f2 parts_f2 progress_total quarantine_mark sift_f2_l0_backlog_due space_f2
+core/f2/inspect.c	loop	emit_partition partition_due tally_partition tally_scopes
 core/f2/inspect.c	write	stamp_flag
 core/f2/io_stream.c	allocate	sift_ios_wide_read_block
-core/f2/io_stream.c	loop	next_block sift_ios_begin_range wide_shm_init
+core/f2/io_stream.c	loop	wide_shm_init
 core/f2/io_stream.c	loop*2 read	sift_ios_exec_slices
 core/f2/io_stream.c	read*2	sift_ios_next
-core/f2/manifest/check.c		sift_manifest_check
-core/f2/manifest/check.c	allocate*2 loop*5	manifest_check_body
-core/f2/manifest/check.c	loop	check_owner_slots
-core/f2/manifest/check.c	loop*2	check_header_blocks
 core/f2/manifest/combine.c	allocate*2 callback loop*3	publish_batch
 core/f2/manifest/combine.c	allocate*2 loop	read_dirty_leaves
 core/f2/manifest/combine.c	allocate*2 loop*3	sift_mf_commit_combined
 core/f2/manifest/combine.c	callback	mc_dyn_same_rel
 core/f2/manifest/combine.c	callback loop*2	mc_dyn_apply
-core/f2/manifest/combine.c	loop	collect_release
-core/f2/manifest/combine.c	loop*2	dirty_leaves
-core/f2/manifest/counters.c	write	bump_counter
-core/f2/manifest/int.h	allocate loop*2	sift_gen_map_init
+core/f2/manifest/combine.c	loop	collect_release dirty_leaves
+core/f2/manifest/ffi_bridge.c	allocate loop*3	sift_manifest_commit_many
+core/f2/manifest/ffi_bridge.c	loop	sift_manifest_read_parts_bounded
+core/f2/manifest/ffi_bridge.c	loop*2	build_commit_many sift_mf_build_scopes
+core/f2/manifest/ffi_bridge.c	loop*2 read	sift_manifest_check
+core/f2/manifest/ffi_bridge.c	write	bump_counter
 core/f2/manifest/int.h	allocate*2 loop	sift_mf_note_tail_bump
-core/f2/manifest/int.h	loop	sift_gen_map_add sift_gen_map_find sift_mf_int_search sift_mf_leaf_search
-core/f2/manifest/log.c	allocate*5 loop*8	sift_mf_read_delta_chain
-core/f2/manifest/log.c	loop	source_delta
-core/f2/manifest/log.c	loop*2	sift_mf_fold_add
-core/f2/manifest/log.c	loop*3	source_edit
-core/f2/manifest/log.c	loop*4	sift_source_next
+core/f2/manifest/log.c		sift_mf_source_phase_visit
+core/f2/manifest/log.c	allocate	sift_source_next
 core/f2/manifest/log.c	write	sift_mf_xlog_redo
 core/f2/manifest/log.c	write*2	sift_mf_xlog_init_page
-core/f2/manifest/manifest.c	allocate	read_range sift_mf_read_page
-core/f2/manifest/manifest.c	allocate loop	sift_mf_read_leaves
-core/f2/manifest/manifest.c	allocate loop*3	write_leaves
-core/f2/manifest/manifest.c	allocate loop*4	sift_mf_run_change write_interior
-core/f2/manifest/manifest.c	allocate loop*5	write_sparse
+core/f2/manifest/manifest.c	allocate	sift_mf_read_page
+core/f2/manifest/manifest.c	allocate loop	read_range sift_mf_read_leaves
+core/f2/manifest/manifest.c	allocate loop*4	sift_mf_run_change
 core/f2/manifest/manifest.c	allocate*2	sift_mf_blk_add
-core/f2/manifest/manifest.c	allocate*6 loop*5 write	sift_mf_publish
-core/f2/manifest/manifest.c	loop	collect_inline node_ref publish_init sift_manifest_lock_pair sift_mf_entry_no_parts
+core/f2/manifest/manifest.c	allocate*3 loop*3 write	sift_mf_publish
+core/f2/manifest/manifest.c	loop	publish_init sift_manifest_lock_pair
 core/f2/manifest/manifest.c	read	sift_mf_read_image
-core/f2/manifest/many.c	allocate loop*3	sift_manifest_commit_many
-core/f2/manifest/many.c	loop*2	build_commit_many
-core/f2/manifest/owners.c	allocate	append_edit walk_root
-core/f2/manifest/owners.c	allocate loop	prepare_owners
-core/f2/manifest/owners.c	loop	apply_page sift_mf_batch_owners
-core/f2/manifest/owners.c	loop*2	rewrite_node walk_node
-core/f2/manifest/owners.c	loop*2 read*2 write	merge_pair
-core/f2/manifest/owners.c	loop*4	sort_edits
-core/f2/manifest/owners.c	read	advance
-core/f2/manifest/owners.c	write	flush_run
-core/f2/manifest/part_edit.c	allocate*2 loop*2	sift_mf_drop_parts
-core/f2/manifest/part_edit.c	allocate*2 loop*4	edit_parts
-core/f2/manifest/part_edit.c	loop	sift_mf_apply_edit sift_mf_apply_tail_edit sift_mf_apply_updates sift_mf_least_gen write_edited_parts writes_l1_summary
+core/f2/manifest/owners.c		sift_mf_owner_change
+core/f2/manifest/owners.c	allocate	ensure_owners
+core/f2/manifest/owners.c	callback	owners_mcxt_free
+core/f2/manifest/owners.c	loop	sift_mf_batch_owners walk_root_rs
+core/f2/manifest/owners.c	loop*2	prepare_owners
+core/f2/manifest/owners.c	read write	sift_mf_owner_spill_op_try
+core/f2/manifest/part_edit.c	loop	apply_parts_and_write sift_mf_apply_edit sift_mf_apply_tail_edit
 core/f2/manifest/partlist.c	allocate	sift_manifest_batch_begin
-core/f2/manifest/partlist.c	allocate*2 loop	sift_mf_read_parts
-core/f2/manifest/partlist.c	loop	batch_current retire_list sift_manifest_anchor_forget sift_manifest_batch_end
-core/f2/manifest/rehome.c	loop	sift_manifest_read_parts_bounded
+core/f2/manifest/partlist.c	callback	batch_mcxt_free
+core/f2/manifest/partlist.c	loop	build_batch sift_manifest_anchor_forget sift_manifest_batch_end sift_manifest_batch_publish sift_mf_read_parts
+core/f2/manifest/pg.c	loop	sift_r3_mf_created_contains
+core/f2/manifest/pg.c	write	sift_part_tail_xlog_redo
+core/f2/manifest/pg.c	write*3	sift_part_tail_write_xlog
 core/f2/manifest/release.c	allocate	sift_mf_retire_init
-core/f2/manifest/release.c	loop	discard_staged
-core/f2/manifest/release.c	loop*5	sift_mf_prepare_retire
-core/f2/manifest/scopedir.c	allocate loop	read_scope_chain
-core/f2/manifest/scopedir.c	allocate*2 loop*7	sift_mf_build_scopes
-core/f2/manifest/scopedir.c	callback	scopedir_page
-core/f2/manifest/scopedir.c	loop	sift_manifest_scopedir_from
+core/f2/manifest/release.c	loop	discard_staged retire_extent_list
+core/f2/manifest/release.c	loop*3	sift_mf_prepare_retire
 core/f2/manifest/split.c	allocate	merge_parts
-core/f2/manifest/split.c	loop	build_split build_split_empty
-core/f2/manifest/tail.c	allocate	sift_plan_hydrated_get_matching
-core/f2/manifest/tail.c	allocate loop	snapshot_entries_match
+core/f2/manifest/tail.c	allocate	sift_plan_hydrated_get_matching snapshot_entries_match
 core/f2/manifest/tail.c	allocate*2	plan_tails
-core/f2/manifest/tail.c	loop	entry_has_part_gen plan_needs_hydration plan_tail_appends read_plan_tails sift_plan_tail_stats
+core/f2/manifest/tail.c	loop	plan_needs_hydration plan_tail_appends read_plan_tails
 core/f2/manifest/tail.c	read	read_tail_page update_in_place
-core/f2/manifest/tail_xlog.c	write	sift_part_tail_xlog_redo
-core/f2/manifest/tail_xlog.c	write*3	sift_part_tail_write_xlog
-core/f2/manifest/tierdir.c	allocate	read_tier_tree
-core/f2/manifest/tierdir.c	allocate loop	write_leaf_pages write_tier_pages
-core/f2/manifest/tierdir.c	allocate loop read	read_tier_page
-core/f2/manifest/tierdir.c	allocate loop*2	tier_write_tree write_int_pages
-core/f2/manifest/tierdir.c	allocate*3 loop*6	prepare_tier_ops
-core/f2/manifest/tierdir.c	allocate*6 loop*2	edit_node
-core/f2/manifest/tierdir.c	loop	blk_created_in_edit build_tier_edit int_route merge_leaf_ops tier_drop_single_roots tier_tree_find walk_tier_tree
-core/f2/manifest/tierdir.c	loop*2	sift_manifest_find_tier_batch
 core/f2/manifest/tierdir.h	loop	sift_tier_int_page_fill
-core/f2/manifest/tree_io.c	allocate	collect_entry
-core/f2/manifest/tree_io.c	allocate loop	read_leaf_from
-core/f2/manifest/tree_io.c	allocate loop*2	sift_mf_read_tree_paths
-core/f2/manifest/tree_io.c	allocate*5 loop*6	sift_mf_read_tree
-core/f2/manifest/tree_io.c	allocate*7 loop*7	read_tree_paths
-core/f2/manifest/tree_io.c	loop	sift_mf_dir_pack_count sift_mf_find_key_at sift_mf_find_leaf sift_struct_read_end sift_struct_read_meta walk_entries
-core/f2/manifest/tree_io.c	loop*2	match_range
-core/f2/meta.c	loop	blk_last failed_before xlog_holdoff
+core/f2/manifest/tree_io.c	allocate	sift_mf_read_tree_paths
+core/f2/manifest/tree_io.c	callback	tree_mcxt_free
+core/f2/manifest/tree_io.c	loop	sift_struct_read_end sift_struct_read_meta walk_entries
+core/f2/meta.c	loop	failed_before xlog_holdoff
 core/f2/meta.c	read	meta_version_now sift_blk_new sift_blk_pin sift_blk_read
-core/f2/meta.c	write	sift_newlog_page
+core/f2/meta.c	write	sift_blk_extend_logged sift_newlog_page
 core/f2/progress.c	callback	sift_f2_ambuildphasename
 core/f2/progress.c	loop	tally_codecs
 core/f2/progress.c	loop*2	sift_f2_census
-core/f2/tier.c	loop	sift_tier_refs_check
-core/f2/vis.c	allocate*4 loop*6	filter_rows
-core/f2/vis.c	loop	part_unchanged rows_left
-core/f2/vis.c	loop*2	filter_run
 core/f2/vm_xlog.c	callback	vm_desc vm_identify vm_redo
-core/f2/vm_xlog.c	loop	log_vm_buffer page_blank sift_vm_page_word
-core/f2/vm_xlog.c	loop write	redo_set sift_vm_apply_set
-core/f2/vm_xlog.c	loop*2	page_or
-core/f2/vm_xlog.c	loop*2 write	sift_vm_apply_clear_words
-core/f2/vm_xlog.c	write	log_set redo_clear
+core/f2/vm_xlog.c	write	log_set redo_clear redo_set sift_vm_apply_clear_words sift_vm_apply_set
 core/f2/vm_xlog.c	write*2	sift_vm_apply_clear
-core/filter.c	allocate	new_row open_sb
-core/filter.c	allocate*3	sift_filter_create
-core/filter.c	loop	exact_before sift_filter_add_page sift_filter_block sift_filter_sb
-core/filter.c	loop*2	sift_filter_build
-core/follow.c	sql	sift_in_follow_refresh sift_scope_refresh_as_owner
-core/format_ux.c	loop	sift_fmt_count
+core/flip7_pg_hooks.c		sift_flip7_phase_visit_registry_add
+core/flip7_pg_hooks.c	allocate	sift_flip7_hash_create
 core/handler.c	callback	sift_amoptions sift_amtranslatecmptype sift_amvalidate
-core/handler.c	loop	codec_rebind relopt_first_mention sift_func
+core/handler.c	loop	relopt_first_mention sift_func
 core/handler.c	sql	sift_handler
-core/horizon.c	loop	hold_find vacuum_read_release
-core/horizon.c	loop*2	sift_standby_feedback_horizon
-core/horizon.c	loop*4	horizon_subxact_cb
-core/i64set.h	allocate*2 loop*6	sift_i64set_build
-core/i64set.h	loop	sift_i64set_has
-core/inspect.c	sql	sift_may_inspect_outer sift_may_inspect_sql sift_require_owner sift_require_select
-core/jsonbuild.c	allocate*2 loop*2	jb_fill
-core/jsonbuild.c	allocate*2 loop*3 sql	sift_json_build_object
-core/limits.c	loop	limits_assign
-core/limits.c	loop*5	limits_check
-core/log_pages.c	loop*3 write*2	sift_log_pages
-core/maint/crash.c	loop	crash_seed_slot_backoff sift_maint_crash_reap_leftovers
-core/maint/crash.c	loop	crash_walk_rel_counts
-core/maint/db.c	loop	clear_db_rescan db_dir_slot dbs_hash_find dbs_hash_insert entry_of sift_maint_db_dir_acquire sift_maint_db_dir_release sift_maint_db_worker_count sift_maint_rel_claimed sift_maint_rel_held sift_maint_rel_hold sift_maint_rel_hold_wakes sift_maint_rel_release
-core/maint/db.c	loop*2	dbs_hash_remove note_backoff sift_maint_db_rescan_next sift_maint_rel_has_other
-core/maint/drain.c	callback	drain_utility
-core/maint/drain.c	loop	drain release_all
-core/maint/inspect.c	allocate loop sql	sift_maint_queue
-core/maint/inspect.c	loop	atomic_max_u64 queue_tally rel_obs_find_locked sift_maint_obs_read
-core/maint/inspect.c	sql	sift_maint_blocker sift_maint_pacer sift_maint_rss sift_maint_worker_blocker_sql sift_rel_observability sift_runtime_capabilities
-core/maint/jobs.c	loop	sift_maint_kind_of_name
-core/maint/maint.c	allocate*3 loop	sift_maint_inputs
-core/maint/maint.c	callback loop*3	sift_maint_switch_segments
-core/maint/maint.c	loop	make_room_locked open_index_table_first promote_sealed replace_n sift_maint_f1_has_sealed sift_mops_after_seal sift_mops_f1_step sift_mops_of sift_mops_rewrite_ex
-core/maint/maint.c	loop*3	sift_maint_worker_stay
-core/maint/pace.c	loop	sift_horizon_ring_lagged wal_reserve
-core/maint/pace.c	loop*2	ring_copy sift_f2_pace_pay
-core/maint/pacer.c	loop	db_slot sift_pacer_should_yield sift_pacer_test_reset slot_counters_init telemetry_counters_init
-core/maint/pacer.c	loop*2	sift_backends_visit telemetry_init
-core/maint/pool.h	loop	sift_maint_collect_wakes sift_maint_pool_counts sift_maint_pool_needs_fast sift_maint_worker_busy sift_maint_worker_by_pid
-core/maint/rescan_start.c	loop	sift_maint_rescan_every_database
-core/maint/sched.c	loop	collapse_parallel find first_free reserve_locked sift_maint_kick_but sift_maint_requeue_refused sift_maint_run slot_take worker_for
-core/maint/sched.c	loop*2	collapse_compact_l2_rel enqueue_locked hash_remove refuse sift_maint_complete sift_maint_shmem_init
-core/maint/sched_dispatch.c	loop	sift_maint_dispatch
-core/maint/sched_index.c	loop	heap_sift_down heap_sift_up sift_maint_idx_init
-core/maint/sched_pg.c	callback	host_clear_starved host_defer_cold host_note_starved host_other_workers host_pace host_should_yield host_spawn server_effective_max
-core/maint/sched_pg.c	loop	sift_maint_sched_worker_main
-core/maint/sched_pg.c	loop*2	sift_maint_sched_launcher_main
-core/maint/sched_pick.c	loop	claim_index db_claims db_index frontier_pop frontier_push index_claims pick_bucket_best pick_bucket_oldest pick_scan pick_scan_delay sift_maint_due_soon_idx sift_maint_needs_worker sift_maint_pick sift_maint_pick_derived_incr
-core/maint/sched_pick.c	loop*2	base_settling index_databases
-core/maint/sched_pick.c	loop*3	sift_maint_has_due_p0
-core/maint/sched_pick.h	loop	sift_maint_cold_claims sift_maint_defer_has sift_maint_has_lower_claim sift_maint_pick_paced
-core/maint/sched_pick.h	loop*2	sift_maint_p0_blocked_by_lower
-core/maint/sched_purge.c	loop*4	purge
-core/maint/sched_reap.c	allocate	pids_new
-core/maint/sched_reap.c	loop	has_earlier_db_worker_locked pids_has release_pid_locked sift_maint_heat_decay_due sift_maint_reap sift_maint_release_pid sift_maint_worker_exit sift_maint_worker_starts_blocked
-core/maint/sched_reap.c	loop*4	owner_pids reap_dead
-core/maint/sched_tail.c	loop	tail_slot
-core/maint/sched_vacuum.c	loop	held_relation sift_maint_rel_vacuum_begin sift_maint_rel_vacuum_end
-core/maint/sched_vacuum.c	loop	rel_hold_subxact_cb
-core/maint/sched_vacuum.c	loop*2	rel_hold_release_matching
-core/maint/snapshot.c	loop	clear_job_err_locked pacer_blockers sift_maint_clear_job_err sift_maint_note_job_err sift_maint_snapshot
-core/maint/snapshot.c	loop*2	sift_maint_rel_state
-core/maint/snapshot.c	loop*4	copy_rows
-core/maint/sql.c	loop	sift_mops_sql_merge
-core/maint/sql.c	sql	sift_merge sift_promote
-core/maint/standby.c	loop	standby_scan
-core/maint/step.c	loop	rel_has_conflicting_waiter sift_maint_step_lock_waiter sift_maint_step_watch_rel
-core/maint/vacuum.c	allocate	sift_mops_bulkdelete sift_mops_vacuumcleanup
-core/maint/vacuum.c	allocate loop*2	bulkdelete_index
-core/maint/vacuum.c	loop	vacuum_merge vacuumcleanup_index
-core/maint/vacuum_owed.c	allocate	owe
-core/manifest_combiner.c	callback	same_relation
-core/manifest_combiner.c	callback loop*2	publish_batch
-core/manifest_combiner.c	loop	sift_mc_init
-core/memcensus.c	callback	census_run census_utility
-core/memcensus.c	loop	add_ctx portals_allocated sift_contexts
-core/memcensus.c	loop*2	append_ctx
-core/memcensus.c	loop*4	append_query
-core/memtrack.c	allocate	sift_mem_alloc
-core/memtrack.c	callback	release_grant
-core/memtrack.c	loop*2	sift_mem_rss_anon_bytes
-core/meta_peek.c	allocate*2 loop*2	sift_maint_rescan_db
-core/meta_peek.c	loop	rescan_rel_cb resolve_meta_version sift_meta_memo_inval
-core/meta_peek.c	read	sift_meta_peek_format
-core/nan_probe.c	loop*2	sift_nan_init
-core/opclass.c	loop	sift_default_btree_opclass
-core/ops.c	allocate*2 loop*2	sift_xact_track_file
-core/ops.c	callback	maint_errcontext
-core/ops.c	callback col.index.drop.cleanup.owner.lookups	sift_object_access
-core/ops.c	loop	has_col_dependents index_retired_in_xact index_retirement_xact sift_warn_due
-core/ops.c	loop*2	forget_subxact_files
-core/ops.c	loop*3	forget_deleted_files
-core/par/arena.c	allocate	sift_alloc sift_alloc0 sift_alloc_aligned sift_alloc_huge sift_arena_create
+core/maint/pool.h	loop	sift_maint_worker_by_pid
+core/maint/sched_host.c	loop	sift_maint_host_view sift_maint_host_watch_wakes sift_maint_run
+core/maint/sched_host.c	loop*2	sift_maint_shmem_init
+core/par/arena.c	allocate	sift_alloc sift_alloc0 sift_alloc_aligned sift_arena_create
 core/par/arena.c	loop	sift_free
-core/par/morsel.c	allocate loop	sift_par_run
-core/par/morsel.c	allocate*2 loop	sift_par_arenas_create
-core/par/morsel.c	loop	job_prepare lane_claim part_of phase1_loop phase2_loop ring_close ring_inline ring_leader ring_reclaim ring_try_claim sift_morsel_claim sift_morsel_lane_plan_add sift_morsel_set_lanes
-core/par/morsel.c	loop*2	leftover ring_helper sift_morsel_lane_plan_finish
-core/par/morsel.c	loop*3	sift_morsel_init_weighted
-core/par/pool.c	loop	lease_init lease_total_busy live_thread_reserve pool_wait sift_par_pool_start
-core/par/pool.c	loop*2	pool_main pool_stop_all
-core/par/pool.c	loop*3	pool_create
-core/par/radix.c	loop	line_copy sift_radix_mark sift_radix_rewind sift_radix_scan
-core/par/topk.c	loop	sift_bound_raise sift_up swap_elems
-core/par/topk.c	loop*2	sift_down
-core/par/topk.c	loop*8	sift_par_topk_merge
-core/parbuild.c	allocate	sift_par_enter
-core/parbuild.c	loop	members_exit sift_par_barrier_await sift_par_barrier_finish sift_par_stop sift_par_terminate sift_par_wait
-core/part_lock.c	loop	appends_init sift_part_lock_held stripes_init
-core/progress.c	loop	progress_init
-core/progress_sql.c	loop	format_reason_mask reason_observation
-core/quarantine/flags.c	allocate	sift_quar_meta_flagged
-core/quarantine/flags.c	callback	flag_forget
-core/quarantine/flags.c	loop	forget_registered sift_quar_spill_has sift_quarantine_needs_mark
-core/quarantine/plan.c	loop	adjust_indexes
-core/quarantine/quarantine.c	loop	ask_persist cache_add cache_has local_persisted overlay_has quar_probe quar_unindex quarantine_xact sift_quar_publish sift_quarantine_reason slot_for warn_due
-core/quarantine/quarantine.c	loop*3	cache_refresh sift_quar_reap
-core/quarantine/set.c	allocate loop	mirror_ensure
-core/quarantine/set.c	loop	hash_delete hash_find hash_insert hash_rebuild qset_dsa_grow qset_ensure_dsa_lock qset_lock refresh slot_of
-core/quarantine/sql.c	allocate loop*3	reap_gone
-core/quarantine/sql.c	allocate*2 loop sql	sift_quarantine_rows
-core/quarantine/sql.c	loop	sift_quar_spill_add sift_quar_spill_del
-core/quarantine/sql.c	loop*3	collect_rows
-core/quarantine/sql.c	sql	sift_meta_quarantined
-core/range.c	allocate loop*4	sort_by_hi
-core/range.c	allocate*4 loop*3	sift_range_apart
-core/range.c	loop	count_below count_hi_below has_tid increment_be last_elem lowest_with_prefix put_be sift_bound_depth sift_bound_prefix_next sift_bound_set_tid
-core/range.c	loop*2	sift_bound_comp sift_bound_tid sift_bound_unpack
-core/reader.c	allocate loop	sift_sr_init
-core/reader.c	callback	sr_no_more
-core/reader.c	loop	sift_sr_get sr_pinned sr_plan_cb sr_stream_cb sr_unpin
-core/reader.c	loop read	sift_sr_read_ranges sr_copy_stream sr_read_range
-core/reader.c	loop read*2	sr_fetch
-core/reader.c	loop*2	sift_sr_prefetch_multi
-core/reader.c	loop*2 read	multi_wave
-core/reads.c	allocate*2 loop	reads_add
-core/reads.c	loop	add_pending reads_paid sift_cwbuf_decoded_note sift_reads_pending
-core/reads.c	loop*3	sift_reads_flush
-core/sbbf.c	loop	probe_groups probe_word_avx2 probe_word_avx512 probe_word_neon probe_word_scalar sift_sbbf_fpr sift_sbbf_hash_bytes sift_sbbf_insert_atomic sift_sbbf_insert_scalar sift_sbbf_probe_batch_at sift_sbbf_probe_scalar
 core/scan_types.h	loop	sift_scan_mask_empty sift_scan_mask_intersect
-core/shm/budget.c	loop	atomic_sub_sat sift_shm_register_before_exit sift_shm_register_dsa_exit take_bytes
-core/shm/budget.c	loop*2	shm_before_exit_dispatch
-core/shm/combiner.c	loop	cancel_lead holds leader_parked lock_for_lead park push requeue resolve select_group sift_comb_pool_init sift_comb_submit wait_slot
-core/shm/combiner.c	loop*2	detach gather pool_claim
-core/shm/combiner.c	loop*3	leader_round
-core/shm/dhash.c	loop	dhash_evict_one dhash_find_locked sift_shm_dhash_ctrl_init sift_shm_dhash_take
-core/shm/dhash.c	loop*2	dhash_shard_ensure_buckets
-core/shm/dhash.c	loop*3	sift_shm_dhash_delete_if
-core/shm/dhash.c	loop*5	sift_shm_dhash_detach
-core/shm/dsmreg.c	loop	deferred_note dir_claim dir_find dir_init dir_reap dsm_dyn_lookup dsm_dyn_table sift_dsm_find_build
-core/shm/dsmreg.c	loop*2	sift_dsm_note_mapped_bytes
-core/shm/dsmreg.c	loop*4	reap_warm_build
-core/shm/lease.c	loop	chunk_take retire_pool sift_lease_invalidate_db sift_lease_page_drain sift_lease_take slot_find slot_take tid_floor_scan_slot unleased_delete_at unleased_probe
-core/shm/lease.c	loop*2	sift_lease_page_fill sift_lease_page_take sift_shm_tid_lease_acquire sift_shm_tid_lease_floor
-core/shm/lease.c	loop*5	table_init
-core/shm/lease_retired.c	loop	sift_retired_pool_forget sift_retired_pool_put sift_retired_pool_take
-core/shm/lease_retired.c	loop*2	sift_retired_pool_forget_db sift_retired_pool_init
-core/shm/manifest.c	loop	dispatch_rel register_invalidator sift_shm_manifest_invalidate_db
-core/shm/manifest.c	loop*3	table_init
+core/shm/dsmreg.c	loop	sift_dsm_host_deferred_note sift_dsm_host_dyn_table
+core/shm/dsmreg.c	loop*3	sift_dsm_host_reap_warm
 core/shm/port.h	loop	sift_shm_wait sift_spin_backoff_no_cfi
-core/shm/struct_epoch.c	allocate	sift_struct_epoch_hold
-core/shm/struct_epoch.c	loop	init_epochs reader_index sift_struct_epoch_advance sift_struct_epoch_floor
-core/shm/tid_dyn.c	loop	dyn_probe_chunk
-core/shm/tid_dyn.c	loop*2	dyn_init sift_tid_dyn_acquire
-core/shm/tid_dyn.c	loop*3	sift_tid_dyn_scan_floor
-core/shm/tid_dyn.c	loop*4	dyn_leave
-core/simd_kern.h	loop	sift_col_bits_any sift_colk_eq
-core/simd_kern_int.h	loop	sift_colk_zero_pad
-core/sortruns.c	allocate	sift_srun_cur_init writer_put
-core/sortruns.c	allocate*2	writer_begin
-core/sortruns.c	allocate*2 loop*2	sift_srun_range
-core/sortruns.c	loop	merge_last sift_srun_reset
-core/sortruns.c	loop*2	sift_srun_add
-core/sortruns.c	read	sift_srun_cur_peek
-core/sortruns.c	write	writer_flush
+core/simd_kern.h	loop	sift_col_bits_any
 core/span.h	loop	sift_span_try_read_varint
 core/spool.c	allocate	sift_spool_budget
-core/spool.c	allocate*2 loop	grow
+core/spool.c	allocate*2 write	sift_spool_write
 core/spool.c	loop	arena_release shared_write
 core/spool.c	loop read	spool_read
-core/spool.c	write	sift_spool_write
 core/spool_cases.h	loop*4	spool_roundtrip
-core/sql/api.c	loop	sift_api_am_by_oid sift_api_check_desc
-core/sql/api.c	sql	sift_index_format
-core/sql/maintain.c	sql	sift_maintain
-core/sql/parts.c	sql	sift_parts
-core/sql/space.c	sql	sift_space
-core/sql/status.c	allocate	candidate_of
-core/sql/status.c	loop	all_candidates
-core/sql/status.c	loop*2	active_indexes
-core/sql/status.c	sql	sift_derived_lag sift_status sift_status_health sift_table_options_unapplied
-core/sql/status.c	sql	sift_l0_backlog_due
-core/store/ops.c	allocate	hybrid_intersect jsonb_intersect order_intersect scope_intersect sift_store_caps_intersect zone_intersect
-core/store/ops.c	loop	refresh_any_am sift_store_ops_for_oid sift_store_ops_may_own sift_store_ops_register
-core/store/ops.c	loop*2	sift_store_ops_unregister
-core/store/table_qual.c	loop	table_array_exact
 core/stream.c	allocate loop	sift_sw_write_spool
 core/stream.c	allocate loop read	sift_sw_write_file
-core/stream.c	loop	sift_sw_align
-core/stream.c	loop*2	sift_sw_write_spool32
+core/stream.c	loop	sift_sw_align sift_sw_write_spool32
 core/testrng.h	loop	sift_rng_seed
-core/tidbridge.c	allocate	sift_tidbridge_create
-core/tidbridge.c	allocate*2 loop	map_put place_side
-core/tidbridge.c	allocate*4 loop*2	pack_pages
-core/tidbridge.c	loop	exact_before map_find map_insert page_add page_range_any promote row_count sift_tidbridge_add_page_mask sift_tidbridge_from_docids sift_tidbridge_probe_sb sift_tidbridge_probe_vec
-core/tidbridge.c	loop*2	page_has sift_tidbridge_block_mask sift_tidbridge_granule_may_match
-core/tidbridge.c	loop*5	index_sbs
 core/tidbridge.h	loop	sift_tidbridge_intersect_pages
 core/u64set.h	allocate*2	sift_u64set_alloc
 core/u64set.h	loop	sift_u64set_grow sift_u64set_init sift_u64set_probe
 core/varint.h	loop	sift_get_varint_upto sift_put_varint sift_varint_len
-core/verify.c	allocate	read_seg_extents sift_store_immutable_extents
-core/verify.c	allocate loop*2	sift_store_block_extents
-core/verify.c	loop	buffer_gens mark mark_freelist_page mark_immutable sift_store_orphans sift_store_verify
-core/verify.c	loop*2	mark_wbuf referenced_blocks sift_store_segment_blocks_since
-core/visibility/run.h	loop*4	vm_run_impl
-core/visibility/visibility.c	allocate*2	page_cache_entry
-core/visibility/visibility.c	loop	any_page mask_past_heap sift_vis_range_allvisible sift_vis_stream_end stream_next vm_slice_allvisible
-core/visibility/visibility.c	loop*2	sift_vis_filter_mask
-core/visibility/visibility.c	loop*3 read	sift_vis_count
-core/visibility/visibility.c	loop*4	sift_vis_blocks_allvisible
-core/visibility/visibility.c	loop*5 read	sift_vis_filter_page
-core/visibility/visibility.c	read	stream_take vm_map
-core/wal_conflict.c	write	sift_wal_snapshot_conflict
-core/wide_datum.h	loop	sift_col_digits_to_decimal
-core/worker.c	loop	refused_init sift_worker_job slots_init slots_taken
-core/worker.c	loop*2	sift_worker_test_hold slot_claim
-core/writer.c	allocate	sift_sw_begin_emit sift_sw_begin_spool sift_wt_begin
-core/writer.c	allocate loop*3	bulk_release_spare extents_subtract
-core/writer.c	allocate*2	sift_sw_begin wt_list_room
-core/writer.c	loop	layout_write sift_sw_write sw_log_local
-core/writer.c	loop*2	wt_take
-core/writer.c	loop*3	wt_log
-core/xid_cache.c	loop	slot_of
+core/visibility/vis_host.c	loop*3 read	sift_vis_host_heap_filter_page
+core/visibility/vis_host.c	read	sift_vis_host_stream_next_buf
 core/xlog.h	loop	sift_page_write_violation sift_xlog_finish sift_xlog_register sift_xlog_release
-core/zoneoff.c	allocate	zone_open
-core/zoneoff.c	loop	changes_after zone_cover zone_local_offset zone_piece
+host_pg/agg_exec_pg.c		sift_tourn_offer sift_tourn_page_frontier sift_tourn_push
+host_pg/agg_exec_pg.c	allocate	sift_du64_create sift_du64g_create_ex sift_rawkeys_new sift_tourn_create tiered_create
+host_pg/agg_exec_pg.c	allocate loop	sift_tiered_drain_acc
+host_pg/agg_exec_pg.c	allocate*10 loop*16	sift_two_run_preagg_cohorts
+host_pg/agg_exec_pg.c	loop	cal_cover_dates cal_cover_ts sift_du64_each sift_du64g_groups sift_du64g_pairs sift_tourn_run vcal_date_to_ts vcal_extract
+host_pg/agg_exec_pg.c	loop*2	vcal_date_trunc
+host_pg/agg_exec_shells.c	allocate	sift_dictseen_create sift_host_realloc_huge
+host_pg/agg_exec_shells.c	allocate*2	sift_host_alloc_huge
+host_pg/agg_exec_shells.c	loop	dictseen_flush_pending sift_distinct_row_key sift_rec_flush_ht sift_tlht_evict_coldest sift_tlht_flush_to_spill sift_vexpr_filter
+host_pg/agg_exec_shells_ext.c	allocate loop*4	sift_agg_open_scan_run
+host_pg/agg_exec_shells_ext.c	callback	exec_agg_explain
+host_pg/agg_exec_shells_ext.c	loop	explain_members osa_probe_column
+host_pg/agg_exec_shells_ext.c	loop*2	sift_vexpr_eval
+host_pg/core_runtime.c		sift_r3_host_phase_visit
+host_pg/core_runtime.c	callback	r3_mc_publish_batch
+host_pg/core_runtime.c	loop	r3_appends_init r3_stripes_init sift_part_lock_held
+host_pg/core_runtime.c	loop*2	sift_r3_host_standby_feedback_horizon
+host_pg/core_sql_misc.c	allocate	argext_meta_of argext_state_new
+host_pg/core_sql_misc.c	allocate sql	sift_argext_serial
+host_pg/core_sql_misc.c	loop	sift_filter_build sift_fsm_struct_reuse_redo
+host_pg/core_sql_misc.c	loop sql	sift_tokenize
+host_pg/core_sql_misc.c	loop write	sift_fsm_struct_reuse_log
+host_pg/core_sql_misc.c	sql	sift_argext_deserial sift_argext_final
+host_pg/f1_live_bridge.c	allocate	sift_live_bits
+host_pg/f1_live_bridge.c	allocate loop	sift_live2_bounds_read
+host_pg/f1_live_bridge.c	allocate loop*2	sift_live2_set_bounds
+host_pg/f1_live_bridge.c	allocate loop*3	sift_live2_set_dead sift_live2_write
+host_pg/f1_live_bridge.c	allocate read	sift_seg_read_header_used
+host_pg/f1_live_bridge.c	callback loop	live_set_dirty
+host_pg/f1_live_bridge.c	loop	live2_changed_pages live2_copy_into_edit live2_dead_dl_add live2_write_run live_clear live_edit_at live_edit_end live_emit live_emit_zeros sift_live_copy sift_live_write
+host_pg/f1_live_bridge.c	loop*2 read write	live_edit_begin
+host_pg/f1_live_bridge.c	read	live_written_bytes sift_live_byte sift_live_byte_kept
+host_pg/f1_pg.c	allocate	sift_col_unit_net_rows
+host_pg/f1_pg.c	allocate callback	f1_delta_changes
+host_pg/f1_pg.c	allocate loop*2	sift_colk_segment_bound
+host_pg/f1_pg.c	allocate loop*5	sift_colk_slice_bounds
+host_pg/f1_pg.c	allocate*2 loop	f1_collect_profile
+host_pg/f1_pg.c	callback	f1_delta_next f1_delta_open f1_set_rel_pathlist f1_tbl_bitmap_cost
+host_pg/f1_pg.c	loop	f1_count_below f1_count_free f1_tbl_vector_price sift_colk_first_unit sift_colk_run_rows sift_colk_unit_head sift_tbl_load_vblock_in sift_tbl_net_refresh sift_xstamp_inputs sift_xstamp_make sift_xstamp_settle
+host_pg/f1_pg.c	loop*2	sift_freelist_walk
+host_pg/f1_pg_eng.c	allocate loop*4	sift_f1_src_vet
+host_pg/f1_pg_eng.c	callback	f1_sql sift_f1_card_view sift_f1_idx_key_leaf sift_f1_idx_preagg
+host_pg/f1_pg_eng.c	callback loop	sift_f1_card_leaf
+host_pg/f1_pg_eng.c	loop	pred_keys sift_f1_src_bridge_narrow
+host_pg/f2_storage_pg.c	allocate	dyn_part_wrap dyn_serialize_common read_scope_sec_bytes sift_dyn_builder_create sift_dyn_reconstruct_jsonb sift_slc_builder_new
+host_pg/f2_storage_pg.c	allocate*3 loop	sift_skip_join
+host_pg/f2_storage_pg.c	allocate*3 loop*2	sift_slc_merge
+host_pg/f2_storage_pg.c	callback	dyn_builder_mcxt_cb
+host_pg/f2_storage_pg.c	loop	sift_opt_stream_verify_ranges
+host_pg/f2_storage_pg.c	loop*2	sift_scope_meta_fit
+host_pg/ffi_pg.c	allocate	sift_host_mcxt_register_cb sift_host_realloc sift_host_xlog_start sift_rs_own
+host_pg/ffi_pg.c	allocate*2	sift_host_alloc
+host_pg/ffi_pg.c	allocate*2 loop*2	sift_host_buf_read_slices
+host_pg/ffi_pg.c	callback	sift_rs_owned_cb
+host_pg/ffi_pg.c	loop	sift_host_buf_release_batch
+host_pg/ffi_pg.c	loop*2 read	sift_host_buf_read_batch
+host_pg/ffi_pg.c	read	sift_host_buf_read sift_host_buffile_read_exact
+host_pg/ffi_pg.c	write	sift_host_buffile_write sift_host_xlog_register
+host_pg/hybrid_driver.c	allocate	sift_hybrid_begin
+host_pg/hybrid_driver.c	allocate*2 loop	emit_sink
+host_pg/hybrid_driver.c	loop	sift_hybrid_b_chunk sift_hybrid_b_chunk_pages
+host_pg/hybrid_driver.c	loop*2	account build_sink
+host_pg/maint_inspect_host.c		sift_maint_host_phase_visit_obs
+host_pg/maint_inspect_host.c	allocate loop sql	sift_maint_history sift_maint_queue
+host_pg/maint_inspect_host.c	loop	sift_maint_host_fill_progress
+host_pg/maint_inspect_host.c	sql	sift_maint_blocker sift_maint_pacer sift_maint_rss sift_maint_worker_blocker_sql sift_rel_observability sift_runtime_capabilities
+host_pg/maint_pg.c	loop	sift_pacer_test_reset slot_activity slot_counters_init telemetry_counters_init
+host_pg/maint_pg.c	loop*2	db_slot sift_backends_visit telemetry_init
+host_pg/maint_pg_exec.c	allocate	owe
+host_pg/maint_pg_exec.c	allocate loop	standby_eval
+host_pg/maint_pg_exec.c	loop*2	sift_f2_pace_pay sift_maint_crash_reap_leftovers
+host_pg/maint_sched_pg.c	allocate*3 loop*2	sift_maint_reap
+host_pg/maint_sched_pg.c	loop	maint_finish_reap_wakes sift_maint_release_pid sift_maint_worker_exit
+host_pg/maint_step_host.c	callback loop	drain_utility
+host_pg/maint_step_host.c	loop	drain_release_all rel_has_conflicting_waiter rel_hold_release_matching sift_maint_rel_vacuum_begin sift_maint_startup_rescan_main sift_maint_step_lock_waiter sift_mops_sql_merge
+host_pg/maint_step_host.c	sql	sift_merge sift_promote
+host_pg/par_host.c	allocate	sift_par_host_alloc_morsel_queue
+host_pg/par_host.c	allocate*2 loop	sift_par_arenas_create
+host_pg/par_host.c	loop	sift_par_host_sigmask_push
+host_pg/plan_agg2_qual_shells.c	loop	tb_peel_to_var tb_strip_relabel
+host_pg/plan_agg2_scope_shells.c	allocate	sift_keymap_collect_end sift_keymap_datum sift_keymap_open sift_keymap_transient
+host_pg/plan_agg2_scope_shells.c	allocate loop*2	sift_keymap_batch_codes
+host_pg/plan_agg2_scope_shells.c	loop	jpar_guard_exit sift_jpar_replay_into sift_scope_keystore_needs sift_scope_keystores
+host_pg/plan_agg2_scope_shells.c	loop*2	sift_star_read_of sift_star_shape_of sift_star_take_row
+host_pg/plan_agg2_shells.c	allocate	sift_asof_open
+host_pg/plan_agg2_shells.c	loop	sift_asof_probe sift_hybrid_agg_b sift_hybrid_agg_b_pages sift_star_intersect_pushes
+host_pg/plan_agg2_shells.c	loop*2	extract_xdim_meta
+host_pg/plan_agg2_spill_shells.c	allocate	sift_gjoin_create sift_star_radix_new
+host_pg/plan_agg2_spill_shells.c	loop	gjoin_drive length_leaf sift_star_radix_stream_nulls
+host_pg/plan_bridge.c	allocate	explain_note sift_freg_create
+host_pg/plan_bridge.c	allocate*4 loop*2	sift_scope_parse
+host_pg/plan_bridge.c	loop	legs_copy sift_agg_plan_base_relids sift_scope_legs sift_scope_specs
+host_pg/plan_bridge.c	loop*2	card_ensure_query_cols
+host_pg/plan_bridge_card.c	allocate	sift_agg_card_query
+host_pg/plan_bridge_card.c	allocate loop*3	sift_agg_card_undecided
+host_pg/plan_bridge_card.c	allocate*2 loop	or_clause_kept
+host_pg/plan_bridge_card.c	allocate*2 loop*2	sift_agg_card_prune
+host_pg/plan_bridge_card.c	loop	calendar_groups in_pred leaf_values mstats_pg_fresh range_add
+host_pg/plan_bridge_card.c	loop*2	pg_counted
+host_pg/plan_bridge_cost.c	allocate	probe_qual
+host_pg/plan_bridge_cost.c	allocate loop	sift_agg_two_shared_savings
+host_pg/plan_bridge_cost.c	loop	cheap_native_path lookup_counted plain_var scan_filtered_bases sift_agg_aggs_row_cost sift_agg_card_mixed_groups sift_agg_cte_root sift_agg_lookups_guess spill_groups_bound subquery_limit unwrap_dim_scan
+host_pg/plan_bridge_cost.c	loop*2	sift_agg_stat_int_span sift_agg_two_dim_cost
+host_pg/plan_bridge_cost.c	loop*3	sift_agg_spec_ncols_read
+host_pg/plan_bridge_cost.c	loop*4	dim_has_lazy_btree
+host_pg/plan_bridge_cte.c	allocate*2	cte_copy_cap
+host_pg/plan_bridge_cte.c	loop	clear_cte_memo plan_with_fences sift_cte_resolve_values_rtes
+host_pg/plan_bridge_gsets.c	loop	bounded_int_expr bounded_real_expr const_finite_bound sift_agg_source_group_path
+host_pg/plan_bridge_gsets.c	loop*2	sift_agg_index_advice
+host_pg/plan_bridge_join_star.c	allocate loop	emit_push_keys sift_agg_star_scan_keys
+host_pg/plan_bridge_join_star.c	allocate*4 loop*3	fit_int_push
+host_pg/plan_bridge_join_star.c	loop	sift_agg_join_dim_quals_raise sift_agg_join_dim_raises sift_star_lazy_match_const_col
+host_pg/plan_bridge_join_star.c	loop*2	sift_agg_join_memoize_params_may_raise
+host_pg/plan_bridge_misc.c	allocate	sift_text_qual_of text_literal_of
+host_pg/plan_bridge_misc.c	allocate*2	uses_walker
+host_pg/plan_bridge_misc.c	allocate*2 loop*2	sift_agg_union_day_shifts
+host_pg/plan_bridge_misc.c	allocate*3 loop	oldest_memo_slot
+host_pg/plan_bridge_misc.c	loop	sift_is_scope_scan
+host_pg/plan_bridge_price.c	allocate*2 loop	tid_share
+host_pg/plan_bridge_price.c	loop	clause_indexed cols_bytes filter_bytes image_ops leaves_bytes pg_qual_rows_cost sift_agg_agg_price sift_agg_sets_groups sift_agg_table_prune spec_keys
+host_pg/plan_bridge_price.c	loop*2	pg_derive_cost
+host_pg/plan_bridge_price.c	loop*3	spec_cols
+host_pg/plan_bridge_qual_fuse.c	allocate	exception_text jsonb_scalar_read qual_set sift_agg_json_exception_raise sift_agg_json_exception_read
+host_pg/plan_bridge_qual_fuse.c	allocate loop*3	source_common
+host_pg/plan_bridge_qual_fuse.c	allocate*2	build_gate
+host_pg/plan_bridge_qual_fuse.c	callback loop	may_union
+host_pg/plan_bridge_qual_fuse.c	loop	array_values bounded_keys column_of fuse_union_quals own_quals sift_agg_fuse_prep_pass
+host_pg/plan_bridge_qual_fuse.c	loop*2	common_quals qual_has sift_agg_fuse_gates_fit
+host_pg/plan_bridge_qual_fuse.c	loop*4	sift_agg_step_runs
+host_pg/plan_bridge_range.c	allocate	merge_const_ranges
+host_pg/plan_bridge_range.c	allocate*2 loop	sample_intervals_share
+host_pg/plan_bridge_range.c	loop	prune_ranges_share range_conds sift_agg_range_join_dim_range_consts sift_agg_range_join_prune sift_agg_range_join_strip_var
+host_pg/plan_bridge_range.c	loop*2	equi_lead_prune_share
+host_pg/plan_bridge_range_win.c	allocate	scope_rw_ext_cb sift_agg_window_open
+host_pg/plan_bridge_range_win.c	allocate loop	scope_list_to_i32
+host_pg/plan_bridge_range_win.c	allocate*12	sift_agg_window_alloc
+host_pg/plan_bridge_range_win.c	allocate*2 loop	sift_agg_scope_spec_pack
+host_pg/plan_bridge_range_win.c	allocate*9 loop	sift_agg_scope_spec_unpack
+host_pg/plan_bridge_range_win.c	loop	scope_i32_to_list sift_agg_range_join_periods win_clause_prefix_of
+host_pg/plan_bridge_range_win.c	loop*2	scope_rw_see_table
+host_pg/plan_bridge_range_win.c	loop*3	win_feed_next
+host_pg/plan_bridge_read.c	allocate*2	plan_qual_selectivity
+host_pg/plan_bridge_read.c	loop	plan_cte_scan_est_rows under_wrappers
+host_pg/plan_bridge_refuse.c	allocate	arm_of_candidate sift_agg_refuse sift_refuse_watched
+host_pg/plan_bridge_refuse.c	allocate*2	sift_agg_arms_save
+host_pg/plan_bridge_refuse.c	callback	forget_cx
+host_pg/plan_bridge_refuse.c	loop	sift_refuse_why_arms
+host_pg/plan_bridge_refuse.c	loop sql	sift_agg_refusal_slugs
+host_pg/plan_bridge_refuse.c	loop*2	why_params
+host_pg/plan_bridge_refuse.c	sql	sift_agg_explain_why
+host_pg/plan_bridge_rules.c	allocate*2	sift_agg_note_normal
+host_pg/plan_bridge_rules.c	loop	const_of sift_agg_const_key_groupings sift_agg_const_keys_number sift_agg_path_is_agg
+host_pg/plan_bridge_rules.c	loop*2	sift_cte_rewrite
+host_pg/plan_bridge_scope.c	allocate	marker_of sift_agg_marker_begin sift_agg_marker_unpack
+host_pg/plan_bridge_scope.c	allocate loop*3	scope_legs
+host_pg/plan_bridge_scope.c	allocate*3 loop*2	sift_agg_scope_finalize_bin_bands
+host_pg/plan_bridge_scope.c	loop	add_bin_band sift_agg_scope_shape_why stat_slot_has_nan
+host_pg/plan_bridge_scope.c	loop*2	marker_take_call
+host_pg/plan_emit.c	allocate	sift_agg_plan_bound_scan
+host_pg/plan_emit.c	allocate loop	emit_rank_node sum_leaves_rs
+host_pg/plan_emit.c	callback	agg_planner
+host_pg/plan_emit.c	loop	leaves_alike rank_sort_ok rank_walk_list sift_agg_rank_sorts sift_agg_star_dim_bytes sift_agg_star_pass_cost star_dim_bytes_and_reads
+host_pg/plan_emit.c	loop*2	star_str_bytes
+host_pg/plan_extract.c	loop	bms_to_u64_mask extract_expr_ir grain_chain_of
+host_pg/plan_fuse_scope.c	allocate	sift_agg_fuse_dependencies sift_agg_fuse_reg sift_agg_json_array_length sift_agg_json_array_length_raise
+host_pg/plan_fuse_scope.c	allocate*2 loop	sift_agg_fuse_lead
+host_pg/plan_fuse_scope.c	callback loop	fuse_reg_gone
+host_pg/plan_fuse_scope.c	loop	fuse_find_reg sift_agg_fuse_dispatch sift_agg_fuse_keep sift_agg_fuse_parts_sig sift_agg_fuse_run_bounded sift_agg_fuse_same_parts
+host_pg/plan_fuse_scope.c	loop*2	sift_agg_scope_const_keys
+host_pg/plan_fuse_scope.c	loop*3	fuse_union_keys_rs
+host_pg/primitives.c	read	sift_host_pg_blk_read_copy sift_host_pg_buffile_read
+host_pg/primitives.c	write	sift_host_pg_buffile_write
+host_pg/shm_host.c	allocate	sift_struct_epoch_hold
+host_pg/shm_host.c	loop	init_epochs sift_comb_submit sift_lease_take sift_shm_dhash_ctrl_init sift_shm_tid_lease_floor
+host_pg/shm_host.c	loop*2	dyn_init sift_retired_pool_init sift_shm_host_comb_gather
+host_pg/shm_host.c	loop*3	tid_table_init
+host_pg/shm_host.c	loop*4	dyn_leave
+host_pg/shm_host.c	loop*5	lease_table_init
+host_pg/shm_pg.c		reserve_bytes
+host_pg/shm_pg.c	loop	sift_fc_shm_host_get sift_shm_register_before_exit sift_shm_register_dsa_exit
+host_pg/shm_pg.c	loop*2	fc_shm_host_init shm_before_exit_dispatch
+host_pg/sql_host.c	allocate loop*3	sift_sql_host_status_active_indexes
+host_pg/sql_host.c	allocate*3 loop	sift_sql_host_status_collect_candidates
+host_pg/sql_host.c	loop	sift_api_check_desc
+host_pg/sql_host.c	sql	sift_maintain
+host_pg/store_host.c	loop	store_ops_quar_active
+host_pg/table_f2_pg.c	allocate	sift_mx_lowered
+host_pg/table_f2_pg.c	allocate loop	sift_mx_read
+host_pg/table_f2_pg.c	allocate*3 callback loop*3	sift_tbl_rowlock_staged_written
+host_pg/table_f2_pg.c	callback	esc_shmem_request spill_host_close_file spill_host_invoke_batch spill_host_release_env spill_host_seek_start
+host_pg/table_f2_pg.c	callback read	spill_host_read_recs
+host_pg/table_f2_pg.c	callback write	spill_host_append spill_host_create_and_write
+host_pg/table_f2_pg.c	loop	probe_staged_key sift_ask_answer sift_lock_2pc_mark_prepared sift_lock_2pc_probe
+host_pg/table_f2_pg.c	loop*2	sift_fi_host_view sift_tbl_rowlock_vacuum_mxid
+host_pg/table_opts_bridge.c	allocate	sift_tbl_opts_load
+host_pg/table_opts_bridge.c	allocate loop	sift_tbl_option_names_array
+host_pg/table_opts_bridge.c	callback	sift_tbl_f1_option_default sift_tbl_f2_load_options sift_tbl_f2_option_check_set sift_tbl_f2_option_default sift_tbl_f2_option_names_array
+host_pg/table_opts_bridge.c	callback loop	sift_tbl_f1_option_names
+host_pg/table_opts_bridge.c	loop	config_delete config_get f1_opt_require f2_auto_key_attr f2_key_order_ok f2_option_check f2_scope_ok sift_tbl_f2_apply_key_order
+host_pg/table_opts_bridge.c	loop sql	sift_table_options
+host_pg/table_opts_bridge.c	sql	sift_table_get_option sift_table_option_names sift_table_option_stored sift_table_option_values_trg sift_table_reset_option sift_table_set_option sift_tblref_in sift_tblref_out
+host_pg/table_row_bridge.c	allocate*2	sift_row_pack_read_block
+host_pg/table_row_bridge.c	loop	pending_state sift_tbl_f2_index_delete_tuples sift_tbl_f2_tuple_get_latest_tid
+host_pg/table_row_bridge.c	loop*2	sift_row_pack_check

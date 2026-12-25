@@ -17,9 +17,10 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/compact/hybrid_dict.c"
-#include "col/f2/compact/hybrid_splice.c"
+#include "col/f2/compact/hybrid.h"
+#include "col/granule/part/int.h"
 #include "col/f2/preagg/delta.h"
+#include "col/skip/skip.h"
 #include "core/int128.h"
 
 #include "test/common/oom.h"
@@ -91,6 +92,12 @@ sift_part_codec_dicts(Relation rel, const SiftPart *part)
 	return mock_codec_dicts;
 }
 
+const SiftSecDirEntry *
+sift_part_section(const SiftPart *p, uint16 tag)
+{
+	return NULL;
+}
+
 /* The granule the correction reads: string dimension 0 is "a" in every row, measure 1 the values of meas_v */
 static const SiftPartDict *mock_gran_dict;
 static int64 meas_v[2];
@@ -131,8 +138,8 @@ typedef struct HybFixture
 	uint32	   *maps[1];
 	uint32		map_n[1];
 	bool		ident[1];
-	SiftPartBuf cells,
-				dist;
+	void	   *out_sec;
+	uint64		out_len;
 } HybFixture;
 
 /* A section of one granule of one cell: string dimension 0 holding code 1 and a list of codes of column 0 of dlen bytes ({1, 0} and a byte more) */
@@ -173,7 +180,11 @@ hyb_fixture(HybFixture *f, uint16 dlen)
 	f->in[0].pp = &f->pp;
 	f->in[0].pa_blob = dict_cube_section(&f->pp.cube[0], dlen, &f->in[0].pa_len);
 	f->pp.cube[0] = *(const SiftPreaggCubeDesc *) (f->in[0].pa_blob + ((const SiftPreaggSecHdr *) f->in[0].pa_blob)->cubes_off);
-	f->hx = (SiftHybridCtx) {.rel = &mock_rel,.spec = &f->spec,.in = f->in,.ngens = 1};
+	f->pp.hdr = *(const SiftPreaggSecHdr *) f->in[0].pa_blob;
+	f->hx = (SiftHybridCtx) {.rel = &mock_rel,.spec = &f->spec,.in = f->in,.ngens = 1,.has_preagg = true};
+	f->hx.pa_plan.ncubes = 1;
+	f->hx.pa_plan.ncols = 1;
+	f->hx.pa_plan.cube[0] = f->pp.cube[0];
 	f->hx.dp = (SiftHybridDictPlan) {.dicts = f->dicts,.code_map = f->maps,.map_n = f->map_n,.map_identity = f->ident,.ncols = 1,.nparts = 1};
 }
 
@@ -182,10 +193,10 @@ static HybFixture *hyb_cur;
 static void
 run_splice(void *arg)
 {
-	const SiftHybridIn *in = &hyb_cur->in[0];
-	const SiftHybridCellSource src = {.sec = in->pa_blob,.len = in->pa_len,.part = 0,.granule = 0};
+	SiftHybridOutGran gr = {.is_pass = true,.src_part = 0,.src_g = 0};
+	SiftGranuleDesc dir = {0};
 
-	sift_hybrid_splice_cells(&hyb_cur->hx, &src, in->pp->cube, 0, &hyb_cur->cells, &hyb_cur->dist);
+	hyb_cur->out_sec = sift_hybrid_splice_preagg(&hyb_cur->hx, &gr, 1, &dir, &hyb_cur->out_len);
 }
 
 static void
@@ -210,14 +221,25 @@ test_hybrid_splice_unaligned_u32_dist_and_oob_dict_code(void)
 
 	hyb_cur = &f;
 	hyb_fixture(&f, 7);
-	SIFT_CHECKF(!pgshim_try(run_splice, NULL) && pgshim_sqlstate == ERRCODE_INDEX_CORRUPTED && strstr(pgshim_errloc, "hybrid_splice.c") != NULL,
+	SIFT_CHECKF(!pgshim_try(run_splice, NULL) && pgshim_sqlstate == ERRCODE_INDEX_CORRUPTED,
 				"a list of codes of 7 bytes is damaged, not copied past 4");
 
 	hyb_fixture(&f, 8);
 	SIFT_CHECK(pgshim_try(run_splice, NULL));
-	grp = (const SiftPreaggGroupHdr *) f.cells.data;
-	memcpy(out, f.dist.data, sizeof(out));
-	SIFT_CHECKF(grp->keys[0] == 0 && f.dist.len == 8 && out[0] == 0 && out[1] == 1, "the key and the list take the union codes, ascending");
+	SIFT_CHECK(f.out_sec != NULL && f.out_len > sizeof(SiftPreaggSecHdr));
+	{
+		const SiftPreaggSecHdr *oh = (const SiftPreaggSecHdr *) f.out_sec;
+		const SiftPreaggCubeDesc *oc = (const SiftPreaggCubeDesc *) ((const char *) f.out_sec + oh->cubes_off);
+		const uint32 *pf = (const uint32 *) ((const char *) f.out_sec + oc->gran_dir_off);
+		void	   *unpacked = NULL;
+		uint32		nc = 0;
+
+		SIFT_CHECK(sift_preagg_gran_unpack(oc, (const char *) f.out_sec + oc->cells_off + pf[0], pf[1] - pf[0], &unpacked, &nc) && nc == 1);
+		grp = (const SiftPreaggGroupHdr *) unpacked;
+		memcpy(out, (const char *) f.out_sec + oh->dist_off, sizeof(out));
+		SIFT_CHECKF(grp->keys[0] == 0 && out[0] == 0 && out[1] == 1, "the key and the list take the union codes, ascending");
+		pfree(unpacked);
+	}
 
 	hyb_fixture(&f, 8);
 	gran_dir(&f)[1] = 1000;
@@ -263,6 +285,8 @@ test_hybrid_dict_plan_unsorted_and_bad_col(void)
 	mock_part_dict = NULL;
 
 	hyb_fixture(&f, 8);
+	f.hx.has_preagg = false;
+	f.hx.pa_plan.ncubes = 0;
 	f.in[0].d.nrows = 10;
 	mock_codec_dicts = &ds;
 	SIFT_CHECKF(!pgshim_try(run_dict_plan, NULL) && pgshim_sqlstate == ERRCODE_INDEX_CORRUPTED, "a dictionary of column 5 of 1 is damaged");
@@ -371,4 +395,3 @@ void sift_granule_ints(const SiftGranuleView *v, int col, int64 *out, bool *isnu
 void sift_granule_point_f8(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, double *out, bool *isnull) { pgshim_unreached("sift_granule_point_f8"); }
 void sift_granule_strs(const SiftGranuleView *v, int col, SiftStrCell *out) { pgshim_unreached("sift_granule_strs"); }
 void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst) { pgshim_unreached("sift_part_read_section_bytes"); }
-const SiftSecDirEntry * sift_part_section(const SiftPart *part, uint16 tag) { pgshim_unreached("sift_part_section"); }

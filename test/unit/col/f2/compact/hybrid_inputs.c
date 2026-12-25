@@ -8,7 +8,9 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/compact/hybrid.c"
+#include "col/f2/compact/hybrid.h"
+
+extern bool sift_hybrid_init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *parts_in, const SiftCompactDead *deads);
 
 enum
 {
@@ -18,8 +20,12 @@ enum
 
 static SiftPart part = {.hdr = {.ncols = NC,.ngranules = NG,.part_gen = 7}};
 static RelationData rel = {.rd_rel = &(FormData_pg_class) {.relname = {"idx"}}};
+static char inline_arena[65536];
+static uint64 inline_pos;
+static uint64 sec_off[UINT16_MAX + 1];
 static uint64 sec_len[UINT16_MAX + 1];
 static char *sec_data[UINT16_MAX + 1];
+static SiftSecDirEntry sec_entries[UINT16_MAX + 1];
 
 const char *
 sift_index_ident(Relation index)
@@ -48,7 +54,15 @@ sift_f2_spec_key_sig(const SiftPartSpec *spec)
 const SiftSecDirEntry *
 sift_part_section(const SiftPart *p, uint16 tag)
 {
-	return NULL;
+	if (sec_data[tag] == NULL)
+		return NULL;
+	sec_entries[tag] = (SiftSecDirEntry) {
+		.tag = tag,
+		.flags = SIFT_SEC_FLAG_INLINE,
+		.off = sec_off[tag],
+		.len = sec_len[tag]
+	};
+	return &sec_entries[tag];
 }
 
 SiftGranuleDesc *
@@ -87,8 +101,13 @@ sift_part_read_section(Relation r, const SiftPart *p, uint16 tag, uint64 *len)
 static void
 put(uint16 tag, uint64 len)
 {
-	sec_data[tag] = palloc0(Max(len, 1));
+	uint64		n = Max(len, 1);
+
+	memset(inline_arena + inline_pos, 0, n);
+	sec_off[tag] = inline_pos;
+	sec_data[tag] = inline_arena + inline_pos;
 	sec_len[tag] = len;
+	inline_pos += MAXALIGN(n);
 }
 
 /* A sound part: every granule indexed, two time strides a granule */
@@ -100,6 +119,9 @@ sound(void)
 	uint32	   *off;
 
 	memset(sec_data, 0, sizeof(sec_data));
+	inline_pos = 0;
+	part.inline_payload = inline_arena;
+	part.inline_len = sizeof(inline_arena);
 	put(SEC_ZONES, (uint64) NC * NG * sizeof(SiftZone));
 	put(SEC_TID_INDEX, NG * sizeof(SiftTidIndexEntry));
 	put(SEC_TID_OFFSETS, NG * sizeof(uint32));
@@ -121,14 +143,16 @@ tstride_off(void)
 static void
 init(void *arg)
 {
-	SiftPartSpec spec = {.ncols = NC};
+	static SiftCellKind kinds[NC] = {SIFT_CELL_INT, SIFT_CELL_INT};
+	static uint16 sort_cols[1] = {0};
+	SiftPartSpec spec = {.ncols = NC,.kinds = kinds,.nsort = 1,.sort_cols = sort_cols};
 	SiftPartDesc d = {0};
 	const SiftPartDesc *at[1] = {&d};
 	SiftPart   *parts[1] = {&part};
 	SiftCompactDead dead = {0};
 	SiftHybridCtx hx = {.rel = &rel,.spec = &spec,.ngens = 1};
 
-	(void) init_inputs(&hx, at, parts, &dead);
+	(void) sift_hybrid_init_inputs(&hx, at, parts, &dead);
 }
 
 static void
@@ -230,6 +254,7 @@ MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name) {
 char * sift_pack_read(Relation rel, const SiftPackedSlot *slot, const char *bytes, uint32 *len) { pgshim_unreached("sift_pack_read"); }
 void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_expect"); }
 bool sift_page_sum_ok(const Page page) { pgshim_unreached("sift_page_sum_ok"); }
+SiftPart * sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id) { pgshim_unreached("sift_part_open"); }
 void sift_standby_recycled_attach(void) { pgshim_unreached("sift_standby_recycled_attach"); }
 const SiftMetaCommon * sift_store_open_meta(Relation rel, Page page, SiftAmKind am, Size min_size, bool for_write) { pgshim_unreached("sift_store_open_meta"); }
 void sift_struct_epoch_enter(void) { pgshim_unreached("sift_struct_epoch_enter"); }

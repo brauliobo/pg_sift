@@ -12,7 +12,29 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/check_aux.c"
+#include "col/granule/part/vers_codec.h"
+#include "col/f2/check_aux.h"
+#include "col/f2/daymask.h"
+#include "col/f2/part/agg_totals.h"
+#include "col/f2/defaults.h"
+#include "col/f2/lookup/deps.h"
+#include "col/f2/lookup/raw_cube.h"
+#include "col/f2/lookup/route.h"
+#include "col/f2/lookup/sec.h"
+#include "col/f2/part/format.h"
+#include "col/f2/point_dir.h"
+#include "col/f2/preagg/sketch.h"
+#include "col/f2/preagg/distinct.h"
+#include "col/hll.h"
+#include "col/kll.h"
+#include "col/f2/preagg/v2.h"
+#include "col/f2/preagg/v2_soa.h"
+#include "col/f2/stats.h"
+#include "col/f2/mstats.h"
+#include "col/f2/preagg/cell_counts.h"
+#include "col/granule/part/int.h"
+#include "col/granule/part/range_zone.h"
+#include "col/granule/tstride.h"
 
 static SiftGranuleDesc dir[2] = {{.nrows = 3,.data_len = 100}, {.nrows = 2,.data_len = 100,.flags = SIFT_GDESC_ALL_FROZEN}};
 static const SiftKeySpec km_spec = {.ncols = 1,.key_bytes = 16,.cols = {{.kind = SIFT_KK_INT8}}};
@@ -487,15 +509,26 @@ test_preagg_bitmap(void)
 
 	for (int i = 0; i < lengthof(cases); i++)
 	{
-		SiftPreaggDistRef ref = {.len = cases[i].len,.mode = SIFT_PDIST_DICT_BM};
-		uint8	   *set = malloc(Max(cases[i].len, 1));
+		const uint64 plen = PA_DIST + cases[i].len;
+		uint8	   *pa = calloc(1, Max(plen, 1));
+		SiftPreaggSecHdr h = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_V2_VERSION,.ncubes = 1,.ngranules = 2,.cubes_off = PA_CUBE,.dist_off = PA_DIST};
+		SiftPreaggCubeDescV2 cd = {.ndims = 1,.ndistinct = 1,.gran_dir_off = PA_DIR,.cells_off = PA_CELLS,.dim_kind = {SIFT_PDIM_INT64}};
+		SiftPreaggDistRef ref = {.off = 0,.len = cases[i].len,.mode = SIFT_PDIST_DICT_BM};
 		const char *err;
 
-		memset(set, 0xFF, Max(cases[i].len, 1));
-		set[Max(cases[i].len, 1) - 1] = cases[i].last;
-		err = check_dist_set(&p20, &ref, set, 0);
+		memcpy(pa, &h, sizeof(h));
+		memcpy(pa + PA_CUBE, &cd, sizeof(cd));
+		put32(pa, PA_DIR + 4, 1);
+		put32(pa, PA_DIR + 8, 1);
+		memcpy(pa + PA_CELLS + sizeof(SiftPreaggGroupHdrV2), &ref, sizeof(ref));
+		if (cases[i].len > 0)
+		{
+			memset(pa + PA_DIST, 0xFF, cases[i].len);
+			pa[PA_DIST + cases[i].len - 1] = cases[i].last;
+		}
+		err = sift_aux_check(&p20, SEC_PREAGG, pa, plen);
 		SIFT_CHECKF((err == NULL) == cases[i].ok, "a bitmap of %u bytes ending in 0x%02x of 20 strings: %s", cases[i].len, cases[i].last, err);
-		free(set);
+		free(pa);
 	}
 }
 

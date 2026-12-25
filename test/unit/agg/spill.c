@@ -61,3 +61,8 @@ main(void)
 	test_512mib_doubling();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_agg_rescan_child(void) { pgshim_unreached("sift_agg_rescan_child"); }
+void sift_dsm_try(void) { pgshim_unreached("sift_dsm_try"); }
+void sift_maint_aux_workers(void) { pgshim_unreached("sift_maint_aux_workers"); }

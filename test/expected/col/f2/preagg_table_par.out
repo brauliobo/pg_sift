@@ -146,12 +146,12 @@ SELECT 'update a key' AS churn, * FROM checks('tt');
     churn     |   label    |   result    
 --------------+------------+-------------
  update a key | global     | same scan
- update a key | one key    | same scan
+ update a key | one key    | same preagg
  update a key | null key   | same preagg
- update a key | two keys   | same scan
- update a key | key test   | same scan
- update a key | null test  | same scan
- update a key | zone test  | same scan
+ update a key | two keys   | same preagg
+ update a key | key test   | same preagg
+ update a key | null test  | same preagg
+ update a key | zone test  | same preagg
  update a key | value test | same scan
 (8 rows)
 

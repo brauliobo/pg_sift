@@ -13,7 +13,7 @@
 
 #include "test/common/check.h"
 
-#include "table/f2/lock/mxid.c"
+#include "table/f2/lock/mxid.h"
 
 #define MX			500
 #define MADE		600

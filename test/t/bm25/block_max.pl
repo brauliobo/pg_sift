@@ -30,7 +30,7 @@ $node->safe_psql('postgres', q{
 	SELECT i,
 		CASE
 			WHEN i >= 5900 AND i < 5940 THEN 'alpha alpha alpha alpha alpha alpha beta beta beta beta beta beta rare'
-			WHEN i >= 5940 AND i < 5980 THEN 'alpha alpha alpha alpha alpha beta beta beta beta beta'
+			WHEN i >= 5840 AND i < 5880 THEN 'alpha alpha alpha alpha alpha beta beta beta beta beta'
 			WHEN i % 2 = 0 THEN 'alpha beta common p01 p02 p03 p04 p05 p06 p07 p08 p09 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20'
 			ELSE 'alpha common p01 p02 p03 p04 p05 p06 p07 p08 p09 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20'
 		END,
@@ -116,13 +116,13 @@ subtest 'resident window-level skipping' => sub {
 
 subtest 'scoring-block bounds and OR-root child skipping before payload decode' => sub {
 	my $q = 'rare OR common OR beta';
-	my $want = ref_topk($q, 10);
+	my $want = ref_topk($q, 50);
 	for my $pair (['resident', $res_opts], ['streamed', $stream_opts])
 	{
 		my ($kind, $opts) = @$pair;
 		for my $mode (0, 1)
 		{
-			my ($got, $st) = run_query_with_stats($opts, $q, 10, $mode);
+			my ($got, $st) = run_query_with_stats($opts, $q, 50, $mode);
 			is($got, $want, "$kind OR parity mode $mode");
 			cmp_ok($st->{bmw_kid_skips}, '>', 0, "$kind OR skipped non-essential/empty kids before decode (mode $mode, skips=$st->{bmw_kid_skips})");
 		}

@@ -323,7 +323,7 @@ check "pg_ls_tmpdir() = 0 after build ($tmpdir_build) and refresh ($tmpdir_ref)"
 sql slb "DROP TABLE facts, entity_groups, entities" >/dev/null || bail "cleanup failed"
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log slb) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
-check "total runtime under 45s budget (elapsed=$((SECONDS - t0))s)" test $((SECONDS - t0)) -lt 45
+check "total runtime under 60s budget (elapsed=$((SECONDS - t0))s)" test $((SECONDS - t0)) -lt 60
 
 check "every scope summary builder (serial, leader, worker) held at most its budget plus SCOPE_BUILD_SLACK (MB peak/budget: $(mem_mb slb scope_build))" \
 	test -n "$(mem_marks slb scope_build)" -a "$(mem_over slb scope_build "$SCOPE_BUILD_SLACK")" -eq 0

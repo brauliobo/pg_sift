@@ -5,7 +5,7 @@
 
 #include "utils/memutils.h"
 
-#include "agg/par/radix.c"
+#include "agg/par/radix.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

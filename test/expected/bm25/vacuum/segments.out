@@ -22,7 +22,7 @@ VACUUM vs;
 SELECT count(*) AS after_default FROM sift.segments('vs_idx');
  after_default 
 ---------------
-             2
+             1
 (1 row)
 
 SELECT count(*) AS hits FROM vs WHERE body @@> 'common';
@@ -47,7 +47,7 @@ VACUUM vs;
 SELECT count(*) AS after_4 FROM sift.segments('vs_idx');
  after_4 
 ---------
-       4
+       3
 (1 row)
 
 SELECT count(*) AS hits FROM vs WHERE body @@> 'common';
@@ -117,7 +117,7 @@ VACUUM vs;
 SELECT count(*) AS kept, (SELECT count(*) FROM sift.segments('vs_idx')) AS segments FROM sift.segments('vs_idx') JOIN small USING (gen);
  kept | segments 
 ------+----------
-    2 |        3
+    3 |        3
 (1 row)
 
 SELECT sift.verify('vs_idx', true);

@@ -1,7 +1,7 @@
 ---------------------------- MODULE lease_floor ----------------------------
 (*
  * TLA+ safety model of the lock-free TID vblock lease slot protocol shared by
- * src/core/shm/lease.c, src/core/shm/tid_dyn.c, and src/core/shm/lease_slot.h.
+ * rust/crates/sift-shm/src/lease.rs, rust/crates/sift-shm/src/tid_lease.rs, and src/core/shm/lease_slot.h.
  *
  * Models concurrent writers (reserve -> seq++ -> locator -> lo=0 -> publish,
  * vblock allocation + lo update, idle, wake, release) overlapping a floor

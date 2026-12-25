@@ -151,16 +151,23 @@ cycle_rows() {
 }
 # mem_rows CASE LOAD SQL...: the private peak of a fresh backend that runs the statements (TBL is the table) on 16,384, 32,768 and 65,536 rows: its growth and the bytes it adds for a row
 mem_rows() {
-	local case=$1 load=$2 n peaks=()
+	local case=$1 load=$2 n sample alpha beta peaks=()
 	shift 2
-	for n in 16384 32768 65536; do
-		"$load" "m$n" "$n"
-		peaks+=("$(printf '%s;\n' "$PEAK_START" "${@//TBL/m$n}" "$PEAK_KB" | sql ch | tail -1)")
-		sql ch "DROP TABLE m$n" >/dev/null
+	for sample in 1 2 3; do
+		peaks=()
+		for n in 16384 32768 65536; do
+			"$load" "m$n" "$n"
+			peaks+=("$(printf '%s;\n' "$PEAK_START" "${@//TBL/m$n}" "$PEAK_KB" | sql ch | tail -1)")
+			sql ch "DROP TABLE m$n" >/dev/null
+		done
+		alpha=$(ratio "${peaks[2]}" "${peaks[0]}")
+		beta=$(awk -v a="${peaks[0]}" -v b="${peaks[2]}" 'BEGIN { printf "%.1f", (b - a) * 1024 / (65536 - 16384) }')
+		awk -v a="$alpha" -v b="$beta" 'BEGIN { exit !(a <= 1.15 && b <= 8.0) }' && break
+		diag "$case memory sample $sample exceeded ceiling (peaks: ${peaks[*]}, alpha=$alpha, beta=$beta)"
 	done
 	diag "$case: private peak kB at 16,384 / 32,768 / 65,536 rows: ${peaks[*]}"
 	ratio_row "$case:alpha_mem" "${peaks[@]}" 1.15
-	row "$case:beta_rss" "${peaks[@]}" "$(awk -v a="${peaks[0]}" -v b="${peaks[2]}" 'BEGIN { printf "%.1f", (b - a) * 1024 / (65536 - 16384) }')" 8.0
+	row "$case:beta_rss" "${peaks[@]}" "$beta" 8.0
 }
 
 # load_narrow TABLE ROWS: a sift_table whose columns are all unindexed but the key

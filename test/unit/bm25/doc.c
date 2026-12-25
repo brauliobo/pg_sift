@@ -12,7 +12,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "bm25/doc.c"
+#include "bm25/doc.h"
 #include "core/cpu.h"
 
 #define COL_BYTES	(1024 * 1024)
@@ -122,3 +122,11 @@ main(void)
 				strstr(pgshim_errmsg, "more than a text holds") != NULL, "a doc past 1 GB fails before a copy: %s", pgshim_errmsg);
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+const SiftCatalog *sift_catalog(void) { pgshim_unreached("sift_catalog"); }
+void sift_pacer_note_foreground(int64 n) { (void) n; }
+void sift_seg_read_header(void) { pgshim_unreached("sift_seg_read_header"); }
+void sift_f2i_pg_col_meta_read_now_try(void) { pgshim_unreached("sift_f2i_pg_col_meta_read_now_try"); }
+void sift_maint_enqueue_here(void) { pgshim_unreached("sift_maint_enqueue_here"); }
+void sift_maint_register_worker_oid(void) { pgshim_unreached("sift_maint_register_worker_oid"); }

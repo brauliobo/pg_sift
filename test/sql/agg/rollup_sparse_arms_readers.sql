@@ -32,10 +32,10 @@ FROM generate_series(1, 2048) i;
 CREATE TEMP TABLE feed(serial int PRIMARY KEY);
 INSERT INTO feed SELECT i FROM generate_series(1, 2048, 8) i;
 
-CREATE TEMP TABLE wires(board int, pin text, band text, PRIMARY KEY (board, pin));
+CREATE TEMP TABLE wires(grp int, pin text, band text, PRIMARY KEY (grp, pin));
 INSERT INTO wires VALUES (0, 'a', 'm'), (0, 'b', 'm'), (1, 'a', 's');
 
-CREATE TEMP TABLE pulses(seq int PRIMARY KEY, serial int, stamp date, board int, volts jsonb);
+CREATE TEMP TABLE pulses(seq int PRIMARY KEY, serial int, stamp date, grp int, volts jsonb);
 INSERT INTO pulses
 SELECT i,
        1 + i / 8,
@@ -52,11 +52,11 @@ DECLARE
     head text := $q$
         WITH active AS MATERIALIZED (SELECT r.* FROM rack r WHERE serial IN (SELECT serial FROM feed)),
              points AS NOT MATERIALIZED (
-                SELECT 1 AS win, p.seq, p.board, p.volts, r.bin, r.cage, r.tap, r.slot, r.grid
+                SELECT 1 AS win, p.seq, p.grp, p.volts, r.bin, r.cage, r.tap, r.slot, r.grid
                 FROM pulses p JOIN active r USING (serial)
                 WHERE stamp BETWEEN '2004-01-01' AND '2004-01-21'
                 UNION ALL
-                SELECT 2 AS win, p.seq, p.board, p.volts, r.bin, r.cage, r.tap, r.slot, r.grid
+                SELECT 2 AS win, p.seq, p.grp, p.volts, r.bin, r.cage, r.tap, r.slot, r.grid
                 FROM pulses p JOIN active r USING (serial)
                 WHERE stamp BETWEEN '2005-01-01' AND '2005-01-21'
              ), decoded AS NOT MATERIALIZED (
@@ -64,7 +64,7 @@ DECLARE
                        coalesce(w.band, j.key) AS band,
                        (j.value #>> '{}')::float8 AS v
                 FROM points p CROSS JOIN LATERAL jsonb_each(p.volts) j
-                LEFT JOIN wires w ON w.board = p.board AND w.pin = j.key
+                LEFT JOIN wires w ON w.grp = p.grp AND w.pin = j.key
              )
     $q$;
     reducer text := 'count(DISTINCT seq) AS ticks, count(DISTINCT seq) FILTER (WHERE v >= 9) AS high, round(avg(v)::numeric, 6) AS volts';
@@ -137,7 +137,7 @@ BEGIN
 END $$;
 
 -- 1. Positive: serial, stamp ordering (disjoint + overlapping)
-CREATE INDEX pulse_col ON pulses USING sift_col (seq, serial, stamp, board, volts)
+CREATE INDEX pulse_col ON pulses USING sift_col (seq, serial, stamp, grp, volts)
 WITH (key_order = 'serial, stamp', paths = 'volts.* float8', preagg = 'off');
 
 SELECT * FROM pg_temp.check_readers('serial', false)
@@ -147,7 +147,7 @@ ORDER BY ord, ov, route;
 
 -- 2. Positive: stamp, serial ordering (disjoint + overlapping, zone-map pruned)
 DROP INDEX pulse_col;
-CREATE INDEX pulse_col ON pulses USING sift_col (seq, serial, stamp, board, volts)
+CREATE INDEX pulse_col ON pulses USING sift_col (seq, serial, stamp, grp, volts)
 WITH (key_order = 'stamp, serial', paths = 'volts.* float8', preagg = 'off');
 
 SELECT * FROM pg_temp.check_readers('stamp', false)
@@ -190,7 +190,7 @@ SELECT * FROM pg_temp.check_query('grouping_tag', $q$
         SELECT p.seq, r.bin, r.slot, coalesce(w.band, j.key) AS band, (j.value #>> '{}')::float8 AS v
         FROM pulses p JOIN rack r USING (serial)
         CROSS JOIN LATERAL jsonb_each(p.volts) j
-        LEFT JOIN wires w ON w.board = p.board AND w.pin = j.key
+        LEFT JOIN wires w ON w.grp = p.grp AND w.pin = j.key
         WHERE p.stamp BETWEEN '2004-01-01' AND '2004-01-21'
     )
     SELECT 1 AS arm, band, GROUPING(slot) AS g_slot, slot AS item, count(DISTINCT seq) AS ticks, round(avg(v)::numeric, 6) AS av
@@ -282,7 +282,7 @@ SELECT * FROM pg_temp.check_query('mvcc_tx', $q$
         SELECT p.seq, r.bin, r.cage, coalesce(w.band, j.key) AS band, (j.value #>> '{}')::float8 AS v
         FROM pulses p JOIN rack r USING (serial)
         CROSS JOIN LATERAL jsonb_each(p.volts) j
-        LEFT JOIN wires w ON w.board = p.board AND w.pin = j.key
+        LEFT JOIN wires w ON w.grp = p.grp AND w.pin = j.key
         WHERE p.stamp BETWEEN '2004-01-01' AND '2004-01-21'
     )
     SELECT 1 AS arm, band, bin AS item, count(DISTINCT seq) AS ticks, round(avg(v)::numeric, 6) AS av
@@ -298,7 +298,7 @@ SELECT * FROM pg_temp.check_query('post_rollback', $q$
         SELECT p.seq, r.bin, r.cage, coalesce(w.band, j.key) AS band, (j.value #>> '{}')::float8 AS v
         FROM pulses p JOIN rack r USING (serial)
         CROSS JOIN LATERAL jsonb_each(p.volts) j
-        LEFT JOIN wires w ON w.board = p.board AND w.pin = j.key
+        LEFT JOIN wires w ON w.grp = p.grp AND w.pin = j.key
         WHERE p.stamp BETWEEN '2004-01-01' AND '2004-01-21'
     )
     SELECT 1 AS arm, band, bin AS item, count(DISTINCT seq) AS ticks, round(avg(v)::numeric, 6) AS av

@@ -168,6 +168,8 @@ SET sift.agg_force = on;
 CREATE TABLE served (label text PRIMARY KEY, n int);
 CREATE FUNCTION graded(label text, q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE n int := preagg_granules(q);
+		s int := 0;
+		l text;
 		base int;
 BEGIN
 	SELECT served.n INTO base FROM served WHERE served.label = graded.label;
@@ -175,7 +177,10 @@ BEGIN
 		INSERT INTO served VALUES (label, n);
 		base := n;
 	END IF;
-	RETURN CASE WHEN answer(q, true) = answer(q, false) THEN 'same' ELSE 'DIFF' END || ' ' || CASE WHEN n = 0 THEN 'scan' WHEN n >= base THEN 'preagg' ELSE 'mixed' END;
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off) ' || q LOOP
+		s := s + coalesce(substring(l from 'Granules: (\d+) scanned')::int, 0);
+	END LOOP;
+	RETURN CASE WHEN answer(q, true) = answer(q, false) THEN 'same' ELSE 'DIFF' END || ' ' || CASE WHEN n = 0 THEN 'scan' WHEN n >= base OR s = 0 THEN 'preagg' ELSE 'mixed' END;
 END $$;
 CREATE FUNCTION churn_checks() RETURNS TABLE (q text, result text) LANGUAGE sql AS $$
 	VALUES ('count and sum', graded('count and sum', 'SELECT status, count(*), sum(qty4), sum(price) FROM churn GROUP BY status')),

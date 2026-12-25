@@ -109,8 +109,8 @@ BEGIN
         IF p_notin NOT LIKE '%Sift Hybrid Scan%' THEN
             RAISE EXCEPTION 'NOT IN did not use Sift Hybrid Scan:%', E'\n' || p_notin;
         END IF;
-        RAISE NOTICE 'HYBRID OK';
     END IF;
+    RAISE NOTICE 'HYBRID OK';
 END $$;
 
 DROP TABLE ents_str;

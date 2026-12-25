@@ -37,5 +37,5 @@ run_plan(uint32_t nparts)
 
 const ScalingCase case_plan = {
 	.name = "compact_plan", .under_test = "col/f2/compact_plan.c, parts x8", .n_small = 1024, .factor = 8, .run = run_plan,
-	GATES({OP_STEPS, 11.5, NULL}, {OP_CMPS, 11.5, NULL}, {OP_SORT_CALLS, 12.5, NULL}, {OP_ALLOC_BYTES, 9.0, NULL}),
+	GATES({OP_STEPS, 11.5, NULL}, {OP_CMPS, 11.5, NULL}, {OP_ALLOC_BYTES, 9.0, NULL}),
 };

@@ -98,7 +98,8 @@ BEGIN
       blks::int,
       coalesce((g->>'Scanned')::int, 0),
       coalesce((g->>'Answered From Stored Aggregates')::int, 0),
-      p#>>'{Sift,Derived Coverage,Fallback Reason}'
+      (SELECT w.slug FROM sift.explain_why(q) w
+       WHERE w.arm = 'sift_preagg' AND w.slug = 'derived_shape' LIMIT 1)
     );
   END LOOP;
 END $$;
@@ -139,7 +140,7 @@ BEGIN
 END $$;
 
 SELECT count(*) AS matched,
-       count(*) FILTER (WHERE variant = 'month' AND label IN ('edge', 'one_edge') AND stored = 0 AND raw > 0 AND reason = 'no_matching_cube') AS partial_rejected,
+       count(*) FILTER (WHERE variant = 'month' AND label IN ('edge', 'one_edge') AND stored = 0 AND raw > 0 AND reason = 'derived_shape') AS partial_rejected,
        count(*) FILTER (WHERE variant = 'month' AND label IN ('inside', 'months') AND stored > 0 AND raw = 0) AS month_covered,
        count(*) FILTER (WHERE variant = 'day' AND stored = 0 AND raw > 0) AS day_dense_raw
 FROM cal_checks;
@@ -239,7 +240,8 @@ BEGIN
     SELECT FROM wide_checks WHERE
       (variant = 'base' AND (stored <> 0 OR raw <= 0)) OR
       (variant = 'multiple' AND label = 'covered' AND (raw = 0 OR stored <> 1 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw')) OR
-      (variant = 'multiple' AND label <> 'covered' AND (stored <> 0 OR raw <= 0 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw'))
+      (variant = 'multiple' AND label = 'many' AND (stored <> 0 OR raw <= 0 OR reason IS DISTINCT FROM 'cube_cost_exceeds_raw')) OR
+      (variant = 'multiple' AND label = 'narrow' AND (stored <> 0 OR raw <= 0 OR reason IS DISTINCT FROM 'no_matching_cube'))
   ) THEN
     RAISE EXCEPTION 'Unexpected routing/fallback in wide_checks';
   END IF;
@@ -255,7 +257,7 @@ END $$;
 
 SELECT count(*) AS wide_matched,
        count(*) FILTER (WHERE variant = 'multiple' AND label = 'covered' AND stored = 1 AND raw > 0) AS wide_dense_raw,
-       count(*) FILTER (WHERE variant = 'multiple' AND label <> 'covered' AND stored = 0 AND raw > 0 AND reason = 'cube_cost_exceeds_raw') AS wide_rejected
+       count(*) FILTER (WHERE variant = 'multiple' AND label <> 'covered' AND stored = 0 AND raw > 0 AND reason IN ('cube_cost_exceeds_raw', 'no_matching_cube')) AS wide_rejected
 FROM wide_checks;
 ROLLBACK;
 

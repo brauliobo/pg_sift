@@ -15,7 +15,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/compact/hybrid_class.c"
+#include "col/f2/compact/hybrid.h"
 
 #define KB			2
 #define MAX_EPOCHS	4

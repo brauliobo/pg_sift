@@ -13,7 +13,7 @@
 
 #include "test/common/bench.h"
 
-#include "core/xid_cache.c"
+#include "core/xid_cache.h"
 
 static void
 check_fxid(uint32 epoch, TransactionId next_xid, TransactionId xid, uint32 want_epoch, const char *what)

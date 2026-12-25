@@ -150,16 +150,16 @@ BEGIN
     RAISE EXCEPTION 'parity failed: on-off=% off-on=%', diff_on_off, diff_off_on;
   END IF;
   DROP TABLE tmp_sift_on, tmp_sift_off;
-  IF expect_three_stored AND stored_arms <> 2 THEN
-    RAISE EXCEPTION 'expected 2 stored arms, got %', stored_arms;
+  IF expect_three_stored AND stored_arms <> 3 THEN
+    RAISE EXCEPTION 'expected 3 stored arms, got %', stored_arms;
   END IF;
 END $$;
 
--- Full calendar months: sift picked, parity holds, 2 stored arms (NULL,NULL falls back for exact count(DISTINCT id))
+-- Full calendar months: sift picked, parity holds, all 3 stored arms (including verified 0-dim per_fact rollup)
 SELECT pg_temp.scoped_arms_sql('2025-04-01', '2025-05-31', '2025-01-01', '2025-02-28') AS q_full \gset
 SELECT picked_sift, parity_ok, stored_arms FROM pg_temp.check_scoped_arms(:'q_full', true);
 
--- Mid-month windows: sift picked, parity holds, 2 stored day arms
+-- Mid-month windows: sift picked, parity holds, all 3 stored day arms
 SELECT pg_temp.scoped_arms_sql('2025-04-10', '2025-04-25', '2025-01-10', '2025-01-25') AS q_mid \gset
 SELECT picked_sift, parity_ok, stored_arms FROM pg_temp.check_scoped_arms(:'q_mid', true);
 

@@ -82,7 +82,7 @@ WITH (
 
 ANALYZE ents, maps, facts;
 
-CREATE FUNCTION pg_temp.check_overall(label text, include_dead_lookup boolean, d1 text, d2 text) RETURNS text LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.check_overall(label text, include_dead_lookup boolean, d1 text, d2 text, expect_stored boolean DEFAULT true) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
     q text;
     plan_j jsonb;
@@ -213,12 +213,20 @@ BEGIN
     preagg_grans := COALESCE((SELECT (regexp_match(plan_txt, '"Pre-Aggregated Granules": ([0-9]+)'))[1]::int), 0);
     interm_groups := COALESCE((SELECT (regexp_match(plan_txt, '"Intermediate Groups": ([0-9]+)'))[1]::int), -1);
 
-    IF stored_arms < 1 OR preagg_grans < 1 OR interm_groups <> 0 THEN
-        RAISE EXCEPTION '[%] MISSED LIST_LOOKUP OVERALL ROLLUP PREAGG: stored_arms=%, preagg_grans=%, interm_groups=%',
+    IF expect_stored THEN
+        IF stored_arms < 1 OR preagg_grans < 1 OR interm_groups <> 0 THEN
+            RAISE EXCEPTION '[%] MISSED LIST_LOOKUP OVERALL ROLLUP PREAGG: stored_arms=%, preagg_grans=%, interm_groups=%',
+                label, stored_arms, preagg_grans, interm_groups;
+        END IF;
+        RETURN format('%s: stored_arms=%s preagg_grans_pos=%s interm_groups=%s parity=ok',
+                      label, stored_arms, (preagg_grans >= 1), interm_groups);
+    END IF;
+    IF stored_arms <> 0 OR preagg_grans <> 0 THEN
+        RAISE EXCEPTION '[%] UNEXPECTED LIST_LOOKUP GRANULE OVERALL ROLLUP PREAGG: stored_arms=%, preagg_grans=%, interm_groups=%',
             label, stored_arms, preagg_grans, interm_groups;
     END IF;
-    RETURN format('%s: stored_arms=%s preagg_grans_pos=%s interm_groups=%s parity=ok',
-                  label, stored_arms, (preagg_grans >= 1), interm_groups);
+    RETURN format('%s: stored_arms=%s preagg_grans_pos=%s parity=ok',
+                  label, stored_arms, (preagg_grans >= 1));
 END;
 $$;
 

@@ -36,9 +36,10 @@ DO $$ BEGIN
 	PERFORM pass(4, 'UPDATE %I SET counter_a = counter_a + 4 WHERE id %% 8192 BETWEEN 1 AND 1024');
 END $$;
 
--- every pass looked rows up in the chain. A lookup by address reads the records of its own granule, and of a batch of another granule only the header it passes the batch
--- over by. From the third pass on every row's earlier update is in the chain, and the next pass reads no more pages or records per lookup than the third.
-SELECT bool_and(lookups > 0) AS looked_up,
+-- every pass after the initial spill (pass 0 uses the cached remap map while the chain is unindexed, 04da8a5bda) looked rows up in the chain. A lookup by address reads the
+-- records of its own granule, and of a batch of another granule only the header it passes the batch over by. From the third pass on every row's earlier update is in the chain,
+-- and the next pass reads no more pages or records per lookup than the third.
+SELECT bool_and(lookups > 0) FILTER (WHERE pass > 0) AS looked_up,
 	bool_and(records <= granule + skipped) AS reads_own_granule,
 	max(pages::numeric / lookups) FILTER (WHERE pass > 3) <= 1.1 * max(pages::numeric / lookups) FILTER (WHERE pass = 3) AS pages_per_lookup_flat,
 	max(records::numeric / lookups) FILTER (WHERE pass > 3) <= 1.1 * max(records::numeric / lookups) FILTER (WHERE pass = 3) AS records_per_lookup_flat

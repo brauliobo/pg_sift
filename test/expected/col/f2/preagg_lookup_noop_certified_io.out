@@ -1,0 +1,7 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+noop_16_ok|t|t|t
+parity_after_slices|t
+parity_after_tiny_insert|t
+parity_after_ent_edit|t
+parity_after_map_edit|t

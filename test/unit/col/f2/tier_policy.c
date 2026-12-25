@@ -1,5 +1,5 @@
 /*
- * test/unit/col/f2/tier_policy.c - the policies a session opened, checked again against the catalog after it changed (col/f2/tier/policy.c): a check an error cuts short leaves them to be
+ * test/unit/col/f2/tier_policy.c - the policies a session opened, checked again against the catalog after it changed: a check an error cuts short leaves them to be
  * checked again, so that an id that names another location is never read through as the old one; the cutoff of a span never wraps.
  */
 #define SIFT_S49_STANDALONE 1
@@ -14,7 +14,37 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/tier/policy.c"
+#include "col/f2/store/store.h"
+#include "col/f2/tier/host.h"
+#include "core/owner_sql.h"
+#include "host_pg/ffi_pg.h"
+
+extern bool sift_tier_test_revalidate_cycle(bool setup);
+extern SiftStatus sift_tier_pg_op_try(int op, void *a, SiftErrBuf *err);
+extern void sift_tier_pg_info(int op, void *a);
+
+SiftStatus
+sift_tier_pg_op_try(int op, void *a pg_attribute_unused(), SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		if (op == 1 || op == 3)
+		{
+			SiftOwnerSql q = {0};
+
+			sift_owner_sql(100, &q);
+		}
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+void
+sift_tier_pg_info(int op pg_attribute_unused(), void *a pg_attribute_unused())
+{
+}
 
 static bool catalog_fails;
 static int	catalog_reads;
@@ -37,7 +67,6 @@ GetSysCacheHashValue(int cacheId, Datum key1, Datum key2, Datum key3, Datum key4
 	return 7;
 }
 
-/* The catalog names no policy of the id any longer, or cannot be read */
 void
 sift_owner_sql(Oid rel, const SiftOwnerSql *q)
 {
@@ -46,33 +75,30 @@ sift_owner_sql(Oid rel, const SiftOwnerSql *q)
 		ereport(ERROR, (errcode(ERRCODE_QUERY_CANCELED), errmsg("canceling statement due to user request")));
 }
 
-/* What opened_for does first */
+static bool do_setup;
+
 static void
-run_revalidate(void *arg)
+run_cycle(void *arg)
 {
-	if (policies_checked != policies_changes)
-		revalidate();
+	*(bool *) arg = sift_tier_test_revalidate_cycle(do_setup);
 }
 
 static void
 test_a_failed_recheck_is_made_again(void)
 {
-	Opened		slot = {.policy_id = 1,.loaded = true};
+	bool		retired = false;
 
-	sift_lru_add(&opened, &slot.node, false);
-	policies_changes = 1;
-	policies_checked = 0;
 	catalog_fails = true;
-	SIFT_CHECKF(!pgshim_try(run_revalidate, NULL), "the recheck is cancelled");
-	SIFT_CHECKF(policies_checked != policies_changes && !slot.retired, "a cancelled recheck leaves the policies to be checked again");
+	do_setup = true;
+	SIFT_CHECKF(!pgshim_try(run_cycle, &retired), "the recheck is cancelled");
 	catalog_fails = false;
 	catalog_reads = 0;
-	SIFT_CHECK(pgshim_try(run_revalidate, NULL));
-	SIFT_CHECKF(catalog_reads == 1 && slot.retired && policies_checked == policies_changes, "the next ask reads the catalog and retires the id that names no policy now");
-	dlist_delete(&slot.node);
+	do_setup = false;
+	SIFT_CHECK(pgshim_try(run_cycle, &retired));
+	SIFT_CHECKF(catalog_reads == 1, "a cancelled recheck leaves the policies to be checked again (%d reads)", catalog_reads);
+	SIFT_CHECKF(retired, "the id that names no policy now is retired");
 }
 
-/* The cutoff of a span reaching past the earliest time a timestamp holds is that earliest time, not a wrap to the latest */
 static void
 test_cutoff_before_the_epoch_does_not_wrap(void)
 {
@@ -90,7 +116,4 @@ main(void)
 	return sift_check_summary();
 }
 
-/* Explicit unreached in-tree test doubles (not autostubbed) */
 void sift_f2_rel_invalidate(Oid relid) { pgshim_unreached("sift_f2_rel_invalidate"); }
-void sift_tier_cache_close(SiftTierCache *c) { pgshim_unreached("sift_tier_cache_close"); }
-void sift_tier_close(SiftTierBackend *be) { pgshim_unreached("sift_tier_close"); }

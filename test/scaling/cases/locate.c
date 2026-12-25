@@ -1,7 +1,7 @@
 #include "postgres.h"
 #include "core/retry.h"
 #include "fast.h"
-#include "col/f2/locate.c"
+#include "host_pg/f2_root_pg_locate.c"
 
 uint64_t	sift_backend_visits[SIFT_RESOURCE_COUNT];
 uint64_t	sift_steps[SIFT_STEP_COUNT];

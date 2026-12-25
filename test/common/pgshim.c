@@ -21,6 +21,7 @@
 #include "miscadmin.h"
 #include "storage/buffile.h"
 #include "storage/ipc.h"
+#include "storage/lwlock.h"
 #include "storage/spin.h"
 
 #include "bm25/analyze/analyze.h"
@@ -34,7 +35,10 @@
 
 uint64 sift_xlog_pages_written;
 
-MemoryContext CurrentMemoryContext = (MemoryContext) 1;
+static MemoryContextData pgshim_top_mcxt;
+MemoryContext CurrentMemoryContext = &pgshim_top_mcxt;
+__attribute__((weak)) MemoryContext TopMemoryContext = &pgshim_top_mcxt;
+__attribute__((weak)) MemoryContext ErrorContext = &pgshim_top_mcxt;
 
 /* No cancel arrives here: a test of one defines both */
 __attribute__((weak)) volatile sig_atomic_t InterruptPending = false;
@@ -57,7 +61,7 @@ IsTransactionState(void)
 	return true;
 }
 
-void
+__attribute__((weak)) void
 sift_xact_touch(void)
 {
 }
@@ -218,7 +222,7 @@ appendStringInfo(StringInfo s, const char *fmt,...)
 	appendStringInfoString(s, buf);
 }
 
-static jmp_buf try_jmp;
+static sigjmp_buf try_jmp;
 static bool armed;
 void		(*pgshim_error_hook) (void);
 int			pgshim_sqlstate;
@@ -304,14 +308,20 @@ errfinish(const char *filename, int lineno, const char *funcname)
 {
 	if (pgshim_error_hook != NULL)
 		pgshim_error_hook();
+	if (PG_exception_stack != NULL)
+	{
+		InterruptHoldoffCount = 0;
+		siglongjmp(*PG_exception_stack, 1);
+	}
 	if (!armed)
 	{
 		fprintf(stderr, "ereport(ERROR) outside pgshim_try at %s:%d: %s\n", filename, lineno, pgshim_errmsg);
 		abort();
 	}
-	snprintf(pgshim_errloc, sizeof(pgshim_errloc), "%s:%d %s", filename, lineno, funcname);
+	snprintf(pgshim_errloc, sizeof(pgshim_errloc), "%s:%d %s",
+			 filename ? filename : "", lineno, funcname ? funcname : "");
 	armed = false;
-	_longjmp(try_jmp, 1);
+	siglongjmp(try_jmp, 1);
 }
 
 void
@@ -323,11 +333,19 @@ ReThrowError(ErrorData *edata)
 	pg_unreachable();
 }
 
+__attribute__((weak)) void
+pgshim_tsan_on_catch(void)
+{
+}
+
 bool
 pgshim_try(void (*fn) (void *), void *arg)
 {
-	if (_setjmp(try_jmp))
+	if (sigsetjmp(try_jmp, 0))
+	{
+		pgshim_tsan_on_catch();
 		return false;
+	}
 	armed = true;
 	fn(arg);
 	armed = false;
@@ -494,6 +512,41 @@ s_lock(volatile slock_t *lock, const char *file, int line, const char *func)
 	while (TAS_SPIN(lock))
 		sched_yield();
 	return 0;
+}
+
+__attribute__((weak)) Size
+get_hash_memory_limit(void)
+{
+	return (Size) 64 * 1024 * 1024;
+}
+
+__attribute__((weak)) void
+LWLockInitialize(LWLock *lock, int tranche_id)
+{
+	(void) lock;
+	(void) tranche_id;
+}
+
+__attribute__((weak)) bool
+LWLockAcquire(LWLock *lock, LWLockMode mode)
+{
+	(void) lock;
+	(void) mode;
+	return true;
+}
+
+__attribute__((weak)) bool
+LWLockConditionalAcquire(LWLock *lock, LWLockMode mode)
+{
+	(void) lock;
+	(void) mode;
+	return true;
+}
+
+__attribute__((weak)) void
+LWLockRelease(LWLock *lock)
+{
+	(void) lock;
 }
 
 struct BufFile

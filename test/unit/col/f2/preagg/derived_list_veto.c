@@ -220,7 +220,7 @@ test_partitioned_elem_unnest_vetoes_only_list_lookup(void)
 	double		got;
 
 	open_balance = 0;
-	got = choose_preagg(&root, &rel, OID_BASE, &spec, 16.0, 1000.0, 100.0, 10.0);
+	got = sift_agg_preagg_choose(&root, &rel, OID_BASE, &spec, 16.0, 1000.0, 100.0, 10.0);
 	SIFT_CHECKF(got == 1000.0, "early exit returns input scan rows (%.1f)", got);
 	SIFT_CHECKF(list_length(spec.derived_list_veto) == 1,
 				"expected 1 vetoed list_lookup preagg, got %d",
@@ -243,7 +243,7 @@ test_partitioned_non_unnest_vetoes_nothing(void)
 	double		got;
 
 	open_balance = 0;
-	got = choose_preagg(&root, &rel, OID_BASE, &spec, 16.0, 500.0, 50.0, 5.0);
+	got = sift_agg_preagg_choose(&root, &rel, OID_BASE, &spec, 16.0, 500.0, 50.0, 5.0);
 	SIFT_CHECKF(got == 500.0, "early exit returns input scan rows (%.1f)", got);
 	SIFT_CHECKF(spec.derived_list_veto == NIL,
 				"non-unnest partitioned query vetoes nothing (got %d)",
@@ -266,9 +266,10 @@ void sift_agg_arm_candidate_priced(const char *arm, const SiftRefusalCandidate *
 void sift_agg_arm_candidate_refused(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape) { pgshim_unreached("sift_agg_arm_candidate_refused"); }
 SiftDerivedPreaggCost sift_agg_derived_map_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity) { pgshim_unreached("sift_agg_derived_map_preagg_cost"); }
 SiftDerivedPreaggCost sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity) { pgshim_unreached("sift_agg_derived_preagg_cost"); }
-bool sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, double rows, double *cost_out, double *uncovered_share_out) { pgshim_unreached("sift_agg_derived_preagg_lookup_cost"); }
+bool sift_agg_derived_preagg_lookup_cost(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double rows, double *cost_out, double *uncovered_share_out) { pgshim_unreached("sift_agg_derived_preagg_lookup_cost"); }
 bool sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation base, const struct SiftPreaggIndexSpec **def_out) { pgshim_unreached("sift_agg_derived_preagg_lookup_ready"); }
 uint32 sift_agg_limit_of(Query *q) { pgshim_unreached("sift_agg_limit_of"); }
+Oid sift_agg_map_month_day_pair(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation base, const SiftAggSpec *spec, List *indexes, double rows, List **veto_io, double *cover_share_out) { pgshim_unreached("sift_agg_map_month_day_pair"); }
 void sift_agg_pgexpr_item(const SiftAggSpec *s, const SiftAggDerive *d, SiftAggPgItem *out) { pgshim_unreached("sift_agg_pgexpr_item"); }
 bool sift_agg_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, List **vars) { pgshim_unreached("sift_agg_pgexpr_vars"); }
 MemoryContext sift_col_plan_memo(uint64 *plan) { pgshim_unreached("sift_col_plan_memo"); }

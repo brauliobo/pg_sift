@@ -14,7 +14,8 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/proj/overlay.c"
+#include "col/f2/proj/overlay.h"
+#include "col/f2/part/format.h"
 
 static SiftProjHostVis
 vis_of(bool heap_host, bool sort_kind, bool dv_settled)

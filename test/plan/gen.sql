@@ -43,7 +43,7 @@ WITH docs AS MATERIALIZED (
 )
 INSERT INTO events SELECT i, 1 + (i::bigint * 7919) % :np, floor(power(:np + 1.0, (i * 0.6180339887498949) % 1.0))::int,
 	date '2024-01-01' + (hashint4(i + :seed) & 1023) % 730, 'cat_' || chr(97 + i % 4), 1 + (i % 17) + 0.25 * (i % 4), 1 + i % 9, CASE WHEN i % 37 = 0 THEN now() END, doc,
-	(ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'board', 'socket', 'fuse'])[1 + i % 8] || ' ' || (ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'board', 'socket', 'fuse'])[1 + (i * 3 + 1) % 8]
+	(ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'relay', 'socket', 'fuse'])[1 + i % 8] || ' ' || (ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'relay', 'socket', 'fuse'])[1 + (i * 3 + 1) % 8]
 		|| ' ' || (ARRAY['relay', 'cord', 'clamp', 'bolt', 'valve'])[1 + (i * 7) % 5]
 	FROM generate_series(1, :n) i JOIN docs ON slot = i % 300 ORDER BY i;
 CREATE INDEX events_parent ON events (parent_id, ts, deleted_at);

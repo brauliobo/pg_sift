@@ -698,11 +698,11 @@ $f$, tbl, denom_offset)
 $$;
 
 -- R1: TWO_DIM_SPINE_LEFT + NULL-tag arm + GROUP BY a.cat -> 3 rows, NO duplicate NULL group (F2 sift_col & sift_table)
-SELECT * FROM pg_temp.check_10d('R1_col_spine_left_null_arm_gb_cat', pg_temp.q_spine_left('t_facts', 'a.cat'), true, false, 3);
+SELECT * FROM pg_temp.check_10d('R1_col_spine_left_null_arm_gb_cat', pg_temp.q_spine_left('t_facts', 'a.cat'), true, true, 3);
 SELECT * FROM pg_temp.check_10d('R1_tbl_spine_left_null_arm_gb_cat', pg_temp.q_spine_left('t_facts_tbl', 'a.cat'), true, false, 3);
 
 -- R2: TWO_DIM_SPINE_LEFT + NULL-tag arm + GROUPING SETS ((a.cat, ad.period), (a.cat)) -> NO duplicate NULL group
-SELECT * FROM pg_temp.check_10d('R2_col_spine_left_null_arm_gsets', pg_temp.q_spine_left('t_facts', 'GROUPING SETS ((a.cat, ad.period), (a.cat))'), true, false);
+SELECT * FROM pg_temp.check_10d('R2_col_spine_left_null_arm_gsets', pg_temp.q_spine_left('t_facts', 'GROUPING SETS ((a.cat, ad.period), (a.cat))'), true, true);
 SELECT * FROM pg_temp.check_10d('R2_tbl_spine_left_null_arm_gsets', pg_temp.q_spine_left('t_facts_tbl', 'GROUPING SETS ((a.cat, ad.period), (a.cat))'), true, false);
 
 -- R3: Control: GROUP BY ad.period, a.cat STILL uses per-arm disjoint preagg (Pre-Aggregated Granules > 0)

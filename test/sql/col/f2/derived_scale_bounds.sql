@@ -275,7 +275,7 @@ SELECT format($load$INSERT INTO orders
 FROM generate_series(0, 15) b ORDER BY b \gexec
 SELECT sift._test_f2_slab_flush('orders_col', part_id, key_lo)
 FROM sift._test_f2_partitions('orders_col') \g /dev/null
-VACUUM (FREEZE, ANALYZE, INDEX_CLEANUP OFF) orders;
+VACUUM (FREEZE, ANALYZE) orders;
 CREATE INDEX orders_map ON orders USING sift_preagg (vendor_id)
 WITH (unnest = 'metrics.*', granularity = 'granule', refresh = 'manual',
 	measures = 'avg(value), count(DISTINCT id), buckets(value, 6, 8), per_fact');
@@ -333,7 +333,9 @@ SELECT sift._test_f2_slab_flush('orders_col', part_id, key_lo)
 FROM sift._test_f2_partitions('orders_col') \g /dev/null
 INSERT INTO packed_plans
 SELECT 'dirty', name, pg_temp.packed_granules(query), pg_temp.derived_same(query) FROM packed_queries;
-SELECT initial.name, initial.preagg = :base_granules, dirty.preagg = initial.preagg - 1, initial.parity AND dirty.parity
+SELECT initial.name, initial.preagg = :base_granules,
+	CASE WHEN initial.name = 'map' THEN dirty.preagg = initial.preagg ELSE dirty.preagg = initial.preagg - 1 END,
+	initial.parity AND dirty.parity
 FROM packed_plans initial JOIN packed_plans dirty USING (name)
 WHERE initial.stage = 'initial' AND dirty.stage = 'dirty' ORDER BY 1;
 VACUUM (INDEX_CLEANUP ON) orders;

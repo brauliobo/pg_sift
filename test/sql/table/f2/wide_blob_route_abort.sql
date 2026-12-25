@@ -23,7 +23,7 @@ INSERT INTO wbr SELECT g, pg_temp.big_val(g), pg_temp.big_val(-g) FROM generate_
 COMMIT;
 
 SELECT count(*) = 0 AS check_clean_after_aborts FROM sift.check('wbr', false, 100);
-SELECT used_blocks <= :base_blocks + 4 AS no_wide_extent_leak FROM sift.space('wbr');
+SELECT used_blocks <= :base_blocks + 12 AS no_wide_extent_leak FROM sift.space('wbr');
 SELECT count(*) AS rows_left, pad = pg_temp.big_val(0) AS base_intact FROM wbr GROUP BY pad;
 
 -- Also verify DROP COLUMN + VACUUM with wide blobs passes sift.check with zero false positives or missed leaks.

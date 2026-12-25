@@ -314,7 +314,7 @@ FROM dblink('reader', 'SELECT * FROM check_delta(''SELECT dim1_id, count(*), sum
 AS p(stored bool, delta bool, parity bool);
         label         | stored | delta | parity 
 ----------------------+--------+-------+--------
- gvis_over15_fallback | f      | f     | t
+ gvis_over15_fallback | t      | f     | t
 (1 row)
 
 SELECT dblink_exec('reader', 'COMMIT');

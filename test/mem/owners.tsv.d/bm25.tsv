@@ -3,508 +3,238 @@ bm25/amscan.c	allocate callback loop	sift_amgetbitmap
 bm25/amscan.c	callback	sift_amendscan sift_amgettuple sift_amrescan
 bm25/amscan.c	loop	add_all_pages scan_queries scope_to_field
 bm25/amscan.c	loop*2	add_page
-bm25/analyze/analyze.c	allocate loop	sift_analyzer_create
-bm25/analyze/analyze.c	loop	bag_add emit_word fold_chars hash64 prefix_end same_bytes sift_analyzer_field sift_field_dl
-bm25/analyze/analyze.c	loop*2	bag_add_prefixes bag_table sift_analyze_source
-bm25/analyze/analyze.c	loop*3	group_positions
-bm25/analyze/analyze.c	loop*4	analyze_doc
-bm25/analyze/config.c	loop	builtin_stemmer sift_analyzer_config_set_synthetic
-bm25/analyze/config.c	loop*3	sift_analyze_validate_fields
-bm25/analyze/index.c	loop	field_taken
-bm25/analyze/index.c	loop*2	add_field_name
-bm25/analyze/index.c	loop*3	key_fields
+bm25/analyze/index.c	loop	key_fields
 bm25/analyze/memo.h	allocate loop*2	memo_grow_tab
 bm25/analyze/memo.h	loop*2	memo_stem
-bm25/analyze/scan.h	allocate*2	grow
-bm25/analyze/scan.h	loop	fold_term scan_ascii stem_fixpoint term_hash_update utf8_decode
-bm25/analyze/scan.h	loop*2	sift_analyze_tokens term_hash_tail
-bm25/analyze/scan.h	loop*4	scan_token
-bm25/analyze/sql.c	loop sql	sift_tokenize
-bm25/analyze/stem.c	loop	eq exception1 has_vowel longest mark_regions prelude step_1b step_1b_general
-bm25/analyze/stem.c	loop*2	gopast_v_nonv sift_analyze_stem_en
 bm25/analyze/ts.c	allocate	sift_ts_open slot_memo
 bm25/analyze/ts.c	loop	ts_stem
 bm25/analyze/ts.c	loop*2	lexize
-bm25/attr.c	allocate loop	sift_attr_src
+bm25/attr.c	allocate loop	sift_attr_array_set sift_attr_src
 bm25/attr.c	callback	heap_attrs_close
 bm25/attr.c	loop	sift_build_attr_capture sift_build_attr_layout
 bm25/attr.c	loop*3	table_fetch_attrs
 bm25/attr.c	loop*3 read	heap_fetch_attrs
-bm25/bitmap/avx2.c	loop	and_wide_avx2 cnt_wide_avx2 popcount_avx2_lut
-bm25/bitmap/avx512.c	loop	cnt_wide_avx512 lane_pages popcount_v
-bm25/bitmap/bitmap.c	loop	and_count2 andnot_seek_lim gallop_tid get_varint ls_at next_set or_merge_at or_seek_heap_lim sift_chunk_grp sift_chunk_pagemask sift_cur_blob sift_cur_count sift_cur_gid_span sift_cur_or sift_cur_tids sift_init sift_keylist_decode sift_tids
-bm25/bitmap/bitmap.c	loop*2	and_seek_lim ef_slice gallop32 gr_seek or_seek_lim sift_chunk_check sift_cur_gids
-bm25/bitmap/bitmap.c	loop*3	sift_chunk_offsets sift_cur_and
-bm25/bitmap/bitmap.c	loop*4	and_align_lim ls_seek packed_seek sift_chunk_encode
-bm25/bitmap/int.h	loop	or_heap_build
-bm25/bitmap/kern.h	loop	sift_and_wide_gen sift_andnot_wide_gen sift_cnt_wide_gen sift_or_wide_gen
-bm25/bitmap/kern.h	loop*27	KFN
-bm25/bitmap/neon.c	loop*2	popcount_neon_cnt
-bm25/blob.c	loop	check_list grouped_size grp_scan list_maxoff list_size packed_type popcount_n write_tf
-bm25/blob.c	loop*2	sift_list_block write_group write_packed
-bm25/blob.c	loop*3	check_grouped check_packed ef_block_ok
-bm25/blob.c	loop*6	sift_encode
-bm25/bounds.c	allocate loop*2	rank_materialize_units
-bm25/bounds.c	allocate loop*5	term_bounds
-bm25/bounds.c	allocate*12 loop*8	rank_open_seg
-bm25/bounds.c	allocate*2 loop*2	seg_units_cand
-bm25/bounds.c	allocate*3 loop*4	seg_units
-bm25/bounds.c	allocate*4 loop	rank_phrase_cursors
-bm25/bounds.c	allocate*7 loop	sift_rank_begin
-bm25/bounds.c	allocate*9 loop*6	leaf_bounds
-bm25/bounds.c	loop	rank_open
-bm25/bounds.c	loop*2	cand_iter_next leaf_bound_at leaf_sbs leaf_skew rank_choose_mode_fast tree_present
-bm25/bounds.c	loop*3	cand_drives
-bm25/bounds.c	loop*4	unit_make
-bm25/build/build.c	allocate loop	init_bounds
-bm25/build/build.c	allocate*2 loop*2	adopt_runs
+bm25/bridge/analyze.c	allocate	sift_fst_builder_stream sift_fst_open_mem sift_fst_open_stream
+bm25/bridge/analyze.c	allocate*3 loop*8	sift_analyze_source
+bm25/bridge/analyze.c	loop	sift_fst_scan_blocks
+bm25/bridge/caches.c		sift_merge_pick sift_merge_replace
+bm25/bridge/caches.c	allocate	merge_immutables sift_prefix_union
+bm25/bridge/caches.c	allocate loop	memo_name_key
+bm25/bridge/caches.c	allocate*3	sift_wide_memo_warm
+bm25/bridge/caches.c	callback	prefix_unpin_cb
+bm25/bridge/caches.c	loop	merge_pick_dead sift_deadkeys_tighten_bound
+bm25/bridge/caches.c	loop*2	sift_deadkeys_live_block
+bm25/bridge/dict.c	allocate	dict_track regex_prefix sift_dict_iter sift_dict_open_fmt sift_dict_writer_begin_fmt sift_matcher_create
+bm25/bridge/dict.c	callback	dict_drop_cb dr_read_try dw_fst_add_try dw_write_dict_try dw_write_idx_try
+bm25/bridge/dict.c	loop	sift_dict_scan_skipping
+bm25/bridge/eval_host.c	allocate	r3_eval_mtab_inc
+bm25/bridge/eval_host.c	allocate loop*2	r3_eval_sr_prefetch_multi
+bm25/bridge/eval_host.c	allocate*2	r3_eval_andnot_cursor r3_eval_op_cursor r3_eval_state_open_dir
+bm25/bridge/eval_host.c	allocate*2 loop	r3_eval_state_query_any
+bm25/bridge/eval_host.c	loop	r3_eval_mtab_dump
+bm25/bridge/eval_par_host.c	allocate loop	sift_eval_estimate_src sift_par_filter_attach
+bm25/bridge/eval_par_host.c	allocate loop*2	sift_par_collect
+bm25/bridge/eval_par_host.c	allocate loop*3	leaf_prob
+bm25/bridge/eval_par_host.c	allocate*3 loop*2	sift_par_merge_stream
+bm25/bridge/eval_par_host.c	loop	bind_field_params par_src_refill sift_par_needs_stream sift_par_reinit sift_par_units_attach
+bm25/bridge/eval_par_host.c	loop*2	bind_field_totals node_prob sift_par_stream_finish
+bm25/bridge/host.c	allocate	rs_register_drop rs_register_drop_handle
+bm25/bridge/host.c	callback	bm25_regex_free rs_drop_cb
+bm25/bridge/host_try.c	allocate	r3_host_alloc_aligned
+bm25/bridge/host_try.c	allocate*2	r3_host_repalloc
+bm25/bridge/host_try.c	allocate*3	r3_host_alloc
+bm25/bridge/host_try.c	callback	r3_host_check_interrupts
+bm25/bridge/inv.c	allocate	sift_inv_write_tracked
+bm25/bridge/inv.c	allocate*2	sift_inv_create
+bm25/bridge/inv.c	callback	inv_check_reserve inv_drop_cb inv_segw_begin_term inv_segw_end_term
+bm25/bridge/inv.c	callback loop	inv_segw_put_postings
+bm25/bridge/livebounds_fielddl.c	allocate	sift_seg_refresh_bounds
+bm25/bridge/livebounds_fielddl.c	allocate*3	sift_seg_legacy_field_dl
+bm25/bridge/livebounds_fielddl.c	callback	fdl_docs_next lb_load_dl lb_lookup_disk lb_read_tf lb_row_max_bound lb_seek_docs
+bm25/bridge/livebounds_fielddl.c	loop	sb_dirty_blocks sift_seg_doc_fields
+bm25/bridge/livebounds_fielddl.c	loop*2	legacy_term sift_seg_live_field_sums
+bm25/bridge/posblk.c	allocate loop*3 read*2	sift_posblk_stream
+bm25/bridge/posblk.c	allocate*2	posbytes_grow
+bm25/bridge/posblk.c	loop	sift_posblk_leb
+bm25/bridge/posblk.c	loop read	pos_file_leb
+bm25/bridge/posblk.c	loop*2	pos_stream_gaps
+bm25/bridge/posting.c	allocate	cursor_buf post_open sift_post_clone sift_post_open_stream
+bm25/bridge/posting.c	allocate*2	post_attach
+bm25/bridge/posting.c	allocate*7 loop	sift_post_bounds
+bm25/bridge/posting.c	callback	post_group_peek ps_on_meta_bytes ps_on_meta_decoded ps_on_phase ps_on_resident_groups ps_on_stream_bytes ps_on_tf_decode ps_read_try
+bm25/bridge/postw_spool.c	allocate	postw_mem_alloc_cb
+bm25/bridge/postw_spool.c	allocate callback	pw_spool_init
+bm25/bridge/postw_spool.c	callback	pw_ks_add pw_ks_close pw_ks_encode_list pw_ks_gate pw_ks_read_begin pw_ks_read_group pw_on_header pw_raw_close pw_raw_stream_pos pw_read_pos_src pw_spool_cleanup pw_spool_close pw_spool_open pw_spool_write pw_sw_write pw_sw_write_spool
+bm25/bridge/postw_spool.c	callback write	pw_raw_reset_write pw_raw_write
+bm25/bridge/rank_host.c		r3_rank_visit_phase
+bm25/bridge/rank_host.c	allocate	r3_rank_post_block_tf sift_rank_begin
+bm25/bridge/rank_host.c	callback	r3_rank_drop_cb
+bm25/bridge/rank_host.c	loop	r3_rank_seek_eq_cand
+bm25/bridge/runs_host.c		r3_runs_visit_finish
+bm25/bridge/runs_host.c	allocate	run_new sift_run_from_segment
+bm25/bridge/runs_host.c	allocate loop	sift_segs_cuts sift_shrink_work
+bm25/bridge/runs_host.c	allocate loop*2	open_seg_readers
+bm25/bridge/runs_host.c	allocate*2	seg_sample_cb
+bm25/bridge/runs_host.c	allocate*2 loop*2	sift_runs_cuts
+bm25/bridge/runs_host.c	loop	open_samples sift_runs_splittable sift_runs_write_docs sift_runs_write_range sift_runs_write_tracked sift_seg_read_plan_admit sift_segs_write_docs sift_segs_write_range
+bm25/bridge/runs_host.c	loop*2	sift_merge_to_run
+bm25/bridge/seg_host.c	allocate*2	r3_seg_live_cursor_new
+bm25/bridge/seg_host.c	callback loop	live_seek
+bm25/bridge/walk.c	allocate loop*3	walk_term
+bm25/bridge/walk.c	allocate*2	verify_live
+bm25/bridge/walk.c	allocate*2 loop	verify_dead2
+bm25/bridge/walk.c	allocate*2 loop*3	verify_live2
+bm25/bridge/walk.c	allocate*3	sift_seg_walk
+bm25/bridge/walk.c	loop*2	walk_docs
+bm25/build/build.c	allocate	init_bounds
+bm25/build/build.c	allocate*2 loop*2	adopt_runs shrink_by_group
 bm25/build/build.c	allocate*3 callback	sift_ambuild
 bm25/build/build.c	allocate*4	build_begin
 bm25/build/build.c	callback	drop_run_files sift_ambuildempty sift_ambuildphasename
 bm25/build/build.c	callback loop	publish
-bm25/build/build.c	loop	document_allocations export_keys segment_group_end wait_for_scans
-bm25/build/build.c	loop*2	build_cb hand_over_runs shrink_by_group sift_build_unique_partition
-bm25/build/decode.c	loop	decode_lz4 lz4_count
-bm25/build/decode.c	loop*2	decode_pglz literals matches
+bm25/build/build.c	loop	document_allocations export_keys wait_for_scans
+bm25/build/build.c	loop*2	build_cb hand_over_runs sift_build_unique_partition
 bm25/build/document.c	allocate loop*3	sift_build_document_run
-bm25/build/document.c	loop	document_fields get_event put_event
+bm25/build/document.c	loop	document_fields
 bm25/build/document.c	loop read	document_put
-bm25/build/document.c	loop*3 write*2	get_term
-bm25/build/jsonb.c	allocate	json_slice_atom
-bm25/build/jsonb.c	loop	json_begin json_escape json_resident json_string
-bm25/build/jsonb.c	loop read write	json_slices
-bm25/build/keys.c	loop	sift_build_key_space sift_build_key_text tsvector_lexeme tsvector_positions write_native write_tsvector
+bm25/build/document.c	loop*2 write*2	get_term
+bm25/build/jsonb.c	allocate callback	jw_emit_numeric
+bm25/build/jsonb.c	callback	jw_read_datum jw_write_text
+bm25/build/jsonb.c	loop	json_resident json_string_resident
+bm25/build/keys.c	loop	sift_build_key_space sift_build_key_text write_native
 bm25/build/keys.c	loop*2 read	sift_build_datum_read
 bm25/build/ranges.c	allocate loop*2	write_terms
 bm25/build/ranges.c	allocate loop*3	sift_ranges_write
 bm25/build/ranges.c	allocate*2 loop	plan_runs
 bm25/build/ranges.c	loop	admit_writers check_unique recv_bytes send_bytes sift_ranges_worker stream_ranges wait_for write_ranges
-bm25/build/ranges.c	loop*2	sift_ranges_stitch write_fst
-bm25/build/ranges.c	loop*3	receive_ranges runs_score_ref
-bm25/build/runs.c	allocate loop	build_add_run
+bm25/build/ranges.c	loop*2	runs_score_ref sift_ranges_stitch write_fst
+bm25/build/ranges.c	loop*3	receive_ranges
+bm25/build/runs.c	allocate	build_add_run
+bm25/build/runs.c	allocate loop	collect_run_metrics
+bm25/build/runs.c	allocate loop*3	end_segment
 bm25/build/runs.c	allocate*2	next_entry
-bm25/build/runs.c	callback	progress_merge spill
-bm25/build/runs.c	loop	block_runs count_groups flush_page group_end group_runs merge_block runs_df sort_page spool_ranges
-bm25/build/runs.c	loop*4	end_segment
+bm25/build/runs.c	callback	park_try place_try progress_merge spill
+bm25/build/runs.c	loop	flush_page sort_page spool_ranges
 bm25/build/text.c	allocate*3 loop	sift_build_varlena
 bm25/build/text.c	loop	sift_build_text toast_copy
 bm25/build/text.c	read	read_file
 bm25/build/text.c	write*3	sift_build_text_write
-bm25/count.c	loop	count_by_df eval_pages
-bm25/count.c	loop*3	count_group count_visible recheck_page
-bm25/cscan/cscan.c	allocate	bind_queries init_cols
+bm25/cscan/cscan.c	allocate	bind_queries
 bm25/cscan/cscan.c	allocate loop	operand_query
-bm25/cscan/cscan.c	loop	count_next epq_score fill_scan_slot next_match next_row ranked_next start_scan
-bm25/cscan/cscan.c	loop*2	next_tid
-bm25/cscan/exec.c	allocate	init_group_floor
-bm25/cscan/exec.c	allocate callback	sift_begin
-bm25/cscan/exec.c	allocate*2 loop	init_attrs
-bm25/cscan/exec.c	allocate*4 loop*5	read_semi
+bm25/cscan/cscan.c	allocate loop*2	init_cols
+bm25/cscan/cscan.c	loop	epq_score fill_scan_slot next_match next_row ranked_next scan_group_verify start_scan
+bm25/cscan/cscan.c	loop*2	count_next next_tid
+bm25/cscan/exec.c	allocate	init_group_floor semi_store
+bm25/cscan/exec.c	allocate callback loop	sift_begin
+bm25/cscan/exec.c	allocate loop	eval_attrs
+bm25/cscan/exec.c	allocate*4 loop	init_attrs
 bm25/cscan/exec.c	allocate*6 loop	init_keys
-bm25/cscan/exec.c	callback	sift_end sift_estimate_dsm sift_exec sift_explain sift_initialize_dsm sift_initialize_worker sift_reinitialize_dsm sift_rescan
-bm25/cscan/exec.c	loop	load_semi
-bm25/cscan/keyed.c	allocate loop	keytop_rows new_keyrow
-bm25/cscan/keyed.c	allocate*4 loop*3	keyed_collect
-bm25/cscan/keyed.c	loop	free_keyrow key_bytes key_compare keyed_filter keyed_score
+bm25/cscan/exec.c	callback	semi_next_try sift_end sift_estimate_dsm sift_exec sift_explain sift_initialize_dsm sift_initialize_worker sift_reinitialize_dsm sift_rescan
+bm25/cscan/exec.c	loop	load_semi semi_next_key
+bm25/cscan/keyed.c	allocate loop	keyed_publish new_keyrow
+bm25/cscan/keyed.c	allocate*4 loop	keyed_search
+bm25/cscan/keyed.c	callback	keyed_scored_tie_try
+bm25/cscan/keyed.c	loop	free_keyrow key_bytes key_compare keyed_candidate
 bm25/cscan/keyed.c	loop*2	keyed_page_load
 bm25/cscan/keyed.c	loop*3	keyed_next
-bm25/deadkeys.c	allocate*2	deadkeys_segment
-bm25/deadkeys.c	loop	sift_deadkeys_drop_file
-bm25/deadkeys.c	loop*2	sift_deadkeys_clear
-bm25/dict/dict.c	allocate	regex_prefix sift_dict_iter successor
-bm25/dict/dict.c	allocate*2	sift_dict_open_fmt
-bm25/dict/dict.c	allocate*4	sift_matcher_create
-bm25/dict/dict.c	loop	fst_visit_block lookup_in_block sift_dict_samples sift_dict_scan_skipping successor_into wildcard_prefix
-bm25/dict/dict.c	loop*2	sift_dict_iter_next_skipping
-bm25/dict/dict.c	loop*4	find_block
-bm25/dict/fst.c	allocate	sift_fst_open_mem sift_fst_open_stream
-bm25/dict/fst.c	allocate*2	sift_fst_builder_stream
-bm25/dict/fst.c	allocate*4 loop*2	compile_node
-bm25/dict/fst.c	loop	fst_builder_free fst_dfs_all fst_hash_bytes fst_seal sift_fst_scan_blocks
-bm25/dict/fst.c	loop*2	fst_dfs_lev fst_follow_prefix
-bm25/dict/fst.c	loop*5	sift_fst_builder_add
-bm25/dict/fst_nfa.c	loop	fst_dfs_nfa nfa_compile_regex re_make_utf8_literal re_parse_alt re_parse_concat
-bm25/dict/fst_nfa.c	loop*2	nfa_compile_wildcard nfa_step
-bm25/dict/fst_nfa.c	loop*3	nfa_eps_closure re_parse_class
-bm25/dict/fst_nfa.c	loop*5	bm_add_escape
-bm25/dict/fst_nfa.c	loop*6	nfa_add_utf8_class
-bm25/dict/int.h	loop	prefix8
-bm25/dict/write.c	allocate loop	sift_dict_add
-bm25/dict/write.c	allocate*2	sift_dict_writer_begin_fmt
-bm25/dict/write.c	loop	put_entry
 bm25/doc.c	allocate loop*2	sections_doc
 bm25/doc.c	loop	keys_hash keys_out sift_bm25_keys_doc sift_bm25_keys_unique sift_bm25_slot_doc sift_bm25_unique_term sift_bm25_unique_terms
-bm25/docdir.c	allocate*2	sift_docdir_get
-bm25/doctext.c	allocate loop*3	sift_doc_next
+bm25/doctext.c	allocate loop	sift_doc_next
 bm25/doctext.c	allocate*2 loop*3	sift_doctext_prime
 bm25/doctext.c	allocate*5	sift_doctext_open
 bm25/doctext.c	loop	other_writers
 bm25/estimate.c	allocate loop	sift_estimate_cached
-bm25/estimate.c	allocate*2	memo_store
 bm25/estimate.c	loop*2	estimate_key
-bm25/eval/eval.c	allocate	en_make en_not indexed_leaf term_leaf
-bm25/eval/eval.c	allocate loop	relax scoring_root sift_eval_estimate_src sure_tree
-bm25/eval/eval.c	allocate loop*4	distinct_terms
-bm25/eval/eval.c	allocate loop*5	phrase_first_terms
-bm25/eval/eval.c	allocate loop*6	sift_plan_prefetch_blobs
-bm25/eval/eval.c	allocate*2	expand_add state_open
-bm25/eval/eval.c	allocate*2 loop	resolve_leaf sift_state_query_any
-bm25/eval/eval.c	allocate*4 loop*2	relax_phrase
-bm25/eval/eval.c	allocate*5 loop*5	plan_bind
-bm25/eval/eval.c	allocate*6 loop*9	phrase_prepare
-bm25/eval/eval.c	loop	bind_segment_totals complement_branch expand_live leaf_term_count sift_state_close
-bm25/eval/eval.c	loop*2	leaf_prob node_prob
-bm25/eval/fields.c	loop	bind_field_params
-bm25/eval/fields.c	loop*2	bind_field_totals rank_field_knorm
 bm25/eval/int.h	allocate	cursor_buf
 bm25/facet/buffer.c	allocate loop*2	sift_facet_buffer_count
 bm25/facet/buffer.c	loop	read_buffer
 bm25/facet/f2_facet.c	allocate	create_htab
 bm25/facet/f2_facet.c	allocate loop*2	f2_facet_sink
 bm25/facet/f2_facet.c	loop	find_f2_store flush_counts sift_facets_try_f2
-bm25/facet/facet.c	allocate loop*3	live_group
-bm25/facet/facet.c	allocate loop*4	prepare_fsegs
-bm25/facet/facet.c	allocate*2	facet_grow
-bm25/facet/facet.c	loop	collect_matches count_dirty_segs count_inline count_postings facet_view_free findex_dict_terms grp_has open_streams
-bm25/facet/facet.c	loop*2	count_dict count_rows_total facet_results
-bm25/facet/facet.c	loop*5	count_forward
+bm25/facet/facet.c		count_forward
+bm25/facet/facet.c	allocate*2 loop	prepare_fsegs
+bm25/facet/facet.c	callback	fc_check_budget_try fc_page_live_try fc_probe_sb_try
+bm25/facet/facet.c	loop	count_dict findex_dict_terms
+bm25/facet/facet.c	loop*2	facet_results
 bm25/facet/facet.c	sql	sift_facet_counts
 bm25/facet/reduce.c	allocate	begin_sort sift_facet_begin
 bm25/facet/reduce.c	loop	fold load_pending sift_facet_finish
 bm25/facet/rls.c	allocate	sift_facet_rls_begin
-bm25/facet/rls.c	allocate loop*3	decide_batch
 bm25/facet/rls.c	allocate*2 loop	sift_facet_rls_page
-bm25/facet/rls.c	allocate*3 loop*2	readable_versions
-bm25/facet/rls.c	loop*3	resolve_versions
-bm25/fielddl.c	allocate*3	sift_seg_legacy_field_dl
-bm25/fielddl.c	loop	doc_rank sift_seg_doc_fields
-bm25/fielddl.c	loop*2	legacy_term sift_seg_live_field_sums
-bm25/fielddl.c	loop*6	sift_seg_verify_fields
-bm25/fielddl.c	loop*8	dead_field_sums
-bm25/funcs.c	allocate	match_cache
-bm25/funcs.c	allocate*2 loop*4	parse_weights
-bm25/funcs.c	allocate*4 loop	highlight_index
-bm25/funcs.c	loop	has_regex hl_count index_key_is
-bm25/funcs.c	loop sql	sift_build_info sift_highlight
-bm25/funcs.c	loop*2	token_hit
-bm25/funcs.c	loop*3	hl_add
-bm25/funcs.c	sql	sift_field_query sift_key_equal sift_match sift_match_any sift_match_idx sift_match_support sift_matchsel sift_max_score sift_parse_query sift_score sift_version
-bm25/hitspill.c	allocate*2	sift_hitspill_begin
-bm25/inv.c	allocate	grow_term_bytes sift_inv_create
-bm25/inv.c	allocate loop	term_new
-bm25/inv.c	allocate loop*2	grow_slots sorted_terms
-bm25/inv.c	allocate*2	pool_alloc
-bm25/inv.c	allocate*2 loop*3	sift_inv_write_tracked
-bm25/inv.c	allocate*4 loop*6	sift_inv_add_attrs
-bm25/inv.c	allocate*8	inv_init
-bm25/inv.c	loop	grow_plan post_plan sift_inv_admit slice_record slice_varint term_chunk term_find term_next
-bm25/inv.c	loop*2	add_docs resolve_terms
-bm25/inv.c	loop*4	spill_to
-bm25/iter.c	allocate	seg_rank_cursor
-bm25/iter.c	allocate*2	andnot_cursor op_cursor
-bm25/iter.c	allocate*2 loop	leaf_cursor seg_cursor
-bm25/iter.c	allocate*9 loop	iter_begin
-bm25/iter.c	loop	bridge_page_mask iter_filter_seek iter_merge_wbuf iter_next_page iter_phrase_groups iter_start_at mask_or sift_iter_end sift_iter_next
-bm25/iter.c	loop*2	filter_page_mask phrases_filter
-bm25/iter.c	loop*3	iter_find_sb iter_load_sb
-bm25/iter.c	loop*6	iter_merge
-bm25/kernels/avx2.c	callback	bm25_accum_avx2 bm25_sel_avx2 lut max_merge_avx2 prune_gt_avx2 select_gt_avx2
-bm25/kernels/avx2.c	callback loop	sift_kern_expand_pdep sift_kern_vm_pext
-bm25/kernels/avx2.c	callback loop*2	knorm_avx2 sift_kern_attr_mask_avx2
-bm25/kernels/avx2.c	callback loop*3	tf_decode_avx2
-bm25/kernels/avx2.c	loop	dl8
-bm25/kernels/avx512.c	callback	bm25_accum_avx512 bm25_sel_avx512 knorm_avx512 max_merge_avx512 prune_gt_avx512 select_gt_avx512
-bm25/kernels/avx512.c	callback loop	tf_decode_avx512
-bm25/kernels/kernels.c	callback	bm25_accum_scalar knorm_scalar max_merge_scalar prune_gt_scalar sift_kern_bm25_sel_scalar sift_kern_select_gt_scalar
-bm25/kernels/kernels.c	callback loop	sift_kern_tf_decode_scalar sift_kern_vm_scalar
-bm25/kernels/kernels.c	callback loop*2	sift_kern_attr_mask_scalar sift_kern_expand_scalar
-bm25/kernels/kernels.c	loop	sift_kern_tf_encode sift_kern_topk_push sift_kern_topk_sort
-bm25/kernels/kernels.c	loop*2	sift_down
-bm25/kernels/neon.c	callback	bm25_accum_neon max_merge_neon prune_gt_neon
-bm25/kernels/neon.c	callback loop*3	knorm_neon
-bm25/kernels/neon.c	loop	accum8
-bm25/liveness.c	allocate	live2
-bm25/liveness.c	allocate loop	sift_seg_bulkdelete
-bm25/liveness.c	allocate loop*2	live_sb_offsets
-bm25/liveness.c	allocate*2	sift_seg_live_cursor
-bm25/liveness.c	allocate*2 loop*2	dead_rows
-bm25/liveness.c	callback loop	live_seek
-bm25/liveness.c	loop	delete_key2 grp_row live2_mask scan_dead sift_seg_live_rank sift_seg_term_live sift_seg_term_stats
-bm25/liveness.c	loop read write	dead_term
-bm25/liveness.c	loop*2	live2_count
-bm25/liveness.c	loop*3	count_live1 group_has_live sb_dead
-bm25/liveness.c	loop*4	sb_dead2
-bm25/livestream.c	allocate	sift_seg_cursor sift_seg_readers work_new
-bm25/livestream.c	allocate loop*4	stream_docs
-bm25/livestream.c	allocate*2	docset_init sbdocs_room
-bm25/livestream.c	loop	bits_or cursor_fill sbdocs_get sbdocs_layout sift_seg_cursor_term sift_seg_live_stats stream_live_count stream_slice_add
-bm25/livestream.c	loop*2	sbdocs_mark_dead sift_seg_cursor_doc stream_term
+bm25/facet/rls.c	allocate*2 loop*2	readable_versions
+bm25/facet/rls.c	callback	rls_readable_try rls_version_try
+bm25/funcs.c	allocate	highlight_index match_cache
+bm25/funcs.c	allocate*4	wb_part
+bm25/funcs.c	callback	hl_drop_cb
+bm25/funcs.c	loop	has_regex index_key_is
+bm25/funcs.c	loop sql	sift_build_info
+bm25/funcs.c	loop*2	hl_populate
+bm25/funcs.c	sql	sift_field_query sift_highlight sift_key_equal sift_match sift_match_any sift_match_idx sift_match_support sift_matchsel sift_max_score sift_parse_query sift_score sift_version
 bm25/maint.c	callback	bulkdelete_immutable bulkdelete_wbuf is_sift sift_ambulkdelete sift_amvacuumcleanup vacuum_truncates
 bm25/maint.c	callback loop	refresh_dead_tables
 bm25/maint.c	loop	dirty_segment open_buffer_due sift_maint_wbuf_walked
-bm25/merge/merge.c	allocate bm25.merge.step.select.candidate.visits loop	immutables
-bm25/merge/merge.c	bm25.merge.step.select.inputs.segments loop*3	sift_merge_pick
-bm25/merge/merge.c	loop	pick_dead sift_merge_replace sift_merge_same_tier tier_of window_fit
-bm25/merge/merge.c	loop*2	sift_merge_irreducible
-bm25/merge/ranges.c	allocate loop	merge_stream_runs
-bm25/merge/ranges.c	allocate loop*3	sift_merge_ranges
+bm25/merge/ranges.c	allocate loop	merge_stream_runs sift_merge_ranges
 bm25/merge/ranges.c	loop	close_live open_live
-bm25/parallel.c	allocate loop	sift_par_filter_attach
-bm25/parallel.c	allocate loop*2	sift_par_collect
-bm25/parallel.c	allocate*3 loop*2	sift_par_merge_stream
-bm25/parallel.c	loop	par_src_refill sift_par_needs_stream sift_par_reinit sift_par_units_attach
-bm25/parallel.c	loop*2	sift_par_stream_finish
-bm25/phrase.c	allocate	phrase_cursor
-bm25/phrase.c	allocate*8 loop	posctx_create
-bm25/phrase.c	callback loop	phrase_seek
-bm25/phrase.c	loop	doc_leaf_score doc_pass doc_score pages_below phrase_match2 phrases_hold sift_plan_eval_doc
-bm25/phrase.c	loop*2	pos_gallop
-bm25/phrase.c	loop*4	phrase_match
-bm25/phrase.c	loop*7	phrase_group
 bm25/planner/attr.c	allocate	int8_blob
-bm25/planner/attr.c	allocate loop*2	qual_test
-bm25/planner/attr.c	loop*2	include_col scan_semi_tests
+bm25/planner/attr.c	loop	attr_param_node scan_semi_tests
+bm25/planner/attr.c	loop*2	scan_include_col
 bm25/planner/match.c	allocate loop	sift_match_or_clause
 bm25/planner/match.c	loop	joined_limit pathkey_members sift_is_score_expr sift_key_is_whole
 bm25/planner/path.c	allocate*3 loop*2	const_queries
 bm25/planner/path.c	callback	sift_amcostestimate
-bm25/planner/path.c	loop	generic_query_sel push_edge push_window
+bm25/planner/path.c	loop	count_path
 bm25/planner/planner.c	allocate loop	join_sources_of
+bm25/planner/planner.c	allocate*5 loop*2	count_match_groups
 bm25/planner/planner.c	callback	join_sources_gone sift_score_planner sift_set_join_pathlist sift_set_rel_pathlist sift_upper_paths
 bm25/planner/planner.c	loop	sift_bm25_scans_only sorted_gather_of_ranked
 bm25/planner/ties.c	loop	rows_below
-bm25/pos.c	allocate*2	sift_post_pos_reader
-bm25/pos.c	loop	pos_ckpt pos_decode pos_next sift_post_pos_next sift_post_pos_record
-bm25/pos.c	loop*3	sift_post_positions
-bm25/posblk.c	allocate*2	sift_posbytes_grow
-bm25/posblk.c	loop	br_unary bw_unary file_bits file_unary leb rice_param sift_posblk_leb sift_posblk_record
-bm25/posblk.c	loop read	file_leb
-bm25/posblk.c	loop*10	sift_posblk_put
-bm25/posblk.c	loop*2	read_block sift_posblk_get stream_gaps
-bm25/posblk.c	loop*3	unary_seek
-bm25/posblk.c	loop*4	sift_posblk_open
-bm25/posblk.c	loop*4 read	stream_block
 bm25/posting/int.h	loop	get_v32
-bm25/posting/keys.c	loop	sift_keyspool_group
-bm25/posting/keys.c	loop*2	sift_keyspool_add sift_keyspool_list_restarts
-bm25/posting/posting.c		sift_post_open_stream
-bm25/posting/posting.c	allocate	cursor_buf post_open
-bm25/posting/posting.c	allocate*2	post_stream_alloc sift_post_clone
-bm25/posting/posting.c	allocate*2 loop*2	post_attach
-bm25/posting/posting.c	allocate*7 loop*4	sift_post_bounds
-bm25/posting/posting.c	callback	post_group_peek
-bm25/posting/posting.c	loop	sift_post_group_stats
-bm25/posting/posting.c	loop*3	sift_post_bmw128_ub
-bm25/posting/posting.c	loop*4	sift_post_window_seek
-bm25/posting/tf.h	allocate loop	post_stream_tf_range
-bm25/posting/tf.h	loop	list_restart_seek sift_post_block_tf tf_ckpt_find_mem tf_ckpt_find_stream
-bm25/posting/tf.h	loop*2	escapes
-bm25/posting/tf.h	loop*3	list_stream_seek
-bm25/posting/tf.h	loop*8	sift_post_check
-bm25/posting/window.h		window_seek
-bm25/posting/window.h	allocate loop*4	stream_scores
-bm25/posting/window.h	loop	window_scores
-bm25/posting/window.h	loop*2	expand_bounds
-bm25/postw/int.h	loop*4	group_score
-bm25/postw/postw.c	allocate	sift_postw_begin sift_postw_end_term_mem
-bm25/postw/postw.c	allocate*2	bound1_grow
-bm25/postw/postw.c	loop	fill_groups pos_source postw_add sift_postw_add
-bm25/postw/postw.c	loop*2	count_groups postw_encode
-bm25/postw/postw.c	loop*3	encode_list_restarts pos_put
-bm25/postw/postw.c	write	pos_raw_add pos_raw_stream
-bm25/postw/spool.c	allocate loop*2	postw_spool_begin
-bm25/postw/spool.c	loop	postw_spool_end spool_grouped spool_tf tf_above_one tf_files_open
-bm25/postw/spool.c	loop*2	spool_index
-bm25/postw/spool.c	loop*3	postw_spool_stage
-bm25/prefix.c	allocate	blob_copy cache_put sift_prefix_union union_build union_max union_sb_make
-bm25/prefix.c	allocate loop	spill_init
-bm25/prefix.c	allocate*2	union_group_scratch
-bm25/prefix.c	allocate*3	union_merge_scratch
-bm25/prefix.c	callback	cache_unpin
-bm25/prefix.c	loop	sift_prefix_drop_file union_emit union_live
-bm25/prefix.c	loop*2	cache_find sparse_merge union_dl union_emit_range
-bm25/prefix.c	loop*3	drain_acc
-bm25/prefix.c	loop*3 read	spill_repart
-bm25/prefix.c	loop*4	union_spill_start
-bm25/prefix.c	loop*5	union_postings
-bm25/prefix.c	loop*5 read*2	union_emit_parts
-bm25/prefix.c	write	spill_write
 bm25/pushdown.c	loop	array_bounds qual_bounds
-bm25/query/analyze.c	allocate	compile_regex sift_query_analyze
-bm25/query/analyze.c	allocate loop*4	analyze_bool
-bm25/query/analyze.c	allocate*2	unqualified
-bm25/query/analyze.c	allocate*2 loop*3	weigh_node
-bm25/query/analyze.c	allocate*3	analyze_regex
-bm25/query/analyze.c	allocate*3 loop*2	analyze_words
-bm25/query/analyze.c	callback	regex_free
-bm25/query/analyze.c	loop	append_folded field_list number_leaves push_field
-bm25/query/analyze.c	loop*2	analyze_literal node_cmp_shape
-bm25/query/match.c	allocate	sift_doc_open to_wchar tok_ints
-bm25/query/match.c	allocate loop*2	doc_init
-bm25/query/match.c	allocate loop*3	eval_phrase_anchored
-bm25/query/match.c	loop	doc_count_tokens doc_find_field doc_slot has_phrase hex_tail sift_doc_recheck sift_doc_term_tf
-bm25/query/match.c	loop*2	doc_group sift_doc_leaf_tf token_at wild_match
-bm25/query/match.c	loop*3	eval_node eval_phrase fuzzy_dead_prefix lev_within sift_doc_field_dl
-bm25/query/query.c	allocate	list_node parse_query sift_query_new_node sift_query_new_not
-bm25/query/query.c	allocate loop	sift_query_parse_any
-bm25/query/query.c	loop	append_escaped append_pattern append_regex field_follows lex_quoted lex_word next_token parse_and parse_braces parse_or parse_unary sift_query_add_child
-bm25/query/query.c	loop*2	deparse_node
-bm25/query/query.c	loop*3	lex_boost sift_query_canon_pattern
-bm25/rank/int.h	loop	unit_block_mask unit_mask_pages
-bm25/rank/int.h	loop*2	gidheap_at
-bm25/rank/rank.c	allocate	term_block_tf
-bm25/rank/rank.c	loop	offmask_any ord_is_canonical prune_leaves rank_seek_unit_pages score_canonical score_pruned seek_eq_cand seg_rewind sift_rank_end term_bases
-bm25/rank/rank.c	loop*2	attr_codes attr_filter bridge_result filter_result res_pages term_mask zero_rows
-bm25/rank/rank.c	loop*3	add_rows leaf_accum leaf_order
-bm25/rank/rank.c	loop*4	kids_mask score_block
-bm25/rank/rank.c	loop*5	block_terms kids_skip rank_or_kids_seek
-bm25/rank/rank.c	loop*6	block_live
-bm25/rank/search.c	allocate	hot_remember rank_append_ties rank_candidate rank_search_once
-bm25/rank/search.c	allocate loop*3	rank_merge_shared
-bm25/rank/search.c	loop	par_spill_next rank_close_ties rank_phrase_groups rank_skip_units rank_spill_finish rank_spill_flush rank_wbuf sift_rank_dead_tid tie_spill ties_forget
-bm25/rank/search.c	loop*2	block_seek order_blocks
-bm25/rank/search.c	loop*3	rank_units_shared rank_zero unit_terms
-bm25/rank/search.c	loop*4	rank_units_batched rank_units_streamed
-bm25/rank/search.c	loop*7	rank_unit
-bm25/rank/stream.c	allocate*12 loop*4	stream_make
-bm25/rank/stream.c	loop	ecur_build ecur_min_gid ecur_on ecur_past lbcur_advance_to lbcur_settle lbcur_skip_windows leaf_required rank_par_seg_run seed_worst stream_seeded term_skip_windows ub_max unit_at unit_stream_next_theta unit_stream_open_range
-bm25/rank/stream.c	loop*11	rank_seed_units
-bm25/rank/stream.c	loop*2	gb_lower lbcur_ub stream_union_gid stream_unit unit_stream_batch
-bm25/rank/stream.c	loop*3	seed_leaf stream_aligned_gid
-bm25/rank/stream.c	loop*5	seed_conjunctive_seg
-bm25/runs/cuts.c	allocate*2 loop*3	sift_runs_cuts
-bm25/runs/cuts.c	loop	next_sample open_samples sift_runs_splittable sift_runs_write_docs
-bm25/runs/cuts.c	loop*2	merge_samples reader_to_term runs_choose_cuts sift_runs_write_range
-bm25/runs/int.h	loop	io_get_varint
-bm25/runs/merge.c	allocate*2 loop*4	runs_merge_docs
-bm25/runs/merge.c	allocate*3 loop*5	runs_merge_terms
-bm25/runs/merge.c	loop	act_down act_up merge_posting runs_merge_readers
-bm25/runs/merge.c	loop*2	out_docs
-bm25/runs/merge.c	loop*5	merge_postings
-bm25/runs/reader.c	allocate*2	io_init_write
-bm25/runs/reader.c	allocate*4 loop*2	runs_open_readers
-bm25/runs/reader.c	loop	run_finish runs_post_next runs_post_read runs_reader_next_term
-bm25/runs/reader.c	loop*2	runs_reader_next_doc
-bm25/runs/runs.c	allocate	run_new
-bm25/runs/runs.c	allocate loop*4	shrink
-bm25/runs/runs.c	loop	sift_runs_close sift_runs_write_tracked
-bm25/runs/runs.c	loop*2	sift_merge_to_run
-bm25/runs/segs.c	allocate	sift_run_from_segment
-bm25/runs/segs.c	allocate loop	sift_segs_cuts
-bm25/runs/segs.c	allocate loop*2	open_seg_readers
-bm25/runs/segs.c	allocate*2	seg_sample
-bm25/runs/segs.c	loop	close_seg_readers dump_postings read_plan_edge sift_seg_read_plan_add
-bm25/runs/segs.c	loop*2	dump_docs
-bm25/runs/segs.c	loop*4	sift_seg_read_plan_admit
 bm25/runs_int.h	loop	io_put io_put_attrs
 bm25/score_fallback.c	allocate callback loop*2	fb_begin
-bm25/score_fallback.c	allocate loop*3	collect_leaves
-bm25/score_fallback.c	allocate*2	add_leaf
+bm25/score_fallback.c	allocate*2	key_index
 bm25/score_fallback.c	allocate*2 loop	parse_operand
+bm25/score_fallback.c	allocate*5 loop	fallback_plan
 bm25/score_fallback.c	callback	fb_end fb_epq_score fb_exec fb_rescan
-bm25/score_fallback.c	loop	by_security_level fb_next find_max prepare release stamp_scores
-bm25/score_fallback.c	loop*2	load_rows row_score weigh_clause
-bm25/score_fallback.c	loop*3	count_row
-bm25/segcache.c	allocate*2	ent_new
-bm25/segcache.c	allocate*3	sift_segcache_get
-bm25/segcache.c	loop	sift_segcache_drop_file
-bm25/segment/segment.c	allocate	load_live_header seg_open
-bm25/segment/segment.c	allocate loop	attr_load load_sb
-bm25/segment/segment.c	allocate loop*3	index_sb
-bm25/segment/segment.c	allocate*4 loop*2	docmap
-bm25/segment/segment.c	callback	loaded
-bm25/segment/segment.c	loop	docdir_rank docmap_read sift_seg_attr_excludes sift_seg_block_attr sift_seg_block_dl sift_seg_block_field_dl
-bm25/segment/segment.c	loop*2	expand_dl field_rows sift_seg_release_sb
-bm25/segment/segment.c	loop*3	sift_seg_attr_page_mask
+bm25/score_fallback.c	loop	count_row fb_next find_max prepare release row_score stamp_scores
+bm25/score_fallback.c	loop*2	load_rows
 bm25/segment/segment.h	allocate	sift_seg_cache_get
-bm25/segment/sql.c	allocate loop	seen_entry
-bm25/segment/sql.c	callback	step_heap
-bm25/segment/sql.c	callback	step_segment
-bm25/segment/sql.c	callback	step_store
-bm25/segment/sql.c	callback	step_totals
-bm25/segment/sql.c	loop	disjoint_from_earlier dump_docs dump_postings heap_check_cb seen_find sift_bm25_stats_snap sift_worker_state_dir verify_heap
-bm25/segment/sql.c	loop*2	add_wbuf
+bm25/segment/sql.c	allocate	bm25_verify
+bm25/segment/sql.c	allocate loop*4	disjoint_from_seen
+bm25/segment/sql.c	callback	seen_drop_cb step_heap step_segment step_store step_totals
+bm25/segment/sql.c	loop	disjoint_from_earlier dump_docs dump_postings heap_check_cb sift_bm25_stats_snap sift_worker_state_dir verify_heap
 bm25/segment/sql.c	loop*2 sql	sift_segment_postings sift_segments
 bm25/segment/sql.c	loop*3	verify_disjoint
-bm25/segment/sql.c	loop*5	disjoint_from_seen
+bm25/segment/sql.c	loop*4	add_wbuf
 bm25/segment/sql.c	sql	sift_index_info sift_verify
-bm25/semi_cache.c	allocate	sift_semi_cache_get
-bm25/semi_cache.c	allocate*2	sift_semi_cache_put
-bm25/semi_cache.c	loop	ent_find ent_free ent_oldest_used
 bm25/step.c	allocate	runlist_push
 bm25/step.c	allocate bm25.merge.step.select.directory.loads loop*2	merge_once
 bm25/step.c	allocate loop	merge_healing
-bm25/step.c	allocate loop*2	pick_smallest
+bm25/step.c	allocate*2	pack_doc
 bm25/step.c	allocate*2 loop	sort_docs write_docs
-bm25/step.c	allocate*2 loop*2	pack_doc
 bm25/step.c	callback	claim
 bm25/step.c	callback loop	merge_locked merge_next promote_next
 bm25/step.c	loop	all_there extents_bytes has_segment heal_docs pick_merge
 bm25/step.c	loop*2	merge_segments
 bm25/step.c	loop*3	claim_all
-bm25/tail.c	allocate	union_seg
-bm25/tail.c	allocate loop	tail_wbuf_terms
-bm25/tail.c	allocate loop*2	seg_ub_sums
-bm25/tail.c	allocate*2	tail_wide_names
-bm25/tail.c	allocate*2 loop*2	tail_wide_blended_df
-bm25/tail.c	allocate*2 loop*4	tail_top_install
-bm25/tail.c	allocate*3	tail_weigh_top
-bm25/tail.c	allocate*3 loop	top_set
-bm25/tail.c	allocate*4 loop*7	wide_merge
-bm25/tail.c	loop	leaf_release leaf_ub_max sift_plan_install_top sift_plan_remember_theta stream_down stream_next tail_defer_leaf tail_widen_leaf top_consider top_free top_left_out wide_one_segment widen_seg
-bm25/tail.c	loop*2	sift_plan_tail_doomed sift_plan_tail_settled sift_plan_warm_begin sift_plan_widen tail_min_bound
+bm25/tbc_pg_host.c	allocate	sift_semi_cache_get
+bm25/tbc_pg_host.c	allocate*2	sift_docdir_get sift_hitspill_begin
+bm25/tbc_pg_host.c	allocate*3	sift_segcache_get sift_semi_cache_put
 bm25/unique.c	allocate	add_candidate sift_bm25_unique_probe
 bm25/unique.c	allocate loop	sift_unique_build_end
 bm25/unique.c	allocate*2	sift_unique_build_begin
 bm25/unique.c	callback	prober_cleanup
-bm25/unique.c	loop	key_detail probe_locked same_key sift_bm25_unique_twins
-bm25/unique.c	loop*2	wbuf_candidates
+bm25/unique.c	loop	key_detail same_key sift_bm25_unique_twins wbuf_candidates
 bm25/unique.c	loop*5	segment_candidates
-bm25/walk.c	allocate loop*5	verify_live2
-bm25/walk.c	allocate*2 loop	verify_dead2
-bm25/walk.c	allocate*3	sift_seg_walk
-bm25/walk.c	loop	df_class
-bm25/walk.c	loop*3	verify_live walk_docs
-bm25/walk.c	loop*4	walk_term
-bm25/wbind.c	allocate	leaf_wbuf_term sift_dir_export
-bm25/wbind.c	allocate loop	wbuf_tfs
-bm25/wbind.c	allocate loop*3	import_wbuf leaf_all_terms
-bm25/wbind.c	allocate loop*4	sift_plan_export
-bm25/wbind.c	allocate loop*5	sort_hits
-bm25/wbind.c	allocate*3 loop*4	wbuf_tab_build
-bm25/wbind.c	allocate*3 loop*5	weigh_leaf
-bm25/wbind.c	allocate*8 loop*8	bind_wbuf
-bm25/wbind.c	loop	bind_scoring leaf_blended_df wbuf_all_required_phrases_hold wbuf_decode_pos wbuf_leaf_ok wbuf_pos_has wbuf_tab_find
-bm25/wbind.c	loop*2	doc_matches node_may_match score_wbuf
-bm25/wbind.c	loop*3	wbuf_phrase_holds
-bm25/wbind.c	loop*4	doc_hits
 bm25/wbuf.c	allocate	get_hint
-bm25/wbuf.c	allocate callback	sift_aminsert
+bm25/wbuf.c	allocate callback loop	sift_aminsert
 bm25/wbuf.c	allocate loop*2	free_slot
 bm25/wbuf.c	callback	sift_wbuf_seal sift_wbuf_seal_vacuum stage_run stage_utility
-bm25/wbuf.c	loop	add_fields fit flush_all lock_open_tail stage_append stage_for stage_subxact stage_take staged_any terms_have_pos terms_pos_inlineable
-bm25/wbuf.c	loop*2	append_recs put_piece write_doc
-bm25/wbuf.c	loop*3	wide_bloom
+bm25/wbuf.c	loop	add_fields append_recs flush_all lock_open_tail stage_append stage_for stage_subxact staged_any
+bm25/wbuf.c	loop*2	write_doc
 bm25/wbuf.c	read	stageable
-bm25/wbuf.c	write	wbuf_add_summary
-bm25/wbuf.h	loop*2	sift_sum_u8
-bm25/wmemo.c	allocate loop	memo_name
-bm25/wmemo.c	allocate*2	sift_wide_memo_store
-bm25/wmemo.c	allocate*3	sift_wide_memo_warm
-bm25/wmemo.c	loop	memo_hash sift_wide_memo_drop_file
-bm25/wread.c	allocate*2	sift_wbuf_open
-bm25/wread.c	callback	page_ruled_out
-bm25/wread.c	loop	collect_docs read_varint_bounded sift_wbuf_skipped_fields wbuf_walk_totals
-bm25/wread.c	loop*2	advance_page decode_pos_lens sift_wbuf_next
-bm25/wread.c	loop*5	verify_page
+bm25/wread.c	allocate*3	sift_wbuf_open
+bm25/wread.c	callback	page_ruled_out wr_drop_cb
+bm25/wread.c	loop	advance_page sift_wbuf_open_clear sift_wbuf_open_totals wbuf_open_init wbuf_walk_totals
+bm25/wread.c	loop*3	sift_wbuf_open_add
 bm25/wread.c	write	sift_wbuf_stamp_summary
-bm25/writer.c	allocate	begin_range sift_segw_fields
-bm25/writer.c	allocate loop	sift_segw_adopt_range
-bm25/writer.c	allocate*2 loop	reserve_slots
-bm25/writer.c	allocate*2 loop*3	flush_sb
-bm25/writer.c	allocate*3	sift_segw_begin
-bm25/writer.c	loop	dl_row_bytes sift_segw_attrs sift_segw_captured_attrs sift_segw_finish sift_segw_receive_term sift_segw_score_ref
-bm25/writer.c	loop*2	flush_attr write_attr_page write_region
-bm25/writer.c	loop*3	sift_segw_add_docs_attrs
-bm25/writer.c	loop*4	flush_fields write_trailer
-bm25/writer.c	loop*5	fetch_attrs

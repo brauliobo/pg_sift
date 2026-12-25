@@ -33,7 +33,15 @@ WITH (key_order = 'entity_id, event_date',
 VACUUM (FREEZE, ANALYZE) group_entities, events;
 
 CREATE FUNCTION peak_kb() RETURNS int LANGUAGE sql AS \$\$
-	SELECT (regexp_match(pg_read_file('/proc/self/status', 0, 65536, true), 'VmHWM:\s+(\d+)'))[1]::int
+	WITH hwm AS (
+		SELECT (regexp_match(pg_read_file('/proc/self/status', 0, 65536, true), 'VmHWM:\s+(\d+)'))[1]::int AS kb
+	),
+	so AS (
+		SELECT coalesce(sum((regexp_match(b, 'Rss:\s+(\d+)'))[1]::int), 0) AS kb
+		FROM regexp_split_to_table(pg_read_file('/proc/self/smaps', 0, 2000000, true), E'\n(?=[0-9a-f]+-[0-9a-f]+ )') b
+		WHERE split_part(b, E'\n', 1) LIKE '%pg_sift%'
+	)
+	SELECT hwm.kb - so.kb FROM hwm, so
 \$\$;
 
 CREATE FUNCTION measure(query text, OUT provider text, OUT source text, OUT buffers int, OUT milliseconds numeric, OUT rss_kb int)
@@ -78,7 +86,7 @@ same() {
 
 bounded() {
 	local label=$1 query=$2 want=$3 route=$4 got
-	got=$(sql pg "$on" "SELECT * FROM measure(\$q\$$query\$q\$)") || return 1
+	got=$(sql pg "LOAD 'pg_sift'" "$on" "SELECT * FROM measure(\$q\$$query\$q\$)") || return 1
 	diag "$label | $got"
 	awk -F'|' -v want="$want" -v route="$route" -v pages="$((bytes / 8192))" '
 		$1 == want && $2 == route && $3 > 0 && $3 < pages / 8 && $3 <= 450 && ($5 == "" || $5 <= 32768) { pass = 1 }

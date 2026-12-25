@@ -23,6 +23,7 @@ typedef struct Chunk Chunk;
 
 typedef struct ShimCx
 {
+	MemoryContextData hdr;
 	struct ShimCx *parent,
 			   *child,
 			   *sibling;
@@ -103,6 +104,7 @@ cx_create(MemoryContext parent)
 	}
 	x = cx_free;
 	cx_free = x->sibling;
+	memset(&x->hdr, 0, sizeof(x->hdr));
 	x->parent = shim_cx(parent);
 	x->raw_parent = parent;
 	x->child = NULL;
@@ -110,8 +112,14 @@ cx_create(MemoryContext parent)
 	x->reset_cbs = NULL;
 	x->own = x->bytes = 0;
 	x->sibling = x->parent != NULL ? x->parent->child : NULL;
+	x->hdr.parent = parent;
+	x->hdr.firstchild = NULL;
+	x->hdr.nextchild = (MemoryContext) x->sibling;
 	if (x->parent != NULL)
+	{
 		x->parent->child = x;
+		x->parent->hdr.firstchild = (MemoryContext) x;
+	}
 	return (MemoryContext) x;
 }
 
@@ -290,6 +298,12 @@ void *
 MemoryContextAlloc(MemoryContext c, Size n)
 {
 	return chunk_alloc(c, n, 16, 0);
+}
+
+__attribute__((weak)) char *
+MemoryContextStrdup(MemoryContext c, const char *s)
+{
+	return strcpy(MemoryContextAlloc(c, strlen(s) + 1), s);
 }
 
 void *
@@ -539,12 +553,16 @@ cx_delete_tree(ShimCx *x)
 		ShimCx	   *c = x->child;
 
 		x->child = c->sibling;
+		x->hdr.firstchild = (MemoryContext) x->child;
 		cx_delete_tree(c);
 	}
 	cx_call_reset_cbs(x);
 	cx_free_chunks(x);
 	x->parent = NULL;
 	x->raw_parent = NULL;
+	x->hdr.parent = NULL;
+	x->hdr.firstchild = NULL;
+	x->hdr.nextchild = NULL;
 	x->own = x->bytes = 0;
 	x->sibling = cx_free;
 	cx_free = x;
@@ -564,6 +582,9 @@ MemoryContextDelete(MemoryContext c)
 		while (*p != x)
 			p = &(*p)->sibling;
 		*p = x->sibling;
+		x->parent->hdr.firstchild = (MemoryContext) x->parent->child;
+		for (ShimCx *it = x->parent->child; it != NULL; it = it->sibling)
+			it->hdr.nextchild = (MemoryContext) it->sibling;
 	}
 	cx_delete_tree(x);
 }
@@ -580,10 +601,43 @@ MemoryContextReset(MemoryContext c)
 		ShimCx	   *ch = x->child;
 
 		x->child = ch->sibling;
+		x->hdr.firstchild = (MemoryContext) x->child;
 		cx_delete_tree(ch);
 	}
 	cx_call_reset_cbs(x);
 	cx_free_chunks(x);
+}
+
+__attribute__((weak)) void
+MemoryContextSetParent(MemoryContext context, MemoryContext new_parent)
+{
+	ShimCx	   *x = shim_cx(context);
+	ShimCx	   *np = shim_cx(new_parent);
+
+	if (x == NULL)
+		return;
+	if (x->parent != NULL)
+	{
+		ShimCx	  **p = &x->parent->child;
+
+		while (*p != NULL && *p != x)
+			p = &(*p)->sibling;
+		if (*p == x)
+			*p = x->sibling;
+		x->parent->hdr.firstchild = (MemoryContext) x->parent->child;
+		for (ShimCx *it = x->parent->child; it != NULL; it = it->sibling)
+			it->hdr.nextchild = (MemoryContext) it->sibling;
+	}
+	x->parent = np;
+	x->raw_parent = new_parent;
+	x->hdr.parent = new_parent;
+	x->sibling = np != NULL ? np->child : NULL;
+	x->hdr.nextchild = (MemoryContext) x->sibling;
+	if (np != NULL)
+	{
+		np->child = x;
+		np->hdr.firstchild = (MemoryContext) x;
+	}
 }
 
 __attribute__((weak)) bool

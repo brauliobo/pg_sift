@@ -30,7 +30,8 @@ check_limits(void)
 		if (i == 256)
 			SIFT_CHECK(sift_shred_spec_parse(spec.data)->ncols == 256);
 	}
-	check_error(spec.data, "sift shred paths: more than 1024 columns at position 11182", NULL);
+	check_error(spec.data, "sift shred paths: more than 1024 columns at position 11182",
+				"Declare fewer paths, or use a wildcard path.");
 
 	resetStringInfo(&spec);
 	for (int i = 1; i <= 256; i++)
@@ -39,7 +40,8 @@ check_limits(void)
 		if (i == 255)
 			SIFT_CHECK(sift_shred_spec_parse(spec.data)->ngroups == 256);
 	}
-	check_error(spec.data, "sift shred paths: more than 255 arrays and wildcards at position 3208", NULL);
+	check_error(spec.data, "sift shred paths: more than 255 arrays and wildcards at position 3208",
+				"Declare fewer nested arrays or wildcards.");
 
 	resetStringInfo(&spec);
 	for (int i = 0; i < 20000; i++)
@@ -101,7 +103,7 @@ main(void)
 		{"a[] int4, a.* int4", "sift shred paths: path \"a\" is used as an array and as a wildcard at position 11", NULL},
 		{"a[].b int4, a[] int4", "sift shred paths: path \"a[]\" is used as an object and as a value at position 14", NULL},
 		{"a[]{b int4, b text}", "sift shred paths: path \"a[].b\" is declared twice at position 13", NULL},
-		{"a1.b2.c3.d4.e5.f6.g7.h8.i9.j10.k11.l12.m13.n14.o15.p16.q17 int4", "sift shred paths: a path has at most 16 steps at position 56", NULL},
+		{"a1.b2.c3.d4.e5.f6.g7.h8.i9.j10.k11.l12.m13.n14.o15.p16.q17 int4", "sift shred paths: a path has at most 16 steps at position 56", "Shorten the path to at most 16 steps."},
 	};
 	SiftShredSpec *a = sift_shred_spec_parse("a int4");
 	SiftShredSpec *b = sift_shred_spec_parse(" a   INT4 ");

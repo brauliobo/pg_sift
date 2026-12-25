@@ -1,0 +1,17 @@
+\set ECHO none
+clean|sift_preagg||||t|t|t
+clean|sift_proj||||t|t|t
+clean|sift_scope|1|0||t|t|t
+clean stale_scope health|0
+base maintain|t
+lagging|sift_preagg|||derived_refresh|t|t|t
+lagging|sift_proj|||derived_refresh|t|t|t
+lagging|sift_scope|1|1|scope_refresh|t|t|t
+lagging stale_scope health|warn|stale_scope|1 of 1 scope summaries wait for a refresh of their dirty keys
+derived maintain|preagg_a|t
+derived maintain|proj_a|t
+derived maintain|scope_a|t
+refreshed|sift_preagg||||t|t|t
+refreshed|sift_proj||||t|t|t
+refreshed|sift_scope|1|0||t|t|t
+refreshed stale_scope health|0

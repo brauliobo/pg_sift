@@ -12,7 +12,7 @@ SET random_page_cost = 10000;
 CREATE TABLE t (id int PRIMARY KEY, ts date, amount float8, gone timestamptz, memo text);
 INSERT INTO t
 SELECT i, date '2024-01-01' + (i * 7) % 300, i % 17 + 0.25 * (i % 4), CASE WHEN i % 37 = 0 THEN now() END,
-	(ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'board', 'socket', 'fuse'])[1 + i % 8] || ' ' || (ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'board', 'socket', 'fuse'])[1 + (i * 3 + 1) % 8]
+	(ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'relay', 'socket', 'fuse'])[1 + i % 8] || ' ' || (ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'relay', 'socket', 'fuse'])[1 + (i * 3 + 1) % 8]
 FROM generate_series(1, 4000) i;
 CREATE INDEX t_col ON t USING sift_col (id, ts, amount, gone);
 CREATE INDEX t_memo ON t USING sift (memo);
@@ -34,7 +34,7 @@ END $$;
 
 SELECT * FROM check_q($$SELECT id, ts, amount FROM t WHERE memo @@> 'cable wire' AND gone IS NULL ORDER BY ts DESC, id DESC LIMIT 8$$);
 SELECT * FROM check_q($$SELECT id, ts FROM t WHERE memo @@> 'plug' ORDER BY ts, id LIMIT 20 OFFSET 5$$);
-SELECT * FROM check_q($$SELECT id, ts FROM t WHERE memo @@> 'board' AND ts >= date '2024-06-01' ORDER BY ts DESC, id LIMIT 3$$);
+SELECT * FROM check_q($$SELECT id, ts FROM t WHERE memo @@> 'relay' AND ts >= date '2024-06-01' ORDER BY ts DESC, id LIMIT 3$$);
 SELECT * FROM check_q($$SELECT id, ts FROM t WHERE memo @@> 'cable wire fuse' ORDER BY ts, id LIMIT 5$$);
 
 DROP TABLE t;

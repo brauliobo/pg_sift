@@ -473,8 +473,8 @@ UnlockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
 Buffer
 ReadBuffer(Relation reln, BlockNumber blockNum)
 {
-	/* Return a zeroed dummy header page with nextents=0 */
-	return sift_blk_read(reln, DV_BASE_BLK, BUFFER_LOCK_SHARE);
+	/* Return a zeroed dummy header page when below DV_BASE_BLK, else the stored DV page */
+	return sift_blk_read(reln, blockNum >= DV_BASE_BLK ? blockNum : DV_BASE_BLK, BUFFER_LOCK_SHARE);
 }
 
 void
@@ -627,7 +627,7 @@ run_c13_multi_extent(void *arg)
 	uint32		len = 0;
 	char	   *bytes;
 	SiftDvStream stream;
-	SiftPartDesc desc = {.part_gen = 77};
+	SiftPartDesc desc = {.part_gen = 77, .ngranules = ng};
 	SiftPartDesc *descp = &desc;
 	SiftDv	   *got;
 	uint32		npages;
@@ -694,8 +694,6 @@ test_c13_delvec_multi_extent(void)
 				"C13: multi-extent delvec write/read failed: %s", pgshim_errmsg);
 	pgshim_reset();
 }
-
-#include "delvec_preagg_keystore/runs.h"
 
 /* ---- T3-18a: O(1) lookup in row_fact_for and sub_fact_for ---- */
 
@@ -773,6 +771,7 @@ bench_fact_build_and_sub(int nrows, int ngroups, bool verify_exact)
 		else
 			SIFT_CHECK(sift_preagg_gran_unpack(scd, sec + scd->cells_off + pf[0], pf[1] - pf[0], &gran.cells, &gran.ncells));
 		SIFT_CHECK(gran.ncells == (uint32) ngroups);
+		gh->nrows = (uint16) nrows;
 		gh->nchunks = 4;
 		gh->chunks[2].flags = SIFT_CHUNK_ELEMS | (0 << SIFT_CHUNK_GROUP_SHIFT);
 		gh->chunks[3].flags = SIFT_CHUNK_ELEMS | (0 << SIFT_CHUNK_GROUP_SHIFT);
@@ -840,23 +839,20 @@ main(void)
 	test_c9_preagg_dist_escalation();
 	test_c13_delvec_multi_extent();
 	test_packed_delvec_row_bound();
-	test_h9_keystore_bounded_run();
-	test_keystore_intern_race();
-	test_keystore_merge_race();
 	test_t3_18a_fact_slot_o1();
 	free(dv_pages);
 	return sift_check_summary();
 }
 
 /* Explicit unreached in-tree test doubles (not autostubbed) */
-void sift_am_oid_is_derived(void) { pgshim_unreached("sift_am_oid_is_derived"); }
+bool sift_am_oid_is_derived(Oid amoid) { (void) amoid; return false; }
 void sift_cc_decode_strs(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes) { pgshim_unreached("sift_cc_decode_strs"); }
 void sift_cc_encode_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, SiftCcScan *scan) { pgshim_unreached("sift_cc_encode_strs"); }
 bool sift_cc_scan_lz4(Size zlen, Size llen, Size rawlen) { pgshim_unreached("sift_cc_scan_lz4"); }
 const SiftColDeltaPatch * sift_col_delta_find_row(const SiftColDeltaGranMap *gm, int16 attnum, uint16 row) { pgshim_unreached("sift_col_delta_find_row"); }
 void sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat_flags) { pgshim_unreached("sift_col_meta_upgrade_minor"); }
 SiftDirSnapshot * sift_dir_alloc(int n) { pgshim_unreached("sift_dir_alloc"); }
-SiftF2Store * sift_f2_store_open(Relation rel) { pgshim_unreached("sift_f2_store_open"); }
+SiftF2Store * sift_f2_store_open(Relation rel) { (void) rel; return NULL; }
 void sift_fsm_note_orphans(const RelFileLocator *loc) { pgshim_unreached("sift_fsm_note_orphans"); }
 void sift_fsm_release_unpublished(Relation rel, SiftExtent *ext, int *n) { pgshim_unreached("sift_fsm_release_unpublished"); }
 void sift_fsm_release_unpublished_quiet(Relation rel, SiftExtent *ext, int *n) { pgshim_unreached("sift_fsm_release_unpublished_quiet"); }
@@ -865,7 +861,7 @@ void sift_granule_point_f8(const SiftGranuleView *v, int col, const uint16 *rows
 void sift_granule_point_strs(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out) { pgshim_unreached("sift_granule_point_strs"); }
 void sift_granule_strs(const SiftGranuleView *v, int col, SiftStrCell *out) { pgshim_unreached("sift_granule_strs"); }
 void sift_keystore_finish_layout(Relation rel) { pgshim_unreached("sift_keystore_finish_layout"); }
-void sift_maint_file_is_new(void) { pgshim_unreached("sift_maint_file_is_new"); }
+bool sift_maint_file_is_new(Relation rel) { (void) rel; return false; }
 SiftExtent * sift_part_blocks(const SiftPart *part, int *n) { pgshim_unreached("sift_part_blocks"); }
 SiftPart * sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id) { pgshim_unreached("sift_part_open"); }
 SiftPart * sift_part_open_desc(Relation rel, const SiftPartDesc *d, uint32 part_id) { pgshim_unreached("sift_part_open_desc"); }

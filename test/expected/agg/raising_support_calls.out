@@ -292,7 +292,7 @@ SELECT c.* FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t, (VALUES
  ('JSON_OBJECT WITH UNIQUE KEYS in a join', $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id
    AND JSON_OBJECT(d.kind: 1, d.kind: 2 WITH UNIQUE KEYS) IS NOT NULL WHERE f.id + f.v < 0 GROUP BY 1$q$),
  ('multidimensional ARRAY in a join', $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id
-   AND ARRAY[ARRAY[d.id], ARRAY[d.id, d.id]] IS NOT NULL WHERE f.id + f.v < 0 GROUP BY 1$q$)) v(name, q),
+   AND cardinality(ARRAY[ARRAY[d.id], ARRAY[d.id, d.id]]) >= 0 WHERE f.id + f.v < 0 GROUP BY 1$q$)) v(name, q),
  check_plan(t || ': ' || v.name, format(v.q, t)) c;
                      label                     | scan | same |    outcome     
 -----------------------------------------------+------+------+----------------

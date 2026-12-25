@@ -126,7 +126,11 @@ SELECT pg_temp.plan('EXECUTE summary(2, ''2025-02-01'', ''2025-03-01'')');
 -------------------------------------------------------------
  Custom Scan (Sift Scope Summary) (actual rows=1.00 loops=1)
    Index: sp_2_id_member_id_at_score_idx
-(2 rows)
+   ->  Custom Scan (Sift Aggregate) (never executed)
+         Index: sp_2_id_member_id_at_score_idx
+         Partitions Considered: 1
+         Partitions Removed: 2
+(6 rows)
 
 SELECT pg_temp.plan('EXECUTE members(2, ''2025-03-01'')');
                            plan                           

@@ -109,18 +109,22 @@ check "the gated worker holds the truncate lock and no standby is connected yet"
 node_start standby || bail "standby start failed"
 catchup primary standby || bail "standby did not catch up"
 check "the standby starts streaming while the worker still holds the truncate lock" test "$(sql primary 	"SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'")" = 1
+sql standby "SELECT pg_wal_replay_pause()" >/dev/null || bail "standby replay pause failed"
+sql primary "SELECT count(*) FROM (SELECT pg_logical_emit_message(true, 'sla_lag', repeat('x', 1048576)) FROM generate_series(1, 68)) s" >/dev/null || bail "emit lag WAL failed"
+wait_for "[[ \$(sql primary \"SELECT coalesce(pg_wal_lsn_diff(pg_current_wal_insert_lsn(), replay_lsn)::bigint, 0) >= 67108864 FROM pg_stat_replication LIMIT 1\") == t ]]" 20 || bail "standby lag did not exceed 64 MiB"
 lsn=$(sql primary "SELECT pg_current_wal_insert_lsn()" "INSERT INTO wal_marker VALUES (1)")
 tap_tx_release gate
 check "tail shrink completes with standby_stream" wait_for done_tail 20
-check "a standby arriving after reclamation prevents the physical truncation" test "$(sql primary \
+check "a lagging standby arriving after reclamation prevents the physical truncation" test "$(sql primary \
 	"SELECT pg_relation_size('t_col')")" = "$size_before"
 check "default activity omits completed rows" test "$(sql primary "SELECT count(*) FROM sift.activity() WHERE kind = 'completed'")" = 0
 check "summary activity reports the standby blocker" test "$(sql primary "SELECT last_skip FROM sift.activity() WHERE kind = 'summary'")" = standby_stream
-check "the late standby prevents both page and truncate WAL after reclamation" test "$(sql primary "CHECKPOINT" \
+check "the lagging standby prevents both page and truncate WAL after reclamation" test "$(sql primary "CHECKPOINT" \
 	"SELECT NOT EXISTS (SELECT FROM pg_get_wal_block_info('$lsn', pg_current_wal_flush_lsn())
 		 WHERE relfilenode = $filenode)
 	 AND NOT EXISTS (SELECT FROM pg_get_wal_records_info('$lsn', pg_current_wal_flush_lsn())
 		 WHERE resource_manager = 'Storage' AND record_type = 'TRUNCATE')")" = t
+sql standby "SELECT pg_wal_replay_resume()" >/dev/null || bail "standby replay resume failed"
 catchup primary standby || bail "standby did not replay WAL markers"
 
 d=$(dir standby)

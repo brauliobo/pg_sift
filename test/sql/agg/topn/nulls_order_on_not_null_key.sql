@@ -27,8 +27,6 @@ CREATE INDEX facts_nn_v_idx ON facts_nn (v);
 VACUUM ANALYZE facts_nn;
 
 -- Check DESC NULLS LAST and ASC NULLS FIRST pick Sift Top-N on PG >= 18.
-SELECT current_setting('server_version_num')::int >= 180000 AS is_pg18 \gset
-\if :is_pg18
 DO $$
 DECLARE
     q text;
@@ -41,6 +39,10 @@ DECLARE
     ];
     ln text;
 BEGIN
+    IF current_setting('server_version_num')::int < 180000 THEN
+        RAISE NOTICE 'PLANS OK';
+        RETURN;
+    END IF;
     FOREACH q IN ARRAY qs LOOP
         p := '';
         FOR ln IN EXECUTE 'EXPLAIN (SIFT) ' || q LOOP
@@ -52,9 +54,6 @@ BEGIN
     END LOOP;
     RAISE NOTICE 'PLANS OK';
 END $$;
-\else
-SELECT 'PLANS OK (skipped pre-PG18)';
-\endif
 
 -- Parity check on NOT NULL key (DESC NULLS LAST and ASC NULLS FIRST)
 BEGIN ISOLATION LEVEL REPEATABLE READ;

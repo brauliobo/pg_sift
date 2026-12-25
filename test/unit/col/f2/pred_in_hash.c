@@ -16,7 +16,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/pred/pred.c"
+#include "col/f2/pred/pred.h"
 #include "col/f2/cost_model.h"
 
 static void

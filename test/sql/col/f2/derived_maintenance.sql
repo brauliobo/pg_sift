@@ -27,12 +27,15 @@ INSERT INTO events VALUES (3000, 1, date '2025-01-01', 17);
 SELECT 'queued', enqueued = 1 FROM sift._test_maint_rel_stats('totals');
 SELECT 'commit', backend_visits = :reads FROM sift._test_phases()
 	WHERE resource_id = 'read_ledger.visits' AND phase_id = 'col.derived.stream';
+SELECT * FROM sift.maintain('totals') \gset
+SELECT 'reuse', EXISTS (SELECT FROM sift.parts('totals') JOIN original USING (part_gen)), pg_temp.derived_same(:'q');
+SELECT 'lag', count(*) = 0 FROM sift.health('totals') WHERE check_name = 'derived_lag';
 SET sift.async_maintenance = off;
 INSERT INTO events SELECT i, 1, date '2025-01-01', 17 FROM generate_series(3001, 4024) i;
 INSERT INTO events VALUES (4025, 1, date '2025-01-01', 17);
 SELECT 'hot', count(*) FILTER (WHERE l0_parts > 0 OR has_slab), count(*) FROM sift._test_f2_partitions('events');
 SELECT * FROM sift.maintain('totals') \gset
-SELECT 'reuse', EXISTS (SELECT FROM sift.parts('totals') JOIN original USING (part_gen)), pg_temp.derived_same(:'q');
+SELECT 'refresh', NOT EXISTS (SELECT FROM sift.parts('totals') JOIN original USING (part_gen)), pg_temp.derived_same(:'q');
 SELECT sift._test_maint_workers_hold(0) \g /dev/null
 DROP TABLE events, pairs;
 CREATE FUNCTION pg_temp.step(regclass, int, int, OUT more bool, OUT bytes bigint, OUT wal bigint, OUT busy bool)

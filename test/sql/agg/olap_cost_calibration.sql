@@ -74,7 +74,9 @@ SELECT node_cost('EXECUTE oc_window(''2025-02-01'', ''2025-03-01'')', 'Sift Scop
        1.5 * node_cost('SELECT p.key_id, count(*), sum(f.amount) FROM oc_parts f JOIN oc_pairs p ON p.member_id = f.member_id WHERE f.at >= ''2025-02-01'' AND f.at < ''2025-03-01'' GROUP BY 1 ORDER BY 1', 'Sift Scope Summary') AS generic_priced_as_one_partition;
 EXECUTE oc_window('2025-02-01', '2025-03-01');
 -- no partition holds the window: the node opens none and answers no group
+SET sift.simd = 'scalar';
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE oc_window('2030-01-01', '2030-02-01');
+RESET sift.simd;
 EXECUTE oc_window('2030-01-01', '2030-02-01');
 -- ungrouped, a window no partition holds is one row of a zero count
 PREPARE oc_total(date, date) AS SELECT count(*), sum(f.amount) FROM oc_parts f JOIN oc_pairs p ON p.member_id = f.member_id WHERE f.at >= $1 AND f.at < $2;

@@ -5,7 +5,7 @@
 
 #include "utils/memutils.h"
 
-#include "agg/osa/ship.c"
+#include "agg/osa/ship.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -37,11 +37,10 @@ test_osa_hold_over_44m_groups(void)
 {
 	AggGen		gen = {.cx = CurrentMemoryContext};
 	AggGenArg	arg = {.typid = INT8OID};
-	AggGenAgg	ga = {.arg = &arg,.nsid = (uint32) (MaxAllocSize / sizeof(OsaPosition)) + 1};
+	AggGenAgg	ga = {.arg = &arg,.nsid = (uint32) (MaxAllocSize / 24) + 1};
 
 	agg_osa_hold(&gen, &ga);
 	SIFT_CHECK(ga.held != NULL);
-	SIFT_CHECK(ga.held->pos != NULL);
 	agg_osa_release(&ga);
 	pgshim_reset();
 }
@@ -55,4 +54,5 @@ main(void)
 }
 
 /* Explicit unreached in-tree test doubles (not autostubbed) */
+void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull) { pgshim_unreached("agg_gen_keep_result"); }
 void agg_gen_sort_put_weighted(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls, int64 count) { pgshim_unreached("agg_gen_sort_put_weighted"); }

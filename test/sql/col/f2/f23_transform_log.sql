@@ -207,7 +207,7 @@ SELECT 'folded_table_updates',
 	(SELECT count(*) = 0 FROM sift.check('tbl_scope'));
 
 SELECT 'transform_log_owners',
-	count(*) = 52,
+	count(*) = 48,
 	bool_and(CASE WHEN resource_id IN (
 		'batch_push_xform.visits',
 		'batch_record_xform.visits',
@@ -274,9 +274,6 @@ WHERE phase_id = 'col.compact.transform_log' AND unit = 'count' AND resource_id 
 	'root_pin_cb.visits',
 	'root_cache_install.visits',
 	'append_scope_part_refs.visits',
-	'compose_dict_entry.visits',
-	'dict_buf_find.visits',
-	'dict_buf_push.visits',
 	'expand_one_hop.visits',
 	'extract_event_fold_state.visits',
 	'free_resolved_chain.visits',

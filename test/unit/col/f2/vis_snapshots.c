@@ -15,8 +15,8 @@
 
 #include "test/common/bench.h"
 
-#include "col/f2/part/vis.c"
-#include "core/xid_cache.c"
+#include "col/f2/part/vis.h"
+#include "core/xid_cache.h"
 #include "col/f2/del/delvec.h"
 
 #define RUNNING_XID 1100

@@ -19,9 +19,40 @@
 
 #include "col/granule/part/vers_codec.h"
 #include "col/f2/lookup/deps.h"
+#include "col/f2/meta.h"
 #include "col/f2/cube/mpost.h"
 #include "core/f1/tomb/tomb.h"
 #include "core/memtrack.h"
+
+#define SIFT_LOOKUP_DEPS_MAGIC		UINT32_C(0x5045444C)
+#define SIFT_LOOKUP_DEPS_VERSION	UINT16_C(1)
+#define SIFT_LOOKUP_DEPS_VERSION_V2	UINT16_C(2)
+#define SIFT_LDEP_HDR_HAS_REFS		UINT16_C(2)
+#define SIFT_LDEP_SLOT_FK_COMPLETE	UINT32_C(2)
+#define SIFT_LDEP_SLOT_MAP_COMPLETE	UINT32_C(4)
+#define SIFT_LDEP_SLOT_HAS_REFS		UINT32_C(8)
+
+static uint32
+ldep_put_uvarint(uint8 *dst, uint64 v)
+{
+	uint32		n = 0;
+
+	while (v >= 0x80)
+	{
+		dst[n++] = (uint8) ((v & 0x7F) | 0x80);
+		v >>= 7;
+	}
+	dst[n++] = (uint8) v;
+	return n;
+}
+
+static uint32
+ldep_put_svarint(uint8 *dst, int64 v)
+{
+	uint64		zz = ((uint64) v << 1) ^ (uint64) (v >> 63);
+
+	return ldep_put_uvarint(dst, zz);
+}
 
 volatile sig_atomic_t InterruptPending = false;
 int			temp_file_limit = -1;
@@ -189,84 +220,136 @@ test_ldep_v2(void)
 {
 	const uint32 ng = 8;
 	const uint32 nfks = 512;
-	SiftDerivedListHdr dlh = {.lk_attr_attnum = 2, .lk_key_attnum = {3, 0}};
+	SiftDerivedListHdr dlh = {.lk_attr_attnum = 2, .lk_key_attnum = {3, 0}, .n_out = 1};
 	uint8		dep_all[1] = {0xFF};
-	uint8		dep_none[1] = {0x00};
-	SiftDerivedListRefSpan spans[8] = {0};
-	StringInfoData ref_data;
-	void	   *base_sec,
-			   *v2_sec,
-			   *bp_base,
+	SiftSecInput v2_in = {0},
+				bp_in = {0};
+	void	   *v2_sec,
 			   *bp_v2;
-	uint64		base_len = 0,
-				v2_len = 0,
-				bp_base_len = 0,
+	uint64		v2_len = 0,
 				bp_v2_len = 0;
+	uint32		saved_ver = sift_format_version;
+	SiftLookupDepsWriter *w;
 
-	initStringInfo(&ref_data);
+	sift_format_version = SIFT_F2_FMT_2_4;
+	w = sift_deps_writer_begin(ng, &dlh, 1 << 20);
 	for (uint32 g = 0; g < ng; g++)
 	{
 		SiftGranDepsBuf gbuf = {0};
 		SiftDerivedGranDeps gd;
-		uint64		start = ref_data.len;
 
 		for (uint32 k = 0; k < nfks; k++)
 			sift_gran_deps_add_fk(&gbuf, (int64) (100000 + g * 1000 + k * 2));
 		(void) sift_gran_deps_finish(&gbuf, &gd);
-		appendBinaryStringInfo(&ref_data, (const char *) &gd, sizeof(gd));
-		appendBinaryStringInfo(&ref_data, (const char *) gbuf.fks, (int) (gd.n_fks * sizeof(int64)));
-		spans[g] = (SiftDerivedListRefSpan) {(uint32) start, (uint32) (ref_data.len - start)};
+		sift_deps_writer_add(w, g, &gd, gbuf.fks, NULL, NULL, 0);
 		pfree(gbuf.fks);
 	}
-
-	base_sec = sift_deps_sec_serialize_ver(&dlh, dep_all, spans, ref_data.data, ng,
-										 SIFT_LOOKUP_DEPS_VERSION, &base_len, NULL);
-	v2_sec = sift_deps_sec_serialize_ver(&dlh, dep_all, spans, ref_data.data, ng,
-										 SIFT_LOOKUP_DEPS_VERSION_V2, &v2_len, NULL);
-	SIFT_CHECK(sift_deps_sec_validate(base_sec, base_len, ng) == NULL);
+	sift_deps_writer_finish(w, ng, NULL, &v2_in, NULL);
+	v2_sec = (void *) v2_in.data;
+	v2_len = v2_in.len;
 	SIFT_CHECK(sift_deps_sec_validate(v2_sec, v2_len, ng) == NULL);
 
-	/* Clustered offsets (10-bit vs 64-bit) -> total section >75% smaller */
-	SIFT_CHECKF(v2_len * 4 < base_len, "LDEP v2 expected >75%% smaller, got %llu vs %llu",
-				(unsigned long long) v2_len, (unsigned long long) base_len);
-
-	/* Verify intersection parity between packed and fixed64 */
+	/* Verify streaming writer FK intersection via sift_lookup_deps_pruned */
 	{
-		const SiftLookupDepsSlot *s1 = (const SiftLookupDepsSlot *) ((const char *) base_sec + sizeof(SiftLookupDepsHdr));
 		const SiftLookupDepsSlot *s2 = (const SiftLookupDepsSlot *) ((const char *) v2_sec + sizeof(SiftLookupDepsHdr));
+		SiftDerivedListPart dlp = {
+			.hdr = dlh,
+			.dependent = dep_all,
+			.deps_v2_hdr = (const SiftLookupDepsHdr *) v2_sec,
+			.deps_v2_slots = s2,
+			.deps_v2_data = v2_sec,
+			.deps_v2_len = v2_len
+		};
 		int64		hit_k[1] = {100000 + 250 * 2};
 		int64		miss_k[1] = {100000 + 250 * 2 + 1};
 		int64		many_miss[12];
-		SiftConnKeys q_hit = {.keys = hit_k, .n = 1};
-		SiftConnKeys q_miss = {.keys = miss_k, .n = 1};
-		SiftConnKeys q_many = {.keys = many_miss, .n = 12};
+		SiftLookupDirtyView dirty = {.entity_exact = true,.lookup_unchanged = true};
+		uint64		refs_off = 0;
+		bool		corrupt = false;
 
 		for (int i = 0; i < 12; i++)
 			many_miss[i] = 100001 + i * 2;
-		SIFT_CHECK(s2[0].fk_codec == SIFT_LDEP_CODEC_PACKED_OFF);
-		SIFT_CHECK(sift_i64_packed_sets_intersect((const uint8 *) v2_sec + s2[0].fk_off, s2[0].fk_min, s2[0].nfks, &q_hit) ==
-				   sift_i64_sets_intersect((const uint8 *) base_sec + s1[0].fk_off, s1[0].nfks, &q_hit));
-		SIFT_CHECK(sift_i64_packed_sets_intersect((const uint8 *) v2_sec + s2[0].fk_off, s2[0].fk_min, s2[0].nfks, &q_hit));
-		SIFT_CHECK(!sift_i64_packed_sets_intersect((const uint8 *) v2_sec + s2[0].fk_off, s2[0].fk_min, s2[0].nfks, &q_miss));
-		SIFT_CHECK(!sift_i64_packed_sets_intersect((const uint8 *) v2_sec + s2[0].fk_off, s2[0].fk_min, s2[0].nfks, &q_many));
+		dirty.entity_ids = (SiftConnKeys) {.keys = hit_k,.n = 1};
+		SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
+		dirty.entity_ids = (SiftConnKeys) {.keys = miss_k,.n = 1};
+		SIFT_CHECK(sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
+		dirty.entity_ids = (SiftConnKeys) {.keys = many_miss,.n = 12};
+		SIFT_CHECK(sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
 	}
 
 	/* Explicit all-bypass header */
-	bp_base = sift_deps_sec_serialize_ver(&dlh, dep_none, NULL, NULL, ng,
-										SIFT_LOOKUP_DEPS_VERSION, &bp_base_len, NULL);
-	bp_v2 = sift_deps_sec_serialize_ver(&dlh, dep_none, NULL, NULL, ng,
-										SIFT_LOOKUP_DEPS_VERSION_V2, &bp_v2_len, NULL);
-	SIFT_CHECK(sift_deps_sec_validate(bp_base, bp_base_len, ng) == NULL);
+	w = sift_deps_writer_begin(ng, &dlh, 1 << 20);
+	sift_deps_writer_finish(w, ng, NULL, &bp_in, NULL);
+	sift_format_version = saved_ver;
+	bp_v2 = (void *) bp_in.data;
+	bp_v2_len = bp_in.len;
 	SIFT_CHECK(sift_deps_sec_validate(bp_v2, bp_v2_len, ng) == NULL);
-	SIFT_CHECK(bp_v2_len == sizeof(SiftLookupDepsHdr));
-	SIFT_CHECK(bp_v2_len < bp_base_len);
+	SIFT_CHECK(bp_v2_len == sizeof(SiftLookupDepsHdr) + ng * sizeof(SiftLookupDepsSlot));
+	SIFT_CHECK((((const SiftLookupDepsHdr *) bp_v2)->flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0);
 
-	/* Corrupt bit_width in v2 -> rejected */
+	/* Hand-packed SIFT_LDEP_CODEC_PACKED_OFF v2 section: >75% smaller, exact pruning, corrupt bit_width rejected */
 	{
-		const SiftLookupDepsSlot *s2 = (const SiftLookupDepsSlot *) ((const char *) v2_sec + sizeof(SiftLookupDepsHdr));
+		const uint8 bw = 10;
+		const uint64 packed_bytes = 1 + (((uint64) nfks * bw + 7) >> 3);
+		const uint64 dir_end = sizeof(SiftLookupDepsHdr) + sizeof(SiftLookupDepsSlot);
+		const uint64 plen = dir_end + packed_bytes;
+		uint8	   *psec = palloc0(plen);
+		SiftLookupDepsHdr hdr = {
+			.magic = SIFT_LOOKUP_DEPS_MAGIC,
+			.version = SIFT_LOOKUP_DEPS_VERSION_V2,
+			.ngranules = 1,
+			.directory_off = sizeof(SiftLookupDepsHdr),
+			.spec = ((const SiftLookupDepsHdr *) v2_sec)->spec,
+			.data_bytes = packed_bytes
+		};
+		SiftLookupDepsSlot slot = {
+			.fk_min = 100000,
+			.fk_max = 100000 + (int64) (nfks - 1) * 2,
+			.fk_bloom = ~(uint64) 0,
+			.nfks = nfks,
+			.fk_off = (uint32) dir_end,
+			.fk_codec = SIFT_LDEP_CODEC_PACKED_OFF,
+			.flags = SIFT_LDEP_SLOT_FK_COMPLETE | SIFT_LDEP_SLOT_MAP_COMPLETE
+		};
+		uint8	   *bits = psec + dir_end + 1;
+		SiftDerivedListPart dlp;
+		int64		hit_k[1] = {100000 + 250 * 2};
+		int64		miss_k[1] = {100000 + 250 * 2 + 1};
+		SiftLookupDirtyView dirty = {.entity_exact = true,.lookup_unchanged = true};
+		uint64		refs_off = 0;
+		bool		corrupt = false;
 
-		((uint8 *) v2_sec)[s2[0].fk_off] = 64;
-		SIFT_CHECK(sift_deps_sec_validate(v2_sec, v2_len, ng) != NULL);
+		psec[dir_end] = bw;
+		for (uint32 k = 0; k < nfks; k++)
+		{
+			uint64		off_val = (uint64) k * 2;
+			uint64		bit_pos = (uint64) k * bw;
+
+			for (uint8 b = 0; b < bw; b++)
+				if ((off_val >> b) & 1)
+					bits[(bit_pos + b) >> 3] |= (uint8) (1U << ((bit_pos + b) & 7));
+		}
+		memcpy(psec, &hdr, sizeof(hdr));
+		memcpy(psec + sizeof(hdr), &slot, sizeof(slot));
+		SIFT_CHECK(sift_deps_sec_validate(psec, plen, 1) == NULL);
+		SIFT_CHECK(plen * 4 < (uint64) nfks * sizeof(int64));
+		dlp = (SiftDerivedListPart) {
+			.hdr = dlh,
+			.dependent = dep_all,
+			.deps_v2_hdr = (const SiftLookupDepsHdr *) psec,
+			.deps_v2_slots = (const SiftLookupDepsSlot *) (psec + sizeof(SiftLookupDepsHdr)),
+			.deps_v2_data = (const char *) psec,
+			.deps_v2_len = plen
+		};
+		dirty.entity_ids = (SiftConnKeys) {.keys = hit_k,.n = 1};
+		SIFT_CHECK(!sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
+		dirty.entity_ids = (SiftConnKeys) {.keys = miss_k,.n = 1};
+		SIFT_CHECK(sift_lookup_deps_pruned(&dlp, 0, &dirty, &refs_off, &corrupt) && !corrupt);
+
+		/* Corrupt bit_width in v2 -> rejected */
+		psec[dir_end] = 64;
+		SIFT_CHECK(sift_deps_sec_validate(psec, plen, 1) != NULL);
+		pfree(psec);
 	}
 
 	/* Pooled refs v2: round-trip iterator + validation + fault injection */
@@ -372,11 +455,8 @@ test_ldep_v2(void)
 		pfree(psec);
 	}
 
-	pfree(base_sec);
 	pfree(v2_sec);
-	pfree(bp_base);
 	pfree(bp_v2);
-	pfree(ref_data.data);
 }
 
 /* --- 4. SMP2 Tagged Singleton Granule Encoding --- */

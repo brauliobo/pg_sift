@@ -1,4 +1,4 @@
--- VACUUM refreshes retired granules, new parts and changed members; a bulk synchronisation touching every board and granule defers to a full rebuild without double-counting combined. A forced merge
+-- VACUUM refreshes retired granules, new parts and changed members; a bulk synchronisation touching every grp and granule defers to a full rebuild without double-counting combined. A forced merge
 -- that replaces every covered part rebuilds the summary. A summary opened while a compaction commits is read again, and when its parts are gone the read is the join's. Every key's rows are those of the join.
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
@@ -6,18 +6,18 @@ SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET sift.test_create_format1 = off;
 
-CREATE TABLE members (member int NOT NULL, board int NOT NULL, PRIMARY KEY (member, board)) WITH (autovacuum_enabled = false);
+CREATE TABLE members (member int NOT NULL, grp int NOT NULL, PRIMARY KEY (member, grp)) WITH (autovacuum_enabled = false);
 INSERT INTO members SELECT m, 1 + m % 20 FROM generate_series(1, 6000) m;
-CREATE INDEX members_journal ON members USING sift_col (member, board) WITH (track_changes = 'ctid');
+CREATE INDEX members_journal ON members USING sift_col (member, grp) WITH (track_changes = 'ctid');
 CREATE TABLE facts (id int PRIMARY KEY, member int, at timestamptz, n int NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO facts SELECT i, 1 + (i * 37) % 6000, timestamptz '2026-01-01' + i * interval '11 minutes', i % 90 FROM generate_series(1, 30000) i;
-CREATE INDEX facts_s ON facts USING sift_col (id, member, at, n) WITH (scope = 'board: member -> members(member, board)', track_changes = 'ctid');
+CREATE INDEX facts_s ON facts USING sift_col (id, member, at, n) WITH (scope = 'grp: member -> members(member, grp)', track_changes = 'ctid');
 ANALYZE members;
 ANALYZE facts;
 
 CREATE FUNCTION key_diff(idx regclass) RETURNS bigint LANGUAGE sql AS
 $$ SELECT count(*) FROM sift._test_f2_scope_keys(idx, 0) k
-	FULL JOIN (SELECT s.board AS scope_key, count(*) AS rows FROM facts f JOIN members s ON s.member = f.member GROUP BY 1) b USING (scope_key)
+	FULL JOIN (SELECT s.grp AS scope_key, count(*) AS rows FROM facts f JOIN members s ON s.member = f.member GROUP BY 1) b USING (scope_key)
 	WHERE k.rows IS DISTINCT FROM b.rows $$;
 CREATE FUNCTION counters(idx regclass) RETURNS text LANGUAGE sql AS
 $$ SELECT substring(sift._test_f2_scope_info(idx, 0) from 'refreshes=[0-9/]+ combined=[0-9]+') $$;
@@ -26,9 +26,9 @@ SELECT key_diff('facts_s') AS key_differences, counters('facts_s') AS refreshes_
 -- rows in new parts, a compaction, and a bulk synchronisation of members, in the same cycle
 INSERT INTO facts SELECT 40000 + i, 1 + (i * 41) % 6000, timestamptz '2026-04-01' + i * interval '13 minutes', i % 60 FROM generate_series(1, 6000) i;
 DELETE FROM facts WHERE id > 40000 AND id % 7 = 0;
-DELETE FROM members WHERE member % 6 = 0 AND board < 10;
+DELETE FROM members WHERE member % 6 = 0 AND grp < 10;
 INSERT INTO members SELECT m, 1 + (m * 3) % 20 FROM generate_series(1, 5000) m ON CONFLICT DO NOTHING;
-UPDATE members SET board = board % 20 + 1 WHERE member BETWEEN 2000 AND 2400;
+UPDATE members SET grp = grp % 20 + 1 WHERE member BETWEEN 2000 AND 2400;
 SELECT sift._test_f2_scope_current('facts_s', 0) AS current_before_vacuum;
 VACUUM facts;
 SELECT sift._test_f2_scope_current('facts_s', 0) AS current_after_vacuum, key_diff('facts_s') AS key_differences;
@@ -44,37 +44,37 @@ BEGIN
 	EXECUTE 'SELECT md5(string_agg(r::text, ''|'' ORDER BY r::text)) FROM (' || q || ') r' INTO b;
 	RETURN (CASE WHEN a IS DISTINCT FROM b THEN 'DIFFERENT' ELSE 'same' END) || ' ' || (CASE WHEN plan ~ 'Custom Scan \(Sift Scope (Scan|Summary)\)' THEN 'scope' ELSE 'normal' END) || ' ' || q;
 END $$;
-SELECT answer(format('SELECT count(*), sum(f.n), min(f.id) FROM facts f JOIN members s ON s.member = f.member WHERE s.board = %s', p)) FROM generate_series(1, 20, 4) p;
-SELECT answer('SELECT s.board, count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member GROUP BY s.board');
+SELECT answer(format('SELECT count(*), sum(f.n), min(f.id) FROM facts f JOIN members s ON s.member = f.member WHERE s.grp = %s', p)) FROM generate_series(1, 20, 4) p;
+SELECT answer('SELECT s.grp, count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member GROUP BY s.grp');
 
 -- The forced merge replaces every covered part while a handful of members change.
-UPDATE members SET board = 1 + (board % 20) WHERE member IN (10, 11, 12, 13);
+UPDATE members SET grp = 1 + (grp % 20) WHERE member IN (10, 11, 12, 13);
 INSERT INTO facts SELECT 60000 + i, 1 + i % 6000, timestamptz '2026-05-01', 1 FROM generate_series(1, 20000) i;
 SELECT sift.merge('facts_s', force => true) \g /dev/null
 SELECT sift._test_f2_scope_current('facts_s', 0) AS current_after_merge, key_diff('facts_s') AS key_differences, counters('facts_s') AS refreshes;
 -- statements run while the summary is stale (rows written, no refresh yet) are the join's or the summary's with the change overlaid, never an error
 INSERT INTO facts SELECT 90000 + i, 1 + i % 6000, timestamptz '2026-05-02', 2 FROM generate_series(1, 40) i;
-SELECT answer(format('SELECT count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member WHERE s.board = %s', p)) FROM generate_series(1, 20, 7) p;
+SELECT answer(format('SELECT count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member WHERE s.grp = %s', p)) FROM generate_series(1, 20, 7) p;
 -- compaction of the entity parts and a read of the old summary: the part list the summary names is gone
 SELECT sift._test_f2_scope_current('facts_s', 0) AS current_stale;
-SELECT answer('SELECT count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member WHERE s.board = 3');
+SELECT answer('SELECT count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member WHERE s.grp = 3');
 VACUUM FULL facts;
-SELECT answer('SELECT count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member WHERE s.board = 3');
+SELECT answer('SELECT count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member WHERE s.grp = 3');
 SELECT sift._test_f2_scope_refresh('facts_s') >= 0 AS refresh_ran, key_diff('facts_s') AS key_differences;
 -- a read-only transaction reads and writes nothing
 BEGIN READ ONLY;
-SELECT answer('SELECT count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member WHERE s.board = 5');
+SELECT answer('SELECT count(*), sum(f.n) FROM facts f JOIN members s ON s.member = f.member WHERE s.grp = 5');
 COMMIT;
 -- A journal edit covering more than 8192 text members refreshes the dirty nodes.
-CREATE TABLE text_pairs (member text NOT NULL, board int NOT NULL, PRIMARY KEY (member, board));
+CREATE TABLE text_pairs (member text NOT NULL, grp int NOT NULL, PRIMARY KEY (member, grp));
 INSERT INTO text_pairs SELECT 'member-' || m, m % 2 FROM generate_series(1, 9000) m;
-CREATE INDEX text_pairs_journal ON text_pairs USING sift_col (member, board) WITH (track_changes = 'ctid');
+CREATE INDEX text_pairs_journal ON text_pairs USING sift_col (member, grp) WITH (track_changes = 'ctid');
 CREATE TABLE text_facts (member text, at timestamptz);
 INSERT INTO text_facts SELECT 'member-' || (1 + i % 9000), timestamptz '2026-01-01' + i * interval '1 second'
 FROM generate_series(1, 18000) i;
-CREATE INDEX text_facts_s ON text_facts USING sift_col (member, at) WITH (scope = 'board: member -> text_pairs(member, board)', track_changes = 'ctid');
+CREATE INDEX text_facts_s ON text_facts USING sift_col (member, at) WITH (scope = 'grp: member -> text_pairs(member, grp)', track_changes = 'ctid');
 SELECT (regexp_match(counters('text_facts_s'), 'refreshes=(\d+/\d+)'))[1] AS text_full_and_parts \gset
-UPDATE text_pairs SET board = board + 2;
+UPDATE text_pairs SET grp = grp + 2;
 VACUUM text_facts;
 SELECT sift._test_f2_scope_current('text_facts_s', 0) AS current,
        (regexp_match(counters('text_facts_s'), 'refreshes=(\d+/\d+)'))[1] = :'text_full_and_parts' AS incremental,

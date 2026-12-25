@@ -1,437 +1,71 @@
-table/am.c	callback	tbl_finish_bulk_insert tbl_index_build_range_scan tbl_index_delete_tuples tbl_index_fetch_begin tbl_index_fetch_end tbl_index_fetch_reset tbl_index_fetch_tuple tbl_index_validate_scan tbl_multi_insert tbl_parallelscan_estimate tbl_parallelscan_initialize tbl_parallelscan_reinitialize tbl_relation_copy_data tbl_relation_copy_for_cluster tbl_relation_estimate_size tbl_relation_needs_toast_table tbl_relation_nontransactional_truncate tbl_relation_set_new_filelocator tbl_relation_size tbl_relation_vacuum tbl_scan_analyze_next_block tbl_scan_analyze_next_tuple tbl_scan_begin tbl_scan_end tbl_scan_getnextslot tbl_scan_getnextslot_tidrange tbl_scan_rescan tbl_scan_sample_next_block tbl_scan_sample_next_tuple tbl_scan_set_tidrange tbl_slot_callbacks tbl_tuple_complete_speculative tbl_tuple_delete tbl_tuple_fetch_row_version tbl_tuple_get_latest_tid tbl_tuple_insert tbl_tuple_insert_speculative tbl_tuple_lock tbl_tuple_satisfies_snapshot tbl_tuple_tid_valid tbl_tuple_update
-table/am.c	loop	sift_tbl_dropping sift_tbl_read_rows
-table/am.c	sql	sift_table_handler sift_table_paths_trg
-table/f1/am.c	callback	tbl_finish_bulk_insert tbl_relation_estimate_size tbl_relation_nontransactional_truncate tbl_relation_set_new_filelocator tbl_slot_callbacks tbl_tuple_complete_speculative tbl_tuple_insert tbl_tuple_insert_speculative
-table/f1/am.c	callback loop	tbl_multi_insert tbl_relation_copy_data tbl_tuple_lock
-table/f1/am.c	loop	index_columns_kept tomb_claim
-table/f1/analyze.c	allocate loop	analyze_start
-table/f1/analyze.c	callback	sift_tbl_scan_analyze_next_tuple
-table/f1/analyze.c	callback loop	sift_tbl_index_build_range_scan
-table/f1/analyze.c	callback read	sift_tbl_scan_analyze_next_block
-table/f1/analyze.c	loop	analyze_group_vblock analyze_load_vblock index_build_attrs
-table/f1/analyze.c	loop*2	analyze_next_tuple build_chain
-table/f1/bulk.c	allocate loop*3	sift_tbl_bulk_copy
-table/f1/bulk.c	allocate*2	bulk_end_segment
-table/f1/bulk.c	allocate*3	sift_tbl_bulk_begin
-table/f1/bulk.c	callback loop	bulk_publish
-table/f1/bulk.c	loop	bulk_same_layout
-table/f1/bulk.c	loop*2	bulk_segment bulk_wbuf
-table/f1/cost.c	callback	bitmap_cost f1_set_rel_pathlist
-table/f1/cost.c	loop	vector_price
-table/f1/feed.c	allocate loop*4	path_zones
-table/f1/feed.c	allocate*2	path_wbuf
-table/f1/feed.c	allocate*2 loop	page_rows
-table/f1/feed.c	loop	seg_leaf sift_tbl_path_stats
-table/f1/feed.c	loop*2	row_path_ovf sift_tbl_wbuf_batch
-table/f1/feed.c	loop*5	path_wbuf_ovf
-table/f1/fetch.c	allocate callback	sift_tbl_index_fetch_begin
-table/f1/fetch.c	allocate*2 loop*3	bitmap_lazy_page
-table/f1/fetch.c	callback	sift_tbl_filter_page sift_tbl_index_fetch_end sift_tbl_index_fetch_reset sift_tbl_index_fetch_tuple sift_tbl_scan_sample_next_block sift_tbl_tuple_fetch_row_version sift_tbl_tuple_satisfies_snapshot sift_tbl_tuple_tid_valid
-table/f1/fetch.c	callback loop	sift_tbl_index_delete_tuples
-table/f1/fetch.c	callback loop*2	sift_tbl_scan_sample_next_tuple sift_tbl_tuple_get_latest_tid
-table/f1/fetch.c	loop	chain_dead chain_visible fetch_visible page_rows sift_tbl_scan_bitmap_next_tuple
-table/f1/fetch.c	loop*2	bitmap_chains bitmap_group_page next_row
-table/f1/fetch.c	loop*4	sift_tbl_filter_page_vers
-table/f1/freeze.c	allocate loop	merge_smallest sift_tbl_drop_dead_groups sift_tbl_freeze_groups sift_tbl_merge
-table/f1/freeze.c	allocate loop*4	merge_adjacent
-table/f1/freeze.c	allocate*2	runs_add
-table/f1/freeze.c	allocate*3 loop*2	group_final unfrozen_live_rows
-table/f1/freeze.c	allocate*4 loop*2	sift_tbl_aborted_runs
-table/f1/freeze.c	callback loop*2	freeze_groups_swap
-table/f1/freeze.c	loop	merge_most_dead sift_tbl_group_bulkdelete sift_tbl_group_live_rows unit_aborted_runs unit_has_live
-table/f1/funcs.c	loop sql	sift_table_segments
-table/f1/funcs.c	sql	sift_table_layouts sift_table_maintain sift_table_space
-table/f1/gscan/cache.c	allocate*7 loop*3	cache_superblock
-table/f1/gscan/cache.c	loop	fetch_bytes
-table/f1/gscan/cache.c	loop*2	fetch_fit fetch_scan gscan_find unit_load
-table/f1/gscan/cache.c	loop*3	sift_tbl_gscan_block
-table/f1/gscan/gscan.c	allocate loop*2	src_map
-table/f1/gscan/gscan.c	allocate*2	gscan_rowver
-table/f1/gscan/gscan.c	allocate*2 loop	unit_start
-table/f1/gscan/gscan.c	allocate*2 loop*2	units_list
-table/f1/gscan/gscan.c	allocate*9 loop*3	sift_tbl_gscan_begin
-table/f1/gscan/gscan.c	loop	gscan_park next_unit sift_tbl_gscan_next sift_tbl_gscan_prev unit_goto
-table/f1/gscan/gscan.c	loop*2	point_dir
-table/f1/gscan/row.c	loop	exc_find fill_attrs row_tuple win_move
-table/f1/keyidx.h	allocate*2 loop*2	keyidx_put
-table/f1/keyidx.h	loop	keyidx_find
-table/f1/keyorder.c	allocate loop*2	sift_tbl_key_state
-table/f1/keyorder.c	loop	sift_tbl_key_order sift_tbl_key_order_check
-table/f1/load/load.c	allocate	stream_begin stream_end_segment
-table/f1/load/load.c	allocate*2	sift_tbl_load_wanted
-table/f1/load/load.c	callback	reserve_vblocks
-table/f1/load/load.c	loop	end_run put_row
-table/f1/load/load.c	loop*2	sift_tbl_load_row
-table/f1/load/refusal.c	loop*3	load_row_work_unsafe_in_parallel_mode row_expressions_call_user_function
-table/f1/load/ring.c	allocate loop	ring_reap
-table/f1/load/ring.c	allocate*2 loop	load_ring_start
-table/f1/load/ring.c	loop	load_ring_take_slot
-table/f1/load/ring.c	loop*2	load_ring_stop ring_claim sift_tbl_load_ring_worker
-table/f1/load/ring.c	loop*3	load_ring_hand_over
-table/f1/load/write.c	allocate*2 loop*2	load_write_group
-table/f1/load/write.c	callback loop	load_publish_groups
-table/f1/load/write.c	loop	load_lock_with_room load_publish_all take_groups
-table/f1/mvcc.c	allocate	hops_of
-table/f1/mvcc.c	callback loop	sift_tbl_f1_chain_end
-table/f1/mvcc.c	loop	ended_by sift_tbl_chain_skip sift_tbl_del_state sift_tbl_deleted_by_self
-table/f1/net.c	loop	sift_tbl_net_refresh
-table/f1/options.c	allocate	sift_tbl_opts_load
-table/f1/options.c	allocate loop	sift_tbl_option_names_array
-table/f1/options.c	callback	sift_tbl_f1_option_default
-table/f1/options.c	callback loop	sift_tbl_f1_option_names
-table/f1/options.c	loop	config_delete config_get opt_find opt_require
-table/f1/options.c	loop sql	sift_table_options
-table/f1/options.c	sql	sift_table_get_option sift_table_option_names sift_table_option_stored sift_table_option_values_trg sift_table_reset_option sift_table_set_option sift_tblref_in sift_tblref_out
-table/f1/promote.c	allocate*2 loop*2	seal_segment
-table/f1/promote.c	loop	promote_sealed sift_tbl_settle
-table/f1/promote.c	loop*2	seg_class
-table/f1/reader.c	allocate callback	tbl_open
-table/f1/reader.c	allocate loop*2	tbl_load_state
-table/f1/reader.c	allocate*2 loop	part_open
-table/f1/reader.c	allocate*7 loop*3	sift_f1_tbl_init
-table/f1/reader.c	callback	sift_f1_tbl_begin sift_f1_tbl_live sift_f1_tbl_nsb sift_f1_tbl_select sift_f1_tbl_source_layout sift_f1_tbl_tids sift_f1_tbl_vet sift_f1_tbl_vet_needed sift_f1_tbl_view_export sift_f1_tbl_view_size tbl_filter_types tbl_unit_agg tbl_unit_head tbl_unit_hist tbl_unit_presence tbl_unit_rollup tbl_unit_rows tbl_unit_seg
-table/f1/reader.c	callback loop	sift_f1_tbl_close tbl_pruned
-table/f1/reader.c	callback loop*2	sift_f1_tbl_next
-table/f1/reader.c	loop	begin_window drop_wbuf part_col wbuf_fed wbuf_has wbuf_window
-table/f1/reader_meta.c	allocate*2 callback loop*2	sift_f1_tbl_layout
-table/f1/reader_meta.c	callback	sift_f1_tbl_preagg
-table/f1/reader_meta.c	callback loop	sift_f1_tbl_stats
-table/f1/reader_meta.c	loop	exact_share row_share
-table/f1/reader_read.c	allocate loop	sift_f1_tbl_absent
-table/f1/reader_read.c	allocate*2	absent_dict
-table/f1/reader_read.c	allocate*3 loop	wide_entry
-table/f1/reader_read.c	allocate*4 loop*2	sift_f1_tbl_wide_read
-table/f1/reader_read.c	callback	sift_f1_tbl_dict_match sift_f1_tbl_filter_text sift_f1_tbl_read
-table/f1/reader_read.c	loop	read_absent read_presence
-table/f1/scan.c	allocate	scan_open_state
-table/f1/scan.c	allocate*2	par_image_build
-table/f1/scan.c	allocate*2 callback	sift_tbl_scan_begin
-table/f1/scan.c	callback	sift_tbl_parallelscan_estimate sift_tbl_parallelscan_initialize sift_tbl_parallelscan_reinitialize sift_tbl_scan_end sift_tbl_scan_getnextslot sift_tbl_scan_rescan sift_tbl_scan_set_tidrange
-table/f1/scan.c	loop	groups_step scan_load_vblock scan_next_slot scan_next_unit scan_next_version scan_prev_unit scan_prev_version snapshot_segments
-table/f1/scan.c	loop*2	scan_load_ordinal
-table/f1/scan.c	read	load_page
-table/f1/seg.c	allocate	image_datum image_of value_out
-table/f1/seg.c	allocate loop*3	declared_paths
-table/f1/seg.c	allocate*2 loop	layout_policy row_in
-table/f1/seg.c	allocate*4 loop*4	layout_build_for
-table/f1/seg.c	callback	sift_tbl_f1_paths_check
-table/f1/seg.c	loop sql	sift_table_paths_check
-table/f1/seg.c	loop*3	sift_tbl_pagg_spec
-table/f1/seg.c	sql	sift_table_ddl_check
-table/f1/seg_int.h	allocate	gcache_of
-table/f1/seg_int.h	loop	any_vers
-table/f1/slot.c	callback	sift_slot_getsomeattrs sift_slot_getsysattr sift_slot_is_current_xact_tuple slot_copy_heap_tuple slot_copy_minimal_tuple slot_copyslot slot_materialize slot_release
-table/f1/slot.c	callback loop	slot_clear
-table/f1/slot.c	loop	own_values
-table/f1/store.c	allocate	sift_tbl_wbuf_copy
-table/f1/store.c	allocate loop*3	sift_tbl_refresh_full
-table/f1/store.c	allocate*4	sift_tbl_rel
-table/f1/store.c	callback	init_dir sift_tbl_nvblocks
-table/f1/store.c	loop	cache_exit cache_oldest_ent cache_xact
-table/f1/store_int.h	loop	find_seg
-table/f1/vacuum/copy.c	allocate loop	copy_sorted
-table/f1/vacuum/copy.c	allocate loop*2	copy_key_sorted
-table/f1/vacuum/copy.c	allocate loop*3	validate_merge
-table/f1/vacuum/copy.c	callback	sift_tbl_relation_copy_for_cluster
-table/f1/vacuum/copy.c	callback loop*2	sift_tbl_index_validate_scan
-table/f1/vacuum/copy.c	loop	copy_index_order copy_scan validate_root
-table/f1/vacuum/maint.c	loop	maint_worker removable_tombs settle_due
-table/f1/vacuum/vacuum.c	allocate callback	sift_tbl_relation_vacuum
-table/f1/vacuum/vacuum.c	allocate*2	tid_push
-table/f1/vacuum/vacuum.c	loop	batch_drain chain_dead group_dead in_wbuf merge_steps note_groups note_passed tomb_changes vacuum_cleanup
-table/f1/vacuum/vacuum.c	loop write	vacuum_page
-table/f1/vacuum/vacuum.c	loop*2	relocate_page
-table/f1/vacuum/vacuum.c	loop*3	vacuum_rows
-table/f1/verify.c	allocate loop	step_directory tbl_verify
-table/f1/verify.c	callback	sift_tbl_f1_check
-table/f1/verify.c	sql	sift_table_verify
-table/f1/vers.c	allocate*3 loop	ver_group
-table/f1/vers.c	allocate*6 loop*2	sift_tbl_vers_build
-table/f1/vers.c	loop	sift_tbl_vers_rowver vers_find
-table/f1/vers.c	loop*3	ver_groups_prune
-table/f1/wbpage.c	loop	sift_tbl_load_vblock_in
-table/f1/wbuf.c	allocate loop	sift_tbl_rec_tuple
-table/f1/wbuf.c	allocate loop*2 write	write_overflow
-table/f1/wbuf.c	callback	swap_wbuf
-table/f1/wbuf.c	callback loop	set_wide_format
-table/f1/wbuf.c	loop	claim_page sift_tbl_append sift_tbl_close_wbuf
-table/f1/wbuf.c	loop write	sift_tbl_rec_flag
-table/f1/wbuf.c	loop*2	fetch_row
-table/f1/wbuf.c	write*2	create_wbuf
-table/f2/am.c	allocate	snapshot_before
-table/f2/am.c	allocate callback loop*3	sift_tbl_f2_index_validate_scan
-table/f2/am.c	allocate loop*3	write_deletes
-table/f2/am.c	allocate*2	hide_writer put_version
-table/f2/am.c	callback	sift_tbl_f2_relation_copy_for_cluster sift_tbl_f2_relation_estimate_size sift_tbl_f2_relation_needs_toast_table sift_tbl_f2_relation_nontransactional_truncate sift_tbl_f2_relation_size sift_tbl_f2_slot_callbacks
-table/f2/am.c	callback loop	sift_tbl_f2_index_build_range_scan sift_tbl_f2_relation_copy_data sift_tbl_f2_relation_set_new_filelocator
-table/f2/am.c	loop	copy_readable copy_versions key_after rewrite_row
-table/f2/blob.c	allocate	checked_ref compressed new_ref read_stored
-table/f2/blob.c	allocate callback	sift_tbl_blob_read
-table/f2/blob.c	allocate callback loop	sift_tbl_blob_spill_rows
-table/f2/blob.c	allocate*3 loop	write_values
-table/f2/blob.c	callback	sift_tbl_blob_reclaim
-table/f2/blob.c	callback loop	sift_tbl_blob_release_ref
-table/f2/blob.c	loop	take_pages
-table/f2/blob.c	loop*2	write_pages
-table/f2/blob.c	loop*2 read	read_extents
-table/f2/bulk_ins.c	allocate*5	bulk_state
-table/f2/bulk_ins.c	loop	bulk_pack row_bytes_of sift_tbl_f2_bulk_insert
-table/f2/chain_cache.c	allocate	chain_init
-table/f2/chain_cache.c	allocate*2	log_resize
-table/f2/chain_cache.c	loop	cd_entries_fit cd_index_page chain_invalidate index_reserve index_slot sift_col_delta_log_fits
-table/f2/chain_cache.c	loop*2	pd_load
-table/f2/chain_cache.c	read	stamp_read
-table/f2/col_delta/cddir_xlog.c	allocate loop	sift_col_delta_sorted_gens
-table/f2/col_delta/cddir_xlog.c	loop	sift_col_delta_view_tail
-table/f2/col_delta/cddir_xlog.c	write*2	sift_cddir_xlog_append_redo
-table/f2/col_delta/cddir_xlog.c	write*5	sift_cddir_xlog_append
-table/f2/col_delta/compact.c	allocate	sift_col_delta_carry_begin sift_col_delta_fold_apply sift_col_delta_pass_begin
-table/f2/col_delta/compact.c	allocate*2	seen_patch
-table/f2/col_delta/compact.c	allocate*5 loop*3	walk_back
-table/f2/col_delta/compact.c	loop	carry_put in_sorted page_recs record_overwritten
-table/f2/col_delta/compact.c	loop*2	sift_col_delta_carry_feed stream_records
-table/f2/col_delta/dir.c	allocate loop	disk_commit_anchor disk_release_blks_quiet
-table/f2/col_delta/dir.c	allocate loop*2	sift_col_delta_chain_extents
-table/f2/col_delta/dir.c	allocate*2	disk_track_blk
-table/f2/col_delta/dir.c	callback	disk_append_head disk_dir_data_head disk_dir_promote disk_new_page disk_reserve_gens
-table/f2/col_delta/dir.c	callback loop	disk_dir_add
-table/f2/col_delta/dir.c	loop	batches_tail_bits disk_has_alloc parts_xid_range sift_cddir_page_check
-table/f2/col_delta/dir.c	read	dir_buffer lock_tail_buf
-table/f2/col_delta/dir.c	read*2	append_in_place
-table/f2/col_delta/epq.c	allocate	wrap_mt
-table/f2/col_delta/epq.c	allocate*2	sift_epq_ack_record
-table/f2/col_delta/epq.c	callback	scope_gone
-table/f2/col_delta/epq.c	callback loop	epq_executor_start
-table/f2/col_delta/epq.c	loop	epq_scope_clear mt_targets_sift
-table/f2/col_delta/flush.c	allocate	append_locked
-table/f2/col_delta/flush.c	allocate loop	fallback_key
-table/f2/col_delta/flush.c	allocate loop*2	staged_delta_pages
-table/f2/col_delta/flush.c	allocate loop*3	fallback_set_tid
-table/f2/col_delta/flush.c	allocate*2 loop*3	table_fallback
-table/f2/col_delta/flush.c	callback	sift_col_delta_stage_event
-table/f2/col_delta/flush.c	loop	fallback_cur_tid gens_of release_run relocate_stale run_still_placed
-table/f2/col_delta/flush.c	loop*2	flush_stage run_batch
-table/f2/col_delta/fold.c	allocate callback	fold_commit
-table/f2/col_delta/fold.c	allocate loop	trail_extents
-table/f2/col_delta/fold.c	allocate loop*3	place_rows
-table/f2/col_delta/fold.c	allocate*2 loop	trail_finish
-table/f2/col_delta/fold.c	allocate*4 callback	fold_open
-table/f2/col_delta/fold.c	callback	fold_finish fold_folds_granule fold_folds_part fold_prepare trail_page
-table/f2/col_delta/fold.c	callback loop	fold_apply fold_row_tids
-table/f2/col_delta/fold.c	loop	flat_blocks note_rec_leaves part_scale place_hashed placed_twice prepared_holds trail_same_prefix trail_summarize
-table/f2/col_delta/fold.c	loop*2	survey
-table/f2/col_delta/fold_idx.c	allocate loop	sift_col_delta_patch_widened
-table/f2/col_delta/fold_idx.c	allocate*2 loop	fold_bit_set sift_col_delta_fold_idx_add
-table/f2/col_delta/fold_idx.c	allocate*6 loop	sift_col_delta_fold_idx_new
-table/f2/col_delta/fold_idx.c	loop*3	sift_col_delta_fold_idx_gran
-table/f2/col_delta/foreign.c	allocate	log_open
-table/f2/col_delta/foreign.c	allocate loop	log_merge
-table/f2/col_delta/foreign.c	allocate loop*2	sift_col_delta_foreign_writers
-table/f2/col_delta/foreign.c	allocate*2	runs_push
-table/f2/col_delta/foreign.c	loop	log_forget_settled runs_from
-table/f2/col_delta/foreign.c	loop*2	log_visit
-table/f2/col_delta/io.c	allocate	sift_col_delta_chain_out_begin
-table/f2/col_delta/io.c	callback	op_in_progress op_is_current read_dir_page read_page
-table/f2/col_delta/io.c	loop	diff_row live_attrs time_flag_of writers_of_chain
-table/f2/col_delta/io.c	loop*2	sift_col_delta_protected_attrs
-table/f2/col_delta/io.c	loop*3	protect_declared
-table/f2/col_delta/io.c	read	read_typed
-table/f2/col_delta/mapcache.c	allocate	collect_news mapcache_init slot_part_map_set writers_add
-table/f2/col_delta/mapcache.c	allocate*2 loop	news_for_gen
-table/f2/col_delta/mapcache.c	loop	news_free_gens slot_build writers_merge
-table/f2/col_delta/mapcache.c	loop*2	settled_xid slot_settled_for
-table/f2/col_delta/point.c	allocate loop	sift_col_delta_index_pages
-table/f2/col_delta/point.c	allocate*3 loop*3	sift_col_delta_point
-table/f2/col_delta/point.c	loop	visit_page
-table/f2/col_delta/point.c	loop*2	matches
-table/f2/col_delta/scan.c	allocate*2	scan_part_get sift_col_delta_scan_begin
-table/f2/col_delta/scan.c	callback	patch_decoded scan_release
-table/f2/col_delta/scan.c	loop	scan_granule sift_col_delta_scan_set_attnums
-table/f2/col_delta/scan.c	read	map_key_now
-table/f2/col_delta/watch.c	allocate	sift_col_delta_watch_read
-table/f2/col_delta/watch.c	allocate loop*2	walk_flat
-table/f2/col_delta/watch.c	loop	walk_dir
-table/f2/col_delta/watch.c	loop*2	sift_col_delta_walk_reverse
-table/f2/col_delta/xlog.c	write	log_append
-table/f2/col_delta/xlog.c	write*2	append_generic sift_col_delta_append_redo sift_col_delta_xlog_append
-table/f2/cost_hook.c	callback	f2_index_costestimate
-table/f2/cost_hook.c	loop	price_fetches
-table/f2/ddl.c	allocate	declare_preagg
-table/f2/ddl.c	allocate loop	sift_tbl_f2_column_identities
-table/f2/ddl.c	allocate*10 callback loop	sift_tbl_f2_build_col_map
-table/f2/ddl.c	allocate*10 loop*2	define_leaves_from
-table/f2/ddl.c	allocate*2 loop*3	map_leaves
-table/f2/ddl.c	callback	sift_tbl_f2_ddl_after
-table/f2/ddl.c	callback loop	sift_tbl_f2_ddl_before
-table/f2/ddl.c	loop	check_drop_column define_time_columns hot_blocking_attrs sift_tbl_f2_adopt_layout sift_tbl_f2_flush_all_slabs type_change_rewrites unique_indexes
-table/f2/defaults.c	allocate loop	widen_defaults
-table/f2/defaults.c	allocate*2 callback loop*2	sift_tbl_f2_build_col_remap
-table/f2/defaults.c	loop	defaults_of_desc
-table/f2/dml.c	allocate loop	key_of_slot
-table/f2/dml.c	allocate*2	stage_version
-table/f2/dml.c	allocate*2 loop	tid_touch
-table/f2/dml.c	callback	sift_tbl_f2_finish_bulk_insert sift_tbl_f2_tuple_complete_speculative sift_tbl_f2_tuple_insert sift_tbl_f2_tuple_insert_speculative
-table/f2/dml.c	callback loop	sift_tbl_f2_multi_insert
-table/f2/dml.c	loop	key_intact sift_tbl_tid_written tid_exit tid_subxact_end tid_xact_end
-table/f2/dml.c	loop*2	publish_batch
-table/f2/dml.c	write	vblock_chunk
-table/f2/fetch.c	allocate	snap_key_set
-table/f2/fetch.c	allocate*2	fetch_new
-table/f2/fetch.c	callback	sift_tbl_f2_index_fetch_begin sift_tbl_f2_index_fetch_end sift_tbl_f2_index_fetch_reset
-table/f2/fetch.c	loop	fetch_one packed_hit sift_tbl_f2_fetch_filter_page sift_tbl_f2_store_locked_row
-table/f2/gcache.c	allocate	bcache_init fcache_init gcache_init sift_f2_gcache_frame_new
-table/f2/gcache.c	allocate*3	frame_copy
-table/f2/gcache.c	allocate*4 loop	frame_get
-table/f2/gcache.c	loop	bcache_evict_all fcache_evict_all gcache_evict_to granule_bytes
-table/f2/lock/2pc.c	loop	sift_lock_2pc_mark_prepared sift_lock_2pc_probe
-table/f2/lock/esc.c	allocate	lock_of
-table/f2/lock/esc.c	allocate*2 loop	grow_locks
-table/f2/lock/esc.c	allocate*3 loop	grow_sublog
-table/f2/lock/esc.c	loop	absorb_partitions find_lock index_lock shm_init sub_find take_coarse
-table/f2/lock/esc.c	loop*2	dir_apply sift_esc_pre_prepare sift_esc_xact_end
-table/f2/lock/esc.c	loop*3	drop_sub_records
-table/f2/lock/fast_intent.c	allocate	dir_buf
-table/f2/lock/fast_intent.c	callback	esc_shmem_request
-table/f2/lock/fast_intent.c	loop	dir_copy free_slot holder_in_the_way proc_active
-table/f2/lock/fast_intent.c	loop*2	proc_conflict sift_esc_dir_drop sift_fast_intent_release_all slot_read
-table/f2/lock/fast_intent.c	loop*3	sift_esc_dir_reap sift_fast_intent_conflict
-table/f2/lock/fast_intent.c	loop*6	sift_fast_intent_init
-table/f2/lock/lock.c	loop	abort_sweep_entry held_entry own_mode reclaim_kept set_staged settle_all settle_locked settle_window sift_tbl_rowlock_acquire sift_tbl_rowlock_lower sift_tbl_rowlock_subxact_callback sift_tbl_rowlock_xact_callback spill_prepare_cb sweep_all table_idle_slot
-table/f2/lock/lock.c	loop*2	retag_holder sift_rowlock_release_tier1
-table/f2/lock/lock.c	loop*7	settle_batch
-table/f2/lock/mxid.c	allocate loop	sift_mx_lowered sift_mx_read
-table/f2/lock/mxid.c	loop	answer_of sift_ask_answer sift_ask_running sift_hold_add sift_hold_ask sift_hold_conflict sift_hold_drop_ended sift_hold_held_mode sift_mx_conflict sift_mx_held_mode sift_mx_live
-table/f2/lock/ovf.c	loop	remove_from_root root_linear_find sift_rowlock_free_emptied sift_rowlock_table_init tag_of
-table/f2/lock/ovf.c	loop*2	find_tagged root_drain_all root_maybe_shrink
-table/f2/lock/ovf.c	loop*3	sift_rowlock_sweep
-table/f2/lock/ovf_hash.h	loop	ovf_hash_find ovf_hash_insert
-table/f2/lock/ovf_hash.h	loop*3	ovf_hash_rebuild
-table/f2/lock/row.c	loop	lock_row sift_tbl_f2_tuple_lock
-table/f2/lock/spill.c	allocate loop write	sift_rowlock_spill_write_run
-table/f2/lock/spill.c	allocate*2 loop*3	sift_rowlock_spill_consume_batches
-table/f2/lock/spill.c	allocate*4 loop*2	sift_rowlock_spill_merge_batches
-table/f2/lock/spill.c	loop	sift_rowlock_spill_reset
-table/f2/lock/spill.c	loop*2	spill_next_key
-table/f2/lock/spill.c	read	cursor_refill
-table/f2/lock/spill.c	write	spill_flush_keep
-table/f2/lock/staged.c	allocate loop*3	forget_written
-table/f2/lock/staged.c	allocate*2 callback loop	sift_tbl_rowlock_staged_written
-table/f2/lock/staged.c	loop	probe_staged
-table/f2/lock/touched.c	allocate loop	reindex sift_touched_sub_of touched_spill_to_disk
-table/f2/lock/touched.c	allocate*2 loop	owner_of sub_list_for_add
-table/f2/lock/touched.c	allocate*3	reserve_row
-table/f2/lock/touched.c	loop	ix_put ix_slot_of sift_touched_promote sift_touched_trim sub_list
-table/f2/lock/touched.c	loop*2	ix_delete_slot touched_at
-table/f2/lock/vacuum_mxid.c	loop*2	sift_tbl_rowlock_vacuum_mxid
-table/f2/mvcc.c	allocate loop*2	sift_tbl_f2_pending_index_head
-table/f2/mvcc.c	allocate*2	page_pdel_new
-table/f2/mvcc.c	loop	count_set filter_granule page_pdel_get pending_dead select_all set_offsets sift_tbl_f2_filter_page sift_tbl_f2_vis_failed_inserts sift_tbl_f2_vis_inserts
-table/f2/mvcc.c	loop*3	sift_tbl_f2_vis_deletes
-table/f2/ops.c	callback	check_diagnostic options_unapplied row_ends tbl_reset_shred_keys
-table/f2/ops.c	callback loop	tbl_key_leaf
-table/f2/ops.c	loop	keyed_partition
-table/f2/options.c	callback	sift_tbl_f2_load_options sift_tbl_f2_option_check_set sift_tbl_f2_option_default sift_tbl_f2_option_known sift_tbl_f2_option_names_array
-table/f2/options.c	loop	auto_key_attr key_order_ok scope_ok sift_tbl_f2_apply_key_order sift_tbl_f2_option_check
-table/f2/page.c	allocate	sift_tbl_f2_page_open
-table/f2/page.c	allocate*2 loop	page_cb
-table/f2/page.c	loop	first_row_from page_clear page_load sift_tbl_f2_scan_page_seek
-table/f2/page.c	loop*2	page_sort
-table/f2/paths.c	allocate loop	attr_paths_distinct part_has_paths
-table/f2/paths.c	allocate loop*2	paths_distinct
-table/f2/paths.c	callback	sift_tbl_f2_paths_changed sift_tbl_f2_paths_check
-table/f2/paths.c	loop	sift_tbl_f2_add_path_leaves sift_tbl_f2_path_leaf_count validate_paths_spec
-table/f2/paths.c	loop*2	append_table_paths sift_tbl_f2_paths_ready
-table/f2/row/pack.c	allocate	pack_block sift_row_pack_row
-table/f2/row/pack.c	allocate loop	raw_block
-table/f2/row/pack.c	allocate*3 loop	sift_row_pack_read_block
-table/f2/row/pack.c	allocate*3 loop*2	sift_row_pack_build
-table/f2/row/pack.c	loop	column_layout place_values tags_clear
-table/f2/row/pack.c	loop*2	sift_row_pack_check
-table/f2/row/pack.c	loop*3	append_row
-table/f2/row/state.c	loop	pending_state sift_tbl_f2_index_delete_tuples sift_tbl_f2_tuple_get_latest_tid
-table/f2/sample.c	allocate	sift_tbl_f2_scan_sample_next_block span_push
-table/f2/sample.c	allocate loop*2	sample_sparse_part
-table/f2/sample.c	allocate*2 loop*5	sample_init
-table/f2/sample.c	loop	sample_vblock sift_tbl_f2_scan_bitmap_next_tuple sift_tbl_f2_scan_sample_next_tuple
-table/f2/scan.c	allocate	claim_span
-table/f2/scan.c	allocate loop	sift_tbl_f2_parallelscan_estimate
-table/f2/scan.c	allocate loop*3	validate_parts
-table/f2/scan.c	allocate*3	sift_tbl_f2_scan_begin
-table/f2/scan.c	callback	sift_tbl_f2_scan_end sift_tbl_f2_tuple_tid_valid
-table/f2/scan.c	callback loop	sift_tbl_f2_parallelscan_initialize
-table/f2/scan.c	loop	clip_to_tid_range cursor_take next_granule next_source scan_analyze_next seek_window sift_tbl_f2_scan_analyze_next_block
-table/f2/scan.c	loop*2	list_units next_selected sift_tbl_f2_validate_window
-table/f2/scan.c	loop*3	scan_next
-table/f2/scan_parallel.c	callback	sift_tbl_f2_parallelscan_reinitialize
-table/f2/scan_parallel.c	loop	scan_read_directory
-table/f2/scan_parallel.c	loop*2	sift_scan_freeze_parts sift_scan_next_partition
-table/f2/scan_prune.c	allocate	wrap_exec_node
-table/f2/scan_prune.c	allocate loop	prune_of
-table/f2/scan_prune.c	callback	par_hook_gone prune_executor_start
-table/f2/scan_prune.c	loop*2	sift_tbl_f2_prune_rows
-table/f2/slot.c	allocate	hold_part_map slot_source str_image_datum
-table/f2/slot.c	allocate loop	store_source
-table/f2/slot.c	callback	f2_slot_getsomeattrs f2_slot_getsysattr f2_slot_is_current_xact_tuple holder_release sift_f2_slot_getattr_single slot_clear slot_copy_heap_tuple slot_copy_minimal_tuple slot_copyslot slot_init slot_materialize
-table/f2/slot.c	callback loop	slot_release
-table/f2/slot.c	loop	fill_atts
-table/f2/upgrade.c	sql	sift_upgrade_table
-table/f2/vac_order.c	allocate*9 loop*10	sift_vac_order_chunks
-table/f2/vac_order.c	loop	seg_min upper_bound_lo
-table/f2/vac_runs.c	allocate loop*2	sift_vac_runs_finish
-table/f2/vac_runs.c	loop	sift_vac_runs_add vac_finish_sort
-table/f2/vac_runs.c	loop*4	vac_merge_runs
-table/f2/vac_runs.c	read write	vac_tree_node
-table/f2/vac_stage.c	allocate loop	sift_vac_stage
-table/f2/vac_stage.c	loop	keep_parts stage_chunks stage_window
-table/f2/vac_stage.c	loop*2	vac_classify_parts
-table/f2/vacuum.c	allocate*2	grow_tids
-table/f2/vacuum.c	allocate*2 loop	collect_part
-table/f2/vacuum.c	allocate*3 loop	settle_partition
-table/f2/vacuum.c	allocate*3 loop*4	sift_vac_compact_chunks
-table/f2/vacuum.c	callback loop	sift_tbl_f2_vacuum_dead_tids
-table/f2/vacuum.c	loop	collect_all compact_planned flush_batch recompute_oldest
-table/f2/vacuum.c	loop read	chain_oldest
-table/f2/vacuum.c	loop*2	batch_store collect_partition partition_oldest
-table/f2/vacuum.c	loop*3	granule_dead
-table/f2/vacuum.c	read	dv_oldest
-table/f2/vacuum.c	write	store_oldest_active
-table/f2/vacuum_fold.c	allocate loop	fold_partition
-table/f2/vacuum_fold.c	loop	sift_tbl_f2_fold_col_deltas
-table/f2/vm/clear.c	allocate*2 loop	vm_record_locked
-table/f2/vm/clear.c	loop	sift_vm_words_mark
-table/f2/vm/clear.c	loop*2	vm_clear_release
-table/f2/vm/clear.c	loop*6	sift_tbl_vm_clear_ranges
-table/f2/vm/lease.c	allocate	leases_init
-table/f2/vm/lease.c	loop	leases_prune
-table/f2/vm/meta.c	allocate loop*2	sift_vm_col_delta_newest
-table/f2/vm/meta.c	write	vm_store
-table/f2/vm/orphan.c	allocate loop	sift_vm_orphan_gaps
-table/f2/vm/orphan.c	loop	sift_vm_swept_find
-table/f2/vm/orphan_count.c	callback	sift_tbl_vm_orphan_dropping
-table/f2/vm/recycle.c	allocate loop*2	sift_tbl_vm_recycle_sweep
-table/f2/vm/recycle.c	loop	confirm_mutate_cb pool_push_excluding_resv pop_mutate_cb push_batch_mutate_cb sift_tbl_vm_recycle_resv_floor
-table/f2/vm/recycle.c	loop*2	pool_insert_run_raw
-table/f2/vm/vm.c	allocate	window_make
-table/f2/vm/vm.c	allocate loop	count_window sift_tbl_vm_orphan_prep
-table/f2/vm/vm.c	allocate loop*2	span_of_tids
-table/f2/vm/vm.c	allocate loop*3	sift_tbl_vm_vacuum_opts
-table/f2/vm/vm.c	allocate*2	partial_add span_add
-table/f2/vm/vm.c	allocate*2 loop	orphan_live
-table/f2/vm/vm.c	allocate*2 loop*3	sweep_clean
-table/f2/vm/vm.c	loop	plan_partition spans_coalesce sweep_orphans vm_plan_start
-table/f2/vm/vm.c	loop*2	count_part mark_live_part plan_relation publish_page publish_partial sweep_disjoint sweep_next_base
-table/f2/vm/vm.c	loop*5	set_page
-table/utility.c	callback	tbl_utility
-table/utility.c	loop	check_new_partitions ddl_indexes
-table/utility.c	sql	sift_derived_ddl
-table/utility/build.c	loop	reindex_ready_indexes
-table/utility/rebind.c	allocate callback loop	read_rebuilt
-table/utility/rebind.c	loop	sift_tbl_rebind_rebuilt
-table/utility/validate.c	allocate	builds_context sift_concurrent_validation_remember
-table/utility/validate.c	callback	forget_build forget_builds restore_heapam validate_scan
-table/wal.c	allocate loop	identity_of_values sift_tbl_slot_values
-table/wal.c	allocate*2	sift_tbl_old_key
-table/wal.c	callback	tbl_decode tbl_desc tbl_identify tbl_redo
-table/wal.c	loop	any_slot_decodes sift_tbl_slot_values_free
-table/wal.c	sql	sift_tbl_rmgr_registered
-table/wal.c	write	sift_tbl_log_key
+table/f1/aux_pg.c	allocate loop	tbl_verify_run
+table/f1/aux_pg.c	allocate loop*2	sift_tbl_key_state
+table/f1/aux_pg.c	allocate*2 loop	feed_page_rows
+table/f1/aux_pg.c	allocate*2 loop*8	sift_tbl_bulk_copy
+table/f1/aux_pg.c	allocate*3	sift_tbl_bulk_begin
+table/f1/aux_pg.c	allocate*6 loop*8	sift_tbl_path_stats
+table/f1/aux_pg.c	loop	sift_tbl_key_order sift_tbl_key_order_check sift_tbl_settle
+table/f1/aux_pg.c	loop sql	sift_table_segments
+table/f1/aux_pg.c	loop*2	feed_row_ovf sift_tbl_wbuf_batch
+table/f1/aux_pg.c	sql	sift_table_layouts sift_table_maintain sift_table_space
+table/f2/col_delta/dir_pg.c	allocate	sift_col_delta_fold_apply
+table/f2/col_delta/dir_pg.c	loop	sift_col_delta_view_tail
+table/f2/col_delta/dir_pg.c	write*14	R3_FN
+table/f2/col_delta/dir_pg_ext.c	allocate loop	disk_commit_anchor disk_release_blks_quiet
+table/f2/col_delta/dir_pg_ext.c	allocate*2	disk_track_blk
+table/f2/col_delta/dir_pg_ext.c	callback	disk_append_head disk_dir_add disk_dir_data_head disk_dir_promote disk_new_page disk_reserve_gens
+table/f2/col_delta/dir_pg_ext.c	loop write	dd_op
+table/f2/col_delta/dir_pg_ext.c	read	dir_buf_c lock_tail_buf_c
+table/f2/col_delta/dir_pg_ext.c	read*2	append_in_place_c
+table/f2/col_delta/dir_pg_ext.c	write	fmt_dir_pg_gen
+table/f2/col_delta/exec_pg.c	allocate*3 loop*4 read	R3_FN
+table/f2/col_delta/exec_pg.c	callback	patch_decoded_c
+table/f2/col_delta/exec_pg.c	loop	sift_col_delta_writers_of
+table/f2/col_delta/exec_pg.c	loop*5	sift_col_delta_protected_attrs
+table/f2/col_delta/pg_bridge.c		sift_col_delta_fold_idx_gran_state
+table/f2/col_delta/pg_bridge.c	allocate	sift_epq_ack_record
+table/f2/col_delta/pg_bridge.c	allocate loop	epq_walk_plan sift_col_delta_patch_widened
+table/f2/col_delta/pg_bridge.c	callback	epq_scope_gone
+table/f2/col_delta/pg_bridge.c	callback loop	epq_executor_start
+table/f2/col_delta/pg_bridge.c	loop	sift_col_delta_fold_idx_part_digest sift_col_delta_fold_place_hashed
+table/f2/ddl_pg.c	allocate*11 loop*6	R3_FN
+table/f2/ddl_pg.c	allocate*12 loop*6	ddl_define_from
+table/f2/ddl_pg.c	loop	ddl_tc_rewrites
+table/f2/dml_pg.c	allocate loop*2	rw_copy_vers
+table/f2/dml_pg.c	allocate loop*3	rw_write_dels
+table/f2/dml_pg.c	allocate*2	rw_put_ver
+table/f2/dml_pg.c	allocate*5 loop*8	R3_FN
+table/f2/dml_pg.c	loop	rw_copy_readable
+table/f2/dml_pg.c	write	dml_vb_chunk
+table/f2/dml_pg_ext.c	allocate loop	dml_key_slot
+table/f2/dml_pg_ext.c	allocate*2	dml_stage_ver
+table/f2/dml_pg_ext.c	allocate*3 loop*4	R3_FN
+table/f2/lock/pg.c	loop	esc_shm_init sift_rowlock_table_init
+table/f2/pending_probe.h	callback	pd_drop
+table/f2/scan_pg.c	allocate*11 loop*14	R3_FN
+table/f2/scan_pg.c	allocate*2 loop	pr_walk_ps
+table/f2/scan_pg.c	callback	pr_par_first
+table/f2/scan_pg_ext.c	allocate	sc_claim
+table/f2/scan_pg_ext.c	allocate*3 loop*6	R3_FN
+table/f2/scan_pg_ext.c	loop	sc_cur_take sc_load_g sc_next_src sc_seek
+table/f2/scan_pg_ext.c	loop*2	sc_list_units
+table/f2/slot_fetch_pg.c	allocate loop	sl_fill_atts
+table/f2/slot_fetch_pg.c	allocate*2	ft_new
+table/f2/slot_fetch_pg.c	allocate*2 loop*2	R3_FN
+table/f2/slot_fetch_pg.c	callback	sl_clear sl_getsys
+table/f2/slot_fetch_pg.c	callback loop	ft_pk_hit sl_release
+table/f2/vm/lease_host.c	loop	vm_leases_prune
+table/f2/vm/pg_bridge.c	allocate loop*2	sift_tbl_f2_fold_col_deltas sift_vm_col_delta_newest
+table/f2/vm/pg_bridge.c	callback	f2_index_costestimate sift_tbl_vm_orphan_dropping
+table/f2/vm/pg_bridge.c	loop	price_fetches sift_tbl_vm_clear_ranges
+table/f2/vm/pg_bridge.c	write	vm_store
+table/utility/pg_bridge.c	allocate	sift_concurrent_validation_remember val_builds_context
+table/utility/pg_bridge.c	allocate callback loop	read_rebuilt
+table/utility/pg_bridge.c	allocate loop	sift_tbl_defer_derived_end wake_reindexed
+table/utility/pg_bridge.c	callback	restore_heapam val_forget_build val_forget_cx validate_scan
+table/wal_pg.c	allocate loop	identity_of_values sift_tbl_slot_values
+table/wal_pg.c	allocate*2	sift_tbl_log_change
+table/wal_pg.c	callback	tbl_decode tbl_desc tbl_identify tbl_redo
+table/wal_pg.c	loop	any_slot_decodes sift_tbl_slot_values_free
+table/wal_pg.c	sql	sift_tbl_rmgr_registered
+table/wal_pg.c	write	sift_tbl_log_key

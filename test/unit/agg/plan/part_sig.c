@@ -1,5 +1,5 @@
 /*
- * agg/plan/part_sig.c - unit+ASan test for source_signature() in agg/plan/part.c (T4-14):
+ * agg/plan/part_sig.c - unit+ASan test for build_source_sig() in agg/plan/part.c (T4-14):
  * verifies JSONB leaf schema, scope layout, and indexprs/indpred fingerprints produce
  * non-empty cacheable signatures without false collisions or location-driven false misses.
  */
@@ -9,7 +9,7 @@
 
 #include "catalog/pg_type_d.h"
 
-#include "agg/plan/part.c"
+#include "host_pg/agg_plan_pl_part.c"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -106,26 +106,26 @@ test_jsonb_leaf_signature(void)
 				sig_kind = {0},
 				sig_nleaves = {0};
 
-	source_signature(&pa, &rel, &sig_a);
-	source_signature(&pa, &rel, &sig_a2);
+	build_source_sig(&pa, &rel, &sig_a);
+	build_source_sig(&pa, &rel, &sig_a2);
 	SIFT_CHECKF(sig_a.len > 0, "JSONB partition signature must be non-empty (got len=%d)", sig_a.len);
 	SIFT_CHECK(sig_equal(&sig_a, &sig_a2));
 
 	/* Different leaf name must not collide */
 	pb.sch.leaves = sb;
-	source_signature(&pb, &rel, &sig_name);
+	build_source_sig(&pb, &rel, &sig_name);
 	SIFT_CHECK(sig_name.len > 0 && !sig_equal(&sig_a, &sig_name));
 
 	/* Different leaf_kinds must not collide */
 	pb = pa;
 	pb.sch.leaf_kinds = kinds_b;
-	source_signature(&pb, &rel, &sig_kind);
+	build_source_sig(&pb, &rel, &sig_kind);
 	SIFT_CHECK(sig_kind.len > 0 && !sig_equal(&sig_a, &sig_kind));
 
 	/* Different att_nleaves must not collide */
 	pb = pa;
 	pb.sch.att_nleaves = att_nleaves_b;
-	source_signature(&pb, &rel, &sig_nleaves);
+	build_source_sig(&pb, &rel, &sig_nleaves);
 	SIFT_CHECK(sig_nleaves.len > 0 && !sig_equal(&sig_a, &sig_nleaves));
 
 	pgshim_reset();
@@ -185,21 +185,21 @@ test_scope_and_pred_signature(void)
 	stub_scope_layout.meas_col[0] = 2;
 
 	/* Scoped + indpred produces non-empty sig; different parse locations produce identical sig */
-	source_signature(&p, &rel, &sig1);
+	build_source_sig(&p, &rel, &sig1);
 	p.index = &ix2;
-	source_signature(&p, &rel, &sig2);
+	build_source_sig(&p, &rel, &sig2);
 	SIFT_CHECKF(sig1.len > 0, "scoped+indpred signature must be non-empty (got len=%d)", sig1.len);
 	SIFT_CHECKF(sig_equal(&sig1, &sig2), "different parse locations must not cause signature miss");
 
 	/* Different predicate constant produces different sig */
 	p.index = &ix3;
-	source_signature(&p, &rel, &sig3);
+	build_source_sig(&p, &rel, &sig3);
 	SIFT_CHECKF(sig3.len > 0 && !sig_equal(&sig1, &sig3), "different indpred must not collide");
 
 	/* Different scope layout produces different sig */
 	p.index = &ix1;
 	stub_scope_layout.meas_col[0] = 1;
-	source_signature(&p, &rel, &sig_scope_diff);
+	build_source_sig(&p, &rel, &sig_scope_diff);
 	SIFT_CHECKF(sig_scope_diff.len > 0 && !sig_equal(&sig1, &sig_scope_diff), "different scope layout must not collide");
 
 	pgshim_reset();

@@ -110,15 +110,15 @@ FROM pg_temp.part_meta('facts_tbl');
  t         | t
 (1 row)
 
--- 2. Capability bits 25..41 accepted; an unallocated bit and minor 5 rejected
+-- 2. Capability bits 25..41 accepted; an unallocated bit and future minor 6 rejected
 SELECT sift._test_f2_upgrade_format('facts_col', 4, ((1::int8 << 42) - (1::int8 << 25))) AS caps_25_41_ok;
  caps_25_41_ok 
 ---------------
  2.4
 (1 row)
 
-SELECT sift._test_f2_upgrade_format('facts_col', 5, 0);
-ERROR:  sift: target format minor 5 exceeds supported 2.4
+SELECT sift._test_f2_upgrade_format('facts_col', 6, 0);
+ERROR:  sift: target format minor 6 exceeds supported 2.5
 DO $$
 BEGIN
 	PERFORM sift._test_f2_upgrade_format('facts_col', 4, sift._test_f2_unallocated_compat_bit());
@@ -137,7 +137,7 @@ SELECT
 		AND NOT pg_temp.section_known(x'0303'::int4)
 		AND NOT pg_temp.section_known(x'0304'::int4)
 		AND NOT pg_temp.section_known(x'0000'::int4)
-		AND NOT pg_temp.section_known(x'0424'::int4) AS retired_and_unknown_rejected;
+		AND NOT pg_temp.section_known(x'0427'::int4) AS retired_and_unknown_rejected;
  tid_offsets_known | f23_base_tags_known | f23_scope_tags_known | retired_and_unknown_rejected 
 -------------------+---------------------+----------------------+------------------------------
  t                 | t                   | t                    | t

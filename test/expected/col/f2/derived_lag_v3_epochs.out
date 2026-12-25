@@ -1,0 +1,7 @@
+\set ECHO none
+clean|t|t
+base maintain|t
+lagging status|t|derived_refresh
+lagging health|warn|derived_lag|t|t|t|t
+derived maintain|t
+refreshed|t|t|t

@@ -1,8 +1,6 @@
 /*
  * test/unit/core/shm_maint_scale.c - T3-5: scheduler active-slot heap/dlist + (db_oid, rel_oid) hash index (zero O(65,536) scans).
  */
-#define SIFT_SHM_STANDALONE 1
-
 #include "postgres.h"
 
 #undef printf
@@ -25,21 +23,9 @@ count_candidate(const SiftMaintShmem *m, Oid db, Oid rel)
 	return sift_maint_rel_held(m, db, rel);
 }
 
-#include "core/maint/sched.c"
-#include "core/maint/sched_dispatch.c"
-#include "core/maint/sched_index.c"
+#include "core/maint/sched.h"
 #define sift_maint_rel_held(m, db, rel) count_candidate((m), (db), (rel))
-#include "core/maint/sched_pick.c"
 #undef sift_maint_rel_held
-#include "core/maint/jobs.c"
-#include "core/maint/db.c"
-#include "core/maint/sched_purge.c"
-#include "core/maint/sched_reap.c"
-#include "core/maint/snapshot.c"
-
-sem_t		sift_shm_sems[SIFT_SHM_MAX_PROCS];
-__thread int sift_shm_procno;
-__thread sigjmp_buf *sift_shm_jmp;
 
 static TimestampTz clock_now = 1000000;
 static SiftMaintShmem *m;
@@ -48,16 +34,6 @@ void
 sift_horizon_ring_init(SiftStandbyHorizon *r)
 {
 	memset(r, 0, sizeof(*r));
-}
-
-void
-sift_shm_wake(int procno)
-{
-}
-
-void
-sift_shm_before_exit(void (*fn) (int, Datum))
-{
 }
 
 static TimestampTz host_now(void) { return clock_now; }

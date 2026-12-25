@@ -14,11 +14,11 @@
 #include "bm25/bitmap/kern.h"
 #include "core/cpu.h"
 
-SiftCpu		sift_cpu;
+__attribute__((weak)) SiftCpu sift_cpu;
 
 #ifndef SIFT_CPUSHIM_NO_SIFT_K
 /* The bitmap kernels reach their own table only through count_mask, which no tool calls */
-const sift_kernels *sift_k = &sift_kern_scalar;
+__attribute__((weak)) const sift_kernels *sift_k = &sift_kern_scalar;
 #endif
 #if defined(SIFT_HAVE_NEON)
 const char *const kt_level_name[] = {"scalar", "neon"};
@@ -26,7 +26,13 @@ const char *const kt_level_name[] = {"scalar", "neon"};
 const char *const kt_level_name[] = {"scalar", "avx2", "avx512"};
 #endif
 
-void
+__attribute__((weak)) const char *
+sift_simd_level_name(SiftSimdLevel level)
+{
+	return kt_level_name[Min(level, SIFT_SIMD_TOP)];
+}
+
+__attribute__((weak)) void
 sift_cpu_register(SiftDispatchRebind fn)
 {
 	fn(&sift_cpu);
@@ -55,6 +61,7 @@ detect(void)
 
 	__builtin_cpu_init();
 	f |= __builtin_cpu_supports("popcnt") ? SIFT_CPU_POPCNT : 0;
+	f |= __builtin_cpu_supports("sse4.2") ? SIFT_CPU_SSE42 : 0;
 	f |= __builtin_cpu_supports("bmi2") ? SIFT_CPU_BMI2 | SIFT_CPU_BMI2_FAST : 0;
 	f |= __builtin_cpu_supports("avx2") ? SIFT_CPU_AVX2 : 0;
 	f |= __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512bw") &&

@@ -121,10 +121,12 @@ SELECT busy, status FROM sift.maintain('by_team');
 SELECT 'state', state FROM sift.status('by_team');
 SELECT 'stats', count(*) FROM sift.scope_stats('by_team');
 SELECT 'chk', count(*) FROM sift.check('by_team', true);
+SELECT 'bstats', "full", last_mode FROM sift._test_f2_scope_build_stats(false);
+SELECT 'rstats', full_builds, rebuild_reason FROM sift._test_f2_scope_refresh_stats(false);
 SQL
 ) || bail "manual step1 failed: $step1_out"
 
-check "serial fallback step1 returns not-busy more (resumable)" grep -qx 'f|more' <<<"$step1_out"
+check "serial fallback step1 returns not-busy done (b843fca5d4)" grep -qx 'f|done' <<<"$step1_out"
 check "serial fallback step1 keeps state ready" grep -qx 'state|ready' <<<"$step1_out"
 check "serial fallback step1 keeps scope_stats readable" grep -qx 'stats|1' <<<"$step1_out"
 check "serial fallback step1 passes sift.check with 0 errors" grep -qx 'chk|0' <<<"$step1_out"
@@ -186,8 +188,8 @@ check "serial fallback finishes with done" grep -Eq '^done\|done\|[1-9][0-9]*$' 
 check "serial fallback stays ready through swap" grep -qx 'state|ready' <<<"$finish_out"
 check "serial fallback passes sift.check after swap" grep -qx 'chk|0' <<<"$finish_out"
 check "serial fallback advanced summary generation ($manual_gen_before -> $manual_gen_after)" test "$manual_gen_after" -gt "$manual_gen_before"
-check "serial fallback recorded unified full=1" grep -Eq '^bstats\|1\|' <<<"$finish_out"
-check "serial fallback recorded unified full_builds=1" grep -Eq '^rstats\|1\|' <<<"$finish_out"
+check "serial fallback recorded unified full=1" grep -Eq '^bstats\|1\|' <<<"$step1_out"
+check "serial fallback recorded unified full_builds=1" grep -Eq '^rstats\|1\|' <<<"$step1_out"
 check "serial fallback emits publish finished notice" grep -Eq 'sift: by_team rollup: publish done \([0-9]+/[0-9]+ inputs, 0 remaining, .*\); finished' <<<"$finish_out"
 
 followup_out=$(psql -X -At -v ON_ERROR_STOP=1 -h "$(node_sock srr)" -p "$(port srr)" -U postgres -d "$(node_db srr)" 2>&1 <<'SQL'
@@ -361,8 +363,8 @@ SELECT 'step3', current_setting('srr.astatus');
 SQL
 ) || bail "async build failed: $async_out"
 
-check "async step1 returns more" grep -qx 'step1|more' <<<"$async_out"
-check "async step2 returns more" grep -qx 'step2|more' <<<"$async_out"
+check "async step1 returns done (b843fca5d4)" grep -qx 'step1|done' <<<"$async_out"
+check "async step2 returns done (b843fca5d4)" grep -qx 'step2|done' <<<"$async_out"
 check "async step3 returns done" grep -qx 'step3|done' <<<"$async_out"
 check "async more steps emit checkpoint/more notices with input counts" awk -v n="$async_nparts" '
 	$0 ~ "checkpoint done \\([1-9][0-9]*/" n " inputs, [1-9][0-9]* remaining, .*\\); more \\(" { c++ }

@@ -5,6 +5,7 @@
 -- Both contiguous and scattered entity filters must answer 100% of surviving
 -- granules from preagg_month with exact parity vs sift off.
 
+CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
 SET jit = off;
 SET max_parallel_workers_per_gather = 0;
@@ -123,7 +124,7 @@ BEGIN
     END IF;
     DROP TABLE pg_temp.res_on, pg_temp.res_off;
 
-    EXECUTE 'SELECT string_agg(x, E''\n'') FROM (SELECT * FROM pg_temp.explain_lines(' || quote_literal('EXPLAIN (ANALYZE, BUFFERS, SIFT) ' || q) || ') AS x) t' INTO plan_txt;
+    EXECUTE 'SELECT string_agg(x, E''\n'') FROM (SELECT * FROM pg_temp.explain_lines(' || quote_literal('EXPLAIN (ANALYZE, BUFFERS) ' || q) || ') AS x) t' INTO plan_txt;
     derived_idx := COALESCE((SELECT (regexp_match(plan_txt, 'Derived Index: ([^\n]+)'))[1]), 'NONE');
     direct_grans := COALESCE((SELECT (regexp_match(plan_txt, '([0-9]+) direct granules'))[1]::int), 0);
     residual_grans := COALESCE((SELECT (regexp_match(plan_txt, '([0-9]+) residual granules'))[1]::int), 0);
@@ -140,4 +141,4 @@ $$;
 SELECT pg_temp.check_preopen('contiguous_20_ents', 'grp_contig');
 SELECT pg_temp.check_preopen('scattered_20_ents', 'grp_scatter');
 DROP TABLE facts, ents CASCADE;
-DROP EXTENSION IF EXISTS pg_sift;
+DROP EXTENSION pg_sift;

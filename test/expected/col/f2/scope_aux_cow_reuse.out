@@ -1,0 +1,6 @@
+\set ECHO none
+root_small_vs_cow|t
+check_clean|t
+parity_match|t
+partial_root_small_vs_cow|t
+partial_check_clean|t

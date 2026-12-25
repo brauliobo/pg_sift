@@ -2,12 +2,14 @@
 # op_counters.h reads; SAN=1 adds AddressSanitizer and UBSan. `make -C test/scaling run`, `run SAN=1`, `negative`.
 include ../common/rules.mk
 OUT     ?= /tmp/sift-scaling-c$(if $(SAN),-san)
+SIFT_TESTING := 1
+$(eval $(call sift_rs_harness,$(OUT),host-pg))
 SHELL    = bash
 COV      = -fsanitize-coverage=trace-pc,trace-cmp
 SANFLAGS = $(if $(SAN),$(SAN_ASAN))
-CFLAGS   = -std=gnu11 -fno-pie -O2 -g $(SIFT_PREFIX_MAP) -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-builtin-memcpy -fno-builtin-memmove -Wall -Werror -MMD -MP -Wno-unused-parameter -Wno-sign-compare -I. $(SIFT_INC) -I$(PGINC) -D_GNU_SOURCE $(SANFLAGS)
-LDFLAGS  = $(SANFLAGS) -no-pie -Wl,--wrap=memcpy,--wrap=memmove -Wl,--unresolved-symbols=ignore-all
-LDLIBS   = -lm
+CFLAGS   = -std=gnu11 -fno-pie -O2 -g $(GC_CFLAGS) $(SIFT_PREFIX_MAP) -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-builtin-memcpy -fno-builtin-memmove -Wall -Werror -MMD -MP -Wno-unused-parameter -Wno-sign-compare -I. $(SIFT_INC) -I$(PGINC) -D_GNU_SOURCE $(SANFLAGS)
+LDFLAGS  = $(SANFLAGS) -no-pie -Wl,--gc-sections -Wl,--allow-multiple-definition -Wl,--wrap=memcpy,--wrap=memmove -Wl,--unresolved-symbols=ignore-all
+LDLIBS   = -lzstd -llz4 -lm -lpthread $(SIFT_RS_LINK_FLAGS)
 
 include cases.mk
 
@@ -18,7 +20,7 @@ all: $(OUT)/check_scaling_c
 $(OUT)/src/core/cache_slot.o $(OUT)/cases/cache_eviction.o: CFLAGS += -DSIFT_TESTING
 
 # the link leaves the symbols of the server unresolved (a case never reaches them), so a coverage hook that op_counters.c lacks would be called at address 0: it is checked here
-$(OUT)/check_scaling_c: $(HARNESS) $(INSTR)
+$(OUT)/check_scaling_c: $(HARNESS) $(INSTR) $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
 	@missing=$$(comm -23 <(nm -u $(INSTR) | awk '/__sanitizer_cov/ {print $$2}' | sort -u) <(nm --defined-only $(OUT)/op_counters.o | awk '{print $$3}' | sort -u)); \
 	  [ -z "$$missing" ] || { echo "op_counters.c does not define: $$missing"; exit 1; }
 	@$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)

@@ -51,6 +51,10 @@ SELECT m.key,
 FROM facts f CROSS JOIN LATERAL jsonb_each(f.doc -> 'm') AS m(key, value)
 WHERE f.deleted_at IS NULL AND f.ts >= '2025-02-15' AND f.ts < '2026-02-15'
 GROUP BY m.key;
+-- Drop preagg_m_day before testing month-only calendar alignment; with both
+-- month and day cubes present, 17a3e1728d intentionally pairs them for
+-- edge-day stitching.
+DROP INDEX preagg_m_day;
 -- EXPLAIN (SIFT) check guarded by server_version_num >= 180000
 DO $$
 DECLARE

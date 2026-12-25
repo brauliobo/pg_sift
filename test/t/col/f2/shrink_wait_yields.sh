@@ -30,12 +30,13 @@ said rd held
 sess_open sw gate
 sess_say gate "SELECT pg_advisory_lock($GATE); \\echo gated"
 said gate gated
+# A job of tier 0 found no worker (an hour from now: for the whole test), so a worker of tier 3 leaves its wait: the cut ends kept by the lock without ever sleeping at the gate
+starve() { sql sw "SELECT sift._test_pacer_starve(0, ((extract(epoch FROM clock_timestamp()) - 946684800) * 1e6)::int8 + 3600000000)" >/dev/null; }
+starve || bail "starve"
 sql sw "ALTER SYSTEM SET sift.async_maintenance = on" "ALTER SYSTEM SET sift.test_tail_wait_gate = $GATE" "SELECT pg_reload_conf()" >/dev/null || bail "reload"
 wait_for "[[ \$(sql sw 'SHOW sift.test_tail_wait_gate') == $GATE ]]" 10 || bail "the gate was not set"
 
-# A job of tier 0 found no worker (an hour from now: for the whole test), so a worker of tier 3 leaves its wait: the cut ends kept by the lock without ever sleeping at the gate
-starve() { sql sw "SELECT sift._test_pacer_starve(0, ((extract(epoch FROM clock_timestamp()) - 946684800) * 1e6)::int8 + 3600000000)" >/dev/null; }
-starve && sql sw "SELECT sift._test_maint_enqueue('sh_ix', 8)" >/dev/null || bail "starve and enqueue"
+sql sw "SELECT sift._test_maint_enqueue('sh_ix', 8)" >/dev/null || bail "enqueue"
 wait_for "[[ \$(sql sw \"SELECT shrink_blocked_by FROM sift.status('sh_ix')\") == lock || \$(waiters) != 0 ]]" 60 || bail "the cut did not run"
 check "a worker does not wait to try the lock of the cut again while a job of a higher tier waits" test "$(waiters)" == 0
 

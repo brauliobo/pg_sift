@@ -36,5 +36,5 @@ run_topn(uint32_t n)
 
 const ScalingCase case_topn = {
 	.name = "topn", .under_test = "agg/topn/tourn.c tournament, descending offers", .n_small = 8192, .factor = 8, .run = run_topn,
-	GATES({OP_STEPS, 9.5, NULL}, {OP_CMPS, 9.5, NULL}, {OP_ALLOC_BYTES, 1.25, NULL}),
+	GATES({OP_STEPS, 9.5, NULL}, {OP_CMPS, 9.5, NULL}, {OP_ALLOC_BYTES, 0, NULL}),
 };

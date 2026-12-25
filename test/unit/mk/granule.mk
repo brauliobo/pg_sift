@@ -1,47 +1,46 @@
 # The tests that decode real granules: the granule writer (col/granule/fixture.c) and the decoders on the column codec, linked on the cpu stand-in of test/common.
-# A test of this kind adds the sources it needs in LIB_PATH (src paths) and links GRANULE_LIB and GRANULE_FX (FX_PATH). col/granule/stubs.c holds the
+# A test of this kind adds the sources it needs in LIB_PATH (src paths) and links GRANULE_LIB and GRANULE_FX (FX_PATH). holds the
 # storage-layer symbols the writer and the reader reach and a test does not.
-GRANULE_LIB   = core/par/arena.c $(CODEC_SRC) $(GRANULE_WRITE) $(GRANULE_READ) \
-                col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c \
-                bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c
-GRANULE_FX    = $(B)/col/granule/fixture.o $(B)/col/granule/stubs.o $(CPU)
+GRANULE_LIB = $(CODEC_SRC) $(AGG_KERNELS) $(GRANULE_WRITE) $(GRANULE_READ)
 
-TESTS    += col/granule/decode
+GRANULE_FX = $(B)/col/granule/fixture.o $(B)/col/granule/stubs.o $(CPU)
+
+TESTS += col/granule/decode
 AUTOSTUB += col/granule/decode
 LIB_col/granule/decode = $(GRANULE_LIB)
-FX_col/granule/decode  = $(GRANULE_FX)
+FX_col/granule/decode = $(GRANULE_FX)
 
-TESTS    += col/granule/bounds
+TESTS += col/granule/bounds
 AUTOSTUB += col/granule/bounds
 LIB_col/granule/bounds = $(GRANULE_LIB)
-FX_col/granule/bounds  = $(GRANULE_FX)
+FX_col/granule/bounds = $(GRANULE_FX)
 
-TESTS    += col/granule/part/codecs
+TESTS += col/granule/part/codecs
 AUTOSTUB += col/granule/part/codecs
-LIB_col/granule/part/codecs = core/par/arena.c $(CODEC_SRC) $(GRANULE_WRITE) col/granule/part/codecs.c
-FX_col/granule/part/codecs  = $(CPU)
+LIB_col/granule/part/codecs = $(CODEC_SRC) $(GRANULE_WRITE) col/f2/build/p1_pg.c col/f2/rowbuf/pg.c host_pg/f2_storage_pg.c
+FX_col/granule/part/codecs = $(CPU)
 
-TESTS    += col/granule/dict_guard
+TESTS += col/granule/dict_guard
 AUTOSTUB += col/granule/dict_guard
 LIB_col/granule/dict_guard = $(GRANULE_LIB)
-FX_col/granule/dict_guard  = $(GRANULE_FX)
+FX_col/granule/dict_guard = $(GRANULE_FX)
 
-TESTS    += col/granule/fsst_range
+TESTS += col/granule/fsst_range
 AUTOSTUB += col/granule/fsst_range
 LIB_col/granule/fsst_range = $(GRANULE_LIB)
-FX_col/granule/fsst_range  = $(GRANULE_FX)
+FX_col/granule/fsst_range = $(GRANULE_FX)
 
-TESTS    += col/granule/sparse_guard
+TESTS += col/granule/sparse_guard
 AUTOSTUB += col/granule/sparse_guard
-LIB_col/granule/sparse_guard = $(GRANULE_LIB) core/errctx.c
-FX_col/granule/sparse_guard  = $(CPU) $(FX_CRC)
+LIB_col/granule/sparse_guard = $(GRANULE_LIB)
+FX_col/granule/sparse_guard = $(CPU) $(FX_CRC)
 
-TESTS    += col/granule/str_corrupt
+TESTS += col/granule/str_corrupt
 AUTOSTUB += col/granule/str_corrupt
 LIB_col/granule/str_corrupt = $(GRANULE_LIB) col/f2/pred/pred.c
-FX_col/granule/str_corrupt  = $(GRANULE_FX)
+FX_col/granule/str_corrupt = $(GRANULE_FX)
 
-TESTS    += col/granule/key_present
+TESTS += col/granule/key_present
 AUTOSTUB += col/granule/key_present
 LIB_col/granule/key_present = $(GRANULE_LIB)
-FX_col/granule/key_present  = $(GRANULE_FX)
+FX_col/granule/key_present = $(GRANULE_FX)

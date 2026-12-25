@@ -9,7 +9,7 @@ DECLARE
 	stop timestamptz := clock_timestamp() + make_interval(secs => seconds);
 BEGIN
 	WHILE clock_timestamp() < stop LOOP
-		IF NOT EXISTS (SELECT FROM sift_internal.maint_queue() WHERE relation = idx) THEN RETURN true; END IF;
+		IF NOT EXISTS (SELECT FROM sift_internal.maint_queue() WHERE relation = idx AND job = 'derived_refresh') THEN RETURN true; END IF;
 		PERFORM pg_sleep(0.02);
 	END LOOP;
 	RETURN false;
@@ -66,12 +66,12 @@ DROP INDEX dyc_preagg_async;
 SET sift.async_maintenance = on;
 ALTER INDEX dyc_preagg SET (refresh_threshold = 1, refresh_delay = 0);
 SELECT sift._test_maint_enqueue('dyc_base'::regclass, 11) IN ('queued', 'coalesced', 'upgraded') AS compact_requeued;
-SELECT sift._test_maint_rel_stats('dyc_preagg', true) IS NOT NULL AS watching;
+SELECT sift._test_maint_rel_stats('dyc_preagg', true, 'derived_refresh') IS NOT NULL AS watching;
 INSERT INTO dyc_items SELECT 14 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 1000) i;
 
 SELECT wait_caught_up('dyc_preagg'::regclass, 15) AS derived_caught_up;
 SELECT state, maint_failures FROM sift.status('dyc_preagg');
-SELECT attempts BETWEEN 1 AND 4 AS bounded_claims FROM sift._test_maint_rel_stats('dyc_preagg');
+SELECT attempts BETWEEN 1 AND 4 AS bounded_claims FROM sift._test_maint_rel_stats('dyc_preagg', false, 'derived_refresh');
 
 SET sift.enable_agg = off;
 CREATE TEMP TABLE dyc_exp_caught_up AS SELECT grp, sum(val) AS s, count(*) AS c FROM dyc_items GROUP BY grp;

@@ -1,0 +1,4 @@
+\set ECHO none
+after_build|ready|f|t|t
+after_vacuum|ready|f|t|t
+parity|t

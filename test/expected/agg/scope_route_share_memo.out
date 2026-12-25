@@ -8,7 +8,6 @@
 --   3. Warm planning shared buffer hit delta vs sift-off <= 12.
 --   4. Enabling sift.explain_refusals=on adds 0 extra scope_hot hits and
 --      0 extra shared buffer hits.
-\set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 LOAD 'pg_sift';
 SET jit = off;
@@ -226,9 +225,6 @@ BEGIN
         buf_delta, s_on.scope_hot_hits, ref_buf_delta, ref_hot_delta;
 END;
 $$;
-NOTICE:  Sift aggregate candidate declined [cost] — another plan was chosen
-DETAIL:  arm: single
-HINT:  None needed, the normal plan is estimated cheaper (compare scan_cost vs normal_cost); run ANALYZE <table> if row estimates are stale.
-NOTICE:  ok: buf_delta=12 scope_hot=8 ref_buf_delta=0 ref_hot_delta=0
+NOTICE:  ok: buf_delta=6 scope_hot=0 ref_buf_delta=0 ref_hot_delta=0
 DROP TABLE mem1, mem2, ents, facts CASCADE;
 DROP EXTENSION pg_sift;

@@ -5,6 +5,7 @@ CREATE EXTENSION pg_sift_test CASCADE;
 CREATE EXTENSION pg_sift_helpers;
 SET sift.test_create_format1 = off;
 CREATE EXTENSION pg_walinspect;
+\ir test/common/sql/col/f2/wal_stats.sql
 SET client_min_messages = warning;
 \set VERBOSITY terse
 
@@ -24,7 +25,7 @@ CREATE INDEX ev_idx ON ev USING sift_col (id, ts, tenant, kind, amount, score, s
 RESET max_parallel_maintenance_workers;
 -- The build: bytes of the index and of the log for each row (the 16 bytes of a random uuid are the most of it)
 SELECT pg_relation_size('ev_idx') / 400000.0 < 30 AS index_bytes_per_row_ok,
-	   (SELECT combined_size / 400000.0 < 45 FROM pg_get_wal_stats((SELECT lsn FROM mark), pg_current_wal_insert_lsn()) WHERE "resource_manager/record_type" = 'Generic') AS build_wal_bytes_per_row_ok;
+	   pg_temp.wal_generic_bytes((SELECT lsn FROM mark), pg_current_wal_insert_lsn()) / 400000.0 < 45 AS build_wal_bytes_per_row_ok;
 
 -- The breakdown adds up to the file, and the free blocks and the slack of the pages are under 5% of it (a page utilization over 95%): of the serial build, whose parts are always the same;
 -- the parts of a parallel one depend on how the workers share the rows
@@ -43,7 +44,7 @@ DO $$ BEGIN
 		COMMIT;
 	END LOOP;
 END $$;
-SELECT (SELECT combined_size / 600.0 < 300 FROM pg_get_wal_stats((SELECT lsn FROM mark1), pg_current_wal_insert_lsn()) WHERE "resource_manager/record_type" = 'Generic') AS one_row_index_wal_bytes_ok;
+SELECT pg_temp.wal_generic_bytes((SELECT lsn FROM mark1), pg_current_wal_insert_lsn()) / 600.0 < 300 AS one_row_index_wal_bytes_ok;
 SELECT sift_helpers.f2_same('SELECT id, tenant, status, name, amount FROM ev WHERE id BETWEEN 200000 AND 200600') AS slab_rows,
 	   sift_helpers.f2_same('SELECT id FROM ev WHERE id > 200100 AND name = ''user-150''') AS slab_filter;
 

@@ -94,6 +94,7 @@ test_subtract_overflowing_fact(void)
 	pf = (const uint32 *) (sec + cd->gran_dir_off);
 	gran = (SiftPreaggGran) {0};
 	SIFT_CHECK(sift_preagg_gran_unpack(cd, sec + cd->cells_off + pf[0], pf[1] - pf[0], &gran.cells, &gran.ncells) && gran.ncells == 1);
+	gh->nrows = 1;
 	gh->nchunks = 4;
 	gh->chunks[2].flags = SIFT_CHUNK_ELEMS;
 	gh->chunks[3].flags = SIFT_CHUNK_ELEMS;

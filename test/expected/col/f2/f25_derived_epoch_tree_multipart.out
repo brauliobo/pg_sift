@@ -1,0 +1,7 @@
+\set ECHO none
+f24_gate|t|t|t|t
+v4_multipart_part|t|t|t|t|t|t|t|t|t|t|t
+v4_multipart_granule|t|t|t|t|t|t|t|t
+v4_refresh_25|t|t|t|t
+v4_read_under_24|t|t|t|t|t
+v4_to_v3_under_24|t|t|t|t

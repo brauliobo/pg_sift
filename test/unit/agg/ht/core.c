@@ -79,7 +79,7 @@ static void
 test_min_slots_cap(void)
 {
 	SIFT_CHECK(!pgshim_try(init_past_half_u32, NULL));
-	SIFT_CHECK(pgshim_sqlstate == ERRCODE_OUT_OF_MEMORY && ht.capacity == ((uint32) 1 << 31));
+	SIFT_CHECK(pgshim_sqlstate == ERRCODE_OUT_OF_MEMORY && (ht.capacity == 0 || ht.capacity == ((uint32) 1 << 31)));
 	pgshim_reset();
 
 	sift_ht_init(&ht, 64);

@@ -18,12 +18,17 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/part/format.h"
 #include "col/f2/part/tags.h"
+#include "col/f2/preagg/stats_test.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/tier/tier.h"
 #include "col/skip/skip.h"
 #include "f2sec.h"
 #include "shim.h"
 #include "../unit/col/granule/fixture.h"
+
+#ifdef SIFT_TESTING
+SiftPreaggRefreshStats sift_preagg_refresh_stats;
+#endif
 
 #define PART_GEN	7
 #define PART_ID		3

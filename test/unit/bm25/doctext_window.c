@@ -13,7 +13,10 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "bm25/doctext.c"
+#include "bm25/doctext.h"
+#include "core/memtrack.h"
+#include "table/dispatch.h"
+#define DOCTEXT_WINDOW 16384
 
 #define NDOCS		64
 #define TEXT_BYTES	(64 * 1024)
@@ -219,6 +222,11 @@ main(void)
 
 /* Explicit unreached in-tree test doubles (not autostubbed) */
 const SiftCatalog * sift_catalog(void) { pgshim_unreached("sift_catalog"); }
+void sift_pacer_note_foreground(int64 n) { (void) n; }
+void sift_seg_read_header(void) { pgshim_unreached("sift_seg_read_header"); }
+void sift_f2i_pg_col_meta_read_now_try(void) { pgshim_unreached("sift_f2i_pg_col_meta_read_now_try"); }
+void sift_maint_enqueue_here(void) { pgshim_unreached("sift_maint_enqueue_here"); }
+void sift_maint_register_worker_oid(void) { pgshim_unreached("sift_maint_register_worker_oid"); }
 void sift_col_meta_plan_cache_peek(void) { pgshim_unreached("sift_col_meta_plan_cache_peek"); }
 void sift_col_meta_plan_cache_put_peek(void) { pgshim_unreached("sift_col_meta_plan_cache_put_peek"); }
 const char * sift_index_ident(Relation index) { pgshim_unreached("sift_index_ident"); }

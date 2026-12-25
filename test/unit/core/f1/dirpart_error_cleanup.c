@@ -12,14 +12,25 @@
 #include "test/common/pgshim.h"
 #include "test/common/pgtry.h"
 
-#include "core/f1/dirpart.c"
+#include "col/f1/store_src.h"
+#include "core/f1/dirpart.h"
+
+extern SiftDirParts *sift_rs_dirpart_get_cur(void);
+
+void *
+sift_f1_open_reader(SiftF1Src *s, const SiftF1Range *range)
+{
+	(void) s;
+	(void) range;
+	pgshim_unreached("sift_f1_open_reader");
+}
 
 static SiftDirParts *seen;
 
 static void
 mutator(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra, void *arg)
 {
-	seen = cur;
+	seen = sift_rs_dirpart_get_cur();
 	if (*(bool *) arg)
 		ereport(ERROR, (errmsg("the mutator fails")));
 }
@@ -43,10 +54,10 @@ main(void)
 
 	pgshim_error_hook = pgtry_throw;
 	SIFT_CHECK(pgshim_try(update, &fails));
-	SIFT_CHECKF(cur == NULL, "no partitions in hand after the mutator returned");
+	SIFT_CHECKF(sift_rs_dirpart_get_cur() == NULL, "no partitions in hand after the mutator returned");
 	fails = true;
 	SIFT_CHECKF(!pgshim_try(update, &fails), "the update raises");
-	SIFT_CHECKF(seen != NULL && cur == NULL, "no partitions in hand after the mutator raised");
+	SIFT_CHECKF(seen != NULL && sift_rs_dirpart_get_cur() == NULL, "no partitions in hand after the mutator raised");
 	pgshim_error_hook = NULL;
 	return sift_check_summary();
 }

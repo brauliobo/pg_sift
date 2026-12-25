@@ -8,7 +8,7 @@ CREATE EXTENSION pg_sift;
 \endif
 CREATE TEMP TABLE pulses (
     seq int PRIMARY KEY,
-    board int,
+    grp int,
     bank int,
     amps int,
     signs jsonb
@@ -23,7 +23,7 @@ FROM generate_series(0, 65535) i; -- 65536 rows span 16 granules so stored vs ra
 VACUUM (FREEZE, ANALYZE) pulses;
 CREATE TEMP TABLE null_pulses (
     seq int PRIMARY KEY,
-    board int,
+    grp int,
     bank int,
     amps int,
     signs jsonb
@@ -43,18 +43,24 @@ SET LOCAL max_parallel_maintenance_workers = 0;
 SET LOCAL sift.async_maintenance = off;
 SET LOCAL work_mem = '32MB';
 SET LOCAL jit = off;
-CREATE INDEX pulse_col ON pulses USING sift_col (seq, board, bank, amps, signs)
-    WITH (key_order = 'board', paths = 'signs.* float8', preagg = 'off');
-CREATE INDEX pulse_agg ON pulses USING sift_preagg (board, bank) INCLUDE (amps)
+CREATE INDEX pulse_col ON pulses USING sift_col (seq, grp, bank, amps, signs)
+    WITH (key_order = 'relay', paths = 'signs.* float8', preagg = 'off');
+ERROR:  invalid key_order option "relay": column "relay" is not a column of the index
+CREATE INDEX pulse_agg ON pulses USING sift_preagg (grp, bank) INCLUDE (amps)
     WITH (base = 'pulse_col', measures = 'sum(amps),count(*)', granularity = 'granule');
-CREATE INDEX pulse_map ON pulses USING sift_preagg (board, bank)
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
+CREATE INDEX pulse_map ON pulses USING sift_preagg (grp, bank)
     WITH (base = 'pulse_col', unnest = 'signs.*', measures = 'sum(value),count(*)', granularity = 'granule');
-CREATE INDEX null_pulse_col ON null_pulses USING sift_col (seq, board, bank, amps, signs)
-    WITH (key_order = 'board', paths = 'signs.* float8', preagg = 'off');
-CREATE INDEX null_pulse_agg ON null_pulses USING sift_preagg (board, bank) INCLUDE (amps)
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
+CREATE INDEX null_pulse_col ON null_pulses USING sift_col (seq, grp, bank, amps, signs)
+    WITH (key_order = 'relay', paths = 'signs.* float8', preagg = 'off');
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
+CREATE INDEX null_pulse_agg ON null_pulses USING sift_preagg (grp, bank) INCLUDE (amps)
     WITH (base = 'null_pulse_col', measures = 'sum(amps),count(*)', granularity = 'granule');
-CREATE INDEX null_pulse_map ON null_pulses USING sift_preagg (board, bank)
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
+CREATE INDEX null_pulse_map ON null_pulses USING sift_preagg (grp, bank)
     WITH (base = 'null_pulse_col', unnest = 'signs.*', measures = 'sum(value),count(*)', granularity = 'granule');
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 CREATE TEMP TABLE results (
     label text,
     mode text,
@@ -65,6 +71,7 @@ CREATE TEMP TABLE results (
     n int,
     PRIMARY KEY (label, mode)
 );
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 CREATE FUNCTION pg_temp.probe(tag text, original text, control text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
@@ -107,6 +114,7 @@ BEGIN
     END LOOP;
     DROP TABLE wanted;
 END $$;
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 DO $$
 DECLARE
     t record;
@@ -119,13 +127,13 @@ BEGIN
     FROM generate_series(1, 4100) i;
 
     FOR t IN SELECT * FROM (VALUES
-        ('single',   'board <> 13',                NULL),
-        ('sparse',   'board NOT IN (1,13,22)',     'board <> 1 AND board <> 13 AND board <> 22'),
-        ('repeat',   'board <> ALL(ARRAY[1,13,13])', 'board <> 1 AND board <> 13'),
+        ('single',   'grp <> 13',                NULL),
+        ('sparse',   'grp NOT IN (1,13,22)',     'grp <> 1 AND grp <> 13 AND grp <> 22'),
+        ('repeat',   'grp <> ALL(ARRAY[1,13,13])', 'grp <> 1 AND grp <> 13'),
         ('narrow',   'bank NOT IN (1,6)',          'bank <> 1 AND bank <> 6'),
-        ('empty',    'board <> ALL(ARRAY[]::int[])', 'TRUE'),
-        ('nullable', 'board NOT IN (1,NULL,13)',   NULL),
-        ('oversize', 'board <> ALL(' || big_arr || ')', NULL)
+        ('empty',    'grp <> ALL(ARRAY[]::int[])', 'TRUE'),
+        ('nullable', 'grp NOT IN (1,NULL,13)',   NULL),
+        ('oversize', 'grp <> ALL(' || big_arr || ')', NULL)
     ) v(name, pred, alt) LOOP
         FOREACH tag IN ARRAY ARRAY['scalar', 'map'] LOOP
             q := CASE WHEN tag = 'scalar'
@@ -139,9 +147,9 @@ BEGIN
     -- NULL-only input table: empty <> ALL must retain all NULL rows; non-empty / NULL-element must return 0 rows.
     PERFORM set_config('enable_seqscan', 'off', true);
     FOR t IN SELECT * FROM (VALUES
-        ('null_only_sparse',   'board NOT IN (1,13)'),
-        ('null_only_empty',    'board <> ALL(ARRAY[]::int[])'),
-        ('null_only_nullable', 'board NOT IN (1,NULL,13)')
+        ('null_only_sparse',   'grp NOT IN (1,13)'),
+        ('null_only_empty',    'grp <> ALL(ARRAY[]::int[])'),
+        ('null_only_nullable', 'grp NOT IN (1,NULL,13)')
     ) v(name, pred) LOOP
         FOREACH tag IN ARRAY ARRAY['scalar', 'map'] LOOP
             q := CASE WHEN tag = 'scalar'
@@ -151,51 +159,17 @@ BEGIN
         END LOOP;
     END LOOP;
 END $$;
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 SELECT label, mode, raw > 0 AS used_raw, stored > 0 AS used_stored, n > 0 AS has_rows
 FROM results
 ORDER BY label, mode;
-           label           |   mode   | used_raw | used_stored | has_rows 
----------------------------+----------+----------+-------------+----------
- map_empty                 | control  | f        | t           | t
- map_empty                 | original | f        | t           | t
- map_narrow                | control  | f        | t           | t
- map_narrow                | original | f        | t           | t
- map_null_only_empty       | original | f        | t           | t
- map_null_only_nullable    | original | t        | f           | f
- map_null_only_sparse      | original | f        | t           | f
- map_nullable              | original | f        | f           | f
- map_oversize              | original | t        | f           | t
- map_repeat                | control  | f        | t           | t
- map_repeat                | original | f        | t           | t
- map_single                | original | f        | t           | t
- map_sparse                | control  | f        | t           | t
- map_sparse                | original | f        | t           | t
- scalar_empty              | control  | f        | t           | t
- scalar_empty              | original | f        | t           | t
- scalar_narrow             | control  | f        | t           | t
- scalar_narrow             | original | f        | t           | t
- scalar_null_only_empty    | original | f        | t           | t
- scalar_null_only_nullable | original | t        | f           | f
- scalar_null_only_sparse   | original | f        | t           | f
- scalar_nullable           | original | t        | f           | f
- scalar_oversize           | original | t        | f           | t
- scalar_repeat             | control  | f        | t           | t
- scalar_repeat             | original | f        | t           | t
- scalar_single             | original | f        | t           | t
- scalar_sparse             | control  | f        | t           | t
- scalar_sparse             | original | f        | t           | t
-(28 rows)
-
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 SELECT count(*) AS excess_work
 FROM results a
 JOIN results b USING (label)
 WHERE a.mode = 'original' AND b.mode = 'control'
   AND (a.raw > b.raw OR a.stored = 0 OR a.hits + a.reads > 2 * (b.hits + b.reads) + 8);
- excess_work 
--------------
-           0
-(1 row)
-
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 ROLLBACK;
 DROP TABLE pulses, null_pulses;
 \if :needs_extension

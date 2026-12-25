@@ -16,7 +16,7 @@ CREATE TABLE t (id int PRIMARY KEY, parent_id int, ts date, at timestamp, kind t
 INSERT INTO t
 SELECT i, 1 + (i * 7) % 45, date '2024-01-01' + (i * 7) % 400, timestamp '2024-01-01' + (i * 13 % 9000) * interval '1 hour', 'k' || repeat('x', i % 4) || (i % 3), i % 11,
 	i % 17 + 0.25 * (i % 4), CASE WHEN i % 37 = 0 THEN now() END,
-	(ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'board', 'socket', 'fuse'])[1 + i % 8] || ' ' || (ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'board', 'socket', 'fuse'])[1 + (i * 3 + 1) % 8]
+	(ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'relay', 'socket', 'fuse'])[1 + i % 8] || ' ' || (ARRAY['cable', 'wire', 'plug', 'adapter', 'switch', 'relay', 'socket', 'fuse'])[1 + (i * 3 + 1) % 8]
 FROM generate_series(1, 6000) i;
 CREATE INDEX t_col ON t USING sift_col (id, parent_id, ts, at, kind, qty, amount, gone);
 CREATE INDEX t_memo ON t USING sift (memo);

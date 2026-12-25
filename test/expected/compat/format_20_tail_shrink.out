@@ -1,0 +1,3 @@
+\set ECHO none
+legacy_f20_no_owners|t|t
+tail_shrink_skipped|t|t|t|t|t|t

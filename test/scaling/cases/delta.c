@@ -1,27 +1,7 @@
 #include "postgres.h"
 #include "fast.h"
-#include "table/f2/col_delta/scan.c"
+#include "core/f2/col_delta/col_delta.h"
 #include "core/f2/col_delta/batch_enc.h"
-
-static void
-run_delta_scan_reset(uint32 n)
-{
-	SiftColDeltaScan scan = {0};
-	ScanPart   *parts = calloc(n, sizeof(*parts));
-
-	dlist_init(&scan.lru);
-	for (uint32 i = 0; i < n; i++)
-	{
-		parts[i].valid = true;
-		dlist_push_tail(&scan.lru, &parts[i].lru);
-	}
-	OP_BEGIN();
-	sift_col_delta_scan_reset(&scan);
-	OP_END();
-	for (uint32 i = 0; i < n; i++)
-		REQUIRE(!parts[i].valid);
-	free(parts);
-}
 
 static void
 run_delta_append(uint32 n)
@@ -51,5 +31,4 @@ run_delta_append(uint32 n)
 	free(out);
 }
 
-FAST_CASE(delta_scan_reset, "invalidate retained maps");
 FAST_CASE(delta_append, "append and batch one column");

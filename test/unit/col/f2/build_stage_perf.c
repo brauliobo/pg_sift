@@ -84,24 +84,6 @@ sift_key_row_present(bool isnull, uint8 tag)
 	return !isnull || tag != 0;
 }
 
-void
-sift_fsst_train(SiftFsst *t, const char *const *s, const uint32 *len, uint32 n, uint32 *permille)
-{
-	memset(t, 0, sizeof(*t));
-}
-
-uint32
-sift_fsst_encode(const SiftFsst *t, const char *s, uint32 len, uint8 *out)
-{
-	return len;
-}
-
-void
-sift_fsst_put_table(StringInfo out, const SiftFsst *t)
-{
-	appendStringInfoChar(out, 0);
-}
-
 typedef struct EmitCheckState
 {
 	int			rows_seen;
@@ -173,6 +155,8 @@ make_stage_rowbuf(int nrows, const int16 *parent, const SiftCellKind *kinds, int
 	rb->xpay = palloc0((Size) ncols * sizeof(char **));
 	rb->xplen = palloc0((Size) ncols * sizeof(uint32 *));
 	rb->estart = palloc0((Size) ncols * sizeof(uint32 *));
+	rb->nelem = palloc0((Size) ncols * sizeof(uint32));
+	rb->nelem[1] = total_elem;
 	rb->ngroups = 1;
 	rb->groups = palloc0(sizeof(int16));
 	rb->groups[0] = 1;
@@ -429,7 +413,7 @@ main(void)
 
 /* Explicit unreached in-tree test doubles (not autostubbed) */
 uint32 sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len) { pgshim_unreached("sift_dict_code"); }
-bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf) { pgshim_unreached("sift_preagg_decl_distinct"); }
+bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf) { (void) decl; (void) leaf; return false; }
 bool sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan) { pgshim_unreached("sift_preagg_v2_plan"); }
 bool sift_promo_infer(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out) { pgshim_unreached("sift_promo_infer"); }
 void sift_rowbuf_copy_row(SiftRowBuf *dst, const SiftRowBuf *src, int r, uint32 xmin, uint32 cmin, SubTransactionId subxid) { pgshim_unreached("sift_rowbuf_copy_row"); }

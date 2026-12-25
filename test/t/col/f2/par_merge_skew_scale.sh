@@ -27,7 +27,7 @@ if (( SCALE_BENCH )); then
 	MWM_BYTES=$((24 * 1024 * 1024))
 	BUDGET_SECS=${BUDGET_SECS:-180}
 else
-	NROWS=${NROWS:-163840}
+	NROWS=${NROWS:-131072}
 	MWM=${MWM:-12MB}
 	MWM_BYTES=$((12 * 1024 * 1024))
 	BUDGET_SECS=${BUDGET_SECS:-60}
@@ -149,6 +149,41 @@ node_psql pms <<-SQL >/dev/null || bail "fixture setup failed"
 	FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
 	WHERE f.excl_col IS NULL
 	GROUP BY 1;
+
+	CREATE TABLE _gt_q1 AS
+	SELECT f.dim_a, count(*) AS c, sum(f.metric_1) AS s1, sum(f.metric_2) AS s2, sum((f.metrics->>'m00')::float8) AS sm0
+	FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
+	WHERE g.group_id = 1 AND f.excl_col IS NULL GROUP BY 1 ORDER BY 1;
+
+	CREATE TABLE _gt_q2 AS
+	SELECT date_trunc('month', f.event_date) AS m, count(*) AS c, sum((f.metrics->>'m01')::float8) AS sm1
+	FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
+	WHERE g.group_id = 1 AND f.excl_col IS NULL GROUP BY 1 ORDER BY 1;
+
+	CREATE TABLE _gt_q3 AS
+	SELECT f.dim_b, count(*) AS c, sum(f.metric_1) AS s1, sum(f.metric_2) AS s2
+	FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
+	WHERE g.group_id = 1 GROUP BY 1 ORDER BY 1;
+
+	CREATE TABLE _gt_q4 AS
+	SELECT f.dim_a, count(*) AS c, sum((f.metrics->>'m02')::float8) AS sm2
+	FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
+	WHERE g.group_id = 5 AND f.excl_col IS NULL GROUP BY 1 ORDER BY 1;
+
+	CREATE TABLE _gt_q5 AS
+	SELECT date_trunc('month', f.event_date) AS m, count(*) AS c, sum(f.metric_1) AS s1
+	FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
+	WHERE g.group_id = 88 GROUP BY 1 ORDER BY 1;
+
+	CREATE TABLE _gt_q6 AS
+	SELECT g.group_id, count(*) AS c, sum(f.metric_1) AS s1, sum(f.metric_2) AS s2
+	FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
+	WHERE f.excl_col IS NULL GROUP BY 1 ORDER BY 1;
+
+	CREATE TABLE _gt_q7 AS
+	SELECT g.group_id, count(*) AS c, sum(f.metric_1) AS s1, sum(f.metric_2) AS s2
+	FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id
+	GROUP BY 1 ORDER BY 1;
 SQL
 
 parse_field() { sed -n "s/.* $1=\([0-9a-zA-Z_/-]*\).*/\1/p" <<<" $2"; }
@@ -251,22 +286,12 @@ verify_index_queries() {
 					END IF;
 				END IF;
 				EXECUTE 'CREATE TEMP TABLE _qa ON COMMIT DROP AS ' || qs[i];
-				SET LOCAL sift.enable_agg = off;
-				SET LOCAL sift.enable_col_scan = off;
-				SET LOCAL enable_indexscan = off;
-				SET LOCAL enable_bitmapscan = off;
-				SET LOCAL enable_indexonlyscan = off;
-				EXECUTE 'CREATE TEMP TABLE _qb ON COMMIT DROP AS ' || qs[i];
-				RESET sift.enable_agg;
-				RESET sift.enable_col_scan;
-				RESET enable_indexscan;
-				RESET enable_bitmapscan;
-				RESET enable_indexonlyscan;
-				SELECT (SELECT count(*) FROM (SELECT * FROM _qa EXCEPT ALL SELECT * FROM _qb) x)
-				     + (SELECT count(*) FROM (SELECT * FROM _qb EXCEPT ALL SELECT * FROM _qa) y) INTO d;
+				EXECUTE format(
+					'SELECT (SELECT count(*) FROM (SELECT * FROM _qa EXCEPT ALL SELECT * FROM _gt_q%s) x)' ||
+					'     + (SELECT count(*) FROM (SELECT * FROM _gt_q%s EXCEPT ALL SELECT * FROM _qa) y)',
+					i, i) INTO d;
 				tot_diff := tot_diff + d;
 				DROP TABLE _qa;
-				DROP TABLE _qb;
 			END LOOP;
 			INSERT INTO _qres VALUES (plan_ok || '|' || tot_diff || '|' || bad_qs);
 		END \$\$;
@@ -558,7 +583,7 @@ check "0 leftover pgsql_tmp / SharedFileSet files after cancel (tmpdir=$can_ls d
 check "subsequent parallel CREATE INDEX after cancel succeeded with 0 diffs (chk=$r_chk ver=$r_ver tmp=$r_tmp_ls/$r_tmp_dir diffs=$r_gt_d/$r_s_d/$r_l_d)" \
 	test "$r_chk" -eq 0 -a "$r_ver" -eq 0 -a "$r_tmp_ls" -eq 0 -a "$r_tmp_dir" -eq 0 -a "${r_gt_d:-9}" -eq 0 -a "${r_s_d:-9}" -eq 0 -a "${r_l_d:-9}" -eq 0
 
-sql pms "DROP TABLE facts, entity_groups, entities, _gt_keys_live, _ref_keys_s, _ref_latest_s" >/dev/null || bail "cleanup failed"
+sql pms "DROP TABLE facts, entity_groups, entities, _gt_keys_live, _gt_q1, _gt_q2, _gt_q3, _gt_q4, _gt_q5, _gt_q6, _gt_q7, _ref_keys_s, _ref_latest_s" >/dev/null || bail "cleanup failed"
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log pms) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
 elapsed=$((SECONDS - t0))

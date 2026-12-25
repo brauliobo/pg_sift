@@ -123,7 +123,7 @@ SELECT sift.promote('ls_idx') > 0 AS promoted;
 SELECT sift.merge('ls_idx', true) > 0 AS merged;
  merged 
 --------
- f
+ t
 (1 row)
 
 SELECT count(*) FILTER (WHERE kind = 'immutable') = 1 AS one_segment, count(*) FILTER (WHERE dirty) AS dirty_left FROM sift.segments('ls_idx');

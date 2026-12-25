@@ -310,7 +310,7 @@ SELECT n, label, fju_check(q) AS outcome FROM fju_cases ORDER BY n;
   4 | filter: jsonb_path_exists then cast (join, raising row)             | aggs=1 same ERR:22P02
   5 | filter: cast then jsonb_path_exists (guarded bad row still raises)  | aggs=1 same ERR:22P02
   6 | filter: sum(cast) under jsonb_path_exists (join, guarded bad rows)  | aggs=1 same
-  7 | filter: dim flag then cast (join, guarded bad row)                  | aggs=0 same
+  7 | filter: dim flag then cast (join, guarded bad row)                  | aggs=1 same
   8 | union: 2-period raising targetList (clean)                          | aggs=1 same
   9 | union: 2-period raising targetList (bad row outside windows)        | aggs=1 same
  10 | union: 2-period raising targetList (bad row inside window raises)   | aggs=1 same ERR:22P02

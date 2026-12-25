@@ -21,18 +21,21 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+#include "col/f2/aux_budget.h"
+#include "col/f2/compact/corr_row.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/marks.h"
 #include "col/granule/granule.h"
+#include "col/granule/int.h"
 #include "col/granule/part/int.h"
 #include "core/limits.h"
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 
-#include "col/f2/compact/hybrid.c"
-#include "col/f2/compact/hybrid_class.c"
-
-#include "col/f2/compact/hybrid_write.c"
+extern SiftPartDesc sift_hybrid_emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, int64 epoch_id, SiftCompactResult *res);
+extern uint32 sift_hybrid_classify_granules(SiftHybridCtx *hx, SiftHybClassItem **items_out, uint32 *total_out);
+extern SiftHybridOutGran *sift_hybrid_interleave_side(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, SiftRowBuf *rb, int64 epoch_id, bool cross_granule, SiftCompactResult *res, uint32 *ng_out);
 
 void
 sift_maint_objects(uint64 bytes)
@@ -56,6 +59,10 @@ typedef struct MockPart
 	uint64		col_stats_len;
 	bool		has_tid_hash;
 	SiftSecDirEntry sec_tid_hash;
+	SiftSecDirEntry sec_buf[12];
+	int			nsec_buf;
+	char	   *inline_buf;
+	uint32		inline_len;
 } MockPart;
 
 static MockPart *g_mocks[8];
@@ -140,9 +147,25 @@ sift_part_section(const SiftPart *part, uint16 tag)
 {
 	MockPart   *m = find_mock(part);
 
-	if (m != NULL && tag == SEC_TID_HASH && m->has_tid_hash)
-		return &m->sec_tid_hash;
+	if (m != NULL)
+	{
+		for (int i = 0; i < m->nsec_buf; i++)
+			if (m->sec_buf[i].tag == tag)
+				return &m->sec_buf[i];
+		if (tag == SEC_TID_HASH && m->has_tid_hash)
+			return &m->sec_tid_hash;
+	}
 	return NULL;
+}
+
+static void *
+dup_sec(const void *src, uint64 sz, uint64 *len)
+{
+	void	   *p = src != NULL ? memcpy(palloc(Max(sz, 1)), src, sz) : palloc0(Max(sz, 1));
+
+	if (len != NULL)
+		*len = sz;
+	return p;
 }
 
 void *
@@ -156,63 +179,28 @@ sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *l
 	if (m == NULL)
 		return NULL;
 	if (tag == SEC_SCHEMA)
-	{
-		void	   *p = palloc(sizeof(dummy_schema));
-
-		memcpy(p, dummy_schema, sizeof(dummy_schema));
-		if (len != NULL)
-			*len = sizeof(dummy_schema);
-		return p;
-	}
+		return dup_sec(dummy_schema, sizeof(dummy_schema), len);
 	if (tag == SEC_ZONES && m->zones != NULL)
-	{
-		uint64		sz = (uint64) m->part.hdr.ncols * m->part.hdr.ngranules * sizeof(SiftZone);
-		void	   *p = palloc(Max(sz, 1));
-
-		memcpy(p, m->zones, sz);
-		if (len != NULL)
-			*len = sz;
-		return p;
-	}
+		return dup_sec(m->zones, (uint64) m->part.hdr.ncols * m->part.hdr.ngranules * sizeof(SiftZone), len);
 	if (tag == SEC_TID_INDEX && m->tix != NULL)
-	{
-		uint64		sz = (uint64) m->part.hdr.ngranules * sizeof(SiftTidIndexEntry);
-		void	   *p = palloc(Max(sz, 1));
-
-		memcpy(p, m->tix, sz);
-		if (len != NULL)
-			*len = sz;
-		return p;
-	}
+		return dup_sec(m->tix, (uint64) m->part.hdr.ngranules * sizeof(SiftTidIndexEntry), len);
 	if (tag == SEC_TID_OFFSETS && m->tid_end != NULL)
-	{
-		uint64		sz = (uint64) m->part.hdr.ngranules * sizeof(uint32);
-		void	   *p = palloc(Max(sz, 1));
-
-		memcpy(p, m->tid_end, sz);
-		if (len != NULL)
-			*len = sz;
-		return p;
-	}
+		return dup_sec(m->tid_end, (uint64) m->part.hdr.ngranules * sizeof(uint32), len);
+	if (tag == SEC_TID_HASH && m->has_tid_hash)
+		return dup_sec(NULL, m->sec_tid_hash.len, len);
 	if (tag == SEC_KEY_MARKS && m->key_marks != NULL)
-	{
-		void	   *p = palloc(m->key_marks_len);
-
-		memcpy(p, m->key_marks, m->key_marks_len);
-		if (len != NULL)
-			*len = m->key_marks_len;
-		return p;
-	}
+		return dup_sec(m->key_marks, m->key_marks_len, len);
 	if (tag == SEC_COL_STATS && m->col_stats != NULL)
-	{
-		void	   *p = palloc(m->col_stats_len);
-
-		memcpy(p, m->col_stats, m->col_stats_len);
-		if (len != NULL)
-			*len = m->col_stats_len;
-		return p;
-	}
+		return dup_sec(m->col_stats, m->col_stats_len, len);
 	return NULL;
+}
+
+SiftStatus
+__wrap_sift_r3_part_write(Relation rel, const SiftPartIn *in, SiftPartDesc *out, SiftErrBuf *err)
+{
+	(void) err;
+	*out = sift_part_write(rel, in);
+	return SIFT_STATUS_OK;
 }
 
 SiftGranuleDesc *
@@ -545,10 +533,42 @@ test_c2_dict_plan_owns_strings(void)
 
 /* ---- C14: sift_f2_marks_join + sift_part_write_joined preserve SIFT_PART_EXT_TID_HASH ---- */
 static void
+mock_add_inline_sec(MockPart *m, uint16 tag, const void *data, uint64 len)
+{
+	uint32		off = m->inline_len;
+	SiftSecDirEntry ent;
+	int			pos = m->nsec_buf;
+
+	m->inline_buf = m->inline_buf != NULL ? repalloc(m->inline_buf, off + Max(len, 1)) : palloc(Max(len, 1));
+	if (len > 0)
+		memcpy(m->inline_buf + off, data, len);
+	m->inline_len = off + (uint32) len;
+	m->part.inline_payload = m->inline_buf;
+	m->part.inline_len = m->inline_len;
+	m->part.hdr.stream_bytes = m->inline_len;
+	m->part.hdr.flags |= SIFT_PART_FLAG_INLINE_STREAM;
+	ent = (SiftSecDirEntry) {
+		.tag = tag,
+		.flags = SIFT_SEC_FLAG_INLINE | SIFT_SEC_FLAG_NO_CRC,
+		.off = off,
+		.len = len
+	};
+	while (pos > 0 && m->sec_buf[pos - 1].tag > tag)
+	{
+		m->sec_buf[pos] = m->sec_buf[pos - 1];
+		pos--;
+	}
+	m->sec_buf[pos] = ent;
+	m->nsec_buf++;
+	m->part.secdir = m->sec_buf;
+	m->part.hdr.nsec = (uint16) m->nsec_buf;
+}
+
+static void
 test_c14_join_preserves_tid_hash_ext_flag(void)
 {
-	MockPart	m[2];
-	SiftPart   *src[2] = {&m[0].part, &m[1].part};
+	MockPart   *m[2];
+	SiftPart   *src[2];
 	SiftPartDesc sdesc[2];
 	SiftSecInput secs[8];
 	int			nsec = 0;
@@ -558,7 +578,6 @@ test_c14_join_preserves_tid_hash_ext_flag(void)
 	uint64		granules = 0,
 				writer_bytes = 0;
 
-	memset(m, 0, sizeof(m));
 	memset(sdesc, 0, sizeof(sdesc));
 
 	g_nmocks = 0;
@@ -569,30 +588,57 @@ test_c14_join_preserves_tid_hash_ext_flag(void)
 		SiftKeyVal	lo = {.i = p * 100},
 					hi = {.i = p * 100 + 3};
 
-		m[p].part.hdr.ncols = 1;
-		m[p].part.hdr.ngranules = 1;
-		m[p].part.hdr.granule_rows = 64;
-		m[p].part.hdr.nrows = 4;
-		m[p].part.hdr.min_xid = sift_xid_to_fxid(FrozenTransactionId);
-		m[p].part.hdr.max_xid = sift_xid_to_fxid(FrozenTransactionId);
-		m[p].dir = palloc0(sizeof(SiftGranuleDesc));
-		m[p].dir[0].nrows = 4;
-		m[p].dir[0].data_len = 32;
-		m[p].recs = palloc(sizeof(char *));
-		m[p].recs[0] = palloc0(32);
-		m[p].tids = palloc(sizeof(uint64 *));
-		m[p].tids[0] = palloc(4 * sizeof(uint64));
+		m[p] = palloc0(sizeof(MockPart));
+		src[p] = &m[p]->part;
+		m[p]->part.hdr.ncols = 1;
+		m[p]->part.hdr.ngranules = 1;
+		m[p]->part.hdr.granule_rows = 64;
+		m[p]->part.hdr.nrows = 4;
+		m[p]->part.hdr.min_xid = sift_xid_to_fxid(FrozenTransactionId);
+		m[p]->part.hdr.max_xid = sift_xid_to_fxid(FrozenTransactionId);
+		m[p]->dir = palloc0(sizeof(SiftGranuleDesc));
+		m[p]->recs = palloc(sizeof(char *));
+		m[p]->tids = palloc(sizeof(uint64 *));
+		m[p]->tids[0] = palloc(4 * sizeof(uint64));
 		for (int r = 0; r < 4; r++)
-			m[p].tids[0][r] = (uint64) p * 100 + r + 1;
-		m[p].zones = palloc0(sizeof(SiftZone));
-		m[p].tix = palloc0(sizeof(SiftTidIndexEntry));
-		m[p].tid_end = palloc0(sizeof(uint32));
-		m[p].has_tid_hash = true;
+			m[p]->tids[0][r] = (uint64) p * 100 + r + 1;
+		m[p]->zones = palloc0(sizeof(SiftZone));
+		m[p]->tix = palloc0(sizeof(SiftTidIndexEntry));
+		m[p]->tid_end = palloc0(sizeof(uint32));
+		{
+			SiftPartBuf gbuf = {0};
+			int64		kvals[4] = {p * 10, p * 10 + 1, p * 10 + 2, p * 10 + 3};
+			SiftColIn	gcol = {.kind = SIFT_CELL_INT,.i = kvals};
+			SiftGranuleIn gi = {.nrows = 4,.ncols = 1,.tid = m[p]->tids[0],.cols = &gcol,.tier = SIFT_TIER_COLD_L2,
+				.all_frozen = true,.min_xid = sift_xid_to_fxid(FrozenTransactionId),
+				.max_xid = sift_xid_to_fxid(FrozenTransactionId)};
+
+			m[p]->dir[0] = sift_granule_encode_buf(&gbuf, &gi);
+			m[p]->recs[0] = gbuf.data;
+			m[p]->tid_end[0] = sift_granule_tid_end(m[p]->recs[0]);
+		}
+		m[p]->has_tid_hash = true;
+		m[p]->sec_tid_hash.tag = SEC_TID_HASH;
+		m[p]->sec_tid_hash.len = 24;
 		sift_key_marks_add(kb, &lo, &hi);
-		m[p].key_marks = sift_key_marks_finish(kb, &m[p].key_marks_len);
+		m[p]->key_marks = sift_key_marks_finish(kb, &m[p]->key_marks_len);
 		sift_col_stats_granule(sb, 0, 4, 0, 16, SIFT_CENC_INT_FOR, 0);
-		m[p].col_stats = sift_col_stats_finish(sb, 1, &m[p].col_stats_len);
-		g_mocks[g_nmocks++] = &m[p];
+		m[p]->col_stats = sift_col_stats_finish(sb, 1, &m[p]->col_stats_len);
+		{
+			static const uint16 dummy_schema[4] = {1, 1, 0, 0};
+			static const uint8 dummy_th[24] = {0};
+
+			mock_add_inline_sec(m[p], SEC_SCHEMA, dummy_schema, sizeof(dummy_schema));
+			mock_add_inline_sec(m[p], SEC_GRANULE_DIR, m[p]->dir, sizeof(SiftGranuleDesc));
+			mock_add_inline_sec(m[p], SEC_GRANULES, m[p]->recs[0], m[p]->dir[0].data_len);
+			mock_add_inline_sec(m[p], SEC_ZONES, m[p]->zones, sizeof(SiftZone));
+			mock_add_inline_sec(m[p], SEC_TID_INDEX, m[p]->tix, sizeof(SiftTidIndexEntry));
+			mock_add_inline_sec(m[p], SEC_TID_OFFSETS, m[p]->tid_end, sizeof(uint32));
+			mock_add_inline_sec(m[p], SEC_TID_HASH, dummy_th, sizeof(dummy_th));
+			mock_add_inline_sec(m[p], SEC_KEY_MARKS, m[p]->key_marks, m[p]->key_marks_len);
+			mock_add_inline_sec(m[p], SEC_COL_STATS, m[p]->col_stats, m[p]->col_stats_len);
+		}
+		g_mocks[g_nmocks++] = m[p];
 	}
 
 	/* Direct sift_f2_marks_join check: caller bits must NOT be cleared */
@@ -723,7 +769,7 @@ test_t3_9_h6b_t3_10_lazy_remap_vers_cursors(void)
 	hx.dp.ncols = 2;
 
 	/* Interleave pass-through granules: T3-9 requires og->rec == NULL (no full-part materialization) */
-	grans = interleave_side(&hx, items, NG, NULL, 0, false, &res, &ng_out);
+	grans = sift_hybrid_interleave_side(&hx, items, NG, NULL, 0, false, &res, &ng_out);
 	SIFT_CHECK(ng_out == NG);
 	for (uint32 g = 0; g < NG; g++)
 	{
@@ -749,7 +795,7 @@ test_t3_9_h6b_t3_10_lazy_remap_vers_cursors(void)
 			vers_in[r] = (SiftRowVer) {.xmin = (TransactionId) (500 + r),.cmin = (CommandId) (r % 3)};
 		all[NG].vers = vers_in;
 
-		out_d = emit_subpart(&hx, all, NG + 1, 0, &res);
+		out_d = sift_hybrid_emit_subpart(&hx, all, NG + 1, 0, &res);
 		SIFT_CHECK(out_d.ngranules == NG + 1);
 		SIFT_CHECK(g_captured_ng == NG + 1);
 		SIFT_CHECKF(res.dict_cols_remapped == NG && res.dict_codes_remapped == (uint64) NG * NROWS,
@@ -849,7 +895,7 @@ test_t3_10_classify_chains(void)
 	hin.km_ok = sift_key_marks_open(hin.km_blob, km_len, &ks, N, &hin.km) == NULL && hin.km.has_hi;
 	SIFT_CHECK(hin.km_ok);
 
-	n_pass = classify_granules(&hx, &items, &total);
+	n_pass = sift_hybrid_classify_granules(&hx, &items, &total);
 	SIFT_CHECK(total == N && n_pass == 0);
 	pfree(items);
 	pfree(hin.km_blob);
@@ -870,7 +916,7 @@ test_t3_10_classify_chains(void)
 	hin.km_ok = sift_key_marks_open(hin.km_blob, km_len, &ks, N, &hin.km) == NULL && hin.km.has_hi;
 	SIFT_CHECK(hin.km_ok);
 
-	n_pass = classify_granules(&hx, &items, &total);
+	n_pass = sift_hybrid_classify_granules(&hx, &items, &total);
 	SIFT_CHECK(total == N && n_pass == 1);
 	pfree(items);
 	pfree(hin.km_blob);
@@ -920,3 +966,20 @@ void sift_str_arena_init(SiftStrArena *a, MemoryContext cx) { pgshim_unreached("
 void sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const struct SiftHybridCtx *hx, const struct SiftHybridOutGran *grans, uint32 ng, uint64 nrows, bool concat, const SiftCompactResult *res, const SiftPartDesc *out_desc) { pgshim_unreached("sift_transform_draft_capture_hybrid"); }
 void * sift_transform_encode_inline(SiftTransformDraft *d, uint32 ngranules, uint64 *len_out) { pgshim_unreached("sift_transform_encode_inline"); }
 SiftHorizonStatus sift_xid_horizon_status(SiftXidHorizonCache *c, TransactionId xid) { pgshim_unreached("sift_xid_horizon_status"); }
+const SiftCatalog * sift_catalog(void) { pgshim_unreached("sift_catalog"); }
+Oid sift_derived_base_oid(Oid relid) { pgshim_unreached("sift_derived_base_oid"); }
+bool sift_derived_has_preagg(Oid relid) { pgshim_unreached("sift_derived_has_preagg"); }
+bool sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected) { pgshim_unreached("sift_derived_list_add"); }
+SiftDerivedListBuild * sift_derived_list_begin(Relation index, int ncols, const struct SiftPreaggDecl *decl, SiftDerivedListBuildView *view, const uint8 *int_card, const SiftRows *rows) { pgshim_unreached("sift_derived_list_begin"); }
+void * sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *const *images, uint64 *len) { pgshim_unreached("sift_derived_list_finish"); }
+void sift_derived_list_use_cubes(SiftDerivedListBuild *b, const SiftPreaggPart *pp) { pgshim_unreached("sift_derived_list_use_cubes"); }
+void * sift_f2_store_open(void) { pgshim_unreached("sift_f2_store_open"); }
+int sift_preagg_index_granularity(void) { pgshim_unreached("sift_preagg_index_granularity"); }
+int sift_r3_cache_read_staged_try(void) { pgshim_unreached("sift_r3_cache_read_staged_try"); }
+int sift_r3_pf_read_try(void) { pgshim_unreached("sift_r3_pf_read_try"); }
+void sift_shm_host_lwlock_acq(void) { pgshim_unreached("sift_shm_host_lwlock_acq"); }
+void sift_shm_host_lwlock_rel(void) { pgshim_unreached("sift_shm_host_lwlock_rel"); }
+void sift_shm_host_spin_lock(void) { pgshim_unreached("sift_shm_host_spin_lock"); }
+void sift_shm_host_spin_unlock(void) { pgshim_unreached("sift_shm_host_spin_unlock"); }
+void sift_tier_phase_visit(void) { pgshim_unreached("sift_tier_phase_visit"); }
+void * sift_try_index_open_nowait(void) { pgshim_unreached("sift_try_index_open_nowait"); }

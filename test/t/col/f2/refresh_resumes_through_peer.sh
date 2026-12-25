@@ -12,9 +12,10 @@ sift.test_phase_gate = $G"
 CREATE TABLE extra (id bigint, g int);
 CREATE INDEX extra_col ON extra USING sift_col (id, g) WITH (preagg = 'off');
 CREATE INDEX peer ON extra USING sift_preagg (g) INCLUDE (id)
-    WITH (granularity = 'granule', refresh = 'manual');
+    WITH (granularity = 'granule', refresh = 'async');
 DELETE FROM events WHERE id % 10000 = 128;
 VACUUM (FREEZE, ANALYZE) events;
+ALTER INDEX totals SET (refresh = 'async');
 SQL
 } | sql life >/dev/null || bail "fixture"
 

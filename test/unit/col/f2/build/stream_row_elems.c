@@ -42,15 +42,20 @@ void sift_bulk_run_end(SiftBulkRun *run) { pgshim_unreached("sift_bulk_run_end")
 Page sift_bulk_run_page(SiftBulkRun *run) { pgshim_unreached("sift_bulk_run_page"); }
 void sift_bulk_run_write(SiftBulkRun *run, BlockNumber blk, Page page) { pgshim_unreached("sift_bulk_run_write"); }
 bool sift_col_meta_preagg_extrema(Relation rel) { pgshim_unreached("sift_col_meta_preagg_extrema"); }
+void sift_daymask_add_granule(SiftDaymaskBuilder *b, const SiftColIn *col, int nrows) { pgshim_unreached("sift_daymask_add_granule"); }
 bool sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected) { pgshim_unreached("sift_derived_list_add"); }
 void sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, int nrows, uint32 nnull, const SiftChunkRef *ref, const SiftDictEnc *dict) { pgshim_unreached("sift_f2_col_stats_granule"); }
 void sift_f2_kll_add_col(SiftF2KllBuild *b, int slot, const SiftColIn *c, uint32 nrows) { pgshim_unreached("sift_f2_kll_add_col"); }
+void sift_f2_marks_add_granule_sub(SiftKeyMarksBuilder *b, const SiftKeySpec *spec, const uint16 *key_cols, int time_col, const SiftColIn *gcols, int nrows) { pgshim_unreached("sift_f2_marks_add_granule_sub"); }
+SiftKeyVal sift_f2_marks_cell_val(const SiftColIn *c, int row) { pgshim_unreached("sift_f2_marks_cell_val"); }
 void sift_f2_mstats_granule(SiftMStatsBuilder *mb, const SiftColIn *cols, int nc, int nrows) { pgshim_unreached("sift_f2_mstats_granule"); }
 void sift_fsm_alloc_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out, struct SiftBulkRun **run_out) { pgshim_unreached("sift_fsm_alloc_bulk_extent"); }
 SiftGranuleDesc sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftPartBuf *bodies, const SiftChunkRef *refs) { pgshim_unreached("sift_granule_assemble_buf"); }
 void sift_granule_chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c) { pgshim_unreached("sift_granule_chunk_put_buf"); }
 void sift_key_marks_add(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last) { pgshim_unreached("sift_key_marks_add"); }
+void sift_key_marks_add_sub(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last, int64 time_min, int64 time_max) { pgshim_unreached("sift_key_marks_add_sub"); }
 int sift_key_tuple_cmp(const SiftKeySpec *spec, const SiftKeyVal *a, const SiftKeyVal *b) { pgshim_unreached("sift_key_tuple_cmp"); }
+uint16 sift_meta_resolve_minor(Relation rel) { pgshim_unreached("sift_meta_resolve_minor"); }
 void sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_init_part"); }
 void sift_part_agg_totals_add_granule(void) { pgshim_unreached("sift_part_agg_totals_add_granule"); }
 void sift_part_agg_totals_begin(void) { pgshim_unreached("sift_part_agg_totals_begin"); }

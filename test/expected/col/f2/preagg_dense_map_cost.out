@@ -2,14 +2,14 @@
 4 codes all|t|t|t
 4 codes member|t|t|t
 4 codes code|t|t|t
-4 codes window|t|t|t
+4 codes window|f|t|t
 4 codes bucket|t|t|t
 4 codes live|t|t|t
 clean|t
 16 codes all|t|f|t
 16 codes member|t|f|t
 16 codes code|t|f|t
-16 codes window|t|f|t
+16 codes window|f|t|t
 16 codes bucket|t|f|t
 16 codes live|t|f|t
 clean|t
@@ -23,7 +23,7 @@ clean|t
 16 codes all|t|f|t
 16 codes member|t|f|t
 16 codes code|f|t|t
-16 codes window|t|f|t
+16 codes window|f|t|t
 16 codes bucket|t|f|t
 16 codes live|t|f|t
 clean|t

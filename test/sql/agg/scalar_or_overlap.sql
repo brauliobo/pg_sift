@@ -10,13 +10,13 @@ SET LOCAL max_parallel_maintenance_workers = 0;
 SET LOCAL jit = off;
 SET LOCAL sift.async_maintenance = off;
 
-CREATE TEMP TABLE pulses(seq int PRIMARY KEY, port int, board int, lane int);
+CREATE TEMP TABLE pulses(seq int PRIMARY KEY, port int, grp int, lane int);
 INSERT INTO pulses
 SELECT i, i % 8192, CASE WHEN i <> 65000 THEN (i % 8192) / 256 END, i % 32
--- 65,536 rows span 8 granules ordered by port so selective board pruning (8 -> 2 granules) is measurable.
+-- 65,536 rows span 8 granules ordered by port so selective grp pruning (8 -> 2 granules) is measurable.
 FROM generate_series(0, 65535) i;
 
-CREATE INDEX pulse_col ON pulses USING sift_col(seq, port, board, lane)
+CREATE INDEX pulse_col ON pulses USING sift_col(seq, port, grp, lane)
 WITH (key_order = 'port', preagg = 'off');
 ANALYZE pulses;
 
@@ -31,14 +31,14 @@ DECLARE
     a jsonb;
 BEGIN
     FOR c IN SELECT * FROM (VALUES
-      ('tuple',    '(board, lane) IN ((0, 0), (31, 31))',                                      'board IN (0, 31)'),
-      ('commute',  '(0 = lane AND board = 0) OR (31 = board AND lane = 31)',                   'board IN (0, 31)'),
-      ('range',    '(board = 0 AND lane < 8) OR (board = 31 AND lane > 29)',                   'board IN (0, 31)'),
-      ('overlap',  '(board IN (0, 1) AND lane = 0) OR (board IN (0, 31) AND lane IN (0, 1))',  'board IN (0, 1, 31)'),
-      ('repeated', '(board IN (0, 1, 1, NULL) AND lane = 0) OR (board IN (31, 0, 0) AND lane IN (0, 1))', 'board IN (0, 1, 31)'),
-      ('mixed',    '(board = 0 AND lane = 0) OR (board = 31 AND lane = 31) OR lane = 28',      NULL),
-      ('nullable', '(board = 0 AND lane = 0) OR (board IS NULL AND lane < 16) OR (board = 31 AND lane = 31)', NULL),
-      ('empty_or', '(board = NULL AND lane = 0) OR (board = ANY(''{}''::int[]) AND lane = 31)', NULL)
+      ('tuple',    '(grp, lane) IN ((0, 0), (31, 31))',                                      'grp IN (0, 31)'),
+      ('commute',  '(0 = lane AND grp = 0) OR (31 = grp AND lane = 31)',                   'grp IN (0, 31)'),
+      ('range',    '(grp = 0 AND lane < 8) OR (grp = 31 AND lane > 29)',                   'grp IN (0, 31)'),
+      ('overlap',  '(grp IN (0, 1) AND lane = 0) OR (grp IN (0, 31) AND lane IN (0, 1))',  'grp IN (0, 1, 31)'),
+      ('repeated', '(grp IN (0, 1, 1, NULL) AND lane = 0) OR (grp IN (31, 0, 0) AND lane IN (0, 1))', 'grp IN (0, 1, 31)'),
+      ('mixed',    '(grp = 0 AND lane = 0) OR (grp = 31 AND lane = 31) OR lane = 28',      NULL),
+      ('nullable', '(grp = 0 AND lane = 0) OR (grp IS NULL AND lane < 16) OR (grp = 31 AND lane = 31)', NULL),
+      ('empty_or', '(grp = NULL AND lane = 0) OR (grp = ANY(''{}''::int[]) AND lane = 31)', NULL)
     ) t(name, pred, bound) LOOP
       FOREACH m IN ARRAY ARRAY['native', 'scalar', 'bound'] LOOP
         CONTINUE WHEN m = 'bound' AND c.bound IS NULL;
@@ -73,8 +73,8 @@ BEGIN
       PERFORM set_config('sift.enable_agg', m, true), set_config('sift.enable_scan', m, true),
               set_config('sift.enable_col_scan', m, true);
       BEGIN
-        EXECUTE 'SELECT lane, count(*) FROM pulses WHERE (board IN (0, 1) AND lane = 0)
-                 OR (board IN (0, 31) AND lane IN (0, 1)) OR 1 / (seq - 4096) = 2 GROUP BY lane';
+        EXECUTE 'SELECT lane, count(*) FROM pulses WHERE (grp IN (0, 1) AND lane = 0)
+                 OR (grp IN (0, 31) AND lane IN (0, 1)) OR 1 / (seq - 4096) = 2 GROUP BY lane';
         RAISE EXCEPTION 'Expected division by zero with %', m;
       EXCEPTION WHEN division_by_zero THEN NULL;
       END;

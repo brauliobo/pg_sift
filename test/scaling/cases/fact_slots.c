@@ -9,128 +9,20 @@
 #include <string.h>
 
 #include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/stats_test.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/preagg/v2_soa.h"
 #include "core/cachebudget.h"
 #include "port/pg_crc32c.h"
 #include "op_counters.h"
 
+#ifdef SIFT_TESTING
+SiftPreaggRefreshStats sift_preagg_refresh_stats;
+#endif
+
 #define FACT_SLOTS_ELEMS	32768U
 
-typedef struct FactNode
-{
-	struct FactNode *prev;
-	struct FactNode *next;
-	_Alignas(max_align_t) char data[];
-} FactNode;
-
-static FactNode *fact_live;
-
-static void *
-fact_alloc_track(Size size, bool zero)
-{
-	FactNode   *n = zero ? palloc0(sizeof(FactNode) + size) : palloc(sizeof(FactNode) + size);
-
-	n->prev = NULL;
-	n->next = fact_live;
-	if (fact_live != NULL)
-		fact_live->prev = n;
-	fact_live = n;
-	return n->data;
-}
-
-void	   *fact_palloc(Size size);
-void	   *fact_palloc0(Size size);
-void	   *fact_palloc_mul(Size a, Size b);
-void	   *fact_palloc0_mul(Size a, Size b);
-void	   *fact_repalloc(void *ptr, Size size);
-void		fact_pfree(void *ptr);
-void	   *fact_mcxt_alloc(MemoryContext cxt, Size size);
-void	   *fact_mcxt_alloc0(MemoryContext cxt, Size size);
-
-void *
-fact_palloc(Size size)
-{
-	return fact_alloc_track(size, false);
-}
-
-void *
-fact_palloc0(Size size)
-{
-	return fact_alloc_track(size, true);
-}
-
-void *
-fact_palloc_mul(Size a, Size b)
-{
-	return fact_alloc_track(a * b, false);
-}
-
-void *
-fact_palloc0_mul(Size a, Size b)
-{
-	return fact_alloc_track(a * b, true);
-}
-
-void *
-fact_mcxt_alloc(MemoryContext cxt, Size size)
-{
-	return fact_alloc_track(size, false);
-}
-
-void *
-fact_mcxt_alloc0(MemoryContext cxt, Size size)
-{
-	return fact_alloc_track(size, true);
-}
-
-void *
-fact_repalloc(void *ptr, Size size)
-{
-	FactNode   *old = (FactNode *) ((char *) ptr - offsetof(FactNode, data));
-	FactNode   *prev = old->prev;
-	FactNode   *next = old->next;
-	FactNode   *n = repalloc(old, sizeof(FactNode) + size);
-
-	n->prev = prev;
-	n->next = next;
-	if (prev != NULL)
-		prev->next = n;
-	else
-		fact_live = n;
-	if (next != NULL)
-		next->prev = n;
-	return n->data;
-}
-
-void
-fact_pfree(void *ptr)
-{
-	FactNode   *n;
-
-	if (ptr == NULL)
-		return;
-	n = (FactNode *) ((char *) ptr - offsetof(FactNode, data));
-	if (n->prev != NULL)
-		n->prev->next = n->next;
-	else
-		fact_live = n->next;
-	if (n->next != NULL)
-		n->next->prev = n->prev;
-	pfree(n);
-}
-
-static void
-fact_arena_reset(void)
-{
-	while (fact_live != NULL)
-	{
-		FactNode   *next = fact_live->next;
-
-		pfree(fact_live);
-		fact_live = next;
-	}
-}
+extern void pg_shim_ops_reset(void);
 
 static pg_crc32c
 fact_crc32c(pg_crc32c crc, const void *data, size_t len)
@@ -168,34 +60,6 @@ Size
 MemoryContextMemAllocated(MemoryContext context, bool recurse)
 {
 	return 0;
-}
-
-void *
-MemoryContextAllocHuge(MemoryContext context, Size size)
-{
-	return fact_palloc(size);
-}
-
-void *
-repalloc_huge(void *pointer, Size size)
-{
-	return fact_repalloc(pointer, size);
-}
-
-void *
-repalloc0(void *pointer, Size oldsize, Size size)
-{
-	char	   *p = fact_repalloc(pointer, size);
-
-	if (size > oldsize)
-		memset(p + oldsize, 0, size - oldsize);
-	return p;
-}
-
-void *
-repalloc_mul(void *pointer, Size a, Size b)
-{
-	return fact_repalloc(pointer, a * b);
 }
 
 typedef struct MockFactGranule
@@ -326,6 +190,7 @@ run_fact_slots(uint32_t ngroups)
 		else
 			require_ok(sift_preagg_gran_unpack(scd, sec + scd->cells_off + pf[0], pf[1] - pf[0], &gran.cells, &gran.ncells));
 		require_ok(gran.ncells == ngroups);
+		gh->nrows = (uint16) nrows;
 		gh->nchunks = 4;
 		gh->chunks[2].flags = SIFT_CHUNK_ELEMS | (0 << SIFT_CHUNK_GROUP_SHIFT);
 		gh->chunks[3].flags = SIFT_CHUNK_ELEMS | (0 << SIFT_CHUNK_GROUP_SHIFT);
@@ -347,11 +212,11 @@ run_fact_slots(uint32_t ngroups)
 			require_ok(*sift_pag_fact_count(scd, cg) == 0);
 			require_ok(sift_pag_fact_meas(scd, cg, 0)->count_nonnull == 0);
 		}
-		fact_pfree(gran.cells);
+		pfree(gran.cells);
 	}
 
-	fact_pfree(sec);
-	fact_arena_reset();
+	pfree(sec);
+	pg_shim_ops_reset();
 	free(del_rows);
 	free(meas_vals);
 	free(dim_vals);

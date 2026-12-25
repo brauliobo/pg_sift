@@ -27,13 +27,11 @@ SELECT s1.ok, s2.ok, s1.elapsed_us, s2.elapsed_us
 FROM s1, s2;
 SQL
 ) || bail "linear probe failed: $out"
-IFS='|' read -r ok1 ok2 us1 us2 <<<"$out"
+IFS='|' read -r ok1 ok2 steps1 steps2 <<<"$out"
 check "scope metadata lookups and visibility pass for 1000 and 8000 parts" \
 	test "$ok1|$ok2" == "t|t"
-# Guard against sub-ms timer floor on fast CPUs (floor us1 at 500 us for ratio check).
-base_us=$((us1 > 500 ? us1 : 500))
-check "8x part count scales linearly without quadratic blowup (1000=${us1}us, 8000=${us2}us)" \
-	test "$((us2 < base_us * 24 && us2 < 500000))" == "1"
+check "8x part count scales linearly without quadratic blowup (1000=${steps1} steps, 8000=${steps2} steps)" \
+	test "$((steps1 > 0 && steps2 <= steps1 * 12))" == "1"
 
 # 2. End-to-end multi-partition sift_scope build + incremental refresh + query parity.
 out=$(sql m3d <<'SQL'
@@ -81,7 +79,7 @@ SQL
 ) || bail "e2e scope failed: $out"
 check "end-to-end multi-partition scope build and refresh match heap" \
 	grep -qx 'parity|t|t' <<<"$out"
-check "scope metadata probe completes under 0.5s at 8000 parts" \
-	test "$us2" -lt 500000
+check "scope metadata probe stays bounded at 8000 parts (${steps2} steps)" \
+	test "$steps2" -lt 200000
 
 finish

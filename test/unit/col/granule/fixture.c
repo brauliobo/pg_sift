@@ -711,6 +711,8 @@ write_granule(GranuleFixture *fx, Fx *x, const PartCodecs *pc, const SiftColIn *
 }
 
 extern void kt_cpu_init(void);
+extern void sift_cf_simd_init(void);
+extern void sift_like_simd_init(void);
 
 void
 granule_fixture_init(void)
@@ -718,6 +720,8 @@ granule_fixture_init(void)
 	kt_cpu_init();
 	sift_col_kernels_init();
 	sift_cc_kernels_init();
+	sift_cf_simd_init();
+	sift_like_simd_init();
 }
 
 void
@@ -744,7 +748,7 @@ col_def(int id, SiftCellKind kind)
 				is_f8 = kind == SIFT_CELL_F8;
 
 	return (SiftColDef) {.id = id,.parent = -1,.store = is_int ? SIFT_COLS_INT : is_f8 ? SIFT_COLS_F8 : SIFT_COLS_STR,
-		.type = is_int ? SIFT_COLT_INT8 : is_f8 ? SIFT_COLT_FLOAT8 : SIFT_COLT_TEXT};
+		.type = is_int ? SIFT_COLT_INT8 : is_f8 ? SIFT_COLT_FLOAT8 : SIFT_COLT_TEXT,.path = ""};
 }
 
 GranuleFixture *

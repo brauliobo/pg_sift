@@ -4,7 +4,8 @@
 -- Format 1: the generations of the segments a rewrite makes are Format 1
 SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
-CREATE TABLE od (id int, grp int, pad text) USING sift_table WITH (autovacuum_enabled = false);
+-- Disable vacuum_truncate so post-merge tail relocation does not reassign segment generations.
+CREATE TABLE od (id int, grp int, pad text) USING sift_table WITH (autovacuum_enabled = false, vacuum_truncate = false);
 SELECT sift.table_set_option('od', 'dead_rewrite_pct', '30');
 -- three segments of 1000 rows, the most dead one the largest in bytes (a rule of "smallest first" would rewrite it last)
 INSERT INTO od SELECT g, 1, repeat('a', 200) FROM generate_series(1, 1000) g;

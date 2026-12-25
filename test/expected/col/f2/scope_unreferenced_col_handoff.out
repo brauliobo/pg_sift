@@ -1,0 +1,11 @@
+\set ECHO none
+col_compacted|t
+unreferenced_handoff|0|1|1|{}
+unreferenced_check|0
+unreferenced_parity|t
+measure_no_handoff|0
+measure_check|0
+measure_parity|t
+dim_no_handoff|0
+dim_check|0
+dim_parity|t

@@ -1,10 +1,10 @@
 -- Column batch encoding/resize, preagg option parsing, superunit summary / cube sampling,
 -- and row construction under mixed types (int, float8, numeric, text, NULLs, jsonb).
 
-\set ON_ERROR_STOP on
 \timing off
 
 CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET sift.test_create_format1 = on;
 SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 

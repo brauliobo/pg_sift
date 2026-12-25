@@ -1,0 +1,74 @@
+-- LEFT JOIN spine over multi-period UNION ALL CTE with GROUPING SETS over a JSONB float8 CASE
+-- expression and FILTER (WHERE has_items IS TRUE / IS NOT TRUE) over jsonb_path_exists() wrapped in
+-- a nullable PlaceHolderVar. Verifies Sift Aggregate pushdown, null-extended empty-period parity,
+-- and raising JSONB cast error parity.
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+\ir test/common/sql/agg/base.sql
+\set ECHO none
+\set ECHO none
+-- Pushdown and exact PG parity across matching periods, empty period (0 fact rows), IS TRUE, NOT, IS NOT TRUE
+SELECT name, pushed(sql) AS pushed, runq(sql, true) = runq(sql, false) AS parity
+FROM ljpe_queries ORDER BY name;
+           name           | pushed | parity 
+--------------------------+--------+--------
+ empty_period_is_not_true | t      | t
+ empty_period_strict      | t      | t
+ matching_is_true         | t      | t
+(3 rows)
+
+-- Verify empty period p3 row values explicitly (star_not_true = 1, id_not_true = 0, id_true = 0)
+WITH periods AS (
+	SELECT * FROM (VALUES ('p1'::text), ('p2'::text), ('p3'::text)) AS v(p)
+),
+f AS NOT MATERIALIZED (
+	SELECT ljpe_facts.id, 'p1'::text AS bp,
+		   (CASE WHEN ((ljpe_facts.doc ->> 'k1')::double precision > 6) THEN 'hi' ELSE 'lo' END) AS band,
+		   jsonb_path_exists(ljpe_facts.doc2, '$[*] ? (@.k2 != "x")') AS has_items
+	FROM ljpe_facts INNER JOIN ljpe_dims ON ljpe_dims.id = ljpe_facts.dim_id AND ljpe_dims.active IS TRUE
+	WHERE ljpe_facts.deleted_at IS NULL AND ljpe_facts.d >= DATE '2026-01-01' AND ljpe_facts.d <= DATE '2026-02-28'
+	UNION ALL
+	SELECT ljpe_facts.id, 'p2'::text AS bp,
+		   (CASE WHEN ((ljpe_facts.doc ->> 'k1')::double precision > 6) THEN 'hi' ELSE 'lo' END) AS band,
+		   jsonb_path_exists(ljpe_facts.doc2, '$[*] ? (@.k2 != "x")') AS has_items
+	FROM ljpe_facts INNER JOIN ljpe_dims ON ljpe_dims.id = ljpe_facts.dim_id AND ljpe_dims.active IS TRUE
+	WHERE ljpe_facts.deleted_at IS NULL AND ljpe_facts.d >= DATE '2026-03-01' AND ljpe_facts.d <= DATE '2026-04-30'
+)
+SELECT coalesce(band, 'all') AS cat, p,
+	   count(*) AS star_cnt,
+	   count(id) AS total_cnt,
+	   count(id) FILTER (WHERE has_items IS TRUE) AS id_true,
+	   count(id) FILTER (WHERE has_items IS NOT TRUE) AS id_not_true,
+	   count(*) FILTER (WHERE has_items IS NOT TRUE) AS star_not_true
+FROM (SELECT f.*, periods.p FROM periods LEFT JOIN f ON periods.p = f.bp) s
+GROUP BY GROUPING SETS((band, p), (p))
+HAVING ((band IS NOT NULL) OR (grouping(band) > 0)) AND p = 'p3';
+ cat | p  | star_cnt | total_cnt | id_true | id_not_true | star_not_true 
+-----+----+----------+-----------+---------+-------------+---------------
+ all | p3 |        1 |         0 |       0 |           0 |             1
+(1 row)
+
+-- Raising JSONB cast parity: bad row dropped by INNER JOIN dims must not raise; matched bad row must raise identically
+BEGIN;
+INSERT INTO ljpe_facts VALUES (99001, 1, 20, DATE '2026-01-15', NULL, '{"k1":"bad"}'::jsonb, '[{"k2":"a"}]'::jsonb);
+SELECT name, runq(sql, true) = runq(sql, false) AS parity_dropped_bad
+FROM ljpe_queries WHERE name = 'empty_period_strict';
+        name         | parity_dropped_bad 
+---------------------+--------------------
+ empty_period_strict | t
+(1 row)
+
+INSERT INTO ljpe_facts VALUES (99002, 1, 1, DATE '2026-01-15', NULL, '{"k1":"bad"}'::jsonb, '[{"k2":"a"}]'::jsonb);
+SELECT name,
+	   runq(sql, true) LIKE 'ERR 22P02%' AS raised_22p02,
+	   runq(sql, true) = runq(sql, false) AS parity_matched_bad
+FROM ljpe_queries WHERE name = 'empty_period_strict';
+        name         | raised_22p02 | parity_matched_bad 
+---------------------+--------------+--------------------
+ empty_period_strict | t            | t
+(1 row)
+
+ROLLBACK;
+DROP TABLE ljpe_queries, ljpe_facts, ljpe_dims;
+DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);

@@ -15,8 +15,8 @@ SET default_statistics_target=160;
 CREATE TEMP TABLE rx (device int PRIMARY KEY, band int);
 CREATE TEMP TABLE racks (node int PRIMARY KEY, rack int);
 CREATE TEMP TABLE calibrators (band int);
-CREATE TEMP TABLE meters (seq int PRIMARY KEY, device int, stamp date, board int, samples jsonb);
-CREATE TEMP TABLE pins (board int, plug text, bus text, PRIMARY KEY(board,plug));
+CREATE TEMP TABLE meters (seq int PRIMARY KEY, device int, stamp date, grp int, samples jsonb);
+CREATE TEMP TABLE pins (grp int, plug text, bus text, PRIMARY KEY(grp,plug));
 INSERT INTO rx SELECT i, (i-1)%128 FROM generate_series(1,16384)i;
 INSERT INTO racks SELECT i, (i-1)%128 FROM generate_series(1,16384)i;
 INSERT INTO calibrators SELECT i FROM generate_series(0,1023)i;
@@ -28,9 +28,9 @@ FROM generate_series(1,32768)i;
 CREATE INDEX rack_lookup ON racks (rack,node);
 CREATE INDEX meter_points ON meters (device,stamp);
 VACUUM (FREEZE, ANALYZE) rx,racks,calibrators,meters,pins;
-CREATE INDEX sensor_col ON meters USING sift_col(seq,device,stamp,board,samples)
+CREATE INDEX sensor_col ON meters USING sift_col(seq,device,stamp,grp,samples)
 WITH (key_order='device,stamp',paths='samples.* float8',preagg='basic');
-CREATE INDEX sensor_day ON meters USING sift_preagg(device,stamp,board)
+CREATE INDEX sensor_day ON meters USING sift_preagg(device,stamp,grp)
 WITH (base='sensor_col',unnest='samples.*',measures='avg(value), count(distinct seq), count(distinct device), buckets(value, 5.0, 13.0), per_fact',granularity='granule');
 ANALYZE meters;
 SET seq_page_cost=14;
@@ -55,10 +55,10 @@ WITH selected AS MATERIALIZED (
  FROM meters m JOIN selected d USING(device)
  WHERE stamp BETWEEN %L::date AND %L::date
 )
-SELECT arm, freq, coalesce(bus,k) AS line, count(DISTINCT seq) AS ticks, count(DISTINCT device) AS boards,
+SELECT arm, freq, coalesce(bus,k) AS line, count(DISTINCT seq) AS ticks, count(DISTINCT device) AS groups,
        avg((v#>>'{}')::float8) AS mean_amp, count(DISTINCT seq) FILTER (WHERE (v#>>'{}')::float8 >= 13) AS high_amp
 FROM pairs CROSS JOIN LATERAL jsonb_each(samples) e(k,v)
-LEFT JOIN pins p ON p.board=pairs.board AND p.plug=k
+LEFT JOIN pins p ON p.grp=pairs.grp AND p.plug=k
 GROUP BY arm,freq,coalesce(bus,k)
 
 $q$;

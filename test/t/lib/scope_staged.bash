@@ -1,7 +1,7 @@
-# The SQL of the staged scope builds of test/t/col/f2/scope_*: a scope over 17 base parts whose last part brings 29 new map-measure keys,
+# The SQL of the staged scope builds of test/t/col/f2/scope_*: a scope over 17 base parts whose last part brings 125 new map-measure keys,
 # more than the measure slots left free, so they cannot grow in place
 
-# staged_setup_sql: the tables, the base index and the manual scope, then 128 rows with the keys r, s and k1..k27 in a part of their own
+# staged_setup_sql: the tables, the base index and the manual scope, then 128 rows with the keys r, s and k1..k123 in a part of their own
 staged_setup_sql() {
 	echo "CREATE EXTENSION pg_sift_test CASCADE;"
 	cat "$(dirname "${BASH_SOURCE[0]}")/../../common/sql/col/f2/scope_staged.sql"

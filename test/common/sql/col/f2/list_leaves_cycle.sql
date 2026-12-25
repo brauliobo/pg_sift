@@ -21,7 +21,8 @@ SELECT :n || ' source', count(*) = 1, sum(granules) = :n FROM sift.parts('events
 SELECT :n || ' clean', pg_temp.derived_same(:'q'), (pg_temp.derived_plan(:'q') #>> '{Sift,Granules,Scanned}')::int = 0;
 DELETE FROM events WHERE id = 3;
 UPDATE events SET doc = '{"items": [{"tag": "t2", "code": "a", "flag": "x", "score": 9}]}' WHERE id = 128 * :n - 1;
-VACUUM (FREEZE, ANALYZE) events;
+-- Settle DV without FREEZE folding the GROUP_REPLACE col_delta into a new base part_gen before the lag check.
+VACUUM (ANALYZE) events;
 SELECT :n || ' lag', pg_temp.derived_same(:'q'), (pg_temp.derived_plan(:'q') #>> '{Sift,Granules,Scanned}')::int <= least(:n, 2) + 1;
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT sift.maintain('event_totals') \g /dev/null
@@ -30,7 +31,7 @@ SELECT :n || ' current', pg_temp.derived_same(:'q'), pg_temp.derived_clean('even
 INSERT INTO events VALUES (3, 0, '{"items": [{"tag": "t3", "code": "a", "flag": "y", "score": 2}, {"tag": "t3", "code": "a", "flag": "x", "score": 4}]}');
 DELETE FROM events WHERE id = 5;
 SELECT :n || ' pending', pg_temp.derived_same(:'q');
-VACUUM (FREEZE, ANALYZE) events;
+VACUUM (ANALYZE) events;
 SELECT :n || ' reinsert lag', pg_temp.derived_same(:'q'), (pg_temp.derived_plan(:'q') #>> '{Sift,Granules,Scanned}')::int <= 3;
 SELECT sift.maintain('event_totals') \g /dev/null
 SELECT :n || ' reinsert current', pg_temp.derived_same(:'q'), pg_temp.derived_clean('event_totals');

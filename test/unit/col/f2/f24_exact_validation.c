@@ -21,10 +21,14 @@
 #include "col/f2/cube/mpost.h"
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/lookup/deps.h"
+#include "col/f2/meta.h"
 #include "col/f2/scope/lineage.h"
 #include "col/f2/journal.h"
 #include "core/memtrack.h"
 #include "storage/fd.h"
+
+#define SIFT_LOOKUP_DEPS_VERSION	UINT16_C(1)
+#define SIFT_LDEP_CODEC_BLOOM_ONLY	UINT16_C(3)
 
 volatile sig_atomic_t InterruptPending = false;
 int			temp_file_limit = -1;
@@ -242,29 +246,34 @@ test_ldep_validation(void)
 	SiftLookupDepsHdr *dh;
 	SiftLookupDepsSlot *slots;
 
+	SiftLookupDepsWriter *w;
+	SiftSecInput sec_in = {0};
+	uint32		saved_ver = sift_format_version;
+
 	dlh.lk_attr_attnum = 2;
 	dlh.lk_key_attnum[0] = 3;
 	dlh.lk_key_attnum[1] = 0;
+	dlh.n_out = 1;
 	expected_spec = sift_kj_make_spec(2, 3, 0);
 	wrong_spec = sift_kj_make_spec(2, 4, 0);
 
 	sift_gran_deps_add_fk(&gbuf, 42);
 	sift_gran_deps_add_map(&gbuf, 7777);
 	(void) sift_gran_deps_finish(&gbuf, &gd);
-	memcpy(ref_buf + off, &gd, sizeof(gd));
-	off += sizeof(gd);
-	memcpy(ref_buf + off, gbuf.fks, sizeof(int64));
-	off += sizeof(int64);
-	memcpy(ref_buf + off, gbuf.maps, sizeof(int64));
-	off += sizeof(int64);
 	/* Append 16 dummy ref bytes so slot 0 has HAS_REFS. */
-	memset(ref_buf + off, 0x5A, 16);
-	off += 16;
-	spans[0] = (SiftDerivedListRefSpan) {0, (uint32) off};
+	memset(ref_buf, 0x5A, 16);
+	off = 16;
+
+	sift_format_version = SIFT_F2_FMT_2_3;
+	w = sift_deps_writer_begin(2, &dlh, 64 << 10);
+	sift_deps_writer_add(w, 0, &gd, gbuf.fks, gbuf.maps, ref_buf, (uint32) off);
+	sift_deps_writer_finish(w, 2, NULL, &sec_in, &has_refs);
+	sift_format_version = saved_ver;
 	pfree(gbuf.fks);
 	pfree(gbuf.maps);
-
-	sec = sift_deps_sec_serialize(&dlh, dep_bits, spans, ref_buf, 2, NULL, &dlen, &has_refs);
+	sec = (char *) sec_in.data;
+	dlen = sec_in.len;
+	(void) spans;
 	SIFT_CHECK(sec != NULL && dlen >= sizeof(SiftLookupDepsHdr) + 2 * sizeof(SiftLookupDepsSlot));
 	SIFT_CHECK(has_refs);
 	SIFT_CHECK(sift_deps_sec_validate(sec, dlen, 2) == NULL);
@@ -291,8 +300,9 @@ test_ldep_validation(void)
 	dlp.deps_v2_slots = (const SiftLookupDepsSlot *) (copy + sizeof(SiftLookupDepsHdr));
 	dlp.deps_v2_data = copy;
 
-	/* 1. Codec 2 explicitly rejected (fk_codec and map_codec), codec 4 rejected, codec 3 accepted when valid. */
+	/* 1. Codec 2 rejected on v1 (fk_codec) and always rejected for map_codec; codec 4 rejected; codec 3 accepted when valid. */
 	memcpy(copy, sec, dlen);
+	((SiftLookupDepsHdr *) copy)->version = SIFT_LOOKUP_DEPS_VERSION;
 	slots = (SiftLookupDepsSlot *) (copy + sizeof(SiftLookupDepsHdr));
 	slots[0].fk_codec = 2;
 	SIFT_CHECK(sift_deps_sec_validate(copy, dlen, 2) != NULL);

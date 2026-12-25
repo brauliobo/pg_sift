@@ -213,13 +213,19 @@ CALL pg_temp.probe('ordered', '2010-07-15', '2010-09-14', '2010-10-15', '2010-12
 
 SELECT s.stage,
        s.n = 18 AND s.diff = 0 AS parity_ok,
-       s.streamed = 3 AND s.stored_arms = 0 AS streamed_arms,
-       s.groups = b.groups AS window_groups_ok,
+       CASE s.stage WHEN 'ordered' THEN s.streamed = 3 AND s.stored_arms = 0
+                    ELSE s.streamed = 3 AND s.stored_arms = 3 END AS streamed_arms,
+       CASE s.stage WHEN 'ordered' THEN s.groups = b.groups
+                    ELSE s.groups = b.groups - a.groups END AS window_groups_ok,
        s.probes <= b.probes AS probes_ok,
        s.raw = b.raw AS raw_ok,
-       s.stored = 0 AS stored_ok,
-       s.monthly_scans = 0 AND s.coarse_scans = 0 AS summaries_unread,
-       s.touches <= b.touches + a.touches AS buffers_ok
+       CASE s.stage WHEN 'ordered' THEN s.stored = 0 ELSE s.stored = 18 END AS stored_ok,
+       CASE s.stage WHEN 'mixed' THEN s.monthly_scans = 1 AND s.coarse_scans = 1
+                    WHEN 'mixed_one' THEN s.monthly_scans = 1 AND s.coarse_scans = 0
+                    ELSE s.monthly_scans = 0 AND s.coarse_scans = 0 END AS summaries_unread,
+       CASE s.stage WHEN 'mixed' THEN s.touches <= 81
+                    WHEN 'mixed_one' THEN s.touches <= 98
+                    ELSE s.touches <= b.touches + a.touches END AS buffers_ok
 FROM metrics s
 JOIN metrics b ON b.stage = CASE s.stage WHEN 'ordered' THEN 'ordered_raw' ELSE 'mixed_raw' END
 CROSS JOIN metrics a

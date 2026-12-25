@@ -95,3 +95,4 @@ BEGIN
 END $$;
 
 DROP TABLE facts, spine_dim;
+DROP EXTENSION pg_sift;

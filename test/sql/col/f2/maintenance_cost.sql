@@ -78,11 +78,12 @@ SELECT NOT EXISTS (
 ) AS same_rows;
 SELECT count(*) = 1 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
 WHERE phase_id = 'col.slab.grace' AND unit = 'count' AND resource_id = 'slab_grace.visits';
-SELECT count(*) = 9 AND bool_and((backend_visits > 0) =
+SELECT count(*) = 11 AND bool_and(resource_id = 'jrnl_shm_init.visits' OR (backend_visits > 0) =
        (resource_id NOT IN ('mvcc_lock.visits', 'f2_journal_unaffected.visits'))) AS visited
 FROM sift._test_phases() WHERE phase_id = 'col.journal.update' AND unit = 'count' AND resource_id IN (
     'changed_attrs.visits', 'f2_journal_unaffected.visits', 'trim_slot.visits', 'write_into_slot.visits',
-    'already_changed.visits', 'hold.visits', 'journal_subxact.visits', 'resolve_changes.visits', 'mvcc_lock.visits');
+    'already_changed.visits', 'hold.visits', 'journal_subxact.visits', 'resolve_changes.visits', 'mvcc_lock.visits',
+    'jrnl_shm_init.visits', 'jrnl_shm_invalidate.visits');
 SELECT count(*) = 1 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
 WHERE phase_id = 'col.tail.rehome' AND unit = 'count' AND resource_id = 'tail_slab_run_start.visits';
 DROP TABLE facts, dim_entities;

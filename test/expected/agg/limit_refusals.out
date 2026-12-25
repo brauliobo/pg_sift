@@ -53,6 +53,7 @@ join|semantic
 json_order|semantic
 jsonb|semantic
 key|semantic
+no_matching_cube|semantic
 no_source|semantic
 other|semantic
 predicate|semantic
@@ -67,7 +68,7 @@ two_arms|semantic
 unlinked|semantic
 where|semantic
 window_first|semantic
-(24 rows)
+(25 rows)
 \a
 SELECT count(*) = count(*) FILTER (WHERE a.action <> '' AND a.action IS NOT NULL) AS every_slug_has_an_action FROM sift.refusal_slugs() LEFT JOIN sift.refusal_actions() a USING (slug);
  every_slug_has_an_action 

@@ -11,7 +11,7 @@
 
 #include "test/common/check.h"
 
-#include "bm25/parallel.c"
+#include "bm25/parallel.h"
 
 #define K	64
 

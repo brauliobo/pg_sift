@@ -23,6 +23,7 @@
 #include "col/f2/part/wide.h"
 #include "core/memtrack.h"
 #include "shim.h"
+#include "test/common/pgtry.h"
 
 extern void kt_cpu_init(void);	/* test/common/cpushim.c */
 
@@ -93,6 +94,7 @@ fz_init(void)
 	if (done)
 		return;
 	done = true;
+	pgshim_error_hook = pgtry_throw;
 	kt_cpu_init();
 	sift_col_kernels_init();
 	sift_cc_kernels_init();
@@ -219,6 +221,25 @@ void
 sift_ios_end(SiftExtentReadStream *ios)
 {
 	UNREACHED("sift_ios_end");
+}
+
+void
+sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 slice_len, char *dst,
+						 SiftBlockLoadFn loader, void *loader_arg)
+{
+	UNREACHED("sift_ios_wide_read_block");
+}
+
+void
+sift_ios_wide_note_stream(void)
+{
+	UNREACHED("sift_ios_wide_note_stream");
+}
+
+void
+sift_ios_wide_note_disk(uint64 bytes)
+{
+	UNREACHED("sift_ios_wide_note_disk");
 }
 
 void

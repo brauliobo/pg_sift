@@ -15,11 +15,10 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-static uint64 cmp_calls = 0;
+#include "col/f2/compact/compact.h"
+#include "table/f2/vac_order.h"
 
-#define memcmp(a, b, n) (cmp_calls++, __builtin_memcmp((a), (b), (n)))
-#include "table/f2/vac_order.c"
-#undef memcmp
+static uint64 cmp_calls = 0;
 
 static void
 set_bound(uint8 *b, uint32 v)

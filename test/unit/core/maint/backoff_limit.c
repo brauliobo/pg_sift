@@ -1,5 +1,5 @@
 /*
- * test/unit/core/maint/backoff_limit.c - boundary tests for maint_backoff_ms (core/maint/maint.c).
+ * test/unit/core/maint/backoff_limit.c - boundary tests for maint_backoff_ms (`maint_pg_ffi::core_ops_req`).
  */
 #include "postgres.h"
 
@@ -11,7 +11,13 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "core/maint/maint.c"
+#include "core/f1/page.h"
+#include "core/limits.h"
+
+#define BACKOFF_MAX_MS 3600000
+
+extern int64 backoff_ms(const SiftMetaPageData *meta);
+extern bool in_backoff(const SiftMetaPageData *meta);
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 int			sift_maintenance_naptime = 100;

@@ -1,0 +1,12 @@
+\set ECHO none
+map_maint|done
+before_maint|ready|derived_refresh
+preagg_maint|done
+after_lookup_maint|ready|t|2|t
+preagg_23_maint|done
+after_23_maint|ready|t|2|t
+col_maint|done
+preagg_maint_2|done
+final_status|ready|t
+final_health|ok
+check_ok|t

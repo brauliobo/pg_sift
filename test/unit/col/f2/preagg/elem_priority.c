@@ -130,7 +130,7 @@ check_r3_planning(void)
 	/* bucket_dist prioritizes sort_cols[0] (entity_id=1) ahead of a=2 */
 	idx_doc = find_elem_cube(&plan, 5, SIFT_PCUBE_ELEMENTS);
 	SIFT_CHECK(idx_doc == 1);
-	SIFT_CHECK(plan.cube[idx_doc].ndistinct == 2);
+	SIFT_CHECK(plan.cube[idx_doc].ndistinct == 3);
 	SIFT_CHECK(plan.cube[idx_doc].dist_leaf[0] == 1);
 	SIFT_CHECK((plan.exempt & (1U << idx_doc)) != 0);
 

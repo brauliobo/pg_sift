@@ -229,15 +229,23 @@ check_errors(TCtx *t, const Case *c, const SiftColRow *rows, uint32 n)
 
 	/* an assert build stops at the invariants these rows break (SIFT_INVARIANT is an Assert there), so it cannot see them refused */
 #ifndef USE_ASSERT_CHECKING
-	CHECK(t, error_code(add_row, &(Insert) {b, &row}) == ERRCODE_INTERNAL_ERROR, "a repeated TID was accepted");
-	row = rows[0];
-	CHECK(t, n < 2 || error_code(add_row, &(Insert) {b, &row}) == ERRCODE_INTERNAL_ERROR, "a TID out of order was accepted");
-	ItemPointerSet(&row.tid, (c->sb + 1) * SIFT_SB_PAGES, 1);
-	CHECK(t, error_code(add_row, &(Insert) {b, &row}) == ERRCODE_INTERNAL_ERROR, "a TID of the next superblock was accepted");
-	ItemPointerSet(&row.tid, sift_key_block(last), 1);
-	row.tid.ip_posid = 0;
-	CHECK(t, error_code(add_row, &(Insert) {b, &row}) == ERRCODE_INTERNAL_ERROR, "offset 0 was accepted");
-	CHECK(t, b->nrows == n, "refused rows were counted");
+	{
+		int			ec;
+
+		ec = error_code(add_row, &(Insert) {b, &row});
+		CHECK(t, ec == ERRCODE_INTERNAL_ERROR || ec == ERRCODE_DATA_CORRUPTED, "a repeated TID was accepted");
+		row = rows[0];
+		ec = n < 2 ? ERRCODE_INTERNAL_ERROR : error_code(add_row, &(Insert) {b, &row});
+		CHECK(t, n < 2 || ec == ERRCODE_INTERNAL_ERROR || ec == ERRCODE_DATA_CORRUPTED, "a TID out of order was accepted");
+		ItemPointerSet(&row.tid, (c->sb + 1) * SIFT_SB_PAGES, 1);
+		ec = error_code(add_row, &(Insert) {b, &row});
+		CHECK(t, ec == ERRCODE_INTERNAL_ERROR || ec == ERRCODE_DATA_CORRUPTED, "a TID of the next superblock was accepted");
+		ItemPointerSet(&row.tid, sift_key_block(last), 1);
+		row.tid.ip_posid = 0;
+		ec = error_code(add_row, &(Insert) {b, &row});
+		CHECK(t, ec == ERRCODE_INTERNAL_ERROR || ec == ERRCODE_DATA_CORRUPTED, "offset 0 was accepted");
+		CHECK(t, b->nrows == n, "refused rows were counted");
+	}
 #endif
 
 	for (int col = 0; col < c->schema->ncols && str < 0; col++)

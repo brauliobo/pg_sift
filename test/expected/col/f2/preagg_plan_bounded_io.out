@@ -1,0 +1,5 @@
+\set ECHO none
+single_cube: ok
+multi_cube: ok
+single_cube_rebuilt: ok
+multi_cube_rebuilt: ok

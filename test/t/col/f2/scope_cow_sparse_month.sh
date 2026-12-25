@@ -15,6 +15,7 @@ plan 5
 
 node_init cowsparse 0 "autovacuum = off
 sift.async_maintenance = off
+sift.format_24_compat = 'base'
 jit = off
 max_parallel_workers_per_gather = 0
 max_parallel_maintenance_workers = 0"

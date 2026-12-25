@@ -960,10 +960,10 @@ main(void)
 	test_topk(300, 1000);
 	test_topk(5000, 1);
 	test_pool_threads();
-	if (unit_wants("pool_eagain"))
-		test_pool_eagain();
 	if (unit_wants("pool_settings"))
 		test_pool_settings();
+	if (unit_wants("pool_eagain"))
+		test_pool_eagain();
 	test_pool_jobs();
 	test_pool_stop();
 	if (unit_wants("pool_faults"))

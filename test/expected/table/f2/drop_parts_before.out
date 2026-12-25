@@ -4,6 +4,12 @@
 -- a testing build creates Format 1 relations unless told otherwise; a release build has no such setting
 DO $$ BEGIN PERFORM set_config('sift.test_create_format1', 'off', false); EXCEPTION WHEN OTHERS THEN NULL; END $$;
 CREATE TABLE dp (id int, at timestamptz NOT NULL, payload text) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('dp', 'time_slice', '1 day') IS NOT NULL;
+ ?column? 
+----------
+ t
+(1 row)
+
 \o /dev/null
 SELECT stmt FROM generate_series(0, 19) d,
 	LATERAL unnest(ARRAY[

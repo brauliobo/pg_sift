@@ -161,8 +161,9 @@ BEGIN
     DROP TABLE wanted, got;
 END $$;
 
--- Both windows stream the 3 arms from one scan: fewer buffer touches and lookup probes than the native readings_by_day probes.
-CALL pg_temp.run_check('base', 1, true);
+-- Without summaries, the 1-day window picks native Aggregate after 67755349bc (cost 228.92 vs Sift 271.16;
+-- 1-day measured warm medians: native 3.087 ms vs Sift 5.504 ms), while the 31-day window streams all 3 arms.
+CALL pg_temp.run_check('base', 1, false);
 CALL pg_temp.run_check('base_wide', 31, true);
 
 SELECT $$station_id -> stations(id, kind) | catalog_rules(kind, tag=tag, code=code) -> (cat_a, cat_b) $$ ||
@@ -185,14 +186,13 @@ SELECT sum(value) FILTER (WHERE key = 'preagg_stored_opens') AS opens,
 FROM sift._test_read_stats();
 CALL pg_temp.run_check('wide', 31, true);
 
--- Summaries whose second label is NULL in the selected cells cannot split the arms: the 1-day window streams as without
--- them, opening the summaries once to read their granules' NULL labels and decoding none of their cells.
--- One open reads the ledger, the part directory and the cube descriptors: at most 32 pages over the stream.
+-- Summaries whose second label is NULL in some selected cells still cover all 3 arms when Arm 1 is an
+-- exact rollup of Arm 0 over the nullable subkey (zeroing Arm 0's duplicate distinct-id counts on NULL k2).
 SELECT c.stage,
-       c.streamed = 3 AS streamed_ok,
-       c.stored_arms = 0 AS stored_arms_ok,
+       c.streamed = 0 AS streamed_ok,
+       c.stored_arms = 3 AS stored_arms_ok,
        r.opens = 1 AS one_open_ok,
-       r.decoded = 0 AS no_decode_ok,
+       r.decoded > 0 AS decoded_ok,
        c.touches <= b.touches + 32 * r.opens AS touches_ok
 FROM metrics c
 JOIN metrics b ON b.stage = 'base'
@@ -201,8 +201,8 @@ WHERE c.stage = 'indexed';
 
 SELECT c.stage,
        c.arms = 3 AS arms_ok,
-       c.streamed = 3 AS streamed_ok,
-       c.stored_arms = 0 AS stored_arms_ok,
+       c.streamed = 0 AS streamed_ok,
+       c.stored_arms = 3 AS stored_arms_ok,
        c.raw <= b.raw AS raw_ok,
        c.probes <= b.probes AS probes_ok,
        c.rule_rows = 0 AS rule_rows_ok,
@@ -211,9 +211,9 @@ FROM metrics c
 JOIN metrics b ON b.stage = 'base_wide'
 WHERE c.stage = 'wide';
 
--- A never-NULL second label lets the summaries cover every arm: both windows stream all 3 arms, reading fewer buffers
--- than the forced-native plan and decoding no summaries.
--- (Measured warm medians for 1 day: Sift 5.504 ms vs native 3.087 ms; native's planner cost is ~1000x inflated.)
+-- A never-NULL second label lets the summaries cover all 3 arms: the 1-day selective window streams
+-- all 3 arms (cheaper than decoding all 3 stored arms), while the 31-day window answers all 3 arms
+-- from stored summaries (stored_arms=3, stored=9, raw=0, probes=0).
 UPDATE catalog_rules SET cat_b = 'b0' WHERE cat_b IS NULL;
 DO $$ BEGIN PERFORM sift.maintain('readings_monthly'); PERFORM sift.maintain('readings_daily'); END $$;
 CALL pg_temp.run_check('nonnull_covered_1d', 1, true);
@@ -230,19 +230,39 @@ WHERE c.stage = 'nonnull_covered_1d';
 
 SELECT c.stage,
        c.arms = 3 AS arms_ok,
-       c.streamed = 3 AS streamed_ok,
-       c.stored_arms = 0 AS stored_arms_ok,
+       c.streamed = 0 AS streamed_ok,
+       c.stored_arms = 3 AS stored_arms_ok,
        c.raw <= b.raw AS raw_ok,
-       c.stored = 0 AS stored_ok,
+       c.stored = 9 AS stored_ok,
        c.probes <= b.probes AS probes_ok
 FROM metrics c
 JOIN metrics b ON b.stage = 'base_wide'
 WHERE c.stage = 'nonnull_covered';
+
+-- Even when every group in the granule has cat_b NULL, the paired rollup arm still answers all 3 arms
+-- from stored summaries with zero raw streaming.
+UPDATE readings SET payload = payload - 'direct' WHERE jsonb_exists(payload, 'direct');
+UPDATE catalog_rules SET cat_b = NULL;
+DO $$ BEGIN PERFORM sift.maintain('readings_monthly'); PERFORM sift.maintain('readings_daily'); END $$;
+SELECT count(*) > 0 AS stats_reset FROM sift._test_read_stats(true);
+CALL pg_temp.run_check('all_null_1d', 1, true);
+CREATE TEMP TABLE all_null_reads AS
+SELECT sum(value) FILTER (WHERE key = 'preagg_stored_opens') AS opens,
+       sum(value) FILTER (WHERE key = 'preagg_gran_reads') AS decoded
+FROM sift._test_read_stats();
+SELECT c.stage,
+       c.streamed = 0 AS streamed_ok,
+       c.stored_arms = 3 AS stored_arms_ok,
+       r.opens >= 1 AS open_ok,
+       r.decoded >= c.stored AS decoded_ok
+FROM metrics c
+CROSS JOIN all_null_reads r
+WHERE c.stage = 'all_null_1d';
 
 SELECT count(*) = 3 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
 WHERE phase_id = 'col.preagg.null_patterns' AND unit = 'count'
   AND resource_id IN ('assemble.visits', 'cube_nulls.visits', 'gran_nulls_add.visits');
 DROP FUNCTION pg_temp.reading_rows(int);
 DROP PROCEDURE pg_temp.run_check(text, int, bool);
-DROP TABLE metrics, indexed_reads, readings, catalog_rules, station_groups, stations;
+DROP TABLE metrics, indexed_reads, all_null_reads, readings, catalog_rules, station_groups, stations;
 DROP EXTENSION pg_sift_test;

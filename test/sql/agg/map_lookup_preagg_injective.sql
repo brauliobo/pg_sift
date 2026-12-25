@@ -151,6 +151,7 @@ DECLARE
   l text;
   stored_agg int := 0;
   gran_scanned int := 0;
+  scope_stored bool := false;
   diff bigint := 0;
   is_f1 bool := coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on';
 BEGIN
@@ -160,6 +161,7 @@ BEGIN
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, SUMMARY OFF, TIMING OFF) ' || q LOOP
     stored_agg := stored_agg + coalesce(substring(l from '(\d+) answered from stored aggregates')::int, 0);
     gran_scanned := gran_scanned + coalesce(substring(l from 'Granules:\s*(\d+) scanned')::int, 0);
+    scope_stored := scope_stored OR (l LIKE '%Scope Source: Stored summary%');
   END LOOP;
   EXECUTE 'CREATE TEMP TABLE _on ON COMMIT DROP AS ' || q;
   PERFORM set_config('sift.enable_scan', 'off', true);
@@ -176,7 +178,7 @@ BEGIN
   IF is_f1 THEN
     plan_ok := true;
   ELSIF want_mode = 'all' THEN
-    plan_ok := (stored_agg > 0 AND gran_scanned = 0);
+    plan_ok := ((stored_agg > 0 OR scope_stored) AND gran_scanned = 0);
   ELSIF want_mode = 'partial' THEN
     plan_ok := (stored_agg > 0 AND gran_scanned > 0);
   ELSE

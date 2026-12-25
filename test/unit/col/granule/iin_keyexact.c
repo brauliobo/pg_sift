@@ -34,6 +34,7 @@ test_fold_ascii(void)
 		if (levels[li] == SIFT_SIMD_AVX2 && !(sift_cpu.flags & SIFT_CPU_AVX2))
 			continue;
 		sift_cpu.active = levels[li];
+		sift_like_simd = sift_like_simd_for(levels[li]);
 		for (size_t i = 0; i < lengthof(inputs); i++)
 		{
 			size_t		len = strlen(inputs[i]);
@@ -55,6 +56,7 @@ test_fold_ascii(void)
 		}
 	}
 	sift_cpu.active = orig;
+	sift_like_simd = sift_like_simd_for(orig);
 }
 
 static void
@@ -189,7 +191,7 @@ test_dict_chunk_iin_filter(void)
 		}
 	}
 	SiftColIn	col = {.kind = SIFT_CELL_STR,.isnull = isnull,.s = s,.slen = slen};
-	SiftColDef	def = {.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_STR,.type = SIFT_COLT_TEXT,.parent = -1};
+	SiftColDef	def = {.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_STR,.type = SIFT_COLT_TEXT,.parent = -1,.path = ""};
 	SiftGranuleIn gi = {.nrows = nrows,.ncols = 1,.tid = tid,.cols = &col,.tier = SIFT_TIER_WARM_L1,.all_frozen = true};
 	StringInfoData rec;
 	SiftGranuleDesc gd;
@@ -248,7 +250,7 @@ test_key_exists_chunk_and_zone(const GranuleFixture *fx)
 
 	/* Verify decoupled SIFT_ZONE_KEY_EXACT in sift_f2_zone_verdict */
 	{
-		SiftColDef	kd = {.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_INT,.type = SIFT_COLT_INT4,.parent = -1};
+		SiftColDef	kd = {.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_INT,.type = SIFT_COLT_INT4,.parent = -1,.path = ""};
 		SiftColPred kp = {.col = 0,.op = SIFT_COLOP_KEY_EXISTS};
 		SiftZone	z_abs = {.flags = SIFT_ZONE_NONE | SIFT_ZONE_KEY_ALL_ABSENT | SIFT_ZONE_KEY_EXACT};
 		SiftZone	z_pres = {.flags = SIFT_ZONE_NONE | SIFT_ZONE_KEY_ALL_PRESENT | SIFT_ZONE_KEY_EXACT};
@@ -264,7 +266,7 @@ test_key_exists_chunk_and_zone(const GranuleFixture *fx)
 
 	/* an IN whose set of constants holds every integer of the zone passes every row of it: a run of the keys of a join, out of order and with a repeat */
 	{
-		SiftColDef	d = {.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_INT,.type = SIFT_COLT_INT4,.parent = -1};
+		SiftColDef	d = {.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_INT,.type = SIFT_COLT_INT4,.parent = -1,.path = ""};
 		SiftColValue vals[] = {{.v.i = 7}, {.v.i = 4}, {.v.i = 5}, {.v.i = 9}, {.v.i = 5}, {.v.i = 6}};
 		SiftColPred p = {.col = 0,.op = SIFT_COLOP_IN,.nvals = lengthof(vals),.vals = vals};
 		SiftZone	run = {.min = 4,.max = 7},

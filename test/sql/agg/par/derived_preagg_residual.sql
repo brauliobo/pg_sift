@@ -3,8 +3,8 @@
 -- Also verifies exact parity and coverage counters vs serial, including after
 -- deletes and updates in covered granules.
 
-SELECT current_setting('server_version_num')::int >= 180000 AS pg18 \gset
-\if :pg18
+\set QUIET on
+SET client_min_messages = warning;
 
 SET jit = off;
 SET max_parallel_maintenance_workers = 0;
@@ -71,6 +71,9 @@ DECLARE
     diff_cnt int;
     rec record;
 BEGIN
+    IF current_setting('server_version_num')::int < 180000 THEN
+        RETURN;
+    END IF;
     SET LOCAL work_mem = '64MB';
     SET LOCAL parallel_setup_cost = 0;
     SET LOCAL parallel_tuple_cost = 0;
@@ -134,6 +137,9 @@ DECLARE
     $q$;
     diff_cnt int;
 BEGIN
+    IF current_setting('server_version_num')::int < 180000 THEN
+        RETURN;
+    END IF;
     SET LOCAL work_mem = '64MB';
     SET LOCAL parallel_setup_cost = 0;
     SET LOCAL parallel_tuple_cost = 0;
@@ -158,4 +164,5 @@ END $$;
 
 DROP TABLE par_dp_facts CASCADE;
 
-\endif
+\set QUIET off
+SELECT 'ok' AS status;

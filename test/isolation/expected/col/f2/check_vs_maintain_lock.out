@@ -1,0 +1,36 @@
+Parsed test spec with 2 sessions
+
+starting permutation: glock mmaint gcheck gunlock gafter
+step glock: SELECT pg_advisory_lock(8700 + sift._test_phase('SIFT_F2_GATE_COMPACT'));
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step mmaint: SELECT status FROM sift.maintain('iso_cm_idx'); <waiting ...>
+gate: NOTICE:  sift relation "iso_cm_idx": the owners of its blocks were not checked, as maintenance is running on the relation
+HINT:  Run sift.check on the primary in a read-write transaction to check them.
+step gcheck: SELECT count(*) AS problems FROM sift.check('iso_cm_idx');
+problems
+--------
+       0
+(1 row)
+
+step gunlock: SELECT pg_advisory_unlock(8700 + sift._test_phase('SIFT_F2_GATE_COMPACT'));
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step mmaint: <... completed>
+status
+------
+done  
+(1 row)
+
+step gafter: SELECT count(*) AS problems FROM sift.check('iso_cm_idx');
+problems
+--------
+       0
+(1 row)
+

@@ -18,10 +18,10 @@ CREATE INDEX ON fm_2 USING sift_col (id, member_id, at, score, weight) WITH (sco
 VACUUM ANALYZE fm, fm_pairs;
 \set q 'SELECT p.key_id, date_trunc(''month'', f.at::timestamp) m, count(*), min(f.score), max(f.score), min(f.weight), max(f.weight) FROM fm f JOIN fm_pairs p ON p.member_id = f.member_id WHERE p.key_id IN (2, 3) GROUP BY 1, 2 ORDER BY 1, 2'
 EXPLAIN (COSTS OFF) :q;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
  Sort
-   Sort Key: p.key_id, (date_trunc('month'::text, (f.at)::timestamp without time zone))
+   Sort Key: p.key_id, (date_trunc('month'::text, (at)::timestamp without time zone))
    ->  Custom Scan (Sift Scope Summary)
          Index: fm_1_id_member_id_at_score_weight_idx
          Partitions Considered: 2
@@ -30,17 +30,15 @@ EXPLAIN (COSTS OFF) :q;
          Scope Row Matching: Once per matching key and member
          Scope Group Key: key_id
          Scope Source: Summary or join
-         ->  HashAggregate
-               Group Key: p.key_id, date_trunc('month'::text, (f.at)::timestamp without time zone)
-               ->  Hash Join
-                     Hash Cond: (f.member_id = p.member_id)
-                     ->  Append
-                           ->  Seq Scan on fm_1 f_1
-                           ->  Seq Scan on fm_2 f_2
-                     ->  Hash
-                           ->  Seq Scan on fm_pairs p
-                                 Filter: (key_id = ANY ('{2,3}'::integer[]))
-(20 rows)
+         ->  Custom Scan (Sift Aggregate)
+               Index: fm_1_id_member_id_at_score_weight_idx
+               Partitions Considered: 2
+               Strategy: Hashed
+               Aggregates: count(*), min(score), max(score), min(weight), max(weight)
+               Lookup Joins: p
+               ->  Seq Scan on fm_pairs p
+                     Filter: (key_id = ANY ('{2,3}'::integer[]))
+(18 rows)
 
 :q;
  key_id |            m             | count | min | max |  min   | max  

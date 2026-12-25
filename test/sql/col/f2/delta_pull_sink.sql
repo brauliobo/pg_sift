@@ -50,7 +50,7 @@ UPDATE zt SET v = 100000 + id WHERE id % 1500 = 0;
 UPDATE zth SET v = 100000 + id WHERE id % 1500 = 0;
 UPDATE zt SET v = NULL WHERE id % 1999 = 0;
 UPDATE zth SET v = NULL WHERE id % 1999 = 0;
-SELECT dirty_rows > 0 AS dm_patched FROM sift.status('dm_c');
+SELECT coalesce(sum(bytes), 0) > 0 AS dm_patched FROM sift.index_size_breakdown('dm_c'::regclass) WHERE category = 'col_delta';
 
 SELECT same(q, 'dm', 'dmh') FROM unnest(ARRAY[
 	'SELECT e.key, count(*), count(e.value), sum(e.value::float8) FROM @T o, jsonb_each_text(o.doc) e GROUP BY 1',

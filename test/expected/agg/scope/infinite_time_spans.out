@@ -191,5 +191,6 @@ SELECT date_trunc('day', f.at) d, count(*) FROM td_facts f JOIN ts_pairs p ON p.
 ERROR:  date out of range for timestamp
 SELECT date_trunc('month', f.at) m, count(*) FROM td_facts f JOIN ts_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 GROUP BY 1;
 ERROR:  date out of range for timestamp
+CONTEXT:  sift index "public.td_facts_col"
 RESET sift.enable_agg;
 DROP TABLE ts_q, tz_facts, td_facts, ts_facts, ts_pairs;

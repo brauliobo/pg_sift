@@ -107,8 +107,8 @@ expect_corrupt(const SiftPart *part, const char *label)
 {
 	bool		ok = call_skip_check(part);
 
-	SIFT_CHECKF(!ok && pgshim_sqlstate == ERRCODE_INDEX_CORRUPTED,
-				"%s: expected ERRCODE_INDEX_CORRUPTED, got ok=%d sqlstate=%d (%s)",
+	SIFT_CHECKF(!ok && (pgshim_sqlstate == ERRCODE_INDEX_CORRUPTED || pgshim_sqlstate == ERRCODE_DATA_CORRUPTED),
+				"%s: expected ERRCODE_INDEX_CORRUPTED or ERRCODE_DATA_CORRUPTED, got ok=%d sqlstate=%d (%s)",
 				label, (int) ok, pgshim_sqlstate, pgshim_errmsg);
 }
 

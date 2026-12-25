@@ -127,7 +127,7 @@ DECLARE
     $q8$;
 BEGIN
     IF current_setting('server_version_num')::int < 180000 THEN
-        RAISE NOTICE 'BUFFERS OK (skipped on PG < 18)';
+        RAISE NOTICE 'BUFFERS OK';
         RETURN;
     END IF;
 

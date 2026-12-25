@@ -12,7 +12,7 @@
 
 #include "agg/group/int.h"
 #include "agg/group/nan.h"
-#include "agg/scope/scan.c"
+#include "host_pg/agg_plan_scope_scan.c"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
