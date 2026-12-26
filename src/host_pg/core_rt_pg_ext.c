@@ -448,9 +448,14 @@ sift_crt_leaf_op_ext(uint32 op, SiftCrtLeafArgs *a)
 		case 225:
 			if (a->i[0] == 0)
 			{
-				XLogBeginInsert();
-				XLogRegisterData((char *) a->p[0], a->u[0]);
-				XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_STRUCT_REUSE);
+				Relation	rel = (Relation) a->p[0];
+
+				if (sift_vm_rmgr_active() && RelationNeedsWAL(rel) && XLogStandbyInfoActive())
+				{
+					XLogBeginInsert();
+					XLogRegisterData((char *) a->p[1], a->u[0]);
+					XLogInsert(SIFT_RMGR_ID, SIFT_XLOG_STRUCT_REUSE);
+				}
 			}
 			else if (a->i[0] == 1)
 			{
@@ -463,6 +468,14 @@ sift_crt_leaf_op_ext(uint32 op, SiftCrtLeafArgs *a)
 			}
 			else if (a->i[0] == 2)
 				elog(PANIC, "sift structural reuse: invalid record length %u", (uint32) a->u[0]);
+			else if (a->i[0] == 4)
+			{
+				XLogReaderState *r = (XLogReaderState *) a->p[0];
+
+				a->p[1] = XLogRecGetData(r);
+				a->u[0] = XLogRecGetDataLen(r);
+				return InHotStandby ? 1 : 0;
+			}
 #ifdef SIFT_TESTING
 			else if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_drop_snap") != NULL)
 				ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: the snapshot of the slot cannot be dropped (manifest_drop_snap)"))); /* check-errors: allow */

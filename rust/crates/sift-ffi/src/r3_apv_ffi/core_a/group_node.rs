@@ -105,7 +105,12 @@ pub(crate) fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
         }
         6 => {
             // Read `ga->hll_vec`, `ga->col[ga->arg[0].col].vec` via op 31; if hll_vec call Rust directly.
-            let ga = super::ca_call(31, 8, a.i32_a, unsafe { (*g_ptr).r#gen }, ptr::null_mut())?;
+            let mut ga = CoreAArgs::default();
+            ga.w[0] = 8;
+            ga.s[0] = 0;
+            ga.s[1] = a.i32_a;
+            ga.p[0] = unsafe { (*g_ptr).r#gen };
+            super::ca_op(31, &mut ga)?;
             if ga.b[0] {
                 let av = a.ptr_b.cast::<*const CSiftVec>();
                 // SAFETY: `av` covers `ga.s[1]`.

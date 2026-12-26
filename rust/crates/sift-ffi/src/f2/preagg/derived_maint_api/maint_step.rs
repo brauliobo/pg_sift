@@ -62,7 +62,7 @@ unsafe fn derived_needs_refresh_impl(
             return false;
         }
         let async_b = sift_derived_async_build(index);
-        let async_r = sift_derived_refresh_mode(index) == 0;
+        let async_r = sift_derived_refresh_mode(index) == 1; // SIFT_DERIVED_ASYNC = 1
         if check_refresh_mode && !async_b && !async_r {
             return false;
         }

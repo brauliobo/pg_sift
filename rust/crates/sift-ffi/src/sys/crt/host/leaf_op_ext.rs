@@ -11,8 +11,8 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::pg_syms::{
-    ACCESS_SHARE_LOCK, CArgMeta, CArgState, CSiftAnalyzerConfig, MemoryContextDelete, NO_LOCK,
-    appendBinaryStringInfo, get_func_name, initStringInfo, pfree, relation_close,
+    ACCESS_SHARE_LOCK, CArgMeta, CArgState, MemoryContextDelete, NO_LOCK, appendBinaryStringInfo,
+    get_func_name, initStringInfo, pfree, relation_close,
 };
 use super::{
     ERRCODE_INVALID_PARAM, ERRCODE_NULL_NOT_ALLOWED, ERRCODE_TRIGGER_VIOLATED,
@@ -29,14 +29,6 @@ use super::{
 };
 
 use sift_abi::ffi::CStringInfoData;
-
-#[repr(C)]
-struct CSiftToken {
-    str_ptr: *const c_char,
-    len: c_int,
-    pos: u32,
-    field: u8,
-}
 
 #[inline]
 unsafe fn leaf(op: u32, a: &mut SiftCrtLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
@@ -555,11 +547,32 @@ pub(crate) unsafe fn dispatch_op_part2(
 
             // ---- Analyzer / Tokenize / Facet / Filter / Span ----
             OP_ANALYZER_LOOKUP_IDX => {
+                let mut ma = SiftCrtLeafArgs::default();
+                ma.u[0] = a.u[0];
+                st_try!(leaf_sub(201, 0, &mut ma, err));
                 let idx =
-                    match super::leaf_op::open_index_lock(a.u[0] as u32, ACCESS_SHARE_LOCK, err) {
+                    match super::leaf_op::open_index_lock(ma.ret as u32, ACCESS_SHARE_LOCK, err) {
                         Ok(p) => p,
                         Err(st) => return st,
                     };
+                let mut info_buf = [0u8; 80];
+                sift_crt_leaf_query(29, idx, info_buf.as_mut_ptr().cast(), 0);
+                let relam =
+                    u32::from_ne_bytes([info_buf[12], info_buf[13], info_buf[14], info_buf[15]]);
+                let sift_am = (*super::pg_syms::sift_catalog()).am;
+                if relam != sift_am {
+                    let rname = CStr::from_ptr(info_buf.as_ptr().add(16).cast())
+                        .to_string_lossy()
+                        .into_owned();
+                    super::pg_syms::index_close(idx, ACCESS_SHARE_LOCK);
+                    return set_pg_err(
+                        err,
+                        super::ERRCODE_WRONG_OBJECT_TYPE,
+                        &format!("\"{rname}\" is not a sift index"),
+                        None,
+                        None,
+                    );
+                }
                 let mut ca = SiftCrtLeafArgs::default();
                 ca.i[0] = 0; // sift_analyzer_config_from_index
                 ca.p[0] = idx;
@@ -575,18 +588,101 @@ pub(crate) unsafe fn dispatch_op_part2(
                 sa.p[0] = fc;
                 st_try!(leaf(21, &mut sa, err));
                 let rsi = sa.ret as usize as *mut c_void;
-                let idx_oid = sift_crt_leaf_query(340, fc, ptr::null(), 1) as u32;
-                let mut cfg = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
-                let mut la = SiftCrtLeafArgs::default();
-                la.p[0] = cfg.as_mut_ptr().cast();
-                la.u[0] = u64::from(idx_oid);
-                st_try!(dispatch_op_part2(OP_ANALYZER_LOOKUP_IDX, &mut la, err));
+                if sift_crt_leaf_query(340, fc, ptr::null(), 100) != 0 {
+                    return SiftStatus::Ok;
+                }
+                let mut cfg = crate::bm25::SiftAnalyzerConfig::zeroed();
+                let idx_is_null = sift_crt_leaf_query(340, fc, ptr::null(), 101) != 0;
+                if idx_is_null {
+                    crate::bm25::analyze::sift_analyzer_config_default(&mut cfg);
+                } else {
+                    let idx_oid = sift_crt_leaf_query(340, fc, ptr::null(), 1) as u32;
+                    let mut ma = SiftCrtLeafArgs::default();
+                    ma.u[0] = u64::from(idx_oid);
+                    st_try!(leaf_sub(201, 0, &mut ma, err));
+                    let verified = ma.ret as u32;
+                    let may = match super::sql_misc::may_inspect_rel_inner(verified, err) {
+                        Ok(v) => v,
+                        Err(st) => return st,
+                    };
+                    if !may {
+                        let mut ac = SiftCrtLeafArgs::default();
+                        ac.u[0] = u64::from(idx_oid);
+                        ac.u[1] = (1u64 << 1) | (1u64 << 14); // ACL_SELECT | ACL_MAINTAIN
+                        st_try!(leaf_sub(201, 1, &mut ac, err));
+                    }
+                    let mut la = SiftCrtLeafArgs::default();
+                    la.p[0] = (&raw mut cfg).cast();
+                    la.u[0] = u64::from(idx_oid);
+                    st_try!(dispatch_op_part2(OP_ANALYZER_LOOKUP_IDX, &mut la, err));
+                }
+                let keyword = cfg.keyword;
+                let mut stemmer = [0 as c_char; 64];
+                if cfg.stemmer == crate::bm25::consts::SIFT_STEM_TS {
+                    let n = stemmer.len().min(cfg.tsconfig.len());
+                    stemmer[..n].copy_from_slice(&cfg.tsconfig[..n]);
+                    stemmer[n - 1] = 0;
+                } else if cfg.stemmer == 1 {
+                    stemmer[0] = b'e' as c_char;
+                    stemmer[1] = b'n' as c_char;
+                }
+                let case_fold = if sift_crt_leaf_query(340, fc, ptr::null(), 103) != 0 {
+                    cfg.case_fold
+                } else {
+                    sift_crt_leaf_query(340, fc, ptr::null(), 3) != 0
+                };
+                let accent_null = sift_crt_leaf_query(340, fc, ptr::null(), 104) != 0;
+                let accent_fold = if accent_null {
+                    cfg.accent_fold
+                } else {
+                    sift_crt_leaf_query(340, fc, ptr::null(), 4) != 0
+                };
+                crate::bm25::analyze::sift_analyzer_config_set(
+                    &mut cfg,
+                    case_fold,
+                    accent_fold,
+                    u32::from(crate::bm25::consts::SIFT_STEM_NONE),
+                );
+                if sift_crt_leaf_query(340, fc, ptr::null(), 102) != 0 {
+                    crate::bm25::analyze::sift_analyzer_config_set_stemmer(
+                        &mut cfg,
+                        stemmer.as_ptr(),
+                    );
+                } else {
+                    let mut sbuf = CStringInfoData {
+                        data: ptr::null_mut(),
+                        len: 0,
+                        maxlen: 0,
+                        cursor: 0,
+                        pad: 0,
+                    };
+                    initStringInfo((&raw mut sbuf).cast());
+                    let mut sta = SiftCrtLeafArgs::default();
+                    sta.i[0] = 2;
+                    sta.i[1] = 3;
+                    sta.p[0] = (&raw mut sbuf).cast();
+                    sta.u[0] = sift_crt_leaf_query(340, fc, ptr::null(), 2);
+                    let st = leaf(212, &mut sta, err);
+                    if st != SiftStatus::Ok {
+                        if !sbuf.data.is_null() {
+                            pfree(sbuf.data.cast());
+                        }
+                        return st;
+                    }
+                    crate::bm25::analyze::sift_analyzer_config_set_stemmer(&mut cfg, sbuf.data);
+                    if !sbuf.data.is_null() {
+                        pfree(sbuf.data.cast());
+                    }
+                }
+                if idx_is_null && accent_null && cfg.stemmer == crate::bm25::consts::SIFT_STEM_TS {
+                    crate::bm25::analyze::sift_analyzer_config_set_accent_fold(&mut cfg, false);
+                }
+                crate::bm25::analyze::sift_analyzer_config_set_keyword(&mut cfg, keyword);
                 let mut cr = SiftCrtLeafArgs::default();
                 cr.i[0] = 1; // sift_analyzer_create
-                cr.p[0] = cfg.as_mut_ptr().cast();
+                cr.p[0] = (&raw const cfg).cast_mut().cast();
                 st_try!(leaf(223, &mut cr, err));
                 let an = cr.ret as usize as *mut c_void;
-                // Extract text arg 0 via `StringInfo` (`case 212, i0=2, i1=3` appends DatumGetTextPP!)
                 let mut buf = CStringInfoData {
                     data: ptr::null_mut(),
                     len: 0,
@@ -600,27 +696,73 @@ pub(crate) unsafe fn dispatch_op_part2(
                 ta.i[1] = 3;
                 ta.p[0] = (&raw mut buf).cast();
                 ta.u[0] = sift_crt_leaf_query(340, fc, ptr::null(), 0);
-                st_try!(leaf(212, &mut ta, err));
-                let mut toks: *mut CSiftToken = ptr::null_mut();
+                let st_doc = leaf(212, &mut ta, err);
+                if st_doc != SiftStatus::Ok {
+                    if !buf.data.is_null() {
+                        pfree(buf.data.cast());
+                    }
+                    return st_doc;
+                }
+                let mut toks: *mut crate::bm25::SiftToken = ptr::null_mut();
                 let mut aa = SiftCrtLeafArgs::default();
                 aa.i[0] = 2; // sift_analyze_tokens
                 aa.p[0] = an;
                 aa.p[1] = buf.data.cast();
                 aa.p[2] = (&raw mut toks).cast();
                 aa.u[0] = buf.len as u64;
-                st_try!(leaf(223, &mut aa, err));
+                let st_an = leaf(223, &mut aa, err);
+                if st_an != SiftStatus::Ok {
+                    if !buf.data.is_null() {
+                        pfree(buf.data.cast());
+                    }
+                    return st_an;
+                }
                 let ntoks = aa.ret as usize;
+                let mut byte = 0usize;
+                let mut chr = 0i32;
                 for i in 0..ntoks {
                     let t = &*toks.add(i);
+                    let start = t.start as usize;
+                    let end = t.end as usize;
+                    chr += crate::pg::externs::pg_mbstrlen_with_len(
+                        buf.data.add(byte),
+                        (start - byte) as c_int,
+                    );
+                    let start_chr = chr;
+                    chr += crate::pg::externs::pg_mbstrlen_with_len(
+                        buf.data.add(start),
+                        (end - start) as c_int,
+                    );
+                    byte = end;
                     let mut td = SiftCrtLeafArgs::default();
                     td.i[0] = 2;
                     td.i[1] = 4; // cstring_to_text_with_len
-                    td.p[1] = t.str_ptr.cast_mut().cast();
-                    td.u[0] = t.len as u64;
-                    st_try!(leaf(212, &mut td, err));
-                    let vals: [usize; 2] = [td.ret as usize, t.pos as usize];
-                    let nulls = [false, false];
-                    st_try!(super::crt_put_srf_row(rsi, &vals, &nulls, err));
+                    td.p[1] = t.str.cast_mut().cast();
+                    td.u[0] = u64::from(t.len);
+                    let st_td = leaf(212, &mut td, err);
+                    if st_td != SiftStatus::Ok {
+                        if !buf.data.is_null() {
+                            pfree(buf.data.cast());
+                        }
+                        return st_td;
+                    }
+                    let vals: [usize; 4] = [
+                        td.ret as usize,
+                        t.pos as usize,
+                        start_chr as usize,
+                        chr as usize,
+                    ];
+                    let nulls = [false; 4];
+                    let st_row = super::crt_put_srf_row(rsi, &vals, &nulls, err);
+                    if st_row != SiftStatus::Ok {
+                        if !buf.data.is_null() {
+                            pfree(buf.data.cast());
+                        }
+                        return st_row;
+                    }
+                }
+                if !buf.data.is_null() {
+                    pfree(buf.data.cast());
                 }
                 SiftStatus::Ok
             }

@@ -874,8 +874,8 @@ fn worker_pass_rs(
         }
         let _ = syscat(41, &[rel], &[], i64::from(NO_LOCK), 0);
     }
-    let _ = f1_xact(13, &[], &[], 0);
     pass_res?;
+    let _ = f1_xact(13, &[], &[], 0);
     Ok(ran)
 }
 

@@ -41,17 +41,30 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, err: *mut SiftErrBuf) -> SiftSt
     oa.i[0] = 1; // try_relation_open
     oa.u[0] = u64::from(relid);
     oa.i[1] = i64::from(ACCESS_SHARE_LOCK);
-    // SAFETY: opens relation, checks F2 vs F1, invokes rescan, closes.
+    // SAFETY: opens relation, peeks format (skipping empty/F1 tables), invokes rescan, closes.
     unsafe {
         st_try!(sift_crt_leaf_op(205, &mut oa, err));
         let rel = oa.ret as usize as *mut c_void;
         if rel.is_null() {
             return SiftStatus::Ok;
         }
-        let mut ra = SiftCrtLeafArgs::default();
-        ra.i[0] = 4; // sift_f2_rescan_rel
-        ra.p[0] = rel;
-        let st = sift_crt_leaf_op(63, &mut ra, err);
+        let mut peek = crate::sys::crt::meta_peek::CMetaPeek::default();
+        let mut pa = SiftCrtLeafArgs::default();
+        pa.p[0] = rel;
+        pa.p[1] = (&raw mut peek).cast();
+        let st = match dispatch_op_part1(OP_META_PEEK_BLK0, &mut pa, err) {
+            SiftStatus::Ok => {
+                if peek.major == crate::sys::crt::meta_peek::SIFT_FORMAT2_MAJOR {
+                    let mut ra = SiftCrtLeafArgs::default();
+                    ra.i[0] = 4; // sift_f2_rescan_rel
+                    ra.p[0] = rel;
+                    sift_crt_leaf_op(63, &mut ra, err)
+                } else {
+                    SiftStatus::Ok
+                }
+            }
+            err_st => err_st,
+        };
         super::pg_syms::relation_close(rel, ACCESS_SHARE_LOCK);
         st
     }

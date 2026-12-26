@@ -75,7 +75,28 @@ pub unsafe extern "C" fn sift_crt_cb(
             // SAFETY: `p0` is `bgw_type`, `p1` is `bgw_name`.
             unsafe {
                 misc_host::sift_bgw_check_build();
-                let _ = (p0, p1);
+                shm_budget_host::sift_shm_exit_after_connect();
+                if crate::sys::crt::worker::sift_worker_paced() {
+                    crate::sys::maint::pacer::sift_maint_ring_open();
+                    crate::sys::maint::pace_crash::sift_f2_pace_reset();
+                    crate::sys::maint::pace_crash::sift_f2_pace_begin();
+                }
+                if !p0.is_null() && !p1.is_null() {
+                    let ty = core::ffi::CStr::from_ptr(p0.cast::<c_char>()).to_bytes();
+                    let nm = core::ffi::CStr::from_ptr(p1.cast::<c_char>()).to_bytes();
+                    let target = if nm.len() > ty.len() {
+                        &nm[ty.len() + 1..]
+                    } else {
+                        b""
+                    };
+                    let mut cmd = Vec::with_capacity(ty.len() + 4 + target.len() + 1);
+                    cmd.extend_from_slice(ty);
+                    cmd.extend_from_slice(b" of ");
+                    cmd.extend_from_slice(target);
+                    cmd.push(0);
+                    // STATE_RUNNING = 3 on PG 17+.
+                    super::pg_syms::pgstat_report_activity(3, cmd.as_ptr().cast());
+                }
             }
             0
         }
@@ -120,8 +141,11 @@ pub unsafe extern "C" fn sift_crt_cb(
             // Rescan one relation inside subxact: `p0` = relid (as ptr).
             let relid = p0 as usize as u32;
             let mut eb = SiftErrBuf::default();
-            // SAFETY: opens relation and invokes rescan.
-            let _ = unsafe { super::leaf_op::rescan_one_body(relid, &mut eb) };
+            // SAFETY: opens relation and invokes rescan; re-raise on failure so subxact rolls back cleanly.
+            let st = unsafe { super::leaf_op::rescan_one_body(relid, &mut eb) };
+            if st != SiftStatus::Ok {
+                unsafe { crate::r3_f2_pc_ffi::sift_pg_raise_status(ptr::null_mut(), st, &eb) };
+            }
             0
         }
         31 => {

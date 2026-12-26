@@ -69,10 +69,11 @@ struct CSiftXlVmClear {
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftXlMfInit {
-    opaque: [u8; 24],
+    opaque: [u8; 16],
     used: u16,
     pad: [u16; 3],
 }
+const _: () = assert!(core::mem::size_of::<CSiftXlMfInit>() == 24);
 
 #[inline]
 unsafe fn buf_page(buf: i32) -> *mut u8 {
@@ -159,14 +160,14 @@ pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut c_void, blk: u32, imag
             });
         }
         let mut rec = CSiftXlMfInit {
-            opaque: [0; 24],
+            opaque: [0; 16],
             used: used as u16,
             pad: [0; 3],
         };
         ptr::copy_nonoverlapping(
             image.add(SIFT_PAGE_SPECIAL_OFFSET),
             rec.opaque.as_mut_ptr(),
-            24,
+            16,
         );
         ptr::copy_nonoverlapping(image, page, SIFT_RS_BLCKSZ);
         sift_cf2_rt_xlog_crit(
@@ -444,8 +445,8 @@ unsafe fn redo_mf_init(r: *mut c_void) -> Result<(), SiftError> {
     if unsafe { redo_call(r, 3, 1, &mut buf) } {
         unsafe {
             let page = buf_page(buf);
-            let _ = redo_call(r, 5, 1 | (24 << 1), &mut buf);
-            ptr::copy_nonoverlapping(rec.opaque.as_ptr(), page.add(SIFT_PAGE_SPECIAL_OFFSET), 24);
+            let _ = redo_call(r, 5, 1 | (16 << 1), &mut buf);
+            ptr::copy_nonoverlapping(rec.opaque.as_ptr(), page.add(SIFT_PAGE_SPECIAL_OFFSET), 16);
             if used > 0 {
                 ptr::copy_nonoverlapping(
                     data.cast::<u8>().add(hdr_sz),

@@ -27,6 +27,12 @@ use super::{
 use crate::sys::csys::shm_dsmreg::sift_rs_dsm_try;
 
 use crate::abi::consts::{SIFT_PART_APPEND_SLOTS, SIFT_PART_LOCK_STRIPES};
+
+#[repr(C)]
+struct CSiftXlStructReuse {
+    locator: crate::abi::pg_types::CRelFileLocator,
+    blocks: [u32; 64],
+}
 #[inline]
 unsafe fn leaf(op: u32, a: &mut SiftCrtLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_crt_leaf_op(op, a, err) }
@@ -79,8 +85,63 @@ pub(crate) unsafe fn dispatch_op_rt(
             OP_COLL_PROBE => leaf(111, a, err),
             OP_WAL_CONFLICT => leaf(113, a, err),
             OP_LOG_PAGES => leaf(114, a, err),
-            OP_FSM_REUSE_LOG => leaf_sub(225, 0, a, err),
-            OP_FSM_REUSE_REDO => leaf_sub(225, 1, a, err),
+            OP_FSM_REUSE_LOG => {
+                let n = (a.u[0] as usize).min(64);
+                if n == 0 {
+                    return SiftStatus::Ok;
+                }
+                let mut rel_info = [0u32; 5];
+                sift_crt_leaf_query(54, a.p[0], rel_info.as_mut_ptr().cast(), 0);
+                let mut rec = CSiftXlStructReuse {
+                    locator: crate::abi::pg_types::CRelFileLocator {
+                        spc_oid: rel_info[1],
+                        db_oid: rel_info[2],
+                        rel_number: rel_info[3],
+                    },
+                    blocks: [0; 64],
+                };
+                let exts = core::slice::from_raw_parts(
+                    a.p[1].cast::<sift_f2_fsm::wire::SiftFsmExtent>(),
+                    n,
+                );
+                for (dst, ext) in rec.blocks.iter_mut().zip(exts.iter()) {
+                    *dst = ext.start;
+                }
+                let mut wa = SiftCrtLeafArgs::default();
+                wa.p[0] = a.p[0];
+                wa.p[1] = (&raw const rec).cast_mut().cast();
+                wa.u[0] = (core::mem::offset_of!(CSiftXlStructReuse, blocks) + n * 4) as u64;
+                leaf_sub(225, 0, &mut wa, err)
+            }
+            OP_FSM_REUSE_REDO => {
+                let mut ra = SiftCrtLeafArgs::default();
+                ra.p[0] = a.p[0];
+                st_try!(leaf_sub(225, 4, &mut ra, err));
+                let len = ra.u[0] as usize;
+                let header = core::mem::offset_of!(CSiftXlStructReuse, blocks);
+                if len <= header
+                    || len > core::mem::size_of::<CSiftXlStructReuse>()
+                    || (len - header) % 4 != 0
+                {
+                    let mut pa = SiftCrtLeafArgs::default();
+                    pa.u[0] = ra.u[0];
+                    return leaf_sub(225, 2, &mut pa, err);
+                }
+                if ra.ret == 0 {
+                    return SiftStatus::Ok;
+                }
+                let mut rec = core::mem::MaybeUninit::<CSiftXlStructReuse>::zeroed();
+                ptr::copy_nonoverlapping(ra.p[1].cast::<u8>(), rec.as_mut_ptr().cast::<u8>(), len);
+                let rec = rec.assume_init();
+                let count = (len - header) / 4;
+                for &blk in &rec.blocks[..count] {
+                    let mut ba = SiftCrtLeafArgs::default();
+                    ba.p[0] = (&raw const rec.locator).cast_mut().cast();
+                    ba.u[0] = u64::from(blk);
+                    st_try!(leaf_sub(225, 1, &mut ba, err));
+                }
+                SiftStatus::Ok
+            }
             OP_DEPEND_BEGIN => leaf_sub(117, 0, a, err),
             OP_DEPEND_NEXT => leaf_sub(117, 1, a, err),
             OP_DEPEND_END => leaf_sub(117, 2, a, err),

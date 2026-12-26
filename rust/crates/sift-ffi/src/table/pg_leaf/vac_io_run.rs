@@ -327,7 +327,7 @@ pub(crate) fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Res
             let mut mt0 = SiftColMetaPageData::default();
             host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(vr.rel, &mut mt0, eb) })?;
             let dc = !vr.em || tot_dead > 0 || asw || mt0.manifest_version != vr.mbef;
-            if dc {
+            if !vr.ski && vr.vc.nindexes > 0 {
                 d2_op(
                     14,
                     &mut CSiftF2PgIo {

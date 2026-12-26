@@ -178,6 +178,7 @@ unsafe extern "C" {
     pub fn smgrGetPendingDeletes(for_commit: bool, ptr: *mut *mut CRelFileLocator) -> c_int;
     pub fn CommandCounterIncrement();
     pub fn LogAccessExclusiveLock(db_oid: u32, rel_oid: u32);
+    pub fn pg_mbstrlen_with_len(mbstr: *const c_char, limit: c_int) -> c_int;
 
     // ---- POSIX / glibc helpers ----
     pub fn getrusage(who: c_int, usage: *mut CRusage) -> c_int;

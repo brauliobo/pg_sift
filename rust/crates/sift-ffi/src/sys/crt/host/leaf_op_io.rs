@@ -297,6 +297,9 @@ pub(crate) unsafe fn dispatch_op_io(
                 let blknos = core::slice::from_raw_parts(a.p[1].cast::<u32>(), a.i[0] as usize);
                 let pages_base = a.p[2].cast::<u8>();
                 let n = blknos.len();
+                if wt.paced {
+                    crate::sys::maint::pace_crash::sift_f2_pace_pages(n as u64);
+                }
                 let mut bufs = [0i32; 16];
                 let mut srcs = [ptr::null_mut::<c_char>(); 16];
                 for i in 0..n {

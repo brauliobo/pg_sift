@@ -310,6 +310,8 @@ pub(crate) extern "C" fn sift_rs_r3_worker_started(slot: i32, claim: u64, kind: 
         st.my_claim = claim;
         st.my_kind = kind as usize;
     });
+    // SAFETY: registers `before_shmem_exit` callback so the worker always releases its slot on exit.
+    unsafe { sift_r3_host_worker_register_held_exit() };
     if slot >= 0 && (slot as usize) < SIFT_MAINT_MAX_WORKERS {
         // SAFETY: marks `SLOT_STARTED` bit in shared slot word.
         let s = unsafe { &*sift_r3_host_worker_slots().add(slot as usize) };
