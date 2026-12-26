@@ -7,7 +7,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25_engine::SiftQNode;
 use crate::r3_bm25_ffi::eval_abi::{CSiftGroupCounts, CSiftPageMatch};
-use crate::r3_bm25_ffi::pg_a::host_a::{Bm25aCall, leaf_try};
+use crate::r3_bm25_ffi::pg_a::host_a::Bm25aCall;
 use crate::r3_bm25_ffi::pg_a::host_b::{
     Bm25aCScanPlanInfo, Bm25aColDesc, Bm25aHybridBatch, Bm25aScanStats,
 };
@@ -35,64 +35,126 @@ unsafe extern "C" {
         slot_out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn bm25a_cscan_start_op_try(
-        op: c_int,
-        pg_handles: *mut c_void,
-        mode: c_int,
-        k: i64,
-        ties: bool,
-        nkeys: c_int,
-        need_max: bool,
-        verify_cb: Option<
-            unsafe extern "C" fn(*mut c_void, *const c_void, bool, *mut *mut c_void) -> bool,
-        >,
-        verify_arg: *mut c_void,
-        empty_io: *mut bool,
-        need_heap_out: *mut bool,
-        max_score_out: *mut f32,
-        plan_docs_out: *mut f64,
-        stats_out: *mut Bm25aScanStats,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn bm25a_facet_eval_chunk_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        plan: *mut c_void,
-        collectcx: *mut c_void,
-        lo_sb: u32,
-        page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
-        page_arg: *mut c_void,
-        total_out: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn bm25a_facet_wbuf_scan_try(
-        fst: *mut c_void,
-        cb: unsafe extern "C" fn(*mut c_void, u32, u16, *const u8, c_int) -> SiftStatus,
-        cb_ctx: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn bm25a_facet_f2_chunk_run_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        col_idx: *mut c_void,
-        ops: *const c_void,
-        tquals: *mut c_void,
-        chunkcx: *mut c_void,
-        query: *const u8,
-        qlen: c_int,
-        lo_sb: u32,
-        leaf: c_int,
-        page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
-        page_arg: *mut c_void,
-        rls_flush_cb: unsafe extern "C" fn(*mut c_void) -> SiftStatus,
-        rls_flush_arg: *mut c_void,
-        sink_cb: unsafe extern "C" fn(*mut c_void, *const Bm25aHybridBatch),
-        sink_arg: *mut c_void,
-        br_slot: *mut *mut c_void,
-        rc_slot: *mut *mut c_void,
-        ntids_out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn bm25a_cscan_start_op_try(
+    op: c_int,
+    pg_handles: *mut c_void,
+    mode: c_int,
+    k: i64,
+    ties: bool,
+    nkeys: c_int,
+    need_max: bool,
+    verify_cb: Option<
+        unsafe extern "C" fn(*mut c_void, *const c_void, bool, *mut *mut c_void) -> bool,
+    >,
+    verify_arg: *mut c_void,
+    empty_io: *mut bool,
+    need_heap_out: *mut bool,
+    max_score_out: *mut f32,
+    plan_docs_out: *mut f64,
+    stats_out: *mut Bm25aScanStats,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: delegates to Rust CScan startup/teardown orchestrator.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec::cscan_start_op_rs(
+            op,
+            pg_handles,
+            mode,
+            k,
+            ties,
+            nkeys,
+            need_max,
+            verify_cb,
+            verify_arg,
+            empty_io,
+            need_heap_out,
+            max_score_out,
+            plan_docs_out,
+            stats_out,
+            err,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn bm25a_facet_eval_chunk_try(
+    heap: *mut c_void,
+    index: *mut c_void,
+    plan: *mut c_void,
+    collectcx: *mut c_void,
+    lo_sb: u32,
+    page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
+    page_arg: *mut c_void,
+    total_out: *mut i64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: delegates to Rust facet chunk evaluator.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_eval_chunk_rs(
+            heap, index, plan, collectcx, lo_sb, page_cb, page_arg, total_out, err,
+        )
+    }
+}
+pub(crate) unsafe fn bm25a_facet_wbuf_scan_try(
+    fst: *mut c_void,
+    cb: unsafe extern "C" fn(*mut c_void, u32, u16, *const u8, c_int) -> SiftStatus,
+    cb_ctx: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: delegates to Rust wbuf facet scanner.
+    unsafe { crate::r3_bm25_ffi::pg_a::facet_exec::facet_wbuf_scan_rs(fst, cb, cb_ctx, err) }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn bm25a_facet_f2_chunk_run_try(
+    heap: *mut c_void,
+    index: *mut c_void,
+    col_idx: *mut c_void,
+    ops: *const c_void,
+    tquals: *mut c_void,
+    chunkcx: *mut c_void,
+    query: *const u8,
+    qlen: c_int,
+    lo_sb: u32,
+    leaf: c_int,
+    page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
+    page_arg: *mut c_void,
+    rls_flush_cb: unsafe extern "C" fn(*mut c_void) -> SiftStatus,
+    rls_flush_arg: *mut c_void,
+    sink_cb: unsafe extern "C" fn(*mut c_void, *const Bm25aHybridBatch),
+    sink_arg: *mut c_void,
+    br_slot: *mut *mut c_void,
+    rc_slot: *mut *mut c_void,
+    ntids_out: *mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: delegates to Rust F2 facet chunk runner.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_f2_chunk_run_rs(
+            heap,
+            index,
+            col_idx,
+            ops,
+            tquals,
+            chunkcx,
+            query,
+            qlen,
+            lo_sb,
+            leaf,
+            page_cb,
+            page_arg,
+            rls_flush_cb,
+            rls_flush_arg,
+            sink_cb,
+            sink_arg,
+            br_slot,
+            rc_slot,
+            ntids_out,
+            err,
+        )
+    }
 }
 
 #[inline]
@@ -143,10 +205,7 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     st
 }
 pub(crate) unsafe fn bm25a_cscan_end_leaf(pg_handles: *mut c_void, node: *mut c_void) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = pg_handles;
-    a.p[1] = node;
-    unsafe { csc_nf(1, a) };
+    unsafe { crate::r3_bm25_ffi::pg_a::scan_exec_b::cscan_end_rs(pg_handles, node) };
 }
 pub(crate) unsafe fn bm25a_cscan_rescan_leaf(pg_handles: *mut c_void, node: *mut c_void) {
     let mut a = Bm25aCall::default();
@@ -174,20 +233,12 @@ pub(crate) unsafe fn bm25a_cscan_explain_leaf_try(
     tot: *const sift_bm25::planner_rules::CScanTotals,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.set_p(&[node, pg_handles, ancestors, es, tot.cast_mut().cast()]);
-    a.i = [
-        i64::from(mode),
-        k,
-        i64::from(nattr_disp),
-        nsearches,
-        i64::from(nkeys),
-        kpasses,
-    ];
-    a.f[0] = gate;
-    a.f[1] = gate_to;
-    a.b = [ties, gated, secure, false];
-    unsafe { bm25a_leaf_cscan(3, &mut a, err) }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec_b::cscan_explain_rs(
+            node, pg_handles, ancestors, es, mode, k, ties, nattr_disp, gated, gate, gate_to,
+            secure, nsearches, nkeys, kpasses, tot, err,
+        )
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_cscan_dsm_op_try(
@@ -200,15 +251,12 @@ pub(crate) unsafe fn bm25a_cscan_dsm_op_try(
     size_out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.set_p(&[node, pg_handles, pcxt_or_toc, coord]);
-    a.i[0] = i64::from(op);
-    a.i[1] = i64::from(mode);
-    let st = unsafe { bm25a_leaf_cscan(4, &mut a, err) };
-    if st == SiftStatus::Ok && !size_out.is_null() {
-        unsafe { *size_out = a.u[0] as usize };
+    // SAFETY: delegates to Rust DSM orchestrator.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec::cscan_dsm_op_rs(
+            op, node, pg_handles, pcxt_or_toc, coord, mode, size_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cscan_fill_slot_try(
     pg_handles: *mut c_void,
@@ -234,15 +282,12 @@ pub(crate) unsafe fn bm25a_cscan_iter_next_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = pg_handles;
-    a.p[1] = pm_out.cast();
-    a.b[0] = need_heap;
-    let st = unsafe { bm25a_leaf_cscan(6, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *ok_out = a.b[1] };
+    // SAFETY: delegates to Rust iterator/prefetch ring.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec::cscan_iter_next_rs(
+            pg_handles, need_heap, pm_out, ok_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cscan_vis_filter_page_try(
     pg_handles: *mut c_void,
@@ -252,17 +297,12 @@ pub(crate) unsafe fn bm25a_cscan_vis_filter_page_try(
     allvis: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = pg_handles;
-    a.p[1] = offmask.cast();
-    a.p[2] = allvis.cast();
-    a.u[0] = u64::from(blk);
-    a.u[1] = u64::from(unsafe { *vm_sb_io });
-    let st = unsafe { bm25a_leaf_cscan(7, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *vm_sb_io = a.u[1] as u32 };
+    // SAFETY: delegates to Rust visibility page filter.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec::cscan_vis_filter_page_rs(
+            pg_handles, blk, offmask, vm_sb_io, allvis, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cscan_unordered_fetch_try(
     pg_handles: *mut c_void,
@@ -274,20 +314,8 @@ pub(crate) unsafe fn bm25a_cscan_unordered_fetch_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(
-            bm25a_leaf_cscan,
-            8,
-            err,
-            |a| {
-                a.p[0] = pg_handles;
-                a.u[0] = u64::from(blk);
-                a.u[1] = u64::from(off);
-                a.b[0] = need_recheck;
-            },
-            |a| {
-                *pass_out = a.b[1];
-                *slot_out = a.p[1];
-            },
+        crate::r3_bm25_ffi::pg_a::scan_exec_b::cscan_unordered_fetch_rs(
+            pg_handles, blk, off, need_recheck, pass_out, slot_out, err,
         )
     }
 }
@@ -304,22 +332,10 @@ pub(crate) unsafe fn bm25a_cscan_rank_next_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: delegates to Rust ranker advance.
     unsafe {
-        leaf_try(
-            bm25a_leaf_cscan,
-            9,
-            err,
-            |a| {
-                a.p[0] = pg_handles;
-                a.b[0] = late;
-                a.i = [nread, nkept, want, 0, 0, 0];
-            },
-            |a| {
-                *blk_out = a.u[0] as u32;
-                *off_out = a.u[1] as u16;
-                *score_out = a.f[0] as f32;
-                *ok_out = a.b[1];
-            },
+        crate::r3_bm25_ffi::pg_a::scan_exec::cscan_rank_next_rs(
+            pg_handles, late, nread, nkept, want, blk_out, off_out, score_out, ok_out, err,
         )
     }
 }
@@ -335,35 +351,15 @@ pub(crate) unsafe fn bm25a_cscan_rank_check_hit_try(
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall {
-        p: [
-            pg_handles,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ],
-        u: [u64::from(blk), u64::from(off), 0, 0, 0, 0],
-        f: [f64::from(score), f64::from(max_score), 0.0, 0.0],
-        b: [late, false, false, false],
-        ..Default::default()
-    };
-    let st = unsafe { bm25a_leaf_cscan(10, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *kept_out = a.b[1];
-            *slot_out = a.p[1];
-        }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec_b::cscan_rank_check_hit_rs(
+            pg_handles, blk, off, score, max_score, late, kept_out, slot_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cscan_rank_reopen(pg_handles: *mut c_void) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = pg_handles;
-    unsafe { csc_nf(11, a) };
+    // SAFETY: delegates to Rust rank reopen.
+    unsafe { crate::r3_bm25_ffi::pg_a::scan_exec::cscan_rank_reopen_rs(pg_handles) };
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_cscan_verify_leaf_try(
@@ -380,26 +376,12 @@ pub(crate) unsafe fn bm25a_cscan_verify_leaf_try(
     doc_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = pg_handles;
-    a.p[1] = allvis.cast();
-    a.u[0] = u64::from(unsafe { *blk_io });
-    a.u[1] = u64::from(unsafe { *off_io });
-    a.u[2] = u64::from(unsafe { *vm_sb_io });
-    a.b = [want_doc, late, is_count, kept_only];
-    let st = unsafe { bm25a_leaf_cscan(12, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *blk_io = a.u[0] as u32;
-            *off_io = a.u[1] as u16;
-            *vm_sb_io = a.u[2] as u32;
-            *ok_out = a.b[0];
-            if !doc_out.is_null() {
-                *doc_out = a.p[2];
-            }
-        }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec_b::cscan_verify_leaf_rs(
+            pg_handles, blk_io, off_io, want_doc, late, is_count, vm_sb_io, allvis, kept_only,
+            ok_out, doc_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cscan_count_try(
     pg_handles: *mut c_void,
@@ -409,16 +391,12 @@ pub(crate) unsafe fn bm25a_cscan_count_try(
     scalar_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = pg_handles;
-    a.p[1] = gcounts_out.cast();
-    a.b[0] = empty;
-    a.b[1] = grouped;
-    let st = unsafe { bm25a_leaf_cscan(13, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *scalar_out = a.i[0] };
+    // SAFETY: delegates to Rust count evaluator.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec::cscan_count_rs(
+            pg_handles, empty, grouped, gcounts_out, scalar_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cscan_count_slot_try(
     pg_handles: *mut c_void,
@@ -466,16 +444,12 @@ pub(crate) unsafe fn bm25a_cscan_epq_eval_doc_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = pg_handles;
-    let st = unsafe { bm25a_leaf_cscan(17, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *score_out = a.f[0] as f32;
-            *ok_out = a.b[0];
-        }
+    // SAFETY: delegates to Rust EPQ doc evaluator.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec::cscan_epq_eval_doc_rs(
+            pg_handles, score_out, ok_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cscan_epq_finish_try(
     pg_handles: *mut c_void,
@@ -484,15 +458,11 @@ pub(crate) unsafe fn bm25a_cscan_epq_finish_try(
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = pg_handles;
-    a.f[0] = f64::from(score);
-    a.f[1] = f64::from(max_score);
-    let st = unsafe { bm25a_leaf_cscan(18, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *slot_out = a.p[1] };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec_b::cscan_epq_finish_rs(
+            pg_handles, score, max_score, slot_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cscan_semi_scan_try(
     pg_handles: *mut c_void,
@@ -504,20 +474,8 @@ pub(crate) unsafe fn bm25a_cscan_semi_scan_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(
-            bm25a_leaf_fb,
-            19,
-            err,
-            |a| {
-                a.p[0] = pg_handles;
-                a.i[0] = i64::from(semi_idx);
-                a.i[1] = i64::from(max_set);
-            },
-            |a| {
-                *col_out = a.i[2] as c_int;
-                *set_out = a.p[1].cast();
-                *nset_out = a.i[3] as c_int;
-            },
+        crate::r3_bm25_ffi::pg_a::scan_exec_b::cscan_semi_scan_rs(
+            pg_handles, semi_idx, max_set, col_out, set_out, nset_out, err,
         )
     }
 }
@@ -550,31 +508,19 @@ pub(crate) unsafe fn bm25a_cscan_keyed_op_try(
     out_bool: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.set_p(&[pg_handles, round_cx, pa, pb, mask.cast_mut().cast()]);
-    a.i[0] = i64::from(op);
-    a.u[0] = unsafe { *tid_io };
-    a.u[1] = held as u64;
-    a.f[0] = f64::from(unsafe { *score_io });
-    let st = unsafe { bm25a_leaf_fb(21, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *tid_io = a.u[0];
-            *score_io = a.f[0] as f32;
-            *out_ptr = a.p[5];
-            *out_int = a.i[1] as c_int;
-            *out_bool = a.b[0];
-        }
+    // SAFETY: delegates hitspill/filter/rank keyed ops to Rust.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec::cscan_keyed_op_rs(
+            op, pg_handles, round_cx, pa, pb, tid_io, score_io, mask, held, out_ptr, out_int,
+            out_bool, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cscan_rank_next_k(k: i64) -> i64 {
     crate::r3_bm25_ffi::rank_search::sift_rank_next_k(k)
 }
 pub(crate) unsafe fn bm25a_cscan_keyed_row_bytes(nkeys: c_int) -> usize {
-    let mut a = Bm25aCall::default();
-    a.i[0] = i64::from(nkeys);
-    unsafe { fb_nf(23, a).u[0] as usize }
+    crate::r3_bm25_ffi::pg_a::scan_exec::cscan_keyed_row_bytes_rs(nkeys)
 }
 pub(crate) unsafe fn bm25a_fb_begin_leaf_try(
     node: *mut c_void,
@@ -585,18 +531,11 @@ pub(crate) unsafe fn bm25a_fb_begin_leaf_try(
     pg_handles_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.set_p(&[node, estate]);
-    a.i[0] = i64::from(eflags);
-    let st = unsafe { bm25a_leaf_fb(24, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *nclause_out = a.i[1] as c_int;
-            *need_max_out = a.b[0];
-            *pg_handles_out = a.p[2];
-        }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_init::fb_begin_rs(
+            node, estate, eflags, nclause_out, need_max_out, pg_handles_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_fb_bind_clause_try(
     pg_handles: *mut c_void,
@@ -608,20 +547,8 @@ pub(crate) unsafe fn bm25a_fb_bind_clause_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(
-            bm25a_leaf_fb,
-            25,
-            err,
-            |a| {
-                a.p[0] = pg_handles;
-                a.i[0] = i64::from(idx);
-            },
-            |a| {
-                *root_out = a.p[1].cast();
-                *k1_out = a.f[0] as f32;
-                *b_out = a.f[1] as f32;
-                *ok_out = a.b[0];
-            },
+        crate::r3_bm25_ffi::pg_a::scan_exec_b::fb_bind_clause_rs(
+            pg_handles, idx, root_out, k1_out, b_out, ok_out, err,
         )
     }
 }
@@ -637,16 +564,11 @@ pub(crate) unsafe fn bm25a_fb_scan_op_try(
     ptr_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = pg_handles;
-    a.i = [i64::from(op), i64::from(idx), 0, 0, 0, 0];
-    a.f = [f64::from(score), f64::from(max_score), 0.0, 0.0];
-    a.b[0] = keep;
-    let st = unsafe { bm25a_leaf_fb(26, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { (*ok_out, *ptr_out) = (a.b[1], a.p[1]) };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec_b::fb_scan_op_rs(
+            op, pg_handles, idx, keep, score, max_score, ok_out, ptr_out, err,
+        )
     }
-    st
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
@@ -693,23 +615,11 @@ pub(crate) unsafe fn bm25a_fb_plan_build_try(
     out_plan: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p = [
-        root,
-        rel,
-        best,
-        tlist,
-        clauses,
-        order.cast_mut().cast(),
-        bucket.cast_mut().cast(),
-        ptr::null_mut(),
-    ];
-    a.i[0] = i64::from(n);
-    let st = unsafe { bm25a_leaf_fb(28, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_plan = a.p[7] };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::scan_exec_b::fb_plan_build_rs(
+            root, rel, best, tlist, clauses, order, bucket, n, out_plan, err,
+        )
     }
-    st
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_fb_publish_leaf_try(

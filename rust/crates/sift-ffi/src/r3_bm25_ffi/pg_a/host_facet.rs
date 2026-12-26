@@ -23,7 +23,7 @@ pub(crate) unsafe fn bm25a_facet_stat_inc(kind: c_int, val: u64) {
     unsafe { fct_nf(0, a) };
 }
 pub(crate) unsafe fn bm25a_facet_open_check_try(
-    fcinfo: *mut c_void,
+    _fcinfo: *mut c_void,
     index_oid: u32,
     findex_oid: u32,
     index_out: *mut *mut c_void,
@@ -31,23 +31,17 @@ pub(crate) unsafe fn bm25a_facet_open_check_try(
     heap_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.set_p(&[fcinfo]);
-    a.u[0] = u64::from(index_oid);
-    a.u[1] = u64::from(findex_oid);
-    let st = unsafe { bm25a_leaf_facet(1, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { (*index_out, *findex_out, *heap_out) = (a.p[1], a.p[2], a.p[3]) };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec_b::facet_open_check_rs(
+            index_oid, findex_oid, index_out, findex_out, heap_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_facet_srf_init_try(
     fcinfo: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fcinfo;
-    unsafe { bm25a_leaf_facet(2, &mut a, err) }
+    unsafe { crate::r3_bm25_ffi::pg_a::facet_exec_b::facet_srf_init_rs(fcinfo, err) }
 }
 pub(crate) unsafe fn bm25a_facet_rls_open_try(
     heap: *mut c_void,
@@ -90,20 +84,12 @@ pub(crate) unsafe fn bm25a_facet_rls_spi_try(
     out_n: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = rls_ctx;
-    a.p[1] = versions.cast();
-    a.u[0] = n as u64;
-    let st = unsafe { bm25a_leaf_facet(5, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_n = a.u[1] as usize };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec_b::facet_rls_spi_rs(rls_ctx, versions, n, out_n, err)
     }
-    st
 }
 pub(crate) unsafe fn bm25a_facet_rls_close(rls_ctx: *mut c_void) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = rls_ctx;
-    unsafe { fct_nf(6, a) };
+    unsafe { crate::r3_bm25_ffi::pg_a::facet_exec_b::facet_rls_close_rs(rls_ctx) };
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_facet_state_bind_try(
@@ -117,20 +103,10 @@ pub(crate) unsafe fn bm25a_facet_state_bind_try(
     snap_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: delegates to Rust facet state bind helper.
     unsafe {
-        leaf_try(
-            bm25a_leaf_facet,
-            7,
-            err,
-            |a| {
-                a.set_p(&[index, heap, mcxt, query.cast_mut().cast()]);
-                a.i[0] = i64::from(qlen);
-            },
-            |a| {
-                *st_out = a.p[4];
-                *plan_out = a.p[5];
-                *snap_out = a.p[6];
-            },
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_state_bind_rs(
+            index, heap, mcxt, query, qlen, st_out, plan_out, snap_out, err,
         )
     }
 }
@@ -141,19 +117,10 @@ pub(crate) unsafe fn bm25a_facet_state_open_try(
     nsegs_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: delegates to Rust facet state open helper.
     unsafe {
-        leaf_try(
-            bm25a_leaf_facet,
-            8,
-            err,
-            |a| {
-                a.p[0] = findex;
-                a.p[1] = mcxt;
-            },
-            |a| {
-                *st_out = a.p[2];
-                *nsegs_out = a.i[0] as c_int;
-            },
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_state_open_rs(
+            findex, mcxt, st_out, nsegs_out, err,
         )
     }
 }
@@ -169,18 +136,9 @@ pub(crate) unsafe fn bm25a_facet_dict_terms_try(
     terms_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: delegates to Rust dict term counter.
     unsafe {
-        leaf_try(
-            bm25a_leaf_facet,
-            10,
-            err,
-            |a| {
-                a.p[0] = findex;
-                a.p[1] = fst;
-                a.u[0] = cap;
-            },
-            |a| *terms_out = a.u[1],
-        )
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_dict_terms_rs(findex, fst, cap, terms_out, err)
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -194,27 +152,16 @@ pub(crate) unsafe fn bm25a_facet_fseg_open_all_try(
     nseg_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: delegates to Rust `FctSeg` opener.
     unsafe {
-        leaf_try(
-            bm25a_leaf_facet,
-            11,
-            err,
-            |a| {
-                a.set_p(&[findex, fst, chunkcx, dirty_out.cast()]);
-                a.i[0] = i64::from(cap);
-            },
-            |a| {
-                *fsegs_out = a.p[4];
-                *nseg_out = a.i[1] as c_int;
-            },
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_fseg_open_all_rs(
+            findex, fst, chunkcx, fsegs_out, dirty_out, cap, nseg_out, err,
         )
     }
 }
 pub(crate) unsafe fn bm25a_facet_fseg_close_all(fsegs: *mut c_void, nseg: c_int) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fsegs;
-    a.i[0] = i64::from(nseg);
-    unsafe { fct_nf(12, a) };
+    // SAFETY: delegates to Rust `FctSeg` closer.
+    unsafe { crate::r3_bm25_ffi::pg_a::facet_exec::facet_fseg_close_all_rs(fsegs, nseg) };
 }
 pub(crate) unsafe fn bm25a_facet_fseg_probe_sb_try(
     fsegs: *mut c_void,
@@ -223,15 +170,10 @@ pub(crate) unsafe fn bm25a_facet_fseg_probe_sb_try(
     rc_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fsegs;
-    a.i[0] = i64::from(seg_idx);
-    a.u[0] = u64::from(sb);
-    let st = unsafe { bm25a_leaf_facet(13, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *rc_out = a.i[1] as c_int };
+    // SAFETY: delegates to Rust `FctSeg` SB prober.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_fseg_probe_sb_rs(fsegs, seg_idx, sb, rc_out, err)
     }
-    st
 }
 pub(crate) unsafe fn bm25a_facet_fseg_page_live_try(
     fsegs: *mut c_void,
@@ -240,18 +182,16 @@ pub(crate) unsafe fn bm25a_facet_fseg_page_live_try(
     live_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fsegs;
-    a.p[1] = live_out.cast();
-    a.i[0] = i64::from(seg_idx);
-    a.i[1] = i64::from(page);
-    unsafe { bm25a_leaf_facet(14, &mut a, err) }
+    // SAFETY: delegates to Rust `FctSeg` live reader.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_fseg_page_live_rs(
+            fsegs, seg_idx, page, live_out, err,
+        )
+    }
 }
 pub(crate) unsafe fn bm25a_facet_fseg_probe_end(fsegs: *mut c_void, seg_idx: c_int) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fsegs;
-    a.i[0] = i64::from(seg_idx);
-    unsafe { fct_nf(15, a) };
+    // SAFETY: delegates to Rust `FctSeg` SR release.
+    unsafe { crate::r3_bm25_ffi::pg_a::facet_exec::facet_fseg_probe_end_rs(fsegs, seg_idx) };
 }
 pub(crate) unsafe fn bm25a_facet_fseg_dict_begin_try(
     fsegs: *mut c_void,
@@ -259,11 +199,10 @@ pub(crate) unsafe fn bm25a_facet_fseg_dict_begin_try(
     chunkcx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fsegs;
-    a.p[1] = chunkcx;
-    a.i[0] = i64::from(nseg);
-    unsafe { bm25a_leaf_facet(16, &mut a, err) }
+    // SAFETY: delegates to Rust `FctSeg` dict iterator init.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_fseg_dict_begin_rs(fsegs, nseg, chunkcx, err)
+    }
 }
 pub(crate) unsafe fn bm25a_facet_fseg_dict_next_try(
     fsegs: *mut c_void,
@@ -273,18 +212,12 @@ pub(crate) unsafe fn bm25a_facet_fseg_dict_next_try(
     more_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fsegs;
-    a.i[0] = i64::from(seg_idx);
-    let st = unsafe { bm25a_leaf_facet(17, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *term_out = a.p[1].cast();
-            *len_out = a.i[1] as c_int;
-            *more_out = a.b[0];
-        }
+    // SAFETY: delegates to Rust `FctSeg` dict advance.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_fseg_dict_next_rs(
+            fsegs, seg_idx, term_out, len_out, more_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_facet_fseg_term_info(
     fsegs: *mut c_void,
@@ -293,14 +226,15 @@ pub(crate) unsafe fn bm25a_facet_fseg_term_info(
     keys_out: *mut *const u64,
     df_out: *mut u32,
 ) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fsegs;
-    a.i[0] = i64::from(seg_idx);
-    let r = unsafe { fct_nf(18, a) };
+    // SAFETY: delegates to Rust `FctSeg` term info accessor.
     unsafe {
-        *is_inline_out = r.b[0];
-        *keys_out = r.p[1].cast();
-        *df_out = r.u[0] as u32;
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_fseg_term_info_rs(
+            fsegs,
+            seg_idx,
+            is_inline_out,
+            keys_out,
+            df_out,
+        );
     }
 }
 pub(crate) unsafe fn bm25a_facet_fseg_post_open_try(
@@ -310,15 +244,12 @@ pub(crate) unsafe fn bm25a_facet_fseg_post_open_try(
     cur_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fsegs;
-    a.p[1] = tmpcx;
-    a.i[0] = i64::from(seg_idx);
-    let st = unsafe { bm25a_leaf_facet(19, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *cur_out = a.p[2] };
+    // SAFETY: delegates to Rust `FctSeg` posting opener.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_fseg_post_open_rs(
+            fsegs, seg_idx, tmpcx, cur_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_facet_fseg_post_seek_try(
     cur: *mut c_void,
@@ -338,11 +269,10 @@ pub(crate) unsafe fn bm25a_facet_fseg_post_close(
     seg_idx: c_int,
     tmpcx: *mut c_void,
 ) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fsegs;
-    a.p[1] = tmpcx;
-    a.i[0] = i64::from(seg_idx);
-    unsafe { fct_nf(21, a) };
+    // SAFETY: delegates to Rust `FctSeg` posting closer.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_fseg_post_close_rs(fsegs, seg_idx, tmpcx);
+    }
 }
 pub(crate) unsafe fn bm25a_facet_fwd_open_try(
     heap: *mut c_void,
@@ -350,14 +280,9 @@ pub(crate) unsafe fn bm25a_facet_fwd_open_try(
     out_fwd: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = heap;
-    a.p[1] = findex;
-    let st = unsafe { bm25a_leaf_facet(22, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_fwd = a.p[2] };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec_b::facet_fwd_open_rs(heap, findex, out_fwd, err)
     }
-    st
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_facet_fwd_visit_try(
@@ -371,22 +296,20 @@ pub(crate) unsafe fn bm25a_facet_fwd_visit_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(
-            bm25a_leaf_facet,
-            23,
+        crate::r3_bm25_ffi::pg_a::facet_exec_b::facet_fwd_visit_rs(
+            fwd,
+            fst,
+            tmpcx,
+            blk,
+            off,
+            term_buf,
+            term_len_out,
             err,
-            |a| {
-                a.set_p(&[fwd, fst, tmpcx, term_buf.cast()]);
-                a.u = [u64::from(blk), u64::from(off), 0, 0, 0, 0];
-            },
-            |a| *term_len_out = a.i[0] as c_int,
         )
     }
 }
 pub(crate) unsafe fn bm25a_facet_fwd_close(fwd: *mut c_void) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fwd;
-    unsafe { fct_nf(24, a) };
+    unsafe { crate::r3_bm25_ffi::pg_a::facet_exec_b::facet_fwd_close_rs(fwd) };
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_facet_buf_tsort_op_try(
@@ -401,26 +324,11 @@ pub(crate) unsafe fn bm25a_facet_buf_tsort_op_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = rec.cast_mut().cast();
-    a.p[1] = state_slot.cast();
-    a.p[2] = out_buf.cast();
-    a.i = [
-        i64::from(op),
-        i64::from(kb),
-        i64::from(rec_len),
-        i64::from(out_cap),
-        0,
-        0,
-    ];
-    let st = unsafe { bm25a_leaf_facet(25, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_len = a.i[4] as c_int;
-            *ok_out = a.b[0];
-        }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec_b::facet_buf_tsort_op_rs(
+            op, kb, rec, rec_len, state_slot, out_buf, out_cap, out_len, ok_out, err,
+        )
     }
-    st
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_facet_reduce_op_try(
@@ -440,34 +348,22 @@ pub(crate) unsafe fn bm25a_facet_reduce_op_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = rsinfo;
-    a.p[1] = term.cast_mut().cast();
-    a.p[2] = state_slot.cast();
-    a.p[3] = out_buf.cast();
-    a.b[0] = partial;
-    a.i = [
-        i64::from(op),
-        i64::from(kb),
-        lim,
-        i64::from(term_len),
-        count,
-        i64::from(out_cap),
-    ];
-    let st = unsafe { bm25a_leaf_facet(26, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_len = a.i[3] as c_int;
-            *out_count = a.i[4];
-            *ok_out = a.b[1];
-        }
+    if op >= 6 {
+        return unsafe {
+            crate::r3_bm25_ffi::pg_a::facet_exec::facet_reduce_spool_op_rs(
+                op, kb, term, term_len, count, state_slot, out_buf, out_len, out_count, err,
+            )
+        };
     }
-    st
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec_b::facet_reduce_op_rs(
+            op, rsinfo, partial, kb, lim, term, term_len, count, state_slot, out_buf, out_cap,
+            out_len, out_count, ok_out, err,
+        )
+    }
 }
 pub(crate) unsafe fn bm25a_facet_sort_kb(kb: c_int) -> c_int {
-    let mut a = Bm25aCall::default();
-    a.i[0] = i64::from(kb);
-    unsafe { fct_nf(27, a).i[1] as c_int }
+    unsafe { crate::r3_bm25_ffi::pg_a::facet_exec_b::facet_sort_kb_rs(kb) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
@@ -510,15 +406,12 @@ pub(crate) unsafe fn bm25a_facet_f2_tidbridge_add_try(
     bytes_out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = br;
-    a.p[1] = offmask.cast_mut().cast();
-    a.u[0] = u64::from(blk);
-    let st = unsafe { bm25a_leaf_facet(29, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *bytes_out = a.u[1] as usize };
+    // SAFETY: delegates to Rust TidBridge helper.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_f2_tidbridge_add_rs(
+            br, blk, offmask, bytes_out, err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_facet_f2_tidbridge_probe(
     br: *mut c_void,
@@ -527,13 +420,12 @@ pub(crate) unsafe fn bm25a_facet_f2_tidbridge_probe(
     n: c_int,
     probed_out: *mut u64,
 ) -> c_int {
-    let mut a = Bm25aCall::default();
-    a.p[0] = br;
-    a.p[1] = tid.cast_mut().cast();
-    a.p[2] = live.cast_mut().cast();
-    a.p[3] = probed_out.cast();
-    a.i[0] = i64::from(n);
-    unsafe { fct_nf(30, a).i[1] as c_int }
+    // SAFETY: delegates to Rust TidBridge probe.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::facet_exec::facet_f2_tidbridge_probe_rs(
+            br, tid, live, n, probed_out,
+        )
+    }
 }
 pub(crate) unsafe fn bm25a_facet_f2_fetch_tag_try(
     rc: *mut c_void,

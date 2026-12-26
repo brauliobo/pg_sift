@@ -23,7 +23,7 @@ pub use cuts_shrink::{
     sift_rs_r3_runs_seek_range, sift_rs_r3_runs_shrink,
 };
 
-pub(crate) use io::{batch_pos_limit, io_put_rs};
+pub(crate) use io::{batch_pos_limit, io_put_attrs_rs, io_put_rs, io_varint_rs};
 pub use io::{
     sift_merge_fanin, sift_rs_r3_io_flush, sift_rs_r3_io_init_write, sift_rs_r3_io_refill,
     sift_rs_r3_io_seek_phys, sift_rs_r3_io_write, sift_runs_reader_mem,

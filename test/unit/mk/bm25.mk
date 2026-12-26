@@ -13,10 +13,10 @@ LIB_bm25/field_terms = $(LIB_bm25/analyze_huge)
 LIB_bm25/bitmap_seek_lim = $(BITMAP_KERNELS) $(BM25_HOST_LIB) host_pg/primitives.c
 LIB_bm25/f21_64bit_roundtrip = $(BM25_HOST_LIB) $(BM25_PG_A_UNIT_LIB) host_pg/col_admin.c host_pg/primitives.c
 LIB_bm25/par_collect = $(BM25_HOST_LIB) host_pg/primitives.c
-LIB_bm25/step_safety = $(BM25_HOST_LIB) host_pg/bm25_pg_b_ext.c host_pg/bm25_pg_b_maint.c host_pg/bm25_pg_b_plan_a.c host_pg/bm25_pg_b_plan_b.c $(BM25_PG_A_UNIT_LIB) host_pg/plan_maint_pg_ext.c host_pg/col_admin.c host_pg/primitives.c
+LIB_bm25/step_safety = $(BM25_HOST_LIB) host_pg/bm25_pg_d.c $(BM25_PG_A_UNIT_LIB) host_pg/plan_maint_pg_ext.c host_pg/col_admin.c host_pg/primitives.c
 FX_bm25/step_safety = $(FX_CONTEXT)
 LIB_bm25/doctext_window = $(BM25_HOST_LIB) $(BM25_PG_A_UNIT_LIB) host_pg/col_admin.c host_pg/primitives.c
-LIB_bm25/keyed = $(BM25_HOST_LIB) $(BM25_PG_A_UNIT_LIB) host_pg/bm25_pg_a_scan.c host_pg/bm25_pg_a_fb.c host_pg/col_admin.c host_pg/primitives.c
+LIB_bm25/keyed = $(BM25_HOST_LIB) $(BM25_PG_A_UNIT_LIB) host_pg/bm25_pg_c.c host_pg/col_admin.c host_pg/primitives.c
 
 TESTS += bm25/build/decode
 LIB_bm25/build/decode = host_pg/col_granule.c

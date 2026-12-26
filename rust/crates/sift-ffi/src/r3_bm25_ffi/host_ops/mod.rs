@@ -47,6 +47,11 @@ unsafe extern "C" {
         c: *mut Bm25HostCall,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    pub(crate) fn r3_host_try(
+        cb: unsafe extern "C" fn(*mut c_void),
+        ctx: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     pub fn r3_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn r3_raise_err(st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn bm25_raise(st: SiftStatus, err: *const SiftErrBuf) -> !;
@@ -63,6 +68,50 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub fn rs_drop_handle_now(handle: *mut c_void);
     pub fn rs_disarm_drop_handle(handle: *mut c_void);
+}
+
+#[inline]
+pub(crate) unsafe fn host_try_val<T, F: FnMut() -> T>(
+    err: *mut SiftErrBuf,
+    f: F,
+) -> (SiftStatus, Option<T>) {
+    struct Ctx<F, T> {
+        f: F,
+        out: core::mem::MaybeUninit<T>,
+    }
+    unsafe extern "C" fn tramp<F: FnMut() -> T, T>(p: *mut c_void) {
+        let c = unsafe { &mut *(p.cast::<Ctx<F, T>>()) };
+        let v = (c.f)();
+        c.out.write(v);
+    }
+    let mut ctx = Ctx {
+        f,
+        out: core::mem::MaybeUninit::uninit(),
+    };
+    let st = unsafe { r3_host_try(tramp::<F, T>, (&raw mut ctx).cast::<c_void>(), err) };
+    if st == SiftStatus::Ok {
+        (st, Some(unsafe { ctx.out.assume_init() }))
+    } else {
+        (st, None)
+    }
+}
+
+#[inline]
+pub(crate) unsafe fn host_try_void(err: *mut SiftErrBuf, mut f: impl FnMut()) -> SiftStatus {
+    unsafe { host_try_val(err, || f()).0 }
+}
+
+#[inline]
+pub(crate) unsafe fn host_try_out<T>(
+    out: *mut T,
+    err: *mut SiftErrBuf,
+    f: impl FnMut() -> T,
+) -> SiftStatus {
+    let (st, val) = unsafe { host_try_val(err, f) };
+    if let Some(v) = val {
+        unsafe { *out = v };
+    }
+    st
 }
 
 #[inline]
@@ -645,18 +694,7 @@ pub(crate) unsafe fn sift_bm25_host_text_read_try(
     let Some(f) = cb else {
         return SiftStatus::Ok;
     };
-    unsafe {
-        host_call(
-            14,
-            0,
-            &[f as *mut c_void, arg, dst.cast()],
-            &[i64::from(offset), i64::from(len)],
-            &[],
-            &[],
-            err,
-        )
-        .0
-    }
+    unsafe { host_try_void(err, || f(arg, offset, dst, len)) }
 }
 
 #[inline]
@@ -673,18 +711,7 @@ pub(crate) unsafe fn sift_bm25_host_term_emit_try(
     let Some(f) = cb else {
         return SiftStatus::Ok;
     };
-    unsafe {
-        host_call(
-            14,
-            1,
-            &[f as *mut c_void, arg, term.cast_mut().cast()],
-            &[i64::from(len)],
-            &[u64::from(pos)],
-            &[positioned],
-            err,
-        )
-        .0
-    }
+    unsafe { host_try_void(err, || f(arg, term, len, pos, positioned)) }
 }
 
 #[inline]
@@ -699,7 +726,7 @@ pub(crate) unsafe fn sift_bm25_host_fst_block_cb_try(
         unsafe { *out = false };
         return SiftStatus::Ok;
     };
-    unsafe { host_call_bool(14, 2, &[f as *mut c_void, arg], &[], &[blk], &[], out, err) }
+    unsafe { host_try_out(out, err, || f(arg, blk)) }
 }
 
 #[inline]
@@ -726,24 +753,7 @@ pub(crate) unsafe fn sift_bm25_host_dict_skip_try(
         unsafe { *out = false };
         return SiftStatus::Ok;
     };
-    unsafe {
-        host_call_bool(
-            14,
-            3,
-            &[
-                f as *mut c_void,
-                arg,
-                term.cast_mut().cast(),
-                next.cast(),
-                nextlen.cast(),
-            ],
-            &[i64::from(len)],
-            &[],
-            &[],
-            out,
-            err,
-        )
-    }
+    unsafe { host_try_out(out, err, || f(arg, term, len, next, nextlen)) }
 }
 
 #[inline]
@@ -760,18 +770,7 @@ pub(crate) unsafe fn sift_bm25_host_dict_sample_try(
     let Some(f) = cb else {
         return SiftStatus::Ok;
     };
-    unsafe {
-        host_call(
-            14,
-            4,
-            &[f as *mut c_void, arg, term.cast_mut().cast()],
-            &[i64::from(len)],
-            &[post, cnt],
-            &[],
-            err,
-        )
-        .0
-    }
+    unsafe { host_try_void(err, || f(arg, term, len, post, cnt)) }
 }
 
 #[inline]
@@ -787,15 +786,9 @@ pub(crate) unsafe fn sift_bm25_host_dict_visit_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if let Some(f) = cb {
-        let p = [
-            f as *mut c_void,
-            arg,
-            term.cast_mut().cast(),
-            info.cast_mut().cast(),
-        ];
-        return unsafe { host_call_bool(14, 5, &p, &[i64::from(len)], &[], &[], out, err) };
-    }
-    unsafe { *out = false };
-    SiftStatus::Ok
+    let Some(f) = cb else {
+        unsafe { *out = false };
+        return SiftStatus::Ok;
+    };
+    unsafe { host_try_out(out, err, || f(arg, term, len, info)) }
 }

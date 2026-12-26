@@ -610,8 +610,7 @@ pub unsafe extern "C" fn bm25_refresh_dead_cb(index: *mut c_void) {
 
 /// # Safety
 /// `StepFn` callback for `promote_one`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bm25_promote_one_cb(
+pub(crate) unsafe extern "C" fn bm25_promote_one_cb(
     index: *mut c_void,
     wt: *mut c_void,
     arg: *const c_void,
@@ -621,8 +620,7 @@ pub unsafe extern "C" fn bm25_promote_one_cb(
 
 /// # Safety
 /// `StepFn` callback for `merge_segments`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bm25_merge_segments_cb(
+pub(crate) unsafe extern "C" fn bm25_merge_segments_cb(
     index: *mut c_void,
     wt: *mut c_void,
     arg: *const c_void,

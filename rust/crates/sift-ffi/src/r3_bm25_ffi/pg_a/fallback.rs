@@ -398,8 +398,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_bm25a_fb_select_key_index(
+pub(crate) unsafe fn sift_rs_bm25a_fb_select_key_index(
     oids: *const u32,
     is_full: *const bool,
     n: c_int,

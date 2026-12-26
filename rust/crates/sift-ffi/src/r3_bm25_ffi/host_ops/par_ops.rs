@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::{call_op, call_op_ok};
+use super::{call_op, call_op_ok, host_try_out};
 use crate::r3_bm25_ffi::par_api::{CSiftPar, SiftParEmitCb, SiftParNextCb};
 use crate::r3_bm25_ffi::rank_abi::CSiftParHit;
 
@@ -718,21 +718,7 @@ pub(crate) unsafe fn r3_par_call_next_try(
         unsafe { *n_out = 0 };
         return SiftStatus::Ok;
     };
-    let (st, c) = unsafe {
-        super::host_call(
-            50,
-            4,
-            &[f as *mut c_void, arg, buf.cast()],
-            &[i64::from(max)],
-            &[],
-            &[],
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *n_out = c.i[2] as c_int };
-    }
-    st
+    unsafe { host_try_out(n_out, err, || f(arg, buf, max)) }
 }
 
 pub(crate) unsafe fn r3_par_call_emit_try(
@@ -746,16 +732,5 @@ pub(crate) unsafe fn r3_par_call_emit_try(
         unsafe { *ok_out = false };
         return SiftStatus::Ok;
     };
-    unsafe {
-        super::host_call_bool(
-            50,
-            5,
-            &[f as *mut c_void, arg, hit.cast_mut().cast()],
-            &[],
-            &[],
-            &[],
-            ok_out,
-            err,
-        )
-    }
+    unsafe { host_try_out(ok_out, err, || f(arg, hit)) }
 }

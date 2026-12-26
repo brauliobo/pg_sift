@@ -7,13 +7,18 @@
 pub(crate) mod am;
 pub(crate) mod build;
 pub(crate) mod build_extract;
+pub(crate) mod build_io;
 pub(crate) mod build_par;
 pub(crate) mod build_ranges;
 pub(crate) mod build_runs;
+pub(crate) mod core_exec;
+pub(crate) mod core_exec_b;
 pub(crate) mod cscan;
 pub(crate) mod cscan_keyed;
 pub(crate) mod doc;
 pub(crate) mod facet;
+pub(crate) mod facet_exec;
+pub(crate) mod facet_exec_b;
 pub(crate) mod facet_f2;
 pub(crate) mod facet_reduce;
 pub(crate) mod fallback;
@@ -25,6 +30,10 @@ pub(crate) mod host_ext_a;
 pub(crate) mod host_facet;
 pub(crate) mod host_funcs;
 pub(crate) mod host_ranges;
+pub(crate) mod ranges_exec;
+pub(crate) mod scan_exec;
+pub(crate) mod scan_exec_b;
+pub(crate) mod scan_init;
 pub(crate) mod ts;
 pub(crate) mod unique;
 
@@ -88,7 +97,11 @@ pub(crate) fn guarded_call<T, F: FnMut() -> T>(f: F) -> Result<T, SiftError> {
         out: core::mem::MaybeUninit::uninit(),
     };
     host_try(|eb| unsafe {
-        host_a::bm25a_call_try(tramp::<F, T>, (&raw mut ctx).cast::<c_void>(), eb)
+        crate::r3_bm25_ffi::host_ops::r3_host_try(
+            tramp::<F, T>,
+            (&raw mut ctx).cast::<c_void>(),
+            eb,
+        )
     })?;
     // SAFETY: `bm25a_call_try` returned `Ok`, so `tramp` wrote `ctx.out`.
     Ok(unsafe { ctx.out.assume_init() })

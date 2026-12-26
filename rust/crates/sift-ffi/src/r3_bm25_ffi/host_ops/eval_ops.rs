@@ -8,8 +8,11 @@ use std::collections::HashMap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::io_ops::{host_phase_visit, r3_host_analyzer_cfg_from_index};
-use super::{call_op, call_op_ok, r3_host_alloc, r3_host_mcxt_switch, rs_register_drop};
+use super::io_ops::{bm25_budget_check, host_phase_visit, r3_host_analyzer_cfg_from_index};
+use super::{
+    call_op, call_op_ok, host_try_out, host_try_void, r3_host_alloc, r3_host_mcxt_switch,
+    rs_register_drop,
+};
 use crate::bm25_engine::SiftAnalyzerConfig;
 use crate::bm25_engine::analyze_api::sift_analyzer_create;
 use crate::flip1_bm25::posting_tf_api::sift_post_rewind;
@@ -149,17 +152,34 @@ pub(crate) unsafe fn r3_eval_dir_bytes(dir: *const c_void) -> usize {
     unsafe { call_op_ok(36, 0, |c| c.p[0] = dir.cast_mut()) }.u[1] as usize
 }
 
+#[cfg(not(feature = "host-pg"))]
+unsafe extern "C" {
+    fn sift_dir_read(index: *mut c_void) -> *mut c_void;
+    fn sift_dir_copy(snap: *const c_void) -> *mut c_void;
+    fn sift_dir_read_memo(index: *mut c_void) -> *mut c_void;
+    fn sift_sr_prefetch_multi(ranges: *const CMultiRange, n: c_int) -> u64;
+    fn sift_vis_sb_mask(vis: *mut c_void, sb: u32, allvis: *mut u64);
+    fn sift_vis_filter_page(vis: *mut c_void, blk: u32, offmask: *mut u64) -> c_int;
+}
+
 #[inline]
 pub(crate) unsafe fn r3_eval_dir_read(
     index: *mut c_void,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { call_op(36, 1, |c| c.p[0] = index, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[1] };
+    unsafe {
+        host_try_out(out, err, || {
+            #[cfg(feature = "host-pg")]
+            {
+                crate::r3_f1_ct_ffi::core_f1_store_abi::sift_dir_read(index).cast()
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                sift_dir_read(index)
+            }
+        })
     }
-    st
 }
 
 #[inline]
@@ -212,21 +232,26 @@ pub(crate) unsafe fn r3_eval_state_open_dir_raw(
         let s = raw_s.cast::<CSiftIndexState>();
         (*s).index = index;
         (*s).mcxt = mcxt;
-        let (st, dc) = call_op(
-            36,
-            1,
-            |c| {
-                c.p[0] = if dir.is_null() { index } else { dir.cast_mut() };
-                c.b[0] = !dir.is_null();
-                c.b[1] = dir.is_null();
-            },
-            err,
-        );
+        let mut dir_ptr: *mut c_void = ptr::null_mut();
+        let st = host_try_out(&raw mut dir_ptr, err, || {
+            #[cfg(feature = "host-pg")]
+            if !dir.is_null() {
+                crate::r3_f1_ct_ffi::core_f1_store_abi2::sift_dir_copy(dir.cast()).cast()
+            } else {
+                crate::r3_f1_ct_ffi::f1_store_entry_ffi::sift_dir_read_memo(index)
+            }
+            #[cfg(not(feature = "host-pg"))]
+            if !dir.is_null() {
+                sift_dir_copy(dir)
+            } else {
+                sift_dir_read_memo(index)
+            }
+        });
         if st != SiftStatus::Ok {
             r3_host_mcxt_switch(old);
             return st;
         }
-        (*s).dir = dc.p[1];
+        (*s).dir = dir_ptr;
         let mut cfg = SiftAnalyzerConfig::zeroed();
         let st = r3_host_analyzer_cfg_from_index(index, &raw mut cfg, err);
         if st != SiftStatus::Ok {
@@ -291,22 +316,27 @@ pub(crate) unsafe fn r3_eval_sr_prefetch_multi(
     }
     let mut off = 0usize;
     while off < n {
-        let take = (n - off).min(i32::MAX as usize);
-        let (st, _) = unsafe {
-            call_op(
-                32,
-                5,
-                |c| {
-                    c.p[0] = ranges.as_ptr().add(off).cast_mut().cast();
-                    c.i[1] = take as i64;
-                },
-                err,
-            )
+        let take = (n - off).min(i32::MAX as usize) as c_int;
+        let ptr = unsafe { ranges.as_ptr().add(off) };
+        let st = unsafe {
+            host_try_void(err, || {
+                #[cfg(feature = "host-pg")]
+                {
+                    let _ = crate::r3_core_ffi::crt::io_reader::sift_sr_prefetch_multi(
+                        ptr.cast(),
+                        take,
+                    );
+                }
+                #[cfg(not(feature = "host-pg"))]
+                {
+                    let _ = sift_sr_prefetch_multi(ptr, take);
+                }
+            })
         };
         if st != SiftStatus::Ok {
             return st;
         }
-        off += take;
+        off += take as usize;
     }
     SiftStatus::Ok
 }
@@ -342,18 +372,7 @@ pub(crate) unsafe fn r3_eval_call_next_range(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        super::host_call_bool(
-            41,
-            0,
-            &[cb as *mut c_void, arg, lo.cast(), hi.cast()],
-            &[],
-            &[],
-            &[],
-            out,
-            err,
-        )
-    }
+    unsafe { host_try_out(out, err, || cb(arg, lo, hi)) }
 }
 
 #[inline]
@@ -364,16 +383,12 @@ pub(crate) unsafe fn r3_eval_vis_sb_mask(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::host_call(
-            41,
-            1,
-            &[vis, allvis.cast()],
-            &[],
-            &[u64::from(sb)],
-            &[],
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_csys_ffi::vis_entry::sift_vis_sb_mask(vis.cast(), sb, allvis);
+            #[cfg(not(feature = "host-pg"))]
+            sift_vis_sb_mask(vis, sb, allvis);
+        })
     }
 }
 
@@ -385,21 +400,18 @@ pub(crate) unsafe fn r3_eval_vis_filter_page(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe {
-        super::host_call(
-            41,
-            2,
-            &[vis, offmask.cast()],
-            &[],
-            &[u64::from(blk)],
-            &[],
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.i[1] as c_int };
+    unsafe {
+        host_try_out(out, err, || {
+            #[cfg(feature = "host-pg")]
+            {
+                crate::r3_csys_ffi::vis_entry::sift_vis_filter_page(vis.cast(), blk, offmask)
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                sift_vis_filter_page(vis, blk, offmask)
+            }
+        })
     }
-    st
 }
 
 #[inline]
@@ -413,18 +425,7 @@ pub(crate) unsafe fn r3_eval_call_verify(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        super::host_call_bool(
-            41,
-            3,
-            &[cb as *mut c_void, arg, tid.cast(), doc.cast()],
-            &[],
-            &[],
-            &[false, need_doc],
-            out,
-            err,
-        )
-    }
+    unsafe { host_try_out(out, err, || cb(arg, tid, need_doc, doc)) }
 }
 
 #[inline]
@@ -447,25 +448,7 @@ pub(crate) unsafe fn r3_eval_call_group_verify(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        super::host_call_bool(
-            41,
-            4,
-            &[
-                cb as *mut c_void,
-                arg,
-                tid.cast(),
-                doc.cast(),
-                keys.cast(),
-                nullmask.cast(),
-            ],
-            &[],
-            &[],
-            &[false, need_doc],
-            out,
-            err,
-        )
-    }
+    unsafe { host_try_out(out, err, || cb(arg, tid, need_doc, doc, keys, nullmask)) }
 }
 
 #[inline]
@@ -476,18 +459,7 @@ pub(crate) unsafe fn r3_eval_call_page_fn(
     offmask: *const u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        super::host_call(
-            41,
-            5,
-            &[cb as *mut c_void, arg, offmask.cast_mut().cast()],
-            &[],
-            &[u64::from(blk)],
-            &[],
-            err,
-        )
-        .0
-    }
+    unsafe { host_try_void(err, || cb(arg, blk, offmask)) }
 }
 
 #[inline]
@@ -499,23 +471,7 @@ pub(crate) unsafe fn r3_eval_call_page_step(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe {
-        call_op(
-            41,
-            6,
-            |c| {
-                c.p[0] = cb as *mut c_void;
-                c.p[1] = arg;
-                c.u[0] = u64::from(blk);
-                c.p[2] = offmask.cast_mut().cast();
-            },
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.b[0] };
-    }
-    st
+    unsafe { host_try_out(out, err, || cb(arg, blk, offmask)) }
 }
 
 /* ---- Wbuf bridge (PG calls Rust wread directly; embed returns no-op) ---- */
@@ -663,19 +619,15 @@ pub(crate) unsafe fn r3_rank_visit_phase(kind: c_int) {
 pub(crate) unsafe fn r3_rank_budget_check(bytes: usize, err: *mut SiftErrBuf) -> SiftStatus {
     let wm = unsafe { r3_rank_work_mem_kb() };
     unsafe {
-        call_op(
-            36,
-            4,
-            |c| {
-                c.u[0] = bytes as u64;
-                c.i[1] = i64::from(wm);
-                c.p[0] = c"a ranked search of the matches".as_ptr().cast_mut().cast();
-                c.p[1] = c"work_mem".as_ptr().cast_mut().cast();
-                c.p[2] = c"add a LIMIT that the search can take (a filter after the search keeps every match)".as_ptr().cast_mut().cast();
-            },
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            bm25_budget_check(
+                bytes,
+                wm,
+                c"a ranked search of the matches".as_ptr(),
+                c"work_mem".as_ptr(),
+                c"add a LIMIT that the search can take (a filter after the search keeps every match)".as_ptr(),
+            );
+        })
     }
 }
 
@@ -869,17 +821,5 @@ pub(crate) unsafe fn r3_runs_report_progress(
     total: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        call_op(
-            33,
-            8,
-            |c| {
-                c.p[0] = cb as *mut c_void;
-                c.u[0] = done;
-                c.u[1] = total;
-            },
-            err,
-        )
-        .0
-    }
+    unsafe { host_try_void(err, || cb(done, total)) }
 }

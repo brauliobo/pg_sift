@@ -87,12 +87,9 @@ pub(crate) unsafe fn bm25a_extract_buffile_read_at_try(
     len: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = f;
-    a.p[1] = dst.cast();
-    a.i[0] = off;
-    a.i[1] = i64::from(len);
-    unsafe { bm25a_leaf_extract(4, &mut a, err) }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::extract_buffile_read_at_rs(f, off, dst, len, err)
+    }
 }
 pub(crate) unsafe fn bm25a_extract_buffile_close(f: *mut c_void) {
     unsafe { BufFileClose(f) };
@@ -132,20 +129,14 @@ pub(crate) unsafe fn bm25a_extract_key_outfn_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(
-            bm25a_leaf_extract,
-            8,
+        crate::r3_bm25_ffi::pg_a::core_exec_b::extract_key_outfn_rs(
+            keys,
+            col,
+            val,
+            out_cstr,
+            space_out,
+            scratch_out,
             err,
-            |a| {
-                a.p[0] = keys;
-                a.i[0] = i64::from(col);
-                a.u[0] = val;
-            },
-            |a| {
-                *out_cstr = a.p[1].cast();
-                *space_out = a.u[1] as usize;
-                *scratch_out = a.p[2];
-            },
         )
     }
 }
@@ -174,47 +165,32 @@ pub(crate) unsafe fn bm25a_extract_doc_run_io_try(
     run_slot: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    if op == 0 {
-        a.p = [
+    // SAFETY: delegates to Rust single-doc RunIO orchestrator.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::extract_doc_run_io_rs(
+            op,
             cxt,
             home,
-            fdl.cast_mut().cast(),
-            attrs.cast_mut().cast(),
-            io_slot.cast(),
-            run_slot.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ];
-        a.u = [
-            budget as u64,
+            budget,
+            fields,
+            positions,
+            attr_layout,
             key,
-            u64::from(dl),
-            u64::from(attr_layout),
-            u64::from(nulls),
-            0,
-        ];
-        a.i[0] = i64::from(fields);
-        a.b[0] = positions;
-        unsafe { bm25a_leaf_extract(9, &mut a, err) }
-    } else if op == 2 {
-        a.p = [
-            term_hdr.cast_mut().cast(),
-            term_name.cast_mut().cast(),
+            dl,
+            fdl,
+            attrs,
+            nulls,
+            term_hdr,
+            hdr_len,
+            term_name,
+            term_len,
             pos_file,
-            io_slot.cast(),
-            run_slot.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ];
-        a.u = [hdr_len as u64, pos_bytes, pos_hdr as u64, 0, 0, 0];
-        a.i[0] = i64::from(term_len);
-        unsafe { bm25a_leaf_extract(10, &mut a, err) }
-    } else {
-        a.p[0] = io_slot.cast();
-        a.p[1] = run_slot.cast();
-        unsafe { bm25a_leaf_extract(11, &mut a, err) }
+            pos_bytes,
+            pos_hdr,
+            io_slot,
+            run_slot,
+            err,
+        )
     }
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_begin_try(
@@ -223,14 +199,14 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_begin_try(
     out_sort: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.i[0] = i64::from(kb);
-    a.b[0] = random_access;
-    let st = unsafe { bm25a_leaf_extract(12, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_sort = a.p[0] };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::extract_tsort_begin_rs(
+            kb,
+            random_access,
+            out_sort,
+            err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_put_try(
     sort: *mut c_void,
@@ -327,23 +303,20 @@ pub(crate) unsafe fn bm25a_ranges_write_one_try(
     budget: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared;
-    a.p[1] = index;
-    a.i[0] = i64::from(seg_gen);
-    a.i[1] = i64::from(range_idx);
-    a.u[0] = budget as u64;
-    unsafe { bm25a_leaf_ranges(4, &mut a, err) }
+    // SAFETY: delegates to Rust range writer.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::ranges_write_one_rs(
+            shared, index, seg_gen, range_idx, budget, err,
+        )
+    }
 }
 pub(crate) unsafe fn bm25a_ranges_write_fst_try(
     shared: *mut c_void,
     seg_gen: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared;
-    a.i[0] = i64::from(seg_gen);
-    unsafe { bm25a_leaf_ranges(5, &mut a, err) }
+    // SAFETY: delegates to Rust FST stream writer.
+    unsafe { crate::r3_bm25_ffi::pg_a::ranges_exec::ranges_write_fst_rs(shared, seg_gen, err) }
 }
 pub(crate) unsafe fn bm25a_ranges_stream_worker_try(
     shared: *mut c_void,
@@ -351,16 +324,14 @@ pub(crate) unsafe fn bm25a_ranges_stream_worker_try(
     seg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared;
-    a.p[1] = index;
-    a.p[2] = seg;
-    unsafe { bm25a_leaf_ranges(6, &mut a, err) }
+    // SAFETY: delegates to Rust stream worker.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::ranges_stream_worker_rs(shared, index, seg, err)
+    }
 }
 pub(crate) unsafe fn bm25a_ranges_stitch_plan_fits(shared: *const c_void) -> bool {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared.cast_mut();
-    unsafe { rng_nf(7, a).b[0] }
+    // SAFETY: delegates to Rust read plan fit check.
+    unsafe { crate::r3_bm25_ffi::pg_a::ranges_exec::ranges_stitch_plan_fits_rs(shared) }
 }
 pub(crate) unsafe fn bm25a_ranges_stitch_one_try(
     shared: *mut c_void,
@@ -369,12 +340,12 @@ pub(crate) unsafe fn bm25a_ranges_stitch_one_try(
     range_idx: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared;
-    a.p[1] = sw;
-    a.i[0] = i64::from(seg_gen);
-    a.i[1] = i64::from(range_idx);
-    unsafe { bm25a_leaf_ranges(8, &mut a, err) }
+    // SAFETY: delegates to Rust range stitcher.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::ranges_stitch_one_rs(
+            shared, sw, seg_gen, range_idx, err,
+        )
+    }
 }
 pub(crate) unsafe fn bm25a_ranges_stitch_finish_try(
     shared: *mut c_void,
@@ -384,13 +355,17 @@ pub(crate) unsafe fn bm25a_ranges_stitch_finish_try(
     entry_out: *mut SiftSegEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared;
-    a.p[1] = sw;
-    a.p[2] = entry_out.cast();
-    a.i[0] = i64::from(seg_gen);
-    a.b[0] = external_fst;
-    unsafe { bm25a_leaf_ranges(9, &mut a, err) }
+    // SAFETY: delegates to Rust stitch finisher.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::ranges_stitch_finish_rs(
+            shared,
+            sw,
+            seg_gen,
+            external_fst,
+            entry_out,
+            err,
+        )
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_ranges_prepare_write_try(
@@ -407,24 +382,23 @@ pub(crate) unsafe fn bm25a_ranges_prepare_write_try(
     plan_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared;
-    a.p[1] = runs.cast();
-    a.p[2] = sref.cast_mut().cast();
-    a.i[0] = i64::from(nruns);
-    a.i[1] = i64::from(writers);
-    a.u[0] = writer_mem as u64;
-    a.b[0] = spool;
-    let st = unsafe { bm25a_leaf_ranges(10, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *ncuts_out = a.i[2] as c_int;
-            *reader_mem_out = a.u[1] as usize;
-            *splittable_out = a.b[1];
-            *plan_out = a.p[3];
-        }
+    // SAFETY: delegates to Rust range cut planner.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::ranges_prepare_write_rs(
+            shared,
+            runs,
+            nruns,
+            spool,
+            writers,
+            writer_mem,
+            sref,
+            ncuts_out,
+            reader_mem_out,
+            splittable_out,
+            plan_out,
+            err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_ranges_segw_ext_fst(sw: *mut c_void) {
     unsafe { crate::r3_bm25_ffi::writer::sift_segw_external_fst(sw.cast()) };

@@ -30,37 +30,10 @@ use crate::r3_bm25_ffi::pg_a::{
     check_interrupts, doc::keys_unique_impl, guarded_call, pack_tid, pg_call, register_box_drop,
     unpack_tid, with_mcxt,
 };
+use crate::r3_bm25_ffi::eval_abi::CSiftWbufDoc;
+use crate::r3_bm25_ffi::pg_b::exports::{sift_wbuf_close, sift_wbuf_next, sift_wbuf_open};
 use crate::r3_bm25_ffi::pg_doc_api::sift_bm25_unique_term;
 use crate::r3_bm25_ffi::seg_abi::CSiftSegment;
-
-#[repr(C)]
-struct CSiftWbufDoc {
-    tid: [u16; 3],
-    dl: u16,
-    nfields: u8,
-    field_dl: *const u16,
-    nterms: u32,
-    deleted: bool,
-    has_pos: bool,
-    hash: *const u32,
-    tf: *const u8,
-    len: *const u8,
-    terms: *const c_char,
-    poslen: *const u16,
-    pos: *const u8,
-}
-
-unsafe extern "C" {
-    fn sift_wbuf_open(
-        index: *mut c_void,
-        entry: *const SiftSegEntry,
-        mcxt: *mut c_void,
-        filter: Option<unsafe extern "C" fn(*mut c_void, *const u64, c_int) -> bool>,
-        filter_arg: *mut c_void,
-    ) -> *mut c_void;
-    fn sift_wbuf_next(r: *mut c_void, doc: *mut CSiftWbufDoc) -> bool;
-    fn sift_wbuf_close(r: *mut c_void);
-}
 
 unsafe extern "C" fn unique_bloom_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
     let words = unsafe { opt_slice(bloom, nwords.max(0) as usize) };
@@ -174,10 +147,9 @@ fn scan_wbuf_candidates(
             let hs = unsafe { opt_slice(doc.hash, n) };
             let ls = unsafe { opt_slice(doc.len, n) };
             let total: usize = ls.iter().map(|&l| usize::from(l)).sum();
-            let ts = unsafe { opt_slice(doc.terms.cast::<u8>(), total) };
+            let ts = unsafe { opt_slice(doc.terms, total) };
             if sift_bm25::mig_heavy::unique::doc_has_term(hs, ls, ts, hash, term) {
-                let blk = (u32::from(doc.tid[0]) << 16) | u32::from(doc.tid[1]);
-                found.push(pack_tid(blk, doc.tid[2]));
+                found.push(pack_tid(doc.tid.block(), doc.tid.ip_posid));
             }
         }
         Ok(())

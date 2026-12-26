@@ -54,31 +54,55 @@ use crate::r3_bm25_ffi::host_ops::io_ops::{
 };
 use crate::r3_bm25_ffi::host_ops::r3_pos_text_slice;
 
-unsafe extern "C" {
-    fn r3_pg_dir_version(index: *mut c_void) -> u32;
-    fn r3_pg_cache_room(bytes: usize) -> bool;
-    fn r3_pg_cache_register_extra(
-        slot: c_int,
-        name: *const c_char,
-        oldest: unsafe extern "C" fn(*mut c_void) -> u64,
-        evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
-        evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
-        bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
-    );
-    fn r3_pg_eval_estimate_with_errctx(
-        index: *mut c_void,
-        srcs: *const CSiftQuerySrc,
-        nqueries: c_int,
-        est: *mut CSiftEstimate,
-    );
-    fn r3_pg_index_key_info(
-        index: *mut c_void,
-        opts_out: *mut *const c_void,
-        explicit_fields_out: *mut *const c_char,
-        relname_out: *mut *const c_char,
-        attnames_out: *mut *const c_char,
-        attnames_cap: c_int,
-    ) -> c_int;
+use crate::r3_bm25_ffi::pg_cache_api::r3_pg_cache_register_extra;
+
+#[inline]
+unsafe fn r3_pg_dir_version(index: *mut c_void) -> u32 {
+    unsafe { crate::r3_f1_ct_ffi::core_f1_store_abi::sift_dir_version(index) }
+}
+#[inline]
+unsafe fn r3_pg_cache_room(bytes: usize) -> bool {
+    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_room(bytes) }
+}
+#[inline]
+unsafe fn r3_pg_eval_estimate_with_errctx(
+    index: *mut c_void,
+    srcs: *const CSiftQuerySrc,
+    nqueries: c_int,
+    est: *mut CSiftEstimate,
+) {
+    let mut info = crate::r3_bm25_ffi::pg_a::host_a::Bm25aIndexInfo::default();
+    unsafe { crate::r3_bm25_ffi::pg_a::host_a::bm25a_index_info(index, &mut info) };
+    let mut ctx = [0usize; 8];
+    unsafe {
+        crate::r3_core_ffi::errctx_extlock::sift_errctx_push(ctx.as_mut_ptr().cast(), info.relid);
+        crate::r3_bm25_ffi::eval_api::sift_eval_estimate_src(index, srcs, nqueries, est);
+        crate::r3_core_ffi::errctx_extlock::sift_errctx_pop(ctx.as_mut_ptr().cast());
+    }
+}
+#[inline]
+unsafe fn r3_pg_index_key_info(
+    index: *mut c_void,
+    opts_out: *mut *const c_void,
+    explicit_fields_out: *mut *const c_char,
+    relname_out: *mut *const c_char,
+    attnames_out: *mut *const c_char,
+    attnames_cap: c_int,
+) -> c_int {
+    let mut a = crate::r3_bm25_ffi::pg_a::host_a::Bm25aCall::default();
+    let mut eb = SiftErrBuf::zeroed();
+    a.i[0] = 4;
+    a.i[1] = i64::from(attnames_cap);
+    a.p[0] = index;
+    a.p[1] = attnames_out.cast();
+    let st = unsafe { crate::r3_bm25_ffi::pg_a::host_a::bm25a_leaf_sys(70, &mut a, &mut eb) };
+    unsafe { check_r3(st, &eb) };
+    unsafe {
+        *opts_out = a.p[2];
+        *explicit_fields_out = a.p[3].cast();
+        *relname_out = a.p[4].cast();
+    }
+    a.i[2] as c_int
 }
 
 /* =========================================================================

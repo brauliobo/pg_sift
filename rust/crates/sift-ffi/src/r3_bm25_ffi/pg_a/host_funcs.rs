@@ -128,14 +128,9 @@ pub(crate) unsafe fn bm25a_type_outfn_setup_try(
     out_finfo: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.u[0] = u64::from(typid);
-    a.p[0] = mcxt;
-    let st = unsafe { bm25a_leaf_funcs(8, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_finfo = a.p[1] };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::type_outfn_setup_rs(typid, mcxt, out_finfo, err)
     }
-    st
 }
 pub(crate) unsafe fn bm25a_outfn_call_try(
     finfo: *mut c_void,
@@ -143,14 +138,7 @@ pub(crate) unsafe fn bm25a_outfn_call_try(
     out_cstr: *mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = finfo;
-    a.u[0] = val;
-    let st = unsafe { bm25a_leaf_funcs(9, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_cstr = a.p[1].cast() };
-    }
-    st
+    unsafe { crate::r3_bm25_ffi::pg_a::core_exec::outfn_call_rs(finfo, val, out_cstr, err) }
 }
 pub(crate) unsafe fn bm25a_key_equal_try(
     typid: u32,
@@ -177,19 +165,17 @@ pub(crate) unsafe fn bm25a_call_quiet_check_try(
     idx_oid_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.u[0] = u64::from(fid);
-    a.p[0] = args;
-    a.p[1] = query.cast_mut();
-    let st = unsafe { bm25a_leaf_funcs(11, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *mode_out = a.i[0] as c_int;
-            *q_text_out = a.p[2];
-            *idx_oid_out = a.u[1] as u32;
-        }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec_b::call_quiet_check_rs(
+            fid,
+            args,
+            query,
+            mode_out,
+            q_text_out,
+            idx_oid_out,
+            err,
+        )
     }
-    st
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_match_selectivity_try(
@@ -203,25 +189,8 @@ pub(crate) unsafe fn bm25a_match_selectivity_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(
-            bm25a_leaf_funcs,
-            12,
-            err,
-            |a| {
-                a.p = [
-                    root,
-                    rel,
-                    expr,
-                    query,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                ];
-                a.u[0] = u64::from(named_oid);
-                a.b[0] = has_named;
-            },
-            |a| *sel_out = a.f[0],
+        crate::r3_bm25_ffi::pg_a::core_exec::match_selectivity_rs(
+            root, rel, expr, query, named_oid, has_named, sel_out, err,
         )
     }
 }
@@ -281,18 +250,7 @@ pub(crate) unsafe fn bm25a_keyed_indexes_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(
-            bm25a_leaf_funcs,
-            16,
-            err,
-            |a| {
-                a.p[0] = root;
-                a.p[1] = expr;
-                a.p[2] = oids_out.cast();
-                a.i[0] = i64::from(cap);
-            },
-            |a| *n_out = a.i[1] as c_int,
-        )
+        crate::r3_bm25_ffi::pg_a::core_exec::keyed_indexes_rs(root, expr, oids_out, cap, n_out, err)
     }
 }
 pub(crate) unsafe fn bm25a_support_make_match_idx_try(
@@ -301,27 +259,23 @@ pub(crate) unsafe fn bm25a_support_make_match_idx_try(
     out_node: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = req;
-    a.u[0] = u64::from(analyzer_oid);
-    let st = unsafe { bm25a_leaf_funcs(17, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_node = a.p[1] };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::support_make_match_idx_rs(
+            req,
+            analyzer_oid,
+            out_node,
+            err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_support_make_index_cond_try(
     req: *mut c_void,
     out_node: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = req;
-    let st = unsafe { bm25a_leaf_funcs(18, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_node = a.p[1] };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::support_make_index_cond_rs(req, out_node, err)
     }
-    st
 }
 pub(crate) unsafe fn bm25a_support_sel_try(
     req: *mut c_void,
@@ -354,7 +308,5 @@ pub(crate) unsafe fn bm25a_build_info_srf_try(
     fcinfo: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fcinfo;
-    unsafe { bm25a_leaf_funcs(21, &mut a, err) }
+    unsafe { crate::r3_bm25_ffi::pg_a::core_exec::build_info_srf_rs(fcinfo, err) }
 }

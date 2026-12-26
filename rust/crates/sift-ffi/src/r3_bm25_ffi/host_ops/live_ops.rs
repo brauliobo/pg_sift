@@ -1,24 +1,131 @@
-//! Liveness, cache, and dir host op wrappers (split from `io_ops.rs`).
+//! Liveness, cache, and dir host op wrappers under `r3_host_try`.
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
+use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::{call_op, call_op_ok};
+use super::{call_op_ok, host_try_out, host_try_void};
 use crate::bm25_engine::SiftAnalyzerConfig;
 use crate::bm25_engine::bmw128::SiftLive2BoundEntryC;
-use crate::bm25_simd::SiftGrp;
+use crate::flip1_bm25::SiftSegEntry;
 use crate::flip1_bm25::livebounds_api::CSiftLive2BoundsHdr;
-use crate::flip1_bm25::{SiftCur, SiftSegEntry, SiftTermInfo};
-use crate::r3_bm25_ffi::runs::CSiftSpoolRef;
 use crate::r3_bm25_ffi::seg_abi::{
-    CItemPointerData, CSiftDocSBRef, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData,
-    CSiftSegHeaderData, CSiftSegment, CSiftSpoolPool, CSiftStreamReader,
+    CSiftDocSBRef, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftSegment,
+    CSiftStreamReader,
 };
 
-/* ---- Liveness (op 34) ---- */
+unsafe extern "C" {
+    pub(crate) fn bm25_budget_check(
+        bytes: usize,
+        limit_kb: c_int,
+        what: *const c_char,
+        guc: *const c_char,
+        hint: *const c_char,
+    );
+}
+
+#[cfg(not(feature = "host-pg"))]
+unsafe extern "C" {
+    fn sift_host_cache_lock();
+    fn sift_host_cache_unlock();
+    fn sift_live_write(
+        wt: *mut c_void,
+        seg_gen: u64,
+        nsb: u32,
+        nbits: u64,
+        first: *mut u32,
+        npages: *mut u32,
+    );
+    fn sift_live2_write(
+        wt: *mut c_void,
+        seg_gen: u64,
+        nsb: u32,
+        nslots: u32,
+        reg: *mut c_void,
+        rows: *mut c_void,
+        fields: bool,
+        first: *mut u32,
+        npages: *mut u32,
+    );
+    fn sift_live_dirty(l: *const CSiftLive, out: *mut u8);
+    fn sift_live_copy(l: *const CSiftLive, off: u64, len: usize, out: *mut u8);
+    fn sift_live_ndead(l: *const CSiftLive) -> u64;
+    fn sift_live_clear(l: *const CSiftLive, sbidx: u32, dead: *const u64, nd: c_int);
+    fn sift_live2_header(l: *const CSiftLive, h: *mut CSiftLive2HeaderData);
+    fn sift_live2_dirty(l: *const CSiftLive, h: *const CSiftLive2HeaderData, out: *mut u8);
+    fn sift_live2_region(
+        l: *const CSiftLive,
+        h: *const CSiftLive2HeaderData,
+        sbidx: u32,
+        len: *mut u64,
+    ) -> u64;
+    fn sift_live2_clear(
+        l: *const CSiftLive,
+        h: *const CSiftLive2HeaderData,
+        sbidx: u32,
+        bits: *const u64,
+        nd: c_int,
+        dead: *mut CSiftLive2Dead,
+    );
+    fn sift_live2_dead(l: *const CSiftLive, h: *const CSiftLive2HeaderData, slot: u32) -> u32;
+    fn sift_live2_set_dead(
+        l: *const CSiftLive,
+        h: *const CSiftLive2HeaderData,
+        slot: u32,
+        nslots: u32,
+        dead: *const u32,
+    );
+    fn sift_seg_mark_dirty(index: *mut c_void, entry: *mut SiftSegEntry);
+    fn sift_live2_bounds_read(
+        l: *const CSiftLive,
+        h: *const CSiftLive2HeaderData,
+        out: *mut *mut c_void,
+        mcxt: *mut c_void,
+    ) -> u32;
+    fn sift_live2_bounds_header(
+        l: *const CSiftLive,
+        h: *const CSiftLive2HeaderData,
+        bh: *mut CSiftLive2BoundsHdr,
+    ) -> bool;
+    fn sift_live2_set_bounds(
+        l: *const CSiftLive,
+        h: *const CSiftLive2HeaderData,
+        entries: *const SiftLive2BoundEntryC,
+        nout: u32,
+        ndead: u32,
+    );
+    fn sift_live2_dead_fields(
+        l: *const CSiftLive,
+        h: *const CSiftLive2HeaderData,
+        out: *mut u64,
+    ) -> bool;
+    fn sift_live2_dead_all(l: *const CSiftLive, h: *const CSiftLive2HeaderData, out: *mut u32);
+    fn sift_docdir_get(
+        seg: *mut CSiftSegment,
+        nsb: u32,
+        dir: *mut *mut CSiftDocSBRef,
+        rank_base: *mut *mut u64,
+        handle: *mut *mut c_void,
+    ) -> bool;
+    fn sift_docdir_ready(handle: *mut c_void);
+    fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool;
+    fn sift_segcache_ready(handle: *mut c_void);
+    fn sift_segcache_can_keep(bytes: usize) -> bool;
+    fn sift_segcache_get(
+        sr: *const CSiftStreamReader,
+        kind: c_int,
+        id: u64,
+        size: usize,
+        mcxt: *mut c_void,
+        obj: *mut *mut c_void,
+        handle: *mut *mut c_void,
+    ) -> bool;
+    fn sift_analyzer_config_from_index(index: *mut c_void, cfg: *mut SiftAnalyzerConfig);
+}
+
+/* ---- Liveness (direct under r3_host_try) ---- */
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
@@ -32,20 +139,14 @@ pub(crate) unsafe fn r3_seg_live_write(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            34,
-            0,
-            |c| {
-                c.p[0] = wt;
-                c.u[0] = seg_gen;
-                c.u[1] = u64::from(nsb);
-                c.u[2] = nbits;
-                c.p[1] = first.cast();
-                c.p[2] = npages.cast();
-            },
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live::sift_live_write(
+                wt, seg_gen, nsb, nbits, first, npages,
+            );
+            #[cfg(not(feature = "host-pg"))]
+            sift_live_write(wt, seg_gen, nsb, nbits, first, npages);
+        })
     }
 }
 
@@ -64,23 +165,14 @@ pub(crate) unsafe fn r3_seg_live2_write(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            34,
-            1,
-            |c| {
-                c.p[0] = wt;
-                c.u[0] = seg_gen;
-                c.u[1] = u64::from(nsb);
-                c.u[2] = u64::from(nslots);
-                c.p[1] = reg;
-                c.p[2] = rows;
-                c.b[0] = fields;
-                c.p[3] = first.cast();
-                c.p[4] = npages.cast();
-            },
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_write(
+                wt, seg_gen, nsb, nslots, reg, rows, fields, first, npages,
+            );
+            #[cfg(not(feature = "host-pg"))]
+            sift_live2_write(wt, seg_gen, nsb, nslots, reg, rows, fields, first, npages);
+        })
     }
 }
 
@@ -91,16 +183,12 @@ pub(crate) unsafe fn r3_seg_live_dirty(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            34,
-            2,
-            |c| {
-                c.p[0] = l.cast_mut().cast();
-                c.p[1] = out.cast();
-            },
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live2::sift_live_dirty(l.cast(), out);
+            #[cfg(not(feature = "host-pg"))]
+            sift_live_dirty(l, out);
+        })
     }
 }
 
@@ -113,18 +201,12 @@ pub(crate) unsafe fn r3_seg_live_copy(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            34,
-            3,
-            |c| {
-                c.p[0] = l.cast_mut().cast();
-                c.u[0] = off;
-                c.u[1] = len as u64;
-                c.p[1] = out.cast();
-            },
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live2::sift_live_copy(l.cast(), off, len as u64, out);
+            #[cfg(not(feature = "host-pg"))]
+            sift_live_copy(l, off, len, out);
+        })
     }
 }
 
@@ -134,11 +216,18 @@ pub(crate) unsafe fn r3_seg_live_ndead(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { call_op(34, 4, |c| c.p[0] = l.cast_mut().cast(), err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.u[0] };
+    unsafe {
+        host_try_out(out, err, || {
+            #[cfg(feature = "host-pg")]
+            {
+                u64::from(crate::r3_f1_ct_ffi::core_f1_live2::sift_live_ndead(l.cast()))
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                sift_live_ndead(l)
+            }
+        })
     }
-    st
 }
 
 #[inline]
@@ -150,18 +239,12 @@ pub(crate) unsafe fn r3_seg_live_clear(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            34,
-            5,
-            |c| {
-                c.p[0] = l.cast_mut().cast();
-                c.u[0] = u64::from(sbidx);
-                c.p[1] = dead.cast_mut().cast();
-                c.i[1] = i64::from(nd);
-            },
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live2::sift_live_clear(l.cast(), sbidx, dead, nd);
+            #[cfg(not(feature = "host-pg"))]
+            sift_live_clear(l, sbidx, dead, nd);
+        })
     }
 }
 
@@ -172,61 +255,12 @@ pub(crate) unsafe fn r3_seg_live2_header(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            34,
-            6,
-            |c| {
-                c.p[0] = l.cast_mut().cast();
-                c.p[1] = h.cast();
-            },
-            err,
-        )
-        .0
-    }
-}
-
-#[inline]
-unsafe fn live2_p3(
-    sub: i64,
-    l: *const CSiftLive,
-    h: *const CSiftLive2HeaderData,
-    p2: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::host_call(
-            34,
-            sub,
-            &[l.cast_mut().cast(), h.cast_mut().cast(), p2],
-            &[],
-            &[],
-            &[],
-            err,
-        )
-        .0
-    }
-}
-
-#[inline]
-unsafe fn live2_bool(
-    sub: i64,
-    l: *const CSiftLive,
-    h: *const CSiftLive2HeaderData,
-    p2: *mut c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::host_call_bool(
-            34,
-            sub,
-            &[l.cast_mut().cast(), h.cast_mut().cast(), p2],
-            &[],
-            &[],
-            &[],
-            ok_out,
-            err,
-        )
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_header(l.cast(), h.cast());
+            #[cfg(not(feature = "host-pg"))]
+            sift_live2_header(l, h);
+        })
     }
 }
 
@@ -237,7 +271,14 @@ pub(crate) unsafe fn r3_seg_live2_dirty(
     out: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { live2_p3(7, l, h, out.cast(), err) }
+    unsafe {
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_dirty(l.cast(), h.cast(), out);
+            #[cfg(not(feature = "host-pg"))]
+            sift_live2_dirty(l, h, out);
+        })
+    }
 }
 
 #[inline]
@@ -249,21 +290,18 @@ pub(crate) unsafe fn r3_seg_live2_region(
     out_start: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe {
-        super::host_call(
-            34,
-            8,
-            &[l.cast_mut().cast(), h.cast_mut().cast(), len.cast()],
-            &[],
-            &[u64::from(sbidx)],
-            &[],
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out_start = c.u[1] };
+    unsafe {
+        host_try_out(out_start, err, || {
+            #[cfg(feature = "host-pg")]
+            {
+                crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_region(l.cast(), h.cast(), sbidx, len)
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                sift_live2_region(l, h, sbidx, len)
+            }
+        })
     }
-    st
 }
 
 #[inline]
@@ -278,21 +316,19 @@ pub(crate) unsafe fn r3_seg_live2_clear(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::host_call(
-            34,
-            9,
-            &[
-                l.cast_mut().cast(),
-                h.cast_mut().cast(),
-                bits.cast_mut().cast(),
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_clear(
+                l.cast(),
+                h.cast(),
+                sbidx,
+                bits,
+                nd,
                 dead.cast(),
-            ],
-            &[i64::from(nd)],
-            &[u64::from(sbidx)],
-            &[],
-            err,
-        )
-        .0
+            );
+            #[cfg(not(feature = "host-pg"))]
+            sift_live2_clear(l, h, sbidx, bits, nd, dead);
+        })
     }
 }
 
@@ -304,21 +340,18 @@ pub(crate) unsafe fn r3_seg_live2_dead(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe {
-        super::host_call(
-            34,
-            10,
-            &[l.cast_mut().cast(), h.cast_mut().cast()],
-            &[],
-            &[u64::from(slot)],
-            &[],
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.u[1] as u32 };
+    unsafe {
+        host_try_out(out, err, || {
+            #[cfg(feature = "host-pg")]
+            {
+                crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_dead(l.cast(), h.cast(), slot)
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                sift_live2_dead(l, h, slot)
+            }
+        })
     }
-    st
 }
 
 #[inline]
@@ -331,19 +364,18 @@ pub(crate) unsafe fn r3_seg_live2_set_dead(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            34,
-            11,
-            |c| {
-                c.p[0] = l.cast_mut().cast();
-                c.p[1] = h.cast_mut().cast();
-                c.u[0] = u64::from(slot);
-                c.u[1] = u64::from(nslots);
-                c.p[2] = dead.cast_mut().cast();
-            },
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_set_dead(
+                l.cast(),
+                h.cast(),
+                slot,
+                nslots,
+                dead,
+            );
+            #[cfg(not(feature = "host-pg"))]
+            sift_live2_set_dead(l, h, slot, nslots, dead);
+        })
     }
 }
 
@@ -354,16 +386,12 @@ pub(crate) unsafe fn r3_seg_mark_dirty(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            34,
-            12,
-            |c| {
-                c.p[0] = index;
-                c.p[1] = entry.cast();
-            },
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live::sift_seg_mark_dirty(index, entry.cast());
+            #[cfg(not(feature = "host-pg"))]
+            sift_seg_mark_dirty(index, entry);
+        })
     }
 }
 
@@ -376,26 +404,23 @@ pub(crate) unsafe fn r3_host_live2_bounds_read(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe {
-        super::host_call(
-            34,
-            13,
-            &[
-                l.cast_mut().cast(),
-                h.cast_mut().cast(),
-                bounds_out.cast(),
-                mcxt,
-            ],
-            &[],
-            &[],
-            &[],
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *n_out = c.u[0] as u32 };
+    unsafe {
+        host_try_out(n_out, err, || {
+            #[cfg(feature = "host-pg")]
+            {
+                crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_bounds_read(
+                    l.cast(),
+                    h.cast(),
+                    bounds_out,
+                    mcxt,
+                )
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                sift_live2_bounds_read(l, h, bounds_out, mcxt)
+            }
+        })
     }
-    st
 }
 
 #[inline]
@@ -406,7 +431,22 @@ pub(crate) unsafe fn r3_host_live2_bounds_header(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { live2_bool(14, l, h, bh.cast(), ok_out, err) }
+    unsafe {
+        host_try_out(ok_out, err, || {
+            #[cfg(feature = "host-pg")]
+            {
+                crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_bounds_header(
+                    l.cast(),
+                    h.cast(),
+                    bh.cast(),
+                )
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                sift_live2_bounds_header(l, h, bh)
+            }
+        })
+    }
 }
 
 #[inline]
@@ -419,20 +459,18 @@ pub(crate) unsafe fn r3_host_live2_set_bounds(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::host_call(
-            34,
-            15,
-            &[
-                l.cast_mut().cast(),
-                h.cast_mut().cast(),
-                entries.cast_mut().cast(),
-            ],
-            &[],
-            &[u64::from(nout), u64::from(ndead)],
-            &[],
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_set_bounds(
+                l.cast(),
+                h.cast(),
+                entries.cast(),
+                nout,
+                ndead,
+            );
+            #[cfg(not(feature = "host-pg"))]
+            sift_live2_set_bounds(l, h, entries, nout, ndead);
+        })
     }
 }
 
@@ -444,7 +482,18 @@ pub(crate) unsafe fn r3_host_live2_dead_fields(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { live2_bool(16, l, h, out.cast(), ok_out, err) }
+    unsafe {
+        host_try_out(ok_out, err, || {
+            #[cfg(feature = "host-pg")]
+            {
+                crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_dead_fields(l.cast(), h.cast(), out)
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                sift_live2_dead_fields(l, h, out)
+            }
+        })
+    }
 }
 
 #[inline]
@@ -454,10 +503,17 @@ pub(crate) unsafe fn r3_host_live2_dead_all(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { live2_p3(17, l, h, out.cast(), err) }
+    unsafe {
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_dead_all(l.cast(), h.cast(), out);
+            #[cfg(not(feature = "host-pg"))]
+            sift_live2_dead_all(l, h, out);
+        })
+    }
 }
 
-/* ---- Cache, docdir, segcache, dir, misc (op 35..36) ---- */
+/* ---- Cache, docdir, segcache, dir, misc ---- */
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
@@ -471,22 +527,27 @@ pub(crate) unsafe fn r3_seg_docdir_get(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::host_call_bool(
-            35,
-            0,
-            &[seg.cast(), dir.cast(), rank_base.cast(), handle.cast()],
-            &[],
-            &[u64::from(nsb)],
-            &[],
-            out_hit,
-            err,
-        )
+        host_try_out(out_hit, err, || {
+            #[cfg(feature = "host-pg")]
+            {
+                crate::r3_bm25_ffi::pg_cache_api::sift_docdir_get(seg, nsb, dir, rank_base, handle)
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                sift_docdir_get(seg, nsb, dir, rank_base, handle)
+            }
+        })
     }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_seg_docdir_ready(handle: *mut c_void) {
-    let _ = unsafe { call_op_ok(35, 1, |c| c.p[0] = handle) };
+    #[cfg(feature = "host-pg")]
+    crate::r3_bm25_ffi::pg_cache_api::sift_docdir_ready(handle);
+    #[cfg(not(feature = "host-pg"))]
+    unsafe {
+        sift_docdir_ready(handle);
+    }
 }
 
 #[inline]
@@ -496,15 +557,14 @@ pub(crate) unsafe fn r3_seg_segcache_has(
     id: u64,
     size: usize,
 ) -> bool {
-    unsafe {
-        call_op_ok(35, 2, |c| {
-            c.p[0] = sr.cast_mut().cast();
-            c.i[1] = i64::from(kind);
-            c.u[0] = id;
-            c.u[1] = size as u64;
-        })
+    #[cfg(feature = "host-pg")]
+    {
+        unsafe { crate::r3_bm25_ffi::pg_cache_api::sift_segcache_has(sr, kind, id, size) }
     }
-    .b[0]
+    #[cfg(not(feature = "host-pg"))]
+    {
+        unsafe { sift_segcache_has(sr, kind, id, size) }
+    }
 }
 
 #[inline]
@@ -520,13 +580,14 @@ pub(crate) unsafe fn r3_seg_segcache_get(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::host_call_bool(
-            35,
-            3,
-            &[seg.cast(), obj.cast(), handle.cast()],
-            &[i64::from(kind)],
-            &[id, size as u64],
-            &[],
+        r3_host_segcache_get_sr(
+            &raw mut (*seg).sr,
+            kind,
+            id,
+            size,
+            (*seg).mcxt,
+            obj,
+            handle,
             out_hit,
             err,
         )
@@ -535,12 +596,24 @@ pub(crate) unsafe fn r3_seg_segcache_get(
 
 #[inline]
 pub(crate) unsafe fn r3_seg_segcache_ready(handle: *mut c_void) {
-    let _ = unsafe { call_op_ok(35, 4, |c| c.p[0] = handle) };
+    #[cfg(feature = "host-pg")]
+    crate::r3_bm25_ffi::pg_cache_api::sift_segcache_ready(handle);
+    #[cfg(not(feature = "host-pg"))]
+    unsafe {
+        sift_segcache_ready(handle);
+    }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_host_segcache_can_keep(bytes: usize) -> bool {
-    unsafe { call_op_ok(35, 5, |c| c.u[0] = bytes as u64) }.b[0]
+    #[cfg(feature = "host-pg")]
+    {
+        crate::r3_bm25_ffi::pg_cache_api::sift_segcache_can_keep(bytes)
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        unsafe { sift_segcache_can_keep(bytes) }
+    }
 }
 
 #[inline]
@@ -567,16 +640,18 @@ pub(crate) unsafe fn r3_host_segcache_get_sr(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        super::host_call_bool(
-            35,
-            6,
-            &[sr.cast(), mcxt, obj.cast(), handle.cast()],
-            &[i64::from(kind)],
-            &[id, size as u64],
-            &[],
-            hit_out,
-            err,
-        )
+        host_try_out(hit_out, err, || {
+            #[cfg(feature = "host-pg")]
+            {
+                crate::r3_bm25_ffi::pg_cache_api::sift_segcache_get(
+                    sr, kind, id, size, mcxt, obj, handle,
+                )
+            }
+            #[cfg(not(feature = "host-pg"))]
+            {
+                sift_segcache_get(sr, kind, id, size, mcxt, obj, handle)
+            }
+        })
     }
 }
 
@@ -602,12 +677,14 @@ pub(crate) unsafe fn r3_host_cache_stress() -> bool {
 
 #[inline]
 pub(crate) unsafe fn r3_host_cache_lock() {
-    let _ = unsafe { call_op_ok(35, 8, |_| {}) };
+    #[cfg(not(feature = "host-pg"))]
+    unsafe { sift_host_cache_lock() };
 }
 
 #[inline]
 pub(crate) unsafe fn r3_host_cache_unlock() {
-    let _ = unsafe { call_op_ok(35, 9, |_| {}) };
+    #[cfg(not(feature = "host-pg"))]
+    unsafe { sift_host_cache_unlock() };
 }
 
 #[inline]
@@ -677,16 +754,12 @@ pub(crate) unsafe fn r3_host_analyzer_cfg_from_index(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            36,
-            3,
-            |c| {
-                c.p[0] = index;
-                c.p[1] = cfg.cast();
-            },
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            #[cfg(feature = "host-pg")]
+            crate::r3_bm25_ffi::pg_misc_api::sift_analyzer_config_from_index(index, cfg);
+            #[cfg(not(feature = "host-pg"))]
+            sift_analyzer_config_from_index(index, cfg);
+        })
     }
 }
 
@@ -698,21 +771,7 @@ pub(crate) unsafe fn r3_host_budget_check_label(
     guc: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        call_op(
-            36,
-            4,
-            |c| {
-                c.u[0] = bytes as u64;
-                c.i[1] = i64::from(limit_kb);
-                c.p[0] = what.cast_mut().cast();
-                c.p[1] = guc.cast_mut().cast();
-                c.p[2] = ptr::null_mut();
-            },
-            err,
-        )
-        .0
-    }
+    unsafe { host_try_void(err, || bm25_budget_check(bytes, limit_kb, what, guc, ptr::null())) }
 }
 
 #[inline]

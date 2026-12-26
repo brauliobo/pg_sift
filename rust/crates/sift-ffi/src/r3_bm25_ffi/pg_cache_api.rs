@@ -42,49 +42,182 @@ pub struct CSiftHitSpill {
 }
 
 unsafe extern "C" {
-    fn r3_pg_cache_room(bytes: usize) -> bool;
-    fn r3_pg_cache_commit() -> bool;
-    fn r3_pg_cache_free(ptr: *mut c_void);
-    fn r3_pg_cache_delete_context(cx: *mut c_void);
-    fn r3_pg_cache_create_context(name: *const c_char) -> *mut c_void;
-    fn r3_pg_cache_create_context_in(parent: *mut c_void, name: *const c_char) -> *mut c_void;
-    fn r3_pg_cache_adopt(cx: *mut c_void);
-    fn r3_pg_cache_register_extra(
-        slot: c_int,
-        name: *const c_char,
-        oldest: unsafe extern "C" fn(*mut c_void) -> u64,
-        evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
-        evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
-        bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
-    );
-    fn r3_pg_cache_alloc_aligned_no_oom(cx: *mut c_void, size: usize, align: usize) -> *mut c_void;
-    fn r3_pg_tsort_begin_bytea(
-        work_mem_kb: c_int,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn r3_pg_tsort_put_bytes(
-        sort: *mut c_void,
-        data: *const u8,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn r3_pg_tsort_perform(sort: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn r3_pg_tsort_get_bytes(
-        sort: *mut c_void,
-        dst: *mut u8,
-        len: usize,
-        ok: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn r3_pg_tsort_end(sort: *mut c_void);
-    fn r3_pg_semi_snapshot_ok(snap: *mut c_void, xmax_out: *mut u64) -> bool;
-    fn r3_pg_semi_vis_eq(vis: *const c_void, snap: *mut c_void) -> bool;
-    fn r3_pg_semi_vis_bytes(snap: *mut c_void) -> usize;
-    fn r3_pg_semi_vis_copy(snap: *mut c_void, cx: *mut c_void, xbytes: usize) -> *mut c_void;
-    fn r3_pg_mcxt_strdup(cx: *mut c_void, s: *const c_char) -> *mut c_char;
-    fn r3_pg_misc_stat_inc(kind: c_int);
+    fn MemoryContextAllocAligned(
+        context: *mut c_void,
+        size: usize,
+        alignto: usize,
+        flags: c_int,
+    ) -> *mut c_void;
+    fn MemoryContextStrdup(context: *mut c_void, string: *const c_char) -> *mut c_char;
+    fn MemoryContextAlloc(context: *mut c_void, size: usize) -> *mut c_void;
     static sift_docdir_min_sb: c_int;
+}
+
+const MCXT_ALLOC_HUGE: c_int = 0x01;
+const MCXT_ALLOC_NO_OOM: c_int = 0x02;
+
+#[inline]
+unsafe fn r3_pg_cache_room(bytes: usize) -> bool {
+    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_room(bytes) }
+}
+#[inline]
+unsafe fn r3_pg_cache_commit() -> bool {
+    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_commit() }
+}
+#[inline]
+unsafe extern "C" fn r3_pg_cache_free(ptr: *mut c_void) {
+    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_free(ptr) };
+}
+#[inline]
+unsafe fn r3_pg_cache_delete_context(cx: *mut c_void) {
+    unsafe { crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(cx) };
+}
+#[inline]
+unsafe fn r3_pg_cache_create_context(name: *const c_char) -> *mut c_void {
+    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_create_context(name) }
+}
+#[inline]
+unsafe fn r3_pg_cache_create_context_in(parent: *mut c_void, name: *const c_char) -> *mut c_void {
+    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_create_context_in(parent, name) }
+}
+#[inline]
+unsafe fn r3_pg_cache_adopt(cx: *mut c_void) {
+    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_adopt(cx) };
+}
+#[inline]
+pub(crate) unsafe fn r3_pg_cache_register_extra(
+    slot: c_int,
+    name: *const c_char,
+    oldest: unsafe extern "C" fn(*mut c_void) -> u64,
+    evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
+    evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
+    bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
+) {
+    let mut a = crate::r3_bm25_ffi::pg_a::host_a::Bm25aCall::default();
+    a.i[0] = 0;
+    a.i[1] = i64::from(slot);
+    a.p[0] = name.cast_mut().cast();
+    a.p[1] = oldest as *mut c_void;
+    a.p[2] = evict_one as *mut c_void;
+    a.p[3] = evict_all.map_or(ptr::null_mut(), |f| f as *mut c_void);
+    a.p[4] = bytes.map_or(ptr::null_mut(), |f| f as *mut c_void);
+    let _ = unsafe { crate::r3_bm25_ffi::pg_a::host_a::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
+}
+#[inline]
+unsafe fn r3_pg_cache_alloc_aligned_no_oom(
+    cx: *mut c_void,
+    size: usize,
+    align: usize,
+) -> *mut c_void {
+    unsafe { MemoryContextAllocAligned(cx, size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM) }
+}
+#[inline]
+unsafe fn r3_pg_tsort_begin_bytea(
+    work_mem_kb: c_int,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::host_ranges::bm25a_extract_tsort_bytea_begin_try(
+            work_mem_kb,
+            false,
+            out,
+            err,
+        )
+    }
+}
+#[inline]
+unsafe fn r3_pg_tsort_put_bytes(
+    sort: *mut c_void,
+    data: *const u8,
+    len: usize,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::host_ranges::bm25a_extract_tsort_bytea_put_try(
+            sort, data, len, err,
+        )
+    }
+}
+#[inline]
+unsafe fn r3_pg_tsort_perform(sort: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::host_ranges::bm25a_extract_tsort_bytea_perform_try(
+            sort, false, err,
+        )
+    }
+}
+#[inline]
+unsafe fn r3_pg_tsort_get_bytes(
+    sort: *mut c_void,
+    dst: *mut u8,
+    len: usize,
+    ok: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut ptr_out = ptr::null();
+    let mut len_out = 0usize;
+    let st = unsafe {
+        crate::r3_bm25_ffi::pg_a::host_ranges::bm25a_extract_tsort_bytea_get_try(
+            sort,
+            &mut ptr_out,
+            &mut len_out,
+            ok,
+            err,
+        )
+    };
+    if st == SiftStatus::Ok && unsafe { *ok } && len_out >= len {
+        unsafe { ptr::copy_nonoverlapping(ptr_out, dst, len) };
+    }
+    st
+}
+#[inline]
+unsafe fn r3_pg_tsort_end(sort: *mut c_void) {
+    unsafe { crate::r3_bm25_ffi::pg_a::host_ranges::bm25a_extract_tsort_end(sort) };
+}
+#[inline]
+unsafe fn r3_pg_semi_snapshot_ok(snap: *mut c_void, xmax_out: *mut u64) -> bool {
+    let mut a = crate::r3_bm25_ffi::pg_a::host_a::Bm25aCall::default();
+    a.i[0] = 1;
+    a.p[0] = snap;
+    let _ = unsafe { crate::r3_bm25_ffi::pg_a::host_a::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
+    unsafe { *xmax_out = a.u[0] };
+    a.b[0]
+}
+unsafe extern "C" fn r3_pg_semi_vis_eq(vis: *const c_void, snap: *mut c_void) -> bool {
+    unsafe { crate::flip7_core_root::vis_snapkey::sift_snap_vis_equal(vis.cast(), snap) }
+}
+#[inline]
+unsafe fn r3_pg_semi_vis_bytes(snap: *mut c_void) -> usize {
+    unsafe { crate::flip7_core_root::vis_snapkey::sift_snap_vis_bytes(snap) }
+}
+#[inline]
+unsafe fn r3_pg_semi_vis_copy(snap: *mut c_void, cx: *mut c_void, xbytes: usize) -> *mut c_void {
+    unsafe {
+        let vis = MemoryContextAlloc(
+            cx,
+            size_of::<crate::flip7_core_root::vis_snapkey::SiftSnapVisKey>(),
+        )
+        .cast::<crate::flip7_core_root::vis_snapkey::SiftSnapVisKey>();
+        let xids = if xbytes > 0 {
+            MemoryContextAlloc(cx, xbytes).cast::<u32>()
+        } else {
+            ptr::null_mut()
+        };
+        *vis = crate::flip7_core_root::vis_snapkey::sift_snap_vis_copy(snap, xids);
+        vis.cast()
+    }
+}
+#[inline]
+unsafe fn r3_pg_mcxt_strdup(cx: *mut c_void, s: *const c_char) -> *mut c_char {
+    unsafe { MemoryContextStrdup(cx, s) }
+}
+#[inline]
+unsafe fn r3_pg_misc_stat_inc(kind: c_int) {
+    let mut a = crate::r3_bm25_ffi::pg_a::host_a::Bm25aCall::default();
+    a.i[0] = 2;
+    a.i[1] = i64::from(kind);
+    let _ = unsafe { crate::r3_bm25_ffi::pg_a::host_a::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
 }
 
 /* =========================================================================

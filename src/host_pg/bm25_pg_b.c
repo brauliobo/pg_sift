@@ -1,6 +1,6 @@
 /*
  * host_pg/bm25_pg_b.c - Shared BM25 host leaf primitives (error raising,
- * MemoryContext/drop handles, R3_TRY host op dispatcher, and PG wbuf leaves).
+ * MemoryContext/drop handles, R3_TRY guard, and header/macro host ops).
  * Shared with SQLite/MariaDB via sqlite/host/bm25_host.c.
  */
 #include "bm25/bridge/postw_int.h"
@@ -17,17 +17,14 @@
 #include "bm25/prefix.h"
 #include "bm25/runs.h"
 #include "bm25/segment/int.h"
-#include "bm25/segment/segment.h"
 #include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/damage.h"
-#include "core/f1/live/live.h"
 #include "core/f1/store/store.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/spool.h"
 #include "core/tidbridge.h"
-#include "core/visibility/visibility.h"
 #ifdef SIFT_HAVE_LZ4
 #include <lz4.h>
 #endif
@@ -48,6 +45,8 @@ typedef struct Bm25HostCall
 } Bm25HostCall;
 
 extern SiftStatus sift_bm25_host_op(int32 op, Bm25HostCall *c, SiftErrBuf *err);
+extern SiftStatus r3_host_try(void (*cb) (void *), void *ctx, SiftErrBuf *err);
+extern void bm25_budget_check(Size b, int kb, const char *w, const char *s, const char *h);
 extern void *rs_register_drop_handle(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *));
 extern void rs_drop_handle_now(void *handle);
 extern void rs_disarm_drop_handle(void *handle);
@@ -269,6 +268,19 @@ r3_host_check_interrupts(SiftErrBuf *err)
 	BM25_TRY_RET(err, CHECK_FOR_INTERRUPTS());
 }
 
+void bm25_budget_check(Size b, int kb, const char *w, const char *s, const char *h) { sift_budget_check(b, kb, w, s, h); }
+
+SiftStatus
+r3_host_try(void (*cb) (void *), void *ctx, SiftErrBuf *err)
+{
+	SiftStatus	st = SIFT_STATUS_OK;
+
+	R3_TRY_BEGIN();
+	cb(ctx);
+	R3_TRY_END(err, st);
+	return st;
+}
+
 static void
 bm25_regex_free(void *arg)
 {
@@ -288,9 +300,9 @@ bm25_exec_a(int32 op, Bm25HostCall *c)
 			c->p[0] = MemoryContextSwitchTo((MemoryContext) c->p[0]);
 		else if (sub == 2)
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
-			c->p[0] = AllocSetContextCreate((MemoryContext) c->p[0], (const char *) c->p[1], c->b[0] ? ALLOCSET_SMALL_SIZES : ALLOCSET_DEFAULT_SIZES);
+			c->p[0] = c->b[0] ? AllocSetContextCreate((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_SMALL_SIZES) : AllocSetContextCreate((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_DEFAULT_SIZES);
 #else
-			c->p[0] = AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], c->b[0] ? ALLOCSET_SMALL_SIZES : ALLOCSET_DEFAULT_SIZES);
+			c->p[0] = c->b[0] ? AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_SMALL_SIZES) : AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_DEFAULT_SIZES);
 #endif
 		else if (sub == 3)
 			MemoryContextReset((MemoryContext) c->p[0]);
@@ -451,33 +463,6 @@ bm25_exec_a(int32 op, Bm25HostCall *c)
 		else if (sub == 6)
 			pg_verify_mbstr(GetDatabaseEncoding(), (const char *) c->p[0], (int) c->i[1], false);
 	}
-	else if (op == 14)
-	{
-		if (sub == 0)
-			((SiftTextRead) c->p[0]) (c->p[1], (int) c->i[1], (uint8 *) c->p[2], (int) c->i[2]);
-		else if (sub == 1)
-			((SiftTermEmit) c->p[0]) (c->p[1], (const char *) c->p[2], (int) c->i[1], (uint32) c->u[0], c->b[0]);
-		else if (sub == 2)
-			c->b[0] = ((bool (*) (void *, uint64)) c->p[0]) (c->p[1], c->u[0]);
-		else if (sub == 3)
-			c->b[0] = ((SiftDictSkip) c->p[0]) (c->p[1], (const char *) c->p[2], (int) c->i[1], (const char **) c->p[3], (int *) c->p[4]);
-		else if (sub == 4)
-			((SiftDictSample) c->p[0]) (c->p[1], (const char *) c->p[2], (int) c->i[1], c->u[0], c->u[1]);
-		else if (sub == 5)
-			c->b[0] = ((SiftDictVisit) c->p[0]) (c->p[1], (const char *) c->p[2], (int) c->i[1], (const SiftTermInfo *) c->p[3]);
-		else if (sub == 6)
-			c->p[1] = (void *) ((sift_cur *) c->p[0])->seek((sift_cur *) c->p[0], (uint32_t) c->u[0]);
-		else if (sub == 7)
-			c->u[2] = ((sift_cur *) c->p[0])->gr.locate((sift_cur *) c->p[0], (uint32_t) c->u[0], (uint32_t) c->u[1]);
-		else if (sub == 8)
-			c->p[1] = (void *) ((sift_cur *) c->p[0])->group_read((sift_cur *) c->p[0], c->u[0], (uint32_t) c->u[1]);
-		else if (sub == 9)
-			((const sift_cur *) c->p[0])->group_peek((const sift_cur *) c->p[0], c->u[0], (uint8_t *) c->p[1]);
-		else if (sub == 10)
-			((SiftWalkVisit) c->p[0]) (c->p[1], (const char *) c->p[2], (int) c->i[1], (const SiftTermInfo *) c->p[3], (const SiftKey *) c->p[4], (const uint8 *) c->p[5], (const uint16 *) c->p[6], (int) c->i[2]);
-		else if (sub == 11)
-			c->b[0] = ((bool (*) (Relation, const SiftSegEntry *)) c->p[0]) ((Relation) c->p[1], (const SiftSegEntry *) c->p[2]);
-	}
 }
 
 static void
@@ -485,44 +470,7 @@ bm25_exec_b(int32 op, Bm25HostCall *c)
 {
 	int			sub = (int) c->i[0];
 
-	if (op == 20)
-	{
-		if (sub == 0)
-			c->u[0] = sift_spool_len((const SiftSpool *) c->p[0]);
-		else if (sub == 1)
-			c->p[0] = sift_spool_begin();
-		else if (sub == 2)
-			c->p[0] = sift_spool_budget((Size) c->u[0]);
-		else if (sub == 3)
-			sift_spool_write((SiftSpool *) c->p[0], c->p[1], (Size) c->u[0]);
-		else if (sub == 4)
-			sift_spool_read((SiftSpool *) c->p[0], c->p[1], (Size) c->u[0]);
-		else if (sub == 5)
-			sift_spool_seek((SiftSpool *) c->p[0], c->u[0]);
-		else if (sub == 6)
-			sift_spool_rewind((SiftSpool *) c->p[0]);
-		else if (sub == 7 && c->p[0] != NULL)
-			sift_spool_close((SiftSpool *) c->p[0]);
-		else if (sub == 8)
-			c->u[0] = (uint64) sift_spool_arena_free((SiftSpoolArena *) c->p[0]);
-		else if (sub == 9)
-			c->p[3] = sift_spool_shared((SiftSpoolArena *) c->p[0], (FileSet *) c->p[1], (const char *) c->p[2]);
-		else if (sub == 10)
-			sift_spool_limit_resident((SiftSpool *) c->p[0], (Size) c->u[0]);
-		else if (sub == 11)
-			c->p[4] = sift_spool_open((SiftSpoolArena *) c->p[0], (FileSet *) c->p[1], (const char *) c->p[2], *(const SiftSpoolRef *) c->p[3]);
-		else if (sub == 12)
-			sift_spool_delete((SiftSpoolArena *) c->p[0], (FileSet *) c->p[1], (const char *) c->p[2], *(const SiftSpoolRef *) c->p[3]);
-		else if (sub == 13)
-			c->b[0] = sift_spool_spilled((const SiftSpool *) c->p[0]);
-		else if (sub == 14)
-			c->u[0] = (uint64) sift_spool_resident(*(const SiftSpoolRef *) c->p[0]);
-		else if (sub == 15)
-			c->p[1] = sift_spool_pool((SiftSpoolPool *) c->p[0]);
-		else if (sub == 16)
-			*(SiftSpoolRef *) c->p[1] = sift_spool_export((SiftSpool *) c->p[0]);
-	}
-	else if (op == 21)
+	if (op == 21)
 	{
 #ifdef SIFT_HAVE_LZ4
 		c->b[0] = true;
@@ -609,14 +557,7 @@ bm25_exec_b(int32 op, Bm25HostCall *c)
 			}
 		}
 	}
-}
-
-static void
-bm25_exec_c(int32 op, Bm25HostCall *c)
-{
-	int			sub = (int) c->i[0];
-
-	if (op == 30)
+	else if (op == 30)
 	{
 		if (sub == 0)
 			SIFT_SEG_CORRUPT((Relation) c->p[0], c->u[0], "%s", (const char *) c->p[1]);
@@ -625,131 +566,9 @@ bm25_exec_c(int32 op, Bm25HostCall *c)
 		else if (sub == 2)
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift index \"%s\" uses segment format %u; this build supports up to %u", c->p[0] ? RelationGetRelationName((Relation) c->p[0]) : "sift", (uint32) c->u[0], (uint32) c->u[1]), errhint("Upgrade pg_sift to a version that reads format %u.", (uint32) c->u[0])));
 	}
-	else if (op == 31)
-	{
-		if (sub == 0)
-			c->b[0] = sift_wt_bm25_f21((SiftWriteTarget *) c->p[0]);
-		else if (sub == 1)
-			c->p[1] = sift_sw_begin((SiftWriteTarget *) c->p[0], c->u[0]);
-		else if (sub == 2)
-			c->u[0] = sift_sw_tell((const SiftStreamWriter *) c->p[0]);
-		else if (sub == 3)
-			sift_sw_write((SiftStreamWriter *) c->p[0], c->p[1], (Size) c->u[0]);
-		else if (sub == 4)
-			sift_sw_write_spool((SiftStreamWriter *) c->p[0], (SiftSpool *) c->p[1]);
-		else if (sub == 5)
-		{
-			int			n = 0;
-
-			c->p[1] = sift_sw_finish((SiftStreamWriter *) c->p[0], &n);
-			c->i[1] = n;
-		}
-		else if (sub == 6)
-			c->u[0] = sift_wt_write_seghdr((SiftWriteTarget *) c->p[0], (const SiftSegHeaderData *) c->p[1], (const SiftExtent *) c->p[2], (int) c->i[1], NULL, 0);
-		else if (sub == 7)
-			c->p[2] = sift_attr_src((SiftWriteTarget *) c->p[0], (MemoryContext) c->p[1]);
-	}
-	else if (op == 32)
-	{
-		if (sub == 0)
-			c->p[2] = sift_seg_read_header((Relation) c->p[0], (const SiftSegEntry *) c->p[1]);
-		else if (sub == 1)
-			sift_sr_init((SiftStreamReader *) c->p[0], (Relation) c->p[1], (const SiftExtent *) c->p[2], (int) c->i[1], c->u[0]);
-		else if (sub == 2)
-		{
-			const void *src = sift_sr_get((SiftStreamReader *) c->p[0], c->u[0], (Size) c->u[1], c->p[1]);
-
-			if (src != c->p[1])
-				memcpy(c->p[1], src, (Size) c->u[1]);
-			sift_sr_unlock((SiftStreamReader *) c->p[0]);
-		}
-		else if (sub == 3)
-			sift_sr_unlock((SiftStreamReader *) c->p[0]);
-		else if (sub == 4)
-			sift_sr_release((SiftStreamReader *) c->p[0]);
-		else if (sub == 5)
-			sift_sr_prefetch_multi((const SiftMultiRange *) c->p[0], (int) c->i[1]);
-	}
-	else if (op == 33)
-	{
-		if (sub == 0)
-			((SiftWriteProgress) c->p[0]) (c->p[1], c->u[0]);
-		else if (sub == 1)
-			((void (*) (void *, BlockNumber, const OffsetNumber *, int, int64 *, uint8 *)) c->p[0]) (c->p[1], (BlockNumber) c->u[0], (const OffsetNumber *) c->p[2], (int) c->i[1], (int64 *) c->p[3], (uint8 *) c->p[4]);
-		else if (sub == 2)
-			((void (*) (void *)) c->p[0]) (c->p[1]);
-		else if (sub == 3)
-			((SiftReadTerm) c->p[0]) (c->p[1], (uint8 *) c->p[2], (Size) c->u[0]);
-		else if (sub == 4)
-			c->b[0] = ((IndexBulkDeleteCallback) c->p[0]) ((ItemPointer) c->p[1], c->p[2]);
-		else if (sub == 5)
-			((void (*) (void *, const SiftKey *, const uint16 *, const uint16 *, int)) c->p[0]) (c->p[1], (const SiftKey *) c->p[2], (const uint16 *) c->p[3], (const uint16 *) c->p[4], (int) c->i[1]);
-		else if (sub == 6)
-			((void (*) (void *, const char *, int, const SiftTermInfo *)) c->p[0]) (c->p[1], (const char *) c->p[2], (int) c->i[1], (const SiftTermInfo *) c->p[3]);
-		else if (sub == 7)
-			((void (*) (void *, const SiftKey *, const uint8 *, const uint16 *, const uint8 *, const uint32 *, int)) c->p[0]) (c->p[1], (const SiftKey *) c->p[2], (const uint8 *) c->p[3], (const uint16 *) c->p[4], (const uint8 *) c->p[5], (const uint32 *) c->p[6], (int) c->i[1]);
-		else if (sub == 8)
-			((void (*) (uint64, uint64)) c->p[0]) (c->u[0], c->u[1]);
-	}
-	else if (op == 34)
-	{
-		const SiftLive *l = (const SiftLive *) c->p[0];
-		const SiftLive2HeaderData *h = (const SiftLive2HeaderData *) c->p[1];
-
-		if (sub == 0)
-			sift_live_write((SiftWriteTarget *) c->p[0], c->u[0], (uint32) c->u[1], c->u[2], (BlockNumber *) c->p[1], (uint32 *) c->p[2]);
-		else if (sub == 1)
-			sift_live2_write((SiftWriteTarget *) c->p[0], c->u[0], (uint32) c->u[1], (uint32) c->u[2], (SiftSpool *) c->p[1], (SiftSpool *) c->p[2], c->b[0], (BlockNumber *) c->p[3], (uint32 *) c->p[4]);
-		else if (sub == 2)
-			sift_live_dirty(l, (uint8 *) c->p[1]);
-		else if (sub == 3)
-			sift_live_copy(l, c->u[0], (Size) c->u[1], (uint8 *) c->p[1]);
-		else if (sub == 4)
-			c->u[0] = sift_live_ndead(l);
-		else if (sub == 5)
-			sift_live_clear(l, (uint32) c->u[0], (const uint64 *) c->p[1], (int) c->i[1]);
-		else if (sub == 6)
-			sift_live2_header(l, (SiftLive2HeaderData *) c->p[1]);
-		else if (sub == 7)
-			sift_live2_dirty(l, h, (uint8 *) c->p[2]);
-		else if (sub == 8)
-			c->u[1] = sift_live2_region(l, h, (uint32) c->u[0], (uint64 *) c->p[2]);
-		else if (sub == 9)
-			sift_live2_clear(l, h, (uint32) c->u[0], (const uint64 *) c->p[2], (int) c->i[1], (SiftLive2Dead *) c->p[3]);
-		else if (sub == 10)
-			c->u[1] = sift_live2_dead(l, h, (uint32) c->u[0]);
-		else if (sub == 11)
-			sift_live2_set_dead(l, h, (uint32) c->u[0], (uint32) c->u[1], (const uint32 *) c->p[2]);
-		else if (sub == 12)
-			sift_seg_mark_dirty((Relation) c->p[0], (SiftSegEntry *) c->p[1]);
-		else if (sub == 13)
-			c->u[0] = sift_live2_bounds_read(l, h, (SiftLive2BoundEntry **) c->p[2], (MemoryContext) c->p[3]);
-		else if (sub == 14)
-			c->b[0] = sift_live2_bounds_header(l, h, (SiftLive2BoundsHdr *) c->p[2]);
-		else if (sub == 15)
-			sift_live2_set_bounds(l, h, (const SiftLive2BoundEntry *) c->p[2], (uint32) c->u[0], (uint32) c->u[1]);
-		else if (sub == 16)
-			c->b[0] = sift_live2_dead_fields(l, h, (uint64 *) c->p[2]);
-		else if (sub == 17)
-			sift_live2_dead_all(l, h, (uint32 *) c->p[2]);
-	}
 	else if (op == 35)
 	{
-		if (sub == 0)
-			c->b[0] = sift_docdir_get((SiftSegment *) c->p[0], (uint32) c->u[0], (SiftDocSBRef **) c->p[1], (uint64 **) c->p[2], (void **) c->p[3]);
-		else if (sub == 1)
-			sift_docdir_ready(c->p[0]);
-		else if (sub == 2)
-			c->b[0] = sift_segcache_has((const SiftStreamReader *) c->p[0], (int) c->i[1], c->u[0], (Size) c->u[1]);
-		else if (sub == 3)
-			c->b[0] = sift_seg_cache_get((SiftSegment *) c->p[0], (int) c->i[1], c->u[0], (Size) c->u[1], (void **) c->p[1], (void **) c->p[2]);
-		else if (sub == 4)
-			sift_segcache_ready(c->p[0]);
-		else if (sub == 5)
-			c->b[0] = sift_segcache_can_keep((Size) c->u[0]);
-		else if (sub == 6)
-			c->b[0] = sift_segcache_get((SiftStreamReader *) c->p[0], (int) c->i[1], c->u[0], (Size) c->u[1], (MemoryContext) c->p[1], (void **) c->p[2], (void **) c->p[3]);
-		else if (sub == 7)
+		if (sub == 7)
 			*c = (Bm25HostCall) {.p = {c->p[0], c->p[0] ? (void *) &((Relation) c->p[0])->rd_locator : NULL}, .u = {(uint64) sift_cache_limit_bytes(), sift_cache_tick()}, .b = {
 #ifdef SIFT_TESTING
 				sift_cache_stress
@@ -757,10 +576,6 @@ bm25_exec_c(int32 op, Bm25HostCall *c)
 				false
 #endif
 			}};
-		else if (sub == 8)
-			sift_host_cache_lock();
-		else if (sub == 9)
-			sift_host_cache_unlock();
 		else if (sub == 10 && c->i[1] >= 0 && c->i[1] < 3)
 		{
 			bm25_cache_kinds[c->i[1]] = (SiftCacheKind) {(const char *) c->p[0], (uint64 (*) (void *)) c->p[1], (bool (*) (void *)) c->p[2], (void (*) (void *)) c->p[3], NULL, (Size (*) (void *)) c->p[4], NULL};
@@ -775,14 +590,8 @@ bm25_exec_c(int32 op, Bm25HostCall *c)
 
 			*c = (Bm25HostCall) {.p = {c->p[0], (void *) d->segs}, .i = {0, d->nsegs}, .u = {d->version, (uint64) sift_dir_bytes(d)}, .f = {(double) (float4) d->meta.k1, (double) (float4) d->meta.b}};
 		}
-		else if (sub == 1)
-			c->p[1] = c->b[0] ? sift_dir_copy((const SiftDirSnapshot *) c->p[0]) : (c->b[1] ? sift_dir_read_memo((Relation) c->p[0]) : sift_dir_read((Relation) c->p[0]));
 		else if (sub == 2)
 			*c = (Bm25HostCall) {.f = {(double) (float4) sift_index_options((Relation) c->p[0])->k1, (double) (float4) sift_index_options((Relation) c->p[0])->b}};
-		else if (sub == 3)
-			sift_analyzer_config_from_index((Relation) c->p[0], (SiftAnalyzerConfig *) c->p[1]);
-		else if (sub == 4)
-			sift_budget_check((Size) c->u[0], (int) c->i[1], (const char *) c->p[0], (const char *) c->p[1], (const char *) c->p[2]);
 		else if (sub == 5)
 		{
 			((IndexBulkDeleteResult *) c->p[0])->num_index_tuples += c->i[1];
@@ -791,14 +600,7 @@ bm25_exec_c(int32 op, Bm25HostCall *c)
 		else if (sub == 6 && sift_dir_layout_differs((const SiftDirSnapshot *) c->p[1], (uint32) c->u[0]))
 			sift_lane_layout_error((Relation) c->p[0], "analyzer options");
 	}
-}
-
-static void
-bm25_exec_d(int32 op, Bm25HostCall *c)
-{
-	int			sub = (int) c->i[0];
-
-	if (op == 40)
+	else if (op == 40)
 	{
 		if (sub == 0)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift query exceeds the limit of %d leaves across predicates", (int) c->i[1]), errhint("Combine fewer @@> predicates or simplify the query.")));
@@ -813,23 +615,6 @@ bm25_exec_d(int32 op, Bm25HostCall *c)
 			*c = (Bm25HostCall) {.p = {c->p[0], c->p[0] ? (void *) ((List *) c->p[0])->elements : NULL}, .i = {0, list_length((List *) c->p[0])}};
 		else if (sub == 3)
 			c->b[0] = sift_tidbridge_intersect_pages((const SiftTidBridgeSB *) c->p[0], (const uint64 *) c->p[1], (uint64 *) c->p[2]);
-	}
-	else if (op == 41)
-	{
-		if (sub == 0)
-			c->b[0] = ((SiftNextRangeFn) c->p[0]) (c->p[1], (uint32 *) c->p[2], (uint32 *) c->p[3]);
-		else if (sub == 1)
-			sift_vis_sb_mask((SiftVis *) c->p[0], (uint32) c->u[0], (uint64 *) c->p[1]);
-		else if (sub == 2)
-			c->i[1] = sift_vis_filter_page((SiftVis *) c->p[0], (BlockNumber) c->u[0], (uint64 *) c->p[1]);
-		else if (sub == 3)
-			c->b[0] = ((SiftVerifyFn) c->p[0]) (c->p[1], (ItemPointer) c->p[2], c->b[1], (text **) c->p[3]);
-		else if (sub == 4)
-			c->b[0] = ((SiftGroupVerifyFn) c->p[0]) (c->p[1], (ItemPointer) c->p[2], c->b[1], (text **) c->p[3], (int64 *) c->p[4], (uint8 *) c->p[5]);
-		else if (sub == 5)
-			((SiftPageFn) c->p[0]) (c->p[1], (BlockNumber) c->u[0], (const uint64 *) c->p[2]);
-		else if (sub == 6)
-			c->b[0] = ((SiftPageStepFn) c->p[0]) (c->p[1], (BlockNumber) c->u[0], (const uint64 *) c->p[2]);
 	}
 	else if (op == 50)
 	{
@@ -882,10 +667,6 @@ bm25_exec_d(int32 op, Bm25HostCall *c)
 			else if (c->i[1] == 2)
 				sift_bound_raise((SiftAtomicBound *) c->p[0], sift_bound_key_f32((float4) c->f[0]));
 		}
-		else if (sub == 4)
-			c->i[2] = ((SiftParNextFn) c->p[0]) (c->p[1], (SiftParHit *) c->p[2], (int) c->i[1]);
-		else if (sub == 5)
-			c->b[0] = ((SiftParEmitFn) c->p[0]) (c->p[1], (const SiftParHit *) c->p[2]);
 	}
 }
 
@@ -897,12 +678,8 @@ sift_bm25_host_op(int32 op, Bm25HostCall *c, SiftErrBuf *err)
 	R3_TRY_BEGIN();
 	if (op < 20)
 		bm25_exec_a(op, c);
-	else if (op < 30)
-		bm25_exec_b(op, c);
-	else if (op < 40)
-		bm25_exec_c(op, c);
 	else
-		bm25_exec_d(op, c);
+		bm25_exec_b(op, c);
 	R3_TRY_END(err, st);
 	return st;
 }

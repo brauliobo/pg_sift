@@ -5,9 +5,16 @@
 //! (`src/host_pg/bm25_pg_b_ext.c`), guarded by `SIFT_HOST_TRY` -> `SiftErrBuf`
 //! -> `host_try` -> `SiftStatus`, guaranteeing zero `longjmp` across Rust frames.
 
+pub mod exec_d_hooks;
+pub mod exec_maint;
+pub mod exec_plan;
+pub mod exec_plan_ext;
+pub mod exec_sql_ext;
+pub mod exec_wbuf;
 pub mod exports;
 pub mod exports_plan;
 pub mod maint;
+pub mod pg_syms;
 pub mod plan;
 pub mod plan_ast;
 pub mod plan_attr;
@@ -108,6 +115,20 @@ unsafe extern "C" {
 }
 
 #[inline]
+fn try_rust_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), SiftError>> {
+    if let Some(r) = exec_d_hooks::try_d_hooks_op(op, c) {
+        return Some(r);
+    }
+    if op < 10 || op >= 30 {
+        exec_wbuf::try_wbuf_op(op, c).or_else(|| exec_sql_ext::try_sql_ext_op(op, c))
+    } else if op < 20 {
+        exec_maint::try_maint_op(op, c).or_else(|| exec_sql_ext::try_sql_ext_op(op, c))
+    } else {
+        exec_plan::try_plan_op(op, c).or_else(|| exec_plan_ext::try_plan_ext_op(op, c))
+    }
+}
+
+#[inline]
 pub(crate) fn pg_op(
     op: i32,
     sub: i64,
@@ -116,6 +137,10 @@ pub(crate) fn pg_op(
     let mut c = Bm25PgCall::zeroed();
     c.i[0] = sub;
     fill(&mut c);
+    if let Some(res) = try_rust_op(op, &mut c) {
+        res?;
+        return Ok(c);
+    }
     // SAFETY: `sift_bm25_pg_op` wraps every PG call in `SIFT_HOST_TRY`.
     host_try(|eb| unsafe { sift_bm25_pg_op(op, &raw mut c, eb) })?;
     Ok(c)
@@ -131,6 +156,19 @@ pub(crate) fn pg_op_st(
     let mut c = Bm25PgCall::zeroed();
     c.i[0] = sub;
     fill(&mut c);
+    if let Some(res) = try_rust_op(op, &mut c) {
+        let st = match res {
+            Ok(()) => SiftStatus::Ok,
+            Err(e) => {
+                let st = e.status();
+                let msg = e.to_string();
+                // SAFETY: `err` is valid or null.
+                unsafe { crate::r3_bm25_ffi::host::set_err(err, st, &msg) };
+                st
+            }
+        };
+        return (st, c);
+    }
     // SAFETY: `sift_bm25_pg_op` wraps every PG call in `SIFT_HOST_TRY`.
     let st = unsafe { sift_bm25_pg_op(op, &raw mut c, err) };
     (st, c)

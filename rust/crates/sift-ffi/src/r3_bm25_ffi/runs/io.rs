@@ -191,7 +191,7 @@ pub(crate) unsafe fn io_put_rs(
     Ok(())
 }
 
-pub(super) unsafe fn io_varint_rs(
+pub(crate) unsafe fn io_varint_rs(
     io: &mut CRunIO,
     v: u64,
     err: *mut SiftErrBuf,
@@ -207,7 +207,7 @@ pub(super) unsafe fn io_varint_rs(
     Ok(())
 }
 
-pub(super) unsafe fn io_put_attrs_rs(
+pub(crate) unsafe fn io_put_attrs_rs(
     io: &mut CRunIO,
     layout: u16,
     values: *const i64,

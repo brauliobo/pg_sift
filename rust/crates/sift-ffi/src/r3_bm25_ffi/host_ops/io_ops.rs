@@ -1,29 +1,47 @@
-//! Portable Rust wrappers over `sift_bm25_host_op` for spool, LZ4, cursor,
-//! posting-writer, segment I/O, liveness, cache, and host-misc leaves.
+//! Portable Rust wrappers over `r3_host_try` and `sift_bm25_host_op` for spool, LZ4,
+//! cursor/walk callbacks, and knobs/phase visits.
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::{call_op, call_op_ok};
-use crate::bm25_engine::SiftAnalyzerConfig;
-use crate::bm25_engine::bmw128::SiftLive2BoundEntryC;
+use super::{call_op_ok, host_try_out, host_try_void};
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::livebounds_api::CSiftLive2BoundsHdr;
 use crate::flip1_bm25::{SiftCur, SiftSegEntry, SiftTermInfo};
 use crate::r3_bm25_ffi::runs::CSiftSpoolRef;
-use crate::r3_bm25_ffi::seg_abi::{
-    CItemPointerData, CSiftDocSBRef, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData,
-    CSiftSegHeaderData, CSiftSegment, CSiftSpoolPool, CSiftStreamReader,
-};
+use crate::r3_bm25_ffi::seg_abi::CSiftSpoolPool;
 
-/* ---- Spool & LZ4 (op 20..21) ---- */
+unsafe extern "C" {
+    fn sift_spool_len(sp: *const c_void) -> u64;
+    fn sift_spool_begin() -> *mut c_void;
+    fn sift_spool_budget(budget: usize) -> *mut c_void;
+    fn sift_spool_write(sp: *mut c_void, data: *const c_void, len: usize);
+    fn sift_spool_read(sp: *mut c_void, dst: *mut c_void, len: usize);
+    fn sift_spool_seek(sp: *mut c_void, pos: u64);
+    fn sift_spool_rewind(sp: *mut c_void);
+    fn sift_spool_close(sp: *mut c_void);
+    fn sift_spool_arena_free(arena: *mut c_void) -> usize;
+    fn sift_spool_shared(arena: *mut c_void, fs: *mut c_void, name: *const c_char) -> *mut c_void;
+    fn sift_spool_limit_resident(sp: *mut c_void, bytes: usize);
+    fn sift_spool_open(
+        arena: *mut c_void,
+        fs: *mut c_void,
+        name: *const c_char,
+        r: CSiftSpoolRef,
+    ) -> *mut c_void;
+    fn sift_spool_delete(arena: *mut c_void, fs: *mut c_void, name: *const c_char, r: CSiftSpoolRef);
+    fn sift_spool_spilled(sp: *const c_void) -> bool;
+    fn sift_spool_resident(r: CSiftSpoolRef) -> usize;
+    fn sift_spool_pool(pool: *mut CSiftSpoolPool) -> *mut c_void;
+    fn sift_spool_export(sp: *mut c_void) -> CSiftSpoolRef;
+}
+
+/* ---- Spool (direct C calls under r3_host_try) & LZ4 (op 21) ---- */
 
 #[inline]
 pub(crate) unsafe fn r3_host_spool_len(s: *const c_void) -> u64 {
-    unsafe { call_op_ok(20, 0, |c| c.p[0] = s.cast_mut()) }.u[0]
+    unsafe { sift_spool_len(s) }
 }
 
 #[inline]
@@ -31,11 +49,7 @@ pub(crate) unsafe fn r3_host_spool_begin(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { call_op(20, 1, |_| {}, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[0] };
-    }
-    st
+    unsafe { host_try_out(out, err, || sift_spool_begin()) }
 }
 
 #[inline]
@@ -44,11 +58,7 @@ pub(crate) unsafe fn r3_host_spool_budget(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { call_op(20, 2, |c| c.u[0] = bytes as u64, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[0] };
-    }
-    st
+    unsafe { host_try_out(out, err, || sift_spool_budget(bytes)) }
 }
 
 #[inline]
@@ -58,19 +68,7 @@ pub(crate) unsafe fn r3_host_spool_write(
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        call_op(
-            20,
-            3,
-            |c| {
-                c.p[0] = s;
-                c.p[1] = src.cast_mut();
-                c.u[0] = bytes as u64;
-            },
-            err,
-        )
-        .0
-    }
+    unsafe { host_try_void(err, || sift_spool_write(s, src, bytes)) }
 }
 
 #[inline]
@@ -80,19 +78,7 @@ pub(crate) unsafe fn r3_host_spool_read(
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        call_op(
-            20,
-            4,
-            |c| {
-                c.p[0] = s;
-                c.p[1] = dst;
-                c.u[0] = bytes as u64;
-            },
-            err,
-        )
-        .0
-    }
+    unsafe { host_try_void(err, || sift_spool_read(s, dst, bytes)) }
 }
 
 #[inline]
@@ -101,35 +87,25 @@ pub(crate) unsafe fn r3_host_spool_seek(
     off: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        call_op(
-            20,
-            5,
-            |c| {
-                c.p[0] = s;
-                c.u[0] = off;
-            },
-            err,
-        )
-        .0
-    }
+    unsafe { host_try_void(err, || sift_spool_seek(s, off)) }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_host_spool_rewind(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { call_op(20, 6, |c| c.p[0] = s, err).0 }
+    unsafe { host_try_void(err, || sift_spool_rewind(s)) }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_host_spool_close(s: *mut c_void) {
     if !s.is_null() {
-        let _ = unsafe { call_op_ok(20, 7, |c| c.p[0] = s) };
+        let mut eb = SiftErrBuf::zeroed();
+        let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_close(s)) };
     }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_host_spool_arena_free(arena: *mut c_void) -> usize {
-    unsafe { call_op_ok(20, 8, |c| c.p[0] = arena) }.u[0] as usize
+    unsafe { sift_spool_arena_free(arena) }
 }
 
 #[inline]
@@ -140,32 +116,13 @@ pub(crate) unsafe fn r3_host_spool_shared_named(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe {
-        call_op(
-            20,
-            9,
-            |c| {
-                c.p[0] = arena;
-                c.p[1] = fileset;
-                c.p[2] = name.cast_mut().cast();
-            },
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[3] };
-    }
-    st
+    unsafe { host_try_out(out, err, || sift_spool_shared(arena, fileset, name)) }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_host_spool_limit_resident(sp: *mut c_void, limit: usize) {
-    let _ = unsafe {
-        call_op_ok(20, 10, |c| {
-            c.p[0] = sp;
-            c.u[0] = limit as u64;
-        })
-    };
+    let mut eb = SiftErrBuf::zeroed();
+    let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_limit_resident(sp, limit)) };
 }
 
 #[inline]
@@ -177,23 +134,7 @@ pub(crate) unsafe fn r3_host_spool_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe {
-        call_op(
-            20,
-            11,
-            |c| {
-                c.p[0] = arena;
-                c.p[1] = fileset;
-                c.p[2] = name.cast_mut().cast();
-                c.p[3] = (&raw const storage).cast_mut().cast();
-            },
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[4] };
-    }
-    st
+    unsafe { host_try_out(out, err, || sift_spool_open(arena, fileset, name, storage)) }
 }
 
 #[inline]
@@ -203,24 +144,22 @@ pub(crate) unsafe fn r3_host_spool_delete(
     name: *const c_char,
     storage: CSiftSpoolRef,
 ) {
+    let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        call_op_ok(20, 12, |c| {
-            c.p[0] = arena;
-            c.p[1] = fileset;
-            c.p[2] = name.cast_mut().cast();
-            c.p[3] = (&raw const storage).cast_mut().cast();
+        host_try_void(&raw mut eb, || {
+            sift_spool_delete(arena, fileset, name, storage)
         })
     };
 }
 
 #[inline]
 pub(crate) unsafe fn r3_host_spool_spilled(sp: *const c_void) -> bool {
-    unsafe { call_op_ok(20, 13, |c| c.p[0] = sp.cast_mut()) }.b[0]
+    unsafe { sift_spool_spilled(sp) }
 }
 
 #[inline]
 pub(crate) unsafe fn r3_host_spool_resident(storage: CSiftSpoolRef) -> usize {
-    unsafe { call_op_ok(20, 14, |c| c.p[0] = (&raw const storage).cast_mut().cast()) }.u[0] as usize
+    unsafe { sift_spool_resident(storage) }
 }
 
 #[inline]
@@ -229,11 +168,7 @@ pub(crate) unsafe fn r3_seg_spool_pool(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = unsafe { call_op(20, 15, |c| c.p[0] = pool.cast(), err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[1] };
-    }
-    st
+    unsafe { host_try_out(out, err, || sift_spool_pool(pool)) }
 }
 
 #[inline]
@@ -251,18 +186,7 @@ pub(crate) unsafe fn r3_runs_spool_export(
     out: *mut CSiftSpoolRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        call_op(
-            20,
-            16,
-            |c| {
-                c.p[0] = sp;
-                c.p[1] = out.cast();
-            },
-            err,
-        )
-        .0
-    }
+    unsafe { host_try_out(out, err, || sift_spool_export(sp)) }
 }
 
 #[inline]
@@ -311,7 +235,7 @@ pub(crate) unsafe fn r3_host_lz4_decompress(
     .i[3] as c_int
 }
 
-/* ---- Cursor, pos, walk, postw callbacks (op 14, 22, 31, 32) ---- */
+/* ---- Cursor, pos, walk callbacks (direct under r3_host_try) ---- */
 
 #[inline]
 pub(crate) unsafe extern "C" fn r3_cur_seek_ext_try(
@@ -320,21 +244,12 @@ pub(crate) unsafe extern "C" fn r3_cur_seek_ext_try(
     out: *mut *const SiftGrp,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, res) = unsafe {
-        call_op(
-            14,
-            6,
-            |x| {
-                x.p[0] = c.cast();
-                x.u[0] = u64::from(target);
-            },
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = res.p[1].cast() };
+    unsafe {
+        host_try_out(out, err, || match (*c).seek {
+            Some(f) => f(c, target),
+            None => ptr::null(),
+        })
     }
-    st
 }
 
 #[inline]
@@ -345,22 +260,12 @@ pub(crate) unsafe extern "C" fn r3_cur_locate_try(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, res) = unsafe {
-        call_op(
-            14,
-            7,
-            |x| {
-                x.p[0] = c.cast();
-                x.u[0] = u64::from(start);
-                x.u[1] = u64::from(target);
-            },
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = res.u[2] as u32 };
+    unsafe {
+        host_try_out(out, err, || match (*c).u.gr.locate {
+            Some(f) => f(c, start, target),
+            None => 0,
+        })
     }
-    st
 }
 
 #[inline]
@@ -371,22 +276,12 @@ pub(crate) unsafe extern "C" fn r3_cur_group_read_try(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, res) = unsafe {
-        call_op(
-            14,
-            8,
-            |x| {
-                x.p[0] = c.cast();
-                x.u[0] = off;
-                x.u[1] = u64::from(len);
-            },
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = res.p[1].cast() };
+    unsafe {
+        host_try_out(out, err, || match (*c).group_read {
+            Some(f) => f(c, off, len),
+            None => ptr::null(),
+        })
     }
-    st
 }
 
 #[inline]
@@ -397,17 +292,11 @@ pub(crate) unsafe extern "C" fn r3_cur_group_peek_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        call_op(
-            14,
-            9,
-            |x| {
-                x.p[0] = c.cast_mut().cast();
-                x.u[0] = off;
-                x.p[1] = out.cast();
-            },
-            err,
-        )
-        .0
+        host_try_void(err, || {
+            if let Some(f) = (*c).group_peek {
+                f(c, off, out);
+            }
+        })
     }
 }
 
@@ -439,16 +328,7 @@ pub(crate) unsafe fn r3_host_walk_visit_try(
     let Some(f) = cb else {
         return SiftStatus::Ok;
     };
-    let p = [
-        f as *mut c_void,
-        arg,
-        term.cast_mut().cast(),
-        info.cast_mut().cast(),
-        keys.cast_mut().cast(),
-        tf.cast_mut().cast(),
-        dl.cast_mut().cast(),
-    ];
-    unsafe { super::host_call(14, 10, &p, &[i64::from(len), i64::from(n)], &[], &[], err).0 }
+    unsafe { host_try_void(err, || f(arg, term, len, info, keys, tf, dl, n)) }
 }
 
 #[inline]
@@ -459,18 +339,7 @@ pub(crate) unsafe fn r3_host_call_mostly_dead_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        super::host_call_bool(
-            14,
-            11,
-            &[cb as *mut c_void, index, e.cast_mut().cast()],
-            &[],
-            &[],
-            &[],
-            out,
-            err,
-        )
-    }
+    unsafe { host_try_out(out, err, || cb(index, e)) }
 }
 
 #[inline]

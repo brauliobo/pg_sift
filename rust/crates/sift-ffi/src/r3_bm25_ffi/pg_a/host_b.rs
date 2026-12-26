@@ -174,8 +174,6 @@ unsafe extern "C" {
         a: *mut Bm25aCall,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_wt_finish(wt: *mut c_void);
-    fn sift_par_worker_end(w: *mut c_void);
     #[cfg(feature = "testing")]
     static sift_test_blob_max: c_int;
     #[cfg(feature = "testing")]
@@ -191,58 +189,109 @@ unsafe extern "C" {
         reltuples_out: *mut f64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn bm25a_build_home_merge_progress(
-        home: *mut c_void,
-        set_cb: bool,
-        cb: Option<unsafe extern "C" fn(u64, u64)>,
-        done_out: *mut u64,
-        total_out: *mut u64,
-        add_total: u64,
-    );
-    pub(crate) fn bm25a_build_par_adopt_runs_try(
-        ldr: *mut c_void,
-        cxt: *mut c_void,
-        emit: unsafe extern "C" fn(*mut c_void, *mut c_void),
-        emit_ctx: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn bm25a_build_unique_part_read_try(
-        shared: *mut c_void,
-        source: c_int,
-        part: c_int,
-        cb: unsafe extern "C" fn(*mut c_void, u64, u32, u16) -> SiftStatus,
-        cb_ctx: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn bm25a_extract_analyze_source_try(
-        an: *mut c_void,
-        len: c_int,
-        read_cb: unsafe extern "C" fn(*mut c_void, c_int, *mut u8, c_int),
-        read_arg: *mut c_void,
-        emit_cb: unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool),
-        emit_arg: *mut c_void,
-        dl_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn bm25a_ranges_exec_write_try(
-        shared: *mut c_void,
-        pcxt: *mut c_void,
-        index: *mut c_void,
-        wt: *mut c_void,
-        runs: *mut *mut c_void,
-        nruns: c_int,
-        spool: bool,
-        has_attrs: bool,
-        ncuts: c_int,
-        writers: c_int,
-        seg_gen: u64,
-        sref: *const CSiftScoreRef,
-        plan_opaque: *mut c_void,
-        progress_cb: unsafe extern "C" fn(*mut c_void, u64),
-        progress_arg: *mut c_void,
-        entry_out: *mut SiftSegEntry,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn bm25a_extract_analyze_source_try(
+    an: *mut c_void,
+    len: c_int,
+    read_cb: unsafe extern "C" fn(*mut c_void, c_int, *mut u8, c_int),
+    read_arg: *mut c_void,
+    emit_cb: unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool),
+    emit_arg: *mut c_void,
+    dl_out: *mut u32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::extract_analyze_source_rs(
+            an, len, read_cb, read_arg, emit_cb, emit_arg, dl_out, err,
+        )
+    }
+}
+
+pub(crate) unsafe fn bm25a_build_home_merge_progress(
+    home: *mut c_void,
+    set_cb: bool,
+    cb: Option<unsafe extern "C" fn(u64, u64)>,
+    done_out: *mut u64,
+    total_out: *mut u64,
+    add_total: u64,
+) {
+    // SAFETY: delegates to direct Rust `CRunHome` accessor.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::build_home_merge_progress_rs(
+            home, set_cb, cb, done_out, total_out, add_total,
+        );
+    }
+}
+pub(crate) unsafe fn bm25a_build_par_adopt_runs_try(
+    ldr: *mut c_void,
+    cxt: *mut c_void,
+    emit: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    emit_ctx: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: delegates to Rust run adoption.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::build_par_adopt_runs_rs(ldr, cxt, emit, emit_ctx, err)
+    }
+}
+pub(crate) unsafe fn bm25a_build_unique_part_read_try(
+    shared: *mut c_void,
+    source: c_int,
+    part: c_int,
+    cb: unsafe extern "C" fn(*mut c_void, u64, u32, u16) -> SiftStatus,
+    cb_ctx: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: delegates to Rust unique partition reader.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::build_unique_part_read_rs(
+            shared, source, part, cb, cb_ctx, err,
+        )
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn bm25a_ranges_exec_write_try(
+    shared: *mut c_void,
+    pcxt: *mut c_void,
+    index: *mut c_void,
+    wt: *mut c_void,
+    runs: *mut *mut c_void,
+    nruns: c_int,
+    spool: bool,
+    has_attrs: bool,
+    ncuts: c_int,
+    writers: c_int,
+    seg_gen: u64,
+    sref: *const CSiftScoreRef,
+    _plan_opaque: *mut c_void,
+    progress_cb: unsafe extern "C" fn(*mut c_void, u64),
+    progress_arg: *mut c_void,
+    entry_out: *mut SiftSegEntry,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: delegates to Rust range write/stream/stitch orchestrator.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::ranges_exec_write_rs(
+            shared,
+            pcxt,
+            index,
+            wt,
+            runs,
+            nruns,
+            spool,
+            has_attrs,
+            ncuts,
+            writers,
+            seg_gen,
+            sref,
+            progress_cb,
+            progress_arg,
+            entry_out,
+            err,
+        )
+    }
 }
 
 use crate::core_runtime::spool_ffi::sift_spool_arena_size;
@@ -279,9 +328,8 @@ pub(crate) unsafe fn bm25a_build_index_info_concurrent(info: *mut c_void) -> boo
     unsafe { bld_nf(2, a).b[0] }
 }
 pub(crate) unsafe fn bm25a_build_forget_file(index: *mut c_void) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = index;
-    unsafe { bld_nf(3, a) };
+    // SAFETY: delegates to direct Rust cache drop helpers.
+    unsafe { crate::r3_bm25_ffi::pg_a::ranges_exec::build_forget_file_rs(index) };
 }
 pub(crate) unsafe fn bm25a_build_progress_start_try(
     heap: *mut c_void,
@@ -289,26 +337,19 @@ pub(crate) unsafe fn bm25a_build_progress_start_try(
     reltuples: f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = heap;
-    a.p[1] = index;
-    a.f[0] = reltuples;
-    unsafe { bm25a_leaf_build(4, &mut a, err) }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::build_progress_start_rs(heap, index, reltuples, err)
+    }
 }
 pub(crate) unsafe fn bm25a_build_progress_phase_try(
     phase: c_int,
     is_worker: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.i[0] = i64::from(phase);
-    a.b[0] = is_worker;
-    unsafe { bm25a_leaf_build(5, &mut a, err) }
+    unsafe { crate::r3_bm25_ffi::pg_a::core_exec::build_progress_phase_rs(phase, is_worker, err) }
 }
 pub(crate) unsafe fn bm25a_build_progress_docs(delta: u64) {
-    let mut a = Bm25aCall::default();
-    a.u[0] = delta;
-    unsafe { bld_nf(6, a) };
+    unsafe { crate::r3_bm25_ffi::pg_a::core_exec::build_progress_docs_rs(delta) };
 }
 pub(crate) unsafe fn bm25a_build_progress_merge_try(
     done: u64,
@@ -316,11 +357,9 @@ pub(crate) unsafe fn bm25a_build_progress_merge_try(
     is_worker: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.u[0] = done;
-    a.u[1] = total;
-    a.b[0] = is_worker;
-    unsafe { bm25a_leaf_build(7, &mut a, err) }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::build_progress_merge_rs(done, total, is_worker, err)
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_progress_write_try(
@@ -333,12 +372,18 @@ pub(crate) unsafe fn bm25a_build_progress_write_try(
     is_init: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.b[0] = scanned;
-    a.b[1] = is_worker;
-    a.b[2] = is_init;
-    a.u = [write_docs, written, write_blocks, step_docs, 0, 0];
-    unsafe { bm25a_leaf_build(8, &mut a, err) }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::build_progress_write_rs(
+            scanned,
+            is_worker,
+            write_docs,
+            written,
+            write_blocks,
+            step_docs,
+            is_init,
+            err,
+        )
+    }
 }
 pub(crate) unsafe fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
     crate::r3_core_ffi::progress_ops::sift_progress_build_mem(
@@ -353,12 +398,9 @@ pub(crate) unsafe fn bm25a_build_progress_end(
     nsegs: c_int,
     elapsed_us: i64,
 ) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = index;
-    a.f[0] = docs;
-    a.i[0] = i64::from(nsegs);
-    a.i[1] = elapsed_us;
-    unsafe { bld_nf(10, a) };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::build_progress_end_rs(index, docs, nsegs, elapsed_us)
+    };
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_inv_create_try(
@@ -596,17 +638,17 @@ pub(crate) unsafe fn bm25a_build_wt_begin_try(
     out_wt: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = index;
-    a.p[1] = analyzer_cfg.cast_mut().cast();
-    a.b[0] = init_only;
-    a.u[0] = bulk_pages_bytes as u64;
-    a.u[1] = u64::from(analyzer_hash);
-    let st = unsafe { bm25a_leaf_build(24, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_wt = a.p[2] };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::build_wt_begin_rs(
+            index,
+            init_only,
+            bulk_pages_bytes,
+            analyzer_hash,
+            analyzer_cfg,
+            out_wt,
+            err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_build_wt_finish_try(
     wt: *mut c_void,
@@ -614,7 +656,7 @@ pub(crate) unsafe fn bm25a_build_wt_finish_try(
 ) -> SiftStatus {
     unsafe {
         crate::r3_bm25_ffi::pg_a::guarded_status(err, || {
-            sift_wt_finish(wt);
+            crate::r3_core_ffi::crt::io_stream::sift_wt_finish(wt);
         })
     }
 }
@@ -653,28 +695,24 @@ pub(crate) unsafe fn bm25a_build_home_init_try(
     out_home: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = cxt;
-    a.p[1] = shared;
-    a.i[0] = i64::from(worker);
-    a.u[0] = resident_budget as u64;
-    let st = unsafe { bm25a_leaf_build(28, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_home = a.p[2] };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::build_home_init_rs(
+            cxt,
+            shared,
+            worker,
+            resident_budget,
+            out_home,
+            err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_build_run_meta(run: *const c_void, out: *mut Bm25aRunMeta) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = run.cast_mut();
-    a.p[1] = out.cast();
-    unsafe { bld_nf(29, a) };
+    // SAFETY: reads directly from `CSiftRun`.
+    unsafe { crate::r3_bm25_ffi::pg_a::ranges_exec::build_run_meta_rs(run, out) };
 }
 pub(crate) unsafe fn bm25a_build_run_set_level(run: *mut c_void, level: i32) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = run;
-    a.i[0] = i64::from(level);
-    unsafe { bld_nf(30, a) };
+    // SAFETY: sets `level` directly on `CSiftRun`.
+    unsafe { crate::r3_bm25_ffi::pg_a::ranges_exec::build_run_set_level_rs(run, level) };
 }
 pub(crate) unsafe fn bm25a_build_merge_limits(
     budget: usize,
@@ -771,17 +809,11 @@ pub(crate) unsafe fn bm25a_build_mem_tracker_try(
     out_tr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.i[0] = i64::from(op);
-    a.i[1] = i64::from(slot);
-    a.p[0] = arg1;
-    a.p[1] = arg2.cast_mut().cast();
-    a.u[0] = budget as u64;
-    let st = unsafe { bm25a_leaf_build(35, &mut a, err) };
-    if st == SiftStatus::Ok && !out_tr.is_null() {
-        unsafe { *out_tr = a.p[2] };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::build_mem_tracker_rs(
+            op, arg1, arg2, budget, slot, out_tr, err,
+        )
     }
-    st
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_par_enter_setup_try(
@@ -798,30 +830,18 @@ pub(crate) unsafe fn bm25a_build_par_enter_setup_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        leaf_try(
-            bm25a_leaf_build,
-            36,
+        crate::r3_bm25_ffi::pg_a::core_exec_b::build_par_enter_setup_rs(
+            heap,
+            index,
+            info,
+            nworkers,
+            scan_budget,
+            f21,
+            lay,
+            out_ldr,
+            out_shared,
+            out_pcxt,
             err,
-            |a| {
-                a.p = [
-                    heap,
-                    index,
-                    info,
-                    lay.cast_mut().cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                ];
-                a.i[0] = i64::from(nworkers);
-                a.u[0] = scan_budget as u64;
-                a.b[0] = f21;
-            },
-            |a| {
-                *out_ldr = a.p[4];
-                *out_shared = a.p[5];
-                *out_pcxt = a.p[6];
-            },
         )
     }
 }
@@ -832,17 +852,15 @@ pub(crate) unsafe fn bm25a_build_par_scan_end_try(
     out_spool_ref_sz: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = heap;
-    a.b[0] = concurrent;
-    let st = unsafe { bm25a_leaf_build(37, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_scan_end = a.u[0] as usize;
-            *out_spool_ref_sz = a.u[1] as usize;
-        }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec_b::build_par_scan_end_rs(
+            heap,
+            concurrent,
+            out_scan_end,
+            out_spool_ref_sz,
+            err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_build_spool_arena_size(budget: usize) -> usize {
     unsafe { sift_spool_arena_size(budget) }
@@ -876,21 +894,18 @@ pub(crate) unsafe fn bm25a_build_par_hand_over_try(
     nruns: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared;
-    a.p[1] = part;
-    a.p[2] = runs.cast();
-    a.i[0] = i64::from(worker);
-    a.i[1] = i64::from(nruns);
-    unsafe { bm25a_leaf_build(42, &mut a, err) }
+    // SAFETY: delegates to Rust run manifest writer.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::build_par_hand_over_rs(
+            shared, part, worker, runs, nruns, err,
+        )
+    }
 }
 pub(crate) unsafe fn bm25a_build_par_wait_end_try(
     ldr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = ldr;
-    unsafe { bm25a_leaf_build(43, &mut a, err) }
+    unsafe { crate::r3_bm25_ffi::pg_a::core_exec::build_par_wait_end_rs(ldr, err) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_worker_begin_try(
@@ -923,9 +938,7 @@ pub(crate) unsafe fn bm25a_build_worker_begin_try(
     st
 }
 pub(crate) unsafe fn bm25a_build_worker_signal_scanned(shared: *mut c_void) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared;
-    unsafe { bld_nf(45, a) };
+    unsafe { crate::r3_bm25_ffi::pg_a::core_exec::build_worker_signal_scanned_rs(shared) };
 }
 pub(crate) unsafe fn bm25a_build_worker_end_try(
     w: *mut c_void,
@@ -933,7 +946,7 @@ pub(crate) unsafe fn bm25a_build_worker_end_try(
 ) -> SiftStatus {
     unsafe {
         crate::r3_bm25_ffi::pg_a::guarded_status(err, || {
-            sift_par_worker_end(w);
+            crate::r3_core_ffi::crt::worker_par::sift_par_worker_end(w);
         })
     }
 }
@@ -949,16 +962,12 @@ pub(crate) unsafe fn bm25a_build_unique_spool_write_try(
     off: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared;
-    a.p[1] = cxt;
-    a.p[2] = spool_slot.cast();
-    a.i[0] = i64::from(worker);
-    a.i[1] = i64::from(part);
-    a.u[0] = key;
-    a.u[1] = u64::from(blk);
-    a.u[2] = u64::from(off);
-    unsafe { bm25a_leaf_build(47, &mut a, err) }
+    // SAFETY: delegates to Rust unique key spool writer.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::build_unique_spool_write_rs(
+            shared, cxt, worker, part, spool_slot, key, blk, off, err,
+        )
+    }
 }
 pub(crate) unsafe fn bm25a_build_unique_spool_export_try(
     shared: *mut c_void,
@@ -967,12 +976,12 @@ pub(crate) unsafe fn bm25a_build_unique_spool_export_try(
     spool: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = shared;
-    a.p[1] = spool;
-    a.i[0] = i64::from(worker);
-    a.i[1] = i64::from(part);
-    unsafe { bm25a_leaf_build(48, &mut a, err) }
+    // SAFETY: delegates to Rust unique key spool export.
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::ranges_exec::build_unique_spool_export_rs(
+            shared, worker, part, spool, err,
+        )
+    }
 }
 
 /* ---- Extract & Ranges leaves (bm25a_leaf_extract, bm25a_leaf_ranges) ---- */

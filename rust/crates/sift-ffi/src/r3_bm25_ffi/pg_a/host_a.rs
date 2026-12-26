@@ -192,11 +192,6 @@ impl Default for Bm25aSupportInfo {
 }
 
 unsafe extern "C" {
-    pub(crate) fn bm25a_call_try(
-        cb: unsafe extern "C" fn(*mut c_void),
-        ctx: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(crate) fn bm25a_leaf_sys(op: c_int, a: *mut Bm25aCall, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn bm25a_ts_register_hooks(
         inval_cb: unsafe extern "C" fn(u64, c_int, u32),
@@ -224,8 +219,6 @@ unsafe extern "C" {
     fn sift_vis_nblocks(heap: *mut c_void) -> u32;
     fn RelationGetNumberOfBlocksInFork(relation: *mut c_void, fork_num: c_int) -> u32;
     fn tbm_add_page(tbm: *mut c_void, pageno: u32);
-    fn sift_cache_room(bytes: usize) -> bool;
-    fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut SiftAnalyzerConfig);
     fn cstring_to_text_with_len(s: *const c_char, len: c_int) -> *mut c_void;
 }
 
@@ -472,18 +465,7 @@ pub(crate) unsafe fn bm25a_table_open_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        leaf_try(
-            bm25a_leaf_sys,
-            29,
-            err,
-            |a| {
-                a.u[0] = u64::from(oid);
-                a.b[0] = must_exist;
-            },
-            |a| *out = a.p[0],
-        )
-    }
+    unsafe { crate::r3_bm25_ffi::pg_a::core_exec::table_open_rs(oid, must_exist, out, err) }
 }
 pub(crate) unsafe fn bm25a_table_close(rel: *mut c_void, keep_lock: bool) {
     unsafe { table_close(rel, if keep_lock { 0 } else { 1 }) };
@@ -575,7 +557,10 @@ pub(crate) unsafe fn bm25a_analyzer_cfg_lookup_try(
 ) -> SiftStatus {
     unsafe {
         crate::r3_bm25_ffi::pg_a::guarded_status(err, || {
-            sift_analyzer_config_lookup_index(indexoid, cfg);
+            crate::r3_core_ffi::crt::sql_misc::sift_analyzer_config_lookup_index(
+                indexoid,
+                cfg.cast(),
+            );
         })
     }
 }
@@ -734,28 +719,16 @@ pub(crate) unsafe fn bm25a_am_bitmap_setup_try(
     errctx_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = scan;
-    a.p[1] = cxt;
-    let st = unsafe { bm25a_leaf_sys(58, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *st_out = a.p[2];
-            *errctx_out = a.p[3];
-        }
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::am_bitmap_open_rs(scan, cxt, st_out, errctx_out, err)
     }
-    st
 }
 pub(crate) unsafe fn bm25a_am_bitmap_teardown(
     st: *mut c_void,
     errctx: *mut c_void,
     elapsed_us: i64,
 ) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = st;
-    a.p[1] = errctx;
-    a.i[0] = elapsed_us;
-    unsafe { sys_nf(59, a) };
+    unsafe { crate::r3_bm25_ffi::pg_a::core_exec::scan_close_state_rs(st, errctx, elapsed_us) };
 }
 pub(crate) unsafe fn bm25a_am_build_query_try(
     st: *mut c_void,
@@ -765,16 +738,16 @@ pub(crate) unsafe fn bm25a_am_build_query_try(
     out_q: *mut *mut SiftQuery,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = st;
-    a.b[0] = columns;
-    a.i[0] = i64::from(attno);
-    a.u[0] = arg;
-    let rc = unsafe { bm25a_leaf_sys(60, &mut a, err) };
-    if rc == SiftStatus::Ok {
-        unsafe { *out_q = a.p[1].cast() };
+    unsafe {
+        crate::r3_bm25_ffi::pg_a::core_exec::scan_compile_query_rs(
+            st,
+            arg,
+            columns,
+            c_int::from(attno),
+            out_q.cast(),
+            err,
+        )
     }
-    rc
 }
 pub(crate) unsafe fn bm25a_am_iter_begin_try(
     st: *mut c_void,
@@ -881,7 +854,7 @@ pub(crate) unsafe fn bm25a_ts_dict_lexize_try(
     unsafe { bm25a_leaf_sys(67, &mut a, err) }
 }
 pub(crate) unsafe fn bm25a_ts_cache_room(bytes: usize) -> bool {
-    unsafe { sift_cache_room(bytes) }
+    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_room(bytes) }
 }
 pub(crate) unsafe fn bm25a_ts_cache_tick() -> u64 {
     crate::r3_core_ffi::cachebudget_evict::sift_cache_tick()
