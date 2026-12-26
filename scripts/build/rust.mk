@@ -43,10 +43,7 @@ endif
 ifeq ($(SIFT_RS_PREBUILT),)
 SIFT_RS_SRCS := $(SIFT_RUST_DIR)/Cargo.toml $(SIFT_RUST_DIR)/Cargo.lock \
                 $(SIFT_RUST_DIR)/.cargo/config.toml \
-                $(wildcard $(SIFT_RUST_DIR)/crates/*/Cargo.toml \
-                           $(SIFT_RUST_DIR)/crates/*/src/*.rs \
-                           $(SIFT_RUST_DIR)/crates/*/src/*/*.rs \
-                           $(SIFT_RUST_DIR)/crates/*/src/*/*/*.rs)
+                $(shell find $(SIFT_RUST_DIR)/crates -name '*.rs' -o -name Cargo.toml)
 
 $(SIFT_RS_FLAGS_STAMP): FORCE
 	@mkdir -p $(@D)

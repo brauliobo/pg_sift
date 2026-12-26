@@ -580,6 +580,12 @@ pub extern "C" fn sift_par_pool_busy() -> bool {
     pool().busy_flag.load(Ordering::Acquire)
 }
 
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_par_pool_live() -> c_int {
+    pool().mu.lock().unwrap_or_else(|e| e.into_inner()).live
+}
+
 pub(crate) extern "C" fn sift_rs_par_pool_before_shmem_exit() {
     let p = pool();
     if p.busy_flag.load(Ordering::Acquire) {

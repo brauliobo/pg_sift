@@ -143,6 +143,18 @@ struct SlotStateRs {
     decoded_ahead: [u64; WANT_WORDS],
     has_want: bool,
     want_mask: [u64; WANT_WORDS],
+    owner: *mut c_void,
+}
+
+impl Drop for SlotStateRs {
+    fn drop(&mut self) {
+        self.drop_part_map();
+        for f in self.frames.drain(..) {
+            if !f.is_null() {
+                unsafe { sift_f2_gcache_frame_free(f) };
+            }
+        }
+    }
 }
 
 impl SlotStateRs {

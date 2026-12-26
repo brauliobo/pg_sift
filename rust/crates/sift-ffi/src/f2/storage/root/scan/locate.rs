@@ -189,6 +189,15 @@ impl TidCache {
     }
 }
 
+impl Drop for TidCache {
+    fn drop(&mut self) {
+        for p in self.lru.drain(..) {
+            // SAFETY: every `lru` pointer was made by `Box::into_raw` and is owned by the cache.
+            unsafe { drop(Box::from_raw(p)) };
+        }
+    }
+}
+
 thread_local! {
     static TIDS: RefCell<TidCache> = RefCell::new(TidCache::new());
 }

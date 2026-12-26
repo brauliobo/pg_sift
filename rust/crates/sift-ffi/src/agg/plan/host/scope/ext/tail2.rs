@@ -177,8 +177,8 @@ pub(crate) fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError
             }
             9 => {
                 let q = a.p[0];
-                let kind = list_q(2, q, 0, ptr::null_mut(), 0) as i64;
-                let att = list_q(2, q, 1, ptr::null_mut(), 0) as i64;
+                let kind = int_val(q, 0) as i64;
+                let att = int_val(q, 1) as i64;
                 let ops = u2p(tfn(
                     27,
                     sift_store_ops_require as *mut c_void,
@@ -207,7 +207,7 @@ pub(crate) fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError
                         &[a.u[1], u64::from(a.u[2] != 0), att as u64, p2u(l1)],
                     )? as i64
                 } else {
-                    list_q(2, q, 2, ptr::null_mut(), 0) as i64
+                    int_val(q, 2)
                 };
                 let nk_ptr = a.p[2].cast::<c_int>();
                 let idx = unsafe {
@@ -220,13 +220,13 @@ pub(crate) fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError
                     ptr::write_bytes(sk.cast::<u8>(), 0, struct_size(SZ_SCANKEYDATA) as usize)
                 };
                 let (strat, arg) = if key.is_null() {
-                    let st = list_q(2, q, 3, ptr::null_mut(), 0);
-                    let nn = list_q(2, q, 4, ptr::null_mut(), 0) as u32 as u64;
+                    let st = int_val(q, 3) as u64;
+                    let nn = u64::from(int_val(q, 4) as u32);
                     (33u64, ((leaf as u64) << 36) | ((st & 0xF) << 32) | nn)
                 } else if kind == 1 {
                     (30u64, cstr_to_text(key)?)
                 } else {
-                    let mask = list_q(2, q, 3, ptr::null_mut(), 0) as u32 as u64;
+                    let mask = int_val(q, 3) as u32 as u64;
                     (32u64, ((leaf as u64) << 16) | mask)
                 };
                 fd_set_batch(
@@ -708,4 +708,13 @@ pub(crate) fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError
         },
         _ => Ok(false),
     }
+}
+
+/// `intVal` of the `i`th `Integer` node of a jsonb key qual.
+fn int_val(q: *mut c_void, i: i64) -> i64 {
+    let mut a = SiftApArgs::default();
+    a.u[0] = 3;
+    a.i[0] = 1;
+    a.p[0] = u2p(list_q(1, q, i, ptr::null_mut(), 0));
+    ap_q(11, &mut a) as i64
 }

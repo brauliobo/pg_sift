@@ -696,7 +696,7 @@ pub(crate) fn plan_statement_impl(
                 }
             }
             if !alt.is_null() {
-                mcxt_switch(cx)?;
+                mcxt_switch(caller)?;
                 let mut ca = SiftPmLeafArgs {
                     p: [
                         pctx,

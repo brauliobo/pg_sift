@@ -1,4 +1,7 @@
 use super::*;
+use crate::f2::storage::common::pg_rs_call;
+use crate::ffi_guard;
+use crate::r3_ajsp_ffi::join_pg_leaf::{pg_drop_owned_slot, pg_own_box};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut c_void) {
@@ -20,7 +23,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut c_void) {
             &mut eb,
         )
     };
-    let st = Box::into_raw(Box::new(SlotStateRs {
+    let state = SlotStateRs {
         rel: ptr::null_mut(),
         store: ptr::null_mut(),
         gb: ptr::null_mut(),
@@ -47,16 +50,25 @@ pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut c_void) {
         decoded_ahead: [0; WANT_WORDS],
         has_want: false,
         want_mask: [0; WANT_WORDS],
-    }));
-    let _ = d2_op(
-        2,
-        &mut CSiftF2PgIo {
-            p1: s,
-            p2: st.cast(),
-            a: 0,
-            ..Default::default()
-        },
-    );
+        owner: ptr::null_mut(),
+    };
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            ffi_guard!(eb, {
+                let (st, owner) = pg_own_box(si.p3 as u64, state)?;
+                (*st).owner = owner;
+                d2_op(
+                    2,
+                    &mut CSiftF2PgIo {
+                        p1: s,
+                        p2: st.cast(),
+                        a: 0,
+                        ..Default::default()
+                    },
+                )
+            })
+        })
+    };
 }
 
 #[unsafe(no_mangle)]
@@ -65,7 +77,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_release(s: *mut c_void) {
     if si.p2.is_null() {
         return;
     }
-    let mut ss = unsafe { Box::from_raw(si.p2.cast::<SlotStateRs>()) };
+    let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
     let _ = d2_op(
         2,
         &mut CSiftF2PgIo {
@@ -77,15 +89,11 @@ pub unsafe extern "C" fn sift_rs_f2_sl_release(s: *mut c_void) {
     );
     ss.drop_epq();
     ss.drop_loc();
-    ss.drop_part_map();
-    for f in ss.frames.drain(..) {
-        if !f.is_null() {
-            unsafe { sift_f2_gcache_frame_free(f) };
-        }
-    }
     if !ss.rowcx.is_null() {
         unsafe { pg_mcxt_delete(ss.rowcx) };
     }
+    let owner = ss.owner;
+    let _ = pg_drop_owned_slot(owner);
 }
 
 #[unsafe(no_mangle)]

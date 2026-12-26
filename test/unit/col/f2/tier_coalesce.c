@@ -199,7 +199,9 @@ main(void)
 	g_get_calls = 0;
 	st = sift_tier_cache_read_batch_staged(c, &be, "obj/p1.siftpart", &ref, warm_reqs, 48, NULL, &err);
 	SIFT_CHECKF(st == SIFT_TIER_OK, "48-chunk second warm pass succeeded");
-	SIFT_CHECKF(g_batch_calls == 0 && g_get_calls == 0, "second warm pass made zero remote fetches");
+	SIFT_CHECKF(g_batch_calls == 0 && g_get_calls == 0, "second warm pass made zero remote fetches (batch=%d get=%d evictions=%llu resident=%llu)",
+				g_batch_calls, g_get_calls, (unsigned long long) sift_tier_cache_stats(c)->evictions,
+				(unsigned long long) sift_tier_cache_stats(c)->resident_chunks);
 	SIFT_CHECKF(sift_tier_cache_stats(c)->hits == hits_before_warm + 48, "48 warm hits recorded (delta=%llu)",
 				(unsigned long long) (sift_tier_cache_stats(c)->hits - hits_before_warm));
 	for (int i = 0; i < 48; i++)

@@ -2,7 +2,7 @@
 //! `cb_core`, `cb_explain`, `cb_pipe`, `cb_prune`, `cb_scan`, `cb_sql_stream`, and `cb_two`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_host::SiftError;
 
@@ -18,6 +18,7 @@ use crate::agg_pwt_ffi::pg_sys::{
     FunctionCall2Coll, MemoryContextDelete, bms_is_member, float_overflow_error, lappend, pstrdup,
 };
 use crate::agg_pwt_ffi::sift_externs::sift_mem_allocset_create;
+use crate::agg1_exec_ffi::abi::CSiftAggVexpr;
 use crate::bm25::pg_b::pg_syms::{InitMaterializedSRF, get_atttypetypmodcoll};
 use crate::pg::externs::get_rel_name;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
@@ -670,7 +671,7 @@ pub(super) fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), S
             Ok(())
         })()),
         43 if a.b0 => Some((|| unsafe {
-            let mut vx = [0u64; 128];
+            let mut vx = MaybeUninit::<CSiftAggVexpr>::uninit();
             a.b0 = c_try(|| {
                 sift_agg_vexpr_quals(
                     mcxt_cur().cast(),

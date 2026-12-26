@@ -623,14 +623,16 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(scan: *mut c_void, s: *mut c_voi
             let old = f2_mcxt_switch(scx);
             let mut vals = [0usize; 32];
             let mut nulls = [true; 32];
-            let get_slot: *mut c_void = rd_off(s, 2368);
-            let (_, sinfo) = f2_ext1(0, 10, get_slot, eb);
-            let sv = sinfo.p[2].cast::<usize>();
-            let sn = sinfo.p[3].cast::<bool>();
-            for j in 0..nret.max(0) as usize {
-                let ra: c_int = rd_off(s, 2080 + j * 4);
-                vals[(ra - 1) as usize] = *sv.add(j + 1);
-                nulls[(ra - 1) as usize] = *sn.add(j + 1);
+            if nret > 0 {
+                let get_slot: *mut c_void = rd_off(s, 2368);
+                let (_, sinfo) = f2_ext1(0, 10, get_slot, eb);
+                let sv = sinfo.p[2].cast::<usize>();
+                let sn = sinfo.p[3].cast::<bool>();
+                for j in 0..nret as usize {
+                    let ra: c_int = rd_off(s, 2080 + j * 4);
+                    vals[(ra - 1) as usize] = *sv.add(j + 1);
+                    nulls[(ra - 1) as usize] = *sn.add(j + 1);
+                }
             }
             if !htup.is_null() {
                 let mut hr = SiftF2AsPgReq::sub(9).p(0, htup);

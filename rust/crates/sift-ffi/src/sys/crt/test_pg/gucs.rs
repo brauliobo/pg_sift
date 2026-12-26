@@ -78,19 +78,18 @@ pub(crate) unsafe fn guc_assign_cb(which: u32, extra: *const c_void) {
     }
 }
 
-fn reg_guc(kind: u32, var_id: u32, name: &str, desc: &str, mut a: SiftCoreTestArgs) {
+fn reg_guc(kind: u32, var_id: u32, name: &str, desc: &'static CStr, mut a: SiftCoreTestArgs) {
     let cn = CString::new(name).unwrap_or_default();
-    let cd = CString::new(desc).unwrap_or_default();
     let mut eb = SiftErrBuf::zeroed();
     a.n[0] = 7;
     a.n[1] = kind;
     a.n[2] = var_id;
     a.p[0] = cn.as_ptr().cast_mut().cast();
-    a.p[1] = cd.as_ptr().cast_mut().cast();
+    a.p[1] = desc.as_ptr().cast_mut().cast();
     let _ = ct_op(5, &mut a, &mut eb);
 }
 
-fn reg_bool(var_id: u32, name: &str, desc: &str, boot: bool) {
+fn reg_bool(var_id: u32, name: &str, desc: &'static CStr, boot: bool) {
     let mut a = SiftCoreTestArgs::default();
     a.b[0] = boot;
     reg_guc(0, var_id, name, desc, a);
@@ -100,7 +99,7 @@ fn reg_bool(var_id: u32, name: &str, desc: &str, boot: bool) {
 fn reg_int(
     var_id: u32,
     name: &str,
-    desc: &str,
+    desc: &'static CStr,
     boot: i32,
     lo: i32,
     hi: i32,
@@ -116,7 +115,7 @@ fn reg_int(
     reg_guc(1, var_id, name, desc, a);
 }
 
-fn reg_real(var_id: u32, name: &str, desc: &str, boot: f64, lo: f64, hi: f64) {
+fn reg_real(var_id: u32, name: &str, desc: &'static CStr, boot: f64, lo: f64, hi: f64) {
     let mut a = SiftCoreTestArgs::default();
     a.u[0] = boot.to_bits();
     a.u[1] = lo.to_bits();
@@ -124,7 +123,7 @@ fn reg_real(var_id: u32, name: &str, desc: &str, boot: f64, lo: f64, hi: f64) {
     reg_guc(2, var_id, name, desc, a);
 }
 
-fn reg_string(var_id: u32, name: &str, desc: &str) {
+fn reg_string(var_id: u32, name: &str, desc: &'static CStr) {
     reg_guc(3, var_id, name, desc, SiftCoreTestArgs::default());
 }
 
@@ -133,47 +132,47 @@ pub extern "C" fn sift_crash_point_gucs() {
     reg_string(
         119,
         "sift.test_crash_point",
-        "Testing: SIGKILL, the WAL flushed, at the first pass of the crash point of this tag (empty = none).",
+        c"Testing: SIGKILL, the WAL flushed, at the first pass of the crash point of this tag (empty = none).",
     );
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_store_test_init() {
-    let bools: &[(u32, &str, &str)] = &[
+    let bools: &[(u32, &str, &CStr)] = &[
         (
             41,
             "sift.test_no_heap_positions",
-            "Testing: promotions and merges take no positions from the heap, as 3.7.0 did.",
+            c"Testing: promotions and merges take no positions from the heap, as 3.7.0 did.",
         ),
         (
             42,
             "sift.test_run_gap",
-            "Testing: every run a segment stream takes is followed by a page taken by another writer.",
+            c"Testing: every run a segment stream takes is followed by a page taken by another writer.",
         ),
         (
             43,
             "sift.test_crash_chain",
-            "Testing: the fault before the nth directory update comes after writing new chain pages.",
+            c"Testing: the fault before the nth directory update comes after writing new chain pages.",
         ),
         (
             44,
             "sift.test_crash_worker",
-            "Testing: sift.test_crash_dir applies to background workers (on) or other processes (off).",
+            c"Testing: sift.test_crash_dir applies to background workers (on) or other processes (off).",
         ),
         (
             45,
             "sift.test_cut_with_standby",
-            "Testing: VACUUM cuts the file even while a standby streams.",
+            c"Testing: VACUUM cuts the file even while a standby streams.",
         ),
     ];
     for &(id, n, d) in bools {
         reg_bool(id, n, d, false);
     }
-    let ints: &[(u32, &str, &str, i32, i32, i32, u64)] = &[
+    let ints: &[(u32, &str, &CStr, i32, i32, i32, u64)] = &[
         (
             91,
             "sift.test_fail_pages",
-            "Testing: pages a promotion or merge writes before it fails (0 = never).",
+            c"Testing: pages a promotion or merge writes before it fails (0 = never).",
             0,
             0,
             i32::MAX,
@@ -182,7 +181,7 @@ pub extern "C" fn sift_store_test_init() {
         (
             92,
             "sift.test_disk_blocks",
-            "Testing: blocks a relation file may grow to before extension fails (0 = never).",
+            c"Testing: blocks a relation file may grow to before extension fails (0 = never).",
             0,
             0,
             i32::MAX,
@@ -191,7 +190,7 @@ pub extern "C" fn sift_store_test_init() {
         (
             93,
             "sift.test_merge_max_kb",
-            "Testing: kB of segments one merge may read (0 = 16 GB).",
+            c"Testing: kB of segments one merge may read (0 = 16 GB).",
             0,
             0,
             i32::MAX,
@@ -200,7 +199,7 @@ pub extern "C" fn sift_store_test_init() {
         (
             94,
             "sift.test_room_segments",
-            "Testing: directory entries from which inserters merge (0 = 112).",
+            c"Testing: directory entries from which inserters merge (0 = 112).",
             0,
             0,
             SIFT_DIR_POLICY_MAX,
@@ -209,7 +208,7 @@ pub extern "C" fn sift_store_test_init() {
         (
             95,
             "sift.test_crash_dir",
-            "Testing: SIGKILL before (n) or after (-n) the nth directory update (0 = never).",
+            c"Testing: SIGKILL before (n) or after (-n) the nth directory update (0 = never).",
             0,
             i32::MIN,
             i32::MAX,
@@ -218,7 +217,7 @@ pub extern "C" fn sift_store_test_init() {
         (
             96,
             "sift.test_crash_kind",
-            "Testing: the fault of sift.test_crash_dir: 0 SIGKILL, 1 ERROR, 2 wait lock.",
+            c"Testing: the fault of sift.test_crash_dir: 0 SIGKILL, 1 ERROR, 2 wait lock.",
             0,
             0,
             2,
@@ -227,7 +226,7 @@ pub extern "C" fn sift_store_test_init() {
         (
             97,
             "sift.test_crash_clear",
-            "Testing: SIGKILL after the nth segment cleared by VACUUM/fold (0 = never).",
+            c"Testing: SIGKILL after the nth segment cleared by VACUUM/fold (0 = never).",
             0,
             0,
             i32::MAX,
@@ -236,7 +235,7 @@ pub extern "C" fn sift_store_test_init() {
         (
             98,
             "sift.test_dir_flat_max",
-            "Testing: entries from which a directory is chained (0 = page capacity).",
+            c"Testing: entries from which a directory is chained (0 = page capacity).",
             0,
             0,
             SIFT_DIR_FLAT_MAX,
@@ -245,7 +244,7 @@ pub extern "C" fn sift_store_test_init() {
         (
             99,
             "sift.test_dir_leaf_max",
-            "Testing: entries per leaf of a chained directory (0 = page capacity).",
+            c"Testing: entries per leaf of a chained directory (0 = page capacity).",
             0,
             0,
             i32::MAX,
@@ -254,7 +253,7 @@ pub extern "C" fn sift_store_test_init() {
         (
             100,
             "sift.test_dir_root_max",
-            "Testing: leaves per root of a chained directory (0 = page capacity).",
+            c"Testing: leaves per root of a chained directory (0 = page capacity).",
             0,
             0,
             i32::MAX,
@@ -263,7 +262,7 @@ pub extern "C" fn sift_store_test_init() {
         (
             101,
             "sift.test_max_extents",
-            "Testing: extents a segment may use (0 = header page capacity).",
+            c"Testing: extents a segment may use (0 = header page capacity).",
             0,
             0,
             i32::MAX,
@@ -280,7 +279,7 @@ pub extern "C" fn sift_handler_test_gucs() {
     reg_int(
         51,
         "sift.grouped_min_df",
-        "Testing: df from which a term's postings are GROUPED rather than LIST.",
+        c"Testing: df from which a term's postings are GROUPED rather than LIST.",
         SIFT_GROUPED_MIN_DF,
         SIFT_INLINE_MAX + 1,
         i32::MAX,
@@ -317,7 +316,7 @@ pub extern "C" fn sift_handler_test_gucs() {
         (24, "sift.test_cleanup_gate"),
     ];
     for &(id, n) in hbools_a {
-        reg_bool(id, n, "Testing GUC.", false);
+        reg_bool(id, n, c"Testing GUC.", false);
     }
     let hbools_b = "25:stay_gate,26:shrink_gate,27:merge_gate,28:worker_gate,29:release_gate,30:export_gate,31:drop_gate,32:build_gate,33:par_gate,34:rebuild_gate,35:intern_gate,36:ahead_cold,37:space_error,38:scope_fail_cold_contrib,39:absorb_live_row,40:scope_force_dense";
     for item in hbools_b.split(',') {
@@ -325,7 +324,7 @@ pub extern "C" fn sift_handler_test_gucs() {
         reg_bool(
             id_s.parse().unwrap(),
             &format!("sift.test_{suf}"),
-            "Testing GUC.",
+            c"Testing GUC.",
             false,
         );
     }
@@ -335,7 +334,7 @@ pub extern "C" fn sift_handler_test_gucs() {
         reg_int(
             id_s.parse().unwrap(),
             &format!("sift.test_{suf}"),
-            "Testing GUC.",
+            c"Testing GUC.",
             0,
             0,
             i32::MAX,
@@ -382,7 +381,7 @@ pub extern "C" fn sift_handler_test_gucs() {
         ),
     ];
     for &(id, n, b, lo, hi, fl) in hints_bounded {
-        reg_int(id, n, "Testing GUC.", b, lo, hi, fl, 0);
+        reg_int(id, n, c"Testing GUC.", b, lo, hi, fl, 0);
     }
 }
 
@@ -391,7 +390,7 @@ pub extern "C" fn sift_memtrack_define_test_gucs() {
     reg_real(
         118,
         "sift.test_mem_budget_scale",
-        "Testing: memory tracker budget scale factor.",
+        c"Testing: memory tracker budget scale factor.",
         1.0,
         0.0001,
         1000.0,
@@ -399,19 +398,19 @@ pub extern "C" fn sift_memtrack_define_test_gucs() {
     reg_bool(
         47,
         "sift.test_mem_kinds",
-        "Testing: keep kinds of context of largest tree.",
+        c"Testing: keep kinds of context of largest tree.",
         false,
     );
     reg_bool(
         48,
         "sift.test_mem_trace",
-        "Testing: keep up to 256 samples per tracker.",
+        c"Testing: keep up to 256 samples per tracker.",
         false,
     );
     reg_bool(
         49,
         "sift.test_mem_check",
-        "Testing: enforce memory tracker budgets.",
+        c"Testing: enforce memory tracker budgets.",
         true,
     );
 }
@@ -435,18 +434,18 @@ pub extern "C" fn sift_col_btree_test_gucs() {
         (115, "sift.test_col_pick_walk_bytes", 0, 0),
     ];
     for &(id, n, b, lo) in ints {
-        reg_int(id, n, "Testing GUC.", b, lo, i32::MAX, 0, 0);
+        reg_int(id, n, c"Testing GUC.", b, lo, i32::MAX, 0, 0);
     }
     reg_bool(
         46,
         "sift.test_col_btree_gate_open",
-        "Testing: btree gate mutant.",
+        c"Testing: btree gate mutant.",
         false,
     );
     reg_real(
         116,
         "sift.test_col_pick_random_us",
-        "Testing: random heap read cost (us).",
+        c"Testing: random heap read cost (us).",
         80.0,
         -1.0,
         1e6,
@@ -454,7 +453,7 @@ pub extern "C" fn sift_col_btree_test_gucs() {
     reg_real(
         117,
         "sift.test_col_pick_seq_us",
-        "Testing: sequential heap read cost (us).",
+        c"Testing: sequential heap read cost (us).",
         10.0,
         -1.0,
         1e6,

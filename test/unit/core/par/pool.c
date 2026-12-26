@@ -359,17 +359,6 @@ job_stop(void *ctx)
 	atomic_store(&((PoolJob *) ctx)->stop, 1);
 }
 
-static int	fini_calls;
-
-extern void __real_sift_colz_thread_fini(void);
-
-void
-__wrap_sift_colz_thread_fini(void)
-{
-	__real_sift_colz_thread_fini();
-	__atomic_fetch_add(&fini_calls, 1, __ATOMIC_RELAXED);
-}
-
 static void
 test_pool_threads(void)
 {
@@ -736,7 +725,12 @@ sum_phase1(void *vc, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *do
 	if (t == 0 && ++c->leader_morsels == c->cancel_at)
 		InterruptPending = QueryCancelPending = true;
 	if (t == 0 && c->leader_morsels == c->drain_at)
+	{
+		const int	live = sift_par_pool_live();
+
 		par_host_before_shmem_exit();
+		SIFT_CHECKF(live >= 3 && sift_par_pool_live() == 0, "the drain left %d of %d helpers", sift_par_pool_live(), live);
+	}
 	return true;
 }
 
@@ -901,16 +895,13 @@ test_run_exit(void)
 {
 	static SumCtx c;
 	RunArgs		a = {.c = &c,.cfg = {.nthreads = 4,.items = ITEMS}};
-	int			ended = __atomic_load_n(&fini_calls, __ATOMIC_RELAXED);
 
 	sum_setup(&c, 4);
 	c.drain_at = 1000;
 	run_it(&a);
 	SIFT_CHECK(!sift_par_pool_busy() && sum_folded(&c) < ITEMS);
-	SIFT_CHECKF(__atomic_load_n(&fini_calls, __ATOMIC_RELAXED) - ended >= 3, "the drain ended %d helpers, not the 3 of the run", __atomic_load_n(&fini_calls, __ATOMIC_RELAXED) - ended);
-	ended = __atomic_load_n(&fini_calls, __ATOMIC_RELAXED);
 	par_host_proc_exit();
-	SIFT_CHECK(__atomic_load_n(&fini_calls, __ATOMIC_RELAXED) == ended);
+	SIFT_CHECK(sift_par_pool_live() == 0);
 }
 
 /* ThreadSanitizer does not follow siglongjmp (PG_TRY): the cancel of the leader is run by the other builds */

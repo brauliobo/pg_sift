@@ -39,5 +39,9 @@ extern void sift_par_pool_wait(void);
 /* Drains helpers after stop without throwing on a second interrupt (PG_FINALLY / before_shmem_exit) */
 extern void sift_par_pool_drain(void);
 extern bool sift_par_pool_busy(void);
+#ifdef SIFT_TESTING
+/* Helper threads of the pool that have not ended */
+extern int	sift_par_pool_live(void);
+#endif
 
 #endif							/* SIFT_CORE_PAR_POOL_H */

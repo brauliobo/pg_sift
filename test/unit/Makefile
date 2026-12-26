@@ -101,7 +101,7 @@ $(AUTOSTUB_INDEX): $(AUTOSTUB_DEPS)
 	@mkdir -p $(@D)
 	$(COMMON)/autostub.sh --build-index $@
 
-link = $(CC) $(CFLAGS) $(XFLAGS_$*) -o $@ $< $(call objs,$*) $(SHIM) $(FX_$*) $(RS_GROUP) $(LDFLAGS) $(LDLIBS)
+link = $(CC) $(CFLAGS) $(XFLAGS_$*) -o $@ $< $(SHIM) $(call objs,$*) $(FX_$*) $(RS_GROUP) $(LDFLAGS) $(LDLIBS)
 stubs = $(COMMON)/autostub.sh --index $(AUTOSTUB_INDEX) $@.log $@.stubs.c
 autolink = LC_ALL=C $(link) 2>$@.log || { $(stubs) && $(link) $@.stubs.c $@.stubs.vars.c; }
 

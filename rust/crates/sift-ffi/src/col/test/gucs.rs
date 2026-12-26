@@ -139,7 +139,7 @@ const OP_REG_INT_GUC: i32 = 101;
 const OP_REG_REAL_GUC: i32 = 102;
 const OP_REG_STR_GUC: i32 = 103;
 
-fn reg_bool(name: &CStr, desc: &CStr, var: *mut bool, boot: bool) -> Result<(), SiftError> {
+fn reg_bool(name: &CStr, desc: &'static CStr, var: *mut bool, boot: bool) -> Result<(), SiftError> {
     let mut c = CpgCall::default();
     c.p[0] = name.as_ptr().cast_mut().cast();
     c.p[1] = desc.as_ptr().cast_mut().cast();
@@ -150,7 +150,7 @@ fn reg_bool(name: &CStr, desc: &CStr, var: *mut bool, boot: bool) -> Result<(), 
 
 fn reg_int(
     name: &CStr,
-    desc: &CStr,
+    desc: &'static CStr,
     var: *mut c_int,
     boot: i64,
     min: i64,
@@ -172,7 +172,7 @@ fn reg_int(
 
 fn reg_real(
     name: &CStr,
-    desc: &CStr,
+    desc: &'static CStr,
     var: *mut c_double,
     boot: f64,
     min: f64,
@@ -188,7 +188,12 @@ fn reg_real(
     cpg_call(sift_cm_test_op, OP_REG_REAL_GUC, &mut c)
 }
 
-fn reg_str(name: &CStr, desc: &CStr, var: *mut *mut c_char, show_id: i64) -> Result<(), SiftError> {
+fn reg_str(
+    name: &CStr,
+    desc: &'static CStr,
+    var: *mut *mut c_char,
+    show_id: i64,
+) -> Result<(), SiftError> {
     let mut c = CpgCall::default();
     c.p[0] = name.as_ptr().cast_mut().cast();
     c.p[1] = desc.as_ptr().cast_mut().cast();

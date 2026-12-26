@@ -16,7 +16,7 @@ LIB_core/par/arena =
 LIB_core/par/arena_bench =
 LIB_core/par/pool         = $(POOL_LIB)
 FX_core/par/pool          = $(HOST)
-$(B)/core/par/pool: LDFLAGS += -Wl,--wrap=sift_colz_thread_fini
+XFLAGS_core/par/pool     += -DSIFT_TESTING
 LIB_core/par/ring         = $(POOL_LIB)
 FX_core/par/ring          = $(HOST)
 LIB_agg/inset          = host_pg/agg_exec_inset_host.c

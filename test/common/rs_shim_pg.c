@@ -471,14 +471,14 @@ sift_host_stringinfo_len(const void *si)
 }
 
 #ifdef SIFT_TESTING
-__attribute__((weak)) int64_t sift_limit_eff[SIFT_LIM_COUNT];
+#pragma weak sift_limit_eff
 #endif
 
 int64_t
 sift_host_limit_get(const char *name, int64_t def)
 {
 #ifdef SIFT_TESTING
-	if (name != NULL)
+	if (name != NULL && sift_limit_eff != NULL)
 	{
 #define X(id, macro, file, value, unit, what, behaviour, setting, hooked) \
 		if (strcmp(name, #id) == 0) \

@@ -118,7 +118,7 @@ pub(crate) unsafe fn preagg_matches_inner(
         offer.preds = preds;
         offer.npreds = npreds;
         let mut pb: CPartBind = core::mem::zeroed();
-        pb.agg = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CPaAggBind>(), false).cast();
+        pb.agg = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CPaAggBind>(), true).cast();
         pb.agg_cell_mode = pg_alloc_cur(sr.naggs.max(1) as usize, false);
         pb.first = stv.att_first;
         pb.pred_dim = pg_alloc_cur((npreds.max(1) as usize) * size_of::<c_int>(), false).cast();
@@ -282,7 +282,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         pb.bound = true;
         pb.derived = !record.is_null();
         let allow_residual = record.is_null() || par.stored.granularity == SIFT_PREAGG_GRANULE;
-        pb.agg = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CPaAggBind>(), false).cast();
+        pb.agg = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CPaAggBind>(), true).cast();
         pb.agg_cell_mode = pg_alloc_cur(sr.naggs.max(1) as usize, false);
         pb.dist_dict =
             pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CSiftKeyDict>(), true).cast();

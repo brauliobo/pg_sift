@@ -85,6 +85,7 @@ fn plan_cte_alt_rs(
     best_cx: *mut *mut c_void,
     postgres: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
+    let _ = pg_mcxt_switch(cx)?;
     let (alt, fences) = prepare_fences(alt_orig, w)?;
     // SAFETY: caller provides valid `plain_out` and `best_cx`.
     let mut plain = unsafe { *plain_out };
