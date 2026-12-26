@@ -8,18 +8,17 @@ use core::sync::atomic::{AtomicU32, AtomicU64};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{
-    OP_INIT_SUBSYS,
-    OP_OPS_OBJ_ACCESS, OP_PAR_BARRIER_AW, OP_PAR_CV_SLEEP, OP_PAR_END, OP_PAR_ENTER,
-    OP_PAR_LAUNCH_CORE, OP_PAR_LAUNCH_WRK, OP_PAR_SETUP, OP_PAR_WAIT, OP_PAR_WAIT_FIN,
-    OP_PAR_WRK_BEGIN, OP_PAR_WRK_END, OP_WRK_REG_BGW, OP_WRK_STAMP_OK, OP_WRK_SUBJECT,
-    OP_WRK_SUBJECT_DB, Q_HEAP_OF_REL, Q_INDEX_RETIRE_BEGIN, Q_IS_XACT_STATE, Q_MAINT_CTX_PUSH,
-    Q_OPS_CAN_TRACK, Q_OPS_EMIT_LOG, Q_OPS_IN_PEND_DEL, Q_OPS_LOG_MIN, Q_PAR_BAR_ATTACH,
-    Q_PAR_BAR_DETACH, Q_PAR_BAR_INIT, Q_PAR_BAR_PTRS, Q_PAR_CV_BCAST, Q_PAR_CV_CANCEL,
-    Q_PAR_CV_PREP, Q_PAR_LDR_PART, Q_PAR_REG_EXIT, Q_PAR_STOP, Q_PAR_TERM, Q_REG_SYSCACHE_CB,
-    Q_REL_IS_PLAIN_SLOW, Q_STMT_START_TS,
-    Q_WRK_BGW_TYPE, Q_WRK_LEASE_MS, Q_WRK_MAX_GUC, Q_WRK_MAX_PROCS, Q_WRK_NAP_IO,
-    Q_WRK_QUEUE_ENTER_IO, Q_WRK_REFUSED, Q_WRK_REG_HELD_EXIT, Q_WRK_SLOTS, crt_q, crt_q_bool,
-    crt_q_ptr, crt_ret_bool, crt_ret_i32, crt_ret_ptr, crt_void, set_invariant,
+    OP_INIT_SUBSYS, OP_OPS_OBJ_ACCESS, OP_PAR_BARRIER_AW, OP_PAR_CV_SLEEP, OP_PAR_END,
+    OP_PAR_ENTER, OP_PAR_LAUNCH_CORE, OP_PAR_LAUNCH_WRK, OP_PAR_SETUP, OP_PAR_WAIT,
+    OP_PAR_WAIT_FIN, OP_PAR_WRK_BEGIN, OP_PAR_WRK_END, OP_WRK_REG_BGW, OP_WRK_STAMP_OK,
+    OP_WRK_SUBJECT, OP_WRK_SUBJECT_DB, Q_HEAP_OF_REL, Q_INDEX_RETIRE_BEGIN, Q_IS_XACT_STATE,
+    Q_MAINT_CTX_PUSH, Q_OPS_CAN_TRACK, Q_OPS_EMIT_LOG, Q_OPS_IN_PEND_DEL, Q_OPS_LOG_MIN,
+    Q_PAR_BAR_ATTACH, Q_PAR_BAR_DETACH, Q_PAR_BAR_INIT, Q_PAR_BAR_PTRS, Q_PAR_CV_BCAST,
+    Q_PAR_CV_CANCEL, Q_PAR_CV_PREP, Q_PAR_LDR_PART, Q_PAR_REG_EXIT, Q_PAR_STOP, Q_PAR_TERM,
+    Q_REG_SYSCACHE_CB, Q_REL_IS_PLAIN_SLOW, Q_STMT_START_TS, Q_WRK_BGW_TYPE, Q_WRK_LEASE_MS,
+    Q_WRK_MAX_GUC, Q_WRK_MAX_PROCS, Q_WRK_NAP_IO, Q_WRK_QUEUE_ENTER_IO, Q_WRK_REFUSED,
+    Q_WRK_REG_HELD_EXIT, Q_WRK_SLOTS, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_i32,
+    crt_ret_ptr, crt_void, set_invariant,
 };
 use crate::r3_core_ffi::dispatch::{
     sift_rs_r3_dispatch_count, sift_rs_r3_dispatch_rel_is_plain, sift_rs_r3_dispatch_subxact,
@@ -187,7 +186,14 @@ pub(crate) extern "C" fn sift_crt_worker_release_self() {
 pub unsafe extern "C" fn sift_worker_subject(index: *mut c_void) -> *mut c_char {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            crt_ret_ptr(OP_WRK_SUBJECT, &[index], &[], &[], out.cast(), eb)
+            crt_ret_ptr(
+                OP_WRK_SUBJECT,
+                &[index],
+                &[],
+                &[],
+                ptr::from_mut(out).cast(),
+                eb,
+            )
         })
     }
 }
@@ -196,7 +202,14 @@ pub unsafe extern "C" fn sift_worker_subject(index: *mut c_void) -> *mut c_char 
 pub unsafe extern "C" fn sift_worker_subject_db() -> *mut c_char {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            crt_ret_ptr(OP_WRK_SUBJECT_DB, &[], &[], &[], out.cast(), eb)
+            crt_ret_ptr(
+                OP_WRK_SUBJECT_DB,
+                &[],
+                &[],
+                &[],
+                ptr::from_mut(out).cast(),
+                eb,
+            )
         })
     }
 }

@@ -197,6 +197,7 @@ struct CombOpsC {
     apply: unsafe extern "C" fn(*mut c_void, *const *mut c_void, u32),
     max_batch: u32,
     gather_spins: u32,
+    apply_unlocked: bool,
 }
 
 #[repr(C)]
@@ -205,19 +206,25 @@ struct McDynCtx {
     ctx: *mut c_void,
 }
 
-#[repr(C)]
+#[repr(C, align(128))]
 struct McSlotC {
+    hdr_state: u32,
     hdr_next: u32,
-    hdr_status: u32,
+    hdr_procno: i32,
+    hdr_result: u32,
     hdr_out: u64,
-    hdr_waiter: *mut c_void,
     locator: CRelFileLocator,
     _pad: u32,
     delta: CSiftManifestEntryDelta,
     _tail: [u8; 512 - 40 - core::mem::size_of::<CSiftManifestEntryDelta>()],
 }
 
-const _: () = assert!(core::mem::size_of::<McSlotC>() == SIFT_MC_SLOT_SIZE);
+const _: () = {
+    assert!(core::mem::size_of::<McSlotC>() == SIFT_MC_SLOT_SIZE);
+    assert!(core::mem::offset_of!(McSlotC, hdr_out) == 16);
+    assert!(core::mem::offset_of!(McSlotC, locator) == 24);
+    assert!(core::mem::offset_of!(McSlotC, delta) == 40);
+};
 
 unsafe extern "C" fn mc_dyn_same_rel(lead: *const c_void, other: *const c_void) -> bool {
     unsafe {
@@ -294,6 +301,7 @@ pub(crate) unsafe fn combine_submit_try(
                 apply: mc_dyn_apply,
                 max_batch: SIFT_MC_MAX_BATCH as u32,
                 gather_spins: 0,
+                apply_unlocked: false,
             };
             let mut cctx = McDynCtx { publish, ctx };
             let mut req: McSlotC = core::mem::zeroed();

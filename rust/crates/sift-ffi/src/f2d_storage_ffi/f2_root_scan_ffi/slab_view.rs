@@ -34,7 +34,7 @@ struct SlabKey {
 }
 
 thread_local! {
-    static SLAB_ROWS: RefCell<HashMap<SlabKey, *mut c_void>> = RefCell::new(HashMap::new());
+    static SLAB_ROWS: RefCell<HashMap<SlabKey, Vec<*mut c_void>>> = RefCell::new(HashMap::new());
 }
 
 use super::scan_prims::{
@@ -53,9 +53,18 @@ unsafe extern "C" fn forget_slab_rows_cb(arg: *mut c_void) {
         return;
     }
     // SAFETY: `arg` was allocated via `Box::into_raw` in `keep_rows`.
-    let key = unsafe { Box::from_raw(arg.cast::<SlabKey>()) };
+    let entry = unsafe { Box::from_raw(arg.cast::<(SlabKey, *mut c_void)>()) };
+    let (key, rb) = *entry;
     SLAB_ROWS.with(|m| {
-        m.borrow_mut().remove(&*key);
+        let mut map = m.borrow_mut();
+        if let Some(v) = map.get_mut(&key) {
+            if let Some(pos) = v.iter().rposition(|&p| p == rb) {
+                v.remove(pos);
+            }
+            if v.is_empty() {
+                map.remove(&key);
+            }
+        }
     });
 }
 
@@ -78,18 +87,18 @@ unsafe fn keep_rows(
         part_id,
         nrows,
     };
-    SLAB_ROWS.with(|m| {
-        m.borrow_mut().insert(key, rb);
-    });
-    let raw = Box::into_raw(Box::new(key)).cast::<c_void>();
+    let raw = Box::into_raw(Box::new((key, rb))).cast::<c_void>();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
         sift_host_mcxt_register_cb(mcxt.cast::<HostMemCtx>(), forget_slab_rows_cb, raw, &mut eb)
     };
     if st != SiftStatus::Ok {
-        unsafe { drop(Box::from_raw(raw.cast::<SlabKey>())) };
+        unsafe { drop(Box::from_raw(raw.cast::<(SlabKey, *mut c_void)>())) };
         return Err(err_from_buf(st, &eb));
     }
+    SLAB_ROWS.with(|m| {
+        m.borrow_mut().entry(key).or_default().push(rb);
+    });
     Ok(())
 }
 
@@ -104,7 +113,12 @@ unsafe fn kept_rows(rel: *mut c_void, d: &CSiftPartDesc, part_id: u64) -> *mut c
         part_id,
         nrows: d.nrows,
     };
-    SLAB_ROWS.with(|m| m.borrow().get(&key).copied().unwrap_or(ptr::null_mut()))
+    SLAB_ROWS.with(|m| {
+        m.borrow()
+            .get(&key)
+            .and_then(|v| v.last().copied())
+            .unwrap_or(ptr::null_mut())
+    })
 }
 
 #[unsafe(no_mangle)]
