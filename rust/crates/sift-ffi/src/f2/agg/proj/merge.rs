@@ -21,7 +21,8 @@ use crate::agg_exec_f2_ffi::f2_proj::{
 use crate::f2e_f2agg_ffi::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, pg_f8_cmp};
 use sift_abi::SiftErrBuf;
 
-const SIFT_MEM_EXACT_BLOCK: usize = 2048;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MEM_EXACT_BLOCK;
 const SIFT_MEM_HARD: u32 = 2;
 
 /// C-ABI mirror of `SiftProjNextFn`.
@@ -83,11 +84,9 @@ pub struct SiftProjTopK {
     next: c_int,
 }
 
-unsafe extern "C" {
-
-    #[cfg(feature = "testing")]
-    fn sift_f2e_pg_totals_phase_visit(which: c_int);
-}
+#[cfg(feature = "testing")]
+#[allow(unused_imports)]
+use crate::pg::externs::sift_f2e_pg_totals_phase_visit;
 
 #[cfg(feature = "testing")]
 #[inline]

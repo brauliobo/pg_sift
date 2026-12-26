@@ -96,11 +96,13 @@ mod b;
 pub use self::b::*;
 
 pub(super) const ROUTE_META_CACHE_SLOTS: usize = 8;
-pub(super) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
-pub(super) const SIFT_SMETA_CODED_MEM: u32 = 1 << 1;
-pub(super) const SIFT_SMETA_NULL_FILTERED: u32 = 64;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SMETA_CODED_MEM;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SMETA_NULL_FILTERED;
 pub(super) use crate::f2::scope::common::SIFT_PARTENTRY_HAS_TIME0;
 pub(super) use crate::f2::scope::common::SIFT_PARTENTRY_HAS_TIME1;
+pub(super) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
 
 #[repr(C)]
 pub(super) struct RouteMetaSlot {
@@ -132,15 +134,8 @@ pub(super) struct CColVal {
     _pad1: [u8; 23],
 }
 
-#[repr(C)]
-pub(crate) struct CColPred {
-    pub col: i32,
-    pub op: i32,
-    pub nvals: i32,
-    pub _pad0: u32,
-    pub vals: *const CColVal,
-    pub _tail: [u8; 8],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::abi::base::CColPred;
 
 const _: () = {
     assert!(size_of::<CScopeRouter>() == 40);

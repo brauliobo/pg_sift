@@ -142,16 +142,19 @@ use super::lookup_deps::{SiftDerivedListPart, SiftLookupDirtyView};
 use super::ops::SiftPartDictC;
 use super::plan::SiftColIn;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::preagg::common::SIFT_DERIVED_LIST_BYPASS_ONLY;
 use crate::f2::preagg::common::SIFT_LOOKUP_BUSY;
 use crate::f2::preagg::common::SIFT_LOOKUP_OK;
 use crate::f2::preagg::common::SIFT_LOOKUP_SNAPSHOT;
-const SIFT_BUDGET_WORK_MEM: c_int = 0;
-const SIFT_BUDGET_MAINT_MEM: c_int = 2;
 use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
 const SIFT_F23_LOOKUP_DEPS_V2: u64 = 1u64 << 32;
 const SIFT_F24_LDEP_V2: u64 = 1u64 << 40;
-const SIFT_F24_REVERSE_DEP_POSTINGS: u64 = 1u64 << 42;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F24_REVERSE_DEP_POSTINGS;
 use crate::f2::preagg::common::ACCESS_SHARE_LOCK;
 use crate::f2::preagg::common::NO_LOCK;
 
@@ -179,14 +182,8 @@ const _: () = assert!(offset_of!(CListLookupResolved, raw) == 60);
 const _: () = assert!(offset_of!(CListLookupResolved, bypass) == 68);
 const _: () = assert!(offset_of!(CListLookupResolved, where_str) == 96);
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CConnKeys {
-    pub keys: *mut i64,
-    pub _mid: [u8; 16],
-    pub n: u32,
-    pub _tail: [u8; 12],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::root::journal::prims::CConnKeys;
 
 const _: () = assert!(size_of::<CConnKeys>() == 40);
 const _: () = assert!(offset_of!(CConnKeys, n) == 24);

@@ -26,31 +26,22 @@ use crate::r3_f2_gp_ffi::f2_part_ffi::sift_r3_wide_prefetch_pages;
 use crate::r3_f2_gp_ffi::gbuf_ffi::{SEC_GRANULES, SIFT_IOS_SELECTIVE};
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
-const SIFT_PF_MIN_PAGES: u64 = 2;
-const SIFT_PF_SINGLE_MIN_PAGES: u64 = 16;
-const SIFT_PF_MAX_GAP_PAGES: u64 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PF_MIN_PAGES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PF_SINGLE_MIN_PAGES;
 const SIFT_PF_BATCH_PAGES: usize = 256;
 const SIFT_PF_COLS_MAX_GRANULES: usize = 32;
-const SIFT_GRANULE_MAGIC: u32 = 0x4752_4E32;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_GRANULE_MAGIC;
 const SIFT_GRANULE_HDR_FIXED: usize = 16;
 const SIFT_CHUNK_REF_SIZE: usize = 16;
 
 /// C-ABI mirror of `SiftGranuleDesc` in `src/col/granule/granule.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleDesc {
-    pub data_off: u64,
-    pub data_len: u32,
-    pub nrows: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub single_cmin: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub row_base: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::base::CGranuleDesc;
 
 /// Extracted metadata of `SiftPart` needed by prefetch planning.
 #[repr(C)]

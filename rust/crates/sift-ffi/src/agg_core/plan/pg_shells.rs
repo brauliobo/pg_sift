@@ -35,10 +35,13 @@ use super::{SiftPmLeafArgs, err_internal, leaf_op, leaf_op_st};
 pub(super) const F_ARRAY_LENGTH: u32 = 2176;
 pub(super) const F_CARDINALITY: u32 = 3179;
 pub(super) const SAGG_E_UNNEST: u32 = 0;
-pub(super) const SAGG_E_ELEMS_TEXT: u32 = 3;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::INDEX_MAX_KEYS;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SAGG_E_ELEMS_TEXT;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_AGG_JHELD_VATT;
 pub(super) use crate::agg_core::plan::consts::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
-pub(super) const SIFT_AGG_JHELD_VATT: i32 = SIFT_AGG_JVIRT_VATT + 5 * SIFT_AGG_JVIRT_SPAN;
-pub(super) const INDEX_MAX_KEYS: usize = 32;
 
 pub use super::star_run::CSiftStarIntersectIn;
 

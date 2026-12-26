@@ -39,63 +39,18 @@ use super::scan_storage::CSiftScopeStorage;
 
 /// Exact C ABI mirror of `ScopeObjectOutput` (1480 bytes).
 #[repr(C)]
-pub(crate) struct CScopeObjectOutput {
+pub struct CScopeObjectOutput {
     pub pool: SiftScopePoolC,
     pub limit: u64,
 }
 
 /// Exact C ABI mirror of `SiftPartHeaderData` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CPartHeaderData {
-    pub magic: u32,
-    pub version: u16,
-    pub nsec: u16,
-    pub crc32c: u32,
-    pub flags: u32,
-    pub part_gen: u64,
-    pub part_id: u32,
-    pub level: u16,
-    pub ncols: u16,
-    pub nrows: u64,
-    pub stream_bytes: u64,
-    pub ngranules: u32,
-    pub granule_rows: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub total_extents: u32,
-    pub ninline_extents: u32,
-    pub extlist_blk: u32,
-    pub inline_meta_off: u32,
-    pub inline_meta_len: u32,
-    pub secdir_off: u32,
-    pub extents_off: u32,
-    pub fmt21_flags: u32,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::abi::base::CPartHeaderData;
 
 /// Exact C ABI mirror of `SiftPart` (264 bytes).
-#[repr(C)]
-pub(crate) struct CSiftPart {
-    pub hdr: CPartHeaderData,
-    pub _pin: *mut c_void,
-    pub _secdir: *mut c_void,
-    pub extents: *mut CSiftExtent,
-    pub _pagestart: *mut u64,
-    pub header_blk: u32,
-    pub _pad0: u32,
-    pub _extlist_pages: *mut u32,
-    pub nextlist_pages: i32,
-    pub _pad1: u32,
-    pub _inline_payload: *mut c_char,
-    pub _inline_len: u32,
-    pub is_packed: bool,
-    pub _pack_slot: u8,
-    pub _pad2: [u8; 2],
-    pub remote: *mut c_void,
-    pub _pad3: [u8; 25],
-    pub read_uncached: bool,
-    pub _tail: [u8; 54],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::abi::structs::CSiftPart;
 
 /// Exact C ABI mirror of `SiftSecInput` (48 bytes).
 #[repr(C)]
@@ -151,18 +106,8 @@ impl CSiftSecInput {
 }
 
 /// Exact C ABI mirror of `SiftPartMove` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CSiftPartMove {
-    pub header_blk: u32,
-    pub _pad0: u32,
-    pub made: *mut CSiftExtent,
-    pub nmade: i32,
-    pub _pad1: u32,
-    pub freed: *mut CSiftExtent,
-    pub nfreed: i32,
-    pub _pad2: u32,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::part::base::format_abi::CPartMove as CSiftPartMove;
 
 /// Prefix of `SiftDerivedBuild` up to `cow_clean` at offset 361.
 #[repr(C)]
@@ -183,7 +128,8 @@ pub(crate) struct CScopeInputPart {
 
 /// Exact C ABI mirror of `SiftScopeInput` (4056 bytes).
 #[repr(C)]
-pub(crate) struct CScopeInput {
+#[derive(Copy, Clone)]
+pub struct CScopeInput {
     pub files: [u8; 44],
     pub _pad0: [u8; 4],
     pub local: [CScopeInputPart; 12],
@@ -220,7 +166,7 @@ pub(crate) struct CScopePartSource {
 
 /// Exact C ABI mirror of `SiftScopeCursor` (232 bytes under testing, 216 otherwise).
 #[repr(C)]
-pub(crate) struct CScopeCursor {
+pub struct CScopeCursor {
     pub input: *mut CScopeInput,
     pub file: *mut c_void,
     pub cx: *mut c_void,
@@ -265,7 +211,7 @@ pub(crate) struct CManifestRead {
 
 /// Exact C ABI mirror of `SiftSourcePage` (5000 bytes).
 #[repr(C)]
-pub(crate) struct CSourcePage {
+pub struct CSourcePage {
     pub _pad0: u32,
     pub n: u32,
     pub parts: [CSiftPartDesc; 16],
@@ -300,11 +246,11 @@ pub struct CScopeGranSource {
 /// Exact C ABI mirror of `SiftScopeStorage` full layout (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
-pub(crate) struct CScopeStorageFull {
+pub struct CScopeStorageFull {
     pub base: *mut c_void,
     pub summaries: *mut c_void,
     pub summary_gen: u64,
-    pub build: *mut c_void,
+    pub build: *mut super::w6_structs::CDerivedBuild,
     pub publication_cost: u64,
 }
 

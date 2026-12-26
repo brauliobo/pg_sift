@@ -45,13 +45,17 @@ use super::w5a_structs::{
     sift_pg_w5a_scope_build_em_live, slot_part_open,
 };
 
-const SIFT_PART_DESC_KNOWN_SECTIONS: u32 = 1;
-const SIFT_PART_DESC_VARIANT_EXC: u32 = 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PART_DESC_KNOWN_SECTIONS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PART_DESC_VARIANT_EXC;
 const SIFT_PART_DESC_EXACT_MASK: u32 = 4;
 const SLOT_BATCH_MAX_GRANS: usize = 64;
 const SLOT_BATCH_MAX_BYTES: usize = 131_072;
-const SEC_VARIANT_EXC: u16 = 273;
-const SEC_GRANULES: u16 = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_GRANULES;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_VARIANT_EXC;
 
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]

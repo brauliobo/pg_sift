@@ -25,9 +25,11 @@ use crate::guard::opt_slice;
 use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::CPartMove;
 
 pub const SIFT_TAIL_MOVE_HOLDERS: usize = 32;
-pub const SIFT_TAIL_MOVE_BLOCKS: u64 = (64u64 << 20) / 8192;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_TAIL_MOVE_BLOCKS;
 pub const SIFT_TAIL_LIST_PAGES: c_int = (SIFT_TAIL_MOVE_BLOCKS / 64) as c_int;
-pub const SIFT_TAIL_MAX_PIECES: u64 = 4096;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_TAIL_MAX_PIECES;
 pub const HEADER_ONLY: u32 = u32::MAX - 1;
 
 pub const TAIL_PART: u32 = 0;
@@ -38,16 +40,20 @@ pub const PIECES_MOVED: c_int = 0;
 pub const PIECES_NO_ROOM: c_int = 1;
 pub const PIECES_SKIPPED: c_int = 2;
 
-pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-pub const SIFT_SCOPEREF_ACTIVE: u8 = 1;
-pub const SIFT_SCOPEREF_PREBUILT: u8 = 2;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SCOPEREF_LIVE;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SCOPEREF_PREBUILT;
 pub use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
-pub const SIFT_SCOPEREF_LIVE: u8 = SIFT_SCOPEREF_ACTIVE | SIFT_SCOPEREF_LINEAGE;
+pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 pub const SIFT_SCOPEREF_HELD: u8 =
     SIFT_SCOPEREF_ACTIVE | SIFT_SCOPEREF_PREBUILT | SIFT_SCOPEREF_LINEAGE;
 pub use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
 pub const SIFT_FSM_NCLASSES: u64 = 11;
-pub const SIFT_FSM_MAX_EXTENT: u64 = 1 << 10;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_FSM_MAX_EXTENT;
 pub const SIFT_FSM_REHOME_SLACK: u32 = 4;
 pub use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 
@@ -171,7 +177,7 @@ pub struct CTail {
 
 /// C-ABI mirror of `ScopeChunkExtent` (`src/col/f2/scope/chunk_tree.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeChunkExtent {
     pub chunk_gen: u64,
     pub len: u64,

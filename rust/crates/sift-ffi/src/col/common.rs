@@ -27,11 +27,14 @@ pub(crate) const OP_CATMEMO_BEGIN: i32 = 2;
 #[cfg(feature = "host-pg")]
 pub(crate) const OP_CATMEMO_VALID: i32 = 3;
 #[cfg(feature = "host-pg")]
-pub const SIFT_CHINT_NUM64: u8 = 1;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CHINT_NUM64;
 #[cfg(feature = "host-pg")]
-pub(crate) const SIFT_ENC_FRAMED: u16 = 0x8000;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_ENC_FRAMED;
 #[cfg(feature = "host-pg")]
-pub(crate) const SIFT_ENC_MASK: u16 = 0x00FF;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_ENC_MASK;
 #[cfg(feature = "host-pg")]
 pub(crate) const SIFT_SCOPE_JOURNALS: usize = 3;
 #[cfg(feature = "host-pg")]

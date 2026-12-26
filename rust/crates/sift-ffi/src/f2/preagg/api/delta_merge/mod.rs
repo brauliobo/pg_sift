@@ -85,7 +85,8 @@ use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 pub(crate) use super::merge_parts::*;
 use crate::f2d_storage_ffi::granule_codes_ffi::sift_granule_part_dict;
 
-pub(super) const SIFT_PAG_AGG_CAP: u64 = 67_108_864;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PAG_AGG_CAP;
 pub(super) const SIFT_DICT_PART_MAX: u32 = 1 << 20;
 pub(super) use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
 pub(super) use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
@@ -110,9 +111,8 @@ pub(super) struct MergeIoCtx {
     pub(super) gran: *const CPreaggGran,
 }
 
-unsafe extern "C" {
-    fn pfree(ptr: *mut c_void);
-}
+#[allow(unused_imports)]
+use crate::pg::externs::pfree;
 
 pub(super) use crate::col::gran::tramps_b::{sift_granule_point_f8, sift_granule_point_ints};
 

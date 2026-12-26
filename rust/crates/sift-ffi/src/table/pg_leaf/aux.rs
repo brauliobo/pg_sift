@@ -65,25 +65,21 @@ use crate::table::pg_leaf::{
 };
 use crate::table::row::orch::read_row_state_inner;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_SCHEMA_DEFAULTS;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_DEFAULT_F8;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_DEFAULT_INT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_DEFAULT_STR;
 use crate::table::common::SIFT_DEFAULTS_OK;
-const SIFT_DEFAULT_INT: u8 = 1;
-const SIFT_DEFAULT_F8: u8 = 2;
-const SIFT_DEFAULT_STR: u8 = 3;
-const SEC_SCHEMA_DEFAULTS: u16 = 0x0305;
 const SIFT_PT_DATA: u8 = 4;
 use crate::abi::consts::BUFFER_LOCK_SHARE;
 use crate::table::common::SIFT_PAGE_HDR_SIZE;
 
-#[repr(C)]
-struct CSiftColRemap {
-    ncols: c_int,
-    _pad0: u32,
-    phys: *const i16,
-    missing: *const CSiftCell,
-    num64_scale: *const i16,
-    incomplete: bool,
-    _pad1: [u8; 7],
-}
+#[allow(unused_imports)]
+use crate::f2::storage::abi::structs::CSiftColRemap;
 
 #[inline]
 pub(crate) unsafe fn scan_rel(sc: *mut c_void) -> *mut c_void {
@@ -750,7 +746,7 @@ pub(crate) unsafe fn def_build_col_remap_try(
                 ncols: c_int::from(m.cur_ncols),
                 _pad0: 0,
                 phys: m.phys_col,
-                missing: m.missing_cell,
+                missing: m.missing_cell.cast(),
                 num64_scale: num64,
                 incomplete,
                 _pad1: [0; 7],

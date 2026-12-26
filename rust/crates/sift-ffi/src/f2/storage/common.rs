@@ -537,7 +537,8 @@ pub(crate) unsafe fn dv_read(
 }
 
 #[cfg(feature = "host-pg")]
-pub const MAX_ALLOC_SIZE: usize = 0x3FFF_FFFF;
+#[allow(unused_imports)]
+pub use crate::abi::consts::MAX_ALLOC_SIZE;
 
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 unsafe extern "C" {

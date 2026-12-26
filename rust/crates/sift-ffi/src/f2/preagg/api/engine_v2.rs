@@ -57,12 +57,16 @@ use super::super::soa_pack::SiftPreaggGranNulls;
 use super::CPreaggSectionOpener;
 pub(crate) use super::stream_img::*;
 
-const SIFT_PAG_HAS_MULTIKEY: u32 = 4;
-const SIFT_PAG_HAS_DISTINCT: u32 = 1u32 << 1;
-const SIFT_PAG_HAS_FLOAT: u32 = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_HAS_DISTINCT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_HAS_FLOAT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_HAS_MULTIKEY;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PDIST_PATCHED;
 use crate::f2::preagg::common::SIFT_PAG_HAS_PACKED_DIST;
 use crate::f2::preagg::common::SIFT_PMEAS_F4;
-const SIFT_PDIST_PATCHED: u8 = 1u8 << 7;
 
 unsafe extern "C" {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]

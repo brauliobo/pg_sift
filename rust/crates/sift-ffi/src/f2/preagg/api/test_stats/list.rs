@@ -2,8 +2,10 @@
 
 use super::*;
 
-const SEC_DERIVED_LIST: u16 = 528;
-const SIFT_DERIVED_LEAF_BASE: u16 = 65280;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DERIVED_LIST;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_LEAF_BASE;
 use crate::f2::preagg::common::SIFT_PAG_NBINS;
 use crate::f2::preagg::common::SIFT_PDIM_MONTH;
 const DLP_OFF_HDR: usize = 24;

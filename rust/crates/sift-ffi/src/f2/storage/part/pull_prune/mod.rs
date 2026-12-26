@@ -42,7 +42,8 @@ const SIFT_F2_ELEMS_NONE_DICT: c_int = 2;
 use crate::f2::storage::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
 use crate::f2::storage::abi::consts::SIFT_ENC_PART_DICT;
 const SIFT_PRED_SET_SIZE: usize = 88;
-const SEC_ZONES: u16 = SiftSectionTag::SecZones as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_ZONES;
 
 use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::{
     sift_f2d_daymask_overlaps, sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try,

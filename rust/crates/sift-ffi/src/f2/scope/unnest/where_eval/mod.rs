@@ -23,7 +23,8 @@ use crate::r3_tbl2_ffi::col_am_preds::{sift_col_preds_keep, sift_rs_col_key_pred
 
 use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_LE};
 
-const SSP_EXACT: u32 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::SSP_EXACT;
 
 /// Rust-internal `sift_f2_unnest_in_dim_keys` (called directly by `preagg_dist::verify`).
 ///
@@ -421,7 +422,7 @@ pub(crate) unsafe fn where_preds_inner(
                 sift_r3_rs_f2_store_bind_quals(u.host, store, &mut q, u.econtext, err)
             });
         }
-        ps.pred = q.preds;
+        ps.pred = q.preds.cast();
         ps.npred = q.npreds;
         *state_out = if !q.possible {
             UN_QUALS_EMPTY

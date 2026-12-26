@@ -26,8 +26,10 @@ use super::{
 };
 
 const SIFT_KJ_SPEC_MASK: u32 = 0x00FF_FFFF;
-const SIFT_KJ_MULTI_SPEC: u32 = 0x00FF_FFFF;
-const SIFT_DERIVED_LIST_DEPS: u16 = 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_LIST_DEPS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_KJ_MULTI_SPEC;
 
 /// C-ABI mirror of `SiftLookupDepsHdr` (32 bytes).
 #[repr(C)]

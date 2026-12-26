@@ -265,7 +265,6 @@ fn cell_alone(
             p,
             len,
             isnull: c.isnull,
-            _pad: [0; 3],
         };
     }
     if column_has_tags(gb, phys) {
@@ -548,7 +547,6 @@ pub unsafe extern "C" fn sift_r3_gbuf_cell(
                 p: ptr::null(),
                 len: 0,
                 isnull: false,
-                _pad: [0; 3],
             },
         };
         let r = chunk_ref_of(gb, phys);

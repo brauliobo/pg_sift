@@ -14,7 +14,8 @@ use sift_agg_exec::inset::{
 use crate::agg_core::exec::{CSiftVec, SVEC_I32};
 use crate::c_host::sift_host_alloc;
 
-const MAX_ALLOC_SIZE: usize = 0x3fff_ffff;
+#[allow(unused_imports)]
+use crate::abi::consts::MAX_ALLOC_SIZE;
 
 /// C-ABI mirror of `SiftAggInSet` in `src/agg/inset/inset.h`.
 #[repr(C)]

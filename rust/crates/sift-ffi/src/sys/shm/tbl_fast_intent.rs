@@ -9,9 +9,12 @@ use sift_shm::RelFileLocator;
 
 const FAST_PER_PROC: usize = 128;
 const FAST_WORDS: usize = FAST_PER_PROC / 64;
-const SIFT_FAST_SHARDS: usize = 16;
-const SIFT_ESC_STRIPES: usize = 16;
-const SIFT_LOCK_PART_ESC_SLOTS: u64 = 4095;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ESC_STRIPES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_FAST_SHARDS;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_LOCK_PART_ESC_SLOTS;
 
 #[repr(C)]
 #[derive(Debug)]

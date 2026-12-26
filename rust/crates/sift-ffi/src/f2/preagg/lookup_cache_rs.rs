@@ -53,7 +53,8 @@ use crate::r3_f2_pc_ffi::pg_rs_call;
 
 use super::lookup_read_api::{CDerivedLookupEntry, CDerivedLookupKey};
 
-const SIFT_MEM_INIT_BLOCK: usize = 8 * 1024;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_MEM_INIT_BLOCK;
 use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
 const MAXIMUM_ALIGNOF: usize = 8;
 use crate::f2::preagg::common::DERIVED_DICT_BYTES;

@@ -52,24 +52,26 @@ use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_f2_fm_ffi::col_delta_overlay::CSiftColDeltaGranMap;
 use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
 
-use crate::f2::agg::consts::SEC_ZONES;
-use crate::f2::agg::consts::SIFT_CARD_MAX_PREDS;
-use crate::f2::agg::consts::SIFT_CSTAT_HAS_NDV;
-use crate::f2::agg::consts::SIFT_DERIVED_READY;
-use crate::f2::agg::consts::SIFT_PSYN_HAS_CUBE_STATS;
-use crate::f2::agg::consts::SIFT_PSYN_HAS_FAMILY_META;
-use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
-use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
-use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
-const SIFT_DERIVED_GLOBAL_GEN: u64 = u64::MAX;
-use crate::f2::agg::consts::SIFT_PAR_PART_L0_SLAB;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-const SIFT_AGG_MAX_KEYS: usize = 32;
 use crate::f2::agg::consts::ASRC_DIM;
 use crate::f2::agg::consts::ASRC_DIM_DIST;
 use crate::f2::agg::consts::ASRC_DIST;
 use crate::f2::agg::consts::ASRC_HLL;
 use crate::f2::agg::consts::ASRC_MEAS;
+use crate::f2::agg::consts::SEC_ZONES;
+use crate::f2::agg::consts::SIFT_CARD_MAX_PREDS;
+use crate::f2::agg::consts::SIFT_CSTAT_HAS_NDV;
+use crate::f2::agg::consts::SIFT_DERIVED_READY;
+use crate::f2::agg::consts::SIFT_PAR_PART_L0_SLAB;
+use crate::f2::agg::consts::SIFT_PSYN_HAS_CUBE_STATS;
+use crate::f2::agg::consts::SIFT_PSYN_HAS_FAMILY_META;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_AGG_MAX_KEYS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_GLOBAL_GEN;
+use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
+use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
+use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
+use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
 
 // ---- preagg_filter & preagg_cells (migrated loops from f2_agg_pg_f2e_flt.c) ----
 

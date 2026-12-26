@@ -33,15 +33,20 @@ mod part1;
 #[allow(unused_imports)]
 pub use self::part1::*;
 
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PREAGG_COND_MAX_STREAMS;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PREAGG_MAX_CUBES;
 pub(super) use crate::f2::preagg::common::SIFT_PREAGG_MAX_DIMS;
 pub(super) use crate::f2::preagg::common::SIFT_PREAGG_MAX_MEAS;
 pub(super) use crate::f2::preagg::common::SIFT_PREAGG_MAX_SKETCHES;
-pub(super) const SIFT_PREAGG_MAX_CUBES: usize = 48;
-pub(super) const SIFT_PREAGG_COND_MAX_STREAMS: usize = 16;
 pub(super) const SIFT_PREAGG_COND_COUNT_STAR: i32 = 0xFFFF;
-pub(super) const SIFT_KLL_K_DEFAULT: u16 = 200;
-pub(super) const SIFT_PSTREAM_MERGE_ONLY: u32 = 1 << 2;
-pub(super) const SIFT_DATEBIN_DAY: i64 = 86_400_000_000;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_KLL_K_DEFAULT;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_DATEBIN_DAY;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PSTREAM_MERGE_ONLY;
 pub(super) const PDL_PDIM_DICT32: u8 = 2;
 pub(super) const PDL_PDIM_TS_DAY: i32 = 5;
 pub(super) const PDL_PDIM_TS_YEAR: i32 = 11;

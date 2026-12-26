@@ -37,7 +37,8 @@ use super::{
 
 const SIFT_WORD_BYTES: f64 = 8.0;
 const SIFT_ITEM_PTR_BYTES: f64 = 6.0;
-const SIFT_AGG_ELEM_VATT: i32 = 8192;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_ELEM_VATT;
 use crate::agg_core::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use crate::agg_core::plan::consts::SIFT_OPEN_OPS;
 const SIFT_RANGE_IMAGE_ROW_OPS: f64 = 6.0;

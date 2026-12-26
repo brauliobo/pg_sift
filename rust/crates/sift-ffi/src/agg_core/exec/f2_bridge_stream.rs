@@ -36,13 +36,8 @@ struct CSiftF2Stream {
 }
 
 /// C-ABI mirror of `SiftTidBridge` (`src/core/tidbridge.h`, size 240).
-#[repr(C)]
-struct CSiftTidBridge {
-    _pad0: [u8; 120],
-    min_tid: u64,
-    max_tid: u64,
-    _pad1: [u8; 104],
-}
+#[allow(unused_imports)]
+use crate::bm25::eval_abi::CSiftTidBridge;
 
 /// C-ABI mirror of `F2Scan` (`src/col/f2/scan/int.h`, size 5544).
 #[repr(C)]

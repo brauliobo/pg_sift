@@ -22,12 +22,12 @@ use crate::r3_core_ffi::crt::runtime::sift_horizon;
 unsafe extern "C" {
     pub(crate) fn sift_cd_pg_mcxt_op(op: c_int, cx: *mut c_void) -> *mut c_void;
     fn GetMemoryChunkSpace(ptr: *mut c_void) -> usize;
-    fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32));
-
     fn sift_col_options_skip_index(rel: *mut c_void) -> *const c_char;
     fn sift_col_options_time_slice(rel: *mut c_void) -> *const c_char;
 
 }
+#[allow(unused_imports)]
+use crate::pg::externs::sift_f2_invalidator_register;
 
 #[inline]
 unsafe fn sift_col_rel_private(rel: *mut c_void, cx: *mut c_void) -> *const c_void {
@@ -90,10 +90,7 @@ pub(crate) unsafe fn sift_cd_pg_misc_hook(kind: c_int, tag: c_int, msg: *const c
     }
 }
 
-#[repr(transparent)]
-struct SyncCacheKind(crate::r3_core_ffi::cachebudget::CCacheKind);
-// SAFETY: `CCacheKind` holds only immutable static C string & fn pointers.
-unsafe impl Sync for SyncCacheKind {}
+use crate::table::common::SyncCacheKind;
 
 static CD_REMAP_KIND: SyncCacheKind = SyncCacheKind(crate::r3_core_ffi::cachebudget::CCacheKind {
     name: c"f2_col_delta_remaps".as_ptr(),

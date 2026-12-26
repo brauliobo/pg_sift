@@ -38,20 +38,8 @@ use crate::guard::opt_slice;
 pub use sift_abi::ffi::CSiftCompactLineageHdr;
 
 /// C-ABI mirror of `SiftCompactLineageView` (120 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCompactLineageView {
-    pub hdr: CSiftCompactLineageHdr,
-    pub sources: *const CSiftCompactLineageSrc,
-    pub grans: *const CSiftCompactLineageGran,
-    pub dicts: *const c_void,
-    pub codes: *const u32,
-    pub gran_att_bloom: *const u64,
-    pub event_folded_gs: *mut c_void,
-    pub backing: *mut c_void,
-    pub legacy_join: bool,
-    pub _pad: [u8; 7],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
 
 /// C-ABI mirror of `SiftLineageLogHdr` (16 bytes).
 #[repr(C)]
@@ -95,15 +83,8 @@ pub struct CSiftLineageEvent {
 }
 
 /// C-ABI mirror of `SiftLineageLog` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLineageLog {
-    pub hdr: CSiftLineageLogHdr,
-    pub nevents: u32,
-    pub _pad: u32,
-    pub events: *mut CSiftLineageEvent,
-    pub raw: *mut u8,
-}
+#[allow(unused_imports)]
+pub use crate::f2::scope::store::prebuilt_lineage::CSiftLineageLog;
 
 /// C-ABI mirror of `SiftTransformPreaggCorrs` (48 bytes).
 #[repr(C)]
@@ -727,8 +708,8 @@ pub unsafe extern "C" fn sift_rs_xform_to_scope_log(
                     next_seq: built.next_seq,
                 },
                 nevents: ndir,
-                _pad: 0,
-                events: evs_ptr,
+                pad: 0,
+                events: evs_ptr.cast(),
                 raw: raw_ptr,
             };
             *ok_out = true;

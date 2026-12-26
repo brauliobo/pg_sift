@@ -55,12 +55,16 @@ use crate::table::pg_leaf::{
 const SIFT_FMT_EMPTY: c_int = 0;
 use crate::abi::consts::SIFT_FORMAT_MAJOR;
 const SIFT_COMPAT_NATIVE_STRINGS: u64 = 64;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHINT_F4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHINT_UUID;
 use crate::col::common::SIFT_CHINT_NUM64;
-const SIFT_CHINT_F4: u8 = 10;
-const SIFT_CHINT_UUID: u8 = 3;
 const SIFT_COLID_HEADERLESS: u8 = 1 << 0;
-const SIFT_MANIFEST_TIME_COLS: usize = 2;
-const SEC_SCHEMA: u16 = 0x0001;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_SCHEMA;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MANIFEST_TIME_COLS;
 
 const AT_ADD_COLUMN: u32 = 1;
 const AT_DROP_NOT_NULL: u32 = 2;
@@ -74,13 +78,13 @@ const AT_SET_ACCESS_METHOD: u32 = 9;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
-struct CSiftPartColIdentity {
-    attnum: i16,
-    phys_kind: u8,
-    phys_hint: u8,
-    phys_scale: u8,
-    flags: u8,
-    path_hash16: u16,
+pub struct CSiftPartColIdentity {
+    pub attnum: i16,
+    pub phys_kind: u8,
+    pub phys_hint: u8,
+    pub phys_scale: u8,
+    pub flags: u8,
+    pub path_hash16: u16,
 }
 const _: () = assert!(size_of::<CSiftPartColIdentity>() == 8);
 

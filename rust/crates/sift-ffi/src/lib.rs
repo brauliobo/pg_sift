@@ -75,7 +75,7 @@ pub use sys::compat::flip7_core_root;
 #[cfg(feature = "host-pg")]
 pub use table::compat::f2 as flip4_table_f2;
 pub mod guard;
-pub mod hll_ffi;
+pub use sys::hll as hll_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) mod ile;
 #[cfg(feature = "host-pg")]
@@ -83,10 +83,9 @@ pub(crate) use ile as ile_ffi;
 pub mod kll;
 pub mod kll_wire;
 #[cfg(feature = "host-pg")]
-pub use sys::compat::maint_pg_ffi;
-pub mod plan_cache_ffi;
-#[cfg(feature = "host-pg")]
 pub use agg_core::plan as plan_pg_ffi;
+#[cfg(feature = "host-pg")]
+pub use sys::compat::maint_pg_ffi;
 pub mod planner_ir_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_aex_ffi;

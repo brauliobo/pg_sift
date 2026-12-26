@@ -34,7 +34,8 @@ use crate::guard::host_try;
 
 use crate::f2::storage::abi::consts::SIFT_MAGIC;
 const SIFT_META_OK_BURST_US: i64 = 5_000_000;
-const SIFT_JOB_ROLLUP: c_int = 6;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_JOB_ROLLUP;
 
 struct StructReadEndGuard(CSiftStructRead);
 impl Drop for StructReadEndGuard {

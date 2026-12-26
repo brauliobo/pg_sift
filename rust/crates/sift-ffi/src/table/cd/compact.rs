@@ -11,7 +11,8 @@ use crate::c_host::sift_host_check_interrupts;
 use crate::ffi_guard;
 use crate::table::common::err_from_buf;
 
-const SIFT_H_COMMITTED_OLD: c_int = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_H_COMMITTED_OLD;
 use crate::table::common::SIFT_H_ABORTED;
 
 const SIFT_CDC_DROP: c_int = 0;
@@ -26,13 +27,16 @@ const FATE_MASK: u8 = 3;
 const FATE_SETTLED: u8 = 4;
 const FATE_FREEZE: u8 = 8;
 
-const SIFT_CDENT_FLAG_SUBXID: u8 = 1 << 0;
+#[allow(unused_imports)]
+use crate::abi::consts::FIRST_NORMAL_TRANSACTION_ID;
+#[allow(unused_imports)]
+use crate::abi::consts::FROZEN_TRANSACTION_ID;
 use crate::abi::consts::SIFT_CDENT_FLAG_LEAF_ADDR;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDENT_FLAG_SUBXID;
 use crate::table::common::SIFT_COL_DELTA_MAX_REC_BYTES;
 use crate::table::common::SIFT_COL_DELTA_PAGE_ROOM;
 use crate::table::common::SIFT_COL_DELTA_RUN_OUT_BYTES;
-const FROZEN_TRANSACTION_ID: u32 = 2;
-const FIRST_NORMAL_TRANSACTION_ID: u32 = 3;
 const FIRST_COMMAND_ID: u32 = 0;
 
 /// C-ABI mirror of `SiftColDeltaEntryHdr` (32 bytes).
@@ -101,43 +105,12 @@ pub struct CSiftColDeltaRemap {
 }
 
 /// C-ABI mirror of `SiftColDeltaBatch`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaBatch {
-    pub bytes: *mut u8,
-    pub nbytes: u32,
-    pub cap: u32,
-    pub nentries: u16,
-    pub page_flags: u16,
-    pub dir_flags: u16,
-    pub part_gen: u64,
-    pub granule_lo: u32,
-    pub granule_hi: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub part_gen_bloom: u64,
-    pub attnum_bloom: u64,
-    pub tid_bloom: u64,
-}
-
-impl Default for CSiftColDeltaBatch {
-    fn default() -> Self {
-        // SAFETY: all-zero `SiftColDeltaBatch` is the standard C `{0}` initial state.
-        unsafe { core::mem::zeroed() }
-    }
-}
+#[allow(unused_imports)]
+pub use crate::f2::manifest::col_delta_types::CSiftColDeltaBatch;
 
 /// C-ABI mirror of `SiftColDeltaChain`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaChain {
-    pub npages: c_int,
-    pub arena: *mut c_char,
-    pub blks: *mut u32,
-    pub ndir: c_int,
-    pub dir_blks: *mut u32,
-    pub nchain: c_int,
-}
+#[allow(unused_imports)]
+pub use crate::f2::manifest::col_delta_core::CSiftColDeltaChain;
 
 /// Rust-owned state for `SiftColDeltaPass`.
 #[derive(Debug)]

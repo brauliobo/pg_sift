@@ -51,11 +51,15 @@ use crate::r3_f2as_ffi::preagg_live_elem::{
 };
 
 use crate::f2::agg::consts::SIFT_CDCOL_GROUP_REPLACE;
-const SIFT_PM_HAS_NAN: u32 = 1 << 0;
-const SIFT_PM_HAS_PINF: u32 = 1 << 1;
-const SIFT_PM_HAS_NINF: u32 = 1 << 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PM_HAS_NAN;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PM_HAS_NINF;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PM_HAS_PINF;
 const SIFT_PM_IS_FLOAT: u32 = 1 << 4;
-const SIFT_PM_HAS_NONNAN: u32 = 1 << 6;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PM_HAS_NONNAN;
 const SIFT_PM_SUM_NEG_ZERO: u32 = 1 << 7;
 
 #[allow(clippy::too_many_arguments)]

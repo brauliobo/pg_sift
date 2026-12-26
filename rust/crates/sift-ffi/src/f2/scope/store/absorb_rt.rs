@@ -43,9 +43,10 @@ use super::refresh_budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
 use super::store_structs::sift_pg_scan_source;
 use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 use crate::f2::scope::common::SIFT_F2S_VIEW_NEW;
 use crate::f2::scope::common::SIFT_F2S_VIEW_TAKEN;
-const SIFT_SMETA_L2_ONLY: u32 = 1 << 22;
 
 #[repr(C)]
 struct ViewArgC {

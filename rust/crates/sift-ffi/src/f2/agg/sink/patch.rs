@@ -439,7 +439,6 @@ pub(crate) unsafe fn pull_unit_impl(
             part_id: ref_pid,
             manifest_gen: ref_mgen,
             nparts: 1,
-            _pad0: 0,
             parts: unit_pd_ptr,
         };
         *pull_field_mut::<*const CSiftPlanPartList>(p, OFF_LIST) = unit_list_ptr;
@@ -832,9 +831,9 @@ pub(crate) unsafe fn pull_patch_col(
             let cell = CSiftCell {
                 isnull,
                 tag,
-                i: pd.val as i64,
-                f: f64::from_bits(pd.val),
-                s: pd.val as usize as *const c_char,
+                i: pd.val_bits as i64,
+                f: f64::from_bits(pd.val_bits),
+                s: pd.val_bits as usize as *const c_char,
                 slen: u32::from(pd.vlen),
                 xp: ptr::null(),
                 xplen: 0,

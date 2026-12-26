@@ -660,7 +660,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         let st = CScopeStorageFull {
             base: fz.index,
             summaries: fz.index,
-            _pad0: 0,
+            summary_gen: 0,
             build: ptr::null_mut(),
             publication_cost: 0,
         };

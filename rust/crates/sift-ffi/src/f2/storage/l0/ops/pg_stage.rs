@@ -34,7 +34,8 @@ use crate::r3_f2_gp_ffi::rowbuf_ffi::{CPartSpec, CRowBuf};
 use crate::r3_f2_gp_ffi::scope_alloc;
 
 const RELKIND_INDEX: i32 = b'i' as i32;
-const SIFT_F2_HOST_INDEX: i32 = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_F2_HOST_INDEX;
 
 // Verified `SiftTxnStage` offsets (sizeof = 608)
 const STG_CX: usize = 0;

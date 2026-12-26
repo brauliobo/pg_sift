@@ -715,11 +715,9 @@ pub(crate) fn chunk_dict_impl(
         let pd = part_dict(c, SIFT_DICT_KIND_STR)?;
         *d = CGranuleDict {
             n: pd.n,
-            _pad0: 0,
             off: pd.off,
             bytes: pd.bytes,
             part: true,
-            _pad1: [0; 7],
             gcx_gen: 0,
         };
         *codes = c.body;
@@ -745,11 +743,9 @@ pub(crate) fn chunk_dict_impl(
         block_strs(unsafe { c.body.add(8) }, c.body_len - 8, nd, ptr::null())?;
     *d = CGranuleDict {
         n: nd,
-        _pad0: 0,
         off: off.cast_const(),
         bytes: bytes.cast_const(),
         part: false,
-        _pad1: [0; 7],
         gcx_gen: 0,
     };
     // SAFETY: `8 + whole <= c.body_len` guaranteed by `block_strs`.

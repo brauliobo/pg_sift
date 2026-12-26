@@ -312,7 +312,7 @@ unsafe fn record_new_tid(rec: *const u8) -> Result<u64, SiftError> {
             return Err(SiftError::invariant("invalid staged column delta record"));
         }
         if patch.attnum == CD_ATT_TID_REMAP {
-            return Ok(patch.val);
+            return Ok(patch.val_bits);
         }
     }
     Err(SiftError::invariant(

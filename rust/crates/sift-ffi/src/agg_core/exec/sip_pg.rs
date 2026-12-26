@@ -10,9 +10,11 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::agg_core::exec::CSiftVec;
 use crate::c_host::{sift_host_alloc, sift_host_free};
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SBBF_BLOCK_BYTES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SIP_HDR_BYTES;
 use sift_abi::agg::SIFT_VEC_WORDS;
-const SIFT_SBBF_BLOCK_BYTES: usize = 32;
-const SIFT_SIP_HDR_BYTES: usize = 576;
 const MAXALIGN: usize = 8;
 
 use sift_abi::pg::DATEOID;

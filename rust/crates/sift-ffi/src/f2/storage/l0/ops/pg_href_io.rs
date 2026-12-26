@@ -22,13 +22,8 @@ use crate::r3_f2_gp_ffi::uniq_ffi::CL0HeapRef;
 
 use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CMetaNew {
-    pub blk: u32,
-    pub _pad: u32,
-    pub gen_num: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::del_ops::pend::CMetaNew;
 
 /// C-ABI mirror of `SiftXlog` from `src/core/xlog.h` (80 bytes).
 #[repr(C)]
@@ -114,7 +109,7 @@ unsafe extern "C" fn rs_href_alloc(ctx: *mut c_void) -> u32 {
     h.fresh[idx] = CMetaNew {
         blk: m.blk,
         _pad: 0,
-        gen_num: m.gen_id,
+        gen_id: m.gen_id,
     };
     h.nfresh += 1;
     m.blk
@@ -157,7 +152,7 @@ unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c
         h.fresh[h.nfresh as usize] = CMetaNew {
             blk: unsafe { *blks.add(i) },
             _pad: 0,
-            gen_num: gen0 + (i as u64),
+            gen_id: gen0 + (i as u64),
         };
         h.nfresh += 1;
     }
@@ -238,7 +233,7 @@ unsafe extern "C" fn rs_href_page(
     let pg = xr.p[2].cast::<c_char>();
     if full {
         let idx = unsafe { fresh_idx(h, blk) };
-        unsafe { sift_r3_pf_page_init_part(pg, ptype, h.fresh[idx].gen_num, h.part_id) };
+        unsafe { sift_r3_pf_page_init_part(pg, ptype, h.fresh[idx].gen_id, h.part_id) };
     }
     pg
 }

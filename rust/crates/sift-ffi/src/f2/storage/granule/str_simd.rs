@@ -136,7 +136,6 @@ fn memo_fill(
                 p: ptr::null(),
                 len: 0,
                 isnull: true,
-                _pad: [0; 3],
             };
         } else {
             let k = chunk_rank_advance_impl(c, &mut word, &mut rank, row);
@@ -151,7 +150,6 @@ fn memo_fill(
                 p: unsafe { e.bytes.add(o0 as usize) },
                 len: o1 - o0,
                 isnull: false,
-                _pad: [0; 3],
             };
         }
     }

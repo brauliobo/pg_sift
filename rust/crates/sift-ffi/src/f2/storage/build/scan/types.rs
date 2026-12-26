@@ -32,8 +32,9 @@ pub(crate) const SIFT_NULL_SPARSE_MAX_DIV: u16 = 16;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_CFILT_WORDS;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_COL_TID_IDX;
 pub(crate) const SIFT_PF_FIRST_GRANULES: u32 = 4;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_PF_WINDOW_GRANULES;
-pub(crate) const SIFT_PF_MAX_GAP_PAGES: u64 = 2;
 pub(crate) const SIFT_PF_MIN_PAGES: usize = 2;
 pub(crate) const COLOP_EQ: c_int = ABI_COLOP_EQ as c_int;
 pub(crate) const COLOP_IN: c_int = ABI_COLOP_IN as c_int;
@@ -276,24 +277,12 @@ pub struct CSiftCfiltPred {
 }
 
 /// C-ABI mirror of `SiftLazyGranule` (`src/col/f2/lazy.h`, 104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLazyGranule {
-    pub _head: [u8; 8],
-    pub gd: CGranuleDesc,
-    pub rec: *mut u8,
-    pub loaded: *mut bool,
-    pub _mid: [u8; 8],
-    pub prefix_len: u32,
-    pub nchunks: c_int,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::part::pull_prune::abi::CSiftLazyGranule;
 
 /// C-ABI mirror of `SiftGranuleView` (64 bytes opaque).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleView {
-    pub _raw: [u64; 8],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::granule::CGranuleView;
 
 /// C-ABI mirror of `SiftPinReplayGranule` (`src/col/f2/scan/int.h`, 16 bytes).
 #[repr(C)]
@@ -315,12 +304,8 @@ pub struct CGranuleWindow {
 }
 
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/f2.h`, 136 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2Spans {
-    pub items: *mut [u32; 2],
-    pub local: [[u32; 2]; 16],
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftF2Spans;
 
 /// C-ABI mirror of `SiftF2Batch` (`src/col/f2/sink/sink.h`, 88 bytes).
 #[repr(C)]

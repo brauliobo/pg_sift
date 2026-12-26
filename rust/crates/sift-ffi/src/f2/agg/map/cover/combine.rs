@@ -51,7 +51,8 @@ use crate::f2e_f2agg_ffi::preagg_elem_month::{
 use crate::r3_f2as_ffi::err_failed;
 
 const MAP_RANGE_MD_TREE: usize = MAP_RANGE_MD_BOUNDARY * 2;
-const SLUG_COST_EXCEEDS: &[u8] = b"cube_cost_exceeds_raw\0";
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_COST_EXCEEDS;
 
 #[inline]
 pub(super) unsafe fn sift_preagg_stored_scan(stored: *mut c_void) {

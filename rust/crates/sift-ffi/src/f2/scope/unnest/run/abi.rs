@@ -471,41 +471,14 @@ const _: () = {
     assert!(offset_of!(CSiftAggScanArm, star) == 32);
 };
 
-#[repr(C, align(8))]
-#[derive(Copy, Clone)]
-pub struct CSiftAggFuseCohort {
-    pub narms: c_int,
-    pub _rest: [u8; 716],
-}
-impl fmt::Debug for CSiftAggFuseCohort {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CSiftAggFuseCohort")
-            .field("narms", &self.narms)
-            .finish()
-    }
-}
+#[allow(unused_imports)]
+pub use crate::agg_core::plan::plan_fuse_scope::CSiftAggFuseCohort;
 const _: () = {
     assert!(size_of::<CSiftAggFuseCohort>() == 720);
 };
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTwoCoverage {
-    pub cx: *mut c_void,
-    pub date_leaf: c_int,
-    pub any_covered: bool,
-    pub any_uncovered: bool,
-    pub _pad0: [u8; 2],
-    pub all_arms_mask: u32,
-    pub partial_arms: bool,
-    pub _pad1: [u8; 3],
-    pub entries: *const CSiftTwoGranCov,
-    pub nentries: c_int,
-    pub cap: c_int,
-    pub ht: *const u32,
-    pub hmask: u32,
-    pub _pad2: [u8; 4],
-}
+#[allow(unused_imports)]
+pub use crate::f2::agg::two::core::abi::CSiftTwoCoverage;
 const _: () = {
     assert!(size_of::<CSiftTwoCoverage>() == 56);
     assert!(offset_of!(CSiftTwoCoverage, entries) == 24);
@@ -573,21 +546,8 @@ pub struct CUHeapIter {
     pub _pad: [u8; 7],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStarPush {
-    pub kind: u32,
-    pub _pad0: [u8; 4],
-    pub keys: *const i64,
-    pub rows: *const u32,
-    pub nkeys: u32,
-    pub _pad1: [u8; 4],
-    pub lo: i64,
-    pub hi: i64,
-    pub _pad2: [u8; 16],
-    pub empty: bool,
-    pub _pad3: [u8; 7],
-}
+#[allow(unused_imports)]
+pub use crate::agg_core::plan::star_abi::CSiftStarPush;
 const _: () = {
     assert!(size_of::<CSiftStarPush>() == 72);
     assert!(offset_of!(CSiftStarPush, empty) == 64);
@@ -640,13 +600,8 @@ const _: () = {
     assert!(offset_of!(CSiftAggState, ran) == 1240);
 };
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParPlan {
-    pub refs: *mut c_void,
-    pub ref_bytes: usize,
-    pub _pad: [u8; 40],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::root::scan::par_host::CSiftParPlan;
 const _: () = {
     assert!(size_of::<CSiftParPlan>() == 56);
 };

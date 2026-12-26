@@ -25,12 +25,14 @@ use crate::f2::manifest::common::SIFT_COL_DELTA_MIN_LIVE_ATTRS;
 const SIFT_COL_DELTA_MAX_RATIO_NUM: c_int = 3;
 const SIFT_COL_DELTA_MAX_RATIO_DEN: c_int = 4;
 const SIFT_COL_DELTA_MAX_COLS_INDEX: c_int = 12;
-const SIFT_COL_DELTA_MAX_PAGES: u32 = 60_000;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_DELTA_MAX_PAGES;
 
 const SIFT_PRED_NEITHER: c_int = 0;
 const SIFT_PRED_ENTERED: c_int = 1;
 const SIFT_PRED_EXITED: c_int = 2;
-const SIFT_PRED_BOTH: c_int = 3;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PRED_BOTH;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -395,7 +397,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                     let idx = gr.nchanged as usize;
                     gr.leaf[idx] = first as i16;
                     gr.cell[idx] = CSiftCell {
-                        s: buf,
+                        s: buf.cast(),
                         slen: len,
                         isnull: false,
                         ..CSiftCell::default()
@@ -474,9 +476,11 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                 let dst = unsafe { r3_alloc(out_cx, slen.max(1), false, false)? };
                 if slen > 0 {
                     // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                    unsafe { ptr::copy_nonoverlapping(out.leaves.cell[i].s, dst, slen) };
+                    unsafe {
+                        ptr::copy_nonoverlapping(out.leaves.cell[i].s.cast::<u8>(), dst, slen)
+                    };
                 }
-                out.leaves.cell[i].s = dst;
+                out.leaves.cell[i].s = dst.cast();
             }
         }
         let _ = size_of::<CSiftF2AttDesc>();

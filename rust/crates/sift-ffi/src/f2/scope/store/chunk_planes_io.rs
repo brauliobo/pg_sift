@@ -20,8 +20,10 @@ use super::{
 use crate::ffi_guard;
 
 const L0_SLICE_ENTRY_SIZE: u32 = 32;
-const L1_NODE_SIZE: u32 = 104;
-const L2_ROOT_SIZE: u32 = 104;
+#[allow(unused_imports)]
+use crate::f2::consts::L1_NODE_SIZE;
+#[allow(unused_imports)]
+use crate::f2::consts::L2_ROOT_SIZE;
 const TOPK_ENTRY_SIZE: u32 = 12;
 const TOPK_ENTRY_WIDE_SIZE: u32 = 16;
 const TOPK_BLOCK_SIZE: u64 = 8;

@@ -29,11 +29,13 @@ unsafe extern "C" {
     static sift_test_compact_delete_xid: bool;
     static sift_dead_rewrite_pct: c_int;
 
-    pub(crate) fn list_free(list: *mut c_void);
     fn VacuumUpdateCosts();
-    #[cfg(feature = "testing")]
-    fn GetCurrentTransactionId() -> u32;
 }
+#[cfg(feature = "testing")]
+#[allow(unused_imports)]
+use crate::pg::externs::GetCurrentTransactionId;
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::list_free;
 
 #[inline]
 unsafe fn sift_manifest_read_range(
@@ -115,10 +117,7 @@ static ROOT_CACHE_COUNTS: CCacheCounts = CCacheCounts {
     misses: AtomicU64::new(0),
 };
 
-#[repr(transparent)]
-struct SyncCacheKind(crate::r3_core_ffi::cachebudget::CCacheKind);
-// SAFETY: `CCacheKind` holds only static C string, atomic counts pointer, and fn pointers.
-unsafe impl Sync for SyncCacheKind {}
+use crate::table::common::SyncCacheKind;
 unsafe impl Send for SyncCacheKind {}
 
 static ROOT_CACHE_KIND: OnceLock<SyncCacheKind> = OnceLock::new();

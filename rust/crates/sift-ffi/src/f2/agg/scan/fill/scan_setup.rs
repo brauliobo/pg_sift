@@ -42,8 +42,9 @@ use crate::r3_apv_ffi::vexpr_plan_ffi::CSiftAggInCol;
 use crate::r3_f2_pc_ffi::pg_rs_call;
 use crate::r3_f2as_ffi::{err_failed, err_status};
 
-const SIFT_AGG_SCALE_DATUM: c_int = -1;
 pub(super) use crate::abi::SAGG_SRC_ATTR;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::f2::agg::consts::SAGG_SRC_DIM;
 use crate::f2::agg::consts::SAGG_SRC_ELEM;
 use crate::f2::agg::consts::SIFT_AGG_JVIRT_VATT;

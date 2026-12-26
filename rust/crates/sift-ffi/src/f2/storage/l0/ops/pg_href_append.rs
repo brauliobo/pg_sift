@@ -70,7 +70,7 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut c_void, err: *mut SiftErrBu
             let page = CMetaNew {
                 blk: h.bare[i],
                 _pad: 0,
-                gen_num: gen0 + (i as u64),
+                gen_id: gen0 + (i as u64),
             };
             if (h.nspare as usize) < SIFT_L0_FRESH_MAX {
                 h.spare[h.nspare as usize] = page;
@@ -90,7 +90,7 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut c_void, err: *mut SiftErrBu
             h.spare[h.nspare as usize] = CMetaNew {
                 blk: m.blk,
                 _pad: 0,
-                gen_num: m.gen_id,
+                gen_id: m.gen_id,
             };
             h.nspare += 1;
         }
@@ -489,12 +489,12 @@ pub(super) unsafe fn slab_alloc_and_begin(
     let mut sp = CMetaNew {
         blk: INVALID_BLOCK_NUMBER,
         _pad: 0,
-        gen_num: 0,
+        gen_id: 0,
     };
     let mut pp = CMetaNew {
         blk: INVALID_BLOCK_NUMBER,
         _pad: 0,
-        gen_num: 0,
+        gen_id: 0,
     };
     unsafe { alloc_head_pages(rel, guard, tv, &mut sp, &mut pp, fail_tag, x)? };
     Ok((sp, pp))
@@ -571,7 +571,7 @@ pub(super) unsafe fn slab_pdel_first(
     let page = crate::r3_f2_gp_ffi::del_ops_ffi::CMetaNew {
         blk: pp.blk,
         _pad: 0,
-        gen_id: pp.gen_num,
+        gen_id: pp.gen_id,
     };
     unsafe {
         crate::r3_f2_gp_ffi::del_ops_ffi::pg_leaf::pend_del_first_inner(
@@ -601,7 +601,7 @@ pub(super) unsafe fn alloc_head_pages(
         *slab_page = CMetaNew {
             blk: m.blk,
             _pad: 0,
-            gen_num: m.gen_id,
+            gen_id: m.gen_id,
         };
     }
     if tv.pd_head == INVALID_BLOCK_NUMBER {
@@ -611,7 +611,7 @@ pub(super) unsafe fn alloc_head_pages(
         *pend_page = CMetaNew {
             blk: m.blk,
             _pad: 0,
-            gen_num: m.gen_id,
+            gen_id: m.gen_id,
         };
     }
     if unsafe { bl_dsm_fail(fail_tag) } {
@@ -782,12 +782,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 };
                 let p = unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 1, nb, true)? };
                 unsafe {
-                    sift_r3_pf_page_init_part(
-                        p,
-                        SIFT_PT_L0_SLAB,
-                        slab_page.gen_num,
-                        part_id as u32,
-                    );
+                    sift_r3_pf_page_init_part(p, SIFT_PT_L0_SLAB, slab_page.gen_id, part_id as u32);
                     sift_l0_href_format(p, INVALID_BLOCK_NUMBER, 1, 0);
                 }
                 edit.set_l0_slab = true;

@@ -36,10 +36,8 @@ struct CFcShmView {
 
 use crate::r3_core_ffi::crt::shm_host::sift_fc_shm_host_get;
 
-unsafe extern "C" {
-    fn sift_fc_host_my_pid() -> i32;
-
-}
+#[allow(unused_imports)]
+use crate::pg::externs::sift_fc_host_my_pid;
 
 #[inline]
 unsafe fn sift_shm_host_lwlock_acq(lock: *mut c_void, exclusive: bool) {

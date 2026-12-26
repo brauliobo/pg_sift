@@ -165,10 +165,8 @@ impl Default for CSynBuiltView {
     }
 }
 
-unsafe extern "C" {
-    fn sift_crc32c(data: *const c_void, len: usize) -> u32;
-
-}
+#[allow(unused_imports)]
+use crate::pg::externs::sift_crc32c;
 
 #[inline]
 const fn synopsis_bytes(ncols: u16, njoints: u16) -> usize {

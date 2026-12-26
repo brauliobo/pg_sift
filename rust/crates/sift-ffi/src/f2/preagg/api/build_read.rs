@@ -7,8 +7,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
 use sift_abi::ffi::CSiftGranuleDesc;
-const SIFT_PREAGG_DEAD_MAX: usize = 1228;
 const SIFT_PREAGG_DEAD_PCT: u32 = 15;
 
 use crate::f2_derived_compact_ffi::host_alloc_bytes;

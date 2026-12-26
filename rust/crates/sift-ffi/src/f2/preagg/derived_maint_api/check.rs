@@ -64,13 +64,16 @@ use crate::f2::preagg::derived_status::sift_derived_payload_reps;
 use crate::f2::preagg::lookup_route::sift_lookup_route_validate;
 use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
 
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DELVEC;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_LOOKUP_ROUTE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
 use crate::f2::preagg::common::SIFT_AM_PREAGG;
 use crate::f2::preagg::common::SIFT_AM_PROJ;
 use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-const SIFT_DERIVED_BATCH_DV: u32 = 1u32 << 8;
 use crate::f2::preagg::common::SIFT_ROCOMPAT_SCOPE_BASE_ROWS;
-const SEC_DELVEC: u16 = sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16;
-const SEC_LOOKUP_ROUTE: u16 = sift_f2_wire::tags::SiftSectionTag::SecLookupRoute as u16;
 
 #[repr(C)]
 struct DerivedCheckCtx {

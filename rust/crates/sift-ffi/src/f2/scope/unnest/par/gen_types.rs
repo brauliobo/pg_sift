@@ -22,9 +22,11 @@ pub use crate::f2::scope::common::SIFT_STAR_MAX_KEYS;
 pub const SIFT_PAR_GROUP_MAX_KEYS: usize = 32;
 pub const SIFT_PAR_GROUP_MAX_SUM: usize = 64;
 pub const SIFT_PAR_WORD_AGGS: usize = 16;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_ERR_ARENA_FULL;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_ERR_SERIAL;
 pub use crate::f2::scope::common::SIFT_AGG_MAX_KEYS;
-pub const SIFT_ERR_SERIAL: u32 = 7;
-pub const SIFT_ERR_ARENA_FULL: u32 = 6;
 
 pub const UPS_ATTR: u8 = 1;
 pub const UPS_ELEM: u8 = 2;

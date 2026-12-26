@@ -146,28 +146,33 @@ const SIFT_VAC_L0_FLUSH_ROWS: u64 = 2048;
 const VAC_PROGRESS_STEPS: i32 = 1024;
 use crate::abi::consts::EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK;
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PT_L0_SLAB;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PT_PEND_DEL;
 use crate::table::common::SIFT_PART_COMPACT;
-const SIFT_PT_L0_SLAB: u16 = 37;
-const SIFT_PT_PEND_DEL: u16 = 38;
 const SIFT_PT_DELVEC: u16 = 36;
+use crate::abi::consts::BUFFER_LOCK_SHARE;
+use crate::abi::consts::MAX_ALLOC_SIZE;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_DV_FLAG_ALL_SETTLED;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_DV_MAGIC;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PART_ID_ANY;
 use crate::table::common::SIFT_GDESC_ALL_FROZEN;
 use crate::table::common::SIFT_GDESC_SINGLE_XACT;
 use crate::table::common::SIFT_H_ABORTED;
 use crate::table::common::SIFT_PAGE_HDR_SIZE;
-const SIFT_DV_MAGIC: u32 = 0x4456_3230;
-const SIFT_DV_FLAG_ALL_SETTLED: u16 = 2;
-const SIFT_PART_ID_ANY: u32 = u32::MAX;
-use crate::abi::consts::BUFFER_LOCK_SHARE;
-use crate::abi::consts::MAX_ALLOC_SIZE;
 const FIRST_NORMAL_FXID: u64 = 3;
 const PROGRESS_VACUUM_PHASE_VACUUM_HEAP: u32 = 3;
 const PROGRESS_VACUUM_PHASE_FINAL_CLEANUP: u32 = 6;
 const PROGRESS_VACUUM_PHASE_TRUNCATE: u32 = 5;
-const SIFT_JOB_VACUUM: c_int = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_JOB_VACUUM;
 
-unsafe extern "C" {
-    fn sift_fsm_scanned_here(rel: *mut c_void) -> bool;
-}
+#[allow(unused_imports)]
+use crate::pg::externs::sift_fsm_scanned_here;
 
 struct VacCtx {
     cx: *mut c_void,

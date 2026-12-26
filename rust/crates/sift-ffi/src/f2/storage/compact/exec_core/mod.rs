@@ -65,9 +65,12 @@ use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_OLD;
 use crate::f2::storage::abi::consts::SIFT_PAG_BUDGET_SLACK;
 use crate::f2::storage::abi::consts::SIFT_PARTITION_MERGE_BYTES;
 const SIFT_JOIN_MICRO_GRAN_DIV: u64 = 8;
-const SEC_DERIVED_LIST: u16 = SiftSectionTag::SecDerivedList as u16;
-const SEC_PREAGG: u16 = SiftSectionTag::SecPreagg as u16;
-const SEC_KLL: u16 = SiftSectionTag::SecKll as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DERIVED_LIST;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_KLL;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_PREAGG;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

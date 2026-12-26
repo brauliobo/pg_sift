@@ -43,11 +43,14 @@ unsafe fn unpack_elem_var_const(
 }
 
 const F_BOOLEQ: u32 = 60;
-const F_INT2EQ: u32 = 63;
-const F_INT4EQ: u32 = 65;
+#[allow(unused_imports)]
+use crate::abi::consts::F_INT2EQ;
+#[allow(unused_imports)]
+use crate::abi::consts::F_INT4EQ;
 const F_INT2LT: u32 = 64;
 const F_INT4LT: u32 = 66;
-const F_TEXTEQ: u32 = 67;
+#[allow(unused_imports)]
+use crate::abi::consts::F_TEXTEQ;
 const F_BOOLNE: u32 = 84;
 const F_INT2NE: u32 = 145;
 const F_INT4NE: u32 = 144;
@@ -58,7 +61,8 @@ const F_INT4LE: u32 = 149;
 const F_INT2GE: u32 = 151;
 const F_INT4GE: u32 = 150;
 const F_TEXTNE: u32 = 157;
-const F_INT8EQ: u32 = 467;
+#[allow(unused_imports)]
+use crate::abi::consts::F_INT8EQ;
 const F_INT8NE: u32 = 468;
 const F_INT8LT: u32 = 469;
 const F_INT8GT: u32 = 470;

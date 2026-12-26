@@ -520,7 +520,7 @@ fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), 
         to.nparts = 0;
         for p in 0..from.nparts as usize {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let d = unsafe { from.parts.add(p) };
+            let d = unsafe { from.parts.add(p).cast::<CPartDesc>() };
             let id = desc_part_id(d);
             if covered_find(f, &id).is_none() {
                 if to.parts.is_null() {
@@ -534,7 +534,7 @@ fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), 
                     };
                 }
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *to.parts.add(to.nparts as usize) = *d };
+                unsafe { *to.parts.add(to.nparts as usize).cast::<CPartDesc>() = *d };
                 to.nparts += 1;
                 all = false;
             }

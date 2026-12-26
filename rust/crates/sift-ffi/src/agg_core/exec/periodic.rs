@@ -10,9 +10,10 @@ const PERIODIC_SHARE: f64 = 8.0;
 
 const USECS_PER_MINUTE: i64 = 60_000_000;
 const USECS_PER_HOUR: i64 = 3_600_000_000;
-use sift_abi::pg::USECS_PER_DAY;
-const MIN_TIMESTAMP: i64 = -211_813_488_000_000_000;
+#[allow(unused_imports)]
+use crate::abi::consts::MIN_TIMESTAMP;
 use crate::agg_core::consts::END_TIMESTAMP;
+use sift_abi::pg::USECS_PER_DAY;
 
 /// C-ABI mirror of `SiftAggBound` in `src/agg/vexpr.h`.
 #[repr(C)]

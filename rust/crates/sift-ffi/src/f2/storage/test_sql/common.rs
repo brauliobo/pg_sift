@@ -840,15 +840,8 @@ pub fn granule_chunk_refs(v: &CGranuleView, max_chunks: usize) -> Vec<CChunkRef>
 
 /// Reads the pending delete chain of `(part_id, pd_head)`; returns `(recs_ptr, nrecs, npages)`.
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/cache.h`, 32 bytes).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CPlanPartList {
-    pub part_id: u64,
-    pub manifest_gen: u64,
-    pub nparts: c_int,
-    pub _pad: u32,
-    pub parts: *const CSiftPartDesc,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
 /// C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/cache.h`, 608 bytes).
 #[repr(C)]

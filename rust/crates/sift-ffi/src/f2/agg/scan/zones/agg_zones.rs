@@ -37,25 +37,18 @@ use crate::f2::agg::consts::SIFT_AGG_MAX_BOUNDS;
 const SIFT_AGG_MAX_SETS: usize = 4;
 const SIFT_COL_SHAPE_RANGE: u32 = 1;
 const SIFT_COL_SHAPE_INET: u32 = 2;
-const SSP_EXACT: u32 = 1;
-const SSP_RANGE_LIST: u32 = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::SSP_EXACT;
+#[allow(unused_imports)]
+use crate::abi::consts::SSP_RANGE_LIST;
 
 /// C-ABI mirror of `SiftAggRange` (`src/agg/vexpr.h`, 264 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CSiftAggRange {
-    nbounds: c_int,
-    bound: [CSiftAggBound; SIFT_AGG_MAX_BOUNDS],
-}
+#[allow(unused_imports)]
+use crate::agg_core::exec::periodic::CSiftAggRange;
 
 /// C-ABI mirror of `SiftAggRangeSet` (`src/agg/vexpr.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CSiftAggRangeSet {
-    nranges: c_int,
-    range: *mut CSiftAggRange,
-    periodic: bool,
-}
+#[allow(unused_imports)]
+use crate::agg_core::exec::periodic::CSiftAggRangeSet;
 
 pub(crate) use crate::f2::agg::scan::batch::bridge::CSiftColRelPrefix;
 
@@ -148,9 +141,15 @@ unsafe fn range_test(
             let att = in_r.col[r.bound[b].slot as usize].attno as usize;
             leaf[b] = *first.add(att);
         }
-        let n = bound_preds_rust(r.bound.as_ptr(), leaf.as_ptr(), r.nbounds, preds, vals);
+        let n = bound_preds_rust(
+            r.bound.as_ptr().cast(),
+            leaf.as_ptr(),
+            r.nbounds,
+            preds,
+            vals,
+        );
         let mut z = zero_prune();
-        z.preds = preds;
+        z.preds = preds.cast();
         z.npreds = n;
         *out = z;
         n > 0
@@ -247,7 +246,7 @@ unsafe fn net_ways(
             let nalt = sift_colw_alts(t, alt.as_mut_ptr().cast(), npred.as_mut_ptr());
             for a in 0..(nalt.max(0) as usize) {
                 let mut z = zero_prune();
-                z.preds = alt[a];
+                z.preds = alt[a].cast();
                 z.npreds = npred[a];
                 ways.push(z);
             }
@@ -359,7 +358,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
                     exc_pass: false,
                 };
                 let mut z = zero_prune();
-                z.preds = pred;
+                z.preds = pred.cast();
                 z.npreds = 1;
                 *zones.add(*n as usize) = z;
                 *n += 1;
@@ -371,7 +370,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
                 for j in 0..nr {
                     let r = &*p.ranges.add(j);
                     let mut kz = zero_prune();
-                    kz.preds = alloc_ge_le_preds(leaf, r.lo, r.hi);
+                    kz.preds = alloc_ge_le_preds(leaf, r.lo, r.hi).cast();
                     kz.npreds = 2;
                     *kids.add(j) = kz;
                 }
@@ -385,7 +384,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
                 let exact = p.kind == SSP_EXACT;
                 let mut z = zero_prune();
                 z.preds = if table {
-                    alloc_ge_le_preds(leaf, p.lo, p.hi)
+                    alloc_ge_le_preds(leaf, p.lo, p.hi).cast()
                 } else {
                     ptr::null()
                 };

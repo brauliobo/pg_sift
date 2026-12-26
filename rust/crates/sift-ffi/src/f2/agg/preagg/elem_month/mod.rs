@@ -30,8 +30,10 @@ use sift_abi::col::{
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 
-pub const SIFT_PAG_MONTH_DAY_MIN: i64 = -2_451_000;
-pub const SIFT_PAG_MONTH_DAY_MAX: i64 = 106_751_000;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PAG_MONTH_DAY_MAX;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PAG_MONTH_DAY_MIN;
 pub const SIFT_TS_MIN_VALID: i64 = -211_813_488_000_000_000;
 pub const SIFT_TS_END_VALID: i64 = 9_223_371_331_200_000_000;
 pub use crate::f2::agg::consts::SIFT_DATEBIN_DAY;
@@ -63,26 +65,8 @@ use crate::f2::agg::consts::SSC_STR;
 use crate::f2::agg::consts::SIFT_PPRED_UNRESOLVED;
 
 /// C-ABI mirror of `SiftPreaggCubeDesc` (`src/col/f2/preagg/v2.h`, 152 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggCubeDesc {
-    pub ndims: u8,
-    pub nmeasures: u8,
-    pub ndistinct: u8,
-    pub flags: u8,
-    pub gran_dir_off: u32,
-    pub cells_off: u64,
-    pub dim_leaf: [u16; SIFT_PREAGG_MAX_DIMS],
-    pub dim_kind: [u8; SIFT_PREAGG_MAX_DIMS],
-    pub meas_kind: [u8; SIFT_PREAGG_MAX_MEAS],
-    pub meas_leaf: [u16; SIFT_PREAGG_MAX_MEAS],
-    pub dist_leaf: [u16; SIFT_PREAGG_MAX_DIST],
-    pub max_groups_per_gran: u32,
-    pub bin_meas: u8,
-    pub nsketches: u8,
-    pub enum_leaf: u16,
-    pub bin_cut: [f64; 2],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::hybrid_splice::CSiftPreaggCubeDesc;
 
 /// The head of `SiftPartDesc` that the aggregate reads.
 #[repr(C)]

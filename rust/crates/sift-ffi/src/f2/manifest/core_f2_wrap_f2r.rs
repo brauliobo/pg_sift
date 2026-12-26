@@ -25,8 +25,9 @@ use crate::r3_core_ffi::progress_ops::{sift_progress_page, sift_progress_request
 use crate::f2::manifest::common::SIFT_BLK_SCOPE;
 const SIFT_BLK_PROJ_DIR: u32 = 12;
 const SIFT_BLK_PROJ: u32 = 13;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PT_L0_SLAB;
 use crate::f2::manifest::common::SIFT_L0_SLAB_MAGIC;
-const SIFT_PT_L0_SLAB: u16 = 37;
 const SIFT_BULK_PAGES: c_int = 32;
 const XLR_NORMAL_MAX_BLOCK_ID: c_int = 4;
 

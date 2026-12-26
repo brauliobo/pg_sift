@@ -124,19 +124,6 @@ unsafe extern "C" {
 
 #[allow(dead_code)]
 unsafe extern "C" {
-    pub fn sift_host_pg_buffile_write(
-        f: *mut c_void,
-        data: *const c_void,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_pg_buffile_read(
-        f: *mut c_void,
-        dst: *mut c_void,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
     pub fn sift_cpg_mcxt_create(
         parent: *mut HostMemCtx,
         name: *const c_char,
@@ -431,6 +418,10 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_host_pg_buffile_read;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_host_pg_buffile_write;
 
 /// Registers a Rust `Box::into_raw` pointer for cleanup when `cx` resets/deletes.
 ///

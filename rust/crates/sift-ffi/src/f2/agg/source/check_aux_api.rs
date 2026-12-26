@@ -61,8 +61,8 @@ use crate::f2d_storage_ffi::f2_defaults_ffi::{
 };
 use crate::f2d_storage_ffi::part_agg_totals_ffi::sift_agg_totals_check;
 use crate::guard::opt_slice;
-use crate::hll_ffi::sift_hll_check;
 use crate::kll_wire::sift_kll_check;
+use crate::sys::hll::sift_hll_check;
 
 use crate::f2::agg::compat::f2e_f2agg_ffi::check_aux_ffi::{
     F2RsAuxHooksC, F2RsAuxPartC, F2RsAuxSchemaOutC, sift_f2rs_aux_check_absent,
@@ -72,11 +72,12 @@ use crate::f2c_preagg_derived_ffi::lookup_deps_sec::sift_deps_sec_validate;
 use crate::f2c_preagg_derived_ffi::lookup_route::sift_lookup_route_validate;
 use crate::f2c_preagg_derived_ffi::preagg_distinct::sift_preagg_distinct_unpack;
 
-use crate::f2::storage::abi::consts::SEC_GRANULE_TSTRIDE;
-const SEC_KEY_MARKS: u16 = 0x020D;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_KEY_MARKS;
 use crate::f2::storage::abi::consts::SEC_AGG_TOTALS;
 use crate::f2::storage::abi::consts::SEC_COL_STATS;
 use crate::f2::storage::abi::consts::SEC_DERIVED_LIST;
+use crate::f2::storage::abi::consts::SEC_GRANULE_TSTRIDE;
 use crate::f2::storage::abi::consts::SEC_LOOKUP_DEPS;
 use crate::f2::storage::abi::consts::SEC_LOOKUP_RAW_CUBE;
 use crate::f2::storage::abi::consts::SEC_LOOKUP_ROUTE;

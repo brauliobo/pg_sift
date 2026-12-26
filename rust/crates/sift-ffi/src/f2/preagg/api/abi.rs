@@ -148,83 +148,34 @@ pub struct CPreaggDvState {
 const _: () = assert!(size_of::<CPreaggDvState>() == 24);
 
 /// C-ABI mirror of `SiftDvGran` (`src/col/f2/del/delvec.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDvGran {
-    pub granule_id: u32,
-    pub granule_rows: u16,
-    pub _pad0: u16,
-    pub ndead: c_int,
-    pub _pad1: u32,
-    pub rows: *mut u16,
-    pub xmax: *mut c_void,
-    pub xid_max: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::delvec::CDvGran;
 
 const _: () = assert!(size_of::<CDvGran>() == 40);
 const _: () = assert!(offset_of!(CDvGran, rows) == 16);
 
 /// C-ABI mirror of `SiftDv` (`src/col/f2/del/delvec.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDv {
-    pub part_gen: u64,
-    pub dv_gen: u64,
-    pub ngranules: u32,
-    pub ndirty: c_int,
-    pub stream_flags: u16,
-    pub _pad0: [u8; 6],
-    pub stream_xid_max: u64,
-    pub gran: *mut CDvGran,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::delvec::CDv;
 
 const _: () = assert!(size_of::<CDv>() == 48);
 const _: () = assert!(offset_of!(CDv, gran) == 40);
 
 /// C-ABI mirror of `SiftDvHeaderData` (`src/col/f2/del/delvec.h`, 72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDvHeaderData {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub ngranules: u32,
-    pub part_gen: u64,
-    pub dv_gen: u64,
-    pub xid_min: u64,
-    pub xid_max: u64,
-    pub ndead_total: u64,
-    pub ndirty_granules: u32,
-    pub stream_len: u32,
-    pub nextents: u32,
-    pub pad: u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::delvec::CDvHeaderData;
 
 const _: () = assert!(size_of::<CDvHeaderData>() == 72);
 
 /// C-ABI mirror of `SiftDvGranuleEntry` (`src/col/f2/del/delvec.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDvGranuleEntry {
-    pub granule_id: u32,
-    pub kind: u16,
-    pub ndead: u16,
-    pub payload_off: u32,
-    pub xmax_off: u32,
-    pub xid_max: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::delvec::CDvGranuleEntry;
 
 const _: () = assert!(size_of::<CDvGranuleEntry>() == 24);
 
 /// C-ABI mirror of `SiftGranuleState` (`src/col/f2/preagg/cd_stamp.h`, 56 bytes).
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleState {
-    pub granule_id: u32,
-    pub flags: u32,
-    pub _rest: [u8; 48],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::digest::CGranuleState;
 
 const _: () = assert!(size_of::<CGranuleState>() == 56);
 const _: () = assert!(offset_of!(CGranuleState, flags) == 4);
@@ -260,20 +211,8 @@ pub struct CTransformPreaggCorrs {
 const _: () = assert!(size_of::<CTransformPreaggCorrs>() == 48);
 
 /// C-ABI mirror of `SiftCorrRowBuf` (`src/col/f2/compact/corr_row.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CCorrRowBuf {
-    pub cx: *mut c_void,
-    pub corrs: *mut c_void,
-    pub ncorrs: u32,
-    pub corr_cap: u32,
-    pub payload: *mut u8,
-    pub payload_len: u32,
-    pub payload_cap: u32,
-    pub overflow: bool,
-    pub enabled: bool,
-    pub _pad0: [u8; 6],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::corr_row::CCorrRowBuf;
 
 const _: () = assert!(size_of::<CCorrRowBuf>() == 48);
 
@@ -293,17 +232,8 @@ pub struct CMergeLookupSources {
 const _: () = assert!(size_of::<CMergeLookupSources>() == 48);
 
 /// C-ABI mirror of `SiftColRemap` (`src/col/f2/rowbuf/rowbuf.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColRemap {
-    pub ncols: c_int,
-    pub _pad0: u32,
-    pub phys: *const i16,
-    pub missing: *const c_void,
-    pub num64_scale: *const i16,
-    pub incomplete: bool,
-    pub _pad1: [u8; 7],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::structs::CSiftColRemap as CColRemap;
 
 const _: () = assert!(size_of::<CColRemap>() == 40);
 
@@ -328,17 +258,8 @@ const _: () = assert!(size_of::<CF2HostOps>() == 128);
 const _: () = assert!(offset_of!(CF2HostOps, build_col_remap) == 104);
 
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/part/format.h`, 176 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartSpec {
-    pub ncols: c_int,
-    pub _mid0: [u8; 76],
-    pub map_key: *const bool,
-    pub _mid1: [u8; 12],
-    pub compress_alg: c_int,
-    pub parent: *const i16,
-    pub _tail: [u8; 64],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::rowbuf::CPartSpec;
 
 const _: () = assert!(size_of::<CPartSpec>() == 176);
 const _: () = assert!(offset_of!(CPartSpec, map_key) == 80);
@@ -411,25 +332,8 @@ const _: () = assert!(offset_of!(CF2Store, headerless) == 275);
 const _: () = assert!(offset_of!(CF2Store, spec) == 408);
 
 /// C-ABI mirror of `SiftPartHeaderData` (`src/col/f2/part/format.h`, 104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartHeaderData {
-    pub _head: [u8; 16],
-    pub part_gen: u64,
-    pub _mid0: [u8; 6],
-    pub ncols: u16,
-    pub nrows: u64,
-    pub _mid1: [u8; 8],
-    pub ngranules: u32,
-    pub granule_rows: u32,
-    pub _mid2: [u8; 16],
-    pub total_extents: u32,
-    pub _mid3: [u8; 12],
-    pub inline_meta_len: u32,
-    pub _mid4: [u8; 4],
-    pub extents_off: u32,
-    pub _tail: [u8; 4],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::base::CPartHeaderData;
 
 const _: () = assert!(size_of::<CPartHeaderData>() == 104);
 const _: () = assert!(offset_of!(CPartHeaderData, part_gen) == 16);
@@ -469,32 +373,8 @@ const _: () = assert!(offset_of!(CPart, is_packed) == 172);
 const _: () = assert!(offset_of!(CPart, remote) == 176);
 
 /// C-ABI mirror of `SiftRowBuf` (`src/col/f2/rowbuf/rowbuf.h`, 272 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CRowBuf {
-    pub ncols: c_int,
-    pub _pad0: u32,
-    pub kinds: *mut c_int,
-    pub n: c_int,
-    pub max: c_int,
-    pub _mid0: [u8; 40],
-    pub i: *mut *mut i64,
-    pub f: *mut *mut f64,
-    pub s: *mut *mut *const c_char,
-    pub slen: *mut *mut u32,
-    pub isnull: *mut *mut bool,
-    pub tag: *mut *mut u8,
-    pub xpay: *mut *mut *const c_char,
-    pub xplen: *mut *mut u32,
-    pub parent: *mut i16,
-    pub _mid1: [u8; 32],
-    pub estart: *mut *mut u32,
-    pub nelem: *mut u32,
-    pub ecap: *mut u32,
-    pub _mid2: [u8; 24],
-    pub cx: *mut c_void,
-    pub _tail: [u8; 48],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::rowbuf::CRowBuf;
 
 const _: () = assert!(size_of::<CRowBuf>() == 272);
 const _: () = assert!(offset_of!(CRowBuf, i) == 64);
@@ -504,79 +384,43 @@ const _: () = assert!(offset_of!(CRowBuf, estart) == 168);
 const _: () = assert!(offset_of!(CRowBuf, cx) == 216);
 
 /// C-ABI mirror of `SiftChunkRef` (`src/col/granule/int.h`, 16 bytes).
-#[repr(C, align(4))]
-#[derive(Copy, Clone, Debug)]
-pub struct CChunkRef {
-    pub _head: [u8; 8],
-    pub enc: u16,
-    pub flags: u16,
-    pub _tail: [u8; 4],
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 
 const _: () = assert!(size_of::<CChunkRef>() == 16);
 const _: () = assert!(offset_of!(CChunkRef, enc) == 8);
 const _: () = assert!(offset_of!(CChunkRef, flags) == 10);
 
 /// C-ABI mirror of `SiftGranuleHeader` (`src/col/granule/int.h`, 16-byte header + flexible chunks).
-#[repr(C, align(4))]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleHeader {
-    pub _head: [u8; 4],
-    pub nrows: u16,
-    pub nchunks: u16,
-    pub _tail: [u8; 8],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::granule::CGranuleHeader;
 
 const _: () = assert!(size_of::<CGranuleHeader>() == 16);
 
 /// C-ABI mirror of `SiftGranuleView` (`src/col/granule/int.h`, 64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleView {
-    pub _head: [u8; 16],
-    pub hdr: *const CGranuleHeader,
-    pub _tail: [u8; 40],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::granule::CGranuleView;
 
 const _: () = assert!(size_of::<CGranuleView>() == 64);
 const _: () = assert!(offset_of!(CGranuleView, hdr) == 16);
 
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`, 40 bytes).
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleDict {
-    pub n: u32,
-    pub _pad0: u32,
-    pub off: *const u32,
-    pub bytes: *const c_char,
-    pub part: bool,
-    pub _pad1: [u8; 7],
-    pub gcx_gen: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::granule::CGranuleDict;
 
 const _: () = assert!(size_of::<CGranuleDict>() == 40);
 const _: () = assert!(offset_of!(CGranuleDict, part) == 24);
 
 /// C-ABI mirror of `SiftArrayLayout` (`src/col/granule/int.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CArrayLayout {
-    pub _head: [u8; 24],
-    pub offsets: *const u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::granule_gp::CArrayLayout;
 
 const _: () = assert!(size_of::<CArrayLayout>() == 32);
 const _: () = assert!(offset_of!(CArrayLayout, offsets) == 24);
 
 /// C-ABI mirror of `SiftStrCell` (`src/col/granule/int.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStrCell {
-    pub p: *const c_char,
-    pub len: u32,
-    pub isnull: bool,
-    pub _pad: [u8; 3],
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftStrCell as CStrCell;
 
 const _: () = assert!(size_of::<CStrCell>() == 16);
 
@@ -595,16 +439,8 @@ const _: () = assert!(offset_of!(CColDeltaGranMap, attnum_bloom) == 8);
 const _: () = assert!(offset_of!(CColDeltaGranMap, delta_cut) == 16);
 
 /// C-ABI mirror of `SiftColDeltaPatch` (`src/col/f2/col_delta/idx.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColDeltaPatch {
-    pub row_ordinal: u16,
-    pub attnum: i16,
-    pub flags: u8,
-    pub tag: u8,
-    pub vlen: u16,
-    pub val_raw: u64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftColDeltaPatch as CColDeltaPatch;
 
 const _: () = assert!(size_of::<CColDeltaPatch>() == 16);
 
@@ -946,9 +782,9 @@ pub(crate) unsafe fn apply_lookup_cert(
     entity_stamp: &mut super::super::derived_abi::SiftConnStamp,
     lookup_stamp: &mut super::super::derived_abi::SiftConnStamp,
 ) {
-    unsafe extern "C" {
-        fn sift_pg_xid_precedes(a: u32, b: u32) -> bool;
-    }
+    #[allow(unused_imports)]
+    use crate::pg::externs::sift_pg_xid_precedes;
+
     #[inline]
     unsafe fn apply_one(
         cert: &super::super::derived_abi::SiftConnStamp,

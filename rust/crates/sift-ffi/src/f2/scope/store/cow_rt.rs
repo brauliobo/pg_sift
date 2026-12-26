@@ -37,7 +37,8 @@ use super::{
     CScopeDeltaJournalHdr, INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, SEC_SCOPE_HDR, SIFT_PAGE_PAYLOAD,
 };
 
-const SEC_SCOPE_COW_DIR: u16 = 1045;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_COW_DIR;
 use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
 const SIFT_PART_HDR_SIZE: usize = 104;
 

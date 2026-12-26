@@ -15,6 +15,14 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::f2::storage::meta::plan_cache::{
+    CPlanCtxAction, CPlanViewState, SIFT_PLAN_ACT_ADOPT_IN, SIFT_PLAN_ACT_DELETE_CX,
+    sift_rs_plan_cache_drain_actions, sift_rs_plan_cache_is_pinned, sift_rs_plan_cache_is_retired,
+    sift_rs_plan_cache_mark_live, sift_rs_plan_cache_mark_private,
+    sift_rs_plan_cache_on_context_deleted, sift_rs_plan_cache_pin, sift_rs_plan_cache_register,
+    sift_rs_plan_cache_replace_card, sift_rs_plan_cache_retire, sift_rs_plan_cache_share_card,
+    sift_rs_plan_cache_unlink_for_refresh, sift_rs_plan_cache_unpin,
+};
 use crate::f2_fsm_manifest_ffi::manifest_ops::sift_rs_mf_leaf_search;
 use crate::f2d_storage_ffi::abi::{CRelFileLocator, pg_free};
 use crate::f2d_storage_ffi::abi_structs::{CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry};
@@ -31,14 +39,6 @@ use crate::f2e_f2agg_ffi::f2_root_ffi::{
     sift_f2rs_plan_snap_memo_get, sift_f2rs_plan_snap_memo_put, sift_f2rs_should_keep_card_view,
 };
 use crate::guard::{opt_slice, run_ffi};
-use crate::plan_cache_ffi::{
-    CPlanCtxAction, CPlanViewState, SIFT_PLAN_ACT_ADOPT_IN, SIFT_PLAN_ACT_DELETE_CX,
-    sift_rs_plan_cache_drain_actions, sift_rs_plan_cache_is_pinned, sift_rs_plan_cache_is_retired,
-    sift_rs_plan_cache_mark_live, sift_rs_plan_cache_mark_private,
-    sift_rs_plan_cache_on_context_deleted, sift_rs_plan_cache_pin, sift_rs_plan_cache_register,
-    sift_rs_plan_cache_replace_card, sift_rs_plan_cache_retire, sift_rs_plan_cache_share_card,
-    sift_rs_plan_cache_unlink_for_refresh, sift_rs_plan_cache_unpin,
-};
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
 use crate::r3_core_ffi::cachebudget_evict::{
     sift_cache_cx_bytes, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
@@ -75,14 +75,8 @@ pub struct CShmIndexMeta {
     pub vm_total_vblocks: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPlanPartList {
-    pub part_id: u64,
-    pub manifest_gen: u64,
-    pub nparts: c_int,
-    pub parts: *mut CSiftPartDesc,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]

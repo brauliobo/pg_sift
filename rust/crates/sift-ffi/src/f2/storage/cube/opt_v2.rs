@@ -5,10 +5,14 @@
 use core::ptr;
 use core::slice;
 
-const SIFT_OPT_DIR_MAGIC: u32 = 0x534F_4432; // "SOD2"
-const SIFT_OPT_STREAM_MAGIC_DSET: u32 = 0x5344_5331; // "SDS1"
-const SIFT_OPT_STREAM_VER_V2: u16 = 2;
-const SIFT_OPT_STREAM_RESTART: u32 = 256;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_OPT_DIR_MAGIC;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_OPT_STREAM_MAGIC_DSET;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_OPT_STREAM_RESTART;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_OPT_STREAM_VER_V2;
 const OPT_DIR_HDR_SIZE: usize = 72;
 
 /// Exact 32-byte C-ABI mirror of `SiftScopeOptStreamFooter` in `src/col/f2/cube/record.h`.

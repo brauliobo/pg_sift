@@ -128,17 +128,20 @@ use super::stream_img::{
 };
 use super::{CPreaggPriorImageRemap, CPreaggSectionOpener};
 
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1u32 << 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_BUDGET_SLACK;
 use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
+use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
 use crate::f2::preagg::common::SIFT_DERIVED_HAS_WHERE_EXC;
 use crate::f2::preagg::common::SIFT_DERIVED_LOOKUP_REFS;
-const SIFT_DERIVED_BATCH_DV: u32 = 256;
+use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
 use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
 use crate::f2::preagg::common::SIFT_PREAGG_PART;
-const SIFT_PAG_BUDGET_SLACK: u64 = 65536;
 
 unsafe extern "C" {
     static sift_format_write_ceiling: c_int;

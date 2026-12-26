@@ -7,10 +7,10 @@ use core::ptr;
 use super::*;
 use crate::f2::cube::{palloc, set_err};
 
-unsafe extern "C" {
-    pub fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-}
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_host_pg_mcxt_delete;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_host_pg_mcxt_reset;
 
 #[inline]
 pub unsafe fn sift_f2a_bytes_read(

@@ -4,8 +4,10 @@
 
 use core::slice;
 
-const SIFT_SHRED_VALUE: u8 = 2;
-const SIFT_SHRED_OVERFLOW: u8 = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SHRED_OVERFLOW;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SHRED_VALUE;
 
 /// C-ABI mirror of `SiftShredKernels` in `src/col/shred/shred.h`.
 #[repr(C)]

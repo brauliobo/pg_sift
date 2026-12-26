@@ -30,9 +30,12 @@ use crate::r3_aex_ffi::two_hash::{
     sift_two_hash_spine_typid, sift_two_hash_unique_keys,
 };
 
-const FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
-const FSUM_TOP_SHIFT: u32 = 48;
-const FSUM_FLAG_SHIFT: u32 = 56;
+#[allow(unused_imports)]
+use crate::abi::consts::FSUM_COUNT_MASK;
+#[allow(unused_imports)]
+use crate::abi::consts::FSUM_FLAG_SHIFT;
+#[allow(unused_imports)]
+use crate::abi::consts::FSUM_TOP_SHIFT;
 const FSUM_NAN: u32 = 1;
 const FSUM_PINF: u32 = 2;
 const FSUM_NINF: u32 = 4;

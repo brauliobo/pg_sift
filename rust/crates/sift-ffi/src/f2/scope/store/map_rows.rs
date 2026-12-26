@@ -231,10 +231,10 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
             let mut keys_arr: *mut CSiftStrCell = ptr::null_mut();
             let mut gdict = CSiftGranuleDict {
                 n: 0,
-                pad: 0,
                 off: ptr::null(),
                 bytes: ptr::null(),
-                rest: [0; 2],
+                part: false,
+                gcx_gen: 0,
             };
             let mut part_dispatch: *const CMapDispatch = ptr::null();
             crate::guard::host_try(|eb| {
@@ -375,7 +375,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                                 // SAFETY: compares `kc.len` bytes.
                                 unsafe {
                                     let mm = &*m.m;
-                                    slice::from_raw_parts(kc.p, kc.len as usize)
+                                    slice::from_raw_parts(kc.p.cast::<u8>(), kc.len as usize)
                                         == &mm.key[..(kc.len as usize)]
                                 }
                             }

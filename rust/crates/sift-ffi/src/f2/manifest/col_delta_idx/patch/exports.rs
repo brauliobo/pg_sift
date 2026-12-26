@@ -10,7 +10,7 @@ pub(super) unsafe fn walk_group_collect_leaves(
     out: &mut [c_int],
     n: &mut usize,
 ) {
-    let mut cur = patch.val as usize as *const u8;
+    let mut cur = patch.val_bits as usize as *const u8;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let end = unsafe { cur.add(patch.vlen as usize) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

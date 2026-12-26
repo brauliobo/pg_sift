@@ -99,19 +99,8 @@ const _: () = assert!(core::mem::size_of::<CSiftF2PackedTry>() == 32);
 const _: () = assert!(offset_of!(CSiftF2PackedTry, found) == 24);
 
 /// Mirror of `SiftPendDelIndex` (`src/col/f2/del/pend.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPendDelIndex {
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub blk_bloom: u64,
-    pub n: u32,
-    pub mask: u32,
-    pub htab: *mut u64,
-    pub lookup: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
-    pub arg: *mut c_void,
-    pub parent: *const CSiftPendDelIndex,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::store::op_dispatch::CSiftPendDelIndex;
 const _: () = assert!(offset_of!(CSiftPendDelIndex, mask) == 28);
 const _: () = assert!(offset_of!(CSiftPendDelIndex, htab) == 32);
 

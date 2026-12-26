@@ -26,7 +26,8 @@ use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
 use crate::r3_f2su_ffi::Datum;
 use crate::r3_f2su_ffi::scope_run::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput};
 
-const SIFT_BUDGET_WORK_MEM: i32 = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::agg::consts::SIFT_MEM_GEN_BLOCK;
 
 pub(crate) unsafe fn f2s_pg_entity_op(

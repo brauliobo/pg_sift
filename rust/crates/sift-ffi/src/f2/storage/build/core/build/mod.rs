@@ -61,16 +61,22 @@ pub use crate::f2::storage::abi::consts::SIFT_BUILD_SAMPLE_RANGES;
 pub use crate::f2::storage::abi::consts::SIFT_BUILD_SAMPLE_ROWS;
 pub const SIFT_BUILD_TARGET_PART_BYTES: f64 = (128u32 << 20) as f64;
 pub const SIFT_BUILD_PART_FLOOR_BYTES: f64 = (1u32 << 20) as f64;
-pub const SIFT_AM_COL: c_int = 2;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_JOURNAL_DEFER;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_JOURNAL_EMPTY;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_JOURNAL_PLAIN;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_AM_COL;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_F2_PHASE_SCAN;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_F2_PHASE_WRITE;
 pub use crate::f2::storage::abi::consts::SIFT_COMPAT_TRACK_DELETES;
+pub use crate::f2::storage::abi::consts::SIFT_F2_PHASE_SAMPLE;
 pub use crate::f2::storage::abi::consts::SIFT_META_FLAG_AUTO_PENDING;
 pub use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
-pub const SIFT_JOURNAL_PLAIN: c_int = 0;
-pub const SIFT_JOURNAL_DEFER: c_int = 1;
-pub const SIFT_JOURNAL_EMPTY: c_int = 2;
-pub use crate::f2::storage::abi::consts::SIFT_F2_PHASE_SAMPLE;
-pub const SIFT_F2_PHASE_SCAN: c_int = 11;
-pub const SIFT_F2_PHASE_WRITE: c_int = 12;
 pub const SIFT_F2_PHASE_TRACK: c_int = 14;
 pub(crate) use crate::abi::SIFT_BUDGET_MAINT_MEM;
 pub use crate::f2::storage::abi::consts::SIFT_BASE_COMPRESSED;

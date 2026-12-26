@@ -23,11 +23,8 @@ pub struct CL0Totals {
     pub pd_pages: u32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CL0ShardDirData {
-    pub raw: [u8; 152],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::uniq::CL0ShardDirData;
 
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
 const _: () = assert!(core::mem::size_of::<CL0ShardDirData>() == 152);
@@ -256,7 +253,7 @@ pub unsafe extern "C" fn sift_rs_l0_dir_totals(
         let mut dirs = 0u32;
         loop {
             totals.pages += 1;
-            let raw = dir.raw.as_ptr();
+            let raw = (&raw const dir).cast::<u8>();
             // SAFETY: `SiftL0ShardDirData`: `nshards` @4 (u16), `dir_flags` @6 (u16), `draining_slab_blk` @16 (u32), `slab_tail` @24 ([u32;8]), `slab_pages` @56 ([u16;8]), `pd_tail` @104 ([u32;8]), `pd_pages` @136 ([u16;8]).
             let nshards = usize::from(unsafe { ptr::read_unaligned(raw.add(4).cast::<u16>()) });
             // SAFETY: `dir_flags` @6.

@@ -50,15 +50,17 @@ unsafe extern "C" {
     );
 
     // Non-throwing PG/sift C functions (zero ereport/elog/palloc):
-    pub fn MemoryContextReset(cx: *mut c_void);
     pub fn MemoryContextResetOnly(cx: *mut c_void);
-    pub fn MemoryContextDelete(cx: *mut c_void);
-    pub fn FreeErrorData(ed: *mut c_void);
-
     pub fn sift_agg_vet_end(v: *mut c_void);
 
     // Guarded leaves in `src/host_pg/f2_agg_pg_unnest.c`:
 }
+#[allow(unused_imports)]
+pub use crate::abi::externs::MemoryContextDelete;
+#[allow(unused_imports)]
+pub use crate::pg::externs::FreeErrorData;
+#[allow(unused_imports)]
+pub use crate::pg::externs::MemoryContextReset;
 
 #[inline]
 pub unsafe fn sift_agg_gsink_emit(sink: *mut c_void, w: c_int, r: *const c_void) {

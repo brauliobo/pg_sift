@@ -23,14 +23,8 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use super::ops::SiftPartDictC;
 
 /// C-ABI mirror of `SiftStrCell` in `src/col/granule/granule.h` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftStrCellC {
-    pub p: *const c_char,
-    pub len: u32,
-    pub isnull: bool,
-    pub _pad0: [u8; 3],
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftStrCell as SiftStrCellC;
 
 const _: () = assert!(size_of::<SiftStrCellC>() == 16);
 

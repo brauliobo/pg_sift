@@ -121,9 +121,9 @@ unsafe extern "C" {
     static mut sift_du_stats: CSiftDuStats;
 }
 
-struct Rng(u64);
+struct AggSuiteRng(u64);
 
-impl Rng {
+impl AggSuiteRng {
     fn new(seed: u64) -> Self {
         Self(seed.wrapping_add(0x9E37_79B9_7F4A_7C15))
     }
@@ -199,7 +199,7 @@ pub(crate) fn run_ht_grow() -> TestResult<(u64, bool)> {
 pub(crate) fn run_ht_ext(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
-    let mut rng = Rng::new(seed as u64);
+    let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     for _ in 0..cases.max(0) as usize {
         let Ok(mut ht) = SaltedHt::with_config(HtConfig::wide(64).with_ext_stride(16)) else {
@@ -265,7 +265,7 @@ pub(crate) fn run_ht_ext(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResul
 pub(crate) fn run_dist_set(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
-    let mut rng = Rng::new(seed as u64);
+    let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     let host = MemHost::new();
     for _ in 0..cases.max(0) as usize {
@@ -345,7 +345,7 @@ pub(crate) fn run_ht_text_groups(
 pub(crate) fn run_salted_ht(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
-    let mut rng = Rng::new(seed as u64);
+    let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     for _ in 0..cases.max(0) as usize {
         let mut ht = SaltedHt::new(1);
@@ -458,7 +458,7 @@ pub(crate) fn run_stream_exec(
 ) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
-    let mut rng = Rng::new(seed as u64);
+    let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     let host = MemHost::new();
     for _ in 0..cases.max(0).min(120) as usize {
@@ -686,7 +686,7 @@ pub(crate) fn run_sip_adapt(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestRe
 pub(crate) fn run_sip(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
-    let mut rng = Rng::new(seed as u64);
+    let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     let mut empty = SipFilter::new(100, 64 * 1024);
     empty.finalize();
@@ -948,7 +948,7 @@ pub(crate) fn run_aggkern_equiv(
 ) -> TestResult<(u64, bool)> {
     let seed = fc_i64(fcinfo, 0, err)?;
     let cases = fc_i32(fcinfo, 1, err)?;
-    let mut rng = Rng::new(seed as u64);
+    let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     for _ in 0..cases.max(0) as usize {
         pg_check_interrupts(err)?;

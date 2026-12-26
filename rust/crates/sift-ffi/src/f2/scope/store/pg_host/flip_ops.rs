@@ -27,7 +27,8 @@ use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q0};
 const PAGE_PAYLOAD_U64: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
 const SIFT_PT_PARTHDR: u64 = 34;
 const SIFT_PT_DATA: u64 = 4;
-const SEC_SCOPE_HDR: u16 = 0x401;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_HDR;
 const SIFT_SEC_FLAG_NO_CRC: u16 = 8;
 
 #[repr(C)]

@@ -30,14 +30,17 @@ use crate::abi::consts::{
 };
 use crate::pg::externs::{sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated};
 
-const SIFT_BUDGET_HASH_MEM: i32 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_HASH_MEM;
 
 const SIFT_MEM_OK: i32 = 0;
 const SIFT_MEM_SOFT: i32 = 1;
-const SIFT_MEM_HARD: i32 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MEM_HARD;
 
 const SIFT_MEM_MIN_SORT_KB: i32 = 64;
-const SIFT_MEM_EXACT_BLOCK: usize = 2 * 1024;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MEM_EXACT_BLOCK;
 const SIFT_MEM_SOFT_PCT: usize = 80;
 const SIFT_MEM_HARD_PCT: usize = 95;
 const SIFT_MEM_ADMIT_STEP: usize = 64 * 1024;
@@ -60,7 +63,7 @@ pub struct CMemGrant {
 }
 
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Copy, Clone, Debug)]
 pub struct CMemTracker {
     pub name: *const c_char,
     pub root_cx: *mut c_void,

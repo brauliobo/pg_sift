@@ -19,18 +19,8 @@ use super::progress::{
 };
 use super::{R3PhaseVisit, copy_cstr, cstr_or_empty, sift_r3_host_phase_visit};
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CRefreshTelemetry {
-    pub candidate_granules: u32,
-    pub decoded_granules: u32,
-    pub candidate_rows: u64,
-    pub candidate_bytes: u64,
-    pub decoded_bytes: u64,
-    pub unique_written_bytes: u64,
-    pub rebuild_reasons: u16,
-    pub defer_reasons: u16,
-}
+#[allow(unused_imports)]
+pub use crate::f2::preagg::derived_plan_api::CRefreshTelemetry;
 
 /// Replaces `sift_progress_resume` from `src/core/progress.c`.
 #[unsafe(no_mangle)]

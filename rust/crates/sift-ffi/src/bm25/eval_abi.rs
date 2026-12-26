@@ -33,7 +33,8 @@ pub(crate) use crate::bm25::consts::{
     SIFT_BIND_CAPPED, SIFT_BIND_SCORE, SIFT_PREFIX_KEY_MAX, SIFT_PREFIX_SEP,
 };
 pub(crate) const SIFT_BIND_NO_READS: c_int = 0x04;
-pub(crate) const SIFT_TIDPROBE_NO: c_int = 0;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_TIDPROBE_NO;
 pub(crate) const WIDE_TOP_MAX: c_int = 64;
 
 #[repr(C)]

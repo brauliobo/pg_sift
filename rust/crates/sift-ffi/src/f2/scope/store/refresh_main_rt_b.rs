@@ -265,7 +265,7 @@ pub(super) unsafe fn refresh_incremental(
                 return true;
             }
         }
-        hplan.pool_budget = &mut rbudget.pool_budget;
+        hplan.pool_budget = (&raw mut rbudget.pool_budget).cast();
         if unsafe {
             sift_f2s_lineage_compose_handoff(
                 rel,
@@ -513,7 +513,7 @@ pub(super) unsafe fn refresh_one(
     let storage = CScopeStorageFull {
         base: rel,
         summaries: rel,
-        _pad0: 0,
+        summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
     };

@@ -31,9 +31,11 @@ use sift_abi::pg::TIMESTAMPTZOID;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-const BT_LESS_STRATEGY: c_int = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::BT_LESS_STRATEGY;
 const BT_EQUAL_STRATEGY: c_int = 3;
-const BT_GREATER_STRATEGY: c_int = 5;
+#[allow(unused_imports)]
+use crate::abi::consts::BT_GREATER_STRATEGY;
 
 const QUAL_KIND_VAR_OR_BOOL: u32 = 1;
 const QUAL_KIND_OPEXPR: u32 = 2;

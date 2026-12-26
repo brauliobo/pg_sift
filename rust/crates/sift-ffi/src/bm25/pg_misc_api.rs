@@ -29,15 +29,24 @@ use crate::bm25_engine::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 
 const ESTIMATE_MEMO_MAX_KEY: usize = 8192;
 
-const SQ_TERM: u32 = 0;
-const SQ_PREFIX: u32 = 1;
-const SQ_WILDCARD: u32 = 2;
-const SQ_REGEX: u32 = 3;
-const SQ_FUZZY: u32 = 4;
-const SQ_PHRASE: u32 = 5;
-const SQ_AND: u32 = 7;
-const SQ_OR: u32 = 8;
-const SQ_NOT: u32 = 9;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_AND;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_FUZZY;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_NOT;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_OR;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_PHRASE;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_PREFIX;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_REGEX;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_TERM;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_WILDCARD;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

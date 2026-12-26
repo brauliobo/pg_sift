@@ -22,10 +22,12 @@ use crate::agg1_exec_ffi::win_datebin::sift_datebin_batch;
 
 use super::group_cmp::CSiftArena;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ERR_ARENA_FULL;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ERR_SERIAL;
 use crate::agg_core::consts::{SDB_OK, SIFT_VEC_PAD};
 use crate::agg_core::exec::consts::SIFT_ARENA_ALIGN;
-const SIFT_ERR_ARENA_FULL: u32 = 6;
-const SIFT_ERR_SERIAL: u32 = 7;
 
 /// C-ABI mirror of `SiftTsKey` (`src/agg/par/tseries.h`, size 32).
 #[repr(C)]

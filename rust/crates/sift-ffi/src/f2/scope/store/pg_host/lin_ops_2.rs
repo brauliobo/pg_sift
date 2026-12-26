@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
                 let stg = CScopeStorageFull {
                     base: c.base,
                     summaries: ix,
-                    _pad0: 0,
+                    summary_gen: 0,
                     build: ptr::null_mut(),
                     publication_cost: 0,
                 };
@@ -310,7 +310,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
     let storage = CScopeStorageFull {
         base: index,
         summaries: owner,
-        _pad0: 0,
+        summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
     };
@@ -459,7 +459,7 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
                     let stg = CScopeStorageFull {
                         base,
                         summaries: index,
-                        _pad0: 0,
+                        summary_gen: 0,
                         build: ptr::null_mut(),
                         publication_cost: 0,
                     };

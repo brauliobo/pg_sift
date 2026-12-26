@@ -10,10 +10,13 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use super::{CRelFileLocator, sift_fmix64, sift_fold64};
 
 pub const SIFT_MC_QUEUES: usize = 512;
-pub const SIFT_MC_MAX_BATCH: usize = 32;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_MC_MAX_BATCH;
 pub const SIFT_MC_GATHER_SPINS: u32 = 8000;
-const SIFT_MC_ENTRY_BYTES: usize = 192;
-const SIFT_MC_MAX_RELEASE: usize = 16;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MC_ENTRY_BYTES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MC_MAX_RELEASE;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

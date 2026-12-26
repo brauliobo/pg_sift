@@ -335,7 +335,7 @@ pub(crate) fn read_range_inner(
             }
         }
         unsafe { free_opt(inl) };
-        out.entries = unsafe { palloc_copy(&kept, true)? };
+        out.entries = unsafe { palloc_copy(&kept, true)?.cast() };
         out.n = kept.len() as c_int;
     } else {
         let (ents, pages) = collect_range_inner(
@@ -346,7 +346,7 @@ pub(crate) fn read_range_inner(
             hi,
             pack,
         )?;
-        out.entries = unsafe { palloc_copy(&ents, true)? };
+        out.entries = unsafe { palloc_copy(&ents, true)?.cast() };
         out.n = ents.len() as c_int;
         out.pages = pages;
     }
@@ -453,12 +453,12 @@ pub(crate) fn read_leaf_from_inner(
         sift_test_manifest_dir_visits += pages as u64;
     }
     Ok(CSiftManifestRead {
-        entries: unsafe { palloc_copy(&entries, false)? },
+        entries: unsafe { palloc_copy(&entries, false)?.cast() },
         n: entries.len() as c_int,
         pages: pages as c_int,
         version: meta.manifest_version,
         path_hi: path_hi.as_u32(),
-        _pad: 0,
+        _pad0: 0,
     })
 }
 
@@ -654,13 +654,13 @@ pub fn lock_part_inner(
     part_id: &mut u64,
     key: &BoundBytes,
 ) -> Result<SiftPartitionEntry, SiftError> {
-    struct PartLockGuard {
+    struct MfReadPartLockGuard {
         rel: *mut c_void,
         part_id: u64,
         held: bool,
         pinned: bool,
     }
-    impl Drop for PartLockGuard {
+    impl Drop for MfReadPartLockGuard {
         fn drop(&mut self) {
             if self.held {
                 unsafe { sift_mf_pg_part_lock_release(self.rel, self.part_id, true) };
@@ -670,7 +670,7 @@ pub fn lock_part_inner(
             }
         }
     }
-    let mut g = PartLockGuard {
+    let mut g = MfReadPartLockGuard {
         rel,
         part_id: *part_id,
         held: false,

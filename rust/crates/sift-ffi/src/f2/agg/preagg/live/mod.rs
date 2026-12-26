@@ -93,14 +93,15 @@ pub(crate) use crate::f2::agg::consts::SIFT_PMEAS_NUM64;
 pub(crate) use crate::f2::agg::consts::SIFT_PREAGG_DEAD_MAX;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_PMEAS_F4;
 pub(crate) const SIFT_PM_IS_NUM64: u32 = 32;
-pub(crate) use crate::f2::agg::consts::SIFT_PDIST_I64_LIST;
-pub(crate) use crate::f2::agg::consts::SIFT_PDIST_U32_LIST;
-pub(crate) const SIFT_PDIST_PATCHED: u8 = 128;
 pub(crate) use crate::f2::agg::consts::ASRC_DIST;
 pub(crate) use crate::f2::agg::consts::ASRC_HLL;
 pub(crate) use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATT;
 pub(crate) use crate::f2::agg::consts::SIFT_CD_ATT_TID_REMAP;
 pub(crate) use crate::f2::agg::consts::SIFT_DERIVED_LEAF_BASE;
+pub(crate) use crate::f2::agg::consts::SIFT_PDIST_I64_LIST;
+pub(crate) use crate::f2::agg::consts::SIFT_PDIST_U32_LIST;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_PDIST_PATCHED;
 
 pub(crate) const SLUG_BASELINE_UNAVAIL: &[u8] = b"baseline_dv_unavailable\0";
 pub(crate) const SLUG_ROW_LIMIT: &[u8] = b"delta_row_limit\0";

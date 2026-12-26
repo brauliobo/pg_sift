@@ -43,7 +43,8 @@ pub const SIFT_SEC_FLAG_BLOCKED: u16 = 0x10;
 pub const SIFT_SEC_DECOMP_MAX: u64 = 135_266_304;
 pub use crate::f2::storage::abi::consts::SIFT_IOS_MAINT_SEQ;
 
-pub const SEC_WIDE_STREAMS: u16 = 0x112;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_WIDE_STREAMS;
 pub const SIFT_WIDE_STREAM_HDR: u32 = u32::MAX;
 pub const SIFT_WIDE_BLOCK_SIZE: u32 = 65536;
 pub const SIFT_WIDE_META_MAGIC: u32 = 0x5346_5750;

@@ -30,21 +30,17 @@ const SIFT_AGGTOT_INT: u8 = 1;
 const SIFT_AGGTOT_NUM64: u8 = 2;
 const SIFT_AGGTOT_F_OVERFLOW: u8 = 1 << 2;
 
-const SIFT_PART_DESC_VARIANT_EXC: u32 = 1 << 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PART_DESC_VARIANT_EXC;
 use crate::f2::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
 
 use crate::f2::agg::consts::SIFT_GVIS_HEAP;
-const SIFT_GVIS_SETTLED: u32 = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GVIS_SETTLED;
 
 /// C-ABI mirror of `AggAcc` (`src/agg/acc_type.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CAggAcc {
-    pub n: i64,
-    pub v0: u64,
-    pub v1: i64,
-    pub aux: i64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CAggAcc;
 
 /// C-ABI mirror of `SiftAggTotalsCol` (`src/col/f2/part/agg_totals.h`, 64 bytes).
 #[repr(C)]
@@ -136,9 +132,10 @@ unsafe extern "C" {
         o: *const CSiftF2GranOffer,
     ) -> bool;
 
-    #[cfg(feature = "testing")]
-    fn sift_f2e_pg_totals_phase_visit(which: c_int);
 }
+#[cfg(feature = "testing")]
+#[allow(unused_imports)]
+use crate::pg::externs::sift_f2e_pg_totals_phase_visit;
 
 #[inline]
 unsafe fn sift_f2agg_mcxt_create(

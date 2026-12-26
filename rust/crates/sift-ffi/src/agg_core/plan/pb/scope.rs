@@ -23,7 +23,8 @@ use super::{
     pg_expr_walk, pg_lappend, pg_list_make1,
 };
 
-const SCOPE_MAX_BIN_BANDS: usize = 6;
+#[allow(unused_imports)]
+use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
 use crate::agg_core::plan::consts::{
     AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE, F_SUM_FLOAT4, F_SUM_FLOAT8,
     RTE_RELATION,

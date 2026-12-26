@@ -314,25 +314,25 @@ struct DvFold {
     stamp: CChainStamp,
 }
 
-struct VacReadGuard(*mut c_void);
-impl Drop for VacReadGuard {
+struct DvVacReadGuard(*mut c_void);
+impl Drop for DvVacReadGuard {
     fn drop(&mut self) {
         unsafe { sift_horizon_vacuum_read_end(self.0) };
     }
 }
 
-struct PartLockGuard {
+struct DvPartLockGuard {
     rel: *mut c_void,
     part_id: u64,
 }
-impl Drop for PartLockGuard {
+impl Drop for DvPartLockGuard {
     fn drop(&mut self) {
         unsafe { part_change_unlock(self.rel, self.part_id) };
     }
 }
 
-struct MemGuard(CMemTracker);
-impl Drop for MemGuard {
+struct DvMemGuard(CMemTracker);
+impl Drop for DvMemGuard {
     fn drop(&mut self) {
         unsafe { sift_mem_end(&mut self.0) };
     }
@@ -350,12 +350,12 @@ impl Drop for GenIdxGuard {
     }
 }
 
-struct UncommittedGuard {
+struct DvUncommittedGuard {
     g: CSiftUncommittedGuard,
     committed: bool,
     armed: bool,
 }
-impl Drop for UncommittedGuard {
+impl Drop for DvUncommittedGuard {
     fn drop(&mut self) {
         if self.armed {
             unsafe { sift_uncommitted_guard_finish(&mut self.g, self.committed) };
@@ -444,7 +444,7 @@ unsafe fn dv_folds_flush(
     }
     let res = (|| -> Result<c_int, SiftError> {
         unsafe { part_change_lock_res(rel, part_id)? };
-        let _lock = PartLockGuard { rel, part_id };
+        let _lock = DvPartLockGuard { rel, part_id };
         let (found, _ver, entry) = unsafe { mf_find_entry_inner(rel, part_id, key_lo)? };
         if !found {
             return Ok(0);
@@ -484,7 +484,7 @@ unsafe fn dv_folds_flush(
         if cnt > 0 {
             let mut descs: Vec<*mut CPartDesc> =
                 updated.iter_mut().map(|u| u as *mut CPartDesc).collect();
-            let mut ug = UncommittedGuard {
+            let mut ug = DvUncommittedGuard {
                 g: unsafe { core::mem::zeroed() },
                 committed: false,
                 armed: true,
@@ -626,7 +626,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
             u64::MAX
         };
         host_try(|eb| unsafe { sift_rs_r3_horizon_vac_acquire(rel, false, eb) })?;
-        let _vac = VacReadGuard(rel);
+        let _vac = DvVacReadGuard(rel);
         let (found, _ver, entry) = unsafe { mf_find_entry_inner(rel, part_id, key_lo)? };
         if !found {
             return Ok(0);
@@ -647,7 +647,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
                 eb,
             )
         })?;
-        let mut mem = MemGuard(mem_t);
+        let mut mem = DvMemGuard(mem_t);
         let scratch =
             unsafe { alloc_small_cx(mem.0.root_cx, c"sift deletion vector fold".as_ptr())? };
         let mut folds: Vec<DvFold> = Vec::new();

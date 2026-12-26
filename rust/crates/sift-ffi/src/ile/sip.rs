@@ -27,8 +27,10 @@ use super::sip_plan::{sift_agg_sip_begin_attrs, sip_add_key_col_impl, sip_covere
 use super::util::{rel_par_plan_impl, sift_agg_rel_open};
 use crate::abi::consts::{SIFT_SIP_PRIV_DIM_QUALS, SIFT_SIP_PRIV_FACT_QUALS, UUID_LEN};
 
-const SIFT_SBBF_BLOCK_BYTES: usize = 32;
-const SIFT_SIP_HDR_BYTES: usize = 576;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SBBF_BLOCK_BYTES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SIP_HDR_BYTES;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

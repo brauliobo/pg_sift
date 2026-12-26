@@ -42,15 +42,8 @@ use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
 const F2T_COLT_NUMERIC: u8 = 7;
 use crate::f2::storage::abi::consts::F2T_DV_MASK_WORDS;
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CScopeRef {
-    pub scope_ord: u16,
-    pub flags: u8,
-    pub pad: u8,
-    pub header_blk: u32,
-    pub meta_gen: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::test_sql::core::CScopeRef;
 
 unsafe extern "C" {
     static sift_stage_flushes: u64;

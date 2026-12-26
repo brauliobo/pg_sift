@@ -91,12 +91,12 @@ pub(crate) fn copy_c_field(dst: &mut [u8], len_out: &mut u32, s: &str) {
     *len_out = n as u32;
 }
 
-struct StackFmt<'a> {
+struct QueryStackFmt<'a> {
     buf: &'a mut [u8],
     pos: usize,
 }
 
-impl core::fmt::Write for StackFmt<'_> {
+impl core::fmt::Write for QueryStackFmt<'_> {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         let bytes = s.as_bytes();
         let avail = self.buf.len().saturating_sub(self.pos);
@@ -121,7 +121,7 @@ fn format_limit_err(msg: &str, detail: &str, hint: &str) -> SiftErrBuf {
 unsafe fn raise_query_too_long(len: c_int, max_bytes: i64) -> ! {
     let mut detail_buf = [0u8; 160];
     let detail_len = {
-        let mut f = StackFmt {
+        let mut f = QueryStackFmt {
             buf: &mut detail_buf,
             pos: 0,
         };
@@ -141,7 +141,7 @@ unsafe fn raise_query_too_long(len: c_int, max_bytes: i64) -> ! {
 unsafe fn raise_query_array_too_long(total_bytes: i64, max_bytes: i64) -> ! {
     let mut detail_buf = [0u8; 160];
     let detail_len = {
-        let mut f = StackFmt {
+        let mut f = QueryStackFmt {
             buf: &mut detail_buf,
             pos: 0,
         };

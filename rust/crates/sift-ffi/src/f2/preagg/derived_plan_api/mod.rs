@@ -139,7 +139,13 @@ use super::derived_maint_api::inspect::derived_ledger_gens;
 use super::lookup_route::SiftPlanBudget;
 use crate::r3_f2_pc_ffi::derived_split::CPreaggSplitOut as SiftPreaggSplitOut;
 
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_DPART_DEFERRED_PENDING;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_DPART_UNSETTLED_CARRY;
 pub(super) use crate::f2::preagg::common::SIFT_AM_PREAGG;
+pub(super) use crate::f2::preagg::common::SIFT_DDEFER_BUDGET;
+pub(super) use crate::f2::preagg::common::SIFT_DDEFER_LOCK_WAITER;
 use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
 pub(super) use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
 use crate::f2::preagg::common::SIFT_DERIVED_READY;
@@ -148,16 +154,13 @@ pub(super) use crate::f2::preagg::common::SIFT_DPART_LINEAGE;
 pub(super) use crate::f2::preagg::common::SIFT_DPART_REBUILD;
 pub(super) use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
 pub(super) use crate::f2::preagg::common::SIFT_PREAGG_PART;
-pub(super) const SIFT_DPART_UNSETTLED_CARRY: c_int = 1;
-pub(super) const SIFT_DPART_DEFERRED_PENDING: c_int = 3;
-pub(super) use crate::f2::preagg::common::SIFT_DDEFER_BUDGET;
-pub(super) use crate::f2::preagg::common::SIFT_DDEFER_LOCK_WAITER;
 pub(super) const SIFT_DSCAN_KEEP: c_int = 0;
 pub(super) const SIFT_DSCAN_SPLIT_DIRTY: c_int = 1;
 pub(super) const SIFT_DSCAN_SPLIT_ADD: c_int = 2;
 pub(super) const SIFT_DSCAN_WHOLE: c_int = 3;
 pub(super) const SIFT_DSCAN_ABORT: c_int = 4;
-const SIFT_PREAGG_DEAD_PCT: u64 = 15;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
 
 /// C-ABI mirror of `SiftDerivedDirtyPlan` (`src/col/f2/derived/dirty_plan.h`, 152 bytes).
 #[repr(C)]
@@ -207,16 +210,16 @@ pub struct CPlanSpecMeta {
 /// C-ABI mirror of `SiftRefreshTelemetry` (`src/core/f2/progress.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub(super) struct CRefreshTelemetry {
-    candidate_granules: u32,
-    decoded_granules: u32,
-    candidate_rows: u64,
-    candidate_bytes: u64,
-    decoded_bytes: u64,
-    unique_written_bytes: u64,
-    rebuild_reasons: u16,
-    defer_reasons: u16,
-    _pad0: u32,
+pub struct CRefreshTelemetry {
+    pub candidate_granules: u32,
+    pub decoded_granules: u32,
+    pub candidate_rows: u64,
+    pub candidate_bytes: u64,
+    pub decoded_bytes: u64,
+    pub unique_written_bytes: u64,
+    pub rebuild_reasons: u16,
+    pub defer_reasons: u16,
+    pub _pad0: u32,
 }
 
 unsafe extern "C" {

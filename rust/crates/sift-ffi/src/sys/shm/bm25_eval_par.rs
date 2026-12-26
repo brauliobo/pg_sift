@@ -6,7 +6,8 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 const MORSEL_MAX: i64 = 16;
 const MORSELS_PER_PARTICIPANT: i64 = 4;
-const SIFT_PAR_FILTER_NONE: u32 = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PAR_FILTER_NONE;
 const SIFT_PAR_FILTER_BUILDING: u32 = 1;
 
 #[repr(C)]

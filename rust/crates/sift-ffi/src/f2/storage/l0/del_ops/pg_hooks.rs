@@ -9,6 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
+use crate::f2::storage::l0::del_ops::bulk_orch::api::CDelCommitEdit;
 use crate::f2_fsm_manifest_ffi::mf_io::{CSiftManifestEdit, CSiftStructRead};
 use crate::f2_fsm_manifest_ffi::mf_rt_aux::part_tail_commit_heads_inner;
 use crate::f2_fsm_manifest_ffi::mf_rt_read::{
@@ -29,7 +30,6 @@ use crate::r3_f2_fm_ffi::col_delta_idx::remap::sift_cd_remap_free;
 use crate::r3_f2_fm_ffi::fsm_release_guard::{
     CSiftUncommittedGuard, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::bulk_orch::ffi::CDelCommitEdit;
 use crate::r3_f2_gp_ffi::del_ops_ffi::pend::CMetaNew;
 use crate::r3_f2_gp_ffi::del_ops_ffi::pg_leaf::{
     MAX_GENERIC_XLOG_PAGES, SIFT_BUDGET_MAINT_MEM, WALK_MAX, meta_new_inner,

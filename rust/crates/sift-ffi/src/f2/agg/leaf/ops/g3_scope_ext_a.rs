@@ -26,7 +26,8 @@ use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
 use crate::r3_f2su_ffi::Datum;
 use crate::r3_f2su_ffi::scope_run::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput};
 
-const SIFT_BUDGET_WORK_MEM: i32 = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::agg::consts::SIFT_MEM_GEN_BLOCK;
 
 pub(crate) unsafe fn f2s_pg_mcxt_switch(cx: *mut c_void) -> *mut c_void {
@@ -608,12 +609,8 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     SiftStatus::Ok
 }
 
-#[repr(C)]
-struct CSiftF2MemberRow {
-    id: i64,
-    group: u32,
-    weight: u32,
-}
+#[allow(unused_imports)]
+use crate::f2::scope::store::impact_members::CSiftF2MemberRow;
 
 #[repr(C)]
 struct CSiftF2MemberRead {

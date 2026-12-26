@@ -57,7 +57,8 @@ pub(super) use sift_abi::{SiftErrBuf, SiftStatus};
 pub(super) use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(super) use std::collections::HashMap;
 
-pub(super) const SEC_SCOPE_COW_DIR: u16 = 1045;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SEC_SCOPE_COW_DIR;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
 
 #[inline]
@@ -183,7 +184,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_covers(
     unsafe {
         sift_f2s_cfg_options(
             b.rel,
-            b.store,
+            b.store.cast(),
             0,
             (&raw const opts).cast(),
             (&raw mut cfg).cast(),
@@ -228,14 +229,14 @@ pub unsafe extern "C" fn sift_rs_f2b_am_validate(
     unsafe {
         let _ = sift_f2s_cfg_options(
             b.rel,
-            b.store,
+            b.store.cast(),
             0,
             (&raw const opts).cast(),
             (&raw mut cfg).cast(),
             false,
         );
         for i in 0..nattnos.max(0) as usize {
-            let _ = sift_f2s_predicate_col(b.rel, b.store, attnos[i]);
+            let _ = sift_f2s_predicate_col(b.rel, b.store.cast(), attnos[i]);
         }
     }
     true
@@ -459,7 +460,7 @@ pub unsafe extern "C" fn sift_scope_f2_stamps(
     let st = CScopeStorageFull {
         base: user,
         summaries: user,
-        _pad0: 0,
+        summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
     };

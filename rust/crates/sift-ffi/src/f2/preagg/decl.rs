@@ -45,40 +45,12 @@ const C_COLT_TIMESTAMPTZ: u8 = 12;
 const C_COLT_UUID: u8 = 13;
 
 /// C-ABI mirror of `SiftColDef` in `src/col/api/leaf.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColDef {
-    pub id: i16,
-    pub parent: i16,
-    pub kind: u8,
-    pub store: u8,
-    pub flags: u16,
-    pub attno: i16,
-    pub col_type: u8,
-    pub path: *const c_char,
-    pub scale: u8,
-    pub lanes: u8,
-    pub lane: u8,
-    pub name: *const c_char,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftColDef;
 
 /// C-ABI mirror of `SiftColSchema` in `src/col/api/schema.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColSchema {
-    pub ncols: c_int,
-    pub ngroups: c_int,
-    pub contain: bool,
-    pub wide: bool,
-    pub kinds: bool,
-    pub connected: bool,
-    pub coded: bool,
-    pub scoped: bool,
-    pub cols: *mut SiftColDef,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub hash: u32,
-}
+#[allow(unused_imports)]
+pub use crate::table::col::api::SiftColSchema;
 
 /// C-ABI mirror of `SiftPreaggDecl` in `src/col/f2/preagg/v2.h`.
 #[repr(C)]

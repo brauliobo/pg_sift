@@ -45,12 +45,16 @@ use super::w5a_structs::{
     sift_pg_w5a_seg_corrupt, sift_pg_w5a_xid_cache_init, slot_part_open,
 };
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GDESC_PREAGG_SKIP;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
-const SIFT_GDESC_PREAGG_SKIP: u16 = 32;
-const SIFT_SMETA_L2_ONLY: u32 = 1 << 22;
 const SLOT_BATCH_MAX_GRANS: u32 = 64;
-const SEC_GRANULE_DIR: u16 = 2;
-const SEC_ZONES: u16 = 512;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_GRANULE_DIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_ZONES;
 
 #[inline]
 unsafe fn sift_smonth_merge_cube(

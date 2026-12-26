@@ -92,12 +92,15 @@ use super::super::derived_sched_tail::{
 pub(super) const SIFT_TAIL_SHRINK_MIN_BLOCKS: u64 = 4;
 pub(super) const SIFT_TAIL_SHRINK_FREE_PCT: u64 = 3;
 const SIFT_TAIL_PIECES_PCT: u64 = 5;
-const SIFT_TAIL_MOVE_BLOCKS: u64 = 8192;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_TAIL_MOVE_BLOCKS;
 const SIFT_TAIL_MAX_PIECES: u32 = 4096;
 pub(super) const SIFT_DERIVED_PRE_BLOAT_PCT: u64 = 25;
-const SIFT_FSM_META_SLAB: u32 = 256;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_FSM_META_SLAB;
 const SIFT_EXTLIST_CAP: u32 = 1016;
-const SIFT_PT_PACKED_PART: u16 = 43;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PT_PACKED_PART;
 const SIFT_PT_FSM_SLABS: u16 = 48;
 pub(super) use crate::f2::preagg::common::SIFT_MSTEP_DEFERRED;
 pub(super) use crate::f2::preagg::common::SIFT_MSTEP_DONE;
@@ -146,11 +149,8 @@ pub struct CTailCoarse {
 
 const _: () = assert!(size_of::<CTailCoarse>() == 48);
 
-unsafe extern "C" {
-
-    pub(super) fn sift_xid_unassignable() -> bool;
-
-}
+#[allow(unused_imports)]
+pub(super) use crate::pg::externs::sift_xid_unassignable;
 
 pub(super) use crate::core_runtime::spool_ffi::sift_spool_close;
 

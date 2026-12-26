@@ -15,11 +15,15 @@ use crate::f2d_storage_ffi::{check_eb, err_from_buf};
 use crate::guard::run_ffi;
 use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
-const SIFT_SCOPE_READY: c_int = 0;
-const SIFT_SCOPE_STALE: c_int = 1;
-const SIFT_SCOPE_SERIALIZABLE: c_int = 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_READY;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_SERIALIZABLE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_STALE;
 const SIFT_SCOPE_TRACKING_UNSEALED: c_int = 3;
-const SIFT_SCOPE_SNAPSHOT: c_int = 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_SNAPSHOT;
 const SIFT_SCOPE_STAGED: c_int = 5;
 
 const SIFT_MSTEP_DONE: c_int = 0;

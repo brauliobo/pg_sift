@@ -44,9 +44,12 @@ use crate::f2::agg::consts::SAGG_SRC_DIM;
 use crate::f2::agg::consts::SAGG_SRC_ELEM;
 use crate::f2::agg::consts::SIFT_AGG_JOINED_DIM;
 const SIFT_AGG_ORD_LEAF: c_int = -2;
-const SIFT_AGG_SCALE_DATUM: c_int = -1;
-const SIFT_PREAGG_PART: u32 = 0;
-const SIFT_PREAGG_GRANULE: u32 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_GRANULE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_PART;
 
 #[inline]
 unsafe fn sift_agg_elem_null_cast_raises(el: *const c_void, kind: c_int) -> bool {

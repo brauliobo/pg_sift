@@ -46,7 +46,8 @@ const SIFT_MK_BUILD: c_int = 14;
 use crate::f2::storage::abi::consts::SIFT_MK_L0_SETTLE;
 use crate::f2::storage::abi::consts::SIFT_MK_TAIL_SHRINK;
 const SIFT_MK_DERIVED_REFRESH: c_int = 10;
-const SIFT_MAINT_TIER_DEFAULT: c_int = -1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MAINT_TIER_DEFAULT;
 use crate::f2::storage::abi::consts::SIFT_COMPACT_FOREGROUND;
 use crate::f2::storage::abi::consts::SIFT_COMPACT_LIGHT;
 const SIFT_COMPACT_FOLD_DELTA: u8 = 1 << 0;
@@ -517,7 +518,6 @@ unsafe fn plan_with_ranges(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_vac_plan_partition`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_vac_plan_partition(
     rel: *mut c_void,
@@ -706,7 +706,6 @@ pub(crate) unsafe fn sift_f2_vac_mode_runs_group(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_vac_planned_groups`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_vac_planned_groups(
     rel: *mut c_void,

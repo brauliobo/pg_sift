@@ -77,14 +77,8 @@ pub struct CSiftF2MemberRow {
 }
 
 /// Exact C ABI layout of `SiftScopeMembers` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeMembers {
-    pub n: u32,
-    pub pad: u32,
-    pub member: *mut usize,
-    pub nkeys: *mut u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::scope::exec::run::abi::CSiftScopeMembers;
 
 /// Exact C ABI layout of `SiftF2MemberRead` (192 bytes).
 #[repr(C)]

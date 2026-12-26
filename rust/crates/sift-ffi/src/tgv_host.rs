@@ -38,13 +38,6 @@ impl Default for CTgvIo {
 pub(crate) use crate::r3_csys_ffi::par_pool::{sift_par_pool_threads, sift_par_pool_usable};
 
 unsafe extern "C" {
-    pub(crate) fn sift_host_pg_mcxt_create_small(
-        parent: *mut HostMemCtx,
-        name: *const c_char,
-        out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
     pub(crate) fn sift_tgv_store_min_tuple(slot: *mut c_void, row: *const u8);
     pub(crate) fn sift_tgv_clear_slot(slot: *mut c_void);
 
@@ -109,6 +102,8 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_host_pg_mcxt_create_small;
 
 /// Rust equivalent of `SIFT_RS_CALL(rel, expr)`: delegates to `r3_f2_pc_ffi::pg_rs_call`
 /// (with fallback for non-`host-pg` builds) so there is zero code duplication.

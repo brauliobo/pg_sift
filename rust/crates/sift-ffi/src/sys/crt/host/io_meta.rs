@@ -39,27 +39,12 @@ use crate::sys::crt::verify::{
 };
 use crate::sys::crt::{CRelFileLocator, pg_rs_call};
 
-unsafe extern "C" {
-    fn sift_host_pg_buffile_write(
-        f: *mut c_void,
-        data: *const c_void,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_host_pg_buffile_read(
-        f: *mut c_void,
-        dst: *mut c_void,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_host_pg_blk_read_copy(
-        rel: *mut c_void,
-        blk: u32,
-        bas: *mut c_void,
-        dst: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+#[allow(unused_imports)]
+use crate::pg::externs::sift_host_pg_blk_read_copy;
+#[allow(unused_imports)]
+use crate::pg::externs::sift_host_pg_buffile_read;
+#[allow(unused_imports)]
+use crate::pg::externs::sift_host_pg_buffile_write;
 
 // ---- Verify host adapters ----
 

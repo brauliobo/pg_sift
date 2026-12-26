@@ -137,7 +137,6 @@ fn init_part_hdr(
     h.magic = SIFT_PARTHDR_MAGIC;
     h.version = version;
     h.nsec = nsec as u16;
-    h._pad0 = 0;
     h.flags = pin.flags
         | if inline_stream {
             SIFT_PART_FLAG_INLINE_STREAM

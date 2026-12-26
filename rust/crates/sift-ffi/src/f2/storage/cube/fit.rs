@@ -17,26 +17,17 @@ use sift_f2_wire::meas_mask::put_varint_vec;
 use crate::f2_store::cube::core::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
 
 const SIFT_TSTRIDE_ROWS: u32 = 256;
-const SIFT_GRANULE_STRIDES: usize = 32;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GRANULE_STRIDES;
 const TSTRIDE_HAS_EMPTY: u8 = 1;
 
 /// C-ABI mirror of `SiftTimeStride` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftTimeStrideC {
-    pub time_min: i64,
-    pub time_max: i64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CTimeStride as SiftTimeStrideC;
 
 /// C-ABI mirror of `StringInfoData`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct StringInfoDataC {
-    pub data: *mut c_char,
-    pub len: i32,
-    pub maxlen: i32,
-    pub cursor: i32,
-}
+#[allow(unused_imports)]
+pub use crate::table::col::gorder::StringInfoDataC;
 
 #[repr(C)]
 #[derive(Debug)]

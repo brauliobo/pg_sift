@@ -20,13 +20,13 @@ use crate::sys::shm::shm_tid::{
 pub static sift_tbl_vm_idle_leases: AtomicI32 = AtomicI32::new(0);
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-struct LocKey {
+struct LeaseLocKey {
     spc_oid: u32,
     db_oid: u32,
     rel_number: u32,
 }
 
-impl From<RelFileLocator> for LocKey {
+impl From<RelFileLocator> for LeaseLocKey {
     fn from(l: RelFileLocator) -> Self {
         Self {
             spc_oid: l.spc_oid,
@@ -49,14 +49,14 @@ struct VmLease {
 }
 
 struct VmLeaseState {
-    map: HashMap<LocKey, VmLease>,
-    lru: VecDeque<LocKey>,
-    idle_queue: VecDeque<LocKey>,
-    stale: VecDeque<LocKey>,
+    map: HashMap<LeaseLocKey, VmLease>,
+    lru: VecDeque<LeaseLocKey>,
+    idle_queue: VecDeque<LeaseLocKey>,
+    stale: VecDeque<LeaseLocKey>,
     idle_count: i32,
     xact_epoch: u64,
     woken_epoch: u64,
-    woken: LocKey,
+    woken: LeaseLocKey,
 }
 
 impl VmLeaseState {
@@ -69,7 +69,7 @@ impl VmLeaseState {
             idle_count: 0,
             xact_epoch: 1,
             woken_epoch: 0,
-            woken: LocKey {
+            woken: LeaseLocKey {
                 spc_oid: 0,
                 db_oid: 0,
                 rel_number: 0,
@@ -77,13 +77,13 @@ impl VmLeaseState {
         }
     }
 
-    fn remove_deque(q: &mut VecDeque<LocKey>, k: LocKey) {
+    fn remove_deque(q: &mut VecDeque<LeaseLocKey>, k: LeaseLocKey) {
         if let Some(pos) = q.iter().position(|&x| x == k) {
             q.remove(pos);
         }
     }
 
-    fn set_idle(&mut self, k: LocKey, idle: bool) {
+    fn set_idle(&mut self, k: LeaseLocKey, idle: bool) {
         let Some(l) = self.map.get_mut(&k) else {
             return;
         };
@@ -100,7 +100,7 @@ impl VmLeaseState {
         }
     }
 
-    fn drop_entry(&mut self, k: LocKey) -> Option<VmLease> {
+    fn drop_entry(&mut self, k: LeaseLocKey) -> Option<VmLease> {
         let l = self.map.remove(&k)?;
         if l.idle {
             self.idle_count -= 1;
@@ -150,7 +150,7 @@ unsafe fn release_shm(l: &VmLease) {
 fn drain_lease_queue(use_idle: bool) -> Vec<VmLease> {
     VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
-        let keys: Vec<LocKey> = if use_idle {
+        let keys: Vec<LeaseLocKey> = if use_idle {
             st.idle_queue.iter().copied().collect()
         } else {
             st.lru.iter().copied().collect()
@@ -216,7 +216,7 @@ pub(crate) extern "C" fn sift_tbl_vm_lease_xact_cb(ev: c_int) {
     if ev != XACT_EVENT_COMMIT && ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PREPARE {
         return;
     }
-    let active_list: Vec<(LocKey, u32, RelFileLocator, i32)> = VM_LEASES.with(|cell| {
+    let active_list: Vec<(LeaseLocKey, u32, RelFileLocator, i32)> = VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
         st.xact_epoch += 1;
         st.map
@@ -254,7 +254,7 @@ pub(crate) extern "C" fn sift_tbl_vm_lease_xact_cb(ev: c_int) {
 pub(crate) extern "C" fn sift_tbl_vm_lease_inval_cb(hashvalue: u32) {
     VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
-        let keys: Vec<LocKey> = st.lru.iter().copied().collect();
+        let keys: Vec<LeaseLocKey> = st.lru.iter().copied().collect();
         for k in keys {
             let mark = st.map.get(&k).is_some_and(|l| {
                 // SAFETY: pure relhash comparison.
@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_tbl_vm_lease_wake(rel: *mut c_void, store: *mut c_
         sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash);
         sift_pg_vml_store_next_vblock(store)
     };
-    let k = LocKey::from(loc);
+    let k = LeaseLocKey::from(loc);
     let wake_info = VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.woken_epoch == st.xact_epoch && st.woken == k {
@@ -371,7 +371,7 @@ pub unsafe extern "C" fn sift_tbl_vm_lease_open(rel: *mut c_void) {
                 host_try(|eb| sift_pg_vml_rel_gone_try(s_relid, s_loc.rel_number, &mut gone, eb))?;
                 if gone {
                     if let Some(l) =
-                        VM_LEASES.with(|c| c.borrow_mut().drop_entry(LocKey::from(s_loc)))
+                        VM_LEASES.with(|c| c.borrow_mut().drop_entry(LeaseLocKey::from(s_loc)))
                     {
                         release_shm(&l);
                     }
@@ -381,7 +381,7 @@ pub unsafe extern "C" fn sift_tbl_vm_lease_open(rel: *mut c_void) {
             let mut relid = 0u32;
             let mut relhash = 0u32;
             sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash);
-            let k = LocKey::from(loc);
+            let k = LeaseLocKey::from(loc);
             let evicted = VM_LEASES.with(|cell| {
                 let mut st = cell.borrow_mut();
                 if st.map.contains_key(&k) {
@@ -445,7 +445,7 @@ pub unsafe extern "C" fn sift_tbl_vm_lease_set(rel: *mut c_void, lo: u64) {
     let mut relhash = 0u32;
     // SAFETY: reads relation locator.
     unsafe { sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash) };
-    let k = LocKey::from(loc);
+    let k = LeaseLocKey::from(loc);
     let slot = VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
         let l = st.map.get_mut(&k)?;
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn sift_tbl_vm_lease_release(rel: *mut c_void) {
     let mut relhash = 0u32;
     // SAFETY: reads relation locator.
     unsafe { sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash) };
-    if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(LocKey::from(loc))) {
+    if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(LeaseLocKey::from(loc))) {
         // SAFETY: releases SHM state.
         unsafe { release_shm(&l) };
     }

@@ -13,15 +13,19 @@ pub(crate) use sift_bm25::{
     SIFT_PREFIX_SEP,
 };
 
-pub(crate) const ERR_FEATURE_NOT_SUPPORTED: c_int = 1;
-pub(crate) const ERR_INVALID_PARAM: c_int = 2;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::ERR_FEATURE_NOT_SUPPORTED;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::ERR_INVALID_PARAM;
 pub(crate) const ERR_PROGRAM_LIMIT: c_int = 3;
 pub(crate) const ERR_INSUFFICIENT_RESOURCES: c_int = 5;
-pub(crate) const INDEX_MAX_KEYS: usize = 32;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::INDEX_MAX_KEYS;
 pub(crate) const KNOB_RANGE_BYTES: c_int = 2;
 pub(crate) const KNOB_TESTING_ENABLED: c_int = 8;
 pub(crate) const LIMIT_FACET_CHUNK_SBS: c_int = 9;
-pub(crate) const MAX_MERGE_FANIN: usize = 256;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::MAX_MERGE_FANIN;
 pub(crate) const MAX_RANGES: usize = 64;
 pub(crate) const PG_BLCKSZ_U64: u64 = sift_abi::pg::BLCKSZ as u64;
 pub(crate) const PHASE_SCAN: c_int = 2;
@@ -56,11 +60,13 @@ pub(crate) const SIFT_SEC_DICT: usize = 2;
 pub(crate) const SIFT_SEC_DICTIDX: usize = 3;
 pub(crate) const SIFT_SEG_DIRTY: u16 = 0x0001;
 pub(crate) const SIFT_SEG_POSITIONS: u16 = 0x0002;
-pub(crate) const SIFT_SEG_WBUF_OPEN: u8 = 2;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_SEG_WBUF_OPEN;
 pub(crate) const SIFT_SEG_WBUF_SEALED: u8 = 3;
 pub(crate) const SIFT_SEMI_MAX_SET: u64 = 65536;
 pub(crate) const SIFT_SEMI_OVER: c_int = -1;
-pub(crate) const SIFT_SIMD_ALIGN: usize = 64;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_SIMD_ALIGN;
 pub(crate) const SIFT_STEM_NONE: u8 = 0;
 pub(crate) const SIFT_STEM_TS: u8 = 2;
 pub(crate) const SIFT_TBR_EXACT: u32 = 3;
@@ -74,6 +80,8 @@ pub(crate) const SIFT_WBUF_FORMAT_FIELDS: u16 = 8;
 pub(crate) const SIFT_WBUF_FORMAT_POS: u16 = 10;
 pub(crate) const SIFT_WBUF_SUMMARY_MAGIC: u32 = 0x5357_4253;
 pub(crate) const SIFT_WBUF_SUMMARY_OFF: usize = 104;
-pub(crate) const SQ_FUZZY: u32 = 4;
-pub(crate) const SQ_REGEX: u32 = 3;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SQ_FUZZY;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SQ_REGEX;
 pub(crate) const WAIT_RANGE_FIN: c_int = 3;

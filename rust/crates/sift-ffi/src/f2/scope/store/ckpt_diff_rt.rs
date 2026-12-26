@@ -54,13 +54,8 @@ struct CCkptDiff {
     cx: *mut c_void,
 }
 
-#[repr(C)]
-struct CConnKeys {
-    keys: *mut i64,
-    _pad0: [u8; 16],
-    n: u32,
-    _pad1: [u8; 12],
-}
+#[allow(unused_imports)]
+use crate::f2::storage::root::journal::prims::CConnKeys;
 
 const _: () = {
     assert!(size_of::<CCkptDiff>() == 72);

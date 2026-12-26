@@ -25,13 +25,20 @@ use crate::table::cd::compact::CSiftColDeltaBatch;
 use crate::table::cd::xlog::CSiftColDeltaAnchor;
 use crate::table::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_CDPG_LEAVES};
 
-const SIFT_CDLA_DIRTY_TIME0: u16 = 1 << 0;
-const SIFT_CDLA_DIRTY_TIME1: u16 = 1 << 1;
-const SIFT_CDLA_DIRTY_SCOPE: u16 = 1 << 3;
-const SIFT_CDLA_TID_ONLY: u16 = 1 << 2;
-const SIFT_CDPG_DIRTY_TIME0: u16 = 1 << 1;
-const SIFT_CDPG_DIRTY_TIME1: u16 = 1 << 2;
-const SIFT_CDPG_DIRTY_SCOPE: u16 = 1 << 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_DIRTY_SCOPE;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_DIRTY_TIME0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_DIRTY_TIME1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_TID_ONLY;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDPG_DIRTY_SCOPE;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDPG_DIRTY_TIME0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDPG_DIRTY_TIME1;
 
 use crate::table::pg_leaf::cd_disk::{
     cdio_append_in_place_try as sift_r3_cdio_append_in_place_try,

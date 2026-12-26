@@ -159,35 +159,31 @@ use super::build_read::{sift_preagg_physical_columns, sift_preagg_want_predicate
 use super::stream_img::sift_preagg_image_codes;
 use super::{CPreaggDvGran, CPreaggDvPart};
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDCOL_GROUP_REPLACE;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDCOL_IS_NULL;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHUNK_ELEMS;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHUNK_HAS_KINDS;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_MASK;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_PART_DICT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CENC_DICT_CODE;
 use crate::f2::preagg::common::SIFT_F2_HOST_TABLE;
-const SIFT_CD_ATT_TID_REMAP: i16 = 0;
-const SIFT_CDCOL_IS_NULL: u8 = 1;
-const SIFT_CDCOL_GROUP_REPLACE: u8 = 32;
-const SIFT_ENC_MASK: u16 = 0xff;
-const SIFT_CENC_DICT_CODE: u16 = 5;
-const SIFT_ENC_PART_DICT: u16 = 512;
-const SIFT_CHUNK_HAS_KINDS: u16 = 4;
-const SIFT_CHUNK_HAS_OVERFLOW: u16 = 16;
-const SIFT_CHUNK_ELEMS: u16 = 32;
 const SIFT_CHUNK_GROUP_SHIFT: u32 = 6;
 use crate::f2::preagg::common::FIRST_LOW_INVALID_HEAP_ATTNUM;
 
 /// C-ABI mirror of `SiftCell` (`src/col/granule/granule.h`, 56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CSiftCell {
-    isnull: bool,
-    tag: u8,
-    _pad0: [u8; 6],
-    i: i64,
-    f: f64,
-    s: *const c_char,
-    slen: u32,
-    _pad1: u32,
-    xp: *const c_char,
-    xplen: u32,
-    _pad2: u32,
-}
+#[allow(unused_imports)]
+use crate::abi::sift_types::CSiftCell;
 
 const _: () = assert!(size_of::<CSiftCell>() == 56);
 
@@ -782,9 +778,9 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
                     *(*rb).kinds.add(li),
                     isnull,
                     (*p).tag,
-                    (*p).val_raw as i64,
-                    f64::from_bits((*p).val_raw),
-                    (*p).val_raw as usize as *const c_char,
+                    (*p).val_bits as i64,
+                    f64::from_bits((*p).val_bits),
+                    (*p).val_bits as usize as *const c_char,
                     u32::from((*p).vlen),
                 );
             }

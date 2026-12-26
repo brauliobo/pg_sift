@@ -63,13 +63,15 @@ use crate::f2d_storage_ffi::abi::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2d_storage_ffi::granule_abi::CGranuleIn;
 use crate::r3_f2_gp_ffi::granule_part_ffi::CPartDicts;
 
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DICT_KIND_FSST;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DICT_KIND_STR;
+pub use crate::f2::storage::abi::consts::SIFT_CHINT_UUID;
+pub use crate::f2::storage::abi::consts::SIFT_DICT_KIND_ZSTD;
 pub use crate::f2::storage::abi::consts::SIFT_DICTS_CHUNK;
 pub use crate::f2::storage::abi::consts::SIFT_FRAME_ROWS;
 pub use crate::f2::storage::abi::consts::SIFT_TSTRIDE_ROWS;
-pub const SIFT_DICT_KIND_STR: u16 = 0;
-pub const SIFT_DICT_KIND_FSST: u16 = 1;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_UUID;
-pub use crate::f2::storage::abi::consts::SIFT_DICT_KIND_ZSTD;
 
 pub use crate::f2::storage::abi::consts::SIFT_EXC_CLS_SHORT_STR;
 pub use crate::f2::storage::abi::consts::SIFT_EXC_CLS_VALID;
@@ -90,15 +92,18 @@ pub use crate::f2::storage::abi::consts::SIFT_GDESC_HAS_PREAGG;
 pub use crate::f2::storage::abi::consts::SIFT_GDESC_PREAGG_SKIP;
 pub use crate::f2::storage::abi::consts::SIFT_GDESC_SINGLE_XACT;
 
-pub const SIFT_SCHEMA_EXT_PROMO: u16 = 0x100;
-pub const SIFT_SCHEMA_EXT_ATTNUM: u16 = 0x400;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_SCHEMA_EXT_ATTNUM;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_SCHEMA_EXT_PROMO;
 pub const SIFT_SCHEMA_EXT_DEFAULTS: u16 = 0x800;
 
 pub use crate::f2::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
 pub use crate::f2::storage::abi::consts::SIFT_PARTHDR_VERSION_2_3;
 pub use crate::f2::storage::abi::consts::SIFT_TIER_WARM_L1;
 pub const SIFT_PHASE_LOOKUP: c_int = 6;
-pub const SIFT_PHASE_PREAGG: c_int = 7;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PHASE_PREAGG;
 pub const SIFT_TID_HASH_MIN_ROWS: c_int = 4096;
 
 pub use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
@@ -106,19 +111,21 @@ pub use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
 pub use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_NO_CRC;
 pub use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
 
+#[allow(unused_imports)]
+pub use crate::abi::consts::SEC_ROW_PACK;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_ZONES;
 pub use crate::f2::storage::abi::consts::SEC_DICTS;
 pub use crate::f2::storage::abi::consts::SEC_GRANULE_DIR;
+pub use crate::f2::storage::abi::consts::SEC_GRANULE_TSTRIDE;
 pub use crate::f2::storage::abi::consts::SEC_GRANULES;
+pub use crate::f2::storage::abi::consts::SEC_PREAGG;
 pub use crate::f2::storage::abi::consts::SEC_SCHEMA;
 pub use crate::f2::storage::abi::consts::SEC_TID_HASH;
 pub use crate::f2::storage::abi::consts::SEC_TID_INDEX;
-pub use crate::f2::storage::abi::consts::SEC_VERS;
-pub const SEC_ROW_PACK: u16 = 0x0104;
-pub use crate::f2::storage::abi::consts::SEC_GRANULE_TSTRIDE;
 pub use crate::f2::storage::abi::consts::SEC_TID_OFFSETS;
 pub use crate::f2::storage::abi::consts::SEC_VARIANT_EXC;
-pub const SEC_ZONES: u16 = 0x0200;
-pub use crate::f2::storage::abi::consts::SEC_PREAGG;
+pub use crate::f2::storage::abi::consts::SEC_VERS;
 pub const SEC_PREAGG_SUPER: u16 = 0x0202;
 pub use crate::f2::storage::abi::consts::SEC_PREAGG_ROLLUP;
 pub const SEC_PREAGG_EXCEPT: u16 = 0x0204;
@@ -126,21 +133,30 @@ pub const SEC_SETS: u16 = 0x0205;
 pub const SEC_HLL: u16 = 0x0206;
 pub const SEC_KTAB: u16 = 0x0207;
 pub const SEC_RUNS: u16 = 0x0208;
-pub const SEC_POINT: u16 = 0x0209;
-pub const SEC_SKIP_INDEX: u16 = 0x020B;
-pub const SEC_KLL: u16 = 0x020C;
-pub const SEC_KEY_MARKS: u16 = 0x020D;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_JOIN_SOURCE_GENS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_KEY_MARKS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_KLL;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_POINT;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_RANGE_ZONES;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_SKIP_INDEX;
 pub use crate::f2::storage::abi::consts::SEC_COL_STATS;
-pub const SEC_RANGE_ZONES: u16 = 0x020F;
 pub use crate::f2::storage::abi::consts::SEC_DERIVED_LIST;
-pub const SEC_JOIN_SOURCE_GENS: u16 = 0x0211;
 pub const SEC_COMPACT_SOURCE_GENS: u16 = 0x0212;
 pub const SEC_GRANULE_SOURCE_GENS: u16 = 0x0213;
-pub const SEC_COMPACT_LINEAGE: u16 = 0x0214;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_COMPACT_LINEAGE;
 pub use crate::f2::storage::abi::consts::SEC_AGG_TOTALS;
 pub const SEC_UNIQUE_FILTER: u16 = 0x0217;
-pub const SEC_TRANSFORM_EVENT: u16 = 0x0218;
-pub const SEC_GRANULE_STATE: u16 = 0x021A;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_GRANULE_STATE;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_TRANSFORM_EVENT;
 pub use crate::f2::storage::abi::consts::SEC_MERGEABLE_STATS;
 pub use crate::f2::storage::abi::consts::SEC_SCHEMA_DEFAULTS;
 
@@ -223,13 +239,8 @@ pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 pub use crate::f2::storage::abi::base::CVariantExcSummary;
 
 /// C-ABI mirror of `SiftColPromo` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CColPromo {
-    pub col: u16,
-    pub kind: u8,
-    pub _rest: [u8; 5],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::base::CColPromo;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]

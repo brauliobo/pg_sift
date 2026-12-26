@@ -77,8 +77,9 @@ pub use query::{
     sift_rs_f2a_scope_node_cube, sift_rs_f2a_scope_slice_cube,
 };
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DAYBLOCK_KEY_PACK;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
-const SIFT_DAYBLOCK_KEY_PACK: u8 = 1u8 << 2;
 const SIFT_PAIR_CKPT_V2_HDR_SIZE: u64 = 48;
 const SIFT_MEMBER_POST_HDR_SIZE: u64 = 40;
 const SIFT_ENT_ROUTE_HDR_SIZE: u64 = 32;

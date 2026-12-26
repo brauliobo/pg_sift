@@ -53,8 +53,9 @@ const F2T_COLTAG_JNULL: u8 = 7;
 const F2T_COLTAG_ROOTKEY: u8 = 9;
 const F2T_FSST_ESCAPE: u8 = 255;
 
+#[allow(unused_imports)]
+use crate::f2::consts::F2T_VEC_WORDS;
 use crate::f2::storage::abi::consts::F2T_VEC_LEN;
-const F2T_VEC_WORDS: usize = F2T_VEC_LEN / 64;
 use crate::f2::storage::abi::consts::F2T_VEC_PAD;
 
 #[repr(C)]

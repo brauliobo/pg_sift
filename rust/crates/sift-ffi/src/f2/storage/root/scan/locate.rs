@@ -27,12 +27,13 @@ use crate::r3_f2_gp_ffi::delvec_ffi::CChainStamp;
 pub(super) const GRAN_INDEX_MIN_GRANULES: u32 = 16;
 pub(super) const GRAN_DIR_CANDIDATES: usize = 4;
 const TID_INDEX_MAX: usize = 64;
-pub(super) const SEC_TID_HASH: u16 = SiftSectionTag::SecTidHash as u16;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SEC_TID_HASH;
 
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
-struct LocKey(u32, u32, u32);
+struct LocateLocKey(u32, u32, u32);
 
-impl LocKey {
+impl LocateLocKey {
     fn of(l: CRelFileLocator) -> Self {
         Self(l.spc_oid, l.db_oid, l.rel_number)
     }
@@ -155,7 +156,7 @@ impl TidIndex {
 
 struct TidCache {
     registered: bool,
-    by_loc: HashMap<LocKey, *mut TidIndex>,
+    by_loc: HashMap<LocateLocKey, *mut TidIndex>,
     lru: Vec<*mut TidIndex>,
 }
 
@@ -179,7 +180,7 @@ impl TidCache {
         if let Some(pos) = self.lru.iter().position(|&x| x == p) {
             self.lru.remove(pos);
         }
-        let key = LocKey::of(unsafe { (*p).locator });
+        let key = LocateLocKey::of(unsafe { (*p).locator });
         if self.by_loc.get(&key).copied() == Some(p) {
             self.by_loc.remove(&key);
         }
@@ -192,14 +193,8 @@ thread_local! {
     static TIDS: RefCell<TidCache> = RefCell::new(TidCache::new());
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2Loc {
-    pub entry: CSiftPartitionEntry,
-    pub gb: *mut c_void,
-    pub row: u16,
-    pub captured_version: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::col_delta::CSiftF2Loc;
 
 #[derive(Debug)]
 pub struct TidScan {
@@ -293,7 +288,7 @@ pub unsafe extern "C" fn f2_locate_invalidate(relid: u32) {
                     unsafe { drop(Box::from_raw(p)) };
                 } else {
                     ix.manifest_version = u64::MAX;
-                    st.by_loc.insert(LocKey::of(ix.locator), p);
+                    st.by_loc.insert(LocateLocKey::of(ix.locator), p);
                     keep.push(p);
                 }
             }
@@ -322,7 +317,7 @@ pub unsafe extern "C" fn f2_locate_forget(locator: *const c_void) {
     if locator.is_null() {
         return;
     }
-    let key = LocKey::of(unsafe { *locator.cast::<CRelFileLocator>() });
+    let key = LocateLocKey::of(unsafe { *locator.cast::<CRelFileLocator>() });
     TIDS.with(|c| {
         let mut st = c.borrow_mut();
         if let Some(p) = st.by_loc.get(&key).copied() {
@@ -449,7 +444,7 @@ pub(super) unsafe fn acquire_tid_index(
         let ptr = &raw mut *owned;
         return Ok((ptr, Some(owned)));
     }
-    let key = LocKey::of(v.locator);
+    let key = LocateLocKey::of(v.locator);
     let existing = TIDS.with(|c| c.borrow().by_loc.get(&key).copied());
     if let Some(p) = existing {
         let ix = unsafe { &mut *p };

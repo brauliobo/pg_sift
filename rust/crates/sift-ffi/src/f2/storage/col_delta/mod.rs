@@ -108,15 +108,8 @@ pub struct CCdScanInfo {
 }
 
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/cache.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPlanPartList {
-    pub part_id: u64,
-    pub manifest_gen: u64,
-    pub nparts: c_int,
-    pub _pad0: u32,
-    pub parts: *mut CSiftPartDesc,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
 /// C-ABI prefix mirror of `SiftPlanSnapshot` (`src/col/f2/cache.h`).
 #[repr(C)]
@@ -203,12 +196,8 @@ pub struct CF2KeyRange {
 }
 
 /// C-ABI mirror of `SiftXidCache` (opaque 536-byte buffer in `core/xid_cache.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CXidCache {
-    pub snap: *mut c_void,
-    pub _rest: [u64; 66],
-}
+#[allow(unused_imports)]
+pub use crate::sys::crt::xid_cache::CXidCache;
 
 pub(crate) type RowAcceptFn =
     unsafe extern "C" fn(*const c_void, *const CSiftPartitionEntry, c_int, *mut c_void) -> bool;
@@ -241,7 +230,6 @@ pub(crate) unsafe fn sift_host_pg_mcxt_create_small(
 }
 
 unsafe extern "C" {
-    pub(crate) fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool;
     pub(crate) fn sift_host_mcxt_register_cb(
         cx: *mut HostMemCtx,
         func: unsafe extern "C" fn(*mut c_void),
@@ -250,6 +238,8 @@ unsafe extern "C" {
     ) -> SiftStatus;
 
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_f2_inval_hits;
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_alloc_exact_cx(

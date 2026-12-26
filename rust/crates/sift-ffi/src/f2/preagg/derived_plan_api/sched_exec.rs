@@ -243,24 +243,13 @@ struct CSourceCursor {
 
 const _: () = assert!(size_of::<CSourceCursor>() == 2824);
 
-#[repr(C)]
-struct CSourcePage {
-    _head: u32,
-    n: u32,
-    parts: [SiftPartDesc; 16],
-}
+#[allow(unused_imports)]
+use crate::f2::scope::store::store_structs::CSourcePage;
 
 const _: () = assert!(size_of::<CSourcePage>() == 5000);
 
-unsafe extern "C" {
-    fn qsort(
-        base: *mut c_void,
-        nmemb: usize,
-        size: usize,
-        compar: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int,
-    );
-
-}
+#[allow(unused_imports)]
+use crate::pg::externs::qsort;
 
 use crate::f2::preagg::common::MemoryContextAlloc;
 use crate::f2::preagg::common::MemoryContextAllocZero;
@@ -618,7 +607,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                     return true;
                 }
                 let mut src = SiftDerivedSourcePart {
-                    part: *d,
+                    part: unsafe { *(d as *const _ as *const SiftPartDesc) },
                     part_id,
                     patched: false,
                     reuse: false,
@@ -630,7 +619,12 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                         c"sift preagg part header".as_ptr(),
                     );
                     let old = MemoryContextSwitchTo(header);
-                    let p = sift_part_open_desc(rel, d, part_id).cast::<CPart>();
+                    let p = sift_part_open_desc(
+                        rel,
+                        (d as *const crate::f2::storage::abi::structs::CSiftPartDesc).cast(),
+                        part_id,
+                    )
+                    .cast::<CPart>();
                     src.part.ngranules = (*p).hdr.ngranules;
                     MemoryContextSwitchTo(old);
                     MemoryContextDelete(header);

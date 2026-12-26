@@ -26,9 +26,8 @@ use crate::f2e_f2agg_ffi::{
 };
 
 #[cfg(all(feature = "host-pg", feature = "testing"))]
-unsafe extern "C" {
-    fn sift_f2e_pg_totals_phase_visit(which: c_int);
-}
+#[allow(unused_imports)]
+use crate::pg::externs::sift_f2e_pg_totals_phase_visit;
 
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 #[inline]

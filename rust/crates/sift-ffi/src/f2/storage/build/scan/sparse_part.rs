@@ -57,9 +57,12 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::BLCKSZ;
 
 const SPARSE_PART_MAX_GRANULES: usize = 8;
-const INVALID_BLK: u32 = u32::MAX;
-const SIFT_GVIS_HEAP: c_int = 0;
-const SEC_GRANULE_TSTRIDE: u16 = SiftSectionTag::SecGranuleTstride as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::INVALID_BLK;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_GRANULE_TSTRIDE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GVIS_HEAP;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]

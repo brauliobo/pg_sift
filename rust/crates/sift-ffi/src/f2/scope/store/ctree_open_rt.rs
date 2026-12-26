@@ -32,10 +32,13 @@ use super::pg_leaf::{
     sift_pg_part_set_read_page_if_unset, sift_pg_rel_locator_hash,
 };
 
-const SEC_SCOPE_COW_DIR: u16 = 1045;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_COW_DIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_ROOT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_OPEN_NO_CACHE_PUT;
 use crate::f2::scope::common::SEC_SCOPE_DELTA_JOURNAL;
-const SEC_SCOPE_ROOT: u16 = 1043;
-const SIFT_SMETA_OPEN_NO_CACHE_PUT: u32 = 1 << 1;
 use crate::f2::scope::common::SIFT_PART_READ_PAGE_SIZE;
 
 #[inline]

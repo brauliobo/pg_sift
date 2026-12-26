@@ -40,8 +40,10 @@ use super::exec_plan::{
 };
 use super::{TwoEmitGroupC, ci128_to_i128, sift_rs_two_scope_replicate_key_row0};
 
-const SIFT_VEC_ALIGN: usize = 64;
-const SIFT_VEC_PAD: usize = 64;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_VEC_ALIGN;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_VEC_PAD;
 use crate::f2::scope::common::SIFT_SCOPE_DIM_DICT_NULL;
 use crate::f2::scope::common::SIFT_SCOPE_DIM_NULL;
 use crate::f2::scope::common::SIFT_SDIM_DICT;

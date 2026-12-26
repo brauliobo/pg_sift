@@ -56,11 +56,8 @@ use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::r3_f2_gp_ffi::granule_enc_str_ffi::sift_dict_find;
 
-use crate::f2::storage::abi::consts::SIFT_GDESC_PREAGG_SKIP;
-const SIFT_PAG_HAS_FLOAT: u32 = 1 << 0;
-const SIFT_PAG_HAS_DISTINCT: u32 = 1 << 1;
-const SIFT_PAG_HAS_MULTIKEY: u32 = 1 << 2;
-use crate::f2::storage::abi::consts::SIFT_PMEAS_F4;
+use crate::f2::consts::{SIFT_PAG_HAS_DISTINCT, SIFT_PAG_HAS_FLOAT, SIFT_PAG_HAS_MULTIKEY};
+use crate::f2::storage::abi::consts::{SIFT_GDESC_PREAGG_SKIP, SIFT_PMEAS_F4};
 
 #[repr(C)]
 struct CPreaggPartPrefix {

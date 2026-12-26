@@ -13,7 +13,8 @@ use super::lineage_remap::CSiftScopeGenSwap;
 use crate::ffi_guard;
 
 const LINEAGE_COPY_CHUNK: usize = 32768;
-const SIFT_ENT_ROUTE_PARTS_MAGIC: u32 = 0x4552_5032;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_ENT_ROUTE_PARTS_MAGIC;
 
 /// Exact C ABI layout of `SiftEntRoutePartTriple` (12 bytes).
 #[repr(C)]

@@ -23,16 +23,11 @@ use crate::table::cd::xlog::CSiftColDeltaAnchor;
 use crate::table::common::INVALID_BLOCK_NUMBER;
 use crate::table::common::SIFT_CDLA_INDEXED_DIR;
 
-const SIFT_CDDIR_FLAT_PAGES: u16 = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDDIR_FLAT_PAGES;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaTarget {
-    pub part_gen: u64,
-    pub granule_id: u32,
-    pub row_ordinal: u16,
-    pub tid: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::manifest::col_delta_types::CSiftColDeltaTarget;
 
 #[derive(Copy, Clone, Debug, Default)]
 struct PointCursor {

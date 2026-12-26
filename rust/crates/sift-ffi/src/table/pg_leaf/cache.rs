@@ -93,7 +93,8 @@ use crate::table::row::orch::row_pack_read_block_rs;
 
 const SIFT_F2_GATE_CD_LOG: c_int = 38;
 const PD_PROBE_LOAD: c_int = -2;
-const SIFT_PEND_DEL_REV: u16 = 1 << 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PEND_DEL_REV;
 use crate::table::common::SIFT_PAGE_HDR_SIZE;
 const SIFT_PAGE_CRC_OFF: usize = 8;
 const SIFT_FRAME_ROWS: usize = 256;

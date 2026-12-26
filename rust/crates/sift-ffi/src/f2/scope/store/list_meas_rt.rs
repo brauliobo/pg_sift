@@ -35,7 +35,8 @@ use super::over_core::CSiftMeasMask;
 use super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_switch};
 use super::structs::{CScopeParts, CScopeSlot};
 
-const SIFT_PAG_ENUM_SLOTS: u32 = 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_ENUM_SLOTS;
 
 /// Exact C ABI mirror of `SiftScopeRows` (2392 bytes).
 #[repr(C)]
@@ -49,39 +50,20 @@ pub(crate) struct CScopeRows {
 }
 
 /// Exact C ABI mirror of `SiftVariantExcSummary` (16 bytes).
-#[repr(C)]
-pub(crate) struct CVariantExcSummary {
-    pub _pad0: u32,
-    pub col: i32,
-    pub _pad1: [u8; 8],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::abi::base::CVariantExcSummary;
 
 /// Exact C ABI prefix of `SiftScopeCursor` (216 bytes; 232 under `testing`).
-#[repr(C)]
-pub(crate) struct CScopeCursor {
-    pub input: *mut CScopeInput,
-    pub _pad0: [u8; 32],
-    pub store: *mut CF2Store,
-    pub _pad1: [u8; 32],
-    pub stats: *mut CScopeLeafStats,
-    pub _pad2: [u8; 72],
-    #[cfg(feature = "testing")]
-    pub _test_pad: [u8; 16],
-    pub samples: u32,
-    pub _tail: [u8; 52],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::scope::store::store_structs::CScopeCursor;
 
 /// Exact C ABI prefix of `SiftScopeInput`.
-#[repr(C)]
-pub(crate) struct CScopeInput {
-    pub _pad0: [u8; 3988],
-    pub nparts: u32,
-    pub granules: u32,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::scope::store::store_structs::CScopeInput;
 
 /// Exact C ABI mirror of `SiftScopeLeafStats` (64 bytes).
 #[repr(C)]
-pub(crate) struct CScopeLeafStats {
+pub struct CScopeLeafStats {
     pub nrows: u64,
     pub nnull: u64,
     pub _shape_rest: [u8; 24],
@@ -530,7 +512,7 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
     lists: *mut CSiftScopeListMeasures,
 ) {
     let scan = unsafe { &*scan_ptr };
-    let store = unsafe { &*scan.store };
+    let store = unsafe { &*scan.store.cast::<CF2Store>() };
     let cfg = unsafe { &mut *cfg_ptr };
     let cols = unsafe { build_col_metas(store, cfg_ptr) };
     unsafe { ptr::write_bytes(lists, 0, 1) };
@@ -549,7 +531,7 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
                 eb,
             )
         });
-        if (*lists).n > 0 || sift_f2s_lists_possible(scan.store, cfg_ptr) {
+        if (*lists).n > 0 || sift_f2s_lists_possible(scan.store.cast(), cfg_ptr) {
             bind_lists(cfg, lists);
         }
     }

@@ -11,36 +11,50 @@ use sift_host::SiftError;
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
 use crate::ffi_guard;
 
-pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
-pub const MAX_ALLOC_SIZE: usize = 0x3fff_ffff;
+#[allow(unused_imports)]
+pub use crate::abi::consts::MAX_ALLOC_SIZE;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
+pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub const SIFT_SCOPE_CHUNK_BYTES: usize = 64 * 1024;
-pub const SIFT_SCOPE_SECTIONS_CAP: usize = 32;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SCOPE_SECTIONS_CAP;
 pub const SIFT_SCOPE_KEY_BLOCK: u64 = 256;
 
 pub const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36;
-pub const SIFT_SMETA_TOPK_WIDE: u32 = 1 << 4;
-pub const SIFT_SMETA_DICT64: u32 = 1 << 13;
-pub const SIFT_ENT_ROUTE_MAGIC: u32 = 0x4552_5436;
-pub const SIFT_ENT_ROUTE_VER: u16 = 1;
-pub const SIFT_SEC_FOOTER_OFF64: u32 = 1;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_ENT_ROUTE_MAGIC;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_ENT_ROUTE_VER;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SEC_FOOTER_OFF64;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SMETA_DICT64;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SMETA_TOPK_WIDE;
 pub const SIFT_SEC_TOPK_BLOCKS: u16 = 2;
 
-pub const SEC_SCOPE_HDR: u16 = 1025;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_SCOPE_DAYBLOCKS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_SCOPE_EXCL;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_SCOPE_HDR;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_SCOPE_L2_YEAR;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_SCOPE_MEMBER_KEYS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_SCOPE_MONTHMAP;
+pub use crate::f2::scope::common::SEC_SCOPE_ENT_ROUTE;
 pub use crate::f2::scope::common::SEC_SCOPE_L0_SLICE;
 pub use crate::f2::scope::common::SEC_SCOPE_L1;
-pub use crate::f2::scope::common::SEC_SCOPE_TOPK;
-pub const SEC_SCOPE_MONTHMAP: u16 = 1030;
-pub use crate::f2::scope::common::SEC_SCOPE_ENT_ROUTE;
 pub use crate::f2::scope::common::SEC_SCOPE_L2;
-pub const SEC_SCOPE_MEMBER_KEYS: u16 = 1035;
-pub const SEC_SCOPE_DAYBLOCKS: u16 = 1036;
-pub const SEC_SCOPE_L2_YEAR: u16 = 1037;
-pub const SEC_SCOPE_EXCL: u16 = 1038;
+pub use crate::f2::scope::common::SEC_SCOPE_TOPK;
 pub const SEC_SCOPE_COW_CHUNK: u16 = 1046;
 pub const SEC_SCOPE_COW_EM: u16 = 1047;
 
-pub const SIFT_L1_REL_OFF: u32 = 32;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_L1_REL_OFF;
 pub use crate::f2::scope::common::SIFT_L2_HAS_MONTHMAP;
 pub use crate::f2::scope::common::SIFT_L2_HAS_TOPK;
 pub use crate::f2::scope::common::SIFT_L2_REL_OFF;
@@ -422,14 +436,8 @@ pub(crate) unsafe fn storage_summaries(st: *const scan_storage::CSiftScopeStorag
 }
 
 // Deduplicated domain structs.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CScopeChunkExtent {
-    pub chunk_gen: u64,
-    pub len: u64,
-    pub header_blk: u32,
-    pub extent_count: u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::root::tail::prims::CScopeChunkExtent;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

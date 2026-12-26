@@ -57,11 +57,8 @@ const F2T_CSTAT_HAS_RANGE: u16 = 1 << 0;
 const F2T_CSTAT_HAS_HIST: u16 = 1 << 1;
 const F2T_PIN_ACTIVE_WORDS: usize = 128;
 
-#[repr(C)]
-struct CTidIndexEntry {
-    tid_min: u64,
-    tid_max: u64,
-}
+#[allow(unused_imports)]
+use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 
 use super::alloc::*;
 
@@ -560,7 +557,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                 let mut poc = F2tCall::default();
                 poc.p[0] = rel.raw();
                 poc.p[1] = store.cast();
-                poc.p[2] = pd.cast_mut().cast();
+                poc.p[2] = pd.cast();
                 poc.u[0] = pid;
                 host_call(132, &mut poc)?;
                 let pin = poc.p[3].cast::<CSiftF2PartPin>();
@@ -648,7 +645,7 @@ pub fn sql_f2_pin_codec(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             let mut poc = F2tCall::default();
             poc.p[0] = rel.raw();
             poc.p[1] = store;
-            poc.p[2] = pd.cast_mut().cast();
+            poc.p[2] = pd.cast();
             poc.u[0] = pid;
             host_call(132, &mut poc)?;
             let pin = poc.p[3].cast::<CSiftF2PartPin>();

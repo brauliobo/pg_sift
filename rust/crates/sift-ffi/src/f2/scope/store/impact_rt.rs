@@ -33,8 +33,9 @@ use super::refresh_budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
 
 /* ---- impact_plan_run pure-Rust orchestration ---- */
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 use crate::f2::scope::common::SIFT_DERIVED_READY;
-const SIFT_SMETA_L2_ONLY: u32 = 1 << 22;
 use crate::f2::scope::common::SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
 
 #[repr(C)]

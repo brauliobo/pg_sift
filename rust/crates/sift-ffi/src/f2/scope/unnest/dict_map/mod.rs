@@ -28,16 +28,8 @@ use crate::r3_aex_ffi::agg_abi::CSiftAggExt;
 
 pub const UDM_PAIR_HT_CAP: usize = 4096;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CUnDictPairSlot {
-    pub attr_val: u64,
-    pub dict_code: u32,
-    pub dim_row: u32,
-    pub multi: u8,
-    pub used: u8,
-    pub _pad: [u8; 2],
-}
+#[allow(unused_imports)]
+pub use crate::f2::agg::scan::topn_unnest::CUnDictPairSlot;
 const _: () = {
     assert!(size_of::<CUnDictPairSlot>() == 24);
 };

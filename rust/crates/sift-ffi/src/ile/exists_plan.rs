@@ -37,7 +37,8 @@ use crate::abi::consts::{
 use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
 
 const EXISTS_SUBLINK: u32 = 0;
-const DATERANGEOID: u32 = 3912;
+#[allow(unused_imports)]
+use crate::abi::consts::DATERANGEOID;
 
 pub use crate::unnest_pg::abi::CSiftAggExistsSplit;
 

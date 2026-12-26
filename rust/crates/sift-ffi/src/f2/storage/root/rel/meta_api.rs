@@ -33,10 +33,12 @@ use crate::f2d_storage_ffi::f2_root_host::F2rCall;
 use crate::r3_f2_pc_ffi::{pg_alloc_cur, sift_pg_raise_status};
 use sift_host::SiftError;
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_AM_COL;
 use crate::f2::storage::abi::consts::SIFT_MAGIC;
-const SIFT_AM_COL: i32 = 2;
 const SIFT_AM_TABLE: i32 = 3;
-const SIFT_AM_SCOPE: i32 = 7;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_AM_SCOPE;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_DELETES_HEARD;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_L0_COUNT;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;

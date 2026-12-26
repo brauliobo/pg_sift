@@ -39,10 +39,11 @@ use crate::r3_tbl2_ffi::col_am_rel::sift_rs_col_plan_memo;
 
 pub(super) use crate::abi::SAGG_J_INNER_EQUI;
 pub(super) use crate::abi::SAGG_SRC_ATTR;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SAGG_J_RANGE_SMALL;
 use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATT;
 pub(super) use crate::f2::agg::consts::SAGG_J_SEMI_EQUI;
 pub(super) use crate::f2::agg::consts::SIFT_COL_SHAPE_PREDS;
-pub(super) const SAGG_J_RANGE_SMALL: u32 = 5;
 
 #[derive(Clone)]
 pub(crate) struct PreaggCostMemo {

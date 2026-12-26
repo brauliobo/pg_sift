@@ -42,10 +42,14 @@ use crate::r3_f2_gp_ffi::granule_dec_ffi::exports::{
 use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
 use crate::r3_tbl2_ffi::tbl_blob::sift_rs_tbl_blob_read;
 
-const SEC_SCHEMA: u16 = SiftSectionTag::SecSchema as u16;
-const SEC_POINT: u16 = SiftSectionTag::SecPoint as u16;
-const SEC_TID_HASH: u16 = SiftSectionTag::SecTidHash as u16;
-const SEC_ROW_PACK: u16 = SiftSectionTag::SecRowPack as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_ROW_PACK;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_SCHEMA;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_TID_HASH;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_POINT;
 
 const F2T_ROW_PACK_MAGIC: u32 = 0x5250_4B32;
 const F2T_ROW_PACK_VER_1: u16 = 1;

@@ -43,10 +43,14 @@ use crate::f2d_storage_ffi::{corrupt_err, invalid_err, oom_err};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-const SEC_JOIN_SOURCE_GENS: u16 = SiftSectionTag::SecJoinSourceGens as u16;
-const SEC_COMPACT_LINEAGE: u16 = SiftSectionTag::SecCompactLineage as u16;
-const SEC_TRANSFORM_EVENT: u16 = SiftSectionTag::SecTransformEvent as u16;
-const SEC_TRANSFORM_CORRECTIONS: u16 = SiftSectionTag::SecTransformCorrections as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_COMPACT_LINEAGE;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_JOIN_SOURCE_GENS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TRANSFORM_CORRECTIONS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TRANSFORM_EVENT;
 
 thread_local! {
     static XFORM_EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };

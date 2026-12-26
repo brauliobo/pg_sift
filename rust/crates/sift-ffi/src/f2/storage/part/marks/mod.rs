@@ -23,18 +23,33 @@ use crate::f2d_storage_ffi::prune_ffi::{CF2KeySet, sift_f2_nan_passes};
 use crate::f2d_storage_ffi::{corrupt_err, err_from_buf};
 use crate::ffi_guard;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_KEY_BYTES_MAX;
 use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
-const SIFT_KEY_BYTES_MAX: u8 = 40;
 const SIFT_KEY_SUBGRAN_ROWS: usize = 256;
 use crate::f2::storage::abi::consts::SIFT_CHINT_ASTEXT;
 use crate::f2::storage::abi::consts::SIFT_MSTATS_JOINT_MAX;
 const SIFT_KEYCOL_DESC: u8 = 1;
 const SIFT_KEYCOL_NULLS_FIRST: u8 = 2;
-const SIFT_KK_INT8: u8 = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_KK_INT8;
 const SIFT_KK_FLOAT4: u8 = 5;
-const SIFT_KK_FLOAT8: u8 = 6;
-const SIFT_KK_UUID: u8 = 7;
-const SIFT_KK_TEXT: u8 = 9;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_KK_FLOAT8;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_KK_TEXT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_KK_UUID;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_COL_STATS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_KEY_MARKS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_MERGEABLE_STATS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TIME_DAYMASK;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_KEY_PLAN_FULL;
 use crate::f2::storage::abi::consts::SIFT_KOP_EQ;
 use crate::f2::storage::abi::consts::SIFT_KOP_GE;
 use crate::f2::storage::abi::consts::SIFT_KOP_GT;
@@ -44,11 +59,6 @@ use crate::f2::storage::abi::consts::SIFT_KOP_LE;
 use crate::f2::storage::abi::consts::SIFT_KOP_LT;
 use crate::f2::storage::abi::consts::SIFT_KOP_NOTNULL;
 use crate::f2::storage::abi::consts::SIFT_KOP_PREFIX;
-const SIFT_KEY_PLAN_FULL: c_int = 0;
-const SEC_KEY_MARKS: u16 = SiftSectionTag::SecKeyMarks as u16;
-const SEC_COL_STATS: u16 = SiftSectionTag::SecColStats as u16;
-const SEC_TIME_DAYMASK: u16 = SiftSectionTag::SecTimeDaymask as u16;
-const SEC_MERGEABLE_STATS: u16 = SiftSectionTag::SecMergeableStats as u16;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

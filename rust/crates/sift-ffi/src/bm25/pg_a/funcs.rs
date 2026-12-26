@@ -30,17 +30,25 @@ use crate::bm25_engine::query_api::sift_query_leaf_match;
 use crate::bm25_engine::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use crate::guard::{host_try, opt_slice};
 
-const SQ_TERM: u32 = 0;
-const SQ_REGEX: u32 = 3;
-const SQ_PHRASE: u32 = 5;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_PHRASE;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_REGEX;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_TERM;
 const SQ_ALL: u32 = 6;
-const SQ_AND: u32 = 7;
-const SQ_OR: u32 = 8;
-const SQ_NOT: u32 = 9;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_AND;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_NOT;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_OR;
 const SQ_NOTHING: u32 = 10;
 
-const ERR_FEATURE_NOT_SUPPORTED: c_int = 1;
-const ERR_INVALID_PARAM: c_int = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::ERR_FEATURE_NOT_SUPPORTED;
+#[allow(unused_imports)]
+use crate::abi::consts::ERR_INVALID_PARAM;
 const ERR_NULL_NOT_ALLOWED: c_int = 4;
 const LIMIT_BOOST: c_int = 3;
 const SIFT_MAX_BOOST: f64 = 1e18;

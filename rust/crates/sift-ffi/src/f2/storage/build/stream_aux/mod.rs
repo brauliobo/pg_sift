@@ -66,7 +66,8 @@ pub use crate::f2::storage::abi::consts::SIFT_TRIGRAM_SATURATE;
 pub const SIFT_TRIGRAM_MAX_BLOCKS: u32 = 512;
 pub const SIFT_SBBF_BPK: u32 = 10;
 pub const SIFT_SBBF_BPK_LEAN: u32 = 8;
-pub const SIFT_SBBF_BLOCK_BYTES: usize = 32;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_SBBF_BLOCK_BYTES;
 pub use crate::f2::storage::abi::consts::SKIP_TAB_N;
 pub const SIFT_POINT_MAX_COLS: usize = 8;
 pub use crate::f2::storage::abi::consts::SIFT_POINT_MAX_COMP;

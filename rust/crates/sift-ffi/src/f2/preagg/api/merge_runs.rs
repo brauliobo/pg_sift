@@ -105,16 +105,17 @@ use super::super::spec::sift_rs_preagg_build_concat_gmap;
 use super::cd_stamp::{sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned};
 use crate::r3_f2_pc_ffi::lookup_raw_map::CDerivedListHdr;
 
-use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
-use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
-const SIFT_DERIVED_BATCH_DV: u32 = 256;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
 use crate::f2::preagg::common::SIFT_CLNG_GRAN_EXACT;
 use crate::f2::preagg::common::SIFT_CLNG_GRANULE_CONCAT;
 use crate::f2::preagg::common::SIFT_CLNG_GRANULE_MAP;
+use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
+use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
+use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
 use crate::f2::preagg::common::SIFT_DERIVED_RETAINED;
+use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
+use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
 use crate::f2::preagg::common::SIFT_MLU_CLEAN;
 use crate::f2::preagg::common::SIFT_MLU_DIRTY;
 use crate::f2::preagg::common::SIFT_MLU_ROUTE_ONLY;

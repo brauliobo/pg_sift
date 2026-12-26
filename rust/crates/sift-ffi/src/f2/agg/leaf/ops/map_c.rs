@@ -32,6 +32,8 @@ use crate::f2e_f2agg_ffi::preagg_source_preds::CSiftPreaggBindLayout;
 use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
 use crate::f2::agg::consts::SAGG_SRC_ELEM;
 use crate::f2::agg::consts::SIFT_AGG_ELEM_VATT;
@@ -40,7 +42,6 @@ use crate::f2::agg::consts::SIFT_DICT_KIND_STR;
 use crate::f2::agg::consts::SPK_STR;
 use crate::f2::agg::consts::SPO_EQ;
 use crate::pg::pg_special_vars;
-const SIFT_BUDGET_WORK_MEM: i32 = 0;
 
 // ---- Migrated loops & logic from `f2_agg_pg_f2e_map.c` ----
 

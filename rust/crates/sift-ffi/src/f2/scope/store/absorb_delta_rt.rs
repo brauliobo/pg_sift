@@ -46,11 +46,16 @@ use super::scan_storage::CSiftScopeStorage;
 use super::store_structs::{CGenMap, CManifestRead, CSiftPart, sift_pg_meta_map};
 use super::structs::{CScopeDv, CScopeParts, CScopeSlot};
 
-const SIFT_SMETA_NULL_FILTERED: u32 = 1 << 6;
-const SIFT_SMETA_DUAL_EXCL: u32 = 1 << 14;
-const SIFT_CDCOL_IS_NULL: u8 = 1 << 0;
-const SIFT_CDCOL_HAS_TAG: u8 = 1 << 3;
-const SIFT_CDCOL_KEY_ABSENT: u8 = 1 << 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDCOL_HAS_TAG;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDCOL_IS_NULL;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CDCOL_KEY_ABSENT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_NULL_FILTERED;
 
 pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     index: *mut c_void,

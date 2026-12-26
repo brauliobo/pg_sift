@@ -12,19 +12,8 @@ pub use crate::f2::scope::common::SIFT_SLC_MAX_STR;
 pub use crate::f2::scope::common::SIFT_SLC_MAX_VAL;
 
 /// Exact C ABI layout of `SiftScopeListCubeGroup` (22 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeListCubeGroup {
-    pub parent_leaf: u16,
-    pub nstr: u8,
-    pub nval: u8,
-    pub complete: u8,
-    pub pad0: [u8; 3],
-    pub str_leaf: [u16; SIFT_SLC_MAX_STR],
-    pub val_leaf: [u16; SIFT_SLC_MAX_VAL],
-    pub val_is_float: [u8; SIFT_SLC_MAX_VAL],
-    pub pad1: [u8; 2],
-}
+#[allow(unused_imports)]
+pub use crate::f2::scope::exec::run::abi::CSiftScopeListCubeGroup;
 
 const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);
 

@@ -29,11 +29,16 @@ use crate::r3_tbl2_ffi::col_am_preds::sift_rs_col_key_preds;
 
 use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_IN};
 const SPO_EQ: u32 = 0;
-const SPO_IN: u32 = 6;
-const SPO_IS_NULL: u32 = 7;
-const SPK_INT: u32 = 0;
-const SPK_F64: u32 = 1;
-const SPK_STR: u32 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SPK_F64;
+#[allow(unused_imports)]
+use crate::abi::consts::SPK_INT;
+#[allow(unused_imports)]
+use crate::abi::consts::SPK_STR;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_IN;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_IS_NULL;
 
 /// # Safety
 /// `u` and `b` must be valid.

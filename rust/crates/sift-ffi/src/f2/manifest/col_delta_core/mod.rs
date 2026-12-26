@@ -38,20 +38,28 @@ use crate::f2::manifest::col_delta_types::{
 
 use super::{INVALID_BLOCK_NUMBER, SIFT_FIB64, internal_err, sift_tid_block_bit};
 
-use crate::f2::manifest::common::SIFT_COL_DELTA_MIN_LIVE_ATTRS;
-const SIFT_COL_DELTA_MAX_PAGES: u32 = 60_000;
-pub(super) const SIFT_COL_DELTA_MAGIC: u32 = 0x4344_4C54;
-pub(super) const SIFT_COL_DELTA_VERSION: u16 = 1;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_CDDIR_FLAT_PAGES;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_COL_DELTA_MAGIC;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_DELTA_MAX_PAGES;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_COL_DELTA_VERSION;
 use crate::f2::manifest::common::SIFT_COL_DELTA_ANCHOR_MAGIC;
 use crate::f2::manifest::common::SIFT_COL_DELTA_ANCHOR_VER;
-pub(super) const SIFT_CDDIR_FLAT_PAGES: u16 = 4;
+use crate::f2::manifest::common::SIFT_COL_DELTA_MIN_LIVE_ATTRS;
 pub(super) const SIFT_CDD_FLAG_HAS_BATCH: u16 = 1 << 1;
 pub(super) const TOP_SUBTRANSACTION_ID: u32 = 1;
 pub(super) const SIFT_CDPG_SEALED: u16 = 1 << 0;
-const SIFT_CDPG_DIRTY_TIME0: u16 = 1 << 1;
-const SIFT_CDPG_DIRTY_TIME1: u16 = 1 << 2;
-const SIFT_CDPG_DIRTY_SCOPE: u16 = 1 << 4;
-pub(super) const SIFT_CDPG_CHAIN_MASK: u16 = 1 << 5;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_CDPG_CHAIN_MASK;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDPG_DIRTY_SCOPE;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDPG_DIRTY_TIME0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDPG_DIRTY_TIME1;
 pub(super) const SIFT_CDPG_KNOWN: u16 = SIFT_CDPG_SEALED
     | SIFT_CDPG_DIRTY_TIME0
     | SIFT_CDPG_DIRTY_TIME1
@@ -74,10 +82,14 @@ const SIFT_CDCOL_FLAGS_KNOWN: u8 = SIFT_CDCOL_IS_NULL
     | SIFT_CDCOL_KEY_ABSENT
     | SIFT_CDCOL_GROUP_REPLACE;
 
-const SIFT_CDLA_DIRTY_TIME0: u16 = 1 << 0;
-const SIFT_CDLA_DIRTY_TIME1: u16 = 1 << 1;
-pub(super) const SIFT_CDLA_TID_ONLY: u16 = 1 << 2;
-const SIFT_CDLA_DIRTY_SCOPE: u16 = 1 << 3;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_DIRTY_SCOPE;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_DIRTY_TIME0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_DIRTY_TIME1;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_CDLA_TID_ONLY;
 pub(super) use crate::f2::manifest::common::SIFT_CDLA_INDEXED_DIR;
 const SIFT_CDLA_KNOWN: u16 = SIFT_CDLA_DIRTY_TIME0
     | SIFT_CDLA_DIRTY_TIME1
@@ -88,7 +100,8 @@ const SIFT_CDLA_KNOWN: u16 = SIFT_CDLA_DIRTY_TIME0
 use crate::f2::manifest::common::SIFT_CD_ATT_TID_REMAP;
 
 // SiftColDeltaReason enum values
-const SIFT_CD_OK: c_int = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CD_OK;
 const SIFT_CD_DISABLED: c_int = 1;
 const SIFT_CD_NARROW_TABLE: c_int = 2;
 const SIFT_CD_NOT_IN_PART: c_int = 3;
@@ -100,10 +113,14 @@ const SIFT_CD_PAYLOAD_TOO_LARGE: c_int = 8;
 const SIFT_CD_CHAIN_FULL: c_int = 9;
 
 // PG TM_Result enum values
-pub(super) const TM_OK: c_int = 0;
-pub(super) const TM_SELF_MODIFIED: c_int = 2;
-pub(super) const TM_UPDATED: c_int = 3;
-pub(super) const TM_BEING_MODIFIED: c_int = 5;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::TM_BEING_MODIFIED;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::TM_OK;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::TM_SELF_MODIFIED;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::TM_UPDATED;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -486,7 +503,11 @@ pub unsafe extern "C" fn sift_col_delta_encode(
                 if slen > 0 {
                     // SAFETY: `c.cell.s` has `slen` readable bytes; `pos + slen <= rec_bytes`.
                     unsafe {
-                        ptr::copy_nonoverlapping(c.cell.s, buf.as_mut_ptr().add(pos), slen);
+                        ptr::copy_nonoverlapping(
+                            c.cell.s.cast::<u8>(),
+                            buf.as_mut_ptr().add(pos),
+                            slen,
+                        );
                     }
                     pos += slen;
                 }
@@ -541,7 +562,7 @@ pub unsafe extern "C" fn sift_col_delta_decode_col(
         flags: ch.flags,
         tag: ch.pad,
         vlen: 0,
-        val: 0,
+        val_bits: 0,
     };
     if (ch.flags & SIFT_CDCOL_IS_NULL) != 0 {
         // SAFETY: `out` is writable.
@@ -553,7 +574,7 @@ pub unsafe extern "C" fn sift_col_delta_decode_col(
         let Some((next, x)) = (unsafe { get_varint64_n(p, end) }) else {
             return ptr::null();
         };
-        patch.val = unzigzag(x) as u64;
+        patch.val_bits = unzigzag(x) as u64;
         // SAFETY: `out` is writable.
         unsafe { *out = patch };
         return next;
@@ -569,7 +590,7 @@ pub unsafe extern "C" fn sift_col_delta_decode_col(
             ptr::copy_nonoverlapping(p, bits.as_mut_ptr(), 8);
             p = p.add(8);
         }
-        patch.val = u64::from_ne_bytes(bits);
+        patch.val_bits = u64::from_ne_bytes(bits);
         // SAFETY: `out` is writable.
         unsafe { *out = patch };
         return p;
@@ -583,7 +604,7 @@ pub unsafe extern "C" fn sift_col_delta_decode_col(
         return ptr::null();
     }
     patch.vlen = x as u16;
-    patch.val = next as usize as u64;
+    patch.val_bits = next as usize as u64;
     // SAFETY: `out` is writable.
     unsafe { *out = patch };
     // SAFETY: `x <= end - next`.
@@ -622,7 +643,7 @@ fn bloom_of_hdr(b: &mut CSiftColDeltaBatch, h: &SiftColDeltaEntryHdr) {
 fn bloom_of_col(b: &mut CSiftColDeltaBatch, col: &CSiftColDeltaPatch) {
     b.attnum_bloom |= cd_att_bit(col.attnum);
     if col.attnum == SIFT_CD_ATT_TID_REMAP {
-        b.tid_bloom |= sift_tid_block_bit(col.val);
+        b.tid_bloom |= sift_tid_block_bit(col.val_bits);
     } else {
         b.page_flags |= SIFT_CDPG_LEAVES;
     }

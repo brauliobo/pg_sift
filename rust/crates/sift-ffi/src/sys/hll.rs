@@ -45,22 +45,8 @@ pub struct SiftHll {
 }
 
 /// C-ABI mirror of `SiftColDef` in `src/col/api/leaf.h`.
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftColDef {
-    pub id: i16,
-    pub parent: i16,
-    pub kind: u8,
-    pub store: u8,
-    pub flags: u16,
-    pub attno: i16,
-    pub col_type: u8,
-    pub path: *const c_char,
-    pub scale: u8,
-    pub lanes: u8,
-    pub lane: u8,
-    pub name: *const c_char,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftColDef;
 
 /// C-ABI mirror of `SiftCPaggCol` in `src/col/api/leaf.h`.
 #[repr(C)]

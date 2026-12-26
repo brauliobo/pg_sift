@@ -18,7 +18,8 @@ const HDR_Q_COLD: u8 = 1;
 const HDR_Q_HOT: u8 = 2;
 
 use crate::f2::agg::consts::SIFT_PSYN_HAS_FAMILY_META;
-const SIFT_PSYN_IS_GLOBAL: u32 = 1 << 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PSYN_IS_GLOBAL;
 
 pub use sift_abi::ffi::CRelFileLocator;
 

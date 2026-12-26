@@ -21,7 +21,8 @@ use super::bsort_sort::bsort_sort_in_memory;
 use crate::r3_core_ffi::st_try;
 use crate::r3_f1_ws_ffi::scan::check_status;
 
-pub const SIFT_PAR_MAX_THREADS: usize = 256;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
 
 pub const BSORT_PHASE_GROW_RUN_BUFFER: u32 = 0;
 pub const BSORT_PHASE_RUN_ROOM: u32 = 1;

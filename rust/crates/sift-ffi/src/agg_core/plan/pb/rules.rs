@@ -32,7 +32,8 @@ use crate::agg_core::plan::consts::{
     F_SUM_FLOAT8, PG_CATALOG_NAMESPACE, RELOPT_BASEREL, SELF_ITEM_POINTER_ATTNO,
 };
 const SIFT_AGG_TID_END: u64 = 1u64 << 48;
-const TIDOID: u32 = 27;
+#[allow(unused_imports)]
+use crate::abi::consts::TIDOID;
 
 // PG operator / function OIDs (stable built-ins)
 const TID_EQ_OP: u32 = 387;

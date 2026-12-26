@@ -34,9 +34,12 @@ use crate::f2e_f2agg_ffi::preagg_source_preds::sift_rs_preagg_layout_cube_preds_
 use crate::r3_f2as_ffi::err_failed;
 
 use crate::f2::agg::consts::SIFT_DATEBIN_MONTH;
-const SLUG_COL_DELTA: &[u8] = b"col_delta_patch\0";
-const SLUG_NO_MATCHING_CUBE: &[u8] = b"no_matching_cube\0";
-const SLUG_COST_EXCEEDS: &[u8] = b"cube_cost_exceeds_raw\0";
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_COL_DELTA;
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_COST_EXCEEDS;
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_NO_MATCHING_CUBE;
 
 pub(crate) use crate::r3_f2as_ffi::pg_bridge_a::sift_r3_pg_mcxt_switch;
 

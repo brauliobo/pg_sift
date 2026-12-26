@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         let hz = ReadNextFullTransactionId();
         for i in 0..np {
             let mv = &*moves.add(i);
-            sift_fsm_release(index, mv.freed, mv.nfreed, hz);
+            sift_fsm_release(index, mv.freed.cast(), mv.nfreed, hz);
         }
     }
 }

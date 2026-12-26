@@ -11,7 +11,8 @@ use crate::f2::scope::unnest::run::abi::*;
 use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue};
 use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
 
-pub(super) const INDEX_MAX_KEYS: usize = 32;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::INDEX_MAX_KEYS;
 pub(super) const SIFT_POINT_MAX_VALUES: i64 = 4096;
 
 pub(super) unsafe fn eval_rhs_node(

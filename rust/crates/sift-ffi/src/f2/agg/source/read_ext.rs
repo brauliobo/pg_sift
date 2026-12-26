@@ -133,7 +133,6 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_slab(
     unsafe {
         *out = CF2AggGran {
             n: r.n,
-            _pad0: 0,
             views,
             tid: r.tid,
             live,

@@ -31,25 +31,38 @@ use crate::f2d_storage_ffi::granule_abi::{CChunkRef, CGranuleHeader, CGranuleVie
 use crate::f2d_storage_ffi::part_vis_ffi::{sift_vis_granule_class, sift_vis_part_class};
 use crate::flip5_agg_exec::gpu_unwrap::sift_gpu_blob_unwrap;
 
-pub const SIFT_CHINT_AUTO: u8 = 0;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CHINT_AUTO;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CHINT_BOOL;
 pub use crate::col::common::SIFT_CHINT_NUM64;
-pub const SIFT_CHINT_BOOL: u8 = 5;
 
-const SIFT_VIS_GRANULE_SETTLED: c_int = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_VIS_GRANULE_SETTLED;
 
-use crate::col::common::SIFT_ENC_MASK;
-const SIFT_ENC_NULL_SPARSE: u16 = 0x0100;
-const SIFT_ENC_PART_DICT: u16 = 0x0200;
-const SIFT_ENC_NONNULL_SPARSE: u16 = 0x0400;
-const SIFT_ENC_KEY_ANY: u16 = 0x0800 | 0x1000 | 0x2000 | 0x4000;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_KEY_ANY;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_NONNULL_SPARSE;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_NULL_SPARSE;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_PART_DICT;
 use crate::col::common::SIFT_ENC_FRAMED;
+use crate::col::common::SIFT_ENC_MASK;
 
-const SIFT_CHUNK_ALL_VALID: u16 = 1 << 0;
-const SIFT_CHUNK_ALL_NULL: u16 = 1 << 1;
-const SIFT_CHUNK_HAS_KINDS: u16 = 1 << 2;
-const SIFT_CHUNK_COMPRESSED: u16 = 1 << 3;
-const SIFT_CHUNK_HAS_OVERFLOW: u16 = 1 << 4;
-const SIFT_CHUNK_ELEMS: u16 = 1 << 5;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHUNK_ALL_NULL;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHUNK_ALL_VALID;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHUNK_COMPRESSED;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHUNK_ELEMS;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHUNK_HAS_KINDS;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
 
 /// C-ABI mirror of `SiftVkChunk` in `src/agg/vk/vk.h`.
 #[repr(C)]

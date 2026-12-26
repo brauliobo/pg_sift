@@ -773,7 +773,7 @@ pub(super) unsafe fn rebuild_full(
     let storage = CScopeStorageFull {
         base: rel,
         summaries: rel,
-        _pad0: 0,
+        summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
     };

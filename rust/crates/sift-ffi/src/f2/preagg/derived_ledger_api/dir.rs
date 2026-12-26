@@ -193,7 +193,7 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(super) static mut sift_test_epoch_pages_read: u64;
 
-    pub(super) fn sift_derived_io_host_make(
+    pub(crate) fn sift_derived_io_host_make(
         ctx: *mut SiftDerivedPgIoCtxC,
         index: *mut c_void,
         guard: *mut c_void,

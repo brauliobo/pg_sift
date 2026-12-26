@@ -504,7 +504,6 @@ pub unsafe extern "C" fn sift_f2_vac_settle_or_seal_parts(
 ///
 /// # Safety
 /// `rel`, optional `target`, and optional `settled_version` must be valid per C contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_vac_seal_parts(
     rel: *mut c_void,
     horizon: u64,

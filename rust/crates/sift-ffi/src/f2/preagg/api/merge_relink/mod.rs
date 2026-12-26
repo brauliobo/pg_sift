@@ -104,19 +104,23 @@ use super::merge_runs::{
     sift_merge_lookup_plan_end,
 };
 
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1u32 << 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_LOOKUP_STAMPS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_PAYLOAD_SLICE;
+use crate::f2::preagg::common::SIFT_CLNG_GRAN_EXACT;
 use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
+use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
+use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
 use crate::f2::preagg::common::SIFT_DERIVED_HAS_WHERE_EXC;
 use crate::f2::preagg::common::SIFT_DERIVED_LOOKUP_REFS;
-const SIFT_DERIVED_BATCH_DV: u32 = 256;
-const SIFT_DERIVED_LOOKUP_STAMPS: u32 = 512;
-use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
+use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
 use crate::f2::preagg::common::SIFT_DERIVED_RETAINED;
-const SIFT_DERIVED_PAYLOAD_SLICE: u32 = 8192;
-use crate::f2::preagg::common::SIFT_CLNG_GRAN_EXACT;
 use crate::f2::preagg::common::SIFT_MLU_CLEAN;
 use crate::f2::preagg::common::SIFT_MLU_DIRTY;
 use crate::f2::preagg::common::SIFT_MLU_UNUSABLE;
@@ -126,13 +130,9 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_fail_relink_rewrite: c_int;
 
-    fn sift_host_try_thunk(
-        thunk: unsafe extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
 }
+#[allow(unused_imports)]
+use crate::pg::externs::sift_host_try_thunk;
 
 use crate::f2::preagg::common::MemoryContextReset;
 use crate::f2::preagg::common::bms_is_member;

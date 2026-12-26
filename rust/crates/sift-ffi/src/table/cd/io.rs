@@ -13,8 +13,10 @@ use crate::table::common::{
     SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER, SIFT_CDLA_INDEXED_DIR,
 };
 
-const SIFT_COL_DELTA_MAGIC: u32 = 0x4344_4C54;
-const SIFT_COL_DELTA_VERSION: u16 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_DELTA_MAGIC;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_DELTA_VERSION;
 use crate::table::common::SIFT_CDPG_CHAIN_MASK;
 const SIFT_CDPG_KNOWN: u16 = 0x003F;
 

@@ -20,10 +20,16 @@ pub(crate) const PG_FLOAT4OID: u32 = 700;
 pub(crate) const PG_FLOAT8OID: u32 = 701;
 pub(crate) const PG_NUMERICOID: u32 = 1700;
 pub(crate) const PG_JSONBOID: u32 = 3802;
-pub(crate) const PG_INVALID_BLOCK: u32 = u32::MAX;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::PG_INVALID_BLOCK;
 pub(crate) const PG_USECS_PER_DAY: i64 = 86_400_000_000;
 
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_F2_HOST_TABLE;
+pub(crate) use crate::f2::storage::abi::consts::SIFT_COL_TID_IDX;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_F2_HOST_INDEX;
+pub(crate) use crate::f2::storage::abi::consts::SIFT_POINT_ROWS_MAX;
+pub(crate) use crate::f2::storage::abi::consts::SIFT_SEL_SLACK;
 pub(crate) use crate::f2_store::abi::{
     SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_DICT_KIND_STR, SIFT_KEY_PLAN_EMPTY,
     SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED,
@@ -42,10 +48,6 @@ pub(crate) use sift_abi::format::{
     SIFT_PART_FLAG_HAS_TIME1, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32,
     SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG,
 };
-pub(crate) const SIFT_F2_HOST_TABLE: c_int = 1;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_COL_TID_IDX;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_POINT_ROWS_MAX;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_SEL_SLACK;
 pub(crate) const SIFT_SEC_VARIANT_EXC: c_int = 273;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_DICT_KIND_FSST;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_PART_F21_DYN_JSONB;
@@ -56,7 +58,8 @@ pub(crate) const SIFT_DYN_Z_HAS_FLOAT: u16 = 2;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_TIDPROBE_NO;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_VIS_PART_CLEAN;
 pub(crate) const SIFT_GVIS_SETTLED: c_int = 1;
-pub(crate) const SIFT_GVIS_PER_ROW: c_int = 2;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_GVIS_PER_ROW;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_PMEAS_F4;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_DIMS;
@@ -65,7 +68,8 @@ pub(crate) use crate::f2::storage::abi::consts::SIFT_SKIP_ALL_MATCH;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_SKIP_PRUNE;
 pub(crate) const SIFT_SSYN_HAS_SUMMARY: u32 = 1;
 pub(crate) const SIFT_SSYN_CLUSTERED: u32 = 512;
-pub(crate) const SIFT_DERIVED_READY: u8 = 2;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_DERIVED_READY;
 pub(crate) const SIFT_BIND_EXT_OP: u32 = 2;
 pub(crate) const SIFT_BIND_CF_STR: u32 = 4;
 pub(crate) const SIFT_BIND_UNDECIDED: u32 = 8;
@@ -284,21 +288,8 @@ pub struct CSpecPreaggInfo {
 }
 
 /// Mirror of `SiftCell` (56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCell {
-    pub isnull: bool,
-    pub tag: u8,
-    pub _pad0: [u8; 6],
-    pub i: i64,
-    pub f: f64,
-    pub s: *const c_char,
-    pub slen: u32,
-    pub _pad1: u32,
-    pub xp: *const c_char,
-    pub xplen: u32,
-    pub _pad2: u32,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftCell;
 const _: () = assert!(size_of::<CSiftCell>() == 56);
 
 /// Mirror of `SiftPartColIdentity` (8 bytes).
@@ -332,26 +323,13 @@ const _: () = assert!(offset_of!(CSiftPreaggPart, ngranules) == 16);
 const _: () = assert!(offset_of!(CSiftPreaggPart, cube) == 40);
 
 /// Mirror of `SiftScopeSpan` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeSpan {
-    pub all: bool,
-    pub hi_open: bool,
-    pub _pad: [u8; 6],
-    pub lo: i64,
-    pub hi: i64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::scope::store::caches::CSiftScopeSpan;
 const _: () = assert!(size_of::<CSiftScopeSpan>() == 24);
 
 /// Mirror of `SiftScopeMembers` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeMembers {
-    pub n: u32,
-    pub _pad0: u32,
-    pub member: *mut i64,
-    pub _pad1: [u8; 8],
-}
+#[allow(unused_imports)]
+pub use crate::f2::scope::exec::run::abi::CSiftScopeMembers;
 const _: () = assert!(size_of::<CSiftScopeMembers>() == 24);
 
 /// Mirror of `SiftScopePlanSynopsisKey` (24 bytes).
@@ -516,8 +494,9 @@ unsafe extern "C" {
         a: *mut CStorePgOp,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_f2_rel_hash(rel: *mut c_void) -> u32;
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_f2_rel_hash;
 
 /// Invokes a C PG leaf op directly inside `SIFT_HOST_TRY`.
 pub(crate) fn store_op_c(op: c_int, a: &mut CStorePgOp) -> Result<(), SiftError> {

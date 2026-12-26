@@ -201,7 +201,7 @@ const CENSUS_CTX: usize = 8;
 const CENSUS_QUERY: usize = 96;
 
 #[derive(Clone, Copy, Default)]
-struct Mark {
+struct CensusMark {
     anon_kb: i64,
     hwm_kb: i64,
     top: usize,
@@ -212,8 +212,8 @@ struct Mark {
 
 struct CensusState {
     depth: i32,
-    start: Mark,
-    last: Mark,
+    start: CensusMark,
+    last: CensusMark,
     have_last: bool,
     max_anon_kb: i64,
     max_hwm_kb: i64,
@@ -225,7 +225,7 @@ impl CensusState {
     const fn new() -> Self {
         Self {
             depth: 0,
-            start: Mark {
+            start: CensusMark {
                 anon_kb: 0,
                 hwm_kb: 0,
                 top: 0,
@@ -233,7 +233,7 @@ impl CensusState {
                 cache: 0,
                 at: 0,
             },
-            last: Mark {
+            last: CensusMark {
                 anon_kb: 0,
                 hwm_kb: 0,
                 top: 0,
@@ -272,7 +272,7 @@ fn read_anon_kb() -> i64 {
     }
 }
 
-fn take_mark(fill_db: bool) -> (Mark, i32, Option<String>) {
+fn take_mark(fill_db: bool) -> (CensusMark, i32, Option<String>) {
     let mut hwm = 0i64;
     let mut top = 0usize;
     let mut kept = 0usize;
@@ -300,7 +300,7 @@ fn take_mark(fill_db: bool) -> (Mark, i32, Option<String>) {
     } else {
         None
     };
-    let mark = Mark {
+    let mark = CensusMark {
         anon_kb: read_anon_kb(),
         hwm_kb: hwm,
         top,
@@ -316,8 +316,8 @@ fn emit_census_line(
     kind: &str,
     pid: i32,
     dbname: &str,
-    from: Mark,
-    now: Mark,
+    from: CensusMark,
+    now: CensusMark,
     query: Option<&str>,
 ) {
     let mut sums = [CCtxSum {

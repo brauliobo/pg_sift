@@ -567,7 +567,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                     dir,
                     CL0Totals {
                         pages: totals.pages,
-                        _pad: 0,
+                        pd_pages: 0,
                         rows: totals.rows,
                     },
                     b_opt,

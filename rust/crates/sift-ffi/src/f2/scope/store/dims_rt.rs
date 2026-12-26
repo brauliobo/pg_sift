@@ -53,12 +53,14 @@ use super::query_rt::sift_pg_over_slot_gdir;
 use super::state::sift_rs_f2b_plan_dict_find;
 use super::structs::{CScopeParts, CScopeSlot};
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_ROLLUPS_CAP;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
 use crate::f2::scope::common::SIFT_DIM_RAW_CAP;
 use crate::f2::scope::common::SIFT_SCOPE_DIM_GROUPS;
 use crate::f2::scope::common::SIFT_SCOPE_DIMS_CAP;
-const SIFT_SCOPE_ROLLUPS_CAP: usize = 4;
 use crate::f2::scope::common::SIFT_SDIM_DICT;
-const SIFT_SMETA_DUAL_EXCL: u32 = 1 << 14;
 const F2B_DIM_PART_SKIP: u8 = 0;
 const F2B_DIM_PART_UNREADABLE: u8 = 1;
 const F2B_DIM_PART_DICTIONARY: u8 = 2;
@@ -143,7 +145,7 @@ pub(crate) unsafe fn sift_f2b_dim_stats(
 ) -> SiftStatus {
     let r = unsafe { &*r_ptr.cast::<CDimReader>() };
     let scan = unsafe { &*r.scan };
-    let st = unsafe { &*scan.stats.add(leaf as usize) };
+    let st = unsafe { &*scan.stats.cast::<CScopeLeafStats>().add(leaf as usize) };
     let ngrans = unsafe { (*scan.input).granules };
     unsafe {
         sift_pg_phase_visit_w4(7);
@@ -699,13 +701,13 @@ pub(crate) unsafe extern "C" fn sift_f2s_dims_infer(
     plan_ptr: *mut CSiftScopeDimPlan,
 ) {
     let scan = unsafe { &*scan_ptr };
-    let store = unsafe { &*scan.store };
+    let store = unsafe { &*scan.store.cast::<CF2Store>() };
     let cfg = unsafe { &mut *cfg_ptr };
     let spec = unsafe { &mut *spec_ptr };
     unsafe { sift_f2s_dims_reset(cfg_ptr, spec_ptr, plan_ptr) };
     let ncols = store.ncols.max(0) as usize;
     let cols: Vec<DimColMetaFfi> = (0..ncols)
-        .map(|c| unsafe { dim_col_meta_one(store, cfg, scan.stats, c as i32) })
+        .map(|c| unsafe { dim_col_meta_one(store, cfg, scan.stats.cast(), c as i32) })
         .collect();
     let nexp = unsafe { sift_pg_list_len(cfg.dims) }.max(0) as usize;
     let el: Vec<i32> = (0..nexp)

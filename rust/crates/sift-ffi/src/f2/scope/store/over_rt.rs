@@ -84,13 +84,17 @@ mod b;
 pub use self::b::*;
 
 pub(super) const ROWSET_FIRST_CAP: u32 = 256;
-pub(super) const SEC_TID_INDEX: u16 = 257;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SEC_TID_INDEX;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_L0B_HAS_TIME0;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_L0B_HAS_TIME1;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_TIER_FETCH_BATCH;
+pub(super) use crate::f2::scope::common::SIFT_CMAP_DIRECT;
 pub(super) use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
 pub(super) use crate::f2::scope::common::SIFT_F2S_NEED_MEMBER;
-pub(super) const SIFT_TIER_FETCH_BATCH: usize = 8;
-pub(super) use crate::f2::scope::common::SIFT_CMAP_DIRECT;
-pub(super) const SIFT_L0B_HAS_TIME0: u32 = 4;
-pub(super) const SIFT_L0B_HAS_TIME1: u32 = 8;
 pub(super) use crate::f2::scope::common::SIFT_PARTENTRY_HAS_TIME0;
 pub(super) use crate::f2::scope::common::SIFT_PARTENTRY_HAS_TIME1;
 pub(super) const SIFT_CDLA_DIRTY_TIME0: u32 = 1;

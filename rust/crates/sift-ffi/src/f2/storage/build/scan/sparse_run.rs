@@ -43,9 +43,8 @@ use crate::r3_f2_gp_ffi::scope_free;
 use crate::r3_f2_gp_ffi::uniq_ffi::CL0HeapRef;
 use crate::r3_f2_pc_ffi::pg_alloc_cur;
 
-use crate::f2::storage::abi::consts::SIFT_TIDPROBE_NO;
-use sift_abi::format::SIFT_GRANULE_ROWS;
-const INVALID_BLK: u32 = u32::MAX;
+#[allow(unused_imports)]
+use crate::f2::consts::INVALID_BLK;
 use crate::f2::storage::abi::consts::SIFT_L0_BATCH_BYTES_OFF;
 use crate::f2::storage::abi::consts::SIFT_L0_BATCH_FLAGS_OFF;
 use crate::f2::storage::abi::consts::SIFT_L0_BATCH_KEY_HI_OFF;
@@ -53,6 +52,8 @@ use crate::f2::storage::abi::consts::SIFT_L0_BATCH_KEY_LO_OFF;
 use crate::f2::storage::abi::consts::SIFT_L0_BATCH_ROW_COMPACT;
 use crate::f2::storage::abi::consts::SIFT_L0_COMPACT_HDR;
 use crate::f2::storage::abi::consts::SIFT_L0_SLAB_HDR;
+use crate::f2::storage::abi::consts::SIFT_TIDPROBE_NO;
+use sift_abi::format::SIFT_GRANULE_ROWS;
 
 use crate::f2::storage::build::scan::sparse_gran::F2DeferredLoadCtx;
 

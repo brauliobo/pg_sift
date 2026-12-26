@@ -38,16 +38,8 @@ pub struct CSiftTransformDirEntry {
 pub use crate::f2::storage::compact::xform::CSiftTransformOutEntry;
 
 /// C-ABI mirror of `SiftTransformRootView` (96 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTransformRootView {
-    pub root: CSiftTransformRoot,
-    pub dir_hdr: CSiftTransformDirHdr,
-    pub dir: *const CSiftTransformDirEntry,
-    pub out_idx: *const CSiftTransformOutEntry,
-    pub backing: *mut c_void,
-    pub cache_pin: *mut c_void,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::xform::CSiftTransformRootView;
 
 const _: () = assert!(core::mem::size_of::<CSiftManifestScopeRef>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftTransformRoot>() == 48);

@@ -37,8 +37,9 @@ const SIFT_EL_PARENT_DETOASTS: c_int = 6;
 const SIFT_EL_DOC_REREADS: c_int = 7;
 const SIFT_EL_DOC_REREAD_CACHE_HITS: c_int = 8;
 
-const SAGG_JX_VALUE: c_int = 1;
 use crate::f2::agg::consts::SAGG_JX_RAISES;
+#[allow(unused_imports)]
+use crate::f2::consts::SAGG_JX_VALUE;
 const SAGG_JX_INEXACT: c_int = 3;
 const F8_EXACT_LIMIT: f64 = 9_007_199_254_740_992.0;
 

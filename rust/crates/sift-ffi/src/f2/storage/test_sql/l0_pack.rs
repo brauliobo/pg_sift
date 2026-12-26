@@ -61,12 +61,8 @@ struct COwnerStats {
     vals: [u64; 19],
 }
 
-#[repr(C)]
-struct CF2tSourcePage {
-    first: u32,
-    n: u32,
-    parts: [CSiftPartDesc; F2T_SOURCE_PAGE_PARTS],
-}
+#[allow(unused_imports)]
+use crate::f2::storage::test_sql::format_vis_zone::CF2tSourcePage;
 
 #[repr(C)]
 struct CTxnStagePrefix {

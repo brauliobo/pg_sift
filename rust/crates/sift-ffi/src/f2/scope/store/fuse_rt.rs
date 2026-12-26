@@ -35,7 +35,8 @@ use super::store_structs::{
     CGenMap, sift_pg_buffile_close, sift_pg_f2_gate, sift_pg_mcxt_create_exact,
 };
 
-const INVALID_DSA_POINTER: u64 = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::INVALID_DSA_POINTER;
 const SIFT_SCOPE_PAR_MERGE_MAX_SRC: i32 = 64;
 
 /// Exact C ABI mirror of `FuseScope` (35168 bytes).
@@ -54,49 +55,16 @@ struct CFuseScope {
 }
 
 /// Exact C ABI mirror of `FuseHdr` (104 bytes, flexible `scope[]` follows).
-#[repr(C)]
-struct CFuseHdr {
-    nscopes: i32,
-    _pad0: i32,
-    max_participants: i32,
-    nparticipants: i32,
-    mem_budget: u64,
-    lens_off: usize,
-    phase3: [u8; 56],
-    phase3_ready: bool,
-    _pad2: [u8; 3],
-    merge_nparts: u32,
-    merge_parts_dp: u64,
-}
+#[allow(unused_imports)]
+use crate::f2::scope::store::w6_structs::CFuseHdr;
 
 /// Exact C ABI mirror of `FuseParSrcs` (56 bytes).
-#[repr(C)]
-struct CFuseParSrcs {
-    files: *mut *mut c_void,
-    readers: *mut c_void,
-    metas: *mut SiftScopeMetaC,
-    src: *mut CSiftScopeMergeSrc,
-    reader_open: *mut bool,
-    meta_open: *mut bool,
-    nsrc: i32,
-    owns_files: bool,
-    _pad: [u8; 3],
-}
+#[allow(unused_imports)]
+use crate::f2::scope::store::w6_structs::CFuseParSrcs;
 
 /// Exact C ABI mirror of `SiftF2ScopeFuse` (280 bytes).
-#[repr(C)]
-struct CF2ScopeFuse {
-    heap: *mut c_void,
-    index: *mut c_void,
-    h: *mut CFuseHdr,
-    _pad0: [u8; 32],
-    sfs: *mut c_void,
-    dsa: *mut c_void,
-    _pad1: [u8; 152],
-    snap: *mut c_void,
-    _pad2: [u8; 16],
-    phase3: [u8; 32],
-}
+#[allow(unused_imports)]
+use crate::f2::scope::store::w6_structs::CF2ScopeFuse;
 
 /// Exact C ABI mirror of `SiftScopeMergeJob` (88 bytes).
 #[repr(C)]
@@ -200,7 +168,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
     };
     const LZ4R_BYTES: usize = 1376;
     out.files = zalloc(np * size_of::<*mut c_void>()).cast();
-    out.readers = zalloc(np * LZ4R_BYTES);
+    out.readers = zalloc(np * LZ4R_BYTES).cast();
     out.metas = zalloc(np * size_of::<SiftScopeMetaC>()).cast();
     out.src = zalloc(np * size_of::<CSiftScopeMergeSrc>()).cast();
     out.reader_open = zalloc(np).cast();
@@ -273,7 +241,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
                 parts,
                 nparts,
                 gm,
-                out.src.add(i),
+                out.src.add(i).cast(),
                 err,
             )
         };
@@ -439,7 +407,7 @@ unsafe fn fuse_run_scopes(
                 part_ids: ptr::null(),
                 nparts: h.merge_nparts,
                 _pad0: 0,
-                src: srcs.src,
+                src: srcs.src.cast(),
                 nsrc: srcs.nsrc as u32,
                 _pad1: 0,
                 peak_bytes: &mut pk,
@@ -650,7 +618,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                         part_ids: ptr::null(),
                         nparts: npl,
                         _pad0: 0,
-                        src: srcs.src,
+                        src: srcs.src.cast(),
                         nsrc: srcs.nsrc as u32,
                         _pad1: 0,
                         peak_bytes: ptr::null_mut(),

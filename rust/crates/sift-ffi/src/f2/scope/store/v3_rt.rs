@@ -48,21 +48,23 @@ mod b;
 #[allow(unused_imports)]
 pub use self::b::*;
 
-pub(crate) const SIFT_SMETA_CODED_MEM: u32 = 1 << 1;
-pub(super) const SIFT_SMETA_L2_ONLY: u32 = 1 << 22;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_CODED_MEM;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 pub(super) use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 
 #[repr(C)]
-pub(super) struct CV3DiffPlan {
-    mr_dirty: *mut bool,
-    runs: *mut CScopeGenerationRunV3,
-    nruns: u32,
-    _pad0: u32,
-    named: CGenMap,
-    dirty_parts: u32,
-    skipped_parts: u32,
-    dirty_nman: u32,
-    _pad1: u32,
+pub(crate) struct CV3DiffPlan {
+    pub mr_dirty: *mut bool,
+    pub runs: *mut CScopeGenerationRunV3,
+    pub nruns: u32,
+    pub _pad0: u32,
+    pub named: CGenMap,
+    pub dirty_parts: u32,
+    pub skipped_parts: u32,
+    pub dirty_nman: u32,
+    pub _pad1: u32,
 }
 
 #[repr(C)]

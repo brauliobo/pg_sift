@@ -34,13 +34,14 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
 use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
 use crate::f2::preagg::common::SIFT_DERIVED_HAS_WHERE_EXC;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
-const SIFT_PREAGG_DEAD_MAX: usize = 1228;
 
 use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_gran_map;
 use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
@@ -66,13 +67,15 @@ use super::cd_stamp::{
 use super::delta_merge::sift_preagg_dv_subtract_section;
 use super::{CPreaggDvGran, CPreaggDvPart, try_append_copied_sec};
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_GLOBAL;
 use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
 use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
 use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
 use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
-const SIFT_DERIVED_BATCH_DV: u32 = 256;
-const SIFT_PREAGG_GLOBAL: c_int = 2;
 
 use crate::f2::preagg::common::MemoryContextDelete;
 use crate::f2::preagg::common::MemoryContextReset;

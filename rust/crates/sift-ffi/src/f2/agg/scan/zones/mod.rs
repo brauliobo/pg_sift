@@ -41,28 +41,8 @@ use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use crate::f2::storage::abi::consts::SIFT_F2_MAX_RANGES;
 
 /// C-ABI mirror of `SiftColPrune` (`src/col/api/source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColPrune {
-    pub preds: *const SiftColPred,
-    pub npreds: c_int,
-    pub any: bool,
-    pub nkids: c_int,
-    pub kids: *const CSiftColPrune,
-    pub range_head: c_int,
-    pub range_type: u32,
-    pub sip: *const c_void,
-    pub set: *const i64,
-    pub nset: u32,
-    pub key_col: c_int,
-    pub sip_stats: *mut c_void,
-    pub has_safe_guard: bool,
-    pub safe_allow_inf: bool,
-    pub safe_type: u32,
-    pub safe_col: c_int,
-    pub safe_lo: i64,
-    pub safe_hi: i64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::part::pull_prune::abi::CSiftColPrune;
 
 /// C-ABI mirror of `SiftF2KeyRange` (`src/core/scan_types.h`).
 #[repr(C)]
@@ -283,10 +263,11 @@ unsafe fn table_range_admits(
             flags: 0,
         };
         // SAFETY: checks exceptions blocking `pk`.
-        let has_exc =
-            unsafe { sift_f2_exc_blocks_pred(rel, pin, ptr::null(), &d, pk, exc, nexc, g, leaf) };
+        let has_exc = unsafe {
+            sift_f2_exc_blocks_pred(rel, pin, ptr::null(), &d, pk.cast(), exc, nexc, g, leaf)
+        };
         // SAFETY: calls Rust `sift_f2_zone_verdict`.
-        if unsafe { sift_f2_zone_verdict(&d, pk, &zone, nrows, has_exc, ptr::null_mut()) }
+        if unsafe { sift_f2_zone_verdict(&d, pk.cast(), &zone, nrows, has_exc, ptr::null_mut()) }
             == ZoneVerdict::ZNone
         {
             return false;
@@ -464,7 +445,17 @@ unsafe fn zone_admits(
             let def = unsafe { cols.add(pcol as usize) };
             // SAFETY: checks exceptions blocking `p`.
             let has_exc = unsafe {
-                sift_f2_exc_blocks_pred(src.rel, src.pin, src.part, def, p, exc, nexc, g, leaf)
+                sift_f2_exc_blocks_pred(
+                    src.rel,
+                    src.pin,
+                    src.part,
+                    def,
+                    p.cast(),
+                    exc,
+                    nexc,
+                    g,
+                    leaf,
+                )
             };
             // SAFETY: `def` is in schema array.
             if unsafe { def_is_range_lane(def) } && zv.nnull > 0 {
@@ -485,13 +476,23 @@ unsafe fn zone_admits(
                 let hdef = unsafe { cols.add((pcol - lane) as usize) };
                 // SAFETY: checks exceptions on head leaf.
                 if unsafe {
-                    sift_f2_exc_blocks_pred(src.rel, src.pin, src.part, hdef, p, exc, nexc, g, head)
+                    sift_f2_exc_blocks_pred(
+                        src.rel,
+                        src.pin,
+                        src.part,
+                        hdef,
+                        p.cast(),
+                        exc,
+                        nexc,
+                        g,
+                        head,
+                    )
                 } {
                     continue;
                 }
             }
             // SAFETY: calls Rust `sift_f2_zone_verdict`.
-            if unsafe { sift_f2_zone_verdict(def, p, &zv, nrows, has_exc, ptr::null_mut()) }
+            if unsafe { sift_f2_zone_verdict(def, p.cast(), &zv, nrows, has_exc, ptr::null_mut()) }
                 == ZoneVerdict::ZNone
             {
                 return false;

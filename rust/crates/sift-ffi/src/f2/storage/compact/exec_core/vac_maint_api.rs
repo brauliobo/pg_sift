@@ -74,12 +74,15 @@ pub(crate) const SIFT_MK_COMPACT_PART: c_int = 3;
 pub(crate) const SIFT_MK_MERGE_PART: c_int = 7;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_MK_TAIL_SHRINK;
 pub(crate) const SIFT_MK_TRACK_SEAL: c_int = 9;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_TIER_P0;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_TIER_P1;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_TIER_P2;
+pub(crate) use crate::f2::storage::abi::consts::SIFT_COMPACT_LIGHT;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_MK_COMPACT_L2;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_MK_L0_SETTLE;
-pub(crate) const SIFT_TIER_P0: c_int = 0;
-pub(crate) const SIFT_TIER_P1: c_int = 1;
-pub(crate) const SIFT_TIER_P2: c_int = 2;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_COMPACT_LIGHT;
 pub(crate) const SIFT_COMPACT_L0_FANOUT: u32 = 6;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_COL_DELTA_FOLD_MAX_PAGES;
 pub(crate) const SIFT_COL_DELTA_HIGH_FOLD_PAGES: u32 = 64;

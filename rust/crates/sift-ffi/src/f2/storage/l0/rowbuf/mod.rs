@@ -145,17 +145,8 @@ pub struct CGranuleKeyRange {
 pub use crate::f2::storage::compact::dict::CCodeMap;
 
 /// C-ABI mirror of `SiftColRemap` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColRemap {
-    pub ncols: c_int,
-    pub _pad0: c_int,
-    pub phys: *const i16,
-    pub missing: *const CCell,
-    pub num64_scale: *const i16,
-    pub incomplete: bool,
-    pub _pad1: [u8; 7],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::structs::CSiftColRemap as CColRemap;
 
 pub use crate::f2::storage::abi::base::CRowVer;
 

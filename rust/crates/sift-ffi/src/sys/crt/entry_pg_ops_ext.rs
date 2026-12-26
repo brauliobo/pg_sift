@@ -769,7 +769,8 @@ pub(crate) unsafe fn flip7_phase_visit_registry_add() {
 /* ---- Reloption registration ---- */
 
 const LOCK_SHARE_UPD_EXCL: i32 = 4;
-const LOCK_ACCESS_EXCL: i32 = 8;
+#[allow(unused_imports)]
+use crate::abi::consts::LOCK_ACCESS_EXCL;
 
 static ANALYZER_NAMES: [PgReloptEnumEltDef; 3] = [
     PgReloptEnumEltDef {

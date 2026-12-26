@@ -56,18 +56,24 @@ const SIFT_BLK_JRNL: u32 = 14;
 const SIFT_BLK_WIDE: u32 = 15;
 const SIFT_BLK_TIER: u32 = 16;
 const SIFT_BLK_FSM_LIST: u32 = 17;
-const SIFT_BLK_SLAB_FREE: u32 = 18;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_BLK_SLAB_FREE;
 const SIFT_BLK_FREE: u32 = 19;
 const SIFT_BLK_POOL: u32 = 20;
-const SIFT_BLK_STRUCT_PENDING: u32 = 21;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_BLK_STRUCT_PENDING;
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_L0_SLAB_SHARD_DIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PEND_DEL_MAGIC;
 use crate::f2::manifest::common::SIFT_FSM_BLKNO;
 use crate::f2::manifest::common::SIFT_L0_SLAB_MAGIC;
-const SIFT_PEND_DEL_MAGIC: u32 = 0x5044_454C;
-const SIFT_L0_SLAB_SHARD_DIR: u16 = 1 << 1;
 const SIFT_PEND_DEL_SHARD_DIR: u16 = 1 << 1;
-const SIFT_COL_DELTA_MAX_PAGES: u32 = 60000;
-const SIFT_SCOPEREF_HELD: u8 = 1 | 2 | 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_DELTA_MAX_PAGES;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPEREF_HELD;
 
 #[repr(C)]
 #[derive(Debug)]

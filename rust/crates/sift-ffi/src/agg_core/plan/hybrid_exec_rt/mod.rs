@@ -36,8 +36,10 @@ use crate::agg_core::plan::consts::{SIFT_TIDB_POINT_MAX, TEXTARRAYOID};
 const SIFT_COLD_BAD_FLAGS: u32 = (1 << 0) | (1 << 1);
 const GSEL_EMPTY: u32 = 0;
 const GSEL_SPARSE_SEL: u32 = 2;
-const INT4ARRAYOID: u32 = 1007;
-const INT8ARRAYOID: u32 = 1016;
+#[allow(unused_imports)]
+use crate::abi::consts::INT4ARRAYOID;
+#[allow(unused_imports)]
+use crate::abi::consts::INT8ARRAYOID;
 const SELF_ITEM_POINTER_ATTNO: i32 = -1;
 
 fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {

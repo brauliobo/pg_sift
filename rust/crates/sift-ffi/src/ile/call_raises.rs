@@ -36,9 +36,11 @@ use super::pg_leaf::{
 use super::safety::cast_raises_impl;
 
 const INT2ARRAYOID: u32 = 1005;
-const INT4ARRAYOID: u32 = 1007;
+#[allow(unused_imports)]
+use crate::abi::consts::INT4ARRAYOID;
 const FLOAT8ARRAYOID: u32 = 1022;
-const RECORDOID: u32 = 2249;
+#[allow(unused_imports)]
+use crate::abi::consts::RECORDOID;
 const TYPTYPE_COMPOSITE: u64 = b'c' as u64;
 const TYPTYPE_ENUM: u64 = b'e' as u64;
 const RTE_TABLEFUNC: u64 = 4;
@@ -46,7 +48,8 @@ const COMPARED_DEPTH: i32 = 8;
 
 const F_GENERATE_SERIES_TS: u32 = 938;
 const F_GENERATE_SERIES_TSTZ: u32 = 939;
-const F_TIMESTAMPTZ_DATE: u32 = 1174;
+#[allow(unused_imports)]
+use crate::abi::consts::F_TIMESTAMPTZ_DATE;
 const F_JSONB_BUILD_ARRAY_: u32 = 3272;
 const F_JSONB_BUILD_OBJECT_: u32 = 3274;
 

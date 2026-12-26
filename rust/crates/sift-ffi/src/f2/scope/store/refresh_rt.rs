@@ -53,10 +53,11 @@ use super::store_structs::{
     sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_mem_budget_maint, sift_pg_meta_map,
 };
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 use crate::f2::scope::common::SIFT_SCOPE_FRESH;
 use crate::f2::scope::common::SIFT_SCOPE_URGENT;
 use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
-const SIFT_SMETA_L2_ONLY: u32 = 1 << 22;
 
 /// Exact C ABI mirror of `SiftScopeBuildSpec` budget fields (offsets 2192..2216).
 #[repr(C)]
@@ -68,18 +69,8 @@ struct BuildSpecBudgetPrefix {
 }
 
 /// Exact C ABI mirror of `SiftV3DiffPlan` (64 bytes).
-#[repr(C)]
-struct CV3DiffPlan {
-    mr_dirty: *mut bool,
-    runs: *mut super::lineage_remap::CScopeGenerationRunV3,
-    nruns: u32,
-    _pad0: u32,
-    named: CGenMap,
-    dirty_parts: u32,
-    skipped_parts: u32,
-    dirty_nman: u32,
-    _pad1: u32,
-}
+#[allow(unused_imports)]
+use crate::f2::scope::store::v3_rt::CV3DiffPlan;
 
 use crate::f2::scope::store::common::CScopeNewPart;
 

@@ -9,6 +9,17 @@ pub struct StringInfoDataC {
     pub maxlen: i32,
     pub cursor: i32,
 }
+
+impl Default for StringInfoDataC {
+    fn default() -> Self {
+        Self {
+            data: ptr::null_mut(),
+            len: 0,
+            maxlen: 0,
+            cursor: 0,
+        }
+    }
+}
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::ptr;

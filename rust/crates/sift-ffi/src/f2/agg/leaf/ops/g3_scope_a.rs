@@ -27,10 +27,11 @@ use crate::r3_f2as_ffi::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::r3_f2su_ffi::Datum;
 use crate::r3_f2su_ffi::scope_run::abi::{CScopeStateTail, SCOPE_COL_KEY, SCOPE_COL_MONTH};
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::agg::consts::C_COLLATION_OID;
 use crate::f2::agg::consts::INT4_LESS_OP;
 use crate::f2::agg::consts::SIFT_SERVE_DELTA_CUBE;
-const SIFT_BUDGET_WORK_MEM: i32 = 0;
 
 #[repr(C)]
 pub struct F2sMergePgCtx {

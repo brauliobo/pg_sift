@@ -27,7 +27,8 @@ pub(crate) use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 #[cfg(feature = "host-pg")]
-pub const SIFT_MANIFEST_TIME_COLS: usize = 2;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_MANIFEST_TIME_COLS;
 
 /// C-ABI mirror of `SiftPartBuf` in `src/col/f2/part/format.h`.
 #[repr(C)]
@@ -159,25 +160,13 @@ pub(crate) struct CSiftFfiFrame {
 
 /// C-ABI mirror of PostgreSQL `MemoryContextCallback` (24 bytes).
 #[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Debug)]
-pub(crate) struct PgMcxtCallback {
-    pub func: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub arg: *mut c_void,
-    pub next: *mut c_void,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
 
 /// C-ABI mirror of `SiftChunkRef` in `src/col/f2/part/format.h` (16 bytes).
 #[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftChunkRef {
-    pub off: u32,
-    pub len: u32,
-    pub enc: u16,
-    pub flags: u16,
-    pub nnonnull: u32,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<CSiftChunkRef>() == 16);
@@ -265,21 +254,26 @@ pub struct CTierReadReq {
 
 pub use crate::f2::storage::abi::consts::SIFT_KEY_PLAN_EMPTY;
 pub const SIFT_TTL_PARTIAL: i32 = 1;
-pub const SIFT_TTL_EXPIRED: i32 = 2;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_TTL_EXPIRED;
 
 #[cfg(feature = "host-pg")]
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CDLA_DIRTY_TIME0;
+#[cfg(feature = "host-pg")]
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CDLA_DIRTY_TIME1;
+#[cfg(feature = "host-pg")]
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
+#[cfg(feature = "host-pg")]
 pub(crate) use sift_f2_manifest::wire::SIFT_PARTENTRY_HAS_COL_DELTA;
-#[cfg(feature = "host-pg")]
-pub(crate) const SIFT_PARTENTRY_TAIL_BACKED: u32 = 1 << 8;
-#[cfg(feature = "host-pg")]
-pub(crate) const SIFT_CDLA_DIRTY_TIME0: u16 = 1 << 0;
-#[cfg(feature = "host-pg")]
-pub(crate) const SIFT_CDLA_DIRTY_TIME1: u16 = 1 << 1;
 #[cfg(feature = "host-pg")]
 pub(crate) const SIFT_DICT_KIND_STR: u8 = 0;
 
 #[cfg(feature = "host-pg")]
-pub(crate) const SIFT_PAG_BUDGET_SLACK: u64 = 64u64 << 10;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_PAG_BUDGET_SLACK;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_f2_part::lookup::SIFT_DERIVED_LEAF_BASE;
 #[cfg(feature = "host-pg")]
@@ -287,18 +281,23 @@ pub(crate) const OFF_PART_HDR_NGRANULES: usize = 48;
 #[cfg(feature = "host-pg")]
 pub(crate) const DERIVED_DICT_BYTES: u64 = 32u64 << 20;
 #[cfg(feature = "host-pg")]
-pub(crate) const SEC_LOOKUP_DEPS: u16 = 0x021B;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SEC_LOOKUP_DEPS;
 #[cfg(feature = "host-pg")]
-pub(crate) const SEC_LOOKUP_RAW_CUBE: u16 = 0x021C;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SEC_LOOKUP_RAW_CUBE;
 #[cfg(feature = "host-pg")]
 pub(crate) const OFF_DLPART_PREAGG: usize = 272;
 
 #[cfg(feature = "host-pg")]
-pub(crate) const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1 << 4;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
 #[cfg(feature = "host-pg")]
-pub(crate) const SIFT_DERIVED_UNSETTLED_DV: u32 = 1 << 6;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_DERIVED_LOOKUP_STAMPS;
 #[cfg(feature = "host-pg")]
-pub(crate) const SIFT_DERIVED_LOOKUP_STAMPS: u32 = 1 << 9;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_DERIVED_UNSETTLED_DV;
 #[cfg(feature = "host-pg")]
 pub(crate) const OFF_LEDGER_N: usize = 264;
 #[cfg(feature = "host-pg")]
@@ -325,7 +324,8 @@ pub(crate) const LISTING_CAP: usize = 128;
 #[cfg(feature = "host-pg")]
 pub(crate) const KEY_SLOT_LEN: usize = 160;
 #[cfg(feature = "host-pg")]
-pub(crate) const SIFT_TIER_FETCH_BATCH: usize = 8;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_TIER_FETCH_BATCH;
 #[cfg(feature = "host-pg")]
 pub(crate) const S3_PART_MIN: u64 = 16 << 20;
 
@@ -354,12 +354,6 @@ pub(crate) unsafe fn mcxt_register_cb(cx: *mut c_void, cb: *mut PgMcxtCallback) 
 unsafe extern "C" {
     pub(crate) fn sift_ffi_frame_push(f: *mut CSiftFfiFrame, rel: *mut c_void);
     pub(crate) fn sift_ffi_frame_pop(f: *mut CSiftFfiFrame);
-    pub(crate) fn sift_pg_raise_status(
-        frame: *mut c_void,
-        st: SiftStatus,
-        err: *const SiftErrBuf,
-    ) -> !;
-
     pub(crate) fn AcquireExternalFD() -> bool;
     pub(crate) fn ReleaseExternalFD();
     pub(crate) fn flock(fd: c_int, op: c_int) -> c_int;
@@ -370,6 +364,9 @@ unsafe extern "C" {
     pub(crate) fn sift_r3_tier_single_put_max() -> u64;
 
 }
+#[cfg(feature = "host-pg")]
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_pg_raise_status;
 
 #[cfg(feature = "host-pg")]
 #[inline]

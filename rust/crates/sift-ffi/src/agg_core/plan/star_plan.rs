@@ -16,11 +16,12 @@ use crate::r3_apv_ffi::s1_host::{
 };
 use crate::r3_core_ffi::host_cb::pg_op;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::agg_core::consts::{
     PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM, TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_VAR, TAG_WINDOWFUNC,
 };
 use crate::agg_core::plan::consts::TAG_SUBLINK;
-const SIFT_AGG_SCALE_DATUM: c_int = -1;
 const TAG_QUERY: u64 = 17;
 const TAG_SUBPLAN: u64 = 21;
 const TAG_ALT_SUBPLAN: u64 = 22;

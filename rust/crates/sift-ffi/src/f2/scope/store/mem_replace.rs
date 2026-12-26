@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
             // SAFETY: `last_p` and `cell.p` are valid slices of `cell.len` bytes.
             unsafe {
                 slice::from_raw_parts(last_p, last_len as usize)
-                    == slice::from_raw_parts(cell.p, cell.len as usize)
+                    == slice::from_raw_parts(cell.p.cast::<u8>(), cell.len as usize)
             }
         } else {
             false
@@ -317,7 +317,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
                 // SAFETY: `slot.p` and `cell.p` are valid slices of `cell.len` bytes.
                 unsafe {
                     slice::from_raw_parts(slot.p, slot.len as usize)
-                        == slice::from_raw_parts(cell.p, cell.len as usize)
+                        == slice::from_raw_parts(cell.p.cast::<u8>(), cell.len as usize)
                 }
             } else {
                 false
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
                         last_has = has;
                         last_code = code;
                         *slot = MemStrCache {
-                            p: cell.p,
+                            p: cell.p.cast(),
                             len: cell.len,
                             hash: h,
                             code,
@@ -346,14 +346,14 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
                     }
                 }
             }
-            last_p = cell.p;
+            last_p = cell.p.cast();
             last_len = cell.len;
         } else {
             match mem_code_st(mem, cell.p as *const c_char, cell.len, err) {
                 Ok((has, code)) => {
                     last_has = has;
                     last_code = code;
-                    last_p = cell.p;
+                    last_p = cell.p.cast();
                     last_len = cell.len;
                     lookups += 1;
                 }

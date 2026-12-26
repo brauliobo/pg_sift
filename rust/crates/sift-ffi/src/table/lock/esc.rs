@@ -35,10 +35,12 @@ const SIFT_ESC_FLAG_PREPARED: u8 = 1 << 1;
 
 const SIFT_LOCK_REL_KEY_BLKNO: u32 = 0xFFFF_D000;
 const SIFT_LOCK_PART_KEY_BASE: u32 = 0xFFFF_D001;
-const SIFT_LOCK_PART_ESC_SLOTS: u64 = 4095;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_LOCK_PART_ESC_SLOTS;
 const SIFT_LOCK_REL_BULK_BLKNO: u32 = 0xFFFF_E000;
 const SIFT_LOCK_PART_ESC_BASE: u32 = 0xFFFF_E001;
-pub(crate) const SIFT_F2_SPLIT_LOCK_BLKNO: u32 = 0xFFFF_F803;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_F2_SPLIT_LOCK_BLKNO;
 pub(crate) const SIFT_F2_ROW_2PC_LOCK_BLKNO: u32 = 0xFFFF_F810;
 
 use crate::abi::consts::ACCESS_SHARE_LOCK;

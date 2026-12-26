@@ -541,7 +541,7 @@ pub unsafe extern "C" fn sift_rs_fold_apply_row_tids(
         let dst = opt_slice_mut(tids, n as usize);
         while let Some(p) = next_patch_from_iter(&mut it) {
             if p.attnum == SIFT_CD_ATT_TID_REMAP && usize::from(p.row_ordinal) < dst.len() {
-                dst[usize::from(p.row_ordinal)] = p.val;
+                dst[usize::from(p.row_ordinal)] = p.val_bits;
             }
         }
     }

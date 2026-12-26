@@ -291,7 +291,9 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
                         continue;
                     }
                     // SAFETY: `p` is valid.
-                    let Some((lo, hi, is_range)) = (unsafe { zone_pred_int_bounds(p) }) else {
+                    let Some((lo, hi, is_range)) =
+                        (unsafe { zone_pred_int_bounds(&*(p as *const _ as *const SiftColPred)) })
+                    else {
                         continue;
                     };
                     let mut next_alive = 0u64;
@@ -312,7 +314,7 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
                                 ptr::null_mut(),
                                 part,
                                 def,
-                                p,
+                                (p as *const _ as *const SiftColPred),
                                 exc,
                                 nexc,
                                 g,

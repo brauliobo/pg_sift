@@ -16,13 +16,19 @@ use crate::c_host::sift_host_check_interrupts;
 use crate::ffi_guard;
 
 const SIFT_ROUTE_KEY_MASK_CACHE_MAX: u64 = 16 * 1024 * 1024;
-const SIFT_ENT_ROUTE_FENCE: u32 = 256;
-const SIFT_ENT_ROUTE_MULTI: u32 = 1u32 << 31;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_ENT_ROUTE_EXACT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_ENT_ROUTE_FENCE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_ENT_ROUTE_MULT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_ENT_ROUTE_MULTI;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PCK2_BLK_HAS_MULT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PCK2_BLK_SINGLETON;
 use crate::f2::scope::common::SIFT_ENT_ROUTE_HAS_PARTS;
-const SIFT_ENT_ROUTE_MULT: u16 = 2;
-const SIFT_ENT_ROUTE_EXACT: u16 = 4;
-const SIFT_PCK2_BLK_SINGLETON: u16 = 1;
-const SIFT_PCK2_BLK_HAS_MULT: u16 = 2;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

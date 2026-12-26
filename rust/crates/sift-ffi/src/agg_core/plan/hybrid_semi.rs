@@ -25,7 +25,8 @@ const IS_NOT_NULL: u64 = 1;
 const EXISTS_SUBLINK: u64 = 0;
 const ANY_SUBLINK: u64 = 2;
 const KEYSET_LOC: i64 = -2;
-const F_LOWER_TEXT: u32 = 870;
+#[allow(unused_imports)]
+use crate::abi::consts::F_LOWER_TEXT;
 
 pub(super) fn has_param_tree(root: u64) -> Result<bool, SiftError> {
     if root == 0 {

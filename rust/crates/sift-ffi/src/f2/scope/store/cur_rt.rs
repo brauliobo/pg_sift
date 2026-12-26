@@ -78,16 +78,20 @@ mod b;
 #[allow(unused_imports)]
 pub use self::b::*;
 
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_CONN_OVERFLOW;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SCOPE_DUE_PAIR_EDITS;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SMETA_CODED_MEM;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SMETA_L2_ONLY;
+pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
+pub(super) use crate::f2::scope::common::SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
 pub(super) use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
 pub(super) use crate::f2::scope::common::SIFT_SCOPEREF_PREBUILT;
-pub(super) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
-pub(super) const SIFT_SMETA_CODED_MEM: u32 = 1 << 1;
 pub(super) use crate::f2::scope::common::SIFT_SMETA_MULTISET;
-pub(super) const SIFT_SMETA_L2_ONLY: u32 = 1 << 22;
-pub(super) use crate::f2::scope::common::SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
-pub(super) const SIFT_SCOPE_DUE_PAIR_EDITS: u32 = 1024;
-pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
-pub(super) const SIFT_CONN_OVERFLOW: i32 = 8;
+pub(super) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

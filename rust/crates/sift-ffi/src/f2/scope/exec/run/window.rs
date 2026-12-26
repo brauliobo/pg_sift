@@ -26,12 +26,16 @@ use super::pg_leaf::{
     tz_is_utc,
 };
 
+#[allow(unused_imports)]
+use crate::abi::consts::DT_NOBEGIN;
+#[allow(unused_imports)]
+use crate::abi::consts::DT_NOEND;
+#[allow(unused_imports)]
+use crate::abi::consts::END_TIMESTAMP;
+#[allow(unused_imports)]
+use crate::abi::consts::MIN_TIMESTAMP;
 use crate::f2::scope::common::DATEVAL_NOBEGIN;
 use crate::f2::scope::common::DATEVAL_NOEND;
-const DT_NOBEGIN: i64 = i64::MIN;
-const DT_NOEND: i64 = i64::MAX;
-const MIN_TIMESTAMP: i64 = -211_813_488_000_000_000;
-const END_TIMESTAMP: i64 = 9_223_371_331_200_000_000;
 const MONTH_WINDOW_MAX: i64 = 600;
 const BOUND_OK: i32 = 0;
 const BOUND_EMPTY: i32 = 1;

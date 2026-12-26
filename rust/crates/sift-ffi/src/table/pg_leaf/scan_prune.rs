@@ -58,9 +58,12 @@ use crate::table::pg_leaf::{
     CSiftF2PgIo, d_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_gc_op_try, sift_f2_pg_pr_init_hook,
 };
 
-const SIFT_F2_GATE_SCAN_VIEW: c_int = 34;
-const SIFT_KEY_PLAN_RANGES: c_int = 2;
-const SIFT_SKIP_PRUNE: c_int = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_F2_GATE_SCAN_VIEW;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_KEY_PLAN_RANGES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SKIP_PRUNE;
 use crate::table::common::SIFT_PAGE_HDR_SIZE;
 
 #[repr(C)]

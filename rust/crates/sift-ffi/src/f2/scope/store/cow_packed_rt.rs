@@ -46,15 +46,17 @@ use crate::f2::scope::common::SIFT_SCOPE_COW_TARGET_PACKED;
 use crate::f2::scope::common::SIFT_SCOPE_CTREE_VER;
 use crate::f2::scope::common::SIFT_SCOPE_CTREE_VER_OPT_SPLIT;
 const SIFT_SCOPE_CTREE_MAX_CHUNKS: u32 = 1024;
-const SEC_SCOPE_ROOT: u16 = 0x0413;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_ROOT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_L1_MEAS_ONLY;
 use crate::f2::scope::common::SEC_SCOPE_CHUNK;
-use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
-const SIFT_SMETA_L1_MEAS_ONLY: u32 = 1 << 21;
 use crate::f2::scope::common::SIFT_F21_L1_MEAS_ONLY;
 use crate::f2::scope::common::SIFT_F23_PAIR_JOURNAL;
 use crate::f2::scope::common::SIFT_F23_SCOPE_NATIVE;
 use crate::f2::scope::common::SIFT_F24_SMP2;
 use crate::f2::scope::common::SIFT_F25_SCOPE_OPT_SPLIT;
+use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 const F2B_ROOT_MAGIC: u32 = 0x5343_5232;
 

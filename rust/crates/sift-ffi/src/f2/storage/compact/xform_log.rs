@@ -49,8 +49,10 @@ use crate::f2d_storage_ffi::{err_from_buf, invalid_err};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-const SEC_TRANSFORM_EVENT: u16 = SiftSectionTag::SecTransformEvent as u16;
-const SEC_TRANSFORM_CORRECTIONS: u16 = SiftSectionTag::SecTransformCorrections as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TRANSFORM_CORRECTIONS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
 const SIFT_F23_TRANSFORM_LOG: u64 = 1 << 29;
 use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;

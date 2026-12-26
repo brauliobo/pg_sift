@@ -14,11 +14,14 @@ use crate::f2_store::abi::{
 use crate::f2c_preagg_derived_ffi::sift_preagg_refresh_stats;
 use crate::ffi_guard;
 
-const SIFT_AM_PREAGG: c_int = 6;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_AM_PREAGG;
 const SIFT_DPART_CLEAN_CARRY: c_int = 0;
-const SIFT_DPART_UNSETTLED_CARRY: c_int = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DPART_UNSETTLED_CARRY;
 const SIFT_DPART_DEFERRED_CARRY: c_int = 2;
-const SIFT_DPART_DEFERRED_PENDING: c_int = 3;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DPART_DEFERRED_PENDING;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_GLOBAL_MEMBER;
 const SIZEOF_SPART: usize = 320;
 #[cfg(feature = "testing")]

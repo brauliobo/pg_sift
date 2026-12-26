@@ -34,7 +34,8 @@ use sift_abi::col::{
 };
 
 const SIFT_POINT_MAX_VALUES: c_int = 4096;
-const SIFT_F2_PULL_MAX_CHILD: usize = 16;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F2_PULL_MAX_CHILD;
 
 struct SharedSpec {
     ps: CSiftF2PullSpec,
@@ -55,7 +56,7 @@ struct ArmMap {
     elem: Vec<CSiftF2ElemStream>,
 }
 
-struct ArmsCtx {
+struct UnnestArmsCtx {
     n: usize,
     alone: *mut bool,
     u_arr: *mut CUnRun,
@@ -298,7 +299,7 @@ unsafe fn union_arm(
 }
 
 unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const c_void) -> bool {
-    let ctx = unsafe { &mut *arg.cast::<ArmsCtx>() };
+    let ctx = unsafe { &mut *arg.cast::<UnnestArmsCtx>() };
     if ctx.cb_status != SiftStatus::Ok {
         return false;
     }
@@ -520,7 +521,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
     sh.ps.nzones = sh.zones.len() as c_int;
     sh.ps.zones = opt_ptr(&sh.zones).cast();
 
-    let mut ctx = ArmsCtx {
+    let mut ctx = UnnestArmsCtx {
         n,
         alone,
         u_arr,

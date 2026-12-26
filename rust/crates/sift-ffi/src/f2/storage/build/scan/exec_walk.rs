@@ -44,7 +44,8 @@ use crate::r3_f2_gp_ffi::scan_ffi::{
 use crate::r3_f2_pc_ffi::{pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::r3_f2as_ffi::scan_fetch_part::sift_f2_scan_used_cols;
 
-const INVALID_BLK: u32 = u32::MAX;
+#[allow(unused_imports)]
+use crate::f2::consts::INVALID_BLK;
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_pinned(

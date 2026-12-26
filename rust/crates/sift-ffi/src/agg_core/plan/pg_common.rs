@@ -151,8 +151,9 @@ unsafe extern "C" {
         memo: *const c_void,
     ) -> bool;
     pub(crate) fn cte_runs_agg_scan(stmt: *const c_void) -> bool;
-    pub(crate) fn sift_rs_owned_drop(slot: *mut c_void);
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_rs_owned_drop;
 
 pub(crate) use crate::agg_core::plan::fuse_api::sift_agg_fuse_cursor_exec;
 pub(crate) use crate::agg_core::plan::star_run_exports::sift_agg_star_budget;

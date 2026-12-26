@@ -97,9 +97,9 @@ unsafe extern "C" {
         n: c_int,
         guard: *mut c_void,
     );
-    pub(crate) fn sift_manifest_new_gen(rel: *mut c_void, n: u32) -> u64;
-
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_manifest_new_gen;
 
 #[cfg(feature = "testing")]
 #[inline]

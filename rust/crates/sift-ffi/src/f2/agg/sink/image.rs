@@ -19,18 +19,14 @@ use crate::f2e_f2agg_ffi::pred_ext::CSiftArrImg;
 use crate::r3_f2as_ffi::sink_ext_slice::make_strview;
 use sift_abi::SiftErrBuf;
 
-const SIFT_ARR_TEXT: u32 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ARR_TEXT;
 use crate::f2::agg::consts::SIFT_ARR_END;
 const SIFT_ARR_NULL: i32 = 1;
 
 /// C-ABI mirror of `SiftStrCell` (`src/col/granule/granule.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStrCell {
-    pub p: *const c_char,
-    pub len: u32,
-    pub isnull: bool,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftStrCell;
 
 /// Extracted `SiftF2Pull` fields for image-array group decoding.
 #[repr(C)]

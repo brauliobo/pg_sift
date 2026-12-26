@@ -67,7 +67,8 @@ use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 const EM_AFFECTED_CAP: usize = 4096;
 const EM_UNMAPPED_SCAN_MAX: u64 = 1024;
-const SIFT_ROUTE_NONE: u32 = 0;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_ROUTE_NONE;
 
 #[inline]
 fn bit_test(bits: &[u64], g: u32) -> bool {

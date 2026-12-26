@@ -17,9 +17,12 @@ const SIFT_DEFAULTS_MAX_ATTNUM: u32 = 1664;
 const SIFT_DEFAULTS_MAX_VALUE: u32 = 16_777_216;
 const SIFT_DEFAULTS_MAX_BYTES: u64 = 67_108_864;
 
-const SIFT_DEFAULT_INT: u8 = 1;
-const SIFT_DEFAULT_F8: u8 = 2;
-const SIFT_DEFAULT_STR: u8 = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_DEFAULT_F8;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_DEFAULT_INT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_DEFAULT_STR;
 
 use crate::f2::storage::abi::consts::SIFT_DEFAULTS_OK;
 const SIFT_DEFAULTS_SHORT: c_int = 1;

@@ -45,7 +45,7 @@ pub struct CSiftRowLockResult {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CItemPointer {
     pub blkid_hi: u16,
     pub blkid_lo: u16,

@@ -627,7 +627,7 @@ pub(crate) unsafe fn live_parts_inner(
             if has_err(err) {
                 return ptr::null_mut();
             }
-            let meets_pend = !sr.live && sift_proj_part_meets_pend(d, px.cast());
+            let meets_pend = !sr.live && sift_proj_part_meets_pend(d.cast(), px.cast());
             let has_pdel_and_cd =
                 heap != base && !px.is_null() && (*(*pl).tails.add(seg)).has_col_delta;
             if !live_part_eligible(
@@ -648,7 +648,7 @@ pub(crate) unsafe fn live_parts_inner(
             let r = if !sr.cursor.is_null() {
                 ptr::null()
             } else {
-                live_record_inner(stored, d, 0, coverage, err)
+                live_record_inner(stored, d.cast(), 0, coverage, err)
             };
             if has_err(err) {
                 return ptr::null_mut();
@@ -657,7 +657,7 @@ pub(crate) unsafe fn live_parts_inner(
                 continue;
             }
             *units.add(n) = CLivePart {
-                desc: d,
+                desc: d.cast(),
                 record: r,
                 entry: (*pl).partitions.add(seg * 192).cast(),
                 tail: if sr.live {

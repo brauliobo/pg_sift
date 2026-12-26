@@ -2,7 +2,7 @@
 //! Uses RAII `Drop` guards for `VacReadGuard`, uncommitted extent guards,
 //! partition locks, temporary `MemoryContext`s, and `SiftMemTracker` lifecycles.
 
-pub(super) mod ffi;
+pub(super) mod api;
 mod lf;
 mod locked;
 
@@ -46,7 +46,7 @@ use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch
 use crate::r3_f2_gp_ffi::l0_ffi::sift_r3_l0_manifest_route_check_try;
 use crate::r3_f2_gp_ffi::l0_ffi::slab_flush::sift_r3_l0_slab_flush_at;
 
-use ffi::*;
+use api::*;
 
 const SIFT_DEL_LOCKFREE_RETRIES: i64 = 4;
 use crate::f2::storage::abi::consts::SIFT_DEL_SLAB_BUSY;

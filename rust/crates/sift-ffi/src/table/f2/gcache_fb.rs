@@ -248,6 +248,7 @@ pub(crate) unsafe fn sift_rs_f2_gcache_cell_str(
                 *cell_out = CStrCell {
                     p: bytes.add(start as usize),
                     len: end - start,
+                    isnull: false,
                 };
                 *ok_out = true;
             }

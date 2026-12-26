@@ -112,19 +112,22 @@ use crate::table::pg_leaf::{
     CSiftF2PgIo, cd_op, sift_f2_pg_point, sift_f2_pg_rel_info, sift_f2_pg_snap_info,
 };
 
-use crate::table::common::SIFT_CD_ATT_TID_REMAP;
-use crate::table::common::SIFT_PAGE_HDR_SIZE;
-use crate::table::common::SIFT_PT_COL_DELTA_DIR;
-const SIFT_F2_HOST_INDEX: c_int = 0;
-use crate::abi::consts::SIFT_CDCOL_IS_NULL;
-const SIFT_CDCOL_GROUP_REPLACE: u8 = 32;
 use crate::abi::consts::EXCLUSIVE_LOCK;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_TID_INDEX;
 use crate::abi::consts::SHARE_LOCK;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDCOL_GROUP_REPLACE;
+use crate::abi::consts::SIFT_CDCOL_IS_NULL;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_F2_HOST_INDEX;
 use crate::table::common::SEC_TID_HASH;
+use crate::table::common::SIFT_CD_ATT_TID_REMAP;
 use crate::table::common::SIFT_CDCOL_KIND_MASK;
+use crate::table::common::SIFT_PAGE_HDR_SIZE;
 use crate::table::common::SIFT_PART_CHANGE;
 use crate::table::common::SIFT_PART_COMPACT;
-const SEC_TID_INDEX: u16 = 0x0101;
+use crate::table::common::SIFT_PT_COL_DELTA_DIR;
 
 #[repr(C)]
 pub struct CPlacement {

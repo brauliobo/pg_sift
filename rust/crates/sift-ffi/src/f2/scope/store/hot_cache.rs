@@ -230,9 +230,8 @@ pub(crate) use super::delta_rt::sift_f2b_hook_scube_copy;
 pub(crate) use super::delta_rt::sift_f2b_hook_slab_entry_copy_in;
 use super::delta_rt::sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current;
 use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
-unsafe extern "C" {
-    fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32));
-}
+#[allow(unused_imports)]
+use crate::pg::externs::sift_f2_invalidator_register;
 
 pub(crate) struct HotState {
     registered: bool,

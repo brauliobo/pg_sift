@@ -26,8 +26,10 @@ use super::prims::{
     sift_f2s3_tail_scope_root_read_try, sift_f2s3_tail_xform_root_try,
 };
 
-const SEC_SCOPE_ROOT: u16 = SiftSectionTag::SecScopeRoot as u16;
-const SEC_TRANSFORM_EVENT: u16 = SiftSectionTag::SecTransformEvent as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_ROOT;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TRANSFORM_EVENT;
 
 use super::collect::{
     admit_holder, inline_extents_of, movable_part, part_blocks_try, part_open_try, tail_add,

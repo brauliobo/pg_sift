@@ -28,7 +28,8 @@ use crate::agg_core::consts::TAG_VAR;
 use crate::agg_core::plan::consts::{SIFT_HYB_ARRAY_GUESS, SIFT_TIDB_POINT_MAX};
 const SIFT_HYB_TABLE_ROW: f64 = 0.2;
 const SIFT_BIND_SCORE: i64 = 1;
-const SK_ISNULL: u64 = 0x0001;
+#[allow(unused_imports)]
+use crate::abi::consts::SK_ISNULL;
 
 #[inline]
 const fn dir_to_u32(d: HybridDir) -> u32 {

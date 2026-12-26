@@ -45,10 +45,14 @@ use combine::{
 
 use crate::f2::storage::abi::consts::SIFT_GDESC_HAS_PREAGG;
 
-const SLUG_NO_MATCHING_CUBE: &[u8] = b"no_matching_cube\0";
-const SLUG_L0_PART: &[u8] = b"l0_part\0";
-const SLUG_NO_PREAGG: &[u8] = b"no_preagg\0";
-const SLUG_COST_EXCEEDS: &[u8] = b"cube_cost_exceeds_raw\0";
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_COST_EXCEEDS;
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_L0_PART;
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_NO_MATCHING_CUBE;
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_NO_PREAGG;
 
 #[inline]
 unsafe fn set_cost_miss(miss_reason: *mut *const c_char, miss_fixable: *mut bool) {

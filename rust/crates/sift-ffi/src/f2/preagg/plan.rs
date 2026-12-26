@@ -26,19 +26,29 @@ use super::elem::sift_pag_add_elem_cubes;
 use super::elem_map::sift_pag_add_map_row_cubes;
 use super::soa_pack::SiftPreaggSketchSpec;
 
-pub const SIFT_CHINT_AUTO: u8 = 0;
-pub const SIFT_CHINT_NUM64: u8 = 1;
-pub const SIFT_CHINT_NUM128: u8 = 2;
-pub const SIFT_CHINT_BOOL: u8 = 5;
-pub const SIFT_CHINT_LIST: u8 = 7;
-pub const SIFT_CHINT_KEY_PRESENT: u8 = 8;
-pub const SIFT_CHINT_DOC_PRESENT: u8 = 9;
-pub const SIFT_CHINT_F4: u8 = 10;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CHINT_AUTO;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CHINT_BOOL;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CHINT_F4;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CHINT_NUM64;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_CHINT_DOC_PRESENT;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_CHINT_KEY_PRESENT;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_CHINT_LIST;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_CHINT_NUM128;
 
 pub const SIFT_PREAGG_V2_MAX_DIST: usize = 4;
 pub const SIFT_PAG_DECLARED_GROUPS: u32 = 4096;
-pub const SIFT_PAG_MONTH_DAY_MIN: i64 = -2_451_000;
-pub const SIFT_PAG_MONTH_DAY_MAX: i64 = 106_751_000;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PAG_MONTH_DAY_MAX;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PAG_MONTH_DAY_MIN;
 
 pub use crate::f2::preagg::common::SIFT_PDIM_MONTH;
 

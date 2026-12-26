@@ -43,6 +43,8 @@ use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_r3_rowbuf_new_named;
 use crate::r3_f2_gp_ffi::uniq_ffi::{CChainStamp, CL0HeapRef};
 use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_free};
 
+#[allow(unused_imports)]
+use crate::f2::consts::PART_LOCK_FLUSH;
 use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
 use crate::f2::storage::abi::consts::SIFT_DEL_SLAB_BUSY;
 use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_OLD;
@@ -50,7 +52,6 @@ use crate::f2::storage::abi::consts::SIFT_PD_CHAIN_UNSETTLED;
 use crate::f2::storage::abi::consts::SIFT_SLAB_ABSENT;
 use crate::f2::storage::abi::consts::SIFT_SLAB_DUE;
 use crate::f2::storage::abi::consts::SIFT_SLAB_WAITING;
-const PART_LOCK_FLUSH: c_int = 1;
 
 use crate::r3_f2_gp_ffi::del_ops_ffi::pg_leaf::{
     sift_r3_del_grace_visit, sift_r3_del_note_flushes_try,

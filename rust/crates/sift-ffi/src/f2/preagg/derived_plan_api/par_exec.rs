@@ -112,11 +112,9 @@ struct RangeRead {
     ranges: *const CPreaggRange,
 }
 
-unsafe extern "C" {
-
-    #[cfg(feature = "testing")]
-    fn sift_test_phase_wait(phase: c_int);
-}
+#[cfg(feature = "testing")]
+#[allow(unused_imports)]
+use crate::pg::externs::sift_test_phase_wait;
 
 use crate::f2::preagg::common::MemoryContextDelete;
 use crate::f2::preagg::common::MemoryContextReset;

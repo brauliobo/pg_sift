@@ -83,14 +83,18 @@ mod b;
 #[allow(unused_imports)]
 pub use self::b::*;
 
-pub(super) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
-pub(super) const SIFT_SMETA_NULL_FILTERED: u32 = 64;
-pub(super) const SIFT_SMETA_DUAL_EXCL: u32 = 1 << 14;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_CDLA_DIRTY_TIME0;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_CDLA_DIRTY_TIME1;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SMETA_NULL_FILTERED;
 pub(super) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
 pub(super) use crate::f2::scope::common::SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
 pub(super) use crate::f2::scope::common::SIFT_SMETA_DSETS;
-pub(super) const SIFT_CDLA_DIRTY_TIME0: u16 = 1;
-pub(super) const SIFT_CDLA_DIRTY_TIME1: u16 = 2;
+pub(super) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
 
 pub(super) const OFF_PARTS_SKIPPED_MISSING: usize = 7537;
 

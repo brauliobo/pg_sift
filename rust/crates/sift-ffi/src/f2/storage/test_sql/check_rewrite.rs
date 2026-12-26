@@ -29,11 +29,16 @@ use crate::f2d_storage_ffi::test_sql::host::{
 use crate::flip3_f2_storage::codec_blob_ffi::sift_rs_cc_encode_strs;
 use crate::flip3_f2_storage::codec_ffi::sift_rs_cc_buf_free;
 
-const SEC_GRANULES: u16 = SiftSectionTag::SecGranules as u16;
-const SEC_GRANULE_DIR: u16 = SiftSectionTag::SecGranuleDir as u16;
-const SEC_DICTS: u16 = SiftSectionTag::SecDicts as u16;
-const SEC_KEY_MARKS: u16 = SiftSectionTag::SecKeyMarks as u16;
-const SEC_TID_OFFSETS: u16 = SiftSectionTag::SecTidOffsets as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_GRANULES;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DICTS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_GRANULE_DIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_KEY_MARKS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TID_OFFSETS;
 
 use crate::f2::storage::abi::consts::F2T_AM_PREAGG;
 const F2T_PDIM_DICT32: u8 = 2;

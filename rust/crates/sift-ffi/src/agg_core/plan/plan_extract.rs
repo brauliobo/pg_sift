@@ -59,7 +59,8 @@ pub(super) const SIFT_AGG_CELL_YEAR: i32 = 0x4;
 pub(super) const ALL_CELLS: i32 = SIFT_AGG_CELL_DAY | SIFT_AGG_CELL_MONTH | SIFT_AGG_CELL_YEAR;
 
 pub(super) const F_TIMEZONE_TEXT_TIMESTAMPTZ: u32 = 1159;
-pub(super) const F_TIMESTAMPTZ_DATE: u32 = 1174;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::F_TIMESTAMPTZ_DATE;
 
 /* ---- 1. PG path disabled comparators ---- */
 

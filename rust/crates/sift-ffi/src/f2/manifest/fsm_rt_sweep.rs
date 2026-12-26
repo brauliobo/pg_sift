@@ -525,16 +525,16 @@ pub(crate) fn sweep_orphans_inner(rel: *mut c_void) -> Result<u64, SiftError> {
     let mut old_cx = ptr::null_mut();
     let mut sweep_cx = ptr::null_mut();
     host_try(|e| unsafe { sift_f2_pg_sweep_mcxt_enter_try(&mut old_cx, &mut sweep_cx, e) })?;
-    struct McxtGuard {
+    struct SweepMcxtGuard {
         old: *mut c_void,
         cx: *mut c_void,
     }
-    impl Drop for McxtGuard {
+    impl Drop for SweepMcxtGuard {
         fn drop(&mut self) {
             unsafe { sift_f2_pg_sweep_mcxt_leave(self.old, self.cx) };
         }
     }
-    let _mcxt_guard = McxtGuard {
+    let _mcxt_guard = SweepMcxtGuard {
         old: old_cx,
         cx: sweep_cx,
     };

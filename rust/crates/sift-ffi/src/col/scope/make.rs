@@ -17,7 +17,8 @@ use crate::f2b_scope_ffi::scope_state_extra_ffi::{
 use crate::r3_ajsp_ffi::col_scope_guard::{sift_rs_scope_hop_attrs, sift_rs_scope_journal_rank};
 
 const MANAGED_MEMO_N: usize = 8;
-const SIFT_JOURNAL_EMPTY: c_int = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_JOURNAL_EMPTY;
 
 #[derive(Copy, Clone, Default)]
 struct ManagedMemoEntry {

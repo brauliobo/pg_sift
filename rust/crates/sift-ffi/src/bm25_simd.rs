@@ -13,9 +13,11 @@ pub(crate) use crate::bm25_tails::{
 };
 pub(crate) use sift_bm25::bitmap::nbits64;
 
-pub(crate) const SIFT_GROUP_SHIFT: u32 = 8;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_GROUP_SHIFT;
 pub(crate) const SIFT_GROUP_PAGES: u64 = 256;
-pub(crate) const SIFT_LIST_BLOCK: usize = 256;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_LIST_BLOCK;
 
 pub(crate) const SIFT_VOP_AND: c_int = 0;
 pub(crate) const SIFT_VOP_OR: c_int = 1;

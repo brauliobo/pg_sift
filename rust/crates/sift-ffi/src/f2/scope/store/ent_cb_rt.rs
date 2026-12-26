@@ -69,7 +69,8 @@ pub(super) use super::w5a_structs::{
     slot_part_open,
 };
 
-pub(super) const SIFT_GRANULE_STRIDES: usize = 32;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_GRANULE_STRIDES;
 
 #[inline]
 unsafe fn sift_scube_init(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {

@@ -35,8 +35,10 @@ const SIFT_AGG_SIP_DIM_ROWS: f64 = (1u32 << 20) as f64;
 const SIFT_AGG_SIP_DIM_KEEP: f64 = 0.5;
 const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
 const SIFT_INDEX_DESCENT_OPS: f64 = 27.0;
-const JOIN_FULL: u64 = 2;
-const BMS_MULTIPLE: u64 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::BMS_MULTIPLE;
+#[allow(unused_imports)]
+use crate::abi::consts::JOIN_FULL;
 
 /* ---- SIP planner path generation ---- */
 

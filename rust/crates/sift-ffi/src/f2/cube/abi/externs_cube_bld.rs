@@ -82,7 +82,7 @@ pub unsafe fn sift_f2a_sbld_append_node(
 
 #[inline]
 pub unsafe fn sift_f2a_mcxt_mem_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
-    unsafe { MemoryContextMemAllocated(cx, recurse) }
+    unsafe { MemoryContextMemAllocated(cx.cast(), recurse) }
 }
 
 #[inline]

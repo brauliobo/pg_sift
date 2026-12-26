@@ -39,16 +39,8 @@ const _: () = assert!(size_of::<CListLookupDecl>() == 136);
 const _: () = assert!(core::mem::offset_of!(CListLookupDecl, where_str) == 120);
 const _: () = assert!(core::mem::offset_of!(CListLookupDecl, bypass) == 128);
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct CSchemaLeafMeta {
-    att_name: *const c_char,
-    path: *const c_char,
-    parent: c_int,
-    lane: u8,
-    derived: bool,
-    pad: [u8; 2],
-}
+#[allow(unused_imports)]
+pub(super) use crate::f2::storage::lookup::decl_cache::CSchemaLeafMeta;
 const _: () = assert!(size_of::<CSchemaLeafMeta>() == 24);
 
 pub(crate) fn list_lookup_option_ptr(index: *const c_void) -> *const c_char {

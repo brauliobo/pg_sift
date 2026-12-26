@@ -129,23 +129,27 @@ use super::epochs::{
 };
 use super::{CDerivedOutput, sift_derived_record_cmp};
 
-const SIFT_PAGE_DATA_OFFSET: usize = 24;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
 const SIFT_PT_DERIVED_LINK: u16 = 50;
 const SIFT_DERIVED_LINK_MAGIC: u32 = 0x444c_4e4b;
 const LINK_HEADER_SIZE: usize = 64;
 const LEGACY_RECORD_BYTES: usize = 344;
 const LINK_CAP: usize = (SIFT_PAGE_PAYLOAD - LINK_HEADER_SIZE) / LEGACY_RECORD_BYTES;
 const SIFT_DERIVED_PART_1TO1: u8 = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_COMPAT_PACK_OWNERS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_CONTRIB_NODE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_PAYLOAD_SLICE;
+use crate::f2::preagg::common::SIFT_AM_PREAGG;
+use crate::f2::preagg::common::SIFT_AM_SCOPE;
 use crate::f2::preagg::common::SIFT_DERIVED_LOOKUP_REFS;
-const SIFT_DERIVED_PAYLOAD_SLICE: u32 = 8192;
-const SIFT_DERIVED_CONTRIB_NODE: u32 = 16384;
 use crate::f2::preagg::common::SIFT_F21_PREAGG_GRANULE_DIR;
 use crate::f2::preagg::common::SIFT_F23_DERIVED_DIR_V3;
 use crate::f2::preagg::common::SIFT_F24_DERIVED_PAYLOAD_SLICES;
 use crate::f2::preagg::common::SIFT_F25_DERIVED_EPOCH_TREE;
-const SIFT_COMPAT_PACK_OWNERS: u64 = 8_388_608;
-use crate::f2::preagg::common::SIFT_AM_PREAGG;
-use crate::f2::preagg::common::SIFT_AM_SCOPE;
 use crate::f2::preagg::common::UNCOMMITTED_GUARD_BYTES;
 const GUARD_CX_OFF: usize = 8;
 use crate::f2::preagg::common::GUARD_ARMED_OFF;
@@ -190,13 +194,8 @@ struct CChainSpec {
 const _: () = assert!(size_of::<CChainSpec>() == 40);
 const _: () = assert!(offset_of!(CChainSpec, fill) == 24);
 
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CManifestPublish {
-    lock: *mut c_void,
-    _pad: u64,
-}
-const _: () = assert!(size_of::<CManifestPublish>() == 16);
+use crate::f2::manifest::core_f2_leaf::sift_manifest_publish_unlock;
+use crate::f2::manifest::mf_io::CSiftManifestPublish as CManifestPublish;
 
 #[repr(C)]
 struct CXlogBuf {
@@ -214,7 +213,6 @@ const _: () = assert!(size_of::<CScopePlanSynopsisBuf>() == 2032);
 unsafe extern "C" {
 
     fn sift_manifest_publish_lock(index: *mut c_void, mode: c_int) -> CManifestPublish;
-    fn sift_manifest_publish_unlock(publish: CManifestPublish);
 
     static sift_format_write_ceiling: c_int;
     static sift_format_version: c_int;

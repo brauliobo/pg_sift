@@ -123,8 +123,10 @@ pub struct SiftPreaggCostSynopsisHdrC {
 
 const _: () = assert!(size_of::<SiftPreaggCostSynopsisHdrC>() == 104);
 
-const SIFT_PSYN_HAS_FAMILY_META: u32 = 1 << 1;
-const SIFT_PSYN_IS_GLOBAL: u32 = 1 << 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PSYN_HAS_FAMILY_META;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PSYN_IS_GLOBAL;
 
 /// C-ABI mirror of `SiftPreaggCostSynopsisCube` in `src/col/f2/preagg/cost_synopsis.h` (64 bytes).
 #[repr(C)]

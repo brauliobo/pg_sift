@@ -133,7 +133,7 @@ pub(crate) unsafe fn xlog_root_inner(
     let xr = unsafe { &*x };
     for i in 0..xr.n.max(0) as usize {
         if unsafe { sift_f2_pg_buf_blkno(xr.buf[i]) } == SIFT_FSM_BLKNO {
-            return Ok(xr.page[i]);
+            return Ok(xr.page[i].cast());
         }
     }
     let buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;

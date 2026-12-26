@@ -30,19 +30,13 @@ use crate::r3_f2_gp_ffi::f2_part_ffi::sift_part_section;
 use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_granule_dir;
 use crate::r3_f2_pc_ffi::pg_mcxt_reset;
 
-const SEC_TID_INDEX: u16 = SiftSectionTag::SecTidIndex as u16;
-const SEC_TID_HASH: u16 = SiftSectionTag::SecTidHash as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_TID_HASH;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_TID_INDEX;
 
-#[repr(C)]
-pub(super) struct CIndexBulkDeleteResult {
-    pub num_pages: u32,
-    pub estimated_count: bool,
-    pub num_index_tuples: f64,
-    pub tuples_removed: f64,
-    pub pages_newly_deleted: u32,
-    pub pages_deleted: u32,
-    pub pages_free: u32,
-}
+#[allow(unused_imports)]
+pub(super) use crate::sys::maint::vacuum::CIndexBulkDeleteResult;
 
 #[repr(C)]
 struct WrApplyCtx {

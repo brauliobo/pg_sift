@@ -55,11 +55,13 @@ use sift_codec::kernels::bits_of;
 use crate::bm25_simd::{SiftGrp, SiftKernels};
 
 /// `SIFT_LIST_BLOCK` (256) matching `src/bm25/bitmap/bitmap.h`.
-pub const SIFT_LIST_BLOCK: usize = 256;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_LIST_BLOCK;
 /// `SIFT_LIST_SLICE` (16) matching `src/bm25/bitmap/bitmap.h`.
 pub const SIFT_LIST_SLICE: u32 = 16;
 /// `SIFT_GROUP_SHIFT` (8) matching `src/bm25/bitmap/bitmap.h`.
-pub const SIFT_GROUP_SHIFT: u32 = 8;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_GROUP_SHIFT;
 /// `SIFT_GROUP_PAGES` (256) matching `src/bm25/bitmap/bitmap.h`.
 pub const SIFT_GROUP_PAGES: u32 = 256;
 /// `SIFT_LIST_OB_MAX` (9) matching `src/bm25/bitmap/bitmap.h`.

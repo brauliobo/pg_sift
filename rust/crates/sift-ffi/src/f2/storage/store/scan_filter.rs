@@ -52,8 +52,10 @@ use super::types::{
 
 use super::op_dispatch::cmap_direct_col as sift_cmap_direct_col;
 
-const SIFT_DYNP_I64_EQ: c_int = 1;
-const SIFT_DYNP_STR_EQ: c_int = 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DYNP_I64_EQ;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DYNP_STR_EQ;
 
 #[inline]
 fn colop_is_ext(op: c_int) -> bool {

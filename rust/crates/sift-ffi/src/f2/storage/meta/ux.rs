@@ -71,29 +71,8 @@ pub struct SiftF2TableFacts {
 }
 
 /// C-ABI mirror of `SiftUxOp` in `src/core/format_ux.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftUxOp {
-    pub am: *const c_char,
-    pub name: *const c_char,
-    pub noun: *const c_char,
-    pub extra: *const c_char,
-    pub format_before: *const c_char,
-    pub format_after: *const c_char,
-    pub elapsed_us: i64,
-    pub rows: u64,
-    pub dead_rows: u64,
-    pub parts_before: u64,
-    pub parts_after: u64,
-    pub granules: u64,
-    pub bytes_before: u64,
-    pub bytes: u64,
-    pub heap_bytes: u64,
-    pub pages_before: u64,
-    pub pages_after: u64,
-    pub shrink_deferred: *const c_char,
-    pub free_blocks: u64,
-}
+#[allow(unused_imports)]
+pub use crate::sys::root::format_ux::SiftUxOp;
 
 unsafe fn write_cstr_buf(buf: *mut c_char, len: usize, text: &str) -> *const c_char {
     if buf.is_null() || len == 0 {

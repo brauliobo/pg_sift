@@ -45,7 +45,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
 
-pub const SIFT_DV_MAGIC: u32 = 0x4456_3230;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_DV_MAGIC;
 pub const SIFT_DV_VERSION: u16 = 1;
 pub const SIFT_DV_VERSION_V2: u16 = 2;
 pub const SIFT_DV_ARRAY_MAX: u32 = 512;
@@ -58,7 +59,8 @@ pub const SIFT_DV_ARRAY16: u16 = 1;
 pub const SIFT_DV_BITMAP: u16 = 2;
 pub const SIFT_DV_ALL_DEAD: u16 = 3;
 pub const SIFT_DV_FLAG_HAS_XMAX: u16 = 1;
-pub const SIFT_DV_FLAG_ALL_SETTLED: u16 = 2;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_DV_FLAG_ALL_SETTLED;
 pub const SIFT_DV_FLAG_SINGLE_XMAX: u16 = 4;
 pub const SIFT_DV_FLAG_DELTA_TAIL: u16 = 8;
 pub const SIFT_DV_FLAG_RLE_XMAX: u16 = 16;
@@ -323,11 +325,12 @@ pub const DESC_DV_NROWS_OFF: usize = 232;
 pub const DESC_DV_TMIN_OFF: usize = 240;
 pub const DESC_DV_TMAX_OFF: usize = 248;
 
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_H_RUNNING;
+pub use crate::f2::storage::abi::consts::SIFT_H_ABORTED;
 pub use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_NEW;
 pub use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_OLD;
 pub use crate::f2::storage::abi::consts::SNAPSHOT_ANY;
-pub const SIFT_H_RUNNING: c_int = 3;
-pub use crate::f2::storage::abi::consts::SIFT_H_ABORTED;
 
 /// C-ABI mirror of `SiftDvWalk` (72 bytes).
 #[repr(C)]
@@ -358,7 +361,7 @@ pub struct CDvMask {
 
 /// C-ABI mirror of `SiftChainStamp` (32 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CChainStamp {
     pub lsn: u64,
     pub count: u64,

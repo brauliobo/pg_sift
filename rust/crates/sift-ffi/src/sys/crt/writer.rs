@@ -28,7 +28,8 @@ const RUN_MAX: u32 = 1024;
 const RUN_BIG: u32 = 8192;
 const EXTENT_TARGET: u64 = 256;
 pub const SW_BATCH_PAGES: usize = 8;
-const SIFT_PT_DATA: u16 = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PT_DATA;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

@@ -570,7 +570,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                                 unsafe {
                                     slab_init_page(
                                         pg,
-                                        sp.gen_num,
+                                        sp.gen_id,
                                         part_id as u32,
                                         INVALID_BLOCK_NUMBER,
                                     );

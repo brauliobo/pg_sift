@@ -2,10 +2,12 @@
 
 #![cfg_attr(not(feature = "host-pg"), allow(dead_code))]
 
-pub(crate) const AGGGEN_INIT: i64 = 1;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::AGGGEN_INIT;
 pub(crate) const AGGGEN_NULL: i64 = 2;
 pub(crate) const CMP_NO_ID: u32 = u32::MAX;
-pub(crate) const SIFT_ARENA_ALIGN: usize = 64;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_ARENA_ALIGN;
 pub(crate) const SIFT_KEYTAB_NONE: u32 = u32::MAX;
 pub const SIFT_VK_AK_COUNT_STAR: u8 = 0;
 pub const SIFT_VK_AK_MAX: u8 = 5;

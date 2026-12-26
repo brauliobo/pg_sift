@@ -51,25 +51,12 @@ pub struct CSiftMapProjection {
 }
 
 /// Exact C ABI layout of `SiftGranuleDict` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGranuleDict {
-    pub n: u32,
-    pub pad: u32,
-    pub off: *const u32,
-    pub bytes: *const c_char,
-    pub rest: [u64; 2],
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
 /// Exact C ABI layout of `SiftStrCell` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftStrCell {
-    pub p: *const u8,
-    pub len: u32,
-    pub isnull: bool,
-    pub pad: [u8; 3],
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftStrCell;
 
 const _: () = assert!(size_of::<CMapDispatch>() == 4096);
 const _: () = assert!(size_of::<CSiftScopeMapMeasure>() == 88);
@@ -89,9 +76,8 @@ use super::query_rt::sift_f2b_hook_scope_cells_run_group;
 use super::query_rt::sift_f2b_hook_string_bucket;
 use super::query_rt::sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step;
 use super::query_rt::sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules;
-unsafe extern "C" {
-    pub fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-}
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 
 /* ---- 1. map_dispatch.c ---- */
 
@@ -378,7 +364,13 @@ pub unsafe extern "C" fn sift_rs_f2b_granule_cells(
                     crate::guard::host_try(|eb| {
                         // SAFETY: copies string into `out_cx`.
                         unsafe {
-                            sift_f2b_hook_copy_cstr_in(out_cx, sv[r].p, sv[r].len, &mut copy, eb)
+                            sift_f2b_hook_copy_cstr_in(
+                                out_cx,
+                                sv[r].p.cast(),
+                                sv[r].len,
+                                &mut copy,
+                                eb,
+                            )
                         }
                     })?;
                     c.s = copy;

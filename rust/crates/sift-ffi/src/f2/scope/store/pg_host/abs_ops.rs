@@ -41,7 +41,8 @@ use super::leaves_b::{
 };
 use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, sift_f2s_phase_visit};
 
-pub(super) const SIFT_CD_ATT_TID_REMAP: i16 = 0;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 pub(super) const SIFT_POINT_ROWS_MAX: u32 = 2048;
 pub(super) const COLOP_IN: i32 = sift_abi::col::SIFT_COLOP_IN as i32;
 pub(super) const COLOP_GE: i32 = sift_abi::col::SIFT_COLOP_GE as i32;

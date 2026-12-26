@@ -266,7 +266,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                 let old = sift_f2d_mcxt_switch(pcx);
                 let mut v = if !og.rec.is_null() {
                     let mut gv = sift_granule_open(hx.rel, og.rec, og.gd.data_len, &og.gd);
-                    gv.dicts = rew_dicts_p;
+                    gv.dicts = rew_dicts_p.cast();
                     gv
                 } else {
                     let mut gd: CGranuleDesc = zeroed();

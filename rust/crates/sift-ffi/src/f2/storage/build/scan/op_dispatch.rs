@@ -23,17 +23,13 @@ pub(super) use super::types::{
 };
 
 pub(super) const SIFT_DICT_KIND_STR: c_int = 0;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::PG_INVALID_BLOCK;
 pub(super) use crate::f2::storage::abi::consts::SIFT_DICT_KIND_FSST;
-pub(super) const PG_INVALID_BLOCK: u32 = u32::MAX;
 pub(super) const PART_READ_PAGE_SIZE: usize = 8208;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CItemPointer {
-    pub bi_hi: u16,
-    pub bi_lo: u16,
-    pub ip_posid: u16,
-}
+#[allow(unused_imports)]
+pub use sift_abi::ffi::CItemPointerData as CItemPointer;
 
 unsafe extern "C" {
 
@@ -58,17 +54,11 @@ unsafe extern "C" {
         r: c_int,
     );
 
-    pub(crate) fn sift_host_pg_blk_read_copy(
-        rel: *mut c_void,
-        blk: u32,
-        bas: *mut c_void,
-        dst: *mut c_void,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-
     #[cfg(feature = "testing")]
     static mut sift_f2_scan_stats: [i64; 15];
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_host_pg_blk_read_copy;
 
 #[allow(non_snake_case)]
 #[inline]

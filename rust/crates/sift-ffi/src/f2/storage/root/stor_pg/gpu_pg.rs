@@ -58,9 +58,11 @@ use crate::r3_f2_gp_ffi::uniq_ffi::{
 };
 
 const SIFT_GPU_ZONE_TESTS: usize = 8;
-const SIFT_KEY_PLAN_EMPTY: c_int = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_KEY_PLAN_EMPTY;
 const SIFT_CMAP_DIRECT: u8 = 0;
-const SIFT_DICT_KIND_STR: u16 = 0;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DICT_KIND_STR;
 use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
 
 #[inline]
@@ -112,14 +114,8 @@ struct R3PlanWalk {
     cur_pdel: *mut c_void,
 }
 
-#[repr(C)]
-struct CColPred {
-    col: c_int,
-    op: c_int,
-    nvals: c_int,
-    _pad: c_int,
-    vals: *const CColValue,
-}
+#[allow(unused_imports)]
+use crate::f2::storage::abi::base::CColPred;
 
 #[inline]
 fn col_op_of(cmp: c_int) -> c_int {
@@ -299,8 +295,11 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 col: unsafe { q_leaf(q, zi.col as usize) },
                 op: col_op_of(zi.op),
                 nvals: 1,
-                _pad: 0,
+                _pad0: 0,
                 vals: &zvals[i],
+                collid: 0,
+                exc_pass: false,
+                _pad1: [0; 3],
             });
         }
         let iarr = unsafe { q_in(q) };
@@ -319,8 +318,11 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 col: unsafe { q_leaf(q, ii.col as usize) },
                 op: SIFT_COLOP_IN as c_int,
                 nvals: ii.n as c_int,
-                _pad: 0,
+                _pad0: 0,
                 vals: ptr_v,
+                collid: 0,
+                exc_pass: false,
+                _pad1: [0; 3],
             });
         }
         let schema = unsafe { &*s0.p[2].cast::<CSiftColSchema>() };
@@ -347,7 +349,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
         // SiftF2KeySet: n(4)+pad(4)+range[16](1664)+... let's check via plan state and ks!
         let kp_ref = unsafe { &*kp };
         let plan_state = i32::from_ne_bytes(kp_ref.plan[0..4].try_into().unwrap_or([0; 4]));
-        let n_in_vals = unsafe { *(kp_ref.ks._tail.as_ptr().add(8).cast::<c_int>()) };
+        let n_in_vals = kp_ref.ks.n_in_vals as c_int;
         unsafe {
             *possible_out = poss && plan_state != SIFT_KEY_PLAN_EMPTY;
             *has_in_vals_out = n_in_vals > 0;
@@ -614,7 +616,7 @@ pub unsafe fn sift_r3_gpu_plan_desc_at(
             && !has_cd
             && !unsafe { sift_f2_part_overlaps(d.cast(), (&raw const kp.ks).cast()) });
     unsafe {
-        *desc_out = d;
+        *desc_out = d.cast();
         *skip_out = skip;
     }
     SiftStatus::Ok

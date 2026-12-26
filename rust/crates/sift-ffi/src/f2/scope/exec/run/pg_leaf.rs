@@ -30,17 +30,16 @@ pub const PV_TWO_STAGE: u32 = 7;
 pub const PV_TWO_EMIT: u32 = 8;
 pub const PV_TWO_TARGET: u32 = 9;
 
-unsafe extern "C" {
-    pub fn sift_f2agg_mcxt_create(
-        parent: *mut HostMemCtx,
-        name: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> *mut HostMemCtx;
-    pub fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_f2e_pg_varlena_bytes(p: *const c_char, len_out: *mut u32) -> *const c_char;
-    pub fn sift_f2e_pg_collation_deterministic(collid: u32, err: *mut SiftErrBuf) -> bool;
-}
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_f2agg_mcxt_create;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_f2e_pg_collation_deterministic;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_f2e_pg_varlena_bytes;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_host_pg_mcxt_delete;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_host_pg_mcxt_reset;
 
 #[inline]
 pub unsafe fn state_tail<'a>(st: *mut c_void) -> &'a mut CScopeStateTail {

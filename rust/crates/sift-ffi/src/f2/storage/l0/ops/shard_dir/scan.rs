@@ -654,7 +654,7 @@ pub unsafe extern "C" fn sift_r3_l0_flush_publish(
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-        let cold = totals.rows == 0 && totals._pad == 0; // _pad is pd_pages at offset 12
+        let cold = totals.rows == 0 && totals.pd_pages == 0; // _pad is pd_pages at offset 12
         let mut v2 = INVALID_BLOCK_NUMBER;
         if !cold {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

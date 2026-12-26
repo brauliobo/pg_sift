@@ -46,7 +46,8 @@ use sift_abi::format::{
 
 // SiftAggElemFn (`src/agg/ext.h`)
 use crate::abi::SAGG_E_RECORDSET;
-const SAGG_E_ELEMS_TEXT: u32 = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::SAGG_E_ELEMS_TEXT;
 const SAGG_E_MEMBERS: u32 = 6;
 const SAGG_E_EACH: u32 = 7;
 
@@ -87,17 +88,8 @@ use crate::f2::agg::consts::SSC_F64;
 use crate::f2::agg::consts::SSC_STR;
 
 /// C-ABI mirror of `SiftPartDict` (`src/col/granule/granule.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartDict {
-    pub col: u16,
-    pub kind: u8,
-    pub n: u32,
-    pub off: *mut u32,
-    pub bytes: *mut c_char,
-    pub fsst: *mut c_void,
-    pub zstd_ddict: *const c_void,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::base::CPartDict as CSiftPartDict;
 
 pub use crate::f2::agg::preagg::cells::CSiftPreaggDistRef;
 

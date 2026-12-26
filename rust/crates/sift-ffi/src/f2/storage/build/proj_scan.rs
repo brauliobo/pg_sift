@@ -22,12 +22,8 @@ pub struct CF2Bound {
     pub value: i64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTimeStride {
-    pub time_min: i64,
-    pub time_max: i64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CTimeStride;
 
 /// # Safety
 /// Pointer arguments must satisfy C-ABI validity and alignment for their lengths.

@@ -57,8 +57,9 @@ use pg_scan_host::{
     sift_pg_sf_json_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
 };
 
-const SAGG_JX_VALUE: c_int = 1;
 use crate::f2::agg::consts::SAGG_JX_RAISES;
+#[allow(unused_imports)]
+use crate::f2::consts::SAGG_JX_VALUE;
 
 const TRUE_BYTES: &[u8] = b"true";
 const FALSE_BYTES: &[u8] = b"false";

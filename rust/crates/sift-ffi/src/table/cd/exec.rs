@@ -28,7 +28,8 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::table::common::host_call;
 use crate::table::common::init_page_recs;
 
-const PAGE_DATA_OFF: usize = SIFT_PAGE_DATA_OFFSET as usize;
+#[allow(unused_imports)]
+use crate::abi::consts::PAGE_DATA_OFF;
 
 /// C-ABI layout matching `CPointRecInfo` (`src/table/f2/col_delta/exec_pg.c`, 24 bytes).
 #[repr(C)]

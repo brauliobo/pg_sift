@@ -8,6 +8,7 @@ pub mod crt;
 #[cfg(feature = "host-pg")]
 #[cfg_attr(not(feature = "testing"), allow(dead_code, unused_imports))]
 pub mod csys;
+pub mod hll;
 #[cfg(feature = "host-pg")]
 #[cfg_attr(not(feature = "testing"), allow(dead_code, unused_imports))]
 pub mod maint;

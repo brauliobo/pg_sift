@@ -39,14 +39,12 @@ use crate::r3_f2as_ffi::{err_failed, err_status};
 
 use crate::f2::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 const SIFT_PROGRESS_UNITS: u32 = 4096;
-const SIFT_VET_NONE: c_int = 0;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_VET_NONE;
 
 /// C-ABI mirror of `F2AggGranState` (`src/col/f2/agg/read.h`, 224 bytes).
-#[repr(C)]
-struct CF2AggGranState {
-    _head: [u8; 192],
-    gran: CF2AggGran,
-}
+#[allow(unused_imports)]
+use crate::f2::agg::leaf::pg_leaf::CF2AggGranState;
 
 const _: () = {
     assert!(size_of::<CF2AggGranState>() == 224);

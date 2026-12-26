@@ -8,9 +8,10 @@ use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 
 use crate::abi::SIFT_CDCOL_IS_NULL;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CDCOL_KEY_ABSENT;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_INT;
-const SIFT_CDCOL_KEY_ABSENT: u8 = 1 << 4;
 
 /// C-ABI mirror of `SiftUnitZone` (`src/core/scan_types.h`).
 #[repr(C)]

@@ -23,8 +23,10 @@ use sift_f2_preagg::delta_rows::PREAGG_DEAD_MAX;
 use super::api::abi::CColDeltaGranMap;
 use super::overlay::{sift_preagg_excluded_cap, sift_preagg_mask_rows, sift_preagg_merge_excluded};
 
-const SIFT_GVIS_HEAP: i32 = 0;
-const SIFT_GVIS_PER_ROW: i32 = 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GVIS_HEAP;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GVIS_PER_ROW;
 const SIFT_CD_ATT_TID_REMAP_BIT: u64 = 1;
 
 #[repr(C)]

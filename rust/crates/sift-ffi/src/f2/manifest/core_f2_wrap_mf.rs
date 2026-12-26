@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_enter_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_mcxt_reset(cx: *mut HostMemCtx) {
-    unsafe { MemoryContextReset(cx) };
+    unsafe { MemoryContextReset(cx.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_mcxt_leave(old: *mut HostMemCtx, cx: *mut HostMemCtx) {
@@ -238,7 +238,7 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_leave(old: *mut HostMemCtx, cx: *mut HostMe
             sift_mf_pg_mcxt_switch(old);
         }
         if !cx.is_null() {
-            MemoryContextDelete(cx);
+            MemoryContextDelete(cx.cast());
         }
     }
 }

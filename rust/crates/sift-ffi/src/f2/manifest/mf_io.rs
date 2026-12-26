@@ -26,8 +26,10 @@ pub const SIFT_SCOPEDIR_MAGIC: u32 = 0x5343_5044;
 pub const SIFT_PT_PARTDIR: u16 = SiftPageType::PartDir as u16;
 pub const SIFT_PT_PARTLIST: u16 = SiftPageType::PartList as u16;
 pub const SIFT_PT_PART_TAIL: u16 = SiftPageType::PartTail as u16;
-pub const SIFT_PARTENTRY_TAIL_BACKED: u32 = 1 << 8;
-pub const SIFT_PARTENTRY_HAS_COL_DELTA: u32 = 1 << 5;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
 pub const SIFT_PARTENTRY_PACK_SHIFT: u32 = 6;
 pub const SIFT_PARTENTRY_PACK_MASK: u32 = 3 << SIFT_PARTENTRY_PACK_SHIFT;
 pub const SIFT_PACKED_MIN_BATCH: u32 = 2;
@@ -35,10 +37,14 @@ pub use crate::f2::manifest::common::SIFT_COMPAT_PACK_OWNERS;
 pub const SIFT_ROCOMPAT_PACK_COUNTS: u64 = 1 << 7;
 pub const SIFT_META_INLINE_MAX_PARTS: usize = 16;
 pub const SIFT_PART_ID_ANY: u64 = u32::MAX as u64;
-pub const SIFT_MC_MAX_BATCH: usize = 32;
-pub const SIFT_MC_MAX_RELEASE: usize = 16;
-pub const SIFT_MC_ENTRY_BYTES: usize = 192;
-pub const SIFT_RETRY_TRIES: usize = 64;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_MC_ENTRY_BYTES;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_MC_MAX_BATCH;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_MC_MAX_RELEASE;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_RETRY_TRIES;
 pub const SIFT_OWNER_HEIGHT: u32 = 4;
 pub const OWNER_LEAVES: u32 = 32;
 pub const OWNER_RUN: i64 = 256;
@@ -58,16 +64,8 @@ pub struct CBlkVec {
     pub pending: u32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftManifestRead {
-    pub entries: *mut SiftPartitionEntry,
-    pub n: c_int,
-    pub pages: c_int,
-    pub version: u64,
-    pub path_hi: u32,
-    pub _pad: u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::structs::CSiftManifestRead;
 impl Default for CSiftManifestRead {
     fn default() -> Self {
         Self {
@@ -76,7 +74,7 @@ impl Default for CSiftManifestRead {
             pages: 0,
             version: 0,
             path_hi: 0,
-            _pad: 0,
+            _pad0: 0,
         }
     }
 }

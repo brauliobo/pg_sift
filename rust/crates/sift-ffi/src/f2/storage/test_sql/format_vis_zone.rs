@@ -41,10 +41,10 @@ use crate::f2::storage::abi::consts::F2T_DV_MASK_WORDS;
 use crate::f2::storage::abi::consts::F2T_SOURCE_PAGE_PARTS;
 
 #[repr(C)]
-struct CF2tSourcePage {
-    first: u32,
-    n: u32,
-    parts: [CSiftPartDesc; F2T_SOURCE_PAGE_PARTS],
+pub(crate) struct CF2tSourcePage {
+    pub first: u32,
+    pub n: u32,
+    pub parts: [CSiftPartDesc; F2T_SOURCE_PAGE_PARTS],
 }
 
 #[repr(C)]

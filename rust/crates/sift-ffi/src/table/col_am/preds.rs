@@ -35,7 +35,8 @@ const COL_STRAT_JSONB_TYPE: u16 = 32;
 const COL_STRAT_JSONB_LENGTH: u16 = 33;
 
 const SIFT_COLW_R_EQ: c_int = 30;
-const SIFT_COLW_R_CONTAINS: c_int = 16;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COLW_R_CONTAINS;
 const SIFT_COLW_N_EQ: c_int = 31;
 const SIFT_COLW_N_SUB: c_int = 25;
 

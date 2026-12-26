@@ -40,8 +40,10 @@ use crate::r3_f2_gp_ffi::f2_part_ffi::wide::sift_wide_disk_bytes;
 
 const F2T_PART_EXT_REMOTE: u8 = 1 << 0;
 const F2T_PART_DESC_F21_WIDE: u32 = 1 << 9;
-const SEC_WIDE_STREAMS: u16 = sift_f2_wire::tags::SiftSectionTag::SecWideStreams as u16;
-const SEC_ROW_PACK: u16 = sift_f2_wire::tags::SiftSectionTag::SecRowPack as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_ROW_PACK;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_WIDE_STREAMS;
 
 #[repr(C)]
 struct CWideIoStats {

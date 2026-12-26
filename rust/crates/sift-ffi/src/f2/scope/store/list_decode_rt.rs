@@ -39,9 +39,12 @@ use super::query_rt::sift_pg_over_slot_gdir;
 use super::state::{CSiftScopeListMeasure, sift_rs_f2b_list_elem_offsets};
 use super::structs::{CScopeParts, CScopeSlot};
 
-const SIFT_SCOPE_LIST_ENUM_MAX: usize = 12;
-const SIFT_MEAS_ASIDE: u8 = 2;
-const SIFT_CHUNK_HAS_KINDS: u16 = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHUNK_HAS_KINDS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_MEAS_ASIDE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_LIST_ENUM_MAX;
 use crate::f2::scope::common::SIFT_CHUNK_HAS_OVERFLOW;
 
 unsafe fn read_chunk_tags(
@@ -264,7 +267,7 @@ unsafe fn decode_one_list(
                 return rs;
             }
             if coded {
-                let gd_part = (gd.rest[0] & 0xff) != 0;
+                let gd_part = gd.part;
                 let mut pd: *const CPartDict = ptr::null();
                 if gd_part {
                     let mut part: *mut c_void = ptr::null_mut();
@@ -397,7 +400,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_leaf_path_exact(
             let (mut part, mut gdir) = (ptr::null_mut::<c_void>(), ptr::null::<c_void>());
             for e in 0..nexc as usize {
                 let ex_e = &*exc.add(e);
-                if ex_e.col == phys {
+                if i32::from(ex_e.col) == phys {
                     if part.is_null() {
                         let rs = sift_pg_over_slot_part(p_ptr.cast(), s_ptr.cast(), &mut part, eb);
                         if rs != SiftStatus::Ok {
@@ -609,13 +612,13 @@ pub(crate) unsafe fn sift_f2s_list_slab(
         unsafe {
             (
                 if !rb.tag.is_null() {
-                    *rb.tag.add(el)
+                    (*rb.tag.add(el)).cast_const()
                 } else {
                     ptr::null()
                 },
-                *rb.isnull.add(el),
-                *rb.s.add(el),
-                *rb.slen.add(el),
+                (*rb.isnull.add(el)).cast_const(),
+                (*rb.s.add(el)).cast_const(),
+                (*rb.slen.add(el)).cast_const(),
                 e.val.as_ptr().cast::<c_char>(),
                 len,
             )

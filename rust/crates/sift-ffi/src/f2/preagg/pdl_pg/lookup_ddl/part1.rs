@@ -243,7 +243,7 @@ pub(super) fn match_leaf(
             parent: c_int::from(d.parent),
             lane: d.lane,
             derived: (d.flags & 96) != 0, // SIFT_COLD_DERIVED
-            pad: [0; 2],
+            _pad: [0; 2],
         });
     }
     let mut idx = -1i32;

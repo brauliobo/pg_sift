@@ -191,16 +191,9 @@ pub(crate) unsafe fn dict_lookup_str(
 pub(crate) use crate::pg::externs::{RecoveryInProgress, bms_is_subset};
 
 unsafe extern "C" {
-    pub(crate) fn bms_is_member(x: c_int, a: *const c_void) -> bool;
-
     pub(crate) fn get_rel_relam(relid: u32) -> u32;
 
     pub(crate) fn sift_f2_agg_strip_relabel_node(e: *const c_void) -> *const c_void;
-    pub(crate) fn sift_f2agg_mcxt_create(
-        parent: *mut HostMemCtx,
-        name: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> *mut HostMemCtx;
     pub(crate) fn sift_f2e_pg_pdel_idx_has(px: *const c_void, tid: u64) -> bool;
     pub(crate) fn two_preagg_batch_flush(arg: *mut c_void);
     pub(crate) fn two_preagg_close_stored(ctx: *mut c_void);
@@ -210,6 +203,10 @@ unsafe extern "C" {
         o: *const crate::f2::agg::preagg::elem_month::CSiftF2GranOffer,
     ) -> bool;
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::bms_is_member;
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_f2agg_mcxt_create;
 
 #[inline]
 pub(crate) unsafe fn sift_host_pg_mcxt_delete(

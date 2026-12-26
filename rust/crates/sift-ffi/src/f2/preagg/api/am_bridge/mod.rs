@@ -233,23 +233,32 @@ use super::build_read::{sift_preagg_physical_columns, sift_preagg_read_granule};
 use crate::f2_derived_compact_ffi::preagg_rollup::sift_preagg_sec_gran_cells;
 use crate::r3_f2_pc_ffi::lookup_raw_map::CDerivedListHdr;
 
-use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
-const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1u32 << 4;
-const SIFT_DERIVED_LOOKUP_STAMPS: u32 = 1u32 << 9;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CFAM_DICT_BASE_REF;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CFAM_DICT_IMAGE32;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CFAM_DICT_OWN;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_LOOKUP_STAMPS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_COND_MAGIC;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PARTHDR_VERSION_2_4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_GLOBAL;
 use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
 use crate::f2::preagg::common::SIFT_DERIVED_LIST_BYPASS_ONLY;
 use crate::f2::preagg::common::SIFT_DERIVED_LIST_REFS;
-const SIFT_PREAGG_GLOBAL: c_int = 2;
-use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
-const SIFT_PARTHDR_VERSION_2_4: u16 = 4;
-use crate::f2::preagg::common::SIFT_SEC_FLAG_COMPRESSED;
-const SIFT_CFAM_DICT_BASE_REF: u16 = 1u16 << 0;
-const SIFT_CFAM_DICT_OWN: u16 = 1u16 << 1;
-const SIFT_CFAM_DICT_IMAGE32: u16 = 1u16 << 2;
-const SIFT_PAG_COND_MAGIC: u32 = 1_396_916_560;
+use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
 use crate::f2::preagg::common::SIFT_PAG_COND_VERSION;
+use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
+use crate::f2::preagg::common::SIFT_SEC_FLAG_COMPRESSED;
 const SIFT_PREAGG_COND_MAX_STREAMS: u16 = 16;
-const SIFT_PREAGG_MAGIC: u32 = 843_530_576;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_MAGIC;
 
 unsafe extern "C" {
     static sift_format_write_ceiling: c_int;

@@ -42,12 +42,8 @@ const fn preagg_trunc_stride(kind: u8) -> i64 {
 }
 
 /// C-ABI prefix of `SiftPreaggGran` (`col/f2/preagg/v2_read.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggGranPrefix {
-    pub ncells: u32,
-    pub cells: *mut c_void,
-}
+#[allow(unused_imports)]
+pub use crate::f2::agg::preagg::elem::CSiftPreaggGranPrefix;
 
 #[derive(Default)]
 struct ElemPatchLeaf {

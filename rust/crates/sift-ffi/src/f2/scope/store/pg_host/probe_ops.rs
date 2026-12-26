@@ -51,10 +51,10 @@ pub(crate) struct ScopeSpecFull {
 }
 
 #[repr(C)]
-pub(super) struct ScopeSpecsPrefix {
-    pub(super) n: i32,
-    pub(super) _pad: i32,
-    pub(super) s: [*const ScopeSpecFull; 4],
+pub(crate) struct ScopeSpecsPrefix {
+    pub n: i32,
+    pub _pad: i32,
+    pub s: [*const ScopeSpecFull; 4],
 }
 
 #[repr(C)]

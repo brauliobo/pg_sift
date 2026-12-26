@@ -80,7 +80,8 @@ use crate::table::pg_leaf::{
 };
 
 use crate::abi::consts::BUFFER_LOCK_EXCLUSIVE;
-const GENERIC_XLOG_FULL_IMAGE: c_int = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::GENERIC_XLOG_FULL_IMAGE;
 const SIFT_PAGE_DATA_OFFSET: u16 = 24;
 const SIFT_PAGE_SPECIAL: u16 = (BLCKSZ - 16) as u16;
 const SIFT_PT_FSM_META: u16 = 39;

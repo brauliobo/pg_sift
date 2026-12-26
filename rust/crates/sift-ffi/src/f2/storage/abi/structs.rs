@@ -11,42 +11,8 @@ use crate::f2d_storage_ffi::abi::{
 };
 
 /// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/manifest/manifest.h`, 312 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartDesc {
-    pub part_gen: u64,
-    pub level: u8,
-    pub ext_flags: u8,
-    pub flags: u16,
-    pub header_blk: u32,
-    pub dv_blk: u32,
-    pub dv_nblocks: u32,
-    pub dv_gen: u64,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub dv_max_xid: u64,
-    pub nrows: u64,
-    pub ndead: u64,
-    pub nbytes: u64,
-    pub key_lo: [u8; 40],
-    pub key_hi: [u8; 40],
-    pub time_min: [i64; 2],
-    pub time_max: [i64; 2],
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub col_delta_blk: u32,
-    pub col_delta_nblocks: u32,
-    pub col_delta_gen: u64,
-    pub ngranules: u32,
-    pub section_flags: u32,
-    pub dv_nrows: u64,
-    pub dv_time_min: i64,
-    pub dv_time_max: i64,
-    pub variant_exact_mask: u64,
-    pub member_min: i64,
-    pub member_max: i64,
-    pub member_bloom: [u64; 4],
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftPartDesc;
 
 /// Full C-ABI mirror of `SiftColIn` (`src/col/granule/granule.h`, 120 bytes).
 #[repr(C)]
@@ -245,39 +211,8 @@ pub struct CSiftRows {
 }
 
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/rowbuf/rowbuf.h`, 176 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartSpec {
-    pub ncols: c_int,
-    pub _pad0: u32,
-    pub kinds: *const i32,
-    pub nsort: c_int,
-    pub _pad1: u32,
-    pub sort_cols: *const u16,
-    pub sort_flags: [u8; 8],
-    pub sort_without_tid: bool,
-    pub preagg: bool,
-    pub _pad2: [u8; 6],
-    pub preagg_decl: *const c_void,
-    pub hints: *const u8,
-    pub scales: *const u8,
-    pub key_leaf: *const bool,
-    pub map_key: *const bool,
-    pub time_col: c_int,
-    pub time_cols: [c_int; 2],
-    pub compress_alg: c_int,
-    pub parent: *const i16,
-    pub kll: *const c_void,
-    pub skip_decl: *const u8,
-    pub col_ids: *const c_void,
-    pub ncol_ids: c_int,
-    pub _pad3: u32,
-    pub defaults: *const c_void,
-    pub defaults_len: u64,
-    pub defaults_stamp: u32,
-    pub _pad4: u32,
-    pub r#gen: u64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftPartSpec;
 
 /// C-ABI mirror of `SiftRowBuf` (`src/col/f2/rowbuf/rowbuf.h`, 272 bytes).
 #[repr(C)]

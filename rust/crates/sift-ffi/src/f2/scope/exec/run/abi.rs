@@ -34,17 +34,25 @@ pub const SCOPE_TOPK_MAX: i64 = 1000;
 pub const SCOPE_TOPK_MAX_KEYS: u32 = 64;
 pub const SDFLT_EQ_STR: u8 = 1;
 pub const SDFLT_IN_SET: u8 = 7;
-pub use crate::f2::scope::common::SIFT_L2_HAS_TOPK;
-pub const SIFT_L2_TOPK_PARTIAL: u32 = 32;
-pub const SIFT_L2_NULL_TIME_KNOWN: u32 = 64;
-pub const SIFT_L2_HAS_NULL_TIME: u32 = 128;
-pub const SIFT_SMETA_NULL_FILTERED: u32 = 64;
-pub const SIFT_SMETA_DUAL_EXCL: u32 = 16384;
-pub const SIFT_SMETA_ENTITY_MONTH: u32 = 32768;
-pub const SIFT_SMETA_EM_DAY_MASKS: u32 = 33_554_432;
-pub use crate::f2::scope::common::SIFT_SCOPE_MEMBERS_BATCH;
-pub const SIFT_SCOPE_DELTA_ROOT_MAX: u64 = 2048;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_L2_HAS_NULL_TIME;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_L2_NULL_TIME_KNOWN;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_L2_TOPK_PARTIAL;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SCOPE_DELTA_ROOT_MAX;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SMETA_EM_DAY_MASKS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_SMETA_NULL_FILTERED;
 pub use crate::f2::scope::common::SIFT_GONE_ABORT;
+pub use crate::f2::scope::common::SIFT_L2_HAS_TOPK;
+pub use crate::f2::scope::common::SIFT_SCOPE_MEMBERS_BATCH;
 pub const SCOPE_COL_KEY: i32 = -1;
 pub const SCOPE_COL_MONTH: i32 = -2;
 pub const SCOPE_COL_KEYS: i32 = -3;
@@ -173,7 +181,7 @@ pub struct CPgInterval {
 
 /// C-ABI mirror of `SiftMemTracker` (`src/core/memtrack.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftMemTracker {
     pub name: *const c_char,
     pub root_cx: *mut c_void,

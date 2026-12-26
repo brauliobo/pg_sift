@@ -22,8 +22,10 @@ use crate::r3_f2_gp_ffi::l0_ffi::{
 };
 use crate::r3_f2_gp_ffi::uniq_ffi::pe_part_id;
 
-const PART_LOCK_CHANGE: i32 = 0;
-const PART_LOCK_FLUSH: i32 = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::PART_LOCK_CHANGE;
+#[allow(unused_imports)]
+use crate::f2::consts::PART_LOCK_FLUSH;
 
 // ---- Direct non-throwing C exports ----
 

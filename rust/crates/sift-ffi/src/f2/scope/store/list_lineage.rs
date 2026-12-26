@@ -143,7 +143,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_list_fold_granule(
                             !cell.isnull
                                 && cell.len == len_j
                                 && (len_j == 0
-                                    || opt_slice(cell.p, len_j as usize)
+                                    || opt_slice(cell.p.cast::<u8>(), len_j as usize)
                                         == opt_slice(ev_ptrs[j].cast::<u8>(), len_j as usize))
                         }
                     },

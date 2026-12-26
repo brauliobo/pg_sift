@@ -9,8 +9,10 @@ use sift_host::SiftError;
 
 use crate::f2d_storage_ffi::err_from_buf;
 
-pub const LOCK_NO: i64 = 0;
-pub const LOCK_ACCESS_SHARE: i64 = 1;
+#[allow(unused_imports)]
+pub use crate::abi::consts::LOCK_ACCESS_SHARE;
+#[allow(unused_imports)]
+pub use crate::abi::consts::LOCK_NO;
 pub const LOCK_ROW_EXCL: i64 = 3;
 pub const LOCK_SHARE_UPD_EXCL: i64 = 4;
 pub const LOCK_SHARE: i64 = 5;

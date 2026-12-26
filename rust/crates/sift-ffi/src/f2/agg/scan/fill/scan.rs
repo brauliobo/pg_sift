@@ -53,7 +53,8 @@ use crate::r3_f2as_ffi::scan_fetch_part::{
 };
 use crate::r3_f2as_ffi::{err_failed, err_status};
 
-pub(super) const SIFT_PAR_PART_L0_SLAB: u16 = 1 << 0;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
 pub(super) const SIFT_PAR_PART_ALL_VISIBLE: u16 = 1 << 2;
 const SC_DICT_COLS: usize = 32 + 16;
 
@@ -70,7 +71,7 @@ struct CSiftAggPinCol {
 /// C-ABI mirror of `SiftParPartRef` header/desc/manifest_ver (`src/core/f2/par_part.h`, 456 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct CSiftParPartRef {
+pub struct CSiftParPartRef {
     pub ngranules: u32,
     pub flags: u16,
     pub _hdr_pad: u16,

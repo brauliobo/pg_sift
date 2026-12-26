@@ -42,7 +42,8 @@ use crate::f2_store::preagg::v2_wire::align8;
 const SIFT_PAG_BUDGET_PERCENT: u64 = 4;
 const SIFT_PAG_EXPLICIT_PCT: u64 = 50;
 const SIFT_PAG_EXPLICIT_SLACK: u64 = 16 << 20;
-const SIFT_PAG_AGG_CAP: u64 = 64 << 20;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_AGG_CAP;
 use crate::f2c_preagg_derived_ffi::host_try::host_try_unit;
 use crate::f2c_preagg_derived_ffi::preagg_api::engine_v2::sift_preagg_v2_finish_ng;
 

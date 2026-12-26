@@ -129,6 +129,8 @@ use super::inspect::derived_ledger_gens;
 pub(super) use crate::f2::preagg::common::SIFT_MSTEP_DONE;
 pub(super) use crate::f2::preagg::common::SIFT_MSTEP_MORE;
 pub(super) const SIFT_MSTEP_BUSY: c_int = 2;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PREAGG_GLOBAL;
 pub(super) use crate::f2::preagg::common::SIFT_AM_PREAGG;
 pub(super) use crate::f2::preagg::common::SIFT_AM_PROJ;
 pub(super) use crate::f2::preagg::common::SIFT_AM_SCOPE;
@@ -144,11 +146,12 @@ pub(super) use crate::f2::preagg::common::SIFT_DPART_LINEAGE;
 pub(super) use crate::f2::preagg::common::SIFT_DPART_REBUILD;
 pub(super) use crate::f2::preagg::common::SIFT_DREBUILD_LINEAGE;
 pub(super) use crate::f2::preagg::common::SIFT_MSTEP_DEFERRED;
-pub(super) const SIFT_PREAGG_GLOBAL: c_int = 2;
 pub(super) const SIFT_PHASE_PLAN: c_int = 13;
-pub(super) const SIFT_PHASE_PREAGG: c_int = 7;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PHASE_PREAGG;
 pub(super) const SIFT_PHASE_PROJ_REFRESH: c_int = 9;
-pub(super) const SIFT_PHASE_SCOPE_REFRESH: c_int = 11;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PHASE_SCOPE_REFRESH;
 pub(super) const SIFT_PHASE_FINISH: c_int = 14;
 pub(super) const SIFT_PHASE_PUBLISH: c_int = 15;
 pub(super) use crate::f2::preagg::common::SIFT_LOOKUP_BUSY;

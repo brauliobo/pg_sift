@@ -16,7 +16,8 @@ use crate::sys::csys::store_ops::sift_store_ops_any;
 
 use super::{JoinExtCtx, call_join};
 
-const DATEVAL_NOEND: i32 = i32::MAX;
+#[allow(unused_imports)]
+use crate::abi::consts::DATEVAL_NOEND;
 const BT_EQ: i64 = 3;
 
 pub(crate) fn handle_rels_ext(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {

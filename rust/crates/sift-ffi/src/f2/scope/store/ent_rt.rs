@@ -56,9 +56,10 @@ use super::w5a_structs::{
     sift_pg_w5a_latest_snap, sift_pg_w5a_note_decoded, sift_pg_w5a_proj_em_inc, slot_part_open,
 };
 
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_F2S_NEED_TIME;
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
 pub(crate) use crate::f2::scope::common::SIFT_F2S_NEED_MEMBER;
-pub(crate) const SIFT_F2S_NEED_TIME: u32 = 2;
 pub(crate) const SIFT_F2S_NEED_DIMS: u32 = 4;
 pub(crate) const SIFT_F2S_NEED_MEAS: u32 = 8;
 pub(crate) use crate::f2::scope::common::SIFT_F2S_NEED_ALL;

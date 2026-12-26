@@ -30,11 +30,12 @@ use crate::ffi_guard;
 
 const POINT_POOL: usize = 6;
 const SIFT_POINT_SAMPLE: usize = 4096;
-use crate::f2::storage::abi::consts::SIFT_POINT_ROWS_MAX;
-const SEC_POINT: u16 = SiftSectionTag::SecPoint as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_POINT;
 use crate::f2::storage::abi::consts::SIFT_PK_INT64;
 use crate::f2::storage::abi::consts::SIFT_PK_TEXT;
 use crate::f2::storage::abi::consts::SIFT_PK_UUID16;
+use crate::f2::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 const SIFT_PK_COMPOSITE: u8 = 4;
 
 pub use crate::f2::storage::build::stream_aux::CPointHdr;

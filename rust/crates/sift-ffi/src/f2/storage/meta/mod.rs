@@ -13,6 +13,7 @@ pub mod mstats;
 pub mod mstats_build;
 #[cfg(feature = "host-pg")]
 pub mod plan;
+pub mod plan_cache;
 pub mod planner_math;
 pub mod rel_view;
 pub mod stats;

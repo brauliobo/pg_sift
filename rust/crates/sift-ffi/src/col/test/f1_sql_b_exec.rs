@@ -61,8 +61,10 @@ use crate::abi::consts::SIFT_MAINT_LOCK_BLKNO;
 use crate::col::common::SIFT_SCOPE_JOURNALS;
 use crate::table::common::SIFT_CONN_OK;
 const SIFT_TOMB_DELETE: u8 = 1;
-const SIFT_SEG_WBUF_OPEN: u8 = 2;
-const PG_ERROR: c_int = 21;
+#[allow(unused_imports)]
+use crate::abi::consts::PG_ERROR;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SEG_WBUF_OPEN;
 
 unsafe extern "C" {
     fn sift_cpg_f1t_pred_text_cb(

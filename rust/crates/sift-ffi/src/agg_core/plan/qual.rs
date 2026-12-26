@@ -39,14 +39,17 @@ use super::qual_core::{
 
 pub(super) const SIFT_AGG_BQ_RELID: u64 = 1;
 const SIFT_BQ_VX: i32 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JF8_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JINT_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JPRES_VATT;
 use crate::agg_core::consts::{TAG_PARAM, TAG_VAR};
 use crate::agg_core::plan::consts::{
     IS_NULL_TEST, OR_EXPR, PARAM_EXTERN, SIFT_AGG_JVIRT_VATT, TAG_BOOLEXPR, TAG_CONST,
     TAG_NULLTEST, TAG_OPEXPR,
 };
-const SIFT_AGG_JF8_VATT: i32 = SIFT_AGG_JVIRT_VATT + 2 * 1024;
-const SIFT_AGG_JPRES_VATT: i32 = SIFT_AGG_JVIRT_VATT + 4 * 1024;
-const SIFT_AGG_JINT_VATT: i32 = SIFT_AGG_JVIRT_VATT + 6 * 1024;
 const SIFT_AGG_SCALE_DATUM: i16 = -1;
 
 #[repr(C)]

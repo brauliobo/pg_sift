@@ -73,6 +73,7 @@ pub struct CIndexVacuumInfo {
     pub estimated_count: bool,
     pub _pad: u8,
     pub message_level: c_int,
+    pub _tail: [u8; 16],
 }
 
 /// Prefix of PG `IndexBulkDeleteResult` (`access/genam.h`).

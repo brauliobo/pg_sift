@@ -381,19 +381,23 @@ pub struct Timespec {
 pub const RTLD_NOW: c_int = 2;
 pub const RTLD_LOCAL: c_int = 0;
 pub const CLOCK_MONOTONIC: c_int = 1;
-pub const SIG_BLOCK: c_int = 0;
-pub const SIG_SETMASK: c_int = 2;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIG_BLOCK;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIG_SETMASK;
 
 unsafe extern "C" {
-    pub fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
     #[link_name = "dlsym"]
     pub fn dlsym_gipa(handle: *mut c_void, symbol: *const c_char)
     -> Option<PfnGetInstanceProcAddr>;
-    pub fn dlclose(handle: *mut c_void) -> c_int;
     pub fn dlerror() -> *const c_char;
     pub fn clock_gettime(clk_id: c_int, tp: *mut Timespec) -> c_int;
     pub fn sift_vk_spv_shader(idx: c_int, bytes_out: *mut usize) -> *const u32;
 }
+#[allow(unused_imports)]
+pub use crate::abi::externs::dlclose;
+#[allow(unused_imports)]
+pub use crate::abi::externs::dlopen;
 
 #[inline]
 pub unsafe fn sigfillset(set: *mut SigSet) -> c_int {

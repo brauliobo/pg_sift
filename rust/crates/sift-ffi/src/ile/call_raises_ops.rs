@@ -20,7 +20,8 @@ use super::pg_leaf::{
 };
 use super::safety::planned_support_call_may_raise_impl;
 
-const BTEQUAL_STRATEGY: u64 = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::BTEQUAL_STRATEGY;
 
 const F_FLOAT8_FLOAT4: u32 = 311;
 const F_INT4_INT2: u32 = 313;

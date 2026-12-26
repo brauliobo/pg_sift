@@ -156,25 +156,8 @@ pub struct SiftKeyRecC {
 }
 
 /// C-ABI mirror of PostgreSQL `StringInfoData`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct StringInfoDataC {
-    pub data: *mut c_char,
-    pub len: i32,
-    pub maxlen: i32,
-    pub cursor: i32,
-}
-
-impl Default for StringInfoDataC {
-    fn default() -> Self {
-        Self {
-            data: core::ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-        }
-    }
-}
+#[allow(unused_imports)]
+pub use crate::table::col::gorder::StringInfoDataC;
 
 /// C-ABI mirror of `SiftScopeSection`.
 #[repr(C)]

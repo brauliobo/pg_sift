@@ -646,48 +646,11 @@ pub struct CSiftTwoExtPlan {
     pub jexpr_cache: *mut *mut c_void,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftPreaggStored {
-    pub index: *mut c_void,
-    pub heap: *mut c_void,
-    pub ledger: SiftDerivedLedger,
-    pub cursor: *mut c_void,
-    pub att_bloom: u64,
-    pub inputs: *const c_void,
-    pub live: bool,
-    pub _pad0: [u8; 7],
-    pub binding: [u8; 32],
-    pub granularity: u32,
-    pub has_lookup: bool,
-    pub ndims: u8,
-    pub _pad1: [u8; 2],
-    pub cell_size: u32,
-    pub _pad2: [u8; 4],
-    pub derived_bytes: u64,
-    pub nblocks: u32,
-    pub _pad3: [u8; 4],
-    pub plan_layout: CSiftPreaggBindLayout,
-    pub guarded: bool,
-    pub scanned: bool,
-    pub rejected: bool,
-    pub ledger_loaded: bool,
-    pub ledger_ready: bool,
-    pub open_noted: bool,
-    pub attached: bool,
-    pub _pad4: u8,
-    pub _tail: [u8; 56],
-}
+#[allow(unused_imports)]
+pub use crate::f2::agg::preagg::core::abi::CSiftPreaggStored;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPreaggCubeStats {
-    pub bytes: u64,
-    pub est_cells: f64,
-    pub cell_size: u32,
-    pub ndims: u8,
-    pub _pad: [u8; 3],
-}
+#[allow(unused_imports)]
+pub use crate::f2::agg::preagg::core::abi::CSiftPreaggCubeStats;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -696,14 +659,8 @@ pub struct CSiftAggPgIn {
     pub scale: i32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftAggPgItem {
-    pub expr: *const c_void,
-    pub _pad0: [u8; 4],
-    pub nin: c_int,
-    pub col: [CSiftAggCol; TWO_MAX_COLS],
-}
+#[allow(unused_imports)]
+pub use crate::f2::agg::preagg::core::abi::CSiftAggPgItem;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -845,18 +802,8 @@ pub struct CSiftPreaggIndexSpecPrefix {
     pub plan: CSiftPreaggPlanPrefix,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftPartDict {
-    pub col: u16,
-    pub kind: u8,
-    pub _pad0: u8,
-    pub n: u32,
-    pub off: *const u32,
-    pub bytes: *const u8,
-    pub fsst: *mut c_void,
-    pub zstd_ddict: *const c_void,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::base::CPartDict as CSiftPartDict;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

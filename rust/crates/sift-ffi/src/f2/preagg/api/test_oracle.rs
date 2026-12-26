@@ -49,25 +49,18 @@ use super::am_bridge::sift_preagg_dist_values;
 use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_dist_read, sift_preagg_gran_read, sift_preagg_part_open};
 
-use crate::f2::preagg::common::SIFT_DICT_KIND_STR;
-use crate::f2::preagg::common::SIFT_PAG_NBINS;
-use crate::f2::preagg::common::SIFT_PDIM_MONTH;
-use crate::f2::preagg::common::SIFT_PMEAS_F4;
+use crate::f2::consts::{
+    SIFT_GDESC_PREAGG_SKIP, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,
+    SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF,
+};
+use crate::f2::preagg::common::{
+    SIFT_DICT_KIND_STR, SIFT_PAG_NBINS, SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_DIMS,
+    SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
+};
 const SIFT_PAG_DIST_LIST_MAX: c_int = 64;
-const SIFT_PDIST_MODE_MASK: u8 = 0x0F;
-const SIFT_PDIST_EMPTY: u8 = 0;
-const SIFT_PDIST_OVERFLOW: u8 = 4;
-const SIFT_PM_HAS_NAN: u32 = 1 << 0;
-const SIFT_PM_HAS_PINF: u32 = 1 << 1;
-const SIFT_PM_HAS_NINF: u32 = 1 << 2;
-const SIFT_PM_HAS_NONNAN: u32 = 1 << 6;
-const SIFT_GDESC_PREAGG_SKIP: u16 = 1 << 5;
 const SIFT_PREAGG_DEAD_MAX: u32 = 1228;
 const SIFT_PREAGG_DEAD_PCT: u32 = 15;
 const SIFT_PREAGG_SPARSE_PRED_MAX: u16 = 128;
-use crate::f2::preagg::common::SIFT_PREAGG_MAX_DIMS;
-use crate::f2::preagg::common::SIFT_PREAGG_MAX_DIST;
-use crate::f2::preagg::common::SIFT_PREAGG_MAX_MEAS;
 const ORACLE_MAX_GROUPS: usize = 8192;
 
 #[inline]

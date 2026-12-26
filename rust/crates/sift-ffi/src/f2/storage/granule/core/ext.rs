@@ -59,7 +59,6 @@ pub(crate) unsafe fn sift_rs_granule_strs_range(
                             p: p_arr[k],
                             len: l_arr[k],
                             isnull: false,
-                            _pad: [0; 3],
                         };
                         k += 1;
                         cell
@@ -68,7 +67,6 @@ pub(crate) unsafe fn sift_rs_granule_strs_range(
                             p: ptr::null(),
                             len: 0,
                             isnull: true,
-                            _pad: [0; 3],
                         }
                     };
                 }

@@ -261,7 +261,7 @@ fn adopted_str_dict(adopt: *const CPartDicts, col: c_int) -> *const c_void {
     for i in 0..n {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let pd = unsafe { &*d.add(i) };
-        if pd.col as c_int == col && pd.kind == SIFT_DICT_KIND_STR && pd.n > 0 {
+        if pd.col as c_int == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0 {
             return core::ptr::from_ref(pd).cast();
         }
     }

@@ -104,9 +104,8 @@ use crate::table::pg_leaf::{
     sift_f2_pg_xid_flags, tbl_extra,
 };
 
-unsafe extern "C" {
-    fn sift_col_delta_part_map_free(m: *mut c_void);
-}
+#[allow(unused_imports)]
+use crate::pg::externs::sift_col_delta_part_map_free;
 
 #[inline]
 pub(crate) fn cd_rec_is_of_row(h: &CSiftColDeltaEntryHdr, t: &CSiftColDeltaTarget) -> bool {
@@ -139,15 +138,17 @@ pub(crate) unsafe fn cd_writers_add(
     ops.ctx.is_null() || w.seen.found
 }
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_DELTA_MAX_COLS_PER_REC;
+use crate::table::common::SIFT_COL_DELTA_MAX_REC_BYTES;
 use crate::table::common::SIFT_COL_DELTA_PAGE_ROOM;
 use crate::table::common::SIFT_PAGE_HDR_SIZE;
-const SIFT_COL_DELTA_MAX_COLS_PER_REC: usize = 32;
-use crate::table::common::SIFT_COL_DELTA_MAX_REC_BYTES;
 const SIFT_COL_DELTA_TBL_STAGE_BYTES: u64 = 81920;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_F2_GATE_SCAN_VIEW;
 use crate::table::common::SIFT_CDDIR_CHAIN_MASK;
 use crate::table::common::SIFT_PT_COL_DELTA;
 use crate::table::common::SIFT_PT_COL_DELTA_DIR;
-const SIFT_F2_GATE_SCAN_VIEW: c_int = 34;
 const SIFT_F2_GATE_CD_FETCH: c_int = 31;
 const SIFT_F2_GATE_CD_WRITERS: c_int = 36;
 use crate::abi::consts::BUFFER_LOCK_SHARE;
@@ -178,14 +179,8 @@ pub struct CSiftColDeltaWriters {
     pub seen: CSiftColDeltaLast,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub struct CSiftColDeltaVerdict {
-    pub result: c_int,
-    pub xmax: u32,
-    pub cmax: u32,
-    pub acked: bool,
-}
+#[allow(unused_imports)]
+pub use crate::f2::manifest::col_delta_core::CSiftColDeltaVerdict;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

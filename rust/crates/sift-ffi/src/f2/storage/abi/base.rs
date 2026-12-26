@@ -36,28 +36,44 @@ pub const SIFT_SEC_FLAG_COMPRESSED: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_COMP
 pub const SIFT_SEC_FLAG_NO_CRC: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_NO_CRC;
 pub const SIFT_SEC_FLAG_BLOCKED: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_BLOCKED;
 
-pub const SEC_GRANULES: u16 = sift_f2_wire::tags::SiftSectionTag::SecGranules as u16;
-pub const SEC_ZONES: u16 = sift_f2_wire::tags::SiftSectionTag::SecZones as u16;
-pub const SEC_TID_INDEX: u16 = sift_f2_wire::tags::SiftSectionTag::SecTidIndex as u16;
-pub const SEC_VARIANT_EXC: u16 = sift_f2_wire::tags::SiftSectionTag::SecVariantExc as u16;
-pub const SEC_SKIP_INDEX: u16 = sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16;
-pub const SEC_TID_HASH: u16 = sift_f2_wire::tags::SiftSectionTag::SecTidHash as u16;
-pub const SEC_RANGE_ZONES: u16 = sift_f2_wire::tags::SiftSectionTag::SecRangeZones as u16;
-pub const SEC_PREAGG: u16 = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
-pub const SEC_PREAGG_ROLLUP: u16 = sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16;
-pub const SEC_DERIVED_LIST: u16 = sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16;
-pub const SEC_DYN_JSONB: u16 = sift_f2_wire::tags::SiftSectionTag::SecDynJsonb as u16;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SEC_GRANULES;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SEC_TID_HASH;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SEC_TID_INDEX;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_DERIVED_LIST;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_DYN_JSONB;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_PREAGG;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_PREAGG_ROLLUP;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_RANGE_ZONES;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_SKIP_INDEX;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_VARIANT_EXC;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_ZONES;
 pub const SEC_COMPACT_SOURCE_GENS: u16 =
     sift_f2_wire::tags::SiftSectionTag::SecCompactSourceGens as u16;
 pub const SEC_GRANULE_SOURCE_GENS: u16 =
     sift_f2_wire::tags::SiftSectionTag::SecGranuleSourceGens as u16;
-pub const SEC_TIME_DAYMASK: u16 = sift_f2_wire::tags::SiftSectionTag::SecTimeDaymask as u16;
-pub const SEC_AGG_TOTALS: u16 = sift_f2_wire::tags::SiftSectionTag::SecAggTotals as u16;
-pub const SEC_LOOKUP_DEPS: u16 = sift_f2_wire::tags::SiftSectionTag::SecLookupDeps as u16;
-pub const SEC_MERGEABLE_STATS: u16 = sift_f2_wire::tags::SiftSectionTag::SecMergeableStats as u16;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_AGG_TOTALS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_LOOKUP_DEPS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_MERGEABLE_STATS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_TIME_DAYMASK;
 pub const SEC_PREAGG_CELL_COUNTS: u16 =
     sift_f2_wire::tags::SiftSectionTag::SecPreaggCellCounts as u16;
-pub const SEC_GRANULE_STATE: u16 = sift_f2_wire::tags::SiftSectionTag::SecGranuleState as u16;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_GRANULE_STATE;
 
 /// C-ABI mirror of `SiftPartBuf` (24 bytes).
 #[repr(C)]
@@ -69,12 +85,8 @@ pub struct CPartBuf {
 }
 
 /// C-ABI mirror of `SiftExtent` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CExtent {
-    pub start: u32,
-    pub nblocks: u32,
-}
+#[allow(unused_imports)]
+pub use sift_abi::ffi::CSiftExtent as CExtent;
 
 pub use sift_abi::ffi::CRelFileLocator;
 
@@ -248,7 +260,7 @@ pub struct CDictEnc {
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CColPromo {
-    pub _head: u16,
+    pub col: u16,
     pub kind: u8,
     pub _b3: u8,
     pub _b4: u8,
@@ -257,16 +269,8 @@ pub struct CColPromo {
 }
 
 /// C-ABI mirror of `SiftColDeltaPatch` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColDeltaPatch {
-    pub row_ordinal: u16,
-    pub attnum: i16,
-    pub flags: u8,
-    pub tag: u8,
-    pub vlen: u16,
-    pub val_bits: u64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftColDeltaPatch as CColDeltaPatch;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -325,29 +329,12 @@ pub struct CDvXmaxEntry {
 }
 
 /// C-ABI mirror of `SiftDvGran` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDvGran {
-    pub granule_id: u32,
-    pub _pad0: u32,
-    pub ndead: u32,
-    pub _pad1: [u8; 20],
-    pub xid_max: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::delvec::CDvGran;
 
 /// C-ABI mirror of `SiftDv` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDv {
-    pub part_gen: u64,
-    pub dv_gen: u64,
-    pub ngranules: u32,
-    pub ndirty: u32,
-    pub stream_flags: u16,
-    pub _pad0: [u8; 6],
-    pub stream_xid_max: u64,
-    pub gran: *mut CDvGran,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::delvec::CDv;
 
 /// C-ABI mirror of `SiftDictPredCache` (48 bytes).
 #[repr(C)]

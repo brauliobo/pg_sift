@@ -25,8 +25,9 @@ use crate::r3_ajsp_ffi::join_pg_leaf::{
 };
 use crate::r3_ajsp_ffi::scope_route::CSiftAggScopeRoute;
 
+#[allow(unused_imports)]
+use crate::abi::consts::BTEQUAL_STRATEGY;
 use crate::agg_core::plan::consts::BTREE_AM_OID;
-const BTEQUAL_STRATEGY: u64 = 3;
 const FIRST_NORMAL_OBJECT_ID: u32 = FIRST_NORMAL_OID;
 const OID_TIMESTAMPTZ: u64 = 1184;
 const RELOPT_BASEREL: u32 = 0;

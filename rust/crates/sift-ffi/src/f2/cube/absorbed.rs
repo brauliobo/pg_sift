@@ -571,7 +571,6 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_absorbed_keep(
 
 /// # Safety
 /// `a` may be null or valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_absorbed_delta(
     a: *const SiftScopeAbsorbedC,
     part_gen: u64,

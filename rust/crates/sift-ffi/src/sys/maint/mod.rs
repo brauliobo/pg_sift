@@ -55,10 +55,12 @@ pub(crate) const SIFT_PACE_MODERATE: u32 = 1;
 pub(crate) const SIFT_PACE_THROTTLED: u32 = 2;
 pub(crate) const SIFT_PACE_DEFERRED: u32 = 3;
 
-pub(crate) const SIFT_JOB_VACUUM: c_int = 4;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_JOB_VACUUM;
 pub(crate) const SIFT_WK_BM25_READ_PROMOTE: u32 = 1;
 pub(crate) const SIFT_WK_COL_READ_PROMOTE: u32 = 3;
-pub(crate) const SIFT_DTRIG_NONE: u32 = 0;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_DTRIG_NONE;
 pub(crate) const SIFT_MAINT_REAPED: i32 = 6;
 
 /// Mirror of `SiftMaintOptions` (`src/core/sift.h`, size 16).

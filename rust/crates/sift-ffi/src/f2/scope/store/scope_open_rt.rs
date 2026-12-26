@@ -63,12 +63,14 @@ mod b;
 #[allow(unused_imports)]
 pub use self::b::*;
 
-pub(super) use crate::f2::scope::common::SIFT_SDIM_ARR_FLAGS;
-pub(super) use crate::f2::scope::common::SIFT_SMETA_MULTI_TOPK;
-pub(super) const SIFT_SMETA_ENTITY_MONTH: u32 = 1 << 15;
-pub(super) use crate::f2::scope::common::SIFT_SMETA_DSETS;
-pub(super) const SIFT_SMETA_EM_DAY_MASKS: u32 = 1 << 25;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SMETA_EM_DAY_MASKS;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
 pub(super) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
+pub(super) use crate::f2::scope::common::SIFT_SDIM_ARR_FLAGS;
+pub(super) use crate::f2::scope::common::SIFT_SMETA_DSETS;
+pub(super) use crate::f2::scope::common::SIFT_SMETA_MULTI_TOPK;
 pub(super) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
 
 /// Exact C ABI mirror of `SiftF2ScopeLayout` (13216 bytes).

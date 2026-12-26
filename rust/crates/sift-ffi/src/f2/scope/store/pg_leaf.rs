@@ -138,14 +138,8 @@ pub(crate) use sift_part_write_cost as sift_pg_part_write_cost;
 
 #[allow(unused_imports)]
 pub(crate) use crate::agg_core::exec::sift_host_current_mcxt;
-
-#[allow(dead_code)]
-unsafe extern "C" {
-    pub(crate) fn sift_host_pg_mcxt_delete(
-        cx: *mut sift_abi::HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_host_pg_mcxt_delete;
 
 use crate::f2::scope::common::sift_f2_rel_hash;
 

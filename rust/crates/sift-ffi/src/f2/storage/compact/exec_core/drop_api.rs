@@ -38,15 +38,15 @@ use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_has_pending;
 
 use super::pg_try::part_has_col_delta;
 use super::rust_deps::{sift_f2_pin_open, sift_fsm_reclaim, sift_manifest_find_entry};
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_vac_delay_point_try;
-const SEC_VARIANT_EXC: u16 = SiftSectionTag::SecVariantExc as u16;
-const SIFT_TTL_EXPIRED: c_int = 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_VARIANT_EXC;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_TTL_EXPIRED;
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
+use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_vac_delay_point_try;
 
 use crate::f2d_storage_ffi::stor_pg::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
 unsafe extern "C" {
-    fn sift_tbl_is_table(rel: *mut c_void) -> bool;
-
     #[link_name = "sift_manifest_read_range"]
     fn sift_manifest_read_range_raw(
         rel: *mut c_void,
@@ -55,6 +55,8 @@ unsafe extern "C" {
     ) -> CSiftManifestRead;
 
 }
+#[allow(unused_imports)]
+use crate::pg::externs::sift_tbl_is_table;
 
 #[inline]
 unsafe fn sift_f2_scope_refresh(rel: *mut c_void) -> c_int {

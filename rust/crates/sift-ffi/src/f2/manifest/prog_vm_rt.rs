@@ -39,10 +39,14 @@ use crate::r3_core_ffi::progress_ops::{
 const CENSUS_SAMPLE_PARTS: u64 = 16;
 const SIFT_UX_LINE: usize = 256;
 const SIFT_UX_QUANTITY: usize = 40;
-const SIFT_F2_PHASE_SAMPLE: c_int = 10;
-const SIFT_F2_PHASE_SCAN: c_int = 11;
-const SIFT_F2_PHASE_SCOPE: c_int = 13;
-const SIFT_JOB_NONE: c_int = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_JOB_NONE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F2_PHASE_SAMPLE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F2_PHASE_SCAN;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F2_PHASE_SCOPE;
 
 /* PG commands/progress.h constants */
 use crate::abi::consts::{
@@ -88,15 +92,8 @@ pub struct CSiftF2TableTrace {
     pub bytes_before: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftChunkRef {
-    off: u32,
-    len: u32,
-    enc: u16,
-    flags: u16,
-    nnonnull: u32,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 
 thread_local! {
     static VACUUM_TOTAL_BLOCKS: Cell<u32> = const { Cell::new(0) };
@@ -246,8 +243,15 @@ unsafe fn f2_census(rel: *mut c_void, deep: bool) -> Result<SiftF2Census, SiftEr
             super::mf_rt_read::read_range_inner(read_guard.as_ref(), None, None, false)?;
         for i in 0..mr.n.max(0) as usize {
             let ent = unsafe { &*mr.entries.add(i) };
-            let parts = super::mf_rt_aux::read_parts_vec(rel, ent, None, None, None, None)?
-                .unwrap_or_default();
+            let parts = super::mf_rt_aux::read_parts_vec(
+                rel,
+                unsafe { &*(ent as *const _ as *const sift_f2_manifest::SiftPartitionEntry) },
+                None,
+                None,
+                None,
+                None,
+            )?
+            .unwrap_or_default();
             if deep {
                 for (p, pd) in parts.iter().enumerate() {
                     let mut pa = SiftCoreF2PgArgs::default();

@@ -494,7 +494,7 @@ pub unsafe extern "C" fn sift_promo_prefix_infer(
             return false;
         }
         *out = CColPromo {
-            _head: 0,
+            col: 0,
             kind: SIFT_PROMO_PREFIX_INT,
             _b3: 0,
             _b4: 0,

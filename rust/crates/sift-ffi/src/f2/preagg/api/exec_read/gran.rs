@@ -699,7 +699,7 @@ pub(crate) unsafe fn patch_cd_section_exec(
                 max_seq: 0,
                 ncorrs: (*corr).ncorrs,
                 _pad1: 0,
-                corrs: (*corr).corrs,
+                corrs: (*corr).corrs.cast(),
                 payload: (*corr).payload,
                 payload_bytes: (*corr).payload_len,
                 _pad2: 0,

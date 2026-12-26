@@ -52,13 +52,17 @@ unsafe extern "C" {
     pub static mut sift_preagg_refresh_stats: [i64; 24];
     pub fn hash_bytes_uint32_extended(k: u32, seed: u64) -> u64;
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-    pub fn hash_bytes_extended(k: *const u8, keylen: core::ffi::c_int, seed: u64) -> u64;
-    pub fn MemoryContextMemAllocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
-    pub fn BufFileClose(file: *mut c_void);
-    #[cfg_attr(not(feature = "testing"), allow(dead_code))]
     pub fn BufFileTell(file: *mut c_void, fileno: *mut core::ffi::c_int, offset: *mut i64);
-    pub fn sift_cf2_rt_spin_op(op: u32, lock_ptr: *mut c_void);
 }
+#[allow(unused_imports)]
+pub use crate::pg::externs::BufFileClose;
+#[allow(unused_imports)]
+pub use crate::pg::externs::MemoryContextMemAllocated;
+#[cfg_attr(not(feature = "testing"), allow(dead_code))]
+#[allow(unused_imports)]
+pub use crate::pg::externs::hash_bytes_extended;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_cf2_rt_spin_op;
 
 #[inline]
 pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut c_void) {

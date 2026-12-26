@@ -39,22 +39,13 @@ use crate::f2d_storage_ffi::{err_from_buf, invalid_err, oom_err};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-const SEC_TRANSFORM_EVENT: u16 = SiftSectionTag::SecTransformEvent as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
 
 /// C-ABI mirror of `SiftPartMove` (`src/col/f2/part/format.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CSiftPartMove {
-    header_blk: u32,
-    _pad0: u32,
-    made: *mut CExtent,
-    nmade: c_int,
-    _pad1: c_int,
-    freed: *mut CExtent,
-    nfreed: c_int,
-    _pad2: c_int,
-}
+#[allow(unused_imports)]
+use crate::f2::storage::part::base::format_abi::CPartMove as CSiftPartMove;
 
 const _: () = assert!(core::mem::size_of::<CSiftPartMove>() == 40);
 
@@ -81,10 +72,10 @@ unsafe fn sift_part_move_tail(
         _pad0: r._pad0,
         made: r.made.cast(),
         nmade: r.nmade,
-        _pad1: r._pad1 as c_int,
+        _pad1: r._pad1,
         freed: r.freed.cast(),
         nfreed: r.nfreed,
-        _pad2: r._pad2 as c_int,
+        _pad2: r._pad2,
     }
 }
 

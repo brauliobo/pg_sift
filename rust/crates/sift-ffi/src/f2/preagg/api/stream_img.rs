@@ -39,7 +39,8 @@ use super::engine_v2::{
 use super::{CPreaggMergePart, CPreaggPriorImageRemap, CPreaggSectionOpener};
 use crate::r3_f2_pc_ffi::preagg_v2_stage::sift_preagg_build_fits;
 
-const SIFT_PAG_BUDGET_SLACK: u64 = 65_536;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_BUDGET_SLACK;
 use crate::f2::preagg::common::SIFT_PREAGG_PART;
 use crate::f2::preagg::common::SIFT_STAT_PREAGG_DICT_SORT_VALUES;
 

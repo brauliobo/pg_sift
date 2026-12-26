@@ -32,7 +32,8 @@ use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::{
 };
 use crate::r3_f2_gp_ffi::f2d_rust_hooks_e::{ScratchCx, open_maint_part};
 
-const SIFT_MAX_PART_LEVEL: u16 = 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::consts::{
     SEC_KLL, SIFT_F24_LOGICAL_LINEAGE, SIFT_H_COMMITTED_OLD, SIFT_PARTENTRY_HAS_COL_DELTA,
     SIFT_PARTENTRY_TAIL_BACKED,

@@ -235,14 +235,8 @@ pub struct CL0HeapRef {
 }
 
 /// C-ABI mirror of `SiftChainStamp` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct CChainStamp {
-    pub lsn: u64,
-    pub count: u64,
-    pub pages: u32,
-    pub _pad: [u32; 3],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::delvec::CChainStamp;
 
 /// C-ABI mirror of `SiftL0ShardDirData` (152 bytes).
 #[repr(C)]
@@ -261,26 +255,14 @@ pub struct CL0ShardDirData {
 }
 
 /// C-ABI mirror of `SiftPlanPartList` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPlanPartList {
-    pub _head: [u64; 2],
-    pub nparts: c_int,
-    pub _pad: u32,
-    pub parts: *mut CPartDesc,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
 pub use crate::f2::storage::col_delta::CF2KeyRange;
 
 /// C-ABI mirror of `SiftF2KeySet` (1816 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2KeySet {
-    pub n: c_int,
-    pub _pad: u32,
-    pub range: [CF2KeyRange; 16],
-    pub _tail: [u8; 1816 - 8 - 16 * 104],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::part::prune::CF2KeySet;
 
 /// C-ABI mirror of `Conflict` returned from C `find_staged`/`scan_published`.
 #[repr(C)]

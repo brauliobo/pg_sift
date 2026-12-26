@@ -53,9 +53,12 @@ pub use sift_abi::col::SIFT_COLT_VARLENA;
 pub use sift_abi::col::SIFT_COLTAG_NUMBER;
 pub use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 
-pub const SIFT_COL_SHAPE_RANGE: c_int = 1;
-pub const SIFT_COL_SHAPE_INET: c_int = 2;
-pub const SIFT_COL_MAX_LANES: usize = 3;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_COL_MAX_LANES;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_COL_SHAPE_INET;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_COL_SHAPE_RANGE;
 pub const SIFT_COL_ARRLEN_LANES: usize = 3;
 pub const SIFT_COL_ARR_NOIMAGE: c_int = 2;
 
@@ -63,7 +66,8 @@ pub const SIFT_COLW_NONE: c_int = 0;
 pub const SIFT_COLW_NONNULL: c_int = 2;
 pub const SIFT_COLW_SHAPE: c_int = 6;
 
-pub const SIFT_COL_SHAPE_PREDS: usize = 4;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_COL_SHAPE_PREDS;
 
 const _: () = assert!(size_of::<SiftColDef>() == 40);
 

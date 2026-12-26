@@ -51,20 +51,8 @@ const F2T_COLT_INT8: u8 = 4;
 const F2T_COLT_FLOAT8: u8 = 6;
 const F2T_COLK_SCALAR: u8 = 1;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CF2tColSchema {
-    pub ncols: c_int,
-    pub ngroups: c_int,
-    pub contain: bool,
-    pub wide: bool,
-    pub kinds: bool,
-    pub connected: bool,
-    pub coded: bool,
-    pub scoped: bool,
-    pub _pad: [u8; 2],
-    pub cols: *const CColDef,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
 
 #[repr(C)]
 struct CF2tRows {

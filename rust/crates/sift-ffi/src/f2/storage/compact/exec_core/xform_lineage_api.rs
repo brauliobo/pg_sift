@@ -43,8 +43,9 @@ use super::xform_log_api::{
 
 const SIFT_CLNG_GRANULE_CONCAT: u16 = 1u16 << 2;
 const SIFT_XFORM_F_EXACT_RUNS: u16 = 1u16 << 3;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::consts::SIFT_F24_LOGICAL_LINEAGE;
-const SEC_TRANSFORM_EVENT: u16 = SiftSectionTag::SecTransformEvent as u16;
 
 use super::rust_deps::{sift_f2_store_open, sift_part_open_desc};
 use crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_granule_rows;

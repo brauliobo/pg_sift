@@ -30,19 +30,27 @@ use crate::agg_core::consts::SIFT_CLAUSE_MAX_PREDS;
 
 // `SiftPredOp` (`src/agg/filter/eval.h`).
 const SPO_EQ: u32 = 0;
-const SPO_NE: u32 = 1;
-const SPO_GT: u32 = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_GT;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_NE;
 const SPO_GE: u32 = 5;
-const SPO_IN: u32 = 6;
-const SPO_IS_NULL: u32 = 7;
-const SPO_NOT_NULL: u32 = 8;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_IN;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_IS_NULL;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_NOT_NULL;
 const SPO_NOT_IN: u32 = 9;
 const SPO_LIKE: u32 = 10;
 
 // `SiftPredKind` (`src/agg/filter/eval.h`).
-const SPK_INT: u32 = 0;
-const SPK_F64: u32 = 1;
-const SPK_STR: u32 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SPK_F64;
+#[allow(unused_imports)]
+use crate::abi::consts::SPK_INT;
+#[allow(unused_imports)]
+use crate::abi::consts::SPK_STR;
 const SPK_NUM: u32 = 3;
 const SPK_WIDE: u32 = 4;
 

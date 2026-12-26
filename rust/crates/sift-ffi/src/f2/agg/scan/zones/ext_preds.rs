@@ -31,20 +31,30 @@ use crate::r3_f2_pc_ffi::pg_rs_call;
 use crate::r3_f2as_ffi::{err_failed, err_status};
 
 use crate::abi::SIFT_AGG_BQ_RELID;
-const TEXT_EQUAL_OPERATOR: u32 = 98;
-const BT_LESS_STRATEGY: c_int = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::BT_GREATER_STRATEGY;
+#[allow(unused_imports)]
+use crate::abi::consts::BT_LESS_STRATEGY;
+#[allow(unused_imports)]
+use crate::abi::consts::TEXT_EQUAL_OPERATOR;
 use crate::f2::agg::consts::BT_EQUAL_STRATEGY;
-const BT_GREATER_STRATEGY: c_int = 5;
-const SK_SEARCHARRAY: c_int = 0x0020;
+#[allow(unused_imports)]
+use crate::f2::consts::SK_SEARCHARRAY;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JB_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JF8_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JHELD_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JINT_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JTEXT_VATT;
 use crate::f2::agg::consts::SIFT_AGG_JVIRT_SPAN;
 use crate::f2::agg::consts::SIFT_AGG_JVIRT_VATT;
-const SIFT_AGG_JTEXT_VATT: c_int = SIFT_AGG_JVIRT_VATT + SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JF8_VATT: c_int = SIFT_AGG_JVIRT_VATT + 2 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JB_VATT: c_int = SIFT_AGG_JVIRT_VATT + 3 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JHELD_VATT: c_int = SIFT_AGG_JVIRT_VATT + 5 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JINT_VATT: c_int = SIFT_AGG_JVIRT_VATT + 6 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JMEMBER_VATT: c_int = SIFT_AGG_JVIRT_VATT + 7 * SIFT_AGG_JVIRT_SPAN;
 
 #[inline]
 const fn is_text_type(t: u32) -> bool {

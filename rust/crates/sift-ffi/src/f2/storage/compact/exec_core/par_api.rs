@@ -57,15 +57,8 @@ struct CSiftParCommon {
 }
 
 /// C-ABI mirror of `SiftParLeader` (`src/core/parbuild.h`, 56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CSiftParLeader {
-    pcxt: *mut c_void,
-    _pad0: [u64; 2],
-    shared: *mut c_void,
-    parts: *mut c_void,
-    _tail: [u64; 2],
-}
+#[allow(unused_imports)]
+use crate::sys::crt::host::pg_syms::CSiftParLeader;
 
 /// C-ABI mirror of `CompactParShared` (aligned to 8; followed by `nin` `CSiftPartDesc`
 /// + `nin` `u32` + MAXALIGN + `total` `CGranuleDesc` + `total` `u16`).

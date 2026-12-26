@@ -50,13 +50,16 @@ use crate::r3_f2as_ffi::{err_failed, finish_out};
 
 use crate::abi::SAGG_J_LEFT_EQUI;
 use crate::abi::SAGG_SRC_ATTR;
+#[allow(unused_imports)]
+use crate::abi::consts::SAGG_J_RANGE_SMALL;
 use crate::f2::agg::consts::SAGG_SRC_DIM;
 use crate::f2::agg::consts::SAGG_SRC_ELEM;
 use crate::f2::agg::consts::SIFT_AGG_JOINED_DIM;
-const SAGG_J_RANGE_SMALL: u32 = 5;
 use crate::f2::agg::consts::SVD_PG_EXPR;
-const SIFT_PREAGG_GRANULE: u32 = 1;
-const SIFT_PREAGG_PART: u32 = 0;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_GRANULE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_PART;
 const SIFT_PREAGG_RAW_ROW_ELEMS: f64 = 2.5;
 use crate::f2::agg::consts::SIFT_DATEBIN_DAY;
 use crate::f2::agg::consts::SIFT_DATEBIN_MONTH;

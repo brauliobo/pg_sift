@@ -17,10 +17,12 @@ use crate::table::f2::leaf::{
     tbl_call, tbl_q_cstr,
 };
 
-const SIFT_FORMAT2_MAJOR: u16 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_FORMAT2_MAJOR;
 const ACCESS_SHARE_LOCK: i64 = 1;
 const ACCESS_EXCL_LOCK: i64 = 8;
-const ACL_MAINTAIN: u64 = 1 << 14;
+#[allow(unused_imports)]
+use crate::abi::consts::ACL_MAINTAIN;
 const SIFT_FMT_EMPTY: u64 = 0;
 
 use crate::r3_core_ffi::meta_peek::sift_new_relation_format_major;

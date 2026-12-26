@@ -12,8 +12,10 @@ use crate::table::common::{
     R3_ERR_DEPENDENT_OBJECTS, R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str, err_from_buf, raise_pg_err,
 };
 
-const SIFT_SCHEMA_EXT_PROMO: u16 = 0x0100;
-const SIFT_SCHEMA_EXT_ATTNUM: u16 = 0x0400;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SCHEMA_EXT_ATTNUM;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SCHEMA_EXT_PROMO;
 
 const SIFT_COL_PROMO_SIZE: usize = 8;
 const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;

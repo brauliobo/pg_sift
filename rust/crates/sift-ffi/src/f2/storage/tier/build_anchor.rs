@@ -16,35 +16,23 @@ use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err};
 use crate::ffi_guard;
 
 const SIFT_EPOCH_NULL: i64 = i64::MIN;
-const SIFT_TIER_OK: c_int = 0;
-const SIFT_TIER_E_NOT_FOUND: c_int = 6;
-const SIFT_TIER_E_CORRUPT: c_int = 7;
-const SIFT_TIER_E_MISMATCH: c_int = 8;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_TIER_E_CORRUPT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_TIER_E_MISMATCH;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_TIER_E_NOT_FOUND;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_TIER_OK;
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 const TIER_REF_SIZE: usize = 96;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CLoserNode {
-    pub cursor_idx: i32,
-    pub _pad: i32,
-    pub epoch: i64,
-    pub key_hi: u64,
-    pub key_lo: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::build::core::stage_abi::CLoserNode;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CLoserTree {
-    pub k: c_int,
-    pub k_pow2: c_int,
-    pub tree: *mut CLoserNode,
-    pub cursors: *mut *mut c_void,
-    pub cut: *const c_void,
-    pub keys_cover_order: bool,
-    pub _pad: [u8; 7],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::build::core::stage_abi::CLoserTree;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -93,7 +81,7 @@ unsafe fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_
     // SAFETY: `b.cursor_idx` is valid.
     let cb = unsafe { *lt.cursors.add(b.cursor_idx as usize) };
     // SAFETY: compares cursor tail keys.
-    unsafe { sift_f2d_stage_cursor_cmp_tail(ca, cb, lt.keys_cover_order) }
+    unsafe { sift_f2d_stage_cursor_cmp_tail(ca.cast(), cb.cast(), lt.keys_cover_order) }
 }
 
 unsafe fn cursor_epoch_id(
@@ -198,7 +186,7 @@ pub unsafe extern "C" fn sift_loser_tree_create(
     let ltr = unsafe { &mut *lt };
     ltr.k = k;
     ltr.k_pow2 = kp2 as c_int;
-    ltr.cursors = cursors;
+    ltr.cursors = cursors.cast();
     ltr.keys_cover_order = keys_cover_order;
     ltr.cut = cut;
     ltr.tree = tree;
@@ -237,7 +225,7 @@ pub unsafe extern "C" fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c
     let idx = unsafe { (*ltr.tree).cursor_idx };
     if idx >= 0 {
         // SAFETY: `idx < ltr.k`.
-        unsafe { *ltr.cursors.add(idx as usize) }
+        unsafe { (*ltr.cursors.add(idx as usize)).cast() }
     } else {
         ptr::null_mut()
     }
@@ -274,7 +262,7 @@ pub unsafe extern "C" fn sift_rs_loser_tree_advance(
         let mut has_next = false;
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: advances winning cursor under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_stage_cursor_advance_try(cur, &mut has_next, &mut eb) };
+        let st = unsafe { sift_f2d_stage_cursor_advance_try(cur.cast(), &mut has_next, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }

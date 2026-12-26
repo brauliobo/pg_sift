@@ -108,7 +108,6 @@ fn decode_column(
                 p: ptr::null(),
                 len: 0,
                 isnull: true,
-                _pad: [0; 3],
             };
             m
         ];
@@ -131,7 +130,6 @@ fn decode_column(
                 p,
                 len: sl,
                 isnull: p.is_null(),
-                _pad: [0; 3],
             };
             d.tv[ru] = 0;
         }
@@ -179,7 +177,6 @@ fn decode_column(
                 p: ptr::null(),
                 len: 0,
                 isnull: true,
-                _pad: [0; 3],
             };
             m
         ];
@@ -317,7 +314,7 @@ fn add_granule_rows(
             if constant {
                 let fill_c = if pc < 0 {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { &*(*remap).missing.add(c) }
+                    unsafe { &*(*remap).missing.cast::<CCell>().add(c) }
                 } else {
                     &null_cell
                 };
@@ -380,7 +377,7 @@ fn add_granule_rows(
                 reserve_elems(rb, c, cur_nelem as u64 + total as u64)?;
                 if pc < 0 {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let miss = unsafe { &*(*remap).missing.add(c) };
+                    let miss = unsafe { &*(*remap).missing.cast::<CCell>().add(c) };
                     for i in 0..total as usize {
                         set_cell(rb, cur_nelem as usize + i, c, miss)?;
                     }

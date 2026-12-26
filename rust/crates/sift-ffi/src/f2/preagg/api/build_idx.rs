@@ -95,15 +95,17 @@ use super::build_cd::{sift_preagg_try_fold_cd_delta, sift_preagg_try_fold_dv_del
 use super::build_cube::sift_preagg_build_cube_exec;
 use super::cd_stamp::sift_preagg_cd_serialize;
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_GLOBAL;
 use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
 use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
 use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
 use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
-const SIFT_DERIVED_BATCH_DV: u32 = 256;
-use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
-const SIFT_PREAGG_GLOBAL: c_int = 2;
 use crate::f2::preagg::common::SIFT_LDEP_HDR_HAS_RDEP;
+use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
 
 use crate::f2::preagg::common::sift_manifest_new_gen;
 #[allow(dead_code)]

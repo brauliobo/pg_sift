@@ -25,7 +25,8 @@ use super::rank_tail::{
 };
 use crate::r3_f1_ws_ffi::scan::check_status;
 
-const MAX_ALLOC_SIZE: usize = 0x3fff_ffff;
+#[allow(unused_imports)]
+use crate::abi::consts::MAX_ALLOC_SIZE;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

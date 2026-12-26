@@ -44,11 +44,13 @@ use crate::f2d_storage_ffi::abi_structs::{CSiftDerivedListHdr, CSiftPart, CSiftP
 use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, invalid_err, oom_err, unsupported_err};
 use crate::ffi_guard;
 
-const SIFT_PREAGG_MAGIC: u32 = 843_530_576;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_MAGIC;
 const SIFT_PREAGG_VERSION: u16 = 5;
 const SIFT_PREAGG_SOA_VERSION: u16 = 8;
 const SIFT_PREAGG_SEEK_VERSION: u16 = 9;
-const SIFT_DERIVED_MAGIC: u32 = 1_414_745_156;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_MAGIC;
 const SIFT_DERIVED_HDR_SIZE: usize = 168;
 const SIFT_PREAGG_HDR_SIZE: usize = 32;
 

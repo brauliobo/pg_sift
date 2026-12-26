@@ -22,7 +22,8 @@ use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
 use super::pg_try::{CSiftCompactChain, CSiftCompactGroup};
 
-const SEC_DERIVED_LIST: u16 = SiftSectionTag::SecDerivedList as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DERIVED_LIST;
 
 /// Partial C-ABI mirror of `SiftDerivedListBuildView` (280 bytes; fields accessed here).
 #[repr(C)]

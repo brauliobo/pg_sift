@@ -50,19 +50,25 @@ use super::plan::SiftPreaggPlan;
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;
 
-use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
-const SIFT_PREAGG_GLOBAL: c_int = 2;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-const SIFT_DERIVED_GLOBAL_GEN: u64 = u64::MAX;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_GLOBAL_GEN;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_GLOBAL;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PSTREAM_MERGE_ONLY;
 use crate::f2::preagg::common::SIFT_DERIVED_CONTRIB_GEN_BASE;
 use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
-const SIFT_DERIVED_BATCH_DV: u32 = 1u32 << 8;
+use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
+use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
-const SIFT_PSTREAM_MERGE_ONLY: u32 = 1u32 << 2;
+use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
 const SIFT_SEC_FLAG_INLINE: u16 = 1u16 << 1;
-const SEC_PREAGG: u16 = 0x0201;
-const SEC_PREAGG_ROLLUP: u16 = 0x0203;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_PREAGG;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_PREAGG_ROLLUP;
 
 const SIFT_GLOBAL_DROP: c_int = 0;
 const SIFT_GLOBAL_REUSE: c_int = 1;

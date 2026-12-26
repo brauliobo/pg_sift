@@ -34,12 +34,13 @@ use crate::r3_f2_gp_ffi::uniq_ffi::{
     sift_r3_uniq_stage_flush_try, sift_r3_uniq_xid_is_current, uniq_bloom_tag,
 };
 
+pub(super) use crate::abi::SIFT_BUDGET_MAINT_MEM;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SNAPSHOT_DIRTY;
 pub(super) use crate::f2::storage::abi::consts::BTEQUAL_STRATEGY;
 pub(super) use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
 pub(super) use crate::f2::storage::abi::consts::SK_ISNULL;
 use crate::f2::storage::abi::consts::SK_SEARCHNULL;
-pub(super) const SNAPSHOT_DIRTY: i32 = 4;
-pub(super) use crate::abi::SIFT_BUDGET_MAINT_MEM;
 
 pub(super) unsafe fn du_drop_fetch_slot(fetch: *mut c_void, slot: *mut c_void) {
     let mut er = SiftF2DuReq::default();

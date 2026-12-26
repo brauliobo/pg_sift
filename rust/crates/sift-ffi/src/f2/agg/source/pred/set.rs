@@ -15,9 +15,8 @@ use super::*;
 use sift_abi::SiftErrBuf;
 
 #[cfg(feature = "testing")]
-unsafe extern "C" {
-    fn sift_f2e_pg_totals_phase_visit(which: c_int);
-}
+#[allow(unused_imports)]
+use crate::pg::externs::sift_f2e_pg_totals_phase_visit;
 
 #[cfg(feature = "testing")]
 #[inline]

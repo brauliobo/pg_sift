@@ -337,25 +337,10 @@ unsafe extern "C" {
     pub fn MemoryContextAlloc(a0: *mut core::ffi::c_void, a1: usize) -> *mut core::ffi::c_void;
     pub fn MemoryContextAllocHuge(a0: *mut core::ffi::c_void, a1: usize) -> *mut core::ffi::c_void;
     pub fn MemoryContextAllocZero(a0: *mut core::ffi::c_void, a1: usize) -> *mut core::ffi::c_void;
-    pub fn MemoryContextDelete(a0: *mut core::ffi::c_void);
-    pub fn MemoryContextMemAllocated(a0: *mut core::ffi::c_void, a1: bool) -> usize;
-    pub fn MemoryContextRegisterResetCallback(
-        a0: *mut core::ffi::c_void,
-        a1: *mut core::ffi::c_void,
-    );
-    pub fn MemoryContextReset(a0: *mut core::ffi::c_void);
-    pub fn UnlockRelationOid(a0: u32, a1: core::ffi::c_int);
-    pub fn UnregisterSnapshot(a0: *mut core::ffi::c_void);
     pub fn bms_add_member(
         a0: *mut core::ffi::c_void,
         a1: core::ffi::c_int,
     ) -> *mut core::ffi::c_void;
-    pub fn bms_is_member(a0: core::ffi::c_int, a1: *const core::ffi::c_void) -> bool;
-    pub fn bms_next_member(a0: *const core::ffi::c_void, a1: core::ffi::c_int) -> core::ffi::c_int;
-    pub fn index_close(a0: *mut core::ffi::c_void, a1: core::ffi::c_int);
-    pub fn sift_col_delta_part_map_free(a0: *mut core::ffi::c_void);
-    pub fn sift_crc32c(a0: *const core::ffi::c_void, a1: usize) -> u32;
-    pub fn sift_manifest_new_gen(a0: *mut core::ffi::c_void, a1: u32) -> u64;
     pub fn sift_manifest_read_parts(
         a0: *mut core::ffi::c_void,
         a1: *const core::ffi::c_void,
@@ -367,6 +352,30 @@ unsafe extern "C" {
         a2: u32,
     );
 }
+#[allow(unused_imports)]
+pub use crate::abi::externs::MemoryContextDelete;
+#[allow(unused_imports)]
+pub use crate::pg::externs::MemoryContextMemAllocated;
+#[allow(unused_imports)]
+pub use crate::pg::externs::MemoryContextRegisterResetCallback;
+#[allow(unused_imports)]
+pub use crate::pg::externs::MemoryContextReset;
+#[allow(unused_imports)]
+pub use crate::pg::externs::UnlockRelationOid;
+#[allow(unused_imports)]
+pub use crate::pg::externs::UnregisterSnapshot;
+#[allow(unused_imports)]
+pub use crate::pg::externs::bms_is_member;
+#[allow(unused_imports)]
+pub use crate::pg::externs::bms_next_member;
+#[allow(unused_imports)]
+pub use crate::pg::externs::index_close;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_col_delta_part_map_free;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_crc32c;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_manifest_new_gen;
 
 #[allow(dead_code)]
 pub use crate::col::gran::tramps_b::{
@@ -399,38 +408,56 @@ pub unsafe fn sift_part_read_granule_into(
 }
 
 // Deduplicated domain constants.
-pub const ACCESS_SHARE_LOCK: core::ffi::c_int = 1;
+#[allow(unused_imports)]
+pub use crate::abi::consts::ACCESS_SHARE_LOCK;
 pub const DERIVED_DICT_BYTES: usize = 32 << 20;
 pub const DERIVED_LOOKUP_HEAP_PAGES: u32 = 1024;
-pub const FIRST_LOW_INVALID_HEAP_ATTNUM: core::ffi::c_int = -7;
+#[allow(unused_imports)]
+pub use crate::f2::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
 pub const GUARD_ARMED_OFF: usize = 1392;
-pub const NO_LOCK: core::ffi::c_int = 0;
-pub const SIFT_AM_PREAGG: core::ffi::c_int = 6;
+#[allow(unused_imports)]
+pub use crate::abi::consts::NO_LOCK;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_AM_PREAGG;
 pub const SIFT_AM_PROJ: core::ffi::c_int = 5;
-pub const SIFT_AM_SCOPE: core::ffi::c_int = 7;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_AM_SCOPE;
 pub const SIFT_CLNG_GRANULE_CONCAT: u32 = 1u32 << 2;
 pub const SIFT_CLNG_GRANULE_MAP: u32 = 1u32 << 1;
-pub const SIFT_CLNG_GRAN_EXACT: u32 = 1u32 << 0;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_CLNG_GRAN_EXACT;
 pub const SIFT_DDEFER_BUDGET: u16 = 1u16 << 0;
 pub const SIFT_DDEFER_LOCK_WAITER: u16 = 2;
-pub const SIFT_DERIVED_BASE_DICT_REF: u32 = 1u32 << 3;
-pub const SIFT_DERIVED_BATCH_CD: u32 = 4096;
-pub const SIFT_DERIVED_BUILDING: u8 = 1;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_BASE_DICT_REF;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_BATCH_CD;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_BUILDING;
 pub const SIFT_DERIVED_CONTRIB_GEN_BASE: u64 = 1u64 << 62;
 pub const SIFT_DERIVED_DETACHED: u8 = 3;
 pub const SIFT_DERIVED_DIAG_HAS_DIRTY: u16 = 1u16 << 0;
-pub const SIFT_DERIVED_GLOBAL_MEMBER: u32 = 1u32 << 2;
-pub const SIFT_DERIVED_GRANULE_LINKS: u8 = 3;
-pub const SIFT_DERIVED_HAS_WHERE_EXC: u32 = 1u32 << 1;
-pub const SIFT_DERIVED_LIST_BYPASS_ONLY: u16 = 1;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_GLOBAL_MEMBER;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_GRANULE_LINKS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_HAS_WHERE_EXC;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_LIST_BYPASS_ONLY;
 pub const SIFT_DERIVED_LIST_REFS: u16 = 2;
 pub const SIFT_DERIVED_LOOKUP_REFS: u32 = 128;
 pub const SIFT_DERIVED_PART_ID: u32 = 1;
-pub const SIFT_DERIVED_PART_PARTIALS: u32 = 1u32 << 11;
-pub const SIFT_DERIVED_READY: u8 = 2;
-pub const SIFT_DERIVED_RETAINED: u32 = 1024;
-pub const SIFT_DERIVED_SRC_PATCHED: u32 = 32;
-pub const SIFT_DERIVED_UNSETTLED_DV: u32 = 64;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_PART_PARTIALS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_READY;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_RETAINED;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_SRC_PATCHED;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_UNSETTLED_DV;
 pub const SIFT_DICT_KIND_STR: core::ffi::c_int = 0;
 pub const SIFT_DPART_LINEAGE: core::ffi::c_int = 4;
 pub const SIFT_DPART_REBUILD: core::ffi::c_int = 5;
@@ -445,7 +472,8 @@ pub const SIFT_F21_PREAGG_GRANULE_RANGES: u64 = 1_048_576;
 pub const SIFT_F23_DERIVED_DIR_V3: u64 = 1_073_741_824;
 pub const SIFT_F24_DERIVED_PAYLOAD_SLICES: u64 = 137_438_953_472;
 pub const SIFT_F25_DERIVED_EPOCH_TREE: u64 = 576_460_752_303_423_488;
-pub const SIFT_F2_HOST_TABLE: core::ffi::c_int = 1;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_F2_HOST_TABLE;
 pub const SIFT_FSM_QUEUE_CAP: usize = 505;
 pub const SIFT_LDEP_HDR_HAS_RDEP: u16 = 1u16 << 2;
 pub const SIFT_LOOKUP_BUSY: core::ffi::c_int = 1;
@@ -462,20 +490,29 @@ pub const SIFT_MSTEP_MORE: core::ffi::c_int = 1;
 pub const SIFT_PAG_COND_VERSION: u16 = 1;
 pub const SIFT_PAG_HAS_PACKED_DIST: u32 = 1u32 << 3;
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub const SIFT_PAG_NBINS: usize = 5;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PAG_NBINS;
 pub const SIFT_PCOND_EQ: u8 = 1;
 pub const SIFT_PCOND_ISNULL: u8 = 7;
 pub const SIFT_PCOND_NOTNULL: u8 = 8;
 pub const SIFT_PCOND_VAL_I64: u8 = 1;
-pub const SIFT_PDIM_MONTH: u8 = 4;
-pub const SIFT_PMEAS_F4: u8 = 3;
-pub const SIFT_PMEAS_F8: u8 = 4;
-pub const SIFT_PMEAS_INT64: u8 = 1;
-pub const SIFT_PMEAS_NUM64: u8 = 2;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PDIM_MONTH;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PMEAS_F4;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PMEAS_F8;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PMEAS_INT64;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PMEAS_NUM64;
 pub const SIFT_PREAGG_GRANULE: core::ffi::c_int = 1;
-pub const SIFT_PREAGG_MAX_DIMS: usize = 16;
-pub const SIFT_PREAGG_MAX_DIST: usize = 8;
-pub const SIFT_PREAGG_MAX_MEAS: usize = 16;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PREAGG_MAX_DIMS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PREAGG_MAX_DIST;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PREAGG_MAX_MEAS;
 pub const SIFT_PREAGG_MAX_SKETCHES: usize = 16;
 pub const SIFT_PREAGG_PART: core::ffi::c_int = 0;
 pub const SIFT_ROCOMPAT_SCOPE_BASE_ROWS: u64 = 1024;
@@ -491,13 +528,8 @@ pub const STR_POOL_BYTES: usize = 16 << 20;
 pub const UNCOMMITTED_GUARD_BYTES: usize = 1400;
 
 // Deduplicated domain structs.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct PgMcxtCallback {
-    pub func: Option<unsafe extern "C" fn(*mut core::ffi::c_void)>,
-    pub arg: *mut core::ffi::c_void,
-    pub next: *mut core::ffi::c_void,
-}
+#[allow(unused_imports)]
+pub use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

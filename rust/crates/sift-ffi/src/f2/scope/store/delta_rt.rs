@@ -23,19 +23,21 @@ use super::over_core::CSiftMeasMask;
 use super::pg_leaf::{sift_pg_mcxt_switch, sift_pg_part_section, sift_pg_rel_locator_hash};
 use super::structs::{CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
 
-const SEC_TID_HASH: u16 = 259;
-pub(crate) const SIFT_SMETA_ENTITY_MONTH: u32 = 1 << 15;
-pub(crate) const SIFT_SMETA_EM_DAY_MASKS: u32 = 1 << 25;
-pub(crate) const SIFT_F2S_SRC_PART: u32 = 0x8000_0000;
-pub(crate) const SIFT_F2S_SRC_CACHED_SLAB: u32 = 0x4000_0000;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_TID_HASH;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_F2S_SRC_PART;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_EM_DAY_MASKS;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
 
 pub(crate) use sift_cache_room as sift_pg_cache_room;
 
-#[allow(dead_code)]
-unsafe extern "C" {
-    pub(crate) fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-
-}
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_host_pg_mcxt_reset;
 
 #[allow(dead_code)]
 #[inline]

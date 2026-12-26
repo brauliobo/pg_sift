@@ -23,11 +23,13 @@ use crate::c_host::{sift_host_alloc, sift_host_free};
 #[cfg(feature = "host-pg")]
 const LZ4_MAX_INPUT_SIZE: usize = 0x7E00_0000;
 #[cfg(feature = "host-pg")]
-const SIFT_ZSTD_DICT_MIN_BYTES: usize = 1024;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ZSTD_DICT_MIN_BYTES;
 #[cfg(feature = "host-pg")]
 const SIFT_ZSTD_DICT_MIN_SAMPLES: c_uint = 64;
 #[cfg(feature = "host-pg")]
-const SIFT_ZSTD_L2_LEVEL: c_int = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ZSTD_L2_LEVEL;
 #[cfg(feature = "host-pg")]
 const ZSTD_RESET_SESSION_AND_PARAMETERS: c_int = 3;
 #[cfg(feature = "host-pg")]
@@ -223,9 +225,11 @@ impl ZstdTls {
 
 #[cfg(all(feature = "host-pg", target_os = "linux"))]
 unsafe extern "C" {
-    fn getpid() -> c_int;
     fn gettid() -> c_int;
 }
+#[cfg(all(feature = "host-pg", target_os = "linux"))]
+#[allow(unused_imports)]
+use crate::abi::externs::getpid;
 
 #[cfg(all(feature = "host-pg", target_os = "macos"))]
 unsafe extern "C" {

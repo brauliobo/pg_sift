@@ -268,7 +268,10 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
                 let p = &*parts.part.add(i);
                 let seg = *parts.part_seg.add(i) as usize;
                 let pdel = *parts.seg_pdel.add(seg);
-                let meets_pend = sift_proj_part_meets_pend(p, pdel.cast());
+                let meets_pend = sift_proj_part_meets_pend(
+                    (p as *const crate::f2::storage::abi::structs::CSiftPartDesc).cast(),
+                    pdel.cast(),
+                );
                 let seg_has_pdel_and_cd =
                     !pdel.is_null() && (*(*plan).tails.add(seg)).has_col_delta;
                 cands.push(VisiblePartCand {
@@ -283,7 +286,7 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
             let mut kept = vec![0u32; n];
             let nkept = select_and_sort_visible_parts(&cands, att_bloom, heap != base, &mut kept);
             for (i, &idx) in kept[..nkept].iter().enumerate() {
-                *clean.add(i) = parts.part.add(idx as usize);
+                *clean.add(i) = parts.part.add(idx as usize).cast();
                 *cd_bloom.add(i) = *parts.cd_bloom.add(idx as usize);
             }
             CSiftPreaggVisibleParts {

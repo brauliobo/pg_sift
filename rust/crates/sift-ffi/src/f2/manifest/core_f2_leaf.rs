@@ -61,7 +61,6 @@ unsafe extern "C" {
         data_io: *mut *mut c_void,
     ) -> *mut c_void;
     pub fn sift_cf2_rt_proc_info(max_slots: *mut c_int, my_slot: *mut c_int);
-    pub fn sift_cf2_rt_spin_op(op: u32, lock_ptr: *mut c_void);
     pub fn sift_cf2_rt_tranche_op(reg: bool, id: c_int, name: *const c_char) -> c_int;
     pub fn sift_cf2_rt_xlog_crit(
         op: u32,
@@ -87,7 +86,6 @@ unsafe extern "C" {
     pub fn sift_cf2_rt_xlog_desc_append(buf: *mut c_void, s: *const c_char);
     pub fn sift_manifest_publish_unlock(publish: CSiftManifestPublish);
     pub fn sift_blk_share_now(buf: i32) -> bool;
-    pub fn sift_fsm_scanned_here(rel: *mut c_void) -> bool;
     pub fn sift_f2_maintenance_busy(rel: *mut c_void) -> bool;
     pub fn sift_vm_rmgr_active() -> bool;
 
@@ -97,22 +95,34 @@ unsafe extern "C" {
     pub static NBuffers: i32;
     pub static max_standby_streaming_delay: c_int;
     pub static mut InterruptHoldoffCount: u32;
-    pub fn MemoryContextReset(cx: *mut HostMemCtx);
-    pub fn MemoryContextDelete(cx: *mut HostMemCtx);
-    pub fn MemoryContextMemAllocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
-    pub fn UnlockRelation(rel: *mut c_void, lockmode: c_int);
-    pub fn UnlockRelationOid(relid: u32, lockmode: c_int);
     pub fn CheckRelationLockedByMe(rel: *mut c_void, lockmode: c_int, orstronger: bool) -> bool;
-    pub fn ReadNextFullTransactionId() -> u64;
-    pub fn hash_bytes_extended(k: *const u8, keylen: c_int, seed: u64) -> u64;
     pub fn GenericXLogAbort(state: *mut c_void);
     pub fn FreeAccessStrategy(bas: *mut c_void);
     pub fn pgstat_progress_start_command(cmdtype: c_int, relid: u32);
     pub fn pgstat_progress_end_command();
 
     /* Direct non-throwing sift C helpers in other shards */
-    pub fn sift_xid_unassignable() -> bool;
 }
+#[allow(unused_imports)]
+pub use crate::abi::externs::MemoryContextDelete;
+#[allow(unused_imports)]
+pub use crate::pg::externs::MemoryContextMemAllocated;
+#[allow(unused_imports)]
+pub use crate::pg::externs::MemoryContextReset;
+#[allow(unused_imports)]
+pub use crate::pg::externs::ReadNextFullTransactionId;
+#[allow(unused_imports)]
+pub use crate::pg::externs::UnlockRelation;
+#[allow(unused_imports)]
+pub use crate::pg::externs::UnlockRelationOid;
+#[allow(unused_imports)]
+pub use crate::pg::externs::hash_bytes_extended;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_cf2_rt_spin_op;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_fsm_scanned_here;
+#[allow(unused_imports)]
+pub use crate::pg::externs::sift_xid_unassignable;
 
 pub use crate::pg::externs::{
     BufFileClose, BufferGetBlockNumber, GetCurrentSubTransactionId, GetCurrentTimestamp,

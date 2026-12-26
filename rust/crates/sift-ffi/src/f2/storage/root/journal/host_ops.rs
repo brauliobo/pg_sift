@@ -21,7 +21,8 @@ use crate::guard::run_ffi;
 use crate::r3_f2_pc_ffi::pg_alloc_cur;
 
 const SIFT_KJ_SHM_SLOTS: usize = 256;
-const PG_CACHE_LINE_SIZE: usize = 128;
+#[allow(unused_imports)]
+use crate::abi::consts::PG_CACHE_LINE_SIZE;
 const DEPENDENCY_NORMAL: c_char = b'n' as c_char;
 const RELKIND_INDEX: c_char = b'i' as c_char;
 
@@ -40,14 +41,8 @@ struct SiftJrnlShmTable {
     slots: [SiftJrnlShmSlot; SIFT_KJ_SHM_SLOTS],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CDependEdge {
-    rel: u32,
-    rel_subid: i32,
-    subid: i32,
-    deptype: c_char,
-}
+#[allow(unused_imports)]
+use crate::abi::pg_types::CDependEdge;
 
 static JL_TEST_HEAP_FETCHES: AtomicU64 = AtomicU64::new(0);
 static JL_TEST_MAP_HASHES: AtomicU64 = AtomicU64::new(0);
@@ -479,7 +474,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
             for j in 0..nce {
                 let ce = *cedges.add(j);
                 if ce.deptype != DEPENDENCY_NORMAL
-                    || ce.subid != 0
+                    || ce.other_subid != 0
                     || ce.rel_subid != 0
                     || ce.rel == journal_oid
                 {
@@ -565,7 +560,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
                 };
                 for j in 0..ne {
                     let e = *edges.add(j);
-                    if e.deptype != DEPENDENCY_NORMAL || e.subid != 0 || e.rel_subid != 0 {
+                    if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0 {
                         continue;
                     }
                     let mut dc = F2rCall::new()
@@ -622,7 +617,7 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
         let mut n: c_int = 0;
         for i in 0..ne {
             let e = *edges.add(i);
-            if e.deptype != DEPENDENCY_NORMAL || e.subid != 0 || e.rel_subid != 0 {
+            if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0 {
                 continue;
             }
             let mut sc = F2rCall::new();

@@ -92,7 +92,8 @@ pub static sift_f2_scope_opt_stats: SyncOptStats = SyncOptStats(core::cell::Unsa
     },
 ));
 
-const MAXIMUM_ALIGNOF: u64 = 8;
+#[allow(unused_imports)]
+use crate::abi::consts::MAXIMUM_ALIGNOF;
 
 unsafe fn writer_init_one(
     w: *mut SiftOptStreamWriterC,

@@ -40,7 +40,8 @@ use crate::f2e_f2agg_ffi::pred::CColView;
 use crate::f2e_f2agg_ffi::scan_bridge::CSiftTidIndexEntry;
 use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
 
-const SEC_ZONES: u16 = sift_f2_wire::tags::SiftSectionTag::SecZones as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_ZONES;
 use crate::f2_source::consts::{
     OFF_GRANS_AIO_BATCHES, OFF_GRANS_AIO_BLOCKS, OFF_GRANS_PRUNED_ZONE, OFF_PP_CD_MAP, OFF_PP_EXC,
     OFF_PP_NEXC, OFF_PP_NPATCH, OFF_PP_PATCH, OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_BRIDGE,

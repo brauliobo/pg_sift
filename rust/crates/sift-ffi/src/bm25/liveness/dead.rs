@@ -30,11 +30,11 @@ use crate::bm25::segment::{
     docmap_rs, docref_rs, load_sb_rs, seg_corrupt, seg_docs_next_rs, seg_docs_rs, seg_page_rs,
 };
 
+use super::api::sift_rs_r3_seg_live_rank;
 use super::core::{
     SIFT_DEAD_RECOUNT_PCT, delete_bits2, delete_ranks, grp_row, live2_rows_rs, live2_rs,
     seg_page_live_rs,
 };
-use super::ffi::sift_rs_r3_seg_live_rank;
 
 /* ---- Dead-posting table scan (`count_dead` / `sift_seg_refresh_dead`) ---- */
 

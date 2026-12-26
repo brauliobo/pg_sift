@@ -17,13 +17,8 @@ use core::mem::MaybeUninit;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-unsafe extern "C" {
-    fn sift_host_try_thunk(
-        thunk: unsafe extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+#[allow(unused_imports)]
+use crate::pg::externs::sift_host_try_thunk;
 
 /// Runs `f` inside `SIFT_HOST_TRY`, returning `Ok(val)` or `Err(status)` with
 /// `err` populated on a PG error.
@@ -35,19 +30,19 @@ pub(crate) unsafe fn host_try<T: Copy, F: FnOnce() -> T + Copy>(
     err: *mut SiftErrBuf,
     f: F,
 ) -> Result<T, SiftStatus> {
-    struct State<T, F> {
+    struct HostTryState<T, F> {
         f: F,
         out: MaybeUninit<T>,
     }
     unsafe extern "C" fn trampoline<T: Copy, F: FnOnce() -> T + Copy>(raw: *mut c_void) {
-        // SAFETY: `raw` points to stack-pinned `State<T, F>`; `F: Copy` guarantees zero `Drop` locals.
+        // SAFETY: `raw` points to stack-pinned `HostTryState<T, F>`; `F: Copy` guarantees zero `Drop` locals.
         unsafe {
-            let st = &mut *raw.cast::<State<T, F>>();
+            let st = &mut *raw.cast::<HostTryState<T, F>>();
             let func = st.f;
             st.out.write(func());
         }
     }
-    let mut st = State {
+    let mut st = HostTryState {
         f,
         out: MaybeUninit::<T>::uninit(),
     };

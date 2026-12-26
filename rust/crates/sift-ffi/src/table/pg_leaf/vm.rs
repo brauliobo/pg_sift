@@ -110,10 +110,13 @@ use crate::tbc_rest_ffi::tbl_vm_lease::{
     sift_tbl_vm_lease_inval_cb, sift_tbl_vm_lease_xact_cb,
 };
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_KNOWN;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_DELTA_ANCHOR_MAGIC;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_DELTA_ANCHOR_VER;
 use crate::table::common::SIFT_ROCOMPAT_TABLE_VM;
-const SIFT_COL_DELTA_ANCHOR_MAGIC: u32 = 0x4344_4C41;
-const SIFT_COL_DELTA_ANCHOR_VER: u16 = 1;
-const SIFT_CDLA_KNOWN: u16 = 0x1F;
 const SIFT_PAGE_HEADER_SIZE: usize = 24;
 use crate::table::common::SIFT_PART_CHANGE;
 const PG_SHARE_LOCK: c_int = 5;

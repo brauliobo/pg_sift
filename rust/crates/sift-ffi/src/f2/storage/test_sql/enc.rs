@@ -45,15 +45,16 @@ use crate::f2::storage::abi::consts::F2T_TIER_HOT_L0;
 pub(super) use crate::f2::storage::abi::consts::F2T_TIER_WARM_L1;
 const F2T_CHINT_LIST: u8 = 7;
 
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::F2T_VEC_WORDS;
 pub(super) use crate::f2::storage::abi::consts::F2T_VEC_LEN;
-pub(super) const F2T_VEC_WORDS: usize = F2T_VEC_LEN / 64;
 pub(super) use crate::f2::storage::abi::consts::F2T_VEC_PAD;
 
 #[repr(C)]
-struct CStrViewRaw {
-    len: u32,
-    prefix: [u8; 4],
-    tail_or_ptr: u64,
+pub(crate) struct CStrViewRaw {
+    pub len: u32,
+    pub prefix: [u8; 4],
+    pub tail_or_ptr: u64,
 }
 
 const WORDS: [&str; 16] = [

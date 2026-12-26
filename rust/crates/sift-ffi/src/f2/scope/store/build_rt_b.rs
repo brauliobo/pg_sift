@@ -388,7 +388,7 @@ unsafe fn build_one_summary(
     let storage = CScopeStorageFull {
         base: rel,
         summaries: rel,
-        _pad0: 0,
+        summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
     };
@@ -746,11 +746,19 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
     let mut applied = false;
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_pg_w6b_commit_scope_move(rel, &upd, &cur, mv.freed, mv.nfreed, &mut applied, eb)
+            sift_pg_w6b_commit_scope_move(
+                rel,
+                &upd,
+                &cur,
+                mv.freed.cast(),
+                mv.nfreed,
+                &mut applied,
+                eb,
+            )
         });
         if !applied {
             pg_rs_call(rel, |eb| {
-                sift_pg_w6a_fsm_release(rel, mv.made, mv.nmade, eb)
+                sift_pg_w6a_fsm_release(rel, mv.made.cast(), mv.nmade, eb)
             });
         } else if (cur.flags & SIFT_SCOPEREF_LINEAGE) != 0 {
             pg_rs_call(rel, |eb| sift_pg_w6b_transform_repoint(rel, &cur, &upd, eb));

@@ -37,14 +37,9 @@ use crate::f2::manifest::common::MAX_ALLOC_SIZE;
 static SPARSE_REMAP_CHECKS: AtomicU64 = AtomicU64::new(0);
 static SPARSE_REMAP_DV_READS: AtomicU64 = AtomicU64::new(0);
 
+#[allow(unused_imports)]
+pub use crate::f2::scope::store::common::CSiftByteRange;
 pub use sift_abi::ffi::CSiftTidIndexEntry;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftByteRange {
-    pub off: u64,
-    pub len: u32,
-    pub dst_off: u32,
-}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -700,7 +700,7 @@ pub(super) unsafe fn expand_partition(
                     return;
                 }
             }
-            if !meets_t || !eval_part_meets_keys((*s).ev, d) {
+            if !meets_t || !eval_part_meets_keys((*s).ev, d.cast_const()) {
                 (*eval_skips((*s).ev)).parts += 1;
                 continue;
             }

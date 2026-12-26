@@ -56,9 +56,9 @@ const SIFT_ON_CORRUPTION_QUARANTINE: c_int = 1;
 use crate::f2::preagg::common::SiftDerivedPgIoCtxC;
 
 #[repr(C)]
-struct DerivedOutputPrefix {
-    records: *mut c_void,
-    sort: *mut c_void,
+pub struct DerivedOutputPrefix {
+    pub records: *mut c_void,
+    pub sort: *mut c_void,
 }
 
 /// C-ABI mirror of `SiftDerivedPredicate` (`src/col/f2/derived/derived.h`, 40 bytes).
@@ -79,14 +79,10 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_link_reused: u64;
 
-    fn sift_derived_io_host_make(
-        ctx: *mut SiftDerivedPgIoCtxC,
-        index: *mut c_void,
-        guard: *mut c_void,
-    ) -> SiftDerivedIoHostC;
-
     fn ExecDropSingleTupleTableSlot(slot: *mut c_void);
 }
+
+use crate::f2::preagg::derived_ledger_api::dir::sift_derived_io_host_make;
 
 use crate::core_runtime::spool_ffi::sift_spool_rewind;
 use crate::pg::externs::FreeExecutorState;

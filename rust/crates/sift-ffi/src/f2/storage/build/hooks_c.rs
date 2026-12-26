@@ -24,9 +24,11 @@ use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftPart};
 use crate::f2d_storage_ffi::granule_abi::{CExcReader, CGranuleView};
 
 const SIFT_F23_GRANULE_STATE: u64 = 1u64 << 31;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_SHAPE_INET;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_SHAPE_RANGE;
 use crate::f2::storage::abi::consts::SIFT_SHRED_DEFAULT_TEXT;
-const SIFT_COL_SHAPE_RANGE: c_int = 1;
-const SIFT_COL_SHAPE_INET: c_int = 2;
 
 #[repr(C)]
 struct CDvCursor {

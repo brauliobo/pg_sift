@@ -37,10 +37,14 @@ use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_page_block;
 use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
 use crate::r3_f2_gp_ffi::l0_ffi::shard_dir::sift_l0_page_is_dir;
 
-const SEC_GRANULES: u16 = SiftSectionTag::SecGranules as u16;
-const SEC_DELVEC: u16 = SiftSectionTag::SecDelvec as u16;
-const SEC_SCOPE_HDR: u16 = SiftSectionTag::SecScopeHdr as u16;
-const SEC_SCOPE_ROOT: u16 = SiftSectionTag::SecScopeRoot as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_GRANULES;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DELVEC;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_HDR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_ROOT;
 
 const F2T_SCOPEREF_HELD: u8 = 1 | 2 | 4;
 const F2T_L0_DIR_HEAPREF: u16 = 1 << 0;

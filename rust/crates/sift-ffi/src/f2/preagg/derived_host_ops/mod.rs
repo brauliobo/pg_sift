@@ -77,11 +77,13 @@ use super::derived_ops::SiftExtentC;
 use super::distinct::SiftDictEnc;
 use super::lookup_read_api::{sift_derived_list_close, sift_derived_list_open};
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_GLOBAL;
 use crate::f2::preagg::common::SIFT_AM_PREAGG;
-const SIFT_PREAGG_GLOBAL: c_int = 2;
 use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
 use crate::f2::preagg::common::SIFT_F2_HOST_TABLE;
-const SIFT_BUDGET_MAINT_MEM: c_int = 2;
 const SIFT_SKIP_SNAPSHOT_HELD: c_int = 12;
 const SIFT_SKIP_PACER_OLTP: c_int = 2;
 
@@ -93,15 +95,8 @@ struct CTailPart {
     _pad: [u8; 4],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CPartMove {
-    header_blk: u32,
-    _mid: [u8; 20],
-    freed: *mut SiftExtentC,
-    nfreed: c_int,
-    _pad: u32,
-}
+#[allow(unused_imports)]
+use crate::f2::storage::part::base::format_abi::CPartMove;
 
 const _: () = assert!(size_of::<CPartMove>() == 40);
 const _: () = assert!(offset_of!(CPartMove, freed) == 24);
@@ -161,11 +156,11 @@ unsafe extern "C" {
 
     fn pstrdup(s: *const c_char) -> *mut c_char;
 
-    fn bms_free(a: *mut c_void);
-
-    fn ReadNextFullTransactionId() -> u64;
-
 }
+#[allow(unused_imports)]
+use crate::pg::externs::ReadNextFullTransactionId;
+#[allow(unused_imports)]
+use crate::pg::externs::bms_free;
 
 #[inline]
 unsafe fn sift_part_dicts_verify(rel: *mut c_void, part: *mut c_void) {

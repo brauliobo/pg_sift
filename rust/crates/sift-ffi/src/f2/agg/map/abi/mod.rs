@@ -22,11 +22,13 @@ use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggScopeBind};
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec};
 
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_STAR_MAX_PAY;
 pub use crate::f2::agg::consts::SIFT_AGG_XELEM_COLS;
-pub const SIFT_AGG_MAX_KEYS: usize = 32;
 pub use crate::f2::agg::consts::SIFT_PREAGG_MAX_DIST;
-pub const SIFT_STAR_MAX_PAY: usize = 16;
 pub use crate::f2::agg::consts::SIFT_PREAGG_VQUAL_MAX_SPANS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_AGG_MAX_KEYS;
 pub const MAP_REQ_CAP: usize = SIFT_AGG_MAX_KEYS * 2 + 1;
 
 #[repr(C)]

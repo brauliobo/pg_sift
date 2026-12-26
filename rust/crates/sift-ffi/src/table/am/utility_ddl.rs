@@ -17,7 +17,8 @@ use crate::table::common::{INVALID_OID, R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str, 
 use crate::table::f2::leaf::{Q_UTIL_ALTER_SET_CMDS, tbl_q};
 
 pub(crate) const LOCK_SHARE_ROW_EXCL: c_int = 6;
-pub(crate) const LOCK_ACCESS_EXCL: c_int = 8;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::LOCK_ACCESS_EXCL;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

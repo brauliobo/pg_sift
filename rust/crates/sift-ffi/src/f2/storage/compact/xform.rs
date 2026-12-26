@@ -61,7 +61,7 @@ const _: () = assert!(size_of::<CSiftTransformDirHdr>() == 16);
 pub struct CSiftTransformRootView {
     pub root: CSiftTransformRoot,
     pub dir_hdr: CSiftTransformDirHdr,
-    pub dir: *const c_void,
+    pub dir: *const super::xform_root_cache::CSiftTransformDirEntry,
     pub out_idx: *const CSiftTransformOutEntry,
     pub backing: *mut c_void,
     pub cache_pin: *mut c_void,
@@ -70,40 +70,8 @@ pub struct CSiftTransformRootView {
 const _: () = assert!(size_of::<CSiftTransformRootView>() == 96);
 
 /// C-ABI mirror of `SiftTransformDraft` (`src/col/f2/compact/transform_log.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTransformDraft {
-    pub populated: bool,
-    pub inline_ok: bool,
-    pub embedded: bool,
-    pub _pad0: [u8; 5],
-    pub part_id: u64,
-    pub flags: u16,
-    pub _pad1: u16,
-    pub nsrc: u32,
-    pub nout: u32,
-    pub nruns: u32,
-    pub nstates: u32,
-    pub ndicts: u32,
-    pub ncodes: u32,
-    pub ncol_digests: u32,
-    pub ncorrections: u32,
-    pub nfolded_del: u32,
-    pub nfolded_upd: u32,
-    pub fold_overflow: bool,
-    pub _pad2: [u8; 3],
-    pub srcs: *const u8,
-    pub outs: *const u8,
-    pub runs: *const u8,
-    pub states: *const u8,
-    pub dicts: *const u8,
-    pub codes: *const u8,
-    pub col_digests: *const u8,
-    pub corrs: *const u8,
-    pub corr_payload: *const u8,
-    pub corr_payload_bytes: u32,
-    pub _pad3: u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
 
 const _: () = assert!(size_of::<CSiftTransformDraft>() == 144);
 

@@ -24,8 +24,10 @@ use crate::f2b_scope_ffi::build_cur_bridge_ffi::{
 
 const BTREE_MEMO_N: u32 = 8;
 pub(crate) use crate::abi::consts::SIFT_COL_MAX_COLS;
-const SIFT_JOURNAL_PLAIN: c_int = 0;
-const SIFT_JOURNAL_DEFER: c_int = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_JOURNAL_DEFER;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_JOURNAL_PLAIN;
 
 /// C-ABI mirror of `SiftScopeLeg` (`src/col/scope/scope.h`).
 #[repr(C)]

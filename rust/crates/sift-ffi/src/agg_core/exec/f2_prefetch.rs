@@ -10,9 +10,12 @@ use crate::c_host::{sift_host_free, sift_host_limit_get};
 
 use super::{host_alloc_huge, host_realloc_huge, sift_host_current_mcxt};
 
-const SIFT_PF_MIN_PAGES: u64 = 2;
-const SIFT_PF_SINGLE_MIN_PAGES: u64 = 16;
-const SIFT_PF_MAX_GAP_PAGES: u64 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PF_MIN_PAGES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PF_SINGLE_MIN_PAGES;
 const SIFT_PF_BUDGET_PAGES: i64 = 8192;
 
 /// C-ABI mirror of `SiftPfRun` (`src/col/f2/prefetch/prefetch.h`).

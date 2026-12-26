@@ -10,7 +10,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::ffi_guard;
 use crate::table::common::{R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str, err_from_buf, raise_pg_err};
 
-const SIFT_FORMAT2_MAJOR: u16 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_FORMAT2_MAJOR;
 const SIFT_FMT_OTHER: c_int = 2;
 const SIFT_FMT_BAD: c_int = 3;
 

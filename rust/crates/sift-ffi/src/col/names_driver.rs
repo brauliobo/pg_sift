@@ -17,8 +17,10 @@ use crate::sys::root::col::names_text::{
     SiftNameChange, SiftNameKind, sift_names_renamed_option, sift_names_renamed_options,
 };
 
-const LOCK_NO: i64 = 0;
-const LOCK_ACCESS_SHARE: i64 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::LOCK_ACCESS_SHARE;
+#[allow(unused_imports)]
+use crate::abi::consts::LOCK_NO;
 const LOCK_SHARE_UPDATE_EXCLUSIVE: i64 = 4;
 const LOCK_ACCESS_EXCLUSIVE: i64 = 8;
 

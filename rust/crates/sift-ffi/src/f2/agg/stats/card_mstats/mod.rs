@@ -30,10 +30,11 @@ pub use crate::f2::agg::consts::SIFT_CARD_HIST_BUCKETS;
 pub const SIFT_CARD_JOINT_MAX: usize = 8;
 pub use crate::f2::agg::consts::SIFT_CARD_MAX_PREDS;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CSTAT_HAS_MSTATS;
 use crate::f2::agg::consts::SIFT_CSTAT_HAS_HIST;
 use crate::f2::agg::consts::SIFT_CSTAT_HAS_MCV;
 use crate::f2::agg::consts::SIFT_CSTAT_HAS_NDV;
-const SIFT_CSTAT_HAS_MSTATS: u16 = 1 << 9;
 use crate::f2::agg::consts::SIFT_CSTAT_HIST_REST;
 const SIFT_MCV_IS_HASH: u32 = 1;
 

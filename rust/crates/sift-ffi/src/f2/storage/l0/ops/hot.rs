@@ -31,7 +31,8 @@ use crate::r3_f2_gp_ffi::uniq_ffi::{
 use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf};
 
 const HELD_MAX: usize = 8;
-const PART_LOCK_CHANGE: i32 = 0;
+#[allow(unused_imports)]
+use crate::f2::consts::PART_LOCK_CHANGE;
 
 thread_local! {
     static HELD: RefCell<Vec<*mut c_void>> = const { RefCell::new(Vec::new()) };

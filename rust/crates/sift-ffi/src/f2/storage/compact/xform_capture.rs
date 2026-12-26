@@ -46,11 +46,13 @@ use crate::guard::opt_slice;
 use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open;
 
 const SIFT_GSTATE_HAS_DV: u32 = 1 << 0;
-const SIFT_GSTATE_HAS_DELTA: u32 = 1 << 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GSTATE_HAS_DELTA;
 const SIFT_GSTATE_DV_SETTLED: u32 = 1 << 2;
 const SIFT_GSTATE_EXACT_DIGEST: u32 = 1 << 3;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GSTATE_NO_DV_SLICE;
 use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
-const SIFT_GSTATE_NO_DV_SLICE: u32 = u32::MAX;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

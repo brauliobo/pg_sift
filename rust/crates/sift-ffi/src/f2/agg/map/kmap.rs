@@ -39,14 +39,8 @@ use crate::f2::agg::consts::SIFT_AGG_JOINED_DIM;
 use crate::f2::agg::consts::SIFT_AGG_MAX_COLS;
 use crate::f2::agg::consts::SVD_PG_EXPR;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CSiftAggPgItem {
-    pub(crate) expr: *mut c_void,
-    pub(crate) restype: u32,
-    pub(crate) nin: c_int,
-    pub(crate) col: [CSiftAggCol; SIFT_AGG_MAX_COLS],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::agg::preagg::core::abi::CSiftAggPgItem;
 
 #[inline]
 pub(crate) unsafe fn sift_agg_pgexpr_item(

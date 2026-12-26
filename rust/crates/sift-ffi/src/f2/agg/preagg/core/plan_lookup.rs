@@ -34,13 +34,8 @@ use crate::f2::agg::consts::SAGG_SRC_DIM;
 use crate::f2::agg::consts::SAGG_SRC_ELEM;
 use crate::f2::agg::consts::SVD_PG_EXPR;
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftAggAggPrice {
-    pub _pad0: [u8; 88],
-    pub rows_in_units: f64,
-    pub _pad1: [u8; 32],
-}
+#[allow(unused_imports)]
+pub use crate::agg_core::plan::pb::price_bytes::CSiftAggAggPrice;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

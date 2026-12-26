@@ -53,9 +53,10 @@ pub(super) use crate::f2::preagg::common::DERIVED_DICT_BYTES;
 pub(super) use crate::f2::preagg::common::STR_POOL_BYTES;
 pub(super) const ENTITY_CACHE_MAX: u64 = 262_144;
 pub(super) const ENTITY_BATCH_MAX: usize = 512;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_DERIVED_MAGIC;
 pub(super) use crate::f2::preagg::common::DERIVED_LOOKUP_HEAP_PAGES;
 pub(super) use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
-pub(super) const SIFT_DERIVED_MAGIC: u32 = 0x5453_4C44;
 pub(super) const SIFT_DERIVED_VERSION: u32 = 1;
 pub(super) const SIFT_LDEP_HDR_BYPASS_ONLY: u32 = 1 << 0;
 pub(super) const SIFT_PAG_DERIVED_CARD: i64 = 64;

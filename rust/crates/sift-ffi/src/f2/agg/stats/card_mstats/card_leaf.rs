@@ -32,15 +32,17 @@ use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
 use crate::r3_f2_pc_ffi::pg_rs_call;
 use crate::r3_f2as_ffi::{err_failed, err_status};
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CSTAT_HAS_RANGE;
 use crate::f2::agg::consts::SIFT_CARD_HIST_BUCKETS;
-const SIFT_CSTAT_HAS_RANGE: u16 = 1 << 0;
 const SIFT_CSTAT_HAS_KEY_PRESENT: u16 = 1 << 2;
 use crate::f2::agg::consts::SIFT_CSTAT_HAS_HIST;
 const SIFT_CSTAT_SAMPLED: u16 = 1 << 6;
 const SIFT_CSTAT_KEY_LEAF: u16 = 1 << 8;
 const SIFT_CZONE_KEY_NONE: u8 = 1;
 const SIFT_CZONE_KEY_ALL: u8 = 2;
-const SEC_ZONES: u16 = 0x0200;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_ZONES;
 
 #[inline]
 unsafe fn col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int {

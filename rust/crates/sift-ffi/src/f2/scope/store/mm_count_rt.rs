@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                             if rs != SiftStatus::Ok {
                                 return Err(rs);
                             }
-                            if !got_codes || (gdct.rest[0] & 0xff) == 0 {
+                            if !got_codes || !gdct.part {
                                 return Ok(false);
                             }
                             for e in 0..(ne as usize) {
@@ -613,7 +613,7 @@ unsafe fn map_leaf_complete(
     unsafe {
         scan_map_granules(p_ptr, s_ptr, part, pr, k, err, |ks| {
             for cell in ks {
-                if cell.isnull || !map_key_check_or_append(ms, rep, cell.p, cell.len, ap) {
+                if cell.isnull || !map_key_check_or_append(ms, rep, cell.p.cast(), cell.len, ap) {
                     return false;
                 }
             }

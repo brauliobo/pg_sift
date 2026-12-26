@@ -113,8 +113,9 @@ pub(crate) use crate::table::pg_leaf::cd_disk::{
 
 unsafe extern "C" {
     fn sift_col_delta_page_summary(page: *const c_char, seen: *mut CSiftColDeltaBatch);
-    fn sift_pg_raise_status(frame: *mut c_void, st: SiftStatus, err: *const SiftErrBuf) -> !;
 }
+#[allow(unused_imports)]
+use crate::pg::externs::sift_pg_raise_status;
 
 #[inline]
 const fn cd_chain_mask(bloom: u64) -> u32 {
@@ -559,7 +560,7 @@ pub(crate) unsafe fn sift_rs_cddir_read_selected(
         let blks = pg_alloc_in(ptr::null_mut(), count * size_of::<u32>(), false)?.cast::<u32>();
         // SAFETY: `out` and `reader` are valid.
         let (chain, rdr) = unsafe { (&mut *out, &*reader) };
-        chain.arena = arena;
+        chain.arena = arena.cast();
         chain.blks = blks;
         chain.nchain = n;
         let mut why: *const c_char = ptr::null();
@@ -580,7 +581,14 @@ pub(crate) unsafe fn sift_rs_cddir_read_selected(
             crate::guard::host_try(|eb| {
                 // SAFETY: reads data page inside `SIFT_HOST_TRY`.
                 unsafe {
-                    sift_r3_cdd_read_page_try(rdr.read, rdr.ctx, e_cur.blkno, dst, &mut why, eb)
+                    sift_r3_cdd_read_page_try(
+                        rdr.read,
+                        rdr.ctx,
+                        e_cur.blkno,
+                        dst.cast(),
+                        &mut why,
+                        eb,
+                    )
                 }
             })?;
             if why.is_null() {

@@ -29,8 +29,8 @@ use crate::r3_f2_gp_ffi::uniq_ffi::pg_leaf::sift_r3_uniq_rel_spec_snap_try;
 
 use crate::r3_f2_gp_ffi::l0_ffi::slab::{BufGuard, read_slab_rows_into};
 
-struct RowBufGuard(*mut CRowBuf);
-impl Drop for RowBufGuard {
+struct UniqRowBufGuard(*mut CRowBuf);
+impl Drop for UniqRowBufGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
             // SAFETY: frees temporary `CRowBuf`.
@@ -70,7 +70,8 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
             lsn: slab_page_lsn(page),
             count: u64::from(hdr.chain_rows),
             pages: u32::from(hdr.chain_pages),
-            _pad: [0; 3],
+            _pad: 0,
+            max_xid: 0,
         };
         // SAFETY: output pointers are validated/null-checked.
         unsafe {
@@ -210,7 +211,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
         if st_rb != SiftStatus::Ok {
             return Err(err_from_buf(st_rb, &eb));
         }
-        let _rb_guard = RowBufGuard(rb_ptr);
+        let _rb_guard = UniqRowBufGuard(rb_ptr);
         let mut from_row = 0u32;
 
         if rev {

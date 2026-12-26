@@ -63,12 +63,18 @@ pub(super) use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
 pub(super) use crate::f2::scope::common::SIFT_SDIM_DICT;
 pub(super) const SIFT_PREAGG_PART: u8 = 0;
 pub(super) const SIFT_PREAGG_GRANULE: u8 = 1;
-pub(super) const SIFT_DERIVED_GRANULE_LINKS: u8 = 3;
-pub(super) const SIFT_DERIVED_BATCH_CD: u32 = 4096;
-pub(super) const SIFT_DERIVED_SRC_PATCHED: u32 = 32;
-pub(super) const SIFT_DERIVED_PART_PARTIALS: u32 = 2048;
-pub(super) const SEC_PREAGG: u16 = 513;
-pub(super) const SEC_PREAGG_ROLLUP: u16 = 515;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SEC_PREAGG;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SEC_PREAGG_ROLLUP;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_DERIVED_BATCH_CD;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_DERIVED_GRANULE_LINKS;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_DERIVED_PART_PARTIALS;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_DERIVED_SRC_PATCHED;
 
 /// Exact C ABI mirror of `SiftPreaggCubeDesc` (152 bytes).
 #[repr(C)]
@@ -123,26 +129,21 @@ pub(crate) struct CPreaggPart {
 }
 
 /// Exact C ABI mirror of `SiftPreaggGran` (96 bytes).
-#[repr(C)]
-pub(super) struct CPreaggGran {
-    ncells: u32,
-    _pad0: u32,
-    cells: *const u8,
-    _tail: [u8; 80],
-}
+#[allow(unused_imports)]
+pub(super) use crate::f2::storage::preagg::v2_wire::CPreaggGran;
 
 /// Exact C ABI mirror of `SiftDerivedRecord` (384 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
-pub(super) struct CDerivedRecord {
-    _link0: u64,
-    derived_gen: u64,
-    src_dv_gen: u64,
-    src_ndead: u32,
-    link_flags: u32,
-    part: CSiftPartDesc,
-    granule: u32,
-    _tail: [u8; 36],
+pub struct CDerivedRecord {
+    pub _link0: u64,
+    pub derived_gen: u64,
+    pub src_dv_gen: u64,
+    pub src_ndead: u32,
+    pub link_flags: u32,
+    pub part: CSiftPartDesc,
+    pub granule: u32,
+    pub _tail: [u8; 36],
 }
 
 const _: () = {

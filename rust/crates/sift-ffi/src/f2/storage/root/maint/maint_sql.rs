@@ -51,10 +51,13 @@ const SIFT_SQL_WORKER_HISTORY: c_int = 13;
 const SIFT_SQL_REFRESH: c_int = 14;
 const SIFT_SQL_CLUSTERING: c_int = 15;
 
-const SIFT_BLK_SLAB_FREE: u32 = 18;
-const SIFT_BLK_STRUCT_PENDING: u32 = 21;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_PREAGG;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_BLK_SLAB_FREE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_BLK_STRUCT_PENDING;
 use sift_abi::format::SIFT_PART_EXT_PREAGG;
-const SEC_PREAGG: u16 = SiftSectionTag::SecPreagg as u16;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]

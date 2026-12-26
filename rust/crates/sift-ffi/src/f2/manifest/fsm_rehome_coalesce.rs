@@ -31,7 +31,8 @@ use crate::ffi_guard;
 
 use super::{INVALID_BLOCK_NUMBER, err_from_buf, internal_err};
 
-const SIFT_FSM_META_SLAB: u32 = 256;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_FSM_META_SLAB;
 const SIFT_FSM_SLAB_FIRST: u32 = 8;
 const SIFT_FSM_CLASS_STRUCT_Q: c_int = (SIFT_FSM_NCLASSES as c_int) + 1;
 const SIFT_FSM_WINDOW_MAX_PAGES: usize = 8;

@@ -86,16 +86,18 @@ const PG_DATEOID: u32 = 1082;
 const PG_TIMESTAMPOID: u32 = 1114;
 const PG_TIMESTAMPTZOID: u32 = 1184;
 
-pub(super) const SEC_PREAGG: u16 = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
 use crate::abi::SIFT_BUDGET_WORK_MEM;
-pub(super) const SIFT_SMETA_OPEN_LAZY_TOPK: u32 = 1;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SEC_PREAGG;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_SMETA_OPEN_LAZY_TOPK;
 pub(super) const SIFT_PREAGG_PAGE_READ_WORK: f64 = 750.0;
 pub(super) const SIFT_PREAGG_STORED_WORK_COST: f64 = 0.000192;
 
 /// Mirror of `SiftPendDelIndex` (`src/col/f2/del/pend.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
-pub(crate) struct CSiftPendDelIndex {
+pub struct CSiftPendDelIndex {
     pub tid_min: u64,
     pub tid_max: u64,
     pub blk_bloom: u64,
@@ -169,8 +171,9 @@ unsafe extern "C" {
     pub(super) static sift_agg_exact_float: bool;
     pub(super) static sift_f2_scope_ops: u8;
 
-    pub(super) fn UnregisterSnapshot(snap: *mut c_void);
 }
+#[allow(unused_imports)]
+pub(super) use crate::pg::externs::UnregisterSnapshot;
 
 #[allow(non_snake_case)]
 #[inline]

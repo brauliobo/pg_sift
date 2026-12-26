@@ -29,9 +29,10 @@ pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_ISNULL;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_NOTNULL;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_PREFIX;
 
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_KEY_PLAN_RANGES;
 pub use crate::f2::storage::abi::consts::SIFT_KEY_PLAN_FULL;
 pub use crate::f2_store::abi::SIFT_KEY_PLAN_EMPTY;
-pub const SIFT_KEY_PLAN_RANGES: i32 = 2;
 
 /// C-ABI mirror of `SiftKeyPred` in `src/col/f2/key/plan.h`.
 #[repr(C)]

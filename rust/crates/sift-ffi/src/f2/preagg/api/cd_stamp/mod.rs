@@ -148,14 +148,17 @@ use super::super::ops::SiftPartDictC;
 use super::delta_merge::{sift_preagg_merge_parts, sift_preagg_section_open};
 use super::{CPreaggMergePart, CPreaggSectionOpener};
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GSTATE_HAS_DELTA;
 use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
 use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1u32 << 4;
 use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
 use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
-const SIFT_DERIVED_BATCH_DV: u32 = 256;
-const SIFT_GSTATE_HAS_DELTA: u32 = 2;
 const SIFT_GSTATE_HDR_APPLIED: u16 = 1u16 << 1;
 use crate::f2::preagg::common::SIFT_DICT_KIND_STR;
 use crate::f2::preagg::common::SIFT_PREAGG_PART;

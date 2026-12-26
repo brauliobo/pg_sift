@@ -40,9 +40,10 @@ mod part2;
 #[allow(unused_imports)]
 pub use self::part2::*;
 
-pub(super) use crate::f2::preagg::common::SIFT_PAG_NBINS;
-pub(super) const SEC_DERIVED_LIST: u16 = 0x0210;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SEC_DERIVED_LIST;
 pub(super) use crate::f2::preagg::common::SIFT_DERIVED_CONTRIB_GEN_BASE;
+pub(super) use crate::f2::preagg::common::SIFT_PAG_NBINS;
 
 unsafe extern "C" {
     static mut sift_merge_width: u64;

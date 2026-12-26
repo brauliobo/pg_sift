@@ -197,7 +197,7 @@ impl DimStrRows<HostStrVec> for HostRows {
         for cell in unsafe { opt_slice(cells, n as usize) } {
             if !cell.isnull {
                 // SAFETY: a non-null cell points at `len` bytes.
-                let bytes = unsafe { opt_slice(cell.p, cell.len as usize) };
+                let bytes = unsafe { opt_slice(cell.p.cast::<u8>(), cell.len as usize) };
                 if !sink.add(bytes, allow_overflow)? {
                     return Ok(false);
                 }

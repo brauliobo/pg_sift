@@ -105,7 +105,8 @@ pub(super) const SIFT_MSTEP_GONE: c_int = 5;
 const SIFT_F21_LOOKUP_REFS: u64 = 4_194_304;
 use crate::f2::preagg::common::SIFT_F24_DERIVED_PAYLOAD_SLICES;
 const SIFT_F24_CONTRIB_TREE: u64 = 35_184_372_088_832;
-const SIFT_DTRIG_NONE: u32 = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_DTRIG_NONE;
 const SIFT_DTRIG_BASE_L0: u32 = 2;
 pub(super) use crate::f2::preagg::common::SIFT_DTRIG_MANUAL;
 
@@ -137,7 +138,7 @@ pub(crate) struct CRefreshMetaSnap {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct CStepOpen {
+pub struct CStepOpen {
     pub heapoid: u32,
     pub blocks_before: u32,
     pub heap: *mut c_void,

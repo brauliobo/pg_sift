@@ -153,7 +153,7 @@ pub(crate) struct CSiftStreamReader {
 }
 
 #[repr(C)]
-pub(crate) struct CSiftParLeader {
+pub struct CSiftParLeader {
     pub pcxt: *mut c_void,
     pub aux_workers: c_int,
     pub paced: bool,
@@ -390,7 +390,6 @@ unsafe extern "C" {
 
     // ---- Untouched C-module functions & globals ----
     pub(crate) static mut sift_catalog_state: c_int;
-    pub(crate) fn sift_tbl_is_table(rel: *mut c_void) -> bool;
     pub(crate) static sift_f2_inspect_ops: u8;
     pub(crate) static sift_f1_table_inspect_ops: u8;
     pub(crate) static sift_directory_inspect_ops: u8;
@@ -406,6 +405,8 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_segfmt: c_int;
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_tbl_is_table;
 
 pub(crate) use crate::f1::track::b2_drop_worker::{sift_col_track_dropping, sift_col_track_init};
 

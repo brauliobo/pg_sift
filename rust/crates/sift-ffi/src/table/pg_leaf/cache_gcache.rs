@@ -231,11 +231,8 @@ pub(crate) unsafe fn gc_g_key(
     }
 }
 
-#[repr(C)]
-struct CDlistNode {
-    prev: *mut CDlistNode,
-    next: *mut CDlistNode,
-}
+#[allow(unused_imports)]
+use crate::abi::sift_types::CDlistNode;
 
 #[repr(C)]
 struct CSiftPinLru {

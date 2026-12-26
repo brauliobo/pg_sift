@@ -32,18 +32,22 @@ use crate::f2::storage::abi::consts::SIFT_F2_MAX_RANGES;
 use crate::f2::storage::abi::consts::SIFT_KEY_BYTES_MAX;
 use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
 const SIFT_HOT_WINDOW_DAYS: i64 = 30;
-const SIFT_EPOCH_NONE: i32 = 0;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_EPOCH_NONE;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_KEY_PLAN_RANGES;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_KEY_PLAN_EMPTY;
 use crate::f2::storage::abi::consts::SIFT_L0B_HAS_KEYS;
 use crate::f2::storage::abi::consts::SIFT_L0B_HAS_TIME0;
 use crate::f2::storage::abi::consts::SIFT_L0B_HAS_TIME1;
 use crate::f2::storage::abi::consts::SIFT_L0B_NONEMPTY;
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_TIME0;
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_TIME1;
-const SIFT_KEY_PLAN_EMPTY: c_int = 1;
-const SIFT_KEY_PLAN_RANGES: c_int = 2;
 
-const SEC_ZONES: u16 = SiftSectionTag::SecZones as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_ZONES;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

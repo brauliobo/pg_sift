@@ -34,8 +34,10 @@ use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog};
 use super::structs::CScopeParts;
 use super::syn_rt::CSiftF2ScopeLayout;
 
-const SIFT_LINEAGE_F_FOLDED_DELTA: u32 = 1 << 3;
-const SIFT_LINEAGE_GMAP_EXCISED: u32 = 1 << 0;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_LINEAGE_GMAP_EXCISED;
 use crate::f2::scope::common::SIFT_DIM_RAW_CAP;
 const SIFT_SCOPE_LAYOUT_DIMS: usize = 8;
 const SIFT_SCOPE_LAYOUT_ROLLUPS: usize = 4;
@@ -129,7 +131,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_map_holds(
                 return false;
             }
             return if (gm.flags & SIFT_LINEAGE_GMAP_EXCISED) != 0 {
-                op.rest[1] == unsafe { sift_scope_absorbed_span_rows(ab, gm.old_gen, 0, u32::MAX) }
+                op.ndead == unsafe { sift_scope_absorbed_span_rows(ab, gm.old_gen, 0, u32::MAX) }
             } else {
                 (unsafe {
                     sift_scope_absorbed_span_rows(ab, gm.old_gen, gm.old_granule, gm.ngranules)

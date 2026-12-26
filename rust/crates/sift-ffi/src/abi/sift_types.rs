@@ -42,12 +42,85 @@ pub struct SiftPlanPartList {
     pub part_id: u64,
     pub manifest_gen: u64,
     pub nparts: c_int,
-    pub parts: *mut c_void,
+    pub parts: *mut CSiftPartDesc,
+}
+
+/// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/manifest/manifest.h`, 312 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftPartDesc {
+    pub part_gen: u64,
+    pub level: u8,
+    pub ext_flags: u8,
+    pub flags: u16,
+    pub header_blk: u32,
+    pub dv_blk: u32,
+    pub dv_nblocks: u32,
+    pub dv_gen: u64,
+    pub min_xid: u64,
+    pub max_xid: u64,
+    pub dv_max_xid: u64,
+    pub nrows: u64,
+    pub ndead: u64,
+    pub nbytes: u64,
+    pub key_lo: [u8; 40],
+    pub key_hi: [u8; 40],
+    pub time_min: [i64; 2],
+    pub time_max: [i64; 2],
+    pub tid_min: u64,
+    pub tid_max: u64,
+    pub col_delta_blk: u32,
+    pub col_delta_nblocks: u32,
+    pub col_delta_gen: u64,
+    pub ngranules: u32,
+    pub section_flags: u32,
+    pub dv_nrows: u64,
+    pub dv_time_min: i64,
+    pub dv_time_max: i64,
+    pub variant_exact_mask: u64,
+    pub member_min: i64,
+    pub member_max: i64,
+    pub member_bloom: [u64; 4],
+}
+
+/// Full C-ABI mirror of `SiftPartSpec` (`src/col/f2/part/part.h`, 176 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftPartSpec {
+    pub ncols: c_int,
+    pub _pad0: u32,
+    pub kinds: *const i32,
+    pub nsort: c_int,
+    pub _pad1: u32,
+    pub sort_cols: *const u16,
+    pub sort_flags: [u8; 8],
+    pub sort_without_tid: bool,
+    pub preagg: bool,
+    pub _pad2: [u8; 6],
+    pub preagg_decl: *const c_void,
+    pub hints: *const u8,
+    pub scales: *const u8,
+    pub key_leaf: *const bool,
+    pub map_key: *const bool,
+    pub time_col: c_int,
+    pub time_cols: [c_int; 2],
+    pub compress_alg: c_int,
+    pub parent: *const i16,
+    pub kll: *const c_void,
+    pub skip_decl: *const u8,
+    pub col_ids: *const c_void,
+    pub ncol_ids: c_int,
+    pub _pad3: u32,
+    pub defaults: *const c_void,
+    pub defaults_len: u64,
+    pub defaults_stamp: u32,
+    pub _pad4: u32,
+    pub r#gen: u64,
 }
 
 /// C-ABI mirror of `SiftColDeltaPatch` (`src/core/f2/col_delta/col_delta.h`, 16 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaPatch {
     pub row_ordinal: u16,
     pub attnum: i16,
@@ -137,6 +210,73 @@ pub struct CSiftTblScanState {
     pub snapshot: *mut c_void,
 }
 
+/// C-ABI mirror of `SiftAggAcc` (32 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CAggAcc {
+    pub n: i64,
+    pub v0: u64,
+    pub v1: i64,
+    pub aux: i64,
+}
+
+/// C-ABI mirror of PostgreSQL `dlist_node` (16 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CDlistNode {
+    pub prev: *mut CDlistNode,
+    pub next: *mut CDlistNode,
+}
+
+/// C-ABI mirror of `SiftTimeStride` (16 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CTimeStride {
+    pub time_min: i64,
+    pub time_max: i64,
+}
+
+/// C-ABI mirror of `SiftStrCell` (`src/core/scan_types.h`, 16 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftStrCell {
+    pub p: *const c_char,
+    pub len: u32,
+    pub isnull: bool,
+}
+
+impl Default for CSiftStrCell {
+    fn default() -> Self {
+        Self {
+            p: core::ptr::null(),
+            len: 0,
+            isnull: false,
+        }
+    }
+}
+
+/// C-ABI mirror of `SiftCell` (`src/core/scan_types.h`, 56 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftCell {
+    pub isnull: bool,
+    pub tag: u8,
+    pub i: i64,
+    pub f: f64,
+    pub s: *const c_char,
+    pub slen: u32,
+    pub xp: *const c_char,
+    pub xplen: u32,
+}
+
+/// C-ABI mirror of `SiftF2Spans` (136 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftF2Spans {
+    pub items: *mut [u32; 2],
+    pub local: [[u32; 2]; 16],
+}
+
 /// Shared worker claim-slot array for local maintenance fallback.
 #[repr(C)]
 #[derive(Debug)]
@@ -162,4 +302,12 @@ const _: () = {
     assert!(core::mem::size_of::<CSiftCatalog>() == 48);
     assert!(core::mem::size_of::<CSiftColVerSum>() == 16);
     assert!(core::mem::size_of::<CSiftTblScanState>() == 40);
+    assert!(core::mem::size_of::<CAggAcc>() == 32);
+    assert!(core::mem::size_of::<CDlistNode>() == 16);
+    assert!(core::mem::size_of::<CTimeStride>() == 16);
+    assert!(core::mem::size_of::<CSiftStrCell>() == 16);
+    assert!(core::mem::size_of::<CSiftCell>() == 56);
+    assert!(core::mem::size_of::<CSiftF2Spans>() == 136);
+    assert!(core::mem::size_of::<CSiftPartDesc>() == 312);
+    assert!(core::mem::size_of::<CSiftPartSpec>() == 176);
 };

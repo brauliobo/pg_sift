@@ -15,7 +15,8 @@ use crate::r3_aex_ffi::agg_abi::CSiftAggCall;
 
 use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
 const SIFT_SCOPE_LAYOUT_LC_STR: usize = 3;
-const SCOPE_MAX_BIN_BANDS: usize = 6;
+#[allow(unused_imports)]
+use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
 const SCOPE_MAX_LC_FILTERS: usize = 16;
 use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
 

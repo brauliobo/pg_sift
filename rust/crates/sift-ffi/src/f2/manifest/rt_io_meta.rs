@@ -29,8 +29,10 @@ use super::pg_io::{
 };
 use crate::guard::host_try;
 
-const SIFT_FORMAT2_MAJOR: u16 = 2;
-const SIFT_PART_ID_ANY: u32 = u32::MAX;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_FORMAT2_MAJOR;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PART_ID_ANY;
 
 thread_local! {
     static TRACKED_METADATA: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };

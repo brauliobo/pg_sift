@@ -45,9 +45,12 @@ use super::store_structs::{
     sift_pg_transform_part_blocks,
 };
 
-const SIFT_SCOPE_SPILL_BLK: u32 = 64 * 1024;
-const SIFT_SCOPE_SPILL_SLOTS: u32 = 32;
-const SEC_SCOPE_ROOT: u16 = 0x0413;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_ROOT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_SPILL_BLK;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_SPILL_SLOTS;
 use crate::f2::scope::common::SEC_SCOPE_CHUNK;
 use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
 use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;

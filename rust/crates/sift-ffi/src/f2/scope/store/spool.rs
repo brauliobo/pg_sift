@@ -23,7 +23,8 @@ use crate::ffi_guard;
 
 const FAN_IN: usize = 8;
 const SIFT_PAIR_INIT_ROWS: u32 = (4 * 1024) / 16;
-const SIFT_MEM_EXACT_BLOCK: usize = 2048;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MEM_EXACT_BLOCK;
 
 pub use crate::f2::scope::store::common::CSiftScopeMemberKey;
 

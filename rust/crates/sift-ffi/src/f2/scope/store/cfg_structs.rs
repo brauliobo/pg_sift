@@ -124,19 +124,8 @@ pub(crate) struct CScopeSpec {
 }
 
 /// Exact C ABI mirror of `SiftScopeOptions` (56 bytes).
-#[repr(C)]
-pub(crate) struct CScopeOptions {
-    pub member: i16,
-    pub time: i16,
-    pub _pad0: u32,
-    pub dims: *const c_char,
-    pub measures: *const c_char,
-    pub topk: i32,
-    pub _pad1: u32,
-    pub ring_cols: *const c_char,
-    pub predicate: *const c_void,
-    pub spec: *const CScopeSpec,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::scope::store::w6_structs::CScopeOptions;
 
 /// Exact C ABI mirror of `SiftScopeMeasureOption` (24 bytes).
 #[repr(C)]
@@ -159,58 +148,20 @@ pub(crate) struct CScopeMapMeasures {
 }
 
 /// Exact C ABI mirror of `SiftRowBuf` (272 bytes).
-#[repr(C)]
-pub(crate) struct CRowBuf {
-    pub ncols: i32,
-    pub _pad0: [u8; 12],
-    pub n: i32,
-    pub _pad1: [u8; 44],
-    pub i: *const *const i64,
-    pub f: *const *const f64,
-    pub s: *const *const *const c_char,
-    pub slen: *const *const u32,
-    pub isnull: *const *const bool,
-    pub tag: *const *const u8,
-    pub _pad2: [u8; 56],
-    pub estart: *const *const u32,
-    pub _pad3: [u8; 96],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::l0::rowbuf::CRowBuf;
 
 /// Exact C ABI mirror of `SiftP1ScopeCol` (312 bytes).
-#[repr(C)]
-pub(crate) struct CP1ScopeCol {
-    pub dict_overflow: bool,
-    pub has_exc: bool,
-    pub _pad0: [u8; 278],
-    pub dict_n: u32,
-    pub _pad1: u32,
-    pub dict_str: *const *const c_char,
-    pub dict_len: *const u32,
-    pub dict_freq: *const u64,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::codec::p1::CP1ScopeCol;
 
 /// Exact C ABI mirror of `SiftBuildSharedCodecs` (13616 bytes).
-#[repr(C)]
-pub(crate) struct CBuildSharedCodecs {
-    pub _pad0: [u8; 8],
-    pub ncols: i32,
-    pub _pad1: u32,
-    pub dicts: *const *const c_void,
-    pub _pad2: [u8; 13568],
-    pub total_rows: u64,
-    pub non_null: *const u64,
-    pub scope_cols: *const CP1ScopeCol,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::codec::p1::CBuildSharedCodecs;
 
 /// Exact C ABI mirror of `SiftPartDict` (40 bytes).
-#[repr(C)]
-pub(crate) struct CPartDict {
-    pub _pad0: u32,
-    pub n: u32,
-    pub off: *const u32,
-    pub bytes: *const c_char,
-    pub _pad1: [u8; 16],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::abi::base::CPartDict;
 
 /// Exact C ABI mirror of `SiftPreaggCubeDesc` (152 bytes).
 #[repr(C, align(8))]
@@ -233,30 +184,16 @@ pub(crate) struct CPreaggPartPrefix {
 }
 
 /// Exact C ABI mirror of `SiftChunkRef` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CChunkRef {
-    pub _pad0: [u8; 8],
-    pub enc: u16,
-    pub flags: u16,
-    pub _pad1: u32,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 
 /// Exact C ABI mirror of `SiftGranuleHeader` (16 bytes, flexible `chunks[]` follows).
-#[repr(C)]
-pub(crate) struct CGranuleHeader {
-    pub _pad0: u32,
-    pub nrows: u16,
-    pub _pad1: [u8; 10],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::abi::granule::CGranuleHeader;
 
 /// Exact C ABI mirror of `SiftGranuleView` (64 bytes).
-#[repr(C)]
-pub(crate) struct CGranuleView {
-    pub _pad0: [u8; 16],
-    pub hdr: *const CGranuleHeader,
-    pub _pad1: [u8; 40],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::abi::granule::CGranuleView;
 
 /// Exact C ABI mirror of `SiftF2sGranView` (168 bytes).
 #[repr(C)]

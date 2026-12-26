@@ -62,12 +62,15 @@ pub const SIFT_BOUND_TID_MAX: u64 = 0x0000_FFFF_FFFF_FFFF;
 pub const SIFT_L0_COMPACT_HDR: u16 = 16;
 pub use crate::f2::storage::abi::consts::SIFT_L0_SLAB_MAGIC;
 pub const SIFT_L0_SLAB_SEALED: u16 = 1;
-pub const SIFT_L0_SLAB_SHARD_DIR: u16 = 2;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_L0_SLAB_SHARD_DIR;
 pub const SIFT_L0_SLAB_REV: u16 = 4;
 pub use crate::f2::storage::abi::consts::SIFT_L0_SLAB_HEAPREF;
 pub const SIFT_L0_DIR_HEAPREF: u16 = 1;
-pub const SIFT_PT_L0_SLAB: u16 = 37;
-pub const SIFT_PT_PEND_DEL: u16 = 38;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PT_L0_SLAB;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PT_PEND_DEL;
 pub const SIZEOF_L0_SLAB_HDR: u32 = 40;
 
 pub use crate::f2::storage::abi::consts::SIFT_L0B_HAS_KEYS;
@@ -98,8 +101,10 @@ pub const SIFT_L0_HOT_MOVED: u32 = 5;
 
 pub const SIFT_L0_SLAB_ADAPT_MAX_PAGES: u32 = 4096;
 pub const SIFT_L0_SLAB_WATCHDOG_PAGES: u32 = 128;
-pub const SIFT_COMB_HOT_STREAK: u32 = 2;
-pub const SIFT_COMB_HOT_EPOCHS: u32 = 4;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_COMB_HOT_EPOCHS;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_COMB_HOT_STREAK;
 pub const SIFT_L0_SHARD_ABS_MAX: u32 = 8;
 
 /// C-ABI mirror of `SiftXlL0Append` (40 bytes).
@@ -145,13 +150,8 @@ impl Default for CL0Bounds {
 }
 
 /// C-ABI mirror of `SiftL0Totals` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CL0Totals {
-    pub rows: u64,
-    pub pages: u32,
-    pub _pad: u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::gc_retire::CL0Totals;
 
 /// C-ABI mirror of `SiftStageBy` (24 bytes).
 #[repr(C)]

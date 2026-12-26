@@ -27,13 +27,15 @@ use crate::ffi_guard;
 
 use crate::f2_store::common::pg_alloc_cur;
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_SRC_PATCHED;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
-const SIFT_DERIVED_SRC_PATCHED: u32 = 1 << 5;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_BATCH_CD;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_BATCH_DV;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_RETAINED;
 
-const SIFT_CLNG_GRAN_EXACT: u32 = 1 << 0;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CLNG_GRAN_EXACT;
 const SIFT_CLNG_GRAN_DV_EXCISED: u32 = 1 << 1;
 const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
 const SIFT_CLNG_GRAN_COL_LINEAGE: u32 = 1 << 3;

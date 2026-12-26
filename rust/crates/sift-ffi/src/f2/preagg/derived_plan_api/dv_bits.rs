@@ -68,13 +68,15 @@ use super::{
     sift_host_derived_base_rel, sift_mem_allocset_create,
 };
 
-use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
-use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
-const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1u32 << 4;
-const SIFT_DERIVED_BATCH_DV: u32 = 256;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
 use crate::f2::preagg::common::SIFT_CLNG_GRAN_EXACT;
 use crate::f2::preagg::common::SIFT_CLNG_GRANULE_CONCAT;
 use crate::f2::preagg::common::SIFT_CLNG_GRANULE_MAP;
+use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
+use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
 use crate::f2::preagg::common::SIFT_DREBUILD_COL_DELTA;
 use crate::f2::preagg::common::SIFT_DREBUILD_DICT_OR_META;
 use crate::f2::preagg::common::SIFT_DREBUILD_DV;

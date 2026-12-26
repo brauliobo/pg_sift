@@ -16,7 +16,8 @@ use crate::f2_derived_compact_ffi::{SiftPartBuf, part_buf_append};
 use super::sketch::SiftPreaggSketchRef;
 use super::soa_pack::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
 
-const SIFT_PAG_AGG_CAP: u64 = 64 << 20;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_AGG_CAP;
 
 #[inline]
 const fn align8(n: u64) -> u64 {

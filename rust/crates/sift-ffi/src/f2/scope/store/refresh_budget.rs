@@ -15,9 +15,10 @@ use crate::ffi_guard;
 use sift_abi::pg::BLCKSZ;
 const SIFT_MEM_SOFT_PCT: u64 = 80;
 const SIFT_SCOPE_DUE_MAX_ROWS: u64 = 2_000_000;
-use crate::f2::scope::common::SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
-const SIFT_SCOPE_DUE_PAIR_EDITS: u32 = 1024;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_DUE_PAIR_EDITS;
 use crate::f2::scope::common::SIFT_SCOPE_FRESH;
+use crate::f2::scope::common::SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
 const SIFT_SCOPE_DUE: i32 = 1;
 use crate::f2::scope::common::SIFT_SCOPE_URGENT;
 

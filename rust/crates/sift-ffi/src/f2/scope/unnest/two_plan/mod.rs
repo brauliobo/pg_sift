@@ -39,14 +39,20 @@ pub use crate::f2::scope::common::STREAM_OUTER_KEY_SPINE;
 
 const SIFT_DATEBIN_MONTH_DAY_MIN: i64 = -2_451_000;
 const SIFT_DATEBIN_MONTH_DAY_MAX: i64 = 106_751_000;
-const F_DATE_TIMESTAMP: u32 = 2029;
-const F_DATE_TIMESTAMPTZ: u32 = 1178;
+#[allow(unused_imports)]
+use crate::abi::consts::F_DATE_TIMESTAMP;
+#[allow(unused_imports)]
+use crate::abi::consts::F_DATE_TIMESTAMPTZ;
 const F_DATE_PL_INTERVAL: u32 = 2071;
 const F_INTERVAL_PL_DATE: u32 = 2546;
-const F_DATE_TRUNC_TEXT_TIMESTAMP: u32 = 2020;
-const F_DATE_TRUNC_TEXT_TIMESTAMPTZ: u32 = 1217;
-const F_TIMESTAMP_DATE: u32 = 2024;
-const F_TIMESTAMPTZ_DATE: u32 = 1174;
+#[allow(unused_imports)]
+use crate::abi::consts::F_DATE_TRUNC_TEXT_TIMESTAMP;
+#[allow(unused_imports)]
+use crate::abi::consts::F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
+#[allow(unused_imports)]
+use crate::abi::consts::F_TIMESTAMP_DATE;
+#[allow(unused_imports)]
+use crate::abi::consts::F_TIMESTAMPTZ_DATE;
 
 #[derive(Copy, Clone, Debug)]
 pub struct StreamOutput {

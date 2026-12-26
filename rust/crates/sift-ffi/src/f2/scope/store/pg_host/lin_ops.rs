@@ -42,12 +42,8 @@ pub(super) struct ScopeLineagePrepared {
     pub(super) xform: crate::f2d_storage_ffi::xform_log_ffi::CSiftTransformPrepared,
 }
 
-#[repr(C)]
-pub(super) struct ScopeSpecsPrefix {
-    pub(super) n: i32,
-    pub(super) _pad: i32,
-    pub(super) s: [*const super::probe_ops::ScopeSpecFull; 4],
-}
+#[allow(unused_imports)]
+pub(super) use crate::f2::scope::store::pg_host::probe_ops::ScopeSpecsPrefix;
 
 #[repr(C)]
 pub(super) struct MemberReadFull {

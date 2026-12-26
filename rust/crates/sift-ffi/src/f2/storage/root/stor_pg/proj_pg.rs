@@ -46,12 +46,14 @@ use crate::r3_f2_pc_ffi::compact_lineage::CSiftCompactLineageView;
 use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 use sift_f2_derived::{SIFT_PROJ_OVERLAY_DEAD_DENOM, SIFT_PROJ_SORT_DV_OVERLAY_MAX};
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CLNG_DELTA_FOLDED;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CLNG_WHOLE_PARTS;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_HAS_WHERE_EXC;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_RETAINED;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_UNSETTLED_DV;
 use crate::f2::storage::abi::consts::SIFT_PROJ_MAX_COLS;
-const SIFT_CLNG_WHOLE_PARTS: u32 = 1 << 0;
-const SIFT_CLNG_DELTA_FOLDED: u32 = 32;
 const INDOPTION_DESC: u16 = 0x0001;
 const INDOPTION_NULLS_FIRST: u16 = 0x0002;
 

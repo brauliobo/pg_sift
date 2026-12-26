@@ -148,18 +148,8 @@ pub struct CSiftF2ScopeCell {
 }
 
 /// Exact C ABI layout of `SiftPendDelIndex` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPendDelIndex {
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub blk_bloom: u64,
-    pub n: u32,
-    pub mask: u32,
-    pub htab: *mut u64,
-    pub reserved: [u64; 2],
-    pub parent: *const CSiftPendDelIndex,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::store::op_dispatch::CSiftPendDelIndex;
 
 /// Exact C ABI layout of `SiftScopeOwners` (24 bytes).
 #[repr(C)]

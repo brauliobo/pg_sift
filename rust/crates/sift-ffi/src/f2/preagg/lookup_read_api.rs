@@ -122,37 +122,22 @@ use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
 use crate::r3_f2_pc_ffi::pg_rs_call;
 use crate::r3_f2_pc_ffi::preagg_v2_wire::{CPreaggPart, sift_rs_preagg_part_open_embedded};
 
-const SEC_DERIVED_LIST: u16 = sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16;
-const SEC_LOOKUP_DEPS: u16 = sift_f2_wire::tags::SiftSectionTag::SecLookupDeps as u16;
-const SEC_LOOKUP_RAW_CUBE: u16 = sift_f2_wire::tags::SiftSectionTag::SecLookupRawCube as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DERIVED_LIST;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_LOOKUP_DEPS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_LOOKUP_RAW_CUBE;
 use crate::f2::preagg::common::SIFT_DERIVED_LIST_BYPASS_ONLY;
 
-#[repr(C)]
-pub(crate) struct DerivedStrHdr {
-    len: u32,
-    hash: u32,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::abi::DerivedStrHdr;
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CDerivedLookupKey {
-    pub(crate) p: [*const c_char; 3],
-    pub(crate) len: [u32; 3],
-    pub(crate) _pad: u32,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::lookup::raw_remap::CDerivedLookupKey;
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CDerivedLookupEntry {
-    pub(crate) key: CDerivedLookupKey,
-    pub(crate) charge: usize,
-    pub(crate) out: [*const DerivedStrHdr; 2],
-    pub(crate) dict_code: [u32; 2],
-    pub(crate) dict_gen: u32,
-    pub(crate) found: bool,
-    pub(crate) invalid: bool,
-    pub(crate) _pad: [u8; 2],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::lookup::build_read::CDerivedLookupEntry;
 
 use crate::f2::preagg::common::MemoryContextDelete;
 

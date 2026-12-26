@@ -634,14 +634,12 @@ pub unsafe extern "C" fn sift_r3_gbuf_single_row(
                                 p: dst,
                                 len: slen,
                                 isnull: false,
-                                _pad: [0; 3],
                             };
                         } else {
                             *sp = CStrCell {
                                 p: c"".as_ptr(),
                                 len: 0,
                                 isnull: isnull_v,
-                                _pad: [0; 3],
                             };
                         }
                         *col_s.add(c) = sp;

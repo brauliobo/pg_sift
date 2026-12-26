@@ -6,6 +6,10 @@
 #[allow(dead_code)]
 pub(crate) mod consts;
 #[allow(dead_code)]
+pub(crate) mod consts_shared;
+#[allow(dead_code)]
+pub(crate) mod externs;
+#[allow(dead_code)]
 pub(crate) mod pg_types;
 #[allow(dead_code)]
 pub(crate) mod sift_types;

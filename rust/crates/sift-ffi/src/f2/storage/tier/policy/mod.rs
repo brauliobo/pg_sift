@@ -39,9 +39,12 @@ use crate::r3_core_ffi::cachebudget_evict::{sift_cache_tick, sift_cache_used_in_
 use crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context;
 
 pub(crate) const PG_DEBUG1: c_int = 14;
-pub(crate) const PG_LOG: c_int = 15;
-pub(crate) const PG_WARNING: c_int = 19;
-pub(crate) const PG_ERROR: c_int = 21;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::PG_ERROR;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::PG_LOG;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::PG_WARNING;
 
 pub(crate) const fn pg_errcode(s: &[u8; 5]) -> c_int {
     let b0 = ((s[0].wrapping_sub(b'0')) & 0x3F) as i32;

@@ -315,7 +315,7 @@ pub(super) unsafe fn choose_parts(
                 }
                 if seq == picks[k].part_seq {
                     out[k].pi = i as c_int;
-                    out[k].d = pl.parts.add(j);
+                    out[k].d = pl.parts.add(j).cast_const();
                     out[k].part_id = (*plan.partitions.add(i)).part_id;
                     out[k].parts = picks[k].parts_in_stratum;
                     out[k].rows = picks[k].rows;

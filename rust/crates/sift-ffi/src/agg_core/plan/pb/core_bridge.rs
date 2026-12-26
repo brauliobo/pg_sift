@@ -36,7 +36,8 @@ use super::{
 };
 
 const SCP_SCOPE_IN: c_int = 8;
-const SIFT_SCOPE_MAX: usize = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SCOPE_MAX;
 use crate::agg_core::plan::consts::{
     RELKIND_PARTITIONED_TABLE, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL, RTE_RELATION,
 };

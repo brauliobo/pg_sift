@@ -40,19 +40,27 @@ use super::pg_leaf::{
 use super::plan_synopsis::{CPlanSynopsisBuildRaw, CPlanSynopsisKeyRow, CScopePlanSynopsis};
 use super::{INVALID_BLOCK_NUMBER, SIFT_SCOPE_CHUNK_BYTES};
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_OPT_STREAM_MAGIC_DSET;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_OPT_STREAM_MAGIC_GROUP;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_CLUSTERED;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_EM_DAY_MASKS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_LIST_CUBE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_LIST_MEAS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_MAP_MEAS;
 use crate::f2::scope::common::SEC_SCOPE_DELTA_JOURNAL;
-const SIFT_OPT_STREAM_MAGIC_DSET: u32 = 0x5344_5331;
-const SIFT_OPT_STREAM_MAGIC_GROUP: u32 = 0x534C_4731;
 use crate::f2::scope::common::SIFT_DERIVED_READY;
-use crate::f2::scope::common::SIFT_SMETA_DSETS;
-const SIFT_SMETA_MAP_MEAS: u32 = 1 << 11;
-const SIFT_SMETA_CLUSTERED: u32 = (1 << 3) | (1 << 7);
-use crate::f2::scope::common::SIFT_SMETA_MULTI_TOPK;
-const SIFT_SMETA_ENTITY_MONTH: u32 = 1 << 15;
-const SIFT_SMETA_LIST_MEAS: u32 = 1 << 20;
-const SIFT_SMETA_LIST_CUBE: u32 = 1 << 26;
-const SIFT_SMETA_EM_DAY_MASKS: u32 = 1 << 25;
 use crate::f2::scope::common::SIFT_SDIM_ARR_FLAGS;
+use crate::f2::scope::common::SIFT_SMETA_DSETS;
+use crate::f2::scope::common::SIFT_SMETA_MULTI_TOPK;
 const SIFT_F25_SCOPE_SYNOPSIS: u64 = 1u64 << 61;
 const SIFT_META_TAIL_SYNOPSIS_MASK: u64 = (1u64 << 53) | (1u64 << 60) | (1u64 << 61);
 

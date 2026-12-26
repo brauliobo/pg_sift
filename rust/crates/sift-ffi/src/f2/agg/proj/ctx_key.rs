@@ -120,8 +120,9 @@ use crate::f2::agg::compat::f2_source::host_proj::{
 
 unsafe extern "C" {
     pub(crate) fn sift_f2e_pg_collate_is_c(collid: u32) -> bool;
-    pub(crate) fn sift_f2e_pg_collation_deterministic(collid: u32, err: *mut SiftErrBuf) -> bool;
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_f2e_pg_collation_deterministic;
 
 unsafe fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {
     let b = &c.base;

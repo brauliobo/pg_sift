@@ -662,7 +662,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
             }
             let h = &ev.hdr;
             out.extend_from_slice(&h.seq.to_le_bytes());
-            out.extend_from_slice(&h.pad_hi.to_le_bytes());
+            out.extend_from_slice(&h.base_manifest_version.to_le_bytes());
             out.extend_from_slice(&h.part_id.to_le_bytes());
             out.extend_from_slice(&h.flags.to_le_bytes());
             out.extend_from_slice(&h.nold.to_le_bytes());

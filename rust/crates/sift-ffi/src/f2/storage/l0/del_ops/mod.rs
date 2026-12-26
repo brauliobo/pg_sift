@@ -40,9 +40,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::f2d_storage_ffi::abi::CPendDelRec;
 use crate::r3_f2_gp_ffi::delvec_ffi::CChainStamp;
 
-pub const SIFT_PEND_DEL_MAGIC: u32 = 0x5044_454C;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PEND_DEL_REV;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PEND_DEL_MAGIC;
 pub use crate::f2::storage::abi::consts::SIFT_PEND_DEL_SEALED;
-pub const SIFT_PEND_DEL_REV: u16 = 1 << 2;
 pub use crate::f2::storage::abi::consts::SIFT_PEND_DEL_SETTLED;
 pub const SIFT_PEND_DEL_PLAIN: u16 = 1 << 4;
 pub use crate::f2::storage::abi::consts::SIFT_PEND_DEL_WAITING;
@@ -50,15 +52,17 @@ pub const SIFT_PEND_DEL_WAIT_INDEX: u16 = 1 << 6;
 pub use crate::f2::storage::abi::consts::SIFT_PEND_DEL_WAIT_SLAB;
 pub const SIFT_PEND_DEL_WAIT_MASK: u16 =
     SIFT_PEND_DEL_WAITING | SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB;
-pub const SIFT_PEND_DEL_FOLD_PAGES: c_int = 4;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PEND_DEL_FOLD_PAGES;
 pub const SIFT_PEND_DEL_PAGES_SHIFT: u32 = 8;
 pub const SIFT_PEND_DEL_PAGES_MASK: u16 = 0xFF00;
 pub const SIFT_PEND_DEL_CAP: usize = 507;
 pub const SIFT_BULK_DEL_MIN: c_int = 64;
 pub const SIFT_DEL_FINISH_TRIES: c_int = 16;
 
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PD_TID_UPDATED;
 pub use crate::f2::storage::abi::consts::SIFT_PD_TID_MASK;
-pub const SIFT_PD_TID_UPDATED: u64 = 1u64 << 63;
 pub use crate::f2::storage::abi::consts::SIFT_PD_TID_SUCC;
 pub const SIFT_PD_TID_RUN: u64 = 1u64 << 61;
 

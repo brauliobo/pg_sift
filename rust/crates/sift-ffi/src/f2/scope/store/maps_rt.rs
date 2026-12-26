@@ -41,15 +41,21 @@ use super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_invariant_fail, sift_pg_m
 use super::query_rt::sift_pg_over_slot_of;
 use super::structs::{CScopeParts, CScopeSlot};
 
-const SIFT_ENC_MASK: u16 = 0xff;
-const SIFT_CENC_DICT_CODE: u16 = 5;
-const SIFT_ENC_PART_DICT: u16 = 0x200;
-const SIFT_SMETA_ENTITY_MONTH: u32 = 1 << 15;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_MASK;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ENC_PART_DICT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CENC_DICT_CODE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
 use crate::f2::scope::common::SIFT_SCOPE_L1_CAP;
 const F2B_BM: u32 = 256;
-const SIFT_F2S_NEED_TIME: u32 = 1 << 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F2S_NEED_TIME;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_ROUTE_NONE;
 use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
-const SIFT_ROUTE_NONE: u32 = 0;
 
 #[inline]
 fn span_last_month(s: &CSiftScopeSpan) -> i32 {
@@ -292,7 +298,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_group_prep(
         } else {
             unsafe {
                 *hc = true;
-                *ipd = ((*gd).rest[0] & 0xff) != 0;
+                *ipd = (*gd).part;
                 *code_o = code;
                 *kn_o = kn;
             }

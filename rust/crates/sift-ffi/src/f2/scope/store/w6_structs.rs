@@ -30,7 +30,8 @@ pub struct CScopeLeafShape {
     pub nrise: u64,
 }
 
-pub(crate) const SIFT_DERIVED_BUILDING: u8 = 1;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_DERIVED_BUILDING;
 pub(crate) use crate::f2::scope::common::SIFT_DERIVED_READY;
 pub(crate) use crate::f2::scope::common::SIFT_DERIVED_STALE;
 pub(crate) const SIFT_DERIVED_ASYNC: i32 = 1;
@@ -50,29 +51,40 @@ pub(crate) const SIFT_DTRIG_SCOPE_PAIRS: i32 = 4;
 
 pub(crate) const SIFT_SCOPE_STAGING_SRC_GEN: u64 = u64::MAX - 1;
 pub(crate) const SIFT_ROCOMPAT_SCOPE_BASE_ROWS: u32 = 1024;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SCOPEREF_LIVE;
 pub(crate) use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
 pub(crate) use crate::f2::scope::common::SIFT_SCOPEREF_LINEAGE;
 pub(crate) use crate::f2::scope::common::SIFT_SCOPEREF_PREBUILT;
-pub(crate) const SIFT_SCOPEREF_LIVE: u8 = SIFT_SCOPEREF_ACTIVE | SIFT_SCOPEREF_LINEAGE;
 
-pub(crate) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
-pub(crate) const SIFT_SMETA_OPEN_NO_CACHE_PUT: u32 = 2;
-pub(crate) const SIFT_SMETA_L2_ONLY: u32 = 4_194_304;
-pub(crate) const SIFT_SMETA_CODED_MEM: u32 = 1 << 1;
-pub(crate) const SIFT_SMETA_CLUSTERED: u32 = 136;
-pub(crate) const SIFT_SMETA_NULL_FILTERED: u32 = 64;
-pub(crate) use crate::f2::scope::common::SIFT_SMETA_MULTISET;
-pub(crate) const SIFT_SMETA_ENTITY_MONTH: u32 = 32_768;
-pub(crate) const SIFT_SMETA_DUAL_EXCL: u32 = 1 << 14;
-pub(crate) const SIFT_SMETA_L1_MEAS_ONLY: u32 = 2_097_152;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_CLUSTERED;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_CODED_MEM;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_L1_MEAS_ONLY;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_L2_ONLY;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_NULL_FILTERED;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SMETA_OPEN_NO_CACHE_PUT;
 pub(crate) use crate::f2::scope::common::SIFT_SMETA_DSETS;
+pub(crate) use crate::f2::scope::common::SIFT_SMETA_MULTISET;
+pub(crate) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
 
 pub(crate) use crate::f2::scope::common::SIFT_RING_KIND_ORDINAL;
 pub(crate) const SIFT_SCOPE_RING_RISING_PCT: u64 = 80;
 pub(crate) const SIFT_SCOPE_PART_ALIGN_GRANS: u32 = 6;
 pub(crate) const SIFT_SCOPE_SUB_LRU_SLOTS: u32 = 24;
-pub(crate) const SIFT_F2_PHASE_SCOPE: i32 = 13;
-pub(crate) const SIFT_PHASE_SCOPE_REFRESH: i32 = 11;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_F2_PHASE_SCOPE;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_PHASE_SCOPE_REFRESH;
 pub(crate) const SIFT_SCOPE_OVERLAY_MAX_ROWS: u32 = 4_194_304;
 pub(crate) const SIFT_BRIDGE_MAX_HOPS: u32 = 4;
 pub(crate) const SIFT_SCOPE_DUE_PAIR_EDITS: u64 = 1024;
@@ -127,14 +139,8 @@ pub(crate) fn with_refreshes<R>(f: impl FnOnce(&mut CScopeRefreshes) -> R) -> R 
 }
 
 /// C ABI mirror of `SiftDerivedBase` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CDerivedBase {
-    pub rel: *mut c_void,
-    pub store: *mut c_void,
-    pub leaf: *mut i16,
-    pub required: *mut c_void,
-}
+#[allow(unused_imports)]
+pub use crate::f2::preagg::api::abi::CDerivedBase;
 
 /// C ABI mirror of `SiftDerivedLinkHeader` (48 bytes).
 #[repr(C)]
@@ -228,15 +234,8 @@ pub struct CF2ScopeRun {
 }
 
 /// C ABI mirror of `SiftScopeStorage` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CScopeStorageFull {
-    pub base: *mut c_void,
-    pub summaries: *mut c_void,
-    pub _pad0: u64,
-    pub build: *mut CDerivedBuild,
-    pub publication_cost: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::scope::store::store_structs::CScopeStorageFull;
 
 /// C ABI mirror of `SiftScopeLeafStats` (64 bytes).
 #[repr(C)]
@@ -275,18 +274,8 @@ pub struct CExtVec {
 }
 
 /// C ABI mirror of `SiftPartMove` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CPartMove {
-    pub header_blk: u32,
-    pub _pad0: u32,
-    pub made: *mut c_void,
-    pub nmade: i32,
-    pub _pad1: u32,
-    pub freed: *mut c_void,
-    pub nfreed: i32,
-    pub _pad2: u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::part::base::format_abi::CPartMove;
 
 /// C ABI mirror of `SiftScopeRefreshBudget` (72 bytes).
 #[repr(C)]
@@ -297,14 +286,8 @@ pub struct CScopeRefreshBudget {
 }
 
 /// C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CScopeHandoffPlan {
-    pub _head: [u8; 4569],
-    pub has_remapped_meta: bool,
-    pub _pad: [u8; 6],
-    pub pool_budget: *mut SiftScopePoolBudgetC,
-}
+#[allow(unused_imports)]
+pub use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
 
 /// C ABI mirror of `SiftScopeBuildSpec` (2688 bytes).
 #[repr(C)]
@@ -404,24 +387,8 @@ pub struct CF2PartDiff {
 }
 
 /// C ABI mirror of `SiftScopeInput` (4056 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CScopeInput {
-    pub _head: [u8; 3984],
-    pub has_l0: bool,
-    pub _pad0: [u8; 3],
-    pub nparts: u32,
-    pub granules: u32,
-    pub ndistinct_parts: u32,
-    pub first_part_id: u64,
-    pub last_part_id: u64,
-    pub rows: u64,
-    pub pages: u64,
-    pub max_gen: u64,
-    pub multi_part_ids: bool,
-    pub _pad1: [u8; 7],
-    pub frontier: *const CScopeInput,
-}
+#[allow(unused_imports)]
+pub use crate::f2::scope::store::store_structs::CScopeInput;
 
 /// C ABI mirror of `SiftScopeDimPlan` (32 bytes, align 8).
 #[repr(C)]
@@ -475,15 +442,8 @@ pub struct CHandoffReader {
 }
 
 /// C ABI mirror of `SiftMemTracker` (112 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CMemTracker {
-    pub _head: [u8; 24],
-    pub budget: usize,
-    pub _mid: [u8; 16],
-    pub peak_bytes: usize,
-    pub _tail: [u8; 56],
-}
+#[allow(unused_imports)]
+pub use crate::sys::crt::memtrack::CMemTracker;
 
 /// C ABI mirror of `FuseScope` (35168 bytes).
 #[repr(C)]
@@ -584,16 +544,8 @@ pub struct CFuseParSrcs {
 }
 
 /// C ABI mirror of `SiftBuildSharedCodecs` (13616 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CBuildSharedCodecs {
-    pub _head: [u8; 8],
-    pub ncols: i32,
-    pub _mid: [u8; 13580],
-    pub total_rows: u64,
-    pub non_null: *const u64,
-    pub scope_cols: *const c_void,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::codec::p1::CBuildSharedCodecs;
 
 const _: () = {
     assert!(size_of::<CScopeRefreshes>() == 64);

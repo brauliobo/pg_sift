@@ -24,12 +24,14 @@ use crate::r3_f2_gp_ffi::delvec_ffi::{
 };
 use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::sift_f2d_xid_horizon_next;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_IOS_MAINT_SEQ;
 use crate::f2::storage::abi::consts::SEC_KEY_MARKS;
-const SIFT_IOS_MAINT_SEQ: i32 = 1;
 use crate::f2::storage::abi::consts::SIFT_H_ABORTED;
 use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_NEW;
 use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_OLD;
-const SIFT_BUDGET_MAINT_MEM: i32 = 2;
 const ROWBUF_MAX_ROWS: i64 = 26_843_545;
 
 #[repr(C)]

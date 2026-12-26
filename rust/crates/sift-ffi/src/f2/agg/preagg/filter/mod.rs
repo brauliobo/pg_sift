@@ -51,20 +51,28 @@ const SIFT_CELL_AGG_FILTER: u8 = 0;
 const SIFT_CELL_AGG_DIRECT: u8 = 1;
 const SIFT_CELL_AGG_SKIP: u8 = 2;
 
-const SIFT_CLAUSE_MAX_PREDS: usize = 16;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_NE;
 use crate::f2::agg::consts::SPO_EQ;
-const SPO_NE: u32 = 1;
 const SPO_LT: u32 = 2;
 const SPO_LE: u32 = 3;
-const SPO_GT: u32 = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_GT;
 const SPO_GE: u32 = 5;
-const SPO_IN: u32 = 6;
-const SPO_IS_NULL: u32 = 7;
-const SPO_NOT_NULL: u32 = 8;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_IN;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_IS_NULL;
+#[allow(unused_imports)]
+use crate::abi::consts::SPO_NOT_NULL;
 
-const SPK_INT: u32 = 0;
-const SPK_F64: u32 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::SPK_F64;
+#[allow(unused_imports)]
+use crate::abi::consts::SPK_INT;
 
 /// Opaque C struct `SiftPreaggFcols` (`src/col/f2/agg/preagg_internal.h`).
 #[repr(C)]

@@ -42,9 +42,10 @@ use super::store_structs::sift_pg_rel_locator_copy;
 use crate::f2::scope::common::SIFT_SCOPE_DIMS_CAP;
 const SIFT_SCOPE_TOPK_CAP: i32 = 64;
 const SIFT_SCOPE_TOPK_RINGS_CAP: i32 = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use crate::f2::scope::common::SIFT_RING_KIND_ORDINAL;
 use crate::f2::scope::common::SIFT_SDIM_INT;
-const FIRST_LOW_INVALID_HEAP_ATT: i32 = -7;
 
 #[inline]
 pub(crate) unsafe fn col_meta(d: &CColDef, is_key_order: bool, kept: bool) -> F2bCfgColMetaC {
@@ -519,7 +520,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
     if opt.topk < 0 || opt.topk > SIFT_SCOPE_TOPK_CAP {
         return bad_num(c"topk", opt.topk);
     }
-    let rs = unsafe { cfg_init(base, st_ptr, ord, opt.spec, mem, tm, sc, err) };
+    let rs = unsafe { cfg_init(base, st_ptr, ord, opt.spec.cast(), mem, tm, sc, err) };
     if rs != SiftStatus::Ok {
         return rs;
     }

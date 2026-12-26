@@ -586,6 +586,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_location(sc: *mut c_void) -> CSiftF2Lo
         entry,
         gb: s.gb.cast(),
         row: s.r as u16,
+        _pad0: [0; 6],
         captured_version: 0,
     }
 }

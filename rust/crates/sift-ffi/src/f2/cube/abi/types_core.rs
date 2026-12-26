@@ -581,12 +581,8 @@ pub struct SiftScopeDeltaStatsC {
 }
 
 /// C-ABI mirror of `SiftTimeStride`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftTimeStrideC {
-    pub time_min: i64,
-    pub time_max: i64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CTimeStride as SiftTimeStrideC;
 
 /// C-ABI mirror of `SiftMonthMapEntry`.
 #[repr(C)]

@@ -34,9 +34,12 @@ use crate::kll::{
 use crate::kll_wire::{sift_kll_sec_build, sift_kll_sec_check, sift_kll_sec_find};
 
 pub const SIFT_F2_KLL_MAX_COLS: usize = 256;
-pub const SIFT_KLL_WHOLE_PART: u32 = u32::MAX;
-pub const SIFT_F2_KLL_DIRTY_PPM: u32 = 10_000;
-pub const SIFT_KLL_K_DEFAULT: u16 = 200;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_F2_KLL_DIRTY_PPM;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_KLL_K_DEFAULT;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_KLL_WHOLE_PART;
 
 /// C-ABI mirror of `SiftF2KllCols` in `src/col/f2/kll/kll.h`.
 #[repr(C)]

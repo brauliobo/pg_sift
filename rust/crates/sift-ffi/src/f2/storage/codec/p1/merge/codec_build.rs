@@ -412,7 +412,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                 if ok {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     unsafe {
-                        (*sc.promos.add(c))._head = c as u16;
+                        (*sc.promos.add(c)).col = c as u16;
                         *sc.dicts.add(c) = ptr::null_mut();
                     }
                     sc.npromo += 1;

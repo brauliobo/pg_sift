@@ -212,11 +212,15 @@ pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
 const OFF_PARTS_CD_CX: usize = 7512;
 const OFF_PARTS_HAS_REPL: usize = 7552;
 const OFF_PARTS_PATCHED: usize = 7560;
-const SIFT_CDLA_DIRTY_TIME0: u16 = 1;
-const SIFT_CDLA_DIRTY_TIME1: u16 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_DIRTY_TIME0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_DIRTY_TIME1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MEM_HARD;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F2S_SRC_PART;
 use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
-const SIFT_F2S_SRC_PART: u32 = 0x8000_0000;
-const SIFT_MEM_HARD: i32 = 2;
 
 unsafe fn replace_rows_rust(
     p_ptr: *mut CScopeParts,

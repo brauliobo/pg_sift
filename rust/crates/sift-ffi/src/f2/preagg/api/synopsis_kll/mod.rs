@@ -66,11 +66,14 @@ use super::engine_v2::{
 use crate::r3_f2_pc_ffi::lookup_raw_map::CDerivedListHdr;
 
 const SYNOPSIS_SAMPLE_PARTS: usize = 4;
-const SIFT_PAG_WIRE_SOA: u32 = 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_WIRE_SOA;
 const SIFT_PREAGG_SYNOPSIS_MAGIC: u32 = 1_346_589_529;
 const SIFT_PREAGG_SYNOPSIS_VERSION: u16 = 3;
 const SIFT_PSYN_HAS_CUBE_STATS: u16 = 1u16 << 0;
 const SIFT_PREAGG_GLOBAL: u8 = 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F24_PLANNER_COST_SYNOPSIS;
 use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
@@ -79,7 +82,6 @@ use crate::f2::preagg::common::SIFT_F21_PREAGG_GRANULE_DIR;
 use crate::f2::preagg::common::SIFT_F21_PREAGG_GRANULE_RANGES;
 use crate::f2::preagg::common::SIFT_F23_DERIVED_DIR_V3;
 use crate::f2::preagg::common::SIFT_F25_DERIVED_EPOCH_TREE;
-const SIFT_F24_PLANNER_COST_SYNOPSIS: u64 = 1u64 << 53;
 
 use crate::f2::preagg::common::MemoryContextDelete;
 use crate::f2::preagg::common::sift_crc32c;

@@ -1,20 +1,27 @@
 //! Shared C-ABI constants for `agg_core::plan`.
 
-pub(crate) const AGGKIND_NORMAL: u64 = b'n' as u64;
-pub(crate) const AGG_REFUSE_COST: u32 = 11;
-pub(crate) const AGG_REFUSE_DETACHED: u32 = 17;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::AGG_REFUSE_COST;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::AGG_REFUSE_DETACHED;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::AGGKIND_NORMAL;
 pub(crate) const AGG_REFUSE_JOIN: u32 = 12;
 pub(crate) const AGG_REFUSE_KEY: u32 = 5;
-pub(crate) const AGG_REFUSE_NONE: u32 = 0;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::AGG_REFUSE_NONE;
 pub(crate) const AGG_REFUSE_NO_SOURCE: u32 = 2;
 pub(crate) const AGG_REFUSE_OTHER: u32 = 1;
-pub(crate) const AGG_REFUSE_PREDICATE: u32 = 15;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::AGG_REFUSE_PREDICATE;
 pub(crate) const AGG_REFUSE_SCOPE: u32 = 9;
 pub(crate) const AGG_REFUSE_WHERE: u32 = 3;
 pub(crate) const AND_EXPR: u64 = 0;
-pub(crate) const BMS_SINGLETON: u64 = 1;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::BMS_SINGLETON;
 pub(crate) const BOOL_IS_TRUE: u64 = 0;
-pub(crate) const BTREE_AM_OID: u32 = 403;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::BTREE_AM_OID;
 pub(crate) const BT_EQUAL_STRAT: u64 = 3;
 pub(crate) const CMD_SELECT: u64 = 1;
 pub(crate) const CMD_UTILITY: u64 = 6;
@@ -23,10 +30,14 @@ pub(crate) const CTE_MAX_NESTED_COPIES: i32 = 8;
 pub(crate) const F_DATE_PART_TEXT_DATE: u32 = 1384;
 pub(crate) const F_DATE_PART_TEXT_TIMESTAMP: u32 = 2021;
 pub(crate) const F_DATE_PART_TEXT_TIMESTAMPTZ: u32 = 1171;
-pub(crate) const F_DATE_TIMESTAMP: u32 = 2029;
-pub(crate) const F_DATE_TIMESTAMPTZ: u32 = 1178;
-pub(crate) const F_DATE_TRUNC_TEXT_TIMESTAMP: u32 = 2020;
-pub(crate) const F_DATE_TRUNC_TEXT_TIMESTAMPTZ: u32 = 1217;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::F_DATE_TIMESTAMP;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::F_DATE_TIMESTAMPTZ;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::F_DATE_TRUNC_TEXT_TIMESTAMP;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
 pub(crate) const F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT: u32 = 1284;
 pub(crate) const F_EQSEL: u64 = 101;
 pub(crate) const F_EXTRACT_TEXT_DATE: u32 = 6199;
@@ -45,7 +56,8 @@ pub(crate) const F_INT8_INT2: u64 = 754;
 pub(crate) const F_INT8_INT4: u64 = 481;
 pub(crate) const F_JSONB_ARRAY_ELEMENTS: u64 = 3219;
 pub(crate) const F_JSONB_ARRAY_ELEMENTS_TEXT: u64 = 3465;
-pub(crate) const F_JSONB_ARRAY_LENGTH: u32 = 3207;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::F_JSONB_ARRAY_LENGTH;
 pub(crate) const F_JSONB_EACH: u64 = 3208;
 pub(crate) const F_JSONB_EACH_TEXT: u64 = 3932;
 pub(crate) const F_JSONB_EXISTS: u32 = 4047;
@@ -57,15 +69,19 @@ pub(crate) const F_NUMERIC_INT4: u64 = 1740;
 pub(crate) const F_NUMERIC_INT8: u64 = 1781;
 pub(crate) const F_SUM_FLOAT4: u64 = 2110;
 pub(crate) const F_SUM_FLOAT8: u64 = 2111;
-pub(crate) const F_TEXTEQ: u32 = 67;
-pub(crate) const F_TIMESTAMP_DATE: u32 = 2024;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::F_TEXTEQ;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::F_TIMESTAMP_DATE;
 pub(crate) const INNER_VAR: u32 = (-1i32) as u32;
 pub(crate) const INTEGER_BTREE_FAM_OID: u32 = 1976;
 pub(crate) const IS_NULL: u64 = 0;
 pub(crate) const IS_NULL_TEST: u64 = 0;
 pub(crate) const JOIN_INNER: u64 = 0;
-pub(crate) const JOIN_LEFT: u64 = 1;
-pub(crate) const JOIN_SEMI: u64 = 4;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::JOIN_LEFT;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::JOIN_SEMI;
 pub(crate) const LIMIT_OPTION_COUNT: u64 = 0;
 pub const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
 pub(crate) const OR_EXPR: u64 = 1;
@@ -80,16 +96,21 @@ pub(crate) const QFEAT_EX_HAVING_AGGS: u8 = 1 << 0;
 pub(crate) const QFEAT_EX_MULTI_REL: u8 = 1 << 2;
 pub(crate) const QTW_EXAMINE_RTES_BEFORE: i32 = 1 << 4;
 pub(crate) const RELKIND_FOREIGN_TABLE: u64 = b'f' as u64;
-pub(crate) const RELKIND_PARTITIONED_TABLE: u64 = b'p' as u64;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::RELKIND_PARTITIONED_TABLE;
 pub(crate) const RELKIND_VIEW: u64 = b'v' as u64;
-pub(crate) const RELOPT_BASEREL: u64 = 0;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::RELOPT_BASEREL;
 pub(crate) const RELOPT_JOINREL: u64 = 1;
 pub(crate) const RELOPT_OTHER_MEMBER_REL: u64 = 2;
-pub(crate) const RTE_CTE: u64 = 6;
-pub(crate) const RTE_FUNCTION: u64 = 3;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::RTE_CTE;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::RTE_FUNCTION;
 pub(crate) const RTE_RELATION: u64 = 0;
 pub(crate) const RTE_SUBQUERY: u64 = 1;
-pub(crate) const RTE_VALUES: u64 = 5;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::RTE_VALUES;
 pub const SAGG_J_FULL_EQUI: u32 = 7;
 pub const SAGG_J_RANGE_RIGHT: u32 = 10;
 pub const SAGG_J_RIGHT_ANTI: u32 = 11;
@@ -99,17 +120,25 @@ pub(crate) const SCP_IN: i32 = 5;
 pub(crate) const SCP_RANGE: i32 = 6;
 pub(crate) const SELF_ITEM_POINTER_ATTNO: i16 = -1;
 pub(crate) const SIFT_AGG_CARD_TRUST: f64 = 0.5;
-pub(crate) const SIFT_AGG_JVIRT_SPAN: i32 = 1024;
-pub(crate) const SIFT_AGG_JVIRT_VATT: i32 = 3 << 13;
-pub(crate) const SIFT_AGG_MAX_COLS: usize = 256;
-pub(crate) const SIFT_CSTAT_HAS_MSTATS: u16 = 1 << 9;
-pub(crate) const SIFT_CSTAT_HAS_NDV: u16 = 1 << 1;
-pub(crate) const SIFT_CSTAT_HAS_RANGE: u16 = 1 << 0;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_AGG_JVIRT_SPAN;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_AGG_JVIRT_VATT;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_AGG_MAX_COLS;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CSTAT_HAS_MSTATS;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CSTAT_HAS_NDV;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CSTAT_HAS_RANGE;
 pub(crate) const SIFT_FUSE_MAX_SPANS: usize = 32;
 pub(crate) const SIFT_HYB_ARRAY_GUESS: f64 = 10.0;
 pub(crate) const SIFT_OPEN_OPS: f64 = 40000.0;
-pub const SIFT_STAR_MAX_DIMS: usize = 16;
-pub const SIFT_STAR_MAX_KEYS: usize = 8;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_STAR_MAX_DIMS;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_STAR_MAX_KEYS;
 pub(crate) const SIFT_SUBSELECT_RUN_OPS: f64 = 60.0;
 pub(crate) const SIFT_TIDB_POINT_MAX: f64 = 256.0;
 pub(crate) const TAG_BOOLEXPR: u64 = 6;
@@ -120,4 +149,5 @@ pub(crate) const TAG_NULLTEST: u64 = 7;
 pub(crate) const TAG_OPEXPR: u64 = 4;
 pub(crate) const TAG_SAOP: u64 = 9;
 pub(crate) const TAG_SUBLINK: u64 = 14;
-pub(crate) const TEXTARRAYOID: u32 = 1009;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::TEXTARRAYOID;

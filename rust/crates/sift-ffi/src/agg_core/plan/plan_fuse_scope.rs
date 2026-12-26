@@ -30,7 +30,8 @@ pub(super) const SIFT_SCAN_TIME_COLS: usize = 2;
 pub(super) const AGG_OP_NE: i64 = 6;
 pub(super) const SIFT_SLDIM_INT: u32 = 0;
 pub(super) const SIFT_SLDIM_DICT: u32 = 1;
-pub(super) const COL_STRAT_NE: i32 = 6;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::COL_STRAT_NE;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

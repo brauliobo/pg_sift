@@ -16,7 +16,8 @@ use super::over_dv::sift_f2b_hook_sc_parts;
 use super::{host_palloc, host_pfree, status_to_err};
 use crate::ffi_guard;
 
-pub const SIFT_F2S_SRC_CACHED_SLAB: u32 = 0x4000_0000;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
 const ADDED_TOP_MAX: usize = 4096;
 const SIFT_F2S_OWN_IN_MAX: usize = 65536;
 

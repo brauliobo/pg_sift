@@ -607,10 +607,10 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
             }
             let nv = pred.nvals.max(0) as usize;
             let vals: Vec<i64> = (0..nv)
-                .map(|v| unsafe { (*pred.vals.add(v)).v_i })
+                .map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).v_i })
                 .collect();
             let nulls: Vec<bool> = (0..nv)
-                .map(|v| unsafe { (*pred.vals.add(v)).isnull })
+                .map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).isnull })
                 .collect();
             let (mut members, mut nm) = (ptr::null_mut::<i64>(), 0u32);
             unsafe {

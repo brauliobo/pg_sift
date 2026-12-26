@@ -110,7 +110,6 @@ unsafe fn read_granule_hdr_buf(
     Ok(Some((buf, ng, nchunks, hdrlen, part_gen)))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_part_chunk_refs(
     index: *mut c_void,
     part: *const CSiftPart,

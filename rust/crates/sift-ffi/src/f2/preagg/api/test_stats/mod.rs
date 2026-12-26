@@ -80,16 +80,23 @@ use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::test_oracle::{all_reads, pag_cell_size, sift_rs_test_preagg_cube_diff};
 
-const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 16;
-const SIFT_DERIVED_PAYLOAD_SLICE: u32 = 1 << 13;
-const SIFT_DERIVED_CONTRIB_NODE: u32 = 1 << 14;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_CONTRIB_NODE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_PAYLOAD_SLICE;
 
-const SEC_PREAGG: u16 = 513;
-const SEC_PREAGG_ROLLUP: u16 = 515;
-const SEC_DICTS: u16 = 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DICTS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_PREAGG;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_PREAGG_ROLLUP;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_TSTRIDE_ROWS;
 use crate::f2::preagg::common::SIFT_SEC_FLAG_BLOCKED;
 use crate::f2::preagg::common::SIFT_SEC_FLAG_COMPRESSED;
-const SIFT_TSTRIDE_ROWS: c_int = 256;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -118,12 +125,8 @@ pub struct CPreaggSoaInfoAgg {
     pub row_bytes: i64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub struct CTimeStride {
-    pub time_min: i64,
-    pub time_max: i64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CTimeStride;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]

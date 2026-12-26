@@ -24,7 +24,7 @@ pub(super) fn refresh(
         let list = unsafe { &*pl.add(i) };
         for p in 0..list.nparts as usize {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let d = unsafe { list.parts.add(p) };
+            let d = unsafe { list.parts.add(p).cast::<CPartDesc>() };
             let nr = desc_nrows(d);
             if nr > PART_ROWS_MAX {
                 continue;
@@ -63,7 +63,7 @@ pub(super) fn refresh(
                     break;
                 }
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let d = unsafe { list.parts.add(p) };
+                let d = unsafe { list.parts.add(p).cast::<CPartDesc>() };
                 let id = desc_part_id(d);
                 if desc_nrows(d) <= PART_ROWS_MAX
                     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -199,9 +199,15 @@ pub(super) fn narrowed(
                 unsafe { crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed(cx, total, false)? };
             if rest.nparts > 0 {
                 // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                unsafe { ptr::copy_nonoverlapping(rest.parts, arr, rest.nparts as usize) };
+                unsafe {
+                    ptr::copy_nonoverlapping(
+                        rest.parts.cast::<CPartDesc>(),
+                        arr,
+                        rest.nparts as usize,
+                    )
+                };
             }
-            list.parts = arr;
+            list.parts = arr.cast();
         }
     }
     let src_pl = plan_partlists(plan);
@@ -283,7 +289,7 @@ pub(super) fn candidate_parts(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let part = unsafe { src.parts.add(j) };
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            if !unsafe { sift_r3_uniq_part_overlaps(part, &probe.keys) } {
+            if !unsafe { sift_r3_uniq_part_overlaps(part.cast(), &probe.keys) } {
                 continue;
             }
             if dst.nparts == 0 {
@@ -347,7 +353,8 @@ pub unsafe extern "C" fn sift_r3_uniq_parts_prune(
         // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
         let mut keys: CF2KeySet = unsafe { core::mem::zeroed() };
         keys.n = 1;
-        keys.range[0] = *r;
+        keys.range[0] =
+            unsafe { *(r as *const _ as *const crate::f2::storage::part::prune::CF2KeyRange) };
         let probe = ProbeRange {
             first,
             count: last - first + 1,

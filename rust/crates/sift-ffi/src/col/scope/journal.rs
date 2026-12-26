@@ -13,11 +13,14 @@ use crate::f2b_scope_ffi::scope_state_extra_ffi::{
     sift_rs_f2b_journal_merge_two_path, sift_rs_f2b_journal_order_start,
 };
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CONN_NO_JOURNAL;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CONN_OVERFLOW;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SCOPE_MAX;
 pub(super) use crate::col::common::SIFT_SCOPE_JOURNALS;
-const SIFT_SCOPE_MAX: usize = 4;
 pub(super) use crate::table::common::SIFT_CONN_OK;
-const SIFT_CONN_NO_JOURNAL: c_int = 1;
-const SIFT_CONN_OVERFLOW: c_int = 8;
 const JOURNAL_MEMO_N: usize = 4;
 const GROUPS_MEMO_N: usize = 4;
 const GROUPS_MEMO_KEYS: usize = 64;

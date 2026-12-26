@@ -49,12 +49,8 @@ pub struct BKey {
     pub blk: u32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CStrCell {
-    pub p: *const c_char,
-    pub len: u32,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftStrCell as CStrCell;
 
 #[inline]
 pub(super) fn to_loc(loc: RelFileLocator) -> CacheRelLocator {

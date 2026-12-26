@@ -24,42 +24,11 @@ mod part1;
 #[allow(unused_imports)]
 pub use self::part1::*;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCheckBaseInfo {
-    pub has_rel: bool,
-    pub _pad: [u8; 3],
-    pub relnumber: u32,
-    pub spc_oid: u32,
-    pub _pad2: u32,
-    pub rel: *mut c_void,
-}
+#[allow(unused_imports)]
+pub use crate::f2::preagg::derived_maint_api::check::CCheckBaseInfo;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStepOpen {
-    pub heapoid: u32,
-    pub blocks_before: u32,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
-    pub locks: *mut c_void,
-    pub status: c_int,
-    pub _pad: u32,
-}
-
-impl Default for CStepOpen {
-    fn default() -> Self {
-        Self {
-            heapoid: 0,
-            blocks_before: 0,
-            heap: ptr::null_mut(),
-            index: ptr::null_mut(),
-            locks: ptr::null_mut(),
-            status: 0,
-            _pad: 0,
-        }
-    }
-}
+#[allow(unused_imports)]
+pub use crate::f2::preagg::derived_maint_api::step::CStepOpen;
 
 #[repr(C)]
 pub(super) struct StatusSubCtx {

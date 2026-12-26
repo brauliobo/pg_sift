@@ -36,11 +36,15 @@ use super::store_structs::{
     sift_pg_uncommitted_track_extents, sift_pg_uncommitted_track_part_guard,
 };
 
-const SEC_SCOPE_HDR: u16 = 1025;
-const SEC_SCOPE_COW_DIR: u16 = 0x0415;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_COW_DIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_HDR;
 const SIFT_TAIL_SHRINK_MIN_BLOCKS: u32 = 4;
-const SIFT_FSM_META_SLAB: u32 = 256;
-const SIFT_TAIL_MAX_PIECES: u64 = 4096;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_FSM_META_SLAB;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_TAIL_MAX_PIECES;
 
 /* ---- 1. Tail relocation (replaces f2_scope_pg_tail.c, preserves 53bbca638c!) ---- */
 

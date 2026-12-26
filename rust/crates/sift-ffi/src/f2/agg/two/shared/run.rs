@@ -47,7 +47,8 @@ use super::cache::{
     two_preagg_shared_flush_all, two_preagg_shared_reset_cache,
 };
 
-pub(super) const SIFT_BUDGET_HASH_MEM: i32 = 1;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_BUDGET_HASH_MEM;
 
 #[inline]
 unsafe fn pull_untouched(ctx: &CTwoPreaggCtx) -> bool {

@@ -26,6 +26,12 @@ use super::super::spec::{
 };
 use super::abi::{CColDef, CColSchema, CDerivedBase, CListLookupSource, CPreaggIndexSpec};
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PSTREAM_ADDITIVE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PSTREAM_EXTREMA;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PSTREAM_MERGE_ONLY;
 use crate::f2::preagg::common::SIFT_PMEAS_F4;
 use crate::f2::preagg::common::SIFT_PMEAS_F8;
 use crate::f2::preagg::common::SIFT_PMEAS_INT64;
@@ -34,9 +40,6 @@ use crate::f2::preagg::common::SIFT_PREAGG_MAX_DIMS;
 use crate::f2::preagg::common::SIFT_PREAGG_MAX_DIST;
 use crate::f2::preagg::common::SIFT_PREAGG_MAX_MEAS;
 use crate::f2::preagg::common::SIFT_PREAGG_MAX_SKETCHES;
-const SIFT_PSTREAM_ADDITIVE: u32 = 1;
-const SIFT_PSTREAM_EXTREMA: u32 = 2;
-const SIFT_PSTREAM_MERGE_ONLY: u32 = 4;
 use crate::f2::preagg::common::SPM_COUNT;
 use crate::f2::preagg::common::SPM_COUNT_DISTINCT;
 use crate::f2::preagg::common::SPM_COUNT_STAR;

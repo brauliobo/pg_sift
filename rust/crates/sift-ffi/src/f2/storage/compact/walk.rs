@@ -7,9 +7,11 @@ use core::ffi::{c_int, c_void};
 
 use crate::f2d_storage_ffi::abi_structs::CSiftRowBuf;
 
-const FIRST_NORMAL_TRANSACTION_ID: u32 = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::FIRST_NORMAL_TRANSACTION_ID;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_LINEAGE_ROW_DEL;
 use crate::f2::storage::abi::consts::FROZEN_TRANSACTION_ID;
-const SIFT_LINEAGE_ROW_DEL: u16 = 1;
 
 /// C-ABI mirror of `SiftXidHorizonCache` prefix (`src/core/xid_cache.h`).
 #[repr(C)]

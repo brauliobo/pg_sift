@@ -25,7 +25,8 @@ pub(crate) const HC_VAR: u8 = 0;
 pub(crate) const HC_CTID: u8 = 1;
 pub(crate) const HC_SCORE: u8 = 2;
 
-pub(crate) const INVALID_DSA_POINTER: u64 = 0;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::INVALID_DSA_POINTER;
 
 /// C-ABI mirror of `SiftHybridStats` (`src/agg/hybrid/hybrid.h`).
 #[repr(C)]

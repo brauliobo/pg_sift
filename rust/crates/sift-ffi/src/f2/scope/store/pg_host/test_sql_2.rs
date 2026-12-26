@@ -76,7 +76,7 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut c_void) -> usize {
     let stg = CScopeStorageFull {
         base,
         summaries: summary,
-        _pad0: 0,
+        summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
     };
@@ -256,7 +256,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
     let storage = CScopeStorageFull {
         base,
         summaries: dest,
-        _pad0: 0,
+        summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
     };

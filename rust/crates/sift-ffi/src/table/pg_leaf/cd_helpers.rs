@@ -46,11 +46,12 @@ use crate::table::pg_leaf::lock::sift_rowlock_txn_cx;
 use crate::table::pg_leaf::scan_prune::sift_rs_f2_prune_new;
 use crate::table::pg_leaf::{CSiftF2PgIo, cd_op};
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PART_TAIL_VER;
 use crate::table::common::SIFT_PAGE_HDR_SIZE;
 use crate::table::common::SIFT_XL_CDDIR_NEW_PAGE;
 use crate::table::common::SIFT_XL_CDDIR_PREFIX;
 use crate::table::common::SIFT_XL_CDDIR_V2_COV;
-const SIFT_PART_TAIL_VER: u16 = 2;
 
 thread_local! {
     static TOUCHED_CB_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };

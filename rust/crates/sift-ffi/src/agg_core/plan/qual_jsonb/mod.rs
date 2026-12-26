@@ -42,7 +42,8 @@ pub(super) const IS_NOT_NULL_TEST: u64 = 1;
 pub(super) const BOOL_IS_FALSE: u64 = 2;
 pub(super) const BOOL_IS_NOT_TRUE: u64 = 1;
 
-pub(super) const C_COLLATION_OID: u32 = 950;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::C_COLLATION_OID;
 pub(super) const DEFAULT_COLLATION_OID: u32 = 100;
 pub(super) const COERCE_EXPLICIT_CALL: i64 = 0;
 
@@ -66,13 +67,20 @@ pub(super) const F_JSONB_PATH_EXISTS_OPR: u32 = 4010;
 pub(super) const SIFT_AGG_IXPR_VATT: i32 = 1 << 13;
 const SIFT_AGG_JLEAF_VATT: i32 = 1 << 14;
 pub(super) const SIFT_AGG_JTYPE_VATT: i32 = SIFT_AGG_JVIRT_VATT;
-pub(super) const SIFT_AGG_JTEXT_VATT: i32 = SIFT_AGG_JVIRT_VATT + SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JF8_VATT: i32 = SIFT_AGG_JVIRT_VATT + 2 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JB_VATT: i32 = SIFT_AGG_JVIRT_VATT + 3 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JPRES_VATT: i32 = SIFT_AGG_JVIRT_VATT + 4 * SIFT_AGG_JVIRT_SPAN;
-pub(super) const SIFT_AGG_JHELD_VATT: i32 = SIFT_AGG_JVIRT_VATT + 5 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JINT_VATT: i32 = SIFT_AGG_JVIRT_VATT + 6 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JMEMBER_VATT: i32 = SIFT_AGG_JVIRT_VATT + 7 * SIFT_AGG_JVIRT_SPAN;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JB_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JF8_VATT;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_AGG_JHELD_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JINT_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JPRES_VATT;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_AGG_JTEXT_VATT;
 const SIFT_AGG_PGX_INTS: i64 = 5;
 const JQ_EXISTS: i64 = 1;
 const JQ_TYPE: i64 = 2;

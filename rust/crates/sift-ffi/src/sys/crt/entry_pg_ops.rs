@@ -238,9 +238,12 @@ thread_local! {
     pub(super) static RELOPT_SAID: RefCell<(i64, Vec<String>)> = const { RefCell::new((0, Vec::new())) };
 }
 
-pub(crate) const PG_LOG: i32 = 15;
-pub(crate) const PG_WARNING: i32 = 19;
-pub(crate) const PG_ERROR: i32 = 21;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::PG_ERROR;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::PG_LOG;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::PG_WARNING;
 pub(crate) use crate::sys::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) const ERRCODE_INVALID_PARAM_VAL: i32 = 50856066;
 pub(crate) const ERRCODE_OUT_OF_MEM: i32 = 8389;
@@ -807,7 +810,7 @@ pub(super) unsafe fn pg_init_core() {
         crate::agg_exec_f2_ffi::expr_str::sift_vx_str_init();
         crate::r3_agv_ffi::kern::sift_aggk_hash_init();
         sift_ht_simd_init();
-        crate::hll_ffi::sift_hll_simd_init();
+        crate::sys::hll::sift_hll_simd_init();
         crate::sys::runtime::shm_par::sift_radix_simd_init();
         crate::sys::csys::vis::sift_vis_init();
         sift_quarantine_plan_init();

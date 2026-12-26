@@ -78,13 +78,14 @@ use crate::f2::preagg::derived_status::{
 use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
 use crate::r3_f2_pc_ffi::lookup_impact_ffi::sift_lookup_impact_label;
 
-use crate::f2::preagg::common::SIFT_DERIVED_BUILDING;
-use crate::f2::preagg::common::SIFT_DERIVED_READY;
-const SIFT_DERIVED_STALE: u8 = 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_STALE;
 use crate::f2::preagg::common::SIFT_AM_PREAGG;
 use crate::f2::preagg::common::SIFT_AM_SCOPE;
+use crate::f2::preagg::common::SIFT_DERIVED_BUILDING;
 use crate::f2::preagg::common::SIFT_DERIVED_DETACHED;
 use crate::f2::preagg::common::SIFT_DERIVED_DIAG_HAS_DIRTY;
+use crate::f2::preagg::common::SIFT_DERIVED_READY;
 
 type DerivedPartFn = unsafe extern "C" fn(*mut c_void, u64, *const SiftPartDesc, *mut c_void);
 

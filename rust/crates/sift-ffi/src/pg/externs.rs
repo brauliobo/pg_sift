@@ -12,9 +12,11 @@ use crate::abi::pg_types::{
     PgSyscacheCb, PgXactCb,
 };
 
+#[allow(unused_imports)]
+pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
+
 unsafe extern "C" {
     // ---- Direct PG-exported functions ----
-    pub fn MemoryContextDelete(cx: *mut c_void);
     pub fn MemoryContextReset(cx: *mut c_void);
     pub fn MemoryContextSetParent(cx: *mut c_void, new_parent: *mut c_void);
     pub fn MemoryContextRegisterResetCallback(cx: *mut c_void, cb: *mut c_void);
@@ -77,7 +79,19 @@ unsafe extern "C" {
     pub fn pgstat_get_wait_event(wait_event_info: u32) -> *const c_char;
     pub fn pgstat_report_activity(state: c_int, cmd_str: *const c_char);
     pub fn pg_usleep(microsec: c_long);
+    pub fn UnlockRelation(rel: *mut c_void, lockmode: c_int);
+    pub fn UnlockRelationOid(relid: u32, lockmode: c_int);
+    pub fn UnregisterSnapshot(snap: *mut c_void);
+    pub fn ReadNextFullTransactionId() -> u64;
     pub fn hash_bytes(k: *const u8, keylen: c_int) -> u32;
+    pub fn hash_bytes_extended(k: *const u8, keylen: c_int, seed: u64) -> u64;
+    pub fn list_free(list: *mut c_void);
+    pub fn qsort(
+        base: *mut c_void,
+        nmemb: usize,
+        size: usize,
+        compar: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int,
+    );
 
     pub fn get_opclass_family(opclass: u32) -> u32;
     pub fn get_am_name(amoid: u32) -> *mut c_char;
@@ -239,6 +253,57 @@ unsafe extern "C" {
     pub fn sift_pg_tbl_rel_name(rel: *mut c_void) -> *const c_char;
     pub fn sift_rs_owned_drop(slot: *mut c_void);
     pub fn sift_library_build() -> *const c_char;
+
+    pub fn sift_cf2_rt_spin_op(op: u32, lock_ptr: *mut c_void);
+    pub fn sift_col_delta_part_map_free(source: *mut c_void);
+    pub fn sift_crc32c(data: *const c_void, len: usize) -> u32;
+    pub fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool;
+    pub fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32));
+    pub fn sift_f2_rel_hash(rel: *mut c_void) -> u32;
+    pub fn sift_f2_scope_note(mode: *const c_char, built: bool);
+    pub fn sift_f2agg_mcxt_create(
+        parent: *mut HostMemCtx,
+        name: *const c_char,
+        err: *mut SiftErrBuf,
+    ) -> *mut HostMemCtx;
+    pub fn sift_f2e_pg_collation_ascii_lower(collid: u32, err: *mut SiftErrBuf) -> bool;
+    pub fn sift_f2e_pg_collation_deterministic(collid: u32, err: *mut SiftErrBuf) -> bool;
+    pub fn sift_f2e_pg_totals_phase_visit(which: c_int);
+    pub fn sift_f2e_pg_varlena_bytes(p: *const c_char, len_out: *mut u32) -> *const c_char;
+    pub fn sift_fc_host_my_pid() -> i32;
+    pub fn sift_fsm_scanned_here(rel: *mut c_void) -> bool;
+    pub fn sift_host_pg_blk_read_copy(
+        rel: *mut c_void,
+        blk: u32,
+        bas: *mut c_void,
+        dst: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_host_pg_buffile_read(
+        f: *mut c_void,
+        dst: *mut c_void,
+        len: usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_host_pg_buffile_write(
+        f: *mut c_void,
+        data: *const c_void,
+        len: usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_host_try_thunk(
+        thunk: unsafe extern "C" fn(*mut c_void),
+        arg: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_manifest_new_gen(rel: *mut c_void, n: u32) -> u64;
+    pub fn sift_pg_raise_status(frame: *mut c_void, st: SiftStatus, err: *const SiftErrBuf) -> !;
+    pub fn sift_pg_xid_precedes(a: u32, b: u32) -> bool;
+    pub fn sift_shm_first(name: *const c_char, reason: *const c_char) -> bool;
+    pub fn sift_tbl_is_table(rel: *mut c_void) -> bool;
+    #[cfg(feature = "testing")]
+    pub fn sift_test_phase_wait(phase: c_int);
+    pub fn sift_xid_unassignable() -> bool;
 
     // ---- Direct PG-exported globals ----
     pub static mut work_mem: c_int;

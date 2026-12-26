@@ -41,7 +41,8 @@ use super::store_structs::{
 use super::structs::{CScopeParts, CScopeSlot};
 use super::{INVALID_BLOCK_NUMBER, SIFT_PAGE_PAYLOAD};
 
-const SIFT_SMETA_L2_ONLY: u32 = 1 << 22;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 const SIFT_SOURCE_CURSOR_BYTES: usize = 2824;
 
 /* ---- 2. Build-scan cursor hooks (replaces f2_scope_pg_storage.c part 1) ---- */

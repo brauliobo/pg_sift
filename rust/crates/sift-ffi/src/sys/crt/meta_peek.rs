@@ -18,11 +18,14 @@ pub use crate::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_KNOWN, SIFT_
 use crate::abi::consts::{SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED};
 use crate::r3_f1_ws_ffi::scan::check_status;
 
-pub(crate) const SIFT_FORMAT2_MAJOR: u16 = 2;
-const SIFT_MAGIC: u32 = 0x5349_4654;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_FORMAT2_MAJOR;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MAGIC;
 const SIFT_PT_META: u16 = 1;
 const SIFT_F2_META_STATE_FLAGS_OFFSET: usize = 36;
-const SIFT_F2_META_PREFIX_QUARANTINED: u32 = 1u32 << 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_F2_META_PREFIX_QUARANTINED;
 const SIFT_NEW_FORMAT_DEPTH: usize = 4;
 const MAJOR_MEMO_N: usize = 16;
 

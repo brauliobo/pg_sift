@@ -2,6 +2,7 @@
 
 #[cfg(feature = "host-pg")]
 pub mod agg;
+pub(crate) mod consts;
 #[cfg(feature = "host-pg")]
 pub mod cube;
 #[cfg(feature = "host-pg")]

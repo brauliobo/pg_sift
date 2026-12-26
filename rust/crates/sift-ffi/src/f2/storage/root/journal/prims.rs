@@ -25,14 +25,17 @@ pub const SIFT_KJ_AGE_MAX: u32 = 1 << 30;
 pub const SIFT_KJ_VERSION_LEGACY: u16 = 1;
 pub const SIFT_KJ_VERSION_V2: u16 = 2;
 
-pub const SIFT_CONN_OK: c_int = 0;
-pub const SIFT_CONN_NO_JOURNAL: c_int = 1;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CONN_NO_JOURNAL;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CONN_OK;
 pub const SIFT_CONN_NOT_COMPLETE: c_int = 2;
 pub const SIFT_CONN_LINEAGE: c_int = 3;
 pub const SIFT_CONN_TRIMMED: c_int = 4;
 pub const SIFT_CONN_SNAPSHOT: c_int = 5;
 pub const SIFT_CONN_AGED: c_int = 7;
-pub const SIFT_CONN_OVERFLOW: c_int = 8;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CONN_OVERFLOW;
 
 pub const SIFT_JID_OK: c_int = 0;
 pub const SIFT_JID_NONE: c_int = 1;
@@ -45,7 +48,8 @@ pub const SIFT_KJ_ADD: u32 = 2;
 pub const SIFT_KJ_INS: u32 = 3;
 pub const SIFT_KJ_MAP: u32 = 4;
 pub const SIFT_KJ_MAP_COV: u32 = 5;
-pub const SIFT_KJ_MULTI_SPEC: u32 = 0x00FF_FFFF;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_KJ_MULTI_SPEC;
 
 pub const SIFT_KJ_OP_INSERT: u8 = 1;
 pub const SIFT_KJ_OP_UPDATE: u8 = 2;

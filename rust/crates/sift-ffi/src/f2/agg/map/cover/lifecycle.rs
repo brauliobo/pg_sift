@@ -34,7 +34,8 @@ use crate::f2e_f2agg_ffi::preagg_elem_month::plan::sift_agg_preagg_star_vec_type
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_f2as_ffi::{err_failed, err_status, finish_out};
 
-const SAGG_J_RANGE_SMALL: u32 = 5;
+#[allow(unused_imports)]
+use crate::abi::consts::SAGG_J_RANGE_SMALL;
 use crate::f2::agg::consts::SAGG_SRC_DIM;
 use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
 use crate::f2::storage::abi::consts::SIFT_VEC_PAD;

@@ -72,9 +72,12 @@ pub(super) const MODE_MAPS: i32 = 1;
 pub(super) const MODE_BUILD: i32 = 2;
 pub(super) const BUILDER_PART: u32 = 2;
 pub(super) const SIFT_SCOPE_SPILL_BLK: usize = 64 * 1024;
-pub(super) const EM_HLL_M: usize = 2048;
-pub(super) const ACCESS_SHARE_LOCK: i32 = 1;
-pub(super) const NO_LOCK: i32 = 0;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::ACCESS_SHARE_LOCK;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::NO_LOCK;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::EM_HLL_M;
 
 #[inline]
 pub(super) const fn maxalign(n: usize) -> usize {
@@ -109,17 +112,8 @@ pub(super) struct CParLeader {
     _tail: [u8; 16],
 }
 
-#[repr(C)]
-pub(super) struct CParWorker {
-    _head: [u8; 8],
-    shared: *mut c_void,
-    parts: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
-    _mid: [u8; 8],
-    snapshot: *mut c_void,
-    _tail: [u8; 16],
-}
+#[allow(unused_imports)]
+pub(super) use crate::f2::storage::build::core::par::CParWorker;
 
 #[repr(C)]
 pub(super) struct ParShared {

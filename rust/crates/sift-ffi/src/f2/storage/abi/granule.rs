@@ -7,9 +7,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2d_storage_ffi::abi::{CColIn, CDictEnc, CPartBuf};
 
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_FRAME_ROWS;
 pub use crate::f2::storage::abi::consts::SIFT_COL_TID_IDX;
 pub use crate::f2::storage::abi::consts::SIFT_GRANULE_MAGIC;
-pub const SIFT_FRAME_ROWS: u32 = 256;
 pub const SIFT_FSST_CHECKPOINT_ROWS: u32 = 256;
 pub const SIFT_FSST_CHECKPOINT_MAGIC: u32 = 1_179_861_840;
 pub const SIFT_FSST_SLACK: u64 = 8;
@@ -67,15 +68,8 @@ pub use crate::f2::storage::abi::consts::SIFT_FSST_SIZE;
 
 pub use sift_abi::ffi::CStringInfoData;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CChunkRef {
-    pub off: u32,
-    pub len: u32,
-    pub enc: u16,
-    pub flags: u16,
-    pub nnonnull: u32,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 
 /// C-ABI mirror of `SiftGranuleHeader` (16 bytes before flexible `chunks[]`).
 #[repr(C)]
@@ -145,14 +139,8 @@ pub struct CExcHeader {
 }
 
 /// C-ABI mirror of `SiftVariantExcEntry` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CVariantExcEntry {
-    pub row_idx: u16,
-    pub _b2: u8,
-    pub reserved: u8,
-    pub payload_off: u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::granule_gp::CVariantExcEntry;
 
 /// C-ABI mirror of `SiftChunk` (88 bytes).
 #[repr(C)]
@@ -177,26 +165,11 @@ pub struct CChunk {
 }
 
 /// C-ABI mirror of `SiftGranuleDict` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleDict {
-    pub n: u32,
-    pub _pad0: u32,
-    pub off: *const u32,
-    pub bytes: *const c_char,
-    pub part: bool,
-    pub _pad1: [u8; 7],
-    pub gcx_gen: u64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftGranuleDict as CGranuleDict;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CStrCell {
-    pub p: *const c_char,
-    pub len: u32,
-    pub isnull: bool,
-    pub _pad: [u8; 3],
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftStrCell as CStrCell;
 
 /// C-ABI mirror of `SiftFrameRef` (8 bytes).
 #[repr(C)]

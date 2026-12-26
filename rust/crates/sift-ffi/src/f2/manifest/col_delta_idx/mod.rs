@@ -33,52 +33,18 @@ use super::col_delta_overlay::CSiftColDeltaPatchIter;
 pub(super) use crate::f2::manifest::common::SIFT_CD_ATT_TID_REMAP;
 use crate::f2::manifest::common::SIFT_CDENT_FLAG_TAG_BYTE;
 pub(super) const SIFT_CD_REMAP_HASH_MIN: c_int = 16;
-pub(super) const SIFT_EXC_CLS_VALID: u16 = 1 << 15;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_EXC_CLS_VALID;
 pub use sift_abi::ffi::CSiftColDef;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColSchema {
-    pub ncols: c_int,
-    pub ngroups: c_int,
-    pub contain: bool,
-    pub wide: bool,
-    pub kinds: bool,
-    pub connected: bool,
-    pub coded: bool,
-    pub scoped: bool,
-    pub cols: *mut CSiftColDef,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub hash: u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::structs::CSiftColSchema;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGranuleDict {
-    pub n: u32,
-    pub off: *const u32,
-    pub bytes: *const u8,
-    pub part: bool,
-    pub gcx_gen: u64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColView {
-    pub kind: u32,
-    pub i: *const i64,
-    pub f: *const f64,
-    pub s: *const *const u8,
-    pub slen: *const u32,
-    pub isnull: *const bool,
-    pub tag: *const u8,
-    pub keyp: *const bool,
-    pub xpay: *const *const u8,
-    pub xplen: *const u32,
-    pub dcode: *const u32,
-    pub dict: *const CSiftGranuleDict,
-}
+#[allow(unused_imports)]
+pub use crate::f2::agg::source::pred::CColView;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -320,7 +286,11 @@ unsafe fn put_group_cell(dst: *mut u8, mut pos: u32, cap: u32, kind: u32, c: &CS
             ptr::copy_nonoverlapping(c.xplen.to_ne_bytes().as_ptr(), dst.add(pos as usize), 4);
             pos += 4;
             if c.xplen > 0 {
-                ptr::copy_nonoverlapping(c.xp, dst.add(pos as usize), c.xplen as usize);
+                ptr::copy_nonoverlapping(
+                    c.xp.cast::<u8>(),
+                    dst.add(pos as usize),
+                    c.xplen as usize,
+                );
             }
             pos += c.xplen;
         } else if !c.isnull {
@@ -334,7 +304,11 @@ unsafe fn put_group_cell(dst: *mut u8, mut pos: u32, cap: u32, kind: u32, c: &CS
                 ptr::copy_nonoverlapping(c.slen.to_ne_bytes().as_ptr(), dst.add(pos as usize), 4);
                 pos += 4;
                 if c.slen > 0 {
-                    ptr::copy_nonoverlapping(c.s, dst.add(pos as usize), c.slen as usize);
+                    ptr::copy_nonoverlapping(
+                        c.s.cast::<u8>(),
+                        dst.add(pos as usize),
+                        c.slen as usize,
+                    );
                 }
                 pos += c.slen;
             }
@@ -497,7 +471,7 @@ pub(crate) unsafe fn sift_cdi_decode_group_cell(
             }
             return false;
         };
-        cell.xp = xp;
+        cell.xp = xp.cast();
         cell.xplen = xplen;
     } else if !cell.isnull {
         if kind == SIFT_CELL_INT || kind == SIFT_CELL_F8 {
@@ -523,7 +497,7 @@ pub(crate) unsafe fn sift_cdi_decode_group_cell(
                 }
                 return false;
             };
-            cell.s = s;
+            cell.s = s.cast();
             cell.slen = slen;
         }
     }
@@ -589,7 +563,7 @@ pub unsafe extern "C" fn sift_rs_cdi_walk_group(
     ffi_guard!(err, {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let patch = unsafe { &*p };
-        let mut cur = patch.val as usize as *const u8;
+        let mut cur = patch.val_bits as usize as *const u8;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let end = unsafe { cur.add(patch.vlen as usize) };
         // SAFETY: `cur` and `end` bound the serialized group payload.

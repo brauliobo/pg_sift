@@ -88,17 +88,19 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_vacuum_batch_bytes: c_int;
 
-    fn RecoveryInProgress() -> bool;
     pub(crate) fn ActiveSnapshotSet() -> bool;
     fn GetOldestMultiXactId() -> u32;
     fn CheckForSerializableConflictOut(rel: *mut c_void, xid: u32, snap: *mut c_void);
     fn SetCurrentStatementStartTimestamp();
-    fn GetCurrentTimestamp() -> i64;
     fn GlobalVisCheckRemovableXid(rel: *mut c_void, xid: u32) -> bool;
     static CacheMemoryContext: *mut c_void;
     static sift_tbl_f1_ops: c_void;
     static default_table_access_method: *const c_char;
 }
+#[allow(unused_imports)]
+use crate::pg::externs::GetCurrentTimestamp;
+#[allow(unused_imports)]
+use crate::pg::externs::RecoveryInProgress;
 
 #[inline]
 fn f1_guc_val(idx: usize, kind: i64) -> u64 {

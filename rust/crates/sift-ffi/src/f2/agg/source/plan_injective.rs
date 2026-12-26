@@ -50,7 +50,8 @@ const OFF_DRV_KIND: usize = 0;
 const OFF_DRV_SRC: usize = 4;
 const OFF_DRV_NCOND: usize = 56;
 const OFF_DRV_COND: usize = 60;
-const SIFT_AGG_MAX_KEYS: usize = 32;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_AGG_MAX_KEYS;
 const SIFT_AGG_MAX_DERIVE: usize = 64;
 
 // Verified offsets in `SiftUnEmit` (216B), `SiftAggPipe` (2720B), `SiftBatchSel` (4416B).

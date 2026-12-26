@@ -23,7 +23,8 @@ use crate::f2d_storage_ffi::part_vis_ffi::sift_vis_deleted_cached;
 use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err};
 use crate::ffi_guard;
 
-const SIFT_BATCH_DIRECT: c_int = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BATCH_DIRECT;
 const SIFT_BATCH_STAGED_SMALL: c_int = 1;
 const SIFT_BATCH_STAGED_PUBLISHED: c_int = 2;
 const SIFT_BATCH_STAGED_TRIGGERS: c_int = 3;
@@ -35,7 +36,8 @@ use crate::f2::storage::abi::consts::SIFT_PAR_VIEW_MAGIC;
 use crate::f2::storage::abi::consts::SIFT_PD_TID_MASK;
 use crate::f2::storage::abi::consts::SIFT_PD_TID_SUCC;
 const SUM_WINDOW: usize = 1024 * 1024;
-const SEC_SCHEMA: u16 = SiftSectionTag::SecSchema as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_SCHEMA;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -879,7 +881,8 @@ pub unsafe extern "C" fn sift_rs_f2_check_objects(
 
 /* ---- 6. core/f2/walk.c + core/f2/manifest/pages.c ---- */
 
-const SIFT_WALK_EAGER: u64 = 1024;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_WALK_EAGER;
 
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_walk_grow`.

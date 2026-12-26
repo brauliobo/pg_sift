@@ -104,18 +104,18 @@ pub(crate) unsafe fn sift_col_delta_recs_patch(
         flags: pack_col_flags(col.cell.isnull, col.kind),
         tag: 0,
         vlen: 0,
-        val: 0,
+        val_bits: 0,
     };
     if col.cell.isnull {
         return;
     }
     if col.kind == SIFT_CELL_F8 {
-        dst.val = col.cell.f.to_bits();
+        dst.val_bits = col.cell.f.to_bits();
     } else if col.kind == SIFT_CELL_STR {
-        dst.val = col.cell.s as usize as u64;
+        dst.val_bits = col.cell.s as usize as u64;
         dst.vlen = col.cell.slen as u16;
     } else {
-        dst.val = col.cell.i as u64;
+        dst.val_bits = col.cell.i as u64;
     }
 }
 
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_col_delta_decode_move(
         return false;
     }
     dst.part_gen = hdr.part_gen;
-    dst.new_tid = col.val;
+    dst.new_tid = col.val_bits;
     dst.granule_id = hdr.granule_id;
     dst.row_ordinal = hdr.row_ordinal;
     true
@@ -253,7 +253,7 @@ unsafe fn recs_row(
                 // SAFETY: verified `slen` bytes remain in `[p2, end)`.
                 p2 = unsafe { p2.add(slen) };
             }
-            iter.cols[k].cell.s = iter.prev_s[k];
+            iter.cols[k].cell.s = iter.prev_s[k].cast();
             iter.cols[k].cell.slen = u32::from(iter.prev_slen[k]);
         } else {
             // SAFETY: `p2 <= end`.
@@ -587,10 +587,10 @@ unsafe fn row_of(rec: *const u8) -> (SiftColDeltaEntryHdr, Option<DecodedRow>) {
             continue;
         }
         if col_kind(col.flags) == SIFT_CELL_STR {
-            row.s[k] = col.val as usize as *const u8;
+            row.s[k] = col.val_bits as usize as *const u8;
             row.slen[k] = col.vlen;
         } else {
-            row.v[k] = col.val as i64;
+            row.v[k] = col.val_bits as i64;
         }
     }
     (h, Some(row))

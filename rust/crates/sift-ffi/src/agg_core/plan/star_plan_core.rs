@@ -23,8 +23,10 @@ use crate::agg_core::consts::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR
 use crate::agg_core::plan::consts::{JOIN_LEFT, JOIN_SEMI};
 const SIFT_AGG_JOINED_DIM: c_int = SIFT_STAR_MAX_DIMS as c_int;
 const SAGG_EMPTY_UNKNOWN: u32 = 4;
-const BMS_MULTIPLE: u64 = 2;
-const JOIN_FULL: u64 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::BMS_MULTIPLE;
+#[allow(unused_imports)]
+use crate::abi::consts::JOIN_FULL;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]

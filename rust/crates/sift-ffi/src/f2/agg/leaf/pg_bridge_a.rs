@@ -33,9 +33,10 @@ use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule;
 unsafe extern "C" {
     static mut sift_active_cache_stats: *mut c_void;
     pub(crate) fn MemoryContextGetParent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
-    pub(crate) fn bms_free(b: *mut c_void);
     fn bms_equal(a: *const c_void, b: *const c_void) -> bool;
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::bms_free;
 
 #[inline]
 #[allow(non_snake_case)]

@@ -18,12 +18,17 @@ pub(crate) use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_KEY_ORDER_MAX};
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_agg::proj::ProjPredOp;
 
-pub(crate) const SIFT_PROJ_MAX_COLS: usize = 32;
-pub(crate) const SIFT_PROJ_LAYOUT_MAX: usize = 4 * SIFT_PROJ_MAX_COLS + 2;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CHINT_ASTEXT;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CHINT_UUID;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KEY_BYTES_MAX;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_PROJ_LAYOUT_MAX;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_PROJ_MAX_COLS;
 pub(crate) use crate::agg_core::consts::SIFT_KEY_COLS_MAX;
-pub(crate) const SIFT_KEY_BYTES_MAX: u8 = 40;
-pub(crate) const SIFT_CHINT_UUID: u8 = 3;
-pub(crate) const SIFT_CHINT_ASTEXT: u8 = 0x80;
 
 pub(crate) const SPO_LT: u8 = 0;
 pub(crate) const SPO_LE: u8 = 1;
@@ -38,34 +43,34 @@ pub(crate) const SRV_TAKE: u32 = 0;
 pub(crate) const SRV_SKIP: u32 = 1;
 pub(crate) const SRV_END: u32 = 2;
 
-pub(crate) const SIFT_KK_INT8: u8 = 4;
-pub(crate) const SIFT_KK_FLOAT8: u8 = 6;
-pub(crate) const SIFT_KK_UUID: u8 = 7;
-pub(crate) const SIFT_KK_TEXT: u8 = 9;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KK_FLOAT8;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KK_INT8;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KK_TEXT;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KK_UUID;
 
-pub(crate) const SIFT_KOP_EQ: u8 = 1;
-pub(crate) const SIFT_KOP_LT: u8 = 2;
-pub(crate) const SIFT_KOP_LE: u8 = 3;
-pub(crate) const SIFT_KOP_GT: u8 = 4;
-pub(crate) const SIFT_KOP_GE: u8 = 5;
-pub(crate) const SIFT_KOP_IN: u8 = 7;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KOP_EQ;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KOP_GE;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KOP_GT;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KOP_IN;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KOP_LE;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_KOP_LT;
 
 pub(crate) const SPS_BASE: u8 = 0;
 pub(crate) const SPW_COUNT: usize = 6;
 
 /// C-ABI mirror of `SiftCell` (`src/col/f2/rowbuf/rowbuf.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCell {
-    pub isnull: bool,
-    pub tag: u8,
-    pub i: i64,
-    pub f: f64,
-    pub s: *const c_char,
-    pub slen: u32,
-    pub xp: *const c_char,
-    pub xplen: u32,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftCell;
 
 /// C-ABI mirror of `SiftProjConst` (`src/col/f2/agg/proj/pred.h`).
 #[repr(C)]
@@ -175,42 +180,8 @@ pub struct CSiftProjLink {
 }
 
 /// C-ABI mirror of `SiftPartDesc` (`src/core/f2/manifest/manifest.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartDesc {
-    pub part_gen: u64,
-    pub level: u8,
-    pub ext_flags: u8,
-    pub flags: u16,
-    pub header_blk: u32,
-    pub dv_blk: u32,
-    pub dv_nblocks: u32,
-    pub dv_gen: u64,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub dv_max_xid: u64,
-    pub nrows: u64,
-    pub ndead: u64,
-    pub nbytes: u64,
-    pub key_lo: [u8; SIFT_BOUND_BYTES],
-    pub key_hi: [u8; SIFT_BOUND_BYTES],
-    pub time_min: [i64; 2],
-    pub time_max: [i64; 2],
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub col_delta_blk: u32,
-    pub col_delta_nblocks: u32,
-    pub col_delta_gen: u64,
-    pub ngranules: u32,
-    pub section_flags: u32,
-    pub dv_nrows: u64,
-    pub dv_time_min: i64,
-    pub dv_time_max: i64,
-    pub variant_exact_mask: u64,
-    pub member_min: i64,
-    pub member_max: i64,
-    pub member_bloom: [u64; 4],
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftPartDesc;
 
 /// C-ABI mirror of `SiftProjParts` (`src/col/f2/proj/proj.h`).
 #[repr(C)]
@@ -317,34 +288,8 @@ pub struct CSiftKeyPred {
 }
 
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/rowbuf/rowbuf.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartSpec {
-    pub ncols: c_int,
-    pub kinds: *const u32,
-    pub nsort: c_int,
-    pub sort_cols: *const u16,
-    pub sort_flags: [u8; SIFT_KEY_ORDER_MAX],
-    pub sort_without_tid: bool,
-    pub preagg: bool,
-    pub preagg_decl: *const c_void,
-    pub hints: *const u8,
-    pub scales: *const u8,
-    pub key_leaf: *const bool,
-    pub map_key: *const bool,
-    pub time_col: c_int,
-    pub time_cols: [c_int; 2],
-    pub compress_alg: c_int,
-    pub parent: *const i16,
-    pub kll: *const c_void,
-    pub skip_decl: *const u8,
-    pub col_ids: *const c_void,
-    pub ncol_ids: c_int,
-    pub defaults: *const c_void,
-    pub defaults_len: u64,
-    pub defaults_stamp: u32,
-    pub r#gen: u64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftPartSpec;
 
 /// C-ABI mirror of `SiftProjLayoutCol` (`src/col/f2/proj/proj.h`).
 #[repr(C)]

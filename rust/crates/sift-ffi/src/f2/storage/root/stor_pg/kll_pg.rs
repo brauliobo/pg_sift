@@ -43,10 +43,12 @@ use crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_xid_is_current;
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
 const RELKIND_INDEX: i32 = b'i' as i32;
-const SIFT_AM_PREAGG: i32 = 6;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_AM_PREAGG;
 const SIFT_FORMAT2_MAJOR: i32 = 2;
-const SIFT_F2_KLL_DIRTY_PPM: u32 = 10000;
 use crate::abi::SIFT_BUDGET_WORK_MEM;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_F2_KLL_DIRTY_PPM;
 
 /* ---- SQL entrypoint replacing `r3_approx_quantile` ---- */
 

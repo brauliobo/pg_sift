@@ -32,7 +32,8 @@ use crate::r3_f2_gp_ffi::rowbuf_ffi::CCell;
 use crate::r3_f2_gp_ffi::rowbuf_ffi::api::sift_rowbuf_new;
 use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::{sift_r3_rowbuf_add, sift_rowbuf_rows};
 
-const SEC_SCHEMA: u16 = SiftSectionTag::SecSchema as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_SCHEMA;
 const SEC_LEAF_STATS: u16 = SiftSectionTag::SecLeafStats as u16;
 const F2T_AM_COL: i64 = 2;
 const F2T_META_FLAG_UNKEYED: u64 = 1 << 0;

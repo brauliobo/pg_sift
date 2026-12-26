@@ -19,7 +19,8 @@ use crate::flip5_agg_exec::filter_eval::CSiftClause;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::vet::CSiftAggVet;
 
-pub(crate) const SIFT_AGG_SCORE_ATTNO: c_int = -1;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_AGG_SCORE_ATTNO;
 pub(crate) const SIFT_AGG_MAX_MAP_LAYOUTS: usize = 8;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_VEC_PAD;

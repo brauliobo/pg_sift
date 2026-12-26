@@ -29,10 +29,14 @@ use super::pg_io::{
 use crate::f2::manifest::fsm_quarantine::sift_rs_fsm_shrink_block;
 use crate::guard::{host_try, opt_slice, opt_slice_mut};
 
-pub(crate) const SIFT_API_COL: u32 = 1;
-pub(crate) const SIFT_API_TABLE: u32 = 2;
-const SIFT_API_PROJ: u32 = 3;
-const SIFT_API_SCOPE: u32 = 5;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_API_COL;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_API_PROJ;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_API_SCOPE;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_API_TABLE;
 
 pub(crate) const DUE_NONE: u32 = 0;
 pub(crate) const DUE_SLAB_FLUSH: u32 = 1;
@@ -46,11 +50,15 @@ pub(crate) const DUE_SPLIT: u32 = 8;
 pub(crate) const DUE_MERGE: u32 = 9;
 pub(crate) const DUE_TAIL_SHRINK: u32 = 10;
 
-pub(crate) const SIFT_PEND_DEL_FOLD_PAGES: c_int = 4;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_PEND_DEL_FOLD_PAGES;
 pub(crate) const SIFT_PARTENTRY_SPLITTING: u32 = 1 << 1;
-pub(crate) const SIFT_SCOPEREF_ACTIVE: u8 = 1 << 0;
-pub(crate) const SIFT_MSTEP_DONE: u32 = 0;
-pub(crate) const SIFT_MSTEP_BUSY: u32 = 2;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_MSTEP_BUSY;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_MSTEP_DONE;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 const MAX_BLOCK_NUMBER: u64 = 0xFFFF_FFFE;
 
 #[repr(C)]
@@ -193,12 +201,12 @@ pub(crate) use super::core_f2_wrap_f2i::{
     sift_f2i_pg_space_extras, sift_f2i_pg_visit_cb_try,
 };
 
-struct HorizonGuard {
+struct InspectHorizonGuard {
     rel: *mut c_void,
     guarded: bool,
 }
 
-impl HorizonGuard {
+impl InspectHorizonGuard {
     fn enter(rel: *mut c_void) -> Result<Self, SiftError> {
         let mut guarded = false;
         host_try(|eb| unsafe { sift_f2i_pg_horizon_guard_try(rel, &mut guarded, eb) })?;
@@ -206,7 +214,7 @@ impl HorizonGuard {
     }
 }
 
-impl Drop for HorizonGuard {
+impl Drop for InspectHorizonGuard {
     fn drop(&mut self) {
         unsafe { sift_f2i_pg_horizon_unguard(self.rel, self.guarded) };
     }
@@ -248,7 +256,7 @@ where
     F: FnMut(&SiftPartitionEntry, &CSiftPartTailView, &[SiftPartDesc]) -> Result<bool, SiftError>,
 {
     let mut count = CSiftF2Counts::default();
-    let _hg = HorizonGuard::enter(rel)?;
+    let _hg = InspectHorizonGuard::enter(rel)?;
     let scratch = if read_lists {
         let g = ScratchMcxtGuard::enter(c"sift inspect partition")?;
         unsafe { sift_mf_pg_mcxt_switch(g.old) };
@@ -391,7 +399,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CSiftApiRel, s: *mut CSiftAp
         let sp = unsafe { &mut *s };
         let derived = rel_info.am >= SIFT_API_PROJ && rel_info.am <= SIFT_API_SCOPE;
         let _hg = if derived {
-            Some(HorizonGuard::enter(rel)?)
+            Some(InspectHorizonGuard::enter(rel)?)
         } else {
             None
         };
@@ -485,7 +493,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CSiftApiRel, s: *mut CSiftAp
 pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut c_void, rel: *mut c_void) {
     pg_call_res(rel, || {
         if unsafe { sift_f2_pg_rel_is_derived(rel) } {
-            let _hg = HorizonGuard::enter(rel)?;
+            let _hg = InspectHorizonGuard::enter(rel)?;
             let meta = col_meta_read(rel)?;
             host_try(|eb| unsafe { sift_f2i_pg_derived_parts_try(rel, &meta, row, eb) })?;
         } else {

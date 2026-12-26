@@ -23,9 +23,11 @@ const INLINE_MAX_PARTS: usize = 16;
 use crate::f2::storage::abi::consts::PAGE_DATA_OFF;
 
 const SIFT_FMT_KNOWN: i32 = 1;
-const SIFT_F2_META_PREFIX_QUARANTINED: u32 = 1;
 use crate::abi::SIFT_META_QUARANTINED;
-const SIFT_F24_PLANNER_COST_SYNOPSIS: u64 = 9_007_199_254_740_992;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_F2_META_PREFIX_QUARANTINED;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F24_PLANNER_COST_SYNOPSIS;
 
 /// C-ABI mirror of `SiftMetaPeek` (20 bytes).
 #[repr(C)]

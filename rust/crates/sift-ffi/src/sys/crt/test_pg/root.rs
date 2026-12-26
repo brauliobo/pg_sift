@@ -146,9 +146,9 @@ pub extern "C" fn sift_crash_point(cp: i32) {
         &mut eb,
     );
     unsafe { sift_wal_flush_inserted() };
-    unsafe extern "C" {
-        fn getpid() -> core::ffi::c_int;
-    }
+    #[allow(unused_imports)]
+    use crate::abi::externs::getpid;
+
     unsafe { kill(getpid(), 9) };
 }
 

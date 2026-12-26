@@ -100,6 +100,17 @@ use super::merge_runs::{
     sift_merge_sources_sliced, sift_merge_try_col_lineage_carry, sift_preagg_read_run,
 };
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CLNG_DELTA_FOLDED;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_CLNG_WHOLE_PARTS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F24_LOGICAL_LINEAGE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_GLOBAL;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PSTREAM_EXTREMA;
+use crate::f2::preagg::common::SIFT_CLNG_GRANULE_CONCAT;
 use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
 use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
 use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
@@ -108,14 +119,8 @@ use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
 use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
 use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
 use crate::f2::preagg::common::SIFT_PREAGG_PART;
-const SIFT_PREAGG_GLOBAL: c_int = 2;
-const SIFT_CLNG_WHOLE_PARTS: u32 = 1u32 << 0;
-use crate::f2::preagg::common::SIFT_CLNG_GRANULE_CONCAT;
-const SIFT_CLNG_DELTA_FOLDED: u32 = 32;
-const SIFT_PSTREAM_EXTREMA: u32 = 1u32 << 1;
 use crate::f2::preagg::common::SIFT_SEC_FLAG_BLOCKED;
 use crate::f2::preagg::common::SIFT_SEC_FLAG_COMPRESSED;
-const SIFT_F24_LOGICAL_LINEAGE: u64 = 1u64 << 44;
 
 use crate::f2::preagg::common::MemoryContextDelete;
 use crate::f2::preagg::common::MemoryContextReset;

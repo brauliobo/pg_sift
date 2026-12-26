@@ -35,7 +35,8 @@ use crate::f2d_storage_ffi::granule_abi::CZone;
 use crate::ffi_guard;
 
 const ZONE_IN_SORT_MIN: u32 = 8;
-const SIFT_VIS_PER_ROW: c_int = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_VIS_PER_ROW;
 
 /// C-ABI mirror of `SiftVkGranule` in `src/agg/vk/vk.h`.
 #[repr(C)]

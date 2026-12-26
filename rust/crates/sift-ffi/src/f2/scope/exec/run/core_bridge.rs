@@ -31,7 +31,8 @@ use super::pg_leaf::{
 
 pub use super::window::*;
 
-const SIFT_SCOPE_TOPK_CAP: usize = 64;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_TOPK_CAP;
 
 #[inline]
 pub fn int_key_of(typid: Oid, d: Datum) -> i64 {

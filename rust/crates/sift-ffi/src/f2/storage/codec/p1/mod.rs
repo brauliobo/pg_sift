@@ -36,11 +36,13 @@ pub const SIFT_P1_STR_SAMPLE_BYTES: usize = 32 * 1024;
 pub const SIFT_P1_F8_SAMPLES: usize = 4096;
 pub const SIFT_P1_PREAGG_SAMPLES: usize = 16384;
 pub const SIFT_P1_INT_CARD_CAP: usize = 32;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_ZSTD_DICT_MIN_BYTES;
 pub use crate::f2::storage::abi::consts::SIFT_DICTS_CHUNK;
-pub const SIFT_ZSTD_DICT_MIN_BYTES: usize = 1024;
 pub const SIFT_ZSTD_DICT_MAX_BYTES: usize = 16384;
 pub const SIFT_ZSTD_DICT_SAMPLE_CAP: usize = 131_072;
-pub const SIFT_ZSTD_L2_LEVEL: c_int = 3;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_ZSTD_L2_LEVEL;
 pub use crate::f2::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
 pub use crate::f2::storage::abi::consts::SIFT_PREAGG_PLAN_SIZE;
 

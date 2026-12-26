@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
     let storage = CScopeStorageFull {
         base: base.rel,
         summaries: index,
-        _pad0: 0,
+        summary_gen: 0,
         build: build_ptr,
         publication_cost: build.publication_cost,
     };
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         sift_f2s_input_buildable(
             heap,
             base.rel,
-            base.store,
+            base.store.cast(),
             &cfg,
             &parts,
             snap,
@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
     let storage = CScopeStorageFull {
         base: base.rel,
         summaries: index,
-        _pad0: 0,
+        summary_gen: 0,
         build: build_ptr,
         publication_cost: build.publication_cost,
     };

@@ -27,7 +27,8 @@ use crate::f2::manifest::{r3_alloc, sift_r3_current_mcxt, sift_r3_pfree};
 use crate::guard::host_try;
 
 const SIFT_BULK_PAGES: usize = 32;
-const MAX_BLOCK_NUMBER: u32 = 0xFFFF_FFFE;
+#[allow(unused_imports)]
+use crate::abi::consts::MAX_BLOCK_NUMBER;
 use crate::f2::manifest::common::SIFT_WALK_EAGER;
 
 thread_local! {

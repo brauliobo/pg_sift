@@ -27,9 +27,10 @@ const SIFT_GSTATE_HAS_DV: u16 = 1 << 0;
 const SIFT_GSTATE_HAS_DELTA: u16 = 1 << 1;
 const SIFT_GSTATE_DV_SETTLED: u16 = 1 << 2;
 const SIFT_GSTATE_EXACT_DIGEST: u16 = 1 << 3;
-use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
-const SIFT_GSTATE_NO_DV_SLICE: u32 = u32::MAX;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GSTATE_NO_DV_SLICE;
 use crate::f2::storage::abi::consts::COL_IN_SIZE;
+use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -42,18 +43,18 @@ pub struct CTransformColDigest {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-struct CGranuleState {
-    slot: u32,
-    flags: u16,
-    pad0: u16,
-    dv_gen: u64,
-    delta_cut: u64,
-    hash_lo: u64,
-    hash_hi: u64,
-    ndead: u32,
-    dv_slice: u32,
-    col_off: u32,
-    col_count: u32,
+pub struct CGranuleState {
+    pub slot: u32,
+    pub flags: u16,
+    pub pad0: u16,
+    pub dv_gen: u64,
+    pub delta_cut: u64,
+    pub hash_lo: u64,
+    pub hash_hi: u64,
+    pub ndead: u32,
+    pub dv_slice: u32,
+    pub col_off: u32,
+    pub col_count: u32,
 }
 
 const _: () = assert!(core::mem::size_of::<CTransformColDigest>() == 24);

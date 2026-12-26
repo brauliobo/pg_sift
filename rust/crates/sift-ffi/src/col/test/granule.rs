@@ -27,9 +27,12 @@ use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::table::col::gorder::StringInfoDataC;
 
-const SIFT_POINT_ROWS_MAX: usize = 2048;
-const SIFT_TIER_WARM_L1: i32 = 2;
-const SIFT_TIER_COLD_L2: i32 = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_POINT_ROWS_MAX;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_TIER_COLD_L2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_TIER_WARM_L1;
 use crate::col::common::SIFT_ENC_FRAMED;
 use crate::col::common::SIFT_ENC_MASK;
 const SIFT_CENC_STR_BLOCK: u8 = 22;
@@ -149,7 +152,6 @@ fn framed_case_failures(
             p: ptr::null(),
             len: 0,
             isnull: true,
-            _pad: [0; 3],
         };
         n
     ];
@@ -200,7 +202,6 @@ fn framed_case_failures(
                     p: ptr::null(),
                     len: 0,
                     isnull: true,
-                    _pad: [0; 3],
                 };
                 m
             ];
@@ -211,7 +212,6 @@ fn framed_case_failures(
                     p: ptr::null(),
                     len: 0,
                     isnull: true,
-                    _pad: [0; 3],
                 };
                 to - from
             ];
@@ -253,7 +253,6 @@ fn framed_case_failures(
                     p,
                     len,
                     isnull: !valid,
-                    _pad: [0; 3],
                 };
                 if !cell_same(&one, &ws[rows[j] as usize]) {
                     failures += 1;
@@ -517,7 +516,6 @@ fn point_case_failures(
                 p: ptr::null(),
                 len: 0,
                 isnull: true,
-                _pad: [0; 3],
             };
             let mut so = vec![empty; k.max(1)];
             let mut fo = vec![empty; n];

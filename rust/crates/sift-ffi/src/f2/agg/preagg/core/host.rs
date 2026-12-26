@@ -44,7 +44,6 @@ pub(crate) use crate::f2d_storage_ffi::stor_pg::{sift_derived_proj_orderable, si
 pub(crate) use crate::r3_f2as_ffi::pg_bridge_a::sift_r3_pg_count_index_scan;
 
 unsafe extern "C" {
-    pub(crate) fn sift_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
     #[link_name = "sift_f2agg_mcxt_create"]
     fn sift_f2agg_mcxt_create_raw(
         parent: *mut HostMemCtx,
@@ -53,6 +52,8 @@ unsafe extern "C" {
     ) -> *mut HostMemCtx;
 
 }
+#[allow(unused_imports)]
+pub(crate) use crate::c_host::sift_host_check_interrupts;
 
 #[inline]
 pub(crate) unsafe fn bms_next_member(a: *const c_void, prevbit: c_int) -> c_int {

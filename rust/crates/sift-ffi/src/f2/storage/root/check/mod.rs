@@ -48,21 +48,32 @@ use crate::r3_f2_pc_ffi::{pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_cal
 
 use self::chunks::{ChunkCheckState, check_chunks};
 
-use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
-const SIFT_KLL_WHOLE_PART: u32 = u32::MAX;
 pub(crate) use crate::abi::SIFT_BUDGET_MAINT_MEM;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_KLL_WHOLE_PART;
+use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
 pub(crate) const HEAP_RECHECK_BATCH: i64 = 8192;
 
-const SEC_SCHEMA: u16 = SiftSectionTag::SecSchema as u16;
-const SEC_ZONES: u16 = SiftSectionTag::SecZones as u16;
-const SEC_TID_OFFSETS: u16 = SiftSectionTag::SecTidOffsets as u16;
-const SEC_KEY_MARKS: u16 = SiftSectionTag::SecKeyMarks as u16;
-const SEC_VARIANT_EXC: u16 = SiftSectionTag::SecVariantExc as u16;
-const SEC_VERS: u16 = SiftSectionTag::SecVers as u16;
-const SEC_SKIP_INDEX: u16 = SiftSectionTag::SecSkipIndex as u16;
-const SEC_TID_HASH: u16 = SiftSectionTag::SecTidHash as u16;
-const SEC_ROW_PACK: u16 = SiftSectionTag::SecRowPack as u16;
-const SEC_DYN_JSONB: u16 = SiftSectionTag::SecDynJsonb as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_ROW_PACK;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_SCHEMA;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_TID_HASH;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DYN_JSONB;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_KEY_MARKS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SKIP_INDEX;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TID_OFFSETS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_VARIANT_EXC;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_VERS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_ZONES;
 
 use crate::f2::storage::granule::part::write_abi::CPartColIdentity;
 

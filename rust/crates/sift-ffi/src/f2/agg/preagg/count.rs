@@ -8,7 +8,8 @@ use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL};
 
-const SIFT_GVIS_SETTLED: u32 = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_GVIS_SETTLED;
 
 /// Answers a settled unpatched granule's `COUNT(*)` (with optional `IS NULL`/`IS NOT NULL`)
 /// directly from its zone `nnull` (`sift_agg_preagg_count`).

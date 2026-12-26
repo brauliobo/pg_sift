@@ -73,7 +73,8 @@ mod b;
 #[allow(unused_imports)]
 pub use self::b::*;
 
-pub(super) const SIFT_SCOPE_MAX: usize = 4;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_SCOPE_MAX;
 pub(super) const MAX_ALLOC_HUGE: usize = (usize::MAX >> 1) - 1;
 
 #[repr(C)]

@@ -22,22 +22,29 @@ pub use crate::f2_fsm_manifest_ffi::CSiftPartTailView;
 pub use sift_abi::agg::SIFT_VEC_LEN;
 pub use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_DV_SETTLED};
 
-pub const SIFT_PREAGG_PART: u32 = 0;
-pub const SIFT_PREAGG_GRANULE: u32 = 1;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PREAGG_GRANULE;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PREAGG_PART;
 pub const SIFT_PREAGG_GLOBAL: u32 = 2;
 
-pub const SIFT_DERIVED_READY: u8 = 2;
-pub const SIFT_DERIVED_GRANULE_LINKS: u8 = 3;
-pub const SIFT_DERIVED_GLOBAL_GEN: u64 = u64::MAX;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_GLOBAL_GEN;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_GRANULE_LINKS;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_READY;
 
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DERIVED_PART_PARTIALS;
 pub use crate::f2::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
-pub use crate::f2::storage::abi::consts::SIFT_DERIVED_GLOBAL_MEMBER;
-pub const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1 << 4;
-pub use crate::f2::storage::abi::consts::SIFT_DERIVED_BATCH_DV;
-pub use crate::f2::storage::abi::consts::SIFT_DERIVED_UNSETTLED_DV;
-pub const SIFT_DERIVED_PART_PARTIALS: u32 = 1 << 11;
 pub use crate::f2::storage::abi::consts::SIFT_DERIVED_BATCH_CD;
+pub use crate::f2::storage::abi::consts::SIFT_DERIVED_BATCH_DV;
+pub use crate::f2::storage::abi::consts::SIFT_DERIVED_GLOBAL_MEMBER;
 pub use crate::f2::storage::abi::consts::SIFT_DERIVED_PAYLOAD_SLICE;
+pub use crate::f2::storage::abi::consts::SIFT_DERIVED_UNSETTLED_DV;
 
 pub const SIFT_F24_CUBE_FAMILY_META: u64 = 1u64 << 43;
 pub const SIFT_F24_SOA_PAG2: u64 = 1u64 << 46;
@@ -50,10 +57,14 @@ pub use crate::f2::agg::consts::SIFT_AM_PREAGG;
 pub const RELKIND_RELATION: u8 = b'r';
 pub const RELKIND_INDEX: u8 = b'i';
 
-pub const AGG_REFUSE_NONE: u32 = 0;
-pub const AGG_REFUSE_COST: u32 = 11;
-pub const AGG_REFUSE_PREDICATE: u32 = 15;
-pub const AGG_REFUSE_DETACHED: u32 = 17;
+#[allow(unused_imports)]
+pub use crate::abi::consts::AGG_REFUSE_COST;
+#[allow(unused_imports)]
+pub use crate::abi::consts::AGG_REFUSE_DETACHED;
+#[allow(unused_imports)]
+pub use crate::abi::consts::AGG_REFUSE_NONE;
+#[allow(unused_imports)]
+pub use crate::abi::consts::AGG_REFUSE_PREDICATE;
 pub const AGG_REFUSE_SERIALIZABLE: u32 = 19;
 pub const AGG_REFUSE_DERIVED_SHAPE: u32 = 23;
 
@@ -81,26 +92,34 @@ pub const SIFT_PREAGG_UNIT_WHOLE_PART: u32 = 1;
 pub const SIFT_PREAGG_UNIT_PER_GRANULE: u32 = 2;
 pub const SIFT_PREAGG_UNIT_SINGLE_GRAN: u32 = 3;
 
-pub const SIFT_COV_DIRECT: u32 = 0;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_COV_DIRECT;
 pub const SIFT_COV_CORRECT: u32 = 1;
-pub const SIFT_COV_REFOLD: u32 = 2;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_COV_REFOLD;
 
-pub const SEC_DELVEC: u16 = 0x0102;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_DELVEC;
 pub use crate::f2::storage::abi::consts::SEC_PREAGG;
 pub use crate::f2::storage::abi::consts::SEC_PREAGG_ROLLUP;
 pub use crate::f2::storage::abi::consts::SEC_VARIANT_EXC;
 
-pub const SIFT_PART_ID_ANY: u32 = u32::MAX;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PART_ID_ANY;
 pub const SIFT_VIS_PART_SETTLED_DV: u32 = 2;
 pub const SPV_LIVE_DV: u32 = 3;
 
 pub const SIFT_AGG_BQ_RELID: c_int = 1;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_AGG_JB_VATT;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_AGG_JINT_VATT;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_AGG_JTEXT_VATT;
 pub use crate::f2::agg::consts::SIFT_AGG_JVIRT_SPAN;
 pub use crate::f2::agg::consts::SIFT_AGG_JVIRT_VATT;
-pub const SIFT_AGG_JTEXT_VATT: c_int = SIFT_AGG_JVIRT_VATT + SIFT_AGG_JVIRT_SPAN;
-pub const SIFT_AGG_JB_VATT: c_int = SIFT_AGG_JVIRT_VATT + 3 * SIFT_AGG_JVIRT_SPAN;
-pub const SIFT_AGG_JINT_VATT: c_int = SIFT_AGG_JVIRT_VATT + 6 * SIFT_AGG_JVIRT_SPAN;
-pub const SIFT_AGG_JMEMBER_VATT: c_int = SIFT_AGG_JVIRT_VATT + 7 * SIFT_AGG_JVIRT_SPAN;
 
 pub use crate::f2::agg::consts::SIFT_DATEBIN_DAY;
 pub use crate::f2::agg::consts::SIFT_DATEBIN_MONTH;
@@ -141,13 +160,8 @@ pub struct CSiftPreaggReads {
     pub _pad0: [u8; 31],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPreaggSketchSpec {
-    pub leaf: u16,
-    pub kind: u8,
-    pub _pad0: [u8; 5],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::hybrid_splice::CSiftPreaggSketchSpec;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -436,7 +450,7 @@ pub struct CSiftMapCubeCoverage {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftPreaggCubeStats {
     pub bytes: u64,
     pub est_cells: f64,
@@ -445,6 +459,7 @@ pub struct CSiftPreaggCubeStats {
     pub _pad0: [u8; 3],
 }
 
+/// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/store/scan.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStoreQuals {
@@ -551,28 +566,11 @@ impl CSiftAggProjHost {
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggBaseParts {
-    pub part: *const SiftPartDesc,
-    pub _pad0: [u8; 8],
-    pub part_seg: *const c_int,
-    pub vis: *const u32,
-    pub cd_bloom: *const u64,
-    pub n: c_int,
-    pub _pad1: [u8; 12],
-    pub seg_pdel: *const *const c_void,
-    pub _pad2: [u8; 40],
-}
+#[allow(unused_imports)]
+pub use crate::f2::agg::proj::ctx_key::CSiftAggBaseParts;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPlanPartList {
-    pub _pad0: [u8; 16],
-    pub nparts: c_int,
-    pub _pad1: u32,
-    pub parts: *const SiftPartDesc,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftPlanPartList as CSiftPlanPartList;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

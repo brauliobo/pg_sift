@@ -333,10 +333,16 @@ unsafe fn apply_cell(
     }
     if cells.kind == SIFT_CELL_INT {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *cells.i.add(r) = if isnull { 0 } else { p.val as i64 } };
+        unsafe { *cells.i.add(r) = if isnull { 0 } else { p.val_bits as i64 } };
     } else if cells.kind == SIFT_CELL_F8 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *cells.f.add(r) = if isnull { 0.0 } else { f64::from_bits(p.val) } };
+        unsafe {
+            *cells.f.add(r) = if isnull {
+                0.0
+            } else {
+                f64::from_bits(p.val_bits)
+            }
+        };
     } else {
         let copy = if isnull {
             ptr::null()
@@ -346,7 +352,7 @@ unsafe fn apply_cell(
             let dst = unsafe { r3_alloc(cells.cx, len + 1, false, false)? };
             if len > 0 {
                 // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-                unsafe { ptr::copy_nonoverlapping(p.val as usize as *const u8, dst, len) };
+                unsafe { ptr::copy_nonoverlapping(p.val_bits as usize as *const u8, dst, len) };
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *dst.add(len) = 0 };
@@ -355,7 +361,7 @@ unsafe fn apply_cell(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             *cells.s.add(r) = CSiftStrCell {
-                p: copy,
+                p: copy.cast(),
                 len: if isnull { 0 } else { u32::from(p.vlen) },
                 isnull,
             };

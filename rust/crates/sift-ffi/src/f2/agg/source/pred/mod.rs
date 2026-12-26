@@ -57,7 +57,8 @@ const SIFT_PRED_SET_MIN_VALS: i32 = 9;
 // SiftColTag (`src/col/api/leaf.h`)
 
 // SiftColShape (`src/col/api/leaf.h`)
-const SIFT_COL_SHAPE_INET: i32 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_SHAPE_INET;
 
 // SiftColWVerdict (`src/col/api/source.h`)
 const SIFT_COLW_NONE: u32 = 0;
@@ -166,9 +167,11 @@ unsafe extern "C" {
     ) -> bool;
 
     fn sift_f2e_pg_ctype_is_c(collid: u32, err: *mut SiftErrBuf) -> bool;
-    fn sift_f2e_pg_collation_ascii_lower(collid: u32, err: *mut SiftErrBuf) -> bool;
-    fn sift_f2e_pg_varlena_bytes(p: *const c_char, len_out: *mut u32) -> *const c_char;
 }
+#[allow(unused_imports)]
+use crate::pg::externs::sift_f2e_pg_collation_ascii_lower;
+#[allow(unused_imports)]
+use crate::pg::externs::sift_f2e_pg_varlena_bytes;
 
 #[inline]
 unsafe fn sift_f2e_pg_collation_deterministic(collid: u32, err: *mut SiftErrBuf) -> bool {

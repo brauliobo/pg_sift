@@ -101,10 +101,12 @@ use super::{CContribTreeOut, CPreaggMergePart, try_append_copied_sec};
 
 const SIFT_CONTRIB_FANOUT: usize = 16;
 const SIFT_CONTRIB_MAX_LEVELS: usize = 5;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_CONTRIB_NODE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PSTREAM_ADDITIVE;
 use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-const SIFT_DERIVED_CONTRIB_NODE: u32 = 1u32 << 14;
-const SIFT_PSTREAM_ADDITIVE: u32 = 1u32 << 0;
 use crate::f2::preagg::common::SIFT_PREAGG_PART;
 const SIFT_STAT_GLOBAL_ROLLUP_INPUTS: c_int = 32;
 

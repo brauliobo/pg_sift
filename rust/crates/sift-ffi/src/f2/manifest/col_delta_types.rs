@@ -18,17 +18,21 @@ use sift_f2_manifest::col_delta::{
     unzigzag_u64, varint_len_u64, zigzag_i64,
 };
 
-pub(crate) const SIFT_COL_DELTA_MAX_COLS_PER_REC: usize = 32;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_COL_DELTA_MAX_COLS_PER_REC;
 pub(crate) const SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR: usize = 13;
 pub(crate) const SIFT_COL_DELTA_MAX_PAYLOAD: usize = 3840;
-pub(crate) const SIFT_COL_DELTA_MAX_REC_BYTES: usize = 4096;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_COL_DELTA_MAX_REC_BYTES;
 pub(crate) const SIFT_COL_DELTA_MAX_ROW_ORDINAL: i64 = 8192;
 
-pub(crate) const SIFT_CDENT_FLAG_SUBXID: u8 = 1 << 0;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CDENT_FLAG_SUBXID;
 pub(crate) const SIFT_CDENT_FLAG_NOOP: u8 = 1 << 1;
 pub(crate) const SIFT_CDENT_FLAG_HAS_TIME0: u8 = 1 << 2;
 pub(crate) const SIFT_CDENT_FLAG_HAS_TIME1: u8 = 1 << 3;
-pub(crate) const SIFT_CDENT_FLAG_LEAF_ADDR: u8 = 1 << 4;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CDENT_FLAG_LEAF_ADDR;
 pub(crate) const SIFT_CDENT_FLAG_DIRTY_SCOPE: u8 = 1 << 6;
 pub(crate) const SIFT_CDENT_FLAG_BATCH: u8 = 1 << 7;
 pub(crate) const SIFT_CDENT_BATCH_FLAGS: u8 = SIFT_CDENT_FLAG_SUBXID
@@ -37,31 +41,27 @@ pub(crate) const SIFT_CDENT_BATCH_FLAGS: u8 = SIFT_CDENT_FLAG_SUBXID
     | SIFT_CDENT_FLAG_LEAF_ADDR
     | SIFT_CDENT_FLAG_DIRTY_SCOPE;
 
-pub(crate) const SIFT_CDCOL_IS_NULL: u8 = 1 << 0;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CDCOL_IS_NULL;
 pub(crate) const SIFT_CDCOL_KIND_SHIFT: u8 = 1;
-pub(crate) const SIFT_CDCOL_KIND_MASK: u8 = 0x03 << SIFT_CDCOL_KIND_SHIFT;
-pub(crate) const SIFT_CDCOL_HAS_TAG: u8 = 1 << 3;
-pub(crate) const SIFT_CDCOL_KEY_ABSENT: u8 = 1 << 4;
-pub(crate) const SIFT_CDCOL_GROUP_REPLACE: u8 = 1 << 5;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CDCOL_GROUP_REPLACE;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CDCOL_HAS_TAG;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CDCOL_KIND_MASK;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_CDCOL_KEY_ABSENT;
 
-pub(crate) const SIFT_CDPG_LEAVES: u16 = 1 << 3;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_CDPG_LEAVES;
 
 pub(crate) const BATCH_FIXED_BYTES: usize = size_of::<SiftColDeltaEntryHdr>() + 4;
 pub(crate) const STR_AGAIN: u64 = 1;
 pub(crate) const STR_NULL: u64 = 3;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCell {
-    pub isnull: bool,
-    pub tag: u8,
-    pub i: i64,
-    pub f: f64,
-    pub s: *const u8,
-    pub slen: u32,
-    pub xp: *const u8,
-    pub xplen: u32,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftCell;
 
 impl Default for CSiftCell {
     fn default() -> Self {
@@ -97,16 +97,8 @@ pub struct CSiftColDeltaTarget {
     pub tid: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaPatch {
-    pub row_ordinal: u16,
-    pub attnum: i16,
-    pub flags: u8,
-    pub tag: u8,
-    pub vlen: u16,
-    pub val: u64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftColDeltaPatch;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -125,6 +117,13 @@ pub struct CSiftColDeltaBatch {
     pub part_gen_bloom: u64,
     pub attnum_bloom: u64,
     pub tid_bloom: u64,
+}
+
+impl Default for CSiftColDeltaBatch {
+    fn default() -> Self {
+        // SAFETY: all-zero `SiftColDeltaBatch` is the standard C `{0}` initial state.
+        unsafe { core::mem::zeroed() }
+    }
 }
 
 #[repr(C)]

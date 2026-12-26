@@ -7,6 +7,9 @@
 use core::ffi::{c_char, c_int};
 
 #[allow(unused_imports)]
+pub use super::consts_shared::*;
+
+#[allow(unused_imports)]
 pub(crate) use sift_abi::format::SIFT_PAGE_PAYLOAD;
 #[allow(unused_imports)]
 pub(crate) use sift_abi::pg::{

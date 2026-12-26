@@ -43,7 +43,8 @@ use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
 
 use crate::f2_store::lookup::raw_map::{CDerivedListHdr, route_view_fields_of};
 
-const SEC_LOOKUP_ROUTE: u16 = sift_f2_wire::tags::SiftSectionTag::SecLookupRoute as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_LOOKUP_ROUTE;
 
 /// C-ABI mirror of `SiftDerivedListBuildView` (`src/col/f2/lookup/build.h`, 280 bytes).
 #[repr(C)]
@@ -77,10 +78,8 @@ use crate::r3_core_ffi::crt::io_meta::sift_meta_resolve_minor;
 use crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create;
 
 /// C-ABI prefix of `SiftDerivedOutput` (`src/col/f2/derived/ledger_dir.h`).
-#[repr(C)]
-struct DerivedOutputPrefix {
-    records: *mut c_void,
-}
+#[allow(unused_imports)]
+use crate::f2::preagg::derived_v4_api::DerivedOutputPrefix;
 
 /// Opaque PG-context-owned route view handle (`struct SiftLookupRouteView`).
 #[repr(C)]

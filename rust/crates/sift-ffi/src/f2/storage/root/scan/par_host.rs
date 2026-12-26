@@ -40,10 +40,12 @@ use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::{
 use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_has_pending;
 use crate::r3_f2_pc_ffi::{pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset};
 
-const SIFT_PAR_PART_L0_SLAB: u16 = 1 << 0;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-const SIFT_CDLA_INDEXED_DIR: u16 = 1 << 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
 use crate::f2::storage::abi::consts::SIFT_PAR_VIEW_MAGIC;
+use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -79,14 +81,14 @@ const _: () = assert!(size_of::<CSiftParPartRef>() == 456);
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CSiftParPlan {
-    refs: *mut c_void,
-    ref_bytes: usize,
-    nrefs: u32,
-    staged_dead: *mut u64,
-    nstaged: u32,
-    cdview: *const c_void,
-    cdview_bytes: u32,
+pub struct CSiftParPlan {
+    pub refs: *mut c_void,
+    pub ref_bytes: usize,
+    pub nrefs: u32,
+    pub staged_dead: *mut u64,
+    pub nstaged: u32,
+    pub cdview: *const c_void,
+    pub cdview_bytes: u32,
 }
 
 #[repr(C)]

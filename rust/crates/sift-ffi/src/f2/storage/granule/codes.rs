@@ -563,7 +563,6 @@ pub(crate) unsafe fn sift_rs_granule_point_strs(
                         p: ptr::null(),
                         len: 0,
                         isnull,
-                        _pad: [0; 3],
                     };
                 }
                 if !isnull {

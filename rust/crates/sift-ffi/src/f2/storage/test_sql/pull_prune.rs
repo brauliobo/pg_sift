@@ -70,12 +70,8 @@ struct CF2tPullStats {
     _aio_blocks: i64,
 }
 
-#[repr(C)]
-struct CStrViewRaw {
-    len: u32,
-    prefix: [u8; 4],
-    tail_or_ptr: u64,
-}
+#[allow(unused_imports)]
+use crate::f2::storage::test_sql::enc::CStrViewRaw;
 
 #[derive(Copy, Clone, Default)]
 struct TestPred {

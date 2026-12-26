@@ -99,8 +99,9 @@ unsafe extern "C" {
         p1: *const c_void,
         i0: i64,
     ) -> u64;
-    pub(crate) fn sift_fc_host_my_pid() -> i32;
 }
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_fc_host_my_pid;
 
 pub(crate) use crate::sys::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) const ERRCODE_INVALID_PARAM: u32 = crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;

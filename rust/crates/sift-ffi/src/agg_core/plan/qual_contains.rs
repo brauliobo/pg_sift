@@ -38,9 +38,11 @@ fn jsonb_const_node(e: u64) -> Result<u64, SiftError> {
     })
 }
 
-const TEXT_EQUAL_OPERATOR: u32 = 98;
+#[allow(unused_imports)]
+use crate::abi::consts::BT_EQUAL_STRATEGY;
+#[allow(unused_imports)]
+use crate::abi::consts::TEXT_EQUAL_OPERATOR;
 use crate::agg_core::plan::consts::INTEGER_BTREE_FAM_OID;
-const BT_EQUAL_STRATEGY: u64 = 3;
 
 fn op_or_func_info(e: u64) -> Result<Option<(u32, u64)>, SiftError> {
     let tag = pg_op(9, e, 0, 0)?;

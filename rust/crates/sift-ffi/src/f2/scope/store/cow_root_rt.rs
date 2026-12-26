@@ -40,18 +40,22 @@ use super::store_structs::{
 use super::{CSiftScopeSection, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_CHUNK_BYTES};
 
 const SIFT_SCOPE_COMPACT_BYTES: u64 = 2 * (SIFT_SCOPE_CHUNK_BYTES as u64);
-use crate::f2::scope::common::SIFT_SCOPE_CTREE_VER_OPT_SPLIT;
-const SEC_SCOPE_HDR: u16 = 1025;
-const SEC_SCOPE_COW_DIR: u16 = 0x0415;
-use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
-const SIFT_SMETA_L1_MEAS_ONLY: u32 = 1 << 21;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_COW_DIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_HDR;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_L1_MEAS_ONLY;
 use crate::f2::scope::common::SIFT_F21_L1_MEAS_ONLY;
+use crate::f2::scope::common::SIFT_SCOPE_CTREE_VER_OPT_SPLIT;
+use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 const SIFT_F21_SCOPE_COW_V2: u64 = 1u64 << 19;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F24_REVERSE_DEP_POSTINGS;
 use crate::f2::scope::common::SIFT_F23_PAIR_JOURNAL;
 use crate::f2::scope::common::SIFT_F23_SCOPE_NATIVE;
 use crate::f2::scope::common::SIFT_F24_SMP2;
-const SIFT_F24_REVERSE_DEP_POSTINGS: u64 = 1u64 << 42;
 use crate::f2::scope::common::SIFT_F25_SCOPE_OPT_SPLIT;
 
 #[allow(clippy::too_many_arguments)]
@@ -259,7 +263,13 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                         }
                         if op_st == SiftStatus::Ok {
                             op_st = unsafe {
-                                sift_rs_f2b_cow_write(rel, bld, (&raw const pw).cast(), dir, err)
+                                sift_rs_f2b_cow_write(
+                                    rel,
+                                    bld.cast(),
+                                    (&raw const pw).cast(),
+                                    dir,
+                                    err,
+                                )
                             };
                         }
                         if op_st == SiftStatus::Ok {

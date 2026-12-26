@@ -10,7 +10,8 @@ use sift_f2_manifest::wire::SiftManifestScopeRef;
 
 use super::abi::{F2aRemapRunC, SiftF2aPgArgs, SiftScopeMetaC, f2a_op};
 
-const SIFT_SCOPEREF_ACTIVE: u8 = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 
 unsafe fn inspect_row(
     rsi: *mut c_void,

@@ -92,45 +92,59 @@ pub const LW_EXCLUSIVE: c_int = 0;
 #[cfg(feature = "host-pg")]
 pub const LW_SHARED: c_int = 1;
 #[cfg(feature = "host-pg")]
-pub const SEC_TID_HASH: u16 = 0x0103;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SEC_TID_HASH;
 #[cfg(feature = "host-pg")]
 pub const SIFT_BLOB_FLAG_INLINE: u16 = 1 << 1;
 #[cfg(feature = "host-pg")]
 pub const SIFT_BLOB_FLAG_LZ4: u16 = 1 << 0;
 #[cfg(feature = "host-pg")]
-pub const SIFT_CDCOL_KIND_MASK: u8 = 6;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CDCOL_KIND_MASK;
 #[cfg(feature = "host-pg")]
 pub const SIFT_CDC_FOLD: c_int = 1;
 #[cfg(feature = "host-pg")]
-pub const SIFT_CDPG_CHAIN_MASK: u16 = 1 << 5;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 #[cfg(feature = "host-pg")]
-pub const SIFT_CD_ATT_TID_REMAP: i16 = 0;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CD_OK;
 #[cfg(feature = "host-pg")]
-pub const SIFT_CD_OK: c_int = 0;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CDPG_CHAIN_MASK;
 #[cfg(feature = "host-pg")]
-pub const SIFT_COL_DELTA_MAX_REC_BYTES: usize = 4096;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_COL_DELTA_MAX_REC_BYTES;
 #[cfg(feature = "host-pg")]
 pub const SIFT_COL_DELTA_PAGE_ROOM: u32 = 8088;
 #[cfg(feature = "host-pg")]
 pub const SIFT_COL_DELTA_RUN_OUT_BYTES: usize = 8192;
 #[cfg(feature = "host-pg")]
-pub const SIFT_CONN_OK: c_int = 0;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CONN_OK;
 #[cfg(feature = "host-pg")]
-pub const SIFT_DEFAULTS_OK: c_int = 0;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_DEFAULTS_OK;
 #[cfg(feature = "host-pg")]
-pub const SIFT_GDESC_ALL_FROZEN: u16 = 1 << 0;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_GDESC_ALL_FROZEN;
 #[cfg(feature = "host-pg")]
-pub const SIFT_GDESC_SINGLE_XACT: u16 = 16;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_GDESC_SINGLE_XACT;
 #[cfg(feature = "host-pg")]
-pub const SIFT_H_ABORTED: c_int = 4;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_H_ABORTED;
 #[cfg(feature = "host-pg")]
 pub const SIFT_PAGE_HDR_SIZE: usize = 24;
 #[cfg(feature = "host-pg")]
-pub const SIFT_PART_CHANGE: c_int = 20986;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PART_CHANGE;
 #[cfg(feature = "host-pg")]
-pub const SIFT_PART_COMPACT: c_int = 20988;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PART_COMPACT;
 #[cfg(feature = "host-pg")]
-pub const SIFT_PD_TID_SUCC: u64 = 1u64 << 62;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PD_TID_SUCC;
 #[cfg(feature = "host-pg")]
 pub const SIFT_PT_COL_DELTA: u16 = 42;
 #[cfg(feature = "host-pg")]
@@ -156,7 +170,8 @@ pub const SIFT_XL_CDDIR_PREFIX: u16 = 1 << 7;
 #[cfg(feature = "host-pg")]
 pub const SIFT_XL_CDDIR_V2_COV: u16 = 1 << 8;
 #[cfg(feature = "host-pg")]
-pub const SIFT_XSTAT_COMMITTED: c_int = 1;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_XSTAT_COMMITTED;
 #[cfg(feature = "host-pg")]
 pub const TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS: u8 = 1 << 0;
 #[cfg(feature = "host-pg")]
@@ -175,31 +190,42 @@ pub const SIFT_CDDIR_MAGIC: u32 = 0x4344_4452;
 #[cfg(feature = "host-pg")]
 pub const SIFT_CDDIR_VER: u16 = 1;
 #[cfg(feature = "host-pg")]
-pub const SIFT_CDLA_INDEXED_DIR: u16 = 1 << 4;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
 #[cfg(feature = "host-pg")]
-pub const SIFT_CDPG_LEAVES: u16 = 1 << 3;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CDPG_LEAVES;
 #[cfg(feature = "host-pg")]
-pub const SIFT_PARTENTRY_HAS_COL_DELTA: u32 = 1 << 5;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 #[cfg(feature = "host-pg")]
-pub const SIFT_PD_TID_MASK: u64 = (1u64 << 48) - 1;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PD_TID_MASK;
 #[cfg(feature = "host-pg")]
 pub const SK_SEARCHARRAY: u32 = 0x0020;
 #[cfg(feature = "host-pg")]
-pub const SNAPSHOT_ANY: c_int = 2;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SNAPSHOT_ANY;
 #[cfg(feature = "host-pg")]
-pub const SNAPSHOT_DIRTY: c_int = 4;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SNAPSHOT_DIRTY;
 #[cfg(feature = "host-pg")]
-pub const SNAPSHOT_MVCC: c_int = 0;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SNAPSHOT_MVCC;
 #[cfg(feature = "host-pg")]
-pub const TM_BEING_MODIFIED: c_int = 5;
+#[allow(unused_imports)]
+pub use crate::abi::consts::TM_BEING_MODIFIED;
 #[cfg(feature = "host-pg")]
 pub const TM_DELETED: c_int = 4;
 #[cfg(feature = "host-pg")]
-pub const TM_OK: c_int = 0;
+#[allow(unused_imports)]
+pub use crate::abi::consts::TM_OK;
 #[cfg(feature = "host-pg")]
-pub const TM_SELF_MODIFIED: c_int = 2;
+#[allow(unused_imports)]
+pub use crate::abi::consts::TM_SELF_MODIFIED;
 #[cfg(feature = "host-pg")]
-pub const TM_UPDATED: c_int = 3;
+#[allow(unused_imports)]
+pub use crate::abi::consts::TM_UPDATED;
 
 /// Well-known SQLSTATE tags understood by `sift_r3_raise_err_try`.
 #[cfg(feature = "host-pg")]
@@ -727,12 +753,8 @@ pub(crate) struct CSiftF2ColMap {
 
 /// Mirror of `SiftF2Spans` (`src/table/f2/scan.h`).
 #[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CSiftF2Spans {
-    pub(crate) items: *mut [u32; 2],
-    pub(crate) local: [[u32; 2]; 16],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::abi::sift_types::CSiftF2Spans;
 
 /// Mirror of `SiftTblF2Bulk` (`src/table/f2/dml.h`).
 #[cfg(feature = "host-pg")]
@@ -758,12 +780,20 @@ pub(crate) struct CSiftVacItem {
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub(crate) fn sift_col_delta_part_map_unref(map: *mut c_void);
-    pub(crate) fn sift_crc32c(data: *const c_void, len: usize) -> u32;
-    pub(crate) fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool;
-    pub(crate) fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32));
     pub(crate) fn sift_f2_pg_tranche(tr: c_int, name: *const c_char) -> c_int;
-    pub(crate) fn sift_pg_xid_precedes(a: u32, b: u32) -> bool;
     pub(crate) fn sift_pg_xid_follows(a: u32, b: u32) -> bool;
     pub(crate) fn sift_r3_module_version() -> *const c_char;
     pub(crate) fn sift_tbl_f2_pg_log(elevel: c_int, msg: *const c_char);
 }
+#[cfg(feature = "host-pg")]
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_crc32c;
+#[cfg(feature = "host-pg")]
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_f2_inval_hits;
+#[cfg(feature = "host-pg")]
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_f2_invalidator_register;
+#[cfg(feature = "host-pg")]
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_pg_xid_precedes;

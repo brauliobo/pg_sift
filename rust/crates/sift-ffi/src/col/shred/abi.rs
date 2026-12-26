@@ -41,8 +41,10 @@ pub const SIFT_SHRED_ASTEXT: c_int = 7;
 
 pub const SIFT_SHRED_ABSENT: u8 = 0;
 pub const SIFT_SHRED_NULL: u8 = 1;
-pub const SIFT_SHRED_VALUE: u8 = 2;
-pub const SIFT_SHRED_OVERFLOW: u8 = 3;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_SHRED_OVERFLOW;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_SHRED_VALUE;
 
 pub const SIFT_SHRED_OVF_SHAPE: u32 = 0x01;
 pub const SIFT_SHRED_OVF_TYPE: u32 = 0x02;
@@ -222,7 +224,6 @@ unsafe extern "C" {
         init: usize,
         max: usize,
     ) -> *mut HostMemCtx;
-    fn MemoryContextDelete(cx: *mut HostMemCtx);
 }
 
 #[inline]
@@ -319,7 +320,7 @@ pub(crate) fn ctx_delete(cx: *mut HostMemCtx) {
     #[cfg(not(feature = "host-pg"))]
     // SAFETY: `cx` was created by `AllocSetContextCreate`.
     unsafe {
-        MemoryContextDelete(cx);
+        crate::abi::externs::MemoryContextDelete(cx.cast());
     }
 }
 

@@ -511,7 +511,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                             break;
                         }
                         let rs = sift_rs_f2b_preagg_decode_gran(
-                            gran.cells,
+                            gran.cells.cast(),
                             gran.ncells,
                             &mut wire,
                             dc_ptrs.as_ptr(),

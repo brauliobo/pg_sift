@@ -34,7 +34,8 @@ use crate::f2::storage::abi::consts::{
 };
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 const SIFT_KEY_SUBGRAN_ROWS: u32 = 256;
-const SIFT_TSTRIDE_ROWS: i32 = 256;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_TSTRIDE_ROWS;
 const SIFT_KEY_PLAN_RANGES: u32 = 2;
 
 use crate::f2_source::consts::{

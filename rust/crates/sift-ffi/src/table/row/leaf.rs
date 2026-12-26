@@ -64,13 +64,16 @@ use crate::table::lock::api::sift_tbl_rowlock_peek;
 use crate::table::row::orch::{CRowOp, sift_row_dead_to_all, sift_row_state_result};
 use crate::table::row::state::SiftRowStateC;
 
-const SIFT_PD_TID_UPDATED: u64 = 1u64 << 63;
-use crate::table::common::SIFT_PD_TID_SUCC;
 #[cfg(feature = "testing")]
-const SEC_GRANULES: u16 = 0x0003;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_GRANULES;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_ROW_PACK;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PD_TID_UPDATED;
 #[cfg(feature = "testing")]
 use crate::table::common::SEC_TID_HASH;
-const SEC_ROW_PACK: u16 = 0x0104;
+use crate::table::common::SIFT_PD_TID_SUCC;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -89,10 +92,9 @@ struct CColDeltaVerdict {
     _pad: [u8; 3],
 }
 
-unsafe extern "C" {
-    #[cfg(feature = "testing")]
-    fn sift_test_phase_wait(phase: c_int);
-}
+#[cfg(feature = "testing")]
+#[allow(unused_imports)]
+use crate::pg::externs::sift_test_phase_wait;
 
 #[inline]
 fn newer_deleter(xmax: u32) -> bool {

@@ -86,7 +86,7 @@ struct GoneCacheSlot {
     cubes: *mut HashMap<GoneKey, GoneEntry>,
 }
 
-struct GoneState {
+struct GoneProbeCacheState {
     registered: bool,
     counts: CacheCounts,
     slots: Box<[GoneCacheSlot; GONE_SLOTS]>,
@@ -116,7 +116,7 @@ unsafe extern "C" fn gone_release_slot(s: *mut SiftCacheSlot) {
     });
 }
 
-impl Drop for GoneState {
+impl Drop for GoneProbeCacheState {
     fn drop(&mut self) {
         for s in self.slots.iter_mut() {
             if !s.cubes.is_null() {
@@ -152,7 +152,7 @@ unsafe extern "C" fn gone_mcxt_drop_cubes(arg: *mut c_void) {
     });
 }
 
-impl GoneState {
+impl GoneProbeCacheState {
     fn new() -> Self {
         // SAFETY: zero-initializing `#[repr(C)]` slot array and `SiftPinCache`.
         let mut slots: Box<[GoneCacheSlot; GONE_SLOTS]> = unsafe { Box::new(core::mem::zeroed()) };
@@ -172,23 +172,23 @@ impl GoneState {
 }
 
 thread_local! {
-    static GONE: RefCell<Option<Box<GoneState>>> = const { RefCell::new(None) };
+    static GONE: RefCell<Option<Box<GoneProbeCacheState>>> = const { RefCell::new(None) };
 }
 
-fn with_gone<R>(f: impl FnOnce(&mut GoneState) -> R) -> R {
+fn with_gone<R>(f: impl FnOnce(&mut GoneProbeCacheState) -> R) -> R {
     GONE.with(|cell| {
         let mut g = cell.borrow_mut();
-        let st = g.get_or_insert_with(|| Box::new(GoneState::new()));
+        let st = g.get_or_insert_with(|| Box::new(GoneProbeCacheState::new()));
         f(st)
     })
 }
 
-fn try_with_gone<R>(f: impl FnOnce(&mut GoneState) -> R) -> Option<R> {
+fn try_with_gone<R>(f: impl FnOnce(&mut GoneProbeCacheState) -> R) -> Option<R> {
     GONE.with(|cell| {
         let Ok(mut g) = cell.try_borrow_mut() else {
             return None;
         };
-        let st = g.get_or_insert_with(|| Box::new(GoneState::new()));
+        let st = g.get_or_insert_with(|| Box::new(GoneProbeCacheState::new()));
         Some(f(st))
     })
 }

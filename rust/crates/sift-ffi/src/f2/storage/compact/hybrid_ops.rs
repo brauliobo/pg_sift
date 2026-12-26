@@ -34,15 +34,8 @@ pub struct CSiftZone {
 pub use sift_abi::ffi::CSiftTimeStride;
 
 /// C-ABI mirror of `SiftChunkRef` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftChunkRef {
-    pub off: u32,
-    pub len: u32,
-    pub enc: u16,
-    pub flags: u16,
-    pub nnonnull: u32,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 
 /// C-ABI output step for `sift_rs_hyb_fill_plan`.
 #[repr(C)]

@@ -96,16 +96,21 @@ use super::derived_maint_api::inspect::CInspectMetaInfo;
 use super::derived_maint_api::step::CStepOpen;
 use super::derived_maint_api::tail::sift_rs_derived_move_tail_attempts;
 
+#[allow(unused_imports)]
+use crate::abi::consts::ACCESS_EXCLUSIVE_LOCK;
+#[allow(unused_imports)]
+use crate::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 use crate::f2::preagg::common::ACCESS_SHARE_LOCK;
-const SHARE_UPDATE_EXCLUSIVE_LOCK: c_int = 4;
-const ACCESS_EXCLUSIVE_LOCK: c_int = 8;
 use crate::f2::preagg::common::NO_LOCK;
 use crate::f2::preagg::common::SIFT_AM_SCOPE;
 use crate::f2::preagg::common::SIFT_DERIVED_READY;
-const SIFT_PARTENTRY_HAS_COL_DELTA: u32 = 32;
-const SIFT_BUDGET_MAINT_MEM: c_int = 2;
 const SIFT_MK_DERIVED_REFRESH: c_int = 10;
-const SIFT_TIER_P2: c_int = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_TIER_P2;
 use crate::f2::preagg::common::SIFT_DTRIG_MANUAL;
 const SIFT_DTRIG_NONE: c_int = 0;
 const SIFT_MHIST_HAS_BLOCKS: u32 = 2;
@@ -113,7 +118,8 @@ use crate::f2::preagg::common::GUARD_ARMED_OFF;
 use crate::f2::preagg::common::UNCOMMITTED_GUARD_BYTES;
 const PROJ_SPEC_BYTES: usize = 268;
 const PROJ_PART_SPEC_BYTES: usize = 2536;
-const SCOPE_META_BYTES: usize = 22672;
+#[allow(unused_imports)]
+use crate::f2::consts::SCOPE_META_BYTES;
 const SCOPE_META_ABSORBED_LEN_OFF: usize = 22224;
 const MEM_TRACKER_BYTES: usize = 112;
 const MEM_TRACKER_ROOT_CX_OFF: usize = 8;
@@ -133,11 +139,13 @@ const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, partitions) == 
 use crate::f2d_storage_ffi::stor_pg::sift_derived_proj_spec;
 unsafe extern "C" {
 
-    fn sift_fsm_scanned_here(index: *mut c_void) -> bool;
     fn ConditionalLockRelation(rel: *mut c_void, lockmode: c_int) -> bool;
-    fn UnlockRelation(rel: *mut c_void, lockmode: c_int);
     fn ConditionalLockRelationOid(relid: u32, lockmode: c_int) -> bool;
 }
+#[allow(unused_imports)]
+use crate::pg::externs::UnlockRelation;
+#[allow(unused_imports)]
+use crate::pg::externs::sift_fsm_scanned_here;
 
 use crate::f2::preagg::common::UnlockRelationOid;
 use crate::f2::preagg::common::index_close;

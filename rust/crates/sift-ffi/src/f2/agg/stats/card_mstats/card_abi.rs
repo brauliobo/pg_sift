@@ -60,14 +60,8 @@ pub struct CF2CardView {
 }
 
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/cache.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPlanPartList {
-    pub part_id: u64,
-    pub manifest_gen: u64,
-    pub nparts: c_int,
-    pub parts: *mut CSiftPartDesc,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftPlanPartList as CSiftPlanPartList;
 
 /// C-ABI mirror of `SiftPlanSnapshot` prefix/fields (`src/col/f2/cache.h`, 608 bytes).
 #[repr(C)]
@@ -91,15 +85,8 @@ pub struct CSiftPlanSnapshot {
 }
 
 /// C-ABI mirror of `SiftVariantExcSummary` (`src/col/f2/part/format.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(super) struct CSiftVariantExcSummary {
-    pub granule: u32,
-    pub col: u16,
-    pub(super) _pad: u16,
-    pub n_entries: u32,
-    pub(super) _pad2: u32,
-}
+#[allow(unused_imports)]
+pub(super) use crate::f2::manifest::col_delta_idx::CSiftVariantExcSummary;
 
 const _: () = {
     assert!(size_of::<CCardRel>() == 24);

@@ -39,8 +39,9 @@ use crate::r3_f2_gp_ffi::scan_ffi::{
 };
 use crate::r3_f2_pc_ffi::pg_alloc_cur;
 
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_GRANULE_TSTRIDE;
 use sift_abi::format::SIFT_GRANULE_ROWS;
-const SEC_GRANULE_TSTRIDE: u16 = SiftSectionTag::SecGranuleTstride as u16;
 
 #[repr(C)]
 #[derive(Debug)]

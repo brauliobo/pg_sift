@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_r3_mcxt_set_parent(cx: *mut HostMemCtx, parent: *mut H
 
 #[inline]
 pub(crate) unsafe fn sift_r3_mcxt_mem_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
-    unsafe { MemoryContextMemAllocated(cx, recurse) }
+    unsafe { MemoryContextMemAllocated(cx.cast(), recurse) }
 }
 
 #[inline]

@@ -235,15 +235,8 @@ pub const SIFT_TWOLEVEL_BUCKETS: usize = 256;
 pub const SIFT_TWOLEVEL_THRESHOLD: u32 = 98_304;
 
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGranuleDict {
-    pub n: u32,
-    pub off: *const u32,
-    pub bytes: *const c_char,
-    pub part: bool,
-    pub gcx_gen: u64,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
 /// C-ABI mirror of `SiftBytes` (`src/agg/bytes.h`).
 #[repr(C)]
@@ -408,6 +401,19 @@ pub unsafe fn sift_host_realloc_huge(
 pub unsafe fn sift_host_mem_release_os(bytes: u64) {
     crate::r3_aex_ffi::handles::sift_host_mem_release_os(bytes);
 }
+
+#[cfg(not(feature = "host-pg"))]
+unsafe extern "C" {
+    pub fn sift_host_realloc_huge(
+        ptr: *mut c_void,
+        new_bytes: usize,
+        err: *mut SiftErrBuf,
+    ) -> *mut c_void;
+    pub fn sift_host_mem_release_os(bytes: u64);
+}
+#[cfg(not(feature = "host-pg"))]
+#[allow(unused_imports)]
+pub use crate::abi::externs::{sift_host_alloc_huge, sift_host_current_mcxt};
 
 /// Writes a status + message + optional detail/hint into `err` when non-null.
 #[cfg(feature = "host-pg")]

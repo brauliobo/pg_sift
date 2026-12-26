@@ -671,7 +671,8 @@ const ARR_OID_TEXT: u32 = 25;
 const ARR_OID_VARCHAR: u32 = 1043;
 const ARR_OID_INT4: u32 = 23;
 const ARR_OID_INT8: u32 = 20;
-const SIFT_ARR_TEXT: u32 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ARR_TEXT;
 const SIFT_ARR_INT4: u32 = 2;
 
 #[inline]

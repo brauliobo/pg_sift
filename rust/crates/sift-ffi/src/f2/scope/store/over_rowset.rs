@@ -23,8 +23,10 @@ use crate::f2_storage::cube::{SiftMeasMaskC, SiftScopeNeedMaskC, SiftScopeShapeC
 use crate::ffi_guard;
 use crate::guard::{err_from_uninit, opt_slice, opt_slice_mut};
 
-const SIFT_F2S_SRC_PART: u32 = 1u32 << 31;
-const SIFT_F2S_SRC_CACHED_SLAB: u32 = 1u32 << 30;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F2S_SRC_PART;
 const SIFT_SCOPE_TOPK_EXTRA: usize = 3;
 
 /// Exact C ABI layout of `SiftSlabExact` (40 bytes).

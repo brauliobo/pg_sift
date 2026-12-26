@@ -14,15 +14,19 @@ use crate::f2_store::common::host_palloc;
 use crate::f2_store::common::host_palloc_copy;
 use crate::f2_store::common::host_pfree;
 
-pub const SIFT_TIER_OK: i32 = 0;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_TIER_OK;
 pub const SIFT_TIER_E_ARG: i32 = 1;
 pub const SIFT_TIER_E_URI: i32 = 2;
 pub const SIFT_TIER_E_NO_CURL: i32 = 3;
 pub const SIFT_TIER_E_NO_CRED: i32 = 4;
 pub const SIFT_TIER_E_IO: i32 = 5;
-pub const SIFT_TIER_E_NOT_FOUND: i32 = 6;
-pub const SIFT_TIER_E_CORRUPT: i32 = 7;
-pub const SIFT_TIER_E_MISMATCH: i32 = 8;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_TIER_E_CORRUPT;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_TIER_E_MISMATCH;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_TIER_E_NOT_FOUND;
 pub const SIFT_TIER_E_TOO_LARGE: i32 = 9;
 
 /// C-ABI mirror of `SiftTierErr` in `src/col/f2/tier/tier.h`.

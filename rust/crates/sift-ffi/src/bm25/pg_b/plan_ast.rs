@@ -66,13 +66,15 @@ pub(crate) const SIFT_PUSHDOWN_OFF: i32 = 0;
 pub(crate) const SIFT_PUSHDOWN_FORCE: i32 = 2;
 
 /* ---- PG OID / Strategy / Enum constants ---- */
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::INTERNALOID;
 pub(crate) use crate::abi::consts::{BTREE_AM_OID, TEXTARRAYOID};
 pub(crate) use sift_abi::pg::{BOOLOID, FLOAT8OID, INT4OID, INT8OID, OIDOID, TEXTOID};
-pub(crate) const INTERNALOID: u32 = 2281;
 
 pub(crate) const BTLESS_STRAT: i32 = 1;
 pub(crate) const BTLESSEQUAL_STRAT: i32 = 2;
-pub(crate) const BTEQUAL_STRAT: i32 = 3;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::BTEQUAL_STRAT;
 pub(crate) const BTGREATEREQUAL_STRAT: i32 = 4;
 pub(crate) const BTGREATER_STRAT: i32 = 5;
 

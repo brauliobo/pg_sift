@@ -28,7 +28,8 @@ use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
 use super::pg_try::{pg_try, pg_try_void, run_pg_call_out};
 
-const SEC_DICTS: u16 = SiftSectionTag::SecDicts as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DICTS;
 pub(crate) const SIFT_DICT_KIND_STR: u8 = 0;
 pub(crate) const SIFT_DICT_KIND_FSST: u8 = 1;
 pub(crate) const SIFT_DICT_KIND_ZSTD: u8 = 2;

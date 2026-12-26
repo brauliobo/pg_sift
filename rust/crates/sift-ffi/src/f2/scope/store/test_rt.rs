@@ -59,17 +59,25 @@ use super::w6_externs::{
 };
 use super::w6_structs::{CScopeOptions, CScopeStorageFull, with_refreshes};
 
-use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
-const SIFT_L2_SINGLE_L1: u32 = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_L2_CELL_REL;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_L2_HAS_MONTHS;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_L2_PART_LOCAL;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_L2_SINGLE_L1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_L0_OFF64;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_L1_OFF64;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_LIST_CUBE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_OFF64;
 use crate::f2::scope::common::SIFT_L2_HAS_MONTHMAP;
-const SIFT_L2_PART_LOCAL: u32 = 1024;
-const SIFT_L2_HAS_MONTHS: u32 = 8;
 use crate::f2::scope::common::SIFT_L2_REL_OFF;
-const SIFT_L2_CELL_REL: u32 = 512;
-const SIFT_SMETA_OFF64: u32 = 4096;
-const SIFT_SMETA_L0_OFF64: u32 = 131_072;
-const SIFT_SMETA_L1_OFF64: u32 = 262_144;
-const SIFT_SMETA_LIST_CUBE: u32 = 67_108_864;
+use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
 
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 #[allow(dead_code)]

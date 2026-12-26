@@ -15,9 +15,12 @@ use super::pack_open::CSiftManifestScopeRef;
 use super::{host_palloc, host_pfree};
 use crate::ffi_guard;
 
-const SIFT_SCOPE_READY: i32 = 0;
-const SIFT_SCOPE_SERIALIZABLE: i32 = 2;
-const SIFT_SCOPE_SNAPSHOT: i32 = 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_READY;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_SERIALIZABLE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_SNAPSHOT;
 
 /// Exact C ABI layout of `SiftScopeStorage` (40 bytes).
 #[repr(C)]

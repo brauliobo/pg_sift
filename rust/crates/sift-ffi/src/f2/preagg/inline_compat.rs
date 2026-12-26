@@ -33,7 +33,8 @@ use super::derived_ops::SiftExtentC;
 use crate::f2::preagg::common::SIFT_DERIVED_LIST_REFS;
 use crate::f2::preagg::common::SIFT_DERIVED_LOOKUP_REFS;
 const SIFT_PREAGG_DEAD_MAX: u64 = 1228;
-const SIFT_PREAGG_DEAD_PCT: u64 = 15;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
 
 pub(crate) use crate::r3_f2_gp_ffi::f2d_rust_hooks_f::sift_f2d_f24_ext_write_allowed;
 pub(crate) use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_granule_rows;
@@ -328,22 +329,24 @@ pub(crate) unsafe fn preagg_patch_points(
                         p: ptr::null(),
                         len: 0,
                         isnull: true,
-                        _pad0: [0; 3],
                     }
                 } else {
                     SiftStrCellC {
                         p: sptr,
                         len: u32::from(pr.vlen),
                         isnull: false,
-                        _pad0: [0; 3],
                     }
                 };
             } else {
                 *nulls.add(i) = isnull;
                 if u32::from(want) == SIFT_CELL_INT {
-                    *vals.cast::<i64>().add(i) = if isnull { 0 } else { pr.val as i64 };
+                    *vals.cast::<i64>().add(i) = if isnull { 0 } else { pr.val_bits as i64 };
                 } else {
-                    *vals.cast::<f64>().add(i) = if isnull { 0.0 } else { f64::from_bits(pr.val) };
+                    *vals.cast::<f64>().add(i) = if isnull {
+                        0.0
+                    } else {
+                        f64::from_bits(pr.val_bits)
+                    };
                 }
             }
         }

@@ -47,7 +47,8 @@ use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CSecInput;
 
 use crate::f2_store::lookup::raw_map::CDerivedListHdr;
 
-const SIFT_DERIVED_LIST_DEPS: u16 = 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_LIST_DEPS;
 const VARINT_PUT_VISIT: c_int = 35;
 
 /// Opaque PG-context-owned handle replacing `struct SiftLookupDepsWriter` in `deps_write.c`.

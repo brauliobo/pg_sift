@@ -718,7 +718,7 @@ pub(crate) unsafe fn sift_pg_v3_refresh_write(
                 let storage = CScopeStorageFull {
                     base: rel,
                     summaries: rel,
-                    _pad0: 0,
+                    summary_gen: 0,
                     build: ptr::null_mut(),
                     publication_cost: 0,
                 };

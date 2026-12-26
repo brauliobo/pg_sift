@@ -41,10 +41,13 @@ pub(super) const ACCESS_SHARE_LOCK: i64 = 1;
 pub(super) const ROW_EXCLUSIVE_LOCK: i64 = 3;
 pub(super) const UUID_LEN: u32 = 16;
 
-pub(super) const F_INT2EQ: u32 = 63;
-pub(super) const F_INT4EQ: u32 = 65;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::F_INT2EQ;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::F_INT4EQ;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::F_INT8EQ;
 pub(super) use crate::agg_core::plan::consts::F_TEXTEQ;
-pub(super) const F_INT8EQ: u32 = 467;
 pub(super) const F_DATE_EQ: u32 = 1086;
 pub(super) const F_TIMESTAMPTZ_EQ: u32 = 1152;
 pub(super) const F_TIMESTAMP_EQ: u32 = 2052;

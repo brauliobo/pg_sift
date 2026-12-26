@@ -24,8 +24,10 @@ pub struct RsFstBuilder {
     hash_fn: SiftFstHashFn,
 }
 
-const SQ_PREFIX: u32 = 1;
-const SQ_WILDCARD: u32 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_PREFIX;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_WILDCARD;
 use crate::bm25::consts::{SQ_FUZZY, SQ_REGEX};
 
 /// Allocates a new Rust `FstBuilder` core.

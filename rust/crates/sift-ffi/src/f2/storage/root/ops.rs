@@ -6,7 +6,8 @@ use core::ptr;
 use crate::f2_fsm_manifest_ffi::core_walk_meta_ffi::sift_f2_ambuildphasename;
 use crate::r3_f2_gp_ffi::l0_ffi::stage_api::sift_stage_flush_all;
 
-const SIFT_FORMAT2_MAJOR: u16 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_FORMAT2_MAJOR;
 const SIFT_F2_PHASE_SAMPLE: i64 = 10;
 const SIFT_SQL_CHOICES: c_int = 16;
 

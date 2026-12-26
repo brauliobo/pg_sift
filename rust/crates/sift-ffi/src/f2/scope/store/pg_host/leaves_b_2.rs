@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
             || {
                 let mut base: super::super::w6_structs::CDerivedBase = core::mem::zeroed();
                 base.rel = base_rel;
-                base.store = store;
+                base.store = store.cast();
                 crate::f2::preagg::derived_maint_api::inspect::sift_derived_note_unusable(
                     summary,
                     (&raw const base).cast(),

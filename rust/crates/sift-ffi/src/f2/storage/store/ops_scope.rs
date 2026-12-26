@@ -25,7 +25,8 @@ use super::types::{
 };
 
 const SCOPE_LAYOUT_BYTES: usize = 13216;
-const SCOPE_META_BYTES: usize = 22672;
+#[allow(unused_imports)]
+use crate::f2::consts::SCOPE_META_BYTES;
 
 thread_local! {
     static SCOPE_MEMO: RefCell<ScopePlanMemo> = RefCell::new(ScopePlanMemo::new());
@@ -106,7 +107,7 @@ fn scope_time_span(
         hi,
         hi_open,
         all,
-        _pad: [0; 6],
+        pad: [0; 6],
     })
 }
 

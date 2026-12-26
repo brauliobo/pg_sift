@@ -43,17 +43,22 @@ use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
 use crate::r3_f2as_ffi::{err_failed, err_status, finish_out};
 
 use crate::f2::agg::consts::SIFT_GVIS_PER_ROW;
-const SIFT_PREAGG_GRANULE: u32 = 1;
 use crate::f2::agg::consts::SIFT_PREAGG_DEAD_MAX;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_GRANULE;
 use crate::f2::storage::abi::consts::SIFT_PAG_WIRE_SOA;
 
-const SLUG_COL_DELTA: &[u8] = b"col_delta_patch\0";
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_COL_DELTA;
 const SLUG_VARIANT_EXC: &[u8] = b"variant_exception\0";
 const SLUG_LOOKUP_STALE: &[u8] = b"lookup_stale\0";
-const SLUG_PRED_NOT_IN_CUBE: &[u8] = b"pred_not_in_cube\0";
-const SLUG_UNSETTLED_VIS: &[u8] = b"unsettled_visibility\0";
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_PRED_NOT_IN_CUBE;
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_UNSETTLED_VIS;
 const SLUG_DEAD_ROWS: &[u8] = b"dead_rows_in_granule\0";
-const SLUG_COST_EXCEEDS: &[u8] = b"cube_cost_exceeds_raw\0";
+#[allow(unused_imports)]
+use crate::f2::consts::SLUG_COST_EXCEEDS;
 const SLUG_KMAP_COLL: &[u8] = b"kmap_collision\0";
 const SLUG_SCOPE_UNSCALABLE: &[u8] = b"scope_weight_unscalable\0";
 const SLUG_DIST_OVERFLOW: &[u8] = b"dist_overflow\0";

@@ -24,8 +24,9 @@ use crate::r3_f2_gp_ffi::l0_ffi::{SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_
 use super::*;
 
 const SIFT_L0_GC_SHARD_MASK: u16 = 0x00FF;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COMB_APPLIED;
 use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
-const SIFT_COMB_APPLIED: u32 = 7;
 
 #[repr(C)]
 struct CL0ShardCtx {

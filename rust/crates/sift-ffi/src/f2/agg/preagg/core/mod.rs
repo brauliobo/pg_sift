@@ -81,21 +81,29 @@ use crate::r3_apv_ffi::agg_root_ffi::{
 use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
 
 const SIFT_STAT_UNITS_NO_ROLLUP: u32 = 13;
-pub(crate) use crate::f2::agg::consts::SIFT_GVIS_HEAP;
-pub(crate) const SIFT_GVIS_SETTLED: u32 = 1;
-pub(crate) use crate::f2::agg::consts::SIFT_PREAGG_DEAD_MAX;
-const SIFT_AGG_SCALE_DATUM: c_int = -1;
-use crate::f2::agg::consts::SAGG_SRC_DIM;
-use crate::f2::agg::consts::SIFT_PDIM_DATE_MONTH;
-const SAGG_J_RANGE_SMALL: u32 = 5;
+#[allow(unused_imports)]
+use crate::abi::consts::SAGG_J_RANGE_SMALL;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 pub(crate) use crate::f2::agg::consts::ASRC_RESIDUAL;
+use crate::f2::agg::consts::SAGG_SRC_DIM;
+pub(crate) use crate::f2::agg::consts::SIFT_GVIS_HEAP;
+use crate::f2::agg::consts::SIFT_PDIM_DATE_MONTH;
+pub(crate) use crate::f2::agg::consts::SIFT_PREAGG_DEAD_MAX;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_GVIS_SETTLED;
 
-pub(crate) const SLUG_L0_PART: &[u8] = b"l0_part\0";
-pub(crate) const SLUG_NO_PREAGG: &[u8] = b"no_preagg\0";
-pub(crate) const SLUG_NO_MATCHING_CUBE: &[u8] = b"no_matching_cube\0";
-pub(crate) const SLUG_PRED_NOT_IN_CUBE: &[u8] = b"pred_not_in_cube\0";
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SLUG_L0_PART;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SLUG_NO_MATCHING_CUBE;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SLUG_NO_PREAGG;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SLUG_PRED_NOT_IN_CUBE;
 pub(crate) const SLUG_COL_DELTA_PATCH: &[u8] = b"col_delta_patch\0";
-pub(crate) const SLUG_UNSETTLED_VIS: &[u8] = b"unsettled_visibility\0";
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SLUG_UNSETTLED_VIS;
 pub(crate) const SLUG_TOO_MANY_DEAD: &[u8] = b"too_many_dead_rows\0";
 pub(crate) const SLUG_DEAD_UNSUB: &[u8] = b"dead_rows_unsubtractable\0";
 
@@ -677,7 +685,7 @@ pub(crate) unsafe fn bind_cube(
         if !sketches.is_null() {
             for k in 0..nsk_c {
                 sk_leaves[k] = (*sketches.add(k)).leaf;
-                sk_kinds[k] = (*sketches.add(k)).kind;
+                sk_kinds[k] = (*sketches.add(k)).kind as u8;
             }
         }
         for j in 0..(sr.naggs.max(0) as usize) {

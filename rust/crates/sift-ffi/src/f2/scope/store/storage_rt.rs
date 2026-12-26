@@ -36,13 +36,17 @@ use super::store_structs::{
     sift_pg_scope_am_owner, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header,
 };
 
-const SEC_SCOPE_ROOT: u16 = 0x0413;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_ROOT;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_READY;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_STALE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPEREF_HELD;
 use crate::f2::scope::common::SEC_SCOPE_CHUNK;
-use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
-const SIFT_SCOPEREF_HELD: u8 = 7;
 use crate::f2::scope::common::SIFT_DERIVED_STALE;
-const SIFT_SCOPE_READY: i32 = 0;
-const SIFT_SCOPE_STALE: i32 = 1;
+use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
 use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
 
 pub(crate) use super::scan_rt::{

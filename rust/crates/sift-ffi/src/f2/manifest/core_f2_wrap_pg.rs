@@ -20,7 +20,8 @@ use crate::guard::write_err_buf;
 use crate::r3_core_ffi::CRelFileLocator;
 
 const SIFT_F2_LOAD_LOCK_BLKNO: u32 = 0xFFFF_F801;
-const SIFT_F2_VACUUM_READ_LOCK_BLKNO: u32 = 0xFFFF_F804;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_F2_VACUUM_READ_LOCK_BLKNO;
 use crate::f2::manifest::common::EXCLUSIVE_LOCK;
 
 #[inline]

@@ -56,17 +56,15 @@ const SIFT_AGG_MAX_INSETS: usize = 4;
 use crate::f2::agg::consts::SIFT_COL_MAX_LANES;
 use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
 const SIFT_KEY_PLAN_EMPTY: u32 = 1;
-pub(crate) const SIFT_PAR_PART_L0_SLAB: u16 = 1 << 0;
-pub(crate) const SIFT_VET_VM: c_int = 1;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
+#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_VET_VM;
 use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
 
 /// C-ABI mirror of `SiftVexprMaskIn` (`src/agg/vexpr/vexpr.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CSiftVexprMaskIn {
-    pub bits: *const u64,
-    pub valid: *const u64,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::agg_core::exec::vexpr_eval::CSiftVexprMaskIn;
 
 /// C-ABI mirror of `SiftAggSkipStats` (`src/agg/topn/topn.h`, 24 bytes).
 #[repr(C)]
@@ -88,12 +86,8 @@ pub(crate) struct CSiftF2TimeWin {
 }
 
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/marks.h`, 136 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftF2Spans {
-    pub items: *mut [u32; 2],
-    pub _inline: [u8; 128],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::abi::sift_types::CSiftF2Spans;
 
 /// C-ABI mirror of `SiftSourceParState` (`src/agg/batch_source.h`, 40 bytes).
 #[repr(C)]
@@ -167,7 +161,7 @@ pub(crate) struct CF2AggPart {
 /// C-ABI mirror of `F2AggGran` (`src/col/f2/agg/read.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct CF2AggGran {
+pub struct CF2AggGran {
     pub n: c_int,
     pub views: *mut CColView,
     pub tid: *mut u64,

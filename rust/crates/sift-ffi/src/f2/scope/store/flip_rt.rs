@@ -60,9 +60,10 @@ const SIFT_SCOPE_CTREE_MAX_CHUNKS: u16 = 1024;
 use crate::f2::scope::common::SIFT_SEC_FLAG_INLINE;
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 const SIFT_SEC_FLAG_NO_CRC: u16 = 1 << 3;
-use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
-const SEC_SCOPE_HDR: u16 = 1025;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_HDR;
 use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
+use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -765,9 +766,9 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                     unsafe { sift_pg_refreshes_inc(1) };
                     #[cfg(feature = "testing")]
                     unsafe {
-                        unsafe extern "C" {
-                            fn sift_f2_scope_note(mode: *const core::ffi::c_char, built: bool);
-                        }
+                        #[allow(unused_imports)]
+                        use crate::pg::externs::sift_f2_scope_note;
+
                         sift_f2_scope_note(c"fast_flip".as_ptr(), false);
                     }
                     let _ = unsafe { sift_rs_f2a_spm_free(pm, err) };

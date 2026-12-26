@@ -9,6 +9,8 @@ use sift_abi::pg::USECS_PER_DAY;
 
 use crate::agg_core::exec::CSiftVec;
 
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_STAR_MAX_PAY;
 use crate::agg_core::consts::END_TIMESTAMP;
 pub use crate::agg_core::consts::{
     SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SSC_INT, SSC_STR, SSP_EXACT,
@@ -17,31 +19,38 @@ pub use crate::agg_core::plan::consts::{
     MAX_ALLOC_SIZE, SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI,
     SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
-pub const SIFT_STAR_MAX_PAY: usize = 16;
 pub const SIFT_STAR_COLS: usize = SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_PAY;
 pub const SIFT_STAR_EXACT_MAX: u32 = 1024;
 pub const SIFT_STAR_EXACT_KEY_BYTES: u64 = 16;
 pub const SIFT_STAR_RANGE_LIST_MAX: i32 = 16;
 pub const SIFT_STAR_NULL_KEY_HASH: u64 = 0x517c_c1b7_2722_0a95;
 
-pub const MAXIMUM_ALIGNOF: u64 = 8;
+#[allow(unused_imports)]
+pub use crate::abi::consts::MAXIMUM_ALIGNOF;
 
 pub const SAGG_J_ANTI_EQUI: u32 = 4;
-pub const SAGG_J_RANGE_SMALL: u32 = 5;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SAGG_J_RANGE_SMALL;
 pub const SAGG_J_RANGE_SEMI: u32 = 8;
 pub const SAGG_J_RANGE_ANTI: u32 = 9;
 pub const SAGG_J_RANGE_LEFT: u32 = 12;
 
-pub const SSC_F64: u32 = 1;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SSC_F64;
 
 pub const SSP_NONE: u32 = 0;
 pub const SSP_RANGE: u32 = 2;
-pub const SSP_RANGE_LIST: u32 = 3;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SSP_RANGE_LIST;
 
-const DATEVAL_NOBEGIN: i32 = i32::MIN;
-const DATEVAL_NOEND: i32 = i32::MAX;
-const DT_NOBEGIN: i64 = i64::MIN;
-const DT_NOEND: i64 = i64::MAX;
+#[allow(unused_imports)]
+use crate::abi::consts::DATEVAL_NOBEGIN;
+#[allow(unused_imports)]
+use crate::abi::consts::DATEVAL_NOEND;
+#[allow(unused_imports)]
+use crate::abi::consts::DT_NOBEGIN;
+#[allow(unused_imports)]
+use crate::abi::consts::DT_NOEND;
 const DATETIME_MIN_JULIAN: i32 = 0;
 const POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
 const TIMESTAMP_END_JULIAN: i32 = 109_203_528;

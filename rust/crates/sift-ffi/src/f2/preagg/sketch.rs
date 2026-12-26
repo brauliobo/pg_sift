@@ -8,13 +8,14 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
 use crate::c_host::sift_host_alloc;
-use crate::hll_ffi::{SiftHll, sift_hll_check, sift_hll_init, sift_hll_merge_blob};
 use crate::kll::{SiftKll, sift_kll_free, sift_kll_merge};
 use crate::kll_wire::sift_kll_decode;
+use crate::sys::hll::{SiftHll, sift_hll_check, sift_hll_init, sift_hll_merge_blob};
 
 use super::soa_pack::SiftPreaggSketchSpec;
 
-const SIFT_PSK_KLL: u16 = 4;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PSK_KLL;
 
 /// C-ABI mirror of `SiftPreaggSketch` union in `src/col/f2/preagg/sketch.h`.
 #[repr(C)]

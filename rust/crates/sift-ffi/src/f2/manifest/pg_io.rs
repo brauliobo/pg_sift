@@ -14,9 +14,12 @@ use sift_host::SiftError;
 use crate::guard::{host_try, run_ffi};
 use crate::r3_core_ffi::pg_rs_call;
 
-pub const BUFFER_LOCK_SHARE: c_int = 1;
-pub const BUFFER_LOCK_EXCLUSIVE: c_int = 2;
-pub const GENERIC_XLOG_FULL_IMAGE: c_int = 1;
+#[allow(unused_imports)]
+pub use crate::abi::consts::BUFFER_LOCK_EXCLUSIVE;
+#[allow(unused_imports)]
+pub use crate::abi::consts::BUFFER_LOCK_SHARE;
+#[allow(unused_imports)]
+pub use crate::abi::consts::GENERIC_XLOG_FULL_IMAGE;
 pub const MAX_GENERIC_XLOG_PAGES: i32 = 4;
 pub use crate::f2::manifest::common::SIFT_FSM_BLKNO;
 pub const SIFT_PT_FSM_META: u16 = SiftPageType::FsmMeta as u16;
@@ -80,16 +83,8 @@ pub struct CReclaimArg {
 }
 
 /// Exact C-ABI mirror of `SiftXlog` (`core/xlog.h`, 72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftXlog {
-    pub index: *mut c_void,
-    pub state: *mut c_void,
-    pub n: c_int,
-    pub buf: [i32; 4],
-    pub page: [*mut u8; 4],
-    pub full: [bool; 4],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::l0::ops::pg_href_io::CSiftXlog;
 
 impl Default for CSiftXlog {
     fn default() -> Self {

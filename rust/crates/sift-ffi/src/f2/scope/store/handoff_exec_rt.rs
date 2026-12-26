@@ -53,12 +53,13 @@ use super::state::{CScopePartitionV3, CSiftScopePartMapEntry};
 use super::storage_api::{sift_f2s_publish_borrowed_object, sift_f2s_reserve_publication};
 use super::store_structs::CScopeWrite;
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_POOL_INLINE;
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
-const SIFT_SCOPE_POOL_INLINE: u64 = 16 * 1024 * 1024;
 
 /// Exact C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
 #[repr(C)]
-pub(crate) struct CScopeHandoffPlan {
+pub struct CScopeHandoffPlan {
     pub is_v3: bool,
     pub any_remapped: bool,
     pub _pad0: [u8; 2],
@@ -94,11 +95,8 @@ pub(crate) struct CScopeHandoffPlan {
     pub pool_budget: *mut CSiftScopePoolBudget,
 }
 
-#[repr(C)]
-struct CScopeObjectOutput {
-    pool: SiftScopePoolC,
-    _tail: [u8; 8],
-}
+#[allow(unused_imports)]
+use crate::f2::scope::store::store_structs::CScopeObjectOutput;
 
 const _: () = {
     assert!(size_of::<CScopeHandoffPlan>() == 4584);
@@ -122,12 +120,9 @@ fn sift_pg_w4_maint_mem_budget() -> u64 {
     crate::r3_core_ffi::memtrack::sift_mem_budget_bytes(2, 1, 1) as u64
 }
 
-#[allow(dead_code)]
-unsafe extern "C" {
-
-    #[cfg(feature = "testing")]
-    fn sift_f2_scope_note(mode: *const c_char, built: bool);
-}
+#[cfg(feature = "testing")]
+#[allow(unused_imports)]
+use crate::pg::externs::sift_f2_scope_note;
 
 #[allow(dead_code)]
 #[inline]

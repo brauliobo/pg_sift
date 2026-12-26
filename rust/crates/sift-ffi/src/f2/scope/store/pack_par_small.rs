@@ -29,7 +29,8 @@ use super::{CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK};
 use crate::c_host::{sift_host_check_interrupts, sift_host_colz_bound, sift_host_zstd_compress};
 use crate::ffi_guard;
 
-const L1_NODE_SIZE: u32 = 104;
+#[allow(unused_imports)]
+use crate::f2::consts::L1_NODE_SIZE;
 
 struct SmallPackJob {
     start: u64,

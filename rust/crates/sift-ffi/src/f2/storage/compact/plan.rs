@@ -46,19 +46,8 @@ pub struct CCompactGroup {
 const _: () = assert!(size_of::<CCompactGroup>() == 24);
 
 /// C-ABI mirror of `SiftCompactCut` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CCompactCut {
-    pub slot: c_int,
-    pub _pad0: u32,
-    pub at: i64,
-    pub tier: bool,
-    pub _pad1: [u8; 3],
-    pub epoch_kind: i32,
-    pub epoch_mult: u32,
-    pub _pad2: u32,
-    pub time_unit: i64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::part::prune::CCompactCut;
 
 const _: () = assert!(size_of::<CCompactCut>() == 40);
 
@@ -162,7 +151,7 @@ fn to_compact_cut(c: &CCompactCut) -> CompactCut {
         at: c.at,
         tier: c.tier,
         epoch_kind,
-        epoch_mult: c.epoch_mult,
+        epoch_mult: c.epoch_mult as u32,
         time_unit: c.time_unit,
     }
 }

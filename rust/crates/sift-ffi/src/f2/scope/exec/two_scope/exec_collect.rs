@@ -17,9 +17,12 @@ use sift_f2_agg::two_scope::{
     month_bounds_for_ent_month, window_from_days,
 };
 
-pub(super) const SAGG_SRC_ATTR: u32 = 0;
-pub(super) const SAGG_SRC_DIM: u32 = 1;
-pub(super) const SAGG_SRC_ELEM: u32 = 2;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SAGG_SRC_ATTR;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SAGG_SRC_DIM;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SAGG_SRC_ELEM;
 pub(super) use crate::f2::scope::common::DATEVAL_NOBEGIN;
 pub(super) use crate::f2::scope::common::DATEVAL_NOEND;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, scope_month_first};
@@ -54,31 +57,41 @@ use super::{
     sift_rs_two_scope_cube_slots_exact, sift_rs_two_scope_ent_month_match,
 };
 
-pub const STWO_KEY_RDIM_PAY: u8 = 2;
+#[allow(unused_imports)]
+pub use crate::f2::consts::STWO_KEY_RDIM_PAY;
 pub const STWO_KEY_MONTH: u8 = 3;
 pub const STWO_KEY_ATTR: u8 = 5;
-pub const STWO_KEY_CONST: u8 = 9;
-pub const STWO_KEY_SPINE: u8 = 10;
+#[allow(unused_imports)]
+pub use crate::f2::consts::STWO_KEY_CONST;
+#[allow(unused_imports)]
+pub use crate::f2::consts::STWO_KEY_SPINE;
 
 pub(super) const SIFT_TWO_EXT_MAGIC: u32 = 0x5457_4F32;
 pub(super) use crate::f2::scope::common::SIFT_AGG_MAX_KEYS;
 pub(super) use crate::f2::scope::common::SIFT_STAR_MAX_DIMS;
 pub(super) use crate::f2::scope::common::SIFT_STAR_MAX_KEYS;
 pub(super) const SIFT_TWO_CELLS_MAX_AGGS: usize = 64;
-pub(super) const SIFT_PREAGG_VQUAL_MAX_SPANS: usize = 32;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PREAGG_VQUAL_MAX_SPANS;
 pub(super) const TWO_SCOPE_MAX_DIM_FILTERS: usize = 16;
 pub(super) const SIFT_AGG_JOINED_DIM: i32 = 16;
-pub(super) const SAGG_J_INNER_EQUI: u32 = 1;
-pub(super) const SAGG_J_SEMI_EQUI: u32 = 3;
-pub(super) const SAGG_J_RANGE_SMALL: u32 = 5;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SAGG_J_INNER_EQUI;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SAGG_J_RANGE_SMALL;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SAGG_J_SEMI_EQUI;
 pub(super) use crate::f2::scope::common::SIFT_SDIM_DICT;
 pub(super) use crate::f2::scope::common::SIFT_SDIM_INT;
 pub(super) const SIFT_MUNIT_MONTH: u32 = 0;
-pub(super) const SIFT_DATEBIN_MONTH: i64 = -1;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_DATEBIN_MONTH;
 pub(super) const SIFT_SCOPE_READY: i64 = 0;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PAG_MONTH_DAY_MAX;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SIFT_PAG_MONTH_DAY_MIN;
 pub(super) use crate::f2::scope::common::SIFT_SERVE_DELTA_CUBE;
-pub(super) const SIFT_PAG_MONTH_DAY_MIN: i64 = -2_451_000;
-pub(super) const SIFT_PAG_MONTH_DAY_MAX: i64 = 106_751_000;
 pub(super) const STWO_AGG_FACT_COUNT: u32 = 1;
 pub(super) const STWO_AGG_FACT_NONNULL: u32 = 3;
 pub(super) const STWO_AGG_FACT_AVG: u32 = 4;
@@ -110,15 +123,8 @@ pub struct CSiftTwoCellsPlan {
     pub agg: [CSiftTwoAggMap; SIFT_TWO_CELLS_MAX_AGGS],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftTwoKeyPlan {
-    pub kind: u8,
-    pub idx: c_int,
-    pub dim: c_int,
-    pub pay: c_int,
-    pub attno: i16,
-}
+#[allow(unused_imports)]
+pub use crate::f2::agg::two::core::abi::CSiftTwoKeyPlan;
 
 #[repr(C)]
 pub struct CSiftTwoExtPlan {

@@ -16,7 +16,8 @@ use crate::bm25::par_api::{CSiftPar, SiftParEmitCb, SiftParNextCb};
 use crate::bm25::rank_abi::CSiftParHit;
 
 const PAR_LATE: c_int = -1;
-const SIFT_PAR_FILTER_NONE: u32 = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_PAR_FILTER_NONE;
 const SIFT_PAR_FILTER_READY: u32 = 2;
 
 #[repr(C)]
@@ -62,7 +63,7 @@ struct ParSlot {
     eof: bool,
 }
 
-struct ParLayout {
+struct Bm25ParLayout {
     slot_off: usize,
     slot_size: usize,
     filter_bm_off: usize,
@@ -80,9 +81,9 @@ struct ParLayout {
 }
 
 #[inline]
-unsafe fn par_layout(sh: *mut c_void) -> ParLayout {
+unsafe fn par_layout(sh: *mut c_void) -> Bm25ParLayout {
     let c = unsafe { call_op_ok(50, 0, |c| c.p[0] = sh) };
-    ParLayout {
+    Bm25ParLayout {
         slot_off: c.u[0] as usize,
         slot_size: c.u[1] as usize,
         filter_bm_off: c.u[2] as usize,
@@ -163,7 +164,7 @@ unsafe fn dsa_free(area: *mut c_void, dp: u64) {
 }
 
 #[inline]
-unsafe fn par_slot_ptr(sh: *mut c_void, lay: &ParLayout, idx: c_int) -> *mut ParSlot {
+unsafe fn par_slot_ptr(sh: *mut c_void, lay: &Bm25ParLayout, idx: c_int) -> *mut ParSlot {
     unsafe {
         sh.cast::<u8>()
             .add(lay.slot_off + (idx as usize) * lay.slot_size)
@@ -172,22 +173,22 @@ unsafe fn par_slot_ptr(sh: *mut c_void, lay: &ParLayout, idx: c_int) -> *mut Par
 }
 
 #[inline]
-unsafe fn par_tail_ptr(sh: *mut c_void, lay: &ParLayout) -> *mut ParMutexTail {
+unsafe fn par_tail_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut ParMutexTail {
     unsafe { sh.cast::<u8>().add(lay.nattached_off).cast() }
 }
 
 #[inline]
-unsafe fn par_units_ptr(sh: *mut c_void, lay: &ParLayout) -> *mut ParUnitsPair {
+unsafe fn par_units_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut ParUnitsPair {
     unsafe { sh.cast::<u8>().add(lay.units_off).cast() }
 }
 
 #[inline]
-unsafe fn par_bind_ptr(sh: *mut c_void, lay: &ParLayout) -> *mut ParBindPair {
+unsafe fn par_bind_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut ParBindPair {
     unsafe { sh.cast::<u8>().add(lay.bind_off).cast() }
 }
 
 #[inline]
-unsafe fn par_filter_bm_ptr(sh: *mut c_void, lay: &ParLayout) -> *mut u64 {
+unsafe fn par_filter_bm_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut u64 {
     unsafe { sh.cast::<u8>().add(lay.filter_bm_off).cast() }
 }
 

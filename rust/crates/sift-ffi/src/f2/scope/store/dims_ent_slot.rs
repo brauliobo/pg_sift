@@ -200,7 +200,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f2b_decode_arr_flags_cells(
             let mut m = 0u8;
             for c in &cs[eo[row] as usize..eo[row + 1] as usize] {
                 if !c.isnull {
-                    m |= match_flag_bits(opt_slice(c.p, c.len as usize), &flags[..nf_u]);
+                    m |= match_flag_bits(
+                        opt_slice(c.p.cast::<u8>(), c.len as usize),
+                        &flags[..nf_u],
+                    );
                 }
             }
             *d = i64::from(m);

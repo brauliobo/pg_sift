@@ -45,42 +45,36 @@ use super::{
     SIFT_SCOPE_SECTIONS_CAP, SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_TOPK_WIDE,
 };
 
-const SEC_SCOPE_HDR: u16 = 1025;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_ABSORBED;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_HDR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_MEMBER_POSTINGS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_PART_DIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_PART_OWNER;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_MPOST_MAGIC;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_MPOST_VER;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_L1_OFF64;
 use crate::f2::scope::common::SEC_SCOPE_ENT_ROUTE;
 use crate::f2::scope::common::SEC_SCOPE_L0_SLICE;
 use crate::f2::scope::common::SEC_SCOPE_L1;
 use crate::f2::scope::common::SEC_SCOPE_L2;
 use crate::f2::scope::common::SEC_SCOPE_TOPK;
-const SEC_SCOPE_PART_OWNER: u16 = 0x041A;
-const SEC_SCOPE_MEMBER_POSTINGS: u16 = 0x0420;
-const SEC_SCOPE_PART_DIR: u16 = 0x041C;
-const SEC_SCOPE_ABSORBED: u16 = 0x0423;
 use crate::f2::scope::common::SIFT_ENT_ROUTE_HAS_PARTS;
-const SIFT_MPOST_MAGIC: u32 = 0x534D_5031;
-const SIFT_MPOST_VER: u16 = 1;
-const SIFT_SMETA_L1_OFF64: u32 = 1 << 18;
 const SIFT_TOPK_COMPACT_GRANS: u64 = 1 << 19;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_TOPK_CAP;
 use crate::f2::scope::common::SIFT_SCOPE_L1_CAP;
-const SIFT_SCOPE_TOPK_CAP: usize = 64;
 
 /// Exact C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
-#[repr(C)]
-pub(crate) struct CScopeHandoffPlan {
-    pub is_v3: bool,
-    pub any_remapped: bool,
-    pub _pad0: [u8; 2],
-    pub new_nparts: u32,
-    pub new_total_g: u64,
-    pub new_max_gen: u64,
-    pub _pad1: [u8; 48],
-    pub v3_part_dir: StringInfoDataC,
-    pub new_parts: *mut CScopePartMapEntry,
-    pub owners: *mut u64,
-    pub remap: *mut u32,
-    pub gen_swaps: *const CSiftScopeGenSwap,
-    pub ngen_swaps: u32,
-    pub _pad2: [u8; 4452],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]

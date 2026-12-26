@@ -119,11 +119,11 @@ unsafe fn dict_to_strings(
             if !isnull[r] {
                 let code = dcode[r] as usize;
                 let (o0, o1) = (offs[code], offs[code + 1]);
-                dst_s[r] = dict.bytes.add(o0 as usize);
+                dst_s[r] = dict.bytes.add(o0 as usize).cast();
                 dst_slen[r] = o1 - o0;
             }
         }
-        v.s = s;
+        v.s = s.cast();
         v.slen = slen;
         v.dcode = ptr::null();
         v.dict = ptr::null();
@@ -162,16 +162,20 @@ unsafe fn put_cell(
             0
         };
         if v.kind == SIFT_CELL_INT {
-            *v.i.cast_mut().add(r) = if isnull { 0 } else { p.val as i64 };
+            *v.i.cast_mut().add(r) = if isnull { 0 } else { p.val_bits as i64 };
         } else if v.kind == SIFT_CELL_F8 {
-            *v.f.cast_mut().add(r) = if isnull { 0.0 } else { f64::from_bits(p.val) };
+            *v.f.cast_mut().add(r) = if isnull {
+                0.0
+            } else {
+                f64::from_bits(p.val_bits)
+            };
         } else {
             if !v.dcode.is_null() {
                 let dict = &*v.dict;
                 let code = if isnull {
                     0
                 } else {
-                    dict_code(dict, p.val as usize as *const u8, u32::from(p.vlen))
+                    dict_code(dict, p.val_bits as usize as *const u8, u32::from(p.vlen))
                 };
                 if code < dict.n {
                     *v.dcode.cast_mut().add(r) = code;
@@ -182,7 +186,7 @@ unsafe fn put_cell(
             *v.s.cast_mut().add(r) = if isnull {
                 ptr::null()
             } else {
-                p.val as usize as *const u8
+                p.val_bits as usize as *const core::ffi::c_char
             };
             *v.slen.cast_mut().add(r) = if isnull { 0 } else { u32::from(p.vlen) };
         }
@@ -226,7 +230,7 @@ unsafe fn remap_tids_inner(
         let pr = unsafe { &*p };
         patch_check(pr, n)?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *tids.add(pr.row_ordinal as usize) = pr.val };
+        unsafe { *tids.add(pr.row_ordinal as usize) = pr.val_bits };
     }
     Ok(())
 }
@@ -367,7 +371,7 @@ unsafe fn patch_group_views(
     n: c_int,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut cur = patch.val as usize as *const u8;
+    let mut cur = patch.val_bits as usize as *const u8;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let end = unsafe { cur.add(patch.vlen as usize) };
     // SAFETY: `cur` and `end` bound the serialized group payload.
@@ -471,7 +475,7 @@ unsafe fn patch_group_views(
                     | if cell.tag != 0 { SIFT_CDCOL_HAS_TAG } else { 0 },
                 tag: cell.tag,
                 vlen: cell.slen as u16,
-                val: if kind == SIFT_CELL_INT {
+                val_bits: if kind == SIFT_CELL_INT {
                     cell.i as u64
                 } else if kind == SIFT_CELL_F8 {
                     cell.f.to_bits()
@@ -494,7 +498,7 @@ unsafe fn patch_group_views(
                 }
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
-                    *v.xpay.cast_mut().add(idx) = cell.xp;
+                    *v.xpay.cast_mut().add(idx) = cell.xp.cast();
                     *v.xplen.cast_mut().add(idx) = cell.xplen;
                 }
             } else if !v.xpay.is_null() {

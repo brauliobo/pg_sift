@@ -50,13 +50,17 @@ use super::store_structs::{
 use super::structs::CScopeParts;
 
 const SEC_SCOPE_LINEAGE: u16 = 0x0419;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DEL;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_LINEAGE_F_OVERFLOW;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
 use crate::f2::scope::common::SIFT_SCOPEREF_LINEAGE;
-const SIFT_SCOPE_LINEAGE_ORD: u16 = 65534;
 use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
-const SIFT_LINEAGE_F_FOLDED_DEL: u32 = 1 << 2;
-const SIFT_LINEAGE_F_FOLDED_DELTA: u32 = 1 << 3;
-const SIFT_LINEAGE_F_OVERFLOW: u32 = 1 << 4;
 const SIFT_XFORM_F_DV_EXCISED: u32 = 1 << 4;
 const SIFT_XFORM_F_DELTA_FOLDED: u32 = 1 << 5;
 const SIFT_XFORM_F_ABORTED_REMOVED: u32 = 1 << 7;

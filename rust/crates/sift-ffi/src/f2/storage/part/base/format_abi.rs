@@ -29,9 +29,10 @@ use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CSecInput;
 
 pub const SIFT_PARTHDR_MAGIC: u32 = 0x5048_4432;
 pub const SIFT_PARTHDR_VERSION_2_0: u16 = 1;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PARTHDR_VERSION_2_4;
 pub use crate::f2::storage::abi::consts::SIFT_PARTHDR_VERSION_2_1;
 pub use crate::f2::storage::abi::consts::SIFT_PARTHDR_VERSION_2_3;
-pub const SIFT_PARTHDR_VERSION_2_4: u16 = 4;
 
 pub use crate::f2::storage::abi::consts::SIFT_PART_F21_DYN_JSONB;
 pub use crate::f2::storage::abi::consts::SIFT_PART_F21_WIDE;
@@ -39,7 +40,8 @@ pub const SIFT_PART_F21_SEC_COMP: u32 = 8;
 pub const SIFT_PART_F24_BLOCKED_SEC: u32 = 16;
 pub const SIFT_PART_F21_KNOWN_MASK: u32 = 0x3f;
 
-pub const SIFT_PART_DESC_KNOWN_SECTIONS: u32 = 1;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PART_DESC_KNOWN_SECTIONS;
 pub use crate::f2::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
 pub const SIFT_PART_DESC_UNIQUE_FILTER: u32 = 0x4000;
 
@@ -50,12 +52,15 @@ pub use crate::f2::storage::abi::consts::SIFT_PACKED_VERSION;
 pub const SIFT_PACKED_MAX_SLOTS: u16 = 16;
 
 pub const SIFT_INLINE_EXTENT_RESERVE: u64 = 256;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_FSM_MAX_EXTENT;
 pub use crate::f2::storage::abi::consts::SIFT_EXTLIST_CAP;
-pub const SIFT_FSM_MAX_EXTENT: u64 = 1024;
 pub use crate::f2::storage::abi::consts::SIFT_PT_DATA;
 pub const SIFT_PT_PARTHDR: u16 = 34;
-pub const SIFT_PT_PACKED_PART: u16 = 43;
-pub const SIFT_PART_ID_ANY: u32 = u32::MAX;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_PART_ID_ANY;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PT_PACKED_PART;
 pub use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
 pub const SIFT_SEC_FLAG_KNOWN_MASK: u16 = 0x1f;
 
@@ -64,7 +69,8 @@ pub const SIFT_WIDE_MIN_COLS: i32 = 32;
 pub const SIFT_WIDE_MEM_SPOOL_BYTES: usize = 16 << 20;
 pub use crate::f2::storage::abi::consts::SIFT_CHUNK_COMPRESSED;
 
-pub const SEC_DYN_JSONB: u16 = 0x0113;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_DYN_JSONB;
 pub use crate::f2::storage::abi::consts::SEC_LOOKUP_DEPS;
 pub use crate::f2::storage::abi::consts::SEC_LOOKUP_RAW_CUBE;
 pub const SEC_PREAGG_CONTRIB: u16 = 0x0220;
@@ -83,33 +89,8 @@ pub fn payload_bytes(np: u64) -> u64 {
 }
 
 /// C-ABI mirror of `SiftPartHeaderData` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPartHeaderData {
-    pub magic: u32,
-    pub version: u16,
-    pub nsec: u16,
-    pub _pad0: u32,
-    pub flags: u32,
-    pub part_gen: u64,
-    pub part_id: u32,
-    pub level: u16,
-    pub ncols: u16,
-    pub nrows: u64,
-    pub stream_bytes: u64,
-    pub ngranules: u32,
-    pub granule_rows: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub total_extents: u32,
-    pub ninline_extents: u32,
-    pub extlist_blk: u32,
-    pub inline_meta_off: u32,
-    pub inline_meta_len: u32,
-    pub secdir_off: u32,
-    pub extents_off: u32,
-    pub fmt21_flags: u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::base::CPartHeaderData;
 
 /// C-ABI mirror of `SiftPartWriteOut` (16 bytes).
 #[repr(C)]

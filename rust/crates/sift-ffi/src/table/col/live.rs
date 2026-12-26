@@ -16,7 +16,8 @@ pub use crate::bm25_engine::bmw128::sift_live2_bounds_checksum;
 use crate::table::host_helpers::write_err;
 
 const SIFT_LIVE2_BOUND_ENTRY_SIZE: usize = (16 + SIFT_BLKS_PER_SB + 7) & !7;
-const SIFT_SEG_TOMB: u8 = 4;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SEG_TOMB;
 
 /// C-ABI mirror of `SiftSegEntry` in `src/core/f1/page.h` (56 bytes).
 #[repr(C)]

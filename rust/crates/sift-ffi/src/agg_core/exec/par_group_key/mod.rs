@@ -31,9 +31,12 @@ const SIFT_RADIX_LINE: u32 = 64;
 const SIFT_RADIX_BITS: u32 = 6;
 
 // `fsum` packed `AggAcc` constants (`src/agg/fsum.h`).
-const FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
-const FSUM_TOP_SHIFT: u32 = 48;
-const FSUM_FLAG_SHIFT: u32 = 56;
+#[allow(unused_imports)]
+use crate::abi::consts::FSUM_COUNT_MASK;
+#[allow(unused_imports)]
+use crate::abi::consts::FSUM_FLAG_SHIFT;
+#[allow(unused_imports)]
+use crate::abi::consts::FSUM_TOP_SHIFT;
 const FSUM_FLAG_NAN: u64 = 1;
 const FSUM_FLAG_MASK: u64 = 15u64 << FSUM_FLAG_SHIFT;
 

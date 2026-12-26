@@ -27,7 +27,7 @@ const LEX_STOP: c_int = -1;
 const LEX_UNKNOWN: c_int = 0;
 const MEMO_MAX_BYTES: usize = 8 * 1024 * 1024;
 
-struct MemoSlot {
+struct TsMemoSlot {
     cfg: u32,
     epoch_gen: u64,
     tick: u64,
@@ -37,7 +37,7 @@ struct MemoSlot {
 
 #[derive(Default)]
 struct TsMemoCache {
-    slots: Vec<MemoSlot>,
+    slots: Vec<TsMemoSlot>,
     cached_name: String,
     cached_oid: u32,
     cached_gen: u64,
@@ -75,7 +75,7 @@ impl TsMemoCache {
         if !unsafe { bm25a_ts_cache_room(96 * 1024) } {
             return None;
         }
-        self.slots.push(MemoSlot {
+        self.slots.push(TsMemoSlot {
             cfg,
             epoch_gen,
             tick,

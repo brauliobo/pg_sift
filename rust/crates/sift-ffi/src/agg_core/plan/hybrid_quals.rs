@@ -45,7 +45,8 @@ const SIFT_ARR_TEXT: u64 = 1;
 const SIFT_ARR_INT4: u64 = 2;
 const SIFT_ARR_INT8: u64 = 3;
 
-const SK_ISNULL: u64 = 0x0001;
+#[allow(unused_imports)]
+use crate::abi::consts::SK_ISNULL;
 const SK_SEARCHNULL: u64 = 0x0040;
 const SK_SEARCHNOTNULL: u64 = 0x0080;
 

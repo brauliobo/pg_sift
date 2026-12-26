@@ -33,7 +33,8 @@ use crate::r3_f1_ws_ffi::test_query::{
 };
 
 pub(super) const TEST_NOWBUF: i64 = 1;
-pub(super) const ACCESS_SHARE: i64 = 1;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::ACCESS_SHARE;
 pub(super) const ROW_EXCL: i64 = 3;
 
 unsafe extern "C" {

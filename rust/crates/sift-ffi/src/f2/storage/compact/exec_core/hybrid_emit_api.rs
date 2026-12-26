@@ -56,24 +56,42 @@ use super::xform_log_api::sift_transform_encode_inline;
 
 use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
 
-const SEC_SCHEMA: u16 = SiftSectionTag::SecSchema as u16;
-const SEC_SCHEMA_DEFAULTS: u16 = SiftSectionTag::SecSchemaDefaults as u16;
-const SEC_GRANULE_DIR: u16 = SiftSectionTag::SecGranuleDir as u16;
-const SEC_GRANULES: u16 = SiftSectionTag::SecGranules as u16;
-const SEC_DICTS: u16 = SiftSectionTag::SecDicts as u16;
-const SEC_VERS: u16 = SiftSectionTag::SecVers as u16;
-const SEC_TID_INDEX: u16 = SiftSectionTag::SecTidIndex as u16;
-const SEC_TID_OFFSETS: u16 = SiftSectionTag::SecTidOffsets as u16;
-const SEC_ZONES: u16 = SiftSectionTag::SecZones as u16;
-const SEC_PREAGG: u16 = SiftSectionTag::SecPreagg as u16;
-const SEC_DERIVED_LIST: u16 = SiftSectionTag::SecDerivedList as u16;
-const SEC_TID_HASH: u16 = SiftSectionTag::SecTidHash as u16;
-const SEC_RANGE_ZONES: u16 = SiftSectionTag::SecRangeZones as u16;
-const SEC_VARIANT_EXC: u16 = SiftSectionTag::SecVariantExc as u16;
-const SEC_POINT: u16 = SiftSectionTag::SecPoint as u16;
-const SEC_TRANSFORM_EVENT: u16 = SiftSectionTag::SecTransformEvent as u16;
-const SEC_COMPACT_LINEAGE: u16 = SiftSectionTag::SecCompactLineage as u16;
-const SEC_GRANULE_STATE: u16 = SiftSectionTag::SecGranuleState as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_GRANULES;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_SCHEMA;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_SCHEMA_DEFAULTS;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_TID_HASH;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_TID_INDEX;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_COMPACT_LINEAGE;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DERIVED_LIST;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DICTS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_GRANULE_DIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_GRANULE_STATE;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_POINT;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_PREAGG;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_RANGE_ZONES;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TID_OFFSETS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TRANSFORM_EVENT;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_VARIANT_EXC;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_VERS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_ZONES;
 
 #[inline]
 unsafe fn sift_manifest_new_gen(rel: *mut c_void, n: u32) -> u64 {

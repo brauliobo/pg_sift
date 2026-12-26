@@ -38,10 +38,14 @@ use crate::c_host::{
 };
 use crate::ffi_guard;
 
-const SIFT_OPT_DIR_MAGIC: u32 = 1_397_703_730;
-const SIFT_OPT_STREAM_VER: u16 = 1;
-const SIFT_OPT_STREAM_VER_V2: u16 = 2;
-const SIFT_OPT_STREAM_MAGIC_DSET: u32 = 1_396_986_673;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_OPT_DIR_MAGIC;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_OPT_STREAM_MAGIC_DSET;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_OPT_STREAM_VER;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_OPT_STREAM_VER_V2;
 
 fn spans_match_range(
     a: &[CScopePlaneSpan],

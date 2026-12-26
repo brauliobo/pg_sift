@@ -113,7 +113,8 @@ pub(crate) const SIFT_MSTEP_MORE: c_int = 1;
 pub(crate) const SIFT_F2_VACUUM_CLEANUP: c_int = 0;
 pub(crate) const SIFT_F2_VACUUM_FULL: c_int = 2;
 pub(crate) const SIFT_F2_VACUUM_MERGE_ALL: c_int = 3;
-pub(crate) const SIFT_JOB_VACUUM: c_int = 4;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_JOB_VACUUM;
 pub(crate) const SIFT_PHASE_WRITE: c_int = 2;
 pub(crate) const SIFT_PHASE_RELOCATE: c_int = 3;
 pub(crate) const SIFT_PHASE_TRUNCATE: c_int = 4;
@@ -139,15 +140,8 @@ pub struct CSiftTailShrinkResult {
 }
 
 /// C-ABI mirror of `SiftColDeltaAnchor` (`src/core/f2/col_delta_anchor.h`, 32 bytes).
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftColDeltaAnchor {
-    pub _head: [u8; 6],
-    pub npages: u16,
-    pub delta_head_blkno: u32,
-    pub flags: u16,
-    pub _tail: [u8; 18],
-}
+#[allow(unused_imports)]
+pub use crate::table::cd::xlog::CSiftColDeltaAnchor;
 
 pub(crate) use crate::r3_tbl2_ffi::cd_fold::CSiftColDeltaGc;
 
@@ -190,27 +184,12 @@ pub struct CSiftColMeta {
 }
 
 /// C-ABI mirror of `IndexVacuumInfo` (PG 18, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CIndexVacuumInfo {
-    pub index: *mut c_void,
-    pub _pad0: [u8; 8],
-    pub analyze_only: bool,
-    pub _pad1: [u8; 3],
-    pub message_level: c_int,
-    pub _tail: [u8; 16],
-}
+#[allow(unused_imports)]
+pub use crate::sys::maint::vacuum::CIndexVacuumInfo;
 
 /// C-ABI mirror of `IndexBulkDeleteResult` (PG 18, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CIndexBulkDeleteResult {
-    pub num_pages: u32,
-    pub _pad0: u32,
-    pub num_index_tuples: f64,
-    pub tuples_removed: f64,
-    pub _tail: [u8; 16],
-}
+#[allow(unused_imports)]
+pub use crate::sys::maint::vacuum::CIndexBulkDeleteResult;
 
 const _: () = assert!(size_of::<CSiftTailShrinkResult>() == 16);
 const _: () = assert!(size_of::<CSiftColDeltaAnchor>() == 32);
@@ -295,11 +274,8 @@ impl RunHostCtx {
     }
 }
 
-unsafe extern "C" {
-
-    pub(crate) fn sift_xid_unassignable() -> bool;
-
-}
+#[allow(unused_imports)]
+pub(crate) use crate::pg::externs::sift_xid_unassignable;
 
 #[inline]
 pub(crate) unsafe fn sift_manifest_read_range(
@@ -630,7 +606,6 @@ pub(crate) use super::vac_run_clean::{
 };
 
 /// Caller upholds PostgreSQL C-ABI invariants.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_vac_compact_partition(
     rel: *mut c_void,

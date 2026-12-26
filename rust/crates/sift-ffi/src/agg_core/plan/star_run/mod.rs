@@ -54,26 +54,8 @@ pub struct CSiftAggFoundStats {
 }
 
 /// C-ABI mirror of `SiftMemTracker` (`src/core/memtrack.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftMemTracker {
-    pub name: *const c_char,
-    pub root_cx: *mut c_void,
-    pub cls: u32,
-    pub budget: usize,
-    pub soft_limit: usize,
-    pub hard_limit: usize,
-    pub peak_bytes: usize,
-    pub checks: u64,
-    pub sample_mask: u32,
-    pub sample_cnt: u32,
-    pub last_used: usize,
-    pub admitted_bytes: usize,
-    pub admit_denied: bool,
-    pub owns_cx: bool,
-    pub parent: *mut CSiftMemTracker,
-    pub base: usize,
-}
+#[allow(unused_imports)]
+pub use crate::f2::scope::exec::run::abi::CSiftMemTracker;
 
 /// C-ABI mirror of `SiftAggStarRun` (`src/agg/star/run_int.h`).
 #[repr(C)]

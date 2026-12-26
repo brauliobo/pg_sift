@@ -100,13 +100,8 @@ pub struct SiftRowPackRowC {
 }
 
 /// C-ABI mirror of `SiftStrCell` in `src/col/granule/granule.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftStrCellC {
-    pub p: *const c_char,
-    pub len: u32,
-    pub isnull: bool,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftStrCell as SiftStrCellC;
 
 /// C-ABI mirror of `SiftF2Cell` in `src/col/f2/gbuf/gbuf.h`.
 #[repr(C)]

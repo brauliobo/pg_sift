@@ -34,6 +34,8 @@ use crate::r3_f2_gp_ffi::f2_part_ffi::read::{
 };
 use crate::r3_f2_gp_ffi::gbuf_ffi::CByteRange;
 
+#[allow(unused_imports)]
+pub use crate::f2::consts::SEC_ZONES;
 pub use crate::f2::storage::abi::consts::SEC_DICTS;
 pub use crate::f2::storage::abi::consts::SEC_GRANULE_DIR;
 pub use crate::f2::storage::abi::consts::SEC_GRANULE_TSTRIDE;
@@ -41,22 +43,24 @@ pub use crate::f2::storage::abi::consts::SEC_GRANULES;
 pub use crate::f2::storage::abi::consts::SEC_TID_OFFSETS;
 pub use crate::f2::storage::abi::consts::SEC_VARIANT_EXC;
 pub use crate::f2::storage::abi::consts::SEC_VERS;
-pub const SEC_ZONES: u16 = 0x0200;
 
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DICT_KIND_FSST;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DICT_KIND_STR;
+pub use crate::f2::storage::abi::consts::SIFT_DICT_KIND_ZSTD;
 pub use crate::f2::storage::abi::consts::SIFT_DICTS_CHUNK;
 pub use crate::f2::storage::abi::consts::SIFT_GRANULE_MAGIC;
-pub const SIFT_DICT_KIND_STR: u16 = 0;
-pub const SIFT_DICT_KIND_FSST: u16 = 1;
-pub use crate::f2::storage::abi::consts::SIFT_DICT_KIND_ZSTD;
 pub const SIFT_ZSTD_DICT_MIN_BYTES: u64 = 1024;
 pub const SIFT_ZSTD_DICT_MAX_BYTES: u64 = 16384;
 pub use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
 pub use crate::f2::storage::abi::consts::SIFT_GDESC_SINGLE_XACT;
 pub use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
 pub const SIFT_IOS_FULL_SEQ: c_int = 0;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_FRAME_ROWS;
 pub use crate::f2::storage::abi::consts::SIFT_ENC_FRAMED;
 pub use crate::f2::storage::abi::consts::SIFT_IOS_SELECTIVE;
-pub const SIFT_FRAME_ROWS: u32 = 256;
 
 pub use crate::f2::storage::codec::p1::CDictsEntry;
 

@@ -70,12 +70,15 @@ const SIFT_PAG_BINS_SIZE: usize = 24;
 const SIFT_PAG_ELEM_ENUM_SIZE: usize = 48;
 const SIFT_PAG_ENUM_NN_SIZE: usize = 16;
 
-use crate::f2::agg::consts::SIFT_STAR_MAX_DIMS;
-const SIFT_STAR_MAX_KEYS: usize = 8;
-const SAGG_J_RANGE_SMALL: u32 = 5;
+#[allow(unused_imports)]
+use crate::abi::consts::SAGG_J_RANGE_SMALL;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_STAR_MAX_KEYS;
 use crate::f2::agg::consts::SIFT_PSCOPE_NONE;
+use crate::f2::agg::consts::SIFT_STAR_MAX_DIMS;
 
-const AGGGEN_INIT: i64 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::AGGGEN_INIT;
 
 /// C-ABI mirror of `SiftPreaggMeasure` (`src/col/f2/preagg/v2.h`, 48 bytes).
 #[repr(C)]

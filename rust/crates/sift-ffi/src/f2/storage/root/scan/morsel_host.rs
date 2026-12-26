@@ -19,7 +19,8 @@ use crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_pin_release;
 use crate::r3_f2_pc_ffi::pg_mcxt_reset;
 use crate::r3_tbl2_ffi::cd_api::sift_par_cdview_attach;
 
-const SIFT_PAR_PART_L0_SLAB: u16 = 1 << 0;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 

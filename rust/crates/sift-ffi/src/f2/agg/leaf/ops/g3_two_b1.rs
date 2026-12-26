@@ -472,7 +472,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     } else {
         false
     };
-    let mut ex = F2AggLeafArgs::ws(2, 0).ps([unsafe { (*it_out).expr }.cast_mut()]);
+    let mut ex = F2AggLeafArgs::ws(2, 0).ps([unsafe { (*it_out).expr }]);
     if unsafe { call_c(202, &mut ex, err) } != SiftStatus::Ok {
         return false;
     }

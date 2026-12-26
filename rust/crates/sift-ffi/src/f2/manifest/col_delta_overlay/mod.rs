@@ -65,16 +65,8 @@ pub struct CSiftColDeltaCollector {
     pub(super) strs: *mut StrChunk,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaGranMap {
-    pub granule_id: u32,
-    pub npatches: u32,
-    pub attnum_bloom: u64,
-    pub delta_cut: u64,
-    pub patches: *mut CSiftColDeltaPatch,
-    pub under: *const CSiftColDeltaGranMap,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::col_delta::delta_reader::CSiftColDeltaGranMap;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -106,13 +98,8 @@ pub struct CSiftColDeltaPatchIter {
     pub end: [*const CSiftColDeltaPatch; SIFT_COL_DELTA_MAP_LAYERS],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStrCell {
-    pub p: *const u8,
-    pub len: u32,
-    pub isnull: bool,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftStrCell;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -354,8 +341,8 @@ unsafe fn collect_record_inner(
         if is_string(&e.p) {
             let kept =
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { collector_keep(c, e.p.val as usize as *const u8, e.p.vlen as usize)? };
-            e.p.val = kept as usize as u64;
+                unsafe { collector_keep(c, e.p.val_bits as usize as *const u8, e.p.vlen as usize)? };
+            e.p.val_bits = kept as usize as u64;
         }
         e.p.row_ordinal = h.row_ordinal;
     }
@@ -392,8 +379,8 @@ unsafe fn collect_batch_row(
         if is_string(&e.p) {
             let kept =
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { collector_keep(c, e.p.val as usize as *const u8, e.p.vlen as usize)? };
-            e.p.val = kept as usize as u64;
+                unsafe { collector_keep(c, e.p.val_bits as usize as *const u8, e.p.vlen as usize)? };
+            e.p.val_bits = kept as usize as u64;
         }
     }
     collect_done(c, h);

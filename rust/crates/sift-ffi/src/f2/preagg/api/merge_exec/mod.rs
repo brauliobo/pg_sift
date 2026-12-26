@@ -115,13 +115,15 @@ use super::stream_img::{
     sift_preagg_images_finish,
 };
 
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_LEAF_BASE;
 use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
 use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
 use crate::f2::preagg::common::SIFT_DERIVED_LOOKUP_REFS;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-const SIFT_DERIVED_BATCH_DV: u32 = 256;
 use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
-const SIFT_DERIVED_LEAF_BASE: u16 = 0xFF00;
 use crate::f2::preagg::common::SIFT_LDEP_HDR_HAS_RDEP;
 use crate::f2::preagg::common::SIFT_MLU_DIRTY;
 use crate::f2::preagg::common::SIFT_MLU_ROUTE_ONLY;

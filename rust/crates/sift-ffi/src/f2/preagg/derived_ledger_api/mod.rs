@@ -60,14 +60,17 @@ use super::derived_io_read::{
 use super::derived_ops::SiftExtentC;
 
 const SIFT_DERIVED_MULTI_GEN: u8 = 2;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-pub(super) use crate::f2::preagg::common::SIFT_DERIVED_READY;
-const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1u32 << 4;
-pub(super) use crate::f2::preagg::common::SIFT_DERIVED_LOOKUP_REFS;
-pub(super) use crate::f2::preagg::common::SIFT_DERIVED_RETAINED;
-const SIFT_DERIVED_PAYLOAD_SLICE: u32 = 1u32 << 13;
-const SIFT_DERIVED_CONTRIB_NODE: u32 = 1u32 << 14;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_CONTRIB_NODE;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_DERIVED_PAYLOAD_SLICE;
 use crate::f2::preagg::common::SIFT_AM_PREAGG;
+use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
+pub(super) use crate::f2::preagg::common::SIFT_DERIVED_LOOKUP_REFS;
+pub(super) use crate::f2::preagg::common::SIFT_DERIVED_READY;
+pub(super) use crate::f2::preagg::common::SIFT_DERIVED_RETAINED;
 pub(super) use crate::f2::preagg::common::SIFT_FSM_QUEUE_CAP;
 
 /// C-ABI mirror of `SiftDerivedOutput` (`src/col/f2/derived/ledger_dir.h`, 48 bytes).

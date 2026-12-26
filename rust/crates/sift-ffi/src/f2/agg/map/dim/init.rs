@@ -45,11 +45,12 @@ use crate::r3_f2as_ffi::err_failed;
 use crate::abi::SAGG_J_INNER_EQUI;
 use crate::abi::SAGG_J_LEFT_EQUI;
 use crate::abi::SAGG_SRC_ATTR;
+#[allow(unused_imports)]
+use crate::abi::consts::SAGG_J_RANGE_SMALL;
 use crate::f2::agg::consts::SAGG_J_SEMI_EQUI;
 use crate::f2::agg::consts::SAGG_SRC_DIM;
 use crate::f2::agg::consts::SAGG_SRC_ELEM;
 use crate::f2::agg::consts::SIFT_AGG_JOINED_DIM;
-const SAGG_J_RANGE_SMALL: u32 = 5;
 use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
 use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
 

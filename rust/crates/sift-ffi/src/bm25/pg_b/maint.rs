@@ -34,7 +34,8 @@ pub(crate) const SIFT_STEP_IDLE: i32 = 0;
 pub(crate) const SIFT_STEP_FAILED: i32 = 2;
 pub(crate) const SIFT_STEP_BUSY: i32 = 3;
 
-pub(crate) const SIFT_GOAL_ANY: i32 = 0;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_GOAL_ANY;
 pub(crate) const SIFT_GOAL_BACKGROUND: i32 = 1;
 pub(crate) const SIFT_GOAL_VACUUM: i32 = 2;
 

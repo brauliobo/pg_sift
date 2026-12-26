@@ -553,7 +553,16 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                             ctx.sp.filter_str[j].cast::<u8>(),
                             ctx.sp.filter_len[j] as usize,
                         );
-                        let Some(th) = enum_hash_collision_free(offs, bytes, val) else {
+                        let Some(th) = enum_hash_collision_free(
+                            offs,
+                            unsafe {
+                                core::slice::from_raw_parts(
+                                    bytes.as_ptr().cast::<u8>(),
+                                    bytes.len(),
+                                )
+                            },
+                            val,
+                        ) else {
                             return false;
                         };
                         pb.enum_hash[j] = th;
@@ -595,7 +604,16 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                             ctx.sp.filter_str[j].cast::<u8>(),
                             ctx.sp.filter_len[j] as usize,
                         );
-                        i64::from(find_dict_str_code(offs, bytes, needle))
+                        i64::from(find_dict_str_code(
+                            offs,
+                            unsafe {
+                                core::slice::from_raw_parts(
+                                    bytes.as_ptr().cast::<u8>(),
+                                    bytes.len(),
+                                )
+                            },
+                            needle,
+                        ))
                     } else {
                         ctx.sp.filter_int[j]
                     };

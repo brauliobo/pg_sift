@@ -60,19 +60,24 @@ use super::derived_status::sift_derived_dirty_add_part;
 use super::lookup_deps::SiftDerivedListPart;
 use sift_f2_derived::status::SiftDerivedDirty;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_JOB_ROLLUP;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_MK_TAIL_SHRINK;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_GLOBAL;
 use crate::f2::preagg::common::SIFT_AM_PREAGG;
 use crate::f2::preagg::common::SIFT_AM_SCOPE;
 use crate::f2::preagg::common::SIFT_DERIVED_BUILDING;
 use crate::f2::preagg::common::SIFT_DERIVED_READY;
-const SIFT_PREAGG_GLOBAL: c_int = 2;
 use crate::f2::preagg::common::SIFT_LOOKUP_OK;
-const SIFT_JOB_ROLLUP: c_int = 6;
-const SIFT_MK_TAIL_SHRINK: c_int = 8;
-const SIFT_BUDGET_MAINT_MEM: c_int = 2;
 const SIFT_SKIP_STORAGE_BACKPRESSURE: c_int = 10;
 const SIFT_SKIP_DEP_QUARANTINED: c_int = 13;
 const SIFT_STAT_BASE_ROWS_RESCANNED: c_int = 31;
-const SIFT_F2_PHASE_WRITE: c_int = 12;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_F2_PHASE_WRITE;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -110,20 +115,8 @@ pub(crate) struct CPartTailView {
 const _: () = assert!(size_of::<CPartTailView>() == 264);
 const _: () = assert!(offset_of!(CPartTailView, has_col_delta) == 217);
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CPlanSnapshot {
-    _head: [u8; 16],
-    pub(crate) manifest_version: u64,
-    _mid0: [u8; 8],
-    total_rows: u64,
-    _mid1: [u8; 44],
-    pub(crate) npartitions: c_int,
-    pub(crate) partitions: *const CPartitionEntry,
-    partlists: *const CPartList,
-    pub(crate) tails: *const CPartTailView,
-    _tail: [u8; 496],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::store::types::CPlanSnapshot;
 
 const _: () = assert!(size_of::<CPlanSnapshot>() == 608);
 const _: () = assert!(offset_of!(CPlanSnapshot, manifest_version) == 16);
@@ -174,24 +167,8 @@ const _: () = assert!(offset_of!(CScopeImpactPlan, est_rewrite_bytes) == 32);
 const _: () = assert!(offset_of!(CScopeImpactPlan, dirty_chunks) == 44);
 const _: () = assert!(offset_of!(CScopeImpactPlan, total_chunks) == 48);
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CDerivedDirtyPlan {
-    _head: [u8; 8],
-    parts: *mut c_void,
-    nparts: c_int,
-    _mid0: [u8; 12],
-    dirty_parts: u64,
-    dirty_rows: u64,
-    candidate_granules: u64,
-    _mid1: [u8; 16],
-    est_rewrite_bytes: u64,
-    _mid2: [u8; 8],
-    lookup_dirty_parts: u64,
-    lookup_dirty_granules: u64,
-    lookup_kinds: u32,
-    _tail: [u8; 44],
-}
+#[allow(unused_imports)]
+use crate::f2::preagg::derived_plan_api::CDerivedDirtyPlan;
 
 const _: () = assert!(size_of::<CDerivedDirtyPlan>() == 152);
 const _: () = assert!(offset_of!(CDerivedDirtyPlan, parts) == 8);
@@ -218,14 +195,9 @@ unsafe extern "C" {
     static mut sift_test_derived_plan_hydrations: u64;
     #[cfg(feature = "testing")]
     static mut sift_test_derived_l1_parts_walked: u64;
-    fn qsort(
-        base: *mut c_void,
-        nmemb: usize,
-        size: usize,
-        compar: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int,
-    );
-
 }
+#[allow(unused_imports)]
+use crate::pg::externs::qsort;
 
 use crate::f2::preagg::common::sift_f2c_phase_visit;
 use crate::f2::preagg::common::sift_manifest_new_gen;
@@ -291,8 +263,8 @@ pub(crate) unsafe fn sift_derived_source_part(
             && (*tv).has_col_delta
             && (sift_col_delta_part_att_bloom(
                 base,
-                entry,
-                tv,
+                entry.cast(),
+                tv.cast(),
                 part,
                 vis,
                 (*pl).manifest_version,
@@ -353,7 +325,7 @@ pub(crate) unsafe fn sift_derived_sources(
                         base,
                         plan,
                         i,
-                        part,
+                        part.cast(),
                         att_bloom,
                         vis.as_mut_ptr().cast(),
                     );
@@ -444,7 +416,7 @@ pub(crate) unsafe fn sift_host_derived_plan_collect_sources(
                     base_rel,
                     plan.cast(),
                     i,
-                    part,
+                    part.cast(),
                     att_bloom,
                     vis.as_mut_ptr().cast(),
                 );
@@ -565,7 +537,7 @@ unsafe fn add_base_parts_leaf(
             for j in 0..(list.nparts as usize) {
                 let p = list.parts.add(j);
                 if !sealed_only || (*p).level == 0 {
-                    sift_derived_dirty_add_part(dirty, p);
+                    sift_derived_dirty_add_part(dirty, p.cast());
                 }
             }
         }
@@ -678,7 +650,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
             (*dirty).lookup_dirty_parts = dplan.lookup_dirty_parts as i64;
             (*dirty).lookup_dirty_granules = dplan.lookup_dirty_granules as i64;
             (*dirty).full_rebuild = state != SIFT_DERIVED_READY
-                || !is_inc_check(dplan.parts, dplan.nparts, dplan.dirty_parts);
+                || !is_inc_check(dplan.parts.cast(), dplan.nparts, dplan.dirty_parts);
             sift_derived_dirty_plan_free((&raw mut dplan).cast());
             if (*dirty).base_behind && (*dirty).dirty_parts == 0 && (*dirty).dirty_granules == 0 {
                 add_base_parts_leaf(base_rel, &mut plan, true, dirty);
@@ -837,7 +809,7 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
             for j in 0..(list.nparts as usize) {
                 let part = list.parts.add(j);
                 if (*part).level > 0 {
-                    derived_epoch_add(ledger, pid, part);
+                    derived_epoch_add(ledger, pid, part.cast());
                 }
             }
         }

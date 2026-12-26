@@ -49,7 +49,8 @@ const SIFT_VK_T_NUM: u32 = 2;
 const SIFT_VK_AK_COUNT: u8 = 1;
 const SIFT_VK_AK_SUM_I: u8 = 2;
 
-const SIFT_CHINT_AUTO: u8 = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CHINT_AUTO;
 
 // Standard PG built-in type OIDs for `sift_agg_class`.
 
@@ -76,14 +77,8 @@ pub struct CSiftGpuEmit {
 }
 
 /// C-ABI mirror of `SiftGpuIn` (`src/agg/gpu/scan.h`, size 24).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CSiftGpuIn {
-    col: c_int,
-    negate: bool,
-    n: u32,
-    vals: *const i64,
-}
+#[allow(unused_imports)]
+use crate::col::f2::gpu_plan::CSiftGpuIn;
 
 /// C-ABI mirror of `SiftVkAgg` (`src/agg/vk/vk.h`, size 3).
 #[repr(C)]

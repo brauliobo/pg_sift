@@ -46,8 +46,10 @@ pub(super) use crate::f2::agg::consts::PQ_AND;
 pub(super) use crate::f2::agg::consts::PQ_PRED;
 use crate::f2::agg::consts::PREAGG_QUAL_MAX_LEAVES;
 pub(super) const PQ_OR: u32 = 2;
-pub(super) const BTEQUAL_STRAT: c_int = 3;
-pub(super) const COL_STRAT_NE: c_int = 6;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::BTEQUAL_STRAT;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::COL_STRAT_NE;
 
 #[inline]
 const fn int_pair(a: u32, b: u32) -> bool {

@@ -51,7 +51,8 @@ use super::{
     sift_am_oid_is_derived, sift_damage_caught, wal_bytes_now,
 };
 
-pub(super) const SIFT_GOAL_ANY: c_int = 0;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_GOAL_ANY;
 
 thread_local! {
     pub(super) static VAC_HOOKED: Cell<bool> = const { Cell::new(false) };

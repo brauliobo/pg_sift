@@ -32,11 +32,11 @@ fn col_of_patch(p: &CSiftColDeltaPatch) -> CSiftColDeltaCol {
     };
     if !isnull {
         if kind == SIFT_CELL_INT {
-            cell.i = p.val as i64;
+            cell.i = p.val_bits as i64;
         } else if kind == SIFT_CELL_F8 {
-            cell.f = f64::from_bits(p.val);
+            cell.f = f64::from_bits(p.val_bits);
         } else {
-            cell.s = p.val as usize as *const u8;
+            cell.s = p.val_bits as usize as *const core::ffi::c_char;
             cell.slen = u32::from(p.vlen);
         }
     }

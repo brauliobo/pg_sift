@@ -29,18 +29,8 @@ use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLTAG_ARRAY, SIFT_COLTAG_OBJECT};
 
 use crate::f2::storage::abi::consts::SIFT_STAGE_HEAP_REFS;
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftCell {
-    pub isnull: bool,
-    pub tag: u8,
-    pub i: i64,
-    pub f: f64,
-    pub s: *const c_char,
-    pub slen: u32,
-    pub xp: *const c_char,
-    pub xplen: u32,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftCell;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -23,16 +23,13 @@ use crate::abi::consts::{FIRST_DATA_BLKNO, SIFT_LANES, SIFT_PT_SEGHEADER, SIFT_P
 use crate::r3_f1_ws_ffi::scan::check_status;
 
 const SIFT_METAPAGE_BLKNO: u32 = 0;
-const SIFT_SEG_VALRUN: u8 = 5;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SEG_VALRUN;
 const SIFT_PT_DIRROOT: u16 = 10;
 const SIFT_PT_DIRLEAF: u16 = 11;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CExtent {
-    pub start: u32,
-    pub nblocks: u32,
-}
+#[allow(unused_imports)]
+pub use sift_abi::ffi::CSiftExtent as CExtent;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

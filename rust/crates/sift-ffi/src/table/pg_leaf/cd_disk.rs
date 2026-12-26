@@ -107,12 +107,13 @@ use crate::table::common::SIFT_PAGE_HDR_SIZE;
 use crate::table::common::SIFT_PT_COL_DELTA;
 use crate::table::common::SIFT_PT_COL_DELTA_DIR;
 const SIFT_CDDIR_FLAT_PAGES: usize = 4;
-use crate::abi::consts::SIFT_CDCOL_IS_NULL;
-const SIFT_CDCOL_HAS_TAG: u8 = 8;
 use crate::abi::consts::BUFFER_LOCK_EXCLUSIVE;
 use crate::abi::consts::BUFFER_LOCK_SHARE;
 use crate::abi::consts::EXCLUSIVE_LOCK;
 use crate::abi::consts::SHARE_LOCK;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDCOL_HAS_TAG;
+use crate::abi::consts::SIFT_CDCOL_IS_NULL;
 use crate::table::common::SIFT_PART_CHANGE;
 
 #[repr(C)]
@@ -463,7 +464,7 @@ pub(crate) unsafe fn cdc_emit_try(
 }
 
 pub(crate) unsafe fn cdc_chain_page(c: *const CSiftColDeltaChain, i: c_int) -> *const c_char {
-    unsafe { (*c).arena.add((i as usize) * 8192) }
+    unsafe { (*c).arena.add((i as usize) * 8192).cast() }
 }
 
 /* ---- fold_apply ---- */

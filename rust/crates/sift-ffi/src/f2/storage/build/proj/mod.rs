@@ -63,10 +63,8 @@ pub(crate) use crate::f2d_storage_ffi::stor_pg::{
     sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_load_whole_try,
     sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try, sift_r3_proj_seek_try,
 };
-unsafe extern "C" {
-
-    fn sift_rs_owned_drop(slot: *mut c_void);
-}
+#[allow(unused_imports)]
+use crate::pg::externs::sift_rs_owned_drop;
 
 /// Rust-owned projection cursor replacing `struct SiftProjCursor` (`src/col/f2/proj/scan.c`).
 #[derive(Debug)]

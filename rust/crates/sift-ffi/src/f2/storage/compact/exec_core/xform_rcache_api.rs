@@ -33,7 +33,8 @@ use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 use super::pg_try::{pg_try, pg_try_void};
 use super::xform_lineage_api::sift_xform_pg_visit;
 
-const SEC_TRANSFORM_EVENT: u16 = sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TRANSFORM_EVENT;
 
 #[cfg(feature = "testing")]
 static XFORM_ROOT_READS: AtomicU64 = AtomicU64::new(0);

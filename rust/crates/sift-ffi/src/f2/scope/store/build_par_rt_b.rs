@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
         let storage = CScopeStorageFull {
             base,
             summaries: w.index,
-            _pad0: 0,
+            summary_gen: 0,
             build: ptr::null_mut(),
             publication_cost: 0,
         };

@@ -43,26 +43,12 @@ pub struct CF2Batch {
 }
 
 /// Verified C-ABI mirror of `SiftPlanPartList` (`col/f2/cache.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPlanPartList {
-    pub part_id: u64,
-    pub manifest_gen: u64,
-    pub nparts: c_int,
-    pub _pad0: u32,
-    pub parts: *mut CSiftPartDesc,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::SiftPlanPartList as CSiftPlanPartList;
 
 /// Verified C-ABI mirror of `F2AggGran` (`col/f2/agg/read.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2AggGran {
-    pub n: c_int,
-    pub _pad0: u32,
-    pub views: *mut CColView,
-    pub tid: *mut u64,
-    pub live: *mut u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::agg::scan::batch::bridge::CF2AggGran;
 
 /// Verified C-ABI mirror of `F2AggGranState` (`col/f2/agg/read.h`, 224 bytes).
 #[repr(C)]

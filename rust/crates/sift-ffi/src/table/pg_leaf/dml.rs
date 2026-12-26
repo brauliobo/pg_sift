@@ -88,7 +88,8 @@ const SIFT_TBL_VBLOCK_RESERVE: u32 = 1024;
 const SIFT_TBL_VBLOCK_BULK_RESERVE: u64 = 8192;
 const SIFT_F2_GATE_BULK_INSERT: c_int = 17;
 const SIFT_F2_GATE_LOCKED_FETCH: c_int = 33;
-const SIFT_BATCH_DIRECT: c_int = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BATCH_DIRECT;
 use crate::abi::consts::TABLE_INSERT_FROZEN;
 use crate::table::common::SIFT_CD_OK;
 const SIFT_TBL_OP_INSERT: u32 = 0;

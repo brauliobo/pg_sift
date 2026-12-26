@@ -20,64 +20,37 @@ const SIFT_LINEAGE_MAGIC: u32 = 1_397_509_703;
 const SIFT_LINEAGE_VERSION: u16 = 1;
 const SIFT_LINEAGE_MAX_EVENTS: u16 = 64;
 const SIFT_LINEAGE_MAX_FOLDED: u32 = 4096;
-const SIFT_LINEAGE_ROW_DEL: u16 = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_LINEAGE_ROW_DEL;
 const SIFT_LINEAGE_ROW_DELTA: u16 = 2;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DEL;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_LINEAGE_F_OVERFLOW;
 use crate::f2::scope::common::SIFT_LINEAGE_F_GRANULE_MAP;
 use crate::f2::scope::common::SIFT_LINEAGE_F_PURE;
-const SIFT_LINEAGE_F_FOLDED_DEL: u32 = 4;
-const SIFT_LINEAGE_F_FOLDED_DELTA: u32 = 8;
-const SIFT_LINEAGE_F_OVERFLOW: u32 = 16;
 
 #[cfg(feature = "testing")]
 static FAST_FLIP_STATS: [core::sync::atomic::AtomicI64; 3] =
     [const { core::sync::atomic::AtomicI64::new(0) }; 3];
 
 /// Exact C ABI layout of `SiftLineageLogHdr` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLineageLogHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub nevents: u16,
-    pub next_seq: u64,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::xform_ops::CSiftLineageLogHdr;
 
 /// Exact C ABI layout of `SiftLineageEventHdr` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLineageEventHdr {
-    pub seq: u64,
-    pub pad_hi: u64,
-    pub part_id: u64,
-    pub flags: u32,
-    pub nold: u16,
-    pub nnew: u16,
-    pub nmap: u16,
-    pub nfolded_del: u16,
-    pub nfolded_upd: u16,
-    pub pad: u16,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::xform_ops::CSiftLineageEventHdr;
 
 /// Exact C ABI layout of `SiftLineagePartRef` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLineagePartRef {
-    pub part_gen: u64,
-    pub ngranules: u32,
-    pub pad: u32,
-    pub rest: [u64; 2],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::xform_draft::CSiftLineagePartRef;
 
 /// Exact C ABI layout of `SiftLineageFoldedRow` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLineageFoldedRow {
-    pub old_gen: u64,
-    pub tid: u64,
-    pub old_granule: u32,
-    pub old_row: u16,
-    pub flags: u16,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::compact::xform_draft::CSiftLineageFoldedRow;
 
 /// Exact C ABI layout of `SiftLineageEvent` (96 bytes).
 #[repr(C)]

@@ -36,7 +36,8 @@ use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
 use crate::f2d_storage_ffi::err_from_buf;
 use sift_abi::ffi::CByteRange;
 
-const ACL_MAINTAIN: u64 = 16_384;
+#[allow(unused_imports)]
+use crate::abi::consts::ACL_MAINTAIN;
 const SIFT_RETENTION_ACL: u64 = 24;
 const PG_NO_LOCK: c_int = 0;
 const PG_ACCESS_SHARE_LOCK: c_int = 1;
@@ -49,12 +50,12 @@ const USECS_PER_YEAR: i64 = USECS_PER_DAY * 1461 / 4;
 const MONTHS_PER_YEAR: i64 = 12;
 const DAYS_PER_MONTH: i64 = 30;
 
-struct RelCloseGuard {
+struct TierRelCloseGuard {
     rel: *mut c_void,
     lockmode: c_int,
 }
 
-impl Drop for RelCloseGuard {
+impl Drop for TierRelCloseGuard {
     fn drop(&mut self) {
         if !self.rel.is_null() {
             let mut op = CTierPgOp {
@@ -84,7 +85,7 @@ pub(crate) fn rel_name(rel: *mut c_void) -> String {
     }
 }
 
-fn open_f2_rel(relid: u32, any_of: u64, fn_name: &str) -> Result<RelCloseGuard, SiftError> {
+fn open_f2_rel(relid: u32, any_of: u64, fn_name: &str) -> Result<TierRelCloseGuard, SiftError> {
     let fnc = CString::new(fn_name).unwrap_or_default();
     let mut op = CTierPgOp {
         n0: 0,
@@ -94,7 +95,7 @@ fn open_f2_rel(relid: u32, any_of: u64, fn_name: &str) -> Result<RelCloseGuard, 
         ..Default::default()
     };
     tier_op(22, &mut op)?;
-    let guard = RelCloseGuard {
+    let guard = TierRelCloseGuard {
         rel: op.rel,
         lockmode: PG_NO_LOCK,
     };
@@ -610,7 +611,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut c_void) {
             if oop.rel.is_null() {
                 continue;
             }
-            let _guard = RelCloseGuard {
+            let _guard = TierRelCloseGuard {
                 rel: oop.rel,
                 lockmode: PG_ACCESS_SHARE_LOCK,
             };
@@ -659,14 +660,14 @@ pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut c_void) {
 
 // ---- SIFT_TESTING SQL helpers ----
 
-fn open_test_target(relid: u32) -> Result<RelCloseGuard, SiftError> {
+fn open_test_target(relid: u32) -> Result<TierRelCloseGuard, SiftError> {
     let mut op = CTierPgOp {
         n0: 1,
         u0: u64::from(relid),
         ..Default::default()
     };
     tier_op(22, &mut op)?;
-    Ok(RelCloseGuard {
+    Ok(TierRelCloseGuard {
         rel: op.rel,
         lockmode: PG_ACCESS_SHARE_LOCK,
     })

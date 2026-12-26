@@ -407,7 +407,6 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
             p: ptr::null(),
             len: 0,
             isnull: true,
-            _pad: [0; 3],
         };
         if probe.is_index {
             let mut nelems: c_int = 0;

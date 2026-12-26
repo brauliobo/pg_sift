@@ -49,7 +49,8 @@ use super::store_structs::{CScopeCursor, CSiftPart};
 use super::structs::{CScopeHandle, CScopeParts};
 use super::syn_rt::CSiftF2ScopeLayout;
 
-const SIFT_SMETA_LIST_CUBE: u32 = 1 << 26;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_LIST_CUBE;
 
 unsafe fn tags_exact_or_invalidate(
     v: &CGranuleView,

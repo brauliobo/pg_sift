@@ -18,7 +18,8 @@ use super::{INVALID_BLOCK_NUMBER, MAX_BLOCK_NUMBER, set_err, sift_r3_host_check_
 use crate::abi::consts::FIRST_DATA_BLKNO;
 use crate::r3_f1_ws_ffi::scan::check_status;
 
-pub const SIFT_SR_PINS: usize = 8;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_SR_PINS;
 pub const SIFT_PREFETCH_MAX_BLKS: usize = 512;
 const SR_SLOW_US: u64 = 25;
 const SR_SLOW_READS: i32 = 2;

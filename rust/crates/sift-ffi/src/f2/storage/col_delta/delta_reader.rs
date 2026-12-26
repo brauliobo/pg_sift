@@ -39,13 +39,14 @@ const _: () = assert!(size_of::<CSiftDeltaPart>() == 56);
 
 /// C-ABI mirror of `SiftColDeltaGranMap` (`src/core/f2/col_delta/col_delta.h`, 40 bytes).
 #[repr(C)]
-struct CSiftColDeltaGranMap {
-    granule_id: u32,
-    npatches: u32,
-    attnum_bloom: u64,
-    delta_cut: u64,
-    patches: *mut c_void,
-    under: *const c_void,
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftColDeltaGranMap {
+    pub granule_id: u32,
+    pub npatches: u32,
+    pub attnum_bloom: u64,
+    pub delta_cut: u64,
+    pub patches: *mut crate::abi::sift_types::CSiftColDeltaPatch,
+    pub under: *const CSiftColDeltaGranMap,
 }
 
 const _: () = assert!(size_of::<CSiftColDeltaGranMap>() == 40);
@@ -82,8 +83,9 @@ const _: () = assert!(size_of::<CSiftDeltaOps>() == 40);
 unsafe extern "C" {
     static sift_delta_writer: c_void;
 
-    fn sift_col_delta_part_map_free(source: *mut c_void);
 }
+#[allow(unused_imports)]
+use crate::pg::externs::sift_col_delta_part_map_free;
 
 #[inline]
 unsafe fn sift_cdi_part_map(

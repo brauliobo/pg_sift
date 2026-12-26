@@ -110,11 +110,13 @@ pub(crate) use crate::f2_store::tier::curl_cb::{
 use crate::r3_core_ffi::crt::misc_host::sift_wait;
 
 unsafe extern "C" {
-    fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
     #[allow(clashing_extern_declarations)]
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-    fn dlclose(handle: *mut c_void) -> c_int;
 }
+#[allow(unused_imports)]
+use crate::abi::externs::dlclose;
+#[allow(unused_imports)]
+use crate::abi::externs::dlopen;
 
 #[inline]
 pub(crate) unsafe fn sift_curl_c_wait_nap(ms: c_long) {

@@ -83,8 +83,10 @@ use crate::r3_f2_gp_ffi::p1_codecs_ffi::{CBuildSharedCodecs, CF2Rel};
 use crate::r3_f2_gp_ffi::rowbuf_ffi::{CClusterGate, CPartSpec, CRowBuf, SIFT_BOUND_BYTES};
 use crate::r3_f2_gp_ffi::stage_slice_ffi::CStageDel;
 
-pub const INVALID_DSA_POINTER: u64 = 0;
-pub const SIFT_MAX_PART_LEVEL: u16 = 2;
+#[allow(unused_imports)]
+pub use crate::abi::consts::INVALID_DSA_POINTER;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_MAX_PART_LEVEL;
 pub use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
 pub const SIFT_STREAM_EXTENT_BLKS: u32 = 1024;
 pub const SIFT_STREAM_STAGE_BYTES: usize = 512 * 1024;
@@ -149,21 +151,8 @@ pub struct CManifestEdit {
 }
 
 /// C-ABI mirror of `StageColView` (80 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStageColView {
-    pub all_null: bool,
-    pub _pad0: [u8; 7],
-    pub isnull: *const bool,
-    pub tag: *const u8,
-    pub i: *const i64,
-    pub f: *const f64,
-    pub s: *const *const c_char,
-    pub slen: *const u32,
-    pub xpay: *const *const c_char,
-    pub xplen: *const u32,
-    pub estart: *mut u32,
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::structs::CStageColView;
 
 /// C-ABI mirror of `StageSliceCursor` (280 bytes).
 #[repr(C)]

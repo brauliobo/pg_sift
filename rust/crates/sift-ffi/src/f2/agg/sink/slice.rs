@@ -25,7 +25,8 @@ use crate::f2_source::agg_small::{
 };
 use crate::f2e_f2agg_ffi::host_alloc_in;
 
-pub const SIFT_F2_PULL_MAX_CHILD: usize = 16;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_F2_PULL_MAX_CHILD;
 pub const SIFT_F2_PULL_SIZE: usize = 6048;
 pub const SIFT_GRAN_VEC_CURSOR_SIZE: usize = 272;
 pub(crate) use crate::abi::SIFT_CDCOL_IS_NULL;
@@ -217,16 +218,8 @@ impl core::fmt::Debug for CDPatchVal {
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaPatch {
-    pub row_ordinal: u16,
-    pub attnum: i16,
-    pub flags: u8,
-    pub tag: u8,
-    pub vlen: u16,
-    pub val: CDPatchVal,
-}
+#[allow(unused_imports)]
+pub use crate::abi::sift_types::CSiftColDeltaPatch;
 
 const _: () = {
     assert!(size_of::<CSiftArrayLayout>() == 32);

@@ -81,10 +81,10 @@ unsafe fn own_strings(m: &mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
         let len = p.vlen as usize;
         if len > 0 {
             // SAFETY: `p.val` points to `len` readable string bytes.
-            let src = unsafe { slice::from_raw_parts(p.val as usize as *const u8, len) };
+            let src = unsafe { slice::from_raw_parts(p.val_bits as usize as *const u8, len) };
             dst_pool[at..at + len].copy_from_slice(src);
         }
-        p.val = dst_pool[at..].as_ptr() as usize as u64;
+        p.val_bits = dst_pool[at..].as_ptr() as usize as u64;
         at += len;
     }
     Ok(())

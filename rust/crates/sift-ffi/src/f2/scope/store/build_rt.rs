@@ -97,7 +97,8 @@ pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
 pub(super) use crate::f2::scope::common::SIFT_SEC_FLAG_INLINE;
 pub(super) use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
 pub(super) const SIFT_SEC_FLAG_NO_CRC: u16 = 1 << 3;
-pub(super) const SEC_SCOPE_ROOT: u16 = 1043;
+#[allow(unused_imports)]
+pub(super) use crate::f2::consts::SEC_SCOPE_ROOT;
 pub(super) const CLUSTER_SAMPLE_GRANULES: u32 = 16;
 pub(super) const SIFT_PAYLOAD_BLOCK: u64 = 8160;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
@@ -513,7 +514,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_prepare_table_build(
     let storage = CScopeStorageFull {
         base: heap,
         summaries: index,
-        _pad0: 0,
+        summary_gen: 0,
         build: ptr::null_mut(),
         publication_cost: 0,
     };

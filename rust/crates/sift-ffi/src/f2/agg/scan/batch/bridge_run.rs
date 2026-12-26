@@ -123,7 +123,7 @@ pub(super) unsafe fn run_close(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrB
             (*r).part = ptr::null_mut();
         }
         if !(*r).spans.items.is_null() {
-            let inline_ptr = ptr::addr_of!((*r).spans._inline) as usize;
+            let inline_ptr = ptr::addr_of!((*r).spans.local) as usize;
             let items_ptr = (*r).spans.items as usize;
             if items_ptr < inline_ptr || items_ptr >= inline_ptr + 128 {
                 host_free_ptr((*r).spans.items.cast());
@@ -281,11 +281,11 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                     let _ = mcxt_switch(old, err);
                     return false;
                 }
-                if pm && eval_part_meets_keys(s, dj) {
+                if pm && eval_part_meets_keys(s, dj.cast_const()) {
                     let rj = &mut *(*s).runs.add((*s).nruns as usize);
                     *rj = core::mem::zeroed();
                     rj.e = e;
-                    rj.d = dj;
+                    rj.d = dj.cast_const();
                     rj.px = px;
                     (*s).nruns += 1;
                 } else {

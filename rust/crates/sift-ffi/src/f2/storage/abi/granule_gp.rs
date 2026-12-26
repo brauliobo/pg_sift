@@ -188,12 +188,14 @@ pub use crate::f2::storage::abi::consts::SIFT_CHUNK_OWN_RAW;
 pub const SIFT_CHUNK_OWN_VALID: u8 = 2;
 pub const SIFT_CHUNK_OWN_EXC: u8 = 4;
 
-pub use crate::f2::storage::abi::consts::SIFT_ENC_MASK;
-pub const SIFT_ENC_NULL_SPARSE: u16 = 256;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_PART_DICT;
-pub const SIFT_ENC_NONNULL_SPARSE: u16 = 1024;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_ENC_NONNULL_SPARSE;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_ENC_NULL_SPARSE;
 pub use crate::f2::storage::abi::consts::SIFT_ENC_KEY_ALL_ABSENT;
 pub use crate::f2::storage::abi::consts::SIFT_ENC_KEY_ALL_PRESENT;
+pub use crate::f2::storage::abi::consts::SIFT_ENC_MASK;
+pub use crate::f2::storage::abi::consts::SIFT_ENC_PART_DICT;
 pub const SIFT_ENC_KEY_EQ_VALID: u16 = 8192;
 pub const SIFT_ENC_KEY_HAS_MASK: u16 = 16384;
 pub use crate::f2::storage::abi::consts::SIFT_ENC_FRAMED;
@@ -223,6 +225,14 @@ pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_FSST;
 pub const SIFT_CENC_ALP_RD: u16 = 25;
 pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_PROMO;
 
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_CHINT_F4;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_CHINT_DOC_PRESENT;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_CHINT_KEY_PRESENT;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_CHINT_LIST;
 pub use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
 pub use crate::f2::storage::abi::consts::SIFT_CHINT_BOOL;
 pub use crate::f2::storage::abi::consts::SIFT_CHINT_INTERVAL;
@@ -230,13 +240,11 @@ pub use crate::f2::storage::abi::consts::SIFT_CHINT_NUM64;
 pub use crate::f2::storage::abi::consts::SIFT_CHINT_NUM128;
 pub use crate::f2::storage::abi::consts::SIFT_CHINT_UUID;
 pub use crate::f2::storage::abi::consts::SIFT_CHINT_VIEW;
-pub const SIFT_CHINT_LIST: u8 = 7;
-pub const SIFT_CHINT_KEY_PRESENT: u8 = 8;
-pub const SIFT_CHINT_DOC_PRESENT: u8 = 9;
-pub const SIFT_CHINT_F4: u8 = 10;
 
-pub const SIFT_TIER_WARM_L1: i32 = 2;
-pub const SIFT_TIER_COLD_L2: i32 = 3;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_TIER_COLD_L2;
+#[allow(unused_imports)]
+pub use crate::abi::consts::SIFT_TIER_WARM_L1;
 
 pub use crate::f2::storage::abi::consts::SIFT_CCM_LAYER;
 

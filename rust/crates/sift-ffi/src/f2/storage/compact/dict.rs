@@ -24,15 +24,8 @@ use crate::f2::storage::abi::consts::COL_IN_SIZE;
 #[unsafe(no_mangle)]
 pub static sift_compact_dict_remap: AtomicBool = AtomicBool::new(true);
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPartDict {
-    pub col: c_int,
-    pub n: u32,
-    pub off: *mut u32,
-    pub bytes: *mut c_char,
-    pub _rest: [u8; 16],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::base::CPartDict;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -52,15 +45,8 @@ pub struct CDictMerge {
     pub map: *mut CCodeMap,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDictEnc {
-    pub n: u32,
-    pub _pad0: u32,
-    pub p: *mut *const c_char,
-    pub len: *mut u32,
-    pub _rest: [u8; 16],
-}
+#[allow(unused_imports)]
+pub use crate::f2::storage::abi::base::CDictEnc;
 
 const _: () = assert!(core::mem::size_of::<CPartDict>() == PART_DICT_SIZE);
 const _: () = assert!(core::mem::size_of::<CCodeMap>() == 16);
@@ -214,7 +200,7 @@ unsafe fn merge_column(
             );
         }
         let od = &mut *m.dict.add(c);
-        od.col = c as c_int;
+        od.col = c as u16;
         od.n = out_n;
         od.off = p_off;
         od.bytes = p_bytes;

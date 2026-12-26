@@ -69,15 +69,17 @@ use crate::r3_f2_gp_ffi::rowbuf_ffi::{
 use crate::r3_f2_gp_ffi::{corrupt_err, scope_alloc};
 use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::SIFT_PROJ_LAYOUT_MAX;
 use crate::f2::storage::abi::consts::SIFT_PROJ_MAX_COLS;
-pub(super) const SIFT_PROJ_LAYOUT_MAX: usize = 4 * SIFT_PROJ_MAX_COLS + 2;
 const SIFT_PROJ_PART_ID: u32 = 1;
 const SIFT_PROJ_SEC_KEY_MARKS: u16 = 0x020D;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_HAS_WHERE_EXC;
 use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
 use crate::f2::storage::abi::consts::SIFT_TIER_WARM_L1;
-pub(super) const FIRST_LOW_INVALID_HEAP_ATT: i32 = -7;
 
 #[repr(C)]
 #[derive(Debug)]
@@ -752,7 +754,6 @@ unsafe fn proj_add_window(
                     p: ptr::null(),
                     len: 0,
                     isnull: true,
-                    _pad: [0; 3],
                 };
                 cs[k].resize(m, z);
                 host_try(|eb| unsafe {

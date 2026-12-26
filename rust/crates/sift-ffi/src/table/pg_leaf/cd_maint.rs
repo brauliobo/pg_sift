@@ -120,20 +120,23 @@ use crate::table::pg_leaf::{
 };
 use crate::table::row::orch::row_state_at_inner;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_COL_DELTA_MAX_PAGES;
 use crate::table::common::SIFT_PAGE_HDR_SIZE;
 use crate::table::common::SIFT_XSTAT_COMMITTED;
-const SIFT_COL_DELTA_MAX_PAGES: u32 = 60000;
 const SIFT_COL_DELTA_FOLD_MAX_PAGES: u16 = 16;
 const SIFT_F2_GATE_COL_DELTA: c_int = 14;
 const SIFT_F2_GATE_COL_DELTA_RUN: c_int = 16;
 use crate::abi::consts::EXCLUSIVE_LOCK;
 use crate::abi::consts::SHARE_LOCK;
-use crate::table::common::SIFT_PART_CHANGE;
-const SIFT_RETRY_TRIES: usize = 64;
 use crate::abi::consts::SIFT_CDCOL_IS_NULL;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_RETRY_TRIES;
 use crate::table::common::SIFT_CDCOL_KIND_MASK;
+use crate::table::common::SIFT_PART_CHANGE;
 const SIFT_MK_COMPACT_PART: c_int = 3;
-const SIFT_MK_COMPACT_L2: c_int = 11;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_MK_COMPACT_L2;
 use crate::abi::consts::SIFT_TIER_P1;
 use crate::abi::consts::SIFT_TIER_P2;
 

@@ -38,9 +38,12 @@ use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 const SIFT_SHRINK_STANDBY: u16 = 1;
 const SIFT_SHRINK_LOCK: u16 = 2;
 
-const SEC_GRANULES: u16 = SiftSectionTag::SecGranules as u16;
-const SEC_SCOPE_HDR: u16 = SiftSectionTag::SecScopeHdr as u16;
-const SEC_SCOPE_ROOT: u16 = SiftSectionTag::SecScopeRoot as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_GRANULES;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_HDR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_ROOT;
 
 #[inline]
 const fn payload_pages(bytes: u64) -> u64 {
@@ -51,14 +54,8 @@ const fn payload_pages(bytes: u64) -> u64 {
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftIndexStats {
-    pub segments: i64,
-    pub buffered_rows: i64,
-    pub rows: i64,
-    pub dead_rows: i64,
-}
+#[allow(unused_imports)]
+pub use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

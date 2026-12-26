@@ -53,10 +53,8 @@ use super::rust_deps::{
     sift_manifest_batch_retire, sift_manifest_batch_set_scope_ref,
 };
 
-unsafe extern "C" {
-    pub(crate) fn sift_host_pin_heap();
-
-}
+#[allow(unused_imports)]
+pub(crate) use crate::c_host::sift_host_pin_heap;
 
 #[inline]
 unsafe fn sift_derived_list_view_end(view: *mut c_void) {
@@ -337,7 +335,6 @@ pub unsafe extern "C" fn sift_compact_batch_stage(
 
 /// # Safety
 /// `b` must point to a valid `SiftCompactBatch`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_batch_publish(b: *mut CSiftCompactBatch) -> bool {
     // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {

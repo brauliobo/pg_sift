@@ -10,15 +10,8 @@ use sift_agg_exec::inset::{search_key_first, text_bridge_cost, text_union_pick_a
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 /// C-ABI mirror of `SiftPageMatch` (`src/bm25/planner/int.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPageMatch {
-    pub blk: u32,
-    pub offmask: [u64; SIFT_OFFMASK_WORDS],
-    pub sure: [u64; SIFT_OFFMASK_WORDS],
-    pub attr_sure: [u64; SIFT_OFFMASK_WORDS],
-    pub recheck: bool,
-}
+#[allow(unused_imports)]
+pub use crate::bm25::eval_abi::CSiftPageMatch;
 
 const _: () = {
     assert!(core::mem::size_of::<CSiftPageMatch>() == 208);

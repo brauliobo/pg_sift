@@ -28,11 +28,14 @@ use super::plan::{
     SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SiftColIn, SiftPreaggPlan, fmix64,
 };
 
-const SIFT_PAG_COND_MAGIC: u32 = 0x5343_4150; // "PACS"
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PAG_COND_MAGIC;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_PREAGG_COND_MAX_STREAMS;
 use crate::f2::preagg::common::SIFT_PAG_COND_VERSION;
-const SIFT_PREAGG_COND_MAX_STREAMS: usize = 16;
 const SIFT_PREAGG_COND_COUNT_STAR: u16 = 0xFFFF;
-const MAX_ALLOC_SIZE: usize = 0x3fff_ffff;
+#[allow(unused_imports)]
+use crate::abi::consts::MAX_ALLOC_SIZE;
 
 /// C-ABI mirror of `SiftPreaggCondStreamDesc` (344 bytes).
 #[repr(C)]

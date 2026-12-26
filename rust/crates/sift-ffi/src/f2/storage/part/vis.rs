@@ -23,13 +23,17 @@ use crate::f2d_storage_ffi::abi_structs::CSiftPart;
 use crate::f2d_storage_ffi::{corrupt_err, err_from_buf};
 use crate::ffi_guard;
 
-const SNAPSHOT_MVCC: c_int = 0;
+#[allow(unused_imports)]
+use crate::abi::consts::SNAPSHOT_MVCC;
 use crate::f2::storage::abi::consts::SNAPSHOT_ANY;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_VIS_GRANULE_SETTLED;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_VIS_PER_ROW;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_VIS_PART_SETTLED_DV;
 use crate::f2::storage::abi::consts::SIFT_VIS_PART_CLEAN;
-const SIFT_VIS_PART_SETTLED_DV: c_int = 2;
-const SIFT_VIS_GRANULE_SETTLED: c_int = 3;
-const SIFT_VIS_PER_ROW: c_int = 4;
 
 use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_NEW;
 use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_OLD;
@@ -588,7 +592,7 @@ pub unsafe extern "C" fn sift_rs_part_count_visible(
                     0u64
                 } else {
                     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    u64::from(unsafe { (*dg).ndead })
+                    unsafe { (*dg).ndead }.max(0) as u64
                 };
                 count += (nrows as u64).saturating_sub(ndead);
                 continue;

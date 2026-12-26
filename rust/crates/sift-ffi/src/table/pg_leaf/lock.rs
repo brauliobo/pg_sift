@@ -73,8 +73,10 @@ use crate::table::common::TM_BEING_MODIFIED;
 use crate::table::common::TM_OK;
 use crate::table::common::TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS;
 const SIFT_ROWLOCK_CHUNK_BYTES: usize = 8192;
-const SIFT_ESC_STRIPES: usize = 16;
-const SIFT_FAST_SHARDS: usize = 16;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_ESC_STRIPES;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_FAST_SHARDS;
 
 use crate::r3_core_ffi::core_vis_dsm_ops::dsm_host_code_id as sift_dsm_host_code_id;
 use crate::r3_core_ffi::crt::runtime::{sift_r3_host_horizon_removable, sift_r3_host_rel_lock_id};
@@ -170,9 +172,10 @@ const _: () = {
 unsafe extern "C" {
     fn sift_esc_init();
     fn sift_mx_lowered(s: *const CSiftMxMembers, xid: u32, keep_mode: c_int) -> u32;
-    fn sift_shm_first(name: *const c_char, reason: *const c_char) -> bool;
     fn sift_f2_pg_lw_init(lock: *mut c_void, tr: c_int);
 }
+#[allow(unused_imports)]
+use crate::pg::externs::sift_shm_first;
 
 thread_local! {
     static ESC_TXN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };

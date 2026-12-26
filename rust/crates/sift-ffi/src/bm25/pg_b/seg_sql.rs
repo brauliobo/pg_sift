@@ -34,8 +34,10 @@ use crate::flip1_bm25::walk_api::CSiftSegStats;
 use crate::guard::{host_try, opt_slice};
 
 const PG_BLCKSZ_I64: i64 = sift_abi::pg::BLCKSZ as i64;
-const SIFT_SEG_TOMB: u8 = 4;
-const SIFT_SEG_VALRUN: u8 = 5;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SEG_TOMB;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_SEG_VALRUN;
 const DF_CLASS_NAMES: [&CStr; SIFT_DF_CLASSES] = [
     c"1",
     c"2",

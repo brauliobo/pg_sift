@@ -80,21 +80,36 @@ use crate::f2::storage::abi::consts::SIFT_KEY_BYTES_MAX;
 use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
 use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
 
-const SEC_ROW_PACK: u16 = SiftSectionTag::SecRowPack as u16;
-const SEC_KEY_MARKS: u16 = SiftSectionTag::SecKeyMarks as u16;
-const SEC_ZONES: u16 = SiftSectionTag::SecZones as u16;
-const SEC_TID_INDEX: u16 = SiftSectionTag::SecTidIndex as u16;
-const SEC_TID_OFFSETS: u16 = SiftSectionTag::SecTidOffsets as u16;
-const SEC_PREAGG: u16 = SiftSectionTag::SecPreagg as u16;
-const SEC_COL_STATS: u16 = SiftSectionTag::SecColStats as u16;
-const SEC_MERGEABLE_STATS: u16 = SiftSectionTag::SecMergeableStats as u16;
-const SEC_SKIP_INDEX: u16 = SiftSectionTag::SecSkipIndex as u16;
-const SEC_VARIANT_EXC: u16 = SiftSectionTag::SecVariantExc as u16;
-const SEC_GRANULE_TSTRIDE: u16 = SiftSectionTag::SecGranuleTstride as u16;
-const SEC_TID_HASH: u16 = SiftSectionTag::SecTidHash as u16;
-const SEC_SCHEMA: u16 = SiftSectionTag::SecSchema as u16;
-const SEC_SCHEMA_DEFAULTS: u16 = SiftSectionTag::SecSchemaDefaults as u16;
-const SEC_DICTS: u16 = SiftSectionTag::SecDicts as u16;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_ROW_PACK;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_SCHEMA;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_SCHEMA_DEFAULTS;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_TID_HASH;
+#[allow(unused_imports)]
+use crate::abi::consts::SEC_TID_INDEX;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_COL_STATS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_DICTS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_GRANULE_TSTRIDE;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_KEY_MARKS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_MERGEABLE_STATS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_PREAGG;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SKIP_INDEX;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_TID_OFFSETS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_VARIANT_EXC;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_ZONES;
 
 use crate::f2::storage::compact::exec_core::hybrid_api::CHybEpochItem;
 

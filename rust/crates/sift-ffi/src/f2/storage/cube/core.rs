@@ -16,13 +16,19 @@ use sift_f2_wire::meas_mask::{SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_MEAS_WORDS};
 #[cfg(feature = "host-pg")]
 use crate::f2_store::common::{host_palloc, host_pfree};
 
-const SIFT_SCOPE_DIMS_CAP: usize = 8;
-const SIFT_SCOPE_ROLLUPS_CAP: usize = 4;
-const SIFT_SCOPE_RDIMS_CAP: usize = 6;
-const SIFT_SCOPE_DSETS_CAP: usize = 4;
-const SIFT_SCOPE_MAP_KEY_BYTES: usize = 64;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_DIMS_CAP;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_DSETS_CAP;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_MAP_KEY_BYTES;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_RDIMS_CAP;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_ROLLUPS_CAP;
 const SIFT_SCOPE_LIST_MAX: usize = 4;
-const SIFT_SCOPE_LIST_ENUM_MAX: usize = 12;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SCOPE_LIST_ENUM_MAX;
 const SIFT_SCOPE_LIST_VAL_BYTES: usize = 64;
 
 /// 128-bit integer with 8-byte alignment matching `SiftCI128_a8`.

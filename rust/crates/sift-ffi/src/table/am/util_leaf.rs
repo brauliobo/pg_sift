@@ -29,7 +29,8 @@ use crate::table::f2::leaf::{
 const RELKIND_INDEX: u8 = b'i';
 const RELKIND_PARTITIONED_INDEX: u8 = b'I';
 const SHARE_UPDATE_EXCL: i64 = 4;
-const ACCESS_SHARE: i64 = 1;
+#[allow(unused_imports)]
+use crate::abi::consts::ACCESS_SHARE;
 const ACCESS_EXCL: i64 = 8;
 const RELATION_RELATION_ID: u64 = 1259;
 const NAMESPACE_RELATION_ID: u64 = 2615;

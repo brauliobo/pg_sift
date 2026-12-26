@@ -25,13 +25,8 @@ use crate::simd_ffi::codec_kern::{
 };
 
 /// C-ABI mirror of `SiftCpu` in `src/core/cpu.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCpu {
-    pub flags: u32,
-    pub detected: i32,
-    pub active: i32,
-}
+#[allow(unused_imports)]
+pub use crate::sys::runtime::cpu_api::CSiftCpu;
 
 unsafe extern "C" {
     static sift_cpu: CSiftCpu;

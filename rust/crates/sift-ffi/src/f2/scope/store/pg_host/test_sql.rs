@@ -685,7 +685,7 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
             let stg = CScopeStorageFull {
                 base,
                 summaries: rel,
-                _pad0: 0,
+                summary_gen: 0,
                 build: ptr::null_mut(),
                 publication_cost: 0,
             };

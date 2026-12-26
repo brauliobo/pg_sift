@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                     base_rel,
                     plan,
                     i,
-                    part,
+                    part.cast(),
                     bloom,
                     vis.as_mut_ptr().cast(),
                 );

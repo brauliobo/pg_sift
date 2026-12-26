@@ -23,17 +23,18 @@ use crate::agg_core::exec::expr_str::CSiftAggCol;
 use crate::agg_core::exec::{CSiftI128, CSiftStrView, CSiftVec};
 use crate::agg1_exec_ffi::CAggAcc;
 use crate::c_host::CAbiHost;
-use crate::hll_ffi::{SiftHll, sift_hll_add};
 use crate::r3_aex_ffi::agg_abi::{
     CSiftAggCall, CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
+use crate::sys::hll::{SiftHll, sift_hll_add};
 
+#[allow(unused_imports)]
+use crate::abi::consts::SAGG_J_RANGE_SMALL;
 use crate::agg_core::consts::{
     SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_SEMI_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM,
     SIFT_AGG_SCORE_ATTNO,
 };
 use crate::agg_core::exec::consts::{AGGGEN_INIT, AGGGEN_NULL};
-const SAGG_J_RANGE_SMALL: u32 = 5;
 
 /// C-ABI mirror of `SiftAggLinear` (`src/agg/cube.h`).
 #[repr(C)]

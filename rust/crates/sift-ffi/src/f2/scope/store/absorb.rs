@@ -14,11 +14,14 @@ use super::over_core::CSiftMeasMask;
 use super::refresh_budget::CSiftF2PartDiff;
 use crate::ffi_guard;
 
-const SIFT_SMETA_DUAL_EXCL: u32 = 16384;
-const SIFT_SMETA_CODED_MEM: u32 = 2;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDCOL_IS_NULL;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_CODED_MEM;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
 use crate::f2::scope::common::SIFT_F2S_VIEW_NEW;
 use crate::f2::scope::common::SIFT_F2S_VIEW_TAKEN;
-const SIFT_CDCOL_IS_NULL: u8 = 1;
 
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]

@@ -39,7 +39,8 @@ use super::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
 
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
 const F_TO_CHAR_TIMESTAMP_TEXT: u32 = 2049;
-const BT_EQUAL_STRATEGY: u64 = 3;
+#[allow(unused_imports)]
+use crate::abi::consts::BT_EQUAL_STRATEGY;
 const SIFT_BIND_SCORE: u64 = 0x01;
 
 /* ---- 1. Periodic calendar ranges ---- */

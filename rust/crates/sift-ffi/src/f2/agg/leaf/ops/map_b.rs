@@ -32,6 +32,8 @@ use crate::f2e_f2agg_ffi::preagg_source_preds::CSiftPreaggBindLayout;
 use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
 use crate::f2::agg::consts::SAGG_SRC_ELEM;
 use crate::f2::agg::consts::SIFT_AGG_ELEM_VATT;
@@ -39,7 +41,6 @@ use crate::f2::agg::consts::SIFT_AM_PREAGG;
 use crate::f2::agg::consts::SIFT_DICT_KIND_STR;
 use crate::f2::agg::consts::SPK_STR;
 use crate::f2::agg::consts::SPO_EQ;
-const SIFT_BUDGET_WORK_MEM: i32 = 0;
 
 pub(crate) unsafe fn sift_pg_map_pgexpr_vars(
     expr: *const c_void,

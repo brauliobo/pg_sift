@@ -23,7 +23,8 @@ use crate::sys::csys::vis::{CSiftVis, SiftTidTestFn, SiftVisNextFn};
 
 use sift_abi::ffi::CItemPointerData;
 
-const PG_CACHE_LINE_SIZE: usize = 128;
+#[allow(unused_imports)]
+use crate::abi::consts::PG_CACHE_LINE_SIZE;
 
 #[repr(C)]
 #[cfg(feature = "testing")]
@@ -56,8 +57,9 @@ unsafe extern "C" {
     fn dsm_segment_handle(seg: *mut c_void) -> u32;
     fn dsm_detach(seg: *mut c_void);
     fn dsm_unpin_segment(handle: u32);
-    fn sift_shm_first(name: *const c_char, reason: *const c_char) -> bool;
 }
+#[allow(unused_imports)]
+use crate::pg::externs::sift_shm_first;
 
 use crate::r3_f1_bm_ffi::root::am::sift_col_writing;
 

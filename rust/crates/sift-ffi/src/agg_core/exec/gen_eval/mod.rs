@@ -31,9 +31,11 @@ const AGGGEN_FILE: i64 = 32;
 
 const AGGGEN_MAX_COLS: usize = SIFT_AGG_MAX_DCOLS + 1;
 const FUNC_MAX_ARGS: usize = 100;
-const RECORDOID: u32 = 2249;
+#[allow(unused_imports)]
+use crate::abi::consts::RECORDOID;
 const RECORDARRAYOID: u32 = 2287;
-pub(super) const INTERNALOID: u32 = 2281;
+#[allow(unused_imports)]
+pub(super) use crate::abi::consts::INTERNALOID;
 const AGGKIND_NORMAL: u8 = b'n';
 
 const WHY_DISTINCT: &CStr = c"DISTINCT keeps the values of a group in one sort or set";
@@ -44,14 +46,8 @@ const WHY_NO_COMBINE: &CStr = c"its partial states cannot be carried and combine
 const WHY_UNSAFE: &CStr = c"a function of it is not parallel safe";
 
 /// C-ABI mirror of `AggAcc` (`src/agg/acc.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CAggAcc {
-    pub(crate) n: i64,
-    pub(crate) v0: u64,
-    pub(crate) v1: i64,
-    pub(crate) aux: i64,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::abi::sift_types::CAggAcc;
 
 /// C-ABI mirror of `AggGenCol` (`src/agg/ag/ag.h`).
 #[repr(C)]

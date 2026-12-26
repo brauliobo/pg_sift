@@ -152,7 +152,7 @@ pub(crate) unsafe fn xlog_registered(x: *const CSiftXlog, blk: u32) -> *mut u8 {
     for i in 0..xr.n.max(0) as usize {
         // SAFETY: `xr.buf[i]` is a valid registered PG buffer.
         if unsafe { sift_f2_pg_buf_blkno(xr.buf[i]) } == blk {
-            return xr.page[i];
+            return xr.page[i].cast();
         }
     }
     ptr::null_mut()

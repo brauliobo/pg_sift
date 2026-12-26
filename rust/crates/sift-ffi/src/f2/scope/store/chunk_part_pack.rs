@@ -30,7 +30,8 @@ use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 const L1_NODE_SIZE: usize = 104;
 const L2_ROOT_SIZE: u64 = 104;
-const SIFT_L1_HAS_BLOOM: u32 = 1;
+#[allow(unused_imports)]
+use crate::f2::consts::SIFT_L1_HAS_BLOOM;
 
 /// Exact C ABI layout of `ScopeOptSubEntry` (32 bytes).
 #[repr(C)]

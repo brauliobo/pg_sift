@@ -115,15 +115,8 @@ pub(crate) struct CSiftGranuleSource {
     pub grows: *const u16,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftGranuleView {
-    _head: [u8; 16],
-    pub(crate) hdr: *const CSiftGranuleHdrPrefix,
-    _mid: [u8; 8],
-    pub(crate) dicts: *const c_void,
-    _tail: [u8; 24],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::abi::granule::CGranuleView as CSiftGranuleView;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

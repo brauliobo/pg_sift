@@ -25,9 +25,10 @@ use crate::f2::manifest::common::SIFT_PART_TAIL_VER;
 const SIFT_PART_TAIL_LEGACY_SIZE: usize = 88;
 const SIFT_PART_TAIL_SIZE: usize = 208;
 const SIFT_XL_PART_TAIL_LEGACY_SIZE: usize = 88;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_CDLA_KNOWN;
 use crate::f2::manifest::common::SIFT_COL_DELTA_ANCHOR_MAGIC;
 use crate::f2::manifest::common::SIFT_COL_DELTA_ANCHOR_VER;
-const SIFT_CDLA_KNOWN: u16 = 0x1F;
 const SIFT_L0B_FLAGS_KNOWN: u32 = 0x0F;
 
 #[repr(C)]

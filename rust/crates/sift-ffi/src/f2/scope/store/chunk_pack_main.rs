@@ -44,17 +44,28 @@ use crate::c_host::{sift_host_colz_available, sift_host_colz_bound};
 use crate::ffi_guard;
 use crate::r3_col_ffi::compress::sift_colz_compress;
 
-const SEC_SCOPE_DICT: u16 = 1026;
-const SEC_SCOPE_KEYDIR: u16 = 1032;
-const SEC_SCOPE_ENTITY_MONTH: u16 = 1039;
-const SEC_SCOPE_PART_CONTRIB: u16 = 1051;
-const SEC_SCOPE_PART_CUBES: u16 = 1053;
-const SEC_SCOPE_DSET_STREAMS: u16 = 1054;
-const SEC_SCOPE_PAIR_CKPT_V2: u16 = 1055;
-const SEC_SCOPE_MEMBER_POSTINGS: u16 = 1056;
-const SEC_SCOPE_LAZY_GROUPS: u16 = 1057;
-const SEC_SCOPE_KEY_PART_ROUTE: u16 = 1058;
-const SEC_SCOPE_OPT_DIR: u16 = 1060;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_DICT;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_DSET_STREAMS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_ENTITY_MONTH;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_KEY_PART_ROUTE;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_KEYDIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_LAZY_GROUPS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_MEMBER_POSTINGS;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_OPT_DIR;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_PAIR_CKPT_V2;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_PART_CONTRIB;
+#[allow(unused_imports)]
+use crate::f2::consts::SEC_SCOPE_PART_CUBES;
 use crate::f2::scope::common::SIFT_SCOPE_COW_TARGET_PACKED;
 const SIFT_SCOPE_COW_SAMPLE_MIN: u64 = 16 * SIFT_SCOPE_COW_TARGET_PACKED;
 use sift_abi::format::SIFT_CC_ALG_LZ4;

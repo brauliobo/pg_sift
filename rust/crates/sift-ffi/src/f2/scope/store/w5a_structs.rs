@@ -50,15 +50,8 @@ pub(crate) struct CSiftZone {
 }
 
 /// Exact C ABI mirror of `SiftChainStamp` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CChainStamp {
-    pub lsn: u64,
-    pub count: u64,
-    pub pages: u32,
-    pub _pad: u32,
-    pub max_xid: u64,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::l0::delvec::CChainStamp;
 
 /// Exact C ABI mirror of `SiftF2ScopeExcl` (32 bytes).
 #[repr(C)]
@@ -75,26 +68,12 @@ pub(crate) struct CScopeExcl {
 }
 
 /// Exact C ABI mirror of `SiftPlanPartList` (32 bytes).
-#[repr(C)]
-pub(crate) struct CPlanPartList {
-    pub _pad0: [u8; 16],
-    pub nparts: i32,
-    pub _pad1: u32,
-    pub parts: *const CSiftPartDesc,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
 /// Exact C ABI mirror of `SiftPlanSnapshot` (608 bytes).
-#[repr(C)]
-pub(crate) struct CPlanSnapshot {
-    pub _pad0: [u8; 16],
-    pub manifest_version: u64,
-    pub _pad1: [u8; 60],
-    pub npartitions: i32,
-    pub partitions: *const CSiftPartitionEntry,
-    pub partlists: *const CPlanPartList,
-    pub tails: *const CSiftPartTailView,
-    pub _tail: [u8; 496],
-}
+#[allow(unused_imports)]
+pub(crate) use crate::f2::storage::store::types::CPlanSnapshot;
 
 /// Exact C ABI mirror of `SiftF2ScopeSlot` (full 1112 bytes with all Wave 5A fields).
 #[repr(C)]
@@ -243,12 +222,8 @@ pub(crate) struct CScopeGranCube {
 }
 
 /// Exact C ABI mirror of `SiftTimeStride` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CTimeStride {
-    pub time_min: i64,
-    pub time_max: i64,
-}
+#[allow(unused_imports)]
+pub(crate) use crate::abi::sift_types::CTimeStride;
 
 /// Exact C ABI mirror of `SiftF2CachedSlabRef` (16 bytes).
 #[repr(C)]

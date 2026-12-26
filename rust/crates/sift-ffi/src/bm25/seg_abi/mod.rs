@@ -17,7 +17,8 @@ pub(crate) use crate::bm25::consts::{
     SIFT_TERM_POS,
 };
 pub(crate) const SIFT_MAX_BM25_FIELDS: usize = 16;
-pub(crate) const SIFT_SR_PINS: usize = 8;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::SIFT_SR_PINS;
 
 pub(crate) const SIFT_SEGFMT_RANKBITS: u8 = 1;
 pub(crate) const SIFT_SEGFMT_LIVEROWS: u8 = 2;

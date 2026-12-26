@@ -45,7 +45,8 @@ const SDAY_SORTED_MAX: u32 = 16;
 
 pub const SIFT_DAYBLOCK_LZ4: u8 = 1 << 0;
 pub const SIFT_DAYBLOCK_SPARSE: u8 = 1 << 1;
-pub const SIFT_DAYBLOCK_KEY_PACK: u8 = 1 << 2;
+#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_DAYBLOCK_KEY_PACK;
 pub const SIFT_DAYBLOCK_KNOWN: u8 =
     SIFT_DAYBLOCK_LZ4 | SIFT_DAYBLOCK_SPARSE | SIFT_DAYBLOCK_KEY_PACK;
 

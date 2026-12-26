@@ -89,34 +89,12 @@ impl SiftZone {
 pub(crate) use crate::abi::SiftColDef;
 
 /// C-ABI mirror of the `v` union in `SiftColValue`.
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union SiftColValUnion {
-    pub i: i64,
-    pub f: f64,
-    pub s: *const c_char,
-}
-
-impl core::fmt::Debug for SiftColValUnion {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        // SAFETY: reading raw bits as `i64` is always valid for this 8-byte union.
-        write!(f, "SiftColValUnion({:#x})", unsafe { self.i })
-    }
-}
+#[allow(unused_imports)]
+pub use crate::sys::root::col::abi::SiftColValUnion;
 
 /// C-ABI mirror of `SiftColValue` in `src/col/api/leaf.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColValue {
-    pub v: SiftColValUnion,
-    pub len: u32,
-    pub lo: i64,
-    pub isnull: bool,
-    pub overflow: bool,
-    pub xp: *const c_char,
-    pub xplen: u32,
-    pub tag: u8,
-}
+#[allow(unused_imports)]
+pub use crate::sys::root::col::abi::SiftColValue;
 
 /// C-ABI mirror of `SiftColPred` in `src/col/api/source.h`.
 #[repr(C)]

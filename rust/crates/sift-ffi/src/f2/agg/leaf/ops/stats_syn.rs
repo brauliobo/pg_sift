@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
         }
         unsafe {
             *rows.add(usize::from(n)) = p.row_ordinal;
-            *values.add(usize::from(n)) = p.val as i64;
+            *values.add(usize::from(n)) = p.val_bits as i64;
             *isnull.add(usize::from(n)) = is_nl;
         }
         n += 1;

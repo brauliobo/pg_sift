@@ -30,11 +30,16 @@ use super::pg_leaf::{
 use super::safety::planned_expr_may_raise_after_impl;
 use crate::abi::consts::RTE_RELATION;
 
-const SIFT_AGG_JF8_VATT: i32 = SIFT_AGG_JVIRT_VATT + 2 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JB_VATT: i32 = SIFT_AGG_JVIRT_VATT + 3 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JPRES_VATT: i32 = SIFT_AGG_JVIRT_VATT + 4 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JINT_VATT: i32 = SIFT_AGG_JVIRT_VATT + 6 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JMEMBER_VATT: i32 = SIFT_AGG_JVIRT_VATT + 7 * SIFT_AGG_JVIRT_SPAN;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JB_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JF8_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JINT_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_AGG_JPRES_VATT;
 
 /// Internal walker state for exact JSONB path qualification (formerly `ExactQueryCx`).
 #[repr(C)]

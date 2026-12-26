@@ -16,24 +16,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 const OFF_H_HEAP: usize = 48;
 const OFF_SS_POSSIBLE: usize = 4444;
 
-/// C-ABI mirror of `SiftStoreQuals` (`col/f2/store/scan.h`, 56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStoreQuals {
-    pub keys: *mut c_void,
-    pub nkeys: c_int,
-    pub preds: *mut c_void,
-    pub npreds: c_int,
-    pub possible: bool,
-    pub recheck: bool,
-    pub cx: *mut c_void,
-    pub nrt: c_int,
-    pub rt: *mut c_void,
-}
-
-const _: () = {
-    assert!(size_of::<CSiftStoreQuals>() == 56);
-};
+/// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/store/scan.h`, 56 bytes).
+#[allow(unused_imports)]
+pub use crate::f2::agg::preagg::core::abi::CSiftStoreQuals;
 
 #[inline]
 unsafe fn rd<T: Copy>(base: *const c_void, off: usize) -> T {
