@@ -67,27 +67,7 @@ pub(crate) fn rowbuf_values(rb: &CRowBuf, c: usize) -> u32 {
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDictsEntry {
-    pub col: u16,
-    pub nchunks: u16,
-    pub n: u32,
-    pub off: u64,
-    pub len: u64,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartCodecs {
-    pub cx: *mut c_void,
-    pub ncols: c_int,
-    pub nentries: c_int,
-    pub fsst: *mut *mut c_void,
-    pub cdict: *mut *mut c_void,
-    pub raw: *mut *mut u8,
-    pub rawlen: *mut u32,
-}
+pub use sift_pg_col::host::types::{CDictsEntry, CPartCodecs};
 
 /// C-ABI mirror of `SiftP1ColSummary` (952 bytes).
 #[repr(C)]

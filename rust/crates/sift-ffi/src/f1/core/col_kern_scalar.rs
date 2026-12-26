@@ -2,7 +2,7 @@
 //! (`src/core/simd_kern.h`, `src/core/simd_kern_int.h`), replacing `src/col/f1/kern/kern.c`.
 
 use core::ffi::c_int;
-use core::sync::atomic::{AtomicPtr, Ordering};
+use core::sync::atomic::Ordering;
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON};
 
 use crate::sys::simd::col_kern::{
@@ -14,18 +14,7 @@ use crate::sys::runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register};
 /// C-ABI mirror of `SiftCpu` in `src/core/cpu.h` (aliased to shared `CSiftCpu`).
 pub type SiftCpuC = CSiftCpu;
 
-/// Exported scalar `SiftColKernels` table (`sift_col_kernels_scalar`).
-#[unsafe(no_mangle)]
-pub static sift_col_kernels_scalar: SiftColKernels = crate::sys::simd::col_kern::COLK_SCALAR_TABLE;
-
-/// Active global column-kernel dispatch table pointer (`sift_colk`).
-///
-/// Backed by an `AtomicPtr` (identical 8-byte C pointer ABI in `.data`) so no
-/// Rust-owned `static mut` exists; `extern "C"` re-exposes the symbol as
-/// `*const SiftColKernels` for in-crate readers.
-#[unsafe(export_name = "sift_colk")]
-pub static SIFT_COLK_STORAGE: AtomicPtr<SiftColKernels> =
-    AtomicPtr::new((&raw const sift_col_kernels_scalar).cast_mut());
+pub use sift_pg_col::colk::{SIFT_COLK_STORAGE, sift_col_kernels_scalar};
 
 unsafe extern "C" {
     pub static sift_colk: *const SiftColKernels;

@@ -19,20 +19,7 @@ pub(crate) const SIFT_CPOINT_PK_BUCKET: u32 = 64;
 pub(crate) const SIFT_CPOINT_PK_RBITS: u32 = 16;
 const SIFT_CPOINT_PK_RUN: u32 = 1024;
 
-/// C-ABI mirror of `SiftCPackPar` in `src/col/f1/point.h` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCPackParC {
-    pub dense: u8,
-    pub rbits: u8,
-    pub pbits: u8,
-    pub zero0: u8,
-    pub nbuckets: u32,
-    pub kmin: i64,
-    pub pbase: u64,
-    pub pmul: u32,
-    pub zero1: u32,
-}
+pub use sift_pg_col::host::types::SiftCPackParC;
 
 #[inline]
 const fn cpoint_tid_code(key: u64) -> u64 {

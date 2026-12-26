@@ -59,14 +59,7 @@ const REL_VISIT_MERGE_DROPS: i32 = 13;
 const REL_VISIT_CLEAN_HEAPS: i32 = 14;
 const REL_VISIT_NEW_DROPS: i32 = 15;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CKeystoreNeed {
-    pub heap: *mut c_void,
-    pub relid: u32,
-    pub attno: i16,
-    pub _pad: i16,
-}
+pub use sift_pg_col::host::types::CKeystoreNeed;
 
 use crate::col::ks_host::{
     sift_ks_check_interrupts_try, sift_ks_collect_all_drop_heaps_try, sift_ks_current_subxid,

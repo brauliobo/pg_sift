@@ -43,14 +43,7 @@ pub struct CTidHashHit {
     pub granule_id: u32,
 }
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CTidHashBuild {
-    pub hdr: *mut TidHashHdr,
-    pub bkt: *mut u32,
-    pub fp: *mut u16,
-    pub pos: u64,
-}
+pub use sift_pg_col::host::types::CTidHashBuild;
 
 pub use crate::f2::storage::l0::del_ops::delete::CTidHashProbe;
 

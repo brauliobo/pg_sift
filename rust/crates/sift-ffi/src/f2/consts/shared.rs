@@ -76,7 +76,7 @@ pub const SIFT_GSTATE_DV_SETTLED: u32 = 1 << 2;
 pub const SIFT_GSTATE_EXACT_DIGEST: u32 = 1 << 3;
 pub const SIFT_GSTATE_HAS_DV: u32 = 1 << 0;
 pub const SIFT_INLINE_EXTENT_RESERVE: u32 = 256;
-pub const SIFT_IOS_SELECTIVE: i32 = 2;
+pub use sift_pg_col::host::types::SIFT_IOS_SELECTIVE;
 pub const SIFT_KEYCOL_DESC: u8 = 1;
 pub const SIFT_KEY_BYTES_MAX: usize = 40;
 pub const SIFT_KEY_SUBGRAN_ROWS: u32 = 256;

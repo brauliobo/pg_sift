@@ -26,73 +26,7 @@ use crate::f2::storage::granule::part::write::{
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
-/// Private writer state allocated in `w.cx` (matches `struct SiftPartRowsWriter`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CPartRowsWriter {
-    pub rel: *mut c_void,
-    pub part_id: u32,
-    pub part_gen: u64,
-    pub level: u16,
-    pub tier: c_int,
-    pub cx: *mut c_void,
-    pub granule_cx: *mut c_void,
-    pub inited: bool,
-    pub nc: c_int,
-    pub nrows: c_int,
-    pub ng: c_int,
-    pub gcap: c_int,
-
-    pub col_tmpl: *mut CColIn,
-    pub sort_cols: [u16; SIFT_KEY_ORDER_MAX],
-    pub sort_flags: [u8; SIFT_KEY_ORDER_MAX],
-    pub nsort: c_int,
-    pub time_cols: [c_int; SIFT_MANIFEST_TIME_COLS],
-    pub time_col: c_int,
-    pub part_flags: u32,
-    pub bulk_tail: bool,
-    pub compress_alg: u8,
-    pub admission: CPartAdmission,
-    pub has_admission: bool,
-    pub range_types: *const u32,
-
-    pub gdata: CPartBuf,
-    pub granule: CPartBuf,
-    pub range_zones: CPartBuf,
-    pub tstride: CPartBuf,
-    pub excs: CPartBuf,
-    pub vers: CPartBuf,
-
-    pub dir_buf: CPartBuf,
-    pub tix_buf: CPartBuf,
-    pub tid_end_buf: CPartBuf,
-    pub tstride_off_buf: CPartBuf,
-    pub zones_rm_buf: CPartBuf,
-    pub gstart_buf: CPartBuf,
-
-    pub dir: *mut CGranuleDesc,
-    pub tix: *mut CTidIndexEntry,
-    pub tid_end: *mut u32,
-    pub tstride_off: *mut u32,
-    pub zones_rm: *mut CZone,
-
-    pub kmin: [u8; SIFT_BOUND_BYTES],
-    pub kmax: [u8; SIFT_BOUND_BYTES],
-    pub sum: CGranuleSummaryState,
-    pub marks: *mut c_void,
-    pub daymask: *mut c_void,
-
-    pub single_rows: *const c_void,
-    pub single_memory: *mut *mut c_void,
-    pub gstart: *mut c_int,
-    pub dicts: *mut *mut c_void,
-    pub promos: *mut CColPromo,
-    pub npromo: c_int,
-    pub codecs: *mut CPartCodecs,
-    pub dictsec: CPartBuf,
-    pub pa: *mut c_void,
-    pub dl: *mut c_void,
-}
+pub use sift_pg_col::host::types::CPartRowsWriter;
 
 use crate::f2::storage::granule::part::join::inline_sec_bytes;
 

@@ -41,23 +41,7 @@ use crate::table::host_helpers::{
 // 1. C-ABI mirrors of `SiftColDef`, `SiftColSchema`, `SiftArrImg`
 // ============================================================================
 
-/// C-ABI mirror of `SiftColSchema` in `src/col/api/schema.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColSchema {
-    pub ncols: c_int,
-    pub ngroups: c_int,
-    pub contain: bool,
-    pub wide: bool,
-    pub kinds: bool,
-    pub connected: bool,
-    pub coded: bool,
-    pub scoped: bool,
-    pub cols: *mut SiftColDef,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub hash: u32,
-}
+pub use sift_pg_col::host::types::SiftColSchema;
 
 /// C-ABI mirror of `SiftArrImg` in `src/col/arr_img.h`.
 #[repr(C)]

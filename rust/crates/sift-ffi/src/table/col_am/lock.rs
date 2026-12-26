@@ -17,20 +17,7 @@ use crate::table::common::{
     raise_pg_err,
 };
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CParentKey {
-    pub table: u32,
-    pub att: i16,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CVxidConflict {
-    pub pid: c_int,
-    pub proc_number: c_int,
-    pub local_xid: u32,
-}
+pub use sift_pg_col::host::types::{CParentKey, CVxidConflict};
 
 const LOCKMODE_SHARE: c_int = 5;
 const LOCKMODE_SHARE_ROW_EXCLUSIVE: c_int = 6;

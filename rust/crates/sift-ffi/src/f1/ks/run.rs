@@ -24,27 +24,10 @@ use crate::f1::store::types::CSiftSegEntry;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-pub(crate) const VRUN_HEAD_SIZE: usize = VRunHead::WIRE_SIZE;
-pub(crate) const CDICT_HEADER_U32S: usize = 4;
+pub(crate) use sift_pg_col::host::types::{
+    CDICT_HEADER_U32S, CDictInfo, CDirSnapView, VRUN_HEAD_SIZE,
+};
 const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CDictInfo {
-    pub mcxt: *mut HostMemCtx,
-    pub n: u32,
-    pub stored_order: bool,
-    pub nbytes: usize,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CDirSnapView {
-    pub snap: *mut c_void,
-    pub segs: *const CSiftSegEntry,
-    pub nsegs: i32,
-    pub version: u32,
-}
 
 use crate::agg2_planner_ffi::col_scope_keys::sift_member_hash_bytes;
 

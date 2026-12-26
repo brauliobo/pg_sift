@@ -8,27 +8,7 @@ use sift_col_am::names_text::{NamesMode, find_option_ref, is_list_mode, rewrite_
 
 use crate::sys::root::host_alloc_in;
 
-/// Name change kind (`src/col/names.h` `SiftNameKind`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SiftNameKind {
-    Column = 0,
-    Table = 1,
-    Index = 2,
-    Schema = 3,
-}
-
-/// Name change event (`src/col/names.h` `SiftNameChange`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftNameChange {
-    pub kind: SiftNameKind,
-    pub relid: u32,
-    pub from_schema: *const c_char,
-    pub from: *const c_char,
-    pub to_schema: *const c_char,
-    pub to: *const c_char,
-}
+pub use sift_pg_col::host::types::{SiftNameChange, SiftNameKind};
 
 use crate::col::names_host::{
     sift_flip7_names_connect_text, sift_flip7_names_list_lookup_text, sift_flip7_names_pairs_text,

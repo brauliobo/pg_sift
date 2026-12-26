@@ -25,14 +25,7 @@ use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::f2::storage::granule::codes::{sift_granule_part_dict, sift_rs_cc_blob_u32};
 use crate::ffi_guard;
 
-pub type CGranuleWideVisitFn = unsafe extern "C" fn(
-    v: *const CGranuleView,
-    col: c_int,
-    row: u16,
-    pay: *const c_char,
-    len: u32,
-    arg: *mut c_void,
-) -> bool;
+pub use sift_pg_col::host::types::CGranuleWideVisitFn;
 
 #[inline]
 unsafe fn chunks_ptr(hdr: *const CGranuleHeader) -> *const CChunkRef {

@@ -1,25 +1,7 @@
 //! C-ABI FFI exports for Format 1 global-order block construction (`gorder/gorder.c`).
 
-/// C-ABI layout of PostgreSQL `StringInfoData` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct StringInfoDataC {
-    pub data: *mut core::ffi::c_char,
-    pub len: i32,
-    pub maxlen: i32,
-    pub cursor: i32,
-}
+pub use sift_pg_col::host::types::StringInfoDataC;
 
-impl Default for StringInfoDataC {
-    fn default() -> Self {
-        Self {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-        }
-    }
-}
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::ptr;

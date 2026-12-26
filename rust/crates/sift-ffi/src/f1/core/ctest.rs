@@ -32,17 +32,7 @@ pub(crate) const SIFT_CT_STRS: u32 = 9;
 
 const SIFT_CSTRSET_MIN: usize = 8;
 
-/// C-ABI mirror of `SiftColPred` in `src/col/api/source.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColPredC {
-    pub col: c_int,
-    pub op: c_int,
-    pub nvals: c_int,
-    pub vals: *const SiftColValueC,
-    pub collid: u32,
-    pub exc_pass: bool,
-}
+pub use sift_pg_col::host::types::SiftColPredC;
 
 /// C-ABI mirror of `SiftCStrSet` in `src/col/f1/ctest.c`.
 #[repr(C)]

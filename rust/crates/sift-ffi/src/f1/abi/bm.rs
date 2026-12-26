@@ -15,7 +15,7 @@ pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::BLCKSZ; // 8152
 
 pub(crate) use crate::bm25::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX};
-pub(crate) use crate::bm25::seg_abi::{SIFT_NSECTIONS, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS};
+pub(crate) use crate::bm25::seg_abi::{SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS};
 
 pub use crate::abi::consts::SIFT_SEG_SCOPE;
 pub(crate) use crate::bm25::consts::SIFT_SEG_DIRTY;
@@ -143,60 +143,12 @@ pub const SIFT_HLL_HDR: usize = 8;
 pub const SIFT_HLL_M: usize = 1 << 14;
 pub const SIFT_HLL_MAX_BYTES: usize = SIFT_HLL_HDR + SIFT_HLL_M * 6 / 8;
 
-/// C-ABI mirror of `SiftColSBRef` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftColSBRefC {
-    pub id: u32,
-    pub nrows: u32,
-    pub off: u64,
-    pub rank_base: u64,
-    pub len: u32,
-    pub pad: u32,
-}
+pub use sift_pg_col::host::types::{
+    SetsLeafC, SiftColFillC, SiftColSBRefC, SiftSectionRefC, SiftSegHeaderDataC, SuperHeaderC,
+    VersUnitC, ZoneArraysC,
+};
 
 pub use crate::col::scope::journal::SiftConnStampC;
-
-/// C-ABI mirror of `SiftColFill` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColFillC {
-    pub batch: Option<unsafe extern "C" fn(*mut SiftColFillC, *mut SiftColBatchC)>,
-    pub stamp: Option<unsafe extern "C" fn(*const SiftColFillC, c_int) -> SiftConnStampC>,
-    pub scope_journals: Option<unsafe extern "C" fn(*const SiftColFillC, c_int) -> c_int>,
-    pub scope_stamp:
-        Option<unsafe extern "C" fn(*const SiftColFillC, c_int, c_int) -> SiftConnStampC>,
-    pub end: Option<unsafe extern "C" fn(*mut SiftColFillC)>,
-}
-
-/// C-ABI mirror of `SiftSectionRef` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftSectionRefC {
-    pub off: u64,
-    pub len: u64,
-}
-
-/// C-ABI mirror of `SiftSegHeaderData` (136 bytes including trailing flex-align padding;
-/// `extents` starts at byte offset 132).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftSegHeaderDataC {
-    pub seg_gen: u64,
-    pub ndocs: u64,
-    pub sum_dl: u64,
-    pub nterms: u64,
-    pub avgdl_ref: f32,
-    pub sb_lo: u32,
-    pub sb_hi: u32,
-    pub live_first: u32,
-    pub live_npages: u32,
-    pub dictroot_n: u32,
-    pub dictroot_off: u64,
-    pub sections: [SiftSectionRefC; SIFT_NSECTIONS],
-    pub nextents: u32,
-    pub _flex_pad: u32,
-}
 
 /// Opaque storage matching `sizeof(SiftMemTracker) == 112`, `align == 8`, with `budget` at offset 24.
 #[repr(C)]
@@ -218,19 +170,6 @@ pub struct VersHeaderC {
     pub min_xid: u32,
     pub max_xid: u32,
     pub blob_bytes: u64,
-}
-
-/// C-ABI mirror of `VersUnit` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct VersUnitC {
-    pub xmin_lo: u32,
-    pub xmin_hi: u32,
-    pub cmin_hi: u32,
-    pub flags: u32,
-    pub off: u64,
-    pub xlen: u32,
-    pub clen: u32,
 }
 
 /// C-ABI mirror of `LstHeader` (24 bytes).
@@ -261,18 +200,6 @@ pub struct LstLeafC {
     pub pad: u32,
 }
 
-/// C-ABI mirror of `SuperHeader` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SuperHeaderC {
-    pub magic: u32,
-    pub fan: u32,
-    pub nsu: u32,
-    pub nleaf: u32,
-    pub cubedir_off: u64,
-    pub cube_bytes: u64,
-}
-
 /// C-ABI mirror of `SetsHeader` / `RunsHeader` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -283,37 +210,9 @@ pub struct SetsHeaderC {
     pub nsb: u32,
 }
 
-/// C-ABI mirror of `SetsLeaf` / `RunsLeaf` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SetsLeafC {
-    pub leaf: u32,
-    pub flags: u32,
-    pub dir_off: u64,
-    pub bytes: u64,
-}
-
 pub use crate::f1::core::mirror::MirrorHeaderC;
 
 pub use crate::f1::core::mirror::MirrorRangeC;
-
-/// C-ABI mirror of `ZoneArrays` (88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ZoneArraysC {
-    pub min: *const i64,
-    pub max: *const i64,
-    pub sum: *const i64,
-    pub nnull: *const u32,
-    pub nvals: *const u32,
-    pub flags: *const u32,
-    pub set: *const [u64; 4],
-    pub wmin: *const i64,
-    pub wmax: *const i64,
-    pub wbad: *const u64,
-    pub any_ovf: bool,
-    pub any_inl: bool,
-}
 
 /// Callback type for `sift_colw_on_first_unit`.
 pub type SiftColFirstUnitFn = Option<unsafe extern "C" fn(*mut c_void, *const SiftColBatchC)>;

@@ -35,7 +35,7 @@ LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
 MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
 BASELINE = "scripts/check/rust-clones.baseline"
 BASELINE_VERSION = "# rust clones baseline v1"
-ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-base", "sift-pg-bm25", "sift-pg-core", "sift-simd", "sift-shm"})
+ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-base", "sift-pg-core", "sift-pg-bm25", "sift-pg-col", "sift-simd", "sift-shm"})
 FFI_CRATE = "rust/crates/sift-ffi/"
 # In-flight consolidation wave directories owned by concurrent workers; follow-up removes self-FFI imports.
 INFLIGHT_SELF_FFI_PREFIXES = tuple(f"{FFI_CRATE}src/{d}/" for d in ("agg_core", "f1"))
@@ -426,7 +426,7 @@ def check_hygiene(tree, paths, sources):
                 print(f"{src.path}:{ln}: no-sift-abi-redecl: local #[repr(C)] struct `{name}` redeclares `sift-abi` export; import from `sift_abi::ffi`", file=sys.stderr)
                 ok = False
         for ln, name in src.extern_c_imports:
-            if name in ffi_exports and src.path.startswith((FFI_CRATE, "rust/crates/sift-pg-core/")) and not src.path.startswith(INFLIGHT_SELF_FFI_PREFIXES):
+            if name in ffi_exports and src.path.startswith((FFI_CRATE, "rust/crates/sift-pg-core/", "rust/crates/sift-pg-col/")) and not src.path.startswith(INFLIGHT_SELF_FFI_PREFIXES):
                 print(f"{src.path}:{ln}: no-self-ffi: extern \"C\" imports `{name}` which the workspace exports; call it directly via Rust module path", file=sys.stderr)
                 ok = False
     return ok

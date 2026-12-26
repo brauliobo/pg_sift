@@ -15,9 +15,9 @@ use sift_granule::cfilt::{CfKind, CfResult, CfTest};
 pub(crate) const BLOCK: u32 = 64;
 pub(crate) const SET_BITMAP_BITS: u64 = 1u64 << 18;
 #[cfg(feature = "testing")]
-pub const SIFT_CFSTAT_COUNT: usize = 9;
-#[cfg(feature = "testing")]
 pub use crate::f2::consts::SIFT_CFSTAT_PACKED_PASSES;
+#[cfg(feature = "testing")]
+pub use sift_pg_col::host::types::SIFT_CFSTAT_COUNT;
 
 /// C-ABI mirror of `SiftCfResult` in `src/col/granule/cfilt/kern.h`.
 #[repr(C)]

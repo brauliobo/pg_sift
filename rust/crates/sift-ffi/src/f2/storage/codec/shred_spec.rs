@@ -12,67 +12,9 @@ use sift_shred::{ShredNode, ShredSpec, SpecLimits, parse_spec_with_limits};
 use crate::c_host::{sift_host_alloc, sift_host_limit_get};
 use crate::ffi_guard;
 
-/// C-ABI mirror of `SiftShredColDef` in `src/col/shred/shred.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftShredColDef {
-    pub name: *const c_char,
-    pub ty: c_int,
-    pub group: c_int,
-    pub maxlen: u32,
-    pub explicit_len: bool,
-}
-
-/// C-ABI mirror of `SiftShredGroupDef` in `src/col/shred/shred.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftShredGroupDef {
-    pub name: *const c_char,
-    pub kind: c_int,
-    pub parent: c_int,
-    pub ncols: c_int,
-    pub cols: *mut c_int,
-    pub nchildren: c_int,
-    pub children: *mut c_int,
-}
-
-/// C-ABI mirror of `Member` in `src/col/shred/int.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftShredMember {
-    pub key: *mut c_char,
-    pub len: c_int,
-    pub node: *mut CSiftShredNode,
-}
-
-/// C-ABI mirror of `SiftShredNode` in `src/col/shred/int.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftShredNode {
-    pub kind: c_int,
-    pub col: c_int,
-    pub ty: c_int,
-    pub maxlen: u32,
-    pub group: c_int,
-    pub pgroup: c_int,
-    pub elem: *mut CSiftShredNode,
-    pub nmembers: c_int,
-    pub capmembers: c_int,
-    pub members: *mut CSiftShredMember,
-}
-
-/// C-ABI mirror of `SiftShredSpec` in `src/col/shred/shred.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftShredSpec {
-    pub ncols: c_int,
-    pub ngroups: c_int,
-    pub cols: *mut CSiftShredColDef,
-    pub groups: *mut CSiftShredGroupDef,
-    pub canonical: *mut c_char,
-    pub fingerprint: u64,
-    pub root: *mut CSiftShredNode,
-}
+pub use sift_pg_col::host::types::{
+    CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec,
+};
 
 unsafe fn host_alloc_zero(bytes: usize) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::default();

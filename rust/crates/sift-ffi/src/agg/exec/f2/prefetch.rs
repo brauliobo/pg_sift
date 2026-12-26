@@ -18,24 +18,7 @@ use crate::abi::consts::SIFT_PF_MIN_PAGES;
 use crate::abi::consts::SIFT_PF_SINGLE_MIN_PAGES;
 const SIFT_PF_BUDGET_PAGES: i64 = 8192;
 
-/// C-ABI mirror of `SiftPfRun` (`src/col/f2/prefetch/prefetch.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPfRun {
-    pub first: u64,
-    pub npages: u32,
-}
-
-/// C-ABI mirror of `SiftPfPlan` (`src/col/f2/prefetch/prefetch.h`, size 32).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPfPlan {
-    pub runs: *mut CSiftPfRun,
-    pub nruns: u32,
-    pub total_pages: u64,
-    pub cursor_run: u32,
-    pub cursor_page: u32,
-}
+pub use sift_pg_col::host::types::agg::{CSiftPfPlan, CSiftPfRun};
 
 /// Callback type for `SiftPfRange`.
 pub type SiftPfRangeFn =

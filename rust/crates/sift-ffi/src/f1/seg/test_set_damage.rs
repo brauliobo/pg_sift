@@ -31,22 +31,7 @@ use crate::table::col::setsum::{
     SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_PLIST, SIFT_CSET_PRES,
 };
 
-/// C-ABI result counters matching `BlobDamage` in `set_damage.c`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CBlobDamage {
-    pub blobs: i64,
-    pub kinds: [i64; 2],
-    pub intact: i64,
-    pub matching: i64,
-    pub cut: i64,
-    pub cut_accepted: i64,
-    pub named: i64,
-    pub named_accepted: i64,
-    pub damaged: i64,
-    pub accepted: i64,
-    pub missed: i64,
-}
+pub use sift_pg_col::host::types::CBlobDamage;
 
 pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
 

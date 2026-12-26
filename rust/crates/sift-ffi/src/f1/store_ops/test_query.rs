@@ -40,20 +40,7 @@ const TEST_NOVET: c_int = 2;
 const TEST_POINT_LAZY: c_int = 32;
 use crate::f1::consts::SIFT_COLZ_JNULL;
 
-/// Host callbacks from `col_f1_test_c.c` for PG datum parsing & holdoff check.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct QueryTestCbs {
-    pub parse_special: unsafe extern "C" fn(
-        def: *const SiftColDef,
-        tok: *const c_char,
-        val_out: *mut SiftColValueC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus,
-    pub value_lanes: unsafe extern "C" fn(def: *const SiftColDef) -> c_int,
-    pub check_holdoff: unsafe extern "C" fn(after: bool, err: *mut SiftErrBuf) -> SiftStatus,
-    pub dict_str_hash: unsafe extern "C" fn(dict: *const SiftColDictC, code: u32) -> u64,
-}
+pub use sift_pg_col::host::types::QueryTestCbs;
 
 fn qt_put<const N: usize>(
     rsi: *mut c_void,

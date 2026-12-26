@@ -37,75 +37,9 @@ use crate::col::shred::abi::SIFT_SHRED_NO_KEY;
 #[unsafe(no_mangle)]
 pub static sift_test_col_no_present: AtomicBool = AtomicBool::new(false);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-enum LeafKind {
-    RootCol = 0,
-    Group = 1,
-    ChildCol = 2,
-    MapKey = 3,
-    Present = 4,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct ShredLeaf {
-    def: SiftColDef,
-    kind: LeafKind,
-    col: c_int,
-    group: c_int,
-}
-
-#[repr(C)]
-struct ShredAttr {
-    name: *mut c_char,
-    attno: c_int,
-    n: c_int,
-    leaf: *mut ShredLeaf,
-    array: bool,
-    base: c_int,
-    image: bool,
-}
-
-/// Opaque JSONB/array shredding adapter (`src/col/pg.h` `SiftColShredAdapter`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftColShredAdapter {
-    spec: *mut c_void,
-    sh: *mut c_void,
-    mcxt: *mut HostMemCtx,
-    keep_payloads: bool,
-    natts: c_int,
-    attr: *mut ShredAttr,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct SpecColInfo {
-    pub(crate) name: *const c_char,
-    pub(crate) shred_type: c_int,
-    pub(crate) group: c_int,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct SpecGroupInfo {
-    pub(crate) name: *const c_char,
-    pub(crate) kind: c_int,
-    pub(crate) ncols: c_int,
-    pub(crate) cols: *const c_int,
-}
-
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct SlotData {
-    pub(crate) state: u8,
-    pub(crate) tag: u8,
-    pub(crate) val_i: i64,
-    pub(crate) val_f: f64,
-    pub(crate) str_off: u32,
-    pub(crate) str_len: u32,
-}
+pub use sift_pg_col::host::types::SiftColShredAdapter;
+use sift_pg_col::host::types::{LeafKind, ShredAttr, ShredLeaf};
+pub(crate) use sift_pg_col::host::types::{SlotData, SpecColInfo, SpecGroupInfo};
 
 unsafe fn sift_shred_reset_keys(sh: *mut c_void) {
     unsafe { crate::col::shred::exports::sift_shred_reset_keys(sh.cast()) }

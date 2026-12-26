@@ -29,56 +29,11 @@ use crate::f2::storage::abi::granule::{
 use crate::shred::SiftLikeNeedle;
 use crate::sys::simd::agg_kern::SiftStrView;
 
-/// Exact C-ABI mirror of `SiftColDef` (`src/col/api/leaf.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CR3ColDef {
-    pub id: i16,
-    pub parent: i16,
-    pub kind: u8,
-    pub store: u8,
-    pub flags: u16,
-    pub attno: i16,
-    pub col_type: u8,
-    pub _pad0: [u8; 5],
-    pub path: *const c_char,
-    pub scale: u8,
-    pub lanes: u8,
-    pub lane: u8,
-    pub _pad1: [u8; 5],
-    pub name: *const c_char,
-}
-
-/// Exact C-ABI mirror of `SiftDictPredCache` (`src/col/granule/filter.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CR3DictPredCache {
-    pub dict_n: u32,
-    pub n_matches: u32,
-    pub n_maybe: u32,
-    pub min_match: u32,
-    pub max_match: u32,
-    pub is_contiguous: bool,
-    pub is_all: bool,
-    pub _pad0: u16,
-    pub nwords64: u32,
-    pub _pad1: u32,
-    pub bits: *mut u64,
-    pub maybe_bits: *mut u64,
-}
-
-/// Exact C-ABI mirror of `SiftDictEnc` (`src/col/granule/granule.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CR3DictEnc {
-    pub n: u32,
-    pub _pad0: u32,
-    pub p: *mut *const c_char,
-    pub len: *mut u32,
-    pub row_codes: *mut u32,
-    pub nrows: c_int,
-    pub _pad1: c_int,
-}
+pub use sift_pg_col::host::types::{
+    CArena, CArenaErr, CArenaScope, CArrayLayout, CCTest, CCfiltPred, CFsstHashSlot, CFsstNeedle,
+    CFsstPredCache, CGranVecCursor, CR3ColDef, CR3DictEnc, CR3DictPredCache, CSiftVec, CStrMemo,
+    CStrMemoEnt, CStrOwn, CVariantExcEntry, CVariantExcStream, SIFT_STR_MEMO_MAX,
+};
 
 #[inline]
 pub(crate) fn col_in_key_leaf(col: &CColIn) -> bool {
@@ -283,8 +238,6 @@ pub use crate::f2::consts::SIFT_MASK_ALL_ONE;
 
 pub use crate::f2::consts::SIFT_MASK_BITS;
 
-pub const SIFT_STR_MEMO_MAX: usize = 8;
-
 pub use crate::f2::consts::SIFT_CFSTAT_PACKED_PASSES;
 pub const SIFT_CFSTAT_FULL_DECODED_ARRAYS: c_int = 1;
 pub const SIFT_CFSTAT_BLOCKS_TOUCHED: c_int = 2;
@@ -360,28 +313,6 @@ pub struct CCcInfo {
     pub _pad2: u32,
 }
 
-/// C-ABI mirror of `SiftVariantExcEntry` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CVariantExcEntry {
-    pub row_idx: u16,
-    pub kind: u8,
-    pub reserved: u8,
-    pub payload_off: u32,
-}
-
-/// C-ABI mirror of `SiftVariantExcStream` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CVariantExcStream {
-    pub n_entries: u16,
-    pub pad: u16,
-    pub payload_bytes: u32,
-    pub exc_mask: *const u64,
-    pub entries: *const CVariantExcEntry,
-    pub payload_buf: *const u8,
-}
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CKeyPresentHdr {
@@ -427,21 +358,6 @@ impl Default for CAlpRd {
     }
 }
 
-/// C-ABI mirror of `SiftStrOwn` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStrOwn {
-    pub a: [*mut c_void; 3],
-}
-
-impl Default for CStrOwn {
-    fn default() -> Self {
-        Self {
-            a: [core::ptr::null_mut(); 3],
-        }
-    }
-}
-
 /// C-ABI mirror of `SiftChunkSplice` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -461,148 +377,6 @@ pub struct CChunkSplices {
     pub bytes: u64,
 }
 
-/// C-ABI mirror of `SiftGranVecCursor` (272 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranVecCursor {
-    pub chunk: CChunk,
-    pub vtype: c_int,
-    pub _pad0: c_int,
-    pub cx: *mut c_void,
-    pub open: bool,
-    pub prepared: bool,
-    pub windowed: bool,
-    pub keyp_const: u8,
-    pub rank_word: c_int,
-    pub rank_sum: c_int,
-    pub keyp_idx: u32,
-    pub cc: *mut c_void,
-    pub dict: CGranuleDict,
-    pub dict_ready: bool,
-    pub _pad1: [u8; 7],
-    pub dict_codes: *mut u32,
-    pub alp_all: *mut f64,
-    pub str_p: *mut *const c_char,
-    pub str_len: *mut u32,
-    pub str_own: CStrOwn,
-    pub exc: *mut CVariantExcStream,
-    pub exc_mask_own: *mut u64,
-    pub num: *mut c_void,
-    pub batch_p: *mut *const c_char,
-    pub batch_len: *mut u32,
-}
-
-/// C-ABI mirror of `SiftVec` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVec {
-    pub data: *mut c_void,
-    pub valid: *mut u64,
-    pub sel: *mut u16,
-    pub len: u16,
-    pub all_valid: bool,
-    pub dense: bool,
-    pub vtype: c_int,
-    pub scale: i16,
-    pub _pad0: [u8; 6],
-    pub dict: *const c_void,
-    pub nan: *const u64,
-    pub typid: u32,
-    pub typlen: i16,
-    pub typbyval: bool,
-    pub _pad1: u8,
-}
-
-/// C-ABI mirror of `SiftArrayLayout` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CArrayLayout {
-    pub n_parents: u32,
-    pub n_elems: u32,
-    pub block_elem_off: *const u32,
-    pub lengths: *const u32,
-    pub offsets: *const u32,
-}
-
-/// C-ABI mirror of `SiftFsstNeedle` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CFsstNeedle {
-    pub enc: *mut u8,
-    pub elen: u32,
-    pub raw: u32,
-}
-
-/// C-ABI mirror of `SiftFsstHashSlot` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CFsstHashSlot {
-    pub hash: u32,
-    pub idx: u32,
-}
-
-/// C-ABI mirror of `SiftFsstPredCache` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CFsstPredCache {
-    pub fsst: *const c_void,
-    pub n: c_int,
-    pub _pad0: c_int,
-    pub needles: *mut CFsstNeedle,
-    pub min_elen: u32,
-    pub max_elen: u32,
-    pub len_mask: u64,
-    pub has_long: bool,
-    pub _pad1: [u8; 7],
-    pub ht: *mut CFsstHashSlot,
-    pub ht_mask: u32,
-    pub _pad2: u32,
-}
-
-/// C-ABI mirror of `SiftCTest` (144 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CCTest {
-    pub kind: c_int,
-    pub _pad0: c_int,
-    pub lo: i64,
-    pub hi: i64,
-    pub set: *const i64,
-    pub nset: u32,
-    pub chain: bool,
-    pub _pad1: [u8; 3],
-    pub chain_c: u64,
-    pub chain_flip: u64,
-    pub chain_bmin: u64,
-    pub chain_bmax: u64,
-    pub lut: *const u64,
-    pub lutbits: u32,
-    pub _pad2: u32,
-    pub fold: [u64; 4],
-    pub fold_valid: bool,
-    pub _pad3: [u8; 7],
-    pub pred: *const CColPred,
-    pub strset: *const c_void,
-}
-
-/// C-ABI mirror of `SiftCfiltPred` (192 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CCfiltPred {
-    pub def: *const CR3ColDef,
-    pub pred: *const CColPred,
-    pub nulltest: bool,
-    pub key_exists: bool,
-    pub numeric: bool,
-    pub _pad0: [u8; 5],
-    pub ct: CCTest,
-    pub str_flag: bool,
-    pub utf8_ic: bool,
-    pub _pad1: [u8; 6],
-    pub part: *const CR3DictPredCache,
-    pub fsst_part: *const CFsstPredCache,
-}
-
 /// C-ABI mirror of `SiftCfTest` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -619,61 +393,8 @@ pub struct CCfTest {
     pub _pad2: u32,
 }
 
-/// C-ABI mirror of `SiftStrMemoEnt` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStrMemoEnt {
-    pub rec: *const c_char,
-    pub col: c_int,
-    pub _pad0: c_int,
-    pub offs: *const u32,
-    pub bytes: *const c_char,
-    pub live: *const u64,
-}
-
-/// C-ABI mirror of `SiftStrMemo` (336 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStrMemo {
-    pub cx: *mut c_void,
-    pub n: c_int,
-    pub _pad0: c_int,
-    pub e: [CStrMemoEnt; SIFT_STR_MEMO_MAX],
-}
-
-/// C-ABI mirror of `SiftArena` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CArena {
-    pub base: *mut u8,
-    pub cap: usize,
-    pub used: usize,
-    pub high_water: usize,
-}
-
-/// C-ABI mirror of `SiftErr` (120 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CArenaErr {
-    pub code: c_int,
-    pub arg0: u32,
-    pub arg1: u32,
-    pub _pad0: u32,
-    pub hint: *const c_char,
-    pub msg: [c_char; 96],
-}
-
-/// C-ABI mirror of `SiftScope` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CArenaScope {
-    pub arena: *mut CArena,
-    pub err: *mut CArenaErr,
-    pub prev: *mut CArenaScope,
-    pub jmp: *mut c_void,
-}
-
-pub use crate::col::gran::host::{
+pub use crate::f2::storage::root::stor_pg::sift_r3_cf_cc_note;
+pub use crate::r3_col_ffi::gran_host::{
     sift_r3_alloc_aligned, sift_r3_alp_put_try, sift_r3_arena_enter, sift_r3_arena_fill_err,
     sift_r3_arena_leave, sift_r3_arena_scoped, sift_r3_bytes_to_bits,
     sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_cfilt_shm_ensure,
@@ -682,7 +403,6 @@ pub use crate::col::gran::host::{
     sift_r3_f2_str_verdict_try, sift_r3_fsst_put_table_try, sift_r3_granule_part_dict_try,
     sift_r3_mask_to_sel16, sift_r3_memo_owns, sift_r3_part_buf_append, sift_r3_sb_char,
 };
-pub use crate::f2::storage::root::stor_pg::sift_r3_cf_cc_note;
 
 unsafe extern "C" {
     #[link_name = "sift_cfstr_memo_active"]

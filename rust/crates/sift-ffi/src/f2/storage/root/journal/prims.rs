@@ -101,14 +101,7 @@ pub struct CJournalDirty {
     pub map_hashes: CConnKeys,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CJournalIdentity {
-    pub status: c_int,
-    pub attnum: i16,
-    pub unique_oid: u32,
-    pub bound_attnum: i16,
-}
+pub use sift_pg_col::host::types::CJournalIdentity;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]

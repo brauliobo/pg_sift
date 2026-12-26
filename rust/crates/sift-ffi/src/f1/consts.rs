@@ -20,7 +20,11 @@ pub const SIFT_PAGE_SPECIAL_SIZE: usize = 16;
 pub const MAX_HEAP_TUPLES_PER_PAGE: u32 = 291;
 pub const SIFT_COL_UNIT_MAX_ROWS: u32 = (SIFT_SB_PAGES as u32) * MAX_HEAP_TUPLES_PER_PAGE;
 pub const SIFT_COL_PAD: usize = 64;
-pub const SIFT_COL_DICT_MAX_ENTRY: u32 = 255;
+pub use sift_pg_col::host::types::{
+    MAINT_HALF, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX, SIFT_COL_DICT_MAX_ENTRY,
+    SIFT_CONN_MAX_CONNECTIONS, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS,
+    SIFT_PAGG_MAX_ROLLUPS,
+};
 pub const SIFT_SCAN_INLINE: i32 = 0;
 
 pub const COLU_MAGIC: u32 = 0x554C_4F43;
@@ -55,7 +59,6 @@ pub const BT_LESS: c_int = 1;
 pub const CASHOID: u32 = 790;
 pub use crate::abi::consts_shared::INDEX_MAX_KEYS;
 pub(crate) use crate::table::col::dict_ser::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
-pub const MAINT_HALF: f64 = 0.5;
 pub const MAX_GENERIC_XLOG_PAGES: usize = 4;
 pub const MIRROR_MAGIC: u32 = 0x3152_524D;
 pub use crate::abi::consts_shared::PG_ERROR;
@@ -69,7 +72,6 @@ pub const SF1P_NULL: c_int = 0;
 pub const SF1V_SOME: c_int = 1;
 pub use crate::abi::consts_shared::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO};
 pub const SIFT_CAGG_SUMSQ_OVF: u32 = 1;
-pub const SIFT_CGORD_CAP: usize = 1032;
 pub use crate::table::col::gorder_read::{SIFT_CGORD_COMPACT, SIFT_CGORD_STR_MAX};
 pub use crate::table::col::gorder_seek::{SIFT_CGORD_POS, SIFT_CGORD_SEEK};
 pub const SIFT_COLL_CODE: c_int = 3;
@@ -80,14 +82,12 @@ pub const SIFT_COLO_NOACL: u32 = 8;
 pub const SIFT_COLO_POINTS: u32 = 16;
 pub const SIFT_COLO_POINT_ROWS: u32 = 64;
 pub const SIFT_COLSRC_MAX_LEAVES: usize = 128;
-pub const SIFT_COL_CUT_MAX: usize = 4;
 pub const SIFT_COL_FORMAT_KEYED: u8 = 17;
 pub const SIFT_COL_FORMAT_KINDS: u16 = 6;
 pub const SIFT_COL_FORMAT_PRESENCE: c_int = 15;
 pub const SIFT_COL_FORMAT_TAGS: c_int = 4;
 pub const SIFT_COL_IDXPAD: usize = 16;
 pub const SIFT_COL_META_FLAG: u32 = 65536;
-pub const SIFT_CONN_MAX_CONNECTIONS: usize = 8;
 pub use crate::abi::consts_shared::SIFT_CONN_OK;
 pub(crate) use crate::table::col::gorder_seek::SIFT_CPOINT_TID_MAXOFF;
 pub(crate) use crate::table::col::point::{SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST};
@@ -108,10 +108,6 @@ pub const SIFT_MERGE_FANIN: c_int = 8;
 pub const SIFT_META_OFF_ANALYZER_HASH: usize = 16;
 pub const SIFT_META_OFF_FLAGS: usize = 20;
 pub const SIFT_PAGG_CAL: c_int = 128;
-pub const SIFT_PAGG_MAX_DIMS: usize = 16;
-pub const SIFT_PAGG_MAX_MEAS: usize = 8;
-pub const SIFT_PAGG_MAX_RDIMS: usize = 6;
-pub const SIFT_PAGG_MAX_ROLLUPS: usize = 8;
 pub const SIFT_ROWFILE_BLOCK_MAX: usize = 32768;
 pub const SIFT_ROWFILE_BLOCK_MIN: usize = 1024;
 pub const SIFT_ROWS_FILE: c_int = 1;

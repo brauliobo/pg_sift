@@ -468,16 +468,7 @@ pub extern "C" fn sift_rs_f2b_btree_memo_inval(hashvalue: u32) {
     });
 }
 
-/// Candidate descriptor for `pair_index` (`col/scope/decl.c`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPairBtreeCand {
-    pub oid: u32,
-    pub ok: bool,
-    pub named: bool,
-    pub has_pred: bool,
-    pub is_unique: bool,
-}
+pub use sift_pg_col::host::types::CPairBtreeCand;
 
 /// Ranks pair btree candidates (`pair_index` in `col/scope/decl.c`).
 /// Returns status code: 0=Selected (`*oid_out`), 1=NamedNotValid, 2=NamedNotFound,

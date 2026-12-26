@@ -24,14 +24,7 @@ use crate::table::common::SIFT_XSTAT_COMMITTED;
 
 pub use crate::table::col_delta_abi::CSiftColDeltaWatch;
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub(super) struct MapKey {
-    pub(super) part_id: u64,
-    pub(super) part_gen: u64,
-    pub(super) loc: RelFileLocator,
-    pub(super) granule: u32,
-    pub(super) mvcc: bool,
-}
+pub(super) use sift_pg_col::host::types::MapKey;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct MapWriters {

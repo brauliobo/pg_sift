@@ -27,7 +27,6 @@ pub(crate) use super::pg_host::{
 };
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
 
 pub(crate) use sift_abi::ffi::CSiftExtent;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -51,44 +50,6 @@ pub(crate) use crate::f2::storage::abi::base::CPartHeaderData;
 pub(crate) use crate::f2::storage::abi::structs::CSiftPart;
 
 pub(crate) use crate::f2::storage::granule::part::write_abi::CSecInput;
-
-impl CSecInput {
-    #[inline]
-    pub(crate) fn from_bytes(tag: u16, data: *const c_void, len: u64) -> Self {
-        Self {
-            tag,
-            flags: 1,
-            _pad0: 0,
-            data,
-            len,
-            inline_in_header: false,
-            _pad1: [0; 7],
-            fill: None,
-            fill_arg: ptr::null_mut(),
-        }
-    }
-
-    #[inline]
-    pub(crate) fn from_fill(
-        tag: u16,
-        flags: u16,
-        len: u64,
-        fill: unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char),
-        fill_arg: *mut c_void,
-    ) -> Self {
-        Self {
-            tag,
-            flags,
-            _pad0: 0,
-            data: ptr::null(),
-            len,
-            inline_in_header: false,
-            _pad1: [0; 7],
-            fill: Some(fill),
-            fill_arg,
-        }
-    }
-}
 
 /// Exact C ABI mirror of `SiftPartMove` (40 bytes).
 pub(crate) use crate::f2::storage::part::base::format_abi::CPartMove as CSiftPartMove;

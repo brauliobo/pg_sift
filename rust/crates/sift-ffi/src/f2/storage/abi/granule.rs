@@ -63,159 +63,18 @@ pub use sift_abi::ffi::CStringInfoData;
 
 pub use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 
-/// C-ABI mirror of `SiftGranuleHeader` (16 bytes before flexible `chunks[]`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CGranuleHeader {
-    pub magic: u32,
-    pub nrows: u16,
-    pub nchunks: u16,
-    pub _pad: [u32; 2],
-}
-
-pub type CLoadDictFn = Option<
-    unsafe extern "C" fn(
-        rel: *mut c_void,
-        part: *const c_void,
-        col: c_int,
-        kind: c_int,
-    ) -> *const CGranulePartDict,
->;
-
-/// C-ABI mirror of `SiftPartDict` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranulePartDict {
-    pub col: u16,
-    pub kind: u8,
-    pub _pad0: u8,
-    pub n: u32,
-    pub off: *const u32,
-    pub bytes: *const c_char,
-    pub fsst: *const c_void,
-    pub _tail: *const c_void,
-}
-
-pub use crate::f2::storage::granule::part::CPartDicts;
-
-/// C-ABI mirror of `SiftGranuleView` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleView {
-    pub rec: *const c_char,
-    pub len: u32,
-    pub _pad: u32,
-    pub hdr: *const CGranuleHeader,
-    pub chunks: *const *const c_char,
-    pub dicts: *const CPartDicts,
-    pub dict_rel: *mut c_void,
-    pub dict_part: *const c_void,
-    pub load_dict: CLoadDictFn,
-}
-
-/// C-ABI mirror of `SiftExcHeader` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CExcHeader {
-    pub n_entries: u16,
-    pub flags: u16,
-    pub payload_bytes: u32,
-}
+pub use sift_pg_col::host::types::{
+    CChunk, CChunkOpts, CExcHeader, CExcReader, CFrameRef, CFsstChunk, CGranuleHeader, CGranuleIn,
+    CGranulePartDict, CGranuleView, CLoadDictFn, CPartDicts, CPromoPrefix, CZone,
+};
 
 /// C-ABI mirror of `SiftVariantExcEntry` (8 bytes).
 pub use crate::f2::storage::abi::granule_gp::CVariantExcEntry;
-
-/// C-ABI mirror of `SiftChunk` (88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CChunk {
-    pub ref_: *const CChunkRef,
-    pub view: *const CGranuleView,
-    pub idx: c_int,
-    pub enc: u16,
-    pub owned: u8,
-    pub _pad0: u8,
-    pub _raw: *mut c_void,
-    pub validity: *const u8,
-    pub exc: *const CExcHeader,
-    pub _f48: *mut c_void,
-    pub _f56: *mut c_void,
-    pub body: *const c_char,
-    pub body_len: u32,
-    pub nrows: c_int,
-    pub nnonnull: c_int,
-    pub _pad1: u32,
-}
 
 /// C-ABI mirror of `SiftGranuleDict` (40 bytes).
 pub use crate::abi::sift_types::SiftGranuleDict as CGranuleDict;
 
 pub use crate::abi::sift_types::CSiftStrCell as CStrCell;
-
-/// C-ABI mirror of `SiftFrameRef` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CFrameRef {
-    pub frame: u32,
-    pub row: u16,
-    pub _pad: u16,
-}
-
-/// C-ABI mirror of `SiftGranuleIn` (96 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleIn {
-    pub nrows: c_int,
-    pub ncols: c_int,
-    pub tid: *const u64,
-    pub cols: *const CColIn,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub row_base: u64,
-    pub all_frozen: bool,
-    pub _pad0: [u8; 3],
-    pub compress_alg: c_int,
-    pub tier: c_int,
-    pub _pad1: u32,
-    pub dicts: *const *const CDictEnc,
-    pub part_fsst: *const *const c_void,
-    pub part_cdict: *const *const c_void,
-    pub framed: bool,
-    pub framed_large: bool,
-    pub _pad2: [u8; 6],
-}
-
-/// C-ABI mirror of `SiftChunkOpts` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CChunkOpts {
-    pub tier: c_int,
-    pub alg: c_int,
-    pub dict: *const CDictEnc,
-    pub fsst: *const c_void,
-    pub cdict: *const c_void,
-    pub framed: bool,
-    pub framed_large: bool,
-    pub _pad: [u8; 6],
-}
-
-/// C-ABI mirror of `SiftFsstChunk` (80 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CFsstChunk {
-    pub t: *const c_void,
-    pub own: *mut c_void,
-    pub lens: *mut c_void,
-    pub coded: *const u8,
-    pub coded_bytes: u32,
-    pub raw_bytes: u32,
-    pub clen: *mut i64,
-    pub off: *mut u32,
-    pub checkpoint: *const u32,
-    pub frame_ready: u64,
-    pub all_offsets: bool,
-    pub _pad: [u8; 7],
-}
 
 /// C-ABI mirror of `SiftColPromo` (8 bytes).
 #[repr(C)]
@@ -227,38 +86,6 @@ pub struct CPromoSpec {
     pub param: u8,
     pub orig_tag: u8,
     pub _pad: u16,
-}
-
-/// C-ABI mirror of `SiftPromoPrefix` (34 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPromoPrefix {
-    pub plen: u8,
-    pub min_digits: u8,
-    pub prefix: [u8; 32],
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CZone {
-    pub min: i64,
-    pub max: i64,
-    pub nnull: u32,
-    pub flags: u32,
-}
-
-/// C-ABI mirror of `SiftExcReader` (128 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CExcReader {
-    pub chunk: CChunk,
-    pub entries: *const CVariantExcEntry,
-    pub payloads: *const c_char,
-    pub mask: *const u64,
-    pub n_entries: u32,
-    pub cursor: u32,
-    pub open: bool,
-    pub _pad: [u8; 7],
 }
 
 const _: () = assert!(core::mem::size_of::<CStringInfoData>() == 24);

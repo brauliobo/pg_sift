@@ -51,24 +51,7 @@ pub const SIFT_WIDE_FORMAT_VER: u16 = 3;
 
 pub use crate::f2::storage::abi::base::CSecDirEntry;
 
-/// C-ABI mirror of `SiftBlockReq` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CBlockReq {
-    pub blkno: u32,
-    pub logical_page: u32,
-    pub slice_first: u32,
-    pub slice_count: u32,
-}
-
-/// C-ABI mirror of `SiftCopySlice` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCopySlice {
-    pub page_off: u16,
-    pub len: u16,
-    pub dst_off: u32,
-}
+pub use sift_pg_col::host::types::{CBlockReq, CCopySlice};
 
 /// C-ABI mirror of `SiftSecDecoded` (24 bytes).
 #[repr(C)]

@@ -38,53 +38,17 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
 };
 pub const SIFT_ZSTD_DICT_MIN_BYTES: u64 = 1024;
-
-pub use crate::f2::consts::SIFT_ZSTD_DICT_MAX_BYTES;
-pub use crate::f2::storage::abi::consts::{
-    SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_PART_F24_COMPACT_VERS,
-};
-pub const SIFT_IOS_FULL_SEQ: c_int = 0;
+#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_FRAME_ROWS;
-pub use crate::f2::storage::abi::consts::{SIFT_ENC_FRAMED, SIFT_IOS_SELECTIVE};
+pub use crate::f2::consts::SIFT_ZSTD_DICT_MAX_BYTES;
+pub use crate::f2::storage::abi::consts::SIFT_ENC_FRAMED;
+pub use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
+pub use crate::f2::storage::abi::consts::SIFT_GDESC_SINGLE_XACT;
+pub use crate::f2::storage::abi::consts::SIFT_IOS_SELECTIVE;
+pub use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
+pub use sift_pg_col::host::types::part::{CLazyGranule, CPartDict, CPartDicts, SIFT_IOS_FULL_SEQ};
 
 pub use crate::f2::storage::codec::p1::CDictsEntry;
-
-/// C-ABI mirror of `SiftPartDict` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartDict {
-    pub col: u16,
-    pub kind: u8,
-    pub _pad: u8,
-    pub n: u32,
-    pub off: *mut u32,
-    pub bytes: *mut c_char,
-    pub fsst: *mut c_void,
-    pub zstd_ddict: *mut c_void,
-}
-
-/// C-ABI mirror of `SiftPartDicts` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartDicts {
-    pub n: c_int,
-    pub _pad: c_int,
-    pub d: *mut CPartDict,
-    pub dir: *mut CDictsEntry,
-}
-
-/// C-ABI mirror of `SiftLazyGranule` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CLazyGranule {
-    pub part: *const c_void,
-    pub gd: CGranuleDesc,
-    pub rec: *mut c_char,
-    pub loaded: *mut bool,
-    pub base: u64,
-    pub prefix_len: u32,
-    pub nchunks: u32,
-}
 
 pub use crate::f2::storage::abi::base::CRowVer;
 

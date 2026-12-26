@@ -4,7 +4,7 @@
 
 use crate::guard::opt_slice;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::hash::{SIFT_FMIX64_A, SIFT_FMIX64_B, SIFT_XXP64_2, SIFT_XXP64_3, SIFT_XXP64_5};
 
@@ -23,77 +23,7 @@ const DICT_HASH_AFTER: u32 = 8;
 const DICT_HASH_AFTER_SHARED: u32 = 1;
 const DICT_ORDER_ROWS: u64 = 4;
 
-/// C-ABI mirror of `SiftColValue` in `src/col/api/leaf.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColValueC {
-    pub v: usize,
-    pub len: u32,
-    pub lo: i64,
-    pub isnull: bool,
-    pub overflow: bool,
-    pub xp: *const c_char,
-    pub xplen: u32,
-    pub tag: u8,
-}
-
-impl SiftColValueC {
-    #[inline]
-    pub fn as_str_ptr(&self) -> *const u8 {
-        self.v as *const u8
-    }
-}
-
-/// C-ABI mirror of `SiftCDictLook` in `src/col/api/predicate.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCDictLookC {
-    pub find: unsafe extern "C" fn(look: *const SiftCDictLookC, s: *const c_char, len: u32) -> i64,
-    pub match_fn: unsafe extern "C" fn(
-        look: *const SiftCDictLookC,
-        op: c_int,
-        c: *const SiftColValueC,
-        nvals: c_int,
-        lut: *mut u64,
-    ) -> u32,
-    pub str_fn: unsafe extern "C" fn(
-        look: *const SiftCDictLookC,
-        code: u32,
-        len: *mut u32,
-    ) -> *const c_char,
-}
-
-/// C-ABI mirror of `SiftCDict` in `src/col/api/predicate.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCDictC {
-    pub mcxt: *mut HostMemCtx,
-    pub n: u32,
-    pub cap: u32,
-    pub off: *mut u32,
-    pub bytes: *mut u8,
-    pub nbytes: usize,
-    pub bytescap: usize,
-    pub slots: *mut u64,
-    pub nslots: u32,
-    pub finds: u32,
-    pub tests: u32,
-    pub orows: u64,
-    pub sorted: *mut u32,
-    pub built: Option<unsafe extern "C" fn(d: *mut SiftCDictC, arg: *mut c_void)>,
-    pub built_arg: *mut c_void,
-    pub blocked: bool,
-    pub stored_order: bool,
-    pub look: *const SiftCDictLookC,
-    pub rows: *mut u32,
-    pub hashed: bool,
-    pub packperm: bool,
-    pub leaf1: c_int,
-    pub leaf: *const SiftColDef,
-    pub scan: bool,
-    pub lz4_blocks: bool,
-    pub tsig: bool,
-}
+pub use sift_pg_col::host::types::{SiftCDictC, SiftCDictLookC, SiftColDictC, SiftColValueC};
 
 /// C-ABI mirror of `SiftCSorted` in `src/col/api/predicate.h`.
 #[repr(C)]
@@ -102,27 +32,6 @@ pub struct SiftCSortedC {
     pub n: u32,
     pub str_fn: unsafe extern "C" fn(ctx: *const c_void, pos: u32, len: *mut u32) -> *const c_char,
     pub ctx: *const c_void,
-}
-
-/// C-ABI mirror of `SiftColDict` in `src/col/api/source.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColDictC {
-    pub n: u32,
-    pub off: *const u32,
-    pub bytes: *const c_char,
-    pub id: u64,
-    pub order: Option<unsafe extern "C" fn(octx: *const c_void, rows: u64) -> *const u32>,
-    pub octx: *const c_void,
-    pub get: Option<
-        unsafe extern "C" fn(
-            gctx: *const c_void,
-            code: u32,
-            len: *mut u32,
-            buf: *mut c_char,
-        ) -> *const c_char,
-    >,
-    pub gctx: *const c_void,
 }
 
 #[inline]

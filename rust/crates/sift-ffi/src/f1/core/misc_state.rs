@@ -14,32 +14,7 @@ use sift_f1_store::wire::SiftBound;
 
 pub use crate::f1::core::order_bound::SiftBoundC;
 
-impl From<SiftBound> for SiftBoundC {
-    #[inline]
-    fn from(b: SiftBound) -> Self {
-        Self {
-            len: b.len,
-            ncomp: b.ncomp,
-            bytes: b.bytes,
-        }
-    }
-}
-
-/// C-ABI mirror of `SiftRange` (`src/core/range.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftRangeC {
-    pub lo: SiftBoundC,
-    pub hi: SiftBoundC,
-}
-
-/// C-ABI mirror of `SiftKeyRange` (`src/core/range.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftKeyRangeC {
-    pub keys: SiftRangeC,
-    pub shared: bool,
-}
+pub use sift_pg_col::host::types::{SiftKeyRangeC, SiftRangeC};
 
 const MADE_N: usize = 8;
 const LOOKS: usize = 4;

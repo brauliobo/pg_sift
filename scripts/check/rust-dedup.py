@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit and ratchet-gate duplicate ABI/FFI definitions and wave prefixes in the src/ of sift-ffi, sift-pg-base, sift-pg-core and sift-pg-bm25.
+"""Audit and ratchet-gate duplicate ABI/FFI definitions and wave prefixes in the src/ of sift-ffi and the sift-pg-* crates.
 
 Modes:
   rust-dedup.py                Print summary counts of duplicates, wave dirs, and Rust-only no_mangle fns.
@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-FFI_SRCS = tuple(f"rust/crates/{crate}/src/" for crate in ("sift-ffi", "sift-pg-base", "sift-pg-bm25", "sift-pg-core"))
+FFI_SRCS = tuple(f"rust/crates/{crate}/src/" for crate in ("sift-ffi", "sift-pg-base", "sift-pg-core", "sift-pg-bm25", "sift-pg-col"))
 
 STRUCT_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_][A-Za-z0-9_]*)")
 CONST_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+([A-Z][A-Z0-9_]+)\s*:")

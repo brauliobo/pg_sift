@@ -50,29 +50,15 @@ pub use crate::f2::consts::{
 
 pub use crate::f2::consts::{SEC_GRANULE_STATE, SEC_PREAGG_CELL_COUNTS};
 
-/// C-ABI mirror of `SiftPartBuf` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartBuf {
-    pub data: *mut u8,
-    pub len: u64,
-    pub cap: u64,
-}
+pub use sift_pg_col::host::types::{
+    CColIn, CColPred, CColPromo, CColValue, CDictEnc, CDvXmaxEntry, CGranuleDesc, CPartBuf,
+    CPartDesc, CPartHeaderData, CRangeZone, CRowVer, CSecDirEntry, CVariantExcSummary,
+};
 
 /// C-ABI mirror of `SiftExtent` (8 bytes).
 pub use sift_abi::ffi::CSiftExtent as CExtent;
 
 pub use sift_abi::ffi::CRelFileLocator;
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSecDirEntry {
-    pub tag: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub off: u64,
-    pub len: u64,
-}
 
 pub type CSecFillFn =
     Option<unsafe extern "C" fn(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void)>;
@@ -90,70 +76,6 @@ pub struct CCrcSecInput {
     pub pad2: u32,
     pub fill: CSecFillFn,
     pub fill_arg: *mut c_void,
-}
-
-/// C-ABI mirror of `SiftPartHeaderData` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPartHeaderData {
-    pub magic: u32,
-    pub version: u16,
-    pub nsec: u16,
-    pub crc32c: u32,
-    pub flags: u32,
-    pub part_gen: u64,
-    pub part_id: u32,
-    pub level: u16,
-    pub ncols: u16,
-    pub nrows: u64,
-    pub stream_bytes: u64,
-    pub ngranules: u32,
-    pub granule_rows: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub total_extents: u32,
-    pub ninline_extents: u32,
-    pub extlist_blk: u32,
-    pub inline_meta_off: u32,
-    pub inline_meta_len: u32,
-    pub secdir_off: u32,
-    pub extents_off: u32,
-    pub fmt21_flags: u32,
-}
-
-/// C-ABI mirror of `SiftPartDesc` (312 bytes; opaque tail beyond known fields).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartDesc {
-    pub part_gen: u64,
-    pub level: u16,
-    pub flags: u16,
-    pub header_blk: u32,
-    pub dv_blk: u32,
-    pub dv_nblocks: u32,
-    pub dv_gen: u64,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub dv_max_xid: u64,
-    pub nrows: u64,
-    pub _rest: [u8; 312 - 64],
-}
-
-/// C-ABI mirror of `SiftGranuleDesc` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CGranuleDesc {
-    pub data_off: u64,
-    pub data_len: u32,
-    pub nrows: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub single_cmin: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub row_base: u64,
 }
 
 #[repr(C)]
@@ -177,83 +99,10 @@ pub struct CPackItem {
     pub _pad1: [u8; 6],
 }
 
-/// C-ABI mirror of `SiftColIn` (120 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColIn {
-    pub kind: i32,
-    pub _pad0: u32,
-    pub i: *const i64,
-    pub f: *const f64,
-    pub s: *const *const c_char,
-    pub slen: *const u32,
-    pub isnull: *const bool,
-    pub tag: *const u8,
-    pub hint: u8,
-    pub _pad1: u8,
-    pub scale: i8,
-    pub _pad2: u8,
-    pub group1: u16,
-    pub _pad3: u16,
-    pub eoff: *const u32,
-    pub _res0: *const c_void,
-    pub _res1: *const c_void,
-    pub dcode: *const u32,
-    pub pdict: *const CDictEnc,
-    pub astext: bool,
-    pub _tail: [u8; 15],
-}
-
 pub use crate::f2::storage::granule::part::CPartDict;
-
-/// C-ABI mirror of `SiftDictEnc` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDictEnc {
-    pub n: u32,
-    pub _pad: u32,
-    pub p: *const *const c_char,
-    pub len: *const u32,
-    pub row_codes: *const u32,
-    pub _tail: *const c_void,
-}
-
-/// C-ABI mirror of `SiftColPromo` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CColPromo {
-    pub col: u16,
-    pub kind: u8,
-    pub _b3: u8,
-    pub _b4: u8,
-    pub orig_tag: u8,
-    pub _tail: u16,
-}
 
 /// C-ABI mirror of `SiftColDeltaPatch` (16 bytes).
 pub use crate::abi::sift_types::CSiftColDeltaPatch as CColDeltaPatch;
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CVariantExcSummary {
-    pub granule: u32,
-    pub col: u16,
-    pub class_flags: u16,
-    pub n_entries: u32,
-    pub _pad: u32,
-}
-
-/// C-ABI mirror of `SiftRangeZone` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRangeZone {
-    pub granule: u32,
-    pub col: i32,
-    pub type_oid: u32,
-    pub nvalues: u32,
-    pub min: [i64; 2],
-    pub max: [i64; 2],
-}
 
 /// C-ABI mirror of `SiftVisStats` (24 bytes).
 #[repr(C)]
@@ -271,20 +120,6 @@ pub struct CVisStats {
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPendDelRec {
     pub tid: u64,
-    pub xmax: u32,
-    pub cmax: u32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRowVer {
-    pub xmin: u32,
-    pub cmin: u32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct CDvXmaxEntry {
     pub xmax: u32,
     pub cmax: u32,
 }
@@ -335,66 +170,6 @@ pub struct CColDef {
     pub lane: u8,
     pub _pad1: [u8; 5],
     pub name: *const c_char,
-}
-
-/// C-ABI mirror of `SiftColValue` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColValue {
-    pub v_bits: u64,
-    pub len: u32,
-    pub _pad: u32,
-    pub _rest: [u8; 32],
-}
-
-impl CColValue {
-    #[inline]
-    pub const fn is_null(&self) -> bool {
-        self._rest[8] != 0
-    }
-
-    #[inline]
-    pub const fn i64_val(&self) -> i64 {
-        self.v_bits as i64
-    }
-
-    #[inline]
-    pub fn from_i64(val: i64, isnull: bool) -> Self {
-        let mut rest = [0u8; 32];
-        rest[8] = u8::from(isnull);
-        Self {
-            v_bits: val as u64,
-            len: 0,
-            _pad: 0,
-            _rest: rest,
-        }
-    }
-
-    #[inline]
-    pub fn from_str_ptr(p: *const c_char, len: u32, isnull: bool) -> Self {
-        let mut rest = [0u8; 32];
-        rest[8] = u8::from(isnull);
-        Self {
-            v_bits: p as usize as u64,
-            len,
-            _pad: 0,
-            _rest: rest,
-        }
-    }
-}
-
-/// C-ABI mirror of `SiftColPred` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColPred {
-    pub col: i32,
-    pub op: i32,
-    pub nvals: i32,
-    pub _pad0: u32,
-    pub vals: *const CColValue,
-    pub collid: u32,
-    pub exc_pass: bool,
-    pub _pad1: [u8; 3],
 }
 
 const _: () = assert!(core::mem::size_of::<CPartBuf>() == 24);

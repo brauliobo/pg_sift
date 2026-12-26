@@ -148,7 +148,11 @@ pub struct SiftColDeltaAnchor {
 const _: () = assert!(core::mem::size_of::<SiftColDeltaAnchor>() == 32);
 
 #[cfg(feature = "host-pg")]
-pub(crate) use sift_pg_base::pg::frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
+pub(crate) use sift_pg_col::host::types::CSiftFfiFrame;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_col::host::types::{CSiftDynStats, CSiftDynZone};
+#[cfg(feature = "host-pg")]
+pub(crate) use sift_pg_col::{sift_ffi_frame_pop, sift_ffi_frame_push};
 
 /// C-ABI mirror of PostgreSQL `MemoryContextCallback` (24 bytes).
 #[cfg(feature = "host-pg")]
@@ -161,48 +165,8 @@ pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<CSiftChunkRef>() == 16);
 
-/// C-ABI mirror of `SiftDynStats` in `src/col/f2/dyn.h` (56 bytes).
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftDynStats {
-    pub nrows: u32,
-    pub ngranules: u32,
-    pub n_distinct_keys: u32,
-    pub n_subcols: u32,
-    pub raw_input_bytes: u64,
-    pub subcol_bytes: u64,
-    pub residual_bytes: u64,
-    pub blob_bytes: u64,
-    pub mixed_type_subcols: u32,
-    pub blob_values: u32,
-}
-
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<CSiftDynStats>() == 56);
-
-/// C-ABI mirror of `SiftDynZone` in `src/col/f2/dyn.h` (80 bytes).
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftDynZone {
-    pub imin: i64,
-    pub imax: i64,
-    pub fmin: f64,
-    pub fmax: f64,
-    pub bloom: u64,
-    pub str_min_len: u32,
-    pub str_max_len: u32,
-    pub n_present: u32,
-    pub n_null: u32,
-    pub n_int: u32,
-    pub n_float: u32,
-    pub n_str: u32,
-    pub n_blob: u32,
-    pub type_mask: u16,
-    pub flags: u16,
-    pub pad: u32,
-}
 
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<CSiftDynZone>() == 80);

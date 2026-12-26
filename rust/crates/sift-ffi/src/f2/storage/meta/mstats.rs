@@ -6,7 +6,8 @@ use core::{ptr, slice};
 
 pub const SIFT_MSTATS_MAGIC: u32 = 0x3254_534D; // "MST2"
 pub const SIFT_MSTATS_VERSION: u16 = 1;
-pub const SIFT_MSTATS_NDV_REGS: usize = 256;
+pub(crate) use sift_pg_col::host::types::mix64;
+pub use sift_pg_col::host::types::{SIFT_MSTATS_NDV_REGS, SiftMStatsNdv};
 pub const SIFT_MSTATS_MCV_MAX: usize = 16;
 pub const SIFT_MSTATS_HIST_BINS: usize = 16;
 pub use crate::f2::storage::abi::consts::SIFT_MSTATS_JOINT_MAX;
@@ -65,21 +66,6 @@ pub struct SiftMStatsJoint {
     pub pad: u32,
 }
 
-/// C-ABI mirror of `SiftMStatsNdv` (256 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftMStatsNdv {
-    pub reg: [u8; SIFT_MSTATS_NDV_REGS],
-}
-
-impl SiftMStatsNdv {
-    pub const fn zeroed() -> Self {
-        Self {
-            reg: [0u8; SIFT_MSTATS_NDV_REGS],
-        }
-    }
-}
-
 /// C-ABI mirror of `SiftMStats` in `src/col/f2/mstats.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -114,14 +100,6 @@ pub struct SiftMStatsHistSrc {
     pub weight: f64,
     pub mcvs: *const SiftMStatsMcv,
     pub n_mcv: i32,
-}
-
-#[inline]
-pub(crate) const fn mix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^ (x >> 31)
 }
 
 #[inline]

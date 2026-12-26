@@ -20,16 +20,7 @@ const PROBE_CACHE_DIVISOR: usize = 4;
 const SEEN_ENTRY_BYTES: usize = 48;
 use crate::f1::consts::SIFT_CONN_OK;
 
-/// C-ABI header laid out at offset 0 of every `SiftScopeFill` so `(SiftColFill *) f` works.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopeFillHeadC {
-    pub hook: SiftColFillC,
-    pub conn: *mut c_void,
-    pub nconn: c_int,
-    pub _pad: u32,
-    pub state: *mut c_void,
-}
+pub use sift_pg_col::host::types::SiftScopeFillHeadC;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]

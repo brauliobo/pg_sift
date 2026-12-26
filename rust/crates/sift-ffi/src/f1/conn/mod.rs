@@ -33,8 +33,10 @@ pub const SIFT_CONN_AGED: c_int = 7;
 pub use crate::abi::consts_shared::SIFT_CONN_OVERFLOW;
 
 pub const SIFT_CONN_STAMP_CLEAN: u32 = 2;
-pub const SIFT_TOMB_TAG_MAX: u32 = 16_383;
-pub const SIFT_PJ_TAG_WORDS: usize = 4;
+pub use sift_pg_col::host::types::{
+    SIFT_PJ_TAG_WORDS, SIFT_TOMB_TAG_MAX, SiftConnGenC, SiftConnSpecC, SiftConnSpecsC,
+    SiftConnTagsC,
+};
 pub const CONN_TAGS_MAX_KEYS: u32 = 2048;
 pub const CONN_AGE_MAX: u32 = 1u32 << 30;
 pub const SIFT_TOMB_KEYCHG: u8 = 4;
@@ -43,51 +45,7 @@ pub const SIFT_TOMB_KEY_WITNESS: u16 = 0x0001;
 pub const SIFT_TOMB_KEPT: u16 = 0x0002;
 pub const SIFT_TOMB_TAG_SHIFT: u32 = 2;
 
-/// C-ABI mirror of `SiftConnGen` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftConnGenC {
-    pub lineage: u64,
-    pub records: u64,
-    pub trim: u32,
-    pub _pad: u32,
-}
-
 pub use crate::col::scope::journal::SiftConnKeysC;
-
-/// C-ABI mirror of `SiftConnTags` (2104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftConnTagsC {
-    pub att: i16,
-    pub all: bool,
-    pub saw_untagged: bool,
-    pub n: u32,
-    pub fill: Option<unsafe extern "C" fn(*mut SiftConnTagsC, *mut c_void)>,
-    pub arg: *mut c_void,
-    pub page_tags: [u64; SIFT_PJ_TAG_WORDS],
-    pub map: [u8; (SIFT_TOMB_TAG_MAX as usize + 8) / 8],
-}
-
-/// C-ABI mirror of `SiftConnSpec` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftConnSpecC {
-    pub fk: *mut c_char,
-    pub parent_schema: *mut c_char,
-    pub parent_table: *mut c_char,
-    pub parent_key: *mut c_char,
-}
-
-/// C-ABI mirror of `SiftConnSpecs` (72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftConnSpecsC {
-    pub n: c_int,
-    pub automatic: bool,
-    pub _pad: [u8; 3],
-    pub c: [*mut SiftConnSpecC; 8],
-}
 
 /// Compact tomb record summary passed out of PG journal walk hook.
 #[repr(C)]

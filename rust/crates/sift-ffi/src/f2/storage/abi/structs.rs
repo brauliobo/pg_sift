@@ -8,10 +8,7 @@ use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::HostMemCtx;
 
-use crate::f2::storage::abi::base::{
-    CColDef, CColPromo, CDictEnc, CDv, CExtent, CGranuleDesc, CPartDesc, CPartHeaderData,
-    CRangeZone, CRelFileLocator, CSecDirEntry, CVariantExcSummary,
-};
+use crate::f2::storage::abi::base::{CColDef, CColPromo, CDictEnc, CGranuleDesc, CRelFileLocator};
 
 /// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/manifest/manifest.h`, 312 bytes).
 pub use crate::abi::sift_types::CSiftPartDesc;
@@ -44,114 +41,7 @@ pub struct CSiftColIn {
     pub promo: *const CColPromo,
 }
 
-/// C-ABI mirror of `SiftPart` (`src/col/f2/part/format.h`, 264 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPart {
-    pub hdr: CPartHeaderData,
-    pub pin: *mut CSiftF2PartPin,
-    pub secdir: *mut CSecDirEntry,
-    pub extents: *mut CExtent,
-    pub pagestart: *mut u64,
-    pub header_blk: u32,
-    pub _pad0: u32,
-    pub extlist_pages: *mut u32,
-    pub nextlist_pages: c_int,
-    pub _pad1: u32,
-    pub inline_payload: *mut c_char,
-    pub inline_len: u32,
-    pub is_packed: bool,
-    pub pack_slot: u8,
-    pub _pad2: u16,
-    pub remote: *mut c_void,
-    pub wide: *mut c_void,
-    pub dicts: *mut c_void,
-    pub key_marks: *mut c_void,
-    pub key_marks_read: bool,
-    pub read_uncached: bool,
-    pub _pad3: [u8; 6],
-    pub aux: *mut c_void,
-    pub read_page: *mut c_void,
-    pub read_page_mask: u8,
-    pub _pad4: [u8; 7],
-    pub decoded: *mut c_void,
-    pub zone_cache: *mut *mut c_void,
-    pub io_mode: c_int,
-    pub _pad5: u32,
-}
-
-/// C-ABI mirror of `SiftF2PartPin` (`src/col/f2/gbuf/gbuf.h`, 720 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2PartPin {
-    pub locator: CRelFileLocator,
-    pub _pad0: u32,
-    pub part_gen: u64,
-    pub part_id: u32,
-    pub refcnt: u32,
-    pub stale: bool,
-    pub uncached: bool,
-    pub _pad1: [u8; 6],
-    pub lru_tick: u64,
-    pub cx: *mut HostMemCtx,
-    pub dv_cx: *mut HostMemCtx,
-    pub dv_old: *mut HostMemCtx,
-    pub entry: *mut c_void,
-    pub gidx: *mut c_void,
-    pub xact_node: [*mut c_void; 2],
-    pub subid: u32,
-    pub on_xact_list: bool,
-    pub _pad2: [u8; 3],
-    pub ext_holds: c_int,
-    pub _pad3: u32,
-    pub gone: [*mut c_void; 3],
-    pub holds: [*mut c_void; 2],
-    pub part: *mut CSiftPart,
-    pub desc: CPartDesc,
-    pub gdir: *mut CGranuleDesc,
-    pub tidx: *mut c_void,
-    pub tid_hash: [u32; 4],
-    pub col_map: *mut c_void,
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub dv_current: bool,
-    pub _pad4: [u8; 3],
-    pub dv_blk: u32,
-    pub dv_gen: u64,
-    pub dv_len: u32,
-    pub _pad5: u32,
-    pub dv: *mut CDv,
-    pub dv_cov_bits: *mut u64,
-    pub dv_cov_nwords: u32,
-    pub dv_cov_len: u32,
-    pub dv_cov_gen: u64,
-    pub dv_cov_blk: u32,
-    pub dv_cov_valid: bool,
-    pub _pad6: [u8; 3],
-    pub exc: *mut CVariantExcSummary,
-    pub nexc: c_int,
-    pub exc_read: bool,
-    pub _pad7: [u8; 3],
-    pub exc_class: *mut c_void,
-    pub range_zones: *const CRangeZone,
-    pub nrange_zones: c_int,
-    pub range_zones_read: bool,
-    pub _pad8: [u8; 3],
-    pub zones: *mut *mut c_void,
-    pub point: *mut c_void,
-    pub point_read: bool,
-    pub _pad9: [u8; 7],
-    pub tdir: *mut c_void,
-    pub tdir_denied: bool,
-    pub _pad10: [u8; 7],
-    pub rescan: *mut c_void,
-    pub r#dyn: *mut c_void,
-    pub dyn_read: bool,
-    pub _pad11: [u8; 7],
-    pub daymask: *mut c_void,
-    pub daymask_read: bool,
-    pub _pad12: [u8; 7],
-}
+pub use sift_pg_col::host::types::{CSiftF2PartPin, CSiftPart};
 
 /// C-ABI mirror of `SiftRows` (`src/col/granule/granule.h`, 320 bytes).
 #[repr(C)]

@@ -1,29 +1,13 @@
 //! `sift_col` reloption descriptor table (`Sync`-safe `&'static CStr` entries).
 
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 
 use sift_col_am::options::{
     SIFT_COL_DEAD_AUTO, SIFT_DEFAULT_WRITE_BUFFER_LIMIT, SIFT_SUPER_DEFAULT_FAN, SIFT_SUPER_MAX_FAN,
 };
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CReloptDesc {
-    pub kind: c_int,
-    pub name: *const c_char,
-    pub desc: *const c_char,
-    pub default_int: c_int,
-    pub min_int: c_int,
-    pub max_int: c_int,
-    pub default_real: f64,
-    pub min_real: f64,
-    pub max_real: f64,
-    pub default_bool: bool,
-    pub default_str: *const c_char,
-    pub validator_id: c_int,
-    pub lockmode: c_int,
-}
+pub use sift_pg_col::host::types::CReloptDesc;
 
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct ReloptSpec {

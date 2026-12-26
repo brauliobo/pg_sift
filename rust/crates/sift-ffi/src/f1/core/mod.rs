@@ -6,12 +6,7 @@
 //! with zero `longjmp` across Rust frames.
 
 use crate::guard::opt_slice;
-use core::ffi::{CStr, c_char, c_int, c_void};
-
-use sift_abi::HostMemCtx;
-
-use crate::table::col::api::SiftColSchema;
-use crate::table::col::dict::SiftCDictC;
+use core::ffi::{CStr, c_char, c_int};
 
 #[inline]
 pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
@@ -98,72 +93,9 @@ pub(crate) use crate::f1::consts::{
     SIFT_COLZ_OVERFLOW,
 };
 
-/// C-ABI mirror of `SiftCVals` in `src/col/f1/enc/enc.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCValsC {
-    pub n: u32,
-    pub cap: u32,
-    pub key: *mut i64,
-    pub nulls: *mut u64,
-    pub ovf: *mut u64,
-    pub otag: *mut u8,
-    pub eoff: *mut u32,
-    pub voff: *mut u32,
-    pub vb: *mut c_char,
-    pub vcap: usize,
-    pub str_bytes: u64,
-    pub str_long: bool,
-    pub noted: bool,
-}
-
-/// C-ABI mirror of `SiftColImage` in `src/col/f1/enc/enc.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColImageC {
-    pub buf: *mut c_char,
-    pub off: usize,
-    pub len: usize,
-    pub zones: *mut SiftCZoneC,
-}
-
-/// C-ABI mirror of `SiftColBatch` in `src/col/f1/enc/enc.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColBatchC {
-    pub mcxt: *mut HostMemCtx,
-    pub schema: *const SiftColSchema,
-    pub sb: u32,
-    pub nrows: u32,
-    pub rowcap: u32,
-    pub keys: *mut u64,
-    pub keyed: bool,
-    pub unsorted: bool,
-    pub hasver: bool,
-    pub xmin: *mut u32,
-    pub cmin: *mut u32,
-    pub col: *mut SiftCValsC,
-    pub dict: *mut *mut SiftCDictC,
-    pub image: *mut SiftColImageC,
-    pub dead: *mut u64,
-    pub deadrows: u32,
-    pub ndead: u32,
-}
-
-/// C-ABI mirror of `SiftCZone` in `src/col/f1/enc/enc.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCZoneC {
-    pub min: i64,
-    pub max: i64,
-    pub sum_i: i64,
-    pub sum_f: f64,
-    pub nnull: u32,
-    pub nvals: u32,
-    pub flags: u32,
-    pub pad: u32,
-    pub set: [u64; 4],
-}
+pub use sift_pg_col::host::types::{
+    SiftCUnitViewC, SiftCValsC, SiftCZoneC, SiftColBatchC, SiftColImageC,
+};
 
 /// C-ABI mirror of `SiftCChunk` in `src/col/f1/enc/enc.h`.
 #[repr(C)]
@@ -181,40 +113,6 @@ pub struct SiftCChunkC {
     pub kind: [*const u64; 8],
     pub payload: *const u8,
     pub paylen: u32,
-}
-
-/// C-ABI mirror of `SiftCUnitView` in `src/col/f1/enc/enc.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCUnitViewC {
-    pub rec: *const u8,
-    pub len: u32,
-    pub schema: *const SiftColSchema,
-    pub nrows: u32,
-    pub npages: u32,
-    pub pagemask: [u64; SIFT_PAGEMASK_WORDS],
-    pub page: [u8; SIFT_SB_PAGES],
-    pub keyed: bool,
-    pub blocks: *const u32,
-    pub koff: *mut u16,
-    pub kdone: *mut bool,
-    pub koff_bits: *const u8,
-    pub koff_left: u64,
-    pub kdir: *const u8,
-    pub kwidths: u32,
-    pub kblk0: u32,
-    pub kblk1: u32,
-    pub kbody_at: u32,
-    pub kbody_end: u32,
-    pub kbody_here: bool,
-    pub fill: Option<unsafe extern "C" fn(*mut c_void, u32, u32, u32)>,
-    pub fill_seg: *mut c_void,
-    pub fill_u: u32,
-    pub rowstart: *const u32,
-    pub maxoff: *const u16,
-    pub sparse: *const u8,
-    pub chunk_off: *const u32,
-    pub chunk_len: *const u32,
 }
 
 /// C-ABI mirror of `SiftCKeyedWalk` in `src/col/f1/enc/enc.h`.

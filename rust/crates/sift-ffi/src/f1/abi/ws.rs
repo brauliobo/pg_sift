@@ -142,14 +142,7 @@ pub struct SiftSrcWideC {
     pub txt: *mut c_char,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColSelC {
-    pub n: u32,
-    pub nwords: u32,
-    pub count: u32,
-    pub bits: *mut u64,
-}
+pub use sift_pg_col::host::types::{SiftColSelC, SiftColUnitC, SiftColVecC, SiftColWTestC};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -163,35 +156,6 @@ pub struct SiftSrcSelC {
     pub idx: *mut u32,
     pub idxcap: u32,
     pub heapoid: u32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColVecC {
-    pub store: c_int,
-    pub n: u32,
-    pub i: *const i64,
-    pub f: *const f64,
-    pub codes: *const u32,
-    pub dict: *const SiftColDictC,
-    pub voff: *const u64,
-    pub vbytes: *const c_char,
-    pub nulls: *const u64,
-    pub ovf: *const u64,
-    pub offsets: *const u32,
-    pub nrows: u32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColUnitC {
-    pub src: *mut c_void,
-    pub sb: u32,
-    pub nrows: u32,
-    pub in_wbuf: bool,
-    pub nsu: u32,
-    pub except: c_int,
-    pub priv_ptr: *mut c_void,
 }
 
 #[repr(C)]
@@ -395,15 +359,6 @@ pub struct SiftCHeadEntC {
 }
 
 pub use crate::table::col::runs::SiftCRunC;
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColWTestC {
-    pub verdict: c_int,
-    pub pred: SiftColPredC,
-    pub nan_passes: bool,
-    pub shape_tail: [u8; 15],
-}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

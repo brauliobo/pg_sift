@@ -15,12 +15,7 @@ use crate::table::am::col_opts::CSiftKeyOrderItem;
 use crate::table::col_am::relopts::COL_RELOPTS;
 use crate::table::common::{R3_ERR_INVALID_PARAM, cstr_str, pg_strdup_in, raise_pg_err};
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDefPair {
-    pub name: *const c_char,
-    pub val: *const c_char,
-}
+pub use sift_pg_col::host::types::CDefPair;
 
 use crate::col::am::host_b::{
     sift_r3_opt_alias_notice_try, sift_r3_opt_apply_aliases, sift_r3_opt_build_reloptions_try,

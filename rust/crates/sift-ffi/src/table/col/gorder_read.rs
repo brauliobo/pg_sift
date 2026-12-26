@@ -34,34 +34,7 @@ pub const SIFT_CGORD_STR_MAX: usize = 256;
 pub const SIFT_CGORD_ENDS: u32 = 4096;
 pub const SIFT_CGORD_RUNS_SHIFT: u32 = 16;
 
-/// C-ABI mirror of `SiftCGOrdHdr` in `src/col/f1/gorder/gorder.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCGOrdHdrC {
-    pub entries: u32,
-    pub values: u32,
-    pub chunks: u32,
-    pub crows: u32,
-    pub ngroups: u32,
-    pub gcol: c_int,
-    pub collid: u32,
-    pub strbytes: u32,
-    pub head: u32,
-    pub vtotal: u32,
-    pub quant: u32,
-    pub strperm: bool,
-    pub gbits: u8,
-    pub sbits: u8,
-}
-
-/// C-ABI mirror of `SiftCStrPos` in `src/col/f1/gorder/gorder.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCStrPosC {
-    pub next: u32,
-    pub pos: u32,
-    pub olen: u32,
-}
+pub use sift_pg_col::host::types::{SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCStrPosC};
 
 /// C-ABI mirror of `SiftCGOrdGrpRun` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
@@ -71,25 +44,6 @@ pub struct SiftCGOrdGrpRunC {
     pub nnext: u32,
     pub prev: i64,
     pub started: bool,
-}
-
-/// C-ABI mirror of `SiftCGOrdSeek` in `src/col/f1/gorder/gorder.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCGOrdSeekC {
-    pub kb: *const u8,
-    pub ab: *const u8,
-    pub m: u32,
-    pub nb: u32,
-    pub ob: u32,
-    pub wa: u32,
-    pub scale: u64,
-    pub amin: u64,
-    pub fence: [i64; SIFT_CGORD_SUBS],
-    pub koff: [u32; SIFT_CGORD_SUBS + 1],
-    pub aoff: [u32; SIFT_CGORD_SUBS + 1],
-    pub kw: *const u8,
-    pub am: *const u8,
 }
 
 #[inline]

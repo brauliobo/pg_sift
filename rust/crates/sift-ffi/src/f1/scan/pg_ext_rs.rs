@@ -49,11 +49,7 @@ use crate::table::col::runs::{SiftCRunC, sift_crun_entries};
 
 use crate::f1::consts::{SIFT_COLZ_INLINE, SIFT_CRUN_ORD};
 
-#[repr(C)]
-pub(crate) struct SiftCLensC {
-    pub(crate) nelems: u32,
-    pub(crate) counts: *const u16,
-}
+pub(crate) use sift_pg_col::host::types::SiftCLensC;
 
 #[cfg(feature = "testing")]
 unsafe extern "C" {

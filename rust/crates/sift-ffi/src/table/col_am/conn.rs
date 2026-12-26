@@ -20,62 +20,9 @@ use crate::table::common::{
 
 pub use sift_abi::ffi::CSiftConnStamp;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftConnSpec {
-    pub fk: *mut c_char,
-    pub parent_schema: *mut c_char,
-    pub parent_table: *mut c_char,
-    pub parent_key: *mut c_char,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftConnSpecs {
-    pub n: c_int,
-    pub automatic: bool,
-    pub c: [*mut CSiftConnSpec; 8],
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftConnParent {
-    pub table: u32,
-    pub index: u32,
-    pub spec: *const CSiftConnSpec,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CServingCandInfo {
-    pub index_oid: u32,
-    pub is_sift_col: bool,
-    pub is_ready: bool,
-    pub is_valid: bool,
-    pub is_quarantined: bool,
-    pub track_changes: *const c_char,
-    pub tracks_key: bool,
-    pub covers_key_col: bool,
-    pub parent_track_deaf: bool,
-    pub f2_jid_uninspected_ok: bool,
-    pub f2_jid_inspected_ok: bool,
-    pub in_service_major: u16,
-    pub accepts_auto_key: bool,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CJrnlCoversInfo {
-    pub index_ready: bool,
-    pub indisvalid: bool,
-    pub indislive: bool,
-    pub is_col_index: bool,
-    pub is_partial: bool,
-    pub jrnl_on: bool,
-    pub format_major: u16,
-    pub track_ctid: bool,
-    pub key_not_null_validated: bool,
-}
+pub use sift_pg_col::host::types::{
+    CJrnlCoversInfo, CServingCandInfo, CSiftConnParent, CSiftConnSpec, CSiftConnSpecs,
+};
 
 use crate::table::common::SIFT_CONN_OK;
 

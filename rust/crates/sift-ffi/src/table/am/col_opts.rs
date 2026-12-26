@@ -36,13 +36,7 @@ pub(crate) fn opt_limit(name: &core::ffi::CStr, default_val: i64) -> i64 {
     }
 }
 
-/// C-ABI layout matching `SiftKeyOrderItem` (`src/col/api/rel.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftKeyOrderItem {
-    pub name: *mut c_char,
-    pub flags: u8,
-}
+pub use sift_pg_col::host::types::CSiftKeyOrderItem;
 
 const KEY_ORDER_SYNTAX: &core::ffi::CStr = c"a list of column names, each with an optional ASC or DESC and NULLS FIRST or NULLS LAST ('group, key' for two)";
 

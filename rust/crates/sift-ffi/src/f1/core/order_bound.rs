@@ -6,7 +6,7 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
-use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_BOUND_PAYLOAD};
+use sift_abi::format::SIFT_BOUND_COMPS;
 
 use sift_f1_store::dir_substrate::wire::SiftBound;
 
@@ -45,14 +45,7 @@ pub struct BoundKeyC {
     pub rows: u32,
 }
 
-/// C-ABI mirror of `SiftBound` in `src/core/range.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftBoundC {
-    pub len: u8,
-    pub ncomp: u8,
-    pub bytes: [u8; SIFT_BOUND_PAYLOAD],
-}
+pub use sift_pg_col::host::types::SiftBoundC;
 
 #[inline]
 fn lowest_bound() -> BoundKeyC {

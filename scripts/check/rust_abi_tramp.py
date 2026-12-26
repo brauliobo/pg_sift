@@ -224,9 +224,9 @@ def check_call(res, rel, scope, parts, args):
 
 def check_trampolines(root, h):
     """Findings and the number of checked calls; `h` is the rust-abi.py parsing toolbox."""
-    crate = root / "rust/crates/sift-ffi/src"
-    if not crate.is_dir(): return [], 0
-    files = [(p.relative_to(root).as_posix(), h.strip_rs(p.read_text(errors="ignore"))) for p in sorted(crate.rglob("*.rs"))]
+    crates = [root / f"rust/crates/{name}/src" for name in ("sift-ffi", "sift-pg-col")]
+    if not crates[0].is_dir(): return [], 0
+    files = [(p.relative_to(root).as_posix(), h.strip_rs(p.read_text(errors="ignore"))) for crate in crates for p in sorted(crate.rglob("*.rs"))]
     res = Resolver(root, h, [(text, h) for _, text in files])
     findings, checked = [], 0
 

@@ -175,18 +175,7 @@ pub unsafe fn get_varint64_n(p: *const u8, end: *const u8) -> Option<(*const u8,
     None
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCWbufHintC {
-    pub seg_gen: u64,
-    pub hdr: u32,
-    pub tail: [u32; SIFT_LANES],
-    pub ovf_gen: u64,
-    pub ovf_known: u32,
-    pub jnull_known: u32,
-    pub ref_gen: u64,
-    pub format: u16,
-}
+pub use sift_pg_col::host::types::{SiftCWbufHintC, SiftWbufSetStatsC};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -326,17 +315,6 @@ pub struct RawRecC {
 pub struct WbufLaneC {
     pub blk: u32,
     pub pos: usize,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftWbufSetStatsC {
-    pub rows: i64,
-    pub allocated: i64,
-    pub consumed: i64,
-    pub recbytes: i64,
-    pub kept: i64,
-    pub batches: i64,
 }
 
 /// # Safety

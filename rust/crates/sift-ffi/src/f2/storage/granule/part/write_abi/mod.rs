@@ -157,36 +157,11 @@ pub fn f8_exact_int(v: f64) -> bool {
     v > -9_007_199_254_740_992.0 && v < 9_007_199_254_740_992.0 && v == (v as i64) as f64
 }
 
-pub use crate::f2::storage::abi::granule::CZone;
-
-impl CZone {
-    #[inline]
-    pub fn min_i64(&self) -> i64 {
-        self.min
-    }
-    #[inline]
-    pub fn max_i64(&self) -> i64 {
-        self.max
-    }
-    #[inline]
-    pub fn set_i64(&mut self, lo: i64, hi: i64) {
-        self.min = (lo as u64) as i64;
-        self.max = (hi as u64) as i64;
-    }
-    #[inline]
-    pub fn fmin(&self) -> f64 {
-        f64::from_bits(self.min as u64)
-    }
-    #[inline]
-    pub fn fmax(&self) -> f64 {
-        f64::from_bits(self.max as u64)
-    }
-    #[inline]
-    pub fn set_f64(&mut self, lo: f64, hi: f64) {
-        self.min = lo.to_bits() as i64;
-        self.max = hi.to_bits() as i64;
-    }
-}
+pub use sift_pg_col::host::types::part::CZone;
+pub use sift_pg_col::host::types::{
+    CAuxBudget, CCcPolicy, CGranuleSummaryState, CPartAdmission, CPartColIdentity, CSecInput,
+    CTidHashBuild,
+};
 
 pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 
@@ -194,67 +169,6 @@ pub use crate::f2::storage::abi::base::CVariantExcSummary;
 
 /// C-ABI mirror of `SiftColPromo` (8 bytes).
 pub use crate::f2::storage::abi::base::CColPromo;
-
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPartColIdentity {
-    pub attnum: i16,
-    pub phys_kind: u8,
-    pub phys_hint: u8,
-    pub phys_scale: u8,
-    pub flags: u8,
-    pub path_hash16: u16,
-}
-
-/// C-ABI mirror of `SiftSecInput` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSecInput {
-    pub tag: u16,
-    pub flags: u16,
-    pub _pad0: u32,
-    pub data: *const c_void,
-    pub len: u64,
-    pub inline_in_header: bool,
-    pub _pad1: [u8; 7],
-    pub fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
-    pub fill_arg: *mut c_void,
-}
-
-impl Default for CSecInput {
-    fn default() -> Self {
-        Self {
-            tag: 0,
-            flags: 0,
-            _pad0: 0,
-            data: core::ptr::null(),
-            len: 0,
-            inline_in_header: false,
-            _pad1: [0; 7],
-            fill: None,
-            fill_arg: core::ptr::null_mut(),
-        }
-    }
-}
-
-/// C-ABI mirror of `SiftPartAdmission` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartAdmission {
-    pub started: i64,
-    pub before_write: Option<unsafe extern "C" fn(*mut c_void, u64, *mut c_void) -> bool>,
-    pub arg: *mut c_void,
-}
-
-impl Default for CPartAdmission {
-    fn default() -> Self {
-        Self {
-            started: 0,
-            before_write: None,
-            arg: core::ptr::null_mut(),
-        }
-    }
-}
 
 /// C-ABI mirror of `SiftPartIn` (112 bytes).
 #[repr(C)]
@@ -313,24 +227,6 @@ impl Default for CPartIn {
     }
 }
 
-/// C-ABI mirror of `SiftGranuleSummaryState` (88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleSummaryState {
-    pub pmin: u64,
-    pub pmax: u64,
-    pub unfrozen: bool,
-    pub _pad0: [u8; 7],
-    pub range_zones: *mut CPartBuf,
-    pub tstride: *mut CPartBuf,
-    pub excs: *mut CPartBuf,
-    pub vers: *mut CPartBuf,
-    pub col_stats: *mut c_void,
-    pub mstats: *mut c_void,
-    pub agg_totals: *mut c_void,
-    pub comp_bytes: u64,
-}
-
 pub use crate::f2::storage::codec::p1::CPartCodecs;
 
 /// C-ABI mirror of `SiftGranuleSource` (24 bytes).
@@ -342,28 +238,6 @@ pub struct CGranuleSource {
     pub _pad: u32,
     pub rows: *const u16,
 }
-
-/// C-ABI mirror of `SiftAuxBudget` (48 bytes opaque).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CAuxBudget {
-    pub raw: [u64; 6],
-}
-
-/// C-ABI mirror of `SiftCcPolicy` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CCcPolicy {
-    pub mode: u8,
-    pub alg: u8,
-    pub level: u8,
-    pub explicit_encs: u8,
-    pub encs: u16,
-    pub fast_decode: u8,
-    pub _pad: u8,
-}
-
-pub use crate::f2::storage::part::tid::CTidHashBuild;
 
 /// C-ABI mirror of `SiftF2KllCols` (2052 bytes).
 #[repr(C)]

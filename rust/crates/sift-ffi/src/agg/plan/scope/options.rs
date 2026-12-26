@@ -4,119 +4,18 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::slice;
-use std::ffi::CString;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_scope_plan::decl::{ScopeDecl, ScopeRelDecl, parse_scope_option_strict};
+use sift_scope_plan::decl::parse_scope_option_strict;
 use sift_scope_plan::legs::{ScopePair, pairs_distinct};
 
 use crate::ffi_guard;
 
-#[derive(Debug)]
-struct CScopeRel {
-    schema: Option<CString>,
-    name: CString,
-    a: CString,
-    b: CString,
-    index_name: Option<CString>,
-}
-
-impl CScopeRel {
-    fn from_decl(d: &ScopeRelDecl) -> Self {
-        let to_cs = |s: &str| CString::new(s).unwrap_or_default();
-        Self {
-            schema: d.schema.as_deref().map(to_cs),
-            name: to_cs(&d.name),
-            a: to_cs(&d.col_a),
-            b: to_cs(&d.col_b),
-            index_name: d.index_name.as_deref().map(to_cs),
-        }
-    }
-
-    fn as_view(&self) -> SiftRsScopeRelView {
-        SiftRsScopeRelView {
-            schema: self.schema.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
-            name: self.name.as_ptr(),
-            a: self.a.as_ptr(),
-            b: self.b.as_ptr(),
-            index_name: self.index_name.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
-        }
-    }
-}
-
-#[derive(Debug)]
-struct CScopeSpec {
-    key_name: CString,
-    fk: CString,
-    rel: CScopeRel,
-    joined: Option<CScopeRel>,
-    via: Option<CScopeRel>,
-    cols: Vec<CString>,
-    max_multiplicity: f64,
-    raw_text: CString,
-}
-
-impl CScopeSpec {
-    fn from_decl(d: &ScopeDecl) -> Self {
-        let to_cs = |s: &str| CString::new(s).unwrap_or_default();
-        Self {
-            key_name: to_cs(&d.key_name),
-            fk: to_cs(&d.fk),
-            rel: CScopeRel::from_decl(&d.rel),
-            joined: d.joined.as_ref().map(CScopeRel::from_decl),
-            via: d.via.as_ref().map(CScopeRel::from_decl),
-            cols: d.cols.iter().map(|c| to_cs(c)).collect(),
-            max_multiplicity: d.max_multiplicity.unwrap_or(0.0),
-            raw_text: to_cs(&d.raw_text),
-        }
-    }
-}
-
-/// Opaque parsed scope list owned by Rust until materialized in PG `MemoryContext`.
-#[derive(Debug)]
-pub struct SiftRsScopeParsed {
-    specs: Vec<CScopeSpec>,
-}
-
-/// Borrowed C-ABI view of one `SiftScopeRel` (`src/col/scope/scope.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftRsScopeRelView {
-    pub schema: *const c_char,
-    pub name: *const c_char,
-    pub a: *const c_char,
-    pub b: *const c_char,
-    pub index_name: *const c_char,
-}
-
-/// Borrowed C-ABI view of one `SiftScopeSpec` (`src/col/scope/scope.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftRsScopeSpecView {
-    pub key_name: *const c_char,
-    pub fk: *const c_char,
-    pub rel: SiftRsScopeRelView,
-    pub has_joined: bool,
-    pub joined: SiftRsScopeRelView,
-    pub has_via: bool,
-    pub via: SiftRsScopeRelView,
-    pub ncols: u32,
-    pub max_multiplicity: f64,
-    pub raw_text: *const c_char,
-}
-
-impl Default for SiftRsScopeRelView {
-    fn default() -> Self {
-        Self {
-            schema: ptr::null(),
-            name: ptr::null(),
-            a: ptr::null(),
-            b: ptr::null(),
-            index_name: ptr::null(),
-        }
-    }
-}
+use sift_pg_col::host::types::agg::{CScopeRel, CScopeSpec};
+pub use sift_pg_col::host::types::agg::{
+    SiftRsScopeParsed, SiftRsScopeRelView, SiftRsScopeSpecView,
+};
 
 /// Strictly parses a scope option string via `sift_scope_plan::decl::parse_scope_option_strict`.
 ///

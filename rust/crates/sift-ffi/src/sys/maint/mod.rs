@@ -33,9 +33,8 @@ pub(crate) use crate::agg_core::plan::SiftPmLeafArgs;
 use crate::guard::host_try;
 
 pub(crate) const ACCESS_SHARE_LOCK: i64 = 1;
-pub(crate) const ROW_EXCLUSIVE_LOCK: i64 = 3;
+pub(crate) use sift_pg_col::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 pub(crate) const SHARE_UPDATE_EXCLUSIVE_LOCK: i64 = 4;
-pub(crate) const EXCLUSIVE_LOCK: i64 = 7;
 
 pub(crate) const RELPERSISTENCE_TEMP: u8 = b't';
 pub(crate) const B_BACKEND: i64 = 1;
@@ -48,7 +47,6 @@ pub(crate) const SIFT_MAINT_IDLE_NAPS: i32 = 2;
 pub(crate) const SIFT_MAINT_YIELD_CHECK_US: i64 = 100_000;
 pub(crate) const SIFT_STANDBY_DEFER_LAG: u64 = 64 * 1024 * 1024;
 pub(crate) const SIFT_F2_PACE_UNIT_PAGES: u64 = 16;
-pub(crate) const SIFT_FORMAT_MAJOR: u32 = 1;
 
 pub(crate) const SIFT_PACE_FULL: u32 = 0;
 pub(crate) const SIFT_PACE_MODERATE: u32 = 1;

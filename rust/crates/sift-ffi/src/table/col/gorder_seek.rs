@@ -6,8 +6,7 @@ use sift_codec::kernels::bits_of;
 
 pub const SIFT_CGORD_SEEK: u32 = 8;
 pub const SIFT_CGORD_POS: u32 = 16;
-pub const SIFT_CGORD_SUB: usize = 32;
-pub const SIFT_CGORD_SUBS: usize = 512 / SIFT_CGORD_SUB;
+pub use sift_pg_col::host::types::{SIFT_CGORD_SUB, SIFT_CGORD_SUBS};
 pub const SIFT_CGORD_GRP_PACKED: u32 = 1u32 << 16;
 pub const SIFT_CGORD_GRP_PACK_MIN: u32 = 1024;
 pub(crate) const SIFT_CPOINT_TID_MAXOFF: u64 = 512;

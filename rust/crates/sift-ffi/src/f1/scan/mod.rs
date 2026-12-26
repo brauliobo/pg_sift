@@ -359,15 +359,7 @@ pub struct SiftColZoneTestC {
     pub vals: [i64; 16],
 }
 
-/// C-ABI mirror of `SiftColGroupPred` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColGroupPredC {
-    pub group: c_int,
-    pub npreds: c_int,
-    pub preds: *const SiftColPredC,
-    pub negate: bool,
-}
+pub use sift_pg_col::host::types::{SiftColCountersFullC, SiftColGroupPredC};
 
 /// C-ABI mirror of `GOrdPair` (16 bytes).
 #[repr(C)]
@@ -419,29 +411,6 @@ pub struct ColGOrdMemC {
     pub plen: u32,
     pub pre: *const c_char,
     pub own: *mut HostMemCtx,
-}
-
-/// C-ABI mirror of `SiftColCounters` (128 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftColCountersFullC {
-    pub segments: u64,
-    pub wbuf_rows: u64,
-    pub dirty_rows: u64,
-    pub units: u64,
-    pub units_pruned: u64,
-    pub units_set: u64,
-    pub rows_scanned: u64,
-    pub point_units: u64,
-    pub point_rows: u64,
-    pub run_windows: u64,
-    pub rows_vetted: u64,
-    pub rows_log: u64,
-    pub heap_pages: u64,
-    pub bytes_decoded: u64,
-    pub tests_made: u64,
-    pub simd: c_int,
-    pub pad_124: u32,
 }
 
 /// C-ABI mirror of `SiftColDvUnit` (16 bytes).

@@ -23,18 +23,7 @@ pub const SIFT_COL_FORMAT_TOMBDV: u8 = 52;
 pub(crate) use crate::f1::store::eng::{SIFT_XID_ABORTED, SIFT_XID_COMMITTED};
 pub use sift_abi::pg::{FIRST_NORMAL_XID, INVALID_OID, INVALID_XID};
 
-/// C-ABI mirror of `SiftTomb` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftTombC {
-    pub key: u64,
-    pub xid: u32,
-    pub cid: u32,
-    pub succ: u64,
-    pub kind: u16,
-    pub flags: u16,
-    pub seq: u32,
-}
+pub use sift_pg_col::host::types::SiftTombC;
 
 /// C-ABI mirror of `SiftTombChan` (16 bytes).
 #[repr(C)]

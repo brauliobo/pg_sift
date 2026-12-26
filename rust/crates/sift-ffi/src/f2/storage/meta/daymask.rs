@@ -41,34 +41,7 @@ pub struct SiftDaymaskC {
     pub is_usec: bool,
 }
 
-/// C-ABI mirror of `SiftSecInput` in `src/col/f2/part/format.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSecInputC {
-    pub tag: u16,
-    pub flags: u16,
-    pub data: *const c_void,
-    pub len: u64,
-    pub inline_in_header: bool,
-    pub fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
-    pub fill_arg: *mut c_void,
-}
-
-/// Host-context-allocated builder backing opaque `SiftDaymaskBuilder`.
-/// All internal buffers live in `CurrentMemoryContext` so a PostgreSQL
-/// `MemoryContextReset` cleans them up without leaking.
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftDaymaskBuilder {
-    col: u16,
-    is_usec: bool,
-    ng: u32,
-    gcap: u32,
-    grans: *mut SiftDaymaskGran,
-    payload: *mut u8,
-    plen: u64,
-    pcap: u64,
-}
+pub use sift_pg_col::host::types::{SiftDaymaskBuilder, SiftSecInputC};
 
 fn daymask_err_cstr(msg: &str) -> *const c_char {
     match msg {

@@ -33,22 +33,7 @@ use crate::f1::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
 const DAMAGE_POSITIONS: u32 = 600;
 use crate::f1::seg::test_set_damage::TEST_VALS;
 
-/// C-ABI mirror of `SiftTestDamage` in `src/col/f1/seg/seg.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftTestDamageC {
-    pub blobs: i64,
-    pub intact: i64,
-    pub minmax: i64,
-    pub calendar: i64,
-    pub cut: i64,
-    pub cut_accepted: i64,
-    pub damaged: i64,
-    pub accepted: i64,
-    pub unsound: i64,
-    pub census_cut_odd: i64,
-    pub census_odd: i64,
-}
+pub use sift_pg_col::host::types::SiftTestDamageC;
 
 fn cube_sound(sc: *const SiftColSchema, h: &SiftCHistC) -> bool {
     for d in 0..(h.ndims as usize) {

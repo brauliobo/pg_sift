@@ -19,23 +19,7 @@ pub(crate) const SIFT_LIVE2_BOUND_ENTRY_SIZE: usize = (16 + SIFT_BLKS_PER_SB + 7
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_SEG_TOMB;
 
-/// C-ABI mirror of `SiftSegEntry` in `src/core/f1/page.h` (56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSegEntryC {
-    pub r#gen: u64,
-    pub kind: u8,
-    pub format: u8,
-    pub flags: u16,
-    pub header_blk: u32,
-    pub sb_lo: u32,
-    pub sb_hi: u32,
-    pub reserved: u32,
-    pub pad: u32,
-    pub ndocs: u64,
-    pub sum_dl: u64,
-    pub bytes: u64,
-}
+pub use sift_pg_col::host::types::SiftSegEntryC;
 
 pub use sift_pg_base::abi::engine::SiftLive2HeaderDataC;
 

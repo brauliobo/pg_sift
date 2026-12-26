@@ -24,9 +24,17 @@ pub mod alloc;
 pub use sift_pg_bm25 as bm25;
 pub use table::compat::am_table as am_table_ffi;
 mod bm25_host_table;
-pub(crate) mod col;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_rs_register_host() {
+    bm25_host_table::register();
+    sift_pg_col::host::register(&col_host::COL_HOST);
+}
+
+mod col_host;
 pub use bm25 as bm25_engine;
 pub use sift_pg_base::c_host;
+pub(crate) use sift_pg_col as col;
 pub use sys::compat::core_runtime;
 pub(crate) mod f1;
 pub(crate) use f1::compat::f1_dml;
@@ -151,7 +159,7 @@ pub unsafe extern "C" fn sift_rs_init(cpu: *const SiftRsCpu, err: *mut SiftErrBu
         let cpu_ref = unsafe { cpu.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_init: cpu pointer must not be null".to_owned(),
         })?;
-        bm25_host_table::sift_rs_register_host();
+        sift_rs_register_host();
         sift_simd::rebind(cpu_ref);
         shred::rebind_like_simd();
         bm25::rebind_bm25_simd();

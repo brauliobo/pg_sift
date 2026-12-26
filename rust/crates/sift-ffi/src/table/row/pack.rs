@@ -2,7 +2,7 @@
 //! (`src/table/f2/row/pack.h`), replacing `src/table/f2/row/pack.c`.
 //! Backed by `sift-table-f2::row` constants and `sift-shred::hash::crc32c`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::align::align8;
@@ -111,52 +111,7 @@ pub struct SiftF2CellC {
     pub s: SiftStrCellC,
 }
 
-/// C-ABI mirror of `SiftDictEnc` in `src/col/granule/granule.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDictEncC {
-    pub n: u32,
-    pub p: *const *const c_char,
-    pub len: *const u32,
-    pub row_codes: *mut u32,
-    pub nrows: c_int,
-}
-
-/// C-ABI mirror of `SiftColIn` in `src/col/granule/granule.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColInC {
-    pub kind: u32,
-    pub i: *const i64,
-    pub f: *const f64,
-    pub s: *const *const c_char,
-    pub slen: *const u32,
-    pub isnull: *const bool,
-    pub tag: *const u8,
-    pub hint: u8,
-    pub key_leaf: bool,
-    pub scale: u8,
-    pub group1: u16,
-    pub eoff: *const u32,
-    pub xpay: *const *const c_char,
-    pub xplen: *const u32,
-    pub dcode: *const u32,
-    pub pdict: *const SiftDictEncC,
-    pub astext: bool,
-    pub promo: *const c_void,
-}
-
-/// Prefix of `SiftRows` in `src/col/granule/granule.h` needed by `sift_row_pack_build`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftRowsHeadC {
-    pub nrows: c_int,
-    pub ncols: c_int,
-    pub tid: *const u64,
-    pub xmin: *const u32,
-    pub cmin: *const u32,
-    pub cols: *const SiftColInC,
-}
+pub use sift_pg_col::host::types::{SiftColInC, SiftDictEncC, SiftRowsHeadC};
 
 /// C-ABI mirror of `SiftRowPackCell` enum in `src/table/f2/row/pack.h`.
 #[repr(i32)]

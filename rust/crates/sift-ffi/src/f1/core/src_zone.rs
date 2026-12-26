@@ -2,7 +2,7 @@
 //! replacing `src/col/f1/src_zone.c`.
 
 use crate::guard::opt_slice;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
 
@@ -17,54 +17,7 @@ use crate::table::host_helpers::host_alloc;
 
 use crate::f1::consts::{SIFT_SRCZONE_MAX, SSN_ISNULL};
 
-/// C-ABI mirror of `SiftColPrune` in `src/col/api/source.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColPruneC {
-    pub preds: *const SiftColPredC,
-    pub npreds: c_int,
-    pub any: bool,
-    pub nkids: c_int,
-    pub kids: *const SiftColPruneC,
-    pub range_head: c_int,
-    pub range_type: u32,
-    pub sip: *const c_void,
-    pub set: *const i64,
-    pub nset: u32,
-    pub key_col: c_int,
-    pub sip_stats: *mut c_void,
-    pub has_safe_guard: bool,
-    pub safe_allow_inf: bool,
-    pub safe_type: u32,
-    pub safe_col: c_int,
-    pub safe_lo: i64,
-    pub safe_hi: i64,
-}
-
-impl Default for SiftColPruneC {
-    fn default() -> Self {
-        Self {
-            preds: ptr::null(),
-            npreds: 0,
-            any: false,
-            nkids: 0,
-            kids: ptr::null(),
-            range_head: 0,
-            range_type: 0,
-            sip: ptr::null(),
-            set: ptr::null(),
-            nset: 0,
-            key_col: 0,
-            sip_stats: ptr::null_mut(),
-            has_safe_guard: false,
-            safe_allow_inf: false,
-            safe_type: 0,
-            safe_col: 0,
-            safe_lo: 0,
-            safe_hi: 0,
-        }
-    }
-}
+pub use sift_pg_col::host::types::SiftColPruneC;
 
 /// C-ABI mirror of `SiftSrcPrune` in `src/col/f1/src_exec.h`.
 #[repr(C)]

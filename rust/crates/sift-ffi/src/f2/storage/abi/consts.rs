@@ -187,7 +187,7 @@ pub const SIFT_META_FLAG_UNKEYED: u32 = 2;
 pub use crate::abi::consts::SIFT_MK_COMPACT_L2;
 pub const SIFT_MK_L0_SETTLE: c_int = 13;
 pub use crate::f2::consts::SIFT_MK_TAIL_SHRINK;
-pub const SIFT_MSTATS_JOINT_MAX: usize = 8;
+pub use sift_pg_col::host::types::SIFT_MSTATS_JOINT_MAX;
 
 pub use crate::f2::consts::SIFT_OPT_STREAM_RESTART;
 pub const SIFT_PACKED_MAGIC: u32 = 0x5346_504B;

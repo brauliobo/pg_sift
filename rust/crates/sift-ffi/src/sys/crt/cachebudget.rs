@@ -8,7 +8,7 @@ pub(crate) use crate::sys::crt::host::cache_prog::{
     sift_r3_host_mcxt_set_parent, sift_r3_host_pfree,
 };
 use core::cell::RefCell;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use std::collections::{HashMap, HashSet};
 
@@ -25,17 +25,7 @@ pub const CACHE_TRIM_BYTES: usize = 256 * 1024;
 pub const CACHE_IDLE_TRIM_FREE_BYTES: usize = 2 * 1024 * 1024;
 pub const CACHE_UNSEEN_SYNC_COMMITS: u32 = 256;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CCacheKind {
-    pub name: *const c_char,
-    pub oldest: Option<unsafe extern "C" fn(*mut c_void) -> u64>,
-    pub evict_one: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
-    pub evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub counts: *mut c_void,
-    pub bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
-    pub ctx: *mut c_void,
-}
+pub use sift_pg_col::host::types::CCacheKind;
 
 #[repr(C)]
 #[derive(Debug)]

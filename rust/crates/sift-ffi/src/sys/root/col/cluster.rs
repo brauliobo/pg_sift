@@ -1,6 +1,6 @@
 //! Thin C-ABI shim for zone clustering math (`sift_col_am::cluster`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 pub use sift_col_am::cluster::SiftClusterZone;
@@ -10,21 +10,7 @@ use crate::guard::opt_slice_mut;
 
 use crate::sys::root::col::abi::SiftColDef;
 
-/// Output clustering summary (`src/col/cluster.h` `SiftLeafClust`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftLeafClust {
-    pub n: i64,
-    pub useful_pct: f64,
-    pub point: f64,
-    pub range: f64,
-    pub ideal: f64,
-    pub depth: f64,
-    pub corr: f64,
-    pub has_range: bool,
-    pub has_corr: bool,
-    pub verdict: *const c_char,
-}
+pub use sift_pg_col::host::types::SiftLeafClust;
 
 use crate::col::types_host::sift_flip7_col_emit_cluster_row;
 

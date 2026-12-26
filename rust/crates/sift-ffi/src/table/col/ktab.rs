@@ -19,55 +19,10 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc, le_i64, si_append};
 
-pub const SIFT_KTAB_MEAS: usize = 2;
+pub use sift_pg_col::host::types::{SIFT_KTAB_MEAS, SiftCHistDimC, SiftW128C};
 const SIFT_KTAB_MAX_GROUPS: u32 = 16384;
 const SIFT_KTAB_PERMILLE: usize = 30;
 const KT_NONE: u32 = u32::MAX;
-
-/// C-ABI mirror of `typedef __int128 sift_w128 __attribute__((aligned(8)))`.
-///
-/// Two 64-bit integer eightbytes match SysV x86_64/AArch64 register passing and
-/// 8-byte alignment in structs/pointers without triggering `improper_ctypes`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftW128C {
-    pub lo: u64,
-    pub hi: i64,
-}
-
-impl SiftW128C {
-    #[inline]
-    pub(crate) fn from_i128(v: i128) -> Self {
-        Self {
-            lo: v as u64,
-            hi: (v >> 64) as i64,
-        }
-    }
-
-    #[inline]
-    pub(crate) fn to_i128(self) -> i128 {
-        ((self.hi as i128) << 64) | i128::from(self.lo)
-    }
-}
-
-/// C-ABI mirror of `SiftCHistDim` in `src/col/f1/preagg/preagg.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCHistDimC {
-    pub leaf: c_int,
-    pub ngroups: u32,
-    pub has_null: bool,
-    pub minmax: bool,
-    pub nmeas: c_int,
-    pub meas: [i16; SIFT_PAGG_MAX_MEAS],
-    pub key: *mut i64,
-    pub count: *mut u32,
-    pub nn: [*mut u32; SIFT_PAGG_MAX_MEAS],
-    pub sum: [*mut SiftW128C; SIFT_PAGG_MAX_MEAS],
-    pub sumf: [*mut f64; SIFT_PAGG_MAX_MEAS],
-    pub min: [*mut i64; SIFT_PAGG_MAX_MEAS],
-    pub max: [*mut i64; SIFT_PAGG_MAX_MEAS],
-}
 
 /// Prefix of `SiftCPaggSpec` in `src/col/f1/preagg/preagg.h` covering fields read/written
 /// by `sift_ktab_spec` and `sift_cset_keys_parse`.

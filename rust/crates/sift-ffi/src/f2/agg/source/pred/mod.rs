@@ -12,7 +12,7 @@ pub use set::*;
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::slice;
 
 use sift_abi::HostMemCtx;
 
@@ -63,41 +63,7 @@ const SIFT_COLW_NONE: u32 = 0;
 
 // SiftColOp (`src/col/api/source.h`)
 
-/// C-ABI mirror of `SiftLikeNeedle` (`src/col/like/simd.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLikeNeedle {
-    pub bytes: *mut u8,
-    pub len: u32,
-    pub fold: bool,
-    pub has_ik: bool,
-    pub first: u8,
-    pub last: u8,
-    pub first_or: u8,
-    pub last_or: u8,
-    pub tw_periodic: bool,
-    pub tw_ell: i32,
-    pub tw_per: u32,
-}
-
-impl CSiftLikeNeedle {
-    #[inline]
-    pub const fn zeroed() -> Self {
-        Self {
-            bytes: ptr::null_mut(),
-            len: 0,
-            fold: false,
-            has_ik: false,
-            first: 0,
-            last: 0,
-            first_or: 0,
-            last_or: 0,
-            tw_periodic: false,
-            tw_ell: 0,
-            tw_per: 0,
-        }
-    }
-}
+pub use sift_pg_col::host::types::CSiftLikeNeedle;
 
 /// C-ABI mirror of `SiftPredSet` (`src/col/f2/pred/pred.h`).
 #[repr(C)]

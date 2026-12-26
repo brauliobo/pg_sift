@@ -8,8 +8,8 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shred::dyn_jsonb::{
-    DynBuilder, DynConfig, DynPart, DynStats, DynTypeTag, DynValue, DynZone, SIFT_DYN_Z_HAS_INT,
-    SIFT_DYN_Z_HAS_STR, dyn_bloom_i64, dyn_bloom_str,
+    DynBuilder, DynConfig, DynPart, DynTypeTag, DynValue, SIFT_DYN_Z_HAS_INT, SIFT_DYN_Z_HAS_STR,
+    dyn_bloom_i64, dyn_bloom_str,
 };
 use sift_shred::jsonb::JsonbContainer;
 
@@ -18,28 +18,7 @@ pub use crate::f2::storage::abi::{CSiftDynStats, CSiftDynZone};
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::ffi_guard;
 
-impl From<&DynZone> for CSiftDynZone {
-    fn from(z: &DynZone) -> Self {
-        Self {
-            imin: z.imin,
-            imax: z.imax,
-            fmin: z.fmin,
-            fmax: z.fmax,
-            bloom: z.bloom,
-            str_min_len: z.str_min_len,
-            str_max_len: z.str_max_len,
-            n_present: z.n_present,
-            n_null: z.n_null,
-            n_int: z.n_int,
-            n_float: z.n_float,
-            n_str: z.n_str,
-            n_blob: z.n_blob,
-            type_mask: z.type_mask,
-            flags: z.flags,
-            pad: z.pad,
-        }
-    }
-}
+pub use sift_pg_col::host::types::CSiftDynConfig;
 
 /// C-ABI mirror of `SiftDynValue` in `src/col/shred/dyn.h`.
 #[repr(C)]
@@ -51,36 +30,6 @@ pub struct CSiftDynValue {
     pub f: f64,
     pub s: *const c_char,
     pub slen: u32,
-}
-
-/// C-ABI mirror of `SiftDynConfig` in `src/col/shred/dyn.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftDynConfig {
-    pub max_subcols: u32,
-    pub min_rows_promote: u32,
-    pub granule_rows: u32,
-    pub blob_threshold: u32,
-    pub jsonb_att: i16,
-    pub granule_ends: *const u32,
-    pub ngranule_ends: u32,
-}
-
-impl From<DynStats> for CSiftDynStats {
-    fn from(s: DynStats) -> Self {
-        Self {
-            nrows: s.nrows,
-            ngranules: s.ngranules,
-            n_distinct_keys: s.n_distinct_keys,
-            n_subcols: s.n_subcols,
-            raw_input_bytes: s.raw_input_bytes,
-            subcol_bytes: s.subcol_bytes,
-            residual_bytes: s.residual_bytes,
-            blob_bytes: s.blob_bytes,
-            mixed_type_subcols: s.mixed_type_subcols,
-            blob_values: s.blob_values,
-        }
-    }
 }
 
 struct RsDynBuilder {

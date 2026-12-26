@@ -13,13 +13,13 @@ test = false
 
 [features]
 default = ["host-pg"]
-host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg"]
-host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-bm25/host-embed"]
-testing = ["sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-bm25/testing"]
-sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-bm25/sb-shift-3"]
-simd-none = ["sift-simd/simd-none", "sift-pg-base/simd-none", "sift-pg-core/simd-none", "sift-pg-bm25/simd-none"]
-have-lz4 = ["sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-bm25/have-lz4"]
-have-zstd = ["sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-bm25/have-zstd"]
+host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg", "sift-pg-col/host-pg"]
+host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-bm25/host-embed", "sift-pg-col/host-embed"]
+testing = ["sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-bm25/testing", "sift-pg-col/testing"]
+sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-bm25/sb-shift-3", "sift-pg-col/sb-shift-3"]
+simd-none = ["sift-simd/simd-none", "sift-pg-base/simd-none", "sift-pg-core/simd-none", "sift-pg-bm25/simd-none", "sift-pg-col/simd-none"]
+have-lz4 = ["sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-bm25/have-lz4", "sift-pg-col/have-lz4"]
+have-zstd = ["sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-bm25/have-zstd", "sift-pg-col/have-zstd"]
 
 [dependencies]
 sift-abi.workspace = true
@@ -29,6 +29,7 @@ sift-host.workspace = true
 sift-pg-base.workspace = true
 sift-pg-core.workspace = true
 sift-pg-bm25.workspace = true
+sift-pg-col.workspace = true
 sift-sketches.workspace = true
 sift-codec.workspace = true
 sift-shred.workspace = true

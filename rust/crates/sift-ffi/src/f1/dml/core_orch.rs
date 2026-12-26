@@ -43,14 +43,14 @@ use crate::table::common::{
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 
 pub(crate) const SIFT_SB_PAGES: u32 = 256;
-use crate::table::pg_leaf::dml::SIFT_TBL_OP_DELETE;
-pub(super) use crate::table::pg_leaf::dml::SIFT_TBL_OP_INSERT;
-use crate::table::pg_leaf::dml::SIFT_TBL_OP_UPDATE;
-pub(crate) const SIFT_TOMB_DELETE: c_int = 1;
 pub(super) use crate::f1::consts::SIFT_TOMB_LOCK;
 use crate::table::common::{LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK};
 pub(super) use crate::table::lock::row::TUPLE_LOCK_FLAG_FIND_LAST_VERSION;
+use crate::table::pg_leaf::dml::SIFT_TBL_OP_DELETE;
+pub(super) use crate::table::pg_leaf::dml::SIFT_TBL_OP_INSERT;
+use crate::table::pg_leaf::dml::SIFT_TBL_OP_UPDATE;
 use crate::table::pg_leaf::dml::{TU_ALL, TU_NONE};
+pub(crate) use sift_pg_col::host::types::SIFT_TOMB_DELETE;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

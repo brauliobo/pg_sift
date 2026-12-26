@@ -334,7 +334,6 @@ static TABLE: Bm25Host = Bm25Host {
 };
 
 /// The host's half of the contract: binds the table before any BM25 entry point runs.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_register_host() {
+pub(super) fn register() {
     register_host(&TABLE);
 }

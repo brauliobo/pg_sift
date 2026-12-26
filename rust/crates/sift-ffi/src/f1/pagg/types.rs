@@ -1,7 +1,7 @@
 //! Shared C-ABI types, varint/zigzag codecs, calendar cell helpers (`preagg/calendar.c`),
 //! and monthly ID sets (`preagg/dsets.c`) for Format 1 pre-aggregates.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::slice;
 use sift_abi::col::{
@@ -27,7 +27,6 @@ pub(crate) const SIFT_PAGG_ROWS_RATIO: u32 = 10;
 pub(crate) use crate::f1::consts::{
     SIFT_CAL_DAY, SIFT_CAL_MONTH, SIFT_PAGG_CAL, SIFT_PAGG_MAX_MEAS,
 };
-pub(crate) use crate::table::col::ktab::SIFT_KTAB_MEAS;
 pub(crate) const SIFT_CAL_YEAR: i32 = 3;
 pub(crate) const SIFT_PAGG_DEF_MEAS: usize = 8;
 pub(crate) const SIFT_PAGG_DEF_GROUPS: u32 = 256;
@@ -83,94 +82,9 @@ pub struct SiftCAggC {
     pub has_sums: bool,
 }
 
-/// C-ABI mirror of `SiftCPaggDim` in `src/col/f1/preagg/preagg.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCPaggDimC {
-    pub leaf: i16,
-    pub nmeas: u8,
-    pub cal: bool,
-    pub grain: u8,
-    pub no_minmax: bool,
-    pub meas: [i16; SIFT_PAGG_MAX_MEAS],
-}
-
-/// C-ABI mirror of `SiftCPaggRollup` in `src/col/f1/preagg/preagg.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCPaggRollupC {
-    pub list: i16,
-    pub ndims: u8,
-    pub dim: [i16; SIFT_PAGG_MAX_RDIMS],
-    pub nmeas: u8,
-    pub meas: [i16; SIFT_PAGG_MAX_MEAS],
-}
-
-/// C-ABI mirror of `SiftCPaggSpec` in `src/col/f1/preagg/preagg.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCPaggSpecC {
-    pub lean: bool,
-    pub unordered: bool,
-    pub off: bool,
-    pub fixed: bool,
-    pub rfixed: bool,
-    pub skipped: *mut c_char,
-    pub measlen: bool,
-    pub cal_all: bool,
-    pub table: bool,
-    pub key_table: bool,
-    pub minmax: bool,
-    pub set: [bool; SIFT_COL_MAX_COLS],
-    pub ktn: [u8; SIFT_COL_MAX_COLS],
-    pub ktm: [[i16; SIFT_KTAB_MEAS]; SIFT_COL_MAX_COLS],
-    pub keyauto: bool,
-    pub super_fan: u16,
-    pub cal_groups: u32,
-    pub dsets: [bool; SIFT_COL_MAX_COLS],
-    pub lookup: [bool; SIFT_COL_MAX_COLS],
-    pub dict_hash: bool,
-    pub lookup_pct: u8,
-    pub pres: [bool; SIFT_COL_MAX_COLS],
-    pub run: [bool; SIFT_COL_MAX_COLS],
-    pub hll: [bool; SIFT_COL_MAX_COLS],
-    pub gorder: [bool; SIFT_COL_MAX_COLS],
-    pub gorder_coll: [u32; SIFT_COL_MAX_COLS],
-    pub glayout: [u8; SIFT_COL_MAX_COLS],
-    pub gorderauto: bool,
-    pub gorder_group: c_int,
-    pub gorder_group_auto: bool,
-    pub gorder_only: [bool; SIFT_COL_MAX_COLS],
-    pub gorder_listed: bool,
-    pub gorder_with: [bool; SIFT_COL_MAX_COLS],
-    pub absent: [bool; SIFT_COL_MAX_COLS],
-    pub count: [bool; SIFT_COL_MAX_COLS],
-    pub point_tid: [bool; SIFT_COL_MAX_COLS],
-    pub ndims: c_int,
-    pub dim: [SiftCPaggDimC; SIFT_PAGG_MAX_DIMS],
-    pub nrollups: c_int,
-    pub rollup: [SiftCPaggRollupC; SIFT_PAGG_MAX_ROLLUPS],
-    pub max_groups: u32,
-    pub permille: u32,
-    pub minmax_groups: u32,
-    pub dim_rows: u8,
-}
-
-/// C-ABI mirror of `SiftCSuperLeaf` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCSuperLeafC {
-    pub min: i64,
-    pub max: i64,
-    pub nnull: u32,
-    pub nvals: u32,
-    pub sum_lo: u64,
-    pub sum_hi: u64,
-    pub sumsq_lo: u64,
-    pub sumsq_hi: u64,
-    pub flags: u32,
-    pub zflags: u32,
-}
+pub use sift_pg_col::host::types::{
+    SiftCPaggDimC, SiftCPaggRollupC, SiftCPaggSpecC, SiftCSuperLeafC,
+};
 
 const _: () = assert!(size_of::<SiftCSuperLeafC>() == 64);
 

@@ -57,13 +57,7 @@ use sift_abi::pg::BLCKSZ;
 const SPARSE_PART_MAX_GRANULES: usize = 8;
 use crate::f2::consts::{INVALID_BLK, SEC_GRANULE_TSTRIDE, SIFT_GVIS_HEAP};
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CTidIndexEntry {
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub blk_bloom: u64,
-}
+pub use sift_pg_col::host::types::CTidIndexEntry;
 
 unsafe fn point_zone(
     rel: *mut c_void,

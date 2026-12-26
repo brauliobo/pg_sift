@@ -77,17 +77,7 @@ pub use crate::sys::root::col::abi::SiftColValUnion;
 /// C-ABI mirror of `SiftColValue` in `src/col/api/leaf.h`.
 pub use crate::sys::root::col::abi::SiftColValue;
 
-/// C-ABI mirror of `SiftColPred` in `src/col/api/source.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColPred {
-    pub col: i32,
-    pub op: u32,
-    pub nvals: i32,
-    pub vals: *const SiftColValue,
-    pub collid: u32,
-    pub exc_pass: bool,
-}
+pub use sift_pg_col::host::types::SiftColPred;
 
 /// Partial C-ABI prefix of `SiftPredSet` in `src/col/f2/pred/pred.h`.
 #[repr(C)]

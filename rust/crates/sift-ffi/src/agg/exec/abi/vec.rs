@@ -11,7 +11,7 @@ use core::slice;
 
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_agg_group::PACK_MAX_KEYS;
-use sift_vec::{SEL_SLACK, STRVIEW_INLINE_MAX, VEC_LEN, VEC_WORDS};
+use sift_vec::{SEL_SLACK, STRVIEW_INLINE_MAX, VEC_LEN};
 
 use crate::c_host::sift_host_alloc;
 
@@ -112,88 +112,7 @@ impl CSiftStrView {
     }
 }
 
-/// C-ABI mirror of `SiftVec` (`src/agg/vec.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVec {
-    pub data: *mut c_void,
-    pub valid: *mut u64,
-    pub sel: *mut u16,
-    pub len: u16,
-    pub all_valid: bool,
-    pub dense: bool,
-    pub r#type: u32,
-    pub scale: i16,
-    pub dict: *const c_void,
-    pub nan: *const u64,
-    pub typid: u32,
-    pub typlen: i16,
-    pub typbyval: bool,
-}
-
-impl CSiftVec {
-    /// Returns an empty dense `CSiftVec` shell initialized for vector type `ty`.
-    #[inline]
-    pub const fn empty_typed(ty: u32) -> Self {
-        Self {
-            r#type: ty,
-            dense: true,
-            typbyval: true,
-            all_valid: false,
-            len: 0,
-            scale: 0,
-            typid: 0,
-            typlen: 0,
-            data: ptr::null_mut(),
-            valid: ptr::null_mut(),
-            sel: ptr::null_mut(),
-            dict: ptr::null(),
-            nan: ptr::null(),
-        }
-    }
-
-    /// Checks whether row `r` is non-null (`sift_vec_valid_at`).
-    ///
-    /// # Safety
-    /// When `!self.all_valid`, `self.valid` must point to at least `(r / 64) + 1` readable `u64` words.
-    #[inline]
-    pub unsafe fn valid_at(&self, r: usize) -> bool {
-        if self.all_valid || self.valid.is_null() {
-            return true;
-        }
-        // SAFETY: caller guarantees `self.valid` covers word `r >> 6`.
-        let word = unsafe { *self.valid.add(r >> 6) };
-        ((word >> (r & 63)) & 1) != 0
-    }
-
-    /// Reads integer value at row `r` as `i64` (`sift_vec_int`).
-    ///
-    /// # Safety
-    /// `self.data` must point to a valid array of `self.type` with at least `r + 1` elements.
-    #[inline]
-    pub unsafe fn int_at(&self, r: usize) -> i64 {
-        match self.r#type {
-            // SAFETY: caller guarantees `self.data` holds `i32` lanes.
-            SVEC_I32 => i64::from(unsafe { *self.data.cast::<i32>().add(r) }),
-            // SAFETY: caller guarantees `self.data` holds `u8` lanes.
-            SVEC_BOOL => i64::from(unsafe { *self.data.cast::<u8>().add(r) }),
-            // SAFETY: caller guarantees `self.data` holds `i64` lanes.
-            _ => unsafe { *self.data.cast::<i64>().add(r) },
-        }
-    }
-}
-
-/// C-ABI mirror of `SiftBatchSel` (`src/agg/batch.h`, `src/agg/vec.h`).
-#[repr(C, align(64))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftBatchSel {
-    pub mask: [u64; VEC_WORDS],
-    pub sel: [u16; VEC_LEN + SEL_SLACK],
-    pub n_raw: u16,
-    pub n_active: u16,
-    pub all_active: bool,
-    pub has_sel: bool,
-}
+pub use sift_pg_col::host::types::agg::{CSiftBatchSel, CSiftVec};
 
 /// Allocates `bytes` (aligned to `align`, optionally zeroed) in host `MemoryContext` without longjmp.
 ///

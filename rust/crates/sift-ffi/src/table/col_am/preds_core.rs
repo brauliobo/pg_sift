@@ -2,7 +2,7 @@
 
 pub(crate) use crate::f1::scan::point_scope::sift_col_wbuf_lookup_ok;
 pub(crate) use crate::shred::sift_like_parse;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 pub(crate) use sift_abi::col::{
@@ -33,37 +33,7 @@ pub(crate) const SIFT_LIKE_EQUAL: u32 = 4;
 pub(crate) const SIFT_COL_ROUND_DOWN: c_int = 1;
 pub(crate) const SIFT_COL_ROUND_UP: c_int = 2;
 
-/// C-ABI mirror of `ColKeys` (`src/col/am/preds.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColKeys {
-    pub defs: *const SiftColDef,
-    pub ndefs: c_int,
-    pub first: *const c_int,
-    pub idesc: *mut c_void,
-    pub bare_bytea: bool,
-    pub whole_jsonb: bool,
-    pub infix: bool,
-    pub key_leaf: Option<unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int>,
-    pub key_leaf_arg: *const c_void,
-    pub recheck: bool,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CScanKeyView {
-    pub sk_flags: c_int,
-    pub sk_attno: i16,
-    pub sk_strategy: u16,
-    pub sk_subtype: u32,
-    pub sk_collation: u32,
-    pub sk_argument: usize,
-    pub coltype: u32,
-    pub argtype: u32,
-    pub typmod: i32,
-    pub att_typmod: i32,
-    pub is_range_type: bool,
-}
+pub use sift_pg_col::host::types::{CColKeys, CScanKeyView};
 
 pub(crate) use crate::col::am::host_b::{
     sift_r3_pred_coll_deterministic_try, sift_r3_pred_date_midnight_try,

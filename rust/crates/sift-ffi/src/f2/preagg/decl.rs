@@ -17,13 +17,12 @@ use sift_f2_preagg::path::{
     ColDef, ColKind, ColSchema, ColStore, ColType, PATH_FLAG_DERIVED, PATH_FLAG_LOSSY,
     PATH_FLAG_WIDE, bucket_check,
 };
-use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS};
 
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::guard::opt_slice;
 
-pub const SIFT_PREAGG_MAX_RLEAVES: usize = 16;
+pub use sift_pg_col::host::types::{SIFT_PREAGG_MAX_RLEAVES, SiftPreaggDecl};
 
 const C_COLD_LOSSY: u16 = 0x0001;
 const C_COLD_DERIVED: u16 = 0x0020 | 0x0040;
@@ -47,25 +46,6 @@ pub use crate::abi::sift_types::SiftColDef;
 
 /// C-ABI mirror of `SiftColSchema` in `src/col/api/schema.h`.
 pub use crate::table::col::api::SiftColSchema;
-
-/// C-ABI mirror of `SiftPreaggDecl` in `src/col/f2/preagg/v2.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPreaggDecl {
-    pub ndims: c_int,
-    pub dim: [c_int; SIFT_PREAGG_MAX_DIMS],
-    pub nmeas: c_int,
-    pub meas: [c_int; SIFT_PREAGG_MAX_MEAS],
-    pub ndist: c_int,
-    pub dist: [c_int; SIFT_PREAGG_MAX_DIST],
-    pub nrdims: c_int,
-    pub rdim: [c_int; SIFT_PREAGG_MAX_RLEAVES],
-    pub nrmeas: c_int,
-    pub rmeas: [c_int; SIFT_PREAGG_MAX_RLEAVES],
-    pub nbuckets: c_int,
-    pub bleaf: [c_int; SIFT_PREAGG_MAX_RLEAVES],
-    pub bcut: [[f64; 2]; SIFT_PREAGG_MAX_RLEAVES],
-}
 
 /// Allocates a NUL-terminated copy of `s` in the active host memory context.
 ///

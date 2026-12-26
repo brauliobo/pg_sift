@@ -61,34 +61,7 @@ struct SiftExtentC {
     nblocks: u32,
 }
 
-/// Host callbacks from `col_f1_test_g.c` for PG buffer-lock/lane-page leaves.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct WbufTestCbs {
-    pub lock_busy: unsafe extern "C" fn(
-        index: *mut c_void,
-        hint: *mut SiftCWbufHintC,
-        rnd: u64,
-        bufs: *mut c_int,
-    ) -> c_int,
-    pub unlock_busy: unsafe extern "C" fn(bufs: *const c_int, n: c_int),
-    pub set_fail_grow: unsafe extern "C" fn(n: c_int),
-    pub lane_blocks: unsafe extern "C" fn(
-        index: *mut c_void,
-        e: *const SiftSegEntryC,
-        nb: *mut c_int,
-    ) -> *mut u32,
-    pub page_head: unsafe extern "C" fn(
-        index: *mut c_void,
-        blk: u32,
-        nrecs: *mut u16,
-        flags: *mut u16,
-        kmin: *mut i64,
-        kmax: *mut i64,
-    ),
-    pub lanes_used: unsafe extern "C" fn(index: *mut c_void, e: *const SiftSegEntryC) -> c_int,
-    pub global_rand_u64: unsafe extern "C" fn() -> u64,
-}
+pub use sift_pg_col::host::types::WbufTestCbs;
 
 fn wt_put<const N: usize>(
     rsi: *mut c_void,

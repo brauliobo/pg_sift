@@ -172,33 +172,7 @@ pub struct CDvMark {
     pub cmax: u32,
 }
 
-/// C-ABI mirror of `SiftDvGran` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDvGran {
-    pub granule_id: u32,
-    pub granule_rows: u16,
-    pub _pad0: u16,
-    pub ndead: c_int,
-    pub _pad1: c_int,
-    pub rows: *mut u16,
-    pub xmax: *mut CDvXmaxEntry,
-    pub xid_max: u64,
-}
-
-/// C-ABI mirror of `SiftDv` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDv {
-    pub part_gen: u64,
-    pub dv_gen: u64,
-    pub ngranules: u32,
-    pub ndirty: c_int,
-    pub stream_flags: u16,
-    pub _pad: [u8; 6],
-    pub stream_xid_max: u64,
-    pub gran: *mut CDvGran,
-}
+pub use sift_pg_col::host::types::{CDv, CDvGran};
 
 /// C-ABI mirror of `SiftDvOps` (24 bytes).
 #[repr(C)]

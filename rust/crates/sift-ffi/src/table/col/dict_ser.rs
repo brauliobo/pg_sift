@@ -9,7 +9,6 @@ use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 use sift_abi::SiftErrBuf;
 use sift_codec::{CcAlg, CcMode, CcPolicy, CcScan, encode_strs, scan_lz4};
-use sift_col_api::format::SIFT_COL_DICT_MAX_ENTRY;
 
 use crate::c_host::{
     CAbiHost, sift_host_colz_available, sift_host_colz_bound, sift_host_hash_bytes_ext,
@@ -29,9 +28,7 @@ pub(crate) const DICT_PERM_PACKED: u32 = 0x20;
 pub(crate) const DICT_FLAGS: u32 = DICT_HASHED | DICT_PERM_PACKED;
 pub(crate) const DICT_HEAD: usize = 8;
 pub(crate) const DICT_HEAD_LOOKUP: usize = 16;
-pub(crate) const DICT_BLOCK: usize = 64;
-pub(crate) const DICT_BLOCK_RAW_MAX: usize = DICT_BLOCK * (SIFT_COL_DICT_MAX_ENTRY + 1);
-pub(crate) const DICT_BLOCK_HEAD: usize = 4;
+pub(crate) use sift_pg_col::host::types::{DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX};
 pub(crate) const DICT_TSIG_MAGIC: u32 = 0x4749_5354;
 pub(crate) const DICT_TSIG_LO_LG: u32 = 8;
 pub(crate) const DICT_TSIG_HI_LG: u32 = 14;
