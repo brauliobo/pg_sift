@@ -5,7 +5,6 @@
 //! recheck.
 
 use crate::abi::consts::BT_EQUAL_STRATEGY;
-use crate::st_try;
 pub(crate) use crate::sys::crt::host::store_host::{
     sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info,
     sift_qual_host_commute_opexpr, sift_qual_host_const_info, sift_qual_host_copy_nulltest_strip,
@@ -15,6 +14,7 @@ pub(crate) use crate::sys::crt::host::store_host::{
     sift_qual_host_numeric_exact, sift_qual_host_op_strategy, sift_qual_host_opexpr_opno,
     sift_qual_host_opexpr_strip_lhs, sift_qual_host_saop_inspect, sift_qual_host_strip_var,
 };
+use crate::try_status;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLD_LOSSY;
@@ -140,7 +140,7 @@ pub(crate) unsafe extern "C" fn sift_rs_store_table_operand_exact(
 ) -> SiftStatus {
     let mut typid = 0u32;
     // SAFETY: calls `exprType(operand)` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_qual_host_node_expr_type(operand, &mut typid, err) });
+    try_status!(unsafe { sift_qual_host_node_expr_type(operand, &mut typid, err) });
     let mut is_const = false;
     let mut is_null = false;
     let mut ctype = 0u32;
@@ -229,7 +229,7 @@ fn table_compare(
     }
     let mut ltype = 0u32;
     // SAFETY: calls `exprType(l)` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_qual_host_node_expr_type(l, &mut ltype, err) });
+    try_status!(unsafe { sift_qual_host_node_expr_type(l, &mut ltype, err) });
     if !(rtype == ltype || (table_const_type(rtype) && table_const_type(ltype))) {
         return SiftStatus::Ok;
     }
@@ -296,7 +296,7 @@ fn table_in_list(
     }
     let mut ltype = 0u32;
     // SAFETY: calls `exprType(l)` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_qual_host_node_expr_type(l, &mut ltype, err) });
+    try_status!(unsafe { sift_qual_host_node_expr_type(l, &mut ltype, err) });
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if !table_key_type(ltype) || unsafe { sift_qual_host_elem_type(rtype) } != ltype {
         return SiftStatus::Ok;
@@ -313,7 +313,7 @@ fn table_in_list(
     let mut nl: *mut bool = ptr::null_mut();
     let mut n: c_int = 0;
     // SAFETY: detoasts and deconstructs PG `ArrayType` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe {
+    try_status!(unsafe {
         sift_qual_host_deconstruct_datum_array(rdatum, ltype, &mut el, &mut nl, &mut n, err)
     });
     for i in 0..(n.max(0) as usize) {

@@ -147,15 +147,8 @@ pub struct SiftColDeltaAnchor {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<SiftColDeltaAnchor>() == 32);
 
-/// C-ABI mirror of `SiftFfiFrame` in `src/host_pg/ffi_pg.h` (32 bytes).
 #[cfg(feature = "host-pg")]
-#[repr(C)]
-pub(crate) struct CSiftFfiFrame {
-    pub prev: *mut CSiftFfiFrame,
-    pub caller_cx: *mut c_void,
-    pub saved_err: *mut c_void,
-    pub rel: *mut c_void,
-}
+pub(crate) use sift_pg_base::pg::frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
 
 /// C-ABI mirror of PostgreSQL `MemoryContextCallback` (24 bytes).
 #[cfg(feature = "host-pg")]
@@ -338,8 +331,6 @@ pub(crate) unsafe fn mcxt_register_cb(cx: *mut c_void, cb: *mut PgMcxtCallback) 
 
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
-    pub(crate) fn sift_ffi_frame_push(f: *mut CSiftFfiFrame, rel: *mut c_void);
-    pub(crate) fn sift_ffi_frame_pop(f: *mut CSiftFfiFrame);
     pub(crate) fn AcquireExternalFD() -> bool;
     pub(crate) fn ReleaseExternalFD();
     pub(crate) fn flock(fd: c_int, op: c_int) -> c_int;

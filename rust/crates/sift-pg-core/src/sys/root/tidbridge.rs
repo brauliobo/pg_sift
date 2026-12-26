@@ -22,7 +22,7 @@ pub const SIFT_TBR_HAS_LOSSY: u32 = 1 << 2;
 pub const SIFT_TBR_HAS_SCORES: u32 = 1 << 3;
 pub const SIFT_TBR_HAS_ROWLOC: u32 = 1 << 4;
 pub const SIFT_TBR_HAS_HOT_CHAINS: u32 = 1 << 5;
-pub const SIFT_TBR_COMPACT: u32 = 1 << 6;
+pub use sift_pg_base::abi::engine::SIFT_TBR_COMPACT;
 
 const PRODUCER_FLAGS: u32 = SIFT_TBR_EXACT_QUALS
     | SIFT_TBR_EXACT_VIS
@@ -36,119 +36,19 @@ pub(super) const SIFT_TIDP_ARRAY: u8 = 0;
 pub(super) const SIFT_TIDP_BITMAP: u8 = 1;
 pub(super) const SIFT_TIDP_LOSSY: u8 = 2;
 
-/// Probe verdict (`src/core/tidbridge.h` `SiftTidProbe`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SiftTidProbe {
-    No = 0,
-    Exact = 1,
-    Lossy = 2,
-}
+pub use sift_pg_base::abi::engine::SiftTidProbe;
 
-/// Active superblock summary (`src/core/tidbridge.h` `SiftTidBridgeSB`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftTidBridgeSB {
-    pub sb: u32,
-    pub first_page_idx: u32,
-    pub page_mask: [u64; SIFT_PAGEMASK_WORDS],
-    pub lossy_mask: [u64; SIFT_PAGEMASK_WORDS],
-    pub sb_blk_bloom: u64,
-    pub active_pages: u32,
-    pub pad: u32,
-}
+pub use sift_pg_base::abi::engine::SiftTidBridgeSB;
 
-const _: () = assert!(size_of::<SiftTidBridgeSB>() == 24 + 16 * SIFT_PAGEMASK_WORDS);
+pub use sift_pg_base::abi::engine::SiftTidRowLoc;
 
-/// Columnar row locator (`src/core/tidbridge.h` `SiftTidRowLoc`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SiftTidRowLoc {
-    pub local_g: u32,
-    pub part_slot: u16,
-    pub row_ord: u16,
-}
+pub use sift_pg_base::abi::engine::SiftTidBridgePage;
 
-const _: () = assert!(size_of::<SiftTidRowLoc>() == 8);
+pub use sift_pg_base::abi::engine::SiftTidBridgePending;
 
-/// Per-page container descriptor (`src/core/tidbridge.h` `SiftTidBridgePage`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftTidBridgePage {
-    pub kind: u8,
-    pub n: u8,
-    pub page_in_sb: u16,
-    pub payload_off: u32,
-    pub side_off: u32,
-}
+pub use sift_pg_base::abi::engine::SiftTidBridgeMap;
 
-const _: () = assert!(size_of::<SiftTidBridgePage>() == 12);
-
-/// Pending score / rowloc entry (`src/core/tidbridge.h` `SiftTidBridgePending`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftTidBridgePending {
-    pub key: u64,
-    pub loc: SiftTidRowLoc,
-    pub score: f32,
-    pub seq: u32,
-    pub has: u32,
-    pub pad: u32,
-}
-
-/// Build-time open-addressing u32 -> u32 map (`src/core/tidbridge.h` `SiftTidBridgeMap`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftTidBridgeMap {
-    pub key: *mut u32,
-    pub val: *mut u32,
-    pub mask: u32,
-    pub n: u32,
-}
-
-/// TID bridge state (`src/core/tidbridge.h` `SiftTidBridge`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftTidBridge {
-    pub mcxt: *mut HostMemCtx,
-    pub flags: u32,
-    pub mem_budget: usize,
-    pub finalized: bool,
-
-    pub sbs: *mut SiftTidBridgeSB,
-    pub nsbs: u32,
-    pub sb_cap: u32,
-
-    pub pages: *mut SiftTidBridgePage,
-    pub npages: u32,
-    pub page_cap: u32,
-
-    pub array_pool: *mut u16,
-    pub array_len: u32,
-    pub array_cap: u32,
-
-    pub bm_pool: *mut [u64; SIFT_OFFMASK_WORDS],
-    pub bm_len: u32,
-    pub bm_cap: u32,
-
-    pub scores: *mut f32,
-    pub rowlocs: *mut SiftTidRowLoc,
-
-    pub ntids: u64,
-    pub min_tid: u64,
-    pub max_tid: u64,
-    pub blk_bloom_union: u64,
-
-    pub pblk: *mut u32,
-    pub pending: *mut SiftTidBridgePending,
-    pub npending: u64,
-    pub pending_cap: u64,
-    pub sb_map: SiftTidBridgeMap,
-    pub page_map: SiftTidBridgeMap,
-    pub hot_sb: u32,
-    pub hot_page: u32,
-    pub hot_blk: u32,
-}
+pub use sift_pg_base::abi::engine::SiftTidBridge;
 
 #[inline]
 pub(super) fn page_of(blk: u32) -> usize {

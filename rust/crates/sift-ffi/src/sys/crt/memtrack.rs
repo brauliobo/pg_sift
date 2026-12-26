@@ -59,26 +59,7 @@ pub struct CMemGrant {
     pub held: usize,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMemTracker {
-    pub name: *const c_char,
-    pub root_cx: *mut c_void,
-    pub cls: i32,
-    pub budget: usize,
-    pub soft_limit: usize,
-    pub hard_limit: usize,
-    pub peak_bytes: usize,
-    pub checks: u64,
-    pub sample_mask: u32,
-    pub sample_cnt: u32,
-    pub last_used: usize,
-    pub admitted_bytes: usize,
-    pub admit_denied: bool,
-    pub owns_cx: bool,
-    pub parent: *mut CMemTracker,
-    pub base: usize,
-}
+pub use sift_pg_base::abi::engine::CMemTracker;
 
 thread_local! {
     static TRIM_ACCUM: Cell<usize> = const { Cell::new(0) };

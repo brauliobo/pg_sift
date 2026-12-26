@@ -378,3 +378,60 @@ pub fn probe_vec_slices<S: TidBridgeSbView, P: TidBridgePageView>(
     }
     kept
 }
+
+impl<const WORDS: usize> TidBridgeSbView for sift_abi::engine::SiftTidBridgeSB<WORDS> {
+    #[inline]
+    fn sb_id(&self) -> u32 {
+        self.sb
+    }
+    #[inline]
+    fn first_page_idx(&self) -> u32 {
+        self.first_page_idx
+    }
+    #[inline]
+    fn page_mask(&self) -> &[u64] {
+        &self.page_mask
+    }
+    #[inline]
+    fn lossy_mask(&self) -> &[u64] {
+        &self.lossy_mask
+    }
+    #[inline]
+    fn sb_blk_bloom(&self) -> u64 {
+        self.sb_blk_bloom
+    }
+}
+
+impl<const WORDS: usize> TidBridgeSbMut for sift_abi::engine::SiftTidBridgeSB<WORDS> {
+    #[inline]
+    fn set_first_page_idx(&mut self, idx: u32) {
+        self.first_page_idx = idx;
+    }
+    #[inline]
+    fn add_active_pages(&mut self, n: u32) {
+        self.active_pages += n;
+    }
+    #[inline]
+    fn or_blk_bloom(&mut self, bit: u64) {
+        self.sb_blk_bloom |= bit;
+    }
+}
+
+impl TidBridgePageView for sift_abi::engine::SiftTidBridgePage {
+    #[inline]
+    fn kind(&self) -> u8 {
+        self.kind
+    }
+    #[inline]
+    fn n(&self) -> u8 {
+        self.n
+    }
+    #[inline]
+    fn payload_off(&self) -> u32 {
+        self.payload_off
+    }
+    #[inline]
+    fn side_off(&self) -> u32 {
+        self.side_off
+    }
+}

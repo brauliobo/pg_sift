@@ -49,19 +49,7 @@ pub(crate) const SIFT_SEGHEADER_EXTENTS_OFF: usize = 132;
 pub(crate) const SIFT_MAX_FIELDS: usize = sift_bm25::SIFT_MAX_FIELDS;
 pub(crate) use crate::table::col::live::SIFT_LIVE2_BOUND_ENTRY_SIZE;
 
-/// C-ABI `SiftLive` (40 bytes, `src/core/f1/live/live.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLiveBridge {
-    pub index: *mut c_void,
-    pub generation: u64,
-    pub first: u32,
-    pub npages: u32,
-    pub nsb: u32,
-    pub _pad: u32,
-    pub nbits: u64,
-}
-const _: () = assert!(size_of::<CSiftLiveBridge>() == 40);
+pub use sift_pg_base::abi::engine::CSiftLiveBridge;
 
 pub use crate::bm25::seg_abi::CSiftLive2Dead;
 const _: () = assert!(size_of::<CSiftLive2Dead>() == 120);

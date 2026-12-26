@@ -9,8 +9,8 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_keystore::VRunHead;
 use sift_keystore::run_ops::{
-    KsSegMeta, build_word_slots, collect_epoch_runs, find_run_for_code, probe_word_slots,
-    vrun_head_matches, word_slot_capacity,
+    build_word_slots, collect_epoch_runs, find_run_for_code, probe_word_slots, vrun_head_matches,
+    word_slot_capacity,
 };
 use sift_keystore::view::RunKey;
 
@@ -115,25 +115,6 @@ fn rel_key(rel: *mut c_void, epoch: u64, generation: u64) -> RunKey {
 
 pub(crate) fn ks_corrupt(rel: *mut c_void, what: &str) -> sift_host::SiftError {
     corrupt_other_err(format!("scope key store \"{}\": {what}", rel_name(rel)))
-}
-
-impl KsSegMeta for CSiftSegEntry {
-    #[inline]
-    fn ks_kind(&self) -> u8 {
-        self.kind
-    }
-    #[inline]
-    fn ks_epoch(&self) -> u64 {
-        u64::from(self.reserved)
-    }
-    #[inline]
-    fn ks_base(&self) -> u64 {
-        self.sum_dl
-    }
-    #[inline]
-    fn ks_ndocs(&self) -> u64 {
-        self.ndocs
-    }
 }
 
 pub(crate) fn dir_runs(

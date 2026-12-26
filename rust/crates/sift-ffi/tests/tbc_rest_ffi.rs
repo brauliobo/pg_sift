@@ -6,18 +6,18 @@ use core::sync::atomic::AtomicU64;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
 
-use sift_rs::tbc_rest_ffi::bm25_eval_par::{
+use sift_pg_core::sys::shm::bm25_eval_par::{
     CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob, sift_rs_par_estimate,
     sift_rs_par_morsel_size, sift_rs_par_next_range, sift_rs_par_next_task, sift_rs_par_next_units,
     sift_rs_par_units_claimed,
 };
-use sift_rs::tbc_rest_ffi::bm25_pg_rest::{
+use sift_pg_core::sys::shm::bm25_pg_rest::{
     sift_rs_hitspill_decode, sift_rs_hitspill_encode, sift_rs_segcache_bytes,
     sift_rs_segcache_drop_file, sift_rs_segcache_evict_one, sift_rs_segcache_has,
     sift_rs_segcache_insert_pin, sift_rs_segcache_lookup_pin, sift_rs_segcache_oldest,
     sift_rs_segcache_ready, sift_rs_segcache_unpin,
 };
-use sift_rs::tbc_rest_ffi::bm25_runs::{
+use sift_pg_core::sys::shm::bm25_runs::{
     CRunSample, CSegReadPlan, CTermCut, runs_choose_cuts, sift_rs_merge_term_bytes,
     sift_rs_run_file_fmt, sift_rs_seg_postings, sift_rs_seg_read_plan_add,
     sift_rs_seg_read_plan_fits, sift_rs_shrink_work_docs,

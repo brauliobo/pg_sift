@@ -27,43 +27,14 @@ const RUN_MIN: u32 = 16;
 const RUN_MAX: u32 = 1024;
 const RUN_BIG: u32 = 8192;
 const EXTENT_TARGET: u64 = 256;
-pub const SW_BATCH_PAGES: usize = 8;
 use crate::abi::consts::SIFT_PT_DATA;
+pub use sift_pg_base::abi::engine::SW_BATCH_PAGES;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CExtentList {
-    pub ext: *mut CExtent,
-    pub n: i32,
-    pub cap: i32,
-    pub max: i32,
-}
+pub use sift_pg_base::abi::engine::CExtentList;
 
-pub type CWriteBytesFn = Option<unsafe extern "C" fn(*mut c_void, *const c_void, usize)>;
+pub use sift_pg_base::abi::engine::CWriteBytesFn;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CStreamWriter {
-    pub wt: *mut c_void,
-    pub gen_id: u64,
-    pub pos: u64,
-    pub page: *mut u8,
-    pub local: *mut u8,
-    pub local_blk: [u32; SW_BATCH_PAGES],
-    pub nlocal: i32,
-    pub used: usize,
-    pub blk: u32,
-    pub run_next: u32,
-    pub run_end: u32,
-    pub grow: u32,
-    pub blocks: u64,
-    pub ext: CExtentList,
-    pub spool: *mut c_void,
-    pub emit: CWriteBytesFn,
-    pub emit_arg: *mut c_void,
-}
-
-const _: () = assert!(core::mem::size_of::<CStreamWriter>() == 160);
+pub use sift_pg_base::abi::engine::CStreamWriter;
 
 /// Pure interval subtraction `a \ b` on disjoint extent lists (`extents_subtract` from `src/core/writer.c`).
 ///

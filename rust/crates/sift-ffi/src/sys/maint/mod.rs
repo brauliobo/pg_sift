@@ -57,7 +57,7 @@ pub(crate) const SIFT_PACE_DEFERRED: u32 = 3;
 
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SIFT_JOB_VACUUM;
-pub(crate) const SIFT_WK_BM25_READ_PROMOTE: u32 = 1;
+pub(crate) use sift_pg_base::abi::engine::SIFT_WK_BM25_READ_PROMOTE;
 pub(crate) const SIFT_WK_COL_READ_PROMOTE: u32 = 3;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SIFT_DTRIG_NONE;

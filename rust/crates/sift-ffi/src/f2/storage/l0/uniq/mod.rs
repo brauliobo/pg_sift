@@ -62,10 +62,10 @@ pub const SIFT_L0_HEAPREF_CAP: usize = 676;
 pub const SIFT_UNIQUE_LOCK_BASE: u32 = 0xFFFF_8000;
 pub const SIFT_UNIQUE_LOCK_SLOTS: u32 = 16384;
 
-pub const UNIQUE_CHECK_NO: c_int = 0;
-pub const UNIQUE_CHECK_YES: c_int = 1;
+pub use sift_pg_base::abi::engine::UNIQUE_CHECK_NO;
+pub use sift_pg_base::abi::engine::UNIQUE_CHECK_YES;
 pub const UNIQUE_CHECK_PARTIAL: c_int = 2;
-pub const UNIQUE_CHECK_EXISTING: c_int = 3;
+pub use sift_pg_base::abi::engine::UNIQUE_CHECK_EXISTING;
 
 #[inline]
 pub fn sift_fold64(h: u64, v: u64) -> u64 {

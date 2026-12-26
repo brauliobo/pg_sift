@@ -6,13 +6,13 @@
 //! partition execution, and clean error/overflow teardown with zero `siglongjmp`
 //! across Rust stack frames.
 
-use crate::st_try;
 pub(crate) use crate::sys::crt::host::par_host::{
     sift_par_host_alloc_morsel_queue, sift_par_host_call_fallback, sift_par_host_call_feed,
     sift_par_host_call_finish, sift_par_host_call_may_feed, sift_par_host_call_overflow_drain,
     sift_par_host_call_release, sift_par_host_call_seal, sift_par_host_check_interrupts,
     sift_par_host_interrupt_pending,
 };
+use crate::try_status;
 use core::ffi::{c_int, c_void};
 use core::mem::offset_of;
 use core::ptr;
@@ -801,7 +801,9 @@ pub(crate) unsafe extern "C" fn sift_rs_par_run(
     } else {
         let mut q_ptr: *mut CMorselQueue = ptr::null_mut();
         // SAFETY: allocates aligned morsel queue in PG `CurrentMemoryContext` inside `SIFT_HOST_TRY`.
-        st_try!(unsafe { sift_par_host_alloc_morsel_queue(sift_morsel_size(1), &mut q_ptr, err) });
+        try_status!(unsafe {
+            sift_par_host_alloc_morsel_queue(sift_morsel_size(1), &mut q_ptr, err)
+        });
         run.q = q_ptr;
         let items = cfg_ref.items;
         // SAFETY: `run.q` is freshly allocated with `sift_morsel_size(1)` bytes.

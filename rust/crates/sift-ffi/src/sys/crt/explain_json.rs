@@ -17,14 +17,7 @@ use crate::guard::opt_slice_mut;
 use super::{copy_cstr, cstr_or_empty};
 
 pub use sift_abi::ffi::CStringInfoData;
-#[repr(C)]
-#[derive(Debug)]
-pub struct CExplainLine {
-    pub es: *mut c_void,
-    pub label: *const c_char,
-    pub buf: CStringInfoData,
-    pub open: bool,
-}
+pub use sift_pg_base::abi::engine::CExplainLine;
 
 fn append_str(buf: *mut CStringInfoData, s: &str) {
     if !s.is_empty() {

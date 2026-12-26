@@ -6,6 +6,7 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
+use sift_rs::bm25::bm25_kern::{SiftBm25, sift_kernels_avx2, sift_kernels_avx2_nopdep};
 use sift_rs::codec_policy::{
     SiftCcPolicy, sift_cc_policy_default, sift_cc_policy_for_column, sift_cc_policy_name,
     sift_cc_policy_parse, sift_cc_policy_validate_list,
@@ -22,7 +23,6 @@ use sift_rs::sift_rs_init;
 use sift_rs::simd_ffi::agg_kern::{
     SiftI128, sift_aggkern_avx2, sift_aggkern_avx512, sift_aggkern_avx512_conflict,
 };
-use sift_rs::simd_ffi::bm25_kern::{SiftBm25, sift_kernels_avx2, sift_kernels_avx2_nopdep};
 use sift_rs::simd_ffi::cfilt_kern::sift_cf_range_w8_avx2;
 use sift_rs::simd_ffi::codec_kern::{sift_cc_kernels_avx2, sift_cc_kernels_avx512};
 use sift_rs::simd_ffi::col_kern::sift_col_kernels_avx2;

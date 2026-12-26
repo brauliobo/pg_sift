@@ -2,7 +2,7 @@
 //! and direct non-throwing PG/sift C imports, replacing ~140 per-hook C shims across the
 //! demolished `core_f1_*_pg.c` files.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
@@ -22,7 +22,6 @@ pub(crate) const PG_BUF_SHARE: u32 = 1;
 pub(crate) const PG_BUF_EXCL: u32 = 2;
 pub(crate) const PG_BUF_COND: u32 = 3;
 
-pub(crate) const PG_ELEVEL_DEBUG1: i64 = 14;
 pub(crate) const PG_ELEVEL_DEBUG2: i64 = 13;
 pub(crate) const PG_ELEVEL_LOG: i64 = 15;
 pub(crate) const PG_ELEVEL_NOTICE: i64 = 18;
@@ -122,18 +121,20 @@ pub(crate) use crate::pg::externs::{
     ReadNextFullTransactionId, UnlockRelation, UnlockRelationOid, UnregisterSnapshot,
 };
 
+pub(crate) use sift_pg_base::pg::server::pg_verifymbstr;
+#[cfg(feature = "testing")]
+pub(crate) use sift_pg_base::pg::server::sift_page_edit_end;
+
 unsafe extern "C" {
     pub(crate) fn sift_f1_pg_query(op: u32, a: *mut SiftF1PgArgs);
     pub(crate) fn sift_f1_pg_op(op: u32, a: *mut SiftF1PgArgs, err: *mut SiftErrBuf) -> SiftStatus;
 
     /* Direct non-throwing PostgreSQL server symbols */
     pub(crate) fn MarkBufferDirty(buffer: i32);
-    pub(crate) fn pg_verifymbstr(mbstr: *const c_char, len: c_int, noError: bool) -> bool;
 
     /* Direct non-throwing sift C helpers in other shards */
     pub(crate) fn sift_page_edit_begin(e: *mut c_void, buf: i32, headlen: usize);
     pub(crate) fn sift_page_edit_extra(e: *mut c_void, off: usize, len: usize);
-    pub(crate) fn sift_page_edit_end(index: *mut c_void, e: *mut c_void, n: c_int);
 }
 
 pub(crate) use crate::sys::runtime::spool::{sift_spool_close, sift_spool_len};

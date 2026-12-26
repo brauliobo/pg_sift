@@ -101,7 +101,7 @@ pub(crate) use crate::f1::store::store_abi::{
 #[allow(unused_imports)]
 pub(crate) use crate::f1::store::store_upd_ops::{dir_update_rs, store_update_rs};
 
-pub(crate) const SIFT_META_SIZE: usize = 704;
+pub(crate) use sift_pg_base::abi::engine::SIFT_META_SIZE;
 pub(crate) const SIFT_META_BASE_SIZE: usize = 64;
 pub(crate) const SIFT_META_FORMAT_SIZE: usize = 8;
 pub(crate) const SIFT_META_OFF_MAGIC: usize = 0;
@@ -124,73 +124,7 @@ pub(crate) const SIFT_FORMAT_MINOR_BASE: u16 = 2;
 pub(crate) use crate::f1::dml::leaf::SIFT_COL_FORMAT_WIDE_ROWS;
 pub(crate) use crate::sys::csys::sql_api::SIFT_COL_FORMAT_MAX_READ;
 
-/// C-ABI `SiftDirSnapshot` prefix (736 bytes, `src/core/f1/store/store.h`).
-#[repr(C)]
-pub struct CSiftDirSnapshot {
-    pub meta: [u8; SIFT_META_SIZE],
-    pub version: u32,
-    pub nsegs: c_int,
-    pub partial: bool,
-    pub _pad0: [u8; 7],
-    pub chain: *mut u32,
-    pub nchain: c_int,
-    pub _pad1: u32,
-}
-const _: () = assert!(size_of::<CSiftDirSnapshot>() == 736);
-const _: () = assert!(offset_of!(CSiftDirSnapshot, version) == 704);
-const _: () = assert!(offset_of!(CSiftDirSnapshot, nsegs) == 708);
-const _: () = assert!(offset_of!(CSiftDirSnapshot, chain) == 720);
-const _: () = assert!(offset_of!(CSiftDirSnapshot, nchain) == 728);
-
-impl CSiftDirSnapshot {
-    #[inline]
-    pub(crate) unsafe fn segs_ptr(&self) -> *const CSiftSegEntry {
-        // SAFETY: flexible array `segs[]` starts immediately after the 736-byte header.
-        unsafe {
-            ptr::from_ref(self)
-                .cast::<u8>()
-                .add(size_of::<Self>())
-                .cast()
-        }
-    }
-
-    #[inline]
-    pub(crate) unsafe fn segs_mut_ptr(&mut self) -> *mut CSiftSegEntry {
-        // SAFETY: flexible array `segs[]` starts immediately after the 736-byte header.
-        unsafe {
-            ptr::from_mut(self)
-                .cast::<u8>()
-                .add(size_of::<Self>())
-                .cast()
-        }
-    }
-
-    #[inline]
-    pub(crate) unsafe fn segs_slice(&self) -> &[CSiftSegEntry] {
-        let n = self.nsegs.max(0) as usize;
-        if n == 0 {
-            &[]
-        } else {
-            // SAFETY: caller guarantees `self` was allocated with room for `self.nsegs` entries.
-            unsafe { core::slice::from_raw_parts(self.segs_ptr(), n) }
-        }
-    }
-
-    #[inline]
-    pub(crate) fn total_bytes(&self) -> usize {
-        size_of::<Self>() + (self.nsegs.max(0) as usize) * size_of::<CSiftSegEntry>()
-    }
-
-    #[inline]
-    pub(crate) fn meta_u32(&self, off: usize) -> u32 {
-        u32::from_ne_bytes(self.meta[off..off + 4].try_into().unwrap_or([0; 4]))
-    }
-
-    #[inline]
-    pub(crate) fn meta_u64(&self, off: usize) -> u64 {
-        u64::from_ne_bytes(self.meta[off..off + 8].try_into().unwrap_or([0; 8]))
-    }
-}
+pub use sift_pg_base::abi::engine::CSiftDirSnapshot;
 
 /// C-ABI `SiftDirChange` (56 bytes, `src/core/f1/store/store.h`).
 #[repr(C)]

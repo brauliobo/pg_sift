@@ -609,3 +609,26 @@ pub fn switch_segments<T: SegEntryMeta>(
         },
     )
 }
+
+impl SegEntryMeta for sift_abi::engine::CSiftSegEntry {
+    #[inline]
+    fn seg_gen(&self) -> u64 {
+        self.generation
+    }
+    #[inline]
+    fn seg_kind(&self) -> u8 {
+        self.kind
+    }
+    #[inline]
+    fn seg_flags(&self) -> u16 {
+        self.flags
+    }
+    #[inline]
+    fn seg_ndocs(&self) -> u64 {
+        self.ndocs
+    }
+    #[inline]
+    fn seg_sum_dl(&self) -> u64 {
+        self.sum_dl
+    }
+}

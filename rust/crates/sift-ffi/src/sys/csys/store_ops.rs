@@ -5,12 +5,12 @@
 //! partitioned tables spanning multiple storage formats.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 pub(crate) use crate::sys::crt::host::store_host::{
     sift_store_host_call_owns_rel, sift_store_host_catalog_am, sift_store_host_mcxt_alloc,
     sift_store_host_note_foreign_probe, sift_store_host_raise_invariant,
     sift_store_host_raise_no_owner, sift_store_host_relid_relam,
 };
+use crate::try_status;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -364,7 +364,7 @@ pub(crate) unsafe extern "C" fn sift_rs_store_ops_for_oid(
         };
         let mut owned = false;
         // SAFETY: calls `owns_rel` inside `SIFT_HOST_TRY`.
-        st_try!(unsafe {
+        try_status!(unsafe {
             sift_store_host_call_owns_rel(owns_fn, relid, is_table, &mut owned, err)
         });
         if owned {
@@ -387,7 +387,7 @@ pub(crate) unsafe extern "C" fn sift_rs_store_ops_require(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwarded to `sift_rs_store_ops_for_oid`.
-    st_try!(unsafe { sift_rs_store_ops_for_oid(relid, is_table, out_ops, err) });
+    try_status!(unsafe { sift_rs_store_ops_for_oid(relid, is_table, out_ops, err) });
     // SAFETY: `out_ops` is valid.
     if unsafe { *out_ops }.is_null() {
         // SAFETY: raises `ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE` inside `SIFT_HOST_TRY`.

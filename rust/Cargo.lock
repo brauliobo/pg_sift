@@ -311,6 +311,7 @@ dependencies = [
  "sift-keystore",
  "sift-maint",
  "sift-pg-base",
+ "sift-pg-bm25",
  "sift-pg-core",
  "sift-plan-ir",
  "sift-planner",
@@ -396,6 +397,21 @@ dependencies = [
  "sift-abi",
  "sift-alloc",
  "sift-host",
+]
+
+[[package]]
+name = "sift-pg-bm25"
+version = "6.0.0"
+dependencies = [
+ "sift-abi",
+ "sift-bm25",
+ "sift-codec",
+ "sift-f2-wire",
+ "sift-host",
+ "sift-pg-base",
+ "sift-pg-core",
+ "sift-shm",
+ "sift-simd",
 ]
 
 [[package]]

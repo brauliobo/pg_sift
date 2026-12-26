@@ -42,16 +42,7 @@ static MOPS_REG: RefCell<MopsRegistry> = const {
 };
 }
 
-/// C-ABI `SiftMaintInputs` matching `core/maint/dir_maint.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftMaintInputs {
-    pub gens: *mut u64,
-    pub release: *mut CSiftExtent,
-    pub nrelease: c_int,
-    pub _pad: c_int,
-    pub bytes: u64,
-}
+pub use sift_pg_base::abi::engine::CSiftMaintInputs;
 
 pub(crate) use crate::maint_pg_ffi::core_ops::{
     host_async_request_try as sift_maint_host_async_request_try,

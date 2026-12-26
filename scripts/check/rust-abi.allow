@@ -3,4 +3,4 @@
 # Never add real C<->Rust ABI mismatches here; fix them in Rust instead.
 const	rust/crates/sift-ffi/src/f2/storage/granule/enc_str/mod.rs	SIFT_DICT_MAX	Local granule string-dict cardinality limit (65536), unrelated to BM25 FST byte cap in src/bm25/dict/dict.h
 const	rust/crates/sift-ffi/src/f2/cube/evict/mod.rs	ST_GRANULES	Local stats_core array slot index (0), unrelated to inspect bitmask in src/core/sql/inspect_ops.h
-struct_size	rust/crates/sift-ffi/src/bm25/runs/mod.rs	CBatch (C: Batch)	Rust-only buffer whose C header (bm25/runs_int.h) is retired; unrelated to Batch in src/agg/vk/job.h. Drop with the "mirror of" doc line
+struct_size	rust/crates/sift-pg-bm25/src/runs/mod.rs	CBatch (C: Batch)	Rust-only buffer whose C header (bm25/runs_int.h) is retired; unrelated to Batch in src/agg/vk/job.h. Drop with the "mirror of" doc line

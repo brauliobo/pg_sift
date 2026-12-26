@@ -15,14 +15,15 @@ pub mod agg;
 #[cfg(feature = "host-pg")]
 pub(crate) use agg::exec::compat::agg1_exec_ffi;
 pub mod agg_core;
+pub use agg::exec as agg_exec_f2_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use agg::exec::compat::agg_core_b_ffi;
-pub use agg::exec as agg_exec_f2_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use agg::exec::compat::agg_pwt_ffi;
 pub mod alloc;
+pub use sift_pg_bm25 as bm25;
 pub use table::compat::am_table as am_table_ffi;
-pub mod bm25;
+mod bm25_host_table;
 pub(crate) mod col;
 pub use bm25 as bm25_engine;
 pub use sift_pg_base::c_host;
@@ -69,13 +70,9 @@ pub mod guard;
 pub use sys::hll as hll_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) mod ile;
-#[cfg(feature = "host-pg")]
-pub(crate) use ile as ile_ffi;
-#[cfg(feature = "host-pg")]
-pub use sys::compat::maint_pg_ffi;
+pub use agg::exec as r3_agv_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use agg::exec::compat::r3_aex_ffi;
-pub use agg::exec as r3_agv_ffi;
 pub use col::compat as r3_col_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use f1::compat::r3_f1_bm_ffi;
@@ -89,6 +86,10 @@ pub use f2::agg::compat::f2_source as r3_f2as_ffi;
 pub use f2::storage::compat::pc as r3_f2_pc_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2::storage::compat::r3_f2_gp_ffi;
+#[cfg(feature = "host-pg")]
+pub(crate) use ile as ile_ffi;
+#[cfg(feature = "host-pg")]
+pub use sys::compat::maint_pg_ffi;
 #[cfg(feature = "host-pg")]
 pub use sys::compat::r3_core_ffi;
 #[cfg(feature = "host-pg")]
@@ -150,6 +151,7 @@ pub unsafe extern "C" fn sift_rs_init(cpu: *const SiftRsCpu, err: *mut SiftErrBu
         let cpu_ref = unsafe { cpu.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_init: cpu pointer must not be null".to_owned(),
         })?;
+        bm25_host_table::sift_rs_register_host();
         sift_simd::rebind(cpu_ref);
         shred::rebind_like_simd();
         bm25::rebind_bm25_simd();

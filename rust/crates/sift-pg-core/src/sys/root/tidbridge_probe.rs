@@ -8,8 +8,8 @@ use core::ptr;
 
 use sift_abi::HostMemCtx;
 use sift_col_am::tidbridge_ops::{
-    TidBridgePageView, TidBridgeSbMut, TidBridgeSbView, TidProbeState, extract_block_mask, find_sb,
-    granule_may_match, index_superblocks, locate_tid, probe_vec_slices,
+    TidProbeState, extract_block_mask, find_sb, granule_may_match, index_superblocks, locate_tid,
+    probe_vec_slices,
 };
 
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -20,63 +20,6 @@ use crate::sys::root::tidbridge::{
     SIFT_TIDP_LOSSY, SiftTidBridge, SiftTidBridgePage, SiftTidBridgeSB, SiftTidProbe,
     SiftTidRowLoc, clear_build, map_free, row_count, sift_tidbridge_add_tid, sift_tidbridge_create,
 };
-
-impl TidBridgeSbView for SiftTidBridgeSB {
-    #[inline]
-    fn sb_id(&self) -> u32 {
-        self.sb
-    }
-    #[inline]
-    fn first_page_idx(&self) -> u32 {
-        self.first_page_idx
-    }
-    #[inline]
-    fn page_mask(&self) -> &[u64] {
-        &self.page_mask
-    }
-    #[inline]
-    fn lossy_mask(&self) -> &[u64] {
-        &self.lossy_mask
-    }
-    #[inline]
-    fn sb_blk_bloom(&self) -> u64 {
-        self.sb_blk_bloom
-    }
-}
-
-impl TidBridgeSbMut for SiftTidBridgeSB {
-    #[inline]
-    fn set_first_page_idx(&mut self, idx: u32) {
-        self.first_page_idx = idx;
-    }
-    #[inline]
-    fn add_active_pages(&mut self, n: u32) {
-        self.active_pages += n;
-    }
-    #[inline]
-    fn or_blk_bloom(&mut self, bit: u64) {
-        self.sb_blk_bloom |= bit;
-    }
-}
-
-impl TidBridgePageView for SiftTidBridgePage {
-    #[inline]
-    fn kind(&self) -> u8 {
-        self.kind
-    }
-    #[inline]
-    fn n(&self) -> u8 {
-        self.n
-    }
-    #[inline]
-    fn payload_off(&self) -> u32 {
-        self.payload_off
-    }
-    #[inline]
-    fn side_off(&self) -> u32 {
-        self.side_off
-    }
-}
 
 #[inline]
 const fn to_c_probe(st: TidProbeState) -> SiftTidProbe {

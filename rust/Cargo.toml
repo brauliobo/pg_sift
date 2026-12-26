@@ -7,6 +7,7 @@ members = [
     "crates/sift-host",
     "crates/sift-pg-base",
     "crates/sift-pg-core",
+    "crates/sift-pg-bm25",
     "crates/sift-sketches",
     "crates/sift-codec",
     "crates/sift-shred",
@@ -55,6 +56,7 @@ default-members = [
     "crates/sift-host",
     "crates/sift-pg-base",
     "crates/sift-pg-core",
+    "crates/sift-pg-bm25",
     "crates/sift-sketches",
     "crates/sift-codec",
     "crates/sift-shred",
@@ -132,6 +134,7 @@ sift-simd = { path = "crates/sift-simd" }
 sift-host = { path = "crates/sift-host" }
 sift-pg-base = { path = "crates/sift-pg-base" }
 sift-pg-core = { path = "crates/sift-pg-core" }
+sift-pg-bm25 = { path = "crates/sift-pg-bm25" }
 sift-sketches = { path = "crates/sift-sketches" }
 sift-codec = { path = "crates/sift-codec" }
 sift-shred = { path = "crates/sift-shred" }

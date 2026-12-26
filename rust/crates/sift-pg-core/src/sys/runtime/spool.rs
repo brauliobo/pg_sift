@@ -28,22 +28,9 @@ const SPOOL_BLOCK_DATA: usize = SPOOL_BLOCK_BYTES - core::mem::size_of::<usize>(
 const SEEK_CUR: i32 = 1;
 const BUDGET_MAINT_MEM: u8 = 2;
 
-/// C-ABI mirror of `SiftSpoolPool` in `src/core/spool.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftSpoolPool {
-    pub budget: usize,
-    pub used: usize,
-}
+pub use sift_pg_base::abi::engine::CSiftSpoolPool;
 
-/// C-ABI mirror of `SiftSpoolRef` in `src/core/spool.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftSpoolRef {
-    pub len: u64,
-    pub mem: u64,
-    pub first: usize,
-}
+pub use sift_pg_base::abi::engine::CSiftSpoolRef;
 
 /// Layout of the fixed fields in `SiftSpoolArena` immediately after `slock_t lock`.
 /// Verified against C with `StaticAssertDecl` in `src/host_pg/core_util_pg.c`.
@@ -749,20 +736,4 @@ pub(crate) unsafe extern "C" fn sift_rs_cpu_parse_level(
         Some(unsafe { CStr::from_ptr(name) }.to_str().unwrap_or(""))
     };
     cpu_parse_level(opt, have_neon)
-}
-
-pub(crate) extern "C" fn sift_rs_cpu_level_name(level: c_int, have_neon: bool) -> *const c_char {
-    if have_neon {
-        if level <= 0 {
-            c"scalar".as_ptr()
-        } else {
-            c"neon".as_ptr()
-        }
-    } else {
-        match level {
-            ..=0 => c"scalar".as_ptr(),
-            1 => c"avx2".as_ptr(),
-            _ => c"avx512".as_ptr(),
-        }
-    }
 }

@@ -17,31 +17,9 @@ use super::{
 
 const FILTER_INIT_CAP: i64 = 64;
 
-/// Per-superblock page and lossy bitmasks (`src/core/filter.h` `SiftFilterSB`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftFilterSB {
-    pub sb: u32,
-    pub row: u32,
-    pub pages: [u64; SIFT_PAGEMASK_WORDS],
-    pub lossy: [u64; SIFT_PAGEMASK_WORDS],
-}
+pub use sift_pg_base::abi::engine::SiftFilterSB;
 
-/// Superblock/offset mask filter (`src/core/filter.h` `SiftFilter`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftFilter {
-    pub sb: *mut SiftFilterSB,
-    pub nsb: i64,
-    pub row: *mut [u64; SIFT_OFFMASK_WORDS],
-    pub nrow: i64,
-    pub exact_pages: i64,
-    pub lossy_pages: i64,
-    pub tuples: i64,
-    pub mcxt: *mut HostMemCtx,
-    pub capsb: i64,
-    pub caprow: i64,
-}
+pub use sift_pg_base::abi::engine::SiftFilter;
 
 #[inline]
 const fn block_sb(blk: u32) -> u32 {

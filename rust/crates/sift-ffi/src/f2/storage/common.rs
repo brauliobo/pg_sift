@@ -20,10 +20,7 @@ use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
 #[cfg(feature = "host-pg")]
 use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_seg_corrupt;
 #[cfg(feature = "host-pg")]
-use crate::f2::storage::abi::{
-    CSiftFfiFrame, SiftPartBuf, sift_ffi_frame_pop, sift_ffi_frame_push, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset, sift_pg_raise_status,
-};
+use crate::f2::storage::abi::{SiftPartBuf, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 
 /// Allocates `bytes` (zeroed when `zero` is true) in `cx` (or `CurrentMemoryContext`
 /// when `cx` is null) via `sift_host_alloc`, never unwinding or longjmping through Rust.
@@ -286,16 +283,10 @@ pub(crate) unsafe fn pg_mcxt_delete(cx: *mut c_void) {
     }
 }
 
-/// Rust equivalent of `SIFT_RS_CALL(rel, expr)`: pushes/pops `SiftFfiFrame` and
-/// raises via `sift_pg_raise_status` only after `f` returns and drops all Rust locals.
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn pg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut c_void, f: F) {
-    // SAFETY: delegates to `pg_rs_seg_call` with null `part`.
-    unsafe { pg_rs_seg_call(rel, ptr::null(), f) };
-}
+pub(crate) use sift_pg_base::pg::frame::{pg_rs_call, pg_rs_call_out};
 
-/// Calls a `SiftStatus`-returning FFI helper, routing `ErrCorruptIndex` through
+/// [`pg_rs_call`] that routes `ErrCorruptIndex` through
 /// `SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, ...)` when `rel` and `part` are non-null.
 ///
 /// # Safety
@@ -306,21 +297,7 @@ pub(crate) unsafe fn pg_rs_seg_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
     part: *const c_void,
     f: F,
 ) {
-    let mut frame = CSiftFfiFrame {
-        prev: ptr::null_mut(),
-        caller_cx: ptr::null_mut(),
-        saved_err: ptr::null_mut(),
-        rel: ptr::null_mut(),
-    };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: pushes/pops stack `SiftFfiFrame` matching `SIFT_RS_PREAGG_SEG_CALL`.
-    let st = unsafe {
-        sift_ffi_frame_push(&mut frame, rel);
-        let st = f(&mut eb);
-        sift_ffi_frame_pop(&mut frame);
-        st
-    };
-    if st != SiftStatus::Ok {
+    let corrupt = |st, eb: &SiftErrBuf| {
         if st == SiftStatus::ErrCorruptIndex && !rel.is_null() && !part.is_null() {
             // SAFETY: `part` is a valid `SiftPart`; `sift_host_derived_seg_corrupt` diverges.
             unsafe {
@@ -330,22 +307,9 @@ pub(crate) unsafe fn pg_rs_seg_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
                 sift_host_derived_seg_corrupt(rel, pgen, eb.msg.as_ptr().cast());
             }
         }
-        // SAFETY: `f` has returned and dropped all Rust locals; `sift_pg_raise_status` diverges.
-        unsafe { sift_pg_raise_status((&raw mut frame).cast::<c_void>(), st, &eb) };
-    }
-}
-
-/// Rust equivalent of `T out = init; SIFT_RS_CALL(rel, expr(&out, &_sift_eb)); return out;`.
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus>(
-    rel: *mut c_void,
-    mut out: T,
-    f: F,
-) -> T {
-    // SAFETY: `pg_rs_call` guarantees `f` returns before any PG error raise.
-    unsafe { pg_rs_call(rel, |eb| f(&mut out, eb)) };
-    out
+    };
+    // SAFETY: the caller upholds `pg_rs_call_or`'s contract.
+    unsafe { sift_pg_base::pg::frame::pg_rs_call_or(rel, f, corrupt) };
 }
 
 /// Allocates `bytes` (at least 1) in `cx` (or `CurrentMemoryContext` when null).

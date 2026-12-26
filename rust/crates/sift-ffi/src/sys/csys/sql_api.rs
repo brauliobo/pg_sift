@@ -4,7 +4,6 @@
 //! TupleDesc validation, half-up hundredths percent/ratio formatting,
 //! `sift.index_format`, `sift.parts`, `sift.space`, and `sift.maintain`.
 
-use crate::st_try;
 pub(crate) use crate::sys::crt::host::sql_host::{
     sift_sql_host_api_close, sift_sql_host_api_open, sift_sql_host_derived_maintain,
     sift_sql_host_get_am_name, sift_sql_host_inspect_long_words, sift_sql_host_inspect_maintain,
@@ -16,6 +15,7 @@ pub(crate) use crate::sys::crt::host::sql_host::{
     sift_sql_host_rel_nblocks, sift_sql_host_relid_is_derived, sift_sql_host_resolve_format,
     sift_sql_host_shrink_block_name, sift_sql_host_text_datum,
 };
+use crate::try_status;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -313,7 +313,7 @@ pub unsafe extern "C" fn sift_rs_api_space(
     let mut sp = CApiSpace::default();
     let mut nblocks = 0i64;
     // SAFETY: reads `RelationGetNumberOfBlocks` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_sql_host_rel_nblocks(rel_ref.rel, &mut nblocks, err) });
+    try_status!(unsafe { sift_sql_host_rel_nblocks(rel_ref.rel, &mut nblocks, err) });
     sp.relation_blocks = nblocks;
     if rel_ref.peek.status == SIFT_FMT_EMPTY {
         sp.busy_known = true;
@@ -360,7 +360,7 @@ pub(crate) unsafe extern "C" fn sift_rs_index_format(
 ) -> SiftStatus {
     let mut r = CApiRel::default();
     // SAFETY: opens relation under `AccessShareLock` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err) });
+    try_status!(unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err) });
     let bm25 = r.am == SIFT_API_BM25;
     let empty = r.peek.status == SIFT_FMT_EMPTY;
     let (major, minor) = if empty {
@@ -419,7 +419,7 @@ pub(crate) unsafe extern "C" fn sift_rs_parts_exec(
 ) -> SiftStatus {
     let mut r = CApiRel::default();
     // SAFETY: opens relation inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err) });
+    try_status!(unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err) });
     if r.am == SIFT_API_BM25 {
         // SAFETY: raises wrong-object-type error for BM25 inside `SIFT_HOST_TRY`.
         let est = unsafe { sift_sql_host_raise_bm25_no_parts(r.rel, err) };
@@ -446,7 +446,7 @@ pub(crate) unsafe extern "C" fn sift_rs_space_exec(
 ) -> SiftStatus {
     let mut r = CApiRel::default();
     // SAFETY: opens relation inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err) });
+    try_status!(unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err) });
     let mut s = CApiSpace::default();
     // SAFETY: computes `SiftApiSpace`.
     let st = unsafe { sift_rs_api_space(&r, &mut s, err) };
@@ -533,10 +533,10 @@ pub(crate) unsafe extern "C" fn sift_rs_maintain_f2(
         return st;
     }
     // SAFETY: enforces read-only and recovery checks inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_sql_host_prevent_ro_or_recovery(what, err) });
+    try_status!(unsafe { sift_sql_host_prevent_ro_or_recovery(what, err) });
     let mut r = CApiRel::default();
     // SAFETY: opens relation inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err) });
+    try_status!(unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err) });
     let mut res = zero_maintain_result();
     // SAFETY: runs `r.inspect->maintain` inside `SIFT_HOST_TRY`.
     let st = unsafe { sift_sql_host_inspect_maintain(&r, &mut res, force, err) };
@@ -566,7 +566,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maintain_exec(
     let mut res = zero_maintain_result();
     let mut fg_paced = false;
     // SAFETY: enters foreground WAL pacer if configured.
-    st_try!(unsafe { sift_sql_host_maintain_fg_pace_enter(relid, &mut fg_paced, err) });
+    try_status!(unsafe { sift_sql_host_maintain_fg_pace_enter(relid, &mut fg_paced, err) });
 
     let mut is_derived = false;
     // SAFETY: checks whether `relid` uses a derived AM.

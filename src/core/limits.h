@@ -246,7 +246,7 @@
 	X(par_build_workers, "PAR_MAX_WORKERS", "rust/crates/sift-ffi/src/f1/build/pg_par_build.rs", 15, "workers", \
 	  "workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16)", \
 	  "fewer workers are launched than max_parallel_maintenance_workers allows", "max_parallel_maintenance_workers", 1) \
-	X(blob_keep_min, "BLOB_KEEP_MIN", "rust/crates/sift-ffi/src/bm25/posting_api.rs", 8192, "bytes", \
+	X(blob_keep_min, "BLOB_KEEP_MIN", "rust/crates/sift-pg-bm25/src/posting_api.rs", 8192, "bytes", \
 	  "minimum posting blob size for backend caching or streaming", "smaller blobs are copied into the query", "-", 1) \
 	X(rank_batch_leaves, "RANK_BATCH_MAX_LEAVES", "host_pg/bm25_pg_b.c", 4, "terms", \
 	  "scoring leaves of a top-k query up to which the batched block-max ranking is used", \

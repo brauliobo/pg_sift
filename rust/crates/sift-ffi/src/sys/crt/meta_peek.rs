@@ -26,16 +26,7 @@ use crate::abi::consts::SIFT_F2_META_PREFIX_QUARANTINED;
 const SIFT_NEW_FORMAT_DEPTH: usize = 4;
 const MAJOR_MEMO_N: usize = 16;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CMetaPeek {
-    pub status: u32,
-    pub major: u16,
-    pub minor: u16,
-    pub flags: u32,
-    pub magic: u32,
-    pub used: u32,
-}
+pub use sift_pg_base::abi::engine::CMetaPeek;
 
 #[derive(Clone, Copy, Default)]
 struct MajorMemo {

@@ -7,7 +7,7 @@
 //! heap/sift_table tuple fetch.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
+use crate::try_status;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -63,38 +63,10 @@ thread_local! {
     static VM_MEMO: RefCell<VmMemo> = const { RefCell::new(VmMemo::new()) };
 }
 
-pub type SiftVisNextFn = unsafe extern "C" fn(*mut c_void) -> u32;
+pub use sift_pg_base::abi::engine::SiftVisNextFn;
 pub type SiftTidTestFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 
-/// Exact C-ABI mirror of `SiftVis` in `src/core/visibility/visibility.h`.
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftVis {
-    pub heap: *mut c_void,
-    pub snapshot: *mut c_void,
-    pub use_vm: bool,
-    pub index: *mut c_void,
-    pub dir_version: u32,
-    pub dir_moved: bool,
-    pub dirbuf: i32,
-    pub vmbuf: i32,
-    pub vm_nblocks: u32,
-    pub heap_nblocks: u32,
-    pub fetch: *mut c_void,
-    pub mcxt: *mut c_void,
-    pub pagevis: *mut c_void,
-    pub stream_offered: u64,
-    pub stream_consumed: u64,
-    pub stream_buffer_seq: u64,
-    pub stream_buffer: i32,
-    pub stream_eof: bool,
-    pub stream: *mut c_void,
-    pub next: Option<SiftVisNextFn>,
-    pub whole: bool,
-    pub next_arg: *mut c_void,
-    pub heap_checks: i64,
-    pub heap_pages: i64,
-}
+pub use sift_pg_base::abi::engine::CSiftVis;
 
 pub use crate::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::sys::crt::vis_dsm_ops::{
@@ -183,7 +155,7 @@ pub unsafe extern "C" fn sift_rs_vis_count(
     let mut pass = VmPass::new();
     let mut vm_nblocks = 0u32;
     // SAFETY: queries VM fork block count inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_vis_host_vm_nblocks(heap, &mut vm_nblocks, err) });
+    try_status!(unsafe { sift_vis_host_vm_nblocks(heap, &mut vm_nblocks, err) });
 
     static ZERO_WORDS: [u64; VM_MAP_WORDS] = [0u64; VM_MAP_WORDS];
     let mut mapblk = 0u32;
@@ -193,7 +165,7 @@ pub unsafe extern "C" fn sift_rs_vis_count(
         let n = (VM_MAP_WORDS as u64).min(nw - gw) as usize;
         if mapblk < vm_nblocks {
             // SAFETY: reads VM page inside `SIFT_HOST_TRY`.
-            st_try!(unsafe {
+            try_status!(unsafe {
                 sift_vis_host_read_vm_buf(heap, mapblk, &mut buf, &mut raw_ptr, err)
             });
         }
@@ -267,7 +239,7 @@ pub unsafe extern "C" fn sift_rs_vis_begin(
     let mut heap_nblocks = 0u32;
     let mut vm_nblocks = 0u32;
     // SAFETY: initializes PG fetch handle, snapshot MVCC flag, and relation block counts inside `SIFT_HOST_TRY`.
-    st_try!(unsafe {
+    try_status!(unsafe {
         sift_vis_host_begin(
             heap,
             snapshot,
@@ -564,7 +536,7 @@ pub unsafe extern "C" fn sift_rs_vis_filter_mask(
             let off = (wd as u16) * 64 + (bit as u16) + 1;
             let mut is_vis = false;
             // SAFETY: wraps `test(arg, &tid)` in `SIFT_HOST_TRY`.
-            st_try!(unsafe { sift_vis_host_tid_test(blk, off, test, arg, &mut is_vis, err) });
+            try_status!(unsafe { sift_vis_host_tid_test(blk, off, test, arg, &mut is_vis, err) });
             if is_vis {
                 left += 1;
             } else {
@@ -615,7 +587,7 @@ pub unsafe extern "C" fn sift_rs_vis_stream_next(
         if blk >= vis.heap_nblocks {
             let mut nblks = 0u32;
             // SAFETY: refreshes heap block count inside `SIFT_HOST_TRY`.
-            st_try!(unsafe { sift_vis_host_nblocks(vis.heap, &mut nblks, err) });
+            try_status!(unsafe { sift_vis_host_nblocks(vis.heap, &mut nblks, err) });
             vis.heap_nblocks = nblks;
         }
         if blk < vis.heap_nblocks {
@@ -822,7 +794,7 @@ pub unsafe extern "C" fn sift_rs_vis_filter_page(
     let mut full_vis_words = [0u64; SIFT_OFFMASK_WORDS];
     let mut left: c_int = 0;
     // SAFETY: locks heap buffer, checks visibility (full or masked), unlocks/releases buffer inside `SIFT_HOST_TRY`.
-    st_try!(unsafe {
+    try_status!(unsafe {
         sift_vis_host_heap_filter_page(
             v,
             blk,

@@ -19,27 +19,11 @@ use super::{CLockRelId, INVALID_OID, copy_cstr, set_err, sift_r3_host_check_inte
 
 /* ---- errctx.c ---- */
 
-pub const SIFT_ERRCTX_NAME_LEN: usize = 2 * 64 + 2; // 2 * NAMEDATALEN + 2
+pub use sift_pg_base::abi::engine::SIFT_ERRCTX_NAME_LEN;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CErrorContextCallback {
-    pub previous: *mut CErrorContextCallback,
-    pub callback: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub arg: *mut c_void,
-}
+pub use sift_pg_base::abi::engine::CErrorContextCallback;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CErrCtx {
-    pub cb: CErrorContextCallback,
-    pub relid: u32,
-    pub segment: u64,
-    pub segmented: bool,
-    pub owner: *const c_void,
-    pub what: *const c_char,
-    pub name: [c_char; SIFT_ERRCTX_NAME_LEN],
-}
+pub use sift_pg_base::abi::engine::CErrCtx;
 
 static WHAT_INDEX: &[u8] = b"index\0";
 static WHAT_TABLE: &[u8] = b"table\0";

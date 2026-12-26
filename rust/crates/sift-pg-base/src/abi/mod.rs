@@ -5,6 +5,7 @@
 
 pub mod consts;
 pub mod consts_shared;
+pub mod engine;
 pub mod externs;
 pub mod pg_types;
 pub mod sift_types;

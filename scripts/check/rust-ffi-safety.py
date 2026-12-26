@@ -4,7 +4,7 @@
 Hard ratchet gates (default mode exits 1 on any violation):
   (a) Zero `transmute` / `transmute_copy` in `rust/crates/*/src/**`.
   (b) Zero raw byte-offset `read_at`/`write_at` pointer helpers in `rust/crates/*/src/**`.
-  (c) Zero `&'static mut` returned by `fn` in the FFI crates (`sift-ffi`, `sift-pg-base`, `sift-pg-core`).
+  (c) Zero `&'static mut` returned by `fn` in the FFI crates (`sift-ffi`, `sift-pg-base`, `sift-pg-core`, `sift-pg-bm25`).
   (d) Zero Rust-owned `static mut` declarations (allows `extern "C" { static mut ...; }`).
 
 Audit report (`--audit`, exits 0 after printing full counts + top files):
@@ -31,7 +31,7 @@ RS_TOKEN_RE = re.compile(
     r'r(#*)"(?s:.*?)"\1|"(?:\\.|[^"\\])*"|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/'
 )
 
-FFI_CRATES = ("sift-ffi", "sift-pg-base", "sift-pg-core")
+FFI_CRATES = ("sift-ffi", "sift-pg-base", "sift-pg-bm25", "sift-pg-core")
 TRANSMUTE_RE = re.compile(
     r"\b(?:(?:core|std)::mem::transmute(?:_copy)?|mem::transmute(?:_copy)?|transmute(?:_copy)?\s*(?:::<|\())"
 )

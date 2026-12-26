@@ -23,41 +23,9 @@ pub const SIFT_PREFETCH_MAX_BLKS: usize = 512;
 const SR_SLOW_US: u64 = 25;
 const SR_SLOW_READS: i32 = 2;
 
-pub type CSrAheadFn = Option<unsafe extern "C" fn(*mut c_void, *mut u64, *mut u64) -> bool>;
+pub use sift_pg_base::abi::engine::CSrAheadFn;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CStreamReader {
-    pub index: *mut c_void,
-    pub mcxt: *mut c_void,
-    pub extents: *const CExtent,
-    pub nextents: i32,
-    pub gen_id: u64,
-    pub buf: i32,
-    pub blkno: u32,
-    pub locked: bool,
-    pub pin: [i32; SIFT_SR_PINS],
-    pub pin_blk: [u32; SIFT_SR_PINS],
-    pub cur: i32,
-    pub npages: u32,
-    pub pagestart: *mut u32,
-    pub stream: *mut c_void,
-    pub ahead: CSrAheadFn,
-    pub ahead_arg: *mut c_void,
-    pub cold: bool,
-    pub slow: i32,
-    pub pf_cur: i32,
-    pub pf_limit: u32,
-    pub pf_page: u32,
-    pub pf_end: u32,
-    pub pf_buf: i32,
-    pub pf_buf_page: u32,
-    pub ra: u32,
-    pub miss_page: i64,
-    pub bas: *mut c_void,
-}
-
-const _: () = assert!(core::mem::size_of::<CStreamReader>() == 216);
+pub use sift_pg_base::abi::engine::CStreamReader;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -66,13 +34,7 @@ pub struct CSrRange {
     pub len: u64,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CMultiRange {
-    pub sr: *const CStreamReader,
-    pub off: u64,
-    pub len: u64,
-}
+pub use sift_pg_base::abi::engine::CMultiRange;
 
 #[inline]
 pub fn page_block(sr: &CStreamReader, lpage: u32, hint: &mut i32) -> u32 {

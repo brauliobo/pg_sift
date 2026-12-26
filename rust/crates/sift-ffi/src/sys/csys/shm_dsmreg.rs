@@ -7,7 +7,7 @@
 //! `sift_shm::dsmreg`.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
+use crate::try_status;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -224,7 +224,7 @@ fn dir_reap_locked(
                     && n > 0
                 {
                     // SAFETY: host helper attaches/unpins warm DSA areas and unpins segments inside `SIFT_HOST_TRY`.
-                    st_try!(unsafe { sift_dsm_host_reap_warm(d, indices.as_ptr(), n, err) });
+                    try_status!(unsafe { sift_dsm_host_reap_warm(d, indices.as_ptr(), n, err) });
                 }
             }
             continue;
@@ -644,7 +644,7 @@ pub unsafe extern "C" fn sift_rs_dsm_attach(
     unsafe { *out_ptr = ptr::null_mut() };
     // SAFETY: checks `IsTransactionState() && !IsInParallelMode()`.
     if !sift_dsm_host_in_tx_non_parallel() {
-        st_try!(dsm_try_impl(name, size, init, false, 0, out_ptr, err));
+        try_status!(dsm_try_impl(name, size, init, false, 0, out_ptr, err));
         // SAFETY: `out_ptr` is valid.
         if unsafe { *out_ptr }.is_null() {
             // SAFETY: `failed` is valid; logs shortage once via host shim.
@@ -665,7 +665,7 @@ pub unsafe extern "C" fn sift_rs_dsm_attach(
     let mut msg_buf = [0u8; 256];
     let mut hint_buf = [0u8; 256];
     // SAFETY: runs attach inside a PG subtransaction wrapped in `SIFT_HOST_TRY`.
-    st_try!(unsafe {
+    try_status!(unsafe {
         sift_dsm_host_run_attach_subxact(
             name,
             size,

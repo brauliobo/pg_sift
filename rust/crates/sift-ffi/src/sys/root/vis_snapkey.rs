@@ -4,19 +4,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-/// Snapshot visibility cache key (`src/core/visibility/snapkey.h` `SiftSnapVisKey`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftSnapVisKey {
-    pub mvcc: bool,
-    pub xmin: u32,
-    pub xmax: u32,
-    pub xcnt: u32,
-    pub nsub: u32,
-    pub suboverflowed: bool,
-    pub recovery: bool,
-    pub xids: *mut u32,
-}
+pub use sift_pg_base::abi::engine::SiftSnapVisKey;
 
 #[repr(C)]
 #[derive(Default)]

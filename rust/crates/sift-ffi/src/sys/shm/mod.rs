@@ -4,13 +4,8 @@
 //! PostgreSQL-only modules (`core/maint`, `core/shm`, `core/quarantine`, `table/f2`, `col/am`)
 //! are gated behind `#[cfg(feature = "host-pg")]`.
 
-pub use sift_pg_core::sys::shm::bm25_eval_par;
-pub use sift_pg_core::sys::shm::bm25_runs;
-
 #[cfg(feature = "host-pg")]
 pub mod agg_join;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_core::sys::shm::bm25_pg_rest;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_core::sys::shm::col_am_rest;
 #[cfg(feature = "host-pg")]

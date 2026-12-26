@@ -602,7 +602,7 @@ sift_live2_set_dead(const SiftLive *l, const SiftLive2HeaderData *h, uint32 slot
 	pfree(changed);
 }
 
-/* sift_live2_bounds_checksum is exported from Rust (sift-ffi/src/bm25_engine/bmw128.rs). */
+/* sift_live2_bounds_checksum is exported from Rust (sift-pg-bm25/src/bmw128.rs). */
 
 static uint64
 live_written_bytes(const SiftLive *l)

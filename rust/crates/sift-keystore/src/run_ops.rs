@@ -145,3 +145,22 @@ pub fn store_name_already_matches(
 ) -> bool {
     was_nsp == target_nsp && cand == cur_name
 }
+
+impl KsSegMeta for sift_abi::engine::CSiftSegEntry {
+    #[inline]
+    fn ks_kind(&self) -> u8 {
+        self.kind
+    }
+    #[inline]
+    fn ks_epoch(&self) -> u64 {
+        u64::from(self.reserved)
+    }
+    #[inline]
+    fn ks_base(&self) -> u64 {
+        self.sum_dl
+    }
+    #[inline]
+    fn ks_ndocs(&self) -> u64 {
+        self.ndocs
+    }
+}

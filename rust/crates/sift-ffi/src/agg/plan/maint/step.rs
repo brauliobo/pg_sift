@@ -11,9 +11,8 @@ use sift_maint::r3_core::{
     classify_pg_step_error, kind_backoff_ms, step_uses_row_exclusive_lock,
 };
 use sift_maint::step_acct::{
-    META_FAILURES_MASK, SegEntryMeta, StayLoopPolicy, StepAccountant, classify_unconnected,
-    eval_request_worker, f1_in_kind_backoff, f1_retry_at_us, maint_blocker_slug, page_write_cost,
-    switch_segments,
+    META_FAILURES_MASK, StayLoopPolicy, StepAccountant, classify_unconnected, eval_request_worker,
+    f1_in_kind_backoff, f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
 };
 
 use crate::guard::opt_slice;
@@ -25,29 +24,6 @@ thread_local! {
     static STEP_ACCT: RefCell<StepAccountant> = const { RefCell::new(StepAccountant::new()) };
     static REL_HOLDS: RefCell<BackendRelHoldTable> = const { RefCell::new(BackendRelHoldTable::new()) };
     static DRAIN_STACK: RefCell<DrainHoldStack> = const { RefCell::new(DrainHoldStack::new()) };
-}
-
-impl SegEntryMeta for CSiftSegEntry {
-    #[inline]
-    fn seg_gen(&self) -> u64 {
-        self.generation
-    }
-    #[inline]
-    fn seg_kind(&self) -> u8 {
-        self.kind
-    }
-    #[inline]
-    fn seg_flags(&self) -> u16 {
-        self.flags
-    }
-    #[inline]
-    fn seg_ndocs(&self) -> u64 {
-        self.ndocs
-    }
-    #[inline]
-    fn seg_sum_dl(&self) -> u64 {
-        self.sum_dl
-    }
 }
 
 /// Resets per-step lock watch state (`sift_maint_step_lock_reset`).

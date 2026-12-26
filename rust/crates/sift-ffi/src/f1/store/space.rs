@@ -53,17 +53,7 @@ thread_local! {
     pub(crate) static SPACE_RESUME: Cell<bool> = const { Cell::new(false) };
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct CFreeStats {
-    pub pages: i64,
-    pub records: i64,
-    pub blocks: i64,
-    pub reusable: i64,
-    pub largest: i64,
-}
-
-const _: () = assert!(core::mem::size_of::<CFreeStats>() == 40);
+pub(crate) use sift_pg_base::abi::engine::CFreeStats;
 
 #[derive(Copy, Clone)]
 struct SpaceSeg {

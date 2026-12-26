@@ -7,6 +7,7 @@ use core::ptr;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 
+use sift_rs::bm25::bm25_kern::SiftBm25;
 use sift_rs::bm25::kernels::{
     SiftHit, SiftTopK, sift_kern_bm25_init, sift_kern_bound_u8, sift_kern_topk_init,
     sift_kern_topk_push, sift_kern_topk_sort, sift_kern_topk_theta, sift_kern_ub_weight,
@@ -16,7 +17,6 @@ use sift_rs::bm25::seg_abi::{
     CItemPointerData, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef, CSiftSegHeaderData,
 };
 use sift_rs::bm25::toast_decode::sift_toast_decode;
-use sift_rs::simd_ffi::bm25_kern::SiftBm25;
 
 #[test]
 fn abi_struct_layouts_match_c() {

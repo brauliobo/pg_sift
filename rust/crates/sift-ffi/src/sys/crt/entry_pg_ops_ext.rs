@@ -905,6 +905,7 @@ pub unsafe extern "C" fn sift_rs_core_cb(id: u32, a: *mut c_void, b: u64) -> u64
     unsafe {
         match id {
             0 => {
+                crate::bm25_host_table::sift_rs_register_host();
                 pg_init_core();
                 0
             }

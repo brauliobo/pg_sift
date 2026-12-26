@@ -6,7 +6,6 @@
 //! generation, common footprint row assembly, and subtransaction-isolated
 //! per-relation inspection.
 
-use crate::st_try;
 pub(crate) use crate::sys::crt::host::sql_host::{
     sift_sql_host_check_interrupts, sift_sql_host_derived_base_oid, sift_sql_host_derived_status,
     sift_sql_host_free_c_buf, sift_sql_host_inspect_status, sift_sql_host_l0_backlog_due_rel,
@@ -18,6 +17,7 @@ pub(crate) use crate::sys::crt::host::sql_host::{
     sift_sql_host_table_options_unapplied_rel, sift_sql_host_text_datum,
     sift_sql_host_try_open_listed,
 };
+use crate::try_status;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
@@ -172,17 +172,19 @@ fn fill_common(
     if sp.rows > 0 {
         let mut d = 0usize;
         // SAFETY: computes PG numeric percent Datum inside `SIFT_HOST_TRY`.
-        st_try!(unsafe {
+        try_status!(unsafe {
             sift_sql_host_percent_datum(sp.dead_rows.max(0) as u64, sp.rows as u64, &mut d, err)
         });
         row.put(ST_DEAD_PCT, d);
     }
     row.put(ST_SIZE_BYTES, size as usize);
-    st_try!(fill_heap_bytes(row, c, size, err));
+    try_status!(fill_heap_bytes(row, c, size, err));
     if live > 0 {
         let mut d = 0usize;
         // SAFETY: computes PG numeric ratio Datum inside `SIFT_HOST_TRY`.
-        st_try!(unsafe { sift_sql_host_ratio_datum(size.max(0) as u64, live as u64, &mut d, err) });
+        try_status!(unsafe {
+            sift_sql_host_ratio_datum(size.max(0) as u64, live as u64, &mut d, err)
+        });
         row.put(ST_B_PER_ROW, d);
     }
     row.put(ST_FREE_BYTES, (sp.free_blocks * (BLCKSZ as i64)) as usize);
@@ -200,7 +202,7 @@ fn fill_common(
         row.put(ST_LAST_SHRINK_AT, sp.last_shrink as usize);
     }
     if !sp.shrink_blocked_by.is_null() {
-        st_try!(put_text_checked(
+        try_status!(put_text_checked(
             row,
             ST_SHRINK_BLOCKED_BY,
             sp.shrink_blocked_by,
@@ -293,7 +295,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_one(
     if st != SiftStatus::Ok || !may {
         return st;
     }
-    st_try!(row_begin(row, c, err));
+    try_status!(row_begin(row, c, err));
     if !c.valid {
         let state = if c.building {
             c"building".as_ptr()
@@ -315,10 +317,10 @@ pub(crate) unsafe extern "C" fn sift_rs_status_one(
 
     if derived {
         // SAFETY: conditionally opens heap relation.
-        st_try!(unsafe { sift_sql_host_try_open_listed(c.heap, &mut heap, &mut busy, err) });
+        try_status!(unsafe { sift_sql_host_try_open_listed(c.heap, &mut heap, &mut busy, err) });
         if heap.is_null() {
             if busy {
-                st_try!(put_text_checked(row, ST_STATE, c"locked".as_ptr(), err));
+                try_status!(put_text_checked(row, ST_STATE, c"locked".as_ptr(), err));
                 // SAFETY: caller provided writable `out_emit`.
                 unsafe { *out_emit = true };
             }
@@ -506,8 +508,8 @@ pub(crate) unsafe extern "C" fn sift_rs_status_row_unreadable(
     let row = unsafe { &mut *row };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let c = unsafe { &*cand };
-    st_try!(row_begin(row, c, err));
-    st_try!(put_text_checked(row, ST_STATE, c"invalid".as_ptr(), err));
+    try_status!(row_begin(row, c, err));
+    try_status!(put_text_checked(row, ST_STATE, c"invalid".as_ptr(), err));
     // SAFETY: `msg` is a valid C string (or null).
     let text = if msg.is_null() {
         "unreadable: \0".to_owned()
@@ -533,7 +535,7 @@ pub(crate) unsafe extern "C" fn sift_rs_status_run(
     let mut cands_ptr: *mut CStatusCandidate = ptr::null_mut();
     let mut ncands = 0usize;
     // SAFETY: collects candidate relations from `pg_class` / syscache inside `SIFT_HOST_TRY`.
-    st_try!(unsafe {
+    try_status!(unsafe {
         sift_sql_host_status_collect_candidates(has_relid, relid, &mut cands_ptr, &mut ncands, err)
     });
     let mut cands: Vec<CStatusCandidate> = if ncands > 0 && !cands_ptr.is_null() {
@@ -548,7 +550,9 @@ pub(crate) unsafe extern "C" fn sift_rs_status_run(
 
     let mut scratch: *mut c_void = ptr::null_mut();
     // SAFETY: creates scratch MemoryContext inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_sql_host_scratch_create(c"sift status".as_ptr(), &mut scratch, err) });
+    try_status!(unsafe {
+        sift_sql_host_scratch_create(c"sift status".as_ptr(), &mut scratch, err)
+    });
 
     let mut active_builds: Option<Vec<u32>> = None;
     let mut ret_st = SiftStatus::Ok;
@@ -650,7 +654,7 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_lag(
 
     let mut scratch: *mut c_void = ptr::null_mut();
     // SAFETY: creates scratch MemoryContext.
-    st_try!(unsafe {
+    try_status!(unsafe {
         sift_sql_host_scratch_create(c"sift derived health".as_ptr(), &mut scratch, err)
     });
 

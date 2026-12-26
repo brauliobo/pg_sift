@@ -8,7 +8,11 @@ pub mod error;
 #[cfg(feature = "host-pg")]
 pub mod externs;
 #[cfg(feature = "host-pg")]
+pub mod frame;
+#[cfg(feature = "host-pg")]
 pub mod mcxt;
+#[cfg(feature = "host-pg")]
+pub mod server;
 
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]

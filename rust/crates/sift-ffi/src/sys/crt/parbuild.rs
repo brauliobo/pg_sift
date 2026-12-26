@@ -15,14 +15,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use super::progress_ops::sift_progress_wait;
 use super::set_err;
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CParMember {
-    pub b: *mut c_void,
-    pub pcxt: *mut c_void,
-    pub joined: bool,
-    pub next: *mut CParMember,
-}
+pub use sift_pg_base::abi::engine::CParMember;
 
 struct ParLocal {
     members: *mut CParMember,

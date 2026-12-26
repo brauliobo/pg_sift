@@ -12,6 +12,7 @@ pub mod bits;
 pub mod bytes;
 pub mod calendar;
 pub mod col;
+pub mod engine;
 pub mod ffi;
 pub mod float;
 pub mod format;

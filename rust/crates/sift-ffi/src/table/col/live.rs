@@ -37,31 +37,9 @@ pub struct SiftSegEntryC {
     pub bytes: u64,
 }
 
-/// C-ABI mirror of `SiftLive2HeaderData` in `src/core/f1/page.h` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLive2HeaderDataC {
-    pub nsb: u32,
-    pub ndead: u32,
-    pub dead_dl: u64,
-    pub nslots: u32,
-    pub tbl_ndead: u32,
-    pub reg_off: u64,
-    pub rows_off: u64,
-    pub tbl_off: u64,
-}
+pub use sift_pg_base::abi::engine::SiftLive2HeaderDataC;
 
-/// C-ABI mirror of `SiftLive2BoundsHdr` in `src/core/f1/page.h` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLive2BoundsHdrC {
-    pub magic: u32,
-    pub cap: u32,
-    pub nentries: u32,
-    pub ndead: u32,
-    pub checksum: u32,
-    pub pad: u32,
-}
+pub use sift_pg_base::abi::engine::SiftLive2BoundsHdrC;
 
 #[inline]
 fn live_start(nsb: u32) -> u64 {

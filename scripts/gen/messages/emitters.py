@@ -203,7 +203,7 @@ RUST_EMITTER_SPECS = (
      'NOTICE', 'scope: "%s" is a partition: a statement over the partitioned table reads no scope', '?', ''),
     ('rust/crates/sift-ffi/src/col/names_host.rs', 'its segments cannot follow the rename of column',
      'NOTICE', 'sift_col index "%s": its segments cannot follow the rename of column "%s" to "%s"', '?', '?'),
-    ('rust/crates/sift-ffi/src/bm25/pg_a/core_exec.rs', 'segments, Format',
+    ('rust/crates/sift-pg-bm25/src/pg_a/core_exec.rs', 'segments, Format',
      'NOTICE', 'sift index "%s": built %s docs in %s (%s, %d segments, Format %u.%u)', '', ''),
     ('rust/crates/sift-ffi/src/f1/track/b2_trk.rs', 'track_changes = ctid queues about 42 bytes a changed row',
      'NOTICE', 'sift_col index "%s": track_changes = ctid queues about 42 bytes a changed row', '', '?'),

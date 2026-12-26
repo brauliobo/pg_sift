@@ -597,6 +597,12 @@ sift_cfilt_shm_ensure(void)
 {
 }
 
+__attribute__((constructor)) static void
+register_engine_host(void)
+{
+	sift_rs_register_host();
+}
+
 #else /* !SIFT_RS_SHIM_HOST_PG: minimal standalone harness (host-embed) */
 
 #include "core/sift_rs_ffi.h"

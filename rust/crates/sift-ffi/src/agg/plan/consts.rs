@@ -8,11 +8,14 @@ pub(crate) use crate::abi::consts::AGG_REFUSE_COST;
 pub(crate) use crate::abi::consts::AGG_REFUSE_DETACHED;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::AGGKIND_NORMAL;
+pub(crate) use sift_pg_base::abi::engine::plan::{
+    AGG_REFUSE_NO_SOURCE, CMD_SELECT, IS_NULL, JOIN_INNER, LIMIT_OPTION_COUNT, RELOPT_JOINREL,
+    RELOPT_OTHER_MEMBER_REL,
+};
 pub(crate) const AGG_REFUSE_JOIN: u32 = 12;
 pub(crate) const AGG_REFUSE_KEY: u32 = 5;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::AGG_REFUSE_NONE;
-pub(crate) const AGG_REFUSE_NO_SOURCE: u32 = 2;
 pub(crate) const AGG_REFUSE_OTHER: u32 = 1;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::AGG_REFUSE_PREDICATE;
@@ -25,7 +28,6 @@ pub(crate) const BOOL_IS_TRUE: u64 = 0;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::BTREE_AM_OID;
 pub(crate) const BT_EQUAL_STRAT: u64 = 3;
-pub(crate) const CMD_SELECT: u64 = 1;
 pub(crate) const CMD_UTILITY: u64 = 6;
 pub(crate) const CTE_MAX_COPIES: i32 = 32;
 pub(crate) const CTE_MAX_NESTED_COPIES: i32 = 8;
@@ -77,14 +79,11 @@ pub(crate) use crate::abi::consts::F_TEXTEQ;
 pub(crate) use crate::abi::consts::F_TIMESTAMP_DATE;
 pub(crate) const INNER_VAR: u32 = (-1i32) as u32;
 pub(crate) const INTEGER_BTREE_FAM_OID: u32 = 1976;
-pub(crate) const IS_NULL: u64 = 0;
 pub(crate) const IS_NULL_TEST: u64 = 0;
-pub(crate) const JOIN_INNER: u64 = 0;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::JOIN_LEFT;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::JOIN_SEMI;
-pub(crate) const LIMIT_OPTION_COUNT: u64 = 0;
 pub(crate) const LIMIT_OPTION_WITH_TIES: u64 = 1;
 pub const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
 pub(crate) const OR_EXPR: u64 = 1;
@@ -104,8 +103,6 @@ pub(crate) use crate::abi::consts::RELKIND_PARTITIONED_TABLE;
 pub(crate) const RELKIND_VIEW: u64 = b'v' as u64;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::RELOPT_BASEREL;
-pub(crate) const RELOPT_JOINREL: u64 = 1;
-pub(crate) const RELOPT_OTHER_MEMBER_REL: u64 = 2;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::RTE_CTE;
 #[allow(unused_imports)]
