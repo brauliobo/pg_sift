@@ -11,7 +11,8 @@ use core::ptr;
 use sift_host::SiftError;
 
 use super::{op_e, p2u, pb_cb, tfn, u2p};
-use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
+use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
+use crate::plan::abi::unnest::CSiftAggCol;
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
@@ -19,6 +20,7 @@ use crate::plan::host::client::{
     pull_vars, read,
 };
 use crate::plan::host::fields::*;
+use sift_agg_vexpr::pipe_ops::PIPE_SERIES_DIM;
 
 use crate::hooks::sift_agg_join_is_sip_path;
 use crate::hooks::sift_agg_join_need_block;
@@ -250,25 +252,13 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 && read::var_attno(v as u64) == 1;
             a.u[0] = u64::from(ok);
             if ok {
-                let vt = read::var_type(v as u64);
-                fd_set_batch(
-                    a.p[2],
-                    [
-                        (FD_SIFTAGGCOL_TYPID, vt),
-                        (FD_SIFTAGGCOL_ATTNO, 0),
-                        (FD_SIFTAGGCOL_SRC, 1),
-                        (FD_SIFTAGGCOL_DIM, 17),
-                    ],
-                );
-                fd_set_batch(
-                    a.p[2],
-                    [
-                        (FD_SIFTAGGCOL_DERIVE, 0),
-                        (FD_SIFTAGGCOL_JLEAF, 0),
-                        (FD_SIFTAGGCOL_JMEMBER, 0),
-                        (FD_SIFTAGGCOL_SCALE, 0),
-                    ],
-                );
+                let col = CSiftAggCol {
+                    typid: read::var_type(v as u64) as u32,
+                    src: SAGG_SRC_DIM,
+                    dim: PIPE_SERIES_DIM as i32,
+                    ..CSiftAggCol::zeroed()
+                };
+                unsafe { a.p[2].cast::<CSiftAggCol>().write(col) };
             }
         }
         6 => {

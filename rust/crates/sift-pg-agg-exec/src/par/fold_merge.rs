@@ -8,6 +8,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 
 use sift_abi::HostMemCtx;
+use sift_agg_vexpr::pipe_ops::mode_preserves_dim;
 use sift_host::SiftError;
 
 use crate::abi::agg::CAggAcc;
@@ -750,7 +751,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             if !(*sp).ext.is_null() {
                 let ext = &*(*sp).ext;
                 for d in 0..(ext.ndims as usize) {
-                    if star_preserves_dim(ext.dim[d].mode) {
+                    if mode_preserves_dim(ext.dim[d].mode as i32) {
                         has_unmatched = true;
                         break;
                     }

@@ -47,7 +47,9 @@ use crate::spill::group_ops::{
 };
 
 use crate::leaf::dist_rows::sift_r3_dist_row_to_dist_pg;
-use crate::leaf::first_cells::{group_row_takes_c, sift_r3_cstring_to_text_in};
+use crate::leaf::first_cells::{
+    group_row_takes_c, sift_r3_agg_set_ext, sift_r3_cstring_to_text_in,
+};
 use crate::leaf::grp_rec_out::group_int_datum_rs;
 use crate::leaf::spill_stream::sift_r3_sp_arena_limit;
 use crate::leaf::{
@@ -692,7 +694,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                 for k in 0..n as usize {
                     let r = (*g).sel[k];
                     if group_row_takes_c(g, a, r) {
-                        let acc = sift_ht_ext_ptr(&(*set).ht, (*g).slots[k]).add(off);
+                        let acc = sift_r3_agg_set_ext(set, (*g).slots[k]).add(off);
                         let mut la = SiftAggLeafArgs::default();
                         la.u[0] = 4; // agg_gen_fold
                         la.p[0] = (*g).r#gen;
@@ -711,7 +713,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                 for k in 0..n as usize {
                     let r = (*g).sel[k];
                     if group_row_takes_c(g, a, r) {
-                        let acc = sift_ht_ext_ptr(&(*set).ht, (*g).slots[k]).add(off);
+                        let acc = sift_r3_agg_set_ext(set, (*g).slots[k]).add(off);
                         let st = sift_rs_group_fold_row(g, a, acc.cast(), v, v2, r, err);
                         if !st.is_ok() {
                             return st;

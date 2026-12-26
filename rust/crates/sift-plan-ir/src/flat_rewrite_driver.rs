@@ -34,6 +34,7 @@ pub trait FlatRewriteHost: PgAstRead {
         jrti: u32,
         s: PgPtr,
     ) -> Result<bool, Self::Error>;
+    fn lateral_keys_in_scope(&mut self, left: PgPtr, eqs: PgPtr) -> Result<bool, Self::Error>;
     fn is_on_true_const(&self, quals: PgPtr) -> bool;
     fn emit_decorrelate_lateral(
         &mut self,
@@ -299,6 +300,7 @@ pub fn find_lateral_candidate<H: FlatRewriteHost>(
         let rte_ptr = host.list_nth(qi.rtable, (lrti - 1) as usize);
         if let Some((g, eqs, rest)) =
             check_decor_lateral_with_rel(host, q, lrti, ji.rti as u32, rte_ptr, rte1_relid)?
+            && host.lateral_keys_in_scope(ji.a, eqs)?
         {
             return Ok(Some(LateralCandidate {
                 lrti,

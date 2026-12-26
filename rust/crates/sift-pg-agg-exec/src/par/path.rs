@@ -62,11 +62,6 @@ pub fn is_distinct_kind(kind: u32) -> bool {
     )
 }
 
-#[inline]
-pub fn star_preserves_dim(mode: u32) -> bool {
-    matches!(mode, 6 | 7 | 10 | 11)
-}
-
 pub struct CostPick {
     pub serial_total: f64,
     pub once_total: f64,

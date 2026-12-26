@@ -296,7 +296,7 @@ pub unsafe fn group_filter_take_c(
 }
 
 pub unsafe fn sift_r3_agg_set_ext(set: *const CAggSet, slot: *const CSiftAggSlot64) -> *mut u8 {
-    unsafe { crate::group::dist_tiered::sift_ht_ext_ptr(&(*set).ht, slot) }
+    unsafe { crate::group::gid_fold::set_slot_ext(&*set.cast(), slot) }
 }
 
 pub unsafe fn sift_r3_agg_set_bytes(set: *const CAggSet) -> u64 {

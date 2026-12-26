@@ -9,6 +9,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
+use sift_agg_vexpr::pipe_ops::mode_preserves_dim;
 use sift_cost::r3_plan_cost::part_prune_start_share;
 use sift_host::SiftError;
 use sift_planner::r3_plan_core::part_prune_outcome;
@@ -23,8 +24,6 @@ use crate::common::{pg_bms_count, pg_bms_next, pg_list_len, pg_list_nth, pg_run_
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 const EXEC_FLAG_EXPLAIN_GENERIC: c_int = 0x0002;
 const DEFAULT_INEQ_SEL: f64 = 0.3333333333333333;
-const SAGG_J_RIGHT_EQUI: u32 = 6;
-const SAGG_J_FULL_EQUI: u32 = 7;
 
 // `sift_cb_prune_op` flat PG leaf opcodes
 pub const PRUNE_OP_PLAN_INIT: u32 = 1;
@@ -45,11 +44,6 @@ pub const PRUNE_OP_BMS_OP: u32 = 16;
 pub const PRUNE_OP_PACK: u32 = 18;
 pub const PRUNE_OP_AT_START: u32 = 20;
 pub const PRUNE_OP_START_SHARE_INFO: u32 = 21;
-
-#[inline]
-const fn star_preserves_dim(mode: u32) -> bool {
-    mode == SAGG_J_RIGHT_EQUI || mode == SAGG_J_FULL_EQUI
-}
 
 fn bms_is_empty(bms: *mut c_void) -> Result<bool, SiftError> {
     Ok(pg_bms_count(bms)? == 0)
@@ -393,7 +387,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(
         if !sp.ext.is_null() {
             let ext = &*sp.ext;
             for d in 0..(ext.ndims.max(0) as usize) {
-                preserves |= star_preserves_dim(ext.dim[d].mode);
+                preserves |= mode_preserves_dim(ext.dim[d].mode as i32);
             }
         }
         let kept_cnt = pg_bms_count(keep)?;

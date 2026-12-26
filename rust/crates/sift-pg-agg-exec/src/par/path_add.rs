@@ -5,6 +5,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+use sift_agg_vexpr::pipe_ops::mode_preserves_dim;
 use sift_host::SiftError;
 
 use crate::abi::agg::CAggAcc;
@@ -317,7 +318,7 @@ unsafe fn lk_ser_why(
             if !c_try(|| is_parallel_safe(r, x.on[d]))? {
                 return Ok(c"an expression of its joins is not parallel safe".as_ptr());
             }
-            if (*sp).rows && star_preserves_dim(x.dim[d].mode) {
+            if (*sp).rows && mode_preserves_dim(x.dim[d].mode as i32) {
                 return Ok(c"the join emits unmatched lookup rows".as_ptr());
             }
         }
@@ -547,7 +548,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 }
                 if x.unnest {
                     for d in 0..(x.ndims as usize) {
-                        if star_preserves_dim(x.dim[d].mode) || !x.on[d].is_null() {
+                        if mode_preserves_dim(x.dim[d].mode as i32) || !x.on[d].is_null() {
                             return Ok(
                                 c"a lookup join of the rows it unnests keeps its unmatched rows"
                                     .as_ptr(),

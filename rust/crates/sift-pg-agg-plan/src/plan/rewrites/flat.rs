@@ -28,12 +28,15 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::ast_helpers::{
     add_nulling_relids_impl, add_sort_clause_impl, coll_det, group_exprs_ptr, ungroup_expr_impl,
 };
+use crate::ile::keys_src::sift_agg_rel_scannable;
+use crate::ile::safety_pred::agg_node_may_raise;
 use crate::plan::bridge::pg_ops::{
-    bms_copy, bms_make_singleton, copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll,
-    lappend, list_concat_copy, list_copy, list_len, list_make1, list_make2, list_member, list_nth,
-    list_to_vec, make_alias, make_ands_explicit, make_ands_implicit, make_from_expr,
-    make_int8_const, make_null_const, make_null_test, make_opclause, make_rtr, make_var, pg_equal,
-    pstrdup_bytes, query_kids, query_replace_kids, rt_fetch, run_pg, tag_of, tlist_add,
+    bms_copy, bms_is_subset, bms_make_singleton, copy_object, expr_kids, expr_replace_kids,
+    expr_type_mod_coll, lappend, list_concat_copy, list_copy, list_len, list_make1, list_make2,
+    list_member, list_nth, list_to_vec, make_alias, make_ands_explicit, make_ands_implicit,
+    make_from_expr, make_int8_const, make_null_const, make_null_test, make_opclause, make_rtr,
+    make_var, pg_equal, pstrdup_bytes, query_kids, query_replace_kids, rt_fetch, run_pg, tag_of,
+    tlist_add,
 };
 use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
@@ -675,6 +678,12 @@ impl FlatRewriteHost for PlIrHost {
             ok = !found;
         }
         Ok(ok)
+    }
+
+    fn lateral_keys_in_scope(&mut self, left: PgPtr, eqs: PgPtr) -> Result<bool, SiftError> {
+        let outer = pg_try(51, &[0, ptr_u(eqs), 1, 1])?[0];
+        let scope = pg_try(51, &[ptr_u(left), 0, 0, 3])?[0];
+        bms_is_subset(outer, scope)
     }
 
     fn is_on_true_const(&self, quals: PgPtr) -> bool {

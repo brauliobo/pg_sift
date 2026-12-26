@@ -88,12 +88,6 @@ pub fn scan_group_bytes(sp: &CSiftAggSpec) -> u64 {
         as u64
 }
 
-#[inline]
-pub fn star_preserves_dim(mode: u32) -> bool {
-    // SAGG_J_RIGHT_EQUI = 6, SAGG_J_FULL_EQUI = 7, SAGG_J_RANGE_RIGHT = 10, SAGG_J_RIGHT_ANTI = 11
-    matches!(mode, 6 | 7 | 10 | 11)
-}
-
 pub struct TailCur {
     pub j: i32,
     pub first: bool,

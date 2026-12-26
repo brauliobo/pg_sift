@@ -656,14 +656,8 @@ impl LatestHost for RsLatestHost {
         for list in [part, ord] {
             for i in 0..pg_list_len(list)? {
                 let key = pg_list_nth(list, i)?;
-                let (sref, _, _, _) = sgc_meta(key)?;
-                let mut ca = CoreAArgs::default();
-                ca.w[0] = 2;
-                ca.b[0] = true;
-                ca.w[3] = sref;
-                ca.p[1] = sort;
-                ca_op(33, &mut ca)?;
-                if ca.p[2].is_null() {
+                let sref = self.sgc_ref(key as usize as u64)?;
+                if !self.has_sgref(sref, sort as usize as u64)? {
                     sort = pg_lappend(sort, key)?;
                 }
             }
