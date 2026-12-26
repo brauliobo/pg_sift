@@ -425,8 +425,7 @@ impl SiftColDeadRs {
 
 /// # Safety
 /// `index`, `log`, `old_rel`, `out`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_dead_begin(
+pub unsafe fn sift_rs_col_dead_begin(
     index: *mut c_void,
     log: *mut c_void,
     old_rel: *mut c_void,
@@ -481,8 +480,7 @@ pub unsafe extern "C" fn sift_rs_col_dead_begin(
 
 /// # Safety
 /// `d`, `old`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_dead_note_row(
+pub unsafe fn sift_rs_col_dead_note_row(
     d: *mut SiftColDeadRs,
     old: *mut c_void,
     upto: i16,
@@ -541,8 +539,7 @@ pub unsafe extern "C" fn sift_rs_col_dead_note_row(
 
 /// # Safety
 /// `d`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_dead_add(
+pub unsafe fn sift_rs_col_dead_add(
     d: *mut SiftColDeadRs,
     key: u64,
     eb: *mut SiftErrBuf,
@@ -581,11 +578,7 @@ pub unsafe extern "C" fn sift_rs_col_dead_add(
 
 /// # Safety
 /// `d`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_dead_end(
-    d: *mut SiftColDeadRs,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_dead_end(d: *mut SiftColDeadRs, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         if d.is_null() {
             return Ok(());

@@ -300,12 +300,7 @@ pub unsafe extern "C" fn sift_col_track_check(heap: *mut c_void, index: *mut c_v
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_install(
-    heap: *mut c_void,
-    index: *mut c_void,
-    concurrent: bool,
-) {
+pub unsafe fn sift_col_track_install(heap: *mut c_void, index: *mut c_void, concurrent: bool) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::track::track::sift_rs_col_track_install(heap, index, concurrent, eb)
@@ -351,8 +346,7 @@ pub unsafe extern "C" fn sift_col_track_orphan_fired() {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_init() {
+pub unsafe fn sift_col_track_init() {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::track::drop::sift_rs_col_track_init(eb)
@@ -360,7 +354,6 @@ pub unsafe extern "C" fn sift_col_track_init() {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_orphans_main(main_arg: usize) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -378,13 +371,11 @@ pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_own(log: *const c_void) -> bool {
+pub unsafe fn sift_col_track_own(log: *const c_void) -> bool {
     unsafe { crate::track::track::sift_rs_col_track_own(log) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_ok_log(
+pub unsafe fn sift_col_track_ok_log(
     index: *mut c_void,
     heap: *mut c_void,
     snap: *mut c_void,
@@ -399,8 +390,7 @@ pub unsafe extern "C" fn sift_col_track_ok_log(
     o
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_incomplete(index: *mut c_void) -> bool {
+pub unsafe fn sift_col_track_incomplete(index: *mut c_void) -> bool {
     let mut o = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

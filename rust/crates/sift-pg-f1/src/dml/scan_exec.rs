@@ -925,8 +925,7 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_filter_page_vers(
+pub unsafe fn sift_tbl_filter_page_vers(
     rel: *mut c_void,
     ss: *const CSiftTblScanState,
     vblock: u32,

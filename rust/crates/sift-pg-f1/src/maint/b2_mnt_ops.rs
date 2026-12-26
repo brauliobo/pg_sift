@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             cr.p[5] = old.cast();
             cr.p[1] = ptr::null_mut();
             cr.b[0] = false;
-            let (_, q) = crate::f1_cpg_q!(b2_q, 22, p[0] = index);
+            let q = unsafe { crate::leaf::helpers::maintenance_index_info(index) };
             let (_, q2) = crate::f1_cpg_q!(b2_q, 25, i[0] = 1);
             if q.b[0] && q.b[1] && q2.b[2] {
                 let mut snap = ptr::null_mut();

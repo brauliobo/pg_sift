@@ -107,8 +107,7 @@ fn connect_each(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_lifecycle(
+pub unsafe fn sift_rs_conn_lifecycle(
     mode: c_int,
     heap: *mut c_void,
     index: *mut c_void,
@@ -156,8 +155,7 @@ pub unsafe extern "C" fn sift_rs_conn_lifecycle(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_leaves(
+pub unsafe fn sift_rs_conn_leaves(
     index: *mut c_void,
     defs: *mut SiftColDef,
     mut n: c_int,
@@ -237,8 +235,7 @@ pub unsafe extern "C" fn sift_rs_conn_leaves(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_find(
+pub unsafe fn sift_rs_conn_find(
     heap: *mut c_void,
     index: *mut c_void,
     fk: i16,
@@ -286,8 +283,7 @@ pub unsafe extern "C" fn sift_rs_conn_find(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_auto(
+pub unsafe fn sift_rs_conn_auto(
     heap: *mut c_void,
     index: *mut c_void,
     eb: *mut SiftErrBuf,
@@ -356,7 +352,6 @@ pub unsafe extern "C" fn sift_rs_conn_auto(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_conn_enable(
     heap: *mut c_void,
     index: *mut c_void,
@@ -414,8 +409,7 @@ where
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_horizon(
+pub unsafe fn sift_rs_conn_horizon(
     index: *mut c_void,
     out_hz: *mut u32,
     eb: *mut SiftErrBuf,
@@ -445,8 +439,7 @@ pub unsafe extern "C" fn sift_rs_conn_horizon(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_fill_srf(
+pub unsafe fn sift_rs_conn_fill_srf(
     index: *mut c_void,
     fcinfo: *mut c_void,
     eb: *mut SiftErrBuf,
@@ -504,9 +497,8 @@ pub unsafe extern "C" fn sift_rs_conn_fill_srf(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_conn_fill_one(
+pub unsafe fn sift_rs_conn_fill_one(
     _index: *mut c_void,
     mcxt: *mut HostMemCtx,
     rows: u64,
@@ -564,9 +556,8 @@ pub unsafe extern "C" fn sift_rs_conn_fill_one(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_conn_stale_check(
+pub unsafe fn sift_rs_conn_stale_check(
     n: c_int,
     heaps: *const *mut c_void,
     pindexes: *const *mut c_void,
@@ -615,11 +606,7 @@ pub unsafe extern "C" fn sift_rs_conn_stale_check(
 }
 
 /// Pure helper: apply `SIFT_CONN_STAMP_CLEAN` flag when lineage != 0 and no orphans.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_conn_fill_stamp_finalize(
-    mut st: SiftConnStampC,
-    orphans: bool,
-) -> SiftConnStampC {
+pub fn sift_rs_conn_fill_stamp_finalize(mut st: SiftConnStampC, orphans: bool) -> SiftConnStampC {
     if st.lineage != 0 && !orphans {
         st.reserved |= SIFT_CONN_STAMP_CLEAN;
     }
@@ -630,7 +617,6 @@ pub extern "C" fn sift_rs_conn_fill_stamp_finalize(
 ///
 /// # Safety
 /// `index`, `stamp`, `out_rows`, and `eb` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_conn_inserted_rows(
     index: *mut c_void,
     stamp: *const SiftConnStampC,

@@ -137,15 +137,13 @@ pub unsafe extern "C" fn sift_f1_member_batch(m: *mut SiftF1MemberC) {
 ///
 /// # Safety
 /// `m` must be a valid `SiftF1Member*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_member_poison(m: *const SiftF1MemberC) -> *const u64 {
+pub unsafe fn sift_f1_member_poison(m: *const SiftF1MemberC) -> *const u64 {
     // SAFETY: `m` is valid.
     unsafe { (*m).poison.as_ptr() }
 }
 
 /// Direct infallible C-ABI export of `sift_f1_datum_int`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f1_datum_int(typid: u32, d: usize) -> i64 {
+pub fn sift_f1_datum_int(typid: u32, d: usize) -> i64 {
     if typid == BOOLOID {
         i64::from((d & 0xFF) != 0)
     } else if typid == INT2OID {
@@ -161,8 +159,7 @@ pub extern "C" fn sift_f1_datum_int(typid: u32, d: usize) -> i64 {
 ///
 /// # Safety
 /// `match_out` must be a valid writable pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_num_match(f: f64, wanted: i64, match_out: *mut i64) -> bool {
+pub unsafe fn sift_f1_num_match(f: f64, wanted: i64, match_out: *mut i64) -> bool {
     let eq = f == (wanted as f64);
     // SAFETY: `match_out` is valid.
     unsafe { *match_out = i64::from(eq) };
@@ -174,9 +171,8 @@ pub unsafe extern "C" fn sift_f1_num_match(f: f64, wanted: i64, match_out: *mut 
 ///
 /// # Safety
 /// `data`, `valid`, `unheld`, `has_unheld`, `raises`, `has_raises` must be valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f1_put_f8_int(
+pub unsafe fn sift_f1_put_f8_int(
     typid: u32,
     f: f64,
     n: u32,
@@ -221,8 +217,7 @@ pub unsafe extern "C" fn sift_f1_put_f8_int(
 ///
 /// # Safety
 /// `wanted` and `pay` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_num_match_payload(
+pub unsafe fn sift_f1_num_match_payload(
     wanted: *const c_void,
     pay: *const c_char,
     len: u32,

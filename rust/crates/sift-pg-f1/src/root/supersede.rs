@@ -317,15 +317,9 @@ fn tid_parts(tid: *const CItemPointerData) -> (u32, u16) {
     ((u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo), t.ip_posid)
 }
 
-/// Public C entrypoint `sift_col_is_speculative`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_is_speculative(
-    heap: *mut c_void,
-    newtid: *const CItemPointerData,
-) -> bool {
+pub unsafe fn sift_col_is_speculative(heap: *mut c_void, newtid: *const CItemPointerData) -> bool {
     let (blk, off) = tid_parts(newtid);
     let mut out = false;
     unsafe {
@@ -339,12 +333,9 @@ pub unsafe extern "C" fn sift_col_is_speculative(
     out
 }
 
-/// Public C entrypoint `sift_col_tombs_flush`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_tombs_flush() {
+pub unsafe fn sift_col_tombs_flush() {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, { tombs_flush_impl() })
@@ -352,12 +343,9 @@ pub unsafe extern "C" fn sift_col_tombs_flush() {
     }
 }
 
-/// Public C entrypoint `sift_col_tomb_hold_rec`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_tomb_hold_rec(index: *mut c_void, rec: *const SiftTombC) {
+pub unsafe fn sift_col_tomb_hold_rec(index: *mut c_void, rec: *const SiftTombC) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, { tomb_hold_impl(index, &*rec) })
@@ -390,12 +378,9 @@ pub unsafe extern "C" fn sift_col_tomb_hold_tid(index: *mut c_void, tid: *const 
     }
 }
 
-/// Public C entrypoint `sift_col_supersede`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_supersede(
+pub unsafe fn sift_col_supersede(
     index: *mut c_void,
     heap: *mut c_void,
     values: *const usize,

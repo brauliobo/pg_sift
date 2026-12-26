@@ -328,8 +328,7 @@ fn segw_put_cut(w: &ColSegWriter, schema_buf: &mut Vec<u8>) {
 ///
 /// # Safety
 /// `w`, `entry`, and `err` must be valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colw_finish(
+pub unsafe fn sift_rs_colw_finish(
     w: *mut ColSegWriter,
     entry: *mut SiftSegEntry,
     err: *mut SiftErrBuf,

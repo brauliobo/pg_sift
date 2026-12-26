@@ -25,7 +25,6 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::leaf::b3_hooks_a::{
     r3_a_colw_alts_try, r3_a_index_meta_copy_try, r3_a_list_append_ptr_try, r3_a_shape_test_try,
 };
-use crate::leaf::leaf_b1::b1_q;
 use crate::leaf::leaf_b3::{b3_op, b3_q};
 use crate::table::col::api::SiftColDef;
 
@@ -146,11 +145,11 @@ pub(crate) unsafe fn shape_ways_rs(
     if v_ptr == 0 || nvals <= 0 {
         return Ok(false);
     }
-    let (_, nq) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
+    let (_, nq) = unsafe { crate::leaf::helpers::index_attribute(index, 0) };
     let indnatts = nq.i[2] as c_int;
     let mut col = -1;
     for i in 0..indnatts {
-        let (_, kq) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = i64::from(i));
+        let (_, kq) = unsafe { crate::leaf::helpers::index_attribute(index, i64::from(i)) };
         let key_att = kq.i[0] as i16;
         if key_att == varattno {
             col = i;

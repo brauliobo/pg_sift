@@ -33,8 +33,7 @@ use crate::table::host_helpers::{host_free, si_append, si_reset};
 ///
 /// # Safety
 /// `seg`, `live`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_live_dead(
+pub unsafe fn sift_rs_cseg_live_dead(
     seg: *mut SiftColSegmentC,
     u: u32,
     live: *mut u64,
@@ -54,8 +53,7 @@ pub unsafe extern "C" fn sift_rs_cseg_live_dead(
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_net_has(
+pub unsafe fn sift_rs_cseg_net_has(
     seg: *mut SiftColSegmentC,
     u: u32,
     ndead: u32,
@@ -183,8 +181,7 @@ pub(crate) unsafe fn sift_rs_cseg_net_uncovered(
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_net_due(
+pub unsafe fn sift_rs_cseg_net_due(
     seg: *mut SiftColSegmentC,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -223,8 +220,7 @@ pub unsafe extern "C" fn sift_rs_cseg_net_due(
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_net_build(
+pub unsafe fn sift_rs_cseg_net_build(
     seg: *mut SiftColSegmentC,
     out: *mut *mut StringInfoDataC,
     err: *mut SiftErrBuf,
@@ -400,8 +396,7 @@ pub unsafe extern "C" fn sift_rs_cseg_net_build(
 ///
 /// # Safety
 /// `net` and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_net_finish(
+pub unsafe fn sift_rs_cseg_net_finish(
     net: *mut StringInfoDataC,
     at: u64,
     err: *mut SiftErrBuf,
@@ -433,8 +428,7 @@ pub unsafe extern "C" fn sift_rs_cseg_net_finish(
 ///
 /// # Safety
 /// `seg`, `at`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_net_pages(
+pub unsafe fn sift_rs_cseg_net_pages(
     seg: *mut SiftColSegmentC,
     at: *mut u64,
     out: *mut u32,

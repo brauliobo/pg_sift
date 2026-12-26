@@ -92,12 +92,9 @@ unsafe extern "C" fn add_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
     unsafe { (*arg.cast::<Vec<i64>>()).push(k) };
 }
 
-/// Pure C-ABI export for `sift_conn_keys_sort_unique`.
-///
 /// # Safety
 /// `a` must point to `n` writable `i64`s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_keys_sort_unique(a: *mut i64, n: u32) -> u32 {
+pub unsafe fn sift_conn_keys_sort_unique(a: *mut i64, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
@@ -281,8 +278,7 @@ pub unsafe extern "C" fn sift_conn_keyset_has_one(set: *const c_void, k: i64) ->
 ///
 /// # Safety
 /// `cx`, `out`, and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_probe_seen_new(
+pub unsafe fn sift_rs_probe_seen_new(
     cx: *mut HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -307,9 +303,8 @@ pub unsafe extern "C" fn sift_rs_probe_seen_new(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_conn_probe_batch_loop(
+pub unsafe fn sift_rs_conn_probe_batch_loop(
     probe: *mut c_void,
     scan: *mut c_void,
     seen_ptr: *mut c_void,

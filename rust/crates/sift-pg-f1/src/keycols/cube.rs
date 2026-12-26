@@ -208,8 +208,7 @@ pub(crate) unsafe fn auto_array_specs_impl(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_auto_cube(
+pub unsafe fn sift_rs_col_auto_cube(
     heap: *mut c_void,
     index: *mut c_void,
     err: *mut SiftErrBuf,
@@ -276,11 +275,7 @@ unsafe fn sample_cube_cands(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_auto_arrlen(
-    index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_auto_arrlen(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: reads keycols option flags from `index`.
         if unsafe { super::kc_opt_flags(index) }.arrlen != SIFT_COL_ARRLEN_AUTO {
@@ -303,8 +298,7 @@ pub unsafe extern "C" fn sift_rs_col_auto_arrlen(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_auto_rows(
+pub unsafe fn sift_rs_col_auto_rows(
     heap: *mut c_void,
     index: *mut c_void,
     err: *mut SiftErrBuf,
@@ -452,8 +446,7 @@ pub unsafe extern "C" fn sift_rs_col_auto_rows(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_auto_paths(
+pub unsafe fn sift_rs_col_auto_paths(
     heap: *mut c_void,
     index: *mut c_void,
     sample: *const c_void,

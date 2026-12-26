@@ -258,60 +258,44 @@ pub(crate) unsafe fn r3_d_ord_tuples_pg_try(
         let d = int_datum_of(otype, probe);
         // SAFETY: caller provides valid output pointers.
         unsafe { *out_type = otype };
-        if pair {
+        let group = if pair {
             let (gtype, gattlen, _, _) = unsafe { tdesc_attr(desc, 0, 0) };
-            // SAFETY: `out_gtype` is valid.
             unsafe { *out_gtype = gtype };
             nulls[0] = false;
             vals[0] = int_datum_of(gtype, gprobe);
-            let (ntup, goffn, _) =
-                unsafe { form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())? };
-            nulls[1] = false;
-            vals[1] = d;
-            let (ktup, goff, ksz) =
-                unsafe { form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())? };
-            let (_, _, _, koff) = unsafe { tdesc_attr(desc, 1, goff + gattlen as usize) };
-            let mut chk = vec![0u8; ksz];
-            // SAFETY: `ktup` has `ksz` readable bytes; `goff`/`koff` lie within `ksz`.
-            unsafe {
-                ptr::copy_nonoverlapping(ktup.cast::<u8>(), chk.as_mut_ptr(), ksz);
-                ptr::write_bytes(chk.as_mut_ptr().add(goff), 0, koff - goff + attlen as usize);
-                ord_key_put(gtype, chk.as_mut_ptr().add(goff), gprobe);
-                ord_key_put(otype, chk.as_mut_ptr().add(koff), probe);
-                if core::slice::from_raw_parts(ktup.cast::<u8>(), ksz) != chk.as_slice() {
-                    return Err(inv_err(
-                        "the index tuple of an ordered pair scan has its values elsewhere",
-                    ));
-                }
-                *out_ktup = ktup;
-                *out_ntup = ntup;
-                *out_koff = koff;
-                *out_goff = goff;
-                *out_goffn = goffn;
-            }
+            Some((gtype, gattlen))
         } else {
-            let (ntup, _, _) = unsafe { form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())? };
-            nulls[0] = false;
-            vals[0] = d;
-            let (ktup, koff, ksz) =
-                unsafe { form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())? };
-            let mut chk = vec![0u8; ksz];
-            // SAFETY: `ktup` has `ksz` readable bytes; `koff` lies within `ksz`.
-            unsafe {
-                ptr::copy_nonoverlapping(ktup.cast::<u8>(), chk.as_mut_ptr(), ksz);
-                ptr::write_bytes(chk.as_mut_ptr().add(koff), 0, attlen as usize);
-                ord_key_put(otype, chk.as_mut_ptr().add(koff), probe);
-                if core::slice::from_raw_parts(ktup.cast::<u8>(), ksz) != chk.as_slice() {
-                    return Err(inv_err(
-                        "the index tuple of an ordered scan has its first value elsewhere",
-                    ));
-                }
-                *out_ktup = ktup;
-                *out_ntup = ntup;
-                *out_koff = koff;
-                *out_goff = 0;
-                *out_goffn = 0;
+            None
+        };
+        let (ntup, goffn, _) = unsafe { form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())? };
+        let key = usize::from(pair);
+        nulls[key] = false;
+        vals[key] = d;
+        let (ktup, start, ksz) = unsafe { form_index_tuple(desc, vals.as_ptr(), nulls.as_ptr())? };
+        let koff = match group {
+            Some((_, len)) => unsafe { tdesc_attr(desc, 1, start + len as usize).3 },
+            None => start,
+        };
+        unsafe {
+            let bytes = core::slice::from_raw_parts(ktup.cast::<u8>(), ksz);
+            let mut chk = bytes.to_vec();
+            chk[start..koff + attlen as usize].fill(0);
+            if let Some((gtype, _)) = group {
+                ord_key_put(gtype, chk.as_mut_ptr().add(start), gprobe);
             }
+            ord_key_put(otype, chk.as_mut_ptr().add(koff), probe);
+            if bytes != chk.as_slice() {
+                return Err(inv_err(if pair {
+                    "the index tuple of an ordered pair scan has its values elsewhere"
+                } else {
+                    "the index tuple of an ordered scan has its first value elsewhere"
+                }));
+            }
+            *out_ktup = ktup;
+            *out_ntup = ntup;
+            *out_koff = koff;
+            *out_goff = if pair { start } else { 0 };
+            *out_goffn = if pair { goffn } else { 0 };
         }
         Ok(())
     })();

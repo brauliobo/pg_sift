@@ -78,10 +78,18 @@ pub(super) unsafe fn build_env_info() -> BuildEnvInfo {
     let mut r = SiftF1APgReq::sub(2).i(1, 1);
     // SAFETY: reads PG build globals and `f1a1_cb_table`.
     unsafe { call1_infallible(2, &mut r) };
+    let [
+        _,
+        _,
+        maintenance_work_mem,
+        nbuffers,
+        min_parallel_table_scan_size,
+        ..,
+    ] = r.i32s;
     BuildEnvInfo {
-        maintenance_work_mem: r.i32s[2],
-        nbuffers: r.i32s[3],
-        min_parallel_table_scan_size: r.i32s[4],
+        maintenance_work_mem,
+        nbuffers,
+        min_parallel_table_scan_size,
         journal_empty: r.b[0],
         col_building: r.u32s[0],
         max_alloc_size: r.u64s[0] as usize,
@@ -629,22 +637,10 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
         // SAFETY: dispatches by trampoline id registered in `f1_leaf_a1.c`.
         unsafe {
             match id {
-                1 => {
-                    adjust_indexes_impl(a, b)?;
-                    Ok(0)
-                }
-                3 => {
-                    build_cb_impl(a, b.cast(), c.cast(), d.cast())?;
-                    Ok(0)
-                }
-                4 => {
-                    price_cb_impl(a, b.cast(), c.cast(), d.cast())?;
-                    Ok(0)
-                }
-                5 => {
-                    sample_cb_impl(a, b.cast(), c.cast(), d.cast())?;
-                    Ok(0)
-                }
+                1 => adjust_indexes_impl(a, b).map(|_| 0),
+                3 => build_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
+                4 => price_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
+                5 => sample_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
                 7 => Ok(u64::from(btree_feed_next_cb(a, b)?)),
                 9 => {
                     colb_segs_room(&mut *a.cast::<ColBuild>(), u as c_int)?;
@@ -728,9 +724,7 @@ pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut c_void) {
     };
 }
 
-/// Public C entrypoint `sift_colb_init_meta`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colb_init_meta(index: *mut c_void) {
+pub unsafe fn sift_colb_init_meta(index: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_colb_init_meta(index, false, eb)
@@ -738,9 +732,7 @@ pub unsafe extern "C" fn sift_colb_init_meta(index: *mut c_void) {
     };
 }
 
-/// Public C entrypoint `sift_colb_publish`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colb_publish(
+pub unsafe fn sift_colb_publish(
     index: *mut c_void,
     segs: *mut SiftSegEntry,
     nsegs: c_int,
@@ -753,15 +745,11 @@ pub unsafe extern "C" fn sift_colb_publish(
     }
 }
 
-/// Public C entrypoint `sift_colb_budget`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colb_budget(nslots: c_int) -> usize {
+pub unsafe fn sift_colb_budget(nslots: c_int) -> usize {
     unsafe { sift_rs_colb_budget(nslots) }
 }
 
-/// Public C entrypoint `sift_colb_segs_bound`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colb_segs_bound(index: *mut c_void, nsbs: u32) -> c_int {
+pub unsafe fn sift_colb_segs_bound(index: *mut c_void, nsbs: u32) -> c_int {
     unsafe { sift_rs_colb_segs_bound(index, nsbs) }
 }
 

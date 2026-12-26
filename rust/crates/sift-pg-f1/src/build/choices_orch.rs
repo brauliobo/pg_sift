@@ -391,9 +391,8 @@ fn scan_bytes_fmt(b: f64) -> String {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_colb_scan_report_fmt(
+pub unsafe fn sift_rs_colb_scan_report_fmt(
     mcxt: *mut HostMemCtx,
     nleaves: c_int,
     nkinds: c_int,

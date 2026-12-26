@@ -25,7 +25,6 @@ use crate::amscan::{COL_LAZY_MAX, ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d, 
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::host::sift_index_known_out;
-use crate::host::{sift_col_key_numeric, sift_col_nan_numeric};
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::root::a3_ops::{
     ACCESS_SHARE_LOCK, call3, call3_infallible, mcxt_reset, mcxt_switch, palloc_cur, pfree,
@@ -45,6 +44,7 @@ use crate::table::col_am::preds::sift_col_preds_keep;
 use crate::tomb::entry::sift_tomb_find;
 use crate::tomb::runtime::sift_tomb_empty;
 use crate::track::track::sift_rs_col_track_own;
+use sift_pg_col::types_host::{sift_flip7_types_key_numeric, sift_flip7_types_nan_numeric};
 
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_DATE,
@@ -437,7 +437,10 @@ unsafe fn am_vec_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<us
                 Ok(r.u64s[0] as usize)
             }
             SIFT_COLT_FLOAT8 => Ok((*v.f.add(k)).to_bits() as usize),
-            SIFT_COLT_NUMERIC => Ok(sift_col_key_numeric(c_int::from(def.scale), *v.i.add(k))),
+            SIFT_COLT_NUMERIC => Ok(sift_flip7_types_key_numeric(
+                c_int::from(def.scale),
+                *v.i.add(k),
+            )),
             t => Err(inv_err(&format!(
                 "sift_col: no value of type {t} to return"
             ))),
@@ -674,7 +677,7 @@ pub(crate) unsafe fn r3_d_fill_batch_itup_pg_try(
                                     "sift_col: a value of column {a} overflowed the index"
                                 )));
                             }
-                            *(*so).vals.add(slot_i) = sift_col_nan_numeric();
+                            *(*so).vals.add(slot_i) = sift_flip7_types_nan_numeric();
                         } else if !isnull {
                             *(*so).vals.add(slot_i) = if isstr {
                                 am_str_datum(def, &vec, k)?

@@ -64,8 +64,7 @@ fn cgord_free_cap(is_str: bool) -> u64 {
 ///
 /// # Safety
 /// `spec` and `schema` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_set_unordered(
+pub unsafe fn sift_rs_maint_set_unordered(
     spec: *mut SiftCPaggSpecC,
     schema: *const SiftColSchema,
     overlay_rows: u64,
@@ -90,8 +89,7 @@ pub unsafe extern "C" fn sift_rs_maint_set_unordered(
 ///
 /// # Safety
 /// `segs[..nsegs]` must be readable when `nsegs > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_use_partitions(
+pub unsafe fn sift_rs_maint_use_partitions(
     segs: *const SiftSegEntry,
     nsegs: c_int,
     vac_cap: u64,

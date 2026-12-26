@@ -84,11 +84,7 @@ fn crun_key(def: &SiftColDef, raw: i64) -> i64 {
 ///
 /// # Safety
 /// `def` and `v` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colb_key_of(
-    def: *const SiftColDef,
-    v: *const SiftColValueC,
-) -> i64 {
+pub unsafe fn sift_rs_colb_key_of(def: *const SiftColDef, v: *const SiftColValueC) -> i64 {
     let (d, vr) = unsafe { (&*def, &*v) };
     if d.store == SIFT_COLS_INT {
         vr.v as i64
@@ -141,8 +137,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_range_of_row(
 ///
 /// # Safety
 /// `sc` and `cut[..ncut]` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colb_key_leaf(
+pub unsafe fn sift_rs_colb_key_leaf(
     sc: *const SiftColSchema,
     cut: *const c_int,
     ncut: c_int,
@@ -165,8 +160,7 @@ pub unsafe extern "C" fn sift_rs_colb_key_leaf(
 ///
 /// # Safety
 /// `sc` and `cut[..ncut]` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colb_spill_leaf_of(
+pub unsafe fn sift_rs_colb_spill_leaf_of(
     sc: *const SiftColSchema,
     cut: *const c_int,
     ncut: c_int,
@@ -185,12 +179,7 @@ pub unsafe extern "C" fn sift_rs_colb_spill_leaf_of(
 }
 
 /// Whether open-units mode is allowed for this build.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_colb_open_allowed(
-    shared: bool,
-    scope_leaf: c_int,
-    has_btree: bool,
-) -> bool {
+pub fn sift_rs_colb_open_allowed(shared: bool, scope_leaf: c_int, has_btree: bool) -> bool {
     if shared
         || scope_leaf >= 0
         || has_btree
@@ -209,8 +198,7 @@ pub extern "C" fn sift_rs_colb_open_allowed(
 }
 
 /// Whether open-units mode is forced by testing GUC.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_colb_open_forced() -> bool {
+pub fn sift_rs_colb_open_forced() -> bool {
     #[cfg(feature = "testing")]
     {
         crate::build::sift_test_col_open.load(Ordering::Relaxed) == 1

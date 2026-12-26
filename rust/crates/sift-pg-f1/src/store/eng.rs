@@ -169,8 +169,7 @@ pub(crate) fn seg_xstamp_of(e: &CSiftSegEntry) -> SiftXStampC {
 
 /* ---- 1. XStamp (`col/f1/xstamp.h`) ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_xstamp_make(w_ptr: *mut CSiftXWait) -> SiftXStampC {
+pub unsafe fn sift_xstamp_make(w_ptr: *mut CSiftXWait) -> SiftXStampC {
     let w = unsafe { &mut *w_ptr };
     let mut kept = 0usize;
     for i in 0..w.n.max(0) as usize {
@@ -188,8 +187,7 @@ pub unsafe extern "C" fn sift_xstamp_make(w_ptr: *mut CSiftXWait) -> SiftXStampC
     unsafe { sift_xstamp_pack(w.top, w.xid.as_ptr(), kept as c_int) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_xstamp_settle(s_ptr: *mut SiftXStampC) -> bool {
+pub unsafe fn sift_xstamp_settle(s_ptr: *mut SiftXStampC) -> bool {
     let s = unsafe { &mut *s_ptr };
     if !xid_is_normal(s.next) {
         return false;
@@ -213,11 +211,7 @@ pub unsafe extern "C" fn sift_xstamp_settle(s_ptr: *mut SiftXStampC) -> bool {
     true
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_xstamp_inputs(
-    in_segs: *const CSiftSegEntry,
-    n: c_int,
-) -> SiftXStampC {
+pub unsafe fn sift_xstamp_inputs(in_segs: *const CSiftSegEntry, n: c_int) -> SiftXStampC {
     let mut all = SiftXStampC {
         next: 0,
         base: 0,
@@ -273,8 +267,7 @@ pub(crate) unsafe fn dirpart_arrange_rs(
     SiftStatus::Ok
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dirpart_arrange(
+pub unsafe fn sift_dirpart_arrange(
     index: *mut c_void,
     e: *const c_void,
     segs: *mut CSiftSegEntry,
@@ -669,8 +662,7 @@ pub unsafe extern "C" fn sift_colk_heap_sbs(index: *mut c_void) -> u64 {
     sbs
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colk_run_rows(
+pub unsafe fn sift_colk_run_rows(
     index: *mut c_void,
     in_batches: *const *mut c_void,
     n: c_int,
@@ -700,12 +692,10 @@ pub unsafe extern "C" fn sift_scope_paid(_index: *mut c_void, meta: *const u8, o
     unsafe { ptr::read_unaligned(meta.add(592 + ord as usize * 8).cast::<u64>()) }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_scope_paid_pending(_index: u32) -> bool {
+pub fn sift_scope_paid_pending(_index: u32) -> bool {
     false
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_scope_paid_flush(_index: *mut c_void) {}
 
 #[unsafe(no_mangle)]
@@ -737,8 +727,7 @@ pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_
     res
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
+pub unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
     let mut nd = 0u32;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

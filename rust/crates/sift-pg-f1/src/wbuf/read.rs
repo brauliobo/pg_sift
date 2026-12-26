@@ -135,8 +135,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_open(
 ///
 /// # Safety
 /// `r` must be a valid `SiftCWbufReader*` previously returned by `sift_cwbuf_open`/`wbuf_open_lazy`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_close(r: *mut SiftCWbufReaderC) {
+pub unsafe fn sift_cwbuf_close(r: *mut SiftCWbufReaderC) {
     // SAFETY: frees all PG allocations owned by `r`.
     unsafe {
         let rr = &*r;

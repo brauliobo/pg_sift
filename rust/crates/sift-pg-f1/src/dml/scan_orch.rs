@@ -73,8 +73,7 @@ fn scan_host_op(op: c_int, io: &mut CF1ScanHostOp) -> Result<(), SiftError> {
 ///
 /// # Safety
 /// `g` must be a valid `SiftTblGroupScan`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_gscan_seek_end(g: *mut c_void) {
+pub unsafe fn sift_tbl_gscan_seek_end(g: *mut c_void) {
     // SAFETY: reads `g->rel` and `g->nav`, then invokes Rust navigator inside `SiftFfiFrame`.
     unsafe {
         let (rel, nav) = gscan_rel_nav(g);
@@ -88,8 +87,7 @@ pub unsafe extern "C" fn sift_tbl_gscan_seek_end(g: *mut c_void) {
 ///
 /// # Safety
 /// `g` and `rv` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_gscan_next(g: *mut c_void, rv: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_gscan_next(g: *mut c_void, rv: *mut c_void) -> bool {
     // SAFETY: invokes Rust navigator inside `SiftFfiFrame`.
     unsafe {
         let (rel, nav) = gscan_rel_nav(g);
@@ -103,8 +101,7 @@ pub unsafe extern "C" fn sift_tbl_gscan_next(g: *mut c_void, rv: *mut c_void) ->
 ///
 /// # Safety
 /// `g` and `rv` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_gscan_prev(g: *mut c_void, rv: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_gscan_prev(g: *mut c_void, rv: *mut c_void) -> bool {
     // SAFETY: invokes Rust navigator inside `SiftFfiFrame`.
     unsafe {
         let (rel, nav) = gscan_rel_nav(g);

@@ -204,7 +204,7 @@ pub(super) unsafe fn mnt_op_promote_prep(cr: &mut CpgCall, eb: *mut SiftErrBuf) 
     let mut ufloor = 0u32;
     let _ = unsafe { maint_floor_rows_rs(index, &mut ufloor, eb) };
     let (_, ac) = crate::f1_cpg_op!(b2_op, 78, eb, p[0] = index);
-    let (_, qc) = crate::f1_cpg_q!(b2_q, 22, p[0] = index);
+    let qc = unsafe { crate::leaf::helpers::maintenance_index_info(index) };
     let ps_ptr = Box::into_raw(ps);
     unsafe {
         *pp = PromotePrepC {
@@ -475,7 +475,7 @@ pub(super) unsafe fn mnt_op_dir_read(cr: &mut CpgCall, eb: *mut SiftErrBuf) -> S
             )
         });
     }
-    let (_, mut q) = crate::f1_cpg_q!(b2_q, 22, p[0] = index);
+    let mut q = unsafe { crate::leaf::helpers::maintenance_index_info(index) };
     let mut sc_ptr = ptr::null_mut();
     let mut ncols = 0u64;
     if q.b[0] {

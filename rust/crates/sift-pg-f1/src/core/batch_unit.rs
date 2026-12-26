@@ -56,8 +56,7 @@ impl Default for UnitLeaf {
 ///
 /// # Safety
 /// `b` must be a valid `SiftColBatchC`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cbatch_reserve(b: *mut SiftColBatchC, rows: u32) {
+pub unsafe fn sift_cbatch_reserve(b: *mut SiftColBatchC, rows: u32) {
     if b.is_null() {
         return;
     }

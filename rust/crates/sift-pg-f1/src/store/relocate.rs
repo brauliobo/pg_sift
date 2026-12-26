@@ -80,8 +80,7 @@ impl CSiftRelocMap {
 ///
 /// # Safety
 /// `m` must point to a live `CSiftRelocMap`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_relocated_block(blk: u32, m: *const c_void) -> u32 {
+pub unsafe fn sift_store_relocated_block(blk: u32, m: *const c_void) -> u32 {
     // SAFETY: `m` is passed by `relocate_page` callback while `CSiftRelocMap` is live on stack.
     let map = unsafe { &*m.cast::<CSiftRelocMap>() };
     map.remap(blk).unwrap_or(INVALID_BLOCK_NUMBER)

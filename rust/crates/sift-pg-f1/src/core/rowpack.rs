@@ -153,8 +153,7 @@ fn count_top_child(cols: &[SiftColDef]) -> (usize, usize, usize) {
 ///
 /// # Safety
 /// `out`, `sc`, and `row` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colrow_pack(
+pub unsafe fn sift_colrow_pack(
     out: *mut c_void,
     sc: *const SiftColSchema,
     row: *const SiftColRowC,
@@ -220,8 +219,7 @@ pub unsafe extern "C" fn sift_colrow_pack(
 ///
 /// # Safety
 /// `p`, `sc`, and `row` (with `row.val` and `row.elem` pre-allocated) must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colrow_unpack(
+pub unsafe fn sift_colrow_unpack(
     p: *const c_char,
     sc: *const SiftColSchema,
     row: *mut SiftColRowC,

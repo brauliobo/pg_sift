@@ -721,7 +721,6 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
     st
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_rollup_worker_main(eb)) };
 }

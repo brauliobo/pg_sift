@@ -87,8 +87,7 @@ pub extern "C" fn sift_rs_f1_dirchain_memo_evict() -> bool {
 ///
 /// # Safety
 /// `index` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dirchain_memo_drop(index: *mut c_void) {
+pub unsafe fn sift_dirchain_memo_drop(index: *mut c_void) {
     let loc = rel_locator(index);
     CHAIN_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();

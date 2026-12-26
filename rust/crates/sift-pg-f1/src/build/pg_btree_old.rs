@@ -311,31 +311,9 @@ unsafe extern "C" fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> Sif
 }
 
 unsafe extern "C" fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
-    const F1_SEG_XSTAMP: u16 = 0x4000;
-    const F1_SEG_XPENDING: u16 = 0x0040;
-    // SAFETY: `sift_xstamp_make` computes `SiftXStampC` from `SiftXWait`; writes `e` fields identically to `sift_seg_set_xstamp`.
     unsafe {
         let s = crate::store::eng::sift_xstamp_make(xw.cast_mut().cast());
-        let ent = &mut *e;
-        if (ent.flags & F1_SEG_XPENDING) != 0 {
-            ent.pad = 0;
-        }
-        if (ent.flags & (F1_SEG_XSTAMP | F1_SEG_XPENDING)) != 0 {
-            ent.reserved = 0;
-            ent.sum_dl = 0;
-        }
-        ent.flags &= !(F1_SEG_XSTAMP | F1_SEG_XPENDING);
-        if s.next < 3 {
-            return;
-        }
-        ent.reserved = s.next;
-        if s.open == 0 {
-            ent.flags |= F1_SEG_XSTAMP;
-        } else {
-            ent.flags |= F1_SEG_XPENDING;
-            ent.pad = s.base;
-            ent.sum_dl = s.open;
-        }
+        crate::maint::merge_exec::seg_set_xstamp(&mut *e, s);
     }
 }
 

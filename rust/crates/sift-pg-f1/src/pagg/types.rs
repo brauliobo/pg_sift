@@ -359,14 +359,12 @@ pub(crate) fn cal_cell(grain: i32, day: i64) -> i64 {
 }
 
 /// First day (days since 2000-01-01) of the calendar cell holding `day` (`sift_cpagg_cal_cell`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_cpagg_cal_cell(grain: c_int, day: i64) -> i64 {
+pub fn sift_cpagg_cal_cell(grain: c_int, day: i64) -> i64 {
     cal_cell(grain, day)
 }
 
 /// Validates whether `key` is a valid calendar cell key for `(type, grain)` (`sift_cpagg_cal_key_ok`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_cpagg_cal_key_ok(col_type: c_int, grain: c_int, key: i64) -> bool {
+pub fn sift_cpagg_cal_key_ok(col_type: c_int, grain: c_int, key: i64) -> bool {
     let lim = if col_type == i32::from(SIFT_COLT_DATE) {
         PAGG_DATE_DAYS
     } else {

@@ -67,8 +67,7 @@ struct ScopeRunRs {
     cap: u32,
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_scope_run_begin(
+pub unsafe fn sift_rs_maint_scope_run_begin(
     index: *mut c_void,
     sf: *mut c_void,
     parent: *mut HostMemCtx,
@@ -117,11 +116,7 @@ pub unsafe extern "C" fn sift_rs_maint_scope_run_begin(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_scope_run_end(
-    run_p: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_maint_scope_run_end(run_p: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         if !run_p.is_null() {
             let r = unsafe { Box::from_raw(run_p.cast::<ScopeRunRs>()) };
@@ -133,8 +128,7 @@ pub unsafe extern "C" fn sift_rs_maint_scope_run_end(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_scope_run_batch(
+pub unsafe fn sift_rs_maint_scope_run_batch(
     run_p: *mut c_void,
     b: *const SiftColBatchC,
     eb: *mut SiftErrBuf,
@@ -152,8 +146,7 @@ pub unsafe extern "C" fn sift_rs_maint_scope_run_batch(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_scope_run_add(
+pub unsafe fn sift_rs_maint_scope_run_add(
     run_p: *mut c_void,
     b: *const SiftColBatchC,
     from: u32,
@@ -210,8 +203,7 @@ pub unsafe extern "C" fn sift_rs_maint_scope_run_add(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_scope_run_write_wrap(
+pub unsafe fn sift_rs_maint_scope_run_write_wrap(
     run_p: *mut c_void,
     wt: *mut c_void,
     fill: *mut c_void,
@@ -586,15 +578,15 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
             }
         }
         let mut uc = CpgCall::default();
-        uc.p[0] = index;
-        uc.p[1] = sf;
-        uc.p[2] = fill;
-        uc.p[3] = scopes.as_mut_ptr().cast();
-        uc.p[4] = out_all.as_mut_ptr().cast();
-        uc.p[5] = egen.as_mut_ptr().cast();
-        uc.i[0] = scopes.len() as i64;
-        uc.i[1] = out_all.len() as i64;
-        uc.i[2] = egen.len() as i64;
+        uc.p[..6].copy_from_slice(&[
+            index,
+            sf,
+            fill,
+            scopes.as_mut_ptr().cast(),
+            out_all.as_mut_ptr().cast(),
+            egen.as_mut_ptr().cast(),
+        ]);
+        uc.i[..3].copy_from_slice(&[scopes.len() as i64, out_all.len() as i64, egen.len() as i64]);
         cpg_call(sift_cpg_mrg_exec_op, 4, &mut uc)?;
         let mut all_snap = ptr::null_mut();
         let mut all_segs = ptr::null_mut();
@@ -640,8 +632,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
     res.and_then(|v| dr.map(|()| v))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_scope_refill(
+pub unsafe fn sift_rs_maint_scope_refill(
     index: *mut c_void,
     report: bool,
     out_did: *mut bool,

@@ -640,18 +640,9 @@ pub(crate) unsafe extern "C" fn sift_cpg_gord_op(
                             ptr::null_mut()
                         },
                     };
-                    let mut rfcx = SiftF1APgReq::sub(0)
-                        .p(0, cx.cast())
-                        .p(1, c"sift f1 rows fold".as_ptr().cast_mut().cast())
-                        .b(1, true);
-                    unsafe { call3(10, &mut rfcx)? };
-                    let mut rfn = SiftF1APgReq::sub(0)
-                        .i(1, 3)
-                        .i(2, 0)
-                        .p(0, ptr::from_mut(&mut a).cast())
-                        .p(1, rfcx.p[2]);
-                    unsafe { f1a2_try(3, &mut rfn)? };
-                    let fold = rfn.p[2];
+                    let fold = unsafe {
+                        super::pg_hyb_scope::create_fold(cx.cast(), c"sift f1 rows fold", &mut a)?
+                    };
                     emit.fold = fold;
 
                     let mut hs_box: Option<Box<HeadSink>> = None;

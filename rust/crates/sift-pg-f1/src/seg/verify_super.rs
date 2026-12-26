@@ -496,8 +496,7 @@ unsafe fn verify_key_units(
 ///
 /// # Safety
 /// `seg` and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_verify_super(
+pub unsafe fn sift_rs_cseg_verify_super(
     seg: *mut SiftColSegmentC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

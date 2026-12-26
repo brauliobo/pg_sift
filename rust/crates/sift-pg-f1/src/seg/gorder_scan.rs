@@ -445,8 +445,7 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_seek(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_gorder_strkeys(
+pub unsafe fn sift_rs_cseg_gorder_strkeys(
     seg: *mut SiftColSegmentC,
     col: c_int,
     collid: u32,
@@ -504,8 +503,7 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_strkeys(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_gorder_count(
+pub unsafe fn sift_rs_cseg_gorder_count(
     seg: *mut SiftColSegmentC,
     col: c_int,
     is_str: bool,
@@ -554,8 +552,7 @@ pub unsafe extern "C" fn sift_rs_seg_gord_addrs(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_gorder_tids(
+pub unsafe fn sift_rs_cseg_gorder_tids(
     seg: *mut SiftColSegmentC,
     col: c_int,
     is_str: bool,
@@ -659,8 +656,7 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_tids_keys(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_gorder_each(
+pub unsafe fn sift_rs_cseg_gorder_each(
     seg: *mut SiftColSegmentC,
     col: c_int,
     is_str: bool,

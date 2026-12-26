@@ -204,7 +204,7 @@ pub struct SiftSrcDictC {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcVecC {
     pub data: *const c_void,
     pub isnull: *const u8,

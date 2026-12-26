@@ -79,8 +79,7 @@ pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const c_void) -> *const CSiftS
 ///
 /// # Safety
 /// `t` must point to a valid `CSiftTombLog`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_empty(t: *const CSiftTombLog) -> bool {
+pub unsafe fn sift_tomb_empty(t: *const CSiftTombLog) -> bool {
     // SAFETY: `t` is valid.
     unsafe { t.as_ref() }
         .is_none_or(|log| log.nents.saturating_add(log.nrecent) == 0 && log.spilled.nruns == 0)
@@ -90,8 +89,7 @@ pub unsafe extern "C" fn sift_tomb_empty(t: *const CSiftTombLog) -> bool {
 ///
 /// # Safety
 /// `t` must point to a valid `CSiftTombLog`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_has_hot(t: *const CSiftTombLog) -> bool {
+pub unsafe fn sift_tomb_has_hot(t: *const CSiftTombLog) -> bool {
     // SAFETY: `t` is valid.
     unsafe { t.as_ref() }.is_some_and(|log| !log.hotm.is_null() || log.hotspilled.nruns > 0)
 }
@@ -128,8 +126,7 @@ pub(crate) unsafe fn tomb_unread_inner(t: &mut CSiftTombLog, generation: u64, hd
 ///
 /// # Safety
 /// `t` must be valid; `e` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tomb_reset(t: *mut CSiftTombLog, e: *const CSiftSegEntry) {
+pub unsafe fn tomb_reset(t: *mut CSiftTombLog, e: *const CSiftSegEntry) {
     // SAFETY: `t` is valid; `e` is null or valid.
     let Some(log) = (unsafe { t.as_mut() }) else {
         return;
@@ -159,8 +156,7 @@ pub unsafe extern "C" fn sift_tomb_forget(t: *mut CSiftTombLog) {
 ///
 /// # Safety
 /// `t` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_xact_end(t: *mut CSiftTombLog) {
+pub unsafe fn sift_tomb_xact_end(t: *mut CSiftTombLog) {
     // SAFETY: `t` is valid.
     let Some(log) = (unsafe { t.as_mut() }) else {
         return;

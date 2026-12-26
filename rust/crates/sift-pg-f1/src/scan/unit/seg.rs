@@ -235,8 +235,7 @@ pub(crate) unsafe fn sift_rs_unit_chunk_sel(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_segments_pin(
+pub unsafe fn sift_rs_segments_pin(
     src: *mut c_void,
     flags: u32,
     err: *mut SiftErrBuf,
@@ -252,8 +251,7 @@ pub unsafe extern "C" fn sift_rs_segments_pin(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hf_open(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_hf_open(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: Delegates to PG hook.
     unsafe { r3_c_hf_open_pg_try(src, err) }
 }
@@ -393,8 +391,7 @@ pub(crate) unsafe extern "C" fn sift_rs_unit_pages_allvisible(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_unit_allvisible(
+pub unsafe fn sift_rs_col_unit_allvisible(
     unit: *const SiftColUnitC,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -695,8 +692,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_unit_super(
+pub unsafe fn sift_col_unit_super(
     unit: *const SiftColUnitC,
     seg: *mut *mut c_void,
     k: *mut u32,
@@ -711,7 +707,6 @@ pub unsafe extern "C" fn sift_col_unit_super(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_unit_stored(
     unit: *const SiftColUnitC,
     seg: *mut *mut c_void,

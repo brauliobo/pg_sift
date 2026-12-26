@@ -24,8 +24,7 @@ use sift_host::SiftError;
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_decode_unit(
+pub unsafe fn sift_rs_cseg_decode_unit(
     seg: *mut SiftColSegmentC,
     u: u32,
     dst: *mut SiftColBatchC,
@@ -251,8 +250,7 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_bulkdelete(
+pub unsafe fn sift_rs_cseg_bulkdelete(
     seg: *mut SiftColSegmentC,
     cb: *const c_void,
     cbstate: *mut c_void,
@@ -442,8 +440,7 @@ pub unsafe fn sift_rs_cseg_find_live(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_clear_keys(
+pub unsafe fn sift_rs_cseg_clear_keys(
     seg: *mut SiftColSegmentC,
     keys: *const u64,
     n: u32,

@@ -93,17 +93,7 @@ pub(super) unsafe fn journal_lineage(index: *mut c_void) -> Result<u64, SiftErro
     let mut ctx: CErrCtx = unsafe { core::mem::zeroed() };
     unsafe { sift_errctx_push(&mut ctx, im.oid) };
     let read_res = (|| -> Result<CSiftTombKeys, SiftError> {
-        let (snap, _, _, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
-        let mut k = CSiftTombKeys::default();
-        let mut n = 0u64;
-        let mut cov = false;
-        let mut eb = SiftErrBuf::zeroed();
-        let st =
-            unsafe { tomb_peek_keys_rs(index, snap.cast(), &mut k, &mut n, &mut cov, &mut eb) };
-        if !snap.is_null() {
-            unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
-        }
-        check_host_st(st, &eb)?;
+        let (mut k, _, cov) = unsafe { peek_keys(index)? };
         if !cov {
             k = CSiftTombKeys::default();
         }
@@ -415,17 +405,7 @@ pub(super) unsafe fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, Si
     unsafe { f1a2_try(1, &mut rb)? };
     let mut out = Vec::new();
     let loop_res = (|| -> Result<(), SiftError> {
-        let mut e = SiftDependEdgeC::default();
-        loop {
-            let mut rn = SiftF1APgReq::sub(0)
-                .i(1, 2)
-                .i(2, 1)
-                .p(0, ptr::from_mut(&mut scan).cast())
-                .p(1, ptr::from_mut(&mut e).cast());
-            unsafe { f1a2_try(1, &mut rn)? };
-            if !rn.b[0] {
-                break;
-            }
+        while let Some(e) = unsafe { scan.next_edge()? } {
             if unsafe { is_consumer_edge_impl(&e, parent_heap) } {
                 out.push(e.rel);
             }
@@ -580,13 +560,7 @@ pub(super) unsafe fn conn_relation_oid_impl(
             let anc = unsafe { list_nth_oid(ancs, i) };
             let mut rns = SiftF1APgReq::sub(0).i(1, 3).i(2, 3).u(0, anc);
             unsafe { f1a2_try(1, &mut rns)? };
-            let mut rnm = SiftF1APgReq::sub(0)
-                .i(1, 3)
-                .i(2, 5)
-                .u(0, rns.u32s[1])
-                .b(0, true);
-            unsafe { f1a2_try(1, &mut rnm)? };
-            let ns = rnm.p[1];
+            let ns = unsafe { namespace_name(rns.u32s[1])? };
             let mut rrv2 = SiftF1APgReq::sub(1)
                 .i(1, 0)
                 .p(0, ns)
@@ -900,4 +874,39 @@ pub unsafe extern "C" fn sift_conn_depend(child_index: *mut c_void, parent_index
             })
         });
     }
+}
+
+pub(super) unsafe fn peek_keys(
+    index: *mut c_void,
+) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
+    let (snap, _, _, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
+    let mut k = CSiftTombKeys::default();
+    let mut n = 0u64;
+    let mut cov = false;
+    let mut eb = SiftErrBuf::zeroed();
+    let st = unsafe { tomb_peek_keys_rs(index, snap.cast(), &mut k, &mut n, &mut cov, &mut eb) };
+    if !snap.is_null() {
+        unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+    }
+    check_host_st(st, &eb)?;
+    Ok((k, n, cov))
+}
+
+impl SiftDependScanC {
+    pub(super) unsafe fn next_edge(&mut self) -> Result<Option<SiftDependEdgeC>, SiftError> {
+        let mut e = SiftDependEdgeC::default();
+        let mut rn = SiftF1APgReq::sub(0)
+            .i(1, 2)
+            .i(2, 1)
+            .p(0, ptr::from_mut(self).cast())
+            .p(1, ptr::from_mut(&mut e).cast());
+        unsafe { f1a2_try(1, &mut rn)? };
+        Ok(rn.b[0].then_some(e))
+    }
+}
+
+pub(super) unsafe fn namespace_name(oid: u32) -> Result<*mut c_void, SiftError> {
+    let mut rnm = SiftF1APgReq::sub(0).i(1, 3).i(2, 5).u(0, oid).b(0, true);
+    unsafe { f1a2_try(1, &mut rnm)? };
+    Ok(rnm.p[1])
 }

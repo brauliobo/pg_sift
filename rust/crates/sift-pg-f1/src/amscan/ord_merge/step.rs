@@ -460,32 +460,28 @@ pub unsafe extern "C" fn sift_ordm_compact(g: *const SiftOrdMergeC) -> bool {
 
 /// # Safety
 /// `g` must be a valid `SiftOrdMerge`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ordm_repeated(g: *const SiftOrdMergeC) -> bool {
+pub unsafe fn sift_ordm_repeated(g: *const SiftOrdMergeC) -> bool {
     // SAFETY: `g` is valid.
     unsafe { (*g).repeat }
 }
 
 /// # Safety
 /// `g` must be a valid `SiftOrdMerge` with non-null `prev`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ordm_src(g: *const SiftOrdMergeC) -> c_int {
+pub unsafe fn sift_ordm_src(g: *const SiftOrdMergeC) -> c_int {
     // SAFETY: `g` and `(*g).prev` are valid.
     unsafe { (*(*g).prev).src }
 }
 
 /// # Safety
 /// `g` must be a valid `SiftOrdMerge`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ordm_short(g: *const SiftOrdMergeC) -> bool {
+pub unsafe fn sift_ordm_short(g: *const SiftOrdMergeC) -> bool {
     // SAFETY: `g` is valid.
     unsafe { (*g).short_ }
 }
 
 /// # Safety
 /// `g` and `len` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ordm_str(g: *const SiftOrdMergeC, len: *mut u32) -> *const c_char {
+pub unsafe fn sift_ordm_str(g: *const SiftOrdMergeC, len: *mut u32) -> *const c_char {
     // SAFETY: `g` and `len` are valid.
     unsafe {
         *len = (*g).last_len;
@@ -502,8 +498,7 @@ pub unsafe extern "C" fn sift_ordm_ends(g: *const SiftOrdMergeC) -> bool {
 
 /// # Safety
 /// `g` must be a valid `SiftOrdMerge`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ordm_group(g: *const SiftOrdMergeC) -> c_int {
+pub unsafe fn sift_ordm_group(g: *const SiftOrdMergeC) -> c_int {
     // SAFETY: `g` is valid.
     unsafe { (*g).grouped }
 }

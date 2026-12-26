@@ -21,7 +21,6 @@ use crate::col::scope::decl::sift_rs_scope_coded;
 use crate::col::scope::journal::sift_rs_scope_two_paths;
 use crate::col::track::swap::sift_col_ric_origin;
 use crate::common::check_host_st;
-use crate::host::sift_col_is_array_type;
 use crate::keycols::point_auto::sift_rs_col_group_reason;
 use crate::keycols::sift_rs_col_scope_key;
 use crate::pagg::opt::sift_cpagg_auto_list;
@@ -37,6 +36,7 @@ use crate::table::am::col_opts::sift_col_paths_auto;
 use crate::table::col::api::SiftColDef;
 use crate::track::sift_col_track_ctid;
 use crate::track::track::sift_rs_col_track_incomplete;
+use sift_pg_col::types_host::sift_flip7_types_is_array;
 
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -240,12 +240,9 @@ unsafe fn say_same_layout(heap: *mut c_void, index: *mut c_void) -> Result<(), S
                                 }
                             }
                             if has {
-                                let mut ran = SiftF1APgReq::sub(1)
-                                    .u(0, hm.oid)
-                                    .i(2, i32::from(a))
-                                    .b(0, false);
-                                unsafe { call3(2, &mut ran)? };
-                                let qn = unsafe { ch_str_op(1, ran.p[1], ptr::null_mut(), 0)? };
+                                let name =
+                                    unsafe { crate::root::a3_ops::attribute_name(hm.oid, a)? };
+                                let qn = unsafe { ch_str_op(1, name, ptr::null_mut(), 0)? };
                                 if !cols.is_empty() {
                                     cols.push_str(", ");
                                 }
@@ -340,7 +337,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_op(
                     for i in 0..im.nkeyatts {
                         let mut rtd = SiftF1APgReq::sub(i + 1).p(0, idx);
                         unsafe { call3(4, &mut rtd)? };
-                        if sift_col_is_array_type(rtd.u32s[0]) {
+                        if unsafe { sift_flip7_types_is_array(rtd.u32s[0]) } {
                             if !nm.is_empty() {
                                 nm.push_str(", ");
                             }
@@ -776,7 +773,6 @@ pub(crate) unsafe fn r3_peak_begin() {
 }
 
 /// Public C/Rust helper `sift_colb_peak_note`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_colb_peak_note() {
     #[cfg(feature = "testing")]
     {

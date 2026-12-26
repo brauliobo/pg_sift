@@ -448,46 +448,23 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb(
     // SAFETY: single-threaded PG backend callbacks; all targets are pure Rust state ops.
     unsafe {
         match id {
-            2 => {
-                super::am::stmt_done_impl(u);
-                0
-            }
-            3 => {
-                super::rel_cache::rc_leaf_inval_impl();
-                0
-            }
-            4 => super::rel_cache::rc_leaf_oldest_impl(),
-            5 => u64::from(super::rel_cache::rc_leaf_evict_one_impl()),
-            6 => {
-                super::rel_cache::rc_leaf_evict_all_impl();
-                0
-            }
-            7 => {
-                super::tomblog::tl_inval_impl(u as u32);
-                0
-            }
-            8 => {
-                super::tomblog::tl_xact_impl(u as c_int);
-                0
-            }
-            9 => super::tomblog::tl_oldest_impl(),
-            10 => u64::from(super::tomblog::tl_evict_one_impl()),
-            11 => {
-                super::tomblog::tl_evict_all_impl();
-                0
-            }
-            12 => {
-                super::tomblog::tl_unpin_impl(u as u32);
-                0
-            }
-            13 => {
-                super::rowkey::dead_share_reset_impl();
-                0
-            }
-            15 => u64::from(super::a3_rk_tl::drop_keep_cb_rs(a, b, u != 0)),
-            17 => u64::from(super::rowkey::dead_share_push_impl(u)),
-            _ => 0,
+            2 => super::am::stmt_done_impl(u),
+            3 => super::rel_cache::rc_leaf_inval_impl(),
+            4 => return super::rel_cache::rc_leaf_oldest_impl(),
+            5 => return u64::from(super::rel_cache::rc_leaf_evict_one_impl()),
+            6 => super::rel_cache::rc_leaf_evict_all_impl(),
+            7 => super::tomblog::tl_inval_impl(u as u32),
+            8 => super::tomblog::tl_xact_impl(u as c_int),
+            9 => return super::tomblog::tl_oldest_impl(),
+            10 => return u64::from(super::tomblog::tl_evict_one_impl()),
+            11 => super::tomblog::tl_evict_all_impl(),
+            12 => super::tomblog::tl_unpin_impl(u as u32),
+            13 => super::rowkey::dead_share_reset_impl(),
+            15 => return u64::from(super::a3_rk_tl::drop_keep_cb_rs(a, b, u != 0)),
+            17 => return u64::from(super::rowkey::dead_share_push_impl(u)),
+            _ => (),
         }
+        0
     }
 }
 
@@ -573,4 +550,10 @@ pub unsafe extern "C" fn sift_rs_f1a3_cb_try(
         }
         Ok(())
     })
+}
+
+pub(crate) unsafe fn attribute_name(oid: u32, att: i16) -> Result<*mut c_void, SiftError> {
+    let mut req = SiftF1APgReq::sub(1).u(0, oid).i(2, i32::from(att));
+    unsafe { call3(2, &mut req)? };
+    Ok(req.p[1])
 }

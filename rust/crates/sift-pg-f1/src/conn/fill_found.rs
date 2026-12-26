@@ -26,9 +26,7 @@ unsafe extern "C" {
     static sift_col_connect_refresh_pct: c_int;
 }
 
-/// Pure C-ABI export for `sift_fill_list_limit`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_fill_list_limit() -> usize {
+pub fn sift_fill_list_limit() -> usize {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_maint_work_mem_kb`.
     (unsafe { sift_r3_scope_maint_work_mem_kb() }) * 1024 / 8
 }
@@ -46,9 +44,7 @@ pub extern "C" fn sift_conn_probe_cheaper_than(rows: u64, read_ns: f64) -> bool 
     (rows as f64) * FILL_PROBE_NS_PER_KEY < read_ns
 }
 
-/// Pure C-ABI export for `sift_conn_probe_cheaper`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
+pub fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
     sift_conn_probe_cheaper_than(rows, parent_rows * FILL_SCAN_NS_PER_PARENT_ROW)
 }
 
@@ -121,8 +117,7 @@ pub unsafe extern "C" fn sift_rs_conn_stale_one(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_found_proof(
+pub unsafe fn sift_rs_conn_found_proof(
     index: *mut c_void,
     c: c_int,
     oldest: *mut SiftConnStampC,

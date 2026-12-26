@@ -94,8 +94,7 @@ const _: () = assert!(size_of::<CSiftTombChan>() == 16);
 ///
 /// # Safety
 /// When `n > 0`, `entries` must point to `n` readable `CSiftTomb` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tomb_journal_make_summary(
+pub unsafe fn tomb_journal_make_summary(
     block: u32,
     next: u32,
     entries: *const CSiftTomb,

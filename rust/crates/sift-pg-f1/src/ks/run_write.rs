@@ -396,7 +396,6 @@ pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
 ///
 /// # Safety
 /// `segs` is readable for `nsegs`, `old` is readable for `nold`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_merge_current_check(
     segs: *const CSiftSegEntry,
     nsegs: i32,
@@ -428,7 +427,6 @@ pub unsafe extern "C" fn sift_rs_ks_merge_current_check(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_intern`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_intern(
     ks_ptr: *mut c_void,
     batch: *const c_void,
@@ -505,7 +503,6 @@ pub unsafe extern "C" fn sift_rs_ks_intern(
 ///
 /// # Safety
 /// `old` is readable for `nold`; `ext_out` has room for `nold * (SIFT_MAX_EXTENTS + 1)`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
     rel: *mut c_void,
     old: *const CSiftSegEntry,

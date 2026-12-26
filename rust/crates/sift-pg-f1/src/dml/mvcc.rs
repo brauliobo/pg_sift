@@ -113,8 +113,7 @@ pub extern "C" fn sift_tbl_xid_aborted(xid: u32) -> bool {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_xid_removable(rel: *mut c_void, xid: u32) -> bool {
+pub unsafe fn sift_tbl_xid_removable(rel: *mut c_void, xid: u32) -> bool {
     if xid < FIRST_NORMAL_XID {
         return true;
     }
@@ -125,12 +124,7 @@ pub unsafe extern "C" fn sift_tbl_xid_removable(rel: *mut c_void, xid: u32) -> b
 ///
 /// # Safety
 /// `st` and `del_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_del_state(
-    st: *const c_void,
-    key: u64,
-    del_out: *mut CSiftTblDel,
-) {
+pub unsafe fn sift_tbl_del_state(st: *const c_void, key: u64, del_out: *mut CSiftTblDel) {
     let mut del = CSiftTblDel {
         state: DelState::None as i32,
         ..CSiftTblDel::default()
@@ -177,12 +171,7 @@ pub unsafe extern "C" fn sift_tbl_del_state(
 ///
 /// # Safety
 /// `st` and `succ_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_hot_next(
-    st: *const c_void,
-    key: u64,
-    succ_out: *mut u64,
-) -> bool {
+pub unsafe fn sift_tbl_hot_next(st: *const c_void, key: u64, succ_out: *mut u64) -> bool {
     let mut del = CSiftTblDel::default();
     // SAFETY: `st` is valid.
     unsafe { sift_tbl_del_state(st, key, &mut del) };
@@ -195,8 +184,7 @@ pub unsafe extern "C" fn sift_tbl_hot_next(
 ///
 /// # Safety
 /// `snapshot`, `rv`, and `dead_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_inserted_visible(
+pub unsafe fn sift_tbl_inserted_visible(
     snapshot: *mut c_void,
     rv_ptr: *const CSiftTblRowVer,
     dead_out: *mut bool,
@@ -259,8 +247,7 @@ pub unsafe extern "C" fn sift_tbl_inserted_visible(
 ///
 /// # Safety
 /// `rel`, `snapshot` (nullable), and `sum_ptr` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_ver_state(
+pub unsafe fn sift_tbl_ver_state(
     rel: *mut c_void,
     snapshot: *mut c_void,
     sum_ptr: *const CSiftColVerSum,
@@ -347,8 +334,7 @@ unsafe fn ended_by(
 ///
 /// # Safety
 /// `rel`, `st`, `snapshot`, and `rv_ptr` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_visible(
+pub unsafe fn sift_tbl_visible(
     rel: *mut c_void,
     st: *const c_void,
     snapshot: *mut c_void,
@@ -376,12 +362,7 @@ pub unsafe extern "C" fn sift_tbl_visible(
 ///
 /// # Safety
 /// `st` and `snapshot` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_deleted_by_self(
-    st: *const c_void,
-    snapshot: *mut c_void,
-    key: u64,
-) -> bool {
+pub unsafe fn sift_tbl_deleted_by_self(st: *const c_void, snapshot: *mut c_void, key: u64) -> bool {
     let mut n = 0i32;
     // SAFETY: queries tombstone log for `key`.
     let e_ptr = unsafe { sift_t1_tomb_find(st, key, &mut n) };
@@ -406,8 +387,7 @@ pub unsafe extern "C" fn sift_tbl_deleted_by_self(
 ///
 /// # Safety
 /// `rel`, `st`, `snapshot`, and `dead` (nullable) must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_chain_skip(
+pub unsafe fn sift_tbl_chain_skip(
     rel: *mut c_void,
     st: *mut c_void,
     snapshot: *mut c_void,

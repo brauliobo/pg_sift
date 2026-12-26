@@ -217,8 +217,7 @@ fn validate_rollup_owned(s: &SiftColSchema, blob: &[u8]) -> Option<OwnedRollupHe
 ///
 /// # Safety
 /// `s`, `blob[0..len]`, `mcxt`, optional `need`, and `r` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_rollup_decode_need(
+pub unsafe fn sift_cpagg_rollup_decode_need(
     s: *const SiftColSchema,
     blob: *const u8,
     len: u32,
@@ -500,8 +499,7 @@ pub unsafe extern "C" fn sift_cpagg_rollup_decode_need(
 ///
 /// # Safety
 /// `s`, `blob[0..len]`, `mcxt`, and `r` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_rollup_decode(
+pub unsafe fn sift_cpagg_rollup_decode(
     s: *const SiftColSchema,
     blob: *const u8,
     len: u32,
@@ -516,8 +514,7 @@ pub unsafe extern "C" fn sift_cpagg_rollup_decode(
 ///
 /// # Safety
 /// `s`, `r`, `mcxt`, and `out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_rollup_dim(
+pub unsafe fn sift_cpagg_rollup_dim(
     _s: *const SiftColSchema,
     r: *const SiftCRollupC,
     leaf: c_int,

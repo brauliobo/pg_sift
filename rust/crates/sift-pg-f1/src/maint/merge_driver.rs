@@ -76,7 +76,7 @@ const MRG_OP_ALLOC_MCXT: c_int = 22;
 
 use super::b2_mrg::{
     sift_cpg_mrg_mostly_dead_cb, sift_cpg_mrg_op, sift_cpg_mrg_same_tier_cb, sift_cpg_mrg_spans_cb,
-    sift_cpg_mrg_sw_bound_cb, sift_cpg_mrg_wbuf_decoded_cb,
+    sift_cpg_mrg_wbuf_decoded_cb,
 };
 
 #[inline]
@@ -543,7 +543,7 @@ pub(crate) fn merge_switch_impl(
                 lo0,
                 known,
                 lo.as_mut_ptr(),
-                sift_cpg_mrg_sw_bound_cb,
+                super::b2_mnt::sift_cpg_mnt_seg_bound_cb,
                 eb,
             )
         })?;
@@ -725,7 +725,6 @@ pub(crate) fn scope_merge_step_impl(index: *mut c_void, force: bool) -> Result<b
 ///
 /// # Safety
 /// `index`, `out_due`, `eb` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_wbuf_read_due_idx(
     index: *mut c_void,
     out_due: *mut bool,
@@ -758,8 +757,7 @@ pub unsafe extern "C" fn sift_rs_maint_wbuf_read_due_idx(
 ///
 /// # Safety
 /// `index`, `out_due`, `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_wbuf_share_due_idx(
+pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
     index: *mut c_void,
     out_due: *mut bool,
     eb: *mut SiftErrBuf,
@@ -785,8 +783,7 @@ pub unsafe extern "C" fn sift_rs_maint_wbuf_share_due_idx(
 ///
 /// # Safety
 /// `index`, `e`, `out_dead`, `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_mostly_dead_idx(
+pub unsafe fn sift_rs_maint_mostly_dead_idx(
     index: *mut c_void,
     e: *const SiftSegEntry,
     out_dead: *mut bool,
@@ -805,8 +802,7 @@ pub unsafe extern "C" fn sift_rs_maint_mostly_dead_idx(
 ///
 /// # Safety
 /// `index`, `out_why`, `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_rewrite_due_idx(
+pub unsafe fn sift_rs_maint_rewrite_due_idx(
     index: *mut c_void,
     out_why: *mut *const c_char,
     eb: *mut SiftErrBuf,

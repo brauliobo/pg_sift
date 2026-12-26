@@ -199,8 +199,7 @@ pub unsafe extern "C" fn sift_rs_cseg_unit_pagemask(
 ///
 /// # Safety
 /// `seg`, `spans`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_sb_spans(
+pub unsafe fn sift_rs_cseg_sb_spans(
     seg: *mut SiftColSegmentC,
     spans: *mut *const SiftCSbSpanC,
     out: *mut u32,

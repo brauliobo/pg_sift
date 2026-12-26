@@ -592,14 +592,7 @@ pub(super) unsafe fn un_op_batch(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf
                 }
                 15 => {
                     let u = unsafe { &mut *c.p[0].cast::<UnRun>() };
-                    let mut rp = SiftF1APgReq::sub(1)
-                        .i(1, 2)
-                        .i(2, 5)
-                        .p(0, ptr::addr_of_mut!(u.em).cast())
-                        .p(1, u.fv.as_mut_ptr().cast())
-                        .p(2, ptr::null_mut())
-                        .u(0, c.u[0] as u32)
-                        .b(1, true);
+                    let mut rp = element_request(u, c.u[0] as u32).b(1, true);
                     unsafe { f1a2_try(3, &mut rp)? };
                 }
                 16 => {
@@ -744,13 +737,8 @@ pub(super) unsafe fn un_op_batch(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf
                     for k in 0..u.nel as usize {
                         none[k].r#type = u.st[0].etype[k] as c_int;
                     }
-                    let mut rl = SiftF1APgReq::sub(1)
-                        .i(1, 2)
-                        .i(2, 5)
-                        .p(0, ptr::addr_of_mut!(u.em).cast())
-                        .p(1, u.fv.as_mut_ptr().cast())
+                    let mut rl = element_request(u, c.u[0] as u32)
                         .p(2, none.as_mut_ptr().cast())
-                        .u(0, c.u[0] as u32)
                         .p(3, c.p[1])
                         .i(
                             3,
@@ -894,4 +882,13 @@ pub(super) unsafe fn un_op_batch(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf
         })(),
         eb,
     )
+}
+
+fn element_request(u: &mut UnRun, row: u32) -> SiftF1APgReq {
+    SiftF1APgReq::sub(1)
+        .i(1, 2)
+        .i(2, 5)
+        .p(0, ptr::addr_of_mut!(u.em).cast())
+        .p(1, u.fv.as_mut_ptr().cast())
+        .u(0, row)
 }

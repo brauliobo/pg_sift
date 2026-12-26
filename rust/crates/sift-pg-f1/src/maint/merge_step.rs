@@ -36,9 +36,8 @@ use sift_pg_core::sys::root::range::SiftBound;
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_col_merge_switch_idx(
+pub unsafe fn sift_rs_col_merge_switch_idx(
     index: *mut c_void,
     in_segs: *const SiftSegEntry,
     n: c_int,
@@ -60,8 +59,7 @@ pub unsafe extern "C" fn sift_rs_col_merge_switch_idx(
 ///
 /// # Safety
 /// `index`, `out_res`, `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_merge_next(
+pub unsafe fn sift_rs_maint_merge_next(
     index: *mut c_void,
     force: bool,
     goal: c_int,
@@ -341,8 +339,7 @@ pub unsafe extern "C" fn sift_rs_maint_merge_next(
 ///
 /// # Safety
 /// `index`, `out_prog`, `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_scope_merge_step(
+pub unsafe fn sift_rs_maint_scope_merge_step(
     index: *mut c_void,
     force: bool,
     out_prog: *mut bool,

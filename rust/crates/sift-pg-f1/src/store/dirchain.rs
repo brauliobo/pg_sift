@@ -81,14 +81,12 @@ pub(crate) fn flat_max() -> i32 {
 }
 
 /// Direct C export: `sift_dirchain_leaf_cap`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_dirchain_leaf_cap() -> u32 {
+pub fn sift_dirchain_leaf_cap() -> u32 {
     leaf_cap()
 }
 
 /// Direct C export: `sift_dir_flat_max`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_dir_flat_max() -> i32 {
+pub fn sift_dir_flat_max() -> i32 {
     flat_max()
 }
 
@@ -615,8 +613,7 @@ fn fill_c_chain_outputs(
 ///
 /// # Safety
 /// `e` must point to a valid `CSiftDirEntries`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dirchain_entries_release(e: *mut CSiftDirEntries) {
+pub unsafe fn sift_dirchain_entries_release(e: *mut CSiftDirEntries) {
     // SAFETY: `e` is valid.
     let ent = unsafe { &*e };
     if !ent.kept {

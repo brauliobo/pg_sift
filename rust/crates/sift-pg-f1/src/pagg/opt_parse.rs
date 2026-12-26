@@ -821,8 +821,7 @@ fn res_to_c(r: Result<(), String>) -> *const c_char {
 ///
 /// # Safety
 /// `opt` may be null or valid C string; `s`, `names`, `spec` must be valid when `s` is non-null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_spec_parse(
+pub unsafe fn sift_cpagg_spec_parse(
     opt: *const c_char,
     s: *const SiftColSchema,
     names: *const *const c_char,
@@ -840,7 +839,6 @@ pub unsafe extern "C" fn sift_cpagg_spec_parse(
 ///
 /// # Safety
 /// `opt` may be null or valid C string.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cpagg_syntax(opt: *const c_char) -> *const c_char {
     // SAFETY: `opt` per caller contract.
     res_to_c(parse_option(
@@ -855,8 +853,7 @@ pub unsafe extern "C" fn sift_cpagg_syntax(opt: *const c_char) -> *const c_char 
 ///
 /// # Safety
 /// `opt`, `s`, `names`, `spec` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_rollup_apply(
+pub unsafe fn sift_cpagg_rollup_apply(
     opt: *const c_char,
     s: *const SiftColSchema,
     names: *const *const c_char,
@@ -886,7 +883,6 @@ pub unsafe extern "C" fn sift_cpagg_rollup_apply(
 ///
 /// # Safety
 /// `opt` may be null or valid C string.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cpagg_rollup_syntax(opt: *const c_char) -> *const c_char {
     // SAFETY: `opt` per caller contract.
     let Some(raw) = (unsafe { opt_str(opt) }) else {
@@ -902,8 +898,7 @@ pub unsafe extern "C" fn sift_cpagg_rollup_syntax(opt: *const c_char) -> *const 
 ///
 /// # Safety
 /// `opt`, `s`, `names`, `spec` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_rows_apply(
+pub unsafe fn sift_cpagg_rows_apply(
     opt: *const c_char,
     s: *const SiftColSchema,
     names: *const *const c_char,
@@ -923,7 +918,6 @@ pub unsafe extern "C" fn sift_cpagg_rows_apply(
 ///
 /// # Safety
 /// `opt` may be null or valid C string.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cpagg_rows_syntax(opt: *const c_char) -> *const c_char {
     // SAFETY: `opt` per caller contract.
     let Some(raw) = (unsafe { opt_str(opt) }) else {
@@ -939,8 +933,7 @@ pub unsafe extern "C" fn sift_cpagg_rows_syntax(opt: *const c_char) -> *const c_
 ///
 /// # Safety
 /// `opt`, `s`, `names`, `spec` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_calendar_apply(
+pub unsafe fn sift_cpagg_calendar_apply(
     opt: *const c_char,
     s: *const SiftColSchema,
     names: *const *const c_char,
@@ -974,7 +967,6 @@ pub unsafe extern "C" fn sift_cpagg_calendar_apply(
 ///
 /// # Safety
 /// `opt` may be null or valid C string.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cpagg_calendar_syntax(opt: *const c_char) -> *const c_char {
     // SAFETY: `opt` per caller contract.
     let Some(raw) = (unsafe { opt_str(opt) }) else {

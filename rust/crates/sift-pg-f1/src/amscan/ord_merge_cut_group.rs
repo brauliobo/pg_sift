@@ -854,11 +854,7 @@ pub unsafe extern "C" fn sift_rs_ordm_pend_str(
 
 /// # Safety
 /// `g` and `n` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ordm_pending(
-    g: *const SiftOrdMergeC,
-    n: *mut u32,
-) -> *const SiftOrdPendC {
+pub unsafe fn sift_ordm_pending(g: *const SiftOrdMergeC, n: *mut u32) -> *const SiftOrdPendC {
     // SAFETY: `g` and `n` are valid.
     unsafe {
         *n = (*g).npend;
@@ -868,8 +864,7 @@ pub unsafe extern "C" fn sift_ordm_pending(
 
 /// # Safety
 /// `g` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ordm_pending_done(g: *mut SiftOrdMergeC) {
+pub unsafe fn sift_ordm_pending_done(g: *mut SiftOrdMergeC) {
     // SAFETY: `g` is valid.
     unsafe {
         if !(*g).pend.is_null() {

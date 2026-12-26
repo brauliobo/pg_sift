@@ -172,11 +172,7 @@ pub unsafe extern "C" fn sift_rs_col_track_concurrent_valid() -> bool {
 
 /// # Safety
 /// `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_delete_trigger(
-    trigger: u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_track_delete_trigger(trigger: u32, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         // SAFETY: deletes trigger object via PG hook.
         crate::guard::host_try(|heb| unsafe { sift_r3_drop_delete_trigger(trigger, heb) })
@@ -185,8 +181,7 @@ pub unsafe extern "C" fn sift_rs_col_track_delete_trigger(
 
 /// # Safety
 /// `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_dropping(
+pub unsafe fn sift_rs_col_track_dropping(
     indexoid: u32,
     heapoid: u32,
     concurrent: bool,
@@ -209,8 +204,7 @@ pub unsafe extern "C" fn sift_rs_col_track_dropping(
 
 /// # Safety
 /// `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_orphan_fired(eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_track_orphan_fired(eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         // SAFETY: recovery check.
         if unsafe { sift_r3_trk_recovery_in_progress() } {
@@ -223,8 +217,7 @@ pub unsafe extern "C" fn sift_rs_col_track_orphan_fired(eb: *mut SiftErrBuf) -> 
 
 /// # Safety
 /// `out_clean`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_clean_orphans(
+pub unsafe fn sift_rs_col_track_clean_orphans(
     heapoid: u32,
     out_clean: *mut bool,
     eb: *mut SiftErrBuf,
@@ -320,8 +313,7 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
 
 /// # Safety
 /// `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_init(eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_track_init(eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut in_xact = false;
         let mut stmt_ts = 0i64;
@@ -340,11 +332,7 @@ pub unsafe extern "C" fn sift_rs_col_track_init(eb: *mut SiftErrBuf) -> SiftStat
 
 /// # Safety
 /// `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_orphans_main(
-    xid: u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_track_orphans_main(xid: u32, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut run = false;
         let mut funcoid = INVALID_OID;

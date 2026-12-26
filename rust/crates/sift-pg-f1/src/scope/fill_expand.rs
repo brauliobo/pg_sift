@@ -18,7 +18,6 @@ use crate::scope::fill::{
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_scope_fill_expand(
     f: *mut SiftScopeFillHeadC,

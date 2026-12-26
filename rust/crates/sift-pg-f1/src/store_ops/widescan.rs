@@ -117,8 +117,7 @@ unsafe fn sel_copy_impl(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colw_sel_copy(
+pub unsafe fn sift_rs_colw_sel_copy(
     unit: *const SiftColUnitC,
     base: *const SiftColSelC,
     out: *mut *mut SiftColSelC,
@@ -250,8 +249,7 @@ unsafe fn colw_ovf_rows_impl(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colw_ovf_rows(
+pub unsafe fn sift_rs_colw_ovf_rows(
     unit: *const SiftColUnitC,
     col: c_int,
     sel: *const SiftColSelC,
@@ -594,7 +592,6 @@ unsafe fn colw_prune_impl(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_read_lanes(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -895,7 +892,6 @@ unsafe fn list_test(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_colw_test(
     def: *const SiftColDef,
     typid: u32,

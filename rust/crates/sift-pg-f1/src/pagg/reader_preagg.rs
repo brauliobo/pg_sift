@@ -53,11 +53,7 @@ pub struct SiftSrcPreaggC {
 ///
 /// # Safety
 /// `spec` and `pa` must be valid pointers (`pa` pre-zeroed by caller as in C).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_src_preagg_spec(
-    spec: *const SiftCPaggSpecC,
-    pa: *mut SiftSrcPreaggC,
-) {
+pub unsafe fn sift_src_preagg_spec(spec: *const SiftCPaggSpecC, pa: *mut SiftSrcPreaggC) {
     if spec.is_null() || pa.is_null() {
         return;
     }

@@ -2,8 +2,7 @@ use super::*;
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_check_access(
+pub unsafe fn sift_rs_col_check_access(
     heap: *mut c_void,
     flags: u32,
     err: *mut SiftErrBuf,
@@ -14,8 +13,7 @@ pub unsafe extern "C" fn sift_rs_col_check_access(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_open_table(
+pub unsafe fn sift_rs_col_open_table(
     rel: *mut c_void,
     schema: *const SiftColSchema,
     dir: *mut c_void,
@@ -32,7 +30,6 @@ pub unsafe extern "C" fn sift_rs_col_open_table(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_open(
     heap: *mut c_void,
     index: *mut c_void,
@@ -50,7 +47,6 @@ pub unsafe extern "C" fn sift_rs_col_open(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_close(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: Delegates to PG hook.
     unsafe { r3_c_close_pg_try(src, err) }
@@ -58,8 +54,7 @@ pub unsafe extern "C" fn sift_rs_col_close(src: *mut c_void, err: *mut SiftErrBu
 
 /// # Safety
 /// `src` must be a valid `SiftColSource`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_unit_bytes(src: *const c_void) -> usize {
+pub unsafe fn sift_col_unit_bytes(src: *const c_void) -> usize {
     // SAFETY: `src` is valid.
     unsafe {
         let nseg: c_int = src_field(src, CS_OFF_NSEG);
@@ -74,8 +69,7 @@ pub unsafe extern "C" fn sift_col_unit_bytes(src: *const c_void) -> usize {
 
 /// # Safety
 /// `src` must be a valid `SiftColSource`; `keys` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_covers(src: *const c_void, keys: *const SiftKeyRangeC) -> bool {
+pub unsafe fn sift_col_covers(src: *const c_void, keys: *const SiftKeyRangeC) -> bool {
     // SAFETY: `src` is valid.
     unsafe {
         let dir: *const u8 = src_field(src, CS_OFF_DIR);
@@ -93,8 +87,7 @@ pub unsafe extern "C" fn sift_col_covers(src: *const c_void, keys: *const SiftKe
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_current(
+pub unsafe fn sift_rs_col_current(
     src: *mut c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -117,8 +110,7 @@ pub unsafe extern "C" fn sift_rs_col_current(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_rescan(
+pub unsafe fn sift_rs_col_rescan(
     src: *mut c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -171,7 +163,6 @@ pub unsafe extern "C" fn sift_rs_col_rescan(
 
 /// # Safety
 /// `src` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ncols(src: *const c_void) -> c_int {
     // SAFETY: `src` is valid.
     unsafe { (*src_field::<*const SiftColSchema>(src, CS_OFF_SCHEMA)).ncols }
@@ -191,8 +182,7 @@ pub unsafe extern "C" fn sift_col_def(src: *const c_void, col: c_int) -> *const 
 
 /// # Safety
 /// `src` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_heap_sbs(src: *const c_void) -> u32 {
+pub unsafe fn sift_col_heap_sbs(src: *const c_void) -> u32 {
     // SAFETY: `src` is valid.
     unsafe { src_field(src, CS_OFF_HEAP_SBS) }
 }
@@ -210,7 +200,6 @@ pub unsafe extern "C" fn sift_col_source_meta(src: *const c_void) -> *const c_vo
 
 /// # Safety
 /// `src` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_counters(src: *const c_void) -> *const SiftColCountersC {
     // SAFETY: `src` is valid.
     unsafe {
@@ -222,8 +211,7 @@ pub unsafe extern "C" fn sift_col_counters(src: *const c_void) -> *const SiftCol
 
 /// # Safety
 /// `src` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_drop_batches(src: *mut c_void, sb_lo: u32, sb_hi: u32) {
+pub unsafe fn sift_col_drop_batches(src: *mut c_void, sb_lo: u32, sb_hi: u32) {
     // SAFETY: `src` is valid.
     unsafe {
         let nmem: c_int = src_field(src, CS_OFF_NMEM);
@@ -243,8 +231,7 @@ pub unsafe extern "C" fn sift_col_drop_batches(src: *mut c_void, sb_lo: u32, sb_
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_add_batches(
+pub unsafe fn sift_rs_col_add_batches(
     src: *mut c_void,
     batches: *const *mut SiftColBatchC,
     nbatches: c_int,
@@ -266,12 +253,7 @@ pub unsafe extern "C" fn sift_rs_col_add_batches(
 
 /// # Safety
 /// `src` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_set_bound(
-    src: *mut c_void,
-    col: c_int,
-    bound: *const SiftF2BoundC,
-) {
+pub unsafe fn sift_col_set_bound(src: *mut c_void, col: c_int, bound: *const SiftF2BoundC) {
     // SAFETY: `src` is valid.
     unsafe {
         *src_field_mut::<*const SiftF2BoundC>(src, CS_OFF_BOUND) = bound;
@@ -281,7 +263,6 @@ pub unsafe extern "C" fn sift_col_set_bound(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_begin_zones(
     src: *mut c_void,
     preds: *const SiftColPredC,
@@ -375,7 +356,6 @@ pub unsafe extern "C" fn sift_rs_col_begin_zones(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_next(
     src: *mut c_void,
     unit: *mut SiftColUnitC,
@@ -513,8 +493,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
 
 /// # Safety
 /// `src` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_super(src: *mut c_void, on: bool) {
+pub unsafe fn sift_col_super(src: *mut c_void, on: bool) {
     // SAFETY: `src` is valid.
     unsafe {
         *src_field_mut::<bool>(src, CS_OFF_SUPER) =
@@ -562,7 +541,6 @@ pub unsafe extern "C" fn sift_rs_col_sel_alloc(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_sel_all(
     unit: *const SiftColUnitC,
     sel: *mut SiftColSelC,

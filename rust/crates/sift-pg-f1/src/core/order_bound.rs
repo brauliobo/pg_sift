@@ -73,8 +73,7 @@ fn bound_from_c(b: &SiftBoundC) -> SiftBound {
 ///
 /// # Safety
 /// `ctx`, `bk`, and `out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colk_bound_pack(
+pub unsafe fn sift_colk_bound_pack(
     ctx: *const OrderCtxC,
     bk: *const BoundKeyC,
     out: *mut SiftBoundC,
@@ -104,8 +103,7 @@ pub unsafe extern "C" fn sift_colk_bound_pack(
 ///
 /// # Safety
 /// `ctx`, `b`, and `bk` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colk_bound_unpack(
+pub unsafe fn sift_colk_bound_unpack(
     ctx: *const OrderCtxC,
     b: *const SiftBoundC,
     bk: *mut BoundKeyC,
@@ -187,8 +185,7 @@ fn row_order(ctx: &OrderCtxC, b: &SiftColBatchC, x: u32, y: u32) -> Ordering {
 ///
 /// # Safety
 /// `ctx`, `b`, and `out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colk_batch_bound(
+pub unsafe fn sift_colk_batch_bound(
     ctx: *const OrderCtxC,
     b: *const SiftColBatchC,
     last: bool,
@@ -297,8 +294,7 @@ pub unsafe extern "C" fn sift_colk_bound_cmp(
 ///
 /// # Safety
 /// `a` and `b` must point to valid `BoundKeyC` values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colk_bound_order(a: *const c_void, b: *const c_void) -> c_int {
+pub unsafe fn sift_colk_bound_order(a: *const c_void, b: *const c_void) -> c_int {
     if a.is_null() || b.is_null() {
         return 0;
     }
@@ -387,7 +383,6 @@ pub unsafe extern "C" fn sift_colk_slice_bound(
 }
 
 /// Checks whether a key-cut segment should cut after a unit (`sift_colk_cut_near`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_colk_cut_near(held: u64, due_at: u64, slack_pct: u32, open: bool) -> bool {
     held >= due_at && (!open || held - due_at >= (due_at / 100) * u64::from(slack_pct))
 }
@@ -406,8 +401,7 @@ pub unsafe extern "C" fn sift_colk_row_bytes(schema: *const SiftColSchema) -> u6
 }
 
 /// Clamps key-cut unit row aim into `[64, ORDER_MAX_ROWS]` (`sift_colk_unit_rows`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_colk_unit_rows(aim: u32) -> u32 {
+pub fn sift_colk_unit_rows(aim: u32) -> u32 {
     if aim == 0 {
         ORDER_DEFAULT_ROWS
     } else {

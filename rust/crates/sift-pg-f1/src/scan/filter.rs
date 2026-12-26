@@ -324,8 +324,7 @@ unsafe fn types_known(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_filter(
+pub unsafe fn sift_rs_col_filter(
     unit: *const SiftColUnitC,
     preds: *const SiftColPredC,
     npreds: c_int,
@@ -347,7 +346,6 @@ pub unsafe extern "C" fn sift_rs_col_filter(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_filter_points(
     unit: *const SiftColUnitC,
     preds: *const SiftColPredC,
@@ -560,7 +558,6 @@ pub(crate) unsafe extern "C" fn sift_rs_col_ovf_bits(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_filter_group(
     unit: *const SiftColUnitC,
     gp: *const SiftColGroupPredC,
@@ -645,7 +642,6 @@ pub unsafe extern "C" fn sift_rs_col_filter_tids(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_vet(
     unit: *const SiftColUnitC,
     sel: *mut SiftColSelC,

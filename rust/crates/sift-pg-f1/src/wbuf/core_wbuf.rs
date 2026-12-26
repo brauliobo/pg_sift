@@ -199,8 +199,7 @@ pub(crate) unsafe fn encode_row_vec(
 ///
 /// # Safety
 /// `buf`, `schema`, `row`, `jnull`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wbuf_encode_row(
+pub unsafe fn sift_rs_wbuf_encode_row(
     buf: *mut StringInfoDataC,
     schema: *const SiftColSchema,
     row: *const SiftColRowC,
@@ -329,8 +328,7 @@ pub unsafe extern "C" fn wbuf_put_piece(
 ///
 /// # Safety
 /// `dir` must be a valid `SiftDirSnapshot*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_overflow(dir: *const c_void) -> u32 {
+pub unsafe fn sift_cwbuf_overflow(dir: *const c_void) -> u32 {
     // SAFETY: `dir` points to a valid `SiftDirSnapshot`.
     unsafe {
         let dir = &*(dir as *const SiftDirSnapshotC);
@@ -350,8 +348,7 @@ pub unsafe extern "C" fn sift_cwbuf_overflow(dir: *const c_void) -> u32 {
 ///
 /// # Safety
 /// `dir` must be a valid `SiftDirSnapshot*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_jnull(dir: *const c_void) -> u32 {
+pub unsafe fn sift_cwbuf_jnull(dir: *const c_void) -> u32 {
     // SAFETY: `dir` points to a valid `SiftDirSnapshot`.
     unsafe {
         let dir = &*(dir as *const SiftDirSnapshotC);
@@ -371,11 +368,7 @@ pub unsafe extern "C" fn sift_cwbuf_jnull(dir: *const c_void) -> u32 {
 ///
 /// # Safety
 /// `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_invalidate_plans(
-    heapoid: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_cwbuf_invalidate_plans(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: invalidates relcache via `SIFT_HOST_TRY`.
     unsafe { crate::guard::run_host_try(err, |eb| r3_b_invalidate_plans_try(heapoid, eb)) }
 }
@@ -430,7 +423,6 @@ pub(crate) unsafe fn wbuf_flag_ref_impl(
 ///
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_key_leaf(index: *mut c_void) -> c_int {
     // SAFETY: queries `sift_col_rel` and GUC `sift_col_wbuf_key_range`.
     unsafe { r3_b_wbuf_key_leaf_pg(index) }
@@ -610,9 +602,8 @@ pub(super) unsafe fn lock_lane_tail_ref(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_cwbuf_append(
+pub unsafe fn sift_rs_cwbuf_append(
     index: *mut c_void,
     h: *mut SiftCWbufHintC,
     schema: *const SiftColSchema,

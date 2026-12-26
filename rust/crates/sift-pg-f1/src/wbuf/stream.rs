@@ -186,8 +186,7 @@ unsafe fn stream_next_impl(
 ///
 /// # Safety
 /// `s` must be a valid `SiftCWbufStream*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_stream_batches(s: *const SiftCWbufStreamC) -> c_int {
+pub unsafe fn sift_cwbuf_stream_batches(s: *const SiftCWbufStreamC) -> c_int {
     // SAFETY: `s` is valid.
     unsafe { (*s).nbatches }
 }
@@ -196,8 +195,7 @@ pub unsafe extern "C" fn sift_cwbuf_stream_batches(s: *const SiftCWbufStreamC) -
 ///
 /// # Safety
 /// `s` must be a valid `SiftCWbufStream*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_stream_rows(s: *const SiftCWbufStreamC) -> u64 {
+pub unsafe fn sift_cwbuf_stream_rows(s: *const SiftCWbufStreamC) -> u64 {
     // SAFETY: `s` is valid.
     unsafe { (*s).rows }
 }
@@ -206,8 +204,7 @@ pub unsafe extern "C" fn sift_cwbuf_stream_rows(s: *const SiftCWbufStreamC) -> u
 ///
 /// # Safety
 /// `s` must be a valid `SiftCWbufStream*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_stream_kinds_exact(s: *const SiftCWbufStreamC) -> bool {
+pub unsafe fn sift_cwbuf_stream_kinds_exact(s: *const SiftCWbufStreamC) -> bool {
     // SAFETY: `s` is valid.
     unsafe { (*s).kinds_exact }
 }
@@ -216,8 +213,7 @@ pub unsafe extern "C" fn sift_cwbuf_stream_kinds_exact(s: *const SiftCWbufStream
 ///
 /// # Safety
 /// `s` and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_stream_rewind(
+pub unsafe fn sift_rs_cwbuf_stream_rewind(
     s: *mut SiftCWbufStreamC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -231,8 +227,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_stream_rewind(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_stream_next(
+pub unsafe fn sift_rs_cwbuf_stream_next(
     s: *mut SiftCWbufStreamC,
     b: *mut SiftColBatchC,
     out: *mut bool,
@@ -251,8 +246,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_stream_next(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_stream_open(
+pub unsafe fn sift_rs_cwbuf_stream_open(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
@@ -431,8 +425,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_stream_collect(
 ///
 /// # Safety
 /// `s` and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_stream_close(
+pub unsafe fn sift_rs_cwbuf_stream_close(
     s: *mut SiftCWbufStreamC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -19,9 +19,9 @@ use crate::f1::engine::gorder::GWalkWinnersOut;
 use crate::f1::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_rows};
 use crate::f1::engine::pg_gorder::{
     BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, SIFT_CORDER_MAX_ROWS, SIFT_TOURN_MAX_KEYS,
-    SiftF1GOrdKeepC, SiftF1GWalkShapeC, SiftF1GWinnersC, SiftF1RelC, SiftRowsKeepC, TAG_CONST,
-    TAG_OP_EXPR, TAG_PARAM, TAG_VAR, TEXTOID, btree_strategy, gord_answered, int_key_type,
-    key_datum, walk_shape_init,
+    SiftF1GOrdKeepC, SiftF1GWalkShapeC, SiftF1GWinnersC, SiftRowsKeepC, TAG_CONST, TAG_OP_EXPR,
+    TAG_PARAM, TAG_VAR, TEXTOID, btree_strategy, gord_answered, int_key_type, key_datum,
+    walk_shape_init,
 };
 use crate::f1::engine::pg_gorder_op::rows_shape;
 use crate::f1::engine::sift_rs_eng_walk_rows_est;
@@ -44,16 +44,7 @@ pub unsafe extern "C" fn sift_f1_gwalk(
     keep: *mut c_void,
     w: *mut SiftF1GWinnersC,
 ) -> bool {
-    let mut out = GWalkWinnersOut {
-        n: 0,
-        room: 0,
-        skipped: 0,
-        val: ptr::null_mut(),
-        nul: ptr::null_mut(),
-        tid: ptr::null_mut(),
-        examined: 0,
-        fetched: 0,
-    };
+    let mut out = GWalkWinnersOut::default();
     let mut ok = false;
     unsafe {
         *w = SiftF1GWinnersC {
@@ -91,14 +82,7 @@ unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_in
     if qi.i32s[2] != TAG_OP_EXPR || unsafe { list_len(qi.p[1]) } != 2 {
         return Ok(-1);
     }
-    let a0 = unsafe { list_nth_ptr(qi.p[1], 0) };
-    let a1 = unsafe { list_nth_ptr(qi.p[1], 1) };
-    let mut i0 = SiftF1APgReq::sub(1).i(1, 0).p(0, a0);
-    let mut i1 = SiftF1APgReq::sub(1).i(1, 0).p(0, a1);
-    unsafe {
-        call1_infallible(1, &mut i0);
-        call1_infallible(1, &mut i1);
-    }
+    let (i0, i1) = unsafe { super::pg_preagg_pred::binary_args(qi.p[1]) };
     if i0.i32s[2] != TAG_VAR || !(i1.i32s[2] == TAG_CONST || i1.i32s[2] == TAG_PARAM) {
         return Ok(-1);
     }
@@ -195,18 +179,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_in
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
-                let mut rel = SiftF1RelC {
-                    rel: ptr::null_mut(),
-                    heap: ptr::null_mut(),
-                };
-                let mut rop = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .u(0, relid)
-                    .b(0, true)
-                    .b(1, false);
-                f1a2_try(2, &mut rop)?;
-                let res = (|| -> Result<c_int, SiftError> {
+                att = super::cube_abi::with_f1_rel(relid, false, |rel| {
                     let mut rkl = SiftF1APgReq::sub(1)
                         .i(1, 0)
                         .i(2, 4)
@@ -225,13 +198,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_lead_att(relid: u32, is_t: bool) -> c_in
                     f1a2_try(2, &mut rlay)?;
                     let lay = rlay.p[3].cast::<SiftSrcLayoutC>();
                     Ok((*(*lay).leaf.add(leaf as usize)).attno)
-                })();
-                let mut rcl = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .b(0, false);
-                let _ = f1a2_try(2, &mut rcl);
-                att = res?;
+                })?;
                 Ok(())
             })
         });
@@ -304,24 +271,9 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
             crate::ffi_guard!(eb, {
                 let mut sh = rows_shape(spec)?;
                 sh.clauses = spec.vqual;
-                let mut rel = SiftF1RelC {
-                    rel: ptr::null_mut(),
-                    heap: ptr::null_mut(),
-                };
-                let mut rop = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .u(0, spec.relid)
-                    .b(0, true)
-                    .b(1, false);
-                f1a2_try(2, &mut rop)?;
-                let r = gwalk_rows_impl(&sh, rel.rel, spec.indexqual, sel);
-                let mut rcl = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .b(0, false);
-                let _ = f1a2_try(2, &mut rcl);
-                walked = r?;
+                walked = super::cube_abi::with_f1_rel(spec.relid, false, |rel| {
+                    gwalk_rows_impl(&sh, rel.rel, spec.indexqual, sel)
+                })?;
                 Ok(())
             })
         });
@@ -532,16 +484,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
                 let index = index_open(spec.indexoid, ACCESS_SHARE_LOCK)?;
                 let im = rel_meta_info(index)?;
                 let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;
-                let mut w_out = GWalkWinnersOut {
-                    n: 0,
-                    room: 0,
-                    skipped: 0,
-                    val: ptr::null_mut(),
-                    nul: ptr::null_mut(),
-                    tid: ptr::null_mut(),
-                    examined: 0,
-                    fetched: 0,
-                };
+                let mut w_out = GWalkWinnersOut::default();
                 let mut answered = false;
                 let mut eb2 = SiftErrBuf::zeroed();
                 let st = sift_rs_f1_gwalk_exec(

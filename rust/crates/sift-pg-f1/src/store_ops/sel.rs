@@ -115,12 +115,7 @@ unsafe fn overflow_error(heapoid: u32) -> SiftError {
 ///
 /// # Safety
 /// `a` must be a valid writable pointer to `SiftSrcSel`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srcsel_init(
-    a: *mut SiftSrcSelC,
-    mcxt: *mut HostMemCtx,
-    heapoid: u32,
-) {
+pub unsafe fn sift_srcsel_init(a: *mut SiftSrcSelC, mcxt: *mut HostMemCtx, heapoid: u32) {
     // SAFETY: `a` is valid writable memory for `SiftSrcSelC`.
     unsafe {
         ptr::write_bytes(a, 0, 1);
@@ -133,8 +128,7 @@ pub unsafe extern "C" fn sift_srcsel_init(
 ///
 /// # Safety
 /// `bits` must be valid for `(nrow + 63) / 64` `u64` words.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srcsel_rows_left(bits: *const u64, nrow: u32) -> bool {
+pub unsafe fn sift_srcsel_rows_left(bits: *const u64, nrow: u32) -> bool {
     let nw = (nrow as usize).div_ceil(64);
     for w in 0..nw {
         // SAFETY: `w < nw` and `bits` holds at least `nw` words.
@@ -365,8 +359,7 @@ pub(crate) unsafe fn srcsel_vet_needed_impl(cu: *const SiftColUnitC) -> Result<b
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_srcsel_vet_needed(
+pub unsafe fn sift_rs_srcsel_vet_needed(
     cu: *const SiftColUnitC,
     out: *mut bool,
     err: *mut SiftErrBuf,

@@ -135,8 +135,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_floor_lower(
+pub unsafe fn sift_rs_scope_floor_lower(
     index: *mut c_void,
     mine: *const SiftScopeStampsC,
     err: *mut SiftErrBuf,
@@ -177,12 +176,9 @@ pub unsafe extern "C" fn sift_rs_scope_floor_lower(
     })
 }
 
-/// Pure C-ABI export for `sift_scope_floor_raise`.
-///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_floor_raise(
+pub unsafe fn sift_scope_floor_raise(
     meta: *mut c_void,
     dir: *const c_void,
     mine: *const SiftScopeStampsC,
@@ -258,8 +254,7 @@ pub(crate) fn with_switched_mcxt<T>(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_floor_after_build(
+pub unsafe fn sift_rs_scope_floor_after_build(
     index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -335,8 +330,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_after_build(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_precheck(
+pub unsafe fn sift_rs_scope_precheck(
     heap: *mut c_void,
     index: *mut c_void,
     err: *mut SiftErrBuf,

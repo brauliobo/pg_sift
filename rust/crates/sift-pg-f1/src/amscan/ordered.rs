@@ -894,8 +894,7 @@ pub(crate) unsafe fn ordered_end_impl(
 
 /// # Safety
 /// Pure OID predicate.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_ordered_type(oid: u32) -> bool {
+pub unsafe fn sift_col_ordered_type(oid: u32) -> bool {
     matches!(
         oid,
         INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID

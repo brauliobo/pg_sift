@@ -109,7 +109,6 @@ pub unsafe extern "C" fn sift_lane_bulkdelete(
     removed
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_flag_sealed(index: *mut c_void, entry: *const CSiftSegEntry) {
     unsafe {
         pg_rs_call(index, |eb| {
@@ -118,11 +117,7 @@ pub unsafe extern "C" fn sift_lane_flag_sealed(index: *mut c_void, entry: *const
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lane_flag_sealed_pages(
-    index: *mut c_void,
-    entry: *const CSiftSegEntry,
-) {
+pub unsafe fn sift_lane_flag_sealed_pages(index: *mut c_void, entry: *const CSiftSegEntry) {
     unsafe {
         pg_rs_call(index, |eb| {
             sift_rs_f1_lane_flag_chains(index, entry, true, eb)
@@ -162,7 +157,6 @@ pub unsafe extern "C" fn sift_lane_seal(
     g
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_lane_seal_ex(
     index: *mut c_void,
@@ -223,7 +217,6 @@ pub unsafe extern "C" fn sift_lane_rotate(
     g
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_rotate_ex(
     index: *mut c_void,
     hdrsize: usize,
@@ -252,7 +245,6 @@ pub unsafe extern "C" fn sift_lane_rotate_ex(
     g
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_lane_refresh(
     index: *mut c_void,
@@ -302,8 +294,7 @@ pub unsafe extern "C" fn sift_lane_blocks(
     b
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_blocks_to_extents(
+pub unsafe fn sift_blocks_to_extents(
     blks: *mut u32,
     nb: c_int,
     header: u32,
@@ -339,7 +330,6 @@ pub unsafe extern "C" fn sift_lane_extents(
     ext
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_lane_verify(
     index: *mut c_void,
     entry: *const CSiftSegEntry,
@@ -356,8 +346,7 @@ pub unsafe extern "C" fn sift_lane_verify(
 
 /* ---- F1 Tombstone & Journal entrypoints ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tomb_flatten(t: *mut CSiftTombLog) {
+pub unsafe fn tomb_flatten(t: *mut CSiftTombLog) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f1_tomb_flatten(t, eb)) };
 }
 
@@ -373,12 +362,7 @@ pub unsafe extern "C" fn sift_tomb_sync_header(rel: *mut c_void, t: *mut CSiftTo
     unsafe { pg_rs_call(rel, |eb| sift_rs_f1_tomb_sync_hdr(rel, t, dir, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_sync_at(
-    rel: *mut c_void,
-    t: *mut CSiftTombLog,
-    dir: *const c_void,
-) {
+pub unsafe fn sift_tomb_sync_at(rel: *mut c_void, t: *mut CSiftTombLog, dir: *const c_void) {
     unsafe { pg_rs_call(rel, |eb| sift_rs_f1_tomb_sync(rel, t, dir, false, eb)) };
 }
 
@@ -388,12 +372,7 @@ pub unsafe extern "C" fn sift_tomb_sync_all(rel: *mut c_void, t: *mut CSiftTombL
     unsafe { pg_rs_call(rel, |eb| sift_rs_f1_tomb_sync(rel, t, dir, true, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_find(
-    t: *const CSiftTombLog,
-    key: u64,
-    n: *mut c_int,
-) -> *const CSiftTomb {
+pub unsafe fn sift_tomb_find(t: *const CSiftTombLog, key: u64, n: *mut c_int) -> *const CSiftTomb {
     let mut res = ptr::null();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -403,8 +382,7 @@ pub unsafe extern "C" fn sift_tomb_find(
     res
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_any(t: *const CSiftTombLog, lo: u64, hi: u64) -> bool {
+pub unsafe fn sift_tomb_any(t: *const CSiftTombLog, lo: u64, hi: u64) -> bool {
     let mut ok = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -429,8 +407,7 @@ pub unsafe extern "C" fn sift_tomb_hot_pred(
     ok
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_hot_offsets(
+pub unsafe fn sift_tomb_hot_offsets(
     rel: *mut c_void,
     t: *const CSiftTombLog,
     block: u32,
@@ -466,8 +443,7 @@ pub unsafe extern "C" fn sift_tomb_verdict(snap: *const c_void, e: *const CSiftT
     out as u32
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_deletes(snap: *mut c_void, e: *const CSiftTomb) -> bool {
+pub unsafe fn sift_tomb_deletes(snap: *mut c_void, e: *const CSiftTomb) -> bool {
     let mut out = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -477,8 +453,7 @@ pub unsafe extern "C" fn sift_tomb_deletes(snap: *mut c_void, e: *const CSiftTom
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_deleted_blocks(
+pub unsafe fn sift_tomb_deleted_blocks(
     t: *const CSiftTombLog,
     snap: *mut c_void,
     first: u32,
@@ -495,8 +470,7 @@ pub unsafe extern "C" fn sift_tomb_deleted_blocks(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_deleted_in(
+pub unsafe fn sift_tomb_deleted_in(
     t: *const CSiftTombLog,
     snap: *mut c_void,
     first: u32,
@@ -513,8 +487,7 @@ pub unsafe extern "C" fn sift_tomb_deleted_in(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_deleted_offsets(
+pub unsafe fn sift_tomb_deleted_offsets(
     rel: *mut c_void,
     t: *const CSiftTombLog,
     snap: *mut c_void,
@@ -615,8 +588,7 @@ pub unsafe extern "C" fn sift_tomb_each_next(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_next(w: *mut CSiftTombKeyWalk, r: *mut c_void) -> bool {
+pub unsafe fn sift_dv_next(w: *mut CSiftTombKeyWalk, r: *mut c_void) -> bool {
     let mut out = false;
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f1_dv_next(w, r, &mut out, eb)) };
     out

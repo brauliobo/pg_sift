@@ -16,7 +16,6 @@ use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::f1::abi::src::SiftAggInputC;
 use crate::f1::abi::ws::SiftF1ElemSpecC;
 use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
-use crate::f1::common::check_host_st;
 use crate::f1::core::ctest::SiftColPredC;
 use crate::f1::core::store_card::SiftSrcLayoutC;
 use crate::f1::engine::pg_cal_key::SiftAggPgItemC;
@@ -43,7 +42,7 @@ use crate::f1::store_ops::elem::{sift_f1_elem_spec, sift_f1_image_spec};
 use crate::f1::store_ops::zone::sift_f1_spec_scan;
 use crate::ile_ffi::host_spec::sift_agg_xdim_key_col;
 use crate::plan_pg_ffi::sift_agg_class;
-use crate::r3_aex_ffi::agg_abi::{CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec};
+use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::unnest_plan_ffi::{sift_agg_elem_int_bits, sift_agg_elem_read_type};
 use crate::r3_apv_ffi::core_a::misc::CSiftAggExec;
 use crate::r3_apv_ffi::pipe_ffi::exports::sift_agg_vec_col;
@@ -59,16 +58,17 @@ struct PlanStateHeadC {
     state: *mut c_void,
 }
 
-unsafe extern "C" fn drop_unrun_vec(p: *mut c_void) {
+unsafe extern "C" fn drop_vec<T>(p: *mut c_void) {
     if !p.is_null() {
-        unsafe { drop(Box::from_raw(p.cast::<Vec<UnRun>>())) };
+        unsafe { drop(Box::from_raw(p.cast::<Vec<T>>())) };
     }
 }
 
-unsafe extern "C" fn drop_armmap_vec(p: *mut c_void) {
-    if !p.is_null() {
-        unsafe { drop(Box::from_raw(p.cast::<Vec<F1UnnestArmMap>>())) };
-    }
+unsafe fn register_vec<T>(mut values: Vec<T>) -> Result<*mut c_void, SiftError> {
+    let data = values.as_mut_ptr();
+    let raw = Box::into_raw(Box::new(values));
+    unsafe { crate::col::pg_prim::register_box_drop(cur_mcxt(), raw, drop_vec::<T>)? };
+    Ok(data.cast())
 }
 
 pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus {
@@ -87,47 +87,15 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
                         }
                     };
                     c.i[0] = n as i64;
-                    let mut runs: Vec<UnRun> = (0..n.max(1)).map(|_| new_unrun_zeroed()).collect();
-                    let runs_ptr = runs.as_mut_ptr();
-                    let raw_runs = Box::into_raw(Box::new(runs));
-                    let cx = unsafe { cur_mcxt() };
-                    let mut eb2 = SiftErrBuf::zeroed();
-                    let mut drop_slot = ptr::null_mut();
-                    check_host_st(
-                        unsafe {
-                            crate::col::pg_prim::sift_cpg_mcxt_register_drop(
-                                cx,
-                                raw_runs.cast(),
-                                drop_unrun_vec,
-                                &mut drop_slot,
-                                &mut eb2,
-                            )
-                        },
-                        &eb2,
-                    )?;
-                    c.p[0] = runs_ptr.cast();
+                    let runs: Vec<UnRun> = (0..n.max(1)).map(|_| new_unrun_zeroed()).collect();
+                    c.p[0] = unsafe { register_vec(runs)? };
                     if n > 0 && c.p[1].is_null() {
-                        let mut maps: Vec<F1UnnestArmMap> = (0..n)
+                        let maps: Vec<F1UnnestArmMap> = (0..n)
                             .map(|_| unsafe {
                                 MaybeUninit::<F1UnnestArmMap>::zeroed().assume_init()
                             })
                             .collect();
-                        let maps_ptr = maps.as_mut_ptr();
-                        let raw_maps = Box::into_raw(Box::new(maps));
-                        let mut map_slot = ptr::null_mut();
-                        check_host_st(
-                            unsafe {
-                                crate::col::pg_prim::sift_cpg_mcxt_register_drop(
-                                    cx,
-                                    raw_maps.cast(),
-                                    drop_armmap_vec,
-                                    &mut map_slot,
-                                    &mut eb2,
-                                )
-                            },
-                            &eb2,
-                        )?;
-                        c.p[1] = maps_ptr.cast();
+                        c.p[1] = unsafe { register_vec(maps)? };
                         c.p[2] = unsafe { palloc_cur(size_of::<SiftAggInputC>(), true)? }.cast();
                         c.p[3] = unsafe { palloc_cur(size_of::<SiftF1ElemSpecC>(), true)? }.cast();
                     }
@@ -159,12 +127,7 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
                     u.bcx = rbcx.p[2].cast();
                     u.pidx = unsafe { palloc_cur(SIFT_VEC_LEN * size_of::<u32>(), false)? }.cast();
                     u.eidx = unsafe { palloc_cur(SIFT_VEC_LEN * size_of::<u32>(), false)? }.cast();
-                    let mut rhs = SiftF1APgReq::sub(0).i(1, 5).p(0, heap).b(1, true);
-                    unsafe { f1a2_try(2, &mut rhs)? };
-                    u.heap_slot = rhs.p[1];
-                    let mut res_st = SiftF1APgReq::sub(1).i(1, 1).i(2, 0).p(0, u.heap_slot);
-                    unsafe { call1(3, &mut res_st)? };
-                    u.estate = res_st.p[1];
+                    (u.heap_slot, u.estate) = unsafe { open_heap_slot(heap)? };
                     let mut res_es = SiftF1APgReq::sub(0).i(1, 2).i(2, 5).p(0, u.estate);
                     unsafe { f1a2_try(2, &mut res_es)? };
                     let old = unsafe { mcxt_switch(res_es.p[1].cast()) };
@@ -931,4 +894,13 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
         })(),
         eb,
     )
+}
+
+unsafe fn open_heap_slot(heap: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let mut rhs = SiftF1APgReq::sub(0).i(1, 5).p(0, heap).b(1, true);
+    unsafe { f1a2_try(2, &mut rhs)? };
+    let slot = rhs.p[1];
+    let mut res_st = SiftF1APgReq::sub(1).i(1, 1).i(2, 0).p(0, slot);
+    unsafe { call1(3, &mut res_st)? };
+    Ok((slot, res_st.p[1]))
 }

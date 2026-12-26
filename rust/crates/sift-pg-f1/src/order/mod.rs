@@ -552,8 +552,7 @@ where
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colk_write(
+pub unsafe fn sift_rs_colk_write(
     w: *mut SiftColSegWriterC,
     in_batches: *const *mut SiftColBatchC,
     nin: c_int,

@@ -185,8 +185,7 @@ pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
 ///
 /// # Safety
 /// `page` must point to a `BLCKSZ`-byte page.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_ovf_piece(page: *const u8, gen_id: u64) -> u32 {
+pub unsafe fn sift_tbl_ovf_piece(page: *const u8, gen_id: u64) -> u32 {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), 0u32, |out, eb| {
@@ -218,8 +217,7 @@ pub unsafe extern "C" fn sift_tbl_page_rec(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vers_rowver(
+pub unsafe fn sift_tbl_vers_rowver(
     vp: *const CSiftTblVerPage,
     off: u32,
     xmin: *mut u32,
@@ -235,8 +233,7 @@ pub unsafe extern "C" fn sift_tbl_vers_rowver(
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rel_invalidate(rel: *mut c_void) {
+pub unsafe fn sift_tbl_rel_invalidate(rel: *mut c_void) {
     // SAFETY: invalidates cached F1 store state for `rel`.
     unsafe {
         tbl_pg_void(rel, || {
@@ -299,8 +296,7 @@ pub(super) fn tbl_rel_impl(rel: *mut c_void) -> Result<*mut c_void, SiftError> {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rel(rel: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_tbl_rel(rel: *mut c_void) -> *mut c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || tbl_rel_impl(rel)) }
 }
@@ -414,8 +410,7 @@ unsafe extern "C" fn f1_vers_drop_cb(arg: *mut c_void) {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vers_build(
+pub unsafe fn sift_tbl_vers_build(
     rel: *mut c_void,
     st: *mut c_void,
     dir: *const c_void,
@@ -530,8 +525,7 @@ fn vers_find(v: &F1TblVersRs, sb: u32) -> Option<(usize, u32)> {
 ///
 /// # Safety
 /// `rel` and `snap` must be valid; `vers` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vers_sb(
+pub unsafe fn sift_tbl_vers_sb(
     rel: *mut c_void,
     snap: *mut c_void,
     vers: *mut c_void,
@@ -555,12 +549,7 @@ pub unsafe extern "C" fn sift_tbl_vers_sb(
 ///
 /// # Safety
 /// `vers` may be null; `vp` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vers_page(
-    vers: *mut c_void,
-    vblock: u32,
-    vp: *mut CSiftTblVerPage,
-) {
+pub unsafe fn sift_tbl_vers_page(vers: *mut c_void, vblock: u32, vp: *mut CSiftTblVerPage) {
     // SAFETY: zeroes output `vp` and reads version page via C leaf primitives.
     unsafe {
         ptr::write_bytes(vp, 0, 1);

@@ -375,7 +375,7 @@ pub(crate) unsafe fn net_unit(
         for (f, lp, pp) in [
             (
                 sift_r3_cseg_unit
-                    as unsafe extern "C" fn(
+                    as unsafe fn(
                         *mut SiftColSegmentC,
                         u32,
                         *mut u32,

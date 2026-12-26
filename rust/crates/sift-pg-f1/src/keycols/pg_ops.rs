@@ -2,7 +2,7 @@
 //! cube/rows/array sampling, and C API exports (moved out of `f1_pg_keycols.c`
 //! and `f1_pg_wbuf.c`).
 
-use crate::leaf::helpers::cpg_out;
+use crate::leaf::helpers::{cpg_out, index_attribute};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_r3_kc_est_index_bytes(
     };
     let mut bytes = 0.0f64;
     for i in 0..info.indnatts {
-        let (_, q) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = i64::from(i));
+        let (_, q) = unsafe { index_attribute(index, i64::from(i)) };
         let hatt = q.i[0] as i16;
         let attlen = q.i[1] as i16;
         let attbyval = q.b[0];
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
     index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (_, q) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
+    let (_, q) = unsafe { index_attribute(index, 0) };
     let hatt0 = q.i[0] as i16;
     let indnatts = q.i[2] as c_int;
     let (st, c) = crate::f1_cpg_op!(
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
     let mut cmd = format!("ANALYZE {ns}.{rel} (");
     let mut sep = "";
     for i in 0..indnatts {
-        let (_, qi) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = i64::from(i));
+        let (_, qi) = unsafe { index_attribute(index, i64::from(i)) };
         let att = qi.i[0] as i16;
         if att == 0 {
             continue;
@@ -467,16 +467,12 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
     len_out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (_, q0) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
+    let (_, q0) = unsafe { index_attribute(index, 0) };
     let indnkeyatts = q0.i[3] as c_int;
     let mut spec = Vec::<u8>::new();
     let (mut ncols, mut ngroups) = (0, 0);
     for i in 0..indnkeyatts {
-        let mut q = CpgCall::default();
-        q.p[0] = index;
-        q.i[0] = i64::from(i);
-        // SAFETY: non-throwing relcache read.
-        let typid = unsafe { b1_q(5, &mut q) } as u32;
+        let (typid, q) = unsafe { index_attribute(index, i64::from(i)) };
         let hatt = q.i[0] as i16;
         if typid != JSONBOID || hatt == 0 {
             continue;
@@ -551,15 +547,11 @@ pub(crate) unsafe fn sift_r3_kc_arrlen_has_array(
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (_, q0) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
+    let (_, q0) = unsafe { index_attribute(index, 0) };
     let indnkeyatts = q0.i[3] as c_int;
     let mut has = false;
     for i in 0..indnkeyatts {
-        let mut q = CpgCall::default();
-        q.p[0] = index;
-        q.i[0] = i64::from(i);
-        // SAFETY: non-throwing relcache read.
-        let ty = unsafe { b1_q(5, &mut q) } as u32;
+        let (ty, q) = unsafe { index_attribute(index, i64::from(i)) };
         let c = crate::f1_cpg_try!(b1_op, 18, err, u[0] = u64::from(ty), p[0] = q.p[0]);
         if c.b[1] {
             has = true;
@@ -692,8 +684,8 @@ pub(crate) unsafe fn sift_r3_kc_point_base_bytes(
     let sr = unsafe { &*info.schema };
     let mut bytes = 0.4f64;
     for i in 0..info.indnatts {
-        let (typid, q) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = i64::from(i));
-        let typid = typid as u32;
+        let (typid, q) = unsafe { index_attribute(index, i64::from(i)) };
+
         let hatt = q.i[0] as i16;
         let attlen = q.i[1] as i16;
         let attbyval = q.b[0];

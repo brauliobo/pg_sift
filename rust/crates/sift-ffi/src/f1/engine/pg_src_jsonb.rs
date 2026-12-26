@@ -7,7 +7,6 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
 use sift_abi::SiftErrBuf;
-use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
 use crate::agg_core::plan::qual_exports::sift_agg_bq_text;
@@ -125,21 +124,7 @@ unsafe extern "C" fn filter_key_flush_cb(arg: *mut c_void, rows: *const u32, n: 
                 let c = &*arg.cast::<FilterKeyCtx>();
                 let s = &mut *c.s;
                 let n = n as usize;
-                let mut tids = [CItemPointerData {
-                    bi_hi: 0,
-                    bi_lo: 0,
-                    ip_posid: 0,
-                }; SIFT_VEC_LEN];
-                let mut rt = SiftF1APgReq::sub(1)
-                    .i(1, 1)
-                    .i(2, 15)
-                    .p(0, s.rd.cast_mut())
-                    .p(1, s.src)
-                    .p(2, ptr::addr_of_mut!(s.unit).cast())
-                    .p(3, rows.cast_mut().cast())
-                    .i(3, n as i32)
-                    .p(4, tids.as_mut_ptr().cast());
-                f1a2_try(2, &mut rt)?;
+                let tids = super::pg_src_docs::row_tids(s, rows, n)?;
                 for j in 0..n {
                     let t = tids[j];
                     let tag = (((u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo)) << 16)
@@ -372,18 +357,23 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                     let t_leaf = s.texts[ti].leaf;
                     let q = &*s.texts[ti].q.cast::<SiftTextQualC>();
                     let op = text_op(q);
-                    let mut rft = SiftF1APgReq::sub(1)
-                        .i(1, 1)
-                        .i(2, 18)
-                        .p(0, s.rd.cast_mut())
-                        .p(1, s.src)
-                        .p(2, ptr::addr_of_mut!(s.unit).cast())
-                        .i(3, t_leaf)
-                        .i(4, op)
-                        .p(3, q.bytes.cast_mut().cast())
-                        .u(0, q.len)
-                        .b(1, q.negate)
-                        .p(4, s.bits.cast());
+                    let unit = ptr::addr_of_mut!(s.unit).cast();
+                    let leaf_request = |action| {
+                        SiftF1APgReq::sub(1)
+                            .i(1, 1)
+                            .i(2, action)
+                            .p(0, s.rd.cast_mut())
+                            .p(1, s.src)
+                            .p(2, unit)
+                            .i(3, t_leaf)
+                    };
+                    let text_request = |action| {
+                        leaf_request(action)
+                            .i(4, op)
+                            .p(3, q.bytes.cast_mut().cast())
+                            .u(0, q.len)
+                    };
+                    let mut rft = text_request(18).b(1, q.negate).p(4, s.bits.cast());
                     f1a2_try(2, &mut rft)?;
                     if rft.b[0] {
                         if !rft.b[2] {
@@ -393,14 +383,7 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                         continue;
                     }
                     let mut v: SiftSrcVecC = MaybeUninit::zeroed().assume_init();
-                    let mut rrd = SiftF1APgReq::sub(1)
-                        .i(1, 1)
-                        .i(2, 17)
-                        .p(0, s.rd.cast_mut())
-                        .p(1, s.src)
-                        .p(2, ptr::addr_of_mut!(s.unit).cast())
-                        .i(3, t_leaf)
-                        .p(3, ptr::from_mut(&mut v).cast());
+                    let mut rrd = leaf_request(17).p(3, ptr::from_mut(&mut v).cast());
                     f1a2_try(2, &mut rrd)?;
                     if v.dict.is_null() {
                         continue;
@@ -418,17 +401,7 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                         s.texts[ti].pass = pass;
                         s.texts[ti].dict = d.id;
                         let mut lut = vec![0u64; ((d.n.max(1) as usize) + 63) / 64 + 8];
-                        let mut rdm = SiftF1APgReq::sub(1)
-                            .i(1, 1)
-                            .i(2, 19)
-                            .p(0, s.rd.cast_mut())
-                            .p(1, s.src)
-                            .p(2, ptr::addr_of_mut!(s.unit).cast())
-                            .i(3, t_leaf)
-                            .i(4, op)
-                            .p(3, q.bytes.cast_mut().cast())
-                            .u(0, q.len)
-                            .p(4, lut.as_mut_ptr().cast());
+                        let mut rdm = text_request(19).p(4, lut.as_mut_ptr().cast());
                         f1a2_try(2, &mut rdm)?;
                         if rdm.b[0] {
                             sift_rs_eng_lut_to_pass(d.n, lut.as_ptr(), q.negate, pass);

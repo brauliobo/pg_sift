@@ -25,8 +25,7 @@ pub extern "C" fn sift_rs_col_par_participants(
 
 /// # Safety
 /// `in_segs[..n]` must be readable when `n > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_merge_slice_room(
+pub unsafe fn sift_rs_col_merge_slice_room(
     in_segs: *const SiftSegEntry,
     n: c_int,
     writer_budget: u64,

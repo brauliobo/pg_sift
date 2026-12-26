@@ -769,8 +769,7 @@ pub unsafe extern "C" fn sift_cseg_mirror_for(
 ///
 /// # Safety
 /// `seg`, `off`, `len`, and `block` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_mirror_range(
+pub unsafe fn sift_cseg_mirror_range(
     seg: *const SiftColSegmentC,
     i: u32,
     off: *mut u64,

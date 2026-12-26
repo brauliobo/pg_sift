@@ -26,8 +26,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_look_str(
+pub unsafe fn sift_rs_look_str(
     look: *const SiftCDictLookC,
     code: u32,
     len: *mut u32,
@@ -48,8 +47,7 @@ pub unsafe extern "C" fn sift_rs_look_str(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_look_find(
+pub unsafe fn sift_rs_look_find(
     look: *const SiftCDictLookC,
     s: *const c_char,
     len: u32,
@@ -91,8 +89,7 @@ pub unsafe extern "C" fn sift_rs_look_find(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_look_match(
+pub unsafe fn sift_rs_look_match(
     look: *const SiftCDictLookC,
     op: c_int,
     c: *const SiftColValueC,
@@ -145,8 +142,7 @@ pub unsafe extern "C" fn sift_rs_look_match(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_look_match_blocks(
+pub unsafe fn sift_rs_look_match_blocks(
     look: *const SiftCDictLookC,
     op: c_int,
     c: *const SiftColValueC,

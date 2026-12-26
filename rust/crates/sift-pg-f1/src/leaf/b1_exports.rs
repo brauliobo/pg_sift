@@ -18,9 +18,8 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 // ---- order / seg_write ----
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_colk_write(
+pub unsafe fn sift_colk_write(
     w: *mut c_void,
     in_b: *const *mut SiftColBatchC,
     nin: c_int,
@@ -53,9 +52,8 @@ pub unsafe extern "C" fn sift_colk_write(
     out
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_colw_begin(
+pub unsafe fn sift_colw_begin(
     wt: *mut c_void,
     seg_gen: u64,
     schema: *const SiftColSchema,
@@ -84,8 +82,7 @@ pub unsafe extern "C" fn sift_colw_begin(
     out.cast()
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_set_preagg(w: *mut c_void, spec: *const c_void) {
+pub unsafe fn sift_colw_set_preagg(w: *mut c_void, spec: *const c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -94,13 +91,7 @@ pub unsafe extern "C" fn sift_colw_set_preagg(w: *mut c_void, spec: *const c_voi
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_set_keyed(
-    w: *mut c_void,
-    aim_rows: u32,
-    cut: *const c_int,
-    ncut: c_int,
-) {
+pub unsafe fn sift_colw_set_keyed(w: *mut c_void, aim_rows: u32, cut: *const c_int, ncut: c_int) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -109,8 +100,7 @@ pub unsafe extern "C" fn sift_colw_set_keyed(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_set_fill(w: *mut c_void, fill: *mut SiftColFillC) {
+pub unsafe fn sift_colw_set_fill(w: *mut c_void, fill: *mut SiftColFillC) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -119,8 +109,7 @@ pub unsafe extern "C" fn sift_colw_set_fill(w: *mut c_void, fill: *mut SiftColFi
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_add(w: *mut c_void, b: *const SiftColBatchC) {
+pub unsafe fn sift_colw_add(w: *mut c_void, b: *const SiftColBatchC) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -129,8 +118,7 @@ pub unsafe extern "C" fn sift_colw_add(w: *mut c_void, b: *const SiftColBatchC) 
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_finish(w: *mut c_void, entry: *mut SiftSegEntry) {
+pub unsafe fn sift_colw_finish(w: *mut c_void, entry: *mut SiftSegEntry) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -141,8 +129,7 @@ pub unsafe extern "C" fn sift_colw_finish(w: *mut c_void, entry: *mut SiftSegEnt
 
 // ---- scope ----
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_fill_begin(
+pub unsafe fn sift_scope_fill_begin(
     index: *mut c_void,
     mcxt: *mut HostMemCtx,
     rows: u64,
@@ -157,8 +144,7 @@ pub unsafe extern "C" fn sift_scope_fill_begin(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_fill_member(
+pub unsafe fn sift_scope_fill_member(
     f: *mut SiftScopeFillHeadC,
     scope: c_int,
     ty: u32,
@@ -174,8 +160,7 @@ pub unsafe extern "C" fn sift_scope_fill_member(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_fill_members(
+pub unsafe fn sift_scope_fill_members(
     f: *mut SiftScopeFillHeadC,
     scope: c_int,
     b: *const SiftColBatchC,
@@ -190,9 +175,8 @@ pub unsafe extern "C" fn sift_scope_fill_members(
     out
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_scope_fill_expand(
+pub unsafe fn sift_scope_fill_expand(
     f: *mut SiftScopeFillHeadC,
     scope: c_int,
     fk: *const i64,
@@ -214,8 +198,7 @@ pub unsafe extern "C" fn sift_scope_fill_expand(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_floor_after_build(index: *mut c_void) {
+pub unsafe fn sift_scope_floor_after_build(index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -224,8 +207,7 @@ pub unsafe extern "C" fn sift_scope_floor_after_build(index: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_precheck(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_scope_precheck(heap: *mut c_void, index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -236,12 +218,7 @@ pub unsafe extern "C" fn sift_scope_precheck(heap: *mut c_void, index: *mut c_vo
 
 // ---- seg ----
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_ver_range(
-    seg: *mut SiftColSegmentC,
-    xmin_lo: *mut u32,
-    xmin_hi: *mut u32,
-) {
+pub unsafe fn sift_cseg_ver_range(seg: *mut SiftColSegmentC, xmin_lo: *mut u32, xmin_hi: *mut u32) {
     // SAFETY: zero live Drops across `seg_rs_call`.
     unsafe {
         seg_rs_call(seg, |eb| {
@@ -319,8 +296,7 @@ pub unsafe extern "C" fn sift_cseg_verify_super(seg: *mut SiftColSegmentC) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_preagg_bytes(seg: *mut SiftColSegmentC) -> u64 {
+pub unsafe fn sift_cseg_preagg_bytes(seg: *mut SiftColSegmentC) -> u64 {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, 0u64, |o, eb| {
@@ -370,8 +346,7 @@ pub unsafe extern "C" fn sift_cseg_close(seg: *mut SiftColSegmentC) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_unit_view(
+pub unsafe fn sift_cseg_unit_view(
     seg: *mut SiftColSegmentC,
     u: u32,
     v: *mut SiftCUnitViewC,
@@ -436,8 +411,7 @@ pub unsafe extern "C" fn sift_cseg_dirty(seg: *mut SiftColSegmentC, u: u32) -> b
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_live_rows(seg: *mut SiftColSegmentC) -> u64 {
+pub unsafe fn sift_cseg_live_rows(seg: *mut SiftColSegmentC) -> u64 {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, 0u64, |o, eb| {
@@ -496,8 +470,7 @@ pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut c_
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_dir_read_range(
+pub unsafe fn sift_col_dir_read_range(
     index: *mut c_void,
     scope: bool,
     keys: *const c_void,

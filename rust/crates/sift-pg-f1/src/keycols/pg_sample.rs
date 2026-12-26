@@ -11,7 +11,7 @@ use crate::col::pg_prim::CpgCall;
 use crate::keycols::KeycolsRelInfoC;
 use crate::keycols::cube::{ArrCandResC, CubeCandC, RowsPairC};
 use crate::keycols::gorder_point::GORD_AUTO_ROWS;
-use crate::leaf::leaf_b1::{b1_op, b1_q};
+use crate::leaf::leaf_b1::b1_op;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
     n_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (_, q0) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
+    let (_, q0) = unsafe { crate::leaf::helpers::index_attribute(index, 0) };
     let indnkeyatts = q0.i[3] as c_int;
     let mut nblocks = 0u32;
     let st = unsafe { sift_r3_kc_heap_nblocks(heap, &mut nblocks, err) };
@@ -399,11 +399,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
         if arrs.len() >= 16 {
             break;
         }
-        let mut q = CpgCall::default();
-        q.p[0] = index;
-        q.i[0] = i64::from(i);
-        // SAFETY: non-throwing relcache read.
-        let ty = unsafe { b1_q(5, &mut q) } as u32;
+        let (ty, q) = unsafe { crate::leaf::helpers::index_attribute(index, i64::from(i)) };
         let hatt = q.i[0] as i16;
         if hatt == 0 {
             continue;
@@ -547,8 +543,7 @@ pub unsafe extern "C" fn keycols_col_stats(
     ok
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_scope_key(
+pub unsafe fn sift_col_scope_key(
     heap: *mut c_void,
     index: *mut c_void,
     build: bool,
@@ -563,8 +558,7 @@ pub unsafe extern "C" fn sift_col_scope_key(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_auto_keys(heap: *mut c_void, index: *mut c_void) -> bool {
+pub unsafe fn sift_col_auto_keys(heap: *mut c_void, index: *mut c_void) -> bool {
     let mut out = false;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
@@ -575,8 +569,7 @@ pub unsafe extern "C" fn sift_col_auto_keys(heap: *mut c_void, index: *mut c_voi
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_auto_keys_report(index: *mut c_void) {
+pub unsafe fn sift_col_auto_keys_report(index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -599,8 +592,7 @@ pub unsafe extern "C" fn sift_col_auto_paths(
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_auto_cube(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_col_auto_cube(heap: *mut c_void, index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -609,8 +601,7 @@ pub unsafe extern "C" fn sift_col_auto_cube(heap: *mut c_void, index: *mut c_voi
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_auto_arrlen(index: *mut c_void) {
+pub unsafe fn sift_col_auto_arrlen(index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -619,8 +610,7 @@ pub unsafe extern "C" fn sift_col_auto_arrlen(index: *mut c_void) {
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_auto_rows(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_col_auto_rows(heap: *mut c_void, index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -629,8 +619,7 @@ pub unsafe extern "C" fn sift_col_auto_rows(heap: *mut c_void, index: *mut c_voi
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_group_reason(
+pub unsafe fn sift_col_group_reason(
     heap: *mut c_void,
     index: *mut c_void,
     name: *const c_char,
@@ -645,8 +634,7 @@ pub unsafe extern "C" fn sift_col_group_reason(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_auto_gorder(heap: *mut c_void, index: *mut c_void, layout: bool) {
+pub unsafe fn sift_col_auto_gorder(heap: *mut c_void, index: *mut c_void, layout: bool) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -655,8 +643,7 @@ pub unsafe extern "C" fn sift_col_auto_gorder(heap: *mut c_void, index: *mut c_v
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_auto_point(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_col_auto_point(heap: *mut c_void, index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -665,8 +652,7 @@ pub unsafe extern "C" fn sift_col_auto_point(heap: *mut c_void, index: *mut c_vo
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_build_gap(heap: *mut c_void, index: *mut c_void) -> u32 {
+pub unsafe fn sift_col_build_gap(heap: *mut c_void, index: *mut c_void) -> u32 {
     let mut out = 0u32;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {

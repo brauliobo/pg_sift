@@ -617,17 +617,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
-                let pa = with_f1_rel(relid, is_table, |rel| {
-                    let mut pa: SiftSrcPreaggC = MaybeUninit::zeroed().assume_init();
-                    let mut rpa = SiftF1APgReq::sub(1)
-                        .i(1, 0)
-                        .i(2, 3)
-                        .p(0, rel.rel)
-                        .p(3, ptr::from_mut(&mut pa).cast())
-                        .b(0, is_table);
-                    f1a2_try(2, &mut rpa)?;
-                    Ok(pa)
-                })?;
+                let pa = with_f1_rel(relid, is_table, |rel| preagg_info(rel.rel, is_table))?;
                 out = pa.aggs && pa.ndims > 0;
                 Ok(())
             })
@@ -680,14 +670,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                     )?;
                     let mut cov = 0.0f64;
                     if !sink.is_null() {
-                        let mut pa: SiftSrcPreaggC = MaybeUninit::zeroed().assume_init();
-                        let mut rpa = SiftF1APgReq::sub(1)
-                            .i(1, 0)
-                            .i(2, 3)
-                            .p(0, rel.rel)
-                            .p(3, ptr::from_mut(&mut pa).cast())
-                            .b(0, is_table);
-                        f1a2_try(2, &mut rpa)?;
+                        let pa = preagg_info(rel.rel, is_table)?;
                         check_host_st(
                             sift_rs_f1_rollup_coverage(
                                 sink,
@@ -723,4 +706,19 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
 pub unsafe extern "C" fn sift_rs_f1_pa_stored_share(spec: *const CSiftAggSpec) -> f64 {
     let s = unsafe { &*spec };
     unsafe { sift_rs_f1_pa_answered(s.relid, s.is_table, spec.cast(), ptr::null_mut()) }
+}
+
+pub(super) unsafe fn preagg_info(
+    rel: *mut c_void,
+    is_table: bool,
+) -> Result<SiftSrcPreaggC, SiftError> {
+    let mut pa: SiftSrcPreaggC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut rpa = SiftF1APgReq::sub(1)
+        .i(1, 0)
+        .i(2, 3)
+        .p(0, rel)
+        .p(3, ptr::from_mut(&mut pa).cast())
+        .b(0, is_table);
+    unsafe { f1a2_try(2, &mut rpa)? };
+    Ok(pa)
 }

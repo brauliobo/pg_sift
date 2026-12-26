@@ -102,8 +102,7 @@ pub unsafe extern "C" fn sift_dv_count(rows: *const u32, n: u32) -> u32 {
 /// # Safety
 /// `out`, `nout`, and `cap` must be valid writable pointers; `cxt` must be a valid host
 /// `MemoryContext` (or null); when `n > 0`, `rows` must point to `n` ascending `u32` values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_encode(
+pub unsafe fn sift_dv_encode(
     out: *mut *mut CSiftTomb,
     nout: *mut u32,
     cap: *mut u32,
@@ -213,13 +212,7 @@ pub unsafe extern "C" fn sift_dv_slots_of(e: *const CSiftTomb, avail: u32) -> u3
 ///
 /// # Safety
 /// `slots` must point to `n` writable `CSiftTomb` entries (`n >= 2`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_rekey_slots(
-    slots: *mut CSiftTomb,
-    n: u32,
-    generation: u64,
-    part: u32,
-) {
+pub unsafe fn sift_dv_rekey_slots(slots: *mut CSiftTomb, n: u32, generation: u64, part: u32) {
     if n < 2 || slots.is_null() {
         return;
     }
@@ -237,8 +230,7 @@ pub unsafe extern "C" fn sift_dv_rekey_slots(
 ///
 /// # Safety
 /// `e` must point to at least 2 readable `CSiftTomb` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_head_rows(e: *const CSiftTomb) -> u32 {
+pub unsafe fn sift_dv_head_rows(e: *const CSiftTomb) -> u32 {
     if e.is_null() {
         return 0;
     }
@@ -301,8 +293,7 @@ pub unsafe extern "C" fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mu
 /// # Safety
 /// `r` must be a valid readable `CSiftDvRec`; `bits` must point to enough writable `u64` words
 /// to cover `r.desc.row_lo + r.desc.span`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_or_bits(r: *const CSiftDvRec, bits: *mut u64) {
+pub unsafe fn sift_dv_or_bits(r: *const CSiftDvRec, bits: *mut u64) {
     if r.is_null() || bits.is_null() {
         return;
     }
@@ -323,8 +314,7 @@ pub unsafe extern "C" fn sift_dv_or_bits(r: *const CSiftDvRec, bits: *mut u64) {
 ///
 /// # Safety
 /// `r` must be a valid readable `CSiftDvRec`; `rows` must have capacity for `r.desc.count` `u32`s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_rows(r: *const CSiftDvRec, rows: *mut u32) {
+pub unsafe fn sift_dv_rows(r: *const CSiftDvRec, rows: *mut u32) {
     if r.is_null() || rows.is_null() {
         return;
     }

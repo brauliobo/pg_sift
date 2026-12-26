@@ -226,7 +226,6 @@ pub(crate) fn get_string(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_open_epoch`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_open_epoch(
     store: u32,
     lock: i32,
@@ -260,7 +259,6 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_close`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_close(ks_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         if ks_ptr.is_null() {
@@ -278,7 +276,6 @@ pub unsafe extern "C" fn sift_rs_ks_close(ks_ptr: *mut c_void, err: *mut SiftErr
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_refresh`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_refresh(
     ks_ptr: *mut c_void,
     err: *mut SiftErrBuf,
@@ -295,7 +292,6 @@ pub unsafe extern "C" fn sift_rs_ks_refresh(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_string`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_string(
     ks_ptr: *mut c_void,
     code: u32,
@@ -319,7 +315,6 @@ pub unsafe extern "C" fn sift_rs_ks_string(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_find_code`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_find_code(
     ks_ptr: *mut c_void,
     s: *const c_char,
@@ -355,7 +350,6 @@ pub unsafe extern "C" fn sift_rs_ks_find_code(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_word_codes`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_ks_word_codes(
     ks_ptr: *mut c_void,
@@ -518,7 +512,6 @@ pub extern "C" fn sift_rs_ks_is_store_rel(
 
 /// # Safety
 /// `cand` and `cur_name` must be valid NUL-terminated C strings.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_name_matches(
     was_nsp: u32,
     target_nsp: u32,

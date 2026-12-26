@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_r3_probe_check_heap(
     if attno < 1 || ty == 0 {
         return SiftStatus::Ok;
     }
-    let (_, qi) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = i64::from(attno - 1));
+    let (_, qi) = unsafe { crate::leaf::helpers::index_attribute(index, i64::from(attno - 1)) };
     let indnatts = qi.i[2] as i16;
     let hatt = qi.i[0] as i16;
     let hrel = qi.u[1] as u32;

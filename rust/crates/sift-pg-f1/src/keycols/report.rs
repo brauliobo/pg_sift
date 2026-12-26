@@ -46,8 +46,7 @@ unsafe fn try_lock_for_report(index: *mut c_void) -> Result<bool, SiftError> {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_auto_keys_merge(
+pub unsafe fn sift_rs_col_auto_keys_merge(
     index: *mut c_void,
     in_segs: *const SiftSegEntry,
     n: c_int,
@@ -158,8 +157,7 @@ pub unsafe extern "C" fn sift_rs_col_auto_keys_merge(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_pagg_rewrite(
+pub unsafe fn sift_rs_col_pagg_rewrite(
     index: *mut c_void,
     in_segs: *const SiftSegEntry,
     n: c_int,
@@ -255,11 +253,7 @@ pub unsafe extern "C" fn sift_rs_col_pagg_rewrite(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_auto_keys_report(
-    index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_auto_keys_report(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
         let mut rel: KeycolsRelInfoC = unsafe { core::mem::zeroed() };

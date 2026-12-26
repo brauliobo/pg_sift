@@ -422,12 +422,9 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
     })
 }
 
-/// Public C entrypoint `sift_col_repack_origin`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_repack_origin(rel: *mut c_void) -> u32 {
+pub unsafe fn sift_col_repack_origin(rel: *mut c_void) -> u32 {
     let mut oid = INVALID_OID;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -441,7 +438,6 @@ pub unsafe extern "C" fn sift_col_repack_origin(rel: *mut c_void) -> u32 {
 ///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_row_key_check(index: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -469,12 +465,9 @@ pub unsafe extern "C" fn sift_col_row_key_check(index: *mut c_void) {
     }
 }
 
-/// Public C entrypoint `sift_col_row_key_why`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_row_key_why(
+pub unsafe fn sift_col_row_key_why(
     heap: *mut c_void,
     index: *mut c_void,
     pk: *mut i16,
@@ -555,12 +548,9 @@ pub(crate) unsafe fn row_key_prepare_impl(
     }
 }
 
-/// Public C entrypoint `sift_col_row_key_prepare`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_row_key_prepare(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_col_row_key_prepare(heap: *mut c_void, index: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, { row_key_prepare_impl(heap, index) })

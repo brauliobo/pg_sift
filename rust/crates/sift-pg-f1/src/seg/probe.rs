@@ -282,8 +282,7 @@ pub(crate) unsafe fn sift_rs_probe_open(
 ///
 /// # Safety
 /// `h` must be from `sift_rs_probe_open`; `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_probe_close(h: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_probe_close(h: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: `h` is valid.
         unsafe { probe_close_impl(h) }
@@ -294,8 +293,7 @@ pub unsafe extern "C" fn sift_rs_probe_close(h: *mut c_void, err: *mut SiftErrBu
 ///
 /// # Safety
 /// `h`, `key`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_probe_key(
+pub unsafe fn sift_rs_probe_key(
     h: *mut c_void,
     addr: u64,
     key: *mut i64,

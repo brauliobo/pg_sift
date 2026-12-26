@@ -754,7 +754,6 @@ pub unsafe extern "C" fn sift_lane_grow(
     out
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_lane_link(
     index: *mut c_void,

@@ -142,8 +142,7 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
 ///
 /// # Safety
 /// `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_rollup_worker_main(eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_rollup_worker_main(eb: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(eb, {
         let mut init = CpgCall::default();
         ru_op(0, &mut init)?;
@@ -210,8 +209,7 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
 ///
 /// # Safety
 /// `done_out`, `left_out`, and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_f1_refresh(
+pub unsafe fn sift_rs_col_f1_refresh(
     index_oid: u32,
     limit: i32,
     is_done_fn: IsDoneFn,
@@ -287,8 +285,7 @@ pub unsafe extern "C" fn sift_rs_col_f1_refresh(
 ///
 /// # Safety
 /// All pointers must be valid per C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_caps_entry(
+pub unsafe fn sift_rs_col_caps_entry(
     index: *mut c_void,
     label_fn: LeafLabelFn,
     add_fn: ChoiceFn,

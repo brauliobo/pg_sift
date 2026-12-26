@@ -133,8 +133,7 @@ pub(crate) unsafe fn vers_units_impl(
 ///
 /// # Safety
 /// `seg`, `xmin_lo`, `xmin_hi`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_ver_range(
+pub unsafe fn sift_rs_cseg_ver_range(
     seg: *mut SiftColSegmentC,
     xmin_lo: *mut u32,
     xmin_hi: *mut u32,
@@ -166,8 +165,7 @@ pub unsafe extern "C" fn sift_rs_cseg_ver_range(
 ///
 /// # Safety
 /// `seg`, `sum`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_ver_sum(
+pub unsafe fn sift_rs_cseg_ver_sum(
     seg: *mut SiftColSegmentC,
     u: u32,
     sum: *mut SiftColVerSumC,
@@ -208,8 +206,7 @@ pub unsafe extern "C" fn sift_rs_cseg_ver_sum(
 ///
 /// # Safety
 /// `seg`, `xmin`, `cmin`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_ver_unit(
+pub unsafe fn sift_rs_cseg_ver_unit(
     seg: *mut SiftColSegmentC,
     u: u32,
     xmin: *mut u32,

@@ -26,7 +26,7 @@ use crate::core::order_bound::{OrderCtxC, SiftBoundC, sift_colk_batch_bound, sif
 use crate::core::xstamp::SiftXStampC;
 use crate::guard::host_try;
 use crate::maint::merge_exec::{
-    PG_ERROR, SIFT_COL_CUT_MAX, SIFT_DIR_WIDE_MAX, SIFT_SB_PAGES, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS,
+    DIR_ENTRY_LIMIT, PG_ERROR, SIFT_COL_CUT_MAX, SIFT_SB_PAGES, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS,
     SIFT_SEG_SCOPE, SIFT_SLICE_SLACK_PCT, SIFT_WRITE_SHARED, seg_set_xstamp, sift_cpg_mrg_exec_op,
 };
 use crate::maint::merge_orch::{begin_colw_with_fill, sift_rs_maint_out_full};
@@ -165,7 +165,7 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
 }
 
 pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
-    if o.neu.len() >= SIFT_DIR_WIDE_MAX {
+    if o.neu.len() >= DIR_ENTRY_LIMIT {
         return host_try(|eb| unsafe {
             sift_cpg_ereport_msg(
                 PG_ERROR,

@@ -135,8 +135,7 @@ pub extern "C" fn sift_rs_f1_dir_memo_evict() -> bool {
 ///
 /// # Safety
 /// `index` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_memo_drop(index: *mut c_void) {
+pub unsafe fn sift_dir_memo_drop(index: *mut c_void) {
     let mut oid = 0u32;
     let mut file = 0u32;
     // SAFETY: reads relation OID and relNumber.

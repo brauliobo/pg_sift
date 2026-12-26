@@ -55,8 +55,6 @@ pub(super) fn gord_answered(yes: bool) {
     let _ = yes;
 }
 
-pub(super) use crate::f1::abi::ws::SiftF1RelC;
-
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct SiftF1GWalkShapeC {
@@ -448,20 +446,7 @@ unsafe extern "C" fn gw_fetch_confirm(
     status_from_res(
         (|| -> Result<(), SiftError> {
             let p = unsafe { &mut *hp.cast::<WalkHost>() };
-            let t = unsafe { &*entry };
-            let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
-            let found = if blk < p.nblocks {
-                let mut rf = SiftF1APgReq::sub(9)
-                    .p(0, p.fetch)
-                    .p(1, p.snapshot)
-                    .p(2, p.slot)
-                    .u(0, blk)
-                    .u(1, u32::from(t.ip_posid));
-                unsafe { call3(20, &mut rf)? };
-                rf.b[0]
-            } else {
-                false
-            };
+            let found = unsafe { p.fetch_entry(&*entry, p.slot)? };
             unsafe { *fetched = found };
             if !found {
                 unsafe { *ok = false };
@@ -511,22 +496,11 @@ unsafe extern "C" fn gw_fetch_exact(
         (|| -> Result<(), SiftError> {
             let p = unsafe { &mut *hp.cast::<WalkHost>() };
             let t = unsafe { &*entry };
-            let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
-            let found = if blk < p.nblocks {
-                let mut rf = SiftF1APgReq::sub(9)
-                    .p(0, p.fetch)
-                    .p(1, p.snapshot)
-                    .p(2, p.xslot)
-                    .u(0, blk)
-                    .u(1, u32::from(t.ip_posid));
-                unsafe { call3(20, &mut rf)? };
-                rf.b[0]
-            } else {
-                false
-            };
+            let found = unsafe { p.fetch_entry(t, p.xslot)? };
             unsafe { *fetched = found };
             if !found {
                 let im = unsafe { rel_meta_info(p.index)? };
+                let blk = entry_block(t);
                 return Err(SiftError::Invariant {
                     msg: format!(
                         "the heap holds no row at the address ({blk},{}) of an exact entry of index {}",
@@ -691,3 +665,27 @@ pub(super) static GW_CBS: GWalkHostCbs = GWalkHostCbs {
     extract_keys: gw_extract_keys,
     lead_datum: gw_lead_datum,
 };
+impl WalkHost {
+    unsafe fn fetch_entry(
+        &self,
+        t: &CItemPointerData,
+        slot: *mut c_void,
+    ) -> Result<bool, SiftError> {
+        let blk = entry_block(t);
+        if blk >= self.nblocks {
+            return Ok(false);
+        }
+        let mut rf = SiftF1APgReq::sub(9)
+            .p(0, self.fetch)
+            .p(1, self.snapshot)
+            .p(2, slot)
+            .u(0, blk)
+            .u(1, u32::from(t.ip_posid));
+        unsafe { call3(20, &mut rf)? };
+        Ok(rf.b[0])
+    }
+}
+
+fn entry_block(t: &CItemPointerData) -> u32 {
+    (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo)
+}

@@ -138,8 +138,7 @@ pub(crate) unsafe fn scan_view_load_impl(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scan_view_load(
+pub unsafe fn sift_rs_scan_view_load(
     src: *mut c_void,
     heap: *mut c_void,
     view: *const c_void,
@@ -172,8 +171,7 @@ pub unsafe extern "C" fn sift_col_view_size(src: *const c_void) -> usize {
 ///
 /// # Safety
 /// `src` and `buf` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_view_export(src: *const c_void, buf: *mut c_void) {
+pub unsafe fn sift_col_view_export(src: *const c_void, buf: *mut c_void) {
     // SAFETY: `src` points to a valid `SiftColSource`; `buf` has space for header + dir.
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
@@ -621,8 +619,7 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
 ///
 /// # Safety
 /// `src` and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_dv_open(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_dv_open(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: opens deletion record overlay via `SIFT_HOST_TRY`.
         host_try(|eb| unsafe { r3_c_dvec_open_try(src, eb) })

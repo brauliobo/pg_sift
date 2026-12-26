@@ -137,8 +137,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_is_partition(e: *const SiftSegEntr
 
 /// # Safety
 /// `seg`, `skip` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_overlay_rows(
+pub unsafe fn sift_rs_maint_overlay_rows(
     seg: *const SiftSegEntry,
     n: c_int,
     skip: *const SiftSegEntry,
@@ -218,15 +217,13 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_parts(
 
 /// # Safety
 /// Caller must uphold the FFI and backend state invariants for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_rows_sparse(rows: u64, sbs: u64, unit: u32) -> bool {
+pub unsafe fn sift_rs_maint_rows_sparse(rows: u64, sbs: u64, unit: u32) -> bool {
     unit > 0 && rows < sbs.saturating_mul(u64::from(unit)) / 2
 }
 
 /// # Safety
 /// Caller must uphold the FFI and backend state invariants for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_unit_floor_applies(unit: u32, rows: u64, sbs: u64) -> bool {
+pub unsafe fn sift_rs_maint_unit_floor_applies(unit: u32, rows: u64, sbs: u64) -> bool {
     #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
     let mut least: u64 = 16;
     #[cfg(feature = "testing")]
@@ -256,8 +253,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_segs_roots(
 
 /// # Safety
 /// `why` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_rewrite_all(why: *const c_char) -> bool {
+pub unsafe fn sift_rs_maint_rewrite_all(why: *const c_char) -> bool {
     if why.is_null() {
         return false;
     }

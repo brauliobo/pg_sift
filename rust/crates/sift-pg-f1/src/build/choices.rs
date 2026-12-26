@@ -25,8 +25,7 @@ pub unsafe extern "C" fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
 
 /// # Safety
 /// `heap`, `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_choices_say(
+pub unsafe fn sift_rs_col_choices_say(
     heap: *mut c_void,
     index: *mut c_void,
     kinds: c_int,
@@ -40,11 +39,7 @@ pub unsafe extern "C" fn sift_rs_col_choices_say(
 
 /// # Safety
 /// `fcinfo`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_index_choices(
-    fcinfo: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_index_choices(fcinfo: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         crate::build::choices_driver::index_choices_impl(fcinfo)
     })
@@ -52,15 +47,13 @@ pub unsafe extern "C" fn sift_rs_col_index_choices(
 
 /// # Safety
 /// `fcinfo`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_help(fcinfo: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_help(fcinfo: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, { crate::build::choices_driver::help_impl(fcinfo) })
 }
 
 /// # Safety
 /// `what`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_refuse(
+pub unsafe fn sift_rs_scope_refuse(
     what: *const c_char,
     limit: f64,
     entries: u64,
@@ -82,8 +75,7 @@ pub unsafe extern "C" fn sift_rs_scope_refuse(
 
 /// # Safety
 /// `index`, `r`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_report(
+pub unsafe fn sift_rs_scope_report(
     index: *mut c_void,
     r: *const c_void,
     s: c_int,

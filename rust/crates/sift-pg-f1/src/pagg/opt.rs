@@ -69,8 +69,7 @@ pub(crate) fn rows_meas_ok(s: &SiftColSchema, m: &SiftColDef) -> bool {
 ///
 /// # Safety
 /// `s` and `d` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_dim_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
+pub unsafe fn sift_cpagg_dim_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     if s.is_null() || d.is_null() {
         return false;
     }
@@ -82,7 +81,6 @@ pub unsafe extern "C" fn sift_cpagg_dim_ok(s: *const SiftColSchema, d: *const Si
 ///
 /// # Safety
 /// `opt` may be null or a valid NUL-terminated C string; `autolist` must be writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cpagg_auto_list(
     opt: *const c_char,
     autolist: *mut bool,
@@ -236,11 +234,7 @@ pub(crate) fn max_meas_limit() -> usize {
 ///
 /// # Safety
 /// `s` and `spec` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_spec_default(
-    s: *const SiftColSchema,
-    spec: *mut SiftCPaggSpecC,
-) {
+pub unsafe fn sift_cpagg_spec_default(s: *const SiftColSchema, spec: *mut SiftCPaggSpecC) {
     if s.is_null() || spec.is_null() {
         return;
     }
@@ -333,11 +327,7 @@ pub unsafe extern "C" fn sift_cpagg_cal_count(s: *const SiftColSchema) -> c_int 
 ///
 /// # Safety
 /// `s` and `spec` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_spec_calendar(
-    s: *const SiftColSchema,
-    spec: *mut SiftCPaggSpecC,
-) {
+pub unsafe fn sift_cpagg_spec_calendar(s: *const SiftColSchema, spec: *mut SiftCPaggSpecC) {
     if s.is_null() || spec.is_null() {
         return;
     }
@@ -365,8 +355,7 @@ pub unsafe extern "C" fn sift_cpagg_spec_calendar(
 ///
 /// # Safety
 /// `s` and `spec` must be valid; `out` must hold `max` writable `c_int`s when `max > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_cal_missing(
+pub unsafe fn sift_cpagg_cal_missing(
     s: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
     out: *mut c_int,

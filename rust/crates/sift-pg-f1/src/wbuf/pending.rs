@@ -92,8 +92,7 @@ fn slot_clear(st: &mut PendState, idx: usize) {
 }
 
 /// Direct infallible C-ABI export of `sift_cwbuf_discard`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_cwbuf_discard(index: u32) {
+pub fn sift_cwbuf_discard(index: u32) {
     PEND.with(|cell| {
         let mut st = cell.borrow_mut();
         for i in 0..PEND_SLOTS {
@@ -108,8 +107,7 @@ pub extern "C" fn sift_cwbuf_discard(index: u32) {
 ///
 /// # Safety
 /// `index`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_pending(
+pub unsafe fn sift_rs_cwbuf_pending(
     index: *mut u32,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -455,8 +453,7 @@ pub(crate) unsafe fn wbuf_flush_for_read_impl(index: *mut c_void) -> Result<(), 
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_flush(
+pub unsafe fn sift_rs_cwbuf_flush(
     index: *mut c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -474,9 +471,8 @@ pub unsafe extern "C" fn sift_rs_cwbuf_flush(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_cwbuf_pend(
+pub unsafe fn sift_rs_cwbuf_pend(
     index: *mut c_void,
     h: *mut SiftCWbufHintC,
     schema: *const SiftColSchema,
@@ -644,8 +640,7 @@ pub(crate) unsafe fn wbuf_count_rows_impl(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wbuf_count_rows(
+pub unsafe fn sift_rs_wbuf_count_rows(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     first_only: bool,
@@ -665,7 +660,6 @@ pub unsafe extern "C" fn sift_rs_wbuf_count_rows(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cwbuf_seal(
     index: *mut c_void,
     force: bool,
@@ -698,8 +692,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_seal(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_rotate(
+pub unsafe fn sift_rs_cwbuf_rotate(
     index: *mut c_void,
     out: *mut u64,
     err: *mut SiftErrBuf,
@@ -721,8 +714,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_rotate(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_seal_vacuum(
+pub unsafe fn sift_rs_cwbuf_seal_vacuum(
     index: *mut c_void,
     out: *mut u64,
     err: *mut SiftErrBuf,
@@ -777,8 +769,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_seal_vacuum(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_flag_sealed(
+pub unsafe fn sift_rs_cwbuf_flag_sealed(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     err: *mut SiftErrBuf,

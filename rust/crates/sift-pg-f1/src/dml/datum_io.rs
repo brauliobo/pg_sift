@@ -17,8 +17,9 @@ use sift_host::SiftError;
 
 use crate::dml::c_prims::{col_off, f1_stor_b, f1_tup, rd_at, wr_at};
 use crate::dml::leaf::CSiftTblLayout;
-use crate::host::{sift_col_key_numeric, sift_col_leaf_store, sift_col_numeric_scale};
+use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
 use crate::table::common::pg_alloc_in;
+use sift_pg_col::types_host::sift_flip7_types_key_numeric;
 
 const SIFT_F4_PAYLOAD_SHIFT: u32 = 29;
 const VEC_I_OFF: usize = 8;
@@ -166,7 +167,7 @@ pub(crate) fn value_out_rs(
         SIFT_COLS_INT => {
             let iv: i64 = unsafe { *rd_at::<*const i64>(vec, VEC_I_OFF).add(i) };
             if dtype == SIFT_COLT_NUMERIC {
-                return Ok(sift_col_key_numeric(c_int::from(scale), iv) as u64);
+                return Ok(unsafe { sift_flip7_types_key_numeric(c_int::from(scale), iv) } as u64);
             }
             Ok(match attlen {
                 1 => (iv as i8 as u8) as u64,

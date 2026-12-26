@@ -65,7 +65,6 @@ pub(crate) extern "C" fn sift_rs_f1_zone_quals_keys(
 }
 
 /// Direct infallible C-ABI export for `SiftDictOps.has_dict32`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_dict_has_dict32(_relid: u32, _is_table: bool, _att: c_int) -> bool {
     false
 }

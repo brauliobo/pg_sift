@@ -97,7 +97,7 @@ pub(crate) unsafe fn relops_init_prepare_rs(
     let parsers: [(
         &'static CStr,
         i32,
-        unsafe extern "C" fn(
+        unsafe fn(
             *const c_char,
             *const SiftColSchema,
             *const *const c_char,
@@ -204,44 +204,30 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
     let glist_b = unsafe { CStr::from_ptr(glist_p) }.to_bytes();
     if !glist_b.is_empty() && glist_b != b"off" {
         let mut slice = glist_b;
-        if pg.gorder_group_auto
-            && let Some(pos) = slice.iter().position(|&b| b == b';')
-        {
-            let with_c = CString::new(&slice[pos + 1..]).unwrap_or_default();
-            let e = unsafe {
-                sift_cpagg_leaf_list(
-                    with_c.as_ptr(),
-                    schema,
-                    names_c,
-                    pg.gorder_with.as_mut_ptr(),
-                    Some(sift_cgord_leaf_ok),
-                    c"not an integer, date or timestamp column".as_ptr(),
-                )
-            };
-            if !e.is_null() {
-                unsafe { col_opt_err_rs(c"order_array_group", oag_opt, e)? };
+        if pg.gorder_group_auto {
+            for (separator, columns) in [
+                (b';', pg.gorder_with.as_mut_ptr()),
+                (b',', pg.gorder_only.as_mut_ptr()),
+            ] {
+                if let Some(pos) = slice.iter().position(|&b| b == separator) {
+                    let list = CString::new(&slice[pos + 1..]).unwrap_or_default();
+                    let e = unsafe {
+                        sift_cpagg_leaf_list(
+                            list.as_ptr(),
+                            schema,
+                            names_c,
+                            columns,
+                            Some(sift_cgord_leaf_ok),
+                            c"not an integer, date or timestamp column".as_ptr(),
+                        )
+                    };
+                    if !e.is_null() {
+                        unsafe { col_opt_err_rs(c"order_array_group", oag_opt, e)? };
+                    }
+                    pg.gorder_listed |= separator == b';';
+                    slice = &slice[..pos];
+                }
             }
-            pg.gorder_listed = true;
-            slice = &slice[..pos];
-        }
-        if pg.gorder_group_auto
-            && let Some(pos) = slice.iter().position(|&b| b == b',')
-        {
-            let only_c = CString::new(&slice[pos + 1..]).unwrap_or_default();
-            let e = unsafe {
-                sift_cpagg_leaf_list(
-                    only_c.as_ptr(),
-                    schema,
-                    names_c,
-                    pg.gorder_only.as_mut_ptr(),
-                    Some(sift_cgord_leaf_ok),
-                    c"not an integer, date or timestamp column".as_ptr(),
-                )
-            };
-            if !e.is_null() {
-                unsafe { col_opt_err_rs(c"order_array_group", oag_opt, e)? };
-            }
-            slice = &slice[..pos];
         }
         let mut grp = [false; SIFT_COL_MAX_COLS];
         let grp_c = CString::new(slice).unwrap_or_default();
@@ -332,16 +318,15 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
         unsafe { col_opt_err_rs(c"sketches", sk_opt, r_h2.p[4].cast())? };
     }
 
-    let pt_opt = unsafe { opt_str(index, 1) };
-    let e = unsafe { sift_cpoint_spec_parse(pt_opt, schema, names_c, pg.point_tid.as_mut_ptr()) };
-    if !e.is_null() {
-        unsafe { col_opt_err_rs(c"point_tid_columns", pt_opt, e)? };
-    }
-
-    let cc_opt = unsafe { opt_str(index, 4) };
-    let e = unsafe { sift_cpoint_spec_parse(cc_opt, schema, names_c, pg.count.as_mut_ptr()) };
-    if !e.is_null() {
-        unsafe { col_opt_err_rs(c"count_columns", cc_opt, e)? };
+    for (id, key, columns) in [
+        (1, c"point_tid_columns", pg.point_tid.as_mut_ptr()),
+        (4, c"count_columns", pg.count.as_mut_ptr()),
+    ] {
+        let opt = unsafe { opt_str(index, id) };
+        let e = unsafe { sift_cpoint_spec_parse(opt, schema, names_c, columns) };
+        if !e.is_null() {
+            unsafe { col_opt_err_rs(key, opt, e)? };
+        }
     }
     Ok(())
 }

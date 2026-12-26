@@ -127,8 +127,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_strrank(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_gorder_cuts(
+pub unsafe fn sift_col_gorder_cuts(
     src: *mut c_void,
     i: c_int,
     _col: c_int,

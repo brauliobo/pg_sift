@@ -84,9 +84,8 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_wbuf_arena_put(
+pub unsafe fn sift_rs_wbuf_arena_put(
     index: *mut c_void,
     seg_gen: u64,
     tid: *const CItemPointerData,
@@ -110,8 +109,7 @@ pub unsafe extern "C" fn sift_rs_wbuf_arena_put(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wbuf_arena_full(
+pub unsafe fn sift_rs_wbuf_arena_full(
     index: *mut c_void,
     seg_gen: u64,
     limit: usize,
@@ -151,8 +149,7 @@ pub unsafe extern "C" fn sift_rs_wbuf_arena_full(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_arena_asked_back(
+pub unsafe fn sift_rs_cwbuf_arena_asked_back(
     index: *mut c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -190,8 +187,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_arena_asked_back(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_arena_drop(
+pub unsafe fn sift_rs_cwbuf_arena_drop(
     index: *mut c_void,
     seg_gen: u64,
     err: *mut SiftErrBuf,
@@ -226,11 +222,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_arena_drop(
 ///
 /// # Safety
 /// `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_arena_forget(
-    indexoid: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: gets arena pointer.
         let a = unsafe { arena_get()? };
@@ -499,7 +491,6 @@ pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
 ///
 /// # Safety
 /// `err` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cwbuf_arena_gc(err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: gets arena pointer.
@@ -615,11 +606,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_arena_gc(err: *mut SiftErrBuf) -> SiftSta
 ///
 /// # Safety
 /// `vals` must point to 9 writable `i64` slots; `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_arena_status_vals(
-    vals: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: gets arena pointer.
         let a = unsafe { arena_get()? };
@@ -664,7 +651,6 @@ pub unsafe extern "C" fn sift_rs_col_arena_status_vals(
 ///
 /// # Safety
 /// `err` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_wbuf_arena_test_slots(
     n: c_int,
     err: *mut SiftErrBuf,

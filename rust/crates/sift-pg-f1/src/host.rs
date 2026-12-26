@@ -232,8 +232,6 @@ c_unsafe fn sift_rs_r3_srun_cur_peek(c: *mut CSortRunCur, out_rec: *mut *const c
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_rs_r3_srun_range(s: *const CSortRunSet, lo: u64, hi: u64, out: *mut *mut c_void, n: *mut u32, cap: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_srun_cur_next(c: *mut CSortRunCur);
-#[cfg(feature = "host-pg")]
 c_unsafe fn sift_srun_cur_seek(c: *mut CSortRunCur, run: *const CSortRun, lo: u64);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_srun_init(s: *mut CSortRunSet, cxt: *mut c_void, recsz: u32);
@@ -251,8 +249,6 @@ c_unsafe fn sift_rs_r3_store_segment_blocks_since(index: *mut c_void, snap: *con
 c_unsafe fn sift_rs_r3_sw_finish(sw_ptr: *mut CStreamWriter, out_nextents: *mut i32, out_ext: *mut *mut CSiftExtent, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_rs_r3_sw_write(sw_ptr: *mut CStreamWriter, data: *const c_void, len: usize, err: *mut SiftErrBuf) -> SiftStatus;
-#[cfg(feature = "host-pg")]
-c_unsafe fn sift_sw_tell(sw: *const CStreamWriter) -> u64;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_dsm_unmap(name: *const i8, size: usize);
 #[cfg(feature = "host-pg")]
@@ -331,19 +327,11 @@ c_safe fn sift_stream_dict_count(delta: i32);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_col_shred_leaf(a: *const SiftColShredAdapter, attno: i32, i: i32, def: *mut SiftColDef);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_col_shred_nleaves(a: *const SiftColShredAdapter, attno: i32) -> i32;
-#[cfg(feature = "host-pg")]
 c_unsafe fn sift_col_def_typid(desc: *const c_void, def: *const SiftColDef) -> u32;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_col_int_datum(typid: u32, d: usize, out: *mut i64) -> bool;
 #[cfg(feature = "host-pg")]
-c_safe fn sift_col_is_array_type(typid: u32) -> bool;
-#[cfg(feature = "host-pg")]
-c_safe fn sift_col_key_numeric(scale: i32, key: i64) -> usize;
-#[cfg(feature = "host-pg")]
 c_unsafe fn sift_col_leaf_store(typid: u32, store: *mut i32) -> bool;
-#[cfg(feature = "host-pg")]
-c_safe fn sift_col_nan_numeric() -> usize;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_col_numeric_scale(att: *const c_void, scale: *mut u8) -> bool;
 #[cfg(feature = "host-pg")]

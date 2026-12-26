@@ -297,21 +297,7 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
             for i in 0..n as usize {
                 bs.mask[i >> 6] |= 1u64 << (i & 63);
             }
-            let in_v = SiftVecC {
-                data: k.in_buf.cast(),
-                valid: k.valid.as_mut_ptr(),
-                sel: ptr::null_mut(),
-                len: n as u16,
-                all_valid: false,
-                dense: true,
-                r#type: SVEC_I64 as c_int,
-                scale: 0,
-                dict: ptr::null(),
-                nan: ptr::null(),
-                typid: 0,
-                typlen: 0,
-                typbyval: false,
-            };
+            let in_v = calendar_input(k.in_buf.cast(), k.valid.as_mut_ptr(), n as u16);
             let inp: [*const SiftVecC; 1] = [&in_v];
             if !k.x.is_null() {
                 let mut rd = SiftF1APgReq::sub(1)
@@ -365,21 +351,7 @@ unsafe fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, 
     bs.n_active = 1;
     bs.all_active = true;
     let mut valid = u64::from(!isnull);
-    let in_v = SiftVecC {
-        data: ptr::from_ref(&v).cast_mut().cast(),
-        valid: &mut valid,
-        sel: ptr::null_mut(),
-        len: 1,
-        all_valid: false,
-        dense: true,
-        r#type: SVEC_I64 as c_int,
-        scale: 0,
-        dict: ptr::null(),
-        nan: ptr::null(),
-        typid: 0,
-        typlen: 0,
-        typbyval: false,
-    };
+    let in_v = calendar_input(ptr::from_ref(&v).cast_mut().cast(), &mut valid, 1);
     let inp: [*const SiftVecC; 1] = [&in_v];
     let mut re = SiftF1APgReq::sub(1)
         .i(1, 1)
@@ -477,4 +449,22 @@ static PRED_CBS: PredHostCbs = PredHostCbs {
 
 pub(crate) unsafe fn sift_f1_pred_cbs_ptr() -> *const PredHostCbs {
     &PRED_CBS
+}
+
+fn calendar_input(data: *mut c_void, valid: *mut u64, len: u16) -> SiftVecC {
+    SiftVecC {
+        data,
+        valid,
+        len,
+        sel: ptr::null_mut(),
+        all_valid: false,
+        dense: true,
+        r#type: SVEC_I64 as c_int,
+        scale: 0,
+        dict: ptr::null(),
+        nan: ptr::null(),
+        typid: 0,
+        typlen: 0,
+        typbyval: false,
+    }
 }

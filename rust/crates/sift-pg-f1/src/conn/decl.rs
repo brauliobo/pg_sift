@@ -203,7 +203,6 @@ unsafe fn parse_one(pp: &mut *const c_char, err: *mut *const c_char) -> *mut Sif
 ///
 /// # Safety
 /// `text` and `err` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_parse(
     text: *const c_char,
     err: *mut *const c_char,

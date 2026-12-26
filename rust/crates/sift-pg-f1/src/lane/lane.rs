@@ -63,13 +63,7 @@ pub unsafe extern "C" fn sift_lane_init_page(page: *mut u8, hdrsize: usize) {
 ///
 /// # Safety
 /// `page` must point to a writable 8 KiB PG page.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lane_init_header(
-    page: *mut u8,
-    generation: u64,
-    first: u32,
-    nlanes: i32,
-) {
+pub unsafe fn sift_lane_init_header(page: *mut u8, generation: u64, first: u32, nlanes: i32) {
     let mut hdr = CSiftWbufHeaderData {
         generation,
         lanes: [CSiftLaneData {
@@ -113,12 +107,7 @@ pub unsafe extern "C" fn sift_lane_npages(hdr: *const CSiftWbufHeaderData) -> u3
 ///
 /// # Safety
 /// `dir` must point to a writable `SiftDirectoryData` with room for 1 more segment; `fresh` valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lane_swap_active(
-    dir: *mut u8,
-    sealed: u64,
-    fresh: *const CSiftSegEntry,
-) {
+pub unsafe fn sift_lane_swap_active(dir: *mut u8, sealed: u64, fresh: *const CSiftSegEntry) {
     // SAFETY: `SiftDirectoryData` has `version: u32` (0..4), `nsegs: u16` (4..6), `reserved: u16` (6..8), `segs[...]` (8..).
     unsafe {
         let nsegs_p = dir.add(4).cast::<u16>();

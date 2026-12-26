@@ -78,8 +78,7 @@ fn emit_notice(msg: &str) -> Result<(), SiftError> {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colb_scope_say_rollup(
+pub unsafe fn sift_rs_colb_scope_say_rollup(
     index: *mut c_void,
     fname: *const c_char,
     opt: *const c_char,
@@ -227,8 +226,7 @@ pub(crate) fn scope_refuse_err(
 ///
 /// # Safety
 /// `what` and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colb_scope_report_msg(
+pub unsafe fn sift_rs_colb_scope_report_msg(
     what: *const c_char,
     limit: f64,
     rows: u64,
@@ -276,9 +274,8 @@ pub unsafe extern "C" fn sift_rs_colb_scope_report_msg(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_colb_old_build_bufs(
+pub unsafe fn sift_rs_colb_old_build_bufs(
     index: *mut c_void,
     view: *mut c_void,
     wt: *mut c_void,

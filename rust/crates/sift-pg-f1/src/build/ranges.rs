@@ -219,8 +219,7 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
 ///
 /// # Safety
 /// `index`, `segs`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colb_publish(
+pub unsafe fn sift_rs_colb_publish(
     index: *mut c_void,
     segs: *mut SiftSegEntry,
     nsegs: c_int,
@@ -247,8 +246,7 @@ pub unsafe extern "C" fn sift_rs_colb_publish(
 
 /// # Safety
 /// `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colb_init_meta(
+pub unsafe fn sift_rs_colb_init_meta(
     index: *mut c_void,
     is_empty: bool,
     eb: *mut SiftErrBuf,

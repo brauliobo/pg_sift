@@ -66,8 +66,7 @@ pub unsafe extern "C" fn sift_f1_idx_colsource(impl_ptr: *mut c_void) -> *mut c_
 ///
 /// # Safety
 /// `src` and `out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_units_pruned(src: *const c_void, out: *mut SiftAggGranCountsC) {
+pub unsafe fn sift_f1_units_pruned(src: *const c_void, out: *mut SiftAggGranCountsC) {
     // SAFETY: `r3_a_col_counters` returns a valid `SiftColCountersC*`.
     let c = unsafe { &*r3_a_col_counters(src) };
     // SAFETY: `out` is valid writable memory.
@@ -94,7 +93,6 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_source_layout(
 ///
 /// # Safety
 /// `impl_ptr` must be a valid `SiftF1Idx*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_idx_view_size(impl_ptr: *mut c_void) -> usize {
     // SAFETY: `impl_ptr` is valid.
     unsafe { r3_a_col_view_size((*(impl_ptr as *mut SiftF1IdxC)).cs) }
@@ -104,7 +102,6 @@ pub unsafe extern "C" fn sift_rs_f1_idx_view_size(impl_ptr: *mut c_void) -> usiz
 ///
 /// # Safety
 /// `impl_ptr` must be a valid `SiftF1Idx*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_idx_nsb(impl_ptr: *mut c_void) -> u32 {
     // SAFETY: `impl_ptr` is valid.
     unsafe { r3_a_col_heap_sbs((*(impl_ptr as *mut SiftF1IdxC)).cs) }
@@ -114,7 +111,6 @@ pub unsafe extern "C" fn sift_rs_f1_idx_nsb(impl_ptr: *mut c_void) -> u32 {
 ///
 /// # Safety
 /// `impl_ptr` must be a valid `SiftF1Idx*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_idx_select(impl_ptr: *mut c_void, keep: *const c_void) {
     // SAFETY: `impl_ptr` is valid.
     unsafe { (*(impl_ptr as *mut SiftF1IdxC)).sel.keep = keep };
@@ -124,7 +120,6 @@ pub unsafe extern "C" fn sift_rs_f1_idx_select(impl_ptr: *mut c_void, keep: *con
 ///
 /// # Safety
 /// `impl_ptr` must be a valid `SiftF1Idx*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_idx_elems(impl_ptr: *mut c_void, z: *const SiftColPruneC) {
     // SAFETY: `impl_ptr` is valid.
     unsafe { (*(impl_ptr as *mut SiftF1IdxC)).elems = z };
@@ -150,7 +145,6 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_pruned(
 ///
 /// # Safety
 /// `impl_ptr` must be a valid `SiftF1Idx*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_idx_super(impl_ptr: *mut c_void, on: bool) {
     // SAFETY: `impl_ptr` is valid.
     unsafe { r3_a_col_super((*(impl_ptr as *mut SiftF1IdxC)).cs, on) };
@@ -249,9 +243,8 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f1_idx_open_keys(
+pub unsafe fn sift_rs_f1_idx_open_keys(
     heap: *mut c_void,
     index: *mut c_void,
     snapshot: *mut c_void,
@@ -274,8 +267,7 @@ pub unsafe extern "C" fn sift_rs_f1_idx_open_keys(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_idx_view_export(
+pub unsafe fn sift_rs_f1_idx_view_export(
     impl_ptr: *mut c_void,
     buf: *mut c_void,
     err: *mut SiftErrBuf,
@@ -292,11 +284,7 @@ pub unsafe extern "C" fn sift_rs_f1_idx_view_export(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_idx_close(
-    impl_ptr: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `impl_ptr` is valid.
         let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };

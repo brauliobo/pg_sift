@@ -72,8 +72,7 @@ pub unsafe extern "C" fn sift_lst_sampled(def: *const SiftColDef) -> bool {
 }
 
 /// Direct pure C-ABI export for `sift_lst_nsample`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_lst_nsample(nsb: u32) -> u32 {
+pub fn sift_lst_nsample(nsb: u32) -> u32 {
     let st = lst_stride(nsb);
     nsb.div_ceil(st)
 }
@@ -82,8 +81,7 @@ pub extern "C" fn sift_lst_nsample(nsb: u32) -> u32 {
 ///
 /// # Safety
 /// `acc` must be a valid writable `SiftColLeafStatsC` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_leaf_stats_init(acc: *mut SiftColLeafStatsC) {
+pub unsafe fn sift_col_leaf_stats_init(acc: *mut SiftColLeafStatsC) {
     // SAFETY: caller guarantees valid `acc`.
     let a = unsafe { &mut *acc };
     *a = SiftColLeafStatsC {
@@ -363,8 +361,7 @@ pub(crate) unsafe fn zone_arrays_impl(
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_zone(
+pub unsafe fn sift_rs_cseg_zone(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
@@ -478,8 +475,7 @@ pub(crate) unsafe fn cseg_kinds_exact_impl(seg: *mut SiftColSegmentC) -> Result<
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_kinds_exact(
+pub unsafe fn sift_rs_cseg_kinds_exact(
     seg: *mut SiftColSegmentC,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -885,8 +881,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
 ///
 /// # Safety
 /// `seg`, `acc`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_leaf_stats(
+pub unsafe fn sift_rs_cseg_leaf_stats(
     seg: *mut SiftColSegmentC,
     col: c_int,
     acc: *mut SiftColLeafStatsC,

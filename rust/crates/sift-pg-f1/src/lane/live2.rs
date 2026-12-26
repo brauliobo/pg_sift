@@ -27,24 +27,14 @@ pub unsafe extern "C" fn sift_live_check(l_ptr: *const CSiftLiveBridge) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_live_byte(
-    l_ptr: *const CSiftLiveBridge,
-    b: u64,
-    buf: *mut i32,
-) -> u8 {
+pub unsafe fn sift_live_byte(l_ptr: *const CSiftLiveBridge, b: u64, buf: *mut i32) -> u8 {
     let l = unsafe { *l_ptr };
     let mut out = 0u8;
     unsafe { pg_rs_call(l.index, |eb| live_byte_rs(&l, b, &mut *buf, &mut out, eb)) };
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_live_byte_kept(
-    l_ptr: *const CSiftLiveBridge,
-    b: u64,
-    pin: *mut i32,
-) -> u8 {
+pub unsafe fn sift_live_byte_kept(l_ptr: *const CSiftLiveBridge, b: u64, pin: *mut i32) -> u8 {
     let l = unsafe { *l_ptr };
     let mut out = 0u8;
     unsafe {
@@ -55,7 +45,6 @@ pub unsafe extern "C" fn sift_live_byte_kept(
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live_copy(
     l_ptr: *const CSiftLiveBridge,
     b: u64,
@@ -66,7 +55,6 @@ pub unsafe extern "C" fn sift_live_copy(
     unsafe { pg_rs_call(l.index, |eb| live_copy_rs(&l, b, len, out, eb)) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live_dirty(l_ptr: *const CSiftLiveBridge, out: *mut u8) {
     let l = unsafe { *l_ptr };
     unsafe {
@@ -124,7 +112,6 @@ pub unsafe extern "C" fn sift_live_bits(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live_clear(
     l_ptr: *const CSiftLiveBridge,
     sbidx: u32,
@@ -148,7 +135,6 @@ pub unsafe extern "C" fn sift_live_clear(
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_live2_write(
     wt: *mut c_void,
@@ -298,7 +284,6 @@ pub unsafe extern "C" fn sift_live2_write(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_header(
     l_ptr: *const CSiftLiveBridge,
     h: *mut SiftLive2HeaderDataC,
@@ -322,7 +307,6 @@ pub unsafe extern "C" fn sift_live2_header(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_dirty(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
@@ -342,7 +326,6 @@ pub unsafe extern "C" fn sift_live2_dirty(
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_region(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
@@ -381,7 +364,6 @@ pub unsafe extern "C" fn sift_live2_region(
     start
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_dead_fields(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
@@ -405,7 +387,6 @@ pub unsafe extern "C" fn sift_live2_dead_fields(
     true
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_clear(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
@@ -431,7 +412,6 @@ pub unsafe extern "C" fn sift_live2_clear(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_dead(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
@@ -457,7 +437,6 @@ pub unsafe extern "C" fn sift_live2_dead(
     v
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_dead_all(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
@@ -471,7 +450,6 @@ pub unsafe extern "C" fn sift_live2_dead_all(
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_set_dead(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
@@ -537,7 +515,6 @@ pub unsafe extern "C" fn sift_live2_set_dead(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_bounds_header(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
@@ -553,7 +530,6 @@ pub unsafe extern "C" fn sift_live2_bounds_header(
     has
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_bounds_read(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
@@ -640,7 +616,6 @@ fn live2_write_bhdr(
     e.end(true, eb)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live2_set_bounds(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,

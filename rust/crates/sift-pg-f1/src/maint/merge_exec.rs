@@ -61,7 +61,7 @@ use crate::consts::{
     SIFT_SEG_XSTAMP,
 };
 pub(crate) use crate::dml::core_orch::SIFT_SB_PAGES;
-pub(crate) const SIFT_DIR_WIDE_MAX: usize = 32_768;
+pub(crate) const DIR_ENTRY_LIMIT: usize = crate::consts::SIFT_DIR_WIDE_MAX as usize;
 
 /// C-ABI mirror of `MergeSlice` in `src/col/f1/maint/int.h`.
 #[repr(C)]
@@ -435,9 +435,9 @@ pub(crate) fn merge_segments_rs(
                 / (unsafe { (*b).nrows }.max(1) as f64);
             host_try(|eb| unsafe { sift_host_pg_mcxt_delete(pcx, eb) })?;
             let b1 = unsafe { sift_rs_colb_budget(1) } as f64;
-            let p1 = (((lr as f64) * rb / b1).ceil().max(1.0) as usize).min(SIFT_DIR_WIDE_MAX);
+            let p1 = (((lr as f64) * rb / b1).ceil().max(1.0) as usize).min(DIR_ENTRY_LIMIT);
             let p2 = (((lr + SIFT_CPOINT_BUILD_ROWS - 1) / SIFT_CPOINT_BUILD_ROWS) as usize)
-                .min(SIFT_DIR_WIDE_MAX);
+                .min(DIR_ENTRY_LIMIT);
             o.parts = p1.max(p2) as c_int;
         } else {
             o.parts = unsafe { sift_rs_maint_merge_parts(lb, lr, part_bytes, kc) };
@@ -776,6 +776,7 @@ pub(crate) unsafe extern "C" fn roll_write_rs_cb(
         Ok(())
     })
 }
+
 pub(crate) fn merge_segments_simple(
     index: *mut c_void,
     in_segs: *const SiftSegEntry,

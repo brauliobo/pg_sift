@@ -355,8 +355,7 @@ pub unsafe extern "C" fn sift_rs_cunit_page_block(
 ///
 /// # Safety
 /// `v` must be valid and `p < v.npages`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cunit_page_sparse_len(v: *const SiftCUnitViewC, p: u32) -> u32 {
+pub unsafe fn sift_cunit_page_sparse_len(v: *const SiftCUnitViewC, p: u32) -> u32 {
     if v.is_null() {
         return 0;
     }
@@ -484,12 +483,7 @@ pub unsafe extern "C" fn sift_rs_cunit_row_page(
 ///
 /// # Safety
 /// `v` must be valid with `rowstart` loaded.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cunit_row_page_from(
-    v: *const SiftCUnitViewC,
-    p: u32,
-    row: u32,
-) -> u32 {
+pub unsafe fn sift_cunit_row_page_from(v: *const SiftCUnitViewC, p: u32, row: u32) -> u32 {
     if v.is_null() {
         return 0;
     }
@@ -629,8 +623,7 @@ fn find_rows_plain(
 ///
 /// # Safety
 /// `v` must be valid; `keys` and `rows` must cover `n` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cunit_find_rows(
+pub unsafe fn sift_cunit_find_rows(
     v: *const SiftCUnitViewC,
     sb: u32,
     keys: *const u64,

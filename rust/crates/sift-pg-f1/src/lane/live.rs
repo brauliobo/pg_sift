@@ -667,8 +667,7 @@ pub(crate) unsafe extern "C" fn live_set_dirty_cb(
 
 /* ---- Direct C-ABI exports (`src/core/f1/live/live.h`) ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_read_header_used(
+pub unsafe fn sift_seg_read_header_used(
     index: *mut c_void,
     entry: *const CSiftSegEntry,
     usedp: *mut u32,
@@ -694,11 +693,7 @@ pub unsafe extern "C" fn sift_seg_read_header(
     unsafe { sift_seg_read_header_used(index, entry, &mut used) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dir_clear_order(
-    snap: *const CSiftDirSnapshot,
-    order: *mut c_int,
-) -> c_int {
+pub unsafe fn sift_dir_clear_order(snap: *const CSiftDirSnapshot, order: *mut c_int) -> c_int {
     unsafe {
         let s = &*snap;
         dir_clear_order_rs(s.segs_ptr().cast::<SiftSegEntryC>(), s.nsegs, order)

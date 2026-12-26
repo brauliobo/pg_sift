@@ -53,8 +53,7 @@ pub unsafe extern "C" fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
 ///
 /// # Safety
 /// `src` and `n` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_point_tids(src: *const c_void, n: *mut u32) -> *const u64 {
+pub unsafe fn sift_col_point_tids(src: *const c_void, n: *mut u32) -> *const u64 {
     // SAFETY: `src` points to a valid `SiftColSource` and `n` is valid.
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
@@ -67,11 +66,7 @@ pub unsafe extern "C" fn sift_col_point_tids(src: *const c_void, n: *mut u32) ->
 ///
 /// # Safety
 /// `def` and `p` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_wbuf_lookup_ok(
-    def: *const SiftColDef,
-    p: *const SiftColPredC,
-) -> bool {
+pub unsafe fn sift_col_wbuf_lookup_ok(def: *const SiftColDef, p: *const SiftColPredC) -> bool {
     // SAFETY: `def` and `p` are valid.
     let (d, pr) = unsafe { (&*def, &*p) };
     if ((pr.op as u32) != SIFT_COLOP_EQ && (pr.op as u32) != SIFT_COLOP_IN)
@@ -108,8 +103,7 @@ pub unsafe extern "C" fn sift_col_wbuf_lookup_ok(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_wbuf_lookup(
+pub unsafe fn sift_rs_col_wbuf_lookup(
     src: *mut c_void,
     p: *const SiftColPredC,
     mcxt: *mut HostMemCtx,
@@ -199,8 +193,7 @@ pub unsafe extern "C" fn sift_rs_col_wbuf_lookup(
 ///
 /// # Safety
 /// `src` must be a valid `SiftColSource*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_point_lazy(src: *const c_void) -> bool {
+pub unsafe fn sift_col_point_lazy(src: *const c_void) -> bool {
     // SAFETY: `src` points to a valid `SiftColSource`.
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
@@ -437,8 +430,7 @@ pub(crate) unsafe fn sift_rs_col_point_narrow(
 ///
 /// # Safety
 /// `p` must point to `n` valid `SiftScopePair` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_pairs_distinct(p: *mut CSiftScopePair, n: u64) -> u64 {
+pub unsafe fn sift_scope_pairs_distinct(p: *mut CSiftScopePair, n: u64) -> u64 {
     let len = n as usize;
     if len == 0 {
         return 0;
@@ -460,8 +452,7 @@ pub unsafe extern "C" fn sift_scope_pairs_distinct(p: *mut CSiftScopePair, n: u6
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_columns(
+pub unsafe fn sift_rs_scope_columns(
     index: *mut c_void,
     key_name: *const c_char,
     kept: *mut c_int,
@@ -481,9 +472,8 @@ pub unsafe extern "C" fn sift_rs_scope_columns(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_scope_groups(
+pub unsafe fn sift_rs_scope_groups(
     heap: *mut c_void,
     index: *mut c_void,
     ord: c_int,
@@ -508,9 +498,8 @@ pub unsafe extern "C" fn sift_rs_scope_groups(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_scope_members(
+pub unsafe fn sift_rs_scope_members(
     heap: *mut c_void,
     index: *mut c_void,
     key_name: *const c_char,
@@ -537,9 +526,8 @@ pub unsafe extern "C" fn sift_rs_scope_members(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_scope_key_pairs(
+pub unsafe fn sift_rs_scope_key_pairs(
     heap: *mut c_void,
     index: *mut c_void,
     key_name: *const c_char,

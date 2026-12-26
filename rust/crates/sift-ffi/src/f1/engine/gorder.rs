@@ -59,7 +59,7 @@ pub struct GWalkRunSpec {
 
 /// Output winners written into PG `cx` memory by `sift_rs_f1_gwalk_run`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct GWalkWinnersOut {
     pub n: u32,
     pub room: u32,

@@ -86,8 +86,7 @@ impl TombExtra for TombEntry {
 ///
 /// # Safety
 /// `e` must point to a valid `CSiftSegEntry`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_is_seg(e: *const CSiftSegEntry) -> bool {
+pub unsafe fn sift_tomb_is_seg(e: *const CSiftSegEntry) -> bool {
     // SAFETY: `e` is valid.
     unsafe { e.as_ref() }.is_some_and(|seg| {
         seg.kind != SiftSegKind::Immutable as u8 && (seg.flags & SIFT_TBL_SEG_TOMB) != 0
@@ -95,14 +94,12 @@ pub unsafe extern "C" fn sift_tomb_is_seg(e: *const CSiftSegEntry) -> bool {
 }
 
 /// Direct C export: `sift_tomb_over`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tomb_over(entries: u64) -> bool {
+pub fn sift_tomb_over(entries: u64) -> bool {
     entries > SIFT_TOMB_SYNC_ENTRIES
 }
 
 /// Direct C export: `sift_tomb_pressure`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tomb_pressure(entries: u64) -> bool {
+pub fn sift_tomb_pressure(entries: u64) -> bool {
     entries >= SIFT_TOMB_PRESSURE_ENTRIES
 }
 

@@ -248,13 +248,11 @@ pub unsafe fn sift_mem_used(t: *mut SiftMemTrackerC) -> usize {
     unsafe { crate::host::sift_mem_used(t.cast()) }
 }
 
-/// Direct Rust forwarder to `r3_core_ffi::writer::sift_sw_tell`.
-///
 /// # Safety
 /// `sw` must be a valid `SiftStreamWriter`.
 #[inline]
 pub unsafe fn sift_sw_tell(sw: *const c_void) -> u64 {
-    unsafe { crate::host::sift_sw_tell(sw.cast()) }
+    unsafe { (*sw.cast::<sift_pg_base::abi::engine::CStreamWriter>()).pos }
 }
 
 pub use crate::pg::externs::{

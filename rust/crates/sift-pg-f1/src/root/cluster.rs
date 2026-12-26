@@ -137,12 +137,9 @@ pub(crate) unsafe extern "C" fn sift_rs_col_zone_point(
     })
 }
 
-/// Public C entrypoint `sift_col_zone_point`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_zone_point(
+pub unsafe fn sift_col_zone_point(
     segs_ptr: *const *mut SiftColSegmentC,
     nseg: c_int,
     c: c_int,
@@ -368,12 +365,9 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut c_void) -> Result<*mut c_
     Ok(out_name)
 }
 
-/// Public C entrypoint `sift_col_key_cut_note`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_key_cut_note(index: *mut c_void) -> *mut c_char {
+pub unsafe fn sift_col_key_cut_note(index: *mut c_void) -> *mut c_char {
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

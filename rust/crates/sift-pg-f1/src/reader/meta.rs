@@ -450,8 +450,7 @@ unsafe fn max_layout_leaves() -> usize {
 ///
 /// # Safety
 /// `cols`, `ls`, `wovf`, `wjnull`, and `st` must be valid pointers for `ncols` leaves.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_src_leaf_stats(
+pub unsafe fn sift_src_leaf_stats(
     cols: *const SiftColDef,
     ncols: c_int,
     ls_base: *const c_void,

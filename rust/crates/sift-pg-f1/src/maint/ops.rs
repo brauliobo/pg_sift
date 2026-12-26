@@ -250,7 +250,6 @@ pub(crate) fn dv_fold_exec_impl(
 
 /// # Safety
 /// `index`, `out_ok`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_adopt_partitions(
     index: *mut c_void,
     out_ok: *mut bool,
@@ -313,8 +312,7 @@ pub unsafe extern "C" fn sift_rs_col_adopt_partitions(
 
 /// # Safety
 /// `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_build_merge(
+pub unsafe fn sift_rs_col_build_merge(
     index: *mut c_void,
     gap: u32,
     gapn: u32,
@@ -326,8 +324,7 @@ pub unsafe extern "C" fn sift_rs_col_build_merge(
 
 /// # Safety
 /// `index`, `out_step`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_f1_track_step(
+pub unsafe fn sift_rs_col_f1_track_step(
     index: *mut c_void,
     out_step: *mut c_int,
     eb: *mut SiftErrBuf,
@@ -341,8 +338,7 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_step(
 
 /// # Safety
 /// `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_maint_worker(
+pub unsafe fn sift_rs_col_maint_worker(
     main_arg: usize,
     kind: c_int,
     eb: *mut SiftErrBuf,
@@ -384,8 +380,7 @@ pub unsafe extern "C" fn sift_rs_col_maint_sql(
 
 /// # Safety
 /// `index`, `st`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_stats(
+pub unsafe fn sift_rs_col_stats(
     index: *mut c_void,
     st: *mut c_void,
     eb: *mut SiftErrBuf,
@@ -395,8 +390,7 @@ pub unsafe extern "C" fn sift_rs_col_stats(
 
 /// # Safety
 /// `index`, `old`, `moves`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_dv_rekey(
+pub unsafe fn sift_rs_col_dv_rekey(
     index: *mut c_void,
     old: *const u64,
     nold: c_int,
@@ -411,8 +405,7 @@ pub unsafe extern "C" fn sift_rs_col_dv_rekey(
 
 /// # Safety
 /// `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_relocated(
+pub unsafe fn sift_rs_maint_relocated(
     index: *mut c_void,
     seg_gen: u64,
     gen2: u64,
@@ -435,11 +428,7 @@ pub unsafe extern "C" fn sift_rs_maint_relocated(
 
 /// # Safety
 /// `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_net_refresh(
-    index: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_maint_net_refresh(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut bc = CpgCall::default();
         bc.p[0] = index;
@@ -470,8 +459,7 @@ pub unsafe extern "C" fn sift_rs_maint_net_refresh(
 
 /// # Safety
 /// `index`, `heap`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_reap_overflow(
+pub unsafe fn sift_rs_maint_reap_overflow(
     index: *mut c_void,
     heap: *mut c_void,
     eb: *mut SiftErrBuf,
@@ -507,8 +495,7 @@ pub unsafe extern "C" fn sift_rs_maint_reap_overflow(
 
 /// # Safety
 /// `index`, `heap`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_roots_verify(
+pub unsafe fn sift_rs_maint_roots_verify(
     index: *mut c_void,
     heap: *mut c_void,
     eb: *mut SiftErrBuf,
@@ -518,8 +505,7 @@ pub unsafe extern "C" fn sift_rs_maint_roots_verify(
 
 /// # Safety
 /// `index`, `out_step`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_promote_next(
+pub unsafe fn sift_rs_maint_promote_next(
     index: *mut c_void,
     out_step: *mut c_int,
     eb: *mut SiftErrBuf,
@@ -533,8 +519,7 @@ pub unsafe extern "C" fn sift_rs_maint_promote_next(
 
 /// # Safety
 /// `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_stamp_concurrent(
+pub unsafe fn sift_rs_scope_stamp_concurrent(
     index: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {

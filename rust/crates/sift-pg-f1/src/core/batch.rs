@@ -231,8 +231,7 @@ fn cvals_shrink(v: &mut SiftCValsC, cap: u32, vcap: usize) {
 ///
 /// # Safety
 /// `b` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cbatch_release(b: *mut SiftColBatchC) {
+pub unsafe fn sift_cbatch_release(b: *mut SiftColBatchC) {
     if b.is_null() {
         return;
     }
@@ -265,8 +264,7 @@ pub unsafe extern "C" fn sift_cbatch_release(b: *mut SiftColBatchC) {
 ///
 /// # Safety
 /// `b` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cbatch_bytes(b: *const SiftColBatchC) -> usize {
+pub unsafe fn sift_cbatch_bytes(b: *const SiftColBatchC) -> usize {
     if b.is_null() {
         return 0;
     }
@@ -304,8 +302,7 @@ pub unsafe extern "C" fn sift_cbatch_bytes(b: *const SiftColBatchC) -> usize {
 ///
 /// # Safety
 /// `b` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cbatch_trim(b: *mut SiftColBatchC) {
+pub unsafe fn sift_cbatch_trim(b: *mut SiftColBatchC) {
     if b.is_null() {
         return;
     }

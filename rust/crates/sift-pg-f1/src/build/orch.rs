@@ -96,8 +96,7 @@ fn range_of_row(g: &ColRangesC, b: *const SiftColBatchC, r: u32) -> usize {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colb_copy_row(
+pub unsafe fn sift_rs_colb_copy_row(
     sc: *const SiftColSchema,
     src: *const SiftColRowC,
     dst: *mut SiftColRowC,
@@ -165,9 +164,8 @@ pub unsafe extern "C" fn sift_rs_colb_copy_row(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_colb_spill_row_bytes(
+pub unsafe fn sift_rs_colb_spill_row_bytes(
     sc: *const SiftColSchema,
     batches: *const *const SiftColBatchC,
     nbatches: c_int,
@@ -429,9 +427,8 @@ pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_colb_old_check_segs(
+pub unsafe fn sift_rs_colb_old_check_segs(
     view: *mut c_void,
     sc: *const SiftColSchema,
     seg_cx: *mut HostMemCtx,
@@ -560,9 +557,8 @@ pub unsafe extern "C" fn sift_rs_colb_old_check_segs(
 ///
 /// # Safety
 /// All non-null string pointers must be valid NUL-terminated C strings.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_colb_format_choose_detail(
+pub unsafe fn sift_rs_colb_format_choose_detail(
     mcxt: *mut HostMemCtx,
     os: bool,
     has_old: bool,

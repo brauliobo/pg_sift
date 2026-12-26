@@ -266,13 +266,8 @@ pub(crate) unsafe fn r3_d_add_ordered_paths_pg_try(
         let env = unsafe { cost_env() };
         let mut rrel = SiftF1APgReq::sub(1).i(1, 3).p(0, rel);
         unsafe { call1_infallible(1, &mut rrel) };
-        let mut rrte = SiftF1APgReq::sub(1)
-            .i(1, 5)
-            .i(2, 3)
-            .p(0, root)
-            .u(0, rrel.u32s[0]);
-        unsafe { call1_infallible(1, &mut rrte) };
-        if rrte.b[0] || !unsafe { pg_bool_query(0, root, rel)? } {
+        let inherited = unsafe { inherited_relation(root, rrel.u32s[0]) };
+        if inherited || !unsafe { pg_bool_query(0, root, rel)? } {
             return Ok(());
         }
         let mut added = ptr::null_mut();
@@ -345,25 +340,17 @@ pub(crate) unsafe fn r3_d_add_ordered_paths_pg_try(
                 if opno == 0 {
                     continue;
                 }
-                let mut rpk = SiftF1APgReq::sub(3)
-                    .i(1, 4)
-                    .p(0, root)
+                let path_request = || SiftF1APgReq::sub(3).i(1, 4).p(0, root);
+                let mut rpk = path_request()
                     .p(1, var)
                     .p(2, rrel.p[5])
                     .u(0, opno)
                     .b(0, true);
                 unsafe { call1(1, &mut rpk)? };
-                let mut rtr = SiftF1APgReq::sub(3)
-                    .i(1, 4)
-                    .p(0, root)
-                    .p(1, rel)
-                    .p(2, rpk.p[4])
-                    .b(1, true);
+                let mut rtr = path_request().p(1, rel).p(2, rpk.p[4]).b(1, true);
                 unsafe { call1(1, &mut rtr)? };
                 if !rtr.p[4].is_null() {
-                    let mut rcp = SiftF1APgReq::sub(3)
-                        .i(1, 4)
-                        .p(0, root)
+                    let mut rcp = path_request()
                         .p(1, oi)
                         .p(5, rtr.p[4])
                         .i(2, dir)
@@ -785,16 +772,19 @@ pub unsafe extern "C" fn sift_col_amcostestimate(
     }
 }
 
-/// Public C entrypoint `sift_col_add_ordered_paths`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_add_ordered_paths(root: *mut c_void, rel: *mut c_void) {
+pub unsafe fn sift_col_add_ordered_paths(root: *mut c_void, rel: *mut c_void) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             r3_d_add_ordered_paths_pg_try(root, rel, eb)
         });
     }
+}
+
+unsafe fn inherited_relation(root: *mut c_void, relid: u32) -> bool {
+    let mut rrte = SiftF1APgReq::sub(1).i(1, 5).i(2, 3).p(0, root).u(0, relid);
+    unsafe { call1_infallible(1, &mut rrte) };
+    rrte.b[0]
 }

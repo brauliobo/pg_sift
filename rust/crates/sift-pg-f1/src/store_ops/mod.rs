@@ -157,8 +157,7 @@ pub unsafe extern "C" fn sift_f1_att_leaf(
 ///
 /// # Safety
 /// `lay` must be a valid `SiftSrcLayout*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut c_void {
+pub unsafe fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut c_void {
     // SAFETY: `lay` is valid.
     let exprs = unsafe { (*lay).attexprs };
     // SAFETY: `exprs` is a valid PG List or NIL.
@@ -175,8 +174,7 @@ pub unsafe extern "C" fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int
 ///
 /// # Safety
 /// `lay` must be a valid `SiftSrcLayout*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_att_heap_column(lay: *const SiftSrcLayoutC, att: c_int) -> i16 {
+pub unsafe fn sift_f1_att_heap_column(lay: *const SiftSrcLayoutC, att: c_int) -> i16 {
     // SAFETY: `lay` is valid.
     let e = unsafe { sift_f1_att_expr(lay, att) };
     // SAFETY: inspects PG `NodeTag` and `Var.varattno`.
@@ -197,8 +195,7 @@ pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const c_void {
 }
 
 /// Direct C-ABI export of `sift_f1_store_ops_init`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f1_store_ops_init() {
+pub fn sift_f1_store_ops_init() {
     // SAFETY: registers static `f1_store_ops` during `_PG_init`.
     unsafe { r3_a_store_ops_register() };
 }
@@ -335,8 +332,7 @@ unsafe fn leaf_serves(l: &SiftSrcLeafC, typid: u32, cls: c_int) -> Result<bool, 
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_owns_rel(
+pub unsafe fn sift_rs_f1_owns_rel(
     relid: u32,
     is_table: bool,
     out: *mut bool,
@@ -646,8 +642,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_stats(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_leaf_holds(
+pub unsafe fn sift_rs_f1_leaf_holds(
     relid: u32,
     is_table: bool,
     att: c_int,

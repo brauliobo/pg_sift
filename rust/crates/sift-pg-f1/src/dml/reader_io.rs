@@ -5,12 +5,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
-use sift_host::SiftError;
-
 use crate::abi::consts::{
     MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMASK_WORDS, SIFT_TBL_VER_ALL,
 };
+use crate::abi::ws::SiftSrcVecC;
 use crate::dml::aux_bulk::path_stats_rs;
 use crate::dml::c_prims::{
     CSiftColVecRaw, MemoryContextSwitchTo, col_off, dir_off, f1_buf, f1_stor_b, f1_tup, f1_xact,
@@ -34,6 +32,8 @@ use crate::table::col::ktab::sift_ktab_spec;
 use crate::table::common::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use crate::tomb::entry::sift_tomb_any;
+use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
+use sift_host::SiftError;
 
 #[repr(C)]
 struct CSiftSrcBuf {
@@ -175,15 +175,17 @@ fn rdr_wide_read_rs(
         wr_at::<u32>(dp, src_off::DICT_N, nd);
         wr_at::<*mut u32>(dp, src_off::DICT_OFF, off);
         wr_at::<*mut u8>(dp, src_off::DICT_BYTES, bytes);
-        ptr::write_bytes(vec.cast::<u8>(), 0, 48);
-        wr_at::<*mut c_void>(vec, src_off::VEC_DATA, b_data.cast());
-        wr_at::<*mut bool>(
-            vec,
-            src_off::VEC_ISNULL,
-            if has_null { b_isnull } else { ptr::null_mut() },
-        );
-        wr_at::<*mut c_void>(vec, src_off::VEC_DICT, dp);
-        wr_at::<usize>(vec, src_off::VEC_N, n);
+        vec.cast::<SiftSrcVecC>().write(SiftSrcVecC {
+            data: b_data.cast(),
+            n: n as i64,
+            dict: dp.cast(),
+            isnull: if has_null {
+                b_isnull.cast()
+            } else {
+                ptr::null()
+            },
+            ..Default::default()
+        });
     }
     Ok(())
 }
@@ -243,11 +245,14 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                     if (n & 63) != 0 && nw > 0 {
                         *b_ovf.add(nw - 1) = (1u64 << (n & 63)) - 1;
                     }
-                    ptr::write_bytes(vec.cast::<u8>(), 0, 48);
-                    wr_at(vec, src_off::VEC_DATA, b_data);
-                    wr_at(vec, src_off::VEC_ISNULL, b_isn);
-                    wr_at(vec, src_off::VEC_OVF, b_ovf);
-                    wr_at::<usize>(vec, src_off::VEC_N, n);
+                    let vec = vec.cast::<SiftSrcVecC>();
+                    vec.write(SiftSrcVecC {
+                        data: b_data.cast(),
+                        isnull: b_isn,
+                        ovf: b_ovf,
+                        n: n as i64,
+                        ..Default::default()
+                    });
                     if vtype == SCV_CODE {
                         let ad = t.adict[lf_i].as_mut_ptr().cast::<c_void>();
                         if rd_at::<*const c_void>(ad, src_off::DICT_ID).is_null() {
@@ -260,7 +265,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                             wr_at(ad, src_off::DICT_OFF, off);
                             wr_at(ad, src_off::DICT_BYTES, bytes);
                         }
-                        wr_at(vec, src_off::VEC_DICT, ad);
+                        (*vec).dict = ad.cast();
                     }
                     return Ok(());
                 }
@@ -276,12 +281,15 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 let b_data: *mut u8 = rd_at(b_ptr, src_off::LBUF_DATA);
                 let b_isn: *mut u8 = rd_at(b_ptr, src_off::LBUF_ISNULL);
                 ptr::write_bytes(b_data, 0, (n + SIFT_SRC_PAD) * esz);
-                ptr::write_bytes(vec.cast::<u8>(), 0, 48);
-                wr_at(vec, src_off::VEC_DATA, b_data);
-                wr_at::<usize>(vec, src_off::VEC_N, n);
+                let vec = vec.cast::<SiftSrcVecC>();
+                vec.write(SiftSrcVecC {
+                    data: b_data.cast(),
+                    n: n as i64,
+                    ..Default::default()
+                });
                 if isn {
                     ptr::write_bytes(b_isn, 1, n);
-                    wr_at(vec, src_off::VEC_ISNULL, b_isn);
+                    (*vec).isnull = b_isn;
                 } else {
                     let abs_v: i64 = rd_at(t.absent[lf_i].as_ptr().cast(), src_off::CONST_V);
                     let typid: u32 = rd_at(lf, src_off::LEAF_TYPID);
@@ -319,7 +327,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                         wr_at(ad, src_off::DICT_OFF, off);
                         wr_at(ad, src_off::DICT_BYTES, bytes);
                     }
-                    wr_at(vec, src_off::VEC_DICT, ad);
+                    (*vec).dict = ad.cast();
                 }
                 return Ok(());
             }
@@ -354,18 +362,16 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                     *b_data.add(i) = i64::from(!isnull);
                 }
                 ptr::write_bytes(b_data.add(vn), 0, SIFT_SRC_PAD);
-                ptr::write_bytes(vec.cast::<u8>(), 0, 48);
-                wr_at(vec, src_off::VEC_DATA, b_data);
-                wr_at(
-                    vec,
-                    src_off::VEC_ISNULL,
-                    if !v_nulls.is_null() {
-                        b_isn
+                vec.cast::<SiftSrcVecC>().write(SiftSrcVecC {
+                    data: b_data.cast(),
+                    isnull: if v_nulls.is_null() {
+                        ptr::null()
                     } else {
-                        ptr::null_mut()
+                        b_isn.cast()
                     },
-                );
-                wr_at::<usize>(vec, src_off::VEC_N, vn);
+                    n: vn as i64,
+                    ..Default::default()
+                });
                 return Ok(());
             }
 

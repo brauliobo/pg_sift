@@ -73,7 +73,7 @@ pub(super) unsafe fn seg_spans_rs(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = unsafe { (*seg).index };
-    let (_, q) = crate::f1_cpg_q!(b2_q, 22, p[0] = idx);
+    let q = unsafe { crate::leaf::helpers::maintenance_index_info(idx) };
     if !(q.b[0] && q.b[1]) {
         let mut r = ptr::null();
         let mut n = 0u32;
@@ -142,7 +142,7 @@ pub(super) unsafe fn view_open_rs(
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
     let room = nsegs.max(1) as usize;
-    let (_, q) = crate::f1_cpg_q!(b2_q, 22, p[0] = index);
+    let q = unsafe { crate::leaf::helpers::maintenance_index_info(index) };
     let kc = q.b[0] && q.b[1];
     let mut conn = ptr::null_mut();
     let st = unsafe { conn_stale_begin_rs(index, cx, &mut conn, eb) };
@@ -332,18 +332,6 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_mostly_dead_cb(
     o
 }
 
-pub(crate) unsafe extern "C" fn sift_cpg_mrg_sw_bound_cb(
-    seg: *mut SiftColSegmentC,
-    hi: bool,
-    b: *mut SiftBound,
-    ok: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    let call = crate::f1_cpg_op!(b2_op, 77, eb, p[0] = seg.cast(), p[1] = b.cast(), b[0] = hi);
-    // SAFETY: valid out pointer.
-    unsafe { cpg_out(call, ok, |c| c.u[0] != 0) }
-}
-
 pub(crate) unsafe fn sift_cpg_mrg_rel_info(
     idx: *mut c_void,
     cx: *mut HostMemCtx,
@@ -351,7 +339,7 @@ pub(crate) unsafe fn sift_cpg_mrg_rel_info(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = MergeRelInfoC::default() };
-    let (_, q) = crate::f1_cpg_q!(b2_q, 22, p[0] = idx);
+    let q = unsafe { crate::leaf::helpers::maintenance_index_info(idx) };
     if !q.b[0] {
         return SiftStatus::Ok;
     }

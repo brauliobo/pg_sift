@@ -22,8 +22,7 @@ pub static space_exclusive: AtomicBool = AtomicBool::new(false);
 pub static space_limit: AtomicU32 = AtomicU32::new(u32::MAX);
 
 /// Returns total blocks written during space compaction (`sift_store_space_written`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_store_space_written() -> u64 {
+pub fn sift_store_space_written() -> u64 {
     space_written.load(Ordering::Relaxed)
 }
 

@@ -187,7 +187,6 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
 ///
 /// # Safety
 /// `floors` must have `nscopes * 3` entries; `njournals` must have `nscopes` entries.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(
     rsi: *mut c_void,
     nscopes: c_int,
@@ -395,7 +394,6 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
 ///
 /// # Safety
 /// `members` must have `n` sorted elements when `n > 0`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_i64_contains(members: *const i64, n: u32, fk: i64) -> bool {
     if members.is_null() || n == 0 {
         return false;

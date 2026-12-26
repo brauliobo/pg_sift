@@ -191,8 +191,7 @@ pub struct ColSegWriter {
 ///
 /// # Safety
 /// `w` must be a valid `ColSegWriter` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_rows(w: *const ColSegWriter) -> u64 {
+pub unsafe fn sift_colw_rows(w: *const ColSegWriter) -> u64 {
     // SAFETY: caller guarantees valid `w`.
     unsafe { (*w).rows }
 }
@@ -201,8 +200,7 @@ pub unsafe extern "C" fn sift_colw_rows(w: *const ColSegWriter) -> u64 {
 ///
 /// # Safety
 /// `w` must be a valid `ColSegWriter` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_set_index_rows(w: *mut ColSegWriter, rows: u64) {
+pub unsafe fn sift_colw_set_index_rows(w: *mut ColSegWriter, rows: u64) {
     // SAFETY: caller guarantees valid `w`.
     unsafe { (*w).index_rows = rows };
 }
@@ -211,8 +209,7 @@ pub unsafe extern "C" fn sift_colw_set_index_rows(w: *mut ColSegWriter, rows: u6
 ///
 /// # Safety
 /// `w` must be a valid `ColSegWriter` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_bytes(w: *const ColSegWriter) -> u64 {
+pub unsafe fn sift_colw_bytes(w: *const ColSegWriter) -> u64 {
     // SAFETY: caller guarantees valid `w` and `w.sw`.
     unsafe { crate::abi::bm::sift_sw_tell((*w).sw) }
 }
@@ -221,8 +218,7 @@ pub unsafe extern "C" fn sift_colw_bytes(w: *const ColSegWriter) -> u64 {
 ///
 /// # Safety
 /// `w` must be a valid `ColSegWriter` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_held(w: *mut ColSegWriter) -> usize {
+pub unsafe fn sift_colw_held(w: *mut ColSegWriter) -> usize {
     // SAFETY: caller guarantees valid `w`.
     unsafe { crate::abi::bm::sift_mem_used(&mut (*w).tracker) }
 }
@@ -231,8 +227,7 @@ pub unsafe extern "C" fn sift_colw_held(w: *mut ColSegWriter) -> usize {
 ///
 /// # Safety
 /// `w` must be a valid `ColSegWriter` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_full(w: *mut ColSegWriter) -> bool {
+pub unsafe fn sift_colw_full(w: *mut ColSegWriter) -> bool {
     // SAFETY: caller guarantees valid `w`.
     let w = unsafe { &mut *w };
     // SAFETY: `w.tracker` is initialized.
@@ -244,8 +239,7 @@ pub unsafe extern "C" fn sift_colw_full(w: *mut ColSegWriter) -> bool {
 ///
 /// # Safety
 /// `w` must be a valid `ColSegWriter` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_on_first_unit(
+pub unsafe fn sift_colw_on_first_unit(
     w: *mut ColSegWriter,
     fn_ptr: SiftColFirstUnitFn,
     arg: *mut c_void,
@@ -260,8 +254,7 @@ pub unsafe extern "C" fn sift_colw_on_first_unit(
 ///
 /// # Safety
 /// `spec` and `ords` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colw_entry_leaves(
+pub unsafe fn sift_colw_entry_leaves(
     spec: *const SiftCPaggSpecC,
     ncols: c_int,
     ords: *mut c_int,

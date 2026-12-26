@@ -131,8 +131,7 @@ pub(crate) unsafe fn auto_point_impl(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_group_reason(
+pub unsafe fn sift_rs_col_group_reason(
     heap: *mut c_void,
     index: *mut c_void,
     name: *const c_char,
@@ -194,8 +193,7 @@ pub unsafe extern "C" fn sift_rs_col_group_reason(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_auto_gorder(
+pub unsafe fn sift_rs_col_auto_gorder(
     heap: *mut c_void,
     index: *mut c_void,
     layout: bool,
@@ -209,8 +207,7 @@ pub unsafe extern "C" fn sift_rs_col_auto_gorder(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_auto_point(
+pub unsafe fn sift_rs_col_auto_point(
     heap: *mut c_void,
     index: *mut c_void,
     err: *mut SiftErrBuf,
@@ -223,8 +220,7 @@ pub unsafe extern "C" fn sift_rs_col_auto_point(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_build_gap(
+pub unsafe fn sift_rs_col_build_gap(
     heap: *mut c_void,
     index: *mut c_void,
     out: *mut u32,

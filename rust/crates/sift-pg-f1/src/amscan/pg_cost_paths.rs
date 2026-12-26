@@ -370,20 +370,7 @@ unsafe fn clause_range(
         }
         strat = rxb.i32s[3];
         let v = rxb.i64s[0];
-        if strat == BT_LESS || strat == BT_LESS_EQUAL || strat == BT_EQUAL {
-            *hi = if strat == BT_LESS && v > i64::MIN {
-                v - 1
-            } else {
-                v
-            };
-        }
-        if strat == BT_GREATER || strat == BT_GREATER_EQUAL || strat == BT_EQUAL {
-            *lo = if strat == BT_GREATER && v < i64::MAX {
-                v + 1
-            } else {
-                v
-            };
-        }
+        apply_bound(strat, v, lo, hi);
         return Ok(true);
     }
 
@@ -394,20 +381,7 @@ unsafe fn clause_range(
             INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => cval as i64,
             _ => return Ok(false),
         };
-        if strat == BT_LESS || strat == BT_LESS_EQUAL || strat == BT_EQUAL {
-            *hi = if strat == BT_LESS && v > i64::MIN {
-                v - 1
-            } else {
-                v
-            };
-        }
-        if strat == BT_GREATER || strat == BT_GREATER_EQUAL || strat == BT_EQUAL {
-            *lo = if strat == BT_GREATER && v < i64::MAX {
-                v + 1
-            } else {
-                v
-            };
-        }
+        apply_bound(strat, v, lo, hi);
         return Ok(true);
     }
 
@@ -807,4 +781,18 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         Ok(())
     })();
     status_from_res(res, err)
+}
+
+fn apply_bound(strat: i32, v: i64, lo: &mut i64, hi: &mut i64) {
+    match strat {
+        BT_LESS => *hi = v.saturating_sub(1),
+        BT_LESS_EQUAL => *hi = v,
+        BT_EQUAL => {
+            *lo = v;
+            *hi = v;
+        }
+        BT_GREATER => *lo = v.saturating_add(1),
+        BT_GREATER_EQUAL => *lo = v,
+        _ => {}
+    }
 }

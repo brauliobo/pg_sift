@@ -52,8 +52,7 @@ pub unsafe extern "C" fn sift_meta_update(
     unsafe { pg_rs_call(index, |eb| meta_update_rs(index, fn_cb, arg, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wal_flush_inserted() {
+pub unsafe fn sift_wal_flush_inserted() {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut a = SiftF1PgArgs::default();
@@ -63,8 +62,7 @@ pub unsafe extern "C" fn sift_wal_flush_inserted() {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn invalidate_mapping(index: *mut c_void) {
+pub unsafe fn invalidate_mapping(index: *mut c_void) {
     unsafe { pg_rs_call(index, |eb| inval_mapping_rs(index, eb)) };
 }
 
@@ -275,12 +273,7 @@ pub unsafe extern "C" fn sift_store_free_stats(index: *mut c_void) -> CFreeStats
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_free_below(
-    index: *mut c_void,
-    limit: u32,
-    min_run: u32,
-) -> i64 {
+pub unsafe fn sift_store_free_below(index: *mut c_void, limit: u32, min_run: u32) -> i64 {
     let mut out = 0i64;
     unsafe {
         pg_rs_call(index, |eb| {
@@ -290,8 +283,7 @@ pub unsafe extern "C" fn sift_store_free_below(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_space_exclusive(index: *mut c_void, on: bool) {
+pub unsafe fn sift_store_space_exclusive(index: *mut c_void, on: bool) {
     let _ = index;
     space_exclusive.store(on, Ordering::Relaxed);
     if !on {
@@ -304,8 +296,7 @@ pub unsafe extern "C" fn sift_store_removable(index: *mut c_void, xid: u64) -> b
     store_removable_rs(index, xid)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_free_profile(index: *mut c_void, min_run: u32) -> *mut c_void {
+pub unsafe fn sift_store_free_profile(index: *mut c_void, min_run: u32) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(index, |eb| {
@@ -418,8 +409,7 @@ pub extern "C" fn sift_store_dir_test_leave(publish: bool) {
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_store_dir_test_books() {
+pub fn sift_store_dir_test_books() {
     let mut updates = 0;
     if unsafe { sift_rs_f1_dir_test_books(&mut updates) } == 1 {
         f1c_test_fault_error(true, updates);

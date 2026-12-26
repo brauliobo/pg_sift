@@ -194,7 +194,6 @@ fn dv_fold(index: *mut c_void, log: *mut c_void, horizon: u32) -> Result<u64, Si
 
 /// # Safety
 /// `index`, `out_rem`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_fold_marks(
     index: *mut c_void,
     out_rem: *mut u64,
@@ -210,7 +209,6 @@ pub unsafe extern "C" fn sift_rs_col_fold_marks(
 
 /// # Safety
 /// `index`, `out_due`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_fold_due(
     index: *mut c_void,
     out_due: *mut bool,
@@ -226,8 +224,7 @@ pub unsafe extern "C" fn sift_rs_col_fold_due(
 
 /// # Safety
 /// `index`, `log`, `out_cleared`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_dv_fold(
+pub unsafe fn sift_rs_col_dv_fold(
     index: *mut c_void,
     log: *mut c_void,
     horizon: u32,

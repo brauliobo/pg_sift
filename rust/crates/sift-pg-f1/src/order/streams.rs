@@ -254,8 +254,7 @@ fn probe_remember(file: u32, seg_gen: u64, leaf: &[c_int], ordered: bool) {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colk_streams(
+pub unsafe fn sift_rs_colk_streams(
     stream: *mut bool,
     segs: *const *mut SiftColSegmentC,
     n: c_int,
@@ -351,8 +350,7 @@ pub unsafe extern "C" fn sift_rs_colk_streams(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colk_recorded(
+pub unsafe fn sift_rs_colk_recorded(
     index: *mut c_void,
     sel: *const SiftSegEntry,
     n: c_int,

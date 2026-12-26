@@ -208,12 +208,9 @@ unsafe fn col_index_meta_impl(
     Ok(meta)
 }
 
-/// Public C entrypoint `sift_col_gorder_chunks`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_gorder_chunks(
+pub unsafe fn sift_col_gorder_chunks(
     index: *mut c_void,
     leaf: c_int,
     flags: u32,
@@ -231,22 +228,10 @@ pub unsafe extern "C" fn sift_col_gorder_chunks(
     out
 }
 
-/// Public C entrypoint `sift_col_pre_stats`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_pre_stats(index: *mut c_void, scope: bool) -> *const c_void {
-    let mut out = ptr::null();
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = col_pre_stats_impl(index, scope)?;
-                Ok(())
-            })
-        });
-    }
-    out
+pub unsafe fn sift_col_pre_stats(index: *mut c_void, scope: bool) -> *const c_void {
+    unsafe { cache_value(|| col_pre_stats_impl(index, scope)) }
 }
 
 /// Public C entrypoint `sift_col_leaf_stats`.
@@ -258,17 +243,12 @@ pub unsafe extern "C" fn sift_col_leaf_stats(
     index: *mut c_void,
     scope: bool,
 ) -> *const SiftColLeafStatsC {
-    let mut out = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let (ls0, _, ls1, _) = leaf_cache_entry(index, ptr::null())?;
-                out = if scope { ls1 } else { ls0 };
-                Ok(())
-            })
-        });
+        cache_value(|| {
+            let (ls0, _, ls1, _) = leaf_cache_entry(index, ptr::null())?;
+            Ok(if scope { ls1 } else { ls0 })
+        })
     }
-    out
 }
 
 /// Public C entrypoint `sift_col_zones`.
@@ -277,25 +257,17 @@ pub unsafe extern "C" fn sift_col_leaf_stats(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_zones(index: *mut c_void, scope: bool) -> *const c_void {
-    let mut out = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let (_, z0, _, z1) = leaf_cache_entry(index, ptr::null())?;
-                out = if scope { z1 } else { z0 };
-                Ok(())
-            })
-        });
+        cache_value(|| {
+            let (_, z0, _, z1) = leaf_cache_entry(index, ptr::null())?;
+            Ok(if scope { z1 } else { z0 })
+        })
     }
-    out
 }
 
-/// Public C entrypoint `sift_col_leaf_stats_zones`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_leaf_stats_zones(
+pub unsafe fn sift_col_leaf_stats_zones(
     index: *mut c_void,
     scope: bool,
     ls: *mut *const SiftColLeafStatsC,
@@ -327,16 +299,7 @@ pub unsafe extern "C" fn sift_col_index_meta(
     index: *mut c_void,
     memo: *mut SiftColLeafMemoC,
 ) -> *mut c_void {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = col_index_meta_impl(index, memo)?;
-                Ok(())
-            })
-        });
-    }
-    out
+    unsafe { cache_value(|| col_index_meta_impl(index, memo)) }
 }
 
 #[cfg(feature = "testing")]
@@ -361,8 +324,7 @@ pub unsafe fn col_leaf_fold_check_impl(
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_leaf_fold_check(
+pub unsafe fn sift_col_leaf_fold_check(
     index: *mut c_void,
     inc_out: *mut c_int,
     full_out: *mut c_int,
@@ -384,4 +346,17 @@ pub unsafe extern "C" fn sift_col_leaf_fold_check(
         });
     }
     same
+}
+
+unsafe fn cache_value<T: Default>(read: impl FnOnce() -> Result<T, SiftError>) -> T {
+    let mut out = T::default();
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                out = read()?;
+                Ok(())
+            })
+        });
+    }
+    out
 }

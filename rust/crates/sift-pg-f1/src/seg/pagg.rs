@@ -462,8 +462,7 @@ pub unsafe extern "C" fn sift_rs_cseg_agg(
 ///
 /// # Safety
 /// `seg`, `len`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_cube(
+pub unsafe fn sift_rs_cseg_cube(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: *mut u32,
@@ -483,7 +482,7 @@ pub unsafe extern "C" fn sift_rs_cseg_cube(
 ///
 /// # Safety
 /// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_ecube(
+pub(crate) unsafe fn sift_rs_cseg_ecube(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: *mut u32,
@@ -566,7 +565,7 @@ unsafe fn read_xcube_blob(
 ///
 /// # Safety
 /// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_xcube(
+pub(crate) unsafe fn sift_rs_cseg_xcube(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: *mut u32,
@@ -760,8 +759,7 @@ pub unsafe extern "C" fn sift_rs_cseg_hll_bytes(
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_preagg_bytes(
+pub unsafe fn sift_rs_cseg_preagg_bytes(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
     err: *mut SiftErrBuf,

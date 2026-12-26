@@ -170,7 +170,6 @@ thread_local! {
 ///
 /// # Safety
 /// `out` must be a valid writable `SiftWbufSetStats*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_last_set(out: *mut SiftWbufSetStatsC) {
     let val = BCACHE.with(|c| c.borrow().last_set);
     // SAFETY: `out` is valid.
@@ -178,7 +177,6 @@ pub unsafe extern "C" fn sift_cwbuf_last_set(out: *mut SiftWbufSetStatsC) {
 }
 
 /// Direct infallible C-ABI export of `sift_cwbuf_key_reads_reset` (testing builds).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cwbuf_key_reads_reset() {
     BCACHE.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -625,8 +623,7 @@ unsafe fn fresh_stamp(f: &Fresh, w: &mut SiftXWaitC) {
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_inserted_since(
+pub unsafe fn sift_rs_cwbuf_inserted_since(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,

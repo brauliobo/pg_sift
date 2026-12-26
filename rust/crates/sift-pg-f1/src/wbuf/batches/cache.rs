@@ -367,8 +367,7 @@ unsafe fn set_kept_for(index: *mut c_void, entry: &SiftSegEntryC) -> *mut BatchS
 ///
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_batches_forget(index: *mut c_void) {
+pub unsafe fn sift_cwbuf_batches_forget(index: *mut c_void) {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
     unsafe { r3_b_rel_locator(index, &mut loc) };

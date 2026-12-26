@@ -76,8 +76,7 @@ impl DvSettleRs {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_dv_settle_new(
+pub unsafe fn sift_rs_dv_settle_new(
     index: *mut c_void,
     segcx: *mut HostMemCtx,
     segs: *const SiftSegEntry,
@@ -106,11 +105,7 @@ pub unsafe extern "C" fn sift_rs_dv_settle_new(
 ///
 /// # Safety
 /// `st` must come from `sift_rs_dv_settle_new`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_dv_settle_free(
-    st: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_dv_settle_free(st: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         if !st.is_null() {
             let mut boxed = unsafe { Box::from_raw(st.cast::<DvSettleRs>()) };
@@ -124,9 +119,8 @@ pub unsafe extern "C" fn sift_rs_dv_settle_free(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_dv_settle_rec_live(
+pub unsafe fn sift_rs_dv_settle_rec_live(
     st_p: *mut c_void,
     seg_gen: u64,
     part: u32,
@@ -198,9 +192,8 @@ impl DvSettleRs {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_dv_settle_rec_keys(
+pub unsafe fn sift_rs_dv_settle_rec_keys(
     st_p: *mut c_void,
     seg_gen: u64,
     part: u32,
@@ -281,9 +274,8 @@ pub(crate) unsafe extern "C" fn sift_rs_dv_settle_fold_rec(
 /// # Safety
 /// All slices must have sufficient capacity (`old_ext[..nold]`, `add_ext[..nadd]`,
 /// `list_out[..nold+nadd]`, `rel_out[..nold+1]`).
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_net_split_extents(
+pub unsafe fn sift_rs_net_split_extents(
     old_ext: *const SiftExtentC,
     nold: u32,
     keep_pages: u32,

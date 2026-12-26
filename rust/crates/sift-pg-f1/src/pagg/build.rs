@@ -86,8 +86,7 @@ pub unsafe extern "C" fn sift_cpagg_leaf(c: *const SiftCPaggColC, a: *mut SiftCL
 ///
 /// # Safety
 /// `spec`, `s`, and `kept[0..s.ncols]` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_spec_keep(
+pub unsafe fn sift_cpagg_spec_keep(
     spec: *mut SiftCPaggSpecC,
     s: *const SiftColSchema,
     kept: *const bool,

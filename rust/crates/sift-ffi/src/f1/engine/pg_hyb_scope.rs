@@ -371,18 +371,7 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_setup(
                     quals: ptr::null_mut(),
                     estate: ptr::null_mut(),
                 };
-                let mut rfcx = SiftF1APgReq::sub(0)
-                    .p(0, cx.cast())
-                    .p(1, c"sift f1 fold".as_ptr().cast_mut().cast())
-                    .b(1, true);
-                unsafe { call3(10, &mut rfcx)? };
-                let mut rfn = SiftF1APgReq::sub(0)
-                    .i(1, 3)
-                    .i(2, 0)
-                    .p(0, ptr::from_mut(&mut a).cast())
-                    .p(1, rfcx.p[2]);
-                unsafe { f1a2_try(3, &mut rfn)? };
-                let fold = rfn.p[2];
+                let fold = unsafe { create_fold(cx.cast(), c"sift f1 fold", &mut a)? };
                 let mut rin = SiftF1APgReq::sub(0).i(1, 3).i(2, 3).p(0, fold);
                 unsafe { f1a2_try(3, &mut rin)? };
                 let inp = unsafe { &*rin.p[2].cast::<SiftAggInputC>() };
@@ -775,4 +764,23 @@ pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
             )
         });
     }
+}
+
+pub(super) unsafe fn create_fold(
+    cx: *mut c_void,
+    name: &'static core::ffi::CStr,
+    a: &mut SiftSrcFoldArgsC,
+) -> Result<*mut c_void, SiftError> {
+    let mut rfcx = SiftF1APgReq::sub(0)
+        .p(0, cx)
+        .p(1, name.as_ptr().cast_mut().cast())
+        .b(1, true);
+    unsafe { call3(10, &mut rfcx)? };
+    let mut rfn = SiftF1APgReq::sub(0)
+        .i(1, 3)
+        .i(2, 0)
+        .p(0, ptr::from_mut(a).cast())
+        .p(1, rfcx.p[2]);
+    unsafe { f1a2_try(3, &mut rfn)? };
+    Ok(rfn.p[2])
 }

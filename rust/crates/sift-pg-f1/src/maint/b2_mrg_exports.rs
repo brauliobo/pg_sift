@@ -115,8 +115,7 @@ pub unsafe extern "C" fn sift_col_maint_after_seal(index: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_maint_init() {
+pub unsafe fn sift_col_maint_init() {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut c = CpgCall::default();
@@ -213,8 +212,7 @@ pub unsafe extern "C" fn sift_col_amvacuumcleanup(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_adopt_partitions(index: *mut c_void) -> bool {
+pub unsafe fn sift_col_adopt_partitions(index: *mut c_void) -> bool {
     let mut o = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -224,13 +222,7 @@ pub unsafe extern "C" fn sift_col_adopt_partitions(index: *mut c_void) -> bool {
     o
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_build_merge(
-    index: *mut c_void,
-    gap: u32,
-    gapn: u32,
-    workers: c_int,
-) {
+pub unsafe fn sift_col_build_merge(index: *mut c_void, gap: u32, gapn: u32, workers: c_int) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_col_build_merge(index, gap, gapn, workers, eb)
@@ -249,17 +241,14 @@ pub unsafe extern "C" fn sift_col_f1_track_step(index: *mut c_void) -> c_int {
     o
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_maint_worker_main(arg: usize) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_maint_worker(arg, 0, eb)) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_read_promote_worker_main(arg: usize) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_maint_worker(arg, 1, eb)) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_worker_main(arg: usize) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_maint_worker(arg, 2, eb)) };
 }

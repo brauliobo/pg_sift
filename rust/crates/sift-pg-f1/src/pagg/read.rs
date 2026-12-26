@@ -398,8 +398,7 @@ pub(crate) fn decode_cube_owned(s: &SiftColSchema, blob: &[u8]) -> Option<Vec<Ow
 ///
 /// # Safety
 /// `s`, `blob[0..len]`, `mcxt`, and `h` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_decode(
+pub unsafe fn sift_cpagg_decode(
     s: *const SiftColSchema,
     blob: *const u8,
     len: u32,
@@ -437,8 +436,7 @@ pub unsafe extern "C" fn sift_cpagg_decode(
 ///
 /// # Safety
 /// `s`, `blob[0..len]`, `mcxt`, optional `need`, and `out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_decode_dim(
+pub unsafe fn sift_cpagg_decode_dim(
     s: *const SiftColSchema,
     blob: *const u8,
     len: u32,
@@ -480,8 +478,7 @@ pub unsafe extern "C" fn sift_cpagg_decode_dim(
 ///
 /// # Safety
 /// `s`, `eblob[0..elen]`, and `len_out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_elem_cube(
+pub unsafe fn sift_cpagg_elem_cube(
     s: *const SiftColSchema,
     eblob: *const u8,
     elen: u32,
@@ -656,8 +653,7 @@ fn leaves_within(have: &[i16], spec: &[i16], exact: bool) -> bool {
 ///
 /// # Safety
 /// `s`, `spec`, `c`, and byte slices must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_census(
+pub unsafe fn sift_cpagg_census(
     s: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
     minmax: bool,
@@ -746,8 +742,7 @@ pub unsafe extern "C" fn sift_cpagg_census(
 ///
 /// # Safety
 /// `d` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpagg_meas_slot(d: *const SiftCHistDimC, m: c_int) -> c_int {
+pub unsafe fn sift_cpagg_meas_slot(d: *const SiftCHistDimC, m: c_int) -> c_int {
     if d.is_null() {
         return -1;
     }

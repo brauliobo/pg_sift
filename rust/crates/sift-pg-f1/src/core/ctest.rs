@@ -618,7 +618,6 @@ pub(crate) fn key_matches(t: &SiftCTestC, k: i64) -> bool {
 ///
 /// # Safety
 /// `t` must be a valid `SiftCTestC`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ctest_key(t: *const SiftCTestC, key: i64) -> bool {
     if t.is_null() {
         return false;

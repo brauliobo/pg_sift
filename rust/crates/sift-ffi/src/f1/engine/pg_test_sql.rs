@@ -23,14 +23,12 @@ use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
 use crate::f1::core::store_card::SiftSrcLayoutC;
 use crate::f1::engine::misc_test_sql::{TestF1OpsInfoC, sift_rs_f1_ext_test_sql};
 use crate::f1::engine::pg_cube_ops::sift_rs_f1_pa_keeps_cubes;
-use crate::f1::engine::pg_gorder::SiftF1RelC;
 use crate::f1::engine::pg_src_jsonb::sift_rs_f1_jb_key_leaf;
 use crate::f1::engine::pg_topn::{
     sift_rs_f1_ord_lead_att, sift_rs_f1_ord_scan_rows, sift_rs_f1_ord_sorted_by,
 };
 use crate::f1::engine::pg_unnest_par::sift_f1_unnest_run;
 use crate::f1::engine::{SAGG_COUNT_STAR, SAGG_E_RECORDSET, SAGG_E_UNNEST, SVEC_I32};
-use crate::f1::pagg::reader_preagg::SiftSrcPreaggC;
 use crate::f1::root::a3_ops::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, cur_mcxt, palloc_cur, pg_error,
     rel_meta_info, relation_close, table_close, table_open,
@@ -133,51 +131,30 @@ pub(crate) unsafe fn sift_cpg_test_f1_ops_info(
             out.has_unnest = true;
             out.has_cube = unsafe { sift_rs_f1_pa_keeps_cubes(relid, is_table) };
             if out.has_cube {
-                let mut rel = SiftF1RelC {
-                    rel: ptr::null_mut(),
-                    heap: ptr::null_mut(),
-                };
-                let mut rop = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .u(0, relid)
-                    .b(0, true)
-                    .b(1, is_table);
-                unsafe { f1a2_try(2, &mut rop)? };
-                let mut pa: SiftSrcPreaggC = unsafe { MaybeUninit::zeroed().assume_init() };
-                let mut rpa = SiftF1APgReq::sub(1)
-                    .i(1, 0)
-                    .i(2, 3)
-                    .p(0, rel.rel)
-                    .p(3, ptr::from_mut(&mut pa).cast())
-                    .b(0, is_table);
-                let _ = unsafe { f1a2_try(2, &mut rpa) };
-                let mut found = false;
-                let (mut dim, mut meas) = (-1, -1);
-                for d in 0..pa.ndims as usize {
-                    if pa.aggs && !found && !pa.dim[d].ktab && pa.dim[d].nmeas > 0 {
-                        dim = pa.dim[d].leaf;
-                        meas = pa.dim[d].meas[0];
-                        found = true;
+                out.has_cube = super::cube_abi::with_f1_rel(relid, is_table, |rel| {
+                    let pa = unsafe { super::pg_cube_ops::preagg_info(rel.rel, is_table)? };
+                    let mut found = false;
+                    let (mut dim, mut meas) = (-1, -1);
+                    for d in 0..pa.ndims as usize {
+                        if pa.aggs && !found && !pa.dim[d].ktab && pa.dim[d].nmeas > 0 {
+                            dim = pa.dim[d].leaf;
+                            meas = pa.dim[d].meas[0];
+                            found = true;
+                        }
                     }
-                }
-                if found {
-                    let mut rlay = SiftF1APgReq::sub(1)
-                        .i(1, 0)
-                        .i(2, 1)
-                        .p(0, rel.rel)
-                        .b(0, is_table);
-                    unsafe { f1a2_try(2, &mut rlay)? };
-                    let lay = unsafe { &*rlay.p[3].cast::<SiftSrcLayoutC>() };
-                    out.cube_dim = unsafe { (*lay.leaf.add(dim as usize)).attno };
-                    out.cube_meas = unsafe { (*lay.leaf.add(meas as usize)).attno };
-                }
-                let mut rcl = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .b(0, false);
-                let _ = unsafe { f1a2_try(2, &mut rcl) };
-                out.has_cube = found;
+                    if found {
+                        let mut rlay = SiftF1APgReq::sub(1)
+                            .i(1, 0)
+                            .i(2, 1)
+                            .p(0, rel.rel)
+                            .b(0, is_table);
+                        unsafe { f1a2_try(2, &mut rlay)? };
+                        let lay = unsafe { &*rlay.p[3].cast::<SiftSrcLayoutC>() };
+                        out.cube_dim = unsafe { (*lay.leaf.add(dim as usize)).attno };
+                        out.cube_meas = unsafe { (*lay.leaf.add(meas as usize)).attno };
+                    }
+                    Ok(found)
+                })?;
             }
             Ok(())
         })(),
@@ -203,12 +180,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             let ops = unsafe { test_ops_of(relid, is_table)? };
             let (rel, heap) = unsafe { open_rel_must_exist(relid, is_table)? };
             let res = (|| -> Result<(), SiftError> {
-                let rm = unsafe { rel_meta_info(rel)? };
-                let heap_att = if is_table {
-                    att as i16
-                } else {
-                    unsafe { *rm.indkey.add((att - 1) as usize) }
-                };
+                let heap_att = unsafe { heap_attribute(rel, is_table, att)? };
                 let mut rtd = SiftF1APgReq::sub(i32::from(heap_att)).p(0, heap);
                 unsafe { call3(4, &mut rtd)? };
                 let typid = rtd.u32s[0];
@@ -376,16 +348,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                             unsafe { f1a2_try(2, &mut ro2)? };
                             vals[1] = ro2.u64s[1] as usize;
                         }
-                        let mut eb2 = SiftErrBuf::zeroed();
-                        let st = unsafe {
-                            crate::col::pg_prim::sift_cpg_srf_put(
-                                rsi,
-                                vals.as_ptr(),
-                                nulls.as_ptr(),
-                                &mut eb2,
-                            )
-                        };
-                        crate::f1::common::check_host_st(st, &eb2)?;
+                        unsafe { put_row(rsi, &vals, &nulls)? };
                     }
                     Ok(())
                 })();
@@ -423,12 +386,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             let _ = unsafe { test_ops_of(relid, is_table)? };
             let (rel, heap) = unsafe { open_rel_must_exist(relid, is_table)? };
             let res = (|| -> Result<(), SiftError> {
-                let rm = unsafe { rel_meta_info(rel)? };
-                let heap_att = if is_table {
-                    att as i16
-                } else {
-                    unsafe { *rm.indkey.add((att - 1) as usize) }
-                };
+                let heap_att = unsafe { heap_attribute(rel, is_table, att)? };
                 let etype = if recordset {
                     INT4OID
                 } else {
@@ -439,11 +397,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                     ret.u32s[1]
                 };
                 let gtype = if group_att > 0 {
-                    let gha = if is_table {
-                        group_att as i16
-                    } else {
-                        unsafe { *rm.indkey.add((group_att - 1) as usize) }
-                    };
+                    let gha = unsafe { heap_attribute(rel, is_table, group_att)? };
                     let mut rtd = SiftF1APgReq::sub(i32::from(gha)).p(0, heap);
                     unsafe { call3(4, &mut rtd)? };
                     rtd.u32s[0]
@@ -584,16 +538,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                         slot += 1;
                     }
                     out_v[3] = vals[nkeys as usize];
-                    let mut eb2 = SiftErrBuf::zeroed();
-                    let st = unsafe {
-                        crate::col::pg_prim::sift_cpg_srf_put(
-                            rsi,
-                            out_v.as_ptr(),
-                            out_n.as_ptr(),
-                            &mut eb2,
-                        )
-                    };
-                    crate::f1::common::check_host_st(st, &eb2)?;
+                    unsafe { put_row(rsi, &out_v, &out_n)? };
                 }
                 Ok(())
             })();
@@ -690,12 +635,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
         (|| -> Result<(), SiftError> {
             let (rel, _) = unsafe { open_rel_must_exist(relid, is_table)? };
             let res = (|| -> Result<(), SiftError> {
-                let rm = unsafe { rel_meta_info(rel)? };
-                let heap_att = if is_table {
-                    att as i16
-                } else {
-                    unsafe { *rm.indkey.add((att - 1) as usize) }
-                };
+                let heap_att = unsafe { heap_attribute(rel, is_table, att)? };
                 let mut inp: SiftAggInputC = unsafe { MaybeUninit::zeroed().assume_init() };
                 let mut rini = SiftF1APgReq::sub(1)
                     .i(1, 0)
@@ -763,16 +703,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
                                     as u32 as usize;
                             let vals = [v0, val];
                             let nulls = [false, isnull];
-                            let mut eb2 = SiftErrBuf::zeroed();
-                            let st = unsafe {
-                                crate::col::pg_prim::sift_cpg_srf_put(
-                                    rsi,
-                                    vals.as_ptr(),
-                                    nulls.as_ptr(),
-                                    &mut eb2,
-                                )
-                            };
-                            crate::f1::common::check_host_st(st, &eb2)?;
+                            unsafe { put_row(rsi, &vals, &nulls)? };
                         }
                     }
                     Ok(())
@@ -830,4 +761,26 @@ pub unsafe extern "C" fn sift_rs_test_f1_match(fcinfo: *mut c_void) -> usize {
         })
     };
     out
+}
+
+unsafe fn put_row<const N: usize>(
+    rsi: *mut c_void,
+    vals: &[usize; N],
+    nulls: &[bool; N],
+) -> Result<(), SiftError> {
+    let mut eb2 = SiftErrBuf::zeroed();
+    let st = unsafe {
+        crate::col::pg_prim::sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), &mut eb2)
+    };
+    crate::f1::common::check_host_st(st, &eb2)
+}
+
+unsafe fn heap_attribute(rel: *mut c_void, is_table: bool, att: c_int) -> Result<i16, SiftError> {
+    let rm = unsafe { rel_meta_info(rel)? };
+    let heap_att = if is_table {
+        att as i16
+    } else {
+        unsafe { *rm.indkey.add((att - 1) as usize) }
+    };
+    Ok(heap_att)
 }

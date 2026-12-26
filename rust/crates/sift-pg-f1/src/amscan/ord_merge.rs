@@ -40,8 +40,7 @@ static GBUF_REGISTERED: AtomicBool = AtomicBool::new(false);
 
 /// # Safety
 /// Called by the PG cache callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gbuf_oldest() -> u64 {
+pub unsafe fn sift_rs_gbuf_oldest() -> u64 {
     if NGBUF_SPARE.load(Ordering::Relaxed) > 0 {
         GBUF_USED.load(Ordering::Relaxed)
     } else {
@@ -51,8 +50,7 @@ pub unsafe extern "C" fn sift_rs_gbuf_oldest() -> u64 {
 
 /// # Safety
 /// Called by the PG cache callback; returns the buffer pointer to `sift_cache_free` in C (or null).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_gbuf_evict_pick() -> *mut c_void {
+pub unsafe fn sift_rs_gbuf_evict_pick() -> *mut c_void {
     let n = NGBUF_SPARE.load(Ordering::Relaxed);
     if n == 0 {
         return ptr::null_mut();

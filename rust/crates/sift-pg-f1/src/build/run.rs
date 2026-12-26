@@ -15,8 +15,7 @@ use crate::build::pg_build_ops::sift_r3_bld_segs_bound;
 
 /// # Safety
 /// Caller must uphold the FFI and backend state invariants for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
+pub unsafe fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
     match phase {
         PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE => c"initializing".as_ptr(),
         SIFT_COL_PHASE_SCAN => c"scanning table".as_ptr(),
@@ -27,8 +26,7 @@ pub unsafe extern "C" fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_ch
 
 /// # Safety
 /// `heap`, `index`, `info`, `out_res`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_ambuild(
+pub unsafe fn sift_rs_col_ambuild(
     heap: *mut c_void,
     index: *mut c_void,
     info: *mut c_void,
@@ -45,8 +43,7 @@ pub unsafe extern "C" fn sift_rs_col_ambuild(
 
 /// # Safety
 /// Caller must uphold the FFI and backend state invariants for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colb_budget(nslots: c_int) -> usize {
+pub unsafe fn sift_rs_colb_budget(nslots: c_int) -> usize {
     #[cfg(feature = "testing")]
     {
         let kb = crate::build::sift_test_col_segment_kb.load(core::sync::atomic::Ordering::Relaxed);
@@ -66,8 +63,7 @@ pub unsafe extern "C" fn sift_rs_colb_budget(nslots: c_int) -> usize {
 
 /// # Safety
 /// `index` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colb_segs_bound(index: *mut c_void, nsbs: u32) -> c_int {
+pub unsafe fn sift_rs_colb_segs_bound(index: *mut c_void, nsbs: u32) -> c_int {
     // SAFETY: `index` is valid.
     unsafe { sift_r3_bld_segs_bound(index, nsbs) }
 }

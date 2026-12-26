@@ -118,8 +118,7 @@ fn part_find_idx(e: &SiftDirPartsC, generation: u64) -> Option<usize> {
 ///
 /// # Safety
 /// `e`, `chain`, and `old` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dirpart_open(
+pub unsafe fn sift_dirpart_open(
     e: *mut SiftDirPartsC,
     chain: *const SiftDirChainC,
     old: *const SiftSegEntryC,

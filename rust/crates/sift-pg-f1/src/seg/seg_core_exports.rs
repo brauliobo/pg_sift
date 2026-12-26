@@ -43,8 +43,7 @@ pub unsafe extern "C" fn sift_rs_seg_read_stream(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_seg_read(
+pub unsafe fn sift_rs_seg_read(
     seg: *mut SiftColSegmentC,
     off: u64,
     len: usize,
@@ -59,7 +58,6 @@ pub unsafe extern "C" fn sift_rs_seg_read(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cseg_open(
     index: *mut c_void,
     entry: *const SiftSegEntry,
@@ -80,7 +78,6 @@ pub unsafe extern "C" fn sift_rs_cseg_open(
 ///
 /// # Safety
 /// `seg` and `err` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cseg_close(
     seg: *mut SiftColSegmentC,
     err: *mut SiftErrBuf,
@@ -93,7 +90,7 @@ pub unsafe extern "C" fn sift_rs_cseg_close(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_unit(
+pub(crate) unsafe fn sift_rs_cseg_unit(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: *mut u32,
@@ -134,8 +131,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_unit_head(
 ///
 /// # Safety
 /// `seg` and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_unit_fill(
+pub unsafe fn sift_rs_cseg_unit_fill(
     seg: *mut SiftColSegmentC,
     u: u32,
     off: u32,
@@ -207,7 +203,6 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cseg_unit_view(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -282,8 +277,7 @@ pub unsafe extern "C" fn sift_col_dir_family(snap: *mut c_void, scope: bool) {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_dir_read(
+pub unsafe fn sift_rs_col_dir_read(
     index: *mut c_void,
     kind: c_int,
     scope: bool,
@@ -313,8 +307,7 @@ pub unsafe extern "C" fn sift_rs_col_dir_read(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_dir_read_families(
+pub unsafe fn sift_rs_col_dir_read_families(
     index: *mut c_void,
     entity: *mut *mut c_void,
     scope: *mut *mut c_void,
@@ -346,8 +339,7 @@ pub unsafe extern "C" fn sift_rs_col_dir_read_families(
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_unit_dirty(
+pub unsafe fn sift_rs_unit_dirty(
     seg: *mut SiftColSegmentC,
     u: u32,
     out: *mut bool,
@@ -444,8 +436,7 @@ pub unsafe extern "C" fn sift_rs_cseg_dirty_units(
 ///
 /// # Safety
 /// `seg`, `bits`, and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_live(
+pub unsafe fn sift_rs_cseg_live(
     seg: *mut SiftColSegmentC,
     u: u32,
     bits: *mut u64,
@@ -459,8 +450,7 @@ pub unsafe extern "C" fn sift_rs_cseg_live(
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_live_rows(
+pub unsafe fn sift_rs_cseg_live_rows(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
     err: *mut SiftErrBuf,
@@ -488,8 +478,7 @@ pub unsafe extern "C" fn sift_rs_cseg_live_rows(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_page_rows(
+pub unsafe fn sift_rs_cseg_page_rows(
     seg: *mut SiftColSegmentC,
     u: u32,
     blk: u32,
@@ -531,8 +520,7 @@ pub unsafe extern "C" fn sift_rs_cseg_page_rows(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_unit_keys(
+pub unsafe fn sift_rs_cseg_unit_keys(
     seg: *mut SiftColSegmentC,
     u: u32,
     keys: *mut u64,

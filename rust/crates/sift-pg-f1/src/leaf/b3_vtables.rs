@@ -67,8 +67,7 @@ pub unsafe extern "C" fn sift_f1_idx_stats(index: *mut c_void, st: *mut SiftSrcS
     unsafe { pg_rs_call(index, |eb| sift_rs_f1_idx_stats(index, st, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_idx_open_keys(
+pub unsafe fn sift_f1_idx_open_keys(
     heap: *mut c_void,
     index: *mut c_void,
     snapshot: *mut c_void,

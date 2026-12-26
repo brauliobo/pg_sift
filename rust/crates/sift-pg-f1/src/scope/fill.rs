@@ -388,12 +388,9 @@ pub(super) unsafe fn run_answer(
 
 /* ---------- FFI entrypoints ---------- */
 
-/// Pure C-ABI export for `sift_scope_cut`.
-///
 /// # Safety
 /// `r` and `cut` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_cut(r: *const c_void, scope: c_int, cut: *mut c_int) -> c_int {
+pub unsafe fn sift_scope_cut(r: *const c_void, scope: c_int, cut: *mut c_int) -> c_int {
     let mut s_leaf = 0;
     let mut t_leaf = -1;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_cut_info`.
@@ -412,7 +409,6 @@ pub unsafe extern "C" fn sift_scope_cut(r: *const c_void, scope: c_int, cut: *mu
 }
 
 /// Pure C-ABI export for `sift_scope_stamp_older`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -> SiftConnStampC {
     // TransactionIdIsNormal(x) <=> x >= 3; TransactionIdPrecedes(a, b) <=> (int32)(a - b) < 0
     if a.lineage != b.lineage || a.xmin < 3 || b.xmin < 3 {
@@ -429,8 +425,7 @@ pub extern "C" fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_fill_begin(
+pub unsafe fn sift_rs_scope_fill_begin(
     index: *mut c_void,
     mcxt: *mut HostMemCtx,
     rows: u64,
@@ -523,7 +518,6 @@ pub unsafe extern "C" fn sift_rs_scope_fill_begin(
 /// # Safety
 /// All pointers must be valid.
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
     mcxt: *mut HostMemCtx,
     rel: *mut c_void,
@@ -588,8 +582,7 @@ pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_fill_carry(
+pub unsafe fn sift_rs_scope_fill_carry(
     index: *mut c_void,
     mcxt: *mut HostMemCtx,
     stamps: *const [SiftConnStampC; SIFT_SCOPE_JOURNALS],
@@ -640,15 +633,9 @@ pub unsafe extern "C" fn sift_rs_scope_fill_carry(
     })
 }
 
-/// Pure C-ABI export for `sift_scope_fill_stamps`.
-///
 /// # Safety
 /// `f` and `out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_fill_stamps(
-    f: *const SiftScopeFillHeadC,
-    out: *mut SiftScopeStampsC,
-) {
+pub unsafe fn sift_scope_fill_stamps(f: *const SiftScopeFillHeadC, out: *mut SiftScopeStampsC) {
     // SAFETY: `f` is valid and non-null per caller contract.
     let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
     // SAFETY: `out` is valid and properly aligned per caller contract.
@@ -664,7 +651,6 @@ pub unsafe extern "C" fn sift_scope_fill_stamps(
 ///
 /// # Safety
 /// `f` may be null; `err` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_fill_end(
     f: *mut SiftScopeFillHeadC,
     err: *mut SiftErrBuf,
@@ -684,15 +670,9 @@ pub unsafe extern "C" fn sift_rs_scope_fill_end(
     })
 }
 
-/// Pure C-ABI export for `sift_scope_fill_fk_leaf`.
-///
 /// # Safety
 /// `f` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_fill_fk_leaf(
-    f: *const SiftScopeFillHeadC,
-    scope: c_int,
-) -> c_int {
+pub unsafe fn sift_scope_fill_fk_leaf(f: *const SiftScopeFillHeadC, scope: c_int) -> c_int {
     // SAFETY: `f` is valid and non-null per caller contract.
     let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
     st.maps[scope as usize].fk_leaf
@@ -727,12 +707,9 @@ pub unsafe extern "C" fn sift_rs_scope_hook_stamp(
     st.maps[scope as usize].stamp[journal as usize]
 }
 
-/// Pure C-ABI export for `sift_scope_fill_hook`.
-///
 /// # Safety
 /// `f` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_fill_hook(
+pub unsafe fn sift_scope_fill_hook(
     f: *mut SiftScopeFillHeadC,
     conn: *mut c_void,
     nconn: c_int,
@@ -749,8 +726,7 @@ pub unsafe extern "C" fn sift_scope_fill_hook(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_fill_member(
+pub unsafe fn sift_rs_scope_fill_member(
     f: *mut SiftScopeFillHeadC,
     scope: c_int,
     ty: u32,
@@ -773,8 +749,7 @@ pub unsafe extern "C" fn sift_rs_scope_fill_member(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_fill_members(
+pub unsafe fn sift_rs_scope_fill_members(
     f: *mut SiftScopeFillHeadC,
     scope: c_int,
     b: *const SiftColBatchC,

@@ -319,8 +319,7 @@ unsafe fn col_unordered_next(scan: *mut c_void, err: *mut SiftErrBuf) -> Result<
 
 /// # Safety
 /// Called by the `sift_errctx_push` C wrapper for `amgetbitmap`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_getbitmap_inner(
+pub unsafe fn sift_rs_col_getbitmap_inner(
     scan: *mut c_void,
     tbm: *mut c_void,
     out: *mut i64,
@@ -407,8 +406,7 @@ pub unsafe extern "C" fn sift_rs_col_getbitmap_inner(
 
 /// # Safety
 /// Called by the `sift_errctx_push` C wrapper for `amgettuple`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_gettuple_inner(
+pub unsafe fn sift_rs_col_gettuple_inner(
     scan: *mut c_void,
     dir: c_int,
     out: *mut bool,
@@ -434,8 +432,7 @@ pub unsafe extern "C" fn sift_rs_col_gettuple_inner(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_ambeginscan(
+pub unsafe fn sift_rs_col_ambeginscan(
     index: *mut c_void,
     nkeys: c_int,
     norderbys: c_int,
@@ -448,8 +445,7 @@ pub unsafe extern "C" fn sift_rs_col_ambeginscan(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_amrescan(
+pub unsafe fn sift_rs_col_amrescan(
     scan: *mut c_void,
     keys: *const c_void,
     _nkeys: c_int,
@@ -470,11 +466,7 @@ pub unsafe extern "C" fn sift_rs_col_amrescan(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_amendscan(
-    scan: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_amendscan(scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let so = r3_d_scan_opaque(scan);
@@ -497,7 +489,6 @@ pub unsafe extern "C" fn sift_rs_col_amendscan(
 
 /// # Safety
 /// `desc` must be a valid `TupleDesc`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_returns_str(
     desc: *const c_void,
     a: c_int,
@@ -510,8 +501,7 @@ pub unsafe extern "C" fn sift_col_returns_str(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_amcanreturn(
+pub unsafe fn sift_rs_col_amcanreturn(
     index: *mut c_void,
     attno: c_int,
     out: *mut bool,
@@ -523,11 +513,7 @@ pub unsafe extern "C" fn sift_rs_col_amcanreturn(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_ammarkpos(
-    scan: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_ammarkpos(scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let so = r3_d_scan_opaque(scan);
@@ -541,11 +527,7 @@ pub unsafe extern "C" fn sift_rs_col_ammarkpos(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_amrestrpos(
-    scan: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_amrestrpos(scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let so = r3_d_scan_opaque(scan);
@@ -559,8 +541,7 @@ pub unsafe extern "C" fn sift_rs_col_amrestrpos(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_amgetbitmap(
+pub unsafe fn sift_rs_col_amgetbitmap(
     scan: *mut c_void,
     tbm: *mut c_void,
     out: *mut i64,
@@ -572,8 +553,7 @@ pub unsafe extern "C" fn sift_rs_col_amgetbitmap(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_amgettuple(
+pub unsafe fn sift_rs_col_amgettuple(
     scan: *mut c_void,
     dir: c_int,
     out: *mut bool,

@@ -27,8 +27,8 @@ use crate::dml::leaf::{
     SIFT_SEG_VERS, SIFT_TBL_LOOKUP_PCT, SIFT_TBL_OPT_COMPRESSION, SIFT_TBL_OPT_DICT_LOOKUP,
     SIFT_TBL_OPT_KEY_TABLE,
 };
+use crate::host::sift_col_shred_leaf;
 use crate::host::sift_col_type_of_oid;
-use crate::host::{sift_col_shred_leaf, sift_col_shred_nleaves};
 use crate::pagg::opt::{sift_cpagg_spec_calendar, sift_cpagg_spec_default};
 use crate::store::store_entry::sift_store_new_gen;
 use crate::table::am::am_leaf::sift_cat_oid_rs;
@@ -44,6 +44,7 @@ use crate::table::f2::leaf::{
     OP_CHECK_REQ, Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR,
     list_free, sift_tbl_is_table, syscat, syscat_ptr, tbl_call, tbl_q, tbl_q_cstr,
 };
+use sift_pg_col::host::types::SiftColShredAdapter;
 
 pub(crate) use crate::dml::seg_maint::{
     aborted_runs_rs, drop_dead_groups_rs, freeze_groups_rs, group_bulkdelete_rs,
@@ -197,7 +198,7 @@ pub(crate) fn layout_build_rs(
     let mut npath = 0usize;
     if !shred.is_null() {
         for a in 1..=natts {
-            npath += unsafe { sift_col_shred_nleaves(shred.cast(), a as c_int).max(0) as usize };
+            npath += unsafe { shred_leaf_count(shred.cast(), a) };
         }
     }
     let mut defs = vec![CSiftColDefRaw::default(); natts + npath + 1];
@@ -236,7 +237,7 @@ pub(crate) fn layout_build_rs(
     }
     if !shred.is_null() {
         for a in 1..=natts {
-            let k = unsafe { sift_col_shred_nleaves(shred.cast(), a as c_int).max(0) as usize };
+            let k = unsafe { shred_leaf_count(shred.cast(), a) };
             unsafe { *first.add(a) = n as c_int };
             for i in 0..k {
                 let d = &mut defs[n + i];
@@ -587,9 +588,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut c_void) {
                         )?
                         .u[0] as usize as *mut c_void;
                         for i in 1..=natts {
-                            if (sift_col_shred_nleaves(ad.cast(), i as c_int) > 0)
-                                != (i as i16 == attno)
-                            {
+                            if (shred_leaf_count(ad.cast(), i) > 0) != (i as i16 == attno) {
                                 return Err(raise_pg_err(
                                     R3_ERR_INVALID_PARAM,
                                     &format!(
@@ -729,4 +728,8 @@ pub(crate) fn bulk_refusal_rs(rel: *mut c_void) -> Result<*const c_char, SiftErr
 #[allow(dead_code)]
 fn _keep_layout_refs() {
     let _ = Q_F1_DIR_FIELDS;
+}
+
+unsafe fn shred_leaf_count(adapter: *const SiftColShredAdapter, attno: usize) -> usize {
+    unsafe { (*(*adapter).attr.add(attno)).n.max(0) as usize }
 }

@@ -300,11 +300,7 @@ pub fn key_order_check_rs(rel: *mut c_void, spec: *const c_char) -> Result<*mut 
     Ok(buf.cast())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_key_order_check(
-    rel: *mut c_void,
-    spec: *const c_char,
-) -> *mut c_char {
+pub unsafe fn sift_tbl_key_order_check(rel: *mut c_void, spec: *const c_char) -> *mut c_char {
     unsafe { tbl_pg_val(rel, || key_order_check_rs(rel, spec)) }
 }
 
@@ -439,8 +435,7 @@ pub fn key_order_notice_rs(rel: *mut c_void, spec: *const c_char) -> Result<(), 
     )
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_key_order_notice(rel: *mut c_void, spec: *const c_char) {
+pub unsafe fn sift_tbl_key_order_notice(rel: *mut c_void, spec: *const c_char) {
     unsafe { tbl_pg_void(rel, || key_order_notice_rs(rel, spec)) };
 }
 

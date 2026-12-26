@@ -488,8 +488,7 @@ pub unsafe extern "C" fn sift_conn_scan_pairs(
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_probe_begin(
+pub unsafe fn sift_conn_probe_begin(
     cx: *mut HostMemCtx,
     parent: *mut c_void,
     key: i16,
@@ -568,8 +567,7 @@ pub unsafe extern "C" fn sift_conn_probe_close(s: *mut SiftConnProbeScanC) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| conn_probe_close_rs(s, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_probe_batch(
+pub unsafe fn sift_conn_probe_batch(
     p: *mut SiftConnProbeC,
     keys: *const i64,
     nulls: *const u64,

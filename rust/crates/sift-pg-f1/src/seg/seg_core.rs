@@ -600,12 +600,9 @@ pub unsafe extern "C" fn sift_cseg_unit_lower_bound(seg: *const SiftColSegmentC,
     lo
 }
 
-/// Pure C-ABI export for `sift_cseg_unit_of_sb`.
-///
 /// # Safety
 /// `seg` and `seg.sbdir` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 {
+pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 {
     // SAFETY: `seg` is valid.
     let s = unsafe { &*seg };
     if seg_is_keyed(&s.entry) {

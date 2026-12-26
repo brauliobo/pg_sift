@@ -313,12 +313,9 @@ unsafe fn aminsert_impl(
     Ok(())
 }
 
-/// Public C entrypoint `sift_col_batch_hook`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_batch_hook() {
+pub unsafe fn sift_col_batch_hook() {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, { batch_hook_impl() })
@@ -424,12 +421,9 @@ pub(crate) unsafe fn sift_rs_col_ends_rows(
     })
 }
 
-/// Public C entrypoint `sift_col_ends_rows`.
-///
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_ends_rows(heapoid: u32) -> bool {
+pub unsafe fn sift_col_ends_rows(heapoid: u32) -> bool {
     let mut yes = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -439,12 +433,9 @@ pub unsafe extern "C" fn sift_col_ends_rows(heapoid: u32) -> bool {
     yes
 }
 
-/// Public C entrypoint `sift_col_writing`.
-///
 /// # Safety
 /// Safe to call from single-threaded PG backend.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_writing() -> bool {
+pub unsafe fn sift_col_writing() -> bool {
     let b = unsafe { &*BATCH.0.get() };
     b.inserting || b.writes > 0 || b.updates > 0 || b.stmts > 0
 }

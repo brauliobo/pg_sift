@@ -455,8 +455,7 @@ pub unsafe extern "C" fn sift_col_list_has(list: *const c_char, name: *const c_c
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_key_attr(
+pub unsafe fn sift_rs_col_key_attr(
     heap: *mut c_void,
     hatt: i16,
     schema: *const SiftColSchema,
@@ -477,8 +476,7 @@ pub unsafe extern "C" fn sift_rs_col_key_attr(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_scope_key(
+pub unsafe fn sift_rs_col_scope_key(
     heap: *mut c_void,
     index: *mut c_void,
     build: bool,
@@ -512,8 +510,7 @@ pub unsafe extern "C" fn sift_rs_col_scope_key(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_auto_keys(
+pub unsafe fn sift_rs_col_auto_keys(
     heap: *mut c_void,
     index: *mut c_void,
     out: *mut bool,
@@ -583,8 +580,7 @@ pub unsafe extern "C" fn sift_rs_col_auto_keys(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_redecide_busy(
+pub unsafe fn sift_rs_col_redecide_busy(
     index: *mut c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -613,11 +609,7 @@ pub unsafe extern "C" fn sift_rs_col_redecide_busy(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_auto_redecide(
-    index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_auto_redecide(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_catalog_write_ok`.

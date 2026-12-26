@@ -140,8 +140,7 @@ pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int,
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_unit_rows(
+pub unsafe fn sift_rs_f1_unit_rows(
     unit: *mut SiftColUnitC,
     out: *mut c_int,
     err: *mut SiftErrBuf,
@@ -215,8 +214,7 @@ pub(crate) unsafe fn f1_unit_head_impl(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_unit_head(
+pub unsafe fn sift_rs_f1_unit_head(
     unit: *const SiftColUnitC,
     col: c_int,
     desc: bool,

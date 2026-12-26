@@ -155,8 +155,6 @@ static TABLE: F1Host = F1Host {
     #[cfg(feature = "host-pg")]
     sift_rs_r3_srun_range: crate::sys::crt::sortruns::sift_rs_r3_srun_range,
     #[cfg(feature = "host-pg")]
-    sift_srun_cur_next: crate::sys::crt::sortruns::sift_srun_cur_next,
-    #[cfg(feature = "host-pg")]
     sift_srun_cur_seek: crate::sys::crt::sortruns::sift_srun_cur_seek,
     #[cfg(feature = "host-pg")]
     sift_srun_init: crate::sys::crt::sortruns::sift_srun_init,
@@ -175,8 +173,6 @@ static TABLE: F1Host = F1Host {
     sift_rs_r3_sw_finish: crate::sys::crt::writer::sift_rs_r3_sw_finish,
     #[cfg(feature = "host-pg")]
     sift_rs_r3_sw_write: crate::sys::crt::writer::sift_rs_r3_sw_write,
-    #[cfg(feature = "host-pg")]
-    sift_sw_tell: crate::sys::crt::writer::sift_sw_tell,
     #[cfg(feature = "host-pg")]
     sift_dsm_unmap: crate::sys::csys::dsmreg_entry::sift_dsm_unmap,
     #[cfg(feature = "host-pg")]
@@ -255,19 +251,11 @@ static TABLE: F1Host = F1Host {
     #[cfg(feature = "host-pg")]
     sift_col_shred_leaf: crate::sys::root::col::jsonb::sift_col_shred_leaf,
     #[cfg(feature = "host-pg")]
-    sift_col_shred_nleaves: crate::sys::root::col::jsonb::sift_col_shred_nleaves,
-    #[cfg(feature = "host-pg")]
     sift_col_def_typid: crate::sys::root::col::types::sift_col_def_typid,
     #[cfg(feature = "host-pg")]
     sift_col_int_datum: crate::sys::root::col::types::sift_col_int_datum,
     #[cfg(feature = "host-pg")]
-    sift_col_is_array_type: crate::sys::root::col::types::sift_col_is_array_type,
-    #[cfg(feature = "host-pg")]
-    sift_col_key_numeric: crate::sys::root::col::types::sift_col_key_numeric,
-    #[cfg(feature = "host-pg")]
     sift_col_leaf_store: crate::sys::root::col::types::sift_col_leaf_store,
-    #[cfg(feature = "host-pg")]
-    sift_col_nan_numeric: crate::sys::root::col::types::sift_col_nan_numeric,
     #[cfg(feature = "host-pg")]
     sift_col_numeric_scale: crate::sys::root::col::types::sift_col_numeric_scale,
     #[cfg(feature = "host-pg")]

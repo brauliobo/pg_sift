@@ -111,8 +111,7 @@ fn slot_own_rs(sl: *mut c_void, p: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rec_flag(
+pub unsafe fn sift_tbl_rec_flag(
     rel: *mut c_void,
     st: *mut c_void,
     tid: *mut CItemPointerData,

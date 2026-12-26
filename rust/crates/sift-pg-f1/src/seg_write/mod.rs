@@ -488,8 +488,7 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
 ///
 /// # Safety
 /// `w`, `spec`, and `err` must be valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colw_set_preagg(
+pub unsafe fn sift_rs_colw_set_preagg(
     w: *mut ColSegWriter,
     spec: *const SiftCPaggSpecC,
     err: *mut SiftErrBuf,
@@ -623,8 +622,7 @@ pub unsafe extern "C" fn sift_rs_colw_set_preagg(
 ///
 /// # Safety
 /// `w`, `cut` (for `ncut` elements), and `err` must be valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colw_set_keyed(
+pub unsafe fn sift_rs_colw_set_keyed(
     w: *mut ColSegWriter,
     aim_rows: u32,
     cut: *const c_int,
@@ -686,11 +684,7 @@ pub unsafe extern "C" fn sift_rs_colw_set_keyed(
 ///
 /// # Safety
 /// `w` and `err` must be valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colw_set_arrival(
-    w: *mut ColSegWriter,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_colw_set_arrival(w: *mut ColSegWriter, err: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: caller guarantees valid `w`.
         let w = unsafe { &mut *w };
@@ -708,8 +702,7 @@ pub unsafe extern "C" fn sift_rs_colw_set_arrival(
 ///
 /// # Safety
 /// `w`, `fill` (if non-null), and `err` must be valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colw_set_fill(
+pub unsafe fn sift_rs_colw_set_fill(
     w: *mut ColSegWriter,
     fill: *mut SiftColFillC,
     err: *mut SiftErrBuf,
@@ -733,8 +726,7 @@ pub unsafe extern "C" fn sift_rs_colw_set_fill(
 ///
 /// # Safety
 /// `w`, `b`, and `err` must be valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colw_add(
+pub unsafe fn sift_rs_colw_add(
     w: *mut ColSegWriter,
     b: *const SiftColBatchC,
     err: *mut SiftErrBuf,

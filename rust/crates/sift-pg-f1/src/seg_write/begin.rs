@@ -33,8 +33,7 @@ unsafe extern "C" fn colw_drop_cb(ptr: *mut c_void) {
 ///
 /// # Safety
 /// `wt`, `schema`, `pol` (if non-null), `parent`, `out`, and `err` must be valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colw_begin(
+pub unsafe fn sift_rs_colw_begin(
     wt: *mut c_void,
     seg_gen: u64,
     schema: *const SiftColSchema,

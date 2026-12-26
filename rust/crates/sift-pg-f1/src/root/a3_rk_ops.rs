@@ -337,14 +337,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
         ) {
             let sl = unsafe { crate::guard::opt_slice(shared_keys, nshared.max(0) as usize) };
             for &kk in sl {
-                if !unsafe { own_tomb_entry(log, kk) } {
-                    let mut r_da = SiftF1APgReq::sub(8)
-                        .i(2, 5)
-                        .p(0, dead)
-                        .u64v(0, kk)
-                        .b(0, true);
-                    unsafe { call3(17, &mut r_da)? };
-                }
+                unsafe { add_dead_key(log, dead, kk)? };
             }
             let mut r_de = SiftF1APgReq::sub(8).i(2, 5).p(0, dead);
             unsafe { call3(17, &mut r_de)? };
@@ -357,18 +350,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
         dead_share_begin_impl()?;
     }
 
-    let mut r_op = SiftF1APgReq::sub(3).u(0, uoid).i(2, ACCESS_SHARE_LOCK);
-    unsafe { call3(8, &mut r_op)? };
-    let uidx = r_op.p[0];
-    let umeta = unsafe { rel_meta_info(uidx)? };
-    let intype = umeta.opcintype0;
-    let (opf0, coll0) = unsafe { (*umeta.opfamily, *umeta.indcollation) };
-    let mut r_opc = SiftF1APgReq::sub(13)
-        .u(0, opf0)
-        .u(2, intype)
-        .i(2, BTEQUAL_STRAT);
-    unsafe { call3(2, &mut r_opc)? };
-    let eq = r_opc.u32s[1];
+    let (uidx, intype, coll0, eq) = unsafe { open_unique_index(uoid)? };
 
     let mut r_drt = SiftF1APgReq::sub(3);
     unsafe { call3(20, &mut r_drt)? };
@@ -380,13 +362,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
         snap = r_sn.p[1];
     }
 
-    let mut r_bs = SiftF1APgReq::sub(4)
-        .p(0, dk.heap)
-        .p(1, uidx)
-        .p(2, snap)
-        .i(2, 1);
-    unsafe { call3(20, &mut r_bs)? };
-    let scan = r_bs.p[3];
+    let (scan, _) = unsafe { begin_unique_scan(dk.heap, uidx, snap)? };
     let fetch = if !dead.is_null() {
         let mut r_fb = SiftF1APgReq::sub(8).p(0, dk.heap);
         unsafe { call3(20, &mut r_fb)? };
@@ -510,14 +486,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                             continue;
                         }
                         let kk = tid_to_key(tblk, toff);
-                        if !unsafe { own_tomb_entry(log, kk) } {
-                            let mut r_da = SiftF1APgReq::sub(8)
-                                .i(2, 5)
-                                .p(0, dead)
-                                .u64v(0, kk)
-                                .b(0, true);
-                            unsafe { call3(17, &mut r_da)? };
-                        }
+                        unsafe { add_dead_key(log, dead, kk)? };
                         if keep && !dead_share_push_impl(kk) {
                             keep = false;
                         }
@@ -558,4 +527,48 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
     let mut r_cl = SiftF1APgReq::sub(6).p(0, uidx).i(2, NO_LOCK);
     unsafe { call3_infallible(8, &mut r_cl) };
     loop_res
+}
+
+unsafe fn add_dead_key(log: *mut c_void, dead: *mut c_void, kk: u64) -> Result<(), SiftError> {
+    if !unsafe { own_tomb_entry(log, kk) } {
+        let mut r_da = SiftF1APgReq::sub(8)
+            .i(2, 5)
+            .p(0, dead)
+            .u64v(0, kk)
+            .b(0, true);
+        unsafe { call3(17, &mut r_da)? };
+    }
+    Ok(())
+}
+
+pub(super) unsafe fn open_unique_index(
+    uoid: u32,
+) -> Result<(*mut c_void, u32, u32, u32), SiftError> {
+    let mut r_op = SiftF1APgReq::sub(3).u(0, uoid).i(2, ACCESS_SHARE_LOCK);
+    unsafe { call3(8, &mut r_op)? };
+    let uidx = r_op.p[0];
+    let umeta = unsafe { rel_meta_info(uidx)? };
+    let intype = umeta.opcintype0;
+    let (opf0, coll0) = unsafe { (*umeta.opfamily, *umeta.indcollation) };
+    let mut r_opc = SiftF1APgReq::sub(13)
+        .u(0, opf0)
+        .u(2, intype)
+        .i(2, BTEQUAL_STRAT);
+    unsafe { call3(2, &mut r_opc)? };
+    let eq = r_opc.u32s[1];
+    Ok((uidx, intype, coll0, eq))
+}
+
+pub(super) unsafe fn begin_unique_scan(
+    heap: *mut c_void,
+    uidx: *mut c_void,
+    snap: *mut c_void,
+) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let mut r_bs = SiftF1APgReq::sub(4)
+        .p(0, heap)
+        .p(1, uidx)
+        .p(2, snap)
+        .i(2, 1);
+    unsafe { call3(20, &mut r_bs)? };
+    Ok((r_bs.p[3], r_bs.p[4]))
 }

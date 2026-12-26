@@ -118,8 +118,7 @@ fn child_holds(l: &SiftSrcLeafC, typ: c_int, kind: bool) -> bool {
 ///
 /// # Safety
 /// `lay`, `child_leaf`, `child_type`, `out` must be valid pointers; `child_kind` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_elem_spec(
+pub unsafe fn sift_f1_elem_spec(
     lay: *const SiftSrcLayoutC,
     group_leaf: c_int,
     nchild: c_int,
@@ -173,8 +172,7 @@ pub unsafe extern "C" fn sift_f1_elem_spec(
 ///
 /// # Safety
 /// `lay` and `out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_image_spec(
+pub unsafe fn sift_f1_image_spec(
     lay: *const SiftSrcLayoutC,
     leaf: c_int,
     kind: u32,
@@ -217,8 +215,7 @@ pub unsafe extern "C" fn sift_f1_image_spec(
 ///
 /// # Safety
 /// `base` must be a valid `SiftF1Src*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_source_units(base: *const c_void) -> u64 {
+pub unsafe fn sift_f1_source_units(base: *const c_void) -> u64 {
     // SAFETY: `base` points to a valid `SiftF1Src`.
     unsafe { (*(base as *const SiftF1SrcC)).units_read }
 }

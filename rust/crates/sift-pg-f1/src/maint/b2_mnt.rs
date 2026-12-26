@@ -306,7 +306,7 @@ pub(crate) unsafe fn maint_floor_rows_rs(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let floor = sift_col_unit_floor.load(core::sync::atomic::Ordering::Relaxed);
-    let (_, qc) = crate::f1_cpg_q!(b2_q, 22, p[0] = index);
+    let qc = unsafe { crate::leaf::helpers::maintenance_index_info(index) };
     if floor == 0
         || !qc.b[0]
         || qc.b[1]

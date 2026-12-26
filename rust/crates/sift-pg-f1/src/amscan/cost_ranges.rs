@@ -430,9 +430,8 @@ fn compute_point_kept(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_col_amcostestimate(
+pub unsafe fn sift_rs_col_amcostestimate(
     root: *mut c_void,
     path: *mut c_void,
     loop_count: f64,
@@ -597,8 +596,7 @@ pub unsafe extern "C" fn sift_rs_col_amcostestimate(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_add_ordered_paths(
+pub unsafe fn sift_rs_col_add_ordered_paths(
     root: *mut c_void,
     rel: *mut c_void,
     err: *mut SiftErrBuf,

@@ -476,12 +476,11 @@ fn raise_damage_op(
     let mut a = SiftF1PgArgs::default();
     a.p[0] = rel;
     a.p[1] = cm.as_ptr().cast_mut().cast();
-    a.p[2] = cd
-        .as_ref()
-        .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
-    a.p[3] = ch
-        .as_ref()
-        .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
+    for (slot, text) in a.p[2..4].iter_mut().zip([&cd, &ch]) {
+        *slot = text
+            .as_ref()
+            .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
+    }
     a.n[0] = n0;
     pg_op(13, &mut a, err)
 }

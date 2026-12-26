@@ -41,13 +41,11 @@ pub unsafe extern "C" fn sift_maint_file_is_new(rel: *mut c_void) -> bool {
     sift_f1s_rel_file_is_new(rel)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_cut_nowait(on: bool) {
+pub fn sift_maint_cut_nowait(on: bool) {
     CUT_NOWAIT.with(|c| c.set(on));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_cut_lock_busy() -> bool {
+pub fn sift_maint_cut_lock_busy() -> bool {
     CUT_BUSY.with(Cell::get)
 }
 
@@ -59,8 +57,7 @@ pub extern "C" fn sift_maint_online_fallback(on: bool) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_space_worth(blocks: i64, nblocks: u32) -> bool {
+pub fn sift_maint_space_worth(blocks: i64, nblocks: u32) -> bool {
     worth(blocks, nblocks)
 }
 

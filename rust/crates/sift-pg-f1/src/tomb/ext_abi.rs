@@ -28,8 +28,7 @@ use crate::tomb::rewrite::{
     tomb_append_seg_rs, tomb_jdir_append_rs, tomb_lock_seg_rs, tomb_prep_rs,
 };
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tomb_table_count(
+pub unsafe fn tomb_table_count(
     rel: *mut c_void,
     e: *const CSiftSegEntry,
     t: *const CSiftTombLog,
@@ -44,8 +43,7 @@ pub unsafe extern "C" fn tomb_table_count(
     ok
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tomb_read_page(
+pub unsafe fn tomb_read_page(
     rel: *mut c_void,
     generation: u64,
     blk: u32,
@@ -61,8 +59,7 @@ pub unsafe extern "C" fn tomb_read_page(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tomb_journal_dir_init_page(p: *mut u8, v2: bool) {
+pub unsafe fn tomb_journal_dir_init_page(p: *mut u8, v2: bool) {
     tomb_jdir_init_page_rs(p, v2);
 }
 
@@ -328,8 +325,7 @@ pub(crate) unsafe fn tomb_peek_keys_rs(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_peek_keys(
+pub unsafe fn sift_tomb_peek_keys(
     rel: *mut c_void,
     dir: *const CSiftDirSnapshot,
     k: *mut CSiftTombKeys,

@@ -31,15 +31,14 @@ use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::host::{sift_keymap_hold, sift_keymap_member_hash, sift_keymap_release};
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
 use crate::root::a3_ops::{
-    call3_infallible, cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete, rel_meta_info, xid_op,
+    call3_infallible, cur_mcxt, mcxt_create, mcxt_delete, rel_meta_info, xid_op,
 };
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tomblog::col_log_impl;
 use crate::table::col::api::SiftColDef;
-use crate::tomb::abi::{CSiftTombKeyWalk, CSiftTombKeys, CSiftTombLog};
+use crate::tomb::abi::{CSiftTombKeyWalk, CSiftTombLog};
 use crate::tomb::entry::sift_xid_state;
-use crate::tomb::ext_abi::tomb_peek_keys_rs;
 use crate::tomb::iter::{sift_rs_f1_tomb_key_begin, sift_rs_f1_tomb_key_next, sift_tomb_key_end};
 use crate::tomb::journal::{CSiftJournalWalk, sift_rs_f1_journal_begin, sift_rs_f1_journal_next};
 use crate::track::track::sift_rs_col_track_ok_log;
@@ -146,18 +145,7 @@ pub(crate) unsafe fn sift_r3_conn_gen_of(
         unsafe { sift_errctx_push(&mut ctx, im.oid) };
         let inner = (|| -> Result<(), SiftError> {
             tombs_flush_impl()?;
-            let (snap, _, _, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
-            let mut k = CSiftTombKeys::default();
-            let mut n = 0u64;
-            let mut cov = false;
-            let mut eb2 = SiftErrBuf::zeroed();
-            let st = unsafe {
-                tomb_peek_keys_rs(index, snap.cast(), &mut k, &mut n, &mut cov, &mut eb2)
-            };
-            if !snap.is_null() {
-                unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
-            }
-            check_host_st(st, &eb2)?;
+            let (k, n, cov) = unsafe { super::pg_conn_ops::peek_keys(index)? };
             unsafe {
                 *gen_out = SiftConnGenC {
                     lineage: k.lineage,
@@ -442,13 +430,11 @@ pub unsafe extern "C" fn sift_conn_resolve(heap: *mut c_void, index: *mut c_void
     unsafe { pg_rs_call(index, |eb| sift_rs_conn_lifecycle(0, heap, index, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_start(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_conn_start(heap: *mut c_void, index: *mut c_void) {
     unsafe { pg_rs_call(index, |eb| sift_rs_conn_lifecycle(1, heap, index, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_alter(index: *mut c_void) {
+pub unsafe fn sift_conn_alter(index: *mut c_void) {
     unsafe {
         pg_rs_call(index, |eb| {
             sift_rs_conn_lifecycle(2, ptr::null_mut(), index, eb)
@@ -474,8 +460,7 @@ pub unsafe extern "C" fn sift_conn_leaves(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_find(
+pub unsafe fn sift_conn_find(
     heap: *mut c_void,
     index: *mut c_void,
     fk: i16,
@@ -564,8 +549,7 @@ pub unsafe extern "C" fn sift_conn_take(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_gen(index: *mut c_void, gen_out: *mut SiftConnGenC) -> bool {
+pub unsafe fn sift_conn_gen(index: *mut c_void, gen_out: *mut SiftConnGenC) -> bool {
     let mut out = false;
     unsafe { pg_rs_call(index, |eb| sift_rs_conn_gen(index, gen_out, &mut out, eb)) };
     out

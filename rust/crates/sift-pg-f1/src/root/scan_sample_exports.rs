@@ -24,8 +24,7 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 
 /// # Safety
 /// `set[..slots]` and `seen` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_kc_cube_set_insert(
+pub unsafe fn sift_rs_kc_cube_set_insert(
     set: *mut u64,
     slots: u32,
     seen: *mut u32,
@@ -73,13 +72,7 @@ pub(crate) unsafe fn sift_rs_kc_rows_pair_count(
 
 /// # Safety
 /// `slot[..nslots]` and `n` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_kc_arr_set_add(
-    slot: *mut u64,
-    nslots: u64,
-    n: *mut u64,
-    h: u64,
-) -> bool {
+pub unsafe fn sift_rs_kc_arr_set_add(slot: *mut u64, nslots: u64, n: *mut u64, h: u64) -> bool {
     if slot.is_null() || n.is_null() || nslots == 0 {
         return false;
     }
@@ -96,8 +89,7 @@ pub unsafe extern "C" fn sift_rs_kc_arr_set_add(
 
 /// # Safety
 /// `before[..nb]` and `after[..na]` must be readable when positive.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_rollup_new_gen(
+pub unsafe fn sift_rs_col_rollup_new_gen(
     before: *const SiftSegEntry,
     nb: c_int,
     after: *const SiftSegEntry,
@@ -164,8 +156,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_drop_busy(
 
 /// # Safety
 /// `worker_db[..max_w]`, `last_launch[..max_w]`, and `nworkers_io` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_rollup_release_worker(
+pub unsafe fn sift_rs_col_rollup_release_worker(
     worker_db: *mut u32,
     last_launch: *mut i64,
     nworkers_io: *mut c_int,
@@ -191,15 +182,13 @@ pub unsafe extern "C" fn sift_rs_col_rollup_release_worker(
 
 /* ---- f1_engine/{pg_preagg_a.c,pg_preagg_b.c,pg_misc_a.c} ---- */
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_eng_cal_bin_cells(status: c_int, stride_us: i64, origin: i64) -> c_int {
+pub fn sift_rs_eng_cal_bin_cells(status: c_int, stride_us: i64, origin: i64) -> c_int {
     cal_bin_cells(status, stride_us, origin)
 }
 
 /// # Safety
 /// `name` must be null or a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_eng_pred_cmp_op_name(name: *const c_char) -> c_int {
+pub unsafe fn sift_rs_eng_pred_cmp_op_name(name: *const c_char) -> c_int {
     if name.is_null() {
         return 0;
     }
@@ -209,8 +198,7 @@ pub unsafe extern "C" fn sift_rs_eng_pred_cmp_op_name(name: *const c_char) -> c_
 
 /// # Safety
 /// `name` must be null or a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_eng_dc_cmp_op(name: *const c_char, is_c_collate: bool) -> c_int {
+pub unsafe fn sift_rs_eng_dc_cmp_op(name: *const c_char, is_c_collate: bool) -> c_int {
     if name.is_null() {
         return 0;
     }
@@ -242,8 +230,7 @@ pub unsafe extern "C" fn sift_rs_eng_filter_json_types(
 
 /// # Safety
 /// `bits[..nw]` readable; `jtag[..nrow]` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_eng_scatter_json_tag(
+pub unsafe fn sift_rs_eng_scatter_json_tag(
     bits: *const u64,
     nw: u32,
     jtag: *mut u8,
@@ -262,12 +249,7 @@ pub unsafe extern "C" fn sift_rs_eng_scatter_json_tag(
 
 /// # Safety
 /// `mask[..words]` writable; `prev_mask` null or readable for `words` words.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_eng_init_batch_mask(
-    mask: *mut u64,
-    n: c_int,
-    prev_mask: *const u64,
-) {
+pub unsafe fn sift_rs_eng_init_batch_mask(mask: *mut u64, n: c_int, prev_mask: *const u64) {
     let nu = n.max(0) as usize;
     let words = nu.div_ceil(64);
     // SAFETY: `mask[..words]` writable; optional `prev_mask[..words]` readable.

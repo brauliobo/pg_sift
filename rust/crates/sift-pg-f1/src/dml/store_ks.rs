@@ -9,16 +9,15 @@ use crate::dml::common::host_alloc_in;
 
 /// C-ABI `SiftChainRef` matching `src/core/f1/page.h` (64 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct CSiftChainRef {
     pub blk: u32,
     pub n: u16,
-    pub flags: u16,
+    pub at: u16,
     pub generation: u64,
     pub lineage: u64,
     pub lo: [u8; SIFT_BOUND_BYTES],
 }
-
 const _: () = assert!(size_of::<CSiftChainRef>() == 64);
 const _: () = assert!(offset_of!(CSiftChainRef, blk) == 0);
 const _: () = assert!(offset_of!(CSiftChainRef, n) == 4);

@@ -460,7 +460,6 @@ pub unsafe fn sift_rs_test_part_bounds(
 ///
 /// # Safety
 /// `a[..na]` and `offmask[..5]` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_page_tombs(
     a: *const SiftTombC,
     na: u32,
@@ -501,7 +500,6 @@ pub unsafe extern "C" fn sift_rs_test_page_tombs(
 ///
 /// # Safety
 /// `all[..n]` must be writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_sort_tombs_by_seq(all: *mut SiftTombC, n: u32) {
     if all.is_null() || n < 2 {
         return;

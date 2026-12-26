@@ -19,7 +19,6 @@ use crate::conn::pg_ops::{
     conn_probe_codec_rs, conn_probe_key_rs, conn_probe_open_rs, conn_probe_reads_rs,
     conn_scan_pairs_rs, conn_slot_code_rs, sift_conn_rows_of,
 };
-use crate::leaf::leaf_b1::b1_q;
 use crate::leaf::leaf_b2::{b2_op, b2_q, pg_sqlstate};
 use crate::leaf::leaf_b3::{b3_op, b3_q};
 use crate::scan::point_scope::sift_scope_pairs_distinct;
@@ -108,7 +107,7 @@ unsafe fn sc_leads(bt: u32, att: i16, err: *mut SiftErrBuf) -> Result<bool, Sift
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    let (_, kq) = crate::f1_cpg_q!(b1_q, 5, p[0] = rel, i[0] = 0);
+    let (_, kq) = unsafe { crate::leaf::helpers::index_attribute(rel, 0) };
     let first_att = kq.i[0] as i16;
     unsafe { sift_cpg_index_close(rel, NO_LOCK) };
     Ok(first_att == att)
@@ -438,7 +437,7 @@ pub(crate) unsafe fn r3_c_scope_columns_try(
     let sc = crate::f1_cpg_try!(b3_op, 95, err, i[0] = 9, p[0] = index);
     let sp = sc.u[0] as usize as *const SiftScopeSpecsC;
     let scope = unsafe { sc_ord(sp, key_name) };
-    let (_, nq) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
+    let (_, nq) = unsafe { crate::leaf::helpers::index_attribute(index, 0) };
     let natts = nq.i[2] as c_int;
     let rc = crate::f1_cpg_try!(b2_op, 117, err, p[0] = index, b[0] = false);
     let schema = rc.p[1].cast::<SiftColSchema>();

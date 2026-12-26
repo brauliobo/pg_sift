@@ -21,9 +21,9 @@ use crate::conn::SiftConnSpecC;
 use crate::conn::conn_driver::sift_rs_conn_enable;
 use crate::conn::decl::sift_conn_integer_type;
 use crate::conn::pg_conn_ops::{
-    SiftDependEdgeC, SiftDependScanC, check_key, conn_children_vec, conn_depend_impl,
-    conn_index_column_impl, conn_rel_info, conn_relation_oid_impl, conn_specs_impl, conn_text_impl,
-    has_sift_index, journal_lineage, journal_make, opt_connect, quote_ident,
+    SiftDependScanC, check_key, conn_children_vec, conn_depend_impl, conn_index_column_impl,
+    conn_rel_info, conn_relation_oid_impl, conn_specs_impl, conn_text_impl, has_sift_index,
+    journal_lineage, journal_make, opt_connect, quote_ident,
 };
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::root::a3_ops::{
@@ -155,17 +155,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_conn_op(
                 unsafe { f1a2_try(1, &mut rb)? };
                 let mut stale = Vec::new();
                 let scan_res = (|| -> Result<(), SiftError> {
-                    let mut e = SiftDependEdgeC::default();
-                    loop {
-                        let mut rn = SiftF1APgReq::sub(0)
-                            .i(1, 2)
-                            .i(2, 1)
-                            .p(0, ptr::from_mut(&mut scan).cast())
-                            .p(1, ptr::from_mut(&mut e).cast());
-                        unsafe { f1a2_try(1, &mut rn)? };
-                        if !rn.b[0] {
-                            break;
-                        }
+                    while let Some(e) = unsafe { scan.next_edge()? } {
                         if e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && !keep.contains(&e.rel)
                         {
                             let mut rci =
@@ -412,29 +402,19 @@ pub(crate) unsafe extern "C" fn sift_cpg_conn_op(
                         let pm = unsafe { rel_meta_info(parent)? };
                         let s = unsafe { palloc_cur(size_of::<SiftConnSpecC>(), true)? }
                             .cast::<SiftConnSpecC>();
-                        let mut ran1 = SiftF1APgReq::sub(1)
-                            .u(0, hm.oid)
-                            .i(2, i32::from(fkatt))
-                            .b(0, false);
-                        unsafe { call3(2, &mut ran1)? };
-                        let mut ran2 = SiftF1APgReq::sub(1)
-                            .u(0, pm.oid)
-                            .i(2, i32::from(key))
-                            .b(0, false);
-                        unsafe { call3(2, &mut ran2)? };
+                        let fk = unsafe { crate::root::a3_ops::attribute_name(hm.oid, fkatt)? };
+                        let parent_key =
+                            unsafe { crate::root::a3_ops::attribute_name(pm.oid, key)? };
                         let pschema = if pm.nsp == hm.nsp {
                             ptr::null_mut()
                         } else {
-                            let mut rnm =
-                                SiftF1APgReq::sub(0).i(1, 3).i(2, 5).u(0, pm.nsp).b(0, true);
-                            unsafe { f1a2_try(1, &mut rnm)? };
-                            rnm.p[1].cast()
+                            unsafe { super::pg_conn_ops::namespace_name(pm.nsp)? }.cast()
                         };
                         unsafe {
-                            (*s).fk = ran1.p[1].cast();
+                            (*s).fk = fk.cast();
                             (*s).parent_schema = pschema;
                             (*s).parent_table = pstrdup(pm.name)?;
-                            (*s).parent_key = ran2.p[1].cast();
+                            (*s).parent_key = parent_key.cast();
                             c.p[4] = s.cast();
                             c.p[5] = conn_text_impl(&*s)?.cast();
                         }
@@ -709,9 +689,7 @@ pub(crate) unsafe fn conn_build_impl(
     Ok(())
 }
 
-/// Public C entrypoint `sift_conn_build`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_build(heap: *mut c_void, index: *mut c_void) {
+pub unsafe fn sift_conn_build(heap: *mut c_void, index: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, { conn_build_impl(heap, index) })

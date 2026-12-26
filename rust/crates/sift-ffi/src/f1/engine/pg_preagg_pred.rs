@@ -171,23 +171,9 @@ unsafe fn leaf_pred_of(
         return Ok(true);
     }
     if tag == TAG_OP_EXPR && unsafe { list_len(ni.p[1]) } == 2 {
-        let a0 = unsafe { list_nth_ptr(ni.p[1], 0) };
-        let a1 = unsafe { list_nth_ptr(ni.p[1], 1) };
-        let mut vi = SiftF1APgReq::sub(1).i(1, 0).p(0, a0);
-        let mut ki = SiftF1APgReq::sub(1).i(1, 0).p(0, a1);
-        unsafe {
-            call1_infallible(1, &mut vi);
-            call1_infallible(1, &mut ki);
-        }
-        if vi.i32s[2] != TAG_VAR
-            || vi.i32s[3] != 1
-            || vi.i32s[5] != 0
-            || vi.i32s[4] <= 0
-            || ki.i32s[2] != TAG_CONST
-            || ki.b[0]
-        {
+        let Some((vi, ki)) = (unsafe { comparison_args(ni.p[1]) }) else {
             return Ok(false);
-        }
+        };
         let op = unsafe { pred_cmp_op(ni.u32s[0])? };
         let l = unsafe { pred_qual_leaf(host, lay, vi.i32s[4])? };
         if op == 0 || l.is_null() {
@@ -234,23 +220,9 @@ unsafe fn leaf_pred_of(
         {
             return Ok(false);
         }
-        let a0 = unsafe { list_nth_ptr(ni.p[1], 0) };
-        let a1 = unsafe { list_nth_ptr(ni.p[1], 1) };
-        let mut vi = SiftF1APgReq::sub(1).i(1, 0).p(0, a0);
-        let mut ki = SiftF1APgReq::sub(1).i(1, 0).p(0, a1);
-        unsafe {
-            call1_infallible(1, &mut vi);
-            call1_infallible(1, &mut ki);
-        }
-        if vi.i32s[2] != TAG_VAR
-            || vi.i32s[3] != 1
-            || vi.i32s[5] != 0
-            || vi.i32s[4] <= 0
-            || ki.i32s[2] != TAG_CONST
-            || ki.b[0]
-        {
+        let Some((vi, ki)) = (unsafe { comparison_args(ni.p[1]) }) else {
             return Ok(false);
-        }
+        };
         let l = unsafe { pred_qual_leaf(host, lay, vi.i32s[4])? };
         if l.is_null() {
             return Ok(false);
@@ -391,23 +363,11 @@ unsafe fn pred_and_of(
     if !(ni.i32s[2] == TAG_BOOL_EXPR && ni.b[0]) {
         return unsafe { leaf_pred_of(host, lay, clause, p) };
     }
-    let args = ni.p[1];
-    let n = unsafe { list_len(args) } as usize;
-    let kids =
-        unsafe { palloc_cur(n.max(1) * size_of::<SiftF1PredC>(), true)? }.cast::<SiftF1PredC>();
-    *p = unsafe { MaybeUninit::zeroed().assume_init() };
-    p.kind = F1P_AND;
-    p.kid = kids;
-    for i in 0..n {
-        let arg = unsafe { list_nth_ptr(args, i as i32) };
-        let k = unsafe { &mut *kids.add(i) };
-        p.n += 1;
-        if !unsafe { leaf_pred_of(host, lay, arg, k)? } || k.leaf != unsafe { (*kids).leaf } {
-            return Ok(false);
-        }
+    unsafe {
+        compound_pred(ni.p[1], p, F1P_AND, |arg, k| {
+            leaf_pred_of(host, lay, arg, k)
+        })
     }
-    p.leaf = unsafe { (*kids).leaf };
-    Ok(true)
 }
 
 pub(crate) unsafe fn pred_of_impl(
@@ -428,23 +388,7 @@ pub(crate) unsafe fn pred_of_impl(
             leaf_pred_of(host, lay, clause, p)? || cal_pred_of(host, lay, clause, p)?
         });
     }
-    let args = ni.p[1];
-    let n = unsafe { list_len(args) } as usize;
-    let kids =
-        unsafe { palloc_cur(n.max(1) * size_of::<SiftF1PredC>(), true)? }.cast::<SiftF1PredC>();
-    *p = unsafe { MaybeUninit::zeroed().assume_init() };
-    p.kind = F1P_OR;
-    p.kid = kids;
-    for i in 0..n {
-        let arg = unsafe { list_nth_ptr(args, i as i32) };
-        let k = unsafe { &mut *kids.add(i) };
-        p.n += 1;
-        if !unsafe { pred_and_of(host, lay, arg, k)? } || k.leaf != unsafe { (*kids).leaf } {
-            return Ok(false);
-        }
-    }
-    p.leaf = unsafe { (*kids).leaf };
-    Ok(true)
+    unsafe { compound_pred(ni.p[1], p, F1P_OR, |arg, k| pred_and_of(host, lay, arg, k)) }
 }
 
 #[unsafe(no_mangle)]
@@ -618,4 +562,54 @@ pub unsafe extern "C" fn sift_f1_zone_tests(
         });
     }
     out
+}
+
+pub(super) unsafe fn binary_args(args: *mut c_void) -> (SiftF1APgReq, SiftF1APgReq) {
+    let a0 = unsafe { list_nth_ptr(args, 0) };
+    let a1 = unsafe { list_nth_ptr(args, 1) };
+    let mut vi = SiftF1APgReq::sub(1).i(1, 0).p(0, a0);
+    let mut ki = SiftF1APgReq::sub(1).i(1, 0).p(0, a1);
+    unsafe {
+        call1_infallible(1, &mut vi);
+        call1_infallible(1, &mut ki);
+    }
+    (vi, ki)
+}
+
+unsafe fn comparison_args(args: *mut c_void) -> Option<(SiftF1APgReq, SiftF1APgReq)> {
+    let (vi, ki) = unsafe { binary_args(args) };
+    if vi.i32s[2] != TAG_VAR
+        || vi.i32s[3] != 1
+        || vi.i32s[5] != 0
+        || vi.i32s[4] <= 0
+        || ki.i32s[2] != TAG_CONST
+        || ki.b[0]
+    {
+        return None;
+    }
+    Some((vi, ki))
+}
+
+unsafe fn compound_pred(
+    args: *mut c_void,
+    p: &mut SiftF1PredC,
+    kind: c_int,
+    mut child: impl FnMut(*mut c_void, &mut SiftF1PredC) -> Result<bool, SiftError>,
+) -> Result<bool, SiftError> {
+    let n = unsafe { list_len(args) } as usize;
+    let kids =
+        unsafe { palloc_cur(n.max(1) * size_of::<SiftF1PredC>(), true)? }.cast::<SiftF1PredC>();
+    *p = unsafe { MaybeUninit::zeroed().assume_init() };
+    p.kind = kind;
+    p.kid = kids;
+    for i in 0..n {
+        let arg = unsafe { list_nth_ptr(args, i as i32) };
+        let k = unsafe { &mut *kids.add(i) };
+        p.n += 1;
+        if !child(arg, k)? || k.leaf != unsafe { (*kids).leaf } {
+            return Ok(false);
+        }
+    }
+    p.leaf = unsafe { (*kids).leaf };
+    Ok(true)
 }

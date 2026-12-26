@@ -49,8 +49,7 @@ pub unsafe fn sift_rs_cseg_dict_stored(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_dict_load(
+pub unsafe fn sift_rs_dict_load(
     seg: *mut SiftColSegmentC,
     col: c_int,
     mcxt: *mut HostMemCtx,
@@ -181,8 +180,7 @@ pub unsafe fn sift_rs_cseg_dict_stream(
 ///
 /// # Safety
 /// `seg` and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_dict_release(
+pub unsafe fn sift_rs_cseg_dict_release(
     seg: *mut SiftColSegmentC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -300,8 +298,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_lazy(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_lazy_get(
+pub unsafe fn sift_rs_lazy_get(
     gctx: *const c_void,
     code: u32,
     len: *mut u32,
@@ -331,8 +328,7 @@ pub unsafe extern "C" fn sift_rs_lazy_get(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_dict_full(
+pub unsafe fn sift_rs_col_dict_full(
     gctx: *const c_void,
     self_view: *mut SiftColDictC,
     err: *mut SiftErrBuf,

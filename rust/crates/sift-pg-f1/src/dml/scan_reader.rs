@@ -26,7 +26,7 @@ const ANALYZE_ROWS_PER_TARGET: f64 = 4.0;
 const WIN_MIN_ROWS: u32 = 256;
 const WIN_SHARE: u64 = 2;
 const WIN_ROW_BYTES: u64 = 24;
-pub(crate) const SIFT_COL_UNIT_MAX_ROWS: u32 = 74_496;
+pub(crate) use crate::consts::SIFT_COL_UNIT_MAX_ROWS;
 
 pub const BUILD_SKIP: i32 = 0;
 pub const BUILD_LIVE: i32 = 1;

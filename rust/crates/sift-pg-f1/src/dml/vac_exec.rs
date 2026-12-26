@@ -954,12 +954,10 @@ fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> 
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_maint_worker_main(main_arg: usize) {
     unsafe { tbl_pg_void(ptr::null_mut(), || maint_worker_rs(main_arg, false)) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_settle_worker_main(main_arg: usize) {
     unsafe { tbl_pg_void(ptr::null_mut(), || maint_worker_rs(main_arg, true)) };
 }

@@ -393,8 +393,7 @@ pub(crate) unsafe fn insp_long_words_rs(
     SiftStatus::Ok
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cut_say_truncated(
+pub unsafe fn sift_cut_say_truncated(
     rel: *mut c_void,
     what: *const c_char,
     elevel: c_int,
@@ -404,13 +403,11 @@ pub unsafe extern "C" fn sift_cut_say_truncated(
     cut_say_truncated_rs(rel, what, elevel, freed, online);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cut_say_relocated(rel: *mut c_void, elevel: c_int, bytes: u64) {
+pub unsafe fn sift_cut_say_relocated(rel: *mut c_void, elevel: c_int, bytes: u64) {
     cut_say_relocated_rs(rel, elevel, bytes);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cut_say_skipped(
+pub unsafe fn sift_cut_say_skipped(
     rel: *mut c_void,
     what: *const c_char,
     elevel: c_int,

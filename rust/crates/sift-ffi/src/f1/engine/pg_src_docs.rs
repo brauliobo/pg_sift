@@ -247,21 +247,7 @@ unsafe fn fetch_types(
     if rows.is_empty() {
         return Ok(());
     }
-    let mut tids = [CItemPointerData {
-        bi_hi: 0,
-        bi_lo: 0,
-        ip_posid: 0,
-    }; SIFT_VEC_LEN];
-    let mut rt = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 15)
-        .p(0, s.rd.cast_mut())
-        .p(1, s.src)
-        .p(2, ptr::addr_of_mut!(s.unit).cast())
-        .p(3, rows.as_ptr().cast_mut().cast())
-        .i(3, rows.len() as i32)
-        .p(4, tids.as_mut_ptr().cast());
-    unsafe { f1a2_try(2, &mut rt)? };
+    let tids = unsafe { row_tids(s, rows.as_ptr(), rows.len())? };
     for (j, &row) in rows.iter().enumerate() {
         let t = tids[j];
         let blk = (u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo);
@@ -820,4 +806,27 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
         })(),
         eb,
     )
+}
+
+pub(super) unsafe fn row_tids(
+    s: &mut SiftF1SrcC,
+    rows: *const u32,
+    n: usize,
+) -> Result<[CItemPointerData; SIFT_VEC_LEN], SiftError> {
+    let mut tids = [CItemPointerData {
+        bi_hi: 0,
+        bi_lo: 0,
+        ip_posid: 0,
+    }; SIFT_VEC_LEN];
+    let mut rt = SiftF1APgReq::sub(1)
+        .i(1, 1)
+        .i(2, 15)
+        .p(0, s.rd.cast_mut())
+        .p(1, s.src)
+        .p(2, ptr::addr_of_mut!(s.unit).cast())
+        .p(3, rows.cast_mut().cast())
+        .i(3, n as i32)
+        .p(4, tids.as_mut_ptr().cast());
+    unsafe { f1a2_try(2, &mut rt)? };
+    Ok(tids)
 }

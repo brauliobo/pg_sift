@@ -318,8 +318,7 @@ unsafe fn leaf_get(
 ///
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cwbuf_lookup_forget(index: *mut c_void) {
+pub unsafe fn sift_cwbuf_lookup_forget(index: *mut c_void) {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
     unsafe { r3_b_rel_locator(index, &mut loc) };
@@ -518,8 +517,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wbuf_collect_rows(
+pub unsafe fn sift_rs_wbuf_collect_rows(
     index: *mut c_void,
     hs: usize,
     page: *mut u8,
@@ -563,8 +561,7 @@ pub unsafe extern "C" fn sift_rs_wbuf_collect_rows(
 ///
 /// # Safety
 /// `page` must be valid and `off` must point to a `SiftColRecHead`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wbuf_flag_row(page: *mut u8, off: usize) {
+pub unsafe fn sift_rs_wbuf_flag_row(page: *mut u8, off: usize) {
     // SAFETY: `page_data_mut(page) + off` points to `SiftColRecHeadC`.
     unsafe {
         let h = page_data_mut(page).add(off) as *mut SiftColRecHeadC;
@@ -576,9 +573,8 @@ pub unsafe extern "C" fn sift_rs_wbuf_flag_row(page: *mut u8, off: usize) {
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_cwbuf_bulkdelete(
+pub unsafe fn sift_rs_cwbuf_bulkdelete(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
@@ -606,8 +602,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_bulkdelete(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_pages(
+pub unsafe fn sift_rs_cwbuf_pages(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     n: *mut c_int,
@@ -629,7 +624,6 @@ pub unsafe extern "C" fn sift_rs_cwbuf_pages(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cwbuf_summary(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
@@ -660,8 +654,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_summary(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_wbuf_verify_page(
+pub unsafe fn sift_rs_wbuf_verify_page(
     index: *mut c_void,
     hs: usize,
     schema: *const SiftColSchema,
@@ -751,8 +744,7 @@ pub unsafe extern "C" fn sift_rs_wbuf_verify_page(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cwbuf_verify(
+pub unsafe fn sift_rs_cwbuf_verify(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,

@@ -32,8 +32,7 @@ pub(crate) fn tbl_seg_load_rs(
     pg_op(18, &mut a, err)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_seg_load(rel: *mut c_void, seg: *mut CSiftTblSeg) {
+pub unsafe fn sift_tbl_seg_load(rel: *mut c_void, seg: *mut CSiftTblSeg) {
     unsafe { pg_rs_call(rel, |eb| tbl_seg_load_rs(rel, &mut *seg, eb)) };
 }
 
@@ -231,7 +230,6 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut c_void, st_rel: *mut c_v
 
 /* ---- 5. `f1_pg_eng.c` wrappers ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_preagg(index: *mut c_void, pa: *mut c_void) {
     let mut spec = [0u8; 4096];
     unsafe {
@@ -246,7 +244,6 @@ pub unsafe extern "C" fn sift_f1_idx_preagg(index: *mut c_void, pa: *mut c_void)
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut c_void) -> c_int {
     let mut qa = SiftF1PgArgs::default();
     qa.n[0] = 20;
@@ -316,8 +313,7 @@ pub unsafe extern "C" fn sift_f1_card_view(relid: u32, is_table: bool) -> *const
     view
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn wbuf_xst_of(x: u32) -> u8 {
+pub unsafe fn wbuf_xst_of(x: u32) -> u8 {
     let cached = sift_rs_f1_wbuf_xst_cached(x);
     if cached != 0xFF {
         return cached;
@@ -489,11 +485,7 @@ pub unsafe extern "C" fn sift_col_key_range(
     unsafe { sift_col_key_range_by(index, pred_keys_cb, ptr::from_ref(&pk).cast(), out) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_src_vet(
-    s_ptr: *mut SiftF1SrcC,
-    b_ptr: *mut SiftAggBatchC,
-) -> bool {
+pub unsafe fn sift_f1_src_vet(s_ptr: *mut SiftF1SrcC, b_ptr: *mut SiftAggBatchC) -> bool {
     let (s, b) = unsafe { (&mut *s_ptr, &mut *b_ptr) };
     let n = b.n.max(0) as usize;
     let words = n.div_ceil(64);
@@ -575,11 +567,7 @@ pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_src_bridge_narrow(
-    s_ptr: *mut SiftF1SrcC,
-    b_ptr: *mut SiftAggBatchC,
-) -> bool {
+pub unsafe fn sift_f1_src_bridge_narrow(s_ptr: *mut SiftF1SrcC, b_ptr: *mut SiftAggBatchC) -> bool {
     let (s, b) = unsafe { (&mut *s_ptr, &mut *b_ptr) };
     let n = b.n.max(0) as usize;
     let words = n.div_ceil(64);

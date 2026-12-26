@@ -150,18 +150,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_plan(
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let p = &*scan.cast::<F1UnPar>();
-                let mut r = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .i(2, 9)
-                    .p(0, p.heap)
-                    .p(1, p.index)
-                    .p(2, p.snap)
-                    .p(3, p.cx.cast())
-                    .p(4, out);
-                f1a2_try(3, &mut r)
-            })
+            crate::ffi_guard!(eb, { (&*scan.cast::<F1UnPar>()).plan(out) })
         });
     }
 }
@@ -227,5 +216,19 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_end(scan: *mut c_void) {
                 check_host_st(st, &eb2)
             })
         });
+    }
+}
+
+impl F1UnPar {
+    unsafe fn plan(&self, out: *mut c_void) -> Result<(), SiftError> {
+        let mut r = SiftF1APgReq::sub(1)
+            .i(1, 2)
+            .i(2, 9)
+            .p(0, self.heap)
+            .p(1, self.index)
+            .p(2, self.snap)
+            .p(3, self.cx.cast())
+            .p(4, out);
+        unsafe { f1a2_try(3, &mut r) }
     }
 }

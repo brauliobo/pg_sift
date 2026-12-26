@@ -325,7 +325,6 @@ pub(crate) unsafe fn conn_changed_impl(
 /* ---------- FFI entrypoints ---------- */
 
 /// Pure C-ABI export for `sift_conn_why_name`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_conn_why_name(why: c_int) -> *const c_char {
     const NAMES: [&core::ffi::CStr; 9] = [
         c"ok",
@@ -384,7 +383,6 @@ pub unsafe extern "C" fn sift_conn_keys_free(k: *mut SiftConnKeysC) {
 ///
 /// # Safety
 /// `t` and `keys` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_tags_add(t: *mut SiftConnTagsC, keys: *const i64, nkeys: u32) {
     // SAFETY: `t` is valid and properly aligned per caller contract.
     let tr = unsafe { &mut *t };
@@ -429,8 +427,7 @@ pub unsafe extern "C" fn sift_conn_tags_lazy(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_tags(
+pub unsafe fn sift_rs_conn_tags(
     att: i16,
     keys: *const i64,
     nkeys: u32,
@@ -468,7 +465,6 @@ pub unsafe extern "C" fn sift_rs_conn_tags(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_conn_take(
     heap: *mut c_void,
     index: *mut c_void,
@@ -524,7 +520,6 @@ pub unsafe extern "C" fn sift_rs_conn_take(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_conn_gen(
     index: *mut c_void,
     gen_out: *mut SiftConnGenC,
@@ -543,8 +538,7 @@ pub unsafe extern "C" fn sift_rs_conn_gen(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_vouches(
+pub unsafe fn sift_rs_conn_vouches(
     heap: *mut c_void,
     index: *mut c_void,
     stamp: *const SiftConnStampC,
@@ -565,7 +559,6 @@ pub unsafe extern "C" fn sift_rs_conn_vouches(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_conn_changed(
     heap: *mut c_void,

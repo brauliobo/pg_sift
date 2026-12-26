@@ -21,8 +21,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::dml::tomb_dv::sift_dv_slots_of;
     pub(crate) use crate::host::{
         sift_rs_r3_srun_add, sift_rs_r3_srun_cur_chunk, sift_rs_r3_srun_cur_init,
-        sift_rs_r3_srun_cur_peek, sift_rs_r3_srun_range, sift_srun_cur_next, sift_srun_cur_seek,
-        sift_srun_init,
+        sift_rs_r3_srun_cur_peek, sift_rs_r3_srun_range, sift_srun_cur_seek, sift_srun_init,
     };
     pub(crate) use crate::lane::lane::{
         CSiftLaneData, CSiftWbufHeaderData, sift_lane_init_header, sift_lane_init_page,
@@ -402,8 +401,7 @@ pub(crate) unsafe fn f1lt_srun_cur_next_rs(
     c: *mut CTombSortRunCur,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: calls Rust `sift_srun_cur_next` directly.
-    unsafe { sift_srun_cur_next(c.cast()) };
+    unsafe { (*c).pos += 1 };
     SiftStatus::Ok
 }
 

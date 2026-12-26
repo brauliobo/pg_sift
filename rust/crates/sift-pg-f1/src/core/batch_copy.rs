@@ -49,8 +49,7 @@ pub unsafe extern "C" fn sift_rs_cfound_put(
 ///
 /// # Safety
 /// `b` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cbatch_kinds_exact(b: *const SiftColBatchC) -> bool {
+pub unsafe fn sift_cbatch_kinds_exact(b: *const SiftColBatchC) -> bool {
     if b.is_null() {
         return true;
     }
@@ -144,8 +143,7 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
 ///
 /// # Safety
 /// `b` and `v` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cbatch_value(
+pub unsafe fn sift_cbatch_value(
     b: *const SiftColBatchC,
     col: c_int,
     slot: u32,

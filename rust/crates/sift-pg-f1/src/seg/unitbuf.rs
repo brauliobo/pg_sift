@@ -105,12 +105,9 @@ pub unsafe extern "C" fn sift_rs_unit_release_cb(arg: *mut c_void) {
     unsafe { unit_give_back(arg.cast()) };
 }
 
-/// FFI entrypoint for `sift_cseg_unit_release`.
-///
 /// # Safety
 /// `seg` must be a valid open segment.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_unit_release(seg: *mut SiftColSegmentC) {
+pub unsafe fn sift_cseg_unit_release(seg: *mut SiftColSegmentC) {
     // SAFETY: `seg` and `seg.priv_ptr` are valid.
     unsafe { unit_give_back((*seg).priv_ptr) };
 }

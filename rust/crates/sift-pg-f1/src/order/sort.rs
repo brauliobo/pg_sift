@@ -438,9 +438,7 @@ pub(crate) unsafe fn colsort_end_impl(ptr: *mut c_void) -> Result<(), SiftError>
 
 /* ---------- FFI entrypoints ---------- */
 
-/// Pure C-ABI export for `sift_colsort_may_range`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_colsort_may_range(rows: u64, work_kb: c_int) -> bool {
+pub fn sift_colsort_may_range(rows: u64, work_kb: c_int) -> bool {
     let per = (next_pow2_u64(TUPLE_OVERHEAD + 1) + SORT_ENTRY) as f64;
     (rows as f64) * per * RANGE_SLACK > f64::from(work_kb) * 1024.0
 }
@@ -449,8 +447,7 @@ pub extern "C" fn sift_colsort_may_range(rows: u64, work_kb: c_int) -> bool {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colsort_begin(
+pub unsafe fn sift_rs_colsort_begin(
     schema: *const SiftColSchema,
     leaf: *const c_int,
     nleaf: c_int,
@@ -499,8 +496,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colsort_put_scoped(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colsort_sample_put_scoped(
+pub unsafe fn sift_rs_colsort_sample_put_scoped(
     ptr: *mut c_void,
     b: *const SiftColBatchC,
     r: u32,
@@ -536,8 +532,7 @@ pub unsafe extern "C" fn sift_rs_colsort_sample_put_scoped(
 ///
 /// # Safety
 /// `ptr` and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colsort_sample_end(
+pub unsafe fn sift_rs_colsort_sample_end(
     ptr: *mut c_void,
     entries: u64,
     err: *mut SiftErrBuf,
@@ -616,11 +611,7 @@ pub unsafe extern "C" fn sift_rs_colsort_sample_end(
 ///
 /// # Safety
 /// `ptr` and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colsort_done(
-    ptr: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_colsort_done(ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `colsort_done_impl`.
     crate::ffi_guard!(err, { unsafe { colsort_done_impl(ptr) } })
 }
@@ -629,8 +620,7 @@ pub unsafe extern "C" fn sift_rs_colsort_done(
 ///
 /// # Safety
 /// `ptr` and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_colsort_end(ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_colsort_end(ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `colsort_end_impl`.
     crate::ffi_guard!(err, { unsafe { colsort_end_impl(ptr) } })
 }

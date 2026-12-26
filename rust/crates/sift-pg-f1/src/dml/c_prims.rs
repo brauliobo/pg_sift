@@ -338,11 +338,7 @@ pub(crate) mod src_off {
     pub const UNIT_NROW: usize = 4;
     pub const UNIT_NSU: usize = 8;
     pub const UNIT_PRIV: usize = 16;
-    pub const VEC_DATA: usize = 0;
-    pub const VEC_ISNULL: usize = 8;
-    pub const VEC_DICT: usize = 16;
-    pub const VEC_N: usize = 24;
-    pub const VEC_OVF: usize = 32;
+
     pub const DICT_SIZE: usize = 72;
     pub const DICT_ID: usize = 0;
     pub const DICT_N: usize = 8;

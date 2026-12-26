@@ -161,8 +161,7 @@ pub(crate) fn settle_rs(
 ///
 /// # Safety
 /// `rel` and `st` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_promote(
+pub unsafe fn sift_tbl_promote(
     rel: *mut c_void,
     st: *mut c_void,
     oldest: u32,
@@ -176,8 +175,7 @@ pub unsafe extern "C" fn sift_tbl_promote(
 ///
 /// # Safety
 /// `rel` and `st` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_settle(
+pub unsafe fn sift_tbl_settle(
     rel: *mut c_void,
     st: *mut c_void,
     oldest: u32,
@@ -189,8 +187,7 @@ pub unsafe extern "C" fn sift_tbl_settle(
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_bulk_load_pending`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
+pub fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
     let ld = sift_rs_f1_load_reg_find(relid);
     if ld.is_null() {
         return false;
@@ -209,8 +206,7 @@ pub extern "C" fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_bulk_load_publish`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_bulk_load_publish(relid: u32) {
+pub fn sift_tbl_bulk_load_publish(relid: u32) {
     let ld = sift_rs_f1_load_reg_find(relid);
     if ld.is_null() {
         return;

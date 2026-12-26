@@ -317,8 +317,7 @@ unsafe fn set_log_chan_current(
 
 /// # Safety
 /// `heap`, `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_check(
+pub unsafe fn sift_rs_col_track_check(
     heap: *mut c_void,
     index: *mut c_void,
     eb: *mut SiftErrBuf,
@@ -328,8 +327,7 @@ pub unsafe extern "C" fn sift_rs_col_track_check(
 
 /// # Safety
 /// `heap`, `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_install(
+pub unsafe fn sift_rs_col_track_install(
     heap: *mut c_void,
     index: *mut c_void,
     concurrent: bool,
@@ -340,8 +338,7 @@ pub unsafe extern "C" fn sift_rs_col_track_install(
 
 /// # Safety
 /// `index`, `heap`, `out_ran`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_rebaseline(
+pub unsafe fn sift_rs_col_track_rebaseline(
     index: *mut c_void,
     heap: *mut c_void,
     out_ran: *mut bool,
@@ -410,8 +407,7 @@ pub unsafe extern "C" fn sift_rs_col_track_rebaseline(
 
 /// # Safety
 /// `index`, `heap`, `out_ok`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_rearmable(
+pub unsafe fn sift_rs_col_track_rearmable(
     index: *mut c_void,
     heap: *mut c_void,
     out_ok: *mut bool,
@@ -431,8 +427,7 @@ pub unsafe extern "C" fn sift_rs_col_track_rearmable(
 
 /// # Safety
 /// `index`, `heap`, `out_ok`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_rearm(
+pub unsafe fn sift_rs_col_track_rearm(
     index: *mut c_void,
     heap: *mut c_void,
     out_ok: *mut bool,
@@ -471,8 +466,7 @@ pub unsafe extern "C" fn sift_rs_col_track_rearm(
 
 /// # Safety
 /// `index`, `heap`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_ask(
+pub unsafe fn sift_rs_col_track_ask(
     index: *mut c_void,
     heap: *mut c_void,
     eb: *mut SiftErrBuf,
@@ -529,8 +523,7 @@ pub unsafe extern "C" fn sift_rs_col_track_ask(
 
 /// # Safety
 /// `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_rechain(relid: u32, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_track_rechain(relid: u32, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         if relid == INVALID_OID {
             return Ok(());
@@ -542,8 +535,7 @@ pub unsafe extern "C" fn sift_rs_col_track_rechain(relid: u32, eb: *mut SiftErrB
 
 /// # Safety
 /// `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_f1_track_reconcile(
+pub unsafe fn sift_rs_col_f1_track_reconcile(
     index: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -638,8 +630,7 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_reconcile(
 
 /// # Safety
 /// `log` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_own(log: *const c_void) -> bool {
+pub unsafe fn sift_rs_col_track_own(log: *const c_void) -> bool {
     if log.is_null() {
         return false;
     }
@@ -701,8 +692,7 @@ pub(crate) fn track_ok_log_impl(
 
 /// # Safety
 /// `index`, `heap`, `snap`, `log`, `out_ok`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_ok_log(
+pub unsafe fn sift_rs_col_track_ok_log(
     index: *mut c_void,
     heap: *mut c_void,
     snap: *mut c_void,
@@ -720,8 +710,7 @@ pub unsafe extern "C" fn sift_rs_col_track_ok_log(
 
 /// # Safety
 /// `index`, `heap`, `snap`, `out_ok`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_ok(
+pub unsafe fn sift_rs_col_track_ok(
     index: *mut c_void,
     heap: *mut c_void,
     snap: *mut c_void,
@@ -744,8 +733,7 @@ pub unsafe extern "C" fn sift_rs_col_track_ok(
 
 /// # Safety
 /// `index`, `out_inc`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_incomplete(
+pub unsafe fn sift_rs_col_track_incomplete(
     index: *mut c_void,
     out_inc: *mut bool,
     eb: *mut SiftErrBuf,
@@ -771,8 +759,7 @@ pub unsafe extern "C" fn sift_rs_col_track_incomplete(
 
 /// # Safety
 /// `index`, `heap`, `out_vals`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_f1_tracking(
+pub unsafe fn sift_rs_col_f1_tracking(
     index: *mut c_void,
     heap: *mut c_void,
     out_vals: *mut bool,

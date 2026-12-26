@@ -25,7 +25,6 @@ pub(crate) unsafe fn sift_rs_col_read_idx(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_read(
     unit: *const SiftColUnitC,
     col: c_int,
@@ -46,8 +45,7 @@ pub unsafe extern "C" fn sift_rs_col_read(
 
 /// # Safety
 /// `unit` must be a valid `SiftColUnit`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_unit_lazy_dict(unit: *const SiftColUnitC, on: bool) {
+pub unsafe fn sift_col_unit_lazy_dict(unit: *const SiftColUnitC, on: bool) {
     // SAFETY: Caller supplies a valid `unit`.
     unsafe {
         (*((*unit).priv_ptr as *mut ColUnitC)).dict_lazy = on;
@@ -56,8 +54,7 @@ pub unsafe extern "C" fn sift_col_unit_lazy_dict(unit: *const SiftColUnitC, on: 
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_unit_dict_match(
+pub unsafe fn sift_rs_col_unit_dict_match(
     unit: *const SiftColUnitC,
     col: c_int,
     op: c_int,
@@ -97,8 +94,7 @@ pub unsafe extern "C" fn sift_rs_col_unit_dict_match(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_unit_filter_inline_text(
+pub unsafe fn sift_rs_col_unit_filter_inline_text(
     unit: *const SiftColUnitC,
     col: c_int,
     op: c_int,
@@ -139,8 +135,7 @@ pub unsafe extern "C" fn sift_rs_col_unit_filter_inline_text(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_read_text(
+pub unsafe fn sift_rs_col_read_text(
     unit: *const SiftColUnitC,
     col: c_int,
     sel: *const SiftColSelC,
@@ -229,8 +224,7 @@ pub unsafe extern "C" fn sift_rs_col_read_text(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_leaf_windowed(
+pub unsafe fn sift_rs_col_leaf_windowed(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut bool,
@@ -260,8 +254,7 @@ pub unsafe extern "C" fn sift_rs_col_leaf_windowed(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_read_rows(
+pub unsafe fn sift_rs_col_read_rows(
     unit: *const SiftColUnitC,
     col: c_int,
     lo: u32,
@@ -300,8 +293,7 @@ pub unsafe extern "C" fn sift_rs_col_read_rows(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_lane_n(
+pub unsafe fn sift_rs_col_lane_n(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut u32,
@@ -460,8 +452,7 @@ pub unsafe extern "C" fn sift_rs_col_group_offsets(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_unit_ref(
+pub unsafe fn sift_col_unit_ref(
     unit: *const SiftColUnitC,
     seg: *mut *mut c_void,
     u: *mut u32,
@@ -480,8 +471,7 @@ pub unsafe extern "C" fn sift_col_unit_ref(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_row_tids(
+pub unsafe fn sift_rs_col_row_tids(
     unit: *const SiftColUnitC,
     ords: *const u32,
     n: u32,
@@ -511,7 +501,6 @@ pub unsafe extern "C" fn sift_rs_col_row_tids(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_tids(
     unit: *const SiftColUnitC,
     sel: *const SiftColSelC,
@@ -570,8 +559,7 @@ pub struct SiftColUnitIndexC {
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_unit_index(
+pub unsafe fn sift_rs_col_unit_index(
     unit: *const SiftColUnitC,
     out: *mut *mut SiftColUnitIndexC,
     err: *mut SiftErrBuf,
@@ -632,8 +620,7 @@ pub unsafe extern "C" fn sift_rs_col_unit_index(
 
 /// # Safety
 /// Pointers must be valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_unit_index_find(
+pub unsafe fn sift_rs_col_unit_index_find(
     ix: *const SiftColUnitIndexC,
     sb: u32,
     key: u64,

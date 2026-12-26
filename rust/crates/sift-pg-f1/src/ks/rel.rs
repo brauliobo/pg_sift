@@ -405,15 +405,13 @@ pub unsafe extern "C" fn sift_rs_ks_layout_xact(event: i32, err: *mut SiftErrBuf
 }
 
 /// Registers xact and subxact callbacks (`sift_keystore_init`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_keystore_init() {
+pub fn sift_keystore_init() {
     // SAFETY: registers PG xact and subxact callbacks.
     unsafe { sift_ks_register_callbacks() };
 }
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_find`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_find(
     heapoid: u32,
     attno: i16,
@@ -428,7 +426,6 @@ pub unsafe extern "C" fn sift_rs_ks_find(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_finish_layout`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_finish_layout(
     rel: *mut c_void,
     err: *mut SiftErrBuf,
@@ -477,7 +474,6 @@ pub unsafe extern "C" fn sift_rs_ks_ensure_all(
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_note_drop`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_note_drop(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         let mut xid = 0u32;
@@ -502,7 +498,6 @@ pub unsafe extern "C" fn sift_rs_ks_note_drop(heapoid: u32, err: *mut SiftErrBuf
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_finish_drops`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_finish_drops(
     deleted_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -559,7 +554,6 @@ pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftSta
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_follow_owner`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_follow_owner(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: updates owner of all keystores of `heapoid` under SIFT_HOST_TRY.
@@ -569,7 +563,6 @@ pub unsafe extern "C" fn sift_rs_ks_follow_owner(heapoid: u32, err: *mut SiftErr
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_follow_names`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ks_follow_names(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: updates names/namespaces of all keystores of `heapoid` under SIFT_HOST_TRY.

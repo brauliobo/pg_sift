@@ -664,8 +664,7 @@ impl ColSpoolHost for PlanHostDirect {
 ///
 /// # Safety
 /// `sc`, `rref`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_chunkplan_make(
+pub unsafe fn sift_rs_chunkplan_make(
     sc: *const SiftColSchema,
     rref: *const SiftColRowRefC,
     n: u32,
@@ -823,8 +822,7 @@ pub(crate) unsafe extern "C" fn sift_rs_chunkplan_rows(p: *const c_void) -> u32 
 
 /// # Safety
 /// `p` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_chunkplan_row_bytes(p: *const c_void) -> f64 {
+pub unsafe fn sift_rs_chunkplan_row_bytes(p: *const c_void) -> f64 {
     // SAFETY: `p` is a valid `SiftChunkPlanRs`.
     unsafe { (*p.cast::<SiftChunkPlanRs>()).state.row_bytes }
 }

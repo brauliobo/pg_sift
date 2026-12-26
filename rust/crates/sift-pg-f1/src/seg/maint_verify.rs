@@ -482,8 +482,7 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_verify(
+pub unsafe fn sift_rs_cseg_verify(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
     err: *mut SiftErrBuf,

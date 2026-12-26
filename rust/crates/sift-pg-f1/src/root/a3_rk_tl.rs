@@ -24,8 +24,6 @@ use crate::root::tomblog::{
 use crate::track::{INVALID_OID, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
 use sift_maint::tomb_ops::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
 
-use crate::consts::BT_EQUAL as BTEQUAL_STRAT;
-
 pub(super) struct VacDropCtx {
     pub frozen: u32,
     pub aged: u32,
@@ -117,25 +115,32 @@ unsafe fn journal_horizon_rs(
             }
             let nscopes = r_sp.i32s[3];
             let kind = r_sp.i32s[5];
-            let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-            if kind == 0 {
-                let mut r_am = SiftF1APgReq::sub(6)
-                    .p(0, u)
-                    .p(1, st.as_mut_ptr().cast())
-                    .i(2, 0)
-                    .b(1, true);
-                unsafe { call3(17, &mut r_am)? };
-                ok = r_am.b[2]
-                    && unsafe {
-                        fold_stamp_horizon_impl(
-                            st.as_ptr(),
-                            r_am.i32s[4],
-                            lineage,
-                            &mut min_xmin,
-                            &mut found,
-                        )
-                    };
+            if kind == 0 || kind == 2 {
+                let count = if kind == 0 { 1 } else { nscopes };
+                for s in 0..count {
+                    if !ok {
+                        break;
+                    }
+                    let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+                    let mut r_f2 = SiftF1APgReq::sub(6)
+                        .p(0, u)
+                        .p(1, st.as_mut_ptr().cast())
+                        .i(2, s)
+                        .b(1, true);
+                    unsafe { call3(17, &mut r_f2)? };
+                    ok = r_f2.b[2]
+                        && unsafe {
+                            fold_stamp_horizon_impl(
+                                st.as_ptr(),
+                                r_f2.i32s[4],
+                                lineage,
+                                &mut min_xmin,
+                                &mut found,
+                            )
+                        };
+                }
             } else if kind == 1 {
+                let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
                 let (dir, _, _, _, _, _, _, _, meta_p) =
                     unsafe { dir_read_snap(u, 0, false, false)? };
                 for s in 0..nscopes {
@@ -160,29 +165,6 @@ unsafe fn journal_horizon_rs(
                     };
                 }
                 unsafe { crate::r3_aex_ffi::sift_dir_free(dir) };
-            } else if kind == 2 {
-                for s in 0..nscopes {
-                    if !ok {
-                        break;
-                    }
-                    st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                    let mut r_f2 = SiftF1APgReq::sub(6)
-                        .p(0, u)
-                        .p(1, st.as_mut_ptr().cast())
-                        .i(2, s)
-                        .b(1, true);
-                    unsafe { call3(17, &mut r_f2)? };
-                    ok = r_f2.b[2]
-                        && unsafe {
-                            fold_stamp_horizon_impl(
-                                st.as_ptr(),
-                                r_f2.i32s[4],
-                                lineage,
-                                &mut min_xmin,
-                                &mut found,
-                            )
-                        };
-                }
             }
             Ok(())
         })();
@@ -292,11 +274,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
 
     let body_res = (|| -> Result<(), SiftError> {
         let mut ebuf = [0u64; 32];
-        let mut r_eb = SiftF1APgReq::sub(7)
-            .i(2, 3)
-            .p(0, ebuf.as_mut_ptr().cast())
-            .p(1, log);
-        unsafe { call3(17, &mut r_eb)? };
+        unsafe { begin_vacuum_scan(log, &mut ebuf, 3)? };
         let each_res = (|| -> Result<(), SiftError> {
             while d.changed == 0 {
                 let mut r_en = SiftF1APgReq::sub(7).i(2, 4).p(0, ebuf.as_mut_ptr().cast());
@@ -342,11 +320,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         if d.changed == 0 && dvecs > 0 {
             let mut wbuf = [0u64; 32];
             let mut rbuf = [SiftTombC::default(); SIFT_TOMB_CAP];
-            let mut r_wb = SiftF1APgReq::sub(7)
-                .i(2, 6)
-                .p(0, wbuf.as_mut_ptr().cast())
-                .p(1, log);
-            unsafe { call3(17, &mut r_wb)? };
+            unsafe { begin_vacuum_scan(log, &mut wbuf, 6)? };
             let walk_res = (|| -> Result<(), SiftError> {
                 while d.changed == 0 {
                     let mut r_wn = SiftF1APgReq::sub(7)
@@ -563,29 +537,12 @@ pub(crate) unsafe fn sup_probe_rs(
 
     let res = (|| -> Result<(), SiftError> {
         if uoid != INVALID_OID {
-            let mut r_op = SiftF1APgReq::sub(3).u(0, uoid).i(2, ACCESS_SHARE_LOCK);
-            unsafe { call3(8, &mut r_op)? };
-            let uidx = r_op.p[0];
-            let umeta = unsafe { rel_meta_info(uidx)? };
-            let intype = umeta.opcintype0;
-            // SAFETY: `opfamily` and `indcollation` are valid arrays on open index.
-            let (opf0, coll0) = unsafe { (*umeta.opfamily, *umeta.indcollation) };
-            let mut r_opc = SiftF1APgReq::sub(13)
-                .u(0, opf0)
-                .u(2, intype)
-                .i(2, BTEQUAL_STRAT);
-            unsafe { call3(2, &mut r_opc)? };
+            let (uidx, _, coll0, eq) = unsafe { super::a3_rk_ops::open_unique_index(uoid)? };
             let mut r_sl = SiftF1APgReq::sub(8).p(0, heap).b(1, true);
             unsafe { call3(20, &mut r_sl)? };
             let slot = r_sl.p[1];
-            let mut r_bs = SiftF1APgReq::sub(4)
-                .p(0, heap)
-                .p(1, uidx)
-                .p(2, snap)
-                .i(2, 1);
-            unsafe { call3(20, &mut r_bs)? };
-            let scan = r_bs.p[3];
-            let heapfetch = r_bs.p[4];
+            let (scan, heapfetch) =
+                unsafe { super::a3_rk_ops::begin_unique_scan(heap, uidx, snap)? };
             let scan_res = (|| -> Result<(), SiftError> {
                 let mut r_rs = SiftF1APgReq::sub(5)
                     .p(0, scan)
@@ -593,7 +550,7 @@ pub(crate) unsafe fn sup_probe_rs(
                     .i(3, 1)
                     .u(0, INVALID_OID)
                     .u(1, coll0)
-                    .u(2, r_opc.u32s[1])
+                    .u(2, eq)
                     .u64v(0, key);
                 unsafe { call3(20, &mut r_rs)? };
                 let cur_xid = unsafe { xid_op(1)? };
@@ -726,3 +683,14 @@ pub(crate) unsafe fn sup_probe_rs(
 pub(crate) use super::a3_rk_ops::{
     DeadKeysReq, dead_keys_write_rs, rk_add_point_tid_rs, rk_check_column_rs,
 };
+unsafe fn begin_vacuum_scan(
+    log: *mut c_void,
+    ebuf: &mut [u64; 32],
+    op: i32,
+) -> Result<(), SiftError> {
+    let mut r_eb = SiftF1APgReq::sub(7)
+        .i(2, op)
+        .p(0, ebuf.as_mut_ptr().cast())
+        .p(1, log);
+    unsafe { call3(17, &mut r_eb) }
+}

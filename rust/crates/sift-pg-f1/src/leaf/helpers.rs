@@ -7,39 +7,36 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{CpgCall, sift_cpg_dir_read};
-use crate::leaf::leaf_b1::b1_op;
-use crate::leaf::leaf_b2::b2_op;
+use crate::leaf::leaf_b1::{b1_op, b1_q};
+use crate::leaf::leaf_b2::{b2_op, b2_q};
 
 /// Runs a fallible `b1_op`/`b2_op`/`b3_op` `CpgCall`, returning early with the `SiftStatus` error.
 #[macro_export]
 macro_rules! f1_cpg_try {
     ($op_fn:expr, $op:expr, $err:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
-        let mut _c = $crate::col::pg_prim::CpgCall::default();
-        $(_c.$field[$idx] = $val;)*
-        crate::try_status!(unsafe { ($op_fn)($op, &mut _c, $err) });
-        _c
+        let (status, call) = $crate::f1_cpg_op!($op_fn, $op, $err $(, $field[$idx] = $val)*);
+        $crate::try_status!(status);
+        call
     }};
 }
 
-/// Runs an infallible `b1_q`/`b2_q`/`b3_q` `CpgCall` and returns `(ret, call)`.
 #[macro_export]
 macro_rules! f1_cpg_q {
     ($q_fn:expr, $op:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
-        let mut _c = $crate::col::pg_prim::CpgCall::default();
-        $(_c.$field[$idx] = $val;)*
-        let _r = unsafe { ($q_fn)($op, &mut _c) };
-        (_r, _c)
+        $crate::f1_cpg_op!(@invoke $q_fn, $op, [] $(, $field[$idx] = $val)*)
     }};
 }
 
-/// Runs a fallible `b1_op`/`b2_op`/`b3_op` `CpgCall` and returns `(status, call)`.
 #[macro_export]
 macro_rules! f1_cpg_op {
     ($op_fn:expr, $op:expr, $err:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
-        let mut _c = $crate::col::pg_prim::CpgCall::default();
-        $(_c.$field[$idx] = $val;)*
-        let _st = unsafe { ($op_fn)($op, &mut _c, $err) };
-        (_st, _c)
+        $crate::f1_cpg_op!(@invoke $op_fn, $op, [$err] $(, $field[$idx] = $val)*)
+    }};
+    (@invoke $func:expr, $op:expr, [$($err:expr)?] $(, $field:ident [$idx:expr] = $val:expr)*) => {{
+        let mut call = $crate::col::pg_prim::CpgCall::default();
+        $(call.$field[$idx] = $val;)*
+        let result = unsafe { ($func)($op, &mut call $(, $err)?) };
+        (result, call)
     }};
 }
 
@@ -311,4 +308,13 @@ pub(crate) unsafe fn b2_start_xact_open_index(
         )
     }?;
     Ok(oc.u[0] as usize as *mut c_void)
+}
+
+pub(crate) unsafe fn index_attribute(index: *mut c_void, position: i64) -> (u32, CpgCall) {
+    let (typid, call) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = position);
+    (typid as u32, call)
+}
+
+pub(crate) unsafe fn maintenance_index_info(index: *mut c_void) -> CpgCall {
+    crate::f1_cpg_q!(b2_q, 22, p[0] = index).1
 }
