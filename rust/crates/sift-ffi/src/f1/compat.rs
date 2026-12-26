@@ -24,10 +24,9 @@ pub mod f1_tbl_dml_ffi {
         seg_layout as f1_seg_layout, seg_maint as f1_seg_maint, stor_direct as f1_stor_direct,
         vac as f1_vac_ffi, vac_copy as f1_vac_copy, vac_exec as f1_vac_exec,
     };
-    pub use crate::f1::dml::{
-        fold_group as f2_fold_group, lock_vm_vac as f2_lock_vm_vac, store_ks as f1_store_ks,
-        table as f1_table, tomb_dv as f1_tomb_dv,
-    };
+    pub use crate::f1::dml::{store_ks as f1_store_ks, table as f1_table, tomb_dv as f1_tomb_dv};
+    pub use crate::f2::col_delta_fold_group as f2_fold_group;
+    pub use crate::f2::lock_vm_vac as f2_lock_vm_vac;
     pub use crate::table::col_delta_abi as f2_col_delta;
 }
 

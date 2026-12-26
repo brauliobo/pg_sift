@@ -26,9 +26,7 @@ use crate::plan::node::datum::sift_agg_type_native;
 use crate::plan::scope::scan_shell::*;
 /* ---- 3. Col Scope Keys Catalog / Keystore Glue ---- */
 
-pub use sift_pg_f2_storage::host::CSiftKeyMap;
-
-pub use sift_pg_f2_storage::host::CSiftCDictHead;
+pub use sift_pg_base::abi::engine::{CSiftCDictHead, CSiftKeyMap};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_column_refusal(typid: u32, collation: u32) -> *const c_char {

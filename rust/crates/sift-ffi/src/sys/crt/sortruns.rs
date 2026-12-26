@@ -15,35 +15,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use super::{BLCKSZ, sift_r3_host_check_interrupts};
 use crate::f1::scan::check_status;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CSortRun {
-    pub file: *mut c_void,
-    pub n: u64,
-    pub fence: *mut u64,
-    pub nblocks: u32,
-}
+pub use sift_pg_base::abi::engine::CSortRun;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CSortRunSet {
-    pub cxt: *mut c_void,
-    pub resowner: *mut c_void,
-    pub recsz: u32,
-    pub runs: *mut CSortRun,
-    pub nruns: u32,
-    pub capruns: u32,
-}
+pub use sift_pg_base::abi::engine::CSortRunSet;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CSortRunCur {
-    pub run: *const CSortRun,
-    pub recsz: u32,
-    pub pos: u64,
-    pub blkno: i64,
-    pub blk: *mut u8,
-}
+pub use sift_pg_base::abi::engine::CSortRunCur;
 
 struct RunWriter {
     set: *mut CSortRunSet,

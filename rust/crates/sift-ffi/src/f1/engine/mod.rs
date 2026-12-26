@@ -52,11 +52,11 @@ pub const SIFT_AGG_CELL_DAY: c_int = 1;
 pub const SIFT_AGG_CELL_MONTH: c_int = 2;
 pub const SIFT_AGG_CELL_YEAR: c_int = 4;
 
-pub use crate::f1::consts::BT_LESS;
-pub const BT_LESS_EQUAL: c_int = 2;
 pub use crate::f1::consts::BT_EQUAL;
-pub const BT_GREATER_EQUAL: c_int = 4;
 pub use crate::f1::consts::BT_GREATER;
+pub use crate::f1::consts::BT_GREATER_EQUAL;
+pub use crate::f1::consts::BT_LESS;
+pub use crate::f1::consts::BT_LESS_EQUAL;
 
 const GORD_UNIT_FETCH: f64 = 16.0;
 const GORD_VET_PAGE: f64 = 4.0;

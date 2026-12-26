@@ -26,16 +26,16 @@ pub use crate::abi::consts::{
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-pub const SIFT_API_BM25: u32 = 0;
 pub use crate::abi::consts::SIFT_API_COL;
 pub use crate::abi::consts::SIFT_API_PROJ;
 pub use crate::abi::consts::SIFT_API_SCOPE;
 pub use crate::abi::consts::SIFT_API_TABLE;
+pub use crate::abi::consts_shared::SIFT_API_BM25;
 
-pub const SIFT_SHRINK_OPEN: u16 = 0;
-pub const SIFT_COL_FORMAT_MIN_READ: i32 = 3;
-pub const SIFT_COL_FORMAT_MAX_READ: i32 = 55;
 pub use crate::abi::consts::MAX_BLOCK_NUMBER;
+pub use crate::abi::consts_shared::SIFT_COL_FORMAT_MAX_READ;
+pub use crate::abi::consts_shared::SIFT_COL_FORMAT_MIN_READ;
+pub use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
 
 pub const SPC_AM: usize = 0;
 pub const SPC_RELATION_BLOCKS: usize = 1;
@@ -90,7 +90,7 @@ impl Default for CApiRel {
     }
 }
 
-pub use sift_pg_f2_storage::host::CApiSpace;
+pub use sift_pg_base::abi::engine::CApiSpace;
 
 #[inline]
 fn zero_maintain_result() -> CMaintainResult {

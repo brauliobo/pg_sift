@@ -275,7 +275,7 @@ unsafe extern "C" {
     ) -> c_int;
     pub(super) fn j2date(jd: c_int, year: *mut c_int, month: *mut c_int, day: *mut c_int);
     pub(super) fn DetermineTimeZoneOffset(tm: *mut PgTm, tzp: *mut c_void) -> c_int;
-    pub(crate) fn sift_catalog_write_ok() -> bool;
+
     fn sift_quarantine_plan_init();
     fn sift_col_init();
     fn sift_bm25_maint_init();
@@ -865,3 +865,5 @@ pub(super) unsafe fn pg_init_core() {
         }
     }
 }
+
+pub(crate) use crate::pg::externs::sift_catalog_write_ok;

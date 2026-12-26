@@ -275,9 +275,9 @@ static TABLE: Bm25Host = Bm25Host {
     sift_sr_release: crate::sys::crt::reader::sift_sr_release,
     #[cfg(feature = "host-pg")]
     sift_sr_unlock: crate::sys::crt::reader::sift_sr_unlock,
-    #[cfg(feature = "testing")]
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_mem_assert_within: crate::sys::crt::test_pg::mem_leak::sift_mem_assert_within,
-    #[cfg(feature = "testing")]
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_memtrack_note: crate::sys::crt::test_pg::mem_leak::sift_memtrack_note,
     #[cfg(feature = "host-pg")]
     sift_job_name: crate::sys::crt::worker::sift_job_name,

@@ -414,16 +414,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_extend_zeroed_locked_to(
 
 /* ---- check.c & subxact.c ---- */
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CCheck {
-    pub relid: u32,
-    pub rows: *mut c_void,
-    pub desc: *mut c_void,
-    pub max_problems: i32,
-    pub nproblems: i32,
-    pub cx: *mut c_void,
-}
+pub use sift_pg_base::abi::engine::CCheck;
 
 pub type CCheckStepFn = unsafe extern "C" fn(*mut c_void);
 

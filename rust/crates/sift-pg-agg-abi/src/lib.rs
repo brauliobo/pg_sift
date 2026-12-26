@@ -121,6 +121,7 @@ pub use sift_pg_col::host::types as table_col_api;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::types as sys_shm_shm_dhash;
 
+#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggScanArm {

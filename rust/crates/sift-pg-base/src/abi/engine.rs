@@ -523,3 +523,136 @@ pub mod plan {
     pub const RELOPT_OTHER_MEMBER_REL: u64 = 2;
     pub const AGG_REFUSE_NO_SOURCE: u32 = 2;
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CSrRange {
+    pub off: u64,
+    pub len: u64,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct CCheck {
+    pub relid: u32,
+    pub rows: *mut c_void,
+    pub desc: *mut c_void,
+    pub max_problems: i32,
+    pub nproblems: i32,
+    pub cx: *mut c_void,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CSortRun {
+    pub file: *mut c_void,
+    pub n: u64,
+    pub fence: *mut u64,
+    pub nblocks: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CSortRunSet {
+    pub cxt: *mut c_void,
+    pub resowner: *mut c_void,
+    pub recsz: u32,
+    pub runs: *mut CSortRun,
+    pub nruns: u32,
+    pub capruns: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CSortRunCur {
+    pub run: *const CSortRun,
+    pub recsz: u32,
+    pub pos: u64,
+    pub blkno: i64,
+    pub blk: *mut u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CSegEntry {
+    pub gen_id: u64,
+    pub kind: u8,
+    pub format: u8,
+    pub flags: u16,
+    pub header_blk: u32,
+    pub sb_lo: u32,
+    pub sb_hi: u32,
+    pub reserved: u32,
+    pub pad: u32,
+    pub ndocs: u64,
+    pub sum_dl: u64,
+    pub bytes: u64,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CApiSpace {
+    pub relation_blocks: i64,
+    pub high_water: i64,
+    pub used_blocks: i64,
+    pub free_blocks: i64,
+    pub reusable_blocks: i64,
+    pub tail_blocks: i64,
+    pub pending_blocks: i64,
+    pub struct_pending_blocks: i64,
+    pub free_extents: i64,
+    pub largest_free_extent: i64,
+    pub has_largest: bool,
+    pub parts: i32,
+    pub rows: i64,
+    pub dead_rows: i64,
+    pub bytes: i64,
+    pub has_buffered: bool,
+    pub buffered_rows: i64,
+    pub busy_known: bool,
+    pub busy: bool,
+    pub last_shrink: i64,
+    pub shrink_blocked_by: *const c_char,
+    pub has_vblocks: bool,
+    pub vblocks_left: i64,
+    pub has_dir_summary: bool,
+    pub l0_open: i32,
+    pub l0_sealed: i32,
+    pub l1_parts: i32,
+    pub granules: i64,
+    pub maint_failures: u32,
+    pub last_maint_at: i64,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftKeyMap {
+    pub store: u32,
+    pub typid: u32,
+    pub collation: u32,
+    pub write: bool,
+    pub _pad0: [u8; 3],
+    pub pending: *mut CSiftCDictHead,
+    pub extra: *mut CSiftCDictHead,
+    pub extra_cx: *mut c_void,
+    pub held: *mut c_void,
+    pub holds: c_int,
+    pub _pad1: c_int,
+    pub cx: *mut c_void,
+    pub pol: [u64; 16], // >= sizeof(SiftCcPolicy)
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftCDictHead {
+    pub mcxt: *mut c_void,
+    pub n: u32,
+    pub cap: u32,
+}
+
+impl Default for CApiSpace {
+    fn default() -> Self {
+        // SAFETY: all fields are plain integers, bools, or raw pointers; zero is valid.
+        unsafe { core::mem::zeroed() }
+    }
+}

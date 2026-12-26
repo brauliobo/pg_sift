@@ -27,12 +27,7 @@ pub use sift_pg_base::abi::engine::CSrAheadFn;
 
 pub use sift_pg_base::abi::engine::CStreamReader;
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CSrRange {
-    pub off: u64,
-    pub len: u64,
-}
+pub use sift_pg_base::abi::engine::CSrRange;
 
 pub use sift_pg_base::abi::engine::CMultiRange;
 

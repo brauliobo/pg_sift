@@ -213,16 +213,8 @@ pub unsafe fn sift_host_pg_mcxt_create_small(
     }
 }
 
-unsafe extern "C" {
-    pub fn sift_host_mcxt_register_cb(
-        cx: *mut HostMemCtx,
-        func: unsafe extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-}
 pub(crate) use crate::pg::externs::sift_f2_inval_hits;
+pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_alloc_exact_cx(

@@ -37,22 +37,7 @@ pub struct CFreeExtent {
     pub safexid: CFullTransactionId,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CSegEntry {
-    pub gen_id: u64,
-    pub kind: u8,
-    pub format: u8,
-    pub flags: u16,
-    pub header_blk: u32,
-    pub sb_lo: u32,
-    pub sb_hi: u32,
-    pub reserved: u32,
-    pub pad: u32,
-    pub ndocs: u64,
-    pub sum_dl: u64,
-    pub bytes: u64,
-}
+pub use sift_pg_base::abi::engine::CSegEntry;
 
 pub type CExtentVisitFn =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, u64, u32, u64, bool)>;

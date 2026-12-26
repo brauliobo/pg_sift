@@ -494,9 +494,9 @@ c_safe fn sift_progress_checkpoint();
 c_unsafe fn sift_sr_release(sr_ptr: *mut CStreamReader);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_sr_unlock(sr: *mut CStreamReader);
-#[cfg(feature = "testing")]
+#[cfg(all(feature = "host-pg", feature = "testing"))]
 c_unsafe fn sift_mem_assert_within(t_ptr: *mut c_void);
-#[cfg(feature = "testing")]
+#[cfg(all(feature = "host-pg", feature = "testing"))]
 c_unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize);
 #[cfg(feature = "host-pg")]
 c_safe fn sift_job_name(job: i32) -> *const c_char;

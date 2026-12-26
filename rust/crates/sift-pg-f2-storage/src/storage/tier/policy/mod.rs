@@ -40,19 +40,14 @@ pub(crate) const PG_DEBUG1: c_int = 14;
 pub(crate) use crate::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
 
 pub(crate) const fn pg_errcode(s: &[u8; 5]) -> c_int {
-    let b0 = ((s[0].wrapping_sub(b'0')) & 0x3F) as i32;
-    let b1 = ((s[1].wrapping_sub(b'0')) & 0x3F) as i32;
-    let b2 = ((s[2].wrapping_sub(b'0')) & 0x3F) as i32;
-    let b3 = ((s[3].wrapping_sub(b'0')) & 0x3F) as i32;
-    let b4 = ((s[4].wrapping_sub(b'0')) & 0x3F) as i32;
-    b0 | (b1 << 6) | (b2 << 12) | (b3 << 18) | (b4 << 24)
+    crate::abi::consts::pg_sqlstate(s) as c_int
 }
 
 pub(crate) const ERRCODE_FEATURE_NOT_SUPPORTED: c_int = pg_errcode(b"0A000");
 pub(crate) const ERRCODE_INVALID_AUTH: c_int = pg_errcode(b"28000");
 pub(crate) const ERRCODE_INVALID_PARAM: c_int = pg_errcode(b"22023");
 pub(crate) const ERRCODE_DATA_CORRUPTED: c_int = pg_errcode(b"XX001");
-pub const ERRCODE_UNDEFINED_OBJECT: c_int = pg_errcode(b"42704");
+pub use sift_pg_base::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
 pub(crate) const ERRCODE_IO_ERROR: c_int = pg_errcode(b"58030");
 pub(crate) const ERRCODE_INSUFFICIENT_PRIV: c_int = pg_errcode(b"42501");
 

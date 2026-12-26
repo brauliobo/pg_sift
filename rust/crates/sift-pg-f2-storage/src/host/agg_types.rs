@@ -242,31 +242,4 @@ pub struct SiftConjunctState {
     pub total_skipped: u64,
 }
 
-/// Prefix of `SiftCDict` (`src/col/dict.h`): `mcxt` is first, `n` is second (`uint32`).
-/// Wait: check exact field layout of `SiftCDict` before reading `n`/`mcxt` directly!
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCDictHead {
-    pub mcxt: *mut c_void,
-    pub n: u32,
-    pub cap: u32,
-}
-
-/// Private `SiftKeyMap` layout owned by `plan_pg_ffi::agg2_scope`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftKeyMap {
-    pub store: u32,
-    pub typid: u32,
-    pub collation: u32,
-    pub write: bool,
-    pub _pad0: [u8; 3],
-    pub pending: *mut CSiftCDictHead,
-    pub extra: *mut CSiftCDictHead,
-    pub extra_cx: *mut c_void,
-    pub held: *mut c_void,
-    pub holds: c_int,
-    pub _pad1: c_int,
-    pub cx: *mut c_void,
-    pub pol: [u64; 16], // >= sizeof(SiftCcPolicy)
-}
+pub use sift_pg_base::abi::engine::{CSiftCDictHead, CSiftKeyMap};

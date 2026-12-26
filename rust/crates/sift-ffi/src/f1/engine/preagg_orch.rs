@@ -35,39 +35,6 @@ pub struct AggAccC {
 
 pub use crate::f1::abi::ws::SiftStrViewC;
 
-impl SiftStrViewC {
-    /// Constructs a `SiftStrView` matching C's `sift_vstr_make`.
-    ///
-    /// # Safety
-    /// `ptr` must be valid for `len` bytes when `len > 0`.
-    #[inline]
-    pub unsafe fn make(ptr: *const u8, len: u32) -> Self {
-        let mut sv = Self {
-            len,
-            prefix: [0; 4],
-            u: [0; 8],
-        };
-        if len == 0 || ptr.is_null() {
-            return sv;
-        }
-        let n = len as usize;
-        let p = n.min(4);
-        for i in 0..p {
-            sv.prefix[i] = unsafe { *ptr.add(i) };
-        }
-        if n <= 12 {
-            let mut tail = [0u8; 8];
-            for i in 4..n {
-                tail[i - 4] = unsafe { *ptr.add(i) };
-            }
-            sv.u = tail;
-        } else {
-            sv.u = (ptr as usize).to_ne_bytes();
-        }
-        sv
-    }
-}
-
 /// Flat descriptor for one `CubeAgg` entry passed from C to Rust cube folding.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -365,6 +365,17 @@ impl Default for SiftApArgs {
     }
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftParPlanC {
+    pub refs: *mut core::ffi::c_void,
+    pub ref_bytes: usize,
+    pub nrefs: core::ffi::c_int,
+    pub staged_dead: *mut u64,
+    pub nstaged: u32,
+    pub pad_36: [u8; 20],
+}
+
 const _: () = {
     assert!(core::mem::size_of::<SiftGranuleDict>() == 40);
     assert!(core::mem::size_of::<SiftKeyDict>() == 48);

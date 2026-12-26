@@ -12,7 +12,7 @@ pub const BTLESS: u16 = 1;
 pub const BTLESSEQUAL: u16 = 2;
 pub use crate::abi::consts::DATERANGEOID;
 pub const ERRCODE_INVALID_PARAMETER_VALUE: i32 = 0x0202_0082;
-pub const ERRCODE_UNDEFINED_COLUMN: i32 = 0x0407_0382;
+pub use crate::abi::consts_shared::ERRCODE_UNDEFINED_COLUMN;
 pub const FIRST_LOW_INVALID_HEAP_ATTNO: i32 = -7;
 pub const F_LOWER_ANYRANGE: u32 = 3848;
 pub const F_RANGE_CONTAINED_BY: u32 = 3861;

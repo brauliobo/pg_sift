@@ -46,12 +46,6 @@ impl Default for CMaintCursor {
         }
     }
 }
-impl Default for CApiSpace {
-    fn default() -> Self {
-        // SAFETY: all fields are plain integers, bools, or raw pointers; zero is valid.
-        unsafe { core::mem::zeroed() }
-    }
-}
 impl ColCardStatsSource for SiftColCardStats {
     fn flags(&self) -> u16 {
         self.flags

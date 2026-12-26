@@ -299,6 +299,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_manifest_new_gen(rel: *mut c_void, n: u32) -> u64;
+    pub fn sift_catalog_write_ok() -> bool;
     pub fn sift_pg_raise_status(frame: *mut c_void, st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn sift_pg_xid_precedes(a: u32, b: u32) -> bool;
     pub fn sift_shm_first(name: *const c_char, reason: *const c_char) -> bool;

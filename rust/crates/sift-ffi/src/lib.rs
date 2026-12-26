@@ -29,6 +29,7 @@ mod bm25_host_table;
 pub extern "C" fn sift_rs_register_host() {
     #[cfg(feature = "host-pg")]
     agg::host::install();
+    f1_host_table::register();
     bm25_host_table::register();
     table_host::register();
     sift_pg_col::host::register(&col_host::COL_HOST);
@@ -44,6 +45,7 @@ pub use sift_pg_base::c_host;
 pub(crate) use sift_pg_col as col;
 pub use sys::compat::core_runtime;
 pub(crate) mod f1;
+mod f1_host_table;
 pub(crate) use f1::compat::f1_dml;
 pub use f1::compat::f1_tbl_dml_ffi;
 pub(crate) mod f2;
