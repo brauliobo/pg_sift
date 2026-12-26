@@ -8,7 +8,7 @@ core/compat.h	loop	eclass_member_iterator_next sift_session_abbrev_not_utc sift_
 core/compat.h	read	sift_read_stream_next_block
 core/compat_plan.h	loop	sift_nodes_disabled
 core/f1/page.h	loop	sift_segs_have_layout
-core/f1/store/int.h	read	new_locked read_locked
+core/f1/store/int.h	read	new_locked read_share_locked
 core/f1/store/store.h	allocate	sift_extlist_add sift_extlist_init
 core/f1/store/store.h	loop	sift_extents_block sift_extents_pagestart
 core/f1/tomb/tomb.h	loop*2	sift_tomb_hot_roots

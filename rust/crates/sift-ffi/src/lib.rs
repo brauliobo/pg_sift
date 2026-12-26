@@ -162,6 +162,7 @@ pub unsafe extern "C" fn sift_rs_init(cpu: *const SiftRsCpu, err: *mut SiftErrBu
         let cpu_ref = unsafe { cpu.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
             msg: "sift_rs_init: cpu pointer must not be null".to_owned(),
         })?;
+        #[cfg(feature = "host-embed")]
         sift_rs_register_host();
         sift_simd::rebind(cpu_ref);
         shred::rebind_like_simd();
